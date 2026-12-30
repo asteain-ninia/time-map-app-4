@@ -73,7 +73,7 @@ function mountBoth() {
     readCamera: () => ({ camera, viewport: VIEWPORT }),
     writeCamera: (c: Camera) => {
       camera = c;
-      store.getState().setCamera(c);
+      store.getState().updateCamera(c);
     },
     effectiveZoomRange: () => ({ minZoom: 0.1, maxZoom: 1000 }),
   };

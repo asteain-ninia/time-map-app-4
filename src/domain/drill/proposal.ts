@@ -152,8 +152,6 @@ export interface DrillEditProposal {
   readonly originalFeatureId: FeatureId;
   readonly holedShape: Shape;
   readonly newFeature: LeafFeature;
-  /** 新しい地物が継いだ上位領域。最上位なら `undefined`。 */
-  readonly inheritedParentId: FeatureId | undefined;
   /** 新しく作った頂点。2 つの地物のどちらの分も入る。 */
   readonly vertices: readonly Vertex[];
   /**
@@ -166,7 +164,6 @@ export interface DrillEditProposal {
    * 頂点を入れる。範囲が元の地物の中に収まっていれば空。
    */
   readonly sharedEdgeCuts: readonly SplitSharedEdgeCut[];
-  readonly touchedFeatureIds: readonly FeatureId[];
 }
 
 export interface AssembleDrillInput {
@@ -223,12 +220,9 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
   }
 
   // 上位領域がその年に存在しなくても、記録された所属をそのまま写す。
-  const inheritedParentId = target.parentId;
-
-  const newFeatureId = ids.nextFeatureId();
-  const optional = newFeatureOptional(inheritedParentId, newProperties.kindLabel);
+  const optional = newFeatureOptional(target.parentId, newProperties.kindLabel);
   const newFeature = createLeafFeature(
-    newFeatureId,
+    ids.nextFeatureId(),
     newProperties.attributes,
     newProperties.color,
     builtNew.shape,
@@ -244,22 +238,10 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
     originalFeatureId: target.id,
     holedShape: builtHoled.shape,
     newFeature,
-    inheritedParentId,
     vertices: pool.vertices,
     vertexRemap,
     sharedEdgeCuts,
-    touchedFeatureIds: touchedIds(target.id, newFeatureId, inheritedParentId),
   };
-}
-
-function touchedIds(
-  originalId: FeatureId,
-  newId: FeatureId,
-  parentId: FeatureId | undefined,
-): FeatureId[] {
-  const set = new Set<FeatureId>([originalId, newId]);
-  if (parentId !== undefined) set.add(parentId);
-  return [...set];
 }
 
 /**

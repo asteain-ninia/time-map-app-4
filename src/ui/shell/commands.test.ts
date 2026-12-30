@@ -8,7 +8,6 @@ import { COMMAND_ID, COMMAND_REFUSAL, CommandRegistry } from './commands';
 describe('CommandRegistry (未登録 == 無効)', () => {
   it('an unregistered command is not runnable and dispatch is a safe no-op', () => {
     const r = new CommandRegistry();
-    expect(r.isRegistered(COMMAND_ID.FileSave)).toBe(false);
     expect(r.isRunnable(COMMAND_ID.FileSave)).toBe(false);
     expect(r.dispatch(COMMAND_ID.FileSave)).toBe(false);
   });

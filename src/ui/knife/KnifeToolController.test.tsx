@@ -72,7 +72,6 @@ type S = { tag: string };
 const NEXT_STATE: S = { tag: 'committed' };
 
 const noopCommand: Command<S> = {
-  kind: 'composite' as Command<S>['kind'],
   label: 'split',
   execute: () => ({ state: NEXT_STATE, result: EMPTY_COMMAND_RESULT }),
   undo: () => ({ state: NEXT_STATE, result: EMPTY_COMMAND_RESULT }),
@@ -96,7 +95,6 @@ const rejectedResult: ProcessResult<S> = {
 const conflictsPending: ProcessResult<S> = {
   status: PROCESS_STATUS.ConflictsPending,
   conflicts: [],
-  unresolvedConflictIds: [],
   trialState: NEXT_STATE,
 };
 
@@ -258,7 +256,7 @@ function mountKnife(
           : {})}
         {...(onDrawingChange ? { onDrawingChange } : {})}
         {...(extra.onTargetGone ? { onTargetGone: extra.onTargetGone } : {})}
-        {...(extra.onCommitted ? { onCommitted: extra.onCommitted } : {})}
+        onCommitted={extra.onCommitted ?? (() => {})}
         {...(extra.onConflicts ? { onConflicts: extra.onConflicts } : {})}
       />
     </>,
@@ -1291,6 +1289,7 @@ describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store ca
         <OptionBar store={optionBar} />
         <AddDraftForm store={addDraft} />
         <KnifeToolController<S>
+          onCommitted={() => {}}
           cutRefusal={undefined}
           store={store}
           optionBar={optionBar}
@@ -1443,6 +1442,7 @@ describe('KnifeToolController — a wheel-notch zoom change does NOT re-render o
       <>
         <SiblingOverlay />
         <KnifeToolController<S>
+          onCommitted={() => {}}
           cutRefusal={undefined}
           store={store}
           startProcess={startProcess}

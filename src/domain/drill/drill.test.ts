@@ -106,10 +106,9 @@ describe('対概念分離: 穴あけは必ず地物数を 1 増やす (受け入
     const res: DrillResult = drillRegion(baseInput(feature, store));
     if (res.status !== DRILL_STATUS.Drilled) throw new Error('expected drilled');
     // 形状編集 (U25) would update one feature in place with NO new feature; the drill
-    // proposal touches the original + a NEW id (count +1).
-    expect(res.proposal.touchedFeatureIds).toContain(feature.id);
-    expect(res.proposal.touchedFeatureIds).toContain(res.proposal.newFeature.id);
-    expect(res.proposal.touchedFeatureIds.length).toBeGreaterThanOrEqual(2);
+    // proposal keeps the original + adds a NEW id (count +1).
+    expect(res.proposal.originalFeatureId).toBe(feature.id);
+    expect(res.proposal.newFeature.id).not.toBe(feature.id);
   });
 });
 
@@ -161,7 +160,6 @@ function makeSpyPorts(): {
   const makeCommand = vi.fn(
     (_baseline: FakeState, finalState: FakeState): Command<FakeState> =>
       ({
-        kind: 'drill-composite',
         label: 'drill',
         execute: () => ({ state: finalState, result: { touchedFeatureIds: [] } }),
         undo: () => ({ state: _baseline, result: { touchedFeatureIds: [] } }),
@@ -259,7 +257,7 @@ describe('U13 整合性維持プロセスのトリガーと単一アンドゥ単
     // --- redo(): 新地物IDを初回生成IDのまま (再採番せず) 復元 -------------
     const redone = command.redo(undone.state);
     expect(redone.state.features.size).toBe(2);
-    // newFeatureId は初回生成値と同一値で features に存在する (ID再採番回避 / 教訓5.20).
+    // 新しい地物の id は初回生成値と同一値で features に存在する (ID再採番回避 / 教訓5.20).
     expect(redone.state.features.has(drill.proposal.newFeature.id)).toBe(true);
     const replayed = redone.state.features.get(drill.proposal.newFeature.id);
     expect(replayed?.id).toBe(drill.proposal.newFeature.id);

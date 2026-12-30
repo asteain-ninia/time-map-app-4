@@ -1,7 +1,7 @@
 // B177: 実際の構造変更の束ねと再配色を、全グラフを使う対照と同じ記録から通す。
 import { describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createHistory, execute, undo, redo, createStateSwapCommand, createCommandResult, defineCommandKind, type Command } from '../../domain/command/index';
+import { createHistory, execute, undo, redo, createStateSwapCommand, createCommandResult, type Command } from '../../domain/command/index';
 import { createEditProposal, PROCESS_STATUS, REJECTION_KIND, type ProcessResult, type Resolution } from '../../domain/consistency/index';
 import { DEFAULT_BASE_COLORS } from '../../domain/coloring';
 import { createCoordinate } from '../../domain/coordinate';
@@ -236,7 +236,7 @@ describe('B177 実際の確定の列と自動配色',()=>{
   },60000);
   it('同じ根・年でも重なり解決のため読み替えた断面は末端の実際の輪で照合する',()=>{
     const root=initial(),at=y(1000);
-    const command=createStateSwapCommand(defineCommandKind('q101-outline'), 'outline',root,root,createCommandResult({survived:[]}));
+    const command=createStateSwapCommand('outline',root,root,createCommandResult({survived:[]}));
     // 重なり解決が読む形だけ替えるのと同じ口。記録の B 自身は変更しない。
     const detached=createShape([createTerritoryRing(asRingId('read-only-b'),['another1','another2','another3'].map(asVertexId))]);
     const outlines=(features:readonly Feature[]):readonly Feature[]=>features.map(feature=>
@@ -276,7 +276,7 @@ if(process.env.GIMOZA_Q101_BENCH==='1'){
       }
       const root=initial();return {...root,histories};
     }
-    const swap=(before:Root,after:Root):Command<Root>=>createStateSwapCommand(defineCommandKind('q101-bench'),
+    const swap=(before:Root,after:Root):Command<Root>=>createStateSwapCommand(
       'q101 benchmark',before,after,createCommandResult({survived:[]}));
     mode.bench=true;
     try{

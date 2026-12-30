@@ -89,7 +89,7 @@ function liveHarness(initial: DomainProject, margin = 0.1, snapDistance = 0) {
     ringIdForVertex: hit=>ringIdForLeafVertex(ctx,hit.featureId,hit.vertexId),
     vertexSelection: ()=>replaceVertices(EMPTY_SELECTION,asFeatureId('B'),new Set([shared.id])),
     anchorTime:()=>TIME,
-    currentState:()=>root, ports:binding.ports,
+    startProcessFor: () => (proposal, onFinished) => onFinished(binding.startProcess(proposal)),
     buildSnapshot:session=>buildEditSnapshot(ctx,session),
     onReleased: outcome=>{ if(outcome.kind===RELEASE_OUTCOME.Processed && outcome.result.status===PROCESS_STATUS.Committed){root=outcome.result.state; commits++;} },
     onPreview: p=>preview.push(p),

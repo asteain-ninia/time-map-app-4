@@ -13,7 +13,6 @@ import { RELEASE_OUTCOME, type FeatureSnapshot } from './edit-flow';
 import { featureVertexIds } from './move';
 import { createEditProposal, PROCESS_STATUS, type ConsistencyPorts } from '../consistency/types';
 import type { Command } from '../command/command';
-import { defineCommandKind } from '../command/command';
 import { createCommandResult } from '../command/result';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -21,10 +20,11 @@ import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../feature';
 import { createHoleRing, createShape, createTerritoryRing, RING_KIND } from '../ring';
+import { RING_ADD_MODE } from '../ring-edit/auto-mode';
 import {
   RING_COMMAND_STATUS,
   RING_DELETE_OUTCOME,
-  addHole,
+  addRing,
   deleteHoleRing,
   deleteTerritoryRing,
 } from '../ring-edit/commands';
@@ -156,8 +156,6 @@ function expectExistingVerticesUnchanged(before: DomainProject, after: DomainPro
   }
 }
 
-const RING_CMD_KIND = defineCommandKind('ring-edit:vertex-immutability-test');
-
 /** ring-edit の確定経路（confirmRingEdit）を通し、適用は本物の applyEditProposal。 */
 function confirmThroughRingEdit(
   project: DomainProject,
@@ -171,7 +169,6 @@ function confirmThroughRingEdit(
     detectSpatial: () => [],
     applyResolution: (state) => state,
     makeCommand: (baseline, finalState): Command<DomainProject> => ({
-      kind: RING_CMD_KIND,
       label: '穴・飛び地',
       execute: () => ({ state: finalState, result: createCommandResult({}) }),
       undo: () => ({ state: baseline, result: createCommandResult({}) }),
@@ -281,8 +278,9 @@ describe('ring-edit 頂点不変化', () => {
     const project = world();
     const base = featureAt(project, 'f-a', 1000);
     const store = snapshotAt(project, 'f-a', 1000).vertices;
-    const res = addHole(
+    const res = addRing(
       base,
+      RING_ADD_MODE.Hole,
       [createCoordinate(2, 32), createCoordinate(8, 32), createCoordinate(5, 38)],
       store,
       idPorts('new-hole'),

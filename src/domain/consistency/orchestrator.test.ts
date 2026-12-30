@@ -10,7 +10,6 @@ import { describe, expect, it } from 'vitest';
 import { asFeatureId, type FeatureId } from '../ids';
 import { timePointYear } from '../time/time-point';
 import {
-  COMPOSITE_COMMAND_KIND,
   createCompositeCommand,
   type Command,
 } from '../command/index';
@@ -193,7 +192,6 @@ describe('受け入れ基準2: 空間競合の構造化リスト (FR-62)', () =>
     expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (result.status !== PROCESS_STATUS.ConflictsPending) return;
     expect(result.conflicts.map((x) => x.id)).toEqual([c1.id, c2.id]);
-    expect(result.unresolvedConflictIds).toEqual([c1.id, c2.id]);
   });
 });
 
@@ -256,16 +254,17 @@ describe('受け入れ基準4: 全競合解決まで未確定 / 単一アンド�
     ));
     expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (result.status !== PROCESS_STATUS.ConflictsPending) return;
-    expect(result.unresolvedConflictIds).toEqual([c2.id]);
+    expect(result.conflicts).toEqual([c1, c2]);
     expect(log.calls).not.toContain('makeCommand');
     expect(log.calls).not.toContain('applyResolution'); // not applied while未充足
   });
 
-  it('全競合に方針指定で確定し、確定は単一の不可分コマンド (composite) になる', () => {
+  it('全競合に方針指定で確定し、確定は単一のコマンドになる', () => {
     const c1 = conflict(conflictIdFor(FA, FB), FA, FB);
     const c2 = conflict(conflictIdFor(FB, FC), FB, FC);
     let detectCount = 0;
     const log: SpyLog = { calls: [] };
+    const made = createCompositeCommand<State>('整合性維持', []);
     let madeCommands = 0;
     const ports = makePorts(log, {
       detectSpatial() {
@@ -274,7 +273,7 @@ describe('受け入れ基準4: 全競合解決まで未確定 / 単一アンド�
       },
       makeCommand() {
         madeCommands += 1;
-        return createCompositeCommand<State>('整合性維持', []);
+        return made;
       },
     });
 
@@ -288,7 +287,7 @@ describe('受け入れ基準4: 全競合解決まで未確定 / 単一アンド�
     if (result.status !== PROCESS_STATUS.Committed) return;
     // Exactly one command minted (does not split into 2+).
     expect(madeCommands).toBe(1);
-    expect(result.command.kind).toBe(COMPOSITE_COMMAND_KIND);
+    expect(result.command).toBe(made);
   });
 
   it('makeCommand は確定対象の全 feature id を touched として受け取る', () => {
@@ -396,7 +395,7 @@ describe('受け入れ基準7: 差分調整後の再検出と収束 (FR-61)', ()
     ));
     expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (result.status !== PROCESS_STATUS.ConflictsPending) return;
-    expect(result.unresolvedConflictIds).toEqual([cNew.id]);
+    expect(result.conflicts).toEqual([cNew]);
     // ITEM-1 lock: a re-conflict round carries the DIFFERENCE-ADJUSTED trial state
     // (workState — proposal applied + the c1 resolution), NOT the un-adjusted
     // proposal trial state, so the UI preview tracks the current trimmed geometry
@@ -767,6 +766,6 @@ describe('座標の目盛りより細い重なり（Conflict.belowGrid）', () =
     });
     const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports));
     if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(result.status);
-    expect(result.unresolvedConflictIds).toEqual([fresh.id]);
+    expect(result.conflicts).toEqual([fresh]);
   });
 });

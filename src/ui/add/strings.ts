@@ -39,8 +39,6 @@ export const ADD_STRINGS = {
   parentEndNote: (name: string, end: string, withChildren: boolean): string =>
     `${name}（現在の記録では${end}で${withChildren ? '下位領域も一緒に' : ''}終了）`,
   save: '保存',
-  /** 保存している間の［保存］の文。 */
-  saving: '保存しています…',
   /** 保存で捨てる確認が不要になり、待っていた操作は実行しなかった。 */
   saveNavigationNotApplied: (kind: SaveNavigationKind): string => {
     switch (kind) {

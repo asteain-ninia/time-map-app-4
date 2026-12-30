@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
-import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint, type ResolveAnchorTime, type ResolveFeature, type ResolveVertexStore } from '../shell/tool-ports';
+import { type ScreenToWorld, type FeatureAtPoint, type ResolveAnchorTime, type ResolveFeature, type ResolveVertexStore } from '../shell/tool-ports';
 import {
   useReportDrawing,
   useReportModal,
@@ -115,9 +115,7 @@ export interface DrillToolControllerProps<S> {
   /** ホイールと中ボタンを、地図の移動・拡大へ渡す。 */
   readonly mapCameraInput?: MapCameraInput | undefined;
   /** 確定した。 */
-  readonly onCommitted?:
-    | ((result: ProcessResult<S>, snapshot: DrillEditProposal) => void)
-    | undefined;
+  readonly onCommitted: (result: ProcessResult<S>, snapshot: DrillEditProposal) => void;
   /** 重なりが見つかった。解決の画面を出す。 */
   readonly onConflicts?:
     | ((result: ProcessResult<S>, proposal: EditProposal<DrillEditProposal>, resume: () => void) => void)
@@ -177,7 +175,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     style,
   } = props;
   const mapCameraInput = props.mapCameraInput ?? NOOP_MAP_CAMERA_INPUT;
-  const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
+  const onCommitted = props.onCommitted;
   const drawSink = props.drawSink ?? NO_DRILL_DRAW_SINK;
 
   const { promoteTargetSelection, unpromoteOwnTarget, forgetOwnPromotion } =

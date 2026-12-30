@@ -45,7 +45,7 @@ import { useState } from 'react';
 import { createSessionStore, type SessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
 import { TOOL_ID } from '../shell/tools';
-import { AppShell } from '../shell';
+import { AppShellForTest } from '../shell/fixtures-app-shell';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 
 import { OptionBar } from '../shell/OptionBar';
@@ -61,20 +61,15 @@ import {
 } from './AddToolController';
 import type { ScreenToWorld } from '../shell/tool-ports';
 
+import { finishAtOnce } from './fixtures';
 import { ADD_PHASE } from './useAddTool';
 import { runProcessSteps } from '../shell/process-progress';
 import type { ProcessSteps } from '../../domain/consistency';
-
-/** 保存を同期で走らせる（`useDeferredCommit` の既定は 1 コマ遅らせる。B39 の進行表示）。 */
-const SYNC_COMMIT = (run: () => void): void => {
-  run();
-};
 
 type S = { tag: string };
 const STATE: S = { tag: 'committed-state' };
 
 const noopCommand: Command<S> = {
-  kind: 'composite' as Command<S>['kind'],
   label: 'add',
   execute: () => ({ state: STATE, result: EMPTY_COMMAND_RESULT }),
   undo: () => ({ state: STATE, result: EMPTY_COMMAND_RESULT }),
@@ -127,8 +122,7 @@ function mountApp(
     readonly onFocusSelection?: () => void;
     /** 確認の板の開閉を受ける口（増分 5 の手直し A3 / A4）。 */
     readonly onModalChange?: (open: boolean) => void;
-    /** 保存を遅らせる口（既定は同期）。 */
-    readonly commitScheduler?: (run: () => void) => void;
+    /** 記録の処理を始める関数（既定は、その場で終える）。 */
     readonly startProcessWithProgress?: AddToolControllerProps<S>['startProcessWithProgress'];
     /** 既存の頂点への吸着の当たり判定（既定は無し）。 */
     readonly resolveProximity?: AddToolControllerProps<S>['resolveProximity'];
@@ -168,16 +162,14 @@ function mountApp(
   const addDraft = new AddDraftStore();
 
   render(
-    <AppShell
+    <AppShellForTest
       store={store}
       optionBar={<OptionBar store={optionBar} />}
       sidebar={{ propertiesContent: <AddDraftForm store={addDraft} /> }}
       overlay={
         <AddToolController<S>
           store={store}
-          commitScheduler={extra.commitScheduler ?? SYNC_COMMIT}
-          startProcess={startProcess}
-          {...(extra.startProcessWithProgress === undefined ? {} : { startProcessWithProgress: extra.startProcessWithProgress })}
+          startProcessWithProgress={extra.startProcessWithProgress ?? finishAtOnce(startProcess)}
           ids={{
             nextFeatureId: () => asFeatureId(`f${++f}`),
             nextVertexId: () => asVertexId(`v${++v}`),
@@ -288,28 +280,6 @@ describe('U23 integration: toolbar → add flow → save (受け入れ基準 1 /
     act(() => fireEvent.click(screen.getByTestId('add-save')));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
     expect(h.proposals[0]?.anchorTime).toEqual(timePointYearMonthDay(1500, 6, 20));
-  });
-
-  it('B39: 保存は 1 コマ遅れて走り、その間［保存］は「保存しています…」で押せない（二重に走らない）', () => {
-    const queued: (() => void)[] = [];
-    const h = mountApp(undefined, { commitScheduler: (run) => queued.push(run) });
-    selectTool('tool-add.area');
-    clickMap(0, 0);
-    clickMap(4, 0);
-    clickMap(2, 3);
-    act(() => fireEvent.click(screen.getByTestId('add-complete')));
-    act(() => fireEvent.click(screen.getByTestId('add-save')));
-    // 押した直後: まだ走っていない。［保存］は文が変わって押せない。
-    expect(h.startProcess).not.toHaveBeenCalled();
-    expect(screen.getByTestId('add-save')).toBeDisabled();
-    expect(screen.getByTestId('add-save')).toHaveTextContent('保存しています…');
-    // もう一度押しても（打鍵など disabled を外せる経路を想定）2 回目は積まれない。
-    act(() => fireEvent.click(screen.getByTestId('add-save')));
-    expect(queued).toHaveLength(1);
-    // 1 コマ後に走る。
-    act(() => queued[0]!());
-    expect(h.startProcess).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('add-property-form')).not.toBeInTheDocument();
   });
 
   it('HB3-21: the complete button names the POINT tool (「点を確定」, not 「線を確定」)', () => {
@@ -549,15 +519,14 @@ describe('U23 bughunt3 (H2): Ctrl+Z does NOT double-fire while drawing', () => {
     function Host(): JSX.Element {
       const [addDrawing, setAddDrawing] = useState(false);
       return (
-        <AppShell
+        <AppShellForTest
           store={store}
           registry={registry}
           suspended={addDrawing}
           overlay={
             <AddToolController<S>
               store={store}
-              commitScheduler={SYNC_COMMIT}
-              startProcess={() => committed}
+              startProcessWithProgress={finishAtOnce(() => committed)}
               ids={{
                 nextFeatureId: () => asFeatureId(`f${++f}`),
                 nextVertexId: () => asVertexId(`v${++v}`),

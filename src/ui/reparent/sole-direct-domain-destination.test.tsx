@@ -115,7 +115,7 @@ describe('結合', () => {
   it('結果の置き場の候補に、国は出て、画面に出ない直轄領は出ない', () => {
     const root = project([...world().histories, rec('V', [1000, undefined, tile('V', 3)])]) as DomainRoot;
     const boot = createMergeBootstrap(() => root, () => at, createSharedIdMint(() => root), () => ({}));
-    const { result } = renderHook(() => useMergeTool<DomainRoot>({ ...boot, anchorTime: () => at }));
+    const { result } = renderHook(() => useMergeTool<DomainRoot>({ ...boot, anchorTime: () => at, onCommitted: () => {} }));
     act(() => { result.current.start(); });
     act(() => { result.current.setTargets(['W', 'V'].map(fid)); });
     act(() => { result.current.confirm(); });
@@ -126,7 +126,7 @@ describe('結合', () => {
     const root = world();
     const boot = createMergeBootstrap(() => root, () => at, createSharedIdMint(() => root), () => ({}));
     expect(boot.resolveFeatures().find((f) => f.id === fid('P'))?.kind).toBe(FEATURE_KIND.Aggregate);
-    const { result } = renderHook(() => useMergeTool<DomainRoot>({ ...boot, anchorTime: () => at }));
+    const { result } = renderHook(() => useMergeTool<DomainRoot>({ ...boot, anchorTime: () => at, onCommitted: () => {} }));
     act(() => { result.current.start(); });
     act(() => { result.current.toggleTarget(fid('D')); });
     act(() => { result.current.toggleTarget(fid('W')); });

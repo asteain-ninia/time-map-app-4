@@ -15,9 +15,18 @@ import { DEFAULT_GRID_STYLE } from '../../render/grid-layer';
 import { PRESET_BASEMAP_META } from '../map/base-map-asset';
 import { DEFAULT_CAMERA } from '../state/session';
 
+import type { AddProposal } from '../../domain/add/index';
+import type { ProcessResult } from '../../domain/consistency/index';
+
 import type { CreateAddHostPortsOptions } from './host-ports';
 import type { BaseMapInput } from './host-base-map';
 import type { FrameInputs } from './host-frame';
+import type { StartAddProcessWithProgress } from './useAddTool';
+
+/** 追加の保存を、進み具合を挟まずその場で終える関数にする。まだ有効な要求かは、本体と同じく確かめる。 */
+export function finishAtOnce<S>(start: (proposal: AddProposal) => ProcessResult<S>): StartAddProcessWithProgress<S> {
+  return (proposal, request) => request.onFinished(request.isCurrent() ? start(proposal) : undefined);
+}
 
 /** `frameInputs` の既定の画面の大きさ。 */
 export const FRAME_VIEWPORT: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };

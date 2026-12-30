@@ -29,7 +29,7 @@ describe('状態行のカーソル座標 — カメラが変わったときの�
   };
   const setZoom = (next: number): void => {
     zoom = next;
-    store.getState().setCamera({ ...store.getState().camera, zoom: next });
+    store.getState().updateCamera({ zoom: next });
     vi.advanceTimersByTime(1000);
   };
 

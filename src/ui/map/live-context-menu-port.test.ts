@@ -2,7 +2,7 @@
 //
 // The defect: the U40 dispatcher routes EVERY right-button press to the
 // `contextMenu` port (dispatch.ts:「Right button is always a context-menu request」),
-// but the composition root backed it with NOOP_CONTEXT_MENU_PORT — `request(){}` —
+// but the composition root backed it with a no-op port — `request(){}` —
 // so a real right-click opened NOTHING (the menu component + registry path existed
 // and were unit-tested, but were never reached from pointer input, 教訓 5.7).
 //
@@ -10,7 +10,7 @@
 // press, routed through the REAL PointerDispatcher, must reach the LIVE port, which
 // (1) promotes the hit feature into selection (so a menu command targets it,
 // 教訓 5.11), (2) converts the surface point to client px, and (3) opens the menu.
-// A test that drives NOOP_CONTEXT_MENU_PORT instead would observe nothing — exactly
+// A test that drives a no-op port instead would observe nothing — exactly
 // the bug. The dispatcher's right-button branch is also re-asserted as "never pans".
 
 import { describe, expect, it } from 'vitest';
@@ -18,12 +18,11 @@ import { describe, expect, it } from 'vitest';
 import { PointerDispatcher, type NormalizedPointer } from './PointerDispatcher';
 import { POINTER_BUTTON } from './dispatch';
 import {
-  EMPTY_HIT_TESTER,
   NO_MODIFIERS,
   NOOP_ADD_PORT,
-  NOOP_SELECTION_PORT,
   type CameraPort,
   type HitTester,
+  type SelectionPort,
 } from './ports';
 import {
   createLiveContextMenuPort,
@@ -200,6 +199,8 @@ describe('promoteHitToSelection (right-click promote rule, HOLE-2 degradation)',
 });
 
 describe('PointerDispatcher → live context-menu port (the bug seam)', () => {
+  const IDLE_SELECTION: SelectionPort = { start: () => {}, move: () => {}, end: () => {}, cancel: () => {} };
+
   function dispatcherWith(
     hitTester: HitTester,
     port: ReturnType<typeof createLiveContextMenuPort>,
@@ -209,7 +210,7 @@ describe('PointerDispatcher → live context-menu port (the bug seam)', () => {
       getMode: () => EDIT_MODE.View,
       camera: cam,
       hitTester,
-      selection: NOOP_SELECTION_PORT,
+      selection: IDLE_SELECTION,
       add: NOOP_ADD_PORT,
       contextMenu: port,
     });
@@ -238,8 +239,8 @@ describe('PointerDispatcher → live context-menu port (the bug seam)', () => {
     const dispatcher = new PointerDispatcher({
       getMode: () => EDIT_MODE.Edit,
       camera: recordingCameraPort(),
-      hitTester: EMPTY_HIT_TESTER,
-      selection: NOOP_SELECTION_PORT,
+      hitTester: { hitTest: () => EMPTY_HIT },
+      selection: IDLE_SELECTION,
       add: NOOP_ADD_PORT,
       contextMenu: port,
     });

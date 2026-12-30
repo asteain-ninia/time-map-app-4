@@ -36,7 +36,7 @@ import { createAnchor, type Anchor, type AnchorSnapshot } from '../anchor';
 import { changeStart, createAnchorEntry, deleteAnchor, effectiveEnd, normalizeSeries, resolveAt, setEnd, validateSeries, withEntryEnd, endTime, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { applyPastEdit } from '../anchor-series';
 import { makeAnchor } from '../anchor-series.arbitraries';
-import { type Command, type CommandOutcome, defineCommandKind } from '../command/command';
+import { type Command, type CommandOutcome } from '../command/command';
 import { createCommandResult } from '../command/result';
 import { canRedo, canUndo, execute, redo, undo, withLimit, type History } from '../command/history';
 import { createCompositeCommand } from '../command/command';
@@ -214,8 +214,6 @@ export function readSeries(s: AnchorSeries): unknown {
 // values (the series is small), so undo/redo are deterministic replays that do
 // not depend on re-deriving anything.
 
-export const SERIES_EDIT = defineCommandKind('bughunt/series-edit');
-
 export function makeSeriesCommand(
   label: string,
   before: AnchorSeries,
@@ -225,7 +223,6 @@ export function makeSeriesCommand(
   const toAfter = (): CommandOutcome<AnchorSeries> => ({ state: after, result });
   const toBefore = (): CommandOutcome<AnchorSeries> => ({ state: before, result });
   return {
-    kind: SERIES_EDIT,
     label,
     execute: toAfter,
     undo: toBefore,
@@ -1081,8 +1078,6 @@ export interface SeriesPair {
   readonly b: AnchorSeries;
 }
 
-export const PAIR_EDIT = defineCommandKind('bughunt/pair-edit');
-
 export function makePairCommand(
   label: string,
   before: SeriesPair,
@@ -1091,7 +1086,7 @@ export function makePairCommand(
   const result = createCommandResult({});
   const toAfter = (): CommandOutcome<SeriesPair> => ({ state: after, result });
   const toBefore = (): CommandOutcome<SeriesPair> => ({ state: before, result });
-  return { kind: PAIR_EDIT, label, execute: toAfter, undo: toBefore, redo: toAfter };
+  return { label, execute: toAfter, undo: toBefore, redo: toAfter };
 }
 
 export function viewPair(p: SeriesPair): unknown {

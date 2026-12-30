@@ -108,6 +108,7 @@ describe('針のような面との合体', () => {
     const bootstrap = createMergeBootstrap(() => root, () => Y(1000), createSharedIdMint(() => root), () => ({}));
     const { startProcess, ids, reusableVertex, neighbourBorders, resolveFeatures, resolveRecordedFeatures, resolveStore } = bootstrap;
     const { result } = renderHook(() => useMergeTool<DomainRoot>({
+      onCommitted: () => {},
       ids, reusableVertex, neighbourBorders, resolveFeatures, resolveRecordedFeatures, resolveStore,
       anchorTime: () => Y(1000),
       startProcess: (proposal) => {

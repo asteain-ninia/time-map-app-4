@@ -27,7 +27,7 @@ import { EDIT_MODE } from '../state/session';
 import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 import { TOOL_ID } from '../shell/tools';
-import { AppShell } from '../shell';
+import { AppShellForTest } from '../shell/fixtures-app-shell';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
@@ -682,12 +682,13 @@ describe('ReparentToolController bughunt-review: Ctrl+Z does NOT leak through th
     function Host(): JSX.Element {
       const [reparentDrawing, setReparentDrawing] = useState(false);
       return (
-        <AppShell
+        <AppShellForTest
           store={store}
           registry={registry}
           suspended={reparentDrawing}
           overlay={
             <ReparentToolController<DomainRoot>
+              onCommitted={() => {}}
               store={store}
               startProcess={live.startProcess}
               resolveFeatures={resolveFeatures}

@@ -42,7 +42,6 @@ export {
   type RingCommandResult,
   validateCandidate,
   ringPlacementAt,
-  addEnclave,
   addRing,
   RING_DELETE_OUTCOME,
   type RingDeleteOutcome,

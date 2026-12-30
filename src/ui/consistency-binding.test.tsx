@@ -40,7 +40,6 @@ import { deriveAnchorId } from '../domain/anchor-id';
 import { featuresAt, featureByIdAt, verticesAt } from './live-lookup';
 import { sharedVertexIdsOf } from './map/shared-vertex-derivation';
 import { checkConsistency } from '../domain/persistence/consistency';
-import { isCompositeCommand } from '../domain/command/index';
 import type { TimePoint } from '../domain/time/time-point';
 import {
   buildChangeStartIntent,
@@ -243,11 +242,9 @@ describe('createLiveAddBinding', () => {
       originalFeatureId: original.feature.id,
       holedShape: original.feature.shape,
       newFeature: hole.feature,
-      inheritedParentId: undefined,
       vertices: [...original.vertices, ...hole.vertices],
       vertexRemap: new Map(),
       sharedEdgeCuts: [],
-      touchedFeatureIds: [original.feature.id, hole.feature.id],
     };
     const result = binding.startProcess(createEditProposal(original.feature.id, timePointYear(500), snapshot));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
@@ -1315,7 +1312,6 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     // (5) FR-94: ONE indivisible undo unit whose undo restores the pre-resolution
     // project — deep-compared against the INDEPENDENT `baseline` snapshot, so a broken
     // round-trip (or an in-place mutation of the baseline) would fail here (LOW-3).
-    expect(isCompositeCommand(committed.command)).toBe(true);
     expect(undone.state).toEqual(baseline);
   });
 
@@ -2534,7 +2530,6 @@ describe('ドラッグ中の拘束は予告で、確定の守りは重なりの�
       ringIdForVertex: (hit) => ringIdForLeafVertex(ctx, hit.featureId, hit.vertexId),
       featureMoveAllowed: () => false,
       anchorTime: () => time,
-      currentState: () => root,
       startProcessFor: () => (proposal, onFinished) => onFinished(editBinding.startProcess(proposal)),
       buildSnapshot: (session) => buildEditSnapshot(ctx, session),
       onReleased: (outcome) => {

@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { LeafFeature } from '../feature';
 import type { VertexStore } from '../vertex';
-import { addEnclave, addHole, RING_COMMAND_STATUS, RING_REJECT, type RingCommandResult } from './commands';
+import { RING_ADD_MODE } from './auto-mode';
+import { addRing, RING_COMMAND_STATUS, RING_REJECT, type RingCommandResult } from './commands';
 import { drawn, hole, idPorts, leaf, store, territory } from './fixtures';
 
 type Point = readonly [number, number];
@@ -33,21 +34,21 @@ const STARTS = [0, 1, 2, 3].map((k) => [...ACROSS.slice(k), ...ACROSS.slice(0, k
 describe('日付変更線をまたぐ輪を、地図の左右の端に分けて打つ', () => {
   it.each(STARTS)('穴: 続けて打った列と同じ記録になる（%s から）', (...ring) => {
     const { feature, vertices } = seamLeaf();
-    const split = addHole(feature, drawn(splitAtMapEdges(ring)), vertices, idPorts());
+    const split = addRing(feature, RING_ADD_MODE.Hole, drawn(splitAtMapEdges(ring)), vertices, idPorts());
     expect(split.status).toBe(RING_COMMAND_STATUS.Ok);
-    expect(split).toEqual(addHole(feature, drawn(ring), vertices, idPorts()));
+    expect(split).toEqual(addRing(feature, RING_ADD_MODE.Hole, drawn(ring), vertices, idPorts()));
   });
 
   it.each(STARTS)('穴の中の飛び地: 続けて打った列と同じ記録になる（%s から）', (...ring) => {
     const { feature, vertices } = seamLeaf(true);
-    const split = addEnclave(feature, drawn(splitAtMapEdges(ring)), idPorts(), vertices);
+    const split = addRing(feature, RING_ADD_MODE.Enclave, drawn(splitAtMapEdges(ring)), vertices, idPorts());
     expect(split.status).toBe(RING_COMMAND_STATUS.Ok);
-    expect(split).toEqual(addEnclave(feature, drawn(ring), idPorts(), vertices));
+    expect(split).toEqual(addRing(feature, RING_ADD_MODE.Enclave, drawn(ring), vertices, idPorts()));
   });
 
   it('面からはみ出す穴は、長い辺でなく輪の入れ子の理由で断る', () => {
     const { feature, vertices } = seamLeaf();
-    const result = addHole(feature, drawn([[176, -5], [-160, -5], [-160, 5], [176, 5]]), vertices, idPorts());
+    const result = addRing(feature, RING_ADD_MODE.Hole, drawn([[176, -5], [-160, -5], [-160, 5], [176, 5]]), vertices, idPorts());
     expect(result).toMatchObject({ status: RING_COMMAND_STATUS.Rejected, reason: RING_REJECT.HierarchyInvalid });
   });
 
@@ -58,7 +59,7 @@ describe('日付変更線をまたぐ輪を、地図の左右の端に分けて�
   ])('%s描いた飛び地: 分けて打っても「階層が不正」で断る', (_name, withHole, points) => {
     const { feature, vertices } = seamLeaf(withHole);
     for (const ring of [points, splitAtMapEdges(points)]) {
-      const result = addEnclave(feature, drawn(ring), idPorts(), vertices);
+      const result = addRing(feature, RING_ADD_MODE.Enclave, drawn(ring), vertices, idPorts());
       expect(result).toMatchObject({ status: RING_COMMAND_STATUS.Rejected, reason: RING_REJECT.HierarchyInvalid });
     }
   });
@@ -75,9 +76,9 @@ describe('日付変更線をまたぐ輪を、地図の左右の端に分けて�
     ['e', 106, 20], ['f', 2, 20], ['g', -98, 20], ['h', 162, 20],
   );
   const enclaveIn = (feature: LeafFeature, vertices: VertexStore) => (points: readonly Point[]) =>
-    addEnclave(feature, drawn(points), idPorts(), vertices);
+    addRing(feature, RING_ADD_MODE.Enclave, drawn(points), vertices, idPorts());
   const holeIn = (feature: LeafFeature, vertices: VertexStore) => (points: readonly Point[]) =>
-    addHole(feature, drawn(points), vertices, idPorts());
+    addRing(feature, RING_ADD_MODE.Hole, drawn(points), vertices, idPorts());
 
   it.each<[string, (points: readonly Point[]) => RingCommandResult, readonly Point[], readonly Point[]]>([
     ['面の縁に触れる最上位の飛び地', enclaveIn(seamLeaf().feature, seamLeaf().vertices), [[170, 10], [-170, 10], [180, 40]], [[170, 10], [190, 10], [180, 40]]],

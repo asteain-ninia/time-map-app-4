@@ -161,7 +161,6 @@ describe('書く所は生の所属を写す（B191 の D8）', () => {
     });
     if (drilled.status !== DRILL_STATUS.Drilled) throw new Error('穴をあけられない形');
     const { proposal } = drilled;
-    expect(proposal.inheritedParentId).toBe(B191_PARENT);
     expect(proposal.newFeature.parentId).toBe(B191_PARENT);
 
     // 確定しても、新しい地物の歴史の錨は 1550 年の 1 本で、所属は P（B191-3）。P が戻る年にはその下位領域に数えられ、

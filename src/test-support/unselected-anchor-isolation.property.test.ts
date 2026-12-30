@@ -13,7 +13,8 @@ import { createLeafFeature, FEATURE_KIND, referencedVertexIds, withAttributes, w
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { DEFAULT_UI_SETTINGS } from '../domain/persistence/default-ui-settings';
 import { serialize, checkConsistency } from '../domain/persistence/index';
-import { addHole, deleteHoleRing, RING_COMMAND_STATUS, RING_DELETE_OUTCOME } from '../domain/ring-edit/commands';
+import { RING_ADD_MODE } from '../domain/ring-edit/auto-mode';
+import { addRing, deleteHoleRing, RING_COMMAND_STATUS, RING_DELETE_OUTCOME } from '../domain/ring-edit/commands';
 import { snapshotForLeaf } from '../domain/ring-edit/confirm';
 import { createShape, createTerritoryRing, RING_KIND, withRingVertexIds } from '../domain/ring';
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
@@ -135,7 +136,7 @@ function prepare(root: DomainRoot, op: Op, step: number): Prepared | undefined {
       const coordinates = ring.vertexIds.map(id => store.byId.get(id)!.coordinate);
       const x = Math.min(...coordinates.map(c => c.lon)) + 2;
       const lat = Math.min(...coordinates.map(c => c.lat)) + 2;
-      const hole = addHole(feature, [[x, lat], [x + 2, lat], [x + 2, lat + 2], [x, lat + 2]]
+      const hole = addRing(feature, RING_ADD_MODE.Hole, [[x, lat], [x + 2, lat], [x + 2, lat + 2], [x, lat + 2]]
         .map(([lon, phi]) => createCoordinate(lon!, phi!)), store, ids);
       return hole.status === RING_COMMAND_STATUS.Ok
         ? committed(edit.startProcess(proposal(snapshotForLeaf(hole.feature, hole.vertices)))) : undefined;

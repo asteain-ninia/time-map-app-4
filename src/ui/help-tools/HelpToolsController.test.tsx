@@ -13,7 +13,7 @@ import type { CommandId } from '../shell/index';
 
 import { createSessionStore, type SessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 import { CommandRegistry, COMMAND_ID } from '../shell/index';
-import { AppShell } from '../shell';
+import { AppShellForTest } from '../shell/fixtures-app-shell';
 import { EDIT_MODE } from '../state/session';
 import { buildEmptyProject } from '../file-ops/index';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -123,7 +123,6 @@ describe('HB-8 / HB-9 — the ツール / ヘルプ commands are registered (no 
       COMMAND_ID.HelpShortcuts,
       COMMAND_ID.HelpDiagnostics,
     ]) {
-      expect(registry.isRegistered(id)).toBe(true);
       // No `canRun` gate ⇒ always runnable (help/tools are not editing commands).
       expect(registry.isRunnable(id)).toBe(true);
     }
@@ -133,7 +132,7 @@ describe('HB-8 / HB-9 — the ツール / ヘルプ commands are registered (no 
     const store = makeStore();
     const registry = new CommandRegistry();
     const { unmount } = render(<HelpToolsController store={store} registry={registry} />);
-    expect(registry.isRegistered(COMMAND_ID.ToolsSettings)).toBe(true);
+    expect(registry.isRunnable(COMMAND_ID.ToolsSettings)).toBe(true);
     unmount();
     for (const id of [
       COMMAND_ID.ToolsSettings,
@@ -141,7 +140,7 @@ describe('HB-8 / HB-9 — the ツール / ヘルプ commands are registered (no 
       COMMAND_ID.HelpShortcuts,
       COMMAND_ID.HelpDiagnostics,
     ]) {
-      expect(registry.isRegistered(id)).toBe(false);
+      expect(registry.isRunnable(id)).toBe(false);
     }
   });
 });
@@ -479,7 +478,7 @@ describe('bughunt3 (H1): Ctrl+Z does NOT pass through an open modal to EditUndo'
     function Host(): JSX.Element {
       const [helpModalOpen, setHelpModalOpen] = useState(false);
       return (
-        <AppShell
+        <AppShellForTest
           store={store}
           registry={registry}
           suspended={helpModalOpen}

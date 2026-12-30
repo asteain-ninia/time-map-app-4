@@ -116,6 +116,7 @@ function move(root: DomainRoot, decision: ParentDecision, useRecorded = true, at
   let committed: DomainRoot | undefined;
   let command: Command<DomainRoot> | undefined;
   const tool = renderHook(() => useReparentTool<DomainRoot>({
+    onCommitted: () => {},
     resolveFeatures: () => featuresAt(root, at),
     ...(useRecorded ? { resolveRecordedFeatures: () => recordedFeaturesAt(root, at) } : {}),
     resolveStore: () => verticesAt(root, at),
@@ -148,6 +149,7 @@ function merge(root: DomainRoot, useRecorded = true, destination = F('R'), at = 
   const live = createLiveMergeBinding({ getRoot: () => root, nextVertexId: ids.nextVertexId, nextRingId: ids.nextRingId });
   let committed: DomainRoot | undefined;
   const tool = renderHook(() => useMergeTool<DomainRoot>({
+    onCommitted: () => {},
     resolveFeatures: () => featuresAt(root, at),
     ...(useRecorded ? { resolveRecordedFeatures: () => recordedFeaturesAt(root, at) } : {}),
     resolveStore: () => verticesAt(root, at),

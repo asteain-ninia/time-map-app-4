@@ -15,7 +15,7 @@ import { createLeafFeature, type LeafFeature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { createVertex, createVertexStore, getVertex } from '../domain/vertex';
-import { isCompositeCommand, type Command } from '../domain/command/index';
+import { type Command } from '../domain/command/index';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
 import { EMPTY_SELECTION, replaceVertices, reresolveAfterStructureChange } from '../domain/selection/index';
@@ -164,7 +164,6 @@ describe('runUnshare — ONE undo unit, real applyEditProposal, remap to v', () 
     expect(result).not.toBeNull();
     expect(recorded).toHaveLength(1);
     const { command, preference } = recorded[0]!;
-    expect(isCompositeCommand(command)).toBe(true);
 
     const forward = command.execute(root);
     clearLiveLookupCache();

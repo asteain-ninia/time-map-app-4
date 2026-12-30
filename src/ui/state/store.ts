@@ -17,13 +17,11 @@ import {
   type ExistenceAtTime,
   type NextTargetPreference,
   type SelectionState,
-  addVertices,
   replaceVertices,
   reresolveAfterStructureChange,
   revalidateForDisplay,
   revalidateForTimeMove,
   revalidateAfterEdit,
-  toggleVertex,
   withActiveFeature,
   selectActiveFeature,
   withoutVertexSet,
@@ -307,10 +305,6 @@ export interface SessionStoreActions<S> {
   setActiveFeature(featureId: FeatureId | null): void;
   /** 頂点の選択を置き換える。 */
   replaceVertexSelection(ownerFeatureId: FeatureId, vertexIds: Iterable<VertexId>): void;
-  /** 頂点を 1 つ、選択に足すか外す。 */
-  toggleVertexSelection(ownerFeatureId: FeatureId, vertexId: VertexId): void;
-  /** 範囲選択の頂点を選択に足す。 */
-  addVerticesToSelection(ownerFeatureId: FeatureId, vertexIds: Iterable<VertexId>): void;
   /** 選択（地物と頂点）をすべて外す。 */
   clearSelection(): void;
   /**
@@ -370,14 +364,10 @@ export interface SessionStoreActions<S> {
   addLoadRefusalListener(listener: () => void): () => void;
   setTimelineRange(min: TimePoint, max: TimePoint): void;
 
-  setCamera(camera: Camera): void;
   updateCamera(patch: Partial<Camera>): void;
-  setCenterLon(centerLon: number): void;
 
   /** 表示する階層の深さ（全体）。 */
   setGlobalDepth(depth: number): void;
-  /** フォーカスする地物。`null` で外す。ほかの欄は保つ。 */
-  setFocusOrigin(originId: FeatureId | null): void;
   /** フォーカスした地物の中の深さ。 */
   setFocusDepth(depth: number): void;
   /** フォーカスした地物を強調するか。 */
@@ -1065,16 +1055,6 @@ export function createSessionStore<S>(
       );
     },
 
-    toggleVertexSelection(ownerFeatureId, vertexId) {
-      set(selectionPatch(toggleVertex(get().selection, ownerFeatureId, vertexId)));
-    },
-
-    addVerticesToSelection(ownerFeatureId, vertexIds) {
-      set(
-        selectionPatch(addVertices(get().selection, ownerFeatureId, vertexIds)),
-      );
-    },
-
     clearSelection() {
       set(selectionPatch(EMPTY_SELECTION));
     },
@@ -1191,10 +1171,6 @@ export function createSessionStore<S>(
       set({ timelineMin: min, timelineMax: max });
     },
 
-    setCamera(camera) {
-      set({ camera });
-    },
-
     updateCamera(patch) {
       // 表の `centerLon` と `camera.centerLon` は同じ値なので、1 回の書き込みで一緒に変える。
       // 分けると、地図を動かすたびに購読が 2 回走る。
@@ -1205,22 +1181,12 @@ export function createSessionStore<S>(
       set(next);
     },
 
-    setCenterLon(centerLon) {
-      set({ centerLon });
-    },
-
     // 値が変わらなければ書き込まない。表示の計算結果の再利用と再描画の要否を `displayControl` の
     // 参照で判定するため、スライダーを動かす間、同じ深さで何度も描き直してしまう。
     setGlobalDepth(depth) {
       const dc = get().displayControl;
       if (dc.globalDepth === depth) return;
       commitDisplayControl({ ...dc, globalDepth: depth });
-    },
-
-    setFocusOrigin(originId) {
-      const dc = get().displayControl;
-      if (dc.focus.originId === originId) return;
-      commitDisplayControl({ ...dc, focus: { ...dc.focus, originId } });
     },
 
     setFocusDepth(depth) {

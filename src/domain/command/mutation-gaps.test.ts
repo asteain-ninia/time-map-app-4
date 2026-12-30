@@ -4,14 +4,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { createCommandResult } from './result';
-import { defineCommandKind, type Command } from './command';
+import { type Command } from './command';
 import { createHistory, execute, withLimit } from './history';
-
-const KIND = defineCommandKind('test/noop');
 
 function noopCommand(label: string): Command<number> {
   const outcome = (state: number) => ({ state, result: createCommandResult({}) });
-  return { kind: KIND, label, execute: outcome, undo: outcome, redo: outcome };
+  return { label, execute: outcome, undo: outcome, redo: outcome };
 }
 
 describe('withLimit', () => {

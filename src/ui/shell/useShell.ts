@@ -14,8 +14,6 @@ export interface ShellBinding {
   /** 鍵が閉じているか（＝読むだけ）。`mode === View` と同値。 */
   readonly locked: boolean;
   readonly editable: boolean;
-  /** ロックの切り替え。ロックしても選択は残す。解除すると「選択」ツールに戻る。 */
-  readonly setLocked: (locked: boolean) => void;
   readonly selectTool: (tool: ToolId | null) => void;
   /** 「選択」道具を構えているか（道具を外した状態も「選択」とみなす）。 */
   readonly isSelectToolActive: boolean;
@@ -60,7 +58,6 @@ export function setShellLocked<S>(store: StoreApi<SessionStore<S>>, locked: bool
 export function useShell<S>(store: StoreApi<SessionStore<S>>): ShellBinding {
   const mode = useStore(store, (s) => s.mode);
   const activeTool = useStore(store, (s) => s.activeTool);
-  const setLocked = useCallback((locked: boolean) => setShellLocked(store, locked), [store]);
 
   const selectTool = useCallback(
     (tool: ToolId | null) => {
@@ -75,7 +72,6 @@ export function useShell<S>(store: StoreApi<SessionStore<S>>): ShellBinding {
     activeTool,
     locked: mode === EDIT_MODE.View,
     editable: canEdit(mode),
-    setLocked,
     selectTool,
     isSelectToolActive: isSelectTool(activeTool),
   };

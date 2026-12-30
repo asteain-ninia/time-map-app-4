@@ -2455,7 +2455,6 @@ export function App(): JSX.Element {
             <SurveyOptionBar<DomainRoot> store={store} optionBar={optionBarStore} />
             <AddToolControllerWithParents
               store={store}
-              startProcess={hostBootstrap.startProcess}
               startProcessWithProgress={hostBootstrap.startProcessWithProgress}
               ids={hostBootstrap.ids}
               nextRingId={hostBootstrap.nextRingId}

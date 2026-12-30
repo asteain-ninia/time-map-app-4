@@ -27,7 +27,7 @@ function makeStore(mode: EditMode = EDIT_MODE.View): StoreApi<SessionStore<S>> {
 describe('LockButton（鍵 1 個）', () => {
   it('状態で文字が入れ替わり、押されている印は「閉じている」ときに立つ', () => {
     const store = makeStore(EDIT_MODE.View);
-    render(<LockButton store={store} />);
+    render(<LockButton store={store} onSetLocked={(locked) => setShellLocked(store, locked)} />);
     const btn = screen.getByTestId('mode-view');
     expect(btn).toHaveTextContent(LOCK_LABELS.locked);
     expect(btn).toHaveAttribute('aria-pressed', 'true');
@@ -39,7 +39,7 @@ describe('LockButton（鍵 1 個）', () => {
 
   it('押すと読むだけ ⇄ 直せるを往復する（K-6 の唯一の判定点）', () => {
     const store = makeStore(EDIT_MODE.View);
-    render(<LockButton store={store} />);
+    render(<LockButton store={store} onSetLocked={(locked) => setShellLocked(store, locked)} />);
     const btn = screen.getByTestId('mode-view');
 
     fireEvent.click(btn);
@@ -56,7 +56,7 @@ describe('LockButton（鍵 1 個）', () => {
     const store = makeStore(EDIT_MODE.Edit);
     let resume: DraftContinuation | undefined;
     store.getState().addDraftGate((proceed) => { resume = proceed; return true; });
-    render(<LockButton store={store} />);
+    render(<LockButton store={store} onSetLocked={(locked) => setShellLocked(store, locked)} />);
     fireEvent.click(screen.getByTestId('mode-view'));
     expect(store.getState().mode).toBe(EDIT_MODE.Edit);
     expect(resume).toBeDefined();
@@ -95,7 +95,7 @@ describe('LockButton（鍵 1 個）', () => {
   );
 
   it('ツールチップを一切持たない（設計書 §H.2 / U-9 / HB-16）', () => {
-    render(<LockButton store={makeStore()} />);
+    render(<LockButton store={makeStore()} onSetLocked={() => {}} />);
     const btn = screen.getByTestId('mode-view');
     // 吹き出しの包みも…
     expect(btn.closest('.tooltip')).toBeNull();

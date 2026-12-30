@@ -3,7 +3,7 @@
 //
 // - 押す: `beginDrag`。頂点なら移動、選んでいる地物なら全体の移動、辺の中点なら頂点の追加。
 // - 動かす: `updateDrag`。必要な関数が渡されていれば、エッジ滑りと吸着も計算する。
-// - 離す: ドラッグなら `confirmRelease` で確定する。クリックは、辺の中点を除いて何もしない。
+// - 離す: ドラッグなら `prepareRelease` で提案を作り、確定の処理へ渡す。クリックは、辺の中点を除いて何もしない。
 // - 中断: `discardDrag`。
 //
 // ここは順序だけを決める。座標の変換・近傍の検索・記録の組み立ては、全部外から受け取る。
@@ -18,7 +18,6 @@ import {
   RELEASE_OUTCOME,
   movingVertexIds,
   prepareRelease,
-  runReleaseProcess,
   setDeltaAdmitsSnap,
   updateDrag,
   type BoundaryEdge,
@@ -31,7 +30,6 @@ import {
   type MovingVertexConstraint,
   type ParentContainment,
   type ReleaseOutcome,
-  type ReleaseProcess,
   type SlideResult,
   type SnapCandidate,
   type SnapDecision,
@@ -50,25 +48,6 @@ import type { FeatureId, RingId, VertexId } from '../../domain/ids';
 import type { ScreenPoint } from '../../render';
 import type { EditSessionPort } from './ports';
 import { touchedBoundaries } from './slide-highlight';
-
-/**
- * 確定の処理をツールごとに選ぶ型。まとめると、「元に戻す」に出る操作の名前が
- * 1 つになってしまう。
- */
-export interface ReleaseProcessByTool<S> {
-  readonly ports?: undefined;
-  readonly runProcess?: undefined;
-  /**
-   * 結果は 1 度だけ `onFinished` へ渡す。計算の途中で描画に譲ると、離した後の別の回で呼ばれる。
-   * 中止したときと、前提が変わったときは `undefined`。
-   */
-  readonly startProcessFor: (
-    tool: EditTool,
-  ) => (
-    proposal: EditProposal<FeatureSnapshot>,
-    onFinished: (result: ProcessResult<S> | undefined) => void,
-  ) => void;
-}
 
 export interface SlideSnapNeighbours {
   /** ドラッグの前に頂点があった位置（辺に足す頂点は辺の中点）。押した点と同じ周の経度。`SlideInput` の `origin` に渡す。 */
@@ -93,13 +72,20 @@ export interface SlideSnapNeighbours {
   };
 }
 
-/**
- * 外から受け取る関数。
- *
- * 確定の処理は、1 つだけ渡す形（{@link ReleaseProcess}）と、ツールごとに選ぶ
- * 形（{@link ReleaseProcessByTool}）がある。本番はツールごと。
- */
-export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByTool<S>) & {
+/** 外から受け取る関数。 */
+export interface EditSessionAdapterDeps<S> {
+  /**
+   * 確定の処理をツールごとに選ぶ。まとめると、「元に戻す」に出る操作の名前が 1 つになってしまう。
+   *
+   * 結果は 1 度だけ `onFinished` へ渡す。計算の途中で描画に譲ると、離した後の別の回で呼ばれる。
+   * 中止したときと、前提が変わったときは `undefined`。
+   */
+  readonly startProcessFor: (
+    tool: EditTool,
+  ) => (
+    proposal: EditProposal<FeatureSnapshot>,
+    onFinished: (result: ProcessResult<S> | undefined) => void,
+  ) => void;
   /** 画面の座標を世界の座標に直す。 */
   readonly screenToWorld: (point: ScreenPoint) => WorldCoordinate;
   /** 末端地物の頂点が属するリング。それ以外の頂点では undefined。 */
@@ -128,8 +114,6 @@ export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByToo
   readonly vertexSelection?: () => SelectionState;
   /** 編集を確定する歴史の錨の歴上点（FR-59）。 */
   readonly anchorTime: () => TimePoint;
-  /** 確定時の検証に使う現在のドメイン状態。 */
-  readonly currentState: () => S;
   /** 確定に渡す、変更後の記録を作る。最後の位置と、続いている吸着を反映する。 */
   readonly buildSnapshot: (session: DragSession) => FeatureSnapshot;
   /**
@@ -175,7 +159,7 @@ export type EditSessionAdapterDeps<S> = (ReleaseProcess<S> | ReleaseProcessByToo
   };
   /** いまの位置の近くにある辺・末端地物・頂点。掴んだ頂点があるときだけ、移動のたびに呼ぶ。 */
   readonly neighboursAt?: (preview: WorldCoordinate, session: DragSession) => SlideSnapNeighbours;
-};
+}
 
 /** いま動いている全部の頂点の位置。一緒に動く頂点は、主頂点と同じ量だけ動く（FR-80）。 */
 function movingPositions(
@@ -186,17 +170,6 @@ function movingPositions(
   const dLon = primary.lon - movingSet.primaryFrom.lon;
   const dLat = primary.lat - movingSet.primaryFrom.lat;
   return [primary, ...movingSet.companions.map((c) => ({ lon: c.from.lon + dLon, lat: c.from.lat + dLat }))];
-}
-
-/** 組み立てた提案を、`deps` で指定された方法で確定処理へ渡す。 */
-function startRelease<S>(
-  deps: EditSessionAdapterDeps<S>,
-  tool: EditTool,
-  proposal: EditProposal<FeatureSnapshot>,
-  onFinished: (result: ProcessResult<S> | undefined) => void,
-): void {
-  if ('startProcessFor' in deps) deps.startProcessFor(tool)(proposal, onFinished);
-  else onFinished(runReleaseProcess(deps, deps.currentState(), proposal));
 }
 
 /**
@@ -422,7 +395,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
       return;
     }
     confirming = released;
-    startRelease(deps, tool, proposal, (result) => {
+    deps.startProcessFor(tool)(proposal, (result) => {
       settle(result === undefined ? undefined : { kind: RELEASE_OUTCOME.Processed, result, proposal });
     });
     if (confirming === released) notifyPreview(); // 計算が描画に制御を譲ったため、離した位置の形を表示したままにする。

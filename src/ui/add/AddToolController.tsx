@@ -70,8 +70,7 @@ import { ADD_STRINGS, snapPreviewText, type SaveNavigationKind } from './strings
 import { addToolKindFor } from './tool-kind';
 import { pointsOf } from '../../domain/world-ring/world-ring';
 import type { AddSnapPorts, FacesContaining } from './snap-ports';
-import { ADD_PHASE, useAddTool, type AddCommittedInfo, type StartAddProcess, type StartAddProcessWithProgress } from './useAddTool';
-import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
+import { ADD_PHASE, useAddTool, type AddCommittedInfo, type StartAddProcessWithProgress } from './useAddTool';
 import { processProgressText } from '../shell/process-progress';
 
 /**
@@ -116,8 +115,7 @@ export interface AddDrawSink {
 export interface AddToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
   /** 記録の処理を始める関数。 */
-  readonly startProcess: StartAddProcess<S>;
-  readonly startProcessWithProgress?: StartAddProcessWithProgress<S>;
+  readonly startProcessWithProgress: StartAddProcessWithProgress<S>;
   /** id の採番。 */
   readonly ids: AddIdPorts;
   /** 輪の id の採番（面だけが使う）。 */
@@ -192,11 +190,6 @@ export interface AddToolControllerProps<S> {
   readonly vertexBodyOf?: ((vertexId: VertexId) => WorldCoordinate | null) | undefined;
   /** 地物の表示名。吸着の予告に使う。見つからなければ、内部の id は出さない。 */
   readonly featureNameOf?: ((featureId: FeatureId) => string | null) | undefined;
-  /**
-   * 保存を遅らせるスケジューラー（{@link useDeferredCommit}）。省略時は 1 フレーム描画してから
-   * 保存する。テストでは即座に保存するものを渡す。
-   */
-  readonly commitScheduler?: CommitScheduler | undefined;
   /** オプションバー。ツール名・対象・案内・設定・確定のボタンを出す。 */
   readonly optionBar?: OptionBarStore | undefined;
   /**
@@ -223,7 +216,7 @@ interface AddToolControllerOptionalPorts {
 export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Element | null {
   const {
     store,
-    startProcess,
+    startProcessWithProgress,
     ids,
     nextRingId,
     screenToWorld,
@@ -312,8 +305,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     gridSpacing,
     ids,
     nextRingId,
-    startProcess,
-    ...(props.startProcessWithProgress === undefined ? {} : { startProcessWithProgress: props.startProcessWithProgress, captureSaveGuard }),
+    startProcessWithProgress,
+    captureSaveGuard,
     onCommitted,
     onConflicts,
     ...(resolveProximity ? { resolveProximity } : {}),
@@ -967,23 +960,16 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // 形を確定したら、名前などの入力欄を右サイドバーに出す。
   const chooseParent = add.chooseParent;
   const save = add.save;
-  /** 保存は時間が掛かることがあるので、［保存］の文を変えてから始め、2 回目は受けない。 */
-  const saveDeferred = useDeferredCommit(
-    props.commitScheduler === undefined ? undefined : { schedule: props.commitScheduler },
-  );
-  const runSaveDeferred = saveDeferred.run;
   const runSave = useCallback(
     (properties: NewFeatureProperties) => {
       // 読み込み中は保存しない。断られた状態に移ると、やめるしかなくなる。
       if (store.getState().refuseEditDuringLoad()) return;
-      if (props.startProcessWithProgress === undefined) runSaveDeferred(() => save(properties));
-      else save(properties);
+      save(properties);
     },
-    [runSaveDeferred, save, store, props.startProcessWithProgress],
+    [save, store],
   );
-  const saveBusy = saveDeferred.busy || add.saving;
-  const saveBusyLabel = add.progress !== null ? processProgressText(add.progress)
-    : saveDeferred.busy ? ADD_STRINGS.saving : null;
+  const saveBusy = add.saving;
+  const saveBusyLabel = add.progress !== null ? processProgressText(add.progress) : null;
   const phase = add.phase;
   const sessionTool = add.session?.tool;
   const defaultParentId = add.defaultParentId;

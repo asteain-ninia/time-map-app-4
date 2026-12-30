@@ -7,7 +7,6 @@
 import {
   EMPTY_COMMAND_RESULT,
   createStateSwapCommand,
-  defineCommandKind,
   type Command,
 } from '../../domain/command/index';
 import type { BaseMapReference, DomainProject } from '../../domain/persistence/index';
@@ -27,7 +26,6 @@ export interface PreparedProjectSettingsChange {
 }
 
 
-const SETTINGS_COMMIT_KIND = defineCommandKind('project-settings-change');
 
 /**
  * プロジェクト設定を変えるコマンドを作る。何も変わらなければ `null`。
@@ -60,5 +58,5 @@ export function createProjectSettingsChangeCommand(
     ...(baseMap !== undefined ? { baseMap } : {}),
   };
   // 地物の形は変えないので、結果は空にする。
-  return createStateSwapCommand(SETTINGS_COMMIT_KIND, label, root, finalState, EMPTY_COMMAND_RESULT);
+  return createStateSwapCommand(label, root, finalState, EMPTY_COMMAND_RESULT);
 }

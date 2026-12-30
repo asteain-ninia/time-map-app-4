@@ -7,7 +7,8 @@ import { ADD_TOOL_KIND, type AddSnapshot } from '../domain/add/index';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { FEATURE_KIND } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
-import { RING_COMMAND_STATUS, addEnclave } from '../domain/ring-edit/commands';
+import { RING_ADD_MODE } from '../domain/ring-edit/auto-mode';
+import { RING_COMMAND_STATUS, addRing } from '../domain/ring-edit/commands';
 import { snapshotForLeaf } from '../domain/ring-edit/confirm';
 import { ADD_PHASE, useAddTool, type UseAddToolOptions } from './add/useAddTool';
 import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-binding';
@@ -165,7 +166,7 @@ describe('追加で、1 周先の自分と重なる面は確定しない（B664�
       gridSpacing: 10,
       ids: { nextFeatureId: () => asFeatureId('f1'), nextVertexId: () => asVertexId(`v${String((v += 1))}`) },
       nextRingId: () => asRingId('r1'),
-      startProcess: () => {
+      startProcessWithProgress: () => {
         throw new Error('確定の手続きまで進んではいけない');
       },
       onCommitted: () => {},
@@ -186,7 +187,7 @@ describe('追加で、1 周先の自分と重なる面は確定しない（B664�
       gridSpacing: 10,
       ids: { nextFeatureId: () => asFeatureId('f1'), nextVertexId: () => asVertexId(`v${String((v += 1))}`) },
       nextRingId: () => asRingId('r1'),
-      startProcess: () => {
+      startProcessWithProgress: () => {
         throw new Error('この検査では呼ばない');
       },
       onCommitted: () => {},
@@ -208,7 +209,7 @@ describe('輪郭の編集で、1 周先の自分と重なる飛び地は確定�
     if (target === undefined || target.kind !== FEATURE_KIND.Leaf) throw new Error('面が無い');
     let n = 0;
     const ids = { nextVertexId: () => asVertexId(`e-v-${String((n += 1))}`), nextRingId: () => asRingId(`e-r-${String((n += 1))}`) };
-    const added = addEnclave(target, band(east).map(([, lon, lat]) => ({ lon, lat })), ids, verticesAt(root, Y(100)));
+    const added = addRing(target, RING_ADD_MODE.Enclave, band(east).map(([, lon, lat]) => ({ lon, lat })), verticesAt(root, Y(100)), ids);
     if (added.status !== RING_COMMAND_STATUS.Ok) throw new Error(`飛び地を組めない: ${JSON.stringify(added)}`);
     const binding = createLiveShapeEditBinding({ getRoot: () => root, ...ids }, UI_COMMAND_LABEL.RingAdd);
     return binding.startProcess(createEditProposal(F('S'), Y(100), snapshotForLeaf(added.feature, added.vertices)));

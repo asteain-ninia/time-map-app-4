@@ -354,7 +354,6 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     vertexSelection: () => store.getState().selection,
     // 離したときに読むが、押したときの年と同じ。ドラッグ中の年の変更は、`mount/input.ts` が止める。
     anchorTime: () => store.getState().currentTime,
-    currentState: () => store.getState().domain,
     // `.ports` は重なりを調べないので渡さない。
     startProcessFor: (tool) => (proposal, onFinished) =>
       options.startEditProcess(editBindings[tool], proposal, onFinished),

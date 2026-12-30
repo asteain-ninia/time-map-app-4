@@ -2257,7 +2257,7 @@ describe('増分 8D: バックアップから開く — 世代は保存先にな
     });
     const before = store.getState().domain;
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
-    expect(registry.isRegistered(COMMAND_ID.FileOpenBackup)).toBe(true);
+    expect(registry.isRunnable(COMMAND_ID.FileOpenBackup)).toBe(true);
 
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpenBackup); });
     const row = await screen.findByTestId('backup-row');

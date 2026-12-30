@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { greatCircleDistanceKm } from '../../domain/geo/geodesy';
 import {
+  formatCoordinate,
   formatLatDecimal,
   formatLatDms,
   formatLonDecimal,
@@ -116,8 +117,10 @@ describe('currentMeasurement (FR-14 readout)', () => {
   it('measures the last confirmed line when idle', () => {
     const s = withTwoConfirmed();
     const m = currentMeasurement(s, GEO);
-    expect(m?.start).toEqual(P(-30, -5));
-    expect(m?.end).toEqual(P(40, 15));
+    expect(m?.startDisplay).toEqual(formatCoordinate(P(-30, -5)));
+    expect(s.lines.at(-1)?.start).toEqual(P(-30, -5));
+    expect(m?.endDisplay).toEqual(formatCoordinate(P(40, 15)));
+    expect(s.lines.at(-1)?.end).toEqual(P(40, 15));
   });
 
   it('re-derives distance from the supplied geoParams (教訓 5.3, no stale cache)', () => {
@@ -136,8 +139,8 @@ describe('currentMeasurement lat/lon dual-format display (AC-4 / FR-16 表示経
     const m = currentMeasurement(s, GEO);
     expect(m).not.toBeNull();
     if (m === null) return;
-    // 読み取りの経度は押したままで、文字だけを折りたたむ。
-    expect(m.start.lon).toBeCloseTo(499.7671, 9);
+    // 押した経度はそのまま持ち、文字だけを折りたたむ。
+    expect(s.draft?.start.lon).toBeCloseTo(499.7671, 9);
     // The display contract carries all four strings per endpoint (both forms).
     expect(m.startDisplay.latDms).toBe(formatLatDms(35.6812));
     expect(m.startDisplay.lonDms).toBe(formatLonDms(139.7671));
@@ -168,7 +171,8 @@ describe('B143: 極より外を押して ±90 度へ寄せた端でも、線・�
     s = clickPoint(s, P(30, 104));
     s = clickPoint(s, P(-40, 10));
     const m = expectFinite(s);
-    expect(m!.start).toEqual(P(30, 90));
+    expect(m!.startDisplay).toEqual(formatCoordinate(P(30, 90)));
+    expect(s.lines.at(-1)?.start).toEqual(P(30, 90));
     expect(m!.startDisplay.latDecimal).toBe(formatLatDecimal(90));
     // 北極から北緯 10 度までの大円の距離は、経度に依らず子午線に沿った 80 度ぶん。
     expect(m!.greatCircleKm).toBeCloseTo(greatCircleDistanceKm(P(0, 90), P(0, 10), GEO), 6);
@@ -179,8 +183,10 @@ describe('B143: 極より外を押して ±90 度へ寄せた端でも、線・�
     s = clickPoint(s, P(-120, -95));
     s = clickPoint(s, P(60, -130));
     const m = expectFinite(s);
-    expect(m!.start).toEqual(P(-120, -90));
-    expect(m!.end).toEqual(P(60, -90));
+    expect(m!.startDisplay).toEqual(formatCoordinate(P(-120, -90)));
+    expect(s.lines.at(-1)?.start).toEqual(P(-120, -90));
+    expect(m!.endDisplay).toEqual(formatCoordinate(P(60, -90)));
+    expect(s.lines.at(-1)?.end).toEqual(P(60, -90));
     expect(m!.greatCircleKm).toBeCloseTo(0, 6);
   });
 
@@ -189,8 +195,10 @@ describe('B143: 極より外を押して ±90 度へ寄せた端でも、線・�
     s = clickPoint(s, P(10, 120));
     s = clickPoint(s, P(10, -120));
     const m = expectFinite(s);
-    expect(m!.start).toEqual(P(10, 90));
-    expect(m!.end).toEqual(P(10, -90));
+    expect(m!.startDisplay).toEqual(formatCoordinate(P(10, 90)));
+    expect(s.lines.at(-1)?.start).toEqual(P(10, 90));
+    expect(m!.endDisplay).toEqual(formatCoordinate(P(10, -90)));
+    expect(s.lines.at(-1)?.end).toEqual(P(10, -90));
     // 扁平率 0 の赤道長 40,075 km では、極から極は半周の 20,037.5 km。
     expect(m!.greatCircleKm).toBeCloseTo(40075 / 2, 0);
   });
@@ -200,6 +208,7 @@ describe('B143: 極より外を押して ±90 度へ寄せた端でも、線・�
     s = clickPoint(s, P(0, 0));
     s = updateHover(s, P(50, 200));
     const m = expectFinite(s);
-    expect(m!.end).toEqual(P(50, 90));
+    expect(m!.endDisplay).toEqual(formatCoordinate(P(50, 90)));
+    expect(s.draft?.hover).toEqual(P(50, 90));
   });
 });

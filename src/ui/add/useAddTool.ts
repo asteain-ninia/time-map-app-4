@@ -76,8 +76,7 @@ export interface AddCommittedInfo {
   readonly cropped?: true;
 }
 
-/** 追加の案を渡して、記録の処理を始める関数。 */
-export type StartAddProcess<S> = (proposal: AddProposal) => ProcessResult<S>;
+/** 追加の案を渡して、記録の処理を始める関数。進み具合と結果は `request` で受け取る。 */
 export type StartAddProcessWithProgress<S> = (proposal: AddProposal, request: ProgressRequest<S>) => void;
 
 export const ADD_PHASE = {
@@ -108,8 +107,7 @@ export interface UseAddToolOptions<S> {
   /** 輪の id の採番（面だけが使う）。 */
   readonly nextRingId: () => import('../../domain/ids').RingId;
   /** 記録の処理を始める関数。 */
-  readonly startProcess: StartAddProcess<S>;
-  readonly startProcessWithProgress?: StartAddProcessWithProgress<S>;
+  readonly startProcessWithProgress: StartAddProcessWithProgress<S>;
   readonly captureSaveGuard?: () => () => boolean;
   /** 保存できた。記録と選択の変更は、ホストが行う。 */
   readonly onCommitted: (
@@ -266,7 +264,6 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     gridSpacing,
     ids,
     nextRingId,
-    startProcess,
     startProcessWithProgress,
     captureSaveGuard,
     onCommitted,
@@ -555,8 +552,8 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const current = session;
       const confirmedDraft = draft;
       if (current === null || confirmedDraft === null || saveRun.current !== null) return;
-      if (startProcessWithProgress !== undefined && (sessionRef.current !== current ||
-        draftRef.current !== confirmedDraft || phaseRef.current !== ADD_PHASE.PropertyForm)) return;
+      if (sessionRef.current !== current || draftRef.current !== confirmedDraft ||
+        phaseRef.current !== ADD_PHASE.PropertyForm) return;
       if (crop !== undefined && crop.kind !== 'cropped') return;
       // 含む面が無くても保存できる。集約地物の下位領域は、離れていてもよい。
       const original = assembleAddProposal({
@@ -610,10 +607,6 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
             break;
         }
       };
-      if (startProcessWithProgress === undefined) {
-        accept(startProcess(proposal));
-        return;
-      }
       const hostCurrent = captureSaveGuard?.() ?? (() => true);
       // 同じ粒度・年月日の書き直しは動きとみなさない。
       const savedTimeKey = timePointKey(currentTime);
@@ -639,7 +632,6 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       ids,
       nextRingId,
       vertexBodyOf,
-      startProcess,
       startProcessWithProgress,
       captureSaveGuard,
       saveRun,

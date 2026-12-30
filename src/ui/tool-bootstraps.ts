@@ -49,7 +49,7 @@ import {
   createLiveAffiliationBinding,
 } from './consistency-binding';
 import type { AddIdPorts } from '../domain/add/index';
-import type { StartAddProcess, StartAddProcessWithProgress } from './add/useAddTool';
+import type { StartAddProcessWithProgress } from './add/useAddTool';
 import type { ApplyResolutionsWithProgress } from './conflict/useConflictResolution';
 import type { VertexStore } from '../domain/vertex';
 import type { Feature, LeafFeature } from '../domain/feature';
@@ -123,7 +123,6 @@ export function createSharedIdMint(getRoot: () => DomainProject): SharedIdMint {
 export interface AddBootstrap<S> {
   readonly ids: AddIdPorts;
   readonly nextRingId: () => ReturnType<typeof asRingId>;
-  readonly startProcess: StartAddProcess<S>;
   readonly startProcessWithProgress: StartAddProcessWithProgress<S>;
   /**
    * 重なりで止まった提案の［適用］を、区切って進める関数。処理中でも［キャンセル］と
@@ -145,10 +144,9 @@ export function createAddBootstrap<S>(getRoot: () => S, mint: SharedIdMint): Add
     nextVertexId: ids.nextVertexId,
     nextRingId,
   });
-  const startProcess = live.startProcess as unknown as StartAddProcess<S>;
 
   return {
-    ids, nextRingId, startProcess,
+    ids, nextRingId,
     startProcessWithProgress: live.startProcessWithProgress as unknown as StartAddProcessWithProgress<S>,
     applyResolutionsWithProgressFor: (proposal) =>
       live.applyResolutionsWithProgressFor(proposal) as unknown as ApplyResolutionsWithProgress<S>,

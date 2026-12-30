@@ -19,8 +19,6 @@ import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo, type ColorInfo } from '../../domain/attributes';
 import {
-  isCompositeCommand,
-  defineCommandKind,
   type Command,
 } from '../../domain/command/command';
 import { createCommandResult } from '../../domain/command/result';
@@ -107,7 +105,6 @@ function historyAt(feature: Feature, vids: string[], time: TimePoint = T): Featu
 function swapCommand(baseline: DomainProject, finalState: DomainProject): Command<DomainProject> {
   const result = createCommandResult({ survived: [] });
   return {
-    kind: defineCommandKind('test-swap'),
     label: 'swap',
     execute: () => ({ state: finalState, result }),
     redo: () => ({ state: finalState, result }),
@@ -251,8 +248,9 @@ function adjacencyChangeRoots(autoA: boolean, autoB: boolean): {
 describe('maybeComposeAutoRecolor — composite on adjacency change (FR-94)', () => {
   it('wraps into a single composite and colours adjacent auto features distinctly', () => {
     const { baseline, finalState } = adjacencyChangeRoots(true, true);
-    const cmd = maybeComposeAutoRecolor(swapCommand(baseline, finalState), baseline, T);
-    expect(isCompositeCommand(cmd)).toBe(true);
+    const structural = swapCommand(baseline, finalState);
+    const cmd = maybeComposeAutoRecolor(structural, baseline, T);
+    expect(cmd).not.toBe(structural);
 
     const exec = cmd.execute(baseline);
     expect(fillOf(exec.state, 'A')).not.toBe(fillOf(exec.state, 'B')); // four-color 回避
@@ -280,8 +278,9 @@ describe('maybeComposeAutoRecolor — composite on adjacency change (FR-94)', ()
 
   it('leaves a manual (auto=false) neighbour untouched (不干渉)', () => {
     const { baseline, finalState } = adjacencyChangeRoots(true, false); // A auto, B manual
-    const cmd = maybeComposeAutoRecolor(swapCommand(baseline, finalState), baseline, T);
-    expect(isCompositeCommand(cmd)).toBe(true); // A is a target
+    const structural = swapCommand(baseline, finalState);
+    const cmd = maybeComposeAutoRecolor(structural, baseline, T);
+    expect(cmd).not.toBe(structural); // A is a target
     const exec = cmd.execute(baseline);
     expect(fillOf(exec.state, 'A')).not.toBe('#000000'); // A recoloured
     expect(fillOf(exec.state, 'B')).toBe('#000000'); // B manual, unchanged
@@ -298,7 +297,7 @@ describe('maybeComposeAutoRecolor — short-circuit + trigger (教訓 5.6 / perf
       const cmd = maybeComposeAutoRecolor(structural, baseline, T);
       expect(spy).not.toHaveBeenCalled(); // perf gate: graph never built
       expect(cmd).toBe(structural); // returned unwrapped (reference identity)
-      expect(isCompositeCommand(cmd)).toBe(false);
+      expect(cmd).toBe(structural);
     } finally {
       spy.mockRestore();
     }
@@ -332,7 +331,6 @@ describe('maybeComposeAutoRecolor — short-circuit + trigger (教訓 5.6 / perf
     try {
       const cmd = maybeComposeAutoRecolor(structural, before, T);
       expect(cmd).toBe(structural);
-      expect(isCompositeCommand(cmd)).toBe(false);
       // B177: 隣り合いの入力が等しい確定では前グラフを組み直さない（2回→1回）。
       expect(spy).toHaveBeenCalledTimes(1);
     } finally {
@@ -346,9 +344,10 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
     const { baseline, finalState } = adjacencyChangeRoots(true, true);
     const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
     try {
-      const cmd = maybeComposeAutoRecolor(swapCommand(baseline, finalState), baseline, T);
+      const structural = swapCommand(baseline, finalState);
+      const cmd = maybeComposeAutoRecolor(structural, baseline, T);
       expect(spy).toHaveBeenCalledTimes(1);
-      expect(isCompositeCommand(cmd)).toBe(true);
+      expect(cmd).not.toBe(structural);
       const next = cmd.execute(baseline).state;
       expect(fillOf(next, 'A')).not.toBe(fillOf(next, 'B'));
       expect(cmd.undo(next).state).toBe(baseline);
@@ -378,10 +377,11 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
     const after = rootWith([historyAt(withParentId(a,asFeatureId('G')),['s1','a2','a3']),historyAt(b,['s1','b2','b3']),historyAt(c,['c1','c2','c3']),historyAt(parent(),[])]);
     const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
     try {
-      const cmd = maybeComposeAutoRecolor(swapCommand(baseline,after),baseline,T);
+      const structural = swapCommand(baseline,after);
+      const cmd = maybeComposeAutoRecolor(structural,baseline,T);
       // 従来の末端グラフの動きも調べるが、この国境は末端のグラフでは見えない。
       expect(spy).toHaveBeenCalled();
-      expect(isCompositeCommand(cmd)).toBe(true);
+      expect(cmd).not.toBe(structural);
       const next=cmd.execute(baseline).state;
       expect(fillOf(next,'G')).not.toBe(fillOf(next,'B'));
       expect(cmd.undo(next).state).toBe(baseline);
@@ -397,8 +397,9 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
       historyAt(leafFeature('A',['s1','a2','a'],color(true,DEFAULT_BASE_COLORS[0]!)),['s1','a2','a']),
       historyAt(leafFeature('B',['s1','s2','b'],color(false,DEFAULT_BASE_COLORS[0]!)),['s1','s2','b']),
     ]);
-    const cmd=maybeComposeAutoRecolor(swapCommand(before,after),before,T);
-    expect(isCompositeCommand(cmd)).toBe(true);
+    const structural = swapCommand(before,after);
+    const cmd=maybeComposeAutoRecolor(structural,before,T);
+    expect(cmd).not.toBe(structural);
     const next=cmd.execute(before).state;
     expect(fillOf(next,'A')).not.toBe(fillOf(next,'B'));
     expect(fillOf(next,'B')).toBe(DEFAULT_BASE_COLORS[0]);
@@ -441,9 +442,10 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
     ]);
     const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
     try {
-      const cmd = maybeComposeAutoRecolor(swapCommand(baseline, postRoot), baseline, T);
+      const structural = swapCommand(baseline, postRoot);
+      const cmd = maybeComposeAutoRecolor(structural, baseline, T);
       expect(spy).toHaveBeenCalledTimes(1); // 後グラフだけ
-      expect(isCompositeCommand(cmd)).toBe(true); // 節点が減れば発火は従来どおり
+      expect(cmd).not.toBe(structural); // 節点が減れば発火は従来どおり
     } finally {
       spy.mockRestore();
     }
@@ -454,9 +456,10 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
     const withPalette = { ...finalState, uiSettings: uiSettingsWith(['#111111', '#222222']) };
     const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
     try {
-      const cmd = maybeComposeAutoRecolor(swapCommand(baseline, withPalette), baseline, T);
+      const structural = swapCommand(baseline, withPalette);
+      const cmd = maybeComposeAutoRecolor(structural, baseline, T);
       expect(spy).toHaveBeenCalledTimes(1);
-      expect(isCompositeCommand(cmd)).toBe(true);
+      expect(cmd).not.toBe(structural);
     } finally {
       spy.mockRestore();
     }
@@ -473,8 +476,9 @@ describe('maybeComposeAutoRecolor — FR-100 type changes fire', () => {
     const postRoot = rootWith([
       historyAt(leafFeature('A', VIDS, color(true, '#123456')), VIDS), // auto ON, same geometry
     ]);
-    const cmd = maybeComposeAutoRecolor(swapCommand(baseline, postRoot), baseline, T);
-    expect(isCompositeCommand(cmd)).toBe(true); // 即再配色 despite identical adjacency
+    const structural = swapCommand(baseline, postRoot);
+    const cmd = maybeComposeAutoRecolor(structural, baseline, T);
+    expect(cmd).not.toBe(structural); // 即再配色 despite identical adjacency
     const a = featureByIdAt(cmd.execute(baseline).state, T, asFeatureId('A'))!;
     expect(a.color.autoColorEnabled).toBe(true);
     expect(a.color.fillColor).toBe(DEFAULT_BASE_COLORS[0]); // isolated → palette[0]
@@ -489,8 +493,9 @@ describe('maybeComposeAutoRecolor — FR-100 type changes fire', () => {
       [historyAt(leafFeature('A', VIDS, color(true, DEFAULT_BASE_COLORS[0]!)), VIDS)],
       uiSettingsWith(['#111111', '#222222']), // different base colours
     );
-    const cmd = maybeComposeAutoRecolor(swapCommand(baseline, postRoot), baseline, T);
-    expect(isCompositeCommand(cmd)).toBe(true); // palette change re-resolves the auto colour
+    const structural = swapCommand(baseline, postRoot);
+    const cmd = maybeComposeAutoRecolor(structural, baseline, T);
+    expect(cmd).not.toBe(structural); // palette change re-resolves the auto colour
     expect(fillOf(cmd.execute(baseline).state, 'A')).toBe('#111111'); // NEW palette index 0
   });
 
@@ -505,8 +510,9 @@ describe('maybeComposeAutoRecolor — FR-100 type changes fire', () => {
       historyAt(leafFeature('A', ['a1', 's1', 's2', 'a4'], color(true, '#000000')), ['a1', 's1', 's2', 'a4']),
       historyAt(leafFeature('B', ['s1', 'b2', 'b3', 's2'], color(false, DEFAULT_BASE_COLORS[0]!)), ['s1', 'b2', 'b3', 's2']),
     ]);
-    const cmd = maybeComposeAutoRecolor(swapCommand(baseline, postRoot), baseline, T);
-    expect(isCompositeCommand(cmd)).toBe(true);
+    const structural = swapCommand(baseline, postRoot);
+    const cmd = maybeComposeAutoRecolor(structural, baseline, T);
+    expect(cmd).not.toBe(structural);
     const exec = cmd.execute(baseline);
     expect(fillOf(exec.state, 'A')).not.toBe(DEFAULT_BASE_COLORS[0]); // avoids manual B's colour
     expect(fillOf(exec.state, 'B')).toBe(DEFAULT_BASE_COLORS[0]); // B manual, untouched

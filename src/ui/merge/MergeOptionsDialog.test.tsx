@@ -161,6 +161,7 @@ function mountMerge(laterNotice?: (targetIds: readonly FeatureId[]) => MergeLate
     <>
       <OptionBar store={optionBar} />
       <MergeToolController<DomainRoot>
+        onCommitted={() => {}}
         neighbourBorders={() => () => true}
         store={store}
         optionBar={optionBar}

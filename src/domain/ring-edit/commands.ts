@@ -244,41 +244,12 @@ function drawnRingProblem(
 }
 
 /**
- * 穴を足す。親は、1 点目を土地に含むいちばん深い領土。
- *
- * `shares` は `vertices` と同じ順で、その点が吸着した既存の頂点（{@link mintRingVertices}）。
- * `circlingSide` は、世界を一周する穴の極の側（普通の穴なら渡さない）。
- */
-export function addHole(
-  feature: LeafFeature,
-  vertices: readonly WorldCoordinate[],
-  store: VertexStore,
-  ids: RingIdPorts,
-  shares: readonly (RingVertexShare | null)[] = [],
-  circlingSide?: PoleSide,
-): RingCommandResult {
-  return addRing(feature, RING_ADD_MODE.Hole, vertices, store, ids, shares, circlingSide);
-}
-
-/**
- * 飛び地を足す。1 点目が面の外なら最上位の領土、穴の中ならその穴の子になる。`shares` と
- * `circlingSide` は {@link addHole} と同じ。
- */
-export function addEnclave(
-  feature: LeafFeature,
-  vertices: readonly WorldCoordinate[],
-  ids: RingIdPorts,
-  store: VertexStore,
-  shares: readonly (RingVertexShare | null)[] = [],
-  circlingSide?: PoleSide,
-): RingCommandResult {
-  return addRing(feature, RING_ADD_MODE.Enclave, vertices, store, ids, shares, circlingSide);
-}
-
-/**
  * 描いた輪を、穴か飛び地（`mode`。1 点目で決まる）として足す。確定のときも、描いている途中の
  * 検証でもここを通る。左右の端まで描いた輪は一周の輪郭に書き直し、帯の形なら内側の輪も足して、
  * そこに収まる既存の輪を付け替える。
+ *
+ * `shares` は `vertices` と同じ順で、その点が吸着した既存の頂点（{@link mintRingVertices}）。
+ * `circlingSide` は、世界を一周する輪の極の側（普通の輪なら渡さない）。
  */
 export function addRing(
   feature: LeafFeature,

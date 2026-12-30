@@ -33,7 +33,6 @@ import { createEditProposal, type EditProposal } from '../domain/consistency/ind
 import { createCommandResult, type CommandResult } from '../domain/command/result';
 import {
   createStateSwapCommand,
-  defineCommandKind,
   type Command,
 } from '../domain/command/index';
 import type { NextTargetPreference } from '../domain/selection/index';
@@ -216,8 +215,6 @@ export function buildUnsharePlan(ctx: UnshareContext, intent: UnshareIntent): Un
   };
 }
 
-const UNSHARE_COMMIT_KIND = defineCommandKind('u36-unshare-commit');
-
 /** App から受け取る処理。 */
 export interface UnsharePorts {
   readonly getRoot: () => DomainProject;
@@ -255,7 +252,7 @@ function buildUnshareCommand(
 
   const forward: CommandResult = createCommandResult({ survived, created });
   return {
-    command: createStateSwapCommand(UNSHARE_COMMIT_KIND, UI_COMMAND_LABEL.Unshare, baseline, finalState, forward),
+    command: createStateSwapCommand(UI_COMMAND_LABEL.Unshare, baseline, finalState, forward),
     result: forward,
   };
 }

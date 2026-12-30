@@ -100,7 +100,7 @@ describe('重なりを解決した後の状態行の文（B662）', () => {
     const live = { domain: before, currentTime: timePointYear(1150), activeTool: null, selection: null };
     const success = vi.fn<(text: string) => void>();
     const conflictState = {
-      pending: { status: PROCESS_STATUS.ConflictsPending, conflicts: first, unresolvedConflictIds: [], trialState: before },
+      pending: { status: PROCESS_STATUS.ConflictsPending, conflicts: first, trialState: before },
       pausedTool: false,
       drawnShape: false,
       ...followUp,

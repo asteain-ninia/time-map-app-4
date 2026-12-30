@@ -122,8 +122,6 @@ export interface CommittedResult<S> {
 export interface ConflictsPendingResult<S = unknown> {
   readonly status: typeof PROCESS_STATUS.ConflictsPending;
   readonly conflicts: readonly Conflict[];
-  /** まだ解決が選ばれていない競合。 */
-  readonly unresolvedConflictIds: readonly string[];
   readonly trialState: S;
 }
 

@@ -67,7 +67,6 @@ type S = { tag: string };
 const NEXT_STATE: S = { tag: 'committed' };
 
 const noopCommand: Command<S> = {
-  kind: 'composite' as Command<S>['kind'],
   label: 'ring-edit',
   execute: () => ({ state: NEXT_STATE, result: EMPTY_COMMAND_RESULT }),
   undo: () => ({ state: NEXT_STATE, result: EMPTY_COMMAND_RESULT }),
@@ -194,6 +193,7 @@ function mountRing(withEnclave = false, west = 0, turn = 0): Harness {
     <>
       <OptionBar store={optionBar} />
       <RingEditToolController<S>
+        onCommitted={() => {}}
         optionBar={optionBar}
         store={store}
         startProcess={startProcess}

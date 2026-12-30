@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
 import { useControlKeyWatch } from '../shell/useControlKeyWatch';
-import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint, type ResolveAnchorTime, type ResolveFeature, type ResolveVertexStore } from '../shell/tool-ports';
+import { type ScreenToWorld, type FeatureAtPoint, type ResolveAnchorTime, type ResolveFeature, type ResolveVertexStore } from '../shell/tool-ports';
 import { formatThisTime } from '../timeline/time-display';
 import {
   useReportDrawing,
@@ -123,9 +123,7 @@ export interface RingEditToolControllerProps<S> {
   /** ホイールと中ボタンを、地図の移動・拡大へ渡す。 */
   readonly mapCameraInput?: MapCameraInput | undefined;
   /** 確定した。`endsJoined` は `useRingEditTool` を見る。 */
-  readonly onCommitted?:
-    | ((result: ProcessResult<S>, snapshot: FeatureSnapshot, endsJoined: boolean) => void)
-    | undefined;
+  readonly onCommitted: (result: ProcessResult<S>, snapshot: FeatureSnapshot, endsJoined: boolean) => void;
   /** 重なりが見つかった。解決の画面を出す。`resume` は `useRingEditTool` を見る。 */
   readonly onConflicts?:
     | ((
@@ -200,7 +198,7 @@ export function RingEditToolController<S>(
     style,
   } = props;
   const mapCameraInput = props.mapCameraInput ?? NOOP_MAP_CAMERA_INPUT;
-  const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
+  const onCommitted = props.onCommitted;
   const drawSink = props.drawSink ?? NO_RING_EDIT_DRAW_SINK;
 
   // グリッドの間隔。［面を追加］と同じ設定を使う。

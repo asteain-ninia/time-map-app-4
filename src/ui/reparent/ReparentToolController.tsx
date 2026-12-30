@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
-import { NOOP_COMMITTED, type ScreenToWorld, type FeatureAtPoint, type ResolveRecordedFeatures, type ResolveAnchorTime, type ResolveFeatures, type ResolveShapes, type ResolveVertexStore } from '../shell/tool-ports';
+import { type ScreenToWorld, type FeatureAtPoint, type ResolveRecordedFeatures, type ResolveAnchorTime, type ResolveFeatures, type ResolveShapes, type ResolveVertexStore } from '../shell/tool-ports';
 import {
   useReportDrawing,
 } from '../shell/useToolReports';
@@ -108,13 +108,11 @@ export interface ReparentToolControllerProps<S> {
   /** 記録する前に確認が要るなら、確認を出して真を返す。 */
   readonly askBeforeCommit?: ((result: ProcessResult<S>, commit: () => void) => boolean) | undefined;
   /** 確定した結果を、ホストに渡す。 */
-  readonly onCommitted?:
-    | ((
-        result: ProcessResult<S>,
-        snapshot: AffiliationSnapshot,
-        source: ReparentTargetSource,
-      ) => void)
-    | undefined;
+  readonly onCommitted: (
+    result: ProcessResult<S>,
+    snapshot: AffiliationSnapshot,
+    source: ReparentTargetSource,
+  ) => void;
   /** 重なりが見つかったので、解決の画面を開く。 */
   readonly onConflicts?:
     | ((
@@ -213,7 +211,7 @@ export function ReparentToolController<S>(
       if (isExplicitSingleSource(source)) {
         markedKeySeenFromSingleRef.current = null;
       }
-      (hostOnCommitted ?? NOOP_COMMITTED)(result, snapshot, source);
+      hostOnCommitted(result, snapshot, source);
     },
     [hostOnCommitted],
   );

@@ -7,7 +7,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
 import {
-  NOOP_COMMITTED,
   type ScreenToWorld,
   type FeatureAtPoint,
   type ResolveAnchorTime,
@@ -149,7 +148,7 @@ export interface MergeToolControllerProps<S> extends MergeDialogNotices {
   /** ステータスバー。渡すと、地図で押した地物が対象から外れたことを知らせる。 */
   readonly statusMessages?: StatusMessageStore | undefined;
   /** 確定した後の処理（記録の入れ替えと、結果地物の選択）。 */
-  readonly onCommitted?: ((result: ProcessResult<S>, snapshot: MergeProposal) => void) | undefined;
+  readonly onCommitted: (result: ProcessResult<S>, snapshot: MergeProposal) => void;
   /** 記録する前に確認が要るなら、確認を出して真を返す（{@link useMergeTool}）。 */
   readonly askBeforeCommit?: ((result: ProcessResult<S>, commit: () => void) => boolean) | undefined;
   /** 重なりがあるときに、重なりの解決を開く。 */
@@ -188,7 +187,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
     onConflicts,
   } = props;
   const mapCameraInput = props.mapCameraInput ?? NOOP_MAP_CAMERA_INPUT;
-  const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
+  const onCommitted = props.onCommitted;
   const resolveShapes = props.resolveShapes;
   const drawSink = props.drawSink ?? NO_MERGE_DRAW_SINK;
 

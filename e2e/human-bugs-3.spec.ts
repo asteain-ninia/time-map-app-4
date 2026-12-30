@@ -83,15 +83,15 @@ test.describe('HB3-14 — 属性編集（名前）を保存すると反映され
       await page.locator('[data-testid^="anchor-row-"]').first().click();
 
       // The basic-info form is now editable (edit mode + selected feature). Change the
-      // name and SAVE. HB3-14 regression: the save used to throw `editNotWired` and fail.
+      // name and SAVE. HB3-14: the save must reach the records.
       const basicInfo = page.getByTestId('basic-info');
       await expect(basicInfo).toBeVisible();
       const nameInput = basicInfo.getByLabel('名前');
       await expect(nameInput).toBeEnabled();
       await nameInput.fill('改名テスト国');
       await page.getByTestId('save-button').click();
-      // The save must NOT fail: no error save-message appears (the editNotWired stub
-      // or the no-anchor guard would surface one here).
+      // The save must NOT fail: no error save-message appears (the no-anchor guard would
+      // surface one here).
       await expect(page.getByTestId('save-message')).toHaveCount(0);
 
       // The edit PERSISTED: deselect, re-select the face, and the bound name input

@@ -19,6 +19,7 @@ import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 
 import { createLiveAddBinding } from './consistency-binding';
+import { EMPTY_DRAFTS, setDraftPriority, unresolvedConflictIds } from './conflict/model';
 import type { DomainRoot } from './consistency-context';
 import { project } from './fixtures-project';
 import { applyToEnd } from '../test-support/apply-to-end';
@@ -268,8 +269,9 @@ it('B443: 進み具合を返す本番の口でも、後の回の方針をそれ�
     let result = binding.startProcess(proposal);
     const resolve = binding.applyResolutionsWithProgressFor(proposal);
     const asked: string[][] = [];
+    let drafts = EMPTY_DRAFTS;
     for (let round = 0; round < 8 && result.status === PROCESS_STATUS.ConflictsPending; round += 1) {
-      const unresolvedIds = result.unresolvedConflictIds;
+      const unresolvedIds = unresolvedConflictIds(result.conflicts, drafts);
       const unresolved = result.conflicts.filter((c) => unresolvedIds.includes(c.id));
       asked.push(unresolved.map((c) => c.id));
       const answering = id === 'N2' && round === 0 ? unresolved.slice(0, 1) : unresolved;
@@ -279,6 +281,7 @@ it('B443: 進み具合を返す本番の口でも、後の回の方針をそれ�
         const [keep, trim] = id === 'N0' ? [newer, previous] : [previous, newer];
         return { conflictId: c.id, priorityFeatureId: keep.featureId, adjustFeatureId: trim.featureId };
       });
+      for (const choice of choices) drafts = setDraftPriority(drafts, choice.conflictId, choice.priorityFeatureId);
       // 途中の状態は確定しない。最終結果が返るまで編集前の根はそのまま。
       const before = root;
       result = await new Promise<ProcessResult<DomainRoot>>((done, fail) =>

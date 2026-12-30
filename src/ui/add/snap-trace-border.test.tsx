@@ -37,6 +37,7 @@ import { DEFAULT_FILTER_STATE } from '../discovery/index';
 import { project as projectOf } from '../fixtures-project';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 
+import { finishAtOnce } from './fixtures';
 import { createAddSnapPorts, type AddSnapContext } from './snap-ports';
 import { ADD_STRINGS, ADD_TEXT } from './strings';
 import { ADD_PHASE, useAddTool } from './useAddTool';
@@ -194,7 +195,7 @@ function drawingHook(root: DomainRoot, camera: Camera = CAMERA) {
         nextVertexId: () => asVertexId(`new-v-${String((v += 1))}`),
       },
       nextRingId: () => asRingId(`new-r-${String((r += 1))}`),
-      startProcess: (proposal) => binding.startProcess(proposal),
+      startProcessWithProgress: finishAtOnce((proposal) => binding.startProcess(proposal)),
       onCommitted: (result, featureId) => {
         if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
         committed.state = result.state;

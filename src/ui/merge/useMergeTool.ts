@@ -80,7 +80,7 @@ export interface UseMergeToolOptions<S> {
   /** 確定を断るなら真を返す（読み込みの間）。理由は、呼ばれた側がステータスバーへ出す。 */
   readonly refuseCommit?: () => boolean;
   /** 確定した後の処理（記録の入れ替えと、結果地物の選択）。 */
-  readonly onCommitted?: (result: ProcessResult<S>, snapshot: MergeProposal) => void;
+  readonly onCommitted: (result: ProcessResult<S>, snapshot: MergeProposal) => void;
   /**
    * 記録する前に確認が要るなら、確認を出して真を返す。真なら、対象を選んだまま確定ボタンを押す前の
    * 状態に戻り、確定すると答えたら `commit` を呼ぶ。
@@ -393,7 +393,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
       switch (processResult.status) {
         case PROCESS_STATUS.Committed: {
           const commit = (): void => {
-            onCommitted?.(processResult, editProposal.snapshot);
+            onCommitted(processResult, editProposal.snapshot);
             reset(MERGE_FLOW.Selecting);
           };
           if (askBeforeCommit?.(processResult, commit) === true) resume();

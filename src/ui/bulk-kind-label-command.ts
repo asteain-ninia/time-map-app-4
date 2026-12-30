@@ -1,7 +1,7 @@
 // まとめての種別付けを、根を丸ごと入れ替える 1 つの取り消し単位にする。
 
 import { createEditProposal } from '../domain/consistency/index';
-import { createStateSwapCommand, defineCommandKind, type Command } from '../domain/command/index';
+import { createStateSwapCommand, type Command } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
 import type { DomainId, FeatureId } from '../domain/ids';
 import type { FeatureSnapshot } from '../domain/editing/index';
@@ -11,9 +11,6 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 import { withKindLabel, normalizeKindLabel } from '../domain/feature';
 import type { TimePoint } from '../domain/time/time-point';
 import { type DomainRoot, calendar } from './consistency-context';
-
-/** 一括編集（まとめての種別付け）の識別子。 */
-const BULK_EDIT_COMMIT_KIND = defineCommandKind('u44-bulk-edit-commit');
 
 /**
  * チェックを付けた地物へ、いま見ている年に同じ種別ラベルを付けるコマンド。何件でも
@@ -50,7 +47,7 @@ export function createBulkKindLabelCommandForRoot(
   const touched: ReadonlySet<DomainId> = new Set<DomainId>(changed);
   const forward: CommandResult = createCommandResult({ survived: touched, touched });
   return {
-    command: createStateSwapCommand(BULK_EDIT_COMMIT_KIND, UI_COMMAND_LABEL.BulkKindLabel, root, current, forward),
+    command: createStateSwapCommand(UI_COMMAND_LABEL.BulkKindLabel, root, current, forward),
     changedIds: changed,
   };
 }
