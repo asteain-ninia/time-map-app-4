@@ -22,18 +22,8 @@ import {
   placeVertices,
   worldToClient,
   type WorldPos,
+  drag8,
 } from './helpers';
-
-/** 8 歩に分けて、1 歩ずつ待って引く。 */
-async function drag8(page: Page, from: { x: number; y: number }, dx: number, dy: number): Promise<void> {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  for (let i = 1; i <= 8; i += 1) {
-    await page.mouse.move(from.x + (dx * i) / 8, from.y + (dy * i) / 8);
-    await page.waitForTimeout(40);
-  }
-  await page.mouse.up();
-}
 
 /** 線か点を描いて保存し、その id を返す。 */
 async function addShape(page: Page, tool: 'tool-add.line' | 'tool-add.point', points: readonly (readonly [number, number])[]): Promise<string> {

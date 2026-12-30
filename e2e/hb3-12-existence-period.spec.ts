@@ -32,38 +32,13 @@ import {
   launchApp,
   openPropertySection,
   listedFeatureCount,
+  endField,
+  jumpToYear,
 } from './helpers';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shotDir = resolve(projectRoot, 'screenshots');
 mkdirSync(shotDir, { recursive: true });
-
-/** Land in 編集モード idempotently from any starting mode. */
-async function showFeaturesTab(page: Page): Promise<void> {
-  // HB6: 地物一覧 / 錨一覧 are unified into the「一覧」tab; 現在時刻 mode = 旧地物一覧.
-  const tab = page.getByTestId('sidebar-tab-list');
-  if (await tab.isVisible().catch(() => false)) {
-    await tab.click().catch(() => undefined);
-  }
-  const currentMode = page.getByTestId('list-mode-current');
-  if (await currentMode.isVisible().catch(() => false)) {
-    await currentMode.click().catch(() => undefined);
-  }
-}
-
-async function showPropertiesTab(page: Page): Promise<void> {
-  const tab = page.getByTestId('sidebar-tab-properties');
-  if (await tab.isVisible().catch(() => false)) {
-    await tab.click().catch(() => undefined);
-  }
-}
-
-async function featureListCount(page: Page): Promise<number> {
-  await showFeaturesTab(page);
-  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の正本は `unified-list-count`
-  // の表示で、共通ヘルパ（helpers.listedFeatureCount）にまとめてある。
-  return listedFeatureCount(page);
-}
 
 /**
  * Locate a control of the per-anchor 存続期間 開始 editor. FR-70 replaced the year-only
@@ -74,13 +49,6 @@ async function featureListCount(page: Page): Promise<number> {
 function startField(panel: Locator, suffix: string): Locator {
   return panel
     .locator(`[data-testid^="anchor-interval-start-"][data-testid$="-${suffix}"]`)
-    .first();
-}
-
-/** Locate a control of the per-anchor 存続期間 終了 editor (same derivation as startField). */
-function endField(panel: Locator, suffix: string): Locator {
-  return panel
-    .locator(`[data-testid^="anchor-interval-end-"][data-testid$="-${suffix}"]`)
     .first();
 }
 
@@ -97,20 +65,10 @@ async function openIntervalEditor(page: Page, panel: Locator): Promise<void> {
 
 /** Enter 編集モード, reselect the first feature, and open its 存続期間 editor. */
 async function reselectAndOpenEditor(page: Page, panel: Locator): Promise<void> {
-  await showFeaturesTab(page);
+  await page.getByTestId('sidebar-tab-list').click();
   await page.locator('[data-testid^="feature-list-item-"]').first().click();
-  await showPropertiesTab(page);
+  await page.getByTestId('sidebar-tab-properties').click();
   await openIntervalEditor(page, panel);
-}
-
-/** Jump the time cursor to a precise year via the 直接ジャンプ (YearMonthDayInput). */
-async function jumpToYear(page: Page, year: number): Promise<void> {
-  const yearInput = page.getByLabel('直接ジャンプ 年', { exact: true });
-  await yearInput.fill(String(year));
-  // `exact` so the 未指定 toggle buttons (accessible name「直接ジャンプ 月 未指定」…)
-  // are not matched — only the literal「ジャンプ」confirm button.
-  await page.getByRole('button', { name: 'ジャンプ', exact: true }).click();
-  await expect(page.getByTestId('timeline-current')).toHaveText(`${year}年`);
 }
 
 test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動かすと、その前では地物が消える', () => {
@@ -125,27 +83,20 @@ test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動�
 
       // The default current time is year 0; the face is present, so the 地物一覧 shows 1.
       await jumpToYear(page, 0);
-      expect(await featureListCount(page)).toBe(1);
+      expect(await listedFeatureCount(page)).toBe(1);
 
       // --- 2. Enter 編集モード, then RESELECT the feature (a mode switch clears selection). ---
       await enterEditMode(page);
-      await showFeaturesTab(page);
+      await page.getByTestId('sidebar-tab-list').click();
       const featureItem = page.locator('[data-testid^="feature-list-item-"]').first();
       await expect(featureItem).toBeVisible();
       await featureItem.click();
       await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
 
       // --- 3. Open the per-anchor存続期間 editor in the property panel + move 開始年→5000. ---
-      await showPropertiesTab(page);
+      await page.getByTestId('sidebar-tab-properties').click();
       const propertiesPanel = page.getByTestId('sidebar-panel-properties');
-      // The editor only renders in editable mode with a wired dispatch (HB3-12). The
-      // anchor id is derived from the feature id + time, so match by the testid prefix.
-      // It lives in a collapsed <details> disclosure — open it (click the summary, the
-      // only one in the anchor list after a single commit) so its inputs become visible.
-      await openPropertySection(page, 'anchor-section');
-      const summary = propertiesPanel.locator('[data-testid^="anchor-interval-summary-"]').first();
-      await expect(summary).toBeVisible();
-      await summary.click();
+      await openIntervalEditor(page, propertiesPanel);
       const startInput = startField(propertiesPanel, 'year');
       await expect(startInput).toBeVisible();
       await startInput.fill('5000');
@@ -153,12 +104,12 @@ test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動�
 
       // --- 4. THE PROOF: at year 1000 (before the new start) the feature is HIDDEN. ---
       await jumpToYear(page, 1000);
-      await expect.poll(async () => featureListCount(page), { timeout: 15_000 }).toBe(0);
+      await expect.poll(async () => listedFeatureCount(page), { timeout: 15_000 }).toBe(0);
       await page.screenshot({ path: resolve(shotDir, 'hb3-12-existence-period.png') });
 
       // --- 5. At year 6000 (after the new start) the feature is SHOWN again. ---
       await jumpToYear(page, 6000);
-      await expect.poll(async () => featureListCount(page), { timeout: 15_000 }).toBe(1);
+      await expect.poll(async () => listedFeatureCount(page), { timeout: 15_000 }).toBe(1);
     } finally {
       await app.close();
     }
@@ -173,21 +124,18 @@ test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動�
       // Commit ONE face (anchored at year 0) and confirm it is present at year 0.
       await commitOneFace(page);
       await jumpToYear(page, 0);
-      expect(await featureListCount(page)).toBe(1);
+      expect(await listedFeatureCount(page)).toBe(1);
 
       // Enter 編集モード and reselect the feature.
       await enterEditMode(page);
-      await showFeaturesTab(page);
+      await page.getByTestId('sidebar-tab-list').click();
       await page.locator('[data-testid^="feature-list-item-"]').first().click();
       await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
 
       // Open the 存続期間 editor and set 開始 = 300年6月15日 (year + month + day).
-      await showPropertiesTab(page);
+      await page.getByTestId('sidebar-tab-properties').click();
       const panel = page.getByTestId('sidebar-panel-properties');
-      await openPropertySection(page, 'anchor-section');
-      const summary = panel.locator('[data-testid^="anchor-interval-summary-"]').first();
-      await expect(summary).toBeVisible();
-      await summary.click();
+      await openIntervalEditor(page, panel);
       await startField(panel, 'year').fill('300');
       await startField(panel, 'month-toggle').click(); // 未指定 → 指定
       await startField(panel, 'month').fill('6');
@@ -198,10 +146,10 @@ test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動�
       // Jump INSIDE the new interval (year 400) — the feature is present again and its
       // anchor row now carries the month/day (round-trip through the REAL store swap).
       await jumpToYear(page, 400);
-      await expect.poll(async () => featureListCount(page), { timeout: 15_000 }).toBe(1);
-      await showFeaturesTab(page);
+      await expect.poll(async () => listedFeatureCount(page), { timeout: 15_000 }).toBe(1);
+      await page.getByTestId('sidebar-tab-list').click();
       await page.locator('[data-testid^="feature-list-item-"]').first().click();
-      await showPropertiesTab(page);
+      await page.getByTestId('sidebar-tab-properties').click();
 
       // 錨ラベル (list view) reflects the stored 年月日.
       await expect(panel.getByText('300年6月15日').first()).toBeVisible();
@@ -228,7 +176,7 @@ test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動�
       // Commit ONE face (anchored at year 0, OPEN-ENDED end=null) and confirm present at 0.
       await commitOneFace(page);
       await jumpToYear(page, 0);
-      expect(await featureListCount(page)).toBe(1);
+      expect(await listedFeatureCount(page)).toBe(1);
 
       await enterEditMode(page);
       const panel = page.getByTestId('sidebar-panel-properties');
@@ -249,9 +197,9 @@ test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動�
 
       // AFTER 3000 the feature is gone (the explicit end applied); at 1000 it still exists.
       await jumpToYear(page, 4000);
-      await expect.poll(async () => featureListCount(page), { timeout: 15_000 }).toBe(0);
+      await expect.poll(async () => listedFeatureCount(page), { timeout: 15_000 }).toBe(0);
       await jumpToYear(page, 1000);
-      await expect.poll(async () => featureListCount(page), { timeout: 15_000 }).toBe(1);
+      await expect.poll(async () => listedFeatureCount(page), { timeout: 15_000 }).toBe(1);
 
       // Round-trip: reselect, the end is now concrete (3000);「継続中にする」reopens it, so
       // AFTER 3000 the feature exists again (open-ended round-trip, no data loss).
@@ -259,7 +207,7 @@ test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動�
       await clickClearOfStickyBars(endField(panel, 'clear'));
       await page.getByTestId('save-button').click();
       await jumpToYear(page, 4000);
-      await expect.poll(async () => featureListCount(page), { timeout: 15_000 }).toBe(1);
+      await expect.poll(async () => listedFeatureCount(page), { timeout: 15_000 }).toBe(1);
     } finally {
       await app.close();
     }

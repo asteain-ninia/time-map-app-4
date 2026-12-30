@@ -1,18 +1,14 @@
 // B323: 本物のZIP読み込みから状態行。修復されない輪を保存済みの座標のまま開く。
-import { mkdirSync,writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect,test } from '@playwright/test';
 import { createBasicAttributes,createColorInfo } from '../src/domain/attributes';
 import { history,leafTile } from '../src/domain/deletion/fixtures';
 import { createLeafFeature } from '../src/domain/feature';
 import { asFeatureId,asRingId,asVertexId } from '../src/domain/ids';
-import { serialize } from '../src/domain/persistence';
 import { createShape,createTerritoryRing } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { INCONSISTENCY_LABEL_TEXT,REPAIR_STRINGS } from '../src/ui/file-ops/strings';
 import { committedVertices,jumpToYear,launchApp,loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 function fixture(name:string,broken:boolean,repair=false) {
   const vertices=(broken?[[0,0],[20,0],[20,2],[20,19],[20,18],[20,20],[0,20]]:[[0,0],[20,0],[20,20],[0,20]])
@@ -24,9 +20,7 @@ function fixture(name:string,broken:boolean,repair=false) {
     const d=leafTile('D',60,0,10,10);
     histories.push(history('D',[{year:1000,features:[d.feature],vertices:d.vertices.slice(1)}]));
   }
-  const path=test.info().outputPath(name+'.gimoza');
-  mkdirSync(dirname(path),{recursive:true});
-  writeFileSync(path,buildTmap({manifest:serialize({...buildEmptyProject(),histories}),baseMapImage:new Uint8Array()}));
+  const path = writeProjectFile(name+'.gimoza', { histories });
   return {path,vertices};
 }
 

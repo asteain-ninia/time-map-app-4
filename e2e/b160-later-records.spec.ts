@@ -8,8 +8,7 @@
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, type Stats } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -20,14 +19,9 @@ import {
   leaveViewMode,
   loadProject,
   projectStats,
-  type LoadProjectOutcome,
 } from './helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { reopenWithoutBoards } from './save-reopen';
 
 const NOR = { id: 'agg-03', name: '正統ノル王国' };
 const DERE = { id: 'agg-02', name: 'デーレ共和国' };
@@ -128,19 +122,6 @@ async function saveWithoutPreSave(page: Page): Promise<void> {
   await expect(result).toContainText('保存しました');
 }
 
-/** 開き直す。**修復の板・未保存の確認が出たら失敗にする**（inc7-fix2 と同じ形）。 */
-async function reopenWithoutBoards(page: Page, path: string): Promise<LoadProjectOutcome> {
-  const loading = loadProject(page, path);
-  const boards = page.locator('[data-testid="repair-dialog"],[data-testid="unsaved-dialog"]').first();
-  const shown = boards
-    .waitFor({ state: 'visible', timeout: 30_000 })
-    .then(() => 'board' as const)
-    .catch(() => 'none' as const);
-  const first = await Promise.race([loading, shown]);
-  if (first === 'board') throw new Error(`開き直しで板が出た: ${(await boards.textContent()) ?? ''}`);
-  return first === 'none' ? loading : first;
-}
-
 /** その年の、その地物の上位領域の欄の文字（選んでいる地物が違うときだけ選び直す）。 */
 async function parentAt(page: Page, row: Target, year: number): Promise<string> {
   await jumpToYear(page, year);
@@ -150,6 +131,9 @@ async function parentAt(page: Page, row: Target, year: number): Promise<string> 
   await page.getByTestId('sidebar-tab-properties').click();
   return ((await page.getByTestId('parent-value').textContent()) ?? '').trim();
 }
+
+/** 開き直しで板が出ないかを見張る長さ。 */
+const BOARD_TIMEOUT = 30_000;
 
 test.describe('B160 — 実データのコピーで、後の年の記録を持つ地物の所属変更', () => {
   test.skip(!existsSync(canonicalPath), `実データ ${REAL_DATA_FILE} が無い`);
@@ -192,7 +176,7 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       expect(preview).not.toContain('「正統ノル王国」の0年の記録を変更します。');
       expect(await parentAt(page, PERESSA, 3400)).toBe(DERE.name);
       await saveWithoutPreSave(page);
-      expect(await reopenWithoutBoards(page, copy)).toBe('loaded');
+      expect(await reopenWithoutBoards(page, copy, BOARD_TIMEOUT)).toBe('loaded');
       await leaveViewMode(page);
       expect(await parentAt(page, PERESSA, 3400)).toBe(DERE.name);
       expect(await parentAt(page, PERESSA, 3200)).toBe(DERE.name);
@@ -215,7 +199,7 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       expect(await parentAt(page, ESSA, 3400)).toBe(NEW_PROVINCE);
       expect(await parentAt(page, GUSI, 3400)).toBe(NEW_PROVINCE);
       await saveWithoutPreSave(page);
-      expect(await reopenWithoutBoards(page, copy)).toBe('loaded');
+      expect(await reopenWithoutBoards(page, copy, BOARD_TIMEOUT)).toBe('loaded');
     } finally {
       await app.close();
     }
@@ -236,7 +220,7 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       await reparentMarked(page, [PERESSA], { kind: 'existing', id: DERE.id, name: DERE.name });
       expect(await parentAt(page, PERESSA, 3500)).toBe(DERE.name);
       await saveWithoutPreSave(page);
-      expect(await reopenWithoutBoards(page, copy)).toBe('loaded');
+      expect(await reopenWithoutBoards(page, copy, BOARD_TIMEOUT)).toBe('loaded');
     } finally {
       await app.close();
     }
@@ -265,7 +249,7 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       };
       await expectWhole();
       await saveWithoutPreSave(page);
-      expect(await reopenWithoutBoards(page, copy)).toBe('loaded');
+      expect(await reopenWithoutBoards(page, copy, BOARD_TIMEOUT)).toBe('loaded');
       await leaveViewMode(page);
       await expectWhole();
     } finally {
@@ -298,7 +282,7 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       await expect(page.getByTestId('app-can-redo')).toHaveText('0');
       expect(await parentAt(page, GAMI, 3400)).toBe(RAV.name);
       await saveWithoutPreSave(page);
-      expect(await reopenWithoutBoards(page, copy)).toBe('loaded');
+      expect(await reopenWithoutBoards(page, copy, BOARD_TIMEOUT)).toBe('loaded');
     } finally {
       await app.close();
     }

@@ -1,15 +1,11 @@
 // B177: 連続の確定・取り消し・保存開き直しと、同じ番号の別の記録を実機で確かめる。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { createColorInfo } from '../src/domain/attributes';
 import { DEFAULT_BASE_COLORS } from '../src/domain/coloring';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS, STYLE_STRINGS } from '../src/ui/property/messages';
 import { enterEditMode, jumpToYear, launchApp, loadProject, openPropertySection } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 const first=DEFAULT_BASE_COLORS[0]!,second=DEFAULT_BASE_COLORS[1]!;
 function writeWorld(adjacent:boolean):string {
@@ -20,10 +16,7 @@ function writeWorld(adjacent:boolean):string {
     year:1000,features:[{...tile.feature,color:createColorInfo(true,i===1?second:first,'#405060','#708090')}],
     vertices:tile.vertices,
   }]));
-  const path=test.info().outputPath(adjacent?'adjacent.gimoza':'apart.gimoza');
-  mkdirSync(dirname(path),{recursive:true});
-  writeFileSync(path,buildTmap({manifest:serialize({...buildEmptyProject(),histories}),baseMapImage:new Uint8Array()}));
-  return path;
+  return writeProjectFile(adjacent?'adjacent.gimoza':'apart.gimoza', { histories });
 }
 
 async function select(page:Page,id:string):Promise<void>{

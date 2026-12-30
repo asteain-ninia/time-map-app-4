@@ -26,14 +26,7 @@ import {
   openDepthOptions,
   squareCorners,
 } from './helpers';
-
-async function readDrawnCount(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as { __E2E__?: { getDrawnFeatureCount: () => number } }).__E2E__;
-    if (e2e === undefined) throw new Error('__E2E__ not ready');
-    return e2e.getDrawnFeatureCount();
-  });
-}
+import { drawnFeatureCount, drawnFeatureFills, waitForE2EHook } from './map-observations';
 
 /** The live vertex-handle count of the ACTIVE feature (Codex F2 — 0 when hidden/deselected). */
 async function readVertexHandleCount(page: Page): Promise<number> {
@@ -43,29 +36,6 @@ async function readVertexHandleCount(page: Page): Promise<number> {
     }).__E2E__;
     return e2e?.getVertexHandlePositions ? e2e.getVertexHandlePositions().length : -1;
   });
-}
-
-/**
- * The color each DRAWN feature is ACTUALLY PAINTED with (renderer `activeColor`: the
- * selection colour when highlighted, else the opacity-baked fill). Because it reports the
- * PAINTED colour — not `style.fill` — a comparison against a baseline captured in the SAME
- * selection state can see BOTH「他が淡くなる」AND a regression that repaints an emphasized
- * feature in the selection colour.
- */
-async function readDrawnFills(page: Page): Promise<Record<string, string>> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getDrawnFeatureFills: () => Record<string, string> };
-    }).__E2E__;
-    if (e2e === undefined) throw new Error('__E2E__ not ready');
-    return e2e.getDrawnFeatureFills();
-  });
-}
-
-async function waitForE2E(page: Page): Promise<void> {
-  await expect
-    .poll(async () => page.evaluate(() => typeof (window as unknown as { __E2E__?: unknown }).__E2E__))
-    .toBe('object');
 }
 
 /**
@@ -87,7 +57,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
     const { app, page } = await launchApp();
     try {
       await expect(page.getByTestId('app-shell')).toBeVisible();
-      await waitForE2E(page);
+      await waitForE2EHook(page);
 
       const { faceId, cx, cy } = await commitOneFace(page);
 
@@ -100,16 +70,16 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       await expect(page.getByTestId('app-active-feature')).toHaveText('');
       await revealFilterPanel(page);
 
-      const withArea = await readDrawnCount(page);
+      const withArea = await drawnFeatureCount(page);
       expect(withArea).toBeGreaterThan(0);
 
       // --- 1. 面オフ: the area leaves the drawn set; re-checking restores it. ---
       const areaToggle = page.getByTestId('display-filter-kind-area');
       await expect(areaToggle).toBeChecked();
       await areaToggle.uncheck();
-      await expect.poll(async () => readDrawnCount(page)).toBeLessThan(withArea);
+      await expect.poll(async () => drawnFeatureCount(page)).toBeLessThan(withArea);
       await areaToggle.check();
-      await expect.poll(async () => readDrawnCount(page)).toBe(withArea);
+      await expect.poll(async () => drawnFeatureCount(page)).toBe(withArea);
 
       // --- 2. 不透明度スライダ: operate it; the control reflects the new value (draw stays). ---
       const opacity = page.getByTestId('display-filter-opacity');
@@ -119,7 +89,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       });
       await expect(opacity).toHaveValue('0.3');
       // Opacity does not cull, so the drawn feature is still present.
-      await expect.poll(async () => readDrawnCount(page)).toBe(withArea);
+      await expect.poll(async () => drawnFeatureCount(page)).toBe(withArea);
 
       // --- 3. 右クリック「この地物を非表示」: cull + un-selectable, then 全て再表示 で復活. ---
       await enterEditMode(page);
@@ -156,7 +126,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       );
 
       // **選んでいるあいだは地図にも残る**（§D.6 規則①の「必ず描く」）。
-      await expect.poll(async () => Object.keys(await readDrawnFills(page))).toContain(faceId);
+      await expect.poll(async () => Object.keys(await drawnFeatureFills(page))).toContain(faceId);
       // ただし **掴めるハンドルは出ない**。隠れているものはツールの対象から外れる
       // （`isToolTargetVisible`）。「見えているのに掴めない」の裏返しで、隠れているものは
       // 表示のために描いているだけで、操作のために描いているのではない。ハンドルを出すのは「頂点」
@@ -169,7 +139,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       // 選択を外すと、そこで初めて描画から落ちる。
       await page.mouse.click(cx + 300, cy); // 空き地を押す → 選択が外れる
       await expect(page.getByTestId('app-active-feature')).toHaveText('');
-      await expect.poll(async () => readDrawnCount(page)).toBeLessThan(withArea);
+      await expect.poll(async () => drawnFeatureCount(page)).toBeLessThan(withArea);
       // ...and a click on where it was selects NOTHING (hidden = click-through).
       await page.mouse.click(cx, cy);
       await expect(page.getByTestId('app-active-feature')).toHaveText('');
@@ -190,7 +160,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       await expect(showAll).toBeEnabled();
       await expect(showAll).toContainText('1 件');
       await showAll.click();
-      await expect.poll(async () => readDrawnCount(page)).toBe(withArea);
+      await expect.poll(async () => drawnFeatureCount(page)).toBe(withArea);
       // 行の印も戻る（🚫 → 👁）。
       await expect(page.getByTestId(`ledger-row-${faceId}`)).toHaveAttribute(
         'data-hidden',
@@ -276,7 +246,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
     const { app, page } = await launchApp();
     try {
       await expect(page.getByTestId('app-shell')).toBeVisible();
-      await waitForE2E(page);
+      await waitForE2EHook(page);
 
       // PARENT face (left half) — committed first as a selectable parent.
       await armAddAreaTool(page);
@@ -299,11 +269,11 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
 
       // FR-42 N=1: expand the 集約 into its children (直轄領 + child) — MORE drawn.
       // **増分 5a**: 深さの操作はオプションバーの「深さ ▾」の中へ移った（設計書 §B.4）。
-      const n0 = await readDrawnCount(page);
+      const n0 = await drawnFeatureCount(page);
       await openDepthOptions(page);
       await page.getByRole('button', { name: '深さを上げる' }).click();
       await expect(page.getByTestId('global-depth-readout')).toContainText('深さ: 1');
-      const n1 = await readDrawnCount(page);
+      const n1 = await drawnFeatureCount(page);
       expect(n1).toBeGreaterThan(n0);
 
       // FR-113 depth filter (順次合成): the expanded 子 leaves sit at depth 1, the 集約 at
@@ -313,7 +283,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       await page.getByTestId('display-filter-depth-toggle').check();
       const depthInput = page.getByTestId('display-filter-depth');
       await expect(depthInput).toHaveValue('0');
-      await expect.poll(async () => readDrawnCount(page)).toBeLessThan(n1);
+      await expect.poll(async () => drawnFeatureCount(page)).toBeLessThan(n1);
     } finally {
       await app.close();
     }
@@ -324,7 +294,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
     const { app, page } = await launchApp();
     try {
       await expect(page.getByTestId('app-shell')).toBeVisible();
-      await waitForE2E(page);
+      await waitForE2EHook(page);
 
       // Two non-overlapping top-level faces (left & right of centre) so「強調した方だけが
       // 濃く、他方が淡く」 is observable in the REAL draw batch.
@@ -337,7 +307,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       expect(leftId).not.toBe('');
       expect(rightId).not.toBe(leftId);
 
-      const plain = await readDrawnFills(page);
+      const plain = await drawnFeatureFills(page);
       expect(Object.keys(plain)).toEqual(expect.arrayContaining([leftId, rightId]));
 
       // --- 1. 右クリック「この地物を強調」→ the OTHER face dims, the target's paint is unchanged. ---
@@ -354,17 +324,17 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       await expect(menu.locator('[data-item-kind="unemphasizeFeature"]')).toHaveCount(0);
       // 右クリックは対象を選択状態にする（教訓 5.11）ので、選択色の影響を切り分けるため「この
       // 選択状態での」基準色をここで記録する。以降の比較は強調の効果だけを確認する。
-      const beforeEmphasis = await readDrawnFills(page);
+      const beforeEmphasis = await drawnFeatureFills(page);
       await emphasize.click();
       await expect(menu).toHaveCount(0);
 
       await expect
-        .poll(async () => (await readDrawnFills(page))[rightId])
+        .poll(async () => (await drawnFeatureFills(page))[rightId])
         .not.toBe(beforeEmphasis[rightId]); // 他の地物が淡くなった (dim others)
       // 強調対象の実塗色は不変 = 強調は選択色を流用しない (FR-82 の選択表示と混同しない).
-      expect((await readDrawnFills(page))[leftId]).toBe(beforeEmphasis[leftId]);
+      expect((await drawnFeatureFills(page))[leftId]).toBe(beforeEmphasis[leftId]);
       // 強調は可視性を変えない — 描画数は不変.
-      expect(Object.keys(await readDrawnFills(page)).length).toBe(Object.keys(plain).length);
+      expect(Object.keys(await drawnFeatureFills(page)).length).toBe(Object.keys(plain).length);
 
       // --- 2. 再度の右クリックでは「強調を解除」に入れ替わる (compose の動的出し分け). ---
       await page.mouse.click(cx - 150, cy, { button: 'right' });
@@ -377,7 +347,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       await unemphasize.click();
       await expect(menu).toHaveCount(0);
       await expect
-        .poll(async () => (await readDrawnFills(page))[rightId])
+        .poll(async () => (await drawnFeatureFills(page))[rightId])
         .toBe(beforeEmphasis[rightId]);
 
       // --- 3. パネルの種別強調 (面) → 面が強調され、脱出口が活性化する. ---
@@ -387,18 +357,18 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       const emphasizeArea = page.getByTestId('display-filter-emphasize-area');
       await expect(emphasizeArea).not.toBeChecked();
       // この選択状態での基準色 (左面が選択中) — 種別強調の前後で比較する.
-      const beforeKindEmphasis = await readDrawnFills(page);
+      const beforeKindEmphasis = await drawnFeatureFills(page);
       await emphasizeArea.check();
       await expect(clearEmphasis).toBeEnabled();
       // 可視軸は無傷 (強調と可視は別軸) — 面の表示チェックは入ったまま、描画数も不変.
       await expect(page.getByTestId('display-filter-kind-area')).toBeChecked();
-      expect(Object.keys(await readDrawnFills(page)).length).toBe(Object.keys(plain).length);
+      expect(Object.keys(await drawnFeatureFills(page)).length).toBe(Object.keys(plain).length);
       // 面を種別強調しても「全ての面が選択色になる」ことは起きない。両面とも強調対象なので
       // 淡くなるものが無く、実際の塗り色は基準のまま（未選択の右面が選択色に変わっていたら失敗）。
       await expect
-        .poll(async () => (await readDrawnFills(page))[rightId])
+        .poll(async () => (await drawnFeatureFills(page))[rightId])
         .toBe(beforeKindEmphasis[rightId]);
-      expect((await readDrawnFills(page))[leftId]).toBe(beforeKindEmphasis[leftId]);
+      expect((await drawnFeatureFills(page))[leftId]).toBe(beforeKindEmphasis[leftId]);
 
       // --- 3b. 種別強調と重なる個別強調は「出す≠起きる」→ 項目は出るが無効 + 理由付き. ---
       await page.mouse.click(cx - 150, cy, { button: 'right' });
@@ -421,10 +391,10 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       await expect(emphasizeArea).not.toBeChecked();
       await expect(clearEmphasis).toBeDisabled();
       await expect
-        .poll(async () => (await readDrawnFills(page))[rightId])
+        .poll(async () => (await drawnFeatureFills(page))[rightId])
         .toBe(beforeKindEmphasis[rightId]);
       await expect
-        .poll(async () => (await readDrawnFills(page))[leftId])
+        .poll(async () => (await drawnFeatureFills(page))[leftId])
         .toBe(beforeKindEmphasis[leftId]);
     } finally {
       await app.close();
@@ -436,7 +406,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
     const { app, page } = await launchApp();
     try {
       await expect(page.getByTestId('app-shell')).toBeVisible();
-      await waitForE2E(page);
+      await waitForE2EHook(page);
 
       // Two non-overlapping top-level faces, left & right of centre.
       const mapInput = page.getByTestId('map-input-layer');

@@ -6,23 +6,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 
-import {
-  addInputLayerBox,
-  armAddAreaTool,
-  drawFace,
-  jumpToYear,
-  launchApp,
-  type ScreenPoint,
-} from './helpers';
-
-function rect(cx: number, cy: number, hw: number, hh: number): readonly ScreenPoint[] {
-  return [
-    [cx - hw, cy - hh],
-    [cx + hw, cy - hh],
-    [cx + hw, cy + hh],
-    [cx - hw, cy + hh],
-  ];
-}
+import { addInputLayerBox, armAddAreaTool, drawFace, jumpToYear, launchApp, rectCorners } from './helpers';
 
 async function openConflict(page: Page): Promise<void> {
   await jumpToYear(page, 1200);
@@ -30,9 +14,9 @@ async function openConflict(page: Page): Promise<void> {
   const b = await addInputLayerBox(page);
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
-  await drawFace(page, rect(cx, cy, 150, 40), { name: 'アルラーク国' });
+  await drawFace(page, rectCorners(cx, cy, 150, 40), { name: 'アルラーク国' });
   await armAddAreaTool(page);
-  await drawFace(page, rect(cx, cy, 40, 140), { name: 'バアカ', waitForSelection: false });
+  await drawFace(page, rectCorners(cx, cy, 40, 140), { name: 'バアカ', waitForSelection: false });
   await expect(page.getByTestId('conflict-dialog')).toBeVisible();
 }
 

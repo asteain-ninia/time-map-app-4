@@ -24,16 +24,12 @@ import {
   worldToClient,
   type ScreenPoint,
   armToolUnselected,
+  type WorldPos,
 } from './helpers';
-
-interface World {
-  readonly lon: number;
-  readonly lat: number;
-}
 
 const inRange = (lon: number): boolean => lon >= -180 && lon < 180;
 
-async function client(page: Page, at: World): Promise<ScreenPoint> {
+async function client(page: Page, at: WorldPos): Promise<ScreenPoint> {
   const p = await worldToClient(page, at);
   return [p.x, p.y];
 }
@@ -97,13 +93,13 @@ function savedLons(path: string): number[] {
 }
 
 interface Snapshot {
-  readonly vertices: Record<string, Record<string, World>>;
+  readonly vertices: Record<string, Record<string, WorldPos>>;
   readonly areas: Record<string, number>;
   readonly total: number;
 }
 
 async function snapshotOf(page: Page, ids: readonly string[]): Promise<Snapshot> {
-  const vertices: Record<string, Record<string, World>> = {};
+  const vertices: Record<string, Record<string, WorldPos>> = {};
   for (const id of ids) vertices[id] = Object.fromEntries(await committedVertices(page, id));
   const report = await leafReport(page, { ids });
   return {
@@ -434,7 +430,7 @@ test.describe('B113 の残り — 継ぎ目をまたぐ形の保存', () => {
       const sharedAfter = Object.keys(aAfter).filter((v) => bAfter.has(v));
       expect(sharedAfter).toHaveLength(1);
       // 座標の集合は変わらない（id が変わっただけ）。面積も同じ。
-      const pts = (vs: Record<string, World>): string[] =>
+      const pts = (vs: Record<string, WorldPos>): string[] =>
         Object.values(vs)
           .map((v) => `${v.lon.toFixed(5)},${v.lat.toFixed(5)}`)
           .sort();

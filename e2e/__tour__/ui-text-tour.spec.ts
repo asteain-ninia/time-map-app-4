@@ -22,8 +22,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
@@ -48,15 +47,12 @@ import {
   type ControlMetrics,
   type LaunchedApp,
   type ScreenPoint,
+  clickMenuCommand,
 } from '../helpers';
+import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
 
 const OUT = resolve(process.env['UI_TEXT_TOUR_OUT'] ?? join(tmpdir(), 'gimoza-ui-text-tour'));
 const SCENE_DIR = join(OUT, 'scenes');
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
 
 /** 巡回で作れた場面がこれより少なければ失敗にする（提案書 §2.3 は 30〜40 場面）。 */
 const MIN_SCENES = 30;
@@ -151,13 +147,6 @@ async function unfoldIfNeeded(page: Page, testid: string, overflowTestid: string
   await expect(page.getByTestId(testid)).toBeVisible();
 }
 
-async function openMenuCommand(page: Page, menu: string, commandId: string): Promise<void> {
-  await page.getByTestId(`menu-${menu}`).click();
-  const item = page.getByTestId(`menu-items-${menu}`).locator(`[data-command="${commandId}"]`);
-  await expect(item).toBeEnabled();
-  await item.click();
-}
-
 /** 実データを一時ディレクトリへ複写する（開いたファイルの隣に世代が書かれるため）。 */
 function copyRealData(): { dir: string; path: string } {
   const dir = mkdtempSync(join(tmpdir(), 'tmap-tour-'));
@@ -196,7 +185,7 @@ test.describe('画面の文言の巡回（project: tour）', () => {
         n += 1;
       }
       await scene(page, 'A10-settings-project', '設定（プロジェクト）', async () => {
-        await openMenuCommand(page, 'tools', 'tools.settings');
+        await clickMenuCommand(page, 'tools', 'tools.settings');
         await expect(page.getByTestId('settings-dialog')).toBeVisible();
         await page.getByTestId('settings-tab-project').click();
       }, async () => undefined);
@@ -210,19 +199,19 @@ test.describe('画面の文言の巡回（project: tour）', () => {
         await page.getByTestId('settings-cancel').click();
       });
       await scene(page, 'A13-about', 'バージョン情報', async () => {
-        await openMenuCommand(page, 'help', 'help.about');
+        await clickMenuCommand(page, 'help', 'help.about');
         await expect(page.getByTestId('about-panel-version')).toBeVisible();
       });
       await scene(page, 'A14-shortcuts', 'ショートカット一覧', async () => {
-        await openMenuCommand(page, 'help', 'help.shortcuts');
+        await clickMenuCommand(page, 'help', 'help.shortcuts');
         await expect(page.getByTestId('shortcuts-panel-row').first()).toBeVisible();
       });
       await scene(page, 'A15-diagnostics', '診断情報', async () => {
-        await openMenuCommand(page, 'help', 'help.diagnostics');
+        await clickMenuCommand(page, 'help', 'help.diagnostics');
         await expect(page.getByTestId('diagnostics-unsaved')).toBeVisible();
       });
       await scene(page, 'A16-jump', '検索して移動', async () => {
-        await openMenuCommand(page, 'tools', 'tools.jump');
+        await clickMenuCommand(page, 'tools', 'tools.jump');
         await expect(page.getByTestId('jump-palette')).toBeVisible();
       });
       await leaveViewMode(page);
@@ -342,7 +331,7 @@ test.describe('画面の文言の巡回（project: tour）', () => {
         await page.getByTestId('rail-overflow-button').click();
       });
       await scene(page, 'B17-backups', 'バックアップから開く', async () => {
-        await openMenuCommand(page, 'file', 'file.openBackup');
+        await clickMenuCommand(page, 'file', 'file.openBackup');
         await expect(page.getByTestId('backup-dialog')).toBeVisible();
       });
     } finally {
@@ -372,7 +361,7 @@ test.describe('画面の文言の巡回（project: tour）', () => {
         await expect(page.getByTestId('app-shell')).toBeVisible();
       });
       await scene(page, 'C03-unsaved', '未保存の確認（新規を押した）', async () => {
-        await openMenuCommand(page, 'file', 'file.new');
+        await clickMenuCommand(page, 'file', 'file.new');
         await expect(page.getByTestId('unsaved-body')).toBeVisible();
       }, async () => {
         await page.getByTestId('unsaved-cancel').click();

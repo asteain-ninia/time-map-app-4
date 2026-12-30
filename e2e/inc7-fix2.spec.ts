@@ -15,9 +15,7 @@
 //
 // **画面の言葉は直書きしない**（教訓 5.64）。件数・年・名前のように意味のある部分だけを読む。
 
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -26,54 +24,27 @@ import {
   enterEditMode,
   jumpToYear,
   launchApp,
-  loadProject,
   loadSyntheticNested,
   projectStats,
   railLaneStats,
   railView,
-  type LaunchedApp,
-  type LoadProjectOutcome,
 } from './helpers';
-
-const PARENT_ID = 'syn-nest-parent';
-const PARENT_NAME = '合成の連邦';
-const OUTSIDER_ID = 'syn-nest-outsider';
-const OUTSIDER_NAME = '合成の外の国';
-
-function childId(index: number): string {
-  return `syn-nest-child-${String(index)}`;
-}
-function childName(index: number): string {
-  return `合成州 ${String(index + 1).padStart(2, '0')}`;
-}
-
-async function revealRow(page: Page, name: string, featureId: string): Promise<void> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill(name);
-  await expect(page.getByTestId(`feature-list-item-${featureId}`)).toBeVisible();
-}
-
-async function selectRow(page: Page, name: string, featureId: string): Promise<void> {
-  await revealRow(page, name, featureId);
-  await page.getByTestId(`feature-list-item-${featureId}`).click();
-  await expect(page.getByTestId('app-active-feature')).toHaveText(featureId);
-}
-
-async function markRow(page: Page, name: string, featureId: string): Promise<void> {
-  await revealRow(page, name, featureId);
-  await page.getByTestId(`ledger-mark-${featureId}`).check();
-}
-
-async function blurToLedger(page: Page): Promise<void> {
-  await page.getByTestId('unified-list-filter').fill('');
-  await page.getByTestId('ledger-scroller').click({ position: { x: 5, y: 5 } });
-}
-
-async function nested(page: Page, children: number, years: readonly number[], year: number): Promise<void> {
-  await loadSyntheticNested(page, children, years);
-  await enterEditMode(page);
-  await jumpToYear(page, year);
-}
+import {
+  childId,
+  childName,
+  PARENT_ID,
+  PARENT_NAME,
+  OUTSIDER_ID,
+  OUTSIDER_NAME,
+  revealRow,
+  selectRow,
+  markRow,
+  parentOf,
+  blurToLedger,
+  nested,
+  pressEndHere,
+} from './ledger-steps';
+import { reopenWithoutBoards, reopenWithDefaultRepairs, saveWithCtrlS, withSavePath } from './save-reopen';
 
 /** 印を付けた地物を、既存の上位領域 `parentId` の下へ移す（所属の道具 → 3 択の板）。 */
 async function moveMarkedInto(page: Page, parentId: string): Promise<void> {
@@ -85,84 +56,13 @@ async function moveMarkedInto(page: Page, parentId: string): Promise<void> {
   await page.getByTestId('tool-edit.select').click();
 }
 
-async function parentOf(page: Page, name: string, featureId: string): Promise<string> {
-  await selectRow(page, name, featureId);
-  await page.getByTestId('sidebar-tab-properties').click();
-  return (await page.getByTestId('parent-value').textContent()) ?? '';
-}
-
 /** 素性欄から終わらせる（子が居れば影響の板を確定する）。 */
 async function endHere(page: Page, name: string, featureId: string): Promise<void> {
-  await selectRow(page, name, featureId);
-  await page.getByTestId('sidebar-tab-properties').click();
-  await page.getByTestId('end-here').click();
+  await pressEndHere(page, name, featureId);
   const board = page.getByTestId('end-here-impact');
   if ((await board.count()) > 0) {
     await page.getByTestId('end-here-impact-confirm').click();
     await expect(board).toHaveCount(0);
-  }
-}
-
-/**
- * 開き直す。**修復ダイアログや未保存の確認が出たら失敗にする**（出ると読み込みが完了しない）。20
- * 秒でタイムアウトとし、表示されているダイアログを理由として記録する。
- */
-async function reopenWithoutBoards(page: Page, path: string): Promise<LoadProjectOutcome> {
-  const loading = loadProject(page, path);
-  const boardShown = page
-    .locator('[data-testid="repair-dialog"],[data-testid="unsaved-dialog"]')
-    .first()
-    .waitFor({ state: 'visible', timeout: 20_000 })
-    .then(() => 'board' as const)
-    .catch(() => 'none' as const);
-  const first = await Promise.race([loading, boardShown]);
-  if (first === 'board') {
-    const text = await page
-      .locator('[data-testid="repair-dialog"],[data-testid="unsaved-dialog"]')
-      .first()
-      .textContent();
-    throw new Error(`開き直しで板が出た: ${text ?? ''}`);
-  }
-  return first === 'none' ? loading : first;
-}
-
-/** 開き直し、修復ダイアログが出たら各行の先頭（既定）の方法を選んで適用する（ダイアログが出なければそのまま）。 */
-async function reopenWithDefaultRepairs(page: Page, path: string): Promise<LoadProjectOutcome> {
-  const loading = loadProject(page, path);
-  const board = page.getByTestId('repair-dialog');
-  const shown = await board
-    .waitFor({ state: 'visible', timeout: 20_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (shown) {
-    const rows = page.locator('[data-testid^="repair-row-"]');
-    const count = await rows.count();
-    for (let i = 0; i < count; i += 1) {
-      await rows.nth(i).locator('[data-testid^="repair-option-"]').first().check();
-    }
-    await page.getByTestId('repair-apply').click();
-  }
-  return loading;
-}
-
-async function saveWithCtrlS(page: Page): Promise<void> {
-  await blurToLedger(page);
-  await page.keyboard.press('Control+s');
-  await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
-}
-
-async function withSavePath(
-  run: (launched: LaunchedApp, savePath: string) => Promise<void>,
-): Promise<void> {
-  const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-inc7-fix2-'));
-  const savePath = join(workDir, 'fix2.gimoza');
-  let launched: LaunchedApp | null = null;
-  try {
-    launched = await launchApp({ extraEnv: { E2E_SAVE_AS_PATH: savePath } });
-    await run(launched, savePath);
-  } finally {
-    await launched?.app.close();
-    rmSync(workDir, { recursive: true, force: true });
   }
 }
 
@@ -172,7 +72,7 @@ async function withSavePath(
 
 test.describe('A-1 — 集約地物を終わらせても、子が後の年に移った別の親との所属は外れない', () => {
   test('1700 年に外の国へ移した子は、王国を 1500 年で終わらせても 1700 年の親が外の国のまま', async () => {
-    await withSavePath(async ({ page }, savePath) => {
+    await withSavePath('inc7-fix2', async ({ page }, savePath) => {
       await nested(page, 3, [1000], 1700);
       // 子 0 を 1700 年に外の国の下へ移す（親の記録は変わらず、1700 年の歴史の錨もできない）。
       await markRow(page, childName(0), childId(0));
@@ -182,9 +82,7 @@ test.describe('A-1 — 集約地物を終わらせても、子が後の年に移
       // 1500 年に親を終了する。親の歴史の錨は 1000 年の 1 つだけなので、再び存在する年は無く、確認の「終了するもの」
       // もステータスバーもそれを表示しない（下の 1700 年の検査）。
       await jumpToYear(page, 1500);
-      await selectRow(page, PARENT_NAME, PARENT_ID);
-      await page.getByTestId('sidebar-tab-properties').click();
-      await page.getByTestId('end-here').click();
+      await pressEndHere(page, PARENT_NAME, PARENT_ID);
       await expect(page.getByTestId('end-here-impact-ends')).toHaveText(
         PROPERTY_STRINGS.endHereImpactHeadingEnds +
           PROPERTY_STRINGS.endHereImpactLineEnds('1500年'),
@@ -226,7 +124,7 @@ test.describe('A-1 — 集約地物を終わらせても、子が後の年に移
   });
 
   test('D1: 王国の下へ入れた国を先に終わらせてから王国を終わらせ、保存 → 開き直しで修復を聞かれない', async () => {
-    await withSavePath(async ({ page }, savePath) => {
+    await withSavePath('inc7-fix2', async ({ page }, savePath) => {
       await nested(page, 3, [1000], 1000);
       // 外の国を 1000 年に親の下へ入れる（自分の系列を持つ子になる）。
       await markRow(page, OUTSIDER_NAME, OUTSIDER_ID);
@@ -413,7 +311,7 @@ test.describe('D5 — 集約地物の下位領域でレールの「この年に�
 
 test.describe('A-4 — 年をまたぐ所属の食い違いは、保存を止めずに聞く', () => {
   test('1 枚の面のまま下位領域を持つ年のある連邦を保存すると、保存の前に理由と次に開いたときの直し方が出て、開き直しの既定の修復で記録が消えない', async () => {
-    await withSavePath(async ({ page }, savePath) => {
+    await withSavePath('inc7-fix2', async ({ page }, savePath) => {
       // 900〜1000 年は、1 枚の面のまま下位領域を持つ連邦。画面の編集では、確定時に集約地物と直轄領へ作り
       // 替えられるので作れない。合成データで直接読み込ませる。
       await loadSyntheticNested(page, 2, [1000], { leafParentFrom: 900 });
@@ -460,7 +358,7 @@ test.describe('A-4 — 年をまたぐ所属の食い違いは、保存を止め
 
 test.describe('B76 — 終わった地物を終わる前の年で改名しても、終わりの後に生き返らない', () => {
   test('1500 年で終わった国を 1300 年で改名 → 2000 年に居ない・取り消しで戻る・保存 → 開き直しで同じ', async () => {
-    await withSavePath(async ({ page }, savePath) => {
+    await withSavePath('inc7-fix2', async ({ page }, savePath) => {
       await nested(page, 2, [1000], 1500);
       await endHere(page, OUTSIDER_NAME, OUTSIDER_ID);
 

@@ -22,7 +22,7 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 import {
   addInputLayerBox,
@@ -40,25 +40,6 @@ const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const shotDir = resolve(projectRoot, 'screenshots');
 mkdirSync(shotDir, { recursive: true });
 
-async function showFeaturesTab(page: Page): Promise<void> {
-  // HB6: 地物一覧 / 錨一覧 are unified into the「一覧」tab; 現在時刻 mode = 旧地物一覧.
-  const tab = page.getByTestId('sidebar-tab-list');
-  if (await tab.isVisible().catch(() => false)) {
-    await tab.click().catch(() => undefined);
-  }
-  const currentMode = page.getByTestId('list-mode-current');
-  if (await currentMode.isVisible().catch(() => false)) {
-    await currentMode.click().catch(() => undefined);
-  }
-}
-
-async function featureListCount(page: Page): Promise<number> {
-  await showFeaturesTab(page);
-  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の正本は `unified-list-count`
-  // の表示で、共通ヘルパー 1 本にまとめてある（helpers.listedFeatureCount）。
-  return listedFeatureCount(page);
-}
-
 test.describe('bughunt3 — グローバルショートカットはモーダル表示中・ツール描画中に suspend される', () => {
   test('H2: 追加描画中の Ctrl+Z は頂点のみ取消し、確定済み地物は残る（二重undo解消）', async () => {
     test.setTimeout(120_000);
@@ -69,7 +50,7 @@ test.describe('bughunt3 — グローバルショートカットはモーダル�
       // --- 1. Commit ONE face so the undo history is non-empty. ---
       await commitOneFace(page);
       await returnToViewMode(page);
-      const countBefore = await featureListCount(page);
+      const countBefore = await listedFeatureCount(page);
       expect(countBefore).toBe(1);
 
       // --- 2. Re-enter 追加モード, place 2 vertices of a NEW (uncommitted) face. ---
@@ -99,7 +80,7 @@ test.describe('bughunt3 — グローバルショートカットはモーダル�
       // still 1 (the commit was never undone through the tool's Ctrl+Z). ---
       await page.getByTestId('add-cancel').click();
       await returnToViewMode(page);
-      await expect.poll(async () => featureListCount(page), { timeout: 15_000 }).toBe(countBefore);
+      await expect.poll(async () => listedFeatureCount(page), { timeout: 15_000 }).toBe(countBefore);
     } finally {
       await app.close();
     }
@@ -149,7 +130,7 @@ test.describe('bughunt3 — グローバルショートカットはモーダル�
       // --- 1. Commit ONE face so an undo WOULD have something to roll back. ---
       await commitOneFace(page);
       await returnToViewMode(page);
-      const countBefore = await featureListCount(page);
+      const countBefore = await listedFeatureCount(page);
       expect(countBefore).toBe(1);
 
       // --- 2. Open the 設定 dialog through the ツール menu (the live導線). ---
@@ -170,7 +151,7 @@ test.describe('bughunt3 — グローバルショートカットはモーダル�
       await page.getByTestId('settings-cancel').click();
       await expect(page.getByTestId('settings-dialog')).not.toBeVisible();
       await returnToViewMode(page);
-      await expect.poll(async () => featureListCount(page), { timeout: 15_000 }).toBe(countBefore);
+      await expect.poll(async () => listedFeatureCount(page), { timeout: 15_000 }).toBe(countBefore);
     } finally {
       await app.close();
     }

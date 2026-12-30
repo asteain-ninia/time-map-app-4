@@ -19,73 +19,23 @@
 // JSON line the runner scrapes. Each step screenshots into
 // screenshots/__bughunt__/r3-*.png.
 
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Page } from '@playwright/test';
 
-import {
-  launchApp,
-  leaveViewMode,
-  listedFeatureCount,
-  returnToViewModeRecording,
-  commitSquareFaceRecording,
-} from '../helpers';
+import { launchApp, leaveViewMode, listedFeatureCount, returnToViewModeRecording } from '../helpers';
 import { createExploration, showSidebarTab } from './explore-probes';
 
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
-mkdirSync(shotDir, { recursive: true });
 
-const { anomalies, record, activeFeature, attachListeners } = createExploration();
-
-let shotN = 0;
-async function shot(page: Page, label: string): Promise<void> {
-  shotN += 1;
-  const n = String(shotN).padStart(2, '0');
-  const file = resolve(shotDir, `r3-${n}-${label}.png`);
-  try {
-    await page.screenshot({ path: file });
-  } catch (e) {
-    record('screenshot-fail', `${label}: ${String(e)}`);
-  }
-}
-
-// Gate the numeric camera hooks for non-finite values after every op.
-async function checkCamera(page: Page, where: string): Promise<void> {
-  const layer = page.getByTestId('map-input-layer');
-  for (const a of ['data-pan-x', 'data-pan-y', 'data-zoom']) {
-    const raw = await layer.getAttribute(a);
-    if (raw === null) continue;
-    const v = Number(raw);
-    if (!Number.isFinite(v)) record('coord-nonfinite', `${where}: ${a}=${raw}`);
-  }
-}
-
-async function handleConflictModalIfPresent(page: Page): Promise<boolean> {
-  const root = page.getByTestId('conflict-modal-root');
-  if ((await root.count()) === 0) return false;
-  record('conflict-modal-opened', 'edit commit paused on the conflict-resolution modal');
-  const cancel = page.getByTestId('conflict-cancel');
-  if (await cancel.isVisible().catch(() => false)) await cancel.click();
-  await root.waitFor({ state: 'detached', timeout: 4000 }).catch(() => {
-    record('conflict-modal-stuck', 'conflict modal did not close after cancel');
-  });
-  return true;
-}
-
-// 面を 1 つ確定し、選択中の地物の id を返す（選択が無ければ ''）。
-async function commitFace(
-  page: Page,
-  cx: number,
-  cy: number,
-  half: number,
-  parentIndex?: number,
-): Promise<string> {
-  await commitSquareFaceRecording(page, record, cx, cy, half, parentIndex, handleConflictModalIfPresent);
-  return activeFeature(page);
-}
+const {
+  anomalies,
+  record,
+  activeFeature,
+  attachListeners,
+  shot,
+  checkCamera,
+  handleConflictModalIfPresent,
+  commitFace,
+} = createExploration('r3');
 
 // Open a top menu and click a command item by its command id (the SAME live path
 // the menu dispatches through). Returns false if the item never became visible.
@@ -297,7 +247,6 @@ test.describe('BUGHUNT R3 — cross-view invariants + settings clamp + search', 
       const evCount = await eventRows.count();
       if (evCount > 0) {
         const current = page.getByTestId('timeline-current');
-        const beforeTime = ((await current.textContent()) ?? '').trim();
         await eventRows.first().click();
         const afterTime = ((await current.textContent()) ?? '').trim();
         if (/NaN|Infinity|undefined/.test(afterTime)) {
@@ -307,7 +256,6 @@ test.describe('BUGHUNT R3 — cross-view invariants + settings clamp + search', 
         if (selAfterEvent === '') {
           record('event-sync-no-selection', 'event-list jump did not promote a feature');
         }
-        void beforeTime;
         await checkCamera(page, 'after-event-jump');
         await shot(page, 'event-jump');
       }

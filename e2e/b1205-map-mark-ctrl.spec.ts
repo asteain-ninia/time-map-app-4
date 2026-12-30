@@ -1,23 +1,16 @@
 // B1205: 選択の道具で実ポインターの Ctrl+クリックを一覧の対象チェックへつなぐ。
-import { mkdirSync,writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect,test } from '@playwright/test';
 import { history,leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { enterEditMode,jumpToYear,launchApp,loadProject,worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 function fixture():string {
-  const path=test.info().outputPath('three-faces.gimoza');
-  mkdirSync(dirname(path),{recursive:true});
   const histories=['a','b','c'].map((id,i)=>{
     const t=leafTile(id,-40+i*30,0,14,14);
     return history(id,[{year:1000,features:[{...t.feature,attributes:{...t.feature.attributes,name:id.toUpperCase()}}],vertices:t.vertices}]);
   });
-  writeFileSync(path,buildTmap({manifest:serialize({...buildEmptyProject(),histories}),baseMapImage:new Uint8Array()}));
-  return path;
+  return writeProjectFile('three-faces.gimoza', { histories });
 }
 
 test('B1205: 地図のCtrl+クリックが右欄を変えず対象チェックだけを加除する',async()=>{

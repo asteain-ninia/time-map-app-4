@@ -4,19 +4,15 @@
 // 選択を出す条件と既定は `src/ui/reparent/ReparentOptionsDialog.test.tsx`、引き継ぎの記録は
 // `src/domain/affiliation/parent-carry.test.ts` が見る。
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { REPARENT_STRINGS } from '../src/ui/reparent/strings';
 
 import { enterEditMode, jumpToYear, launchApp, loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 /**
  * 集約地物 s は最上位で、下位領域 a が離れる 1500〜1800 年は存在しない。w は s の行き先になる別の
@@ -26,29 +22,22 @@ function writeProject(parentEnd?: number): string {
   const inside = leafTile('a', -40, -20, 30, 40, 's');
   const alone = leafTile('a', -40, -20, 30, 40);
   const e = leafTile('e', 10, -20, 30, 40, 'w');
-  const path = test.info().outputPath('absence.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({
-      ...buildEmptyProject(),
-      histories: [
-        history('s', [
-          { year: 1000, end: 1500, features: [aggregate('s')], vertices: [] },
-          { year: 1500, end: 1800, features: [aggregate('s')], vertices: [] },
-          { year: 1800, features: [aggregate('s')], vertices: [] },
-        ]),
-        history('a', [
-          { year: 1000, end: 1500, features: [inside.feature], vertices: inside.vertices },
-          { year: 1500, end: 1800, features: [alone.feature], vertices: alone.vertices },
-          { year: 1800, features: [inside.feature], vertices: inside.vertices },
-        ]),
-        history('w', [{ year: 1000, ...(parentEnd === undefined ? {} : { end: parentEnd }), features: [aggregate('w')], vertices: [] }]),
-        history('e', [{ year: 1000, ...(parentEnd === undefined ? {} : { end: parentEnd }), features: [e.feature], vertices: e.vertices }]),
-      ],
-    }),
-    baseMapImage: new Uint8Array(),
-  }));
-  return path;
+  return writeProjectFile('absence.gimoza', {
+    histories: [
+      history('s', [
+        { year: 1000, end: 1500, features: [aggregate('s')], vertices: [] },
+        { year: 1500, end: 1800, features: [aggregate('s')], vertices: [] },
+        { year: 1800, features: [aggregate('s')], vertices: [] },
+      ]),
+      history('a', [
+        { year: 1000, end: 1500, features: [inside.feature], vertices: inside.vertices },
+        { year: 1500, end: 1800, features: [alone.feature], vertices: alone.vertices },
+        { year: 1800, features: [inside.feature], vertices: inside.vertices },
+      ]),
+      history('w', [{ year: 1000, ...(parentEnd === undefined ? {} : { end: parentEnd }), features: [aggregate('w')], vertices: [] }]),
+      history('e', [{ year: 1000, ...(parentEnd === undefined ? {} : { end: parentEnd }), features: [e.feature], vertices: e.vertices }]),
+    ],
+  });
 }
 
 for (const { parentEnds, choice } of [false, true].flatMap((parentEnds) =>

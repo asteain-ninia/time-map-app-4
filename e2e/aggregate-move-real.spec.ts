@@ -8,9 +8,8 @@
 // ⚠️ 正本は開かない。一時ディレクトリのコピーを開く（§5.48）。
 
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { expect, test, type Page } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
@@ -26,12 +25,8 @@ import {
   projectStats,
   worldToClient,
 } from './helpers';
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
 const STATUS = 'statusbar-result';
 
 /** デーレ共和国の下にある州。頂点の平均がその州の内側に落ちる。 */

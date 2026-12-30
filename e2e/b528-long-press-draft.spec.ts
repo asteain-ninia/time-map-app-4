@@ -1,25 +1,15 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { enterEditMode, jumpToYear, launchApp, loadProject, projectStats } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 for (const answer of ['cancel', 'confirm'] as const) {
   test(`B528: 年送りを長押ししても入力破棄の確認中は最初の移動先から進まない (${answer})`, async () => {
     const face = leafTile('a', -20, -20, 40, 40);
-    const path = test.info().outputPath('long-press-draft.gimoza');
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, buildTmap({
-      manifest: serialize({
-        ...buildEmptyProject(),
-        histories: [history('a', [{ year: 1000, features: [face.feature], vertices: face.vertices }])],
-      }),
-      baseMapImage: new Uint8Array(),
-    }));
+    const path = writeProjectFile('long-press-draft.gimoza', {
+      histories: [history('a', [{ year: 1000, features: [face.feature], vertices: face.vertices }])],
+    });
     const { app, page } = await launchApp();
     try {
       expect(await loadProject(page, path)).toBe('loaded');

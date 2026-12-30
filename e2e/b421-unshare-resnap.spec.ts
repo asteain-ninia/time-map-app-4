@@ -1,5 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { resolveAt } from '../src/domain/anchor-series';
@@ -7,10 +6,9 @@ import { asVertexId } from '../src/domain/ids';
 import { getCalendar } from '../src/domain/time/calendar';
 import { timePointYear } from '../src/domain/time/time-point';
 import { loadTmapBytes } from '../src/shell/io/load';
-import { manifestToProject, serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
+import { manifestToProject } from '../src/domain/persistence/index';
 import { armVertexTool, committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, worldToClient, type WorldPos } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 /** 座標の並び（動かした頂点には新しい番号が発行されるので、番号ではなく座標で比べる）。 */
 const coordList = (m: ReadonlyMap<string, WorldPos>): WorldPos[] =>
@@ -28,15 +26,9 @@ const movedCoord = (
 test('B421 unshare then short drag', async () => {
   const a = leafTile('a', -20, -12, 20, 24);
   const b = leafTile('b', 0, -12, 20, 24, undefined, [a]);
-  const path = test.info().outputPath('adjacent.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({
-      ...buildEmptyProject(),
-      histories: [a, b].map((t) => history(String(t.feature.id), [{ year: 1000, features: [t.feature], vertices: t.vertices }])),
-    }),
-    baseMapImage: new Uint8Array(),
-  }));
+  const path = writeProjectFile('adjacent.gimoza', {
+    histories: [a, b].map((t) => history(String(t.feature.id), [{ year: 1000, features: [t.feature], vertices: t.vertices }])),
+  });
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');
@@ -120,15 +112,9 @@ test('B421 unshare then short drag', async () => {
 test('B421 unshare then drag the original partner side', async () => {
   const a = leafTile('a', -20, -12, 20, 24);
   const b = leafTile('b', 0, -12, 20, 24, undefined, [a]);
-  const path = test.info().outputPath('adjacent-partner.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({
-      ...buildEmptyProject(),
-      histories: [a, b].map((t) => history(String(t.feature.id), [{ year: 1000, features: [t.feature], vertices: t.vertices }])),
-    }),
-    baseMapImage: new Uint8Array(),
-  }));
+  const path = writeProjectFile('adjacent-partner.gimoza', {
+    histories: [a, b].map((t) => history(String(t.feature.id), [{ year: 1000, features: [t.feature], vertices: t.vertices }])),
+  });
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');
@@ -181,15 +167,9 @@ test('B421 unshare then drag the original partner side', async () => {
 test('B478: 共有解除した角の短い引きを取り消し・やり直ししてから引いても吸着し直さない', async () => {
   const a = leafTile('a', -20, -12, 20, 24);
   const b = leafTile('b', 0, -12, 20, 24, undefined, [a]);
-  const path = test.info().outputPath('adjacent-history.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({
-      ...buildEmptyProject(),
-      histories: [a, b].map(t => history(String(t.feature.id), [{ year: 1000, features: [t.feature], vertices: t.vertices }])),
-    }),
-    baseMapImage: new Uint8Array(),
-  }));
+  const path = writeProjectFile('adjacent-history.gimoza', {
+    histories: [a, b].map(t => history(String(t.feature.id), [{ year: 1000, features: [t.feature], vertices: t.vertices }])),
+  });
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');

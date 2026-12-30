@@ -1,15 +1,11 @@
 // B522: 修復の一行を実機で選び直す。下見のCanvasを、独立に計算した局所カメラの位置で読む。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { createCoordinate } from '../src/domain/coordinate';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { wrapLonDeg } from '../src/domain/geo/longitude';
-import { serialize } from '../src/domain/persistence';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PREVIEW_COLORS } from '../src/ui/conflict/preview';
 import { jumpToYear, launchApp, leafReport, loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 const color=(hex:string)=>[1,3,5].map(i=>Number.parseInt(hex.slice(i,i+2),16));
 async function pixels(page:Page):Promise<number[][]>{
@@ -27,9 +23,7 @@ async function pixels(page:Page):Promise<number[][]>{
 }
 for(const keepB of [false,true])test(`B522: 日付変更線の重なりを下見で見てから適用（B優先=${String(keepB)}）`,async()=>{
  const a=leafTile('a',165,0,25,30),b=leafTile('b',-178,-5,20,40);
- const path=test.info().outputPath('overlap.gimoza');
- mkdirSync(dirname(path),{recursive:true});
- writeFileSync(path,buildTmap({manifest:serialize({...buildEmptyProject(),histories:[a,b].map(t=>history(String(t.feature.id),[{year:1000,features:[t.feature],vertices:t.vertices.map(v=>({...v,coordinate:createCoordinate(wrapLonDeg(v.coordinate.lon),v.coordinate.lat)}))}]))}),baseMapImage:new Uint8Array()}));
+ const path = writeProjectFile('overlap.gimoza', { histories:[a,b].map(t=>history(String(t.feature.id),[{year:1000,features:[t.feature],vertices:t.vertices.map(v=>({...v,coordinate:createCoordinate(wrapLonDeg(v.coordinate.lon),v.coordinate.lat)}))}])) });
  const {app,page}=await launchApp();
  try {
   const loading=loadProject(page,path).catch((e:unknown)=>String(e));

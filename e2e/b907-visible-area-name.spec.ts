@@ -1,19 +1,16 @@
 // B907: 広い土地の中央が画面外に出るまで拡大しても、その土地の名前を実キャンバスで読める。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';
 import { history } from '../src/domain/deletion/fixtures';
 import { createLeafFeature } from '../src/domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../src/domain/ids';
-import { serialize } from '../src/domain/persistence';
 import { createHoleRing, createShape, createTerritoryRing } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
-import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { APP_FIELD_STRINGS } from '../src/ui/settings/strings';
 import { launchApp, jumpToYear, liveCamera, loadProject, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 function fixture(): string {
   const points = [[-55, -35], [55, -35], [55, 35], [-55, 35]] as const;
@@ -23,14 +20,8 @@ function fixture(): string {
     createColorInfo(false, '#d0d0d0', '#bbcccc', '#d0d0d0'),
     createShape([createTerritoryRing(asRingId('country-ring'), ids)]));
   const histories = [history('country', [{ year: 1000, features: [feature], vertices }])];
-  const file = test.info().outputPath('wide-country.gimoza');
-  mkdirSync(dirname(file), { recursive: true });
   const empty = buildEmptyProject();
-  writeFileSync(file, buildTmap({
-    manifest: serialize({ ...empty, histories, uiSettings: { ...empty.uiSettings!, project: { ...empty.uiSettings.project, zoomMax: 300 } } }),
-    baseMapImage: new Uint8Array(),
-  }));
-  return file;
+  return writeProjectFile('wide-country.gimoza', { ...empty, histories, uiSettings: { ...empty.uiSettings!, project: { ...empty.uiSettings.project, zoomMax: 300 } } });
 }
 
 async function setFit(page: Page, fit: boolean): Promise<boolean> {
@@ -216,12 +207,10 @@ test('B907: 格子で消える細い穴でも、拡大した島の上へ海域�
   const island=createLeafFeature(asFeatureId('island'),createBasicAttributes('',1000,9999),
     createColorInfo(false,'#d0e0d0','#bbcccc','#d0e0d0'),createShape([createTerritoryRing(asRingId('island'),holeIds)]));
   const empty=buildEmptyProject();
-  const path=test.info().outputPath('island-in-hole.gimoza');
-  mkdirSync(dirname(path),{recursive:true});
-  writeFileSync(path,buildTmap({manifest:serialize({...empty,histories:[
+  const path = writeProjectFile('island-in-hole.gimoza', {...empty,histories:[
     history('sea',[{year:1000,features:[sea],vertices}]),
     history('island',[{year:1000,features:[island],vertices:vertices.slice(4)}]),
-  ],uiSettings:{...empty.uiSettings!,project:{...empty.uiSettings!.project,zoomMax:300}}}),baseMapImage:new Uint8Array()}));
+  ],uiSettings:{...empty.uiSettings!,project:{...empty.uiSettings!.project,zoomMax:300}}});
   const {app,page}=await launchApp();
   let before: boolean | undefined;
   try{

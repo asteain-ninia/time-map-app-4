@@ -13,30 +13,19 @@ import {
   enterEditMode,
   jumpToYear,
   launchApp,
-  listedFeatureCount,
   loadSyntheticNested,
   projectStats,
   railMarkPositions,
 } from './helpers';
-
-const PARENT_ID = 'syn-nest-parent';
-const PARENT_NAME = '合成の連邦';
-const OUTSIDER_ID = 'syn-nest-outsider';
-const OUTSIDER_NAME = '合成の外の国';
-
-async function selectRow(page: Page, name: string, featureId: string): Promise<void> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill(name);
-  await page.getByTestId(`feature-list-item-${featureId}`).click();
-  await expect(page.getByTestId('app-active-feature')).toHaveText(featureId);
-}
-
-/** その名前の地物が、いま見ている年の一覧に何件あるか。 */
-async function countListed(page: Page, name: string): Promise<number> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill(name);
-  return listedFeatureCount(page);
-}
+import {
+  PARENT_ID,
+  PARENT_NAME,
+  OUTSIDER_ID,
+  OUTSIDER_NAME,
+  selectRow,
+  countListed,
+  blurToLedger,
+} from './ledger-steps';
 
 /** レーンの `index` 番目の印を右クリックして、終わらせる項目を返す。 */
 async function endItemOnMark(page: Page, index: number, count: number) {
@@ -47,13 +36,6 @@ async function endItemOnMark(page: Page, index: number, count: number) {
   const menu = page.getByTestId('context-menu');
   await expect(menu).toHaveAttribute('data-rail-target', 'anchor');
   return menu.locator('[data-rail-item="endAtAnchor"]');
-}
-
-/** 打鍵の持ち主が地図側になるよう、一覧の余白を押して焦点を外す。 */
-async function blurToLedger(page: Page): Promise<void> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill('');
-  await page.getByTestId('ledger-scroller').click({ position: { x: 5, y: 5 } });
 }
 
 test.describe('B66 — 時間軸の錨の右クリックで、その錨の年に終わったことにする', () => {

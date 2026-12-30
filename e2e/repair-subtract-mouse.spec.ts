@@ -5,36 +5,25 @@
 // 残す地物も［適用］も［キャンセル］も押せない。jsdom は覆いを持たないので単体では見えない。
 // この検査では `force` と DOM の `click()` を使わない（届かないことを見逃す）。
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 
 import { enterEditMode, jumpToYear, launchApp, leafReport, loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 /** 40 度角の面 2 枚が、経度 10 度ぶん（それぞれの幅の 4 分の 1）重なっているファイルを書く。 */
 function writeOverlapping(): string {
   const a = leafTile('a', -40, -20, 40, 40);
   const b = leafTile('b', -10, -20, 40, 40);
-  const path = test.info().outputPath('overlapping.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({
-      ...buildEmptyProject(),
-      histories: [
-        history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
-        history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
-      ],
-    }),
-    baseMapImage: new Uint8Array(),
-  }));
-  return path;
+  return writeProjectFile('overlapping.gimoza', {
+    histories: [
+      history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+      history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
+    ],
+  });
 }
 
 /** 修復の画面で差し引きを選び、［修復して読み込む］で重なりの解決の画面へ進む。 */

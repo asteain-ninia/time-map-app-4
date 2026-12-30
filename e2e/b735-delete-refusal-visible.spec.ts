@@ -10,9 +10,7 @@ import {
   openPropertySection,
   resizeWindow,
 } from './helpers';
-
-/** 合成の入れ子の上位領域。 */
-const PARENT_ID = 'syn-nest-parent';
+import { PARENT_ID } from './ledger-steps';
 
 /** 要素の全体が、窓とスクロールする祖先の見える範囲の中にあり、手前に出ているか。 */
 const fullyVisible = (locator: Locator): Promise<boolean> =>

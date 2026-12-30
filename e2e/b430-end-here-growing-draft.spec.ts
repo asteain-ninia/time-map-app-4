@@ -1,50 +1,43 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import {
-  committedVertices, enterEditMode, expectCoveredByDraftConfirm, jumpToYear, launchApp, loadProject, projectStats,
-  railMarkPositions, worldToClient,
+  committedVertices,
+  enterEditMode,
+  expectCoveredByDraftConfirm,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  projectStats,
+  railMarkPositions,
+  clickWorld,
 } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 for (const mode of ['short', 'approved', 'no-draft', 'future'] as const) {
   test(`B430: ここで終わらせる前の分断線 (${mode})`, async () => {
     const face = leafTile('b', -20, -20, 40, 40);
-    const path = test.info().outputPath('end-here-growing-draft.gimoza');
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, buildTmap({
-      manifest: serialize({
-        ...buildEmptyProject(),
-        histories: [history('b', (mode === 'future' ? [1000, 1200] : [1000]).map((year) => ({
-          year,
-          features: [{ ...face.feature, attributes: { ...face.feature.attributes, name: '面' } }],
-          vertices: face.vertices,
-        })))],
-      }),
-      baseMapImage: new Uint8Array(),
-    }));
+    const path = writeProjectFile('end-here-growing-draft.gimoza', {
+      histories: [history('b', (mode === 'future' ? [1000, 1200] : [1000]).map((year) => ({
+        year,
+        features: [{ ...face.feature, attributes: { ...face.feature.attributes, name: '面' } }],
+        vertices: face.vertices,
+      })))],
+    });
     const { app, page } = await launchApp();
     try {
       expect(await loadProject(page, path)).toBe('loaded');
       await jumpToYear(page, 1150);
       await enterEditMode(page);
       if (mode !== 'no-draft') await page.getByTestId('tool-edit.knife').click();
-      const clickMap = async (lon: number, lat: number) => {
-        const point = await worldToClient(page, { lon, lat });
-        await page.mouse.click(point.x, point.y);
-      };
-      await clickMap(0, 0);
+      await clickWorld(page, [0, 0]);
       const count = page.getByTestId('knife-point-count');
       const cut = page.getByTestId('knife-confirm-cut');
       const startedReady = mode === 'approved' || mode === 'future';
       if (mode !== 'no-draft') {
-        await clickMap(-14, -10);
+        await clickWorld(page, [-14, -10]);
         if (startedReady) {
-          await clickMap(14, 10);
+          await clickWorld(page, [14, 10]);
           await expect(count).toHaveText('2');
           await expect(cut).toBeEnabled();
         } else {

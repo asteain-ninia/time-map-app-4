@@ -2,7 +2,7 @@
 // 進むこと（現状.md の残件）と、時間軸以外のスライダーではキー入力が止まって理由が表示され、Esc で
 // フォーカスを外すと効くこと（B404 の残り）を実際の操作経路で検証する。
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 import { timePointYear } from '../src/domain/time/time-point';
 import { STYLE_STRINGS } from '../src/ui/property/messages';
@@ -11,11 +11,7 @@ import { APP_STRINGS, MENU_ITEM_LABELS } from '../src/ui/shell/strings';
 import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
 import { formatTimePoint } from '../src/ui/timeline/time-display';
 
-import { commitOneFace, jumpToYear, launchApp, openPropertySection, railView } from './helpers';
-
-async function currentYear(page: Page): Promise<number> {
-  return (await railView(page)).currentYear;
-}
+import { commitOneFace, jumpToYear, launchApp, openPropertySection, currentYear } from './helpers';
 
 test.describe('B404 — 目盛り・つまみに焦点がある間の打鍵', () => {
   test('目盛りの行を押した直後でも「.」で年が進み、「,」で戻る', async () => {

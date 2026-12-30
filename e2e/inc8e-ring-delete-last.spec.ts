@@ -4,7 +4,7 @@
 // 写しには地物が無いので、環の数で見ると行き先が決まらず、以前は追加の束ねへ落ちて
 // 「穴・飛び地の追加を行いました」と言っていた（現状.md の B99）。
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 import {
   addInputLayerBox,
@@ -16,17 +16,7 @@ import {
   projectStats,
   squareCorners,
 } from './helpers';
-
-/** id → 片 → 環 → [経度, 緯度]。 */
-type DrawnShapes = Record<string, number[][][][]>;
-
-async function drawnShapes(page: Page): Promise<DrawnShapes> {
-  return page.evaluate(
-    () =>
-      (window as unknown as { __E2E__: { getDrawnFeatureShapes: () => DrawnShapes } }).__E2E__
-        .getDrawnFeatureShapes(),
-  );
-}
+import { drawnShapes } from './map-observations';
 
 test.describe('B99 — 最後の外周を消すと面ごと消え、状態行は削除と言う', () => {
   test('外周を消す確認に［はい］と答えると面が消え、「穴・飛び地の削除を行いました」と出て、Ctrl+Z で戻る', async () => {

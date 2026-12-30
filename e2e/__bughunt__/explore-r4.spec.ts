@@ -20,9 +20,6 @@
 //   - undo∘op = identity / op∘逆op = identity (count + selection return)
 //   - save/load reachability without a native dialog blocking the headless run
 
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -32,16 +29,12 @@ import {
   squareCorners,
   listedFeatureCount,
   returnToViewModeRecording,
-  commitSquareFaceRecording,
   armToolUnselected,
   TOOLS_TAKING_SELECTION,
 } from '../helpers';
 import { assertClickable, maxFeasibleHalf, placeSquareScene } from './scene-layout';
 import { createExploration, showSidebarTab } from './explore-probes';
 
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
-mkdirSync(shotDir, { recursive: true });
 
 const {
   anomalies,
@@ -50,19 +43,14 @@ const {
   attachListeners,
   checkCamera,
   checkAnchorOrdering,
-} = createExploration();
-
-let shotN = 0;
-async function shot(page: Page, label: string): Promise<void> {
-  shotN += 1;
-  const n = String(shotN).padStart(2, '0');
-  const file = resolve(shotDir, `r4-${n}-${label}.png`);
-  try {
-    await page.screenshot({ path: file });
-  } catch (e) {
-    record('screenshot-fail', `${label}: ${String(e)}`);
-  }
-}
+  shot,
+  handleConflictModalIfPresent,
+  commitFace,
+  diagFeatureCount,
+  diagUnsaved,
+  checkFileMenu,
+  checkParity,
+} = createExploration('r4');
 
 async function armEditTool(page: Page, toolId: string): Promise<boolean> {
   await leaveViewMode(page);
@@ -85,75 +73,6 @@ async function armEditTool(page: Page, toolId: string): Promise<boolean> {
     record('tool-mirror-mismatch', `pressed tool-${toolId} but app-active-tool=${activeTool}`);
   }
   return true;
-}
-
-async function handleConflictModalIfPresent(page: Page): Promise<boolean> {
-  const root = page.getByTestId('conflict-modal-root');
-  if ((await root.count()) === 0) return false;
-  record('conflict-modal-opened', 'commit paused on the conflict-resolution modal');
-  const cancel = page.getByTestId('conflict-cancel');
-  if (await cancel.isVisible().catch(() => false)) await cancel.click();
-  await root.waitFor({ state: 'detached', timeout: 4000 }).catch(() => {
-    record('conflict-modal-stuck', 'conflict modal did not close after cancel');
-  });
-  return true;
-}
-
-// 面を 1 つ確定し、選択中の地物の id を返す（選択が無ければ ''）。
-async function commitFace(
-  page: Page,
-  cx: number,
-  cy: number,
-  half: number,
-  parentIndex?: number,
-): Promise<string> {
-  await commitSquareFaceRecording(page, record, cx, cy, half, parentIndex, handleConflictModalIfPresent);
-  return activeFeature(page);
-}
-
-async function clickMenuCommand(page: Page, menu: string, commandId: string): Promise<boolean> {
-  // The add/knife overlays (app-shell-overlay) capture pointer events and would
-  // intercept a menu click; return to View so the menubar is reachable (same
-  // live導線 a user takes — you cannot open a menu through an armed tool overlay).
-  await returnToViewModeRecording(page, record);
-  await page.getByTestId(`menu-${menu}`).click();
-  const items = page.getByTestId(`menu-items-${menu}`);
-  if (!(await items.isVisible().catch(() => false))) {
-    record('menu-not-open', `menu-${menu} did not open`);
-    return false;
-  }
-  const item = items.locator(`[data-command="${commandId}"]`);
-  if (!(await item.isVisible().catch(() => false))) {
-    record('menu-item-missing', `${commandId} not visible in menu-${menu}`);
-    return false;
-  }
-  if (!(await item.isEnabled().catch(() => false))) {
-    record('menu-item-disabled', `${commandId} is disabled (dead command?)`);
-    await page.keyboard.press('Escape').catch(() => undefined);
-    return false;
-  }
-  await item.click();
-  return true;
-}
-
-// Read the diagnostics feature-count (open/close panel). Returns NaN on failure.
-async function diagFeatureCount(page: Page): Promise<number> {
-  if (!(await clickMenuCommand(page, 'help', 'help.diagnostics'))) return Number.NaN;
-  await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
-  const raw = ((await page.getByTestId('diagnostics-feature-count').textContent()) ?? '').trim();
-  if (/NaN|Infinity|undefined/.test(raw)) record('diag-count-malformed', `feature-count="${raw}"`);
-  await page.getByTestId('diagnostics-panel-close').click().catch(() => undefined);
-  await page.keyboard.press('Escape').catch(() => undefined);
-  return Number(raw);
-}
-
-async function diagUnsaved(page: Page): Promise<string> {
-  if (!(await clickMenuCommand(page, 'help', 'help.diagnostics'))) return '?';
-  await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
-  const raw = ((await page.getByTestId('diagnostics-unsaved').textContent()) ?? '').trim();
-  await page.getByTestId('diagnostics-panel-close').click().catch(() => undefined);
-  await page.keyboard.press('Escape').catch(() => undefined);
-  return raw;
 }
 
 test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load / metamorphic', () => {
@@ -255,31 +174,11 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
 
       // --- File menu reachability (do NOT click — native dialogs block) --------
       await returnToViewModeRecording(page, record);
-      await page.getByTestId('menu-file').click();
-      const fileItems = page.getByTestId('menu-items-file');
-      if (await fileItems.isVisible().catch(() => false)) {
-        for (const cmd of ['file.new', 'file.open', 'file.save', 'file.saveAs']) {
-          const it = fileItems.locator(`[data-command="${cmd}"]`);
-          if ((await it.count()) === 0) {
-            record('file-command-missing', `${cmd} not present in ファイル menu`);
-          } else if (!(await it.isEnabled().catch(() => false))) {
-            record('file-command-disabled', `${cmd} is disabled (save should be reachable when dirty)`);
-          }
-        }
-      } else {
-        record('menu-not-open', 'ファイル menu did not open');
-      }
-      await page.keyboard.press('Escape').catch(() => undefined);
-      await shot(page, 'file-menu');
+      await checkFileMenu(page);
 
       // --- Cross-view parity baseline ------------------------------------------
       await returnToViewModeRecording(page, record);
-      await showSidebarTab(page, 'features');
-      const list0 = await listedFeatureCount(page);
-      const diag0 = await diagFeatureCount(page);
-      if (Number.isFinite(diag0) && diag0 !== list0) {
-        record('view-count-mismatch', `feature-list=${list0} diagnostics=${diag0}`);
-      }
+      await checkParity(page, 'baseline');
 
       // =========================================================================
       // KNIFE (分割) FULL FLOW — select big face, draw a cut across it, confirm,
@@ -385,15 +284,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
 
         // Cross-view parity after a (possible) split: count should be consistent.
         await returnToViewModeRecording(page, record);
-        await showSidebarTab(page, 'features');
-        const listAfterKnife = await listedFeatureCount(page);
-        const diagAfterKnife = await diagFeatureCount(page);
-        if (Number.isFinite(diagAfterKnife) && diagAfterKnife !== listAfterKnife) {
-          record(
-            'view-count-mismatch-post-knife',
-            `after split: feature-list=${listAfterKnife} diagnostics=${diagAfterKnife}`,
-          );
-        }
+        await checkParity(page, 'post-knife');
         // Metamorphic undo of the split: count should return toward the pre-split.
         await leaveViewMode(page);
         const canUndo = page.getByTestId('app-can-undo');
@@ -403,15 +294,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
           await handleConflictModalIfPresent(page);
           await checkCamera(page, 'undo-split');
           await returnToViewModeRecording(page, record);
-          await showSidebarTab(page, 'features');
-          const listUndoKnife = await listedFeatureCount(page);
-          const diagUndoKnife = await diagFeatureCount(page);
-          if (Number.isFinite(diagUndoKnife) && diagUndoKnife !== listUndoKnife) {
-            record(
-              'view-count-mismatch-undo-knife',
-              `undo split: feature-list=${listUndoKnife} diagnostics=${diagUndoKnife}`,
-            );
-          }
+          await checkParity(page, 'undo-knife');
           await shot(page, 'knife-undone');
         }
       }
@@ -421,10 +304,8 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
       // =========================================================================
       // First build two ADJACENT faces (sharing an edge) so a merge is valid.
       // 共有辺 (adjShareX) から左右の中心を導いているので、縮めても辺は一致したまま。
-      const adjA = await commitFace(page, adjShareX - adjHalf, adjCy, adjHalf);
-      const adjB = await commitFace(page, adjShareX + adjHalf, adjCy, adjHalf);
-      void adjA;
-      void adjB;
+      await commitFace(page, adjShareX - adjHalf, adjCy, adjHalf);
+      await commitFace(page, adjShareX + adjHalf, adjCy, adjHalf);
       await shot(page, 'merge-pair-added');
       const mergeArmed = await armEditTool(page, 'edit.merge');
       if (mergeArmed) {
@@ -442,15 +323,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
         // selection. Either way, gate the outcome via cross-view parity.
         await handleConflictModalIfPresent(page);
         await returnToViewModeRecording(page, record);
-        await showSidebarTab(page, 'features');
-        const listAfterMerge = await listedFeatureCount(page);
-        const diagAfterMerge = await diagFeatureCount(page);
-        if (Number.isFinite(diagAfterMerge) && diagAfterMerge !== listAfterMerge) {
-          record(
-            'view-count-mismatch-post-merge',
-            `after merge attempt: feature-list=${listAfterMerge} diagnostics=${diagAfterMerge}`,
-          );
-        }
+        await checkParity(page, 'post-merge');
         await shot(page, 'merge-done');
       }
 

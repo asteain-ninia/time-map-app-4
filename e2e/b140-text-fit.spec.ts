@@ -11,9 +11,8 @@
 // ⚠️ 正準ファイルはアプリで開かない（写しを開く）。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -28,37 +27,15 @@ import {
   loadSyntheticAggregateMove,
   worldToClient,
   type WorldPos,
+  resizeWindow,
 } from './helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 
 const SIZES = [
   [800, 600],
   [1280, 800],
   [1600, 900],
 ] as const;
-
-async function setWindow(
-  app: Awaited<ReturnType<typeof launchApp>>['app'],
-  page: Page,
-  width: number,
-  height: number,
-): Promise<void> {
-  await app.evaluate(
-    ({ BrowserWindow }, size) => {
-      BrowserWindow.getAllWindows()[0]!.setContentSize(size.width, size.height);
-    },
-    { width, height },
-  );
-  await expect
-    .poll(() => page.evaluate(() => `${String(window.innerWidth)}x${String(window.innerHeight)}`))
-    .toBe(`${String(width)}x${String(height)}`);
-  await page.waitForTimeout(250);
-}
 
 /**
  * 横に切れている文（`overflow` が非表示のコンテナで `scrollWidth > clientWidth`）のうち、
@@ -113,7 +90,7 @@ test.describe('B140 — 実データの写しで、切れと重なりを実寸�
       copyFileSync(canonicalPath, workingCopy);
       const { app, page } = await launchApp();
       try {
-        await setWindow(app, page, width, height);
+        await resizeWindow(app, page, width, height);
         expect(await loadProject(page, workingCopy)).toBe('loaded');
         await jumpToYear(page, 3000);
 
@@ -192,7 +169,7 @@ test.describe('B140 — 重なりの板で、名前を語の途中で折らな�
       const dialog = page.getByTestId('conflict-dialog');
       await expect(dialog).toBeVisible();
       // 板は既定の窓で出し、そのまま 800×600 へ縮める（地図の座標は既定の窓で合わせてある）。
-      await setWindow(app, page, 800, 600);
+      await resizeWindow(app, page, 800, 600);
       const broken = await page.getByTestId('conflict-row-features').evaluateAll((rows) => {
         const out: string[] = [];
         for (const row of rows) {

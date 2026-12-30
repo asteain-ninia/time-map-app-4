@@ -19,36 +19,28 @@
 
 import { test, expect, type Page } from '@playwright/test';
 
-import { armVertexTool, commitOneFace, enterEditMode, launchApp } from './helpers';
-
-interface HandlePos {
-  lon: number;
-  lat: number;
-}
-
-/** The active feature's vertex-handle WORLD positions as actually drawn this frame. */
-async function vertexHandlePositions(page: Page): Promise<HandlePos[]> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getVertexHandlePositions: () => HandlePos[] };
-    }).__E2E__;
-    return e2e === undefined ? [] : e2e.getVertexHandlePositions();
-  });
-}
+import {
+  armVertexTool,
+  commitOneFace,
+  enterEditMode,
+  launchApp,
+  type WorldPos,
+  vertexHandlePositions,
+} from './helpers';
 
 const EPS = 1e-9;
 
-function samePoint(a: HandlePos, b: HandlePos, eps = EPS): boolean {
+function samePoint(a: WorldPos, b: WorldPos, eps = EPS): boolean {
   return Math.abs(a.lon - b.lon) <= eps && Math.abs(a.lat - b.lat) <= eps;
 }
 
 /** The handles of `list` that are NOT (within eps) any of `reference`. */
-function notIn(list: readonly HandlePos[], reference: readonly HandlePos[], eps = EPS): HandlePos[] {
+function notIn(list: readonly WorldPos[], reference: readonly WorldPos[], eps = EPS): WorldPos[] {
   return list.filter((h) => !reference.some((r) => samePoint(h, r, eps)));
 }
 
 /** Sorted by longitude — a rigid translation preserves this order, so it pairs up. */
-function byLon(list: readonly HandlePos[]): HandlePos[] {
+function byLon(list: readonly WorldPos[]): WorldPos[] {
   return [...list].sort((a, b) => a.lon - b.lon);
 }
 

@@ -17,9 +17,6 @@
 //
 // 窓は表示しない（`launchApp` の既定）。
 
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -35,42 +32,19 @@ import {
   drawFace,
   enterEditMode,
   jumpToYear,
-  launchApp,
   leafReport,
-  listedFeatureCount,
-  loadProject,
   openPropertySection,
   railMarkPositions,
   railView,
   squareCorners,
   worldToClient,
-  type LaunchedApp,
-  type LoadProjectOutcome,
 } from './helpers';
+import { revealRow, selectRow, countListed, parentOf, blurToLedger } from './ledger-steps';
+import { reopenWithoutBoards, withSavePath } from './save-reopen';
 
 const PARENT_NAME = 'ローマ帝国';
 const CHILD_NAMES = ['ラティウム', 'エトルリア'] as const;
 const FACE_HALF = 90;
-
-async function revealRow(page: Page, name: string, featureId: string): Promise<void> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill(name);
-  await expect(page.getByTestId(`feature-list-item-${featureId}`)).toBeVisible();
-}
-
-async function selectRow(page: Page, name: string, featureId: string): Promise<void> {
-  await revealRow(page, name, featureId);
-  await page.getByTestId(`feature-list-item-${featureId}`).click();
-  await expect(page.getByTestId('app-active-feature')).toHaveText(featureId);
-}
-
-/** その年の一覧に、名前で絞って何件出るか。 */
-async function countListed(page: Page, year: number, name: string): Promise<number> {
-  await jumpToYear(page, year);
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill(name);
-  return listedFeatureCount(page);
-}
 
 /** その年に地物 `id` が末端地物として居ればその面積（km²）、居なければ（集約地物か居ない）null。 */
 async function leafArea(page: Page, id: string, year: number): Promise<number | null> {
@@ -83,12 +57,6 @@ async function leafArea(page: Page, id: string, year: number): Promise<number | 
 function expectSameArea(actual: number | null, expected: number): void {
   expect(actual).not.toBeNull();
   expect(Math.abs(actual! - expected) / expected).toBeLessThan(1e-6);
-}
-
-async function parentOf(page: Page, name: string, featureId: string): Promise<string> {
-  await selectRow(page, name, featureId);
-  await page.getByTestId('sidebar-tab-properties').click();
-  return (await page.getByTestId('parent-value').textContent()) ?? '';
 }
 
 /**
@@ -159,49 +127,10 @@ async function bandPaintedBetween(page: Page, from: number, to: number): Promise
   );
 }
 
-async function blurToLedger(page: Page): Promise<void> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill('');
-  await page.getByTestId('ledger-scroller').click({ position: { x: 5, y: 5 } });
-}
-
-/** 開き直す。修復の板・未保存の確認が出たら失敗にする（出ると読み込みが返らない）。 */
-async function reopenWithoutBoards(page: Page, path: string): Promise<LoadProjectOutcome> {
-  const loading = loadProject(page, path);
-  const boardShown = page
-    .locator('[data-testid="repair-dialog"],[data-testid="unsaved-dialog"]')
-    .first()
-    .waitFor({ state: 'visible', timeout: 20_000 })
-    .then(() => 'board' as const)
-    .catch(() => 'none' as const);
-  const first = await Promise.race([loading, boardShown]);
-  if (first === 'board') {
-    const text = await page
-      .locator('[data-testid="repair-dialog"],[data-testid="unsaved-dialog"]')
-      .first()
-      .textContent();
-    throw new Error(`開き直しで板が出た: ${text ?? ''}`);
-  }
-  return first === 'none' ? loading : first;
-}
-
-async function withSavePath(run: (launched: LaunchedApp, savePath: string) => Promise<void>): Promise<void> {
-  const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-b74-'));
-  const savePath = join(workDir, 'b74.gimoza');
-  let launched: LaunchedApp | null = null;
-  try {
-    launched = await launchApp({ extraEnv: { E2E_SAVE_AS_PATH: savePath } });
-    await run(launched, savePath);
-  } finally {
-    await launched?.app.close();
-    rmSync(workDir, { recursive: true, force: true });
-  }
-}
-
 test.describe('B74 — 集約地物の開始年を前へ動かすと、延ばした期間は下位領域を合わせた形の末端地物になる', () => {
   test('延ばす → 末端地物が出る → 頂点の道具で縮める → さらに延ばす → 取り消し 1 回で戻る → 保存して開き直しても板が出ない', async () => {
     test.setTimeout(180_000);
-    await withSavePath(async ({ page }, savePath) => {
+    await withSavePath('b74', async ({ page }, savePath) => {
       const { childIds, parentId } = await foundEmpire(page);
       await jumpToYear(page, 1000);
       const wholeArea = (await leafReport(page, { ids: [...childIds] })).totalAreaKm2;
@@ -214,22 +143,22 @@ test.describe('B74 — 集約地物の開始年を前へ動かすと、延ばし
       );
       // 950 年は、州 2 件を合わせた形の末端地物として一覧に出る。州はまだ存在しない。1100 年は州の
       // 上位領域のまま。
-      expect(await countListed(page, 950, PARENT_NAME)).toBe(1);
-      expect(await countListed(page, 950, CHILD_NAMES[0])).toBe(0);
+      expect(await countListed(page, PARENT_NAME, 950)).toBe(1);
+      expect(await countListed(page, CHILD_NAMES[0], 950)).toBe(0);
       const copied = await leafArea(page, parentId, 950);
       expectSameArea(copied, wholeArea);
       expect(await leafArea(page, parentId, 1100)).toBeNull();
-      expect(await countListed(page, 1100, PARENT_NAME)).toBe(1);
+      expect(await countListed(page, PARENT_NAME, 1100)).toBe(1);
 
       // 取り消し 1 回で、ローマ帝国は 950 年から居なくなる。やり直すと戻る。
       await blurToLedger(page);
       await page.keyboard.press('Control+z');
       await expect(page.getByTestId('app-can-redo')).toHaveText('1');
-      expect(await countListed(page, 950, PARENT_NAME)).toBe(0);
+      expect(await countListed(page, PARENT_NAME, 950)).toBe(0);
       await blurToLedger(page);
       await page.keyboard.press('Control+y');
       await expect(page.getByTestId('app-can-redo')).toHaveText('0');
-      expect(await countListed(page, 950, PARENT_NAME)).toBe(1);
+      expect(await countListed(page, PARENT_NAME, 950)).toBe(1);
 
       // 2. 900 年で、「頂点」の道具で東の州の北東の角を内側へ動かして縮める。
       await jumpToYear(page, 900);
@@ -266,11 +195,11 @@ test.describe('B74 — 集約地物の開始年を前へ動かすと、延ばし
       // 取り消し 1 回で、800〜900 年には居なくなる（900 年からは縮めた形のまま）。やり直すと戻る。
       await blurToLedger(page);
       await page.keyboard.press('Control+z');
-      expect(await countListed(page, 850, PARENT_NAME)).toBe(0);
+      expect(await countListed(page, PARENT_NAME, 850)).toBe(0);
       expectSameArea(await leafArea(page, parentId, 950), shrunk!);
       await blurToLedger(page);
       await page.keyboard.press('Control+y');
-      expect(await countListed(page, 850, PARENT_NAME)).toBe(1);
+      expect(await countListed(page, PARENT_NAME, 850)).toBe(1);
 
       // 4. 保存 → 保存の前の板は出ない → 開き直しても修復の板は出ない。
       await blurToLedger(page);
@@ -292,7 +221,7 @@ test.describe('B74 — 集約地物の開始年を前へ動かすと、延ばし
 test.describe('Q2-11b — 下位領域が全部終わった上位領域は、右サイドバーと時間軸が読み取った年を示し、終了年の欄は空のまま', () => {
   test('州 2 件を終了 → 行と帯は 1500 年まで・欄は空 → 存在しない年で終了年に 1800 年 → 末端地物が 1800 年まで続く → 元に戻す', async () => {
     test.setTimeout(180_000);
-    await withSavePath(async ({ page }) => {
+    await withSavePath('b74', async ({ page }) => {
       const { childIds, parentId } = await foundEmpire(page);
       await jumpToYear(page, 1000);
       const wholeArea = (await leafReport(page, { ids: [...childIds] })).totalAreaKm2;
@@ -344,14 +273,14 @@ test.describe('Q2-11b — 下位領域が全部終わった上位領域は、右
       await expect.poll(() => bandPaintedBetween(page, 1600, 1750)).toBe(true);
       await expect.poll(() => bandPaintedBetween(page, 2000, 9000)).toBe(false);
       expectSameArea(await leafArea(page, parentId, 1600), wholeArea);
-      expect(await countListed(page, 1900, PARENT_NAME)).toBe(0);
+      expect(await countListed(page, PARENT_NAME, 1900)).toBe(0);
 
       // 4. 取り消し 1 回で、1500 年から存在しない形に戻る。
       await blurToLedger(page);
       await page.keyboard.press('Control+z');
       await expect(page.getByTestId('app-can-redo')).toHaveText('1');
-      expect(await countListed(page, 1600, PARENT_NAME)).toBe(0);
-      expect(await countListed(page, 1400, PARENT_NAME)).toBe(1);
+      expect(await countListed(page, PARENT_NAME, 1600)).toBe(0);
+      expect(await countListed(page, PARENT_NAME, 1400)).toBe(1);
     });
   });
 });

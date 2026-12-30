@@ -1,14 +1,10 @@
 // B521: 合成した離れた2面を実機で結合し、一覧と全体表示のカメラを照合する。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { LONGITUDE_SHIFT_TEXT } from '../src/ui/map/strings';
 import { shortestLonDeltaDeg } from '../src/domain/geo/longitude';
 import { enterEditMode, jumpToYear, launchApp, leafReport, liveCamera, loadProject, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 async function clickWorld(page: Page, lon: number, lat: number): Promise<void> {
   const cam=await liveCamera(page);
@@ -28,9 +24,7 @@ async function expectFit(page: Page, center: number): Promise<void> {
 for(const shift of [0,170])test(`B521: 離れた外周を持つ結合後の地物へ寄る（西へ${String(shift)}度）`,async()=>{
   const a=leafTile('a',170-shift,-20,8,40);
   const b=leafTile('b',shift===0?-178:12,-20,8,40);
-  const path=test.info().outputPath('islands.gimoza');
-  mkdirSync(dirname(path),{recursive:true});
-  writeFileSync(path,buildTmap({manifest:serialize({...buildEmptyProject(),histories:[a,b].map(t=>history(String(t.feature.id),[{year:1000,features:[t.feature],vertices:t.vertices}]))}),baseMapImage:new Uint8Array()}));
+  const path = writeProjectFile('islands.gimoza', { histories:[a,b].map(t=>history(String(t.feature.id),[{year:1000,features:[t.feature],vertices:t.vertices}])) });
   const {app,page}=await launchApp();
   try {
     expect(await loadProject(page,path)).toBe('loaded');

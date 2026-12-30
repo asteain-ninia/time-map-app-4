@@ -16,81 +16,12 @@
 //     the 358° detour, and draws ONE un-split line (2 line primitives: the
 //     equirectangular + the great-circle path) — the ±360° seam fold contract.
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 import { equirectangularDistanceKm } from '../src/domain/geo/geodesy';
 import { createGeoParams } from '../src/domain/geo/geo-params';
-import { launchApp, openSurveyCoords } from './helpers';
-
-interface PrimitiveCounts {
-  handle: number;
-  label: number;
-  shape: number;
-  point: number;
-  line: number;
-  preview: number;
-  hasLivePreview: boolean;
-}
-
-/** Read the last-drawn-frame primitive counts off the live __E2E__ render hook. */
-async function primitiveCounts(page: Page): Promise<PrimitiveCounts> {
-  return page.evaluate(() => {
-    const e2e = (
-      window as unknown as {
-        __E2E__?: { getPrimitiveCounts: () => PrimitiveCounts };
-      }
-    ).__E2E__;
-    if (e2e === undefined) {
-      return {
-        handle: -1,
-        label: -1,
-        shape: -1,
-        point: -1,
-        line: -1,
-        preview: -1,
-        hasLivePreview: false,
-      };
-    }
-    return e2e.getPrimitiveCounts();
-  });
-}
-
-/** Wait for the renderer's __E2E__ observation hook to exist (map mounted). */
-async function waitForE2EHook(page: Page): Promise<void> {
-  await expect
-    .poll(async () =>
-      page.evaluate(
-        () => typeof (window as unknown as { __E2E__?: unknown }).__E2E__,
-      ),
-    )
-    .toBe('object');
-}
-
-/** Convert a CLIENT screen point to world via the live renderer inverse. */
-async function screenToWorld(
-  page: Page,
-  x: number,
-  y: number,
-): Promise<{ lon: number; lat: number }> {
-  const world = await page.evaluate(
-    ([cx, cy]) => {
-      const e2e = (
-        window as unknown as {
-          __E2E__?: {
-            screenToWorld: (
-              a: number,
-              b: number,
-            ) => { lon: number; lat: number } | null;
-          };
-        }
-      ).__E2E__;
-      return e2e?.screenToWorld(cx!, cy!) ?? null;
-    },
-    [x, y],
-  );
-  expect(world).not.toBeNull();
-  return world!;
-}
+import { launchApp, openSurveyCoords, enableSurvey } from './helpers';
+import { primitiveCounts, waitForE2EHook, screenToWorld } from './map-observations';
 
 /** Parse `… 1,234.56 km` into a number (km). */
 function parseKm(text: string | null): number {
@@ -106,20 +37,6 @@ function parseDecimalCoord(text: string | null): { lat: number; lon: number } {
   const lat = Number(m![2]!) * (m![1] === '南緯' ? -1 : 1);
   const lon = Number(m![4]!) * (m![3] === '西経' ? -1 : 1);
   return { lat, lon };
-}
-
-/**
- * 測量モードに入る（アプリバーに残した入口を押し、入力層が出るまで待つ）。
- * **増分 5a**: 入口だけがアプリバーに残り、読み取り・案内・クリアはオプションバーへ移った。
- */
-async function enableSurvey(page: Page): Promise<void> {
-  const toggle = page.getByTestId('survey-toggle');
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute('aria-pressed')) !== 'true') {
-    await toggle.click();
-  }
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('survey-input-layer')).toBeVisible();
 }
 
 test.describe('U37 — 測量モード結線 (FR-14 / FR-15 / FR-16)', () => {

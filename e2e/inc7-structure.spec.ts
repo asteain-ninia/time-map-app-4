@@ -32,7 +32,6 @@ import {
   openPropertySection,
   squareCorners,
   worldBandIn,
-  type ScreenPoint,
   armToolUnselected,
 } from './helpers';
 
@@ -43,7 +42,6 @@ interface Placed {
   readonly id: string;
   readonly cx: number;
   readonly cy: number;
-  readonly corners: readonly ScreenPoint[];
 }
 
 /**
@@ -67,7 +65,7 @@ async function placeFaces(page: Page, count: number, names: readonly string[]): 
   for (let i = 0; i < count; i += 1) {
     const corners = squareCorners(cx, cy, HALF);
     const id = await commitFace(page, corners, { name: names[i] ?? `面${String(i + 1)}` });
-    out.push({ id, cx, cy, corners });
+    out.push({ id, cx, cy });
     cx = besideSquareX(cx, HALF);
   }
   return out;

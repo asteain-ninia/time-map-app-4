@@ -34,9 +34,6 @@
 //   - undo∘op = identity / time forward∘back = identity / save∘load reachable
 //   - conflict modal: remaining count is finite & monotone toward 0 as rows resolve
 
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
@@ -46,64 +43,34 @@ import { PROJECT_FIELD_STRINGS } from '../../src/ui/settings/strings';
 import {
   launchApp,
   leaveViewMode,
-  armAddAreaTool,
   squareCorners,
-  placeVertices,
   listedFeatureCount,
   returnToViewModeRecording,
 } from '../helpers';
 import { assertClickable, maxFeasibleHalf, placeSquareScene } from './scene-layout';
 import { createExploration, showSidebarTab } from './explore-probes';
 
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
-mkdirSync(shotDir, { recursive: true });
 
-const { anomalies, record, activeFeature, attachListeners, checkAnchorOrdering } = createExploration();
-
-let shotN = 0;
-async function shot(page: Page, label: string): Promise<void> {
-  shotN += 1;
-  const n = String(shotN).padStart(2, '0');
-  const file = resolve(shotDir, `r2-1-${n}-${label}.png`);
-  try {
-    await page.screenshot({ path: file });
-  } catch (e) {
-    record('screenshot-fail', `${label}: ${String(e)}`);
-  }
-}
+const {
+  anomalies,
+  record,
+  activeFeature,
+  attachListeners,
+  checkAnchorOrdering,
+  shot,
+  checkCamera,
+  diagFeatureCount,
+  diagUnsaved,
+  commitFaceMaybeConflict,
+  gateConflictModal,
+  checkFileMenu,
+  checkParity,
+} = createExploration('r2-1');
 
 // --- camera hooks: NaN/Infinity + clamp gate ---------------------------------
 async function readZoom(page: Page): Promise<number> {
   const raw = await page.getByTestId('map-input-layer').getAttribute('data-zoom').catch(() => null);
   return raw === null ? Number.NaN : Number(raw);
-}
-
-async function checkCamera(
-  page: Page,
-  where: string,
-  clamp?: { readonly min: number; readonly max: number },
-): Promise<void> {
-  const layer = page.getByTestId('map-input-layer');
-  for (const a of ['data-pan-x', 'data-pan-y', 'data-zoom']) {
-    const raw = await layer.getAttribute(a).catch(() => null);
-    if (raw === null) continue;
-    const v = Number(raw);
-    if (!Number.isFinite(v)) record('coord-nonfinite', `${where}: ${a}=${raw}`);
-  }
-  if (clamp !== undefined) {
-    const z = await readZoom(page);
-    if (Number.isFinite(z)) {
-      // Small epsilon for float drift on the clamp boundary.
-      const eps = 1e-6;
-      if (z < clamp.min - eps || z > clamp.max + eps) {
-        record(
-          'zoom-clamp-violation',
-          `${where}: data-zoom=${z} outside [${clamp.min}, ${clamp.max}]`,
-        );
-      }
-    }
-  }
 }
 
 /**
@@ -162,77 +129,6 @@ async function readSavedZoomLimits(page: Page): Promise<{ min: number; max: numb
       : null;
   await page.getByTestId('settings-cancel').click().catch(() => undefined);
   return saved;
-}
-
-async function diagFeatureCount(page: Page): Promise<number> {
-  if (!(await clickMenuCommand(page, 'help', 'help.diagnostics'))) return Number.NaN;
-  await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
-  const raw = ((await page.getByTestId('diagnostics-feature-count').textContent()) ?? '').trim();
-  if (/NaN|Infinity|undefined/.test(raw)) record('diag-count-malformed', `feature-count="${raw}"`);
-  await page.getByTestId('diagnostics-panel-close').click().catch(() => undefined);
-  await page.keyboard.press('Escape').catch(() => undefined);
-  return Number(raw);
-}
-
-async function diagUnsaved(page: Page): Promise<string> {
-  if (!(await clickMenuCommand(page, 'help', 'help.diagnostics'))) return '?';
-  await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
-  const raw = ((await page.getByTestId('diagnostics-unsaved').textContent()) ?? '').trim();
-  await page.getByTestId('diagnostics-panel-close').click().catch(() => undefined);
-  await page.keyboard.press('Escape').catch(() => undefined);
-  return raw;
-}
-
-// Commit one square face given a centre + half-size. Returns true if it paused on
-// the conflict modal (caller drives the modal), false if it committed cleanly.
-async function commitFaceMaybeConflict(
-  page: Page,
-  cx: number,
-  cy: number,
-  half: number,
-): Promise<'committed' | 'conflict' | 'rejected'> {
-  await armAddAreaTool(page);
-  await placeVertices(page, squareCorners(cx, cy, half));
-  const vc = page.getByTestId('add-vertex-count');
-  const vcText = (await vc.textContent())?.trim();
-  if (vcText !== '4') record('add-vertex-drop', `expected 4 vertices, got ${vcText}`);
-  const complete = page.getByTestId('add-complete');
-  await expect(complete).toBeEnabled();
-  await complete.click();
-  if ((await page.getByTestId('add-rejected').count()) > 0) {
-    const m = ((await page.getByTestId('add-rejected').textContent()) ?? '').trim();
-    record('add-rejected', `add rejected before save: ${m}`);
-    return 'rejected';
-  }
-  await page.getByTestId('add-save').click();
-  await page.waitForTimeout(200);
-  if ((await page.getByTestId('conflict-modal-root').count()) > 0) return 'conflict';
-  try {
-    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 6000 });
-  } catch {
-    record('add-no-selection', 'active-feature empty after add commit (no conflict modal)');
-  }
-  return 'committed';
-}
-
-// Gate the conflict modal's invariants: remaining count finite, rows present,
-// apply disabled until all resolved. Returns the number of rows.
-async function gateConflictModal(page: Page, where: string): Promise<number> {
-  const remaining = page.getByTestId('conflict-remaining');
-  const remText = ((await remaining.textContent()) ?? '').trim();
-  if (/NaN|Infinity|undefined/.test(remText)) {
-    record('conflict-remaining-malformed', `${where}: remaining="${remText}"`);
-  }
-  const rows = page.locator('[data-testid^="conflict-row-select-"]');
-  const n = await rows.count();
-  if (n === 0) record('conflict-no-rows', `${where}: conflict modal shown but 0 rows`);
-  // Apply should be disabled while anything is unresolved (canApply gate).
-  const apply = page.getByTestId('conflict-apply');
-  const applyDisabledInitially = !(await apply.isEnabled().catch(() => true));
-  if (n > 0 && !applyDisabledInitially) {
-    record('conflict-apply-enabled-early', `${where}: apply enabled before any policy chosen`);
-  }
-  return n;
 }
 
 test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連打 / extreme zoom+pan', () => {
@@ -296,14 +192,13 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
 
       const first = await commitFaceMaybeConflict(page, firstCx, firstCy, ovHalf);
       await shot(page, 'first-face');
-      if (first !== 'committed') {
-        record('conflict-setup', `first face did not commit cleanly: ${first}`);
-      }
+      expect(first, '1 枚目の面は確定できる').toBe('committed');
       await checkCamera(page, 'after-first-face');
 
       // Second face overlapping the first (shifted by < half so it intrudes).
       const second = await commitFaceMaybeConflict(page, secondCx, secondCy, ovHalf);
       await shot(page, 'second-face-overlap');
+      expect(second, '重なる面も、確定まで進める').not.toBe('rejected');
 
       if (second === 'conflict') {
         record('conflict-modal-fired', 'overlapping add真に paused on conflict modal');
@@ -347,12 +242,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
 
       // Cross-view parity after the conflict path.
       await returnToViewModeRecording(page, record);
-      await showSidebarTab(page, 'features');
-      const listAfterConflict = await listedFeatureCount(page);
-      const diagAfterConflict = await diagFeatureCount(page);
-      if (Number.isFinite(diagAfterConflict) && diagAfterConflict !== listAfterConflict) {
-        record('view-count-mismatch-conflict', `feature-list=${listAfterConflict} diagnostics=${diagAfterConflict}`);
-      }
+      await checkParity(page, 'conflict');
 
       // =====================================================================
       // 2. SETTINGS / ZOOM-LIMIT round-trip — tighten the FR-10 clamp.
@@ -477,30 +367,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
         record('dirty-not-set', `after edits unsaved=${unsavedBeforeSave} (expected あり)`);
       }
       await returnToViewModeRecording(page, record);
-      await page.getByTestId('menu-file').click();
-      const fileItems = page.getByTestId('menu-items-file');
-      if (await fileItems.isVisible().catch(() => false)) {
-        for (const cmd of ['file.new', 'file.open', 'file.save', 'file.saveAs']) {
-          const it = fileItems.locator(`[data-command="${cmd}"]`);
-          if ((await it.count()) === 0) {
-            record('file-command-missing', `${cmd} not present in ファイル menu`);
-          } else if (!(await it.isEnabled().catch(() => false))) {
-            record('file-command-disabled', `${cmd} disabled (save should be reachable when dirty)`);
-          }
-        }
-      } else {
-        record('menu-not-open', 'ファイル menu did not open');
-      }
-      // The MenuBar toggles open/closed on the menu button — Esc does NOT close it,
-      // so click the button again to dismiss the items overlay (otherwise it
-      // intercepts later toolbar clicks).
-      if (await fileItems.isVisible().catch(() => false)) {
-        await page.getByTestId('menu-file').click().catch(() => undefined);
-      }
-      await fileItems.waitFor({ state: 'detached', timeout: 3000 }).catch(() => {
-        record('file-menu-stuck', 'ファイル menu items overlay did not close');
-      });
-      await shot(page, 'file-menu');
+      await checkFileMenu(page);
 
       // =====================================================================
       // 4. TIME-MOVE + UNDO 連打 (rapid) — gate time + undo identity.

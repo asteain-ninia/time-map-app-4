@@ -18,35 +18,19 @@ import {
   enterAddMode,
   jumpToYear,
   launchApp,
-  listedFeatureCount,
   openPropertySection,
   placeVertices,
   worldToClient,
+  drag8,
 } from './helpers';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
-
-async function countListed(page: Page, name: string): Promise<number> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill(name);
-  return listedFeatureCount(page);
-}
+import { countListed } from './ledger-steps';
 
 async function selectInList(page: Page, name: string, id: string): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
   await page.getByTestId('unified-list-filter').fill(name);
   await page.getByTestId(`feature-list-item-${id}`).click();
   await expect(page.getByTestId('app-active-feature')).toHaveText(id);
-}
-
-/** 8 歩に分けて、1 歩ずつ待って引く。 */
-async function drag8(page: Page, from: { x: number; y: number }, dx: number, dy: number): Promise<void> {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  for (let i = 1; i <= 8; i += 1) {
-    await page.mouse.move(from.x + (dx * i) / 8, from.y + (dy * i) / 8);
-    await page.waitForTimeout(40);
-  }
-  await page.mouse.up();
 }
 
 test('1-3: 最初の錨を消す板は、次の錨の年から始まると言い、そのとおりになる', async () => {

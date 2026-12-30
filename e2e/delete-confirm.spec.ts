@@ -27,6 +27,7 @@ import {
   launchApp,
   openPropertySection,
   squareCorners,
+  activeFeature,
 } from './helpers';
 
 /** 影響ダイアログ（増分 7）。器は地物・錨・輪郭・頂点の削除で 1 つである。 */
@@ -46,11 +47,6 @@ async function commitNamedFace(
     name: FACE_NAME,
   });
   return { faceId, cx, cy };
-}
-
-/** いま選ばれている地物の id（App の観測フック）。 */
-async function activeFeature(page: Page): Promise<string> {
-  return ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
 }
 
 test.describe('A8 — 地物の削除は 3 経路とも同じ確認を通る', () => {

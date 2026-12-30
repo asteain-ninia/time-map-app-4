@@ -14,7 +14,7 @@
 // A re-regression (handle layer unwired) reddens here even while computeHandles stays
 // green in its unit test (the classic 教訓 5.7 失敗 mode).
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 import {
   armVertexTool,
@@ -27,40 +27,7 @@ import {
   squareCorners,
   DEFAULT_FACE_HALF,
 } from './helpers';
-
-interface PrimitiveCounts {
-  handle: number;
-  label: number;
-  shape: number;
-  point: number;
-  line: number;
-  /** FR-82 点線アウトライン (頂点選択コンテキスト地物) drawn this frame. */
-  dashedLine: number;
-  preview: number;
-  hasLivePreview: boolean;
-}
-
-/** Read the last-drawn-frame primitive counts off the live __E2E__ render hook. */
-async function primitiveCounts(page: Page): Promise<PrimitiveCounts> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getPrimitiveCounts: () => PrimitiveCounts };
-    }).__E2E__;
-    if (e2e === undefined) {
-      return {
-        handle: -1,
-        label: -1,
-        shape: -1,
-        point: -1,
-        line: -1,
-        dashedLine: -1,
-        preview: -1,
-        hasLivePreview: false,
-      };
-    }
-    return e2e.getPrimitiveCounts();
-  });
-}
+import { primitiveCounts } from './map-observations';
 
 test.describe('HB3-9 — 編集モードで選択地物に編集ハンドルが描画される', () => {
   test('面を選択するとハンドルが描かれ、選択解除/View で消える', async () => {

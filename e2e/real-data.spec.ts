@@ -15,19 +15,13 @@
 // 調査中に正準ファイルが上書きされた実績がある。必ず一時ディレクトリへコピーしてから開く。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { test, expect } from '@playwright/test';
 
 import { launchAppWithProject, projectStats } from './helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 
 // 2026-08-16 版の実データの規模。作り直したら更新する。
 // **以降の増分の受け入れ条件はこの数で書かれている** ので、ここが動いたら計画側も見直すこと。

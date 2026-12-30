@@ -4,17 +4,13 @@
 // 画面はどれも窓いっぱいの幕を持つので、重なりの順が違うと、確認は見えているのに押せないか、元の画面の
 // 後ろに隠れる。押せることは `force` を使わない click で見る（押さない試し押しでも、覆われていれば落ちる）。
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
 
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
 import { manifestSchema } from '../src/domain/persistence/schema';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { OVERWRITE_STRINGS } from '../src/ui/file-ops/strings';
 
 import {
@@ -26,8 +22,10 @@ import {
   loadProject,
   worldToClient,
   type ScreenPoint,
+  requestClose,
 } from './helpers';
 import { FRESH_LAUNCH } from './shared-launch';
+import { writeProjectFile } from './fixtures/project-file';
 
 const RENAMED = 'Renamed';
 
@@ -35,20 +33,13 @@ const RENAMED = 'Renamed';
 function writeProject(): string {
   const b = leafTile('b', -40, -20, 30, 40);
   const e = leafTile('e', 10, -20, 30, 40, 'w');
-  const path = test.info().outputPath('close-over.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({
-      ...buildEmptyProject(),
-      histories: [
-        history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
-        history('w', [{ year: 1000, features: [aggregate('w')], vertices: [] }]),
-        history('e', [{ year: 1000, features: [e.feature], vertices: e.vertices }]),
-      ],
-    }),
-    baseMapImage: new Uint8Array(),
-  }));
-  return path;
+  return writeProjectFile('close-over.gimoza', {
+    histories: [
+      history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
+      history('w', [{ year: 1000, features: [aggregate('w')], vertices: [] }]),
+      history('e', [{ year: 1000, features: [e.feature], vertices: e.vertices }]),
+    ],
+  });
 }
 
 function namesIn(path: string): readonly string[] {
@@ -73,13 +64,6 @@ async function openWithUnsavedRename(page: Page, path: string): Promise<void> {
   await inline.press('Enter');
   await expect(page.getByTestId('feature-list-item-b')).toContainText(RENAMED);
   await expect(page.getByTestId('app-identity-dirty-slot')).toHaveAttribute('data-dirty', 'true');
-}
-
-/** 窓を閉じる（× / Alt+F4 と同じ経路）。 */
-async function requestClose(app: ElectronApplication): Promise<void> {
-  await app.evaluate(({ BrowserWindow }) => {
-    BrowserWindow.getAllWindows()[0]?.close();
-  });
 }
 
 async function openSettings(page: Page): Promise<void> {

@@ -1,16 +1,12 @@
 // 第93キュー B561: 1000年に離れた面2枚を下位・上位の関係にし、右欄で開始を前に動かす順序を交換する。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
 import { defaultDirectDomainName } from '../src/domain/promotion/direct-domain';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import {
   clickClearOfStickyBars, enterEditMode, jumpToYear, launchApp, leafReport,
   loadProject, openPropertySection,
 } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 const names = { C: 'leaf-C', D: 'leaf-D' } as const;
 const directName = defaultDirectDomainName(names.D);
@@ -47,14 +43,12 @@ for (const order of [['C', 'D'], ['D', 'C']] as const) {
   test(`第93 B561: ${order.join('→')} の順で開始を変更しても900年からDの直轄領の土地がある`, async () => {
     const c = leafTile('C', 30, 0, 10, 10);
     const d = leafTile('D', 50, 0, 10, 10);
-    const path = test.info().outputPath('start-order.gimoza');
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, buildTmap({ manifest: serialize({
-      ...buildEmptyProject(), histories: [
+    const path = writeProjectFile('start-order.gimoza', {
+      histories: [
         history('C', [{ year: 1000, features: [c.feature], vertices: c.vertices }]),
         history('D', [{ year: 1000, features: [d.feature], vertices: d.vertices }]),
       ],
-    }), baseMapImage: new Uint8Array() }));
+    });
     const { app, page } = await launchApp();
     try {
       expect(await loadProject(page, path)).toBe('loaded');
