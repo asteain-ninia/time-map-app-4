@@ -30,7 +30,7 @@ import { anchorFor } from './anchor-write';
 import { wayOfShortRingEdge } from './edge-way';
 import { BoxBuilder, nearRegion } from './rewrite-breaks';
 import {
-  borderEdgeUnder, edgesNearSpots, firstHeld, insertTogether, movementTimes, outlasts, placementsOf, shareOnBorders, sortSpots, splitAt, spotsNearEdges,
+  borderEdgeUnder, edgesNearSpots, firstHeld, insertTogether, movementTimes, outlasts, placementsOf, shareOnBorders, sortedSpots, sortSpots, splitAt, spotsNearEdges,
   type ExistsDuring, type MidEdgeVertex, type Placement,
 } from './share-on-borders';
 import { insertExactAreaVertex, insertVertexIntoAreaEdge } from './shared-edge-insert';
@@ -103,7 +103,7 @@ function cutEdgeUnder(face: LeafFeature, store: VertexStore, body: Vertex, neigh
  * 頂点）が、別の面情報の境界の途中に位置していれば、そこにも挿入する。その境界を持つすべての歴史の錨に追加し、
  * 歴史の錨は増やさない（`insertVertexIntoAreaEdge`）。位置が変わる頂点だけは、角を置いたときと同じく動く年まで入れる。
  */
-export function shareResolvedCorners(
+export function* shareResolvedCorners(
   histories: readonly FeatureHistory[],
   corners: ReadonlyMap<VertexId, ReadonlySet<FeatureId>>,
   at: TimePoint,
@@ -111,7 +111,7 @@ export function shareResolvedCorners(
   mint: () => VertexId,
   exists: ExistsDuring,
   marks: readonly SnapMark[] = [],
-): readonly FeatureHistory[] {
+): Generator<void, readonly FeatureHistory[], void> {
   let work = histories;
   const placements = new Map<VertexId, readonly Placement[]>();
   const moving = new Map<string, { from: TimePoint; corners: Map<VertexId, ReadonlySet<FeatureId>> }>();
@@ -132,7 +132,7 @@ export function shareResolvedCorners(
     }
   }
   for (const group of moving.values()) {
-    work = shareOnBorders(work, group.corners, group.from, calendar, mint, exists, null, marks);
+    work = yield* shareOnBorders(work, group.corners, group.from, calendar, mint, exists, null, marks);
   }
   const spots = sortSpots(placements);
   const region = new BoxBuilder();
@@ -148,12 +148,15 @@ export function shareResolvedCorners(
         const faceId = receiver.id;
         const living = exists(receiver, entryOf().start, end);
         const first = entryOf().anchor.snapshot;
-        for (const id of spotsNearEdges(faceIn(first, faceId)!, first.vertices, spots)) {
+        let face = faceIn(first, faceId)!;
+        let cited = new Set(referencedVertexIds(face));
+        // 切り口を全部引いている面（削った面など）には、入れるものが無い。
+        if (spots.every(({ id }) => cited.has(id))) continue;
+        for (const id of spotsNearEdges(face, first.vertices, spots)) {
+          if (cited.has(id)) continue;
           for (const held of placements.get(id)!) {
             if (held.faces.length === 0 || !overlapsAny(held.start, held.end, living, calendar)) continue;
-            const { vertices, features } = entryOf().anchor.snapshot;
-            const face = features.filter(isArea).find((f) => f.id === faceId)!;
-            if (referencedVertexIds(face).includes(id)) break;
+            const { vertices } = entryOf().anchor.snapshot;
             const edge = cutEdgeUnder(face, vertices, held.body, held.faces.flatMap((f) => f.neighbours));
             if (edge === undefined) continue;
             const when = [at, held.start, entryOf().start].reduce((a, b) => (compare(a, b, calendar) >= 0 ? a : b));
@@ -164,7 +167,11 @@ export function shareResolvedCorners(
             // 追加する処理は、辺がまっすぐな年だけを調べて追加する。歴史の錨を追加した箇所も含めて、壊れる場合は
             // 追加しない。
             const parted = work.map((x, k) => (next[k] === x ? x : partedLike(x, next[k]!, calendar)));
-            if (!breaksCollinearRewrite(parted, next, calendar)) work = next;
+            if (breaksCollinearRewrite(parted, next, calendar)) continue;
+            work = next;
+            face = faceIn(entryOf().anchor.snapshot, faceId)!;
+            cited = new Set(referencedVertexIds(face));
+            if (cited.has(id)) break;
           }
         }
       }
@@ -399,8 +406,8 @@ function neighboursOnBorder(
       }
     });
   }
-  spots.sort((a, b) => a.at.lat - b.at.lat);
-  const edges = face.shape.rings.map((ring) => [ring, edgesNearSpots(ring, snap.vertices, spots)] as const);
+  const sorted = sortedSpots(spots);
+  const edges = face.shape.rings.map((ring) => [ring, edgesNearSpots(ring, snap.vertices, sorted)] as const);
   for (const [, near] of edges) for (const id of near.keys()) around.add(id);
   for (const id of droppable) if (cited.has(id)) around.add(id);
   for (const id of withheld ?? []) around.delete(id);

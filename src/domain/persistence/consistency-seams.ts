@@ -20,7 +20,7 @@
 // **どの年で見るか**: 全部の年。結果は 2 つの歴史の錨の組だけで決まる（頂点の座標はその錨の頂点表で引く）
 // ので、年ごとに地図を組み直さず、「同じ年に効いている錨の組」だけを 1 度ずつ調べる。効いている年は
 // 読み込みの検査と同じ時刻の切り方（`distinctAnchorTimes`）と同じ引き方（`resolveAt`）で決める。
-// 知らせでは直轄領が存在しない年を除く（B324）。記録の書き換えを検査する `tJunctionKeys` は、生の記録を引き続き見る。
+// 知らせでは直轄領が存在しない年を除く（B324）。記録の書き換えを検査する `tJunctionSlices` は、生の記録を引き続き見る。
 //
 // **報告の単位**: 地物の組ごと・形ごとに 1 件（年と頂点の数によらない）。`atTime` は最初に見つかった年。
 // 直し方は「そのまま残す」だけ（所有者の答えが無いので、知らせるだけにしてある）。純粋。
@@ -396,14 +396,59 @@ function cellOf(cx: number, cy: number): number {
   return (cy + CELLS_AROUND) * CELLS_AROUND + (((cx % CELLS_AROUND) + CELLS_AROUND) % CELLS_AROUND);
 }
 
-/** T 字 1 つ: `item` の頂点（座標の鍵 `key`）が、`other` の辺の途中に乗る。同じ年に効くかは見ていない。 */
-type OnTJunction = (item: Item, key: string, other: Item) => void;
+/** `item` の頂点（座標の鍵 `key`）が、`others`（どれも同じ地物）の辺の途中に乗る。同じ年に効くかは見ていない。 */
+type OnTJunction = (item: Item, key: string, others: readonly Item[]) => void;
+
+/** 座標に振る番号の上限（2 つの番号を 1 つの数にまとめるため）。 */
+const MAX_SPOTS = 2 ** 26;
+
+/** 同じ座標には同じ番号を返す関数（文字列の鍵を頂点の数だけ作らない）。 */
+function numberSpots(): (c: WorldCoordinate) => number {
+  const byLon = new Map<number, Map<number, number>>();
+  let count = 0;
+  return ({ lon, lat }) => {
+    let byLat = byLon.get(lon);
+    if (byLat === undefined) byLon.set(lon, (byLat = new Map()));
+    let spot = byLat.get(lat);
+    if (spot === undefined) byLat.set(lat, (spot = count++));
+    return spot;
+  };
+}
+
+/** `near` に掛かる頂点を、同じ地物が同じ座標に持つ同じ番号ごとに 1 つにまとめる。`slices` は、持つ錨の年の全部。 */
+function* heldSpots(
+  areas: readonly Item[], near: SeamArea, spotOf: (c: WorldCoordinate) => number, pace: Pace,
+): Steps<Iterable<{ readonly item: Item; readonly ids: readonly VertexId[] }>> {
+  const byFeature = new Map<FeatureId, Map<VertexId, Map<number, { item: Item & { slices: number[] }; ids: VertexId[] } | undefined>>>();
+  const held: { item: Item; ids: VertexId[] }[] = [];
+  for (const item of areas) {
+    let byId = byFeature.get(item.feature.id);
+    if (byId === undefined) byFeature.set(item.feature.id, (byId = new Map()));
+    for (const id of new Set(vertexLists(item.feature).flat())) {
+      if (pace.spend()) yield;
+      const at = item.store.byId.get(id)?.coordinate;
+      if (at === undefined) continue;
+      let bySpot = byId.get(id);
+      if (bySpot === undefined) byId.set(id, (bySpot = new Map()));
+      const spot = spotOf(at);
+      const known = bySpot.get(spot);
+      if (known !== undefined) {
+        for (const slice of item.slices) known.item.slices.push(slice);
+      } else if (!bySpot.has(spot)) {
+        const first = near.point(at) ? { item: { ...item, slices: [...item.slices] }, ids: [id] } : undefined;
+        bySpot.set(spot, first);
+        if (first !== undefined) held.push(first);
+      }
+    }
+  }
+  return held;
+}
 
 /**
- * `near` を渡すと、その範囲に掛かる頂点と辺だけを調べる。そのときは、同じ地物の歴史の錨が同じ座標に持つ辺を 1
- * 本にまとめ、グリッドへの登録も頂点との比較も 1 度で済ませる（歴史の錨の多い面情報は、動いていない辺を錨の数だけ
- * 持つ）。検出される組は同じだが、`found` を呼ぶ順序は変わる。順序によって結果が変わる呼び出し元
- * （{@link detectUnsharedSeams}）は `near` を渡さない。
+ * `near` を渡すと、その範囲に掛かる頂点と辺だけを調べる。そのときは、同じ地物の歴史の錨が同じ座標に持つ辺と頂点を 1
+ * つずつにまとめ、グリッドへの登録も頂点と辺の比較も 1 度で済ませる（歴史の錨の多い面情報は、動いていない辺と頂点を
+ * 錨の数だけ持つ）。`found` に渡す `item` の年は、その頂点を持つ錨の全部の年になる。検出される組は同じだが、`found` を
+ * 呼ぶ順序は変わる。順序によって結果が変わる呼び出し元（{@link detectUnsharedSeams}）は `near` を渡さない。
  */
 function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pace, near?: SeamArea): Steps<void> {
   const areas = items.filter((i) => i.group === 'area');
@@ -413,7 +458,8 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
   const grid = new Map<number, Map<FeatureId, Edge[]>>();
   const wide: { owner: FeatureId; edge: Edge; x0: number; x1: number; y0: number; y1: number }[] = [];
   let order = 0;
-  const sameEdges = new Map<FeatureId, Map<string, Edge>>();
+  const sameEdges = new Map<FeatureId, Map<number, Edge | undefined>>();
+  const spotOf = near === undefined ? undefined : numberSpots();
   for (const item of areas) {
     for (const list of vertexLists(item.feature)) {
       const n = list.length;
@@ -422,16 +468,17 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
         const a = item.store.byId.get(list[k]!)?.coordinate;
         const b = item.store.byId.get(list[(k + 1) % n]!)?.coordinate;
         if (a === undefined || b === undefined || isPoleLineEdge(a, b)) continue;
-        let same: Map<string, Edge> | undefined;
-        let position = '';
+        let same: Map<number, Edge | undefined> | undefined;
+        let position = 0;
         if (near !== undefined) {
-          if (!near.edge(a, b)) continue;
           same = sameEdges.get(item.feature.id);
           if (same === undefined) sameEdges.set(item.feature.id, (same = new Map()));
-          position = `${String(a.lon)},${String(a.lat)},${String(b.lon)},${String(b.lat)}`;
+          position = spotOf!(a) * MAX_SPOTS + spotOf!(b);
           const known = same.get(position);
-          if (known !== undefined) {
-            known.items.push(item);
+          known?.items.push(item);
+          if (known !== undefined || same.has(position)) continue;
+          if (!near.edge(a, b)) {
+            same.set(position, undefined);
             continue;
           }
         }
@@ -499,11 +546,10 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
     wideBuckets.set(cell, sorted);
     return sorted;
   };
-  for (const item of areas) {
-    for (const id of near === undefined ? item.cited().ids : new Set(vertexLists(item.feature).flatMap((list) => list.filter((x) => {
-      const v = item.store.byId.get(x);
-      return v !== undefined && near.point(v.coordinate);
-    })))) {
+  for (const { item, ids } of near === undefined
+    ? areas.map((item) => ({ item, ids: item.cited().ids }))
+    : yield* heldSpots(areas, near, spotOf!, pace)) {
+    for (const id of ids) {
       if (pace.spend()) yield;
       const v = item.store.byId.get(id);
       if (v === undefined) continue;
@@ -539,10 +585,11 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
             continue;
           }
           key ??= vertexCoordKey(p);
-          for (const other of edge.items) {
-            if (near !== undefined && (other.cited().ids.has(id) || other.cited().keys.has(key))) continue;
-            found(item, key, other);
-          }
+          const at = key;
+          found(item, at, near === undefined ? edge.items : edge.items.filter((other) => {
+            const { ids: cited, keys } = other.cited();
+            return !cited.has(id) && !keys.has(at);
+          }));
         }
       }
     }
@@ -576,29 +623,31 @@ export function* detectUnsharedSeamSteps(
   const items = yield* collectItems(histories, times, calendar, pace, true);
   const sink = new FindingSink(times);
   yield* detectSameCoordinate(items, sink, pace);
-  yield* detectTJunctions(items, (item, _key, other) => {
-    const slice = firstCommonSlice(item.slices, other.slices);
-    if (slice >= 0) sink.add(UNSHARED_SEAM_DETAIL.TJunction, item, other, slice);
+  yield* detectTJunctions(items, (item, _key, others) => {
+    for (const other of others) {
+      const slice = firstCommonSlice(item.slices, other.slices);
+      if (slice >= 0) sink.add(UNSHARED_SEAM_DETAIL.TJunction, item, other, slice);
+    }
   }, pace);
   yield;
   return sink.result();
 }
 
 /**
- * T 字の継ぎ目を、`times` の年ごと・頂点の位置ごとに区別したキーの集合として返す。記録の書き換えの前後を比較し、
- * 新しくできた T 字を検出するために使う（前後で同じ `times` を渡す）。{@link detectUnsharedSeams} は地物の組ごとに
+ * T 字の継ぎ目を、`times` の年ごと・頂点の位置ごとに区別して返す（位置と地物の組 → `times` の番号）。記録の書き換えの
+ * 前後を比較し、新しくできた T 字を検出するために使う（前後で同じ `times` を渡す）。{@link detectUnsharedSeams} は地物の組ごとに
  * 最初の年の 1 件へまとめるため、別の年や辺の別位置に同じ組の T 字が既にあると増加分が見えない。位置は頂点 id
  * ではなく座標のキーで区別するため、id の付け替えは新しい T 字として数えない。`near` を渡すと、その範囲に掛かる頂点と
  * 辺だけを調べる（書き換えた箇所の近くにしか新しい T 字ができない場合に使う。範囲外の T 字は返らない）。純粋関数。
  */
-export function tJunctionKeys(
+export function tJunctionSlices(
   histories: readonly FeatureHistory[],
   times: readonly TimePoint[],
   calendar: Calendar,
   near?: SeamArea,
-): ReadonlySet<string> {
-  const keys = new Set<string>();
-  if (times.length === 0) return keys;
+): ReadonlyMap<string, ReadonlySet<number>> {
+  const out = new Map<string, Set<number>>();
+  if (times.length === 0) return out;
   // 長く効く錨 1 つが、短く効く錨の数だけ相手になることがあるので、短いほうの年だけを歩く。
   const sliceSets = new Map<Item['slices'], ReadonlySet<number>>();
   const setOf = (slices: Item['slices']): ReadonlySet<number> => {
@@ -608,12 +657,16 @@ export function tJunctionKeys(
   };
   const pace = new Pace();
   const items = finishProcessSteps(collectItems(histories, times, calendar, pace));
-  finishProcessSteps(detectTJunctions(items, (item, key, other) => {
-    const [few, many] = item.slices.length <= other.slices.length ? [item.slices, other.slices] : [other.slices, item.slices];
-    const during = setOf(many);
-    for (const slice of few) {
-      if (during.has(slice)) keys.add(JSON.stringify([slice, key, item.feature.id, other.feature.id]));
+  finishProcessSteps(detectTJunctions(items, (item, key, others) => {
+    if (others.length === 0) return;
+    const spot = JSON.stringify([key, item.feature.id, others[0]!.feature.id]);
+    const here = out.get(spot) ?? new Set<number>();
+    for (const other of others) {
+      const [few, many] = item.slices.length <= other.slices.length ? [item.slices, other.slices] : [other.slices, item.slices];
+      const during = setOf(many);
+      for (const slice of few) if (during.has(slice)) here.add(slice);
     }
+    if (here.size > 0) out.set(spot, here);
   }, pace, near));
-  return keys;
+  return out;
 }

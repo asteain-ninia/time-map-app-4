@@ -2,7 +2,7 @@
 // 年の全部で、新しい重なり・新しい T 字ができていないかを見る（B368）。
 //
 // 判定は開くときのデータ整合性チェックと同じ（原則 10）。重なりは存在する地物の断面の末端の形
-// （`detectTerminalOverlaps`）、T 字は継ぎ目の検出（`tJunctionKeys`）。
+// （`detectTerminalOverlaps`）、T 字は継ぎ目の検出（`tJunctionSlices`）。
 //
 // **速さ**: 頂点を足す・消すのは頻繁な操作で、頂点の多い面情報（境に 4,000 角・歴史の錨 10 本）で全部の辺を調べると 1 回に
 // 1 秒以上かかった。書き換えで変わるのは出入りした頂点とその両隣のあいだだけなので、次のように絞る。
@@ -22,7 +22,7 @@ import { existingSliceAt, sliceVertexStore, type Slice } from '../hierarchy/exis
 import { buildForest } from '../hierarchy/forest';
 import { stringTupleKey, type FeatureId, type VertexId } from '../ids';
 import { distinctAnchorTimes } from '../persistence/consistency';
-import { tJunctionKeys, type SeamArea } from '../persistence/consistency-seams';
+import { tJunctionSlices, type SeamArea } from '../persistence/consistency-seams';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Ring } from '../ring';
 import { detectTerminalOverlaps } from '../spatial/overlap';
@@ -81,11 +81,14 @@ function nearRewrite(
   return { nearBefore, nearAfter, times: distinctAnchorTimes(nearAfter, calendar).filter(within) };
 }
 
-/** 書き換えた辺の近くで、前には無い T 字が後にあるか（{@link tJunctionKeys} を前後で比べる）。 */
+/** 書き換えた辺の近くで、前には無い T 字が後にあるか（{@link tJunctionSlices} を前後で比べる）。 */
 function hasNewTJunction({ nearBefore, nearAfter, times }: NearRewrite, region: Box | undefined, calendar: Calendar): boolean {
   const area = region && areaAround(region);
-  const old = tJunctionKeys(nearBefore, times, calendar, area);
-  for (const key of tJunctionKeys(nearAfter, times, calendar, area)) if (!old.has(key)) return true;
+  const old = tJunctionSlices(nearBefore, times, calendar, area);
+  for (const [spot, slices] of tJunctionSlices(nearAfter, times, calendar, area)) {
+    const known = old.get(spot);
+    for (const slice of slices) if (known?.has(slice) !== true) return true;
+  }
   return false;
 }
 
