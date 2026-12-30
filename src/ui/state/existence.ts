@@ -1,5 +1,5 @@
-// その年に地物・頂点が存在するかの判定の受け口。判定は歴史の錨の側にだけ置き、ストアでは書き直さ
-// ない。
+// その年に地物・頂点が存在するかの判定の受け口。判定は歴史の錨の側にだけ置き、ストアでは書き
+// 直さない。
 
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -17,8 +17,8 @@ export interface ExistenceResolver {
   readonly featureExistsAt: FeatureExistsAt;
   readonly vertexExistsAt: VertexExistsAt;
   /**
-   * その地物がどこかの年に存在するか。編集・取り消しの後の見直しだけが使う。省くと「存在する」と
-   * みなし、選択を外さない。
+   * その地物がどこかの年に存在するか。編集・取り消しの後の見直しだけが使う。
+   * 省くと「存在する」とみなし、選択を外さない。
    */
   readonly featureExistsInAnyYear?: (featureId: FeatureId) => boolean;
   /** 途中のすべての境で一対一と証明できた対応。証明できなければ `undefined`。 */

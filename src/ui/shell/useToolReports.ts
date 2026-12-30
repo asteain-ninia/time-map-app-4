@@ -1,7 +1,7 @@
 // ツールが自分の状態をホストへ伝える口。
 //
-// 描画の確定と同時に伝える。遅らせると、画面が変わってから届くまでの間のキーを、前の持ち主が受けて
-// しまう。
+// 描画の確定と同時に伝える。遅らせると、画面が変わってから届くまでの間のキーを、前の持ち主が
+// 受けてしまう。
 
 import { useLayoutEffect } from 'react';
 
@@ -43,8 +43,8 @@ export function useReportDrawing(
 }
 
 /**
- * ダイアログが開いているか。下書きとは分ける。下書きの間は保存を通すが、ダイアログの背後では通さ
- * ない。
+ * ダイアログが開いているか。下書きとは分ける。下書きの間は保存を通すが、ダイアログの背後では
+ * 通さない。
  */
 export function useReportModal(
   onModalChange: ((open: boolean) => void) | undefined,
@@ -58,8 +58,8 @@ export function useReportModal(
 }
 
 /**
- * Ctrl+Z で戻すものを持っているか。持っていなければ、アプリ全体の取り消しへ回す。部品が消える
- * ときは「ある」に戻す。
+ * Ctrl+Z で戻すものを持っているか。持っていなければ、アプリ全体の取り消しへ回す。
+ * 部品が消えるときは「ある」に戻す。
  */
 export function useReportUndoPoint(
   onUndoPointChange: ((hasPoint: boolean) => void) | undefined,

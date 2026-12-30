@@ -456,8 +456,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
   /**
-   * その場編集の下書き。始めたときの年・編集ロック・ツールを一緒に持ち、変わったら捨てる。持た
-   * ないと、ある年で打った名前が、移った先の年へ保存される。
+   * その場編集の下書き。始めたときの年・編集ロック・ツールを一緒に持ち、変わったら捨てる。
+   * 持たないと、ある年で打った名前が、移った先の年へ保存される。
    */
   const [editing, setEditing] = useState<{
     readonly featureId: FeatureId;
@@ -543,8 +543,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     ],
   );
 
-  // 押せるかどうかは、その歴史の錨の年で決める。現在時刻で決めると、いま存在しない地物の年へ飛べ
-  // ない。
+  // 押せるかどうかは、その歴史の錨の年で決める。現在時刻で決めると、いま存在しない地物の年へ
+  // 飛べない。
   const historyRows = useMemo(() => {
     if (ledger.mode !== LEDGER_MODE.History) return { rows: [], total: 0, hiddenCount: 0 };
     const root = getRoot();
@@ -559,8 +559,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       readonly hidden: boolean;
       readonly start: TimePoint;
     }[] = [];
-    // 同じ年の歴史の錨が並ぶので、年ごとに 1 回だけ判定する。1 本ごとに判定すると、通史を開いただけ
-    // で固まる。
+    // 同じ年の歴史の錨が並ぶので、年ごとに 1 回だけ判定する。1 本ごとに判定すると、
+    // 通史を開いただけで固まる。
     const hiddenCache = new Map<string, ReadonlyMap<FeatureId, unknown>>();
     const hiddenAt = (at: TimePoint): ReadonlyMap<FeatureId, unknown> => {
       const key = formatTimePoint(at);
@@ -821,8 +821,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     ledger.tree,
   ]);
 
-  // 行を窓へ入れるのは選択が変わったときだけ。行を組み直すたびに入れると、離れた行の 👁 を押した
-  // だけで一覧が選択行へ跳ぶ。
+  // 行を窓へ入れるのは選択が変わったときだけ。行を組み直すたびに入れると、離れた行の
+  // 👁を押しただけで一覧が選択行へ跳ぶ。
   const revealedForRef = useRef<FeatureId | null>(null);
   useEffect(() => {
     // 通史は別の行の集合なので、戻ってきたら入れ直す（印を落とす）。
@@ -909,8 +909,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     },
   );
 
-  // 入力途中の内容を、文書を入れ替える前の確認へ入れる。値が変わるたびに同一性を作り直すので、確認
-  // の後に打ち直すと確認は使い回せない。
+  // 入力途中の内容を、文書を入れ替える前の確認へ入れる。値が変わるたびに同一性を作り直すので、
+  // 確認の後に打ち直すと確認は使い回せない。
   const ledgerDraft = useMemo(
     () =>
       editing !== null && editing.value !== editing.initialValue
@@ -938,8 +938,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     });
   }, [draftStatus, focusEditInput]);
 
-  // 文書が差し替わったら、入力途中の内容を理由を出さずに消す。確認で捨てると答えた直後に、下の理由
-  // 文を出さないため。
+  // 文書が差し替わったら、入力途中の内容を理由を出さずに消す。確認で捨てると答えた直後に、
+  // 下の理由文を出さないため。
   useEffect(() => {
     if (draftStatus === undefined) return;
     return draftStatus.subscribeDiscard(() => {
@@ -948,8 +948,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   }, [draftStatus]);
 
   /**
-   * 年・編集ロック・ツールが変わったか、対象の行が無くなったら、下書きを捨てて理由を出す。窓の外
-   * へ出ただけの行は数えない。1 行の入力なので確認ダイアログは出さない。
+   * 年・編集ロック・ツールが変わったか、対象の行が無くなったら、下書きを捨てて理由を出す。
+   * 窓の外へ出ただけの行は数えない。1 行の入力なので確認ダイアログは出さない。
    */
   useEffect(() => {
     if (editing === null) return;
@@ -992,8 +992,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     },
   );
 
-  // フォーカスは行でなくスクロールの器に置き、いまの行は `aria-activedescendant` で伝える。仮想
-  // スクロールでは、窓の外の行が DOM に無い。
+  // フォーカスは行でなくスクロールの器に置き、いまの行は `aria-activedescendant` で伝える。
+  // 仮想スクロールでは、窓の外の行が DOM に無い。
   const moveTo = useLatestHandler(
     (index: number): void => {
       const row = built.rows[index];
@@ -1295,8 +1295,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         aria-activedescendant={activeRow && ledgerRowId(activeRow.featureId)}
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         onKeyDown={(e) => {
-          // 通史の ↓ は全体が見えている先頭の行へ、↑ はそのすぐ上の行へ移る。行の中の矢印キーは行
-          // 側が先に処理する。1px 未満の端数は境界とみなす。
+          // 通史の ↓ は全体が見えている先頭の行へ、↑ はそのすぐ上の行へ移る。行の中の矢印キーは
+          // 行側が先に処理する。1px 未満の端数は境界とみなす。
           if (e.target !== e.currentTarget) return;
           const firstVisible = Math.max(0, Math.ceil((e.currentTarget.scrollTop - 1) / LEDGER_ROW_HEIGHT));
           historyArrow(e, e.key === 'ArrowUp' ? firstVisible : firstVisible - 1);
@@ -1332,9 +1332,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                         : {})}
                       onClick={() => {
                         if (row.hidden) return;
-                        // 年を先に動かし、選択と視点はその続きとして渡す。下書きの確認で年が止まっ
-                        // たら、どちらも動かない。時間軸の範囲の外の年なら、年は動かさず選ぶだけに
-                        // する。
+                        // 年を先に動かし、選択と視点はその続きとして渡す。下書きの確認で年が
+                        // 止まったら、どちらも動かない。時間軸の範囲の外の年なら、年は動かさず
+                        // 選ぶだけにする。
                         moveToHistoryRow(
                           row.start,
                           () => selectFeature(row.featureId),

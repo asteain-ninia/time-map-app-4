@@ -108,8 +108,8 @@ export function ledgerWindow(
 }
 
 /**
- * 描く行の添字を、上から順に返す。`pinned` は範囲の外でも描く行（編集中の行。無ければ負）。順が
- * ずれると DOM が付け替わり、入力欄のフォーカスが外れる。
+ * 描く行の添字を、上から順に返す。`pinned` は範囲の外でも描く行（編集中の行。無ければ負）。
+ * 順がずれると DOM が付け替わり、入力欄のフォーカスが外れる。
  */
 export function renderedRowIndexes(win: LedgerWindow, pinned: number): readonly number[] {
   const inside = Array.from({ length: win.endIndex - win.startIndex }, (_, i) => win.startIndex + i);
@@ -207,8 +207,8 @@ export interface LedgerBuildInput {
   /** 利用者が閉じた地物。絞り込み中でも閉じる。 */
   readonly collapsed?: ReadonlySet<FeatureId>;
   /**
-   * 選んだ地物を見せるために開いた親（`LedgerState.revealed`）。絞り込み中は、一致しない子を出さ
-   * ない。
+   * 選んだ地物を見せるために開いた親（`LedgerState.revealed`）。絞り込み中は、一致しない子を
+   * 出さない。
    */
   readonly revealed?: ReadonlySet<FeatureId>;
   /** 絞り込み語（名前・種別ラベルの部分一致）。空なら絞らない。 */
@@ -334,8 +334,8 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
 }
 
 /**
- * ［一覧］の並びは、木を深さ優先でたどった順。記録の並びは開き方で変わるので使わない。循環してい
- * て最上位から届かない地物は、最後に足す。
+ * ［一覧］の並びは、木を深さ優先でたどった順。記録の並びは開き方で変わるので使わない。
+ * 循環していて最上位から届かない地物は、最後に足す。
  */
 function treeOrder(forest: Forest): readonly FeatureId[] {
   const order = new Set<FeatureId>();

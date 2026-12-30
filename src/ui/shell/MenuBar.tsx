@@ -1,5 +1,5 @@
-// 上のメニューバー（FR-111）。項目が押せるかの判定は、ショートカットと同じ `resolveCommandEnabled`
-// を使う。
+// 上のメニューバー（FR-111）。項目が押せるかの判定は、ショートカットと同じ
+// `resolveCommandEnabled`を使う。
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -62,8 +62,8 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
     originRef.current = null;
     setOpenKey(null);
     if (origin.el?.isConnected === true) origin.el.focus();
-    // 地図など、フォーカスの無い所から来たときは同じ状態へ戻す。戻さないと、地図の単一キーが効か
-    // ない。
+    // 地図など、フォーカスの無い所から来たときは同じ状態へ戻す。戻さないと、地図の単一キーが
+    // 効かない。
     const active = document.activeElement;
     if (active instanceof HTMLElement && rootRef.current?.contains(active) === true) active.blur();
   };
@@ -115,8 +115,8 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
 
   // 開いているかどうかが変わったときだけ知らせる。
   //
-  // 関数は ref から読む。依存に入れると、関数が替わるたびに後片付けが走り、開いているのに `false`
-  // が流れる。開いたまま部品が消えるときも、閉じたと知らせる。
+  // 関数は ref から読む。依存に入れると、関数が替わるたびに後片付けが走り、開いているのに
+  // `false`が流れる。開いたまま部品が消えるときも、閉じたと知らせる。
   const open = openKey !== null;
   const openChangeRef = useRef(onOpenChange);
   openChangeRef.current = onOpenChange;

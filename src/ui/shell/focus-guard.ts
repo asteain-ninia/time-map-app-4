@@ -69,8 +69,8 @@ export function blocksGlobalShortcuts(target: EditableTargetDescriptor | null): 
 }
 
 /**
- * スライダーがショートカットを止めているか。文字の欄と違い、スライダーは Delete や Ctrl+Z を自分
- * で使わないので、止めた理由を知らせる必要がある。
+ * スライダーがショートカットを止めているか。文字の欄と違い、スライダーは Delete や Ctrl+Z
+ * を自分で使わないので、止めた理由を知らせる必要がある。
  */
 export function isShortcutBlockingSlider(target: EditableTargetDescriptor | null): boolean {
   return blocksGlobalShortcuts(target) && !isEditableTarget(target);

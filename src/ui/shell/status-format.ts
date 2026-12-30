@@ -72,8 +72,8 @@ export function buildWindowTitle(input: WindowTitleInput): string {
 }
 
 /**
- * 1 CSS ピクセルの物理的な長さ（m）。縮尺 1:N の N は、地図上の 1 ピクセルが表す距離をこれで割っ
- * た値で、devicePixelRatio は掛けない。画面の実寸とは一致しないが、桁を読むには足りる
+ * 1 CSS ピクセルの物理的な長さ（m）。縮尺 1:N の N は、地図上の 1 ピクセルが表す距離をこれで
+ * 割った値で、devicePixelRatio は掛けない。画面の実寸とは一致しないが、桁を読むには足りる
  * （`docs/技術方針.md`）。
  */
 export const METRES_PER_CSS_PX = 0.0254 / 96;

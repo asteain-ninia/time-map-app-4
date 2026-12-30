@@ -14,8 +14,8 @@ export interface RedoPreferenceRegistry<S> {
   /** 次のやり直しで再生されるコマンドの分。無ければ `undefined`。 */
   preferenceForNextRedo(history: History<S>): CommitPreference | undefined;
   /**
-   * 次の取り消しに渡す、頂点の番号の逆向きの対応（新しい番号→元の番号）。渡さないと、番号の替
-   * わった頂点の選択が外れる。番号が替わらない確定なら `undefined`。
+   * 次の取り消しに渡す、頂点の番号の逆向きの対応（新しい番号→元の番号）。渡さないと、
+   * 番号の替わった頂点の選択が外れる。番号が替わらない確定なら `undefined`。
    */
   preferenceForNextUndo(history: History<S>): CommitPreference | undefined;
 }

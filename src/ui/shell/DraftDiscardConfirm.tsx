@@ -34,12 +34,12 @@ export function confirmBlocksToolKey(open: boolean, key: string): boolean {
 /**
  * ほかのダイアログ・パネル・メニューが開いているか。
  *
- * ツールは window でキーを受けるので、止めないと、開いていても Ctrl+Z や Enter が届く。開いて
- * いるものを 1 つずつツールへ渡すと増やすたびに漏れるので、画面にある要素を調べる。
+ * ツールは window でキーを受けるので、止めないと、開いていても Ctrl+Z や Enter が届く。
+ * 開いているものを 1 つずつツールへ渡すと増やすたびに漏れるので、画面にある要素を調べる。
  *
- * 自分の確認（`draft-discard-dialog`）は除く。`role="dialog"` で探し、モーダルな `alertdialog`
- * のために `aria-modal="true"` も、`role="group"` の時刻の吹き出しのためにクラスも見る。閉じた
- * ものは `hidden` で DOM に残るので、祖先の `hidden` も見る。
+ * 自分の確認（`draft-discard-dialog`）は除く。`role="dialog"` で探し、モーダルな
+ * `alertdialog`のために `aria-modal="true"` も、`role="group"` の時刻の吹き出しのためにクラスも
+ * 見る。閉じたものは `hidden` で DOM に残るので、祖先の `hidden` も見る。
  */
 function foreignBoardOpen(): boolean {
   if (typeof document === 'undefined') return false;
@@ -66,8 +66,8 @@ export function toolKeyIgnored(open: boolean, e: globalThis.KeyboardEvent): bool
 /**
  * 名前を入力しているときの Escape で、捨てる前に聞くか。
  *
- * 未確定の入力があるとき（`draftDirty`。フォーカスが欄の外でも見る）か、フォーカスのある欄が「未
- * 確定の入力は無い」と示していないときに聞く。
+ * 未確定の入力があるとき（`draftDirty`。フォーカスが欄の外でも見る）か、フォーカスのある欄が
+ * 「未確定の入力は無い」と示していないときに聞く。
  */
 export function escapeAsksBeforeDiscard(
   draftDirty: boolean,
@@ -94,8 +94,8 @@ export function DraftDiscardConfirm(props: DraftDiscardConfirmProps): JSX.Elemen
   const { idPrefix, reason, vertexCount, held, onKeep, onDiscard } = props;
   const titleId = `${idPrefix}-confirm-title`;
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  // 閉じてもフォーカスを元の要素へ戻さない。戻すと、年の欄や元のボタンが Enter や Ctrl+Z を受けて
-  // しまう。
+  // 閉じてもフォーカスを元の要素へ戻さない。戻すと、年の欄や元のボタンが Enter や Ctrl+Z
+  // を受けてしまう。
   const onKeyDown = useModalKeydown(dialogRef, onKeep, false, false);
   useEffect(() => {
     dialogRef.current?.focus();

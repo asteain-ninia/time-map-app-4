@@ -19,8 +19,8 @@ export interface UseDragResult {
 export function useDrag(
   initial: Point,
   /**
-   * 位置をウィンドウの中へ収める関数。ドラッグ中も、離した後も、ウィンドウの大きさが変わったとき
-   * も通す。`everMoved` は {@link UseDragResult.everMoved}。
+   * 位置をウィンドウの中へ収める関数。ドラッグ中も、離した後も、ウィンドウの大きさが
+   * 変わったときも通す。`everMoved` は {@link UseDragResult.everMoved}。
    */
   clamp?: (position: Point, everMoved: boolean) => Point,
 ): UseDragResult {

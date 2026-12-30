@@ -37,11 +37,12 @@ const MEASURE_STEP_LIMIT = 12;
 /**
  * 設定欄に使える幅。
  *
- * 設定欄の `clientWidth` は使わない。部品を「≫」へ送ると設定欄も縮むので、測り直すたびに入るもの
- * まで送られてしまう。だから、帯の内寸から、ほかの 3 区画とすき間と「次の一手」に残す幅を引いて
- * 求める。
+ * 設定欄の `clientWidth` は使わない。部品を「≫」へ送ると設定欄も縮むので、測り直すたびに
+ * 入るものまで送られてしまう。だから、帯の内寸から、ほかの 3 区画とすき間と「次の一手」に残す
+ * 幅を引いて求める。
  *
- * 求めた幅は `max-width` としても付ける。付けないと「次の一手」が余分に取り、右端の「≫」が隠れる。
+ * 求めた幅は `max-width` としても付ける。付けないと「次の一手」が余分に取り、右端の「≫」が
+ * 隠れる。
  */
 function settingsBudget(settings: HTMLElement): number {
   const bar = settings.parentElement;
@@ -74,8 +75,8 @@ const NEXT_STEP_RESERVE = 160;
 const SETTINGS_MIN_WIDTH = 136;
 
 /**
- * 「≫」の中の部品の幅を測る。閉じたパネルは `display: none` で測れないので、描画の前に `hidden`
- * を外し、測ってから戻す。
+ * 「≫」の中の部品の幅を測る。閉じたパネルは `display: none` で測れないので、描画の前に
+ * `hidden`を外し、測ってから戻す。
  */
 function measureOverflowSlots(
   panel: HTMLDivElement | null,
@@ -159,8 +160,8 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
 
     // 出ている部品の幅を控える。
     //
-    // 幅 0 も控える。中身が空の部品（測っていないときの測量の読み取り）の幅で、控えないと「まだ測れ
-    // ていない部品がある」と判断し続けて、畳まれなくなる。
+    // 幅 0 も控える。中身が空の部品（測っていないときの測量の読み取り）の幅で、控えないと「まだ
+    // 測れていない部品がある」と判断し続けて、畳まれなくなる。
     for (const el of Array.from(box.querySelectorAll<HTMLElement>('[data-slot-id]'))) {
       const id = el.dataset['slotId'];
       if (id !== undefined) widthsRef.current.set(id, el.getBoundingClientRect().width);
@@ -378,8 +379,8 @@ export function OptionBar(props: OptionBarProps): JSX.Element {
         )}
       </div>
 
-      {/* 閉じている間も消さず `hidden` にする。`[hidden]` の打ち消しを `shell.css` から消すと、閉
-         じていても画面の左上に残って下のクリックを奪う。 */}
+      {/* 閉じている間も消さず `hidden` にする。`[hidden]` の打ち消しを `shell.css` から消すと、
+         閉じていても画面の左上に残って下のクリックを奪う。 */}
       {hasOverflow && (
         <div
           id={panelId}

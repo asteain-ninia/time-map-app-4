@@ -24,8 +24,8 @@ export interface DismissableOptions {
 }
 
 export function useDismissable(options: DismissableOptions): void {
-  // 最新の値は ref から読む。依存に入れると、呼び出し側が新しい関数を渡すたびに後片付けが走り、開い
-  // ているのに false が流れる。
+  // 最新の値は ref から読む。依存に入れると、呼び出し側が新しい関数を渡すたびに後片付けが走り、
+  // 開いているのに false が流れる。
   const latest = useRef(options);
   latest.current = options;
   const { open, closeKey } = options;

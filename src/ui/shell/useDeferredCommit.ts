@@ -1,7 +1,7 @@
 // 時間のかかる確定の間、処理中の表示を出し、二重に実行させない。
 //
-// 確定は同期の計算なので、同じ実行の中で始めると、処理中の表示が描かれないまま終わる。1 フレーム描
-// かせてから始める。
+// 確定は同期の計算なので、同じ実行の中で始めると、処理中の表示が描かれないまま終わる。1
+// フレーム描かせてから始める。
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -11,8 +11,8 @@ export type CommitScheduler = (run: () => void) => void;
 /**
  * 既定の遅らせ方。
  *
- * ウィンドウが隠れている間は `setTimeout` が約 1 秒に 1 回まで絞られ、区切って進む計算が何分も
- * かかる。その間は絞られない `MessageChannel` を使う。
+ * ウィンドウが隠れている間は `setTimeout` が約 1 秒に 1 回まで絞られ、区切って進む計算が
+ * 何分もかかる。その間は絞られない `MessageChannel` を使う。
  */
 export const defaultCommitScheduler: CommitScheduler = (run) => {
   if (typeof document !== 'undefined' && document.hidden) {

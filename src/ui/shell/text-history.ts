@@ -20,8 +20,8 @@ const GROUP_ATTRIBUTE = 'data-text-history-group';
 /** 1 つの欄で覚えておく回数の上限。 */
 const MAX_STEPS = 200;
 /**
- * カーソルを移動するキー。上下の矢印は数値を変えるキーで、`input` イベントのほうで区切るので含め
- * ない。
+ * カーソルを移動するキー。上下の矢印は数値を変えるキーで、`input` イベントのほうで区切るので
+ * 含めない。
  */
 const CARET_KEYS: ReadonlySet<string> = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
 
@@ -141,8 +141,8 @@ export function attachTextHistory(doc: Document): () => void {
   };
   const onBeforeInput = (e: InputEvent): void => {
     if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
-      // ここへ来るのは、戻す履歴の無い欄での Ctrl+Z・Ctrl+Y と、Alt+Backspace など。`e.target` は使
-      // わない。Chromium は、フォーカスのある欄でなく、直前に編集した別の欄へイベントを送る
+      // ここへ来るのは、戻す履歴の無い欄での Ctrl+Z・Ctrl+Y と、Alt+Backspace など。`e.target`は
+      // 使わない。Chromium は、フォーカスのある欄でなく、直前に編集した別の欄へイベントを送る
       // （crbug.com/326117120）。
       e.preventDefault();
       const field = textFieldOf(doc.activeElement);

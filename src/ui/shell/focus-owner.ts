@@ -109,8 +109,9 @@ export type ShortcutRefusal = (typeof SHORTCUT_REFUSAL)[keyof typeof SHORTCUT_RE
 /**
  * 止めたキーに出す文。出さないなら null。
  *
- * Escape と、ツールが自分で受けるキー（`toolReceivesKey`）には出さない。コマンドの単位では決めら
- * れない。ツールが受けるのは Ctrl+Z だけで、Ctrl+Y や Shift・Alt の付いたものは受けないため。
+ * Escape と、ツールが自分で受けるキー（`toolReceivesKey`）には出さない。コマンドの単位では
+ * 決められない。ツールが受けるのは Ctrl+Z だけで、Ctrl+Y や Shift・Alt の付いたものは
+ * 受けないため。
  */
 export function shortcutRefusalOf(
   owner: FocusOwner,

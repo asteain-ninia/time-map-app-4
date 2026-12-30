@@ -135,22 +135,22 @@ export class OptionBarStore {
   /**
    * 帯が持ち直された回数。{@link claim} と {@link reset} で 1 つ増える。
    *
-   * 後片付けは遅れて走ることがあり、そのとき次の持ち主の中身を消してしまう。中身を渡したときの値
-   * と比べ、同じときだけ消すために使う。
+   * 後片付けは遅れて走ることがあり、そのとき次の持ち主の中身を消してしまう。中身を渡したときの
+   * 値と比べ、同じときだけ消すために使う。
    */
   private generation = 0;
 
   /**
-   * 持ち主が替わったことの通知先。中身の購読（{@link subscribe}）は、もともと空だと通知しない
-   * ので、別に持つ。
+   * 持ち主が替わったことの通知先。中身の購読（{@link subscribe}）は、もともと空だと
+   * 通知しないので、別に持つ。
    */
   private readonly ownerListeners = new Set<() => void>();
 
   /**
    * 対象欄を最後に書いたもの。
    *
-   * 空に戻すのは、自分が最後に書いたときだけにする。{@link generation} だけでは足りない。渡し直
-   * した側は新しい値を覚えるので、その後片付けが次の持ち主の中身を消してしまう。
+   * 空に戻すのは、自分が最後に書いたときだけにする。{@link generation} だけでは足りない。
+   * 渡し直した側は新しい値を覚えるので、その後片付けが次の持ち主の中身を消してしまう。
    */
   private targetWriter: unknown = null;
 
@@ -168,8 +168,8 @@ export class OptionBarStore {
   /**
    * 設定欄の並び順。id が初めて登録されたときに番号を付け、その順に並べる。
    *
-   * 中身を更新すると、React は先に古い登録を外すので、配列の中で差し替える形では末尾へ回って
-   * しまう。番号は取り外しても残し、{@link reset} でだけ捨てる。
+   * 中身を更新すると、React は先に古い登録を外すので、配列の中で差し替える形では末尾へ
+   * 回ってしまう。番号は取り外しても残し、{@link reset} でだけ捨てる。
    */
   private readonly slotOrder = new Map<string, number>();
 
@@ -177,8 +177,8 @@ export class OptionBarStore {
   private nextSlotOrder = 0;
 
   /**
-   * ツールに属さない部品（表示の設定など）。{@link claim} や {@link reset} では消えない。ツール
-   * の部品の後ろに並べる。
+   * ツールに属さない部品（表示の設定など）。{@link claim} や {@link reset} では消えない。
+   * ツールの部品の後ろに並べる。
    */
   private readonly persistentSlots = new Map<string, ReactNode>();
 
@@ -287,8 +287,8 @@ export class OptionBarStore {
   }
 
   /**
-   * 設定欄へ部品を差し込む。同じ `id` なら差し替わる。戻り値は取り外しで、この呼び出しの登録が残って
-   * いるときだけ効く（{@link slotTokens}）。
+   * 設定欄へ部品を差し込む。同じ `id` なら差し替わる。戻り値は取り外しで、この呼び出しの登録が
+   * 残っているときだけ効く（{@link slotTokens}）。
    *
    * - 同じ node がすでにあれば何もしない。毎回知らせると、描画中に呼んだときに無限に描き直す。
    * - 帯は `overflow: hidden` なので、はみ出す部品は `position: fixed` にする。

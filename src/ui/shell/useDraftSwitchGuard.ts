@@ -1,12 +1,12 @@
 // 分割・輪郭・穴あけの、確定できる点数まで来た下書きを黙って捨てないための見張り。
 //
-// - ツールの切り替えとロックは、確認を出す前に元へ戻し、「捨てる」と答えたら切り替える。先に
-//   切り替えると、切り替え先のツールの入力層が確認のボタンを覆って押せない。
+// - ツールの切り替えとロックは、確認を出す前に元へ戻し、「捨てる」と答えたら切り替える。
+//   先に切り替えると、切り替え先のツールの入力層が確認のボタンを覆って押せない。
 // - 年の移動は `useDraftTimeGate` が動く前に止める。
 // - 同じ年の別の地物を一覧で選んだときは、選択が動いてから聞き、［続ける］で戻す。［破棄する］は
 //   下書きだけを捨てる。
-// - ファイルを開く・新規では聞かずに捨てて知らせる。聞くと、新しい文書の上で前の点を確定できて
-//   しまう。
+// - ファイルを開く・新規では聞かずに捨てて知らせる。聞くと、新しい文書の上で前の点を
+//   確定できてしまう。
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
@@ -55,8 +55,8 @@ export interface DraftSwitchGuardOptions<S> {
   /** この道具の id。構えているかの判定と、板を出したときに戻す先。 */
   readonly toolId: ToolId;
   /**
-   * ツールの切り替えやロックの前に聞く下書きか。確定できる点数か、形を確定して名前などを入力して
-   * いるとき。
+   * ツールの切り替えやロックの前に聞く下書きか。確定できる点数か、形を確定して名前などを
+   * 入力しているとき。
    */
   readonly asksOnToolSwitch: boolean;
   readonly drawingIdentity?: object | null | undefined;
@@ -98,8 +98,8 @@ export interface DraftSwitchGuard {
   /** 板を出している理由（出していなければ null）。 */
   readonly pending: DiscardReason | null;
   /**
-   * 確認が出ているか、出すと決めたところか。同じ描画で後から動く effect は、`pending` がまだ古い
-   * のでこちらを読む。
+   * 確認が出ているか、出すと決めたところか。同じ描画で後から動く effect は、`pending`がまだ
+   * 古いのでこちらを読む。
    */
   readonly isBoardOpen: () => boolean;
   /** 板に出す頂点の数。 */
@@ -181,8 +181,8 @@ export function useDraftSwitchGuard<S>(
     }
     if (armed === prev) return;
     if (pendingRef.current !== null && !draftRef.current.has && !asksRef.current) {
-      // 確認が出ている間にツールが下書きを捨てて終わったら、確認も閉じる。閉じないと、見えない確認
-      // がキーボードを取ったままになる。
+      // 確認が出ている間にツールが下書きを捨てて終わったら、確認も閉じる。閉じないと、
+      // 見えない確認がキーボードを取ったままになる。
       intentRef.current = null;
       pendingRef.current = null;
       setPending(null);
@@ -334,8 +334,8 @@ export function useDraftSwitchGuard<S>(
       return;
     }
     if (intent !== null && 'moveTime' in intent) {
-      // 下書きだけを捨てて年を動かす。Escape の 1 段戻りは、名前の入力中だと対象まで外すので使わ
-      // ない。
+      // 下書きだけを捨てて年を動かす。Escape の 1 段戻りは、名前の入力中だと対象まで外すので
+      // 使わない。
       const what = describeRef.current();
       discardForTimeMoveRef.current();
       heldChangeRef.current?.(false);
@@ -366,8 +366,8 @@ export function useDraftSwitchGuard<S>(
       !('switchTool' in intent && intent.retainTool) &&
       lostWhat !== ''
     ) {
-      // 失うものを知らせる。歴史の錨を作る続き（retainTool）は、続きの処理が知らせるのでここでは出
-      // さない。
+      // 失うものを知らせる。歴史の錨を作る続き（retainTool）は、続きの処理が知らせるのでここでは
+      // 出さない。
       lostRef.current?.(lostWhat, DRAFT_LOSS_CAUSE.ToolSwitched, store.getState().currentTime);
     }
     if (intent === null) return;

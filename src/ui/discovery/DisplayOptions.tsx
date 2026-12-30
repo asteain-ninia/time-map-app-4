@@ -103,8 +103,8 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
   }, [open, getRoot, getTime, domain, currentTime]);
 
   /**
-   * 選んでいる地物は、表示条件から外れていても地図に描かれる。それを知らせて、条件を緩めるボタン
-   * を出すための材料。
+   * 選んでいる地物は、表示条件から外れていても地図に描かれる。それを知らせて、条件を緩める
+   * ボタンを出すための材料。
    */
   const hiddenSelection = useMemo(() => {
     if (!open || activeFeature === null) return null;
@@ -418,8 +418,8 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
             {FILTER_STRINGS.showAllHiddenLabel(hiddenCount)}
           </button>
 
-          {/* 緯経線グリッドの強調。地物の表示条件とは別で、「強調をすべて解除」では外れない。保存
-             しない。 */}
+          {/* 緯経線グリッドの強調。地物の表示条件とは別で、「強調をすべて解除」では外れない。
+             保存しない。 */}
           <fieldset className="display-filter__grid" data-testid="display-filter-grid">
             <legend>{FILTER_STRINGS.gridGroupLabel}</legend>
             <label className="display-filter__kind" title={FILTER_STRINGS.gridEmphasisHint}>

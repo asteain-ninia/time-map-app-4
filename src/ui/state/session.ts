@@ -24,8 +24,8 @@ export function asToolId(raw: string): ToolId {
 export type { ActiveFeature };
 
 /**
- * 選択中の頂点と、その所有地物。`SelectionState` から導く読み取り用の形で、頂点が無ければ `null`
- * にする。
+ * 選択中の頂点と、その所有地物。`SelectionState` から導く読み取り用の形で、頂点が無ければ
+ * `null`にする。
  */
 export interface VertexSelectionContext {
   readonly ownerFeatureId: FeatureId;

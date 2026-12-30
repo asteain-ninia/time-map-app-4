@@ -18,8 +18,8 @@ export interface TargetPromotion {
   /** 対象を選択へ上げる。 */
   readonly promoteTargetSelection: (fid: FeatureId) => void;
   /**
-   * 自分が選んだ対象がまだ選ばれているときだけ、元の選択へ戻す。別のものが選ばれていれば、利用者
-   * が選び直したので触らない。
+   * 自分が選んだ対象がまだ選ばれているときだけ、元の選択へ戻す。別のものが選ばれていれば、
+   * 利用者が選び直したので触らない。
    */
   readonly unpromoteOwnTarget: () => void;
   /** 昇格の控えだけを捨てる（選択は触らない。年の移動で面を手放すとき）。 */

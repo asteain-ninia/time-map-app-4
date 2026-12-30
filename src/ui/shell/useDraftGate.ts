@@ -1,5 +1,5 @@
-// ツールと選択を一緒に変える操作（右クリックの［分割］［所属を変更］）を、下書きの確認が済むまで待
-// たせる。
+// ツールと選択を一緒に変える操作（右クリックの［分割］［所属を変更］）を、下書きの確認が済むまで
+// 待たせる。
 
 import { useEffect, useRef } from 'react';
 import type { StoreApi } from 'zustand/vanilla';

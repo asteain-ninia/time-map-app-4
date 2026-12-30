@@ -13,14 +13,14 @@ export type ScreenToWorld = (clientX: number, clientY: number) => WorldCoordinat
 /**
  * 座標の下にある地物の id。無ければ null。
  *
- * 分割・輪郭・穴あけは、集約地物の中の下位領域も選べるように `leafAtPoint` を使う。結合・所属
- * 変更は、いま描かれている面を選ぶ `drawnAreaAt` を使う。
+ * 分割・輪郭・穴あけは、集約地物の中の下位領域も選べるように `leafAtPoint` を使う。
+ * 結合・所属変更は、いま描かれている面を選ぶ `drawnAreaAt` を使う。
  */
 export type FeatureAtPoint = (point: WorldCoordinate) => FeatureId | null;
 
 /**
- * 末端の面の形。存在しないか末端でなければ undefined。{@link FeatureAtPoint} と同じ所から引く
- * ので、強調する形と切られる形は一致する。
+ * 末端の面の形。存在しないか末端でなければ undefined。{@link FeatureAtPoint} と同じ所から
+ * 引くので、強調する形と切られる形は一致する。
  */
 export type ResolveLeafShape = (featureId: FeatureId) => TargetShape | undefined;
 

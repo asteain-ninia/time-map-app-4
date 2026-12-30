@@ -1,5 +1,5 @@
-// ステータスバーに出す、カーソルの経緯度（FR-111）。頻繁に変わるので React の外に置き、表示する部品
-// だけが購読する。
+// ステータスバーに出す、カーソルの経緯度（FR-111）。頻繁に変わるので React の外に置き、
+// 表示する部品だけが購読する。
 
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { formatLatDecimal, formatLonDecimal } from '../../domain/survey/coords-format';
@@ -55,8 +55,8 @@ export class CursorPositionStore {
 /**
  * カーソルの座標の文。地図の外と、有限でない座標は null。
  *
- * 緯度が ±90 度を超える所も出さない。視点によっては画面に極の外側が入る。丸めると、その帯が全部
- * 「北緯 90 度」になる。
+ * 緯度が ±90 度を超える所も出さない。視点によっては画面に極の外側が入る。丸めると、
+ * その帯が全部「北緯 90 度」になる。
  */
 export function cursorCoordinateTexts(
   position: CursorWorldPosition,

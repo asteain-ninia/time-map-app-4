@@ -13,8 +13,8 @@ export interface AppIdentityProps {
   readonly fileName: string | null;
   readonly dirty: boolean;
   /**
-   * 読み込みは成功したが、保存先を確定できなかった状態。読み込んだファイルが無かったように見え
-   * ないよう、「（新規・未保存）」でなく「保存先: 未確定」と出す。
+   * 読み込みは成功したが、保存先を確定できなかった状態。読み込んだファイルが無かったように
+   * 見えないよう、「（新規・未保存）」でなく「保存先: 未確定」と出す。
    */
   readonly destinationRetracted?: boolean;
   /** 世代から開いて、まだ保存していないとき。 */
@@ -50,8 +50,8 @@ export function AppIdentity(props: AppIdentityProps): JSX.Element {
       >
         {fileText}
       </span>
-      {/* 未保存の印。幅は常に確保して印だけを出し入れする。要素ごと出し入れすると幅が変わり、上部
-         バーが折り返して地図が動く。 */}
+      {/* 未保存の印。幅は常に確保して印だけを出し入れする。要素ごと出し入れすると幅が変わり、
+         上部バーが折り返して地図が動く。 */}
       <span
         className="app-identity__dirty"
         data-testid="app-identity-dirty-slot"

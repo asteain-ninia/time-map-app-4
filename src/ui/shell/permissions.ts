@@ -44,8 +44,8 @@ export function resolveCommandEnabled(id: CommandId, input: EnabledInput): boole
 }
 
 /**
- * 断る理由が、閲覧モードだからか。ほかの理由と重なるときは、こちらを先に出す。編集ロックを解除す
- * れば状況が変わるため。
+ * 断る理由が、閲覧モードだからか。ほかの理由と重なるときは、こちらを先に出す。編集ロックを
+ * 解除すれば状況が変わるため。
  */
 export function isViewOnlyRefusal(id: CommandId, mode: EditMode): boolean {
   return isEditingCommand(id) && !canEdit(mode);

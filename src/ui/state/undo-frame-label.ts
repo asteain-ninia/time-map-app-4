@@ -1,6 +1,6 @@
-// 状態行の「元に戻せます」に出す言葉。取り消した後では対象の名前を引けないことがあるので、確定の
-// ときにコマンドごとに覚える。名前は、すべての確定が通る 1 か所で結果の `touched` から引く（経路
-// ごとに渡すと、渡し忘れた経路だけ名前が出なくなる）。
+// 状態行の「元に戻せます」に出す言葉。取り消した後では対象の名前を引けないことがあるので、
+// 確定のときにコマンドごとに覚える。名前は、すべての確定が通る 1 か所で結果の `touched`から引く
+// （経路ごとに渡すと、渡し忘れた経路だけ名前が出なくなる）。
 
 import type { Command, History } from '../../domain/command/index';
 import { visibleFeatureName } from '../../domain/feature';
@@ -12,8 +12,8 @@ import { featuresAt } from '../live-lookup';
 import { commandLabelJa, RESULT_STRINGS } from '../shell/command-result';
 
 /**
- * この確定で変わった地物の名前。1 つに決まらないときと、名前が空のときは null。消えた地物の名前
- * は確定前のルート状態から引く。
+ * この確定で変わった地物の名前。1 つに決まらないときと、名前が空のときは null。消えた地物の
+ * 名前は確定前のルート状態から引く。
  */
 export function soleTouchedFeatureName(
   touched: ReadonlySet<DomainId>,

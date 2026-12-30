@@ -77,8 +77,8 @@ export function centeredPanelPosition(
 export const PANEL_MIN_VISIBLE_PX = 48;
 
 /**
- * パネルの見出しの一部が、必ず窓の中に残る位置へ収める。大きさが分からない（0 以下の）方向は制限
- * しない。
+ * パネルの見出しの一部が、必ず窓の中に残る位置へ収める。大きさが分からない（0 以下の）方向は
+ * 制限しない。
  */
 export function clampPanelPosition(
   position: Point,

@@ -72,8 +72,8 @@ export function useToolKeydown(options: UseToolKeydownOptions): void {
       const inEditable = isEditableTarget(target);
       if (inEditable && !(escapeInEditable && e.key === 'Escape')) return;
       if (e.key === 'Escape') {
-        // 押しっぱなしの Escape では 1 段しか戻らない。続けて届くと、確認を開いてそのまま「捨てる」
-        // と答えてしまう。
+        // 押しっぱなしの Escape では 1 段しか戻らない。続けて届くと、確認を開いてそのまま
+        // 「捨てる」と答えてしまう。
         if (e.repeat) {
           e.preventDefault();
           return;
@@ -81,16 +81,16 @@ export function useToolKeydown(options: UseToolKeydownOptions): void {
         onEscape(e, { inEditable, target });
         return;
       }
-      // 押しっぱなしの Enter でも確定しない。［キャンセル］の上で押した Enter の繰り返しが、戻って
-      // きた下書きを確定してしまう。
+      // 押しっぱなしの Enter でも確定しない。［キャンセル］の上で押した Enter の繰り返しが、
+      // 戻ってきた下書きを確定してしまう。
       if (e.key === 'Enter' && e.repeat) {
         e.preventDefault();
         return;
       }
       // 一覧の行の選択など、先に別の部品が使った Enter では確定しない。
       if (e.key === 'Enter' && e.defaultPrevented) return;
-      // Tab で移ったボタンの Enter は、そのボタンを押す。マウスで押した後にフォーカスが残っている
-      // だけなら、作図の確定にする。
+      // Tab で移ったボタンの Enter は、そのボタンを押す。マウスで押した後にフォーカスが
+      // 残っているだけなら、作図の確定にする。
       if (e.key === 'Enter' && e.target instanceof Element) {
         const button = e.target.closest('.option-bar button');
         if (button !== null && button !== clickedButton.current) return;
