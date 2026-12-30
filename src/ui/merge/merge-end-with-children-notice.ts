@@ -1,5 +1,6 @@
-// UI layer (merge): **結合のダイアログが、下位領域ごと終わる予定の結合対象を知らせる行**（B730）。行があるときだけ、下位領域を
-// 残すか、予定どおり終わらせるかの選択を出す。数え方は確定と同じ計画（`planMergeEndWithChildren`）。ここは文にするだけ。純粋。
+// 下位領域ごと終わる予定の地物を、結合のダイアログで知らせる文。
+// 確定と同じ計画（`planMergeEndWithChildren`）から作る。文があるときだけ、下位領域を残すか、
+// 予定どおり終わらせるかの選択を出す。
 
 import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import { endsBefore } from '../../domain/affiliation/series-intervals';

@@ -1,8 +1,5 @@
-// 存在しない期間の後に再び存在する地物を、確定の変更に含めるかの選択（B389）。
-//
-// 所属変更の確認（`ReparentOptionsDialog.tsx`）と結合の確認（`ui/merge/MergeOptionsDialog.tsx`）が、同じ欄をこの 1 か所から
-// 使う（教訓 §5.44）。文・見た目の組の名前（`classNames`）・試験の名前の頭（`testIdPrefix`）だけを差し替える。
-// 出すかどうかは呼ぶ側が決める（そのような期間が無ければ出さない）。
+// 存在しない期間の後にまた存在する地物を、確定の変更に含めるかの選択。所属変更と結合の確認が使い、
+// 文・クラス名・testid の頭だけを替える。出すかどうかは呼び手が決める。
 
 import { CARRY_ACROSS_ABSENCE, type CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import { ChoiceFieldset } from '../shell/ChoiceFieldset';
