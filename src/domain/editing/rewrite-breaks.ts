@@ -81,10 +81,13 @@ function nearRewrite(
   return { nearBefore, nearAfter, times: distinctAnchorTimes(nearAfter, calendar).filter(within) };
 }
 
-/** 書き換えた辺の近くで、前には無い T 字が後にあるか（{@link tJunctionSlices} を前後で比べる）。 */
+/**
+ * 書き換えた辺の近くで、前には無い T 字が後にあるか（{@link tJunctionSlices} を前後で比べる）。1〜2 点で世界を一周する輪の長い
+ * 辺に前から乗っていた頂点は、その辺を割った後にだけ T 字として見つかるので、前の記録では長い辺も調べる。
+ */
 function hasNewTJunction({ nearBefore, nearAfter, times }: NearRewrite, region: Box | undefined, calendar: Calendar): boolean {
   const area = region && areaAround(region);
-  const old = tJunctionSlices(nearBefore, times, calendar, area);
+  const old = tJunctionSlices(nearBefore, times, calendar, area, true);
   for (const [spot, slices] of tJunctionSlices(nearAfter, times, calendar, area)) {
     const known = old.get(spot);
     for (const slice of slices) if (known?.has(slice) !== true) return true;

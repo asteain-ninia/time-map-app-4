@@ -1,6 +1,14 @@
+import { collapseRecords } from '../affiliation/own-series';
+import { citedAnywhere } from '../editing/connect-new-borders';
+import { dropCollinearVertex } from '../editing/shape-neutral-vertex';
 import { BOOLEAN_OP } from '../geometry/boolean-ops';
 import { storedCoordinate } from '../geo/seam';
+import type { FeatureId, VertexId } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
 import { buildWorldPieceShape, createVertexPool, groupVerticesByKey, type PieceIdPorts } from '../piece-vertices';
+import type { Calendar } from '../time/calendar';
+import { compare } from '../time/normalized';
+import type { TimePoint } from '../time/time-point';
 import { createVertexStore } from '../vertex';
 import { REUSE_ALWAYS, seedFromGroups } from '../vertex-reuse';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
@@ -48,4 +56,38 @@ export function croppedProposal(proposal: AddProposal, area: WorldArea, ids: Pie
       cropped: true,
     },
   };
+}
+
+/**
+ * 切り取った面 `faceId` の角を重なりの検出より前に入れた隣の記録から、重なりの解決で面が失った角を除く。`before` は確定の前、
+ * `shared` は角を入れた直後、`after` は解決の後の記録。
+ *
+ * ほかの面の角になっているものは残す（{@link dropCollinearVertex}）。角を入れるときに分けた歴史の錨は、1 つ古い
+ * 歴史の錨と中身が同じになれば、まとめて元に戻す。確定の前からある歴史の錨は、中身が同じでもまとめない。
+ */
+export function withoutLostCorners(
+  before: readonly FeatureHistory[],
+  shared: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  faceId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  const was = new Map(before.map((h) => [h.featureId, h] as const));
+  const addedTo = (h: FeatureHistory): readonly VertexId[] => {
+    const own = citedAnywhere([was.get(h.featureId)!]);
+    return [...citedAnywhere([h])].filter((id) => !own.has(id));
+  };
+  const receivers = shared.filter((h) => h.featureId !== faceId && was.has(h.featureId) && was.get(h.featureId) !== h);
+  if (receivers.length === 0) return after;
+  const kept = citedAnywhere(after.filter((h) => h.featureId === faceId));
+  const lost = new Set(receivers.flatMap(addedTo).filter((id) => !kept.has(id)));
+  const dropped = [...lost].reduce((histories, id) => dropCollinearVertex(histories, id, at, calendar), after);
+  const received = new Set(receivers.map((h) => h.featureId));
+  return collapseRecords(
+    dropped,
+    ({ featureId }, { start }) =>
+      received.has(featureId) && !was.get(featureId)!.series.entries.some((e) => compare(e.start, start, calendar) === 0),
+    calendar,
+  );
 }

@@ -8,7 +8,7 @@
 // 頂点が別の位置へ動く年で相手の歴史の錨を分け、その手前まで共有する。純粋。
 
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
-import { intersectIntervals, overlapsAny, splitSeriesAt, type TimeInterval } from '../affiliation/series-intervals';
+import { intersectIntervals, mergeIntervals, overlapsAny, splitSeriesAt, type TimeInterval } from '../affiliation/series-intervals';
 import { timePointKey } from '../anchor-id';
 import { effectiveEnd, withEntrySnapshot } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
@@ -98,6 +98,13 @@ export function* shareOnBorders(
   };
   const owned = (here: readonly Placement[], owners: ReadonlySet<FeatureId>): Placement[] =>
     here.map((p) => ({ ...p, faces: p.faces.filter((f) => owners.has(f.id)) }));
+  const heirsOf = heirFinder(histories, calendar);
+  const renumbered: (Heir & { readonly owners: ReadonlySet<FeatureId> })[] = [];
+  const collectHeld = (id: VertexId, sources: readonly Placement[], all: readonly Placement[], owners: ReadonlySet<FeatureId>, within: TimeInterval): void => {
+    const { spans, heirs } = heldSpans(sources, all, within, (spot, from, to) => heirsOf(owners, spot, from, to), calendar);
+    for (const { start, end } of spans) collect(id, sources, start, end);
+    for (const heir of heirs) if (!placed.has(heir.id)) renumbered.push({ ...heir, owners });
+  };
   for (const [id, times] of moves) {
     const list = positions.get(id)!;
     const starts = [at, ...times.filter((t) => until === null || compare(t, until, calendar) < 0)];
@@ -105,7 +112,8 @@ export function* shareOnBorders(
       const end = starts[i + 1] ?? until;
       const here = starts.length === 1 ? list : list.filter((p) => intervalsOverlap(start, end, p.start, p.end, calendar));
       // 移った位置では、配置した面が引いている期間だけを配る。元の持ち主だけでは別の境をつながない。
-      collect(id, i === 0 ? here : owned(here, placed.get(id)!), start, end);
+      const owners = placed.get(id)!;
+      collectHeld(id, i === 0 ? here : owned(here, owners), list, owners, { start, end });
     }
   }
   for (const { start, corners } of restoredCorners(histories, placed, moves, tracks, calendar)) {
@@ -113,21 +121,30 @@ export function* shareOnBorders(
     const bodies = placementsOf(histories, new Set(corners.keys()), start, calendar, exists);
     for (const [id, times] of movementTimes(histories, bodies, marks, start, calendar)) {
       const end = times.find((t) => until === null || compare(t, until, calendar) < 0) ?? until;
-      const here = bodies.get(id)!.filter((p) => intervalsOverlap(start, end, p.start, p.end, calendar));
-      collect(id, owned(here, corners.get(id)!), start, end);
+      const list = bodies.get(id)!;
+      const here = list.filter((p) => intervalsOverlap(start, end, p.start, p.end, calendar));
+      const owners = corners.get(id)!;
+      collectHeld(id, owned(here, owners), list, owners, { start, end });
     }
   }
+  const heirBodies = placementsOf(histories, new Set(renumbered.map((h) => h.id)), at, calendar, exists);
+  for (const { id, start, end, owners } of renumbered) {
+    const here = heirBodies.get(id)?.filter((p) => intervalsOverlap(start, end, p.start, p.end, calendar)) ?? [];
+    collect(id, owned(here, owners), start, end);
+  }
+  // 古い年に終わる組から入れる。同じ年に終わるなら、新しい年に始まる組から入れる。後の組が歴史の錨を分けると、先に入れた
+  // 頂点が、置いた面のもう引かない年の記録にも写る。
+  const ordered = [...groups.values()].sort((a, b) => compareEnds(a.end, b.end, calendar) || compare(b.start, a.start, calendar));
   // 同じ輪を異なる期間の組が割る場合だけ、その輪を持つ履歴で期間をそろえる。
   const batches = new Map<FeatureId, ShareGroup[]>();
-  if (groups.size > 1) {
-    const periods = [...groups.values()];
+  if (ordered.length > 1) {
     for (const history of histories) {
-      const aligned = shortRingBatches(history, periods, calendar);
+      const aligned = shortRingBatches(history, ordered, calendar);
       if (aligned) batches.set(history.featureId, aligned);
     }
   }
   let work = histories;
-  for (const { start, end, vertices } of groups.values()) {
+  for (const { start, end, vertices } of ordered) {
     yield;
     work = shareGroup(work, vertices, start, calendar, mint, exists, end, (id) => !batches.has(id));
   }
@@ -139,6 +156,9 @@ export function* shareOnBorders(
   }
   return work;
 }
+
+const compareEnds = (a: TimePoint | null, b: TimePoint | null, calendar: Calendar): number =>
+  a === null || b === null ? Number(a === null) - Number(b === null) : compare(a, b, calendar);
 
 interface ShareGroup extends TimeInterval {
   readonly vertices: Map<VertexId, readonly Placement[]>;
@@ -174,6 +194,68 @@ function shortRingBatches(history: FeatureHistory, groups: readonly ShareGroup[]
   return combined ? batches : undefined;
 }
 
+/** 置いた面が、置いた頂点と同じ位置を、別の番号の頂点で引く期間。 */
+interface Heir { readonly id: VertexId; readonly start: TimePoint; readonly end: TimePoint | null }
+
+/**
+ * 頂点を配る期間 `within` を、面が頂点を引く間だけに切る。
+ *
+ * - 引く面が無くなり、置いた面が同じ位置を別の番号の頂点で引く間は、その頂点（`heirs`）を代わりに配る。
+ * - どの面も引かず、より新しい年にまた引く間は、何も配らない。配ると、その間の隣の頂点を動かしたとき、また引く年の置いた
+ *   面まで動く。
+ * - 二度と引かないなら切らない。隣の一直線上に頂点が残るだけなので、歴史の錨を増やさない。
+ */
+function heldSpans(
+  sources: readonly Placement[],
+  all: readonly Placement[],
+  within: TimeInterval,
+  heirsIn: (spot: string, start: TimePoint, end: TimePoint | null) => readonly Heir[],
+  calendar: Calendar,
+): { readonly spans: readonly TimeInterval[]; readonly heirs: readonly Heir[] } {
+  const holding = sources.filter((p) => p.faces.length > 0);
+  const spans: TimeInterval[] = [];
+  const heirs: Heir[] = [];
+  let { start } = within;
+  const held = mergeIntervals(holding, calendar);
+  for (const [i, { end }] of held.entries()) {
+    if (end === null || (within.end !== null && compare(end, within.end, calendar) >= 0)) break;
+    const back = held[i + 1]?.start ?? all.find((p) => p.faces.length > 0 && compare(p.start, end, calendar) >= 0)?.start;
+    const resumes = back !== undefined && (within.end === null || compare(back, within.end, calendar) < 0);
+    const taking = heirsIn(samePointKey(holding[0]!.body.coordinate), end, resumes ? back : within.end);
+    if (back === undefined && taking.length === 0) break;
+    spans.push({ start, end });
+    heirs.push(...taking);
+    if (!resumes) return { spans, heirs };
+    start = back;
+  }
+  return { spans: [...spans, { start, end: within.end }], heirs };
+}
+
+/** 面 `owners` が、位置ごとに、どの期間にどの頂点を引くか。歴史の錨ごとの表は 1 度だけ作る。 */
+function heirFinder(histories: readonly FeatureHistory[], calendar: Calendar) {
+  const tables = new Map<LeafFeature, Map<string, VertexId>>();
+  return (owners: ReadonlySet<FeatureId>, spot: string, start: TimePoint, end: TimePoint | null): readonly Heir[] =>
+    histories.flatMap(({ featureId, series: { entries } }) => !owners.has(featureId) ? [] : entries.flatMap((entry, i): Heir[] => {
+      const until = effectiveEnd(entries, i, calendar);
+      if (!intervalsOverlap(start, end, entry.start, until, calendar)) return [];
+      const { features, vertices } = entry.anchor.snapshot;
+      return features.flatMap((face) => {
+        if (face.id !== featureId || face.kind !== FEATURE_KIND.Leaf) return [];
+        let table = tables.get(face);
+        if (!table) {
+          table = new Map(referencedVertexIds(face).map((id) => [samePointKey(getVertex(vertices, id)!.coordinate), id]));
+          tables.set(face, table);
+        }
+        const id = table.get(spot);
+        return id === undefined ? [] : [{
+          id,
+          start: compare(entry.start, start, calendar) < 0 ? start : entry.start,
+          end: compareEnds(until, end, calendar) < 0 ? until : end,
+        }];
+      });
+    }));
+}
+
 /** 隣の角が動く年に、置いた面が同じ位置で引き直す頂点。移動先の別の面からは配らない。 */
 function restoredCorners(
   histories: readonly FeatureHistory[],
@@ -203,14 +285,13 @@ function restoredCorners(
     if (!wanted) continue;
     for (let i = 1; i < series.entries.length; i += 1) {
       const { start, anchor: { snapshot } } = series.entries[i]!;
-      const end = effectiveEnd(series.entries, i - 1, calendar);
-      if (end === null || compare(end, start, calendar) !== 0) continue;
       const before = series.entries[i - 1]!.anchor.snapshot;
       const owner = before.features.find((f) => f.id === featureId);
       if (owner?.kind !== FEATURE_KIND.Leaf) continue;
       const spots = new Set<string>();
       for (const id of referencedVertexIds(owner)) {
         const stop = wanted.get(id);
+        // 番号が残っていれば、置いた角そのものが動いた年なので、元の位置に来た別の角は配らない。
         if (stop && compare(start, stop, calendar) === 0 && !snapshot.vertices.byId.has(id)) {
           spots.add(samePointKey(getVertex(before.vertices, id)!.coordinate));
         }
