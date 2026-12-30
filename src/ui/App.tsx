@@ -2676,7 +2676,7 @@ export function App(): JSX.Element {
   // domain / time fresh per call (never a stale capture, 教訓 5.6).
   const sidebarListHeight = useStore(store, (s) => s.appSettings.sidebarListHeight);
   const onSidebarListHeightChange = useCallback(
-    (height: number): void => {
+    (height: number | null): void => {
       const s = store.getState();
       if (s.appSettings.sidebarListHeight !== height) s.updateAppSetting('sidebarListHeight', height);
     },

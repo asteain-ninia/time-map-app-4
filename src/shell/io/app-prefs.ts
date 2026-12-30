@@ -145,9 +145,11 @@ function appSettingsOf(record: Readonly<Record<string, unknown>>, base: AppSetti
     showConflictGuide: booleanOr(record['showConflictGuide'], base.showConflictGuide),
     fitNamesToArea: booleanOr(record['fitNamesToArea'], base.fitNamesToArea),
     sidebarListHeight:
-      typeof record['sidebarListHeight'] === 'number' && isValidSidebarListHeight(record['sidebarListHeight'])
-        ? record['sidebarListHeight']
-        : base.sidebarListHeight,
+      record['sidebarListHeight'] === null
+        ? null
+        : typeof record['sidebarListHeight'] === 'number' && isValidSidebarListHeight(record['sidebarListHeight'])
+          ? record['sidebarListHeight']
+          : base.sidebarListHeight,
   };
 }
 
