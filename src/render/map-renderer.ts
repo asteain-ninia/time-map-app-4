@@ -262,8 +262,6 @@ export interface PlacedNamePrimitive {
   readonly kind: 'placedName';
   /** 描く字の並び。変わらない名前には同じ参照を渡す。 */
   readonly name: PlacedName;
-  /** カメラで名前を見える土地に移したときだけ、その位置を指定する（B907）。 */
-  readonly at?: WorldPoint;
   /**
    * 文字の大きさに上限を適用する前の配置データ。倍率によって変わらないため、描画側が描画結果を
    * 再利用する際の識別子（キャッシュキー）として使う。
@@ -272,6 +270,10 @@ export interface PlacedNamePrimitive {
   readonly fontPx: number;
   readonly fill: string;
   readonly halo: string;
+  /** 置き方を替えるときの、溶け替えの途中の濃さ。無ければ 1。 */
+  readonly opacity?: number;
+  /** 溶け替えで消えていく側か。 */
+  readonly leaving?: boolean;
 }
 
 /**

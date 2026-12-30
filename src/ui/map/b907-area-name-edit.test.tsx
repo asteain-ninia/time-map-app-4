@@ -5,7 +5,8 @@ import { asRingId, asVertexId } from '../../domain/ids';
 import { POINT_LOCATION } from '../../domain/geometry/predicates';
 import { createVertex } from '../../domain/vertex';
 import { locateInWorldArea } from '../../domain/world-ring/world-ring';
-import { buildFeaturePrimitives, DEFAULT_LABEL_THRESHOLDS, DEFAULT_SCREEN_SIZES, type EvaluatedArea } from '../../render/feature-layer';
+import type { EvaluatedArea } from '../../render/feature-layer';
+import { inScreen, reselectHarness } from '../../render/fixtures-name-reselect';
 import { NAME_LAYOUT, type PlacedName } from '../../render/name-placement';
 import { createLiveShapeEditBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
@@ -25,11 +26,14 @@ const nameAt = (lat: number): PlacedName => ({
 function drawing(root: DomainRoot, lon: number, lat: number, name: PlacedName) {
   const f = buildCommittedFeatures(root, year, null, display).find((one): one is EvaluatedArea => one.kind === 'area')!;
   expect(f).toBeDefined();
-  const label = buildFeaturePrimitives([f], {
-    camera: { centerLon: lon, centerLat: lat, zoom: 40 }, viewport: { widthCss: 400, heightCss: 320, devicePixelRatio: 1 },
-    sizes: DEFAULT_SCREEN_SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS, lod: false, placeAreaName: () => name,
-  }).find((one) => one.kind === 'placedName')!;
-  expect(label?.at).toBeDefined();
+  const camera = { centerLon: lon, centerLat: lat, zoom: 40 };
+  const viewport = { widthCss: 400, heightCss: 320, devicePixelRatio: 1 };
+  const h = reselectHarness({ wholes: () => name });
+  h.frame([f], camera, { viewport });
+  const [label] = h.pass(5000);
+  if (label === undefined) throw new Error('名前が無い');
+  expect(label.uncapped).not.toBe(name);
+  expect(inScreen(label, camera, viewport)).toBe(true);
   return { f, label };
 }
 
@@ -59,8 +63,7 @@ it('普通の輪の右辺を内側に移して取り消す・やり直す', () =
   const changed = move(root,material,(lon,lat)=>[lon===30?24:lon,lat]);
   const after = drawing(changed.state,25,0,global);
   expect(after.f.shape[0]![0]).not.toBe(before.f.shape[0]![0]);
-  expect(after.label.fontPx).toBeLessThan(before.label.fontPx);
-  expect(after.label.at!.lon + 1.1 * after.label.fontPx / 40).toBeLessThan(24);
+  expect(after.label.name.at.lon + 0.5 * after.label.fontPx / 40).toBeLessThan(24);
   expect(Math.max(...before.f.shape[0]![0]!.map((p)=>p.lon))).toBe(30);
   const undone = changed.command.undo(changed.state).state;
   expect(drawing(undone,25,0,global).label).toEqual(before.label);
@@ -78,8 +81,8 @@ it('一周する輪の岸を北へ動かして取り消す・やり直す', () =
   expect(after.f.world).not.toBe(before.f.world);
   expect(after.f.shape[0]![0]).not.toBe(before.f.shape[0]![0]);
   expect(after.label.fontPx).toBeLessThan(before.label.fontPx);
-  expect(after.label.at!.lat - 0.55 * after.label.fontPx / 40).toBeGreaterThan(62);
-  expect(locateInWorldArea(after.label.at!,after.f.world!)).toBe(POINT_LOCATION.Inside);
+  expect(after.label.name.at.lat - 0.55 * after.label.fontPx / 40).toBeGreaterThan(62);
+  expect(locateInWorldArea(after.label.name.at,after.f.world!)).toBe(POINT_LOCATION.Inside);
   const undone = changed.command.undo(changed.state).state;
   expect(drawing(undone,180,60,global).label).toEqual(before.label);
   expect(drawing(changed.command.redo(undone).state,180,60,global).label).toEqual(after.label);

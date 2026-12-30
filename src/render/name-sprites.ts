@@ -95,6 +95,7 @@ export class NameSprites {
   /** 名前を、まん中を (`x`, `y`)（CSS px）に合わせて描く。呼んだあとの変換行列は `dpr` 倍に戻る。 */
   draw(ctx: CanvasRenderingContext2D, p: PlacedNamePrimitive, x: number, y: number, dpr: number): void {
     const sprite = this.spriteFor(p, dpr);
+    if (p.opacity !== undefined) ctx.globalAlpha = p.opacity;
     if (sprite === 'direct') {
       drawGlyphs(ctx, p, x * dpr, y * dpr, dpr);
     } else if (sprite !== null) {
@@ -106,6 +107,7 @@ export class NameSprites {
       else ctx.setTransform(scale, 0, 0, scale, left, top);
       ctx.drawImage(sprite.surface, 0, 0);
     }
+    if (p.opacity !== undefined) ctx.globalAlpha = 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 

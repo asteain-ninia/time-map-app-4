@@ -27,7 +27,7 @@ export function nameFitsView(at: WorldPoint, box: NameBox, view: WorldRect, zoom
 }
 
 const ringBounds = new WeakMap<GeoRing, WorldRect>();
-function boundsOf(ring: GeoRing): WorldRect {
+export function boundsOf(ring: GeoRing): WorldRect {
   const known = ringBounds.get(ring);
   if (known !== undefined) return known;
   let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
@@ -90,7 +90,7 @@ function bandEdges(ring: GeoRing, bottom: number, top: number): readonly WorldPo
  * 1 つの世界面に 1 組だけ。形の参照と展開の範囲の両方で有効性を確かめる。
  */
 const expandedWorlds = new WeakMap<WorldArea, { readonly west: number; readonly east: number; readonly shape: GeoMultiPolygon }>();
-function ringsForView(world: WorldArea, west: number, east: number): GeoMultiPolygon {
+export function ringsForView(world: WorldArea, west: number, east: number): GeoMultiPolygon {
   const known = expandedWorlds.get(world);
   if (known !== undefined && known.west <= west && known.east >= east) return known.shape;
   // 画面の端が展開を閉じる経線と一致しないよう、両側を少し広く頼む。小さいパンの分も含める。
@@ -276,35 +276,6 @@ export interface GlyphSeat {
   readonly x: number;
   readonly y: number;
   readonly box: NameBox;
-}
-
-/** 全体の矩形が収まらないとき、元の大きさの字を個別に検査して置ける点を試す。
- * 各字の回転後の箱が土地に収まることを調べるので、字と字の間の空白が穴に掛かってもよい。
- * 収まることが証明できない場合は通常の矩形探索に任せる。
- */
-export function visibleGlyphSeat(
-  preferred: WorldPoint, extent: NameBox, glyphs: readonly GlyphSeat[], view: WorldRect,
-  zoom: number, shape: GeoMultiPolygon, world?: WorldArea,
-): WorldPoint | undefined {
-  if (!(zoom > 0) || glyphs.length === 0 || glyphs.length > 64) return undefined;
-  const viewMid = (view.minLon + view.maxLon) / 2;
-  const shift = LONGITUDE_PERIOD * Math.round(viewMid / LONGITUDE_PERIOD);
-  const west = Math.max(view.minLon, viewMid - LONGITUDE_PERIOD / 2) - shift;
-  const east = Math.min(view.maxLon, viewMid + LONGITUDE_PERIOD / 2) - shift;
-  const left = west - extent.left / zoom, right = east - extent.right / zoom;
-  const bottom = Math.max(-90, view.minLat) + extent.bottom / zoom;
-  const top = Math.min(90, view.maxLat) + extent.top / zoom;
-  if (left > right || bottom > top) return undefined;
-  const mid = (left + right) / 2;
-  const baseLon = preferred.lon - shift;
-  const lon = baseLon + LONGITUDE_PERIOD * Math.round((mid - baseLon) / LONGITUDE_PERIOD);
-  const pushed = { lon: clamp(lon, left, right), lat: clamp(preferred.lat, bottom, top) };
-  const centre = { lon: mid, lat: (bottom + top) / 2 };
-  for (const at of [pushed, centre]) {
-    const shifted = { lon: at.lon + shift, lat: at.lat };
-    if (glyphSeatFitsAt(shifted, extent, glyphs, view, zoom, shape, world)) return shifted;
-  }
-  return undefined;
 }
 
 /** 直前の配置が、今の倍率でも画面内の同じ土地に収まるか。探索せず、その場所の各字箱だけを調べる。 */
