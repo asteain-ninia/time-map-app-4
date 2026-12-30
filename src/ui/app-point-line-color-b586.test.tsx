@@ -63,7 +63,7 @@ async function open(kind: keyof typeof RECORDS): Promise<AppBench> {
 describe('B586: 地図に反映されない色の項目は、編集できる状態で表示しない', () => {
   it.each(['点情報', '線情報'] as const)('%s: 反映されない欄は出さず、変えた通常表示色で地図に描く', async (kind) => {
     const app = await open(kind);
-    for (const label of [PROPERTY_STRINGS.borderColorLabel, STYLE_STRINGS.autoColorLabel, STYLE_STRINGS.paletteLabel]) {
+    for (const label of [PROPERTY_STRINGS.borderColorLabel, STYLE_STRINGS.autoColorLabel, '使用パレット']) {
       expect(screen.queryByLabelText(label)).toBeNull();
     }
     expect(screen.queryByText(PROPERTY_STRINGS.colorSectionTitle)).toBeNull();
@@ -77,10 +77,11 @@ describe('B586: 地図に反映されない色の項目は、編集できる状�
     expect(drawn.map((f) => f.style.fill)).toEqual(['#ff0000']);
   });
 
-  it('面情報では、境界色・自動配色・パレットの欄を今までどおり出す', async () => {
+  it('面情報でも使用パレットの欄を外し、境界色と自動配色の欄を残す（B892）', async () => {
     await open('面情報');
-    for (const label of [PROPERTY_STRINGS.borderColorLabel, STYLE_STRINGS.autoColorLabel, STYLE_STRINGS.paletteLabel]) {
+    for (const label of [PROPERTY_STRINGS.borderColorLabel, STYLE_STRINGS.autoColorLabel]) {
       expect(screen.getByLabelText(label)).toBeEnabled();
     }
+    expect(screen.queryByLabelText('使用パレット')).toBeNull();
   });
 });

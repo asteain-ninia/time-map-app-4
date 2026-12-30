@@ -327,12 +327,11 @@ describe('changesBetween — 保存の対象を全部見る（B1）', () => {
     expect(diffSentence(before, after, child, nameOf)).toBe(ANCHOR_DIFF_STRINGS.style);
   });
 
-  it('不透明度・パレット・自動配色の違いも見た目の変化である', () => {
+  it('不透明度・自動配色の違いも見た目の変化である', () => {
     const base = pointNamed('A');
     const cases = [
-      createColorInfo(true, '#111111', '#222222', '#333333', 'default', 0.5, 1),
-      createColorInfo(true, '#111111', '#222222', '#333333', 'default', 1, 0.5),
-      createColorInfo(true, '#111111', '#222222', '#333333', 'muted'),
+      createColorInfo(true, '#111111', '#222222', '#333333', 0.5, 1),
+      createColorInfo(true, '#111111', '#222222', '#333333', 1, 0.5),
       createColorInfo(false, '#111111', '#222222', '#333333'),
     ];
     for (const c of cases) {

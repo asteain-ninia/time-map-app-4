@@ -262,7 +262,7 @@ describe('DetailPanels — 存続期間と種別は右の欄と同じ真実源�
 describe('DetailPanels — 右サイドバーと同じ項目を出す（FR-99・B891）', () => {
   const open = openPanel({ panels: [] }, fA, { x: 40, y: 40 });
   const show = (values: Partial<DetailValues>, opacity: readonly [number, number] = [0.7, 1]): void => {
-    const shaded = createColorInfo(true, '#111111', '#222222', '#333333', undefined, ...opacity);
+    const shaded = createColorInfo(true, '#111111', '#222222', '#333333', ...opacity);
     const feature = createPointFeature(fA, createBasicAttributes('城A', 1, 2), shaded, asVertexId('A-v'));
     render(
       <DetailPanels

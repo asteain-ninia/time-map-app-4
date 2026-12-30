@@ -179,7 +179,7 @@ describe('ほかの錨から項目を写す', () => {
 
   it('通常表示色が同じでも、写す選択表示色と不透明度を確定する前に見比べられる（B1151）', async () => {
     const a = leafTile('a', 0, 0, 20, 20);
-    const older = createColorInfo(false, '#101010', '#ababab', '#333333', 'default', 1, 0.75);
+    const older = createColorInfo(false, '#101010', '#ababab', '#333333', 1, 0.75);
     const target = { ...older, selectedColor: '#202020', selectedOpacity: 0.5 };
     const app = await start({
       ...buildEmptyProject(),
@@ -189,7 +189,9 @@ describe('ほかの錨から項目を写す', () => {
       ])],
     });
     await app.click(OPEN);
-    const cells = screen.getByTestId('anchor-edit-row-color').querySelectorAll('td');
+    const row = screen.getByTestId('anchor-edit-row-color');
+    expect(row).not.toHaveTextContent('使用パレット');
+    const cells = row.querySelectorAll('td');
     for (const [index, color] of [target, older].entries()) {
       expect(cells[index]).toHaveTextContent(color.selectedColor);
       expect(cells[index]).toHaveTextContent(String(color.selectedOpacity));

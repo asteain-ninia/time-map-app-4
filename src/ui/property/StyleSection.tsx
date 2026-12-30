@@ -3,8 +3,8 @@
 // A thin React shell over `style-section.ts`. ONE permission judgment
 // (`resolveStylePermissions`) gates every color VALUE control (fill/selected
 // pickers + transparency sliders) — when auto-color is ON they are read-only
-// (閲覧のみ), when OFF they are released (教訓 5.13). The palette dropdown and the
-// auto-color checkbox stay operable in both states. There is no per-widget
+// (閲覧のみ), when OFF they are released (教訓 5.13). The auto-color checkbox
+// stays operable in both states. There is no per-widget
 // permission branch and no editable shortcut behind a disabled picker (裏口なし).
 //
 // This component is presentation-only: it reports value changes through `onChange`
@@ -12,8 +12,6 @@
 // style change lands on the anchor edit-confirm flow (FR-59 / FR-73), in the same
 // undo unit as any structural change that triggered an auto-recolor (FR-94). It
 // never dispatches commands or mutates domain state itself.
-
-import type { PaletteThemeId } from '../../domain/coloring';
 
 import {
   STYLE_STRINGS,
@@ -24,23 +22,20 @@ import {
 
 export interface StyleSectionProps {
   readonly values: StyleValues;
-  /** 自動配色が効く地物か（`usesAreaStyle`）。偽なら自動配色とパレットの欄を出さない。 */
+  /** 自動配色が効く地物か（`usesAreaStyle`）。偽なら自動配色の欄を出さない。 */
   readonly areaStyle: boolean;
-  /** Available palette themes for the dropdown (from settings, FR-109). */
-  readonly paletteThemes: readonly PaletteThemeId[];
   /** Whether the whole section is interactive at all (e.g. edit mode + area). */
   readonly sectionEnabled: boolean;
   readonly onChange: (next: StyleValues) => void;
 }
 
 export function StyleSection(props: StyleSectionProps): JSX.Element {
-  const { values, areaStyle, paletteThemes, sectionEnabled, onChange } = props;
+  const { values, areaStyle, sectionEnabled, onChange } = props;
   const perms = resolveStylePermissions(values.autoColorEnabled, areaStyle);
 
   // Color-value controls are editable only when the section is enabled AND the
   // single permission allows it (auto-color OFF). One gate, every color widget.
   const colorEditable = sectionEnabled && perms.colorValuesEditable;
-  const paletteEditable = sectionEnabled && perms.paletteSelectable;
   const toggleEditable = sectionEnabled && perms.autoColorToggleable;
 
   function patch(next: Partial<StyleValues>): void {
@@ -64,21 +59,6 @@ export function StyleSection(props: StyleSectionProps): JSX.Element {
               disabled={!toggleEditable}
               onChange={(e) => patch({ autoColorEnabled: e.target.checked })}
             />
-          </label>
-          <label className="style-section__field">
-            <span>{STYLE_STRINGS.paletteLabel}</span>
-            <select
-              aria-label={STYLE_STRINGS.paletteLabel}
-              value={values.paletteTheme}
-              disabled={!paletteEditable}
-              onChange={(e) => patch({ paletteTheme: e.target.value })}
-            >
-              {paletteThemes.map((theme) => (
-                <option key={theme} value={theme}>
-                  {theme}
-                </option>
-              ))}
-            </select>
           </label>
           {values.autoColorEnabled && (
             <p className="style-section__notice" data-testid="auto-color-notice">

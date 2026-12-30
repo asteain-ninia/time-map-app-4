@@ -35,7 +35,7 @@ import type { DomainRoot } from './consistency-context';
 import { applyResolutionAt } from './consistency-resolution';
 import { featuresAt, verticesAt } from './live-lookup';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 
 /**
  * 四角の面 1 枚（角は西南・東南・東北・西北の順）。`share` に同じ点の頂点があれば、その頂点を使う。

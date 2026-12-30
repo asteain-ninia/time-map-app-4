@@ -204,13 +204,12 @@ function serializeColor(c: ColorInfo): PersistedColorInfo {
     autoColorEnabled: c.autoColorEnabled,
     fillColor: c.fillColor,
     // Always written: the domain fields are always present (createColorInfo
-    // defaults them), so persistence carries 透過度（アルファ）+ 使用パレット as
+    // defaults them), so persistence carries 透過度（アルファ） as
     // part of the anchor style state (FR-100 / U33 spec 行23-26 / AC1).
     fillOpacity: c.fillOpacity,
     selectedColor: c.selectedColor,
     selectedOpacity: c.selectedOpacity,
     borderColor: c.borderColor,
-    paletteTheme: c.paletteTheme,
   };
 }
 
@@ -434,14 +433,11 @@ function deserializeAttributes(a: PersistedBasicAttributes): BasicAttributes {
 }
 
 function deserializeColor(c: PersistedColorInfo): ColorInfo {
-  // paletteTheme だけは無いことがある（実データの生成器が書かない。schema.ts）。
-  // `undefined` を渡せば createColorInfo が既定のテーマにする（FR-109、教訓 5.30）。
   return createColorInfo(
     c.autoColorEnabled,
     c.fillColor,
     c.selectedColor,
     c.borderColor,
-    c.paletteTheme,
     c.fillOpacity,
     c.selectedOpacity,
   );
@@ -753,7 +749,6 @@ function uiSettingsEqual(a: UiSettings, b: UiSettings): boolean {
     pa.baseMapId !== pb.baseMapId ||
     pa.areaLabelOccupancyThreshold !== pb.areaLabelOccupancyThreshold ||
     pa.newAreaAutoColorDefault !== pb.newAreaAutoColorDefault ||
-    pa.defaultPaletteTheme !== pb.defaultPaletteTheme ||
     pa.zoomMin !== pb.zoomMin ||
     pa.zoomMax !== pb.zoomMax
   ) {

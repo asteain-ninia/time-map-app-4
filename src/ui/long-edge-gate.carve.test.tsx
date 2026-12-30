@@ -26,7 +26,7 @@ import { TOOL_ID } from './shell/tools';
 import { drillOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 const LONG = '経度の差が 180 度以上の辺ができる';
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 type At = readonly [lon: number, lat: number];
 
 /** 確定の結果。重なりの解決で止まったら、新しくできた地物を残して最後まで進める。 */

@@ -303,8 +303,7 @@ export interface PropertyEditIntent {
 }
 
 /** The editable基本情報 values (FR-97 / FR-100 / FR-98): basic attributes + 種別ラベル +
- * 参照名 + color info + 使用パレット + 作業メモ. paletteTheme is part of the single anchor
- * edit so a palette change is one undo unit alongside the other style attributes
+ * 参照名 + color info + 作業メモ. Style attributes are part of the single anchor edit
  * (U33 AC1 / FR-59).
  *
  * **保存の対象**（設計書 §C.6 の「保存の対象」）: 名前・種別ラベル・参照名・見た目
@@ -346,8 +345,6 @@ export interface PropertyEditValues {
   /** 選択表示色の透過度（アルファ, 0..1）— a persisted style attribute (U33 AC1・AC5). */
   readonly selectedOpacity: number;
   readonly borderColor: string;
-  /** 使用パレット（テーマ名）— the style attribute (FR-100 / U33 AC1). */
-  readonly paletteTheme: string;
   /**
    * 作業メモ（FR-98。プレーンテキストで、書式・画像・文書内リンクを解釈しない）。
    * 空文字は「メモなし」（ドメインが absent へ正規化する — 唯一の空の形）。
