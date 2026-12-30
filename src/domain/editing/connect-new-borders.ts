@@ -195,10 +195,12 @@ interface Stretch { readonly start: TimePoint; readonly snapshot: AnchorSnapshot
  * 相手がいなくなっただけなら、残して錨を分けない。分けると、その後の編集が分けた年より先へ
  * 届かなくなる。
  *
+ * 面の歴史の錨ごとに区切る。隣にも歴史の錨が多いと、全体では数秒かかるため。
+ *
  * `droppable` は、確定で `faceId` に入れてあった隣の頂点。確定の前（`before`）から途中に
  * 乗っていた頂点は入れない。
  */
-export function followHoldersByYear(
+export function* followHoldersByYear(
   before: readonly FeatureHistory[],
   histories: readonly FeatureHistory[],
   faceId: FeatureId,
@@ -211,7 +213,7 @@ export function followHoldersByYear(
     /** 削り直しで輪の折り返しを防ぐために戻さなかった頂点。 */
     readonly withheld?: ReadonlySet<VertexId> | undefined;
   } = {},
-): readonly FeatureHistory[] {
+): Generator<void, readonly FeatureHistory[], void> {
   const h = histories.findIndex((x) => x.featureId === faceId);
   const history = histories[h];
   if (history === undefined) return histories;
@@ -220,12 +222,13 @@ export function followHoldersByYear(
   const spans = history.series.entries.map(({ start }, e) => ({ start, end: effectiveEnd(history.series.entries, e, calendar) }));
   for (const span of spans) {
     if (compare(span.start, at, calendar) < 0) continue;
+    yield;
     const entry = resolveAt(work[h]!.series, span.start, calendar);
     if (entry.kind !== 'present') continue;
     const snap = entry.entry.anchor.snapshot;
     const face = faceIn(snap, faceId);
     if (face === undefined || exists(face, span.start, span.end).length === 0) continue;
-    const held = neighboursOnBorder(work, h, face, snap, span, droppable, at, calendar, exists, withheld);
+    const held = neighboursOnBorder(work, h, face, snap, span, droppable, calendar, exists, withheld);
     if (held.size === 0) continue;
     const open = openBorders(work, h, held, snap, span, calendar, exists);
     const moves = movementTimes(work, held, marks, span.start, calendar);
@@ -383,7 +386,6 @@ function neighboursOnBorder(
   snap: AnchorSnapshot,
   span: { readonly start: TimePoint; readonly end: TimePoint | null },
   droppable: ReadonlySet<VertexId>,
-  at: TimePoint,
   calendar: Calendar,
   exists: ExistsDuring,
   withheld: ReadonlySet<VertexId> | undefined,
@@ -416,7 +418,7 @@ function neighboursOnBorder(
   for (const id of withheld ?? []) around.delete(id);
   if (around.size === 0) return new Map();
   const out = new Map<VertexId, readonly Placement[]>();
-  const placements = placementsOf(histories.filter((_, k) => k !== own), around, at, calendar, exists);
+  const placements = placementsOf(histories.filter((_, k) => k !== own), around, span.start, calendar, exists, span.end);
   for (const id of around) {
     const list = (placements.get(id) ?? []).filter((p) => intervalsOverlap(span.start, span.end, p.start, p.end, calendar));
     const onBorder = edges.some(([ring, near]) => {

@@ -124,8 +124,11 @@ export function newBreakWithin(
     if (!withinBent(t)) continue;
     const slice = existingSliceAt(nearAfter, t, calendar);
     if (cannotOverlapNewly(slice, bends, edgesNear)) continue;
+    const now = pairsIn(slice);
+    // 重なりが 1 つも無ければ、書き換え前の集合演算は要らない。
+    if (now.size === 0) continue;
     const old = pairsIn(existingSliceAt(nearBefore, t, calendar));
-    for (const pair of pairsIn(slice)) if (!old.has(pair)) return REWRITE_BREAK.Overlap;
+    for (const pair of now) if (!old.has(pair)) return REWRITE_BREAK.Overlap;
   }
 
   // 2. 新しい T 字。
@@ -534,9 +537,43 @@ function boxOf(store: VertexStore): Box | undefined {
 const circlesWorld = (feature: Feature): boolean =>
   feature.kind === FEATURE_KIND.Leaf && feature.shape.rings.some((ring) => ring.circlingSide !== undefined);
 
-/** 履歴のどれかの錨が `region` の近くにあるか（{@link snapshotNearRegion}）。 */
-export const nearRegion = (history: FeatureHistory, region: Box | undefined): boolean =>
-  region === undefined || history.series.entries.some((entry) => snapshotNearRegion(entry.anchor.snapshot, region));
+/** 頂点の範囲 `box` が `region` と重なるか。経度で絞れない範囲は、緯度だけで見る。 */
+function boxNearRegion(box: Box, region: Box): boolean {
+  if (box.minLat > region.maxLat + NEAR_MARGIN || box.maxLat < region.minLat - NEAR_MARGIN) return false;
+  if (wraps(region) || box.maxLon - box.minLon > 180) return true;
+  return box.minLon <= region.maxLon + NEAR_MARGIN && box.maxLon >= region.minLon - NEAR_MARGIN;
+}
+
+/** 2 つの矩形を囲む矩形。 */
+const boxAround = (a: Box, b: Box): Box => ({
+  minLon: Math.min(a.minLon, b.minLon),
+  maxLon: Math.max(a.maxLon, b.maxLon),
+  minLat: Math.min(a.minLat, b.minLat),
+  maxLat: Math.max(a.maxLat, b.maxLat),
+});
+
+/**
+ * 履歴 → 全部の歴史の錨の頂点を囲む外接矩形（頂点が無ければ undefined）。どの歴史の錨も離れていた
+ * 履歴だけを覚える。近い履歴のために、残りの歴史の錨の頂点まで読まないためである。
+ */
+const historyBoxes = new WeakMap<FeatureHistory, { readonly box: Box | undefined }>();
+
+/**
+ * 履歴のどれかの錨が `region` の近くにあるか（{@link snapshotNearRegion}）。履歴の全体が離れていると
+ * 分かっていれば、歴史の錨を 1 つずつ見ない。
+ */
+export function nearRegion(history: FeatureHistory, region: Box | undefined): boolean {
+  if (region === undefined) return true;
+  const known = historyBoxes.get(history);
+  if (known !== undefined && (known.box === undefined || !boxNearRegion(known.box, region))) return false;
+  const { entries } = history.series;
+  if (entries.some((entry) => snapshotNearRegion(entry.anchor.snapshot, region))) return true;
+  if (known === undefined) {
+    const boxes = entries.flatMap(({ anchor }) => boxOf(anchor.snapshot.vertices) ?? []);
+    historyBoxes.set(history, { box: boxes.length === 0 ? undefined : boxes.reduce(boxAround) });
+  }
+  return false;
+}
 
 /**
  * 頂点の範囲が `region` と重なるか、集約地物を含むか。経度で絞れない範囲（半周を
@@ -545,12 +582,9 @@ export const nearRegion = (history: FeatureHistory, region: Box | undefined): bo
  */
 export function snapshotNearRegion(snap: AnchorSnapshot, region: Box | undefined): boolean {
   if (region === undefined || snap.features.some((f) => f.kind === FEATURE_KIND.Aggregate)) return true;
+  if (snap.features.some(circlesWorld)) return true;
   const box = boxOf(snap.vertices);
-  const circles = snap.features.some(circlesWorld);
-  if (box === undefined) return circles;
-  if (!circles && (box.minLat > region.maxLat + NEAR_MARGIN || box.maxLat < region.minLat - NEAR_MARGIN)) return false;
-  if (circles || wraps(region) || box.maxLon - box.minLon > 180) return true;
-  return box.minLon <= region.maxLon + NEAR_MARGIN && box.maxLon >= region.minLon - NEAR_MARGIN;
+  return box !== undefined && boxNearRegion(box, region);
 }
 
 /**

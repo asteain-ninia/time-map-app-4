@@ -428,23 +428,27 @@ function movements(
   return { changes, tracks };
 }
 
-/** 頂点 `ids` の体がある期間（`at` より古い期間は除く）。 */
+/** 頂点 `ids` の体がある期間（`at` より古い期間と、`until` 以降に始まる期間は除く）。 */
 export function placementsOf(
   histories: readonly FeatureHistory[],
   ids: ReadonlySet<VertexId>,
   at: TimePoint,
   calendar: Calendar,
   exists: ExistsDuring,
+  until: TimePoint | null = null,
 ): ReadonlyMap<VertexId, readonly Placement[]> {
   const out = new Map<VertexId, Placement[]>();
   for (const { series } of histories) {
-    series.entries.forEach(({ start, anchor: { snapshot: { features, vertices } } }, e) => {
+    series.entries.forEach((entry, e) => {
+      const { start } = entry;
+      if (until !== null && compare(start, until, calendar) >= 0) return;
+      const end = effectiveEnd(series.entries, e, calendar);
+      if (end !== null && compare(end, at, calendar) <= 0) return;
+      const { features, vertices } = entry.anchor.snapshot;
       const held = ids.size < vertices.byId.size
         ? [...ids].filter((id) => vertices.byId.has(id))
         : [...vertices.byId.keys()].filter((id) => ids.has(id));
       if (held.length === 0) return;
-      const end = effectiveEnd(series.entries, e, calendar);
-      if (end !== null && compare(end, at, calendar) <= 0) return;
       const neighbours = new Map<VertexId, Map<LeafFeature, Vertex[]>>();
       const living = new Map<FeatureId, readonly TimeInterval[]>();
       for (const feature of features) {

@@ -17,6 +17,7 @@ import {
   type Resolution,
   type TimeCheckResult,
 } from '../domain/consistency/index';
+import { withEntryEnd } from '../domain/anchor-series';
 import { finishProcessSteps } from '../domain/finish-steps';
 import { asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { lazyMint } from '../domain/promotion/materialize-over-time';
@@ -252,15 +253,16 @@ export function bindPortsToProposal<Snapshot>(
   const withheld = new Map<FeatureId, Set<VertexId>>();
   const trim = applyResolutionAt(access, proposal.anchorTime, stopOf, followedRings, withheld);
   const aligned = (state: DomainRoot): DomainRoot => alignPoleCorners(access.getRoot(), state, calendar);
-  const withoutEnded = (before: DomainRoot, state: DomainRoot): DomainRoot => {
+  /** 終わったままの年は `reference` で見る。案で初めて一緒に終わる地物は、案を当てる前の記録では分からない。 */
+  const withoutEnded = (before: DomainRoot, state: DomainRoot, reference = before): DomainRoot => {
     const histories = settleReturnedLeafParents(
-      before.histories, keepEndedRecords(before.histories, state.histories, calendar), calendar,
+      before.histories, keepEndedRecords(reference.histories, state.histories, calendar), calendar,
     );
     return histories === state.histories ? state : { ...state, histories };
   };
   // 削りを止める年に足した歴史の錨も、その年に終わったままの地物なら取り除く。
   const trimmed = (state: DomainRoot | undefined): DomainRoot | undefined =>
-    (state === undefined ? undefined : aligned(withoutEnded(access.getRoot(), state)));
+    (state === undefined ? undefined : aligned(withoutEnded(access.getRoot(), state, trial)));
   let cornersAligned = false;
   let trial: DomainRoot | undefined;
   return {
@@ -343,8 +345,7 @@ function* connectAfterResolution(
   const tried = new Map(trial.histories.map((h) => [h.featureId, h] as const));
   const shared = histories;
   for (const { featureId } of after.histories.filter((h) => tried.get(h.featureId) !== h)) {
-    yield;
-    histories = followHoldersByYear(before.histories, histories, featureId, at, calendar, exists, { marks: after.snapMarks, withheld: withheld.get(featureId) });
+    histories = yield* followHoldersByYear(before.histories, histories, featureId, at, calendar, exists, { marks: after.snapMarks, withheld: withheld.get(featureId) });
   }
   histories = followRenumbered(before.histories, histories, new Set(newlyCited(shared, histories).keys()), at, calendar, exists, after.snapMarks);
   return histories === after.histories ? after : { ...after, histories };
@@ -370,7 +371,7 @@ function* connectDrawnFace(
   const borrowed = new Set(shared.histories.filter((h) => h.featureId === featureId)
     .flatMap((h) => [...citedAnywhere([h])].filter((id) => known.has(id) && !drawn.has(id))));
   const exists = existsDuring(after.histories, calendar);
-  const followed = followHoldersByYear(before.histories, shared.histories, featureId, anchorTime, calendar, exists, {
+  const followed = yield* followHoldersByYear(before.histories, shared.histories, featureId, anchorTime, calendar, exists, {
     droppable: borrowed, marks: after.snapMarks, withheld: withheld.get(featureId),
   });
   const entered = new Set([...drawn, ...borrowed, ...newlyCited(shared.histories, followed).keys()]);
@@ -575,7 +576,7 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
         added = finishProcessSteps(shareVerticesOnBorders(added, placed, anchorTime));
         cropShared.set(proposal, added.histories);
       }
-      return settleJoined(
+      const settled = settleJoined(
         access,
         current,
         added,
@@ -584,6 +585,12 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
         // 直轄領を、記録する形（極に触れる角をそろえた形）から作る。
         (joined) => settleParentAfterAdd(alignPoleCorners(current, joined, calendar), featureId, anchorTime, calendar),
       );
+      // 利用者が描いたのは最初の歴史の錨だけ。付いて動く頂点のために分かれた分が、上位領域と一緒に
+      // 終わったままの年に始まるなら除く。残すと、描いた地物がその年から再び存在する。
+      const asDrawn = added.histories.flatMap((h) =>
+        (h.featureId === featureId ? [{ featureId, series: { entries: [withEntryEnd(h.series.entries[0]!, null)] } }] : []));
+      const histories = keepEndedRecords([...current.histories, ...asDrawn], settled.histories, calendar);
+      return histories === settled.histories ? settled : { ...settled, histories };
     },
     checkTime: checkTimeOver,
     // 吸着した頂点は、より新しい年に吸着先と一緒に動く。吸着先が遠いと、描いた年には正しい輪の辺が
@@ -806,7 +813,7 @@ function* connectMovedFaces(
   let histories = shared.histories;
   for (const h of shared.histories) {
     if (was.get(h.featureId) === h || (!deleted && ![...citedAnywhere([h])].some((id) => placed.has(id)))) continue;
-    histories = followHoldersByYear(before.histories, histories, h.featureId, anchorTime, calendar, exists, {
+    histories = yield* followHoldersByYear(before.histories, histories, h.featureId, anchorTime, calendar, exists, {
       marks: after.snapMarks, withheld: withheld.get(h.featureId),
     });
   }
