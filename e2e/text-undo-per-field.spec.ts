@@ -330,7 +330,7 @@ test('B507: 選ぶだけの欄と Alt+Backspace でも、年の欄の値は戻�
   try {
     const year = jumpControls(page).year;
     const name = await settings('project', PROJECT_FIELD_STRINGS.projectName)(page);
-    const select = page.getByTestId('settings-dialog').getByLabel(PROJECT_FIELD_STRINGS.defaultPaletteTheme, { exact: true });
+    const select = page.getByTestId('settings-dialog').getByLabel(PROJECT_FIELD_STRINGS.gridSpacingDeg, { exact: true });
     await select.focus();
     await page.keyboard.press('Control+z');
     expect.soft(await year.inputValue(), '選ぶだけの欄').toBe('1500');

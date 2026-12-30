@@ -32,7 +32,7 @@ import { createVertex, createVertexStore } from '../../domain/vertex';
 
 import { buildEditSnapshot } from './edit-session-snapshot';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 
 /** 経度 lons の並びの四角形（緯度は 0, 0, 10, 10）。辺 0→1 が南の辺。 */
 function project(lons: readonly [number, number, number, number]): DomainProject {

@@ -33,7 +33,7 @@ import { createVertex, createVertexStore, getVertex, type Vertex } from '../vert
 import { applyEditProposal } from './apply-proposal';
 import type { FeatureSnapshot } from './edit-flow';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const T0 = timePointYear(0);
 const vid = (s: string): VertexId => asVertexId(s);
 const v = (id: string, lon: number, lat: number): Vertex =>

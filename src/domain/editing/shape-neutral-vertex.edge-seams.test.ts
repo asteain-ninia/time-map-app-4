@@ -27,7 +27,7 @@ import {
   type SeamInsertion,
 } from './shape-neutral-vertex';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const ATTRS = createBasicAttributes('国', 0, 100);
 const vid = (s: string): VertexId => asVertexId(s);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(vid(id), createCoordinate(lon, lat));

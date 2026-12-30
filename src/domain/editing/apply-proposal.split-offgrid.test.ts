@@ -44,7 +44,7 @@ import { splitOnScreen } from '../../test-support/screen-proposals';
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const T = timePointYear(0);
 
 // 探索の E2E が描いた面（画面→世界の換算のままの座標。書き出した状態から写した）。

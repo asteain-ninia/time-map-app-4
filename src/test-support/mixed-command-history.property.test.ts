@@ -111,7 +111,7 @@ function checkSequence(ops: readonly Op[], long?: LongStats): Set<Kind> {
       projectName: '操作列', projectDescription: '保存のたびの照合', equatorLengthKm: 40000, flattening: 0.0034,
       timelineMinYear: 900, timelineMaxYear: 1200, gridVisible: true, gridSpacingDeg: 15, gridColor: '#abcdef',
       gridOpacity: 0.5, baseMapId: '@preset/equirectangular-world', areaLabelOccupancyThreshold: 0.3,
-      newAreaAutoColorDefault: false, defaultPaletteTheme: 'default', customPalette: ['#446688'], zoomMin: 1, zoomMax: 50,
+      newAreaAutoColorDefault: false, customPalette: ['#446688'], zoomMin: 1, zoomMax: 50,
     } } };
   for (const step of [0, 1]) {
     const added = add(initial, step, 1000);

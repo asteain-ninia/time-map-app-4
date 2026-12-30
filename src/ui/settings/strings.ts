@@ -72,7 +72,6 @@ export const PROJECT_FIELD_STRINGS = {
   baseMapId: 'ベースマップ',
   areaLabelOccupancyThreshold: '面情報ラベルの表示閾値（画面占有率）',
   newAreaAutoColorDefault: '新規の面の自動配色を既定で有効にする',
-  defaultPaletteTheme: '既定のパレットテーマ',
   customPalette: 'カスタムパレット',
   // FR-10 zoom-limit inputs (provided by U39; range 0.1×..10000×, min ≤ max).
   zoomMin: '最小ズーム倍率',

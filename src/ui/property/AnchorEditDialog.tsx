@@ -66,7 +66,6 @@ export function AnchorEditDialog({ table, context, impactLines, onConfirm, onCan
   const showSelected = colors.some((c) => c.selectedColor !== own.selectedColor || c.selectedOpacity !== own.selectedOpacity);
   const area = usesAreaStyle(target.feature.kind);
   const showBorder = area && colors.some((c) => c.borderColor !== own.borderColor);
-  const showPalette = area && colors.some((c) => c.paletteTheme !== own.paletteTheme);
   const figures = useMemo(() => anchorShapeFigures([target, sources.older, sources.newer]), [target, sources]);
   const startOf = (record: AnchorEditRecord | undefined): string | null =>
     record === undefined ? null : formatTimePoint(record.entry.start);
@@ -109,7 +108,6 @@ export function AnchorEditDialog({ table, context, impactLines, onConfirm, onCan
           </span>
         )}
         {isColor && showBorder && <span className="anchor-edit__value">{PROPERTY_STRINGS.borderColorLabel} {color.borderColor}</span>}
-        {isColor && showPalette && <span className="anchor-edit__value">{STYLE_STRINGS.paletteLabel} {color.paletteTheme}</span>}
       </>
     );
   };
