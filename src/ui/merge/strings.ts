@@ -79,6 +79,16 @@ export const MERGE_OPTIONS_STRINGS = {
   absenceCrossingStop: '再び存在する年からは、元の地物として存在する',
   absenceCrossingCarry: '再び存在する年からも、結合後の地物に含める',
 
+  /** 下位領域ごと終わる予定の結合対象の知らせ（B730）。見出しと選択肢は、国を終了するときの確認と同じ（`PROPERTY_STRINGS.endChildren…`）。 */
+  endChildrenLine: (name: string, count: number, names: string, year: string, thatTime: string): string =>
+    `「${name}」は、下位領域 ${String(count)} 件（${names}）と一緒に${year}で終了する予定です。${thatTime}からの下位領域の扱いを選択してください。`,
+  /** 上の行の続き: 結果地物の終わりでは表せず、下位領域のそれぞれに終了年を書くとき。 */
+  endChildrenWritten: (year: string): string =>
+    `終わらせる場合は、下位領域それぞれの終了年が${year}になります。後で結合後の地物の終了年を変更しても、下位領域の終了年は変わりません。`,
+  /** 同じく、結果地物が続くとき、その直轄領から外れる土地。 */
+  endChildrenLandLeaves: (name: string, year: string): string =>
+    `直轄領「${name}」だった土地は、${year}に結合後の地物の直轄領から外れます。`,
+
   /** プロパティ (property) section heading. */
   propertyHeading: 'プロパティ',
   /** Property = 結合対象から引き継ぐ radio label (the seeded default). */

@@ -19,6 +19,7 @@ import { mergeParentAbsenceNotice, parentAbsenceNotice } from './shell/parent-ab
 import { mergeAbsenceCrossingLines } from './merge/merge-absence-crossing-notice';
 import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
+import { mergeEndWithChildrenLines } from './merge/merge-end-with-children-notice';
 import { mergeLaterNotice, type MergeLaterNotice } from './merge/merge-later-anchors-notice';
 import {
   reparentAbsenceCrossingLines,
@@ -52,6 +53,7 @@ export interface ToolPreviewNotices {
   ) => readonly string[];
   readonly mergeLaterNoticeOf: (targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => MergeLaterNotice;
   readonly mergeAbsenceCrossingNoticeOf: (targetIds: readonly FeatureId[]) => readonly string[];
+  readonly mergeEndWithChildrenNoticeOf: (targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => readonly string[];
   readonly reparentCarryNoticeOf: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
@@ -226,6 +228,22 @@ export function useToolPreviewNotices(
     [store, calendar],
   );
 
+  /** 下位領域ごと終わる予定の結合対象の知らせ。 */
+  const mergeEndWithChildrenNoticeOf = useCallback(
+    (targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence): readonly string[] => {
+      const s = store.getState();
+      return mergeEndWithChildrenLines(
+        s.domain.histories,
+        existingFeaturesAt(s.domain, s.currentTime),
+        targetIds,
+        s.currentTime,
+        calendar,
+        carryAcrossAbsence,
+      );
+    },
+    [store, calendar],
+  );
+
   /** 所属変更を、より新しい記録へどこまで引き継ぐかの予告。確定と同じ `planParentCarry` を使う。 */
   const reparentCarryNoticeOf = useCallback(
     (
@@ -345,6 +363,7 @@ export function useToolPreviewNotices(
     mergeEmptiedNoticeOf,
     mergeLaterNoticeOf,
     mergeAbsenceCrossingNoticeOf,
+    mergeEndWithChildrenNoticeOf,
     reparentCarryNoticeOf,
     reparentEmptiedNoticeOf,
     reparentAbsenceCrossingNoticeOf,
