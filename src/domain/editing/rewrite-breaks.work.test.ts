@@ -7,7 +7,7 @@ import { createCoordinate } from '../coordinate';
 import { createLeafFeature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import * as splitGeometry from '../knife/split-geometry';
-import { tJunctionKeys } from '../persistence/consistency-seams';
+import { tJunctionSlices } from '../persistence/consistency-seams';
 import type { FeatureHistory } from '../persistence/serialize';
 import { CAL } from '../persistence/fixtures';
 import { createShape, createTerritoryRing } from '../ring';
@@ -21,7 +21,7 @@ import { LEFTOVER, insertCollinearVertex } from './shape-neutral-vertex';
 // 名前付きの既存公開口だけを数える。永続化の他の口を名前空間で取り込まない。
 vi.mock('../persistence/consistency-seams', async (load) => {
   const actual = await load<typeof import('../persistence/consistency-seams')>();
-  return { ...actual, tJunctionKeys: vi.fn(actual.tJunctionKeys) };
+  return { ...actual, tJunctionSlices: vi.fn(actual.tJunctionSlices) };
 });
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
@@ -49,16 +49,18 @@ function wovenPair(index: number, n: number) {
   return {histories:[a,b],p,q,middle};
 }
 function measured(input: readonly FeatureHistory[], pair: ReturnType<typeof wovenPair>) {
-  const tj = vi.mocked(tJunctionKeys);
+  const tj = vi.mocked(tJunctionSlices);
   const original = tj.getMockImplementation()!;
   tj.mockClear();
   let edges = 0, points = 0, edgeAccepted = 0, pointAccepted = 0, nearHistories = 0, slices = 0;
-  tj.mockImplementation((histories,times,calendar,near)=>{
+  tj.mockImplementation((...args)=>{
+    const [histories,times,,near] = args;
     nearHistories += histories.length; slices += times.length;
-    return original(histories,times,calendar,near===undefined?undefined:{
+    if (near !== undefined) args[3] = {
       edge: (a,b)=>{edges++;const yes=near.edge(a,b);if(yes)edgeAccepted++;return yes;},
       point: (a)=>{points++;const yes=near.point(a);if(yes)pointAccepted++;return yes;},
-    });
+    };
+    return original(...args);
   });
   const rewriteChecks=vi.spyOn(rewrite,'newBreakWithin');
   const overlapChecks=vi.spyOn(overlap,'detectTerminalOverlaps');
@@ -102,23 +104,23 @@ describe('B1215: 4,000角×10錨の境界・調査回数',()=>{
     const worlds=Array.from({length:pairs},(_,i)=>wovenPair(i,4000));
     const all=worlds.flatMap(x=>x.histories);
     const result=measured(all,worlds[0]!);
-    console.log('Q262_MEASURE',JSON.stringify({faces:all.length,...result}));
-    // #661 の処理を通る実際の確定。2 回の書き換え判定のうち、狭い T 字検査の前後は 1 組だけ。
+    // #661 と #688 の処理を通る実際の確定。2 回の書き換え判定のうち、狭い T 字検査の前後は 1 組だけ。
     expect(result.rewrite).toBeGreaterThanOrEqual(1);
     expect(result.rewrite).toBeLessThanOrEqual(2);
     expect(result.seam).toBe(2);
     expect(result.overlap).toBe(0);
     expect(result.nearHistories).toBe(4); // 前後とも近い2面。遠い面を足しても増やさない。
     expect(result.slices).toBe(12);
-    // 4,000角の境のうち検査範囲の近くに入る辺・頂点と直線の照合を別々に守る。
+    // #688: 同じ地物の歴史の錨が持つ同じ辺・頂点は1度だけ近接判定する。
+    // ただし変更された辺・頂点と異なる年は保つ。候補、通過、直線の照合を別々に守る。
     expect(result.edges).toBeGreaterThan(0);
-    expect(result.edges).toBeLessThanOrEqual(96084);
+    expect(result.edges).toBeLessThanOrEqual(16014);
     expect(result.points).toBeGreaterThan(0);
-    expect(result.points).toBeLessThanOrEqual(96084);
+    expect(result.points).toBeLessThanOrEqual(16014);
     expect(result.edgeAccepted).toBeGreaterThan(0);
-    expect(result.edgeAccepted).toBeLessThanOrEqual(84);
+    expect(result.edgeAccepted).toBeLessThanOrEqual(14);
     expect(result.pointAccepted).toBeGreaterThan(0);
-    expect(result.pointAccepted).toBeLessThanOrEqual(60);
+    expect(result.pointAccepted).toBeLessThanOrEqual(10);
     expect(result.mid).toBeGreaterThan(0);
     expect(result.mid).toBeLessThanOrEqual(81);
     // 遠い面は全10錨の外接矩形だけを一度ずつ用意する。追加1面あたり 4,003頂点×10錨。
@@ -143,7 +145,7 @@ it('B1215: 重なりを言い切れない局面では前後の重なり検査を
   const changed = make('A',[a[0]!,a[1]!,v('m',12,5),a[2]!,a[3]!]);
   const neighbor = make('N',[v('n0',10.5,4),v('n1',14,4),v('n2',14,6),v('n3',10.5,6)]);
   const overlaps = vi.spyOn(overlap,'detectTerminalOverlaps');
-  const seams = vi.mocked(tJunctionKeys); seams.mockClear();
+  const seams = vi.mocked(tJunctionSlices); seams.mockClear();
   try {
     const answer = rewrite.newBreakWithin([before,neighbor],[changed,neighbor],{
       spans:[{start:timePointYear(0),end:null,bent:true}],

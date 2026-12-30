@@ -1,4 +1,4 @@
-// T 字の継ぎ目を範囲で絞って調べる道（同じ地物の錨が同じ座標で引く辺を 1 本にまとめる。B490）が、絞らずに 1 本ずつ
+// T 字の継ぎ目を範囲で絞って調べる道（同じ地物の錨が同じ座標で引く辺と頂点を 1 つずつにまとめる。B490・B1160）が、絞らずに 1 本ずつ
 // 調べる道と同じ T 字を返すこと。
 //
 //   npx vitest run src/domain/persistence/consistency-seams.near.property.test.ts
@@ -8,9 +8,13 @@ import { expect, it } from 'vitest';
 import { history, leafTile, rng, type EntrySpec } from '../deletion/fixtures';
 import { getCalendar } from '../time/calendar';
 import { distinctAnchorTimes } from './consistency';
-import { tJunctionKeys } from './consistency-seams';
+import { tJunctionSlices } from './consistency-seams';
 
 const CAL = getCalendar('gregorian');
+
+/** 見つけた T 字を、年の番号と位置・地物の組の 1 件ずつに並べる。 */
+const tJunctionKeys = (...args: Parameters<typeof tJunctionSlices>): string[] =>
+  [...tJunctionSlices(...args)].flatMap(([spot, slices]) => [...slices].map((slice) => JSON.stringify([slice, ...(JSON.parse(spot) as unknown[])])));
 
 it('範囲を全部にしても絞らなくても、年を 1 つずつ調べた T 字と同じ', () => {
   let found = 0;
@@ -32,11 +36,11 @@ it('範囲を全部にしても絞らなくても、年を 1 つずつ調べた 
     const every = tJunctionKeys(histories, times, CAL);
     // 年を 1 つずつ渡して集めた答え（鍵の先頭は、渡した年の並びでの番号）。
     const oneByOne = times.flatMap((time, i) =>
-      [...tJunctionKeys(histories, [time], CAL)].map((key) => JSON.stringify([i, ...(JSON.parse(key) as unknown[]).slice(1)])));
+      tJunctionKeys(histories, [time], CAL).map((key) => JSON.stringify([i, ...(JSON.parse(key) as unknown[]).slice(1)])));
     const near = tJunctionKeys(histories, times, CAL, { point: () => true, edge: () => true });
-    expect([...every].sort()).toEqual(oneByOne.sort());
-    expect([...near].sort()).toEqual([...every].sort());
-    found += every.size;
+    expect(every.sort()).toEqual(oneByOne.sort());
+    expect(near.sort()).toEqual(every);
+    found += every.length;
   }
   expect(found).toBeGreaterThan(300);
 });

@@ -20,7 +20,7 @@ import {
 } from '../../render/feature-layer';
 
 import { frameInputs } from './fixtures';
-import { composeFrame, composeFrameWithCount } from './host-ports';
+import { composeFrame, composeFrameWithCount } from './host-frame';
 
 const VIEWPORT: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
 const CAMERA: Camera = DEFAULT_CAMERA;

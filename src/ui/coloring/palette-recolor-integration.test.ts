@@ -38,12 +38,14 @@ import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { projectSettingsOfRoot, toPersistedUiSettings } from '../file-ops/ui-settings-bridge';
 import { clearLiveLookupCache, featureByIdAt } from '../live-lookup';
 import { createSessionStore, type SessionStore } from '../state/store';
-import { DEFAULT_PROJECT_SETTINGS, type PaletteSelection } from '../state/settings';
+import { DEFAULT_PROJECT_SETTINGS, type ProjectSettings } from '../state/settings';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { createDeleteFeatureCommandForRoot } from '../delete-feature-command';
 import { createProjectSettingsChangeCommand } from '../settings/settings-command';
 import { maybeComposeAutoRecolor } from './recolor-binding';
+
+type PaletteSelection = Pick<ProjectSettings, 'defaultPaletteTheme' | 'customPalette'>;
 
 const T = timePointYear(200);
 const OCEAN: PaletteSelection = { defaultPaletteTheme: 'ocean', customPalette: ['#112244', '#334466'] };

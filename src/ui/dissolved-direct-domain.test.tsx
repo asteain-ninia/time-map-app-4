@@ -33,7 +33,7 @@ import { isDirectDomainLeaf, withAttributes, withLeafShape, type Feature, type L
 import { createGeoParams } from '../domain/geo/geo-params';
 import { EMPTY_MULTI_POLYGON, isOk, union, type GeoMultiPolygon } from '../domain/geometry';
 import { existenceIndexOf, existingSliceAt } from '../domain/hierarchy/existence';
-import { shapeOwnerAt } from '../domain/hierarchy/sole-direct-domain';
+import { laterShapesOf, shapeOwnerAt } from '../domain/hierarchy/sole-direct-domain';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
@@ -1378,7 +1378,7 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
   it.each([
     ['直轄領', true],
     ['ふつうの面', false],
-  ])('%s: 角を吸着した後、その角と同じ位置へ吸着せずに面を描くと、別の頂点のまま並ぶ。先に描くか、吸着して描けば、頂点は 1 つ（B974）', (_label, direct) => {
+  ])('%s: 吸着と描く順によらず、角が同じ位置にある年は頂点が 1 つ（B974）', (_label, direct) => {
     const one = (id: 'D' | 'H', year: number) => hist(id, [{ year, ...state(id) }]);
     const start = direct ? bare : project(bare.histories.filter((h) => h.featureId !== F('P'))
       .map((h) => (h.featureId === F('D') ? one('D', 1000) : h.featureId === F('H') ? one('H', 0) : h)));
@@ -1403,7 +1403,9 @@ describe('最上位の地物として残った直轄領の角を、離れた面�
     // 分割の有無と切る場所によらない。
     for (const lon of [null, 14, 17]) {
       const last = run([...steps(lon), unsnapped]);
-      for (const year of apart) expect(on(last, year, 20, 10).sort(), `${String(lon)} ${String(year)}`).toEqual(['d2', 'k3']);
+      for (const year of apart) expect(on(last, year, 20, 10), `${String(lon)} ${String(year)}`).toEqual(['d2']);
+      expect(on(last, 1800, 20, 10)).toEqual(['k3']);
+      expect(issues(last)).toEqual([]);
       for (const list of [[unsnapped, ...steps(lon)], [snapped, ...steps(lon)], [...steps(lon), snapped]]) {
         const r = run(list);
         for (const year of apart) expect(on(r, year, 20, 10), `${String(lon)} ${String(year)}`).toEqual(['d2']);
@@ -2509,6 +2511,16 @@ describe('分割・穴あけでできる地物の終わりの予告（B254）', 
       hist('D', [{ ...domainAgain(1000), end: between[0]?.year ?? 1500 }, ...between.map(b => ({ ...b, end: 1500 }))]),
     ]);
   };
+  /** 国と直轄領が 1300 年にともに終わり、1500 年に国自身の錨で同じ土地へ戻る。 */
+  const gapBeforeReturn = project([
+    hist('P', [{ year: 1000, end: 1300, ...country() }, { year: 1500, features: [leafOf('P', RINGS.D)], vertices: held(RINGS.D) }]),
+    hist('D', [{ ...domainAgain(1000), end: 1300 }]),
+  ]);
+  /** 解散後も直轄領の土地が続く。1400 年に直轄領が終わり、同じ土地に国自身の錨が立つ。 */
+  const landContinues = project([
+    hist('P', [{ year: 1000, end: 1300, ...country() }, { year: 1400, features: [leafOf('P', RINGS.D)], vertices: held(RINGS.D) }]),
+    hist('D', [{ ...domainAgain(1000), end: 1400 }]),
+  ]);
   const smaller = (year: number) => ({
     year, features: domainOf('P').features.map(f => withLeafShape(f, leafOf('D', ['q', 's1', 's2', 'p']).shape)),
     vertices: [...held(['q', 'p']), ...verts([['s1', 19, 0], ['s2', 19, 10]])],
@@ -2541,11 +2553,43 @@ describe('分割・穴あけでできる地物の終わりの予告（B254）', 
     ['直轄領だけの国が、同じ土地の 1 枚の面へ戻る', backToLeaf(20), 'P', 1300, 1500, false],
     ['直轄領だけの国が、別の土地の記録を挟んで同じ土地の 1 枚の面へ戻る', backToLeaf(20, smaller(1400)), 'P', 1300, 1500, true],
     ['直轄領だけの国が、別の土地の 1 枚の面へ戻る', backToLeaf(18), 'P', 1300, null, false],
+    ['直轄領だけの国も土地も一度終わり、同じ土地へ戻る', gapBeforeReturn, 'P', 1100, 1300, false],
+    ['直轄領だけの国は解散しても土地が続き、同じ土地へ戻る', landContinues, 'P', 1100, 1400, true],
   ])('%s: 予告は確定の結果と一致する', (_name, root, id, year, end, mayEndEarlier) => {
     expect(carveEndOf(root, F(id), Y(year), calendar)).toEqual(end === null ? null : { end: Y(end), mayEndEarlier });
     const lon = id === 'W' ? 23 : 13;
     const region = id !== 'W' ? undefined : ([[24, 4], [26, 4], [26, 6], [24, 6]] as const);
     for (const after of [split(root, id, year, lon), drill(root, id, year, region)]) expect(endOf(root, after)).toBe(end);
+  });
+
+  it('直轄領だけの国の形の記録では、解散の境は最初だけ、のちの直轄領自身の終了は錨に数えない', () => {
+    // 入力に修復を要する矛盾がなく、存在する土地がない年と解散中も土地が続く年を区別できる。
+    quiet(gapBeforeReturn);
+    quiet(landContinues);
+    expect([1100, 1300, 1500].map(year => [roleOf(gapBeforeReturn, 'P', year), roleOf(gapBeforeReturn, 'D', year)])).toEqual([
+      ['最上位', '居ない'], ['居ない', '居ない'], ['最上位', '居ない'],
+    ]);
+    expect([1100, 1300, 1400].map(year => [roleOf(landContinues, 'P', year), roleOf(landContinues, 'D', year)])).toEqual([
+      ['最上位', '居ない'], ['居ない', '最上位'], ['最上位', '居ない'],
+    ]);
+
+    // D は 1400 年から隣の国 Q の直轄領となり、1700 年に終わる。元の国 P の土地と重ならず、その年に P の錨はない。
+    const laterEnd = project([
+      ...landContinues.histories.filter(h => h.featureId !== F('D')),
+      hist('D', [
+        { ...domainAgain(1000), end: 1400 },
+        { year: 1400, end: 1700, features: [leafOf('D', RINGS.W, { parent: 'Q', directDomain: true })], vertices: held(RINGS.W) },
+      ]),
+      hist('Q', [{ year: 1400, ...country('Q') }]),
+      hist('H', [{ year: 1400, ...state('H', { parent: 'Q' }) }]),
+    ]);
+    quiet(laterEnd);
+    expect([1400, 1700].map(year => [roleOf(laterEnd, 'P', year), roleOf(laterEnd, 'D', year), roleOf(laterEnd, 'Q', year)])).toEqual([
+      ['最上位', 'Qの直轄領', '最上位'], ['最上位', '居ない', '最上位'],
+    ]);
+    expect(laterShapesOf(laterEnd.histories, F('P'), Y(1100), calendar).map(s => [s.start.year, s.leaf.id, s.anchored])).toEqual([
+      [1300, F('D'), false], [1400, F('P'), true],
+    ]);
   });
 
   it('終わる年までの間に元の地物の別の記録があれば、重なりの解決しだいで早く終わりうると分かる', () => {

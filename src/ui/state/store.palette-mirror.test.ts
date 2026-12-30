@@ -12,7 +12,9 @@ import { describe, expect, it } from 'vitest';
 import { EMPTY_COMMAND_RESULT } from '../../domain/command/index';
 
 import { createSessionStore } from './store';
-import { DEFAULT_PROJECT_SETTINGS, type PaletteSelection } from './settings';
+import { DEFAULT_PROJECT_SETTINGS, type ProjectSettings } from './settings';
+
+type PaletteSelection = Pick<ProjectSettings, 'defaultPaletteTheme' | 'customPalette'>;
 
 /** An opaque test domain that carries a palette (like uiSettings.project). */
 interface TestDomain {

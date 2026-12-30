@@ -190,14 +190,15 @@ describe('隣が別の年にだけ持つ頂点（原則 3）', () => {
       sound(after);
     });
 
-    it('利用者が頂点を動かして戻した記録でも、同じになる', () => {
+    it('地図で動かして戻した角は、離れる年で外し、戻った年から新しい番号で共有する', () => {
       const rig = createEditRig(project([hist('N', [rec('N', 0, mid2('m', 10))])]).histories, { centerLon: 10, centerLat: 5, zoom: 20, snapDistancePx: 0 });
       rig.use(Y(1300), TOOL_ID.EditVertex, 'N');
       expect(rig.drag([10, 5], [9, 5])).toBe('committed');
       rig.use(Y(1500), TOOL_ID.EditVertex, 'N');
       expect(rig.drag([9, 5], [10, 5])).toBe('committed');
       const after = add(rig.root, 'T', 1000, box('t', 10, -1, 20, 11));
-      expect(starts(after, 'T')).toEqual(['1000', '1500']);
+      expect(starts(after, 'T')).toEqual(['1000', '1300', '1500']);
+      expect(idsOf(after, [1000, 1300, 1500])).toEqual(['m@10,5', '', at(after, 'N', 1500).find((v) => v.endsWith('@10,5'))]);
       sound(after);
     });
 
@@ -227,13 +228,24 @@ describe('隣が別の年にだけ持つ頂点（原則 3）', () => {
       sound(after);
     });
 
-    it('替わった後の角が、その後の年に別の位置へ動くなら、替わった後の角は使わない', () => {
+    it('番号が替わった角も、動く年までは使う', () => {
       const corner = (id: string, lon: number): readonly Pt[] => [plain[0]!, [id, lon, 0], plain[2]!, plain[3]!];
       const root = project([hist('N', [rec('N', 0, plain), rec('N', 1300, corner('k', 10)), rec('N', 1500, corner('k', 9))])]);
       const after = add(root, 'T', 1000, box('t', 10, 0, 20, 10));
-      expect([1000, 1300, 1500].map((year) => at(after, 'T', year).find((v) => v.endsWith('@10,0')))).toEqual(['n1@10,0', 'n1@10,0', 'n1@10,0']);
-      expect(starts(after, 'T')).toEqual(['1000']);
-      expect(issues(after)).toEqual([]);
+      expect([1000, 1300, 1500].map((year) => at(after, 'T', year).find((v) => v.endsWith('@10,0')))).toEqual(['n1@10,0', 'k@10,0', 'n1@10,0']);
+      expect(starts(after, 'T')).toEqual(['1000', '1300', '1500']);
+      sound(after);
+    });
+
+    it('番号が替わった角を地図で動かした場合も、動く年まで使う', () => {
+      const swapped: readonly Pt[] = [plain[0]!, ['k', 10, 0], plain[2]!, plain[3]!];
+      const rig = createEditRig([hist('N', [rec('N', 0, plain), rec('N', 1300, swapped)])], { centerLon: 10, centerLat: 5, zoom: 20, snapDistancePx: 0 });
+      rig.use(Y(1500), TOOL_ID.EditVertex, 'N');
+      expect(rig.drag([10, 0], [9, 0])).toBe('committed');
+      const after = add(rig.root, 'T', 1000, box('t', 10, 0, 20, 10));
+      expect(starts(after, 'T')).toEqual(['1000', '1300', '1500']);
+      expect([1000, 1300, 1500].map((year) => at(after, 'T', year).find((v) => v.endsWith('@10,0')))).toEqual(['n1@10,0', 'k@10,0', 'n1@10,0']);
+      sound(after);
     });
 
     it('同じ年に別々の頂点だった角へは、元の角を持つ隣が終わった後の年にも替えない', () => {
@@ -258,12 +270,68 @@ describe('隣が別の年にだけ持つ頂点（原則 3）', () => {
     });
   });
 
-  it('頂点がより新しい年に別の位置へ動くなら、途中の年だけ共有することはしない', () => {
+  it('同じ番号の角が境から離れて戻ると、接する期間ごとに共有する', () => {
+    const tip = (lon: number): readonly Pt[] => [['a', 0, 4], ['m', lon, 5], ['b', 0, 6]];
+    const root = project([hist('N', [rec('N', 0, tip(10)), rec('N', 1200, tip(9)), rec('N', 1400, tip(10)), rec('N', 1600, tip(8))])]);
+    const after = add(root, 'T', 1000, box('t', 10, 0, 20, 10));
+    expect(starts(after, 'T')).toEqual(['1000', '1200', '1400', '1600']);
+    expect([1000, 1200, 1400, 1600].map((year) => at(after, 'T', year).includes('m@10,5'))).toEqual([true, false, true, false]);
+    sound(after);
+  });
+
+  it('隣の角が同じ辺の上で位置を変えると、どちらの位置でも共有し、形は変えない', () => {
+    const tip = (lat: number): readonly Pt[] => [['a', 0, 4], ['m', 10, lat], ['b', 0, 6]];
+    const root = project([hist('N', [rec('N', 0, tip(5)), rec('N', 1200, tip(6))])]);
+    const after = add(root, 'T', 1000, box('t', 10, 0, 20, 10));
+    expect(at(after, 'T', 1000)).toContain('m@10,5');
+    expect(at(after, 'T', 1200)).toContain('m@10,6');
+    sound(after);
+  });
+
+  it('境に沿って動いた角は、新しい位置を辺の途中に持つ別の隣に交代した年に外す', () => {
+    const tip = (lat: number): readonly Pt[] => [['a', 0, 4], ['m', 10, lat], ['b', 0, 6]];
+    const root = project([
+      hist('N', [rec('N', 0, tip(5)), { ...rec('N', 1200, tip(7)), end: 1500 }]),
+      hist('S', [rec('S', 1500, box('s', 0, 6, 10, 8))]),
+    ]);
+    const after = add(root, 'T', 1000, box('t', 10, 0, 20, 10));
+    expect(at(after, 'T', 1000)).toContain('m@10,5');
+    expect(at(after, 'T', 1200)).toContain('m@10,7');
+    expect(at(after, 'T', 1500)).not.toContain('m@10,7');
+    expect(starts(after, 'T')).toEqual(['1000', '1200', '1500']);
+    sound(after);
+  });
+
+  it('隣の頂点が境に来る年から動く年までだけ共有する', () => {
     const moved: readonly Pt[] = [plain[0]!, plain[1]!, ['m', 9, 5], plain[2]!, plain[3]!];
     const root = project([hist('N', [rec('N', 0, plain), rec('N', 1200, mid), rec('N', 1400, moved)])]);
     const after = add(root, 'T', 1000, T);
-    expect(starts(after, 'T')).toEqual(['1000']);
-    expect(issues(after)).toEqual([]);
+    expect(starts(after, 'T')).toEqual(['1000', '1200', '1400']);
+    expect([1000, 1200, 1400].map((year) => at(after, 'T', year).includes('m@10,5'))).toEqual([false, true, false]);
+    sound(after);
+  });
+
+  it('地図で隣の頂点を動かしてから古い年に描いても、動く年で共有を終える', () => {
+    const rig = createEditRig([hist('N', [rec('N', 0, mid)])], { centerLon: 10, centerLat: 5, zoom: 20, snapDistancePx: 0 });
+    rig.use(Y(1400), TOOL_ID.EditVertex, 'N');
+    expect(rig.drag([10, 5], [9, 5])).toBe('committed');
+    const after = add(rig.root, 'T', 1000, T);
+    expect(starts(after, 'T')).toEqual(['1000', '1400']);
+    expect(at(after, 'T', 1000)).toContain('m@10,5');
+    expect(at(after, 'T', 1400)).not.toContain('m@10,5');
+    sound(after);
+  });
+
+  it('隣の角だけが接する所に描くときも、角が離れる年まで共有する', () => {
+    const tip: readonly Pt[] = [['a', 0, 4], ['m', 10, 5], ['b', 0, 6]];
+    const rig = createEditRig([hist('N', [rec('N', 0, tip)])], { centerLon: 10, centerLat: 5, zoom: 20, snapDistancePx: 0 });
+    rig.use(Y(1400), TOOL_ID.EditVertex, 'N');
+    expect(rig.drag([10, 5], [9, 5])).toBe('committed');
+    const after = add(rig.root, 'T', 1000, box('t', 10, 0, 20, 10));
+    expect(starts(after, 'T')).toEqual(['1000', '1400']);
+    expect(at(after, 'T', 1000)).toContain('m@10,5');
+    expect(at(after, 'T', 1400)).not.toContain('m@10,5');
+    sound(after);
   });
 });
 
@@ -343,7 +411,32 @@ describe('まだ存在しない隣の境に接する所へ、角を動かした�
   });
 });
 
-describe('重なりの解決の後に残る第三の面', () => {
+describe('重なりを解決した境', () => {
+  it('削る面がもとから持つ角も、残す面の辺に付いた年から離れる年まで共有する', () => {
+    const before: readonly Pt[] = [['a', 0, 0], ['m', 10, 0], ['b', 15, 5], ['c', 0, 10]];
+    const later: readonly Pt[] = [['a', 0, 0], ['m', 8, 0], ['b', 9, 5], ['c', 0, 10]];
+    const root = project([hist('N', [rec('N', 0, before), rec('N', 1500, later)])]);
+    const after = add(root, 'T', 1000, box('t', 10, -5, 20, 15), ['T', 'N']);
+    expect(at(after, 'N', 1000)).toContain('m@10,0');
+    expect(at(after, 'T', 1000)).toContain('m@10,0');
+    expect(starts(after, 'T')).toEqual(['1000', '1500']);
+    expect(at(after, 'T', 1500)).toEqual(at(after, 'T', 1000).filter((v) => v !== 'm@10,0'));
+    sound(after);
+  });
+
+  it('削った面も、新しい境に接する隣の角を動く年まで共有する', () => {
+    const tip = (lon: number): readonly Pt[] => [['a', 0, 4], ['m', lon, 5], ['b', 0, 6]];
+    const root = project([
+      hist('N', [rec('N', 0, tip(10)), rec('N', 1500, tip(8))]),
+      hist('P', [rec('P', 0, box('p', 15, 0, 25, 10))]),
+    ]);
+    const after = add(root, 'T', 1000, box('t', 10, 1, 20, 9), ['P', 'T']);
+    expect(starts(after, 'T')).toEqual(['1000', '1500']);
+    expect(at(after, 'T', 1000)).toContain('m@10,5');
+    expect(at(after, 'T', 1500)).toEqual(at(after, 'T', 1000).filter((v) => v !== 'm@10,5'));
+    sound(after);
+  });
+
   it('後の年に削った面の角が、描いた面の古い年の境にも入ったら、その年に接する第三の面にも入り、歴史の錨は増えない', () => {
     // T の西の辺には、1500 年まで Z が接し、1500 年からは X が重なる。X を削ると、角 (10,4)・(10,6) が T の 1000 年の記録に入る。
     const T: readonly Pt[] = [['z1', 10, 0], ['t1', 20, 0], ['t2', 20, 10], ['z2', 10, 10]];

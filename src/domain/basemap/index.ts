@@ -20,7 +20,6 @@ export {
   validateImageDescriptor,
   aspectRatio,
   isFormatAdequate,
-  isCorrectable,
   type CorrectedDimensions,
   correctedDimensions,
   BASEMAP_OUTCOME,

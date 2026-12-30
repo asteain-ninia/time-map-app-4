@@ -314,6 +314,7 @@ export function applyResolutionAt(
   anchorTime: TimePoint,
   stopOf?: StopOf,
   followedRings: FollowedRingChecks = new FollowedRingChecks(calendar),
+  withheldByFace?: Map<FeatureId, Set<VertexId>>,
 ): ((state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => DomainRoot | undefined) & {
   readonly steps: (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => TrimSteps;
   readonly joinedRingAt: JoinedRingAt;
@@ -612,6 +613,7 @@ export function applyResolutionAt(
       }
       yield;
       for (const { kept, corners: cutCorners } of partners) {
+        yield;
         const shared = yield* shareTrimmedCorners(source, bordered, adjustId, kept.id, time);
         if (shared !== bordered) {
           const beforePriority = existingFeatureByIdAt(bordered, time, kept.id);
@@ -665,7 +667,14 @@ export function applyResolutionAt(
       const sliding = new Set<VertexId>();
       const work = yield* resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding, together);
       if (work === undefined || sliding.size === 0 || !breaksTrimmedRings(state, work)) return work;
-      return (yield* resolveWith(state, conflict, resolution, sliding, undefined, together)) ?? work;
+      const retried = yield* resolveWith(state, conflict, resolution, sliding, undefined, together);
+      // 削り直しで外した頂点は、確定の直前に境をつなぐときにも戻さない（B310）。
+      if (retried !== undefined && withheldByFace !== undefined) {
+        const skipped = withheldByFace.get(id) ?? new Set<VertexId>();
+        for (const vertex of sliding) skipped.add(vertex);
+        withheldByFace.set(id, skipped);
+      }
+      return retried ?? work;
     };
     if (rows && group && group.rows[0]!.resolution === resolution) {
       const result = yield* apply(group);
@@ -1545,6 +1554,11 @@ function* shareTrimmedCorners(
       ? oldLand.kind === 'world' && locateInWorldArea(point, oldLand.shape) === POINT_LOCATION.Inside
       : [-360, 0, 360].some((turn) =>
           locatePointInMultiPolygon(createCoordinate(point.lon + turn, point.lat), alignedOld) === POINT_LOCATION.Inside);
+  // 相手の外接矩形から離れた頂点は、相手の辺に乗らない。同じ年に相手が多いと、切り口のほとんどがほかの相手の物なので、
+  // 相手の輪をたどる前に外す。矩形の幅が半周以上の面と、一周する面は、矩形で外さない。
+  const otherBox = shapeAndBoxOf(other, initialStore).box;
+  const reachesOther = ({ coordinate }: Vertex): boolean =>
+    otherBox === undefined || otherBox.maxLon - otherBox.minLon >= 180 || boxesMeet(edgeBoxOf(coordinate, coordinate), otherBox);
   const probes: { midpoint: Vertex; ends: readonly [Vertex,Vertex] }[] = [];
   const contains = (p: Vertex['coordinate'], a: Vertex['coordinate'], b: Vertex['coordinate'], way: EdgeWay | undefined) =>
     samePointAcrossSeam(p,a) || samePointAcrossSeam(p,b) || liesMidWay(p,a,b,way);
@@ -1558,6 +1572,7 @@ function* shareTrimmedCorners(
       const a=getVertex(initialStore,ids[i]!), b=getVertex(initialStore,ids[(i+1)%ids.length]!);
       if(a===undefined||b===undefined||samePointAcrossSeam(a.coordinate,b.coordinate))continue;
       if(priorityCited.has(a.id)&&priorityCited.has(b.id))continue;
+      if(!reachesOther(a)&&!reachesOther(b))continue;
       if(oldEdges.has(edgeKey(a.id,b.id))){
         const oldA=getVertex(oldStore,a.id),oldB=getVertex(oldStore,b.id);
         if(oldA!==undefined&&oldB!==undefined&&samePointAcrossSeam(a.coordinate,oldA.coordinate)&&samePointAcrossSeam(b.coordinate,oldB.coordinate))continue;
@@ -1575,6 +1590,7 @@ function* shareTrimmedCorners(
   // 位置だけでは決まらない。左右の交点が同じ目盛りに丸まった角や、先から数目盛りの所の角は、当てはまる辺を全部持つ。
   const destinations = new Map<VertexId, Destination[]>();
   const assign = (vertex: Vertex, neighbors: readonly Vertex[]) => {
+    if (!reachesOther(vertex)) return;
     const found = destinations.get(vertex.id) ?? [];
     for (const ring of other.shape.rings) {
       const ids = ring.vertexIds;

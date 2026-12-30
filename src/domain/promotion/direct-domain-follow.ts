@@ -314,7 +314,7 @@ const COLOR_ASPECT: MarkAspect = {
 };
 
 /**
- * 右の欄で直轄領 `ddId` の名前・色を変えて保存した後の系列 `after` に、利用者が名前を付けた印・色を直した印を立てる・外す
+ * 直轄領 `ddId` の名前・色を変えた系列 `after` に、利用者が名前を付けた印・色を直した印を立てる・外す
  * （B303）。年 `from` から後ろの記録のうち、保存の前の系列 `before` の同じ年の値から変わった記録（保存した年の記録と、後ろへ
  * 引き継いだ記録）だけを見る。保存した年の値が上位領域のその年の値（名前は「<上位領域の名前> 直轄領」）と違えば印を立て、
  * 同じなら外す（上位領域の値に戻すと、また付いて行く）。後ろへ引き継いだ記録も、保存した年と同じに決める。
@@ -330,6 +330,7 @@ export function markDirectDomainEdits(
   histories: readonly FeatureHistory[],
   from: TimePoint,
   calendar: Calendar,
+  source: 'sidebar' | 'anchorCopy' = 'sidebar',
 ): AnchorSeries {
   const ownOf = (entry: AnchorEntry): Feature | undefined => entry.anchor.snapshot.features.find((f) => f.id === ddId);
   let entries = after.entries;
@@ -347,7 +348,8 @@ export function markDirectDomainEdits(
       if (prevOwn === undefined || aspect.differs(prevOwn, own)) {
         if (decided === undefined) {
           const look = parentLookAt(histories, own.parentId, entry.start, calendar);
-          decided = look === undefined || aspect.ownChoice(own, look, prevOwn);
+          // 錨からは選択表示色も含めて写す。自動配色が残した値を除くのは右サイドバーでの編集だけ。
+          decided = look === undefined || aspect.ownChoice(own, look, source === 'sidebar' ? prevOwn : undefined);
         }
         next = aspect.mark(own, decided);
         if (carried === undefined && aspect.marked(next)) {
