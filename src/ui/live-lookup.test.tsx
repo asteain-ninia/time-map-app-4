@@ -231,10 +231,9 @@ describe('live-lookup', () => {
   });
 
   // Fix B (bughunt #12): the knife / merge / reparent target emphasis resolves its
-  // shape through leafShapeAt. It USED to return resolveLeafShape's RAW folded
-  // representatives ([170,-170,-170,170] for a seam-crossing leaf), so the renderer's
-  // primitiveLonSpan measured a ~340° span and tiled the emphasis as a near-full-width
-  // (~358°) band across the whole map — a 単一真実源 violation with the confirmed area,
+  // shape through leafShapeAt. RAW folded representatives ([170,-170,-170,170] for a
+  // seam-crossing leaf) would make the renderer's primitiveLonSpan measure a ~340° span and
+  // tile the emphasis as a near-full-width (~358°) band, unlike the confirmed area,
   // whose display path (resolve-display-shapes unwrapShape → alignMultiPolygon) already
   // makes the ring a CONTINUOUS ~20° run. leafShapeAt must funnel through the SAME
   // alignment so all three tools' emphasis matches the confirmed geometry.

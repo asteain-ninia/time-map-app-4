@@ -1,5 +1,5 @@
-// HB-8 / HB-9 component operation tests (jsdom). Covers the ROOT FIX: the five
-// ツール / ヘルプ commands are now REGISTERED on the shared registry (so the menu
+// HB-8 / HB-9 component operation tests (jsdom). Covers that the four
+// ツール / ヘルプ commands are REGISTERED on the shared registry (so the menu
 // items become 活性), and dispatching each id OPENS the corresponding view. Also
 // verifies the cleanup unregister on unmount (the ViewToggleViewMode contract) so
 // a remount cannot leak stale handlers. Drives real input (clicks) through the
@@ -55,8 +55,8 @@ function makeEditableStore(): StoreApi<SessionStore<DomainProject>> {
   });
 }
 
-// --- helpers to build a project carrying a real leaf feature (for the bughunt3
-// search-hit / diagnostics-count / stale-result tests) -----------------------
+// --- helpers to build a project carrying a real leaf feature (for the
+// diagnostics-count tests) ---------------------------------------------------
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -112,9 +112,7 @@ function dispatch(registry: CommandRegistry, id: CommandId): void {
 }
 
 describe('HB-8 / HB-9 — the ツール / ヘルプ commands are registered (no longer 未登録==無効)', () => {
-  // **増分 4 で 4 つになった。** 「地物を検索」（ToolsSearch）は独立したモーダルを
-  // やめて **地物一覧の絞り込み欄へ焦点を入れるだけ** になったので、登録するのは
-  // 合成ルート（App.tsx）である（E-6。母集団が一覧と 2 つある状態 N-41 の解消）。
+  // 「地物を検索」（ToolsSearch）は地物一覧の絞り込み欄へ焦点を入れるだけなので、登録するのは App.tsx である（E-6）。
   it('registers a runnable handler for every one of the four ids', () => {
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -524,9 +522,6 @@ describe('bughunt3 (H1): Ctrl+Z does NOT pass through an open modal to EditUndo'
   });
 });
 
-// BUG #8 — the diagnostics feature count was FROZEN at mount (a bare getState()
-// snapshot). Scrubbing the timeline or editing never updated it. The fix subscribes
-// the view to the store via useStore so the count / unsaved flag track live state.
 describe('BUG #8 — diagnostics count is reactive, not a frozen mount snapshot', () => {
   it('the feature count updates when currentTime scrubs the feature out of existence', () => {
     // The feature's add-anchor starts at year 1000; mount at 1100 (present → count 1).
@@ -561,14 +556,7 @@ describe('BUG #8 — diagnostics count is reactive, not a frozen mount snapshot'
   });
 });
 
-// D3 — 診断情報の 3 つの粗（増分 1 の検証で見つかったもの）。
-//
-//  1. ログ欄が **ロガーを購読していなかった**。概況の 3 項目だけが Zustand 購読で、ログは
-//     開いた瞬間に 1 回読むだけ。したがって **画面を開いたまま新しいエラーが起きても
-//     欄に現れなかった**（記録は増えているのに React に伝わらない）。
-//  2. 記録時刻が `toLocaleString()` だった。OS の地域・暦の設定しだいで「2026/9/4」にも
-//     和暦にもなる。診断は環境をまたいで突き合わせる用途なので固定の並びで出す。
-//  3. 概況の作中時刻が `${t.year}年` という写しで、紀元前が「-27年」になっていた。
+// 記録時刻は固定の並びで出す。`toLocaleString()` は OS の地域・暦の設定で変わり、診断を環境をまたいで突き合わせられない。
 describe('D3 — 診断情報のログ欄はロガーを購読する / 時刻はロケールに依らない', () => {
   /** 実時刻を固定したロガー（記録時刻の表示を文字で確かめられるようにする）。 */
   function fixedLogger(): DiagnosticLogger {

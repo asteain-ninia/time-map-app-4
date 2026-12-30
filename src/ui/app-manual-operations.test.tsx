@@ -4,7 +4,7 @@
 //
 //   npx vitest run src/ui/app-manual-operations.test.tsx --maxWorkers=2
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { eachInOwnSeries, history, leafTile } from '../domain/deletion/fixtures';
@@ -22,12 +22,9 @@ import { RAIL_STRINGS } from './timeline/rail-strings';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-const originalScroll = Element.prototype.scrollIntoView;
-beforeEach(() => { Element.prototype.scrollIntoView = () => {}; });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  Element.prototype.scrollIntoView = originalScroll;
 });
 
 interface Section {
