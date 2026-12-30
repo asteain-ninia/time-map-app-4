@@ -20,7 +20,7 @@ import { ringAreaKm2 } from '../geo/geodesy';
 import type { GeoParams } from '../geo/geo-params';
 import { subdivideLongEdges } from '../geo/long-edge';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
-import { anchorLonToRef, foldedCoordinate, LONGITUDE_PERIOD, ringLonExtentCenter, wholeTurnsOver } from '../geo/seam';
+import { anchorLonToRef, foldedCoordinate, LONGITUDE_PERIOD, ringLonExtentCenter, samePointKey, wholeTurnsOver } from '../geo/seam';
 import { difference, isOk } from '../geometry/boolean-ops';
 import { pointInCells, POINT_LOCATION, type PointLocation } from '../geometry/predicates';
 import { quantizeCoordinate, QUANTIZE_SCALE, toCell } from '../geometry/quantize';
@@ -50,6 +50,12 @@ export type WorldRing = OrdinaryRing | CirclingRing;
 export interface WorldPiece {
   readonly outer: WorldRing;
   readonly holes: readonly WorldRing[];
+}
+
+/** 両端が 1 点だけで触れると、一周の外周と穴がその点を二度通る。普通の輪のまま残す。 */
+export function hasRepeatedPoint({ outer, holes }: WorldPiece): boolean {
+  const keys = [outer, ...holes].flatMap(({ points }) => points.map(samePointKey));
+  return new Set(keys).size < keys.length;
 }
 
 export type WorldArea = readonly WorldPiece[];

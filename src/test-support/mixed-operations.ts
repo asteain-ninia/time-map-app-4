@@ -28,7 +28,7 @@ import { createLiveAddBinding, createLiveAffiliationBinding, createLiveDrillBind
 import { createLiveIntervalBinding } from '../ui/consistency-interval-binding';
 import type { DomainRoot } from '../ui/consistency-context';
 import { tryCreateDeleteFeatureCommandForRoot } from '../ui/delete-feature-command';
-import { featuresAt, verticesAt } from '../ui/live-lookup';
+import { existingFeaturesAt, featuresAt, verticesAt } from '../ui/live-lookup';
 import { buildSetEndIntent } from '../ui/property/index';
 import { UI_COMMAND_LABEL } from '../ui/shell/command-result';
 import { buildVertexDeletePlan } from '../ui/vertex-delete';
@@ -142,7 +142,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       const other = (neighbors.length > 0 ? neighbors : others)[0];
       if (other === undefined) return undefined;
       const at = y(op.year);
-      const merged = mergeOnScreen(root, at, { features: featuresAt(root, at), vertices: store,
+      const merged = mergeOnScreen(root, at, { features: existingFeaturesAt(root, at), vertices: store,
         targetIds: [feature.id, other.id], parentDecision: parentNone,
         propertyDecision: propertyNew({ attributes: createBasicAttributes(`merge-${step}`, op.year, op.year), color }), ids });
       if (merged.status !== MERGE_STATUS.Proposal) return undefined;
@@ -229,7 +229,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       if (op.kind === 'group' && (other === undefined || feature.parentId !== undefined)) return undefined;
       if (op.kind === 'detach' && feature.parentId === undefined) return undefined;
       const planned = buildAffiliationProposalForTargets(
-        featuresAt(root, y(op.year)),
+        existingFeaturesAt(root, y(op.year)),
         op.kind === 'group' ? [feature.id, other!.id] : [feature.id],
         op.kind === 'group' ? parentCreate({ name: `q16-group-${step}` }, parentNone) : parentNone,
         { idState: createIdGeneratorState(step, 0), now: () => step, vertexStore: store },

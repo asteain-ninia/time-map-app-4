@@ -51,6 +51,15 @@ describe('行き先の候補の母集団（destinationCandidateFeatures）', () 
 });
 
 describe('確定と予告が読む地物（featuresWithDestination）', () => {
+  it('存在する地物が記録とは別のオブジェクトでも、番号で照らして渡されたものを残す', () => {
+    const { recorded, existing } = nested();
+    const copies = existing.map((f) => ({ ...f }));
+    const features = featuresWithDestination(copies, recorded, fid('Q'));
+    expect(ids(features)).toEqual(['P', 'L', 'Q']);
+    expect(features[0]).toBe(copies[0]);
+    expect(features[1]).toBe(copies[1]);
+  });
+
   it('行き先と、その上の存在しない集約地物だけを足す（選んでいない存在しない集約地物は足さない）。並びは記録の断面の順', () => {
     const { recorded, existing } = nested();
     expect(ids(featuresWithDestination(existing, recorded, fid('A')))).toEqual(['B', 'P', 'L', 'A']);

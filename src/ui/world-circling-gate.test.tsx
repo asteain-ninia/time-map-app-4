@@ -215,7 +215,7 @@ describe('一周の輪を持つ面との重なり', () => {
   });
 
   it('一周の輪を持つ面が無い記録では、年ごとの地物を引かない', () => {
-    const lookup = vi.spyOn(liveLookup, 'featuresAt');
+    const lookup = vi.spyOn(liveLookup, 'existingFeaturesAt');
     const inside = boxOf('b', 10, 50, 20, 70);
     const before = project([one(plain('B', inside), inside)]);
     const moved = boxOf('b', 10, 50, 20, 75);

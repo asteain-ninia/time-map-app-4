@@ -30,6 +30,7 @@ import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import { createColorInfo, createBasicAttributes, envelopeOfPeriods } from '../../domain/attributes';
 import { featuresWithDestination } from '../../domain/affiliation/index';
+import { displayedFeatures } from '../../domain/hierarchy/sole-direct-domain';
 import {
   MERGE_STATUS,
   allowedMergeParentCandidates,
@@ -333,11 +334,11 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   // confirm would be accepted (≥2 targets, present at time, non-vertically-related).
   //
   // `resolveFeatures()` は錨を引いた「いま見ている年の切り口」なので、時間を動かして対象の
-  // 1 つが居なくなれば、述語がそれを「その年に存在しない」と言う (B135)。
+  // 1 つが居なくなれば、述語がそれを「その年に存在しない」と言う (B135)。地図に出ない直轄領も同じに扱う。
   const verdict = useMemo(() => {
     if (flow === MERGE_FLOW.Idle) return null;
     if (targetIds.length < 2) return null;
-    return validateMergePreconditions(resolveFeatures(), targetIds);
+    return validateMergePreconditions(displayedFeatures(resolveFeatures()), targetIds);
     // resolveFeatures reads live; targetIds is the reactive driver. flow is included so a
     // post-commit re-arm recomputes; liveRevision so a time move / commit recomputes.
   }, [flow, targetIds, resolveFeatures, liveRevision]);
@@ -374,7 +375,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   // BEFORE the dialog opens, and the dialog never renders over an invalid set.
   const confirm = useCallback((): void => {
     const features = resolveFeatures();
-    const verdict = validateMergePreconditions(features, targetIds);
+    const verdict = validateMergePreconditions(displayedFeatures(features), targetIds);
     if (!verdict.ok) {
       setMessage(mergeRejectMessage(verdict.reason));
       setFlow(MERGE_FLOW.Rejected);
@@ -423,7 +424,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
       if (refuseCommit?.() === true) return;
       const features = resolveFeatures();
       const at = anchorTime();
-      const verdict = validateMergePreconditions(features, targetIds);
+      const verdict = validateMergePreconditions(displayedFeatures(features), targetIds);
       if (!verdict.ok) {
         setMessage(mergeRejectMessage(verdict.reason));
         setFlow(MERGE_FLOW.Rejected);

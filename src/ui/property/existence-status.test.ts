@@ -172,6 +172,25 @@ describe('歴史の錨はあるのに存在しない年は、理由を付けて�
     expect(existenceLabelOf(existenceIntervals(index, fid('E')))).toBeUndefined();
   });
 
+  it('州が無い間だけ国の形になる直轄領は、記録の終了として扱わない', () => {
+    const tile = leafTile('D', 0, 0, 10, 10, 'B');
+    const state = leafTile('A', 20, 0, 10, 10, 'B');
+    const index = indexOf([
+      { featureId: fid('B'), series: { entries: [{ anchor: anchorOf('b', [aggregate('B')], []), start: timePointYear(1000), end: null }] } },
+      { featureId: fid('A'), series: { entries: [
+        { anchor: anchorOf('a', [state.feature], state.vertices), start: timePointYear(1000), end: timePointYear(1200) },
+        { anchor: anchorOf('a2', [state.feature], state.vertices), start: timePointYear(1500), end: null },
+      ] } },
+      { featureId: fid('D'), series: { entries: [{
+        anchor: anchorOf('d', [{ ...tile.feature, directDomain: true }], tile.vertices), start: timePointYear(1000), end: null,
+      }] } },
+    ]);
+    expect(existenceStatusAt(index, fid('D'), timePointYear(1100))).toMatchObject({ endsAt: timePointYear(1200), endCause: 'parent-not-aggregate' });
+    expect(existenceStatusAt(index, fid('D'), timePointYear(1300))).toEqual({
+      kind: 'ended', endedAt: timePointYear(1200), reappearsAt: timePointYear(1500), cause: 'parent-not-aggregate',
+    });
+  });
+
   it.each([
     ['上位領域が 1 枚の面に戻った年には存在しない（理由は上位領域）', true],
     ['上位領域が終わった年からも、最上位の地物として存在し続ける', false],

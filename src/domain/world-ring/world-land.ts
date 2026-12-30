@@ -9,7 +9,7 @@
 import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coordinate';
 import { finishProcessSteps } from '../finish-steps';
 import { gridInteriorParameter } from '../geo/grid-edge';
-import { anchorLonToRef, LONGITUDE_PERIOD } from '../geo/seam';
+import { anchorLonToRef, commonLonFrame, LONGITUDE_PERIOD } from '../geo/seam';
 import { BOOLEAN_OP, difference, intersection, isOk, settledDifference, settledIntersection } from '../geometry/boolean-ops';
 import { toCell } from '../geometry/quantize';
 import { EMPTY_MULTI_POLYGON, type GeoMultiPolygon } from '../geometry/types';
@@ -24,6 +24,7 @@ import { resolveWorldArea } from './recorded-shape';
 import { combineWorldAreasSteps, normalizedWorldAreaSteps } from './world-area-ops';
 import {
   developedRing,
+  hasRepeatedPoint,
   isReadableRing,
   operandArea,
   ordinaryRing,
@@ -71,6 +72,22 @@ export function worldAreaOfPlanar(shape: GeoMultiPolygon): WorldArea {
   return area;
 }
 const planarAreas = new WeakMap<GeoMultiPolygon, WorldArea>();
+
+/** 普通の輪の両端をつなぎ、一周の輪郭になり、元の土地と過不足なく一致する場合だけ返す。 */
+export function* joinedWorldAreaSteps(shape: GeoMultiPolygon): Generator<void, WorldArea | undefined, void> {
+  // 角を削った後は、同じ位置に頂点がなくても東西の辺の途中が重なることがある。
+  if (!commonLonFrame([shape]).wraps) return undefined;
+  const original = worldAreaOfPlanar(shape);
+  const joined = yield* normalizedWorldAreaSteps(original);
+  if (!joined.ok || !joined.area.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling)) return undefined;
+  if (joined.area.some(({ outer, holes }) =>
+    hasRepeatedPoint({ outer, holes: holes.filter((hole) => hole.kind === WORLD_RING_KIND.Circling) }))) return undefined;
+  return sameWorldLand(original, joined.area) ? joined.area : undefined;
+}
+
+export function joinedWorldArea(shape: GeoMultiPolygon): WorldArea | undefined {
+  return finishProcessSteps(joinedWorldAreaSteps(shape));
+}
 
 /** 面の輪の長さの合計（地図の平面の度）。 */
 export function worldPerimeter(area: WorldArea): number {

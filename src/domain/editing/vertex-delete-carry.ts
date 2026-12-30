@@ -10,6 +10,7 @@
 //     国の土地の残りを写した記録で、国の同じ頂点を持つ（B683）。年の順に 1 本の記録として見る。ほかの地物の記録は変えない（隣が同じ頂点を
 //     引いていても、T の削除と同じに、選んだ地物からだけ外す。境の途中の一直線上の共有頂点だけは
 //     `shared-vertex-delete.ts` が隣からも外す）。
+//     T に直轄領だけの国を直したときは、形の記録を持つ直轄領の歴史に、国が 1 枚の面へ戻る年からの国の錨を合わせて見る。
 //   - その錨の地物が頂点を引いていなければ、飛ばして次の錨へ進む（動いたわけではない）。
 //   - 下位領域は書き換えないので、直轄領からは、外しても国の中に誰の土地でもない所や重なる所ができないときだけ外す。次の
 //     どれかなら外さない（見るのは、その錨の効く年の全部の、同じ国の下にあるすべての階層の面情報）。
@@ -433,19 +434,24 @@ function withEntry(
 
 /**
  * T の削除を引き継ぐ錨の場所を、年の順に並べる: 地物 `featureId` の、T より新しい年の錨と、`featureId` の直轄領の、直轄領として
- * 存在し始める年から先の錨。国が集約地物の年には国の輪郭が無く、土地の残りを直轄領が持つ（B683）。
+ * 存在し始める年から先の錨。国が集約地物の年には国の輪郭が無く、土地の残りを直轄領が持つ（B683）。`featureId` が T に
+ * 国 `countryId` のただ 1 つの下位領域である直轄領なら、国が 1 枚の面の錨も並べる。
  */
 function laterEntriesOf(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
   baseTime: TimePoint,
   calendar: Calendar,
+  countryId: FeatureId | undefined,
 ): readonly { readonly h: number; readonly e: number; readonly start: TimePoint }[] {
   return histories
     .flatMap(({ featureId: owner, series }, h) => {
       // T ちょうどの錨は削除そのものが書いている。
       const later = series.entries.flatMap(({ start }, e) => (compare(start, baseTime, calendar) > 0 ? [{ h, e, start }] : []));
       if (owner === featureId) return later;
+      if (owner === countryId) {
+        return later.filter(({ e }) => series.entries[e]!.anchor.snapshot.features.some((f) => f.id === owner && f.kind === FEATURE_KIND.Leaf));
+      }
       const first = later.findIndex(({ e }) => series.entries[e]!.anchor.snapshot.features.some(
         (f) => f.id === owner && isDirectDomainLeaf(f) && f.parentId === featureId));
       return first < 0 ? [] : later.slice(first);
@@ -644,6 +650,7 @@ export function carryVertexDeleteIntoLaterAnchors(
   baseTime: TimePoint,
   carries: readonly DeletedCarry[],
   calendar: Calendar,
+  countryId?: FeatureId,
 ): readonly FeatureHistory[] {
   if (carries.length === 0) return histories;
   // 新しい T 字は面情報の境にしかできない（継ぎ目の検出は面情報だけを見る）。
@@ -658,12 +665,12 @@ export function carryVertexDeleteIntoLaterAnchors(
   const oldCorners = countryCornersUntil(histories, featureId, baseTime, calendar);
   const sameLand = recordsOfSameLand(histories, featureId);
   let current = histories;
-  for (const { h, e } of laterEntriesOf(histories, featureId, baseTime, calendar)) {
+  for (const { h, e } of laterEntriesOf(histories, featureId, baseTime, calendar, countryId)) {
     if (carrying.size === 0) break;
     const { featureId: owner, series } = current[h]!;
     const entry = series.entries[e]!;
     const isArea = entry.anchor.snapshot.features.some((f) => f.id === owner && f.kind === FEATURE_KIND.Leaf);
-    const isDirectDomain = owner !== featureId;
+    const isDirectDomain = owner !== featureId && owner !== countryId;
     const stop: StopCarry = (carry, redrawn) => {
       if (isDirectDomain && !redrawn) keptByDirectDomain.add(carry);
       else carrying.delete(carry);

@@ -10,12 +10,13 @@
 // §6.15）で、年によって変わらないので、年を動かしても引き直さない（B60）。系列を引くのは右の欄と同じ
 // `resolveGoverningSeries` の 1 本（教訓 5.44）。
 
+import { displayedIntervals } from '../../domain/hierarchy/sole-direct-domain';
 import { useCallback, useMemo, useRef } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { createSeriesResolver, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
-import { existenceIntervals, type ExistenceIndex } from '../../domain/hierarchy/existence';
+import type { ExistenceIndex } from '../../domain/hierarchy/existence';
 import { visibleFeatureName } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -156,7 +157,7 @@ export function useAnchorLane<S>(
     // 存在の帯は、その地物が存在する区間（地図・一覧と同じ読み取り）。歴史の錨の印は記録のまま全部出す。
     const source = laneSourceOf(
       entries.map((e) => e.start),
-      existenceIntervals(existenceIndex, activeFeature),
+      displayedIntervals(existenceIndex, activeFeature),
       calendar,
     );
     // 始まりの正規化は素材と同じく 1 度だけ。年ごとに引くときは比べるだけにする。

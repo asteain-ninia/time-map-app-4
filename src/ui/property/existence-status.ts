@@ -6,10 +6,11 @@
 //   - 終わった年以後             → 「○○年で終わっています」（より新しい年に再び現れるなら、その年も言う）
 // 居る年でも、その区間に終わりがあれば「○○年で終わります」と言う。
 //
-// 材料は、その地物が存在する区間（`domain/hierarchy/existence.ts` の `existenceIntervals`。地図・一覧と同じ）で、歴史の錨を
+// 材料は、その地物が存在する区間（`domain/hierarchy/sole-direct-domain.ts` の `displayedIntervals`。地図・一覧と同じ）で、歴史の錨を
 // じかには見ない。下位領域が 1 つも存在しない年の集約地物と、上位領域がまだ始まっていない年などの直轄領は、歴史の錨が
 // あっても存在しないので、理由（`cause`）を付けて答える。終了年が書かれていないのに「終わっています」と言わないため。
 
+import { displayedIntervals } from '../../domain/hierarchy/sole-direct-domain';
 import {
   insideAny,
   mergeIntervals,
@@ -21,8 +22,8 @@ import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import {
   aggregateRecordIntervals,
   existenceIndexOf,
-  existenceIntervals,
   recordedAbsenceCauseAt,
+  existenceIntervals,
   type ExistenceIndex,
   type RecordedAbsenceCause,
 } from '../../domain/hierarchy/existence';
@@ -49,6 +50,12 @@ export type ExistenceStatus =
   | { readonly kind: 'never'; readonly cause: RecordedAbsenceCause | null }
   | { readonly kind: 'unknown' };
 
+/** 画面に無い年のうち、国が一枚の面に戻った年を記録の終了と区別する。 */
+function displayAbsenceCauseAt(index: ExistenceIndex, id: FeatureId, at: TimePoint): RecordedAbsenceCause | null {
+  if (insideAny(at, existenceIntervals(index, id), index.calendar)) return 'parent-not-aggregate';
+  return recordedAbsenceCauseAt(index, id, at);
+}
+
 /** `at` の年に、`featureId` がどういう状態か。`index` は記録 1 式の索引（画面では `liveExistenceIndex`）。 */
 export function existenceStatusAt(
   index: ExistenceIndex | null,
@@ -57,10 +64,10 @@ export function existenceStatusAt(
 ): ExistenceStatus {
   if (index === null || featureId === null) return { kind: 'unknown' };
   const calendar = index.calendar;
-  const intervals = existenceIntervals(index, featureId);
+  const intervals = displayedIntervals(index, featureId);
   if (intervals.length === 0) {
     return index.spansOf.has(featureId)
-      ? { kind: 'never', cause: recordedAbsenceCauseAt(index, featureId, at) }
+      ? { kind: 'never', cause: displayAbsenceCauseAt(index, featureId, at) }
       : { kind: 'unknown' };
   }
   for (const iv of intervals) {
@@ -70,7 +77,7 @@ export function existenceStatusAt(
       return {
         kind: 'present',
         endsAt: iv.end,
-        endCause: iv.end === null ? null : recordedAbsenceCauseAt(index, featureId, iv.end),
+        endCause: iv.end === null ? null : displayAbsenceCauseAt(index, featureId, iv.end),
       };
     }
   }
@@ -81,12 +88,12 @@ export function existenceStatusAt(
     if (reappearsAt === null && compare(iv.start, at, calendar) > 0) reappearsAt = iv.start;
   }
   if (endedAt !== null) {
-    return { kind: 'ended', endedAt, reappearsAt, cause: recordedAbsenceCauseAt(index, featureId, endedAt) };
+    return { kind: 'ended', endedAt, reappearsAt, cause: displayAbsenceCauseAt(index, featureId, endedAt) };
   }
   const first = intervals[0];
   return first === undefined
     ? { kind: 'unknown' }
-    : { kind: 'not-yet', startsAt: first.start, cause: recordedAbsenceCauseAt(index, featureId, at) };
+    : { kind: 'not-yet', startsAt: first.start, cause: displayAbsenceCauseAt(index, featureId, at) };
 }
 
 /**
@@ -220,14 +227,14 @@ export function anchorDeleteOutcomeAcross(
     };
   }
   // 消した年には存在しない。削除の前後で、存在する年がどう変わるかを比べる。
-  const existedIn = existenceIntervals(beforeIndex, featureId);
-  const existsIn = existenceIntervals(afterIndex, featureId);
+  const existedIn = displayedIntervals(beforeIndex, featureId);
+  const existsIn = displayedIntervals(afterIndex, featureId);
   const lost = mergeIntervals(subtractIntervals(existedIn, existsIn, calendar), calendar);
   const gained = mergeIntervals(subtractIntervals(existsIn, existedIn, calendar), calendar);
   // 存在しない理由は、**消した年**で取得する。`now.cause` は使わない。`ended` の理由は最後に存在しなくなった
   // 年のもので、その年と消した年の間に記録の途切れがあると、別の年の理由（「下位領域が存在しないので」）を
   // 返してしまう。
-  const cause = recordedAbsenceCauseAt(afterIndex, featureId, deletedStart);
+  const cause = displayAbsenceCauseAt(afterIndex, featureId, deletedStart);
   if (lost.length === 0 && gained.length === 0) return { kind: 'unchanged', cause };
   if (existsIn.length === 0) return { kind: 'gone' };
   if (was.kind === 'present') {

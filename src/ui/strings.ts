@@ -47,7 +47,7 @@ export const RING_HIERARCHY_GATE_STRINGS = {
     `${phrase}ため、この形を確定しませんでした${where}。該当する年の頂点位置を確認し、形を修正してください。`,
   refusedInterval: (phrase: string, where: string): string =>
     `${phrase}ため、存続期間を変更しませんでした${where}。競合する面の形を確認してから、もう一度お試しください。`,
-  /** 所属変更で組み立てた直轄領の形が壊れるとき（B665）。直すのは、上位領域にする面の形。 */
+  /** 所属変更で組み立てた直轄領の形が壊れるとき。直すのは、上位領域にする面の形。 */
   refusedAffiliation: (phrase: string, where: string): string =>
     `${phrase}ため、所属を変更しませんでした${where}。上位領域にする面の頂点位置を確認し、形を修正してから、もう一度お試しください。`,
   /**
@@ -71,8 +71,7 @@ export const RING_BREAK_PHRASE_TEXT = {
   noArea: '頂点が一直線に並んで輪郭の面積がない',
   lineZeroLengthEdge: '線に長さ 0 の辺ができる',
   longEdge: '経度の差が 180 度以上の辺ができる',
-  // 画面の操作でこの形になるのは、東の端と西の端が同じ位置で重なる面から直轄領を作るとき（B665）。
-  vertexRevisit: '面の東の端と西の端が同じ位置で重なるなどして、輪郭が同じ頂点を 2 回通る',
+  vertexRevisit: '輪郭が同じ頂点を 2 回通る',
   notCircling: '世界を一周する輪郭が、世界を一周しなくなる',
   circlingOverlap: '世界を一周する輪郭を持つ面情報との重なりを計算できない',
   circlingDirectDomain: '世界を一周する輪郭を持つ面情報が関わり、直轄領を計算できない',

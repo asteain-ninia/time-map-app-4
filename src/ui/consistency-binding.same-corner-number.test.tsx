@@ -10,7 +10,6 @@ import { describe, expect, it } from 'vitest';
 
 import { createEditProposal, PROCESS_STATUS, type EditProposal } from '../domain/consistency/index';
 import { buildSnapshot } from '../domain/editing/edit-flow';
-import { FEATURE_KIND, referencedVertexIds } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { applyToEnd } from '../test-support/apply-to-end';
 
@@ -67,22 +66,10 @@ function cornersAt(root: DomainRoot, year: number): Map<string, Map<string, stri
   }
   return out;
 }
-/** `year` より新しい年に別の位置へ動く頂点（`docs/現状.md` の B974 で、つなぐのを見送るもの）か。 */
-function movesLater(root: DomainRoot, id: string, spot: string, year: number): boolean {
-  // 動いた先で別の頂点へ吸着していれば、番号でなく、吸着の書き置きで分かる。
-  if ((root.snapMarks ?? []).some((m) => m.from === id && m.at.year > year)) return true;
-  return root.histories.some(({ series }) => series.entries.some(({ start, anchor: { snapshot } }) => {
-    if (start.year <= year) return false;
-    const cited = snapshot.features.some((f) => f.kind === FEATURE_KIND.Leaf && referencedVertexIds(f).some((v) => v === id));
-    const c = snapshot.vertices.byId.get(asVertexId(id))?.coordinate;
-    return cited && c !== undefined && `${String(c.lon)},${String(c.lat)}` !== spot;
-  }));
-}
 
 /**
- * 確定の前後の記録で、同じ位置の角を別々の頂点で持つことになった 2 枚の面。例外は次の 3 つ。
+ * 確定の前後の記録で、同じ位置の角を別々の頂点で持つことになった 2 枚の面。例外は次の 2 つ。
  * - 前から別々の頂点だった角と、置いた年に別々の頂点が 2 つ以上あった位置の角（どれともつながず、その後の年もそのまま続く）。
- * - より新しい年に別の位置へ動く頂点（B974）。
  * - 重なりの解決で面に付いた角（`docs/現状.md` の B815 の残り）。歴史の錨を増やさずに入るので、解決した年と違う年に、
  *   同じ位置に別の頂点を持つ隣が居ることがある。解決で新しくできた角（`w-`）を古い年から持つ面に、より新しい年から別の
  *   面の角が来る形と、より新しい年の解決の角が、古い年まで入る形。
@@ -108,7 +95,6 @@ function splitCorners(before: DomainRoot, after: DomainRoot): string[] {
           const [oa, ob] = [old.get(a), old.get(b)];
           const shared = oa !== undefined && oa === ob;
           if (!shared && ((oa !== undefined && ob !== undefined) || crowded || apart.has(`${spot}|${va}|${vb}`))) continue;
-          if (!shared && [before, after].some((r) => movesLater(r, va, spot, year) || movesLater(r, vb, spot, year))) continue;
           const midway = ([v, holder, other, id]: readonly string[]): boolean => {
             return v!.startsWith('w-') && years.some((y) => {
               const then = y < year ? cornersAt(after, y).get(spot) : undefined;
