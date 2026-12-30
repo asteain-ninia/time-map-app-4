@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
+import { projectOf } from '../domain/persistence/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 
@@ -25,8 +25,7 @@ afterEach(() => {
 function world(starts: readonly TimePoint[], narrowed?: number): DomainProject {
   const tile = leafTile('a', 0, 0, 10, 10);
   const narrow = leafTile('a', 0, 0, 9, 10);
-  return {
-    histories: [
+  return projectOf([
       {
         featureId: fid('a'),
         series: {
@@ -41,11 +40,7 @@ function world(starts: readonly TimePoint[], narrowed?: number): DomainProject {
           })),
         },
       },
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+    ]);
 }
 
 async function openAt(starts: readonly TimePoint[], at: TimePoint, narrowed?: number): Promise<AppBench> {

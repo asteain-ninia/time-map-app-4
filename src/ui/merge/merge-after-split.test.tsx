@@ -33,23 +33,9 @@ import { asFeatureId, type FeatureId } from '../../domain/ids';
 
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 const CUT_YEAR = 3000;
 const LATER_YEAR = 3200;
@@ -62,7 +48,7 @@ function splitAtCutYear(): { root: DomainRoot; inheritorId: FeatureId; pieceId: 
   // [0,10]² の国。飾りの年は実データの元からある国と同じ 0 / 9999 にする。
   const { feature: square, store } = unitSquare('kuni');
   const feature = { ...square, attributes: createBasicAttributes('国', 0, 9999) };
-  let root: DomainRoot = applyAddProposal(emptyProject(), {
+  let root: DomainRoot = applyAddProposal(project([]), {
     featureId: feature.id,
     anchorTime: timePointYear(0),
     snapshot: { feature, vertices: [...store.byId.values()], sharedCandidateIds: new Map() },

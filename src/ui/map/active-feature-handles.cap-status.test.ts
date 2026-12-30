@@ -11,12 +11,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { createLeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
-import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  singleAnchorHistory,
-} from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
@@ -68,12 +63,7 @@ function ringProject(n: number, cx = 0, cy = 0, r = 30): DomainProject {
     createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1'),
     createShape([createTerritoryRing(asRingId('ring-r'), vertices.map((v) => v.id))]),
   );
-  return {
-    histories: [singleAnchorHistory('ring', [feature], createVertexStore(vertices), 0)],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([singleAnchorHistory('ring', [feature], createVertexStore(vertices), 0)]);
 }
 
 const FIT: Camera = { centerLon: 0, centerLat: 0, zoom: 900 / 360 };

@@ -53,9 +53,9 @@ import { createLiveShapeEditBinding } from './consistency-binding';
 import { createTerminalShapeCache } from '../domain/spatial/index';
 import type { DomainRoot, DomainRootAccess } from './consistency-context';
 import { introducedOverlapsDetector } from './consistency-overlap-detector';
+import { project } from './fixtures-project';
 import { clearLiveLookupCache } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const T = timePointYear(1000);
 
@@ -89,18 +89,13 @@ function world(later: number, others: number, moving: boolean, insideHole = fals
   // 積の覚えを試すときは、外接矩形が正の面積で交わるが実際には穴の中の面を置く。
   const near = insideHole ? leafTile('near', 1.25, 1.25, 0.5, 0.5) : leafTile('near', 5, 0, 5, 5);
   const still = [near, ...Array.from({ length: others }, (_, i) => leafTile(`o${String(i)}`, -170 + i * 6, -40, 5, 5))];
-  return {
-    histories: [
+  return project([
       hotHistory(later, moving),
       ...still.map(({ feature, vertices }) => ({
         featureId: feature.id,
         series: { entries: [createAnchorEntry(anchorOf(`a-${String(feature.id)}`, [feature], vertices), T, null)] },
       })),
-    ],
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+    ]);
 }
 
 /** 1000 年に左下の角を動かして確定し、そのあいだの仕事の数を返す。 */

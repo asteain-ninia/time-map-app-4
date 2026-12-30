@@ -13,12 +13,10 @@ import { createVertexStore } from '../../domain/vertex';
 import type { DomainProject } from '../../domain/persistence/index';
 import {
   CAL,
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
   pointFeature,
   squareLeaf,
   singleAnchorHistory,
+  projectOf,
 } from '../../domain/persistence/fixtures';
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
@@ -72,15 +70,10 @@ const DISPLAY: DisplayControlInput = {
 function project(): DomainProject {
   const pt = pointFeature('pt-1', '首都', 50, 30);
   const leaf = squareLeaf('leaf-1', 'A国', 0, 0, 10);
-  return {
-    histories: [
-      singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0),
-      singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 100),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0),
+    singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 100),
+  ]);
 }
 
 afterEach(() => {
@@ -103,12 +96,7 @@ describe('buildCommittedFeatures', () => {
 
   it('名前が内部 id と同じ地物は、地図に内部 id を出さない', () => {
     const pt = pointFeature('pt-1', 'pt-1', 50, 30);
-    const root: DomainProject = {
-      histories: [singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0)],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0)]);
     expect(buildCommittedFeatures(root, timePointYear(0), null, DISPLAY)[0]?.label).toBe('');
   });
 
@@ -151,12 +139,7 @@ describe('buildCommittedFeatures', () => {
       featureId: asFeatureId('agg-1'),
       series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], CAL),
     };
-    const root = {
-      histories: [history],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root = projectOf([history]);
 
     const features = buildCommittedFeatures(root, timePointYear(0), null, DISPLAY);
 
@@ -183,12 +166,7 @@ describe('buildCommittedFeatures', () => {
       ...leaf.feature,
       color: createColorInfo(true, '#abcdef', '#fedcba', '#012345', 0.7, 1),
     } as Feature;
-    const root: DomainProject = {
-      histories: [singleAnchorHistory('leaf-t', [translucent], createVertexStore(leaf.vertices), 0)],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([singleAnchorHistory('leaf-t', [translucent], createVertexStore(leaf.vertices), 0)]);
     const features = buildCommittedFeatures(root, timePointYear(0), null, DISPLAY);
     const area = features.find((f) => f.id === 'leaf-t');
     expect(area?.kind).toBe('area');
@@ -212,14 +190,9 @@ describe('buildCommittedFeatures', () => {
       createColorInfo(true, '#abcdef', '#fedcba', '#012345'),
       [va.id, vb.id],
     );
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory('seam-line', [lf], createVertexStore([va, vb]), 0),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([
+      singleAnchorHistory('seam-line', [lf], createVertexStore([va, vb]), 0),
+    ]);
     const features = buildCommittedFeatures(root, timePointYear(10), null, DISPLAY);
     const line = features.find((f) => f.id === 'seam-line');
     expect(line?.kind).toBe('line');
@@ -244,14 +217,9 @@ describe('buildCommittedFeatures', () => {
       createColorInfo(true, '#abcdef', '#fedcba', '#012345'),
       [v.id],
     );
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory('solo-line', [lf], createVertexStore([v]), 0),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([
+      singleAnchorHistory('solo-line', [lf], createVertexStore([v]), 0),
+    ]);
     const features = buildCommittedFeatures(root, timePointYear(10), null, DISPLAY);
     // The 1-vertex line contributes NO drawable: not as a line, and not as anything.
     expect(features.find((f) => f.id === 'solo-line')).toBeUndefined();
@@ -268,14 +236,9 @@ describe('buildCommittedFeatures', () => {
       createColorInfo(true, '#abcdef', '#fedcba', '#012345'),
       [va.id, vb.id],
     );
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory('two-line', [lf], createVertexStore([va, vb]), 0),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([
+      singleAnchorHistory('two-line', [lf], createVertexStore([va, vb]), 0),
+    ]);
     const features = buildCommittedFeatures(root, timePointYear(10), null, DISPLAY);
     const line = features.find((f) => f.id === 'two-line');
     expect(line?.kind).toBe('line');
@@ -304,7 +267,7 @@ describe('buildCommittedFeatures', () => {
         featureId: asFeatureId('agg-1'),
         series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], CAL),
       };
-      return { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
+      return projectOf([history]);
     }
     const depth = (n: number): DisplayControlInput => ({
       globalDepth: n,
@@ -368,14 +331,9 @@ describe('buildCommittedFeatures', () => {
           createVertexStore([...la.vertices, ...lb.vertices]),
         ),
       );
-      return {
-        histories: [
-          { featureId: agg, series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], CAL) },
-        ],
-        settings: DEFAULT_SETTINGS,
-        baseMap: DEFAULT_BASEMAP,
-        uiSettings: DEFAULT_UI_SETTINGS,
-      };
+      return projectOf([
+        { featureId: agg, series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], CAL) },
+      ]);
     }
     const drawnAs = (id: string, selected: FeatureId | null, filter = DEFAULT_FILTER_STATE) =>
       buildCommittedFeatures(twoLevel(), timePointYear(0), selected, DISPLAY, filter).filter((f) => f.id === id);
@@ -447,17 +405,12 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
         createVertexStore([...sen.vertices, ...sud.vertices]),
       ),
     );
-    return {
-      histories: [
-        {
-          featureId: asFeatureId('fc'),
-          series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], CAL),
-        },
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    return projectOf([
+      {
+        featureId: asFeatureId('fc'),
+        series: normalizeSeries([createAnchorEntry(anchor, timePointYear(0), null)], CAL),
+      },
+    ]);
   }
 
   const atDepth = (globalDepth: number): DisplayControlInput => ({

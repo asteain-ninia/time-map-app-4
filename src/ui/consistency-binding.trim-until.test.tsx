@@ -47,11 +47,11 @@ import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { applyResolutionAt } from './consistency-resolution';
+import { project } from './fixtures-project';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from './property/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -103,17 +103,6 @@ const history = (owner: string, entries: readonly EntrySpec[]): FeatureHistory =
       ),
     ),
   },
-});
-const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
-  histories,
-  settings: {
-    calendarId: 'gregorian',
-    gridSpacingDeg: 10,
-    snapDistancePx: 50,
-    autoColorDefault: true,
-  },
-  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  uiSettings: DEFAULT_UI_SETTINGS,
 });
 const access = (root: DomainRoot) => {
   let n = 0;

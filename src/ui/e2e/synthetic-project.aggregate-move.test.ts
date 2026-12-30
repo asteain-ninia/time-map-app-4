@@ -7,38 +7,24 @@
 import { describe, expect, it } from 'vitest';
 
 import { asFeatureId } from '../../domain/ids';
-import { checkConsistency, type DomainProject } from '../../domain/persistence/index';
+import { checkConsistency } from '../../domain/persistence/index';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { AGGREGATE_MOVE_BLOCK, aggregateMoveAt, aggregateMoveBlock } from '../map/aggregate-move';
 import { buildSyntheticAggregateMoveProject, SYNTHETIC_MOVE_IDS as IDS } from './synthetic-project';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { project } from '../fixtures-project';
 
 const calendar = getCalendar('gregorian');
 
-function base(): DomainProject {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
 function planAt(year: number, aggregate: string) {
-  const live = aggregateMoveAt(buildSyntheticAggregateMoveProject(base()), timePointYear(year), asFeatureId(aggregate));
+  const live = aggregateMoveAt(buildSyntheticAggregateMoveProject(project([])), timePointYear(year), asFeatureId(aggregate));
   if (live === undefined) throw new Error(`${aggregate} が ${String(year)} 年に居ない`);
   return live.plan;
 }
 
 describe('集約地物を動かす E2E の合成データ', () => {
   it('読み込みの検査を通る', () => {
-    expect(checkConsistency(buildSyntheticAggregateMoveProject(base()), calendar).inconsistencies).toEqual([]);
+    expect(checkConsistency(buildSyntheticAggregateMoveProject(project([])), calendar).inconsistencies).toEqual([]);
   });
 
   it('連邦を 1000 年に引く: 州 3 件が動き、隣の国と共有する 2 個・西の国と共有する 1 個は動かない', () => {

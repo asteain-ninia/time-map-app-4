@@ -8,29 +8,15 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { timePointYear } from '../../domain/time/time-point';
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
 import { CommandRegistry } from '../shell/commands';
 import { createSessionStore } from '../state/store';
 
 import { JumpPalette } from './JumpPalette';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 function renderPalette() {
   const store = createSessionStore<DomainRoot>({
-    initialDomain: emptyProject(),
+    initialDomain: project([]),
     initial: { currentTime: timePointYear(1000) },
   });
   const onClose = vi.fn();

@@ -51,11 +51,11 @@ import { createVertex, createVertexStore, type Vertex } from '../../domain/verte
 
 import { createLiveMergeBinding } from '../consistency-binding';
 import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
+import { project } from '../fixtures-project';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -74,15 +74,6 @@ function hist(id: string, records: readonly Rec[]): FeatureHistory {
         createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, features, vertices), Y(start), end === null ? null : Y(end)),
       ),
     },
-  };
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

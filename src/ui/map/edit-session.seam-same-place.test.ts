@@ -8,7 +8,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { RELEASE_OUTCOME } from '../../domain/editing';
 import { createLeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { EMPTY_SELECTION, vertexHit } from '../../domain/selection';
@@ -35,15 +35,10 @@ function loaded(border: number, east: number): DomainProject {
       createVertexStore(vs),
       0,
     );
-  return {
-    histories: [
-      one('W', [v('w0', border - 10, 0), a, b, v('w1', border - 10, 10)]),
-      one('E', [a, v('e0', east, 0), v('e1', east, 10), b]),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    one('W', [v('w0', border - 10, 0), a, b, v('w1', border - 10, 10)]),
+    one('E', [a, v('e0', east, 0), v('e1', east, 10), b]),
+  ]);
 }
 
 /** `year` 年に W の頂点 b を、同じ端の少し外れた所で押して (`toLon`, `toLat`) で離す（App と同じ配線。画素 = 度）。 */

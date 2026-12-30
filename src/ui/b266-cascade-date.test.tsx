@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { createLeafFeature, type Feature } from '../domain/feature';
 import { checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, projectOf } from '../domain/persistence/fixtures';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
 import { mountApp } from './fixtures-app-bench';
@@ -38,17 +38,13 @@ it.each(['mixed-year', 'mixed-day', 'ordinary-day'] as const)('B266 actual End H
   const direct = createLeafFeature(d.feature.id, d.feature.attributes, d.feature.color, d.feature.shape, {
     parentId: id, directDomain: true,
   });
-  const world: DomainProject = {
-    histories: [
-      mixed ? own('F', [[at(1000), name(aggregate('F'), '地物 F'), []], [at(2000), name(target.feature, '地物 F'), target.vertices]])
-        : own('F', [[at(1000), name(target.feature, '地物 F'), target.vertices]]),
-      mixed ? own('D', [[at(1000), name(direct, '地物 D'), d.vertices], [at(2000), name(aggregate('D'), '地物 D'), []], [at(2500), name(aggregate('D'), '地物 D'), []]])
-        : own('D', [[at(1000), name(aggregate('D'), '地物 D'), []], [at(2500), name(aggregate('D'), '地物 D'), []]]),
-      own('C', [[at(2500), c.feature, c.vertices]]),
-    ],
-    settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  const world: DomainProject = projectOf([
+    mixed ? own('F', [[at(1000), name(aggregate('F'), '地物 F'), []], [at(2000), name(target.feature, '地物 F'), target.vertices]])
+      : own('F', [[at(1000), name(target.feature, '地物 F'), target.vertices]]),
+    mixed ? own('D', [[at(1000), name(direct, '地物 D'), d.vertices], [at(2000), name(aggregate('D'), '地物 D'), []], [at(2500), name(aggregate('D'), '地物 D'), []]])
+      : own('D', [[at(1000), name(aggregate('D'), '地物 D'), []], [at(2500), name(aggregate('D'), '地物 D'), []]]),
+    own('C', [[at(2500), c.feature, c.vertices]]),
+  ]);
   expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
   const app = await mountApp(latestStore, world);
   expect(app.has('repair-dialog')).toBe(false);
@@ -101,18 +97,14 @@ it('B266: 一緒に終わる集約地物が、末端地物として再び現れ�
   const y = timePointYear;
   const dName = '地物 D';
   const dAgg = name(aggregate('D'), dName);
-  const world: DomainProject = {
-    histories: [
-      own('F', [[y(1000), f.feature, f.vertices], [y(2000), fTop.feature, fTop.vertices], [y(2100), f.feature, f.vertices]]),
-      own('D', [
-        [y(1000), dAgg, []], [y(2000), name(dLeaf.feature, dName), dLeaf.vertices],
-        [y(2100), dAgg, []], [y(2500), name(aggregate('D'), dName), []],
-      ]),
-      own('C', [[y(2500), c.feature, c.vertices]]),
-    ],
-    settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  const world: DomainProject = projectOf([
+    own('F', [[y(1000), f.feature, f.vertices], [y(2000), fTop.feature, fTop.vertices], [y(2100), f.feature, f.vertices]]),
+    own('D', [
+      [y(1000), dAgg, []], [y(2000), name(dLeaf.feature, dName), dLeaf.vertices],
+      [y(2100), dAgg, []], [y(2500), name(aggregate('D'), dName), []],
+    ]),
+    own('C', [[y(2500), c.feature, c.vertices]]),
+  ]);
   expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
   const app = await mountApp(latestStore, world);
   await app.moveTo(1500);
@@ -165,23 +157,19 @@ it.each((['last-as-aggregate', 'last-as-direct-domain', 'empty-record-in-gap'] a
       [y(3000), name(asDirect('F'), dName), d.vertices], [y(4000), dAggregate, []],
       ...(returns ? [[y(5000), name(asDirect('G'), dName), d.vertices] as const] : []),
     ]);
-    const world: DomainProject = {
-      histories: [
-        own('F', [
-          [y(1000), f.feature, f.vertices], [y(2000), fTop.feature, fTop.vertices],
-          [y(3000), aggregate('F'), []], [y(4000), f.feature, f.vertices],
-          ...(returns ? [[y(5000), fTop.feature, fTop.vertices] as const] : []),
-        ]),
-        // D が直轄領として地図に戻る 3000 年は、F に州もある。
-        ...(withState ? [{ featureId: fid('S'), series: { entries: [{
-          anchor: anchorOf('a-S', [state.feature], state.vertices), start: y(3000), end: y(4000),
-        }] } }] : []),
-        { ...dSeries, series: { entries: dSeries.series.entries.map((entry, i) => i === 0 ? { ...entry, end: y(2000) } : entry) } },
-        ...(returns ? [own('G', [[y(5000), aggregate('G'), []]]), own('H', [[y(5000), h.feature, h.vertices]])] : []),
-      ],
-      settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const world: DomainProject = projectOf([
+      own('F', [
+        [y(1000), f.feature, f.vertices], [y(2000), fTop.feature, fTop.vertices],
+        [y(3000), aggregate('F'), []], [y(4000), f.feature, f.vertices],
+        ...(returns ? [[y(5000), fTop.feature, fTop.vertices] as const] : []),
+      ]),
+      // D が直轄領として地図に戻る 3000 年は、F に州もある。
+      ...(withState ? [{ featureId: fid('S'), series: { entries: [{
+        anchor: anchorOf('a-S', [state.feature], state.vertices), start: y(3000), end: y(4000),
+      }] } }] : []),
+      { ...dSeries, series: { entries: dSeries.series.entries.map((entry, i) => i === 0 ? { ...entry, end: y(2000) } : entry) } },
+      ...(returns ? [own('G', [[y(5000), aggregate('G'), []]]), own('H', [[y(5000), h.feature, h.vertices]])] : []),
+    ]);
     expect(checkConsistency(world, CAL).inconsistencies).toEqual([]);
     const app = await mountApp(latestStore, world);
     expect(app.has('repair-dialog')).toBe(false);

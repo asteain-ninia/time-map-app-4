@@ -29,24 +29,10 @@ import {
   buildRepairRows,
   setRepairChoice,
 } from './repair-flow';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { project as projectOf } from '../fixtures-project';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
-
-function emptyProject(): DomainProject {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 function squareLeaf(
   id: string,
@@ -83,7 +69,7 @@ function add(root: DomainProject, f: { feature: LeafFeature; vertices: Vertex[] 
 
 /** L = [0,10]² with a child C = [3,6]² inside → a leaf-with-children at load. */
 function leafWithChildProject(): DomainProject {
-  let root = emptyProject();
+  let root = projectOf([]);
   root = add(root, squareLeaf('L', 0, 0, 10, 'L'), timePointYear(0));
   root = add(root, squareLeaf('C', 3, 3, 3, 'C', 'L'), timePointYear(0));
   return root;

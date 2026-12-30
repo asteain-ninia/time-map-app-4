@@ -16,7 +16,7 @@ import {
   type FeatureHistory,
   type RepairOptionId,
 } from '../../domain/persistence/index';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { projectOf } from '../../domain/persistence/fixtures';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
@@ -46,13 +46,6 @@ function history(owner: string, spans: readonly Span[]): FeatureHistory {
     },
   };
 }
-
-const projectOf = (histories: readonly FeatureHistory[]): DomainProject => ({
-  histories,
-  settings: DEFAULT_SETTINGS,
-  baseMap: DEFAULT_BASEMAP,
-  uiSettings: DEFAULT_UI_SETTINGS,
-});
 
 const c = leafTile('C', 0, 0, 10, 10, 'P');
 const p = leafTile('P', 80, 0, 10, 10);

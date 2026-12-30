@@ -31,13 +31,13 @@ import type { Vertex } from '../domain/vertex';
 import { createLiveAffiliationBinding } from './consistency-binding';
 import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
 import { featuresAt, verticesAt } from './live-lookup';
 import {
   buildChangeStartIntent,
   buildDeleteAnchorIntent,
   type AnchorIntervalEditIntent,
 } from './property/index';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -74,20 +74,15 @@ function base(): DomainRoot {
   const e = leafTile('E', 20, 0, 10, 10, 'P', [b]);
   const c = leafTile('C', 40, 0, 10, 10, 'Q');
   const d = leafTile('D', 50, 0, 10, 10, 'Q', [c]);
-  return {
-    histories: [
-      hist('P', 1000, [aggregate('P')], []),
-      hist('Q', 1000, [aggregate('Q')], []),
-      hist('A', 1000, [a.feature], a.vertices),
-      hist('B', 1000, [b.feature], b.vertices),
-      hist('E', 1000, [e.feature], e.vertices),
-      hist('C', 1000, [c.feature], c.vertices),
-      hist('D', 1000, [d.feature], d.vertices),
-    ],
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return project([
+    hist('P', 1000, [aggregate('P')], []),
+    hist('Q', 1000, [aggregate('Q')], []),
+    hist('A', 1000, [a.feature], a.vertices),
+    hist('B', 1000, [b.feature], b.vertices),
+    hist('E', 1000, [e.feature], e.vertices),
+    hist('C', 1000, [c.feature], c.vertices),
+    hist('D', 1000, [d.feature], d.vertices),
+  ]);
 }
 
 /** 画面と同じ道で、`year` に `targetId` を `parentId` の下へ所属変更する。 */

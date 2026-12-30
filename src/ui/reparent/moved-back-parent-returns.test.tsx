@@ -31,23 +31,14 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
 import { featuresAt } from '../live-lookup';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from '../property/index';
 
 import { commitMove } from './fixtures-commit-move';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
-
-function project(histories: DomainProject['histories']): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** 連合 U ＞ 国 P（省 a・b）と、最上位の国 Q（省 c）。どれも 1000 年から。 */
 function unionAndRival(): DomainProject {

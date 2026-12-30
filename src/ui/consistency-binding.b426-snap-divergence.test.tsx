@@ -22,9 +22,9 @@ import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
 import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
 import { editRejectionMessage } from './ring-hierarchy-gate';
 import { UI_COMMAND_LABEL } from './shell/command-result';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -58,15 +58,7 @@ function world(): DomainRoot {
       ],
     },
   });
-  return { ...emptyRoot(), histories: [history(P), history(R)] };
-}
-function emptyRoot(): DomainRoot {
-  return {
-    histories: [],
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return project([history(P), history(R)]);
 }
 function bindingFor(root: DomainRoot) {
   let n = 0;
@@ -177,19 +169,16 @@ describe('B426: 年の逆の順の吸着で生まれる共有頂点の食い違�
       },
     });
     const sharing = line('R', [['p', 10, 10], ['r', 40, 10], ['r1', 40, 0]]);
-    const root: DomainRoot = {
-      ...emptyRoot(),
-      histories: [
-        history(P, [
-          { year: 0, vertices: P.vertices },
-          {
-            year: 2500,
-            vertices: [createVertex(asVertexId('p0'), { lon: 0, lat: 0 }), createVertex(asVertexId('p'), { lon: 12, lat: 12 })],
-          },
-        ]),
-        history(sharing, [{ year: 0, vertices: sharing.vertices }]),
-      ],
-    };
+    const root: DomainRoot = project([
+      history(P, [
+        { year: 0, vertices: P.vertices },
+        {
+          year: 2500,
+          vertices: [createVertex(asVertexId('p0'), { lon: 0, lat: 0 }), createVertex(asVertexId('p'), { lon: 12, lat: 12 })],
+        },
+      ]),
+      history(sharing, [{ year: 0, vertices: sharing.vertices }]),
+    ]);
     expect(divergences(root)).toEqual(['vertex:p@2500']);
     const after = moveAt(root, 'R', 3000, [createVertex(asVertexId('r1'), { lon: 41, lat: 0 })]);
     expect(divergences(after)).toContain('vertex:p@2500');
@@ -217,20 +206,17 @@ describe('B426: 年の逆の順の吸着で生まれる共有頂点の食い違�
       },
     });
     const sharing = line('R', [['p', 10, 10], ['r', 40, 10], ['r1', 40, 0]]);
-    const root: DomainRoot = {
-      ...emptyRoot(),
-      histories: [
-        history(P, [
-          { year: 0, vertices: P.vertices },
-          {
-            year: 2500,
-            vertices: [createVertex(asVertexId('p0'), { lon: 0, lat: 0 }), createVertex(asVertexId('p'), { lon: 12, lat: 12 })],
-          },
-          { year: 2600, vertices: P.vertices },
-        ]),
-        history(sharing, [{ year: 0, vertices: sharing.vertices }]),
-      ],
-    };
+    const root: DomainRoot = project([
+      history(P, [
+        { year: 0, vertices: P.vertices },
+        {
+          year: 2500,
+          vertices: [createVertex(asVertexId('p0'), { lon: 0, lat: 0 }), createVertex(asVertexId('p'), { lon: 12, lat: 12 })],
+        },
+        { year: 2600, vertices: P.vertices },
+      ]),
+      history(sharing, [{ year: 0, vertices: sharing.vertices }]),
+    ]);
     expect(divergences(root)).toEqual(['vertex:p@2500']);
     const after = moveAt(root, 'P', 2000, [createVertex(asVertexId('p'), { lon: 11, lat: 11 })]);
     // もとからの食い違い（2500 年）は残るが、戻った 2600 年に新しい食い違いはできない。

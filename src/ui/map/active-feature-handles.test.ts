@@ -11,14 +11,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createCoordinate } from '../../domain/coordinate';
 import type { DomainProject } from '../../domain/persistence/index';
-import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  pointFeature,
-  squareLeaf,
-  singleAnchorHistory,
-} from '../../domain/persistence/fixtures';
+import { pointFeature, squareLeaf, singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import { createLeafFeature, createLineFeature } from '../../domain/feature';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -62,14 +55,9 @@ const DISPLAY: DisplayControlInput = {
 /** A project with one square leaf (4 vertices) effective from year 0. */
 function leafProject() {
   const leaf = squareLeaf('leaf-1', 'A国', 0, 0, 10);
-  const root: DomainProject = {
-    histories: [
-      singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  const root: DomainProject = projectOf([
+    singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0),
+  ]);
   return { root, leaf };
 }
 
@@ -299,14 +287,9 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
 
   it('previews a point feature drag at the cursor', () => {
     const pt = pointFeature('pt-1', '首都', 50, 30);
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([
+      singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0),
+    ]);
     const session = updateDrag(
       beginDrag(
         {
@@ -365,14 +348,9 @@ function sharedCornerProject(): DomainProject {
     createShape([rRing]),
   );
   const store = createVertexStore([...lVerts, ...rVerts]);
-  return {
-    histories: [
-      singleAnchorHistory('grp', [leafL, leafR], store, 0),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory('grp', [leafL, leafR], store, 0),
+  ]);
 }
 
 /** The largest adjacent-lon gap magnitude along a polyline's points (no implicit
@@ -989,14 +967,9 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
 
   it('点情報のオーナーには点線を出さない (輪郭が無い — リングだけが状態を語る)', () => {
     const pt = pointFeature('pt-1', '首都', 50, 30);
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([
+      singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0),
+    ]);
     const prims = handlesOf(root, null, {
       selection: { selectedVertexIds: new Set([pt.vertex.id]), ownerFeatureId: asFeatureId('pt-1') },
     });
@@ -1106,11 +1079,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレ�
       createShape([createTerritoryRing(asRingId('leaf-a-r'), [aBl.id, svBot.id, svTop.id, aTl.id])]));
     const b = createLeafFeature(asFeatureId('leaf-b'), createBasicAttributes('B国', 0, 100), color,
       createShape([createTerritoryRing(asRingId('leaf-b-r'), [svBot.id, bBr.id, bTr.id, svTop.id])]));
-    const root: DomainProject = {
-      histories: [singleAnchorHistory('leaf-a', [a, b], createVertexStore([aBl, aTl, svBot, svTop, bBr, bTr]), 0)],
-      settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([singleAnchorHistory('leaf-a', [a, b], createVertexStore([aBl, aTl, svBot, svTop, bBr, bTr]), 0)]);
     const session = updateDrag(
       beginDrag({
         tool: EDIT_TOOL.EdgeAdd, featureId: asFeatureId('leaf-a'), ringId: asRingId('leaf-a-r'),

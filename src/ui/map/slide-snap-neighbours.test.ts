@@ -16,13 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
 import type { DomainProject } from '../../domain/persistence/index';
-import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  squareLeaf,
-  singleAnchorHistory,
-} from '../../domain/persistence/fixtures';
+import { squareLeaf, singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createBasicAttributes } from '../../domain/attributes';
 import { createPointFeature } from '../../domain/feature';
@@ -40,19 +34,14 @@ import { createNeighboursQuery } from './slide-snap-neighbours';
 function twoLeafProject(): { root: DomainProject } {
   const a = squareLeaf('leaf-a', 'A国', 0, 0, 10);
   const b = squareLeaf('leaf-b', 'B国', 12, 0, 10);
-  const root: DomainProject = {
-    histories: [
-      singleAnchorHistory(
-        'leaf-a',
-        [a.feature, b.feature],
-        createVertexStore([...a.vertices, ...b.vertices]),
-        0,
-      ),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  const root: DomainProject = projectOf([
+    singleAnchorHistory(
+      'leaf-a',
+      [a.feature, b.feature],
+      createVertexStore([...a.vertices, ...b.vertices]),
+      0,
+    ),
+  ]);
   return { root };
 }
 
@@ -125,19 +114,14 @@ describe('createNeighboursQuery (HB3-20 slide/snap inputs)', () => {
     // ±360° query probe must include it (review-confirmed HIGH defect, 単一真実源 R3).
     const a = squareLeaf('leaf-a', 'A国', 0, 0, 10);
     const b = squareLeaf('leaf-b', 'B国', -179, 0, 5);
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory(
-          'leaf-a',
-          [a.feature, b.feature],
-          createVertexStore([...a.vertices, ...b.vertices]),
-          0,
-        ),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([
+      singleAnchorHistory(
+        'leaf-a',
+        [a.feature, b.feature],
+        createVertexStore([...a.vertices, ...b.vertices]),
+        0,
+      ),
+    ]);
     const query = createNeighboursQuery({
       getRoot: () => root,
       getTime: () => timePointYear(0),
@@ -157,19 +141,14 @@ describe('createNeighboursQuery (HB3-20 slide/snap inputs)', () => {
     // 頂点上へドラッグして離しても共有にならない。
     const a = squareLeaf('leaf-a', 'A国', 0, 0, 10);
     const b = squareLeaf('leaf-b', 'B国', -179, 0, 5);
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory(
-          'leaf-a',
-          [a.feature, b.feature],
-          createVertexStore([...a.vertices, ...b.vertices]),
-          0,
-        ),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([
+      singleAnchorHistory(
+        'leaf-a',
+        [a.feature, b.feature],
+        createVertexStore([...a.vertices, ...b.vertices]),
+        0,
+      ),
+    ]);
     const query = createNeighboursQuery({
       getRoot: () => root,
       getTime: () => timePointYear(0),
@@ -196,22 +175,17 @@ describe('createNeighboursQuery (HB3-20 slide/snap inputs)', () => {
       a.feature.color,
       asVertexId('pt-city-v'),
     );
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory(
-          'leaf-a',
-          [a.feature, city],
-          createVertexStore([
-            ...a.vertices,
-            createVertex(asVertexId('pt-city-v'), { lon: 10.5, lat: 0 }),
-          ]),
-          0,
-        ),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([
+      singleAnchorHistory(
+        'leaf-a',
+        [a.feature, city],
+        createVertexStore([
+          ...a.vertices,
+          createVertex(asVertexId('pt-city-v'), { lon: 10.5, lat: 0 }),
+        ]),
+        0,
+      ),
+    ]);
     const query = createNeighboursQuery({
       getRoot: () => root,
       getTime: () => timePointYear(0),

@@ -73,7 +73,7 @@ import { existenceIndexOf } from '../../domain/hierarchy/existence';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { createEditProposal } from '../../domain/consistency/types';
 import { applyEditProposal } from '../../domain/editing/apply-proposal';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { projectOf } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { featuresAt } from '../live-lookup';
 import { resolveGoverningSeries } from '../time/governing-series';
@@ -1667,15 +1667,10 @@ describe('下位領域の右の欄は、下位領域の歴史の錨を出す（�
         timePointYear(year),
         null,
       );
-    return {
-      histories: [
-        { featureId: fParent, series: { entries: [parentAt(0, 'デーレ共和国'), parentAt(2000, 'デーレ連邦')] } },
-        { featureId: fChild, series: { entries: [childAt(0, 'アアウェン州'), childAt(1200, '北アアウェン州')] } },
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    return projectOf([
+      { featureId: fParent, series: { entries: [parentAt(0, 'デーレ共和国'), parentAt(2000, 'デーレ連邦')] } },
+      { featureId: fChild, series: { entries: [childAt(0, 'アアウェン州'), childAt(1200, '北アアウェン州')] } },
+    ]);
   }
 
   /** ホスト（`SidebarContent`）と同じく、根から自分の系列を引く口。 */

@@ -30,7 +30,7 @@ import {
   detectRecordsOutsideOwnSeries,
   repairOptionsFor,
 } from '../../domain/persistence/index';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, pointFeature } from '../../domain/persistence/fixtures';
+import { CAL, pointFeature, projectOf } from '../../domain/persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
@@ -184,7 +184,7 @@ function entry(seed: number, start: number, end: number | null = null): AnchorEn
 /** 系列 1 本だけの世界で、`year` 年に終わりを打つ錨を引く。 */
 function targetOf(series: AnchorSeries, year: number): ReturnType<typeof endHereTargetOf> {
   const history: FeatureHistory = { featureId: fid('own'), series };
-  const root: DomainProject = { histories: [history], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
+  const root: DomainProject = projectOf([history]);
   return endHereTargetOf(root, fid('own'), timePointYear(year), greg);
 }
 
@@ -229,17 +229,12 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
 
   it('どの年からも無くなった地物は、その年にはもう存在しないと言う（空の系列は読み込みの検査が止める）', () => {
     const empty: AnchorSeries = { entries: [] };
-    const none: DomainProject = { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
+    const none: DomainProject = projectOf([]);
     expect(endHereTargetOf(none, fid('own'), timePointYear(170), greg)).toEqual({
       kind: 'refused',
       message: goneAt(170),
     });
-    const project: DomainProject = {
-      histories: [{ featureId: fid('own'), series: empty }],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const project: DomainProject = projectOf([{ featureId: fid('own'), series: empty }]);
     expect(checkConsistency(project, CAL).inconsistencies.map((inc) => inc.detail)).toContain('INV-5');
   });
 
@@ -282,23 +277,18 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
   it('並んでいない系列は、読み込みの検査が時間の矛盾として止め、直し方は並べ直すことだけ（届く入力は無い）', () => {
     const pt = pointFeature('eh-pt', '都市', 10, 10);
     const snap = createAnchorSnapshot([pt.feature], createVertexStore([pt.vertex]));
-    const project = {
-      histories: [
-        {
-          featureId: asFeatureId('eh-pt'),
-          series: {
-            entries: [
-              createAnchorEntry(createAnchor(asAnchorId('eh-a1'), snap), timePointYear(100), null),
-              createAnchorEntry(createAnchor(asAnchorId('eh-a2'), snap), timePointYear(0), null),
-              createAnchorEntry(createAnchor(asAnchorId('eh-a3'), snap), timePointYear(200), null),
-            ],
-          },
+    const project = projectOf([
+      {
+        featureId: asFeatureId('eh-pt'),
+        series: {
+          entries: [
+            createAnchorEntry(createAnchor(asAnchorId('eh-a1'), snap), timePointYear(100), null),
+            createAnchorEntry(createAnchor(asAnchorId('eh-a2'), snap), timePointYear(0), null),
+            createAnchorEntry(createAnchor(asAnchorId('eh-a3'), snap), timePointYear(200), null),
+          ],
         },
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+      },
+    ]);
     const conflicts = checkConsistency(project, CAL).inconsistencies.filter(
       (inc) => inc.kind === INCONSISTENCY.TimeConflict,
     );
@@ -321,36 +311,30 @@ describe('endHereTargetOf は resolveAt と同じ錨を選ぶ（教訓 §5.44）
 function nestedFile(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'P');
   const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
-  return {
-    histories: [
-      {
-        featureId: fid('P'),
-        series: {
-          entries: [
-            {
-              anchor: anchorOf('anchor-P-1000', [aggregate('P'), a.feature, b.feature], [
-                ...a.vertices,
-                ...b.vertices,
-              ]),
-              start: timePointYear(1000),
-              end: null,
-            },
-          ],
-        },
+  return projectOf([
+    {
+      featureId: fid('P'),
+      series: {
+        entries: [
+          {
+            anchor: anchorOf('anchor-P-1000', [aggregate('P'), a.feature, b.feature], [
+              ...a.vertices,
+              ...b.vertices,
+            ]),
+            start: timePointYear(1000),
+            end: null,
+          },
+        ],
       },
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+    },
+  ]);
 }
 
 /** a の自分の系列は `ownSpans`。P の錨が [150, 200) に a を下位領域として載せる（開く前のファイルの中身）。 */
 function lodgedFile(ownSpans: ReadonlyArray<readonly [number, number | null]>): DomainProject {
   const top = leafTile('a', 0, 0, 10, 10);
   const child = leafTile('a', 0, 0, 10, 10, 'P', [top]);
-  return {
-    histories: [
+  return projectOf([
       {
         featureId: fid('a'),
         series: {
@@ -373,11 +357,7 @@ function lodgedFile(ownSpans: ReadonlyArray<readonly [number, number | null]>): 
           ],
         },
       },
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+    ]);
 }
 
 /** 開く流れと同じく、地物ごとの歴史の錨へ揃える。 */

@@ -10,7 +10,7 @@ import { EDIT_TOOL, beginDrag, updateDrag, type DragSession } from '../../domain
 import { confirmRelease, EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/edit-flow';
 import { hasLongEdge } from '../../domain/geo/long-edge';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -30,15 +30,10 @@ describe('目盛り上の吸着先へ複数の頂点を引く', () => {
   function root(): DomainProject {
     const f = createLeafFeature(asFeatureId('F'), ATTRS, COLOR, ring('F-r', ['p', 'c', 'f2']));
     const n = createLeafFeature(asFeatureId('N'), ATTRS, COLOR, ring('N-r', ['t', 'n1', 'n2']));
-    return {
-      histories: [
-        singleAnchorHistory('F', [f], createVertexStore([v('p', 0, 0), v('c', 1, 1), v('f2', -1, 1)])),
-        singleAnchorHistory('N', [n], createVertexStore([v('t', 1.0000001, 0), v('n1', 2, -1), v('n2', 1, -1)])),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    return projectOf([
+      singleAnchorHistory('F', [f], createVertexStore([v('p', 0, 0), v('c', 1, 1), v('f2', -1, 1)])),
+      singleAnchorHistory('N', [n], createVertexStore([v('t', 1.0000001, 0), v('n1', 2, -1), v('n2', 1, -1)])),
+    ]);
   }
 
   function snapped(): DragSession {
@@ -83,22 +78,17 @@ describe('確定の前の長い辺の検査は、記録に入る体で見る（�
     const a = v('A', -0.0000001, 0);
     const b = v('B', 0, 1);
     const c = v('C', -0.0000001, 2);
-    return {
-      histories: [
-        {
-          featureId: country.id,
-          series: {
-            entries: [
-              createAnchorEntry(createAnchor(asAnchorId('a-国'), { features: inside, vertices: createVertexStore([a, b, c]) }), T),
-            ],
-          },
+    return projectOf([
+      {
+        featureId: country.id,
+        series: {
+          entries: [
+            createAnchorEntry(createAnchor(asAnchorId('a-国'), { features: inside, vertices: createVertexStore([a, b, c]) }), T),
+          ],
         },
-        singleAnchorHistory('N', [n], createVertexStore([a, c, v('n1', -1, 1)])),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+      },
+      singleAnchorHistory('N', [n], createVertexStore([a, c, v('n1', -1, 1)])),
+    ]);
   }
 
   it('B だけを東へ 179.9999999 度動かす: 関門の判断と、記録に入る輪の長い辺が一致する', () => {
@@ -150,13 +140,10 @@ describe('確定の前の長い辺の検査は、記録に入る体で見る（�
 it('B987: 周回をずらした吸着先の計算途中の端数を、伴う頂点の保存に持ち込まない', () => {
   const f = createLeafFeature(asFeatureId('F'), ATTRS, COLOR, ring('F-r', ['p', 'c', 'f2']));
   const n = createLeafFeature(asFeatureId('N'), ATTRS, COLOR, ring('N-r', ['t', 'n1', 'n2']));
-  const r: DomainProject = {
-    histories: [
-      singleAnchorHistory('F', [f], createVertexStore([v('p', -100, 0), v('c', -99.9, 1), v('f2', -101, 1)])),
-      singleAnchorHistory('N', [n], createVertexStore([v('t', -99.017753, 0), v('n1', -98, -1), v('n2', -99, -1)])),
-    ],
-    settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  const r: DomainProject = projectOf([
+    singleAnchorHistory('F', [f], createVertexStore([v('p', -100, 0), v('c', -99.9, 1), v('f2', -101, 1)])),
+    singleAnchorHistory('N', [n], createVertexStore([v('t', -99.017753, 0), v('n1', -98, -1), v('n2', -99, -1)])),
+  ]);
   const session = updateDrag(beginDrag({
     tool: EDIT_TOOL.VertexMove, featureId: asFeatureId('F'), vertexId: asVertexId('p'),
     companionVertexIds: new Set([asVertexId('c')]),

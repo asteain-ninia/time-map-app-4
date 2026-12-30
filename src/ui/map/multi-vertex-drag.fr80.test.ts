@@ -45,13 +45,7 @@ import { createVertex, createVertexStore, getVertex } from '../../domain/vertex'
 import { createLeafFeature } from '../../domain/feature';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
-import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  singleAnchorHistory,
-  squareLeaf,
-} from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, squareLeaf, projectOf } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { timePointYear } from '../../domain/time/time-point';
 import type { ScreenPoint } from '../../render';
@@ -75,12 +69,7 @@ const NO_NEIGHBOURS: SlideSnapNeighbours = { edges: [], candidates: [], snapCand
 /** A single square leaf 地物 (0,0)-(10,10) as the whole project. */
 function squareProject(): DomainProject {
   const a = squareLeaf('leaf-a', 'A国', 0, 0, 10);
-  return {
-    histories: [singleAnchorHistory('leaf-a', [a.feature], createVertexStore(a.vertices), 0)],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([singleAnchorHistory('leaf-a', [a.feature], createVertexStore(a.vertices), 0)]);
 }
 
 /** The U22 selection with `ids` selected under leaf-a. */
@@ -451,19 +440,14 @@ function sharedEdgeProject(): DomainProject {
     COLOR,
     createShape([createTerritoryRing(asRingId('leaf-b-r'), [svBot.id, bBr.id, bTr.id, svTop.id])]),
   );
-  return {
-    histories: [
-      singleAnchorHistory(
-        'leaf-a',
-        [a, b],
-        createVertexStore([aBl, aTl, svBot, svTop, bBr, bTr]),
-        0,
-      ),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory(
+      'leaf-a',
+      [a, b],
+      createVertexStore([aBl, aTl, svBot, svTop, bBr, bTr]),
+      0,
+    ),
+  ]);
 }
 
 function neighboursFor(root: DomainProject, session: DragSession, target: { lon: number; lat: number }) {
@@ -579,12 +563,7 @@ function holedProject(): DomainProject {
       createHoleRing(HOLE_RING, [H_BL, H_BR, H_TR, H_TL], OUTER_RING),
     ]),
   );
-  return {
-    histories: [singleAnchorHistory('holed', [feature], createVertexStore(vs), 0)],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([singleAnchorHistory('holed', [feature], createVertexStore(vs), 0)]);
 }
 
 /** 穴頂点 H_BL を主頂点に、外周頂点 O_BL を随伴させた同時移動セッション。 */

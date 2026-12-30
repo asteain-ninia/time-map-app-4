@@ -20,7 +20,7 @@ import { asAnchorId, asRingId, asVertexId, type FeatureId } from '../../domain/i
 import { propertyInherit } from '../../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
 import { neverExistingRecords } from '../../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, projectOf } from '../../domain/persistence/fixtures';
 import { checkConsistency, manifestToProject, PARSE_OUTCOME, parseManifest, projectsEqual, serialize, type DomainProject } from '../../domain/persistence/index';
 import { collectRawIds, effectiveStateAt } from '../../domain/promotion/materialize-over-time';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
@@ -49,12 +49,7 @@ function grid(): DomainProject {
   for (const [i, id] of [...'ABCDEF'].entries()) {
     tiles.push(leafTile(id, (i % 3) * 10, i < 3 ? 10 : 0, 10, 10, undefined, tiles));
   }
-  return {
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    histories: tiles.map((t) => history(String(t.feature.id), [{ year: 0, features: [t.feature], vertices: t.vertices }])),
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf(tiles.map((t) => history(String(t.feature.id), [{ year: 0, features: [t.feature], vertices: t.vertices }])));
 }
 
 function ports() {

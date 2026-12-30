@@ -15,15 +15,15 @@ import {
   type Feature,
 } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
-import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
+import type { FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 
 import { addCommitStatusText, addParentNotSettledNote } from './add-settle-note';
+import { project } from './fixtures-project';
 import { APP_STRINGS, SENTENCE_END } from './shell/strings';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -58,20 +58,6 @@ function entry(owner: string, year: number, features: readonly Feature[], vertic
     Y(year),
     end === undefined ? null : Y(end),
   );
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
 }
 
 const parentLeaf = box('P', 0, 40, 0, 40);

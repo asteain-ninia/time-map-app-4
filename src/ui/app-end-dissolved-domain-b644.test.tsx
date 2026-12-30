@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import type { Feature } from '../domain/feature';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, projectOf } from '../domain/persistence/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
 import { timePointYear } from '../domain/time/time-point';
@@ -35,20 +35,15 @@ function world(cut: boolean): DomainProject {
     start: timePointYear(year),
     end: end === null ? null : timePointYear(end),
   });
-  return {
-    histories: [
-      { featureId: fid('P'), series: { entries: [
-        rec('P', 1000, withName(aggregate('P'), '国P'), [], 1700), rec('P', 1900, withName(aggregate('P'), '国P'), []),
-      ] } },
-      { featureId: fid('H'), series: { entries: [rec('H', 1000, withName(h.feature, '州H'), h.vertices)] } },
-      { featureId: fid('D'), series: { entries: [
-        rec('D', 1000, direct, d.vertices), ...(cut ? [rec('D', 1850, direct, d.vertices)] : []),
-      ] } },
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    { featureId: fid('P'), series: { entries: [
+      rec('P', 1000, withName(aggregate('P'), '国P'), [], 1700), rec('P', 1900, withName(aggregate('P'), '国P'), []),
+    ] } },
+    { featureId: fid('H'), series: { entries: [rec('H', 1000, withName(h.feature, '州H'), h.vertices)] } },
+    { featureId: fid('D'), series: { entries: [
+      rec('D', 1000, direct, d.vertices), ...(cut ? [rec('D', 1850, direct, d.vertices)] : []),
+    ] } },
+  ]);
 }
 
 async function open(cut: boolean): Promise<AppBench> {

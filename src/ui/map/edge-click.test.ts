@@ -5,13 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { beginDrag, EDIT_TOOL } from '../../domain/editing/drag-session';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
-import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  singleAnchorHistory,
-  squareLeaf,
-} from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, squareLeaf, projectOf } from '../../domain/persistence/fixtures';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
 import type { DisplayControlInput } from '../../render/display-pipeline';
@@ -28,12 +22,7 @@ afterEach(() => clearDisplayResolutionCache());
 
 function project(ox: number): DomainProject {
   const leaf = squareLeaf('A', 'A国', ox, 0, 10);
-  return {
-    histories: [singleAnchorHistory('A', [leaf.feature], createVertexStore(leaf.vertices), 0)],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([singleAnchorHistory('A', [leaf.feature], createVertexStore(leaf.vertices), 0)]);
 }
 
 function edgeSession(start: string, end: string) {

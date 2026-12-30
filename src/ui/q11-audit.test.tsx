@@ -31,6 +31,7 @@ import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { serialize, manifestToProject, projectsEqual, parseManifest, PARSE_OUTCOME, checkConsistency } from '../domain/persistence/index';
 import { type DomainRoot } from './consistency-context';
 import { createLiveShapeEditBinding, createVertexDeleteBinding, createLiveKnifeBinding } from './consistency-binding';
+import { project } from './fixtures-project';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { createLiveExistenceResolver } from './live-existence';
 import { buildUnsharePlan, runUnshare } from './live-unshare';
@@ -43,19 +44,12 @@ import { TOOL_ID } from './shell/tools';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { splitOnScreen } from '../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const cal = getCalendar('gregorian');
 const color = createColorInfo(true, '#101010', '#202020', '#303030');
 const y = timePointYear;
 const f = asFeatureId;
 const v = asVertexId;
-const empty = (): DomainRoot => ({
-  histories: [],
-  settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  uiSettings: DEFAULT_UI_SETTINGS,
-});
 type Point = readonly [number, number];
 function add(root: DomainRoot, name: string, points: readonly Point[], ids = points.map((_, i) => name + String(i))) {
   const vertices = points.map(([lon, lat], i) => createVertex(v(ids[i]!), { lon, lat }));
@@ -95,7 +89,7 @@ function reload(root: DomainRoot) {
 
 describe('B463〜B465の原因と対照', () => {
   it('B464: 吸着元・吸着先の所有者別に、同じ操作の取り消しを比較する', () => {
-    const base = add(add(empty(), 'A', [[0, 0], [4, 0], [0, 4]]), 'B', [[6, 0], [10, 0], [10, 4]]);
+    const base = add(add(project([]), 'A', [[0, 0], [4, 0], [0, 4]]), 'B', [[6, 0], [10, 0], [10, 4]]);
     const proposal = snapProposal(base, 'A', 1000, 'A1', 'B0');
     const result = binding(base).startProcess(proposal);
     expect(result.status).toBe(PROCESS_STATUS.Committed);
@@ -126,7 +120,7 @@ describe('B463〜B465の原因と対照', () => {
   });
 
   it('B464: 同じ先への複数の付け替えは持ち主の引用だけで一意に戻す', () => {
-    const before = add(add(add(empty(), 'A', [[0, 0], [4, 0], [0, 4]]),
+    const before = add(add(add(project([]), 'A', [[0, 0], [4, 0], [0, 4]]),
       'B', [[6, 0], [10, 0], [10, 4]]), 'C', [[12, 0], [14, 0], [14, 4]]);
     // 複数の元を持つ結果を組み立て、履歴・ストアの境界を通す。
     const afterA = applyEditProposal(before, snapProposal(before,'A',1000,'A1','B0'),cal);
@@ -147,7 +141,7 @@ describe('B463〜B465の原因と対照', () => {
   });
 
   it('B465: 共有解除の実プランで番号だけ変わった頂点を両方向で年替えする', () => {
-    const root = add(add(empty(), 'A', [[0, 0], [4, 0], [0, 4]]), 'B', [[4, 0], [8, 0], [8, 4]], ['A1', 'B1', 'B2']);
+    const root = add(add(project([]), 'A', [[0, 0], [4, 0], [0, 4]]), 'B', [[4, 0], [8, 0], [8, 4]], ['A1', 'B1', 'B2']);
     const intent = { ownerFeatureId: f('A'), vertexIds: new Set([v('A1')]) };
     const plan = buildUnsharePlan({
       getRoot: () => root, getTime: () => y(1000), idState: createIdGeneratorState(),
@@ -182,7 +176,7 @@ describe('B463〜B465の原因と対照', () => {
   });
 
   it('B465: 共有解除で作った錨の開始年を動かした後も選択の対応を持ち主に限る', () => {
-    const base=add(add(empty(),'A',[[0,0],[4,0],[0,4]]),
+    const base=add(add(project([]),'A',[[0,0],[4,0],[0,4]]),
       'B',[[4,0],[8,0],[8,4]],['A1','B1','B2']);
     let root=base;
     const result=runUnshare({ownerFeatureId:f('A'),vertexIds:new Set([v('A1')])},{
@@ -211,7 +205,7 @@ describe('B463〜B465の原因と対照', () => {
   });
 
   it('B464: 元の持ち主に複数の番号があれば別の角を決め打ちしない', () => {
-    const before = add(empty(), 'A', [[0,0],[4,0],[4,4],[0,4]]);
+    const before = add(project([]), 'A', [[0,0],[4,0],[4,4],[0,4]]);
     const old = featureByIdAt(before,y(1000),f('A')) as LeafFeature;
     const after = applyEditProposal(before,createEditProposal(f('A'),y(1000),{
       feature:withLeafShape(old,createShape([withRingVertexIds(old.shape.rings[0]!,[v('A0'),v('new'),v('A3')])])),
@@ -232,7 +226,7 @@ describe('B463〜B465の原因と対照', () => {
   });
 
   it('B465: 同じ元番号を別々に共有解除しても、所有者・年・保存後を混同しない', () => {
-    const base = add(add(add(empty(),'A',[[0,0],[4,0],[0,4]]),
+    const base = add(add(add(project([]),'A',[[0,0],[4,0],[0,4]]),
       'B',[[4,0],[8,0],[8,4]],['A1','B1','B2']),
       'C',[[4,0],[6,-4],[2,-4]],['A1','C1','C2']);
     let root = base;
@@ -266,7 +260,7 @@ describe('B463〜B465の原因と対照', () => {
   });
 
   it('B465: 共有解除の年にその角を動かしても隣の面へ吸着し直さない', () => {
-    const base=add(add(empty(),'A',[[0,0],[4,0],[0,4]]),
+    const base=add(add(project([]),'A',[[0,0],[4,0],[0,4]]),
       'B',[[4,0],[8,0],[8,4]],['A1','B1','B2']);
     let root=base;
     const result=runUnshare({ownerFeatureId:f('A'),vertexIds:new Set([v('A1')])},{
@@ -296,7 +290,7 @@ describe('B463〜B465の原因と対照', () => {
   });
 
   it('B465: 後ろの錨が元番号を引く面を分けた時の選択の追従を観測する', () => {
-    let root = add(empty(),'A',[[0,0],[10,0],[10,10],[0,10]]);
+    let root = add(project([]),'A',[[0,0],[10,0],[10,10],[0,10]]);
     const original = featureByIdAt(root,y(2000),f('A'))!;
     root = applyEditProposal(root,createEditProposal(f('A'),y(2000),{
       feature:withAttributes(original,createBasicAttributes('改名',0,9999)),vertices:[],
@@ -324,7 +318,7 @@ describe('B463〜B465の原因と対照', () => {
   });
 
   it('B465: 共有辺を持つ面を古い年で分割した場合の反証（番号が過去も揃う）', () => {
-    let root = add(add(empty(),'A',[[0,0],[10,0],[10,10],[0,10]]),
+    let root = add(add(project([]),'A',[[0,0],[10,0],[10,10],[0,10]]),
       'B',[[10,0],[20,0],[20,10],[10,10]],['A1','B1','B2','A2']);
     for (const owner of ['A','B']) {
       root = applyEditProposal(root,createEditProposal(f(owner),y(2000),{
@@ -390,7 +384,7 @@ describe('B463〜B465の原因と対照', () => {
   });
 
   it('B463: 3回の吸着と優先選択8通りの観測', () => {
-    const root = add(add(add(empty(), 'T01', [[-20,10],[-10,10],[-10,20],[-20,20]]),
+    const root = add(add(add(project([]), 'T01', [[-20,10],[-10,10],[-10,20],[-20,20]]),
       'T11', [[-10,10],[0,10],[0,20],[-10,20]], ['T011','T111','T112','T012']),
       'D', [[4,0],[12,0],[12,8],[4,8]]);
     const steps = [['D',2500,'D0','T012'], ['T01',3000,'T013','T112'], ['T11',1500,'T112','D3']] as const;
@@ -432,7 +426,7 @@ describe('同じ年の大きな面の繰り返し移動（純粋確定経路の�
         return [Math.round(10 * Math.cos(angle) * 1e7) / 1e7,
           Math.round(10 * Math.sin(angle) * 1e7) / 1e7] as const;
       });
-      const original = add(empty(), 'P', points);
+      const original = add(project([]), 'P', points);
       const samples: number[][] = [];
       for (let trial = 0; trial < 4; trial++) {
         let root = original;
@@ -463,7 +457,7 @@ describe('同じ年の大きな面の繰り返し移動（純粋確定経路の�
 
 describe('輪の編集を実際の整合維持の束ねで検証', () => {
   it('穴・穴内の飛び地・外の飛び地を追加して順に削除、年・保存・undo/redoを検査する', () => {
-    let root = add(empty(), 'A', [[0,0],[20,0],[20,20],[0,20]]);
+    let root = add(project([]), 'A', [[0,0],[20,0],[20,20],[0,20]]);
     let history = createHistory(root);
     let n = 0;
     const ids = { nextVertexId: () => v('ring-v-' + String(++n)), nextRingId: () => asRingId('ring-r-' + String(++n)) };
@@ -544,7 +538,7 @@ describe('輪の編集を実際の整合維持の束ねで検証', () => {
 
 describe('動かしてから同年の吸着を行った角の古い年での分割', () => {
   it('新しい片が後の吸着に付いて行き、隣の角と番号を共有する', () => {
-    let root = add(add(empty(), 'A', [[0,0],[10,0],[10,10],[0,10]]),
+    let root = add(add(project([]), 'A', [[0,0],[10,0],[10,10],[0,10]]),
       'B', [[-5,15],[-9,15],[-8,20]]);
     root = applyEditProposal(root, createEditProposal(f('A'), y(2000), {
       feature: featureByIdAt(root,y(2000),f('A'))!,

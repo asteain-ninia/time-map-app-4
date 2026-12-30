@@ -14,34 +14,20 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { createLiveEditBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
 import { featureByIdAt } from '../live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from '../shell/command-result';
 import { RESULT_STRINGS } from '../shell/command-result-strings';
 import { createUndoFrameLabels, soleTouchedFeatureName } from '../state/undo-frame-label';
 
 import { propertySaveResultText } from './save-result';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** 0 年に錨を 1 本だけ持つ面 1 つの根。 */
 function oneLeafAtYearZero(): DomainRoot {
   const leaf = leafTile('f', 0, 0, 10, 10);
-  return applyAddProposal(emptyProject(), {
+  return applyAddProposal(project([]), {
     featureId: leaf.feature.id,
     anchorTime: timePointYear(0),
     snapshot: { feature: leaf.feature, vertices: leaf.vertices, sharedCandidateIds: new Map() },
@@ -109,14 +95,11 @@ describe('右の欄の保存の結果の文（B172）', () => {
       featureId: fid(id),
       series: { entries: [{ anchor: anchorOf(`anchor-${id}`, features, vertices), start: timePointYear(0), end: null }] },
     });
-    const before: DomainRoot = {
-      ...emptyProject(),
-      histories: [
-        own('agg', [aggregate('agg')], []),
-        own('a', [a.feature], a.vertices),
-        own('b', [b.feature], b.vertices),
-      ],
-    };
+    const before: DomainRoot = project([
+      own('agg', [aggregate('agg')], []),
+      own('a', [a.feature], a.vertices),
+      own('b', [b.feature], b.vertices),
+    ]);
     const at = timePointYear(1200);
     const { command, after } = save(before, fid('a'), at, UI_COMMAND_LABEL.EditName, rename('あたらしい州'));
     // 増えたのは下位領域の歴史の錨だけ。

@@ -7,8 +7,8 @@ import { createCoordinate } from '../../domain/coordinate';
 import { createLeafFeature } from '../../domain/feature';
 import type { GeoMultiPolygon } from '../../domain/geometry/index';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
-import { INCONSISTENCY, type DomainProject, type FeatureHistory, type Inconsistency } from '../../domain/persistence/index';
+import { CAL, projectOf } from '../../domain/persistence/fixtures';
+import { INCONSISTENCY, type FeatureHistory, type Inconsistency } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
@@ -66,9 +66,6 @@ function history(id: string, parts: readonly { coords: Coords; range: readonly [
   });
   return { featureId: asFeatureId(id), series: { entries } };
 }
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
-}
 const overlap1000to1200: Inconsistency = {
   kind: INCONSISTENCY.TerminalExclusion,
   featureIds: [asFeatureId('A'), asFeatureId('B')],
@@ -79,7 +76,7 @@ const overlap1000to1200: Inconsistency = {
 it('共通部分を計算できない年でも、削る側が元のままなら重なりが残ったとして断る', () => {
   // Aは1000年と1100年で形が変わり、どちらもBと重なる。1000年の削りでBの辺の途中に
   // 頂点が増えると、1100年のAとBの共通部分が計算できなくなり、1100年は削られないままになる。
-  const root = project([
+  const root = projectOf([
     history('A', [{ coords: ADJUSTED, range: [1000, 1100] }, { coords: ADJUSTED_LATER, range: [1100, 1200] }]),
     history('B', [{ coords: KEPT, range: [1000, 1200] }]),
   ]);
@@ -92,7 +89,7 @@ it('共通部分を計算できない年でも、削る側が元のままなら�
 it('残す側の差分が計算できなくても、丸めの範囲で同じ土地なら通す', () => {
   // Bを残してAを削ると、Bの辺の途中に頂点が増える。その形との差分が計算できない場合でも、
   // 頂点の位置と面積で同じ土地と言えるなら、土地が変わったとして断らない。
-  const root = project([
+  const root = projectOf([
     history('A', [{ coords: ADJUSTED, range: [1000, 1200] }]),
     history('B', [{ coords: KEPT, range: [1000, 1200] }]),
   ]);
@@ -103,7 +100,7 @@ it('残す側の差分が計算できなくても、丸めの範囲で同じ土�
 });
 
 it('削った面情報の輪に、元の輪の id を残す（B682）', () => {
-  const root = project([
+  const root = projectOf([
     history('A', [{ coords: ADJUSTED, range: [1000, 1200] }]),
     history('B', [{ coords: KEPT, range: [1000, 1200] }]),
   ]);

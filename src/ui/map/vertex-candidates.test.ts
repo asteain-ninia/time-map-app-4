@@ -18,13 +18,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { createLeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
-import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  singleAnchorHistory,
-  squareLeaf,
-} from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, squareLeaf, projectOf } from '../../domain/persistence/fixtures';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { EMPTY_HIT, edgeHit, vertexHit } from '../../domain/selection';
 import { timePointYear } from '../../domain/time/time-point';
@@ -73,15 +67,10 @@ function sharedProject(): DomainProject {
     createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1'),
     createShape([createTerritoryRing(asRingId('B-r'), [shared.id, b1.id, b2.id])]),
   );
-  return {
-    histories: [
-      singleAnchorHistory('A', [a.feature], createVertexStore(a.vertices), 0),
-      singleAnchorHistory('B', [b], createVertexStore([shared, b1, b2]), 0),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory('A', [a.feature], createVertexStore(a.vertices), 0),
+    singleAnchorHistory('B', [b], createVertexStore([shared, b1, b2]), 0),
+  ]);
 }
 
 const NAMES: Record<string, string> = { A: 'A国', B: 'B国' };

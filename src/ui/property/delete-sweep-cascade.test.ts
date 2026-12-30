@@ -51,6 +51,7 @@ import {
 } from '../consistency-binding';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import { createDeleteFeatureCommandForRoot } from '../delete-feature-command';
+import { project } from '../fixtures-project';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { reparentCarryNotice } from '../reparent/carry-notice';
 import { REPARENT_STRINGS } from '../reparent/strings';
@@ -60,21 +61,11 @@ import { buildVertexDeletePlan } from '../vertex-delete';
 
 import { buildDeleteAnchorIntent, buildEndHereIntent, endHereTargetOf } from './interval-edit';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 
 // --- 道具 ---------------------------------------------------------------------------
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 function own(
   id: string,

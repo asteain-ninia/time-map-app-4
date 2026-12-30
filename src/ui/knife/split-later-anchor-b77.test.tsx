@@ -18,7 +18,13 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '.
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import {
+  CAL,
+  DEFAULT_BASEMAP,
+  DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
+  projectOf,
+} from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -94,18 +100,13 @@ const LATER: Record<string, readonly [LeafFeature, readonly Vertex[]]> = {
 
 function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, splitYear = 1500, emptyAt?: number) {
   const [later, laterVertices] = LATER[kind]!;
-  const root: DomainRoot = {
-    histories: [
-      history('P', [
-        [1000, leaf('P', 'P', RING), P_VERTICES, firstEnd],
-        ...(emptyAt === undefined ? [] : [[emptyAt, null, []] as const]),
-        [2000, later, laterVertices],
-      ]),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  const root: DomainRoot = projectOf([
+    history('P', [
+      [1000, leaf('P', 'P', RING), P_VERTICES, firstEnd],
+      ...(emptyAt === undefined ? [] : [[emptyAt, null, []] as const]),
+      [2000, later, laterVertices],
+    ]),
+  ]);
   const at = timePointYear(splitYear);
   const target = featuresAt(root, at).find((f) => f.id === asFeatureId('P'));
   if (target?.kind !== FEATURE_KIND.Leaf) throw new Error('P が居ない');
@@ -228,17 +229,12 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
   function splitAt1500KeepingP(laterShapes: readonly (readonly [year: number, west: number, east: number])[]) {
     const later = (west: number, east: number) =>
       [vertex('p0', west, 0), vertex('p1', east, 0), vertex('p2', east, 20), vertex('p3', west, 20)];
-    const root: DomainRoot = {
-      histories: [
-        history('P', [
-          [1000, leaf('P', 'P', RING), P_VERTICES],
-          ...laterShapes.map(([year, west, east]) => [year, leaf('P', 'P', RING), later(west, east)] as const),
-        ]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('P', [
+        [1000, leaf('P', 'P', RING), P_VERTICES],
+        ...laterShapes.map(([year, west, east]) => [year, leaf('P', 'P', RING), later(west, east)] as const),
+      ]),
+    ]);
     const at = timePointYear(1500);
     const target = featuresAt(root, at).find((f) => f.id === asFeatureId('P'));
     if (target?.kind !== FEATURE_KIND.Leaf) throw new Error('P が居ない');
@@ -350,18 +346,13 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
     featuresAt(root, timePointYear(year)).map((f) => String(f.id)).sort();
 
   it('重なりの期間が終わる年からは、元の形で戻る', () => {
-    const root: DomainRoot = {
-      histories: [
-        history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3']), A_VERTICES]]),
-        history('B', [
-          [1000, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES],
-          [2500, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES],
-        ]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3']), A_VERTICES]]),
+      history('B', [
+        [1000, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES],
+        [2500, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES],
+      ]),
+    ]);
     const result = resolve(root, 2000);
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -373,15 +364,10 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   });
 
   it('その年に生まれた面が全域を失うと、持ち主の居ない歴史を残さない', () => {
-    const root: DomainRoot = {
-      histories: [
-        history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3']), A_VERTICES]]),
-        history('B', [[1500, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES]]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3']), A_VERTICES]]),
+      history('B', [[1500, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES]]),
+    ]);
     const result = resolve(root, null);
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -419,16 +405,11 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   it('唯一の州が全域を失うと、どの年にも存在しない国を残さない（範囲3・止める指摘1）', () => {
     const aVertices = [vertex('a0', 0, 0), vertex('a1', 10, 0), vertex('a2', 10, 20), vertex('a3', 0, 20)];
     const nVertices = [vertex('n0', -1, -1), vertex('n1', 11, -1), vertex('n2', 11, 21), vertex('n3', -1, 21)];
-    const root: DomainRoot = {
-      histories: [
-        history('P', [[1000, aggregate('P'), []]]),
-        history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3'], 'P'), aVertices]]),
-        history('N', [[1000, leaf('N', 'N', ['n0', 'n1', 'n2', 'n3']), nVertices]]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('P', [[1000, aggregate('P'), []]]),
+      history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3'], 'P'), aVertices]]),
+      history('N', [[1000, leaf('N', 'N', ['n0', 'n1', 'n2', 'n3']), nVertices]]),
+    ]);
     const result = resolveAt(root, 1000, 'N', 'A');
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -441,16 +422,11 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   it('国が前の年から居る形でも、下位領域の無い錨を残さない（範囲3・止める指摘1）', () => {
     const aVertices = [vertex('a0', 0, 0), vertex('a1', 10, 0), vertex('a2', 10, 20), vertex('a3', 0, 20)];
     const nVertices = [vertex('n0', -1, -1), vertex('n1', 11, -1), vertex('n2', 11, 21), vertex('n3', -1, 21)];
-    const root: DomainRoot = {
-      histories: [
-        history('P', [[1000, aggregate('P'), []]]),
-        history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3'], 'P'), aVertices]]),
-        history('N', [[1500, leaf('N', 'N', ['n0', 'n1', 'n2', 'n3']), nVertices]]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('P', [[1000, aggregate('P'), []]]),
+      history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3'], 'P'), aVertices]]),
+      history('N', [[1500, leaf('N', 'N', ['n0', 'n1', 'n2', 'n3']), nVertices]]),
+    ]);
     const result = resolveAt(root, 1500, 'N', 'A');
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -475,15 +451,10 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
     root.histories.find((h) => String(h.featureId) === id)?.series.entries.map((e) => e.start.year) ?? [];
 
   it('全部覆われた面は、残した側が縮む切れ目から、覆われていない所だけで戻る（B661）', () => {
-    const root: DomainRoot = {
-      histories: [
-        history('A', [[1000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)]]),
-        history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('A', [[1000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)]]),
+      history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
+    ]);
     const result = resolveAt(root, 1500, 'A', 'B', [2000]);
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -497,19 +468,14 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   });
 
   it('次の切れ目でもまだ全部覆われていれば、その次の切れ目まで存在しない（B661）', () => {
-    const root: DomainRoot = {
-      histories: [
-        history('A', [
-          [1000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)],
-          [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 18, 20)],
-          [2500, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)],
-        ]),
-        history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('A', [
+        [1000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)],
+        [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 18, 20)],
+        [2500, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)],
+      ]),
+      history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
+    ]);
     const result = resolveAt(root, 1500, 'A', 'B', [2000, 2500]);
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -524,15 +490,10 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   });
 
   it('前の年から居る面は、覆われる期間だけ存在しない（B661）', () => {
-    const root: DomainRoot = {
-      histories: [
-        history('A', [[1500, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)]]),
-        history('B', [[1000, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('A', [[1500, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)]]),
+      history('B', [[1000, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
+    ]);
     const result = resolveAt(root, 1500, 'A', 'B', [2000]);
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -546,15 +507,10 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   });
 
   it('日付変更線をまたぐ面でも、残した側が縮む切れ目から戻る（B661）', () => {
-    const root: DomainRoot = {
-      histories: [
-        history('A', [[1000, leaf('A', 'A', ringOf('a')), box('a', 170, 0, -170, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 170, 0, -178, 20)]]),
-        history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 175, 5, -175, 15)]]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('A', [[1000, leaf('A', 'A', ringOf('a')), box('a', 170, 0, -170, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 170, 0, -178, 20)]]),
+      history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 175, 5, -175, 15)]]),
+    ]);
     const result = resolveAt(root, 1500, 'A', 'B', [2000]);
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -567,20 +523,15 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   });
 
   it('ただ 1 つの下位領域が覆われる期間だけ上位領域も存在せず、下位領域と一緒に戻る（B661）', () => {
-    const root: DomainRoot = {
-      histories: [
-        history('P', [[1000, aggregate('P'), []]]),
-        history('C', [[1000, leaf('C', 'C', ringOf('c'), 'P'), box('c', 0, 0, 10, 20)]]),
-        history('N', [
-          [1500, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 11, 21)],
-          [1800, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 12, 21)],
-          [2000, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 5, 21)],
-        ]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('P', [[1000, aggregate('P'), []]]),
+      history('C', [[1000, leaf('C', 'C', ringOf('c'), 'P'), box('c', 0, 0, 10, 20)]]),
+      history('N', [
+        [1500, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 11, 21)],
+        [1800, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 12, 21)],
+        [2000, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 5, 21)],
+      ]),
+    ]);
     const result = resolveAt(root, 1500, 'N', 'C', [1800, 2000]);
     expect(result).toBeDefined();
     if (result === undefined) return;

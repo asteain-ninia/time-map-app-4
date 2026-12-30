@@ -10,8 +10,8 @@ import { describe, expect, it } from 'vitest';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { createLeafFeature, FEATURE_KIND } from '../domain/feature';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
-import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
+import { projectOf } from '../domain/persistence/fixtures';
+import type { DomainProject } from '../domain/persistence/serialize';
 import { getCalendar } from '../domain/time/calendar';
 import { normalize } from '../domain/time/normalized';
 import { timePointYear } from '../domain/time/time-point';
@@ -39,17 +39,10 @@ const U = fid('U');
 const N = fid('N');
 const A = fid('A');
 
-const rootOf = (histories: readonly FeatureHistory[]): DomainProject => ({
-  histories,
-  settings: DEFAULT_SETTINGS,
-  baseMap: DEFAULT_BASEMAP,
-  uiSettings: DEFAULT_UI_SETTINGS,
-});
-
 /** 連合 U ＞ 国 N ＞ 州 A（1000 年〜）。`nEnd` があれば国 N だけをその年で終わらせる（U の歴史の錨は切らない）。 */
 function chain(nEnd: number | null): DomainProject {
   const a = leafTile('A', 0, 0, 10, 10, 'N');
-  return rootOf([
+  return projectOf([
     { featureId: U, series: { entries: [{ anchor: anchorOf('u-1000', [aggregate('U')], []), start: y(1000), end: null }] } },
     {
       featureId: N,
@@ -104,7 +97,7 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
   it('右の欄: どの年にも存在しない地物には、「存在する年へ移ると」と言わず、どの年にも存在しないと言う', () => {
     const base = chain(1500);
     const E = fid('E');
-    const root = rootOf([
+    const root = projectOf([
       ...base.histories,
       { featureId: E, series: { entries: [{ anchor: anchorOf('e-1000', [aggregate('E')], []), start: y(1000), end: null }] } },
     ]);
@@ -176,14 +169,14 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
     // U の歴史の錨を 1000 年と 1700 年の 2 本にする（1700 年の錨の年に、U は存在しない）。
     const base = chain(1500);
     const u1700 = { anchor: anchorOf('u-1700', [aggregate('U')], []), start: y(1700), end: null };
-    const root = rootOf(
+    const root = projectOf(
       base.histories.map((h) => (h.featureId === U ? { featureId: U, series: { entries: [...h.series.entries, u1700] } } : h)),
     );
     expect(endAtAnchorRefusal(root, U, u1700, calendar)).toBe('absent');
     // 最初の錨（現れたばかり）は、何も残らない。
     expect(endAtAnchorRefusal(root, U, root.histories[0]!.series.entries[0]!, calendar)).toBe('endNotAfterStart');
     // 下位領域が続く記録の 1700 年の錨は、その錨を削除して 1 つ古い錨を終わらせるので断らない。
-    const whole = rootOf(
+    const whole = projectOf(
       chain(null).histories.map((h) => (h.featureId === U ? { featureId: U, series: { entries: [...h.series.entries, u1700] } } : h)),
     );
     expect(endAtAnchorRefusal(whole, U, u1700, calendar)).toBeNull();
@@ -192,7 +185,7 @@ describe('切っていない記録でも、画面の読み手は地図と同じ�
   it('選んでいる印: どの年にも存在しない地物は、歴史の錨があっても「どこかの年に存在する」と答えない', () => {
     // 下位領域を一度も持たない集約地物 E と、1000〜1500 年だけ存在する U。
     const base = chain(1500);
-    const root = rootOf([
+    const root = projectOf([
       ...base.histories,
       { featureId: fid('E'), series: { entries: [{ anchor: anchorOf('e-1000', [aggregate('E')], []), start: y(1000), end: null }] } },
     ]);
@@ -222,7 +215,7 @@ describe('形が成り立たなくなって消える地物が再び現れる年�
   function world(bStarts: readonly number[], bEnd: number | null, thenLeaf = false): DomainProject {
     const plain = leafTile('B', 0, 0, 10, 10);
     const a = leafTile('A', 20, 0, 10, 10, 'B');
-    return rootOf([
+    return projectOf([
       {
         featureId: fid('B'),
         series: {
@@ -268,7 +261,7 @@ describe('形が成り立たなくなって消える地物が再び現れる年�
 describe('形を無くした年の記録（地物の載っていない歴史の錨）でも、読み手は地図と同じ年を答える', () => {
   const a = leafTile('a', 0, 0, 10, 10);
   const shapeless = { anchor: anchorOf('a-250', [], []), start: y(250), end: null };
-  const root = rootOf([
+  const root = projectOf([
     { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('a-0', [a.feature], a.vertices), start: y(0), end: null }, shapeless] } },
   ]);
 
@@ -326,7 +319,7 @@ describe('歴史の錨を削除する前の確認は、削除の前から存在�
 
   it('下位領域が 1500 年に終わった連合 U の 1700 年の錨: 終了年の無い 1 つ前の記録を「終わっている」と言わない', () => {
     const a = leafTile('A', 0, 0, 10, 10, 'N');
-    const root = rootOf([
+    const root = projectOf([
       { featureId: U, series: { entries: [anchorAt('u', 1000, [aggregate('U')]), anchorAt('u', 1700, [aggregate('U')])] } },
       { featureId: N, series: { entries: [anchorAt('n', 1000, [aggregate('N', 'U')])] } },
       { featureId: A, series: { entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: y(1000), end: y(1500) }] } },
@@ -344,7 +337,7 @@ describe('歴史の錨を削除する前の確認は、削除の前から存在�
       directDomain: true,
     });
     const dAt = (year: number) => ({ anchor: anchorOf(`d-${String(year)}`, [d], tile.vertices), start: y(year), end: null });
-    const root = rootOf([
+    const root = projectOf([
       {
         featureId: fid('B'),
         series: {
@@ -362,7 +355,7 @@ describe('歴史の錨を削除する前の確認は、削除の前から存在�
 
   it('下位領域が 1200 年からの集約地物 P の 1100 年の錨（最初の錨ではない）: 「最初の記録なので」と言わない', () => {
     const c = leafTile('C', 0, 0, 10, 10, 'P');
-    const root = rootOf([
+    const root = projectOf([
       { featureId: fid('P'), series: { entries: [anchorAt('p', 1000, [aggregate('P')]), anchorAt('p', 1100, [aggregate('P')])] } },
       { featureId: fid('C'), series: { entries: [{ anchor: anchorOf('c-1200', [c.feature], c.vertices), start: y(1200), end: null }] } },
     ]);
@@ -370,7 +363,7 @@ describe('歴史の錨を削除する前の確認は、削除の前から存在�
   });
 
   it('下位領域を一度も持たない集約地物 E の 500 年の錨: 「どの年にも存在しなくなります」と言わない', () => {
-    const root = rootOf([
+    const root = projectOf([
       { featureId: fid('E'), series: { entries: [anchorAt('e', 0, [aggregate('E')]), anchorAt('e', 500, [aggregate('E')])] } },
     ]);
     expect(deleteLines(root, 'E', 1)).toEqual([PROPERTY_STRINGS.anchorDeleteLineUnchanged('500年', noChildren)]);
@@ -386,7 +379,7 @@ describe('歴史の錨を削除する前の確認は、存在しなくなる理�
     const P = fid('P');
     const c = leafTile('C', 0, 0, 10, 10, 'P');
     const d = leafTile('D', 20, 0, 10, 10, 'P');
-    const root = rootOf([
+    const root = projectOf([
       {
         featureId: P,
         series: {

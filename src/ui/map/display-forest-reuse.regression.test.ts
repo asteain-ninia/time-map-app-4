@@ -10,7 +10,7 @@ import { createAggregateFeature, createLeafFeature, referencedVertexIds, type Fe
 import * as forestModule from '../../domain/hierarchy/forest';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { manifestToProject, parseManifest, PARSE_OUTCOME, serialize, type DomainProject } from '../../domain/persistence';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { projectOf } from '../../domain/persistence/fixtures';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { getCalendar } from '../../domain/time/calendar';
@@ -34,12 +34,8 @@ const control = (globalDepth = 0): DisplayControlInput => ({
 type Piece = { feature: Feature; vertices: readonly Vertex[] };
 
 function project(pieces: readonly Piece[]): DomainProject {
-  return {
-    histories: pieces.map(({ feature, vertices }) =>
-      history(String(feature.id), [{ year: 1000, features: [feature], vertices }])),
-    settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf(pieces.map(({ feature, vertices }) =>
+    history(String(feature.id), [{ year: 1000, features: [feature], vertices }])));
 }
 
 function leaf(id: string, vertices: readonly Vertex[], parent?: string): Piece {

@@ -21,12 +21,7 @@ import {
 } from '../domain/context-menu/index';
 import { timePointYear } from '../domain/time/time-point';
 import type { DomainProject } from '../domain/persistence/index';
-import {
-  singleAnchorHistory,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  DEFAULT_BASEMAP,
-} from '../domain/persistence/fixtures';
+import { singleAnchorHistory, projectOf } from '../domain/persistence/fixtures';
 
 import { launchMenuItem, type MenuLaunchPorts } from './context-menu-launch';
 import { clearLiveLookupCache } from './live-lookup';
@@ -38,15 +33,10 @@ const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 
 /** A root holding ONE point feature A at TIME (present), or an empty root. */
 function rootWithA(present: boolean): DomainProject {
-  if (!present) return { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
+  if (!present) return projectOf([]);
   const v = createVertex(asVertexId('A-v'), createCoordinate(1, 2));
   const feature = createPointFeature(A, createBasicAttributes('城A', 0, 100), COLOR, v.id);
-  return {
-    histories: [singleAnchorHistory('A', [feature], createVertexStore([v]))],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([singleAnchorHistory('A', [feature], createVertexStore([v]))]);
 }
 
 /** A frozen model whose Feature target is A (leaf), with the full leaf item set. */

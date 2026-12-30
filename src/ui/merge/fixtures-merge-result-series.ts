@@ -27,7 +27,8 @@ import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+
+export { project } from '../fixtures-project';
 
 export const calendar = getCalendar('gregorian');
 
@@ -84,15 +85,6 @@ export function hist(id: string, records: readonly Record1[]): FeatureHistory {
         ),
       ),
     },
-  };
-}
-
-export function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

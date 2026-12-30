@@ -20,12 +20,12 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveShapeEditBinding } from '../consistency-binding';
 import { buildSyntheticAggregateMoveProject, SYNTHETIC_MOVE_IDS as IDS } from '../e2e/synthetic-project';
+import { project as projectOf } from '../fixtures-project';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { APP_STRINGS } from '../shell/strings';
 import { aggregateMoveTrial, directAggregateMoveResult, editCommitNote, resolvedAggregateMoveResult } from './aggregate-move';
 import { applyToEnd } from '../../test-support/apply-to-end';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const T = timePointYear(1000);
@@ -38,8 +38,7 @@ const leaf = (id: string, parent: string, ids: readonly string[]) =>
 const project = (
   entries: ReadonlyArray<{ readonly year: number; readonly features: readonly Feature[] }>,
   extra: readonly Vertex[] = [],
-): DomainProject => ({
-  histories: [
+): DomainProject => projectOf([
     {
       featureId: asFeatureId('G'),
       series: {
@@ -79,16 +78,7 @@ const project = (
         ],
       },
     },
-  ],
-  settings: {
-    calendarId: 'gregorian',
-    gridSpacingDeg: 10,
-    snapDistancePx: 50,
-    autoColorDefault: true,
-  },
-  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  uiSettings: DEFAULT_UI_SETTINGS,
-});
+  ]);
 
 const G = createAggregateFeature(asFeatureId('G'), createBasicAttributes('G', 0, 9999), COLOR);
 const S1 = leaf('州1', 'G', ['a', 'b', 'c']);

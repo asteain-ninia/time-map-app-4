@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { ORIGIN_KIND } from '../domain/feature-origin';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
+import { projectOf } from '../domain/persistence/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
@@ -28,20 +28,15 @@ function world(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);
   const g = leafTile('g', 40, 30, 10, 10);
   const c = leafTile('c', -40, 0, 10, 10, 'p');
-  return {
-    histories: [
-      history('a', [
-        { year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices },
-        { year: 1200, features: [withName(a.feature, 'エー改')], vertices: a.vertices },
-      ]),
-      history('g', [{ year: 1100, end: 1400, features: [withName(g.feature, 'ジー')], vertices: g.vertices }]),
-      history('p', [{ year: 1000, features: [withName(aggregate('p'), 'ピー')], vertices: [] }]),
-      history('c', [{ year: 1000, features: [withName(c.feature, 'シー')], vertices: c.vertices }]),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    history('a', [
+      { year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices },
+      { year: 1200, features: [withName(a.feature, 'エー改')], vertices: a.vertices },
+    ]),
+    history('g', [{ year: 1100, end: 1400, features: [withName(g.feature, 'ジー')], vertices: g.vertices }]),
+    history('p', [{ year: 1000, features: [withName(aggregate('p'), 'ピー')], vertices: [] }]),
+    history('c', [{ year: 1000, features: [withName(c.feature, 'シー')], vertices: c.vertices }]),
+  ]);
 }
 
 /** `selected` を選び、下の年の欄で 1200 年へ移ったところまで進める。 */

@@ -15,6 +15,7 @@ import {
   clearLiveLookupCache,
 } from './live-lookup';
 import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../domain/consistency/index';
 import { history } from '../domain/deletion/fixtures';
@@ -37,23 +38,8 @@ import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { alignMultiPolygon } from '../domain/geo/index';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import type { AddSnapshot } from '../domain/add/index';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** A 2×2 square leaf at the given lon/lat offset. */
 function squareLeaf(
@@ -84,11 +70,8 @@ function squareLeaf(
 it('B361: 同じ id の系列は、開くときの修復と同じく先の系列だけを読む', () => {
   const first = squareLeaf('A', 'first', 0, 0);
   const second = squareLeaf('A', 'second', 10, 0);
-  const root = {
-    ...emptyProject(),
-    histories: [history('A', [{ year: 1000, end: 1500, features: [first.feature], vertices: first.vertices }]),
-      history('A', [{ year: 1000, features: [second.feature], vertices: second.vertices }])],
-  };
+  const root = project([history('A', [{ year: 1000, end: 1500, features: [first.feature], vertices: first.vertices }]),
+    history('A', [{ year: 1000, features: [second.feature], vertices: second.vertices }])]);
   const calendar = getCalendar('gregorian');
   const duplicate = checkConsistency(root, calendar).inconsistencies.find((i) => i.kind === INCONSISTENCY.DuplicateOwnerHistory);
   if (duplicate === undefined) throw new Error('同じ id の系列を検出しなかった');
@@ -183,7 +166,7 @@ function withLeaf(
 describe('live-lookup', () => {
   it('featuresAt / verticesAt resolve the committed feature at the anchor time', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withLeaf(emptyProject(), a, 1000);
+    const root = withLeaf(project([]), a, 1000);
 
     const features = featuresAt(root, timePointYear(1000));
     expect(features.map((f) => f.id)).toContain(a.feature.id);
@@ -197,7 +180,7 @@ describe('live-lookup', () => {
 
   it('featureByIdAt finds the feature by id, undefined when absent', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withLeaf(emptyProject(), a, 1000);
+    const root = withLeaf(project([]), a, 1000);
     expect(featureByIdAt(root, timePointYear(1000), a.feature.id)?.id).toBe(a.feature.id);
     expect(featureByIdAt(root, timePointYear(1000), asFeatureId('nope'))).toBeUndefined();
     expect(featureByIdAt(root, timePointYear(500), a.feature.id)).toBeUndefined();
@@ -206,7 +189,7 @@ describe('live-lookup', () => {
   it('leafAtPoint hits the leaf containing a world point and misses outside', () => {
     const a = squareLeaf('f-a', 'va', 0, 0); // covers [0,2]×[0,2]
     const b = squareLeaf('f-b', 'vb', 10, 10); // covers [10,12]×[10,12]
-    let root = withLeaf(emptyProject(), a, 1000);
+    let root = withLeaf(project([]), a, 1000);
     root = withLeaf(root, b, 1000);
 
     // A point strictly inside A → A.
@@ -224,7 +207,7 @@ describe('live-lookup', () => {
     // replica too; a click that lands on that replica (lon ≈ −179.5) must still hit
     // the leaf, matching what the user sees (Codex antimeridian true-positive).
     const a = squareLeaf('f-wrap', 'vw', 179, 0); // covers [179,181]×[0,2]
-    const root = withLeaf(emptyProject(), a, 1000);
+    const root = withLeaf(project([]), a, 1000);
 
     // Canonical frame hit.
     expect(leafAtPoint(root, timePointYear(1000), { lon: 180, lat: 1 })).toBe(a.feature.id);
@@ -241,7 +224,7 @@ describe('live-lookup', () => {
     // 探索するのは ±1 周分だけなので、折り返さないと 2 周目から先で **画面に見えている地物を照会が
     // 見つけられなくなる**（FR-29 が黙って断らなくなり、ナイフも対象を取得できない）。
     const a = squareLeaf('f-turns', 'vt', 0, 0); // [0,2]×[0,2]
-    const root = withLeaf(emptyProject(), a, 1000);
+    const root = withLeaf(project([]), a, 1000);
     const at = (lon: number) => leafAtPoint(root, timePointYear(1000), { lon, lat: 1 });
     expect(at(1)).toBe(a.feature.id); // 0 周
     expect(at(1 + 360)).toBe(a.feature.id); // 1 周
@@ -273,7 +256,7 @@ describe('live-lookup', () => {
       color,
       createShape([ring]),
     );
-    const root = withLeaf(emptyProject(), { feature, vertices }, 1000);
+    const root = withLeaf(project([]), { feature, vertices }, 1000);
     const at = (lon: number, lat: number) => leafAtPoint(root, timePointYear(1000), { lon, lat });
     // 三角形の内側（連続で見ると 180.0 付近）。押した周回がどちら側でも同じ答えになる。
     expect(at(180, 0.4)).toBe(feature.id);
@@ -306,7 +289,7 @@ describe('live-lookup', () => {
       createBasicAttributes('agg', 0, 0),
       color,
     );
-    let root = withLeaf(emptyProject(), { feature: childA, vertices: a.vertices }, 1000);
+    let root = withLeaf(project([]), { feature: childA, vertices: a.vertices }, 1000);
     root = withLeaf(root, { feature: childB, vertices: b.vertices }, 1000);
     // Add the (shapeless) aggregate parent to the SAME anchor's snapshot so the children
     // genuinely have a present parent.
@@ -331,7 +314,7 @@ describe('live-lookup', () => {
 
   it('leafShapeAt returns the resolved multipolygon of the leaf, undefined when absent', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withLeaf(emptyProject(), a, 1000);
+    const root = withLeaf(project([]), a, 1000);
     const shape = leafShapeAt(root, timePointYear(1000), a.feature.id);
     expect(shape).toBeDefined();
     expect(shape!.length).toBeGreaterThan(0);
@@ -349,7 +332,7 @@ describe('live-lookup', () => {
   // alignment so all three tools' emphasis matches the confirmed geometry.
   it('leafShapeAt continuous-aligns a seam-crossing leaf (no全幅帯; matches display path)', () => {
     const seam = seamSquareLeaf('f-seam', 'vs');
-    const root = withLeaf(emptyProject(), seam, 1000);
+    const root = withLeaf(project([]), seam, 1000);
 
     const shape = leafShapeAt(root, timePointYear(1000), seam.feature.id);
     expect(shape).toBeDefined();
@@ -378,7 +361,7 @@ describe('live-lookup', () => {
 
   it('leafShapeAt leaves a non-seam (single-branch) leaf unchanged (align = identity)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0); // [0,2]×[0,2], all lons in [-180,180)
-    const root = withLeaf(emptyProject(), a, 1000);
+    const root = withLeaf(project([]), a, 1000);
 
     const shape = leafShapeAt(root, timePointYear(1000), a.feature.id);
     expect(shape).toBeDefined();
@@ -411,7 +394,7 @@ describe('live-lookup (root, time) memo — Fix A perf', () => {
 
   it('returns the SAME featuresAt / verticesAt instance for a repeated (root, time)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withLeaf(emptyProject(), a, 1000);
+    const root = withLeaf(project([]), a, 1000);
 
     const f1 = featuresAt(root, timePointYear(1000));
     const f2 = featuresAt(root, timePointYear(1000));
@@ -426,7 +409,7 @@ describe('live-lookup (root, time) memo — Fix A perf', () => {
 
   it('HITS on a value-equal but distinct TimePoint object (key by value, not identity)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withLeaf(emptyProject(), a, 1000);
+    const root = withLeaf(project([]), a, 1000);
 
     const t1 = timePointYear(1000);
     const t2 = timePointYear(1000); // a fresh object each tick (setCurrentTime allocates)
@@ -438,7 +421,7 @@ describe('live-lookup (root, time) memo — Fix A perf', () => {
   it('REBUILDS (new instance) when the root reference is swapped (an edit)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
     const b = squareLeaf('f-b', 'vb', 10, 10);
-    const root1 = withLeaf(emptyProject(), a, 1000);
+    const root1 = withLeaf(project([]), a, 1000);
     const root2 = withLeaf(root1, b, 1000); // a committed edit swaps a NEW root object
 
     const f1 = featuresAt(root1, timePointYear(1000));
@@ -456,7 +439,7 @@ describe('live-lookup (root, time) memo — Fix A perf', () => {
 
   it('REBUILDS (new instance) when the time value changes', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withLeaf(emptyProject(), a, 1000);
+    const root = withLeaf(project([]), a, 1000);
 
     const f1000 = featuresAt(root, timePointYear(1000));
     const f2000 = featuresAt(root, timePointYear(2000));
@@ -473,7 +456,7 @@ describe('live-lookup (root, time) memo — Fix A perf', () => {
     // The memo keys on the SAME completion, so they HIT the same build — a value match,
     // never a stale one (identical resolution ⇒ identical result).
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withLeaf(emptyProject(), a, 1000);
+    const root = withLeaf(project([]), a, 1000);
 
     const fYear = featuresAt(root, timePointYear(1000));
     const fYearMonth = featuresAt(root, timePointYearMonth(1000, 1));
@@ -485,7 +468,7 @@ describe('live-lookup (root, time) memo — Fix A perf', () => {
   it('memoized result CONTENT equals the un-cached resolution (no behaviour change)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
     const b = squareLeaf('f-b', 'vb', 10, 10);
-    let root = withLeaf(emptyProject(), a, 1000);
+    let root = withLeaf(project([]), a, 1000);
     root = withLeaf(root, b, 1000);
 
     // First (build) and second (hit) calls must be byte-identical in content.

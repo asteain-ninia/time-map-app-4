@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { projectOf } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -21,32 +21,27 @@ const CAL = getCalendar('gregorian');
 function subRegionWithOwnSeries(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
   const b = leafTile('b', 10, 0, 10, 10, 'agg');
-  return {
-    histories: [
-      {
-        featureId: fid('agg'),
-        series: {
-          entries: [
-            { anchor: anchorOf('agg-1000', [aggregate('agg')], []), start: timePointYear(1000), end: timePointYear(2000) },
-            { anchor: anchorOf('agg-2000', [aggregate('agg')], []), start: timePointYear(2000), end: null },
-          ],
-        },
+  return projectOf([
+    {
+      featureId: fid('agg'),
+      series: {
+        entries: [
+          { anchor: anchorOf('agg-1000', [aggregate('agg')], []), start: timePointYear(1000), end: timePointYear(2000) },
+          { anchor: anchorOf('agg-2000', [aggregate('agg')], []), start: timePointYear(2000), end: null },
+        ],
       },
-      {
-        featureId: fid('a'),
-        series: {
-          entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: timePointYear(1000), end: timePointYear(2000) }],
-        },
+    },
+    {
+      featureId: fid('a'),
+      series: {
+        entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: timePointYear(1000), end: timePointYear(2000) }],
       },
-      {
-        featureId: fid('b'),
-        series: { entries: [{ anchor: anchorOf('b-1000', [b.feature], b.vertices), start: timePointYear(1000), end: null }] },
-      },
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+    },
+    {
+      featureId: fid('b'),
+      series: { entries: [{ anchor: anchorOf('b-1000', [b.feature], b.vertices), start: timePointYear(1000), end: null }] },
+    },
+  ]);
 }
 
 describe('詳細のパネルの「続く」は右の欄と同じ文（B183）', () => {
