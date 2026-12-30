@@ -39,6 +39,6 @@ export function committed(result: ProcessResult<DomainProject>): DomainProject {
 
 /** 重なりの解決を待つ結果。待っていなければ投げる。 */
 export function paused(result: ProcessResult<DomainProject>): ConflictsPendingResult<DomainProject> {
-  if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${result.status}`);
+  if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`重なりの確認が出ない: ${result.status}`);
   return result;
 }
