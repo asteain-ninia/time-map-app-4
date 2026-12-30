@@ -164,11 +164,53 @@ describe('国の角が、下位領域の辺の途中に乗る', () => {
     expect(cited(root, 1700, B)).toContain('P1');
   });
 
-  it('1 点で触れるだけの角は、下位領域に入れない', () => {
+  it('1 点で触れる国の角も、下位領域の辺を曲げずに共有する', () => {
     // A は国の外にあり、北西の辺が国の角 (10,0) を 1 点だけ通る。
     const root = addInto(area(P, [[1600, { outer: box(0, 0, 10, 10) }]]), area(A, [[1700, { outer: [[8, -2], [14, -4], [12, 2]] }]], P));
+    expect(cited(root, 1700, A)).toEqual(['A0', 'A1', 'A2', 'P1']);
+    expectShared(root);
+    expect(root.histories.find((h) => h.featureId === A)?.series.entries).toHaveLength(1);
+  });
+
+  it('角と辺が 1 目盛り離れているときは辺を曲げない', () => {
+    const root = addInto(area(P, [[1600, { outer: box(0, 0, 10, 10) }]]),
+      area(A, [[1700, { outer: [[8, -2.0000001], [14, -4], [12, 1.9999999]] }]], P));
     expect(cited(root, 1700, A)).toEqual(['A0', 'A1', 'A2']);
-    expect(checkConsistency(root, CAL).inconsistencies).toEqual([]);
+  });
+
+  it('接点が 1 目盛り離れる年の錨はそのままにし、正確に接する年だけ共有する', () => {
+    const root = addInto(area(P, [[1600, { outer: box(0, 0, 10, 10) }]]), area(A, [
+      [1700, { outer: [[8, -2], [14, -4], [12, 2]] }],
+      [1800, { outer: [[8, -2.0000001], [14, -4], [12, 1.9999999]] }],
+    ], P));
+    expect(cited(root, 1700, A)).toEqual(['A0', 'A1', 'A2', 'P1']);
+    expect(cited(root, 1800, A)).toEqual(['A0', 'A1', 'A2']);
+    expect(root.histories.find((h) => h.featureId === A)?.series.entries).toHaveLength(2);
+  });
+
+  it('別の年に辺が途中で折れて接点から外れても、正確に接する年の共有を保つ', () => {
+    const root = addInto(area(P, [[1600, { outer: box(0, 0, 10, 10) }]]), area(A, [
+      [1700, { outer: [[8, -2], [14, -4], [12, 2]] }],
+      [1800, { outer: [[8, -2], [14, -4], [12, 2], [11, 0.9999999]] }],
+    ], P));
+    expect(cited(root, 1700, A)).toEqual(['A0', 'A1', 'A2', 'P1']);
+    expect(cited(root, 1800, A)).toEqual(['A0', 'A1', 'A2', 'A3']);
+    expect(root.histories.find((h) => h.featureId === A)?.series.entries).toHaveLength(2);
+  });
+
+  it.each([12, 8.0000001, 8.0000003])('国が広がる年に兄弟の境の分け方が変わっても、どちらの年の交点も共有する（東端 %s）', (east) => {
+    const first = area(A, [
+      [1600, { outer: [[2, 2], [14, 2], [14, 5], [8, 5, 'west'], [2, 5]] }],
+      [1800, { outer: [[2, 2], [14, 2], [14, 5], [east, 5, 'east'], [2, 5]] }],
+    ], P);
+    const root = addInto(
+      area(P, [[1600, { outer: box(0, 0, 8, 10) }], [1800, { outer: box(0, 0, east, 10) }]]),
+      first, area(B, [[1700, { outer: [[2, 5, 'A4'], [14, 5, 'A2'], [14, 9], [2, 9]] }]], P),
+    );
+    for (const year of [1700, 1800]) {
+      for (const id of [A, B]) expect(cited(root, year, id)).toEqual(expect.arrayContaining(['west', 'east']));
+    }
+    expectShared(root);
   });
 });
 

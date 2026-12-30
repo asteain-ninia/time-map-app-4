@@ -5,16 +5,25 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { createBasicAttributes } from '../domain/attributes';
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
+import { createCoordinate } from '../domain/coordinate';
+import type { LeafFeature } from '../domain/feature';
+import { cellRingSignedAreaX2 } from '../domain/geo/planar-area';
+import { toCellCoordinates } from '../domain/geometry/quantize';
 import { asRingId, asVertexId } from '../domain/ids';
+import { createOpenKnifeLine } from '../domain/knife/knife-line';
+import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
+import { executeSplit } from '../domain/knife/split-geometry';
 import { checkConsistency } from '../domain/persistence/index';
 import { applyToEnd } from '../test-support/apply-to-end';
+import { splitOnScreen } from '../test-support/screen-proposals';
 
-import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-binding';
+import { createLiveAddBinding, createLiveKnifeBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createEditRig, shapesAt } from './fixtures-edit-rig';
 import { F, Y, aggOf, calendar, hist, issues, leafOf, project, reopen, starts, verts, type EntrySpec } from './fixtures-vanish-shape';
-import { featuresAt } from './live-lookup';
+import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { TOOL_ID } from './shell/tools';
 
@@ -44,8 +53,29 @@ function add(root: DomainRoot, id: string, year: number, ring: readonly Pt[], ke
   expect(result.command.undo(result.state).state).toBe(root);
   return result.state;
 }
+/** `id` を線で分け、南側を `id` に残して、残りを面 N にする。 */
+function splitLeaf(root: DomainRoot, id: string, year: number, line: readonly (readonly [number, number])[]): DomainRoot {
+  const target = featuresAt(root, Y(year)).find((f) => f.id === F(id)) as LeafFeature;
+  const store = verticesAt(root, Y(year));
+  const result = executeSplit(target, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat))))!;
+  const southernmost = (piece: (typeof result.pieces)[number]) => Math.min(...piece.area.flat(2).map(({ lat }) => lat));
+  const keeps = southernmost(result.pieces[0]!) < southernmost(result.pieces[1]!) ? 0 : 1;
+  let n = 0;
+  const ids = {
+    nextFeatureId: () => F('N'), nextVertexId: () => asVertexId(`s-${String((n += 1))}`), nextRingId: () => asRingId(`s-${String((n += 1))}`),
+  };
+  const proposal = splitOnScreen(root, Y(year), {
+    target, store: store.byId, result, choice: createInheritanceChoiceAt(keeps),
+    nonInherited: { attributes: createBasicAttributes('N', 0, 1), color: target.color }, ids,
+  });
+  const done = createLiveKnifeBinding({ getRoot: () => root, ...ids }).startProcess(toEditProposal(proposal, Y(year)));
+  if (done.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(done));
+  return done.state;
+}
 const at = (root: DomainRoot, id: string, year: number): string[] =>
   shapesAt(root, Y(year)).get(id)![0]!.map((v) => `${v.id}@${String(v.lon)},${String(v.lat)}`);
+const areaX2 = (root: DomainRoot, id: string, year: number) =>
+  cellRingSignedAreaX2(toCellCoordinates(shapesAt(root, Y(year)).get(id)![0]!));
 const sound = (root: DomainRoot): void => {
   expect(issues(root)).toEqual([]);
   expect(checkConsistency(root, calendar).notices ?? []).toEqual([]);
@@ -343,16 +373,165 @@ describe('重なりの解決の後に残る第三の面', () => {
     expect(issues(after)).toEqual([]);
   });
 
-  it('削った面が隣の既存の角を引き継いだら、その角は、反対側で接する面にも入る', () => {
+  it('分かれた辺の一部を共有する子が、別の年に持つ長い辺にも切り口を入れる', () => {
+    const a: Pt = ['a', 10, 0];
+    const n: Pt = ['n', 10, 8];
+    const east: readonly Pt[] = [a, ['d1', 20, 0], ['d2', 20, 10], ['b', 10, 10]];
+    const domain = (year: number, ring: readonly Pt[]): EntrySpec => ({
+      year, vertices: verts(ring), features: [leafOf('D', ring.map(([id]) => id), { parent: 'P', directDomain: true })],
+    });
+    const west: readonly Pt[] = [['c0', 0, 0], a, n, ['c3', 0, 8]];
+    const root = project([
+      hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
+      hist('D', [domain(1000, [...east, n]), domain(1500, east)]),
+      hist('C', [
+        { ...rec('C', 900, box('c', 0, 0, 10, 9)), end: 1000 },
+        { year: 1000, end: 1500, vertices: verts(west), features: [leafOf('C', west.map(([id]) => id), { parent: 'P' })] },
+      ]),
+    ]);
+    const after = add(root, 'X', 1500, box('x', 2, 4, 15, 6), ['P', 'D', 'X']);
+    const cuts = at(after, 'X', 1500).filter((v) => /@10,[46]$/.test(v));
+    expect(cuts).toHaveLength(2);
+    const saved = reopen(after);
+    for (const [id, year] of [['D', 1000], ['C', 1000], ['C', 900]] as const) {
+      expect(at(saved, id, year)).toEqual(expect.arrayContaining(cuts));
+      expect(areaX2(saved, id, year)).toBe(areaX2(root, id, year));
+      expect(starts(saved, id)).toEqual(starts(root, id));
+    }
+    sound(after);
+  });
+
+  // 1000 年の境は切り口の 1 目盛り隣で分かれる。900 年の子は、別の id か同じ id の両端を持つ斜めの辺を引く。
+  it.each([['境の全体', true, false], ['境の一部で、両端の id が同じ', false, true]] as const)(
+    '切り口の隣で分かれた境でも、別の年の斜めの辺は変えず、その先のまっすぐな辺には入れる（子は%s）', (_name, full, sameIds) => {
+      const a: Pt = ['a', 10, 0];
+      const near: readonly Pt[] = [['n', 10, 4.0000001], ['m', 10, 5.9999999]];
+      const b: Pt = ['b', 10, 10];
+      const later: readonly Pt[] = [a, ['d1', 20, 0], ['d2', 20, 10], b];
+      const domain = (year: number, ring: readonly Pt[]): EntrySpec => ({
+        year, vertices: verts(ring), features: [leafOf('D', ring.map(([id]) => id), { parent: 'P', directDomain: true })],
+      });
+      const west: readonly Pt[] = [['c0', 0, 0], a, ...near, ...(full ? [b] : []), ['c3', 0, full ? 10 : 5.9999999]];
+      const [low, high] = sameIds ? ['a', 'n'] : ['e1', 'e2'];
+      const slanted: readonly Pt[] = [['e0', 0, 0], [low, 10, 0], [high, 10.0000001, 9], ['e3', 0, 9]];
+      const root = project([
+        hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
+        hist('D', [domain(1000, [...later, ...[...near].reverse()]), domain(1500, later)]),
+        hist('C', [
+          { ...rec('C', 900, slanted), end: 1000 },
+          { year: 1000, end: 1500, vertices: verts(west), features: [leafOf('C', west.map(([id]) => id), { parent: 'P' })] },
+        ]),
+        hist('B', [{ ...rec('B', 800, [[low, 10, 0], ['b1', 20, 0], ['b2', 20, 9], [high, 10, 9]]), end: 900 }]),
+      ]);
+      const after = add(root, 'X', 1500, box('x', 2, 4, 15, 6), ['P', 'D', 'X']);
+      const saved = reopen(after);
+      expect(at(saved, 'C', 900)).toEqual(at(root, 'C', 900));
+      expect(areaX2(saved, 'C', 900)).toBe(areaX2(root, 'C', 900));
+      const cuts = at(after, 'X', 1500).filter((v) => /@10,[46]$/.test(v));
+      expect(cuts).toHaveLength(2);
+      expect(at(saved, 'B', 800)).toEqual(expect.arrayContaining(cuts));
+      sound(after);
+    },
+  );
+
+  /** 1000 年は途中の頂点 `mid` で分かれ、1500 年からはまっすぐな境を持つ直轄領 D と、1500 年に終わる子 C。C は、`whole` なら境の全体、偽なら `mid` より北だけを持つ。 */
+  const dividedBorder = (b: Pt, mid: Pt, whole = false): DomainRoot => {
+    const a: Pt = ['a', 10, 0];
+    const later: readonly Pt[] = [a, ['d1', 20, 0], ['d2', 20, 10], b];
+    const domain = (year: number, ring: readonly Pt[]): EntrySpec => ({
+      year, vertices: verts(ring), features: [leafOf('D', ring.map(([id]) => id), { parent: 'P', directDomain: true })],
+    });
+    const west: readonly Pt[] = [['c0', 0, whole ? 0 : mid[2]], ...(whole ? [a] : []), mid, b, ['c3', 0, 10]];
+    return project([
+      hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
+      hist('D', [domain(1000, [...later, mid]), domain(1500, later)]),
+      hist('C', [{ year: 1000, end: 1500, vertices: verts(west), features: [leafOf('C', west.map(([id]) => id), { parent: 'P' })] }]),
+    ]);
+  };
+
+  it.each([false, true])('端に近い切り口が別の面との境を壊す年にも、もう一方の切り口は両側に入れる（別の面 %s）', (withZ) => {
+    const root = dividedBorder(['b', 10, 10], ['n', 10, 4.0000001]);
+    const Z: readonly Pt[] = [['z0', 0, 0], ['z1', 9, 0], ['n', 10, 4.0000001]];
+    const before: DomainRoot = withZ ? { ...root, histories: [...root.histories, hist('Z', [{ ...rec('Z', 1000, Z), end: 1500 }])] } : root;
+    const after = add(before, 'X', 1500, box('x', 2, 4, 15, 6), ['P', 'D', 'X']);
+    const upper = at(after, 'X', 1500).find((v) => v.endsWith('@10,6'))!;
+    for (const id of ['D', 'C']) {
+      expect(at(after, id, 1000)).toContain(upper);
+      expect(areaX2(after, id, 1000)).toBe(areaX2(before, id, 1000));
+      expect(starts(after, id)).toEqual(starts(before, id));
+    }
+    expect(at(after, 'D', 1000).some((v) => v.endsWith('@10,4'))).toBe(!withZ);
+    sound(after);
+  });
+
+  it('古い年の境が 1 目盛りだけ斜めでも、その年の形を分割した後に、より新しい年の境を共有する', () => {
+    const root = dividedBorder(['b', 10, 10], ['n', 9.9999999, 4.0000001]);
+    const added = reopen(add(root, 'X', 1500, box('x', 2, 4, 15, 6), ['P', 'D', 'X']));
+    const upper = at(added, 'X', 1500).find((v) => v.endsWith('@10,6'))!;
+    for (const id of ['D', 'C']) expect(at(added, id, 1000)).toContain(upper);
+    const after = splitLeaf(added, 'C', 1100, [[-1, 7.1], [11, 5.9]]);
+    const shared = ['D', 'N', 'X'].map((id) => at(after, id, 1500).find((v) => v.endsWith('@10,6')));
+    expect(shared[0]).toBeDefined();
+    expect(shared).toEqual([shared[0], shared[0], shared[0]]);
+    sound(after);
+  });
+
+  it('斜めの境の線から丸めの分だけ外れる切り口も、途中の頂点で分かれた古い年の両側に入れる', () => {
+    const root = dividedBorder(['b', 11.0000001, 10], ['n', 10.8000001, 8], true);
+    const after = add(root, 'X', 1500, box('x', 2, 4, 15, 6), ['P', 'D', 'X']);
+    const cuts = at(after, 'X', 1500).filter((v) => /@10\.\d+,[46]$/.test(v));
+    expect(cuts).toHaveLength(2);
+    for (const id of ['D', 'C']) expect(at(after, id, 1000)).toEqual(expect.arrayContaining(cuts));
+    sound(after);
+  });
+
+  it.each(['全体', '南側', '全体から南側'])('直轄領と子が 1 目盛り隣に頂点を持つ年にも、切り口を両方に入れる（%s）', (span) => {
+    const edge: readonly Pt[] = [['a', 10, 0], ['b', 10, 10]];
+    const near: Pt = ['n', 10, 4.0000001];
+    const domain = (year: number, ring: readonly Pt[]): EntrySpec => ({
+      year, vertices: verts(ring), features: [leafOf('D', ring.map(([id]) => id), { parent: 'P', directDomain: true })],
+    });
+    const later: readonly Pt[] = [edge[0]!, ['d1', 20, 0], ['d2', 20, 10], edge[1]!];
+    const child = (year: number, full: boolean): EntrySpec => {
+      const ring: readonly Pt[] = [['c0', 0, 0], edge[0]!, near, ...(full ? [edge[1]!] : []), ['c3', 0, full ? 10 : near[2]]];
+      return {
+        year, end: year === 1000 && span === '全体から南側' ? 1200 : 1500, vertices: verts(ring),
+        features: [leafOf('C', ring.map(([id]) => id), { parent: 'P' })],
+      };
+    };
+    const root = project([
+      hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
+      hist('D', [domain(1000, [...later, near]), domain(1500, later)]),
+      hist('C', span === '全体から南側' ? [child(1000, true), child(1200, false)] : [child(1000, span === '全体')]),
+    ]);
+    const after = add(root, 'X', 1500, box('x', 2, 4, 15, 6), ['P', 'D', 'X']);
+    const cuts = at(after, 'X', 1500).filter((v) => /@10,[46]$/.test(v));
+    expect(cuts).toHaveLength(2);
+    for (const id of ['D', 'C']) {
+      for (const year of [1000, 1200]) {
+        const full = id === 'D' || span === '全体' || (span === '全体から南側' && year === 1000);
+        const expected = full ? cuts : cuts.filter((v) => v.endsWith('@10,4'));
+        expect(at(after, id, year)).toEqual(expect.arrayContaining([...expected, 'n@10,4.0000001']));
+        expect(areaX2(reopen(after), id, year)).toBe(areaX2(root, id, year));
+      }
+      expect(starts(after, id)).toEqual(starts(root, id));
+    }
+    sound(after);
+  });
+
+  it.each([19, 14.0000001, 14.0000003])('削った面が引き継いだ角は、反対側で接する面にも入る（東端 %s）', (east) => {
     // T の角 (14,6) は、1500 年までは P の角 p1 で、1500 年からは Q の南の辺の途中に来る。
     const later: readonly Pt[] = [['p0', 7, 6], ['q0', 11, 6], ['q3', 11, 8], ['r', 11, 13], ['p3', 7, 13]];
     const root = project([
       hist('P', [rec('P', 1000, box('p', 7, 6, 14, 13)), rec('P', 1500, later)]),
-      hist('Q', [rec('Q', 1500, box('q', 11, 6, 19, 8))]),
+      hist('Q', [rec('Q', 1500, box('q', 11, 6, east, 8))]),
     ]);
     const after = add(root, 'T', 900, [['t0', 6, 2], ['t1', 14, 2], ['t2', 14, 7], ['t3', 6, 8]], ['P', 'Q', 'T']);
     expect(at(after, 'T', 1500)).toContain('p1@14,6');
     expect(at(after, 'Q', 1500)).toContain('p1@14,6');
+    expect(at(after, 'Q', 1500)).toContain(`q1@${String(east)},6`);
+    expect(starts(after, 'Q')).toEqual(['1500']);
+    expect(areaX2(reopen(after), 'Q', 1500)).toBe(areaX2(root, 'Q', 1500));
     sound(after);
   });
 });
