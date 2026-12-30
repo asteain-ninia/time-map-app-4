@@ -38,7 +38,6 @@ import {
   repairToFixpoint,
   loadReadyReport,
   reversibleEdit,
-  selectionStaysValid,
   serializeIsCanonical,
   structCmdArb,
 } from './save-load-roundtrip-and-conflict-resolution.arbitraries';
@@ -284,7 +283,7 @@ describe('metamorphic undo/redo + inverse-op (via U12 history)', () => {
   });
 });
 
-describe('bug hunt #2 / NEW exploration (seed 26002) — structural edits + selection', () => {
+describe('bug hunt #2 / NEW exploration (seed 26002) — structural edits', () => {
   it('generated base (with line features) satisfies every load invariant', () => {
     fc.assert(
       fc.property(projectArb2(), (project) => {
@@ -305,8 +304,7 @@ describe('bug hunt #2 / NEW exploration (seed 26002) — structural edits + sele
           const base = checkBaseInvariants(project);
           if (!base.ok) throw new Error(`generated base invalid: ${base.failed}`);
           for (const cmd of cmds) {
-            const out = applyStructCmd(project, cmd);
-            project = out.project;
+            project = applyStructCmd(project, cmd);
             const check = checkAllInvariants(project);
             if (!check.ok) {
               throw new Error(
@@ -325,7 +323,7 @@ describe('bug hunt #2 / NEW exploration (seed 26002) — structural edits + sele
       fc.property(projectArb2(), fc.array(structCmdArb(), { maxLength: 16 }), (initial, cmds) => {
         let project = initial;
         for (const cmd of cmds) {
-          project = applyStructCmd(project, cmd).project;
+          project = applyStructCmd(project, cmd);
           const rt = boundaryRoundTrips(project);
           if (!rt.ok) {
             throw new Error(
@@ -335,32 +333,6 @@ describe('bug hunt #2 / NEW exploration (seed 26002) — structural edits + sele
         }
       }),
       { seed: SEED2, numRuns: 700 },
-    );
-  });
-
-  it('selection stays valid after each structural edit (選択が常に有効, via U22 re-resolution)', () => {
-    fc.assert(
-      fc.property(
-        projectArb2(),
-        fc.array(structCmdArb(), { minLength: 1, maxLength: 12 }),
-        (initial, cmds) => {
-          let project = initial;
-          for (const cmd of cmds) {
-            const hi = cmd.hi % project.histories.length;
-            const before = project;
-            const out = applyStructCmd(project, cmd);
-            if (out.result !== null) {
-              if (!selectionStaysValid(before, out.project, hi, out.result)) {
-                throw new Error(
-                  `selection re-resolution left a dangling id after ${JSON.stringify(cmd)}`,
-                );
-              }
-            }
-            project = out.project;
-          }
-        },
-      ),
-      { seed: SEED2, numRuns: 600 },
     );
   });
 });

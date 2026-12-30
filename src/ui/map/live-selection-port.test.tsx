@@ -10,6 +10,7 @@ import { createLiveSelectionPort } from './live-selection-port';
 import { NO_MODIFIERS } from './ports';
 import {
   EMPTY_SELECTION,
+  type RectangleResolver,
   featureBodyHit,
   replaceVertices,
   vertexHit,
@@ -39,10 +40,12 @@ const pt = { x: 10, y: 10 };
 const fid = asFeatureId('f-1');
 const vid = asVertexId('v-1');
 
+const NO_RECTANGLE: RectangleResolver = { verticesInRectangle: () => null };
+
 describe('createLiveSelectionPort', () => {
   it('a CLICK on a vertex replaces the vertex selection with that vertex', () => {
     const { seam, current } = makeSeam();
-    const port = createLiveSelectionPort(seam, screenToWorld);
+    const port = createLiveSelectionPort(seam, screenToWorld, NO_RECTANGLE);
     port.start(vertexHit(fid, vid), pt, NO_MODIFIERS);
     port.end(pt, false);
     expect(current().vertexOwner).toBe(fid);
@@ -52,7 +55,7 @@ describe('createLiveSelectionPort', () => {
   it('a Shift+CLICK on a vertex TOGGLES it off when already selected (FR-80)', () => {
     const pre = replaceVertices(EMPTY_SELECTION, fid, new Set([vid]));
     const { seam, current } = makeSeam(pre);
-    const port = createLiveSelectionPort(seam, screenToWorld);
+    const port = createLiveSelectionPort(seam, screenToWorld, NO_RECTANGLE);
     port.start(vertexHit(fid, vid), pt, { ...NO_MODIFIERS, shift: true });
     port.end(pt, false);
     // Toggling the only selected vertex off empties the set.
@@ -63,7 +66,7 @@ describe('createLiveSelectionPort', () => {
     // Pre-select a vertex so we can prove the body click CLEARS it (Codex P1).
     const pre = replaceVertices(EMPTY_SELECTION, fid, new Set([vid]));
     const { seam, current } = makeSeam(pre);
-    const port = createLiveSelectionPort(seam, screenToWorld);
+    const port = createLiveSelectionPort(seam, screenToWorld, NO_RECTANGLE);
     const body = asFeatureId('f-2');
     port.start(featureBodyHit(body), pt, NO_MODIFIERS);
     port.end(pt, false);
@@ -75,7 +78,7 @@ describe('createLiveSelectionPort', () => {
   it('a CLICK on empty space clears the selection', () => {
     const pre = replaceVertices(EMPTY_SELECTION, fid, new Set([vid]));
     const { seam, current } = makeSeam(pre);
-    const port = createLiveSelectionPort(seam, screenToWorld);
+    const port = createLiveSelectionPort(seam, screenToWorld, NO_RECTANGLE);
     port.start({ kind: 'empty' } as const, pt, NO_MODIFIERS);
     port.end(pt, false);
     expect(current().vertexIds.size).toBe(0);
@@ -84,7 +87,7 @@ describe('createLiveSelectionPort', () => {
 
   it('a DRAG release selects NOTHING (it is a pan/edit gesture, not a select)', () => {
     const { seam, current } = makeSeam();
-    const port = createLiveSelectionPort(seam, screenToWorld);
+    const port = createLiveSelectionPort(seam, screenToWorld, NO_RECTANGLE);
     port.start(featureBodyHit(fid), pt, NO_MODIFIERS);
     port.move({ x: 40, y: 40 });
     port.end({ x: 40, y: 40 }, true);
@@ -93,7 +96,7 @@ describe('createLiveSelectionPort', () => {
 
   it('cancel drops the captured hit so a later end selects nothing (教訓 5.2)', () => {
     const { seam, current } = makeSeam();
-    const port = createLiveSelectionPort(seam, screenToWorld);
+    const port = createLiveSelectionPort(seam, screenToWorld, NO_RECTANGLE);
     port.start(featureBodyHit(fid), pt, NO_MODIFIERS);
     port.cancel();
     port.end(pt, false);

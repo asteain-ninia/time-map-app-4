@@ -417,7 +417,7 @@ function removeVertex(
   for (const target of targets) {
     const result = deleteVertex({ feature: current, ...target });
     if (result === undefined) continue;
-    if (result.kind !== 'feature' || result.selection.removedRingIds.length > 0) return undefined;
+    if (result.kind !== 'feature' || result.removedRingIds.length > 0) return undefined;
     current = result.feature;
   }
   return current;
@@ -483,7 +483,7 @@ function removeFromEntry(
         if (onSameLand.length > 0) stop(carry, isRedrawn());
         continue;
       }
-      const removedIds = new Set(result.selection.removedRingIds);
+      const removedIds = new Set(result.removedRingIds);
       const copies = ringsOf(current).filter((r) => removedIds.has(r.id) && [...before.values()].some((outline) => isCopyOf(r, outline)));
       if (result.kind !== 'feature' || copies.length < removedIds.size) {
         // その輪しか残っていないか、T に無かった輪も消えるか、利用者がこの年に描き直した輪。

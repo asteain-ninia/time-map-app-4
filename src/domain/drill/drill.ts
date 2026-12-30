@@ -5,7 +5,7 @@
 import { type WorldCoordinate } from '../coordinate';
 import type { Feature, LeafFeature, NewFeatureProperties } from '../feature';
 import { FEATURE_KIND } from '../feature';
-import type { FeatureId, ShapeToolIdPorts, VertexId } from '../ids';
+import type { ShapeToolIdPorts, VertexId } from '../ids';
 import { shapeCirclesWorld } from '../ring';
 import type { TimePoint } from '../time/time-point';
 import type { VertexStore } from '../vertex';
@@ -47,16 +47,10 @@ export const DRILL_STATUS = {
   Rejected: 'rejected',
 } as const;
 
-/** 成功。編集案と、選択し直すための地物の id を持つ。 */
+/** 成功。編集案を持つ。 */
 export interface DrillSucceeded {
   readonly status: typeof DRILL_STATUS.Drilled;
   readonly proposal: DrillEditProposal;
-  /** 穴のあいた元の地物。 */
-  readonly originalFeatureId: FeatureId;
-  /** 新規生成された新地物 id. */
-  readonly newFeatureId: FeatureId;
-  /** 新しい地物が継いだ上位領域。最上位なら `undefined`。 */
-  readonly inheritedParentId: FeatureId | undefined;
   readonly anchorTime: TimePoint;
 }
 
@@ -108,9 +102,6 @@ export function drillRegion(input: DrillInput): DrillResult {
   return {
     status: DRILL_STATUS.Drilled,
     proposal,
-    originalFeatureId: proposal.originalFeatureId,
-    newFeatureId: proposal.newFeature.id,
-    inheritedParentId: proposal.inheritedParentId,
     anchorTime: input.editBaseTime,
   };
 }

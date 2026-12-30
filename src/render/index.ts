@@ -43,5 +43,4 @@ export {
 
 export {
   type DisplayControlInput,
-  buildDisplayAreas,
 } from './display-pipeline';

@@ -24,7 +24,6 @@ export {
 } from './types';
 
 export {
-  DEFAULT_MAX_CONVERGENCE_ROUNDS,
   startProcess,
   startProcessSteps,
   applyResolutionSteps,

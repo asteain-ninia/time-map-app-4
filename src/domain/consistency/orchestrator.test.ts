@@ -25,7 +25,6 @@ import {
   applyResolutionSteps,
   finishProcessSteps,
   conflictIdFor,
-  DEFAULT_MAX_CONVERGENCE_ROUNDS,
   MSG_TIME_VALIDATION_FAILED,
   MSG_CONSTRAINT_VIOLATION,
   MSG_CONVERGENCE_FAILED,
@@ -35,6 +34,7 @@ import {
   type Resolution,
   type ResolutionRow,
 } from './index';
+import { MAX_CONVERGENCE_ROUNDS } from './orchestrator';
 
 // --- test fixtures ----------------------------------------------------------
 
@@ -419,41 +419,13 @@ describe('受け入れ基準7: 差分調整後の再検出と収束 (FR-61)', ()
       proposalFor(FA, 'a'),
       [resolutionFor(c, FA, FB)],
       ports,
-      { maxRounds: 3 },
     ));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     if (result.status !== PROCESS_STATUS.Rejected) return;
     expect(result.kind).toBe(REJECTION_KIND.ConvergenceFailure);
     expect(result.message).toBe(MSG_CONVERGENCE_FAILED);
-    // bounded: initial detect + one per round (3) = 4, not unbounded.
-    expect(detectCalls).toBeLessThanOrEqual(4);
-  });
-
-  it('maxRounds:Infinity は停止性を壊さず既定上限にクランプされる (無限ループ防止)', () => {
-    // A non-finite cap must NOT defeat termination (the for-loop bound). The
-    // orchestrator clamps Infinity / NaN to the default cap and still rejects with
-    // a convergence failure instead of spinning forever.
-    const c = conflict(conflictIdFor(FA, FB), FA, FB);
-    let detectCalls = 0;
-    const log: SpyLog = { calls: [] };
-    const ports = makePorts(log, {
-      detectSpatial() {
-        detectCalls += 1;
-        return [c]; // never converges.
-      },
-    });
-    const result = finishProcessSteps(applyResolutionSteps(
-      EMPTY_STATE,
-      proposalFor(FA, 'a'),
-      [resolutionFor(c, FA, FB)],
-      ports,
-      { maxRounds: Number.POSITIVE_INFINITY },
-    ));
-    expect(result.status).toBe(PROCESS_STATUS.Rejected);
-    if (result.status !== PROCESS_STATUS.Rejected) return;
-    expect(result.kind).toBe(REJECTION_KIND.ConvergenceFailure);
-    // Bounded by the DEFAULT cap: initial detect + one per round = cap + 1.
-    expect(detectCalls).toBeLessThanOrEqual(DEFAULT_MAX_CONVERGENCE_ROUNDS + 1);
+    // 最初の検出が 1 回と、削るたびに 1 回。
+    expect(detectCalls).toBe(MAX_CONVERGENCE_ROUNDS + 1);
   });
 
   it('差分調整後の状態が制約違反なら、空間競合ゼロでも確定しない (FR-61 制約再検証)', () => {
@@ -754,11 +726,11 @@ describe('座標の目盛りより細い重なり（Conflict.belowGrid）', () =
         return detectCalls === 1 ? [c] : [thin(c)];
       },
     });
-    const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports, {
-      maxRounds: 3,
-    }));
+    const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports));
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
-    expect(result.state).toEqual({ applied: ['proposal:a', `adjust:${FB}`, `adjust:${FB}`, `adjust:${FB}`] });
+    expect(result.state).toEqual({
+      applied: ['proposal:a', ...Array.from({ length: MAX_CONVERGENCE_ROUNDS }, () => `adjust:${FB}`)],
+    });
   });
 
   it('上限まで削って太い重なりも残っていれば、今までどおり断る', () => {
@@ -777,7 +749,6 @@ describe('座標の目盛りより細い重なり（Conflict.belowGrid）', () =
       proposalFor(FA, 'a'),
       [resolutionFor(c, FA, FB), resolutionFor(other, FA, FC)],
       ports,
-      { maxRounds: 3 },
     ));
     if (result.status !== PROCESS_STATUS.Rejected) throw new Error(result.status);
     expect(result.kind).toBe(REJECTION_KIND.ConvergenceFailure);

@@ -27,7 +27,6 @@ import { asVertexId } from './ids';
 import { createVertex, type Vertex } from './vertex';
 import {
   buildWeldIndex,
-  EMPTY_WELD_INDEX,
   resolveWeld,
   ringRevisitsCoordinate,
   vertexCoordKey,
@@ -118,7 +117,7 @@ describe('buildWeldIndex / resolveWeld — candidate precedence', () => {
     const index = buildWeldIndex([[v('a', 1, 1), v('b', 1, 1)]]);
     expect(resolveWeld(index, createCoordinate(1, 1))?.id).toBe(asVertexId('a'));
     expect(resolveWeld(index, createCoordinate(9, 9))).toBeUndefined();
-    expect(resolveWeld(EMPTY_WELD_INDEX, createCoordinate(1, 1))).toBeUndefined();
+    expect(resolveWeld(buildWeldIndex([]), createCoordinate(1, 1))).toBeUndefined();
   });
 
   it('indexes candidates by their key, so a ±360° stored branch still resolves', () => {
@@ -162,7 +161,7 @@ describe('weldRingVertices — one Vertex per coordinate, bodies carried verbati
   it('welds nothing when there is no candidate (all fresh ids)', () => {
     const out = weldRingVertices(
       [createCoordinate(7, 7), createCoordinate(8, 7), createCoordinate(8, 8)],
-      EMPTY_WELD_INDEX,
+      buildWeldIndex([]),
       minter(),
     );
     expect(out.map((x) => String(x.id))).toEqual(['r-1', 'r-2', 'r-3']);
@@ -217,7 +216,7 @@ describe('weldRingVertices minted-body exactness (Sol review #6)', () => {
         { lon: 12.3456789, lat: 5.1 },
         { lon: -0.0000001, lat: -89.9999999 },
       ],
-      EMPTY_WELD_INDEX,
+      buildWeldIndex([]),
       () => asVertexId(`m-${(n += 1)}`),
     );
     for (const [i, v] of out.entries()) {
@@ -236,7 +235,7 @@ describe('weldRingVertices minted-body exactness (Sol review #6)', () => {
     let n = 0;
     const out = weldRingVertices(
       [{ lon: 179.99999996, lat: 10 }],
-      EMPTY_WELD_INDEX,
+      buildWeldIndex([]),
       () => asVertexId(`m-${(n += 1)}`),
     );
     expect(out[0]!.coordinate.lon).toBe(-180);

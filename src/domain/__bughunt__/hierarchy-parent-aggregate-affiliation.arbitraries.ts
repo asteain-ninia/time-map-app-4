@@ -67,7 +67,7 @@ import { createVertex, createVertexStore, type Vertex, type VertexStore } from '
 import { buildAffiliationProposal, buildAffiliationProposalForTargets, type AffiliationProposal, type ProposalResult } from '../affiliation/proposal';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
 import { EMPTY_COMMAND_RESULT, createStateSwapCommand, defineCommandKind, type Command } from '../command/index';
-import { AFFILIATION_REJECT, allowedParentCandidates, isLegalNewParent } from '../affiliation/candidates';
+import { AFFILIATION_REJECT, isLegalNewParent } from '../affiliation/candidates';
 import { createIdGeneratorState } from '../id-generator';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { applyPastEdit, changeStart, createAnchorEntry, deleteAnchor, normalizeSeries, resolveAt, setEnd, validateSeries, type AnchorSeries } from '../anchor-series';
@@ -102,8 +102,7 @@ export const SEED = 25001;
 export const SEED2 = 25002;
 // SECOND BUG-HUNT SESSION (this pass): a THIRD, deliberately-disjoint seed for
 // §9..§12 below. These sections add NEW interactions never exercised by §1..§8:
-//   §9  picker⇔confirm agreement (allowedParentCandidates vs the REAL commit /
-//       isLegalNewParent single-source predicate, 教訓 5.26);
+//   §9  picker⇔confirm agreement (isLegalNewParent vs the REAL commit, 教訓 5.26);
 //   §10 resolveAt temporal-resolution coherence over committed-state snapshots
 //       AND applyPastEdit insert/replace idempotence (neither resolveAt nor
 //       applyPastEdit is touched anywhere in §1..§8);
@@ -744,7 +743,7 @@ export const seriesOpArb: fc.Arbitrary<SeriesOp> = fc.oneof(
 //  temporal resolution, and the multi-target federate inverse.
 //
 //  None of §9..§12 re-walks the §1..§8 generators verbatim:
-//    §9  drives the UI PICKER (allowedParentCandidates) and asserts it agrees
+//    §9  drives the candidate predicate (isLegalNewParent) and asserts it agrees
 //        with the REAL commit pipeline for EVERY existing candidate — a listed
 //        candidate must never be rejected by the candidate predicate at commit,
 //        and a hidden one must never commit (教訓 5.26 single-source).
@@ -761,9 +760,8 @@ export const seriesOpArb: fc.Arbitrary<SeriesOp> = fc.oneof(
 // ---------------------------------------------------------------------------
 // §9. PICKER ⇔ CONFIRM single-source (教訓 5.26).
 //
-// allowedParentCandidates(forest, target) is the SAME predicate
-// (isLegalNewParent) the confirm-time guard funnels through. We assert the two
-// never disagree on EXISTING features:
+// The picker and the confirm-time guard both use isLegalNewParent. We assert the
+// predicate and the commit never disagree on EXISTING features:
 //   (a) every listed candidate, used as a real `existing` parent, never trips a
 //       CANDIDATE-predicate rejection (same-feature / cycle / existence-period).
 //       It MAY still fail post-commit hierarchy validation (a separate concern),
@@ -1427,7 +1425,7 @@ export const statefulCommandsArb: fc.Arbitrary<Iterable<SCmd>> = fc.commands(
 //
 //    (A) PICKER ⇔ COMMIT single-source on the LIVE state. After every committed
 //        command we pick a random surviving leaf and assert, for EVERY existing
-//        feature, that allowedParentCandidates / isLegalNewParent agree exactly
+//        feature, that isLegalNewParent agrees exactly
 //        with what the REAL commit pipeline does for a candidate-predicate
 //        reason (listed ⇒ never a SameFeature/Cycle/ExistencePeriod rejection;
 //        hidden ⇒ never commits). §9/§12 only do this on the initial forest; a
@@ -1596,7 +1594,7 @@ export class StatefulSut6 {
 
   /**
    * Contract (A): on the LIVE committed state, pick one surviving target (集約地物も末端も) and
-   * assert allowedParentCandidates / isLegalNewParent agree with the real commit
+   * assert isLegalNewParent agrees with the real commit
    * pipeline for every existing feature (教訓 5.26 single-source) — listed never
    * trips a candidate-predicate rejection; hidden never commits.
    */
@@ -1607,15 +1605,9 @@ export class StatefulSut6 {
     this.probeTick += 1;
     const target = features[this.probeTick % features.length]!.id;
 
-    const listed = new Set(allowedParentCandidates(forest, target).map((c) => c.featureId));
-
     for (const f of features) {
       const cand = f.id;
       const verdict = isLegalNewParent(forest, target, cand);
-      expect(
-        listed.has(cand),
-        `LIVE picker/predicate disagree: target=${target} cand=${cand}`,
-      ).toBe(verdict.ok);
 
       const idState = createIdGeneratorState(0, this.state.idCounter);
       const result = buildAffiliationProposal(features, target, parentExisting(cand), {

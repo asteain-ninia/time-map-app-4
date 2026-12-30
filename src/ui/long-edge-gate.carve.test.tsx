@@ -106,7 +106,7 @@ function drill(root: DomainRoot, owner: string, year: number, region: readonly A
     ids: access,
   });
   if (drilled.status !== DRILL_STATUS.Drilled) throw new Error(`穴をあけられない: ${drilled.message}`);
-  return settle(createLiveDrillBinding(access), toDrillEditProposal(drilled.proposal, t), [drilled.newFeatureId]);
+  return settle(createLiveDrillBinding(access), toDrillEditProposal(drilled.proposal, t), [drilled.proposal.newFeature.id]);
 }
 
 /** `year` 年の地物（名前で引く）の輪を「(経度,緯度) …」で。 */

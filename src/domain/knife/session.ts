@@ -141,22 +141,22 @@ export function clickInsideCircle(
 }
 
 /**
- * 分断線を確定し、引き継ぎ先を選ぶ段階へ進む。`smallestIndex` は最初に選んでおく片の番号で、
- * 画面からはいちばん大きい片の番号を渡す。
+ * 分断線を確定し、引き継ぎ先を選ぶ段階へ進む。`inheritorIndex` は最初に選んで
+ * おく片の番号。
  */
 export function confirmCut(
   state: KnifeState,
   result: SplitResult,
-  smallestIndex: number,
+  inheritorIndex: number,
 ): KnifeState {
   if (state.phase !== KNIFE_PHASE.DrawingCut) return state;
   return {
     phase: KNIFE_PHASE.ChoosingInheritor,
     targetId: state.targetId,
     line: state.line,
-    result: arrangeIslands(result, smallestIndex),
+    result: arrangeIslands(result, inheritorIndex),
     shownIsland: null,
-    selectedIndex: smallestIndex,
+    selectedIndex: inheritorIndex,
   };
 }
 

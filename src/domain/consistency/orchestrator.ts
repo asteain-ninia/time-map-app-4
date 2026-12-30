@@ -37,14 +37,10 @@ import {
 } from './types';
 
 /**
- * 削って検出し直す回数の上限の既定値。削ることで新しい重なりができることがあるので繰り返し、
+ * 削って検出し直す回数の上限。削ることで新しい重なりができることがあるので繰り返し、
  * 超えたら断る。
  */
-export const DEFAULT_MAX_CONVERGENCE_ROUNDS = 8;
-
-export interface ProcessOptions {
-  readonly maxRounds?: number;
-}
+export const MAX_CONVERGENCE_ROUNDS = 8;
 
 function pending<S>(conflicts: readonly Conflict[], trialState: S): ConflictsPendingResult<S> {
   return {
@@ -233,14 +229,7 @@ export function* applyResolutionSteps<S, Snapshot>(
   proposal: EditProposal<Snapshot>,
   resolutions: readonly Resolution[],
   ports: ConsistencyPorts<S, Snapshot>,
-  options: ProcessOptions = {},
 ): ProcessSteps<ProcessResult<S>> {
-  // 数でない値や無限を渡されても、必ず終わるようにする。
-  const requested = options.maxRounds ?? DEFAULT_MAX_CONVERGENCE_ROUNDS;
-  const maxRounds = Number.isFinite(requested)
-    ? Math.max(1, Math.floor(requested))
-    : DEFAULT_MAX_CONVERGENCE_ROUNDS;
-
   yield { stage: 'prepare' };
   const trialState = ports.applyProposal(current, proposal);
   const validated = yield* validatePipeline(current, proposal, trialState, ports);
@@ -266,7 +255,7 @@ export function* applyResolutionSteps<S, Snapshot>(
   let workState = trialState;
   const appliedResolutions: Resolution[] = [];
 
-  for (let round = 0; round < maxRounds; round += 1) {
+  for (let round = 0; round < MAX_CONVERGENCE_ROUNDS; round += 1) {
     // 並べ替えるのは、新しい年に形が変わる行があるときだけにする。どの行も 1 つの年の形だけなら、
     // どの順でも空白はできず、順を変えると共有になる角が変わるだけである。
     const trimOrder = conflicts.some((c) => (c.slices?.length ?? 1) > 1)

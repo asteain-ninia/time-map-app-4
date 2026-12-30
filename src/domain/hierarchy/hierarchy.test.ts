@@ -34,7 +34,6 @@ import {
   checkCycles,
   checkDanglingParents,
   checkDuplicateIds,
-  checkTopLevelEquivalence,
   HIERARCHY_VIOLATION,
   validateHierarchy,
 } from './validate';
@@ -135,50 +134,14 @@ describe('derived depth (FR-38)', () => {
 });
 
 // =============================================================================
-// 2. Top-level flag <=> no parent (FR-39 / FR-34)
+// 2. Top level ⇔ no parent (FR-34)
 // =============================================================================
-describe('top-level ⇔ no parent (FR-39 / FR-34)', () => {
-  it('consistent data (flag true ∧ no parent, flag false ∧ parent) has no violation', () => {
-    const root = agg('a');
-    const child = leafFromRect('b', 0, 0, 1, 1, 'a').feature;
-    const forest = buildForest([root, child]);
-    const flags = new Map<FeatureId, boolean>([
-      [asFeatureId('a'), true],
-      [asFeatureId('b'), false],
-    ]);
-    expect(checkTopLevelEquivalence(forest, flags)).toHaveLength(0);
-  });
-
-  it('detects flag true ∧ has parent, including the feature id', () => {
-    const root = agg('a');
-    const child = leafFromRect('b', 0, 0, 1, 1, 'a').feature;
-    const forest = buildForest([root, child]);
-    const flags = new Map<FeatureId, boolean>([[asFeatureId('b'), true]]);
-    const v = checkTopLevelEquivalence(forest, flags);
-    expect(v).toHaveLength(1);
-    expect(v[0]?.kind).toBe(HIERARCHY_VIOLATION.TopLevelMismatch);
-    expect(v[0]?.featureIds).toEqual([asFeatureId('b')]);
-  });
-
-  it('detects flag false ∧ no parent, including the feature id', () => {
-    const root = agg('a');
-    const forest = buildForest([root]);
-    const flags = new Map<FeatureId, boolean>([[asFeatureId('a'), false]]);
-    const v = checkTopLevelEquivalence(forest, flags);
-    expect(v).toHaveLength(1);
-    expect(v[0]?.featureIds).toEqual([asFeatureId('a')]);
-  });
-
+describe('top-level ⇔ no parent (FR-34)', () => {
   it('accepts multiple roots in one forest', () => {
     const r1 = agg('r1');
     const r2 = agg('r2');
     const forest = buildForest([r1, r2]);
     expect(forest.rootIds).toEqual([asFeatureId('r1'), asFeatureId('r2')]);
-    const flags = new Map<FeatureId, boolean>([
-      [asFeatureId('r1'), true],
-      [asFeatureId('r2'), true],
-    ]);
-    expect(checkTopLevelEquivalence(forest, flags)).toHaveLength(0);
   });
 });
 

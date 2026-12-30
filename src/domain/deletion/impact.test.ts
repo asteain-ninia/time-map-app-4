@@ -38,7 +38,7 @@ describe('describeDeletionImpact — 削除の影響を数える（設計書 §A
     expect([...impact.promotedChildIds].sort()).toEqual([fid('a'), fid('b')].sort());
     // 集約地物は自分の形を持たない（FR-35）ので、消える頂点は 0 個である。
     expect(impact.ownsShape).toBe(false);
-    expect(impact.vertexCount).toBe(0);
+    expect(impact.soleVertexCount).toBe(0);
     expect(impact.ownAnchorStarts).toEqual([timePointYear(0)]);
     expect(impact.verdict.kind).toBe(DELETE_VERDICT.Allowed);
   });
@@ -50,7 +50,7 @@ describe('describeDeletionImpact — 削除の影響を数える（設計書 §A
     const impact = impactOf(histories, fid('a'), [timePointYear(0)]);
 
     expect(impact.ownsShape).toBe(true);
-    expect(impact.vertexCount).toBe(4);
+    expect(impact.soleVertexCount).toBe(4);
     expect(impact.promotedChildIds).toEqual([]);
   });
 

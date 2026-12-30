@@ -65,9 +65,8 @@ describe('entry-path convention is the single source of truth (受け入れ基�
     const read = readTmap(zip);
     expect(read.ok).toBe(false);
     if (read.ok) return;
-    expect(read.reason).toBe('missing-entry');
-    if (read.reason !== 'missing-entry') return;
-    expect(read.entry).toBe(MANIFEST_ENTRY);
+    expect(read.reason).toBe('corrupt');
+    expect(read.message).toContain(MANIFEST_ENTRY);
   });
 });
 
@@ -79,14 +78,13 @@ describe('readTmap rejects corrupt / incomplete inputs (受け入れ基準5)', (
     expect(read.reason).toBe('corrupt');
   });
 
-  it('returns missing-entry when the base-map entry is absent', () => {
+  it('returns corrupt, naming the entry, when the base-map entry is absent', () => {
     const zip = zipSync({ [MANIFEST_ENTRY]: new Uint8Array([123, 125]) }); // "{}"
     const read = readTmap(zip);
     expect(read.ok).toBe(false);
     if (read.ok) return;
-    expect(read.reason).toBe('missing-entry');
-    if (read.reason !== 'missing-entry') return;
-    expect(read.entry).toBe(BASEMAP_ENTRY);
+    expect(read.reason).toBe('corrupt');
+    expect(read.message).toContain(BASEMAP_ENTRY);
   });
 
   // B495: 画面にそのまま出る理由なので、部品の英語（invalid zip data / Unexpected token …）を混ぜない。

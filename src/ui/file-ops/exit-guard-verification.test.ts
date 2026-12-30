@@ -12,19 +12,15 @@ import { describe, it, expect } from 'vitest';
 import { decideUnsavedGuard, GUARD_ACTION, UNSAVED_CHOICE } from './unsaved-guard';
 
 describe('終了確認ガード 純粋判定 (FR-107, U42 verification lens)', () => {
-  it('clean project never warns → Proceed directly (E2E: no dialog appears)', () => {
-    expect(decideUnsavedGuard(false)).toBe(GUARD_ACTION.Proceed);
-  });
-
   it('dirty + キャンセル → Abort (E2E: destructive op is cancelled, state kept)', () => {
-    expect(decideUnsavedGuard(true, UNSAVED_CHOICE.Cancel)).toBe(GUARD_ACTION.Abort);
+    expect(decideUnsavedGuard(UNSAVED_CHOICE.Cancel)).toBe(GUARD_ACTION.Abort);
   });
 
   it('dirty + 保存せず続行 → Proceed (E2E: changes discarded, op runs)', () => {
-    expect(decideUnsavedGuard(true, UNSAVED_CHOICE.Discard)).toBe(GUARD_ACTION.Proceed);
+    expect(decideUnsavedGuard(UNSAVED_CHOICE.Discard)).toBe(GUARD_ACTION.Proceed);
   });
 
   it('dirty + 保存 → SaveThenDecide (E2E: save runs, then op proceeds on success)', () => {
-    expect(decideUnsavedGuard(true, UNSAVED_CHOICE.Save)).toBe(GUARD_ACTION.SaveThenDecide);
+    expect(decideUnsavedGuard(UNSAVED_CHOICE.Save)).toBe(GUARD_ACTION.SaveThenDecide);
   });
 });

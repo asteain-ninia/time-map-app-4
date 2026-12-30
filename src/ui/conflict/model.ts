@@ -130,8 +130,6 @@ export interface ConflictRowVM {
   /** 重なりの種類。 */
   readonly kindLabel: string;
   readonly state: RowState;
-  /** 残す地物。まだなら undefined。 */
-  readonly priorityFeatureId: FeatureId | undefined;
 }
 
 /** 一覧の全体。 */
@@ -139,8 +137,6 @@ export interface ConflictListVM {
   readonly rows: readonly ConflictRowVM[];
   /** まだ選んでいない行の数。 */
   readonly unresolvedCount: number;
-  /** 全部選んだか。 */
-  readonly allResolved: boolean;
 }
 
 /**
@@ -152,16 +148,13 @@ export function buildConflictListVM(
   drafts: ResolutionDrafts,
 ): ConflictListVM {
   const rows: ConflictRowVM[] = conflicts.map((c) => {
-    const priorityFeatureId = drafts.get(c.id);
     return {
       conflictId: c.id,
       timeLabel: formatConflictTime(c.time),
       featureNames: [c.a.displayName, c.b.displayName] as const,
       kindLabel: CONFLICT_STRINGS.kindTerminalOverlap,
-      state: priorityFeatureId === undefined ? ROW_STATE.Unresolved : ROW_STATE.Resolved,
-      priorityFeatureId,
+      state: drafts.has(c.id) ? ROW_STATE.Resolved : ROW_STATE.Unresolved,
     };
   });
-  const unresolvedCount = unresolvedConflictIds(conflicts, drafts).length;
-  return { rows, unresolvedCount, allResolved: unresolvedCount === 0 };
+  return { rows, unresolvedCount: unresolvedConflictIds(conflicts, drafts).length };
 }

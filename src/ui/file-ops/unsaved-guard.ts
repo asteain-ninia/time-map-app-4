@@ -38,22 +38,14 @@ export const GUARD_ACTION = {
 
 export type GuardAction = (typeof GUARD_ACTION)[keyof typeof GUARD_ACTION];
 
-/**
- * 次にすることを決める。未保存の変更が無ければ、聞かずに続ける。変更があって答えがまだ無ければ、
- * `Abort` を返す（先に画面を出すこと）。
- */
-export function decideUnsavedGuard(
-  dirty: boolean,
-  choice?: UnsavedChoice,
-): GuardAction {
-  if (!dirty) return GUARD_ACTION.Proceed;
+/** 確認の答えから、次にすることを決める。 */
+export function decideUnsavedGuard(choice: UnsavedChoice): GuardAction {
   switch (choice) {
     case UNSAVED_CHOICE.Discard:
       return GUARD_ACTION.Proceed;
     case UNSAVED_CHOICE.Save:
       return GUARD_ACTION.SaveThenDecide;
     case UNSAVED_CHOICE.Cancel:
-    case undefined:
       return GUARD_ACTION.Abort;
   }
 }
@@ -126,7 +118,7 @@ export async function runUnsavedGuard(ports: UnsavedGuardPorts, replacement?: Re
     const choice = hasDraft || replacement?.purpose === GUARD_PURPOSE.Quit
       ? await ports.promptUnsaved({ dirty, drawing: replacement.drawing, property: replacement.property, ledger: replacement.ledger, settings: replacement.settings === true, pausedChange: replacement.pausedChange === true, calculatingEdit: replacement.calculatingEdit === true, purpose: replacement.purpose })
       : await ports.promptUnsaved();
-    const action = decideUnsavedGuard(true, choice);
+    const action = decideUnsavedGuard(choice);
     if (action === GUARD_ACTION.Abort) return false;
     if (replacement !== undefined && !replacement.isCurrent()) return false;
     if (action === GUARD_ACTION.Proceed) return true;

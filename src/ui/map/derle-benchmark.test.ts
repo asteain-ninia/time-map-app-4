@@ -54,7 +54,6 @@ import {
 
 // --- render layer (pure): camera / transform / clip / primitives / fake canvas ---
 import {
-  buildDisplayAreas,
   buildFeaturePrimitives,
   Canvas2DMapRenderer,
   DEFAULT_LABEL_THRESHOLDS,
@@ -70,7 +69,8 @@ import {
   type Viewport,
 } from '../../render';
 import { FakeCanvasSurface } from '../../render/fake-canvas';
-import type { PresentationFor } from '../../render/display-bridge';
+import { toEvaluatedAreas, type PresentationFor } from '../../render/display-bridge';
+import { resolveDisplayControl } from '../../render/display-pipeline';
 
 // --- ui hotspots the app actually runs per frame / per pointer / per tick ------
 import { featuresAt, verticesAt, clearLiveLookupCache } from '../live-lookup';
@@ -192,7 +192,7 @@ function section(title: string): void {
   rows.push(`  -- ${title} --`);
 }
 
-// A neutral presentation for the direct buildDisplayAreas timing (style/label/selected
+// A neutral presentation for the direct display-area timing (style/label/selected
 // are the selection-dependent part; geometry/verdict is what we are timing here).
 const BENCH_PRESENTATION: PresentationFor = () => ({
   style: { fill: '#3366cc', stroke: '#1a3366', selectedColor: '#00e5ff' },
@@ -265,7 +265,7 @@ function runFile(caseKey: string, filePath: string, note: string): void {
     `  (resolved @${TIME.year}: features=${featureCount}, unique vertices=${vertexCount})`,
   );
 
-  // === 2. DISPLAY RESOLUTION (buildDisplayAreas 相当) =====================
+  // === 2. DISPLAY RESOLUTION =============================================
   section('2. display resolution  (featuresAt/verticesAt → forest → U34 shapes)');
 
   // Pre-resolved forest + store (for the isolated U34 geometry/bridge timing).
@@ -282,16 +282,14 @@ function runFile(caseKey: string, filePath: string, note: string): void {
 
   const tBuildDisplayAreas = bench(() => {
     const forest = buildForest(areaFeatures);
-    buildDisplayAreas(forest, storeForForest, CONTROL, BENCH_PRESENTATION);
+    toEvaluatedAreas(resolveDisplayControl(forest, storeForForest, CONTROL), BENCH_PRESENTATION);
   });
-  const drawnAreas = buildDisplayAreas(
-    buildForest(areaFeatures),
-    storeForForest,
-    CONTROL,
+  const drawnAreas = toEvaluatedAreas(
+    resolveDisplayControl(buildForest(areaFeatures), storeForForest, CONTROL),
     BENCH_PRESENTATION,
   ).length;
   row(
-    'buildDisplayAreas (U34 resolve + U19 bridge)',
+    'display areas (U34 resolve + U19 bridge)',
     tBuildDisplayAreas,
     `areas=${drawnAreas}`,
   );

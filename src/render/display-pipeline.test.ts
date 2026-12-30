@@ -21,10 +21,9 @@ import { createVertex, createVertexStore, type VertexStore } from '../domain/ver
 import type { FeatureStyle } from './feature-layer';
 import {
   type DisplayControlInput,
-  buildDisplayAreas,
   resolveDisplayControl,
 } from './display-pipeline';
-import type { DisplayPresentation } from './display-bridge';
+import { toEvaluatedAreas, type DisplayPresentation } from './display-bridge';
 
 // --- a two-level forest: root(0) -> mid(1) -> { leafA(2), leafB(2) } ----------
 //
@@ -95,7 +94,7 @@ function control(over: Partial<DisplayControlInput> = {}): DisplayControlInput {
 }
 
 function drawnIds(forest: Forest, vs: VertexStore, ctl: DisplayControlInput): string[] {
-  return buildDisplayAreas(forest, vs, ctl, presentationFor).map((a) => a.id);
+  return toEvaluatedAreas(resolveDisplayControl(forest, vs, ctl), presentationFor).map((a) => a.id);
 }
 
 // =============================================================================
@@ -263,8 +262,8 @@ describe('display pipeline: purity', () => {
     const f = forest();
     const vs = store();
     const ctl = control({ globalDepth: 1 });
-    const first = buildDisplayAreas(f, vs, ctl, presentationFor);
-    const second = buildDisplayAreas(f, vs, ctl, presentationFor);
+    const first = toEvaluatedAreas(resolveDisplayControl(f, vs, ctl), presentationFor);
+    const second = toEvaluatedAreas(resolveDisplayControl(f, vs, ctl), presentationFor);
     expect(first).toEqual(second);
     expect(ctl.globalDepth).toBe(1); // input not mutated.
   });

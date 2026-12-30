@@ -340,9 +340,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
         e.preventDefault();
         drill.releaseTarget();
         unpromoteOwnTarget();
-        return;
       }
-      return;
     },
     onOtherKey: (e) => {
       // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
