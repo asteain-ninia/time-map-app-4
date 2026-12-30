@@ -62,6 +62,7 @@ const UI_SETTINGS: UiSettings = {
     baseMapId: 'sentinel-base',
     areaLabelOccupancyThreshold: 0.33,
     newAreaAutoColorDefault: false,
+    defaultPaletteTheme: 'sentinel-theme',
     customPalette: ['#112233', '#445566'],
     zoomMin: 0.5,
     zoomMax: 8,

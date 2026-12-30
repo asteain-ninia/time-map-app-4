@@ -74,6 +74,21 @@ export function withName(attrs: BasicAttributes, name: string): BasicAttributes 
 export type Color = string;
 
 /**
+ * The palette theme identifier carried as a persisted style attribute (FR-100 /
+ * U33 AC1). It is the SAME value space as the coloring unit's `PaletteThemeId`
+ * (src/domain/coloring/palette.ts) — declared here as a local alias rather than
+ * imported so this foundational module stays free of a coloring import cycle
+ * (coloring depends on attributes via style-permission). Single-source intent:
+ * both names denote the resolved palette theme id, contract-fixed by U33 tests.
+ */
+export type PaletteTheme = string;
+
+/** The default palette theme id (FR-109 既定パレットテーマ). Mirrors
+ * coloring/palette.ts `DEFAULT_PALETTE_THEME`; kept here so a `ColorInfo` minted
+ * without an explicit theme defaults to the same value the colorer expands. */
+export const DEFAULT_PALETTE_THEME_ID: PaletteTheme = 'default';
+
+/**
  * The default alpha (透過度) for a freshly-minted `ColorInfo` (U33 spec 行23-26 /
  * AC1・AC5): fully opaque. Single source of the "既定値" rule (教訓 5.30).
  * 保存ファイルには必ず透過度が書かれるので、読み込みはこの既定を使わない。
@@ -110,6 +125,12 @@ export interface ColorInfo {
    */
   readonly selectedOpacity: Opacity;
   readonly borderColor: Color;
+  /**
+   * 使用パレット（テーマ名）— the palette theme this面 is colored from (FR-100 /
+   * U33 AC1). Part of the persisted, anchor-saved style attribute so a palette
+   * change is part of the single anchor edit + undo unit (FR-59 / FR-73).
+   */
+  readonly paletteTheme: PaletteTheme;
 }
 
 export function createColorInfo(
@@ -117,6 +138,7 @@ export function createColorInfo(
   fillColor: Color,
   selectedColor: Color,
   borderColor: Color,
+  paletteTheme: PaletteTheme = DEFAULT_PALETTE_THEME_ID,
   fillOpacity: Opacity = DEFAULT_OPACITY,
   selectedOpacity: Opacity = DEFAULT_OPACITY,
 ): ColorInfo {
@@ -127,6 +149,7 @@ export function createColorInfo(
     selectedColor,
     selectedOpacity,
     borderColor,
+    paletteTheme,
   };
 }
 
@@ -137,13 +160,14 @@ export function colorInfoEqual(a: ColorInfo, b: ColorInfo): boolean {
     a.fillOpacity === b.fillOpacity &&
     a.selectedColor === b.selectedColor &&
     a.selectedOpacity === b.selectedOpacity &&
-    a.borderColor === b.borderColor
+    a.borderColor === b.borderColor &&
+    a.paletteTheme === b.paletteTheme
   );
 }
 
 // withXxx (every attribute: autoColorEnabled, fillColor, fillOpacity,
-// selectedColor, selectedOpacity, borderColor). Each preserves
-// every OTHER field — including both opacities — so no withXxx
+// selectedColor, selectedOpacity, borderColor, paletteTheme). Each preserves
+// every OTHER field — including paletteTheme and both opacities — so no withXxx
 // can silently drop a style attribute (教訓 5.17 全網羅).
 
 export function withAutoColorEnabled(info: ColorInfo, autoColorEnabled: boolean): ColorInfo {

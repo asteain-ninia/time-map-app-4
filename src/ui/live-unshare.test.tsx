@@ -28,7 +28,7 @@ import { buildUnsharePlan, runUnshare, type UnsharePorts } from './live-unshare'
 import { clearLiveLookupCache, featuresAt, verticesAt } from './live-lookup';
 
 const CAL = getCalendar('gregorian');
-const COLOR = createColorInfo(true, '#111111', '#222222', '#333333', 1, 1);
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333', 'default', 1, 1);
 const TIME = timePointYear(0);
 const A = asFeatureId('A');
 const B = asFeatureId('B');

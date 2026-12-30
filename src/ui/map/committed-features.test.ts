@@ -181,7 +181,7 @@ describe('buildCommittedFeatures', () => {
     const leaf = squareLeaf('leaf-t', 'T国', 0, 0, 10);
     const translucent = {
       ...leaf.feature,
-      color: createColorInfo(true, '#abcdef', '#fedcba', '#012345', 0.7, 1),
+      color: createColorInfo(true, '#abcdef', '#fedcba', '#012345', 'default', 0.7, 1),
     } as Feature;
     const root: DomainProject = {
       histories: [singleAnchorHistory('leaf-t', [translucent], createVertexStore(leaf.vertices), 0)],

@@ -24,7 +24,7 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
 import { renameVertexAtSamePoint, type RenamedSpan } from './shape-neutral-vertex';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const Y = timePointYear;
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 const D = asVertexId('d');

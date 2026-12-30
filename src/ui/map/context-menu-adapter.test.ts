@@ -53,7 +53,7 @@ import { clearLiveLookupCache, featureByIdAt } from '../live-lookup';
 import { composeMenuFor, toMenuToolKind, type MenuLookups } from './context-menu-adapter';
 import { promoteHitToSelection } from './live-context-menu-port';
 
-const COLOR = createColorInfo(true, '#111111', '#222222', '#333333', 1, 1);
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333', 'default', 1, 1);
 const TIME = timePointYear(0);
 const A = asFeatureId('A');
 const VS = asVertexId('vs');

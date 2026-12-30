@@ -5,7 +5,8 @@
 // 権限の単一規則（教訓 5.13）: 色の値（塗り色・選択色・透明度）は、自動配色が無効な場合にだけ
 // 編集できる。有効な間は、ウィジェットごとではなく 1 か所で全編集経路を無効化し、
 // ショートカットやコンテキストメニューから色が編集されるのを防ぐ。
-// 自動配色のチェックボックスは色の値そのものの編集ではないため、どちらの状態でも操作できる。
+// パレットのドロップダウンと自動配色のチェックボックスは色の値そのものの編集ではないため、
+// どちらの状態でも操作できる。
 //
 // ON と OFF の遷移（教訓 5.5 の対概念の整合）:
 // - OFF → ON: 色はシステムが決める値（自動）になる。呼び出し側は隣接関係から直ちに再配色する
@@ -22,8 +23,10 @@ import { withAutoColorEnabled, withFillColor, withSelectedColor } from '../attri
 import { FEATURE_KIND, type FeatureKind } from '../feature';
 
 /**
- * 境界色・自動配色が地図に反映される種類の地物かどうか（B586）。面情報だけが真。点情報と線情報は
- * 隣接関係を扱わず、自動配色許可の有無にかかわらず色の値を編集できる。
+ * 境界色・自動配色・使用パレットが地図に反映される種類の地物かどうか（B586）。面情報だけが真。点情報と線情報は
+ * 通常表示色と選択表示色だけで描き、隣接関係を扱わないので、この 3 つを変更しても地図は変わらない。自動配色が色を
+ * 決めることもないので、許可が付いていても色の値を編集できる。集約地物の色も今は自動配色が決めないが、欄はほかの
+ * 面情報と同じように表示する（国どうしを塗り分けるかは B587 で決める）。
  */
 export function usesAreaStyle(kind: FeatureKind): boolean {
   return kind === FEATURE_KIND.Leaf || kind === FEATURE_KIND.Aggregate;
@@ -36,6 +39,15 @@ export function usesAreaStyle(kind: FeatureKind): boolean {
  */
 export function colorValuesEditable(autoColorEnabled: boolean): boolean {
   return !autoColorEnabled;
+}
+
+/**
+ * パレットの選択欄を操作できるかを返す。ON・OFF のどちらの状態でも操作できる。
+ * ON のときはパレット変更が新しい基準色での再配色につながり（一貫規約）、OFF のときはパレットが手動
+ * 色に影響しないものの、色の値そのものの編集ではないため色編集の権限では制限しない。
+ */
+export function paletteSelectable(): boolean {
+  return true;
 }
 
 /** 自動配色の有効・無効のチェックボックスを切り替えられるかを返す。常に true である。 */

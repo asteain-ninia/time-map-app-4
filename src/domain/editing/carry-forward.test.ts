@@ -46,7 +46,7 @@ function leaf(id: ReturnType<typeof asFeatureId>, name: string): Feature {
   return createLeafFeature(
     id,
     createBasicAttributes(name, 0, 0),
-    createColorInfo(false, '#111111', '#222222', '#333333', 1, 1),
+    createColorInfo(false, '#111111', '#222222', '#333333', 'default', 1, 1),
     createShape([
       createTerritoryRing(asRingId(`r-${String(id)}`), [
         asVertexId('v1'),
@@ -110,7 +110,7 @@ describe('changedCarriedAttributes — 引き継ぐのは保存の対象だけ',
 
     const recolored = withColor(
       base,
-      createColorInfo(false, '#ff0000', '#222222', '#333333', 1, 1),
+      createColorInfo(false, '#ff0000', '#222222', '#333333', 'default', 1, 1),
     );
     expect(changedCarriedAttributes(carriedAttributesOf(base), carriedAttributesOf(recolored)))
       .toEqual(['fillColor']);
@@ -187,7 +187,7 @@ describe('本当の変更では止まる', () => {
     // 2500 年で名前だけ変わっている。見た目は 0 年のまま続く。
     const recolored = withColor(
       after,
-      createColorInfo(false, '#ff0000', '#222222', '#333333', 1, 1),
+      createColorInfo(false, '#ff0000', '#222222', '#333333', 'default', 1, 1),
     );
     const base = seriesOf(
       at(0, [before]),
@@ -225,7 +225,7 @@ describe('途切れの扱い（所有者裁定 2026-12-22 復活裁定 2=(ア)�
   const before = leaf(fid, '旧名');
   const after = withColor(
     leaf(fid, '新名'),
-    createColorInfo(false, '#ff0000', '#222222', '#333333', 1, 1),
+    createColorInfo(false, '#ff0000', '#222222', '#333333', 'default', 1, 1),
   );
   const featureAt = (series: AnchorSeries, year: number): Feature | undefined =>
     series.entries

@@ -22,7 +22,7 @@ import {
   sharedVertexIdsOf,
 } from './shared-vertex-derivation';
 
-const COLOR = createColorInfo(true, '#111111', '#222222', '#333333', 1, 1);
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333', 'default', 1, 1);
 const vid = (s: string): ReturnType<typeof asVertexId> => asVertexId(s);
 
 /** Two square leaves that SHARE the vertex `vs` on their touching edge. */

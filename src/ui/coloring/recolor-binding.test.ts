@@ -71,9 +71,9 @@ const BASEMAP = {
   meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
 };
 
-function uiSettingsWith(palette: string[]): UiSettings {
+function uiSettingsWith(theme: string, palette: string[]): UiSettings {
   return {
-    project: { ...DEFAULT_PROJECT_SETTINGS, customPalette: palette },
+    project: { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: theme, customPalette: palette },
   };
 }
 
@@ -141,17 +141,17 @@ describe('paletteFromRoot — reads uiSettings.project, not root.settings (criti
     expect(paletteFromRoot(root)).toEqual(DEFAULT_PALETTE);
   });
 
-  it('uses the uiSettings.project custom palette when present', () => {
-    const root = rootWith([], uiSettingsWith(['#112244', '#334466']));
+  it('uses the uiSettings.project custom palette + theme when present', () => {
+    const root = rootWith([], uiSettingsWith('ocean', ['#112244', '#334466']));
     const palette = paletteFromRoot(root);
-    expect(palette.theme).toBe(DEFAULT_PALETTE.theme);
+    expect(palette.theme).toBe('ocean');
     expect(palette.baseColors).toEqual(['#112244', '#334466']);
   });
 
   it('falls back to the default base colours when the custom palette is empty', () => {
-    const root = rootWith([], uiSettingsWith([]));
+    const root = rootWith([], uiSettingsWith('ocean', []));
     const palette = paletteFromRoot(root);
-    expect(palette.theme).toBe(DEFAULT_PALETTE.theme);
+    expect(palette.theme).toBe('ocean');
     expect(palette.baseColors).toEqual(DEFAULT_BASE_COLORS);
   });
 });
@@ -188,7 +188,7 @@ describe('domainRootColorPort — colorOf / autoColorEnabledById', () => {
 
 describe('domainRootColorPort.withColor — preserves the whole root (critique MED)', () => {
   it('keeps uiSettings / settings / baseMap and actually writes the colour at T', () => {
-    const ui = uiSettingsWith(['#112244']);
+    const ui = uiSettingsWith('ocean', ['#112244']);
     const root = rootWith(
       [historyAt(leafFeature('A', ['a1', 'a2', 'a3'], color(true, '#000000')), ['a1', 'a2', 'a3'])],
       ui,
@@ -204,7 +204,7 @@ describe('domainRootColorPort.withColor — preserves the whole root (critique M
   });
 
   it('is a lossless no-op when the feature is not effective at T (not-found branch)', () => {
-    const ui = uiSettingsWith(['#112244']);
+    const ui = uiSettingsWith('ocean', ['#112244']);
     const root = rootWith(
       [historyAt(leafFeature('A', ['a1', 'a2', 'a3'], color(true, '#000000')), ['a1', 'a2', 'a3'])],
       ui,
@@ -460,7 +460,7 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
 
   it('パレット変更で発火が確定する確定では、辺が変わっても前グラフを組まない', () => {
     const { baseline, finalState } = adjacencyChangeRoots(true, true);
-    const withPalette = { ...finalState, uiSettings: uiSettingsWith(['#111111', '#222222']) };
+    const withPalette = { ...finalState, uiSettings: uiSettingsWith('ocean', ['#111111', '#222222']) };
     const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
     try {
       const cmd = maybeComposeAutoRecolor(swapCommand(baseline, withPalette), baseline, T);
@@ -492,11 +492,11 @@ describe('maybeComposeAutoRecolor — FR-100 type changes fire (Codex HIGH #2)',
   it('recolors when the palette changes while auto-color is ON (FR-109)', () => {
     const baseline = rootWith(
       [historyAt(leafFeature('A', VIDS, color(true, DEFAULT_BASE_COLORS[0]!)), VIDS)],
-      uiSettingsWith([]), // → DEFAULT palette
+      uiSettingsWith('default', []), // → DEFAULT palette
     );
     const postRoot = rootWith(
       [historyAt(leafFeature('A', VIDS, color(true, DEFAULT_BASE_COLORS[0]!)), VIDS)],
-      uiSettingsWith(['#111111', '#222222']), // different base colours
+      uiSettingsWith('ocean', ['#111111', '#222222']), // different base colours
     );
     const cmd = maybeComposeAutoRecolor(swapCommand(baseline, postRoot), baseline, T);
     expect(isCompositeCommand(cmd)).toBe(true); // palette change re-resolves the auto colour
@@ -566,7 +566,7 @@ describe('domainRootColorPort.withColors — 1 件ずつ withColor を重ねた�
         { featureId: asFeatureId('D'), series: { entries: [eD] } },
         { featureId: asFeatureId('E'), series: { entries: [eE] } },
       ],
-      uiSettingsWith(['#112244']),
+      uiSettingsWith('ocean', ['#112244']),
     );
   }
 

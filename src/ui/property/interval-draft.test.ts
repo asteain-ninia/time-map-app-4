@@ -114,7 +114,7 @@ describe('readIntervalDraft', () => {
 describe('下書きを新しい確定値の上へ移す', () => {
   const values: PropertyEditValues = {
     name: '甲', kindLabel: '', referenceName: '', detailDocument: '', autoColorEnabled: false, fillColor: '',
-    fillOpacity: 1, selectedColor: '', selectedOpacity: 1, borderColor: '',
+    fillOpacity: 1, selectedColor: '', selectedOpacity: 1, borderColor: '', paletteTheme: '',
   };
   const old = entryOf(500, 900);
   const confirmed = (entry: AnchorEntry | null) => ({ values, interval: intervalDraftOf(entry) });

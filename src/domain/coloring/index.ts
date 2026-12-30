@@ -53,6 +53,7 @@ export {
 export {
   colorValuesEditable,
   usesAreaStyle,
+  paletteSelectable,
   autoColorToggleable,
   manualColorsOnDisable,
   applyAutoColors,

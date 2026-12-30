@@ -89,7 +89,7 @@ describe('プロジェクト設定の変更は取り消しの 1 手（1-4）', (
   it('プロジェクト名を変えた直後の取り消しは、名前を戻し、その前の編集は戻さない', () => {
     const f = makeFunnel();
     // その前の編集（パレットの変更。取り消せる別の編集）。
-    expect(f.commitSettings({ customPalette: ['#112244'] })).toBe(true);
+    expect(f.commitSettings({ defaultPaletteTheme: 'ocean', customPalette: ['#112244'] })).toBe(true);
     expect(f.commitSettings({ projectName: '三回目の名前' })).toBe(true);
     expect(f.store.getState().projectSettings.projectName).toBe('三回目の名前');
     expect(f.store.getState().projectDirty).toBe(true);
@@ -97,7 +97,7 @@ describe('プロジェクト設定の変更は取り消しの 1 手（1-4）', (
     f.undo();
     expect(f.store.getState().projectSettings.projectName).toBe('');
     // その前の編集（パレット）は戻っていない。
-    expect(f.store.getState().projectSettings.customPalette).toEqual(['#112244']);
+    expect(f.store.getState().projectSettings.defaultPaletteTheme).toBe('ocean');
 
     f.redo();
     expect(f.store.getState().projectSettings.projectName).toBe('三回目の名前');
@@ -132,22 +132,23 @@ describe('プロジェクト設定の変更は取り消しの 1 手（1-4）', (
     expect(f.commitSettings({})).toBe(false);
   });
 
-  it('パレットだけを変えると、ui の節のカスタムの基準色だけが変わり、ほかは元のまま', () => {
+  it('パレットだけを変えると、ui の節のパレットの 2 項目だけが変わり、ほかは元のまま', () => {
     const before = root();
     const command = createProjectSettingsChangeCommand(
       before,
-      { ...DEFAULT_PROJECT_SETTINGS, customPalette: ['#112244', '#334466'] },
+      { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: 'ocean', customPalette: ['#112244', '#334466'] },
     );
     const next = command!.execute(before).state;
+    expect(next.uiSettings.project.defaultPaletteTheme).toBe('ocean');
     expect(next.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
     // 記録・プロジェクトの設定・背景地図は同じ参照のまま。
     expect(next.histories).toBe(before.histories);
     expect(next.settings).toBe(before.settings);
     expect(next.baseMap).toBe(before.baseMap);
     // ui の節のパレット以外の項目も変わらない。
-    const { customPalette: _p, ...rest } = next.uiSettings.project;
-    const { customPalette: _bp, ...beforeRest } = before.uiSettings.project;
-    void [_p, _bp];
+    const { defaultPaletteTheme: _t, customPalette: _p, ...rest } = next.uiSettings.project;
+    const { defaultPaletteTheme: _bt, customPalette: _bp, ...beforeRest } = before.uiSettings.project;
+    void [_t, _p, _bt, _bp];
     expect(rest).toEqual(beforeRest);
   });
 
@@ -161,7 +162,7 @@ describe('プロジェクト設定の変更は取り消しの 1 手（1-4）', (
   it('状態行と取り消しで言う操作名は「設定の変更」、パレットだけなら「配色の変更」', () => {
     const f = makeFunnel();
     f.commitSettings({ projectName: 'x' });
-    f.commitSettings({ customPalette: ['#112244'] });
+    f.commitSettings({ defaultPaletteTheme: 'ocean' });
     expect(f.labels).toEqual(['設定の変更', '配色の変更']);
   });
 });

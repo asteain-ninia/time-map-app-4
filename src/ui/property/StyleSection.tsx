@@ -4,7 +4,7 @@
 // (`resolveStylePermissions`) gates every color VALUE control (fill/selected
 // pickers + transparency sliders) — when auto-color is ON they are read-only
 // (閲覧のみ), when OFF they are released (教訓 5.13). The auto-color checkbox
-// stays operable in both states. There is no per-widget
+// stays operable in both states. The recorded palette theme is not editable (B892). There is no per-widget
 // permission branch and no editable shortcut behind a disabled picker (裏口なし).
 //
 // This component is presentation-only: it reports value changes through `onChange`
@@ -22,7 +22,7 @@ import {
 
 export interface StyleSectionProps {
   readonly values: StyleValues;
-  /** 自動配色が効く地物か（`usesAreaStyle`）。偽なら自動配色の欄を出さない。 */
+  /** 自動配色が効く地物か（`usesAreaStyle`）。偽なら自動配色とパレットの欄を出さない。 */
   readonly areaStyle: boolean;
   /** Whether the whole section is interactive at all (e.g. edit mode + area). */
   readonly sectionEnabled: boolean;

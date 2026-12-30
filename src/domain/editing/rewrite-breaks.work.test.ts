@@ -24,7 +24,7 @@ vi.mock('../persistence/consistency-seams', async (load) => {
   return { ...actual, tJunctionSlices: vi.fn(actual.tJunctionSlices) };
 });
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const v = (id: string, lon: number, lat: number): Vertex => vertex.createVertex(asVertexId(id), createCoordinate(lon, lat));
 const years = [0,300,600,900,1200,1500,2500,3000,3500,4000];
 function wovenPair(index: number, n: number) {

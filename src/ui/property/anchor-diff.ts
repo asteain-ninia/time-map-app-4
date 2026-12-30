@@ -172,7 +172,8 @@ function styleChanged(before: Feature, after: Feature): boolean {
     b.fillOpacity !== a.fillOpacity ||
     b.selectedColor !== a.selectedColor ||
     b.selectedOpacity !== a.selectedOpacity ||
-    b.borderColor !== a.borderColor
+    b.borderColor !== a.borderColor ||
+    b.paletteTheme !== a.paletteTheme
   );
 }
 

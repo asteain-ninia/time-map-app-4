@@ -479,6 +479,7 @@ function ProjectTab(props: {
   const { dialog, canEdit, onRequestBasemapReplace, hidden } = props;
   const d = dialog.projectDraft;
   const set = dialog.setProjectField;
+  // B892: ファイルの既定パレットテーマは下書きに保持し、画面からは変えない。
 
   const setNum = (key: ProjectSettingKey, raw: string): void => {
     set(key as never, numberFromInput(raw) as never);

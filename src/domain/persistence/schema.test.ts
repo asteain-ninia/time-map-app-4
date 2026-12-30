@@ -20,19 +20,6 @@ describe('schema — logical completeness (受け入れ基準1, FR-103)', () => 
     expect(parsed.success).toBe(true);
   });
 
-  it('B892: 地物とプロジェクトに使わないテーマ欄を残さない（旧形式の読替えはしない）', () => {
-    const manifest = serialize(richValidProject());
-    const color = manifest.histories[0]!.entries[0]!.anchor.snapshot.features[0]!.color;
-    expect(color).not.toHaveProperty('paletteTheme');
-    expect(manifest.ui?.project).not.toHaveProperty('defaultPaletteTheme');
-    const oldColor = structuredClone(manifest);
-    Object.assign(oldColor.histories[0]!.entries[0]!.anchor.snapshot.features[0]!.color, { paletteTheme: 'default' });
-    expect(manifestSchema.safeParse(oldColor).success).toBe(false);
-    const oldProject = structuredClone(manifest);
-    Object.assign(oldProject.ui!.project!, { defaultPaletteTheme: 'default' });
-    expect(manifestSchema.safeParse(oldProject).success).toBe(false);
-  });
-
   it('rejects a manifest missing a required top-level element', () => {
     const withoutSettings = serialize(richValidProject()) as Record<string, unknown>;
     delete withoutSettings['settings'];
@@ -353,6 +340,7 @@ describe('ui settings — semantic range/order enforcement (bug-hunt regression)
         baseMapId: '@preset/equirectangular-world',
         areaLabelOccupancyThreshold: 0.3,
         newAreaAutoColorDefault: false,
+        defaultPaletteTheme: 'default',
         customPalette: ['#112233'],
         zoomMin: 1,
         zoomMax: 50,
@@ -577,6 +565,7 @@ describe('ui.app はプロジェクトのファイルに入れない（1-3）', 
         baseMapId: '',
         areaLabelOccupancyThreshold: 0.02,
         newAreaAutoColorDefault: true,
+        defaultPaletteTheme: 'default',
         customPalette: [],
         zoomMin: 1,
         zoomMax: 50,

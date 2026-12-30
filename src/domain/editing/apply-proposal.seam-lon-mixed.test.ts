@@ -35,7 +35,7 @@ import { applyDrillProposal, applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 const leaf = (id: string, vs: readonly Vertex[]): LeafFeature =>
   createLeafFeature(

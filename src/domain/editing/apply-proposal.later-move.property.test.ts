@@ -54,7 +54,7 @@ import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposal
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
 
 const A_IDS = ['a0', 's1', 's2', 'a3'] as const;

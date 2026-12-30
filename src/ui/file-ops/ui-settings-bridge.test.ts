@@ -54,6 +54,7 @@ describe('ui-settings bridge — プロジェクト設定の全項目が保存�
     baseMapId: 'another-map',
     areaLabelOccupancyThreshold: 0.11,
     newAreaAutoColorDefault: !DEFAULT_PROJECT_SETTINGS.newAreaAutoColorDefault,
+    defaultPaletteTheme: 'another-theme',
     customPalette: ['#010203', '#040506'],
     zoomMin: 0.5,
     zoomMax: 900,

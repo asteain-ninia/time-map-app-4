@@ -19,7 +19,7 @@ import { REPAIR_OPTION } from './repair';
 import { repairAndRecheck } from './fixtures-repair';
 import type { DomainProject, FeatureHistory } from './serialize';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 
 type Pt = readonly [string, number, number];
 

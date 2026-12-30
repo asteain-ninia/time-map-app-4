@@ -35,7 +35,7 @@ export interface RailTick {
 
 /**
  * 表示範囲に目盛りを打つ。間隔は 1/2/5 × 10^n の候補から `targetTicks` 本に近いものを選ぶ（既存の
- * 規則をそのまま使う）。位置は錨の印と **同じ写像**（`dayToPixel`）で計算する。
+ * 規則を年に使う）。月は年初にそろう 1・2・3・6 か月から選ぶ。位置は錨の印と **同じ写像**（`dayToPixel`）で計算する。
  */
 export function railTicks(
   view: TimeBarView,
@@ -56,20 +56,27 @@ export function railTicks(
   }
   if (out.length >= 2) return out;
 
-  // 年の目盛りが 2 本立たない範囲では、暦の月の始めを年と同じ刻み幅の規則で並べる。
+  // 年の目盛りが 2 本立たない範囲では、年初にそろう 1・2・3・6 か月の刻みで並べる。
   // 月番号は負の年にも連続する値へ移し、月の位置は日数を正規化して求める（毎月同じ日数とは限らない）。
   const minPoint = denormalize(view.min, calendar);
   const maxPoint = denormalize(view.max, calendar);
   const months = monthsPerYear(calendar);
   const minMonth = minPoint.year * months + minPoint.month - 1 + (minPoint.day === 1 ? 0 : 1);
   const maxMonth = maxPoint.year * months + maxPoint.month - 1;
-  const monthInterval = chooseYearTickInterval(Math.max(1, maxMonth - minMonth), targetTicks);
+  const roughMonths = targetTicks <= 0 ? 1 : Math.max(1, maxMonth - minMonth) / targetTicks;
+  const chosen = [1, 2, 3, 6].find((step) => step >= roughMonths);
+  const monthInterval = chosen ?? 6;
+  const firstMonth = Math.ceil(minMonth / monthInterval) * monthInterval;
+  const count = Math.max(0, Math.floor((maxMonth - firstMonth) / monthInterval) + 1);
   const monthTicks: RailTick[] = [];
-  for (let m = Math.ceil(minMonth / monthInterval) * monthInterval; m <= maxMonth; m += monthInterval) {
-    const year = Math.floor(m / months);
-    const point = timePointYearMonth(year, m - year * months + 1);
-    const px = dayToPixel(normalize(point, calendar) as number, view);
-    monthTicks.push({ year, px, label: formatTimePoint(point), unit: 'month', key: `m${String(m)}` });
+  // きわめて少ない本数を求められた広い範囲で、半年ごとの目盛りを大量に作らない。
+  if (chosen !== undefined || count <= Math.max(2, Math.ceil(targetTicks) + 1)) {
+    for (let m = firstMonth; m <= maxMonth; m += monthInterval) {
+      const year = Math.floor(m / months);
+      const point = timePointYearMonth(year, m - year * months + 1);
+      const px = dayToPixel(normalize(point, calendar) as number, view);
+      monthTicks.push({ year, px, label: formatTimePoint(point), unit: 'month', key: `m${String(m)}` });
+    }
   }
   if (monthTicks.length >= 2) return monthTicks;
 

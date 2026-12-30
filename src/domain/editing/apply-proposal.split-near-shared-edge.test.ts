@@ -38,7 +38,7 @@ import { applySplitProposal } from './apply-carve-proposal';
 import { splitOnScreen } from '../../test-support/screen-proposals';
 
 const GEO = createGeoParams(40075, 0);
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const T = timePointYear(0);
 /** 量子化の目盛り 1 つ（度）。 */
 const STEP = 1e-7;

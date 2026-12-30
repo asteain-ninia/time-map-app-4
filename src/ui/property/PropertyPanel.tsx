@@ -323,6 +323,7 @@ const EMPTY_VALUES: PropertyEditValues = {
   selectedColor: '',
   selectedOpacity: 1,
   borderColor: '',
+  paletteTheme: '',
 };
 
 /** 確定済みの姿から作る下書きの初めの値。 */

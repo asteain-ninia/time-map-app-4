@@ -12,7 +12,7 @@
 // whose commit time differs from store.currentTime.
 //
 // PALETTE SOURCE (critique HIGH): DomainProject.settings is the narrow
-// geodesy/grid/snap surface and carries NO palette. The custom base
+// geodesy/grid/snap surface and carries NO palette. The palette theme + custom
 // colours live in uiSettings.project (FR-109), and paletteFromRoot reads there —
 // reading root.settings would not compile.
 //
@@ -33,7 +33,6 @@ import {
   type PeriodRange,
   composeWithRecolor,
   createPalette,
-  DEFAULT_PALETTE_THEME,
 } from '../../domain/coloring';
 import { buildAdjacencyFromLeaves, createLeafAdjacencyMemo } from '../../domain/coloring/adjacency-from-features';
 import { recolorInputChanged } from '../../domain/coloring/recolor-command';
@@ -61,13 +60,13 @@ import { anchorStartsAt } from '../property/save-result';
 export type DomainRoot = DomainProject;
 
 /**
- * Resolve the palette to colour from (FR-100 / FR-109). The custom base
- * colours live in `uiSettings.project`; B892 leaves one fixed theme.
+ * Resolve the palette to colour from (FR-100 / FR-109). The theme + custom base
+ * colours live in `uiSettings.project`.
  * NEVER read from `root.settings` — that surface has no palette fields.
  */
 export function paletteFromRoot(root: DomainRoot): Palette {
   const project = root.uiSettings.project;
-  return createPalette(DEFAULT_PALETTE_THEME, project.customPalette);
+  return createPalette(project.defaultPaletteTheme, project.customPalette);
 }
 
 /**

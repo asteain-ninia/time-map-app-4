@@ -271,10 +271,9 @@ describe('PropertyPanel — view-only mode (FR-99前段, 教訓 5.13)', () => {
     renderPanel(makeStore({ active: true, mode: 'view' }));
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toBeDisabled();
     expect(screen.getByLabelText(PROPERTY_STRINGS.borderColorLabel)).toBeDisabled();
-    // U33 style section is part of the U32 panel; view mode disables it whole
-    // (sectionEnabled=false) — the palette dropdown and fill picker are disabled
-    // even though the palette is normally operable in edit mode (教訓 5.13).
-    expect(screen.queryByLabelText('使用パレット')).not.toBeInTheDocument();
+    // U33 style section is part of the U32 panel; view mode disables it whole.
+    expect(screen.getByTestId('style-section').querySelectorAll('select')).toHaveLength(0);
+    expect(screen.getByLabelText(STYLE_STRINGS.autoColorLabel)).toBeDisabled();
     expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toBeDisabled();
     expect(screen.queryByTestId('save-button')).not.toBeInTheDocument();
     expect(screen.getByTestId('view-only-notice')).toBeInTheDocument();
@@ -492,11 +491,39 @@ describe('PropertyPanel — 地物の切り替えと錨の欄 (BUG B, 教訓 5.2
 });
 
 describe('PropertyPanel — U33 style section integration (FR-100 / FR-102, AC1)', () => {
-  it('mounts the StyleSection inside the panel (fill picker present; no palette selector)', () => {
+  it('mounts the StyleSection inside the panel (no palette dropdown)', () => {
     renderPanel(makeStore({ active: true }));
     expect(screen.getByTestId('style-section')).toBeInTheDocument();
-    expect(screen.queryByLabelText('使用パレット')).not.toBeInTheDocument();
+    expect(screen.getByTestId('style-section').querySelectorAll('select')).toHaveLength(0);
     expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toBeInTheDocument();
+  });
+
+  it('B892: a change to another field retains the stored palette theme in the anchor edit intent', () => {
+    const intents: PropertyEditIntent[] = [];
+    const store = makeStore({ active: true });
+    render(
+      <PropertyPanel
+        store={store}
+        featureLookup={{ featureAt: id => id === fA ? { ...featureA(), color: {...featureA().color, paletteTheme:'legacy-theme'} } : featureLookup.featureAt(id) }}
+        anchorLookup={anchorLookup}
+        editDispatch={{ dispatchEdit: (i) => intents.push(i) }}
+        calendar={cal}
+        ownerLookup={ownerLookup}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('anchor-row-a2')); // edit target = a2 (1573)
+    // Change a real style field. The hidden stored theme remains untouched.
+    expect(screen.getByTestId('style-section').querySelectorAll('select')).toHaveLength(0);
+    fireEvent.click(screen.getByLabelText(STYLE_STRINGS.autoColorLabel));
+    fireEvent.change(screen.getByLabelText(STYLE_STRINGS.fillColorLabel,{exact:true}), { target: { value:'#ff0000' } });
+    fireEvent.click(screen.getByTestId('save-button'));
+
+    expect(intents).toHaveLength(1);
+    // ONE intent (one undo unit) carrying the original palette theme.
+    expect(intents[0]!.attributes.paletteTheme).toBe('legacy-theme');
+    expect(intents[0]!.attributes.fillColor).toBe('#ff0000');
+    expect(intents[0]!.editTime.year).toBe(1573);
   });
 
   it('a 透過度（アルファ）slider edit saves as part of the single anchor edit intent (AC1・AC5)', () => {
@@ -1218,6 +1245,7 @@ describe('PropertyPanel — 飾りの開始年／終了年は読み取り専用�
         'fillOpacity',
         'kindLabel',
         'name',
+        'paletteTheme',
         'referenceName',
         'selectedColor',
         'selectedOpacity',

@@ -101,7 +101,7 @@ const BASEMAP: BaseMapReference = {
   meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
 };
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 0.5, 0.75);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 0.5, 0.75);
 
 // --- arbitraries built from REAL domain factories (R7) ----------------------
 
@@ -420,6 +420,7 @@ function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
         '#102030',
         '#405060',
         '#708090',
+        'default',
         cmd.opacity,
         0.75,
       );

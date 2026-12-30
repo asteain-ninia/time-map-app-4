@@ -20,7 +20,7 @@ import { createEditSessionPort } from './edit-session-adapter';
 import { buildEditSnapshot } from './edit-session-snapshot';
 import { NO_MODIFIERS } from './ports';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 
 /** 経度 `border` で頂点 a・b を共有する 2 面 W・E（どちらも 0 年の錨だけ）。東の端は `east`。 */
 function loaded(border: number, east: number): DomainProject {

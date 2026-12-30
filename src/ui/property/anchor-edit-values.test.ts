@@ -15,7 +15,7 @@ import { anchorEditValueText } from './anchor-edit-values';
 import { featureAreaKm2At } from './derived-values';
 import { formatAreaKm2 } from './messages';
 
-const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1', 0.7);
+const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1', 'default', 0.7);
 
 function colorText(feature: Feature, vertices: readonly Vertex[]): string {
   const entry = history(feature.id, [{ year: 1000, features: [feature], vertices: [...vertices] }]).series.entries[0]!;

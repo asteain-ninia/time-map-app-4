@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveStylePermissions, clampOpacity } from './style-section';
 
 describe('style-section: permission resolution (FR-102 / 教訓 5.13)', () => {
-  it('auto-color ON => color values read-only, toggle operable', () => {
+  it('auto-color ON => color values read-only, palette + toggle operable', () => {
     const p = resolveStylePermissions(true, true);
     expect(p.colorValuesEditable).toBe(false);
     expect(p.autoColorToggleable).toBe(true);

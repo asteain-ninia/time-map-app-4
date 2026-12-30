@@ -14,6 +14,7 @@ import { STYLE_STRINGS, type StyleValues } from './style-section';
 
 const BASE: StyleValues = {
   autoColorEnabled: false,
+  paletteTheme: 'default',
   fillColor: '#4e79a7',
   fillOpacity: 1,
   selectedColor: '#7da3c9',
@@ -38,7 +39,7 @@ describe('StyleSection: structure (FR-102)', () => {
   it('renders all style controls', () => {
     renderSection();
     expect(screen.getByLabelText(STYLE_STRINGS.autoColorLabel)).toBeInTheDocument();
-    expect(screen.queryByLabelText('使用パレット')).not.toBeInTheDocument();
+    expect(screen.getByTestId('style-section').querySelectorAll('select')).toHaveLength(0);
     expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toBeInTheDocument();
     expect(screen.getByLabelText(STYLE_STRINGS.selectedColorLabel)).toBeInTheDocument();
   });
@@ -59,7 +60,7 @@ describe('StyleSection: auto-color ON => color values read-only (教訓 5.13)', 
 
   it('keeps the auto-color checkbox operable', () => {
     renderSection({ autoColorEnabled: true });
-    expect(screen.queryByLabelText('使用パレット')).not.toBeInTheDocument();
+    expect(screen.getByTestId('style-section').querySelectorAll('select')).toHaveLength(0);
     expect(screen.getByLabelText(STYLE_STRINGS.autoColorLabel)).toBeEnabled();
   });
 

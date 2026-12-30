@@ -27,7 +27,7 @@ function face(autoColor: boolean): Feature {
   return createLeafFeature(
     asFeatureId('f-1'),
     createBasicAttributes('面', 0, 0),
-    createColorInfo(autoColor, '#aa5500', '#ffcc00', '#000000', 0.7, 0.9),
+    createColorInfo(autoColor, '#aa5500', '#ffcc00', '#000000', 'default', 0.7, 0.9),
     createShape([
       createTerritoryRing(asRingId('r'), [asVertexId('a'), asVertexId('b'), asVertexId('c')]),
     ]),

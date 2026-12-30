@@ -351,6 +351,7 @@ describe('B994: 自動の色だけと利用者が書いた属性を区別する'
     ['塗りの透明度', { fillOpacity: 0.42 }],
     ['選択の透明度', { selectedOpacity: 0.31 }],
     ['境界色', { borderColor: '#aabbcc' }],
+    ['パレット', { paletteTheme: '変更したパレット' }],
   ] as const)('%s は自動配色に戻しても利用者の値を残す', (_, values) => {
     const copied = colorExtension(colorFixture(false, false, true, 'tail'));
     const manualChanged = edit(copied, 1500, { autoColorEnabled: false, ...values });

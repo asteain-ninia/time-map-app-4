@@ -78,7 +78,7 @@ import {
   resolveShareLanding,
   applySharePair,
 } from './vertex-remap-snap';
-import { cornerStayAt, dissolvedStayAt, editDissolvedAt, keptFrom, type CornerStay } from '../affiliation/dissolved-direct-domain';
+import { aggregateMoveStayAt, cornerStayAt, dissolvedStayAt, editDissolvedAt, keptFrom, type CornerStay } from '../affiliation/dissolved-direct-domain';
 import { buildForest, descendantIds } from '../hierarchy/forest';
 import { settleParentsAfterVanish } from './parent-settle';
 import { withVertexRenameMarks, type VertexRename } from './rename-marks';
@@ -233,7 +233,7 @@ function recordedStayOf(
   const under = new Set(descendantIds(buildForest(present.map(([f]) => f)), featureId));
   const moved = present.filter(([f]) => under.has(f.id)).map(([f, vertices]) => [f.id, movedOf(f, vertices)] as const)
     .filter(([, corners]) => corners.length > 0);
-  return cornerStayAt(root, new Map(moved), anchorTime, calendar);
+  return aggregateMoveStayAt(root, new Map(moved), anchorTime, calendar);
 }
 
 /**

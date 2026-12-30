@@ -71,6 +71,7 @@ export interface CarriedAttributes {
   readonly selectedColor: string;
   readonly selectedOpacity: number;
   readonly borderColor: string;
+  readonly paletteTheme: string;
 }
 
 /** 引き継ぎの単位（分岐識別子は定数を経由する、教訓 5.19）。 */
@@ -85,6 +86,7 @@ export const CARRIED_ATTRIBUTE = {
   SelectedColor: 'selectedColor',
   SelectedOpacity: 'selectedOpacity',
   BorderColor: 'borderColor',
+  PaletteTheme: 'paletteTheme',
 } as const;
 
 export type CarriedAttributeKey =
@@ -110,6 +112,7 @@ export function carriedAttributesOf(feature: Feature): CarriedAttributes {
     selectedColor: feature.color.selectedColor,
     selectedOpacity: feature.color.selectedOpacity,
     borderColor: feature.color.borderColor,
+    paletteTheme: feature.color.paletteTheme,
   };
 }
 
@@ -363,6 +366,7 @@ function withCarried(
     CARRIED_ATTRIBUTE.SelectedColor,
     CARRIED_ATTRIBUTE.SelectedOpacity,
     CARRIED_ATTRIBUTE.BorderColor,
+    CARRIED_ATTRIBUTE.PaletteTheme,
   ];
   if (colorKeys.some((k) => set.has(k))) {
     const c = next.color;
@@ -373,6 +377,7 @@ function withCarried(
         set.has(CARRIED_ATTRIBUTE.FillColor) ? after.fillColor : c.fillColor,
         set.has(CARRIED_ATTRIBUTE.SelectedColor) ? after.selectedColor : c.selectedColor,
         set.has(CARRIED_ATTRIBUTE.BorderColor) ? after.borderColor : c.borderColor,
+        set.has(CARRIED_ATTRIBUTE.PaletteTheme) ? after.paletteTheme : c.paletteTheme,
         set.has(CARRIED_ATTRIBUTE.FillOpacity) ? after.fillOpacity : c.fillOpacity,
         set.has(CARRIED_ATTRIBUTE.SelectedOpacity) ? after.selectedOpacity : c.selectedOpacity,
       ),

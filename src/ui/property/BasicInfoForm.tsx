@@ -150,6 +150,7 @@ export interface BasicInfoFormProps {
 function styleValuesFromDraft(draft: PropertyEditValues): StyleValues {
   return {
     autoColorEnabled: draft.autoColorEnabled,
+    paletteTheme: draft.paletteTheme,
     fillColor: draft.fillColor,
     fillOpacity: draft.fillOpacity,
     selectedColor: draft.selectedColor,
@@ -244,7 +245,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
     ? PROPERTY_STRINGS.parentDisabledReason
     : PROPERTY_STRINGS.viewOnlyNotice;
 
-  // 点情報・線情報では、変えても地図に反映されない欄（境界色・自動配色）を出さない（B586）。
+  // 点情報・線情報では、変えても地図に反映されない欄（境界色・自動配色・パレット）を出さない（B586）。
   const areaStyle = usesAreaStyle(feature.kind);
   return (
     <section className="basic-info" data-testid="basic-info" data-text-history-key={props.textHistoryKey}>
@@ -464,7 +465,8 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
         選択表示色 as the single permission-gated section (教訓 5.13). It binds to the
         SAME draft as the rest of the form, so a style change lands
         on the single anchor edit + undo unit (U33 AC1 / FR-59). The sole basic-color
-        attribute it does NOT own — 境界色 (FR-97) — stays in the 色情報 fieldset below.
+        editable attribute it does NOT own — 境界色 (FR-97) — stays in the 色情報 fieldset below.
+        B892: 使用パレットは下書きに元の値を保持するが、画面から変更しない。
       */}
       <StyleSection
         values={styleValuesFromDraft(draft)}

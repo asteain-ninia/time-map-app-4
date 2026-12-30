@@ -34,7 +34,7 @@ import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { applyToEnd, type ApplyingBinding } from '../../test-support/apply-to-end';
 import { splitOnScreen } from '../../test-support/screen-proposals';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const Y = timePointYear;
 const FACES = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
 const gridId = (x: number, y: number): string => `g${String(x)}_${String(y)}`;

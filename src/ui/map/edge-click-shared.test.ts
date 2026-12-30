@@ -41,7 +41,7 @@ import { createEditSessionPort } from './edit-session-adapter';
 import { buildEditSnapshot, buildMovingRings, ringIdForLeafVertex } from './edit-session-snapshot';
 import { NO_MODIFIERS } from './ports';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
 const TIME = timePointYear(0);
 const NEW = asVertexId('new-1');
 const v = (id: string, lon: number, lat: number): Vertex =>

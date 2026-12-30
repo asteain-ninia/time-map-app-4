@@ -55,7 +55,8 @@ export function propertyValuesEqual(a: PropertyEditValues, b: PropertyEditValues
     a.fillOpacity === b.fillOpacity &&
     a.selectedColor === b.selectedColor &&
     a.selectedOpacity === b.selectedOpacity &&
-    a.borderColor === b.borderColor
+    a.borderColor === b.borderColor &&
+    a.paletteTheme === b.paletteTheme
   );
 }
 
@@ -101,6 +102,7 @@ export function rebasePropertyValues(
     selectedColor: pick('selectedColor'),
     selectedOpacity: pick('selectedOpacity'),
     borderColor: pick('borderColor'),
+    paletteTheme: pick('paletteTheme'),
   };
 }
 
@@ -141,6 +143,7 @@ export function isNoOpEdit(feature: Feature, next: PropertyEditValues): boolean 
     next.fillColor,
     next.selectedColor,
     next.borderColor,
+    next.paletteTheme,
     next.fillOpacity,
     next.selectedOpacity,
   );
@@ -167,6 +170,7 @@ export function featureWithEditValues(feature: Feature, v: PropertyEditValues): 
             v.fillColor,
             v.selectedColor,
             v.borderColor,
+            v.paletteTheme,
             v.fillOpacity,
             v.selectedOpacity,
           ),

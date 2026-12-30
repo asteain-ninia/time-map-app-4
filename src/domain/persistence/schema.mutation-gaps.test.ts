@@ -31,6 +31,7 @@ function uiProject(overrides: Record<string, unknown>): Record<string, unknown> 
       baseMapId: '@preset/equirectangular-world',
       areaLabelOccupancyThreshold: 0.3,
       newAreaAutoColorDefault: false,
+      defaultPaletteTheme: 'default',
       customPalette: ['#112233'],
       zoomMin: 1,
       zoomMax: 50,

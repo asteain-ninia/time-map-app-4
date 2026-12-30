@@ -37,25 +37,6 @@ function allFeatures(project: ReturnType<typeof deserialize>): Feature[] {
 }
 
 describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
-  it('B892: テーマ欄を保存せず、全地物の色・不透明度とカスタムの基準色を往復する', () => {
-    const base = richValidProject();
-    const customPalette = ['#334466', '#112244', '#334466'];
-    const project = { ...base, uiSettings: { project: { ...base.uiSettings.project, customPalette } } };
-    const serialized = JSON.stringify(serialize(project));
-    expect(serialized).not.toContain('"paletteTheme":');
-    expect(serialized).not.toContain('"defaultPaletteTheme":');
-    const parsed = parseManifest(JSON.parse(serialized));
-    expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);
-    if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error('保存した記録を読めない');
-    const restored = deserialize(parsed.manifest);
-    expect(projectsEqual(project, restored)).toBe(true);
-    expect(restored.uiSettings.project.customPalette).toEqual(customPalette);
-    expect(allFeatures(restored).map(f => f.color)).toEqual(allFeatures(project).map(f => f.color));
-    expect(allFeatures(restored).map(f => [f.color.fillOpacity, f.color.selectedOpacity])).toEqual(
-      allFeatures(project).map(() => [0.5, 0.75]),
-    );
-  });
-
   it('is the identity for a rich project (every persisted element)', () => {
     const project = richValidProject();
     const restored = deserialize(serialize(project));
@@ -321,6 +302,7 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
         baseMapId: '@preset/equirectangular-world',
         areaLabelOccupancyThreshold: 0.3,
         newAreaAutoColorDefault: false,
+        defaultPaletteTheme: 'default',
         customPalette: [],
         zoomMin: 1,
         zoomMax: 50,
@@ -374,7 +356,7 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
     const leaf = createLeafFeature(
       asFeatureId('g-leaf'),
       createBasicAttributes('金国', 0, 100),
-      createColorInfo(true, '#102030', '#405060', '#708090', 0.5, 0.75),
+      createColorInfo(true, '#102030', '#405060', '#708090', 'default', 0.5, 0.75),
       createShape([ring]),
       { kindLabel: '王国', parentId: asFeatureId('g-parent') },
     );
@@ -414,6 +396,7 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
           baseMapId: '',
           areaLabelOccupancyThreshold: 0.02,
           newAreaAutoColorDefault: true,
+          defaultPaletteTheme: 'default',
           customPalette: [],
           zoomMin: 1,
           zoomMax: 50,
@@ -446,7 +429,8 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
                     "fillOpacity": 0.5,
                     "selectedColor": "#405060",
                     "selectedOpacity": 0.75,
-                    "borderColor": "#708090"
+                    "borderColor": "#708090",
+                    "paletteTheme": "default"
                   },
                   "kindLabel": "王国",
                   "parentId": "g-parent",
@@ -541,6 +525,7 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
       "baseMapId": "",
       "areaLabelOccupancyThreshold": 0.02,
       "newAreaAutoColorDefault": true,
+      "defaultPaletteTheme": "default",
       "customPalette": [],
       "zoomMin": 1,
       "zoomMax": 50
