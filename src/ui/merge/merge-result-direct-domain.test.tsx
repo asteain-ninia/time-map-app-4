@@ -138,7 +138,7 @@ describe('直轄領を持つ国どうしの合体（結合）: 直轄領は 1 �
       ...base.filter((h) => h.featureId !== fid('B') && h.featureId !== fid('BS')),
       hist('AD', [[0, direct(ad, 'A')], [1500, direct(ad, 'A')]]),
       hist('B', [[0, country('B')], [2500, country('B', 'B 改'), 3000]]),
-      hist('BD', [[0, direct(bd, 'B')], [2000, direct(wide, 'B')], [2500, direct({ ...wide, feature: { ...wide.feature, attributes: withName(wide.feature.attributes, 'x') } }, 'B', { attributes: withName(wide.feature.attributes, 'B 改 直轄領') }), 3000]]),
+      hist('BD', [[0, direct(bd, 'B')], [2000, direct(wide, 'B')], [2500, direct(wide, 'B', { attributes: withName(wide.feature.attributes, 'B 改 直轄領') }), 3000]]),
       hist('BS', [[0, bs, 3000]]),
     ]);
     expect(problems(root)).toEqual([]);

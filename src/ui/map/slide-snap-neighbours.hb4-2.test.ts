@@ -7,8 +7,6 @@
 //   - 共有頂点連動(FR-30)時は、連動して動く辺(共有頂点を引用する他地物の隣接辺)も
 //     同様に除外する。連動して動く地物の輪郭は「静止した障害物」ではないので、
 //     内外判定(candidate polygon)の対象にもしてはならない。
-//
-// このファイルは現行 HEAD の誤挙動を赤で固定する repro。src 本体は変更しない。
 
 import { describe, expect, it } from 'vitest';
 
@@ -114,7 +112,7 @@ function slideOneFrame(root: DomainProject, session: DragSession, target: { lon:
 }
 
 describe('HB4-2: 頂点滑りは「ドラッグ頂点に接続して連動する辺」に対して発生してはならない', () => {
-  it('制御群(緑): 共有していない単独地物の頂点ドラッグでは自地物の辺に滑らない', () => {
+  it('制御群: 共有していない単独地物の頂点ドラッグでは自地物の辺に滑らない', () => {
     const a = squareLeaf('leaf-a', 'A国', 0, 0, 10);
     const root: DomainProject = projectOf([
       singleAnchorHistory('leaf-a', [a.feature], createVertexStore(a.vertices), 0),
@@ -134,7 +132,7 @@ describe('HB4-2: 頂点滑りは「ドラッグ頂点に接続して連動する
     expect(slid.position).toEqual({ lon: 5, lat: 5 });
   });
 
-  it('CORE(赤): 共有頂点を隣接地物側へドラッグしても、連動する辺で滑ってはならない', () => {
+  it('共有頂点を隣接地物側へドラッグしても、連動する辺で滑ってはならない', () => {
     const root = sharedEdgeProject();
     const session = sharedVertexDrag();
     // (10,10) → (13,7): B の「現在コミット済み」の四角形の内部だが、B の該当頂点は共有頂点なので B
@@ -146,7 +144,7 @@ describe('HB4-2: 頂点滑りは「ドラッグ頂点に接続して連動する
     expect(slid.boundaries).toEqual([]);
   });
 
-  it('赤: 近傍クエリは「ドラッグ頂点に接続する辺」を衝突候補に含めてはならない', () => {
+  it('近傍クエリは「ドラッグ頂点に接続する辺」を衝突候補に含めてはならない', () => {
     const root = sharedEdgeProject();
     const session = sharedVertexDrag();
     const { neighbours } = slideOneFrame(root, session, { lon: 13, lat: 7 });
@@ -159,7 +157,7 @@ describe('HB4-2: 頂点滑りは「ドラッグ頂点に接続して連動する
     expect(incident).toEqual([]);
   });
 
-  it('赤: 連動して動く地物の「古い」輪郭を静止した内外判定候補にしてはならない', () => {
+  it('連動して動く地物の「古い」輪郭を静止した内外判定候補にしてはならない', () => {
     const root = sharedEdgeProject();
     const session = sharedVertexDrag();
     const { neighbours } = slideOneFrame(root, session, { lon: 13, lat: 7 });

@@ -5,10 +5,8 @@
 // appends the 表示専用モード切替 view command, and shows only the view commands for a
 // NO_MENU.
 
-/// <reference types="@testing-library/jest-dom" />
-
 import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { EDIT_MODE } from '../state/session';
 import { createSessionStore } from '../state/store';
@@ -96,10 +94,6 @@ function renderAndOpen(
   });
   return { registry };
 }
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
 
 describe('MapContextMenu — 組み立てた項目', () => {
   it('renders the composed items + a trailing view command', () => {

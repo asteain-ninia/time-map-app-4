@@ -95,8 +95,8 @@ describe('集約地物を動かした確定の文', () => {
   });
 
   it('頂点が動いただけなら、解決を通っても全部を動かした数に数える', () => {
-    const after = project([{ year: 1000, features: [G, S1, S2] }]);
-    expect(resolvedAggregateMoveResult(before, { ...after, histories: before.histories }, T, plan)).toEqual({
+    // 根は別の物でも、記録が同じなら変わっていないと数える。
+    expect(resolvedAggregateMoveResult(before, { ...before }, T, plan)).toEqual({
       movedLeafCount: 2,
       trimmedLeafCount: 0,
       fixedVertexCount: 1,

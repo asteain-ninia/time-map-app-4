@@ -18,13 +18,11 @@ import { REPARENT_STRINGS } from './strings';
 
 const calendar=getCalendar('gregorian');
 const a=leafTile('a',0,0,10,10,'agg'), b=leafTile('b',20,0,10,10,'agg'), lone=leafTile('lone',40,0,10,10);
-const other=leafTile('other',60,0,10,10);
 const old:DomainProject={...buildEmptyProject(),histories:[
   history('agg',[{year:1000,features:[aggregate('agg')],vertices:[]}]),
   history('a',[{year:1000,features:[a.feature],vertices:a.vertices}]),
   history('b',[{year:1000,features:[b.feature],vertices:b.vertices}]),
   history('lone',[{year:1000,features:[lone.feature],vertices:lone.vertices}]),
-  history('other',[{year:1000,features:[other.feature],vertices:other.vertices}]),
 ]};
 const future=leafTile('future',-40,0,10,10,'gone');
 const absent={...old,histories:[...old.histories,

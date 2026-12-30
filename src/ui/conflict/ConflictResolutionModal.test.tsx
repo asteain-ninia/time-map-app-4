@@ -475,7 +475,7 @@ describe('キャンセルと一時状態の破棄 (受け入れ基準 7, 教訓 
     expect(apply).not.toHaveBeenCalled();
   });
 
-  // 第5次バグハント (a11y) — the dialog focuses on mount, Esc cancels, and Tab wraps
+  // The dialog focuses on mount, Esc cancels, and Tab wraps
   // (受け入れ基準 9: フォーカスはモーダル内に留まる) via the shared focus-trap helper.
   it('マウント時にダイアログへフォーカスし、Esc でキャンセルする (a11y)', () => {
     const onCancel = vi.fn();
@@ -615,8 +615,7 @@ describe('重なる UI の入力層 (受け入れ基準 9, 教訓 5.14)', () => 
   });
 });
 
-// 増分 8E（V13 ③⑤・N-17）: 色見本と言い換え。
-describe('色見本と冒頭の言い換え（増分 8E / N-17・V13）', () => {
+describe('色見本と冒頭の言い換え（N-17・V13）', () => {
   function renderWithColors(colors: Record<string, string>): void {
     render(
       <ConflictResolutionModal<unknown>
@@ -656,7 +655,7 @@ describe('色見本と冒頭の言い換え（増分 8E / N-17・V13）', () => 
     expect(screen.queryAllByTestId('conflict-participant-swatch')).toHaveLength(0);
   });
 
-  // 増分 8E の手直し（設計適合 S2-4・GPT 重 2）: 色見本で見分けられないときは番号札。
+  // 色見本で見分けられないときは番号札。
   it('2 つの色見本が同じなら、行・ラジオ・地図の下見に番号札（①②）が付く', () => {
     renderWithColors({ a: '#4e79a7', b: '#4e79a7' });
     const row = screen.getByTestId('conflict-row-c1');

@@ -41,9 +41,9 @@ function loaded(border: number, east: number): DomainProject {
   ]);
 }
 
-/** `year` 年に W の頂点 b を、同じ端の少し外れた所で押して (`toLon`, `toLat`) で離す（App と同じ配線。画素 = 度）。 */
-function dragB(initial: DomainProject, toLon: number, toLat: number, year = 1000): DomainProject {
-  const time = timePointYear(year);
+/** 1000 年に W の頂点 b を、同じ端の少し外れた所で押して (`toLon`, `toLat`) で離す（App と同じ配線。画素 = 度）。 */
+function dragB(initial: DomainProject, toLon: number, toLat: number): DomainProject {
+  const time = timePointYear(1000);
   let root = initial;
   let minted = 0;
   const binding = createLiveShapeEditBinding({ getRoot: () => root }, UI_COMMAND_LABEL.FeatureMove);
@@ -52,7 +52,7 @@ function dragB(initial: DomainProject, toLon: number, toLat: number, year = 1000
     screenToWorld: (p) => createCoordinate(p.x, p.y),
     ringIdForVertex: () => asRingId('W-r'),
     vertexSelection: () => EMPTY_SELECTION,
-    nextVertexId: () => asVertexId(`new-${String(year)}-${String((minted += 1))}`),
+    nextVertexId: () => asVertexId(`new-1000-${String((minted += 1))}`),
     anchorTime: () => time,
     currentState: () => root,
     ports: binding.ports,

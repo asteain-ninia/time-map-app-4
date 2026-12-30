@@ -117,7 +117,6 @@ const parentAt = (root: DomainRoot, id: string, year = 1500): FeatureId | undefi
   featuresAt(root, timePointYear(year)).find((f) => f.id === fid(id))?.parentId;
 
 afterEach(() => {
-  cleanup();
   vi.useRealTimers();
 });
 

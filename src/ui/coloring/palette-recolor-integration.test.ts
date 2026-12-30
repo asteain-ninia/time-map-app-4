@@ -270,9 +270,7 @@ describe('F1 — a delete keeps the palette; the recolor stays ocean (not DEFAUL
       commitCommand(createDeleteFeatureCommandForRoot(store.getState().domain, asFeatureId('B'))),
     ).toBe(true);
 
-    // F1: the delete's finalState must KEEP uiSettings=ocean. Pre-fix it dropped them →
-    // paletteFromRoot(postRoot)=DEFAULT → the ocean→DEFAULT transition spuriously
-    // recoloured A to DEFAULT_BASE_COLORS[0]. Post-fix: palette unchanged, A stays ocean.
+    // 削除しても uiSettings は残る。落ちると既定のパレットに変わったと読まれ、A が塗り直される。
     expect(store.getState().domain.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
     expect(fillOf(store.getState().domain, 'A')).toBe('#112244'); // still ocean[0]
     expect(fillOf(store.getState().domain, 'A')).not.toBe(DEFAULT_BASE_COLORS[0]); // NOT default
