@@ -101,8 +101,8 @@ export function useEndHere({
   /**
    * 「この年で終了する」（設計書 §A.3 の削除の入口 A / 増分 7 の中身 5）。
    *
-   * **削除ではない。** いま見ている年に効いている錨の存続期間へ終了を打つ（U09 の
-   * `setEnd`）。取り消しは Ctrl+Z 1 手で、既存の存続期間コマンド 1 本を通す
+   * いま見ている年に効いている錨の存続期間へ終了を打つ。終了の結果、地物の記録が全部なくなる場合もある。
+   * 取り消しは Ctrl+Z 1 手で、既存の存続期間コマンド 1 本を通す
    * （2 つ目の経路を作らない＝教訓 5.30）。
    *
    * ここは終わりを打つ本体（板を通った後も、板を出さない地物も、ここ 1 本を通る）。
@@ -237,7 +237,8 @@ export function useEndHere({
       const reappearsAt = plan?.reappearsAt ?? null;
       const removed = plan?.removedAnchor ?? null;
       const removedAnchor = removed === null ? undefined : removedAnchorNotice(s.domain, featureId, removed, calendar);
-      if (reappearsAt === null && removedAnchor?.changes === undefined &&
+      const targetHistoryRemoved = plan?.targetHistoryRemoved === true;
+      if (!targetHistoryRemoved && reappearsAt === null && removedAnchor?.changes === undefined &&
         [promoted, releasedDirectDomains, cascaded, directDomainLines, laterChildren].every((group) => group.length === 0)) {
         return { name, view: null };
       }
@@ -251,6 +252,7 @@ export function useEndHere({
         name,
         view: buildEndHereImpactView({
           targetName: name,
+          targetHistoryRemoved,
           at,
           promotedCount: promoted.length,
           promotedNames,
