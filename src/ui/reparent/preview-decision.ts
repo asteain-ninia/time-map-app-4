@@ -39,12 +39,14 @@ export interface ReparentOutcome {
   readonly lines: readonly string[];
 }
 
-/** 試した確定が、重なりの解決で止まった印。断られたとき（null）と分ける。 */
-export const PREVIEW_NEEDS_OVERLAP_RESOLUTION = { needsOverlapResolution: true } as const;
-export type PreviewNeedsOverlapResolution = typeof PREVIEW_NEEDS_OVERLAP_RESOLUTION;
+/** 試した確定が、重なりの解決で止まったときの予告。断られたとき（null）と分ける。 */
+export interface PreviewNeedsOverlapResolution {
+  /** どの地物を残しても変わらない、終わる年の文。 */
+  readonly settledLines: readonly string[];
+}
 
 export function needsOverlapResolution(value: object): value is PreviewNeedsOverlapResolution {
-  return 'needsOverlapResolution' in value;
+  return 'settledLines' in value;
 }
 
 /** 計算済みの差分の表示。名前入力だけでは本番の試行・色の計算を繰り返さない。 */
@@ -55,15 +57,3 @@ export type RecordPreviewPresentation =
       readonly records: (decision: ParentDecision, options: ReparentCommitOptions) => readonly string[] | null;
       readonly outcome: ReparentOutcome;
     };
-
-/**
- * 確定の試行結果を表示用の形式に変換する。確定まで進んだものだけを `present` に渡し、止まったものは
- * 印のまま、断られたものは null のまま返す。
- */
-export function presentPreviewTrial<Trial extends object>(
-  trial: Trial | PreviewNeedsOverlapResolution | null,
-  present: (trial: Trial) => RecordPreviewPresentation | null,
-): RecordPreviewPresentation | null {
-  if (trial === null) return null;
-  return needsOverlapResolution(trial) ? trial : present(trial);
-}

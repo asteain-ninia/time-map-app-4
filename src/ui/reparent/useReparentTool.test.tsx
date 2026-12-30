@@ -23,8 +23,7 @@ import {
 } from '../../domain/consistency/index';
 import type { AffiliationSnapshot } from '../../domain/editing/apply-affiliation-proposal';
 
-import { PREVIEW_NEEDS_OVERLAP_RESOLUTION, needsOverlapResolution } from './preview-decision';
-import { REPARENT_FLOW, useReparentTool, type StartAffiliationProcess } from './useReparentTool';
+import { REPARENT_FLOW, isPausedTrial, useReparentTool, type StartAffiliationProcess } from './useReparentTool';
 
 const COLOR = createColorInfo(true, '#111', '#222', '#333');
 const ANCHOR = timePointYear(50);
@@ -88,7 +87,7 @@ const COMMITTED: Extract<ProcessResult<unknown>,{status: typeof PROCESS_STATUS.C
 
 /** 確定まで進んだ試しの結果の状態。重なりの解決で止まる試し・断られる試しは undefined。 */
 const trialState = (trial: ReturnType<ReturnType<typeof useReparentTool<unknown>>['previewTrialWith']>): unknown =>
-  trial === null || needsOverlapResolution(trial) ? undefined : trial.result.state;
+  trial === null || isPausedTrial(trial) ? undefined : trial.result.state;
 
 const CONFLICTS_PENDING: ProcessResult<unknown> = {
   status: PROCESS_STATUS.ConflictsPending,
@@ -360,7 +359,7 @@ describe('Q25: 構造試行の境界と確定',()=>{
     }));
     act(()=>{result.current.start();result.current.pick(fid('child'));});
     const trial=result.current.previewTrialWith(parentNone);
-    expect(trial).toBe(PREVIEW_NEEDS_OVERLAP_RESOLUTION);
+    expect(trial?.result).toBe(CONFLICTS_PENDING);
     expect(probe.callCount()).toBe(1);
     act(()=>{expect(result.current.confirmWith(parentNone)).toBe(true);});
     expect(probe.callCount()).toBe(2);

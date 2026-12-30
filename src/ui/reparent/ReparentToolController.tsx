@@ -52,14 +52,14 @@ import {
 } from './ReparentOptionsDialog';
 
 import { REPARENT_STRINGS } from './strings';
-import { presentPreviewTrial, type RecordPreviewPresentation, type ReparentCommitOptions } from './preview-decision';
+import { type RecordPreviewPresentation, type ReparentCommitOptions } from './preview-decision';
 import {
   REPARENT_FLOW,
   REPARENT_TARGET_SOURCE,
   useReparentTool,
   type ResolveReservedIds,
   type ReparentTargetSource,
-  type ReparentPreviewTrial,
+  type ReparentTrial,
   type StartAffiliationProcess,
 } from './useReparentTool';
 
@@ -158,7 +158,7 @@ export interface ReparentToolControllerProps<S> {
   /** 下位領域をすべて失って、どの年にも存在しなくなる集約地物の予告。 */
   readonly emptiedNotice?: ReparentOptionsDialogProps['emptiedNotice'] | undefined;
   /** 確定の試しを通った前後の根の記録を比較する口。 */
-  readonly recordPreview?: ((before: S, trial: ReparentPreviewTrial<S>) => RecordPreviewPresentation | null) | undefined;
+  readonly recordPreview?: ((before: S, trial: ReparentTrial<S>) => RecordPreviewPresentation | null) | undefined;
   /** 引き継ぎが、存在しない期間をまたぐときの知らせ。 */
   readonly absenceCrossingNotice?:
     | ((
@@ -429,7 +429,7 @@ export function ReparentToolController<S>(
     const before=store.getState().domain;
     const trial=trialForPreview(decision,options);
     try {
-      return presentPreviewTrial(trial,(committed)=>recordPreview(before,committed));
+      return trial === null ? null : recordPreview(before, trial);
     } catch {
       discardPreview();
       return null;
