@@ -20,7 +20,7 @@
 import type { WorldCoordinate } from './coordinate';
 import type { Shape } from './ring';
 import { toCell } from './geometry/quantize';
-import { ringLonExtentCenter, unwrapRingAnchored, unwrapRingClosed, samePointKey, storedCoordinate } from './geo/seam';
+import { LONGITUDE_PERIOD, ringLonExtentCenter, unwrapRingAnchored, unwrapRingClosed, samePointKey, storedCoordinate } from './geo/seam';
 import type { GeoMultiPolygon } from './geometry/types';
 import type { RingId, VertexId } from './ids';
 import { createVertex, type Vertex } from './vertex';
@@ -57,9 +57,15 @@ export function ringRevisitsCoordinate(mp: GeoMultiPolygon): boolean {
   return false;
 }
 
+/** 経度 1 周の目盛りの数。 */
+const TURN_CELLS = toCell(LONGITUDE_PERIOD);
+
 interface OriginalRing {
   readonly id: RingId;
   readonly center: number;
+  /** 輪が覆う経度の、西端と東端の目盛り。 */
+  readonly west: number;
+  readonly east: number;
   /** 保存上の同じ位置にある頂点を、輪に沿った経度の目盛りで区別する。 */
   readonly byPoint: ReadonlyMap<string, ReadonlyMap<number, Vertex>>;
 }
@@ -80,7 +86,8 @@ export function endsOf(shape: Shape, store: ReadonlyMap<VertexId, Vertex>): Ring
       group.set(toCell(point.lon), vertices[j]!);
       byPoint.set(key, group);
     });
-    const original = { id: ring.id, center: ringLonExtentCenter(points), byPoint };
+    const lons = points.map((point) => point.lon);
+    const original = { id: ring.id, center: ringLonExtentCenter(points), west: toCell(lons.reduce((a, b) => Math.min(a, b))), east: toCell(lons.reduce((a, b) => Math.max(a, b))), byPoint };
     for (const byLon of byPoint.values()) {
       if (byLon.size > 1) for (const v of byLon.values()) ends.set(v.id, original);
     }
@@ -88,14 +95,19 @@ export function endsOf(shape: Shape, store: ReadonlyMap<VertexId, Vertex>): Ring
   return ends;
 }
 
-/** 元の輪と同じ周で削った輪の経度を読む。途中の頂点が残ればそこで合わせ、無ければ輪の中央で合わせる。 */
+/**
+ * 元の輪と同じ周で削った輪の経度を読む。途中の頂点が残ればそこで合わせ、無ければ輪の中央で合わせる。1 周離れた所も元の輪が
+ * 通る頂点（東西の端の辺の途中に、片側だけにある頂点）は、反対の側の辺にも戻されていることがあるので、目印にしない。
+ */
 function longitudesInOriginal(coords: readonly WorldCoordinate[], original: OriginalRing): number[] {
   const points = unwrapRingAnchored(coords, original.center);
   const cells = points.map((point) => toCell(point.lon));
   for (const [i, point] of points.entries()) {
     const group = original.byPoint.get(vertexCoordKey(point));
     if (group?.size !== 1) continue;
-    const shift = group.keys().next().value! - cells[i]!;
+    const lon = group.keys().next().value!;
+    if (lon - TURN_CELLS >= original.west || lon + TURN_CELLS <= original.east) continue;
+    const shift = lon - cells[i]!;
     return cells.map((cell) => cell + shift);
   }
   return cells;

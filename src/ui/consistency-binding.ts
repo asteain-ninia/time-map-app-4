@@ -1050,7 +1050,12 @@ function carvePortsFor<Snapshot>(
         ? {}
         : {
             checkConstraints: (resultState: DomainRoot, joinedRingAt?: LongEdgeHints['joinedRingAt']) =>
-              longEdgeViolationsIntroduced(access.getRoot(), resultState, { ...carveLongEdgeHints(remapOf(proposal)), carved: proposal.featureId, joinedRingAt }),
+              longEdgeViolationsIntroduced(access.getRoot(), resultState, {
+                ...carveLongEdgeHints(remapOf(proposal)),
+                // 直轄領だけの国を切ると、形が変わるのは直轄領の記録。
+                carved: carveTarget(access.getRoot(), proposal.featureId, proposal.anchorTime, calendar).owner,
+                joinedRingAt,
+              }),
           }),
       checkBeforeCommit: (finalState) => {
         const before = access.getRoot();
