@@ -17,6 +17,7 @@ import type { DomainProject, Inconsistency } from '../../domain/persistence/inde
 import type { Calendar } from '../../domain/time/calendar';
 import { compare, sortUniqueTimes } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
+import { isEndedWithParentAt } from '../../domain/hierarchy/existence';
 import { sameSnapMark } from '../../domain/snap-mark';
 import { existingFeaturesAt, verticesAt } from '../live-lookup';
 import { calendar as liveCalendar } from '../consistency-context';
@@ -138,11 +139,15 @@ function ringOnlyGainedMidEdgeVertices(ring: Ring, after: readonly VertexId[], b
 /**
  * 期間の外の記録が変わっていないか。歴史の錨が分かれただけなら、変わったとは数えない。削った角を、
  * 残す側の辺へ共有頂点として足すと、その辺を引く全部の歴史の錨に一直線上の頂点が増える。それだけは
- * 許す。
+ * 許す。上位領域と一緒に終わったままの地物は、削った形がその年まで続いてもよいので、比べない。
  */
 function sameRecordsAt(a: DomainProject, b: DomainProject, time: TimePoint, calendar: Calendar): boolean {
-  const before = effectiveStateAt(a, time, calendar);
-  const after = effectiveStateAt(b, time, calendar);
+  const stateOf = (root: DomainProject) => {
+    const { features, store } = effectiveStateAt(root, time, calendar);
+    const isEnded = isEndedWithParentAt(root.histories, time, calendar);
+    return { features: isEnded === null ? features : features.filter((f) => !isEnded(f.id)), store };
+  };
+  const [before, after] = [stateOf(a), stateOf(b)];
   if (before.features.length !== after.features.length) return false;
   return before.features.every((f, i) => sameFeatureRecord(f, before.store, after.features[i]!, after.store));
 }

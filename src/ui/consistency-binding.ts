@@ -17,6 +17,7 @@ import {
   type Resolution,
   type TimeCheckResult,
 } from '../domain/consistency/index';
+import { withEntryEnd } from '../domain/anchor-series';
 import { finishProcessSteps } from '../domain/finish-steps';
 import { asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { lazyMint } from '../domain/promotion/materialize-over-time';
@@ -252,15 +253,16 @@ export function bindPortsToProposal<Snapshot>(
   const withheld = new Map<FeatureId, Set<VertexId>>();
   const trim = applyResolutionAt(access, proposal.anchorTime, stopOf, followedRings, withheld);
   const aligned = (state: DomainRoot): DomainRoot => alignPoleCorners(access.getRoot(), state, calendar);
-  const withoutEnded = (before: DomainRoot, state: DomainRoot): DomainRoot => {
+  /** 終わったままの年は `reference` で見る。案で初めて一緒に終わる地物は、案を当てる前の記録では分からない。 */
+  const withoutEnded = (before: DomainRoot, state: DomainRoot, reference = before): DomainRoot => {
     const histories = settleReturnedLeafParents(
-      before.histories, keepEndedRecords(before.histories, state.histories, calendar), calendar,
+      before.histories, keepEndedRecords(reference.histories, state.histories, calendar), calendar,
     );
     return histories === state.histories ? state : { ...state, histories };
   };
   // 削りを止める年に足した歴史の錨も、その年に終わったままの地物なら取り除く。
   const trimmed = (state: DomainRoot | undefined): DomainRoot | undefined =>
-    (state === undefined ? undefined : aligned(withoutEnded(access.getRoot(), state)));
+    (state === undefined ? undefined : aligned(withoutEnded(access.getRoot(), state, trial)));
   let cornersAligned = false;
   let trial: DomainRoot | undefined;
   return {
@@ -574,7 +576,7 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
         added = finishProcessSteps(shareVerticesOnBorders(added, placed, anchorTime));
         cropShared.set(proposal, added.histories);
       }
-      return settleJoined(
+      const settled = settleJoined(
         access,
         current,
         added,
@@ -583,6 +585,12 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
         // 直轄領を、記録する形（極に触れる角をそろえた形）から作る。
         (joined) => settleParentAfterAdd(alignPoleCorners(current, joined, calendar), featureId, anchorTime, calendar),
       );
+      // 利用者が描いたのは最初の歴史の錨だけ。付いて動く頂点のために分かれた分が、上位領域と一緒に
+      // 終わったままの年に始まるなら除く。残すと、描いた地物がその年から再び存在する。
+      const asDrawn = added.histories.flatMap((h) =>
+        (h.featureId === featureId ? [{ featureId, series: { entries: [withEntryEnd(h.series.entries[0]!, null)] } }] : []));
+      const histories = keepEndedRecords([...current.histories, ...asDrawn], settled.histories, calendar);
+      return histories === settled.histories ? settled : { ...settled, histories };
     },
     checkTime: checkTimeOver,
     // 吸着した頂点は、より新しい年に吸着先と一緒に動く。吸着先が遠いと、描いた年には正しい輪の辺が
