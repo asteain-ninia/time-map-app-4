@@ -657,14 +657,17 @@ export function* placeName(
 /** 画面に描く名前。 */
 interface DrawnName {
   readonly name: PlacedName;
+  readonly at?: WorldPoint;
   readonly fontPx: number;
 }
 
 /** 倍率 `zoom`（1 度あたりの CSS px）の画面で、2 つの名前の字が重なるか。経度の 360 度の倍数の違いは無視する。 */
 export function placedNamesOverlap(a: DrawnName, b: DrawnName, zoom: number): boolean {
-  const lon = b.name.at.lon - a.name.at.lon;
+  const atA = a.at ?? a.name.at;
+  const atB = b.at ?? b.name.at;
+  const lon = atB.lon - atA.lon;
   const dx = (lon - Math.round(lon / LONGITUDE_PERIOD) * LONGITUDE_PERIOD) * zoom;
-  const dy = (a.name.at.lat - b.name.at.lat) * zoom;
+  const dy = (atA.lat - atB.lat) * zoom;
   const p = a.name.extent;
   const q = b.name.extent;
   if (dx + q.left * b.fontPx > p.right * a.fontPx || dx + q.right * b.fontPx < p.left * a.fontPx) return false;

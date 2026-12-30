@@ -48,6 +48,7 @@ import {
   measureFixedLabel,
   wrappedHeightBoundPx,
   type MeasureLabel,
+  type MeasuredLabel,
 } from './label-extent';
 import type {
   DrawPrimitive,
@@ -61,6 +62,7 @@ import type {
 } from './map-renderer';
 import { nameColors } from './name-color';
 import { cappedName, namePlacementBounds, placedNamesOverlap, type PlacedName } from './name-placement';
+import { nameFitsView, visibleNameSeat, type NameBox } from './visible-area-name';
 import { visibleLengthPx, visibleRingAreaPx, type WorldRect } from './visible-extent';
 import type { WorldPoint } from './vtransform';
 import { MAX_WRAP_REPLICAS, screenToWorld, toWorldPoint } from './vtransform';
@@ -647,9 +649,13 @@ function pointLabelOffsetPx(sizes: ScreenSizes): number {
   return sizes.pointRadiusPx + POINT_LABEL_GAP_PX;
 }
 
-function fixedName(text: string, opts: BuildOptions): Omit<LabelPrimitive, 'kind' | 'at'> {
+function fixedName(
+  text: string,
+  opts: BuildOptions,
+  measured: MeasuredLabel = (opts.measureLabel ?? measureFixedLabel)(text, opts.sizes.labelFontPx),
+): Omit<LabelPrimitive, 'kind' | 'at'> {
   const fontPx = opts.sizes.labelFontPx;
-  const { wrapped } = (opts.measureLabel ?? measureFixedLabel)(text, fontPx);
+  const { wrapped } = measured;
   return { text, fontPx, fill: LABEL_FILL, halo: LABEL_HALO, ...(wrapped && { wrapped }) };
 }
 
@@ -893,11 +899,41 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
     const name = opts.placeAreaName(f, PLACED_NAME_MIN_FONT_PX / zoom);
     if (name !== null && name.fontDeg * zoom >= PLACED_NAME_MIN_FONT_PX) {
       const fontPx = Math.min(PLACED_NAME_MAX_FONT_PX, name.fontDeg * zoom);
+      const capped = cappedName(name, (name.fontDeg * zoom) / fontPx);
+      const view = viewportWorldRect(opts.camera, opts.viewport);
+      const boxAt = (px: number): NameBox => {
+        const halo = Math.max(2, px / 14);
+        return {
+          left: capped.extent.left * px - halo, right: capped.extent.right * px + halo,
+          top: capped.extent.top * px - halo, bottom: capped.extent.bottom * px + halo,
+        };
+      };
+      let drawFont = fontPx;
+      let at: WorldPoint | undefined;
+      if (!nameFitsView(capped.at, boxAt(fontPx), view, zoom)) {
+        at = visibleNameSeat(capped.at, boxAt(fontPx), view, zoom, f.shape, f.world);
+        // 同じ並びのまま、画面内で読める大きさまで縮めて置ける場合も残す。
+        if (at === undefined && fontPx > PLACED_NAME_MIN_FONT_PX) {
+          const min = PLACED_NAME_MIN_FONT_PX;
+          at = visibleNameSeat(capped.at, boxAt(min), view, zoom, f.shape, f.world);
+          if (at !== undefined) {
+            drawFont = min;
+            let high = fontPx;
+            for (let i = 0; i < 5; i += 1) {
+              const px = (drawFont + high) / 2;
+              const seat = visibleNameSeat(capped.at, boxAt(px), view, zoom, f.shape, f.world);
+              if (seat === undefined) high = px;
+              else { at = seat; drawFont = px; }
+            }
+          }
+        }
+      }
       out.push({
         kind: 'placedName',
-        name: cappedName(name, (name.fontDeg * zoom) / fontPx),
+        name: capped,
+        ...(at === undefined ? {} : { at }),
         uncapped: name,
-        fontPx,
+        fontPx: drawFont,
         ...nameColors(color, f.style.stroke),
       } satisfies PlacedNamePrimitive);
     }
@@ -909,10 +945,22 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
       const territory = piece[0];
       if (territory === undefined || territory.length < 3) continue;
       if (areaRingLabelVisible(territory, opts.camera, opts.viewport, opts.thresholds)) {
+        const preferred = world?.labelAt[i] ?? ringCentroid(territory);
+        const measured = (opts.measureLabel ?? measureFixedLabel)(f.label, opts.sizes.labelFontPx);
+        const name = fixedName(f.label, opts, measured);
+        const { zoom } = opts.camera;
+        const view = viewportWorldRect(opts.camera, opts.viewport);
+        const width = measured.widthPx / 2;
+        const height = (name.wrapped?.heightPx ?? name.fontPx) / 2;
+        const halo = Math.max(2, name.fontPx / 5);
+        const box: NameBox = { left: -width - halo, right: width + halo, top: -height - halo, bottom: height + halo };
+        const worldPiece = f.world?.[i];
+        const at = nameFitsView(preferred, box, view, zoom) ? preferred :
+          visibleNameSeat(preferred, box, view, zoom, [piece], worldPiece === undefined ? undefined : [worldPiece]) ?? preferred;
         out.push({
           kind: 'label',
-          at: world?.labelAt[i] ?? ringCentroid(territory),
-          ...fixedName(f.label, opts),
+          at,
+          ...name,
           align: 'center',
           baseline: 'middle',
         } satisfies LabelPrimitive);
