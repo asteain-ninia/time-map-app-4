@@ -495,6 +495,26 @@ describe('B672・B675: より新しい年の歴史の錨が残ることを、終
     expect(screen.getByTestId('end-here')).toBeEnabled();
   });
 
+  it('同じ内容の錨の年で終了するときも、再び存在する年の確認で削除される錨を知らせる（B1153）', async () => {
+    const app = await openFutureRecords('face', 'later');
+    await app.click('create-anchor-here');
+    const before = app.store.getState().domain;
+    expect(recordYears(app)).toEqual([1000, 1100, 1200, 1400]);
+    await app.click('end-here');
+    const lines = app.text('end-here-impact-ends');
+    expect(lines).toContain(reappears(1200));
+    // 同じ画面で錨の削除を否定しないことも、文言で固定する。
+    expect(lines).toContain('1100年の歴史の錨は削除されます');
+    expect(lines).not.toContain('削除ではありません');
+    await app.click('end-here-impact-confirm');
+    const after = app.store.getState().domain;
+    expect(recordYears(app)).toEqual([1000, 1200, 1400]);
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.store.getState().domain).toEqual(before);
+    await app.key('y', { ctrlKey: true, code: 'KeyY' });
+    expect(app.store.getState().domain).toEqual(after);
+  });
+
   it('［この年に歴史の錨を作成］で作ったばかりの歴史の錨の年でも、確認を増やさずに終了できる', async () => {
     const app = await openFutureRecords('face', 'none');
     await app.click('create-anchor-here');

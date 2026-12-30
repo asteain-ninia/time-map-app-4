@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createColorInfo } from '../domain/attributes';
-import { fid, history, leafTile } from '../domain/deletion/fixtures';
+import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { withColor } from '../domain/feature';
 import { serialize, type DomainProject } from '../domain/persistence';
 import { timePointYear } from '../domain/time/time-point';
@@ -91,6 +91,61 @@ async function openRail(app: AppBench, index: number): Promise<HTMLButtonElement
 }
 
 describe('ほかの錨から項目を写す', () => {
+  it('唯一の州に最上位の所属を写すと、国の記録も削除されることを確定前に知らせる（B1152）', async () => {
+    const a = leafTile('a', 0, 0, 20, 20);
+    const app = await start({
+      ...buildEmptyProject(),
+      histories: [
+        history('a', [
+          { year: 1000, features: [a.feature], vertices: a.vertices },
+          { year: 1300, features: [{ ...a.feature, parentId: fid('p') }], vertices: a.vertices },
+          { year: 1500, features: [a.feature], vertices: a.vertices },
+        ]),
+        history('p', [{ year: 1300, end: 1500, features: [withName(aggregate('p'), '王国')], vertices: [] }]),
+      ],
+    });
+    const before = app.store.getState().domain;
+    const warning = PROPERTY_STRINGS.endHereImpactCascadedWhole('王国');
+    await app.click(OPEN);
+    expect(app.text('anchor-edit')).not.toContain(warning);
+    await app.click('anchor-edit-parent-older');
+    expect(app.text('anchor-edit')).toContain(warning);
+    await app.click('anchor-edit-parent-keep');
+    expect(app.text('anchor-edit')).not.toContain(warning);
+    expect(app.store.getState().domain).toBe(before);
+    await app.click('anchor-edit-parent-newer');
+    expect(app.text('anchor-edit')).toContain(warning);
+    await app.click('anchor-edit-confirm');
+    expect(app.store.getState().domain.histories.map((h) => h.featureId)).toEqual([fid('a')]);
+    await undo(app);
+    expect(app.store.getState().domain).toEqual(before);
+  });
+
+  it('州が離れた期間だけ国が存在しないときは、再び存在する年を知らせる（B1152）', async () => {
+    const a = leafTile('a', 0, 0, 20, 20, 'p');
+    const b = leafTile('b', 30, 0, 10, 10, 'p');
+    const app = await start({
+      ...buildEmptyProject(),
+      histories: [
+        history('a', [
+          { year: 1000, features: [leafTile('a', 0, 0, 20, 20).feature], vertices: a.vertices },
+          { year: 1300, features: [a.feature], vertices: a.vertices },
+          { year: 1500, features: [withName(a.feature, '州')], vertices: a.vertices },
+        ]),
+        history('b', [{ year: 1000, end: 1300, features: [b.feature], vertices: b.vertices }]),
+        history('p', [{ year: 1000, features: [withName(aggregate('p'), '王国')], vertices: [] }]),
+      ],
+    });
+    await app.click(OPEN);
+    await app.click('anchor-edit-parent-older');
+    expect(app.text('anchor-edit')).toContain(PROPERTY_STRINGS.endHereImpactCascaded('王国', '1300年'));
+    expect(app.text('anchor-edit')).toContain(PROPERTY_STRINGS.endHereImpactCascadedReturns('王国', '1500年'));
+    await app.click('anchor-edit-confirm');
+    const after = app.store.getState().domain;
+    expect([1299, 1300, 1499, 1500].map((year) => featureByIdAt(after, timePointYear(year), fid('p')) !== undefined))
+      .toEqual([true, false, false, true]);
+  });
+
   it('右サイドバーのボタンは、「存続期間を編集」を閉じたままでも、歴史の錨の一覧を開けば見える', async () => {
     const app = await start(world());
     (screen.getByTestId('anchor-section') as HTMLDetailsElement).open = true;
@@ -120,6 +175,28 @@ describe('ほかの錨から項目を写す', () => {
     app.api.next = async () => ({ ok: true, path: '/tmp/x.gimoza', manifest: saved, baseMapImage: new Uint8Array() });
     await app.key('o', { ctrlKey: true, code: 'KeyO' });
     expect(all(app)).toEqual(['甲 20', '乙 20', '丙 10']);
+  });
+
+  it('通常表示色が同じでも、写す選択表示色と不透明度を確定する前に見比べられる（B1151）', async () => {
+    const a = leafTile('a', 0, 0, 20, 20);
+    const older = createColorInfo(false, '#101010', '#ababab', '#333333', 'default', 1, 0.75);
+    const target = { ...older, selectedColor: '#202020', selectedOpacity: 0.5 };
+    const app = await start({
+      ...buildEmptyProject(),
+      histories: [history('a', [
+        { year: 1000, features: [withColor(a.feature, older)], vertices: a.vertices },
+        { year: 1300, features: [withColor(a.feature, target)], vertices: a.vertices },
+      ])],
+    });
+    await app.click(OPEN);
+    const cells = screen.getByTestId('anchor-edit-row-color').querySelectorAll('td');
+    for (const [index, color] of [target, older].entries()) {
+      expect(cells[index]).toHaveTextContent(color.selectedColor);
+      expect(cells[index]).toHaveTextContent(String(color.selectedOpacity));
+    }
+    await app.click('anchor-edit-color-older');
+    await app.click('anchor-edit-confirm');
+    expect(featureByIdAt(app.store.getState().domain, timePointYear(1300), fid('a'))!.color).toEqual(older);
   });
 
   it('自動配色の色を手動の色の歴史の錨へ写すと、隣と違う色ならその色のままになる', async () => {

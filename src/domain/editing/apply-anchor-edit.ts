@@ -183,7 +183,7 @@ function writeOwnItems(
 
   // 直轄領の名前・色をコピーしたなら、利用者が設定した値かどうかを、コピーした値と上位領域のその年の値から
   // 判定し直す。対象は選んだ歴史の錨だけとする（ほかの歴史の錨へ値と印を引き継がない）。
-  const marked = markDirectDomainEdits(before, { entries: spliced }, featureId, root.histories, at, calendar).entries;
+  const marked = markDirectDomainEdits(before, { entries: spliced }, featureId, root.histories, at, calendar, 'anchorCopy').entries;
   const series = { entries: [...before.entries.slice(0, index), ...marked, ...before.entries.slice(index + 1)] };
   const next = withSeries(root, featureId, series);
   if (choices.name === undefined && choices.color === undefined) return next;
