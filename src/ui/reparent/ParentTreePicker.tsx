@@ -1,17 +1,7 @@
-// UI layer (U28 / 所属変更): **新しい上位領域を台帳と同じツリーから選ぶ**（増分 7 の中身 2）。
+// 新しい上位領域を、一覧と同じ階層の木から選ぶ。
 //
-// **これが直すもの**: 親を選ぶ画面は 2 つあり、どちらも階層を出していなかった ――
-// 結合の板は `<select>` に **773 件を平らに並べ**（`MergeOptionsDialog` の旧実装）、
-// 所属変更は「地図をクリックして親を拾う」しか無かった。773 件のプルダウンは
-// 「デーレ共和国はどこ？」に答えられない（同名 10 件の「???州」も並ぶ）。
-//
-// **台帳の行組み立てをそのまま使う**（教訓 5.29 単一の真実源）: `buildLedgerRows` が
-// 階層・絞り込み・自動展開・**同名の見分け**（〈親名〉→ 階層のみち → 座標）まで面倒を
-// 見る。ここが持つのは「候補として選べるか」の関門と、行の見た目だけである。
-//
-// **窓の高さは実測しない**（教訓 5.49）: レイアウトを持たない検査環境で `clientHeight` を
-// 測ると 0 になり、「1 行も出ない」状態が永久に緑になる。行の高さも窓の高さも定数で
-// 決め、CSS 側に同じ数を書く。
+// 行は一覧と同じ {@link buildLedgerRows} で作る。高さは定数で決め、画面から測らない。レイアウトの
+// 無いテスト環境では測ると 0 になり、1 行も出ないことに気づけない。
 
 import { useMemo, useState, type RefObject } from 'react';
 
@@ -28,7 +18,7 @@ import type { DomainFeatureKind } from '../discovery/index';
 
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
 
-/** 候補の木に見せる行数（高さは CSS の `.parent-tree__scroller` と同じ数にする）。 */
+/** 木に見せる行数。 */
 export const PARENT_TREE_VISIBLE_ROWS = 8;
 
 /** 候補の木の窓の高さ（px）。実測しない理由は見出しのとおり。 */
@@ -36,24 +26,23 @@ export const PARENT_TREE_VIEWPORT_HEIGHT = PARENT_TREE_VISIBLE_ROWS * LEDGER_ROW
 
 export interface ParentTreePickerProps {
   /**
-   * 候補の母集団: その年に存在する地物と、その年に存在しない集約地物（`affiliation/candidates.ts` の
-   * `destinationCandidateFeatures`）。
+   * 候補になる地物。その年に存在する地物と、その年に存在しない
+   * 集約地物（`affiliation/candidates.ts` の `destinationCandidateFeatures`）。
    */
   readonly features: readonly Feature[];
-  /** `features` のうち、その年に存在しない集約地物。行に「この年は存在しない」の添え書きを付ける。 */
+  /** `features` のうち、その年に存在しない集約地物。 */
   readonly absentIds: ReadonlySet<FeatureId>;
   /** 添え書きの中で、見ている時点を指す言い方（`formatThisTime`）。 */
   readonly thisTime: string;
   /**
-   * 候補として選べるか。**null なら選べる／文字列なら断りの理由**（画面に出す）。判定そのものは
-   * ドメインの `isLegalNewParent` を呼び出し側が実行する（教訓 5.26: 候補の絞り込みと確定前検証は
-   * 同じ述語）。
+   * 選べるか。null なら選べる。文字列なら、選べない理由。確定のときと同じ
+   * `isLegalNewParent` で決めること。
    */
   readonly eligibility: (featureId: FeatureId) => string | null;
   /** いま選んでいる候補。 */
   readonly value: FeatureId | null;
   readonly onChange: (featureId: FeatureId) => void;
-  /** `data-testid` の前置き（板ごとに違う）。 */
+  /** `data-testid` の前置き（ダイアログごとに違う）。 */
   readonly testIdPrefix: string;
   /** 読み上げ名。 */
   readonly label: string;
@@ -73,9 +62,7 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
 
   const forest = useMemo(() => buildForest(features), [features]);
 
-  // 台帳に渡すデータ。**隠れているか・歴史の錨の本数・代表点は上位領域の選択には不要**なため空で
-  // 渡す。同名の見分けは 2 段目（階層のパス）まででほぼ足りる（3 段目の座標が要るのは「親も同じ 10
-  // 件」の場合で、そこは台帳の役割）。
+  // 一覧に渡すデータ。非表示・歴史の錨の数・代表点は、上位領域を選ぶのに要らないので空にする。
   const ledgerFeatures = useMemo<readonly LedgerFeature[]>(
     () =>
       features.map((f) => ({
@@ -160,8 +147,7 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
               {visible.map((row) => {
                 const reason = eligibility(row.featureId);
                 const selectable = reason === null;
-                // 子要素のツールチップ（title）がボタンのものに優先する。断る理由を先頭にして、
-                // 選べない行では省略前の名前・識別・種別を理由と同じツールチップにまとめる。
+                // 選べない行では、理由を先頭に置き、省略した名前と一緒に 1 つのツールチップにする。
                 const disabledTitle = selectable ? undefined :
                   [reason, row.name, row.qualifier, row.kindLabel].filter(Boolean).join('\n');
                 const isOpen = row.expanded;

@@ -1,7 +1,9 @@
-// B227: ファイルを開く際の修復検査を同じ材料・同じ起点で測る（Electron の画面時間ではない）。
-// npx vite-node scripts/measure-consistency-load.ts --mode=wavy --repeats=5
-// npx vite-node scripts/measure-consistency-load.ts --file=path/to/COPY.gimoza --repeats=5
-// 指定した実ファイルには一切書き込まない。結果は件数・報告全体のハッシュ・各処理の時間だけ。
+// ファイルを開くときの修復の検査を、同じ材料で繰り返し測る。Electron の画面の時間は含まない。
+//
+// - npx vite-node scripts/measure-consistency-load.ts --mode=wavy --repeats=5
+// - npx vite-node scripts/measure-consistency-load.ts --file=path/to/COPY.gimoza --repeats=5
+//
+// 指定したファイルには書き込まない。出すのは、件数・報告全体のハッシュ・各処理の時間だけ。
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createAnchor, createAnchorSnapshot } from '../src/domain/anchor';
@@ -77,7 +79,7 @@ if (!Number.isSafeInteger(repeats) || repeats < 1 || repeats > 100) throw new Er
 const file = getArg('file');
 const mode = MODES.find(m=>m===(getArg('mode') ?? 'wavy'));
 if (file === undefined && mode === undefined) throw new Error('mode が不明です');
-// ZIP の背景地図は時間の比較対象ではない。合成材は固定の1px PNGを使う（実ファイルはそのまま読む）。
+// 背景地図の時間は測らないので、合成した材料には 1px の PNG を使う。
 const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=','base64');
 const bytes = file===undefined ? buildTmap({manifest:serialize(synthetic(mode!)),baseMapImage:image}) : readFileSync(file);
 const hash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');

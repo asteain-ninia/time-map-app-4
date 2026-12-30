@@ -1,5 +1,4 @@
-// 作図の一時状態と確定・保存の各段階を管理する。記録を書き換えるのはホストの
-// 整合処理だけとし、確定前の入力は破棄できるようにする。
+// 追加ツールの、描き始めてから保存するまでの状態。記録は書き換えず、保存の処理はホストに任せる。
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { timePointKey } from '../../domain/anchor-id';
@@ -72,145 +71,101 @@ import { withReportHint } from '../strings';
 export interface AddCommittedInfo {
   /** 吸着して共有した、既存の頂点の数。 */
   readonly sharedVertexCount: number;
-  /** 左右の端がつながる面を、一周の輪郭に書き直したか（B665）。 */
+  /** 左右の端がつながる面を、一周の輪郭に書き直したか。 */
   readonly endsJoined: boolean;
   readonly cropped?: true;
 }
 
-// --- The U13 adapter (the layer-crossing contract; 教訓 5.33) ----------------
-
-/**
- * Start the consistency process for the add proposal and return its result
- * (U13「プロセス開始」). Generic over the opaque domain state `S`; the host binds
- * this to U13's `startProcess(current, proposal, ports)` via a thin closure. This
- * hook depends only on this signature (spec §依存, fixed by both-side tests).
- */
+/** 追加の案を渡して、記録の処理を始める関数。 */
 export type StartAddProcess<S> = (proposal: AddProposal) => ProcessResult<S>;
 export type StartAddProcessWithProgress<S> = (proposal: AddProposal, request: ProgressRequest<S>) => void;
 
-// --- Flow phase (型経由の分岐; 教訓 5.19) -----------------------------------
-
 export const ADD_PHASE = {
-  /** No add in progress (no tool active / session discarded). */
+  /** 追加していない。 */
   Idle: 'idle',
-  /** Collecting clicks: placing / previewing vertices. */
+  /** 点を打っている。 */
   Drawing: 'drawing',
-  /** Shape confirmed; the property form is open awaiting save (FR-76). */
+  /** 形を確定し、名前などを入力している。 */
   PropertyForm: 'propertyForm',
-  /** Save started U13 and it returned conflicts: confirmation paused (FR-62). */
+  /** 保存が重なりで止まっている。 */
   ConflictPaused: 'conflictPaused',
-  /** U13 rejected the save; a Japanese message is shown (FR-115). */
+  /** 保存が断られた。 */
   Rejected: 'rejected',
 } as const;
 
 export type AddPhase = (typeof ADD_PHASE)[keyof typeof ADD_PHASE];
 
-// --- Hook options -----------------------------------------------------------
-
 export interface UseAddToolOptions<S> {
   readonly parentCandidates?: readonly ParentCandidate[] | undefined;
   readonly facesContaining?: AddSnapPorts['facesContaining'] | undefined;
   readonly parentLand?: AddSnapPorts['parentLand'] | undefined;
-  /** The current timeline time = the anchor start (教訓 5.15 / 5.16). */
+  /** いま見ている時点。歴史の錨の開始になる。 */
   readonly currentTime: TimePoint;
-  /** The project grid spacing (FR-13) for grid snap. */
+  /** グリッドの間隔。 */
   readonly gridSpacing: GridSpacingDeg;
-  /** Injected ID minting (NFR 5.8 / 教訓 5.37). */
+  /** id の採番。 */
   readonly ids: AddIdPorts;
-  /** Mint a fresh ring id (face only). */
+  /** 輪の id の採番（面だけが使う）。 */
   readonly nextRingId: () => import('../../domain/ids').RingId;
-  /** The U13 process-start adapter. */
+  /** 記録の処理を始める関数。 */
   readonly startProcess: StartAddProcess<S>;
   readonly startProcessWithProgress?: StartAddProcessWithProgress<S>;
   readonly captureSaveGuard?: () => () => boolean;
-  /**
-   * Called when U13 commits: the host swaps the new domain state in and
-   * re-resolves selection from `newFeatureId` (教訓 5.11). The hook does NOT touch
-   * the store directly — it reports the result so the single store-write path
-   * stays in the host.
-   */
+  /** 保存できた。記録と選択の変更は、ホストが行う。 */
   readonly onCommitted: (
     result: ProcessResult<S>,
     newFeatureId: FeatureId,
     committed?: AddCommittedInfo,
   ) => void;
-  /** Called when U13 returns conflicts: the host opens the conflict-resolution flow. */
+  /** 保存が重なりで止まった。ホストが解決の画面を開く。 */
   readonly onConflicts?: ((result: ProcessResult<S>, proposal: AddProposal) => void) | undefined;
   /**
-   * Resolve the nearest existing-vertex proximity candidate for a raw click
-   * (FR-31; U10/U24-backed). Returns null when none is within snap distance. The
-   * hook never re-implements the distance test (spec §やらないこと).
-   *
-   * **吸着の ON/OFF・許容 px も供給元が持つ**。切ってあるときは供給元が null を
-   * 返す。ここで二重に判定しない（教訓 5.29 単一真実源）。**どの種類の地物の頂点を候補に
-   * するか**（描いている道具と同じ種類だけ）も供給元が決めるので、描いている道具を渡す。
+   * 近くの既存の頂点を探す。無ければ null。吸着の設定と、候補にする地物の種類も、この関数の側で
+   * 決める。
    */
   readonly resolveProximity?:
     | ((raw: WorldCoordinate, tool: AddToolKind) => AddProximityCandidate | null)
     | undefined;
   /**
-   * FR-29: その座標が内側か境界の上にある末端地物の全部（内側のものが先）。U10 の当たり判定が供給する。線・点には
-   * 排他が無いので、フックが道具の種類で先に振り分ける（教訓 5.25）。
-   *
-   * 真偽ではなく相手を返すのは、面の中に最初の下位領域を描く操作を許すためである。置いた頂点の全部に共通する
-   * 末端地物があるかで見分ける（`terminalAroundAll`）。名前も同じ 1 回の解決から返す（教訓 5.46）。
+   * その座標が、内側か境界の上にある末端地物。内側のものが先。面の追加でだけ使う。すべての点に
+   * 共通する末端地物があれば、その中に下位領域を描いているとみなす
+   * （{@link terminalAroundAll}）。
    */
   readonly terminalsAt?: ((coordinate: WorldCoordinate) => readonly AddTerminalHit[]) | undefined;
   /**
-   * 既存の頂点の、現在の記録における座標（無ければ null）。点を打った後に記録が変わって（編集メニューの「元に戻す」
-   * など）、吸着先の頂点が消えたか動いたかを、保存時に確認する。渡さなければ確認しない。
+   * 既存の頂点の、いまの記録での座標。無ければ null。点を打った後に、吸着先の頂点が消えたか
+   * 動いたかを、保存のときに確かめる。
    */
   readonly vertexBodyOf?: ((vertexId: VertexId) => WorldCoordinate | null) | undefined;
 }
 
-/** FR-29 の当たり: どの末端地物の内側／境界の上か（`name` は引けなければ null ―― U-1）。 */
+/** 点が触れている末端地物。`name` は、分からなければ null。 */
 export interface AddTerminalHit {
   readonly featureId: FeatureId;
   readonly name: string | null;
   /**
-   * 拒否メッセージに出す **その面の呼び方**。上位領域と種別ラベルが
-   * 取得できる項だけを添え、同名の面を区別する。
-   * 名前がまったく取得できなければ null。
+   * 断りの文に出す呼び方。同じ名前の面を区別するために、上位領域や種別を添える。
+   * 名前が分からなければ null。
    */
   readonly where?: string | null;
-  /**
-   * 内側ではなく **境界（線）の上**に載っているか。境界の上は FR-29 では
-   * 拒否しない（隣どうしが角を共有するのは正しい使い方）が、入れ子の判定では「その面の側」に
-   * 数える。
-   */
+  /** 境界の上か。境界の上には点を置ける。 */
   readonly onBoundary?: boolean;
 }
 
-/**
- * 近接候補（FR-31）に **既存の頂点 id** を足したもの。
- *
- * ドメインの {@link ProximityCandidate} は「吸着後の座標」と「持ち主の地物」しか持たない。
- * ところが共有頂点の実体は **同じ `VertexId` を 2 つの地物が参照していること**なので、
- * 新しい地物に同じ id を持たせるには「どの頂点か」が要る。`resolveSnap` は余分な項を
- * 見ないので、ドメイン側（`domain/add/snap.ts`）には手を入れずに済む。
- */
+/** 吸着の候補。頂点を共有するために、既存の頂点の id を足したもの。 */
 export interface AddProximityCandidate extends ProximityCandidate {
   readonly vertexId: VertexId;
   /**
-   * 吸着先の頂点の **保存されている座標**（＝その頂点の「体」）。
-   *
-   * 下書き側は押した位置と同じ周回へ寄せるため、保存座標とは 360 度の整数倍だけ異なることがある。
-   *
-   * **どちらも要る**:
-   *  - 下書きには `coordinate`（周回を合わせた値）を入れる。入れないと、下書きの点が押した所から
-   *    1 周離れた所に置かれる。
-   *  - 保存する体には `bodyCoordinate`（元の値）を使う。共有頂点は 2 つの地物が同じ id を
-   *    指すことなので、**体が食い違ってはいけない**（読み込みの整合チェックが咎める）。
-   *    読み込み側はリングごとに ±360 度ずらして連続へ戻すので、体が元の周回のままでも
-   *    形は正しく復元される（技術方針 §6.1 / §6.8）。
+   * 吸着先の頂点の、保存されている座標。`coordinate` は、押した位置に近い経度に直した値なので、
+   * 360 度の倍数だけ違うことがある。描くには `coordinate` を、保存するにはこちらを使う。
+   * 同じ頂点が 2 つの座標を持たないようにするためである。
    */
   readonly bodyCoordinate: WorldCoordinate;
 }
 
 /**
- * 点を打った後に消えた・動いた頂点との共有を外す（その頂点は、打った場所に新しく作る）。外さずに保存すると、
- * 吸着した時の座標で隣の頂点を動かし直してしまう。その結果、取り消したはずの移動が戻り、同じ頂点の座標が年ごとに
- * 食い違う。
+ * 点を打った後に、消えたか動いた頂点との共有を外す。外さないと、吸着したときの座標で隣の頂点を
+ * 動かし直してしまう。
  */
 function withLiveShares(
   draft: ShapeDraft,
@@ -228,35 +183,29 @@ function withLiveShares(
   };
 }
 
-// --- Hook state surface -----------------------------------------------------
-
 export interface UseAddToolState {
   readonly phase: AddPhase;
-  /** The in-progress session, or null when idle (教訓 5.18: null is the真値). */
+  /** 描いている形。無ければ null。 */
   readonly session: AddSession | null;
-  /** The confirmed shape draft awaiting save (phase PropertyForm), else null. */
+  /** 確定して保存を待っている形。無ければ null。 */
   readonly draft: ShapeDraft | null;
   readonly defaultParentId: FeatureId | null;
   readonly croppedArea: WorldArea | undefined;
-  /** The Japanese rejection message (phase Rejected), else null. */
+  /** 表示する文。無ければ null。 */
   readonly message: string | null;
-  /** {@link message} が断りか。上位領域の内側だと知らせる案内（まだ何も断っていない）だけが false。 */
+  /** {@link message} が断りか。面の内側だと知らせる案内だけが false。 */
   readonly messageIsRefusal: boolean;
-  /** Whether the current session can confirm its shape (FR-76 完了可否). */
+  /** 形を確定できるか。 */
   readonly canComplete: boolean;
   readonly saving: boolean;
   readonly progress: ProcessProgress | null;
-  /**
-   * 点を打つ状態へ戻ったときに引き継いでいる、直前に入力した名前・種別・上位領域（B491）。もう
-   * 一度確定して名前欄が開いたら入れ直す。引き継いでいなければ null。
-   */
+  /** 点を打つ所へ戻ったときに持ち越している、名前・種別・上位領域。無ければ null。 */
   readonly carriedFields: AddCarriedFields | null;
 }
 
 /**
- * 保存が重なりで止まった後や断られた後に、点を打つ段階へ戻るとき持ち越す入力（B491）。名前の欄は
- * 段階が変わると画面から外れるため、保存に渡された値をここで保持する。描きかけを捨てたら一緒に
- * 捨てる。
+ * 点を打つ所へ戻るときに持ち越す入力。もう一度確定したら入れ直す。描いている形を捨てたら、
+ * 一緒に捨てる。
  */
 export interface AddCarriedFields extends TypedFields {
   /** 保存のときに選ばれていた上位領域（選んでいなければ未選択のまま）。 */
@@ -264,69 +213,52 @@ export interface AddCarriedFields extends TypedFields {
 }
 
 export interface UseAddToolActions {
-  /** Start a fresh add session for `tool` (spec §セッション開始). */
+  /** 描き始める。 */
   start(tool: AddToolKind): void;
   /**
-   * Place a vertex at a raw click (snap is applied here; FR-78 / FR-31).
-   * `suppressSnap` が真なら **既存の頂点への吸着を一時的に切る**（設計書 §I.2:
-   * `Ctrl` を押している間）。グリッドへの吸着は切らない
-   * ―― 切っているのは「他の地物に吸い寄せられること」だけである。
+   * 点を置く。`suppressSnap` が真なら、既存の頂点に吸着しない。グリッドへの吸着は変わらない。
    *
-   * `reachDeg` は、世界を一周した輪のときだけ、最初の点を再度押したとみなす近さ（度）。吸着を一時停止している場合は別の点として扱う。
-   * `poleReach` は、面の点を極と読む、地図の端からの近さ（度）。
+   * `reachDeg` は、世界を一周した輪で、最初の点をもう一度押したとみなす近さ（度）。
+   * `poleReach` は、面の点を極とみなす、地図の端からの近さ（度）。
    */
   placeAt(raw: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number, poleReach?: number): void;
-  /** Update the cursor-follow preview (high-frequency; FR-78). */
+  /** カーソルの位置で、次の点を予告する。 */
   preview(raw: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number, poleReach?: number): void;
   /** 1〜2 点の形を、世界を一周する輪郭と決める。決められない置き方なら理由を出す。 */
   circleWorld(): void;
   /** 一周の輪郭か、北極から南極まで届く面の土地を、反対側にする。 */
   flipLandSide(): void;
-  /**
-   * 吸着のプレビューだけを消す（カーソルの位置はそのまま）。**吸着の設定を変えた瞬間**に呼ぶ。
-   * 設定を切ったのに琥珀の輪が残り続けると「切ったのに効いている」ように見える（そのときは
-   * カーソルがポップオーバーの上にあるので、次の移動まで消えない）。教訓 5.5。
-   */
+  /** 吸着の予告だけを消す。吸着の設定を変えたときに呼ぶ。 */
   clearPreviewSnap(): void;
-  /**
-   * **ポインタが地図を出たら、カーソルを追う仮の頂点と辺を消す**（B338。所有者の答え 2026-12-11 の問 23）。
-   * 吸着の予告とカーソルの位置についての案内も一緒に捨てる。置いた頂点は残す。地図へ戻れば、次の
-   * {@link preview} がまた出す。
-   */
+  /** ポインタが地図を出たら、次の点の予告と案内を消す。置いた点は残す。 */
   clearPreview(): void;
-  /** Undo the last placed vertex; at 0 vertices this cancels the add (FR-78). */
+  /** 最後の点を取り消す。点が無ければ、追加をやめる。 */
   undo(): void;
-  /** Cancel the whole add; discard ALL transient state (Escape; 教訓 5.2). */
+  /** 追加をやめ、すべて捨てる。 */
   cancel(): void;
-  /** Toggle grid snap on/off (FR-78). */
+  /** グリッドへの吸着を切り替える。 */
   toggleGridSnap(on: boolean): void;
   /**
-   * Set the face parent selection (FR-77). `byUser` は、利用者が名前の欄で選んだか（既定値を入れただけなら
-   * 偽）。点を打つ段階へ戻るときに持ち越すのは、利用者が選んだ分だけ（B491。形を直すと既定値は変わりうる）。
+   * 上位領域を選ぶ。`byUser` は、利用者が選んだか。点を打つ所へ戻るときに持ち越すのは、
+   * 利用者が選んだものだけ。形を直すと、既定は変わることがある。
    */
   chooseParent(parent: ParentSelection, byUser?: boolean): void;
-  /**
-   * Re-validate the chosen parent against a fresh candidate set after a time
-   * change (教訓 5.5); clears an ineligible parent back to unset.
-   */
+  /** 候補が変わったときに、選んだ上位領域がまだ使えるかを確かめ、使えなければ外す。 */
   revalidateParentSelection(candidates: readonly ParentCandidate[]): void;
-  /** COMPLETE the shape (line/face complete trigger; 教訓 5.7) → property form. */
+  /** 形を確定し、名前などの入力へ進む。 */
   completeShape(): void;
-  /** SAVE the anchor (property-form save trigger; 教訓 5.7) → U13. */
+  /** 保存する。 */
   save(properties: NewFeatureProperties): void;
-  /** Run the reset契約 on an external tool/mode switch (教訓 5.2 (d)/(e)). */
+  /** ツールが切り替わったので、すべて捨てる。 */
   resetForSwitch(): void;
   /**
-   * **保存が重なりで止まった・断られた局面から、点を打つ局面へ戻る**（B491。所有者の裁定 2026-12-23）。
-   * 置いた頂点はそのまま残り、点を足す・最後の点を戻す・確定し直すができる。保存に渡した名前・種別・
-   * 上位領域は {@link UseAddToolState.carriedFields} へ持ち越す。ほかの局面では何もしない。
+   * 保存が重なりで止まったか断られたときに、点を打つ所へ戻る。置いた点は残し、入力は
+   * {@link UseAddToolState.carriedFields} に持ち越す。
    */
   resumeDrawing(): void;
 }
 
 export type UseAddTool = UseAddToolState & UseAddToolActions;
-
-// --- The hook ---------------------------------------------------------------
 
 export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   const {
@@ -354,40 +286,31 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   // 保存の計算。描き直し・持ち替え・画面の終わりで取りやめる。
   const { busy: saving, progress, run: saveRun } = useProcessRun<S>();
   const [carriedFields, setCarriedFields] = useState<AddCarriedFields | null>(null);
-  // 止まった・断られた保存に渡されていた入力（{@link resumeDrawing} が持ち越す元）。
+  // 止まった保存に渡していた入力。
   const pausedFieldsRef = useRef<AddCarriedFields | null>(null);
-  // いまの上位領域の選択は、利用者が名前の欄で選んだものか（{@link chooseParent}）。
+  // いまの上位領域は、利用者が選んだものか。
   const parentChosenByUserRef = useRef(false);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const timeRef = useRef(currentTime);
   timeRef.current = currentTime;
   /**
-   * いま出ている文が **カーソルを動かしても消してはいけない**ものか。
-   *
-   * 出る文には 2 種類ある。①**押した場所についての案内**（「ここは〈バアカ〉の内側です」
-   * 「その頂点はもう使っています」）は、カーソルが動けば古くなるので消す ―― 残すと
-   * 「次の一手」欄を占領し続け、吸着の予告が出なくなる。②**確定を断った理由**
-   * （頂点が足りない・自己交差・世界を半周以上）は、次にどうするかを決めるための文なので
-   * **無関係な操作で消さない**（K-7 / 教訓 5.12）。
+   * いまの文を、カーソルを動かしても残すか。場所についての案内は古くなるので消し、確定を断った
+   * 理由は残す。
    */
   const [messageSticky, setMessageSticky] = useState(false);
-  // カーソルの位置について最後に出した文が、断りでなく入れ子の案内か（{@link preview}）。
+  // いまの文が、断りではなく、面の中に描いているという案内か。
   const [hoverIsGuide, setHoverIsGuide] = useState(false);
 
-  // クリック 1 回分の判定（吸着 → FR-29 のチェック）を **状態更新関数の外**で済ませるための参照。
-  // 拒否のメッセージを出すには「置けなかった」ことを状態更新の外へ伝える必要があるが、更新関数の
-  // 中で `setMessage` を呼ぶのは副作用を実行する場所として正しくない（React 18 の厳格モードは
-  // 更新関数を 2 回呼ぶ）。
+  // 点を置けるかは、状態の更新関数の外で決める。React は更新関数を 2 回呼ぶことがあるので、
+  // 中で文を出すことはできない。
   const sessionRef = useRef<AddSession | null>(null);
   sessionRef.current = session;
-  // カーソル移動は描画フレームまで遅れて届く（`AddToolController` の間引き）。確定より前に
-  // 予約された移動が確定の後に届いても、プレビューを戻さないために現在の段階を ref で読む。
+  // 予告は次のフレームまで遅れて届く。確定した後に届いた予告を捨てるため、いまの段階を ref で読む。
   const phaseRef = useRef<AddPhase>(phase);
   phaseRef.current = phase;
 
-  // The SINGLE reset契約 every exit path funnels through (教訓 5.2). Discards the
-  // session, the confirmed draft and any message together.
+  // 描いている形・確定した形・文を、まとめて捨てる。
   const discard = useCallback(() => {
     saveRun.cancel();
     sessionRef.current = null;
@@ -396,7 +319,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     pausedFieldsRef.current = null;
     parentChosenByUserRef.current = false;
     setCarriedFields(null);
-    setSession(resetSession()); // null
+    setSession(resetSession());
     setDraft(null);
     setMessage(null);
     setMessageSticky(false);
@@ -406,16 +329,14 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   const start = useCallback(
     (tool: AddToolKind) => {
       saveRun.cancel();
-      // Start replaces the slot — any残存 from a prior session is dropped
-      // (教訓 5.2 (a)). Carry the current grid-snap preference forward.
+      // グリッドへの吸着の設定は引き継ぐ。
       const prevGridSnap = session?.gridSnap ?? false;
       const fresh = startSession(tool, prevGridSnap);
-      // 同じ押下で start → placeAt と続く。React の描画を待つと最初の点が落ちるため、
-      // sessionRef もここで更新する。
+      // 同じクリックの中で続けて点を置くので、描画を待たずに ref も変える。
       sessionRef.current = fresh;
       draftRef.current = null;
       phaseRef.current = ADD_PHASE.Drawing;
-      // 別の図形を描き始めたら、前の図形の入力は持ち越さない（B491）。
+      // 別の図形を描き始めたら、前の図形の入力は持ち越さない。
       pausedFieldsRef.current = null;
       parentChosenByUserRef.current = false;
       setCarriedFields(null);
@@ -447,8 +368,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const touching = current.tool === ADD_TOOL_KIND.Face
         ? (terminalsAt?.(proximity?.bodyCoordinate ?? resolved.coordinate) ?? [])
         : [];
-      // 境界は拒否しない。内側は、置いたすべての頂点とこの点に共通する末端地物があるときだけ
-      // 許可する。
+      // 境界の上には置ける。内側には、すべての点に共通する末端地物があるときだけ置ける。
       const inside = touching.find((hit) => hit.onBoundary !== true);
       const around = inside === undefined ? undefined : terminalAroundAll(current, touching);
       const refusal = inside !== undefined && around === undefined ? hoverName(inside, false) : null;
@@ -477,11 +397,11 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         return;
       }
       setMessage(null);
-      // 形が変わったので、以前の確定を断った文は次の場所の予告を遮らない。
+      // 形が変わったので、確定を断った文は消してよい。
       setMessageSticky(false);
       setSession((s) => {
         if (s === null) return s;
-        // 吸着を切って最初の点のすぐ横に置くのは、点をそこへ足す操作で、最初の点を押した後の点ではない。
+        // 吸着せずに最初の点のすぐ横へ置いたときは、輪を閉じずに点を足す。
         const before = nearFirst ? besideFirst(s) : s;
         const shared = alreadyShares(placeVertex(before, resolved.coordinate), proximity?.vertexId ?? null) ? null : proximity;
         return placeVertex(
@@ -511,8 +431,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const { resolved, proximity, nestingIn, refusal } = resolvePlacement(current, raw, suppressSnap, poleReach);
       const previewSnap: PreviewSnap | null = proximity === null
         ? null : { coordinate: proximity.coordinate, sharedCandidateId: proximity.featureId };
-      // 拒否の通知は通常の吸着予告に優先する。許可された共有頂点では従来どおり吸着予告を、それ
-      // 以外の許可された内側では入れ子の予告を使う。
+      // 断りを、吸着の予告より優先する。
       const hoverNotice = refusal ?? (proximity === null && nestingIn !== undefined ? hoverName(nestingIn, true) : null);
       setMessage((currentMessage) => (messageSticky ? currentMessage : hoverNotice));
       setHoverIsGuide(refusal === null);
@@ -530,7 +449,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
 
   const clearPreviewAction = useCallback(() => {
     setSession((s) => (s === null ? s : clearPreview(s)));
-    // カーソルの位置についての案内も古くなる。確定を断った理由は残す（`preview` と同じ規則）。
+    // 場所についての案内は消し、確定を断った理由は残す。
     setMessage((currentMessage) => (messageSticky ? currentMessage : null));
   }, [messageSticky]);
 
@@ -538,12 +457,11 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     if (session === null) return;
     const result = undoVertex(session);
     if (result.kind === UNDO_RESULT.Cancelled) {
-      // Undo at 0 vertices backs out of the add entirely (spec §注意点): run the
-      // single reset契約 (教訓 5.2).
+      // 点が無ければ、追加をやめる。
       discard();
       return;
     }
-    // 点を全部戻したら、その図形はもう無い。次に描くのは別の図形なので、前の入力は持ち越さない（B491）。
+    // 点をすべて戻したら、次は別の形なので、前の入力は持ち越さない。
     if (result.session.vertices.length === 0) {
       pausedFieldsRef.current = null;
       parentChosenByUserRef.current = false;
@@ -594,8 +512,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
     });
   }, []);
 
-  // COMPLETE trigger (教訓 5.7): validate the shape; on success open the property
-  // form, on failure surface the Japanese message and stay in Drawing.
+  // 形を調べ、よければ入力へ進む。だめなら理由を出し、点を打つ所に留まる。
   const completeShape = useCallback(() => {
     setSession((current) => {
       if (current === null) return current;
@@ -603,20 +520,18 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       if (result.status === CONFIRM_STATUS.Rejected) {
         setMessage(rejectionToMessage(result.rejection));
         setMessageSticky(true); // 確定を断った理由は、カーソルを動かしても消さない。
-        return current; // stay in Drawing; nothing recorded (教訓 5.22).
+        return current;
       }
       setDraft(result.draft);
       setMessage(null);
       setMessageSticky(false);
       setPhase(ADD_PHASE.PropertyForm);
-      // カーソルを追う辺・仮の頂点・琥珀の輪は「次に置く点」のプレビューなので、確定したら捨てる。
-      // 残すと、確定ボタンへ向かったポインタが地図を出た位置までの辺が、保存まで地図に残る。
+      // 次の点の予告を消す。残すと、確定した後も地図に線が残る。
       return clearPreview(current);
     });
   }, []);
 
-  // 置いた点をすべて含み、土地が重なる面のうち選べるいちばん内側のもの。
-  // 一周の輪郭は点だけでは土地の側を決められない。左右の端をつないだ面は描いた土地で判定できる。
+  // 上位領域の既定。置いた点をすべて含み、土地が重なる面のうち、選べるいちばん内側のもの。
   const defaultParentId = useMemo(() => {
     if (draft === null || !parentSelectableFor(draft.kind) || facesContaining === undefined) return null;
     if (draft.kind === ADD_TOOL_KIND.Face && draft.circlingSide !== undefined && draft.joinedHoles === undefined) return null;
@@ -633,8 +548,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   const cropMessage = crop?.kind === 'empty' ? ADD_STRINGS.noParentLand
     : crop?.kind === 'failed' ? ADD_STRINGS.cropFailed : null;
 
-  // SAVE trigger (教訓 5.7): assemble the indivisible proposal and run U13. Branch
-  // on the discriminated result (受け入れ基準 2).
+  // 追加の案を組み立てて、記録の処理に渡す。
   const save = useCallback(
     (properties: NewFeatureProperties) => {
       const current = session;
@@ -643,8 +557,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       if (startProcessWithProgress !== undefined && (sessionRef.current !== current ||
         draftRef.current !== confirmedDraft || phaseRef.current !== ADD_PHASE.PropertyForm)) return;
       if (crop !== undefined && crop.kind !== 'cropped') return;
-      // 包含は親選択の既定値を決める材料で、所属の必須条件ではない。
-      // 集約の実領域は子の和なので、離れた下位領域の保存を妨げない。
+      // 含む面が無くても保存できる。集約地物の下位領域は、離れていてもよい。
       const original = assembleAddProposal({
         draft: vertexBodyOf === undefined ? confirmedDraft : withLiveShares(confirmedDraft, vertexBodyOf),
         properties,
@@ -660,7 +573,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         setMessageSticky(true);
         return;
       }
-      // 止まった・断られたときに点を打つ局面へ戻れるよう、渡された入力を覚える（B491）。
+      // 止まった・断られたときに点を打つ所へ戻れるよう、渡された入力を覚える。
       const typed: AddCarriedFields = {
         ...typedFieldsOf(properties),
         parent: parentChosenByUserRef.current ? current.parent : PARENT_UNSET,
@@ -668,8 +581,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
       const accept = (result: ProcessResult<S>): void => {
         switch (result.status) {
           case PROCESS_STATUS.Committed:
-            // 教訓 5.11: hand the result + new feature id to the host to swap state
-            // and re-resolve selection. Then discard ALL transient state (教訓 5.2).
+            // 結果をホストに渡し、すべて捨てる。
             onCommitted(result, proposal.featureId, {
               sharedVertexCount: proposal.snapshot.sharedCandidateIds.size,
               endsJoined: proposal.snapshot.endsJoined === true,
@@ -678,10 +590,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
             discard();
             break;
           case PROCESS_STATUS.ConflictsPending:
-            // FR-62: pause confirmation; the host opens the conflict flow. The
-            // session/draft are kept (the edit is paused, not abandoned) until the
-            // conflict flow commits (the host re-arms the tool) or cancels (the host
-            // calls {@link resumeDrawing}).
+            // 重なりを解決するまで、描いている形を残す。
             setMessage(null);
             pausedFieldsRef.current = typed;
             phaseRef.current = ADD_PHASE.ConflictPaused;
@@ -689,7 +598,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
             onConflicts?.(result, proposal);
             break;
           case PROCESS_STATUS.Rejected:
-            // FR-115 / 117: show the Japanese message; record nothing (教訓 5.22).
+            // 理由を出す。記録はしない。
             setMessage(
               result.kind === 'internal-error' ? withReportHint(result.message) : result.message,
             );
@@ -705,7 +614,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
         return;
       }
       const hostCurrent = captureSaveGuard?.() ?? (() => true);
-      // 下書きの年の関門と同じく、同じ粒度・年月日の書き直しは動きとみなさない。
+      // 同じ粒度・年月日の書き直しは動きとみなさない。
       const savedTimeKey = timePointKey(currentTime);
       saveRun.start((request) => startProcessWithProgress(proposal, request), {
         isCurrent: () =>
@@ -746,18 +655,16 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   const resumeDrawing = useCallback(() => {
     const from = phaseRef.current;
     if (from !== ADD_PHASE.ConflictPaused && from !== ADD_PHASE.Rejected) return;
-    // 確定した形（`draft`）は捨て、置いた頂点（`session`）で作図へ戻る。もう一度確定すれば形は作り直す。
+    // 確定した形は捨て、置いた点で描き直す。
     draftRef.current = null;
     phaseRef.current = ADD_PHASE.Drawing;
     setDraft(null);
     setCarriedFields(pausedFieldsRef.current);
-    // 上位領域の選択は持ち越し用だけに残し、描きかけのデータからは外す。形を直すと既定の上位領域は
-    // 変わりうる。残したままだと、次に開いた欄が「最上位」を表示しているのに、以前の既定の面を
-    // 上位領域として保存してしまう。
+    // 上位領域の選択は、描いている形からは外す。形を直すと既定が変わることがあり、残すと、
+    // 欄に出ているのと違う上位領域で保存してしまう。
     parentChosenByUserRef.current = false;
     setSession((current) => (current === null ? current : setParentSelection(current, PARENT_UNSET)));
-    // 拒否された理由は、修正の手がかりになるため次の操作まで残す（確定を拒否した理由と同じ扱い。
-    // K-7）。重なりで止まった場合はメッセージを持たない。
+    // 断られた理由は、直す手がかりになるので残す。
     if (from === ADD_PHASE.ConflictPaused) {
       setMessage(null);
       setMessageSticky(false);
@@ -801,34 +708,22 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
   };
 }
 
-// --- helpers ----------------------------------------------------------------
-
-/**
- * その道具が **共有頂点を作ってよいか**。
- *
- * 点情報はどの地物とも頂点を共有しない（FR-30。共有頂点を作れるのは面情報どうしと線情報どうし
- * だけ）。都市（点情報）が国境の角と繋がって一緒に動くのは意味が通らない。吸着の候補を
- * 「描いている道具と同じ種類の頂点だけ」に絞るのは供給元 `ui/add/snap-ports.ts` で、ここは
- * 点の道具のときに供給元へ問い合わせもしない（カーソルが動くたびの当たり判定を回さない）。
- */
+/** このツールで頂点を共有できるか。点は、どの地物とも頂点を共有しない。 */
 function toolCanShare(tool: AddToolKind): boolean {
   return tool !== ADD_TOOL_KIND.Point;
 }
 
-/** 作図中の形が、既存の頂点 `vertexId` をもう共有しているか。 */
+/** 描いている形が、既存の頂点 `vertexId` をもう使っているか。 */
 function alreadyShares(session: AddSession, vertexId: VertexId | null): boolean {
   return vertexId !== null && placedVertices(session).some((v) => v.sharedVertexId === vertexId);
 }
 
 /**
- * 面・線の作図で同じ共有頂点を再び使うことを断る判定。押す前の予告と
- * 置くときの両方から使う。吸着していない点の形の妥当性は別の検査が見る。
+ * 同じ共有頂点を続けて使うのを断るか。
  *
- * 線は自分と交わってよい（FR-32）ので、始点へ戻る・途中の頂点をもう一度通る・来た道を戻ることができる。1 本の線の
- * 2 か所が同じ共有頂点を使うことはできないので、2 回目からは同じ位置に共有しない頂点を置く（`placeAt`）。断るのは、
- * 直前に置いた頂点と同じ共有頂点だけである。共有しない頂点の所を続けて押した長さ 0 の辺は、完了の判定が断る。
- *
- * 面は、同じ頂点を地図の右の端と左の端で 1 度ずつ通れる（B665）。2 回目は、線と同じく共有しない頂点を置く。
+ * 1 つの形の 2 か所で、同じ共有頂点を使うことはできない。線は自分と交わってよいので、
+ * 2 回目からは同じ位置に別の頂点を置く。断るのは、直前と同じ頂点だけ。面も、地図の右の端と左の
+ * 端で 1 度ずつ通るときは、同じようにする。
  */
 function blocksSharedVertexReuse(session: AddSession, near: AddProximityCandidate | null): boolean {
   if (near === null) return false;
@@ -845,9 +740,8 @@ function rejectionToMessage(rejection: ShapeRejection): string {
 }
 
 /**
- * カーソルが面の内側にあるときに表示する案内文。入れ子になるなら「このまま
- * 全部内側に打つと〜の中の領域になります」、そうでなければ**押したら断られる**ことを事前に
- * 表示する。文言は操作後の拒否メッセージと同じ箇所で生成し、内容が食い違わないようにする。
+ * カーソルが面の内側にあるときの文。中に下位領域を描いているならその案内、そうでなければ断りの
+ * 文。
  */
 function hoverName(hit: AddTerminalHit, nesting: boolean): string {
   const where = hit.where ?? (hit.name === null || hit.name === '' ? null : ADD_TEXT.quotedName(hit.name));

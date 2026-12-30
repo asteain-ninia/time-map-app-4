@@ -13,7 +13,7 @@ import { timePointYear } from '../src/domain/time/time-point';
 import { createVertex, createVertexStore } from '../src/domain/vertex';
 import { buildTmap } from '../src/shell/io/tmap';
 import { DEFAULT_UI_SETTINGS } from '../src/domain/persistence/fixtures';
-// B227 第109: 共有する曲境の角が多い材料。既存ファイルを上書きしない。
+// 共有する曲がった境に、角が多い材料を作る。もうあるファイルは上書きしない。
 const mode = process.argv.find(a => a.startsWith('--mode='))?.slice(7) ?? 'rough';
 if (!['wave', 'rough', 'rough-touch'].includes(mode)) throw Error('mode: wave / rough / rough-touch');
 const path = process.argv.find(a => a.startsWith('--out='))?.slice(6);

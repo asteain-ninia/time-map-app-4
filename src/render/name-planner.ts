@@ -3,7 +3,7 @@
 // 計算は 1 件で数 ms から数十 ms かかるので、描画の中では行わない。描画のたびに、画面に出ている面の名前を
 // 頼んでもらい、まだ計算していないものを、描画の合間に短い枠で進める。頼まれなくなった計算は捨てる。
 //
-// 結果は、形の座標と名前の文字を鍵に覚える。見ている年を変えて戻しても、改名だけの歴史の錨をまたいでも、
+// 結果は、形の座標と名前の文字をキーにして覚える。見ている年を変えて戻しても、改名だけの歴史の錨をまたいでも、
 // 形と名前が同じなら計算し直さない。
 
 import type { GeoMultiPolygon } from '../domain/geometry/types';
@@ -13,7 +13,7 @@ import { GLYPH_CLEARANCE } from './name-curve';
 import { isBlankName, splitGlyphs } from './name-lines';
 import { placeName, type NamePlacement, type PlacedName } from './name-placement';
 
-/** 1 回の枠で計算に使う時間（ms）。1 コマ 16ms のうち、残りを描画と操作に空けておく。 */
+/** 1 回に計算へ使う時間（ms）。1 コマ 16ms の残りを、描画と操作に空けておく。 */
 const SLICE_MS = 5;
 /** できた名前を描き直してもらう間隔（ms）。 */
 const REPAINT_INTERVAL_MS = 100;
@@ -117,7 +117,7 @@ function worldKindKey(world: WorldArea | undefined): string {
   return key;
 }
 
-/** 形の座標と、一周する輪の種類が同じなら同じになる鍵。 */
+/** 形の座標と、一周する輪の種類が同じなら同じになるキー。 */
 export function landKey(shape: GeoMultiPolygon, world: WorldArea | undefined): string {
   return `${shapeFacts(shape).fingerprint}/${worldKindKey(world)}`;
 }

@@ -21,8 +21,8 @@ import { agg, calendar, commitMerge, direct, project, rec, tile, Y, type Drawn, 
 import { commitMove } from './reparent/fixtures-commit-move';
 
 /** U は 1200 年に下位領域ごと終わる（`marked` が偽なら解散）。A と B は、自分の歴史の錨か U の再登場で戻る。 */
-type World = 'leaf' | 'country' | 'returnsWithU' | 'onlyBReturns' | 'union';
-const WORLDS: readonly World[] = ['leaf', 'country', 'returnsWithU', 'onlyBReturns', 'union'];
+type World = 'leaf' | 'country' | 'returnsWithU' | 'onlyBReturns' | 'union' | 'domain';
+const WORLDS: readonly World[] = ['leaf', 'country', 'returnsWithU', 'onlyBReturns', 'union', 'domain'];
 
 function worldOf(kind: World, marked: boolean): DomainRoot {
   const twice = (id: string, drawn: Drawn, ...years: number[]): Histories[number] =>
@@ -41,8 +41,15 @@ function worldOf(kind: World, marked: boolean): DomainRoot {
       twice('A', agg('A', 'U'), 1000, 1300), twice('Z', tile('Z', 0, 'A'), 1000), twice('DA', direct('DA', 1, 'A'), 1000),
       twice('B', tile('B', 2, 'U'), 1000, 1300),
     ],
+    domain: [twice('A', tile('A', 0, 'U'), 1000, 1300), twice('B', tile('B', 1, 'U'), 1000, 1300), twice('DU', direct('DU', 3, 'U'), 1000)],
   };
-  return project([marked ? { ...u, series: setEndWithChildren(u.series, Y(1200), true, calendar) } : u, ...parts[kind]]) as DomainRoot;
+  // U の結合の相手。U の終わりより前に終わる国 L（州 K）と国 V（州 W と直轄領 DV）、終わりの無い国 S（州 T と直轄領 DS）。
+  const partner = [
+    rec('L', [1000, 1150, agg('L')]), rec('K', [1000, 1150, tile('K', 4, 'L')]),
+    rec('V', [1000, 1150, agg('V')]), rec('W', [1000, 1150, tile('W', 5, 'V')]), rec('DV', [1000, 1150, direct('DV', 6, 'V')]),
+    rec('S', [1000, undefined, agg('S')]), rec('T', [1000, undefined, tile('T', 7, 'S')]), rec('DS', [1000, undefined, direct('DS', 8, 'S')]),
+  ];
+  return project([marked ? { ...u, series: setEndWithChildren(u.series, Y(1200), true, calendar) } : u, ...parts[kind], ...partner]) as DomainRoot;
 }
 
 const YEARS = [999, 1000, 1050, 1100, 1150, 1199, 1200, 1250, 1299, 1300, 1399, 1400, 1499, 1500, 1600, 3000];
@@ -89,8 +96,8 @@ const added = (parent: string | undefined, x: number, w: number, keep = true) =>
 };
 const moved = (ids: readonly string[], to: ParentDecision) => (root: DomainRoot, year: number): DomainRoot =>
   commitMove(root, Y(year), ids.map(fid), to) as DomainRoot;
-const merged = (ids: readonly string[], to: ParentDecision) => (root: DomainRoot, year: number): DomainRoot =>
-  commitMerge(root, ids, undefined, to, Y(year)) as DomainRoot;
+const merged = (ids: readonly string[], to: ParentDecision, endWithChildren?: boolean) => (root: DomainRoot, year: number): DomainRoot =>
+  commitMerge(root, ids, undefined, to, Y(year), undefined, endWithChildren) as DomainRoot;
 
 interface Operation {
   readonly run: (root: DomainRoot, year: number) => DomainRoot | undefined;
@@ -121,6 +128,15 @@ const OPERATIONS: Readonly<Record<string, Operation>> = {
   // 最上位にした地物は U と一緒に終わらないので、終わったままだった年にも土地がある。
   '合体（最上位）': { run: merged(['A', 'B'], parentNone), keepsLand: never },
   '合体（新しい上位領域）': { run: merged(['A', 'B'], parentCreate({ name: 'F' }, under)), keepsLand: always, restores: bothReturn },
+  // 残せば、U が解散する記録と同じになる。
+  '終わる予定の U を合体（下位領域は残す）': { run: merged(['U', 'L'], parentNone, false), keepsLand: never },
+  '終わる予定の U を合体（下位領域も終わらせる）': { run: merged(['U', 'L'], parentNone, true), keepsLand: always },
+  // 直轄領が 1 つにまとまって番号が替わるので、印を外すと、DU ではなくまとめた直轄領が残る（合体してから結果の国を終わらせた記録と同じ）。
+  '終わる予定の U を直轄領のある国と合体（下位領域も終わらせる）': {
+    run: merged(['U', 'V'], parentNone, true), keepsLand: always, restores: (world) => world !== 'domain',
+  },
+  // U の下位領域のそれぞれに終わりを書くので、結果の国の印を外しても戻らない。
+  '終わる予定の U を終わりの無い国と合体（下位領域も終わらせる）': { run: merged(['U', 'S'], parentNone, true), keepsLand: always, restores: never },
   '新しい上位領域へまとめる': { run: moved(['A', 'B'], parentCreate({ name: 'G' }, under)), keepsLand: always },
   '最上位へ移す': { run: moved(['A'], parentNone), keepsLand: never },
   'B を A の下へ移す': { run: moved(['B'], parentExisting(fid('A'))), keepsLand: always },

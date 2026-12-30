@@ -1,6 +1,7 @@
-// B323: 実データは使わず、隣接する面の頂点の項目数を実データ近くまで増やす。実行: npx vite-node
-// scripts/measure-ring-flaw-notices.ts。同じ入力で B324 までの検査と B323 も含む検査を交互に
-// 計測する。実機や元の実データとの絶対時間比較ではない。ファイルの読み書きもない。
+// 輪の異常を知らせる検査の時間を、知らせの種類が少ない組み合わせと交互に測る。隣り合う面の頂点の
+// 数を、実データ近くまで増やした材料を使う。ファイルの読み書きはしない。
+//
+// 実行: npx vite-node scripts/measure-ring-flaw-notices.ts
 import { createAnchor, createAnchorSnapshot } from '../src/domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../src/domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';
@@ -30,7 +31,7 @@ function build(count: number, anchors: number, segments: number): DomainProject 
       ...steps.map(t => ({ lon: x + 10 - 10 * t, lat: y + 5 })),
       ...steps.map(t => ({ lon: x, lat: y + 5 - 5 * t })),
     ].map(quantizeCoordinate);
-    // T字を1か所と、同じ座標を別idにする角を1か所だけ混ぜる。
+    // T 字の頂点を 1 か所と、同じ座標で id の違う頂点を 1 か所だけ混ぜる。
     if (i === 200) coords.splice(segments + 2, 1);
     const vertices = coords.map((c, j) =>
       createVertex(asVertexId(`${i === 300 && j === 0 ? 'separate' : 'v'}-${c.lon},${c.lat}`), c));
@@ -67,7 +68,7 @@ function summary(values: readonly number[]) {
 
 for (const [count, anchors, segments] of [[775,1,21],[689,3,8]] as const) {
   const project = build(count, anchors, segments);
-  // B324の公開された検査を組み合わせる。時間の断面を二度集めるので、旧版の絶対時間ではない。
+  // 知らせの種類が少ない組み合わせ。年の断面を 2 度集めるので、差は目安である。
   const oldPass = () => {
     const report = checkRepairConsistency(project,CAL);
     return {...report,notices:detectUnsharedSeamInconsistencies(project.histories,CAL)};
@@ -99,7 +100,7 @@ for (const [count, anchors, segments] of [[775,1,21],[689,3,8]] as const) {
   }));
 }
 
-// 交差が極端に多い古い輪。既定では安全な通知のみを対象とし、全組を測り直す場合は引数で指定する。
+// 交差がとても多い輪。既定では安全な通知だけを測り、引数を付けると全部の組を測る。
 const starN = 3001;
 const star = Array.from({length:starN},(_,i)=>{
   const a=2*Math.PI*((i*1500)%starN)/starN;

@@ -1,17 +1,15 @@
-// 「利用者に見える文字列は文言の表から引く」の規則の、ただ 1 つの定義
-// （開発ガイド §5.99）。
+// 画面に出す文字列は文言の表から引く、という規則の定義。文字の範囲・表のファイル・除外の一覧は、
+// ここだけに書く。
 //
-// ESLint（`eslint.config.js` の no-restricted-syntax）と単体の走査
-// （`src/ui/shell/ui-text-tables.test.ts`）の両方がここを読む。片方だけ直して
-// 「lint は通るのに単体が赤い」（またはその逆）にならないよう、文字の範囲・表のファイル・
-// 除外の一覧はここにしか書かない（開発ガイド §4 単一の真実源）。
+// ESLint（`eslint.config.js`）と単体の検査（`src/ui/shell/ui-text-tables.test.ts`）が読む。
 
 /**
  * 日本語とみなす文字の範囲（正規表現の文字クラスの中身。`\u` の綴りのまま持つ）。
- * - U+3000–303F: 和文の句読点・かぎ括弧（、。「」〜 など）
- * - U+3040–30FF: ひらがな・カタカナ（・ を含む）
+ *
+ * - U+3000–303F: 和文の句読点・かぎ括弧
+ * - U+3040–30FF: ひらがな・カタカナ
  * - U+3400–4DBF, U+4E00–9FFF: 漢字
- * - U+FF00–FFEF: 全角の英数・記号（（）：！ など）
+ * - U+FF00–FFEF: 全角の英数字と記号
  */
 export const UI_TEXT_CHAR_CLASS =
   '\\u3000-\\u303f\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uff00-\\uffef';
@@ -20,12 +18,11 @@ export const UI_TEXT_CHAR_CLASS =
 export const UI_TEXT_ATTRIBUTES = ['aria-label', 'title', 'placeholder', 'alt'];
 
 /**
- * 文言の表（ここに日本語を書く）。層ごとに置く: 画面側 `src/ui/**`、中核の処理側 `src/domain/**`、
- * Electron の本体側 `src/shell/**`（中核は画面側を読み込めないため）。`○○-strings.ts`／
- * `○○-messages.ts` は、ひとまとまりの文を独立に置く表である。同じディレクトリの `strings.ts`／
- * `messages.ts` に足すと循環 import が発生する所（表が、読み込む側のモジュールを自身で読み
- * 込んでいる）や、元のファイル内で既に名前の付いた表になっていたものをそのまま移した所に使う。
- * いずれも他のモジュールを読み込まない。
+ * 文言の表。中核（`src/domain`）は画面側を読み込めないので、画面（`src/ui`）・中核・Electron の
+ * 本体（`src/shell`）に分けて置く。
+ *
+ * `○○-strings.ts` と `○○-messages.ts` は、同じフォルダの `strings.ts`・`messages.ts` に
+ * 足すと循環 import になるときなどに使う。どの表も、ほかのモジュールを読み込まない。
  */
 export const UI_TEXT_TABLE_FILES = [
   'src/**/strings.ts',
@@ -39,7 +36,7 @@ export const UI_TEXT_TABLE_FILES = [
  * `// eslint-disable-next-line no-restricted-syntax -- 理由` を書く（単体の走査も同じ注記を読む）。
  */
 export const UI_TEXT_EXEMPT_FILES = [
-  // 検査そのもの（画面の文を一字一句固定する検査は直書きでよい＝開発ガイド §5.64 の例外）
+  // テスト。画面の文を確かめるため、直書きしてよい（§5.64 の例外）。
   'src/**/*.test.ts',
   'src/**/*.test.tsx',
   'src/**/*.test-d.ts',
@@ -50,7 +47,7 @@ export const UI_TEXT_EXEMPT_FILES = [
   'src/**/fixtures.ts',
   'src/**/fixtures-*.ts',
   'src/ui/e2e/**',
-  // 性質テストの共有の生成器（*.arbitraries.ts。検査を割ったときに写したもの。画面の文言ではない）
+  // 性質テストの入力を作るファイル。画面の文言ではない。
   'src/domain/__bughunt__/**',
   // 性能の計測（開発者が読む計測の札と、計測用の作り物のデータ）
   'src/domain/perf/**',
@@ -59,13 +56,13 @@ export const UI_TEXT_EXEMPT_FILES = [
   'src/shell/main/close-guard-log.ts',
 ];
 
-/** 文字列の glob（`**` と `*` だけ）を、`/` 区切りの相対パスに当てる正規表現にする。 */
+/** glob（`**` と `*` だけ）を、`/` 区切りの相対パスに当てる正規表現に直す。 */
 export function globToRegExp(glob) {
   let out = '';
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
     if (c === '*' && glob[i + 1] === '*') {
-      // `**/` は 0 個以上のディレクトリ、末尾の `**` は何でも
+      // `**/` は 0 個以上のフォルダ、末尾の `**` は何でも。
       if (glob[i + 2] === '/') {
         out += '(?:.*/)?';
         i += 2;
@@ -92,7 +89,7 @@ export function isUiTextExemptFile(relPath) {
   return UI_TEXT_EXEMPT_FILES.some((g) => globToRegExp(g).test(relPath));
 }
 
-/** ESLint の no-restricted-syntax に渡す条件（文字列・テンプレートの部分・JSX の本文・属性）。 */
+/** ESLint の条件（文字列・テンプレート・JSX の本文と属性）。 */
 export function uiTextRestrictedSyntax() {
   const ja = `/[${UI_TEXT_CHAR_CLASS}]/u`;
   const attrs = UI_TEXT_ATTRIBUTES.join('|');

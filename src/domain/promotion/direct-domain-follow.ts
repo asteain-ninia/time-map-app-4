@@ -1,23 +1,14 @@
-// 直轄領の名前と色を、上位領域のその年の名前と色に付いて行かせる（B303。所有者の答え 2026-12-11「上位領域の改名に付いて
-// 行く。利用者が自分で付けた直轄領の名前は守る」「色も上位領域に付いて行く。利用者が右の欄で直轄領の色を直したときは
-// それを守る」）。
+// 直轄領の名前と色を、上位領域のその年の名前と色に付いて行かせる。
 //
-// 決まりは 1 つ: **直轄領の記録の名前は、利用者が名前を付けた印（`directDomainNamedByUser`）が無ければ
-// 「<上位領域のその年の名前> 直轄領」**（既定の名前 `defaultDirectDomainName`）。**色は、利用者が色を直した印
-// （`directDomainColorByUser`）が無ければ上位領域のその年の色**。上位領域が記録の途中の年に名前・色を変えていれば、
-// 直轄領の記録をその年で割る。印のある方は書き換えない。
+// - 名前は、利用者が名前を付けた印（`directDomainNamedByUser`）が無ければ「<上位領域のその年の名前>
+//   直轄領」。
+// - 色は、利用者が色を直した印（`directDomainColorByUser`）が無ければ、上位領域のその年の色。
+// - 上位領域が途中の年に名前や色を変えていれば、直轄領の記録をその年で分ける。
+// - 編集の前から上位領域と違う色の記録は、上位領域の色が変わるまで、そのまま残す
+//   （{@link keepsOwnColor}）。
 //
-// B587 により、印のない直轄領は上位領域の色を使って塗り分ける。以前の版で上位領域と違う色になった記録は、上位領域の色が
-// 変わるまで守る（改名だけで過去の違いを直さない）。記録の途中の年も、編集の前の同じ年と比べて決める
-// （{@link keepsOwnColor}）。
-//
-// 直す前は作り方で違った: 所属変更・合体でできた直轄領は作った年の名前・色のまま続き、面情報を描いてできた直轄領と読み込みの
-// 修復でできた直轄領は、作るときだけ区間ごとにその年の上位領域の名前・色から作った。直轄領ができた後で上位領域を改名しても、
-// どの作り方の直轄領も付いて行かなかった。この 1 本（{@link syncDirectDomainLooks}）を、直轄領を作る確定
-// （`materialize-over-time.ts`）、右の欄の保存（`editing/apply-proposal.ts` の `applyEditProposal`）、存続期間の編集
-// （`affiliation/interval-edit.ts`）、合体の確定（`editing/apply-merge-proposal.ts`。結果地物の下へ移った直轄領）
-// が、結果の記録に当てる（教訓 §5.44）。自動配色だけの書き込みは `editing/recolor-at-time.ts` の
-// `followParentRecolor` が、今回色を書いた部分でだけ直轄領を揃える。既存の別の年の色や名前を巻き込まないため分けている。純粋。
+// 自動配色だけの書き込みは `editing/recolor-at-time.ts` の `followParentRecolor` が揃える。
+// 今回色を書いた部分だけを変え、別の年の色や名前を巻き込まないためである。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { deriveAnchorId } from '../anchor-id';
@@ -59,10 +50,7 @@ function lookInSeries(parent: AnchorSeries, parentId: FeatureId, at: TimePoint, 
   return f === undefined ? undefined : { name: f.attributes.name, color: f.color };
 }
 
-/**
- * 上位領域 `parentId` の、年 `at` の名前と色（自分の系列から取得する。その年に存在しなければ undefined）。所属変更の
- * ダイアログが使い回す直轄領の名前を表示する所（`affiliation/preview.ts`）も、この関数で取得する。
- */
+/** 上位領域 `parentId` の、年 `at` の名前と色。その年に存在しなければ undefined。 */
 export function parentLookAt(
   histories: readonly FeatureHistory[],
   parentId: FeatureId,
@@ -73,7 +61,10 @@ export function parentLookAt(
   return parent === undefined ? undefined : lookInSeries(parent, parentId, at, calendar);
 }
 
-/** 直轄領の記録のうち、上位領域に揃える側（名前・色）。上位領域 `parentId` の直轄領でなければ、または両方とも印があれば undefined。 */
+/**
+ * 直轄領の記録のうち、上位領域に揃える項目（名前・色）。上位領域 `parentId` の直轄領でないか、
+ * 両方に印があれば undefined。
+ */
 function followedAspects(
   feature: Feature | undefined,
   parentId: FeatureId,
@@ -85,11 +76,11 @@ function followedAspects(
 }
 
 /**
- * 直轄領の記録 `entry`（終わりは `end`）の色を、年 `at`（始まりか、記録の途中の年）で、上位領域と違っていてもそのまま残すか。
+ * 直轄領の記録 `entry`（終わりは `end`）の年 `at` の色を、上位領域と違っていてもそのまま残すか。
  *
- * 編集の前の同じ年に、直轄領の色も上位領域の色も同じだったなら残す。どちらかが変わった・前に直轄領が無かったなら残さない。
- * 編集の前の同じ年にどちらかの記録が無いときは、この記録の中で、その後に両方の記録がある最初の年と比べる。始まりを動かした
- * 記録の始まりは、同じ id の歴史の錨の、編集の前の始まりとも比べる。
+ * 編集の前の同じ年に、直轄領の色も上位領域の色も同じだったなら残す。編集の前のその年にどちらかの
+ * 記録が無ければ、この記録の中で、その後に両方の記録がある最初の年と比べる。始まりを動かした
+ * 記録は、同じ id の歴史の錨の、編集の前の始まりとも比べる。
  */
 function keepsOwnColor(
   entry: AnchorEntry,
@@ -133,9 +124,9 @@ interface Piece {
 }
 
 /**
- * 直轄領の系列 `series`（持ち主 `ddId`）のうち、上位領域 `parentId` の直轄領に該当する記録を、上位領域の名前・色に
- * 揃える。`parentBefore` は編集前の上位領域の系列、`changeYears` は上位領域の名前・色が変わりうる年（古い順）。
- * 変わらなければ同じ値を返す。
+ * 直轄領 `ddId` の系列 `series` のうち、上位領域 `parentId` の直轄領である記録を、
+ * 上位領域の名前・色に揃える。`parentBefore` は編集前の上位領域の系列、`changeYears` は
+ * 上位領域の名前・色が変わりうる年（古い順）。変わらなければ同じ値を返す。
  */
 function syncSeries(
   series: AnchorSeries,
@@ -180,7 +171,8 @@ function syncSeries(
         if (wanted !== feature.attributes.name) feature = withAttributes(feature, withName(feature.attributes, wanted));
       }
       if (look !== undefined && aspects.color) {
-        // 残せない年は、上位領域の色が編集で変わったか、前の片と違えば、上位領域の色にする。どちらでもなければ前の片の色のまま。
+        // 残せない年は、上位領域の色が編集で変わったか、前の区間と違えば、上位領域の色にする。
+        // どちらでもなければ前の区間の色のまま。
         const lookBefore = parentBefore === undefined ? undefined : lookInSeries(parentBefore, parentId, start, calendar);
         if (keepsOwnColor(entry, end, own, start, look, ownBefore, parentBefore, parentId, calendar)) color = own.color;
         else if (
@@ -230,8 +222,8 @@ function syncSeries(
 }
 
 /**
- * 上位領域 `parentIds` の直轄領の名前・色を、上位領域のその年の名前・色に揃えた記録（このモジュールの先頭の注記）。
- * `before` は編集前の記録（自動の塗り分けの色を残すかを決める）。変わらなければ同じ値を返す。純粋。
+ * 上位領域 `parentIds` の直轄領の名前・色を揃えた記録。`before` は編集前の記録で、色を残すかを
+ * 決めるのに使う。変わらなければ同じ値を返す。
  */
 export function syncDirectDomainLooks(
   histories: readonly FeatureHistory[],
@@ -261,7 +253,7 @@ export function syncDirectDomainLooks(
   return out;
 }
 
-/** 系列 `series` の中で、地物 `id` が直轄領として指している上位領域（どこかの記録で）。 */
+/** 系列 `series` の中で、直轄領 `id` が上位領域として指している地物。 */
 export function directDomainParentsIn(series: AnchorSeries, id: FeatureId): FeatureId[] {
   const out = new Set<FeatureId>();
   for (const e of series.entries) {
@@ -275,7 +267,7 @@ export function directDomainParentsIn(series: AnchorSeries, id: FeatureId): Feat
 /** 直轄領の記録の、利用者の印を決める 1 つの側（名前か色）。 */
 interface MarkAspect {
   readonly differs: (a: Feature, b: Feature) => boolean;
-  /** 上位領域の名前・色と違う（＝利用者が付けた）か。`before` は保存の前の同じ年の記録（無ければ undefined）。 */
+  /** 上位領域の名前・色と違う（利用者が付けた）か。`before` は、保存の前の同じ年の記録。 */
   readonly ownChoice: (own: Feature, look: ParentLook, before: Feature | undefined) => boolean;
   readonly marked: (f: Feature) => boolean;
   readonly mark: (f: Feature, on: boolean) => Feature;
@@ -292,11 +284,12 @@ const NAME_ASPECT: MarkAspect = {
 };
 
 /**
- * 保存した直轄領の色 `own` から、自動配色が残した選択表示色を除いた色（除く分は上位領域の値にする。B539）。
+ * 保存した直轄領の色 `own` から、自動配色が残した選択表示色を除いた色。除く分は上位領域の
+ * 値にする。
  *
- * 自動配色は選択表示色も書き、許可を外すとその値が残る。保存の前の記録が自動配色で、選択表示色がそのままなら、利用者が
- * 選んだ値ではない（自動配色の間は選択表示色を直せない）。保存の前から手動の色なら、残った値か利用者が直した値かを
- * 記録から見分けられないので、直した値として扱う。
+ * 自動配色は選択表示色も書き、自動配色を外してもその値が残る。保存の前の記録が自動配色で、
+ * 選択表示色が同じなら、利用者が選んだ値ではない。保存の前から手動の色なら見分けられないので、
+ * 利用者が直した値として扱う。
  */
 function colorWithoutAutoLeftover(own: ColorInfo, look: ColorInfo, before: ColorInfo | undefined): ColorInfo {
   return before?.autoColorEnabled === true && before.selectedColor === own.selectedColor
@@ -314,14 +307,15 @@ const COLOR_ASPECT: MarkAspect = {
 };
 
 /**
- * 直轄領 `ddId` の名前・色を変えた系列 `after` に、利用者が名前を付けた印・色を直した印を立てる・外す
- * （B303）。年 `from` から後ろの記録のうち、保存の前の系列 `before` の同じ年の値から変わった記録（保存した年の記録と、後ろへ
- * 引き継いだ記録）だけを見る。保存した年の値が上位領域のその年の値（名前は「<上位領域の名前> 直轄領」）と違えば印を立て、
- * 同じなら外す（上位領域の値に戻すと、また付いて行く）。後ろへ引き継いだ記録も、保存した年と同じに決める。
+ * 直轄領 `ddId` の名前・色を変えた系列 `after` に、利用者が付けた印を立てる・外す。
  *
- * 印を立てたなら、その値を `from` より後ろの、同じ上位領域の直轄領の記録のうち印の無いもの（上位領域の改名で割れた記録など）
- * にも運ぶ（直轄領の枝の審査の低い指摘 2: 上位領域を先に改名してから名前を付けると、改名の年から先が既定の名前に戻った）。
- * 別の値の印のある記録で止める。上位領域の値は `histories`（保存の前の記録）から引く。直轄領でなければ `after` のまま。純粋。
+ * - 年 `from` から後の記録のうち、保存の前の系列 `before` から変わった記録だけを見る。
+ * - 保存した年の値が上位領域のその年の値と違えば印を立て、同じなら外す。後の年へ引き継いだ
+ *   記録も、同じに決める。
+ * - 印を立てたら、`from` より後の印の無い記録にも、その値を運ぶ。上位領域の改名で分かれた
+ *   記録が、既定の名前に戻らないようにするため。別の値の印がある記録で止める。
+ *
+ * 上位領域の値は `histories`（保存の前の記録）から取る。
  */
 export function markDirectDomainEdits(
   before: AnchorSeries,
@@ -337,7 +331,7 @@ export function markDirectDomainEdits(
   for (const aspect of [NAME_ASPECT, COLOR_ASPECT]) {
     let carried: Feature | undefined;
     let parentOfCarried: FeatureId | undefined;
-    /** 保存した年の記録で決めた印（後ろへ引き継いだ記録も同じ。利用者が選んだのは保存した年の値）。 */
+    /** 保存した年の記録で決めた印。後の年へ引き継いだ記録にも使う。 */
     let decided: boolean | undefined;
     entries = entries.map((entry) => {
       if (compare(entry.start, from, calendar) < 0) return entry;
@@ -379,16 +373,15 @@ export function markDirectDomainEdits(
 }
 
 /**
- * 所属変更で上位領域から離れた直轄領を、ふつうの末端地物にする（B-2 の仮決定 30。直轄領そのものを選んで移したとき。印を持った
- * まま行き先の下位領域になると、行き先の名前に揃えられて元の名前が変わる。国を移したときは、直轄領は国の下に残るので外さない）。
- * 直轄領は「元の上位領域の形 − 下位領域」なので、元の上位領域から離れればもう直轄領ではない。
+ * 所属変更で上位領域から離れた直轄領を、ふつうの末端地物にする。印が残ると、行き先の上位領域の
+ * 名前に揃えられて、元の名前が変わる。
  *
- * 移した地物 `movedIds` のうち、確定の前の記録 `before` の年 `at` で直轄領だったものについて、確定の後の記録 `after` の自分の
- * 系列の、`at` から後ろに始まる記録で、元の上位領域と違う上位領域を指す（最上位を含む）記録から、直轄領の印と、名前・色を
- * 付けた印を外す。名前・色はそのまま（元の名前のまま残る）。変わらなければ `after` を返す。純粋。
+ * 移した地物 `movedIds` のうち、確定の前の記録 `before` の年 `at` で直轄領だったものが対象。
+ * 確定の後の系列の `at` から後の記録で、元の上位領域と違う上位領域を指すもの（最上位を
+ * 含む）から、直轄領の印と、名前・色を付けた印を外す。名前と色は変えない。
  *
- * 年 `at` に上位領域の無い直轄領（上位領域が終わった後の年へ、直轄領の記録だけを延ばした形。`docs/現状.md` の B349 の残り）を
- * 移すときは、前は上位領域が無く、この確定で上位領域を得た記録から印を外す。もっと後ろで元の上位領域を指す記録は直轄領のまま。
+ * 年 `at` に上位領域の無い直轄領は、この確定で上位領域を得た記録から印を外す。もっと新しい年に
+ * 元の上位領域を指す記録は、直轄領のまま。
  */
 export function releaseMovedDirectDomains(
   before: readonly FeatureHistory[],

@@ -1,13 +1,13 @@
-// E2E を起動の使い回しで走らせる（npm run e2e:shared）。既定の `npm run e2e` は変えていない。
+// E2E を、アプリの起動を使い回して走らせる。
 //
-//   npm run e2e:shared                          main を使い回しで全件
-//   npm run e2e:shared -- --seed=101            ファイルの順番を乱数で変えて全件
-//   npm run e2e:shared -- e2e/view-mode.spec.ts 指定があれば playwright へそのまま渡す
+// - npm run e2e:shared … 全件
+// - npm run e2e:shared -- --seed=101 … ファイルの順番を乱数で変えて全件
+// - npm run e2e:shared -- e2e/view-mode.spec.ts … 指定は playwright へそのまま渡す
 //
-// 仕組みと見逃す範囲は docs/開発ガイド.md §1.12、本体は e2e/shared-launch.ts。
-// 終わると、使い回した回数と、起動し直しの原因になった残すものを出す。
-// 閉じ忘れと終了の失敗が 1 件でもあれば、検査が全部緑でも終了コードを非 0 にする。
-// 記録の全部は test-results/shared-launch-log.jsonl（E2E_LAUNCH_LOG で変えられる）。
+// 仕組みと見逃す範囲は docs/開発ガイド.md §1.12、本体は e2e/shared-launch.ts。終わると、
+// 使い回した回数と、起動し直した原因を出す。閉じ忘れか終了の失敗が 1 件でもあれば、
+// 検査が全部通っても終了コードを 0 にしない。記録は test-results/shared-launch-log.jsonl
+// （E2E_LAUNCH_LOG で変えられる）。
 
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';

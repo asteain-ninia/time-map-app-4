@@ -1,16 +1,7 @@
-// UI layer (U21 / timeline): pure draft <-> TimePoint logic for the shared
-// year/month/day input component.
+// 年月日の入力欄で、入力途中の文字を時点に直し、誤りの文を作る。時間軸と、右サイドバーの存続期間の
+// 欄が使う。純粋。
 //
-// The component's transient draft (typed strings + 未指定 toggles) is converted
-// to a U02 TimePoint here, validated via U02, and turned into a Japanese error
-// message. Keeping this pure makes the build/validate behavior unit-testable in
-// node and shared, byte-for-byte, between the timeline jump field and the
-// property-panel 存在期間 input (FR-70 / 教訓 5.30: コアを共有, 用途差は props).
-//
-// 未指定 (unspecified) is modeled explicitly via the granularity discriminant
-// (教訓 5.18): a blank/未指定 month or day yields a lower-granularity TimePoint,
-// never a 0 substituted value. Callbacks always carry the COMPLETE value plus
-// the granularity so the receiver applies it once (教訓 5.16).
+// 月か日が空なら、その分だけ粗い時点にする。0 で埋めない。
 
 import type { Calendar } from '../../domain/time/calendar';
 import {
@@ -24,12 +15,7 @@ import {
 import { MAX_YEAR, validate, type TimeValidationError } from '../../domain/time/validate';
 import { YMD_ERROR_TEXT } from './strings';
 
-/**
- * The editable draft held by the input while the user types. Year is always
- * present (year is mandatory, FR-67); month/day each carry an explicit
- * `specified` flag plus the raw typed text. Storing text (not number) preserves
- * an in-progress "-" or "" without coercing it to 0 (教訓 5.18).
- */
+/** 入力途中の値。年は必ず要る。「-」や空欄を 0 と読まないように、文字のまま持つ。 */
 export interface YmdDraft {
   readonly yearText: string;
   readonly monthSpecified: boolean;
@@ -38,7 +24,7 @@ export interface YmdDraft {
   readonly dayText: string;
 }
 
-/** Builds a draft from a TimePoint (for初期化 / 外部値の反映). */
+/** 時点から、入力途中の値を作る。 */
 export function draftFromTimePoint(point: TimeValue): YmdDraft {
   const base: YmdDraft = {
     yearText: String(point.year),
@@ -63,7 +49,7 @@ export function draftFromTimePoint(point: TimeValue): YmdDraft {
   }
 }
 
-/** An empty draft (no year typed yet). Used to discard transient state (教訓 5.2). */
+/** 何も入力していない状態。 */
 export const EMPTY_YMD_DRAFT: YmdDraft = {
   yearText: '',
   monthSpecified: false,
@@ -72,7 +58,7 @@ export const EMPTY_YMD_DRAFT: YmdDraft = {
   dayText: '',
 };
 
-/** Why a draft cannot be turned into a valid TimePoint. */
+/** 時点に直せない理由。 */
 export type YmdDraftError =
   | 'year-empty'
   | 'year-not-integer'
@@ -87,13 +73,8 @@ export type YmdParseResult =
   | { readonly ok: false; readonly error: YmdDraftError };
 
 /**
- * 打った文字を数として読む。**全角の数字と桁区切りをここで吸収する**
- * （2026-09-07 の手直し）。
- *
- * 旧版は欄が `type="number"` だったので、`１２００`（全角）も `1,200` も
- * **ブラウザが値ごと捨てて空欄になっていた** ―― レールは単一キーに `,` `.` `[` `]`
- * `Space` を割り当てているので、打ちかけの年が **押し間違いで消える**。欄を
- * `type="text"` にして、読むのはここ 1 か所で行う（素性欄の存続期間と同じ規則）。
+ * 入力した文字を数として読む。全角の数字と桁区切りも受ける。`type="number"` の欄では、
+ * ブラウザが全角の数字を捨てて空にするので、欄は `type="text"` にして、ここで読む。
  */
 function parseIntStrict(text: string): number | null {
   const normalized = text
@@ -109,12 +90,7 @@ function parseIntStrict(text: string): number | null {
   return Number.parseInt(trimmed, 10);
 }
 
-/**
- * Parses a draft into a TimePoint and validates it against the calendar (U02).
- * Day-without-month is treated as month being unspecified (granularity falls to
- * year), matching the explicit-未指定 model. Returns the COMPLETE structural
- * point at the highest granularity the user specified.
- */
+/** 入力途中の値を時点に直し、暦の上で正しいかを調べる。月が無ければ、日は使わない。 */
 export function parseYmdDraft(draft: YmdDraft, calendar: Calendar): YmdParseResult {
   const year = parseIntStrict(draft.yearText);
   if (year === null) return { ok: false, error: 'year-empty' };
@@ -122,14 +98,10 @@ export function parseYmdDraft(draft: YmdDraft, calendar: Calendar): YmdParseResu
     return { ok: false, error: 'year-not-integer' };
   }
 
-  // Day only matters when month is also specified (year < yearMonth < ymd).
+  // 日は、月があるときだけ使う。
   if (!draft.monthSpecified) {
     const point = timePointYear(year);
-    // F3: validate the year-only point too — the year range bound (±MAX_YEAR) applies at
-    // EVERY granularity, but this branch used to return BEFORE validating while the
-    // month/day branches below validate. Routing it through the SAME U02 `validate` keeps
-    // the shared component's contract consistent for BOTH the timeline direct-jump and
-    // the property存続期間 field (教訓 5.30 コアを共有 / 5.5 依存状態は変化ごと再導出).
+    // 年だけでも、年の範囲（±MAX_YEAR）を調べる。
     const v = validate(point, calendar);
     if (!v.ok) return { ok: false, error: v.error };
     return { ok: true, point, granularity: 'year' };
@@ -160,8 +132,8 @@ export function parseYmdDraft(draft: YmdDraft, calendar: Calendar): YmdParseResu
 export type YmdField = 'year' | 'month' | 'day';
 
 /**
- * 入力の途中で表示する誤り（FR-67）。まだ入力していない欄（空欄・符号だけ）は誤りにしない。
- * 確定するときの拒否理由は {@link parseYmdDraft} の戻り値をそのまま使う。
+ * 入力の途中で出す誤り。空欄と、符号だけの欄は、誤りにしない。確定するときは
+ * {@link parseYmdDraft} の理由を使う。
  */
 export function ymdTypingError(
   draft: YmdDraft,
@@ -189,10 +161,7 @@ export function ymdTypingError(
   }
 }
 
-/**
- * Maps a draft error to a Japanese message (FR-115 日本語のみ). Messages are the
- * single source for the inline error text so display and tests agree.
- */
+/** 誤りを日本語の文にする。 */
 export function ymdErrorMessage(error: YmdDraftError): string {
   switch (error) {
     case 'year-empty':

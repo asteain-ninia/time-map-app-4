@@ -85,8 +85,10 @@ function historiesOf(root: DomainProject): Map<FeatureId,FeatureHistory> | null 
   return result;
 }
 
-/** 前半の終わりを縮めて新しい錨で同じ区間を隙間なく分けただけか。元からある次の錨を
- * 使って穴を埋めたとはみなさない。実効の終わりまでの新設錨をたどる。 */
+/**
+ * 1 つの歴史の錨を、新しい歴史の錨で隙間なく分けただけか。前からある次の歴史の錨が隙間を埋めた
+ * 場合は、含めない。
+ */
 function splitOnlyEnd(old: AnchorEntry, now: AnchorEntry, prior: FeatureHistory, next: FeatureHistory,
   left: ReadonlyMap<Normalized,AnchorEntry>, right: ReadonlyMap<Normalized,AnchorEntry>, calendar: Calendar): boolean {
   if (now.end===null || sameTime(old.end,now.end,calendar)) return false;

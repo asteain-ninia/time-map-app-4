@@ -1,4 +1,4 @@
-// B466: 記録の予告は本番の試しの前後の差から作る。表示断面から錨の数を推測しない。
+// 記録の予告は、確定を試した前後の差から作る。その年に見える地物から歴史の錨の数を推測しない。
 import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
@@ -16,8 +16,10 @@ import { reparentOutcome } from './outcome-preview';
 import type { ReparentPreviewTrial } from './useReparentTool';
 import { actualLook, classify, collectDeltas, formatChanges, type DisplayLook, type DisplayLookOf } from './record-deltas';
 
-/** 本番の色の塗り直しまで通す。試した命令は履歴に入れない。表示関数は差分だけを保持し、
- * 入力された名前を差し替える際には錨を試さない（仮名のID/記録だけを対象にする）。 */
+/**
+ * 確定を試し、色の塗り直しまで済ませた記録の違いを求める。返す関数は、違いの中の仮の名前を、
+ * 入力した名前に替えるだけで、確定を試し直さない。
+ */
 export function affiliationRecordPresentation(
   before:DomainProject,trial:ReparentPreviewTrial<DomainProject>,calendar:Calendar,
 ):RecordPreviewPresentation|null{
@@ -35,8 +37,8 @@ export function affiliationRecordPresentation(
   while(parent!==undefined && created.has(parent) && byId.get(parent)?.kind===FEATURE_KIND.Aggregate&&!createdChain.includes(parent)){
     createdChain.push(parent);parent=byId.get(parent)?.parentId;
   }
-  // 仮の直轄領の名は、実際にこの確定で名前が付く区間だけに現れる。
-  // 空欄の場合の型は作り替えと同じ直前の記録から引き、印が無ければその年の上位領域名。
+  // 直轄領の仮の名前は、この確定で名前が付く区間だけに現れる。空欄のときの名前は、直前の記録から
+  // 取り、利用者が付けた印が無ければ、その年の上位領域の名前から作る。
   const roles=new Map<string,{defaultLook:DisplayLook;givenDefault:string;followingName:string}>();
   const roleKey=(owner:FeatureId,t:TimePoint)=>JSON.stringify([owner,normalize(t,calendar)]);
   for(const d of [...first,...second]){
@@ -51,7 +53,7 @@ export function affiliationRecordPresentation(
       ? {name:featureDisplayName(template),named:true}:{name:followingName,named:false};
     roles.set(roleKey(d.owner,d.at),{defaultLook,givenDefault:defaultDirectDomainName(parentAtStart),followingName});
   }
-  // どの年にも存在しなくなり、記録も無くなる集約地物は、ダイアログの別の文が言う（`carry-notice.ts` の `nowhereLines`）。
+  // 記録も無くなる集約地物は、`carry-notice.ts` の `nowhereLines` が言う。
   const vanished=new Set(aggregatesGoneBetween(before.histories,structural.histories,null,calendar)
     .flatMap(c=>c.whole ? [c.featureId] : []));
   const records=(decision:ParentDecision,options:ReparentCommitOptions)=>{
@@ -76,7 +78,7 @@ export function affiliationRecordPresentation(
     };
     const structuralChanges = classify(first,look).filter(c=>c.kind!=='removed' || !vanished.has(c.owner));
     const added = new Set(structuralChanges.filter(c=>c.kind==='added').map(c=>roleKey(c.owner,c.at)));
-    // 新設された錨の色がその確定の配色で変わっても、一つの記録を二度数えない。
+    // 新しい歴史の錨の色が、確定での配色で変わっても、1 つの記録を 2 度数えない。
     const colorChanges = classify(second,look,true)
       .filter(c=>c.kind!=='changed' || !added.has(roleKey(c.owner,c.at)));
     return formatChanges([...structuralChanges,...colorChanges],calendar);

@@ -13,6 +13,7 @@
 // 渡す。欄と文は `ui/reparent/DirectDomainNameField.tsx` の 1 か所。所有者の答え 2026-12-10）。
 // 結合対象が途中で存在しなくなって再び存在するなら、再び存在する年からの扱いの選択を出す（B389・B558。所属変更の確認と
 // 同じ欄 `ui/reparent/AbsenceCrossingChoice.tsx`）。値は、ほかの予告も選択で変わるのでホストが持つ。
+// 結合対象が下位領域ごと終わる予定なら、下位領域を残すか、予定どおり終わらせるかの選択を出す（B730）。
 // On 確定 it assembles the chosen {@link ParentDecision} + {@link PropertyDecision} and
 // hands them back; the seeded defaults (親なし + inherit-first) reproduce the prior
 // hardcoded behaviour so a plain 確定 still merges (FR-52 既定値).
@@ -55,7 +56,10 @@ import {
   useDirectDomainName,
 } from '../reparent/DirectDomainNameField';
 
+import { PROPERTY_STRINGS } from '../property/messages';
+import { END_CHILDREN_CHOICE, type EndChildrenChoice } from '../property/promoted-children-impact';
 import { REPARENT_STRINGS } from '../reparent/strings';
+import { ChoiceFieldset, type ChoiceFieldsetProps } from '../shell/ChoiceFieldset';
 import { formatThisTime, monthDayLabel } from '../timeline/time-display';
 
 import { MERGE_OPTIONS_STRINGS } from './strings';
@@ -127,6 +131,8 @@ export interface MergeOptionsDialogProps {
   readonly laterAnchorLines?: readonly string[];
   /** 存在しない期間の後の扱いの選択。`lines` が空（その期間が無い）か、渡さなければ、欄を出さない。 */
   readonly absenceChoice?: Pick<AbsenceCrossingChoiceProps, 'lines' | 'value' | 'onChange'>;
+  /** 下位領域ごと終わる予定の結合対象の、下位領域の扱いの選択。`lines` が空か、渡さなければ、欄を出さない。 */
+  readonly endChildrenChoice?: Pick<ChoiceFieldsetProps<EndChildrenChoice>, 'lines' | 'value' | 'onChange'>;
   /** 重なりの解決をやめて戻ったとき、前に確定した選択を入れ直す（B491）。無ければ既定のまま。 */
   readonly carried?: MergeCarriedChoice | null;
   /** Close the dialog without merging (Esc / cancel button) → back to selecting. */
@@ -489,6 +495,23 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
               choice: 'merge-options-dialog__choice',
             }}
             testIdPrefix="merge"
+          />
+        )}
+
+        {props.endChildrenChoice !== undefined && props.endChildrenChoice.lines.length > 0 && (
+          <ChoiceFieldset
+            {...props.endChildrenChoice}
+            heading={PROPERTY_STRINGS.endChildrenHeading}
+            options={[
+              { value: END_CHILDREN_CHOICE.Keep, label: PROPERTY_STRINGS.endChildrenKeep, testId: 'merge-end-children-keep' },
+              { value: END_CHILDREN_CHOICE.Together, label: PROPERTY_STRINGS.endChildrenTogether, testId: 'merge-end-children-together' },
+            ]}
+            classNames={{
+              section: 'merge-options-dialog__section',
+              note: 'merge-options-dialog__hint',
+              choice: 'merge-options-dialog__choice',
+            }}
+            testId="merge-end-children"
           />
         )}
 

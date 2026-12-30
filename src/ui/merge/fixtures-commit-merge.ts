@@ -35,7 +35,7 @@ export const Y = timePointYear;
 export type Histories = DomainProject['histories'];
 export const project = (histories: Histories): DomainProject => ({ ...buildEmptyProject(), histories });
 
-/** `at` に `targetIds` を結合し、結果地物 R を `decision` の下に置いて確定した記録。`propertySource` はプロパティの引き継ぎ元（無ければ新しく入力）。 */
+/** `at` に `targetIds` を結合し、結果地物 R を `decision` の下に置いて確定した記録。`propertySource` はプロパティの引き継ぎ元（無ければ新しく入力）。`endWithChildren` は下位領域の終了の選択。 */
 export function commitMerge(
   root: DomainProject,
   targetIds: readonly string[],
@@ -43,6 +43,7 @@ export function commitMerge(
   decision: ParentDecision = parentNone,
   at = Y(1000),
   propertySource?: string,
+  endWithChildren?: boolean,
 ): DomainProject {
   let minted = 0;
   const next = (prefix: string): string => `${prefix}-${String((minted += 1))}`;
@@ -64,6 +65,7 @@ export function commitMerge(
     },
     ids,
     ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }),
+    ...(endWithChildren === undefined ? {} : { endWithChildren }),
   });
   if (built.status !== MERGE_STATUS.Proposal) throw new Error(`合体の提案が断られた: ${JSON.stringify(built)}`);
   const result = createLiveMergeBinding({ getRoot: () => root as DomainRoot, ...ids }).startProcess(

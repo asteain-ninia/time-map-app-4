@@ -1,5 +1,5 @@
-// B587: 色を書く期間で、土地の引用を、実際にその年に属する国の色と下位領域の色へ結び付ける。
-// 年ごとの全断面を作らず、歴史の錨・所属・存在の区間を交差させる。
+// 色を書く期間に、同じ頂点を引く土地を、その年に属する国の色と下位領域の色に結び付ける。
+// 年ごとに地物を集めず、歴史の錨・所属・存在の期間を重ねて求める。
 import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import { intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
 import { hasCountryRecords, siblingColorId, type ColorClaim } from '../coloring/country-adjacency';
@@ -15,7 +15,7 @@ import type { ColorPeriodOptions } from './color-period-neighbors';
 import { colorWriteSpans } from './recolor-at-time';
 
 const countryRecordMemo = new WeakMap<FeatureHistory, boolean>();
-/** 普通の末端だけの記録は、従来の高速な経路のまま扱う。 */
+/** 国のある記録か。末端地物だけなら、速いほうの処理で済む。 */
 export function hasHistoricalCountryRecords(histories: readonly FeatureHistory[]): boolean {
   return histories.some((history) => {
     const known = countryRecordMemo.get(history);
@@ -66,7 +66,7 @@ const materialMemo = new WeakMap<FeatureHistory, HistoryMaterial>();
 const touches = (end: TimePoint | null, start: TimePoint, calendar: Calendar): boolean =>
   end !== null && (end === start || compare(end, start, calendar) === 0);
 
-/** 国の色を見る引用は頂点の集合だけ。名前、輪の順、座標、色が変わっても引用と所属が同じならまとめられる。 */
+/** 引く頂点の集合が同じか。名前・輪の順・座標・色が違っても、頂点と所属が同じならまとめられる。 */
 function sameClaims(a: LeafFeature, b: LeafFeature): boolean {
   if (a === b) return true;
   if (a.parentId !== b.parentId || a.directDomain !== b.directDomain || a.directDomainColorByUser !== b.directDomainColorByUser) return false;
@@ -136,9 +136,11 @@ function historyMaterial(history: FeatureHistory, calendar: Calendar): HistoryMa
   return result;
 }
 
-/** 各時点で地物の記録が持ち主 1 件ずつなら、同じ土地から最上位層と下位層にそれぞれ高々 1 色が出る。
- * ほかの土地の引用がない頂点では、異なる色の同じ層の辺は作れない。壊れた錨や、覚えの上限を超える地図は
- * 全件読む経路に戻す。引用の覚えはこの計算中だけ持つ。 */
+/**
+ * ほかの土地と頂点を共有しない記録を除くための、頂点の表。どの年も地物の記録が持ち主
+ * 1 件ずつなら、頂点を共有しない土地からは、隣り合う色は出ない。壊れた記録や、覚える上限を超える
+ * 地図では、全件を調べる。
+ */
 function runsWithOtherCitations(materials: readonly HistoryMaterial[]): ReadonlySet<LeafRun> | undefined {
   if (!materials.every((m) => m.singleOwner)) return undefined;
   if (materials.reduce((sum, m) => sum + m.leaves.length, 0) > 50_000) return undefined;
@@ -192,10 +194,10 @@ export function countryColorPeriodNeighbors(
       sources.set(id, owner);
     }
   }
-  // 存在を読む区間だけ、同じ種類・所属・直轄領の印で続く錨をまとめて既存の存在索引を通す。決まり 2 の子
-  // の区間の和と解散の年の端は同じ。持ち主以外にも記録を持つ場合は元の系列で読む。
+  // 種類・所属・直轄領かどうかが同じまま続く歴史の錨は、まとめてから存在を調べる。持ち主のほかにも
+  // 記録を持つ系列は、まとめずに読む。
   const ordinaryOwnership = materials.every((m) => m.singleOwner);
-  // 上位領域と一緒に終わったままの年に始まる錨は、その年から戻る印になるので（決まり 6）、まとめずに読む。
+  // 上位領域と一緒に終わった年に始まる歴史の錨は、その年から再び存在する印になるので、まとめない。
   const compact = ordinaryOwnership && !hasEndWithChildren(histories)
     ? materials.map((m) => [...m.ids].every((id) => sources.get(id)?.length === 1)
       ? m.compactHistory : m.source)
@@ -227,11 +229,13 @@ export function countryColorPeriodNeighbors(
     parentMemo.set(id, result);
     return result;
   }
-  // 地物がどの最上位領域に属するかの区間。親がいないときは自分が最上位。輪になった部分では国の辺を作らない。
+  // 地物がどの最上位の上位領域に属するかの期間。所属が無ければ、自分が最上位。輪になった所では、
+  // 国の色を隣としない。
   const rootMemo = new Map<FeatureId, Map<string, readonly ClaimSpan[]>>();
   const reading = new Set<FeatureId>();
   function rootClaims(id: FeatureId, wantedInterval: TimeInterval): readonly ClaimSpan[] {
-    // 所属が時代ごとに逆になる場合がある。年を絞ってから親へ進むので、異なる時代の所属を輪と誤認しない。
+    // 所属が、年によって逆になることがある。先に期間を絞ってから上へたどり、
+    // 輪と誤らないようにする。
     if (reading.has(id)) return [];
     const key = JSON.stringify([normalize(wantedInterval.start, calendar), wantedInterval.end === null ? null : normalize(wantedInterval.end, calendar)]);
     const memo = rootMemo.get(id) ?? new Map<string, readonly ClaimSpan[]>();
@@ -263,8 +267,8 @@ export function countryColorPeriodNeighbors(
     return merged;
   }
 
-  // 同じ国・同じ層・同じ区間の引用は、土地が別々でも同じ色の引用。実体を共通にして、
-  // 密な共有頂点を持つ多くの土地から、同じ区間の組を何度も比べない。
+  // 同じ国・同じ層・同じ期間の色は 1 つにまとめる。頂点を多く共有する土地で、同じ組を何度も
+  // 比べないため。
   const unique = new Map<string, ClaimSpan>();
   const intern = (claim: ClaimSpan): ClaimSpan => {
     const { id, layer, interval } = claim;
@@ -277,7 +281,7 @@ export function countryColorPeriodNeighbors(
   };
 
   const sharedRuns = runsWithOtherCitations(materials);
-  // 壊れた複数所有の記録などでは、従来と同じ錨・同じ順で根をたどる。
+  // 壊れた記録などでは、元の歴史の錨を、同じ順でたどる。
   function* rawLeaves(history: FeatureHistory): Iterable<LeafRun> {
     const entries = history.series.entries;
     for (let i = 0; i < entries.length; i += 1) {
@@ -306,7 +310,8 @@ export function countryColorPeriodNeighbors(
     if (claims.length > 0) shapes.push({ feature, claims: [...new Set(claims.map(intern))] });
   }
 
-  // 色を書くものの引用だけを逆引きし、同じ頂点を持つほかの土地を探す。複数の共有頂点は組を増やさない。
+  // 色を書く土地の頂点だけを引き、同じ頂点を持つほかの土地を探す。頂点をいくつ共有しても、組は
+  // 1 つ。
   const citing = new Map<VertexId, Set<ClaimSpan>>();
   for (const shape of shapes) {
     const claims = shape.claims.flatMap((claim) =>
@@ -340,7 +345,7 @@ export function countryColorPeriodNeighbors(
       shared.set(a.id, neighbors);
     }
   }
-  // 隣だと分かった色だけ、その歴史の錨を読む。色・planned・日数は各錨で判定するので色の記録は併合しない。
+  // 隣と分かった色だけ、歴史の錨を読む。色は歴史の錨ごとに判定するので、記録はまとめない。
   const records = new Map<FeatureId, readonly ColorRecord[]>();
   function recordsOf(id: FeatureId): readonly ColorRecord[] {
     const known = records.get(id);

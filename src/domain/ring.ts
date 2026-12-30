@@ -1,20 +1,8 @@
-// Ring discriminated union (territory / hole) and the leaf feature's shape.
+// 末端地物の形と、それを作る輪（領土・穴）。
 //
-// A ring describes a closed path by an *ordered array of vertex IDs* (FR-20),
-// never by embedding vertex instances — sharing is by ID reference (tech
-// policy R6). The discriminant is the literal `kind` field, so a `switch` over
-// rings is exhaustiveness-checked via `assertNever`.
-//
-// Hierarchy: rings form a forest via `parentRingId`. The territory -> hole ->
-// territory -> ... alternation cannot be fully captured by the type system, so
-// it is partly typed and partly a runtime invariant:
-//   - A hole ring *must* reference a parent (a hole can never be outermost):
-//     `parentRingId` is REQUIRED on HoleRing. Constructing a parentless hole is
-//     a compile error.
-//   - A territory ring's parent is OPTIONAL: a top-level territory has none; a
-//     territory nested inside a hole (an enclave) references that hole.
-//   - The full alternation (parent of a hole is a territory, parent of a nested
-//     territory is a hole) is enforced at runtime by `isAlternationValid`.
+// 輪は、頂点の id の並びで表す。親の輪は `parentRingId` で指す。穴は必ず親を持つので、
+// 型で必須にしてある。穴の親が領土、領土の親が穴であることは、型では表せないので
+// {@link isAlternationValid} で調べる。
 
 import { assertNever } from './assert-never';
 import type { RingId, VertexId } from './ids';
@@ -30,38 +18,37 @@ export const POLE_SIDE = { North: 'north', South: 'south' } as const;
 export type PoleSide = (typeof POLE_SIDE)[keyof typeof POLE_SIDE];
 
 /**
- * 領土と穴に共通の、輪郭の種類（技術方針 §6.27）。
+ * 領土と穴に共通の、輪郭の種類。
  *
- * `circlingSide` があれば世界を一周する輪郭で、値は輪の内側（領土なら土地、穴なら穴）が広がる極の側。無ければ普通の
- * 輪郭。種類は記録した値で決め、頂点の並びからは推測しない。
+ * `circlingSide` があれば、世界を一周する輪郭。値は、輪の内側（領土なら土地、穴なら穴）が広がる
+ * 極の側。種類はこの値だけで決め、頂点の並びからは推測しない。
  */
 interface RingContour {
   readonly circlingSide?: PoleSide;
 }
 
-/** Outer boundary of a (sub)area. May be top-level (no parent) or an enclave. */
+/** 領土の輪。最上位か、穴の中の飛び地。 */
 export interface TerritoryRing extends RingContour {
   readonly kind: typeof RING_KIND.Territory;
   readonly id: RingId;
   readonly vertexIds: readonly VertexId[];
-  /** Absent => outermost (top-level). Present => enclave inside a hole. */
+  /** 無ければ最上位。あれば、その穴の中の飛び地。 */
   readonly parentRingId?: RingId;
 }
 
-/** A hole punched into a territory. Always has a parent (never outermost). */
+/** 穴の輪。 */
 export interface HoleRing extends RingContour {
   readonly kind: typeof RING_KIND.Hole;
   readonly id: RingId;
   readonly vertexIds: readonly VertexId[];
-  /** REQUIRED: a hole can never be the outermost ring. */
   readonly parentRingId: RingId;
 }
 
 export type Ring = TerritoryRing | HoleRing;
 
 /**
- * 世界全体を囲む外周かどうか。海岸線が 1 本もないため、頂点を持たない一周の輪で表す。最上位の領土であり、極の側は
- * 北とする（どちらの側としても同じ土地なので 1 通りに統一している。`editing/whole-world-outline.ts`）。
+ * 世界の全部を囲む外周か。海岸線が 1 本も無いので、頂点の無い一周の輪で表す。極の側は、
+ * どちらでも同じ土地になるので、北に決めてある。
  */
 export function isWholeWorldOutline(ring: Ring): boolean {
   return ring.kind === RING_KIND.Territory && ring.parentRingId === undefined &&
@@ -69,22 +56,20 @@ export function isWholeWorldOutline(ring: Ring): boolean {
 }
 
 /**
- * 頂点を減らした後の輪に最低限必要な頂点数。一周の輪郭は 1 点から（1 点なら、その緯度の円）。頂点を消した輪を
- * 世界全体（{@link isWholeWorldOutline}）とはみなさないため、0 にはならない。
+ * 輪に必要な頂点の数。一周の輪は 1 点から（1 点なら、その緯度の円）。頂点を消した輪を世界の
+ * 全部とみなさないので、0 にはならない。
  */
 export function minRingVertexCount(ring: { readonly circlingSide?: PoleSide | undefined }): number {
   return ring.circlingSide === undefined ? 3 : 1;
 }
 
 /**
- * 世界を一周する輪を持つ形かどうか。平面の多角形に変換できないため、{@link Shape} を平面として扱う処理では
- * 先にこれを確認する。
+ * 世界を一周する輪を持つ形か。平面の多角形に直せないので、{@link Shape} を平面として扱う処理は、
+ * 先にこれを確かめる。
  */
 export function shapeCirclesWorld(shape: Shape): boolean {
   return shape.rings.some((ring) => ring.circlingSide !== undefined);
 }
-
-// --- Constructors -----------------------------------------------------------
 
 export function createTerritoryRing(
   id: RingId,
@@ -92,7 +77,6 @@ export function createTerritoryRing(
   parentRingId?: RingId,
   circlingSide?: PoleSide,
 ): TerritoryRing {
-  // exactOptionalPropertyTypes: only set the keys when the values are given.
   return {
     kind: RING_KIND.Territory,
     id,
@@ -117,11 +101,7 @@ export function createHoleRing(
   };
 }
 
-// --- Shape (what a leaf feature owns) ---------------------------------------
-//
-// A shape is the set of rings making up a leaf feature's area: territory rings
-// (with optional enclaves) and hole rings. Hierarchy is carried by each ring's
-// parentRingId, not by nesting, so the structure stays flat and plain-mappable.
+// 末端地物の形。輪の並びで、親子は各輪の `parentRingId` が表す。
 
 export interface Shape {
   readonly rings: readonly Ring[];
@@ -130,8 +110,6 @@ export interface Shape {
 export function createShape(rings: readonly Ring[] = []): Shape {
   return { rings };
 }
-
-// --- withXxx for rings (every attribute covered) ----------------------------
 
 export function withTerritoryRingVertexIds(
   ring: TerritoryRing,
@@ -154,30 +132,19 @@ export function withRingVertexIds(ring: Ring, vertexIds: readonly VertexId[]): R
     : withHoleRingVertexIds(ring, vertexIds);
 }
 
-// --- Runtime alternation invariant ------------------------------------------
-
-/** True iff this ring is top-level (a territory with no parent). */
+/** 最上位の輪か。 */
 export function isTopLevelRing(ring: Ring): boolean {
   switch (ring.kind) {
     case RING_KIND.Territory:
       return ring.parentRingId === undefined;
     case RING_KIND.Hole:
-      // A hole always has a parent, so it is never top-level.
       return false;
     default:
       return assertNever(ring);
   }
 }
 
-/**
- * Runtime invariant for the territory -> hole -> territory -> ... alternation
- * that the type system cannot fully express:
- *   - every hole's parent exists and is a territory ring;
- *   - every non-top-level territory's parent exists and is a hole ring;
- *   - top-level rings are territories (holes are never outermost).
- *
- * Returns true iff the alternation holds for every ring in the shape.
- */
+/** 領土と穴が交互に並び、いちばん外が領土になっているか。 */
 export function isAlternationValid(shape: Shape): boolean {
   const byId = new Map<RingId, Ring>();
   for (const ring of shape.rings) {
@@ -188,10 +155,9 @@ export function isAlternationValid(shape: Shape): boolean {
     switch (ring.kind) {
       case RING_KIND.Territory: {
         if (ring.parentRingId === undefined) {
-          break; // top-level territory: valid.
+          break;
         }
         const parent = byId.get(ring.parentRingId);
-        // A nested territory (enclave) must sit inside a hole.
         if (parent === undefined || parent.kind !== RING_KIND.Hole) {
           return false;
         }
@@ -199,7 +165,6 @@ export function isAlternationValid(shape: Shape): boolean {
       }
       case RING_KIND.Hole: {
         const parent = byId.get(ring.parentRingId);
-        // A hole must sit inside a territory.
         if (parent === undefined || parent.kind !== RING_KIND.Territory) {
           return false;
         }

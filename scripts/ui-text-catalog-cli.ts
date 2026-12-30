@@ -1,10 +1,8 @@
-// 画面の文言の目録を書き出す（`npm run ui-text:catalog -- --out <出力先>`）。
+// 画面の文言の目録（`catalog.json` と `catalog.md`）を書き出す。
 //
-// 核は `ui-text-catalog.ts`。ここはファイルを読み、表を実際に読み込み（vite-node なので .ts を
-// そのまま import できる）、`catalog.json` と `catalog.md` を書くだけ。出力先の既定は
-// リポジトリの外（OS の一時ディレクトリの `gimoza-ui-text`）。
+// 実行: npm run ui-text:catalog -- --out <出力先>
 //
-// 引数: --out <ディレクトリ>
+// 出力先の既定は、OS の一時フォルダの `gimoza-ui-text`。目録は `ui-text-catalog.ts` が作る。
 
 import { execSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
