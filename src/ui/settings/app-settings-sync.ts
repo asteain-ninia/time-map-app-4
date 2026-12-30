@@ -1,6 +1,6 @@
 // アプリ全体設定を、設定ファイル（userData の `app-prefs.json`）とストアの間でやり取りする。
 // 読み書きはここだけで行う。
-// - 起動したら 1 度読み、ストアへ入れる（{@link SessionStoreActions.hydrateAppSettings}）。
+// - 起動したら 1 度読み、ストアへ入れる（`SessionStoreActions.hydrateAppSettings`）。
 //   利用者の変更ではないので、書き戻さない。
 // - 利用者が変えたら、変えたものだけを書く。書けなければ理由を知らせ、ストアを設定ファイルの値へ
 //   戻す。

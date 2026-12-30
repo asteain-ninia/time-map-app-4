@@ -80,7 +80,7 @@ export const RING_EDIT_STRINGS = {
 /** 段の数。1 = 面を選ぶ、2 = 輪郭を描くか、消す輪を押す。 */
 export const RING_EDIT_STEP_COUNT = 2;
 
-/** 追加と削除が断られた理由。{@link RingRejectKind} の全部に文がある。 */
+/** 追加と削除が断られた理由。`RingRejectKind` の全部に文がある。 */
 export const RING_REJECT_MESSAGES = {
   'too-few-vertices': 'リングには 3 点以上の頂点が必要です。',
   'no-enclosing-territory': '穴を作成できる領土が見つかりませんでした。領土の内側をクリックしてください。',

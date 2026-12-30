@@ -115,7 +115,7 @@ export type MenuTarget =
 
 /**
  * 対象が 1 つに定まるときの地物 id。定まらなければ null。呼び出し側は、この id で歴史の錨の
- * 有無を調べて {@link ComposeInput.hasAnchorAtCurrentTime} に渡す。{@link dispatchMenuItem} と
+ * 有無を調べて {@link ComposeInput.hasAnchorAtCurrentTime} に渡す。`dispatchMenuItem` と
  * 同じ決め方なので、調べた地物と操作される地物が一致する。
  */
 export function menuTargetFeatureId(target: MenuTarget): FeatureId | null {
@@ -264,7 +264,7 @@ function createAnchorHereItem(hasAnchorAtCurrentTime: boolean | undefined): Cont
 }
 
 /**
- * 非表示・強調の対象になる地物。対象が 1 つに定まらなければ null。{@link dispatchMenuItem} の
+ * 非表示・強調の対象になる地物。対象が 1 つに定まらなければ null。`dispatchMenuItem` の
  * `featureTargetOf` と条件をそろえ、出した項目が必ず働くようにする。
  */
 function displayControlFeatureId(target: MenuTarget): FeatureId | null {
