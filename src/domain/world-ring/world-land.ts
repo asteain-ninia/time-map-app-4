@@ -56,37 +56,54 @@ const pieceHasOneCellWidth = ({ outer }: WorldArea[number]): boolean =>
 /** 幅が 1 目盛り以上ある片があるか。 */
 export const hasOneCellWidth = (area: WorldArea): boolean => area.some(pieceHasOneCellWidth);
 
-/**
- * 北極の点と南極の点が隣り合う辺の途中に、点を 1 つ置く。経度の連続した多角形では経線が決まって
- * いるが、計算用の輪は、この辺の経線を読めない（./pole-corner）。
- */
-function withPointBetweenPoles(ring: GeoRing): GeoRing {
-  const joinsPoles = (a: WorldCoordinate, i: number): boolean => {
-    const b = ring[(i + 1) % ring.length]!;
-    return isPole(a) && isPole(b) && a.lat !== b.lat && a.lon === b.lon;
-  };
-  if (!ring.some(joinsPoles)) return ring;
-  return ring.flatMap((a, i) => (joinsPoles(a, i) ? [a, createCoordinate(a.lon, 0)] : [a]));
-}
-
 /** 平らな多角形の面を、計算用の面にする。同じ多角形には同じ面を返すので、保存した計算結果を使い回せる。 */
 export function worldAreaOfPlanar(shape: GeoMultiPolygon): WorldArea {
   let area = planarAreas.get(shape);
   if (area === undefined) {
-    area = shape.map(([outer, ...holes]) => ({ outer: ordinaryRing(withPointBetweenPoles(outer!)), holes: holes.map(ordinaryRing) }));
+    area = shape.map(([outer, ...holes]) => ({ outer: ordinaryRing(outer!), holes: holes.map(ordinaryRing) }));
     planarAreas.set(shape, area);
   }
   return area;
 }
 const planarAreas = new WeakMap<GeoMultiPolygon, WorldArea>();
 
+/** 北極の点と南極の点が隣り合い、同じ経線の上にある辺か。 */
+const joinsPoles = (a: WorldCoordinate, b: WorldCoordinate): boolean =>
+  isPole(a) && isPole(b) && a.lat !== b.lat && a.lon === b.lon;
+const hasEdgeBetweenPoles = (ring: GeoRing): boolean => ring.some((a, i) => joinsPoles(a, ring[(i + 1) % ring.length]!));
+
+/**
+ * 平らな多角形の東西の端をつなぐときに使う、計算用の面。北極の点と南極の点が隣り合う辺には、
+ * 途中に点を 1 つ置く。経度の連続した多角形では経線が決まっているが、計算用の輪は、この辺の
+ * 経線を読めない（./pole-corner）。置いた点は元の面に無いので、記録する形には残さない。
+ */
+export function joinableAreaOfPlanar(shape: GeoMultiPolygon): WorldArea {
+  const area = worldAreaOfPlanar(shape);
+  if (!shape.some(([outer]) => hasEdgeBetweenPoles(outer!))) return area;
+  return area.map(({ outer: { points }, holes }) => ({
+    outer: ordinaryRing(points.flatMap((a, i) =>
+      joinsPoles(a, points[(i + 1) % points.length]!) ? [a, createCoordinate(a.lon, 0)] : [a])),
+    holes,
+  }));
+}
+
+/** {@link joinableAreaOfPlanar} が置いた点を除く。除くと経線が決まらない辺が残るなら undefined。 */
+function withoutPlacedPoints(area: WorldArea, joinable: WorldArea, shape: GeoMultiPolygon): WorldArea | undefined {
+  const placed = new Set(joinable.flatMap(({ outer }) => outer.points.map(vertexCoordKey)));
+  for (const p of shape.flat(2)) placed.delete(vertexCoordKey(p));
+  const thinned = <R extends WorldRing>(ring: R): R => ({ ...ring, points: ring.points.filter((p) => !placed.has(vertexCoordKey(p))) });
+  const out = area.map(({ outer, holes }) => ({ outer: thinned(outer), holes: holes.map(thinned) }));
+  return ringsOf(out).some(({ points }) => hasEdgeBetweenPoles(points)) ? undefined : out;
+}
+
 const isCirclingArea = (area: WorldArea): boolean => area.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling);
 
 /** 東西の端をつないだ面。元の土地と過不足なく一致する場合だけ返す。 */
 function* endsJoinedSteps(shape: GeoMultiPolygon): Generator<void, WorldArea | undefined, void> {
-  const original = worldAreaOfPlanar(shape);
+  const original = joinableAreaOfPlanar(shape);
   const joined = yield* normalizedWorldAreaSteps(original);
-  return joined.ok && sameWorldLand(original, joined.area) ? joined.area : undefined;
+  if (!joined.ok || !sameWorldLand(original, joined.area)) return undefined;
+  return original === worldAreaOfPlanar(shape) ? joined.area : withoutPlacedPoints(joined.area, original, shape);
 }
 
 /** 普通の輪の両端をつなぎ、一周の輪郭になり、元の土地と過不足なく一致する場合だけ返す。 */
@@ -118,7 +135,7 @@ export function worldAreaWithoutCut(shape: GeoMultiPolygon): WorldArea | undefin
   // 片ごとに経度を寄せると一周しない土地でも、切り口の両側の片は 1 周離れている。
   if (!spansTurn(shape) && !commonLonFrame([shape]).wraps) return undefined;
   const joined = finishProcessSteps(endsJoinedSteps(shape));
-  if (joined === undefined || borderLength(joined) > borderLength(worldAreaOfPlanar(shape)) - 1 / QUANTIZE_SCALE) return undefined;
+  if (joined === undefined || borderLength(joined) > borderLength(joinableAreaOfPlanar(shape)) - 1 / QUANTIZE_SCALE) return undefined;
   if (isCirclingArea(joined)) return joined;
   return joined.some(({ outer }) => widerThanTurn(outer)) || cutEndsOnCoast(shape, joined) ? undefined : joined;
 }

@@ -15,6 +15,7 @@ import { createLiveAddBinding } from './consistency-binding';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { calendar, F, hist, issues, leafOf, preSave, project, reopen, verts, Y } from './fixtures-vanish-shape';
+import { applyToEnd } from '../test-support/apply-to-end';
 import { box, landAt, type LonLat } from './fixtures-world-circling';
 import { featuresAt, verticesAt } from './live-lookup';
 import { anchorIdOf } from './fixtures-records';
@@ -31,11 +32,12 @@ function committed(result: ProcessResult<DomainRoot>): DomainRoot {
 }
 const folded = (lon: number): number => ((lon + 540) % 360) - 180;
 
-/** 経度 `west` から東へ 1 周、北極から南極までを追加ツールで描いた国 A。両端の途中の点の緯度は東が 0 度、西が 10 度。 */
-function world(west: number): DomainRoot {
+/** 経度 `west` から東へ 1 周、北極から南極までを追加ツールで描いた国 A。`east`・`westward` は、両端の途中の点の緯度。 */
+function world(west: number, east: readonly number[] = [0], westward: readonly number[] = [10]): DomainRoot {
   const lons = [0, 120, 240, 360].map((lon) => west + lon);
   const points: LonLat[] = [
-    ...lons.map((lon): LonLat => [lon, -90]), [west + 360, 0], ...lons.reverse().map((lon): LonLat => [lon, 90]), [west, 10],
+    ...lons.map((lon): LonLat => [lon, -90]), ...east.map((lat): LonLat => [west + 360, lat]),
+    ...lons.reverse().map((lon): LonLat => [lon, 90]), ...westward.map((lat): LonLat => [west, lat]),
   ];
   const drawn = confirmShape(points.reduce((s, [lon, lat]) => placeVertex(s, createCoordinate(lon, lat)), startSession(ADD_TOOL_KIND.Face)));
   if (drawn.status !== CONFIRM_STATUS.Ok) throw new Error(drawn.rejection.kind);
@@ -108,6 +110,32 @@ describe.each([['経度 20 度', 20], ['経度 180 度の線', -180]])('%sから
     expect(found).toHaveLength(1);
     const after = applyRepair(broken, found[0]!, REPAIR_OPTION.MaterializeDirectDomain, calendar);
     expect(issues(after)).toEqual([]);
+    expect(ringsOf(after)).toEqual([['territory', 'north', 0], ['hole', undefined, 4]]);
+    expectWholeWorld(after, root);
+  });
+});
+
+// 切り口には、北極の点と南極の点の間に計算用の点を置く。その点が、切り口に接する面の辺に頂点として残らない。
+describe.each([['東側から', -10, 0], ['西側から', 0, 10]])('四角を、描き始めた経線に%s重ねる', (_, from, to) => {
+  const root = world(20, [-60, 60], [30, -40]);
+  const square = box(20 + from, -20, 20 + to, 20).at;
+
+  it('新しい面を残して重なりを解決すると、国の穴は四角の角だけになり、角の頂点を全部共有する', () => {
+    const vertices = verts(square.map(([lon, lat], i) => [`B${String(i)}`, lon, lat] as const));
+    const proposal = createEditProposal(F('B'), Y(1000), { feature: leafOf('B', vertices.map((v) => String(v.id))), vertices, sharedCandidateIds: new Map() });
+    const binding = createLiveAddBinding(access(root));
+    const first = binding.startProcess(proposal);
+    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(first.status);
+    const after = committed(applyToEnd(binding, proposal)(first.conflicts.map(({ id }) =>
+      ({ conflictId: id, priorityFeatureId: F('B'), adjustFeatureId: F('A') }))));
+    const [a, b] = ['A', 'B'].map((id) => featuresAt(after, Y(1000)).find((f): f is LeafFeature => f.id === F(id) && f.kind === FEATURE_KIND.Leaf)!);
+    expect(cornersOf(after, b!)).toHaveLength(4);
+    expect(cornersOf(after, a!)).toEqual(cornersOf(after, b!));
+    expectWholeWorld(after, root);
+  });
+
+  it('州を描くと、直轄領の穴は四角の角だけになる', () => {
+    const after = withState(root, 'S', square);
     expect(ringsOf(after)).toEqual([['territory', 'north', 0], ['hole', undefined, 4]]);
     expectWholeWorld(after, root);
   });

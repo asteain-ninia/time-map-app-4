@@ -20,6 +20,7 @@ import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { combineWorldAreas, normalizedWorldArea } from '../world-ring/world-area-ops';
 import {
   isCalculable,
+  joinableAreaOfPlanar,
   sameWorldLand,
   shapeKeepsWorldLandSteps,
   subtractWorldLandSteps,
@@ -72,6 +73,9 @@ export const isEmptyLand = (land: Land): boolean =>
 
 const worldOf = (land: Land): WorldArea =>
   land.kind === 'world' ? land.shape : worldAreaOfPlanar(land.shape);
+/** 同じ土地かを比べるための面。両極を結ぶ辺に点を置くので、記録する形の計算には使わない。 */
+const comparedOf = (land: Land): WorldArea =>
+  land.kind === 'world' ? land.shape : joinableAreaOfPlanar(land.shape);
 
 /** 記録の形の土地。頂点が引けないか、一周の輪が読めなければ undefined。 */
 export function landOfShape(shape: Shape, store: VertexStore): Land | undefined {
@@ -177,7 +181,7 @@ export function mergeLand(
 
 /** 2 つの土地が、座標の丸めの違いを除いて同じか。 */
 export const sameLand = (a: Land, b: Land): boolean =>
-  a.kind === 'planar' && b.kind === 'planar' ? sameLandAcrossSeam(a.shape, b.shape) : sameWorldLand(worldOf(a), worldOf(b));
+  a.kind === 'planar' && b.kind === 'planar' ? sameLandAcrossSeam(a.shape, b.shape) : sameWorldLand(comparedOf(a), comparedOf(b));
 
 /** 計算した土地から、記録の形を組み立てる。 */
 export const buildLandShape = (
@@ -205,7 +209,7 @@ export const shapeKeepsLand = (built: BuiltDirectDomainShape, land: Land): boole
 export function* shapeKeepsLandSteps(built: BuiltDirectDomainShape, land: Land): Generator<void, boolean, void> {
   return land.kind === 'planar' && !shapeCirclesWorld(built.shape)
     ? shapeKeepsArea(built.shape, built.vertices, land.area ?? netLonLatArea(land.shape))
-    : yield* shapeKeepsWorldLandSteps(built.shape, built.vertices, worldOf(land));
+    : yield* shapeKeepsWorldLandSteps(built.shape, built.vertices, comparedOf(land));
 }
 
 /** 地物と、その下の全部の地物のどれかが、世界を一周する輪を持つか。 */

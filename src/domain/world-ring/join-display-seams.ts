@@ -3,7 +3,7 @@ import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { LONGITUDE_PERIOD } from '../geo/seam';
 import { normalizedWorldArea } from './world-area-ops';
-import { sameWorldLand, widerThanTurn, worldAreaOfPlanar } from './world-land';
+import { joinableAreaOfPlanar, sameWorldLand, widerThanTurn } from './world-land';
 import { circlingCoast, developedRing, isReadableRing, WORLD_RING_KIND, type WorldArea, type WorldPiece } from './world-ring';
 
 interface SeamSide {
@@ -58,7 +58,7 @@ function append(ring: GeoRing, landOnLeft: boolean, closed: boolean, piece: numb
 export function joinDisplaySeams(area: GeoMultiPolygon): WorldArea | undefined {
   // ほとんどの地物は、日付変更線に辺を持たない。
   if (!area.some((piece) => piece.some(hasSeamEdge))) return undefined;
-  return joinWorldDisplaySeams(worldAreaOfPlanar(area));
+  return joinWorldDisplaySeams(joinableAreaOfPlanar(area));
 }
 
 /** 一周の輪を持つ面の普通の飛び地にも同じ決まりを使う。 */
