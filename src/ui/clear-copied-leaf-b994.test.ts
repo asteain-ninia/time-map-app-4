@@ -6,7 +6,7 @@ import { createColorInfo } from '../domain/attributes';
 import { DEFAULT_BASE_COLORS } from '../domain/coloring/palette';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency';
 import { buildSnapshot } from '../domain/editing/edit-flow';
-import { referencedVertexIds, withColor } from '../domain/feature';
+import { isAreaFeature, referencedVertexIds, withColor } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { manifestToProject, serialize } from '../domain/persistence/serialize';
 import { createVertex, createVertexStore } from '../domain/vertex';
@@ -369,9 +369,9 @@ describe('B994: 自動の色だけと利用者が書いた属性を区別する'
     // 保存形式が持つ直轄領の利用者の色の印を読む例（通常の延長操作がこの印を付けるという意味ではない）。
     const marked = { ...copied, histories: copied.histories.map((h) => h.featureId !== asFeatureId('P') ? h : {
       ...h, series: { entries: h.series.entries.map((e) => e.start.year !== 1500 ? e : {
-        ...e, anchor: { ...e.anchor, snapshot: { ...e.anchor.snapshot, features: e.anchor.snapshot.features.map((f) => ({
+        ...e, anchor: { ...e.anchor, snapshot: { ...e.anchor.snapshot, features: e.anchor.snapshot.features.map((f) => isAreaFeature(f) ? {
           ...f, directDomain: true as const, directDomainColorByUser: true as const,
-        })) } },
+        } : f) } },
       }) },
     }) };
     const back = end(reopen(marked), 'P', 1500, null);
