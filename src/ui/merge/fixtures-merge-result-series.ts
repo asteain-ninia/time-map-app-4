@@ -1,6 +1,6 @@
 // 単体テスト用の部品: 合体（結合）の結果地物の歴史を確認するテスト（`merge-result-series.test.tsx` とその性質テスト）
 // が使う、記録の組み立て・実際の確定処理（移動、辺に頂点を足す、この年で終了する、所属変更、合体）・比較用のデータ。
-// 合体は画面と同じバインディング（関門と重なりの検出）を通す。
+// 合体は画面と同じバインディング（確定前の検査と重なりの検出）を通す。
 
 import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { editFeatureInterval } from '../../domain/affiliation/interval-edit';

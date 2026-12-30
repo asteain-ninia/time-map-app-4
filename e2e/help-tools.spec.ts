@@ -123,7 +123,7 @@ test.describe('HB-8 / HB-9 — ツール / ヘルプ コマンドが活性で実
       await page.keyboard.press('Control+p');
       await page.getByTestId('jump-palette-input').fill('>');
       await expect(palette.locator('[data-kind="command"]').first()).toBeVisible();
-      // 読むだけでは編集のコマンドが候補に出ない（K-6 の関門を通っている）。
+      // 読むだけでは編集のコマンドが候補に出ない（K-6 の編集可否の判定を通っている）。
       await expect(page.getByTestId('app-mode')).toHaveText('view');
       await expect(
         palette.locator('[data-testid="jump-palette-item-edit.delete"]'),

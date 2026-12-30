@@ -42,7 +42,7 @@ export interface DraftTimeGateOptions<S> {
    * （`draftConfirmOpen`）。
    */
   readonly isBoardOpen: () => boolean;
-  /** 打った年に結びついている下書きがあるか。無ければ関門は何もしない。 */
+  /** 打った年に結びついている下書きがあるか。無ければ確認処理は何もしない。 */
   readonly hasDraft: boolean;
   /** 聞く価値のある下書きか（確定できる点数まで来ている）。 */
   readonly asks: boolean;
@@ -61,7 +61,7 @@ export interface DraftTimeGateOptions<S> {
 
 export function useDraftTimeGate<S>(options: DraftTimeGateOptions<S>): void {
   const { store } = options;
-  // 関門はマウントのあいだ 1 回だけ張る。読む値はレンダーごとに ref で最新へ。
+  // 確認処理はマウントのあいだ 1 回だけ登録する。読む値はレンダーごとに ref で最新へ。
   const latest = useRef(options);
   latest.current = options;
   const boardOpen = options.isBoardOpen();
@@ -70,7 +70,7 @@ export function useDraftTimeGate<S>(options: DraftTimeGateOptions<S>): void {
     store.getState().setDraftConfirmOpen(true);
     return () => store.getState().setDraftConfirmOpen(false);
   }, [boardOpen, store]);
-  // 「捨てる」と答えられたあとの移動を、自分の関門で止めないための印。
+  // 「捨てる」と答えられたあとの移動を、自分の確認処理で止めないための印。
   const passingRef = useRef(false);
   // 止めている移動の行き先と続き。確認が出ている間に次の移動が来たら差し替える。
   const heldRef = useRef<{

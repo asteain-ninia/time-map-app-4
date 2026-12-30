@@ -98,7 +98,7 @@ for (const tool of TOOLS) {
         await expect.poll(async () => committedVertices(page, faceId)).not.toEqual(before);
         const moved = await committedVertices(page, faceId);
         expect((await projectStats(page)).anchorCount).toBe(stats.anchorCount);
-        // 関門が開いたままでない: 離したあとの `.` は効き、後ろの年も同じ形を引き継ぐ。
+        // 年移動の制限が残っていない: 離したあとの `.` は効き、後ろの年も同じ形を引き継ぐ。
         await page.keyboard.press('.');
         await expect(page.getByTestId(YEAR)).toHaveText('1501年');
         expect(await committedVertices(page, faceId)).toEqual(moved);
@@ -615,7 +615,7 @@ test.describe('引いている最中の年 — 同じ確定の経路に乗る引
   });
 });
 
-test.describe('引いている最中の年 — 関門が要らない所', () => {
+test.describe('引いている最中の年 — 年移動の制限が要らない所', () => {
   test('「選択」の地図の移動（記録しない）は対象外で、押したまま `.` で年が動く', async () => {
     const { app, page } = await launchApp();
     try {
@@ -635,7 +635,7 @@ test.describe('引いている最中の年 — 関門が要らない所', () => 
     }
   });
 
-  test('Escape で取りやめたら関門は残らず、`.` は効く。何も記録しない', async () => {
+  test('Escape で取りやめたら年移動の制限は残らず、`.` は効く。何も記録しない', async () => {
     const { app, page } = await launchApp();
     try {
       const { faceId, grip } = await faceReady(page, 'edit.vertex');
@@ -652,7 +652,7 @@ test.describe('引いている最中の年 — 関門が要らない所', () => 
     }
   });
 
-  test('地図の外へ出ても引き続ける（B119）。年は止まったままで、外で離すと確定して関門は残らず、`.` は効く', async () => {
+  test('地図の外へ出ても引き続ける（B119）。年は止まったままで、外で離すと確定して年移動の制限は残らず、`.` は効く', async () => {
     const { app, page } = await launchApp();
     try {
       const { grip } = await faceReady(page, 'edit.vertex');

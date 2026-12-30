@@ -123,7 +123,7 @@ export const TIME_CHANGE_SOURCE = {
   NumericJump: 'numericJump',
   AnchorSync: 'anchorSync',
   Playback: 'playback',
-  /** 設定で表示年の範囲が変わり、現在の年が補正された。関門には知らせるだけで、止められない。 */
+  /** 設定で表示年の範囲が変わり、現在の年が補正された。確認処理には知らせるだけで、止められない。 */
   RangeClamp: 'rangeClamp',
 } as const;
 
@@ -340,7 +340,7 @@ export interface SessionStoreActions<S> {
    */
   setCurrentTime(time: TimePoint, source: TimeChangeSource, andThen?: () => void): void;
   /**
-   * 年の変更を差し止める関門を足す。真を返すと変更は無かったことになり、選択の見直しもしない。
+   * 年の変更を差し止める確認処理を足す。真を返すと変更は無かったことになり、選択の見直しもしない。
    * 同じ年への書き込みは止めない。戻り値は外す関数。
    */
   addTimeChangeGate(gate: TimeChangeGate): () => void;
@@ -350,7 +350,7 @@ export interface SessionStoreActions<S> {
    * 実行する。先に変更してから戻す方式では、選択まで戻しきれない。
    */
   runAfterDraftSettled(proceed: DraftContinuation, retainTool?: boolean, reason?: DraftGateReason, approvalOnly?: boolean): void;
-  /** {@link runAfterDraftSettled} の関門を足す（`shell/useDraftGate`）。戻り値は取り外す関数。 */
+  /** {@link runAfterDraftSettled} の確認処理を足す（`shell/useDraftGate`）。戻り値は取り外す関数。 */
   addDraftGate(gate: DraftGate): () => void;
   /**
    * ツールの「描きかけを捨てますか」の確認が開いているか（更新するのは `shell/useDraftTimeGate`）。右
@@ -362,7 +362,7 @@ export interface SessionStoreActions<S> {
   /** 読み込みの始まりと終わりを知らせる（持ち主は `FileOpsController`）。 */
   setDocumentLoadActive(active: boolean): void;
   /**
-   * 文書を変える処理が必ず通る関門。読み込み中なら、断ったことを知らせて真を返す（呼ぶ側は
+   * 文書を変える処理が必ず通る停止判定。読み込み中なら、断ったことを知らせて真を返す（呼ぶ側は
    * 何もせず帰る）。履歴はストアの外にあるので、履歴を進める前に `recordCommand` も呼ぶ。
    */
   refuseEditDuringLoad(): boolean;
@@ -741,14 +741,14 @@ export function createSessionStore<S>(
   const liveFeatureIds = options.liveFeatureIds;
   const readDomainProjectSettings = options.readDomainProjectSettings;
   const calendar = options.calendar ?? getCalendar('gregorian');
-  // 年の変更を差し止める関門。
+  // 年の変更を差し止める確認処理。
   const timeChangeGates = new Set<TimeChangeGate>();
-  // ツールを切り替える前に、描きかけをどうするか聞く関門。
+  // ツールを切り替える前に、描きかけをどうするか確かめる確認処理。
   const draftGates = new Set<DraftGate>();
   const unshareSuppression = createUnshareSuppression();
   // 読み込み中に操作を断ったことを聞く口。
   const loadRefusalListeners = new Set<() => void>();
-  // `setCurrentTime` が関門を通したあとの書き込み中（出口でもう一度知らせないため）。
+  // `setCurrentTime` が確認処理を通したあとの書き込み中（出口でもう一度知らせないため）。
   let committingTimeMove = false;
   const domainEquals = options.domainEquals ?? Object.is;
   const init = options.initial ?? {};
@@ -802,7 +802,7 @@ export function createSessionStore<S>(
   return createStore<SessionStore<S>>((rawSet, get) => {
     // このストアの書き込みはすべてここを通る（{@link keepVertexRule}）。
     const set = (patch: Partial<SessionStore<S>>): void => {
-      // 表示年の範囲の補正など、`setCurrentTime` を通らずに年が動いたことも関門へ知らせる。
+      // 表示年の範囲の補正など、`setCurrentTime` を通らずに年が動いたことも確認処理へ知らせる。
       // 読み込み・新規は `useDraftSwitchGuard` が別に扱う。
       if (
         !committingTimeMove &&
@@ -1118,8 +1118,8 @@ export function createSessionStore<S>(
       // 年は範囲に収めてから書き込み、同じ年で選択を見直す。範囲の外の年では何も描かれない。
       const { selection, timelineMin, timelineMax, currentTime } = get();
       const clamped = clampToRange(time, timelineMin, timelineMax, calendar);
-      // 選択の見直しより前に関門へ聞く。先に選択が外れると、差し止めても元へ戻せない。同じ年への
-      // 要求も関門へ渡す（確認の途中で行き先を元の年へ戻す要求を、関門が知るため）。
+      // 選択の見直しより前に確認処理へ問い合わせる。先に選択が外れると、差し止めても元へ戻せない。同じ年への
+      // 要求も確認処理へ渡す（確認の途中で行き先を元の年へ戻す要求を、確認処理が知るため）。
       for (const gate of timeChangeGates) {
         if (gate(clamped, source, andThen)) return;
       }

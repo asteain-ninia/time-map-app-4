@@ -343,7 +343,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       }
     },
     onOtherKey: (e) => {
-      // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
+      // ここから下は作図中の打鍵だけ。文字の欄の中は上の確認で既に抜けている。
       if (drill.flow !== DRILL_FLOW.DrawingRegion) return;
       // Enter は、点が足りなくても止める。止めないと、フォーカスの残ったツールのボタンが押され、
       // 形が消える。

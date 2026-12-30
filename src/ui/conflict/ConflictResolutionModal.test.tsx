@@ -997,7 +997,7 @@ describe('断られた後の次の手（B468）', () => {
   const r1 = conflict('r1', FA, FB);
   const r2 = conflict('r2', FC, FD);
   const r3 = conflict('r3', FA, FD);
-  /** 確定する形の関門の断り（どの選び方でも返す）。 */
+  /** 確定する形の検査による断り（どの選び方でも返す）。 */
   const gate = {
     status: PROCESS_STATUS.Rejected,
     kind: REJECTION_KIND.ConstraintViolation,

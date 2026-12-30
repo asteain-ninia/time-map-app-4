@@ -1,8 +1,8 @@
 // 共有頂点の性質テスト（ランダムな操作の列）。アプリが実際に通る入口だけを使う。
 //
-// - 頂点の移動・吸着: `applyEditProposal`（`FeatureSnapshot.sharePair` が吸着）と、編集の確定の関門
+// - 頂点の移動・吸着: `applyEditProposal`（`FeatureSnapshot.sharePair` が吸着）と、編集の確定前の検査
 //   （`ringHierarchyViolationsIntroduced`・`ringShapeViolationsIntroduced`。`consistency-binding.ts` の `editPorts`
-//   と同じ並び）。関門か確定が断った操作は記録しない。
+//   と同じ並び）。検査か確定で断られた操作は記録しない。
 // - 共有解除: `buildUnsharePlan` が作った形を、`runUnshare` と同じく 1 つずつ `applyEditProposal` で当てる。
 //
 // 操作のたびに、その年の記録の全部について次を確かめる。
@@ -181,7 +181,7 @@ function checkInvariants(root: DomainProject, label: string): void {
 
 const REFUSED = Symbol('refused');
 
-/** 編集の確定（`editPorts` と同じ: 当てて、関門が断れば記録しない）。 */
+/** 編集の確定（`editPorts` と同じ: 当てて、検査で断られれば記録しない）。 */
 function commitEdit(root: DomainProject, featureId: FeatureId, snapshot: FeatureSnapshot): DomainProject | typeof REFUSED {
   let next: DomainProject;
   try {
@@ -361,7 +361,7 @@ function applyOp(root: DomainProject, op: Op, label: string): DomainProject {
   return next;
 }
 
-describe('共有頂点の性質（今の作りの入口: 確定・関門・共有解除）', () => {
+describe('共有頂点の性質（今の作りの入口: 確定・検査・共有解除）', () => {
   it('元の記録が性質を満たす', () => {
     checkInvariants(baseProject(), 'base');
   });

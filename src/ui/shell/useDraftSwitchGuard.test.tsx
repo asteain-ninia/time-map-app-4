@@ -254,7 +254,7 @@ describe('useDraftSwitchGuard — B406: 素性を入れている局面で道具�
     );
   });
 
-  it('事前の関門（右クリック・測量）でも、答えるまで続きは走らない', () => {
+  it('事前の確認（右クリック・測量）でも、答えるまで続きは実行されない', () => {
     const h = setup(ENTERING);
     const proceed = vi.fn();
     act(() => h.store.getState().runAfterDraftSettled(proceed, false, 'action'));

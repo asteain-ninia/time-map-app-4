@@ -1,4 +1,4 @@
-// 確定の関門: 世界を 1 周ずらした自分の写しと土地が重なる面を作らない（B664）。
+// 確定前の検査: 世界を 1 周ずらした自分の写しと土地が重なる面を作らない（B664）。
 // 平らな輪としては辺が交わらないので、輪の傷の数え方（`domain/geometry/ring-flaws.ts`）が写しとも比べる。
 
 import { act, renderHook } from '@testing-library/react';

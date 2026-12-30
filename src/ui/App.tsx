@@ -1549,7 +1549,7 @@ export function App(): JSX.Element {
             commitFeatureDelete(featureId);
           } });
         },
-        // 頂点の削除が穴・飛び地の関門で断られたら、理由を状態行へ出す。
+        // 頂点の削除が穴・飛び地の検査で断られたら、理由を状態行へ出す。
         onRejected: (rejected) => announceEditRejectionRef.current?.(rejected),
         // より新しい年の錨にも効いた削除は、どの年まで効いたかを知らせる。
         onCarriedForward: (carried) =>

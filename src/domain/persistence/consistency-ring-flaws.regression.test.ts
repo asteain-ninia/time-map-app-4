@@ -88,7 +88,7 @@ it('体の欠けた輪から幾何を作らず、参照の修復だけに任せ�
   expect(detectBrokenTerritoryRings(p.histories,CAL)).toEqual([]);
 });
 
-it('B323の領土リングとは穴の輪を区別する（穴の判定は従来の関門のまま）', () => {
+it('B323の領土リングとは穴の輪を区別する（穴の判定は従来の検査のまま）', () => {
   const a=shape('A',square), hole=shape('H',[[2,2],[8,8],[8,2],[2,8]]);
   const feature=a.features[0]!;
   const ring=createHoleRing(asRingId('hole'),hole.vertices.map(v=>v.id),asRingId('r'));
@@ -110,7 +110,7 @@ it('穴の中の飛び地も領土リングとして1件を報告する', () => 
   expect(detectBrokenTerritoryRings(p.histories,CAL).map(r=>[r.ringId,r.detail])).toEqual([['enclave','self-cross']]);
 });
 
-it('保存値の面積が正でも目盛りでつぶれる辺は既存の確定関門どおり。別の目盛りを引く小さい面は通す', () => {
+it('保存値の面積が正でも目盛りでつぶれる辺は既存の確定前の検査どおり。別の目盛りを引く小さい面は通す', () => {
   const p=project(history('A',[{year:0,...shape('A',[[0,0],[0.00000001,0],[0,0.00000001]])}]));
   expect(detectBrokenTerritoryRings(p.histories,CAL).map(r=>r.detail)).toEqual(['zero-length-edge']);
   const q=project(history('A',[{year:0,...shape('A',[[0,0],[0.00000011,0],[0,0.00000011]])}]));

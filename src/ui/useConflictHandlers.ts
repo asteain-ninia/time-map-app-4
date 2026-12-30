@@ -142,7 +142,7 @@ export function captureCurrentFor(
 ): () => () => boolean {
   return (): (() => boolean) => {
     const captured = store.getState();
-    // 計算中の年の関門が許す、同じ粒度・年月日への書き込みでは結果を捨てない。
+    // 計算中の年の判定が許す、同じ粒度・年月日への書き込みでは結果を捨てない。
     const capturedTimeKey = timePointKey(captured.currentTime);
     return (): boolean => {
       const live = store.getState();

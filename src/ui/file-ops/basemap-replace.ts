@@ -187,7 +187,7 @@ export async function runBasemapReplace(
       aspect = 'kept';
       if (choice === BASEMAP_ASPECT_CHOICE.Correct && question.corrected !== null) {
         const fixed = await ports.correctImage?.(bytes, check.mimeType, question.corrected);
-        // 補正した結果も同じ関門に通す（寸法・容量の上限を超えていないか）。
+        // 補正した結果も同じ検査に通す（寸法・容量の上限を超えていないか）。
         const fixedCheck =
           fixed === undefined || fixed === null
             ? null

@@ -99,8 +99,8 @@ export class CommandRegistry {
   private dispatchGate: ((id: CommandId) => boolean) | null = null;
 
   /**
-   * 実行の直前に通す関門を登録する（真を返すと実行しない）。読み込み中に編集を断るのに使う。
-   * 断った理由は関門の側が出す。戻り値で外す。
+   * 実行の直前に通す検査を登録する（真を返すと実行しない）。読み込み中に編集を断るのに使う。
+   * 断った理由は検査の処理側が出す。戻り値で外す。
    */
   setDispatchGate(gate: (id: CommandId) => boolean): () => void {
     this.dispatchGate = gate;

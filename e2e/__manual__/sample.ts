@@ -242,7 +242,7 @@ export interface SavedSample {
   readonly pristine: DomainProject;
 }
 
-/** ファイルを読み、アプリが開くときと同じ関門（ZIP と Zod）を通して領域の値にする。 */
+/** ファイルを読み、アプリが開くときと同じ読み込み時の検査（ZIP と Zod）を通して領域の値にする。 */
 export function readProjectFile(path: string): DomainProject {
   const loaded = loadTmapBytes(basename(path), readFileSync(path));
   if (!loaded.ok) throw new Error(`${path} を読めない: ${'message' in loaded ? loaded.message : loaded.reason}`);
@@ -260,7 +260,7 @@ export function readSavedSample(files: ScenarioFiles, sampleId: string): SavedSa
 
 /**
  * 保存したファイルを、アプリが開くときと同じ順の検査に通す（`manual/tools/verify.ts`）。確認項目は、データ整合性
- * チェックの食い違い 0・開くときの揃え直し 0・持ち主でない記録 0・生成器の形状検査 0・下絵が関門を通ること。
+ * チェックの食い違い 0・開くときの揃え直し 0・持ち主でない記録 0・生成器の形状検査 0・下絵が読み込み時の検査に通ること。
  * 形状検査は「同じ座標に別の id の頂点」も検出するので、穴あけの穴の縁と新しい地物の外周が同じ頂点を参照することも、
  * ここで確認する。
  */

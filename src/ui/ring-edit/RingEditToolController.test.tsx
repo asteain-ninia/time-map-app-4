@@ -142,7 +142,7 @@ const committedOutcome: ReleaseOutcome<S> = {
   proposal: createEditProposal(TARGET_ID, ANCHOR, buildSnapshot({ vertices: [] })),
 };
 
-/** 確定の関門（U24）が断ったときの結果（増分 3 の手直し 2 回目）。 */
+/** 確定前の検査（U24）で断られたときの結果（増分 3 の手直し 2 回目）。 */
 const refusedOutcome: ReleaseOutcome<S> = {
   kind: RELEASE_OUTCOME.Refused,
   reason: EDIT_REFUSAL.LongDrag,
@@ -468,7 +468,7 @@ describe('RingEditToolController — 保存できない長さの辺と、世界�
   });
 });
 
-describe('RingEditToolController — 地図の外と、確定の関門の断り（増分 3 の手直し 2 回目）', () => {
+describe('RingEditToolController — 地図の外と、確定前の検査による断り（増分 3 の手直し 2 回目）', () => {
   it('緯度 ±90 度の外を押すと、極の頂点になる', () => {
     const h = mountRing();
     activateRing(h.store);
@@ -480,7 +480,7 @@ describe('RingEditToolController — 地図の外と、確定の関門の断り�
     expect(screen.queryByTestId('ring-edit-message')?.textContent ?? '').toBe('');
   });
 
-  it('確定の関門が断ったら、下書きを黙って捨てずに理由を出す', () => {
+  it('確定前の検査で断られたら、下書きを黙って捨てずに理由を出す', () => {
     // これまでは `Refused` を `discard()` に落としていたので、確定を押しても
     // **何も起きず理由も出ない**（現状分析 C1 と同じ「無反応」）状態だった。
     const h = mountRing(refusedOutcome);

@@ -123,7 +123,7 @@ describe('B199 — 所属変更で地物を末端の下へ移すと、直轄領�
       ]),
     ]);
     expect(issues(root)).toEqual([]);
-    // 画面の板の候補と確定が使う述語でも、P は C1 の上位領域に選べる（画面の関門は先に断らない）。
+    // 画面の板の候補と確定が使う述語でも、P は C1 の上位領域に選べる（画面の検査では先に断らない）。
     expect(isLegalNewParent(buildForest(recordedFeaturesAt(root, 0)), C1, P).ok).toBe(true);
     const s = reparentUnder(root, [C1], P, 0);
     expect(issues(s)).toEqual([]);

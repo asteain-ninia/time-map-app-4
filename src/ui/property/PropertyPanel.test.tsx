@@ -263,7 +263,7 @@ describe('PropertyPanel — view-only mode (FR-99前段, 教訓 5.13)', () => {
     expect(screen.getByTestId('view-only-notice')).toBeInTheDocument();
   });
 
-  it('N-03: 「地物を削除」も同じ関門で無効になる（K-6 の抜け道を塞ぐ）', () => {
+  it('N-03: 「地物を削除」も同じ編集可否の判定で無効になる（K-6 の抜け道を塞ぐ）', () => {
     // かつてはこのボタンだけが権限チェックを通っていなかった（DeleteFeatureButton に権限の入力が
     // 無く、PropertyPanel が onDeleteFeature を直接渡していた）。値を変更する入力がすべて disabled
     // なのに、最も取り返しのつかない操作だけが有効な状態だった。

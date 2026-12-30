@@ -240,7 +240,7 @@ export const RAW_PARENT_ID_READ_FILES = {
   'src/ui/add/snap-ports.ts':
     '当たった面を指す地物がその年に居るかを見る（その面はその年に居るので実効と同じ）。断り文の親の名前はその年で引き直し、居なければ出さない。描いた形を含む面は effectiveParentId でたどる',
   'src/ui/vertex-divergence-gate.ts':
-    '確定の関門で、直轄領の記録の所属から、境目を足す上位領域を拾う（記録をまたいで拾う。その年に存在するかは断面で引き直す）',
+    '確定前の検査で、直轄領の記録の所属から、境目を足す上位領域を拾う（記録をまたいで拾う。その年に存在するかは断面で引き直す）',
   'src/ui/consistency-overlap-detector.ts':
     '確定の前後の記録どうしの比較。下位領域を持つかを引くのはその年に居る地物だけなので、居ない親の id が集合に混じっても効かない',
   'src/ui/discovery/ledger-source.ts':

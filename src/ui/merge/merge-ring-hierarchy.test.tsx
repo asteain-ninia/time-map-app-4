@@ -58,7 +58,7 @@ function proposalOf(root: DomainProject, ids: ShapeToolIdPorts): MergeProposal {
   return merge.proposal;
 }
 
-describe('B85: 結合の確定の穴・飛び地／形の関門', () => {
+describe('B85: 結合確定時の穴・飛び地／形の検査', () => {
   it('通常の結合は確定する', () => {
     const root = world();
     const ids = mergeIdPorts();
