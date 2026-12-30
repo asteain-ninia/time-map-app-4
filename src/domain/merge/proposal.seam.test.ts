@@ -1,11 +1,9 @@
 // U30 結合の世界シーム整列テスト.
 //
-// unionLeafShapes / nestRingsByContainment.ringContains はいずれも resolveLeafShape の
-// RAW representative 座標を消費する。シームをまたいで隣接する 2 末端 (+179 付近 と −179
-// 付近) は representative 空間で ~360° 離れて格納され得るため、整列せず U06 union に
-// 渡すと「逆回り ~358°」で別片に散らばる。共有ヘルパ alignMultiPolygon /
-// referenceLonForMultiPolygon (drill / 集約 union / unwrapShape と同一の単一真実源) で
-// 共通 world-turn へ揃えてから演算することを固定する。
+// 結合する末端の形（leaf-union.ts の uniteLeafShapes）と輪の入れ子の判定（nestRingsByContainment）は、
+// 保存された経度のまま頂点を受け取る。日付変更線をまたいで隣り合う 2 つの末端（+179 付近と −179 付近）は、
+// 保存の経度では約 360 度離れているので、そのまま和を取ると別々の片に散らばる。alignMultiPolygon で
+// 共通の周へ揃えてから演算することを固定する。
 
 import { describe, expect, it } from 'vitest';
 

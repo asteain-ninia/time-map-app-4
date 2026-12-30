@@ -2,6 +2,7 @@
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { history } from '../deletion/fixtures';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -10,6 +11,7 @@ import {
   type LeafFeature,
 } from '../feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId, type ShapeToolIdPorts } from '../ids';
+import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing, type Ring } from '../ring';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
@@ -81,6 +83,13 @@ export function agg(
     optional,
   );
 }
+
+/** 地物 1 つの系列。記録は `[始まり, 地物, 頂点, 終わり?]` の並び。 */
+export const own = (
+  id: string,
+  records: readonly (readonly [start: number, feature: Feature, vertices: readonly Vertex[], end?: number])[],
+): FeatureHistory =>
+  history(id, records.map(([year, feature, vertices, end]) => ({ year, end: end ?? null, features: [feature], vertices })));
 
 /** Build a vertex store from a list of leaf fixtures. */
 export function storeOf(...leaves: readonly LeafFixture[]): VertexStore {

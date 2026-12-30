@@ -15,7 +15,7 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
-import { COLOR } from './fixtures';
+import { COLOR, own } from './fixtures';
 import {
   createLandReader,
   directDomainHistoriesOf,
@@ -43,17 +43,6 @@ function landOf(feature: LeafFeature, vertices: readonly Vertex[]): TargetLand {
     featureId: feature.id,
     leaves: [{ feature, store: createVertexStore(vertices) }],
     childOnly: [],
-  };
-}
-
-function history(id: string, records: readonly (readonly [number, LeafFeature | ReturnType<typeof aggregate>, readonly Vertex[]])[]): FeatureHistory {
-  return {
-    featureId: asFeatureId(id),
-    series: {
-      entries: records.map(([start, feature, vertices], i) =>
-        createAnchorEntry(anchorOf(`anc-${id}-${String(i)}`, [feature], vertices), y(start), null),
-      ),
-    },
   };
 }
 
@@ -157,7 +146,7 @@ describe('directDomainHistoriesOf', () => {
     const ordinary = leafTile('X', 20, 0, 10, 10, 'P');
     const otherDirect = leafTile('E', 40, 0, 10, 10).feature as LeafFeature;
     const histories: FeatureHistory[] = [
-      history('D', [[1800, directFeature, leafTile('D', 0, 0, 10, 10).vertices]]),
+      own('D', [[1800, directFeature, leafTile('D', 0, 0, 10, 10).vertices]]),
       {
         featureId: asFeatureId('X'),
         series: {
@@ -179,8 +168,8 @@ describe('createLandReader', () => {
   it('集約地物の土地は直轄領だけを数え、ふつうの下位領域は仮の土地に回す', () => {
     const child = leafTile('C', 0, 0, 10, 10, 'P');
     const histories = [
-      history('P', [[1800, aggregate('P'), []]]),
-      history('C', [[1800, child.feature as LeafFeature, child.vertices]]),
+      own('P', [[1800, aggregate('P'), []]]),
+      own('C', [[1800, child.feature as LeafFeature, child.vertices]]),
     ];
     const land = createLandReader(histories, calendar, true)(asFeatureId('P'), y(1900));
     expect(land.leaves).toEqual([]);
@@ -192,8 +181,8 @@ describe('createLandReader', () => {
     const direct: LeafFeature = { ...(drawn.feature as LeafFeature), parentId: asFeatureId('P'), directDomain: true };
     const ordinary = leafTile('D', 0, 0, 10, 10, 'P');
     const histories = [
-      history('P', [[1800, aggregate('P'), []]]),
-      history('D', [
+      own('P', [[1800, aggregate('P'), []]]),
+      own('D', [
         [1800, direct, drawn.vertices],
         [1850, ordinary.feature as LeafFeature, ordinary.vertices],
       ]),
@@ -204,8 +193,8 @@ describe('createLandReader', () => {
 
   it('下位領域が集約地物だけなら、仮の土地は無い', () => {
     const histories = [
-      history('P', [[1800, aggregate('P'), []]]),
-      history('Q', [[1800, aggregate('Q', 'P'), []]]),
+      own('P', [[1800, aggregate('P'), []]]),
+      own('Q', [[1800, aggregate('Q', 'P'), []]]),
     ];
     const land = createLandReader(histories, calendar, true)(asFeatureId('P'), y(1900));
     expect(land.leaves).toEqual([]);
@@ -222,12 +211,9 @@ describe('previewMergeResultSeries', () => {
     const cBefore = leafTile('C', 20, 0, 10, 10, 'P');
     const cAfter = leafTile('C', 20, 0, 5, 10, 'P');
     const histories: FeatureHistory[] = [
-      {
-        featureId: asFeatureId('A'),
-        series: { entries: [createAnchorEntry(anchorOf('anc-A-0', [a.feature], a.vertices), y(1800), y(1880))] },
-      },
-      history('P', [[1800, aggregate('P'), []]]),
-      history('C', [
+      own('A', [[1800, a.feature, a.vertices, 1880]]),
+      own('P', [[1800, aggregate('P'), []]]),
+      own('C', [
         [1880, cBefore.feature as LeafFeature, cBefore.vertices],
         [1900, cAfter.feature as LeafFeature, cAfter.vertices],
       ]),
