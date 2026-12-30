@@ -942,7 +942,8 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions, visible: read
         };
 
         let chosen: NameSeat | undefined;
-        // 直前の座が使えるなら、その座で入る最大の字をまず求める。
+        // 直前の大きさが入る間は保つ。同じ場所で一割を超えて大きくできるときだけ育てる。
+        // 入らなくなった場所へ字を縮めて残さず、通常の探索へ任せる。
         if (previous !== undefined) {
           const fitsAtPrior = (px: number): boolean => {
             if (!nameFitsView(previous.at, boxAt(px), view, zoom)) return false;
@@ -951,21 +952,21 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions, visible: read
               previous.landShape === land.shape && previous.landWorld === land.world;
             return same || glyphSeatFitsAt(previous.at, boxAt(px), glyphsAt(px), view, zoom, land.shape, land.world);
           };
-          if (fitsAtPrior(fontPx)) chosen = { at: previous.at, fontPx };
-          else {
-            const min = PLACED_NAME_MIN_FONT_PX;
-            const oldSize = Math.min(fontPx, previous.fontPx);
-            const lower = oldSize < fontPx && fitsAtPrior(oldSize) ? oldSize :
-              min < oldSize && fitsAtPrior(min) ? min : undefined;
-            if (lower !== undefined) {
-              let best = lower;
-              let high = fontPx;
-              for (let i = 0; i < 5; i += 1) {
-                const px = (best + high) / 2;
-                if (fitsAtPrior(px)) best = px;
-                else high = px;
+          const oldSize = previous.fontPx;
+          if (oldSize <= fontPx && fitsAtPrior(oldSize)) {
+            chosen = { at: previous.at, fontPx: oldSize };
+            if (fontPx > oldSize * 1.1) {
+              let best = oldSize;
+              if (fitsAtPrior(fontPx)) best = fontPx;
+              else {
+                let high = fontPx;
+                for (let i = 0; i < 5; i += 1) {
+                  const px = (best + high) / 2;
+                  if (fitsAtPrior(px)) best = px;
+                  else high = px;
+                }
               }
-              chosen = { at: previous.at, fontPx: best };
+              if (best > oldSize * 1.1) chosen = { at: previous.at, fontPx: best };
             }
           }
         }

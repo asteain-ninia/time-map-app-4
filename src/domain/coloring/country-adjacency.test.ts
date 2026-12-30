@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest';
+
+import { aggregate, fid, leafTile } from '../deletion/fixtures';
+import { withParentId, type Feature } from '../feature';
+import { buildCountryAdjacency, countryColorNodes, createCountryAdjacencyMemo } from './country-adjacency';
+import { buildAdjacencyFromLeaves } from './adjacency-from-features';
+
+const child = (id: string, west: number, parent: string | undefined, directDomain = false): Feature => ({
+  ...leafTile(id, west, 0, 10, 10, parent).feature,
+  ...(directDomain ? { directDomain: true as const } : {}),
+});
+function sharedWorld() {
+  const l = leafTile('L', 0, 0, 10, 10, 'Inner');
+  const r = leafTile('R', 10, 0, 10, 10, 'Q', [l]);
+  const d = leafTile('D', 0, 10, 10, 10, 'Inner', [l]);
+  const marked = leafTile('M', 10, 10, 10, 10, 'Inner', [l, d, r]);
+  return [aggregate('P'), aggregate('Q'), aggregate('S'), withParentId(aggregate('Inner'), fid('P')), l.feature, r.feature,
+    { ...d.feature, directDomain: true as const }, { ...marked.feature, directDomain: true as const, directDomainColorByUser: true as const }];
+}
+const edgesOf = (features: readonly Feature[], id: string) => buildCountryAdjacency(features).neighbors.get(fid(id)) ?? [];
+
+describe('B587: 土地の引用を国と同じ上位領域の色に結び付ける', () => {
+  it('孫の境界を国の辺にし、同じ上位領域の地物の辺と重複しない。直轄領の手動印は別節点', () => {
+    const world = sharedWorld();
+    expect(edgesOf(world, 'P')).toEqual([fid('Q')]);
+    expect(edgesOf(world, 'Q')).toEqual([fid('P')]);
+    expect(edgesOf(world, 'L')).toEqual([fid('Inner'), fid('M')]);
+    expect(edgesOf(world, 'Inner')).toEqual([fid('L'), fid('M')]);
+    expect(edgesOf(world, 'M')).toEqual([fid('Inner'), fid('L')]);
+    expect(countryColorNodes(world).has(fid('D'))).toBe(false);
+    expect(countryColorNodes(world).has(fid('M'))).toBe(true);
+    expect(buildCountryAdjacency(world).signature).toBe(buildCountryAdjacency([...world].reverse()).signature);
+  });
+
+  it('形を動かさず祖先の所属だけを動かすと国の辺が移る。非構造の変更は覚えを使う', () => {
+    const before = sharedWorld();
+    const after = before.map((f) => f.id === fid('Inner') ? withParentId(f, fid('S')) : f);
+    const memo = createCountryAdjacencyMemo();
+    const first = memo(before, before).current;
+    const changed = memo(before, after);
+    expect(changed.previous).toBe(first);
+    expect(changed.current.neighbors.get(fid('S'))).toEqual([fid('Q')]);
+    expect(changed.current.neighbors.get(fid('P'))).toEqual([]);
+    const same = after.map((f) => ({ ...f, attributes: { ...f.attributes, name: 'changed' } }));
+    expect(memo(after, same).current).toBe(changed.current);
+    expect(memo(same, before).current.signature).toBe(first.signature);
+  });
+
+  it('直轄領の手動色の印だけ変わっても、実際の色の節点と辺を組み直す', () => {
+    const before = sharedWorld();
+    const after = before.map((f) => f.id === fid('D') ? { ...f, directDomainColorByUser: true as const } : f);
+    const memo = createCountryAdjacencyMemo();
+    const first = memo(before, before).current;
+    const changed = memo(before, after);
+    expect(changed.previous).toBe(first);
+    expect(changed.current.nodes).toContain(fid('D'));
+    expect(changed.current.nodes).not.toContain(fid('Inner'));
+    expect(changed.current.neighbors.get(fid('D'))).toEqual([fid('L'), fid('M')]);
+    expect(changed.current.neighbors.get(fid('P'))).toEqual([fid('Q')]);
+  });
+
+  it('上位領域が存在しない末端と普通の面は最上位。輪のある所属は国の辺を作らない', () => {
+    const a = leafTile('A', 0, 0, 10, 10, 'missing');
+    const b = leafTile('B', 10, 0, 10, 10, undefined, [a]);
+    expect(edgesOf([a.feature, b.feature], 'A')).toEqual([fid('B')]);
+    const cyclic = [
+      withParentId(aggregate('P'), fid('Q')), withParentId(aggregate('Q'), fid('P')),
+      { ...a.feature, parentId: fid('Q') }, b.feature,
+    ];
+    expect(edgesOf(cyclic, 'B')).toEqual([]);
+  });
+
+  it('普通の面情報だけなら従来のグラフと同じ', () => {
+    const a = leafTile('A', 0, 0, 10, 10);
+    const b = leafTile('B', 10, 0, 10, 10, undefined, [a]);
+    const world = [a.feature, b.feature, child('C', 50, undefined)];
+    expect(buildCountryAdjacency(world).signature).toBe(buildAdjacencyFromLeaves(world).signature);
+  });
+});

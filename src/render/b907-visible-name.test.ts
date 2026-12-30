@@ -552,10 +552,47 @@ it.each(['国', '王国', '大王国', '西方王国'])('B907: %s が端から�
       compared += 1;
     }
     if (prior?.at !== undefined && hot?.at !== undefined && hot.at.lon === prior.at.lon &&
-      hot.at.lat === prior.at.lat && hot.fontPx > prior.fontPx) grew = true;
+      hot.at.lat === prior.at.lat && hot.fontPx > prior.fontPx) {
+      expect(hot.fontPx).toBeGreaterThan(prior.fontPx * 1.1);
+      grew = true;
+    }
     if (width === 780) expect(hot!.fontPx).toBeGreaterThanOrEqual(88);
     prior = hot;
   }
   expect(compared).toBeGreaterThan(100);
-  expect(grew).toBe(true);
+  // 小刻みな成長を避けるため、別の座で大きくなる場合もある。
+  if (label === '国') expect(grew).toBe(true);
+});
+it('B907: 拡大中に 1 割を超える字の大きさの往復を繰り返さない', () => {
+  const island = ring([
+    [8.409939054399729,0],[9.30873091564002,5.374398299958556],[4.802374462597073,8.31795656618941],
+    [5.908296648928822e-16,9.64898067433387],[-5.250608738511798,9.09432110576757],[-6.898078191682442,3.982607300858944],
+    [-7.779196361079812,9.52676792353513e-16],[-6.726591014179557,-3.8835991327650823],[-4.318601747974757,-7.480037645148036],
+    [-1.8541214832189867e-15,-10.093367244116962],[3.5281428387388596,-6.110922653055991],[7.67434949096899,-4.430787744466219],
+  ]);
+  const shape: GeoMultiPolygon = [
+    [box(-80,-30,-45,30)], [island,box(-2.806438314449042,-3.0385737810749562,2.4958007593639193,3.5343316630925985)],
+  ];
+  const label='離島王国', name=planName(shape,label), feature={...land(shape),label};
+  const session=new NameRelocationSession(), fonts:number[]=[];
+  const centerLon=-0.27859727665781975,centerLat=0.8123430339619517;
+  for(let i=0;i<100;i+=1){
+    const zoom=40*1.01**i;
+    session.beginFrame();
+    const p=fit(feature,opts(centerLon,centerLat,{
+      camera:{centerLon,centerLat,zoom},viewport:{widthCss:640,heightCss:480,devicePixelRatio:1},nameRelocations:session,
+    }),name)[0]!;
+    session.endFrame();
+    expect(p.at).toBeDefined();fonts.push(p.fontPx);
+  }
+  let turns = 0, largeTurns = 0;
+  for (let i = 2; i < fonts.length; i += 1) {
+    const a = fonts[i-2]!, b = fonts[i-1]!, c = fonts[i]!;
+    if ((b-a)*(c-b)<0) {
+      turns += 1;
+      if (Math.abs(b-a)>a*.1 || Math.abs(c-b)>b*.1) largeTurns += 1;
+    }
+  }
+  expect(turns).toBeLessThanOrEqual(2);
+  expect(largeTurns).toBeLessThanOrEqual(1);
 });
