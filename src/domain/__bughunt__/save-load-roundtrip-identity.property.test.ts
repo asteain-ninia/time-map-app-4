@@ -58,7 +58,7 @@ import {
   isAlternationValid,
 } from '../ring';
 import { createHistory, execute, redo, undo } from '../command/history';
-import { defineCommandKind, type Command } from '../command/command';
+import { type Command } from '../command/command';
 import { EMPTY_COMMAND_RESULT } from '../command/result';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -800,15 +800,12 @@ describe('save-load-roundtrip-identity — extended surface (holes / aggregates 
 // that the saved manifest of the redone state equals that of the executed state.
 // ============================================================================
 
-const EDIT_KIND = defineCommandKind('bughunt/edit');
-
 /** A reversible command over a DomainProject that captures its prior state at
  * construction so `undo` restores it exactly — the U12 contract for an edit
  * command (pure, deterministic; undo data captured at execute time, 教訓5.20). */
 function reversibleEdit(prior: DomainProject, cmd: EditCmd): Command<DomainProject> {
   const after = applyCmd(prior, cmd);
   return {
-    kind: EDIT_KIND,
     label: `edit:${cmd.tag}`,
     execute() {
       return { state: after, result: EMPTY_COMMAND_RESULT };

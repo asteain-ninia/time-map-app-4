@@ -65,7 +65,7 @@ import { createHoleRing, createShape, createTerritoryRing, isAlternationValid, R
 import { addVertexToLeafRing, deleteLeafVertex, deleteLineVertex } from '../editing/edit-ops';
 import { validateRingHierarchy } from '../ring-hierarchy';
 import { createHistory, execute, redo, undo } from '../command/history';
-import { defineCommandKind, type Command } from '../command/command';
+import { type Command } from '../command/command';
 import { EMPTY_COMMAND_RESULT } from '../command/result';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
@@ -984,12 +984,9 @@ export const corruptionArb: fc.Arbitrary<CorruptionTag> = fc.constantFrom(
 // history module (undo ∘ op = identity; redo ∘ undo ∘ op = op; insert∘delete = id).
 // ============================================================================
 
-export const EDIT_KIND = defineCommandKind('bughunt2/edit');
-
 export function reversibleEdit(prior: DomainProject, cmd: EditCmd): Command<DomainProject> {
   const after = applyCmd(prior, cmd);
   return {
-    kind: EDIT_KIND,
     label: `edit:${cmd.tag}`,
     execute() {
       return { state: after, result: EMPTY_COMMAND_RESULT };

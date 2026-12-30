@@ -65,7 +65,6 @@ type S = { tag: string };
 const NEXT_STATE: S = { tag: 'committed' };
 
 const noopCommand: Command<S> = {
-  kind: 'composite' as Command<S>['kind'],
   label: 'drill',
   execute: () => ({ state: NEXT_STATE, result: EMPTY_COMMAND_RESULT }),
   undo: () => ({ state: NEXT_STATE, result: EMPTY_COMMAND_RESULT }),
@@ -89,7 +88,6 @@ const rejectedResult: ProcessResult<S> = {
 const conflictsPending: ProcessResult<S> = {
   status: PROCESS_STATUS.ConflictsPending,
   conflicts: [],
-  unresolvedConflictIds: [],
   trialState: NEXT_STATE,
 };
 

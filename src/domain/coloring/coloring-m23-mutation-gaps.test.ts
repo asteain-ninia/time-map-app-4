@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo, type ColorInfo } from '../attributes';
-import { defineCommandKind, type Command } from '../command/command';
+import { type Command } from '../command/command';
 import { createCommandResult } from '../command/result';
 import {
   createAggregateFeature,
@@ -162,7 +162,6 @@ describe('coloring 変異検査の穴 — 塗り直しの変更判定', () => {
       autoColorEnabledById: () => new Map([[a, true]]),
     };
     const structural: Command<State> = {
-      kind: defineCommandKind('test-m23-structural'),
       label: '構造変更',
       execute: (s) => ({ state: s, result: createCommandResult({ survived: [a] }) }),
       redo: (s) => ({ state: s, result: createCommandResult({ survived: [a] }) }),

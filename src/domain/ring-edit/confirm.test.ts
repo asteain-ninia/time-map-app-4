@@ -2,7 +2,7 @@
 // FR-61〜63 / FR-73 / FR-94, 受け入れ基準 6 / 8).
 
 import { describe, expect, it } from 'vitest';
-import { defineCommandKind, type Command } from '../command/command';
+import { type Command } from '../command/command';
 import { createCommandResult } from '../command/result';
 import {
   PROCESS_STATUS,
@@ -25,8 +25,6 @@ interface TestState {
   readonly trace: readonly string[];
 }
 
-const RING_CMD_KIND = defineCommandKind('ring-edit:test');
-
 /** Real-shaped ports that commit with no conflicts, recording the call order. */
 function passThroughPorts(): ConsistencyPorts<TestState, FeatureSnapshot> {
   return {
@@ -39,7 +37,6 @@ function passThroughPorts(): ConsistencyPorts<TestState, FeatureSnapshot> {
     detectSpatial: () => [],
     applyResolution: (state) => state,
     makeCommand: (baseline, finalState): Command<TestState> => ({
-      kind: RING_CMD_KIND,
       label: '穴・飛び地',
       execute: () => ({ state: finalState, result: createCommandResult({}) }),
       undo: () => ({ state: baseline, result: createCommandResult({}) }),

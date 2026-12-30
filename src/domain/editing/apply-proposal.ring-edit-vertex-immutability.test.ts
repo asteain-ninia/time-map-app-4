@@ -13,7 +13,6 @@ import { RELEASE_OUTCOME, type FeatureSnapshot } from './edit-flow';
 import { featureVertexIds } from './move';
 import { createEditProposal, PROCESS_STATUS, type ConsistencyPorts } from '../consistency/types';
 import type { Command } from '../command/command';
-import { defineCommandKind } from '../command/command';
 import { createCommandResult } from '../command/result';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -156,8 +155,6 @@ function expectExistingVerticesUnchanged(before: DomainProject, after: DomainPro
   }
 }
 
-const RING_CMD_KIND = defineCommandKind('ring-edit:vertex-immutability-test');
-
 /** ring-edit の確定経路（confirmRingEdit）を通し、適用は本物の applyEditProposal。 */
 function confirmThroughRingEdit(
   project: DomainProject,
@@ -171,7 +168,6 @@ function confirmThroughRingEdit(
     detectSpatial: () => [],
     applyResolution: (state) => state,
     makeCommand: (baseline, finalState): Command<DomainProject> => ({
-      kind: RING_CMD_KIND,
       label: '穴・飛び地',
       execute: () => ({ state: finalState, result: createCommandResult({}) }),
       undo: () => ({ state: baseline, result: createCommandResult({}) }),

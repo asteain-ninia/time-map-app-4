@@ -64,7 +64,6 @@ type S = { tag: string };
 const NEXT_STATE: S = { tag: 'committed' };
 
 const noopCommand: Command<S> = {
-  kind: 'composite' as Command<S>['kind'],
   label: 'ring-edit',
   execute: () => ({ state: NEXT_STATE, result: EMPTY_COMMAND_RESULT }),
   undo: () => ({ state: NEXT_STATE, result: EMPTY_COMMAND_RESULT }),
@@ -778,7 +777,6 @@ describe('RingEditToolController — 重なりで止まっている間 (B97 / �
     result: {
       status: PROCESS_STATUS.ConflictsPending,
       conflicts: [],
-      unresolvedConflictIds: [],
       trialState: NEXT_STATE,
     },
     proposal: createEditProposal(TARGET_ID, ANCHOR, buildSnapshot({ vertices: [] })),

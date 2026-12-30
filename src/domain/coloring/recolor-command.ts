@@ -6,9 +6,7 @@
 import {
   type Command,
   type CommandOutcome,
-  COMPOSITE_COMMAND_KIND,
   createStateSwapCommand,
-  defineCommandKind,
 } from '../command/command';
 import { createCommandResult, mergeCommandResults, type CommandResult } from '../command/result';
 import type { ColorInfo } from '../attributes';
@@ -19,7 +17,6 @@ import { type AdjacencyGraph, neighborsOf } from './adjacency';
 import { canonicalColor, computeColorPlan, type PeriodNeighbor } from './auto-color';
 import { samePalette, type Palette } from './palette';
 
-export const RECOLOR_COMMAND_KIND = defineCommandKind('recolor');
 /** 内部の名前。画面の文は `ui/shell/command-result.ts` が決める。 */
 export const RECOLOR_COMMAND_LABEL = 'recolor';
 
@@ -99,7 +96,6 @@ function createColorChangeCommand<S>(
   const writeAfter = (state: S): CommandOutcome<S> => ({ state: writeAll(state, afterWrites), result });
   const writeBefore = (state: S): CommandOutcome<S> => ({ state: writeAll(state, beforeWrites), result });
   return {
-    kind: RECOLOR_COMMAND_KIND,
     label: RECOLOR_COMMAND_LABEL,
     execute: writeAfter,
     redo: writeAfter,
@@ -423,5 +419,5 @@ export function composeWithRecolor<S>(
   const forward = mergeCommandResults([
     structuralOutcome.result, painted.result, createCommandResult({ survived: followed }),
   ]);
-  return createStateSwapCommand(COMPOSITE_COMMAND_KIND, label ?? structural.label, baseline, painted.state, forward);
+  return createStateSwapCommand(label ?? structural.label, baseline, painted.state, forward);
 }

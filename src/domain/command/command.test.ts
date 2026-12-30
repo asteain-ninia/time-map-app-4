@@ -10,11 +10,8 @@ import {
 import {
   type Command,
   type CommandOutcome,
-  COMPOSITE_COMMAND_KIND,
   createCompositeCommand,
   createStateSwapCommand,
-  defineCommandKind,
-  isCompositeCommand,
 } from './command';
 
 // --- A minimal test domain state -------------------------------------------
@@ -29,10 +26,6 @@ interface TestState {
 function emptyState(): TestState {
   return { features: {} };
 }
-
-const ADD_FEATURE = defineCommandKind('test/add-feature');
-const RENAME_FEATURE = defineCommandKind('test/rename-feature');
-const DELETE_FEATURE = defineCommandKind('test/delete-feature');
 
 /**
  * A command that creates a feature with a *pre-generated* ID captured at
@@ -53,7 +46,6 @@ function addFeatureCommand(id: FeatureId, name: string): Command<TestState> {
     result: createCommandResult({ deleted: [id] }),
   });
   return {
-    kind: ADD_FEATURE,
     label: `Add ${name}`,
     execute: apply,
     undo: revert,
@@ -74,7 +66,6 @@ function renameFeatureCommand(
     result: createCommandResult({ survived: [id] }),
   });
   return {
-    kind: RENAME_FEATURE,
     label: `Rename to ${to}`,
     execute: setName(to),
     undo: setName(from),
@@ -84,7 +75,6 @@ function renameFeatureCommand(
 
 function deleteFeatureCommand(id: FeatureId, name: string): Command<TestState> {
   return {
-    kind: DELETE_FEATURE,
     label: `Delete ${name}`,
     execute: (state) => ({
       state: produce(state, (draft) => {
@@ -244,12 +234,6 @@ describe('composite command is one indivisible undo unit (受け入れ基準 3, 
     ]);
   }
 
-  it('has the composite kind and is detected as composite', () => {
-    const c = buildComposite();
-    expect(c.kind).toBe(COMPOSITE_COMMAND_KIND);
-    expect(isCompositeCommand(c)).toBe(true);
-  });
-
   it('one execute applies all sub-commands; one undo reverts all; one redo re-applies all', () => {
     const c = buildComposite();
     const start = emptyState();
@@ -313,7 +297,6 @@ describe('execute/undo/redo symmetric notification (受け入れ基準 5, 教訓
 });
 
 describe('createStateSwapCommand（状態を丸ごと入れ替える 1 手）', () => {
-  const SWAP = defineCommandKind('test/swap');
   const a = asFeatureId('a');
   const b = asFeatureId('b');
   const c = asFeatureId('c');
@@ -321,8 +304,7 @@ describe('createStateSwapCommand（状態を丸ごと入れ替える 1 手）', 
   it('確定・やり直しは確定後の状態、取り消しは確定の前の状態を返し、渡された状態は読まない', () => {
     const before = emptyState();
     const after: TestState = { features: { a: { name: 'A' } } };
-    const cmd = createStateSwapCommand<TestState>(SWAP, 'swap', before, after, createCommandResult({ created: [a] }));
-    expect(isCompositeCommand(cmd)).toBe(true);
+    const cmd = createStateSwapCommand<TestState>('swap', before, after, createCommandResult({ created: [a] }));
     expect(cmd.label).toBe('swap');
     const other: TestState = { features: { z: { name: 'Z' } } };
     expect(cmd.execute(other).state).toBe(after);
@@ -332,7 +314,7 @@ describe('createStateSwapCommand（状態を丸ごと入れ替える 1 手）', 
 
   it('取り消しの結果は生まれた・消えたを入れ替え、生き残りと通知の集合（順も）は確定と同じ', () => {
     const forward = createCommandResult({ created: [c], survived: [b], deleted: [a], touched: [c, b, a] });
-    const cmd = createStateSwapCommand<TestState>(SWAP, 'swap', emptyState(), emptyState(), forward);
+    const cmd = createStateSwapCommand<TestState>('swap', emptyState(), emptyState(), forward);
     const undone = cmd.undo(emptyState()).result;
     expect([...undone.created]).toEqual([a]);
     expect([...undone.deleted]).toEqual([c]);

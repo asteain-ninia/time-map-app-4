@@ -509,7 +509,6 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
       startProcess: (_proposal, onFinished) => onFinished({
         status: PROCESS_STATUS.ConflictsPending,
         conflicts: [],
-        unresolvedConflictIds: ['x'],
         trialState: projectWith(feature, vertices),
       }),
     });
@@ -531,7 +530,6 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
       startProcess: (_proposal, onFinished) => onFinished({
         status: PROCESS_STATUS.ConflictsPending,
         conflicts: [],
-        unresolvedConflictIds: ['x'],
         trialState: projectWith(feature, vertices),
       }),
     });
@@ -601,7 +599,7 @@ describe('runEditDelete — より新しい年の記録にも効いた削除の�
     const passed: unknown[] = [];
     const { ports } = makePorts(project, {
       startProcess: (_proposal, onFinished) =>
-        onFinished({ status: PROCESS_STATUS.ConflictsPending, conflicts: [], unresolvedConflictIds: ['x'], trialState: project }),
+        onFinished({ status: PROCESS_STATUS.ConflictsPending, conflicts: [], trialState: project }),
       openConflict: (_result, _proposal, _preference, _clearVertexOwner, carriedIn) => passed.push(carriedIn?.(project)),
     });
     runEditDelete(select(feature, 'lv-1'), ports);

@@ -18,7 +18,7 @@ import { coord, fid, line, vid, rid } from './fixtures';
 import { unwrapRingClosed } from '../geo/seam';
 import { timePointYear } from '../time/time-point';
 import { PROCESS_STATUS, type ConsistencyPorts, type EditProposal } from '../consistency/types';
-import { defineCommandKind, type Command } from '../command/command';
+import { type Command } from '../command/command';
 import { createCommandResult } from '../command/result';
 
 // --- a fake S (domain state) + recording ports -----------------------------
@@ -27,12 +27,10 @@ interface FakeState {
   readonly applied: number;
 }
 
-const KIND = defineCommandKind('test/u24');
-
 function fakeCommand(): Command<FakeState> {
   const result = createCommandResult({});
   const outcome = (state: FakeState) => ({ state, result });
-  return { kind: KIND, label: 'test', execute: outcome, undo: outcome, redo: outcome };
+  return { label: 'test', execute: outcome, undo: outcome, redo: outcome };
 }
 
 interface PortLog {

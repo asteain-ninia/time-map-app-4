@@ -8,11 +8,8 @@ export {
 export {
   type Command,
   type CommandOutcome,
-  defineCommandKind,
-  COMPOSITE_COMMAND_KIND,
   createCompositeCommand,
   createStateSwapCommand,
-  isCompositeCommand,
 } from './command';
 
 export {

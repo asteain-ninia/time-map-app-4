@@ -46,20 +46,6 @@ function pending<S>(conflicts: readonly Conflict[], trialState: S): ConflictsPen
   return {
     status: PROCESS_STATUS.ConflictsPending,
     conflicts,
-    unresolvedConflictIds: conflicts.map((c) => c.id),
-    trialState,
-  };
-}
-
-function pendingWithUnresolved<S>(
-  conflicts: readonly Conflict[],
-  unresolvedConflictIds: readonly string[],
-  trialState: S,
-): ConflictsPendingResult<S> {
-  return {
-    status: PROCESS_STATUS.ConflictsPending,
-    conflicts,
-    unresolvedConflictIds,
     trialState,
   };
 }
@@ -222,7 +208,7 @@ export function* startProcessSteps<S, Snapshot>(
 
 /**
  * 選ばれた解決を適用して、確定処理を続ける。すべての重なりに解決が選ばれていなければ、
- * 未解決のものを付けて `conflicts-pending` を返す。削って新しい重なりができたら繰り返し、上限を
+ * 削らずに `conflicts-pending` を返す。削って新しい重なりができたら繰り返し、上限を
  * 超えたら拒否する。
  */
 export function* applyResolutionSteps<S, Snapshot>(
@@ -244,14 +230,7 @@ export function* applyResolutionSteps<S, Snapshot>(
   // 解決を、対象の重なりの id で引けるようにする。
   const byConflict = indexResolutions(resolutions);
 
-  const unresolved = conflicts.filter((c) => !isResolvedBy(c, byConflict.get(c.id)));
-  if (unresolved.length > 0) {
-    return pendingWithUnresolved(
-      conflicts,
-      unresolved.map((c) => c.id),
-      trialState,
-    );
-  }
+  if (!conflicts.every((c) => isResolvedBy(c, byConflict.get(c.id)))) return pending(conflicts, trialState);
 
   let workState = trialState;
   const appliedResolutions: Resolution[] = [];
@@ -304,14 +283,9 @@ export function* applyResolutionSteps<S, Snapshot>(
     }
 
     // 残った重なりに解決が選ばれていれば、もう一度削る。無ければ、選んでもらう。
-    const stillUnresolved = residual.filter((c) => !isResolvedBy(c, byConflict.get(c.id)));
-    if (stillUnresolved.length > 0) {
+    if (!residual.every((c) => isResolvedBy(c, byConflict.get(c.id)))) {
       // 削った後の状態を渡す。重なりの図に、削る前の形を出さないため。
-      return pendingWithUnresolved(
-        residual,
-        stillUnresolved.map((c) => c.id),
-        workState,
-      );
+      return pending(residual, workState);
     }
     conflicts = residual;
   }

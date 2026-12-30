@@ -12,7 +12,6 @@ import {
   createHistory,
   execute as historyExecute,
   undo as historyUndo,
-  defineCommandKind,
   createCommandResult,
 } from '../../domain/command/index';
 import { asFeatureId, asVertexId } from '../../domain/ids';
@@ -31,7 +30,6 @@ function makeCommand(createdId: string): Command<D> {
   const result = createCommandResult({ created: [f(createdId)] });
   const outcome: CommandOutcome<D> = { state: { tag: createdId }, result };
   return {
-    kind: defineCommandKind('test'),
     label: 'test',
     execute: () => outcome,
     undo: () => ({ state: { tag: 'd0' }, result }),

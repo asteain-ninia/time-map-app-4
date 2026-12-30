@@ -103,7 +103,6 @@ const trialState = (trial: ReturnType<ReturnType<typeof useReparentTool<unknown>
 const CONFLICTS_PENDING: ProcessResult<unknown> = {
   status: PROCESS_STATUS.ConflictsPending,
   conflicts: [],
-  unresolvedConflictIds: [],
   trialState: {},
 };
 

@@ -1,7 +1,7 @@
 // 全部の年の削除を、根を丸ごと入れ替える 1 つの取り消し単位にする。
 
 import { pruneSelectionRenames } from '../domain/selection/selection-renames';
-import { createStateSwapCommand, defineCommandKind, type Command } from '../domain/command/index';
+import { createStateSwapCommand, type Command } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
 import type { DomainId, FeatureId } from '../domain/ids';
 import { deleteFeatureFromHistories } from '../domain/deletion/index';
@@ -9,8 +9,6 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 import { type DomainRoot, calendar } from './consistency-context';
 import { changedHistoryFeatureIds } from './consistency-command';
 import { rejectionOfThrow } from './rejection-of-throw';
-
-const DELETE_COMMIT_KIND = defineCommandKind('u44-delete-commit');
 
 /** 全年削除の確定結果に結びつける、利用者が指定した地物。連鎖で消えた地物は含めない。 */
 export type DeleteFeatureCommand = Command<DomainRoot> & { readonly allYearsDeleteTarget: FeatureId };
@@ -42,7 +40,7 @@ export function createDeleteFeatureCommandForRoot(
   // 取り消しは消えた地物を生まれた地物として言うので、選択の洗い直しが選び直せる。
   const forward: CommandResult = createCommandResult({ deleted, survived });
   return {
-    ...createStateSwapCommand(DELETE_COMMIT_KIND, UI_COMMAND_LABEL.Delete, root, finalState, forward),
+    ...createStateSwapCommand(UI_COMMAND_LABEL.Delete, root, finalState, forward),
     allYearsDeleteTarget: targetId,
   };
 }

@@ -14,7 +14,7 @@
 //        making the whole feature invisible — the single largest risk of welding).
 //   (W3) FR-32 PARTICIPATION — no ring cites the same VertexId twice.
 //   (W4) FR-106 — the resolved project is load-clean (`checkConsistency.ok`).
-//   (W5) FR-94 — ONE composite command whose undo restores the baseline exactly.
+//   (W5) FR-94 — ONE command whose undo restores the baseline exactly.
 //   (W6) NO T-JUNCTION (B198) — a trimmed corner that lies mid-edge on the priority is inserted into
 //        that edge with the SAME id, so the priority keeps its own four vertices and gains only
 //        vertices the trimmed feature also cites, and no trimmed vertex is left mid-edge.
@@ -45,7 +45,7 @@ import { vertexCoordKey } from '../domain/vertex-weld';
 import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
-import { isCompositeCommand, type Command } from '../domain/command/index';
+import { type Command } from '../domain/command/index';
 import { getCalendar } from '../domain/time/calendar';
 import { resolveAt } from '../domain/anchor-series';
 import { timePointYear } from '../domain/time/time-point';
@@ -217,7 +217,6 @@ describe('HB3-10 property — conflict-resolution weld invariants over overlappi
           expect(fullyCovered(adjust)).toBe(true);
           expect(root.histories.map((h) => String(h.featureId))).toEqual(['f-p']);
           expect(checkConsistency(root, gregorian).inconsistencies).toEqual([]);
-          expect(isCompositeCommand(command)).toBe(true);
           expect(command.undo(root).state).toEqual(baseline);
           return;
         }
@@ -265,9 +264,8 @@ describe('HB3-10 property — conflict-resolution weld invariants over overlappi
           }
         }
 
-        // (W4) FR-106: load-clean. (W5) FR-94: one composite, undo restores exactly.
+        // (W4) FR-106: load-clean. (W5) FR-94: one command, undo restores exactly.
         expect(checkConsistency(root, gregorian).inconsistencies).toEqual([]);
-        expect(isCompositeCommand(command)).toBe(true);
         expect(command.undo(root).state).toEqual(baseline);
       }),
       { numRuns: NUM_RUNS },

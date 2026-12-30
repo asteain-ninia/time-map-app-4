@@ -35,7 +35,7 @@ import { repairTargetLabel, type RepairNamer } from './repair-names';
 import { conflictShapesFor, initialRepairPriority, repairConflict, type SubtractRejection } from './repair-overlap-subtract';
 import { ConflictResolutionModal } from '../conflict/ConflictResolutionModal';
 import { PROCESS_STATUS, REJECTION_KIND } from '../../domain/consistency/index';
-import { createCommandResult, createStateSwapCommand, defineCommandKind } from '../../domain/command/index';
+import { createCommandResult, createStateSwapCommand } from '../../domain/command/index';
 import type { FeatureId } from '../../domain/ids';
 import { REPAIR_DIALOG_TEXT, REPAIR_STRINGS } from './strings';
 
@@ -110,7 +110,7 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
     }
     return <ConflictResolutionModal
       repair
-      pending={{ status: PROCESS_STATUS.ConflictsPending, conflicts, trialState: context.project, unresolvedConflictIds: conflicts.filter(c => !drafts.has(c.id)).map(c => c.id) }}
+      pending={{ status: PROCESS_STATUS.ConflictsPending, conflicts, trialState: context.project }}
       initialDrafts={drafts}
       showGuide={false}
       shapesFor={conflictShapesFor}
@@ -130,7 +130,7 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
         }
         selectedChoices.current = next;
         request.onFinished({ status: PROCESS_STATUS.Committed, state: tested.project,
-          command: createStateSwapCommand(defineCommandKind('repair-overlap-preview'), REPAIR_DIALOG_TEXT.subtract, context.project, tested.project, createCommandResult({})) });
+          command: createStateSwapCommand(REPAIR_DIALOG_TEXT.subtract, context.project, tested.project, createCommandResult({})) });
       }}
       onCommitted={() => { if (selectedChoices.current !== null) onResolve(selectedChoices.current); }}
     />;

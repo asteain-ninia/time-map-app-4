@@ -27,7 +27,7 @@ import {
 import { EDIT_TOOL, type DragSession } from '../../domain/editing';
 import { buildSnapshot, type FeatureSnapshot, type ReleaseOutcome } from '../../domain/editing';
 import { PROCESS_STATUS, type ConsistencyPorts, type ProcessResult } from '../../domain/consistency';
-import { defineCommandKind, createCommandResult, type Command } from '../../domain/command';
+import { createCommandResult, type Command } from '../../domain/command';
 import { timePointYear } from '../../domain/time/time-point';
 import { asFeatureId, asVertexId } from '../../domain/ids';
 import { createLineFeature } from '../../domain/feature';
@@ -44,12 +44,10 @@ interface FakeState {
   readonly applied: number;
 }
 
-const KIND = defineCommandKind('test/u40-u24');
-
 function fakeCommand(): Command<FakeState> {
   const result = createCommandResult({});
   const outcome = (state: FakeState) => ({ state, result });
-  return { kind: KIND, label: 'test', execute: outcome, undo: outcome, redo: outcome };
+  return { label: 'test', execute: outcome, undo: outcome, redo: outcome };
 }
 
 interface PortLog {
@@ -666,7 +664,7 @@ describe('startProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', (
       startProcessFor: (tool) => (proposal, onFinished) => {
         asked.push(`${tool}:${proposal.featureId}`);
         proposedYears.push(proposal.anchorTime.year);
-        onFinished({ status: PROCESS_STATUS.ConflictsPending, trialState: { applied: 1 }, conflicts: [], unresolvedConflictIds: [] });
+        onFinished({ status: PROCESS_STATUS.ConflictsPending, trialState: { applied: 1 }, conflicts: [] });
       },
       buildSnapshot: () => buildSnapshot({ feature: FEATURE, vertices: [] }),
       onReleased: (outcome, tool) => {
@@ -823,7 +821,7 @@ describe('押した時点で新しい番号を予約する（頂点不変化 塊
 // 結果を渡すのを同じ処理の中で行う（形が一瞬元へ戻って見えないようにする）。
 describe('startProcessFor: 計算の結果があとから届く', () => {
   const RESULT = {
-    status: PROCESS_STATUS.ConflictsPending, trialState: { applied: 1 }, conflicts: [], unresolvedConflictIds: [],
+    status: PROCESS_STATUS.ConflictsPending, trialState: { applied: 1 }, conflicts: [],
   } as const;
   function setup() {
     const log: string[] = [];

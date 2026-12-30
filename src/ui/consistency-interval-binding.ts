@@ -15,7 +15,6 @@ import {
 import {
   createCompositeCommand,
   createStateSwapCommand,
-  defineCommandKind,
   type Command,
 } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
@@ -106,8 +105,6 @@ import type { ProgressRequest } from './shell/process-progress';
 import { sameRecords } from './same-records';
 import { isVertexDivergence, vertexDivergencesIntroduced } from './vertex-divergence-gate';
 import { worldCirclingViolationsIntroduced } from './world-circling-gate';
-
-const INTERVAL_COMMIT_KIND = defineCommandKind('u44-interval-commit');
 
 /**
  * 開始か終了を、いまと同じ値にする編集か（終了は、下位領域も一緒に終わらせるかも同じとき）。
@@ -351,7 +348,7 @@ function intervalSwapCommand(
   const deleted = [...before].filter((id) => !after.has(id));
   const survived = touched.filter((id) => before.has(id) && after.has(id));
   const forward: CommandResult = createCommandResult({ survived, created, deleted });
-  return createStateSwapCommand(INTERVAL_COMMIT_KIND, label, root, finalState, forward);
+  return createStateSwapCommand(label, root, finalState, forward);
 }
 
 /**

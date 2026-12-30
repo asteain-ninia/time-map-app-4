@@ -74,7 +74,6 @@ type S = { tag: string };
 const STATE: S = { tag: 'committed-state' };
 
 const noopCommand: Command<S> = {
-  kind: 'composite' as Command<S>['kind'],
   label: 'add',
   execute: () => ({ state: STATE, result: EMPTY_COMMAND_RESULT }),
   undo: () => ({ state: STATE, result: EMPTY_COMMAND_RESULT }),

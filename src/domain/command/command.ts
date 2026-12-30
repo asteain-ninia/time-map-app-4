@@ -15,25 +15,12 @@ export interface CommandOutcome<S> {
  * 渡された状態を変えない。`redo` は、`execute` が最初に付けた id を使い、付け直さない。
  */
 export interface Command<S> {
-  readonly kind: CommandKind;
   /** 内部の名前。画面に出す日本語は UI 側の表が決める。 */
   readonly label: string;
   execute(state: S): CommandOutcome<S>;
   undo(state: S): CommandOutcome<S>;
   redo(state: S): CommandOutcome<S>;
 }
-
-/** コマンドの種類。{@link defineCommandKind} で作る。 */
-declare const CommandKindBrand: unique symbol;
-export type CommandKind = string & { readonly [CommandKindBrand]: 'CommandKind' };
-
-/** コマンドの種類を定義する。 */
-export function defineCommandKind(raw: string): CommandKind {
-  return raw as CommandKind;
-}
-
-/** 合成コマンド（単一の元に戻す単位）用の予約済み種別である。 */
-export const COMPOSITE_COMMAND_KIND = defineCommandKind('composite');
 
 /**
  * 複数のコマンドを、1 回で元に戻せる 1 つのコマンドにまとめる。元に戻すときは逆の順に戻す。結果は
@@ -44,7 +31,6 @@ export function createCompositeCommand<S>(
   subCommands: ReadonlyArray<Command<S>>,
 ): Command<S> {
   return {
-    kind: COMPOSITE_COMMAND_KIND,
     label,
     execute(state: S): CommandOutcome<S> {
       let current = state;
@@ -90,7 +76,6 @@ export function createCompositeCommand<S>(
  * 実行・元に戻す・やり直すで同じである。
  */
 export function createStateSwapCommand<S>(
-  kind: CommandKind,
   label: string,
   baseline: S,
   finalState: S,
@@ -102,17 +87,10 @@ export function createStateSwapCommand<S>(
     deleted: forward.created,
     touched: forward.touched,
   });
-  const swap: Command<S> = {
-    kind,
+  return {
     label,
     execute: () => ({ state: finalState, result: forward }),
     undo: () => ({ state: baseline, result: backward }),
     redo: () => ({ state: finalState, result: forward }),
   };
-  return createCompositeCommand(label, [swap]);
-}
-
-/** コマンドが合成コマンド（分割できない単一の元に戻す単位）であれば true を返す。 */
-export function isCompositeCommand<S>(command: Command<S>): boolean {
-  return command.kind === COMPOSITE_COMMAND_KIND;
 }

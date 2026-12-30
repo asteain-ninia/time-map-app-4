@@ -66,7 +66,7 @@ import { HIERARCHY_VIOLATION, validateHierarchy } from '../hierarchy/validate';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import { buildAffiliationProposal, buildAffiliationProposalForTargets, type AffiliationProposal, type ProposalResult } from '../affiliation/proposal';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
-import { EMPTY_COMMAND_RESULT, createStateSwapCommand, defineCommandKind, type Command } from '../command/index';
+import { EMPTY_COMMAND_RESULT, createStateSwapCommand, type Command } from '../command/index';
 import { AFFILIATION_REJECT, isLegalNewParent } from '../affiliation/candidates';
 import { createIdGeneratorState } from '../id-generator';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
@@ -382,8 +382,6 @@ export function pick<T>(arr: readonly T[], n: number): T | undefined {
   return arr[n % arr.length];
 }
 
-const AFFILIATION_SWAP_KIND = defineCommandKind('affiliation-swap');
-
 /**
  * 所属変更の確定処理を、アプリの確定（`ui/consistency-command.ts` の `makeCommand`）と同じ「状態を丸ごと入れ
  * 替える 1 手」のコマンド（`createStateSwapCommand`）で包む。確定・やり直しでは編集案の結果にし、取り消しでは
@@ -393,7 +391,7 @@ export function affiliationSwapCommand(
   baseline: readonly Feature[],
   proposal: AffiliationProposal,
 ): Command<readonly Feature[]> {
-  return createStateSwapCommand(AFFILIATION_SWAP_KIND, 'affiliation', baseline, committedFeatures(proposal), EMPTY_COMMAND_RESULT);
+  return createStateSwapCommand('affiliation', baseline, committedFeatures(proposal), EMPTY_COMMAND_RESULT);
 }
 
 /** Build + (if committed) apply ONE real affiliation command. undefined when the

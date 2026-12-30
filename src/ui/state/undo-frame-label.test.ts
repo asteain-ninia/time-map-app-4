@@ -11,7 +11,6 @@ import {
   type Command,
   createCommandResult,
   createHistory,
-  defineCommandKind,
   execute as historyExecute,
   undo as historyUndo,
 } from '../../domain/command/index';
@@ -31,7 +30,6 @@ import { project as projectOf } from '../fixtures-project';
 function command(label: string): Command<number> {
   const outcome = { state: 0, result: createCommandResult({}) };
   return {
-    kind: defineCommandKind('test'),
     label,
     execute: () => outcome,
     undo: () => outcome,

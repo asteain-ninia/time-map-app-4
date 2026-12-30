@@ -87,7 +87,7 @@ describe('解決の組は競合の2地物そのものでなければならない
     );
     expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (result.status !== PROCESS_STATUS.ConflictsPending) return;
-    expect(result.unresolvedConflictIds).toEqual([c.id]);
+    expect(result.conflicts).toEqual([c]);
   });
 
   it('削る側だけが競合の地物で、残す側が別の地物なら未解決のまま', () => {
@@ -97,7 +97,7 @@ describe('解決の組は競合の2地物そのものでなければならない
     );
     expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (result.status !== PROCESS_STATUS.ConflictsPending) return;
-    expect(result.unresolvedConflictIds).toEqual([c.id]);
+    expect(result.conflicts).toEqual([c]);
   });
 });
 

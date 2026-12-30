@@ -24,7 +24,7 @@ import { createShape, createTerritoryRing, withRingVertexIds, RING_KIND } from '
 import { createVertex } from '../domain/vertex';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
-import { createHistory, execute, undo, redo, createStateSwapCommand, defineCommandKind, createCommandResult, type Command } from '../domain/command/index';
+import { createHistory, execute, undo, redo, createStateSwapCommand, createCommandResult, type Command } from '../domain/command/index';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { checkVertexCoordinateInvariant } from '../domain/vertex-coordinate-invariant';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
@@ -121,7 +121,7 @@ describe('B463〜B465の原因と対照', () => {
     // 複数の元を持つ結果を組み立て、履歴・ストアの境界を通す。
     const afterA = applyEditProposal(before, snapProposal(before,'A',1000,'A1','B0'),cal);
     const after = applyEditProposal(afterA, snapProposal(afterA,'C',1000,'C0','B0'),cal);
-    const command = createStateSwapCommand(defineCommandKind('audit-many-to-one'), 'test',
+    const command = createStateSwapCommand('test',
       before, after, createCommandResult({survived:[f('A'),f('B'),f('C')]}));
     const registry = createRedoPreferenceRegistry<DomainRoot>();
     registry.remember(command, { vertexRenames: new Map([[v('A1'),v('B0')],[v('C0'),v('B0')]]) });
@@ -207,7 +207,7 @@ describe('B463〜B465の原因と対照', () => {
       feature:withLeafShape(old,createShape([withRingVertexIds(old.shape.rings[0]!,[v('A0'),v('new'),v('A3')])])),
       vertices:[createVertex(v('new'),{lon:4,lat:2})],
     }),cal);
-    const command = createStateSwapCommand(defineCommandKind('audit-ambiguous'), 'test', before,after,
+    const command = createStateSwapCommand('test', before,after,
       createCommandResult({survived:[f('A')],created:[v('new')]}));
     const history = execute(createHistory(before),command).history;
     for (const originals of [['A1','A2'],['A2','A1'],['none','unknown']]) {

@@ -42,7 +42,6 @@ const committed: CommittedResult<S> = {
 const pending: ConflictsPendingResult<S> = {
   status: PROCESS_STATUS.ConflictsPending,
   conflicts: [],
-  unresolvedConflictIds: [],
   trialState: STATE,
 };
 const rejected: RejectedResult = {

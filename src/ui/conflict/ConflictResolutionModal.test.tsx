@@ -63,7 +63,6 @@ function pendingOf(conflicts: Conflict[]): ConflictsPendingResult<unknown> {
   return {
     status: PROCESS_STATUS.ConflictsPending,
     conflicts,
-    unresolvedConflictIds: conflicts.map((c) => c.id),
     // The opaque trial state the modal threads to shapesFor (never inspected here).
     trialState: {},
   };
@@ -208,7 +207,6 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
       (): ProcessResult<unknown> => ({
         status: PROCESS_STATUS.ConflictsPending,
         conflicts: [conflict('c9', FA, FB)],
-        unresolvedConflictIds: ['c9'],
         trialState: {},
       }),
     );
@@ -315,7 +313,6 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
       (): ProcessResult<unknown> => ({
         status: PROCESS_STATUS.ConflictsPending,
         conflicts: [conflict('c2', FC, FD)],
-        unresolvedConflictIds: ['c2'],
         trialState: reconflictTrial,
       }),
     );
@@ -330,7 +327,6 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
         pending={{
           status: PROCESS_STATUS.ConflictsPending,
           conflicts: [conflict('c1', FA, FB)],
-          unresolvedConflictIds: ['c1'],
           trialState: openingTrial,
         }}
         applyResolutionsWithProgress={immediately(apply)}
@@ -360,7 +356,6 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
       (): ProcessResult<unknown> => ({
         status: PROCESS_STATUS.ConflictsPending,
         conflicts: [conflict('c1', FA, FB), conflict('c2', FC, FD)],
-        unresolvedConflictIds: ['c2'],
         trialState: {},
       }),
     );
@@ -380,8 +375,8 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
     const c3 = conflict('c3', FA, FD);
     // 1 回目（c1）→ 2 回目は c1 が残り c2 が増える → 3 回目は c3 だけ → 確定。
     const rounds: ProcessResult<unknown>[] = [
-      { status: PROCESS_STATUS.ConflictsPending, conflicts: [c1, c2], unresolvedConflictIds: ['c2'], trialState: {} },
-      { status: PROCESS_STATUS.ConflictsPending, conflicts: [c3], unresolvedConflictIds: ['c3'], trialState: {} },
+      { status: PROCESS_STATUS.ConflictsPending, conflicts: [c1, c2], trialState: {} },
+      { status: PROCESS_STATUS.ConflictsPending, conflicts: [c3], trialState: {} },
       { status: PROCESS_STATUS.Committed, state: {}, command: {} as never },
     ];
     const onCommitted = vi.fn();

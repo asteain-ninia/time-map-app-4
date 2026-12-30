@@ -1,7 +1,7 @@
 // 確定を取り消しの 1 回分にする。確定の前後の記録から、増えた・減った・変わった地物を数え、
 // 記録を丸ごと入れ替えるコマンドを作る。
 
-import { createStateSwapCommand, defineCommandKind, type Command } from '../domain/command/index';
+import { createStateSwapCommand, type Command } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
 import type { DomainId, FeatureId } from '../domain/ids';
 import type { AnchorEntry } from '../domain/anchor-series';
@@ -12,8 +12,6 @@ import { coordinatesEqual } from '../domain/coordinate';
 import type { TimeValue } from '../domain/time/time-point';
 import { featuresEqual } from '../domain/persistence/serialize';
 import { type DomainRoot, calendar } from './consistency-context';
-
-const LIVE_COMMIT_KIND = defineCommandKind('u44-live-commit');
 
 /** 操作名を決めて、`makeCommand` を作る。 */
 export function labelledMakeCommand(
@@ -137,5 +135,5 @@ function makeCommand(
     deleted,
     touched: touchedSet,
   });
-  return createStateSwapCommand(LIVE_COMMIT_KIND, label, baseline, finalState, forward);
+  return createStateSwapCommand(label, baseline, finalState, forward);
 }
