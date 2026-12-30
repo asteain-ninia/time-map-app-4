@@ -10,8 +10,8 @@ import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { quantizeCoordinate } from '../geometry/quantize';
-import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
+import { isOnQuantizeGrid } from '../geometry/quantize';
+import { asFeatureId, asRingId, asVertexId, type RingId } from '../ids';
 import { timePointYear } from '../time/time-point';
 import { assembleAddProposal, type AddIdPorts } from '../add/proposal';
 import { ADD_TOOL_KIND, PARENT_UNSET, placeVertex, startSession } from '../add/session';
@@ -21,11 +21,6 @@ import { RING_ADD_MODE } from '../ring-edit/auto-mode';
 import { RING_COMMAND_STATUS, addRing } from '../ring-edit/commands';
 import { idPorts, squareLeaf } from '../ring-edit/fixtures';
 import { EDIT_TOOL, beginDrag, updateDrag } from './drag-session';
-
-function onGrid(c: WorldCoordinate): boolean {
-  const q = quantizeCoordinate(c);
-  return q.lon === c.lon && q.lat === c.lat;
-}
 
 // 探索の E2E が面の道具で描いた角（画面→世界の換算のまま）。
 const CLICKS: readonly WorldCoordinate[] = [
@@ -41,10 +36,10 @@ function addIds(): { ids: AddIdPorts; nextRingId: () => RingId } {
   let r = 0;
   return {
     ids: {
-      nextFeatureId: () => asFeatureId(`f${String(++f)}`) as FeatureId,
-      nextVertexId: () => asVertexId(`v${String(++v)}`) as VertexId,
+      nextFeatureId: () => asFeatureId(`f${String(++f)}`),
+      nextVertexId: () => asVertexId(`v${String(++v)}`),
     },
-    nextRingId: () => asRingId(`r${String(++r)}`) as RingId,
+    nextRingId: () => asRingId(`r${String(++r)}`),
   };
 }
 
@@ -54,7 +49,7 @@ describe('面・線・点の道具（B148）', () => {
     for (const c of CLICKS) {
       s = placeVertex(s, resolveSnap({ raw: c, gridSnap: false, gridSpacing: 10, proximity: null }).coordinate);
     }
-    for (const v of s.vertices) expect(onGrid(v.coordinate), JSON.stringify(v.coordinate)).toBe(true);
+    for (const v of s.vertices) expect(isOnQuantizeGrid(v.coordinate), JSON.stringify(v.coordinate)).toBe(true);
   });
 
   it('格子に寄せた点も目盛りに揃う（0.1 刻みの格子は 0.30000000000000004 を作る）', () => {
@@ -95,7 +90,7 @@ describe('面・線・点の道具（B148）', () => {
     });
     const own = proposal.snapshot.vertices.filter((v) => v.id !== asVertexId('legacy'));
     expect(own).toHaveLength(3);
-    for (const v of own) expect(onGrid(v.coordinate), String(v.id)).toBe(true);
+    for (const v of own) expect(isOnQuantizeGrid(v.coordinate), String(v.id)).toBe(true);
     const shared = proposal.snapshot.vertices.find((v) => v.id === asVertexId('legacy'))!;
     expect(shared.coordinate).toBe(CLICKS[3]);
   });

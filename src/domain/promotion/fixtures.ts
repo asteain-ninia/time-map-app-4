@@ -45,6 +45,20 @@ export function outerRingLeaf(
   };
 }
 
+/** 輪ごとに 1 つの外周を持つ、最上位の末端（離れた土地）。経度は畳んで保存する。 */
+export function leafOfOuterRings(id: string, rings: readonly GeoRing[]): BuiltLeaf {
+  const outers = rings.map((ring, r) => outerRingLeaf(`${id}-${String(r)}`, ring));
+  return {
+    vertices: outers.flatMap((o) => o.vertices),
+    feature: createLeafFeature(
+      asFeatureId(id),
+      createBasicAttributes(id, 0, 0),
+      COLOR,
+      createShape(outers.flatMap((o) => o.feature.shape.rings)),
+    ),
+  };
+}
+
 /** 西・南・東・北の端を渡した矩形の輪（経度は畳まない）。 */
 export function box(w: number, s: number, e: number, n: number): GeoRing {
   return [createCoordinate(w, s), createCoordinate(e, s), createCoordinate(e, n), createCoordinate(w, n)];

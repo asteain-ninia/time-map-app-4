@@ -21,6 +21,7 @@ import {
   type RingVertexShare,
 } from './draft';
 import { coord, fid, idPorts, leaf, rid, store, vid } from './fixtures';
+import { addDraftedRing } from './live-check';
 
 type Point = readonly [number, number];
 const { North, South } = POLE_SIDE;
@@ -52,11 +53,8 @@ function draw({ rings, vertices }: Face, points: readonly Point[], shares: reado
   }, startDraft(fid('L')));
 }
 
-function confirm({ rings, vertices }: Face, draft: RingAddDraft) {
-  const circling = readRingCircling(draft);
-  const { vertices: points, shares } = circling ?? draft;
-  return addRing(leaf('L', rings), draft.mode!, points, vertices, idPorts('n'), shares, circling?.ring.poleSide);
-}
+const confirm = ({ rings, vertices }: Face, draft: RingAddDraft) =>
+  addDraftedRing(leaf('L', rings), draft, vertices, idPorts('n'));
 
 /** 世界の全部の国。`seas` は普通の穴の頂点。 */
 const whole = (...seas: readonly (readonly Point[])[]): Face => ({

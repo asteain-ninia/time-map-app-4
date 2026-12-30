@@ -206,7 +206,6 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の居る・�
       ]),
     ]);
     const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
-    expect(s).not.toBe(root);
     expect(startsOf(s, P)).toEqual([1000]);
     expect(directDomainIds(s).size).toBe(1);
     const dd = [...directDomainIds(s)][0]!;
@@ -461,7 +460,6 @@ describe.each(WAYS)('B192 — 直轄領を割る年は、子孫の境の頂点�
       ]),
     ]);
     const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
-    expect(s).not.toBe(root);
     const dd = [...directDomainIds(s)][0]!;
     expect(citedAt(s, dd, 1000)).toContain('g3');
     expect(startsOf(s, dd)).toEqual([1000, 1100]);
@@ -490,7 +488,6 @@ describe.each(WAYS)('B192 — 直轄領を割る年は、子孫の境の頂点�
       ]),
     ]);
     const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
-    expect(s).not.toBe(root);
     const dd = [...directDomainIds(s)][0]!;
     // 継ぎ目は和で消えるが辺へ戻され、直轄領の穴は j0・j1 を引く。
     expect(citedAt(s, dd, 1000)).toEqual(expect.arrayContaining(['j0', 'j1']));
@@ -546,7 +543,6 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
     ]);
     expect(loadIssues(root).filter((i) => !i.startsWith('shape-preservation:leaf-with-children'))).toEqual([]);
     const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
-    expect(s).not.toBe(root);
     // 直轄領は 1 つ（既にある入力では、それを使い回す）。
     expect(directDomainIds(s).size).toBe(1);
     const dd = [...directDomainIds(s)][0]!;

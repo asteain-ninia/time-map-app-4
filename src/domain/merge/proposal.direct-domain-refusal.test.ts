@@ -17,6 +17,7 @@ import { createShape, createTerritoryRing } from '../ring';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { PROPERTY_DECISION } from './decision';
+import { makeIdPorts } from './fixtures';
 import { MSG_MERGE_OPERATION_NAME } from './messages';
 import { buildMergeProposal, MERGE_STATUS } from './proposal';
 
@@ -77,18 +78,13 @@ function reparent(parent: Face) {
 }
 
 function merge(parent: Face, decision: ParentDecision = parentExisting(parent.feature.id)) {
-  let n = 0;
   return buildMergeProposal({
     features: [a.feature, b.feature, parent.feature],
     vertices: createVertexStore([...a.vertices, ...b.vertices, ...parent.vertices]),
     targetIds: [a.feature.id, b.feature.id],
     parentDecision: decision,
     propertyDecision: { kind: PROPERTY_DECISION.Inherit, sourceId: a.feature.id },
-    ids: {
-      nextFeatureId: () => asFeatureId(`f${String((n += 1))}`),
-      nextVertexId: () => asVertexId(`v${String((n += 1))}`),
-      nextRingId: () => asRingId(`r${String((n += 1))}`),
-    },
+    ids: makeIdPorts(),
   });
 }
 

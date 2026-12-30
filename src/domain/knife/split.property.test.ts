@@ -1,13 +1,13 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { createLeafFeature, type LeafFeature } from '../feature';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { isAlternationValid } from '../ring';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
+import { ATTRS, COLOR, freshIdPorts, squareLeaf } from './fixtures';
 import { createClosedKnifeLine, createOpenKnifeLine } from './knife-line';
 import {
   SPLIT_CHECK_STATUS,
@@ -20,33 +20,9 @@ import {
   createInheritanceChoiceAt,
 } from './proposal';
 
-const ATTRS = createBasicAttributes('p', 0, 100);
-const COLOR = createColorInfo(true, '#fff', '#0f0', '#000');
-
 let n = 0;
 const freshVid = () => asVertexId(`pv-${n++}`);
 const freshRid = () => asRingId(`pr-${n++}`);
-const ids = () => ({
-  nextFeatureId: () => asFeatureId(`pnf-${n++}`),
-  nextVertexId: () => asVertexId(`pnv-${n++}`),
-  nextRingId: () => asRingId(`pnr-${n++}`),
-});
-
-/** A rectangle [x0,x1]×[y0,y1] leaf feature + its store. */
-function rectLeaf(x0: number, x1: number, y0: number, y1: number) {
-  const coords = [
-    createCoordinate(x0, y0),
-    createCoordinate(x1, y0),
-    createCoordinate(x1, y1),
-    createCoordinate(x0, y1),
-  ];
-  const vids = coords.map((_, i) => asVertexId(`pv-${i}`));
-  const vertices = coords.map((coord, i) => createVertex(vids[i]!, coord));
-  const ring = createTerritoryRing(asRingId('pr-0'), vids);
-  const feature = createLeafFeature(asFeatureId('pf'), ATTRS, COLOR, createShape([ring]));
-  return { feature, store: createVertexStore(vertices) };
-}
-
 // ---------------------------------------------------------------------------
 // A configurable末端地物 generator WITH holes / enclaves / nesting (受け入れ基準9).
 //
@@ -180,7 +156,6 @@ describe('split invariants (fast-check; 受け入れ基準9)', () => {
         fc.boolean(),
         fc.boolean(),
         (w, h, leftHole, enclave, rightHole) => {
-          n += 1; // keep minted ids unique across runs.
           const params: HoleyParams = {
             w,
             h,
@@ -219,7 +194,7 @@ describe('split invariants (fast-check; 受け入れ基準9)', () => {
             result: { pieces: [res.pieces[0]!, res.pieces[1]!], edgeCuts: [] },
             choice: createInheritanceChoiceAt(0),
             nonInherited: { attributes: ATTRS, color: COLOR },
-            ids: ids(),
+            ids: freshIdPorts(),
           });
           expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
           expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
@@ -232,7 +207,6 @@ describe('split invariants (fast-check; 受け入れ基準9)', () => {
   it('a closed cut inside a holey leaf splits into inside/outside with valid rings', () => {
     fc.assert(
       fc.property(dim, dim, fc.boolean(), (w, h, rightHole) => {
-        n += 1;
         const params: HoleyParams = {
           w,
           h,
@@ -270,7 +244,7 @@ describe('split invariants (fast-check; 受け入れ基準9)', () => {
           result: { pieces: [res.pieces[0]!, res.pieces[1]!], edgeCuts: [] },
           choice: createInheritanceChoiceAt(1),
           nonInherited: { attributes: ATTRS, color: COLOR },
-          ids: ids(),
+          ids: freshIdPorts(),
         });
         expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
         expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
@@ -282,7 +256,12 @@ describe('split invariants (fast-check; 受け入れ基準9)', () => {
   it('a rejected split (no pierce) leaves no partial state — check is pure (FR-94 / 受け入れ基準9d)', () => {
     fc.assert(
       fc.property(fc.double({ min: 5, max: 40, noNaN: true }), (w) => {
-        const { feature, store } = rectLeaf(0, w, 0, w);
+        const { feature, store } = squareLeaf('pf', [
+          createCoordinate(0, 0),
+          createCoordinate(w, 0),
+          createCoordinate(w, w),
+          createCoordinate(0, w),
+        ]);
         const before = JSON.stringify(feature);
         // A line entirely below: no crossing → rejected.
         const line = createOpenKnifeLine([

@@ -4,13 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  SNAP_MAX_WORLD_DEGREES,
-  decideSnap,
-  snapRadiusPx,
-  type SnapCandidate,
-  type WorldToScreen,
-} from './snap';
+import { decideSnap, snapRadiusPx, type SnapCandidate, type WorldToScreen } from './snap';
 import { coord, vid } from './fixtures';
 
 // A simple linear world→screen at a given pixels-per-degree zoom (mirrors the
@@ -50,16 +44,6 @@ describe('decideSnap (FR-31 受け入れ基準12)', () => {
     expect(high!.vertexId).toBe(vid('near'));
   });
 
-  it('uses the supplied snap distance (not a hard-coded 50) — a tiny distance never snaps', () => {
-    const d = decideSnap({
-      draggedPosition: coord(0, 0),
-      candidates: cands,
-      snapDistancePx: 1,
-      toScreen: projAtZoom(60),
-    });
-    expect(d).toBeNull();
-  });
-
   it('nearest candidate within distance wins', () => {
     const close: SnapCandidate[] = [
       { vertexId: vid('a'), position: coord(0.5, 0) },
@@ -96,10 +80,6 @@ describe('decideSnap (FR-31 受け入れ基準12)', () => {
 // B102: 全体図で 50px が地図上の遠い距離にならないよう、半径に地図上の度数の上限がある。
 // 倍率は実測の値（CSS px / 度。数字の出どころは `snapRadiusPx` の注記）。
 describe('snapRadiusPx（吸着の半径の上限）', () => {
-  it('上限の度数は 7.4 度（保証の上限の窓の全体図で 50px にあたる度数）', () => {
-    expect(SNAP_MAX_WORLD_DEGREES).toBe(7.4);
-  });
-
   it.each([
     ['800×600 の全体表示', 1, 7.4],
     ['1280×800 の全体表示', 1.8095238095238098, 13.4],

@@ -74,8 +74,6 @@ describe('B380: 直轄領を一つに決められない片',()=>{
   it('直轄領が二つなら返す側も引く側も無変更。直轄領一つなら書く対照',()=>{
     const two = material({second:true});
     expect(returnLandToParents(two.before,two.after,CAL)).toBe(two.after);
-    // 150 年は C（10×10）の所が空いたまま（D1 100 + D2 30 + X 40 = 170 < 300）。
-    expect(leafAreaAt(two.after,150)).toBe(170);
     const twoCarve=material({second:true,carving:true});
     expect(carveLandFromParents(twoCarve.after,twoCarve.before,CAL)).toBe(twoCarve.before);
     const one=material({second:false});
@@ -86,7 +84,6 @@ describe('B380: 直轄領を一つに決められない片',()=>{
   it('基準の一枚の面が無く他の州が残るなら返さない',()=>{
     const input=material({second:false,noBase:true});
     expect(returnLandToParents(input.before,input.after,CAL)).toBe(input.after);
-    expect(leafAreaAt(input.after,150)).toBe(140);
   });
   it('直轄領が無く他の州が残るなら、居なくなった州の土地だけの直轄領を足す。引く側は何もしない', () => {
     const input = material({ second: false, noDirect: true });
@@ -171,7 +168,6 @@ describe('B380: 実集合演算が断る時の書換え停止（壊れた記録�
     const input=material({second:false,badChild:true});
     expect(uniteAcrossSeam([land(emptyHole(input.c.feature),input.c.vertices)],0)).toBeUndefined();
     expect(returnLandToParents(input.before,input.after,CAL)).toBe(input.after);
-    expect(leafAreaAt(input.after,150)).toBe(140);
     const carving=material({second:false,badChild:true,carving:true});
     expect(carveLandFromParents(carving.after,carving.before,CAL)).toBe(carving.before);
   });

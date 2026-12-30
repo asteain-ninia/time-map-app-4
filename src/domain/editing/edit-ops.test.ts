@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { aggregate } from '../deletion/fixtures';
 import {
   addVertexToLine,
   addVertexToLeafRing,
@@ -13,7 +14,7 @@ import {
   deleteVertex,
 } from './edit-ops';
 import { fid, hole, leaf, line, point, rid, territory, vid } from './fixtures';
-import { FEATURE_KIND, type LeafFeature, type LineFeature } from '../feature';
+import { type LeafFeature, type LineFeature } from '../feature';
 import { RING_KIND } from '../ring';
 
 // --- 受け入れ基準4: line edit + 2点未満削除 --------------------------------
@@ -135,7 +136,6 @@ describe('deleteVertex dispatch', () => {
   });
 
   it('aggregate features have no vertex edit (FR-35)', () => {
-    // Using FEATURE_KIND import to assert dispatch covers the union exhaustively at runtime.
-    expect(FEATURE_KIND.Aggregate).toBe('aggregate');
+    expect(deleteVertex({ feature: aggregate('A'), vertexId: vid('a'), ringId: rid('r0') })).toBeUndefined();
   });
 });

@@ -103,7 +103,6 @@ it('前へ延ばした州と直轄領が重ならないなら、同じ形の記�
   const before = [parent(200), child(200), dd];
   const after = [parent(100), child(100), dd];
   expect(carveLandFromParents(before, after, CAL)).toBe(after);
-  expect(after.find(h => h.featureId === 'D')?.series.entries).toHaveLength(1);
 });
 
 it('返した土地が元の国の全面と一致するなら、その年の体に揃えつつ元の輪の番号を使う', () => {

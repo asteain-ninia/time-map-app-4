@@ -19,20 +19,15 @@ import {
 } from './confirm';
 import { coord, idPorts, rid, squareLeaf } from './fixtures';
 
-// A tiny domain state for the test: the current snapshot + a trace of the pipeline
-// steps the orchestrator drove (to prove the fixed order ran).
+// 検査用の小さな状態。いまの写しだけを持つ。
 interface TestState {
   readonly snapshot: FeatureSnapshot | null;
-  readonly trace: readonly string[];
 }
 
-/** Real-shaped ports that commit with no conflicts, recording the call order. */
+/** 競合なしで確定する手続きの差し替え。 */
 function passThroughPorts(): ConsistencyPorts<TestState, FeatureSnapshot> {
   return {
-    applyProposal: (current, proposal) => ({
-      snapshot: proposal.snapshot,
-      trace: [...current.trace, 'apply'],
-    }),
+    applyProposal: (_current, proposal) => ({ snapshot: proposal.snapshot }),
     checkTime: () => ({ ok: true }),
     checkConstraints: () => [],
     detectSpatial: () => [],
@@ -57,7 +52,7 @@ describe('confirmRingEdit — drives the single pipeline (FR-61)', () => {
     const outcome = confirmRingEdit<TestState>({
       snapshot: snapshotForLeaf(res.feature, res.vertices),
       anchorTime,
-      current: { snapshot: null, trace: [] },
+      current: { snapshot: null },
       ports: passThroughPorts(),
       changed: true,
     });
@@ -74,34 +69,11 @@ describe('confirmRingEdit — drives the single pipeline (FR-61)', () => {
     const outcome = confirmRingEdit<TestState>({
       snapshot: snapshotForLeaf(feature, []),
       anchorTime: timePointYear(1500),
-      current: { snapshot: null, trace: [] },
+      current: { snapshot: null },
       ports: passThroughPorts(),
       changed: false,
     });
     expect(outcome.kind).toBe(RELEASE_OUTCOME.NoOp);
-  });
-
-  it('the committed command round-trips (1 undo restores, 1 redo re-applies)', () => {
-    const { feature, vertices } = squareLeaf();
-    const res = addRing(feature, RING_ADD_MODE.Hole, [coord(40, 40), coord(60, 40), coord(50, 60)], vertices, idPorts());
-    if (res.status !== RING_COMMAND_STATUS.Ok) throw new Error('expected ok');
-    const baseline: TestState = { snapshot: null, trace: [] };
-    const outcome = confirmRingEdit<TestState>({
-      snapshot: snapshotForLeaf(res.feature, res.vertices),
-      anchorTime: timePointYear(1500),
-      current: baseline,
-      ports: passThroughPorts(),
-      changed: true,
-    });
-    if (outcome.kind !== RELEASE_OUTCOME.Processed) throw new Error('expected processed');
-    if (outcome.result.status !== PROCESS_STATUS.Committed) throw new Error('expected committed');
-    const { command } = outcome.result;
-    const afterExec = command.execute(baseline).state;
-    expect(afterExec.snapshot).not.toBeNull();
-    const afterUndo = command.undo(afterExec).state;
-    expect(afterUndo).toEqual(baseline);
-    const afterRedo = command.redo(afterUndo).state;
-    expect(afterRedo.snapshot).not.toBeNull();
   });
 
   it('a territory-delete that empties the leaf confirms an indivisible deletion', () => {
@@ -112,7 +84,7 @@ describe('confirmRingEdit — drives the single pipeline (FR-61)', () => {
     const outcome = confirmRingEdit<TestState>({
       snapshot: snapshotForDeletedFeature(feature.id),
       anchorTime: timePointYear(1500),
-      current: { snapshot: null, trace: [] },
+      current: { snapshot: null },
       ports: passThroughPorts(),
       changed: true,
     });

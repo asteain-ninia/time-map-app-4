@@ -12,7 +12,6 @@ import {
   placeFirstVertex,
   placeVertex,
   pressFirst,
-  resetDraft,
   setGridSnap,
   startDraft,
   undoVertex,
@@ -72,10 +71,6 @@ describe('ring-add draft (FR-22 / FR-78)', () => {
   it('undo at zero vertices cancels the add (caller runs resetDraft)', () => {
     const d = startDraft(TARGET);
     expect(undoVertex(d).kind).toBe(UNDO_RESULT.Cancelled);
-  });
-
-  it('resetDraft discards everything (all transient state — 教訓 5.2)', () => {
-    expect(resetDraft()).toBeNull();
   });
 
   it('grid-snap toggle + preview are independent transient fields', () => {

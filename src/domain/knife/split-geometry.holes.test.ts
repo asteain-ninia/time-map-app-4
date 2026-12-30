@@ -7,25 +7,15 @@
 // できた各片から穴を差し引く。ここでは結果の形（片の数・面積・多角形の数）と所属先（どの点が
 // どの片に入るか）を見る。面積の保存だけでは、余計に切っても通ってしまう（開発ガイド §5.90）。
 //
-// 延長で切る経路が残る形（飛び地のある面・線の端が穴の中にある線）は、延ばした先で切ったとき
-// `cutsBeyondLine` を立てる（画面が確定の前にそれを言う）。
+// 線の端が穴の中にあるときは延長で切り、延ばした先で切ったことを `cutsBeyondLine` で返す
+// （画面が確定の前にそれを言う）。飛び地のある面では、延ばした先の島を割らない。
 
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { createLeafFeature } from '../feature';
-import {
-  intersection,
-  isOk,
-  pointInPolygon,
-  POINT_LOCATION,
-  type GeoMultiPolygon,
-} from '../geometry/index';
-import { asFeatureId, asRingId, asVertexId, type RingId, type VertexId } from '../ids';
-import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
+import { intersection, isOk, type GeoMultiPolygon } from '../geometry/index';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
-import { ATTRS, COLOR, squareLeaf } from './fixtures';
+import { country, pieceAt, planarArea, squareLeaf, type Outline, type Point } from './fixtures';
 import { createOpenKnifeLine } from './knife-line';
 import {
   SPLIT_CHECK_STATUS,
@@ -38,48 +28,17 @@ import {
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
 
 /** 多角形（環の配列。最初が外周、残りは穴）を 1 つ以上持つ末端地物を作る。 */
-function multiLeaf(id: string, polys: readonly (readonly (readonly WorldCoordinate[])[])[]) {
-  const vertices: Vertex[] = [];
-  const rings: Ring[] = [];
-  let n = 0;
-  polys.forEach((poly, pi) => {
-    let territoryId: RingId | undefined;
-    poly.forEach((coords, ri) => {
-      const ids: VertexId[] = coords.map((co) => {
-        const vid = asVertexId(`${id}-v${n++}`);
-        vertices.push(createVertex(vid, co));
-        return vid;
-      });
-      if (ri === 0) {
-        const t = createTerritoryRing(asRingId(`${id}-p${pi}`), ids);
-        territoryId = t.id;
-        rings.push(t);
-      } else {
-        rings.push(createHoleRing(asRingId(`${id}-p${pi}h${ri}`), ids, territoryId!));
-      }
-    });
-  });
-  return {
-    feature: createLeafFeature(asFeatureId(id), ATTRS, COLOR, createShape(rings)),
-    store: createVertexStore(vertices),
-  };
-}
-
-/** 平面の面積（穴を引く）。 */
-function planarArea(mp: GeoMultiPolygon): number {
-  let total = 0;
-  for (const poly of mp) {
-    poly.forEach((ring, ri) => {
-      let acc = 0;
-      for (let i = 0; i < ring.length; i += 1) {
-        const p = ring[i]!;
-        const q = ring[(i + 1) % ring.length]!;
-        acc += p.lon * q.lat - q.lon * p.lat;
-      }
-      total += (ri === 0 ? 1 : -1) * Math.abs(acc / 2);
+function multiLeaf(polys: readonly (readonly (readonly WorldCoordinate[])[])[]) {
+  const rings: Outline[] = [];
+  for (const poly of polys) {
+    const outer = rings.length;
+    poly.forEach((ring, i) => {
+      const points = ring.map(({ lon, lat }): Point => [lon, lat]);
+      rings.push(i === 0 ? { points } : { points, holeOf: outer });
     });
   }
-  return total;
+  const { feature, vertices } = country(...rings);
+  return { feature, store: vertices };
 }
 
 function piecesOf(res: SplitCheckResult): GeoMultiPolygon[] {
@@ -87,11 +46,6 @@ function piecesOf(res: SplitCheckResult): GeoMultiPolygon[] {
     throw new Error(`断られた: ${res.reason}`);
   }
   return (res.pieces).map((s) => s.area);
-}
-
-/** 点がどの片の内側に入るか（どれにも入らなければ -1）。 */
-function pieceAt(pieces: readonly GeoMultiPolygon[], p: WorldCoordinate): number {
-  return pieces.findIndex((mp) => mp.some((poly) => pointInPolygon(p, poly) === POINT_LOCATION.Inside));
 }
 
 /** 片どうしが重ならない（どの 2 片の共通部分も面積を持たない）。表示から独立に U06 で測る。 */
@@ -115,7 +69,7 @@ function hasNode(mp: GeoMultiPolygon, p: WorldCoordinate): boolean {
 const U_OUTER = [c(0, 0), c(30, 0), c(30, 30), c(20, 30), c(20, 10), c(10, 10), c(10, 30), c(0, 30)];
 const U_HOLE = [c(13, 2), c(17, 2), c(17, 5), c(13, 5)];
 const U_AREA = 688;
-const uWithHole = () => multiLeaf('uh', [[U_OUTER, U_HOLE]]);
+const uWithHole = () => multiLeaf([[U_OUTER, U_HOLE]]);
 
 describe('B69 — 穴のある面でも、線は引いた所だけを切る', () => {
   it('左腕だけを横切る短い線は、右腕を切らない（結果の形と所属先）', () => {
@@ -192,10 +146,10 @@ describe('B69 — 穴のある面でも、線は引いた所だけを切る', ()
   });
 });
 
-describe('B69 の残り — 延長で切る経路を通る形は、延ばした先で切ったことを返す', () => {
+describe('B69 の残り — 線の端が穴の中にある線は、延ばした先で切ったことを返す', () => {
   // 本土 [0,10]² と、同じ緯度にある島 [20,25]×[4,6]（飛び地）。
   const exclave = () =>
-    multiLeaf('ex', [
+    multiLeaf([
       [[c(0, 0), c(10, 0), c(10, 10), c(0, 10)]],
       [[c(20, 4), c(25, 4), c(25, 6), c(20, 6)]],
     ]);
@@ -214,7 +168,7 @@ describe('B69 の残り — 延長で切る経路を通る形は、延ばした�
 
   it('線の端が穴の中にある線は、延長で穴の向こう側まで切るので立つ', () => {
     // 正方形 [0,10]² に穴 [3,7]²。穴の中 (5,5) から左へ抜ける線。
-    const { feature, store } = multiLeaf('wh', [
+    const { feature, store } = multiLeaf([
       [
         [c(0, 0), c(10, 0), c(10, 10), c(0, 10)],
         [c(3, 3), c(7, 3), c(7, 7), c(3, 7)],

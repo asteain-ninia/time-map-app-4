@@ -13,7 +13,7 @@
 //
 // 生成から外す形（どれも `fc.pre`。理由は各所の注釈）:
 //   - 先に足した側で吸着の確定そのものが断られる形（N が掴んだ頂点と吸着先を両方引く。FR-32）。
-//   - 吸着の持ち込みが後ろの錨の潰れで止まる形（後ろの錨の同じ線が、掴んだ頂点と吸着先を両方引く。確定の側の不具合）。
+//   - 吸着の持ち込みが後ろの錨の潰れで止まる形（後ろの錨の同じ線が、掴んだ頂点と吸着先を両方引く。FR-32）。
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -187,9 +187,8 @@ function replaySteps(root: DomainProject, steps: readonly Step[]): DomainProject
 /**
  * どれかの吸着（吸着したことの記録）について、その年より後ろの錨で、同じ線が掴んだ頂点と吸着先を両方引いているか。
  *
- * 吸着の確定は、付け替えを後ろの錨へ持ち込むとき、その錨の同じ並びが吸着先も引いていると id の付け替えを止める
- * （FR-32）。ところが掴んだ頂点の座標は先に吸着先へ動かしてあるので、止まった錨には同じ座標の別の頂点が 2 つ並ぶ
- * （長さ 0 の辺）。後追いではなく確定の側の、基準 555edad4 からある不具合で、`docs/現状.md` に残す。
+ * 吸着の確定は、付け替えを後ろの歴史の錨へ持ち込むとき、その歴史の錨の同じ並びが吸着先も引いていると
+ * 引き継ぎを止める（FR-32）。その系列では、止まった歴史の錨から先は、掴んだ頂点の番号も座標も元のまま残る。
  */
 function carryStoppedByCollapse(root: DomainProject, pending?: Step): boolean {
   const pairs = (root.snapMarks ?? []).map((m) => ({ year: m.at.year, from: m.from, to: m.to }));
