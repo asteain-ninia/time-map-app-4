@@ -144,6 +144,23 @@ describe('launchMenuItem — flow routing (fr96)', () => {
     expect(calls['armEditTool']).toEqual([[TOOL_ID.EditKnife, A], [TOOL_ID.EditReparent, A]]);
   });
 
+  it('分割・所属変更・結合は、対象が居ればツールへ切り替え、メニューを開いている間に消えていれば何もしない', () => {
+    const base = modelForA();
+    const model: ContextMenuModel = {
+      ...base,
+      items: base.items.map((i) => (i.kind === MENU_ITEM_KIND.Merge ? enabledItem(MENU_ITEM_KIND.Merge) : i)),
+    };
+    const armed = (present: boolean): unknown[][] => {
+      const { ports, calls } = makePorts(rootWithA(present));
+      for (const item of [MENU_ITEM_KIND.Split, MENU_ITEM_KIND.ChangeAffiliation, MENU_ITEM_KIND.Merge]) {
+        launchMenuItem(item, model, ports);
+      }
+      return calls['armEditTool']!;
+    };
+    expect(armed(true)).toEqual([[TOOL_ID.EditKnife, A], [TOOL_ID.EditReparent, A], [TOOL_ID.EditMerge, A]]);
+    expect(armed(false)).toEqual([]);
+  });
+
   it('Unshare → the live unshare launcher with the shared subset + owner', () => {
     const vids = new Set([asVertexId('vs')]);
     const { ports, calls } = makePorts(rootWithA(true));

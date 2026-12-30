@@ -62,11 +62,13 @@ describe('GlobalDepthControl — グローバル階層深度スライダー (FR-
     fireEvent.click(
       screen.getByRole('button', { name: DISPLAY_CONTROL_STRINGS.globalDepthUpLabel }),
     );
-    expect(inc.onGlobalDepth).toHaveBeenCalledWith(1);
+    expect(inc.onGlobalDepth).toHaveBeenLastCalledWith(1);
     // At the floor, − is disabled (no negative depth).
-    expect(
-      screen.getByRole('button', { name: DISPLAY_CONTROL_STRINGS.globalDepthDownLabel }),
-    ).toBeDisabled();
+    const down = screen.getByRole('button', { name: DISPLAY_CONTROL_STRINGS.globalDepthDownLabel });
+    expect(down).toBeDisabled();
+    inc.rerender(<GlobalDepthControl {...inc} globalDepth={3} />);
+    fireEvent.click(down);
+    expect(inc.onGlobalDepth).toHaveBeenLastCalledWith(2);
   });
 
   it('disables ＋ at the ceiling', () => {

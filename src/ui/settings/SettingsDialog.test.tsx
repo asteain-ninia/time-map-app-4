@@ -229,6 +229,20 @@ describe('immediate reflection through the store subscription (FR-109 / FR-110)'
   });
 });
 
+describe('グリッド色', () => {
+  it('色を選んで［保存］すると、プロジェクトの設定が変わる', () => {
+    const store = makeStore();
+    render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
+    const input = screen.getByLabelText(PROJECT_FIELD_STRINGS.gridColor);
+    expect(input).toHaveValue(DEFAULT_PROJECT_SETTINGS.gridColor);
+    fireEvent.change(input, { target: { value: '#12ab34' } });
+    expect(input).toHaveValue('#12ab34');
+    fireEvent.click(screen.getByTestId('settings-save'));
+    expect(store.getState().projectSettings.gridColor).toBe('#12ab34');
+    expect(store.getState().projectDirty).toBe(true);
+  });
+});
+
 describe('validation + rejection (FR-115, 教訓 5.12 / 5.26, 受け入れ基準 7)', () => {
   it('rejects out-of-range FPS, shows the Japanese reason, leaves committed value untouched', () => {
     const store = makeStore();

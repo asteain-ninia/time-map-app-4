@@ -155,22 +155,31 @@ describe('DeleteFeatureButton 確認ダイアログ — 共有モーダル a11y 
 describe('読み込みの間（B120）', () => {
   it('断るなら確認の板を出さない。断らなくなれば出す', async () => {
     const onConfirm = vi.fn();
-    const refuseOpen = vi.fn(() => true);
+    const refuseOpen = vi.fn(() => false).mockReturnValueOnce(true);
+    const resolveImpact = vi.fn(() => ({
+      title: '',
+      groups: [],
+      blockedReason: null,
+      confirmLabel: '',
+      cancelLabel: '',
+      note: '',
+    }));
     render(
       <DeleteFeatureButton
         target={ACTIVE}
         onConfirm={onConfirm}
         editable
         refuseOpen={refuseOpen}
-        resolveImpact={() => {
-          throw new Error('断るなら影響を数えない');
-        }}
+        resolveImpact={resolveImpact}
       />,
     );
     const button = screen.getByRole('button', { name: PROPERTY_STRINGS.deleteAllYearsLabel });
     await userEvent.click(button);
     expect(refuseOpen).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(resolveImpact).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await userEvent.click(button);
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     expect(onConfirm).not.toHaveBeenCalled();
   });
 });

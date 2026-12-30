@@ -62,6 +62,7 @@ import {
 
 import type { DomainProject } from '../../domain/persistence/index';
 
+import { JumpPalette } from '../discovery/JumpPalette';
 import { buildEmptyProject } from '../file-ops/index';
 import { HelpToolsController } from '../help-tools/HelpToolsController';
 import { DISPATCH_TARGET, POINTER_BUTTON, decideDispatch } from '../map/dispatch';
@@ -82,8 +83,9 @@ import { EDIT_MODE, type EditMode } from '../state/session';
 import { createSessionStore, type SessionStore } from '../state/store';
 
 import { AppShell } from './AppShell';
-import { CommandRegistry, COMMAND_ID } from './commands';
+import { CommandRegistry, COMMAND_ID, type CommandId } from './commands';
 import { canEdit, resolveCommandEnabled } from './permissions';
+import { MENU_ITEM_LABELS } from './strings';
 import { TOOL_ID } from './tools';
 
 // --- 素性欄の道具立て（最小の 1 地物 + 錨 1 本） ----------------------------
@@ -186,6 +188,32 @@ function openSettingsDialog(
     registry.dispatch(COMMAND_ID.ToolsSettings);
   });
   return store;
+}
+
+/** 「検索して移動」を開いて `> コマンド名` を打ち、候補を押して走ったか。候補に出たのに走らなければ投げる。 */
+function runFromJumpPalette(mode: EditMode, id: CommandId): boolean {
+  const store = projectStore(mode);
+  const registry = new CommandRegistry();
+  const run = vi.fn();
+  registry.register(id, { run });
+  render(
+    <JumpPalette
+      store={store}
+      registry={registry}
+      getRoot={() => store.getState().domain}
+      getTime={() => store.getState().currentTime}
+      open
+      onClose={() => {}}
+    />,
+  );
+  fireEvent.change(screen.getByTestId('jump-palette-input'), {
+    target: { value: `>${MENU_ITEM_LABELS[id]}` },
+  });
+  const item = screen.queryByTestId(`jump-palette-item-${id}`);
+  if (item === null) return false;
+  fireEvent.click(item);
+  if (run.mock.calls.length === 0) throw new Error(`候補に出たのに走らない: ${id}`);
+  return true;
 }
 
 /** 右クリックの品揃えのうち「編集」に当たるもの（表示制御は View でも出る＝仕様）。 */
@@ -429,22 +457,13 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     },
   },
   {
-    // **この行と次の行もまだ純関数だけを見ている**（GPT #13。増分 5 の手直しでは
-    // 直していない）。「検索して移動」を実際に開いて `>` を打つ形へ寄せるのは、
-    // その部品の道具立てを作るところからになる。**次に「検索して移動」を触る増分で。**
-    //
-    // 増分 4 の手直し C1。「検索して移動」（Ctrl+P）の `>` はコマンドを直に
-    // `registry.dispatch` へ渡していたので、**権限の軸を素通り**していた
-    // （読むだけでも `>削除` `>面を描く` が走る）。可否も実行も
-    // `resolveCommandEnabled` の 1 本を通す形にしたので、ここで経路として固定する。
+    // `>` のコマンドは、読むだけでは候補に出さない（出た候補は、押せば走る）。
     name: '⑭ 検索して移動（Ctrl+P）の「> 削除」',
-    canChange: (mode) =>
-      resolveCommandEnabled(COMMAND_ID.EditDelete, { runnable: true, mode }),
+    canChange: (mode) => runFromJumpPalette(mode, COMMAND_ID.EditDelete),
   },
   {
     name: '⑮ 検索して移動（Ctrl+P）の「> 面を描く」',
-    canChange: (mode) =>
-      resolveCommandEnabled(COMMAND_ID.ToolsAddFace, { runnable: true, mode }),
+    canChange: (mode) => runFromJumpPalette(mode, COMMAND_ID.ToolsAddFace),
   },
   {
     // 増分 5 の手直し F3。**2 回目の手直しで「打ちかけの無い欄では大域の打鍵を通す」緩和

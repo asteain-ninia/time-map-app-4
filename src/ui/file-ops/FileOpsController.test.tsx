@@ -1168,10 +1168,7 @@ describe('file-ops エントリは相互排他: ダイアログ表示中の並�
     await waitFor(() => expect(reflect).toHaveBeenCalledTimes(1));
   });
 
-  it('#3 [ux]: 未保存警告の表示中に発火した自動保存ティックは Save-As を並行して開かない', async () => {
-    // A dirty, never-saved project: FileOpen opens the 未保存警告 and suspends. An
-    // auto-save tick landing now would (without the mutex) route 保存 → 名前を付けて保存
-    // and open a native Save-As dialog CONCURRENTLY with the in-renderer warning.
+  it('#3 [ux]: 未保存警告の表示中に発火した自動保存ティックは書かず、警告を閉じた後のティックは書く', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
     let fireTick: (() => void) | null = null;
@@ -1183,15 +1180,16 @@ describe('file-ops エントリは相互排他: ダイアログ表示中の並�
     });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
+    // 保存先が決まっていないと自動保存は常に休むので、先に決めておく。
+    await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
+    await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
     act(() => { store.getState().applyCommandResult(buildEmptyProject(), createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(true);
 
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(screen.getByTestId('unsaved-modal-root')).toBeInTheDocument());
 
-    // The tick fires during the suspension: it must be dropped, not open Save-As.
     await act(async () => { fireTick!(); });
-    expect(api.saveAs).not.toHaveBeenCalled();
     expect(api.save).not.toHaveBeenCalled();
 
     // Resolve the warning (キャンセル) → the load aborts, state preserved.
@@ -1199,6 +1197,9 @@ describe('file-ops エントリは相互排他: ダイアログ表示中の並�
     await waitFor(() =>
       expect(screen.queryByTestId('unsaved-modal-root')).not.toBeInTheDocument(),
     );
+    await act(async () => { fireTick!(); });
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    expect(api.saveAs).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -3456,8 +3457,11 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     expect(a.series.entries.map((e) => e.start.year)).toEqual([100]);
   });
 
-  it('中止すると、どちらの形でも何も反映しない', async () => {
-    const { store } = await openToDialog(conflictingRecordDomain());
+  it.each([
+    ['中身の違う記録が 2 か所にある形', conflictingRecordDomain],
+    ['持ち主の居ない歴史にも載っている形', orphanCarrierDomain],
+  ])('中止すると何も反映しない（%s）', async (_name, broken) => {
+    const { store } = await openToDialog(broken());
     await act(async () => { fireEvent.click(screen.getByTestId('repair-abort')); });
     await waitFor(() => expect(screen.queryByTestId('repair-modal-root')).toBeNull());
     expect(store.getState().domain.histories).toEqual([]);

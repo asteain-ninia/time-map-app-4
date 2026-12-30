@@ -371,8 +371,10 @@ export async function expectKept(app: AppBench, start: DomainProject): Promise<v
   await historyKey(app, 'y');
   expect(serialize(current())).toEqual(after);
   await app.click('tool-edit.select');
-  await app.open(current());
+  const edited = current();
+  await app.open(edited);
   await app.click('unsaved-discard');
+  expect(current()).not.toBe(edited);
   expect(app.has('repair-dialog')).toBe(false);
   expect(serialize(current())).toEqual(after);
 }

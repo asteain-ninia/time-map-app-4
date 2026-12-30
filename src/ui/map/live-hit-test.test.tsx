@@ -80,6 +80,10 @@ function squareLeaf(
 const camera: Camera = { centerLon: 2, centerLat: 2, zoom: 10 };
 const viewport: Viewport = { widthCss: 200, heightCss: 200, devicePixelRatio: 1 };
 const toScreen = (w: { lon: number; lat: number }) => worldToScreen(w, camera, viewport);
+/** 1 度 3px。一辺 4 度の面の角と辺の中点が、同時に掴める距離（8px）へ入る。 */
+const smallScale = (w: { lon: number; lat: number }) => ({ x: w.lon * 3, y: -w.lat * 3 });
+/** `smallScale` で、角 (0,0) から 3.6px、下辺の中点 (2,0) から 2.4px（中点のほうが近い）。 */
+const NEAR_BOTH = { lon: 1.2, lat: 0 };
 
 describe('liveHitTestAt', () => {
   const time = timePointYear(1000);
@@ -1011,27 +1015,26 @@ describe('liveHitTestAt — active-feature edge-midpoint handles (FR-87)', () =>
 
   it('does NOT return an edge hit when the feature is not the active feature', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withAdded(project([]), a, 1000);
-    // An interior point near the bottom edge but strictly inside the body: with NO active
-    // feature the edge handles are not probed, so this resolves to the body (not an Edge).
-    const inside = { lon: 2, lat: 1 };
-    const hit = liveHitTestAt({ root, time, toScreen, point: toScreen(inside) }, inside);
-    expect(hit.kind).toBe(HIT_KIND.FeatureBody);
-    if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(a.feature.id);
+    const other = squareLeaf('f-b', 'vb', 20, 0);
+    const root = withAdded(withAdded(project([]), a, 1000), other, 1000);
+    // 下辺の中点 (2,0) から 3px。面 a を選んでいれば、その辺に当たる。
+    const nearMid = { lon: 2, lat: 0.3 };
+    const kindWith = (activeFeature: FeatureId | null) =>
+      liveHitTestAt({ root, time, toScreen, point: toScreen(nearMid), activeFeature }, nearMid);
+    expect(kindWith(a.feature.id).kind).toBe(HIT_KIND.Edge);
+    for (const active of [null, other.feature.id]) {
+      expect(kindWith(active)).toMatchObject({ kind: HIT_KIND.FeatureBody, featureId: a.feature.id });
+    }
   });
 
   it('prefers a VERTEX over an edge midpoint within the same radius (頂点優先)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
     const root = withAdded(project([]), a, 1000);
-    // Click exactly on the corner vertex va-0 (0,0): the vertex handle must win over any
-    // edge handle whose midpoint is also nearby.
-    const corner = { lon: 0, lat: 0 };
-    const hit = liveHitTestAt(
-      { root, time, toScreen, point: toScreen(corner), activeFeature: a.feature.id },
-      corner,
-    );
-    expect(hit.kind).toBe(HIT_KIND.Vertex);
-    if (hit.kind === HIT_KIND.Vertex) expect(hit.vertexId).toBe(asVertexId('va-0'));
+    const input = { root, time, toScreen: smallScale, point: smallScale(NEAR_BOTH), activeFeature: a.feature.id };
+    expect(liveHitTestAt(input, NEAR_BOTH)).toMatchObject({ kind: HIT_KIND.Vertex, vertexId: asVertexId('va-0') });
+    // 頂点を候補から外すと、同じ点で辺に当たる。
+    const excludeVertexIds = new Set(a.vertices.map((v) => v.id));
+    expect(liveHitTestAt({ ...input, excludeVertexIds }, NEAR_BOTH).kind).toBe(HIT_KIND.Edge);
   });
 
   it('returns an EDGE hit for a LINE active feature (no ringId)', () => {
@@ -1187,25 +1190,22 @@ describe('liveHitTestAt — aggregation-omitted ACTIVE leaf vertex handles (acti
 
   it('a VERTEX of the omitted active leaf still wins over its own EDGE midpoint (頂点優先)', () => {
     const { root, childAId } = aggregateHierarchy();
-    // Click exactly on child A's (0,0) corner: the vertex handle must win over any edge
-    // handle whose midpoint is nearby, matching the vertex-first priority.
-    const corner = { lon: 0, lat: 0 };
-    const hit = liveHitTestAt(
-      {
-        root,
-        time,
-        displayControl: aggregatedControl,
-        toScreen,
-        point: toScreen(corner),
-        activeFeature: childAId,
-      },
-      corner,
-    );
-    expect(hit.kind).toBe(HIT_KIND.Vertex);
-    if (hit.kind === HIT_KIND.Vertex) {
-      expect(hit.featureId).toBe(childAId);
-      expect(hit.vertexId).toBe(asVertexId('vca-0'));
-    }
+    const input = {
+      root,
+      time,
+      displayControl: aggregatedControl,
+      toScreen: smallScale,
+      point: smallScale(NEAR_BOTH),
+      activeFeature: childAId,
+    };
+    expect(liveHitTestAt(input, NEAR_BOTH)).toMatchObject({
+      kind: HIT_KIND.Vertex,
+      featureId: childAId,
+      vertexId: asVertexId('vca-0'),
+    });
+    // 頂点を候補から外すと、同じ点で辺に当たる。
+    const excludeVertexIds = new Set(['vca-0', 'vca-1', 'vca-2', 'vca-3'].map(asVertexId));
+    expect(liveHitTestAt({ ...input, excludeVertexIds }, NEAR_BOTH).kind).toBe(HIT_KIND.Edge);
   });
 });
 

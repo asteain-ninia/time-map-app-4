@@ -1051,6 +1051,8 @@ describe('DrillToolController — 素性を入れている最終段階の幕（N
 describe('DrillToolController — 地図の端の外', () => {
   it('緯度 ±90 度の外を押すと、極の頂点になる', () => {
     const h = mountDrill();
+    let drawn: readonly DrawPrimitive[] = [];
+    h.drawSink.drawDrill = (prims) => { drawn = prims; };
     activateDrill(h.store);
     clickInput(5, 5); // 対象を選ぶ（頂点は置かない）
     clickInput(5, 120);
@@ -1058,6 +1060,7 @@ describe('DrillToolController — 地図の端の外', () => {
     clickInput(5, -95);
     expect(screen.getByTestId('drill-vertex-count').textContent).toBe('2');
     expect(screen.queryByTestId('drill-message')).toBeNull();
+    expect(drawn.flatMap((p) => (p.kind === 'point' ? [p.at.lat] : []))).toEqual([90, -90]);
     h.unmount();
   });
 });

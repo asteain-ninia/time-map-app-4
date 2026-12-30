@@ -29,13 +29,13 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';
 import { createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
-import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import { buildEmptyProject } from '../file-ops/save-context';
 import { loadedResponse, mountApp } from '../fixtures-app-bench';
+import { commitInterval } from '../fixtures-interval-edit';
 import { existenceSpans, reopen } from '../fixtures-records';
 import { latestStore } from '../fixtures-store-capture';
 import { featuresAt, verticesAt } from '../live-lookup';
-import { buildDeleteAnchorIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
+import { buildDeleteAnchorIntent, buildSetEndIntent } from '../property/index';
 import { commitMove } from '../reparent/fixtures-commit-move';
 import { COMMAND_ID } from '../shell/commands';
 import { mergeEmptiedNotice } from './merge-emptied-notice';
@@ -82,18 +82,11 @@ function commitMerge(root: DomainProject, at: TimePoint, targetIds: readonly str
   return result.state;
 }
 
-function editInterval(root: DomainProject, intent: AnchorIntervalEditIntent): DomainProject {
-  const begun = createLiveIntervalBinding({ getRoot: () => root as DomainRoot }).start(intent);
-  if (!begun.ok) throw new Error(`存続期間の編集が断られた: ${JSON.stringify(begun)}`);
-  if (begun.result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${begun.result.status}`);
-  return begun.result.state;
-}
-
 /** 地物 `id` の、終わりの書いてある最後の歴史の錨の終わりを消す。 */
 function clearEnd(root: DomainProject, id: string): DomainProject {
   const entry = root.histories.find((h) => h.featureId === fid(id))?.series.entries.filter((e) => e.end !== null).at(-1);
   if (entry === undefined) throw new Error(`${id} に終わりが無い`);
-  return editInterval(root, buildSetEndIntent(fid(id), entry.anchor.id, null));
+  return commitInterval(root, buildSetEndIntent(fid(id), entry.anchor.id, null));
 }
 
 /** その年に存在する地物の「id^読まれる上位領域」（並べ替え済み）。 */
@@ -354,7 +347,7 @@ describe('合体の後に下位領域の居る年が増えると、上位領域�
     expectClean(next);
     // 州 d を移した歴史の錨を削除すると、合体した直後の地図に戻る。
     const moved = next.histories.find((h) => h.featureId === fid('d'))!.series.entries.find((e) => e.start.year === 1500)!;
-    const back = editInterval(next, buildDeleteAnchorIntent(fid('d'), moved.anchor.id));
+    const back = commitInterval(next, buildDeleteAnchorIntent(fid('d'), moved.anchor.id));
     for (const year of [1000, 1150, 1199, 1200, 1500, 2000]) expect(standing(back, year)).toEqual(standing(merged, year));
   });
 
