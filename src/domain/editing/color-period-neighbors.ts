@@ -12,7 +12,7 @@ import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import { intersectIntervals, subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
 import type { PeriodNeighbor } from '../coloring/auto-color';
 import { FEATURE_KIND, isDirectDomainLeaf, type LeafFeature } from '../feature';
-import { existenceIndexOf, existenceIntervals, firstOwnerHistories, type ExistenceIndex } from '../hierarchy/existence';
+import { existenceIndexOf, existenceIntervals, firstOwnerHistories, hasEndWithChildren, type ExistenceIndex } from '../hierarchy/existence';
 import type { FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -148,6 +148,8 @@ function findPeriodNeighbors(
 
   const since = normalize(anchorTime, calendar);
   let index: ExistenceIndex | undefined;
+  // 上位領域と一緒に終わる地物がある記録では、ふつうの面も記録の年に存在するとは限らない。
+  const endedWithParent = hasEndWithChildren(histories);
   const existence = (id: FeatureId): readonly TimeInterval[] =>
     existenceIntervals((index ??= existenceIndexOf(histories, calendar)), id);
   // その形と頂点を共有する「色を書く記録」。
@@ -195,12 +197,12 @@ function findPeriodNeighbors(
           const to = endsEarlier ? record.to : span.to;
           if (to !== null && from >= to) continue;
           let layered: readonly TimeInterval[] | undefined;
-          if (!plainSameLayer(record.feature, feature)) {
+          if (endedWithParent || !plainSameLayer(record.feature, feature)) {
             const overlap: TimeInterval = {
               start: startsLater ? record.interval.start : span.interval.start,
               end: endsEarlier ? record.interval.end : span.interval.end,
             };
-            layered = sameLayerIntervals(record.feature, feature, overlap, existence, calendar);
+            layered = sameLayerIntervals(record.feature, feature, overlap, existence, calendar, endedWithParent);
             if (layered.length === 0) continue;
           }
           record.found.push({ feature, planned, from, to, layered });
@@ -225,7 +227,7 @@ function plainSameLayer(a: LeafFeature, b: LeafFeature): boolean {
 
 /**
  * 記録 `a` と記録 `b` の有効期間の重なり `overlap` のうち、どちらも存在して同じ階層に属する区間。各年の判定規則と
- * 同じく、直轄領は存在する区間だけを対象とする（`hierarchy/existence.ts` の規則 3）。所属先の上位領域が同じなら同じ
+ * 同じく、直轄領と、`endedWithParent` ならすべての面は、存在する区間だけを対象とする（`hierarchy/existence.ts` の規則 3・6）。所属先の上位領域が同じなら同じ
  * 階層とする。異なる場合は、どちらも最上位として扱われる間（所属が無いか、所属先の上位領域が存在しない間。B191）だけ
  * 同じ階層とする。
  */
@@ -235,10 +237,11 @@ function sameLayerIntervals(
   overlap: TimeInterval,
   existence: (id: FeatureId) => readonly TimeInterval[],
   calendar: Calendar,
+  endedWithParent: boolean,
 ): readonly TimeInterval[] {
   let out: readonly TimeInterval[] = [overlap];
-  if (isDirectDomainLeaf(a)) out = intersectIntervals(out, existence(a.id), calendar);
-  if (isDirectDomainLeaf(b)) out = intersectIntervals(out, existence(b.id), calendar);
+  if (endedWithParent || isDirectDomainLeaf(a)) out = intersectIntervals(out, existence(a.id), calendar);
+  if (endedWithParent || isDirectDomainLeaf(b)) out = intersectIntervals(out, existence(b.id), calendar);
   if (a.parentId === b.parentId) return out;
   if (a.parentId !== undefined) out = subtractIntervals(out, existence(a.parentId), calendar);
   if (b.parentId !== undefined) out = subtractIntervals(out, existence(b.parentId), calendar);
