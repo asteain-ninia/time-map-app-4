@@ -186,7 +186,7 @@ test('面名は、動かしている間は土地に付いて動き、止まる�
       await expect.poll(async () => (await liveCamera(page)).zoom).toBeLessThan(now.zoom);
     }
     // ポインターの所を中心に引くので、横へずれた分を戻す。
-    await page.getByRole('button', { name: '0度中心', exact: true }).click();
+    await page.locator('.longitude-shift__presets button').first().click();
     await expect.poll(async () => (await liveCamera(page)).centerLon).toBeCloseTo(0, 5);
     await namesSettled(page);
     // 引いた倍率は最初と少し違ってもよいので、国に対する位置（度）で比べる。

@@ -24,7 +24,8 @@ const LAND: EvaluatedArea = {
 let ctx: FakeContext2D;
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  // 名前の計算と溶け替えは performance.now() で時間を測るので、タイマーと同じ時計にする。
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
   ctx = new FakeContext2D();
   // 名前の絵の下地は作れない環境にして、地図のキャンバスに描いた字を見る。
   let first = true;
