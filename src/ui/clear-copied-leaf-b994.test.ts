@@ -1,0 +1,231 @@
+// B994: 終了年を解除する操作を画面の確定バインディングに通す。保存形式の印は増やさず、
+// 現在の記録から復元した写しと全部一致する場合に限って元の不在へ戻す。
+import { describe, expect, it } from 'vitest';
+
+import { createColorInfo } from '../domain/attributes';
+import { PROCESS_STATUS, createEditProposal } from '../domain/consistency';
+import { buildSnapshot } from '../domain/editing/edit-flow';
+import { referencedVertexIds, withColor } from '../domain/feature';
+import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
+import { manifestToProject, serialize } from '../domain/persistence/serialize';
+import { createVertex } from '../domain/vertex';
+import { loadTmapBytes } from '../shell/io/load';
+import { buildTmap } from '../shell/io/tmap';
+
+import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
+import { createLiveShapeEditBinding } from './consistency-binding';
+import type { DomainRoot } from './consistency-context';
+import { createLiveIntervalBinding } from './consistency-interval-binding';
+import { aggOf, existsIn, hist, issues, leafOf, preSave, project, verts, Y } from './fixtures-vanish-shape';
+import { featuresAt, verticesAt } from './live-lookup';
+import type { PropertyEditValues } from './property/contracts';
+import { valuesFromFeature } from './property/edit-intent';
+import { propertySaveSteps } from './property/interval-draft';
+import { buildChangeStartIntent, buildSetEndIntent } from './property/interval-edit';
+import { UI_COMMAND_LABEL } from './shell/command-result';
+
+const manual = createColorInfo(false, '#123456', '#234567', '#345678');
+function fixture(end?: number, nested = false, auto = false): DomainRoot {
+  const a = leafOf('A', ['a', 'b', 'c', 'd'], { parent: 'P' });
+  const p = aggOf('P', nested ? 'U' : undefined);
+  return project([
+    hist('A', [{ year: 1000, features: [auto ? a : withColor(a, manual)],
+      vertices: verts([['a', 0, 0], ['b', 10, 0], ['c', 10, 10], ['d', 0, 10]]) }]),
+    hist('P', [{ year: 1000, ...(end === undefined ? {} : { end }), features: [auto ? p : withColor(p, manual)], vertices: [] }]),
+    ...(nested ? [hist('U', [{ year: 1000, features: [withColor(aggOf('U'), manual)], vertices: [] }])] : []),
+  ]);
+}
+
+const history = (root: DomainRoot, id: string) => root.histories.find((h) => h.featureId === asFeatureId(id))!;
+const feature = (root: DomainRoot, id: string, year: number) => featuresAt(root, Y(year)).find((f) => f.id === asFeatureId(id))!;
+const serialized = (root: DomainRoot): string => JSON.stringify(serialize(root));
+function quiet(root: DomainRoot): void {
+  expect(issues(root)).toEqual([]);
+  expect(preSave(root)).toEqual([]);
+}
+function reopen(root: DomainRoot): DomainRoot {
+  const manifest = serialize(root);
+  const result = loadTmapBytes('/b994.gimoza', buildTmap({ manifest, baseMapImage: new Uint8Array([1, 2, 3]) }));
+  if (!result.ok) throw Error(result.reason);
+  const loaded = manifestToProject(result.manifest);
+  expect(serialize(loaded)).toEqual(manifest);
+  quiet(loaded);
+  return loaded;
+}
+
+function settle(root: DomainRoot, response: ReturnType<ReturnType<typeof createLiveIntervalBinding>['start']>): DomainRoot {
+  if (!response.ok || response.result.status !== PROCESS_STATUS.Committed) throw Error(JSON.stringify(response));
+  const cmd = response.recolored ? response.result.command : maybeComposeAutoRecolor(response.result.command, root, response.recolorAt);
+  const after = cmd.execute(root).state;
+  expect(cmd.undo(after).state).toBe(root);
+  expect(cmd.redo(root).state).toBe(after);
+  quiet(after);
+  return after;
+}
+
+function end(root: DomainRoot, id: string, year: number, until: number | null): DomainRoot {
+  const entry = history(root, id).series.entries.find((e) => e.start.year === year)!;
+  const intent = buildSetEndIntent(asFeatureId(id), entry.anchor.id, until === null ? null : Y(until));
+  return settle(root, createLiveIntervalBinding({ getRoot: () => root }).start(intent));
+}
+
+function edit(root: DomainRoot, year: number, values: Partial<PropertyEditValues>): DomainRoot {
+  return settle(root, createLiveIntervalBinding({ getRoot: () => root }).start({
+    featureId: asFeatureId('P'), editTime: Y(year), attributes: { ...valuesFromFeature(feature(root, 'P', year)), ...values },
+  }));
+}
+function move(root: DomainRoot, id: string, year: number, from: number, to: number): DomainRoot {
+  const time = Y(year);
+  const own = feature(root, id, year);
+  const store = verticesAt(root, time);
+  const vertices = referencedVertexIds(own).map((v) => store.byId.get(v)!);
+  expect(vertices.filter((v) => v.coordinate.lon === from && v.coordinate.lat === 0)).toHaveLength(1);
+  const moved = vertices.map((v) => v.coordinate.lon === from && v.coordinate.lat === 0
+    ? createVertex(v.id, { lon: to, lat: 0 }) : v);
+  const proposal = createEditProposal(asFeatureId(id), time, buildSnapshot({ feature: own, vertices: moved }));
+  let minted = 0;
+  const result = createLiveShapeEditBinding({
+    getRoot: () => root, nextVertexId: () => asVertexId(`nv${String(minted++)}`), nextRingId: () => asRingId(`nr${String(minted++)}`),
+  }, UI_COMMAND_LABEL.VertexMove).startProcess(proposal);
+  if (result.status !== PROCESS_STATUS.Committed) throw Error(JSON.stringify(result));
+  const cmd = maybeComposeAutoRecolor(result.command, root, time);
+  const after = cmd.execute(root).state;
+  expect(cmd.undo(after).state).toBe(root);
+  expect(cmd.redo(root).state).toBe(after);
+  quiet(after);
+  return after;
+}
+const extend = (root: DomainRoot): DomainRoot => end(end(root, 'A', 1000, 1500), 'P', 1000, 1800);
+function ensureContinued(root: DomainRoot, anchorYear: number): DomainRoot {
+  const before = reopen(root);
+  const cleared = end(before, 'P', anchorYear, null);
+  expect(existsIn(cleared, 'P')).toEqual(['1000']);
+  expect(history(cleared, 'P').series.entries.map((e) => e.anchor)).toEqual(history(before, 'P').series.entries.map((e) => e.anchor));
+  expect(history(cleared, 'A')).toEqual(history(before, 'A'));
+  expect(history(cleared, 'P').series.entries.at(-1)?.end).toBeNull();
+  expect(serialized(reopen(cleared))).toBe(serialized(cleared));
+  return cleared;
+}
+
+describe('B994 終了年の解除', () => {
+  it.each([false, true])('写しただけの期間は元に戻り、操作順で異ならない（連合=%s）', (nested) => {
+    const base = fixture(undefined, nested);
+    const absent = end(base, 'A', 1000, 1500);
+    const copied = end(absent, 'P', 1000, 1800);
+    expect(existsIn(copied, 'P')).toEqual(['1000-1800']);
+    const back = end(reopen(copied), 'P', 1500, null);
+    expect(existsIn(back, 'P')).toEqual(['1000-1500']);
+    expect(serialized(back)).toBe(serialized(absent));
+    const reverse = end(end(end(base, 'P', 1000, 1800), 'A', 1000, 1500), 'P', 1000, null);
+    expect(serialized(back)).toBe(serialized(reverse));
+    if (nested) expect(existsIn(back, 'U')).toEqual(['1000-1500']);
+    expect(serialized(reopen(back))).toBe(serialized(back));
+    expect(existsIn(end(back, 'A', 1000, null), 'P')).toEqual(['1000']);
+  });
+
+  it.each([
+    ['名前', {name: '別名'}],
+    ['色', {fillColor: '#fab123'}],
+    ['選択の透明度', { selectedOpacity: 0.31 }],
+    ['種別', {kindLabel: '王国'}],
+    ['作業メモ', {detailDocument: '資料を調べた'}],
+    ['参照名', {referenceName: '史料B'}],
+  ] as const)('1650 年に %s を修正した期間は解除後も全記録を残す', (_, values) => {
+    ensureContinued(edit(extend(fixture()), 1650, values), 1650);
+  });
+
+  it('1500 年の写し自体を名前で変えた期間も続く', () => {
+    ensureContinued(edit(extend(fixture()), 1500, { name: '別名' }), 1500);
+  });
+
+  it('1650 年から形を変えた期間も続く', () => {
+    ensureContinued(move(extend(fixture()), 'P', 1650, 0, -2), 1650);
+  });
+
+  it('延長の前後で改名した同一の保存記録は、両方とも続く', () => {
+    const base = fixture(1700);
+    const before = end(end(edit(base, 1650, { name: 'new' }), 'A', 1000, 1500), 'P', 1650, 1800);
+    const after = edit(extend(base), 1650, { name: 'new' });
+    expect(serialized(before)).toBe(serialized(after));
+    expect(serialized(ensureContinued(before, 1650))).toBe(serialized(ensureContinued(after, 1650)));
+  });
+
+  it('古い州の形を後で変えた場合も、写した国を修正した同一の記録も、ともに続く', () => {
+    const base = fixture(1700);
+    const before = move(extend(base), 'A', 1000, 0, -2);
+    const after = move(extend(move(base, 'A', 1000, 0, -2)), 'P', 1500, -2, 0);
+    expect(serialized(before)).toBe(serialized(after));
+    expect(serialized(ensureContinued(before, 1500))).toBe(serialized(ensureContinued(after, 1500)));
+  });
+
+  it('属性が変わらない同じ保存記録の色（自動配色を含む）だけを結果に使う', () => {
+    const copied = extend(fixture(undefined, false, true));
+    const [older, leaf] = history(copied, 'P').series.entries.map((e) => e.anchor.snapshot.features[0]!);
+    expect(older!.color).toEqual(leaf!.color);
+    const back = end(reopen(copied), 'P', 1500, null);
+    expect(existsIn(back, 'P')).toEqual(['1000-1500']);
+  });
+
+  it('属性を1500 年の錨へ一緒に上書きしてから終了年を消すと、新しい欄が残る', () => {
+    const copied = extend(fixture());
+    const entry = history(copied, 'P').series.entries.at(-1)!;
+    const clear = buildSetEndIntent(asFeatureId('P'), entry.anchor.id, null);
+    const attrs = { featureId: asFeatureId('P'), editTime: Y(1500), attributes: { ...valuesFromFeature(feature(copied, 'P', 1500)), name: '一緒に改名' } };
+    const back = settle(copied, createLiveIntervalBinding({ getRoot: () => copied }).start(...propertySaveSteps([clear], attrs, true)));
+    expect(existsIn(back, 'P')).toEqual(['1000']);
+    expect(feature(back, 'P', 1899).attributes.name).toBe('一緒に改名');
+    expect(serialized(reopen(back))).toBe(serialized(back));
+  });
+
+  it('属性を1650 年の新しい錨へ一緒に保存して終了年を消すと、新しい欄が残る', () => {
+    const copied = extend(fixture());
+    const entry = history(copied, 'P').series.entries.at(-1)!;
+    const clear = buildSetEndIntent(asFeatureId('P'), entry.anchor.id, null);
+    const attrs = { featureId: asFeatureId('P'), editTime: Y(1650), attributes: { ...valuesFromFeature(feature(copied, 'P', 1650)), name: '一緒に改名' } };
+    const back = settle(copied, createLiveIntervalBinding({ getRoot: () => copied }).start(...propertySaveSteps([clear], attrs, false)));
+    expect(existsIn(back, 'P')).toEqual(['1000']);
+    expect(feature(back, 'P', 1899).attributes.name).toBe('一緒に改名');
+    expect(serialized(reopen(back))).toBe(serialized(back));
+  });
+
+  it('普通の面の終了年を解除しても以前のまま続く', () => {
+    const a = leafOf('A', ['a', 'b', 'c', 'd']);
+    const root = project([hist('A', [{ year: 1000, end: 1500, features: [withColor(a, manual)],
+      vertices: verts([['a', 0, 0], ['b', 10, 0], ['c', 10, 10], ['d', 0, 10]]) }])]);
+    const back = end(root, 'A', 1000, null);
+    expect(existsIn(back, 'A')).toEqual(['1000']);
+    expect(history(back, 'A').series.entries[0]!.anchor).toEqual(history(root, 'A').series.entries[0]!.anchor);
+  });
+
+  it('開始側を延ばした期間はそのまま、終了年の編集を元へ戻さない', () => {
+    const a = withColor(leafOf('A', ['a', 'b', 'c', 'd'], { parent: 'P' }), manual);
+    const root = project([
+      hist('A', [{ year: 1500, features: [a], vertices: verts([['a', 0, 0], ['b', 10, 0], ['c', 10, 10], ['d', 0, 10]]) }]),
+      hist('P', [{ year: 1500, features: [withColor(aggOf('P'), manual)], vertices: [] }]),
+    ]);
+    const intent = buildChangeStartIntent(asFeatureId('P'), history(root, 'P').series.entries[0]!.anchor.id, Y(1000));
+    const extended = settle(root, createLiveIntervalBinding({ getRoot: () => root }).start(intent));
+    expect(feature(extended, 'P', 1000).kind).toBe('leaf');
+    const bounded = end(extended, 'P', 1000, 1300);
+    const back = end(reopen(bounded), 'P', 1000, null);
+    expect(serialized(back)).toBe(serialized(extended));
+  });
+
+  it('後ろに別に始まる歴史の錨は書き換えない', () => {
+    const a = withColor(leafOf('A', ['a', 'b', 'c', 'd'], { parent: 'P' }), manual);
+    const other = withColor(leafOf('P', ['e', 'f', 'g', 'h']), manual);
+    const base = project([
+      hist('A', [{ year: 1000, features: [a], vertices: verts([['a', 0, 0], ['b', 10, 0], ['c', 10, 10], ['d', 0, 10]]) }]),
+      hist('P', [
+        { year: 1000, end: 1700, features: [withColor(aggOf('P'), manual)], vertices: [] },
+        { year: 2000, features: [other], vertices: verts([['e', 20, 20], ['f', 30, 20], ['g', 30, 30], ['h', 20, 30]]) },
+      ]),
+    ]);
+    const copied = extend(base);
+    const back = end(reopen(copied), 'P', 1500, null);
+    expect(existsIn(back, 'P')).toEqual(['1000-1500', '2000']);
+    expect(history(back, 'P').series.entries.at(-1)).toEqual(history(base, 'P').series.entries.at(-1));
+    expect(serialized(reopen(back))).toBe(serialized(back));
+  });
+
+});
