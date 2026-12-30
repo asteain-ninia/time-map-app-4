@@ -265,79 +265,6 @@ describe('edit-mode vertex drag drives U24 confirmRelease from the UI (受け入
   });
 });
 
-// B98 / 教訓 5.101 — 本番は束ねの `.ports`（検出が空）ではなく、提案に結び直して実行する
-// `runProcess` を渡す。解放のたびに組み上がった提案がそこへ渡され、結果が onReleased に返る。
-describe('runProcess: 確定は束ねの startProcess へ流れる（教訓 5.101）', () => {
-  function setupWithRunProcess(hit: HitResult, extra: { featureMoveAllowed?: () => boolean } = {}) {
-    const proposals: { featureId: string; year: number }[] = [];
-    const outcomes: ReleaseOutcome<FakeState>[] = [];
-    const editSession = createEditSessionPort<FakeState>({
-      screenToWorld,
-      anchorTime: () => timePointYear(1200),
-      currentState: () => ({ applied: 0 }),
-      runProcess: (proposal) => {
-        proposals.push({ featureId: proposal.featureId, year: proposal.anchorTime.year });
-        return {
-          status: PROCESS_STATUS.ConflictsPending,
-          trialState: { applied: 1 },
-          conflicts: [],
-          unresolvedConflictIds: [],
-        };
-      },
-      buildSnapshot: () => buildSnapshot({ feature: FEATURE, vertices: [] }),
-      onReleased: (o) => outcomes.push(o),
-      ...extra,
-    });
-    const dispatcher = new PointerDispatcher({
-      getMode: () => EDIT_MODE.Edit,
-      camera: new FakeCamera(),
-      hitTester: { hitTest: () => hit },
-      selection: new FakeSelection(),
-      editSession,
-      add: { press: () => {} },
-      contextMenu: { request: () => {} },
-    });
-    return { dispatcher, proposals, outcomes };
-  }
-
-  it('頂点のドラッグ: 提案（地物・錨の年）が runProcess へ届き、その結果が onReleased に出る', () => {
-    const { dispatcher, proposals, outcomes } = setupWithRunProcess(
-      vertexHit(asFeatureId('L'), asVertexId('v0')),
-    );
-    dispatcher.pointerDown(ptr(1, 10, 10));
-    dispatcher.pointerMove(ptr(1, 40, 40));
-    dispatcher.pointerUp(ptr(1, 40, 40));
-    expect(proposals).toEqual([{ featureId: 'L', year: 1200 }]);
-    expect(outcomes).toHaveLength(1);
-    const outcome = outcomes[0]!;
-    expect(outcome.kind).toBe('processed');
-    if (outcome.kind === 'processed') {
-      expect(outcome.result.status).toBe(PROCESS_STATUS.ConflictsPending);
-      expect(outcome.proposal.featureId).toBe('L');
-    }
-  });
-
-  it('面の移動も同じ 1 本を通る', () => {
-    const { dispatcher, proposals } = setupWithRunProcess(featureBodyHit(asFeatureId('L')), {
-      featureMoveAllowed: () => true,
-    });
-    dispatcher.pointerDown(ptr(1, 10, 10));
-    dispatcher.pointerMove(ptr(1, 40, 40));
-    dispatcher.pointerUp(ptr(1, 40, 40));
-    expect(proposals).toHaveLength(1);
-  });
-
-  it('クリックは runProcess を呼ばない（幽霊の編集を作らない）', () => {
-    const { dispatcher, proposals, outcomes } = setupWithRunProcess(
-      vertexHit(asFeatureId('L'), asVertexId('v0')),
-    );
-    dispatcher.pointerDown(ptr(1, 10, 10));
-    dispatcher.pointerUp(ptr(1, 10, 10));
-    expect(proposals).toEqual([]);
-    expect(outcomes).toEqual([]);
-  });
-});
-
 // 受け入れ基準2 / FR-88 — a whole-feature MOVE from a feature-body hit also reaches
 // confirmRelease from the UI (the second tool the hit contract can express).
 describe('edit-mode feature-body drag drives a whole-feature move (受け入れ基準2 / FR-88)', () => {
@@ -729,6 +656,8 @@ describe('edit-mode edge-handle drag drives an EdgeAdd session (FR-87)', () => {
 describe('startProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', () => {
   function setupByTool(hit: HitResult, extra: ExtraDeps = {}) {
     const asked: string[] = [];
+    const proposedYears: number[] = [];
+    const outcomes: ReleaseOutcome<FakeState>[] = [];
     const released: string[] = [];
     let minted = 0;
     const editSession = createEditSessionPort<FakeState>({
@@ -737,10 +666,14 @@ describe('startProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', (
       currentState: () => ({ applied: 0 }),
       startProcessFor: (tool) => (proposal, onFinished) => {
         asked.push(`${tool}:${proposal.featureId}`);
+        proposedYears.push(proposal.anchorTime.year);
         onFinished({ status: PROCESS_STATUS.ConflictsPending, trialState: { applied: 1 }, conflicts: [], unresolvedConflictIds: [] });
       },
       buildSnapshot: () => buildSnapshot({ feature: FEATURE, vertices: [] }),
-      onReleased: (_o, tool) => released.push(tool),
+      onReleased: (outcome, tool) => {
+        outcomes.push(outcome);
+        released.push(tool);
+      },
       nextVertexId: () => asVertexId(`new-${(minted += 1)}`),
       ...extra,
     });
@@ -758,14 +691,24 @@ describe('startProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', (
       dispatcher.pointerMove(ptr(1, 40, 40));
       dispatcher.pointerUp(ptr(1, 40, 40));
     };
-    return { dispatcher, asked, released, drag };
+    return { dispatcher, asked, proposedYears, outcomes, released, drag };
   }
 
   it('頂点を引いたら頂点の移動の束ね', () => {
-    const { asked, released, drag } = setupByTool(vertexHit(asFeatureId('L'), asVertexId('v0')));
+    const { asked, proposedYears, outcomes, released, drag } = setupByTool(
+      vertexHit(asFeatureId('L'), asVertexId('v0')),
+    );
     drag();
     expect(asked).toEqual([`${EDIT_TOOL.VertexMove}:L`]);
     expect(released).toEqual([EDIT_TOOL.VertexMove]);
+    // 提案は見ている年のもので、束ねの結果と一緒に onReleased へ返る。
+    expect(proposedYears).toEqual([1200]);
+    const outcome = outcomes[0]!;
+    expect(outcome.kind).toBe('processed');
+    if (outcome.kind === 'processed') {
+      expect(outcome.result.status).toBe(PROCESS_STATUS.ConflictsPending);
+      expect(outcome.proposal.featureId).toBe('L');
+    }
   });
 
   it('面を丸ごと引いたら地物の移動の束ね', () => {

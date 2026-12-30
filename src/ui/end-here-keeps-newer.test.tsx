@@ -134,6 +134,8 @@ describe('［1100年で終了する］', () => {
       expect([1099, 1100, 1199, 1200].map((year) => parentAt(after, id, year)), id).toEqual([fid('N'), undefined, undefined, fid('N')]);
       expect(yearsOf(after, id), id).toEqual([[1000, null]]);
     }
+    // 州の記録は国を指したままで、国が存在しない年だけ最上位と読む（B191 段階 4）。
+    for (const id of ['a', 'b']) expect(featureByIdAt(after, Y(1150), fid(id))?.parentId, id).toBe(fid('N'));
   });
 
   it('存在し始めた年では終了できない。終了年の欄は、歴史の錨の開始年と同じ年を受け付けない', () => {
