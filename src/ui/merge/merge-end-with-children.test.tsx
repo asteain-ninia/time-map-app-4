@@ -330,6 +330,20 @@ describe('結果の国の終わりでは表せないとき、下位領域のそ�
     expect(standing(expectWritten(histories, [['Q', 1500, 9999]]), 1500)).toEqual(['D^-', 'P^-']);
   });
 
+  it('その連合が後の年に戻る形でも、画面が言わない国の下位領域は終わらせない', () => {
+    const histories = [
+      marked(rec('U', [1000, 1450, agg('U')], [1900, undefined, agg('U')]), 1450),
+      rec('u', [1000, undefined, tile('u', 5, 'U')]),
+      rec('N', [1000, undefined, agg('N', 'U')]), ...nation().slice(1), ...other(1500, true),
+    ];
+    const stop = (together: boolean): DomainProject =>
+      commitMerge(project(histories), ['N', 'M'], CARRY_ACROSS_ABSENCE.Stop, parentNone, Y(1300), undefined, together);
+    const [after, keep] = [stop(true), stop(false)];
+    expectClean(after);
+    expect(standing(keep, 1500)).toEqual(['D^-', 'P^-', 'Q^-']);
+    expect(standing(after, 1500)).toEqual(['D^-', 'P^-']);
+  });
+
   it('結果の国が続くかどうかで、確認の文が違う', () => {
     const lines = (histories: Histories): readonly string[] =>
       mergeEndWithChildrenLines(histories, existingFeaturesAt(project(histories), Y(1300)), [fid('N'), fid('M')], Y(1300), calendar);

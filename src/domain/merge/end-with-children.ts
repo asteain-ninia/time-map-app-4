@@ -8,7 +8,7 @@
 //   錨へつなぎ直す。
 // - **下位領域の終わり**（{@link MergeEndWithChildren.written}）: 結果地物の終わりでは表せないとき、下位領域のそれぞれに終わりを
 //   書く。結果地物がその年に終わらない形と、終わりの年まで続く直轄領の土地が 2 つ以上あり、その全部が同じ年まで一緒に終わった
-//   ままではない形（合わせた 1 つの直轄領では、一部だけを残したり戻したりできない）。その年より前に連合と一緒に終わる予定の
+//   ままではない形（合わせた 1 つの直轄領では、一部だけを残したり戻したりできない）。その年に、連合と一緒に終わったままの
 //   主体が入っている形も同じ（予定が違うのに、印ではその下位領域まで終わる）。
 //
 // どちらも、終わりの年以後に始まっていた歴史の錨は、主体を指したまま残す。印のある主体の下位領域に、ほかの主体が入って
@@ -84,11 +84,12 @@ export function planMergeEndWithChildren(
   const lands: (TimeInterval | null)[] = [];
   let markable = true;
   for (const { featureId: fromId, gone } of later.fates) {
+    // 連合が後で戻る主体は `gone.end` が戻る年になるので、結果地物の終わりの年で見る。
+    if (resultEnd !== null && insideAny(resultEnd, endedWithParentIntervals(index, fromId), calendar)) markable = false;
     if (gone.end === null) continue;
     const goneEnd = gone.end;
     const ending = endingChildrenIntervals(index, fromId).find(({ start }) => compare(start, goneEnd, calendar) === 0);
     const withResult = same(goneEnd, resultEnd);
-    if (withResult && insideAny(goneEnd, endedWithParentIntervals(index, fromId), calendar)) markable = false;
     if (withResult && (index.spansOf.get(fromId) ?? []).some((s) => s.kind === FEATURE_KIND.Leaf && same(s.interval.end, goneEnd))) lands.push(null);
     for (const { childId, span } of index.pointingAt.get(fromId) ?? []) {
       const { interval } = span;
