@@ -19,6 +19,7 @@ import { INCONSISTENCY, checkConsistency, type DomainProject, type FeatureHistor
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, squareLeaf } from './fixtures';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries } from '../anchor-series';
+import { history } from '../deletion/fixtures';
 import { asAnchorId, asFeatureId } from '../ids';
 import { timePointYear } from '../time/time-point';
 import { createVertexStore } from '../vertex';
@@ -37,20 +38,11 @@ interface Step {
  * 決まるため、配置が同じで名前だけ違う錨は「形がまったく同じ錨」になる。
  */
 function squareHistory(featureId: string, steps: readonly Step[]): FeatureHistory {
-  const entries = steps.map((step, i) => {
-    const square = squareLeaf(featureId, step.name, step.ox, step.oy);
-    const anchor = createAnchor(
-      asAnchorId(`${featureId}-anc-${String(i)}`),
-      createAnchorSnapshot([square.feature], createVertexStore(square.vertices)),
-    );
+  return history(featureId, steps.map((step, i) => {
+    const { feature, vertices } = squareLeaf(featureId, step.name, step.ox, step.oy);
     const next = steps[i + 1];
-    return createAnchorEntry(
-      anchor,
-      timePointYear(step.fromYear),
-      next === undefined ? null : timePointYear(next.fromYear),
-    );
-  });
-  return { featureId: asFeatureId(featureId), series: normalizeSeries(entries, CAL) };
+    return { year: step.fromYear, ...(next === undefined ? {} : { end: next.fromYear }), features: [feature], vertices };
+  }));
 }
 
 function project(histories: readonly FeatureHistory[]): DomainProject {

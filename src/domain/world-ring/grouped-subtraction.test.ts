@@ -36,7 +36,7 @@ function shared(area:WorldArea, materials: readonly WorldArea[]){
 }
 const rng=(seed:number)=>()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
 it('乱数300通り: 北/南/全球、離れた穴、境をまたぐ相手、接触と重なりの対照のうち、覚えを作れたものを一件ずつの答えと比較',()=>{
- let interior=0,other=0,ok=0;
+ let ok=0;
  for(let seed=1;seed<=300;seed++){
   const r=rng(seed), north=seed%2===0;
   const subject=seed%5===0?[{outer:WHOLE_WORLD_RING,holes:[]}]:cap(north);
@@ -46,10 +46,9 @@ it('乱数300通り: 北/南/全球、離れた穴、境をまたぐ相手、接
     const x=-150+35*i+r()*3,y=sign*(25+r()*5);
     return polygon([c(x,y),c(x+5+r()*2,y),c(x+8,y+sign*4),c(x+1,y+sign*5)]);
   });
-  if(seed%4===0){clips[0]=square(178,north?25:-30,4,3);other++;}
-  else if(seed%4===1){clips[0]=square(-145,-9,12,15);other++;}
-  else if(seed%4===2){clips[1]=clips[0]!;other++;}
-  else interior++;
+  if(seed%4===0)clips[0]=square(178,north?25:-30,4,3);
+  else if(seed%4===1)clips[0]=square(-145,-9,12,15);
+  else if(seed%4===2)clips[1]=clips[0]!;
   const got=grouped(subject,clips,3);
   if(got===undefined)continue;
   const stock=sequential(subject,clips);
@@ -60,7 +59,6 @@ it('乱数300通り: 北/南/全球、離れた穴、境をまたぐ相手、接
   expect(worldAreaDeg2(got),'area '+seed).toBeCloseTo(worldAreaDeg2(stock.area),7);
   expect(shared(got,[subject,...clips]),'IDs '+seed).toEqual(shared(stock.area,[subject,...clips]));
  }
- console.log('B728', {interior,other,ok});
  expect(ok).toBeGreaterThanOrEqual(90);
 },60000);
 it('空・一枚・触れる相手・範囲の重なる相手には覚えを作らない',()=>{

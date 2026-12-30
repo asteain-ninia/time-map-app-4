@@ -3,9 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
+import { aggregate, fid, history, leafTile } from '../deletion/fixtures';
 import { getCalendar } from '../time/calendar';
-import { timePointYear } from '../time/time-point';
 
 import { checkConsistency, INCONSISTENCY, type Inconsistency } from './consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
@@ -43,36 +42,14 @@ function nestedWorld(): DomainProject {
   const c = leafTile('c', 20, 0, 10, 10, 'top', [b, bTop]);
   return {
     histories: [
-      {
-        featureId: fid('top'),
-        series: { entries: [{ anchor: anchorOf('top-1000', [aggregate('top')], []), start: timePointYear(1000), end: null }] },
-      },
-      {
-        featureId: fid('agg'),
-        series: {
-          entries: [
-            { anchor: anchorOf('agg-1000', [aggregate('agg', 'top')], []), start: timePointYear(1000), end: null },
-            { anchor: anchorOf('agg-1200', [aggregate('agg', 'top')], []), start: timePointYear(1200), end: null },
-          ],
-        },
-      },
-      {
-        featureId: fid('a'),
-        series: { entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: timePointYear(1000), end: null }] },
-      },
-      {
-        featureId: fid('b'),
-        series: {
-          entries: [
-            { anchor: anchorOf('b-1000', [b.feature], b.vertices), start: timePointYear(1000), end: null },
-            { anchor: anchorOf('b-1200', [bTop.feature], bTop.vertices), start: timePointYear(1200), end: null },
-          ],
-        },
-      },
-      {
-        featureId: fid('c'),
-        series: { entries: [{ anchor: anchorOf('c-1000', [c.feature], c.vertices), start: timePointYear(1000), end: null }] },
-      },
+      history('top', [{ year: 1000, features: [aggregate('top')], vertices: [] }]),
+      history('agg', [1000, 1200].map((year) => ({ year, features: [aggregate('agg', 'top')], vertices: [] }))),
+      history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+      history('b', [
+        { year: 1000, features: [b.feature], vertices: b.vertices },
+        { year: 1200, features: [bTop.feature], vertices: bTop.vertices },
+      ]),
+      history('c', [{ year: 1000, features: [c.feature], vertices: c.vertices }]),
     ],
     settings: DEFAULT_SETTINGS,
     baseMap: DEFAULT_BASEMAP,

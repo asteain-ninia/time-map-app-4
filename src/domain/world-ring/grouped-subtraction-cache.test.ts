@@ -256,5 +256,4 @@ it('審査の最初の三角形も含め、くびれの幅・極・始点を替�
   }
   expect(skipped).toBeGreaterThanOrEqual(32);
   expect(compared).toBeGreaterThan(0);
-  console.log(JSON.stringify({ compared, skipped }));
 }, 60_000);

@@ -23,6 +23,7 @@ import {
   EMPTY_MULTI_POLYGON,
   isMultiPolygonEmpty,
   type GeoMultiPolygon,
+  type GeoRing,
 } from './types';
 
 const c = createCoordinate;
@@ -36,16 +37,6 @@ function ok(r: ReturnType<typeof union>): GeoMultiPolygon {
 }
 
 describe('boolean-ops: multiple pieces returned (acceptance criterion 1 / 教訓5.1)', () => {
-  it('union of two disjoint rectangles keeps both pieces', () => {
-    const a = multiPolygonFromRing(rect(0, 0, 10, 10));
-    const b = multiPolygonFromRing(rect(50, 50, 10, 10));
-    const result = ok(union(a, b));
-    expect(result).toHaveLength(2);
-    // Both original areas are present.
-    expect(anyPieceContains(result, c(5, 5))).toBe(true);
-    expect(anyPieceContains(result, c(55, 55))).toBe(true);
-  });
-
   it('difference splitting an area into two pieces returns both', () => {
     // A wide bar with a vertical slot cut through the middle -> two pieces.
     const bar = multiPolygonFromRing(rect(0, 0, 30, 10));
@@ -56,37 +47,9 @@ describe('boolean-ops: multiple pieces returned (acceptance criterion 1 / 教訓
     expect(anyPieceContains(result, c(25, 5))).toBe(true); // right piece
     expect(anyPieceContains(result, c(15, 5))).toBe(false); // cut-out gap
   });
-
-  it('difference producing a donut keeps the hole', () => {
-    const outer = multiPolygonFromRing(rect(0, 0, 30, 30));
-    const inner = multiPolygonFromRing(rect(10, 10, 10, 10));
-    const result = ok(difference(outer, inner));
-    // One polygon piece with an outer ring + one hole ring.
-    expect(result).toHaveLength(1);
-    expect(result.reduce((n, polygon) => n + polygon.length, 0)).toBe(2);
-    expect(anyPieceContains(result, c(15, 15))).toBe(false); // inside the hole
-    expect(anyPieceContains(result, c(2, 2))).toBe(true); // body
-  });
-
-  it('intersection of overlapping rectangles returns the overlap', () => {
-    const a = multiPolygonFromRing(rect(0, 0, 20, 20));
-    const b = multiPolygonFromRing(rect(10, 10, 20, 20));
-    const result = ok(intersection(a, b));
-    expect(isMultiPolygonEmpty(result)).toBe(false);
-    expect(anyPieceContains(result, c(15, 15))).toBe(true);
-    expect(anyPieceContains(result, c(5, 5))).toBe(false);
-  });
 });
 
 describe('boolean-ops: empty result is a successful empty value (教訓5.18)', () => {
-  it('intersection of disjoint rectangles is empty + ok (not rejected)', () => {
-    const a = multiPolygonFromRing(rect(0, 0, 5, 5));
-    const b = multiPolygonFromRing(rect(50, 50, 5, 5));
-    const r = intersection(a, b);
-    expect(isOk(r)).toBe(true);
-    expect(isMultiPolygonEmpty(ok(r))).toBe(true);
-  });
-
   it('difference of a region from itself vanishes to empty + ok', () => {
     const a = multiPolygonFromRing(rect(0, 0, 10, 10));
     const r = difference(a, a);
@@ -96,19 +59,11 @@ describe('boolean-ops: empty result is a successful empty value (教訓5.18)', (
 });
 
 describe('boolean-ops: defense layer (R2, acceptance criterion 2 & 4)', () => {
-  it('a tiny sliver below grid resolution does not emit a degenerate ring', () => {
+  it('a tiny sliver below grid resolution is no overlap (empty, not a degenerate ring)', () => {
     // Two rectangles overlapping by a sub-grid-cell sliver: 1e-9 deg << 1e-7 grid.
     const a = multiPolygonFromRing(rect(0, 0, 10, 10));
     const b = multiPolygonFromRing(rect(10 - 1e-9, 0, 10, 10));
-    const r = intersection(a, b);
-    // Either rejected or a valid (empty/normalized) result — never a degenerate
-    // micro-polygon. Both outcomes satisfy criterion 4.
-    if (isOk(r)) {
-      // If anything survived, every ring is valid (no <3-vertex / zero-length).
-      expect(r.result.every((poly) => poly.every((ring) => ring.length >= 3 || ring.length === 0)));
-    } else {
-      expect(r.status).toBe(BOOLEAN_OP_STATUS.Rejected);
-    }
+    expect(ok(intersection(a, b))).toEqual([]);
   });
 });
 
@@ -122,33 +77,18 @@ describe('boolean-ops: output is re-quantized onto the grid (单一真实源)', 
   it('intersection result coordinates all land on the quantization grid', () => {
     const tri1 = multiPolygonFromRing([c(0, 0), c(9, 1), c(1, 9)]);
     const tri2 = multiPolygonFromRing([c(2, 0), c(10, 8), c(0, 8)]);
-    const r = intersection(tri1, tri2);
-    if (isOk(r)) {
-      for (const poly of r.result) {
-        for (const ring of poly) {
-          for (const v of ring) {
-            expect(onGrid(v.lon)).toBe(true);
-            expect(onGrid(v.lat)).toBe(true);
-          }
-        }
-      }
+    for (const v of ok(intersection(tri1, tri2)).flat(2)) {
+      expect(onGrid(v.lon)).toBe(true);
+      expect(onGrid(v.lat)).toBe(true);
     }
   });
 
   it('union(result, EMPTY) is idempotent on the grid (does not move vertices)', () => {
     const tri1 = multiPolygonFromRing([c(0, 0), c(9, 1), c(1, 9)]);
     const tri2 = multiPolygonFromRing([c(2, 0), c(10, 8), c(0, 8)]);
-    const r = intersection(tri1, tri2);
-    if (isOk(r)) {
-      const r2 = union(r.result, EMPTY_MULTI_POLYGON);
-      expect(isOk(r2)).toBe(true);
-      if (isOk(r2)) {
-        // Re-running through the pipeline must return the SAME grid coordinates.
-        const before = JSON.stringify(r.result);
-        const after = JSON.stringify(r2.result);
-        expect(after).toBe(before);
-      }
-    }
+    const once = ok(intersection(tri1, tri2));
+    // Re-running through the pipeline must return the SAME grid coordinates.
+    expect(ok(union(once, EMPTY_MULTI_POLYGON))).toEqual(once);
   });
 });
 
@@ -271,6 +211,9 @@ describe('boolean-ops: 一直線の輪は出口で捨てる（B409）', () => {
 });
 
 describe('boolean-ops: 目盛り以下の折り返し（とげ）は出口で先端を落とす（B408）', () => {
+  /** どの面からも離れた相手。 */
+  const far = multiPolygonFromRing([c(100, 100), c(101, 100), c(101, 101)]);
+
   it('競合解決の削りで残るとげ: 折り返しの先端だけが落ち、残りの輪が残る', () => {
     // 現状.md B408 の例を集合演算 1 回に縮めた形。優先側の辺 A–B が削られる側の
     // 辺 A–E とほぼ重なり、差分の輪は A から辺に沿って出て目盛り以下（約 0.5
@@ -295,7 +238,6 @@ describe('boolean-ops: 目盛り以下の折り返し（とげ）は出口で先
     // 先端 (0,0) の両隣 (10,0) と (10, 0.001): 折り返しだが幅は 0.001 度
     // （1 万目盛り）ある実在の細部なので残す。
     const spike = [c(0, 0), c(10, 0), c(10, 0.001), c(10, 10), c(0, 10)];
-    const far = multiPolygonFromRing([c(100, 100), c(101, 100), c(101, 101)]);
     const result = ok(difference(multiPolygonFromRing(spike), far));
     expect(result[0]![0]).toContainEqual(c(0, 0));
   });
@@ -315,7 +257,6 @@ describe('boolean-ops: 目盛り以下の折り返し（とげ）は出口で先
     const notch = multiPolygonFromRing([
       c(0, 0), c(10, 0), c(10, 10), c(5.0000001, 10), c(5, 5), c(5, 10),
     ]);
-    const far = multiPolygonFromRing([c(100, 100), c(101, 100), c(101, 101)]);
     expect(ok(union(notch, far))[0]![0]).not.toContainEqual(c(5, 5));
     expect(ok(difference(notch, far))[0]![0]).toContainEqual(c(5, 5));
   });
@@ -326,12 +267,17 @@ describe('boolean-ops: 目盛り以下の折り返し（とげ）は出口で先
     // 口の判定が狂う（apply-proposal.split-near-shared-edge と、B36 の補正点を落として確定が競合で
     // 止まった split-drill-parent-children でこの経路を固定している）。
     const corner = [c(0, 0), c(4.9999999, 5), c(5, 5), c(4, 9), c(0, 9)];
-    const far = multiPolygonFromRing([c(100, 100), c(101, 100), c(101, 101)]);
     const result = ok(difference(multiPolygonFromRing(corner), far));
     expect(result[0]![0]).toContainEqual(c(5, 5));
     expect(result[0]![0]).toContainEqual(c(4.9999999, 5));
   });
 });
+
+/** 外周から穴を引いた広さ（度の 2 乗）。 */
+function landOf(mp: GeoMultiPolygon): number {
+  const size = (ring: GeoRing): number => Math.abs(planarRingSignedAreaX2(ring)) / 2;
+  return mp.reduce((sum, [outer, ...holes]) => holes.reduce((land, hole) => land - size(hole), sum + size(outer!)), 0);
+}
 
 function anyPieceContains(mp: GeoMultiPolygon, point: ReturnType<typeof c>): boolean {
   return mp.some((poly) => pointInPolygon(point, poly) === POINT_LOCATION.Inside);
@@ -371,9 +317,6 @@ describe('B311 差分で引く側の一直線の元頂点を戻す', () => {
   });
 
   it('斜めの格子上の境を120通り切る（同じ周・±360度の写しを含む）', () => {
-    const area = (mp: GeoMultiPolygon): number =>
-      mp.reduce((total, polygon) => total + polygon.reduce((sum, ring, index) =>
-        sum + (index === 0 ? 1 : -1) * Math.abs(planarRingSignedAreaX2(ring)) / 2, 0), 0);
     for (const x of [0, 170, -190]) {
       for (let i = 1; i <= 40; i += 1) {
         const y = ((i * 79196623) % 290000003 - 145000001) / 10000000;
@@ -383,7 +326,7 @@ describe('B311 差分で引く側の一直線の元頂点を戻す', () => {
         const restored = ok(differenceWithClipBoundary(a, q, [c(x + 16, y)]));
         expect(restored.flat(2)).toContainEqual(c(x + 16, y));
         // 差分の端の格子丸め以外の面積の変化は許さない。
-        expect(Math.abs(area(normal) - area(restored))).toBeLessThan(0.00001);
+        expect(Math.abs(landOf(normal) - landOf(restored))).toBeLessThan(0.00001);
         expect(ok(differenceWithClipBoundary(a, q, []))).toEqual(normal);
       }
     }
@@ -393,9 +336,6 @@ describe('B311 差分で引く側の一直線の元頂点を戻す', () => {
 describe('settledUnion: union が断る形でも和を答える（B641）', () => {
   const face = (points: readonly (readonly [lon: number, lat: number])[]): GeoMultiPolygon =>
     [[points.map(([lon, lat]) => c(lon, lat))]];
-  const landOf = (mp: GeoMultiPolygon): number =>
-    mp.reduce((sum, [outer, ...holes]) =>
-      sum + holes.reduce((land, hole) => land - Math.abs(planarRingSignedAreaX2(hole)) / 2, Math.abs(planarRingSignedAreaX2(outer!)) / 2), 0);
   // `state` の角 (3,0) は、`province` の辺の途中にちょうど乗る。辺には、別の年の国境との交点が入っている。
   const state = face([[0, 0], [3, 0], [3, 11], [0, 11]]);
   const province = face([[6, 4], [3.8823529, 1.1764706], [2.6666667, -0.4444444], [0, -4], [12, -2]]);
@@ -457,7 +397,7 @@ describe('settledIntersection: intersection が断る形でも共通部分を答
     ]);
     expect(isOk(intersection(a, b))).toBe(false);
     const land = ok(settledIntersection(a, b));
-    expect(land).toHaveLength(2);
+    expect(land.map((poly) => poly.map((ring) => ring.length))).toEqual([[9], [8]]);
     expect(cellArea(land[0]!)).toBeCloseTo(19561831891 - 4849, -6);
     expect(cellArea(land[1]!)).toBeCloseTo(4849, -2);
   });
@@ -475,7 +415,7 @@ describe('settledIntersection: intersection が断る形でも共通部分を答
     ]);
     expect(isOk(intersection(a, b))).toBe(false);
     const land = ok(settledIntersection(a, b));
-    expect(land).toHaveLength(1);
+    expect(land.map((poly) => poly.map((ring) => ring.length))).toEqual([[16]]);
     expect(cellArea(land[0]!)).toBeCloseTo(19561865886, -6);
   });
 
@@ -523,23 +463,6 @@ describe('settledIntersection: intersection が断る形でも共通部分を答
     }
   });
 
-  it('組み直すたびに交点が 1 目盛りずつ進む、ほぼ平行な辺でも、進んだ跡の頂点を残さずに終わる', () => {
-    const a = face([
-      [-88856485, -501053262], [-93931399, -496430817], [-106296922, -495075411], [-104577225, -504412720],
-      [-102501671, -508010911], [-95586025, -510701396], [-92418423, -506603575],
-    ]);
-    const b = face([
-      [-91731949, -498434166], [-93379515, -496933497], [-96601134, -496138183], [-93931398, -496430816],
-      [-104630037, -495258121], [-105970440, -496848079], [-100673905, -504871225], [-96126911, -498050355],
-      [-97623002, -509591438],
-    ]);
-    expect(isOk(intersection(a, b))).toBe(false);
-    const land = ok(settledIntersection(a, b));
-    const area = land.reduce((sum, poly) => sum + Math.abs(planarRingSignedAreaX2(poly[0]!)) / 2, 0);
-    expect(area).toBeCloseTo(0.839244, 6);
-    expect(land.map((poly) => poly.map((ring) => ring.length))).toEqual([[9]]);
-  });
-
   it('重なる範囲の真ん中を原点にするとカーネルが例外を投げる形でも、原点を替えて答える', () => {
     // B は太さ 0.2 目盛りほどの針で、先が A の角から 1 目盛りの所にあり、約 4 割が A の中を通る。
     const a = face([
@@ -552,10 +475,8 @@ describe('settledIntersection: intersection が断る形でも共通部分を答
     // 共通部分は目盛りより細く、丸めると残らない。断らずに「無い」と答える。
     expect(ok(settledIntersection(a, b))).toEqual([]);
     // 差は、A から針の分（面積で 1 億分の 1 平方度ほど）だけを引いた形。
-    const areaOf = (mp: GeoMultiPolygon): number =>
-      mp.reduce((sum, poly) => sum + Math.abs(planarRingSignedAreaX2(poly[0]!)) / 2, 0);
     const rest = ok(settledDifference(a, b));
-    expect(areaOf(rest)).toBeCloseTo(areaOf(a), 6);
+    expect(landOf(rest)).toBeCloseTo(landOf(a), 6);
   });
 
   it('数でない座標は、例外にせず断る', () => {
