@@ -67,12 +67,14 @@
 // 純粋。変わらない錨・系列は同じ参照のまま返す。
 
 import { createAnchorSnapshot } from '../anchor';
+import { intersectIntervals, overlapsAny, type TimeInterval } from '../affiliation/series-intervals';
 import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type Feature } from '../feature';
 import { alignMultiPolygon, samePointAcrossSeam, samePointKey } from '../geo/seam';
 import { grownFlaw, NO_FLAWS, ringCoordinates, ringFlaws, type RingFlaws } from '../geometry/ring-flaws';
 import { locatePointInMultiPolygon, POINT_LOCATION, ringIsCollinear } from '../geometry/predicates';
+import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import type { FeatureId, RingId, VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -727,11 +729,23 @@ function growsOverOthers(histories: readonly FeatureHistory[], h: number, e: num
   if (was === undefined || now === undefined) return true;
   const grown = subtractLand(now, was, []);
   if (grown.kind === 'empty') return false;
-  const [start, end] = [before.start, effectiveEnd(series.entries, e, calendar)];
+  // 直轄領の錨は、上位領域が1枚の面である年やまだ始まっていない年にも記録だけ残りうる。
+  // 錨の有効区間と実在区間の積だけを見る。通常の末端地物は錨の区間そのものが実在区間なので索引は不要。
+  const activeDuring = (id: FeatureId, entry: AnchorEntry, end: TimePoint | null): readonly TimeInterval[] => {
+    const intervals = [{ start: entry.start, end }];
+    const own = entry.anchor.snapshot.features.find((f) => f.id === id);
+    return own !== undefined && isDirectDomainLeaf(own)
+      ? intersectIntervals(intervals, existenceIntervals(existenceIndexOf(histories, calendar), id), calendar)
+      : intervals;
+  };
+  const active = activeDuring(owner, before, effectiveEnd(series.entries, e, calendar));
+  if (active.length === 0) return false;
   return histories.some((other) => other.featureId !== owner && other.series.entries.some((entry, i) => {
     if (!snapshotNearRegion(entry.anchor.snapshot, region)) return false;
     const until = effectiveEnd(other.series.entries, i, calendar);
-    if ((end !== null && compare(entry.start, end, calendar) >= 0) || (until !== null && compare(until, start, calendar) <= 0)) return false;
+    if (!overlapsAny(entry.start, until, active, calendar)) return false;
+    const otherActive = activeDuring(other.featureId, entry, until);
+    if (!otherActive.some(({ start, end }) => overlapsAny(start, end, active, calendar))) return false;
     const land = landIn(entry, other.featureId);
     return land !== undefined && (grown.kind === 'rejected' || landsShareLand(grown.land, land));
   }));

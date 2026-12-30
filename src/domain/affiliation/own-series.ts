@@ -432,7 +432,7 @@ function sourceSideCollapsible(sources: readonly FeatureHistory[]): ReadonlySet<
  * 同じであれば、直前の錨へ吸収する（直前の錨が、吸収した錨の終了年まで有効になる）。どの年の表示も
  * 変わらない。
  */
-function collapseRecords(
+export function collapseRecords(
   histories: readonly FeatureHistory[],
   removable: (history: FeatureHistory, entry: AnchorEntry) => boolean,
   calendar: Calendar,

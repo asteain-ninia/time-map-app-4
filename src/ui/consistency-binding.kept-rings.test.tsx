@@ -16,6 +16,7 @@ import { buildSnapshot } from '../domain/editing/edit-flow';
 import { createLeafFeature, isDirectDomainLeaf, withAttributes, withLeafShape, type LeafFeature } from '../domain/feature';
 import { intersection, isMultiPolygonEmpty, isOk, type GeoMultiPolygon } from '../domain/geometry/index';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
+import { REPAIR_OPTION, checkConsistency } from '../domain/persistence/index';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
@@ -32,8 +33,9 @@ import {
 } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
-import { Y, aggOf, hist, issues, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
-import { featuresAt, verticesAt } from './live-lookup';
+import { VanishApp, Y, aggOf, calendar, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
+import { existingFeaturesAt, featuresAt, verticesAt } from './live-lookup';
+import { EMPTY_REPAIR_CHOICES, REPAIR_OUTCOME, applyChosenRepairs, buildRepairRows, setRepairChoice } from './file-ops/repair-flow';
 import { ANCHOR_INTERVAL_OP } from './property/contracts';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { buildVertexDeletePlan } from './vertex-delete';
@@ -822,6 +824,66 @@ describe('より新しい年に描いた飛び地と、重なりの解決で切�
       expectSound(s);
     });
 
+    /** 重なりの解決を挟まずに角を削除でき、取り消しとやり直しで両側の記録に戻る。 */
+    const deleteAt1100 = (s: Session, corner: string): void => {
+      expectSound(s);
+      expect(preSave(s.root)).toEqual([]);
+      const app = new VanishApp(s.root);
+      expect(app.deleteVertices('A', 1100, [corner]).status).toBe('committed');
+      const after = app.root;
+      app.undo();
+      expect(app.root).toEqual(s.root);
+      app.redo();
+      expect(app.root).toEqual(after);
+      s.root = app.root;
+      expectSound(s);
+      expect(preSave(s.root)).toEqual([]);
+    };
+
+    it('切り離す直前に引かなかった角を、後の片が同じ番号で引いても外さない', () => {
+      // 1200 年に m2 を持たない四角に替え、1300 年にその東側を S に渡す。S の穴の中に
+      // 残った片は m2 を引くが、切る直前の r-main からその番号を引き継いではいない。
+      const ring = (name: string, ids: string[]) => createTerritoryRing(asRingId(name), ids.map(asVertexId));
+      const main = (ids: string[]) => ring('r-main', ids);
+      const sheet = (rings: ReturnType<typeof main>[]) => withLeafShape(A, createShape(rings));
+      const piece = ['p0', 'p1', 'p2', 'm2', 'p4'];
+      const pool = verts([['m0', 0, 0], ['m1', 40, 0], ['m2', 40, 40], ['m3', 0, 40],
+        ['w1', 50, 0], ['w2', 50, 42], ['w3', 0, 42], ['s0', 20, 0], ['s3', 20, 42],
+        ['p0', 36, 36], ['p1', 44, 36], ['p2', 44, 38], ['p4', 36, 40]]);
+      const frame = (year: number, f: LeafFeature) => ({ year, features: [f],
+        vertices: pool.filter((v) => f.shape.rings.some((r) => r.vertexIds.includes(v.id))) });
+      const base = sheet([main(['m0', 'm1', 'm2', 'm3'])]);
+      const wider = sheet([main(['m0', 'w1', 'w2', 'w3'])]);
+      const kept = sheet([main(['m0', 's0', 's3', 'w3']), ring('r-piece', piece)]);
+      const ceded = createLeafFeature(asFeatureId('S'), ATTRIBUTES, COLOR, createShape([ring('r-S', ['s0', 'w1', 'w2', 's3']),
+        createHoleRing(asRingId('h-S'), piece.map(asVertexId).reverse(), asRingId('r-S'))]));
+      const s = new Session(project([hist('A', [frame(1000, base), frame(1200, wider), frame(1300, kept)]),
+        hist('S', [frame(1300, ceded)])]));
+      deleteAt1100(s, 'm2');
+      expect(s.leafAt(1100)!.shape.rings[0]!.vertexIds).toEqual(['m0', 'm1', 'm3'].map(asVertexId));
+      expect(s.leafAt(1200)!.shape).toEqual(wider.shape);
+      expect(s.leafAt(1300)!.shape).toEqual(kept.shape);
+    });
+
+    it('大きな穴の中の飛び地を広げてから切り離した片には、その飛び地の角の削除が届く', () => {
+      const nested = withLeafShape(A, createShape([
+        createTerritoryRing(asRingId('land'), four('t')),
+        createHoleRing(asRingId('hole'), four('h'), asRingId('land')),
+        createTerritoryRing(asRingId('r-main'), four('m'), asRingId('hole')),
+      ]));
+      const box = (id: string, bounds: Box) => cornersOf(bounds).map(([x, y], i): Named => [id + String(i), x, y]);
+      const bodies = verts([...box('t', [-30, -30, 70, 70]), ...box('h', [-20, -20, 60, 60]), ...box('m', [0, 0, 40, 40])]);
+      const s = shift(new Session(project([hist('A', [{ year: 1000, features: [nested], vertices: bodies }])])),
+        1200, [40, 0], [48, 0]).add('S', 1300, CUTTER);
+      const later = s.leafAt(1300)!.shape.rings;
+      const part = later.find((r) => r.vertexIds.includes(asVertexId('m2')))!;
+      expect(part.id).not.toBe(asRingId('r-main'));
+      expect(part.parentRingId).toBe(asRingId('hole'));
+      deleteAt1100(s, 'm2');
+      expect(s.leafAt(1300)!.shape.rings).toEqual(later.map((r) => r.id === part.id
+        ? { ...r, vertexIds: r.vertexIds.filter((id) => id !== asVertexId('m2')) } : r));
+    });
+
     it('描いた飛び地の角を、途中の年からアプリが隣の頂点に替えていても、飛び地の角は残す', () => {
       const s = new Session().add('N', 1300, [[40, 40], [50, 40], [50, 50], [40, 50]]);
       redraw(s, 1200, ['m0', 'm1', 'n', 'm3'], verts([['n', 20, 20]]));
@@ -882,6 +944,99 @@ describe('より新しい年に描いた飛び地と、重なりの解決で切�
       return shift(new Session(project([hist('A', [{ year: 1000, features: [leaf], vertices: bodies }]), ...far])), 1200, [40, 0], [48, 0])
         .add('S', 1300, [[10, 10], [60, 10], [60, 12], [12, 12], [12, 45], [10, 45]]);
     };
+
+    it('より新しい年にある目盛り未満の重なりを、角を外して増えた土地と数えない', () => {
+      // R の二つの飛び地の外接矩形は、削除する角を囲む。西の飛び地はくぼみの外で、東の飛び地の斜辺だけが
+      // もとから A の別の飛び地と、1/√10 目盛りの帯だけ重なる（辺の傾き 3、縦に 1 目盛り）。
+      const s = dented();
+      const feature = s.leafAt(1300)!;
+      const islet = createTerritoryRing(asRingId('far-A'), ['fa', 'fb', 'fc'].map(asVertexId));
+      const bodies = verts([['fa', 100, 0], ['fb', 104, 0], ['fc', 104, 12]]);
+      const east = verts([['e0', 101, 2.9999999], ['e1', 103, 8.9999999], ['e2', 101, 12]]);
+      const west = verts([['w0', -4, 19], ['w1', -2, 19], ['w2', -4, 21]]);
+      const neighbour = createLeafFeature(asFeatureId('R'), ATTRIBUTES, COLOR, createShape([
+        createTerritoryRing(asRingId('far-R'), east.map((v) => v.id)), createTerritoryRing(asRingId('west-R'), west.map((v) => v.id)),
+      ]));
+      s.reshape(1300, withLeafShape(feature, createShape([...feature.shape.rings, islet])),
+        [...verticesAt(s.root, Y(1300)).byId.values(), ...bodies]);
+      s.root = project([...s.root.histories, hist('R', [{ year: 1400, features: [neighbour], vertices: [...east, ...west] }])]);
+      const before = s.leafAt(1300)!.shape.rings;
+      const piece = before.find((r) => r.vertexIds.includes(asVertexId('d')))!;
+      expect(piece.id).not.toBe(asRingId('r-main'));
+      const original = land.landOfShape(createShape([islet]), createVertexStore(bodies))!;
+      const adjacent = land.landOfShape(neighbour.shape, createVertexStore([...east, ...west]))!;
+      expect(land.landsShareLand(original, adjacent)).toBe(true);
+      deleteAt1100(s, 'd');
+      expect(s.leafAt(1400)!.shape.rings).toEqual(before.map((r) => r.id === piece.id
+        ? { ...r, vertexIds: r.vertexIds.filter((id) => id !== asVertexId('d')) } : r));
+    });
+
+    // D の錨を分けずに上位領域 N の記録だけを切り替える。D の実在区間は N の種類や解散に従う。
+    it.each([
+      ['ずっと末端', [false, false, false], [false, false, false]],
+      ['片の錨の途中で集約へ戻る', [false, true, true], [true, true, true]],
+      ['片の次の錨で初めて集約へ戻る', [false, false, true], [false, false, true]],
+      ['片の錨の途中で解散して独立する', [false, true, true], [true, true, true]],
+      ['国がまだ始まっていない年だけ片が続く', [false, false, true], [false, false, true]],
+    ] as const)('存在する年だけ直轄領の土地を調べる: %s', (kind, exists, keeps) => {
+      const s = keeps[0] === false && keeps[2] === true
+        ? shift(dented(), 1500, [0, 0], [-3, -3]) : dented();
+      const dd = leafOf('D', ['d0', 'd1', 'd2'], { parent: 'N', directDomain: true });
+      const ddBodies = verts([['d0', 20.2, 20.2], ['d1', 20.5, 20.3], ['d2', 20.3, 20.5]]);
+      const ordinary = leafOf('N', ['n0', 'n1', 'n2']);
+      const remote = verts([['n0', -70, -20], ['n1', -60, -20], ['n2', -70, -10]]);
+      const former = { year: 900, end: 1000, features: [aggOf('N')], vertices: [] };
+      const leaf = { year: 1000, features: [ordinary], vertices: remote };
+      const restored = { year: 1400, features: [aggOf('N')], vertices: [] };
+      const parent = kind === '片の錨の途中で集約へ戻る' ? [former, { ...leaf, end: 1400 }, restored]
+        : kind === '片の次の錨で初めて集約へ戻る' ? [former, { ...leaf, end: 1500 }, { ...restored, year: 1500 }]
+        : kind === '国がまだ始まっていない年だけ片が続く' ? [{ ...restored, year: 1500 }]
+        : kind === '片の錨の途中で解散して独立する'
+          // N の集約地物の記録が 1 日も残らない形でも、終わりと同時に始まる D は実在する。
+          ? [former, { ...leaf, end: 1400 }]
+          : [former, leaf];
+      const ddHistory = kind === '片の錨の途中で解散して独立する'
+        ? hist('D', [{ year: 900, end: 1000, features: [dd], vertices: ddBodies },
+          { year: 1400, features: [dd], vertices: ddBodies }])
+        : hist('D', [{ year: 900, features: [dd], vertices: ddBodies }]);
+      s.root = project([...s.root.histories, hist('N', parent), ddHistory]);
+      const years = [1300, 1400, 1500];
+      const hasD = (year: number) => existingFeaturesAt(s.root, Y(year)).some((f) => f.id === asFeatureId('D'));
+      expect(years.map(hasD)).toEqual(exists);
+      const before = s.root.histories.filter((h) => h.featureId !== A.id);
+      const rings = years.map((year) => s.leafAt(year)!.shape.rings);
+      expect(rings.every((rs) => rs.some((r) => r.id !== asRingId('r-main') && r.vertexIds.includes(asVertexId('d'))))).toBe(true);
+      // 末端の国が D の記録を残した年は、記録の上では「下位領域を持つ末端地物」の確認が出る。
+      // 読み込み修復の「そのまま残す」で記録を変えず受け入れられる材料で、別の不整合は持たない。
+      const warning = kind !== '片の錨の途中で解散して独立する' && kind !== '国がまだ始まっていない年だけ片が続く';
+      const sameWarnings = (root: DomainRoot) => {
+        const list = [...new Set(issues(root).map((i) => i.split('@')[0]))];
+        expect(list).toEqual(warning ? ['shape-preservation/leaf-with-children[N]'] : []);
+        expect(issues(reopen(root))).toEqual(issues(root));
+        expect(preSave(root)).toEqual(warning ? ['leaf-with-children(聞く)'] : []);
+      };
+      sameWarnings(s.root);
+      const rows = buildRepairRows(checkConsistency(s.root, calendar));
+      const choice = rows.reduce((choices, row) => setRepairChoice(choices, row.index, REPAIR_OPTION.KeepLeafWithChildren), EMPTY_REPAIR_CHOICES);
+      const accepted = applyChosenRepairs(s.root, rows, choice, calendar);
+      expect(accepted.outcome).toBe(REPAIR_OUTCOME.Applied);
+      if (accepted.outcome !== REPAIR_OUTCOME.Applied) throw new Error('読み込めない');
+      expect(accepted.project).toEqual(s.root);
+      const app = new VanishApp(s.root);
+      expect(app.deleteVertices('A', 1100, ['d']).status).toBe('committed');
+      const edited = app.root;
+      app.undo();
+      expect(app.root).toEqual(s.root);
+      app.redo();
+      expect(app.root).toEqual(edited);
+      s.root = app.root;
+      sameWarnings(s.root);
+      expect(s.rings(1200).join()).not.toContain('20,20');
+      expect(years.map((year) => s.leafAt(year)!.shape.rings)).toEqual(rings.map((rs, i) => keeps[i] ? rs :
+        rs.map((r) => ({ ...r, vertexIds: r.vertexIds.filter((id) => id !== asVertexId('d')) }))));
+      expect(s.root.histories.filter((h) => h.featureId !== A.id)).toEqual(before);
+      expect(years.map(hasD)).toEqual(exists);
+    });
 
     it('へこんだ角を外した片が、歴史の錨の途中の年からある面情報と重なるなら、角を残して確定する', () => {
       const s = dented().add('R', 1400, [[20, 20], [28, 22], [22, 28]]);

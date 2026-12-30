@@ -258,6 +258,8 @@ export interface EndHereImpactView {
 export function buildEndHereImpactView(input: {
   /** 終わらせる地物の名前。 */
   readonly targetName: string;
+  /** 確定後、対象の地物にどの年の記録も残らない。 */
+  readonly targetHistoryRemoved?: boolean;
   /** 終わる時点。 */
   readonly at: TimePoint;
   /** その年から最上位になる下位領域の件数（名前が引けないものも数える）。 */
@@ -300,7 +302,9 @@ export function buildEndHereImpactView(input: {
         testId: 'ends',
         heading: PROPERTY_STRINGS.endHereImpactHeadingEnds,
         lines: [
-          PROPERTY_STRINGS.endHereImpactLineEnds(yearLabel, input.removedAnchor !== undefined),
+          input.targetHistoryRemoved === true
+            ? PROPERTY_STRINGS.impactTitle(targetName)
+            : PROPERTY_STRINGS.endHereImpactLineEnds(yearLabel, input.removedAnchor !== undefined),
           ...(input.removedAnchor === undefined ? [] : [PROPERTY_STRINGS.endHereImpactAnchorRemoved(yearLabel, input.removedAnchor.changes)]),
           ...(reappearsLabel === undefined ? [] : [PROPERTY_STRINGS.endHereImpactReappears(reappearsLabel)]),
         ],
