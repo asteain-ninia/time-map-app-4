@@ -19,7 +19,7 @@ import {
   type SeriesResult,
 } from '../anchor-series';
 import { aggregate, fid, history, leafTile, type EntrySpec } from '../deletion/fixtures';
-import { withChosenParentId, type Feature } from '../feature';
+import { withChosenParentId, isAreaFeature, type Feature } from '../feature';
 import { existingSliceAt } from '../hierarchy/existence';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
@@ -80,7 +80,7 @@ function extendAndSplit(
       return withEntrySnapshot(
         entry,
         createAnchorSnapshot(
-          entry.anchor.snapshot.features.map((f) => (f.id === fid(id) ? withChosenParentId(f, fid(parent)) : f)),
+          entry.anchor.snapshot.features.map((f) => (isAreaFeature(f) && f.id === fid(id) ? withChosenParentId(f, fid(parent)) : f)),
           entry.anchor.snapshot.vertices,
         ),
       );

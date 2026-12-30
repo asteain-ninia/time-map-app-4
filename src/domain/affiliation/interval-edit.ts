@@ -43,8 +43,9 @@ import {
   FEATURE_KIND,
   isDirectDomainLeaf,
   isTopLevelByUser,
-  type Feature,
   withParentId,
+  isAreaFeature,
+  type Feature,
 } from '../feature';
 import { displayedIntervals, soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import { featureRecordAtIn } from '../editing/containing-history';
@@ -160,7 +161,7 @@ export function repointParentWithin(
       return withEntrySnapshot(
         entry,
         createAnchorSnapshot(
-          entry.anchor.snapshot.features.map((f) => (f.id === id ? withParentId(f, toParentId) : f)),
+          entry.anchor.snapshot.features.map((f) => (isAreaFeature(f) && f.id === id ? withParentId(f, toParentId) : f)),
           entry.anchor.snapshot.vertices,
         ),
       );

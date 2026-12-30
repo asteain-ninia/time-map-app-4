@@ -8,7 +8,7 @@ import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { ANCHOR_EDIT_CELL, ANCHOR_EDIT_ITEMS, anchorEditTable, type AnchorEditChoices } from '../domain/editing/anchor-edit';
-import { createAggregateFeature, createLeafFeature, createLineFeature, createPointFeature, FEATURE_KIND, referencedVertexIds, type Feature, type OptionalCommonFields } from '../domain/feature';
+import { createAggregateFeature, createLeafFeature, createLineFeature, createPointFeature, FEATURE_KIND, referencedVertexIds, type Feature, type OptionalAreaFields } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency, manifestToProject, parseManifest, PARSE_OUTCOME, serialize } from '../domain/persistence/index';
 import { createHoleRing, createShape, createTerritoryRing, type PoleSide } from '../domain/ring';
@@ -27,7 +27,7 @@ const color = createColorInfo(false, '#101010', '#202020', '#303030');
 const red = createColorInfo(false, '#ff0000', '#202020', '#303030');
 
 type Corner = readonly [string, number, number];
-interface Rec extends OptionalCommonFields {
+interface Rec extends OptionalAreaFields {
   readonly year: number;
   readonly end?: number;
   readonly name?: string;
@@ -598,27 +598,6 @@ describe('錨編集: 上位領域', () => {
     const result = edit(root, 'x', 1000, { parent: 'newer' });
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     expect(result).toMatchObject({ message: '移動先の面情報が見つからないため、所属変更できません。' });
-  });
-
-  it('点情報だけを下位領域に持つ上位領域になるときは、錨編集でできることを言って断る（B577）', () => {
-    const town = (year: number, parentId?: typeof p) => createAnchorEntry(
-      createAnchor(asAnchorId(`t@${String(year)}`), createAnchorSnapshot(
-        [createPointFeature(asFeatureId('t'), createBasicAttributes('都市', 0, 9999), color, asVertexId('t0'), parentId === undefined ? {} : { parentId })],
-        createVertexStore([createVertex(asVertexId('t0'), createCoordinate(5, 5))]),
-      )),
-      y(year), null,
-    );
-    // 国 p の面情報の下位領域 k は 1300 年に終わる。
-    const root = rootOf(
-      { featureId: asFeatureId('t'), series: { entries: [town(1000, p), town(1300)] } },
-      history('k', [{ year: 1000, end: 1300, corners: other, parentId: p }]),
-      history('p', [{ year: 1000, name: '王国', aggregate: true }]),
-    );
-    const result = edit(root, 't', 1300, { parent: 'older' });
-    expect(result).toMatchObject({
-      status: PROCESS_STATUS.Rejected,
-      message: '「都市」だけを「王国」の下位領域にすることはできません。点情報・線情報だけを下位領域に持つ上位領域は、形が無いため地図に表示できません。「上位領域」を「そのまま」にするか、先に面情報を「王国」の下位領域にしてください。',
-    });
   });
 
   it('形を持つ末端が上位領域になる形では、選んだ錨の期間だけ直轄領ができる', () => {

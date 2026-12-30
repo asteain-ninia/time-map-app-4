@@ -55,7 +55,7 @@
 
 import { createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, hasGapAfter, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
-import { FEATURE_KIND, isTopLevelByUser, withChosenParentId } from '../feature';
+import { FEATURE_KIND, isTopLevelByUser, withChosenParentId, isAreaFeature } from '../feature';
 import {
   aggregateRecordIntervals,
   existenceIndexOf,
@@ -687,7 +687,7 @@ export function applyParentCarry(
     const entries = baseSeries.entries.map((entry) => {
       if (!plan.carried.some((t) => compare(t, entry.start, calendar) === 0)) return entry;
       const features = entry.anchor.snapshot.features.map((f) => {
-        if (f.id !== plan.targetId) return f;
+        if (!isAreaFeature(f) || f.id !== plan.targetId) return f;
         const alreadyChosen =
           f.parentId === newParentId && (newParentId !== undefined || isTopLevelByUser(f));
         return alreadyChosen ? f : withChosenParentId(f, newParentId);

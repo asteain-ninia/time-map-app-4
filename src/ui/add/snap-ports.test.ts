@@ -20,7 +20,7 @@ import {
   createLineFeature,
   createPointFeature,
   withParentId,
-  type Feature,
+  type Feature, type LeafFeature,
 } from '../../domain/feature';
 import {
   B191_ABSENT_YEAR,
@@ -68,7 +68,7 @@ function squareLeaf(
   ox: number,
   oy: number,
   size: number,
-): { feature: Feature; vertices: Vertex[] } {
+): { feature: LeafFeature; vertices: Vertex[] } {
   const corners = [
     [0, 0],
     [size, 0],

@@ -72,6 +72,7 @@ import {
   isDirectDomainLeaf,
   withChosenParentId,
   withoutDirectDomainMark,
+  isAreaFeature,
   type Feature,
 } from '../domain/feature';
 import { compare as compareTime } from '../domain/time/normalized';
@@ -203,7 +204,7 @@ function runSetEndWithRestoreChoice(
       entry,
       createAnchorSnapshot(
         entry.anchor.snapshot.features.map((f) => {
-          if (f.id !== intent.featureId) return f;
+          if (!isAreaFeature(f) || f.id !== intent.featureId) return f;
           // 直轄領の印は元の上位領域の分け残しの印なので、所属を変えるなら外す。
           const base = isDirectDomainLeaf(f) ? withoutDirectDomainMark(f) : f;
           // 「後の記録の所属へ早める（最上位）」は画面で明示的に選んだ最上位なので、後の記録の印の

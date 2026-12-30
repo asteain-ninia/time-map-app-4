@@ -243,8 +243,8 @@ export const shapeSchema = z
 // 不正状態を表現不能に (技術方針 2.10): an aggregate has NO `shape` key (its area
 // is the runtime union of children — FR-35); a leaf HAS a `shape`. `.strict()`
 // means a `shape` accidentally placed on an aggregate is REJECTED, and a
-// `childIds` on a leaf is REJECTED. kindLabel/parentId/detailDocument/referenceName
-// are optional (key-absent).
+// `childIds` on a leaf is REJECTED. parentId は面情報だけの欄で、点・線に
+// あれば REJECTED。kindLabel/parentId/detailDocument/referenceName are optional (key-absent).
 
 // The maximum accepted length of a作業メモ (FR-98; 欄名は詳細文書のまま) is DEFINED on the domain side
 // (feature.ts, next to the field and its birth-time RangeError guard) and merely
@@ -260,7 +260,6 @@ const featureCommon = {
   attributes: basicAttributesSchema,
   color: colorInfoSchema,
   kindLabel: z.string().optional(),
-  parentId: idSchema.optional(),
   // 作業メモ (FR-98。プレーンテキスト。欄名は詳細文書だった頃のまま) — optional
   // (key-absent). The serializer never writes the key for an absent memo, and the
   // deserialize boundary collapses a hand-crafted '' to absent (canonical empty form).
@@ -268,6 +267,15 @@ const featureCommon = {
   // 参照名 (FR-98): 本アプリの外にある資料を指す名前 1 件。optional (key-absent)。
   // 種別ラベルと同じく上限は持たない。
   referenceName: z.string().optional(),
+};
+
+/**
+ * 面情報（末端地物・集約地物）だけが持つ欄。点情報と線情報は上位領域を持たない（FR-34）ので、これらの欄のある点情報・
+ * 線情報は、知らない欄と同じく `.strict()` が断る。
+ */
+const areaCommon = {
+  ...featureCommon,
+  parentId: idSchema.optional(),
   // 分け残し（直轄領）の印（FR-37 / 所有者の裁定 2026-09-07「名前で判定しない」）。
   // 値は true だけ（印なしは鍵ごと書かない。印が無い＝分け残しとして扱わない）。
   directDomain: z.literal(true).optional(),
@@ -301,7 +309,7 @@ export const lineFeatureSchema = z
 export const leafFeatureSchema = z
   .object({
     kind: z.literal('leaf'),
-    ...featureCommon,
+    ...areaCommon,
     shape: shapeSchema,
   })
   .strict();
@@ -317,7 +325,7 @@ export const leafFeatureSchema = z
 export const aggregateFeatureSchema = z
   .object({
     kind: z.literal('aggregate'),
-    ...featureCommon,
+    ...areaCommon,
     childIds: z.unknown().transform((): undefined => undefined).optional(),
   })
   .strict();

@@ -10,7 +10,7 @@ import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../
 import type { DomainProject } from '../domain/persistence/serialize';
 import { timePointYear as Y } from '../domain/time/time-point';
 
-const withName = (feature: Feature, name: string): Feature =>
+const withName = <F extends Feature>(feature: F, name: string): F =>
   ({ ...feature, attributes: { ...feature.attributes, name } });
 
 const rootOf = (histories: DomainProject['histories']): DomainProject =>

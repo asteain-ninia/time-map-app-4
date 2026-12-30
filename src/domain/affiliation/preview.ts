@@ -9,7 +9,7 @@
 //
 // 文言は持たない（UI 側で組む）。返すのは機械可読な ID と件数だけである。
 
-import { FEATURE_KIND, withChosenParentId, type Feature } from '../feature';
+import { FEATURE_KIND, withChosenParentId, isAreaFeature, type Feature } from '../feature';
 import { existingFeatures } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -62,7 +62,7 @@ export function aggregatesAbsentAfterMove(
   const standing = (list: readonly Feature[]): ReadonlySet<FeatureId> =>
     new Set(existingFeatures(list, () => false).map((f) => f.id));
   const before = standing(features);
-  const after = standing(features.map((f) => (moved.has(f.id) ? withChosenParentId(f, gainingId) : f)));
+  const after = standing(features.map((f) => (isAreaFeature(f) && moved.has(f.id) ? withChosenParentId(f, gainingId) : f)));
   const gone = features.filter((f) => f.kind === FEATURE_KIND.Aggregate && before.has(f.id) && !after.has(f.id));
   if (gone.length <= 1) return gone.map((f) => f.id);
   // 下から順に並べる: 編集前に存在した下位領域が、移す地物か、すでに並べた上位領域だけになったものから並べる。

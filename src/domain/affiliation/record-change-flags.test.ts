@@ -29,7 +29,7 @@ function entries(id: string, records: readonly Rec[]): AnchorEntry[] {
   );
 }
 
-function renamed(feature: Feature, name: string): Feature {
+function renamed<F extends Feature>(feature: F, name: string): F {
   return { ...feature, attributes: { ...feature.attributes, name } };
 }
 

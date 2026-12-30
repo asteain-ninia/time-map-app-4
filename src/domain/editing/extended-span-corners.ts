@@ -16,7 +16,7 @@
 // （T 字）は変わらない。純粋。
 
 import { effectiveEnd, type AnchorEntry } from '../anchor-series';
-import { FEATURE_KIND } from '../feature';
+import { FEATURE_KIND, isAreaFeature } from '../feature';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import { samePointKey } from '../geo/seam';
 import { toCell } from '../geometry/quantize';
@@ -27,7 +27,6 @@ import { compare as compareTime, intervalsOverlap } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import type { Vertex } from '../vertex';
 import { renameVertexAtSamePoint } from './shape-neutral-vertex';
-import { isAreaFeature } from './vertex-remap-snap';
 
 /** 歴史の錨の効く期間のうち、編集で新しく効くようになった部分。 */
 interface CornerSlice {

@@ -14,7 +14,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { applyAffiliationProposal, toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { applyEditProposal } from '../../domain/editing/apply-proposal';
-import { referencedVertexIds, withLeafShape, type Feature, type LeafFeature } from '../../domain/feature';
+import { referencedVertexIds, withLeafShape, type Feature, type LeafFeature, type AreaFeature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts, type VertexId } from '../../domain/ids';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
@@ -37,7 +37,7 @@ export const timeOf = (when: When): TimePoint => (typeof when === 'number' ? tim
 
 /** 地物の形と、その頂点。 */
 export interface Drawn {
-  readonly feature: Feature;
+  readonly feature: AreaFeature;
   readonly vertices: readonly Vertex[];
 }
 /** 歴史の錨 1 本 `[始まり, 形（null は中身の無い錨）, 明示の終わり]`。 */

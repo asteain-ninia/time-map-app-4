@@ -28,6 +28,7 @@ import {
   toShapelessAggregate,
   withChosenParentId,
   featureDisplayName,
+  isAreaFeature,
   type Feature,
 } from '../feature';
 import { standingInSlice } from '../hierarchy/existence';
@@ -436,7 +437,7 @@ export function buildAffiliationProposalForTargets(
   // 2026-11-08）。この印は、終了させた上位領域の終了年を外したり延ばしたりしたときの復元判定と、より
   // 新しい年の記録への引き継ぎ（`parent-carry.ts`）で参照する。
   const reparented = withCreated.map((f) =>
-    movedIds.includes(f.id) ? withChosenParentId(f, realized.parentId) : f,
+    isAreaFeature(f) && movedIds.includes(f.id) ? withChosenParentId(f, realized.parentId) : f,
   );
 
   const landless = rejectLandlessParent(
@@ -687,7 +688,7 @@ function promoteParents(features: readonly Feature[]): {
   const forest = buildForest(features);
   const promotedIds: FeatureId[] = [];
   const next = features.map((f) => {
-    if (f.kind === FEATURE_KIND.Aggregate || !hasChildren(forest, f.id)) return f;
+    if (f.kind !== FEATURE_KIND.Leaf || !hasChildren(forest, f.id)) return f;
     promotedIds.push(f.id);
     return toShapelessAggregate(f);
   });
