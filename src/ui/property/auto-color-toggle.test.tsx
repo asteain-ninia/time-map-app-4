@@ -6,9 +6,9 @@
 // 外して付け直す**（選択を外す・居ない年へ動く →［残す］で戻る、と同じ形）。覚えを欄の中に
 // 持つと、付け直したあとの ON → OFF で、打った色が塗られている色に戻る。
 
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useCallback, useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createLeafFeature, type Feature } from '../../domain/feature';
@@ -20,7 +20,6 @@ import type { PropertyEditValues } from './contracts';
 import { valuesFromFeature } from './edit-intent';
 import { STYLE_STRINGS } from './messages';
 
-afterEach(cleanup);
 
 function face(autoColor: boolean): Feature {
   return createLeafFeature(

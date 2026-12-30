@@ -20,7 +20,6 @@ vi.mock('./state/store', async (load) =>
 afterEach(() => {
   vi.restoreAllMocks();
 });
-vi.setConfig({ testTimeout: 30_000 });
 
 const root = (app: AppBench): DomainProject => app.store.getState().domain;
 const at1000 = (app: AppBench, id: string) => featureByIdAt(root(app), timePointYear(1000), fid(id));

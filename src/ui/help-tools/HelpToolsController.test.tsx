@@ -5,8 +5,8 @@
 // a remount cannot leak stale handlers. Drives real input (clicks) through the
 // rendered views and asserts the observable state change (既存 testid 方式).
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 import type { CommandId } from '../shell/index';
@@ -36,7 +36,6 @@ import { APP_FIELD_STRINGS, PROJECT_FIELD_STRINGS } from '../settings/strings';
 
 import { HelpToolsController } from './HelpToolsController';
 
-afterEach(() => cleanup());
 
 function makeStore(): StoreApi<SessionStore<DomainProject>> {
   return createSessionStore<DomainProject>({ initialDomain: buildEmptyProject() });

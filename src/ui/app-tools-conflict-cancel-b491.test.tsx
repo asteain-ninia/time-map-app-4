@@ -48,7 +48,6 @@ vi.mock('./shell/process-progress', async (importActual) => {
 
 // 画面全体を描画して計算を何十回も進めるので、PC の負荷が高いと 1 件が既定の 5 秒を超える。タイムアウトすると後続の
 // テストも続けて失敗する。
-vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(() => {
   cleanup();

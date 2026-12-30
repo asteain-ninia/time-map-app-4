@@ -16,7 +16,7 @@
 
 /// <reference types="@testing-library/jest-dom" />
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import { DECORATIVE_OPEN_END_YEAR, createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -29,7 +29,6 @@ import type { PropertyEditValues } from './contracts';
 import { valuesFromFeature } from './edit-intent';
 import { PROPERTY_STRINGS } from './messages';
 
-afterEach(cleanup);
 
 const color = createColorInfo(true, '#111111', '#222222', '#333333');
 const fA = asFeatureId('A');

@@ -2,7 +2,7 @@
 // (第5次バグハント MEDIUM / a11y). Verifies focus-on-mount, Esc = 分断線へ戻る, and the
 // Tab / Shift+Tab focus trap (背面へ抜けない) added via the shared trap helper.
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -11,7 +11,6 @@ import { ISLAND_PLACE } from '../../domain/knife/index';
 
 import { InheritorModal } from './InheritorModal';
 
-afterEach(() => cleanup());
 
 /**
  * Two simple square pieces for the preview.

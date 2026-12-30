@@ -3,8 +3,8 @@
 // offers its U14 per-kind repair options, and the dialog resolves the collected
 // choices / null.
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
@@ -73,7 +73,6 @@ function projectWithMissingVertex(): DomainProject {
   };
 }
 
-afterEach(() => cleanup());
 
 function reportOf(): ConsistencyReport {
   const report = checkConsistency(projectWithMissingVertex(), CAL);

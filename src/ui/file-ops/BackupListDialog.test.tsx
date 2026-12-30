@@ -3,16 +3,12 @@
 // 入口を出す。地物数は後から埋まる（集計中は「…」）。
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { BackupEntry, BackupListing } from '../../shell/ipc/contract';
 import { BackupListDialog, formatByteSize } from './BackupListDialog';
 import { BACKUP_LIST_STRINGS } from './strings';
 
-afterEach(() => {
-  cleanup();
-});
 
 const at = (h: number, m: number): number => new Date(2026, 9, 3, h, m, 7).getTime();
 

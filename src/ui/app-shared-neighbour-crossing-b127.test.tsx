@@ -1,8 +1,8 @@
 // B127: 隣と共有する頂点を引いて、隣の輪郭が自己交差しても、重なりの解決を開く。解決後の形に交差が残れば拒否し、
 // 残らなければ確定する。App 全体を描画し、画面の操作から確認する（実機は `e2e/inc8e-drag-conflict.spec.ts`）。
 
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 
 import { withAutoColorEnabled } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -17,7 +17,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 
-afterEach(cleanup);
 
 const A = leafTile('a', -20, -10, 20, 20);
 const B = leafTile('b', 0, -10, 20, 20, undefined, [A]);

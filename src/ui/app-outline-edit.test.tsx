@@ -21,7 +21,6 @@ import { OUTLINE_BUTTON, OUTLINE_EDIT } from './property/outline-text';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-vi.setConfig({ testTimeout: 30_000 });
 afterEach(() => {
   vi.restoreAllMocks();
 });

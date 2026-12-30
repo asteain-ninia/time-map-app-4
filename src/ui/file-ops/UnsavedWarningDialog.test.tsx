@@ -4,8 +4,8 @@
 // close button, and Esc all resolve the correct {@link UnsavedChoice} so the
 // caller can feed it into `runUnsavedGuard`.
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import { UnsavedWarningDialog } from './UnsavedWarningDialog';
 import { OverwriteConfirmDialog } from './OverwriteConfirmDialog';
@@ -13,7 +13,6 @@ import { PreSaveConfirmDialog } from './PreSaveConfirmDialog';
 import { GUARD_PURPOSE, UNSAVED_CHOICE } from './unsaved-guard';
 import { UNSAVED_STRINGS } from './strings';
 
-afterEach(() => cleanup());
 
 describe('UnsavedWarningDialog (FR-107 3択, 受け入れ基準 2)', () => {
   it('renders the 3-choice warning dialog with the Japanese body + buttons', () => {

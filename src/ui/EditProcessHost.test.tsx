@@ -1,9 +1,9 @@
 // B490: 面と頂点の移動・頂点の削除における、最初の確定の計算。すぐ終わる計算では何も表示せず、長い計算では Esc で
 // 中止できる。また、計算中はほかの操作を受け付けず、前提が変われば古い結果を渡さない。
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { MSG_INTERNAL_ERROR, PROCESS_STATUS, REJECTION_KIND, createEditProposal, type ProcessResult, type ProcessSteps } from '../domain/consistency';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -20,7 +20,6 @@ import { PROCESS_PROGRESS_STRINGS } from './shell/strings';
 import { EDIT_MODE } from './state/session';
 import { TIME_CHANGE_SOURCE, createSessionStore } from './state/store';
 
-afterEach(cleanup);
 
 function project(): DomainProject {
   const a = leafTile('A', 0, 0, 20, 20);
