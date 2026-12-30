@@ -248,7 +248,6 @@ describe('RingEditToolController — 対象欄は道具が押し込む (増分 5
       stage: RING_EDIT_STRINGS.stage(2),
       name: 'target（末端地物）',
     });
-    h.unmount();
   });
 
   it('一覧で地物を選んでから構えても、押していない対象の名前は出ない（バグ狩り #6）', () => {
@@ -260,7 +259,6 @@ describe('RingEditToolController — 対象欄は道具が押し込む (増分 5
     // 選択は残る（増分 5c の裁定）が、**道具の対象ではない**ので対象欄は空である。
     expect(h.store.getState().activeFeature).toBe(TARGET_ID);
     expect(h.optionBar.get().target.name).toBeNull();
-    h.unmount();
   });
 
   it('対象を離すと対象欄も空へ戻り、道具を降りると帯から消える', () => {
@@ -277,7 +275,6 @@ describe('RingEditToolController — 対象欄は道具が押し込む (増分 5
 
     act(() => h.store.getState().setActiveTool(null));
     expect(h.optionBar.get().target).toEqual({ stage: null, name: null });
-    h.unmount();
   });
 });
 
@@ -290,7 +287,6 @@ describe('RingEditToolController — hole/enclave add (FR-22)', () => {
     expect(screen.getByTestId('ring-edit-guide').textContent).toContain('面をクリック');
     // The render sink received an (empty) batch on the initial draft push.
     expect(h.drawSink.batches.length).toBeGreaterThan(0);
-    h.unmount();
   });
 
   it('selecting a leaf target promotes it into the store selection', () => {
@@ -302,7 +298,6 @@ describe('RingEditToolController — hole/enclave add (FR-22)', () => {
     selectTargetFace();
     expect(h.store.getState().activeFeature).toBe(TARGET_ID);
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('0');
-    h.unmount();
   });
 
   it('a hole draft (first click in solid) confirms via addRing → U13', () => {
@@ -321,7 +316,6 @@ describe('RingEditToolController — hole/enclave add (FR-22)', () => {
     // On commit the draft is discarded (教訓 5.2) and the tool re-arms fresh for another
     // ring — the chrome stays mounted (like knife/merge) but the vertex draft is empty.
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('0');
-    h.unmount();
   });
 
   it('undo removes the last placed vertex (FR-78)', () => {
@@ -333,7 +327,6 @@ describe('RingEditToolController — hole/enclave add (FR-22)', () => {
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('2');
     fireEvent.click(screen.getByTestId('ring-edit-undo'));
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('1');
-    h.unmount();
   });
 
   // B606: 穴あけ（B594）と同じく、足りない数 → 確定の方法、と段ごとに変わる。Enter はこの段では効かない。
@@ -356,7 +349,6 @@ describe('RingEditToolController — hole/enclave add (FR-22)', () => {
     expect(guide()).toContain('あと 1 点');
     fireEvent.click(screen.getByTestId('ring-edit-submode'));
     expect(guide()).toBe(RING_EDIT_STRINGS.guideSelectDeleteTarget);
-    h.unmount();
   });
 
   it('confirm is disabled below 3 vertices', () => {
@@ -368,7 +360,6 @@ describe('RingEditToolController — hole/enclave add (FR-22)', () => {
     expect(screen.getByTestId('ring-edit-confirm')).toBeDisabled();
     clickInput(2, 3);
     expect(screen.getByTestId('ring-edit-confirm')).not.toBeDisabled();
-    h.unmount();
   });
 });
 
@@ -420,7 +411,6 @@ describe('RingEditToolController — grid snap quantizes placed vertices (FR-78)
       { lon: 3, lat: 1 },
       { lon: 2, lat: 3 },
     ]);
-    h.unmount();
   });
 
   it('with grid snap OFF the placed coordinates keep the raw (non-snapped) click', () => {
@@ -437,7 +427,6 @@ describe('RingEditToolController — grid snap quantizes placed vertices (FR-78)
       { lon: 3.4, lat: 0.6 },
       { lon: 1.6, lat: 3.4 },
     ]);
-    h.unmount();
   });
 });
 
@@ -465,7 +454,6 @@ describe('RingEditToolController — ring delete (FR-24)', () => {
     expect(screen.getByTestId('ring-delete-impact')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('ring-delete-impact-confirm'));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
-    h.unmount();
   });
 
   it('最後の外周を消すときは、自動で消える上位領域を「自動で消える地物」の群で予告する（H2）', () => {
@@ -484,7 +472,6 @@ describe('RingEditToolController — ring delete (FR-24)', () => {
     const auto = screen.getByTestId('ring-delete-impact-auto');
     expect(auto.textContent).toContain(PROPERTY_STRINGS.impactHeadingAuto);
     expect(auto.textContent).toContain(notice);
-    h.unmount();
   });
 
   it('穴を消すときは、自動で消える上位領域の群を出さない', () => {
@@ -495,7 +482,6 @@ describe('RingEditToolController — ring delete (FR-24)', () => {
     clickInput(10, 10);
     expect(screen.getByTestId('ring-delete-impact')).toBeInTheDocument();
     expect(screen.queryByTestId('ring-delete-impact-auto')).not.toBeInTheDocument();
-    h.unmount();
   });
 
   it('輪郭の削除は［キャンセル］で何も起きない（確定までドメインを壊さない＝教訓 5.22）', () => {
@@ -507,7 +493,6 @@ describe('RingEditToolController — ring delete (FR-24)', () => {
     fireEvent.click(screen.getByTestId('ring-delete-impact-cancel'));
     expect(h.startProcess).not.toHaveBeenCalled();
     expect(screen.queryByTestId('ring-delete-impact')).not.toBeInTheDocument();
-    h.unmount();
   });
 
   it('a click that hits no ring surfaces a Japanese message and does not confirm', () => {
@@ -523,7 +508,6 @@ describe('RingEditToolController — ring delete (FR-24)', () => {
       '対象のリングが見つかりませんでした',
     );
     expect(h.startProcess).not.toHaveBeenCalled();
-    h.unmount();
   });
 });
 
@@ -542,7 +526,6 @@ describe('RingEditToolController — 保存できない長さの辺と、世界�
     expect(h.startProcess).not.toHaveBeenCalled();
     expect(screen.getByTestId('ring-edit-message').textContent).toContain('世界を半周以上');
     expect(screen.getByTestId('ring-edit-message').textContent).toContain('途中に頂点を配置して');
-    h.unmount();
   });
 
   it('北極と南極の頂点が隣り合えば、断りの理由を日本語で出す', () => {
@@ -555,7 +538,6 @@ describe('RingEditToolController — 保存できない長さの辺と、世界�
     fireEvent.click(screen.getByTestId('ring-edit-confirm'));
     expect(h.startProcess).not.toHaveBeenCalled();
     expect(screen.getByTestId('ring-edit-message').textContent).toBe(ADD_STRINGS.polesAdjacentRefused);
-    h.unmount();
   });
 });
 
@@ -569,7 +551,6 @@ describe('RingEditToolController — 地図の外と、確定の関門の断り�
     clickInput(0, 90);
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('2');
     expect(screen.queryByTestId('ring-edit-message')?.textContent ?? '').toBe('');
-    h.unmount();
   });
 
   it('確定の関門が断ったら、下書きを黙って捨てずに理由を出す', () => {
@@ -585,7 +566,6 @@ describe('RingEditToolController — 地図の外と、確定の関門の断り�
     expect(screen.getByTestId('ring-edit-message').textContent).toContain('半周以上');
     // 下書きは残る（直して確定し直せる）。
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('3');
-    h.unmount();
   });
 });
 
@@ -610,7 +590,6 @@ describe('RingEditToolController — transient state discarded on every exit pat
     // 下書きは残る（面を掛んだまま）ので、次に打つ点は同じ面の輪郭になる。
     expect(screen.getByTestId('ring-edit-tool').dataset['flow']).toBe('drafting');
     expect(h.store.getState().activeTool).toBe(TOOL_ID.EditRing);
-    h.unmount();
   });
 
   it('Escape 2 回目で対象の面だけを離し、道具は持ったまま（階段 2 段目）', () => {
@@ -624,7 +603,6 @@ describe('RingEditToolController — transient state discarded on every exit pat
     expect(screen.getByTestId('ring-edit-tool').dataset['flow']).toBe('selecting-target');
     expect(h.store.getState().activeFeature).toBeNull();
     expect(h.store.getState().activeTool).toBe(TOOL_ID.EditRing);
-    h.unmount();
   });
 
   it('Escape 3 回目は道具が何もせず、大域の階段へ譲る（preventDefault しない）', () => {
@@ -638,7 +616,6 @@ describe('RingEditToolController — transient state discarded on every exit pat
     });
     expect(ev.defaultPrevented).toBe(false);
     expect(h.store.getState().activeTool).toBe(TOOL_ID.EditRing);
-    h.unmount();
   });
 
   it('switching away from the ring tool discards a draft in progress and clears the overlay', () => {
@@ -657,7 +634,6 @@ describe('RingEditToolController — transient state discarded on every exit pat
     selectTargetFace();
     clickInput(1, 1);
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('1');
-    h.unmount();
   });
 
   it.each([0, 1, 2])('B402: %i 点で削除へ切り替えても聞かず、捨てた点だけを知らせる', (count) => {
@@ -740,7 +716,6 @@ describe('RingEditToolController — transient state discarded on every exit pat
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditSelect));
     activateRing(h.store);
     expect(screen.getByTestId('ring-edit-gridsnap')).toBeChecked();
-    h.unmount();
   });
 });
 
@@ -788,7 +763,6 @@ describe('RingEditToolController — バグハント第11波 (#3/#6): focus guar
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('2');
     expect(ev.defaultPrevented).toBe(false);
     input.remove();
-    h.unmount();
   });
 
   it('Escape with a text input focused does NOT cancel the ring edit and does NOT preventDefault (#6)', () => {
@@ -809,7 +783,6 @@ describe('RingEditToolController — バグハント第11波 (#3/#6): focus guar
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('2');
     expect(ev.defaultPrevented).toBe(false);
     input.remove();
-    h.unmount();
   });
 
   it('頂点が無いときの Ctrl+Z は掴んだ面を離して面の選び直しへ戻る（2026-11-03 の所有者の裁定）', () => {
@@ -835,7 +808,6 @@ describe('RingEditToolController — バグハント第11波 (#3/#6): focus guar
     // 道具を構える前は何も選んでいなかったので、選択も外れる。
     expect(h.store.getState().activeFeature).toBeNull();
     button.remove();
-    h.unmount();
   });
 
   it('Ctrl+Shift+Z はやり直しの別名なので、頂点が無くても面を離さず、頂点も戻さない（Ctrl+Y と同じ）', () => {
@@ -859,7 +831,6 @@ describe('RingEditToolController — バグハント第11波 (#3/#6): focus guar
     });
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('1');
     button.remove();
-    h.unmount();
   });
 
   it('Escape / Ctrl+Z from a NON-editable focus still undoes / cancels (no regression)', () => {
@@ -877,7 +848,6 @@ describe('RingEditToolController — バグハント第11波 (#3/#6): focus guar
     expect(screen.getByTestId('ring-edit-tool')).toBeInTheDocument();
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('0');
     button.remove();
-    h.unmount();
   });
 });
 
@@ -908,13 +878,12 @@ describe('RingEditToolController — 重なりで止まっている間 (B97 / �
   }
 
   it('止まった局面になり、確定は押せず、状態の知らせが出る', () => {
-    const h = pausedHarness();
+    pausedHarness();
     expect(screen.getByTestId('ring-edit-tool').getAttribute('data-flow')).toBe('conflict-paused');
     expect(screen.getByTestId('ring-edit-conflict-paused').textContent).toBe(
       RING_EDIT_STRINGS.conflictPaused,
     );
     expect((screen.getByTestId('ring-edit-confirm') as HTMLButtonElement).disabled).toBe(true);
-    h.unmount();
   });
 
   it('打鍵は道具に届かない（Escape で道具を降りない・Ctrl+Z で頂点を減らさない）', () => {
@@ -929,7 +898,6 @@ describe('RingEditToolController — 重なりで止まっている間 (B97 / �
     expect(screen.getByTestId('ring-edit-tool').getAttribute('data-flow')).toBe('conflict-paused');
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('4');
     expect(screen.queryByTestId('ring-edit-draft-discard-confirm')).toBeNull();
-    h.unmount();
   });
 
   it('B491: 宿主が重なりの解決をやめて戻す口を呼ぶと、打った点はそのままで確定を押す前へ戻る', () => {
@@ -955,7 +923,6 @@ describe('RingEditToolController — 重なりで止まっている間 (B97 / �
       fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
     });
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('3');
-    h.unmount();
   });
 
   it('B491: 解決の画面を閉じた Esc・Enter を押しっぱなしにしても、戻った点を捨てず、確定し直しもしない', () => {
@@ -988,7 +955,6 @@ describe('RingEditToolController — 重なりで止まっている間 (B97 / �
       screen.queryByTestId('ring-edit-draft-discard-confirm') !== null ||
         screen.getByTestId('ring-edit-vertex-count').textContent === '0',
     ).toBe(true);
-    h.unmount();
   });
 
   it('宿主が道具を構え直しても「捨てますか」を出さず、面選びへ戻る（§5.95 の症状）', () => {
@@ -1003,7 +969,6 @@ describe('RingEditToolController — 重なりで止まっている間 (B97 / �
     expect(screen.queryByTestId('ring-edit-draft-discard-confirm')).toBeNull();
     expect(screen.getByTestId('ring-edit-tool').getAttribute('data-flow')).toBe('selecting-target');
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('0');
-    h.unmount();
   });
 
   it('止まった間は、カーソルを追う辺と仮の頂点を地図に残さない（確定のボタンへ向かって地図を出た所）', () => {
@@ -1025,7 +990,6 @@ describe('RingEditToolController — 重なりで止まっている間 (B97 / �
     // 止まっている間にポインタが地図を通っても、下見は戻らない。
     fireEvent.pointerMove(layer, { clientX: 2, clientY: 2 });
     expect(h.drawSink.batches[h.drawSink.batches.length - 1]).toBe(placedOnly);
-    h.unmount();
   });
 
   it('B338: 描いている途中でポインタが地図を出たら、カーソルを追う辺と仮の頂点を消し、戻ればまた出す', () => {
@@ -1045,7 +1009,6 @@ describe('RingEditToolController — 重なりで止まっている間 (B97 / �
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('3');
     fireEvent.pointerMove(layer, { clientX: 2, clientY: 2 });
     expect(last()).toBeGreaterThan(placedOnly);
-    h.unmount();
   });
 
   it('消す側で止まっても、やめ方は同じ', () => {
@@ -1056,7 +1019,6 @@ describe('RingEditToolController — 重なりで止まっている間 (B97 / �
     clickInput(10, 10);
     fireEvent.click(screen.getByTestId('ring-delete-impact-confirm'));
     expect(screen.getByTestId('ring-edit-tool').getAttribute('data-flow')).toBe('conflict-paused');
-    h.unmount();
   });
 });
 
@@ -1088,7 +1050,6 @@ describe('RingEditToolController — 描いている途中で制約の違反を�
     // 点の配置は止めない。
     clickInput(1, 3);
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('3');
-    h.unmount();
   });
 
   it('飛び地が外周と重なるときと、穴の中の飛び地が穴からはみ出すときも、それぞれの文を出す', () => {
@@ -1107,7 +1068,6 @@ describe('RingEditToolController — 描いている途中で制約の違反を�
     expect(bar(h).text).toBe(breaksOnClosing['holes-cross']);
     clickInput(18, 2);
     expect(bar(h)).toEqual({ text: RING_EDIT_STRINGS.guideDrawRingReady, refusal: false });
-    h.unmount();
   });
 
   it('違反がなければ何も出さない。まだ閉じられない 2 点では、閉じた形の違反を言わない', () => {
@@ -1115,7 +1075,6 @@ describe('RingEditToolController — 描いている途中で制約の違反を�
     expect(bar(h)).toEqual({ text: RING_EDIT_STRINGS.guideDrawRingMore(1), refusal: false });
     clickInput(2, 3);
     expect(bar(h)).toEqual({ text: RING_EDIT_STRINGS.guideDrawRingReady, refusal: false });
-    h.unmount();
   });
 
   it('知らせが出たまま確定を押すと、理由と次にできることを言って断り、何も記録しない', () => {
@@ -1125,14 +1084,13 @@ describe('RingEditToolController — 描いている途中で制約の違反を�
     const refused = '穴が外周からはみ出すため、確定できません。［1 つ戻す］を押し、頂点を配置し直してください。';
     expect(screen.getByTestId('ring-edit-message').textContent).toBe(refused);
     expect(bar(h)).toEqual({ text: refused, refusal: true });
-    h.unmount();
   });
 
   it('制約に反する線を、赤で描く', () => {
     const red = (prims: readonly DrawPrimitive[]) =>
       prims.flatMap((p) => (p.kind === 'line' && p.stroke === '#d32f2f' ? [p.points] : []));
     let last: readonly DrawPrimitive[] = [];
-    const h = drawing([[1, 1], [3, 1], [30, 1]], (prims) => {
+    drawing([[1, 1], [3, 1], [30, 1]], (prims) => {
       last = prims;
     });
     // 閉じる線 (30,1)→(1,1) も外へ出る。
@@ -1140,7 +1098,6 @@ describe('RingEditToolController — 描いている途中で制約の違反を�
       [{ lon: 3, lat: 1 }, { lon: 30, lat: 1 }],
       [{ lon: 30, lat: 1 }, { lon: 1, lat: 1 }],
     ]);
-    h.unmount();
   });
 
   it('ポインターを動かしても検証し直さない', () => {
@@ -1151,7 +1108,6 @@ describe('RingEditToolController — 描いている途中で制約の違反を�
     expect(reads).not.toHaveBeenCalled();
     clickInput(4, 4);
     expect(reads).toHaveBeenCalled();
-    h.unmount();
   });
 });
 
@@ -1169,6 +1125,5 @@ describe('グリッドに吸着しているときの仮の線（B665）', () => 
     fireEvent.pointerMove(screen.getByTestId('ring-edit-input-layer'), { clientX: 2.6, clientY: 3.4 });
     expect(drawn.flatMap((p) => (p.kind === 'point' ? [p.at] : []))).toContainEqual({ lon: 3, lat: 3 });
     expect(drawn.flatMap((p) => (p.kind === 'line' ? [p.points] : []))).toContainEqual([{ lon: 3, lat: 1 }, { lon: 3, lat: 3 }]);
-    h.unmount();
   });
 });

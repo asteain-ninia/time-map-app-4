@@ -1,20 +1,11 @@
-// U31 deletion — 全部の年からの削除を、記録（系列の並び）の上で組む。
+// 全部の年からの削除を、記録の上で組み立てる。
 //
-// 削除は次の順に行う（問 2 の段 Q2-10）。
-//   1. 対象の記録を落とす。
-//   2. 対象を上位領域に指す所属を、全部の年の記録から外す。
-//   3. どの年にも存在しなくなった集約地物を、記録ごと落とす（`affiliation/vacated-aggregates.ts` の
-//      `dropVacatedAggregates`。存続期間の編集・所属変更・形を無くす確定と同じ 1 本）。
-//   4. 落とした集約地物への参照を外す（`scrubReferencesToVanished`）。
+// 下位領域を全て失った上位領域の記録は、年ごとには切らない。その年に存在しないことは読む側が決める
+// （`hierarchy/existence.ts`）。切ると、後で下位領域が戻っても上位領域が戻らない。
+// どの年にも存在しなくなったものだけを、記録ごと消す。
 //
-// 下位領域を全て失った上位領域の記録は切らない。その年に存在しないことは、読む側が決める
-// （`hierarchy/existence.ts`）。記録を歴史の錨ごとに剪定して切ると、後で下位領域が戻っても（終わらせた州の終了年を
-// 消すなど）、上位領域が戻らない。
-//
-// 削除の判定（`eligibility.ts`）は、削除の後の記録を、歴史の錨の始まりの時刻ごとに「その時刻に存在する地物」に
-// 束ねて（{@link existingSlicesAtStarts}）、階層の検査に掛ける。
-//
-// 純粋: 入力を変更せず新しい histories を返す。
+// 削除の判定（`eligibility.ts`）は、削除の後の記録を、歴史の錨の開始ごとに、その時点に存在する
+// 地物にまとめて（{@link existingSlicesAtStarts}）調べる。
 
 import { createAnchorSnapshot } from '../anchor';
 import { createSeriesResolver, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
@@ -43,11 +34,11 @@ import type { VertexStore } from '../vertex';
 
 /** 歴史の錨の始まりの時刻 1 つの、その時刻に存在する地物の束。 */
 export interface StartSlice {
-  /** その時刻に存在する地物（系列順に連結。同じ持ち主の系列が重複するときは先の系列だけ。B361）。 */
+  /** その時点に存在する地物。系列の順に並べ、同じ地物の系列が 2 本あれば先の 1 本だけを使う。 */
   readonly features: readonly Feature[];
   /** その時刻の記録には載っているが、存在しない地物の id（無ければ空）。 */
   readonly absentIds: ReadonlySet<FeatureId>;
-  /** 同じ順に重ねた頂点の表（後の系列が勝つ ―― 画面の束ね方と同じ）。初めて呼ばれたときに組む。 */
+  /** 同じ順に重ねた頂点の表（後の系列が勝つ。画面と同じ）。初めて呼ばれたときに作る。 */
   readonly vertices: () => VertexStore;
 }
 
@@ -58,15 +49,13 @@ function timeKey(t: TimePoint): string {
 const NONE_ABSENT: ReadonlySet<FeatureId> = new Set();
 
 /**
- * 系列の並びを、歴史の錨の **相異なる始まりの時刻ごと**に、その時刻に存在する地物の束にする（純粋。束は時刻が
- * 初めて出てくる順）。
+ * 歴史の錨の開始の時点ごとに、その時点に存在する地物をまとめる。
  *
- * - 束は、その時刻に効いている各系列の錨の地物を系列の順に連結し、存在する地物に絞ったもの
- *   （`hierarchy/existence.ts` の `existingSlice`）。同じ持ち主の系列が 2 本ある記録は、修復で先の 1 本だけが
- *   残るので、先の系列だけを束に入れる（B361）。
- * - 頂点の表は、形の検査だけが読むので、存在する地物の錨から、読むときに組む（B177）。
- * - 系列ごとに、錨の始まりを 1 度だけ正規化した引き方を使う（`resolveAt` と同じ規則。束は時刻ごとに全部の系列を
- *   引くので、引くたびに正規化し直すと重い。B177）。
+ * - 存在するかは `existingSlice` で決める。同じ地物の系列が 2 本ある記録は、修復で先の
+ *   1 本だけが残るので、先のものだけを使う。
+ * - 頂点の表は形の検査だけが使うので、必要になったときに作る。
+ * - 歴史の錨は `resolveAt` と同じ規則で引くが、開始の正規化は系列ごとに 1 度だけにする。
+ *   毎回行うと重い。
  */
 export function existingSlicesAtStarts(
   histories: readonly FeatureHistory[],
@@ -104,18 +93,18 @@ export function existingSlicesAtStarts(
   return slices;
 }
 
-/** {@link deleteFeatureFromHistories} の結果: 消した後の系列と、地物の生死。 */
+/** {@link deleteFeatureFromHistories} の結果。 */
 export interface HistoryDeletionOutcome {
   readonly histories: readonly FeatureHistory[];
-  /** すべての年から存在しなくなった系列の持ち主（対象と、どの年にも存在しなくなって記録ごと削除した集約地物）。 */
+  /** どの年にも存在しなくなった地物（削除した地物と、記録ごと消した集約地物）。 */
   readonly deleted: ReadonlySet<DomainId>;
   /** 消した後も系列を持って生き残った地物。 */
   readonly survived: ReadonlySet<DomainId>;
 }
 
 /**
- * `vertices` が、`features` の参照する頂点だけを参照順に 1 度ずつ持つか。重複して参照する地物では、同じ内容でも
- * 偽になりうる。
+ * `vertices` が、`features` の使う頂点だけを、使う順に 1 度ずつ持つか。同じ頂点を何度も使う
+ * 地物では、内容が合っていても偽になりうる。
  */
 function citesInStoreOrder(vertices: VertexStore, features: readonly Feature[]): boolean {
   const ids = vertices.byId.keys();
@@ -126,12 +115,12 @@ function citesInStoreOrder(vertices: VertexStore, features: readonly Feature[]):
 }
 
 /**
- * 変更しない歴史の錨。地物はそのままで、頂点データだけを、地物が参照しているものだけにする（B40）。削除する
- * 頂点がなく並びも同じなら、元の歴史の錨をそのまま返す。
+ * 歴史の錨の頂点の表を、地物が使うものだけにする。もうそうなっていれば、元の歴史の錨をそのまま
+ * 返す。
  */
 function entryWithPrunedVertices(entry: AnchorEntry): AnchorEntry {
   const { features, vertices } = entry.anchor.snapshot;
-  // ほとんどの錨はここで済む（頂点の表を組み直さない。B177）。
+  // ほとんどの歴史の錨はここで済み、頂点の表を作り直さない。
   if (citesInStoreOrder(vertices, features)) return entry;
   const pruned = pruneVertexStore(vertices, features);
   if (pruned.byId.size === vertices.byId.size) {
@@ -156,15 +145,15 @@ interface TargetSweep {
 }
 
 /**
- * 系列の並びから `targetId` の記録を落とし、`targetId` への参照を全部の年の記録から外す（純粋）。対象がどの歴史の錨にも
+ * `targetId` の記録を消し、`targetId` を指す所属を全部の年から外す。どの歴史の錨にも
  * 載っていなければ `null`。
  *
- * - 対象の記録は、どの系列の錨に載っていても外す（同じ持ち主の系列が 2 本ある壊れた記録の 2 本目も。B361）。
- * - 対象を指す所属は、対象の存在しない年の記録からも外す（教訓 5.21。外し方は確定の後の
- *   掃除と同じ `scrubFeatureReferences`）。
- * - 頂点の表は、残った地物が引くものだけにする（B40。触らない錨も同じ）。
- * - 地物の載る錨が 1 つも無い系列は落とす（対象の系列。持ち主の居ない空の系列を残さない）。
- * - 何も変わらない系列は、同じ系列をそのまま返す（存在の索引と参照の掃除が、入れ替わった系列だけを見るため。B177）。
+ * - 同じ地物の系列が 2 本ある記録では、2 本目からも消す。
+ * - `targetId` が存在しない年の記録からも、所属を外す。
+ * - 頂点の表は、残った地物が使うものだけにする。
+ * - 地物の載る歴史の錨が 1 つも無い系列は消す。
+ * - 何も変わらない系列は、同じオブジェクトを返す。存在の索引などが、替わった系列だけを
+ *   調べるため。
  */
 function withoutTarget(histories: readonly FeatureHistory[], targetId: FeatureId): TargetSweep | null {
   const targets = new Set<FeatureId>([targetId]);
@@ -204,8 +193,8 @@ function withoutTarget(histories: readonly FeatureHistory[], targetId: FeatureId
 }
 
 /**
- * 削除の前 `before` では上位領域と一緒に終わったままで、削除の後 `after` では終わったままでなくなる年の記録を切る（B730）。
- * 終わりを外す道がもう無いので、残すと、終わったはずの下位領域が、その年に描いた面の上に現れる。`cut` に切った地物を足す。
+ * 削除の前は上位領域と一緒に終わったままで、削除の後はそうでなくなる年の記録を切る。残すと、
+ * 終わったはずの下位領域がその年に現れる。切った地物は `cut` に足す。
  */
 function withoutEndedRecords(
   before: readonly FeatureHistory[], after: readonly FeatureHistory[], cut: Set<FeatureId>, calendar: Calendar,
@@ -225,22 +214,19 @@ function withoutEndedRecords(
 }
 
 /**
- * `targetId` を全部の年から消した後の系列を組む（純粋）。対象がどこにも居なければ `null`
- * （取り消しの段を積まない ―― 教訓 5.24）。
+ * `targetId` を全部の年から消した後の系列を組み立てる。どこにも無ければ `null`。
  *
- * 1. 対象の直轄領はふつうの面として残る（B349）。対象が集約地物でない年の直轄領は存在しなかったので、その年の
- *    記録は先に切る。
- * 2. 対象の記録を落とし、対象への参照を全部の年の記録から外す（{@link withoutTarget}）。下位領域・その下の記録は
- *    それぞれ自分の歴史の錨にある（記録の置き場は 1 通り。B58）ので、対象の歴史を落としても一緒には消えず、対象の
- *    下位領域だった年は最上位になる。
- * 3. 対象の上位領域（その上も）のうち、削除でどの年にも存在しなくなったものを、記録ごと落とす
- *    （`dropVacatedAggregates`）。一部の年だけ下位領域を全て失う上位領域の記録は、切らずに残す。その年に存在しない
- *    ことは読む側が決めるので、後で下位領域が戻れば、上位領域もその上も記録のまま戻る。
- *    削除では、存在しない年の直轄領の記録に指されている上位領域も落とす（`releaseDirectDomains`）。
- * 4. 落とした上位領域への参照を外す（`scrubReferencesToVanished`）。
- * 5. 上位領域と一緒に終わったままだった年の記録を切る（{@link withoutEndedRecords}）。切ると、さらに下の地物が戻ったり、上位
- *    領域がどの年にも存在しなくなったりするので、3 と 4 も含めて、変わらなくなるまで繰り返す。どの回も記録を短くするか
- *    地物を減らすだけで、切る年は削除の前の記録の年から選ぶので、必ず止まる。
+ * 1. 直轄領は、ふつうの面として残す。`targetId` が集約地物でない年の直轄領は存在しなかったので、
+ *    先に切る。
+ * 2. `targetId` の記録と、それを指す所属を消す（{@link withoutTarget}）。下位領域は自分の歴史の
+ *    錨を持つので、一緒には消えず、最上位になる。
+ * 3. どの年にも存在しなくなった上位領域を、その上も含めて、記録ごと消す
+ *    （`dropVacatedAggregates`）。一部の年だけ下位領域を失うものは切らない。存在しない年の
+ *    直轄領に指されている上位領域も消す（`releaseDirectDomains`）。
+ * 4. 消した上位領域を指す所属を外す（`scrubReferencesToVanished`）。
+ * 5. 上位領域と一緒に終わったままだった年の記録を切る（{@link withoutEndedRecords}）。切ると、
+ *    さらに下の地物や上位領域にも影響するので、変わらなくなるまで 3 から繰り返す。毎回、
+ *    記録が短くなるか地物が減るので、必ず止まる。
  */
 export function deleteFeatureFromHistories(
   histories: readonly FeatureHistory[],
@@ -250,7 +236,7 @@ export function deleteFeatureFromHistories(
   const live = cutDormantDirectDomainRecords(histories, histories, targetId, calendar);
   const swept = withoutTarget(live, targetId);
   if (swept === null) return null;
-  // 削除で存在しなくなりうるのは、対象を下位領域に数えていた上位領域と、終わったままの年を切った地物と、その上だけ。
+  // 存在しなくなりうるのは、削除した地物の上位領域と、記録を切った地物と、その上だけ。
   const shortened = new Set(swept.parentIds);
   let out = swept.histories;
   for (let settled = false; !settled;) {

@@ -1,10 +1,10 @@
-// .gimoza の階層（集約地物と子の数）を一覧する。
+// .gimoza の集約地物と、下位領域の数を並べる。
 //
-// 実データでは デーレ共和国・正統ノル王国・ラヴィエンド・ウィル同君王国 の 3 つが集約で、
-// フル版と間引き版で子の数が一致していること が正しい状態。ずれていたら、間引きの過程で
-// 面の所属が変わっている（過去に実際に起きた不具合）。
+// 実データの集約地物は、デーレ共和国・正統ノル王国・ラヴィエンド・ウィル同君王国。
+// 全部入りと間引いたものとで、下位領域の数が同じなら正しい。違えば、間引きで面の所属が
+// 変わっている。
 //
-// 実行: node derle-import/tools/inspect-hierarchy.mjs derle-import/derle-world-full.gimoza [...]
+//   node derle-import/tools/inspect-hierarchy.mjs derle-import/derle-world-full.gimoza [...]
 
 import { readFileSync } from 'node:fs';
 import { unzipSync, strFromU8 } from 'fflate';
@@ -19,8 +19,7 @@ for (const path of paths) {
   const zip = unzipSync(new Uint8Array(readFileSync(path)));
   const manifest = JSON.parse(strFromU8(zip['manifest.json']));
 
-  // 地物は履歴 → 錨 → スナップショットの中にある。集約は子と同じスナップショットに同梱される
-  // ので、同じ地物が複数回出てくる。id で畳んでから数える。
+  // 同じ地物が複数の歴史の錨に出てくるので、id でまとめてから数える。
   const byId = new Map();
   for (const history of manifest.histories) {
     for (const entry of history.entries ?? []) {

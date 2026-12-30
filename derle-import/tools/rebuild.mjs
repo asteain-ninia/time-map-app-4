@@ -1,17 +1,14 @@
-// デーレ界の .gimoza を作り直す。
+// デーレ界の .gimoza を作り直す。変換はここに書かず、`../derle-map-visualizer` を画面なしの
+// Chromium で開いて、手でやるのと同じ手順を踏む。手での手順は README にある。
 //
-// 変換ロジックは持たない。`../derle-map-visualizer` をヘッドレス Chromium で開き、
-// ブラウザで手作業するのと同じ手順を自動で踏むだけ（実装は 1 つのまま）。
-// 手でやる場合の手順は README にある。
-//
-// 実行:
 //   node derle-import/tools/rebuild.mjs                        → derle-world-full.gimoza
 //   node derle-import/tools/rebuild.mjs --target-vertices=16500 → derle-world.gimoza
 //   node derle-import/tools/rebuild.mjs --out=試作.gimoza       → 名前を指定して書き出す
 //   node derle-import/tools/rebuild.mjs --svg=<パス> --out=試作.gimoza
 //     → 別の SVG から作る（パスは実行した場所から見る）。省くと `イラレ出界図BUR080809.svg` を使う
 //
-// 書き出したら整合性チェックを掛けること:
+// 書き出したら、読み込みの検査に掛けること。
+//
 //   npx vite-node derle-import/tools/diagnose-consistency.ts derle-world-full.gimoza
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -46,7 +43,8 @@ const outPath = resolve(importDir, outName);
 const svgText = readFileSync(sourceSvg, 'utf-8');
 const browser = await chromium.launch();
 const page = await browser.newPage();
-// 実データでは requestAnimationFrame の待ちだけで数十秒かかる。描画結果は使わないので潰す。
+// 実データでは requestAnimationFrame を待つだけで数十秒かかる。描いた結果は使わないので、
+// 待たずに進める。
 await page.addInitScript(() => {
   const timers = new Map();
   let next = 1;

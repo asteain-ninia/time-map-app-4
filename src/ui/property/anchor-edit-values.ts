@@ -33,7 +33,7 @@ function textOr(value: string | undefined): string {
   return value === undefined || value.trim() === '' ? S.none : value;
 }
 
-/** 面情報の形の面積（km²）。右サイドバーと同じく、世界を一周する輪は記録された輪の種類ごとに測る（技術方針 §6.27）。 */
+/** 面情報の形の面積（km²）。世界を一周する輪は、記録された輪の種類ごとに測る。 */
 function leafAreaKm2(shape: Shape, store: VertexStore, geoParams: GeoParams): number | undefined {
   if (shapeCirclesWorld(shape)) {
     const area = shapeAreaKm2(shape, (id) => getVertex(store, id)?.coordinate, geoParams);

@@ -1,4 +1,4 @@
-// 素性欄の生の選択から、現在時点の表示判断と読み取り専用の値をまとめる。
+// 右サイドバーに出すものを、選択と見ている年から決める。
 import { useCallback, useMemo } from 'react';
 import { useStore } from 'zustand';
 import type { AnchorSeries } from '../../domain/anchor-series';
@@ -18,8 +18,6 @@ export function usePropertyReadModel<S>(props: Pick<PropertyPanelProps<S>,
   'store' | 'featureLookup' | 'anchorLookup' | 'calendar' | 'ownerLookup' |
   'resolveAreaKm2' | 'resolveLengthKm' | 'resolveOutline' | 'resolveOrigins'>) {
   const { store, featureLookup, anchorLookup, calendar } = props;
-  // Raw selection inputs (教訓 5.10): each is read from the store's mirror of
-  // U22's truth. The display judgment evaluates these raw values directly.
   const activeFeatureId = useStore(store, (s) => s.selection.activeFeature);
   const vertexIds = useStore(store, (s) => s.selection.vertexIds);
   const mode = useStore(store, (s) => s.mode);
@@ -27,10 +25,8 @@ export function usePropertyReadModel<S>(props: Pick<PropertyPanelProps<S>,
   const timelineMin = useStore(store, (s) => s.timelineMin);
   const timelineMax = useStore(store, (s) => s.timelineMax);
   const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
-  // The committed domain root (F1). Subscribed here so the panel re-renders on a
-  // committed-domain swap AND so the memos below can key on it — an edit swaps the
-  // root but leaves the selection + the current time unchanged, and the production
-  // lookups have a STABLE identity across that swap (教訓 5.5).
+  // 確定した記録が替わったときに描き直すために購読する。編集では選択も年も変わらず、
+  // 引く関数の参照も変わらないので、下の `useMemo` の依存にも入れる。
   const domain = useStore(store, (s) => s.domain);
 
   const ownerLookup = useMemo(
@@ -45,26 +41,21 @@ export function usePropertyReadModel<S>(props: Pick<PropertyPanelProps<S>,
 
   const targetFeatureId = targetFeatureIdOf(decision);
 
-  // Memoize the resolved feature by the target feature ID (教訓 5.2 / 5.12), with
-  // `currentTime` AND `domain` as deps: the production FeatureLookup resolves
-  // `featuresAt(getRoot(), getTime())` but its object identity is stable across both
-  // a time move and a committed-domain swap, so without these deps the panel froze
-  // at the selection-time snapshot (bughunt 第12波 #1 / A9 = BH1-01).
+  // `currentTime` と `domain` も依存に入れる。引く関数の参照は、年を動かしても記録が替わっても
+  // 同じなので、入れないと、選んだときの姿のままになる。
   const feature = useMemo(
     () => (targetFeatureId !== null ? featureLookup.featureAt(targetFeatureId) : null),
     [featureLookup, targetFeatureId, currentTime, domain],
   );
 
-  // その地物の歴史の錨（自分の系列。記録の置き場は下位領域も自分の系列だけ＝技術方針 §6.15）。`domain` が
-  // 依存配列に含まれるのは上と同じ理由（存続期間の編集は根を差し替えるが、選択も時刻も変更しない。教訓
-  // 5.5）。
+  // その地物の系列。`domain` を依存に入れる理由は、上と同じ。
   const ownSeries = useMemo<AnchorSeries | null>(
     () => (targetFeatureId !== null ? anchorLookup.anchorSeriesOf(targetFeatureId) : null),
     [anchorLookup, targetFeatureId, domain],
   );
 
-  // 保存の行き先の判定に使う系列と、その年の錨の規模（設計書 §C.6 / 裁定 §N-15）。ホストが
-  // コールバックを設定していなければ自分の系列で代用し、規模は示さない（honest stub）。
+  // 保存がどう効くかを決める系列と、その年の歴史の錨の大きさ。呼び手が渡していなければ、
+  // 自分の系列を使い、大きさは示さない。
   const governing = useMemo<GoverningAnchorSeries | null>(() => {
     if (targetFeatureId === null) return null;
     const resolved = anchorLookup.governingSeriesOf?.(targetFeatureId, currentTime) ?? null;
@@ -73,34 +64,28 @@ export function usePropertyReadModel<S>(props: Pick<PropertyPanelProps<S>,
     return { series: ownSeries, effectiveSize: null };
   }, [anchorLookup, targetFeatureId, currentTime, domain, ownSeries]);
 
-  // 錨の一覧に出す系列。**キーは `governing` ではなく `governing.series`**（2026-09-07、増分 6 の
-  // 実測で判明）。`governingSeriesOf(featureId, currentTime)` は **時刻を引数に取る**ので毎回新しい
-  // オブジェクトを返す。オブジェクトをキーにすると、時刻を動かすだけで下の行の組み立てが走る。中の
-  // `series` はドメインが差し替わったときだけ新しい参照になるので、そちらをキーにする。実測: 5 万錨を
-  // 選んだまま 1 年送ると 1 フレームが 3ms → 31ms になっていた。
+  // 一覧に出す系列。依存には `governing` でなく `governing.series` を入れる。`governing` は年を
+  // 動かすたびに新しいオブジェクトになるので、入れると一覧の行を毎回組み立て直し、5 万本では遅い。
   const governingSeries = governing?.series ?? null;
   const displaySeries = useMemo<AnchorSeries | null>(
     () => governingSeries ?? ownSeries,
     [governingSeries, ownSeries],
   );
-  // 存在する区間の索引（記録 1 式ごと。地図・一覧と同じ読み取り処理）。集約地物の存在は下位領域の歴史の錨で
-  // 決まるため、キーは自分の系列ではなく `domain` とする（下位領域を終わらせただけでも見出しと「続く」の行が
-  // 変わる）。地物を選んでいないあいだは参照しない（確定のたびに索引を作らない）。
+  // 地物が存在する期間の索引。集約地物が存在するかは下位領域の歴史の錨で決まるので、依存は自分の
+  // 系列でなく `domain`。地物を選んでいない間は、索引を作らない。
   const hasTarget = targetFeatureId !== null;
   const existenceIndex = useMemo(
     () => (hasTarget ? anchorLookup.existenceIndex() : null),
     [anchorLookup, domain, hasTarget],
   );
-  // **いま見ている年に、選んでいる地物がどういう状態か**（司令塔の決定 (12) / 設計適合
-  // 指摘 5・GPT #5・バグ狩り 2-3）。終わらせた年（以後）に選択を保ったまま「○○年で
-  // 終わっています」と読めるようにする。時刻レールの見出しも同じ 1 本から決める。
+  // 選んでいる地物が、見ている年にどういう状態か。時間軸の見出しと同じ関数で決める。
   const existence = useMemo<ExistenceStatus>(
     () => existenceStatusAt(existenceIndex, targetFeatureId, currentTime),
     [existenceIndex, targetFeatureId, currentTime],
   );
   /** 存在しない年に、理由を言う文（存在する年・状態が分からないときは null）。 */
   const absentState = useMemo(() => absentStateText(existence), [existence]);
-  /** 居ない年に見出しへ出す名前（その年より前の最後の姿、無ければ最初の姿）。 */
+  /** 存在しない年に見出しへ出す名前。その年より古い最後の名前、無ければ最初の名前。 */
   const absentName = useMemo<string | null>(() => {
     if (feature !== null) return null;
     const found = featureSnapshotNear(displaySeries, targetFeatureId, currentTime, calendar);
@@ -112,21 +97,15 @@ export function usePropertyReadModel<S>(props: Pick<PropertyPanelProps<S>,
     return anchorRowsOf(displaySeries.entries);
   }, [displaySeries, targetFeatureId]);
 
-  // FR-20 / FR-35: the DERIVED area (km²). KEYED TO THE TARGET ID, NOT the resolved
-  // `feature` OBJECT, so a structural edit that keeps the id still re-derives (教訓 5.3).
+  // 面積（km²）。id で引く。形を変えても地物の id は同じなので、記録が替わるたびに求め直す。
   const { resolveAreaKm2 } = props;
   const areaKm2 = useMemo<number | undefined>(() => {
     if (targetFeatureId === null || resolveAreaKm2 === undefined) return undefined;
     return resolveAreaKm2(targetFeatureId);
   }, [targetFeatureId, resolveAreaKm2]);
 
-  // FR-19 must（G-1 / R1）: 線の長さ。面積とまったく同じ鍵（対象 id ＋ ホストの
-  // 解決関数の参照）で memo する。
-  //
-  // **線のときだけ呼ぶ。** 面や点でも呼ぶと、長さの解決が毎回もう 1 回
-  // `featuresAt`（O(履歴 × 錨)）を走らせる ―― 面積の側が「1 回だけ」を守っている
-  // 意味が無くなる（`SidebarContent.test.tsx` の「featuresAt を 1 回だけ」が
-  // これを固定している）。線かどうかは既に解決済みの `feature` から分かる。
+  // 線の長さ。線情報のときだけ求める。面や点でも呼ぶと、その年の地物の一覧をもう
+  // 1 度作ることになる。
   const { resolveLengthKm } = props;
   const isLine = feature !== null && feature.kind === FEATURE_KIND.Line;
   const lengthKm = useMemo<number | undefined>(() => {
@@ -148,21 +127,15 @@ export function usePropertyReadModel<S>(props: Pick<PropertyPanelProps<S>,
     [targetFeatureId, resolveOrigins],
   );
 
-  /**
-   * 上位領域（親）の表示名（`docs/実装済み.md` の B27 / 設計書 §C.6）。**取得できないときと、
-   * 上位領域を持たない点情報・線情報では `undefined`** にして行ごと表示しない。無い値を捏造しない
-   * （honest absence）。
-   */
+  /** 上位領域の名前。引けないときと、点情報・線情報では `undefined` で、行を出さない。 */
   const parentName = useMemo<string | null | undefined>(() => {
     if (feature === null) return undefined;
     return parentNameOf(feature, featureLookup.featureAt);
   }, [feature, featureLookup, currentTime, domain]);
 
   /**
-   * 錨表の差分の文が「親が変わった」を出すときの代替の参照先（バグ狩り #5）。錨の
-   * スナップショットから取得できなかったときだけ、**親欄と同じ参照元**（根の live-lookup）で取得し
-   * 直す。所属を変えた直後の新しい親は、移した地物の錨には含まれていないので「別の地物」と
-   * 出ていた。
+   * 一覧の差分の文で、歴史の錨の写しから上位領域の名前を引けないときに使う。所属を変えた直後は、
+   * 写しに新しい上位領域が入っていない。
    */
   const resolveParentName = useCallback(
     (featureId: FeatureId): string | null => {

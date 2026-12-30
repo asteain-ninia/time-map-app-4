@@ -1,5 +1,5 @@
-// 上位領域の存続期間の編集で、下位領域が最上位になる年を算出する処理（B761。要件定義書 §4.7 原則 13）。歴史の錨の
-// 削除や開始年・終了年の保存前の確認では、確定時と同じドライランの前後の記録を渡して使用する。純粋関数。
+// 上位領域の存続期間の編集で、下位領域が最上位になる年を求める。歴史の錨の削除や開始年・終了年の
+// 保存の前の確認が、確定と同じ処理をした前後の記録を渡して使う。
 
 import {
   directDomainReading, endedWithParentDiff, existenceIndexOf, existenceIntervals, existingChildIntervals, type ExistenceIndex,
@@ -19,9 +19,9 @@ export interface ChildLeftTopLevel {
 }
 
 /**
- * 確定前の記録 `before` では `parentId` の下位領域として存在し、確定後の記録 `after` では最上位の地物として存在する
- * 年を、下位領域ごとに返す（最初の年が古い順）。確定前に上位領域と一緒に終わったままだった年に、最上位の地物として
- * 存在するようになる年も数える。直轄領は、名前も存在も上位領域から導かれるため数えない（原則 13）。
+ * 確定の前 `before` では `parentId` の下位領域で、確定の後 `after` では最上位で存在する年を、
+ * 下位領域ごとに返す（最初の年の古い順）。上位領域と一緒に終わったままだった年に、
+ * 最上位で現れるものも入れる。直轄領は、名前も存在も上位領域から決まるので数えない。
  */
 export function childrenLeftTopLevel(
   before: readonly FeatureHistory[],
@@ -32,7 +32,8 @@ export function childrenLeftTopLevel(
   const was = existenceIndexOf(before, calendar);
   const now = existenceIndexOf(after, calendar);
   const returned = new Map(endedWithParentDiff(before, after, calendar).map((c) => [c.featureId, c.returned]));
-  // 上位領域の居る年が減らず、終わったままだった下位領域も戻らなければ、最上位になるものは無い。
+  // 上位領域の存在する年が減らず、終わったままだった下位領域も戻らなければ、最上位になるものは
+  // 無い。
   const gone = subtractIntervals(existenceIntervals(was, parentId), existenceIntervals(now, parentId), calendar);
   if (gone.length === 0 && returned.size === 0) return [];
   const under = new Map<FeatureId, TimeInterval[]>();
@@ -62,8 +63,9 @@ export interface EndedWithParent {
 }
 
 /**
- * 下位領域を残して終わらせた記録 `apart` と、下位領域も一緒に終わらせた記録 `together` を比べて、一緒に終わる地物を返す
- * （終わる年の古い順。下位領域の下位領域と直轄領も入る）。1 件も無ければ、どちらを選んでも同じになる。
+ * 下位領域を残して終わらせた記録 `apart` と、一緒に終わらせた記録 `together` を比べ、
+ * 一緒に終わる地物を返す（終わる年の古い順）。さらに下の下位領域と直轄領も入る。空なら、
+ * どちらを選んでも同じ。
  */
 export function endedTogether(
   apart: readonly FeatureHistory[],
@@ -83,7 +85,10 @@ export function endedTogether(
     .sort((a, b) => compare(a.at, b.at, calendar));
 }
 
-/** 確定後の記録 `after` で新しく、上位領域が終わった後に最上位の地物として残る直轄領と、その最初の年・直轄領に戻る年。 */
+/**
+ * 確定の後 `after` で新しく、上位領域が終わった後に最上位で残る直轄領と、その最初の年と、
+ * 直轄領に戻る年。
+ */
 export function directDomainsLeftTopLevel(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
@@ -100,7 +105,7 @@ export function directDomainsLeftTopLevel(
   });
 }
 
-/** 地物 `featureId` が、存在する上位領域の下に居る年。 */
+/** 地物 `featureId` が、存在する上位領域の下にある年。 */
 function yearsWithParent(index: ExistenceIndex, featureId: FeatureId): readonly TimeInterval[] {
   const { calendar } = index;
   const parents = new Set((index.spansOf.get(featureId) ?? []).flatMap(({ parentId }) => (parentId === undefined ? [] : [parentId])));

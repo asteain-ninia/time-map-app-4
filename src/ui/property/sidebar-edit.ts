@@ -1,4 +1,5 @@
-// 右サイドバーのボタンから始める編集（錨編集・一周の輪郭の変換と反転）の、確定の手順と、入力の破棄の確認の順。
+// 右サイドバーのボタンから始める編集（ほかの錨から項目を写す・輪郭の変換と反転）の、確定の手順と、
+// 入力を捨てる確認の順。
 
 import type { Dispatch, SetStateAction } from 'react';
 
@@ -85,8 +86,9 @@ export function confirmSidebarEdit<Snapshot>(deps: SidebarEditDeps, edit: Sideba
 }
 
 /**
- * 作成中の形・右サイドバーの入力を破棄してよいかを順に確認してから、`run` を 1 回呼ぶ。`before` は操作を始めたときの状態で、
- * 確認の間に記録や時点が変わっていれば、理由を出してやめる。
+ * 描いている途中の形と、右サイドバーの未確定の変更を捨ててよいかを順に確認してから、`run` を
+ * 1 回呼ぶ。`before` は操作を始めたときの状態。確認の間に記録や時点が変わっていれば、
+ * 理由を出してやめる。
  */
 export function runAfterDrafts(
   deps: SidebarEditDeps,

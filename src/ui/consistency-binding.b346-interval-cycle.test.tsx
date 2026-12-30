@@ -13,23 +13,19 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry } from '../domain/anchor-series';
-import { parentExisting } from '../domain/affiliation/decision';
-import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import { anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
-import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
-import { createIdGeneratorState } from '../domain/id-generator';
-import { asRingId, asVertexId, type AnchorId } from '../domain/ids';
+import type { AnchorId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
 import type { FeatureHistory } from '../domain/persistence/serialize';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
-import { createLiveAffiliationBinding } from './consistency-binding';
-import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
+import { reparent, startInterval } from './fixtures-interval-edit';
 import { project } from './fixtures-project';
-import { featuresAt, verticesAt } from './live-lookup';
+import { anchorIdOf } from './fixtures-records';
+import { featuresAt } from './live-lookup';
 import {
   anchorDeleteRefusalMessage,
   buildChangeStartIntent,
@@ -56,33 +52,6 @@ function flat(): DomainRoot {
     };
   });
   return project(histories);
-}
-
-/** 画面と同じ道で、`year` に `targetId` を `parentId` の下へ所属変更する。 */
-function reparentAt(root: DomainRoot, year: number, targetId: string, parentId: string): DomainRoot {
-  const t = Y(year);
-  const built = buildAffiliationProposalForTargets(featuresAt(root, t), [fid(targetId)], parentExisting(fid(parentId)), {
-    idState: createIdGeneratorState(0, 0),
-    now: () => 1,
-    vertexStore: verticesAt(root, t),
-    reservedIds: collectRawIds(root),
-  });
-  if (built.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${JSON.stringify(built)}`);
-  let n = 0;
-  const result = createLiveAffiliationBinding({
-    getRoot: () => root,
-    nextVertexId: () => asVertexId(`av-${String(year)}-${String((n += 1))}`),
-    nextRingId: () => asRingId(`ar-${String(year)}-${String((n += 1))}`),
-  }).startProcess(toAffiliationEditProposal(built.proposal, t));
-  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`所属変更が確定しなかった: ${JSON.stringify(result)}`);
-  return result.state;
-}
-
-/** `id` の、`year` 年に始まる歴史の錨の id。 */
-function anchorIdOf(root: DomainRoot, id: string, year: number): AnchorId {
-  const entry = root.histories.find((h) => h.featureId === fid(id))?.series.entries.find((e) => e.start.year === year);
-  if (entry === undefined) throw new Error(`${id} に ${String(year)} 年の歴史の錨が無い: ${seriesOf(root)}`);
-  return entry.anchor.id;
 }
 
 /** 記録の並び（失敗したときに読む）。 */
@@ -117,12 +86,7 @@ type Tried =
  * 返す。実行前のドライランが確定と同じ結果を返すことも確かめる（教訓 5.26）。
  */
 function tryInterval(root: DomainRoot, intent: AnchorIntervalEditIntent): Tried {
-  let n = 0;
-  const started = createLiveIntervalBinding({
-    getRoot: () => root,
-    nextVertexId: () => asVertexId(`iv-${String((n += 1))}`),
-    nextRingId: () => asRingId(`ir-${String((n += 1))}`),
-  }).start(intent);
+  const started = startInterval(root, intent);
   const preview = previewAnchorIntervalForRoot(root, intent);
   expect(preview.ok ? 'ok' : preview.reason).toEqual(started.ok ? 'ok' : started.reason);
   if (!started.ok) return { outcome: 'refused', root, reason: started.reason };
@@ -163,7 +127,7 @@ function lastEndedAnchorIdOf(root: DomainRoot, id: string): AnchorId {
  * （B222）。
  */
 function swapped(): DomainRoot {
-  return reparentAt(reparentAt(flat(), 2500, 'B', 'F'), 1500, 'F', 'B');
+  return reparent(reparent(flat(), 'B', 'F', 2500), 'F', 'B', 1500);
 }
 
 describe('B346: 歴史の錨の削除・開始年の移動で、地物が互いの上位領域になる編集を断る', () => {
@@ -231,8 +195,8 @@ describe('B346: 終わりを外す・後ろへ延ばすで、戻した下位領�
    * 外すと、F は A の下に、B も F の下に戻るので、2500 年から B ＜ F ＜ A ＜ B になる。
    */
   function ended(): DomainRoot {
-    const moved = reparentAt(reparentAt(flat(), 1000, 'F', 'A'), 1200, 'B', 'F');
-    return reparentAt(commitInterval(moved, buildEndHereIntent(fid('F'), anchorIdOf(moved, 'F', 1200), Y(2000))), 2500, 'A', 'B');
+    const moved = reparent(reparent(flat(), 'F', 'A', 1000), 'B', 'F', 1200);
+    return reparent(commitInterval(moved, buildEndHereIntent(fid('F'), anchorIdOf(moved, 'F', 1200), Y(2000))), 'A', 'B', 2500);
   }
 
   it('見本の記録では、どの年でも所属は輪にならない', () => {
@@ -250,7 +214,7 @@ describe('B346: 終わりを外す・後ろへ延ばすで、戻した下位領�
   });
 
   it('B が 2500 年から独立していて輪にならない記録では、F の終わりを延ばせない理由として、元の下位領域 B がまだ居ることを言う', () => {
-    const moved = reparentAt(reparentAt(reparentAt(flat(), 2500, 'A', 'B'), 1000, 'F', 'A'), 1200, 'B', 'F');
+    const moved = reparent(reparent(reparent(flat(), 'A', 'B', 2500), 'F', 'A', 1000), 'B', 'F', 1200);
     const kept = commitInterval(moved, buildEndHereIntent(fid('F'), anchorIdOf(moved, 'F', 1200), Y(2000)));
     // 残った 2500 年の F の歴史の錨も削除し、F が 2000 年で終わったきりの記録にする。
     const root = commitInterval(kept, buildDeleteAnchorIntent(fid('F'), anchorIdOf(kept, 'F', 2500)));

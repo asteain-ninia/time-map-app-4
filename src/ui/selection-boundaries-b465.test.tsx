@@ -19,7 +19,7 @@ import { createHistory, execute, undo, redo, type Command } from '../domain/comm
 import { createIdGeneratorState } from '../domain/id-generator';
 import { checkVertexCoordinateInvariant } from '../domain/vertex-coordinate-invariant';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
-import { serialize, manifestToProject, projectsEqual, parseManifest, PARSE_OUTCOME, checkConsistency } from '../domain/persistence/index';
+import { projectsEqual, checkConsistency } from '../domain/persistence/index';
 import type { DomainRoot } from './consistency-context';
 import { createLiveShapeEditBinding, createLiveMergeBinding, createVertexDeleteBinding } from './consistency-binding';
 import { parentNone } from '../domain/affiliation/decision';
@@ -31,6 +31,7 @@ import { runUnshare } from './live-unshare';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { project } from './fixtures-project';
+import { reopen } from './fixtures-records';
 import { buildDeleteAnchorIntent } from './property/index';
 import { buildVertexDeletePlan } from './vertex-delete';
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
@@ -84,11 +85,6 @@ function storeAt(root: DomainRoot, year: number) {
   });
   return store;
 }
-function reload(root: DomainRoot) {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))));
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error('parse refused: ' + parsed.outcome);
-  return manifestToProject(parsed.manifest);
-}
 
 function sharedSquares(): DomainRoot {
   return add(add(project([]),'A',[[0,0],[4,0],[4,4],[0,4]]),
@@ -138,7 +134,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     root=editCorner(root,'A',2000,detached2,[2,5],v('q27-moved-a2'));
     const snapped=binding(root).startProcess(snapProposal(root,'A',2500,detached1,'A2'));
     if(snapped.status!==PROCESS_STATUS.Committed)throw new Error('snap '+JSON.stringify(snapped));
-    root=reload(snapped.state);
+    root=reopen(snapped.state);
     expect(checkConsistency(root,cal).ok).toBe(true);
     expect(checkVertexCoordinateInvariant(root.histories).divergences).toEqual([]);
     expect(referencedVertexIds(featureByIdAt(root,y(3000),f('A'))!)).toContain(v('A2'));
@@ -172,7 +168,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     const deleted=createLiveIntervalBinding({getRoot:()=>root}).start(buildDeleteAnchorIntent(f('A'),anchor));
     if(!deleted.ok)throw new Error(JSON.stringify(deleted.reason));
     if(deleted.result.status!==PROCESS_STATUS.Committed)throw new Error('delete '+JSON.stringify(deleted.result));
-    root=reload(deleted.result.state);
+    root=reopen(deleted.result.state);
     expect(checkConsistency(root,cal).ok).toBe(true);
     expect(root.histories.find(h=>h.featureId===f('A'))!.series.entries.some(e=>e.start.year===2000)).toBe(false);
     expect(root.selectionRenames).toContainEqual({ownerFeatureId:f('A'),at:y(2000),from:v('A1'),to:detached});
@@ -340,7 +336,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     if(process.env.DOT_Q11_DIAGNOSTICS==='1') console.log('Q24 replay',root.snapMarks,root.selectionRenames,
       root.histories.map(h=>[h.featureId,h.series.entries.map(e=>[e.start.year,e.anchor.snapshot.features.map(f=>[f.id,referencedVertexIds(f)])])]));
     expect(checkConsistency(root,cal).ok).toBe(true);
-    const store=storeAt(reload(root),1000);
+    const store=storeAt(reopen(root),1000);
     store.getState().replaceVertexSelection(f('A'),[v('A1')]);
     store.getState().setCurrentTime(y(2700),TIME_CHANGE_SOURCE.NumericJump);
     expect([...store.getState().selection.vertexIds]).toEqual([v('C2')]);
@@ -370,7 +366,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     root=deleted.state;
     const snapped=binding(root).startProcess(snapProposal(root,'A',2500,'A2','C2'));
     if(snapped.status!==PROCESS_STATUS.Committed)throw new Error(snapped.status);
-    root=reload(snapped.state);
+    root=reopen(snapped.state);
     expect(checkConsistency(root,cal).ok).toBe(true);
     expect(referencedVertexIds(featureByIdAt(root,y(2700),f('A'))!)).toEqual(['A0','C2','A3']);
     for(const [from,to,old,next] of [
@@ -413,7 +409,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     root=deleted.state;
     // 角のある 1000 年の記録を、角を消した 2000 年より新しい 3000 年に置いたテストデータ。開始年の変更ではほかの
     // 歴史の錨をまたげない（FR-58）ため、直接組み立てる。
-    root=reload({...root,histories:root.histories.map(h=>h.featureId!==f('A')?h:{...h,series:{entries:[
+    root=reopen({...root,histories:root.histories.map(h=>h.featureId!==f('A')?h:{...h,series:{entries:[
       ...h.series.entries.filter(e=>e.start.year!==1000),
       ...h.series.entries.filter(e=>e.start.year===1000).map(e=>({...e,start:y(3000)})),
     ]}})});
@@ -455,7 +451,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     root=first.state;
     const second=binding(root).startProcess(snapProposal(root,'A',snapYear,'A2','A1'));
     if(second.status!==PROCESS_STATUS.Committed)throw new Error('snap '+JSON.stringify(second));
-    root=reload(second.state);
+    root=reopen(second.state);
     expect(checkConsistency(root,cal).ok).toBe(true);
     expect(checkVertexCoordinateInvariant(root.histories).divergences).toEqual([]);
     expect(referencedVertexIds(featureByIdAt(root,y(500),f('A'))!)).toEqual(['A0','A1','A2','A3']);
@@ -670,7 +666,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     commit(joined.command);
     const second=move(unshare(1700),'q17-second',1750,2.5);
     const final=root;
-    const restored=reload(root);
+    const restored=reopen(root);
     expect(checkConsistency(restored,cal).ok).toBe(true);
     const periods=[[500,v('A1')],[1200,first],[1600,v('A1')],[1800,second]] as const;
     for(const [from,id] of periods)for(const [to,next] of periods){
@@ -702,7 +698,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
       });
       expect(result).not.toBeNull();
       const renamed=root.selectionRenames!.at(-1)!.to;
-      const saved=reload(root);
+      const saved=reopen(root);
       const store=storeAt(saved,1000);
       store.getState().replaceVertexSelection(f('A'),[v('A1')]);
       store.getState().setCurrentTime(y(2500),TIME_CHANGE_SOURCE.NumericJump);
@@ -716,7 +712,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     }
     expect(root.selectionRenames??[]).toHaveLength(0);
     expect(root.snapMarks).toHaveLength(6);
-    const restored=reload(root);
+    const restored=reopen(root);
     expect(projectsEqual(restored,root)).toBe(true);
     const beforeUndo=root;
     history=undo(history).history;root=history.state;
@@ -744,7 +740,7 @@ describe('B465: 共有解除・吸着と年の境の対応', () => {
     expect(root.selectionRenames?.map(m=>m.ownerFeatureId)).toEqual([f('B')]);
     expect(root.snapMarks).toEqual(before.snapMarks);
     expect(projectsEqual(undo(step.history).history.state,before)).toBe(true);
-    const store=storeAt(reload(root),1000);
+    const store=storeAt(reopen(root),1000);
     store.getState().replaceVertexSelection(f('B'),[v('A1')]);
     store.getState().setCurrentTime(y(2500),TIME_CHANGE_SOURCE.NumericJump);
     expect([...store.getState().selection.vertexIds]).toEqual([root.selectionRenames![0]!.to]);

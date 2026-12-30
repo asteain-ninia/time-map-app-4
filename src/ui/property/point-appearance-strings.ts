@@ -1,4 +1,4 @@
-// 点情報の見た目の文言。素性欄と錨編集の表で同じ言葉を使う。
+// 点情報の見た目の文。右サイドバーと錨編集の表が使う。
 export const POINT_APPEARANCE_STRINGS = {
   pointIconLabel: 'アイコン',
   pointSizeLabel: '大きさ',

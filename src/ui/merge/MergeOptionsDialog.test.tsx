@@ -23,10 +23,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createAggregateFeature, createLeafFeature, withParentId, type Feature, type LeafFeature } from '../../domain/feature';
+import { createAggregateFeature, withParentId, type Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
-import { createShape, createTerritoryRing } from '../../domain/ring';
-import { createVertex, type Vertex } from '../../domain/vertex';
 import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import {
@@ -44,6 +42,7 @@ import { TOOL_ID } from '../shell/tools';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { featureShapesAt } from '../discovery/marked-shapes';
+import { rectLeaf } from '../fixtures-added-shapes';
 import { project as projectOf } from '../fixtures-project';
 import { createSharedIdMint } from '../tool-bootstraps';
 
@@ -61,31 +60,6 @@ import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
-
-function rectLeaf(
-  idRaw: string,
-  vPrefix: string,
-  ox: number,
-  w: number,
-): { feature: LeafFeature; vertices: Vertex[] } {
-  const corners = [
-    [ox, 0],
-    [ox + w, 0],
-    [ox + w, 2],
-    [ox, 2],
-  ];
-  const vertices = corners.map((c, i) =>
-    createVertex(asVertexId(`${vPrefix}-${i}`), { lon: c[0]!, lat: c[1]! }),
-  );
-  const ring = createTerritoryRing(asRingId(`r-${idRaw}`), vertices.map((v) => v.id));
-  const feature = createLeafFeature(
-    asFeatureId(idRaw),
-    createBasicAttributes(idRaw, 1000, 1000),
-    color,
-    createShape([ring]),
-  );
-  return { feature, vertices };
-}
 
 /**
  * Two edge-adjacent leaves (the merge targets) PLUS one separate top-level aggregate

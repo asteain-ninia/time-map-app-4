@@ -19,7 +19,7 @@ import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring
 import { createVertex } from '../domain/vertex';
 
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { mountApp, withName, type AppBench, clickWhenEnabled } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
 
@@ -142,10 +142,6 @@ async function saveNew(app: AppBench): Promise<void> {
   fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新しい片' } });
   await app.flush();
   await app.click('add-save');
-}
-async function confirmWhenReady(app: AppBench, testId: string): Promise<void> {
-  await waitFor(() => expect(screen.getByTestId(testId)).not.toBeDisabled());
-  await app.click(testId);
 }
 
 interface ToolCase {
@@ -288,7 +284,7 @@ const TOOLS: Record<string, ToolCase> = {
       await app.click('tool-edit.reparent');
       await taps(app, 'reparent-input-layer', [[-5, 5], [5, 5]]);
       await app.click('reparent-confirm');
-      await confirmWhenReady(app, 'reparent-options-confirm');
+      await clickWhenEnabled(app, 'reparent-options-confirm');
     },
   },
   '合体（結合）': {
@@ -301,7 +297,7 @@ const TOOLS: Record<string, ToolCase> = {
       await app.click('tool-edit.merge');
       await taps(app, 'merge-input-layer', [[5, 5], [15, 5]]);
       await app.click('merge-confirm');
-      await confirmWhenReady(app, 'merge-options-confirm');
+      await clickWhenEnabled(app, 'merge-options-confirm');
     },
   },
 };
@@ -445,7 +441,7 @@ const LOSING: Record<string, ToolCase> = {
       await app.flush();
       await taps(app, 'reparent-input-layer', [[34, 4], [5, 5]]);
       await app.click('reparent-confirm');
-      await confirmWhenReady(app, 'reparent-options-confirm');
+      await clickWhenEnabled(app, 'reparent-options-confirm');
     },
   },
   '合体（結合）': {
@@ -672,7 +668,7 @@ describe('言い方と範囲', () => {
     await app.click('merge-parent-existing');
     act(() => { fireEvent.change(screen.getByTestId('merge-parent-existing-pick'), { target: { value: 'p' } }); });
     await app.flush();
-    await confirmWhenReady(app, 'merge-options-confirm');
+    await clickWhenEnabled(app, 'merge-options-confirm');
     await resolveAgainst(app, 'b');
     expect(['P', 'Q', 'N'].map((id) => recordOf(rootOf(app), id))).toEqual([undefined, undefined, undefined]);
     expect(statusOf(app)).toContain(whole('国 N'));
@@ -683,7 +679,7 @@ describe('言い方と範囲', () => {
     act(() => app.store.getState().setFeatureMarks([fid('P'), fid('Q')]));
     await app.click('tool-edit.merge');
     await app.click('merge-confirm');
-    await confirmWhenReady(app, 'merge-options-confirm');
+    await clickWhenEnabled(app, 'merge-options-confirm');
     await waitFor(() => expect(recordOf(rootOf(app), 'Q')).toBeUndefined());
     expect(recordOf(rootOf(app), 'P')).toBeUndefined();
     expect(statusOf(app)).toContain('結合を実行しました');

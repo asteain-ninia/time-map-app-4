@@ -15,15 +15,11 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixtures';
 import type { LeafFeature } from '../../domain/feature';
-import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import {
-  PARSE_OUTCOME,
   checkConsistency,
-  manifestToProject,
-  parseManifest,
   projectsEqual,
   serialize,
   type DomainProject,
@@ -36,6 +32,7 @@ import type { DomainRoot } from '../consistency-context';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import { buildEmptyProject } from '../file-ops/save-context';
 import { loadedResponse, mountApp } from '../fixtures-app-bench';
+import { existenceSpans, reopen } from '../fixtures-records';
 import { latestStore } from '../fixtures-store-capture';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { buildDeleteAnchorIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
@@ -108,24 +105,11 @@ function standing(root: DomainProject, year: number): string[] {
     .sort();
 }
 
-/** その地物が存在する区間（「開始-終わり」。終わりなしは空）。 */
-function existsIn(root: DomainProject, id: string): string[] {
-  return existenceIntervals(existenceIndexOf(root.histories, calendar), fid(id)).map(
-    (iv) => `${String(iv.start.year)}-${iv.end === null ? '' : String(iv.end.year)}`,
-  );
-}
-
-function reopened(root: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))));
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error('開き直せない');
-  return manifestToProject(parsed.manifest);
-}
-
 /** データ整合性チェックも保存の前の確認も何も言わず、保存して開き直しても同じ。 */
 function expectClean(root: DomainProject): void {
   expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
   expect(checkBeforeSave(root, calendar)).toEqual([]);
-  const again = reopened(root);
+  const again = reopen(root);
   expect(checkConsistency(again, calendar).inconsistencies).toEqual([]);
   expect(projectsEqual(again, root)).toBe(true);
 }
@@ -213,10 +197,10 @@ describe('合体で、どの年にも存在しなくなった上位領域', () =
   it('存在しない年の直轄領の記録に指されていても記録ごと無くなり、直轄領は存在した年だけ最上位の面として残る', () => {
     const before = nationWithDormantDomain();
     expect(checkConsistency(before, calendar).inconsistencies).toEqual([]);
-    expect(existsIn(before, 'd')).toEqual(['1200-']);
+    expect(existenceSpans(before, 'd')).toEqual(['1200-']);
     const merged = commitMerge(before, Y(1100), ['c', 'a'], parentNone);
     expect(merged.histories.some((h) => h.featureId === fid('Q'))).toBe(false);
-    expect(existsIn(merged, 'd')).toEqual(['1200-']);
+    expect(existenceSpans(merged, 'd')).toEqual(['1200-']);
     expect(standing(merged, 1200)).toContain('d^-');
     expectClean(merged);
   });
@@ -243,10 +227,10 @@ describe('合体で、どの年にも存在しなくなった上位領域', () =
       ]),
     ]);
     expect(checkConsistency(before, calendar).inconsistencies).toEqual([]);
-    expect(existsIn(before, 'd')).toEqual(['1300-1400']);
+    expect(existenceSpans(before, 'd')).toEqual(['1300-1400']);
     const merged = commitMerge(before, Y(1200), ['P', 'N'], parentNone);
-    expect(existsIn(merged, 'P')).toEqual([]);
-    expect(existsIn(merged, 'd')).toEqual(['1300-1400']);
+    expect(existenceSpans(merged, 'P')).toEqual([]);
+    expect(existenceSpans(merged, 'd')).toEqual(['1300-1400']);
     expectClean(merged);
   });
 });
@@ -269,11 +253,11 @@ describe('結合のダイアログの予告', () => {
       history('a', [{ year: 1300, features: [a.feature], vertices: a.vertices }]),
     ]);
     expect(checkConsistency(before, calendar).inconsistencies).toEqual([]);
-    expect(existsIn(before, 'U')).toEqual(['1000-1250', '1300-']);
+    expect(existenceSpans(before, 'U')).toEqual(['1000-1250', '1300-']);
     expect(mergeEmptiedNotice(before.histories, featuresAt(before, Y(1200)), [fid('Q'), fid('b')], undefined, Y(1200), calendar)).toEqual([
       '「agg-U」は下位領域をすべて失うため、この年から存在しなくなります。',
     ]);
-    expect(existsIn(commitMerge(before, Y(1200), ['Q', 'b'], parentNone), 'U')).toEqual(['1000-1200']);
+    expect(existenceSpans(commitMerge(before, Y(1200), ['Q', 'b'], parentNone), 'U')).toEqual(['1000-1200']);
   });
 
   it('連合が、別の国が下に居る年に一度戻ってからまた存在しなくなるときは、戻る年と「再び失う」年を言う', () => {
@@ -303,7 +287,7 @@ describe('結合のダイアログの予告', () => {
       '存在しなくなる「agg-U」は、1300年から再び存在します。',
       '「agg-U」は再び下位領域をすべて失うため、1400年から存在しなくなります。',
     ]);
-    expect(existsIn(commitMerge(before, Y(1200), ['Q', 'b'], parentNone), 'U')).toEqual(['1000-1200', '1300-1400']);
+    expect(existenceSpans(commitMerge(before, Y(1200), ['Q', 'b'], parentNone), 'U')).toEqual(['1000-1200', '1300-1400']);
   });
 });
 
@@ -335,10 +319,10 @@ describe('合体の後に下位領域の居る年が増えると、上位領域�
     expect(checkConsistency(twoNations(), calendar).inconsistencies).toEqual([]);
     const merged = commitMerge(twoNations(), Y(1200), ['P', 'Q'], parentNone);
     expect(standing(merged, 1200)).toEqual(['R^-', 'a^R', 'b^R']);
-    expect(existsIn(merged, 'R')).toEqual(['1200-1500']);
+    expect(existenceSpans(merged, 'R')).toEqual(['1200-1500']);
     expectClean(merged);
     const next = clearEnd(merged, 'a');
-    expect(existsIn(next, 'R')).toEqual(['1200-']);
+    expect(existenceSpans(next, 'R')).toEqual(['1200-']);
     expect(standing(next, 1500)).toEqual(['R^-', 'a^R']);
     expectClean(next);
   });
@@ -347,13 +331,13 @@ describe('合体の後に下位領域の居る年が増えると、上位領域�
     const before = nationsWithGap();
     expect(checkConsistency(before, calendar).inconsistencies).toEqual([]);
     const merged = commitMerge(before, Y(1200), ['P', 'Q'], parentNone);
-    expect(existsIn(merged, 'R')).toEqual(['1200-1400', '1600-']);
+    expect(existenceSpans(merged, 'R')).toEqual(['1200-1400', '1600-']);
     expect(merged.histories.find((h) => h.featureId === fid('R'))?.series.entries.map((e) => e.end)).not.toContainEqual(
       Y(1400),
     );
     expectClean(merged);
     const next = clearEnd(merged, 'a');
-    expect(existsIn(next, 'R')).toEqual(['1200-']);
+    expect(existenceSpans(next, 'R')).toEqual(['1200-']);
     expect(standing(next, 1450)).toEqual(['R^-', 'a^R']);
     expectClean(next);
   });
@@ -364,8 +348,8 @@ describe('合体の後に下位領域の居る年が増えると、上位領域�
     expect(standing(merged, 1200)).toEqual(['Q^-', 'R^Q', 'd^-']);
     expectClean(merged);
     const next = commitMove(merged, Y(1500), [fid('d')], parentExisting(fid('P')));
-    expect(existsIn(next, 'P')).toEqual(['1000-1200', '1500-']);
-    expect(existsIn(next, 'U')).toEqual(['1000-1200', '1500-']);
+    expect(existenceSpans(next, 'P')).toEqual(['1000-1200', '1500-']);
+    expect(existenceSpans(next, 'U')).toEqual(['1000-1200', '1500-']);
     expect(standing(next, 1500)).toEqual(['P^U', 'Q^-', 'R^Q', 'U^-', 'd^P']);
     expectClean(next);
     // 州 d を移した歴史の錨を削除すると、合体した直後の地図に戻る。
@@ -398,7 +382,7 @@ describe('合体の後に下位領域の居る年が増えると、上位領域�
     expect(app.has('merge-options-dialog')).toBe(false);
     const merged = app.store.getState().domain;
     const resultId = String(merged.histories.find((h) => !['P', 'Q', 'a', 'b'].includes(String(h.featureId)))!.featureId);
-    expect(existsIn(merged, resultId)).toEqual(['1200-1500']);
+    expect(existenceSpans(merged, resultId)).toEqual(['1200-1500']);
 
     await app.click('menu-file');
     const saveItem = screen.getByTestId('menu-items-file').querySelector(`[data-command="${COMMAND_ID.FileSave}"]`);
@@ -423,7 +407,7 @@ describe('合体の後に下位領域の居る年が増えると、上位領域�
     await app.click('save-button');
     expect(app.has('anchor-unend-impact')).toBe(false);
     const next = app.store.getState().domain;
-    expect(existsIn(next, resultId)).toEqual(['1200-']);
+    expect(existenceSpans(next, resultId)).toEqual(['1200-']);
     expect(standing(next, 1600)).toEqual([`${resultId}^-`, `a^${resultId}`].sort());
     expectClean(next);
   });

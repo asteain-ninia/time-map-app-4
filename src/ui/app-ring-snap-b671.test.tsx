@@ -14,7 +14,7 @@ import { timePointYear } from '../domain/time/time-point';
 import { createVertex, getVertex } from '../domain/vertex';
 import { ADD_STRINGS } from './add/strings';
 import { buildEmptyProject } from './file-ops/save-context';
-import { loadedResponse, mountApp, type AppBench } from './fixtures-app-bench';
+import { loadedResponse, mountApp, type AppBench, expectConsistent } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { aggOf, leafOf, verts } from './fixtures-vanish-shape';
 import { featureByIdAt, verticesAt } from './live-lookup';
@@ -66,13 +66,6 @@ async function open(root: DomainProject, year: number, savedManifests?: unknown[
   await app.moveTo(year);
   await app.click('mode-view');
   return app;
-}
-
-/** 確定の後の記録に、データ整合性チェックの不整合も知らせも無いこと。 */
-function expectClean(root: DomainProject): void {
-  const checked = checkConsistency(root, CAL);
-  expect(checked.inconsistencies).toEqual([]);
-  expect(checked.notices ?? []).toEqual([]);
 }
 
 /** ［穴・飛び地］で、`face` の位置の面を選び、`points` を順に配置する（確定はしない）。 */
@@ -174,7 +167,7 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     // 隣から遠い 2 点はグリッド（10 度）へ、隣の頂点の近くの 2 点は隣の頂点へ。
     expect(rings[1]![2]).toEqual(['50,0', '60,0', '60,10', '50,10']);
     expect(rings[1]![1].slice(1, 3)).toEqual(['v-c-0', 'v-c-3']);
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 
   it('カーソルが既存の頂点の近くにある間、吸着先の地物の名前を案内する', async () => {
@@ -253,7 +246,7 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     expect(rings[2]![0]).toBe('territory');
     expect(rings[2]![2]).toEqual(['30,30', '15,15', '30,22']);
     expect(rings[2]![1][1]).toBe(hole[1][0]);
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
     expect(app.text('statusbar-result')).toContain(APP_STRINGS.ringAddedWithSharedVertices(1));
   });
 
@@ -276,7 +269,7 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
       await app.click('ring-edit-confirm');
       expect(app.text('ring-edit-message')).toBe('');
       const root = domainOf(app);
-      expectClean(root);
+      expectConsistent(root);
       const rings = ringsOf(root, 'a', 1150);
       cleanup();
       return rings;
@@ -323,7 +316,7 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     expect(rings).toHaveLength(2);
     expect(rings[1]![1].slice(1)).toEqual(['v-n-0', 'v-n-3']);
     for (const id of ['Z', 'zd', 'n']) expect(historyOf(after, id)).toEqual(historyOf(start, id));
-    expectClean(after);
+    expectConsistent(after);
 
     // 下位領域を表示する深さにすると、直轄領の頂点へも吸着する（集約地物を 1 つの面として表示している間は、下位領域の
     // 頂点は吸着の候補にならない。追加ツールと同じ）。
@@ -338,7 +331,7 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     expect(ringsOf(deeper, 'z1', 1150)[2]![1][1]).toBe('d1');
     expect(ringsOf(deeper, 'z1', 1150)[2]![2]).toEqual(['50,-20', '40,0', '45,-30']);
     for (const id of ['Z', 'zd', 'n']) expect(historyOf(deeper, id)).toEqual(historyOf(start, id));
-    expectClean(deeper);
+    expectConsistent(deeper);
   });
 
   it('吸着先がより新しい年に動く記録では、足した輪もその年から一緒に動く。保存して開き直しても同じ記録になる', async () => {
@@ -362,7 +355,7 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     expect(ringsOf(after, 'a', 1150)[1]![2]).toEqual(['51,1', '60,0', '60,10', '51,9']);
     expect(ringsOf(after, 'a', 1200)[1]![2]).toEqual(['51,1', '58,-4', '60,10', '51,9']);
     expect(ringsOf(after, 'a', 1200)[1]![1][1]).toBe('v-c-0');
-    expectClean(after);
+    expectConsistent(after);
 
     // 保存して開き直す。保存の前の確認も、開くときの修復の確認も出ない。
     await app.key('s', { ctrlKey: true, code: 'KeyS' });
@@ -405,7 +398,7 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     expect(rings[1]![2].filter((at) => placed.includes(at))).toEqual(placed);
     expect(rings[1]![1].slice(1, 3)).toEqual(['v-c-0', 'v-c-3']);
     expect(historyOf(after, 'c')).toEqual(historyOf(start, 'c'));
-    expectClean(after);
+    expectConsistent(after);
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
     expect(saved(domainOf(app))).toBe(saved(start));
   });
@@ -485,7 +478,7 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
       expect(rings).toHaveLength(2);
       expect(rings[1]![0]).toBe('hole');
       expect(rings[1]![2]).toEqual(['3,3', '20,5', '5,20']);
-      expectClean(domainOf(app));
+      expectConsistent(domainOf(app));
     });
 
     it('2 点目からは、自分の外周の頂点へ吸着する（穴が外周の頂点を共有する）', async () => {
@@ -557,6 +550,6 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     expect(rings[2]![2]).toEqual(['30,30', '15,15', '30,15', '45,15']);
     expect(rings[2]![1].slice(1)).toEqual(hole[1].slice(0, 3));
     expect(rings[1]).toEqual(hole);
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 });

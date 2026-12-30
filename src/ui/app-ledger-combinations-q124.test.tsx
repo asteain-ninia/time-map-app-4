@@ -7,7 +7,7 @@ import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
 import { serialize, type DomainProject } from '../domain/persistence';
 import { LEDGER_STRINGS } from './discovery/strings';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { mountApp, withName, type AppBench, chooseContextMenu } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { COMMAND_ID } from './shell/commands';
 
@@ -55,10 +55,7 @@ async function deleteRow(app: AppBench, id: string) {
   act(() => fireEvent.contextMenu(screen.getByTestId('ledger-row-' + id)));
   await app.flush();
   expect(selected(app)).toBe(id);
-  const item = screen.getAllByTestId('context-menu-item').find(e => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete);
-  expect(item).toBeDefined();
-  act(() => fireEvent.click(item!));
-  await app.flush();
+  await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.delete);
   expect(selected(app)).toBe(id);
   await app.click('delete-impact-confirm');
   await waitFor(() => expect(state(app).histories.some(h => h.featureId === id)).toBe(false));

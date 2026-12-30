@@ -5,10 +5,9 @@ import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { mountApp, withName, type AppBench, runLabeledMenuCommand } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { COMMAND_ID } from './shell/commands';
-import { MENU_ITEM_LABELS } from './shell/strings';
 
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
@@ -58,23 +57,16 @@ async function beginDelete(app: AppBench, index: number): Promise<void> {
 }
 
 const frame = (): string => screen.getByTestId('statusbar-undo').getAttribute('title') ?? '';
-async function historyAction(app: AppBench, command: typeof COMMAND_ID.EditUndo | typeof COMMAND_ID.EditRedo): Promise<void> {
-  await app.click('menu-edit');
-  const item = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[command]));
-  expect(item).toBeDefined();
-  act(() => { fireEvent.click(item!); });
-  await app.flush();
-}
 
 async function checkHistory(app: AppBench, before: DomainProject, label: string): Promise<void> {
   const after = app.store.getState().domain;
   expect(after).not.toBe(before);
   expect(app.text('app-can-undo')).toBe('1');
   expect.soft(frame()).toContain(label);
-  await historyAction(app, COMMAND_ID.EditUndo);
+  await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
   expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
   expect.soft(app.text('statusbar-result')).toContain(label);
-  await historyAction(app, COMMAND_ID.EditRedo);
+  await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditRedo);
   expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
   expect.soft(app.text('statusbar-result')).toContain(label);
 }

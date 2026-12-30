@@ -13,13 +13,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
+import { resolveAt } from '../../domain/anchor-series';
 import { parentExisting, type ParentDecision } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
-import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { aggregate, fid, leafTile } from '../../domain/deletion/fixtures';
 import { msgNewFeatureStaysDirectDomain } from '../../domain/affiliation/messages';
 import { toEditProposal as toDrillEditProposal } from '../../domain/drill/index';
 import { MSG_DRILL_OPERATION_NAME } from '../../domain/drill/messages';
@@ -27,33 +27,25 @@ import { MSG_SPLIT_OPERATION_NAME } from '../../domain/knife/messages';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type Feature, type LeafFeature } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
-import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../../domain/ids';
 import { createClosedKnifeLine, createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { checkSplittable, executeSplit, SPLIT_CHECK_STATUS } from '../../domain/knife/split-geometry';
-import {
-  checkConsistency,
-  manifestToProject,
-  parseManifest,
-  PARSE_OUTCOME,
-  serialize,
-  type DomainProject,
-  type FeatureHistory,
-} from '../../domain/persistence/index';
+import { checkConsistency, serialize, type DomainProject } from '../../domain/persistence/index';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
-import { createVertex, type Vertex } from '../../domain/vertex';
+import { createVertex } from '../../domain/vertex';
 
 import { createLiveAffiliationBinding, createLiveDrillBinding, createLiveKnifeBinding } from '../consistency-binding';
-import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
+import { builtInterval } from '../fixtures-interval-edit';
 import { project } from '../fixtures-project';
+import { histOfRows, reopen, existenceSpans } from '../fixtures-records';
 import { featuresAt, verticesAt } from '../live-lookup';
-import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
+import { buildEndHereIntent, buildSetEndIntent } from '../property/index';
 import { applyToEnd } from '../../test-support/apply-to-end';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { drillOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
@@ -64,20 +56,6 @@ const PIECE_COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 
 // --- 世界を組む部品 ---------------------------------------------------------------------------
 
-type Rec = readonly [number, number | null, readonly Feature[], readonly Vertex[]];
-
-/** 持ち主 `id` の系列。錨は `[開始年, 終わり, 地物, 頂点]` の並び。 */
-function hist(id: string, records: readonly Rec[]): FeatureHistory {
-  return {
-    featureId: fid(id),
-    series: {
-      entries: records.map(([start, end, features, vertices]) =>
-        createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, features, vertices), Y(start), end === null ? null : Y(end)),
-      ),
-    },
-  };
-}
-
 /** 最上位の面 A〜F（10 度角の 3 × 2 枚。隣と角の頂点を共有する）。どれも 0 年から自分の系列を持つ。 */
 function flat(): DomainProject {
   const tiles: ReturnType<typeof leafTile>[] = [];
@@ -85,7 +63,7 @@ function flat(): DomainProject {
     ['A', 'B', 'C', 'D', 'E', 'F'].map((id, i) => {
       const t = leafTile(id, (i % 3) * 10, Math.floor(i / 3) * 10, 10, 10, undefined, tiles);
       tiles.push(t);
-      return hist(id, [[0, null, [t.feature], t.vertices]]);
+      return histOfRows(id, [[0, null, [t.feature], t.vertices]]);
     }),
   );
 }
@@ -95,9 +73,9 @@ function countryWithStates(): DomainProject {
   const a = leafTile('A', 0, 0, 10, 10, 'P');
   const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
   return project([
-    hist('P', [[0, null, [aggregate('P')], []]]),
-    hist('A', [[0, null, [a.feature], a.vertices]]),
-    hist('B', [[0, null, [b.feature], b.vertices]]),
+    histOfRows('P', [[0, null, [aggregate('P')], []]]),
+    histOfRows('A', [[0, null, [a.feature], a.vertices]]),
+    histOfRows('B', [[0, null, [b.feature], b.vertices]]),
   ]);
 }
 
@@ -135,12 +113,6 @@ function pic(root: DomainProject, year: number): string {
     })
     .sort()
     .join(' ');
-}
-
-function reopen(root: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(`parse: ${parsed.outcome}`);
-  return manifestToProject(parsed.manifest);
 }
 
 const text = (root: DomainProject): string => JSON.stringify(serialize(root));
@@ -354,16 +326,16 @@ describe('分割で生まれた地物は、上位領域の下位領域になる�
     const right = leafTile('A-right', 5, 0, 5, 10, 'Q', [b]);
     const aRight = { feature: { ...right.feature, id: fid('A') }, vertices: right.vertices };
     const root = project([
-      hist('P', [
+      histOfRows('P', [
         [0, null, [aggregate('P')], []],
         [3000, null, [aggregate('P')], []],
       ]),
-      hist('A', [
+      histOfRows('A', [
         [0, null, [a.feature], a.vertices],
         [3000, null, [aRight.feature], aRight.vertices],
       ]),
-      hist('B', [[0, null, [b.feature], b.vertices]]),
-      hist('Q', [[3000, null, [aggregate('Q')], []]]),
+      histOfRows('B', [[0, null, [b.feature], b.vertices]]),
+      histOfRows('Q', [[3000, null, [aggregate('Q')], []]]),
     ]);
     expect(incons(root)).toEqual([]);
     const done = split(root, 'A', 2000, 5);
@@ -385,15 +357,15 @@ describe('分割で生まれた地物は、上位領域の下位領域になる�
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
     const aLater = leafTile('A', -2, 0, 12, 10, 'P', [b]);
     const root = project([
-      hist('P', [
+      histOfRows('P', [
         [0, null, [aggregate('P')], []],
         [3000, null, [aggregate('P')], []],
       ]),
-      hist('A', [
+      histOfRows('A', [
         [0, null, [a.feature], a.vertices],
         [3000, null, [aLater.feature], aLater.vertices],
       ]),
-      hist('B', [
+      histOfRows('B', [
         [0, null, [b.feature], b.vertices],
         [3000, null, [b.feature], b.vertices],
       ]),
@@ -412,11 +384,11 @@ describe('分割で生まれた地物は、上位領域の下位領域になる�
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
     const c = leafTile('C', 20, 0, 10, 10, 'U', [b]);
     const root = project([
-      hist('U', [[0, null, [aggregate('U')], []]]),
-      hist('P', [[0, null, [aggregate('P', 'U')], []]]),
-      hist('A', [[0, null, [a.feature], a.vertices]]),
-      hist('B', [[0, null, [b.feature], b.vertices]]),
-      hist('C', [[0, null, [c.feature], c.vertices]]),
+      histOfRows('U', [[0, null, [aggregate('U')], []]]),
+      histOfRows('P', [[0, null, [aggregate('P', 'U')], []]]),
+      histOfRows('A', [[0, null, [a.feature], a.vertices]]),
+      histOfRows('B', [[0, null, [b.feature], b.vertices]]),
+      histOfRows('C', [[0, null, [c.feature], c.vertices]]),
     ]);
     expect(incons(root)).toEqual([]);
     const done = split(root, 'A', 2000, 5);
@@ -436,9 +408,9 @@ describe('分割で生まれた地物は、上位領域の下位領域になる�
     const a = leafTile('A', 0, 0, 10, 10, 'P');
     const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
     let root = project([
-      hist('P', [[0, null, [aggregate('P')], []]]),
-      hist('A', [[0, null, [a.feature], a.vertices]]),
-      hist('B', [[0, null, [b.feature], b.vertices]]),
+      histOfRows('P', [[0, null, [aggregate('P')], []]]),
+      histOfRows('A', [[0, null, [a.feature], a.vertices]]),
+      histOfRows('B', [[0, null, [b.feature], b.vertices]]),
     ]);
     root = endHere(root, 'P', 2500);
     // 終了させる編集は所属を外す歴史の錨を作らない（B191 段階 4）。A の記録は P を指したままだが、P
@@ -453,7 +425,7 @@ describe('分割で生まれた地物は、上位領域の下位領域になる�
     const piece = String(done.createdIds[0]);
     expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', piece]);
     expect(featureAt(done.state, 'P', 2500)).toBeUndefined();
-    expect(spans(done.state, piece)).toEqual(['2000-']);
+    expect(existenceSpans(done.state, piece)).toEqual(['2000-']);
     const pieceAt2500 = featureAt(done.state, piece, 2500);
     expect(pieceAt2500?.kind).toBe(FEATURE_KIND.Leaf);
     // 記録の所属は P のまま写す（計画の D8）。P は 2500 年に存在しないので、その年は最上位と読む。
@@ -491,14 +463,6 @@ describe('穴あけで生まれた地物は、上位領域の下位領域にな�
 // 分けた年の錨だけを持ち、終わりを持たない。終わりを持つのは、元の形を受け継ぐ側（元と同じ地物）だけ。
 // 合体（結合）の結果地物は別（`src/ui/merge/merge-end-with-targets.test.tsx`）。
 
-/** 地物 `id` の居る区間（`開始-終わり`。終わりが無ければ `開始-`）。全部の歴史を見る。 */
-function spans(root: DomainProject, id: string): string[] {
-  return existenceIntervals(existenceIndexOf(root.histories, calendar), fid(id)).map(
-    (iv) =>
-      `${String((iv.start as { year: number }).year)}-${iv.end === null ? '' : String((iv.end as { year: number }).year)}`,
-  );
-}
-
 /** 地物 `id` の自分の歴史で、`year` 年に効いている錨。 */
 function ownAnchorAt(root: DomainProject, id: string, year: number): AnchorId {
   const own = root.histories.find((h) => h.featureId === fid(id));
@@ -508,20 +472,13 @@ function ownAnchorAt(root: DomainProject, id: string, year: number): AnchorId {
   return r.entry.anchor.id;
 }
 
-/** 存続期間の欄の操作（画面と同じ組み立てと確定の手続き）。 */
-function editInterval(root: DomainProject, intent: AnchorIntervalEditIntent): DomainProject {
-  const built = previewAnchorIntervalForRoot(root, intent);
-  if (!built.ok) throw new Error(`interval:${JSON.stringify(built.reason)}`);
-  return built.finalState;
-}
-
 /** 「この年で終了する」。 */
 const endHere = (root: DomainProject, id: string, year: number): DomainProject =>
-  editInterval(root, buildEndHereIntent(fid(id), ownAnchorAt(root, id, year), Y(year)));
+  builtInterval(root, buildEndHereIntent(fid(id), ownAnchorAt(root, id, year), Y(year)));
 
 /** 存続期間の欄で、`anchorYear` 年に効いている錨に終わりを入れる。 */
 const setEnd = (root: DomainProject, id: string, anchorYear: number, end: number): DomainProject =>
-  editInterval(root, buildSetEndIntent(fid(id), ownAnchorAt(root, id, anchorYear), Y(end)));
+  builtInterval(root, buildSetEndIntent(fid(id), ownAnchorAt(root, id, anchorYear), Y(end)));
 
 /** 新しくできた地物（1 つ目）の id。 */
 const created = (done: Done): string => String(done.createdIds[0]);
@@ -543,10 +500,10 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
   for (const [label, operate] of operations) {
     it(`${label}: 存続期間の欄で 1500 年に終わりを入れた面を 1300 年に${label}しても、新しくできた地物は終わらない（元の地物は 1500 年に終わる）`, () => {
       const s = setEnd(flat(), 'A', 0, 1500);
-      expect(spans(s, 'A')).toEqual(['0-1500']);
+      expect(existenceSpans(s, 'A')).toEqual(['0-1500']);
       const done = operate(s, 'A', 1300);
-      expect(spans(done.state, 'A')).toEqual(['0-1500']);
-      expect(spans(done.state, created(done))).toEqual(['1300-']);
+      expect(existenceSpans(done.state, 'A')).toEqual(['0-1500']);
+      expect(existenceSpans(done.state, created(done))).toEqual(['1300-']);
       expect(ownStarts(done.state, created(done))).toEqual([1300]);
       expect(featureAt(done.state, 'A', 1500)).toBeUndefined();
       expect(featureAt(done.state, created(done), 1500)).toBeDefined();
@@ -557,21 +514,21 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     it(`${label}: 「この年で終了する」で 1500 年に終わらせた面を 1300 年に${label}しても、新しくできた地物は終わらない`, () => {
       const s = endHere(flat(), 'A', 1500);
       const done = operate(s, 'A', 1300);
-      expect(spans(done.state, 'A')).toEqual(['0-1500']);
-      expect(spans(done.state, created(done))).toEqual(['1300-']);
+      expect(existenceSpans(done.state, 'A')).toEqual(['0-1500']);
+      expect(existenceSpans(done.state, created(done))).toEqual(['1300-']);
       expectSettled(done, [1300, 1500, 2000]);
     });
 
     it(`${label}: 終わりの無い面を${label}すると、新しくできた地物も終わらない`, () => {
       const done = operate(flat(), 'A', 1300);
-      expect(spans(done.state, created(done))).toEqual(['1300-']);
+      expect(existenceSpans(done.state, created(done))).toEqual(['1300-']);
       expectSettled(done, [1300, 9000]);
     });
 
     it(`${label}: 一度終わって後の年に同じ形でまた現れる面を、終わる前の年に${label}すると、新しくできた地物はまた現れる年ではなく元の終了年で終わる`, () => {
       const a = leafTile('A', 0, 0, 10, 10);
       const root = project([
-        hist('A', [
+        histOfRows('A', [
           [0, 1500, [a.feature], a.vertices],
           [1700, null, [a.feature], a.vertices],
         ]),
@@ -581,8 +538,8 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       // で確認の質問は出ない。新しくできた地物の終了年は、再び現れる 1700 年ではなく、元の終了年
       // 1500 年に合わせる（同日追記裁定。1500 年の歴史の錨があることが根拠）。
       const done = operate(root, 'A', 1300);
-      expect(spans(done.state, created(done))).toEqual(['1300-1500']);
-      expect(spans(done.state, 'A')).toEqual(['0-1500', '1700-']);
+      expect(existenceSpans(done.state, created(done))).toEqual(['1300-1500']);
+      expect(existenceSpans(done.state, 'A')).toEqual(['0-1500', '1700-']);
       // 元の地物が居ない 1500〜1699 年は、新しくできた地物も居ない。1700 年からは元の地物だけが居る。
       expect(featureAt(done.state, 'A', 1600)).toBeUndefined();
       expect(featureAt(done.state, created(done), 1499)).toBeDefined();
@@ -596,15 +553,15 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
       const root = project([
-        hist('P', [[0, 2500, [aggregate('P')], []]]),
-        hist('A', [[0, 2500, [a.feature], a.vertices]]),
-        hist('B', [[0, 2500, [b.feature], b.vertices]]),
+        histOfRows('P', [[0, 2500, [aggregate('P')], []]]),
+        histOfRows('A', [[0, 2500, [a.feature], a.vertices]]),
+        histOfRows('B', [[0, 2500, [b.feature], b.vertices]]),
       ]);
       expect(incons(root)).toEqual([]);
       const done = operate(root, 'A', 2000);
       expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', created(done)]);
-      expect(spans(done.state, created(done))).toEqual(['2000-']);
-      expect(spans(done.state, 'P')).toEqual(['0-2500']);
+      expect(existenceSpans(done.state, created(done))).toEqual(['2000-']);
+      expect(existenceSpans(done.state, 'P')).toEqual(['0-2500']);
       expect(featureAt(done.state, 'P', 2500)).toBeUndefined();
       // 記録の所属は P のまま（計画の D8）。P は 2500 年に存在しないので、その年は最上位と読む。
       expect(featureAt(done.state, created(done), 2500)?.parentId).toBe(fid('P'));
@@ -615,17 +572,17 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       const b = leafTile('B', 10, 0, 10, 10, 'P', [a]);
       const root = project([
-        hist('P', [
+        histOfRows('P', [
           [0, null, [aggregate('P')], []],
           [3000, null, [aggregate('P')], []],
         ]),
-        hist('A', [[0, 3000, [a.feature], a.vertices]]),
-        hist('B', [[0, null, [b.feature], b.vertices]]),
+        histOfRows('A', [[0, 3000, [a.feature], a.vertices]]),
+        histOfRows('B', [[0, null, [b.feature], b.vertices]]),
       ]);
       expect(incons(root)).toEqual([]);
       const done = operate(root, 'A', 2000);
-      expect(spans(done.state, 'A')).toEqual(['0-3000']);
-      expect(spans(done.state, created(done))).toEqual(['2000-']);
+      expect(existenceSpans(done.state, 'A')).toEqual(['0-3000']);
+      expect(existenceSpans(done.state, created(done))).toEqual(['2000-']);
       expect(childrenOf(done.state, 'P', 2000)).toEqual(['A', 'B', created(done)]);
       expect(childrenOf(done.state, 'P', 3000)).toEqual(['B', created(done)]);
       expectSettled(done, [2000, 3000]);
@@ -638,16 +595,16 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     it(`${label}: 国のただ 1 つの州（どちらも自分の歴史を持つ）を 1500 年に終わらせて国も存在しなくなった後、1300 年に${label}すると、新しくできた地物が続くので、国も 1500 年から先へ続く`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       let s = project([
-        hist('P', [[0, null, [aggregate('P')], []]]),
-        hist('A', [[0, null, [a.feature], a.vertices]]),
+        histOfRows('P', [[0, null, [aggregate('P')], []]]),
+        histOfRows('A', [[0, null, [a.feature], a.vertices]]),
       ]);
       expect(incons(s)).toEqual([]);
       s = endHere(s, 'A', 1500);
-      expect(spans(s, 'P')).toEqual(['0-1500']);
+      expect(existenceSpans(s, 'P')).toEqual(['0-1500']);
       const done = operate(s, 'A', 1300);
       expect(childrenOf(done.state, 'P', 1300)).toEqual(['A', created(done)]);
-      expect(spans(done.state, created(done))).toEqual(['1300-']);
-      expect(spans(done.state, 'P')).toEqual(['0-']);
+      expect(existenceSpans(done.state, created(done))).toEqual(['1300-']);
+      expect(existenceSpans(done.state, 'P')).toEqual(['0-']);
       expect(childrenOf(done.state, 'P', 1500)).toEqual([created(done)]);
       expect(featureAt(done.state, created(done), 1500)?.parentId).toBe(fid('P'));
       expectSettled(done, [1300, 1500, 2000]);
@@ -656,14 +613,14 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     it(`${label}: ただ 1 つの州が国と一緒に 1500 年に終わる（どちらの歴史の錨にも終わりが書いてある）とき、新しくできた地物は続くが、国は書いてある終了年に終わったまま`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       const root = project([
-        hist('P', [[0, 1500, [aggregate('P')], []]]),
-        hist('A', [[0, 1500, [a.feature], a.vertices]]),
+        histOfRows('P', [[0, 1500, [aggregate('P')], []]]),
+        histOfRows('A', [[0, 1500, [a.feature], a.vertices]]),
       ]);
       expect(incons(root)).toEqual([]);
       const done = operate(root, 'A', 1300);
       expect(childrenOf(done.state, 'P', 1300)).toEqual(['A', created(done)]);
-      expect(spans(done.state, created(done))).toEqual(['1300-']);
-      expect(spans(done.state, 'P')).toEqual(['0-1500']);
+      expect(existenceSpans(done.state, created(done))).toEqual(['1300-']);
+      expect(existenceSpans(done.state, 'P')).toEqual(['0-1500']);
       expectSettled(done, [1300, 1500, 2000]);
     });
 
@@ -675,7 +632,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       expect(featureAt(s, dd, 1500)).toBeUndefined();
       const done = operate(s, 'A', 1300);
       expect(childrenOf(done.state, 'B', 1300)).toEqual(['A', dd, created(done)]);
-      expect(spans(done.state, created(done))).toEqual(['1300-']);
+      expect(existenceSpans(done.state, created(done))).toEqual(['1300-']);
       expect(childrenOf(done.state, 'B', 1500)).toEqual([dd, created(done)]);
       expectSettled(done, [1000, 1300, 1500]);
     });
@@ -687,19 +644,19 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     it(`${label}: ただ 1 つの州が終わった年より後へ国の終了年を延ばした後、前の年の州を${label}すると、延ばした期間の国は集約地物 ＋ 直轄領になり、新しくできた地物はその下位領域のまま`, () => {
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       let s = project([
-        hist('P', [[0, null, [aggregate('P')], []]]),
-        hist('A', [[0, null, [a.feature], a.vertices]]),
+        histOfRows('P', [[0, null, [aggregate('P')], []]]),
+        histOfRows('A', [[0, null, [a.feature], a.vertices]]),
       ]);
       s = endHere(s, 'A', 1500);
       s = setEnd(s, 'P', 1500, 1600);
-      expect(spans(s, 'P')).toEqual(['0-1600']);
+      expect(existenceSpans(s, 'P')).toEqual(['0-1600']);
       expect(featureAt(s, 'P', 1550)?.kind).toBe(FEATURE_KIND.Leaf);
       expect(incons(s)).toEqual([]);
       const done = operate(s, 'A', 1300);
       const made = created(done);
-      expect(spans(done.state, made)).toEqual(['1300-']);
-      expect(spans(done.state, 'A')).toEqual(['0-1500']);
-      expect(spans(done.state, 'P')).toEqual(['0-1600']);
+      expect(existenceSpans(done.state, made)).toEqual(['1300-']);
+      expect(existenceSpans(done.state, 'A')).toEqual(['0-1500']);
+      expect(existenceSpans(done.state, 'P')).toEqual(['0-1600']);
       // 1500〜1599 年: 国は集約地物で、下位領域は直轄領（元の州の残りの形）と新しくできた地物。
       expect(featureAt(done.state, 'P', 1550)?.kind).toBe(FEATURE_KIND.Aggregate);
       const dd = directDomainAt(done.state, 1550);
@@ -725,15 +682,15 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       const renamedLater = (f: Feature, name: string): Feature => ({ ...f, attributes: createBasicAttributes(name, 0, 1) });
       const s = reparent(
         project([
-          hist('A', [
+          histOfRows('A', [
             [0, null, [a.feature], a.vertices],
             [1500, null, [{ ...a.feature, parentId: fid('Q') }], a.vertices],
           ]),
-          hist('B', [
+          histOfRows('B', [
             [0, null, [b.feature], b.vertices],
             [1500, null, [renamedLater(b.feature, '改名後の B')], b.vertices],
           ]),
-          hist('Q', [[1500, null, [aggregate('Q')], []]]),
+          histOfRows('Q', [[1500, null, [aggregate('Q')], []]]),
         ]),
         1000,
         ['A'],
@@ -741,13 +698,13 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       );
       const dd = directDomainAt(s, 1000);
       expect(featureAt(s, 'B', 1500)?.kind).toBe(FEATURE_KIND.Leaf);
-      expect(spans(s, dd)).toEqual(['1000-1500']);
+      expect(existenceSpans(s, dd)).toEqual(['1000-1500']);
       expect(incons(s)).toEqual([]);
       // 直轄領（面 B の元の形。経度 10〜20・緯度 0〜10）の中を分ける・穴をあける。
       const done = label === '分割' ? split(s, dd, 1300, 15) : drill(s, dd, 1300, 12, 2);
       const made = created(done);
-      expect(spans(done.state, made)).toEqual(['1300-']);
-      expect(spans(done.state, dd)).toEqual(['1000-']);
+      expect(existenceSpans(done.state, made)).toEqual(['1300-']);
+      expect(existenceSpans(done.state, dd)).toEqual(['1000-']);
       for (const year of [1300, 1500, 2000]) {
         expect(featureAt(done.state, 'B', year)?.kind, `${String(year)} 年の B`).toBe(FEATURE_KIND.Aggregate);
         expect(featureAt(done.state, made, year)?.parentId, `${String(year)} 年の新しくできた地物`).toBe(fid('B'));
@@ -764,11 +721,11 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       const a = leafTile('A', 0, 0, 10, 10, 'P');
       const pLeaf = leafTile('P', 0, 0, 10, 10);
       const root = project([
-        hist('P', [
+        histOfRows('P', [
           [0, 1500, [aggregate('P')], []],
           [1500, 1600, [pLeaf.feature], pLeaf.vertices.slice(0, 3)],
         ]),
-        hist('A', [[0, 1500, [a.feature], a.vertices]]),
+        histOfRows('A', [[0, 1500, [a.feature], a.vertices]]),
       ]);
       const operation = label === '分割' ? MSG_SPLIT_OPERATION_NAME : MSG_DRILL_OPERATION_NAME;
       const expected = msgNewFeatureStaysDirectDomain('1500年', pLeaf.feature.attributes.name, operation);
@@ -784,15 +741,15 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     const a = leafTile('A', 0, 0, 10, 10);
     const renamed = { ...a.feature, attributes: createBasicAttributes('改名', 0, 1) };
     let s = project([
-      hist('A', [
+      histOfRows('A', [
         [0, null, [a.feature], a.vertices],
         [1400, null, [renamed], a.vertices],
       ]),
     ]);
     s = endHere(s, 'A', 1500);
     const done = split(s, 'A', 1300, 5);
-    expect(spans(done.state, 'A')).toEqual(['0-1500']);
-    expect(spans(done.state, created(done))).toEqual(['1300-1400']);
+    expect(existenceSpans(done.state, 'A')).toEqual(['0-1500']);
+    expect(existenceSpans(done.state, created(done))).toEqual(['1300-1400']);
     expect(featureAt(done.state, created(done), 1399)).toBeDefined();
     expect(featureAt(done.state, created(done), 1400)).toBeUndefined();
     expect(featureAt(done.state, 'A', 1400)?.attributes.name).toBe('改名');
@@ -817,8 +774,8 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
       zTip,
     ];
     const root = project([
-      hist('A', [[0, 1500, [a.feature], a.vertices]]),
-      hist('Z', [
+      histOfRows('A', [[0, 1500, [a.feature], a.vertices]]),
+      histOfRows('Z', [
         [0, null, [z], [v0, v1, zTip]],
         [1600, null, [z], moved],
       ]),
@@ -826,7 +783,7 @@ describe('分割・穴あけで新しくできた地物は、元の地物の終�
     expect(incons(root)).toEqual([]);
     const done = split(root, 'A', 1300, 5);
     const piece = created(done);
-    expect(spans(done.state, piece)).toEqual(['1300-']);
+    expect(existenceSpans(done.state, piece)).toEqual(['1300-']);
     expect(ownStarts(done.state, piece)).toEqual([1300, 1600]);
     expect(ownStarts(done.state, 'Z')).toEqual([0, 1600]);
     const sharedAt = (year: number) => {
@@ -855,9 +812,9 @@ it.each([false, true])('B36: 幅広い面の分割で上下の境と隣の共有
     const bodies = [...shared, corner];
     const f = createLeafFeature(fid(name), createBasicAttributes(name, 0, 0), PIECE_COLOR,
       createShape([createTerritoryRing(asRingId(`b36-${name}`), bodies.map((v) => v.id))]));
-    return hist(name, [[0, null, [f], bodies]]);
+    return histOfRows(name, [[0, null, [f], bodies]]);
   };
-  const root = project([hist('wide', [[0, null, [feature], vertices]]), neighbor('west-shared', 1), neighbor('east-shared', 3)]);
+  const root = project([histOfRows('wide', [[0, null, [feature], vertices]]), neighbor('west-shared', 1), neighbor('east-shared', 3)]);
   expect(incons(root)).toEqual([]);
   const t = Y(100);
   const store = verticesAt(root, t);
@@ -913,9 +870,9 @@ it.each([
     const bodies = [...shared, corner];
     const f = createLeafFeature(fid(name), createBasicAttributes(name, 0, 0), PIECE_COLOR,
       createShape([createTerritoryRing(asRingId(`b36-${name}`), bodies.map((v) => v.id))]));
-    return hist(name, [[0, null, [f], bodies]]);
+    return histOfRows(name, [[0, null, [f], bodies]]);
   };
-  const root = project([hist('wide', [[0, null, [feature], [...vertices, ...exclave]]]), neighbor('west-shared', 1), neighbor('east-shared', 2)]);
+  const root = project([histOfRows('wide', [[0, null, [feature], [...vertices, ...exclave]]]), neighbor('west-shared', 1), neighbor('east-shared', 2)]);
   expect(incons(root)).toEqual([]);
   const t = Y(100);
   const store = verticesAt(root, t);
@@ -967,7 +924,7 @@ it('B36: 頂点の 1 目盛り隣を渡る線でも、その頂点で切って�
       createTerritoryRing(asRingId('near-main'), vertices.slice(0, 5).map((v) => v.id)),
       createTerritoryRing(asRingId('near-exclave'), vertices.slice(5).map((v) => v.id)),
     ]));
-  const root = project([hist('near', [[0, null, [feature], vertices]])]);
+  const root = project([histOfRows('near', [[0, null, [feature], vertices]])]);
   expect(incons(root)).toEqual([]);
   const t = Y(100);
   const store = verticesAt(root, t);

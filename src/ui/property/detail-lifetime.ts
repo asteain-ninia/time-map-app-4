@@ -1,7 +1,4 @@
-// UI layer (property): 詳細のパネルの「続く」の文を、根と地物から引く（4 回目の 1-7）。
-//
-// 右の欄（`PropertyPanel`）と同じ区間（`liveExistenceIndex` の存在する区間。地図・一覧と同じ読み取り）から、
-// 同じ `existenceLabelOf` の 1 本で文にする。
+// 詳細パネルの存続期間の文。右サイドバーと同じ期間から、同じ {@link existenceLabelOf} で作る。
 
 import { displayedIntervals } from '../../domain/hierarchy/sole-direct-domain';
 import type { FeatureId } from '../../domain/ids';

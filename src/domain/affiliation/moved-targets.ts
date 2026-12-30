@@ -1,18 +1,17 @@
-// 所属変更で **移す地物** の洗い直し（FR-48）。所属変更が移すのは、選んだ地物そのものである。集約地物（国）を選んでも
-// 下位領域へは広げない: 国の所属だけを書き換え、州と直轄領は国の下に残す。
+// 所属変更で移す地物を決める。移すのは選んだ地物そのもので、集約地物を選んでも下位領域へは
+// 広げない。国の所属だけが変わり、州と直轄領は国の下に残る。
 //
-// 選んだ地物のうち、次のものは移さない（外した地物と理由を返す）。
-//   - その年に居ないもの。
-//   - 点情報・線情報（上位領域を持たない。FR-34）。
-//   - 下位領域を 1 つも持たない集約地物（その年に存在しない）。
-//   - 一緒に選んだ地物の下（下位領域、またはその下）に居るもの。上の地物と一緒に移る（国と、その国の州を両方選ぶのは
-//     「国ごと」の意味で、州まで行き先の直下へ入れると、頼んでいないのに州が国を抜ける）。
-//   - すでに行き先の直下に居るもの。書くと、中身の同じ歴史の錨が 1 本増える。
+// 次のものは移さず、理由を付けて返す。
 //
-// 「最上位へ」では、利用者が最上位にした印（`isTopLevelByUser`）のある地物だけを「すでに最上位」とみなす。印の無い最上位の
-// 地物（上位領域が無くなったので最上位になっているもの）には、確定で印が付く（`parent-carry.ts` の引き継ぎがその印で止まる）。
+// - その年に存在しないもの。
+// - 点情報・線情報（上位領域を持たない）。
+// - 下位領域を 1 つも持たない集約地物。
+// - 一緒に選んだ地物の下にあるもの。上の地物と一緒に移る。州まで直接移すと、頼んでいないのに国を
+//   抜けてしまう。
+// - もう新しい上位領域のすぐ下にあるもの。中身の同じ歴史の錨が増えるだけになる。
 //
-// 文言は持たない。純粋。
+// 「最上位へ」では、利用者が最上位を選んだ印（`isTopLevelByUser`）のある地物だけを「もう
+// 最上位」とみなす。印の無いものには、確定で印を付ける。
 
 import { FEATURE_KIND, isAreaFeature, isTopLevelByUser, type Feature } from '../feature';
 import { effectiveParentId } from '../hierarchy/effective-parent';
@@ -23,15 +22,15 @@ import { PARENT_DECISION, type ParentDecision } from './decision';
 
 /** 選んだ地物を移さない理由（機械可読。文言は使う側が付ける）。 */
 export const MOVED_TARGET_DROP = {
-  /** その年に居ない（消えた・まだ生まれていない・ID が解決できない）。 */
+  /** その年に存在しない。 */
   Missing: 'missing',
-  /** 点情報・線情報。 */
+  /** 点情報か線情報。 */
   NotArea: 'not-area',
   /** 下位領域を 1 つも持たない集約地物。 */
   EmptyAggregate: 'empty-aggregate',
-  /** 一緒に選んだ地物の下に居るので、それと一緒に移る。 */
+  /** 一緒に選んだ地物の下にあるので、それと一緒に移る。 */
   UnderSelected: 'under-selected',
-  /** すでに行き先の直下に居る（「最上位へ」なら、利用者がすでに最上位にした）。 */
+  /** もう新しい上位領域のすぐ下にある。最上位なら、利用者がもう最上位にしている。 */
   AlreadyThere: 'already-there',
 } as const;
 
@@ -53,25 +52,24 @@ export interface MovedTargetPlan {
 }
 
 /**
- * 移す地物を最上位へ移すと、所属の外れるものがあるか（確認で「所属しなくなる」と言う条件。B469）。
- *
- * その年に上位領域が存在せず最上位と読む地物も、記録に所属があれば数える: 上位領域が存在する年では所属しており、
- * 確定でその所属も外れる。もともと所属の無い地物だけなら false。
+ * 最上位へ移すと、所属の外れるものがあるか。確認の画面で「所属しなくなる」と言うかを決める。
+ * その年に上位領域が存在せず最上位と読む地物も、記録に所属があれば数える。確定で、
+ * その所属も外れる。
  */
 export function detachesAny(features: readonly Feature[], movedIds: readonly FeatureId[]): boolean {
   const moved = new Set(movedIds);
   return features.some((feature) => moved.has(feature.id) && feature.parentId !== undefined);
 }
 
-/** `feature` は、`decision` の行き先の直下に（最上位なら利用者の選択として）すでに居るか。 */
+/** `feature` が、もう `decision` の上位領域のすぐ下にあるか。最上位なら、利用者が選んだものか。 */
 function alreadyThere(feature: Feature, decision: ParentDecision | null, forest: Forest): boolean {
   if (decision === null) return false;
   switch (decision.kind) {
     case PARENT_DECISION.Existing:
       return effectiveParentId(feature, forest.byId) === decision.parentId;
     case PARENT_DECISION.None:
-      // 存在しない上位領域を指したまま最上位とみなされる地物は、ここでは除外しない: 「最上位へ」の
-      // 確定で記録の参照を外して印を付ける（引き継ぎがその印で止まる。先頭の注記）。
+      // 存在しない上位領域を指したまま最上位と読まれる地物は、ここでは除かない。確定で参照を外し、
+      // 印を付ける。
       return feature.parentId === undefined && isTopLevelByUser(feature);
     case PARENT_DECISION.Create:
       return false;
@@ -79,12 +77,13 @@ function alreadyThere(feature: Feature, decision: ParentDecision | null, forest:
 }
 
 /**
- * 選んだ地物 `targetIds` から、`decision` の行き先へ移す地物を決める。`features` はその年の地物（先頭の注記）。
- * 行き先がまだ決まっていなければ `decision` に null を渡す（すでに行き先に居るかは見ない）。
- * 「すでに行き先の直下」はその年の実効の所属で見る（B432）: 記録が行き先を指していても、行き先が
- * その年に居なければその年は最上位と読む（B191）ので、すでに下位領域とは言わない。
+ * 選んだ地物 `targetIds` から、`decision` の上位領域へ移すものを決める。`features` はその年の
+ * 地物。上位領域が決まっていなければ `decision` に null を渡す（もうそこにあるかは調べない）。
  *
- * 提案（`proposal.ts`）・画面の道具・3 択のダイアログの予告が、この 1 本で数える（教訓 5.26）。
+ * もうすぐ下にあるかは、その年に効く所属で決める。記録が指していても、上位領域がその年に
+ * 存在しなければ最上位と読む。
+ *
+ * 案・画面・ダイアログの予告が、どれもこれを使う。
  */
 export function planMovedTargets(
   features: readonly Feature[],
@@ -93,10 +92,7 @@ export function planMovedTargets(
 ): MovedTargetPlan {
   const forest = buildForest(features);
   const selected = new Set<FeatureId>(targetIds);
-  /**
-   * `feature` の上位領域をたどって見つかる、最も上位の選択された地物（所属が循環している壊れた記録でも停止する。
-   * 教訓 5.28）。
-   */
+  /** `feature` から上へたどって見つかる、いちばん上の選んだ地物。所属が循環していても止まる。 */
   const topSelectedAbove = (feature: Feature): FeatureId | undefined => {
     const seen = new Set<FeatureId>([feature.id]);
     let found: FeatureId | undefined;

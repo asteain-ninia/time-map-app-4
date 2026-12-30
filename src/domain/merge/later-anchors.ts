@@ -1,40 +1,26 @@
-// 結合（合体）で消える地物が **どの年まで居なくなるか** と、その間の後の年の錨の扱い（B218）。
+// 合体（結合）で消える地物が、どの年まで存在しなくなるかと、その間のより新しい歴史の錨の扱い。
+// 確定と結合のダイアログが、確定の前の記録から同じ計画（{@link planMergeLater}）を作る。
 //
-// **何が壊れていたか。** 結合の確定は、結合した年の錨だけから結合で消える地物（結合の主体）を外していた。消える
-// 地物に後の年の錨があると、その年から地物が下位領域と一緒にまた現れ、結果地物も同じ下位領域を持ったままに
-// なった（開き直すとデータ整合性チェックが上位領域と下位領域の食い違いを言う）。郡どうしなら、後の年に結果地物と
-// 重なった。
+// 消える地物は、合体した年から、途切れずに続く期間（{@link mergeRunAt}）の終わりまで
+// 存在しなくなる。時間的飛び地の後に戻る記録は残す。記録は続いているが形の無い期間の
+// 後をどうするかは、ダイアログの選択（`carryAcrossAbsence`）で決まる。
 //
-// **規則**: 消える地物は、結合した年で終わる。結合した年から、途切れずに居続ける区間（`result-period.ts` の `mergeRunAt`）の
-// 終わりまで居なくなる。時間的飛び地を挟んで後に戻る錨は残し、その年から記録どおりに戻る。記録が続いたまま形だけ無い期間
-// （下位領域が居ない間の国など）の後も居なくなるかは、結合のダイアログの選択（`carryAcrossAbsence`。B389・B558）で決まる。
-// 続く末端の結ぶ対象の引き継ぎも、同じ選択に従う。
-// 結合のダイアログは、居なくなる区間にある後の年の錨を一覧で見せる。
+// 消える地物を上位領域に指す記録は、その地物が存在しなくなる期間の中だけ、結果地物を指すように
+// 書き換える（{@link MergeLaterPlan.adoptions}）。この 1 つの決まりで、次のようになる。
 //
-// **消える地物を上位領域に指す記録**（所有者の答え 2026-12-11。B262・B77 の州 P）: 消える地物を上位領域に指す記録は、
-// **その地物が結合で居なくなる区間の中だけ** 結果地物を指すように書き換え、区間の外は書かれたまま残す
-// （{@link MergeLaterPlan.adoptions}）。居なくなる区間は、結合の前の記録でその地物が居た年のうち、結合が居なくする年
-// なので、1 つの決まりで次の全部が決まる。
-//   - 結合した年の下位領域は、消える地物が居た間だけ結果地物の下に居る。
-//   - 結合した年より後に消える地物の下へ加わる下位領域・一度ほかの上位領域へ移ってから戻る下位領域・時間的飛び地を
-//     挟んで戻る下位領域も、その年から結果地物の下に入る（B262）。
-//   - 消える地物が利用者の操作で先に終わっていた年（国 N が 1500 年に終わり、州 P がその年から最上位）は、結合の
-//     前の記録のまま残る。結果地物がその後も続いていても、その下へは入れない（B77 の州 P）。
-//   - 消える地物が後に戻る年（時間的飛び地の後）は、記録のとおり消える地物の下に戻る。
-// 書き換えないもの: 結合で消える地物自身の記録（時間的飛び地の後に戻った結合の主体が、別の結合の主体を上位領域に指す年。その年は
-// 読む側で最上位と読む）と、結合した年より後にできた直轄領（消える地物と一緒に無くす。B345）。無くした直轄領の土地は、
-// 結果地物が末端地物ならその形に（`result-series.ts`）、集約地物なら結果地物の直轄領に（`result-direct-domain.ts`）入る。
-// 混在の結合で結果地物の下位領域として続く末端の結ぶ対象は、所属変更の引き継ぎと同じ決まりで、後の年の錨の上位領域も
-// 結果地物に変える（`affiliation/parent-carry.ts`）。{@link planMergeLater} がまとめて数える。
+// - 合体した年より後に加わる下位領域や、一度離れて戻る下位領域も、その年から結果地物の下に入る。
+// - 消える地物が先に終わっていた年は、元のまま。結果地物が続いていても、その下へは入れない。
+// - 消える地物が戻る年は、元の上位領域の下に戻る。
 //
-// **後の年の錨** は、中身の変わる記録だけ（`affiliation/interval-edit.ts` の `recordChangeFlags`）。下位領域が加わった・抜けた
-// ことだけが違う錨も数える（B261）。アプリがほかの操作の
-// 帳簿のために割った錨（中身が前の錨と同じ）は数えない（B246）。数えると、一覧が誰も書いていない年を言う。
-// 地物の載っていない錨（形を無くした年の中身の無い錨）も数えない（B287）。数えると、一覧が地物の居ない年を言う。
-// 数えない錨も、居なくなる区間の中にあれば一緒に消える。
+// 書き換えないのは、消える地物自身の記録と、合体した年より後にできた直轄領。後の直轄領は消える
+// 地物と一緒に無くし、土地は結果地物の形か直轄領に入れる
+// （`result-series.ts`・`result-direct-domain.ts`）。結果地物の下位領域として続く末端地物は、
+// 所属変更と同じ決まりで、より新しい歴史の錨の上位領域も書き換える
+// （`affiliation/parent-carry.ts`）。
 //
-// ダイアログの一覧・予告と確定は、同じ {@link planMergeLater} を確定の前の記録に当てて数える（教訓 5.26 / 5.29）。
-// 純粋。
+// ダイアログの一覧に出すのは、中身の変わる歴史の錨だけ（`recordChangeFlags`）。
+// 下位領域の増減だけのものも入る。1 つ前と中身が同じものと、地物の載っていないものは、
+// 利用者の書いた年ではないので出さない。出さなくても、存在しなくなる期間の中なら一緒に消える。
 
 import { resolveAt } from '../anchor-series';
 import { directChildrenWithin, recordChangeFlags } from '../affiliation/interval-edit';
@@ -53,17 +39,20 @@ import { mergeRunAt } from './result-period';
 /** 結合で消える地物 1 件の行く末。 */
 export interface MergeTargetFate {
   readonly featureId: FeatureId;
-  /** 後の年の錨の始まり（結合した年より後、途切れずに続く記録の中にあるもの。古い順）。ダイアログが一覧に出す。 */
+  /**
+   * 合体した年より後の、途切れずに続く記録の中の歴史の錨の開始（古い順）。ダイアログの一覧に
+   * 出す。
+   */
   readonly laterAnchorStarts: readonly TimePoint[];
-  /** {@link laterAnchorStarts} のうち、形のほかの中身（名前・作業メモ・所属など）も変わる錨の始まり。 */
+  /** {@link laterAnchorStarts} のうち、形のほか（名前・作業メモ・所属など）も変わるもの。 */
   readonly laterStartsBesidesShape: readonly TimePoint[];
-  /** 結合で居なくなる区間（結合した年から）。 */
+  /** 合体で存在しなくなる区間（合体した年から）。 */
   readonly gone: TimeInterval;
 }
 
 /**
- * `at` に結合すると消える地物 `endingIds`（`mergeEndingTargets`）の行く末（先頭の注記の規則）。`histories` は
- * **確定の前の記録**。`at` に居ない地物は返さない。
+ * `at` に合体すると消える地物 `endingIds` が、どの年まで存在しなくなるか。`histories` は確定の
+ * 前の記録。`at` に存在しない地物は返さない。
  */
 export function planMergeTargetFates(
   histories: readonly FeatureHistory[],
@@ -95,30 +84,27 @@ export function planMergeTargetFates(
   });
 }
 
-/** 結合の後の年の錨の計画（{@link planMergeLater}）。 */
+/** より新しい歴史の錨の計画（{@link planMergeLater}）。 */
 export interface MergeLaterPlan {
   /** 結合で消える地物の行く末。 */
   readonly fates: readonly MergeTargetFate[];
-  /**
-   * 結合の後も続く結ぶ対象（混在の結合の末端）の、後の年の錨への引き継ぎ（所属変更と同じ `planParentCarry`）。
-   */
+  /** 合体の後も続く末端地物の、より新しい歴史の錨への所属の引き継ぎ。 */
   readonly carryPlans: readonly ParentCarryPlan[];
   /**
-   * 消える地物ごとの、結果地物の下へ移る下位領域（先頭の注記の決まり）。`childIds` は、`during`（消える地物が無くなる
-   * 区間）のどこかで `fromId` を上位領域として指す記録を持つ地物。確定時は、その記録を `during` の中だけ結果地物へ
-   * 付け替える。
+   * 消える地物ごとの、結果地物の下へ移る下位領域。`during` の間だけ、`fromId` を指す記録を
+   * 結果地物へ付け替える。
    */
   readonly adoptions: readonly MergeAdoption[];
-  /** 結ぶ対象ごとの、元の上位領域の下に居なくなる区間。 */
+  /** 主体ごとの、元の上位領域の下から無くなる区間。 */
   readonly leaving: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
 }
 
 /**
- * 集約地物の結果地物に記録する終了年。結合対象のうち最も遅い終了年とする（1 つでも終了しなければ null。所有者の回答
- * 2026-12-11 の B77）。結合で消える地物の終了年は {@link mergeRunAt}。下位領域として続く末端地物は、形を失っても再び
- * 存在する年からまた結果地物の下に入ることがあるため、引き継ぎの届く最後の期間（{@link MergeLaterPlan.carryPlans}）で
- * 存在し続ける終わりを基準に算出する。終了年がなくても、下位領域がない年に存在しないことは読み取り側が判定する
- * （`hierarchy/existence.ts`）。`histories` は {@link planMergeLater} に渡したのと同じ記録。
+ * 集約地物の結果地物に書く終わり。主体のうち最も遅い終わりで、1 つでも終わらなければ null。
+ * 消える地物の終わりは {@link mergeRunAt} で求める。下位領域として続く末端地物は、
+ * 途切れた後でまた結果地物の下に入ることがあるので、引き継ぎの届く最後の
+ * 期間（{@link MergeLaterPlan.carryPlans}）の終わりを使う。`histories` は
+ * {@link planMergeLater} に渡したものと同じ記録。
  */
 export function mergeAggregateResultEndAt(
   histories: readonly FeatureHistory[],
@@ -138,19 +124,19 @@ export function mergeAggregateResultEndAt(
   return latest;
 }
 
-/** 消える地物 1 件の、結果地物の下へ移る下位領域（{@link MergeLaterPlan.adoptions}）。 */
 export interface MergeAdoption {
   /** 結合で消える地物。 */
   readonly fromId: FeatureId;
-  /** `fromId` が結合で居なくなる区間。 */
+  /** `fromId` が合体で存在しなくなる区間。 */
   readonly during: TimeInterval;
-  /** `during` のどこかで `fromId` を上位領域に指す記録を持つ地物（記録の並び）。 */
+  /** `during` のどこかで `fromId` を上位領域に指す記録を持つ地物。 */
   readonly childIds: readonly FeatureId[];
 }
 
 /**
- * 結合した年にあった直轄領はそのまま移す。より新しい年にできた直轄領の土地は結果地物の形に含まれる（B345）。
- * 同じ地物が普通の州として戻った記録は移すので、直轄領の印は記録ごとに見る（B829）。
+ * この記録を、上位領域と一緒に移すか。合体した年にあった直轄領は移す。より新しい年にできた
+ * 直轄領の土地は、結果地物の形に入るので移さない。同じ地物がふつうの下位領域に戻った記録は
+ * 移すので、記録ごとに調べる。
  */
 export function movesWithParent(
   histories: readonly FeatureHistory[],
@@ -167,10 +153,12 @@ export function movesWithParent(
 }
 
 /**
- * `at` に `targetIds` を結合し、結果地物を `gainingId`（結果地物を下位領域として得る既存の地物。新しく作る
- * 上位領域なら、その配置先。無ければ最上位）の下に置くときの、後の年の錨の計画（先頭の注記）。`endingIds` は
- * 結合で消える結合対象（`mergeEndingTargets`）。`histories` は **確定の前の記録**。確定（`applyMergeProposal`）
- * と結合のダイアログの予告は、同じ処理を通る。
+ * `at` に `targetIds` を合体するときの、より新しい歴史の錨の計画。
+ *
+ * - `endingIds`: 合体で消える主体。
+ * - `gainingId`: 結果地物を下位領域に得る、既にある地物。新しい上位領域を挟むなら、
+ *   その上の地物。最上位なら無い。
+ * - `histories`: 確定の前の記録。
  */
 export function planMergeLater(
   histories: readonly FeatureHistory[],
@@ -196,8 +184,7 @@ export function planMergeLater(
           at,
           calendar,
           undefined,
-          // 配置先が、上位領域が終わった後の年の直轄領でも、結果地物はその直轄領が戻る年から最上位で
-          // 続く。
+          // 上位領域が、また直轄領の記録で存在する年からは、結果地物は最上位で続く。
           { acrossDestinationReturn: true, ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }) },
         );
   const adoptions: MergeAdoption[] = fates.map((fate) => ({

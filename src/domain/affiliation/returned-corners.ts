@@ -1,9 +1,10 @@
-// 上位領域と一緒に終わったままだった地物（`hierarchy/existence.ts` の決まり 6）が、存続期間の編集で再び存在するときに、隣と
-// 食い違った共有頂点を別の頂点に分ける。
+// 上位領域と一緒に終わったままだった地物が、存続期間の編集でまた存在するときに、隣と食い違った
+// 共有頂点を、別の頂点に分ける。
 //
-// 終わったままの年に隣が共有頂点を動かしても、州の記録は変わらない（`ended-records.ts`）。その年に州が戻ると、同じ番号の頂点が
-// 州と隣で別の座標になる。触っていない歴史の錨の形は変えないので、どちらの座標にも合わせず、州の側の頂点に新しい番号を付ける。
-// 分けるのは食い違う年だけで、隣と同じ位置に居る頂点と年は共有のまま残す。純粋。
+// 終わったままの年に隣が共有頂点を動かしても、州の記録は変わらない（`ended-records.ts`）。
+// その年に州が戻ると、同じ番号の頂点が、州と隣で別の座標になる。触っていない歴史の錨の形は
+// 変えないので、座標は合わせず、州の側の頂点に新しい番号を付ける。分けるのは、食い違う年と
+// 頂点だけ。
 
 import { createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, endTime, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
@@ -23,7 +24,10 @@ import { boundariesOf, insideAny, intersectIntervals, splitSeriesAt, type TimeIn
 type Remap = ReadonlyMap<VertexId, VertexId>;
 const NO_REMAP: Remap = new Map();
 
-/** `before` では上位領域と一緒に終わったままで、`after` では存在する区間（地物ごと。該当がある地物だけ）。 */
+/**
+ * `before` では上位領域と一緒に終わったままで、`after` では存在する区間（地物ごと。
+ * あるものだけ）。
+ */
 export function returnedWithParentIntervals(
   before: readonly FeatureHistory[], after: readonly FeatureHistory[], calendar: Calendar,
 ): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
@@ -37,7 +41,7 @@ export function returnedWithParentIntervals(
   return out;
 }
 
-/** 編集の後の記録 `after` で、戻った地物の食い違う頂点を分ける（先頭の注記）。無ければ `after` をそのまま返す。 */
+/** 編集の後の記録 `after` で、戻った地物の食い違う頂点を分ける。無ければ `after` をそのまま返す。 */
 export function separateReturnedCorners(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
@@ -94,7 +98,8 @@ export function separateReturnedCorners(
     for (const h of involved) {
       const list = cells.get(h.featureId);
       if (list === undefined) continue;
-      // 再び終わったままになる年に歴史の錨を足すと、そこから存在することになるので、次に存在する年まで番号を戻さない。
+      // また終わったままになる年に歴史の錨を足すと、そこから存在することになるので、次に存在する
+      // 年まで番号を戻さない。
       if (insideAny(at, endedWithParentIntervals(index, h.featureId), calendar)) {
         list.push({ at, remap: list.at(-1)?.remap ?? NO_REMAP });
         continue;

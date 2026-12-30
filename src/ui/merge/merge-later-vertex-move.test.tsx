@@ -18,7 +18,6 @@ import { createCoordinate } from '../../domain/coordinate';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
 import { referencedVertexIds } from '../../domain/feature';
-import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
   MERGE_STATUS,
   toMergeEditProposal,
@@ -29,7 +28,10 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
+import { withName } from '../fixtures-app-bench';
+import { mergeIdPorts } from '../fixtures-commit';
 import { project } from '../fixtures-project';
+import { recordedFeaturesAt, recordedVerticesAt } from '../fixtures-records';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
@@ -48,28 +50,6 @@ function hist(id: string, records: readonly Rec[]): FeatureHistory {
   };
 }
 
-function named(feature: Feature, name: string): Feature {
-  return { ...feature, attributes: { ...feature.attributes, name } };
-}
-
-function featuresAt(root: DomainProject, year: number): Feature[] {
-  const out: Feature[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
-  }
-  return out;
-}
-
-function verticesAt(root: DomainProject, year: number): Vertex[] {
-  const out: Vertex[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
-  }
-  return out;
-}
-
 /** `year` 年に `id` の地物が引く頂点のうち、座標が (lon, lat) のものの id。 */
 function vertexIdAt(root: DomainProject, year: number, id: string, lon: number, lat: number): string | undefined {
   for (const h of root.histories) {
@@ -83,15 +63,6 @@ function vertexIdAt(root: DomainProject, year: number, id: string, lon: number, 
     }
   }
   return undefined;
-}
-
-function idPorts(): ShapeToolIdPorts {
-  let n = 0;
-  return {
-    nextFeatureId: () => asFeatureId(`RES${String((n += 1))}`),
-    nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
-    nextRingId: () => asRingId(`mr-${String((n += 1))}`),
-  };
 }
 
 describe('後の年に動かした境の角と、それより前の年の結合', () => {
@@ -108,21 +79,21 @@ describe('後の年に動かした境の角と、それより前の年の結合'
       vertices.map((v) => (v.id === shared.id ? moved : v));
     const root = project([
       hist('T00', [
-        [1000, [named(t00.feature, 'T00')], t00.vertices],
-        [2500, [named(t00.feature, 'T00')], moveIn(t00.vertices)],
+        [1000, [withName(t00.feature, 'T00')], t00.vertices],
+        [2500, [withName(t00.feature, 'T00')], moveIn(t00.vertices)],
       ]),
       hist('T10', [
-        [1000, [named(t10.feature, 'T10')], t10.vertices],
-        [2500, [named(t10.feature, 'T10')], moveIn(t10.vertices)],
+        [1000, [withName(t10.feature, 'T10')], t10.vertices],
+        [2500, [withName(t10.feature, 'T10')], moveIn(t10.vertices)],
       ]),
-      hist('T20', [[1000, [named(t20.feature, 'T20')], t20.vertices]]),
+      hist('T20', [[1000, [withName(t20.feature, 'T20')], t20.vertices]]),
     ]);
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
 
-    const ids = idPorts();
+    const ids = mergeIdPorts();
     const merge = mergeOnScreen(root, Y(2000), {
-      features: featuresAt(root, 2000),
-      vertices: createVertexStore(verticesAt(root, 2000)),
+      features: recordedFeaturesAt(root, 2000),
+      vertices: createVertexStore(recordedVerticesAt(root, 2000)),
       targetIds: [fid('T10'), fid('T20')],
       parentDecision: parentNone,
       propertyDecision: {

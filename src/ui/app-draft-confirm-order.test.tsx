@@ -10,7 +10,7 @@ import { history, leafTile } from '../domain/deletion/fixtures';
 import { asFeatureId } from '../domain/ids';
 import type { DomainProject } from '../domain/persistence';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { mountApp, withName, type AppBench, runMenuCommand, propertyNameInput } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
 import { COMMAND_ID } from './shell/commands';
@@ -50,22 +50,6 @@ function twoFaces(): DomainProject {
   ] };
 }
 
-async function runCommand(app: AppBench, menu: string, command: string): Promise<void> {
-  await app.click(`menu-${menu}`);
-  const item = screen.getByTestId(`menu-items-${menu}`).querySelector(`[data-command="${command}"]`);
-  if (item === null) throw new Error(`${command} が無い`);
-  act(() => { fireEvent.click(item); });
-  await app.flush();
-}
-
-/** 右サイドバーの名前の欄（追加の道具の名前の欄は別）。 */
-function nameInput(): HTMLElement {
-  const found = screen.getAllByLabelText(PROPERTY_STRINGS.nameLabel)
-    .find((element) => element.getAttribute('data-testid') !== 'add-name');
-  if (found === undefined) throw new Error('右サイドバーに名前の欄が無い');
-  return found;
-}
-
 const modals = (): number => document.querySelectorAll('[aria-modal="true"]').length;
 const phase = (): string | null => screen.queryByTestId('add-tool')?.getAttribute('data-phase') ?? null;
 
@@ -83,10 +67,10 @@ async function withTypedName(faces: readonly number[] = [-60, 100]): Promise<App
   const app = await mount(twoFaces());
   // 2 つ目の追加をやり直すと、周りの面の自動配色も変わる。
   for (const x of faces) await addFace(app, x);
-  await runCommand(app, 'edit', COMMAND_ID.EditUndo);
+  await runMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
   act(() => app.store.getState().setActiveFeature(asFeatureId('a')));
   await app.flush();
-  act(() => { fireEvent.change(nameInput(), { target: { value: TYPED } }); });
+  act(() => { fireEvent.change(propertyNameInput(), { target: { value: TYPED } }); });
   await app.flush();
   return app;
 }
@@ -98,7 +82,7 @@ interface Drawing {
   readonly kept: (app: AppBench) => void;
 }
 
-const redoFromMenu = (app: AppBench) => runCommand(app, 'edit', COMMAND_ID.EditRedo);
+const redoFromMenu = (app: AppBench) => runMenuCommand(app, 'edit', COMMAND_ID.EditRedo);
 const drawFace = async (app: AppBench) => {
   await app.click('tool-add.area');
   for (const [x, y] of [[-40, -40], [-20, -40], [-20, -25]] as const) await app.tap('add-input-layer', x, y);
@@ -153,7 +137,7 @@ describe('やり直しで選択が動いたとき、道具の確認が先に 1 �
       else await app.key('Escape');
       expect(modals()).toBe(0);
       expect(app.store.getState().activeFeature).toBe(asFeatureId('a'));
-      expect(nameInput()).toHaveValue(TYPED);
+      expect(propertyNameInput()).toHaveValue(TYPED);
       c.kept(app);
     });
 
@@ -170,7 +154,7 @@ describe('やり直しで選択が動いたとき、道具の確認が先に 1 �
       await app.click('draft-discard-confirm-cancel');
       expect(modals()).toBe(0);
       expect(app.store.getState().activeFeature).toBe(asFeatureId('a'));
-      expect(nameInput()).toHaveValue(TYPED);
+      expect(propertyNameInput()).toHaveValue(TYPED);
     });
 
   // 1 つだけ追加した面をやり直すと、「エー」の 1500 年に自動配色の新しい歴史の錨ができる。
@@ -182,7 +166,7 @@ describe('やり直しで選択が動いたとき、道具の確認が先に 1 �
     await redoFromMenu(app);
     await app.click('add-draft-discard-no');
     expect(modals()).toBe(0);
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
     cleanup();
 
     const again = await withTypedName([-60]);
@@ -197,7 +181,7 @@ describe('やり直しで選択が動いたとき、道具の確認が先に 1 �
     expect(modals()).toBe(1);
     await again.click('draft-discard-confirm-cancel');
     expect(modals()).toBe(0);
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
     expect(endField()).toBeDisabled();
     expect(endField()?.value).toBe('');
     expect(again.text('add-vertex-count')).toBe('3');
@@ -216,7 +200,7 @@ describe('やり直しで選択が動いたとき、道具の確認が先に 1 �
     await app.click('add-draft-discard-no');
     expect(modals()).toBe(0);
     expect(app.text('add-vertex-count')).toBe('3');
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
   });
 });
 
@@ -252,7 +236,7 @@ describe('追加の保存が断られた画面も、ほかの描きかけと同�
     ['道具を「選択」へ替える', (app) => app.click('tool-edit.select')],
     ['線の追加へ替える', (app) => app.click('tool-add.line')],
     ['鍵を「読むだけ」にする', (app) => app.click('mode-view')],
-    ['編集メニューの［選択を解除］', (app) => runCommand(app, 'edit', COMMAND_ID.EditDeselect)],
+    ['編集メニューの［選択を解除］', (app) => runMenuCommand(app, 'edit', COMMAND_ID.EditDeselect)],
     ['年を動かす', (app) => app.moveTo(1600)],
   ];
 
@@ -285,7 +269,7 @@ describe('追加の保存が断られた画面も、ほかの描きかけと同�
     await app.click('unsaved-cancel');
     expect(closed).toBe(false);
 
-    await runCommand(app, 'file', COMMAND_ID.FileNew);
+    await runMenuCommand(app, 'file', COMMAND_ID.FileNew);
     await app.click('unsaved-cancel');
     await expectStillHeld(app);
   });

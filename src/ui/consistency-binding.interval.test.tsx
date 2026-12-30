@@ -32,13 +32,12 @@ import {
 import { aggregate, eachInOwnSeries, leafTile } from '../domain/deletion/fixtures';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
-import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
-import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
+import { projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonth, type TimePoint } from '../domain/time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
+import { createVertex, getVertex, type Vertex } from '../domain/vertex';
 import { createLiveShapeEditBinding } from './consistency-binding';
 import {
   createLiveIntervalBinding,
@@ -47,7 +46,9 @@ import {
 } from './consistency-interval-binding';
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import type { DomainRoot } from './consistency-context';
+import { builtInterval } from './fixtures-interval-edit';
 import { project } from './fixtures-project';
+import { hist, reopen } from './fixtures-records';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import {
   buildChangeStartIntent,
@@ -86,37 +87,9 @@ const leaf = (id: string, vertexIds: readonly string[], parent?: string): LeafFe
     parent === undefined ? {} : { parentId: asFeatureId(parent) },
   );
 const ids4 = (p: string): readonly string[] => [0, 1, 2, 3].map((i) => `${p}${String(i)}`);
-interface EntrySpec {
-  readonly year: number;
-  readonly end?: number;
-  readonly features: readonly Feature[];
-  readonly vertices: readonly Vertex[];
-}
-const history = (owner: string, entries: readonly EntrySpec[]): FeatureHistory => ({
-  featureId: asFeatureId(owner),
-  series: {
-    entries: entries.map((e) =>
-      createAnchorEntry(
-        createAnchor(asAnchorId(`a-${owner}-${String(e.year)}`), {
-          features: e.features,
-          vertices: createVertexStore(e.vertices),
-        }),
-        timePointYear(e.year),
-        e.end === undefined ? null : timePointYear(e.end),
-      ),
-    ),
-  },
-});
 const anchorOf = (owner: string, year: number) => asAnchorId(`a-${owner}-${String(year)}`);
 const loadIssues = (root: DomainRoot): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => i.kind);
-
-/** 保存して開き直した形（保存の形式を往復させる）。 */
-function reopened(root: DomainRoot): DomainRoot {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return manifestToProject(parsed.manifest);
-}
 
 function bindingOf(root: DomainRoot) {
   let n = 0;
@@ -125,12 +98,6 @@ function bindingOf(root: DomainRoot) {
     nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
     nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
   });
-}
-/** 組み立てだけで確定した形（直す前の確定と同じ）。 */
-function builtOnly(root: DomainRoot, intent: AnchorIntervalEditIntent): DomainRoot {
-  const built = previewAnchorIntervalForRoot(root, intent);
-  if (!built.ok) throw new Error(`組み立てが断った: ${built.reason.code}`);
-  return built.finalState;
 }
 function started(root: DomainRoot, intent: AnchorIntervalEditIntent) {
   const started = bindingOf(root).start(intent);
@@ -145,27 +112,27 @@ const yearsOf = (times: readonly TimePoint[] | undefined): readonly number[] => 
 /** (1) A は 1000〜1200 年、B は 1500 年から。A の終わりを外すと 1500 年から重なる。 */
 const extendRoot = (): DomainRoot =>
   project([
-    history('A', [{ year: 1000, end: 1200, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
-    history('B', [{ year: 1500, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
+    hist('A', [{ year: 1000, end: 1200, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+    hist('B', [{ year: 1500, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
   ]);
 const extendIntent = buildSetEndIntent(asFeatureId('A'), anchorOf('A', 1000), null);
 
 /** (2) B は 1000〜1200 年、A は 1500 年から。A の開始を 1100 年へ動かすと 1100〜1200 年に重なる。 */
 const earlierRoot = (): DomainRoot =>
   project([
-    history('B', [{ year: 1000, end: 1200, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
-    history('A', [{ year: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+    hist('B', [{ year: 1000, end: 1200, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
+    hist('A', [{ year: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
   ]);
 const earlierIntent = buildChangeStartIntent(asFeatureId('A'), anchorOf('A', 1500), timePointYear(1100));
 
 /** (3) A は 1000 年に 0〜10、1500 年に 0〜4 へ縮む。B は 1500 年から。1500 年の錨を消すと 1000 年の形が続いて重なる。 */
 const deleteLaterRoot = (): DomainRoot =>
   project([
-    history('A', [
+    hist('A', [
       { year: 1000, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) },
       { year: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 4, 0, 10)) },
     ]),
-    history('B', [{ year: 1500, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
+    hist('B', [{ year: 1500, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
   ]);
 const deleteLaterIntent = buildDeleteAnchorIntent(asFeatureId('A'), anchorOf('A', 1500));
 /**
@@ -175,11 +142,11 @@ const deleteLaterIntent = buildDeleteAnchorIntent(asFeatureId('A'), anchorOf('A'
  */
 const deleteLaterFarRoot = (): DomainRoot =>
   project([
-    history('A', [
+    hist('A', [
       { year: 1000, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) },
       { year: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 4, 0, 10)) },
     ]),
-    history('B', [{ year: 1700, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
+    hist('B', [{ year: 1700, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
   ]);
 
 /**
@@ -191,8 +158,8 @@ const L_IDS = ['l0', 'p', 'q', 'l3'];
 const M_IDS = ['p', 'm1', 'm2', 'q'];
 const divergeRoot = (): DomainRoot =>
   project([
-    history('L', [{ year: 1000, end: 1400, features: [leaf('L', L_IDS)], vertices: bodies('l', box(0, 10, 0, 10), L_IDS) }]),
-    history('M', [
+    hist('L', [{ year: 1000, end: 1400, features: [leaf('L', L_IDS)], vertices: bodies('l', box(0, 10, 0, 10), L_IDS) }]),
+    hist('M', [
       { year: 1000, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
       {
         year: 1500,
@@ -224,22 +191,22 @@ describe('B309: 後の年に戻る国は、連合の下位領域にも戻る', (
     const f = leafTile('F', 60, 0, 10, 10, 'Q');
     const aggregateUnder = (id: string, parentId: string) =>
       ({ ...aggregate(id), parentId: asFeatureId(parentId) });
-    const seed = reopened(project([
-      history('U', [
+    const seed = reopen(project([
+      hist('U', [
         { year: 1000, features: [aggregate('U')], vertices: [] },
         { year: 2600, features: [aggregate('U')], vertices: [] },
       ]),
-      history('P', [
+      hist('P', [
         { year: 1000, features: [aggregateUnder('P', 'U')], vertices: [] },
         { year: 2600, features: [aggregate('P')], vertices: [] },
       ]),
-      history('Q', [{ year: 1000, features: [aggregateUnder('Q', 'U')], vertices: [] }]),
-      ...[a, b, e, f].map(({ feature, vertices }) => history(feature.id, [{ year: 1000, features: [feature], vertices }])),
+      hist('Q', [{ year: 1000, features: [aggregateUnder('Q', 'U')], vertices: [] }]),
+      ...[a, b, e, f].map(({ feature, vertices }) => hist(feature.id, [{ year: 1000, features: [feature], vertices }])),
     ]));
     expect(loadIssues(seed)).toEqual([]);
     const shifted = started(seed, buildChangeStartIntent(asFeatureId('E'), anchorOf('E', 1000), timePointYear(2000)));
     if (shifted.result.status !== PROCESS_STATUS.Committed) throw new Error(shifted.result.status);
-    const before = reopened(shifted.result.state);
+    const before = reopen(shifted.result.state);
     expect(loadIssues(before)).toEqual([]);
     const deletion = createDeleteFeatureCommandForRoot(before, asFeatureId('F'));
     if (deletion === null) throw new Error('削除できない');
@@ -259,7 +226,7 @@ describe('B309: 後の年に戻る国は、連合の下位領域にも戻る', (
     expect(recordedChildrenOfU(1999)).toEqual(['P', 'Q']);
     expect(recordedChildrenOfU(2000)).toEqual(['P', 'Q']);
     expect(recordedChildrenOfU(2600)).toEqual(['Q']);
-    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(loadIssues(reopen(after))).toEqual([]);
     expect(checkBeforeSave(after, calendar)).toEqual([]);
     const undone = deletion.undo(after).state;
     expect(projectsEqual(undone, before)).toBe(true);
@@ -273,13 +240,13 @@ describe('見本の確かめ: 組み立てだけでは、開き直すと読み�
     it(`重なり: ${form.name}`, () => {
       const root = form.root();
       expect(loadIssues(root)).toEqual([]);
-      expect(loadIssues(builtOnly(root, form.intent))).toContain(INCONSISTENCY.TerminalExclusion);
+      expect(loadIssues(builtInterval(root, form.intent))).toContain(INCONSISTENCY.TerminalExclusion);
     });
   }
   it('座標の食い違い: 終わった地物の終わりを、隣が共有頂点を動かした年より後へ延ばす', () => {
     const root = divergeRoot();
     expect(loadIssues(root)).toEqual([]);
-    expect(loadIssues(builtOnly(root, divergeIntent))).toContain(INCONSISTENCY.VertexCoordinateDivergence);
+    expect(loadIssues(builtInterval(root, divergeIntent))).toContain(INCONSISTENCY.VertexCoordinateDivergence);
   });
 });
 
@@ -312,7 +279,7 @@ describe('存続期間の編集は、後の年の重なりで板を出す（B131
     );
     if (done.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${done.status}`);
     expect(loadIssues(done.state)).toEqual([]);
-    expect(loadIssues(reopened(done.state))).toEqual([]);
+    expect(loadIssues(reopen(done.state))).toEqual([]);
     // 取り消し 1 回で元の根に戻る（1 つの取り消し単位）。
     const executed = done.command.execute(root).state;
     expect(executed).toBe(done.state);
@@ -340,8 +307,8 @@ describe('存続期間の編集は、後の年の重なりで板を出す（B131
 
   it('前から重なっている年の形は削らない: 前へ動かした分だけを削る', () => {
     const root = project([
-      history('B', [{ year: 1000, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
-      history('A', [{ year: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+      hist('B', [{ year: 1000, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
+      hist('A', [{ year: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
     ]);
     const binding = bindingOf(root);
     const begun = binding.start(earlierIntent);
@@ -358,22 +325,22 @@ describe('存続期間の編集は、後の年の重なりで板を出す（B131
 
   it('重ならない伸ばしは、板を出さずに確定する', () => {
     const root = project([
-      history('A', [{ year: 1000, end: 1200, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
-      history('B', [{ year: 1500, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(20, 30, 0, 10)) }]),
+      hist('A', [{ year: 1000, end: 1200, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+      hist('B', [{ year: 1500, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(20, 30, 0, 10)) }]),
     ]);
     const { result } = started(root, extendIntent);
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     if (result.status !== PROCESS_STATUS.Committed) return;
-    expect(loadIssues(reopened(result.state))).toEqual([]);
+    expect(loadIssues(reopen(result.state))).toEqual([]);
     expect(projectsEqual(result.command.undo(result.state).state, root)).toBe(true);
   });
 
   it('前からある別の組の重なりでは止めない', () => {
     // C と D は前から重なっている（A とは遠い）。A を伸ばしても、増えた重なりではないので止めない。
     const root = project([
-      history('A', [{ year: 1000, end: 1200, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
-      history('C', [{ year: 1000, features: [leaf('C', ids4('c'))], vertices: bodies('c', box(50, 60, 0, 10)) }]),
-      history('D', [{ year: 1000, features: [leaf('D', ids4('d'))], vertices: bodies('d', box(55, 65, 0, 10)) }]),
+      hist('A', [{ year: 1000, end: 1200, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+      hist('C', [{ year: 1000, features: [leaf('C', ids4('c'))], vertices: bodies('c', box(50, 60, 0, 10)) }]),
+      hist('D', [{ year: 1000, features: [leaf('D', ids4('d'))], vertices: bodies('d', box(55, 65, 0, 10)) }]),
     ]);
     expect(started(root, extendIntent).result.status).toBe(PROCESS_STATUS.Committed);
   });
@@ -412,9 +379,9 @@ describe('B322: 存続期間の編集で持ち越した既存の折り返し', (
     };
     const legacy = form === 'hole' ? [...outer, ...hole] : outer;
     const aYear = start ? 2400 : 0;
-    const before = reopened(project([
-      history('A', [{ year: aYear, ...(!start && { end: 2400 }), features: [af], vertices: legacy }]),
-      history('Q', start
+    const before = reopen(project([
+      hist('A', [{ year: aYear, ...(!start && { end: 2400 }), features: [af], vertices: legacy }]),
+      hist('Q', start
         ? [{ year: 2100, end: 2300, features: [q], vertices: qv }]
         : gap
           ? [{ year: 2500, end: 2600, features: [q], vertices: qv }, { year: 2700, end: 2800, features: [q], vertices: qv }]
@@ -433,7 +400,7 @@ describe('B322: 存続期間の編集で持ち越した既存の折り返し', (
     })));
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     if (result.status !== PROCESS_STATUS.Committed) return;
-    const next = reopened(result.state);
+    const next = reopen(result.state);
     expect(loadIssues(next)).toEqual([]);
     const loaded = effectiveStateAt(next, timePointYear(restored), calendar);
     const restoredFace = loaded.features.find((f) => f.id === af.id);
@@ -467,11 +434,11 @@ describe('存続期間の編集は、共有頂点の座標の食い違いを作�
     // L は 1000 年と 1500 年に錨を持ち、1500 年に p を (12,0) へ動かす。M も 1500 年に p を (12,0) へ動かす。
     // L の 1500 年の錨を消すと、1500 年から L は 1000 年の形（p は (10,0)）が続き、M の (12,0) と食い違う。
     const root = project([
-      history('L', [
+      hist('L', [
         { year: 1000, features: [leaf('L', L_IDS)], vertices: bodies('l', box(0, 10, 0, 10), L_IDS) },
         { year: 1500, features: [leaf('L', L_IDS)], vertices: bodies('l', [[0, 0], [12, 0], [10, 10], [0, 10]], L_IDS) },
       ]),
-      history('M', [
+      hist('M', [
         { year: 1000, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
         { year: 1500, features: [leaf('M', M_IDS)], vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS) },
       ]),
@@ -490,11 +457,11 @@ describe('存続期間の編集は、共有頂点の座標の食い違いを作�
     // 案内: 共有頂点を 1500 年でより古い記録の位置（L の 1000 年の (10,0)）へ動かしてそろえる。共有頂点は
     // 一緒に動くので、L・M の 1500 年の記録の p がどちらも (10,0) になる。
     const root = project([
-      history('L', [
+      hist('L', [
         { year: 1000, features: [leaf('L', L_IDS)], vertices: bodies('l', box(0, 10, 0, 10), L_IDS) },
         { year: 1500, features: [leaf('L', L_IDS)], vertices: bodies('l', box(0, 10, 0, 10), L_IDS) },
       ]),
-      history('M', [
+      hist('M', [
         { year: 1000, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
         { year: 1500, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
       ]),
@@ -503,7 +470,7 @@ describe('存続期間の編集は、共有頂点の座標の食い違いを作�
     const { result } = started(root, buildDeleteAnchorIntent(asFeatureId('L'), anchorOf('L', 1500)));
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     if (result.status !== PROCESS_STATUS.Committed) return;
-    expect(loadIssues(reopened(result.state))).toEqual([]);
+    expect(loadIssues(reopen(result.state))).toEqual([]);
   });
 
   it('動かす前の年までなら延ばせる', () => {
@@ -511,7 +478,7 @@ describe('存続期間の編集は、共有頂点の座標の食い違いを作�
     const { result } = started(root, buildSetEndIntent(asFeatureId('L'), anchorOf('L', 1000), timePointYear(1500)));
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     if (result.status !== PROCESS_STATUS.Committed) return;
-    expect(loadIssues(reopened(result.state))).toEqual([]);
+    expect(loadIssues(reopen(result.state))).toEqual([]);
   });
 });
 
@@ -541,7 +508,7 @@ function resolvedKeeping(root: DomainRoot, intent: AnchorIntervalEditIntent, pri
     })),
   );
   if (done.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${done.status}`);
-  expect(loadIssues(reopened(done.state))).toEqual([]);
+  expect(loadIssues(reopen(done.state))).toEqual([]);
   expect(projectsEqual(done.command.undo(done.state).state, root)).toBe(true);
   return done.state;
 }
@@ -555,17 +522,17 @@ describe('B397・B398: 上位領域が実際に居なくなった区間を知ら
     const d = () => aggregate('D');
     const f = leaf('F', ids4('f'), 'D');
     const j = leaf('J', ids4('j'), 'D');
-    const root = reopened(project([
-      history('D', [
+    const root = reopen(project([
+      hist('D', [
         { year: 2000, features: [d()], vertices: [] },
         { year: 3000, features: [d()], vertices: [] },
         ...(later ? [{ year: 4000, features: [d()], vertices: [] }] : []),
       ]),
-      history('F', [
+      hist('F', [
         { year: 1000, features: [leaf('F', ids4('f'))], vertices: bodies('f', box(0, 10, 0, 10)) },
         { year: 3000, ...(later ? { end: 4000 } : {}), features: [f], vertices: bodies('f', box(0, 10, 0, 10)) },
       ]),
-      ...(later ? [history('J', [{ year: 4000, features: [j], vertices: bodies('j', box(20, 30, 0, 10)) }])] : []),
+      ...(later ? [hist('J', [{ year: 4000, features: [j], vertices: bodies('j', box(20, 30, 0, 10)) }])] : []),
     ]));
     expect(loadIssues(root)).toEqual([]);
     const id = asFeatureId('F');
@@ -580,7 +547,7 @@ describe('B397・B398: 上位領域が実際に居なくなった区間を知ら
     const after = applied.result.state;
     expect(projectsEqual(after, preview.finalState)).toBe(true);
     expect(checkBeforeSave(after, calendar)).toEqual([]);
-    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(loadIssues(reopen(after))).toEqual([]);
     const undone = applied.result.command.undo(after).state;
     expect(projectsEqual(undone, root)).toBe(true);
     expect(projectsEqual(applied.result.command.execute(undone).state, after)).toBe(true);
@@ -598,11 +565,11 @@ describe('削りは、その編集で新しく存在するようになった区�
 
   it('2 本目の錨を前へ動かしても同じ（前の錨の年も、元からあった年も変わらない）', () => {
     const root = project([
-      history('A', [
+      hist('A', [
         { year: 1000, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 4, 0, 10)) },
         { year: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) },
       ]),
-      history('B', [{ year: 1200, end: 1400, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
+      hist('B', [{ year: 1200, end: 1400, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
     ]);
     const intent = buildChangeStartIntent(asFeatureId('A'), anchorOf('A', 1500), timePointYear(1300));
     const after = resolvedKeeping(root, intent, 'B', 'A');
@@ -632,11 +599,11 @@ describe('確定の手続きは、調べ始める年に依らない（B131 の�
 describe('開始年の移動が共有頂点の食い違いで断られるときの文と、その案内', () => {
   // L（0〜10）と M（10〜20）は 1000 年からあり、1500 年に共有の頂点 p を (10,0) から (12,0) へ一緒に動かし、2000 年に終わる。
   const root = project([
-    history('L', [
+    hist('L', [
       { year: 1000, end: 1500, features: [leaf('L', L_IDS)], vertices: bodies('l', box(0, 10, 0, 10), L_IDS) },
       { year: 1500, end: 2000, features: [leaf('L', L_IDS)], vertices: bodies('l', [[0, 0], [12, 0], [10, 10], [0, 10]], L_IDS) },
     ]),
-    history('M', [
+    hist('M', [
       { year: 1000, end: 1500, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
       { year: 1500, end: 2000, features: [leaf('M', M_IDS)], vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS) },
     ]),
@@ -664,7 +631,7 @@ describe('開始年の移動が共有頂点の食い違いで断られるとき�
   };
   const finished = (result: ProcessResult<DomainRoot>): DomainRoot => {
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(`開始年の移動が確定しない: ${result.status}`);
-    expect(loadIssues(reopened(result.state))).toEqual([]);
+    expect(loadIssues(reopen(result.state))).toEqual([]);
     return result.state;
   };
 
@@ -677,7 +644,7 @@ describe('開始年の移動が共有頂点の食い違いで断られるとき�
     });
     const moved = finished(moveStart(dragP(root, 1500, 10), 1600));
     const after = dragP(moved, 1600, 12);
-    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(loadIssues(reopen(after))).toEqual([]);
     for (const owner of ['L', 'M']) expect([1000, 1500, 1599, 1600, 1999].map((y) => lonOfP(after, owner, y))).toEqual([10, 10, 10, 12, 12]);
   });
 
@@ -688,7 +655,7 @@ describe('開始年の移動が共有頂点の食い違いで断られるとき�
       message: CONSISTENCY_BINDING_TEXT.startMoveOwnShapeDivergence('Lの名', null, 'Mの名', '1300年', '1300年', '1500年'),
     });
     const after = dragP(finished(moveStart(dragP(root, 1500, 10), 1300)), 1300, 12);
-    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(loadIssues(reopen(after))).toEqual([]);
     for (const owner of ['L', 'M']) expect([1000, 1299, 1300, 1999].map((y) => lonOfP(after, owner, y))).toEqual([10, 10, 12, 12]);
     expect(after.histories[0]!.series.entries.map((e) => e.start.year)).toEqual([1000, 1300]);
   });
@@ -699,7 +666,7 @@ describe('開始年の移動が共有頂点の食い違いで断られるとき�
   it('M が 1550 年から居るとき、1600 年へ動かすと 1550 年の食い違いを言い、1500 年でそろえれば動かせる', () => {
     const later = project([
       root.histories[0]!,
-      history('M', [{ year: 1550, end: 2000, features: [leaf('M', M_IDS)], vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS) }]),
+      hist('M', [{ year: 1550, end: 2000, features: [leaf('M', M_IDS)], vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS) }]),
     ]);
     expect(loadIssues(later)).toEqual([]);
     expect(moveStart(later, 1600)).toMatchObject({
@@ -707,7 +674,7 @@ describe('開始年の移動が共有頂点の食い違いで断られるとき�
       message: CONSISTENCY_BINDING_TEXT.startMovePreviousShapeDivergence('Lの名', null, 'Mの名', '1550年', '1600年', '1500年'),
     });
     const after = dragP(finished(moveStart(dragP(later, 1500, 10), 1600)), 1600, 12);
-    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(loadIssues(reopen(after))).toEqual([]);
     expect([1000, 1599, 1600].map((y) => lonOfP(after, 'L', y))).toEqual([10, 10, 12]);
     expect([1550, 1599, 1600].map((y) => lonOfP(after, 'M', y))).toEqual([10, 10, 12]);
   });
@@ -715,7 +682,7 @@ describe('開始年の移動が共有頂点の食い違いで断られるとき�
   it('M が 1400 年から居るとき、1300 年へ動かすと 1400 年の食い違いを言い、1500 年でそろえれば動かせる', () => {
     const later = project([
       root.histories[0]!,
-      history('M', [
+      hist('M', [
         { year: 1400, end: 1500, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
         { year: 1500, end: 2000, features: [leaf('M', M_IDS)], vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS) },
       ]),
@@ -726,14 +693,14 @@ describe('開始年の移動が共有頂点の食い違いで断られるとき�
       message: CONSISTENCY_BINDING_TEXT.startMoveOwnShapeDivergence('Lの名', null, 'Mの名', '1400年', '1300年', '1500年'),
     });
     const after = dragP(finished(moveStart(dragP(later, 1500, 10), 1300)), 1300, 12);
-    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(loadIssues(reopen(after))).toEqual([]);
     expect([1000, 1299, 1300, 1999].map((y) => lonOfP(after, 'L', y))).toEqual([10, 10, 12, 12]);
     expect([1400, 1500, 1999].map((y) => lonOfP(after, 'M', y))).toEqual([12, 12, 12]);
   });
 
   it('居なかった年へ広げて食い違うときは、「○年にも存在するようにすると」の文のまま', () => {
     const late = project([
-      history('L', [{ year: 1500, features: [leaf('L', L_IDS)], vertices: bodies('l', [[0, 0], [12, 0], [10, 10], [0, 10]], L_IDS) }]),
+      hist('L', [{ year: 1500, features: [leaf('L', L_IDS)], vertices: bodies('l', [[0, 0], [12, 0], [10, 10], [0, 10]], L_IDS) }]),
       root.histories[1]!,
     ]);
     expect(moveStart(late, 1300)).toMatchObject({
@@ -751,9 +718,9 @@ describe('座標の食い違いの検出の残り（B131 の審査 3・5）', ()
     const Z_IDS = ['v', 'z1', 'z2', 'z3'];
     const X_IDS = ['x0', 'x1', 'x2', 'v'];
     const root = project([
-      history('Y', [{ year: 1000, features: [leaf('Y', Y_IDS)], vertices: bodies('y', box(0, 10, 0, 10), Y_IDS) }]),
-      history('Z', [{ year: 1000, end: 1300, features: [leaf('Z', Z_IDS)], vertices: bodies('z', box(12, 20, 0, 10), Z_IDS) }]),
-      history('X', [
+      hist('Y', [{ year: 1000, features: [leaf('Y', Y_IDS)], vertices: bodies('y', box(0, 10, 0, 10), Y_IDS) }]),
+      hist('Z', [{ year: 1000, end: 1300, features: [leaf('Z', Z_IDS)], vertices: bodies('z', box(12, 20, 0, 10), Z_IDS) }]),
+      hist('X', [
         {
           year: 900,
           end: 1000,
@@ -781,7 +748,7 @@ describe('座標の食い違いの検出の残り（B131 の審査 3・5）', ()
     const C1_IDS = ['c0', 'p', 'q', 'c3'];
     const C2_IDS = ['d0', 'd1', 'd2', 'd3'];
     const histories = eachInOwnSeries([
-      history('P', [
+      hist('P', [
         {
           year: 1000,
           end: 1400,
@@ -793,7 +760,7 @@ describe('座標の食い違いの検出の残り（B131 の審査 3・5）', ()
           vertices: [...bodies('c', box(0, 10, 0, 10), C1_IDS), ...bodies('d', box(-20, -12, 0, 10), C2_IDS)],
         },
       ]),
-      history('M', [
+      hist('M', [
         { year: 1000, features: [leaf('M', M_IDS)], vertices: bodies('m', box(10, 20, 0, 10), M_IDS) },
         { year: 1500, features: [leaf('M', M_IDS)], vertices: bodies('m', [[12, 0], [20, 0], [20, 10], [10, 10]], M_IDS) },
       ]),
@@ -817,13 +784,13 @@ describe('子を終わらせて親が末端に戻ると、親の後の年の重�
     // 状態であり、通常の編集では作られない。それでも、編集によって新しく重なりが生じるならダイアログで止める
     // （§5.6: 結果の状態で決める）。
     const root = project([
-      history('P', [{ year: 1000, features: [leaf('P', ids4('p'))], vertices: bodies('p', box(0, 10, 0, 10)) }]),
-      history('C', [{ year: 1000, features: [leaf('C', ids4('c'), 'P')], vertices: bodies('c', box(0, 4, 0, 10)) }]),
-      history('B', [{ year: 1700, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
+      hist('P', [{ year: 1000, features: [leaf('P', ids4('p'))], vertices: bodies('p', box(0, 10, 0, 10)) }]),
+      hist('C', [{ year: 1000, features: [leaf('C', ids4('c'), 'P')], vertices: bodies('c', box(0, 4, 0, 10)) }]),
+      hist('B', [{ year: 1700, features: [leaf('B', ids4('b'))], vertices: bodies('b', box(5, 15, 0, 10)) }]),
     ]);
     expect(loadIssues(root)).not.toContain(INCONSISTENCY.TerminalExclusion);
     const intent = buildEndHereIntent(asFeatureId('C'), anchorOf('C', 1000), timePointYear(1500));
-    expect(loadIssues(builtOnly(root, intent))).toContain(INCONSISTENCY.TerminalExclusion);
+    expect(loadIssues(builtInterval(root, intent))).toContain(INCONSISTENCY.TerminalExclusion);
     const binding = bindingOf(root);
     const begun = binding.start(intent);
     if (!begun.ok) throw new Error('組み立てが断った');
@@ -837,7 +804,7 @@ describe('子を終わらせて親が末端に戻ると、親の後の年の重�
     );
     expect(done.status).toBe(PROCESS_STATUS.Committed);
     if (done.status !== PROCESS_STATUS.Committed) return;
-    expect(loadIssues(reopened(done.state))).not.toContain(INCONSISTENCY.TerminalExclusion);
+    expect(loadIssues(reopen(done.state))).not.toContain(INCONSISTENCY.TerminalExclusion);
   });
 });
 
@@ -847,7 +814,7 @@ describe('同じ値を置き直す編集は 1 手として積まない（バグ�
   // 判定を通す。
   const openRoot = (): DomainRoot =>
     project([
-      history('A', [{ year: 1000, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+      hist('A', [{ year: 1000, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
     ]);
 
   it('もう継続中の錨に「継続中にする」(setEnd null) → 断る（noChange）。組み立ても確定の手続きも', () => {
@@ -866,7 +833,7 @@ describe('同じ値を置き直す編集は 1 手として積まない（バグ�
 
   it('終わりのある錨に同じ終わりを置き直す → 断る。別の年なら通る', () => {
     const root = project([
-      history('A', [{ year: 1000, end: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+      hist('A', [{ year: 1000, end: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
     ]);
     const same = bindingOf(root).start(buildSetEndIntent(asFeatureId('A'), anchorOf('A', 1000), timePointYear(1500)));
     expect(same.ok).toBe(false);
@@ -882,7 +849,7 @@ describe('同じ値を置き直す編集は 1 手として積まない（バグ�
 
   it('開始を同じ年へ置き直す → 断る。終わりのある錨で「継続中にする」は通る（終わりが外れる）', () => {
     const root = project([
-      history('A', [{ year: 1000, end: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
+      hist('A', [{ year: 1000, end: 1500, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) }]),
     ]);
     const sameStart = bindingOf(root).start(
       buildChangeStartIntent(asFeatureId('A'), anchorOf('A', 1000), timePointYear(1000)),
@@ -896,7 +863,7 @@ describe('同じ値を置き直す編集は 1 手として積まない（バグ�
   // B571: 次の歴史の錨まで途切れずに続く歴史の錨では、終わりの書き方を変えても、存在する期間は変わらない。
   const continued = (end: number | undefined): DomainRoot => {
     const at = (year: number) => ({ year, features: [leaf('A', ids4('a'))], vertices: bodies('a', box(0, 10, 0, 10)) });
-    return project([history('A', [{ ...at(1000), ...(end === undefined ? {} : { end }) }, { ...at(1100), end: 1200 }])]);
+    return project([hist('A', [{ ...at(1000), ...(end === undefined ? {} : { end }) }, { ...at(1100), end: 1200 }])]);
   };
 
   it.each([
@@ -939,7 +906,7 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
   const bIds = ['a1', 'b1', 'b2', 'a2'];
   const nestedRoot = (): DomainRoot =>
     project(eachInOwnSeries([
-      history('P', [
+      hist('P', [
         {
           year: 1000,
           features: [
@@ -970,7 +937,7 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     if (ended.result.status !== PROCESS_STATUS.Committed) return;
     const mid = ended.result.state;
     expect(parentAt(mid, 'A', 1600)).toBeNull();
-    expect(loadIssues(reopened(mid))).toEqual([]);
+    expect(loadIssues(reopen(mid))).toEqual([]);
 
     const un = started(mid, buildSetEndIntent(asFeatureId('P'), anchorOf('P', 1000), null));
     expect(un.result.status).toBe(PROCESS_STATUS.Committed);
@@ -983,8 +950,8 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     expect(parentAt(after, 'A', 1200)).toBe('P');
     // 保存の前の確認（年をまたぐ食い違い）も、開き直したときの読み込みの検査も、何も言わない。
     expect(checkBeforeSave(after, calendar)).toEqual([]);
-    expect(loadIssues(reopened(after))).toEqual([]);
-    expect(projectsEqual(reopened(after), after)).toBe(true);
+    expect(loadIssues(reopen(after))).toEqual([]);
+    expect(projectsEqual(reopen(after), after)).toBe(true);
     // 取り消し 1 回で、終わらせた直後（A・B が最上位）へ戻る。
     expect(un.result.command.undo(after).state).toBe(mid);
   });
@@ -1014,7 +981,7 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     expect(parentAt(after, 'A', 1600)).toBe('P');
     expect(featureByIdAt(after, timePointYear(1100), p)?.attributes.name).toBe('Pの名');
     expect(featureByIdAt(after, timePointYear(1600), p)?.attributes.name).toBe('改名した P');
-    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(loadIssues(reopen(after))).toEqual([]);
     expect(command.undo(after).state).toBe(mid);
   });
 
@@ -1026,12 +993,12 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     };
     // z は 900〜1300 年だけ最上位。y は 1300 年から P に入る。P の 1300 年の歴史の錨は 500 年と中身が同じ。
     const root = project([
-      history('P', [
+      hist('P', [
         { year: 500, features: [aggregate('P')], vertices: [] },
         { year: 1300, features: [aggregate('P')], vertices: [] },
       ]),
-      history('y', [tile('y', 20, 500), tile('y', 20, 1300, 'P')]),
-      history('z', [tile('z', 0, 500, 'P'), tile('z', 0, 900), tile('z', 0, 1300, 'P')]),
+      hist('y', [tile('y', 20, 500), tile('y', 20, 1300, 'P')]),
+      hist('z', [tile('z', 0, 500, 'P'), tile('z', 0, 900), tile('z', 0, 1300, 'P')]),
     ]);
     const move = buildChangeStartIntent(p, anchorOf('P', 1300), timePointYear(700));
     const setEnd = (anchorId: typeof move.anchorId) => buildSetEndIntent(p, anchorId, timePointYear(800));
@@ -1054,8 +1021,8 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
       ? { ...tb.feature, color: createColorInfo(false, '#aa0000', '#405060', '#708090') }
       : tb.feature;
     return project([
-      history('b', [{ year: 1000, features: [fb], vertices: tb.vertices }]),
-      history('c', [{ year: 900, features: [tc.feature], vertices: tc.vertices }]),
+      hist('b', [{ year: 1000, features: [fb], vertices: tb.vertices }]),
+      hist('c', [{ year: 900, features: [tc.feature], vertices: tc.vertices }]),
     ]);
   };
   const b = asFeatureId('b');
@@ -1108,14 +1075,14 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
   const plainB = leafTile('b', 10, 0, 10, 10, undefined, [plainA]);
   const overlapping = {
     '開始を早めた年にだけ居る隣と重なる': project([
-      history('a', [{ year: 900, end: 1100, features: [plainA.feature], vertices: plainA.vertices }]),
-      history('b', [{ year: 1000, end: 1100, features: [plainB.feature], vertices: plainB.vertices },
+      hist('a', [{ year: 900, end: 1100, features: [plainA.feature], vertices: plainA.vertices }]),
+      hist('b', [{ year: 1000, end: 1100, features: [plainB.feature], vertices: plainB.vertices },
         { year: 1100, features: [wideB.feature], vertices: wideB.vertices }]),
     ]),
     // もともと隣り合って同じ色のままの記録は、1 つずつの保存でも合わせ直さない。
     'もともと隣り合う面が同じ色': project([
-      history('a', [{ year: 1400, features: [plainA.feature], vertices: plainA.vertices }]),
-      history('b', [{ year: 900, end: 1400, features: [wideB.feature], vertices: wideB.vertices },
+      hist('a', [{ year: 1400, features: [plainA.feature], vertices: plainA.vertices }]),
+      hist('b', [{ year: 900, end: 1400, features: [wideB.feature], vertices: wideB.vertices },
         { year: 1400, end: 1550, features: [plainB.feature], vertices: plainB.vertices }]),
     ]),
   };
@@ -1181,7 +1148,7 @@ describe('終わらせた上位領域の終わりを外す・後ろへ延ばす�
     expect([kindOfP(1200), kindOfP(1600)]).toEqual(['aggregate', 'leaf']);
     expect(parentAt(after, 'A', 1600)).toBeUndefined();
     expect(checkBeforeSave(after, calendar)).toEqual([]);
-    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(loadIssues(reopen(after))).toEqual([]);
     expect(un.result.command.undo(after).state).toBe(mid);
   });
 });
@@ -1200,7 +1167,7 @@ describe('存続期間の編集で新しく隣り合う面の自動配色（B634
   };
   type Span = readonly [start: number, end: number | null, fill: string, manual?: boolean];
   const spans = (id: keyof typeof tiles, ...list: readonly Span[]): FeatureHistory =>
-    history(id, list.map(([year, end, fill, manual]) => ({
+    hist(id, list.map(([year, end, fill, manual]) => ({
       year,
       ...(end === null ? {} : { end }),
       features: [{ ...tiles[id].feature, color: createColorInfo(manual !== true, fill, deriveSelectedColor(fill), '#333333') }],
@@ -1223,7 +1190,7 @@ describe('存続期間の編集で新しく隣り合う面の自動配色（B634
       expect(fill(state, 't0', 1300)).toBe(ORANGE);
       expect([1200, 1300, 1500].map((year) => fill(state, 't1', year))).toEqual([BLUE, BLUE, BLUE]);
       expect(fill(state, 't0', 1100)).toBe(BLUE);
-      expect(loadIssues(reopened(state))).toEqual([]);
+      expect(loadIssues(reopen(state))).toEqual([]);
       expect(command.undo(state).state).toBe(root);
       expect(command.redo(root).state).toBe(state);
     },
@@ -1262,7 +1229,7 @@ describe('存続期間の編集で新しく隣り合う面の自動配色（B634
   it('上位領域の開始を遅らせて下位領域が最上位になる期間でも、新しく隣り合う面と色が分かれる', () => {
     const child = spans('t0', [1000, null, BLUE]);
     const root = project([
-      history('P', [{ year: 1000, features: [aggregate('P')], vertices: [] }]),
+      hist('P', [{ year: 1000, features: [aggregate('P')], vertices: [] }]),
       { ...child, series: { entries: child.series.entries.map((e) => createAnchorEntry(
         createAnchor(e.anchor.id, {
           ...e.anchor.snapshot,
@@ -1293,7 +1260,7 @@ describe('存続期間の編集で新しく隣り合う面の自動配色（B634
     expect([starts(state, 't1'), fill(state, 't1', 1350)]).toEqual([[1300], BLUE]);
     expect([starts(state, 'far'), fill(state, 'far', 1600), starts(state, 'fe'), fill(state, 'fe', 1600)])
       .toEqual([[900], BLUE, [1500], BLUE]);
-    expect(loadIssues(reopened(state))).toEqual([]);
+    expect(loadIssues(reopen(state))).toEqual([]);
     expect(command.undo(state).state).toBe(root);
     expect(command.redo(root).state).toBe(state);
   });
@@ -1352,14 +1319,14 @@ describe('B388 — 存続期間を確定して、取り消し・やり直し・�
     const f = leafTile('F', 20, 0, 10, 10, 'C');
     const topF = leafTile('F', 20, 0, 10, 10);
     const root = project([
-      history('C', [{ year: 1500, features: [aggregate('C')], vertices: [] }]),
-      history('A', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
-      history('F', [
+      hist('C', [{ year: 1500, features: [aggregate('C')], vertices: [] }]),
+      hist('A', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+      hist('F', [
         { year: 1000, features: [f.feature], vertices: f.vertices },
         { year: 1300, features: [topF.feature], vertices: topF.vertices },
       ]),
     ]);
-    expect(loadIssues(reopened(root))).toEqual([]);
+    expect(loadIssues(reopen(root))).toEqual([]);
     const owner = root.histories.find((h) => h.featureId === asFeatureId('C'))!;
     const original = owner.series.entries.find((e) => e.start.year === 1500)!;
     const { result } = started(root, buildChangeStartIntent(owner.featureId, original.anchor.id, timePointYear(1000)));
@@ -1370,7 +1337,7 @@ describe('B388 — 存続期間を確定して、取り消し・やり直し・�
     expect(projectsEqual(undone, root)).toBe(true);
     const redone = result.command.redo(undone).state;
     expect(projectsEqual(redone, executed)).toBe(true);
-    const loaded = reopened(redone);
+    const loaded = reopen(redone);
     expect(loadIssues(loaded)).toEqual([]);
     const { features } = effectiveStateAt(loaded, timePointYear(1100), calendar);
     expect(features.find((x) => x.id === owner.featureId)?.kind).toBe('aggregate');
@@ -1383,18 +1350,18 @@ describe('B388 — 存続期間を確定して、取り消し・やり直し・�
     if (d.feature.kind !== 'leaf') throw new Error('直轄領の見本は末端地物');
     const dd = createLeafFeature(d.feature.id, d.feature.attributes, d.feature.color, d.feature.shape,
       { parentId: asFeatureId('B'), directDomain: true });
-    const unchanged = history('X', [{ year: 800, features: [leaf('X', ids4('x'))],
+    const unchanged = hist('X', [{ year: 800, features: [leaf('X', ids4('x'))],
       vertices: bodies('x', box(50, 60, 20, 30)) }]);
     const root = project([
-      history('B', [
+      hist('B', [
         { year: 1000, features: [aggregate('B')], vertices: [] },
         { year: 1500, features: [aggregate('B')], vertices: [] },
       ]),
-      history('A', [
+      hist('A', [
         { year: 1000, features: [a.feature], vertices: a.vertices },
         ...(operation === 'delete' ? [{ year: 1500, features: [a.feature], vertices: a.vertices }] : []),
       ]),
-      history('D', [
+      hist('D', [
         { year: 1000, end: 1500, features: [dd], vertices: d.vertices },
         { year: 1500, features: [], vertices: [] },
       ]),
@@ -1403,7 +1370,7 @@ describe('B388 — 存続期間を確定して、取り消し・やり直し・�
     const intent = operation === 'start'
       ? buildChangeStartIntent(asFeatureId('A'), anchorOf('A', 1000), timePointYear(1500))
       : buildDeleteAnchorIntent(asFeatureId('A'), anchorOf('A', 1000));
-    expect(loadIssues(reopened(root))).toEqual([]);
+    expect(loadIssues(reopen(root))).toEqual([]);
     const { result } = started(root, intent);
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
     const executed = result.command.execute(root).state;
@@ -1413,7 +1380,7 @@ describe('B388 — 存続期間を確定して、取り消し・やり直し・�
     expect(projectsEqual(undone, root)).toBe(true);
     const redone = result.command.redo(undone).state;
     expect(projectsEqual(redone, executed)).toBe(true);
-    const loaded = reopened(redone);
+    const loaded = reopen(redone);
     expect(loadIssues(loaded)).toEqual([]);
     expect(loaded.histories.some((h) => h.featureId === asFeatureId('D'))).toBe(false);
   });
@@ -1426,12 +1393,12 @@ describe('B517・B518 — 開始年を動かしても、国は途切れず、終
   const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
   const renamed = { ...aggregate('P'), attributes: createBasicAttributes('後の国', 0, 1) };
   const rootWith = (writtenEnd: number | undefined): DomainRoot => project([
-    history('P', [
+    hist('P', [
       { year: 1000, ...(writtenEnd === undefined ? {} : { end: writtenEnd }), features: [aggregate('P')], vertices: [] },
       { year: 1500, end: 2000, features: [renamed], vertices: [] },
     ]),
-    history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
-    history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
+    hist('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+    hist('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
   ]);
 
   it.each([1500, undefined])('空いた年は前の名前の国が続き、州は国の下に居る（1000 年の歴史の錨に書かれた終わり: %s）', (writtenEnd) => {
@@ -1449,14 +1416,14 @@ describe('B517・B518 — 開始年を動かしても、国は途切れず、終
     const preview = previewAnchorIntervalForRoot(root, intent);
     if (!preview.ok) throw new Error(preview.reason.code);
     expect(projectsEqual(preview.finalState, after)).toBe(true);
-    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(loadIssues(reopen(after))).toEqual([]);
   });
 
   it('終わりの書かれていなかった 1 つ前の歴史の錨は終わりなしのままで、その終わりを消す操作は何も変えないと断る', () => {
     // 国（集約地物）と、末端地物の両方で見る。
     const named = (name: string): Feature => ({ ...leaf('Z', ids4('z')), attributes: createBasicAttributes(name, 0, 1) });
     const z = bodies('z', box(50, 60, 0, 10));
-    const root = project([...rootWith(undefined).histories, history('Z', [
+    const root = project([...rootWith(undefined).histories, hist('Z', [
       { year: 1000, features: [named('前')], vertices: z },
       { year: 1500, end: 2000, features: [named('後')], vertices: z },
     ])]);
@@ -1473,12 +1440,12 @@ describe('B517・B518 — 開始年を動かしても、国は途切れず、終
   it.each([1500, undefined])('下位領域が増える年の、中身の同じ国の歴史の錨は、動かすことも削除することもできる（%s）', (writtenEnd) => {
     // b は 1500 年から国の下。どちらの操作でも、国の下位領域はその年の所属のまま。
     const root = project([
-      history('P', [
+      hist('P', [
         { year: 1000, ...(writtenEnd === undefined ? {} : { end: writtenEnd }), features: [aggregate('P')], vertices: [] },
         { year: 1500, end: 2000, features: [aggregate('P')], vertices: [] },
       ]),
-      history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
-      history('b', [{ year: 1500, features: [b.feature], vertices: b.vertices }]),
+      hist('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+      hist('b', [{ year: 1500, features: [b.feature], vertices: b.vertices }]),
     ]);
     const startsAfter = (intent: AnchorIntervalEditIntent): readonly number[] => {
       const { result } = started(root, intent);
@@ -1501,19 +1468,19 @@ describe('B398: さらに上の集約地物も実際に消える場合だけ知�
     const f = leaf('F', ids4('f'), 'D');
     const j = leaf('J', ids4('j'), 'D');
     const k = leaf('K', ids4('k'), 'U');
-    const root = reopened(project([
-      history('U', [{ year: 2000, features: [aggregate('U')], vertices: [] }]),
-      ...(sibling ? [history('K', [{year: 2000, features: [k], vertices: bodies('k', box(40, 50, 0, 10))}])] : []),
-      history('D', [
+    const root = reopen(project([
+      hist('U', [{ year: 2000, features: [aggregate('U')], vertices: [] }]),
+      ...(sibling ? [hist('K', [{year: 2000, features: [k], vertices: bodies('k', box(40, 50, 0, 10))}])] : []),
+      hist('D', [
         { year: 2000, features: [d()], vertices: [] },
         { year: 3000, features: [d()], vertices: [] },
         { year: 4000, features: [d()], vertices: [] },
       ]),
-      history('F', [
+      hist('F', [
         { year: 1000, features: [leaf('F', ids4('f'))], vertices: bodies('f', box(0, 10, 0, 10)) },
         { year: 3000, end: 4000, features: [f], vertices: bodies('f', box(0, 10, 0, 10)) },
       ]),
-      history('J', [{ year: 4000, features: [j], vertices: bodies('j', box(20, 30, 0, 10)) }]),
+      hist('J', [{ year: 4000, features: [j], vertices: bodies('j', box(20, 30, 0, 10)) }]),
     ]));
     expect(loadIssues(root)).toEqual([]);
     const id = asFeatureId('F');
@@ -1530,7 +1497,7 @@ describe('B398: さらに上の集約地物も実際に消える場合だけ知�
     expect(after.histories.find((h) => h.featureId === asFeatureId('U')))
       .toEqual(root.histories.find((h) => h.featureId === asFeatureId('U')));
     expect(checkBeforeSave(after, calendar)).toEqual([]);
-    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(loadIssues(reopen(after))).toEqual([]);
     const undone = applied.result.command.undo(after).state;
     expect(projectsEqual(undone, root)).toBe(true);
     expect(projectsEqual(applied.result.command.execute(undone).state, after)).toBe(true);
@@ -1557,17 +1524,17 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
     const bv = ['Bv0', 'Bv1', 'Bv2', 'Bv3'];
     const moved: Corner = [20.3, 0.3];
     const root = project([
-      history('T0', [{ year: 2750, end: 3000, features: [domainOf('T0', t0, 'B')], vertices: bodies('', box(0, 10, 0, 10), t0) }]),
-      history('T1', [
+      hist('T0', [{ year: 2750, end: 3000, features: [domainOf('T0', t0, 'B')], vertices: bodies('', box(0, 10, 0, 10), t0) }]),
+      hist('T1', [
         { year: 1750, end: 2750, features: [domainOf('T1', t1, 'B')], vertices: bodies('', box(10, 20, 0, 10), t1) },
         { year: 2750, end: 3000, features: [domainOf('T1', t1, 'B')], vertices: bodies('', [[10, 0], moved, [20, 10], [10, 10]], t1) },
       ]),
-      history('T2', [
+      hist('T2', [
         { year: 0, end: 1000, features: [leaf('T2', t2)], vertices: bodies('', box(20, 30, 0, 10), t2) },
         { year: 2000, end: 2375, features: [leaf('T2', t2)], vertices: bodies('', [moved, [30, 0], [30, 10], [20, 10]], t2) },
         { year: 2750, features: [leaf('T2', t2)], vertices: bodies('', [moved, [30, 0], [30, 10], [20, 10]], t2) },
       ]),
-      history('B', [
+      hist('B', [
         { year: 500, end: 2250, features: [leaf('B', bv)], vertices: bodies('', box(100, 110, 0, 10), bv) },
         { year: 2250, end: 2500, features: [leaf('B', bv)], vertices: bodies('', box(100, 110, 0, 10), bv) },
       ]),
@@ -1594,15 +1561,15 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
     const t6 = ['g2_1', 'g3_1', 'g3_2', 'g2_2'];
     const moved: Corner = [20.3, 10.3];
     const root = project([
-      history('T5', [
+      hist('T5', [
         { year: 0, end: 500, features: [domainOf('T5', t5, 'B2')], vertices: bodies('', box(10, 20, 10, 20), t5) },
         { year: 500, features: [domainOf('T5', t5, 'B2')], vertices: bodies('', [[10, 10], moved, [20, 20], [10, 20]], t5) },
       ]),
-      history('T6', [
+      hist('T6', [
         { year: 250, end: 2750, features: [leaf('T6', t6)], vertices: bodies('', [moved, [30, 10], [30, 20], [20, 20]], t6) },
         { year: 2750, features: [leaf('T6', t6)], vertices: bodies('', [moved, [30, 10], [30, 20], [20, 20]], t6) },
       ]),
-      history('B2', [{ year: 1750, end: 3000, features: [aggregate('B2')], vertices: [] }]),
+      hist('B2', [{ year: 1750, end: 3000, features: [aggregate('B2')], vertices: [] }]),
     ]);
     expect(loadIssues(root)).toEqual([]);
     const intent = buildEndHereIntent(asFeatureId('T5'), anchorOf('T5', 0), timePointYear(375));
@@ -1616,13 +1583,13 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
     // を別の座標で参照する。
     const cIds = ['c0', 'c1', 'q', 'c3'];
     const root = project([
-      history('B', [{ year: 1500, end: 2500, features: [aggregate('B')], vertices: [createVertex(asVertexId('q'), { lon: 10, lat: 10 })] }]),
-      history('F', [{ year: 1500, end: 2000, features: [leaf('F', ids4('f'), 'B')], vertices: bodies('f', box(100, 110, 0, 10)) }]),
-      history('C', [{ year: 2600, features: [leaf('C', cIds)], vertices: bodies('c', [[0, 0], [10, 0], [11, 11], [0, 10]], cIds) }]),
+      hist('B', [{ year: 1500, end: 2500, features: [aggregate('B')], vertices: [createVertex(asVertexId('q'), { lon: 10, lat: 10 })] }]),
+      hist('F', [{ year: 1500, end: 2000, features: [leaf('F', ids4('f'), 'B')], vertices: bodies('f', box(100, 110, 0, 10)) }]),
+      hist('C', [{ year: 2600, features: [leaf('C', cIds)], vertices: bodies('c', [[0, 0], [10, 0], [11, 11], [0, 10]], cIds) }]),
     ]);
     const intent = buildChangeStartIntent(asFeatureId('C'), anchorOf('C', 2600), timePointYear(2300));
     // 開くときの検査は、2300 年の B は存在しないので、その錨の頂点を出さず、食い違いを言わない。
-    expect(loadIssues(builtOnly(root, intent))).not.toContain(INCONSISTENCY.VertexCoordinateDivergence);
+    expect(loadIssues(builtInterval(root, intent))).not.toContain(INCONSISTENCY.VertexCoordinateDivergence);
     const { result } = started(root, intent);
     expect(result.status === PROCESS_STATUS.Rejected ? result.message : result.status).toBe(PROCESS_STATUS.Committed);
   });
@@ -1647,22 +1614,22 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
     const a2: readonly Corner[] = [[11, 11], ...a1.slice(1)];
     const c2: readonly Corner[] = [[0, 0], [10, 0], [11, 11], [0, 10]];
     const b = { year: 1500, end: visibility === 'present' ? 2500 : 2000 };
-    return reopened(project([
-      history('B', [{ ...b, features: [aggregate('B')], vertices: [] }]),
-      history('D', [
+    return reopen(project([
+      hist('B', [{ ...b, features: [aggregate('B')], vertices: [] }]),
+      hist('D', [
         { year: 1500, end: toZ ? 2000 : 2500, features: [dUnder('B')], vertices: dVertices },
         ...(toZ ? [{ year: 2000, end: 2500, features: [dUnder('Z')], vertices: dVertices }] : []),
       ]),
-      history('F', [{ ...b, features: [leaf('F', ids4('f'), 'B')], vertices: bodies('f', box(-10, 0, 20, 30)) }]),
+      hist('F', [{ ...b, features: [leaf('F', ids4('f'), 'B')], vertices: bodies('f', box(-10, 0, 20, 30)) }]),
       ...(toZ ? [
-        history('Z', [{ ...z, features: [aggregate('Z')], vertices: [] }]),
-        history('G', [{ ...z, features: [leaf('G', ids4('g'), 'Z')], vertices: bodies('g', box(-10, 0, 40, 50)) }]),
+        hist('Z', [{ ...z, features: [aggregate('Z')], vertices: [] }]),
+        hist('G', [{ ...z, features: [leaf('G', ids4('g'), 'Z')], vertices: bodies('g', box(-10, 0, 40, 50)) }]),
       ] : []),
-      ...(ending ? [history('A', [
+      ...(ending ? [hist('A', [
         { year: 0, features: [leaf('A', da)], vertices: bodies('a', a1, da) },
         { year: 2200, features: [leaf('A', da)], vertices: bodies('a', a2, da) },
       ])] : []),
-      history('C', [{ year: ending ? 0 : 2600, ...(ending ? {end: 2100} : {}), features: [leaf('C', ca)],
+      hist('C', [{ year: ending ? 0 : 2600, ...(ending ? {end: 2100} : {}), features: [leaf('C', ca)],
         vertices: bodies('c', ending ? box(0, 10, 0, 10) : c2, ca) }]),
     ]));
   }
@@ -1673,7 +1640,7 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
     expect(checkBeforeSave(root, calendar)).toEqual([]);
     expect(existingSliceAt(root.histories, timePointYear(2200), calendar).features.map((f) => f.id)).not.toContain(asFeatureId('D'));
     const intent = buildSetEndIntent(asFeatureId('C'), anchorOf('C', 0), timePointYear(2400));
-    expect(loadIssues(reopened(builtOnly(root, intent)))).toContain(INCONSISTENCY.VertexCoordinateDivergence);
+    expect(loadIssues(reopen(builtInterval(root, intent)))).toContain(INCONSISTENCY.VertexCoordinateDivergence);
     const original = serialize(root);
     const { result } = started(root, intent);
     expect(serialize(root)).toEqual(original);
@@ -1704,7 +1671,7 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
       return;
     }
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status + ('message' in result ? ': ' + result.message : ''));
-    expect(loadIssues(reopened(result.state))).toEqual([]);
+    expect(loadIssues(reopen(result.state))).toEqual([]);
     expect(checkBeforeSave(result.state, calendar)).toEqual([]);
     const undone = result.command.undo(result.state).state;
     expect(projectsEqual(undone, root)).toBe(true);

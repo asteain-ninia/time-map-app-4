@@ -1,13 +1,13 @@
-// 生成器が自分で掛ける形の検査。アプリの読み込みの検査（データ整合性チェック）が見ない形を断る。
+// 見本の形の検査。アプリの読み込みの検査が見ない形を断る。歴史の錨の始まりごとに、その年に存在する
+// 地物で調べる。
 //
-// 見るもの（歴史の錨の始まりごとに、その歴上点に存在する地物で）:
-// - 座標が同じで id が違う頂点（面どうし・線どうし）。アプリの共有頂点は id で決まるので、座標が同じだけの
-//   2 点は境を動かすと裂ける。
-// - T 字の継ぎ目: ある面の頂点が、別の面の辺のちょうど途中に乗っている（境の片側にしか無い頂点）。
-// - 1 本の輪の自己交差・長さ 0 の辺（B323。アプリの読み込みの検査は見ない）と、同じ頂点を 2 回引く輪。
+// - 座標が同じで id の違う頂点（面どうし・線どうし）。共有頂点は id で決まるので、境を動かすと
+//   裂ける。
+// - 面の頂点が、別の面の辺のちょうど途中に乗っている形。
+// - 自分と交わる輪・長さ 0 の辺・同じ頂点を 2 回通る輪。
 //
-// 「ちょうど途中に乗る」は量子化の格子の整数の外積が 0 のときだけ（許容値を持たない。geo/long-edge.ts の
-// restoreDroppedPoints と同じ考え方）。純粋。
+// 「ちょうど途中」は、目盛りの整数の外積が 0 のときだけで、許容の幅は持たない
+// （`geo/long-edge.ts` の `restoreDroppedPoints` と同じ）。
 
 import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
 import { normalizeCoordinate, unwrapRing } from '../../src/domain/geo/seam';
@@ -56,7 +56,7 @@ function anchorStarts(project: DomainProject): TimePoint[] {
   return sortUniqueTimes(starts, getCalendar(project.settings.calendarId));
 }
 
-/** その歴上点に存在する地物（アプリの断面と同じ読み取り。`src/domain/hierarchy/existence.ts`）。 */
+/** その年に存在する地物。アプリと同じ `src/domain/hierarchy/existence.ts` で決める。 */
 function presentAt(project: DomainProject, at: TimePoint): Present[] {
   const calendar = getCalendar(project.settings.calendarId);
   const out: Present[] = [];
@@ -80,7 +80,7 @@ function checkSlice(present: readonly Present[], at: TimePoint): TopologyProblem
   const push = (kind: TopologyProblemKind, featureIds: readonly string[], detail: string) =>
     problems.push({ kind, at, featureIds, detail });
 
-  // 面どうし・線どうしで、座標の鍵 → 頂点 id
+  // 面どうし・線どうしで、座標のキーから頂点の id を引く表。
   const idsByKey = { area: new Map<string, Map<VertexId, string>>(), line: new Map<string, Map<VertexId, string>>() };
   // 面の輪（連続の枠、格子の整数）
   interface Edge {
@@ -119,8 +119,8 @@ function checkSlice(present: readonly Present[], at: TimePoint): TopologyProblem
       }
       if (!closed || verts.length !== ids.length) continue;
       const points = verts.map((v) => v.coordinate);
-      // 世界を一周する輪は、極までふさいだ四角形で交差を判定し、辺は海岸線の道のみを対象にする（極と地図の端には
-      // 辺が無い）。
+      // 世界を一周する輪は、極までふさいだ四角形で交わりを調べ、辺は海岸線だけを対象にする。
+      // 極と地図の端には辺が無い。
       const circling = circlingSide === undefined ? undefined : circlingRing(points, circlingSide);
       const ring = circling === undefined ? unwrapRing(points) : developedRing(circling);
       if (ringHasZeroLengthEdge(ring)) push(TOPOLOGY_PROBLEM.ZeroLengthEdge, [fid], '長さ 0 の辺');

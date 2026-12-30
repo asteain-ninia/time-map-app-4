@@ -4,10 +4,8 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { history, leafTile } from '../domain/deletion/fixtures';
-import type { DomainProject } from '../domain/persistence/index';
 import { LEDGER_STRINGS } from './discovery/strings';
-import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { withName, type AppBench, mountInViewMode } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 
 vi.mock('./state/store', async (load) =>
@@ -18,18 +16,6 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
-
-async function mount(histories: DomainProject['histories'], year: number): Promise<AppBench> {
-  // 名前欄への焦点移動が呼ぶ（jsdom には無い）。
-  Element.prototype.scrollIntoView = () => {};
-  const app = await mountApp(latestStore, {
-    ...buildEmptyProject(),
-    histories,
-  });
-  await app.moveTo(year);
-  await app.click('mode-view');
-  return app;
-}
 
 /** いちばん新しい歴史の錨に記録された名前。 */
 const nameOf = (app: AppBench): string | undefined =>
@@ -52,7 +38,7 @@ async function enter(app: AppBench): Promise<void> {
 
 async function mountNamed(name: string): Promise<AppBench> {
   const a = leafTile('a', 0, 0, 10, 10);
-  return mount([history('a', [{ year: 1000, features: [withName(a.feature, name)], vertices: a.vertices }])], 1100);
+  return mountInViewMode([history('a', [{ year: 1000, features: [withName(a.feature, name)], vertices: a.vertices }])], 1100, latestStore);
 }
 
 describe('B630: 地物一覧での改名', () => {

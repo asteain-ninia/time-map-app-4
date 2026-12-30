@@ -1,9 +1,8 @@
-// マニュアルのページの外枠（上の目次・見出し・前後のページ・下の版の印）を組む純粋な関数。
+// マニュアルのページの外枠（目次・見出し・前後のページ・版）を作る。
 //
-// サイトの中のリンクは全部、相対パスにする（GitHub Pages はリポジトリ名の下
-// `/time-map-app-4/` に載るので、`/` から始まるリンクは置き場がずれる）。サイトの外へのリンクは
-// 見本のページの出典にだけ置く（`build.ts`）。目次も前後のリンクも
-// ここで HTML に書き込み、読者のブラウザのスクリプトでは足さない（リンクの確かめが見えるように）。
+// サイトの中のリンクは、全部相対パスにする。GitHub Pages では `/time-map-app-4/` の下に載るので、
+// `/` で始めるとずれる。目次と前後のリンクは、リンクの検査が調べられるように、スクリプトで足さずに
+// HTML に書く。
 
 /** 上の目次に並べるページ。 */
 export interface NavPage {
@@ -43,7 +42,7 @@ export interface LayoutInput {
   readonly stamp: BuildStamp;
 }
 
-/** 外枠がどのページからも読むファイル（ページの元の `assets` に入っていなければならない）。 */
+/** どのページの外枠も読むファイル。ページの元の `assets` に入っていなければならない。 */
 export const LAYOUT_ASSETS = ['style.css', 'site.js'] as const;
 
 export function escapeHtml(s: string): string {
@@ -61,10 +60,7 @@ export function relativeHref(from: string, to: string): string {
   return '../'.repeat(depth) + to;
 }
 
-/**
- * 画面の名前は全角の角かっこ ［ ］ で囲んで書く（ページの中の決まりはこの 1 つだけ）。かっこの
- * 中身が画面の名前で、ビルドツールが文言の表と照合する（`names.ts`）。
- */
+/** 画面の名前は、全角の角かっこ ［ ］ で囲んで書く。中身を文言の表と照らす（`names.ts`）。 */
 export const SCREEN_NAME_PATTERN = /［([^［］<>]*)］/gu;
 
 /** 本文の中の画面の名前に印（`ui-name`）を付ける。タグの中は触らない。 */
@@ -78,9 +74,8 @@ export function markScreenNames(html: string): string {
 }
 
 /**
- * ヘッダのフォントの切り替え。`site.js` が表示し、押された方を `html` の `data-font` に設定する。
- * スクリプトが動かないときは `hidden` のまま隠れ、ページは asteain で読める。文字はサイトの
- * 文なので、画面の名前の印 ［ ］ で囲まない。
+ * フォントの切り替え。`site.js` が表示し、選ばれたほうを `html` の `data-font` に入れる。
+ * スクリプトが動かなければ `hidden` のまま。画面の名前ではないので、［ ］で囲まない。
  */
 export const FONT_SWITCH = `      <div class="font-switch switch-buttons" role="group" aria-label="フォント" hidden>
         <span>フォント</span>
@@ -137,7 +132,7 @@ ${markScreenNames(input.body)}
 `;
 }
 
-/** ページの元の `{{名前}}` を差し込む。知らない名前があれば例外（書き間違いを黙って残さない）。 */
+/** ページの元の `{{名前}}` に差し込む。知らない名前は、書き誤りなので例外にする。 */
 export function fillPlaceholders(source: string, values: Readonly<Record<string, string>>, where: string): string {
   return source.replace(/\{\{([^{}]+)\}\}/g, (_, key: string) => {
     const v = values[key.trim()];

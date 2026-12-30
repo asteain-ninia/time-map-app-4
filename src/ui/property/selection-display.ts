@@ -1,16 +1,5 @@
-// UI layer (U32 / property panel): selection-status → display decision (FR-83).
-//
-// This is the SINGLE pure judgment (教訓 5.29) the whole property panel shares:
-// guidance text, edit-ability and edit-target decision all read its result, so
-// no case can drift to a separate判定. It evaluates the RAW selection ID sets
-// (active feature id + the owner set of the vertex selection) — NOT a single
-// pre-derived helper — to cover all five cases (教訓 5.10): active /
-// context-single / multi / unknown / empty. Each case maps one-to-one to a
-// message + edit condition (受け入れ基準 1).
-//
-// It is framework-free and side-effect-free (NFR 5.8): inputs are the raw
-// selection values U22 owns; output is a discriminated decision. The React
-// panel renders from it and never re-derives the branch itself.
+// 選択の状態から、右サイドバーに何を出すかを決める。選んでいる地物の id と、選んでいる頂点の
+// 持ち主から直接決める。案内の文も、編集できるかも、編集の対象も、この結果だけを使う。
 
 import type { FeatureId, VertexId } from '../../domain/ids';
 import {
@@ -22,25 +11,17 @@ import {
 
 import { PROPERTY_STRINGS } from './messages';
 
-/** The five mutually-exclusive display outcomes (FR-83). */
 export const DISPLAY_KIND = {
-  /** Active feature present → edit that feature (FR-83 第一優先). */
   ActiveFeature: 'activeFeature',
-  /** No active feature; single-owner context → edit that feature. */
   ContextFeature: 'contextFeature',
-  /** No active feature; vertices span multiple features → guidance, no edit. */
   Multiple: 'multiple',
-  /** No active feature; an owner cannot be resolved → guidance, no edit. */
   Unknown: 'unknown',
-  /** Nothing selected → guidance, no edit. */
   Empty: 'empty',
 } as const;
 
 /**
- * The display decision. `editable` is true ONLY for the two cases that resolve a
- * single edit-target feature; the three guidance cases carry a message and no
- * target. The discriminant makes a target unreadable in a guidance case
- * (受け入れ基準 1: 一対一対応).
+ * 何を出すか。`editable` は、編集する地物が 1 つに決まる 2 つの場合だけ真。ほかは案内の文を
+ * 持ち、地物を持たない。
  */
 export type DisplayDecision =
   | {
@@ -69,31 +50,17 @@ export type DisplayDecision =
       readonly editable: false;
     };
 
-/**
- * The raw selection inputs this judgment evaluates (教訓 5.10). These mirror
- * U22's truth: the active feature id (0/1) and the raw vertex-selection set with
- * its owner lookup. The judgment classifies the owner set ITSELF rather than
- * trusting a single derived flag, so a dangling vertex (unknown owner) cannot
- * masquerade as a clean single owner.
- */
 export interface RawSelectionInput {
-  /** The active feature id, or null (FR-79). */
   readonly activeFeatureId: FeatureId | null;
-  /** The raw selected vertex set (FR-80). */
   readonly vertexIds: ReadonlySet<VertexId>;
-  /** Reverse owner lookup for each vertex (FR-81). */
   readonly ownerLookup: VertexOwnerLookup;
 }
 
 /**
- * Decide what the property panel shows. Evaluates the raw inputs in priority
- * order (active feature → vertex context classification), covering every case
- * (教訓 5.10). The vertex context is classified from the raw set via U22's
- * {@link analyzeVertexContext} (the single classifier), then mapped one-to-one
- * to a display kind here.
+ * 選んでいる地物があれば、それを優先する。無ければ、選んでいる頂点の持ち主を
+ * {@link analyzeVertexContext} で調べて決める。
  */
 export function decideDisplay(input: RawSelectionInput): DisplayDecision {
-  // FR-83 第一優先: an active feature always wins, regardless of vertices.
   if (input.activeFeatureId !== null) {
     return {
       kind: DISPLAY_KIND.ActiveFeature,
@@ -102,8 +69,7 @@ export function decideDisplay(input: RawSelectionInput): DisplayDecision {
     };
   }
 
-  // No active feature: classify the RAW vertex set (教訓 5.10). The classifier
-  // resolves the owner of EVERY vertex, so unknown/multi are never collapsed.
+  // 全部の頂点の持ち主を調べる。持ち主の分からない頂点が混ざっていても、1 つの地物とみなさない。
   const context: VertexContext = analyzeVertexContext(
     input.vertexIds,
     input.ownerLookup,
@@ -141,10 +107,7 @@ export function decideDisplay(input: RawSelectionInput): DisplayDecision {
   }
 }
 
-/**
- * The target feature id of a decision, or null for the guidance cases. A thin
- * accessor over the discriminated union so consumers do not re-branch on `kind`.
- */
+/** 編集する地物の id。案内だけのときは null。 */
 export function targetFeatureIdOf(decision: DisplayDecision): FeatureId | null {
   return decision.kind === DISPLAY_KIND.ActiveFeature ||
     decision.kind === DISPLAY_KIND.ContextFeature
