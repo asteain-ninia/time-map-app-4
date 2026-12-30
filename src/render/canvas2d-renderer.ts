@@ -11,7 +11,7 @@ import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
 import type { Camera, Viewport, ZoomRange } from './camera';
 import { clampZoom, DEFAULT_ZOOM_RANGE } from './camera';
-import { labelExtentPx, MAX_LABEL_WIDTH_PX, measureFixedLabel, type MeasuredLabel, type MeasureLabel } from './label-extent';
+import { labelExtentPx, labelHaloPx, MAX_LABEL_WIDTH_PX, measureFixedLabel, type MeasuredLabel, type MeasureLabel } from './label-extent';
 import type {
   BaseMapPrimitive,
   DrawPrimitive,
@@ -620,7 +620,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
     // 背景と同じ色でも読めるよう、縁取りを先に描く。角が尖らないよう `round` でつなぐ。
     if (p.halo !== undefined) {
       ctx.lineJoin = 'round';
-      ctx.lineWidth = Math.max(2, p.fontPx / 5);
+      ctx.lineWidth = labelHaloPx(p.fontPx);
       ctx.strokeStyle = p.halo;
       lines.forEach((line, i) => ctx.strokeText(line, x, top + i * pitch, MAX_LABEL_WIDTH_PX));
       // ほかの描画は `lineJoin` を書き直さないので、既定に戻す。

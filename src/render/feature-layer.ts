@@ -6,7 +6,7 @@
 // - 面は、領土・穴・飛び地の輪を全部まとめて 1 つの描画要素にする。even-odd で塗るので、穴は透け、
 //   飛び地はつなぎの線なしに塗られる。
 // - 塗り・輪郭・ラベルの位置は、全部、渡された 1 つの形から決める。
-// - 渡された値は書き換えない。面の名前の移動の履歴だけは、渡されたときに書き込む。
+// - 渡された値は書き換えない。名前の移動の履歴だけは、渡されたときに書き込む。
 
 import { pointIconOf, pointSizeOf, DEFAULT_POINT_ICON, DEFAULT_POINT_SIZE, type PointAppearance } from '../domain/point-appearance';
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
@@ -22,6 +22,7 @@ import {
 import type { Camera, Viewport } from './camera';
 import {
   centeredLabelsOverlap,
+  labelHaloPx,
   labelWidthBoundPx,
   measureFixedLabel,
   wrappedHeightBoundPx,
@@ -44,6 +45,7 @@ import { drawnName, namePlacementBounds, PLACED_NAME_MAX_FONT_PX, PLACED_NAME_MI
 import type { ShownName } from './name-reselect';
 import { glyphSeatFitsAt, nameFitsView, visibleNameSeat, type NameBox } from './visible-area-name';
 import { fixedNameHalfVisible } from './name-visibility';
+import { lineNameSeatFitsAt, visibleLineNameSeat } from './visible-line-name';
 import type { NameRelocationSession } from './name-pan-seat';
 import { visibleLengthPx, visibleRingAreaPx, type WorldRect } from './visible-extent';
 import type { WorldPoint } from './vtransform';
@@ -471,7 +473,7 @@ export interface BuildOptions {
    * 状態を返す。無ければ `placeAreaName` のまま。
    */
   readonly shownAreaNames?: (area: EvaluatedArea, whole: PlacedName) => readonly ShownName[];
-  /** 地図ホストごとの、一定の大きさの面名の直前の移動履歴。省けば各画面を独立に組み立てる。 */
+  /** 地図ホストごとの、一定の大きさの名前（面と線）の直前の移動履歴。省けば各画面を独立に組み立てる。 */
   readonly nameRelocations?: NameRelocationSession;
 }
 
@@ -561,15 +563,43 @@ function buildLinePrimitives(f: EvaluatedLine, opts: BuildOptions): DrawPrimitiv
     f.label !== '' &&
     lineLabelVisible(f.points, opts.camera, opts.viewport, opts.thresholds)
   ) {
-    // 線情報のラベルは中央の頂点に配置する。
-    const mid = f.points[Math.floor(f.points.length / 2)]!;
+    const measured = (opts.measureLabel ?? measureFixedLabel)(f.label, opts.sizes.labelFontPx);
+    const name = fixedName(f.label, opts, measured);
     out.push({
       kind: 'label',
-      at: mid,
-      ...fixedName(f.label, opts),
+      at: lineNameAt(f, name, measured.widthPx, opts),
+      ...name,
     } satisfies LabelPrimitive);
   }
   return out;
+}
+
+/** 字の基準の線から下に出る部分（g や y の尾）の高さ。字の大きさに対する割合。 */
+const DESCENT = 0.25;
+
+/**
+ * 線の名前を置く所。中央の頂点に置き、そこで名前の全体が画面に入らなければ、見えている線の
+ * そばへ動かす。
+ */
+function lineNameAt(f: EvaluatedLine, name: ReturnType<typeof fixedName>, widthPx: number, opts: BuildOptions): WorldPoint {
+  const preferred = f.points[Math.floor(f.points.length / 2)]!;
+  const { zoom } = opts.camera;
+  const view = viewportWorldRect(opts.camera, opts.viewport);
+  const halo = labelHaloPx(name.fontPx);
+  // 線の名前は、置く所から右と上へ伸びる。2 行なら、置く所の上下へ半行ずつずれる。
+  const half = (name.wrapped?.pitchPx ?? 0) / 2;
+  const box: NameBox = {
+    left: -halo, right: widthPx + halo, top: -half - name.fontPx - halo, bottom: half + name.fontPx * DESCENT + halo,
+  };
+  const bounds = pointsRect(f.points);
+  if (bounds === undefined || nameFitsView(preferred, box, view, zoom)) return preferred;
+  const key = `line:${f.id}`;
+  const previous = opts.nameRelocations?.last(key, f.label, f.points);
+  const chosen = previous !== undefined && lineNameSeatFitsAt(previous.at, box, view, zoom, f.points, bounds)
+    ? previous.at : visibleLineNameSeat(preferred, box, view, zoom, f.points, bounds);
+  if (chosen === undefined) return preferred;
+  opts.nameRelocations?.keep(key, { at: chosen, name: f.label, shape: f.points });
+  return chosen;
 }
 
 /** 輪の頂点を、描画器の型に写す。 */
@@ -729,7 +759,7 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
         const view = viewportWorldRect(opts.camera, opts.viewport);
         const width = measured.widthPx / 2;
         const height = (name.wrapped?.heightPx ?? name.fontPx) / 2;
-        const halo = Math.max(2, name.fontPx / 5);
+        const halo = labelHaloPx(name.fontPx);
         const box: NameBox = { left: -width - halo, right: width + halo, top: -height - halo, bottom: height + halo };
         const worldPiece = f.world?.[i];
         const key = `fixed:${f.id}:${i}`;
