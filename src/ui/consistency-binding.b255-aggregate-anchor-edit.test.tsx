@@ -11,24 +11,17 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry } from '../domain/anchor-series';
-import { parentExisting } from '../domain/affiliation/decision';
-import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
-import { PROCESS_STATUS } from '../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
-import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createBasicAttributes } from '../domain/attributes';
 import { FEATURE_KIND, createAggregateFeature } from '../domain/feature';
-import { createIdGeneratorState } from '../domain/id-generator';
-import { asRingId, asVertexId } from '../domain/ids';
 import { projectsEqual, type FeatureHistory } from '../domain/persistence/serialize';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { timePointYear } from '../domain/time/time-point';
-import { createLiveAffiliationBinding } from './consistency-binding';
-import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
+import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
+import { commitInterval, actualAt, reparent } from './fixtures-interval-edit';
 import { project } from './fixtures-project';
 import { histAt, reopen, anchorIdOf, issuesOf, preSaveOf } from './fixtures-records';
-import { featuresAt, verticesAt } from './live-lookup';
+import { featuresAt } from './live-lookup';
 import {
   buildChangeStartIntent,
   buildDeleteAnchorIntent,
@@ -73,29 +66,9 @@ function base(): DomainRoot {
   ]);
 }
 
-/** 画面と同じ道で、`year` に `targetId` を `parentId` の下へ所属変更する。 */
-function reparentAt(root: DomainRoot, year: number, targetId: string, parentId: string): DomainRoot {
-  const t = Y(year);
-  const built = buildAffiliationProposalForTargets(featuresAt(root, t), [fid(targetId)], parentExisting(fid(parentId)), {
-    idState: createIdGeneratorState(0, 0),
-    now: () => 1,
-    vertexStore: verticesAt(root, t),
-    reservedIds: collectRawIds(root),
-  });
-  if (built.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${JSON.stringify(built)}`);
-  let n = 0;
-  const result = createLiveAffiliationBinding({
-    getRoot: () => root,
-    nextVertexId: () => asVertexId(`av-${String((n += 1))}`),
-    nextRingId: () => asRingId(`ar-${String((n += 1))}`),
-  }).startProcess(toAffiliationEditProposal(built.proposal, t));
-  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`所属変更が確定しなかった: ${JSON.stringify(result)}`);
-  return result.state;
-}
-
 /** 1500 年に州 A を P から Q へ移した記録。 */
 function moved(): DomainRoot {
-  return reparentAt(base(), 1500, 'A', 'Q');
+  return reparent(base(), 'A', 'Q', 1500);
 }
 
 /**
@@ -110,40 +83,12 @@ function movedWithRename(): DomainRoot {
       h.featureId === fid('P') ? withSecondAnchor(h, 1500, '新 P') : h.featureId === fid('Q') ? withSecondAnchor(h, 1500, '新 Q') : h,
     ),
   };
-  return reparentAt(renamed, 1500, 'A', 'Q');
+  return reparent(renamed, 'A', 'Q', 1500);
 }
 
 /** `year` 年の `id` の名前。 */
 function nameAt(root: DomainRoot, id: string, year: number): string | undefined {
   return featuresAt(root, Y(year)).find((x) => x.id === fid(id))?.attributes.name;
-}
-
-/** 画面と同じ道（存続期間の編集の束ね）で確定を試した結果。 */
-function startInterval(root: DomainRoot, intent: AnchorIntervalEditIntent) {
-  let n = 0;
-  return createLiveIntervalBinding({
-    getRoot: () => root,
-    nextVertexId: () => asVertexId(`iv-${String((n += 1))}`),
-    nextRingId: () => asRingId(`ir-${String((n += 1))}`),
-  }).start(intent);
-}
-
-/** 画面と同じ道（存続期間の編集の束ね）で確定した記録。 */
-function commitInterval(root: DomainRoot, intent: AnchorIntervalEditIntent): DomainRoot {
-  const started = startInterval(root, intent);
-  if (!started.ok) throw new Error(`組み立てが断った: ${started.reason.code}`);
-  if (started.result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${started.result.status}`);
-  // 取り消し 1 回で元の記録に戻る。
-  expect(projectsEqual(started.result.command.undo(started.result.state).state, root)).toBe(true);
-  return started.result.state;
-}
-
-/** `year` 年に `id` を所属に書いている地物（並べ替え済み）。 */
-function actualAt(root: DomainRoot, id: string, year: number): string[] {
-  return featuresAt(root, Y(year))
-    .filter((f) => f.parentId === fid(id))
-    .map((f) => String(f.id))
-    .sort();
 }
 
 
@@ -176,7 +121,7 @@ const YEARS = [900, 950, 1000, 1200, 1499, 1500, 1549, 1550, 1599, 1600, 1700, 3
 describe('B255: 集約地物自身の歴史の錨を編集しても、下位領域は年ごとの所属のまま', () => {
   it('1500 年に州 A を P から Q へ移しても、P と Q の記録は変わらない', () => {
     const before = base();
-    const root = reparentAt(before, 1500, 'A', 'Q');
+    const root = reparent(before, 'A', 'Q', 1500);
     expect(root.histories.filter((h) => !before.histories.includes(h)).map((h) => String(h.featureId))).toEqual(['A']);
     expect(issuesOf(root)).toEqual([]);
     expect(preSaveOf(root)).toEqual([]);
@@ -200,7 +145,7 @@ describe('B255: 集約地物自身の歴史の錨を編集しても、下位領�
   });
 
   it('州がもう 1 つ移っていても（1500 年に A、1600 年に B が Q へ）、改名の歴史の錨だけが動く', () => {
-    const root = reparentAt(movedWithRename(), 1600, 'B', 'Q');
+    const root = reparent(movedWithRename(), 'B', 'Q', 1600);
     expect(startsOf(root, 'P')).toEqual([1000, 1500]);
     expect([actualAt(root, 'P', 1500), actualAt(root, 'P', 1600)]).toEqual([['B', 'E'], ['E']]);
     const deleted = expectSettled(root, buildDeleteAnchorIntent(fid('P'), anchorIdOf(root, 'P', 1500)), YEARS);

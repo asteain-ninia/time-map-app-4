@@ -10,32 +10,18 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { PROCESS_STATUS } from '../domain/consistency/index';
 import { aggregate, fid, history, leafTile, type EntrySpec } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type Feature } from '../domain/feature';
-import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
-import { asRingId, asVertexId } from '../domain/ids';
-import { checkConsistency, checkHierarchyOverTime } from '../domain/persistence/consistency';
-import { checkBeforeSave } from '../domain/persistence/pre-save';
-import { projectsEqual, type FeatureHistory } from '../domain/persistence/serialize';
-import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
-import { getCalendar } from '../domain/time/calendar';
+import type { FeatureHistory } from '../domain/persistence/serialize';
 import { timePointYear } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
-import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { buildEmptyProject } from './file-ops/save-context';
-import { anchorIdOf, reopen } from './fixtures-records';
-import { featuresAt, verticesAt } from './live-lookup';
-import {
-  buildChangeStartIntent,
-  buildDeleteAnchorIntent,
-  buildEndHereIntent,
-  buildSetEndIntent,
-  type AnchorIntervalEditIntent,
-} from './property/index';
+import { startAt, complaints, areaAt, commitInterval } from './fixtures-interval-edit';
+import { anchorIdOf } from './fixtures-records';
+import { featuresAt } from './live-lookup';
+import { buildDeleteAnchorIntent, buildEndHereIntent, buildSetEndIntent } from './property/index';
 
-const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 
 interface Tile {
@@ -58,42 +44,10 @@ function directDomain(id: string, x: number, w: number, parent: string, shareWit
 }
 const world = (...histories: readonly FeatureHistory[]): DomainRoot => ({ ...buildEmptyProject(), histories });
 
-function access(root: DomainRoot) {
-  let n = 0;
-  return {
-    getRoot: () => root,
-    nextVertexId: () => asVertexId(`n-v-${String((n += 1))}`),
-    nextRingId: () => asRingId(`n-r-${String((n += 1))}`),
-  };
-}
-
-/** 存続期間の編集を画面と同じ道で確定する。押す前の空打ちは確定と同じ記録を返す。 */
-function commit(root: DomainRoot, intent: AnchorIntervalEditIntent): DomainRoot {
-  const started = createLiveIntervalBinding(access(root)).start(intent);
-  if (!started.ok) throw new Error(`組み立てが断った: ${JSON.stringify(started.reason)}`);
-  if (started.result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${started.result.status}`);
-  const preview = previewAnchorIntervalForRoot(root, intent);
-  expect(preview.ok && projectsEqual(preview.finalState, started.result.state)).toBe(true);
-  return started.result.state;
-}
-
-const startAt = (root: DomainRoot, id: string, year: number, to: number): DomainRoot =>
-  commit(root, buildChangeStartIntent(fid(id), anchorIdOf(root, id, year), Y(to)));
 const endAt = (root: DomainRoot, id: string, anchorYear: number, end: number | null): DomainRoot =>
-  commit(root, buildSetEndIntent(fid(id), anchorIdOf(root, id, anchorYear), end === null ? null : Y(end)));
+  commitInterval(root, buildSetEndIntent(fid(id), anchorIdOf(root, id, anchorYear), end === null ? null : Y(end)));
 const endHere = (root: DomainRoot, id: string, anchorYear: number, at: number): DomainRoot =>
-  commit(root, buildEndHereIntent(fid(id), anchorIdOf(root, id, anchorYear), Y(at)));
-
-/** 読み込みの検査・年をまたぐ検査・保存前の確認・開き直した後の検査による指摘一覧（すべて空のはず）。 */
-function complaints(root: DomainRoot): unknown[] {
-  const again = reopen(root);
-  return [
-    ...checkConsistency(root, calendar).inconsistencies.map((i) => ['load', i.detail ?? i.kind, i.featureIds.map(String), i.atTime?.year]),
-    ...checkHierarchyOverTime(root.histories, calendar).map((i) => ['over-time', i.detail ?? i.kind, i.featureIds.map(String)]),
-    ...checkBeforeSave(root, calendar).map((p) => ['pre-save', p.kind, String(p.featureId), p.atTime?.year]),
-    ...checkConsistency(again, calendar).inconsistencies.map((i) => ['reopen', i.detail ?? i.kind, i.featureIds.map(String)]),
-  ];
-}
+  commitInterval(root, buildEndHereIntent(fid(id), anchorIdOf(root, id, anchorYear), Y(at)));
 
 /** `year` 年の画面（存在する地物の断面）: 地物ごとの「種類^効いている上位領域」。直轄領は種類の後ろに `*`。 */
 function screenAt(root: DomainRoot, year: number): Record<string, string> {
@@ -105,15 +59,6 @@ function screenAt(root: DomainRoot, year: number): Record<string, string> {
       `${String(f.kind)}${isDirectDomainLeaf(f) ? '*' : ''}^${f.parentId !== undefined && ids.has(f.parentId) ? String(f.parentId) : '-'}`,
     ]),
   );
-}
-
-/** `year` 年の画面の、末端地物 `id` の面積（度²）。 */
-function areaAt(root: DomainRoot, id: string, year: number): number {
-  const f = featuresAt(root, Y(year)).find((x) => x.id === fid(id));
-  if (f?.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(year)} 年の ${id} が 1 枚の面でない`);
-  const land = resolveLeafShape(f.shape, verticesAt(root, Y(year)));
-  if (land === undefined) throw new Error('形が解けない');
-  return netLonLatArea(land);
 }
 
 /** 地物 `id` の記録: 歴史の錨ごとの「始まりの年→終わりの年 種類」。 */
@@ -178,7 +123,7 @@ describe('連合＞国＞州で、州の開始年を後ろへ動かして国が�
 
   it('州の最初の歴史の錨の削除でも、その年の連合は 1 枚の面で存在する', () => {
     const start = union((b, u) => [{ year: 1000, ...of(b) }, { year: 1200, ...of(tile('b', 0, 16, 'Q', [u])) }]);
-    const after = commit(start, buildDeleteAnchorIntent(fid('b'), anchorIdOf(start, 'b', 1000)));
+    const after = commitInterval(start, buildDeleteAnchorIntent(fid('b'), anchorIdOf(start, 'b', 1000)));
     expect(screenAt(after, 1100)).toEqual({ U: 'leaf^-' });
     expect(areaAt(after, 'U', 1100)).toBe(160);
     expect(screenAt(after, 1250)).toEqual({ U: 'aggregate^-', Q: 'aggregate^U', b: 'leaf^Q' });
