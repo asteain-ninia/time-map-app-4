@@ -1,30 +1,20 @@
-// 画面の文言の目録を作る。
+// 画面の文言の目録を作る。文言の表（`scripts/ui-text-rule.mjs` の `UI_TEXT_TABLE_FILES`）を
+// TypeScript の構文で読み、キーごとに 1 行を作る。表は書き換えない。
 //
-// 文言の表（`scripts/ui-text-rule.mjs` の `UI_TEXT_TABLE_FILES`。ESLint の規則と同じ定義を読む）を
-// TypeScript の構文で読み、見出し語（キー）ごとに 1 行を作る:
-//   - 識別子（「ファイル#表.キー」）・層・行
-//   - 文。埋め込みのある関数は **目印の引数で呼んで**、埋め込みの位置を〔名前〕〔年〕の札にした文と、
-//     見本の値（南ケナ州・1200年・3 件 …）で呼んだ結果。引数で文を選ぶ関数（真偽値・数・配列で
-//     分岐する）は、値の組み合わせを何通りか入れて、出た文を全部並べる
-//   - 参照元（どの部品・どのファイルから引かれているか）。`export { X }` の再公開と `index.ts` の
-//     束ねをたどって、元の表へ結びつける。検査（*.test.*・e2e/）からの参照は別に数える
-//   - 同じ文のまとめ・参照 0 件の見出し語（「要確認」。表をまるごと渡したり `[kind]` で引いたり
-//     している表の見出し語は、名前が直接は出てこないので 0 件に見える ―― 別に分けて出す）
-//   - 出る画面（参照元のディレクトリから引く。中核の表は表の置き場から推定し、推定と書く）
+// - 識別子（「ファイル#表.キー」）・層・行。
+// - 文。関数は、目印の引数で呼んで〔名前〕〔年〕のように埋め込みの位置を示した文と、
+//   見本の値で呼んだ文を出す。引数で文が変わる関数は、値の組み合わせを何通りか試す。
+// - 参照しているファイル。再公開と `index.ts` をたどる。テストからの参照は、別に数える。
+// - 同じ文のまとめと、参照が 0 件のキー。表をまるごと渡すか `[kind]` で引いている表のキーは、
+//   使われていても 0 件に見えるので、分けて出す。
+// - 出る画面。参照しているファイルのフォルダから決める。中核の表は置き場から推定し、推定と書く。
 //
-// **画面の文は 1 文字も変えない。** この道具は読むだけで、表を書き換えない。
-//
-// 使い方は `scripts/ui-text-catalog-cli.ts`（`npm run ui-text:catalog -- --out <出力先>`）。
-// 核の関数はファイルの読み方と表の読み込み方を外から受け取るので、単体
-// （`src/ui/shell/ui-text-catalog.test.ts`）は手で書いたソースだけで固定できる。
+// ファイルの読み方と表の読み込み方は外から受け取るので、単体テストは手で書いたソースだけで
+// 確かめられる。
 
 import ts from 'typescript';
 
 import { UI_TEXT_CHAR_CLASS, isUiTextTableFile } from './ui-text-rule.mjs';
-
-// ---------------------------------------------------------------------------
-// 型
-// ---------------------------------------------------------------------------
 
 /** 読み込むソース 1 本（リポジトリ直下からの相対パス、`/` 区切り）。 */
 export interface SourceFile {
@@ -83,11 +73,11 @@ export type Evaluation =
   | 'failed';
 
 export interface CatalogEntry {
-  /** 「ファイル#表.キー」（文そのものを識別子にしない＝提案書 §2.1）。 */
+  /** 「ファイル#表.キー」。文が変わっても同じものを指せるように、文そのものは使わない。 */
   readonly id: string;
   readonly file: string;
   readonly layer: CatalogLayer;
-  /** 表の名前（`export const X`）。公開していない宣言は `exported: false`。 */
+  /** 表の名前。公開していなければ `exported: false`。 */
   readonly table: string;
   readonly exported: boolean;
   /** 表の中の見出し語（入れ子は `a.b`）。表そのものが 1 つの文なら null。 */
@@ -97,7 +87,7 @@ export interface CatalogEntry {
   readonly evaluation: Evaluation;
   /** 文。関数は埋め込みを〔札〕にしたもの。作れなければ null。 */
   readonly text: string | null;
-  /** 関数の文の型（決まった文字と札の並び）。照合の道具が正規表現を作るのに使う。 */
+  /** 関数の文の型（決まった文字と札の並び）。照合するスクリプトが正規表現を作るのに使う。 */
   readonly pattern: readonly PatternPart[] | null;
   readonly params: readonly CatalogParam[];
   /** 見本の値で呼んだ結果（出た文を全部。重複なし）。 */
@@ -108,7 +98,7 @@ export interface CatalogEntry {
   readonly refs: readonly CatalogRef[];
   /** 検査（*.test.*・*.test-d.ts・e2e/）からの参照。 */
   readonly testRefs: readonly CatalogRef[];
-  /** この表がどこかで **まるごと**（`X[kind]`・値として渡す・分割代入）使われている。 */
+  /** 表がまるごと使われているか（`X[kind]`・値として渡す・分割代入）。 */
   readonly tableUsedWhole: boolean;
   readonly screens: readonly CatalogScreen[];
   /** 同じ文を持つ見出し語のまとまりの番号（1 件だけなら null）。 */
@@ -136,10 +126,6 @@ export interface Catalog {
   /** 読み込めなかった表のファイル（理由つき）。 */
   readonly loadErrors: readonly { readonly file: string; readonly error: string }[];
 }
-
-// ---------------------------------------------------------------------------
-// 小さな道具
-// ---------------------------------------------------------------------------
 
 /** 日本語とみなす文字（規則と同じ範囲。fragments を拾うのに使う）。 */
 const JA = new RegExp(`[${UI_TEXT_CHAR_CLASS}]`, 'u');
@@ -210,17 +196,13 @@ function japaneseFragments(node: ts.Node, sf: ts.SourceFile): string[] {
   return [...new Set(out)];
 }
 
-// ---------------------------------------------------------------------------
-// 引数の札と見本
-// ---------------------------------------------------------------------------
-
 interface LabelRule {
   readonly test: RegExp;
   readonly label: string;
   readonly sample: string;
 }
 
-/** 引数の名前 → 札と見本（上から順に当てる。提案書 §2.1 の対応表）。 */
+/** 引数の名前から、札と見本を決める表。上から順に当てる。 */
 const LABEL_RULES: readonly LabelRule[] = [
   { test: /^(names|shown|related|heads|parts|spacings|years)$/i, label: '名前の並び', sample: '南ケナ州・北ケナ州' },
   { test: /count|^n$|rest|members|total|amount|^index$|^length$/i, label: '件数', sample: '3' },
@@ -395,10 +377,6 @@ function paramsOf(node: ts.SignatureDeclaration, sf: ts.SourceFile): CatalogPara
   });
 }
 
-// ---------------------------------------------------------------------------
-// 表の中の見出し語を拾う
-// ---------------------------------------------------------------------------
-
 interface RawEntry {
   readonly file: string;
   readonly table: string;
@@ -544,13 +522,9 @@ function runtimeValue(mod: Readonly<Record<string, unknown>>, raw: RawEntry): un
   return cur;
 }
 
-// ---------------------------------------------------------------------------
-// 参照（import と再公開をたどる）
-// ---------------------------------------------------------------------------
-
 interface ModuleInfo {
   readonly sf: ts.SourceFile;
-  /** 局所の名前 → 読み込み元（`import { a as b } from './x'`）。型だけの読み込みは除く。 */
+  /** ファイルの中の名前から、読み込み元への対応。型だけの読み込みは除く。 */
   readonly imports: Map<string, { readonly from: string; readonly name: string }>;
   /** 公開名 → 局所の名前か、別のファイルからの再公開。 */
   readonly exports: Map<string, { readonly local: string } | { readonly from: string; readonly name: string }>;
@@ -656,7 +630,7 @@ function resolveExport(
 interface UseRecord {
   readonly file: string;
   readonly line: number;
-  /** 表の名前のあとのキーの並び（`X.a.b` なら ['a','b']）。まるごと使ったなら null。 */
+  /** 表の名前の後のキーの並び（`X.a.b` なら ['a','b']）。まるごと使っていれば null。 */
   readonly keys: readonly string[] | null;
 }
 
@@ -696,10 +670,6 @@ function usesOf(info: ModuleInfo, file: string, local: string): UseRecord[] {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// 画面（参照元のディレクトリから）
-// ---------------------------------------------------------------------------
-
 const UI_DIR_SCREEN: Readonly<Record<string, string>> = {
   shell: '枠（アプリバー・メニュー・道具・オプションバー・状態行）',
   timeline: '時間軸',
@@ -736,7 +706,7 @@ const DOMAIN_DIR_SCREEN: Readonly<Record<string, string>> = {
   survey: '測量',
 };
 
-/** 参照元のファイル 1 本が属する画面（中核の処理側のファイルは null＝そこからは決めない）。 */
+/** 参照しているファイルが属する画面。中核の処理のファイルは null。 */
 export function screenOfFile(path: string): string | null {
   if (path === 'src/ui/App.tsx') return 'アプリ全体（App.tsx）';
   const ui = /^src\/ui\/([^/]+)\//.exec(path);
@@ -753,10 +723,6 @@ function inferredScreen(path: string): string | null {
   if (d === null) return null;
   return DOMAIN_DIR_SCREEN[d[1] ?? ''] ?? `中核 ${d[1] ?? ''}`;
 }
-
-// ---------------------------------------------------------------------------
-// 目録を組む
-// ---------------------------------------------------------------------------
 
 export async function buildCatalog(input: CatalogInput): Promise<Catalog> {
   const known = new Set(input.files.map((f) => f.path));
@@ -800,8 +766,8 @@ export async function buildCatalog(input: CatalogInput): Promise<Catalog> {
     }
   }
 
-  // 3. 見出し語ごとに組む
-  // 表をまるごと使った所: キーが無い、またはキーの並びがどの見出し語にも届かない（`X.sub[kind]` など）
+  // キーごとに 1 行を作る。`X.sub[kind]` のように、キーの並びがどのキーにも届かなければ、
+  // まるごと使ったとみなす。
   const entryKeys = new Map<string, string[][]>();
   for (const raw of raws) {
     if (raw.key === null) continue;
@@ -925,10 +891,6 @@ export async function buildCatalog(input: CatalogInput): Promise<Catalog> {
   };
 }
 
-// ---------------------------------------------------------------------------
-// 人が読む形（Markdown）
-// ---------------------------------------------------------------------------
-
 function cell(s: string): string {
   return s.replace(/\|/g, '\\|').replace(/\r?\n/g, '⏎');
 }
@@ -1018,7 +980,6 @@ export function renderCatalogMarkdown(catalog: Catalog): string {
   }
   lines.push('');
 
-  // 3. 参照 0 件
   lines.push('## 3. 実装からの参照が 0 件の見出し語（要確認。削除候補ではない）');
   lines.push('');
   lines.push('| 識別子 | 文 | 検査からの参照 |');

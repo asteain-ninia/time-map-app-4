@@ -1,11 +1,10 @@
-// 利用者が置いた頂点が、ほかの面情報の境の途中（その面の頂点の無い所）に乗ったら、その面にも同じ頂点を入れて共有頂点に
-// する（B198・B690）。形の編集（頂点・面の移動、辺への頂点の追加、穴・飛び地の追加）と錨編集の、確定の直前に通る。
+// 利用者が置いた頂点が、ほかの面の辺の途中に乗ったら、その面にも同じ頂点を入れて、共有頂点にする。
+// 形の編集（頂点・面の移動、辺への頂点の追加、穴・飛び地の追加）と錨編集の、確定の直前に通る。
 //
-// **入れるのは、編集した年から**（所有者の決定 2026-12-27）。編集した年に相手の歴史の錨が無ければ 1 本増える。古い年の
-// 歴史の錨には入れない。分割・穴あけ・重なりの解決でアプリが入れる位置の変わらない頂点は、古い年へさかのぼる別の
-// 決まり（FR-55。`shared-edge-insert.ts` の `insertVertexIntoAreaEdge`）なので、ここを通さない。
+// 入れるのは、編集した年から。その年に相手の歴史の錨が無ければ、1 本増える。分割・穴あけ・重なりの
+// 解決でアプリが入れる頂点は、古い年へもさかのぼるので（`shared-edge-insert.ts`）、ここを通さない。
 //
-// 頂点が別の位置へ動く年で相手の歴史の錨を分け、その手前まで共有する。純粋。
+// 頂点が別の位置へ動く年があれば、相手の歴史の錨を分け、その手前まで共有する。純粋。
 
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { intersectIntervals, mergeIntervals, overlapsAny, splitSeriesAt, type TimeInterval } from '../affiliation/series-intervals';
@@ -34,9 +33,9 @@ import { almostSameSpot, breaksCollinearRewrite, insertSeamsIntoSnapshot, runsAl
 import { vertexTracksAfter, type VertexTrack } from './vertex-track-follow';
 
 /**
- * `candidates` のうち、確定によって面情報に新しく配置された頂点: `at` の年に `after` の面情報が参照しており、同じ
- * 面情報が `before` ではその位置に頂点を持たなかったもの（同じ位置で番号だけが替わった角は、配置した頂点に
- * 数えない）。頂点ごとに配置した面情報を返す。`only` を渡すと、その面情報だけを対象にする。
+ * `candidates` のうち、確定で面情報に新しく置かれた頂点と、置いた面情報。`at` の年に
+ * `after` の面情報が引き、同じ面情報が `before` ではその位置に頂点を持たなかったもの。同じ位置で
+ * id だけが変わった頂点は数えない。`only` を渡すと、その面情報だけを調べる。
  */
 export function newlyPlacedVertices(
   before: readonly FeatureHistory[],
@@ -63,16 +62,17 @@ export function newlyPlacedVertices(
 }
 
 /**
- * 頂点 `placed` を、境の途中にその頂点が乗っているほかの面情報へ、`at` の年から入れる。同じ境を別の頂点の番号で持つ面が
- * 複数あれば、その全部に入れる。
+ * 頂点 `placed` を、辺の途中にその頂点が乗っているほかの面情報へ、`at` の年から入れる。
+ * 同じ境を別の頂点で持つ面がいくつかあれば、その全部に入れる。
  *
- * - 相手の角のすぐそば（{@link almostSameSpot}）には入れない。目盛りほどの長さの辺ができる。
- * - 頂点が動く年と、編集が止まる年のうち、古い方の手前まで入れる。
- * - 頂点を持つ面情報の別の輪（穴の縁の頂点が乗る自分の外周など）には、ほかの面情報にも入るときだけ入れる。
+ * - 相手の頂点のすぐそば（{@link almostSameSpot}）には入れない。とても短い辺ができる。
+ * - 入れるのは、頂点が動く年と、編集が止まる年のうち、古いほうの手前まで。
+ * - 頂点を持つ面情報の別の輪（穴の縁の頂点が乗る、自分の外周など）には、ほかの面情報にも
+ *   入るときだけ入れる。
  * - 1〜2 点で世界を一周する輪に入れて割った点も、同じ境を持つ面へ続けて入れる。
- * - 入れると、新しい重なり・境の途中に乗る別の頂点・領土リングの破れができる頂点は、入れない。
+ * - 入れると、新しい重なり・辺の途中に乗る別の頂点・領土リングの異常ができるなら、入れない。
  *
- * どこにも入らなければ `histories` をそのまま返す。
+ * どこにも入らなければ、`histories` をそのまま返す。
  */
 export function* shareOnBorders(
   histories: readonly FeatureHistory[],
@@ -87,7 +87,8 @@ export function* shareOnBorders(
   if (placed.size === 0) return histories;
   const positions = placementsOf(histories, new Set(placed.keys()), at, calendar, exists);
   const { changes: moves, tracks } = movements(histories, positions, marks, at, calendar);
-  // 同じ期間の頂点はまとめて配る。境から離れて戻る場合も、位置が変わるたびにその年の境で判定する。
+  // 同じ期間の頂点は、まとめて入れる。境から離れて戻る頂点もあるので、位置が変わるたびに、
+  // その年の境で調べる。
   const groups = new Map<string, ShareGroup>();
   const collect = (id: VertexId, sources: readonly Placement[], start: TimePoint, end: TimePoint | null): void => {
     if (!sources.some((p) => p.faces.length > 0)) return;
@@ -111,7 +112,7 @@ export function* shareOnBorders(
     for (const [i, start] of starts.entries()) {
       const end = starts[i + 1] ?? until;
       const here = starts.length === 1 ? list : list.filter((p) => intervalsOverlap(start, end, p.start, p.end, calendar));
-      // 移った位置では、配置した面が引いている期間だけを配る。元の持ち主だけでは別の境をつながない。
+      // 動いた先では、置いた面が引いている期間だけ入れる。
       const owners = placed.get(id)!;
       collectHeld(id, i === 0 ? here : owned(here, owners), list, owners, { start, end });
     }
@@ -132,8 +133,8 @@ export function* shareOnBorders(
     const here = heirBodies.get(id)?.filter((p) => intervalsOverlap(start, end, p.start, p.end, calendar)) ?? [];
     collect(id, owned(here, owners), start, end);
   }
-  // 古い年に終わる組から入れる。同じ年に終わるなら、新しい年に始まる組から入れる。後の組が歴史の錨を分けると、先に入れた
-  // 頂点が、置いた面のもう引かない年の記録にも写る。
+  // 古い年に終わる組から入れる。同じ年に終わるなら、新しい年に始まる組から。後の組が歴史の錨を
+  // 分けると、先に入れた頂点が、置いた面のもう引かない年にも写るためである。
   const ordered = [...groups.values()].sort((a, b) => compareEnds(a.end, b.end, calendar) || compare(b.start, a.start, calendar));
   // 同じ輪を異なる期間の組が割る場合だけ、その輪を持つ履歴で期間をそろえる。
   const batches = new Map<FeatureId, ShareGroup[]>();
@@ -198,11 +199,11 @@ function shortRingBatches(history: FeatureHistory, groups: readonly ShareGroup[]
 interface Heir { readonly id: VertexId; readonly start: TimePoint; readonly end: TimePoint | null }
 
 /**
- * 頂点を配る期間 `within` を、面が頂点を引く間だけに切る。
+ * 頂点を入れる期間 `within` を、面が頂点を引いている間だけに切る。
  *
- * - 引く面が無くなり、置いた面が同じ位置を別の番号の頂点で引く間は、その頂点（`heirs`）を代わりに配る。
- * - どの面も引かず、より新しい年にまた引く間は、何も配らない。配ると、その間の隣の頂点を動かしたとき、また引く年の置いた
- *   面まで動く。
+ * - 置いた面が、同じ位置を別の頂点で引く間は、その頂点（`heirs`）を代わりに入れる。
+ * - どの面も引かず、より新しい年にまた引く間は、何も入れない。入れると、その間に隣の頂点を
+ *   動かしたとき、また引く年の面まで動く。
  * - 二度と引かないなら切らない。隣の一直線上に頂点が残るだけなので、歴史の錨を増やさない。
  */
 function heldSpans(
@@ -232,9 +233,8 @@ function heldSpans(
 }
 
 /**
- * 面 `owners` が、位置ごとに、どの期間にどの頂点を引くか。
- *
- * 頂点だけを動かした歴史の錨は、面情報の体が隣の錨と同じ参照のまま、頂点の置き場だけが替わる。表は置き場ごとに作る。
+ * 面 `owners` が、位置ごとに、どの期間にどの頂点を引くか。頂点だけを動かした歴史の錨は、
+ * 地物は隣と同じで、頂点の表だけが違う。だから頂点の表ごとに作る。
  */
 function heirFinder(histories: readonly FeatureHistory[], calendar: Calendar) {
   const tables = new Map<VertexStore, Map<LeafFeature, Map<string, VertexId>>>();
@@ -333,7 +333,7 @@ function shareGroup(
   const { split, shared } = insertEverywhere(histories, positions, at, calendar, mint, exists, until, receives);
   if (shared.every((h, i) => h === histories[i])) return histories;
   if (!breaksCollinearRewrite(split, shared, calendar)) return shared;
-  // 入れられない頂点だけを除く。頂点の多い面の移動でも試す回数が増えないように、半分ずつに分けて絞る。
+  // 入れられない頂点だけを除く。半分ずつに分けて絞り、試す回数を抑える。
   if (positions.size === 1) return histories;
   const placed = [...positions];
   const half = Math.ceil(placed.length / 2);
@@ -344,7 +344,10 @@ function shareGroup(
 /** 地物の記録が効く期間 `[start, end)` のうち、その地物が存在する期間。 */
 export type ExistsDuring = (feature: Feature, start: TimePoint, end: TimePoint | null) => readonly TimeInterval[];
 
-/** 記録 `histories` での {@link ExistsDuring}。面情報で、記録があっても存在しない年があるのは、直轄領と、上位領域と一緒に終わった地物だけ（`hierarchy/existence.ts`）。 */
+/**
+ * 記録 `histories` での {@link ExistsDuring}。面情報で、記録があっても存在しない年があるのは、
+ * 直轄領と、上位領域と一緒に終わった地物だけ。
+ */
 export const existsDuring = (histories: readonly FeatureHistory[], calendar: Calendar): ExistsDuring => (feature, start, end) => {
   const whole = [{ start, end }];
   return isDirectDomainLeaf(feature) || hasEndWithChildren(histories)
@@ -352,7 +355,7 @@ export const existsDuring = (histories: readonly FeatureHistory[], calendar: Cal
     : whole;
 };
 
-/** 頂点の体がある期間。`faces` は、その期間に存在して頂点を引く面情報と、輪の上の両隣。 */
+/** 頂点の座標がある期間。`faces` は、その期間に存在して頂点を引く面情報と、輪の上の両隣。 */
 export interface Placement {
   readonly start: TimePoint;
   readonly end: TimePoint | null;
@@ -461,7 +464,8 @@ export function placementsOf(
       for (const id of held) {
         const body = getVertex(vertices, id)!;
         const list = out.get(id) ?? [];
-        // 体の位置は、だれも存在しない年の記録も含めて見る（1 つの頂点が同じ年に 2 つの位置を持たないように）。
+        // 頂点の座標は、どの地物も存在しない年の記録も含めて見る。1 つの頂点が、同じ年に
+        // 2 つの位置を持たないようにするため。
         list.push({ start, end, body, faces: [] });
         for (const [face, beside] of neighbours.get(id) ?? []) {
           for (const span of living.get(face.id)!) list.push({ ...span, body, faces: [{ id: face.id, directDomain: isDirectDomainLeaf(face), neighbours: beside }] });
@@ -493,7 +497,10 @@ export function sortedSpots(spots: Spots): Spots {
   }).sort((a, b) => a.at.lat - b.at.lat);
 }
 
-/** `spots` のうち、面情報 `feature` のどれかの辺のそばにある頂点。辺の途中かは {@link borderEdgeUnder} が決める。 */
+/**
+ * `spots` のうち、面情報 `feature` のどれかの辺のそばにある頂点。辺の途中かは
+ * {@link borderEdgeUnder} が決める。
+ */
 export function spotsNearEdges(feature: LeafFeature, store: VertexStore, spots: Spots): ReadonlySet<VertexId> {
   const near = new Set<VertexId>();
   for (const ring of feature.shape.rings) for (const id of edgesNearSpots(ring, store, spots).keys()) near.add(id);
@@ -524,7 +531,7 @@ export function edgesNearSpots({ vertexIds, circlingSide }: Ring, store: VertexS
   return near;
 }
 
-/** 頂点がこれより少ない緯度の帯は、経度で分けずに全部見る。 */
+/** 頂点がこれより少ない緯度の範囲は、経度で分けずに全部見る。 */
 const FEW_SPOTS = 32;
 /** 辺がこれより多くの経度の区分にわたるなら、区分に分けた表を使わない。 */
 const FEW_LON_BINS = 8;
@@ -547,8 +554,8 @@ function lonBinsOf(spots: Spots): ReadonlyMap<number, readonly number[]> {
 }
 
 /**
- * 緯度 `minLat`〜`maxLat` の頂点の番号（小さい順）。海岸線のように同じ緯度に頂点が多く並ぶときは、`near` の経度から
- * 離れた区分を除く。除き切れない頂点は呼び手が経度で外す。
+ * 緯度 `minLat`〜`maxLat` の頂点の番号（小さい順）。同じ緯度に頂点が多いときは、
+ * `near` の経度から離れたものを大まかに除く。残りは、呼び手が経度で除く。
  */
 function* spotsInBand(
   spots: Spots, minLat: number, maxLat: number, near: { readonly middle: number; readonly reach: number } | undefined,
@@ -572,7 +579,10 @@ function* spotsInBand(
   for (let k = from; inBand(k); k += 1) yield k;
 }
 
-/** 0〜`length` のうち、`reached` が真になる最初の番号（真になった後はずっと真）。無ければ `length`。 */
+/**
+ * 0〜`length` のうち、`reached` が真になる最初の番号。真になった後は、ずっと真であること。
+ * 無ければ `length`。
+ */
 function firstIndex(length: number, reached: (i: number) => boolean): number {
   let [lo, hi] = [0, length];
   while (lo < hi) {
@@ -586,8 +596,9 @@ function firstIndex(length: number, reached: (i: number) => boolean): number {
 const firstAtOrAbove = (spots: Spots, lat: number): number => firstIndex(spots.length, (i) => spots[i]!.at.lat >= lat);
 
 /**
- * 頂点 `v` が途中に乗る、輪 `ring` の辺の番号（無ければ -1）。細くとがった所で 2 本の辺に乗るなら、`v` の両隣
- * `neighbours` への辺が沿うほうを選ぶ。極の線は境ではないので除く。`among` は {@link midEdgeIndexOnRing} と同じ。
+ * 頂点 `v` が途中に乗る、輪 `ring` の辺の番号（無ければ -1）。2 本の辺に乗るなら、`v` の両隣
+ * `neighbours` への辺が沿うほうを選ぶ。極の線は境ではないので除く。`among` は
+ * {@link midEdgeIndexOnRing} と同じ。
  */
 export function borderEdgeUnder(
   v: Vertex, neighbours: readonly Vertex[], ring: Ring, store: VertexStore, among?: readonly number[], exactContact = false,
@@ -600,7 +611,8 @@ export function borderEdgeUnder(
   const usable = (i: number): boolean => {
     const { start, end } = edgeOf(i);
     if (isPoleLineEdge(start.coordinate, end.coordinate) || almostSameSpot(v, start) || almostSameSpot(v, end)) return false;
-    // 極に触れる辺は経線に沿う。経線から目盛り 1 つでも外れた点を入れると、極の角の経度がそろわなくなる。
+    // 極に触れる辺は、経線に沿う。経線から少しでも外れた点を入れると、
+    // 極の頂点の経度がそろわなくなる。
     const foot = isPole(start.coordinate) ? end : isPole(end.coordinate) ? start : undefined;
     return foot === undefined || wrapLonDeg(foot.coordinate.lon - v.coordinate.lon) === 0;
   };
@@ -619,11 +631,11 @@ export function borderEdgeUnder(
 export interface MidEdgeVertex { readonly body: Vertex; readonly neighbours: readonly Vertex[]; readonly exactContact?: boolean }
 
 /**
- * 頂点 `added` を、面情報 `faceId` の境の途中へまとめて入れた写し。1 つずつ入れるのと同じ答えで、輪を頂点の数だけ
- * たどり直さない。`takes` は、同じ辺を持つときに一緒に入れる地物。
+ * 頂点 `added` を、面情報 `faceId` の辺の途中へまとめて入れたもの。結果は 1 つずつ入れるのと
+ * 同じで、頂点の数だけ輪をたどり直さない。`takes` は、同じ辺を持つときに一緒に入れる地物。
  *
- * まとめると答えが変わりうるとき（すぐそばに並ぶ頂点・1〜2 点で世界を一周する輪・2 本の輪に乗る頂点）は `undefined` を
- * 返す。呼び手は 1 つずつ入れる。
+ * まとめると結果が変わりうるとき（すぐそばに並ぶ頂点・1〜2 点で世界を一周する輪・2 本の輪に乗る
+ * 頂点）は `undefined` を返し、呼び手が 1 つずつ入れる。
  */
 export function insertTogether(
   snap: AnchorSnapshot,
@@ -696,8 +708,8 @@ function insertOnShortRing(
 }
 
 /**
- * `at` より前から続く歴史の錨を、形を変えずに `at` で分割した履歴。`at` にすでに歴史の錨があるか、地物が
- * 存在しなければ同じ履歴を返す。
+ * `at` より前から続く歴史の錨を、形を変えずに `at` で分けた系列。`at` にもう歴史の錨があるか、
+ * 地物が存在しなければ、同じ系列を返す。
  */
 export function splitAt(history: FeatureHistory, at: TimePoint, calendar: Calendar): FeatureHistory {
   const series = splitSeriesAt(history.series, history.featureId, at, calendar);
@@ -714,8 +726,9 @@ export function outlasts(span: TimeInterval, held: readonly TimeInterval[], cale
 }
 
 /**
- * `at` の年から頂点を入れられるように、形を変えずに分けた履歴。分けるのは `at` の年か、その年に地物が存在しなければ、
- * 存在し始める年。記録だけがあって存在しない年には、頂点も歴史の錨も入れない。
+ * `at` の年から頂点を入れられるように、形を変えずに歴史の錨を分けた系列。
+ * その年に存在しなければ、存在し始める年で分ける。記録だけがあって存在しない年には、頂点も歴史の
+ * 錨も入れない。
  */
 function splitForReceiving(history: FeatureHistory, at: TimePoint, calendar: Calendar, exists: ExistsDuring): FeatureHistory {
   const { entries } = history.series;
@@ -729,8 +742,8 @@ function splitForReceiving(history: FeatureHistory, at: TimePoint, calendar: Cal
 }
 
 /**
- * 検査をせずに、入る所の全部へ入れた記録 `shared` と、歴史の錨の並びを `shared` に合わせた、入れる前の記録 `split`。
- * 入らなかった履歴は、どちらも元の履歴のまま。
+ * 検査をせずに全部へ入れた記録 `shared` と、入れる前の記録 `split`。`split` は、歴史の錨の分け
+ * 方を `shared` に合わせてある。何も入らなかった系列は、どちらも元のまま。
  */
 function insertEverywhere(
   histories: readonly FeatureHistory[],
@@ -768,7 +781,8 @@ function insertEverywhere(
       histories.forEach((original, h) => {
         if (placements === initial && !toOwnRings && !receives(original.featureId)) return;
         if (!nearRegion(shared[h]!, box)) return;
-        // 止まる年に元の位置へ戻る頂点も、その年の手前までは入れる。位置の一致もその期間だけで調べる。
+        // 編集が止まる年に元の位置へ戻る頂点も、その年の手前までは入れる。位置も、その期間だけで
+        // 比べる。
         const receiver = shared[h] === original ? splitForReceiving(original, at, calendar, exists) : shared[h]!;
         const parted = until === null ? receiver : splitAt(receiver, until, calendar);
         parted.series.entries.forEach((entry, e) => {
