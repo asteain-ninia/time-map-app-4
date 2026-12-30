@@ -280,6 +280,8 @@ export interface LedgerBuildResult {
   readonly totalCount: number;
   /** 絞り込みに一致した地物の件数（畳んだ親を含まない）。 */
   readonly matchCount: number;
+  /** 絞り込みに一致した地物の集合。文脈の行や、木を畳んだかどうかに左右されない（B1206）。 */
+  readonly matchedIds: ReadonlySet<FeatureId>;
   /** 絞り込みのために自動で開いた親（画面の三角の状態に足して使う）。 */
   readonly autoExpanded: ReadonlySet<FeatureId>;
 }
@@ -365,7 +367,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
         toRow(f, 0, forest, qualifiers, false, keptForSelection.has(id), matched.has(id)),
       );
     }
-    return { rows, totalCount, matchCount: matched.size, autoExpanded };
+    return { rows, totalCount, matchCount: matched.size, matchedIds: matched, autoExpanded };
   }
 
   // 木: 根から深さ優先で下る。**循環しても止まる**ように、通った id を覚える
@@ -399,7 +401,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
   };
   for (const rootId of forest.rootIds) walkDown(rootId, 0, false);
 
-  return { rows, totalCount, matchCount: matched.size, autoExpanded };
+  return { rows, totalCount, matchCount: matched.size, matchedIds: matched, autoExpanded };
 }
 
 /**
