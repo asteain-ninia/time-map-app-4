@@ -215,6 +215,7 @@ export function AppConfirmDialogs({
         <AnchorEditDialog
           table={anchorEdit.pendingAnchorEdit.table}
           context={anchorEdit.pendingAnchorEdit.context}
+          impactLines={anchorEdit.pendingAnchorEdit.impactLines}
           onConfirm={anchorEdit.pendingAnchorEdit.confirm}
           onCancel={anchorEdit.closeAnchorEdit}
           onModalChange={toolModalChange('anchor-edit')}
