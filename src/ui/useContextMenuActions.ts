@@ -50,7 +50,7 @@ export interface ContextMenuActionsDeps {
 export interface ContextMenuActions {
   readonly runUnshareIntent: (vertexIds: ReadonlySet<VertexId>, ownerFeatureId: FeatureId | null) => void;
   readonly armEditTool: (tool: ToolId) => void;
-  readonly armEditToolOn: (tool: ToolId, featureId: FeatureId, discardApproved?: boolean) => void;
+  readonly armEditToolOn: (tool: ToolId, featureId: FeatureId, discardApproved?: boolean, onArmed?: () => void) => void;
   readonly focusPropertyTab: () => void;
   readonly anchorExistsAt: (featureId: FeatureId, at: TimePoint) => boolean;
   readonly composeContextMenuFor: (request: ContextMenuRequest) => ContextMenuModel | NoMenu;
@@ -153,12 +153,16 @@ export function useContextMenuActions({
    * 保持している前の対象を解除するため、`reArmActiveTool` と同じくいったん外してから構え直す。
    */
   const armEditToolOn = useCallback(
-    (tool: ToolId, featureId: FeatureId, discardApproved = false): void => {
+    (tool: ToolId, featureId: FeatureId, discardApproved = false, onArmed?: () => void): void => {
       const arm = () => {
         const rearms = store.getState().activeTool === tool;
         store.getState().setActiveTool(rearms ? null : tool);
         store.getState().setActiveFeature(featureId);
-        if (rearms) queueMicrotask(() => store.getState().setActiveTool(tool));
+        const armed = (): void => {
+          if (store.getState().activeTool === tool) onArmed?.();
+        };
+        if (rearms) queueMicrotask(() => { store.getState().setActiveTool(tool); armed(); });
+        else armed();
       };
       if (discardApproved) arm();
       else store.getState().runAfterDraftSettled(arm);

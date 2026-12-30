@@ -18,7 +18,7 @@
       "id": "usa",
       "name": "アメリカ合衆国",
       "kindLabel": "連邦",
-      "from": 1859
+      "from": "1859-02-14"
     },
     {
       "kind": "area",
@@ -26,7 +26,7 @@
       "name": "オレゴン",
       "kindLabel": "州",
       "parent": "usa",
-      "from": 1859,
+      "from": "1859-02-14",
       "parts": [{ "source": "states", "where": { "iso_3166_2": "US-OR" } }]
     }
   ],
@@ -37,8 +37,8 @@
       "url": "https://en.wikipedia.org/wiki/Alaska_Purchase"
     },
     {
-      "claim": "買った後の呼び名と区分: 1867〜1884 年はアラスカ管区（Department of Alaska）、1884〜1912 年はアラスカ地区（District of Alaska）、1912 年から準州、1959 年に州",
-      "source": "Wikipedia 英語版「Territory of Alaska」: \"The territory was previously Russian America, 1784–1867; the Department of Alaska, 1867–1884\"、\"the District of Alaska, 1884–1912\"、\"was an organized incorporated territory of the United States from August 24, 1912\"、\"On January 3, 1959, Alaska became the 49th state.\"",
+      "claim": "買った後の呼び名と区分: 1867〜1884 年はアラスカ管区（Department of Alaska）、1884-05-17 からアラスカ地区（District of Alaska）、1912-08-24 から準州、1959-01-03 に州",
+      "source": "Wikipedia 英語版「Territory of Alaska」: \"The territory was previously Russian America, 1784–1867; the Department of Alaska, 1867–1884\"、\"the District of Alaska, 1884–1912\"、\"was an organized incorporated territory of the United States from August 24, 1912\"、\"On January 3, 1959, Alaska became the 49th state.\"。地区の始まりの日は Wikipedia 英語版「District of Alaska」: \"The District of Alaska was the federal government's designation for Alaska from May 17, 1884, to August 24, 1912\"",
       "url": "https://en.wikipedia.org/wiki/Territory_of_Alaska"
     },
     {
@@ -55,7 +55,7 @@
   "notes": [
     "形は今のアラスカ州（Natural Earth の州の単位）。南東部（パンハンドル）の境は 1903 年の仲裁で決まったもので、1825〜1903 年は境がはっきりしていなかった。今の形で代用している（事実として当時の形とは違う）。",
     "ロシア帝国は上位領域（集約地物）にしない。ロシア帝国の地物には当時と今の形が同じと言えるものが無い。アラスカだけを下に置くと、1867 年にアラスカを移した時点で集約地物が下位領域を全て失い、自動で消えてしまう（ロシア帝国が 1867 年に終わったように見える）。そのため、ロシア領アメリカは最上位に置き、種別ラベルに「ロシアの植民地」と書いた。",
-    "アメリカ合衆国の集約地物には下位領域が必要なので、1859 年から今と同じ境のオレゴン州を 1 つだけ置いた。開始年は 1859 年（オレゴンの州の始まり）で、合衆国そのものの始まりではない。",
+    "アメリカ合衆国の集約地物には下位領域が必要なので、1859-02-14 から今と同じ境のオレゴン州を 1 つだけ置いた。集約地物の始まりも、いちばん早い（唯一の）下位領域のオレゴンにそろえた。合衆国そのものの始まりではない。",
     "隣のカナダ側（ブリティッシュコロンビア・ユーコン）は置かない。1867 年には、ブリティッシュコロンビアはまだカナダに加わっておらず（1871 年に加入、要確認）、ユーコンの区分も無かった。",
     "ロシア領アメリカの開始年は、英国との境の取り決めができた 1825 年にした（上の Alaska boundary dispute の引用 \"which had existed since 1825 between Britain and Russia\"）。その取り決めで東の境が西経 141 度になったことは、出典の原文で確かめていない（要確認）。ロシア領アメリカ自体は 1784 年からある（上の Territory of Alaska の引用）。",
     "アラスカは経度 180 度をまたぐ（アリューシャン列島の西の島は東経）。録画では中心経度を 180 度にしてから始める。"

@@ -35,12 +35,9 @@ import type { StoreApi } from 'zustand/vanilla';
 import {
   ADD_TOOL_KIND,
   canCircleWorld,
-  draftLookupCoordinates,
-  joinedFaceShape,
   minVerticesFor,
   chosenParentOf,
   PARENT_TOP_LEVEL,
-  parentSelectableFor,
   parentSelection,
   placedVertices,
   readCircling,
@@ -87,7 +84,8 @@ import { poleReachDeg, snapReachDeg } from './snap-reach';
 import { SnapOptions } from './SnapOptions';
 import { ADD_STRINGS, snapPreviewText, type SaveNavigationKind } from './strings';
 import { addToolKindFor } from './tool-kind';
-import type { FacesContaining } from './snap-ports';
+import { pointsOf } from '../../domain/world-ring/world-ring';
+import type { AddSnapPorts, FacesContaining } from './snap-ports';
 import { ADD_PHASE, useAddTool, type AddCommittedInfo, type StartAddProcess, type StartAddProcessWithProgress } from './useAddTool';
 import { useDeferredCommit, type CommitScheduler } from '../shell/useDeferredCommit';
 import { processProgressText } from '../shell/process-progress';
@@ -245,6 +243,7 @@ export interface AddToolControllerProps<S> {
    * 渡されなければ既定を決めない（利用者が選ぶ）。
    */
   readonly facesContaining?: FacesContaining | undefined;
+  readonly parentLand?: AddSnapPorts['parentLand'] | undefined;
   /** Nearest existing-vertex proximity resolver (FR-31; U10/U24). */
   readonly resolveProximity?: AddToolControllerOptionalPorts['resolveProximity'];
   /** FR-29: その座標が内側か境界の上にある末端地物の全部（U10。可否も文言もこの 1 本から作る）。 */
@@ -394,6 +393,9 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   }, [store, addDraft]);
 
   const add = useAddTool<S>({
+    parentCandidates,
+    facesContaining,
+    parentLand: props.parentLand,
     currentTime,
     gridSpacing,
     ids,
@@ -727,8 +729,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   // change (FR-78 仮表示; the render layer subscribes to the session, not React's
   // re-render path, but the controller is the bridge that pushes the batch).
   useEffect(() => {
-    drawSink.drawAdd(buildAddPrimitives(add.session, style));
-  }, [add.session, drawSink, style]);
+    drawSink.drawAdd(buildAddPrimitives(add.session, style, add.croppedArea));
+  }, [add.session, add.croppedArea, drawSink, style]);
 
   // --- Keyboard: Escape→cancel, Ctrl+Z→undo (FR-78).
   //
@@ -1095,17 +1097,17 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
   const undo = add.undo;
   const drawing = add.phase === ADD_PHASE.Drawing;
   const inPropertyForm = add.phase === ADD_PHASE.PropertyForm;
-  const draftVertexCount = add.draft?.vertices.length ?? 0;
+  const draftVertexCount = add.croppedArea === undefined ? add.draft?.vertices.length ?? 0 : pointsOf(add.croppedArea).length;
   const session = add.session;
   // 土地の側を選べる輪郭（一周の輪郭と、北極から南極まで届く面）なら、土地になっている側を示す
   // 文言。
   const landSide = useMemo(() => {
-    if (session === null) return null;
+    if (session === null || add.croppedArea !== undefined) return null;
     const side = readCircling(session)?.ring.poleSide;
     if (side !== undefined) return ADD_STRINGS.circlingState(side);
     const span = readPoleSpan(session);
     return span === null || span === SAME_WIDTH ? null : ADD_STRINGS.poleSpanState(span.narrow);
-  }, [session]);
+  }, [session, add.croppedArea]);
   useEffect(() => {
     if (optionBar === undefined || activeKind === null) return;
     optionBar.setToolName(toolNameFor(activeKind));
@@ -1250,44 +1252,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     : saveDeferred.busy ? ADD_STRINGS.saving : null;
   const phase = add.phase;
   const sessionTool = add.session?.tool;
-  const draft = add.draft;
-
-  // **いま描いた形を丸ごと含む面のうち、いちばん内側のものを上位領域の既定にする**
-  //（増分 3 の手直し B2。GPT #4）。**入れ子として通した形が既定では「上位領域なし」で
-  // 保存され、最上位の面として重なり競合になっていた**のが直したかった害である。
-  //
-  // **候補の一覧そのものは絞らない。** 一度は「丸ごと含む面だけ」に絞ったが、それでは
-  // **離れた場所にある子を持つ上位領域**（集約地物の実領域は子の和なので、親自身の形の
-  // 外に子が居てよい ―― V8「新しい上位領域を作る」はまさにこの形）が選べなくなる。
-  // 実際、既存の探索・回帰の 5 本がその手順を踏んでいて落ちた。**含んでいることは
-  // 上位領域である条件ではない**ので、絞るのは誤りだった（GPT #3 の「保存直前に包含を
-  // 再検証する」も同じ理由で入れていない）。
-  //
-  // **「一意なら」ではなく「いちばん内側」**（2 回目の手直し）。含む面はふつう 1 つでは
-  // ない ―― 2 人目の子は「1 人目の子＋親」、修復で集約化したあとは「親 直轄領＋親」の
-  // ように必ず 2 つ以上になる。一意を求めると **最初の子のときしか既定が入らず**、
-  // 2 人目以降は黙って「上位領域なし」で保存されていた（実測）。
-  //
-  // **道具で門を閉じる**（2026-09-06、2 回目の手直し。調査 8）。ここは道具を見ずに
-  // 走っていたので、**点を陸地の上に 1 つ打つだけで「その点が落ちた面」が黙って親に
-  // なって**いた（点は座標が 1 つなので、含む面は必ず「いちばん内側の末端の面」になる）。
-  // 保存して開き直すと、その面が「末端なのに子を持つ」で修復ダイアログを出す。素性欄は
-  // 面のときしか上位領域の欄を出さないので、**利用者は選んでも見てもいない親を付けられて
-  // いた**。判定は `parentSelectableFor` 1 本に寄せる（同じ規則が 2 か所にあって片方だけ
-  // 落ちていたのが、この事故そのもの）。
-  const defaultParentId = useMemo<FeatureId | null>(() => {
-    if (sessionTool === undefined || !parentSelectableFor(sessionTool)) return null;
-    if (facesContaining === undefined || draft === null) return null;
-    // 一周の輪郭は、点がすべてある面の中にあっても、土地はその外へ広がりうる（1 点の円など）。そのため
-    // 既定値は決めない。左右の端がつながる面は、描いた範囲がそのまま土地なので、ほかの面と同じように決める
-    // （B665）。
-    if (draft.kind === ADD_TOOL_KIND.Face && draft.circlingSide !== undefined && draft.joinedHoles === undefined) return null;
-    const known = new Set<FeatureId>((parentCandidates ?? []).map((c) => c.featureId));
-    // `facesContaining` は内側から外側の順。候補一覧にある（＝その年に選べる）いちばん内側のものを
-    // 採用する。吸着した点は保存されている座標で参照する（地図を 1 周送って描いても、親の角が親の
-    // 線の上に乗る）。
-    return facesContaining(draftLookupCoordinates(draft), joinedFaceShape(draft)).find((id) => known.has(id)) ?? null;
-  }, [parentCandidates, facesContaining, draft, sessionTool]);
+  const defaultParentId = add.defaultParentId;
 
   // **点を打つ局面へ戻る前に利用者が選んでいた上位領域**（B491）。もう一度確定して欄が開いたら、
   // 既定より先にこれを入れ直す。`undefined` は持ち越しが無い（選んでいなかった・もう候補に居ない）で、

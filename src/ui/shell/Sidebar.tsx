@@ -15,7 +15,7 @@
 //
 // **仕切りは動かせる**。既定は上が 60% で、幅 1500px 以上の窓では「選んだ地物」に存続期間の行までが入る高さを
 // 先に取る（数字と理由は `shell.css` の `@media (min-width: 1500px)`）。
-// 動かした値は px で覚える（窓を変えても同じ見た目に戻る、という要求は無い）。
+// 動かした値は px で覚え、アプリを閉じても残す（アプリ側の設定ファイル。B979）。窓が低くて入らない間は CSS が縮める。
 
 import {
   useCallback,
@@ -87,6 +87,10 @@ export interface SidebarProps {
    * 追加の確定がここを呼ぶ。渡さなければ移動の要求は来ない（見出しを押して開く手段は残る）。
    */
   readonly focusStore?: SidebarFocusStore;
+  /** 前に境界を動かして決めた上段の高さ（px）。動かしていなければ null。 */
+  readonly listHeight?: number | null;
+  /** 境界を動かし終えたとき（ドラッグの終わり・キー 1 回ごと）に、上段の高さを受け取る。 */
+  readonly onListHeightChange?: (height: number) => void;
   /** 最初に印が付いている区画。既定は「選んだ地物」。 */
   readonly initialSection?: SidebarSection;
 }
@@ -101,13 +105,19 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     listContent,
     propertiesContent,
     focusStore,
+    listHeight = null,
+    onListHeightChange,
     initialSection = SIDEBAR_SECTION.Properties,
   } = props;
 
   // 「いまどちらを見ればよいか」の印。**区画の表示/非表示ではない**（両方いつも見えている）。
   const [focused, setFocused] = useState<SidebarSection>(initialSection);
   /** 仕切りで決めた上段の高さ（px）。窓が低い間は CSS がここから縮める。null なら既定の割合で決める。 */
-  const [topHeight, setTopHeight] = useState<number | null>(null);
+  const [topHeight, setTopHeight] = useState<number | null>(listHeight);
+  // 設定ファイルを読み終えたときと、書けずに元の値へ戻ったときに合わせる。
+  useEffect(() => {
+    setTopHeight(listHeight);
+  }, [listHeight]);
 
   const sectionsRef = useRef<HTMLDivElement | null>(null);
   const bodyRefs = useRef<Partial<Record<SidebarSection, HTMLDivElement | null>>>({});
@@ -138,9 +148,13 @@ export function Sidebar(props: SidebarProps): JSX.Element {
   //
   // ポインタを掴んだら `setPointerCapture` で最後まで受け取る（教訓 5.8: 押下 → 移動 →
   // 解放を全パスで保証する。窓の外へ出ても解放が届く）。
-  const dragRef = useRef<{ readonly startY: number; readonly startHeight: number } | null>(
-    null,
-  );
+  const dragRef = useRef<{
+    readonly startY: number;
+    readonly startHeight: number;
+    /** 掴む前に決めてあった高さ。境界が動かなければ、これに戻す。 */
+    readonly startTop: number | null;
+    last: number | null;
+  } | null>(null);
 
   const clampTop = useCallback((next: number): number => {
     const total = sectionsRef.current?.getBoundingClientRect().height ?? 0;
@@ -162,29 +176,36 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     (e: React.PointerEvent<HTMLDivElement>) => {
       const startHeight = currentTopHeight();
       if (startHeight <= 0) return;
-      dragRef.current = { startY: e.clientY, startHeight };
+      dragRef.current = { startY: e.clientY, startHeight, startTop: topHeight, last: null };
       e.currentTarget.setPointerCapture(e.pointerId);
       e.preventDefault();
     },
-    [currentTopHeight],
+    [currentTopHeight, topHeight],
   );
 
   const onSplitterPointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       const drag = dragRef.current;
       if (drag === null) return;
-      setTopHeight(clampTop(drag.startHeight + (e.clientY - drag.startY)));
+      // 低いウィンドウでは決めた高さより縮めて表示している。元の位置のままか、下げようとして上限で止まったときは、
+      // 縮んだ高さを決めた高さとして覚えない。上げようとして下限で止まったときは、いちばん低い高さに決めたとみなす。
+      const moved = e.clientY - drag.startY;
+      const height = Math.round(clampTop(drag.startHeight + moved));
+      drag.last = moved >= 0 && height === Math.round(drag.startHeight) ? null : height;
+      setTopHeight(drag.last ?? drag.startTop);
     },
     [clampTop],
   );
 
   const onSplitterPointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (dragRef.current === null) return;
+    const drag = dragRef.current;
+    if (drag === null) return;
     dragRef.current = null;
+    if (drag.last !== null) onListHeightChange?.(drag.last);
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-  }, []);
+  }, [onListHeightChange]);
 
   // --- 仕切りの鍵盤操作と ARIA の現在値 ---------------------------------------
   //
@@ -230,9 +251,14 @@ export function Sidebar(props: SidebarProps): JSX.Element {
       if (next === null) return;
       e.preventDefault();
       e.stopPropagation();
-      setTopHeight(clampTop(next));
+      const height = Math.round(clampTop(next));
+      // ドラッグと同じ。下げようとして境界が動かなければ、決めた高さを残す。
+      const current = currentTopHeight();
+      if (next > current && height === Math.round(current)) return;
+      setTopHeight(height);
+      onListHeightChange?.(height);
     },
-    [clampTop, currentTopHeight],
+    [clampTop, currentTopHeight, onListHeightChange],
   );
 
   const content: Record<SidebarSection, ReactNode> = {

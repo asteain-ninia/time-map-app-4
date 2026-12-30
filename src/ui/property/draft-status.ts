@@ -43,6 +43,8 @@ export type DraftChangeGuard = (
   options?: {
     /** 真なら `proceed` を先に走らせ、真を返したときだけ入力を捨てる（断られたら入力を残す）。 */
     readonly keepDraftIfRefused?: boolean;
+    /** 範囲を補正する前の確認を取りやめるときは、場所を動かさず入力を続ける。 */
+    readonly keepInPlace?: boolean;
     /** 答えの時点の照合。偽なら入力を残し、`proceed` も走らせない。 */
     readonly validateBeforeDiscard?: () => boolean;
     /**

@@ -13,10 +13,10 @@
 //   準備（録画の外）: 始まりのファイルを作って一時の置き場で開き、1888 年を表示し、地図をアメリカ合衆国
 //         （ダコタ準州とまわりの 3 州）に寄せ、鍵を開け、一覧を縮める。
 //   録画: ［深さ ▾］で深さを 1 にして 4 つの州を分けて見せる → 地図でダコタ準州を選び 1888 年の値を見せる
-//         → ［次へ ▶］で 1889 年 → ［✂ 分割］→ ダコタ準州 → モンタナの中とミネソタの中の 2 点 →
+//         → 年の欄と［月日 ▾］で 1889 年 11 月 2 日へ → ［✂ 分割］→ ダコタ準州 → モンタナの中とミネソタの中の 2 点 →
 //         ［分断線を確定］→ 板で南の片が引き継ぐのを見せて［引き継ぎ先を確定］→ 新しい北の片に
 //         名前「ノースダコタ」・種別「州」で［保存］→ ［✦ 選択］で南の片 → 名前「サウスダコタ」・種別「州」
-//         →［1889年の錨を上書き保存］→ 1888 年と 1889 年を行き来 → ファイル → 名前を付けて保存。
+//         →［1889年11月2日の錨を上書き保存］→ 1888 年と 1889 年の 11 月 2 日を行き来 → ファイル → 名前を付けて保存。
 //   検査（録画の後）: 保存したファイルを読み直し、筋書きの「保存したファイルで確かめること」の 8 つ
 //         （食い違い 0・形の検査 0、地物 6 つ、元の地物の錨と値、ノースダコタ、合衆国の下位領域、
 //         切り口の頂点の共有と三つ角からの距離、北の片の面積の比、1888 年が始まりのファイルと同じ）。
@@ -29,7 +29,7 @@ import { createGeoParams } from '../../src/domain/geo/geo-params';
 import { ringAreaKm2 } from '../../src/domain/geo/geodesy';
 import type { DomainProject } from '../../src/domain/persistence/index';
 import { asFeatureId } from '../../src/domain/ids';
-import { timePointYear } from '../../src/domain/time/time-point';
+import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { KNIFE_STRINGS } from '../../src/ui/knife/strings';
 import { verticesAt } from '../../src/ui/live-lookup';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
@@ -37,16 +37,17 @@ import { DISPLAY_CONTROL_STRINGS } from '../../src/ui/shell/strings';
 import { pickTool, propertyField, typeIntoProperty } from './edit-steps';
 import { recordScenario } from './recorder';
 import {
-  childIdsAtYear,
+  childIdsAtTime,
   expectSampleFileClean,
-  featureAtYear,
-  featuresAtYear,
+  featureAtTime,
+  featuresAtTime,
   openSample,
   publishSampleFiles,
   readSavedSample,
   setListHeight,
 } from './sample';
-import { saveAsFromMenu, stepYear, yearText } from './steps';
+import { jumpDay, saveAsFromMenu, stepYear } from './steps';
+import { toTimePoint, whenText, type When } from './when';
 
 const SAMPLE_ID = '03-dakota';
 /** 保存の名前。ダウンロードの「保存した後のファイル」（`manual/out/03-dakota-after.gimoza`）と同じ名前にした。 */
@@ -64,7 +65,12 @@ const NORTH_NAME = 'ノースダコタ';
 const SOUTH_NAME = 'サウスダコタ';
 const STATE_KIND = '州';
 const BEFORE = 1888;
-const SPLIT = 1889;
+/** 2 つの州が同時にできた日。 */
+const SPLIT = timePointYearMonthDay(1889, 11, 2);
+/** 分割の前日。ダコタ準州が 1 つの面のまま残っていることを確かめる。 */
+const DAY_BEFORE_SPLIT = timePointYearMonthDay(1889, 11, 1);
+/** 1 年戻したときの歴上点（同じ月日）。 */
+const BACK = timePointYearMonthDay(BEFORE, 11, 2);
 /** 地図で押す点（南側＝現在のサウスダコタの中央付近と、北側＝現在のノースダコタの中央付近）。 */
 const IN_SOUTH = { lon: -100.3, lat: 44.5 } as const;
 const IN_NORTH = { lon: -100.5, lat: 47.4 } as const;
@@ -92,11 +98,11 @@ function ringsOf(feature: Feature): string[][] {
 }
 
 /** その年の頂点の座標を引く。 */
-function coordinatesAt(project: DomainProject, year: number): (id: string) => { lon: number; lat: number } {
-  const byId = verticesAt(project, timePointYear(year)).byId;
+function coordinatesAt(project: DomainProject, at: When): (id: string) => { lon: number; lat: number } {
+  const byId = verticesAt(project, toTimePoint(at)).byId;
   return (id) => {
     const vertex = [...byId.values()].find((v) => String(v.id) === id);
-    if (vertex === undefined) throw new Error(`${yearText(year)}に頂点 ${id} が無い`);
+    if (vertex === undefined) throw new Error(`${whenText(at)}に頂点 ${id} が無い`);
     return vertex.coordinate;
   };
 }
@@ -169,8 +175,8 @@ recordScenario(SAMPLE_ID, {
     await expect(parentValue).toHaveText(USA_NAME);
     await ctx.pause(1500);
 
-    // 2. 1889 年: ［✂ 分割］でダコタ準州を南北に分ける。
-    await stepYear(ctx, 1, SPLIT, { label: '1889 年へ' });
+    // 2. 1889 年 11 月 2 日: ［✂ 分割］でダコタ準州を南北に分ける。
+    await jumpDay(ctx, SPLIT, { label: '1889 年 11 月 2 日へ' });
     await ctx.pause(1000);
     // 地図で選んだダコタ準州が、そのまま分割の対象になる。
     await pickTool(ctx, 'edit.knife', { label: '分割の道具' });
@@ -222,9 +228,9 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(1000);
     await ctx.type(nameField, SOUTH_NAME, { label: '南の片の名前' });
     await typeIntoProperty(ctx, 'kindLabel', STATE_KIND, { label: '南の片の種別' });
-    await expect(saveButton).toHaveText(EDIT_PLAN_STRINGS.saveLabelOverwrite(yearText(SPLIT)));
+    await expect(saveButton).toHaveText(EDIT_PLAN_STRINGS.saveLabelOverwrite(whenText(SPLIT)));
     await ctx.pause(600);
-    await ctx.click(saveButton, { label: '1889 年の錨を上書き保存' });
+    await ctx.click(saveButton, { label: '1889 年 11 月 2 日の錨を上書き保存' });
     await expect(page.getByTestId('save-no-change-note')).toBeVisible();
     await ctx.pause(1200);
     // 北の片も地図で押して、名前と種別を見せる（Esc で選びを外してから押す）。
@@ -240,9 +246,9 @@ recordScenario(SAMPLE_ID, {
     await expect(active).toHaveText('');
     await ctx.pause(800);
 
-    // 4. 1888 年と 1889 年を行き来して見比べる（1888 年はダコタ準州が 1 つの面のまま）。
+    // 4. 1 年ずつ動かして、1888 年と 1889 年の 11 月 2 日を行き来して見比べる（1888 年はダコタ準州が 1 つの面のまま）。
     for (let i = 0; i < 2; i += 1) {
-      await stepYear(ctx, -1, BEFORE, { label: '1888 年へ戻る' });
+      await stepYear(ctx, -1, BACK, { label: '1888 年へ戻る' });
       await expect(row(DAKOTA)).toHaveText(DAKOTA_NAME);
       await ctx.pause(1800);
       await stepYear(ctx, 1, SPLIT, { label: '1889 年へ進む' });
@@ -256,7 +262,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(SPLIT));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(SPLIT));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // 1. データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査。生成器の形の検査も 0 件）。
     expectSampleFileClean(report);
@@ -267,35 +273,48 @@ recordScenario(SAMPLE_ID, {
     const newIds = ids.filter((id) => !originals.includes(id));
     expect(newIds, '新しい地物は 1 つ').toHaveLength(1);
     const north = newIds[0]!;
-    // 3. 元の地物（dakota）の錨は 1882 年と 1889 年。1882 年はダコタ準州、1889 年はサウスダコタ（州）。
+    // 3. 元の地物（dakota）の錨は 1882 年と 1889 年 11 月 2 日。1882 年はダコタ準州、1889 年はサウスダコタ（州）。
     const dakotaSeries = saved.histories.find((h) => h.featureId === DAKOTA)?.series;
-    expect(dakotaSeries?.entries.map((e) => e.start.year), 'ダコタの錨の開始の年').toEqual([1882, SPLIT]);
+    expect(dakotaSeries?.entries.map((e) => e.start), 'ダコタの錨の始まり').toEqual([toTimePoint(1882), SPLIT]);
     const values = (f: Feature) => ({
       name: f.attributes.name,
       kind: f.kindLabel,
       parent: f.parentId === undefined ? undefined : String(f.parentId),
     });
-    expect(values(featureAtYear(saved, 1882, DAKOTA))).toEqual({ name: DAKOTA_NAME, kind: TERRITORY_KIND, parent: USA });
-    expect(values(featureAtYear(saved, SPLIT, DAKOTA))).toEqual({ name: SOUTH_NAME, kind: STATE_KIND, parent: USA });
-    // 4. ノースダコタは 1889 年から、種別「州」、上位領域はアメリカ合衆国。
+    expect(values(featureAtTime(saved, 1882, DAKOTA))).toEqual({ name: DAKOTA_NAME, kind: TERRITORY_KIND, parent: USA });
+    expect(values(featureAtTime(saved, SPLIT, DAKOTA))).toEqual({ name: SOUTH_NAME, kind: STATE_KIND, parent: USA });
+    // 4. ノースダコタは 1889 年 11 月 2 日から、種別「州」、上位領域はアメリカ合衆国。
     const northSeries = saved.histories.find((h) => String(h.featureId) === north)?.series;
-    expect(northSeries?.entries.map((e) => e.start.year), 'ノースダコタの錨の開始の年').toEqual([SPLIT]);
-    expect(featuresAtYear(saved, BEFORE).map((f) => String(f.id))).not.toContain(north);
-    expect(values(featureAtYear(saved, SPLIT, north))).toEqual({ name: NORTH_NAME, kind: STATE_KIND, parent: USA });
+    expect(northSeries?.entries.map((e) => e.start), 'ノースダコタの錨の始まり').toEqual([SPLIT]);
+    // 分割の前の日は、ノースダコタが無く、ダコタ準州が元の名前・種別・上位領域で 1 つの面のまま残る。
+    // 準州が消えていても通らないよう、存在と形の両方を見る（形は始まりのファイルと比べる）。
+    expect(featuresAtTime(saved, DAY_BEFORE_SPLIT).map((f) => String(f.id))).not.toContain(north);
+    expect(values(featureAtTime(saved, DAY_BEFORE_SPLIT, DAKOTA))).toEqual({
+      name: DAKOTA_NAME,
+      kind: TERRITORY_KIND,
+      parent: USA,
+    });
+    expect(ringsOf(featureAtTime(saved, DAY_BEFORE_SPLIT, DAKOTA))).toHaveLength(1);
+    expect(
+      historicalShapeProblems(pristine, saved, DAY_BEFORE_SPLIT),
+      `${whenText(DAY_BEFORE_SPLIT)}の姿が始まりのファイルと同じ（共有境の細分のみ許す）`,
+    ).toEqual([]);
+    expect(featuresAtTime(saved, BEFORE).map((f) => String(f.id))).not.toContain(north);
+    expect(values(featureAtTime(saved, SPLIT, north))).toEqual({ name: NORTH_NAME, kind: STATE_KIND, parent: USA });
     // 5. 1889 年の合衆国の下位領域に、ノースダコタとサウスダコタがある。
-    expect(childIdsAtYear(saved, SPLIT, USA)).toEqual([DAKOTA, MINNESOTA, MONTANA, WYOMING, north].sort());
+    expect(childIdsAtTime(saved, SPLIT, USA)).toEqual([DAKOTA, MINNESOTA, MONTANA, WYOMING, north].sort());
     // 6. 南北の境: 南北の片は切り口の頂点を共有し、西の端はモンタナ、東の端はミネソタの輪にも入っている。
     const at = coordinatesAt(saved, SPLIT);
-    const northRings = ringsOf(featureAtYear(saved, SPLIT, north));
-    const southRings = ringsOf(featureAtYear(saved, SPLIT, DAKOTA));
+    const northRings = ringsOf(featureAtTime(saved, SPLIT, north));
+    const southRings = ringsOf(featureAtTime(saved, SPLIT, DAKOTA));
     const southIds = new Set(southRings.flat());
     const shared = [...new Set(northRings.flat())].filter((id) => southIds.has(id));
     expect(shared.length, '南北の片が共有する頂点').toBeGreaterThanOrEqual(2);
     const byLon = [...shared].sort((a, b) => at(a).lon - at(b).lon);
     const westEnd = byLon[0]!;
     const eastEnd = byLon[byLon.length - 1]!;
-    expect(ringsOf(featureAtYear(saved, SPLIT, MONTANA)).flat(), '切り口の西の端がモンタナの輪にある').toContain(westEnd);
-    expect(ringsOf(featureAtYear(saved, SPLIT, MINNESOTA)).flat(), '切り口の東の端がミネソタの輪にある').toContain(eastEnd);
+    expect(ringsOf(featureAtTime(saved, SPLIT, MONTANA)).flat(), '切り口の西の端がモンタナの輪にある').toContain(westEnd);
+    expect(ringsOf(featureAtTime(saved, SPLIT, MINNESOTA)).flat(), '切り口の東の端がミネソタの輪にある').toContain(eastEnd);
     const distance = (p: { lon: number; lat: number }, q: { lon: number; lat: number }) =>
       Math.hypot(p.lon - q.lon, p.lat - q.lat);
     expect(distance(at(westEnd), TRIPLE_WEST), '西の端と三つ角の距離（度）').toBeLessThan(TRIPLE_TOLERANCE_DEG);
@@ -306,9 +325,9 @@ recordScenario(SAMPLE_ID, {
       [MONTANA, westEnd],
       [MINNESOTA, eastEnd],
     ] as const) {
-      const after = ringsOf(featureAtYear(saved, SPLIT, id)).map((r) => r.filter((v) => v !== end));
+      const after = ringsOf(featureAtTime(saved, SPLIT, id)).map((r) => r.filter((v) => v !== end));
       expect(ringDigest(after, at), `${id} の形は切り口の端のほか 1888 年と同じ`).toBe(
-        ringDigest(ringsOf(featureAtYear(pristine, BEFORE, id)), before),
+        ringDigest(ringsOf(featureAtTime(pristine, BEFORE, id)), before),
       );
     }
     // 7. 北の片の面積は、南北の和のおよそ 49%。
@@ -318,8 +337,8 @@ recordScenario(SAMPLE_ID, {
       NORTH_AREA_TOLERANCE,
     );
     // 8. 1888 年の姿は変わっていない（共有境に追加された細分点だけを許す）。
-    expect(historicalShapeProblems(pristine, saved, BEFORE), `${yearText(BEFORE)}の姿が始まりのファイルと同じ（共有境の細分のみ許す）`).toEqual([]);
-    expect(ringsOf(featureAtYear(saved, BEFORE, DAKOTA))).toHaveLength(1);
+    expect(historicalShapeProblems(pristine, saved, BEFORE), `${whenText(BEFORE)}の姿が始まりのファイルと同じ（共有境の細分のみ許す）`).toEqual([]);
+    expect(ringsOf(featureAtTime(saved, BEFORE, DAKOTA))).toHaveLength(1);
   },
   // 通った回だけ、前後のファイルを manual/out/03-dakota.gimoza と 03-dakota-after.gimoza に写す。
   publish: (files) => {

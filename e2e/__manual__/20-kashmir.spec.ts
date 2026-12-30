@@ -18,7 +18,7 @@
 //   準備（録画の外）: 始まりのファイルを作って開き、1963 年を表示し、地図を 6 片に寄せる。鍵は閉じたまま。
 //   録画: ［深さ ▾］で深さを 1 → 地図でアーザード・カシミールを選び、種別・上位領域・作業メモ → シアチェン氷河の
 //         上位領域が最上位 → ［表示 ▾］で種別ごとに強調 → 鍵を開け、停戦線へ寄り、［◇ 頂点］で境の頂点を動かして
-//         元に戻す → 1972 年へ → 境を挟む 3 つの面の作業メモに改称を書き足して保存 → 1984 年へ → シアチェン氷河の
+//         元に戻す → 1972 年へ → 境を挟む 3 つの面の作業メモに協定の内容を書き足して保存 → 1984 年へ → シアチェン氷河の
 //         作業メモに書き足して保存 → 1963 年と 1984 年で作業メモを見比べる → ファイル → 名前を付けて保存。
 //   検査（録画の後）: 保存したファイルを読み直し、筋書きの「保存したファイルで確かめること」を確かめる。
 //
@@ -26,6 +26,7 @@
 
 import { expect, type Page } from '@playwright/test';
 
+import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { asFeatureId } from '../../src/domain/ids';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
@@ -47,7 +48,8 @@ import { recordScenario } from './recorder';
 import {
   anchorSpans,
   expectSampleFileClean,
-  featureAtYear,
+  featureAtTime,
+  featuresAtTime,
   frameMapAt,
   openSample,
   publishSampleFiles,
@@ -55,11 +57,12 @@ import {
   readSavedSample,
   sampleStartIn,
   setListHeight,
-  topLevelIdsAtYear,
+  topLevelIdsAtTime,
   vertexDigest,
-  yearDigest,
+  timeDigest,
 } from './sample';
-import { jumpYear, moveMapTo, saveAsFromMenu, unlockEditing, yearText } from './steps';
+import { jumpDay, moveMapTo, saveAsFromMenu, unlockEditing } from './steps';
+import { whenText } from './when';
 
 const SAMPLE_ID = '20-kashmir';
 const SAVED_FILE = '20-kashmir-after.gimoza';
@@ -80,13 +83,15 @@ const ALONG_THE_LINE = [
   { id: GILGIT_BALTISTAN, parent: 'pakistan', name: 'ギルギット・バルティスタン' },
 ] as const;
 const ALL_IDS = ['india', 'pakistan', 'china', 'jammu-kashmir', 'azad-kashmir', 'gilgit-baltistan', 'aksai-chin', 'shaksgam', 'siachen'] as const;
-const Y1963 = 1963;
-const Y1972 = 1972;
-const Y1984 = 1984;
+const START = timePointYearMonthDay(1963, 3, 2);
+const SIMLA = timePointYearMonthDay(1972, 7, 2);
+/** 年だけを受ける形の補助関数で、開始日の素材と同じ形が存在する年を使う。 */
+const SHAPE_YEAR = 1964;
+const SIACHEN_CHANGE = timePointYearMonthDay(1984, 4, 13);
 /** 作業メモの末尾に書き足す文（`scenario.md`）。 */
-const RENAME_MEMO_ADDITION = '1972-07-02 のシムラ協定で、停戦線は実効支配線に改称された。';
+const RENAME_MEMO_ADDITION = '1972-07-02 に署名されたシムラ協定で、実効支配線を尊重することを取り決めた。';
 const SIACHEN_MEMO_ADDITION =
-  '1984 年 4 月から、インド軍が氷河とサルトロ山脈の峠と高みを、パキスタン軍がサルトロ山脈のすぐ西の谷を押さえる。境は引かれていない。';
+  '1984-04-13 の出来事を節目として、1984 年 4 月からシアチェン氷河では両国の実効支配が対峙する。境は確定していない。';
 /** 地図を寄せる真ん中（6 片が入る。東経 72〜81 度・北緯 32〜37.5 度の真ん中）。 */
 const VIEW_CENTER = { lon: 76.5, lat: 34.8 } as const;
 const VIEW_SPAN = { lon: 10, lat: 6.5 } as const;
@@ -118,14 +123,15 @@ async function expectOnMap(page: Page, at: WorldPos, what: string): Promise<void
 recordScenario(SAMPLE_ID, {
   savedFileName: SAVED_FILE,
   prepare: async (page, files) => {
-    await openSample(page, files, { sampleId: SAMPLE_ID, year: Y1963 });
+    await openSample(page, files, { sampleId: SAMPLE_ID, year: START });
     const box = (await page.getByTestId('map-input-layer').boundingBox())!;
     await frameMapAt(page, VIEW_CENTER, Math.min(box.width / VIEW_SPAN.lon, box.height / VIEW_SPAN.lat));
     // 一覧は、鍵を開けた後に 3 つの面とシアチェン氷河の行を選ぶ。「選んだ地物」の欄も要るので、半分ずつにする。
     await setListHeight(page, 230);
     const pristine = readProjectFile(sampleStartIn(files, SAMPLE_ID).pristinePath);
-    picks.azad = deepInsidePoint(pristine, Y1963, AZAD_KASHMIR);
-    picks.siachen = deepInsidePoint(pristine, Y1963, SIACHEN);
+    expect(vertexDigest(pristine, START)).toBe(vertexDigest(pristine, SHAPE_YEAR));
+    picks.azad = deepInsidePoint(pristine, SHAPE_YEAR, AZAD_KASHMIR);
+    picks.siachen = deepInsidePoint(pristine, SHAPE_YEAR, SIACHEN);
     for (const name of ['azad', 'siachen'] as const) await expectOnMap(page, pickOf(name), name);
   },
   act: async (ctx) => {
@@ -139,7 +145,7 @@ recordScenario(SAMPLE_ID, {
     const save = page.getByTestId('save-button');
 
     // 1. 1963 年の姿。深さ 0 では国ごとに 1 つの灰色の面に見えるので、［深さ ▾］で深さを 1 にして 6 片を分けて見せる。
-    ctx.mark(`${yearText(Y1963)}の姿`);
+    ctx.mark(`${whenText(START)}の姿`);
     await ctx.pause(1500);
     await raiseDepthToOne(ctx);
     await ctx.pause(1500);
@@ -202,8 +208,8 @@ recordScenario(SAMPLE_ID, {
     await ctx.press('Escape');
     await expect(active).toHaveText('');
 
-    // 6. 1972 年: 停戦線を境に持つ 3 つの面の作業メモに、改称を書き足して保存する。一覧で選ぶと地図が面に寄る。
-    await jumpYear(ctx, Y1972, { label: `${yearText(Y1972)}へ` });
+    // 6. 1972 年: 停戦線を境に持つ 3 つの面の作業メモに、協定の内容を書き足して保存する。一覧で選ぶと地図が面に寄る。
+    await jumpDay(ctx, SIMLA, { label: `${whenText(SIMLA)}へ` });
     await ctx.pause(1000);
     for (const { id, parent, name } of ALONG_THE_LINE) {
       await expandInLedger(ctx, parent);
@@ -213,8 +219,8 @@ recordScenario(SAMPLE_ID, {
       await ctx.pause(600);
       await appendToMemo(ctx, RENAME_MEMO_ADDITION, { label: `${name}の作業メモに書き足す`, delayMs: 30 });
       await ctx.pause(600);
-      await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y1972)));
-      await ctx.click(save, { label: '1972 年に錨を作成して保存' });
+      await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(SIMLA)));
+      await ctx.click(save, { label: '1972年7月2日に錨を作成して保存' });
       await expect(save).toBeDisabled();
       await ctx.pause(1000);
       await ctx.press('Escape');
@@ -223,16 +229,16 @@ recordScenario(SAMPLE_ID, {
     }
 
     // 7. 1984 年: 一覧でシアチェン氷河を選び、作業メモに書き足して、錨を作って保存する（上位領域は変えない）。
-    await jumpYear(ctx, Y1984, { label: `${yearText(Y1984)}へ` });
+    await jumpDay(ctx, SIACHEN_CHANGE, { label: `${whenText(SIACHEN_CHANGE)}へ` });
     await ctx.pause(1000);
     await revealInLedger(ctx, SIACHEN);
-    await ctx.click(row(SIACHEN), { label: '一覧でシアチェン氷河を選ぶ（1984 年）' });
+    await ctx.click(row(SIACHEN), { label: '一覧でシアチェン氷河を選ぶ（1984年4月13日）' });
     await expect(active).toHaveText(SIACHEN);
     await ctx.pause(800);
-    await appendToMemo(ctx, SIACHEN_MEMO_ADDITION, { label: '作業メモに書き足す（1984 年）', delayMs: 35 });
+    await appendToMemo(ctx, SIACHEN_MEMO_ADDITION, { label: '作業メモに書き足す（1984年4月13日）', delayMs: 35 });
     await ctx.pause(800);
-    await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(yearText(Y1984)));
-    await ctx.click(save, { label: '1984 年に錨を作成して保存' });
+    await expect(save).toHaveText(EDIT_PLAN_STRINGS.saveLabelNewAnchor(whenText(SIACHEN_CHANGE)));
+    await ctx.click(save, { label: '1984年4月13日に錨を作成して保存' });
     await expect(save).toBeDisabled();
     await ctx.pause(1200);
     await ctx.scrollUntilVisible(page.getByTestId('parent-row'), panelBody, { label: '上位領域は最上位のまま' });
@@ -243,16 +249,16 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(600);
 
     // 8. 1963 年と 1984 年で、アーザード・カシミールの作業メモを見比べる（選んだまま年を動かす）。
-    await jumpYear(ctx, Y1963, { label: `${yearText(Y1963)}へ戻る` });
+    await jumpDay(ctx, START, { label: `${whenText(START)}へ戻る` });
     await ctx.pause(800);
     await revealInLedger(ctx, AZAD_KASHMIR);
-    await ctx.click(row(AZAD_KASHMIR), { label: '一覧でアーザード・カシミールを選ぶ（1963 年）' });
+    await ctx.click(row(AZAD_KASHMIR), { label: '一覧でアーザード・カシミールを選ぶ（1963年3月2日）' });
     await expect(active).toHaveText(AZAD_KASHMIR);
     await showMemo(ctx);
     const memo = page.getByTestId('detail-doc-textarea');
     await expect(memo).not.toHaveValue(new RegExp(RENAME_MEMO_ADDITION));
     await ctx.pause(2500);
-    await jumpYear(ctx, Y1984, { label: `${yearText(Y1984)}へ進む` });
+    await jumpDay(ctx, SIACHEN_CHANGE, { label: `${whenText(SIACHEN_CHANGE)}へ進む` });
     await expect(active).toHaveText(AZAD_KASHMIR);
     await showMemo(ctx);
     await expect(memo).toHaveValue(new RegExp(RENAME_MEMO_ADDITION));
@@ -266,40 +272,45 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(2500);
   },
   verify: async (page, files) => {
-    await expect(page.getByTestId('timeline-current')).toHaveText(yearText(Y1984));
+    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(SIACHEN_CHANGE));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // 1. データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査。形の検査も 0 件）。
     expectSampleFileClean(report);
+    // モデルの収録開始前日は未収録、開始日に9地物。
+    expect(featuresAtTime(saved, timePointYearMonthDay(1963, 3, 1))).toHaveLength(0);
+    expect(featuresAtTime(saved, START).map((f) => String(f.id)).sort()).toEqual([...ALL_IDS].sort());
     // 2. 地物は 9 つのまま。
     expect(saved.histories.map((h) => String(h.featureId)).sort()).toEqual([...ALL_IDS].sort());
     // 3. 停戦線を境に持つ 3 つの面の錨は 1963 年と 1972 年。1972 年の作業メモは元の文＋書き足した文。
     for (const { id } of ALONG_THE_LINE) {
-      expect(anchorSpans(saved, id).map(([start]) => start), `${id} の錨の開始の年`).toEqual([Y1963, Y1972]);
-      const original = featureAtYear(pristine, Y1963, id).detailDocument ?? '';
-      expect(featureAtYear(saved, Y1963, id).detailDocument).toBe(original);
-      expect(featureAtYear(saved, Y1972, id).detailDocument, `${id} の作業メモは元の文＋書き足した文`).toBe(original + RENAME_MEMO_ADDITION);
+      expect(anchorSpans(saved, id).map(([start]) => start), `${id} の錨の開始の年`).toEqual([whenText(START), whenText(SIMLA)]);
+      const original = featureAtTime(pristine, START, id).detailDocument ?? '';
+      expect(featureAtTime(saved, START, id).detailDocument).toBe(original);
+      expect(featureAtTime(saved, timePointYearMonthDay(1972, 7, 1), id).detailDocument).toBe(original);
+      expect(featureAtTime(saved, SIMLA, id).detailDocument, `${id} の作業メモは元の文＋書き足した文`).toBe(original + RENAME_MEMO_ADDITION);
     }
     // 録画で動かした頂点は元の所にあり、両側の面が同じ頂点を引く。
-    for (const year of [Y1963, Y1984]) {
+    for (const year of [SHAPE_YEAR, 1985]) {
       const vertex = vertexIdNear(saved, year, LINE_VERTEX);
       for (const id of [JAMMU_KASHMIR, AZAD_KASHMIR]) expect(featureVertexIds(saved, year, id), `${id} の境の頂点`).toContain(vertex);
     }
     // 4. シアチェン氷河の錨は 1963 年と 1984 年で、どちらも最上位。1984 年の作業メモは元の文＋書き足した文。
-    expect(anchorSpans(saved, SIACHEN).map(([start]) => start), 'シアチェン氷河の錨の開始の年').toEqual([Y1963, Y1984]);
-    for (const year of [Y1963, Y1984]) expect(topLevelIdsAtYear(saved, year), `${String(year)} 年に最上位`).toContain(SIACHEN);
-    const siachenOriginal = featureAtYear(pristine, Y1963, SIACHEN);
-    expect(featureAtYear(saved, Y1963, SIACHEN).detailDocument).toBe(siachenOriginal.detailDocument);
-    expect(featureAtYear(saved, Y1984, SIACHEN).detailDocument, 'シアチェン氷河の作業メモは元の文＋書き足した文').toBe(
+    expect(anchorSpans(saved, SIACHEN).map(([start]) => start), 'シアチェン氷河の錨の開始の年').toEqual([whenText(START), whenText(SIACHEN_CHANGE)]);
+    for (const year of [START, SIACHEN_CHANGE]) expect(topLevelIdsAtTime(saved, year), `${whenText(year)}に最上位`).toContain(SIACHEN);
+    const siachenOriginal = featureAtTime(pristine, START, SIACHEN);
+    expect(featureAtTime(saved, START, SIACHEN).detailDocument).toBe(siachenOriginal.detailDocument);
+    expect(featureAtTime(saved, timePointYearMonthDay(1984, 4, 12), SIACHEN).detailDocument).toBe(siachenOriginal.detailDocument);
+    expect(featureAtTime(saved, SIACHEN_CHANGE, SIACHEN).detailDocument, 'シアチェン氷河の作業メモは元の文＋書き足した文').toBe(
       `${siachenOriginal.detailDocument ?? ''}${SIACHEN_MEMO_ADDITION}`,
     );
     // 5. ほかの地物の錨は 1963 年の 1 本のまま。
     for (const id of ALL_IDS.filter((x) => x !== SIACHEN && !ALONG_THE_LINE.some((a) => a.id === x))) {
-      expect(anchorSpans(saved, id).map(([start]) => start), `${id} の錨`).toEqual([Y1963]);
+      expect(anchorSpans(saved, id).map(([start]) => start), `${id} の錨`).toEqual([whenText(START)]);
     }
     // 1963 年の姿は始まりのファイルと同じ。1972 年・1984 年の頂点も同じ（形は変えていない）。
-    expect(yearDigest(saved, Y1963), `${yearText(Y1963)}の姿が始まりのファイルと同じ`).toBe(yearDigest(pristine, Y1963));
-    for (const year of [Y1972, Y1984]) {
-      expect(vertexDigest(saved, year), `${yearText(year)}の頂点が始まりのファイルと同じ`).toBe(vertexDigest(pristine, year));
+    expect(timeDigest(saved, START), `${whenText(START)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, START));
+    for (const year of [SIMLA, SIACHEN_CHANGE]) {
+      expect(vertexDigest(saved, year), `${whenText(year)}の頂点が始まりのファイルと同じ`).toBe(vertexDigest(pristine, year));
     }
     // 6. 種別ごとの見え方（強調）はファイルに入らない（FR-113）。入れる欄が無いので、地物の値だけを見た。
   },

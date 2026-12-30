@@ -141,6 +141,11 @@ export interface AppSettings {
    * 変えない。閲覧のみの間も切り替えられる。
    */
   readonly fitNamesToArea: boolean;
+  /**
+   * 右サイドバーの境界を動かして決めた「地物一覧」の高さ（px）。動かしていなければ null。設定の画面には出さず、
+   * 境界を動かしたときに変わる。
+   */
+  readonly sidebarListHeight: number | null;
 }
 
 // --- Keys + per-key classification (single source of truth) -----------------
@@ -196,6 +201,7 @@ export const APP_SETTING_KEYS = [
   'showFirstRunGuide',
   'undoStackSize',
   'fitNamesToArea',
+  'sidebarListHeight',
 ] as const satisfies readonly AppSettingKey[];
 
 const PROJECT_KEY_SET: ReadonlySet<string> = new Set(PROJECT_SETTING_KEYS);
@@ -228,6 +234,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   // FR-74: the undo history retains 100 units by default (== DEFAULT_HISTORY_LIMIT).
   undoStackSize: DEFAULT_APP_PREFS.undoStackSize,
   fitNamesToArea: DEFAULT_APP_PREFS.fitNamesToArea,
+  sidebarListHeight: DEFAULT_APP_PREFS.sidebarListHeight,
 };
 
 // Inclusive FPS bounds (FR-110: 1〜60 FPS). Single-sourced in the domain

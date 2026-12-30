@@ -15,9 +15,6 @@ import {
   type YmdDraft,
 } from './ymd-draft';
 
-/** 打ちかけを作り直した直後（どの欄もまだ触っていない）。 */
-const UNTOUCHED = { year: false, ymd: false } as const;
-
 export interface RailYearDraftOptions {
   /** 年月日の欄の初期値（現在時刻）。打ちかけがある間は上書きしない。 */
   readonly currentTime: TimePoint;
@@ -64,18 +61,13 @@ export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
 
   // 入力途中の値がないときだけ、現在の年に追従する。`key` で入力欄を作り直すと、再生などで時刻が動くたびに、
   // 入力途中の数字が消える（設計書 §D.7）。
-  const [draft, setDraft] = useState<YmdDraft>(() => draftFromTimePoint(currentTime));
+  // 月日を明示的に編集したかと入力値を一緒に持つ。年だけを編集した操作では月日を未指定にする。
+  const [{ draft }, setEditing] = useState(() => ({
+    draft: draftFromTimePoint(currentTime), ymdTouched: false,
+  }));
   const [dirty, setDirty] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [jumps, setJumps] = useState(0);
-  /**
-   * この入力で、どの欄を編集したか。年だけを編集したなら年の粒度で移動し、以前に「月日 ▾」で指定した月日が欄に
-   * 残っていても適用しない。月日も編集したなら表示されている月日で移動する。入力値を現在時刻から作り直すたびに、
-   * 両方のフラグを false に戻す。
-   */
-  const [touched, setTouched] = useState<{ readonly year: boolean; readonly ymd: boolean }>(
-    UNTOUCHED,
-  );
   /** IME の変換確定の Enter を、ジャンプの Enter と取り違えない（`ui/ime-composition.ts` の 1 本）。 */
   const ime = useImeComposition();
   /** 変換中か。`ime` の印は変わっても描き直さないので、入力中の誤りを出し直すために別に持つ。 */
@@ -105,27 +97,27 @@ export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
   // 描き直しと同時に追従させる。useEffect で遅らせると、年が動いた直後に入力した文字を今の年で上書きする。
   useLayoutEffect(() => {
     if (dirty) return;
-    setDraft(draftFromTimePoint(currentTime));
-    setTouched(UNTOUCHED);
+    setEditing({ draft: draftFromTimePoint(currentTime), ymdTouched: false });
   }, [currentTime, dirty]);
 
   /** 打ちかけを 1 つ書き換える（書いた瞬間から「打ちかけあり」になる）。 */
   const patch = (next: Partial<YmdDraft>, options?: { readonly ymd?: boolean }): void => {
-    setDraft((prev) => ({ ...prev, ...next }));
+    setEditing((prev) => ({
+      draft: {
+        ...prev.draft,
+        // 数字はそのまま残す。指定を外した画面と確定値を、別々に持たない。
+        ...(options?.ymd !== true && !prev.ymdTouched ? { monthSpecified: false, daySpecified: false } : {}),
+        ...next,
+      },
+      ymdTouched: prev.ymdTouched || options?.ymd === true,
+    }));
     setDirty(true);
     setRefusal(null);
-    setTouched((prev) =>
-      options?.ymd === true ? { ...prev, ymd: true } : { ...prev, year: true },
-    );
   };
 
-  const effective: YmdDraft =
-    touched.year && !touched.ymd
-      ? { ...draft, monthSpecified: false, daySpecified: false }
-      : draft;
   // 入力中の誤り（FR-67）。状態行には出さない（打つたびに直前の結果を消してしまう）。時間軸の範囲の外は、
   // 打っている途中の年（範囲が 1000 年からのときの「1」）と区別できないので、確定するときに断る。
-  const typing = dirty && !composing ? ymdTypingError(effective, calendar) : null;
+  const typing = dirty && !composing ? ymdTypingError(draft, calendar) : null;
   const ymdError =
     typing !== null && typing.field !== 'year'
       ? { field: typing.field, message: typing.message }
@@ -133,7 +125,7 @@ export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
 
   const confirm = (onMoved: () => void): void => {
     // 右サイドバーの存続期間の欄と同じ規則（`ymd-draft.ts`）で読む（教訓 5.44）。
-    const parsed = parseYmdDraft(effective, calendar);
+    const parsed = parseYmdDraft(draft, calendar);
     if (!parsed.ok) {
       // 空欄のときは、共有の文「年を入力してください。」を使わない。状態行に出すので、どの欄のことかと、
       // 何をすればよいかも書く（設計書 §H.5）。

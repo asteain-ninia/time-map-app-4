@@ -2259,8 +2259,7 @@ describe('B904: 引き継ぎ先を選ぶ画面の Escape は、画面だけを�
 
 describe('飛び地の行き先（B69）', () => {
   /** 本土 [0,10]² と、線の先にある島 [20,24]×[3,7]、線から離れた島 [30,32]×[20,22]。 */
-  const withIslands = (): { feature: Feature; store: VertexStore } => {
-    const boxes = [[0, 0, 10], [20, 3, 4], [30, 20, 2]] as const;
+  const withIslands = (boxes: readonly (readonly [number, number, number])[] = [[0, 0, 10], [20, 3, 4], [30, 20, 2]]): { feature: Feature; store: VertexStore } => {
     const corners = boxes.map(([w, s, size]) => [[w, s], [w + size, s], [w + size, s + size], [w, s + size]] as const);
     const id = (i: number, j: number) => asVertexId(`iv-${String(i)}-${String(j)}`);
     return {
@@ -2326,6 +2325,105 @@ describe('飛び地の行き先（B69）', () => {
     });
     expect(screen.getByTestId('knife-props')).toBeInTheDocument();
     expect(screen.getByTestId('knife-draft-discard-confirm')).toBeInTheDocument();
+    h.unmount();
+  });
+
+  it('閉じた線で変えられない切り口が拒否されたら、飛び地選択の画面を開かない', () => {
+    const cutRefusal = vi.fn((_target: LeafFeature, result: SplitResult) => {
+      expect(result.edgeCuts.length).toBeGreaterThan(0);
+      return '隣の面を壊すため。';
+    });
+    const h = mountKnife(committed, withIslands(), undefined, { cutRefusal });
+    activateKnife(h.store);
+    act(() => h.store.getState().updateCamera({ zoom: 20 }));
+    for (const [x, y] of [[5, 5], [-1, -10], [27, -10], [27, 5], [-1, 5], [-1, -10]] as const) clickInput(x, y);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(cutRefusal).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('knife-inheritor-dialog')).toBeNull();
+    expect(screen.getByTestId('knife-message')).toHaveTextContent('隣の面を壊すため。');
+    expect(h.startProcess).not.toHaveBeenCalled();
+    h.unmount();
+  });
+
+  it('閉じた線では確定で断っても「分断線で分割する」を選ぶ案内は出さない', () => {
+    const cutRefusal = vi.fn<() => string | null>()
+      .mockReturnValueOnce(null).mockReturnValue('隣の面を壊すため。');
+    const h = mountKnife(committed, withIslands(), undefined, { cutRefusal });
+    activateKnife(h.store);
+    act(() => h.store.getState().updateCamera({ zoom: 20 }));
+    for (const [x, y] of [[5, 5], [-1, -10], [27, -10], [27, 5], [-1, 5], [-1, -10]] as const) clickInput(x, y);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.getByTestId('knife-inheritor-refusal')).toHaveTextContent('隣の面を壊すため。');
+    expect(screen.getByTestId('knife-inheritor-refusal')).not.toHaveTextContent(KNIFE_STRINGS.islandsRefusalHint);
+    expect(h.startProcess).not.toHaveBeenCalled();
+    h.unmount();
+  });
+
+  it('閉じた線の継承先は大きい切片であり、外の島は初めは新しい地物の側に残る', () => {
+    const h = mountKnife(committed, withIslands([[0, 0, 20], [24, 2, 4]]));
+    activateKnife(h.store);
+    act(() => h.store.getState().updateCamera({ zoom: 20 }));
+    for (const [x, y] of [[5, 5], [-1, -1], [19, -1], [19, 21], [-1, 21], [-1, -1]] as const) clickInput(x, y);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.getByTestId('knife-choose-0')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('knife-island-0-new')).toHaveAttribute('aria-pressed', 'true');
+    h.unmount();
+  });
+
+  it('閉じた線で結合された島と刃に触れる島は一覧に出ず、離れた島だけを選べる', () => {
+    const h = mountKnife(committed, withIslands([[0, 0, 20], [24, 2, 4], [28, 2, 4], [38, 8, 4], [45, 2, 3]]));
+    activateKnife(h.store);
+    act(() => h.store.getState().updateCamera({ zoom: 20 }));
+    for (const [x, y] of [[5, 5], [10, -5], [40, -5], [40, 10], [10, 10], [10, -5]] as const) clickInput(x, y);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.getByTestId('knife-choose-1')).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByTestId('knife-islands')).getAllByRole('group')).toHaveLength(1);
+    expect(screen.getByTestId('knife-island-0-keep')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByTestId('knife-island-0-cut')).toBeNull();
+    fireEvent.click(screen.getByTestId('knife-island-0-new'));
+    expect(screen.getByTestId('knife-island-0-new')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
+    const { snapshot } = h.startProcess.mock.calls[0]![0] as EditProposal<SplitEditProposal>;
+    const cites = (rings: LeafFeature['shape']['rings'], id: string) => rings.some(({ vertexIds }) => vertexIds.includes(asVertexId(id)));
+    // 結合された島はmasterの側に残り、離れた島だけを移す。
+    for (const id of ['iv-1-0','iv-2-1','iv-4-0']) {
+      expect(cites(snapshot.inheritorShape.rings,id)).toBe(false);
+      expect(cites(snapshot.newFeatures[0]!.shape.rings,id)).toBe(true);
+    }
+    h.unmount();
+  });
+
+  it('閉じた線で島だけを囲んだ場合、全部を同じ地物に入れると確定を断り、行き先を戻せる', () => {
+    const h = mountKnife(committed, withIslands());
+    activateKnife(h.store);
+    act(() => h.store.getState().updateCamera({ zoom: 20 }));
+    for (const [x, y] of [[5, 5], [14, -10], [27, -10], [27, 15], [14, 15]] as const) clickInput(x, y);
+    expect(screen.getByTestId('knife-cut-count')).toHaveTextContent('4');
+    clickInput(14, -10);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
+    expect(within(screen.getByTestId('knife-islands')).getAllByRole('group')).toHaveLength(3);
+    expect(screen.getByTestId('knife-island-1-new')).toHaveAttribute('aria-pressed', 'true');
+    // 継承先を切り替えても、未変更の飛び地は同じ幾何の側に残る。
+    fireEvent.click(screen.getByTestId('knife-choose-0'));
+    expect(screen.getByTestId('knife-island-1-keep')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('knife-choose-1'));
+    expect(screen.getByTestId('knife-island-1-new')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('knife-island-1-keep'));
+    expect(screen.getByTestId('knife-inheritor-refusal')).toHaveTextContent(KNIFE_STRINGS.emptyIslandSide);
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
+    expect(h.startProcess).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('knife-island-1-new'));
+    expect(screen.queryByTestId('knife-inheritor-refusal')).toBeNull();
+    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+    expect(screen.getByTestId('knife-props')).toBeInTheDocument();
+    fireEvent.submit(screen.getByTestId('add-property-form'));
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
     h.unmount();
   });
 

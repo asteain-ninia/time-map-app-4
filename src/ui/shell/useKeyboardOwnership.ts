@@ -13,7 +13,7 @@ import {
   type SetStateAction,
 } from 'react';
 import type { FeatureId } from '../../domain/ids';
-import { useModalChannels } from '../a11y/index';
+import { useNamedOverlayRegistry } from '../a11y/index';
 import { TOOL_ID } from './tools';
 import { useTextFocused } from './useTextFocused';
 import {
@@ -193,7 +193,7 @@ export function useKeyboardHolders(
    * 「閉じたのに開いていることになる」「開いているのに閉じたことになる」がどちらも
    * 起きる。名前で持てば順序に依らない（教訓 5.6: 結果状態で判定する）。
    */
-  const popovers = useModalChannels();
+  const popovers = useNamedOverlayRegistry();
   /**
    * **いま開いている「本物のモーダル」の名前**（増分 5 の手直し A4 / GPT #5）。
    *
@@ -206,7 +206,7 @@ export function useKeyboardHolders(
    * 名前で持てば、道具が増えても直すのは「その道具が `onModalChange` を配線する」の
    * 1 か所だけになる（教訓 5.6: 順序に依らない結果状態で持つ）。
    */
-  const toolModals = useModalChannels();
+  const toolModals = useNamedOverlayRegistry();
   return {
     popoverOpenChange: popovers.channel,
     helpModalOpen,

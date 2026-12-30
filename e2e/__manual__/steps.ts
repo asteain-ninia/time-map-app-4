@@ -3,22 +3,20 @@
 // `options.label` は最初の入力に付き、動画の記録（`<名前>.json`）に残る。
 //
 // 次の見本の班へ: 年を動かすのは、隣の年なら `stepYear`（時間軸の［次へ ▶］［◀ 前へ］）、離れた年なら
-// `jumpYear`（年の欄に打って［ジャンプ］）。直す操作の前に `unlockEditing`（鍵を「直せる」へ）。最後の保存は
+// `jumpYear`（年の欄に打って［ジャンプ］）、
+// 月日のある歴上点なら `jumpDay`、月までなら `jumpMonth`。直す操作の前に `unlockEditing`（鍵を「直せる」へ）。最後の保存は
 // `saveAsFromMenu`（ファイル → 名前を付けて保存。行き先は `recordScenario` が一時の置き場へ向けてある）。
 
 import { expect, type Locator, type Page } from '@playwright/test';
 
 import { OVERWRITE_STRINGS } from '../../src/ui/file-ops/strings';
+import type { TimePoint } from '../../src/domain/time/time-point';
 import { LOCK_LABELS } from '../../src/ui/shell/strings';
 import { RAIL_STRINGS } from '../../src/ui/timeline/rail-strings';
 import { jumpControls, liveCamera, type WorldPos } from '../helpers';
 
 import type { ScenarioContext, StepOptions } from './recorder';
-
-/** 時間軸の年の読み（`timeline-current`。紀元前は「紀元前N年」）。 */
-export function yearText(year: number): string {
-  return year < 0 ? `紀元前${String(-year)}年` : `${String(year)}年`;
-}
+import { whenText, type When } from './when';
 
 /** 時間軸の［次へ ▶］（`delta = 1`）か［◀ 前へ］（`delta = -1`）。ステップ単位は年のまま使う。 */
 export function stepButton(page: Page, delta: 1 | -1): Locator {
@@ -27,15 +25,15 @@ export function stepButton(page: Page, delta: 1 | -1): Locator {
   return page.getByTestId('timeline-step').getByRole('button', { name: label, exact: true });
 }
 
-/** 時間軸の［次へ ▶］か［◀ 前へ］を押して、隣の年へ動かす。動いた先が `expected` 年であることを確かめる。 */
+/** 時間軸の［次へ ▶］か［◀ 前へ］を押して、1 年動かす。動いた先が `expected` であることを確かめる（月日のある歴上点からは、隣の年の同じ月日へ動く）。 */
 export async function stepYear(
   ctx: ScenarioContext,
   delta: 1 | -1,
-  expected: number,
+  expected: When,
   options?: StepOptions,
 ): Promise<void> {
   await ctx.click(stepButton(ctx.page, delta), options);
-  await expect(ctx.page.getByTestId('timeline-current')).toHaveText(yearText(expected));
+  await expect(ctx.page.getByTestId('timeline-current')).toHaveText(whenText(expected));
 }
 
 /** 時間軸の年の欄に打って［ジャンプ］を押す。離れた年へ動かすとき。 */
@@ -43,7 +41,55 @@ export async function jumpYear(ctx: ScenarioContext, year: number, options?: Ste
   const jump = jumpControls(ctx.page);
   await ctx.type(jump.year, String(year), options);
   await ctx.click(jump.go);
-  await expect(ctx.page.getByTestId('timeline-current')).toHaveText(yearText(year));
+  await expect(ctx.page.getByTestId('timeline-current')).toHaveText(whenText(year));
+}
+
+/**
+ * 時間軸の年の欄に年を打ち、［月日 ▾］で月と日を打って［ジャンプ］を押す。月と日は、［未指定］を押して外してから
+ * 打つ。年を打ち直したとき月日欄がどうなるかは前の状態で変わるため、月日は年を打った後に明示的に指定・未指定する。
+ */
+export async function jumpDay(ctx: ScenarioContext, at: TimePoint, options?: StepOptions): Promise<void> {
+  if (at.granularity !== 'yearMonthDay') throw new Error('月日のある歴上点を渡す（年だけなら `jumpYear`、月までなら `jumpMonth`）');
+  await jumpMonthOrDay(ctx, at, options);
+}
+
+/**
+ * 時間軸の年の欄に年を打ち、［月日 ▾］で月だけを打って［ジャンプ］を押す（日は［未指定］のまま）。
+ * 出典で月までしか分からない出来事に使う。
+ */
+export async function jumpMonth(ctx: ScenarioContext, at: TimePoint, options?: StepOptions): Promise<void> {
+  if (at.granularity !== 'yearMonth') throw new Error('月までの歴上点を渡す（年だけなら `jumpYear`、月日までなら `jumpDay`）');
+  await jumpMonthOrDay(ctx, at, options);
+}
+
+async function jumpMonthOrDay(ctx: ScenarioContext, at: TimePoint, options?: StepOptions): Promise<void> {
+  if (at.granularity === 'year') throw new Error('月のある歴上点を渡す');
+  const { page } = ctx;
+  const jump = jumpControls(page);
+  const title = RAIL_STRINGS.jumpFieldTitle;
+  const field = (label: string) => page.getByLabel(label, { exact: true });
+  await ctx.type(jump.year, String(at.year), options);
+  await ctx.click(page.getByTestId('rail-ymd-button'));
+  const fields: readonly (readonly [string, string, number])[] =
+    at.granularity === 'yearMonthDay'
+      ? [
+          [RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), at.month],
+          [RAIL_STRINGS.jumpFieldDayLabel(title), RAIL_STRINGS.jumpFieldDayUnsetLabel(title), at.day],
+        ]
+      : [[RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), at.month]];
+  for (const [input, unset, value] of fields) {
+    const toggle = field(unset);
+    if ((await toggle.getAttribute('aria-pressed')) === 'true') await ctx.click(toggle);
+    await ctx.type(field(input), String(value));
+  }
+  if (at.granularity === 'yearMonth') {
+    // 前が月日の歴上点だと、年を打ち直しても日が残る（1958 年 2 月へ跳んで 2 月 4 日になった）。
+    // 日の［未指定］が押されていない（= 日が入っている）ときは押して外す。
+    const dayUnset = field(RAIL_STRINGS.jumpFieldDayUnsetLabel(title));
+    if ((await dayUnset.getAttribute('aria-pressed')) !== 'true') await ctx.click(dayUnset);
+  }
+  await ctx.click(jump.go);
+  await expect(page.getByTestId('timeline-current')).toHaveText(whenText(at));
 }
 
 /** 右上の鍵（［🔒 閲覧のみ］）を押して「直せる」にする。 */

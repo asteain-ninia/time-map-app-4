@@ -69,6 +69,8 @@ export interface AddSnapshot {
   readonly sharedCandidateIds: ReadonlyMap<VertexId, FeatureId>;
   /** 左右の端がつながる面を、一周の輪郭に書き直したか（B665）。確定した後に知らせる。 */
   readonly endsJoined?: true;
+  /** 上位領域の土地だけに切り取ったことを確定後に知らせる。 */
+  readonly cropped?: true;
 }
 
 /** The fully-typed proposal this unit produces for U13. */

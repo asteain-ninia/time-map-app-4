@@ -162,7 +162,8 @@ export const REPARENT_FLOW = {
  * - `map`   … 地図をクリックして 1 件ずつ掴んだ（従来の手順）。
  * - `marked` … 一覧で印を付けた集合をそのまま引き継いだ（V8 の「3 件をまとめて」）。
  * - `property` … 右の欄の上位領域の欄から、その地物 1 件だけを対象にした（B385）。
- *   一覧の印とは無関係で、印は外さず、確定しても印は残る。
+ * - `contextMenu` … 右クリックの単体の所属変更で、その地物1件だけを対象にした（B1119）。
+ *   右の欄と右クリックは一覧の印とは無関係で、印は外さず、確定しても印は残る。
  *
  * **どちらでも確定の経路は 1 本**（{@link buildAffiliationProposalForTargets}）だが、
  * 対象を離す Escape の意味が違う ―― 印から来た対象は道具が掴んだものではないので、
@@ -172,6 +173,7 @@ export const REPARENT_TARGET_SOURCE = {
   Map: 'map',
   Marked: 'marked',
   Property: 'property',
+  ContextMenu: 'contextMenu',
 } as const;
 
 export type ReparentTargetSource =

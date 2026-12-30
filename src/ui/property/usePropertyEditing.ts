@@ -65,7 +65,8 @@ import { selectedPropertyTarget } from './live-selection-target';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureDisplayName } from '../../domain/feature';
 import { propertyEditLabel } from './edit-label';
-import { anchorCreatedText, propertySaveResultText } from './save-result';
+import { anchorCreatedText, anchorIdStartingAt, propertySaveResultText } from './save-result';
+import type { CreatedAnchorSelection } from './contracts';
 import {
   createLiveIntervalBinding,
   editRecordSteps,
@@ -151,6 +152,8 @@ export interface PropertyEditDispatchHost {
     move?: (afterMove: () => void, discardedDraft?: string) => void,
   ) => void;
   readonly propertyEditDispatch: EditDispatch;
+  readonly createAnchorRefusalFor: (featureId: FeatureId | null, at?: TimePoint) => string | null;
+  readonly createdAnchorSelection: CreatedAnchorSelection | null;
 }
 
 export function usePropertyEditDispatch({
@@ -229,18 +232,29 @@ export function usePropertyEditDispatch({
    * 新しい錨にする」＝ 値を変えない編集案を `applyPastEdit` へ通すことである。
    * 取り消しは 1 手（既存の recordCommit がそのまま 1 単位にする）。
    */
+  const [createdAnchorSelection, setCreatedAnchorSelection] = useState<CreatedAnchorSelection | null>(null);
+  const noticeCreatedAnchor = useCallback((before: DomainRoot, featureId: FeatureId, at: TimePoint): void => {
+    // 履歴に実際に記録された新しい錨だけを通知する。時点の移動や Undo で戻った錨には通知しない。
+    const live = store.getState();
+    const anchorId = anchorIdStartingAt(live.domain, featureId, at, calendar);
+    if (anchorId !== null && anchorIdStartingAt(before, featureId, at, calendar) === null) {
+      setCreatedAnchorSelection({ featureId, anchorId, at, projectLoadNonce: live.projectLoadNonce });
+    }
+  }, [store, calendar]);
   const createAnchorHere = useCallback(
     (featureId: FeatureId, at: TimePoint): void => {
-      const feature = featureByIdAt(store.getState().domain, at, featureId);
+      const before = store.getState().domain;
+      const feature = featureByIdAt(before, at, featureId);
       if (feature === undefined) return;
       const snapshot: FeatureSnapshot = { feature, vertices: [] };
       const proposal = createEditProposal(featureId, at, snapshot);
       const result = propertyEditBindings.createAnchor.startProcess(proposal);
       if (result.status === PROCESS_STATUS.Committed) {
         recordCommit(result, { featureId }, at);
+        noticeCreatedAnchor(before, featureId, at);
       }
     },
-    [store, propertyEditBindings, recordCommit],
+    [store, propertyEditBindings, recordCommit, noticeCreatedAnchor],
   );
 
   const createAnchorRefusalFor = useCallback(
@@ -390,6 +404,7 @@ export function usePropertyEditDispatch({
         if (result.status === PROCESS_STATUS.Committed) {
           // fr100: the recolor anchors at intent.editTime (コマンドの時刻).
           if (!recordCommand(result.command, { featureId: intent.featureId }, intent.editTime)) return;
+          noticeCreatedAnchor(before, intent.featureId, intent.editTime);
           // recordCommand は「名前の変更を行いました」まで表示する。その年に錨ができたかは保存の前後の
           // 根で確かめ、できたときだけ文言を後ろに続ける（B172）。操作名は変えないため、取り消し時の
           // 文言はそのまま。
@@ -412,7 +427,7 @@ export function usePropertyEditDispatch({
         throw new EditRefusedError(PROPERTY_TEXT.attributeEditFailed);
       },
     }),
-    [store, propertyEditBindings, recordCommand, statusMessageStore, calendar],
+    [store, propertyEditBindings, recordCommand, statusMessageStore, calendar, noticeCreatedAnchor],
   );
 
   // FR-85 — the プロパティタブ「地物を削除」button. The {@link DeleteFeatureButton}
@@ -454,6 +469,8 @@ export function usePropertyEditDispatch({
     describeAbsentTarget,
     requestCreateAnchorHere,
     propertyEditDispatch,
+    createdAnchorSelection,
+    createAnchorRefusalFor,
   };
 }
 

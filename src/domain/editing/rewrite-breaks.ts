@@ -241,7 +241,7 @@ function sameRingOutline(short: Ring, shortStore: VertexStore, long: Ring, longS
   const a = short.vertexIds;
   const b = long.vertexIds;
   const extra = b.length - a.length;
-  if (extra < 0 || (strict && a.length < 3)) return false;
+  if (extra < 0) return false;
   const coordinates = (ids: readonly VertexId[], store: VertexStore) => ids.map((id) => getVertex(store, id)?.coordinate);
   const before = strict ? coordinates(a, shortStore) : [];
   const after = strict ? coordinates(b, longStore) : [];
@@ -261,8 +261,13 @@ function sameRingOutline(short: Ring, shortStore: VertexStore, long: Ring, longS
       const points = coordinates([a[j]!, ...b.slice(from, to), a[next]!], longStore);
       return points.every((p) => p !== undefined) && isStrictEdgeSubdivision(points[0]!, points.at(-1)!, points.slice(1, -1));
     }
+    // 1〜2 点で一周する輪は辺の向きをここでは判定できない。細分だけを除き、既存の頂点と座標は通常どおり比べる。
+    if (a.length < 3) return false;
     const start = oldFrame[j]!;
-    const end = oldFrame[next]!;
+    // 世界を一周する輪は、最後の頂点から先頭へ戻る辺で周がひとつ進む。
+    const first = oldFrame[next]!;
+    const end = long.circlingSide !== undefined && next === 0
+      ? { ...first, lon: anchorLonToRef(first.lon, start.lon) } : first;
     // 分割の輪の検査は U06 の格子で判定する。元の頂点をそのまま保つ細分では、格子外の古い座標での
     // 浮動小数点数の外積チェックを重ねて要求しない。
     return continuousGridSubdivision(start, end, newFrame.slice(from, to));

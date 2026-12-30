@@ -1,26 +1,5 @@
-// UI layer (U23): 作図中の吸着（FR-31）と FR-29 の関門の **供給元**（増分 3 / C1）。
-//
-// 現状分析 C1 が「部品はあるのに配線されていない」と書いた 2 つの口
-// （`resolveProximity` / `terminalsAt`）に、実際の当たり判定をつなぐ場所である。
-// 執筆時に `src/ui` 全体を探しても供給元が 1 つも無かったので、
-// `resolveProximity?.(raw) ?? null` は常に null を返し、吸着は一度も効いていなかった。
-//
-// **新しい当たり判定を書かない**（教訓 5.29 / 5.30）。使うのは既にあるもの 2 つだけ:
-//
-//   - 近くの頂点 … `liveHitTestAt`（`ui/map/live-hit-test.ts`）。**描かれる候補の集合**
-//     （表示フィルタ・±360 度の複製まで込み）に、上位領域が 1 つの面として表示されていて地図に出ていない
-//     下位領域と直轄領の頂点を足す（`includeOmittedVertices`。B678）。また
-//     「見えている ＝ 吸着できる」は **厳密には成り立たない**: ハンドルの描画には上限
-//     （2,000 個）があり、上限を超えて 1 つも描かれない倍率でも当たり判定は候補を返す
-//     （バグ狩り #9 で実測）。予告の輪と地物名は出るので操作は追えるが、
-//     「描かれたものだけ」ではないことをここに書いておく。半径は吸着の許容 px に差し替える。
-//   - 他の面の内側か … `leavesAtPointIncludingBoundary`（`ui/live-lookup.ts`）。地図クリックの地物解決と
-//     同じ探し方で、**境界の上の点は「内側」に数えない**（`pointInPolygon` が `Boundary` を
-//     `Inside` と区別する）。これは吸着にとって決定的で、既存の頂点にぴったり吸い付いた
-//     点は必ず境界の上に載るから、もし境界を内側に数えていたら **吸着するたびに FR-29 が
-//     断る**ことになる。
-//
-// 可否と断り文の名前は、同じ 1 回の解決（`terminalsAt`）から作る（教訓 5.46）。
+// 作図の吸着と排他判定を、地図の当たり判定へつなぐ。表示深さで省略された頂点も
+// 共有できるようにし、境界への吸着は面の内側への配置とは区別する。
 
 import type { DomainProject } from '../../domain/persistence/index';
 import { asFeatureId, type FeatureId, type VertexId } from '../../domain/ids';
@@ -29,6 +8,9 @@ import { ADD_TOOL_KIND, type AddToolKind, type joinedFaceShape } from '../../dom
 import { FEATURE_KIND, visibleFeatureName, type Feature, type FeatureKind } from '../../domain/feature';
 import { ringHasNoArea } from '../../domain/geometry/index';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
+import { buildForest } from '../../domain/hierarchy/forest';
+import { resolveFeatureWorldArea } from '../../domain/world-ring/feature-world-area';
+import type { WorldArea } from '../../domain/world-ring/world-ring';
 import { HIT_KIND } from '../../domain/selection/index';
 import { detectTerminalOverlaps, type TerminalShape } from '../../domain/spatial/overlap';
 import { terminalShapeOf, type TerminalGeometry } from '../../domain/spatial/terminals';
@@ -96,7 +78,7 @@ export interface AddSnapPorts {
   readonly vertexBodyOf: (vertexId: VertexId) => WorldCoordinate | null;
   /**
    * FR-29: その点が内側か境界の上にある末端地物の全部（内側のものが先、それぞれ後に描かれるものが先）。
-   * 可否も断り文の名前も、この 1 回の解決から作る（教訓 5.46: 判定を 2 経路に割らない）。
+   * 可否も断り文の名前も、この 1 回の解決から作る（判定を 2 経路に割らない）。
    *
    * 断るのは内側のときだけだが、入れ子の見分け（置いた頂点の全部が、同じ末端地物の内側か境界の上か）に、
    * どの面の線の上にあるかも使う。
@@ -105,34 +87,13 @@ export interface AddSnapPorts {
   /** 地物の表示名（吸着の予告「『◯◯』の頂点に合わせます」に使う）。 */
   readonly featureNameOf: (featureId: FeatureId) => string | null;
   /**
-   * FR-77 / GPT #4: **いま描いた形を丸ごと含む面**の id を、**内側から外側の順**で返す。
-   * 呼び出し側は先頭（＝最も内側の面）を上位領域の既定にする。
-   *
-   * **なぜ必要か**: **入れ子として通した形が、既定では「上位領域なし」で保存され、
-   * 最上位の面として重なり競合になっていた**（GPT #4）。**候補の一覧は絞らない**
-   * ―― 離れた場所にある子を持つ上位領域（集約地物の実領域は子の和なので、親自身の形の
-   * 外に子が居てよい）も選べる必要があるため。
-   *
-   * **なぜ「一意なら」ではなく「最も内側」か**（増分 3 の手直し 2 回目）。含む面は
-   * ふつう 1 つではない ―― 2 人目の子は「1 人目の子（の中に描いたなら）＋親」、
-   * 修復で集約化したあとは「親 直轄領＋親」のように **必ず 2 つ以上**になる。
-   * 「一意なら」だと **最初の子のときしか既定が入らず**、2 人目以降は黙って
-   * 「上位領域なし」で保存されていた（実測）。いちばん内側を選べば、利用者が
-   * 「その面の中に描いた」と思っている面がそのまま入る。
-   *
-   * **数え方**: ある点を含む面は「その点に当たる末端」と「その先祖」で尽きる（集約地物の
-   * 実領域は子の和なので、子に当たらない点は親にも当たらない）。だから点ごとに末端を 1 回
-   * 引いて先祖をたどり、**全部の点に共通するもの**を返す。全域を走査して面ごとに実領域を
-   * 組み立てる（`resolveFeatureArea` を 776 回呼ぶ）必要はない。
-   * 境界の上に載った点も「含まれる」に数える（親の角へ吸着した頂点は必ず境界に載る）。
-   * 隣り合う国の境の上の点は、両方の国に含まれると数える（B725）。全部の点が両方の国に含まれる形では、
-   * 後に描かれる国とその先祖を先に並べる。
-   * **子を持っている面も数える**（末端でなくなっても、自分の形の中にあることは変わらない）。
-   * ただし、描いた形の土地がその面の土地にまったく重ならないときは返さない（B743）。海岸の頂点だけを使って
-   * 湾を埋めた形は、全部の点が国の線の上にあるが、国の中にはない。一周の輪郭に書き直した面（B665）は、点の並びだけでは
-   * 土地の側が決まらないので、記録される形 `drawn` の土地で調べる。
+   * 全頂点を含む面を内側から返し、土地を持つ下書きでは重なるものに絞る。
+   * 親の実領域は子の和なので、末端の先祖も候補にする。境界の頂点だけで描いた湾や
+   * 一周する面では、頂点が全部触れていても土地が重ならないことがある。
+   * ここで親候補そのものを制限しないのは、離れた下位領域も選べるようにするため。
    */
   readonly facesContaining: FacesContaining;
+  readonly parentLand: (id: FeatureId) => WorldArea | undefined;
 }
 
 /**
@@ -175,19 +136,17 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
         toScreen,
         wrap: { camera: view.camera, viewport: view.viewport },
         point: toScreen(raw),
-        // 許容 px に地図上の度数の上限を通す（B102。頂点のドラッグと同じ 1 本）。
+        // 許容 px に地図上の度数の上限を通す（頂点のドラッグと同じ 1 本）。
         radiusPx: snapRadiusPx(ctx.snap.tolerancePx, view.camera.zoom),
-        // **辺の中点ハンドルは候補にしない**（選択中の地物にだけ生えるもので、
-        // §N-6 が保留している「辺への吸着」とは別物。混ぜると裁定前に辺吸着が
-        // 半分だけ入ったことになる）。
+        // 選択中の地物の辺の中点は、既存の共有頂点とは異なるため候補にしない。
         activeFeature: null,
-        // **同じ種類の地物の頂点だけを候補にする**（FR-30）。共有頂点を作れるのは面情報どうしと
+        // **同じ種類の地物の頂点だけを候補にする**。共有頂点を作れるのは面情報どうしと
         // 線情報どうしだけで、点情報はどの地物とも共有しない。最寄りを選んでから外すと、
         // 手前の別の種類の頂点に隠れて、後ろの同じ種類の頂点へ吸着できなくなるので、
         // 当たり判定が選ぶ前に外す。
         vertexOwnerKind: ownerKind,
         // 表示の深さは見え方の設定なので、国を 1 つの面として表示している間も、下位領域と直轄領の頂点を
-        // 候補にする（B678）。候補にしないと、同じ場所に置いた点が別の頂点になり、境界がつながらない。
+        // 候補にする。候補にしないと、同じ場所に置いた点が別の頂点になり、境界がつながらない。
         includeOmittedVertices: true,
         ...(exclude === undefined ? {} : { excludeVertexIds: exclude }),
       },
@@ -241,14 +200,7 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     return visibleFeatureName(feature);
   };
 
-  /**
-   * 断り文に出す **その面の呼び方**（増分 3 の手直し B3。バグ狩り #13）。
-   *
-   * 実データは集約地物の下に州が並ぶので、名前だけを出すと「ここは『ガロアミド州』の
-   * 内側です」となり、**どこの州なのかが分からない**（同名の州が別の国にもありうる）。
-   * 上位領域の名前と種別ラベルが引けるときは「デーレ共和国の州『ガロアミド州』」の形にする。
-   * 引けない項は黙って落とす（内部 id は出さない ―― U-1）。
-   */
+  /** 同名の面を区別できるよう、断り文には取得できる上位領域名と種別も添える。 */
   const describeTerminal = (featureId: FeatureId): string | null => {
     const name = featureNameOf(featureId);
     if (name === null) return null;
@@ -270,7 +222,7 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     const seen = new Set<FeatureId>();
     let at: FeatureId | undefined = featureId;
     while (at !== undefined && !seen.has(at)) {
-      seen.add(at); // 環になったデータでも止まる（教訓 5.28）。
+      seen.add(at); // 環になったデータでも止まる。
       out.push(at);
       at = parentOf.get(at);
     }
@@ -337,6 +289,10 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     resolveProximity,
     vertexBodyOf,
     facesContaining,
+    parentLand: (id) => {
+      const { root, time } = readContext();
+      return resolveFeatureWorldArea(buildForest(featuresAt(root, time)), verticesAt(root, time), id);
+    },
     terminalsAt: (coordinate) => terminalHitsAt(coordinate).map((hit) => ({
       featureId: hit.featureId,
       name: featureNameOf(hit.featureId),

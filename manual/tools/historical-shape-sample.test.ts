@@ -86,7 +86,7 @@ class Session {
   }
 }
 
-// 旧年の保存後検査と同じ比較。旧検査が本当に落ちることも記録する。
+// 古い年の姿を丸ごと比べる。境に頂点が増えた見本では、この比較が本当に食い違うことも確かめる。
 function oldDigest(project: DomainProject, at: number): string {
   const t = year(at);
   const features = [...featuresAt(project, t)].sort((a, b) => String(a.id).localeCompare(String(b.id)));
@@ -98,22 +98,23 @@ function oldDigest(project: DomainProject, at: number): string {
     return value;
   });
 }
-function checkSaved(before: ReturnType<typeof load>, after: DomainProject, at: number) {
+/** `addedVertices` は、切り口の端として `at` の年の境に増える共有頂点の数。 */
+function checkSaved(before: ReturnType<typeof load>, after: DomainProject, at: number, addedVertices: number) {
   const bytes = buildTmap({ manifest: serialize(after), baseMapImage: before.image });
   expect(verifySampleBytes(bytes, after)).toMatchObject({ ok: true, roundTripEqual: true, topology: [], inconsistencies: [], recordsOutsideOwnSeries: 0, autoRealigned: 0 });
   const saved = loadTmapBytes('after.gimoza', bytes);
   if (!saved.ok) throw new Error(saved.reason);
   const root = manifestToProject(saved.manifest);
-  expect(oldDigest(root, at)).not.toBe(oldDigest(before.root, at));
-  expect(verticesAt(root, year(at)).byId.size - verticesAt(before.root, year(at)).byId.size).toBe(2);
+  expect(oldDigest(root, at) === oldDigest(before.root, at)).toBe(addedVertices === 0);
+  expect(verticesAt(root, year(at)).byId.size - verticesAt(before.root, year(at)).byId.size).toBe(addedVertices);
   expect(historicalShapeProblems(before.root, root, at)).toEqual([]);
 }
 
 describe('B434 生成した見本の保存後検査', () => {
-  it.skipIf(!existsSync(path('03-dakota')))('03 ダコタ: 1889 年分割、1888 年の共有境', () => {
+  it.skipIf(!existsSync(path('03-dakota')))('03 ダコタ: 1889 年分割。三つ角の頂点を通る線なので、頂点が増えず 1888 年は変わらない', () => {
     const before = load('03-dakota'), session = new Session(before.root);
     session.split('dakota', 1889, [{ lon: -105.044891, lat: 45.942057 }, { lon: -95.556342, lat: 45.941716 }], PIECE_DIRECTION.South);
-    checkSaved(before, session.root, 1888);
+    checkSaved(before, session.root, 1888, 0);
   });
   it.skipIf(!existsSync(path('09-brazil')))('09 ブラジル: 首都移動・穴あけ・2回の分割、1950年の共有境', () => {
     const before = load('09-brazil'), session = new Session(before.root);
@@ -127,6 +128,6 @@ describe('B434 生成した見本の保存後検査', () => {
     const cuts = clicks.cuts.map(c => [c.outsideStart, ...thinPath(c.points, { maxPoints: 28, minSpacingM: 6000 }).points.slice(1, -1), c.outsideEnd].map(world));
     session.split('mato-grosso', 1977, cuts[0]!, PIECE_DIRECTION.North);
     session.split('goias', 1988, cuts[1]!, PIECE_DIRECTION.South);
-    checkSaved(before, session.root, 1950);
+    checkSaved(before, session.root, 1950, 2);
   });
 });
