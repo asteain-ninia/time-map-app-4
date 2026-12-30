@@ -28,7 +28,7 @@ import { anchorFor } from './anchor-write';
 import { wayOfShortRingEdge } from './edge-way';
 import { BoxBuilder, nearRegion } from './rewrite-breaks';
 import {
-  borderEdgeUnder, edgesNearSpots, insertTogether, outlasts, placementsOf, sortSpots, splitAt, spotsNearEdges, type ExistsDuring, type MidEdgeVertex, type Placement,
+  borderEdgeUnder, edgesNearSpots, insertTogether, outlasts, placementsOf, sortedSpots, sortSpots, splitAt, spotsNearEdges, type ExistsDuring, type MidEdgeVertex, type Placement,
 } from './share-on-borders';
 import { insertExactAreaVertex, insertVertexIntoAreaEdge } from './shared-edge-insert';
 import { almostSameSpot, breaksCollinearRewrite, insertSeamsIntoSnapshot, roleInRing } from './shape-neutral-vertex';
@@ -128,12 +128,15 @@ export function shareResolvedCorners(
         const faceId = receiver.id;
         const living = exists(receiver, entryOf().start, end);
         const first = entryOf().anchor.snapshot;
-        for (const id of spotsNearEdges(faceIn(first, faceId)!, first.vertices, spots)) {
+        let face = faceIn(first, faceId)!;
+        let cited = new Set(referencedVertexIds(face));
+        // 切り口を全部引いている面（削った面など）には、入れるものが無い。
+        if (spots.every(({ id }) => cited.has(id))) continue;
+        for (const id of spotsNearEdges(face, first.vertices, spots)) {
+          if (cited.has(id)) continue;
           for (const held of placements.get(id)!) {
             if (held.faces.length === 0 || !overlapsAny(held.start, held.end, living, calendar)) continue;
-            const { vertices, features } = entryOf().anchor.snapshot;
-            const face = features.filter(isArea).find((f) => f.id === faceId)!;
-            if (referencedVertexIds(face).includes(id)) break;
+            const { vertices } = entryOf().anchor.snapshot;
             const edge = cutEdgeUnder(face, vertices, held.body, held.faces.flatMap((f) => f.neighbours));
             if (edge === undefined) continue;
             const when = [at, held.start, entryOf().start].reduce((a, b) => (compare(a, b, calendar) >= 0 ? a : b));
@@ -144,7 +147,11 @@ export function shareResolvedCorners(
             // 追加する処理は、辺がまっすぐな年だけを調べて追加する。歴史の錨を追加した箇所も含めて、壊れる場合は
             // 追加しない。
             const parted = work.map((x, k) => (next[k] === x ? x : partedLike(x, next[k]!, calendar)));
-            if (!breaksCollinearRewrite(parted, next, calendar)) work = next;
+            if (breaksCollinearRewrite(parted, next, calendar)) continue;
+            work = next;
+            face = faceIn(entryOf().anchor.snapshot, faceId)!;
+            cited = new Set(referencedVertexIds(face));
+            if (cited.has(id)) break;
           }
         }
       }
@@ -363,8 +370,8 @@ function neighboursOnBorder(
       }
     });
   }
-  spots.sort((a, b) => a.at.lat - b.at.lat);
-  const edges = face.shape.rings.map((ring) => [ring, edgesNearSpots(ring, snap.vertices, spots)] as const);
+  const sorted = sortedSpots(spots);
+  const edges = face.shape.rings.map((ring) => [ring, edgesNearSpots(ring, snap.vertices, sorted)] as const);
   for (const [, near] of edges) for (const id of near.keys()) around.add(id);
   for (const id of droppable) if (cited.has(id)) around.add(id);
   if (around.size === 0) return new Map();
