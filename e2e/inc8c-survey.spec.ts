@@ -24,9 +24,12 @@ import {
   launchApp,
   listedFeatureCount,
   openSurveyCoords,
+  activeFeature,
+  enableSurvey,
 } from './helpers';
 import { greatCirclePath } from '../src/domain/survey/great-circle-path';
 import { SURVEY_STRINGS } from '../src/ui/survey/strings';
+import { waitForE2EHook, screenToWorld } from './map-observations';
 
 interface FrameCounts {
   line: number;
@@ -47,43 +50,11 @@ async function frameCounts(page: Page): Promise<FrameCounts> {
   });
 }
 
-async function waitForE2EHook(page: Page): Promise<void> {
-  await expect
-    .poll(async () =>
-      page.evaluate(() => typeof (window as unknown as { __E2E__?: unknown }).__E2E__),
-    )
-    .toBe('object');
-}
-
-async function screenToWorld(page: Page, x: number, y: number): Promise<{ lon: number; lat: number }> {
-  const world = await page.evaluate(
-    ([cx, cy]) => {
-      const e2e = (
-        window as unknown as {
-          __E2E__?: { screenToWorld: (a: number, b: number) => { lon: number; lat: number } | null };
-        }
-      ).__E2E__;
-      return e2e?.screenToWorld(cx!, cy!) ?? null;
-    },
-    [x, y],
-  );
-  expect(world).not.toBeNull();
-  return world!;
-}
-
 /** 地図の入力層の高さ（地図セルの矩形）。 */
 async function mapHeight(page: Page): Promise<number> {
   const box = await page.getByTestId('map-input-layer').boundingBox();
   expect(box).not.toBeNull();
   return box!.height;
-}
-
-async function enableSurvey(page: Page): Promise<void> {
-  const toggle = page.getByTestId('survey-toggle');
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('survey-input-layer')).toBeVisible();
 }
 
 /** 右クリックで開いたメニューの「この線を消す」の項目。 */
@@ -269,10 +240,6 @@ test.describe('増分 8C — 測量の線を 1 本だけ消す（V15）', () => 
 });
 
 // --- 増分 8C の手直し（反証 #1・#2・#4、設計適合 2-3、GPT #2・#4）-------------------------
-
-async function activeFeature(page: Page): Promise<string> {
-  return ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
-}
 
 /** 面を 2 つ左右に並べて確定する。2 つ目（B）を確定した直後なので B が選ばれている。 */
 async function twoFaces(page: Page) {

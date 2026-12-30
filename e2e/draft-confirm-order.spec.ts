@@ -1,16 +1,13 @@
 // 描きかけと右サイドバーの入力が両方あるときの確認の順、保存が拒否された画面の扱い、押しっぱなしの Enter を実機のキー
 // 操作で確認する。細かい組み合わせは単体テスト（src/ui/app-draft-confirm-order.test.tsx）で確認する。
-import { mkdirSync, writeFileSync } from 'node:fs';
 
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 
 import { createCoordinate } from '../src/domain/coordinate';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { enterEditMode, jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 type Tile = ReturnType<typeof leafTile>;
 type Points = readonly (readonly [number, number])[];
@@ -28,16 +25,10 @@ function writeWorld(): string {
   ]);
   const a = leafTile('a', 0, 0, 20, 20);
   const moved = { ...a, vertices: a.vertices.map((v, i) => (i === 2 ? { ...v, coordinate: createCoordinate(20, 60) } : v)) };
-  mkdirSync(test.info().outputDir, { recursive: true });
-  const path = test.info().outputPath('confirm-order.gimoza');
-  writeFileSync(path, buildTmap({
-    manifest: serialize({ ...buildEmptyProject(), histories: [
+  return writeProjectFile('confirm-order.gimoza', { histories: [
       pair('a', 'エー', a, moved),
       pair('t', 'ティー', leafTile('t', -160, 20, 40, 30), leafTile('t', -160, 20, 20, 30)),
-    ] }),
-    baseMapImage: new Uint8Array(),
-  }));
-  return path;
+    ] });
 }
 
 test.beforeEach(async () => {

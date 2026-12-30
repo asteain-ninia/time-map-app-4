@@ -28,7 +28,7 @@ import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 
 import { RESULT_STRINGS } from '../src/ui/shell/command-result-strings';
 
-import { commitOneFace, enterEditMode, jumpToYear, launchApp } from './helpers';
+import { commitOneFace, enterEditMode, jumpToYear, launchApp, anchorRowCount } from './helpers';
 
 /**
  * 鍵盤ショートカットを送る前にフォーカスを入力欄から外す（開発ガイド §5.54）。
@@ -52,11 +52,6 @@ async function faceSelectedInEditMode(page: Page): Promise<{ faceId: string; cx:
   await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
   await showProperties(page);
   return { faceId, cx, cy };
-}
-
-/** 素性欄に出ている錨の行数（＝その地物に関わる錨の本数）。 */
-async function anchorRowCount(page: Page): Promise<number> {
-  return page.locator('[data-testid^="anchor-row-"]').count();
 }
 
 test.describe('増分 2 — 編集時刻は「いま見ている年」に効く', () => {

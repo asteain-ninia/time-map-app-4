@@ -1,19 +1,15 @@
 // B328: 実キャンバスの画素。日付変更線で土地がつながる時は内側に線がなく、別の地物なら境がある。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';
 import { history } from '../src/domain/deletion/fixtures';
 import { createLeafFeature } from '../src/domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../src/domain/ids';
-import { serialize } from '../src/domain/persistence';
 import { createShape, createTerritoryRing } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { KNIFE_STRINGS } from '../src/ui/knife/strings';
 import { LONGITUDE_SHIFT_TEXT } from '../src/ui/map/strings';
 import { launchApp,jumpToYear,loadProject,worldToClient,enterEditMode,armToolUnselected } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 type LonLat = readonly [number, number];
 const box = (w:number,s:number,e:number,n:number):readonly LonLat[] => [[w,s],[e,s],[e,n],[w,n]];
@@ -27,9 +23,7 @@ function fixture(same:boolean):string {
  };
  const west=box(150,-30,180,30),east=box(-180,-30,-150,30);
  const histories=same?[land('A',[west,east])]:[land('A',[west]),land('B',[east])];
- const path=test.info().outputPath('seam.gimoza');mkdirSync(dirname(path),{recursive:true});
- writeFileSync(path,buildTmap({manifest:serialize({...buildEmptyProject(),histories}),baseMapImage:new Uint8Array()}));
- return path;
+ return writeProjectFile('seam.gimoza', { histories });
 }
 
 // 中央の経線から 3px 以内に境の赤が混ざっていないか。色の差は赤成分の差で確認するので、アンチエイリアスも拾う。

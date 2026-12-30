@@ -13,8 +13,7 @@
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
@@ -31,28 +30,10 @@ import {
   leafReport,
   projectStats,
   type ScreenPoint,
+  rectCorners,
 } from './helpers';
-
-/** 中心 (cx, cy)・半幅 hw・半高 hh の長方形の 4 隅（左上から時計回り）。 */
-function rect(cx: number, cy: number, hw: number, hh: number): readonly ScreenPoint[] {
-  return [
-    [cx - hw, cy - hh],
-    [cx + hw, cy - hh],
-    [cx + hw, cy + hh],
-    [cx - hw, cy + hh],
-  ];
-}
-
-/** id → 片 → 環 → [経度, 緯度]。 */
-type DrawnShapes = Record<string, number[][][][]>;
-
-async function drawnShapes(page: Page): Promise<DrawnShapes> {
-  return page.evaluate(
-    () =>
-      (window as unknown as { __E2E__: { getDrawnFeatureShapes: () => DrawnShapes } }).__E2E__
-        .getDrawnFeatureShapes(),
-  );
-}
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { drawnShapes } from './map-observations';
 
 /** 面を 1 つ描いて、その id を返す。 */
 async function face(page: Page, corners: readonly ScreenPoint[], name: string): Promise<string> {
@@ -130,9 +111,9 @@ async function twoFaces(page: Page): Promise<{
   const b = await addInputLayerBox(page);
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
-  const arlakId = await face(page, rect(cx - 220, cy, 80, 40), 'アルラーク国');
-  const baakaId = await face(page, rect(cx + 100, cy, 30, 130), 'バアカ');
-  return { cx, cy, arlakId, baakaId, crossing: rect(cx + 100, cy, 110, 25) };
+  const arlakId = await face(page, rectCorners(cx - 220, cy, 80, 40), 'アルラーク国');
+  const baakaId = await face(page, rectCorners(cx + 100, cy, 30, 130), 'バアカ');
+  return { cx, cy, arlakId, baakaId, crossing: rectCorners(cx + 100, cy, 110, 25) };
 }
 
 test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
@@ -268,15 +249,15 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       const b = await addInputLayerBox(page);
       const cx = b.x + b.width / 2;
       const cy = b.y + b.height / 2;
-      const outerId = await face(page, rect(cx, cy, 170, 130), '湾');
+      const outerId = await face(page, rectCorners(cx, cy, 170, 130), '湾');
       // 穴を開ける。
       await armRingOn(page, cx + 150, cy + 110);
-      await drawRingAndConfirm(page, rect(cx, cy, 80, 60));
+      await drawRingAndConfirm(page, rectCorners(cx, cy, 80, 60));
       await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を実行しました');
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
       await page.getByTestId('tool-edit.select').click();
       // 穴の空洞に島を描く（頂点はどれも湾の内側ではない）。
-      const islandId = await face(page, rect(cx, cy, 30, 25), '島');
+      const islandId = await face(page, rectCorners(cx, cy, 30, 25), '島');
       const before = await drawnShapes(page);
       const statsBefore = await projectStats(page);
 
@@ -313,7 +294,7 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       const { cx, cy, arlakId, baakaId } = await twoFaces(page);
       const before = await drawnShapes(page);
       const undo = (await page.getByTestId('app-can-undo').textContent()) ?? '';
-      const inside = rect(cx + 100, cy, 15, 15);
+      const inside = rectCorners(cx + 100, cy, 15, 15);
 
       // 隣（バアカ）を残す。
       await armRingOn(page, cx - 220, cy);
@@ -355,12 +336,12 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       const b = await addInputLayerBox(page);
       const cx = b.x + b.width / 2;
       const cy = b.y + b.height / 2;
-      const outerId = await face(page, rect(cx, cy, 170, 130), '湾');
+      const outerId = await face(page, rectCorners(cx, cy, 170, 130), '湾');
       await armRingOn(page, cx + 150, cy + 110);
-      await drawRingAndConfirm(page, rect(cx, cy, 80, 60));
+      await drawRingAndConfirm(page, rectCorners(cx, cy, 80, 60));
       await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を実行しました');
       await page.getByTestId('tool-edit.select').click();
-      const islandId = await face(page, rect(cx, cy, 30, 25), '島');
+      const islandId = await face(page, rectCorners(cx, cy, 30, 25), '島');
       const before = await drawnShapes(page);
 
       await deleteRingAt(page, cx + 150, cy + 110, cx + 60, cy + 45);
@@ -407,14 +388,14 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
 
       // 穴を開ける。
       await armRingOn(page, cx - 280, cy);
-      await drawRingAndConfirm(page, rect(cx - 220, cy, 25, 15));
+      await drawRingAndConfirm(page, rectCorners(cx - 220, cy, 25, 15));
       await expect(result).toContainText('穴・飛び地の追加を実行しました');
       await expect(dialog).toHaveCount(0);
       await page.getByTestId('tool-edit.select').click();
 
       // バアカに接しない所に飛び地を足す。
       await armRingOn(page, cx - 280, cy);
-      await drawRingAndConfirm(page, rect(cx - 100, cy - 130, 30, 20));
+      await drawRingAndConfirm(page, rectCorners(cx - 100, cy - 130, 30, 20));
       await expect(dialog).toHaveCount(0);
       await expect
         .poll(async () => (await drawnShapes(page))[arlakId]!.length)
@@ -443,12 +424,6 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
     }
   });
 });
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
 
 /** 生きている描画の逆変換を 2 点で測って、世界→画面の式を作る。 */
 async function worldToScreen(
@@ -498,7 +473,7 @@ test.describe('B97 — 実データのコピーで', () => {
       await expect(page.getByTestId('ring-edit-tool')).toHaveAttribute('data-flow', 'drafting');
       const before = (await leafReport(page, { names: ['アルラーク国'] })).entries[0]!;
 
-      for (const [x, y] of rect(ix, iy, 4, 3)) await page.mouse.click(x, y);
+      for (const [x, y] of rectCorners(ix, iy, 4, 3)) await page.mouse.click(x, y);
       const started = Date.now();
       await page.getByTestId('ring-edit-confirm').click();
       await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を実行しました');

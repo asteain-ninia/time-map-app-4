@@ -1,7 +1,5 @@
 // 世界を一周する輪郭（FR-07）を持つ国を、海岸線の 2 点を結ぶ分断線で分ける。画面の操作から保存・開き直しまで見る。
 // 土地がどちらの国のものかは、クリックして選べる国で確かめる。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -9,13 +7,11 @@ import { createBasicAttributes, createColorInfo } from '../src/domain/attributes
 import { history } from '../src/domain/deletion/fixtures';
 import { createLeafFeature } from '../src/domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../src/domain/ids';
-import { serialize } from '../src/domain/persistence';
 import { createShape, createTerritoryRing, POLE_SIDE } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
-import { buildTmap } from '../src/shell/io/tmap';
 import { ADD_STRINGS } from '../src/ui/add/strings';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, returnToViewMode, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 type LonLat = readonly [number, number];
 
@@ -46,7 +42,6 @@ async function expectDivided(page: Page): Promise<string> {
 
 test('一周の国を分断線で分けると、入り江だけが新しい国になる。保存して開き直しても同じ', async () => {
   test.setTimeout(120_000);
-  const file = test.info().outputPath('country.gimoza');
   const vertices = COAST.map(([lon, lat], i) => createVertex(asVertexId(`v${String(i)}`), { lon, lat }));
   const feature = createLeafFeature(
     asFeatureId('A'),
@@ -55,8 +50,7 @@ test('一周の国を分断線で分けると、入り江だけが新しい国�
     createShape([createTerritoryRing(asRingId('r-A'), vertices.map((v) => v.id), undefined, POLE_SIDE.North)]),
   );
   const histories = [history('A', [{ year: 1000, features: [feature], vertices }])];
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, buildTmap({ manifest: serialize({ ...buildEmptyProject(), histories }), baseMapImage: new Uint8Array() }));
+  const file = writeProjectFile('country.gimoza', { histories });
 
   const { app, page } = await launchApp();
   try {

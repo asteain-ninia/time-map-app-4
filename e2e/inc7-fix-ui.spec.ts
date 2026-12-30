@@ -33,10 +33,10 @@ import {
   projectStats,
   railLaneStats,
   railMarkPositions,
-  railView,
   clickClearOfStickyBars,
   openPreSaveBoard,
   type LaunchedApp,
+  yearToLanePx,
 } from './helpers';
 
 const PARENT_ID = 'syn-nest-parent';
@@ -392,12 +392,6 @@ test.describe('C — 複数対象のとき帯は「A ほか n 件」と名乗る
 // ---------------------------------------------------------------------------
 // ⑤ 決定 (4) V6
 // ---------------------------------------------------------------------------
-
-/** 年 → レーンの画素位置（表示範囲の線形写像。暦の端数は ±数 px に収まる）。 */
-async function yearToLanePx(page: Page, year: number): Promise<number> {
-  const v = await railView(page);
-  return ((year - v.minYear) / (v.maxYear - v.minYear)) * v.pixelLength;
-}
 
 test.describe('決定 (4) V6 — 子を独立させると、その子のレーンに 1200 年の印が増える', () => {
   test('親から選り分けた印 1 本（1000 年）→ 独立後は自分の系列で 2 本（1000・1200 年）', async () => {

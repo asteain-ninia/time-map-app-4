@@ -1,27 +1,26 @@
 // B892: テーマ欄を外し、カスタムの基準色を実ファイルで保存・再読込して確かめる（旧 B605 の検査）。
-import { mkdirSync,readFileSync,writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { expect,test,type Page } from '@playwright/test';
-import { isParsed,manifestToProject,parseManifest,serialize } from '../src/domain/persistence';
+import { readFileSync } from 'node:fs';
+import { expect, test } from '@playwright/test';
+import { isParsed, manifestToProject, parseManifest } from '../src/domain/persistence';
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
 import { STYLE_STRINGS } from '../src/ui/property/messages';
-import { buildTmap,readTmap } from '../src/shell/io/tmap';
+import { readTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
-import { enterEditMode, jumpToYear, launchApp, loadProject, openPropertySection } from './helpers';
-
-async function openSettings(page:Page) {
-  await page.getByTestId('menu-tools').click();
-  await page.getByTestId('menu-items-tools').locator('[data-command="tools.settings"]').click();
-  await expect(page.getByTestId('settings-dialog')).toBeVisible();
-}
+import {
+  enterEditMode,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  openPropertySection,
+  openSettings,
+} from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 test('B892: テーマ欄を外し、閲覧・編集・保存・再読込で基準色を保つ',async()=>{
   const p=buildEmptyProject();
   const project={...p,uiSettings:{...p.uiSettings!,project:{...p.uiSettings.project,customPalette:['#112244','#334466']}}};
-  const path=test.info().outputPath('ocean.gimoza');
-  mkdirSync(dirname(path),{recursive:true});
-  writeFileSync(path,buildTmap({manifest:serialize(project),baseMapImage:new Uint8Array()}));
+  const path = writeProjectFile('ocean.gimoza', project);
   const {app,page}=await launchApp();
   try{
     expect(await loadProject(page,path)).toBe('loaded');
@@ -78,9 +77,7 @@ test('B892: 面と集約地物も使用パレットを出さず、色編集の�
     history('b', [{ year: 1000, features: [b.feature], vertices: b.vertices }]),
     history('Q', [{ year: 1000, features: [q.feature], vertices: q.vertices }]),
   ] };
-  const path = test.info().outputPath('style.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({ manifest: serialize(root), baseMapImage: new Uint8Array() }));
+  const path = writeProjectFile('style.gimoza', root);
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');

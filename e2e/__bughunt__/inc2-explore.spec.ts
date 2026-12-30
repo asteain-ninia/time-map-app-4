@@ -21,9 +21,8 @@
 // 自動保存が混ざって読めない）。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -35,6 +34,7 @@ import {
   loadProject,
   projectStats,
 } from '../helpers';
+import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
 
 /**
  * **保留して構わない既知の [異常]**（前方一致で突き合わせる）。空なら「異常はゼロで
@@ -48,12 +48,6 @@ function unexpectedAnomalies(observations: readonly string[]): readonly string[]
     .filter((o) => o.startsWith('[異常]'))
     .filter((o) => !KNOWN_ANOMALIES.some((known) => o.startsWith(known)));
 }
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
 
 /** 掃く年（実データの錨はすべて 0 年なので、全部が「新しく作る」側になる）。 */
 const YEARS = [1000, 2000, 3000] as const;

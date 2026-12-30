@@ -1,32 +1,23 @@
 // B730: 国を終了するとき、確認の画面で「下位領域も同じ年に終わらせる」を選ぶと、州と直轄領も一緒に終わる。選択を外すと戻る。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { setEndWithChildren } from '../src/domain/anchor-series';
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
 import type { AreaFeature } from '../src/domain/feature';
-import { serialize } from '../src/domain/persistence/index';
 import { getCalendar } from '../src/domain/time/calendar';
 import { timePointYear } from '../src/domain/time/time-point';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { clickClearOfStickyBars, enterEditMode, jumpToYear, launchApp, loadProject, openPropertySection } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 const named = <F extends AreaFeature>(f: F, name: string): F => ({ ...f, attributes: { ...f.attributes, name } });
 
 test('B730: 国を下位領域ごと終わらせ、後から選択を外して戻せる', async () => {
   const [a, d] = [leafTile('a', 0, 0, 10, 10, 'N'), leafTile('d', 10, 0, 10, 10, 'N')];
-  const path = test.info().outputPath('end-with-children.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({ ...buildEmptyProject(), histories: [
+  const path = writeProjectFile('end-with-children.gimoza', { histories: [
       history('N', [{ year: 1000, features: [named(aggregate('N'), '国')], vertices: [] }]),
       history('a', [{ year: 1000, features: [named(a.feature, '州')], vertices: a.vertices }]),
       history('d', [{ year: 1000, features: [{ ...named(d.feature, '国 直轄領'), directDomain: true }], vertices: d.vertices }]),
-    ] }),
-    baseMapImage: new Uint8Array(),
-  }));
+    ] });
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');
@@ -81,17 +72,12 @@ test('B730: 国を下位領域ごと終わらせ、後から選択を外して�
 test('B730: 下位領域ごと終わる予定の国を結合するとき、下位領域も予定どおり終わらせられる', async () => {
   const [a, b] = [leafTile('a', 0, 0, 10, 10, 'N'), leafTile('b', 20, 0, 10, 10, 'M')];
   const n = history('N', [{ year: 1000, end: 1500, features: [named(aggregate('N'), '北国')], vertices: [] }]);
-  const path = test.info().outputPath('merge-end-with-children.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({ ...buildEmptyProject(), histories: [
+  const path = writeProjectFile('merge-end-with-children.gimoza', { histories: [
       { ...n, series: setEndWithChildren(n.series, timePointYear(1500), true, getCalendar('gregorian')) },
       history('a', [{ year: 1000, features: [named(a.feature, '北州')], vertices: a.vertices }]),
       history('M', [{ year: 1000, end: 1400, features: [named(aggregate('M'), '南国')], vertices: [] }]),
       history('b', [{ year: 1000, features: [named(b.feature, '南州')], vertices: b.vertices }]),
-    ] }),
-    baseMapImage: new Uint8Array(),
-  }));
+    ] });
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');

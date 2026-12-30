@@ -1,32 +1,11 @@
 // B598: 800×600 のウィンドウでも、最初の案内がウィンドウの中（右サイドバーの列の中）に収まり、編集ロックを
 // 隠さないことを実際のサイズで確かめる。収まらない手順は案内の中でスクロールでき、題名と［閉じる］は見えたまま残る。
 // CSS の宣言は `src/ui/shell/shell-layout.test.ts` が固定し、ここは実際のウィンドウで測る（jsdom は寸法を測れない）。
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
-import { launchApp, resizeWindow } from './helpers';
+import { launchApp, resizeWindow, boxOf, frontAtCenter, type EdgeBox } from './helpers';
 
-interface Box {
-  readonly top: number;
-  readonly bottom: number;
-  readonly left: number;
-  readonly right: number;
-}
-
-const boxOf = (locator: Locator): Promise<Box> =>
-  locator.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
-  });
-
-/** 要素の中央で、いちばん手前にあるのがその要素（かその中身）か。 */
-const frontAtCenter = (locator: Locator): Promise<boolean> =>
-  locator.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return hit !== null && (hit === el || el.contains(hit));
-  });
-
-const overlaps = (a: Box, b: Box): boolean =>
+const overlaps = (a: EdgeBox, b: EdgeBox): boolean =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 for (const size of [

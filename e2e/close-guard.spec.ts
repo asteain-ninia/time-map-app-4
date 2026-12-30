@@ -31,16 +31,8 @@ import { test, expect, type ElectronApplication, type Locator, type Page } from 
 import { CLOSE_GUARD_LOG } from '../src/shell/main/close-guard-log';
 import { UNSAVED_STRINGS } from '../src/ui/file-ops/strings';
 
-import { launchApp, commitOneFace, enterEditMode, loadSyntheticProject } from './helpers';
+import { launchApp, commitOneFace, enterEditMode, loadSyntheticProject, requestClose } from './helpers';
 import { FRESH_LAUNCH } from './shared-launch';
-
-/** Fire the REAL window close event from main (× / Alt+F4 と同じ経路). */
-async function requestClose(app: ElectronApplication): Promise<void> {
-  await app.evaluate(({ BrowserWindow }) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (win !== undefined) win.close();
-  });
-}
 
 /**
  * 所見1 [HIGH] fail-OPEN の再現子: **開始したが commit しないナビゲーション**。

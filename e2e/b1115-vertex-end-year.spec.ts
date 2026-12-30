@@ -1,14 +1,10 @@
 // B1115: 頂点だけの選択から終了年の欄へ移るとき、次の歴史の錨に選択した頂点が無くても地物の編集を
 // 続けられる。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { fid, history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { armVertexTool, clickClearOfStickyBars, enterEditMode, jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 test('B1115: 頂点が次の錨に無くても終了年欄を開いて保存できる', async () => {
   const old = leafTile('a', -20, -20, 40, 40);
@@ -17,9 +13,7 @@ test('B1115: 頂点が次の錨に無くても終了年欄を開いて保存で�
     { year: 1000, end: 1200, features: [old.feature], vertices: old.vertices },
     { year: 1200, end: 1500, features: [{ ...newer.feature, id: fid('a') }], vertices: newer.vertices },
   ])];
-  const path = test.info().outputPath('vertex-end-year.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({ manifest: serialize({ ...buildEmptyProject(), histories }), baseMapImage: new Uint8Array() }));
+  const path = writeProjectFile('vertex-end-year.gimoza', { histories });
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');

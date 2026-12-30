@@ -1,36 +1,26 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { test, expect } from '@playwright/test';
 import { aggregate, anchorOf, fid, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
 import { timePointYear } from '../src/domain/time/time-point';
-import { buildTmap } from '../src/shell/io/tmap';
 import { REPAIR_STRINGS } from '../src/ui/file-ops/strings';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { formatYear } from '../src/ui/timeline/time-display';
 import { clickClearOfStickyBars, enterEditMode, jumpToYear, launchAppWithProject, projectStats } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 test('読み込み時に独立した下位領域の名前を、後ろの本人の錨にだけ引き継ぐ', async () => {
   // B58 より前の置き方: 下位領域二つの記録が親の錨に入っている。実データではなく合成の入力。
   const a = leafTile('a', 0, 0, 10, 10, 'P');
   const b = leafTile('b', 10, 0, 10, 10, 'P');
-  const path = test.info().outputPath('children-in-parent.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({
-      ...buildEmptyProject(),
-      histories: [{
-        featureId: fid('P'),
-        series: { entries: [{
-          anchor: anchorOf('P-0', [a.feature, b.feature, aggregate('P')], [...a.vertices, ...b.vertices]),
-          start: timePointYear(0),
-          end: null,
-        }] },
-      }],
-    }),
-    baseMapImage: new Uint8Array(),
-  }));
+  const path = writeProjectFile('children-in-parent.gimoza', {
+    histories: [{
+      featureId: fid('P'),
+      series: { entries: [{
+        anchor: anchorOf('P-0', [a.feature, b.feature, aggregate('P')], [...a.vertices, ...b.vertices]),
+        start: timePointYear(0),
+        end: null,
+      }] },
+    }],
+  });
 
   const { app, page } = await launchAppWithProject(path);
   try {

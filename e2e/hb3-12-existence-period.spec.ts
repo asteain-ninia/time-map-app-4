@@ -32,6 +32,7 @@ import {
   launchApp,
   openPropertySection,
   listedFeatureCount,
+  endField,
 } from './helpers';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -74,13 +75,6 @@ async function featureListCount(page: Page): Promise<number> {
 function startField(panel: Locator, suffix: string): Locator {
   return panel
     .locator(`[data-testid^="anchor-interval-start-"][data-testid$="-${suffix}"]`)
-    .first();
-}
-
-/** Locate a control of the per-anchor 存続期間 終了 editor (same derivation as startField). */
-function endField(panel: Locator, suffix: string): Locator {
-  return panel
-    .locator(`[data-testid^="anchor-interval-end-"][data-testid$="-${suffix}"]`)
     .first();
 }
 

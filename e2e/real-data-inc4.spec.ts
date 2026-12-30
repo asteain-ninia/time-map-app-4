@@ -9,33 +9,17 @@
 // ⚠️ 正準ファイルはアプリで直接開かない（教訓 5.48）。必ず一時ディレクトリのコピーを開く。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Page } from '@playwright/test';
 
 import { launchAppWithProject, listedFeatureCount } from './helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { drawnFeatureFills } from './map-observations';
 
 /** 実データで表示名が完全に重複する「???州」の件数（現状分析 §7.1）。 */
 const QUESTION_STATE_COUNT = 10;
-
-/** いま描かれている地物の id → 実塗色（`window.__E2E__` の観測）。 */
-async function readDrawnFills(page: Page): Promise<Record<string, string>> {
-  return page.evaluate(() => {
-    const e2e = (
-      window as unknown as { __E2E__?: { getDrawnFeatureFills: () => Record<string, string> } }
-    ).__E2E__;
-    if (e2e === undefined) throw new Error('__E2E__ not ready');
-    return e2e.getDrawnFeatureFills();
-  });
-}
 
 /**
  * 仮想スクロールなので、見分けの文字列は **スクロールしながら集める**。一度に DOM に載るのは
@@ -154,7 +138,7 @@ test.describe('増分 4 — 実データ（デーレ界）', () => {
 
       // 深さ 0 の表示で **描かれていない** 行を 1 つ選ぶ（＝親へ畳まれている深さ 1 の州）。絞り
       // 込みの先頭は集約地物のことがあるので、描画の集合と突き合わせて選ぶ。
-      const before = await readDrawnFills(page);
+      const before = await drawnFeatureFills(page);
       const drawn = new Set(Object.keys(before));
       const ids = await page
         .locator('[data-testid^="feature-list-item-"]')
@@ -171,7 +155,7 @@ test.describe('増分 4 — 実データ（デーレ界）', () => {
 
       // 選んだあと: **深さ 0 のままでも描かれている**（設計書 §D.6 の規則 1）。
       await expect
-        .poll(async () => Object.keys(await readDrawnFills(page)).includes(featureId))
+        .poll(async () => Object.keys(await drawnFeatureFills(page)).includes(featureId))
         .toBe(true);
 
       // **状態行に文が出る**（黙って特別扱いしない ＝ 規則 2）。

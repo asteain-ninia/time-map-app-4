@@ -2,19 +2,15 @@
 // 引き継ぎ先を選ぶ画面の飛び地の一覧、行き先を変えたときの地図の下見。
 //
 // 国は、本土・大きい飛び地・小さい飛び地 5 つ。緯度 0 の線は本土と大きい飛び地だけを通る。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { ISLAND_PLACE } from '../src/domain/knife/islands';
 import { SPLIT_REJECT_TEXT } from '../src/domain/knife/messages';
-import { serialize } from '../src/domain/persistence';
 import { createShape } from '../src/domain/ring';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { enterEditMode, jumpToYear, launchApp, leafReport, loadProject, returnToViewMode, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 type LonLat = readonly [number, number];
 
@@ -25,14 +21,11 @@ const LANDS = [
 ];
 
 function writeProject(): string {
-  const path = test.info().outputPath('islands.gimoza');
   const shape = createShape(LANDS.flatMap(({ feature }) => (feature.kind === 'leaf' ? feature.shape.rings : [])));
   const base = leafTile('A', 0, 0, 1, 1).feature;
   if (base.kind !== 'leaf') throw new Error('末端地物でない');
   const histories = [history('A', [{ year: 1000, features: [{ ...base, shape }], vertices: LANDS.flatMap(({ vertices }) => vertices) }])];
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({ manifest: serialize({ ...buildEmptyProject(), histories }), baseMapImage: new Uint8Array() }));
-  return path;
+  return writeProjectFile('islands.gimoza', { histories });
 }
 
 async function clickAt(page: Page, [lon, lat]: LonLat): Promise<void> {

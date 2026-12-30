@@ -1,7 +1,5 @@
 // 世界を一周する輪郭（FR-07）を持つ国に一周の穴をあけ、地図の端まで下ろした昔の描き方の面を一周の輪郭に変換する。
 // 画面の操作から保存・開き直しまで見る。土地かどうかは、クリックして選べるかで確かめる。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -9,14 +7,12 @@ import { createBasicAttributes, createColorInfo } from '../src/domain/attributes
 import { history } from '../src/domain/deletion/fixtures';
 import { createLeafFeature } from '../src/domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../src/domain/ids';
-import { serialize } from '../src/domain/persistence';
 import { createShape, createTerritoryRing, POLE_SIDE, type PoleSide } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
-import { buildTmap } from '../src/shell/io/tmap';
 import { ADD_STRINGS } from '../src/ui/add/strings';
 import { OUTLINE_STRINGS } from '../src/ui/property/outline-strings';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, returnToViewMode, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 type LonLat = readonly [number, number];
 
@@ -45,7 +41,6 @@ async function expectLand(page: Page, land: readonly LonLat[], sea: readonly Lon
 
 /** 国 A 1 つのファイルを開き、存在する年へ移る。 */
 async function withCountry(points: readonly LonLat[], side: PoleSide | undefined, run: (page: Page, file: string) => Promise<void>): Promise<void> {
-  const file = test.info().outputPath('country.gimoza');
   const vertices = points.map(([lon, lat], i) => createVertex(asVertexId(`v${String(i)}`), { lon, lat }));
   const feature = createLeafFeature(
     asFeatureId('A'),
@@ -54,8 +49,7 @@ async function withCountry(points: readonly LonLat[], side: PoleSide | undefined
     createShape([createTerritoryRing(asRingId('r-A'), vertices.map((v) => v.id), undefined, side)]),
   );
   const histories = [history('A', [{ year: 1000, features: [feature], vertices }])];
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, buildTmap({ manifest: serialize({ ...buildEmptyProject(), histories }), baseMapImage: new Uint8Array() }));
+  const file = writeProjectFile('country.gimoza', { histories });
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, file)).toBe('loaded');

@@ -20,8 +20,7 @@
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
@@ -42,39 +41,11 @@ import {
   projectStats,
   vertexHandlePositions,
   type ScreenPoint,
+  rectCorners,
 } from './helpers';
 import { RING_BREAK_PHRASE_TEXT } from '../src/ui/strings';
-
-/** 中心 (cx, cy)・半幅 hw・半高 hh の長方形の 4 隅（左上から時計回り）。 */
-function rect(cx: number, cy: number, hw: number, hh: number): readonly ScreenPoint[] {
-  return [
-    [cx - hw, cy - hh],
-    [cx + hw, cy - hh],
-    [cx + hw, cy + hh],
-    [cx - hw, cy + hh],
-  ];
-}
-
-/** id → 片 → 環 → [経度, 緯度]。 */
-type DrawnShapes = Record<string, number[][][][]>;
-
-async function drawnShapes(page: Page): Promise<DrawnShapes> {
-  return page.evaluate(
-    () =>
-      (window as unknown as { __E2E__: { getDrawnFeatureShapes: () => DrawnShapes } }).__E2E__
-        .getDrawnFeatureShapes(),
-  );
-}
-
-/** 最後に描いたフレームの印（吸着の予告の琥珀の輪など）の数。 */
-async function handleCount(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getPrimitiveCounts: () => { handle: number } };
-    }).__E2E__;
-    return e2e === undefined ? -1 : e2e.getPrimitiveCounts().handle;
-  });
-}
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { drawnShapes, handleCount, type DrawnShapes } from './map-observations';
 
 /** 面を 1 つ描いて、その id を返す。 */
 async function face(page: Page, corners: readonly ScreenPoint[], name: string): Promise<string> {
@@ -167,8 +138,8 @@ async function twoFaces(page: Page): Promise<{
   const b = await addInputLayerBox(page);
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
-  const arlakId = await face(page, rect(cx - 220, cy, 80, 40), 'アルラーク国');
-  const baakaId = await face(page, rect(cx + 100, cy, 30, 130), 'バアカ');
+  const arlakId = await face(page, rectCorners(cx - 220, cy, 80, 40), 'アルラーク国');
+  const baakaId = await face(page, rectCorners(cx + 100, cy, 30, 130), 'バアカ');
   return { cx, cy, arlakId, baakaId };
 }
 
@@ -240,7 +211,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
         '岬',
       );
       // 小さな「島」。V の通り道（y = cy）には触れず、V を右へ引いたあとの下の辺が横切る所。
-      const islandId = await face(page, rect(cx - 50, cy + 45, 20, 20), '島');
+      const islandId = await face(page, rectCorners(cx - 50, cy + 45, 20, 20), '島');
       const before = await drawnShapes(page);
       const statsBefore = await projectStats(page);
 
@@ -294,7 +265,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       const half = 90;
       // A（左）と B（右）は右辺の 2 隅を共有する（`snap-share.spec.ts` と同じ描き方）。
       const aCx = cx - half - 10;
-      const aCorners = rect(aCx, cy, half, half);
+      const aCorners = rectCorners(aCx, cy, half, half);
       const aId = await face(page, aCorners, 'A');
       const aTopRight = aCorners[1]!;
       const aBottomRight = aCorners[2]!;
@@ -322,7 +293,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       // 3 つ目の面「D」。共有頂点の真上の移動経路には触れず、B の上の辺が持ち上がると横切る位置に
       // 置く。引いた先 (x, y-110) は D のどの角からも吸着距離（既定 50px）より離しておく。
       // 吸着すると共有頂点が D の頂点と統合され、別の形になる（次の検査）。
-      const dId = await face(page, rect(aTopRight[0] + 90, aTopRight[1] - 60, 20, 20), 'D');
+      const dId = await face(page, rectCorners(aTopRight[0] + 90, aTopRight[1] - 60, 20, 20), 'D');
       const before = await drawnShapes(page);
 
       // A を選んで、共有している右上の頂点を真上へ引く。
@@ -361,7 +332,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       const cy = b.y + b.height / 2;
       const half = 90;
       const aCx = cx - half - 10;
-      const aCorners = rect(aCx, cy, half, half);
+      const aCorners = rectCorners(aCx, cy, half, half);
       const aId = await face(page, aCorners, 'A');
       const aTopRight = aCorners[1]!;
       const aBottomRight = aCorners[2]!;
@@ -386,7 +357,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       expect(sharedIds).toHaveLength(2);
       // D の左上の角 (x+30, y-80) は、引いた先 (x+20, y-90) から約 14px。起動直後の倍率
       // （2.53 px/度）で吸着が効く半径 18.7px の内側（上限 7.4 度 × 倍率。B102）。
-      const dId = await face(page, rect(aTopRight[0] + 50, aTopRight[1] - 60, 20, 20), 'D');
+      const dId = await face(page, rectCorners(aTopRight[0] + 50, aTopRight[1] - 60, 20, 20), 'D');
       const dVertices = await committedVertices(page, dId);
       const before = await drawnShapes(page);
 
@@ -433,9 +404,9 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       const b = await addInputLayerBox(page);
       const cx = b.x + b.width / 2;
       const cy = b.y + b.height / 2;
-      const bayId = await face(page, rect(cx, cy, 170, 130), '湾');
-      await addRing(page, cx + 150, cy + 110, rect(cx, cy, 80, 60));
-      const islandId = await face(page, rect(cx, cy, 30, 25), '島');
+      const bayId = await face(page, rectCorners(cx, cy, 170, 130), '湾');
+      await addRing(page, cx + 150, cy + 110, rectCorners(cx, cy, 80, 60));
+      const islandId = await face(page, rectCorners(cx, cy, 30, 25), '島');
       const before = await drawnShapes(page);
 
       // 湾を選び、穴の左上の頂点を右へ引く。移動経路（y = cy-60）は島に触れないが、穴の左の辺が島を
@@ -474,7 +445,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       const b = await addInputLayerBox(page);
       const cx = b.x + b.width / 2;
       const cy = b.y + b.height / 2;
-      const arlakId = await face(page, rect(cx - 250, cy, 60, 40), 'アルラーク国');
+      const arlakId = await face(page, rectCorners(cx - 250, cy, 60, 40), 'アルラーク国');
       // 三角の飛び地。右の頂点 V = (cx, cy)。
       await addRing(page, cx - 250, cy, [
         [cx - 150, cy - 60],
@@ -482,7 +453,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
         [cx - 150, cy + 60],
       ]);
       // 小さな「島」。V の通り道（y = cy）には触れず、V を右へ引いたあとの飛び地の下の辺が横切る所。
-      const islandId = await face(page, rect(cx + 50, cy + 45, 20, 20), '島');
+      const islandId = await face(page, rectCorners(cx + 50, cy + 45, 20, 20), '島');
       const before = await drawnShapes(page);
       expect(before[arlakId]!.length).toBe(2);
 
@@ -523,7 +494,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       const half = 90;
       // A（左）と B（右）は右辺の 2 隅を共有する（`snap-share.spec.ts` と同じ描き方）。
       const aCx = cx - half - 150;
-      const aCorners = rect(aCx, cy, half, half);
+      const aCorners = rectCorners(aCx, cy, half, half);
       const aId = await face(page, aCorners, 'A');
       const aTopRight = aCorners[1]!;
       const aBottomRight = aCorners[2]!;
@@ -635,12 +606,6 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
     }
   });
 });
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
 
 /** 生きている描画の逆変換を 2 点で測って、世界→画面の式を作る。 */
 async function worldToScreen(

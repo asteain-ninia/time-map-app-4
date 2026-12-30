@@ -1,15 +1,11 @@
 // B324: 本物の読み込み（ZIP→整合性検査→反映→状態行）で、通知だけでは修復の確認を出さない。境の件数は、開いた
 // 記録を画面に表示した後で数えるので、通知は開いた少し後に表示される。「出ない」の確認は、開いた後の操作を
 // 済ませてから読み取る（開いた直後に確認すると、数え終わる前なので何もしなくても通る）。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { REPAIR_STRINGS, INCONSISTENCY_LABEL_TEXT } from '../src/ui/file-ops/strings';
 import { committedVertices, jumpToYear, launchApp, loadProject, projectStats } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 function writeFixture(name:string, kind:'notice'|'clean'|'repair'){
   const a=leafTile('A',0,0,10,10);
@@ -25,9 +21,7 @@ function writeFixture(name:string, kind:'notice'|'clean'|'repair'){
     history('W',[{year:1000,features:[w.feature],vertices:w.vertices}]),
     history('E',[{year:1000,features:[e.feature],vertices:e.vertices}]),
   );
-  const path=test.info().outputPath(name+'.gimoza');
-  mkdirSync(dirname(path),{recursive:true});
-  writeFileSync(path,buildTmap({manifest:serialize({...buildEmptyProject(),histories}),baseMapImage:new Uint8Array()}));
+  const path = writeProjectFile(name+'.gimoza', { histories });
   return {path,a,b};
 }
 
@@ -91,10 +85,7 @@ function writeExistenceFixture(name: string, stays: boolean): string {
     history('A', [{ year: 200, features: [a.feature], vertices: a.vertices }]),
     history('B', [{ year: 200, features: [b.feature], vertices: b.vertices }]),
   ];
-  const path = test.info().outputPath(name + '.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({ manifest: serialize({ ...buildEmptyProject(), histories }), baseMapImage: new Uint8Array() }));
-  return path;
+  return writeProjectFile(name + '.gimoza', { histories });
 }
 
 test('B324: 地図に存在しない直轄領の境は知らせず、実在する年の境は知らせる', async () => {

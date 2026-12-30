@@ -35,7 +35,7 @@ import { basename, dirname, join } from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { test, expect, type Page } from '@playwright/test';
 
-import { commitOneFace, enterEditMode, launchApp, loadProject } from './helpers';
+import { commitOneFace, enterEditMode, launchApp, loadProject, openSettings, renameProject } from './helpers';
 import { FRESH_LAUNCH } from './shared-launch';
 
 /** `dir` にある `baseName` の世代のファイル名（古い順）。 */
@@ -61,27 +61,6 @@ async function saveAndWaitForNewBackup(page: Page, target: string): Promise<void
   // 新しい世代ができた時点では、まだ古い世代の間引きとレンダラープロセスへの応答が終わっていない
   // （`runBackup` は作ってから消す）。未保存の印が消える（保存の応答が届いた）まで待つ。
   await expect(page.getByTestId('app-identity-dirty')).toHaveCount(0);
-}
-
-/** ツール メニューから設定を開く。 */
-async function openSettings(page: Page): Promise<void> {
-  await page.getByTestId('menu-tools').click();
-  await page.getByTestId('menu-items-tools').locator('[data-command="tools.settings"]').click();
-  await expect(page.getByTestId('settings-dialog')).toBeVisible();
-}
-
-/**
- * プロジェクト名を変える（＝未保存の変更を作る）。面を描き足す形にすると、開いたファイルの面と
- * 重なって重なり解決のダイアログが出ることがあるので、設定の名前で確実に未保存状態にする。
- * 世代ごとに違う名前を付けて、どの世代が復元されたかを見分ける印にもする。
- */
-async function renameProject(page: Page, name: string): Promise<void> {
-  await enterEditMode(page);
-  await openSettings(page);
-  await page.getByLabel('プロジェクト名').fill(name);
-  await page.getByTestId('settings-save').click();
-  await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
-  await expect(page.getByTestId('app-identity-dirty')).toHaveCount(1);
 }
 
 /** いま開いているプロジェクトの名前（設定を開いて読み、何も変えずに閉じる）。 */

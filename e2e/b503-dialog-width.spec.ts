@@ -2,18 +2,14 @@
 // ウィンドウの大きさで変わらないこと、中身が枠に収まること、高さの低いウィンドウでも確定ボタンが押せることを
 // 実寸で確認する。
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
 import type { Feature } from '../src/domain/feature';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 
 import { answerDraftDiscardIfAsked, enterEditMode, jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 const NAMES = {
   短い名前: '国',
@@ -39,25 +35,15 @@ function writeProject(name: string): string {
     leafTile('f', -10, -20, 10, 40),
     leafTile('g', 0, -20, 10, 40),
   ];
-  const path = test.info().outputPath('long-names.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(
-    path,
-    buildTmap({
-      manifest: serialize({
-        ...buildEmptyProject(),
-        histories: [
-          history('s', [{ year: 1000, features: [named(aggregate('s'))], vertices: [] }]),
-          history('w', [{ year: 1000, features: [named(aggregate('w'))], vertices: [] }]),
-          ...leaves.map((l) =>
-            history(l.feature.id, [{ year: 1000, features: [named(l.feature)], vertices: l.vertices }]),
-          ),
-        ],
-      }),
-      baseMapImage: new Uint8Array(),
-    }),
-  );
-  return path;
+  return writeProjectFile('long-names.gimoza', {
+    histories: [
+      history('s', [{ year: 1000, features: [named(aggregate('s'))], vertices: [] }]),
+      history('w', [{ year: 1000, features: [named(aggregate('w'))], vertices: [] }]),
+      ...leaves.map((l) =>
+        history(l.feature.id, [{ year: 1000, features: [named(l.feature)], vertices: l.vertices }]),
+      ),
+    ],
+  });
 }
 
 async function clickWorld(page: Page, lon: number, lat: number): Promise<void> {

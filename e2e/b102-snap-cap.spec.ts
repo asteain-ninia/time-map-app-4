@@ -11,10 +11,9 @@
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
-import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 import {
   addInputLayerBox,
@@ -30,40 +29,17 @@ import {
   vertexHandlePositions,
   worldToClient,
   type ScreenPoint,
+  type WorldPos,
+  resizeWindow,
 } from './helpers';
-
-interface World {
-  readonly lon: number;
-  readonly lat: number;
-}
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { screenToWorld } from './map-observations';
 
 /** 設定の既定の吸着距離と、地図上の上限の度数（`src/domain/editing/snap.ts`）。わざと写す。 */
 const SNAP_PX = 50;
 const CAP_DEGREES = 7.4;
 
 const expectedRadius = (zoom: number): number => Math.min(SNAP_PX, CAP_DEGREES * zoom);
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
-
-async function resizeWindow(
-  app: ElectronApplication,
-  page: Page,
-  width: number,
-  height: number,
-): Promise<void> {
-  await app.evaluate(
-    ({ BrowserWindow }, size) => {
-      BrowserWindow.getAllWindows()[0]!.setContentSize(size.width, size.height);
-    },
-    { width, height },
-  );
-  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
-  await expect.poll(() => page.evaluate(() => window.innerHeight)).toBe(height);
-}
 
 /** 描画を 2 コマ進める（下書きの印は描いたコマから読む）。 */
 async function twoFrames(page: Page): Promise<void> {
@@ -77,32 +53,20 @@ async function fitAll(page: Page): Promise<void> {
   await twoFrames(page);
 }
 
-async function screenToWorld(page: Page, x: number, y: number): Promise<World> {
-  return page.evaluate(
-    ([a, b]) => {
-      const w = window as unknown as {
-        __E2E__: { screenToWorld: (x: number, y: number) => World | null };
-      };
-      return w.__E2E__.screenToWorld(a!, b!)!;
-    },
-    [x, y] as const,
-  );
-}
-
 interface Pair {
   /** 掴む面。 */
   readonly aId: string;
   /** 吸着先の面。 */
   readonly dId: string;
   /** 掴む頂点の世界の座標。 */
-  readonly grab: World;
+  readonly grab: WorldPos;
   /** 吸着先の頂点の世界の座標。 */
-  readonly target: World;
+  readonly target: WorldPos;
   /** 掴む面の内側の世界の座標。 */
-  readonly inside: World;
+  readonly inside: WorldPos;
 }
 
-function nearestTo(vertices: ReadonlyMap<string, World>, at: World): World {
+function nearestTo(vertices: ReadonlyMap<string, WorldPos>, at: WorldPos): WorldPos {
   return [...vertices.values()].sort(
     (p, q) => Math.hypot(p.lon - at.lon, p.lat - at.lat) - Math.hypot(q.lon - at.lon, q.lat - at.lat),
   )[0]!;
@@ -141,7 +105,7 @@ async function setUpOverview(page: Page): Promise<Pair> {
   };
 }
 
-async function selectVertexTool(page: Page, id: string, inside: World): Promise<void> {
+async function selectVertexTool(page: Page, id: string, inside: WorldPos): Promise<void> {
   await enterEditMode(page);
   await page.getByTestId('tool-edit.select').click();
   await page.keyboard.press('Escape');
@@ -162,7 +126,7 @@ async function dragAndHold(page: Page, sx: number, sy: number, tx: number, ty: n
   await twoFrames(page);
 }
 
-const near = (a: World, b: World, eps = 1e-6): boolean =>
+const near = (a: WorldPos, b: WorldPos, eps = 1e-6): boolean =>
   Math.abs(a.lon - b.lon) <= eps && Math.abs(a.lat - b.lat) <= eps;
 
 /** 掴む頂点を、吸着先の頂点から画面で gapPx 手前まで引いて離す。離す前の印と手元の座標を返す。 */
@@ -170,7 +134,7 @@ async function dragToGap(
   page: Page,
   pair: Pair,
   gapPx: number,
-): Promise<{ readonly heldHandles: readonly World[]; readonly cursor: World }> {
+): Promise<{ readonly heldHandles: readonly WorldPos[]; readonly cursor: WorldPos }> {
   const from = await worldToClient(page, pair.grab);
   const to = await worldToClient(page, pair.target);
   const tx = to.x - gapPx;
@@ -305,7 +269,7 @@ test.describe('B102 — 実データのコピーで', () => {
         expect(viewZoom).toBeCloseTo(zoomAtView, 2);
         if (width === 3840) expect(expectedRadius(viewZoom), '保証の上限の窓の全体表示').toBe(SNAP_PX);
         const report = (await leafReport(page, { names: ['アルラーク国'] })).entries[0]!;
-        const inner: World = { lon: 96.6, lat: 57.37 };
+        const inner: WorldPos = { lon: 96.6, lat: 57.37 };
         await selectVertexTool(page, report.id, inner);
         await expect.poll(async () => (await vertexHandlePositions(page)).length).toBeGreaterThan(3);
         const handles = await vertexHandlePositions(page);

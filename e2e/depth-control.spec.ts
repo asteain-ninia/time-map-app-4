@@ -24,17 +24,7 @@ import {
   openDepthOptions,
   type ScreenPoint,
 } from './helpers';
-
-/** The distinct-feature count drawn through the live U34 display pipeline (depth honoured). */
-async function readDrawnCount(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getDrawnFeatureCount: () => number };
-    }).__E2E__;
-    if (e2e === undefined) throw new Error('__E2E__ not ready');
-    return e2e.getDrawnFeatureCount();
-  });
-}
+import { drawnFeatureCount } from './map-observations';
 
 /**
  * 深さを 0 → 1 に上げる（オプションバーの「深さ ▾」を開いて操作する）。
@@ -109,13 +99,13 @@ test.describe('FR-42 — 階層深度スライダーで描画地物数が変化�
       await expect(page.getByTestId('app-active-feature')).toHaveText('');
 
       // N=0 (default): the top-level 集約 is rolled up; its children are omitted.
-      const beforeCount = await readDrawnCount(page);
+      const beforeCount = await drawnFeatureCount(page);
 
       // Operate the depth control: N 0 → 1.
       await raiseDepthToOne(page);
 
       // N=1: the 集約 expands into its children (直轄領 + child) → strictly more features.
-      const afterCount = await readDrawnCount(page);
+      const afterCount = await drawnFeatureCount(page);
       expect(afterCount).toBeGreaterThan(beforeCount);
     } finally {
       await app.close();

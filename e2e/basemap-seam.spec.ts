@@ -6,19 +6,13 @@
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
 import { samplePng } from './basemap-image-helpers';
 import { jumpToYear, launchApp, liveCamera, loadProject, worldToClient } from './helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 
 /** 背景の絵も面も、継ぎ目の両側で同じ色の緯度（背景の陸 `#7fb86e` の上の `area-188`）。 */
 const LAT = -84;

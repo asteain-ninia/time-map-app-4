@@ -1,7 +1,5 @@
 // 世界の全部が 1 つの国（B660）。赤道の北と南の国の結合で作り、分割と、一周する穴の追加で編集する。画面の操作から
 // 保存・開き直しまで見る。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -9,14 +7,13 @@ import { createBasicAttributes, createColorInfo } from '../src/domain/attributes
 import { history } from '../src/domain/deletion/fixtures';
 import { createLeafFeature } from '../src/domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../src/domain/ids';
-import { serialize, type FeatureHistory } from '../src/domain/persistence';
+import { type FeatureHistory } from '../src/domain/persistence';
 import { createShape, createTerritoryRing, POLE_SIDE, type PoleSide } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
-import { buildTmap } from '../src/shell/io/tmap';
 import { ADD_STRINGS } from '../src/ui/add/strings';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { OUTLINE_STRINGS } from '../src/ui/property/outline-strings';
 import { enterEditMode, jumpToYear, launchApp, loadProject, returnToViewMode, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 type LonLat = readonly [number, number];
 
@@ -40,9 +37,7 @@ async function expectWholeWorld(page: Page): Promise<string> {
 
 /** 記録 `histories` だけのファイルを開き、存在する年へ移って `run` を行う。 */
 async function withFile(histories: readonly FeatureHistory[], run: (page: Page, file: string) => Promise<void>): Promise<void> {
-  const file = test.info().outputPath('world.gimoza');
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, buildTmap({ manifest: serialize({ ...buildEmptyProject(), histories }), baseMapImage: new Uint8Array() }));
+  const file = writeProjectFile('world.gimoza', { histories });
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, file)).toBe('loaded');

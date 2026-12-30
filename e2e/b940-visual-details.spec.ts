@@ -1,14 +1,10 @@
 // 右サイドバー・時間軸・状態行の細かい見た目を、実際の画面の寸法で確かめる。単体テスト（jsdom）は
 // 寸法を持たないため、切れ・重なり・折り返しはここで確認する。
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
 
@@ -22,28 +18,24 @@ import {
   resizeWindow,
   worldToClient,
 } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 /** 紀元前 12000 年〜11000 年の歴史の錨と、一覧にスクロールバーが出る数の歴史の錨を持つ面 1 つ。 */
 async function openLongYears(page: Page): Promise<void> {
   const a = leafTile('a', 0, 0, 20, 20);
   const empty = buildEmptyProject();
-  const path = test.info().outputPath('long-years.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({
-      ...empty,
-      uiSettings: { project: { ...empty.uiSettings.project, timelineMinYear: -12000, timelineMaxYear: 13000 } },
-      histories: [
-        history('a', [
-          { year: -12000, end: -11000, features: [a.feature], vertices: a.vertices },
-          ...Array.from({ length: 30 }, (_, i) => (
-            { year: 1000 + i, end: 1001 + i, features: [a.feature], vertices: a.vertices }
-          )),
-        ]),
-      ],
-    }),
-    baseMapImage: new Uint8Array(),
-  }));
+  const path = writeProjectFile('long-years.gimoza', {
+    ...empty,
+    uiSettings: { project: { ...empty.uiSettings.project, timelineMinYear: -12000, timelineMaxYear: 13000 } },
+    histories: [
+      history('a', [
+        { year: -12000, end: -11000, features: [a.feature], vertices: a.vertices },
+        ...Array.from({ length: 30 }, (_, i) => (
+          { year: 1000 + i, end: 1001 + i, features: [a.feature], vertices: a.vertices }
+        )),
+      ]),
+    ],
+  });
   expect(await loadProject(page, path)).toBe('loaded');
   await leaveViewMode(page);
 }
@@ -196,15 +188,9 @@ test('B948: 重なりの解決で、区切りの無い長い名前が、重な�
       return { ...tile, feature: { ...tile.feature, attributes } };
     };
     const [a, b] = [named('a', -30), named('b', 10)];
-    const path = test.info().outputPath('long-names.gimoza');
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, buildTmap({
-      manifest: serialize({
-        ...buildEmptyProject(),
-        histories: [a, b].map((t, i) => history(['a', 'b'][i]!, [{ year: 0, features: [t.feature], vertices: t.vertices }])),
-      }),
-      baseMapImage: new Uint8Array(),
-    }));
+    const path = writeProjectFile('long-names.gimoza', {
+      histories: [a, b].map((t, i) => history(['a', 'b'][i]!, [{ year: 0, features: [t.feature], vertices: t.vertices }])),
+    });
     expect(await loadProject(page, path)).toBe('loaded');
     await leaveViewMode(page);
     await page.getByTestId('feature-list-item-b').click();

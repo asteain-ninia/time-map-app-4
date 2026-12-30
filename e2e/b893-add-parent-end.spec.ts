@@ -1,15 +1,11 @@
 // B893（FR-77）: 追加の候補に、現在の記録での終了時点を表示する。
 // 候補の番号・選択できること・保存結果は表示の追加で変えない。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence';
 import { timePointYearMonthDay } from '../src/domain/time/time-point';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { armAddAreaTool, jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 test('途中で終了する国の候補に終了年月日が示され、選べる', async () => {
   const finite = leafTile('finite', -30, -15, 20, 30);
@@ -21,15 +17,12 @@ test('途中で終了する国の候補に終了年月日が示され、選べ�
   const openHistory = history('open', [{
     year: 1000, features: [{ ...open.feature, attributes: { ...open.feature.attributes, name: '山の国' } }], vertices: open.vertices,
   }]);
-  const path = test.info().outputPath('add-parent-end.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({ manifest: serialize({
-    ...buildEmptyProject(),
+  const path = writeProjectFile('add-parent-end.gimoza', {
     histories: [
       { ...finiteHistory, series: { entries: [{ ...entry, end: timePointYearMonthDay(1234, 5, 6) }] } },
       openHistory,
     ],
-  }), baseMapImage: new Uint8Array() }));
+  });
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');

@@ -22,7 +22,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 
 import {
@@ -36,21 +36,9 @@ import {
   placeVertices,
   returnToViewMode,
   squareCorners,
+  type WorldPos,
+  vertexHandlePositions,
 } from './helpers';
-
-interface HandlePos {
-  readonly lon: number;
-  readonly lat: number;
-}
-
-async function vertexHandlePositions(page: Page): Promise<HandlePos[]> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getVertexHandlePositions: () => HandlePos[] };
-    }).__E2E__;
-    return e2e === undefined ? [] : e2e.getVertexHandlePositions();
-  });
-}
 
 test.describe('増分 3 の手直し — 実アプリで固定する', () => {
   test('A1: 隣が 1500 年から存在しても、0 年で動かした共有の角は 1500 年でも動いたまま', async () => {
@@ -161,7 +149,7 @@ test.describe('増分 3 の手直し — 実アプリで固定する', () => {
       // 「最後に描いた frame」の写しなので、離した直後はまだ引きずり中の姿が残っている。
       await expect(page.getByTestId('statusbar-result')).toContainText('経度 180 度以上');
       // **記録されない**（描き直したあとの頂点は元の場所に戻っている）。
-      const sortKey = (h: HandlePos): string => `${h.lon.toFixed(6)},${h.lat.toFixed(6)}`;
+      const sortKey = (h: WorldPos): string => `${h.lon.toFixed(6)},${h.lat.toFixed(6)}`;
       const expected = [...before].map(sortKey).sort();
       await expect
         .poll(async () => (await vertexHandlePositions(page)).map(sortKey).sort(), {

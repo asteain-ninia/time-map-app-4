@@ -1,21 +1,17 @@
 // より新しい年に歴史の錨が多い面 b と、それに重ねて編集する面 a の試験データと、編集の手順。効く
 // 年ごとに重なりを調べるので、歴史の錨が多いほど確定の計算が長くなる。
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 import { createCoordinate } from '../src/domain/coordinate';
 import { history, leafTile, type EntrySpec } from '../src/domain/deletion/fixtures';
 import { asRingId, asVertexId } from '../src/domain/ids';
-import { serialize } from '../src/domain/persistence/index';
 import { createShape, createTerritoryRing } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 
 import { enterEditMode, openPropertySection, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 /** b の歴史の錨の数。計算が画面へ何度も譲る長さになる。 */
 const ANCHORS = 2000;
@@ -34,13 +30,7 @@ export function writeProject(
     const entry: EntrySpec = { year: 900, features: [other.feature], vertices: other.vertices };
     histories.push(history('a', [other.end === undefined ? entry : { ...entry, end: other.end }]));
   }
-  const path = test.info().outputPath('many-anchors.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({ ...buildEmptyProject(), histories }),
-    baseMapImage: new Uint8Array(),
-  }));
-  return path;
+  return writeProjectFile('many-anchors.gimoza', { histories });
 }
 
 /** 右の辺に切れ込み（先は (-60,0)）があり、b がその切れ込みに立っている面。切れ込みの先を消すと重なる。 */

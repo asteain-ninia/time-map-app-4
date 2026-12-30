@@ -1,30 +1,20 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import {
   committedVertices, enterEditMode, expectCoveredByDraftConfirm, jumpToYear, launchApp, loadProject, projectStats,
   worldToClient,
 } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 // 選択解除の確認は画面を覆うので、答えるまで時間軸を動かせない。年を動かしてから答える形は無くなり、
 // ［入力中の内容を破棄］は 1 回で効いて選択も外れる。
 for (const response of ['return', 'discard', 'two-points'] as const) {
   test(`B431: 選択解除の確認の間は時間軸を動かせず、答えは 1 回で効く (${response})`, async () => {
     const face = leafTile('b', -20, -20, 40, 40);
-    const path = test.info().outputPath('time-during-deselect.gimoza');
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, buildTmap({
-      manifest: serialize({
-        ...buildEmptyProject(),
-        histories: [history('b', [{ year: 1000, features: [face.feature], vertices: face.vertices }])],
-      }),
-      baseMapImage: new Uint8Array(),
-    }));
+    const path = writeProjectFile('time-during-deselect.gimoza', {
+      histories: [history('b', [{ year: 1000, features: [face.feature], vertices: face.vertices }])],
+    });
     const { app, page } = await launchApp();
     try {
       expect(await loadProject(page, path)).toBe('loaded');

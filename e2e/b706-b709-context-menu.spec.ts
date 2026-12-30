@@ -1,23 +1,17 @@
 // 右クリックメニューの空白・集約・非表示・道具の案内（B706〜B709）。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 import { CONTEXT_MENU_ITEM_MESSAGES as LABEL } from '../src/domain/context-menu/item-messages';
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence';
-import { buildTmap } from '../src/shell/io/tmap';
 import { ADD_STRINGS } from '../src/ui/add/strings';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { jumpToYear, launchApp, leaveViewMode, loadProject, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 function writeMaterial(grouped: boolean): string {
   const a=leafTile('a',0,0,16,16,grouped?'P':undefined);
   const b=leafTile('b',35,0,16,16,grouped?'Q':undefined);
-  const path=test.info().outputPath('context-menu.gimoza');
-  mkdirSync(dirname(path),{recursive:true});
-  writeFileSync(path,buildTmap({manifest:serialize({
-    ...buildEmptyProject(), histories:[
+  return writeProjectFile('context-menu.gimoza', {
+    histories:[
       ...(grouped?[
         history('P',[{year:1000,features:[aggregate('P')],vertices:[]}]),
         history('Q',[{year:1000,features:[aggregate('Q')],vertices:[]}]),
@@ -25,8 +19,7 @@ function writeMaterial(grouped: boolean): string {
       history('a',[{year:1000,features:[a.feature],vertices:a.vertices}]),
       history('b',[{year:1000,features:[b.feature],vertices:b.vertices}]),
     ],
-  }),baseMapImage:new Uint8Array()}));
-  return path;
+  });
 }
 async function right(page:Page,lon:number,lat:number) {
   const p=await worldToClient(page,{lon,lat});

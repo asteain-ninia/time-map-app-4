@@ -2,81 +2,37 @@
 // 上位領域の一覧が出ていても、1366×768 のウィンドウではスクロールせずに説明を読める。800×600 でも確定ボタンと
 // 一覧の行を押せる。jsdom は寸法を測れないので、CSS の宣言の検査（`src/ui/reparent/reparent-layout.test.tsx`）
 // とは別に実際のウィンドウで測る。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
-import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 
-import { enterEditMode, jumpToYear, launchApp, loadProject } from './helpers';
+import {
+  enterEditMode,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  resizeWindow,
+  boxOf,
+  frontAtCenter,
+  type EdgeBox,
+} from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 /** 上位領域の一覧が 8 行の窓いっぱいになる数の地物。 */
 const IDS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'] as const;
 
 function writeProject(): string {
-  const path = test.info().outputPath('reparent-preview.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
   const histories = IDS.map((id, index) => {
     const face = leafTile(id, -150 + index * 24, -10, 20, 20);
     const feature = { ...face.feature, attributes: { ...face.feature.attributes, name: `国${id}` } };
     return history(id, [{ year: 1000, features: [feature], vertices: face.vertices }]);
   });
-  writeFileSync(
-    path,
-    buildTmap({
-      manifest: serialize({ ...buildEmptyProject(), histories }),
-      baseMapImage: new Uint8Array(),
-    }),
-  );
-  return path;
+  return writeProjectFile('reparent-preview.gimoza', { histories });
 }
-
-async function resizeTo(app: ElectronApplication, page: Page, width: number, height: number): Promise<void> {
-  await app.evaluate(
-    ({ BrowserWindow }, size) => {
-      BrowserWindow.getAllWindows()[0]!.setContentSize(size.width, size.height);
-    },
-    { width, height },
-  );
-  await expect
-    .poll(() =>
-      page.evaluate(
-        // 画面の倍率によっては、丸めで 1px ずれる（1366 を頼んで 1367 になる）。
-        (size) => Math.max(Math.abs(window.innerWidth - size.width), Math.abs(window.innerHeight - size.height)),
-        { width, height },
-      ),
-    )
-    .toBeLessThanOrEqual(1);
-  await page.waitForTimeout(250);
-}
-
-interface Box {
-  readonly top: number;
-  readonly bottom: number;
-  readonly left: number;
-  readonly right: number;
-}
-
-const boxOf = (locator: Locator): Promise<Box> =>
-  locator.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
-  });
-
-/** 要素の中央で、いちばん手前にあるのがその要素（かその中身）か。 */
-const frontAtCenter = (locator: Locator): Promise<boolean> =>
-  locator.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return hit !== null && (hit === el || el.contains(hit));
-  });
 
 /** 巻き取る器の中で、要素の全体が見えている範囲にあるか。 */
-const wholeInside = (inner: Box, outer: Box): boolean =>
+const wholeInside = (inner: EdgeBox, outer: EdgeBox): boolean =>
   inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5;
 
 async function openDialogWithList(page: Page): Promise<void> {
@@ -93,7 +49,7 @@ test('B592: 1366×768 で上位領域の一覧が出ていても、説明は巻�
   const path = writeProject();
   const { app, page } = await launchApp();
   try {
-    await resizeTo(app, page, 1366, 768);
+    await resizeWindow(app, page, 1366, 768);
     expect(await loadProject(page, path)).toBe('loaded');
     await jumpToYear(page, 1200);
     await enterEditMode(page);
@@ -154,7 +110,7 @@ test('B592: 800×600 でも、説明の最初の行が見え、確定と上位�
   const path = writeProject();
   const { app, page } = await launchApp();
   try {
-    await resizeTo(app, page, 800, 600);
+    await resizeWindow(app, page, 800, 600);
     expect(await loadProject(page, path)).toBe('loaded');
     await jumpToYear(page, 1200);
     await enterEditMode(page);
