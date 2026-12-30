@@ -74,7 +74,7 @@ export const nodeFsOps: FsOps = {
     await (handle as FileHandle).close();
   },
   rename: async (from, to) => {
-    await fsRename(from, to);
+    await renameWhenFree(() => fsRename(from, to));
   },
   unlink: async (path) => {
     await fsUnlink(path);
@@ -83,6 +83,29 @@ export const nodeFsOps: FsOps = {
     { listDir: fsReaddir, lstat: fsLstat, unlink: fsUnlink }, targetPath, now,
   ),
 };
+
+/** 付け替えを断られたときに、やり直す前に待つミリ秒。合計は約 0.6 秒。 */
+export const RENAME_RETRY_WAITS_MS: readonly number[] = [20, 40, 80, 160, 320];
+
+/**
+ * 名前を付け替える。Windows は、ウイルス対策などがファイルを一瞬開いているだけでも付け替えを断る。
+ * 続けて保存すると起こるので、少し待ってやり直す。断られ続けたら、最後のエラーを投げる。
+ */
+export async function renameWhenFree(
+  rename: () => Promise<void>,
+  wait: (ms: number) => Promise<unknown> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<void> {
+  for (const ms of RENAME_RETRY_WAITS_MS) {
+    try {
+      return await rename();
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      if (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') throw error;
+    }
+    await wait(ms);
+  }
+  await rename();
+}
 
 /**
  * 一時ファイルの名前。同じフォルダに置く。`token` で、同時の書き込みどうしが
