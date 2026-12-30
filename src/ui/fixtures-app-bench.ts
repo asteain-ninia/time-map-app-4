@@ -4,15 +4,16 @@
 // `fixtures-store-capture.ts`、手本は `app-dialog-state.test.tsx`）。操作は画面と同じ入口（ボタン・打鍵・地図の押下）から行う。jsdom はダイアログの覆いも
 // 部品の大きさも持たない ―― 覆いの後ろのボタンも押せてしまうので、画面で押せる操作かどうかは検査を書く側が見る。
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { Feature } from '../domain/feature';
 import type { DomainProject } from '../domain/persistence/index';
-import { serialize } from '../domain/persistence/index';
-import { timePointYear } from '../domain/time/time-point';
+import { checkConsistency, serialize } from '../domain/persistence/index';
+import { getCalendar } from '../domain/time/calendar';
+import { timePointYear, type TimePoint } from '../domain/time/time-point';
 import { FakeContext2D } from '../render/fake-canvas';
 import {
   DEFAULT_APP_PREFS,
@@ -24,6 +25,8 @@ import {
 } from '../shell/ipc/contract';
 
 import { App } from './App';
+import { PROPERTY_STRINGS } from './property/messages';
+import { MENU_ITEM_LABELS } from './shell/strings';
 import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 
 /** 地物に名前を付ける（`leafTile`・`aggregate` の名前は内部 id なので、画面に出る名前を見る検査で使う）。 */
@@ -285,4 +288,117 @@ export function clientOf(lon: number, lat: number): { readonly clientX: number; 
     clientX: ((lon - origin.lon) * 100) / (right.lon - origin.lon),
     clientY: ((lat - origin.lat) * 100) / (down.lat - origin.lat),
   };
+}
+
+/** メニューを開き、命令の番号で項目を押す。 */
+export async function runMenuCommand(app: AppBench, menu: string, command: string): Promise<void> {
+  await app.click(`menu-${menu}`);
+  const item = screen.getByTestId(`menu-items-${menu}`).querySelector(`[data-command="${command}"]`);
+  if (item === null) throw new Error(`${command} が無い`);
+  act(() => {
+    fireEvent.click(item);
+  });
+  await app.flush();
+}
+
+/** メニューを開き、画面の文言で項目を探し、押せることを確かめて押す。 */
+export async function runLabeledMenuCommand(
+  app: AppBench,
+  menu: 'edit' | 'file',
+  command: keyof typeof MENU_ITEM_LABELS,
+): Promise<void> {
+  await app.click(`menu-${menu}`);
+  const item = screen
+    .getAllByRole('menuitem')
+    .find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[command]));
+  expect(item, command).toBeDefined();
+  expect(item, command).not.toBeDisabled();
+  act(() => {
+    fireEvent.click(item!);
+  });
+  await app.flush();
+}
+
+export async function typeInto(app: AppBench, testId: string, value: string): Promise<void> {
+  act(() => {
+    fireEvent.change(screen.getByTestId(testId), { target: { value } });
+  });
+  await app.flush();
+}
+
+/** 押せるようになるのを待って押す。 */
+export async function clickWhenEnabled(app: AppBench, testId: string): Promise<void> {
+  await waitFor(() => expect(screen.getByTestId(testId)).not.toBeDisabled());
+  await app.click(testId);
+}
+
+/** 入力欄から焦点を外して、Ctrl+Z か Ctrl+Y を打つ（欄の中では欄の取り消しになる）。 */
+export async function historyKey(app: AppBench, key: 'z' | 'y'): Promise<void> {
+  act(() => (document.activeElement as HTMLElement | null)?.blur());
+  await app.key(key, { ctrlKey: true, code: key === 'z' ? 'KeyZ' : 'KeyY' });
+}
+
+/** 年月日のある時点へ移動する（年だけなら `AppBench.moveTo`）。 */
+export async function moveToTime(app: AppBench, time: TimePoint): Promise<void> {
+  act(() => app.store.getState().setCurrentTime(time, TIME_CHANGE_SOURCE.NumericJump));
+  await app.flush();
+}
+
+/** 右サイドバーの名前の欄（追加の道具の名前の欄は別）。 */
+export function propertyNameInput(): HTMLElement {
+  const found = screen
+    .getAllByLabelText(PROPERTY_STRINGS.nameLabel)
+    .find((element) => element.getAttribute('data-testid') !== 'add-name');
+  if (found === undefined) throw new Error('右サイドバーに名前の欄が無い');
+  return found;
+}
+
+/** 開くときの検査が、不整合もお知らせも出さない。 */
+export function expectConsistent(root: DomainProject): void {
+  const checked = checkConsistency(root, getCalendar('gregorian'));
+  expect(checked.inconsistencies).toEqual([]);
+  expect(checked.notices ?? []).toEqual([]);
+}
+
+/** 不整合が無く、元に戻すと `start` に、やり直すと元の形に戻り、開き直しても変わらない。 */
+export async function expectKept(app: AppBench, start: DomainProject): Promise<void> {
+  const current = (): DomainProject => app.store.getState().domain;
+  expectConsistent(current());
+  const after = serialize(current());
+  await historyKey(app, 'z');
+  expect(serialize(current())).toEqual(serialize(start));
+  await historyKey(app, 'y');
+  expect(serialize(current())).toEqual(after);
+  await app.click('tool-edit.select');
+  await app.open(current());
+  await app.click('unsaved-discard');
+  expect(app.has('repair-dialog')).toBe(false);
+  expect(serialize(current())).toEqual(after);
+}
+
+/** 差し替えた予約を、確定が終わるまで 1 つずつ進める。 */
+export async function drainQueue(app: AppBench, queued: (() => void)[]): Promise<void> {
+  for (let pass = 0; queued.length > 0 && pass < 200; pass += 1) {
+    act(() => queued.shift()!());
+    await app.flush();
+  }
+  expect(queued).toHaveLength(0);
+}
+
+/** 右クリックのメニューから、文言で項目を選ぶ。 */
+export async function chooseContextMenu(app: AppBench, label: string): Promise<void> {
+  const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === label);
+  expect(item, label).toBeDefined();
+  act(() => {
+    fireEvent.click(item!);
+  });
+  await app.flush();
+}
+
+/** 地物の一覧の行を右クリックする。 */
+export async function openLedgerRowMenu(app: AppBench, id: string): Promise<void> {
+  act(() => {
+    fireEvent.contextMenu(screen.getByTestId(`ledger-row-${id}`));
+  });
+  await app.flush();
 }

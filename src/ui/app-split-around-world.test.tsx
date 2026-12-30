@@ -3,10 +3,9 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { FEATURE_KIND } from '../domain/feature';
-import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
-import { getCalendar } from '../domain/time/calendar';
+import { type DomainProject } from '../domain/persistence/index';
 import { timePointYear } from '../domain/time/time-point';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, expectKept } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { project } from './fixtures-vanish-shape';
 import { box, circle, face, N, oneYear, type Face } from './fixtures-world-circling';
@@ -51,22 +50,6 @@ async function finish(app: AppBench): Promise<void> {
   act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新しい国' } }); });
   await app.click('add-save');
   await waitFor(() => expect(app.has('add-name')).toBe(false));
-}
-async function expectKept(app: AppBench, start: DomainProject): Promise<void> {
-  const checked = checkConsistency(domainOf(app), getCalendar('gregorian'));
-  expect(checked.inconsistencies).toEqual([]);
-  expect(checked.notices ?? []).toEqual([]);
-  const after = serialize(domainOf(app));
-  act(() => (document.activeElement as HTMLElement | null)?.blur());
-  await app.key('z', { ctrlKey: true, code: 'KeyZ' });
-  expect(serialize(domainOf(app))).toEqual(serialize(start));
-  await app.key('y', { ctrlKey: true, code: 'KeyY' });
-  expect(serialize(domainOf(app))).toEqual(after);
-  await app.click('tool-edit.select');
-  await app.open(domainOf(app));
-  await app.click('unsaved-discard');
-  expect(app.has('repair-dialog')).toBe(false);
-  expect(serialize(domainOf(app))).toEqual(after);
 }
 
 it.each([

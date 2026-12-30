@@ -3,8 +3,6 @@
 // 連続適用するためのテスト用ユーティリティ。確定結果はコマンド単位（`command`）で履歴に積むため、取り消し・やり
 // 直しも画面と同じ経路を通る。単体テスト（`vanish-shape-*.test.ts`）だけが使用する。
 
-import { createAnchor } from '../domain/anchor';
-import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import type { Command } from '../domain/command/command';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
@@ -12,20 +10,18 @@ import {
   FEATURE_KIND,
   createAggregateFeature,
   createLeafFeature,
-  type Feature, type AggregateFeature,
+  type AggregateFeature,
   type LeafFeature,
 } from '../domain/feature';
 import { existenceIndexOf, existenceIntervals, existingSliceAt, recordedSliceAt } from '../domain/hierarchy/existence';
-import { asAnchorId, asFeatureId, asRingId, asVertexId, type AnchorId } from '../domain/ids';
+import { asFeatureId, asRingId, asVertexId, type AnchorId } from '../domain/ids';
 import { checkConsistency, type Inconsistency } from '../domain/persistence/consistency';
-import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
 import { checkBeforeSave, isBlockingPreSaveProblem } from '../domain/persistence/pre-save';
-import { manifestToProject, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { snapshotForDeletedFeature } from '../domain/ring-edit/confirm';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, type TimePoint } from '../domain/time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
+import { createVertex, type Vertex } from '../domain/vertex';
 
 import { createLiveShapeEditBinding, createVertexDeleteBinding } from './consistency-binding';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
@@ -36,6 +32,7 @@ import { buildVertexDeletePlan } from './vertex-delete';
 import { childIdsIn } from '../domain/hierarchy/fixtures-existence';
 
 export { project } from './fixtures-project';
+export { hist, reopen, type EntrySpec } from './fixtures-records';
 
 export const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -72,31 +69,6 @@ export const aggOf = (id: string, parent?: string): AggregateFeature =>
     parent === undefined ? {} : { parentId: asFeatureId(parent) },
   );
 
-export interface EntrySpec {
-  readonly year: number;
-  readonly end?: number;
-  readonly features: readonly Feature[];
-  readonly vertices: readonly Vertex[];
-}
-
-export function hist(owner: string, entries: readonly EntrySpec[]): FeatureHistory {
-  return {
-    featureId: asFeatureId(owner),
-    series: {
-      entries: entries.map((e) =>
-        createAnchorEntry(
-          createAnchor(asAnchorId(`a-${owner}-${String(e.year)}`), {
-            features: e.features,
-            vertices: createVertexStore(e.vertices),
-          }),
-          timePointYear(e.year),
-          e.end === undefined ? null : timePointYear(e.end),
-        ),
-      ),
-    },
-  };
-}
-
 /** 読み込みの検査の結果を「種類/詳細[地物]@年」の文字列で。 */
 export const issues = (root: DomainRoot): string[] =>
   checkConsistency(root, calendar).inconsistencies.map(issueText);
@@ -110,13 +82,6 @@ export const preSave = (root: DomainRoot): string[] =>
   checkBeforeSave(root, calendar).map(
     (p) => `${p.kind}(${isBlockingPreSaveProblem(p) ? '止める' : '聞く'})`,
   );
-
-/** 保存 → 開き直し（JSON を通す）。 */
-export function reopen(root: DomainRoot): DomainRoot {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))));
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error('開き直せない');
-  return manifestToProject(parsed.manifest) as DomainRoot;
-}
 
 /** その地物の自分の系列の錨の開始年（終わりがあれば「開始-終わり」）。系列が無ければ null。 */
 export function starts(root: DomainRoot, owner: string): string[] | null {

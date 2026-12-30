@@ -10,33 +10,29 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchor } from '../domain/anchor';
-import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import {
   PROCESS_STATUS,
   createEditProposal,
-  type ConflictsPendingResult,
   type EditProposal,
   type ProcessResult,
 } from '../domain/consistency/index';
 import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeature } from '../domain/feature';
-import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
-import { checkConsistency } from '../domain/persistence/consistency';
+import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
-import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
+import { createVertex, type Vertex } from '../domain/vertex';
 import { buildSnapshot } from '../domain/editing/edit-flow';
 import { createLiveAddBinding, createLiveShapeEditBinding, type LiveConsistencyBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { accessOf, paused } from './fixtures-commit';
 import { project } from './fixtures-project';
+import { hist, loadIssues } from './fixtures-records';
 import { featuresAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { applyToEnd } from '../test-support/apply-to-end';
 
-const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const T = timePointYear(1000);
 
@@ -60,23 +56,8 @@ const tile = (id: string, corners: readonly Corner[], parent?: string): { featur
   );
   return { feature, vertices };
 };
-type Record = { readonly year: number; readonly features: readonly Feature[]; readonly vertices: readonly Vertex[] };
-const historyOf = (owner: string, records: readonly Record[]): FeatureHistory => ({
-  featureId: asFeatureId(owner),
-  series: {
-    entries: records.map((r) =>
-      createAnchorEntry(
-        createAnchor(asAnchorId(`a-${owner}-${String(r.year)}`), {
-          features: r.features,
-          vertices: createVertexStore(r.vertices),
-        }),
-        timePointYear(r.year),
-      ),
-    ),
-  },
-});
 const history = (owner: string, features: readonly Feature[], vertices: readonly Vertex[]): FeatureHistory =>
-  historyOf(owner, [{ year: 0, features, vertices }]);
+  hist(owner, [{ year: 0, features, vertices }]);
 
 const FOUR: ReadonlyArray<readonly [string, readonly Corner[]]> = [
   ['A', box(0, 10, 0, 10)],
@@ -107,11 +88,11 @@ function aggregateOfFour(extra: readonly FeatureHistory[] = []): DomainRoot {
 /** A・B・D・E は 0 年から最上位で、1500 年から P の下位領域になる。 */
 function aggregateFrom1500(): DomainRoot {
   return project([
-    historyOf('P', [{ year: 1500, features: [aggregateP()], vertices: [] }]),
+    hist('P', [{ year: 1500, features: [aggregateP()], vertices: [] }]),
     ...FOUR.map(([id, corners]) => {
       const top = tile(id, corners);
       const child = tile(id, corners, 'P');
-      return historyOf(id, [
+      return hist(id, [
         { year: 0, features: [top.feature], vertices: top.vertices },
         { year: 1500, features: [child.feature], vertices: child.vertices },
       ]);
@@ -119,14 +100,6 @@ function aggregateFrom1500(): DomainRoot {
   ]);
 }
 
-const access = (root: DomainRoot) => {
-  let n = 0;
-  return {
-    getRoot: () => root,
-    nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
-    nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
-  };
-};
 /** 上位領域なしの面 X を `corners` で描く提案。 */
 function addTopLevel(corners: readonly Corner[]) {
   const vertices = corners.map(([lon, lat], i) => createVertex(asVertexId(`x${String(i)}`), { lon, lat }));
@@ -138,13 +111,9 @@ function addTopLevel(corners: readonly Corner[]) {
   );
   return createEditProposal(feature.id, T, { feature, vertices, sharedCandidateIds: new Map<never, never>() });
 }
-function paused(result: ProcessResult<DomainRoot>): ConflictsPendingResult<DomainRoot> {
-  if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合解決のダイアログが出ない: ${result.status}`);
-  return result;
-}
 /** 描いて、出た競合をすべて `priority` を優先して解く。 */
 function addResolving(root: DomainRoot, corners: readonly Corner[], priority: 'drawn' | 'children'): ProcessResult<DomainRoot> {
-  return resolving(createLiveAddBinding(access(root)), addTopLevel(corners), priority);
+  return resolving(createLiveAddBinding(accessOf(root)), addTopLevel(corners), priority);
 }
 /** 提案を確定にかけ、出た競合をすべて `priority`（提案の地物か、相手か）を優先して解く。 */
 function resolving<Snapshot>(
@@ -163,8 +132,6 @@ function resolving<Snapshot>(
     }),
   );
 }
-const loadIssues = (root: DomainRoot): readonly string[] =>
-  checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${String(i.detail ?? '')}`);
 /** その年の地物 `id` の、記録に書かれた上位領域。 */
 const parentAt = (root: DomainRoot, id: string, year: number): string | undefined => {
   const feature = featuresAt(root, timePointYear(year)).find((f) => f.id === asFeatureId(id));
@@ -202,7 +169,7 @@ describe('B348: 描いた面を優先して下位領域を削ると、集約地�
       { parentId: asFeatureId('P') },
     );
     const proposal = createEditProposal(feature.id, T, { feature, vertices, sharedCandidateIds: new Map<never, never>() });
-    const result = resolving(createLiveAddBinding(access(aggregateOfFour())), proposal, 'drawn');
+    const result = resolving(createLiveAddBinding(accessOf(aggregateOfFour())), proposal, 'drawn');
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     expect(loadIssues(result.state)).toEqual([]);
   });
@@ -222,7 +189,7 @@ describe('B348: 描いた面を優先して下位領域を削ると、集約地�
     expect(loadIssues(root)).toEqual([]);
     const moved = x.vertices.map((v) => createVertex(v.id, { lon: v.coordinate.lon - 25, lat: v.coordinate.lat }));
     const proposal = createEditProposal(x.feature.id, T, buildSnapshot({ feature: x.feature, vertices: moved }));
-    const binding = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove);
+    const binding = createLiveShapeEditBinding(accessOf(root), UI_COMMAND_LABEL.FeatureMove);
     const result = resolving(binding, proposal, 'drawn');
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     expect(loadIssues(result.state)).toEqual([]);
@@ -251,7 +218,7 @@ describe('B348: 描いた面を優先して下位領域を削ると、集約地�
     const root = project([
       history('P', [p], []),
       ...children.map((c) => history(String(c.feature.id), [c.feature], c.vertices)),
-      historyOf('B', [
+      hist('B', [
         { year: 0, features: [early.feature], vertices: early.vertices },
         { year: 1500, features: [late.feature], vertices: late.vertices },
       ]),

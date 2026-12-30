@@ -10,21 +10,19 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchorEntry } from '../domain/anchor-series';
 import { parentExisting, parentNone } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
-import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
+import { aggregate, fid, leafTile } from '../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, withAttributes, type Feature } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../domain/ids';
-import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
 import { checkConsistency, checkHierarchyOverTime } from '../domain/persistence/consistency';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
-import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
+import { projectsEqual, type FeatureHistory } from '../domain/persistence/serialize';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
@@ -33,7 +31,9 @@ import { createVertex, getVertex, type Vertex } from '../domain/vertex';
 import { createLiveAddBinding, createLiveAffiliationBinding, createLiveShapeEditBinding } from './consistency-binding';
 import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
+import { accessOf } from './fixtures-commit';
 import { project } from './fixtures-project';
+import { histAt, reopen } from './fixtures-records';
 import { featuresAt, leafAtPoint, verticesAt } from './live-lookup';
 import {
   buildChangeStartIntent,
@@ -48,15 +48,6 @@ const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 
-function hist(id: string, year: number, features: readonly Feature[], vertices: readonly Vertex[], end: number | null = null): FeatureHistory {
-  return {
-    featureId: fid(id),
-    series: {
-      entries: [createAnchorEntry(anchorOf(`anc-${id}-${String(year)}`, features, vertices), Y(year), end === null ? null : Y(end))],
-    },
-  };
-}
-
 /** 0 年から最上位の面情報 `ids`（一辺 10 の四角を横に並べ、隣と共有頂点でつなぐ）。`ends` は終わりの年。 */
 function tiles(ids: readonly string[], ends: Readonly<Record<string, number>> = {}): DomainRoot {
   const made: { feature: Feature; vertices: Vertex[] }[] = [];
@@ -64,18 +55,9 @@ function tiles(ids: readonly string[], ends: Readonly<Record<string, number>> = 
   ids.forEach((id, i) => {
     const t = leafTile(id, i * 10, 0, 10, 10, undefined, made);
     made.push(t);
-    histories.push(hist(id, 0, [t.feature], t.vertices, ends[id] ?? null));
+    histories.push(histAt(id, 0, [t.feature], t.vertices, ends[id] ?? null));
   });
   return project(histories);
-}
-
-function access(root: DomainRoot) {
-  let n = 0;
-  return {
-    getRoot: () => root,
-    nextVertexId: () => asVertexId(`q-v-${String((n += 1))}`),
-    nextRingId: () => asRingId(`q-r-${String((n += 1))}`),
-  };
 }
 
 /** 所属変更（画面の束ね）。`to` が undefined なら最上位へ。 */
@@ -88,7 +70,7 @@ function reparent(root: DomainRoot, target: string, to: string | undefined, year
     { idState: createIdGeneratorState(0, 0), now: () => 1, vertexStore: verticesAt(root, t), reservedIds: collectRawIds(root) },
   );
   if (built.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${JSON.stringify(built)}`);
-  const moved = createLiveAffiliationBinding(access(root)).startProcess(toAffiliationEditProposal(built.proposal, t));
+  const moved = createLiveAffiliationBinding(accessOf(root, 'q')).startProcess(toAffiliationEditProposal(built.proposal, t));
   if (moved.status !== PROCESS_STATUS.Committed) throw new Error(`所属変更が確定しなかった: ${JSON.stringify(moved)}`);
   return moved.state;
 }
@@ -109,7 +91,7 @@ function addInside(root: DomainRoot, id: string, west: number, south: number, si
     createShape([createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id))]),
     { parentId: parent },
   );
-  const result = createLiveAddBinding(access(root)).startProcess(
+  const result = createLiveAddBinding(accessOf(root, 'q')).startProcess(
     createEditProposal(feature.id, Y(year), { feature, vertices, sharedCandidateIds: new Map<never, never>() }),
   );
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(`追加が確定しなかった: ${result.status}`);
@@ -117,7 +99,7 @@ function addInside(root: DomainRoot, id: string, west: number, south: number, si
 }
 
 function startInterval(root: DomainRoot, intent: AnchorIntervalEditIntent) {
-  return createLiveIntervalBinding(access(root)).start(intent);
+  return createLiveIntervalBinding(accessOf(root, 'q')).start(intent);
 }
 
 /** 存続期間の編集を画面と同じ道で確定する。押す前の空打ちは確定と同じ記録を返す。 */
@@ -138,15 +120,9 @@ function anchorIdOf(root: DomainRoot, id: string | FeatureId, year: number): Anc
   return entry.anchor.id;
 }
 
-function reopened(root: DomainRoot): DomainRoot {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return manifestToProject(parsed.manifest);
-}
-
 /** 読み込みの検査・年をまたぐ検査・保存前の確認・開き直した後の検査による指摘一覧（すべて空のはず）。 */
 function complaints(root: DomainRoot): unknown[] {
-  const again = reopened(root);
+  const again = reopen(root);
   return [
     ...checkConsistency(root, calendar).inconsistencies.map((i) => ['load', i.detail ?? i.kind, i.featureIds.map(String), i.atTime?.year]),
     ...checkHierarchyOverTime(root.histories, calendar).map((i) => ['over-time', i.detail ?? i.kind, i.featureIds.map(String)]),
@@ -272,7 +248,7 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
 
   it('B252 の例 2・B253: 面情報の中に描いた州の開始年を前へ動かすと、その期間の国が「州 ＋ 国の直轄領」を束ねる', () => {
     const p = leafTile('P', 0, 0, 40, 40);
-    const drawn = addInside(project([hist('P', 1000, [p.feature], p.vertices)]), 'C', 10, 10, 10, 1200, fid('P'));
+    const drawn = addInside(project([histAt('P', 1000, [p.feature], p.vertices)]), 'C', 10, 10, 10, 1200, fid('P'));
     expect(lookAt(drawn, 'P', 1200).kind).toBe(FEATURE_KIND.Aggregate);
     const after = commitInterval(drawn, buildChangeStartIntent(fid('C'), anchorIdOf(drawn, 'C', 1200), Y(1100)));
     const look = lookAt(after, 'P', 1150);
@@ -290,9 +266,9 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
     const p = leafTile('P', 0, 0, 10, 10, 'G');
     const q = leafTile('Q', 10, 0, 10, 10, 'G', [p]);
     const root = project([
-      hist('G', 1000, [aggregate('G')], []),
-      hist('P', 1000, [p.feature], p.vertices),
-      hist('Q', 1000, [q.feature], q.vertices),
+      histAt('G', 1000, [aggregate('G')], []),
+      histAt('P', 1000, [p.feature], p.vertices),
+      histAt('Q', 1000, [q.feature], q.vertices),
     ]);
     const widened = commitInterval(root, buildChangeStartIntent(fid('G'), anchorIdOf(root, 'G', 1000), Y(800)));
     expect(lookAt(widened, 'G', 900).kind).toBe(FEATURE_KIND.Leaf);
@@ -326,9 +302,9 @@ describe('問 2 の段 Q2-12a: 上位領域が末端地物の年に下位領域�
       const a = leafTile('a', 0, 0, 10, 10, 'F');
       const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
       const root = project([
-        hist('F', 0, [aggregate('F')], []),
-        hist('a', 0, [a.feature], a.vertices),
-        hist('b', 0, [b.feature], b.vertices),
+        histAt('F', 0, [aggregate('F')], []),
+        histAt('a', 0, [a.feature], a.vertices),
+        histAt('b', 0, [b.feature], b.vertices),
       ]);
       const after = commitInterval(root, buildChangeStartIntent(fid('F'), anchorIdOf(root, 'F', 0), Y(-100)));
       expect(lookAt(after, 'F', -50).kind).toBe(FEATURE_KIND.Leaf);
@@ -383,7 +359,7 @@ function moveVertex(root: DomainRoot, id: FeatureId, vertexId: string, to: { lon
   const target = featuresAt(root, at).find((f) => f.id === id);
   if (target === undefined) throw new Error(`${String(year)} 年に ${String(id)} が居ない`);
   const moved = createVertex(asVertexId(vertexId), to);
-  const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.Edit).startProcess(
+  const result = createLiveShapeEditBinding(accessOf(root, 'q'), UI_COMMAND_LABEL.Edit).startProcess(
     createEditProposal(id, at, { feature: target, vertices: [moved] }),
   );
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(`形の編集が確定しなかった: ${result.status}`);

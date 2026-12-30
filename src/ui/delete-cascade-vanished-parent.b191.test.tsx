@@ -3,49 +3,35 @@
 // （consistency-binding）とすべての年からの削除を通して確かめる。この不要な参照は削除確定時の最後の後処理で外す。
 import { describe, expect, it } from 'vitest';
 
-import { createAnchorEntry } from '../domain/anchor-series';
 import { parentExisting, type ParentDecision } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { deleteFeatureFromHistories } from '../domain/deletion/bundle';
-import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
+import { aggregate, fid, leafTile } from '../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
-import { FEATURE_KIND, type Feature } from '../domain/feature';
+import { FEATURE_KIND } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit } from '../domain/knife/split-geometry';
-import { checkConsistency, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
+import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { checkBeforeSave, isBlockingPreSaveProblem } from '../domain/persistence/pre-save';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
-import type { Vertex } from '../domain/vertex';
 
 import { createLiveAffiliationBinding, createLiveKnifeBinding } from './consistency-binding';
 import { project } from './fixtures-project';
+import { histOfRows } from './fixtures-records';
 import { featuresAt, verticesAt } from './live-lookup';
 import { splitOnScreen } from '../test-support/screen-proposals';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
-
-type Rec = readonly [number, number | null, readonly Feature[], readonly Vertex[]];
-
-function hist(id: string, records: readonly Rec[]): FeatureHistory {
-  return {
-    featureId: fid(id),
-    series: {
-      entries: records.map(([start, end, features, vertices]) =>
-        createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, features, vertices), Y(start), end === null ? null : Y(end)),
-      ),
-    },
-  };
-}
 
 let seq = 0;
 
@@ -115,10 +101,10 @@ describe('B191: 削除の連鎖でどの年からも消えた上位領域を、�
     const c = leafTile('C', 0, 0, 10, 10, undefined, [k]);
     const q = leafTile('Q', 10, 0, 10, 10, undefined, [c]);
     const root = project([
-      hist('P', [[1100, 1500, [aggregate('P')], []]]),
-      hist('K', [[1100, 1500, [k.feature], k.vertices]]),
-      hist('C', [[1000, null, [c.feature], c.vertices]]),
-      hist('Q', [[1000, null, [q.feature], q.vertices]]),
+      histOfRows('P', [[1100, 1500, [aggregate('P')], []]]),
+      histOfRows('K', [[1100, 1500, [k.feature], k.vertices]]),
+      histOfRows('C', [[1000, null, [c.feature], c.vertices]]),
+      histOfRows('Q', [[1000, null, [q.feature], q.vertices]]),
     ]);
     expect(problems(root)).toEqual([]);
     const moved = reparent(root, 1200, ['C'], parentExisting(fid('P')));

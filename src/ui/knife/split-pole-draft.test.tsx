@@ -23,6 +23,7 @@ import { combineWorldAreas } from '../../domain/world-ring/world-area-ops';
 import { sameWorldLand, worldAreaOfPlanar, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
 import { developedArea, locateInWorldArea, oneTurnRings, ordinaryRing, worldAreaDeg2, worldAreaKm2, type WorldArea } from '../../domain/world-ring/world-ring';
 import { buildKnifePrimitives } from '../../render/knife-batch';
+import { randomIndexOf } from '../../test-support/random';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { F, issues, project, Y } from '../fixtures-vanish-shape';
@@ -65,14 +66,6 @@ const FACES = {
 };
 const landsOf = (root: DomainRoot): WorldArea[] => piecesAt(root, 'A').map((id) => landAt(root, id)!);
 
-function randomOf(seed: number): (count: number) => number {
-  let state = seed;
-  return (count) => {
-    state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
-    return Math.floor((state / 0x80000000) * count);
-  };
-}
-
 /** 地図の中と極の上の点を混ぜた線。 */
 function randomLine(pick: (count: number) => number): LonLat[] {
   let lon = pick(12) * 10 - 60;
@@ -111,7 +104,7 @@ const overlapOf = (land: WorldArea, loop: readonly WorldCoordinate[]): WorldArea
 
 describe.each(Object.entries(FACES))('%s を極に届く線で分ける', (name, make) => {
   it('閉じた線の仮の囲みが、確定した片の 1 つになり、片どうしは境で合う', () => {
-    const pick = randomOf(5);
+    const pick = randomIndexOf(5);
     let committed = 0;
     for (let i = 0; i < 300; i += 1) {
       const at = randomLine(pick);
@@ -134,7 +127,7 @@ describe.each(Object.entries(FACES))('%s を極に届く線で分ける', (name,
   });
 
   it('開いた線の仮の線は、確定した片の境になる', () => {
-    const pick = randomOf(9);
+    const pick = randomIndexOf(9);
     let committed = 0;
     for (let i = 0; i < 300; i += 1) {
       // 端が土地の中にある線は、端の側が境にならない。両端は面の外に置く。
@@ -167,7 +160,7 @@ describe.each(Object.entries(FACES))('%s を極に届く線で分ける', (name,
   });
 
   it('残す面を選ぶ画面の面積・番号の位置・大小は、確定した面のものになる', () => {
-    const pick = randomOf(21);
+    const pick = randomIndexOf(21);
     let committed = 0;
     for (let i = 0; i < 300; i += 1) {
       const closed = pick(2) === 0;

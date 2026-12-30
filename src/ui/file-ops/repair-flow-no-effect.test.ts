@@ -19,9 +19,6 @@ import {
   PARSE_OUTCOME,
   REPAIR_OPTION,
   checkConsistency,
-  manifestToProject,
-  parseManifest,
-  serialize,
   type DomainProject,
   type Inconsistency,
 } from '../../domain/persistence/index';
@@ -37,15 +34,10 @@ import {
   buildRepairRows,
   defaultRepairChoices,
 } from './repair-flow';
+import { reopen } from '../fixtures-records';
 
 const CAL = getCalendar('gregorian');
 const y = timePointYear;
-
-function reopen(p: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(p))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return manifestToProject(parsed.manifest);
-}
 
 /** 一度も子を持たない集約地物。 */
 function lonely(): DomainProject {

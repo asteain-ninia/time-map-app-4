@@ -16,11 +16,17 @@ import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';
 import type { SaveRequest, SaveResponse } from '../shell/ipc/contract';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import {
+  mountApp,
+  withName,
+  type AppBench,
+  runLabeledMenuCommand,
+  typeInto,
+  expectConsistent,
+} from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, featuresAt, recordedFeaturesAt, verticesAt } from './live-lookup';
 import { COMMAND_ID } from './shell/commands';
-import { MENU_ITEM_LABELS } from './shell/strings';
 import { EDIT_MODE } from './state/session';
 import { TIME_CHANGE_SOURCE } from './state/store';
 
@@ -38,13 +44,6 @@ const named = (f:Feature,name:string):Feature=>({...withName(f,name),color:manua
 const root = (app: AppBench) => app.store.getState().domain;
 const record = (p: DomainProject): Manifest => structuredClone(serialize(p));
 const row = (p: DomainProject,id: string) => p.histories.find(h => h.featureId === fid(id))!;
-async function menu(app: AppBench,which: 'edit'|'file',command: keyof typeof MENU_ITEM_LABELS): Promise<void> {
-  await app.click('menu-'+which);
-  const item=screen.getAllByRole('menuitem').find(e=>e.textContent?.startsWith(MENU_ITEM_LABELS[command]));
-  expect(item,command).toBeDefined();
-  expect(item,command).not.toBeDisabled();
-  act(()=>{fireEvent.click(item!);}); await app.flush();
-}
 async function editingAt(app: AppBench, at: TimePoint, depth=2): Promise<void> {
   if(app.store.getState().mode===EDIT_MODE.View) await app.click('mode-view');
   if(app.text('app-active-tool')!=='edit.select') await app.click('tool-edit.select');
@@ -60,9 +59,6 @@ async function select(app: AppBench,id: string,at: TimePoint,point: Point): Prom
 async function openDetails(app: AppBench,id: string,summary: string): Promise<void> {
   if(!screen.getByTestId<HTMLDetailsElement>(id).open) await app.click(summary);
 }
-async function input(app: AppBench,id: string,value: string): Promise<void> {
-  act(()=>{fireEvent.change(screen.getByTestId(id),{target:{value}});});await app.flush();
-}
 async function confirm(app: AppBench,id: string): Promise<void> {
   await waitFor(()=>expect(screen.getByTestId(id)).not.toBeDisabled());
   await app.click(id);
@@ -71,12 +67,12 @@ const path='/tmp/q106.gimoza';
 async function roundTrip(app: AppBench,zip:{bytes?:Uint8Array;count:number},before: Manifest,after: Manifest): Promise<void> {
   await app.click('tool-edit.select');
   expect(record(root(app))).toEqual(after);
-  await menu(app,'edit',COMMAND_ID.EditUndo);
+  await runLabeledMenuCommand(app,'edit',COMMAND_ID.EditUndo);
   expect(record(root(app)),'undo').toEqual(before);
-  await menu(app,'edit',COMMAND_ID.EditRedo);
+  await runLabeledMenuCommand(app,'edit',COMMAND_ID.EditRedo);
   expect(record(root(app)),'redo').toEqual(after);
   const beforeSave=zip.count;
-  await menu(app,'file',COMMAND_ID.FileSave);
+  await runLabeledMenuCommand(app,'file',COMMAND_ID.FileSave);
   if(app.has('overwrite-confirm')) await app.click('overwrite-confirm');
   await waitFor(()=>expect(zip.count).toBeGreaterThan(beforeSave));
   await waitFor(()=>expect(app.store.getState().projectDirty).toBe(false));
@@ -85,7 +81,7 @@ async function roundTrip(app: AppBench,zip:{bytes?:Uint8Array;count:number},befo
   expect(loaded.manifest,'ZIP').toEqual(after);
   const old=root(app);
   app.api.next=async()=>loaded;
-  await menu(app,'file',COMMAND_ID.FileOpen);
+  await runLabeledMenuCommand(app,'file',COMMAND_ID.FileOpen);
   await waitFor(()=>expect(app.has('repair-dialog')||root(app)!==old).toBe(true));
   expect(app.has('repair-dialog')).toBe(false);
   expect(root(app)).not.toBe(old);
@@ -177,11 +173,6 @@ function sharedAt(p:DomainProject,year:number,a:Feature,b:Feature,points:readonl
     expect(matches,'shared '+String(a.id)+'/'+String(b.id)+' '+lon+','+lat).toHaveLength(1);
   }
 }
-function noProblems(p:DomainProject):void{
-  const report=checkConsistency(p,cal);
-  expect(report.inconsistencies).toEqual([]);
-  expect(report.notices??[]).toEqual([]);
-}
 function untouched(before:Manifest,after:Manifest,ids:readonly string[]):void{
   for(const id of ids)expect(after.histories.find(h=>h.featureId===id),'untouched '+id).toEqual(before.histories.find(h=>h.featureId===id));
 }
@@ -214,7 +205,7 @@ async function add(app:AppBench,m:Material):Promise<string>{
   // 他の面の内側へは、外から描き始めた頂点を配置できない（FR-29）。一周する国の内側の 2 点から描き始める。
   for(const [lon,lat] of [[east,north],[west,north],[west,south],[east,south]] as const)await app.tap('add-input-layer',foldLon(lon),lat);
   await app.click('add-complete');
-  await input(app,'add-name','Added');
+  await typeInto(app,'add-name','Added');
   await confirm(app,'add-save');
   await waitFor(()=>expect(app.has('conflict-dialog')).toBe(true));
   const radio=[...screen.getByTestId('conflict-dialog').querySelectorAll<HTMLInputElement>('input[data-testid^="policy-"]')];
@@ -243,7 +234,7 @@ async function merge(app:AppBench,m:Material):Promise<void>{
   await confirm(app,'merge-confirm');
   await waitFor(()=>expect(app.has('merge-options-dialog')).toBe(true));
   await app.click('merge-property-new');
-  await input(app,'merge-property-new-name','Merged');
+  await typeInto(app,'merge-property-new-name','Merged');
   await confirm(app,'merge-options-confirm');
   await settle(app,before,'A');
 }
@@ -254,7 +245,7 @@ async function editInterval(app:AppBench,m:Material,kind:'start'|'end'):Promise<
   await openDetails(app,'anchor-section','anchor-section-summary');
   await openDetails(app,'anchor-interval-'+anchor,'anchor-interval-summary-'+anchor);
   if(kind==='end'&&!app.has('anchor-interval-end-'+anchor+'-year'))await app.click('anchor-interval-end-'+anchor+'-specify');
-  await input(app,'anchor-interval-'+kind+'-'+anchor+'-year',kind==='start'?'1470':'1700');
+  await typeInto(app,'anchor-interval-'+kind+'-'+anchor+'-year',kind==='start'?'1470':'1700');
   await confirm(app,'save-button');
   await settle(app,before,'C');
 }
@@ -269,7 +260,7 @@ async function run(seed:number,wave=false):Promise<void>{
     Object.assign(api,{save,saveAs:save});
   });
   expect(app.has('repair-dialog')).toBe(false);
-  noProblems(root(app));
+  expectConsistent(root(app));
   // 波のある輪の追加面は -20→80 又は 160→210(=-150) の斜辺にしか当たらない。
   // 線分の両端の高さの平均で、実在する面積を直接積分する。
   const coastAt=(lon:number):number=>m.wave?(m.west>160?6-(lon-160)*4/50:(lon+20)*4/100):0;
@@ -285,7 +276,7 @@ async function run(seed:number,wave=false):Promise<void>{
   expect(areas(root(app),1200).get('A')).toBeCloseTo(capArea-(m.keepCap?0:inner),4);
   expect(areas(root(app),1200).get(added)).toBeCloseTo(m.keepCap?extra:24*m.width,4);
   untouched(beforeAdd,afterAdd,['W','C','D','P']);
-  noProblems(root(app));
+  expectConsistent(root(app));
   await roundTrip(app,zip,beforeAdd,afterAdd);
   const beforeMerge=record(root(app));
   await merge(app,m);
@@ -295,7 +286,7 @@ async function run(seed:number,wave=false):Promise<void>{
   expect(areas(root(app),1250).get(String(merged!.id))).toBeCloseTo(capArea+extra,4);
   checkArea(root(app),1250,initial+extra);
   untouched(beforeMerge,afterMerge,['W','C','D','P']);
-  noProblems(root(app));
+  expectConsistent(root(app));
   await roundTrip(app,zip,beforeMerge,afterMerge);
   let ended=false;
   for(const kind of (next()<.5?['start','end']:['end','start']) as ('start'|'end')[]){
@@ -315,7 +306,7 @@ async function run(seed:number,wave=false):Promise<void>{
       checkArea(root(app),year,expected);
       expect(areas(root(app),year,recordedFeaturesAt).get('D')).toBeCloseTo(240,4);
     }
-    noProblems(root(app));
+    expectConsistent(root(app));
     await roundTrip(app,zip,before,after);
   }
   expect(zip.count).toBe(4);
@@ -362,8 +353,8 @@ async function drawChild(app:AppBench,sign:1|-1,lat:number,west:number,east:numb
   for(const [lon,l] of [[east,sign*(lat+20)],[west,sign*(lat+20)],[west,sign*(lat-10)],[east,sign*(lat-10)]] as const)
     await app.tap('add-input-layer',lon,l);
   await app.click('add-complete');
-  await input(app,'add-name','Child');
-  await input(app,'add-parent','P');
+  await typeInto(app,'add-name','Child');
+  await typeInto(app,'add-parent','P');
   await confirm(app,'add-save');
   await waitFor(()=>expect(app.has('conflict-dialog')).toBe(true));
   if(keepC)await settle(app,before,'C');
@@ -388,9 +379,9 @@ async function mergeChildren(app:AppBench,sign:1|-1,lat:number,west:number,east:
   await confirm(app,'merge-confirm');
   await waitFor(()=>expect(app.has('merge-options-dialog')).toBe(true));
   await app.click('merge-parent-existing');
-  await input(app,'merge-parent-existing-pick','P');
+  await typeInto(app,'merge-parent-existing-pick','P');
   await app.click('merge-property-new');
-  await input(app,'merge-property-new-name','Merged children');
+  await typeInto(app,'merge-property-new-name','Merged children');
   await confirm(app,'merge-options-confirm');
   await settle(app,before,'C');
   const f=featuresAt(root(app),y(1250)).find(f=>f.attributes.name==='Merged children');
@@ -406,7 +397,7 @@ async function runDirect(seed:number):Promise<void>{
     Object.assign(api,{save,saveAs:save});
   });
   expect(app.has('repair-dialog')).toBe(false);
-  noProblems(root(app));
+  expectConsistent(root(app));
   const capArea=360*(90-latitude),initial=capArea+288, extra=(east-west)*10, overlap=(-20-west)*16;
   checkArea(root(app),1200,initial);
   expect(areas(root(app),1200).get('D')).toBeCloseTo(capArea-640,4);
@@ -420,13 +411,13 @@ async function runDirect(seed:number):Promise<void>{
   expect(areas(root(app),1200).get('C')).toBeCloseTo(640-(keepC?0:overlap),4);
   expect(areas(root(app),1200).get(child)).toBeCloseTo((east-west)*30-(keepC?overlap:0),4);
   untouched(beforeAdd,afterAdd,['W','E']);
-  noProblems(root(app));
+  expectConsistent(root(app));
   await roundTrip(app,zip,beforeAdd,afterAdd);
   const beforeMerge=record(root(app)), merged=await mergeChildren(app,sign,latitude,west,east),afterMerge=record(root(app));
   checkArea(root(app),1250,initial+extra);
   expect(areas(root(app),1250).get(merged)).toBeCloseTo(640+(east-west)*30-overlap,4);
   untouched(beforeMerge,afterMerge,['W','E']);
-  noProblems(root(app));
+  expectConsistent(root(app));
   await roundTrip(app,zip,beforeMerge,afterMerge);
   // 結合後の子の存在期間を変更する。結合前の C/B の記録、上位領域と直轄領を追う。
   const anchor=row(root(app),merged).series.entries.find(e=>e.start.year===1250)!.anchor.id;
@@ -438,7 +429,7 @@ async function runDirect(seed:number):Promise<void>{
     await openDetails(app,'anchor-section','anchor-section-summary');
     await openDetails(app,'anchor-interval-'+anchor,'anchor-interval-summary-'+anchor);
     if(kind==='end'&&!app.has('anchor-interval-end-'+anchor+'-year'))await app.click('anchor-interval-end-'+anchor+'-specify');
-    await input(app,'anchor-interval-'+kind+'-'+anchor+'-year',kind==='start'?'1280':'1450');
+    await typeInto(app,'anchor-interval-'+kind+'-'+anchor+'-year',kind==='start'?'1280':'1450');
     const old=root(app);
     await confirm(app,'save-button');
     await settle(app,old,merged);
@@ -460,7 +451,7 @@ async function runDirect(seed:number):Promise<void>{
       expect(all.get(String(domain.id))).toBeCloseTo(year<1200?capArea-640:gap?capArea:directArea,4);
       if(year>=1250)expect(all.has(merged)).toBe(!gap&&!gone);
     }
-    noProblems(root(app));
+    expectConsistent(root(app));
     await roundTrip(app,zip,before,after);
   }
   expect(zip.count).toBe(4);
@@ -497,7 +488,7 @@ async function repairMixed(sign:1|-1,variation:number,keepCap:boolean):Promise<v
   await confirm(app,'conflict-apply');
   await waitFor(()=>expect(root(app).histories.length).toBeGreaterThan(0));
   expect(app.has('repair-dialog')).toBe(false);
-  noProblems(root(app));
+  expectConsistent(root(app));
   // 1300–1600 年だけ 300 の積。ほかの年は元の土地と錨をそのまま保つ。
   for(const year of [1000,1299,1300,1400,1599,1600,1700,1800]){
     const overlap=year>=1300&&year<1600?300:0, capArea=year>=1300&&year<1600?14400:5400;
@@ -533,7 +524,7 @@ describe('Q106 新しい一周の輪を足す',()=>{
     await app.tap('add-input-layer',-60,sign*50);
     await app.click('add-circle-world');
     await confirm(app,'add-complete');
-    await input(app,'add-name','New cap');
+    await typeInto(app,'add-name','New cap');
     await confirm(app,'add-save');
     await waitFor(()=>expect(app.has('conflict-dialog')).toBe(true));
     await settle(app,before,'B');
@@ -542,7 +533,7 @@ describe('Q106 新しい一周の輪を足す',()=>{
     expect(areas(root(app),1200).get(String(f.id))).toBeCloseTo(360*40-375,4);
     expect(areas(root(app),1200).get('B')).toBeCloseTo(625,4);
     expect(referencedVertexIds(f).filter(v=>referencedVertexIds(featureByIdAt(root(app),y(1200),fid('B'))!).includes(v)).length).toBeGreaterThanOrEqual(2);
-    noProblems(root(app));
+    expectConsistent(root(app));
   });
 });
 
@@ -561,7 +552,7 @@ describe('Q106 一周同士の重なりと第三の面へ割った点を配る',
     await app.tap('add-input-layer',80,55*sign);
     await app.click('add-circle-world');
     await confirm(app,'add-complete');
-    await input(app,'add-name','New band');
+    await typeInto(app,'add-name','New band');
     await confirm(app,'add-save');
     await waitFor(()=>expect(app.has('conflict-dialog')).toBe(true));
     const radios=[...screen.getByTestId('conflict-dialog').querySelectorAll<HTMLInputElement>('input[data-testid^="policy-"]')];

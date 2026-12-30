@@ -11,12 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
-import {
-  PROCESS_STATUS,
-  createEditProposal,
-  type ConflictsPendingResult,
-  type ProcessResult,
-} from '../domain/consistency/index';
+import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { parentNone as affiliationParentNone } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createCoordinate } from '../domain/coordinate';
@@ -67,6 +62,7 @@ import {
   createVertexDeleteBinding,
 } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { paused } from './fixtures-commit';
 import { project } from './fixtures-project';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
@@ -158,10 +154,6 @@ function moveAggregate(root: DomainRoot, id: string, dLon: number) {
 }
 type Proposal = ReturnType<typeof moveFace>;
 
-function paused(result: ProcessResult<DomainRoot>): ConflictsPendingResult<DomainRoot> {
-  if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${result.status}`);
-  return result;
-}
 function resolveKeeping(root: DomainRoot, proposal: Proposal, priority: FeatureId, adjust: FeatureId): DomainRoot {
   const binding = bindingOf(root);
   const first = paused(binding.startProcess(proposal));

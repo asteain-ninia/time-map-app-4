@@ -20,38 +20,13 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { FakeContext2D } from '../../render/fake-canvas';
 import { FULL_WORLD_META, PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 
 import { BasemapStaging, displayedBaseMapInput } from '../file-ops/basemap-staging';
 
 import { createAddHostPorts } from './host-ports';
 import type { BaseMapInput } from './host-base-map';
-import { hostPortsOptions } from './fixtures';
-
-// jsdom has no real 2D context — stub getContext to a recording FakeContext2D and give the
-// canvas a measured box so the camera is a well-defined fit-all (800×600 → zoom 800/360).
-function stubCanvas(): FakeContext2D {
-  const ctx = new FakeContext2D();
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
-    () => ctx as unknown as CanvasRenderingContext2D,
-  );
-  vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockImplementation(
-    () =>
-      ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 800,
-        bottom: 600,
-        width: 800,
-        height: 600,
-        toJSON: () => ({}),
-      }) as DOMRect,
-  );
-  return ctx;
-}
+import { hostPortsOptions, stubCanvas } from './fixtures';
 
 function writeU32(b: Uint8Array, at: number, v: number): void {
   b[at] = (v >>> 24) & 0xff;

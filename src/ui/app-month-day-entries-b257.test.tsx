@@ -26,13 +26,12 @@ import {
 import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
 import { toPersistedUiSettings } from './file-ops/ui-settings-bridge';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { mountApp, withName, type AppBench, moveToTime } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { existingFeatureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
 import { SIDEBAR_CONTENT_STRINGS } from './shell/strings';
 import { DEFAULT_PROJECT_SETTINGS } from './state/settings';
-import { TIME_CHANGE_SOURCE } from './state/store';
 import { formatThisTime, formatTimePoint } from './timeline/time-display';
 
 vi.mock('./state/store', async (load) =>
@@ -70,11 +69,6 @@ function world(): DomainProject {
   };
 }
 
-async function moveTo(app: AppBench, time: TimePoint): Promise<void> {
-  act(() => app.store.getState().setCurrentTime(time, TIME_CHANGE_SOURCE.NumericJump));
-  await app.flush();
-}
-
 async function editingAt(
   time: TimePoint,
   selected: string | null = 'a',
@@ -82,7 +76,7 @@ async function editingAt(
 ): Promise<AppBench> {
   const app = await mountApp(latestStore, project);
   await app.click('mode-view');
-  await moveTo(app, time);
+  await moveToTime(app, time);
   if (selected !== null) act(() => app.store.getState().setActiveFeature(fid(selected)));
   await app.flush();
   return app;
@@ -196,7 +190,7 @@ describe('B257: 月日つきの時点の歴史の錨を作る入口', () => {
       const app = await editingAt(timePointYearMonth(1200, 7));
       await app.key('k', { ctrlKey: true, code: 'KeyK' });
       expect(startsOf(app, 'a')).toEqual(['紀元前400年', '1200年7月']);
-      await moveTo(app, JULY_1);
+      await moveToTime(app, JULY_1);
       const before = app.store.getState().domain;
       await ENTRIES[entry]!(app);
       expect(app.store.getState().domain).not.toBe(before);
@@ -208,7 +202,7 @@ describe('B257: 月日つきの時点の歴史の錨を作る入口', () => {
   it('同じ年の 1 月 1 日と 7 月 1 日に、別々の歴史の錨を並べられる', async () => {
     const app = await editingAt(timePointYear(1200));
     await app.key('k', { ctrlKey: true, code: 'KeyK' });
-    await moveTo(app, JULY_1);
+    await moveToTime(app, JULY_1);
     await ENTRIES['右サイドバーの［保存］']!(app);
     expect(startsOf(app, 'a')).toEqual(['紀元前400年', '1200年', '1200年7月1日']);
     const names = app.store.getState().domain.histories.find((h) => h.featureId === fid('a'))!
@@ -303,9 +297,9 @@ describe('B257: 月日つきの時点を受けていた入口は、その日の�
 async function withBothAnchors(time: TimePoint): Promise<AppBench> {
   const app = await editingAt(timePointYear(1200));
   await app.key('k', { ctrlKey: true, code: 'KeyK' });
-  await moveTo(app, JULY_1);
+  await moveToTime(app, JULY_1);
   await app.key('k', { ctrlKey: true, code: 'KeyK' });
-  await moveTo(app, time);
+  await moveToTime(app, time);
   return app;
 }
 
@@ -385,7 +379,7 @@ describe('B257: 同じ年に歴史の錨が並んでも、どちらのことか�
     const app = await editingAt(JULY_1);
     await app.click('end-here');
     expect(app.text('rail-edit-time-note')).toBe('1200年7月1日には存在しません（終了しています）');
-    await moveTo(app, timePointYear(1300));
+    await moveToTime(app, timePointYear(1300));
     expect(app.text('rail-edit-time-note')).toBe('この年には存在しません（終了しています）');
   });
 
@@ -502,7 +496,7 @@ describe('確定した時点を指す文は、年の途中なら月日まで言�
   ])('結合で終了する地物の、後の年の歴史の錨の説明: %s', async (_label, at, words) => {
     const app = await editingAt(timePointYear(1500));
     await ENTRIES['右サイドバーの［保存］']!(app);
-    await moveTo(app, at);
+    await moveToTime(app, at);
     await openMerge(app, [[5, 5], [15, 5]]);
     expect(app.text('merge-later-anchors-ending')).toBe(
       `一覧の地物は、${words}で終了します。その下位領域の上位領域は、この結合で一覧の地物が存在しなくなる期間だけ、結合後の地物に変更します。より新しい年に加わる下位領域も同じです。`,

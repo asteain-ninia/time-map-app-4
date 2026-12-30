@@ -15,20 +15,13 @@ import { describe, expect, it } from 'vitest';
 import { resolveAt } from '../../domain/anchor-series';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { FeatureId } from '../../domain/ids';
-import {
-  INCONSISTENCY,
-  PARSE_OUTCOME,
-  checkConsistency,
-  manifestToProject,
-  parseManifest,
-  serialize,
-  type DomainProject,
-} from '../../domain/persistence/index';
+import { INCONSISTENCY, checkConsistency, type DomainProject } from '../../domain/persistence/index';
 import { projectOf } from '../../domain/persistence/fixtures';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
+import { reopen } from '../fixtures-records';
 import { featuresAt } from '../live-lookup';
 import { buildChangeStartIntent } from '../property/index';
 
@@ -46,13 +39,6 @@ function federation(): DomainProject {
     { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1200), end: null }] } },
     { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: y(1200), end: null }] } },
   ]);
-}
-
-/** 保存の形へ写して、読み込みの境界（parseManifest）を通して戻す。 */
-function reopen(p: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(p))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return manifestToProject(parsed.manifest);
 }
 
 /** 開き直して、各行の先頭（既定）の方法で修復する。 */

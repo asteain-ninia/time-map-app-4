@@ -18,12 +18,7 @@ import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { parentExisting } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
-import {
-  PROCESS_STATUS,
-  createEditProposal,
-  type ConflictsPendingResult,
-  type ProcessResult,
-} from '../domain/consistency/index';
+import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { createLeafFeature, isDirectDomainLeaf, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
@@ -31,11 +26,7 @@ import { alignMultiPolygon } from '../domain/geo/index';
 import { buildForest } from '../domain/hierarchy/forest';
 import { resolveFeatureArea } from '../domain/hierarchy/resolve-shape';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
-import {
-  checkConsistency,
-  detectUnsharedSeamInconsistencies,
-  type FeatureHistory,
-} from '../domain/persistence/index';
+import { detectUnsharedSeamInconsistencies, type FeatureHistory } from '../domain/persistence/index';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';
@@ -44,7 +35,9 @@ import { createVertex, createVertexStore, getVertex, type Vertex } from '../doma
 
 import { createLiveAddBinding, createLiveAffiliationBinding, createLiveEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { accessOf, paused } from './fixtures-commit';
 import { project } from './fixtures-project';
+import { loadIssues } from './fixtures-records';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 import { applyToEnd } from '../test-support/apply-to-end';
@@ -117,18 +110,9 @@ function history(owner: string, year: number, piece: Face): FeatureHistory {
   };
 }
 
-function access(root: DomainRoot) {
-  let n = 0;
-  return {
-    getRoot: () => root,
-    nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
-    nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
-  };
-}
-
 /** 板を出さずに追加を確定する（出たら失敗）。 */
 function add(root: DomainRoot, added: Face, year: number): DomainRoot {
-  const result = createLiveAddBinding(access(root)).startProcess(
+  const result = createLiveAddBinding(accessOf(root)).startProcess(
     createEditProposal(added.feature.id, Y(year), {
       feature: added.feature,
       vertices: added.vertices,
@@ -141,7 +125,7 @@ function add(root: DomainRoot, added: Face, year: number): DomainRoot {
 
 /** 吸着した頂点（id → 吸着先の地物）を添えて、板を出さずに追加を確定する。 */
 function addSnapped(root: DomainRoot, added: Face, year: number, shared: ReadonlyArray<readonly [string, string]>): DomainRoot {
-  const result = createLiveAddBinding(access(root)).startProcess(
+  const result = createLiveAddBinding(accessOf(root)).startProcess(
     createEditProposal(added.feature.id, Y(year), {
       feature: added.feature,
       vertices: added.vertices,
@@ -166,7 +150,7 @@ function addResolving(
     vertices: added.vertices,
     sharedCandidateIds: new Map(shared.map(([v, f]) => [asVertexId(v), asFeatureId(f)] as const)),
   });
-  const binding = createLiveAddBinding(access(root));
+  const binding = createLiveAddBinding(accessOf(root));
   const first = paused(binding.startProcess(proposal));
   const adjust = priority === added.feature.id ? other : added.feature.id;
   const result = applyToEnd(binding, proposal)(
@@ -174,11 +158,6 @@ function addResolving(
   );
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
   return result.state;
-}
-
-function paused(result: ProcessResult<DomainRoot>): ConflictsPendingResult<DomainRoot> {
-  if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${result.status}`);
-  return result;
 }
 
 /**
@@ -199,7 +178,7 @@ function reparentUnder(
     vertexStore: verticesAt(root, Y(year)),
   });
   if (r.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${r.status}`);
-  const binding = createLiveAffiliationBinding(access(root));
+  const binding = createLiveAffiliationBinding(accessOf(root));
   const proposal = toAffiliationEditProposal(r.proposal, Y(year));
   let result = binding.startProcess(proposal);
   if (result.status === PROCESS_STATUS.ConflictsPending && priority !== undefined) {
@@ -219,7 +198,7 @@ function reparentUnder(
 function moveVertex(root: DomainRoot, id: FeatureId, year: number, vertexId: string, to: Corner): DomainRoot {
   const feature = at(root, year).find((f) => f.id === id);
   if (feature === undefined) throw new Error(`居ない: ${String(id)}`);
-  const result = createLiveEditBinding(access(root), UI_COMMAND_LABEL.VertexMove).startProcess(
+  const result = createLiveEditBinding(accessOf(root), UI_COMMAND_LABEL.VertexMove).startProcess(
     createEditProposal(id, Y(year), {
       feature,
       vertices: [createVertex(asVertexId(vertexId), { lon: to[0], lat: to[1] })],
@@ -258,9 +237,6 @@ function cited(root: DomainRoot, id: FeatureId, year: number): readonly string[]
     }),
   );
 }
-
-const loadIssues = (root: DomainRoot): readonly string[] =>
-  checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
 
 /** 共有頂点でつながっていない境界（B324 の検出。データ整合性チェックにはまだ組み込んでいないので、直接呼び出す）。 */
 const seams = (root: DomainRoot): readonly string[] =>
@@ -495,7 +471,7 @@ describe('直轄領と下位領域の境の途中に、前からある角が乗�
   it('国の角から 1 目盛り離れた下位領域は、追加を確定して開き直しても辺が曲がらない', () => {
     const root = project([history('P', 1600, face('P', box(0, 10, 0, 10), 1600))]);
     const child = face('C', [[8, -2.0000001], [14, -4], [12, 1.9999999]], 1700, P);
-    const result = createLiveAddBinding(access(root)).startProcess(
+    const result = createLiveAddBinding(accessOf(root)).startProcess(
       createEditProposal(C, Y(1700), { ...child, sharedCandidateIds: new Map<never, never>() }),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
@@ -561,7 +537,7 @@ describe('直轄領と下位領域の境の途中に、前からある角が乗�
   it('国の角に接する下位領域を追加しても面積は変わらず、開き直しても角を共有する', () => {
     const root = project([history('P', 1600, face('P', box(0, 10, 0, 10), 1600))]);
     const child = face('C', [[8, -2], [14, -4], [12, 2]], 1700, P);
-    const result = createLiveAddBinding(access(root)).startProcess(
+    const result = createLiveAddBinding(accessOf(root)).startProcess(
       createEditProposal(C, Y(1700), { ...child, sharedCandidateIds: new Map<never, never>() }),
     );
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);

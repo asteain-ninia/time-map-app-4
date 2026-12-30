@@ -17,21 +17,17 @@ import { PROCESS_STATUS } from '../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
 import { createBasicAttributes } from '../domain/attributes';
-import { FEATURE_KIND, createAggregateFeature, type Feature } from '../domain/feature';
+import { FEATURE_KIND, createAggregateFeature } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
-import { asRingId, asVertexId, type AnchorId } from '../domain/ids';
-import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
-import { checkConsistency } from '../domain/persistence/consistency';
-import { checkBeforeSave } from '../domain/persistence/pre-save';
-import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
+import { asRingId, asVertexId } from '../domain/ids';
+import { projectsEqual, type FeatureHistory } from '../domain/persistence/serialize';
 import { collectRawIds } from '../domain/promotion/materialize-over-time';
-import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
-import type { Vertex } from '../domain/vertex';
 import { createLiveAffiliationBinding } from './consistency-binding';
 import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { project } from './fixtures-project';
+import { histAt, reopen, anchorIdOf, issuesOf, preSaveOf } from './fixtures-records';
 import { featuresAt, verticesAt } from './live-lookup';
 import {
   buildChangeStartIntent,
@@ -39,15 +35,7 @@ import {
   type AnchorIntervalEditIntent,
 } from './property/index';
 
-const calendar = getCalendar('gregorian');
 const Y = timePointYear;
-
-function hist(id: string, year: number, features: readonly Feature[], vertices: readonly Vertex[]): FeatureHistory {
-  return {
-    featureId: fid(id),
-    series: { entries: [createAnchorEntry(anchorOf(`anc-${id}-${String(year)}`, features, vertices), Y(year), null)] },
-  };
-}
 
 /** 集約地物 `id` の歴史に、`year` 年の歴史の錨を足す（`name` を渡せばその年から改名。渡さなければ 1 つ前と同じ中身）。 */
 function withSecondAnchor(history: FeatureHistory, year: number, name?: string): FeatureHistory {
@@ -75,13 +63,13 @@ function base(): DomainRoot {
   const c = leafTile('C', 40, 0, 10, 10, 'Q');
   const d = leafTile('D', 50, 0, 10, 10, 'Q', [c]);
   return project([
-    hist('P', 1000, [aggregate('P')], []),
-    hist('Q', 1000, [aggregate('Q')], []),
-    hist('A', 1000, [a.feature], a.vertices),
-    hist('B', 1000, [b.feature], b.vertices),
-    hist('E', 1000, [e.feature], e.vertices),
-    hist('C', 1000, [c.feature], c.vertices),
-    hist('D', 1000, [d.feature], d.vertices),
+    histAt('P', 1000, [aggregate('P')], []),
+    histAt('Q', 1000, [aggregate('Q')], []),
+    histAt('A', 1000, [a.feature], a.vertices),
+    histAt('B', 1000, [b.feature], b.vertices),
+    histAt('E', 1000, [e.feature], e.vertices),
+    histAt('C', 1000, [c.feature], c.vertices),
+    histAt('D', 1000, [d.feature], d.vertices),
   ]);
 }
 
@@ -150,20 +138,6 @@ function commitInterval(root: DomainRoot, intent: AnchorIntervalEditIntent): Dom
   return started.result.state;
 }
 
-/** 保存して開き直した形。 */
-function reopened(root: DomainRoot): DomainRoot {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return manifestToProject(parsed.manifest);
-}
-
-/** `id` の、`year` 年に始まる歴史の錨の id。 */
-function anchorIdOf(root: DomainRoot, id: string, year: number): AnchorId {
-  const entry = root.histories.find((h) => h.featureId === fid(id))?.series.entries.find((e) => e.start.year === year);
-  if (entry === undefined) throw new Error(`${id} に ${String(year)} 年の歴史の錨が無い`);
-  return entry.anchor.id;
-}
-
 /** `year` 年に `id` を所属に書いている地物（並べ替え済み）。 */
 function actualAt(root: DomainRoot, id: string, year: number): string[] {
   return featuresAt(root, Y(year))
@@ -172,10 +146,6 @@ function actualAt(root: DomainRoot, id: string, year: number): string[] {
     .sort();
 }
 
-const issuesOf = (root: DomainRoot): unknown[] =>
-  checkConsistency(root, calendar).inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime?.year]);
-const preSaveOf = (root: DomainRoot): unknown[] =>
-  checkBeforeSave(root, calendar).map((p) => [p.kind, String(p.featureId), p.atTime?.year]);
 
 /**
  * 下位領域は押す前と同じ所属のままで、保存前の確認でも、開き直した後の読み込み検査でも問題が出ないことを確認する。
@@ -188,7 +158,7 @@ function expectSettled(before: DomainRoot, intent: AnchorIntervalEditIntent, yea
   expect(after.histories.filter((h) => !before.histories.includes(h)).map((h) => h.featureId)).toEqual([intent.featureId]);
   expect(preSaveOf(after)).toEqual([]);
   expect(issuesOf(after)).toEqual([]);
-  const again = reopened(after);
+  const again = reopen(after);
   expect(projectsEqual(again, after)).toBe(true);
   expect(issuesOf(again)).toEqual([]);
   // 押す前の空打ちは、確定と同じ記録を返す。
@@ -246,7 +216,7 @@ describe('B255: 集約地物自身の歴史の錨を編集しても、下位領�
     expect(featuresAt(after, Y(1549)).some((f) => f.id === fid('P'))).toBe(false);
     expect(actualAt(after, 'P', 1550)).toEqual(['B', 'E']);
     expect(preSaveOf(after)).toEqual([]);
-    expect(issuesOf(reopened(after))).toEqual([]);
+    expect(issuesOf(reopen(after))).toEqual([]);
   });
 
   it('開始年を前へ動かして増えた年（B74 の形）は末端地物になり、1000 年からの下位領域は変わらない', () => {
@@ -256,6 +226,6 @@ describe('B255: 集約地物自身の歴史の錨を編集しても、下位領�
     expect(actualAt(after, 'P', 950)).toEqual([]);
     expect([actualAt(after, 'P', 1200), actualAt(after, 'P', 1500)]).toEqual([['A', 'B', 'E'], ['B', 'E']]);
     expect(preSaveOf(after)).toEqual([]);
-    expect(issuesOf(reopened(after))).toEqual([]);
+    expect(issuesOf(reopen(after))).toEqual([]);
   });
 });

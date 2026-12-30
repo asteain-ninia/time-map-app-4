@@ -13,15 +13,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createEditProposal } from '../../domain/consistency/index';
-import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
-import {
-  createLeafFeature,
-  createLineFeature,
-  createPointFeature,
-  withParentId,
-  type Feature, type LeafFeature,
-} from '../../domain/feature';
+import { createLineFeature, createPointFeature, withParentId } from '../../domain/feature';
 import {
   B191_ABSENT_YEAR,
   B191_CHILD,
@@ -29,14 +21,14 @@ import {
   B191_RETURNED_YEAR,
   b191Root,
 } from '../../domain/hierarchy/fixtures-b191';
-import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { createShape, createTerritoryRing } from '../../domain/ring';
+import { asFeatureId, asVertexId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
-import { createVertex, type Vertex } from '../../domain/vertex';
-import { ADD_TOOL_KIND, type AddSnapshot } from '../../domain/add/index';
+import { createVertex } from '../../domain/vertex';
+import { ADD_TOOL_KIND } from '../../domain/add/index';
 import type { Camera, Viewport } from '../../render';
 import { DEFAULT_FILTER_STATE, setIndividualHidden } from '../discovery/index';
 import type { DomainRoot } from '../consistency-context';
+import { squareLeaf, withAdded } from '../fixtures-added-shapes';
 import { aggOf, F, hist, leafOf, project, verts, Y } from '../fixtures-vanish-shape';
 import { box, circle, face, N, oneYear } from '../fixtures-world-circling';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
@@ -45,36 +37,6 @@ import { createAddSnapPorts, type AddSnapContext } from './snap-ports';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const time = timePointYear(0);
-
-/** `size` 度四方の正方形の面。左下が (ox, oy)。 */
-function squareLeaf(
-  idRaw: string,
-  vPrefix: string,
-  ox: number,
-  oy: number,
-  size: number,
-): { feature: LeafFeature; vertices: Vertex[] } {
-  const corners = [
-    [0, 0],
-    [size, 0],
-    [size, size],
-    [0, size],
-  ];
-  const vertices = corners.map((c, i) =>
-    createVertex(asVertexId(`${vPrefix}-${i}`), { lon: c[0]! + ox, lat: c[1]! + oy }),
-  );
-  const ring = createTerritoryRing(
-    asRingId(`r-${idRaw}`),
-    vertices.map((v) => v.id),
-  );
-  const feature = createLeafFeature(
-    asFeatureId(idRaw),
-    createBasicAttributes(idRaw, 0, 0),
-    color,
-    createShape([ring]),
-  );
-  return { feature, vertices };
-}
 
 /** 点情報を 1 つ確定する（D6 の検査用）。 */
 function commitPoint(
@@ -91,7 +53,7 @@ function commitPoint(
     color,
     v.id,
   );
-  return commit(root, { feature, vertices: [v] });
+  return withAdded(root, { feature, vertices: [v] }, time.year);
 }
 
 /** 線情報を 1 つ確定する（頂点 id は `${vPrefix}-${i}`）。 */
@@ -108,16 +70,7 @@ function commitLine(
     color,
     vertices.map((v) => v.id),
   );
-  return commit(root, { feature, vertices });
-}
-
-function commit(root: DomainRoot, f: { feature: Feature; vertices: Vertex[] }): DomainRoot {
-  const snapshot: AddSnapshot = {
-    feature: f.feature,
-    vertices: f.vertices,
-    sharedCandidateIds: new Map(),
-  };
-  return applyAddProposal(root, createEditProposal(f.feature.id, time, snapshot));
+  return withAdded(root, { feature, vertices }, time.year);
 }
 
 function portsFor(
@@ -141,7 +94,7 @@ function portsFor(
 
 describe('createAddSnapPorts — 地物の名前', () => {
   it('名前の欄が内部 id と同じなら、名前が無いものとして返す', () => {
-    const root = commit(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     expect(ports.featureNameOf(asFeatureId('f-a'))).toBeNull();
   });
@@ -150,7 +103,7 @@ describe('createAddSnapPorts — 地物の名前', () => {
 describe('createAddSnapPorts — 吸着（FR-31）', () => {
   it('許容内の既存の頂点に当たると、その頂点と持ち主を返す', () => {
     const leaf = squareLeaf('f-a', 'v-a', 0, 0, 4);
-    const root = commit(project([]), leaf);
+    const root = withAdded(project([]), leaf, time.year);
     // 10 px/度・中心 (2,2) の 200×200。(4,4) は画面の (120, 80)。
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     // 頂点 (4,4) の 0.5 度 ＝ 5px 外を押す。
@@ -162,14 +115,14 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
   });
 
   it('許容の外なら null（吸着しない）', () => {
-    const root = commit(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     // 3 度 ＝ 30px 離れている（許容 12px の外）。
     expect(ports.resolveProximity({ lon: 7, lat: 4 }, ADD_TOOL_KIND.Face)).toBeNull();
   });
 
   it('吸着を切ってあれば、当たる場所でも null（判定はここ 1 か所）', () => {
-    const root = commit(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const off = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 }, {
       enabled: false,
       vertex: true,
@@ -185,7 +138,7 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
   });
 
   it('許容 px を狭めると、同じクリックで吸着しなくなる', () => {
-    const root = commit(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const wide = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     const narrow = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 }, {
       enabled: true,
@@ -197,7 +150,7 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
   });
 
   it('B102: 全体図では許容 px の内側でも、地図上の上限の度数より遠い頂点へは吸着しない', () => {
-    const root = commit(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const wide = { enabled: true, vertex: true, tolerancePx: 50 };
     // 2 px/度。頂点 (4,4) から 8 度 ＝ 16px。許容 50px の内側で、上限 7.4 度の外。
     const low = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 2 }, wide);
@@ -210,7 +163,7 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
   });
 
   it('B102: 日付変更線の向こうの頂点も、上限の度数は最短の向きで測る', () => {
-    const root = commit(project([]), squareLeaf('f-a', 'v-a', -177, 0, 4));
+    const root = withAdded(project([]), squareLeaf('f-a', 'v-a', -177, 0, 4), time.year);
     const wide = { enabled: true, vertex: true, tolerancePx: 50 };
     const ports = portsFor(root, { centerLon: 180, centerLat: 2, zoom: 2 }, wide);
     // 頂点 (-177, 4) の複製は 183 度。そこから 7 度は内側、8 度は外。
@@ -222,7 +175,7 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
     // 保存されている頂点の 1 つは lon = -173。地図は **1 周回東**の 187 度あたりを
     // 見ている（＝ 日付変更線の向こうへパンして描いている状態）。
     const leaf = squareLeaf('f-a', 'v-a', -177, 0, 4);
-    const root = commit(project([]), leaf);
+    const root = withAdded(project([]), leaf, time.year);
     const ports = portsFor(root, { centerLon: 187, centerLat: 2, zoom: 10 });
     // -173 の複製は 187 に描かれている。その 0.5 度（5px）外を押す。
     const hit = ports.resolveProximity({ lon: 186.5, lat: 4 }, ADD_TOOL_KIND.Face);
@@ -238,14 +191,14 @@ describe('createAddSnapPorts — 吸着（FR-31）', () => {
   });
 
   it('同じ周回で描いているときは、2 つの座標が一致する（普通の場合は何も変わらない）', () => {
-    const root = commit(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     const hit = ports.resolveProximity({ lon: 4.5, lat: 4 }, ADD_TOOL_KIND.Face);
     expect(hit?.coordinate).toEqual(hit?.bodyCoordinate);
   });
 
   it('地図がまだ載っていなければ null（画面上の距離が定義できない）', () => {
-    const root = commit(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const ports = createAddSnapPorts({
       readContext: () => ({
         root,
@@ -349,7 +302,7 @@ describe('createAddSnapPorts — 吸着先は描いている地物と同じ種�
   // 面を描いて線の頂点の近くで押しても、候補は出ない（吸着の印も出ない）。
 
   it('線を描いているとき、面の頂点の近くを押しても候補は出ない', () => {
-    const root = commit(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     expect(ports.resolveProximity({ lon: 4.5, lat: 4 }, ADD_TOOL_KIND.Line)).toBeNull();
     // 同じ場所でも、面を描いているなら吸着する（場所のせいではない）。
@@ -373,7 +326,7 @@ describe('createAddSnapPorts — 吸着先は描いている地物と同じ種�
 
   it('手前に別の種類の頂点があっても、その後ろの同じ種類の頂点へ吸着する', () => {
     // 面の角 (4,4) と、それより押した点に近い線の頂点 (4.4,4)。
-    let root = commit(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    let root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     root = commitLine(root, 'l-a', 'v-l', [
       [4.4, 4],
       [8, 8],
@@ -388,7 +341,7 @@ describe('createAddSnapPorts — 吸着先は描いている地物と同じ種�
   });
 
   it('点を置く道具は、どの頂点にも吸着しない', () => {
-    let root = commit(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    let root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     root = commitLine(root, 'l-a', 'v-l', [
       [0, 4],
       [4, 8],
@@ -401,7 +354,7 @@ describe('createAddSnapPorts — 吸着先は描いている地物と同じ種�
 
 describe('createAddSnapPorts — FR-29 の末端判定', () => {
   it('子を持たない面の内側は「末端の内側」', () => {
-    const root = commit(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     const [hit] = ports.terminalsAt({ lon: 2, lat: 2 });
     expect(hit?.featureId).toBe(asFeatureId('f-a'));
@@ -413,7 +366,7 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
   it('境界の上は「内側」ではなく「線の上」として返る（増分 3 の手直し B1）', () => {
     // 初版はここで null を返していた。断らない点は同じだが、**入れ子の見分けに使えない**
     // ので、親の角へ吸着した瞬間に入れ子と認められなくなっていた（打つ順で結果が変わる）。
-    const root = commit(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     const [hit] = ports.terminalsAt({ lon: 0, lat: 0 });
     expect(hit?.featureId).toBe(asFeatureId('f-a'));
@@ -424,7 +377,7 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
     // 国境の角を都市（点情報）と共有すると、国境を動かすたびに都市が動く。点情報は
     // どの地物とも頂点を共有しない（FR-30）。
     const leaf = squareLeaf('f-a', 'v-a', 0, 0, 4);
-    let root = commit(project([]), leaf);
+    let root = withAdded(project([]), leaf, time.year);
     root = commitPoint(root, 'pt-city', 'v-city', 2, 2);
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     // 都市の真上を狙っても吸着しない。
@@ -439,9 +392,9 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
     // 実測（再検証 r3）: 「一意なら既定」だと、含む面が「1 人目の子＋親」の 2 つになる 2 人目以降で
     // 既定が入らず、そのまま「上位領域なし」で保存されていた。
     const parent = squareLeaf('f-parent', 'v-p', 0, 0, 10);
-    let root = commit(project([]), parent);
+    let root = withAdded(project([]), parent, time.year);
     const childBase = squareLeaf('f-child', 'v-c', 2, 2, 6); // 親の内側
-    root = commit(root, { feature: withParentId(childBase.feature, asFeatureId('f-parent')), vertices: childBase.vertices });
+    root = withAdded(root, { feature: withParentId(childBase.feature, asFeatureId('f-parent')), vertices: childBase.vertices }, time.year);
     const ports = portsFor(root, { centerLon: 5, centerLat: 5, zoom: 10 });
     // 子の内側の点だけで描いた形は「子 → 親」の順に返る。
     const inChild = ports.facesContaining([
@@ -468,20 +421,20 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
   });
 
   it('どの面にも触れていない場所は空', () => {
-    const root = commit(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     expect(ports.terminalsAt({ lon: 50, lat: 50 })).toEqual([]);
   });
 
   it('**子を持つ面の内側は塞がない**（排他検証と同じ定義＝子を持たない leaf）', () => {
     const parent = squareLeaf('f-parent', 'v-p', 0, 0, 10);
-    let root = commit(project([]), parent);
+    let root = withAdded(project([]), parent, time.year);
     const childBase = squareLeaf('f-child', 'v-c', 2, 2, 2);
     const child = {
       feature: withParentId(childBase.feature, asFeatureId('f-parent')),
       vertices: childBase.vertices,
     };
-    root = commit(root, child);
+    root = withAdded(root, child, time.year);
     const ports = portsFor(root, { centerLon: 5, centerLat: 5, zoom: 10 });
     // 親の内側だが子の外側の点。親は子を持つので末端ではない ⇒ 塞がない。
     expect(ports.terminalsAt({ lon: 8, lat: 8 })).toEqual([]);
@@ -490,7 +443,7 @@ describe('createAddSnapPorts — FR-29 の末端判定', () => {
   });
 
   it('どの面の内側でもなければ空', () => {
-    const root = commit(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4));
+    const root = withAdded(project([]), squareLeaf('f-a', 'v-a', 0, 0, 4), time.year);
     const ports = portsFor(root, { centerLon: 2, centerLat: 2, zoom: 10 });
     expect(ports.terminalsAt({ lon: 50, lat: 50 })).toEqual([]);
   });

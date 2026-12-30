@@ -20,6 +20,7 @@ import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import { createLiveAnchorEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { alignOpenedProject } from './file-ops/align-opened-project';
+import { committed } from './fixtures-commit';
 import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
@@ -79,11 +80,6 @@ function edit(root: DomainRoot, id: string, year: number, choices: AnchorEditCho
   return bindingFor(root).startProcess(createEditProposal(asFeatureId(id), y(year), {
     anchorId: asAnchorId(`${id}@${String(year)}`), choices, mintTime: 1,
   }));
-}
-
-function committed(result: ProcessResult<DomainRoot>): DomainRoot {
-  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`not committed: ${JSON.stringify(result, null, 1).slice(0, 800)}`);
-  return result.state;
 }
 
 const entriesOf = (root: DomainRoot, id: string): readonly AnchorEntry[] =>

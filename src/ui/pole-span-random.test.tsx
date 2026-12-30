@@ -17,6 +17,7 @@ import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
 import { worldOverlapDeg2 } from '../domain/world-ring/world-land';
 import { worldAreaDeg2, type WorldArea } from '../domain/world-ring/world-ring';
 import { buildAddPrimitives } from '../render/add-batch';
+import { randomIndexOf } from '../test-support/random';
 import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { issues, leafOf, preSave, project, reopen, verts, Y } from './fixtures-vanish-shape';
@@ -38,13 +39,6 @@ const committed = (result: ProcessResult<DomainRoot>, note: string): DomainRoot 
   }
   return result.state;
 };
-function randomOf(seed: number): (count: number) => number {
-  let state = seed;
-  return (count) => {
-    state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
-    return Math.floor((state / 0x80000000) * count);
-  };
-}
 
 /** 折れ線が緯度 `lat` を通る経度。端より極の側は、端の点の経線に沿う。 */
 function lonAt(line: readonly LonLat[], lat: number): number {
@@ -115,7 +109,7 @@ function flippedRecord(root: DomainRoot, note: string): DomainRoot {
 
 describe('北極から南極まで届く線 2 本の面', () => {
   it('狭いほうが土地になり、［反対側にする］で残り全部になる。仮の塗りと確定した土地は同じ広さである', () => {
-    const pick = randomOf(5);
+    const pick = randomIndexOf(5);
     let checked = 0;
     for (let i = 0; i < 300; i += 1) {
       const { points, narrow } = randomLines(pick);
@@ -148,7 +142,7 @@ describe('北極から南極まで届く線 2 本の面', () => {
   });
 
   it('最後の極の点がカーソルにある間の塗りは、クリックした後の塗りと同じである', () => {
-    const pick = randomOf(8);
+    const pick = randomIndexOf(8);
     for (let i = 0; i < 100; i += 1) {
       const { points } = randomLines(pick);
       const [last, before] = [points.at(-1)!, drawn(points.slice(0, -1))];

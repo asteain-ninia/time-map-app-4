@@ -56,7 +56,6 @@ import { multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
 import { buildForest } from '../../domain/hierarchy/forest';
 import { resolveFeatureArea } from '../../domain/hierarchy/resolve-shape';
 import { FEATURE_KIND } from '../../domain/feature';
-import type { AddSnapshot } from '../../domain/add/index';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 
@@ -67,6 +66,7 @@ import { formatAreaKm2 } from '../property/messages';
 import { AddDraftStore } from '../add/add-draft-store';
 import { LEDGER_ROW_HEIGHT } from '../discovery/ledger';
 import { LEDGER_STRINGS } from '../discovery/strings';
+import { withAdded } from '../fixtures-added-shapes';
 import { project as projectOf } from '../fixtures-project';
 import { ORIGIN_KIND } from '../../domain/feature-origin';
 import { ORIGIN_STRINGS } from '../property/origin-strings';
@@ -105,22 +105,6 @@ function squareLeaf(
     createShape([ring]),
   );
   return { feature, vertices };
-}
-
-function withLeaf(
-  root: DomainRoot,
-  leaf: { feature: LeafFeature; vertices: Vertex[] },
-  year: number,
-): DomainRoot {
-  const snapshot: AddSnapshot = {
-    feature: leaf.feature,
-    vertices: leaf.vertices,
-    sharedCandidateIds: new Map(),
-  };
-  return applyAddProposal(
-    root,
-    createEditProposal(leaf.feature.id, timePointYear(year), snapshot),
-  );
 }
 
 /**
@@ -171,7 +155,7 @@ describe('SidebarContent — HB-3 wiring', () => {
 
   it('lists committed features in the 一覧 現在時刻 mode (旧地物一覧)', () => {
     const a = squareLeaf('f-a', '織田領');
-    const root = withLeaf(projectOf([]), a, 1000);
+    const root = withAdded(projectOf([]), a, 1000);
     renderWith(root);
     // 現在時刻 mode is the default; the unified list holds the feature rows.
     const list = screen.getByTestId('unified-list');
@@ -187,8 +171,8 @@ describe('SidebarContent — HB-3 wiring', () => {
   it('個別非表示にしても行は残り、🚫 が付いて同じボタンで戻せる（決定 (2)）', () => {
     const a = squareLeaf('f-a', '織田領', 0, 0);
     const b = squareLeaf('f-b', '徳川領', 10, 0);
-    let root = withLeaf(projectOf([]), a, 1000);
-    root = withLeaf(root, b, 1000);
+    let root = withAdded(projectOf([]), a, 1000);
+    root = withAdded(root, b, 1000);
     const { store } = renderWith(root);
     expect(screen.getByTestId('feature-list-item-f-a')).toBeInTheDocument();
     expect(screen.getByTestId('feature-list-item-f-b')).toBeInTheDocument();
@@ -210,7 +194,7 @@ describe('SidebarContent — HB-3 wiring', () => {
   // 「**年を動かしたら一覧の母集団も動く**」ことを一覧側で固定する。
   it('年を動かすと、その年に居ない地物の行は一覧から消える（母集団は毎回組み直す）', () => {
     const a = squareLeaf('f-a', '織田領', 0, 0);
-    const root = withLeaf(projectOf([]), a, 1000);
+    const root = withAdded(projectOf([]), a, 1000);
     const { store } = renderWith(root);
     expect(screen.getByTestId('feature-list-item-f-a')).toBeInTheDocument();
 
@@ -225,7 +209,7 @@ describe('SidebarContent — HB-3 wiring', () => {
 
   it('selecting a feature row promotes it through the store and the panel shows its fields', () => {
     const a = squareLeaf('f-a', '織田領');
-    const root = withLeaf(projectOf([]), a, 1000);
+    const root = withAdded(projectOf([]), a, 1000);
     const { store } = renderWith(root);
 
     // Empty selection: the property panel shows guidance, not a form.
@@ -242,9 +226,9 @@ describe('SidebarContent — HB-3 wiring', () => {
   });
 
   it('B731: 分割でできた地物を選ぶと、元の地物と年を右サイドバーに出す。記録の無い地物には出さない', () => {
-    let root = withLeaf(projectOf([]), squareLeaf('f-a', '織田領'), 1000);
-    root = withLeaf(root, squareLeaf('f-b', '徳川領', 10), 1050);
-    root = withLeaf(root, squareLeaf('f-c', '武田領', 20), 1000);
+    let root = withAdded(projectOf([]), squareLeaf('f-a', '織田領'), 1000);
+    root = withAdded(root, squareLeaf('f-b', '徳川領', 10), 1050);
+    root = withAdded(root, squareLeaf('f-c', '武田領', 20), 1000);
     root = {
       ...root,
       origins: [{
@@ -274,7 +258,7 @@ describe('SidebarContent — HB-3 wiring', () => {
   });
 
   it('B582: 表示中の年に地物が無く、別の年にあるときは、無いのはこの時点だけだと言い［通史］を案内する', () => {
-    const { store } = renderWith(withLeaf(projectOf([]), squareLeaf('f-a', '織田領'), 1000));
+    const { store } = renderWith(withAdded(projectOf([]), squareLeaf('f-a', '織田領'), 1000));
     const at = (time: TimePoint): string | null => {
       act(() => store.getState().setCurrentTime(time, TIME_CHANGE_SOURCE.NumericJump));
       return screen.queryByTestId('unified-list-empty')?.textContent ?? null;
@@ -288,7 +272,7 @@ describe('SidebarContent — HB-3 wiring', () => {
   });
 
   it('B582: 時間軸の範囲の外の年にだけ地物があるときも、［通史］を案内する', () => {
-    renderWith(withLeaf(projectOf([]), squareLeaf('f-a', '織田領'), 20000));
+    renderWith(withAdded(projectOf([]), squareLeaf('f-a', '織田領'), 20000));
     expect(screen.getByTestId('unified-list-empty')).toHaveTextContent(LEDGER_STRINGS.emptyFeaturesAt('1000年'));
     fireEvent.click(screen.getByTestId('list-mode-history'));
     expect(screen.getByTestId('event-list-item-anchor:f-a@20000')).toBeInTheDocument();
@@ -303,7 +287,7 @@ describe('SidebarContent — HB-3 wiring', () => {
     // 以前は名前しか載せていなかったので、**どの年の記録なのかが読めなかった**
     // （同じ名前の行が錨の数だけ並ぶ）。
     const a = squareLeaf('f-a', '織田領');
-    const root = withLeaf(projectOf([]), a, 1000);
+    const root = withAdded(projectOf([]), a, 1000);
     renderWith(root);
     fireEvent.click(screen.getByTestId('list-mode-history'));
     const row = screen.getByTestId('event-list-item-anchor:f-a@1000');
@@ -313,9 +297,9 @@ describe('SidebarContent — HB-3 wiring', () => {
 
   it('B170: 通史の絞り込みから結果へ、矢印で移り、選択前は年を動かさない', () => {
     const a = squareLeaf('f-a', '記録・旧');
-    let root = withLeaf(projectOf([]), a, 1000);
+    let root = withAdded(projectOf([]), a, 1000);
     root = renameLeafAt(root, a, '記録・新', 1100);
-    root = withLeaf(root, squareLeaf('f-b', '別地域', 20, 0), 1200);
+    root = withAdded(root, squareLeaf('f-b', '別地域', 20, 0), 1200);
     const { store } = renderWith(root);
     fireEvent.click(screen.getByTestId('list-mode-history'));
     const filter = screen.getByTestId('unified-list-filter');
@@ -343,7 +327,7 @@ describe('SidebarContent — HB-3 wiring', () => {
 
   it('B170: 通史の一覧で Tab が止まるのは一覧の 1 か所だけで、そこから矢印で行へ移る', () => {
     const a = squareLeaf('f-a', '記録・旧');
-    let root = withLeaf(projectOf([]), a, 1000);
+    let root = withAdded(projectOf([]), a, 1000);
     root = renameLeafAt(root, a, '記録・新', 1100);
     renderWith(root);
     fireEvent.click(screen.getByTestId('list-mode-history'));
@@ -362,7 +346,7 @@ describe('SidebarContent — HB-3 wiring', () => {
 
   it('B170: 通史の一覧を送った後に一覧で ↓ を押すと、見えている先頭の行へ移る', () => {
     let root = projectOf([]);
-    for (let i = 0; i < 80; i += 1) root = withLeaf(root, squareLeaf(`f-${String(i)}`, `記録${String(i)}`, i % 40, 0), 1000 + i);
+    for (let i = 0; i < 80; i += 1) root = withAdded(root, squareLeaf(`f-${String(i)}`, `記録${String(i)}`, i % 40, 0), 1000 + i);
     renderWith(root);
     fireEvent.click(screen.getByTestId('list-mode-history'));
     const scroller = screen.getByTestId('ledger-scroller');
@@ -380,7 +364,7 @@ describe('SidebarContent — HB-3 wiring', () => {
     ['行の途中', LEDGER_ROW_HEIGHT / 2, 40, 41],
   ])('B905: 通史の一覧を%sで止めて一覧で矢印を押すと、↑はすぐ上の行、↓は見えている先頭の行へ移る', (_label, offset, up, down) => {
     let root = projectOf([]);
-    for (let i = 0; i < 80; i += 1) root = withLeaf(root, squareLeaf(`f-${String(i)}`, `記録${String(i)}`, i % 40, 0), 1000 + i);
+    for (let i = 0; i < 80; i += 1) root = withAdded(root, squareLeaf(`f-${String(i)}`, `記録${String(i)}`, i % 40, 0), 1000 + i);
     renderWith(root);
     fireEvent.click(screen.getByTestId('list-mode-history'));
     const scroller = screen.getByTestId('ledger-scroller');
@@ -394,7 +378,7 @@ describe('SidebarContent — HB-3 wiring', () => {
   });
 
   it('B905: 通史の一覧の先頭で ↑ を押すと、先頭の行で押したときと同じく絞り込み欄へ移る', () => {
-    renderWith(withLeaf(projectOf([]), squareLeaf('f-a', '記録'), 1000));
+    renderWith(withAdded(projectOf([]), squareLeaf('f-a', '記録'), 1000));
     fireEvent.click(screen.getByTestId('list-mode-history'));
     const scroller = screen.getByTestId('ledger-scroller');
     act(() => scroller.focus());
@@ -403,7 +387,7 @@ describe('SidebarContent — HB-3 wiring', () => {
   });
 
   it('B170: 通史の絞り込みで変換中・修飾キー付き・結果なしなら焦点を移さない', () => {
-    renderWith(withLeaf(projectOf([]), squareLeaf('f-a', '記録'), 1000));
+    renderWith(withAdded(projectOf([]), squareLeaf('f-a', '記録'), 1000));
     fireEvent.click(screen.getByTestId('list-mode-history'));
     const filter = screen.getByTestId('unified-list-filter');
     act(() => filter.focus());
@@ -423,7 +407,7 @@ describe('SidebarContent — HB-3 wiring', () => {
     const leaves = Array.from({ length: 16 }, (_, i) =>
       squareLeaf(`f-${String(i)}`, `記録 ${String(i)}`, i * 3, 0, 1),
     );
-    const root = leaves.reduce((project, leaf) => withLeaf(project, leaf, 1000), projectOf([]));
+    const root = leaves.reduce((project, leaf) => withAdded(project, leaf, 1000), projectOf([]));
     const { store } = renderWith(root);
     act(() => {
       for (const { feature } of leaves.slice(0, 14)) store.getState().setFeatureHidden(feature.id, true);
@@ -453,7 +437,7 @@ describe('SidebarContent — HB-3 wiring', () => {
     const leaves = Array.from({ length: 16 }, (_, i) =>
       squareLeaf(`f-${String(i)}`, `記録 ${String(i)}`, i * 3, 0, 1),
     );
-    const root = leaves.reduce((project, leaf) => withLeaf(project, leaf, 1000), projectOf([]));
+    const root = leaves.reduce((project, leaf) => withAdded(project, leaf, 1000), projectOf([]));
     const { store } = renderWith(root);
     act(() => {
       for (const { feature } of leaves.slice(0, 14)) store.getState().setFeatureHidden(feature.id, true);
@@ -483,7 +467,7 @@ describe('SidebarContent — HB-3 wiring', () => {
     const leaves = Array.from({ length: 46 }, (_, i) =>
       squareLeaf(`f-${String(i)}`, `記録 ${String(i)}`, i * 3, 0, 1),
     );
-    const root = leaves.reduce((project, leaf) => withLeaf(project, leaf, 1000), projectOf([]));
+    const root = leaves.reduce((project, leaf) => withAdded(project, leaf, 1000), projectOf([]));
     const { store } = renderWith(root);
     act(() => {
       for (const { feature } of leaves.slice(1, -1)) store.getState().setFeatureHidden(feature.id, true);
@@ -500,7 +484,7 @@ describe('SidebarContent — HB-3 wiring', () => {
 
   it('B170: 通史の行は矢印で移り、Tab は一覧の外へ出る。Enter は時刻の関門を通る', async () => {
     const a = squareLeaf('f-a', '記録・旧');
-    const root = renameLeafAt(withLeaf(projectOf([]), a, 1000), a, '記録・新', 1100);
+    const root = renameLeafAt(withAdded(projectOf([]), a, 1000), a, '記録・新', 1100);
     const { store } = renderWith(root);
     const gate = vi.fn(() => true);
     const release = store.getState().addTimeChangeGate(gate);
@@ -528,8 +512,8 @@ describe('SidebarContent — HB-3 wiring', () => {
   });
 
   it('B170: プロジェクトを開き直しても古い通史結果へ焦点を戻さない', () => {
-    const oldProject = withLeaf(projectOf([]), squareLeaf('old', '古い'), 1000);
-    const nextProject = withLeaf(projectOf([]), squareLeaf('new', '新しい'), 1100);
+    const oldProject = withAdded(projectOf([]), squareLeaf('old', '古い'), 1000);
+    const nextProject = withAdded(projectOf([]), squareLeaf('new', '新しい'), 1100);
     const { store } = renderWith(oldProject);
     fireEvent.click(screen.getByTestId('list-mode-history'));
     const filter = screen.getByTestId('unified-list-filter');
@@ -553,7 +537,7 @@ describe('SidebarContent — HB-3 wiring', () => {
   // renamed anchor's row must show the NEW name (single source of truth, 教訓 5.29).
   it('resolves each event row label from its own anchor (a non-first rename shows on its row)', () => {
     const a = squareLeaf('f-a', '織田領');
-    let root = withLeaf(projectOf([]), a, 1000); // anchor 1 @1000: 織田領
+    let root = withAdded(projectOf([]), a, 1000); // anchor 1 @1000: 織田領
     root = renameLeafAt(root, a, '豊臣領', 1100); // anchor 2 @1100: 豊臣領
     renderWith(root);
     fireEvent.click(screen.getByTestId('list-mode-history')); // 通史 mode holds the anchor rows.
@@ -580,7 +564,7 @@ describe('SidebarContent — HB-3 wiring', () => {
   // show the feature id — matching the 地物一覧 — so every row is identifiable.
   it('falls back to the feature id when an event owner feature is unnamed', () => {
     const a = squareLeaf('f-5-4', ''); // unnamed (default) — present-but-blank name.
-    const root = withLeaf(projectOf([]), a, 1000);
+    const root = withAdded(projectOf([]), a, 1000);
     renderWith(root);
 
     // 現在時刻 (default) already shows the id fallback…
@@ -627,7 +611,7 @@ describe('SidebarContent — HB5-3 錨起点の視点合わせ', () => {
 
   it('clicking an錨 row selects the feature, syncs the time, THEN focuses the camera', () => {
     const a = squareLeaf('f-a', '織田領');
-    const root = withLeaf(projectOf([]), a, 1000);
+    const root = withAdded(projectOf([]), a, 1000);
     const { store, focusCalls } = renderWithFocus(root, timePointYear(1500));
 
     fireEvent.click(screen.getByTestId('list-mode-history')); // 通史 mode holds the 錨 rows.
@@ -644,7 +628,7 @@ describe('SidebarContent — HB5-3 錨起点の視点合わせ', () => {
 
   it('still selects + syncs time when NO camera-focus callback is wired (honest absence)', () => {
     const a = squareLeaf('f-a', '織田領');
-    const root = withLeaf(projectOf([]), a, 1000);
+    const root = withAdded(projectOf([]), a, 1000);
     // The default renderWith wires NO onFocusFeatureCamera.
     const { store } = renderWith(root);
     fireEvent.click(screen.getByTestId('list-mode-history'));
@@ -658,7 +642,7 @@ describe('SidebarContent — HB5-3 錨起点の視点合わせ', () => {
   // NOW, so it selects + fits WITHOUT a time sync (unlike錨一覧, which snaps the time first).
   it('clicking a 地物一覧 row selects the feature AND focuses the camera, with no time sync (A1)', () => {
     const a = squareLeaf('f-a', '織田領'); // effective [1000,1100]
-    const root = withLeaf(projectOf([]), a, 1000);
+    const root = withAdded(projectOf([]), a, 1000);
     // Start the session WITHIN the feature's interval so it appears in the 地物一覧.
     const { store, focusCalls } = renderWithFocus(root, timePointYear(1050));
 
@@ -679,8 +663,8 @@ describe('SidebarContent — HB5-3 錨起点の視点合わせ', () => {
 // filter folds width/case identically to the FR-99 search so the two agree (整合).
 describe('SidebarContent — A1 一覧フィルタ (検索)', () => {
   it('filters the 地物一覧 by name (partial match) and shows the 一致/全件 count', () => {
-    let root = withLeaf(projectOf([]), squareLeaf('f-oda', '織田領'), 1000);
-    root = withLeaf(root, squareLeaf('f-toku', '徳川領'), 1000);
+    let root = withAdded(projectOf([]), squareLeaf('f-oda', '織田領'), 1000);
+    root = withAdded(root, squareLeaf('f-toku', '徳川領'), 1000);
     renderWith(root); // currentTime = 1000 → both features effective (現在時刻 mode default).
 
     // Both rows present; the count shows the total (no filter yet).
@@ -698,7 +682,7 @@ describe('SidebarContent — A1 一覧フィルタ (検索)', () => {
   });
 
   it('shows the no-match message (not the empty state) when the filter excludes all rows', () => {
-    const root = withLeaf(projectOf([]), squareLeaf('f-oda', '織田領'), 1000);
+    const root = withAdded(projectOf([]), squareLeaf('f-oda', '織田領'), 1000);
     renderWith(root);
     fireEvent.change(screen.getByTestId('unified-list-filter'), {
       target: { value: 'zzzz' },
@@ -712,8 +696,8 @@ describe('SidebarContent — A1 一覧フィルタ (検索)', () => {
   });
 
   it('filters the 通史 mode by name too (shared core, same behaviour)', () => {
-    let root = withLeaf(projectOf([]), squareLeaf('f-oda', '織田領'), 1000);
-    root = withLeaf(root, squareLeaf('f-toku', '徳川領'), 1000);
+    let root = withAdded(projectOf([]), squareLeaf('f-oda', '織田領'), 1000);
+    root = withAdded(root, squareLeaf('f-toku', '徳川領'), 1000);
     renderWith(root);
     fireEvent.click(screen.getByTestId('list-mode-history'));
 
@@ -736,8 +720,8 @@ describe('SidebarContent — A1 一覧フィルタ (検索)', () => {
   // セッションの状態（`store.ledger.query`）が持つ。母集団を切り替えても打った語は
   // 残る ―― 同じ語で「いまの年」と「通史」を見比べるのが自然な使い方だからである。
   it('母集団を切り替えても絞り込みの語は残る（絞り込みは 1 本＝E-6）', () => {
-    let root = withLeaf(projectOf([]), squareLeaf('f-oda', '織田領'), 1000);
-    root = withLeaf(root, squareLeaf('f-toku', '徳川領'), 1000);
+    let root = withAdded(projectOf([]), squareLeaf('f-oda', '織田領'), 1000);
+    root = withAdded(root, squareLeaf('f-toku', '徳川領'), 1000);
     renderWith(root);
     fireEvent.change(screen.getByTestId('unified-list-filter'), { target: { value: '織田' } });
     expect(screen.getByTestId('unified-list-count').textContent).toBe('1 / 2件');
@@ -747,7 +731,7 @@ describe('SidebarContent — A1 一覧フィルタ (検索)', () => {
   });
 
   it('folds full-width / case so the 一覧フィルタ matches like the FR-99 検索 (整合)', () => {
-    const root = withLeaf(projectOf([]), squareLeaf('f-rome', 'ROMA'), 1000);
+    const root = withAdded(projectOf([]), squareLeaf('f-rome', 'ROMA'), 1000);
     renderWith(root);
     // A full-width ｒ + lowercase query still matches 'ROMA' (NFKC + lowercase fold).
     fireEvent.change(screen.getByTestId('unified-list-filter'), {
@@ -788,7 +772,7 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
 
   it('re-derives the leaf 面積 after a structural (shape) edit — no stale value (穴1)', () => {
     const a = squareLeaf('f-a', '尾張国', 0, 0, 2); // 2×2 square
-    const root = withLeaf(projectOf([]), a, 1000);
+    const root = withAdded(projectOf([]), a, 1000);
     const { store } = renderWith(root);
 
     fireEvent.click(screen.getByTestId('feature-list-item-f-a'));
@@ -831,8 +815,8 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
       createBasicAttributes('尾張＋三河', 1000, 1100),
       color,
     );
-    let root = withLeaf(projectOf([]), { feature: childA, vertices: a.vertices }, 1000);
-    root = withLeaf(root, { feature: childB, vertices: b.vertices }, 1000);
+    let root = withAdded(projectOf([]), { feature: childA, vertices: a.vertices }, 1000);
+    root = withAdded(root, { feature: childB, vertices: b.vertices }, 1000);
     root = applyAddProposal(
       root,
       createEditProposal(aggregate.id, timePointYear(1000), {
@@ -868,7 +852,7 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
       ...square,
       shape: createShape([createTerritoryRing(asRingId('cap-r'), vertices.map((v) => v.id), undefined, 'north')]),
     };
-    const { store } = renderWith(withLeaf(projectOf([]), { feature: cap, vertices }, 1000));
+    const { store } = renderWith(withAdded(projectOf([]), { feature: cap, vertices }, 1000));
     fireEvent.click(screen.getByTestId('feature-list-item-cap'));
     const { equatorLengthKm } = store.getState().projectSettings;
     const shown = Number(screen.getByTestId('area-value').textContent!.replace(/[^0-9.]/g, ''));
@@ -896,12 +880,12 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
       unmount();
       return shown / (equatorLengthKm ** 2 / Math.PI);
     };
-    const alone = shownFor(withLeaf(projectOf([]), half('whole', 'north', []), 1000), 'whole');
+    const alone = shownFor(withAdded(projectOf([]), half('whole', 'north', []), 1000), 'whole');
     expect(alone).toBeGreaterThan(0.99);
     expect(alone).toBeLessThan(1.01);
     const agg = createAggregateFeature(asFeatureId('agg'), createBasicAttributes('世界', 1000, 1100), color);
-    let root = withLeaf(projectOf([]), half('n', 'north', [0], 'agg'), 1000);
-    root = withLeaf(root, half('s', 'south', [10], 'agg'), 1000);
+    let root = withAdded(projectOf([]), half('n', 'north', [0], 'agg'), 1000);
+    root = withAdded(root, half('s', 'south', [10], 'agg'), 1000);
     root = applyAddProposal(root, createEditProposal(agg.id, timePointYear(1000), { feature: agg, vertices: [], sharedCandidateIds: new Map() }));
     expect(shownFor(root, 'agg')).toBeCloseTo(alone, 6);
   });
@@ -918,7 +902,7 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
         parentId: agg.id,
         shape: createShape([createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id), undefined)]),
       };
-      root = withLeaf(root, { feature, vertices }, 1000);
+      root = withAdded(root, { feature, vertices }, 1000);
       return asFeatureId(id);
     });
     root = applyAddProposal(root, createEditProposal(agg.id, timePointYear(1000), { feature: agg, vertices: [], sharedCandidateIds: new Map() }));
@@ -1000,7 +984,7 @@ describe('SidebarContent — 線情報の長さ（FR-19）', () => {
 describe('SidebarContent — 面積 resolve is not recomputed per frame (FR-20 perf, bughunt #6)', () => {
   it('runs featuresAt ONCE per area resolve (no double scan) on a same-interval scrub', () => {
     const a = squareLeaf('f-a', '尾張国', 0, 0, 2);
-    const root = withLeaf(projectOf([]), a, 1000);
+    const root = withAdded(projectOf([]), a, 1000);
     const { store } = renderWith(root);
     fireEvent.click(screen.getByTestId('feature-list-item-f-a'));
     // The 面積 row is shown, so the resolver DID run and produced a value.
@@ -1036,7 +1020,7 @@ describe('SidebarContent — 面積 resolve is not recomputed per frame (FR-20 p
 
   it('reuses the memoized area (no resolve) on a re-render that leaves area inputs unchanged', () => {
     const a = squareLeaf('f-a', '尾張国', 0, 0, 2);
-    const root = withLeaf(projectOf([]), a, 1000);
+    const root = withAdded(projectOf([]), a, 1000);
     const { store } = renderWith(root);
     fireEvent.click(screen.getByTestId('feature-list-item-f-a'));
 
@@ -1062,7 +1046,7 @@ describe('SidebarContent — 名前の入力中に立った捨てる確認（B41
     const user = userEvent.setup();
     const featureName = '織田領';
     const a = squareLeaf('f-a', featureName);
-    const root = withLeaf(projectOf([]), a, 1000);
+    const root = withAdded(projectOf([]), a, 1000);
     const store = createSessionStore<DomainRoot>({
       initialDomain: root,
       initial: { currentTime: timePointYear(1000) },

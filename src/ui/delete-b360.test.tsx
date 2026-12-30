@@ -4,11 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { aggregate, history, leafTile, fid } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, type Feature } from '../domain/feature';
 import { CAL, projectOf } from '../domain/persistence/fixtures';
-import { checkConsistency, manifestToProject, parseManifest, PARSE_OUTCOME, serialize, type DomainProject } from '../domain/persistence/index';
+import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { timePointYear } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import { reopen } from './fixtures-records';
 import { featuresAt, recordedFeaturesAt } from './live-lookup';
 import { childIdsIn } from '../domain/hierarchy/fixtures-existence';
 
@@ -35,12 +36,6 @@ function world(extraLevel = false): DomainProject {
       { year: 1400, feature: aggregate('U') },
     ]),
   ]);
-}
-
-function reopen(root: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))));
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw Error('保存した材料が読めない');
-  return manifestToProject(parsed.manifest);
 }
 
 function children(root: DomainProject, id: string, year: number) {

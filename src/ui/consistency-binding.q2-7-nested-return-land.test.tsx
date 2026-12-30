@@ -14,11 +14,10 @@ import { PROCESS_STATUS } from '../domain/consistency/index';
 import { aggregate, fid, history, leafTile, type EntrySpec } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type Feature } from '../domain/feature';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
-import { asRingId, asVertexId, type AnchorId } from '../domain/ids';
-import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
+import { asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency, checkHierarchyOverTime } from '../domain/persistence/consistency';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
-import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
+import { projectsEqual, type FeatureHistory } from '../domain/persistence/serialize';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -26,6 +25,7 @@ import type { Vertex } from '../domain/vertex';
 import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { buildEmptyProject } from './file-ops/save-context';
+import { anchorIdOf, reopen } from './fixtures-records';
 import { featuresAt, verticesAt } from './live-lookup';
 import {
   buildChangeStartIntent,
@@ -77,11 +77,6 @@ function commit(root: DomainRoot, intent: AnchorIntervalEditIntent): DomainRoot 
   return started.result.state;
 }
 
-function anchorIdOf(root: DomainRoot, id: string, year: number): AnchorId {
-  const entry = root.histories.find((h) => h.featureId === fid(id))?.series.entries.find((e) => e.start.year === year);
-  if (entry === undefined) throw new Error(`${id} に ${String(year)} 年の歴史の錨が無い`);
-  return entry.anchor.id;
-}
 const startAt = (root: DomainRoot, id: string, year: number, to: number): DomainRoot =>
   commit(root, buildChangeStartIntent(fid(id), anchorIdOf(root, id, year), Y(to)));
 const endAt = (root: DomainRoot, id: string, anchorYear: number, end: number | null): DomainRoot =>
@@ -89,15 +84,9 @@ const endAt = (root: DomainRoot, id: string, anchorYear: number, end: number | n
 const endHere = (root: DomainRoot, id: string, anchorYear: number, at: number): DomainRoot =>
   commit(root, buildEndHereIntent(fid(id), anchorIdOf(root, id, anchorYear), Y(at)));
 
-function reopened(root: DomainRoot): DomainRoot {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return manifestToProject(parsed.manifest);
-}
-
 /** 読み込みの検査・年をまたぐ検査・保存前の確認・開き直した後の検査による指摘一覧（すべて空のはず）。 */
 function complaints(root: DomainRoot): unknown[] {
-  const again = reopened(root);
+  const again = reopen(root);
   return [
     ...checkConsistency(root, calendar).inconsistencies.map((i) => ['load', i.detail ?? i.kind, i.featureIds.map(String), i.atTime?.year]),
     ...checkHierarchyOverTime(root.histories, calendar).map((i) => ['over-time', i.detail ?? i.kind, i.featureIds.map(String)]),

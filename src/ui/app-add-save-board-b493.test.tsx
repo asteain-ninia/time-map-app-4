@@ -9,7 +9,7 @@ import { history, leafTile } from '../domain/deletion/fixtures';
 import { withAttributes } from '../domain/feature';
 import type { DomainProject } from '../domain/persistence';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, drainQueue } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import type { StepRunnerOptions } from './shell/process-progress';
 
@@ -53,15 +53,6 @@ async function drawOverlapAndSave(app: AppBench): Promise<void> {
   expect(app.has('add-save-busy')).toBe(true);
 }
 
-/** 止めてある確定の手続きを最後まで進める。 */
-async function drain(app: AppBench): Promise<void> {
-  for (let pass = 0; harness.queued.length > 0 && pass < 200; pass += 1) {
-    act(() => harness.queued.shift()!());
-    await app.flush();
-  }
-  expect(harness.queued).toHaveLength(0);
-}
-
 /**
  * 止めてある確定の手続きを、**検査用のまとめ描き（`act`）の外で**最後まで進める。
  *
@@ -103,7 +94,7 @@ describe('B493: 保存が重なりで止まったら、待っていた「描き�
     await drawOverlapAndSave(app);
     await ask(app);
     expect(app.has('add-draft-discard-confirm')).toBe(true);
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(true);
     expect(app.has('add-draft-discard-confirm')).toBe(false);
     // 止まっている確定はそのまま（板を畳んでも、頼まれていた持ち替え・年の移動・鍵は行わない）。
@@ -117,7 +108,7 @@ describe('B493: 保存が重なりで止まったら、待っていた「描き�
     const before = app.store.getState().domain;
     await drawOverlapAndSave(app);
     await app.key('Escape');
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(true);
     await chooseFirstPolicyAndApply(app);
     await drainOutsideAct();
@@ -136,7 +127,7 @@ describe('B493: 保存が重なりで止まったら、待っていた「描き�
     await app.key('Escape');
     expect(app.has('add-draft-discard-confirm')).toBe(true);
     await app.click('add-draft-discard-yes');
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('add-draft-discard-confirm')).toBe(false);
     expect(app.has('add-property-form')).toBe(false);
     expect(app.store.getState().domain).toBe(before);

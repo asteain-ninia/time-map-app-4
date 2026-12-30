@@ -24,6 +24,7 @@ import {
 } from './consistency-interval-binding';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
 import type { DomainRoot } from './consistency-context';
+import { addSnapshotOf } from './fixtures-added-shapes';
 import { project as projectOf } from './fixtures-project';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './state/undo-frame-label';
 import { createHistory, execute, redo, undo } from '../domain/command/index';
@@ -58,7 +59,6 @@ import { getCalendar } from '../domain/time/calendar';
 import { createShape, createTerritoryRing, createHoleRing } from '../domain/ring';
 import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
-import type { AddSnapshot } from '../domain/add/index';
 import type { UiSettings } from '../domain/persistence/index';
 import { DEFAULT_PROJECT_SETTINGS } from './state/settings';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
@@ -104,10 +104,6 @@ function squareLeaf(
   return { feature, vertices };
 }
 
-function addSnapshot(feature: LeafFeature, vertices: Vertex[]): AddSnapshot {
-  return { feature, vertices, sharedCandidateIds: new Map() };
-}
-
 // REGRESSION (bughunt2): conflictState (U35 modal) was never cleared on LOAD / NEW.
 // App holds the paused-conflict modal in React state (setConflictState) set ONLY in
 // onAddConflicts/onKnifeConflicts and cleared ONLY in onConflictCommitted/onConflictCancel.
@@ -135,13 +131,13 @@ describe('conflict modal is dismissed on an external whole-state swap (bughunt2 
     const projectA: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: a.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(a.feature, a.vertices),
+      snapshot: addSnapshotOf(a.feature, a.vertices),
     });
     const b = squareLeaf('f-b', 'vb', 50, 50);
     const projectB: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: b.feature.id,
       anchorTime: timePointYear(2000),
-      snapshot: addSnapshot(b.feature, b.vertices),
+      snapshot: addSnapshotOf(b.feature, b.vertices),
     });
 
     const store = createSessionStore<DomainRoot>({ initialDomain: projectA });
@@ -198,7 +194,7 @@ describe('createLiveAddBinding', () => {
     });
 
     const { feature, vertices } = squareLeaf('f-1', 'v1', 0, 0);
-    const proposal = createEditProposal(feature.id, timePointYear(1000), addSnapshot(feature, vertices));
+    const proposal = createEditProposal(feature.id, timePointYear(1000), addSnapshotOf(feature, vertices));
 
     const result = binding.startProcess(proposal);
     expect(result.status).toBe(PROCESS_STATUS.Committed);
@@ -213,7 +209,7 @@ describe('createLiveAddBinding', () => {
     // A second non-overlapping add also commits and accumulates.
     const b = squareLeaf('f-2', 'v2', 10, 10);
     const r2 = binding.startProcess(
-      createEditProposal(b.feature.id, timePointYear(1000), addSnapshot(b.feature, b.vertices)),
+      createEditProposal(b.feature.id, timePointYear(1000), addSnapshotOf(b.feature, b.vertices)),
     );
     expect(r2.status).toBe(PROCESS_STATUS.Committed);
     if (r2.status === PROCESS_STATUS.Committed) {
@@ -242,7 +238,7 @@ describe('createLiveAddBinding', () => {
     });
     const a = squareLeaf('f-a', 'va', 0, 0);
     const first = binding.startProcess(
-      createEditProposal(a.feature.id, timePointYear(1000), addSnapshot(a.feature, a.vertices)),
+      createEditProposal(a.feature.id, timePointYear(1000), addSnapshotOf(a.feature, a.vertices)),
     );
     expect(first.status).toBe(PROCESS_STATUS.Committed);
     if (first.status === PROCESS_STATUS.Committed) root = first.state;
@@ -250,7 +246,7 @@ describe('createLiveAddBinding', () => {
     // Overlapping square (shares positive area with f-a).
     const b = squareLeaf('f-b', 'vb', 1, 1);
     const second = binding.startProcess(
-      createEditProposal(b.feature.id, timePointYear(1000), addSnapshot(b.feature, b.vertices)),
+      createEditProposal(b.feature.id, timePointYear(1000), addSnapshotOf(b.feature, b.vertices)),
     );
     expect(second.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (second.status === PROCESS_STATUS.ConflictsPending) {
@@ -279,14 +275,14 @@ describe('createLiveAddBinding', () => {
     // Two overlapping squares, BOTH with an empty name (unnamed faces default).
     const a = squareLeaf('f-a', 'va', 0, 0, '');
     const first = binding.startProcess(
-      createEditProposal(a.feature.id, timePointYear(1000), addSnapshot(a.feature, a.vertices)),
+      createEditProposal(a.feature.id, timePointYear(1000), addSnapshotOf(a.feature, a.vertices)),
     );
     expect(first.status).toBe(PROCESS_STATUS.Committed);
     if (first.status === PROCESS_STATUS.Committed) root = first.state;
 
     const b = squareLeaf('f-b', 'vb', 1, 1, '');
     const second = binding.startProcess(
-      createEditProposal(b.feature.id, timePointYear(1000), addSnapshot(b.feature, b.vertices)),
+      createEditProposal(b.feature.id, timePointYear(1000), addSnapshotOf(b.feature, b.vertices)),
     );
     expect(second.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (second.status !== PROCESS_STATUS.ConflictsPending) return;
@@ -312,7 +308,7 @@ describe('createLiveAddBinding', () => {
     const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: inheritor.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(inheritor.feature, inheritor.vertices),
+      snapshot: addSnapshotOf(inheritor.feature, inheritor.vertices),
     });
 
     const binding = createLiveKnifeBinding({
@@ -350,7 +346,7 @@ describe('createLiveAddBinding', () => {
     const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: original.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(original.feature, original.vertices),
+      snapshot: addSnapshotOf(original.feature, original.vertices),
     });
     const binding = createLiveDrillBinding({
       getRoot: () => root,
@@ -382,7 +378,7 @@ describe('createLiveAddBinding', () => {
     // A non-integer year is an invalid TimePoint (U02 validate).
     const badTime = { granularity: 'year', year: 1.5 } as const;
     const result = binding.startProcess(
-      createEditProposal(feature.id, badTime, addSnapshot(feature, vertices)),
+      createEditProposal(feature.id, badTime, addSnapshotOf(feature, vertices)),
     );
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
   });
@@ -406,7 +402,7 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
     });
     const a = squareLeaf('f-a', 'va', 0, 0); // [0,2]×[0,2]
     const first = binding.startProcess(
-      createEditProposal(a.feature.id, timePointYear(1000), addSnapshot(a.feature, a.vertices)),
+      createEditProposal(a.feature.id, timePointYear(1000), addSnapshotOf(a.feature, a.vertices)),
     );
     if (first.status === PROCESS_STATUS.Committed) root = first.state;
 
@@ -414,7 +410,7 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
     const proposal = createEditProposal(
       b.feature.id,
       timePointYear(1000),
-      addSnapshot(b.feature, b.vertices),
+      addSnapshotOf(b.feature, b.vertices),
     );
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
@@ -464,12 +460,12 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
     // Two disjoint priority leaves: f-a [0,2]² and f-b [10,12]².
     const a = squareLeaf('f-a', 'va', 0, 0);
     const ra = binding.startProcess(
-      createEditProposal(a.feature.id, timePointYear(1000), addSnapshot(a.feature, a.vertices)),
+      createEditProposal(a.feature.id, timePointYear(1000), addSnapshotOf(a.feature, a.vertices)),
     );
     if (ra.status === PROCESS_STATUS.Committed) root = ra.state;
     const b = squareLeaf('f-b', 'vb', 10, 0);
     const rb = binding.startProcess(
-      createEditProposal(b.feature.id, timePointYear(1000), addSnapshot(b.feature, b.vertices)),
+      createEditProposal(b.feature.id, timePointYear(1000), addSnapshotOf(b.feature, b.vertices)),
     );
     if (rb.status === PROCESS_STATUS.Committed) root = rb.state;
 
@@ -490,7 +486,7 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
     const proposal = createEditProposal(
       nFeature.id,
       timePointYear(1000),
-      addSnapshot(nFeature, nVerts),
+      addSnapshotOf(nFeature, nVerts),
     );
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
@@ -565,12 +561,12 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
     // x∈[1,11] overlapping BOTH — trimmed against each in one apply (two rewrites).
     const a = squareLeaf('f-a', 'va', 0, 0);
     const ra = binding.startProcess(
-      createEditProposal(a.feature.id, timePointYear(1000), addSnapshot(a.feature, a.vertices)),
+      createEditProposal(a.feature.id, timePointYear(1000), addSnapshotOf(a.feature, a.vertices)),
     );
     if (ra.status === PROCESS_STATUS.Committed) root = ra.state;
     const b = squareLeaf('f-b', 'vb', 10, 0);
     const rb = binding.startProcess(
-      createEditProposal(b.feature.id, timePointYear(1000), addSnapshot(b.feature, b.vertices)),
+      createEditProposal(b.feature.id, timePointYear(1000), addSnapshotOf(b.feature, b.vertices)),
     );
     if (rb.status === PROCESS_STATUS.Committed) root = rb.state;
 
@@ -587,7 +583,7 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
       color,
       createShape([nRing]),
     );
-    const proposal = createEditProposal(nFeature.id, timePointYear(1000), addSnapshot(nFeature, nVerts));
+    const proposal = createEditProposal(nFeature.id, timePointYear(1000), addSnapshotOf(nFeature, nVerts));
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
@@ -624,14 +620,14 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
     const binding = createLiveAddBinding({ getRoot: () => root });
     const a = squareLeaf('f-a', 'va', 0, 0);
     const first = binding.startProcess(
-      createEditProposal(a.feature.id, timePointYear(1000), addSnapshot(a.feature, a.vertices)),
+      createEditProposal(a.feature.id, timePointYear(1000), addSnapshotOf(a.feature, a.vertices)),
     );
     if (first.status === PROCESS_STATUS.Committed) root = first.state;
     const b = squareLeaf('f-b', 'vb', 1, 1);
     const proposal = createEditProposal(
       b.feature.id,
       timePointYear(1000),
-      addSnapshot(b.feature, b.vertices),
+      addSnapshotOf(b.feature, b.vertices),
     );
     binding.startProcess(proposal);
     const again = applyToEnd(binding, proposal)([]);
@@ -658,12 +654,12 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
 
     const a = squareLeaf('f-a', 'va', 0, 0); // [0,2]×[0,2]
     const ra = binding.startProcess(
-      createEditProposal(a.feature.id, timePointYear(1000), addSnapshot(a.feature, a.vertices)),
+      createEditProposal(a.feature.id, timePointYear(1000), addSnapshotOf(a.feature, a.vertices)),
     );
     if (ra.status === PROCESS_STATUS.Committed) root = ra.state;
     const b = squareLeaf('f-b', 'vb', 10, 0); // [10,12]×[0,2]
     const rb = binding.startProcess(
-      createEditProposal(b.feature.id, timePointYear(1000), addSnapshot(b.feature, b.vertices)),
+      createEditProposal(b.feature.id, timePointYear(1000), addSnapshotOf(b.feature, b.vertices)),
     );
     if (rb.status === PROCESS_STATUS.Committed) root = rb.state;
 
@@ -684,7 +680,7 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
     const proposal = createEditProposal(
       nFeature.id,
       timePointYear(1000),
-      addSnapshot(nFeature, nVerts),
+      addSnapshotOf(nFeature, nVerts),
     );
 
     const pending = binding.startProcess(proposal);
@@ -777,7 +773,7 @@ describe('makeCommand finding5 — split created set includes the new feature', 
     let root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: inheritor.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(inheritor.feature, inheritor.vertices),
+      snapshot: addSnapshotOf(inheritor.feature, inheritor.vertices),
     });
 
     const binding = createLiveKnifeBinding({
@@ -839,7 +835,7 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
     const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(seed.feature, seed.vertices),
+      snapshot: addSnapshotOf(seed.feature, seed.vertices),
     });
     expect(root.histories).toHaveLength(1);
 
@@ -927,12 +923,12 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
     root = applyAddProposal(root, {
       featureId: a.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(a.feature, a.vertices),
+      snapshot: addSnapshotOf(a.feature, a.vertices),
     });
     root = applyAddProposal(root, {
       featureId: bFeature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(bFeature, bFeature2.vertices),
+      snapshot: addSnapshotOf(bFeature, bFeature2.vertices),
     });
 
     let n = 0;
@@ -1009,7 +1005,7 @@ describe('wired edit-session: an edit-mode vertex drag commits a real geometry c
     let root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(seed.feature, seed.vertices),
+      snapshot: addSnapshotOf(seed.feature, seed.vertices),
     });
     const time = timePointYear(1000);
     const draggedVertexId = seed.vertices[0]!.id; // the (0,0) corner
@@ -1103,7 +1099,7 @@ describe('wired edit-session: an edit-mode vertex drag commits a real geometry c
     const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(seed.feature, seed.vertices),
+      snapshot: addSnapshotOf(seed.feature, seed.vertices),
     });
     const time = timePointYear(1000);
     const editBinding = createLiveEditBinding({ getRoot: () => root });
@@ -1187,7 +1183,7 @@ describe('tool switch mid-drag aborts the in-flight edit (no stray commit — �
     const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(seed.feature, seed.vertices),
+      snapshot: addSnapshotOf(seed.feature, seed.vertices),
     });
     const time = timePointYear(1000);
     const draggedVertexId = seed.vertices[0]!.id; // the (0,0) corner
@@ -1284,7 +1280,7 @@ describe('applyEditProposal (U44 — FeatureSnapshot in-place anchor rewrite / d
     const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(seed.feature, seed.vertices),
+      snapshot: addSnapshotOf(seed.feature, seed.vertices),
     });
     const time = timePointYear(1000);
     expect(featureByIdAt(root, time, seed.feature.id)).toBeDefined();
@@ -1360,7 +1356,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(seed.feature, seed.vertices),
+      snapshot: addSnapshotOf(seed.feature, seed.vertices),
     });
     expect(root.histories).toHaveLength(1);
 
@@ -1382,7 +1378,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(seed.feature, seed.vertices),
+      snapshot: addSnapshotOf(seed.feature, seed.vertices),
     });
     const command = createDeleteFeatureCommandForRoot(root, seed.feature.id);
     if (command === null) throw new Error('expected a delete command');
@@ -1400,7 +1396,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     const root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(seed.feature, seed.vertices),
+      snapshot: addSnapshotOf(seed.feature, seed.vertices),
     });
     expect(createDeleteFeatureCommandForRoot(root, asFeatureId('ghost'))).toBeNull();
   });
@@ -1412,12 +1408,12 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     root = applyAddProposal(root, {
       featureId: a.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(a.feature, a.vertices),
+      snapshot: addSnapshotOf(a.feature, a.vertices),
     });
     root = applyAddProposal(root, {
       featureId: b.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(b.feature, b.vertices),
+      snapshot: addSnapshotOf(b.feature, b.vertices),
     });
     expect(root.histories).toHaveLength(2);
 
@@ -1509,7 +1505,7 @@ describe('存続期間の編集の組み立て (HB3-12 — 存続期間編集 ov
     const root = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(seed.feature, seed.vertices),
+      snapshot: addSnapshotOf(seed.feature, seed.vertices),
     });
     return {
       root,
@@ -1749,7 +1745,7 @@ describe('wired 編集→削除 / Delete key deletes the active feature (bughunt
     let root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: seed.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(seed.feature, seed.vertices),
+      snapshot: addSnapshotOf(seed.feature, seed.vertices),
     });
     const time = timePointYear(1000);
 
@@ -1834,7 +1830,7 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     });
     const a = squareLeaf('f-a', 'va', 0, 0);
     const first = binding.startProcess(
-      createEditProposal(a.feature.id, timePointYear(1000), addSnapshot(a.feature, a.vertices)),
+      createEditProposal(a.feature.id, timePointYear(1000), addSnapshotOf(a.feature, a.vertices)),
     );
     expect(first.status).toBe(PROCESS_STATUS.Committed);
     if (first.status === PROCESS_STATUS.Committed) root = first.state;
@@ -1845,7 +1841,7 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     const proposal = createEditProposal(
       b.feature.id,
       timePointYear(1000),
-      addSnapshot(b.feature, b.vertices),
+      addSnapshotOf(b.feature, b.vertices),
     );
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
@@ -1869,7 +1865,7 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     const root: DomainRoot = applyAddProposal(withUi(projectOf([])), {
       featureId: a.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(a.feature, a.vertices),
+      snapshot: addSnapshotOf(a.feature, a.vertices),
     });
     expect(root.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
 
@@ -1973,7 +1969,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     // Priority f-a = [0,2]×[0,2]; its corners va-1 = (2,0) and va-2 = (2,2).
     const a = squareLeaf('f-a', 'va', 0, 0);
     const seeded = binding.startProcess(
-      createEditProposal(a.feature.id, T, addSnapshot(a.feature, a.vertices)),
+      createEditProposal(a.feature.id, T, addSnapshotOf(a.feature, a.vertices)),
     );
     expect(seeded.status).toBe(PROCESS_STATUS.Committed);
     if (seeded.status === PROCESS_STATUS.Committed) root = seeded.state;
@@ -1981,7 +1977,7 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     // Adjust f-b = [1,3]×[0,2] — overlaps f-a on [1,2]×[0,2]. The difference is
     // [2,3]×[0,2], whose left corners are EXACTLY f-a's (2,0) and (2,2).
     const b = rectLeaf('f-b', 'vb', 1, 0, 3, 2);
-    const proposal = createEditProposal(b.feature.id, T, addSnapshot(b.feature, b.vertices));
+    const proposal = createEditProposal(b.feature.id, T, addSnapshotOf(b.feature, b.vertices));
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
@@ -2048,12 +2044,12 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     // difference [2,3]×[0.5,1.5] touches f-a's right EDGE but at NO f-a vertex.
     const a = squareLeaf('f-a', 'va', 0, 0);
     const seeded = binding.startProcess(
-      createEditProposal(a.feature.id, T, addSnapshot(a.feature, a.vertices)),
+      createEditProposal(a.feature.id, T, addSnapshotOf(a.feature, a.vertices)),
     );
     if (seeded.status === PROCESS_STATUS.Committed) root = seeded.state;
 
     const c = rectLeaf('f-c', 'vc', 1, 0.5, 3, 1.5);
-    const proposal = createEditProposal(c.feature.id, T, addSnapshot(c.feature, c.vertices));
+    const proposal = createEditProposal(c.feature.id, T, addSnapshotOf(c.feature, c.vertices));
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
@@ -2096,12 +2092,12 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     // FOUR of f-p's corners are boundary vertices of the result.
     const p = rectLeaf('f-p', 'vp', 1, 0, 3, 2);
     const seeded = binding.startProcess(
-      createEditProposal(p.feature.id, T, addSnapshot(p.feature, p.vertices)),
+      createEditProposal(p.feature.id, T, addSnapshotOf(p.feature, p.vertices)),
     );
     if (seeded.status === PROCESS_STATUS.Committed) root = seeded.state;
 
     const w = rectLeaf('f-w', 'vw', 0, 0, 4, 2);
-    const proposal = createEditProposal(w.feature.id, T, addSnapshot(w.feature, w.vertices));
+    const proposal = createEditProposal(w.feature.id, T, addSnapshotOf(w.feature, w.vertices));
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
@@ -2138,12 +2134,12 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     const off = 2 + 4e-9;
     const a = rectLeaf('f-a', 'va', 0, 0, off, 2);
     const seeded = binding.startProcess(
-      createEditProposal(a.feature.id, T, addSnapshot(a.feature, a.vertices)),
+      createEditProposal(a.feature.id, T, addSnapshotOf(a.feature, a.vertices)),
     );
     if (seeded.status === PROCESS_STATUS.Committed) root = seeded.state;
 
     const b = rectLeaf('f-b', 'vb', 1, 0, 3, 2);
-    const proposal = createEditProposal(b.feature.id, T, addSnapshot(b.feature, b.vertices));
+    const proposal = createEditProposal(b.feature.id, T, addSnapshotOf(b.feature, b.vertices));
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
@@ -2176,13 +2172,13 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     // f-b is born at year 500 (alone → no conflict), f-a at year 1000 overlapping it.
     const b = rectLeaf('f-b', 'vb', 1, 0, 3, 2);
     const seedB = binding.startProcess(
-      createEditProposal(b.feature.id, timePointYear(500), addSnapshot(b.feature, b.vertices)),
+      createEditProposal(b.feature.id, timePointYear(500), addSnapshotOf(b.feature, b.vertices)),
     );
     expect(seedB.status).toBe(PROCESS_STATUS.Committed);
     if (seedB.status === PROCESS_STATUS.Committed) root = seedB.state;
 
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const proposal = createEditProposal(a.feature.id, T, addSnapshot(a.feature, a.vertices));
+    const proposal = createEditProposal(a.feature.id, T, addSnapshotOf(a.feature, a.vertices));
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
@@ -2224,17 +2220,17 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     // NOT re-mint the boundary round 1 welded (weld source (B) = the adjust's own).
     const a = squareLeaf('f-a', 'va', 0, 0);
     const ra = binding.startProcess(
-      createEditProposal(a.feature.id, T, addSnapshot(a.feature, a.vertices)),
+      createEditProposal(a.feature.id, T, addSnapshotOf(a.feature, a.vertices)),
     );
     if (ra.status === PROCESS_STATUS.Committed) root = ra.state;
     const b = squareLeaf('f-b', 'vb', 10, 0);
     const rb = binding.startProcess(
-      createEditProposal(b.feature.id, T, addSnapshot(b.feature, b.vertices)),
+      createEditProposal(b.feature.id, T, addSnapshotOf(b.feature, b.vertices)),
     );
     if (rb.status === PROCESS_STATUS.Committed) root = rb.state;
 
     const n = rectLeaf('f-n', 'vn', 1, 0, 11, 2);
-    const proposal = createEditProposal(n.feature.id, T, addSnapshot(n.feature, n.vertices));
+    const proposal = createEditProposal(n.feature.id, T, addSnapshotOf(n.feature, n.vertices));
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
@@ -2269,21 +2265,21 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     // だけ重なり、削った後の L 字の南の辺 (4,2)–(6,2) が f-by の北の辺 (4,2)–(5,2) に接する。
     const p = rectLeaf('f-p', 'vp', 0, 0, 4, 4);
     const rp = binding.startProcess(
-      createEditProposal(p.feature.id, T, addSnapshot(p.feature, p.vertices)),
+      createEditProposal(p.feature.id, T, addSnapshotOf(p.feature, p.vertices)),
     );
     expect(rp.status).toBe(PROCESS_STATUS.Committed);
     if (rp.status === PROCESS_STATUS.Committed) root = rp.state;
 
     const by = rectLeaf('f-by', 'vby', 4, 0, 5, 2);
     const rby = binding.startProcess(
-      createEditProposal(by.feature.id, T, addSnapshot(by.feature, by.vertices)),
+      createEditProposal(by.feature.id, T, addSnapshotOf(by.feature, by.vertices)),
     );
     // The pure edge touch with f-p is NOT an overlap — the bystander commits, no conflict.
     expect(rby.status).toBe(PROCESS_STATUS.Committed);
     if (rby.status === PROCESS_STATUS.Committed) root = rby.state;
 
     const adj = rectLeaf('f-adj', 'vadj', 2, 2, 6, 6);
-    const proposal = createEditProposal(adj.feature.id, T, addSnapshot(adj.feature, adj.vertices));
+    const proposal = createEditProposal(adj.feature.id, T, addSnapshotOf(adj.feature, adj.vertices));
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
@@ -2338,12 +2334,12 @@ describe('createLiveEditBinding — conflict resolution needs the id minters (U4
     let root = applyAddProposal(projectOf([]), {
       featureId: a.feature.id,
       anchorTime: T,
-      snapshot: addSnapshot(a.feature, a.vertices),
+      snapshot: addSnapshotOf(a.feature, a.vertices),
     });
     root = applyAddProposal(root, {
       featureId: b.feature.id,
       anchorTime: T,
-      snapshot: addSnapshot(b.feature, b.vertices),
+      snapshot: addSnapshotOf(b.feature, b.vertices),
     });
     return { root, a, b };
   }
@@ -2455,7 +2451,7 @@ describe('applyResolutionsWithProgressFor — シーム跨ぎ重複の解決が�
     let root = applyAddProposal(projectOf([]), {
       featureId: a.feature.id,
       anchorTime: T,
-      snapshot: addSnapshot(a.feature, a.vertices),
+      snapshot: addSnapshotOf(a.feature, a.vertices),
     });
 
     let n = 0;
@@ -2466,7 +2462,7 @@ describe('applyResolutionsWithProgressFor — シーム跨ぎ重複の解決が�
     });
 
     const b = leafFromLons('f-sb', 'vsb', [179, -179]);
-    const proposal = createEditProposal(b.feature.id, T, addSnapshot(b.feature, b.vertices));
+    const proposal = createEditProposal(b.feature.id, T, addSnapshotOf(b.feature, b.vertices));
     const pending = binding.startProcess(proposal);
     // U10's seam-aware detection sees the cross-seam overlap (D34 root cause A側は済).
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
@@ -2526,7 +2522,7 @@ describe('applyResolutionsWithProgressFor — 多成分 adjust のシーム跨�
     let root = applyAddProposal(projectOf([]), {
       featureId: aFeature.id,
       anchorTime: T,
-      snapshot: addSnapshot(aFeature, aVerts),
+      snapshot: addSnapshotOf(aFeature, aVerts),
     });
 
     let n = 0;
@@ -2561,7 +2557,7 @@ describe('applyResolutionsWithProgressFor — 多成分 adjust のシーム跨�
       color,
       bShape,
     );
-    const proposal = createEditProposal(bFeature.id, T, addSnapshot(bFeature, [...p1Verts, ...p2Verts]));
+    const proposal = createEditProposal(bFeature.id, T, addSnapshotOf(bFeature, [...p1Verts, ...p2Verts]));
     const pending = binding.startProcess(proposal);
     expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
@@ -2606,7 +2602,7 @@ describe('createLiveShapeEditBinding — 形の変わった面の、増えた重
       root = applyAddProposal(root, {
         featureId: leaf.feature.id,
         anchorTime: T,
-        snapshot: addSnapshot(leaf.feature, leaf.vertices),
+        snapshot: addSnapshotOf(leaf.feature, leaf.vertices),
       });
     }
     return { root, a, b, c };
@@ -2695,8 +2691,8 @@ describe('createLiveShapeEditBinding — 形の変わった面の、増えた重
     ]);
     const b = createLeafFeature(asFeatureId('f-b'), createBasicAttributes('f-b', 0, 0), color, createShape([bRing]));
     let root = projectOf([]);
-    root = applyAddProposal(root, { featureId: a.feature.id, anchorTime: T, snapshot: addSnapshot(a.feature, a.vertices) });
-    root = applyAddProposal(root, { featureId: b.id, anchorTime: T, snapshot: addSnapshot(b, [...bOwn, a.vertices[1]!, a.vertices[2]!]) });
+    root = applyAddProposal(root, { featureId: a.feature.id, anchorTime: T, snapshot: addSnapshotOf(a.feature, a.vertices) });
+    root = applyAddProposal(root, { featureId: b.id, anchorTime: T, snapshot: addSnapshotOf(b, [...bOwn, a.vertices[1]!, a.vertices[2]!]) });
     return { root, a, b };
   }
 
@@ -2751,7 +2747,7 @@ describe('createLiveShapeEditBinding — 形の変わった面の、増えた重
     const { root: pair, a } = adjacentLeaves();
     // f-d は [3,5]×[2.5,4.5]。いまはどの面にも触れない。
     const d = squareLeaf('f-d', 'vd', 3, 2.5);
-    const root = applyAddProposal(pair, { featureId: d.feature.id, anchorTime: T, snapshot: addSnapshot(d.feature, d.vertices) });
+    const root = applyAddProposal(pair, { featureId: d.feature.id, anchorTime: T, snapshot: addSnapshotOf(d.feature, d.vertices) });
 
     // f-a を掴んで共有頂点 va-2 を (2,4) へ。f-a は f-d に触れないが、f-b の上の辺 (2,4)→(4,2) が f-d を横切る。
     const proposal = createEditProposal(a.feature.id, T, {
@@ -3211,7 +3207,7 @@ describe('確定の手続きの入口の関門（読み込みの間。B120）', 
       nextRingId: () => asRingId('unused-r'),
     };
     const binding = createLiveAddBinding(access);
-    const proposal = createEditProposal(feature.id, timePointYear(1000), addSnapshot(feature, vertices));
+    const proposal = createEditProposal(feature.id, timePointYear(1000), addSnapshotOf(feature, vertices));
     const release = setConsistencyProcessGate(() => '読み込みの間です');
     try {
       const refused = binding.startProcess(proposal);
@@ -3245,12 +3241,12 @@ describe('ドラッグ中の拘束は予告で、確定の守りは重なりの�
     let root: DomainRoot = applyAddProposal(projectOf([]), {
       featureId: a.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(a.feature, a.vertices),
+      snapshot: addSnapshotOf(a.feature, a.vertices),
     });
     root = applyAddProposal(root, {
       featureId: t.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(t.feature, t.vertices),
+      snapshot: addSnapshotOf(t.feature, t.vertices),
     });
     const before = root;
     const time = timePointYear(1000);

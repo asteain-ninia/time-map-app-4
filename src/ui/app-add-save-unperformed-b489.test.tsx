@@ -11,7 +11,7 @@ import type { DomainProject } from '../domain/persistence';
 import { ADD_STRINGS, type SaveNavigationKind } from './add/strings';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, drainQueue } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import type { StepRunnerOptions } from './shell/process-progress';
 
@@ -59,15 +59,6 @@ async function drawAndSave(app: AppBench): Promise<void> {
   expect(app.has('add-save-busy')).toBe(true);
 }
 
-/** 止めてある確定の手続きを最後まで進める。 */
-async function drain(app: AppBench): Promise<void> {
-  for (let pass = 0; harness.queued.length > 0 && pass < 200; pass += 1) {
-    act(() => harness.queued.shift()!());
-    await app.flush();
-  }
-  expect(harness.queued).toHaveLength(0);
-}
-
 /** 進み具合の間に頼む操作。`again` は、保存の後に同じ操作を頼み直したら通ることの確かめ。 */
 const REQUESTS: readonly {
   readonly label: string;
@@ -107,7 +98,7 @@ describe('B489: 保存の進み具合の間に頼まれた操作を行わなか�
     await drawAndSave(app);
     await request.ask(app);
     expect(app.has('add-draft-discard-confirm')).toBe(true);
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('add-draft-discard-confirm')).toBe(false);
     expect(app.store.getState().domain.histories).toHaveLength(1);
     expect(request.performed(app)).toBe(false);
@@ -121,12 +112,12 @@ describe('B489: 保存の進み具合の間に頼まれた操作を行わなか�
     const app = await mount(projectWithA());
     await drawAndSave(app);
     await request.ask(app);
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(true);
     act(() => fireEvent.click(document.querySelector('[data-testid="conflict-dialog"] [data-testid^="policy-"]')!));
     await app.flush();
     await app.click('conflict-apply');
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(false);
     expect(app.store.getState().domain.histories).toHaveLength(2);
     expect(request.performed(app)).toBe(false);
@@ -138,7 +129,7 @@ describe('B489: 保存の進み具合の間に頼まれた操作を行わなか�
     const app = await mount(projectWithA());
     await drawAndSave(app);
     await request.ask(app);
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(true);
     await app.click('conflict-cancel');
     expect(app.has('conflict-dialog')).toBe(false);
@@ -154,7 +145,7 @@ describe('B489: 保存の進み具合の間に頼まれた操作を行わなか�
     await drawAndSave(app);
     await app.click('tool-edit.select');
     await app.click('add-draft-discard-no');
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(true);
     await app.click('conflict-cancel');
     expect(app.text('statusbar-result')).toBe(`${RESOLVED_STRINGS.cancelledBackToDrawing}×`);
@@ -165,7 +156,7 @@ describe('B489: 保存の進み具合の間に頼まれた操作を行わなか�
     await drawAndSave(app);
     await app.key('Escape');
     expect(app.has('add-draft-discard-confirm')).toBe(true);
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(true);
     await app.click('conflict-cancel');
     expect(app.text('statusbar-result')).toBe(`${RESOLVED_STRINGS.cancelledBackToDrawing}×`);

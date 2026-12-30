@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
-import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
+import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { buildSnapshot } from '../domain/editing/edit-flow';
 import { referencedVertexIds, type LeafFeature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
@@ -18,6 +18,7 @@ import { createVertex, getVertex } from '../domain/vertex';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { createLiveAddBinding, createLiveKnifeBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { committed } from './fixtures-commit';
 import { Y, calendar, hist, leafOf, project, reopen, verts } from './fixtures-vanish-shape';
 import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
@@ -29,10 +30,6 @@ const access = (root: DomainRoot) => ({
   nextVertexId: () => asVertexId(`made-v${String((made += 1))}`),
   nextRingId: () => asRingId(`made-r${String((made += 1))}`),
 });
-function committed(result: ProcessResult<DomainRoot>): DomainRoot {
-  if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result).slice(0, 300));
-  return result.state;
-}
 function leafAt(root: DomainRoot, id: string, year: number): LeafFeature {
   const f = featuresAt(root, Y(year)).find((x) => x.id === asFeatureId(id));
   if (f?.kind !== 'leaf') throw new Error(`${id} が ${String(year)} 年に居ない`);
