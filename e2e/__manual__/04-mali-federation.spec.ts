@@ -25,8 +25,7 @@ import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { REPARENT_STRINGS } from '../../src/ui/reparent/strings';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from '../../src/ui/shell/command-result-strings';
-import { jumpControls, leaveViewMode } from '../helpers';
-import { RAIL_STRINGS } from '../../src/ui/timeline/rail-strings';
+import { leaveViewMode } from '../helpers';
 import {
   confirmReparent,
   markInLedger,
@@ -83,28 +82,8 @@ recordScenario(SAMPLE_ID, {
   savedFileName: SAVED_FILE,
   prepare: async (page, files) => {
     // 2 国の始まりは 1958 年 11 月なので、1958 年（年だけ）の表示ではまだ存在しない。
-    // 開いてから月日まで指定して 1958 年 11 月 25 日へ動かし、地図をフランス共同体に寄せる。
-    await openSample(page, files, { sampleId: SAMPLE_ID, year: 1958 });
-    const jump = jumpControls(page);
-    const title = RAIL_STRINGS.jumpFieldTitle;
-    await jump.year.fill('1958');
-    await page.getByTestId('rail-ymd-button').click();
-    for (const [input, unset, value] of [
-      [RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), '11'],
-      [RAIL_STRINGS.jumpFieldDayLabel(title), RAIL_STRINGS.jumpFieldDayUnsetLabel(title), '25'],
-    ] as const) {
-      const toggle = page.getByLabel(unset, { exact: true });
-      if ((await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click();
-      await page.getByLabel(input, { exact: true }).fill(value);
-    }
-    await jump.go.click();
-    await expect(page.getByTestId('timeline-current')).toHaveText(whenText(START));
-    await page.getByTestId(`feature-list-item-${COMMUNAUTE}`).click();
-    await expect(page.getByTestId('app-active-feature')).toHaveText(COMMUNAUTE);
-    await page.keyboard.press('Escape');
-    await expect(page.getByTestId('app-active-feature')).toHaveText('');
-    await page.getByTestId('map-input-layer').click({ position: { x: 5, y: 5 } });
-    await expect(page.getByTestId('app-active-feature')).toHaveText('');
+    // 月日まで指定して開き、地図をフランス共同体に寄せる。
+    await openSample(page, files, { sampleId: SAMPLE_ID, year: START, frame: COMMUNAUTE });
     // 筋書きの準備のとおり、鍵は録画の前に開ける。
     await leaveViewMode(page);
   },

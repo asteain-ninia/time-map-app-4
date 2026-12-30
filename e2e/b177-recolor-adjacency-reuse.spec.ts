@@ -4,7 +4,14 @@ import { createColorInfo } from '../src/domain/attributes';
 import { DEFAULT_BASE_COLORS } from '../src/domain/coloring';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { PROPERTY_STRINGS, STYLE_STRINGS } from '../src/ui/property/messages';
-import { enterEditMode, jumpToYear, launchApp, loadProject, openPropertySection } from './helpers';
+import {
+  enterEditMode,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  openPropertySection,
+  pressOnMap,
+} from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
 const first=DEFAULT_BASE_COLORS[0]!,second=DEFAULT_BASE_COLORS[1]!;
@@ -43,11 +50,6 @@ async function pinB(page:Page):Promise<void>{
   await expect(page.getByTestId('save-button')).toBeDisabled();
   await expect(fillPicker(page)).toHaveValue(first);
 }
-async function key(page:Page,chord:string):Promise<void>{
-  await page.getByTestId('statusbar-result').click();
-  await expect(page.getByTestId('app-focus-owner')).toHaveText('map');
-  await page.keyboard.press(chord);
-}
 
 test('B177: 隣の手動色を確定する連続操作・Undo/Redo・同じIDの別地図で正しい色を保つ',async()=>{
   const adjacent=writeWorld(true),apart=writeWorld(false);
@@ -71,17 +73,17 @@ test('B177: 隣の手動色を確定する連続操作・Undo/Redo・同じIDの
     await readStyle(page,'A');
     await expect(fillPicker(page)).not.toHaveValue(first);
     const changed=await fillPicker(page).inputValue();
-    await key(page,'Control+z');
+    await pressOnMap(page,'Control+z');
     await expect(page.getByTestId('app-can-redo')).toHaveText('1');
     await readStyle(page,'A');
     await expect(fillPicker(page)).toHaveValue(first);
-    await key(page,'Control+y');
+    await pressOnMap(page,'Control+y');
     await expect(page.getByTestId('app-can-redo')).toHaveText('0');
     // 再実行が保存時の B の選択を戻す場合も、A 自身の色を読む。
     await readStyle(page,'A');
     await expect(fillPicker(page)).toHaveValue(changed);
 
-    await key(page,'Control+s');
+    await pressOnMap(page,'Control+s');
     await page.getByTestId('overwrite-confirm').click();
     await expect(page.getByTestId('app-identity-dirty')).toHaveCount(0);
     expect(await loadProject(page,adjacent)).toBe('loaded');

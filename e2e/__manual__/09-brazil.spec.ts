@@ -32,22 +32,18 @@
 //         ゴイアスの穴が同じ頂点の輪（穴あけは穴の縁を共有頂点にする）、2 本の切り口を両側の片が共有し、
 //         端が三つの州の境の点のそば、1950 年は始まりのファイルと同じ、データ整合性チェックの食い違いが 0。
 
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { expect, test } from '@playwright/test';
 
 import { historicalShapeProblems } from '../../manual/tools/historical-shape';
-import { readSourceText } from '../../src/test-support/read-source-text';
 import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
 import { asFeatureId, type VertexId } from '../../src/domain/ids';
-import type { DomainProject } from '../../src/domain/persistence/index';
 import { PIECE_DIRECTION } from '../../src/domain/knife/piece-summary';
 import { RING_KIND } from '../../src/domain/ring';
 import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { verticesAt } from '../../src/ui/live-lookup';
-import { maxDeviationM, ringSelfCrosses, segmentsCross, thinPath, thinRing, type LonLat } from '../../manual/tools/thin';
-import { openDepthOptions, type WorldPos } from '../helpers';
+import { maxDeviationM, ringSelfCrosses, thinPath, thinRing, type LonLat } from '../../manual/tools/thin';
+import { openDepthOptions } from '../helpers';
 import { drillHole, nameNewFeature, splitFace } from './edit-steps';
 import { recordScenario } from './recorder';
 import {
@@ -67,6 +63,15 @@ import {
 } from './sample';
 import { jumpDay, jumpYear, moveMapTo, saveAsFromMenu, unlockEditing } from './steps';
 import { toTimePoint, whenText, type When } from './when';
+import {
+  asWorld,
+  crossedEdgeCount,
+  insideRing,
+  nearestVertexM,
+  readSampleJson,
+  ringsOf,
+  featureNamed,
+} from './shapes';
 
 const SAMPLE_ID = '09-brazil';
 const SAVED_FILE = '09-brazil-after.gimoza';
@@ -109,9 +114,7 @@ interface CutClicks {
   readonly outsideStart: LonLat;
   readonly outsideEnd: LonLat;
 }
-const CLICKS = JSON.parse(
-  readSourceText(join(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..'), 'manual', 'samples', SAMPLE_ID, 'clicks.json')),
-) as { readonly federalDistrict: { readonly points: LonLat[] }; readonly cuts: readonly [CutClicks, CutClicks] };
+const CLICKS = readSampleJson(SAMPLE_ID, 'clicks.json') as { readonly federalDistrict: { readonly points: LonLat[] }; readonly cuts: readonly [CutClicks, CutClicks] };
 /** 穴あけの輪は 30 点まで。隣の点とは 1.5 km（寄った縮尺で 5 画素ほど）以上離す。 */
 const DF_RING = thinRing(CLICKS.federalDistrict.points, { maxPoints: 30, minSpacingM: 1500 });
 /** 分断線は両端の面の外の 2 点を足して 30 点まで。隣の点とは 6 km（8 画素ほど）以上離す。 */
@@ -123,51 +126,6 @@ const CUTS = CLICKS.cuts.map((cut) => {
 /** 分断線の入る線・出る線と、面の外周の頂点の間に置く距離（m）。 */
 const CUT_VERTEX_CLEARANCE_M = 100;
 
-const asWorld = (p: LonLat): WorldPos => ({ lon: p[0], lat: p[1] });
-
-/** 面の輪（種類ごと）の座標。 */
-function ringsAt(project: DomainProject, year: When, feature: Feature, kind: (typeof RING_KIND)[keyof typeof RING_KIND]): LonLat[][] {
-  if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
-  const store = verticesAt(project, toTimePoint(year)).byId;
-  return feature.shape.rings
-    .filter((r) => r.kind === kind)
-    .map((r) =>
-      r.vertexIds.map((id): LonLat => {
-        const c = store.get(id)?.coordinate;
-        if (c === undefined) throw new Error(`頂点 ${String(id)} が無い`);
-        return [c.lon, c.lat];
-      }),
-    );
-}
-
-/** 点が輪の内側か（偶奇の規則）。 */
-function insideRing(p: LonLat, ring: readonly LonLat[]): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-    const a = ring[i]!;
-    const b = ring[j]!;
-    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
-  }
-  return inside;
-}
-
-/** 点 q と線分 a-b の距離（m。緯度で経度を縮めた平らな座標）。 */
-function distanceToSegmentM(q: LonLat, a: LonLat, b: LonLat): number {
-  const k = (Math.PI / 180) * 6_371_008.8;
-  const c = Math.cos((q[1] * Math.PI) / 180);
-  const [ax, ay, bx, by, qx, qy] = [a[0] * k * c, a[1] * k, b[0] * k * c, b[1] * k, q[0] * k * c, q[1] * k];
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len2 = dx * dx + dy * dy;
-  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((qx - ax) * dx + (qy - ay) * dy) / len2));
-  return Math.hypot(qx - (ax + t * dx), qy - (ay + t * dy));
-}
-
-/** 線分 a-b が、輪のどれかの辺と交わるか。 */
-function crossesRings(a: LonLat, b: LonLat, rings: readonly (readonly LonLat[])[]): boolean {
-  return rings.some((ring) => ring.some((p, i) => segmentsCross(a, b, p, ring[(i + 1) % ring.length]!)));
-}
-
 recordScenario(SAMPLE_ID, {
   savedFileName: SAVED_FILE,
   prepare: async (page, files) => {
@@ -176,13 +134,13 @@ recordScenario(SAMPLE_ID, {
     await openSample(page, files, { sampleId: SAMPLE_ID, year: START });
     // 間引いた点が面の外へはみ出さないか、始まりのファイルに照らして確かめる。
     const pristine = readProjectFile(sampleStartIn(files, SAMPLE_ID).pristinePath);
-    const goias = ringsAt(pristine, START, featureAtTime(pristine, START, GOIAS), RING_KIND.Territory);
-    const matoGrosso = ringsAt(pristine, START, featureAtTime(pristine, START, MATO_GROSSO), RING_KIND.Territory);
+    const goias = ringsOf(pristine, START, featureAtTime(pristine, START, GOIAS), RING_KIND.Territory);
+    const matoGrosso = ringsOf(pristine, START, featureAtTime(pristine, START, MATO_GROSSO), RING_KIND.Territory);
     expect(DF_RING.points.length, '穴あけの点の数').toBeLessThanOrEqual(30);
     expect(ringSelfCrosses(DF_RING.points), '間引いた連邦直轄区の輪が自分と交わらない').toBe(false);
     for (const [i, p] of DF_RING.points.entries()) {
       expect(goias.some((r) => insideRing(p, r)), `穴あけの点 ${String(i)} がゴイアスの内側`).toBe(true);
-      expect(crossesRings(p, DF_RING.points[(i + 1) % DF_RING.points.length]!, goias), `穴あけの辺 ${String(i)} がゴイアスの外周と交わらない`).toBe(false);
+      expect(crossedEdgeCount(p, DF_RING.points[(i + 1) % DF_RING.points.length]!, goias), `穴あけの辺 ${String(i)} がゴイアスの外周と交わる数`).toBe(0);
     }
     const checks: { readonly cut: (typeof CUTS)[number]; readonly face: LonLat[][] }[] = [
       { cut: CUTS[0]!, face: matoGrosso },
@@ -193,12 +151,12 @@ recordScenario(SAMPLE_ID, {
       expect(face.some((r) => insideRing(cut.outsideStart, r)) || face.some((r) => insideRing(cut.outsideEnd, r)), `分断線 ${String(k)} の両端が面の外`).toBe(false);
       const pts = cut.clicks;
       for (let i = 0; i + 1 < pts.length; i += 1) {
-        const edgesCrossed = face.reduce((n, r) => n + r.filter((p, j) => segmentsCross(pts[i]!, pts[i + 1]!, p, r[(j + 1) % r.length]!)).length, 0);
+        const edgesCrossed = crossedEdgeCount(pts[i]!, pts[i + 1]!, face);
         const outer = i === 0 || i + 2 === pts.length;
         expect(edgesCrossed, `分断線 ${String(k)} の辺 ${String(i)} が面の外周を横切る数`).toBe(outer ? 1 : 0);
-        expect(crossesRings(pts[i]!, pts[i + 1]!, [DF_RING.points]), `分断線 ${String(k)} の辺 ${String(i)} が連邦直轄区と交わらない`).toBe(false);
+        expect(crossedEdgeCount(pts[i]!, pts[i + 1]!, [DF_RING.points]), `分断線 ${String(k)} の辺 ${String(i)} が連邦直轄区と交わる数`).toBe(0);
         if (outer) {
-          const nearest = Math.min(...face.flat().map((q) => distanceToSegmentM(q, pts[i]!, pts[i + 1]!)));
+          const nearest = nearestVertexM(pts[i]!, pts[i + 1]!, face);
           expect(nearest, `分断線 ${String(k)} の入る線・出る線と外周の頂点の距離（m）`).toBeGreaterThan(CUT_VERTEX_CLEARANCE_M);
         }
       }
@@ -284,14 +242,9 @@ recordScenario(SAMPLE_ID, {
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
     // 地物は 7 つ。新しい 3 つは名前で引く。
     expect(saved.histories).toHaveLength(7);
-    const byName = (year: When, name: string): Feature => {
-      const found = featuresAtTime(saved, year).filter((f) => f.attributes.name === name);
-      expect(found, `${whenText(year)}の ${name}`).toHaveLength(1);
-      return found[0]!;
-    };
-    const df = byName(CAPITAL_MOVED, NEW_FEATURES.federalDistrict.name);
-    const ms = byName(MS_SPLIT, NEW_FEATURES.matoGrossoDoSul.name);
-    const to = byName(TO_SPLIT, NEW_FEATURES.tocantins.name);
+    const df = featureNamed(saved, CAPITAL_MOVED, NEW_FEATURES.federalDistrict.name);
+    const ms = featureNamed(saved, MS_SPLIT, NEW_FEATURES.matoGrossoDoSul.name);
+    const to = featureNamed(saved, TO_SPLIT, NEW_FEATURES.tocantins.name);
     // データ整合性チェックの食い違い 0 ほか（形の検査は、同じ座標に別の頂点があっても落とす）。
     expectSampleFileClean(report);
     // 新しい地物の始まりの年・種別・上位領域。
@@ -323,7 +276,7 @@ recordScenario(SAMPLE_ID, {
     for (const year of [CAPITAL_MOVED, TO_SPLIT]) {
       expect(expectDrilledHoleShared(saved, year, GOIAS, String(df.id)), `${whenText(year)}の穴の頂点`).toBe(DF_RING.points.length);
     }
-    const dfRing = ringsAt(saved, CAPITAL_MOVED, df, RING_KIND.Territory);
+    const dfRing = ringsOf(saved, CAPITAL_MOVED, df, RING_KIND.Territory);
     expect(dfRing).toHaveLength(1);
     expect(dfRing[0]).toHaveLength(DF_RING.points.length);
     const dfDeviation = Math.max(
@@ -354,18 +307,18 @@ recordScenario(SAMPLE_ID, {
       const [atFirst, atLast] = forward ? ends : [ends[1]!, ends[0]!];
       return {
         deviationM: Math.max(maxDeviationM(cut.points, coords, false), maxDeviationM(coords, cut.points, false)),
-        endOffsetsM: [distanceToSegmentM(atFirst!, first, first), distanceToSegmentM(atLast!, last, last)],
+        endOffsetsM: [maxDeviationM([atFirst!], [first], true), maxDeviationM([atLast!], [last], true)],
       };
     };
     const msSeam = seam(MS_SPLIT, featureAtTime(saved, MS_SPLIT, MATO_GROSSO), ms, CUTS[0]!);
     const toSeam = seam(TO_SPLIT, featureAtTime(saved, TO_SPLIT, GOIAS), to, CUTS[1]!);
     // 元の地物が残ったのは北（マットグロッソ）と南（ゴイアス）の片。
     const meanLat = (rings: LonLat[][]) => rings[0]!.reduce((s, p) => s + p[1], 0) / rings[0]!.length;
-    expect(meanLat(ringsAt(saved, MS_SPLIT, featureAtTime(saved, MS_SPLIT, MATO_GROSSO), RING_KIND.Territory))).toBeGreaterThan(
-      meanLat(ringsAt(saved, MS_SPLIT, ms, RING_KIND.Territory)),
+    expect(meanLat(ringsOf(saved, MS_SPLIT, featureAtTime(saved, MS_SPLIT, MATO_GROSSO), RING_KIND.Territory))).toBeGreaterThan(
+      meanLat(ringsOf(saved, MS_SPLIT, ms, RING_KIND.Territory)),
     );
-    expect(meanLat(ringsAt(saved, TO_SPLIT, featureAtTime(saved, TO_SPLIT, GOIAS), RING_KIND.Territory))).toBeLessThan(
-      meanLat(ringsAt(saved, TO_SPLIT, to, RING_KIND.Territory)),
+    expect(meanLat(ringsOf(saved, TO_SPLIT, featureAtTime(saved, TO_SPLIT, GOIAS), RING_KIND.Territory))).toBeLessThan(
+      meanLat(ringsOf(saved, TO_SPLIT, to, RING_KIND.Territory)),
     );
     // 1950 年は始まりのファイルと同じ。
     expect(historicalShapeProblems(pristine, saved, START), `${whenText(START)}の姿が始まりのファイルと同じ（共有境の細分のみ許す）`).toEqual([]);

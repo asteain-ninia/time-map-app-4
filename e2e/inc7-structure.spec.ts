@@ -31,9 +31,9 @@ import {
   listedFeatureCount,
   openPropertySection,
   squareCorners,
-  worldBandIn,
   armToolUnselected,
 } from './helpers';
+import { worldBand } from './__bughunt__/scene-layout';
 
 /** 面を 3 つ横に並べるときの半径（px）。地図セルの縦に収まる大きさにする。 */
 const HALF = 70;
@@ -47,7 +47,7 @@ interface Placed {
 /**
  * 世界の帯の中に、重ならない正方形の面を `count` 個、横に並べて確定する。
  *
- * **世界の帯から解く**（`worldBandIn`）―― 地図セルの縦横比で世界の占める矩形は変わる
+ * **世界の帯から解く**（`worldBand`）―― 地図セルの縦横比で世界の占める矩形は変わる
  * ので、固定 px で置くと「そこは世界の外です」で落ちる。左右の端はさらに 1 個ぶん内側へ
  * 寄せる（日付変更線の向こう側が回り込んでいる帯を避ける＝増分 1 の教訓）。
  */
@@ -58,7 +58,7 @@ async function placeFaces(page: Page, count: number, names: readonly string[]): 
     await page.getByTestId('tool-add.area').click();
     return addInputLayerBox(page);
   })();
-  const band = worldBandIn(box);
+  const band = worldBand(box);
   const cy = (band.top + band.bottom) / 2;
   const out: Placed[] = [];
   let cx = band.left + (band.right - band.left) * 0.2;

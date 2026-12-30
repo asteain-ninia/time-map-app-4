@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { STATUS_STRINGS } from '../src/ui/shell/strings';
 
 import { besideSquareX, commitOneFace, commitSquareFace, DEFAULT_FACE_HALF, launchApp, armToolUnselected } from './helpers';
+import { undoWhenTextAppears } from './draft-undo-steps';
 
 test('分割: 点が画面に出た直後の Ctrl+Z でも、地物の履歴は戻さない（B391）', async () => {
   const { page, app } = await launchApp();
@@ -24,17 +25,7 @@ test('分割: 点が画面に出た直後の Ctrl+Z でも、地物の履歴は�
     await expect(count).toHaveText('0');
 
     // 点を受け付けた DOM 更新を見たその場で押す。描画の後でホストへ報せると大域にも届く。
-    await count.evaluate((indicator) => {
-      const observer = new MutationObserver(() => {
-        if (indicator.textContent?.trim() !== '1') return;
-        observer.disconnect();
-        indicator.setAttribute('data-accepted-point', '1');
-        (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', {
-          key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true,
-        }));
-      });
-      observer.observe(indicator, { childList: true, characterData: true, subtree: true });
-    });
+    await undoWhenTextAppears(count, '1');
     await page.mouse.click(first.cx - 20, first.cy - 20);
     await expect(count).toHaveAttribute('data-accepted-point', '1');
     await expect(count).toHaveText('0');

@@ -44,6 +44,7 @@ import {
   rectCorners,
   dragPointer,
   worldToClient,
+  snappedRightCorners,
 } from './helpers';
 import { RING_BREAK_PHRASE_TEXT } from '../src/ui/strings';
 import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
@@ -69,6 +70,16 @@ async function selectWithTool(
 }
 
 /** 板で止まった: 形は元のまま、状態行はドラッグの確定（「素性の変更」）も解消も言っていない。 */
+/** 面 A の右の 2 頂点へ吸着させて（予告が出てから打つ）、共有頂点を持つ面 B を右隣に描く。返り値は B の id。 */
+async function drawSnappedRight(page: Page, aCorners: readonly ScreenPoint[]): Promise<string> {
+  const [x, y] = aCorners[1]!;
+  await armAddAreaTool(page);
+  await page.mouse.move(x + 2, y + 2);
+  await expect(page.getByTestId('option-bar-next-step')).toContainText('頂点に合わせます');
+  await expect.poll(async () => handleCount(page), { timeout: 10_000 }).toBeGreaterThan(0);
+  return drawFace(page, snappedRightCorners(aCorners), { name: 'B' });
+}
+
 async function expectPausedUnchanged(page: Page, before: DrawnShapes): Promise<void> {
   await expect(page.getByTestId('conflict-dialog')).toBeVisible();
   expect(await drawnShapes(page)).toEqual(before);
@@ -237,22 +248,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       const aCorners = rectCorners(aCx, cy, half, half);
       const aId = await face(page, aCorners, 'A');
       const aTopRight = aCorners[1]!;
-      const aBottomRight = aCorners[2]!;
-      await armAddAreaTool(page);
-      // カーソルを A の右上隅へ運び、吸着の予告（琥珀の輪＋文）が出るのを待ってから打つ。
-      await page.mouse.move(aTopRight[0] + 2, aTopRight[1] + 2);
-      await expect(page.getByTestId('option-bar-next-step')).toContainText('頂点に合わせます');
-      await expect.poll(async () => handleCount(page), { timeout: 10_000 }).toBeGreaterThan(0);
-      const bId = await drawFace(
-        page,
-        [
-          [aTopRight[0] + 2, aTopRight[1] + 2],
-          [aTopRight[0] + 2 * half, aTopRight[1]],
-          [aBottomRight[0] + 2 * half, aBottomRight[1]],
-          [aBottomRight[0] + 2, aBottomRight[1] - 2],
-        ],
-        { name: 'B' },
-      );
+      const bId = await drawSnappedRight(page, aCorners);
       // 前提: A と B は本当に頂点を共有している（座標が同じだけの別の頂点ではない）。
       const aVertexIds = new Set((await committedVertices(page, aId)).keys());
       const sharedIds = [...(await committedVertices(page, bId)).keys()].filter((id) =>
@@ -304,21 +300,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       const aCorners = rectCorners(aCx, cy, half, half);
       const aId = await face(page, aCorners, 'A');
       const aTopRight = aCorners[1]!;
-      const aBottomRight = aCorners[2]!;
-      await armAddAreaTool(page);
-      await page.mouse.move(aTopRight[0] + 2, aTopRight[1] + 2);
-      await expect(page.getByTestId('option-bar-next-step')).toContainText('頂点に合わせます');
-      await expect.poll(async () => handleCount(page), { timeout: 10_000 }).toBeGreaterThan(0);
-      const bId = await drawFace(
-        page,
-        [
-          [aTopRight[0] + 2, aTopRight[1] + 2],
-          [aTopRight[0] + 2 * half, aTopRight[1]],
-          [aBottomRight[0] + 2 * half, aBottomRight[1]],
-          [aBottomRight[0] + 2, aBottomRight[1] - 2],
-        ],
-        { name: 'B' },
-      );
+      const bId = await drawSnappedRight(page, aCorners);
       const aVertexIds = new Set((await committedVertices(page, aId)).keys());
       const sharedIds = [...(await committedVertices(page, bId)).keys()].filter((id) =>
         aVertexIds.has(id),
@@ -466,21 +448,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       const aCorners = rectCorners(aCx, cy, half, half);
       const aId = await face(page, aCorners, 'A');
       const aTopRight = aCorners[1]!;
-      const aBottomRight = aCorners[2]!;
-      await armAddAreaTool(page);
-      await page.mouse.move(aTopRight[0] + 2, aTopRight[1] + 2);
-      await expect(page.getByTestId('option-bar-next-step')).toContainText('頂点に合わせます');
-      await expect.poll(async () => handleCount(page), { timeout: 10_000 }).toBeGreaterThan(0);
-      const bId = await drawFace(
-        page,
-        [
-          [aTopRight[0] + 2, aTopRight[1] + 2],
-          [aTopRight[0] + 2 * half, aTopRight[1]],
-          [aBottomRight[0] + 2 * half, aBottomRight[1]],
-          [aBottomRight[0] + 2, aBottomRight[1] - 2],
-        ],
-        { name: 'B' },
-      );
+      const bId = await drawSnappedRight(page, aCorners);
       const before = await drawnShapes(page);
       const statsBefore = await projectStats(page);
       const undoBefore = await page.getByTestId('app-can-undo').textContent();

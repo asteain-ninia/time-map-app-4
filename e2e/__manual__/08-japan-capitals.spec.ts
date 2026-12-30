@@ -35,6 +35,7 @@ import {
 } from './sample';
 import { jumpYear, saveAsFromMenu, stepYear, unlockEditing } from './steps';
 import { whenText } from './when';
+import { nameNewFeature } from './edit-steps';
 
 const SAMPLE_ID = '08-japan-capitals';
 const SAVED_FILE = '08-japan-capitals-after.gimoza';
@@ -161,12 +162,7 @@ recordScenario(SAMPLE_ID, {
     await ctx.click(page.getByTestId('tool-add.point'), { label: '点の道具' });
     await ctx.click(await ctx.mapPoint(TOKYO_AT), { label: '皇居の所を押す' });
     await ctx.click(page.getByTestId('add-complete'), { label: '点を確定' });
-    const form = page.getByTestId('add-property-form');
-    await expect(form).toBeVisible();
-    await ctx.type(page.getByTestId('add-name'), TOKYO_NAME, { label: '名前に東京' });
-    await ctx.type(page.getByTestId('add-kind-label'), CAPITAL_KIND, { label: '種別に都' });
-    await ctx.click(page.getByTestId('add-save'), { label: '保存' });
-    await expect(form).toHaveCount(0);
+    await nameNewFeature(ctx, { name: TOKYO_NAME, kind: CAPITAL_KIND });
     await ctx.pause(1500);
 
     // 7. 平安京を 1869 年で終わらせる。

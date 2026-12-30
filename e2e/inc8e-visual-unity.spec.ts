@@ -24,8 +24,8 @@ import {
   readControlMetrics,
   readControlMetricsAllDisabled,
   returnToViewMode,
-  type ScreenPoint,
   armToolUnselected,
+  rectCorners,
 } from './helpers';
 
 const WINDOWS = [
@@ -241,21 +241,15 @@ test.describe('見た目の統一（N-24 / N-25 / N-26 / N-28）', { tag: '@visu
       const { app, page } = await launchApp();
       try {
         await page.setViewportSize(size);
-        const rect = (cx: number, cy: number, hw: number, hh: number): readonly ScreenPoint[] => [
-          [cx - hw, cy - hh],
-          [cx + hw, cy - hh],
-          [cx + hw, cy + hh],
-          [cx - hw, cy + hh],
-        ];
         await leaveViewMode(page);
         await jumpToYear(page, 1200);
         await armAddAreaTool(page);
         const b = await addInputLayerBox(page);
         const cx = b.x + b.width / 2;
         const cy = b.y + b.height / 2;
-        await drawFace(page, rect(cx, cy, 120, 30), { name: '横長' });
+        await drawFace(page, rectCorners(cx, cy, 120, 30), { name: '横長' });
         await armAddAreaTool(page);
-        await drawFace(page, rect(cx, cy, 30, 100), { name: '縦長', waitForSelection: false });
+        await drawFace(page, rectCorners(cx, cy, 30, 100), { name: '縦長', waitForSelection: false });
         await expect(page.getByTestId('conflict-dialog')).toBeVisible();
         await expectUnified(page, `${label} 重なりの解決`);
       } finally {

@@ -1,5 +1,5 @@
-// 検査ごとの一時フォルダ（`%TEMP%` に残さない）。`mkdtempSync` の名前の頭は `e2e/stale-userdata.ts` の
-// 一覧にも足す（打ち切りや強制終了で残ったものを次の実行で片付ける）。
+// 検査ごとの一時フォルダ（`%TEMP%` に残さない）。作った検査が `removeAll` で消す。打ち切りや強制終了で残った
+// ものを次の実行が片付けるのは、名前の頭が `e2e/stale-userdata.ts` の一覧にあるものだけ。
 //
 //   const scratch = createScratchDirs('gimoza-xxx-');
 //   test.afterEach(scratch.removeAll);

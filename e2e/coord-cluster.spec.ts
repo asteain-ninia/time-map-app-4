@@ -24,7 +24,7 @@
 
 import { test, expect } from '@playwright/test';
 
-import { commitOneFace, launchApp } from './helpers';
+import { commitOneFace, launchApp, liveCamera } from './helpers';
 
 test.describe('HB-6 — ホイールズームの中心がカーソルになる (cursor-anchored)', () => {
   test('the world point under an off-centre cursor stays put across a wheel zoom', async () => {
@@ -46,11 +46,7 @@ test.describe('HB-6 — ホイールズームの中心がカーソルになる (
       // (centerLon + (sx - vpW/2)/zoom ; centerLat - (sy - vpH/2)/zoom). The cursor
       // sits well away from the viewport centre so a "centre-fixed" zoom (the bug)
       // would visibly move this world point.
-      const camBefore = {
-        lon: Number(await inputLayer.getAttribute('data-pan-x')),
-        lat: Number(await inputLayer.getAttribute('data-pan-y')),
-        zoom: Number(await inputLayer.getAttribute('data-zoom')),
-      };
+      const camBefore = await liveCamera(page);
       // Cursor at the upper-left quadrant of the layer (clearly off-centre).
       const cursorX = b.x + b.width * 0.3;
       const cursorY = b.y + b.height * 0.3;
@@ -61,8 +57,8 @@ test.describe('HB-6 — ホイールズームの中心がカーソルになる (
       const vpW = b.width;
       const vpH = b.height;
       const worldUnderCursor = {
-        lon: camBefore.lon + (localX - vpW / 2) / camBefore.zoom,
-        lat: camBefore.lat - (localY - vpH / 2) / camBefore.zoom,
+        lon: camBefore.centerLon + (localX - vpW / 2) / camBefore.zoom,
+        lat: camBefore.centerLat - (localY - vpH / 2) / camBefore.zoom,
       };
 
       // Real wheel zoom IN, anchored at the off-centre cursor.
@@ -76,13 +72,9 @@ test.describe('HB-6 — ホイールズームの中心がカーソルになる (
       // camera. Cursor-anchored zoom keeps it under the cursor → its screen position
       // must be ~unchanged (within a couple px of float/rounding slack). A centre-
       // fixed zoom (the HB-6 bug) would push it away from the cursor by many px.
-      const camAfter = {
-        lon: Number(await inputLayer.getAttribute('data-pan-x')),
-        lat: Number(await inputLayer.getAttribute('data-pan-y')),
-        zoom: Number(await inputLayer.getAttribute('data-zoom')),
-      };
-      const screenX = vpW / 2 + (worldUnderCursor.lon - camAfter.lon) * camAfter.zoom;
-      const screenY = vpH / 2 - (worldUnderCursor.lat - camAfter.lat) * camAfter.zoom;
+      const camAfter = await liveCamera(page);
+      const screenX = vpW / 2 + (worldUnderCursor.lon - camAfter.centerLon) * camAfter.zoom;
+      const screenY = vpH / 2 - (worldUnderCursor.lat - camAfter.centerLat) * camAfter.zoom;
       expect(Math.abs(screenX - localX)).toBeLessThanOrEqual(2);
       expect(Math.abs(screenY - localY)).toBeLessThanOrEqual(2);
     } finally {

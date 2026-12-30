@@ -12,8 +12,7 @@
 //
 // **画面の言葉は直書きしない**（教訓 5.64）。件数・年のように意味のある部分だけを読む。
 
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -48,10 +47,13 @@ import {
   blurToLedger,
   nested,
 } from './ledger-steps';
+import { createScratchDirs } from './scratch-dirs';
 
 // ---------------------------------------------------------------------------
 // ① 決定 (2): 終わらせる前の影響の板
 // ---------------------------------------------------------------------------
+
+const scratch = createScratchDirs('tmap-e2e-board-keys-');
 
 test.describe('決定 (2) — 集約地物を終わらせる前に、下位領域が最上位になることを見せる', () => {
   test('素性欄から押すと板が出て、やめれば何も起きず、確定すると子は次の年に最上位で居る', async () => {
@@ -281,8 +283,7 @@ const BOARD_CASES: readonly BoardCase[] = [
   {
     board: 'basemap-aspect-dialog',
     open: async (page, app) => {
-      const dir = mkdtempSync(join(tmpdir(), 'tmap-e2e-board-keys-aspect-'));
-      await stubImagePicker(app, await writePng(page, dir, 300, 200));
+      await stubImagePicker(app, await writePng(page, scratch.make(), 300, 200));
       await openSettingsAndReplace(page);
     },
   },
@@ -297,7 +298,7 @@ test.describe('B — 板が出ている間、Ctrl+Z / Ctrl+S / Delete / Enter �
   for (const c of BOARD_CASES) {
     test(`${c.board}`, async () => {
       // Ctrl+S が背後で走ったら、ここへ書かれる（名前を付けて保存の行き先を固定する口）。
-      const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-board-keys-'));
+      const workDir = scratch.make();
       const savePath = join(workDir, 'board-keys.gimoza');
       let launched: LaunchedApp | null = null;
       try {
@@ -332,7 +333,7 @@ test.describe('B — 板が出ている間、Ctrl+Z / Ctrl+S / Delete / Enter �
         }
       } finally {
         await launched?.app.close();
-        rmSync(workDir, { recursive: true, force: true });
+        scratch.removeAll();
       }
     });
   }

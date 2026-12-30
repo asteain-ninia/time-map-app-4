@@ -36,7 +36,7 @@ import { verifySampleBytes, type VerifyReport } from '../../manual/tools/verify'
 import { jumpControls, jumpToYear, loadProject, worldToClient, type WorldPos } from '../helpers';
 
 import type { ScenarioFiles } from './recorder';
-import { toTimePoint, whenText, type When } from './when';
+import { toTimePoint, whenText, type When, jumpDateFields } from './when';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -118,14 +118,7 @@ async function jumpToMonthOrDay(page: Page, at: TimePoint): Promise<void> {
   const field = (label: string) => page.getByLabel(label, { exact: true });
   await jump.year.fill(String(at.year));
   await page.getByTestId('rail-ymd-button').click();
-  const fields: readonly (readonly [string, string, number])[] =
-    at.granularity === 'yearMonthDay'
-      ? [
-          [RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), at.month],
-          [RAIL_STRINGS.jumpFieldDayLabel(title), RAIL_STRINGS.jumpFieldDayUnsetLabel(title), at.day],
-        ]
-      : [[RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), at.month]];
-  for (const [input, unset, value] of fields) {
+  for (const [input, unset, value] of jumpDateFields(at)) {
     const toggle = field(unset);
     if ((await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click();
     await field(input).fill(String(value));

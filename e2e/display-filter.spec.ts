@@ -25,6 +25,7 @@ import {
   launchApp,
   openDepthOptions,
   squareCorners,
+  openDisplayFilter,
 } from './helpers';
 import { drawnFeatureCount, drawnFeatureFills, waitForE2EHook } from './map-observations';
 
@@ -36,19 +37,6 @@ async function readVertexHandleCount(page: Page): Promise<number> {
     }).__E2E__;
     return e2e?.getVertexHandlePositions ? e2e.getVertexHandlePositions().length : -1;
   });
-}
-
-/**
- * 表示制御を開く（増分 4 / C7）。**一覧の下から オプションバーの「表示 ▾」へ移した。**旧: 一覧
- * タブを押すと下のほうに固定パネルがあった（`offsetTop` 28,546px ＝ 63 画面分下で、実装済みなのに
- * 誰も辿り着けなかった）。今は 1 クリックで開く。
- */
-async function revealFilterPanel(page: Page): Promise<void> {
-  const button = page.getByTestId('option-display-button');
-  if ((await page.getByTestId('option-display-panel').getAttribute('hidden')) !== null) {
-    await button.click();
-  }
-  await expect(page.getByTestId('display-filter')).toBeVisible();
 }
 
 test.describe('FR-113 — 表示制御フィルタの全結線', () => {
@@ -68,7 +56,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       await enterEditMode(page);
       await page.mouse.click(cx + 300, cy); // 空き地を押す → 選択が外れる
       await expect(page.getByTestId('app-active-feature')).toHaveText('');
-      await revealFilterPanel(page);
+      await openDisplayFilter(page);
 
       const withArea = await drawnFeatureCount(page);
       expect(withArea).toBeGreaterThan(0);
@@ -148,7 +136,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       // ことを不変条件にしていたが、一覧は「探す」ための場所なので、消えると
       // **隠したこと自体を取り消せなくなる**（設計書 §C.5「設定も解除もこの 1 か所」）。
       // 描画と当たり判定の母集合は変わっていない（上の 2 つがそれを見ている）。
-      await revealFilterPanel(page);
+      await openDisplayFilter(page);
       await expect(page.getByTestId(`feature-list-item-${faceId}`)).toHaveCount(1);
       await expect(page.getByTestId(`ledger-row-${faceId}`)).toHaveAttribute(
         'data-hidden',
@@ -279,7 +267,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       // FR-113 depth filter (順次合成): the expanded 子 leaves sit at depth 1, the 集約 at
       // depth 0. Turning the axis ON seeds M=0, so depth-1 children are hidden — the
       // 定義済みの空白 (N=1 で展開した子が M で隠れる). Fewer features drawn than at N=1.
-      await revealFilterPanel(page);
+      await openDisplayFilter(page);
       await page.getByTestId('display-filter-depth-toggle').check();
       const depthInput = page.getByTestId('display-filter-depth');
       await expect(depthInput).toHaveValue('0');
@@ -351,7 +339,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
         .toBe(beforeEmphasis[rightId]);
 
       // --- 3. パネルの種別強調 (面) → 面が強調され、脱出口が活性化する. ---
-      await revealFilterPanel(page);
+      await openDisplayFilter(page);
       const clearEmphasis = page.getByTestId('display-filter-clear-emphasis');
       await expect(clearEmphasis).toBeDisabled(); // 強調が無いので押せない
       const emphasizeArea = page.getByTestId('display-filter-emphasize-area');
@@ -386,7 +374,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       // 増分 4: 表示制御は **ポップオーバー** になったので、外を押すと閉じる（K-2 の
       // 作法。背面を覆う板を置かない代わりに、外側の pointerdown で閉じる）。3b で
       // 地図を右クリックしたぶん閉じているので、開き直してから押す。
-      await revealFilterPanel(page);
+      await openDisplayFilter(page);
       await clearEmphasis.click();
       await expect(emphasizeArea).not.toBeChecked();
       await expect(clearEmphasis).toBeDisabled();

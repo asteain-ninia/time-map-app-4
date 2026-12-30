@@ -38,9 +38,17 @@ import {
   armToolUnselected,
   clearSelection,
   TOOLS_TAKING_SELECTION,
+  textOf,
+  activeFeature,
+  activeVertex,
+  jumpToYear,
+  openDisplayFilter,
+  vertexHandlePositions,
+  squareCorners,
 } from '../helpers';
 import { placeSquareScene, assertClickable, type SceneBox, fitHalf } from '../__bughunt__/scene-layout';
 import { APP_STRINGS } from '../../src/ui/shell/strings';
+import { drawnFeatureCount, handleCount, screenToWorld, waitForE2EHook } from '../map-observations';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__visual__');
@@ -87,27 +95,6 @@ function attachListeners(page: Page): void {
   page.on('crash', () => record('page.crash', 'renderer crashed'));
 }
 
-// --- live observability hooks -------------------------------------------------
-async function activeFeature(page: Page): Promise<string> {
-  return ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
-}
-async function activeVertex(page: Page): Promise<string> {
-  return ((await page.getByTestId('app-active-vertex').textContent()) ?? '').trim();
-}
-async function handleCount(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getPrimitiveCounts: () => { handle: number } };
-    }).__E2E__;
-    return e2e === undefined ? -1 : e2e.getPrimitiveCounts().handle;
-  });
-}
-async function drawnFeatureCount(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as { __E2E__?: { getDrawnFeatureCount: () => number } }).__E2E__;
-    return e2e === undefined ? -1 : e2e.getDrawnFeatureCount();
-  });
-}
 async function showListTab(page: Page): Promise<void> {
   const tab = page.getByTestId('sidebar-tab-list');
   if (await tab.isVisible().catch(() => false)) await tab.click().catch(() => undefined);
@@ -119,11 +106,6 @@ async function featureListCount(page: Page): Promise<number> {
   // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の正本は `unified-list-count`
   // の表示で、共通ヘルパー 1 つにまとめてある（helpers.listedFeatureCount）。
   return listedFeatureCount(page);
-}
-async function textOf(page: Page, testid: string): Promise<string> {
-  const loc = page.getByTestId(testid);
-  if ((await loc.count()) === 0) return '';
-  return ((await loc.first().textContent()) ?? '').trim();
 }
 
 // --- mode / tool helpers ------------------------------------------------------
@@ -170,29 +152,10 @@ interface Affine {
   readonly latPerPx: number;
 }
 
-async function s2w(
-  page: Page,
-  x: number,
-  y: number,
-): Promise<{ lon: number; lat: number } | null> {
-  return page.evaluate(
-    ([cx, cy]: readonly [number, number]) => {
-      const e2e = (window as unknown as {
-        __E2E__?: {
-          screenToWorld: (a: number, b: number) => { lon: number; lat: number } | null;
-        };
-      }).__E2E__;
-      return e2e === undefined ? null : e2e.screenToWorld(cx, cy);
-    },
-    [x, y] as const,
-  );
-}
-
 async function measureAffine(page: Page, x0: number, y0: number): Promise<Affine> {
-  const a = await s2w(page, x0, y0);
-  const b = await s2w(page, x0 + 200, y0);
-  const c = await s2w(page, x0, y0 + 200);
-  if (a === null || b === null || c === null) throw new Error('screenToWorld hook unavailable');
+  const a = await screenToWorld(page, x0, y0);
+  const b = await screenToWorld(page, x0 + 200, y0);
+  const c = await screenToWorld(page, x0, y0 + 200);
   const lonPerPx = (b.lon - a.lon) / 200;
   const latPerPx = (c.lat - a.lat) / 200;
   record(
@@ -330,14 +293,6 @@ async function probeAmber(page: Page, x: number, y: number, size: number): Promi
   return amberScore(await meanRgb(page, clipAround(x, y, size)));
 }
 
-// --- live display-pipeline observation ---------------------------------------
-async function waitForE2E(page: Page): Promise<void> {
-  await expect
-    .poll(async () =>
-      page.evaluate(() => typeof (window as unknown as { __E2E__?: unknown }).__E2E__),
-    )
-    .toBe('object');
-}
 async function drawnFeatureIds(page: Page): Promise<readonly string[]> {
   return page.evaluate(() => {
     const e2e = (window as unknown as {
@@ -346,42 +301,12 @@ async function drawnFeatureIds(page: Page): Promise<readonly string[]> {
     return e2e === undefined ? [] : Object.keys(e2e.getDrawnFeatureFills());
   });
 }
-async function vertexHandleWorldPositions(
-  page: Page,
-): Promise<readonly { readonly lon: number; readonly lat: number }[]> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getVertexHandlePositions: () => readonly { lon: number; lat: number }[] };
-    }).__E2E__;
-    return e2e === undefined ? [] : e2e.getVertexHandlePositions();
-  });
-}
-
-/** Jump the time cursor to a precise year through the 直接ジャンプ field (FR-70 導線). */
-async function jumpToYear(page: Page, year: number): Promise<void> {
-  await page.getByLabel('直接ジャンプ 年', { exact: true }).fill(String(year));
-  await page.getByRole('button', { name: 'ジャンプ', exact: true }).click();
-  await expect(page.getByTestId('timeline-current')).toHaveText(`${year}年`);
-}
 
 /** The live knife flow (`data-flow`), or '' when the chrome is not mounted. */
 async function knifeFlow(page: Page): Promise<string> {
   const tool = page.getByTestId('knife-tool');
   if ((await tool.count()) === 0) return '';
   return (await tool.getAttribute('data-flow')) ?? '';
-}
-
-/**
- * 表示制御を開く（増分 4 / C7）。**一覧の下から オプションバーの「表示 ▾」へ移した。**旧: 一覧
- * タブを押すと下のほうに固定パネルがあった（`offsetTop` 28,546px ＝ 63 画面分下で、実装済みなのに
- * 誰も辿り着けなかった）。今は 1 クリックで開く。
- */
-async function revealFilterPanel(page: Page): Promise<void> {
-  const button = page.getByTestId('option-display-button');
-  if ((await page.getByTestId('option-display-panel').getAttribute('hidden')) !== null) {
-    await button.click();
-  }
-  await expect(page.getByTestId('display-filter')).toBeVisible();
 }
 
 /**
@@ -517,12 +442,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
 
       // A plain square face; every ring interaction below is a RAW click (no grid-snap
       // coordinate trick), which is the point of this driver after the U-C fix.
-      const faceCorners: ReadonlyArray<readonly [number, number]> = [
-        [cx - half, cy - half],
-        [cx + half, cy - half],
-        [cx + half, cy + half],
-        [cx - half, cy + half],
-      ];
+      const faceCorners: ReadonlyArray<readonly [number, number]> = squareCorners(cx, cy, half);
       record(
         'scene',
         `cx=${cx} cy=${cy} half=${half} ` +
@@ -541,12 +461,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
       //   enclaveIn — the middle of the 飛び地 added in A2 (clear of the face).
       const solid: readonly [number, number] = [cx, cy - 90];
       const holeIn: readonly [number, number] = [cx, cy];
-      const holeCorners: ReadonlyArray<readonly [number, number]> = [
-        [cx - 55, cy - 55],
-        [cx + 55, cy - 55],
-        [cx + 55, cy + 55],
-        [cx - 55, cy + 55],
-      ];
+      const holeCorners: ReadonlyArray<readonly [number, number]> = squareCorners(cx, cy, 55);
       const enclaveIn: readonly [number, number] = [cx - half - 110, cy];
       const enclaveCorners: ReadonlyArray<readonly [number, number]> = [
         [cx - half - 60, cy - 60],
@@ -777,12 +692,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
         name: 'drill-face',
       });
       const { cx, cy } = scene;
-      const faceId = await commitFaceAt(page, [
-        [cx - half, cy - half],
-        [cx + half, cy - half],
-        [cx + half, cy + half],
-        [cx - half, cy + half],
-      ]);
+      const faceId = await commitFaceAt(page, squareCorners(cx, cy, half));
       record('drill-face-committed', `faceId="${faceId}"`);
 
       const listBefore = await featureListCount(page);
@@ -894,12 +804,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
         name: 'knife-face',
       });
       const { cx, cy, cutTopY, cutBottomY } = scene;
-      const faceId = await commitFaceAt(page, [
-        [cx - half, cy - half],
-        [cx + half, cy - half],
-        [cx + half, cy + half],
-        [cx - half, cy + half],
-      ]);
+      const faceId = await commitFaceAt(page, squareCorners(cx, cy, half));
       record('knife-face-committed', `faceId="${faceId}"`);
       const listBefore = await featureListCount(page);
 
@@ -999,12 +904,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
         name: 'zoom-face',
       });
       const { cx, cy } = scene;
-      const faceId = await commitFaceAt(page, [
-        [cx - half, cy - half],
-        [cx + half, cy - half],
-        [cx + half, cy + half],
-        [cx - half, cy + half],
-      ]);
+      const faceId = await commitFaceAt(page, squareCorners(cx, cy, half));
       record('zoom-face-committed', `faceId="${faceId}"`);
 
       const armed = await armEditTool(page, 'vertex');
@@ -1087,7 +987,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
     attachListeners(page);
     try {
       await expect(page.getByTestId('app-shell')).toBeVisible();
-      await waitForE2E(page);
+      await waitForE2EHook(page);
       const box = (await page.getByTestId('map-input-layer').boundingBox())!;
       record('a7-map-box', JSON.stringify(box));
       const cx = box.x + box.width / 2;
@@ -1218,7 +1118,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
     attachListeners(page);
     try {
       await expect(page.getByTestId('app-shell')).toBeVisible();
-      await waitForE2E(page);
+      await waitForE2EHook(page);
       const box = (await page.getByTestId('map-input-layer').boundingBox())!;
       const half = 80;
       const scene = placeSquareScene(box, {
@@ -1229,12 +1129,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
         name: 'a8-face',
       });
       const { cx, cy } = scene;
-      const corners: ReadonlyArray<readonly [number, number]> = [
-        [cx - half, cy - half],
-        [cx + half, cy - half],
-        [cx + half, cy + half],
-        [cx - half, cy + half],
-      ];
+      const corners: ReadonlyArray<readonly [number, number]> = squareCorners(cx, cy, half);
       // The 年3000 spike: the top-left corner dragged 140px LEFT. Probe P sits inside the
       // spike but OUTSIDE the 年0 square; P' mirrors it on the right (outside at BOTH times).
       const dragTo: readonly [number, number] = [cx - half - 140, cy - half];
@@ -1254,9 +1149,8 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
       await armVertexTool(page); // 頂点を掴むのは「頂点」の道具（B114）。
       await page.mouse.click(cx, cy);
       await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
-      await expect.poll(async () => (await vertexHandleWorldPositions(page)).length).toBeGreaterThanOrEqual(4);
-      const tlWorld = await s2w(page, cx - half, cy - half);
-      expect(tlWorld).not.toBeNull();
+      await expect.poll(async () => (await vertexHandlePositions(page)).length).toBeGreaterThanOrEqual(4);
+      const tlWorld = await screenToWorld(page, cx - half, cy - half);
       const [sx, sy] = [cx - half, cy - half];
       const [dx, dy] = dragTo;
       await page.mouse.move(sx, sy);
@@ -1266,7 +1160,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
       }
       await page.mouse.up();
       await page.waitForTimeout(500);
-      const atThreeThousand = await vertexHandleWorldPositions(page);
+      const atThreeThousand = await vertexHandlePositions(page);
       const stillAtOrigin = (
         handles: readonly { readonly lon: number; readonly lat: number }[],
       ): boolean =>
@@ -1286,7 +1180,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
       // 年0 へ戻すと ORIGINAL の四角へ戻る = 形が本当に時刻依存 (2 錨) である証拠。
       await jumpToYear(page, 0);
       await page.waitForTimeout(400);
-      const atZero = await vertexHandleWorldPositions(page);
+      const atZero = await vertexHandlePositions(page);
       record(
         'a8-anchor-0',
         `handles=${atZero.length} originalTopLeftStillPresent=${stillAtOrigin(atZero)}`,
@@ -1385,7 +1279,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
     attachListeners(page);
     try {
       await expect(page.getByTestId('app-shell')).toBeVisible();
-      await waitForE2E(page);
+      await waitForE2EHook(page);
       const box = (await page.getByTestId('map-input-layer').boundingBox())!;
       const half = 90;
       const scene = placeSquareScene(box, {
@@ -1405,12 +1299,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
         [otherX + otherHalf, cy + otherHalf],
         [otherX - otherHalf, cy + otherHalf],
       ]);
-      const faceId = await commitFace(page, [
-        [cx - half, cy - half],
-        [cx + half, cy - half],
-        [cx + half, cy + half],
-        [cx - half, cy + half],
-      ]);
+      const faceId = await commitFace(page, squareCorners(cx, cy, half));
       record('a9-face', `faceId="${faceId}"`);
       const faceCorners = [...(await committedVertices(page, faceId)).values()];
       const faceCenter = {
@@ -1455,7 +1344,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
       await shot(page, 'a-29-knife-hidden-untargetable');
 
       // --- 全て再表示 → 取得できる ---------------------------------------------
-      await revealFilterPanel(page);
+      await openDisplayFilter(page);
       await page.getByTestId('display-filter-show-all').click();
       await expect.poll(async () => drawnFeatureIds(page)).toContain(faceId);
       await page.waitForTimeout(300);
@@ -1499,7 +1388,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
       // 表示条件に関わらず描く）。種別オフの経路は、ドラフト中でも到達できるので残す。
       // 増分 4: 表示制御は **ポップオーバー** になったので、外を押すと閉じる（K-2 の
       // 作法）。上の右クリックで閉じているから、開き直してから触る。
-      await revealFilterPanel(page);
+      await openDisplayFilter(page);
       const areaToggle = page.getByTestId('display-filter-kind-area');
       await expect(areaToggle).toBeChecked();
       await areaToggle.uncheck();
@@ -1560,7 +1449,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
       ).toBeGreaterThan(20);
 
       // 面を戻しても対象は勝手に復活しない (対象選択のまま) が、再クリックで取り直せる。
-      await revealFilterPanel(page);
+      await openDisplayFilter(page);
       await areaToggle.check();
       await page.waitForTimeout(500);
       expect(await knifeFlow(page)).toBe('selecting-target');
@@ -1593,7 +1482,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
     attachListeners(page);
     try {
       await expect(page.getByTestId('app-shell')).toBeVisible();
-      await waitForE2E(page);
+      await waitForE2EHook(page);
       const box = (await page.getByTestId('map-input-layer').boundingBox())!;
       const half = 90;
       const scene = placeSquareScene(box, {
@@ -1604,12 +1493,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
         name: 'a10-face',
       });
       const { cx, cy } = scene;
-      await commitFace(page, [
-        [cx - half, cy - half],
-        [cx + half, cy - half],
-        [cx + half, cy + half],
-        [cx - half, cy + half],
-      ]);
+      await commitFace(page, squareCorners(cx, cy, half));
       await enterEditMode(page);
 
       // 結合 (FR-52) — キャンセルボタン と Escape の両方。

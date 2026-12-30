@@ -22,7 +22,7 @@ import {
   drawFace,
   launchApp,
   openDepthOptions,
-  type ScreenPoint,
+  squareCorners,
 } from './helpers';
 import { drawnFeatureCount } from './map-observations';
 
@@ -67,14 +67,7 @@ test.describe('FR-42 — 階層深度スライダーで描画地物数が変化�
       const cy = a.y + a.height / 2;
 
       // PARENT face — a square on the LEFT half; committed first as a selectable parent.
-      const px0 = cx - 180;
-      const py0 = cy;
-      const parentCorners: ReadonlyArray<ScreenPoint> = [
-        [px0 - 60, py0 - 60],
-        [px0 + 60, py0 - 60],
-        [px0 + 60, py0 + 60],
-        [px0 - 60, py0 + 60],
-      ];
+      const parentCorners = squareCorners(cx - 180, cy, 60);
       await drawFace(page, parentCorners);
 
       // CHILD face — a DISJOINT square on the RIGHT half, parented to the parent. This
@@ -82,12 +75,7 @@ test.describe('FR-42 — 階層深度スライダーで描画地物数が変化�
       // original footprint (FR-37, disjoint difference). The 集約 now has 2 children.
       const ccx = cx + 100;
       const ccy = cy;
-      const childCorners: ReadonlyArray<ScreenPoint> = [
-        [ccx - 60, ccy - 60],
-        [ccx + 60, ccy - 60],
-        [ccx + 60, ccy + 60],
-        [ccx - 60, ccy + 60],
-      ];
+      const childCorners = squareCorners(ccx, ccy, 60);
       // 上位領域は唯一の実 option (index 0 = 親なし)。
       await commitFace(page, childCorners, { parentIndex: 1 });
 

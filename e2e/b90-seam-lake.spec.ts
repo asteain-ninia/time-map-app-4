@@ -7,12 +7,11 @@
 //
 // 輪の階層と面積の細かい形は単体（`src/domain/promotion/direct-domain.seam.test.ts`）が見る。
 
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
-import { strFromU8, unzipSync } from 'fflate';
 
 import {
   armAddAreaTool,
@@ -27,6 +26,7 @@ import {
 } from './helpers';
 import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 import { saveOverCopy } from './save-reopen';
+import { savedManifest } from './saved-manifest';
 
 const ISLAND_ID = 'area-544';
 const ISLAND_NAME = '？？？大湾の島01';
@@ -48,9 +48,7 @@ interface SavedRing {
 
 /** 保存したファイルから、分け残しの輪の種類を数える。 */
 function savedDirectDomainRingKinds(path: string): readonly string[] {
-  const manifest = JSON.parse(
-    strFromU8(unzipSync(new Uint8Array(readFileSync(path)))['manifest.json']!),
-  ) as unknown;
+  const manifest = savedManifest(path);
   const kinds: string[] = [];
   const walk = (node: unknown): void => {
     if (Array.isArray(node)) {

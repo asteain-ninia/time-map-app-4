@@ -17,18 +17,9 @@ import {
   clickWorld,
 } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
+import { LONG_NAMES, WINDOW_SIZES } from './fixtures/window-fit';
 
-const NAMES = {
-  短い名前: '国',
-  '日本語 40 字': '東方辺境諸侯領連合王国及び北部高原自治都市同盟共同統治地域特別行政管区第七番区画',
-  '区切りの無い英数字 80 字': 'Abcdefghij'.repeat(8),
-} as const;
-
-const SIZES = [
-  { width: 1280, height: 800 },
-  { width: 1024, height: 700 },
-  { width: 800, height: 600 },
-] as const;
+const NAMES = { 短い名前: '国', ...LONG_NAMES } as const;
 
 /** 板の幅 440px と左右の余白 16px ずつ（`shell.css` の `--dialog-w`・`--dialog-pad`）。 */
 const DIALOG_WIDTH = 472;
@@ -54,7 +45,7 @@ function writeProject(name: string): string {
 }
 
 async function expectFits(page: Page, testId: string, confirmTestId?: string): Promise<void> {
-  for (const size of SIZES) {
+  for (const size of WINDOW_SIZES) {
     await page.setViewportSize(size);
     const fit = await page.getByTestId(testId).evaluate((el) => {
       const box = el.getBoundingClientRect();
@@ -81,7 +72,7 @@ async function expectFits(page: Page, testId: string, confirmTestId?: string): P
     });
     expect(reachable, `${confirmTestId} が低い窓で押せない`).toBe(true);
   }
-  await page.setViewportSize(SIZES[0]);
+  await page.setViewportSize(WINDOW_SIZES[0]);
 }
 
 for (const [label, name] of Object.entries(NAMES)) {
@@ -90,7 +81,7 @@ for (const [label, name] of Object.entries(NAMES)) {
     const path = writeProject(name);
     const { app, page } = await launchApp();
     try {
-      await page.setViewportSize(SIZES[0]);
+      await page.setViewportSize(WINDOW_SIZES[0]);
       expect(await loadProject(page, path)).toBe('loaded');
       await jumpToYear(page, 1200);
       await enterEditMode(page);

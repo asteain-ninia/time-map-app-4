@@ -16,7 +16,7 @@ import { RAIL_STRINGS } from '../../src/ui/timeline/rail-strings';
 import { jumpControls, liveCamera, type WorldPos } from '../helpers';
 
 import type { ScenarioContext, StepOptions } from './recorder';
-import { whenText, type When } from './when';
+import { whenText, type When, jumpDateFields } from './when';
 
 /** 時間軸の［次へ ▶］（`delta = 1`）か［◀ 前へ］（`delta = -1`）。ステップ単位は年のまま使う。 */
 export function stepButton(page: Page, delta: 1 | -1): Locator {
@@ -74,14 +74,7 @@ async function jumpMonthOrDay(ctx: ScenarioContext, at: TimePoint, options?: Ste
   const field = (label: string) => page.getByLabel(label, { exact: true });
   await ctx.type(jump.year, String(at.year), options);
   await ctx.click(page.getByTestId('rail-ymd-button'));
-  const fields: readonly (readonly [string, string, number])[] =
-    at.granularity === 'yearMonthDay'
-      ? [
-          [RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), at.month],
-          [RAIL_STRINGS.jumpFieldDayLabel(title), RAIL_STRINGS.jumpFieldDayUnsetLabel(title), at.day],
-        ]
-      : [[RAIL_STRINGS.jumpFieldMonthLabel(title), RAIL_STRINGS.jumpFieldMonthUnsetLabel(title), at.month]];
-  for (const [input, unset, value] of fields) {
+  for (const [input, unset, value] of jumpDateFields(at)) {
     const toggle = field(unset);
     if ((await toggle.getAttribute('aria-pressed')) === 'true') await ctx.click(toggle);
     await ctx.type(field(input), String(value));

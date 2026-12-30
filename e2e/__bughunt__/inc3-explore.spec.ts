@@ -16,7 +16,7 @@
 //   ④ 共有頂点が保存して開き直しても残るか（＝ 片方を動かすともう片方も動くか）
 //   ⑤ FR-29 の断りが実データの名前で出るか
 
-import { copyFileSync, existsSync, mkdtempSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -32,9 +32,11 @@ import {
   returnToViewMode,
   type WorldPos,
   vertexHandlePositions,
+  liveCamera,
 } from '../helpers';
 import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
 import { defaultDirectDomainName } from '../../src/domain/promotion/direct-domain';
+import { unexpectedAnomalies } from './findings';
 
 /**
  * **保留して構わない既知の [異常]**（前方一致で突き合わせる）。空なら「異常はゼロで
@@ -42,25 +44,8 @@ import { defaultDirectDomainName } from '../../src/domain/promotion/direct-domai
  */
 const KNOWN_ANOMALIES: readonly string[] = [];
 
-function unexpectedAnomalies(observations: readonly string[]): readonly string[] {
-  return observations
-    .filter((o) => o.startsWith('[異常]'))
-    .filter((o) => !KNOWN_ANOMALIES.some((known) => o.startsWith(known)));
-}
-
 async function nextStep(page: Page): Promise<string> {
   return ((await page.getByTestId('option-bar-next-step').textContent()) ?? '').trim();
-}
-
-/** いま描いているカメラ（`data-zoom` / `data-pan-x` / `data-pan-y` の観測フック）。 */
-async function liveCamera(
-  page: Page,
-): Promise<{ zoom: number; centerLon: number; centerLat: number }> {
-  const layer = page.getByTestId('map-input-layer');
-  const zoom = Number((await layer.getAttribute('data-zoom')) ?? '0');
-  const centerLon = Number((await layer.getAttribute('data-pan-x')) ?? '0');
-  const centerLat = Number((await layer.getAttribute('data-pan-y')) ?? '0');
-  return { zoom, centerLon, centerLat };
 }
 
 /** 世界座標 → 画面座標（描画と同じ式。`render/vtransform.ts` の `worldToScreen`）。 */
@@ -319,10 +304,11 @@ test.describe('増分 3 の探索 — 東西の地図端で分断された大陸
       await page.getByTestId('add-cancel').click();
 
       console.log(`BUGHUNT_INC3_SUMMARY: ${JSON.stringify(observations)}`);
-      const anomalies = unexpectedAnomalies(observations);
+      const anomalies = unexpectedAnomalies(observations, KNOWN_ANOMALIES);
       expect(anomalies, `未知の [異常]:\n${anomalies.join('\n')}`).toEqual([]);
     } finally {
       await app.close();
+      rmSync(workDir, { recursive: true, force: true });
     }
   });
 });

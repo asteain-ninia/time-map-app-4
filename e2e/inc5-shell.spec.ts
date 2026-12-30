@@ -17,10 +17,6 @@
 //      違うことも同時に確かめる（設計書 §O の GPT 結合点#2）。
 //   4. **行の高さが固定**（アプリバー 32 / オプションバー 40 / 状態行 28）。
 
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
@@ -37,7 +33,6 @@ import {
   jumpToYear,
   loadSyntheticNested,
   openPropertySection,
-  worldBandIn,
   addInputLayerBox,
   answerDraftDiscardIfAsked,
   armAddAreaTool,
@@ -54,7 +49,9 @@ import {
   openPreSaveBoard,
   armToolUnselected,
 } from './helpers';
+import { createScratchDirs } from './scratch-dirs';
 import { DRAFT_DISCARD_STRINGS } from '../src/ui/shell/strings';
+import { worldBand } from './__bughunt__/scene-layout';
 
 interface Rect {
   readonly x: number;
@@ -474,7 +471,7 @@ test.describe('増分 5c — 選択を捨てない・鍵盤の持ち主・Esc �
       })();
       // **世界の帯から解く**（増分 6 で地図が縦に 89.2px 伸び、セルの上下に「世界の外」が
       // できた ―― 固定の割合でセルを割ると、上の四角が北緯 90 度より上へ出て置けない）。
-      const band = worldBandIn(box);
+      const band = worldBand(box);
       const bandW = band.right - band.left;
       const bandH = band.bottom - band.top;
       const half = Math.round(Math.min(bandW, bandH) * 0.12);
@@ -810,6 +807,9 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
   // 出ているあいだは地図の 25 点すべてが板に当たり、閉じたら板の名前が 1 点も残らない
   // （居座らない）ことを見る。表は設計書 §B.5 の台帳と同じ並び。
   // -------------------------------------------------------------------------
+  const imageDirs = createScratchDirs('tmap-e2e-k2-aspect-');
+  test.afterEach(imageDirs.removeAll);
+
   const IMPACT_BOARDS: readonly {
     readonly ledger: string;
     /** 背面の覆いの testid。 */
@@ -951,8 +951,7 @@ test.describe('増分 5d — 確定の列はオプションバーへ（地図に
       backdrop: 'basemap-aspect-backdrop',
       dialog: 'basemap-aspect-dialog',
       open: async (page, app) => {
-        const dir = mkdtempSync(join(tmpdir(), 'tmap-e2e-k2-aspect-'));
-        await stubImagePicker(app, await writePng(page, dir, 300, 200));
+        await stubImagePicker(app, await writePng(page, imageDirs.make(), 300, 200));
         await openSettingsAndReplace(page);
       },
       close: async (page) => {
@@ -1073,6 +1072,21 @@ async function scrollbarWidth(page: Page, selector: string): Promise<number> {
     const border = parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
     return el.offsetWidth - el.clientWidth - border;
   }, selector);
+}
+
+/** オプションバーの設定欄の左右の端と、そこからはみ出した部品（出ていない部品は数えない）。 */
+async function settingsOverflow(page: Page): Promise<{
+  readonly frame: { readonly left: number; readonly right: number };
+  readonly escapees: readonly { readonly id: string; readonly left: number; readonly right: number }[];
+}> {
+  return page.getByTestId('option-bar-settings').evaluate((box) => {
+    const frame = box.getBoundingClientRect();
+    const escapees = Array.from(box.querySelectorAll('[data-testid]'))
+      .map((el) => ({ id: el.getAttribute('data-testid') ?? '?', r: el.getBoundingClientRect() }))
+      .filter(({ r }) => (r.width !== 0 || r.height !== 0) && (r.left < frame.left - 1 || r.right > frame.right + 1))
+      .map(({ id, r }) => ({ id, left: Math.round(r.left), right: Math.round(r.right) }));
+    return { frame: { left: Math.round(frame.left), right: Math.round(frame.right) }, escapees };
+  });
 }
 
 /**
@@ -1237,27 +1251,7 @@ test.describe('手直し D3 — 設定欄の畳み「≫」', () => {
         await settleLayout(page, 'option-bar-settings');
 
         // ---- ① 部品の矩形が設定欄の矩形の中にある。
-        const report = await page.evaluate(() => {
-          const box = document.querySelector('[data-testid="option-bar-settings"]');
-          if (box === null) throw new Error('設定欄が無い');
-          const frame = box.getBoundingClientRect();
-          const escapees: { id: string; left: number; right: number }[] = [];
-          for (const el of Array.from(box.querySelectorAll('[data-testid]'))) {
-            const r = el.getBoundingClientRect();
-            if (r.width === 0 && r.height === 0) continue; // 出ていない部品は数えない
-            if (r.left < frame.left - 1 || r.right > frame.right + 1) {
-              escapees.push({
-                id: el.getAttribute('data-testid') ?? '?',
-                left: Math.round(r.left),
-                right: Math.round(r.right),
-              });
-            }
-          }
-          return {
-            frame: { left: Math.round(frame.left), right: Math.round(frame.right) },
-            escapees,
-          };
-        });
+        const report = await settingsOverflow(page);
         expect(
           report.escapees,
           `窓幅 ${width} で設定欄（${report.frame.left}〜${report.frame.right}）から` +
@@ -2026,27 +2020,7 @@ test.describe('手直し 2 回目 (4) — 道具を構えても「≫」が設�
           await page.setViewportSize({ width, height: 800 });
           await settleLayout(page, 'option-bar-settings');
 
-          const report = await page.evaluate(() => {
-            const box = document.querySelector('[data-testid="option-bar-settings"]');
-            if (box === null) throw new Error('設定欄が無い');
-            const frame = box.getBoundingClientRect();
-            const escapees: { id: string; left: number; right: number }[] = [];
-            for (const el of Array.from(box.querySelectorAll('[data-testid]'))) {
-              const r = el.getBoundingClientRect();
-              if (r.width === 0 && r.height === 0) continue;
-              if (r.left < frame.left - 1 || r.right > frame.right + 1) {
-                escapees.push({
-                  id: el.getAttribute('data-testid') ?? '?',
-                  left: Math.round(r.left),
-                  right: Math.round(r.right),
-                });
-              }
-            }
-            return {
-              frame: { left: Math.round(frame.left), right: Math.round(frame.right) },
-              escapees,
-            };
-          });
+          const report = await settingsOverflow(page);
           expect(
             report.escapees,
             `${arm} を構えた窓幅 ${width} で設定欄（${report.frame.left}〜` +

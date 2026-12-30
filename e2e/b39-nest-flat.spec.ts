@@ -10,12 +10,11 @@
 // 描く → 保存 → 開き直すの経路を見る。親が形を持ったまま子を持つファイルの修復は
 // `src/domain/persistence/repair-leaf-with-children-later.test.ts` が固定する。
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
-import { strFromU8, unzipSync } from 'fflate';
 
 import {
   addInputLayerBox,
@@ -29,6 +28,7 @@ import {
   squareCorners,
   type LoadProjectOutcome,
 } from './helpers';
+import { savedManifest } from './saved-manifest';
 
 interface SavedFeature {
   readonly id: string;
@@ -40,9 +40,7 @@ interface SavedFeature {
 
 /** 書き出したファイルの地物を全部（同じ id は最後に見たもの）拾う。 */
 function savedFeatures(path: string): Map<string, SavedFeature> {
-  const manifest = JSON.parse(
-    strFromU8(unzipSync(new Uint8Array(readFileSync(path)))['manifest.json']!),
-  ) as unknown;
+  const manifest = savedManifest(path);
   const out = new Map<string, SavedFeature>();
   const walk = (node: unknown): void => {
     if (Array.isArray(node)) {

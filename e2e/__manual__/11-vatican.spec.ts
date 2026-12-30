@@ -22,12 +22,9 @@
 //         終わり、1929 年の錨にバチカン市国の外周と同じ頂点の穴（穴あけは穴の縁を共有頂点にする）、1934 年は
 //         バチカン市国だけ、設定の 3 つの値、1928 年は始まりのファイルと同じ、データ整合性チェックの食い違いが 0。
 
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { expect } from '@playwright/test';
 
-import { readSourceText } from '../../src/test-support/read-source-text';
 import { FEATURE_KIND } from '../../src/domain/feature';
 import { asFeatureId, type VertexId } from '../../src/domain/ids';
 import { RING_KIND } from '../../src/domain/ring';
@@ -54,6 +51,8 @@ import {
 } from './sample';
 import { jumpDay, jumpYear, saveAsFromMenu, stepYear, unlockEditing } from './steps';
 import { toTimePoint, whenText, type When } from './when';
+import { readSampleJson, asWorld } from './shapes';
+import { drillHole, nameNewFeature } from './edit-steps';
 
 const SAMPLE_ID = '11-vatican';
 const SAVED_FILE = '11-vatican-after.gimoza';
@@ -69,9 +68,7 @@ const ROME_ENDS = 1934;
 const SETTINGS = { zoomMax: '10000', equatorLengthKm: '40075.017', flattening: '0.0033528' } as const;
 
 /** OpenStreetMap のバチカンの外周（256 点）と、録画で打つ間引いた輪。 */
-const BOUNDARY = JSON.parse(
-  readSourceText(join(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..'), 'manual', 'samples', SAMPLE_ID, 'boundary.json')),
-) as { readonly ring: LonLat[]; readonly relationId: number; readonly version: number };
+const BOUNDARY = readSampleJson(SAMPLE_ID, 'boundary.json') as { readonly ring: LonLat[]; readonly relationId: number; readonly version: number };
 /** 30 点まで。隣の点とは 20 m（上限の縮尺で 2〜3 画素）以上離す。 */
 const CLICKS = thinRing(BOUNDARY.ring, { maxPoints: 30, minSpacingM: 20 });
 /** 地図の中央に置く地点（バチカンの中心付近）と、穴あけで押すローマ県内の地点（バチカンの西 1 km ほど）。 */
@@ -139,20 +136,8 @@ recordScenario(SAMPLE_ID, {
     await ctx.pause(1500);
 
     // 4. 穴あけ: ローマ県を押して選び、境の点を順に打って確定する。
-    await ctx.click(page.getByTestId('tool-edit.drill'), { label: '穴あけの道具' });
-    await ctx.click(await ctx.mapPoint(ROME_OUTSIDE_VATICAN), { label: 'ローマ県を選ぶ' });
-    await expect(page.getByTestId('option-bar-stage')).toHaveText('手順 2/3');
-    await ctx.pause(600);
-    for (const [i, p] of CLICKS.points.entries()) {
-      await ctx.click(await ctx.mapPoint({ lon: p[0], lat: p[1] }), i === 0 ? { label: '境の点を順に打つ', ms: 300 } : { ms: 250 });
-    }
-    await ctx.pause(800);
-    await ctx.click(page.getByTestId('drill-confirm'), { label: '穴あけを確定' });
-    await expect(page.getByTestId('add-property-form')).toBeVisible();
-    await ctx.type(page.getByTestId('add-name'), VATICAN_NAME, { label: '名前にバチカン市国' });
-    await ctx.type(page.getByTestId('add-kind-label'), VATICAN_KIND, { label: '種別に国' });
-    await ctx.click(page.getByTestId('add-save'), { label: '保存' });
-    await expect(page.getByTestId('add-property-form')).toHaveCount(0);
+    await drillHole(ctx, ROME_OUTSIDE_VATICAN, CLICKS.points.map(asWorld), { pick: 'ローマ県を選ぶ', points: '境の点を順に打つ' });
+    await nameNewFeature(ctx, { name: VATICAN_NAME, kind: VATICAN_KIND });
     await ctx.pause(1200);
 
     // 5. バチカン市国を選び、所属を最上位にする（穴あけの新しい地物は、元の面の上位領域イタリア王国を受け継ぐ）。
@@ -186,8 +171,8 @@ recordScenario(SAMPLE_ID, {
 
     // 7. 測る: 西の端と東の端を押して、大円距離を見せる。
     await ctx.click(page.getByTestId('survey-toggle'), { label: '測量' });
-    await ctx.click(await ctx.mapPoint({ lon: WEST[0], lat: WEST[1] }), { label: '西の端を押す' });
-    await ctx.click(await ctx.mapPoint({ lon: EAST[0], lat: EAST[1] }), { label: '東の端を押す' });
+    await ctx.click(await ctx.mapPoint(asWorld(WEST)), { label: '西の端を押す' });
+    await ctx.click(await ctx.mapPoint(asWorld(EAST)), { label: '東の端を押す' });
     await expect(page.getByTestId('survey-gc-distance')).toBeVisible();
     await ctx.pause(3500);
     await ctx.click(page.getByTestId('option-bar-commit-finish'), { label: '測量を終了' });

@@ -18,6 +18,7 @@ import {
   railLaneLabels,
   railMarkPositions,
   railView,
+  resizeViewport,
 } from './helpers';
 import { PARENT_ID, PARENT_NAME, selectRow } from './ledger-steps';
 
@@ -25,17 +26,11 @@ async function labelTexts(page: Page): Promise<string[]> {
   return (await railLaneLabels(page)).map((l) => l.text);
 }
 
-/** 窓の大きさを変えて、レイアウトが落ち着くまで待つ。 */
-async function resizeWindow(page: Page, width: number, height: number): Promise<void> {
-  await page.setViewportSize({ width, height });
-  await page.waitForTimeout(150);
-}
-
 test.describe('B123 — 表示範囲の右端の年', () => {
   test('左端と対になって右端の年が出て、拡大・横送りで動き、軸の右端の真上に並ぶ', async () => {
     const { app, page } = await launchApp();
     try {
-      await resizeWindow(page, 1280, 800);
+      await resizeViewport(page, 1280, 800);
       const min = page.getByTestId('rail-view-min');
       const max = page.getByTestId('rail-view-max');
       // 全体表示では時間軸の両端。
@@ -82,7 +77,7 @@ test.describe('B123 — 表示範囲の右端の年', () => {
   test('いちばん狭い窓（800px）でも右端の年が読み取りの段からはみ出さない', async () => {
     const { app, page } = await launchApp();
     try {
-      await resizeWindow(page, 800, 800);
+      await resizeViewport(page, 800, 800);
       const max = page.getByTestId('rail-view-max');
       await expect(max).toBeVisible();
       const readout = (await page.getByTestId('rail-readout').boundingBox())!;
@@ -101,7 +96,7 @@ test.describe('B124 — 時間軸のレーンに錨の名前を出す（帯に�
   test('錨ごとにその時点の名前を、印の右から帯の中に書く。帯が狭くなると出さない', async () => {
     const { app, page } = await launchApp();
     try {
-      await resizeWindow(page, 1280, 800);
+      await resizeViewport(page, 1280, 800);
       await loadSyntheticNested(page, 2, [1000, 1200]);
       await enterEditMode(page);
       // 1200 年の錨の名前だけを変える（錨そのものは名前を持たず、スナップショットの名前を出す）。
