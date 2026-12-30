@@ -193,7 +193,7 @@ const ownerLookup = ownerLookupFromMap(
 function renderPanel(
   store: ReturnType<typeof makeStore>,
   dispatch: EditDispatch = { dispatchEdit: () => {} },
-  onOpenDetail?: (id: FeatureId) => void,
+  props: Partial<PropertyPanelProps<Record<string, never>>> = {},
 ) {
   return render(
     <PropertyPanel
@@ -203,7 +203,7 @@ function renderPanel(
       editDispatch={dispatch}
       calendar={cal}
       ownerLookup={ownerLookup}
-      {...(onOpenDetail ? { onOpenDetail } : {})}
+      {...props}
     />,
   );
 }
@@ -246,9 +246,7 @@ describe('PropertyPanel — anchor selection (FR-84, 教訓 5.6 / 5.15)', () => 
     renderPanel(store, { dispatchEdit: (i) => intents.push(i) });
 
     fireEvent.click(screen.getByTestId('anchor-row-a2')); // edit target = a2 (1573)
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '羽柴領' },
-    });
+    typeName('羽柴領');
     fireEvent.click(screen.getByTestId('save-button'));
 
     expect(intents).toHaveLength(1);
@@ -284,17 +282,7 @@ describe('PropertyPanel — view-only mode (FR-99前段, 教訓 5.13)', () => {
     // 無く、PropertyPanel が onDeleteFeature を直接渡していた）。値を変更する入力がすべて disabled
     // なのに、最も取り返しのつかない操作だけが有効な状態だった。
     const onDeleteFeature = vi.fn();
-    render(
-      <PropertyPanel
-        store={makeStore({ active: true, mode: 'view' })}
-        featureLookup={featureLookup}
-        anchorLookup={anchorLookup}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-        onDeleteFeature={onDeleteFeature}
-      />,
-    );
+    renderPanel(makeStore({ active: true, mode: 'view' }), undefined, { onDeleteFeature });
     // **増分 7 の中身 5**: 削除の入口が 2 本になり、この節は「すべての年から削除」側になった
     // （目立つ位置には「この年で終了する」が立つ）。ラベルは画面と同じ 1 本
     // （`PROPERTY_STRINGS.deleteAllYearsLabel`）から取る（開発ガイド §5.64）。
@@ -309,17 +297,7 @@ describe('PropertyPanel — view-only mode (FR-99前段, 教訓 5.13)', () => {
 
   it('編集モードでは「地物を削除」が押せる（検査が空振りしていない証）', () => {
     const onDeleteFeature = vi.fn();
-    render(
-      <PropertyPanel
-        store={makeStore({ active: true })}
-        featureLookup={featureLookup}
-        anchorLookup={anchorLookup}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-        onDeleteFeature={onDeleteFeature}
-      />,
-    );
+    renderPanel(makeStore({ active: true }), undefined, { onDeleteFeature });
     expect(
       within(screen.getByTestId('delete-feature')).getByRole('button', {
         name: PROPERTY_STRINGS.deleteAllYearsLabel,
@@ -340,9 +318,7 @@ describe('PropertyPanel — decision message persistence (教訓 5.12)', () => {
       },
     });
     fireEvent.click(screen.getByTestId('anchor-row-a2'));
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: 'X' },
-    });
+    typeName('X');
     fireEvent.click(screen.getByTestId('save-button'));
     expect(screen.getByTestId('save-message')).toBeInTheDocument();
 
@@ -371,9 +347,7 @@ describe('PropertyPanel — decision message persistence (教訓 5.12)', () => {
       },
     });
     fireEvent.click(screen.getByTestId('anchor-row-a2'));
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: 'X' },
-    });
+    typeName('X');
     fireEvent.click(screen.getByTestId('save-button'));
     expect(screen.getByTestId('save-message')).toBeInTheDocument();
 
@@ -408,9 +382,7 @@ describe('PropertyPanel — context-feature anchor select (FR-84, 教訓 5.2 / 5
     expect(screen.getByTestId('basic-info')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('anchor-row-a2')); // edit target = fA × a2
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '編集中' },
-    });
+    typeName('編集中');
 
     // A pure selection-object churn (revalidateForTime rebuilds the vertex Set).
     // The explicit anchor pick a2 still wins, so the edit target does not change.
@@ -433,9 +405,7 @@ describe('PropertyPanel — context-feature anchor select (FR-84, 教訓 5.2 / 5
     });
     // Produce a save-failure message: select anchor → edit → save (throws).
     fireEvent.click(screen.getByTestId('anchor-row-a2'));
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: 'X' },
-    });
+    typeName('X');
     fireEvent.click(screen.getByTestId('save-button'));
     expect(screen.getByTestId('save-message')).toBeInTheDocument();
 
@@ -501,16 +471,7 @@ describe('PropertyPanel — U33 style section integration (FR-100 / FR-102, AC1)
   it('a 透過度（アルファ）slider edit saves as part of the single anchor edit intent (AC1・AC5)', () => {
     const intents: PropertyEditIntent[] = [];
     const store = makeStore({ active: true });
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={featureLookup}
-        anchorLookup={anchorLookup}
-        editDispatch={{ dispatchEdit: (i) => intents.push(i) }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-      />,
-    );
+    renderPanel(store, { dispatchEdit: (i) => intents.push(i) });
 
     fireEvent.click(screen.getByTestId('anchor-row-a2')); // edit target = a2 (1573)
     // Auto-color is ON for featureA, so the slider is read-only; release it first.
@@ -543,7 +504,7 @@ describe('PropertyPanel — U33 style section integration (FR-100 / FR-102, AC1)
 describe('PropertyPanel — detail open (FR-99後段)', () => {
   it('the 詳細表示 button requests opening a detail panel for the feature', () => {
     const onOpenDetail = vi.fn();
-    renderPanel(makeStore({ active: true }), undefined, onOpenDetail);
+    renderPanel(makeStore({ active: true }), undefined, { onOpenDetail });
     fireEvent.click(screen.getByTestId('open-detail-button'));
     expect(onOpenDetail).toHaveBeenCalledWith(fA);
   });
@@ -565,17 +526,7 @@ function renderPanelWithInterval(
   anchorIntervalDispatch: AnchorIntervalEditDispatch,
   selectAnchor: 'a1' | 'a2' | null = 'a1',
 ) {
-  const view = render(
-    <PropertyPanel
-      store={store}
-      featureLookup={featureLookup}
-      anchorLookup={anchorLookup}
-      editDispatch={{ dispatchEdit: () => {} }}
-      anchorIntervalDispatch={anchorIntervalDispatch}
-      calendar={cal}
-      ownerLookup={ownerLookup}
-    />,
-  );
+  const view = renderPanel(store, undefined, { anchorIntervalDispatch });
   if (selectAnchor !== null && screen.queryByTestId(`anchor-row-${selectAnchor}`) !== null) {
     fireEvent.click(screen.getByTestId(`anchor-row-${selectAnchor}`));
   }
@@ -680,17 +631,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     const spy = intervalSpy();
     const store = makeStore({ active: true });
     const dispatchEdit = vi.fn();
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={featureLookup}
-        anchorLookup={anchorLookup}
-        editDispatch={{ dispatchEdit }}
-        anchorIntervalDispatch={spy.dispatch}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-      />,
-    );
+    renderPanel(store, { dispatchEdit }, { anchorIntervalDispatch: spy.dispatch });
     act(() => store.getState().setCurrentTime(timePointYear(1560), TIME_CHANGE_SOURCE.NumericJump));
     typeName('羽柴領');
     typeInto('anchor-interval-end-a1-year', '1570');
@@ -710,17 +651,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     const spy = intervalSpy();
     const names: PropertyEditIntent[] = [];
     const store = makeStore({ active: true });
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={featureLookup}
-        anchorLookup={anchorLookup}
-        editDispatch={{ dispatchEdit: (i) => names.push(i) }}
-        anchorIntervalDispatch={spy.dispatch}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-      />,
-    );
+    renderPanel(store, { dispatchEdit: (i) => names.push(i) }, { anchorIntervalDispatch: spy.dispatch });
     fireEvent.click(screen.getByTestId('anchor-row-a2'));
     // ［終了を指定］を押して何も打たないのも、まだ継続中のまま。
     fireEvent.click(screen.getByTestId('anchor-interval-end-a2-specify'));
@@ -915,17 +846,7 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
     store: ReturnType<typeof makeLeafStore>,
     resolveAreaKm2: (id: FeatureId) => number | undefined,
   ) {
-    return render(
-      <PropertyPanel
-        store={store}
-        featureLookup={featureLookup}
-        anchorLookup={anchorLookup}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-        resolveAreaKm2={resolveAreaKm2}
-      />,
-    );
+    return renderPanel(store, undefined, { resolveAreaKm2 });
   }
 
   it('shows the 面積 row for a leaf feature with the value the port returns', () => {
@@ -963,34 +884,19 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
     // row. featureA stands in as the selected feature; the host would resolve an
     // aggregate's child-union area — here the port returns it directly.
     const AGG_AREA = LEAF_AREA * 3;
-    render(
-      <PropertyPanel
-        store={makeStore({ active: true })}
-        featureLookup={featureLookup}
-        anchorLookup={anchorLookup}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-        resolveAreaKm2={(id) => (id === fA ? AGG_AREA : undefined)}
-      />,
-    );
+    renderPanel(makeStore({ active: true }), undefined, {
+      resolveAreaKm2: (id) => (id === fA ? AGG_AREA : undefined),
+    });
     expect(screen.getByTestId('area-row')).toBeInTheDocument();
     expect(screen.getByTestId('area-value')).toHaveTextContent(formatAreaKm2(AGG_AREA));
   });
 
   it('does NOT show the 面積 row when the port returns undefined (point/line — no area)', () => {
     // A point / line — or any feature the host resolves as arealess — yields undefined.
-    render(
-      <PropertyPanel
-        store={makeStore({ active: true })}
-        featureLookup={{ featureAt: () => createPointFeature(fA, createBasicAttributes('港', 0, 0), color, vA1) }}
-        anchorLookup={anchorLookup}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-        resolveAreaKm2={() => undefined}
-      />,
-    );
+    renderPanel(makeStore({ active: true }), undefined, {
+      featureLookup: { featureAt: () => createPointFeature(fA, createBasicAttributes('港', 0, 0), color, vA1) },
+      resolveAreaKm2: () => undefined,
+    });
     expect(screen.getByTestId('basic-info')).toBeInTheDocument();
     expect(screen.queryByTestId('area-row')).not.toBeInTheDocument();
   });
@@ -998,16 +904,7 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
   it('does NOT show the 面積 row when the host has not wired the area port (honest-stub)', () => {
     // No resolveAreaKm2: the feature still renders, but with no fabricated area value
     // (no dead / guessed row, 教訓 5.7).
-    render(
-      <PropertyPanel
-        store={makeLeafStore()}
-        featureLookup={featureLookup}
-        anchorLookup={anchorLookup}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-      />,
-    );
+    renderPanel(makeLeafStore());
     expect(screen.getByTestId('basic-info')).toBeInTheDocument();
     expect(screen.queryByTestId('area-row')).not.toBeInTheDocument();
   });
@@ -1087,16 +984,10 @@ describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1
     store: ReturnType<typeof makeMultiStore>,
     dispatch: EditDispatch,
   ) {
-    return render(
-      <PropertyPanel
-        store={store}
-        featureLookup={timeDependentLookup(store)}
-        anchorLookup={anchorLookupM}
-        editDispatch={dispatch}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-      />,
-    );
+    return renderPanel(store, dispatch, {
+      featureLookup: timeDependentLookup(store),
+      anchorLookup: anchorLookupM,
+    });
   }
 
   it('after a time move 100→200 the form re-seeds to the CURRENT anchor snapshot (Beta, not Alpha)', () => {
@@ -1127,9 +1018,7 @@ describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1
     act(() => {
       store.getState().setCurrentTime(timePointYear(200), TIME_CHANGE_SOURCE.AnchorSync);
     });
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: 'Gamma' },
-    });
+    typeName('Gamma');
     fireEvent.click(screen.getByTestId('save-button'));
 
     expect(intents).toHaveLength(1);
@@ -1175,16 +1064,7 @@ describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1
 describe('PropertyPanel — 飾りの開始年／終了年は読み取り専用（A7 / GPT#8）', () => {
   function renderYearPanel(dispatch: EditDispatch) {
     const store = makeStore({ active: true });
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={featureLookup}
-        anchorLookup={anchorLookup}
-        editDispatch={dispatch}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-      />,
-    );
+    renderPanel(store, dispatch);
     fireEvent.click(screen.getByTestId('anchor-row-a1')); // establish an edit target
   }
 
@@ -1203,9 +1083,7 @@ describe('PropertyPanel — 飾りの開始年／終了年は読み取り専用�
   it('保存の意図に開始年／終了年は載らない（保存の対象だけが載る）', () => {
     const intents: PropertyEditIntent[] = [];
     renderYearPanel({ dispatchEdit: (i) => intents.push(i) });
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '新しい名前' },
-    });
+    typeName('新しい名前');
     fireEvent.click(screen.getByTestId('save-button'));
     expect(intents).toHaveLength(1);
     expect(Object.keys(intents[0]!.attributes).sort()).toEqual(
@@ -1383,9 +1261,7 @@ describe('増分 2 — 編集時刻は常に現在時刻（設計書 §D.3 / FR-
     // 系列の錨は 1560 と 1573。1200 年には錨が無い。
     renderPanel(storeAt(timePointYear(1200)), { dispatchEdit: (i) => intents.push(i) });
 
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '尾張国' },
-    });
+    typeName('尾張国');
     fireEvent.click(screen.getByTestId('save-button'));
 
     expect(intents).toHaveLength(1);
@@ -1397,9 +1273,7 @@ describe('増分 2 — 編集時刻は常に現在時刻（設計書 §D.3 / FR-
     // 錨を選ぶと現在時刻は 1573年1月1日（年月日粒度）へ同期する。
     renderPanel(makeStore({ active: true }), { dispatchEdit: (i) => intents.push(i) });
     fireEvent.click(screen.getByTestId('anchor-row-a2'));
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '尾張国' },
-    });
+    typeName('尾張国');
     fireEvent.click(screen.getByTestId('save-button'));
 
     expect(intents).toHaveLength(1);
@@ -1465,7 +1339,7 @@ describe('増分 2 — 編集時刻バッジと保存ボタンの文言が行き
     expect(screen.getByTestId('edit-time-badge')).toHaveAttribute('data-plan', 'newAnchor');
     expect(screen.queryByTestId('save-disabled-reason')).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: '尾張国' } });
+    typeName('尾張国');
     fireEvent.click(screen.getByTestId('save-button'));
     expect(intents.map((i) => i.editTime)).toEqual([at]);
   });
@@ -1475,16 +1349,7 @@ describe('増分 2 — 編集時刻バッジと保存ボタンの文言が行き
     // 理由を必ず表示する」規則を素性欄側で固定しておく（増分 5 の裁定 3 で「読むだけでも選べる」
     // になると到達しやすくなる）。
     const store = makeStore({ active: true });
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={{ featureAt: () => null }}
-        anchorLookup={anchorLookup}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-      />,
-    );
+    renderPanel(store, undefined, { featureLookup: { featureAt: () => null } });
     // 地物が解決できないとパネルは案内文になる（現行の振る舞い）。
     expect(screen.getByTestId('property-guidance')).toBeInTheDocument();
     expect(screen.queryByTestId('save-button')).not.toBeInTheDocument();
@@ -1496,9 +1361,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     const store = storeAt(timePointYear(1200));
     renderPanel(store);
 
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '打ちかけ' },
-    });
+    typeName('打ちかけ');
     act(() => {
       store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);
     });
@@ -1510,9 +1373,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
   it('「元の場所へ戻る」で、打っていた年へ戻って続きが打てる', () => {
     const store = storeAt(timePointYear(1200));
     renderPanel(store);
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '打ちかけ' },
-    });
+    typeName('打ちかけ');
     act(() => {
       store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);
     });
@@ -1526,9 +1387,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
   it('「捨てる」で、移った先の姿へ作り直される', () => {
     const store = storeAt(timePointYear(1200));
     renderPanel(store);
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '打ちかけ' },
-    });
+    typeName('打ちかけ');
     act(() => {
       store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);
     });
@@ -1564,9 +1423,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
       />
     );
     const { rerender } = render(panel(true));
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '打ちかけ' },
-    });
+    typeName('打ちかけ');
     rerender(panel(false));
 
     expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
@@ -1582,22 +1439,13 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     // 1200 年で入力しかけ、1500 年へ移動した。現在の 1500 年には地物が存在するが、戻り先の 1200
     // 年には存在しない（戻っても板が再表示されるだけ）。
     const store = storeAt(timePointYear(1200));
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={{
-          featureAt: () => featureA(),
-          featureAtTime: (_id, time) => (time.year === 1200 ? null : featureA()),
-        }}
-        anchorLookup={anchorLookup}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-      />,
-    );
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '打ちかけ' },
+    renderPanel(store, undefined, {
+      featureLookup: {
+        featureAt: () => featureA(),
+        featureAtTime: (_id, time) => (time.year === 1200 ? null : featureA()),
+      },
     });
+    typeName('打ちかけ');
     act(() => {
       store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);
     });
@@ -1614,19 +1462,10 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     // 読み込みは選択を解除し、読み込み回数を増やす。新しいプロジェクトに同じ id の地物が
     // 存在しても、それは入力していた地物ではないので、戻って続きを入力させない。
     const store = storeAt(timePointYear(1200));
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={{ featureAt: () => featureA(), featureAtTime: () => featureA() }}
-        anchorLookup={anchorLookup}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-      />,
-    );
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '打ちかけ' },
+    renderPanel(store, undefined, {
+      featureLookup: { featureAt: () => featureA(), featureAtTime: () => featureA() },
     });
+    typeName('打ちかけ');
     // 読み込み回数と選択解除が別の描画に分かれても、出所の回数は打ちかけ時点のまま。
     act(() => {
       store.setState({ projectLoadNonce: store.getState().projectLoadNonce + 1 });
@@ -1647,17 +1486,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     function mountWithStatus() {
       const store = storeAt(timePointYear(1200));
       const draftStatus = new PropertyDraftStatusStore();
-      render(
-        <PropertyPanel
-          store={store}
-          featureLookup={featureLookup}
-          anchorLookup={anchorLookup}
-          editDispatch={{ dispatchEdit: () => {} }}
-          calendar={cal}
-          ownerLookup={ownerLookup}
-          draftStatus={draftStatus}
-        />,
-      );
+      renderPanel(store, undefined, { draftStatus });
       return { store, draftStatus };
     }
 
@@ -1756,9 +1585,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
 
     it('打ちかけがあれば板を出して止め、［破棄する］を選んだときだけ操作が走る', () => {
       const { draftStatus } = mountWithStatus();
-      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-        target: { value: '打ちかけ' },
-      });
+      typeName('打ちかけ');
       const proceed = vi.fn();
       let stopped = false;
       act(() => {
@@ -1775,9 +1602,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
 
     it('確認が出ている間も、打ちかけの持ち主は元の地物のまま（終了の確認が数える）', () => {
       const { store, draftStatus } = mountWithStatus();
-      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-        target: { value: '打ちかけ' },
-      });
+      typeName('打ちかけ');
       act(() => {
         store.getState().setActiveFeature(fB);
       });
@@ -1790,9 +1615,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
 
     it('［元の場所に戻る］を選ぶと操作は走らず、打ちかけは残る', () => {
       const { draftStatus } = mountWithStatus();
-      fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-        target: { value: '打ちかけ' },
-      });
+      typeName('打ちかけ');
       const proceed = vi.fn();
       act(() => {
         draftStatus.askBeforeChange(fA, proceed);
@@ -1981,24 +1804,13 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
         currentTime: timePointYear(currentYear),
       },
     });
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={carryFeatureLookup}
-        anchorLookup={carryLookup}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-      />,
-    );
+    renderPanel(store, undefined, { featureLookup: carryFeatureLookup, anchorLookup: carryLookup });
     return store;
   }
 
   it('改名すると、後ろの錨のうち書き換わるものがボタンに出る', () => {
     renderCarry(1000);
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '新名' },
-    });
+    typeName('新名');
     const label = screen.getByTestId('save-button').textContent ?? '';
     expect(label).toContain('1000年に錨を作成して保存');
     expect(label).toContain('2000年');
@@ -2009,17 +1821,13 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
 
   it('「この姿がいつまで続くか」を出す（引き継ぎが済んだあとの姿で見る）', () => {
     renderCarry(1000);
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '新名' },
-    });
+    typeName('新名');
     expect(screen.getByTestId('save-effect-range')).toHaveTextContent('4000年まで続きます');
   });
 
   it('この先ずっと同じ姿なら、その行は出さない（保存列を太らせない）', () => {
     renderCarry(4500); // 4000 年より後ろ。これ以降に姿が変わる錨は無い。
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: 'さらに新しい名前' },
-    });
+    typeName('さらに新しい名前');
     expect(screen.queryByTestId('save-effect-range')).not.toBeInTheDocument();
   });
 
@@ -2054,22 +1862,12 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
 describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
   function renderWithDraft() {
     const store = makeStore({ active: true });
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={featureLookup}
-        anchorLookup={anchorLookup}
-        editDispatch={{ dispatchEdit: () => {} }}
-        anchorIntervalDispatch={intervalSpy().dispatch}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-        onDeleteFeature={() => {}}
-      />,
-    );
-    fireEvent.click(screen.getByTestId('anchor-row-a1'));
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '打ちかけ' },
+    renderPanel(store, undefined, {
+      anchorIntervalDispatch: intervalSpy().dispatch,
+      onDeleteFeature: () => {},
     });
+    fireEvent.click(screen.getByTestId('anchor-row-a1'));
+    typeName('打ちかけ');
     return store;
   }
 
@@ -2101,25 +1899,17 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
         createAnchorEntry(createAnchor(asAnchorId('z2'), emptySnap), timePointYear(200), null),
       ],
     };
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={{
-          featureAt: (id) =>
-            id !== fZ ? null : store.getState().currentTime.year < 200 ? alpha : beta,
-        }}
-        anchorLookup={{
-          anchorSeriesOf: () => emptySeries,
-          existenceIndex: () => existenceIndexOfSeries(cal, [emptySeries]),
-        }}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-      />,
-    );
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: 'Beta' },
+    renderPanel(store, undefined, {
+      featureLookup: {
+        featureAt: (id) =>
+          id !== fZ ? null : store.getState().currentTime.year < 200 ? alpha : beta,
+      },
+      anchorLookup: {
+        anchorSeriesOf: () => emptySeries,
+        existenceIndex: () => existenceIndexOfSeries(cal, [emptySeries]),
+      },
     });
+    typeName('Beta');
     act(() => {
       store.getState().setCurrentTime(timePointYear(200), TIME_CHANGE_SOURCE.NumericJump);
     });
@@ -2182,22 +1972,14 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
       initialDomain: {},
       initial: { mode: EDIT_MODE.Edit, activeFeature: asFeatureId('N') },
     });
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={{ featureAt: (id) => (id === asFeatureId('N') ? nameless : null) }}
-        anchorLookup={{ anchorSeriesOf: () => seriesFor(), existenceIndex: () => existenceIndexOfSeries(cal, [seriesFor()]) }}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-      />,
-    );
+    renderPanel(store, undefined, {
+      featureLookup: { featureAt: (id) => (id === asFeatureId('N') ? nameless : null) },
+      anchorLookup: { anchorSeriesOf: () => seriesFor(), existenceIndex: () => existenceIndexOfSeries(cal, [seriesFor()]) },
+    });
     expect(screen.getByTestId('property-title-name')).toHaveTextContent(
       PROPERTY_STRINGS.unnamedFeature,
     );
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), {
-      target: { value: '打ちかけ' },
-    });
+    typeName('打ちかけ');
     act(() => {
       store.getState().setCurrentTime(timePointYear(1590), TIME_CHANGE_SOURCE.NumericJump);
     });
@@ -2230,19 +2012,13 @@ describe('PropertyPanel — 「続く」行は穴を隠さない（B3）', () =>
       initialDomain: {},
       initial: { mode: EDIT_MODE.Edit, activeFeature: fH, currentTime: timePointYear(0) },
     });
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={{ featureAt: (id) => (id === fH ? featureH : null) }}
-        anchorLookup={{
-          anchorSeriesOf: () => holedSeries(),
-          existenceIndex: () => existenceIndexOfSeries(cal, [holedSeries()]),
-        }}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-      />,
-    );
+    renderPanel(store, undefined, {
+      featureLookup: { featureAt: (id) => (id === fH ? featureH : null) },
+      anchorLookup: {
+        anchorSeriesOf: () => holedSeries(),
+        existenceIndex: () => existenceIndexOfSeries(cal, [holedSeries()]),
+      },
+    });
     const value = screen.getByTestId('existence-value');
     expect(value).toHaveTextContent('0年 → 2000年');
     expect(value).toHaveTextContent('3000年 → 継続中');
@@ -2272,16 +2048,10 @@ describe('存在しない年の言い方は、月の付いた時点を月まで�
         currentTime: timePointYearMonth(1500, 7),
       },
     });
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={{ featureAt: () => null }}
-        anchorLookup={{ anchorSeriesOf: () => series, existenceIndex: () => existenceIndexOfSeries(cal, [series]) }}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookup}
-      />,
-    );
+    renderPanel(store, undefined, {
+      featureLookup: { featureAt: () => null },
+      anchorLookup: { anchorSeriesOf: () => series, existenceIndex: () => existenceIndexOfSeries(cal, [series]) },
+    });
     expect(screen.getByTestId('end-here-state')).toHaveTextContent('1500年5月');
     expect(screen.getByTestId('property-absent-year')).toHaveTextContent('1500年7月');
   });
@@ -2297,22 +2067,17 @@ describe('PropertyPanel — その年に存在しない上位領域（B191）', 
       initial: { mode: EDIT_MODE.Edit, activeFeature: B191_CHILD, currentTime: timePointYear(year) },
     });
     const sliceAt = (time: TimePoint) => effectiveStateAt(root, time, cal).features;
-    render(
-      <PropertyPanel
-        store={store}
-        featureLookup={{
-          featureAt: (id) => sliceAt(store.getState().currentTime).find((f) => f.id === id) ?? null,
-          featureAtTime: (id, time) => sliceAt(time).find((f) => f.id === id) ?? null,
-        }}
-        anchorLookup={{
-          anchorSeriesOf: (id) => root.histories.find((h) => h.featureId === id)?.series ?? null,
-          existenceIndex: () => existenceIndexOf(root.histories, cal),
-        }}
-        editDispatch={{ dispatchEdit: () => {} }}
-        calendar={cal}
-        ownerLookup={ownerLookupFromMap(new Map())}
-      />,
-    );
+    renderPanel(store, undefined, {
+      featureLookup: {
+        featureAt: (id) => sliceAt(store.getState().currentTime).find((f) => f.id === id) ?? null,
+        featureAtTime: (id, time) => sliceAt(time).find((f) => f.id === id) ?? null,
+      },
+      anchorLookup: {
+        anchorSeriesOf: (id) => root.histories.find((h) => h.featureId === id)?.series ?? null,
+        existenceIndex: () => existenceIndexOf(root.histories, cal),
+      },
+      ownerLookup: ownerLookupFromMap(new Map()),
+    });
   }
 
   it('上位領域が存在しない年は、上位領域の欄が最上位', () => {
