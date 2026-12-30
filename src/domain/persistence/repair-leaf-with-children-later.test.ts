@@ -24,80 +24,52 @@ import {
   type LeafFeature,
 } from '../feature';
 import { buildForest, directChildIds } from '../hierarchy/forest';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
-import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { checkConsistency, INCONSISTENCY, SHAPE_DETAIL_LEAF_WITH_CHILDREN } from './consistency';
 import { applyRepair, repairOptionsFor, REPAIR_OPTION } from './repair';
 import type { DomainProject, FeatureHistory } from './serialize';
-import { DEFAULT_UI_SETTINGS } from './fixtures';
+import { CAL, projectOf, squareLeaf } from './fixtures';
 
-const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const Y = (y: number): TimePoint => timePointYear(y);
 const P = asFeatureId('P');
 
-function emptyProject(): DomainProject {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+interface Square {
+  readonly feature: LeafFeature;
+  readonly vertices: readonly Vertex[];
 }
 
-/** 正方形の末端。存在期間は画面で描いたときと同じ［描いた年, 描いた年］。 */
-function square(
-  id: string,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  year: number,
-  parentId?: FeatureId,
-): { feature: LeafFeature; vertices: Vertex[] } {
-  const vertices = [
-    createVertex(asVertexId(`${id}-0`), createCoordinate(x0, y0)),
-    createVertex(asVertexId(`${id}-1`), createCoordinate(x1, y0)),
-    createVertex(asVertexId(`${id}-2`), createCoordinate(x1, y1)),
-    createVertex(asVertexId(`${id}-3`), createCoordinate(x0, y1)),
-  ];
-  const feature = createLeafFeature(
-    asFeatureId(id),
-    createBasicAttributes(id, year, year),
-    COLOR,
-    createShape([createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id))]),
-    parentId === undefined ? {} : { parentId },
-  );
-  return { feature, vertices };
+/** 正方形の末端。名前は id と同じ。 */
+const square = (id: string, at: number, size: number, parentId?: string) => squareLeaf(id, id, at, at, size, parentId);
+
+/** 錨の並びから系列を作る（各錨: 年・地物・頂点・書かれた終わり）。 */
+function seriesOf(
+  ownerId: string,
+  anchors: readonly { year: number; s: Square; end?: number }[],
+): FeatureHistory {
+  return {
+    featureId: asFeatureId(ownerId),
+    series: {
+      entries: anchors.map((a) =>
+        createAnchorEntry(
+          createAnchor(
+            deriveAnchorId(asFeatureId(ownerId), Y(a.year)),
+            createAnchorSnapshot([a.s.feature], createVertexStore(a.s.vertices)),
+          ),
+          Y(a.year),
+          a.end === undefined ? null : Y(a.end),
+        ),
+      ),
+    },
+  };
 }
 
 /** 1 本の錨の系列（追加の確定と同じ形: 描いた年に始まり、終わりなし）。 */
-function historyAt(s: { feature: LeafFeature; vertices: Vertex[] }, year: number): FeatureHistory {
-  return {
-    featureId: s.feature.id,
-    series: {
-      entries: [
-        createAnchorEntry(
-          createAnchor(
-            deriveAnchorId(s.feature.id, Y(year)),
-            createAnchorSnapshot([s.feature], createVertexStore(s.vertices)),
-          ),
-          Y(year),
-          null,
-        ),
-      ],
-    },
-  };
-}
+const historyAt = (s: Square, year: number): FeatureHistory => seriesOf(String(s.feature.id), [{ year, s }]);
 
 function featuresAt(root: DomainProject, at: TimePoint): Feature[] {
   const out: Feature[] = [];
@@ -124,15 +96,12 @@ function repairAsRecommended(root: DomainProject): DomainProject {
 
 describe('子を持つ末端の修復 — B39 前の期待と、年を変えて子を描いた形（再検証 3-1）', () => {
   it('B39 前の期待: 末端の中に子を 3 人 → 子を持つ末端 → 修復 → 親 →［子1, 子2, 子3, 直轄領］で何も消えない', () => {
-    const root: DomainProject = {
-      ...emptyProject(),
-      histories: [
-        historyAt(square('P', 0, 0, 100, 100, 0), 0),
-        historyAt(square('C1', 10, 10, 30, 30, 0, P), 0),
-        historyAt(square('C2', 50, 10, 70, 30, 0, P), 0),
-        historyAt(square('C3', 10, 50, 30, 70, 0, P), 0),
-      ],
-    };
+    const root = projectOf([
+      historyAt(square('P', 0, 100), 0),
+      historyAt(square('C1', 10, 20, 'P'), 0),
+      historyAt(squareLeaf('C2', 'C2', 50, 10, 20, 'P'), 0),
+      historyAt(squareLeaf('C3', 'C3', 10, 50, 20, 'P'), 0),
+    ]);
     const before = checkConsistency(root, CAL).inconsistencies;
     expect(before.map((i) => [i.kind, i.detail])).toEqual([
       [INCONSISTENCY.ShapePreservation, SHAPE_DETAIL_LEAF_WITH_CHILDREN],
@@ -152,13 +121,10 @@ describe('子を持つ末端の修復 — B39 前の期待と、年を変えて�
   });
 
   it('3-1: 1000 年に親・1100 年に子 → 修復 1 回で解け、1100 年から 親 →［子, 直轄領］、1050 年の親は末端のまま', () => {
-    const root: DomainProject = {
-      ...emptyProject(),
-      histories: [
-        historyAt(square('P', 0, 0, 100, 100, 1000), 1000),
-        historyAt(square('C', 10, 10, 30, 30, 1100, P), 1100),
-      ],
-    };
+    const root = projectOf([
+      historyAt(square('P', 0, 100), 1000),
+      historyAt(square('C', 10, 20, 'P'), 1100),
+    ]);
     const incs = checkConsistency(root, CAL).inconsistencies;
     expect(incs.map((i) => i.detail)).toEqual([SHAPE_DETAIL_LEAF_WITH_CHILDREN]);
     // 勧められる修復（分け残しを作る）1 回で全部解ける。
@@ -178,13 +144,10 @@ describe('子を持つ末端の修復 — B39 前の期待と、年を変えて�
   });
 
   it('子を持つ末端には「そのまま残す」を選べ（分け残しを作るの次、除外の前）、記録を何も変えない', () => {
-    const root: DomainProject = {
-      ...emptyProject(),
-      histories: [
-        historyAt(square('P', 0, 0, 100, 100, 1000), 1000),
-        historyAt(square('C', 10, 10, 30, 30, 1100, P), 1100),
-      ],
-    };
+    const root = projectOf([
+      historyAt(square('P', 0, 100), 1000),
+      historyAt(square('C', 10, 20, 'P'), 1100),
+    ]);
     const inc = checkConsistency(root, CAL).inconsistencies[0]!;
     expect(repairOptionsFor(inc).map((o) => o.id)).toEqual([
       REPAIR_OPTION.MaterializeDirectDomain,
@@ -196,30 +159,8 @@ describe('子を持つ末端の修復 — B39 前の期待と、年を変えて�
 
   // --- 幾何の直し（2026-10-04、B39 の戻しの再検証 3-1・2-1 / B92）---------------------------
 
-  /** 錨の並びから系列を作る（各錨: 年・地物・頂点・書かれた終わり）。 */
-  function seriesOf(
-    ownerId: string,
-    anchors: readonly { year: number; s: { feature: LeafFeature; vertices: Vertex[] }; end?: number }[],
-  ): FeatureHistory {
-    return {
-      featureId: asFeatureId(ownerId),
-      series: {
-        entries: anchors.map((a) =>
-          createAnchorEntry(
-            createAnchor(
-              deriveAnchorId(asFeatureId(ownerId), Y(a.year)),
-              createAnchorSnapshot([a.s.feature], createVertexStore(a.s.vertices)),
-            ),
-            Y(a.year),
-            a.end === undefined ? null : Y(a.end),
-          ),
-        ),
-      },
-    };
-  }
-
   it('重 3 の形（0 年に親・100 年に子・300 年に子を終わらせる・500 年に親の東の帯を隣へ）が、分け残しを作る修復 1 回で穴も重なりも無く解ける', () => {
-    const p0 = square('P', 0, 0, 100, 100, 0);
+    const p0 = square('P', 0, 100);
     const e1 = createVertex(asVertexId('e1'), createCoordinate(80, 0));
     const e2 = createVertex(asVertexId('e2'), createCoordinate(80, 100));
     const p500 = {
@@ -244,17 +185,14 @@ describe('子を持つ末端の修復 — B39 前の期待と、年を変えて�
       ),
       vertices: [e1, q1, q2, e2],
     };
-    const root: DomainProject = {
-      ...emptyProject(),
-      histories: [
-        seriesOf('P', [
-          { year: 0, s: p0 },
-          { year: 500, s: p500 },
-        ]),
-        seriesOf('C', [{ year: 100, s: square('C', 10, 10, 30, 30, 100, P), end: 300 }]),
-        seriesOf('Q', [{ year: 500, s: q }]),
-      ],
-    };
+    const root = projectOf([
+      seriesOf('P', [
+        { year: 0, s: p0 },
+        { year: 500, s: p500 },
+      ]),
+      seriesOf('C', [{ year: 100, s: square('C', 10, 20, 'P'), end: 300 }]),
+      seriesOf('Q', [{ year: 500, s: q }]),
+    ]);
     const incs = checkConsistency(root, CAL).inconsistencies;
     expect(incs.map((i) => i.detail)).toEqual([SHAPE_DETAIL_LEAF_WITH_CHILDREN]);
     const repaired = applyRepair(root, incs[0]!, REPAIR_OPTION.MaterializeDirectDomain, CAL);
@@ -276,14 +214,11 @@ describe('子を持つ末端の修復 — B39 前の期待と、年を変えて�
   });
 
   it('重 2 の形（1000 年に親・1100 年に子・子を 1200 年で終わらせる）は、1200 年から親が元の形（穴なし）のまま', () => {
-    const p = square('P', 0, 0, 100, 100, 1000);
-    const root: DomainProject = {
-      ...emptyProject(),
-      histories: [
-        seriesOf('P', [{ year: 1000, s: p }]),
-        seriesOf('C', [{ year: 1100, s: square('C', 10, 10, 30, 30, 1100, P), end: 1200 }]),
-      ],
-    };
+    const p = square('P', 0, 100);
+    const root = projectOf([
+      seriesOf('P', [{ year: 1000, s: p }]),
+      seriesOf('C', [{ year: 1100, s: square('C', 10, 20, 'P'), end: 1200 }]),
+    ]);
     const inc = checkConsistency(root, CAL).inconsistencies[0]!;
     const repaired = applyRepair(root, inc, REPAIR_OPTION.MaterializeDirectDomain, CAL);
     expect(checkConsistency(repaired, CAL).inconsistencies).toHaveLength(0);

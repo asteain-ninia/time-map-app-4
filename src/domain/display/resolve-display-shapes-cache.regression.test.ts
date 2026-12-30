@@ -19,57 +19,19 @@
 
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
-import {
-  createAggregateFeature,
-  createLeafFeature,
-  type Feature,
-} from '../feature';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { createShape, createTerritoryRing } from '../ring';
-import { buildForest, type Forest } from '../hierarchy/forest';
+import { createAggregateFeature } from '../feature';
+import { asVertexId } from '../ids';
+import { buildForest } from '../hierarchy/forest';
 import * as forestModule from '../hierarchy/forest';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertex, createVertexStore } from '../vertex';
 import * as booleanOps from '../geometry/boolean-ops';
 
 import { buildDisplayDecisions } from './depth-focus';
 import { createDisplayShapeCache, resolveDisplayShapes } from './resolve-display-shapes';
+import { COLOR, DISJOINT_VERTICES, attrs, disjointForest, disjointStore, fid, squareLeaf } from './fixtures';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
-const attrs = (name: string) => createBasicAttributes(name, 0, 1);
-const fid = (s: string): FeatureId => asFeatureId(s);
-
-// root(0) -> { sqA(1, leaf @ [0..1]²), sqB(1, leaf @ [10..11]²) }
-// The root's 集約形状 is union(sqA, sqB) — TWO disjoint pieces. At N=0 only the root
-// draws (Aggregate), so resolving it forces the boolean union over both leaves.
-function buildVertices(): Vertex[] {
-  return [
-    createVertex(asVertexId('a0'), createCoordinate(0, 0)),
-    createVertex(asVertexId('a1'), createCoordinate(1, 0)),
-    createVertex(asVertexId('a2'), createCoordinate(1, 1)),
-    createVertex(asVertexId('a3'), createCoordinate(0, 1)),
-    createVertex(asVertexId('b0'), createCoordinate(10, 10)),
-    createVertex(asVertexId('b1'), createCoordinate(11, 10)),
-    createVertex(asVertexId('b2'), createCoordinate(11, 11)),
-    createVertex(asVertexId('b3'), createCoordinate(10, 11)),
-  ];
-}
-
-function squareLeaf(id: string, vids: string[], parentId: string): Feature {
-  const ring = createTerritoryRing(asRingId(`r-${id}`), vids.map(asVertexId));
-  return createLeafFeature(fid(id), attrs(id), COLOR, createShape([ring]), {
-    parentId: fid(parentId),
-  });
-}
-
-function forestOf(): Forest {
-  return buildForest([
-    createAggregateFeature(fid('root'), attrs('root'), COLOR),
-    squareLeaf('sqA', ['a0', 'a1', 'a2', 'a3'], 'root'),
-    squareLeaf('sqB', ['b0', 'b1', 'b2', 'b3'], 'root'),
-  ]);
-}
+// At N=0 only the root draws (Aggregate), so resolving it forces the boolean union over both leaves.
 
 // Spy on the boolean-union library through the module namespace. resolve-shape.ts
 // imports `settledUnion` as a live ESM binding, so a namespace spy intercepts its calls —
@@ -89,8 +51,8 @@ describe('resolveDisplayShapes incremental geometry cache (bughunt3)', () => {
   });
 
   it('a control-only re-run skips the boolean union yet returns byte-for-byte the same shapes', () => {
-    const forest = forestOf();
-    const store = createVertexStore(buildVertices());
+    const forest = disjointForest();
+    const store = disjointStore();
     const cache = createDisplayShapeCache();
 
     // First run at N=0 → root drawn as Aggregate → forces union(sqA, sqB).
@@ -123,8 +85,8 @@ describe('resolveDisplayShapes incremental geometry cache (bughunt3)', () => {
     // tick of inputs that did not change. This pins the whole-cache fast path: when the
     // re-run hands back the IDENTICAL forest + store, the snapshot walk is skipped
     // entirely, so descendantIds is never called on the HIT.
-    const forest = forestOf();
-    const store = createVertexStore(buildVertices());
+    const forest = disjointForest();
+    const store = disjointStore();
     const cache = createDisplayShapeCache();
 
     const descendantSpy = vi.spyOn(forestModule, 'descendantIds');
@@ -162,7 +124,7 @@ describe('resolveDisplayShapes incremental geometry cache (bughunt3)', () => {
       squareLeaf('sqB', ['b0', 'b1', 'b2', 'b3'], 'root'),
     ];
     const forest1 = buildForest(features);
-    const store = createVertexStore(buildVertices());
+    const store = disjointStore();
     const cache = createDisplayShapeCache();
 
     const decisions1 = buildDisplayDecisions({ forest: forest1, globalThreshold: 0 });
@@ -190,8 +152,8 @@ describe('resolveDisplayShapes incremental geometry cache (bughunt3)', () => {
   });
 
   it('a moved vertex (new vertex object) invalidates the entry and re-unions, with correct geometry', () => {
-    const forest = forestOf();
-    const store1 = createVertexStore(buildVertices());
+    const forest = disjointForest();
+    const store1 = disjointStore();
     const cache = createDisplayShapeCache();
     const decisions = buildDisplayDecisions({ forest, globalThreshold: 0 });
 
@@ -199,7 +161,7 @@ describe('resolveDisplayShapes incremental geometry cache (bughunt3)', () => {
 
     // Edit a vertex of sqA (a NEW vertex object via a new store) — the rest unchanged.
     // Structural sharing in the real app produces exactly this: one new vertex object.
-    const moved = buildVertices().map((v) =>
+    const moved = DISJOINT_VERTICES.map((v) =>
       (v.id as string) === 'a2'
         ? createVertex(asVertexId('a2'), createCoordinate(2, 2))
         : v,
@@ -247,8 +209,8 @@ describe('resolveDisplayShapes incremental geometry cache (bughunt3)', () => {
   });
 
   it('with no cache argument the result is identical (cache is purely an optimization)', () => {
-    const forest = forestOf();
-    const store = createVertexStore(buildVertices());
+    const forest = disjointForest();
+    const store = disjointStore();
     const cache = createDisplayShapeCache();
     const decisions = buildDisplayDecisions({ forest, globalThreshold: 1 });
 

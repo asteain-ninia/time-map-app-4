@@ -51,7 +51,7 @@ export function squareVertices(prefix: string, ox: number, oy: number, size: num
 }
 
 /** A leaf feature whose single territory ring is a square at (ox, oy). */
-export function squareLeaf(id: string, name: string, ox: number, oy: number, size = 10) {
+export function squareLeaf(id: string, name: string, ox: number, oy: number, size = 10, parentId?: string) {
   const verts = squareVertices(id, ox, oy, size);
   const ring = createTerritoryRing(
     asRingId(`${id}-r`),
@@ -62,6 +62,7 @@ export function squareLeaf(id: string, name: string, ox: number, oy: number, siz
     createBasicAttributes(name, 0, 100),
     COLOR,
     createShape([ring]),
+    parentId === undefined ? {} : { parentId: asFeatureId(parentId) },
   );
   return { feature, vertices: verts };
 }

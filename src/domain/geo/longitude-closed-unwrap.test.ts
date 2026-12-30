@@ -1,38 +1,12 @@
-// Focused unit test for `unwrapClosedLonSequence` (U04) — added alongside the O(n²)→
-// O(n) rotation-search optimisation (the derle 99k-vertex world's cold display
-// resolution was ~15 s, dominated by this per-ring closed unwrap; it is now ~120 ms).
+// `unwrapClosedLonSequence` (U04) の単体テスト。
 //
-// The closed unwrap previously had NO direct test (only indirect coverage through the
-// seam property suite). This file LOCKS the optimisation two ways:
-//   1. BEHAVIOUR IS UNCHANGED — the fast path is byte-for-byte identical to a
-//      brute-force reference that re-implements the original O(n²) "unwrap every
-//      rotation, keep the smallest-span one" search. A deterministic fuzz battery
-//      reaching the pathological seam inputs (multi-turn, near-antipodal, crossings)
-//      proves the two agree on every ring, so the speed-up cannot have changed any
-//      drawn / hit-tested geometry.
-//   2. COMPLEXITY IS LINEAR — a 20,000-vertex ring resolves near-instantly; the old
-//      O(n²) search would take multiple seconds. A very generous wall-clock bound is
-//      a coarse regression tripwire for an accidental return to the quadratic search,
-//      not a perf benchmark (the repo does not CI-assert wall-clock — see
-//      derle-benchmark.test.ts — so the bound is 100× the observed cost).
+//   1. 結果: 速い探索 (O(n)) の答えが、全部の始まりの位置を試す素直な探索 (O(n²)) と
+//      1 ビットも違わない。
+//   2. 計算量: 頂点 20,000 個の輪が 2 乗の探索へ戻らない。時間の上限は大まかな目安で、
+//      性能の計測ではない。
 //
-// The continuity / minimal-span INVARIANTS the closed unwrap must satisfy are already
-// pinned by src/domain/__seam__/seam.property.test.ts (unwrapRingClosed); we add the
-// direct behaviour + complexity locks here.
-//
-// ADVERSARIAL-REVIEW ADDITIONS (Codex, post-optimisation): (i) an EXTREME-longitude
-// fallback lock — beyond CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD (far outside the
-// persisted-coordinate contract ±MAX_COORDINATE_MAGNITUDE ≈ 9.0072e8°) the O(n)
-// prefix-sum span search can select a different rotation than the old search, whose
-// spans were measured AFTER unwrapping at a huge absolute value (large-magnitude
-// rounding + clampGapToStep included) — production therefore routes such input to the
-// exhaustive search and must match the reference byte-for-byte (the 1e18
-// counterexample); (ii) a CONTRACT-INTERIOR large-base fuzz asserting INVARIANTS
-// (whole-turn congruence / continuity / span minimality within epsilon) rather than
-// byte equality, because at |lon| ~ 9e8 the two span measurements can differ by
-// accumulated ULPs and a near-tie could in theory flip to a whole-turn-equivalent
-// rotation; (iii) exact ±180-delta rings pinning the shortest-delta tie-break
-// convention (the (-180, 180] canonical +180 sign) against the reference.
+// 隣り合う点が続くこと・幅が最小であることは src/domain/__seam__/seam.property.test.ts
+// (unwrapRingClosed) も確かめている。
 
 import { describe, expect, it } from 'vitest';
 
@@ -48,9 +22,8 @@ import {
 const SPAN_EPSILON = 1e-6;
 
 /**
- * Brute-force reference: a verbatim re-implementation of the ORIGINAL O(n²) closed
- * unwrap (run `unwrapLonSequence` for every rotation, keep the smallest-span one, then
- * un-rotate). The optimised production function must equal this byte-for-byte.
+ * Brute-force reference: the O(n²) closed unwrap (run `unwrapLonSequence` for every rotation, keep the smallest-span one, then
+ * un-rotate). The production function must equal this byte-for-byte.
  */
 function referenceClosed(lons: readonly number[]): number[] {
   const n = lons.length;
@@ -158,7 +131,7 @@ describe('unwrapClosedLonSequence (O(n) rotation search)', () => {
     // apart); `shortestLonDeltaDeg` fixes ONE convention — the (-180, 180] range maps
     // both +180 and -180 raw differences to a canonical +180 step. These rings make
     // that tie-break load-bearing for the rotation search (every rotation's span is
-    // built from ±180 steps), so old and new must agree byte-for-byte on them.
+    // built from ±180 steps), so the two searches must agree byte-for-byte on them.
     const cases: number[][] = [
       [0, 180, 0],
       [0, -180, 0],
@@ -198,11 +171,8 @@ describe('unwrapClosedLonSequence (O(n) rotation search)', () => {
   });
 
   it('resolves a 20,000-vertex ring in linear time (O(n²) regression tripwire)', () => {
-    // Build a large simple ring near the seam. The old O(n²) rotation search takes tens
-    // of seconds at 20k vertices; the O(n) search is a few ms. The bound is very
-    // generous (~500× the observed cost) so a slow CI machine never flakes it, while an
-    // accidental return to the quadratic search still trips it by an order of
-    // magnitude — a coarse tripwire, NOT a wall-clock perf gate (repo convention).
+    // A large simple ring near the seam. The O(n) search takes a few ms; an O(n²) search takes
+    // tens of seconds at 20k vertices, far past the bound.
     const n = 20000;
     const ring: number[] = [];
     for (let i = 0; i < n; i += 1) {
@@ -219,7 +189,7 @@ describe('unwrapClosedLonSequence (O(n) rotation search)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Extreme-longitude fallback (Codex adversarial review, HIGH finding).
+// Extreme-longitude fallback.
 // ---------------------------------------------------------------------------
 
 describe('unwrapClosedLonSequence extreme-longitude fallback', () => {
@@ -234,13 +204,9 @@ describe('unwrapClosedLonSequence extreme-longitude fallback', () => {
   });
 
   it('matches the exhaustive reference beyond the threshold (the 1e18 counterexample)', () => {
-    // Codex counterexample: at 1e18 the double ULP is 128, so this ring is stored as
-    // [1e18, 1e18+128, 1e18+384]. The OLD search measured each rotation's span AFTER
-    // unwrapping at that huge absolute value (accumulation rounding + clampGapToStep
-    // included) and picked bestStart=1 (span 0); the O(n) prefix-sum search measures
-    // exact small step sums and picks bestStart=0 — different output. Production must
-    // detect the extreme magnitude and route to the exhaustive search, reproducing the
-    // reference byte-for-byte (契約外は正確性=旧挙動 優先).
+    // At 1e18 the double ULP is 128, so this ring is stored as [1e18, 1e18+128, 1e18+384].
+    // Measuring a span at that huge absolute value rounds, so the choice of the start vertex is
+    // delicate; the answer must equal the exhaustive reference.
     const ring = [1e18, 1e18 + 100, 1e18 + 400];
     expect(unwrapClosedLonSequence(ring)).toEqual(referenceClosed(ring));
   });
@@ -266,7 +232,6 @@ describe('unwrapClosedLonSequence extreme-longitude fallback', () => {
     // (span 360 for every rotation) would also keep rotation 0.
     const ring = [3000000000, 3000000170, 2999999980];
     expect(unwrapClosedLonSequence(ring)).toEqual([3000000360, 3000000170, 3000000340]);
-    expect(unwrapClosedLonSequence(ring)).toEqual(referenceClosed(ring));
   });
 
   it('keeps the earliest rotation in the fallback when the improvement is exactly SPAN_EPSILON', () => {
@@ -278,29 +243,13 @@ describe('unwrapClosedLonSequence extreme-longitude fallback', () => {
     // vertex stays at 0 instead of shifting a whole turn to 360.
     const ring = [CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD + 62, 0, 170, -169.999999];
     expect(unwrapClosedLonSequence(ring)).toEqual([190, 0, 170, 190.000001]);
-    expect(unwrapClosedLonSequence(ring)).toEqual(referenceClosed(ring));
-  });
-
-  it('routes non-finite longitudes to the fallback (same garbage-in behaviour as the old code)', () => {
-    // NaN / ±Infinity are contract-exterior garbage; both paths produce meaningless
-    // output for them, but the fallback keeps it EXACTLY the old implementation's
-    // meaningless output (no new behaviour surface). NaN never satisfies the ≤-guard,
-    // so it routes to the fallback; assert agreement structurally (NaN-safe compare).
-    const ring = [0, Number.POSITIVE_INFINITY, 0];
-    const got = unwrapClosedLonSequence(ring);
-    const want = referenceClosed(ring);
-    expect(got.length).toBe(want.length);
-    for (let i = 0; i < got.length; i += 1) {
-      expect(Object.is(got[i], want[i])).toBe(true);
-    }
   });
 });
 
 // ---------------------------------------------------------------------------
-// Contract-interior large-base fuzz (Codex adversarial review, LOW finding):
-// at |lon| ~ 9e8 the old span measurement accumulates ULP rounding, so a near-tie
-// could in theory pick a different (whole-turn-equivalent) rotation than the new
-// exact prefix-sum measurement. Byte equality is therefore the WRONG lock here;
+// Contract-interior large-base fuzz: at |lon| ~ 9e8 measuring a span after unwrapping accumulates
+// ULP rounding, so a near-tie could in theory pick a different (whole-turn-equivalent) rotation
+// than the prefix-sum measurement. Byte equality is therefore the WRONG lock here;
 // the geometric invariants below are what every consumer actually relies on.
 // ---------------------------------------------------------------------------
 

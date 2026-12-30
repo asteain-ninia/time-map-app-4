@@ -10,94 +10,24 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchor } from '../anchor';
-import { createAnchorEntry } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
-import { shareCorners } from '../deletion/fixtures';
-import { createAggregateFeature, createLeafFeature, type Feature, type AggregateFeature, type LeafFeature, type OptionalAreaFields } from '../feature';
-import { b191Root } from '../hierarchy/fixtures-b191';
-import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
-import { createShape, createTerritoryRing } from '../ring';
+import { asFeatureId } from '../ids';
 import { getCalendar } from '../time/calendar';
-import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { checkConsistency, NEVER_EXISTS_DETAIL } from './consistency';
 import { manifestToProject, parseManifest, PARSE_OUTCOME, serialize } from './index';
 import { autoRepairOnLoad, LEAF_DEFAULT, leafWithChildrenCannotSettle, REPAIR_OPTION, repairOptionsInContext } from './repair';
 import { repairAndRecheck } from './fixtures-repair';
 import { checkBeforeSave, isBlockingPreSaveProblem, preSaveConfirmLines, PRE_SAVE_PROBLEM } from './pre-save';
-import type { DomainProject, FeatureHistory } from './serialize';
+import type { DomainProject } from './serialize';
+import { aggregate, area, history, issues, project, square } from './fixtures-own-anchors';
 
 const calendar = getCalendar('gregorian');
-const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
-
-/** 報告を「種類:細目@年:地物」の文字列にする（並びは報告の順のまま）。 */
-function issues(project: DomainProject): string[] {
-  return checkConsistency(project, calendar).inconsistencies.map(
-    (i) => `${i.kind}:${i.detail ?? ''}@${i.atTime === undefined ? '' : String(i.atTime.year)}:${i.featureIds.map(String).join(',')}`,
-  );
-}
 
 /** 保存して開き直したときの読み込みの検査（開く流れと同じく、置き場を揃えてから検査する）。 */
 function issuesAfterReopen(project: DomainProject): string[] {
   const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(project))));
   if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error('読み直せない');
   return issues(autoRepairOnLoad(manifestToProject(parsed.manifest), calendar).project);
-}
-
-function square(
-  id: string,
-  x: number,
-  y: number,
-  optional: OptionalAreaFields = {},
-  shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
-): { feature: Feature; vertices: Vertex[] } {
-  return area(id, [[x, y], [x + 10, y], [x + 10, y + 10], [x, y + 10]], optional, shareWith);
-}
-
-/** 面情報 `id`。`corners` は外周の［経度, 緯度］。 */
-function area(
-  id: string,
-  corners: readonly (readonly [number, number])[],
-  optional: OptionalAreaFields = {},
-  shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
-): { feature: LeafFeature; vertices: Vertex[] } {
-  const vertices = shareCorners(
-    corners.map(([lon, lat], i) => createVertex(asVertexId(`${id}${String(i)}`), { lon, lat })),
-    shareWith,
-  );
-  const feature = createLeafFeature(
-    asFeatureId(id),
-    createBasicAttributes(id, 1000, 1000),
-    COLOR,
-    createShape([createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id))]),
-    optional,
-  );
-  return { feature, vertices };
-}
-
-function aggregate(id: string, optional: OptionalAreaFields = {}): AggregateFeature {
-  return createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 1000, 1000), COLOR, optional);
-}
-
-function history(owner: string, spans: readonly (readonly [number, number | null, Feature, readonly Vertex[]])[]): FeatureHistory {
-  return {
-    featureId: asFeatureId(owner),
-    series: {
-      entries: spans.map(([start, end, feature, vertices]) =>
-        createAnchorEntry(
-          createAnchor(asAnchorId(`a-${owner}-${String(start)}`), { features: [feature], vertices: createVertexStore(vertices) }),
-          timePointYear(start),
-          end === null ? null : timePointYear(end),
-        ),
-      ),
-    },
-  };
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return { ...b191Root(), histories };
 }
 
 /** 国 N だけを 1500 年に終わらせ、連合 U の記録は切っていない（U の記録は 1500 年から後も、下位領域の無いまま続く）。 */
