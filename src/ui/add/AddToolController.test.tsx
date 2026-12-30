@@ -91,10 +91,9 @@ const committed: ProcessResult<S> = {
 const screenToWorld: ScreenToWorld = (clientX, clientY) => ({ lon: clientX, lat: clientY });
 
 /**
- * The host commit handler (`onCommitted` is now REQUIRED — Codex SPECULATIVE 根治:
- * the controller no longer carries a store-writing default that bypassed the host
- * funnel). This test host replicates the minimal commit reflection the removed
- * default performed: replay the command for its CommandResult, swap in the
+ * The host commit handler. `onCommitted` is required: the controller never writes the store
+ * itself, so the host funnel cannot be bypassed. This test host does the minimal commit
+ * reflection: replay the command for its CommandResult, swap in the
  * committed state, promote the new feature.
  */
 function hostCommit(store: StoreApi<SessionStore<S>>) {
@@ -111,7 +110,6 @@ function hostCommit(store: StoreApi<SessionStore<S>>) {
 interface Harness {
   readonly store: StoreApi<SessionStore<S>>;
   readonly startProcess: ReturnType<typeof vi.fn>;
-  readonly drawSink: AddDrawSink;
   readonly drawCalls: { primitives: readonly unknown[] }[];
   readonly proposals: AddProposal[];
   /** 増分 3: 確定のたびにホストへ渡る「確定したものの素性」（共有した頂点の数）。 */
@@ -206,7 +204,7 @@ function mountApp(
     />,
   );
 
-  return { store, startProcess, drawSink, drawCalls, proposals, committedInfo };
+  return { store, startProcess, drawCalls, proposals, committedInfo };
 }
 
 /**
@@ -322,7 +320,7 @@ describe('U23 integration: toolbar → add flow → save (受け入れ基準 1 /
     expect(screen.getByTestId('add-complete')).toHaveTextContent('点を確定');
   });
 
-  it('line: needs 2 vertices; <2 is rejected with a Japanese message, then completes', () => {
+  it('line: needs 2 vertices; <2 cannot be completed, then completes', () => {
     const h = mountApp();
     selectTool('tool-add.line');
     clickMap(0, 0);
@@ -367,9 +365,8 @@ describe('U23 integration: 全経路で破棄 (受け入れ基準 6, 教訓 5.2)
   });
 
   it('tool switch (面 → 線): 確定できない量の打ちかけは、聞かずに捨てる', () => {
-    // **増分 5 の手直し A3 で契約が変わった**。確定できる点数まで打っていたら
-    // 「黙って捨てない」（＝1 度聞く）ようになったので、聞かずに捨てるのは
-    // **確定に届いていない量**のときだけになった（面は 3 点で確定できる）。
+    // 確定できる点数まで打っていたら 1 度聞く。聞かずに捨てるのは、確定に届いていない量のときだけである
+    // （面は 3 点で確定できる）。
     mountApp();
     selectTool('tool-add.area');
     clickMap(0, 0);
@@ -401,9 +398,7 @@ describe('U23 integration: 全経路で破棄 (受け入れ基準 6, 教訓 5.2)
   });
 
   it('道具を持ち替える（面 → 分ける）と作図の下書きは丸ごと捨てられる', () => {
-    // **増分 5b**: モードの 3 ボタンが消えたので、「追加モード → 編集モード」ではなく
-    // **道具の持ち替え**で同じことを見る（内部の mode は道具から導出されるので、
-    // 面 → 分ける は add → edit そのものである＝設計書 §D.1）。
+    // 内部の mode は道具から導出されるので、面 → 分ける は add → edit そのものである（設計書 §D.1）。
     mountApp();
     selectTool('tool-add.area');
     clickMap(0, 0);
@@ -1159,9 +1154,8 @@ describe('U23 手直し D1: 打ちかけの下書きを黙って消さない', (
   });
 
   it('自分の Escape で出した板は、もう一度の Escape で「捨てる」（A2）', () => {
-    // **旧い契約はここを「このままにする」に固定していた**。それだと Escape を押す
-    // たびに板が開いては閉じるだけで、**いつまでも素の状態に戻れない**（§D.4 の
-    // 「連打すれば必ず素へ戻る」が破れる）。利用者自身が「やめる」と言ったために
+    // 2 回目の Escape を「このままにする」に当てると、Escape を押すたびに板が開いては閉じるだけで、いつまでも素の
+    // 状態に戻れない（§D.4 の「連打すれば必ず素へ戻る」が破れる）。利用者自身が「やめる」と言ったために
     // 出ている板なので、2 回目の Escape は「はい、捨てる」である。
     mountApp();
     selectTool('tool-add.area');
@@ -1194,9 +1188,8 @@ describe('U23 手直し D1: 打ちかけの下書きを黙って消さない', (
     selectTool('tool-add.area');
     clickMap(0, 0);
     clickMap(5, 0);
-    // **A3 で契約が変わった**: 確定できる点数（面は 3 点）まで打っていたら、道具を
-    // 持ち替えても黙って捨てず 1 度聞く。だから「聞かずに捨てて報せる」のは
-    // **確定に届いていない量**のときである。
+    // 確定できる点数（面は 3 点）まで打っていたら、道具を持ち替えても 1 度聞く。「聞かずに捨てて報せる」のは
+    // 確定に届いていない量のときである。
     selectTool('tool-add.point'); // 別の道具へ切り替える
     expect(discarded).toEqual([2]);
   });
@@ -1665,10 +1658,8 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
   });
 
   it('板が出ているあいだ、道具の打鍵は Escape 以外どれも下書きに届かない', () => {
-    // **手直し 3 回目。** 旧版は Escape のときだけ板を見ていたので、板の中の `Ctrl+Z` が
-    // 頂点を 1 つ減らし（3→2）、`Enter` が形を確定して素性入力へ進んだ ―― しかも状態行は
-    // 「『元に戻す』はいま使えません。確認に答えてから、もう一度押してください。」と言う。
-    // 画面が嘘をつくうえ、［続ける］を選んでも減った点は戻らなかった。
+    // 板の裏で下書きが変わると、「いまは使えない。確認に答えてから」という状態行の文と食い違い、［続ける］を
+    // 選んでも減った点は戻らない。
     //
     // **わざと壊すなら**: `confirmBlocksToolKey` の確認を keydown の入口から外す。
     mountApp();
@@ -1724,11 +1715,8 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
   });
 
   it('鍵を閉じようとしても、答えるまで「読むだけ」にならない（K-6 の抜け道を塞ぐ）', () => {
-    // **塞ぎ方が変わった**（増分 5 の手直し 2 回目）。旧版は **先に鍵が閉じてから**聞き、
-    // 「道具が外れているあいだ入力層を出さない」で抜け道を塞いでいた ―― つまり
-    // **「読むだけなのに下書きが生きている」状態が一瞬存在**し、そこから確認なしで
-    // view へ抜ける道が残っていた。いまは **答えるまで鍵を閉じない**（板を出す瞬間に
-    // 鍵を開き直す）ので、その状態そのものが作れない。板は背面を覆う本物のモーダル
+    // 答えるまで鍵を閉じない（板を出す瞬間に鍵を開き直す）。先に閉じると「読むだけなのに下書きが生きている」
+    // 状態ができ、そこから確認なしで view へ抜けられる。板は背面を覆う本物のモーダル
     // なので、地図クリックは板の裏へ届かない（実寸は E2E が見る＝教訓 5.49）。
     const h = mountApp();
     drawCompletableFace();

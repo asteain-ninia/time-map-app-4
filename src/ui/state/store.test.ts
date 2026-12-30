@@ -189,10 +189,7 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
     expect(store.getState().vertexSelection).toBeNull();
   });
 
-  // 二重の真実源 回帰 (U22 integration): the store re-resolves via U22's
-  // reresolveAfterStructureChange, so 教訓 5.11's NEXT-TARGET promotion works —
-  // the previous store-local re-implementation only pruned deleted IDs and could
-  // NOT promote the operation's result element. This test fails on that退化版.
+  // 次に選ぶ地物は、消えた id を外すだけでは決まらない。確定の結果から選び直して決める（教訓 5.11）。
   it('promotes the command preference as the next active feature (教訓 5.11 次対象昇格)', () => {
     // Nothing was selected before a merge; the merge creates feature M and the
     // caller prefers M as the next active feature. A prune-only re-resolution
@@ -285,22 +282,10 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
     expect([...s.selection.vertexIds]).toEqual([...s.vertexSelection!.vertexIds]);
   });
 
-  // --- 第10波 #5: anchor-level existence re-validation after a commit ---------
-  //
-  // A multi-anchor feature's TIME-SLICE vertex delete (a below-threshold delete at
-  // ONE anchor) drops the feature ONLY at the current time — the OTHER anchors keep
-  // its feature-history alive, so makeCommand reports it as `survived` (its
-  // history-id is still in `final`). reresolveAfterStructureChange works at the
-  // feature-history level (CommandResult), so it CANNOT prune a feature/vertex that
-  // is absent at the current time but present at another anchor: a ghost
-  // activeFeature / vertex selection survives, the map draws nothing at this time,
-  // and a second Delete no-ops. applyCommandResult must therefore ALSO run the SAME
-  // anchor-level revalidateForTime (the injected existence port + current time) the
-  // time-change path uses — the single existence truth source — so a commit that
-  // leaves the selection pointing at something absent at the current time drops it.
-  // B26（2026-11-03 の所有者の裁定「選択を保つ」と GPT の審査）: 編集のあとに外すのは、地物そのものが
-  // どの年にも無くなったときだけ。その年に存在しないだけなら保つ（素性欄が「存在しません」と言い、
-  // 削除は理由を言って断る）。旧版はここで外していた（第10波 #5 の幽霊の手当て）。
+  // 確定の後の選択の見直し。確定の結果（CommandResult）は地物の単位なので、いまの年にだけ無い頂点は、結果からは
+  // 分からない。だからストアが、いまの年の存在を見て外す。
+  // 地物の選択を外すのは、地物そのものがどの年にも無くなったときだけ（B26。2026-11-03 の所有者の裁定「選択を保つ」）。
+  // その年に存在しないだけなら保つ（素性欄が「存在しません」と言い、削除は理由を言って断る）。
   it('B26: KEEPS an active feature that a commit left absent only at the current time (it exists in another year)', () => {
     const existence = resolverWith(new Set<string>(), new Set<string>(), new Set(['A']));
     const store = makeStore(existence, { activeFeature: f('A') });
@@ -842,18 +827,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     });
   });
 
-  // --- 第11波 Fix C (#4=#5): applyUndoRedoResult anchor-level re-validation -----
-  //
-  // Symmetric with the 第10波 #5 guard on applyCommandResult (see above): a
-  // multi-anchor feature's TIME-SLICE delete (or a ring-edit last-territory delete)
-  // drops the feature ONLY at the current time — its OTHER anchors keep the
-  // feature-history alive, so makeCommand reports it as `survived`. reresolveAfter-
-  // StructureChange works at the feature-history level and CANNOT prune something
-  // absent at the current time but present at another anchor. When such a commit is
-  // UNDONE/REDONE, applyUndoRedoResult must run the SAME anchor-level revalidateForTime
-  // (injected existence port + current time) applyCommandResult does — otherwise a
-  // ghost activeFeature / vertex selection revives and lingers (#5 recurs on the
-  // undo/redo path). Pre-fix applyUndoRedoResult ran reresolve ONLY, so these fail.
+  // 取り消し・やり直しの後も、確定の後と同じ見直しをする（理由は上の B26 の説明）。
   describe('applyUndoRedoResult anchor-level existence re-validation (第11波 Fix C, #4=#5)', () => {
     it('B26: KEEPS an active feature that an undo/redo left absent only at the current time', () => {
       const existence = resolverWith(new Set<string>(), new Set<string>(), new Set(['A']));
@@ -1184,15 +1158,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     );
   });
 
-  // 回帰 (bughunt2 二巡目): the finding alleged that a single-key timeline write
-  // which inverts the range "leaks a half-applied store" — committing the dirty
-  // flags / change-notification while the inverted projectSettings is NOT written.
-  // That is impossible by construction: deriveTimelineState is evaluated and the
-  // patch assigned BEFORE the single set(), so an inverting write throws with NO
-  // mutation at all. This test pins the COMPLETE no-partial-failure contract that
-  // the earlier tests left implicit: projectDirty, lastSettingsChange, the
-  // projectSettings slice AND the derived range/time mirror must ALL be exactly
-  // their pre-call values after the throw — there is no stranded half-commit.
+  // 範囲は set() を呼ぶ前に計算するので、範囲が逆転する書き込みは、何も書かずに例外になる。
   it('updateProjectSetting commits NOTHING on an inverting single-key timeline write (no half-applied store: dirty flag + change notification + settings + derived mirror all untouched) (finding)', () => {
     const store = makeStore();
     // Start from a known-CLEAN baseline so a stray projectDirty=true would be
@@ -2584,15 +2550,6 @@ describe('A5 scenario: 鍵と道具の組み合わせ（引数に意味がある
     }
   });
 
-  // **未修正の穴（この検査を書いて見つけた。司令塔へ報告済み）**。
-  //
-  // A5 の約束は「`activeTool` を書く set() は必ず `toolPatch()` の戻り値を展開する」である。
-  // **`setMode` だけがこの約束の外にいた** ―― `mode` を受け取った値のまま書き、
-  // `activeTool` を `null` にしていた。読むだけ／編集の 2 値ならたまたま式に合う
-  // （View→道具なし、Edit＋道具なし→Edit）が、**追加を渡すと「mode は追加・道具は無し」**
-  // という、A5 が他の全経路で潰したのとまったく同じ形が残った。画面からその値を渡す経路は
-  // 無かったが、**経路が無いことに頼らない**（経路はあとから増える）ので、`setMode` も
-  // 同じ 1 本の関数を通す形に直した。
   it('setMode(追加) も不変条件を保つ ―― 道具の欄を書く場所は 1 本の関数を通す', () => {
     // **経路が無いことに頼らない。** いま `add` を渡す呼び出しは 1 つも無いが、
     // `setMode` だけ導出を通していなかったので「内部は追加・道具は無し」という

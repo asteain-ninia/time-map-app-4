@@ -42,7 +42,6 @@ describe('styleOnAutoColorToggle（G-15）', () => {
     });
   });
 
-  // 増分 8E の手直し（GPT 重 3）: 往復で打ち込んだ手動色・透過を失わない。
   it('保存済みが OFF の地物で、色を打ち → ON → OFF と往復しても、打ち込んだ色と透過が残る', () => {
     const manualFeature = {
       ...feature,

@@ -22,8 +22,6 @@
 //
 // Runs in jsdom over the REAL RingEditToolController (the production component graph).
 
-/// <reference types="@testing-library/jest-dom" />
-
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';

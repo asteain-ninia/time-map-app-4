@@ -4,7 +4,7 @@
 // resolution reuses live-lookup's featuresAt/verticesAt/leafAtPoint, so what is hit
 // matches what is drawn / resolved (二重真実源を作らない, 教訓 5.29).
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import {
   liveHitTestAt,
@@ -20,9 +20,9 @@ import {
   setIndividualHidden,
   setKindVisible,
 } from '../discovery/index';
-import { buildCommittedFeatures, clearCommittedFeaturesCache } from './committed-features';
-import { clearDisplayResolutionCache, resolveDisplayFor } from './display-resolution-cache';
-import { clearFilteredDisplayCache, vertexOwnersUnderFilter } from './filtered-display';
+import { buildCommittedFeatures } from './committed-features';
+import { resolveDisplayFor } from './display-resolution-cache';
+import { vertexOwnersUnderFilter } from './filtered-display';
 import { createLiveGrabbabilityResolver } from '../live-grabbability';
 import { DEFAULT_DISPLAY_CONTROL } from '../state/session';
 import type { GeoMultiPolygon } from '../../domain/geometry/index';
@@ -155,7 +155,7 @@ describe('liveHitTestAt', () => {
     }
   });
 
-  it('selects a stand-alone POINT feature as a body when clicked near it', () => {
+  it('hits the VERTEX of a stand-alone POINT feature when clicked near it', () => {
     const p = pointShape('f-p', 'vp', 3, 3);
     const root = withAdded(project([]), p, 1000);
     const at = { lon: 3, lat: 3 };
@@ -275,7 +275,6 @@ describe('liveHitTestAt', () => {
       root: DomainRoot;
       aggId: Feature['id'];
       childAId: Feature['id'];
-      childBId: Feature['id'];
     } {
       const childA = squareLeaf('f-childA', 'vca', 0, 0); // [0,4]×[0,4]
       const childB = squareLeaf('f-childB', 'vcb', 6, 0); // [6,10]×[0,4]
@@ -297,7 +296,7 @@ describe('liveHitTestAt', () => {
       let root = withAdded(project([]), { feature: agg, vertices: [] }, 1000);
       root = withAdded(root, childAp, 1000);
       root = withAdded(root, childBp, 1000);
-      return { root, aggId, childAId: childAp.feature.id, childBId: childBp.feature.id };
+      return { root, aggId, childAId: childAp.feature.id };
     }
 
     const aggregatedControl = {
@@ -677,15 +676,9 @@ describe('liveHitTestAt', () => {
       if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(big.feature.id);
     });
 
-    // --- bughunt3: drawnAreaAtPoint inline-probe parity (no probes[] allocation) -------
-    //
-    // drawnAreaAtPoint no longer materialises a per-area `probes[]` array; it probes each
-    // ±360° offset INLINE and exits on the first matching (offset, polygon) pair. The
-    // reorganised loop nests offset-OUTER / polygon-INNER (the original was
-    // polygon-outer / probe-inner). Both are the SAME existential over (offset, polygon)
-    // pairs, but the most demanding case to keep green is a MULTI-polygon area whose hit
-    // is in a NON-first polygon at a NON-zero offset: it forces the inner polygon `.some`
-    // past index 0 AND the outer offset `.some` past the canonical turn. An aggregate at
+    // The most demanding case for drawnAreaAtPoint is a MULTI-polygon area whose hit
+    // is in a NON-first polygon at a NON-zero offset: it forces the polygon search
+    // past index 0 AND the offset search past the canonical turn. An aggregate at
     // N=0 over two DISJOINT child squares draws exactly such a multi-polygon集約形状.
     it('grabs the SECOND polygon of a multi-polygon aggregate shown only as a +360° replica', () => {
       // Two disjoint child squares → aggregate集約形状 is a multi-polygon: [0,4]² and
@@ -847,7 +840,7 @@ describe('liveHitTestAt', () => {
     }
 
     // A 3-vertex horizontal line at lat 2: endpoints lon 0 & 4, middle lon 2.
-    function corruptLineRoot(): { root: DomainRoot; lineId: ReturnType<typeof asFeatureId> } {
+    function corruptLineRoot(): DomainRoot {
       const ln = lineShape('f-corrupt', 'vcl', [
         [0, 2],
         [2, 2], // middle vertex — this one we drop
@@ -855,11 +848,11 @@ describe('liveHitTestAt', () => {
       ]);
       const committed = withAdded(project([]), ln, 1000);
       const root = dropVertex(committed, asVertexId('vcl-1'));
-      return { root, lineId: ln.feature.id };
+      return root;
     }
 
     it('does NOT select the line via a surviving ENDPOINT vertex', () => {
-      const { root } = corruptLineRoot();
+      const root = corruptLineRoot();
       // Click right on the surviving (0,2) endpoint. If vertexOwners still claimed it
       // this would be a vertex hit on the (invisible) line — the bug.
       const endpoint = { lon: 0, lat: 2 };
@@ -900,19 +893,16 @@ describe('liveHitTestAt', () => {
   // the SINGLE domain predicate isDrawableLineVertexCount(≥2) with committed-features,
   // so a sub-2-vertex line contributes NEITHER a grabbable vertex NOR a body.
   describe('degenerate 1-vertex line (renderer/hit-test minimum-vertex parity)', () => {
-    /** A root holding one committed line with a SINGLE vertex at (lon,lat). */
-    function soloLineRoot(
-      lon: number,
-      lat: number,
-    ): { root: DomainRoot; lineId: ReturnType<typeof asFeatureId> } {
+    /** A root holding one committed line with a SINGLE vertex at (2,2). */
+    function soloLineRoot(): DomainRoot {
       // lineFeature builds a vertex per point; one point ⇒ a 1-vertex line.
-      const ln = lineShape('f-solo', 'vsolo', [[lon, lat]]);
+      const ln = lineShape('f-solo', 'vsolo', [[2, 2]]);
       expect(ln.feature.kind === 'line' && ln.feature.vertexIds.length).toBe(1);
-      return { root: withAdded(project([]), ln, 1000), lineId: ln.feature.id };
+      return withAdded(project([]), ln, 1000);
     }
 
     it('does NOT select the line via its single (invisible) VERTEX', () => {
-      const { root } = soloLineRoot(2, 2);
+      const root = soloLineRoot();
       // Click right on the lone vertex. With the bug this returned a vertex hit on the
       // undrawn line; the fix makes it empty (nothing drawn is grabbable here).
       const at = { lon: 2, lat: 2 };
@@ -1440,8 +1430,6 @@ describe('verticesInRectangle (FR-80 rubber-band)', () => {
 describe('liveHitTestAt — FR-113 display filter (hidden features are click-through)', () => {
   const time = timePointYear(1000);
 
-  afterEachClearCaches();
-
   it('種別オフ: hiding the POINT over an area makes the click fall through to the AREA body', () => {
     const area = bigSquareLeaf('f-area', 'var', 0, 0, 10); // [0,10]²
     const point = pointShape('f-pt', 'vpt', 5, 5); // drawn on top, inside the area
@@ -1641,7 +1629,6 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
 // 覆われない。地図で押すと、いま描かれているもののうち、押した所にあるものが選ばれる。
 describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押しても選ばれない', () => {
   const time = timePointYear(1000);
-  afterEachClearCaches();
 
   /** 集約地物 agg の下に A [0,4]² と B [6,10]×[0,4]。 */
   function twoLevel(): { root: DomainRoot; agg: FeatureId; a: FeatureId; b: FeatureId } {
@@ -1895,7 +1882,6 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
 
 describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドルは掴めない）', () => {
   const time = timePointYear(1000);
-  afterEachClearCaches();
 
   /** 角の頂点 va-0(0,0) のすぐ内側。掴み半径(8px)の内で、かつ本体の内部。 */
   const nearCorner = { lon: 0.2, lat: 0.2 };
@@ -2009,15 +1995,6 @@ describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドル
     expect(kinds).toEqual(probes.map(() => HIT_KIND.FeatureBody));
   });
 });
-
-/** Clear the shared display / filter memos between cases (fresh roots make this defensive). */
-function afterEachClearCaches(): void {
-  afterEach(() => {
-    clearFilteredDisplayCache();
-    clearDisplayResolutionCache();
-    clearCommittedFeaturesCache();
-  });
-}
 
 describe('B1291: 周回した点・線が画面の端に見えるときも掴める', () => {
   it.each([-1,0,1])('%i 周目の左右両端', turn => {

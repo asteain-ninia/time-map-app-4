@@ -5,7 +5,7 @@
 // カメラと画面の座標（押した位置 = 経度・緯度）だけ。
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { fid } from '../../domain/deletion/fixtures';
@@ -142,8 +142,6 @@ function layout(root: DomainRoot, year = 1500): readonly string[] {
     .map((f) => `${label(String(f.id))}${f.parentId === undefined ? '' : `<${label(String(f.parentId))}`}`)
     .sort();
 }
-
-afterEach(cleanup);
 
 describe('深さ 0: 国の土地を押すと、国が選ばれる', () => {
   it('2 つの国を押して確定すると、国どうしの結合になり、州は結合後の国の下に入る', () => {

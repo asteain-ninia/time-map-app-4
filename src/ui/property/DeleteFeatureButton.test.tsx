@@ -51,9 +51,7 @@ describe('DeleteFeatureButton (FR-85, 受け入れ基準 4)', () => {
   });
 
   it('editable=false では対象があっても無効（教訓 5.13 / K-6, N-03）', () => {
-    // N-03: 値を変更する入力 10 個はすべて disabled なのに、最も取り返しのつかない「地物を削除」
-    // だけが表示専用モードで押せていた。権限の入力が props に無かったのが原因なので、その入力が
-    // 実際に効くことをここで確認する。
+    // 最も取り返しのつかない操作なので、値の入力欄と同じ編集可否が実際に効くことを確かめる。
     renderButton(ACTIVE, false);
     expect(screen.getByLabelText(PROPERTY_STRINGS.deleteAllYearsLabel)).toBeDisabled();
   });
@@ -108,9 +106,8 @@ describe('DeleteFeatureButton (FR-85, 受け入れ基準 4)', () => {
   });
 });
 
-// bughunt review #5: the confirmation is a role=dialog but had no Esc / focus-on-mount /
-// Tab トラップ, unlike the app's other modals. It now shares `useModalKeydown` +
-// focus-on-mount for consistency.
+// 確認は role=dialog なので、ほかのモーダルと同じ `useModalKeydown` で Esc と Tab の循環を扱い、
+// 開いたらフォーカスを中へ移す。
 describe('DeleteFeatureButton 確認ダイアログ — 共有モーダル a11y (review #5)', () => {
   it('ダイアログを開くとダイアログ本体へフォーカスが移る (focus-on-mount)', async () => {
     renderButton(ACTIVE);

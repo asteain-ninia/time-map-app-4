@@ -1,6 +1,4 @@
-// Regression for finding 3: the composition root's SHARED id minter must seed
-// from existing project ids AND never repeat across calls, so Add and Knife
-// (which share it) cannot collide with each other or with loaded data.
+// 追加と分割が共有する id の作り手は、プロジェクトに既にある id とも、前に作った id とも重ならない id を作る。
 
 import { describe, expect, it } from 'vitest';
 
@@ -48,12 +46,9 @@ describe('createSharedIdMint (finding 3: single generator + reservation set)', (
   });
 
   it('does NOT re-scan the whole project on every mint (bughunt2 perf)', () => {
-    // The old code called collectRawIds(getRoot()) on EVERY mint, so
-    // assembling one add proposal with V vertices did V+ full project
-    // traversals → O(V × project_size). The root is immutable until commit, so
-    // a stable root must be scanned exactly ONCE across many mints. We count how
-    // often the project actually gets WALKED by wrapping the histories array in
-    // an access-counting proxy (collectRawIds reads root.histories).
+    // ルートは確定まで変わらないので、id を何度作っても走査は 1 回でよい。毎回走査すると、頂点の数 × プロジェクトの
+    // 大きさの計算になる。`collectRawIds` は root.histories を読むので、読んだ回数を数えるプロキシで histories を
+    // 包み、プロジェクトを走査した回数を数える。
     const project = projectWithOneLeaf();
     let histAccesses = 0;
     const counting: DomainProject = new Proxy(project, {

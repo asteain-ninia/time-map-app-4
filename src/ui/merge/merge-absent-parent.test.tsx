@@ -206,7 +206,7 @@ describe('合体（結合）: その年に存在しない集約地物を結果�
   });
 });
 
-// 審査の指摘（2026-12-13）。所属変更と同じ形（`reparent/absent-destination.test.tsx`）。
+// 所属変更と同じ形（`reparent/absent-destination.test.tsx`）。
 describe('合体（結合）: 連合の下に居る、その年に存在しない国は、連合を指したまま残る', () => {
   const historyOf = (r: DomainProject, id: string) => r.histories.find((h) => h.featureId === fid(id));
 
@@ -236,7 +236,6 @@ describe('合体（結合）: 連合の下に居る、その年に存在しな�
   });
 });
 
-// 審査の指摘（2026-12-13）。前は、結果地物が無期限に続くものとして数えていた。
 describe('合体（結合）: 置き場が後の年に終わる予告は、結果地物が居る間だけで数える', () => {
   /** 国 R（州 C）が `parentEnd` 年に終わり、結ぶ対象 A・B が 2300 年と `bEnd` 年（null は終わり無し）に終わる。 */
   function ending(parentEnd: number, bEnd: number | null): DomainProject {
