@@ -1,6 +1,5 @@
-// 同じ角の頂点の番号を替えた確定（頂点を動かす確定・結合）が残す書き置き。1 つの処理で追加し、確定の年より新しい書き
-// 置きを替えた後の番号へ揃え、同じ年の中で途中だけ現れた番号をまとめる。読む側は `vertex-track-follow.ts` の
-// `vertexTracksAfter`。純粋関数。
+// 同じ角の頂点の番号を替えた確定（頂点の移動・結合）が残す、付け替えの記録。読む側は
+// `vertex-track-follow.ts` の `vertexTracksAfter`。
 
 import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
@@ -14,22 +13,22 @@ import { appendSnapMarks, sameSnapMark, type SnapMark } from '../snap-mark';
 export interface VertexRename {
   readonly from: VertexId;
   readonly to: VertexId;
-  /** 記録の呼び名が `from` へ戻る年（引き継ぎが本当に動く記録で止まる年）。戻らなければ undefined。 */
+  /** 番号が `from` へ戻る年（引き継ぎが、頂点の動く記録で止まる年）。戻らなければ undefined。 */
   readonly until: TimePoint | undefined;
   /** 戻った後でまた `to` になる年。 */
   readonly resumeAt: TimePoint | undefined;
 }
 
 /**
- * 頂点の番号を付け替えた確定の記録を残したルートを返す（`domain/snap-mark.ts`）。付け替えごとに、確定の年に
- * 旧番号から新番号への記録を残す（同じ角の番号の変更なので `trackedBefore: null`）。引き継ぎが実際に動く記録で
- * 止まる年（`until`）には新番号から旧番号へ、再開する年（`resumeAt`）には旧番号から新番号への記録も残す。その
- * 年から先は記録の番号がこのように戻る・進むため、より古い年でこの角へ吸着・追加・結合した面の後追い処理
- * （`vertexTracksAfter`）が同じ番号と座標を参照する。残さないと、より新しい年に動かした角へより古い
- * 年でつないだ面が取り残され、操作の順で記録が変わってしまう。結合で作り直した角も同じで、残さないと、結合の
- * 結果をさらに結合したときに、作り直した角だけがより新しい年の動きから外れて輪郭が崩れる。付け替えが
- * 何千件もある集約地物の移動でも遅くならないよう、まとめて追加する関数（`appendSnapMarks`）を使う。付け
- * 替えのない確定ではルートをそのまま返す。純粋関数。
+ * 頂点の番号を付け替えた記録を残した根を返す（`domain/snap-mark.ts`）。
+ *
+ * 付け替えごとに、確定の年に、元の番号から新しい番号への記録を残す（同じ角なので
+ * `trackedBefore: null`）。引き継ぎが止まる年（`until`）には逆向きの、
+ * 再開する年（`resumeAt`）にはもう一度同じ向きの記録も残す。
+ *
+ * 残さないと、より古い年でこの角へつないだ面が、より新しい年の動きに付いて行けず、
+ * 操作の順で記録が変わる。付け替えが何千件もある集約地物の移動でも遅くならないよう、まとめて足す
+ * （`appendSnapMarks`）。付け替えが無ければ根をそのまま返す。
  */
 export function withVertexRenameMarks(
   root: DomainProject,
@@ -39,16 +38,14 @@ export function withVertexRenameMarks(
   historiesAfter: readonly FeatureHistory[],
 ): DomainProject {
   const marks: SnapMark[] = [];
-  // 確定の年より新しい書き置きが旧番号を指しているなら、新しい番号へ揃える（先読み審査・止める指摘
-  // 1）。より新しい年を先に動かしてからより古い年を動かすと、書き置きが [1000 旧→新1] [3000 旧→新
-  // 2] となって対応が切れ、間の年で新1へつないだ面情報が 3000 年の動きに追従しない。揃えると [3000
-  // 新1→新2] になる。引き継ぎが止まる年（until）から再開する年（resumeAt）までの区間は旧番号へ
-  // 戻っているため、その区間の書き置きは揃えない。再開が無ければ止まる年以降はすべてその区間として
-  // 扱う。付け替え処理は、旧番号→付け替えの表を先に作って書き置きの列を 1 回だけ走査する。付け替え
-  // 1 件ごとに列全体を走査すると、大きな面情報を 2 回目以降に動かす確定が「付け替え件数×書き置き
-  // 件数」で遅くなる。旧番号が重複する形や、付け替え先が別の旧番号と重複する形（新しい番号の
-  // 採番では起きない）では、1 件ずつ順に適用する従来の走査方式に切り替える（先の付け替えで生まれた
-  // 番号へ次の付け替えが適用される順序を保つため）。
+  // 確定の年より新しい記録が元の番号を指していたら、新しい番号へそろえる。より新しい年を先に
+  // 動かすと、記録が [1000 旧→新1]、[3000 旧→新2] となって対応が切れ、間の年でつないだ面が 3000
+  // 年の動きに付いて行かない。そろえると [3000 新1→新2] になる。
+  //
+  // 引き継ぎが止まる年から再開する年までは、番号が元に戻っているので、そろえない。
+  //
+  // 付け替えの表を先に作り、記録の列を 1 回だけ走査する。1 件ごとに走査すると、件数の掛け算で
+  // 遅くなる。元の番号が重複するか、付け替え先が別の元の番号と同じときだけは、1 件ずつ順に当てる。
   const renameByOldId = new Map<VertexId, VertexRename>();
   let sequential = false;
   for (const rename of renames) {
@@ -68,7 +65,7 @@ export function withVertexRenameMarks(
       }
     }
   }
-  // 止まる年から再開する年までの区間（呼び名が旧番号へ戻っている区間）では揃えない。
+  // 止まる年から再開する年までは、番号が元に戻っている。
   const inRevertedSpan = (rename: VertexRename, at: TimePoint): boolean =>
     rename.until !== undefined &&
     compareTime(at, rename.until, calendar) >= 0 &&
@@ -92,8 +89,7 @@ export function withVertexRenameMarks(
       const rename = renameByOldId.get(id);
       return rename === undefined || inRevertedSpan(rename, at) ? id : rename.to;
     };
-    // 結合が 2 つの番号を 1 つにすると、揃えた後の書き置きが、ほかの揃えた書き置きや、揃える前から同じ番号を
-    // 指していた書き置き（結合が片方の番号を使い回したとき）と重複することがある。重複した場合は 1 つだけ残す。
+    // 結合が 2 つの番号を 1 つにすると、そろえた後の記録が重複することがある。1 つだけ残す。
     const laterByFrom = new Map<VertexId, SnapMark[]>();
     existing = existing.flatMap((mark) => {
       if (compareTime(mark.at, anchorTime, calendar) <= 0) return [mark];
@@ -111,19 +107,19 @@ export function withVertexRenameMarks(
 }
 
 /**
- * 同じ年の番号変更 a→b→c で、b をどの錨の地物も参照していなければ a→c にまとめる（先読み審査・止める指摘5）。
- * まとめないと、同じ年に何度も動かすたびに書き置きが頂点数ぶん増え続け、保存ファイルが膨らむ。b を指すほかの書き
- * 置き（止まる年・再開する年の分を含む）は、その年以降の分を a へ揃える。a と c が同じなら両方とも削除する。b へ
- * 替わる番号が同じ年に 2 つ以上ある（結合で同じ点の 2 つの角を 1 つにした）ときは、連鎖の起点が 1 つに
- * 決まらないためまとめない。まとめられる連鎖が無くなれば、渡された配列をそのまま返す。純粋関数。
+ * 同じ年の番号の変更 a→b→c で、b をどの地物も引いていなければ、a→c にまとめる。まとめないと、
+ * 同じ年に動かすたびに記録が頂点の数だけ増え、ファイルが大きくなる。
+ *
+ * b を指すほかの記録は、その年より後の分を a へそろえる。a と c が同じなら両方とも消す。
+ * b へ替わる番号が同じ年に 2 つ以上あれば、始まりが 1 つに決まらないので、まとめない。
+ * まとめるものが無ければ、渡された配列をそのまま返す。
  */
 function foldSameYearRenameChains(
   marks: readonly SnapMark[],
   historiesAfter: readonly FeatureHistory[],
   calendar: Calendar,
 ): readonly SnapMark[] {
-  // 同じ確定の何千件もが同じ年を参照する。年の文字列を頂点ごと・辿るたびに
-  // 作らず、年ごとの索引に番号だけを入れる。年の同一性は従来のJSON表現のまま。
+  // 何千件もが同じ年を指すので、年の文字列を頂点ごとに作らず、年ごとの索引に番号だけを入れる。
   type YearMarks = { readonly from: Map<VertexId, SnapMark>; readonly to: Map<VertexId, SnapMark>; readonly joined: Set<VertexId> };
   const byYear = new Map<string, YearMarks>();
   const byPoint = new Map<TimePoint, YearMarks>();

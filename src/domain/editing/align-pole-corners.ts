@@ -1,15 +1,15 @@
-// 面の輪が極に触れる角を、記録の上でそろえる 1 本（技術方針 §6.27）。
+// 面の輪が極に触れる角を、記録の上でそろえる（技術方針 §6.27）。
 //
-// 極まで届く国境線は、最後の点の経線に沿ってまっすぐ極へ向かう。記録では、極の点を両隣の頂点の真上（真下）に置く。並びの
-// 決まりは `world-ring/pole-corner.ts` の `alignedOrder` が持ち、ここは頂点の番号と歴史の錨だけを扱う。
-//   - 見るのは、確定で書き換わった歴史の錨の、頂点の並びか座標が変わった輪だけ。ほかの記録は同じ参照のまま返す。
-//   - 極の点は、頂点の体の座標を動かさずに、別の番号へ引き替える。1 つの極の点は 3 つ以上の面情報が引いていて、面情報ごとに
-//     行き先の経度が違うことがある。体を動かすと、残りの面情報と座標が食い違う。
-//   - 同じ場所の極の点は、同じ番号にする。もう記録にある番号を先に使い、無ければ 1 つだけ採番する。隣り合う面情報の境が、
-//     極でも共有頂点のままになる。
-//   - 極の点を経度の向きへ動かしても、国境は変わらない。動かしたためにそろわなくなった点は、前の頂点へ戻す。
+// 極まで届く国境線は、最後の点の経線に沿ってまっすぐ極へ向かう。記録では、極の点を両隣の頂点と同じ
+// 経度に置く。並びの決まりは `world-ring/pole-corner.ts` の `alignedOrder` が持ち、ここは頂点の
+// 番号と歴史の錨だけを扱う。
 //
-// 純粋（I/O・時計・乱数なし）。
+// - 見るのは、確定で書き換わった歴史の錨の、並びか座標が変わった輪だけ。
+// - 極の点は座標を動かさず、別の番号へ替える。1 つの極の点は 3 つ以上の面が引いていて、
+//   面ごとに行き先の経度が違うことがあるので、動かすと残りの面と食い違う。
+// - 同じ場所の極の点は同じ番号にする。隣り合う面の境が、極でも共有頂点のままになる。
+// - 極の点を経度の向きへ動かしても国境は変わらないので、動かしてそろわなくなった点は、
+//   前の頂点へ戻す。
 
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
@@ -36,7 +36,6 @@ interface PoleRing {
   readonly feature: LeafFeature;
   readonly ring: Ring;
   readonly points: readonly WorldCoordinate[];
-  /** `alignedOrder` の答え。 */
   readonly order: ReturnType<typeof alignedOrder>;
 }
 
@@ -52,8 +51,8 @@ const leafIn = (snapshot: AnchorSnapshot | undefined, id: FeatureId): LeafFeatur
 };
 
 /**
- * 編集の前の同じ地物のどれかの歴史の錨に、番号の並びも座標も同じ輪があるか。年は比べない。存続期間を伸ばす編集は、同じ形を
- * 編集の前に存在しなかった年へ写す。
+ * 編集の前の同じ地物のどれかの錨に、並びも座標も同じ輪があるか。存続期間を伸ばす編集は同じ
+ * 形をほかの年へ写すので、年は比べない。
  */
 function untouched({ changed, feature, ring }: Pick<PoleRing, 'changed' | 'feature' | 'ring'>): boolean {
   const { vertices } = changed.entry.anchor.snapshot;
@@ -68,7 +67,7 @@ function untouched({ changed, feature, ring }: Pick<PoleRing, 'changed' | 'featu
     leafIn(snapshot, feature.id)?.shape.rings.some((old) => sameBodies(old, snapshot))) ?? false;
 }
 
-/** 確定で変わった、極に触れる普通の輪のうち、そろっていないもの。世界を一周する輪は極に触れないので見ない。 */
+/** 確定で変わった、極に触れる普通の輪のうち、そろっていないもの。世界を一周する輪は極に触れない。 */
 function unalignedRings(before: DomainProject, after: DomainProject): PoleRing[] {
   const out: PoleRing[] = [];
   for (const changed of changedAnchorEntries(before, after)) {
@@ -107,8 +106,8 @@ function withSnapshots(project: DomainProject, replaced: ReadonlyMap<AnchorEntry
 }
 
 /**
- * そろっていない輪が、編集の前に、頂点 `i` の代わりに参照していた頂点。頂点の数か並びが変わった輪では、同じ番号の
- * 頂点だけを見る。
+ * 編集の前に、頂点 `i` の代わりに参照していた頂点。頂点の数か並びが変わった輪では、
+ * 同じ番号の頂点だけを見る。
  */
 function priorVertices({ changed, feature, ring }: PoleRing, calendar: Calendar): readonly (Vertex | undefined)[] {
   const prior = snapshotAt(changed.priorHistory, changed.entry.start, calendar);
@@ -162,22 +161,19 @@ function withPolePointsPutBack(
 /** そろえた輪の頂点 1 つ。もとの番号か、置く場所（{@link Slot}）の名前。 */
 type PlannedVertex = VertexId | { readonly slot: string };
 
-/** 極の点を置く場所 1 つ。同じ輪が同じ場所を 2 度通る（幅 360 度の両端）ときは、何度目かで分ける。 */
+/** 極の点を置く場所。同じ輪が同じ場所を 2 度通るとき（幅 360 度の両端）は、何度目かで分ける。 */
 interface Slot {
   readonly coordinate: WorldCoordinate;
-  /** この場所を使う記録の、いちばん早い始まりと、いちばん遅い終わり（null はずっと先まで）。 */
+  /** この場所を使う記録の、最も古い始まりと、最も新しい終わり（null は終わりなし）。 */
   start: TimePoint;
   end: TimePoint | null;
   /** 編集の前の同じ輪が、この場所で引いていた番号。 */
   readonly prior: VertexId[];
-  /** この場所を使う輪が、別の点としてもう引いている番号。 */
+  /** この場所を使う輪が、別の点としてすでに引いている番号。 */
   readonly taken: Set<VertexId>;
 }
 
-/**
- * 場所ごとの頂点の番号を決める。時間が重なるどの記録でも同じ場所に同じ番号があるならその番号を使い、無ければ新規に
- * 採番する。
- */
+/** 場所ごとの番号を決める。時間が重なる記録の同じ場所に番号があればそれを使い、無ければ採番する。 */
 function vertexIdsOf(
   slots: ReadonlyMap<string, Slot>,
   before: DomainProject,
@@ -228,9 +224,9 @@ function vertexIdsOf(
 }
 
 /**
- * `before` から `after` で書き換わった記録の、極に触れる角をそろえる。そろえる輪が無ければ `after` をそのまま返す。
- * 読めない輪（{@link alignedOrder} が undefined）は触らない。その輪は {@link unalignedPoleRings} で数える。
- * 読み込みでは、記録の無い `before` を渡して全部の記録をそろえる。
+ * `before` から `after` で書き換わった記録の、極に触れる角をそろえる。そろえるものが無ければ
+ * `after` をそのまま返す。読めない輪は触らず、{@link unalignedPoleRings} で数える。
+ * 読み込みでは、記録の無い `before` を渡して全部をそろえる。
  */
 export function alignPoleCorners(before: DomainProject, after: DomainProject, calendar: Calendar): DomainProject {
   const first = unalignedRings(before, after);
@@ -295,10 +291,7 @@ export function alignPoleCorners(before: DomainProject, after: DomainProject, ca
   return withSnapshots(base, replaced);
 }
 
-/**
- * `before` から `after` で書き換わった記録に残っている、そろっていない輪を持つ面情報と、その年と、読めない
- * 理由。
- */
+/** 書き換わった記録に残っている、そろっていない輪を持つ面と、その年と、読めない理由。 */
 export function unalignedPoleRings(
   before: DomainProject,
   after: DomainProject,
@@ -310,9 +303,9 @@ export function unalignedPoleRings(
 }
 
 /**
- * 頂点を動かしている途中の形 `feature`（座標は `vertices`）を、確定と同じ決まりでそろえる。`before` は動かす前の座標。
- * 極に触れない輪と、もうそろっている輪だけなら、渡されたものをそのまま返す。読めない輪は触らない。新しく置く極の点は、
- * 使われなくなった極の頂点の番号を先に使い、足りない分だけ、描画の中だけで使う番号にする。
+ * 頂点を動かしている途中の形を、確定と同じ決まりでそろえる。`before` は動かす前の座標。
+ * 新しく置く極の点は、使われなくなった極の頂点の番号を先に使い、足りない分だけ、描画の中だけの
+ * 番号にする。
  */
 export function alignedPreview(
   feature: Feature,

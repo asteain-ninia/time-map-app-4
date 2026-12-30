@@ -1,11 +1,10 @@
-// 錨編集（歴史の錨 1 つの項目を、1 つ古い錨か 1 つ新しい錨から写す）の、項目の一覧と見比べ。
+// 「錨編集」の項目の一覧と見比べ。歴史の錨 1 つの項目を、1 つ古い錨か 1 つ新しい錨から写す。
 //
-// 歴史の錨はいつもその年の地物の全部を持つ（所有者の裁定 2026-12-26）。改名しただけの錨も形を固定するので、その錨の
-// 形だけを隣の錨と同じに戻す、といった直し方を、項目ごとの写しで行う。写すのは 1 回きりで、写した後はふつうの錨になる
-// （後から写し元を変えても付いて行かない）。
+// 錨はいつもその年の地物の全部を持つので、改名しただけの錨も形を固定する。その形だけを隣の錨と
+// 同じに戻す、といった直し方に使う。写すのは 1 回きりで、後から写し元を変えても付いて行かない。
 //
-// 項目の一覧は、地物の型の欄の全部を {@link FIELD_ROLE} で分類して決める。欄を足すと型検査がここで止まるので、錨編集の表から
-// 漏れない。純粋。
+// 項目は、地物の型の全部の欄を {@link FIELD_ROLE} で分類して決める。欄を足すと型検査が止まるので、
+// 漏れない。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { singleArea, soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
@@ -21,7 +20,7 @@ import type { AnchorId, FeatureId, VertexId } from '../ids';
 import { sameRecordedShape } from '../shape-record';
 import { getVertex, type VertexStore } from '../vertex';
 
-/** 写せる項目。値は表の行の鍵で、並びは {@link ANCHOR_EDIT_ITEMS}。 */
+/** 写せる項目。並びは {@link ANCHOR_EDIT_ITEMS}。 */
 export const ANCHOR_EDIT_ITEM = {
   Name: 'name',
   KindLabel: 'kindLabel',
@@ -64,7 +63,7 @@ export const NOT_COPIED = {
 type FieldRole = AnchorEditItem | (typeof NOT_COPIED)[keyof typeof NOT_COPIED];
 type KeysOfUnion<T> = T extends unknown ? keyof T : never;
 
-/** 地物の全部の欄の役割。`attributes` は中の欄ごとに分ける（{@link ATTRIBUTE_ROLE}）。 */
+/** 地物の全部の欄の役割。`attributes` は {@link ATTRIBUTE_ROLE} で分ける。 */
 export const FIELD_ROLE: Readonly<Record<Exclude<KeysOfUnion<Feature>, 'attributes'>, FieldRole>> = {
   id: NOT_COPIED.Identity,
   kind: NOT_COPIED.Identity,
@@ -73,13 +72,13 @@ export const FIELD_ROLE: Readonly<Record<Exclude<KeysOfUnion<Feature>, 'attribut
   pointSize: ANCHOR_EDIT_ITEM.PointSize,
   kindLabel: ANCHOR_EDIT_ITEM.KindLabel,
   parentId: ANCHOR_EDIT_ITEM.Parent,
-  // 上位領域と一緒に写る。比較するのは上位領域だけなので、この印だけが違う錨どうしは「同じ」と判定される（画面の
-  // 表示も同じ）。
+  // 上位領域と一緒に写す。比べるのは上位領域だけなので、この値だけが違う錨どうしは「同じ」になる。
   topLevelByUser: ANCHOR_EDIT_ITEM.Parent,
   detailDocument: ANCHOR_EDIT_ITEM.DetailDocument,
   referenceName: ANCHOR_EDIT_ITEM.ReferenceName,
   directDomain: NOT_COPIED.Derived,
-  // 直轄領の名前・色を写したときの印は、写した値と上位領域の値から決め直す（`promotion/direct-domain-follow.ts`）。
+  // 直轄領の名前と色を写したときは、写した値と上位領域の値から決め直す
+  // （`promotion/direct-domain-follow.ts`）。
   directDomainNamedByUser: NOT_COPIED.Derived,
   directDomainColorByUser: NOT_COPIED.Derived,
   vertexId: ANCHOR_EDIT_ITEM.Shape,
@@ -125,7 +124,7 @@ export interface AnchorEditTable {
   readonly rows: readonly AnchorEditRow[];
 }
 
-/** 地物がその項目を持つ種類か。集約地物は形を、点情報・線情報は上位領域を持たない。直轄領の上位領域は直轄領である間は変えられない。 */
+/** 地物がその項目を持つ種類か。直轄領の上位領域は、直轄領である間は変えられない。 */
 function holds(feature: Feature, item: AnchorEditItem): boolean {
   if (item === ANCHOR_EDIT_ITEM.Shape) return feature.kind !== FEATURE_KIND.Aggregate;
   if (item === ANCHOR_EDIT_ITEM.Parent) return isAreaFeature(feature) && !isDirectDomainLeaf(feature);
@@ -199,14 +198,13 @@ function recordOf(
       return { entry: { ...entry, anchor: createAnchor(entry.anchor.id, snapshot) }, feature: leaf };
     }
   }
-  // B530: 上位領域が終わった後の年には、直轄領の印と所属を外した状態を表示する。錨編集でも、各錨の
-  // 始まりの年で同じ状態を参照する。記録そのものはまだ書き換えない。
+  // 上位領域が終わった後の年では、直轄領の印と所属を外した状態で見せる。記録は書き換えない。
   const released = isDirectDomainLeaf(feature) && feature.parentId !== undefined &&
     isDissolvedAt(reading.histories, entry.start, reading.calendar)(feature.parentId);
   return { entry, feature: released ? withVanishedParentDetached(feature) : feature };
 }
 
-/** 地物 `featureId` の系列の、錨 `anchorId` と両隣の錨を見比べる。錨がもう無ければ undefined。 */
+/** 錨 `anchorId` と両隣の錨を見比べる。錨が無ければ undefined。 */
 export function anchorEditTable(
   series: AnchorSeries,
   featureId: FeatureId,

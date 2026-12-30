@@ -1,10 +1,8 @@
 // 辺がどちら回りに何度進むかと、足した頂点の両側に残った半周以上の辺の割り方。
 //
-// 輪は隣り合う頂点を短いほうでつなぐので、普通は両端だけで辺が決まる。世界を一周する輪（技術方針 §6.27）は 1 点と
-// 2 点のときに半周以上の辺を持ち、2 点の輪では同じ 2 点を結ぶ辺が 2 本ある。どちらの辺かは、輪の並びの番号ではなく
-// 東へ進むか西へ進むかで言う。同じ 2 点を逆の並びで持つ隣の輪でも、同じ辺を指せるためである。
-//
-// 純粋。
+// 輪は隣り合う頂点を短いほうでつなぐので、普通は両端だけで辺が決まる。世界を一周する輪は、1〜2
+// 点のときに半周以上の辺を持ち、2 点の輪では同じ 2 点を結ぶ辺が 2 本ある（技術方針 §6.27）。
+// どちらの辺かは、東へ進むか西へ進むかで言う。逆の並びで持つ隣の輪でも、同じ辺を指せる。
 
 import type { WorldCoordinate } from '../coordinate';
 import { longEdgeSplitPoints } from '../geo/long-edge';
@@ -38,8 +36,8 @@ function coordinatesOf(ids: readonly VertexId[], store: VertexStore): WorldCoord
 }
 
 /**
- * 輪の辺ごとの経度の変化量（目盛りの整数。東方向が正）。解釈できない一周の輪、または取得できない頂点を含む
- * 輪の場合は undefined を返す。
+ * 輪の辺ごとの経度の変化（目盛りの整数。東が正）。読めない一周の輪か、頂点が見つからない輪は
+ * undefined。
  */
 export function ringEdgeSteps(
   ids: readonly VertexId[],
@@ -53,8 +51,8 @@ export function ringEdgeSteps(
 export const wayOfStep = (step: number): EdgeWay => ({ eastward: step > 0, long: Math.abs(step) >= HALF_TURN_CELLS });
 
 /**
- * 輪 `ring` の `index` 番目の辺（i → i+1）の進み方を返す。両端だけで決まる辺（通常の輪と 3 点以上の一周の輪）および
- * 解釈できない輪の場合は undefined を返す。undefined の辺は、両端を短いほうでつなぐ。
+ * `index` 番目の辺（i → i+1）の進み方。両端だけで決まる辺（普通の輪と 3 点以上の一周の輪）と、
+ * 読めない輪は undefined。
  */
 export function wayOfShortRingEdge(ring: Ring, index: number, store: VertexStore): EdgeWay | undefined {
   if (ring.circlingSide === undefined || ring.vertexIds.length > 2) return undefined;
@@ -92,9 +90,8 @@ interface AddedVertex {
 }
 
 /**
- * 追加した頂点は、元の辺の中点から近い側（東西 180 度以内）にあるとみなして、元の辺の進み方を 2 つに分ける。
- * 画面で辺の中点から引く量は半周未満なので、操作したとおりの進み方になる。ちょうど 180 度離れている場合は
- * 西にあるとみなす。
+ * 足した頂点は、元の辺の中点から東西 180 度以内にあるとみなして、元の辺を 2 つに分ける。
+ * 画面で中点から引く量は半周未満なので、操作したとおりになる。ちょうど 180 度なら西とみなす。
  */
 function readAddedVertex(
   ids: readonly VertexId[],
@@ -162,9 +159,9 @@ export function addToShortRing(
 }
 
 /**
- * 並びの `index` 番目に頂点を追加した後に残る、半周以上の辺の分割方法を返す。分割点は必要最小限の数で辺上に
- * 等間隔で置く（`longEdgeSplitPoints`）ため、土地の形は変わらない。2 点の一周の輪は半周以上の辺を持てるため
- * 分割しない。通常の輪では、追加した頂点の両側の辺のみを確認する。
+ * `index` 番目に頂点を足した後に残る、半周以上の辺の割り方。割る点は、最小の数を等間隔で置く
+ * （`longEdgeSplitPoints`）ので、形は変わらない。2 点の一周の輪は半周以上の辺を持てるので
+ * 割らない。普通の輪では、足した頂点の両側の辺だけを見る。
  */
 export function splitsAroundAdded(
   ids: readonly VertexId[],
@@ -186,8 +183,8 @@ export function splitsAroundAdded(
 }
 
 /**
- * 頂点を追加した辺の、追加後の並びにおける番号。追加した頂点の両隣が、その辺の両端であること。該当が
- * 無ければ -1 を返す。
+ * 頂点を足した辺の、足した後の並びでの番号。足した頂点の両隣が、その辺の両端であること。無ければ
+ * -1。
  */
 export function addedIndexIn(
   ids: readonly VertexId[],
@@ -203,10 +200,10 @@ export function addedIndexIn(
 }
 
 /**
- * 地物の輪のうち、辺 `edge` に頂点 `added` を追加した後に残る半周以上の辺を分割する
- * （{@link splitsAroundAdded}）。通常の輪は `ordinaryToo` が真のときだけ分割する（一周の輪と共有する辺に
- * 追加したとき。通常の輪だけの操作では長い辺を拒否する）。`idOf` は分割点の番号を決める。分割する辺が無ければ、
- * 元の地物と空の頂点一覧を返す。
+ * 辺 `edge` に頂点 `added` を足した後に残る半周以上の辺を割る（{@link splitsAroundAdded}）。
+ * 普通の輪は `ordinaryToo` が真のときだけ割る（一周の輪と共有する辺に足したとき。
+ * 普通の輪だけなら、長い辺は断る）。`idOf` は割る点の番号を決める。割る辺が無ければ、
+ * 元の地物と空の一覧を返す。
  */
 export function splitLongEdgesAroundAdded(
   feature: Feature,

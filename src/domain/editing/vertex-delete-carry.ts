@@ -1,70 +1,65 @@
-// 形が残る頂点の削除を、同じ地物のより新しい年の歴史の錨へ引き継ぐ（B654。所有者の決定 2026-12-25。技術方針 §6.22）。
+// 形が残る頂点の削除を、同じ地物のより新しい錨へ引き継ぐ（技術方針 §6.22）。
 //
-// 歴史の錨はその年の全体の写しなので、T より新しい年の錨は、T で削除したはずの頂点の写しを持っている。削除が T の錨しか
-// 書き換えないと、次の錨の年から頂点が戻る（1300 年に改名した後、1100 年で角を削除すると、1300 年から角が戻る）。
-// 頂点の移動（`vertex-carry-forward.ts`）と辺への頂点の追加（`shared-edge-insert.ts`）はより新しい年の錨へ届くので、
-// 削除だけが操作の順で地図を変えていた。
+// 歴史の錨はその年の全部を持つので、T で削除しても、より新しい錨には頂点が残っている。
+// 引き継がないと、次の錨の年から頂点が戻る（1300 年に改名した後、1100 年で角を削除すると、1300
+// 年から角が戻る）。
 //
-// 決まり（頂点の移動と同じで、止まる所は頂点ごとに決まる）:
-//   - 見るのは、削除した地物の自分の歴史と、その地物の直轄領の歴史の、T より新しい年の錨だけ。直轄領は、下位領域を描いた年に
-//     国の土地の残りを写した記録で、国の同じ頂点を持つ（B683）。年の順に 1 本の記録として見る。ほかの地物の記録は変えない（隣が同じ頂点を
-//     引いていても、T の削除と同じに、選んだ地物からだけ外す。境の途中の一直線上の共有頂点だけは
-//     `shared-vertex-delete.ts` が隣からも外す）。
-//     T に直轄領だけの国を直したときは、形の記録を持つ直轄領の歴史に、国が 1 枚の面へ戻る年からの国の錨を合わせて見る。
-//   - その錨の地物が頂点を引いていなければ、飛ばして次の錨へ進む（動いたわけではない）。
-//   - 下位領域は書き換えないので、直轄領からは、外しても国の中に誰の土地でもない所や重なる所ができないときだけ外す。次の
-//     どれかなら外さない（見るのは、その錨の効く年の全部の、同じ国の下にあるすべての階層の面情報）。
-//       a. 下位領域が、外す頂点（なくなった輪なら、その輪の頂点のどれか）と同じ点に頂点を持つ。番号は違ってもよい。
-//       b. 外して増減する土地（頂点とその両隣の三角形か、なくなった輪の中）に、下位領域の土地が重なる。頂点を外した後の辺の途中に、
-//          下位領域の頂点が乗るときも同じ。
-//       c. 頂点の隣が、下位領域が国の辺の途中に触れる点である（国の角を外したときと、増減する土地が違う）。
-//          見分け方は {@link isTouchPointOn}。
-//       d. 直轄領の輪が新しく自分と交わる。または、残っている穴が外周の外へ出る・飛び地どうしが重なるなど、輪の入れ子が新しく崩れる。
-//   - 次の錨では、その頂点を外さず、そこから先の錨も見ない（その頂点はその錨から先に残る）。直轄領が 2・3 と、上の
-//     a〜d で止まるときは、直轄領だけが止まり、国自身の錨へは引き継ぐ。国が 1 枚の面に戻った年より先の直轄領は、その面の形から
-//     作った記録なので、また引き継ぐ。
-//       1. 頂点を T の直前の座標と別の点に持つ錨（利用者がその年に動かした記録。原則 4）。ほかの頂点だけが動いた錨・
-//          名前だけが違う錨には反映する。
-//       2. 外すと地物が成り立たなくなる錨（線が 2 点未満・外周が 3 点未満）と、T では消えなかった輪が消える錨。
-//          T に無かった地物や輪の消滅を、より新しい年に起こすことは、この引き継ぎではしない。
-//       3. 外すと、その錨の効く年のどこかで新しい T 字（ほかの面情報の頂点が、頂点の無い辺の途中に乗る形）ができる錨。
-//          その年から隣がその点を角に持つ・その点に別の頂点を持つ、など。境は共有頂点でつながったままにする。
-//   - 外し方は T と同じ 1 本（`edit-ops.ts` の `deleteVertex`）で、T で外した輪と同じ id の輪から外す。
-//   - その id の輪がその頂点を引いていない錨では、その頂点を引く、種類（領土・穴）が同じで、T で外した輪と囲む所が重なる
-//     輪から外す（B684）。1 つの輪が 2 つに分かれると、元の id は片方の輪だけが持つので（`promotion/ring-identity.ts`）、
-//     分かれた年と分かれていない年の間では、同じ土地の輪でも id が違うことがある。角を共有するだけで別の土地を囲む輪と、
-//     T の削除の後もその頂点を引いている輪（同じ id）からは外さない。
-//   - id の違う領土の輪が、利用者がその年に新しく描いた飛び地なら、頂点を外さず、そこから先の錨も見ない（原則 4。
-//     {@link drawnByUser}）。次のどれかなら、元の土地が分かれた片と読んで外す。どれでもなければ、描いた飛び地と読む。
-//       1. 元の土地から引き継いだ頂点が 2 つ以上ある。数えるのは、T までにこの地物が引いた頂点と、T より新しい年に T の輪と
-//          同じ id の輪が引いた頂点。
-//       2. 元の土地の中に収まり、引き継いでいない角が全部、元の輪の辺の途中に乗るか、ほかの面情報も引く頂点である。
-//          重なりの解決・分割・穴あけは土地を削るだけなので、アプリが作る角は、削る線と元の輪の交点か、削る線の角になる。
-//       3. T より新しい年に広げた土地から、ほかの面情報に渡した所だけを除いた残りである（{@link leftByCession}。B997）。
-//          この地物の 1 つ古い年の記録の土地から、この錨の年のほかの面情報の土地を引いた残りを、この錨がどこも手放して
-//          おらず、残りの片の 1 つがこの輪とちょうど同じ所を囲み、その片が、1 つ古い年の記録でこの頂点を外した輪から
-//          切り離されているとき。形が同じだけでは、より古い年に描いた飛び地の写しも残りの片に当たる。アプリが角を隣の
-//          頂点に替えると、描いた飛び地がこの頂点を途中の年から引く。
-//       4. より古い年の錨で、3 の決まり（1 つ古い年の記録が T の錨なら、T の直前の土地で見る）に当たる片から
-//          この頂点を外してあり、その片と同じ id の輪である。ほかの頂点だけが動いた錨と同じに外す。1・2 だけに当たる輪は、
-//          描いた飛び地と読み違えていることがあるので、同じ id でも外し続けない。
-//     国の記録と直轄領の記録は、合わせて 1 つの地物の記録と読む（引き継いだ頂点は両方から集め、「ほかの面情報」にはどちらも
-//     数えない）。直轄領に描いた飛び地で止まるときは、頂点を動かした錨と同じに、国自身の錨にも引き継がない。
-//     3・4 で外した材料は、その錨から先では、外すと輪が壊れるか、ほかの面情報との新しい重なりができる錨で止める
-//     （{@link breaksRings}・{@link growsOverOthers}）。確定の手続きに断らせると、角を残せば通る削除が通らなくなる。
-//     記録には、輪をだれが作ったかの欄が無い。元の頂点を 2 つ使って描いた飛び地は、1 と見分けられないので外す。
-//   - **T で穴・飛び地がなくなったら、頂点ごとではなく、同じ輪（輪の id）を丸ごと外すか、1 点も変えずに残す**（B670。
-//     所有者の決定 2026-12-26）。頂点の番号と座標（世界を一周する輪は内側の極も）が T の直前の輪と全部同じ（写しのまま）なら外す。違う（利用者がその年に
-//     頂点を追加・削除・移動して描き直した形）なら、その形のまま残して止まる。頂点ごとに外すと、残りの頂点で、利用者が
-//     描いていない形ができる。一緒に消える中の飛び地も同じに比べる。輪の無い錨は飛ばし、2 に当たる錨（その輪しか残って
-//     いない・T に無かった飛び地が中にある）でも、輪を元のまま残して止まる。輪の id が違っても、写しのままの輪があれば
-//     それを外す（2 つに分かれた輪を年ごとに組み直すと、片の id は年ごとに違う）。写しのままの輪も同じ id の輪も無く、上の
-//     決まりで同じ土地を囲むと読む輪があれば、描き直した形として止まる。
+// 対象は、削除した地物の歴史と、その直轄領の歴史の、T より新しい錨だけ。年の順に 1 本の記録として
+// 見る。直轄領は国の土地の残りを写した記録なので、国と同じ頂点を持つ。ほかの地物の記録は変えない
+// （一直線上の共有頂点は、`shared-vertex-delete.ts` が隣からも消す）。T に直轄領だけの国を
+// 直したときは、国が 1 枚の面へ戻る年からの国の錨も見る。頂点を引いていない錨は飛ばす。
 //
-// 形の変わった錨に新しい重なり・自己交差・穴のはみ出しができるかは、ここでは見ない。確定の手続きが、参照の変わった錨を
-// 編集の前と比べて見る（頂点の移動を引き継いだ錨と同じ扱い: 重なりは重なりの解決で止まり、輪の傷は確定しない）。
+// 直轄領から外さないのは、次のどれかのとき。外すと、国の中に、誰の土地でもない所か重なる
+// 所ができる。下位領域は、その錨が効く年の、同じ国の下の全部の階層を見る。
+//   a. 下位領域が、外す頂点（輪ごとなら、その輪のどれかの頂点）と同じ点に頂点を持つ。
+// 番号は違ってもよい。
+//   b. 外して増減する土地に、下位領域が重なるか、外した後の辺の途中に、下位領域の頂点が乗る。
+//   c. 頂点の隣が、下位領域が国の辺の途中に触れる点（{@link isTouchPointOn}）。
+// 国の角を外したときと、増減する土地が違う。
+//   d. 直轄領の輪が新しく自分と交わるか、輪の入れ子が崩れる。
 //
-// 純粋。変わらない錨・系列は同じ参照のまま返す。
+// 次の錨では外さず、そこから先も見ない。直轄領が 2・3 と a〜d で止まるときは、直轄領だけが止まり、
+// 国自身の錨へは引き継ぐ。国が 1 枚の面に戻った後の直轄領は、その面から作った記録なので、
+// また引き継ぐ。
+//   1. 頂点を、T の直前と別の点に持つ錨（利用者がその年に動かした）。ほかの頂点だけが動いた錨には
+//      当てる。
+//   2. 外すと地物が成り立たない錨と、T では消えなかった輪が消える錨。
+//   3. 外すと、その錨の効く年に、新しく辺の途中に乗る頂点（T 字）ができる錨。
+//
+// 外すのは、T で外した輪と同じ番号の輪から。その輪が頂点を引いていなければ、頂点を引く、
+// 種類が同じで囲む所が重なる輪から外す。1 つの輪が分かれると、元の番号は片方だけが持つ
+// （`promotion/ring-identity.ts`）ので、同じ土地でも番号が違うことがある。
+//
+// 番号の違う領土の輪が、利用者がその年に新しく描いた飛び地なら、外さずに止まる。次のどれかなら、
+// 元の土地が分かれた片とみなして外し、どれでもなければ描いた飛び地とみなす。
+//   1. 元の土地から引き継いだ頂点が 2 つ以上ある。数えるのは、T までにこの地物が引いた頂点と、
+//      T より新しい年に T の輪と同じ番号の輪が引いた頂点。
+//   2. 元の土地の中に収まり、引き継いでいない角が全部、元の輪の辺の途中に乗るか、ほかの面も引く
+//      頂点である。重なりの解決・分割・穴あけは土地を削るだけなので、アプリが作る
+//      角はこのどちらかになる。
+//   3. 1 つ古い年の土地から、ほかの面に渡した所だけを除いた残りで、頂点を外した輪から切り離された
+//      片である（{@link leftByCession}）。形が同じだけでは決めない。より古い年に描いた飛び地の
+//      写しも当たるため。
+//   4. より古い錨で、3 に当たる片としてこの頂点を外した輪と、同じ番号である。1・2 だけに当たった
+//      輪は、読み違えのことがあるので、番号が同じでも続けない。
+//
+// - 国と直轄領の記録は、合わせて 1 つの地物の記録として読む。直轄領に描いた飛び地で止まるときは、
+//   国自身の錨にも引き継がない。
+// - 3・4 で外した頂点は、その錨から先では、外すと輪が壊れるか、ほかの面と新しく重なる錨で止める
+//   （{@link breaksRings}・{@link growsOverOthers}）。確定の検査に断らせると、角を残せば通る削除が
+//   通らなくなる。
+// - 元の頂点を 2 つ使って描いた飛び地は、1 と見分けられないので外す。輪を誰が作ったかの記録は無い。
+//
+// T で穴・飛び地がなくなったときは、頂点ごとでなく、同じ輪を丸ごと外すか、そのまま残す。
+// 頂点の番号と座標（一周する輪は内側の極も）が T の直前と全部同じなら外し、違えば（利用者が
+// 描き直した形なので）残して止まる。頂点ごとに外すと、誰も描いていない形ができる。一緒に消える中の
+// 飛び地も同じに比べる。
+// - 輪の無い錨は飛ばし、2 に当たる錨では残して止まる。
+// - 番号が違っても、写しのままの輪があれば外す。写しも同じ番号の輪も無く、同じ土地を囲む
+//   輪があれば、描き直した形とみなして止まる。
+//
+// 形の変わった錨に新しい重なり・自己交差・穴のはみ出しができるかは、確定の検査が見る。
+// 変わらない錨・系列は同じ参照のまま返す。
 
 import { createAnchorSnapshot } from '../anchor';
 import { intersectIntervals, overlapsAny, type TimeInterval } from '../affiliation/series-intervals';
@@ -94,8 +89,8 @@ import { BoxBuilder, newTJunctionWithin, snapshotNearRegion, type Box } from './
 import { rewriteScopeOf } from './shape-neutral-vertex';
 
 /**
- * 引き継ぎ情報 1 件: T で削除した頂点と、T の直前に有効だった座標、T での外し方。同じ頂点を 2 つの輪が参照する
- * 面情報（外周と穴が 1 点で触れる形）では、輪ごとに 1 件ずつ作成する。
+ * 引き継ぐ頂点 1 つ。T の直前の座標と、T での外し方。同じ頂点を 2 つの輪が引く面（外周と穴が 1
+ * 点で触れる）では、輪ごとに 1 件ずつ作る。
  */
 export interface DeletedVertexCarry {
   readonly id: VertexId;
@@ -131,18 +126,18 @@ interface ShapeAt {
   readonly vertices: VertexStore;
 }
 
-/** 輪 1 つの形: 頂点の番号と座標（体が引けない頂点は undefined）の並びと、世界を一周する輪なら内側の極。 */
+/** 輪 1 つの形。頂点の番号と座標（分からなければ undefined）の並びと、一周する輪なら内側の極。 */
 interface RingOutline {
   readonly points: readonly { readonly id: VertexId; readonly coordinate: WorldCoordinate | undefined }[];
   readonly circlingSide: Ring['circlingSide'];
 }
 
-/** 引き継ぎ情報 1 件: T の削除でなくなった穴・飛び地。より新しい年の錨からも、コピーのままなら丸ごと外す（B670）。 */
+/** T の削除でなくなった穴・飛び地 1 つ。より新しい錨からも、写しのままなら丸ごと外す。 */
 export interface VanishedRingCarry {
   readonly vanished: RemovedFromRing;
   /**
-   * T の削除で消えたすべての輪（穴の中の飛び地も）の、T の直前の形。より新しい年の錨で、これ以外の輪やこれと異なる
-   * 形の輪が消える場合は反映しない。
+   * T の削除で消えた全部の輪（穴の中の飛び地も）の、T の直前の形。より新しい錨で、
+   * これ以外の輪や、形の違う輪が消えるなら当てない。
    */
   readonly before: ReadonlyMap<RingId, RingOutline>;
 }
@@ -159,8 +154,8 @@ const outlineOf = (ring: Ring, store: VertexStore): RingOutline => ({
 });
 
 /**
- * 2 つの輪の形が、頂点の番号・座標・内側の極のすべてで同じかを判定する。体を取得できない頂点があれば、
- * 比べられないので異なるとみなす。
+ * 2 つの輪の、頂点の番号・座標・内側の極が全部同じか。座標が分からない頂点があれば、
+ * 違うとみなす。
  */
 const sameOutline = (a: RingOutline, b: RingOutline): boolean =>
   a.circlingSide === b.circlingSide &&
@@ -181,7 +176,7 @@ const ringsOf = (feature: Feature): readonly Ring[] => (feature.kind === FEATURE
 const ringsCiting = (feature: Feature, ids: readonly VertexId[]): readonly Ring[] =>
   ringsOf(feature).filter((r) => ids.some((id) => r.vertexIds.includes(id)));
 
-/** T で輪 `ring` から頂点 `vertexIds` を外したことの手がかり。`after` は、T の削除の後の地物。 */
+/** T で輪 `ring` から頂点 `vertexIds` を外したことの控え。`after` は削除の後の地物。 */
 const removedFrom = (ring: Ring, vertexIds: readonly VertexId[], was: ShapeAt, after: Feature): RemovedFromRing => ({
   id: ring.id,
   kind: ring.kind,
@@ -195,9 +190,9 @@ const removedFrom = (ring: Ring, vertexIds: readonly VertexId[], was: ShapeAt, a
 });
 
 /**
- * より新しい年の錨の輪 `rings` のうち、T の輪 `from` と id が異なっても同じ土地を囲むとみなす輪（このモジュール冒頭の
- * 規則）。1 つの輪が分かれた部分どうしが頂点で触れていると、2 つ以上になる。T で外した頂点を参照していない輪は、T の
- * 削除の後には無い id の輪だけを確認する（なくなった飛び地を囲む外周は、同じ土地の輪ではない）。
+ * 輪 `rings` のうち、T の輪 `from` と番号が違っても、同じ土地を囲むとみなす輪（ファイルの頭の
+ * 決まり）。分かれた片どうしが頂点で触れていると、2 つ以上になる。T で外した頂点を引いていない
+ * 輪は、削除の後には無い番号の輪だけを見る。
  */
 const ringsOnSameLand = (rings: readonly Ring[], from: RemovedFromRing, store: VertexStore): readonly RingId[] =>
   rings
@@ -211,28 +206,28 @@ const ringsOnSameLand = (rings: readonly Ring[], from: RemovedFromRing, store: V
 
 /** 錨の輪が、元の土地が分かれた片か、利用者が描いた飛び地かを見分ける材料。 */
 interface RingOrigin {
-  /** 元の土地から引き継いだと数える頂点（このモジュールの頭の決まり）。`ringId` は、T で頂点を外した輪。 */
+  /** 元の土地から引き継いだと数える頂点。`ringId` は、T で頂点を外した輪。 */
   readonly inherited: (ringId: RingId) => ReadonlySet<VertexId>;
   /** ほかの面情報が、どれかの年に引く頂点か。 */
   readonly citedByOthers: (id: VertexId) => boolean;
   /**
-   * 1 つ古い年に頂点 `id` を引いていた、T の輪 `from` か `pieces` のどれかから、ほかの面情報に渡した所を除いた残りの
-   * 片か（{@link leftByCession}）。
+   * 1 つ古い年に頂点 `id` を引いていた、T の輪 `from` か `pieces` のどれかから、ほかの面に渡した
+   * 所を除いた残りの片か（{@link leftByCession}）。
    */
   readonly leftByCession: (ringId: RingId, id: VertexId, from: RemovedFromRing, pieces: ReadonlySet<RingId>) => boolean;
 }
 
 /** 元の土地が分かれた片として頂点を外した輪の記録。より新しい年の錨へ順に進む間、書き足す。 */
 interface PieceTrail {
-  /** 材料ごとの、頂点を外した片のうち、切り離されたと確かめた（{@link leftByCession}）ものの id。 */
+  /** 頂点を外した片のうち、切り離されたと確かめた（{@link leftByCession}）ものの番号。 */
   readonly rings: Map<DeletedCarry, Set<RingId>>;
   /** このモジュールの頭の 3・4 で外した材料。輪が壊れるか、新しい重なりができる錨で止める。 */
   readonly guarded: Set<DeletedCarry>;
 }
 
 /**
- * 地物 `featureId` と同じ土地の記録を持つ地物の番号: 自身と、直轄領と国の間であれば相手も含む。直轄領は国の土地の
- * 残りを写した記録なので、国の頂点を参照していても「ほかの面情報」ではない。
+ * `featureId` と同じ土地の記録を持つ地物。自身と、直轄領と国の間なら相手も含む。
+ * 国の頂点を直轄領が引いていても、「ほかの面」とは数えない。
  */
 const recordsOfSameLand = (histories: readonly FeatureHistory[], featureId: FeatureId): ReadonlySet<FeatureId> =>
   new Set([featureId, ...histories.flatMap(({ featureId: owner, series }) => series.entries.flatMap(({ anchor }) =>
@@ -251,7 +246,7 @@ function landIn({ anchor: { snapshot } }: AnchorEntry, id: FeatureId): Land | un
   return own && landOf({ feature: own, vertices: snapshot.vertices });
 }
 
-/** 土地 `land` の外接矩形。世界を一周する輪があれば undefined（絞り込まない）。 */
+/** 土地 `land` を囲む矩形。一周する輪があれば undefined（絞らない）。 */
 function regionOf(land: Land): Box | undefined {
   if (land.kind === 'world') return undefined;
   const region = new BoxBuilder();
@@ -260,11 +255,12 @@ function regionOf(land: Land): Box | undefined {
 }
 
 /**
- * 地物 `owner` の錨 `entry` の輪が、1 つ古い年の土地から、ほかの面情報に渡した所だけを除いた残りの片で、頂点を外した
- * 輪から切り離されたものかを答える関数。
+ * 地物 `owner` の錨 `entry` の輪が、1 つ古い年の土地から、ほかの面に渡した所だけを除いた残りの
+ * 片で、頂点を外した輪から切り離されたものか、を答える関数。
  *
- * 1 つ古い年の土地は、T より新しい年の、同じ土地の記録（`own`）のうち、この錨の 1 つ前のもの。無ければ T の直前の土地。引いた残りを 1 か所でも手放している錨では、利用者が土地を
- * 狭めてから描いた飛び地と見分けられないので、片と答えない。広げてあるのは構わない。
+ * 1 つ古い年の土地は、同じ土地の記録（`own`）のうち、T より新しい、この錨の 1 つ前のもの。
+ * 無ければ T の直前の土地。残りを 1 か所でも手放している錨では、土地を狭めてから描いた飛び地と
+ * 見分けられないので、片と答えない。広げてあるのはかまわない。
  */
 function leftByCession(
   histories: readonly FeatureHistory[],
@@ -301,7 +297,8 @@ function leftByCession(
     const rings = ringsOf(earlier.feature).filter((r) => r.kind === RING_KIND.Territory)
       .map((ring) => ({ ring, inside: insideOfRing(ring, earlier.vertices.byId) }));
     return landPieces(rest).map((land) => {
-      // 穴の中の飛び地は、外側の領土の輪にも囲まれる。片が切り離されたのは、囲む輪のうち一番内側の輪から。
+      // 穴の中の飛び地は、外側の領土の輪にも囲まれる。囲む輪のうち、一番内側のものから切り
+      // 離されたとみなす。
       const around = rings.filter(({ inside }) => inside !== undefined && landWithin(land, inside));
       return { land, cutFrom: around.find((a) => around.every((b) => landWithin(a.inside!, b.inside!)))?.ring };
     });
@@ -318,8 +315,8 @@ function leftByCession(
 }
 
 /**
- * 地物 `owner` の錨 `entry` の {@link RingOrigin}。`own`（{@link recordsOfSameLand}）の記録は、合わせて 1 つの地物の
- * 記録と読む。`histories` と `entry` は、頂点の削除を引き継ぐ前の記録。
+ * 地物 `owner` の錨 `entry` の {@link RingOrigin}。`own`（{@link recordsOfSameLand}）は、
+ * 合わせて 1 つの地物の記録として読む。`histories` と `entry` は、引き継ぐ前の記録。
  */
 function ringOriginAt(
   histories: readonly FeatureHistory[],
@@ -342,8 +339,8 @@ function ringOriginAt(
 }
 
 /**
- * T の輪 `from` とは id が異なり、同じ土地を囲むとみなす輪 `ring` が、T までの記録からは、利用者が新しく描いた飛び地と
- * 読めるかどうか（このモジュール冒頭の 1・2）。`ring` には、頂点を外す前の錨の輪を渡す（まとめて削除した頂点も、引き継いだ頂点に数える）。
+ * T の輪 `from` と番号が違い、同じ土地を囲むとみなす輪 `ring` が、利用者が新しく描いた飛び地に
+ * 見えるか（ファイルの頭の 1・2）。`ring` は、頂点を外す前の錨の輪。
  */
 function drawnByUser(ring: Ring, from: RemovedFromRing, store: VertexStore, origin: RingOrigin): boolean {
   if (ring.kind !== RING_KIND.Territory) return false;
@@ -359,10 +356,10 @@ function drawnByUser(ring: Ring, from: RemovedFromRing, store: VertexStore, orig
 }
 
 /**
- * T の直前の地物 `featureBefore` から頂点 `vertexIds`（削除した順）を削除したときの引き継ぎ情報。削除は画面の
- * 計画と同じ処理（`deleteVertices`）でやり直す。なくなった輪から外した頂点は、輪 1 つの引き継ぎ情報にまとめる
- * （一緒に消えた内側の輪は、外側の輪の引き継ぎ情報に含める）。座標を取得できない頂点は対象にしない（比較対象が
- * 無い）。形が無くなる削除（その年から地物が存在しなくなる）は引き継がないので、空を返す。
+ * T の直前の地物から頂点 `vertexIds`（削除した順）を削除したときの、引き継ぐものの一覧。削除は、
+ * 画面の計画と同じ `deleteVertices` でやり直す。なくなった輪の頂点は輪 1 つにまとめ、
+ * 一緒に消えた内側の輪は外側の輪に含める。座標が分からない頂点は外す。形が無くなる削除は引き
+ * 継がないので、空を返す。
  */
 export function deletedVertexCarries(
   featureBefore: Feature,
@@ -400,15 +397,15 @@ export function deletedVertexCarries(
   return [...vertices, ...vanished];
 }
 
-/** より新しい年の錨の地物 `feature` で、材料 `carry` の頂点を外す輪の候補。点情報・線情報は undefined 1 つ。 */
+/** `feature` で、`carry` の頂点を外す輪の候補。点と線は undefined 1 つ。 */
 function ringIdsToRemoveFrom(feature: Feature, { id, ring: from }: DeletedVertexCarry, store: VertexStore): readonly (RingId | undefined)[] {
   const citing = ringsCiting(feature, [id]);
   return from === undefined || citing.some((r) => r.id === from.id) ? [from?.id] : ringsOnSameLand(citing, from, store);
 }
 
 /**
- * より新しい年の錨の地物 `feature` の輪 `ringIds` から、頂点 `id` を外した地物。外す輪が無ければ `feature` をそのまま
- * 返し、外すと地物が成り立たなくなるか、輪が消えるなら undefined。
+ * `feature` の輪 `ringIds` から頂点 `id` を外した地物。外す輪が無ければそのまま返し、
+ * 地物が成り立たなくなるか輪が消えるなら undefined。
  */
 function removeVertex(
   feature: Feature,
@@ -428,9 +425,12 @@ function removeVertex(
 
 /** 直轄領の錨で、下位領域との間を確かめるもの。 */
 interface SubdomainGuard {
-  /** `domain` から材料 `carry` を外すと、このモジュールの頭の a〜c のどれかに当たるか。 */
+  /** `domain` から `carry` を外すと、ファイルの頭の a〜c のどれかに当たるか。 */
   readonly keeps: (domain: Feature, carry: DeletedCarry, store: VertexStore) => boolean;
-  /** T の直前に `was` だった輪が、いまの `rings` になったのは、下位領域を描いたためだけではないか。 */
+  /**
+   * T の直前に `was` だった輪が、いまの `rings` になったのは、
+   * 下位領域を描いたためだけではないか。
+   */
   readonly redrawn: (rings: readonly RingOutline[], was: RingOutline) => boolean;
 }
 
@@ -438,17 +438,18 @@ interface SubdomainGuard {
 const NO_GUARD: SubdomainGuard = { keeps: () => false, redrawn: () => true };
 
 /**
- * この引き継ぎを、この錨で止める。`redrawn` は、利用者がその年に頂点を動かしたか、輪を描き直した記録に該当したかを
- * 表す。
+ * この錨で引き継ぎを止める。`redrawn` は、利用者がその年に頂点を動かしたか、輪を描き直したと
+ * 読めるか。
  */
 type StopCarry = (carry: DeletedCarry, redrawn: boolean) => void;
 
 /**
- * 錨 `entry` の地物 `featureId` から、材料 `carries` の頂点・輪を順に外した錨と、外した材料を返す。1 つも外さなければ
- * undefined。止める決まりの 1・2 と、`guard` の `keeps` に当たった材料は `stop` へ渡す（このモジュールの頭の注記）。
+ * 錨 `entry` の地物 `featureId` から、`carries` の頂点・輪を順に外した錨と、外したものを返す。
+ * 1 つも外さなければ undefined。決まりの 1・2 と、`guard` の `keeps` に当たったものは
+ * `stop` へ渡す。
  *
- * 書き換えるのは、写しの中のその地物の形と、誰も引かなくなった頂点の体だけである（体を残すと、隣がその頂点を後で
- * 動かしたときに古い座標の体が残る。B204）。錨の開始・終わり・id は変えない。
+ * 書き換えるのは、その地物の形と、どこからも引かれなくなった頂点だけ。頂点を残すと、
+ * 隣が後で動かしたときに古い座標が残る。錨の期間と番号は変えない。
  */
 function removeFromEntry(
   entry: AnchorEntry,
@@ -477,15 +478,16 @@ function removeFromEntry(
       const copy = ringsOf(current).find((r) => r.kind === vanished.kind && isCopyOf(r, was));
       const result = deleteWholeRing(current, copy?.id ?? vanished.id);
       if (result === undefined) {
-        // その輪がこの錨に無い。この錨は変えずに、次の錨へ進む。同じ土地を囲む別の id の輪があれば、形が変わっているので止まる。
+        // その輪がこの錨に無ければ、変えずに次の錨へ進む。同じ土地を囲む別の番号の輪があれば、
+        // 形が変わっているので止まる。
         if (onSameLand.length > 0) stop(carry, isRedrawn());
         continue;
       }
       const removedIds = new Set(result.selection.removedRingIds);
       const copies = ringsOf(current).filter((r) => removedIds.has(r.id) && [...before.values()].some((outline) => isCopyOf(r, outline)));
       if (result.kind !== 'feature' || copies.length < removedIds.size) {
-        // その輪しか残っていない、T には無かった輪も消える、または利用者がこの年に描き直した輪が消える場合。輪を
-        // 元のまま残し、この記録から先には反映しない。
+        // その輪しか残っていないか、T に無かった輪も消えるか、利用者がこの年に描き直した輪。
+        // 元のまま残して止まる。
         stop(carry, copy === undefined && isRedrawn());
         continue;
       }
@@ -506,7 +508,7 @@ function removeFromEntry(
       stop(carry, true);
       continue;
     }
-    // 利用者がこの年に描いた飛び地には、頂点を残す。ここから先の錨にも、この頂点の削除を反映しない。
+    // 利用者がこの年に描いた飛び地。頂点を残して、ここから先も止める。
     const from = carry.ring;
     const candidates = ringIdsToRemoveFrom(current, carry, snapshot.vertices);
     const ringIds = candidates.filter((id) => {
@@ -524,8 +526,8 @@ function removeFromEntry(
     // 頂点を外す輪がこの錨に無い。この錨は変えずに、次の錨へ進む。
     if (next === current) continue;
     if (next === undefined || guard.keeps(current, carry, snapshot.vertices)) {
-      // 地物が成り立たなくなる、下位領域との間が崩れる、または T では消えなかった輪が消える場合。この記録から先には
-      // 反映しない。
+      // 地物が成り立たなくなるか、下位領域との間が崩れるか、T では消えなかった輪が消える。
+      // ここから先も止める。
       stop(carry, false);
       continue;
     }
@@ -542,7 +544,7 @@ function removeFromEntry(
   return { entry: withEntrySnapshot(entry, createAnchorSnapshot(features, store)), removed };
 }
 
-/** `histories[h]` の `e` 番目の錨を差し替えた履歴の並び（ほかは同じ参照）。 */
+/** `histories[h]` の `e` 番目の錨を差し替えた履歴（ほかは同じ参照）。 */
 function withEntry(
   histories: readonly FeatureHistory[],
   h: number,
@@ -557,9 +559,10 @@ function withEntry(
 }
 
 /**
- * T の削除を引き継ぐ錨の場所を、年の順に並べる: 地物 `featureId` の、T より新しい年の錨と、`featureId` の直轄領の、直轄領として
- * 存在し始める年から先の錨。国が集約地物の年には国の輪郭が無く、土地の残りを直轄領が持つ（B683）。`featureId` が T に
- * 国 `countryId` のただ 1 つの下位領域である直轄領なら、国が 1 枚の面の錨も並べる。
+ * 引き継ぐ錨の場所を、年の順に並べる。`featureId` の T より新しい錨と、その直轄領の、
+ * 存在し始める年からの錨。国が集約地物の年には、国の輪郭が無く、直轄領が残りの土地を持つ。
+ * `featureId` が、T に国 `countryId` のただ 1 つの下位領域である直轄領なら、国が 1 枚の面の錨も
+ * 並べる。
  */
 function laterEntriesOf(
   histories: readonly FeatureHistory[],
@@ -583,13 +586,19 @@ function laterEntriesOf(
     .sort((a, b) => compare(a.start, b.start, calendar));
 }
 
-/** 直轄領の錨の効く年にある下位領域の、頂点の点（{@link samePointKey}）と土地。土地が読めない下位領域は undefined。 */
+/**
+ * 直轄領の錨が効く年にある下位領域の、頂点の点（{@link samePointKey}）と土地。
+ * 土地が分からなければ undefined。
+ */
 interface SubdomainLand {
   readonly points: ReadonlyMap<string, WorldCoordinate>;
   readonly lands: readonly (Land | undefined)[];
 }
 
-/** 直轄領 `ownerId` の錨 `entries[e]` の効くどこかの年にある、国 `parentId` の下のすべての階層の面情報。 */
+/**
+ * 直轄領 `ownerId` の錨 `entries[e]` が効くどこかの年にある、国 `parentId` の下の全部の階層の
+ * 面。
+ */
 function subdomainsDuring(
   histories: readonly FeatureHistory[],
   parentId: FeatureId,
@@ -623,11 +632,12 @@ function subdomainsDuring(
 }
 
 /**
- * 点 `p` が、国の角ではないか。直轄領の頂点のうち国の角ではない点は、下位領域が国の辺の途中に触れてできた点である。
+ * 点 `p` が、国の角でないか。直轄領の頂点のうち国の角でない点は、下位領域が国の辺の途中に
+ * 触れてできた点である。
  *
- * 国 `featureId` が 1 枚の面の錨を、`until` 年から古いほうへ見て、`p` が境に乗る最初の錨で決める。T の直前の輪 `removed` は、
- * T の錨より先に見る。もう無い角を直轄領が残していることがあるので、T の錨だけでは決められない。古い年にだけ国の角だった点が
- * T の国の辺の途中にあれば、角とは数えない。
+ * 国が 1 枚の面の錨を、`until` の年から古いほうへ見て、`p` が境に乗る最初の錨で決める。
+ * T の直前の輪 `removed` は、T の錨より先に見る。もう無い角を直轄領が残していることがある。
+ * 古い年にだけ角だった点が、T の国の辺の途中にあれば、角とは数えない。
  */
 function isTouchPointOn(
   histories: readonly FeatureHistory[],
@@ -661,8 +671,8 @@ function isTouchPointOn(
 }
 
 /**
- * 直轄領 `domain` から `carry` を外すと、下位領域 `subdomains` との間に、誰の土地でもない所か重なる所ができるか
- * （このモジュール冒頭の a〜c）。`isTouchPoint` は {@link isTouchPointOn}。
+ * 直轄領 `domain` から `carry` を外すと、下位領域との間に、誰の土地でもない所か重なる
+ * 所ができるか（ファイルの頭の a〜c）。`isTouchPoint` は {@link isTouchPointOn}。
  */
 function breaksSubdomains(
   domain: Feature,
@@ -694,8 +704,8 @@ function breaksSubdomains(
 }
 
 /**
- * 錨 `before` を `after` にすると、地物 `featureId` の輪が新たに自己交差するか、輪の入れ子が新たに崩れるか（この
- * モジュール冒頭の d）。
+ * 錨 `before` を `after` にすると、`featureId` の輪が新しく自分と交わるか、入れ子が崩れるか
+ * （ファイルの頭の d）。
  */
 function breaksRings(before: AnchorEntry, after: AnchorEntry, featureId: FeatureId): boolean {
   const areaOf = ({ anchor: { snapshot } }: AnchorEntry) => {
@@ -718,9 +728,11 @@ function breaksRings(before: AnchorEntry, after: AnchorEntry, featureId: Feature
 }
 
 /**
- * `histories[h]` の `e` 番目の錨を `after` にすると広がる所が、その錨の効くどこかの年に、ほかの面情報の土地に掛かるか。
- * 前から重なっている所や、片の穴の中にある土地を、新しい重なりと取り違えないように、広がる所だけと比べる。広がるのは、
- * 外した頂点とその両隣の外接矩形 `region` の中だけなので、その近くの面情報だけを見る。
+ * `histories[h]` の `e` 番目の錨を `after` にすると広がる所が、その錨の効くどこかの年に、
+ * ほかの面に掛かるか。
+ *
+ * 広がる所だけを比べる。全体で比べると、前からの重なりや、片の穴の中の土地を取り違える。
+ * 広がるのは、外した頂点とその両隣を囲む `region` の中だけなので、その近くの面だけを見る。
  */
 function growsOverOthers(histories: readonly FeatureHistory[], h: number, e: number, after: AnchorEntry, region: Box | undefined, calendar: Calendar): boolean {
   const { featureId: owner, series } = histories[h]!;
@@ -729,8 +741,8 @@ function growsOverOthers(histories: readonly FeatureHistory[], h: number, e: num
   if (was === undefined || now === undefined) return true;
   const grown = subtractLand(now, was, []);
   if (grown.kind === 'empty') return false;
-  // 直轄領の錨は、上位領域が1枚の面である年やまだ始まっていない年にも記録だけ残りうる。
-  // 錨の有効区間と実在区間の積だけを見る。通常の末端地物は錨の区間そのものが実在区間なので索引は不要。
+  // 直轄領の錨は、国が 1 枚の面の年やまだ始まっていない年にも、記録だけ残ることがある。錨の期間と、
+  // 存在する期間の重なりだけを見る。普通の末端地物では、錨の期間がそのまま存在する期間になる。
   const activeDuring = (id: FeatureId, entry: AnchorEntry, end: TimePoint | null): readonly TimeInterval[] => {
     const intervals = [{ start: entry.start, end }];
     const own = entry.anchor.snapshot.features.find((f) => f.id === id);
@@ -753,7 +765,7 @@ function growsOverOthers(histories: readonly FeatureHistory[], h: number, e: num
 
 const cornerKey = (id: VertexId, p: WorldCoordinate): string => JSON.stringify([id, samePointKey(p)]);
 
-/** 国 `featureId` が 1 枚の面の、`until` 年までの錨の頂点（{@link cornerKey}）。 */
+/** 国 `featureId` が 1 枚の面の、`until` の年までの錨の頂点（{@link cornerKey}）。 */
 function countryCornersUntil(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
@@ -769,10 +781,10 @@ function countryCornersUntil(
 }
 
 /**
- * T の直前に `was` だった輪が、現在の `rings`（分かれていれば 2 つ以上）になったのは、下位領域 `subdomains` を
- * 描いたためだけかどうか。下位領域を描くと、輪には下位領域の頂点と同じ座標の頂点が増え、下位領域が覆った箇所の頂点が
- * 無くなる。先の削除で、下位領域のために直轄領に残した国の角（`oldCorners`。{@link countryCornersUntil}）も、利用者が
- * 足した頂点ではない。ほかの違い（座標が動いた頂点など）は、利用者が描き直したものとみなす。
+ * T の直前に `was` だった輪が、いまの `rings` になったのは、下位領域 `subdomains` を
+ * 描いたためだけでは説明できないか。下位領域を描くと、下位領域と同じ座標の頂点が増え、
+ * 覆われた所の頂点が無くなる。先の削除で直轄領に残した国の角（`oldCorners`）も、利用者が足した
+ * 頂点ではない。ほかの違いは、利用者が描き直したとみなす。
  */
 function redrawnBesides(
   rings: readonly RingOutline[],
@@ -797,10 +809,9 @@ function redrawnBesides(
 }
 
 /**
- * T で削除した頂点やなくなった輪（引き継ぎ情報 `carries`。{@link deletedVertexCarries}）を、地物 `featureId` とその
- * 直轄領の、T より新しい年の錨（{@link laterEntriesOf}）からも外した履歴を返す（このモジュール冒頭の規則）。
- * `histories` は、T の錨を書き換えた後の履歴でよい（T より新しい年の錨だけを確認する）。書き換えが 1 本も無ければ **
- * 入力をそのまま返す**。
+ * T で削除した頂点となくなった輪（`carries`）を、地物 `featureId` とその直轄領の、
+ * より新しい錨からも外した履歴を返す（ファイルの頭の決まり）。`histories` は、T の錨を書き換えた
+ * 後でもよい。書き換えが無ければ、入力をそのまま返す。
  */
 export function carryVertexDeleteIntoLaterAnchors(
   histories: readonly FeatureHistory[],
@@ -815,7 +826,7 @@ export function carryVertexDeleteIntoLaterAnchors(
   const createsTJunction = (before: readonly FeatureHistory[], after: readonly FeatureHistory[]): boolean =>
     newTJunctionWithin(before, after, rewriteScopeOf(before, after, calendar), calendar);
   // なくなった輪を先に外す。穴と外周の角を一度に削除したとき、まだ残っている穴が外周の外へ出ると
-  // 判定されないようにする。
+  // 読まれないようにする。
   const carrying = new Set<DeletedCarry>([...carries].sort((a, b) => Number('vanished' in b) - Number('vanished' in a)));
   // 直轄領だけが止まった材料。国が 1 枚の面に戻る錨で空にする。
   const keptByDirectDomain = new Set<DeletedCarry>();
@@ -850,8 +861,8 @@ export function carryVertexDeleteIntoLaterAnchors(
     const all = removeFromEntry(entry, owner, open, stop, guard, origin, trail);
     if (all === undefined) continue;
     const next = withEntry(current, h, e, all.entry);
-    // 国自身の錨で輪が壊れるときと、新しい重なりができるときは、確定の手続きが止める。T の後に
-    // 広げた片から外した材料（`trail.guarded`）だけは、ここで止める。
+    // 国自身の錨で輪が壊れるか新しい重なりができるときは、確定の検査が止める。T の後に広げた片から
+    // 外したもの（`trail.guarded`）だけは、ここで止める。
     const isBroken = (after: readonly FeatureHistory[], removed: readonly DeletedCarry[]): boolean => {
       const [was, now] = [current[h]!.series.entries[e]!, after[h]!.series.entries[e]!];
       const guarded = removed.some((carry) => trail.guarded.has(carry));
@@ -862,8 +873,8 @@ export function carryVertexDeleteIntoLaterAnchors(
       current = next;
       continue;
     }
-    // まとめて外すと、新しい T 字ができるか、直轄領の輪が壊れる。引き継ぎ情報ごとに外し直し、問題が起きる
-    // 頂点だけをこの錨で止める（輪を丸ごと外しても、頂点の無い辺は残らないので T 字はできない）。
+    // まとめて外すと、新しい T 字ができるか直轄領の輪が壊れる。1 つずつ外し直し、問題が起きる
+    // 頂点だけをこの錨で止める。輪を丸ごと外しても、T 字はできない。
     for (const carry of all.removed) {
       const one = removeFromEntry(current[h]!.series.entries[e]!, owner, [carry], stop, guard, origin, trail);
       if (one === undefined) continue;

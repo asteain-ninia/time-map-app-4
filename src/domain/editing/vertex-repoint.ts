@@ -1,12 +1,4 @@
-// 地物の頂点の参照を、対応表（旧番号→新番号）を通して付け替える。
-//
-// 置き場の理由（頂点不変化の後半、2026-12-23）: もとは `shape-neutral-vertex.ts`
-// （辺への一直線の頂点の出入り）にあったが、参照の付け替えは吸着
-// （`vertex-remap-snap.ts`）・後追い（`vertex-track-follow.ts`）・引き継ぎ
-// （`vertex-carry-forward.ts`）が共通で使う編集側の仕事であり、分割の幾何まで
-// 依存に入れないよう独立させた。挙動は移設前と同一。
-//
-// 純粋。入力を書き換えず、変化が無ければ同じ値を返す。
+// 地物の頂点の参照を、表（元の番号 → 新しい番号）で付け替える。
 
 import {
   FEATURE_KIND,
@@ -23,16 +15,10 @@ import { createShape, withRingVertexIds, type Ring } from '../ring';
 import type { VertexRemap } from '../shared-vertex';
 
 /**
- * Repoint every vertex citation in a feature through `remap` (old -> new). Pure.
+ * 地物の全部の頂点の参照を、`remap` で付け替える。頂点を 1 度だけたどり、表を引く。表の行ごとに
+ * 頂点を走査すると、大きな結合で遅くなる。
  *
- * A5 perf: map each of the feature's OWN vertex ids through the remap in ONE pass
- * (`remap.get(id) ?? id`), rebuilding the feature once, instead of iterating ALL remap
- * entries and re-scanning the feature per entry (the prior form was O(remap × V) per
- * feature — at the derle scale remap≈10k re-minted union vertices made each repointed
- * neighbour cost ~10k×V). Behaviour-identical: merge / split remaps map old ids to
- * FRESHLY minted new ids (values are disjoint from keys — no chained A→B→C), so a
- * single lookup yields exactly what the sequential per-entry rewrite produced, and an
- * untouched feature keeps its object identity (unchanged ⇒ same object).
+ * A→B→C のような連なりは、たどらない（A は B になる）。変わらなければ同じ地物を返す。
  */
 export function repointThroughRemap(feature: Feature, remap: VertexRemap): Feature {
   const mapId = (id: VertexId): VertexId => {
@@ -74,7 +60,7 @@ export function repointThroughRemap(feature: Feature, remap: VertexRemap): Featu
         : feature;
     }
     case FEATURE_KIND.Aggregate:
-      return feature; // aggregates cite no vertices (FR-35).
+      return feature; // 集約地物は頂点を引かない。
     default:
       return feature;
   }
