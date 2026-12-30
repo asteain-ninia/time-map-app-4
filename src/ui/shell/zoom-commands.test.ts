@@ -1,11 +1,8 @@
 // U20 / shell — 表示 → 拡大 / 縮小 (view.zoomIn / view.zoomOut) の導線契約.
 //
-// menu.ts は Ctrl+= / Ctrl+- を宣言済みだが **ハンドラが未登録** だった（教訓 5.7
-// 「ロジック/宣言があっても UI から呼ばれない」）。実機では Electron 既定アプリケーション
-// メニューの zoomIn/zoomOut ロールが同じ chord を所有し、押すと **ページ** ズームが
-// 変わって FR-16 の座標対応が壊れていた。ここでは宣言側の契約（表示メニューに在る /
-// chord が一意 / keymap から dispatch できる / 未登録==無効 / 一覧に載る / 表示専用でも
-// 有効）を固定する。実機の結線は e2e/app-menu.spec.ts。
+// Electron 既定のメニューの拡大・縮小も Ctrl+= / Ctrl+- を持ち、そちらが効くとページの拡大になって FR-16 の座標の対応が
+// 壊れる。ここでは宣言側の契約（表示メニューに在る / chord が一意 / keymap から dispatch できる / 未登録==無効 /
+// 一覧に載る / 表示専用でも有効）を固定する。実機の結線は e2e/app-menu.spec.ts。
 
 import { describe, expect, it } from 'vitest';
 

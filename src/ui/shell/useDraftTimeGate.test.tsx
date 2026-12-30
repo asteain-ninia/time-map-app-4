@@ -14,7 +14,7 @@ import { useDraftTimeGate, type DraftTimeGateOptions } from './useDraftTimeGate'
 
 type TestStore = ReturnType<typeof createSessionStore<{ readonly tag: string }>>;
 
-/** どの地物も、どの年にも居ない（時刻が動けば選択は必ず外れる）。 */
+/** どの地物も、どの年にも居ない。 */
 const NOTHING_EXISTS: ExistenceResolver = {
   featureExistsAt: () => false,
   vertexExistsAt: () => false,

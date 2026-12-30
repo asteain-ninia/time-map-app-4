@@ -125,7 +125,7 @@ describe('OptionBarStore — registerOptionSlot（設定欄の差し込み口）
     store.registerOptionSlot('depth', 'depth-v1');
     expect(store.get().slots.map((s) => s.id)).toEqual(['snap', 'depth']);
 
-    // 増分 3 で修正: 差し替えても **並び順は最初に入れた場所のまま**（末尾へ移動しない）。末尾へ
+    // 差し替えても **並び順は最初に入れた場所のまま**（末尾へ移動しない）。末尾へ
     // 移動すると、中身が更新されるたびに設定欄の部品の位置が左右に変わる。
     store.registerOptionSlot('snap', 'snap-v2');
     const slots = store.get().slots;

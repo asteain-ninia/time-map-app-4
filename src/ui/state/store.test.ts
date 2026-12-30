@@ -2046,31 +2046,11 @@ function expectToolModeInvariant(
   });
 }
 
-/** 表の 1 行の分け方。**なぜその分類か**は各行の `why` に書く。 */
-type OperationGroup =
-  /**
-   * 不変条件をその場で確かめる操作。引数に文脈が要らない（または固定の値で足りる）
-   * ので、**すべての開始状態から一括で呼んで**不変条件を見る。
-   */
-  | 'invariant'
-  /**
-   * 引数の選び方そのものが不変条件の要になる操作（道具・鍵・測量・読み込み）。
-   * 一括でも回すが、**専用の it で組み合わせを作って**確かめる。
-   */
-  | 'scenario'
-  /**
-   * 道具にも鍵にも触らない別の軸の操作で、かつ **呼ぶと走査そのものの前提を
-   * 作り替えてしまう**もの。表には理由付きで載せるが、一括ループでは回さない。
-   * （いまは該当なし。将来そういう操作が足されたときの置き場として型に残す。）
-   */
-  | 'unrelated';
-
 interface OperationEntry {
-  readonly group: OperationGroup;
-  /** なぜこの分類なのか（表を読む人への説明。分類の根拠を必ず書く）。 */
+  /** 不変条件とどう関わる操作か（表を読む人への説明）。 */
   readonly why: string;
-  /** 一括ループで呼ぶ形。`unrelated` は持たない。 */
-  readonly run?: (store: ReturnType<typeof makeStore>) => void;
+  /** すべての開始状態から一括で呼ぶ形。引数の選び方が要になる操作は、専用の it でも組み合わせを作って確かめる。 */
+  readonly run: (store: ReturnType<typeof makeStore>) => void;
 }
 
 const A_FEATURE = f('A');
@@ -2083,82 +2063,67 @@ const A_VERTEX = v('v1');
 const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
   // -- ドメインの橋渡し ------------------------------------------------------
   applyCommandResult: {
-    group: 'invariant',
     why: '確定はモードを動かさない約束。動かす形へ書き換わったら落ちてほしい。',
     run: (s) =>
       s.getState().applyCommandResult({ tag: 'd1' }, createCommandResult({ survived: [A_FEATURE] })),
   },
   applyUndoRedoResult: {
-    group: 'invariant',
     why: '取り消し・やり直しも確定と同じ経路。モードは動かさない。',
     run: (s) =>
       s.getState().applyUndoRedoResult({ tag: 'd1' }, createCommandResult({ survived: [A_FEATURE] })),
   },
   markBaseMapBytesDirty: {
-    group: 'invariant',
     why: '画像のバイトの入れ替わりを未保存にするだけ。道具にも鍵にも触れない。',
     run: (s) => s.getState().markBaseMapBytesDirty(),
   },
   // -- 選択 -----------------------------------------------------------------
   setActiveFeature: {
-    group: 'invariant',
     why: '選択は道具と別の軸。触らないことを式で押さえる。',
     run: (s) => s.getState().setActiveFeature(A_FEATURE),
   },
   replaceVertexSelection: {
-    group: 'invariant',
     why: '同上（頂点の選択）。',
     run: (s) => s.getState().replaceVertexSelection(A_FEATURE, [A_VERTEX]),
   },
   toggleVertexSelection: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().toggleVertexSelection(A_FEATURE, A_VERTEX),
   },
   addVerticesToSelection: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().addVerticesToSelection(A_FEATURE, [A_VERTEX]),
   },
   clearSelection: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().clearSelection(),
   },
   restoreSelection: {
-    group: 'invariant',
     why: '捕まえた選択を戻す口。道具の軸へ漏れないことを見る。',
     run: (s) => s.getState().restoreSelection(s.getState().selection),
   },
   // -- 鍵と道具（A5 の本体）--------------------------------------------------
   setMode: {
-    group: 'scenario',
     why: '鍵そのもの。3 値すべてを専用の it で回す。',
     run: (s) => s.getState().setMode(EDIT_MODE.Edit),
   },
   setActiveTool: {
-    group: 'scenario',
     why: '道具そのもの。全道具 × 全開始状態を専用の it で回す。',
     run: (s) => s.getState().setActiveTool(TOOL_ID.AddArea),
   },
   // -- 時刻 -----------------------------------------------------------------
   addTimeChangeGate: {
-    group: 'invariant',
     why: '時刻の変更を止める確認処理を足すだけ。道具・鍵には触らない。',
     run: (s) => s.getState().addTimeChangeGate(() => false)(),
   },
   runAfterDraftSettled: {
-    group: 'invariant',
     why: '渡された処理を、下書きの確認の後に実行するだけ。自分では道具・鍵に触らない。',
     run: (s) => s.getState().runAfterDraftSettled(() => undefined),
   },
   addDraftGate: {
-    group: 'invariant',
     why: '下書きの確認処理を足すだけ。道具・鍵には触らない。',
     run: (s) => s.getState().addDraftGate(() => false)(),
   },
   setDraftConfirmOpen: {
-    group: 'invariant',
     why: '道具の「未確定の変更を破棄しますか」が開いているかの印だけ。道具・鍵には触らない。',
     run: (s) => {
       s.getState().setDraftConfirmOpen(true);
@@ -2166,7 +2131,6 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     },
   },
   setDocumentLoadActive: {
-    group: 'invariant',
     why: '読み込みの始まりと終わりの印だけ。道具・鍵には触らない。',
     run: (s) => {
       s.getState().setDocumentLoadActive(true);
@@ -2174,211 +2138,172 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     },
   },
   refuseEditDuringLoad: {
-    group: 'invariant',
     why: '断るかどうかを答えて知らせるだけ。道具・鍵には触らない。',
     run: (s) => {
       s.getState().refuseEditDuringLoad();
     },
   },
   addLoadRefusalListener: {
-    group: 'invariant',
     why: '断ったことを聞く口を足すだけ。道具・鍵には触らない。',
     run: (s) => s.getState().addLoadRefusalListener(() => undefined)(),
   },
   setCurrentTime: {
-    group: 'invariant',
     why: '年は別の軸。動かしても道具・鍵は変わらない。',
     run: (s) => s.getState().setCurrentTime(timePointYear(5), TIME_CHANGE_SOURCE.NumericJump),
   },
   setTimelineRange: {
-    group: 'invariant',
     why: '同上（帯の範囲）。',
     run: (s) => s.getState().setTimelineRange(timePointYear(0), timePointYear(9000)),
   },
   // -- 視点 -----------------------------------------------------------------
   setCamera: {
-    group: 'invariant',
     why: '視点は別の軸。',
     run: (s) => s.getState().setCamera({ centerLon: 1, centerLat: 2, zoom: 3 }),
   },
   updateCamera: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().updateCamera({ zoom: 2 }),
   },
   setCenterLon: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setCenterLon(10),
   },
   // -- 表示の深さ・焦点 ------------------------------------------------------
   setGlobalDepth: {
-    group: 'invariant',
     why: '見せ方の軸。道具と無関係。',
     run: (s) => s.getState().setGlobalDepth(2),
   },
   setFocusOrigin: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFocusOrigin(A_FEATURE),
   },
-  setFocusDepth: { group: 'invariant', why: '同上。', run: (s) => s.getState().setFocusDepth(1) },
+  setFocusDepth: { why: '同上。', run: (s) => s.getState().setFocusDepth(1) },
   setFocusEmphasize: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFocusEmphasize(true),
   },
   setDisplayFocus: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setDisplayFocus({ originId: A_FEATURE, depth: 1, emphasize: true }),
   },
   clearDisplayFocus: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().clearDisplayFocus(),
   },
   // -- 測量（A5 の穴が空いていた場所）---------------------------------------
   surveyEnable: {
-    group: 'scenario',
     why: '**穴そのもの**。道具を外す副作用があるので mode も一緒に導き直さなければならない。',
     run: (s) => s.getState().surveyEnable(),
   },
   surveyDisable: {
-    group: 'invariant',
     why: '入れる側が道具を外すので、切る側が勝手に戻さないことも押さえる。',
     run: (s) => s.getState().surveyDisable(),
   },
   surveyClickPoint: {
-    group: 'invariant',
     why: '測量の作図。道具の軸に触れない。',
     run: (s) => s.getState().surveyClickPoint({ lon: 1, lat: 2 }),
   },
   surveyUpdateHover: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().surveyUpdateHover({ lon: 1, lat: 2 }),
   },
   surveyCancelDraft: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().surveyCancelDraft(),
   },
-  surveyClear: { group: 'invariant', why: '同上。', run: (s) => s.getState().surveyClear() },
+  surveyClear: { why: '同上。', run: (s) => s.getState().surveyClear() },
   surveyRemoveLine: {
-    group: 'invariant',
     why: '同上（増分 8C。測量の線を 1 本消すだけで、道具にもモードにも触らない）。',
     run: (s) => s.getState().surveyRemoveLine(1),
   },
   surveyRestoreRemovedLine: {
-    group: 'invariant',
     why: '同上（増分 8C の手直し。直前に消した線を戻すだけで、道具にもモードにも触らない）。',
     run: (s) => s.getState().surveyRestoreRemovedLine(),
   },
   // -- 絞り込み・強調（FR-113）----------------------------------------------
   setFilterKindVisible: {
-    group: 'invariant',
     why: '見せ方の軸。道具と無関係。',
     run: (s) => s.getState().setFilterKindVisible(FEATURE_KIND_AXIS.Area, false),
   },
   setFilterDepthThreshold: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFilterDepthThreshold(2),
   },
   setFilterOpacity: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFilterOpacity(0.5),
   },
   setFeatureHidden: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFeatureHidden(A_FEATURE, true),
   },
   showAllHiddenFeatures: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().showAllHiddenFeatures(),
   },
   setFilterKindEmphasized: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFilterKindEmphasized(FEATURE_KIND_AXIS.Line, true),
   },
   setFeatureEmphasized: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFeatureEmphasized(A_FEATURE, true),
   },
   clearAllEmphasis: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().clearAllEmphasis(),
   },
   setKindLabelToggle: {
-    group: 'invariant',
     why: '同上（種別の札のトグル）。',
     run: (s) => s.getState().setKindLabelToggle('島国', KIND_LABEL_TOGGLE.Dim, true),
   },
   setFilterEmphasizedDepth: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFilterEmphasizedDepth(1),
   },
   // -- 地物一覧 ---------------------------------------------------------
   setLedgerMode: {
-    group: 'invariant',
     why: '一覧は別の軸。',
     run: (s) => s.getState().setLedgerMode(LEDGER_MODE.History),
   },
-  setLedgerTree: { group: 'invariant', why: '同上。', run: (s) => s.getState().setLedgerTree(true) },
+  setLedgerTree: { why: '同上。', run: (s) => s.getState().setLedgerTree(true) },
   setLedgerQuery: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setLedgerQuery('あ'),
   },
   toggleLedgerExpanded: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().toggleLedgerExpanded(A_FEATURE, false),
   },
   expandLedgerPath: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().expandLedgerPath([A_FEATURE]),
   },
   // -- 対象の印（`markedFeatures`。増分 7 / 設計書 §D.5）-----------------------
   // 表示状態と同じ扱い（保存ファイルに載らない）ので、不変条件の走査に入れる。
   toggleFeatureMark: {
-    group: 'invariant',
     why: '対象の印はセッション限りの集合で、選択も時刻も動かさない。',
     run: (s) => s.getState().toggleFeatureMark(asFeatureId('f-1')),
   },
   setFeatureMarks: {
-    group: 'invariant',
     why: '同上（まとめて置き換える）。',
     run: (s) => s.getState().setFeatureMarks([asFeatureId('f-1')]),
   },
   clearFeatureMarks: {
-    group: 'invariant',
     why: '同上（全部外す）。',
     run: (s) => s.getState().clearFeatureMarks(),
   },
   // -- 設定 -----------------------------------------------------------------
   setGridVisibleOverride: {
-    group: 'invariant',
     why: '設定は別の軸。',
     run: (s) => s.getState().setGridVisibleOverride(false),
   },
   // 増分 8E（G-12）: 赤道・0 度・180 度の強調の見え方。グリッドの上書きと同じ軸。
   setGridEmphasisVisible: {
-    group: 'invariant',
     why: '設定は別の軸。',
     run: (s) => s.getState().setGridEmphasisVisible(false),
   },
   getUnshareSuppression: {
-    group: 'invariant',
     why: '共有解除の一時メモを読むだけ。状態を書かず、道具・鍵には触らない。',
     run: (s) => {
       const state = s.getState();
@@ -2388,45 +2313,37 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     },
   },
   setSnapSettings: {
-    group: 'invariant',
     why: '同上（作図中の吸着）。',
     run: (s) => s.getState().setSnapSettings({ enabled: false }),
   },
   updateProjectSetting: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().updateProjectSetting('gridSpacingDeg', 5),
   },
   setProjectTimelineRangeYears: {
-    group: 'invariant',
     why: '同上（帯の両端を一度に）。',
     run: (s) => s.getState().setProjectTimelineRangeYears(0, 9000),
   },
   timeRangeMovesCurrentTime: {
-    group: 'invariant',
     why: '範囲を変えたら年が補正されるかを答えるだけ（B492）。何も書かない。',
     run: (s) => {
       s.getState().timeRangeMovesCurrentTime(0, 9000);
     },
   },
   updateAppSetting: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().updateAppSetting('renderFps', 30),
   },
   hydrateAppSettings: {
-    group: 'invariant',
     why: '同上（アプリ側の設定ファイルから読んだアプリ全体設定を入れる）。',
     run: (s) => s.getState().hydrateAppSettings({ ...DEFAULT_APP_SETTINGS, renderFps: 30 }),
   },
   reflectLoadedProject: {
-    group: 'scenario',
     why: '読み込み・新規は鍵を読むだけへ戻し道具を外す ―― まさに 2 つを一緒に書く操作。',
     run: (s) => s.getState().reflectLoadedProject({ tag: 'd1' }, {}),
   },
-  markProjectSaved: { group: 'invariant', why: '未保存の印だけ。', run: (s) => s.getState().markProjectSaved() },
+  markProjectSaved: { why: '未保存の印だけ。', run: (s) => s.getState().markProjectSaved() },
   markProjectWritten: {
-    group: 'invariant',
     why: '未保存の印と、その基準だけ。',
     run: (s) => {
       const st = s.getState();
@@ -2481,13 +2398,9 @@ describe('A5: 表の網羅（新しい操作を足したら必ずここへ来る
     expect(actual).toEqual(listed);
   });
 
-  it('表の行はすべて分類と理由を持つ（分類だけ書いて理由を書かない行を許さない）', () => {
+  it('表の行はすべて理由を持つ', () => {
     for (const [key, entry] of Object.entries(TOOL_MODE_OPERATIONS)) {
       expect({ key, hasWhy: entry.why.length > 0 }).toEqual({ key, hasWhy: true });
-      // `unrelated` 以外は必ず呼べる形を持つ（呼ばずに分類だけ書いた行を許さない）。
-      if (entry.group !== 'unrelated') {
-        expect({ key, hasRun: entry.run !== undefined }).toEqual({ key, hasRun: true });
-      }
     }
   });
 
@@ -2502,9 +2415,7 @@ describe('A5: 表の網羅（新しい操作を足したら必ずここへ来る
 });
 
 describe('A5: どの操作のあとでも mode と activeTool は導出式のとおり', () => {
-  for (const [key, entry] of Object.entries(TOOL_MODE_OPERATIONS)) {
-    const run = entry.run;
-    if (run === undefined) continue;
+  for (const [key, { run }] of Object.entries(TOOL_MODE_OPERATIONS)) {
     it(`${key} のあと（${String(START_STATES.length)} 通りの開始状態）`, () => {
       for (const start of START_STATES) {
         const store = makeStore(undefined, start.initial);

@@ -651,8 +651,7 @@ describe('edit-mode edge-handle drag drives an EdgeAdd session (FR-87)', () => {
 
 // B138 — 1 つの編集処理が頂点の移動・面の移動・辺からの頂点の追加を確定する。操作名（確定と取り消しの
 // 表示文）はバインディングを作るときに決まるので、本番ではツールごとにバインディングを選ぶ
-// （`startProcessFor`）。以前は 1 つのバインディングで操作名を渡しておらず、どれも「素性の変更」と
-// 表示していた。
+// （`startProcessFor`）。
 describe('startProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', () => {
   function setupByTool(hit: HitResult, extra: ExtraDeps = {}) {
     const asked: string[] = [];
