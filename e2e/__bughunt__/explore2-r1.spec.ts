@@ -192,14 +192,13 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
 
       const first = await commitFaceMaybeConflict(page, firstCx, firstCy, ovHalf);
       await shot(page, 'first-face');
-      if (first !== 'committed') {
-        record('conflict-setup', `first face did not commit cleanly: ${first}`);
-      }
+      expect(first, '1 枚目の面は確定できる').toBe('committed');
       await checkCamera(page, 'after-first-face');
 
       // Second face overlapping the first (shifted by < half so it intrudes).
       const second = await commitFaceMaybeConflict(page, secondCx, secondCy, ovHalf);
       await shot(page, 'second-face-overlap');
+      expect(second, '重なる面も、確定まで進める').not.toBe('rejected');
 
       if (second === 'conflict') {
         record('conflict-modal-fired', 'overlapping add真に paused on conflict modal');

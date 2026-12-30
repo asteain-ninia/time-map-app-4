@@ -281,8 +281,8 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
           const committed = await commitExplorationReparent(page, record);
           expect(committed, 'reparent must actually commit before undo').toBe(true);
           const afterReparent = await checkParity(page, 'after-reparent');
-          // 受け手の末端地物は集約になり、元の土地が直轄領として1件増える。
-          expect(afterReparent, 'reparent-count-change including new direct domain').toBe(beforeReparent + 1);
+          // 受け手には直轄領が 1 件できる。渡した側は直轄領だけになって 1 枚の面に見えるので、1 件減る。
+          expect(afterReparent, 'reparent-count: receiver gains a direct domain, source becomes one face').toBe(beforeReparent);
           await shot(page, 'reparented');
           await stepExplorationHistory(page, 'undo', COMMAND_LABEL_TEXT.affiliation);
           expect(await checkParity(page, 'after-reparent-undo'), 'reparent-undo-count').toBe(beforeReparent);
@@ -670,7 +670,8 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
           if (enabled) {
             expect(await commitExplorationReparent(page, rec), 'iso reparent committed').toBe(true);
             const afterRp = await listCount();
-            expect(afterRp, 'iso reparent creates a direct domain').toBe(beforeRp + 1);
+            // 受け手に直轄領が 1 件でき、渡した側は 1 枚の面に見えるので 1 件減る。
+            expect(afterRp, 'iso reparent: receiver gains a direct domain, source becomes one face').toBe(beforeRp);
             await stepExplorationHistory(page, 'undo', COMMAND_LABEL_TEXT.affiliation);
             expect(await listedFeatureCount(page), 'iso-reparent-undo').toBe(beforeRp);
             expect(await r()).toBe('1');
