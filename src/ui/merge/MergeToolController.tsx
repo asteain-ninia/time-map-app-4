@@ -66,6 +66,8 @@ import { initialTargetOf } from '../shell/tool-initial-target';
 import { TOOL_ID } from '../shell/tools';
 import { useToolKeydown } from '../shell/useToolKeydown';
 
+import { END_CHILDREN_CHOICE, type EndChildrenChoice } from '../property/promoted-children-impact';
+
 import { MergeOptionsDialog } from './MergeOptionsDialog';
 import { NO_MERGE_LATER_NOTICE, type MergeLaterNotice } from './merge-later-anchors-notice';
 import { MERGE_STRINGS } from './strings';
@@ -136,6 +138,10 @@ export interface MergeDialogNotices {
    * 途中で存在しなくなって再び存在する結合対象の知らせ（B389・B558）。空でなければ、再び存在する年からの扱いの選択を出す。
    */
   readonly absenceCrossingNotice?: ((targetIds: readonly FeatureId[]) => readonly string[]) | undefined;
+  /** 下位領域ごと終わる予定の結合対象の知らせ（B730）。空でなければ、下位領域の扱いの選択を出す。 */
+  readonly endWithChildrenNotice?:
+    | ((targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => readonly string[])
+    | undefined;
 }
 
 export interface MergeToolControllerProps<S> extends MergeDialogNotices {
@@ -590,8 +596,8 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
 }
 
 /**
- * 開いている間の結合のダイアログ。存在しない期間の後の扱いの選択（B389・B558）を持ち、選んだ扱いで確定したときの予告を渡す。
- * 開くたびに作り直すので、選択は初めの値（再び存在する年からは元の地物）か、持ち越した選択（B491）から始まる。
+ * 開いている間の結合のダイアログ。存在しない期間の後の扱いの選択（B389・B558）と下位領域の終了の選択（B730）を持ち、選んだ扱いで確定したときの予告を渡す。
+ * 開くたびに作り直すので、選択は初めの値（再び存在する年からは元の地物、下位領域は残す）か、持ち越した選択（B491）から始まる。
  */
 function ChoosingDialog({
   merge,
@@ -603,12 +609,19 @@ function ChoosingDialog({
   readonly notices: MergeDialogNotices;
 }): JSX.Element {
   const { targetIds, confirmWith } = merge;
-  const { absenceCrossingNotice, laterNotice, emptiedNotice, directDomainPreview, parentAbsenceNotice } = notices;
+  const { absenceCrossingNotice, endWithChildrenNotice, laterNotice, emptiedNotice, directDomainPreview, parentAbsenceNotice } = notices;
   const [chosen, setChosen] = useState<CarryAcrossAbsence>(
     merge.carriedChoice?.carryAcrossAbsence ?? CARRY_ACROSS_ABSENCE.Stop,
   );
   const crossingLines = useMemo(() => absenceCrossingNotice?.(targetIds) ?? [], [absenceCrossingNotice, targetIds]);
   const carry = crossingLines.length > 0 ? chosen : undefined;
+  const [endChildren, setEndChildren] = useState<EndChildrenChoice>(
+    merge.carriedChoice?.endWithChildren === true ? END_CHILDREN_CHOICE.Together : END_CHILDREN_CHOICE.Keep,
+  );
+  const endChildrenLines = useMemo(
+    () => endWithChildrenNotice?.(targetIds, carry) ?? [],
+    [endWithChildrenNotice, targetIds, carry],
+  );
   const { refusal, inheritedLines, laterAnchorLines } = useMemo<MergeLaterNotice>(
     () => laterNotice?.(targetIds, carry) ?? NO_MERGE_LATER_NOTICE,
     [laterNotice, targetIds, carry],
@@ -639,6 +652,7 @@ function ChoosingDialog({
       {...(emptiedLinesOf === undefined ? {} : { emptiedNotice: emptiedLinesOf })}
       {...(directDomainPreviewOf === undefined ? {} : { directDomainPreview: directDomainPreviewOf })}
       absenceChoice={{ lines: crossingLines, value: chosen, onChange: setChosen }}
+      endChildrenChoice={{ lines: endChildrenLines, value: endChildren, onChange: setEndChildren }}
       refusal={refusal}
       inheritedLines={inheritedLines}
       laterAnchorLines={laterAnchorLines}
@@ -647,6 +661,7 @@ function ChoosingDialog({
         confirmWith(parentDecision, propertyDecision, {
           ...options,
           ...(carry === undefined ? {} : { carryAcrossAbsence: carry }),
+          ...(endChildrenLines.length === 0 ? {} : { endWithChildren: endChildren === END_CHILDREN_CHOICE.Together }),
         })
       }
       onCancel={merge.cancelChoose}

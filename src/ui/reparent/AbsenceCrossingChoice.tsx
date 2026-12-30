@@ -5,6 +5,7 @@
 // 出すかどうかは呼ぶ側が決める（そのような期間が無ければ出さない）。
 
 import { CARRY_ACROSS_ABSENCE, type CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
+import { ChoiceFieldset } from '../shell/ChoiceFieldset';
 
 export interface AbsenceCrossingChoiceProps {
   /** 存在しない期間の知らせ（地物と期間ごとに 1 行）。 */
@@ -18,28 +19,17 @@ export interface AbsenceCrossingChoiceProps {
 }
 
 export function AbsenceCrossingChoice(props: AbsenceCrossingChoiceProps): JSX.Element {
-  const { lines, value, onChange, text, classNames, testIdPrefix } = props;
-  const group = `${testIdPrefix}-absence-crossing`;
+  const { text, testIdPrefix, ...rest } = props;
   return (
-    <fieldset className={classNames.section} data-testid={group}>
-      <legend>{text.heading}</legend>
-      {lines.map((line, i) => (
-        <p key={`${String(i)}-${line}`} className={classNames.note}>
-          {line}
-        </p>
-      ))}
-      {([CARRY_ACROSS_ABSENCE.Stop, CARRY_ACROSS_ABSENCE.Carry] as const).map((choice) => (
-        <label key={choice} className={classNames.choice}>
-          <input
-            type="radio"
-            name={group}
-            data-testid={`${testIdPrefix}-absence-${choice}`}
-            checked={value === choice}
-            onChange={() => onChange(choice)}
-          />
-          {text[choice]}
-        </label>
-      ))}
-    </fieldset>
+    <ChoiceFieldset
+      {...rest}
+      heading={text.heading}
+      options={([CARRY_ACROSS_ABSENCE.Stop, CARRY_ACROSS_ABSENCE.Carry] as const).map((choice) => ({
+        value: choice,
+        label: text[choice],
+        testId: `${testIdPrefix}-absence-${choice}`,
+      }))}
+      testId={`${testIdPrefix}-absence-crossing`}
+    />
   );
 }

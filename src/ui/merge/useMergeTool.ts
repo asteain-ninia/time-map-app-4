@@ -157,6 +157,7 @@ export interface MergeCarriedChoice {
   readonly propertyDecision: PropertyDecision;
   readonly directDomainNameOverride?: string | undefined;
   readonly carryAcrossAbsence?: CarryAcrossAbsence | undefined;
+  readonly endWithChildren?: boolean | undefined;
 }
 
 /** 結合のダイアログの確定が、上位領域とプロパティのほかに渡すもの。 */
@@ -164,6 +165,8 @@ export interface MergeConfirmOptions {
   readonly directDomainNameOverride?: string;
   /** 存在しない期間の後の扱い（B389）。選択を出していなければ渡さない。 */
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
+  /** 下位領域ごと終わる予定の結合対象の下位領域を、予定どおり終わらせるか（B730）。選択を出していなければ渡さない。 */
+  readonly endWithChildren?: boolean;
 }
 
 export interface UseMergeToolState {
@@ -449,6 +452,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
           ? {}
           : { directDomainNameOverride: options.directDomainNameOverride }),
         ...(options?.carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence: options.carryAcrossAbsence }),
+        ...(options?.endWithChildren === undefined ? {} : { endWithChildren: options.endWithChildren }),
       });
       if (result.status === MERGE_STATUS.Rejected) {
         setMessage(rejectionMessage(result));
@@ -467,6 +471,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
           propertyDecision,
           directDomainNameOverride: options?.directDomainNameOverride,
           carryAcrossAbsence: options?.carryAcrossAbsence,
+          endWithChildren: options?.endWithChildren,
         });
       };
       switch (processResult.status) {

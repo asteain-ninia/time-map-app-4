@@ -1680,6 +1680,7 @@ export function App(): JSX.Element {
     carveEndNoticeOf,
     mergeLaterNoticeOf,
     mergeAbsenceCrossingNoticeOf,
+    mergeEndWithChildrenNoticeOf,
     reparentCarryNoticeOf,
     reparentEmptiedNoticeOf,
     reparentAbsenceCrossingNoticeOf,
@@ -2531,6 +2532,7 @@ export function App(): JSX.Element {
               emptiedNotice={mergeEmptiedNoticeOf}
               laterNotice={mergeLaterNoticeOf}
               absenceCrossingNotice={mergeAbsenceCrossingNoticeOf}
+              endWithChildrenNotice={mergeEndWithChildrenNoticeOf}
               directDomainPreview={mergeDirectDomainPreviewOf}
             />
             <ReparentToolController<DomainRoot>
