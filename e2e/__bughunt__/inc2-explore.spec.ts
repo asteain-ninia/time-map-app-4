@@ -97,7 +97,6 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
     test.setTimeout(300_000);
     const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-inc2-explore-'));
     const workingCopy = join(workDir, REAL_DATA_FILE);
-    const saveTarget = join(workDir, 'explored.gimoza');
     copyFileSync(canonicalPath, workingCopy);
     const canonicalBefore = statSync(canonicalPath);
     const observations: string[] = [];
@@ -274,7 +273,6 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
       console.log(['--- 増分 2 探索の観察 ---', ...observations].join('\n'));
       await app.close();
       rmSync(workDir, { recursive: true, force: true });
-      rmSync(saveTarget, { force: true });
     }
 
     // 正準ファイルが 1 バイトも動いていないこと（開発ガイド §5.48）。

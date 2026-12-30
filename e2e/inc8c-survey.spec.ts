@@ -253,7 +253,7 @@ async function twoFaces(page: Page) {
   const bId = await commitSquareFace(page, bX, cy, half, { name: '面B' });
   expect(aId).not.toBe(bId);
   expect(await activeFeature(page)).toBe(bId);
-  return { cy, aX, bX, half, aId, bId };
+  return { cy, aX, bX, aId, bId };
 }
 
 /** 画面の x・y と経度・緯度の対応（正距円筒なので一次式）。 */

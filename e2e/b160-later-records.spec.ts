@@ -132,6 +132,9 @@ async function parentAt(page: Page, row: Target, year: number): Promise<string> 
   return ((await page.getByTestId('parent-value').textContent()) ?? '').trim();
 }
 
+/** 開き直しで板が出ないかを見張る長さ。 */
+const BOARD_TIMEOUT = 30_000;
+
 test.describe('B160 — 実データのコピーで、後の年の記録を持つ地物の所属変更', () => {
   test.skip(!existsSync(canonicalPath), `実データ ${REAL_DATA_FILE} が無い`);
 
@@ -173,7 +176,7 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       expect(preview).not.toContain('「正統ノル王国」の0年の記録を変更します。');
       expect(await parentAt(page, PERESSA, 3400)).toBe(DERE.name);
       await saveWithoutPreSave(page);
-      expect(await reopenWithoutBoards(page, copy)).toBe('loaded');
+      expect(await reopenWithoutBoards(page, copy, BOARD_TIMEOUT)).toBe('loaded');
       await leaveViewMode(page);
       expect(await parentAt(page, PERESSA, 3400)).toBe(DERE.name);
       expect(await parentAt(page, PERESSA, 3200)).toBe(DERE.name);
@@ -196,7 +199,7 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       expect(await parentAt(page, ESSA, 3400)).toBe(NEW_PROVINCE);
       expect(await parentAt(page, GUSI, 3400)).toBe(NEW_PROVINCE);
       await saveWithoutPreSave(page);
-      expect(await reopenWithoutBoards(page, copy)).toBe('loaded');
+      expect(await reopenWithoutBoards(page, copy, BOARD_TIMEOUT)).toBe('loaded');
     } finally {
       await app.close();
     }
@@ -217,7 +220,7 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       await reparentMarked(page, [PERESSA], { kind: 'existing', id: DERE.id, name: DERE.name });
       expect(await parentAt(page, PERESSA, 3500)).toBe(DERE.name);
       await saveWithoutPreSave(page);
-      expect(await reopenWithoutBoards(page, copy)).toBe('loaded');
+      expect(await reopenWithoutBoards(page, copy, BOARD_TIMEOUT)).toBe('loaded');
     } finally {
       await app.close();
     }
@@ -246,7 +249,7 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       };
       await expectWhole();
       await saveWithoutPreSave(page);
-      expect(await reopenWithoutBoards(page, copy)).toBe('loaded');
+      expect(await reopenWithoutBoards(page, copy, BOARD_TIMEOUT)).toBe('loaded');
       await leaveViewMode(page);
       await expectWhole();
     } finally {
@@ -279,7 +282,7 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       await expect(page.getByTestId('app-can-redo')).toHaveText('0');
       expect(await parentAt(page, GAMI, 3400)).toBe(RAV.name);
       await saveWithoutPreSave(page);
-      expect(await reopenWithoutBoards(page, copy)).toBe('loaded');
+      expect(await reopenWithoutBoards(page, copy, BOARD_TIMEOUT)).toBe('loaded');
     } finally {
       await app.close();
     }

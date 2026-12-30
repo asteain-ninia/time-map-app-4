@@ -110,7 +110,6 @@ interface CutClicks {
   readonly key: string;
   readonly label: string;
   readonly areaShareOf1771: number;
-  readonly cutIsLarger: boolean;
   readonly cutPieceAt: LonLat;
   readonly restAt: LonLat;
   readonly points: LonLat[];
