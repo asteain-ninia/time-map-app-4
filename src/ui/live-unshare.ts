@@ -76,7 +76,6 @@ import {
 } from '../domain/command/index';
 import type { NextTargetPreference } from '../domain/selection/index';
 import {
-  createIdGeneratorState,
   type IdGeneratorState,
   type TimeSource,
 } from '../domain/id-generator';
@@ -392,6 +391,3 @@ export function runUnshare(intent: UnshareIntent, ports: UnsharePorts): CommandR
   if (ports.recordCommit(command, preference) !== false) ports.onDetached?.(plan.detachedPairs);
   return result;
 }
-
-/** A fresh id-generator state (used by tests / thin adapters that have no live state). */
-export { createIdGeneratorState };

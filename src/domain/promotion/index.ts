@@ -5,31 +5,14 @@
 // 存在しないものとして扱う (`hierarchy/existence.ts`)。Electron/React/Canvas 非依存。
 
 export {
-  DIRECT_DOMAIN_NAME_SUFFIX,
-  defaultDirectDomainName,
-  directDomainName,
-  type DirectDomainIdPorts,
-  type BuiltDirectDomainShape,
-  buildDirectDomainShape,
-} from './direct-domain';
-
-export {
   type DirectDomainMintPorts,
   type DirectDomainForLeafResult,
   buildDirectDomainForLeaf,
 } from './promote';
 
-export {
-  type DirectDomainOverTimeFailure,
-  type MaterializeOverTimeOptions,
-  type MaterializeOverTimeResult,
-  materializeDirectDomainOverTime,
-  tryMaterializeDirectDomainOverTime,
-} from './materialize-over-time';
+export { materializeDirectDomainOverTime } from './materialize-over-time';
 
 export {
-  type MidEdgeContact,
   findMidEdgeContact,
-  midEdgeIndexOnRing,
   stageMayComeFromMidEdge,
 } from './mid-edge-contact';

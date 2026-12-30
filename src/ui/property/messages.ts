@@ -6,8 +6,7 @@
 // one-to-one (受け入れ基準 1, 教訓 5.29). Stringly-duplicated copies would let a
 // branch drift; the single table prevents it.
 
-import { FEATURE_KIND, type FeatureKind } from '../../domain/feature';
-import { MAX_DETAIL_DOCUMENT_LENGTH } from '../../domain/index';
+import { FEATURE_KIND, type FeatureKind, MAX_DETAIL_DOCUMENT_LENGTH } from '../../domain/feature';
 // 鍵のラベルは `shell/strings.ts` が唯一の置き場（`shell/strings.ts` は何も import
 // しないので循環しない）。下の {@link PROPERTY_STRINGS.viewOnlyNotice} が案内する
 // ボタンの文字と、実際にボタンへ出る文字を**同じ 1 本から取る**（教訓 5.29）。

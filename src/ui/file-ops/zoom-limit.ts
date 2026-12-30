@@ -16,6 +16,7 @@
 // zoomAtCursor). This module produces the {@link ZoomRange} VALUE; it never
 // re-implements the clamp judgement (単一の真実源).
 
+// 境界の判定は中核の 1 本（保存ファイルの読み込みと同じ述語。写しを持たない）。
 import { isWithinZoomBoundary } from '../../domain/persistence/settings-constraints';
 import {
   ZOOM_LIMIT_CEIL,
@@ -24,9 +25,6 @@ import {
 } from '../state/settings';
 
 import { ZOOM_LIMIT_TEXT } from './strings';
-
-// 境界の判定は中核の 1 本（保存ファイルの読み込みと同じ述語。写しを持たない）。
-export { isWithinZoomBoundary };
 
 /**
  * The render-layer clamp shape (`render/camera#ZoomRange`) reproduced here as a

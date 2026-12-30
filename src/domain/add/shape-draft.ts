@@ -11,7 +11,7 @@
 // `ShapeDraft` need not re-check the minimums (不正状態を表現不能, 技術方針 2.1).
 
 import type { WorldCoordinate } from '../coordinate';
-import { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG } from '../geo/long-edge';
+import { longEdgeStartIndexes } from '../geo/long-edge';
 import { samePointAcrossSeam } from '../geo/seam';
 import { ringHasNoArea, ringSelfIntersects } from '../geometry/predicates';
 import { ringOverlapsOwnWorldTurn } from '../geometry/ring-flaws';
@@ -147,15 +147,6 @@ export const CONFIRM_STATUS = {
 export type ConfirmResult =
   | { readonly status: typeof CONFIRM_STATUS.Ok; readonly draft: ShapeDraft }
   | { readonly status: typeof CONFIRM_STATUS.Rejected; readonly rejection: ShapeRejection };
-
-// --- 1 辺で経度 180 度以上を渡る辺（N-51 / 技術方針 §6.8）--------------------
-
-// 述語そのものは `domain/geo/long-edge.ts` へ移した（増分 3 の手直し A5）。追加だけでなく
-// **編集・ナイフ・結合・穴あけ・リング編集の確定**も同じ 1 本を呼ぶ必要が出たためである
-// （反証 #4 / GPT #7: 追加では断られる形が、編集では作れてしまっていた）。ここからの
-// 再輸出は、既にこの名前で読んでいる呼び出し側（`render/add-batch` ほか）を折らないためで、
-// **定義は 1 か所しか無い**（教訓 5.29）。
-export { longEdgeStartIndexes, MAX_EDGE_LON_SPAN_DEG };
 
 /** その道具の形が閉じるか（面だけが閉じる）。 */
 export function isClosedTool(kind: AddToolKind): boolean {

@@ -94,9 +94,6 @@ export function basemapAspectQuestion(dims: {
   }
 }
 
-/** 画面に出す言葉（教訓 5.19）。設計書 §F の G-10 の文に合わせる。 */
-export { BASEMAP_ASPECT_STRINGS };
-
 /**
  * 補正したとき、画像が地図の中で縮んで見える向き（増分 8E の手直し）。横が足りない画像（2:1 より
  * 縦長）は横に余白を足すので横方向に、縦が足りない画像は縦方向に縮んで見える。

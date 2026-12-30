@@ -16,7 +16,7 @@ import {
   type LeafFeature,
 } from '../domain/feature';
 import { existenceIndexOf, existenceIntervals, existingSliceAt, recordedSliceAt } from '../domain/hierarchy/existence';
-import { asAnchorId, asFeatureId, asRingId, asVertexId, type AnchorId, type FeatureId } from '../domain/ids';
+import { asAnchorId, asFeatureId, asRingId, asVertexId, type AnchorId } from '../domain/ids';
 import { checkConsistency, type Inconsistency } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
 import { DEFAULT_UI_SETTINGS } from '../domain/persistence/default-ui-settings';
@@ -269,5 +269,3 @@ export class VanishApp {
     };
   }
 }
-
-export type { FeatureId };

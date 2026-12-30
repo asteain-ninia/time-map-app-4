@@ -8,7 +8,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react';
-import type { ConflictShapes } from './conflict/index';
+import type { ConflictShapes } from './conflict/preview';
 import type { ApplyResolutionsWithProgress } from './conflict/useConflictResolution';
 import {
   PROCESS_STATUS,

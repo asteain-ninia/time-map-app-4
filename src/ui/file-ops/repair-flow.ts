@@ -326,9 +326,6 @@ export function repairOptionText(
   return option.label;
 }
 
-/** 件数つきの方法の文（{@link repairOptionText}）。 */
-export { REPAIR_OPTION_TEXT };
-
 /**
  * どの行も **最初の方法を選んだ状態**から始める（増分 8D / 設計書 §E.1 の V14 の手順 (b)）。
  * 修復方法の並びは「おすすめ順で、先頭が既定」（U14 の `repairOptionsFor`）。方法が 1 つしか無い

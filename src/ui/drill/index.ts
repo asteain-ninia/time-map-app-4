@@ -7,22 +7,9 @@
 // (教訓 5.7: domain/drill was dead code, referenced by zero UI). Import direction
 // ui → domain / render (allowed).
 
-export {
-  DRILL_FLOW,
-  useDrillTool,
-  type DrillFlow,
-  type UseDrillTool,
-  type UseDrillToolState,
-  type UseDrillToolActions,
-  type UseDrillToolOptions,
-  type StartDrillProcess,
-} from './useDrillTool';
-
-export { DRILL_STRINGS } from './strings';
+export { type StartDrillProcess } from './useDrillTool';
 
 export {
   DrillToolController,
-  NO_DRILL_DRAW_SINK,
-  type DrillToolControllerProps,
   type DrillDrawSink,
 } from './DrillToolController';

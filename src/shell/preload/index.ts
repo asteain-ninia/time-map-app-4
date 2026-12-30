@@ -192,5 +192,3 @@ export function exposeE2eHarnessIfRequested(
 exposeE2eHarnessIfRequested(process.argv, (key, value) => {
   contextBridge.exposeInMainWorld(key, value);
 });
-
-export type { TimeMapApi };

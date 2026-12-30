@@ -7,38 +7,7 @@
 // 依存しない。
 
 export {
-  type CoordinateDisplay,
-  type DmsParts,
-  COMPASS,
-  DECIMAL_PLACES,
-  DMS_SECOND_PLACES,
-  INVALID_VALUE_TEXT,
-  representativeLon,
-  formatLatDecimal,
-  formatLonDecimal,
-  formatLatDms,
-  formatLonDms,
-  toDmsParts,
-  formatCoordinate,
-} from './coords-format';
-
-export {
-  MAX_PATH_SEGMENTS,
-  MIN_PATH_SEGMENTS,
-  DEGREES_PER_SEGMENT,
-  segmentCountForAngle,
-  greatCirclePath,
-  equirectangularPath,
-} from './great-circle-path';
-
-export { type SurveyMeasurement, measureSurveyPair } from './measure';
-
-export {
-  type SurveyPhase,
-  type SurveyLine,
-  type SurveyDraft,
   type SurveyState,
-  type RemovedSurveyLine,
   SURVEY_PHASE,
   initialSurveyState,
   enableSurveyMode,
@@ -52,8 +21,4 @@ export {
   forgetRemovedSurveyLine,
 } from './survey-state';
 
-export {
-  type SurveyLineHit,
-  SURVEY_LINE_HIT_TOLERANCE_PX,
-  surveyLinesAt,
-} from './survey-hit-test';
+export { surveyLinesAt } from './survey-hit-test';

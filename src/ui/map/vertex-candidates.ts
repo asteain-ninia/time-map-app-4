@@ -187,9 +187,6 @@ export function describeNearVertices(
 // 1 行の書式
 // ---------------------------------------------------------------------------
 
-/** 画面に表示される文言（教訓 5.64: 検査に文字列を直書きさせない）。 */
-export { VERTEX_CANDIDATE_ROW_STRINGS };
-
 /** 共有相手を名前で並べる上限件数。これを超える場合は「ほか N 件」と表示する。 */
 const SHARED_NAMES_MAX = 2;
 

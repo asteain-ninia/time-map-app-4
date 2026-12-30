@@ -234,7 +234,3 @@ export function exceedsDragThreshold(
   }
   return screenDistanceSq(ox, oy, x, y) >= thresholdPx * thresholdPx;
 }
-
-/** 頂点の当たり判定を組み立てる呼び出し側が同じ種別定数を使えるよう再エクスポートする。 */
-export { HIT_KIND };
-export type { HitResult, EditMode };

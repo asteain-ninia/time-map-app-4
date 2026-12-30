@@ -36,12 +36,11 @@ import type { OpenImageResponse } from '../../shell/ipc/contract';
 
 import {
   BASEMAP_ASPECT_CHOICE,
-  BASEMAP_ASPECT_STRINGS,
   basemapAspectQuestion,
   type BasemapAspectChoice,
   type BasemapAspectQuestion,
 } from './basemap-aspect';
-import { BASEMAP_REPLACE_TEXT } from './strings';
+import { BASEMAP_REPLACE_TEXT, BASEMAP_ASPECT_STRINGS } from './strings';
 
 /**
  * The base-map `source` marker stamped when a PRESET / empty project adopts a user
@@ -96,14 +95,6 @@ export type BasemapReplaceOutcome =
       readonly reason: BaseMapImageRejection;
     }
   | { readonly status: typeof BASEMAP_REPLACE_OUTCOME.Discarded };
-
-/**
- * FR-115 日本語 notice for a rejected image (unreadable / wrong format /
- * out-of-bounds dimensions). Surfaced through the caller's `notify` before the
- * honest no-op, so the user learns WHY nothing changed (拒否理由は通知でも, 教訓 5.26).
- */
-export const BASEMAP_REPLACE_REJECT_NOTICE =
-  BASEMAP_REPLACE_TEXT.rejectNotice;
 
 /** The injected ports for {@link runBasemapReplace} (all effects are the caller's). */
 export interface BasemapReplacePorts {
@@ -226,7 +217,7 @@ export async function runBasemapReplace(
   if (!check.ok) {
     //明白に不正な画像は適用前に拒否 (+ FR-115 notify): the project asset is never
     // touched, so no downstream save can persist a broken base map (Codex 規律).
-    ports.notify?.(BASEMAP_REPLACE_REJECT_NOTICE);
+    ports.notify?.(BASEMAP_REPLACE_TEXT.rejectNotice);
     return { status: BASEMAP_REPLACE_OUTCOME.Rejected, reason: check.reason };
   }
 
@@ -240,7 +231,7 @@ export async function runBasemapReplace(
   // for header-accepted bytes.
   const decodable = await (ports.decodeProbe ?? probeImageDecodable)(bytes, check.mimeType);
   if (!decodable) {
-    ports.notify?.(BASEMAP_REPLACE_REJECT_NOTICE);
+    ports.notify?.(BASEMAP_REPLACE_TEXT.rejectNotice);
     return {
       status: BASEMAP_REPLACE_OUTCOME.Rejected,
       reason: BASE_MAP_IMAGE_REJECTION.Undecodable,
@@ -269,7 +260,7 @@ export async function runBasemapReplace(
             ? null
             : (ports.checkBytes ?? checkBaseMapImageBytes)(fixed);
         if (fixed === undefined || fixed === null || fixedCheck === null || !fixedCheck.ok) {
-          ports.notify?.(ports.correctFailedNotice ?? BASEMAP_REPLACE_REJECT_NOTICE);
+          ports.notify?.(ports.correctFailedNotice ?? BASEMAP_REPLACE_TEXT.rejectNotice);
           return {
             status: BASEMAP_REPLACE_OUTCOME.Rejected,
             reason: fixedCheck !== null && !fixedCheck.ok

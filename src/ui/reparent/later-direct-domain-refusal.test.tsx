@@ -35,7 +35,8 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
-import { createLiveAffiliationBinding, rejectionOfThrow } from '../consistency-binding';
+import { createLiveAffiliationBinding } from '../consistency-binding';
+import { rejectionOfThrow } from '../rejection-of-throw';
 import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');

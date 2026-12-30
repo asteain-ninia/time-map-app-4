@@ -4,7 +4,7 @@
  * 集約し、ドリフトを生まない). The shell is a CSS grid: top menu / a 3-column
  * main row (toolbar | map | sidebar) / bottom timeline / status bar. The map
  * column is fluid (1fr); 周辺 panels follow. Min size 800×600 is enforced on the
- * root, matching the Electron window minimum (window-config.ts, FR-114). The map
+ * root, matching the Electron window minimum (domain/window-constants.ts, FR-114). The map
  * input layer and front overlay layering (教訓 5.14) are expressed here. */
 
 /* --- Theme tokens + global reset ------------------------------------------

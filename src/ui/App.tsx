@@ -48,10 +48,8 @@ import {
 } from './map/aggregate-move';
 import { AppShell, SIDEBAR_SECTION, isEditingCommand } from './shell';
 import { buildSidebarContent } from './shell/SidebarContent';
-import {
-  DetailPanels,
-  closeDetailPanel,
-} from './property';
+import { DetailPanels } from './property';
+import { closePanel } from './property/detail-panels';
 import { propertyValuesEqual, valuesFromFeature } from './property/edit-intent';
 import { Timeline } from './timeline/Timeline';
 // 作中時刻を画面・ログへ出す整形は U21 の `formatTimePoint` が単一の真実源
@@ -119,11 +117,9 @@ import {
 } from './survey/index';
 import { useSurveyLineCommands } from './survey/useSurveyLineCommands';
 import './survey/survey.css';
-import { HelpToolsController } from './help-tools/index';
+import { HelpToolsController } from './help-tools/HelpToolsController';
 import { buildMarkedHighlight } from '../render/reaffiliation-batch';
-import {
-  ConflictResolutionModal,
-} from './conflict/index';
+import { ConflictResolutionModal } from './conflict/ConflictResolutionModal';
 import './conflict/conflict.css';
 // 増分 8E（V13）: 重なり解決の色見本と、解消したあとの状態行の文。
 import { participantFillColor } from './conflict/participant-color';
@@ -3312,7 +3308,7 @@ export function App(): JSX.Element {
               }
               // 存続期間・上位領域・面積などは、右サイドバーと同じ計算から出す（FR-99）。
               valuesOf={detailValuesOf}
-              onClose={(id) => setDetailPanels((s) => closeDetailPanel(s, id))}
+              onClose={(id) => setDetailPanels((s) => closePanel(s, id))}
             />
             {/* HB-10 観測フック (Ctrl+Y redo の挙動 E2E): mirror the live undo/redo
                 stack availability into hidden markers (既存 app-active-feature 方式).

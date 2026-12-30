@@ -25,7 +25,6 @@ import {
   canCircleWorld,
   canConfirm,
   isClosedTool,
-  longEdgeStartIndexes,
   placedVertex,
   placeVertex,
   readCircling,
@@ -33,6 +32,7 @@ import {
   writtenVertices,
   type AddSession,
 } from '../domain/add/index';
+import { longEdgeStartIndexes } from '../domain/geo/long-edge';
 import type { WorldCoordinate } from '../domain/coordinate';
 import { samePointAcrossSeam } from '../domain/geo/seam';
 import { circlingCoast, isReadableRing, oneTurnRings, pointsOf, type CirclingRing, type WorldArea } from '../domain/world-ring/world-ring';

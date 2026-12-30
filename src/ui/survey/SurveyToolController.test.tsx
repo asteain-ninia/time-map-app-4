@@ -17,16 +17,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { DrawPrimitive } from '../../render/map-renderer';
+import { NOOP_MAP_CAMERA_INPUT, type MapCameraInput } from '../map/index';
 import {
   EMPTY_HIT_TESTER,
   NOOP_ADD_PORT,
   NOOP_CONTEXT_MENU_PORT,
-  NOOP_MAP_CAMERA_INPUT,
   NOOP_SELECTION_PORT,
-  POINTER_BUTTON,
-  PointerDispatcher,
-  type MapCameraInput,
-} from '../map/index';
+} from '../map/ports';
+import { POINTER_BUTTON } from '../map/dispatch';
+import { PointerDispatcher } from '../map/PointerDispatcher';
 import type { Camera, Viewport } from '../../render';
 import { createSessionStore, type SessionStore } from '../state/store';
 import { EDIT_MODE, asToolId, type EditMode } from '../state/session';

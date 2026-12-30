@@ -168,9 +168,6 @@ const BREAK_PHRASE: Readonly<Record<RingBreak, string>> = {
   [RING_BREAK.PoleUnchanged]: RING_BREAK_PHRASE_TEXT.poleUnchanged,
 };
 
-/** 画面に出す文（何が起きたか → なぜか → 次に何をするか。設計書 §H.5）。 */
-export { RING_HIERARCHY_GATE_STRINGS };
-
 function isLeaf(feature: { readonly kind: string }): feature is LeafFeature {
   return feature.kind === FEATURE_KIND.Leaf;
 }

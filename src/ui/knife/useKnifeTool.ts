@@ -30,7 +30,7 @@ import type { Feature, LeafFeature, NewFeatureProperties } from '../../domain/fe
 import { FEATURE_KIND } from '../../domain/feature';
 import type { GeoParams } from '../../domain/geo/geo-params';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
-import { getVertex, type Vertex, type VertexStore } from '../../domain/vertex';
+import { getVertex, type VertexStore } from '../../domain/vertex';
 import type { VertexReuseCheck } from '../../domain/vertex-reuse';
 import {
   KNIFE_PHASE,
@@ -728,6 +728,3 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
     resetForSwitch,
   };
 }
-
-// Re-export inheritance helpers callers commonly need at the wiring site.
-export { type Vertex };

@@ -20,9 +20,10 @@ import { subtractAcrossSeam } from './subtract-across-seam';
 
 vi.mock('../geometry/index', async (importOriginal) => {
   const real = await importOriginal<typeof import('../geometry/index')>();
+  const { BOOLEAN_OP } = await import('../geometry/boolean-ops');
   const refused = () => ({
     status: real.BOOLEAN_OP_STATUS.Rejected,
-    op: real.BOOLEAN_OP.Difference,
+    op: BOOLEAN_OP.Difference,
     violations: [],
   });
   // 差分だけが、組み直しも含めて断る（和・共通部分はそのまま）。

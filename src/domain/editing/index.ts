@@ -7,38 +7,23 @@
 // domain へ内向き固定, 技術方針 2.13 / 5.4).
 
 export {
-  HANDLE_KIND,
-  type VertexHandle,
-  type EdgeHandle,
-  type EditHandles,
-  EMPTY_HANDLES,
-  computeHandles,
-} from './handles';
-
-export {
   type BoundaryEdge,
   type CandidateTerminal,
   type ParentContainment,
   type SlideBoundary,
   type SlideResult,
-  type SlideInput,
   type MovingVertexConstraint,
-  type SetSlideInput,
-  type SetSlideResult,
   constrainSlide,
   constrainSetSlide,
   setDeltaAdmitsSnap,
 } from './slide';
 
-export { type RigidDelta, rigidMoveDelta } from './rigid-delta';
+export { rigidMoveDelta } from './rigid-delta';
 
 export {
-  type ScreenXY,
   type WorldToScreen,
   type SnapCandidate,
   type SnapDecision,
-  type SnapInput,
-  SNAP_MAX_WORLD_DEGREES,
   decideSnap,
   snapRadiusPx,
 } from './snap';
@@ -47,41 +32,21 @@ export {
   EDIT_TOOL,
   type EditTool,
   type DragTarget,
-  type SlideState,
-  NO_SLIDE,
   type DragSession,
-  type DragUpdate,
   beginDrag,
   updateDrag,
-  isNoOp,
-  dragDelta,
   movingVertexIds,
   discardDrag,
 } from './drag-session';
 
 export {
-  type FeatureEditResult,
-  type SelectionDelta,
-  type VertexDeleteTarget,
-  type VertexDeleteStep,
-  type VertexDeleteChainResult,
-  addVertexToLine,
-  addVertexToLeafRing,
-  deletePointVertex,
-  deleteLineVertex,
-  deleteLeafVertex,
-  deleteVertex,
   deleteVertices,
   ringIdForVertexInFeature,
-  commandResultFromEditResult,
 } from './edit-ops';
 
 export {
   featureVertexIds,
-  moveFeatureVertices,
-  moveVertexSet,
   moveDraggedVertexSet,
-  planAggregateMove,
   type AggregateMovePlan,
 } from './move';
 
@@ -92,10 +57,7 @@ export {
   EDIT_REFUSAL,
   type EditRefusalKind,
   type MovingRing,
-  type ReleaseInput,
   type ReleaseProcess,
-  decideSharePairAtRelease,
-  vertexRenamesOfSnapshot,
   confirmRelease,
   prepareRelease,
   runReleaseProcess,

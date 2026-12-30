@@ -15,11 +15,7 @@ import { ZOrder } from '../shell/z-order';
 import type { FeatureLookup } from './contracts';
 import type { DetailValues } from './derived-values';
 import { DetailPanel } from './DetailPanel';
-import {
-  type DetailPanelsState,
-  EMPTY_DETAIL_PANELS,
-  closePanel,
-} from './detail-panels';
+import type { DetailPanelsState } from './detail-panels';
 
 export interface DetailPanelsProps {
   readonly state: DetailPanelsState;
@@ -104,13 +100,3 @@ export function DetailPanels(props: DetailPanelsProps): JSX.Element {
     </div>
   );
 }
-
-/** Helper close that removes a panel from the state model (for the host). */
-export function closeDetailPanel(
-  state: DetailPanelsState,
-  id: string,
-): DetailPanelsState {
-  return closePanel(state, id);
-}
-
-export { EMPTY_DETAIL_PANELS };

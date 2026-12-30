@@ -38,12 +38,6 @@ export const UNNAMED_KIND_WORD: Readonly<Record<FeatureKind, string>> = {
 /** 種類の分からない地物（どこにも見つからない）を呼ぶ語。 */
 export const UNKNOWN_KIND_WORD = PARTICIPANT_KIND_TEXT.unknownKind;
 
-/** 画面に出す言葉（教訓 5.19: 文言は定数を経由する）。 */
-export { PARTICIPANT_NAME_STRINGS };
-
-/** 名前の取り出しは domain の 1 本（`visibleFeatureName`）をそのまま公開する。 */
-export { visibleFeatureName };
-
 /**
  * 呼び名を組み立てる関数。名前があれば名前（`withYear` なら作成年を添える）、無ければ「名前のない〇
  * （〇年に作成）」を返す。**内部 ID は決して返さない**（N-18・N-22）。
