@@ -1,8 +1,8 @@
-// 右サイドバーの未確定変更のうち、存続期間（選んでいる歴史の錨の開始・終了）の分（B29）。
+// 右サイドバーの未確定の変更のうち、存続期間（選んでいる歴史の錨の開始・終了）の分。名前などと同じ
+// 下書きに入れ、［保存］1 回で確定する。
 //
-// 名前や見た目と同じ 1 つの下書きに入れ、［保存］の 1 回で一緒に確定する。ここは純粋な読み取りだけを持つ:
-// 欄の下の断り・保存の列の 1 行・保存に渡す操作は、全部 {@link readIntervalDraft} の同じ結果を使う
-// （別々に読むと、画面が言うことと保存の結果が食い違う）。
+// 欄の下の断り・保存の列の文・保存する操作は、全部 {@link readIntervalDraft} の同じ結果から作る。
+// 別々に読むと、画面の文と保存の結果が食い違う。
 
 import { changeStart, hasGapAfter, endTime, type AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorId, FeatureId } from '../../domain/ids';
@@ -41,7 +41,7 @@ export function intervalDraftOf(entry: AnchorEntry | null | undefined): Interval
   };
 }
 
-/** 同じ時点か（粒度まで同じ。500年 と 500年1月 は別の値として扱う＝粒度を落とす・上げる編集は変更）。 */
+/** 同じ時点か。月日をどこまで書いたかも比べるので、500年 と 500年1月 は別とみなす。 */
 export function sameTimePoint(a: TimeValue | null, b: TimeValue | null): boolean {
   if (a === null || b === null) return a === b;
   if (a.granularity !== b.granularity || a.year !== b.year) return false;
@@ -56,8 +56,8 @@ function isBlank(field: YmdDraft): boolean {
 }
 
 /**
- * 2 つの欄が同じ値を言っているか。打ち方だけの違い（「500」と「0500」）と、継続中と空の欄は同じとみなす。
- * 継続中の錨の終わりを、打っていないのに書き換えない（F2）。
+ * 2 つの欄が同じ値か。「500」と「0500」は同じ、継続中と空の欄も同じとみなす。
+ * 入力していないのに、継続中の歴史の錨の終わりを書き換えない。
  */
 function sameField(a: YmdDraft | null, b: YmdDraft | null, calendar: Calendar): boolean {
   const openA = a === null || isBlank(a);
@@ -101,8 +101,8 @@ export function changedIntervalFields(
 }
 
 /**
- * 未確定の変更を、新しい確定値へ引き継ぐ（元にした値から変えた項目だけを残す）。存続期間の入力は、入力したその
- * 歴史の錨にだけ残す。別の歴史の錨へ移すと、編集していない歴史の錨の年が変わってしまうため。
+ * 未確定の変更を、新しい確定値へ移す。元の値から変えた項目だけを残す。存続期間の入力は、
+ * 同じ歴史の錨にだけ残す。別の歴史の錨へ移すと、編集していない歴史の錨の年が変わる。
  */
 export function rebasePropertyDraft(
   draft: PropertyDraft,
@@ -123,7 +123,6 @@ export function rebasePropertyDraft(
   };
 }
 
-/** {@link readIntervalDraft} の答え。 */
 export interface IntervalReading {
   /** 確定済みの存続期間から変わっているか。 */
   readonly changed: boolean;
@@ -145,13 +144,13 @@ export const NO_INTERVAL_CHANGE: IntervalReading = {
 };
 
 /**
- * 欄の内容を、確定済みの歴史の錨 `entry` と比べて読む。変わった欄だけを操作にする。
+ * 欄の内容を、確定済みの歴史の錨 `entry` と比べ、変わった欄だけを操作にする。
  *
- * `entries` は `entry` の並ぶ系列。開始だけを変えるときの限り（ほかの歴史の錨をまたがない・続く期間の終わりより古い）は、
- * 確定と同じ `changeStart` に聞く。欄の下と確定で断りの文が食い違わない（FR-58）。
+ * 開始だけを変えるときの制限は、確定と同じ `changeStart` で調べる。欄の下の断りと、確定の断りが
+ * 食い違わない。
  *
- * 開始と終了を両方変えたときの順は、続く期間の最後の歴史の錨で終わりを後ろへ動かす（外す）なら終了が先、そうでなければ
- * 開始が先。逆だと、最後の姿は正しいのに途中の姿で開始が終了を追い越して断られる。
+ * 両方を変えたときは、続く期間の最後の歴史の錨で終わりを後ろへ動かす（外す）なら終了を先に、
+ * それ以外は開始を先に当てる。逆にすると、途中で開始が終了を追い越して断られる。
  */
 export function readIntervalDraft(
   featureId: FeatureId,
@@ -206,9 +205,9 @@ export function readIntervalDraft(
 }
 
 /**
- * ［保存］の 1 回で当てる操作の並び。見ている年の歴史の錨を上書きするときは、その錨を見つけられるよう
- * 名前や見た目を先に書く（開始を動かした後では、その年に始まる錨が無くなる）。見ている年に歴史の錨を作る
- * ときは存続期間が先（作った後では、選んでいる錨の終わりがその年で切れていて、終わりを延ばせない）。
+ * ［保存］で当てる操作の順。見ている年の歴史の錨を上書きするなら、名前などが先。開始を動かした
+ * 後では、その年に始まる歴史の錨が無くなる。見ている年に歴史の錨を作るなら、存続期間が先。
+ * 作った後では、選んでいる歴史の錨の終わりがその年になり、延ばせない。
  */
 export function propertySaveSteps(
   intents: readonly IntervalBoundaryIntent[],

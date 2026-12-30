@@ -1,6 +1,5 @@
-// 右サイドバーのプロパティの編集を確定処理へ結び付ける hook 2 つ。素性・色・資料の保存と「この年に
-// 歴史の錨を作る」（usePropertyEditDispatch）、存続期間の編集（useAnchorIntervalDispatch）。App.tsx から
-// 呼ぶ。
+// 右サイドバーの編集を確定につなぐ hook。名前などの保存と「この年に歴史の錨を作成」
+// （usePropertyEditDispatch）、存続期間の編集（useAnchorIntervalDispatch）の 2 つ。
 
 import { continuesPrevious } from '../../domain/affiliation/dissolved-direct-domain';
 import { lostDirectDomainInputs } from '../../domain/affiliation/direct-domain-inputs';
@@ -93,9 +92,9 @@ import type { RecordCommand, RecordCommit } from '../commit-ports';
 import type { StartEditProcess } from '../EditProcessHost';
 
 /**
- * 存続期間の編集に伴って終了する、編集対象 `featureId` 以外の集約地物。どの年にも存在しなくなるものは、一連の操作と
- * 重なりの解決がすべて済んだ記録 `after` から数える（途中の状態では残っていたり消えていたりする上位領域を誤って
- * 判定しないため）。［保存］の前の確認と、確定後の状態行でこの関数を使う。
+ * 存続期間の編集で一緒に終わる、編集した地物 `featureId` 以外の集約地物。
+ * どの年にも存在しなくなるかは、全部の操作と重なりの解決が済んだ記録 `after` で決める。
+ * 途中の記録では、残っていたり消えていたりする。
  */
 function cascadedOthers(
   root: DomainRoot,
@@ -112,26 +111,24 @@ function cascadedOthers(
   ];
 }
 
-/** {@link IntervalCommitHandlers} に、重なりの解決を通らずに記録したときの受け口を足したもの。 */
+/** {@link IntervalCommitHandlers} に、重なりの解決を通らずに記録したときの処理を足したもの。 */
 export type HostIntervalCommitHandlers = IntervalCommitHandlers & {
   /**
-   * 重なりの解決で止まらずに記録したときに、`onCommitted` の後に呼ぶ。重なりの解決を経て確定したときの
-   * メッセージはその画面が出すため、「この年で終了する」の完了メッセージはここでだけ出す。
+   * 重なりの解決で止まらずに記録したときに、`onCommitted` の後に呼ぶ。重なりの解決を
+   * 通ったときは、その画面が文を出す。
    */
   readonly onRecorded?: () => void;
 };
 
 /**
- * 合成ルートが持つ存続期間編集用のインターフェース（B131）。戻り値は、呼び出しの中で記録まで
- * 完了したかどうかを表す。拒否・計算の途中・重なりの解決や確認で中断したときは偽になり、結果はコールバックへ
- * 渡される。
+ * App が持つ、存続期間の編集。戻り値は、呼び出しの中で記録まで済んだか。断られたか、
+ * 途中で待っていれば偽で、結果は後から渡る。
  */
 export interface HostAnchorIntervalDispatch extends AnchorIntervalEditDispatch {
   dispatchAnchorInterval(intent: ImmediateIntervalIntent, handlers: HostIntervalCommitHandlers): boolean;
   readonly intervalConfirmation?: Omit<ImpactConfirmDialogProps, 'onModalChange'> | null;
 }
 
-/** {@link usePropertyEditDispatch} が組み立て（App.tsx）から受け取るもの。 */
 export interface PropertyEditDispatchDeps {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
   readonly sharedMint: SharedIdMint;
@@ -142,9 +139,9 @@ export interface PropertyEditDispatchDeps {
   readonly propertyDraftStatus: PropertyDraftStatusStore;
   readonly recordCommand: RecordCommand;
   readonly registry: CommandRegistry;
-  /** 作図の道具（輪郭・分割・穴あけ）が対象にしている地物。 */
+  /** 作図のツール（輪郭・分割・穴あけ）が対象にしている地物。 */
   readonly heldDrawingTarget: { readonly current: HeldDrawingTarget | null };
-  /** 確定の結果の文の控え。この描画で道具から届く破棄の知らせを、後ろへ続けるために置く。 */
+  /** 確定の結果の文。この描画でツールから届く破棄の知らせを、後ろに続けるために覚えておく。 */
   readonly operationResultRef: MutableRefObject<StatusMessage | null>;
 }
 
@@ -173,24 +170,13 @@ export function usePropertyEditDispatch({
   heldDrawingTarget,
   operationResultRef,
 }: PropertyEditDispatchDeps): PropertyEditDispatchHost {
-  // HB3-14 — attribute editing. The U32 property form's SAVE assembled a
-  // PropertyEditIntent and handed it to editDispatch, but the composition root passed
-  // NO editDispatch to buildSidebarContent, so save fell to the honest throwing stub
-  // (editNotWired) — attribute editing did nothing (教訓 5.7). Wire a real dispatch: it
-  // builds the after-state feature (new attributes + color, SAME geometry), wraps it as a
-  // U24 {@link FeatureSnapshot} EditProposal at the edit-target anchor time, runs the SAME
-  // fixed-order U13 pipeline add/knife/move use (createLiveEditBinding → applyEditProposal),
-  // and records ONE U12 undo unit. A Rejected result throws so the form surfaces 保存に失敗
-  // rather than a silent no-op (HB-3 honest-failure discipline).
-  // 素性の保存は行き先で **意味がまるで違う**（増分 2 / 設計書 §D.3）ので、状態行に出す
-  // 操作名も分ける。束ねは label ごとに 1 つずつ作る（label は束ねの生成時に固定される）。
+  // 名前などの保存を確定の手続きに結び付ける。ステータスバーに出す操作名は結び付けるときに
+  // 決まるので、操作名ごとに作る。
   const propertyEditBindings = useMemo(() => {
     const access = {
       getRoot: () => store.getState().domain,
-      // U4 study fix — id minters for the U06 resolution write-back (shared series).
-      // A pure attribute edit has unchanged geometry so a conflict is unlikely, but
-      // the binding contract (DomainRootAccess) should never hand U13 a pipeline
-      // whose resolution arm is structurally dead.
+      // 重なりの解決でできる頂点と輪の id。名前などの保存では重なりは増えないが、手続きは
+      // id を作る関数を必要とする。
       nextVertexId: () => asVertexId(sharedMint('v')),
       nextRingId: () => asRingId(sharedMint('r')),
     };
@@ -211,35 +197,26 @@ export function usePropertyEditDispatch({
     };
   }, [store, sharedMint]);
   /**
-   * 「この年に歴史の錨を作成」を **鍵盤・メニュー・右クリック・素性欄の 4 経路から同じ 1 本へ
-   * 流す**入口（増分 2 の中身 3。教訓 5.13 / 5.30）。
-   *
-   * **押せない理由を決めるのはこの 1 つの関数だけ**であり、コマンドの `canRun`、鍵盤から
-   * 断られたときの理由表示、右クリックの出し分けのすべてがこれを使う（増分 2 の手直し
-   * A5。教訓 5.30 過少共有と過剰共有）。戻り値は「断る理由」か null（押せる）。
-   * **権限（読むだけ）はここに入れない** — それは permissions.ts の EDITING_COMMANDS が
-   * 一括で行う（教訓 5.13。ここに 2 つ目の権限判定を書かない）。
+   * 「この年に歴史の錨を作成」を断る理由。作成できるなら null。
+   * キーボード・メニュー・右クリック・右サイドバーの全部が、これで決める。「閲覧のみ」かどうかは
+   * permissions.ts が決めるので、ここでは調べない。
    */
-  // 選択したままその年に存在しない地物の名前を取得する関数。上の帯と、独自の対象欄を持つツール
-  // （所属変更・結ぶ・分割・穴あけ・輪郭）が同じものを使う（B158）。
+  // 選んだまま、その年に存在しない地物の名前を引く。オプションバーと、自分で対象を持つ
+  // ツール（所属変更・結合・分割・穴あけ・輪郭）が使う。
   const describeAbsentTarget = useCallback(
     (d: DomainRoot, t: TimePoint, id: FeatureId) => absentSelectionAt(d, id, t, calendar),
     [calendar],
   );
 
   /**
-   * 「この年に歴史の錨を作成」（Ctrl+K, 実装計画 増分 2 の中身 3 / 設計書 §D.3）。
-   *
-   * **保存ボタンとは別のコマンドである。** 素性欄の保存は `isNoOpEdit` の関門を持ち、
-   * 値が同じなら dispatch しない（教訓 5.24: 幽霊の取り消しを作らない）。だから
-   * 「1500 年から同じ姿が続くことを記録したい」は保存ボタンでは表せず、専用の経路が
-   * 要る（設計書 §O の GPT V6）。中身は「現在時刻の実効スナップショットをそのまま
-   * 新しい錨にする」＝ 値を変えない編集案を `applyPastEdit` へ通すことである。
-   * 取り消しは 1 手（既存の recordCommit がそのまま 1 単位にする）。
+   * 「この年に歴史の錨を作成」（Ctrl+K）。見ている時点の姿を、そのまま新しい歴史の錨にする。
+   * 右サイドバーの保存は、値が同じなら何もしないので、「この年から同じ姿が続く」を記録するには
+   * 別の処理が要る。
    */
   const [createdAnchorSelection, setCreatedAnchorSelection] = useState<CreatedAnchorSelection | null>(null);
   const noticeCreatedAnchor = useCallback((before: DomainRoot, featureId: FeatureId, at: TimePoint): void => {
-    // 履歴に実際に記録された新しい錨だけを通知する。時点の移動や Undo で戻った錨には通知しない。
+    // 取り消しの履歴に入った新しい歴史の錨だけを知らせる。時点の移動や取り消しで戻ったものは
+    // 知らせない。
     const live = store.getState();
     const anchorId = anchorIdStartingAt(live.domain, featureId, at, calendar);
     if (anchorId !== null && anchorIdStartingAt(before, featureId, at, calendar) === null) {
@@ -265,8 +242,7 @@ export function usePropertyEditDispatch({
   const createAnchorRefusalFor = useCallback(
     (featureId: FeatureId | null, at = store.getState().currentTime): string | null => {
       if (featureId === null) return EDIT_PLAN_STRINGS.createAnchorHereNoTarget;
-      // 選んだまま存在しない年（B26）。その年の状態が存在しないため、コピーして歴史の錨を作れない。
-      // 旧版では Ctrl+K とレールの右クリックで何も表示せずに終了していた。
+      // 選んだまま、その年に存在しない地物。写す姿が無いので、歴史の錨を作れない。
       if (featureByIdAt(store.getState().domain, at, featureId) === undefined) {
         return EDIT_PLAN_STRINGS.createAnchorHereAbsent(formatTimePoint(at));
       }
@@ -278,11 +254,7 @@ export function usePropertyEditDispatch({
     [store, anchorExistsAt],
   );
 
-  /**
-   * 断った理由を状態行へ出す（設計書 §H.5「次の一手を見せる」）。**キーボードから押しても
-   * 素性欄から押しても同じメッセージが出る**（バグ狩り #2 / 反証 F5: Ctrl+K が何も表示せずに
-   * 終了していた）。
-   */
+  /** 断った理由をステータスバーに出す。どこから操作しても同じ文にする。 */
   const reportCreateAnchorRefusal = useCallback(
     (reason: CommandRefusal): void => {
       if (reason === COMMAND_REFUSAL.ViewOnly) {
@@ -297,8 +269,8 @@ export function usePropertyEditDispatch({
     [store, statusMessageStore, createAnchorRefusalFor],
   );
 
-  // 作図ツールの［破棄する］は点列を消しても、その描画が反映されるまでは時刻移動の確認処理が
-  // 確認中のままになる。レールからの移動は描画が反映された後に、一度だけ既存の確認処理に通す。
+  // ツールの［破棄する］で形を消しても、描き直されるまでは、時刻の移動の確認が
+  // 「確認中」のままになる。時間軸からの移動は、描き直された後に 1 度だけ確認を通す。
   const [pendingAnchorMove, setPendingAnchorMove] = useState<(() => void) | null>(null);
   useEffect(() => {
     if (pendingAnchorMove === null) return;
@@ -307,8 +279,8 @@ export function usePropertyEditDispatch({
   }, [pendingAnchorMove]);
 
   /**
-   * 素性欄のボタン・右クリック・メニューからの入口。**可否を確かめてから選択を移す**（反証 F10:
-   * 先に選択を移していたため、拒否されたときだけ選択が移動したまま戻らなかった）。
+   * 右サイドバー・右クリック・メニューから。作れるかを確かめてから選択を移す。先に移すと、
+   * 断られたときに選択だけが動く。
    */
   const requestCreateAnchorHere = useCallback(
     (
@@ -335,8 +307,8 @@ export function usePropertyEditDispatch({
             statusMessageStore.failure(reason);
             return;
           }
-          // 別の地物への移動が確定して初めて、元の作図ツールを外す。ツールバーでツールを解除したときと同じ
-          // 扱いにして、確認ダイアログを出さない点数の描きかけも、破棄したことを知らせる。
+          // 別の地物への移動が決まってから、元のツールを外す。確認を出さないほど短い途中の形も、
+          // 捨てたことを知らせる。
           if (closeDrawingTool && live.activeTool === activeTool) live.setActiveTool(null, undefined, 'toolbar');
           live.setActiveFeature(featureId);
           const root = store.getState().domain;
@@ -367,10 +339,10 @@ export function usePropertyEditDispatch({
         statusMessageStore.failure(reason);
         return false;
       };
-      // 道具で「続ける」なら、この先へ進まず素性欄にも触れない。
+      // ツールの確認で「続ける」を選んだら、先へ進まず、右サイドバーの入力も変えない。
       store.getState().runAfterDraftSettled((discardedDraft) => {
-        // 作図ツールが別の地物を対象にしているなら、描きかけの有無によらず外す。残すと、選択中は作成した
-        // 地物なのに、続けて描いた形は元の対象に入ってしまう（B385）。
+        // ツールが別の地物を対象にしているなら、途中の形が無くても外す。残すと、続けて描いた形が
+        // 元の地物に入る。
         const held = activeHeldDrawingTarget(heldDrawingTarget.current, activeTool);
         const closeDrawingTool = held !== null && held.id !== featureId;
         if (!stillValid()) return;
@@ -384,11 +356,7 @@ export function usePropertyEditDispatch({
     [store, createAnchorHere, statusMessageStore, createAnchorRefusalFor, propertyDraftStatus, calendar, heldDrawingTarget, operationResultRef],
   );
 
-  /**
-   * 素性の保存（増分 2）。**編集時刻は現在時刻**で、パネルが `editTimeOf` を通して渡してくる
-   * （設計書 §D.3 / 裁定 §N-2 の (A)）。保存の対象は名前・種別ラベル・参照名・見た目・
-   * 作業メモ（§C.6）で、1 回の押下＝1 つの取り消し単位に収まる。
-   */
+  /** 右サイドバーの［保存］。時点は、パネルが `editTimeOf` で見ている歴上点から決めて渡す。 */
   const propertyEditDispatch = useMemo<EditDispatch>(
     () => ({
       dispatchEdit: (intent) => {
@@ -399,7 +367,7 @@ export function usePropertyEditDispatch({
           throw new EditRefusedError(PROPERTY_TEXT.editTargetMissingAtTime);
         }
         const nextFeature = featureWithEditValues(feature, intent.attributes);
-        // Attribute / style edit: geometry is unchanged, so no vertex body moves.
+        // 形は変わらないので、頂点は渡さない。
         const snapshot: FeatureSnapshot = { feature: nextFeature, vertices: [] };
         const proposal = createEditProposal(intent.featureId, intent.editTime, snapshot);
         const binding = propertyEditBindings.byLabel.get(propertyEditLabel(feature, nextFeature));
@@ -407,12 +375,11 @@ export function usePropertyEditDispatch({
         const before = store.getState().domain;
         const result = binding.startProcess(proposal);
         if (result.status === PROCESS_STATUS.Committed) {
-          // fr100: the recolor anchors at intent.editTime (コマンドの時刻).
+          // 自動配色は、保存する時点で合わせる。
           if (!recordCommand(result.command, { featureId: intent.featureId }, intent.editTime)) return;
           noticeCreatedAnchor(before, intent.featureId, intent.editTime);
-          // recordCommand は「名前の変更を行いました」まで表示する。その年に錨ができたかは保存の前後の
-          // 根で確かめ、できたときだけ文言を後ろに続ける（B172）。操作名は変えないため、取り消し時の
-          // 文言はそのまま。
+          // その年に歴史の錨ができたかを、保存の前後の記録で確かめ、できたときだけ文に続ける。
+          // 操作名は変えないので、取り消しの文は変わらない。
           statusMessageStore.success(
             propertySaveResultText({
               before,
@@ -428,29 +395,17 @@ export function usePropertyEditDispatch({
         if (result.status === PROCESS_STATUS.Rejected) {
           throw new EditRefusedError(result.message);
         }
-        // 形を変えない編集は重なりを増やさないので、解決待ち（ConflictsPending）にはならない。なったら成功にせず知らせる。
+        // 形を変えない編集では重なりは増えないので、ふつうは起きない。起きたら、成功とせずに
+        // 知らせる。
         throw new EditRefusedError(PROPERTY_TEXT.attributeEditFailed);
       },
     }),
     [store, propertyEditBindings, recordCommand, statusMessageStore, calendar, noticeCreatedAnchor],
   );
 
-  // FR-85 — the プロパティタブ「地物を削除」button. The {@link DeleteFeatureButton}
-  // component + the U31 delete command both existed and were unit-tested, but the button
-  // was NEVER mounted in the live property panel — only the 編集メニュー / Delete キー
-  // reached COMMAND_ID.EditDelete (see the EditDelete handler above, which itself notes
-  // "(future) プロパティ削除ボタン"). Same wiring-gap class as HB3-11/HB3-14 (教訓 5.7
-  // ロジックはあるが UI から呼ばれない). Wire the button through the SAME pure
-  // createDeleteFeatureCommandForRoot path the menu/Delete-key use (single delete truth
-  // source, 教訓 5.30): it deletes the shown feature across 全錨 as ONE undo unit, and an
-  // absent target builds no command (no幽霊 entry, 教訓 5.24). Undo restores it.
-  // 素性欄のボタンは自分で確認ダイアログを出してから呼ぶので、ここは合流点だけを呼ぶ
-  // （3 経路とも同じ `DeleteConfirmDialog` と同じ結果の文言を通る = A8）。
-  // 増分 2 の中身 3 — 「この年に歴史の錨を作成」（Ctrl+K）の登録。保存ボタンとは別の
-  // コマンドで、**値を変えていなくても錨を 1 本増やす**（素性欄の `isNoOpEdit` に飲まれない）。
-  // 押せるのは「地物を選んでいて」かつ「現在時刻にまだ錨が無い」ときだけで、既にある年で
-  // 押しても何も増えない（幽霊の取り消しを作らない、教訓 5.24）。読むだけでの防ぐは permissions.ts の
-  // EDITING_COMMANDS が一括で行う（教訓 5.13 — ここに 2 つ目の判定を書かない）。
+  // 右サイドバーの［地物を削除］と、「この年に歴史の錨を作成」（Ctrl+K）をコマンドに登録する。
+  // 削除の確認はボタンの側が先に出しているので、ここでは確認の後の処理だけを呼ぶ。
+  // 「閲覧のみ」のときは permissions.ts が止める。
   useEffect(() => {
     registry.register(COMMAND_ID.EditCreateAnchorHere, {
       run: () => {
@@ -459,11 +414,9 @@ export function usePropertyEditDispatch({
         if (featureId === null) return;
         requestCreateAnchorHere(featureId, live.currentTime);
       },
-      // 可否は `createAnchorRefusalFor` 1 本に寄せた（増分 2 の手直し A5）。ここに
-      // 2 つ目の判定を書かない（教訓 5.30）。
+      // 作れるかは `createAnchorRefusalFor` だけで決める。
       canRun: () => createAnchorRefusalFor(selectedPropertyTarget(store.getState())) === null,
-      // **黙って終わらせない。** 鍵盤（Ctrl+K）から断られたときも、素性欄のボタンや
-      // 右クリックと同じ文が状態行に出る（バグ狩り #2 / 反証 F5）。
+      // キーボードから断られたときも、同じ理由をステータスバーに出す。
       onRefused: reportCreateAnchorRefusal,
     });
     return () => {
@@ -479,7 +432,6 @@ export function usePropertyEditDispatch({
   };
 }
 
-/** {@link useAnchorIntervalDispatch} が組み立て（App.tsx）から受け取るもの。 */
 export interface AnchorIntervalDispatchDeps {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
   readonly sharedMint: SharedIdMint;
@@ -488,7 +440,7 @@ export interface AnchorIntervalDispatchDeps {
   readonly propertyDraftStatus: PropertyDraftStatusStore;
   readonly setConflictState: Dispatch<SetStateAction<ConflictPending | null>>;
   readonly recordCommand: RecordCommand;
-  /** 確定の計算を始める口。長い計算は区切って進み、結果はあとから届く（B490）。 */
+  /** 確定の計算を始める関数。長い計算は区切って進み、結果は後から届く。 */
   readonly startEditProcess: StartEditProcess;
   readonly anchorIntervalDispatchRef: MutableRefObject<HostAnchorIntervalDispatch | null>;
 }
@@ -500,8 +452,8 @@ interface IntervalQuestion {
 }
 
 /**
- * 操作の前（`before`）と後（`after`。空打ちの結果か、確定した後の根）の両方から、その年の名前を引く口。
- * その年に居て名前が無ければ id で呼ぶ（仮決定 74）。居なければ記録から引く。
+ * 操作の前後の記録から、その年の名前を引く。その年に存在して名前が無ければ id、存在しなければ
+ * 記録から引く。`after` は、試した結果か、確定した後の記録。
  */
 function nameBetweenRoots(
   before: DomainRoot,
@@ -520,9 +472,12 @@ function nameBetweenRoots(
 }
 
 /**
- * 終わりを外す・延ばす前の確認（復活裁定 3・4）。言うことが無い・空打ちが断る形なら null（断りは確定が言う）。
- * `savedRootOf` は、この操作を渡した内容に替えて［保存］の操作を全部当てた根。同じ［保存］で開始年も変えると、
- * この操作だけを当てた根とは存在する年が違うので、確認の年はこちらから数える。断られる保存なら null。
+ * 終わりを外すか延ばす前の確認。言うことが無いときと、試して断られたときは null。断りは確定が
+ * 出す。
+ *
+ * `savedRootOf` は、この操作を渡したものに替えて、［保存］の操作を全部当てた記録を返す。
+ * 断られるなら null。同じ［保存］で開始も変えると、この操作だけを当てた記録とは存在する年が
+ * 違うので、確認の年はこちらから求める。
  */
 function unendQuestion(
   root: DomainRoot,
@@ -558,10 +513,8 @@ function unendQuestion(
     calendar,
     nameAt: nameBetweenRoots(root, originalRoot, calendar),
   });
-  // 後の記録の所属を選ばせる場合は、後の所属でも試算して表示用のデータを作り、選択肢ごとに
-  // 持たせる。ダイアログは選択中のほうのデータを表示するので、文言と確定時の結果が一致する。後の
-  // 所属の試算が断られる場合（早め先が自分の下位領域で循環になる等）は、その選択肢を選んだときに
-  // 実行できない理由を表示する。
+  // より新しい記録の所属も選べるときは、その所属でも試し、選択肢ごとに確認の中身を持たせる。
+  // 試して断られる選択肢（上位領域が自分の下にあるなど）では、選んだときに理由を出す。
   let choices = material?.choices;
   if (material !== null && choices !== undefined) {
     const laterIntent = { ...intent, restoreParentChoice: RESTORE_PARENT_CHOICE.Later };
@@ -615,8 +568,9 @@ function unendQuestion(
 }
 
 /**
- * ［保存］で終了年を書くとき、下位領域を残すか、同じ年に終わらせるかの選択肢（B730）。どちらでも同じ結果なら null。
- * `groupsOf` は、操作の結果から影響の一覧を作る。`stepsOf` は選んだ値で当てる操作（今の記録と変わらなければ null）。
+ * ［保存］で終了年を書くとき、下位領域を残すか、同じ年に終わらせるかの選択肢。どちらでも同じ
+ * 結果なら null。`groupsOf` は、結果から影響の一覧を作る。`stepsOf` は、選んだ値で当てる操作で、
+ * いまの記録と変わらなければ null。
  */
 function endChildrenQuestion(
   root: DomainRoot,
@@ -642,7 +596,7 @@ function endChildrenQuestion(
   if (apart.after === null || together.after === null) return null;
   const ended = endedTogether(apart.after.histories, together.after.histories, calendar);
   if (ended.length === 0) return null;
-  // 今と同じ結果になるほうは、もう一方と比べて言う。
+  // いまと同じ結果になるほうは、もう一方と比べて言う。
   const base = apart.unchanged ? together.after : root;
   const groups = [
     groupsOf(apart.applied, [
@@ -675,20 +629,20 @@ function rootBeforeStep(
 const hasOp = (steps: readonly (ImmediateIntervalIntent | PropertySaveStep)[], op: ImmediateIntervalIntent['op']): boolean =>
   steps.some((s) => 'op' in s && s.op === op);
 
-/** 確定の手続きの断り `message` に、歴史の錨の削除と［保存］のどちらの断りかを付ける（B914）。 */
+/** 断りの文 `message` に、歴史の錨の削除と［保存］のどちらの断りかを付ける。 */
 function refusalText(steps: readonly (ImmediateIntervalIntent | PropertySaveStep)[], message: string): string {
   if (hasOp(steps, ANCHOR_INTERVAL_OP.EndHere)) return message;
   return `${hasOp(steps, ANCHOR_INTERVAL_OP.Delete) ? PROPERTY_STRINGS.anchorDeleteFailedPrefix : PROPERTY_STRINGS.saveFailedPrefix}${message}`;
 }
 
-/** 記録を変えられない理由の文。歴史の錨の削除なら、頭を削除の断りにする（B914）。 */
+/** 記録を変えられない理由の文。歴史の錨の削除なら、頭を削除の断りにする。 */
 function refusalReasonText(steps: readonly (ImmediateIntervalIntent | PropertySaveStep)[], reason: IntervalRejectReason): string {
   return hasOp(steps, ANCHOR_INTERVAL_OP.Delete)
     ? intervalRejectionMessage(reason, PROPERTY_STRINGS.anchorDeleteFailedPrefix)
     : intervalRejectionMessage(reason);
 }
 
-/** `run` を走らせる。例外は断りの文に変えて受け口へ渡し、`undefined` を返す。 */
+/** `run` を動かす。例外は断りの文に変えて `onRefused` へ渡し、`undefined` を返す。 */
 function refusingOnThrow<T>(onRefused: IntervalCommitHandlers['onRefused'], run: () => T): T | undefined {
   try {
     return run();
@@ -698,7 +652,10 @@ function refusingOnThrow<T>(onRefused: IntervalCommitHandlers['onRefused'], run:
   }
 }
 
-/** 歴史の錨を消すと、入力している地物 `owner` が、見ている年 `at` に存在しなくなるか（戻る先が無くなる）。 */
+/**
+ * 歴史の錨を消すと、入力中の地物 `owner` が見ている年 `at` に存在しなくなるか。なくなると、
+ * 入力に戻れない。
+ */
 function deleteLosesDraft(root: DomainRoot, intent: ImmediateIntervalIntent, owner: FeatureId, at: TimePoint): boolean {
   const preview = previewAnchorIntervalForRoot(root, intent);
   return preview.ok && vanishesAt(root, preview.finalState, owner, at);
@@ -716,38 +673,27 @@ export function useAnchorIntervalDispatch({
   anchorIntervalDispatchRef,
 }: AnchorIntervalDispatchDeps): HostAnchorIntervalDispatch {
   const [intervalConfirmation, setIntervalConfirmation] = useState<Exclude<HostAnchorIntervalDispatch['intervalConfirmation'], undefined>>(null);
-  // 確認を出しているか。回答の直後に同じ保存処理を続けて次の確認を出すため、再描画を待つ state では
-  // 参照しない。
+  // 確認を出しているか。答えた直後に次の確認を続けて出すので、描き直しを待つ state では持てない。
   const askingRef = useRef(false);
-  // HB3-12 — 地物の存続期間編集. The U09 ops (changeStart / setEnd / deleteAnchor) that
-  // move WHEN a feature appears / disappears on the time axis existed + were unit-tested,
-  // but NOTHING called them (教訓 5.7 配線漏れ): the property panel showed存続期間 bars
-  // read-only, and editing 開始年/終了年 only stored cosmetic snapshot attributes — they
-  // never drove the actual anchor interval, so a feature could not be made to (dis)appear
-  // at a different time. Wire the property panel's存続期間 intent through the SAME
-  // whole-state-swap command path 全錨 delete uses (single command truth source, 教訓
-  // 5.30): {@link createLiveIntervalBinding} runs the right U09 op on the
-  // feature's series and records ONE undo unit; selection re-resolves against the new
-  // interval (a feature whose start moved past the current time drops out, just like a
-  // time move, 教訓 5.11). A REJECTED op (sole-anchor delete INV-5, start≥end, …) throws
-  // the domain's own testable reason so the panel surfaces it honestly (no silent no-op,
-  // HB-3 honest-failure discipline) and pushes NO command (no幽霊 undo entry, 教訓 5.24).
-  // B131: 記録する前に、ほかの編集と同じ確定の手続き（後の年の重なり・共有頂点の座標の食い違い）を通す。
-  // 束ねは 1 本で、素性欄の存続期間の欄・「この年で終了する」・時刻レールの右クリックが全部ここを通る。
+  // 存続期間の編集を、確定の手続きに結び付ける。ほかの編集と同じく、より新しい年の重なりと、
+  // 共有頂点の座標の食い違いを調べる。右サイドバーの存続期間の欄・「この年で終了する」・時間軸の
+  // 右クリックが、全部ここを通る。
   const intervalBinding = useMemo(
     () =>
       createLiveIntervalBinding({
         getRoot: () => store.getState().domain,
-        // 板で削った形を書き戻すときの id（ほかの束ねと同じ通し番号）。
+        // 重なりの解決で削った形を書き戻すときの id。ほかの確定と同じ通し番号を使う。
         nextVertexId: () => asVertexId(sharedMint('v')),
         nextRingId: () => asRingId(sharedMint('r')),
       }),
     [store, sharedMint],
   );
   /**
-   * 操作を順に当てて、1 つの取り消し単位として確定する。長い計算は区切って進み、結果はあとから受け口へ届く。
-   * 呼んだ実行の中で記録まで済めば真を返す。重なりの解決で止まったら、その画面の確定が文を出し、`onCommitted` を呼ぶ。
-   * `edited` は、いまの根に同じ操作を当てた結果が手元にあるときに渡す。
+   * 操作を順に当て、取り消しの 1 回分として確定する。長い計算は区切って進み、結果は後から渡る。
+   *
+   * - 戻り値は、呼び出しの中で記録まで済んだか。
+   * - 重なりの解決で止まったら、その画面の確定が文を出し、`onCommitted` を呼ぶ。
+   * - `edited` は、いまの記録に同じ操作を当てた結果が、もうあるときに渡す。
    */
   const commitSteps = useCallback(
     (
@@ -758,7 +704,7 @@ export function useAnchorIntervalDispatch({
       const { onCommitted, draftSettled, onRecorded, onRefused } = handlers;
       const root = store.getState().domain;
       const [{ featureId }] = steps as [(typeof steps)[number]];
-      // 手続きの断り: 読み込みの間（B120）と、共有頂点の座標の食い違い（B131）。状態行でも言う。
+      // 確定の手続きの断り（読み込みの間と、共有頂点の座標の食い違い）。ステータスバーでも言う。
       const refuse = (message: string): void => {
         const text = refusalText(steps, message);
         statusMessageStore.failure(text);
@@ -778,20 +724,17 @@ export function useAnchorIntervalDispatch({
       const { proposal, cascaded, restored, leafPeriods, recolored, recolorAt, undoLabelAt } = prepared;
       const label = recordEditCommandLabel(steps);
       const deleteDone = label === UI_COMMAND_LABEL.DeleteAnchor ? RESULT_STRINGS.done(commandLabelJa(label)) + SENTENCE_END : null;
-      // **黙らない**（手直し 3 回目 / 締め D）: 存続期間の欄の編集で、下位領域を全て失った
-      // 集約地物が一緒に終わったら、名前と年を状態行に出す。「この年で終了する」は
-      // 呼び手（`commitEndHere`）が同じことを自分の文に含めるので、ここでは言わない。
-      // 重なりの解決で確定したとき（`resolved`）は、どの年にも存在しなくなった集約地物を、どの道具とも同じ所
-      // （`useConflictHandlers.ts` の `onConflictCommitted`）が言うので、ここでは言わない。
+      // 一緒に終わった集約地物を、ステータスバーに出す。「この年で終了する」では、呼び手の
+      // `commitEndHere` が言う。重なりの解決を通ったとき（`resolved`）は、
+      // どの年にも存在しなくなったものを `useConflictHandlers.ts` の `onConflictCommitted` が
+      // 言うので、ここでは言わない。
       const cascadeStatus = (live: DomainRoot, resolved = false): string | null => {
         if (steps.some((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.EndHere)) return null;
-        // 終わった年には対象が存在せず名前を引けないこともある（延ばした期間の途中で下位領域がすべて
-        // 終わり、編集した上位領域自身がその年で終わるケース。5 回目の 1-1）。そのため、その年で
-        // 見つからなければ記録のどこかから取得する。
+        // 終わった年には地物が存在せず、名前を引けないことがある。そのときは、記録のどこかから
+        // 引く。
         const nameAt = nameBetweenRoots(root, live, calendar);
-        // 終わらせた上位領域の終わりを外す・後ろへ延ばして、下位領域を元の所属へ戻した（5 回目の 1-1）。
-        // 「下位領域 n 件は、この年から最上位になります」の対で、戻した件数と年を言う。
-        // 戻った年が違う子（途切れの後に現れた子）は年ごとに分けて言う（GPT の審査 4）。
+        // 上位領域の終わりを外すか延ばして、下位領域を元の所属へ戻したとき、件数と年を言う。
+        // 戻った年が違うものは、年ごとに分ける。
         const byYear = new Map<string, { readonly from: TimePoint; names: string[]; count: number }>();
         for (const { featureId: childId, from } of visibleRestoredChildren(live.histories, featureId, restored, calendar)) {
           const key = formatTimePoint(from);
@@ -812,9 +755,8 @@ export function useAnchorIntervalDispatch({
                   return k === 0 ? sentence : sentence.slice(PROPERTY_STRINGS.intervalChanged.length);
                 })
                 .join('');
-        // 末端地物にした区間（B74）と、ほかの集約地物が一緒に終わった旨の文言を、決まった順に連結する
-        // （`intervalDoneStatus`）。ほかの集約地物については、押す前のダイアログと同じデータから生成する（終わる
-        // 年・どの年にも存在しなくなるか・再び現れる年。バグ狩り hunt6 の F4 の審査）。
+        // 末端地物にした期間と、一緒に終わった集約地物の文をつなぐ（{@link intervalDoneStatus}）。
+        // 確認と同じ材料から作る。
         const status = intervalDoneStatus(
           {
             restoredStatus,
@@ -829,7 +771,7 @@ export function useAnchorIntervalDispatch({
         // 影響の文はそのままに、錨の削除だけは存続期間の保存と別の名前で言う。
         return status === null || deleteDone === null ? status : status.replace(PROPERTY_STRINGS.intervalChanged, deleteDone);
       };
-      // 名前などを一緒に保存したときの、保存の文（その年に錨ができたか。B172）の材料。
+      // 名前などを一緒に保存したときに、その年に歴史の錨ができたかを言うための材料。
       const savedAt = steps.findIndex((s) => !('op' in s));
       const saved = steps[savedAt];
       const savedInput = (live: DomainRoot) => {
@@ -843,7 +785,7 @@ export function useAnchorIntervalDispatch({
           return false;
         }
         if (result.status === PROCESS_STATUS.ConflictsPending) {
-          // 後の年で重なる（B131）。ほかの編集と同じ板で止める。確定の文は板の確定が出す。
+          // より新しい年で重なる。ほかの編集と同じ画面で止め、確定の文はそちらが出す。
           setConflictState({
             pending: result,
             applyResolutionsWithProgress: intervalBinding.applyResolutionsWithProgressFor(proposal),
@@ -895,10 +837,9 @@ export function useAnchorIntervalDispatch({
     () => ({
       intervalConfirmation,
       dispatchAnchorInterval: (intent, handlers) => {
-        // 削除する歴史の錨の存続期間に入力中の内容があるか、削除すると表示中の年に地物が存在しなくなる場合は、後で
-        // 入力を続けられないため、破棄してよいかを先に確認する。影響の確認が先で、これはその承認後に行う（B385 の
-        // 順）。それ以外の場合は、確定後に編集対象の歴史の錨が変わったときに右サイドバーで確認し、戻れば入力が
-        // 残る。
+        // 歴史の錨を消すと入力に戻れなくなるなら、捨ててよいかを先に確認する。消す歴史の錨の
+        // 存続期間に入力があるときと、見ている年に地物が存在しなくなるとき。影響の確認の後に行う。
+        // それ以外は、確定の後に右サイドバーが確認し、戻れば入力が残る。
         const before = store.getState();
         const draftOwner = propertyDraftStatus.get();
         if (intent.op === ANCHOR_INTERVAL_OP.Delete && draftOwner !== null &&
@@ -928,20 +869,23 @@ export function useAnchorIntervalDispatch({
       },
       dispatchPropertySave: (steps, handlers) => refusingOnThrow((message) => handlers.onRefused(refusalText(steps, message)), () => {
         const before = store.getState();
-        // 名前などと一緒には保存できない操作は、確認を求めても変わらないため、尋ねる前に拒否する。拒否の文言は
-        // 確定処理が決める（存続期間だけでも拒否されるなら、その理由を表示する）。下のループは途中の操作までしか
-        // 適用しないため、適切な理由を選べない。
+        // 名前などと一緒には保存できない操作は、確認に答えても変わらないので、先に断る。
+        // 理由は確定の処理が決める。下の繰り返しは途中の操作までしか当てないので、正しい理由を
+        // 選べない。
         const whole = editRecordSteps(before.domain, steps);
         if (!whole.ok && refusesSavingTogether(whole.reason)) {
           commitSteps(steps, handlers, whole);
           return;
         }
-        // 確認に答えた後の断りは、右サイドバーの欄でなく状態行で言う。
+        // 確認に答えた後の断りは、右サイドバーではなくステータスバーで言う。
         const afterAsking: IntervalCommitHandlers = {
           ...handlers,
           onRefused: (message) => statusMessageStore.failure(message),
         };
-        /** 確認を 1 枚出し、答えたら（記録も入力も変わっていなければ）`proceed` へ進む。取りやめれば何も確定しない。 */
+        /**
+         * 確認を出し、答えたら `proceed` へ進む。その間に記録か入力が変わっていれば進まない。
+         * やめれば何も確定しない。
+         */
         const ask = (
           view: Omit<ImpactConfirmDialogProps, 'onModalChange' | 'onConfirm' | 'onCancel'>,
           proceed: (choice?: string) => void,
@@ -971,9 +915,8 @@ export function useAnchorIntervalDispatch({
             },
           });
         };
-        // 一連の操作 `applied` によってほかの地物に起きることの一覧。下位領域が最上位になる（B761）、ほかの集約地物が
-        // 一部の年または全部の年に存在しなくなる（B374・B765）、直轄領に付けた名前などが消える（B380）といった影響を
-        // 含む。拒否される保存については、確定処理が理由を返す。
+        // 操作 `applied` で、ほかの地物に起きることの一覧。最上位になる下位領域、存在しなくなる
+        // 集約地物、消える直轄領の名前など。
         const impactGroupsOf = (
           applied: ReturnType<typeof editRecordSteps>, promotedLines?: readonly string[], endedLines: readonly string[] = [],
         ): readonly ImpactGroup[] => {
@@ -997,8 +940,8 @@ export function useAnchorIntervalDispatch({
           ];
         };
         const endChildren = endChildrenQuestion(before.domain, steps, calendar, impactGroupsOf);
-        // 終わりを外す・延ばす確認が要るなら、その操作の手前まで当てた根で材料を作り、ほかの地物に起きることも同じ
-        // 確認で言う（1 回の［保存］で確認は 1 枚だけ。終わりの変更は 1 回の［保存］に 1 つ）。
+        // 終わりを外すか延ばす確認が要るなら、その操作の手前まで当てた記録で材料を作り、
+        // ほかの地物に起きることも同じ確認で言う。1 回の［保存］で出す確認は 1 つだけ。
         const endAt = steps.findIndex((s) => 'op' in s && s.op === ANCHOR_INTERVAL_OP.SetEnd);
         if (endAt >= 0) {
           const prior = rootBeforeStep(before.domain, steps, endAt);
@@ -1083,13 +1026,13 @@ export function useAnchorIntervalDispatch({
         commitSteps(steps, handlers, whole);
       }),
       describeIntervalChange: (intents) => intervalChangeOf(store.getState().domain, intents),
-      // 押す前の板のための空打ち（B78・1-3）。確定と同じ組み立てを通して、記録はしない。消した後に
-      // 消した錨の年でこの地物がどうなるか（最初の錨なら次の錨まで存在しない）も、同じ空打ちの結果から決める。
+      // 歴史の錨を消す前の確認の中身。確定と同じ組み立てを試し、記録はしない。
       describeAnchorDelete: (intent, deletedStart) => {
         const root = store.getState().domain;
         const result = previewAnchorIntervalForRoot(root, intent);
         if (!result.ok) {
-          // 確定が必ず断る歴史の錨は、板を開かずに確定と同じ断りの文を言う（どの断りかは `anchorDeleteRefusalMessage`）。
+          // 確定で必ず断られるなら、確認を開かずに同じ断りの文を出す
+          // （`anchorDeleteRefusalMessage`）。
           const refusal = anchorDeleteRefusalMessage(result.reason);
           return refusal === undefined ? { cascaded: [], outcome: null } : { cascaded: [], outcome: null, refusal };
         }
@@ -1106,8 +1049,7 @@ export function useAnchorIntervalDispatch({
             root, lostDirectDomainInputs(root.histories, result.finalState.histories, calendar), calendar,
           ),
           promotedLines: promotedChildrenLines(root, result.finalState, intent.featureId, calendar),
-          // 持ち主が含まれる錨が残らなければ確定処理は歴史ごと削除するため、その場合は「どの年にも
-          // 存在しなくなる」（H4）。
+          // 地物の載る歴史の錨が残らなければ、確定は系列ごと消す。
           outcome: anchorDeleteOutcomeAcross(
             root.histories,
             result.finalState.histories,
@@ -1121,7 +1063,7 @@ export function useAnchorIntervalDispatch({
     }),
     [store, commitSteps, statusMessageStore, calendar, intervalConfirmation, anchorIntervalDispatchRef, propertyDraftStatus],
   );
-  // 「この年で終了する」が使う口を late-bind する（写しを作らない＝教訓 5.44）。
+  // 「この年で終了する」が使えるように、ref へ入れる。
   anchorIntervalDispatchRef.current = anchorIntervalDispatch;
   return anchorIntervalDispatch;
 }

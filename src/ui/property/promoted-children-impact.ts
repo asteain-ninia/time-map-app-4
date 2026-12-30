@@ -1,7 +1,7 @@
-// UI layer (右サイドバー / 時間軸): 上位領域の存続期間の編集で最上位になる下位領域の文言（B761）。確定と同じ
-// ドライラン前後の記録から集計する（`domain/affiliation/children-left-top-level.ts`）。歴史の錨を削除する前と
-// 存続期間を保存する前の確認が、この関数を使う。「この年で終了する」の確認は、表示中の年を基準に判定するため別の
-// 文言を持つ（`end-here-impact.ts`）。純粋。
+// 上位領域の存続期間の編集で、最上位になる下位領域の文。確定と同じ処理を試した前後の記録から求める
+// （`domain/affiliation/children-left-top-level.ts`）。歴史の錨を消す前と、存続期間を保存する前の
+// 確認が使う。「この年で終了する」は、見ている年を基準にするので、別の文を持つ
+// （`end-here-impact.ts`）。
 
 import {
   childrenLeftTopLevel, directDomainsLeftTopLevel, type EndedWithParent,
@@ -44,7 +44,10 @@ export function releasedDirectDomainLines(before: DomainRoot, after: DomainRoot,
     ));
 }
 
-/** 上位領域と同じ年に終わる下位領域と直轄領の文（下位領域は、終わる年と戻る年が同じものを 1 文にまとめる）。 */
+/**
+ * 上位領域と同じ年に終わる下位領域と直轄領の文。終わる年と戻る年が同じ下位領域は、
+ * 1 文にまとめる。
+ */
 export function endedTogetherLines(root: DomainRoot, ended: readonly EndedWithParent[], calendar: Calendar): readonly string[] {
   const label = (t: TimePoint | null): string | null => (t === null ? null : formatTimePoint(t));
   const nameOf = ({ featureId, at }: EndedWithParent): string =>
@@ -68,12 +71,15 @@ export function endedTogetherLines(root: DomainRoot, ended: readonly EndedWithPa
 export const END_CHILDREN_CHOICE = { Keep: 'keep', Together: 'together' } as const;
 export type EndChildrenChoice = (typeof END_CHILDREN_CHOICE)[keyof typeof END_CHILDREN_CHOICE];
 
-/** 選んだ値を、操作に渡す真偽にする。選択肢を出していなければ undefined（今の終わりと同じにする）。 */
+/**
+ * 選んだ値を、操作に渡す真偽に直す。選択肢を出していなければ undefined で、いまの終わりと
+ * 同じになる。
+ */
 export function endsWithChildrenOf(choice: string | undefined): boolean | undefined {
   return choice === undefined ? undefined : choice === END_CHILDREN_CHOICE.Together;
 }
 
-/** 確認の画面の選択肢。`marked` は今の記録で一緒に終わるか、`groupsOf` は選択肢ごとの影響の一覧。 */
+/** 確認の選択肢。`marked` は、いまの記録で一緒に終わるか。`groupsOf` は、選択肢ごとの影響の一覧。 */
 export function endChildrenChoices(marked: boolean, groupsOf: (withChildren: boolean) => readonly ImpactGroup[]): ImpactChoice {
   return {
     heading: PROPERTY_STRINGS.endChildrenHeading,

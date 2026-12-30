@@ -1,4 +1,5 @@
-// 右サイドバーの「輪郭」の行（FR-07）に出す値とボタン。土地の側の呼び方と［反対側にする］は、面の追加と同じ文を使う。
+// 右サイドバーの「輪郭」の行に出す値とボタン。土地の側の呼び方と［反対側にする］は、面の追加と同じ
+// 文を使う。
 
 import { OUTLINE_KIND, type OutlineState } from '../../domain/world-ring/circling-shape';
 import { ADD_STRINGS } from '../add/strings';

@@ -1,6 +1,4 @@
-// 右の欄の［保存］が、何を変えたかに合わせて操作名を決める（バグ狩り 2026-11-08 の 3 回目 1-11）。
-// 以前は「その年の錨の書き換え」「その年に錨を作る記録」と、錨の側から言っていたので、
-// 名前を変えても状態行と取り消しに「名前」が出なかった。
+// 右サイドバーの［保存］の操作名を、変えた項目に合わせて決める。
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { pointAppearanceEqual } from '../../domain/point-appearance';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from '../shell/command-result';

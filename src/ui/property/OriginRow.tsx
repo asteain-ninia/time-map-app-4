@@ -1,5 +1,4 @@
-// 右サイドバーの、分割・穴あけ・合体（結合）のつながりを表示する行（B731）。読み取り専用。地物が存在する年と
-// 存在しない年の両方に出す。
+// 分割・穴あけ・合体（結合）のつながりの行。読み取り専用。地物が存在しない年にも出す。
 
 import { PROPERTY_STRINGS } from './messages';
 import { ORIGIN_STRINGS } from './origin-strings';

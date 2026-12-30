@@ -1,19 +1,8 @@
-// UI layer (U32 / property panel): edit-intent assembly + no-op guard (FR-97 /
-// FR-84, 教訓 5.24 / 5.15).
+// 右サイドバーの保存の中身（地物・時点・新しい値）を組み立てる。時点は呼び手が渡し、
+// 時計は読まない。
 //
-// The property panel does NOT apply edits — it assembles the INTENT (target
-// feature, edit time, new values) and hands it to the command base (contracts.
-// EditDispatch). Two rules are enforced here, purely and testably:
-//   - 教訓 5.15: the edit TIME is **the CURRENT time**（地図が描いている時刻）,
-//     never system time. The caller passes it in (already rounded to the year by
-//     {@link decideEditPlan}); this module never reads a clock.
-//     **増分 2 でここが変わった**: 以前は「選択中の錨の開始時刻」だったので、画面に
-//     「1200年」と出ていても保存すると 0 年の錨が黙って書き換わった（設計書 §D.3 /
-//     裁定 §N-2 の (A)。FR-57 must が FR-84 should の後半に優先する）。
-//   - 教訓 5.24: a confirm whose values equal the baseline (the current feature
-//     state) is a no-op — it must NOT be dispatched, so no ghost undo entry is
-//     pushed. The baseline is derived from the SAME source the form syncs to
-//     (the current feature), via {@link valuesFromFeature}.
+// 値が元と同じなら確定へ渡さない。空の取り消しができてしまう。元の値は、入力欄の初めの値と同じ
+// {@link valuesFromFeature} で作る。
 
 import {
   basicAttributesEqual,
@@ -39,14 +28,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 
 import type { PropertyEditIntent, PropertyEditValues } from './contracts';
 
-/**
- * 2 つの値が **すべての項目で** 等しいか。下書きを作り直すかどうかの判定に使う。
- *
- * 以前は「キーを並べ替えて連結した署名文字列」で比べていたが、作業メモが値に加わって
- * 上限 10 万字の本文まで毎レンダー連結することになるので、項目ごとの比較に替えた
- * （意味は同じ・費用だけ下がる）。項目が増えたら型エラーになるよう、{@link
- * valuesFromFeature} と同じ形を明示的に並べる。
- */
+/** 全部の項目が等しいか。作業メモは 10 万字まであるので、文字列につないで比べない。 */
 export function propertyValuesEqual(a: PropertyEditValues, b: PropertyEditValues): boolean {
   return (
     a.name === b.name &&
@@ -64,7 +46,7 @@ export function propertyValuesEqual(a: PropertyEditValues, b: PropertyEditValues
   );
 }
 
-// B1123: 保存時に正規化される項目は打ちかけの有無にも同じ同値性を使う。
+// 保存のときに整える項目は、変更があるかの判定でも、整えた値で比べる。
 function kindLabelsEqual(a: string | undefined, b: string | undefined): boolean {
   return normalizeKindLabel(a) === normalizeKindLabel(b);
 }
@@ -84,9 +66,9 @@ export function sameTextValues(a: PropertyEditValues, b: PropertyEditValues): bo
 }
 
 /**
- * 入力途中の値を、新しい確定値へ移す。元にした値（`from`）から変更した項目だけを残し、変更していない項目は
- * 新しい確定値（`to`）に合わせる。変更していない項目まで残すと、保存したときに自動配色などの変更を古い値で
- * 上書きしてしまう。
+ * 入力途中の値を、新しい確定値へ移す。元の値 `from` から変えた項目だけを残し、ほかは
+ * `to` に合わせる。変えていない項目まで残すと、保存したときに、自動配色などの変更を古い値で
+ * 上書きする。
  */
 export function rebasePropertyValues(
   draft: PropertyEditValues,
@@ -111,36 +93,22 @@ export function rebasePropertyValues(
   };
 }
 
-/**
- * Project a feature's basic attributes + color into the editable form values
- * (FR-97). This is the SINGLE source both the form's initial sync and the no-op
- * baseline read from, so the baseline can never drift from what the form shows
- * (教訓 5.24).
- */
+/** 地物から、入力欄の値を作る。 */
 export function valuesFromFeature(feature: Feature): PropertyEditValues {
   return carriedAttributesOf(feature);
 }
 
-/**
- * True iff `next` equals the feature's current values (the no-op baseline). Uses
- * the domain value-equality helpers so the comparison matches the domain's own
- * notion of equality (教訓 5.24). Compared via real attribute/color objects so a
- * field-by-field drift cannot creep in.
- */
+/** `next` が地物のいまの値と同じか。 */
 export function isNoOpEdit(feature: Feature, next: PropertyEditValues): boolean {
-  // 種別ラベル・参照名・作業メモも保存の対象なので、no-op 判定に必ず含める（設計書 §C.6）。1 つだけ
-  // 直したときに「何も起きない」ようでは、保存の対象と宣言した意味が無い。種別ラベル・参照名は
-  // 保存処理が正規化する（前後の空白を除き、空なら未設定扱いになる）ので、同じ正規化を通して比べる。
-  // 生の文字で比べると、空白だけを入力して保存したときに何も変えないコマンドが履歴に追加されてしまう
-  // （§5.24）。
+  // 種別と参照名は、保存するときに前後の空白が除かれる。同じように直してから比べないと、
+  // 空白だけの入力で、何も変えない取り消しができる。
   if (!kindLabelsEqual(feature.kindLabel, next.kindLabel)) return false;
   if (!referenceNamesEqual(feature.referenceName, next.referenceName)) return false;
   if ((feature.detailDocument ?? '') !== next.detailDocument) return false;
   if (feature.kind === FEATURE_KIND.Point &&
       ((next.pointIcon !== undefined && pointIconOf(feature) !== next.pointIcon) ||
        (next.pointSize !== undefined && pointSizeOf(feature) !== next.pointSize))) return false;
-  // 飾りの開始年／終了年は保存の対象ではない（A7）ので、地物が持っている値をそのまま
-  // 使う。ここで下書きの値を混ぜると「触っていない飾りの年」で no-op 判定が動く。
+  // 表示専用の開始年と終了年は保存の対象ではないので、地物の値をそのまま使う。
   const nextAttrs = createBasicAttributes(
     next.name,
     feature.attributes.startYear,
@@ -166,8 +134,7 @@ export function featureWithEditValues(feature: Feature, v: PropertyEditValues): 
     withDetailDocument(
       withKindLabel(
         withColor(
-          // 飾りの開始年／終了年は保存の対象ではない（A7 / GPT#8）。地物が持って
-          // いる値をそのまま持ち越す（画面では読み取り専用に出している）。
+          // 表示専用の開始年と終了年は、地物の値をそのまま持ち越す。
           withAttributes(
             feature,
             createBasicAttributes(v.name, feature.attributes.startYear, feature.attributes.endYear),
@@ -181,12 +148,10 @@ export function featureWithEditValues(feature: Feature, v: PropertyEditValues): 
             v.selectedOpacity,
           ),
         ),
-        // 空文字・空白だけ = 付いていない（withKindLabel が absent へ正規化する）。
         v.kindLabel,
       ),
       v.detailDocument,
     ),
-    // 空文字 = 付いていない（withReferenceName が absent へ正規化する）。
     v.referenceName,
   );
   return edited.kind === FEATURE_KIND.Point
@@ -194,10 +159,7 @@ export function featureWithEditValues(feature: Feature, v: PropertyEditValues): 
     : edited;
 }
 
-/**
- * Assemble the edit intent for dispatch (教訓 5.15). `editTime` は呼び出し側
- * （{@link decideEditPlan}）が決める。時計は読まない。
- */
+/** 保存の中身を組み立てる。`editTime` は `decideEditPlan` が決めた時点。 */
 export function buildEditIntent(
   feature: Feature,
   editTime: TimePoint,

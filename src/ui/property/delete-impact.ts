@@ -1,19 +1,7 @@
-// UI layer (U31 / 素性欄): **削除の影響を文にする**（設計書 §A.3 / 増分 7 の中身 6・7）。
+// 地物を削除したときの影響を、確認に出す文にする。件数は `describeDeletionImpact` が、
+// 一緒に存在しなくなる集約地物は確定と同じ処理が求める（{@link DeletionCascade}）。
 //
-// ドメインの {@link describeDeletionImpact} は件数と ID しか返さない（数を恒久文書へ
-// 書き写さないのと同じ理由で、文はドメインに置かない）。この module がその数を
-// **画面に出す文**へ写す 1 か所である。純粋なので検査で固定できる。
-//
-// 対象のほかに居なくなる集約地物は、確定と同じ命令の結果から数えたもの（{@link DeletionCascade}。
-// `ui/delete-forecast.ts`）を受け取る。命令の構築が断った記録では数えられないので、その群を出さない。
-//
-// **数え上げと文を分ける理由**: 方針が「参照があれば断る」へ転んでも、変わるのは
-// {@link DeleteImpactView.blockedReason} と実行ボタンの文言だけで、影響の一覧そのものは
-// 同じである（設計書 §A.3 の「方針中立の UI 契約」）。
-//
-// **いまの裁定は (あ)（掃除して消す）** なので、`judgeDeletion` の判定は **実行を止めず**
-// 「気をつけること」の行として出す。文も止めない側の言い方（`deleteCautionMessage`）を
-// 使う ―― 押せるボタンの隣に「削除できません」が並ぶのは読めない（司令塔の決定 (7)）。
+// `judgeDeletion` が「再編できない」と答えても削除は止めず、注意として出す。
 
 import type { DeletionCascade, DeletionImpact, RemainingSide } from '../../domain/deletion/index';
 import { DELETE_VERDICT, REMAINING_SIDE, deleteCautionMessage } from '../../domain/deletion/index';
@@ -23,12 +11,7 @@ import { formatTimePoint } from '../timeline/time-display';
 
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
-/**
- * 影響ダイアログへ渡す一式（見出し・群・断りの理由・ボタンの文言）。
- *
- * **群は 5 つ**: 一緒に消えるもの／他から参照されているところ／自動で消える地物／
- * 気をつけること。行が 0 本の群は器が出さないので、当てはまらない見出しは画面に出ない。
- */
+/** 確認の中身（見出し・グループ・断りの理由・ボタンの文）。行の無いグループは画面に出ない。 */
 export interface DeleteImpactView {
   readonly title: string;
   readonly groups: readonly ImpactGroup[];
@@ -53,7 +36,7 @@ export function summarizeNames(
     : PROPERTY_STRINGS.impactNamesWithRest(shown.join(PROPERTY_TEXT.nameSeparator), rest);
 }
 
-/** 一部の年だけ居なくなる集約地物の行を、居続ける年の側ごとに分けて出す順と、その文（B484）。 */
+/** 一部の年だけ存在しなくなる集約地物の行を、存在し続ける側ごとに並べる順と、その文。 */
 const PARTLY_REMOVED_SENTENCES: readonly (readonly [RemainingSide, (count: number, names: string) => string])[] = [
   [REMAINING_SIDE.Older, PROPERTY_STRINGS.impactPartlyRemovedOlderRemains],
   [REMAINING_SIDE.Newer, PROPERTY_STRINGS.impactPartlyRemovedNewerRemains],
@@ -61,8 +44,8 @@ const PARTLY_REMOVED_SENTENCES: readonly (readonly [RemainingSide, (count: numbe
 ];
 
 /**
- * 「自動で消える地物」グループの行（どの年にも存在しなくなるもの、一部の年だけ存在しなくなるものの順）。一部の
- * 年だけ存在しなくなるものは、存在し続ける年が同じものを 1 行にまとめる。
+ * 「自動で消える地物」の行。どの年にも存在しなくなるものを先に、一部の年だけ存在しなくなるものを
+ * 後に並べる。後のほうは、存在し続ける年が同じものを 1 行にまとめる。
  */
 function cascadeLines(
   cascade: DeletionCascade,
@@ -86,17 +69,16 @@ function cascadeLines(
 }
 
 /**
- * 「この地物を全部の年から消します」の影響ダイアログの中身を組み立てる。
+ * 全部の年から削除する前の確認の中身を作る。
  *
- * 群は設計書 §A.3 の文面どおり 3 つ ＋ 判定の 1 つ:
- *   1. 一緒に消えるもの（この地物の錨・頂点）
- *   2. 他から参照されているところ（下位領域が、対象の下位領域である年だけ最上位へ移る）
- *   3. 自動で消える地物（下位領域を全部失った集約。FR-41）
- *   4. 気をつけること（`judgeDeletion` が「再編不能」と言ったとき。**止めはしない**）
+ * - 一緒に消えるもの: この地物の歴史の錨と頂点。
+ * - 参照されているところ: 下位領域。この地物の下にある年だけ、最上位へ移る。
+ * - 自動で消える地物: 下位領域を全て失う集約地物。
+ * - 気をつけること: `judgeDeletion` が「再編できない」と答えたとき。削除は止めない。
  */
 export function buildDeleteImpactView(input: {
   readonly impact: DeletionImpact;
-  /** 対象のほかに居なくなる集約地物。削除の命令を構築できなかった記録では null。 */
+  /** 対象のほかに存在しなくなる集約地物。削除を組み立てられなかった記録では null。 */
   readonly cascade: DeletionCascade | null;
   readonly targetName: string;
   readonly nameOf: (featureId: FeatureId) => string | null;
@@ -111,17 +93,15 @@ export function buildDeleteImpactView(input: {
           impact.ownAnchorStarts.map(formatTimePoint).join(' / '),
         );
 
-  // 頂点は別のグループで表示する（司令塔の決定 (5)）。この地物だけが使っていた頂点は表からも消える
-  // （B40）。共有している頂点は数えない（他の地物が使い続けるため消えない）。
+  // この地物だけが使う頂点は、一緒に消える。共有している頂点は消えないので数えない。
   const vertexLines: readonly string[] = !impact.ownsShape
     ? [PROPERTY_STRINGS.impactVerticesAggregate]
     : impact.soleVertexCount === 0
       ? [PROPERTY_STRINGS.impactVerticesAllShared]
       : [PROPERTY_STRINGS.impactVerticesGone(impact.soleVertexCount)];
 
-  // 画面に表示する名前は先頭 2 件だけなので、名前も先頭 2 件だけ取得する。すべて取得すると、その
-  // 年に存在しない地物が多いときに確認ダイアログを開くのが遅くなる。「ほか n 件」は ID の数から
-  // 計算する（summarizeNames の total）。
+  // 画面に出す名前は先頭の 2 件だけなので、その分だけ引く。全部引くと、その年に存在しない地物が
+  // 多いときに、確認を開くのが遅い。「ほか n 件」は id の数から出す。
   const namesOf = (ids: readonly FeatureId[]): readonly string[] =>
     ids.slice(0, 2).map((id) => nameOf(id) || PROPERTY_STRINGS.unnamedFeature);
   const promotedNames = namesOf(impact.promotedChildIds);
@@ -135,19 +115,12 @@ export function buildDeleteImpactView(input: {
           ),
         ];
 
-  // 命令を構築できなかった記録では、何が一緒に存在しなくなるか分からないため、このグループは
-  // 表示しない（「なし」とも表示しない）。実行は止めない。確定すると、従来どおり状態行に拒否の旨が
-  // 表示される（B295）。
+  // 確定の処理が組み立てられない記録では、何が一緒に消えるか分からないので、このグループを
+  // 出さない。削除は止めず、断りは確定のときに出す。
   const auto: readonly string[] = cascade === null ? [] : cascadeLines(cascade, namesOf);
 
-  // **判定は「注意」として出す。実行は止めない**（裁定一覧 A の 2026-09-03 ＝ 方針 (あ)。
-  // 設計書 §A.3）。`judgeDeletion` が言う「再編不能」は、掃除したあとの階層が U08 の
-  // 不変条件に触れる、という **警告**である ―― (あ) は「掃除して消す」と決めており、
-  // 消せなくする側は方針 (い) の振る舞いである。
-  //
-  // **器は止められる形のまま残してある**（`blockedReason`）。裁定が (い) へ転んだら、
-  // ここで断りの文を返すだけで実行ボタンが灰色になって理由が
-  // 脇に出る ―― 画面は作り直さない（§A.3 の「方針中立の UI 契約」）。
+  // 注意として出し、削除は止めない。止めるなら、`blockedReason` に理由を入れれば、
+  // ボタンが押せなくなって理由が出る。
   const caution: readonly string[] =
     impact.verdict.kind === DELETE_VERDICT.Rejected
       ? [deleteCautionMessage(impact.verdict.reason)]
