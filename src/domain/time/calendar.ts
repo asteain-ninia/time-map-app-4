@@ -42,7 +42,7 @@ export function monthsPerYear(calendar: Calendar): number {
   return calendar.commonMonthDays.length;
 }
 
-/** その年のその月の日数。`month` は 1 から始まり、範囲は {@link validate} が先に確かめる。 */
+/** その年のその月の日数。`month` は 1 から始まり、範囲は `validate` が先に確かめる。 */
 export function daysInMonth(calendar: Calendar, year: number, month: number): number {
   const base = calendar.commonMonthDays[month - 1];
   if (base === undefined) {

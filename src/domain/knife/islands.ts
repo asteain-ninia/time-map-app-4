@@ -1,8 +1,8 @@
-// 外周が 2 つ以上ある面を分断線で分けたときの、島ごとの行き先（B69）。
+// 外周が 2 つ以上ある面を分けたときの、島ごとの行き先。
 //
-// 線を描いた所だけを切る。開いた線が通らない島は元の地物に残り、閉じた線・一周する線では元の幾何の側に入る。
-// 引き継ぎ先を選ぶ画面で、島ごとに行き先を変えられる。片の形と切り口は、いつもここで組み直した結果（`SplitResult.pieces`・`edgeCuts`）を
-// 読む。純粋。
+// 切るのは、線を描いた所だけである。開いた線が通らない島は元の地物に残り、閉じた線と一周する
+// 線では、線のどちら側にあるかで決まる。引き継ぎ先を選ぶ画面で、島ごとに行き先を変えられる。
+// 片の形と切り口は、いつもここで組み直した `SplitResult.pieces` と `edgeCuts` を読む。
 
 import { wrapLonDeg } from '../geo/longitude';
 import { cellRingSignedAreaX2 } from '../geo/planar-area';
@@ -39,7 +39,7 @@ export interface SplitOutlines {
   readonly geometric?: true;
   /** 既定では演算結果そのものを返す。島の行き先を変えるときも切り口は変えない。 */
   readonly original?: ArrangedPieces;
-  /** 世界の輪の片を選び直したときだけ、従来と同じ周に下見を描くための経度。 */
+  /** 世界を一周する片を選び直したとき、前と同じ周に下見を描くための経度。 */
   readonly worldPreviewCenter?: number;
 }
 
@@ -88,9 +88,10 @@ function comparePoints(a: LandRank, b: LandRank): number {
 }
 
 /**
- * 土地を大きい順に並べる。同じ大きさなら西の端が西にあるほう、それも同じなら南の端が南にあるほうを先にする。面の輪の並びにも、
- * 輪の始まりの頂点にもよらない。大きさは、穴の分を引いた面積を目盛りの整数で比べるので、計算の端数で順が変わらない。西の端は -180 度以上 180 度未満の
- * 経度で比べ、世界を一周する土地では -180 度とする。3 つとも同じ土地は、頂点の位置で順を決める。
+ * 土地を大きい順に並べる。同じ大きさなら、西の端が西にあるほう、次に南の端が南にあるほうを
+ * 先にする。輪の並びや、輪の最初の頂点には左右されない。大きさは穴を引いた面積を整数で
+ * 比べるので、誤差で順が変わらない。西の端は -180 度以上 180 度未満の経度で比べ、世界を一周する
+ * 土地では -180 度とする。3 つとも同じなら、頂点の位置で決める。
  */
 export function largestFirst<T>(lands: readonly T[], sideOf: (land: T) => SplitSide): T[] {
   return lands.map((land) => ({ land, rank: rankOf(sideOf(land)) })).sort(({ rank: a }, { rank: b }) =>
@@ -112,7 +113,10 @@ export type IslandPlace = (typeof ISLAND_PLACE)[keyof typeof ISLAND_PLACE];
 export type IslandPlaces = ReadonlyMap<number, IslandPlace>;
 export const INITIAL_PLACES: IslandPlaces = new Map();
 
-/** 島の最初の行き先。開いた線が通った島は切り、通らない島は元へ。閉じた線・一周する線では最初の幾何の側へ。 */
+/**
+ * 島の最初の行き先。開いた線では、通った島は切り、通らない島は元の地物に残す。閉じた線と一周する
+ * 線では、島がある側に入れる。
+ */
 const initialPlace = ({ halves, defaultSide }: SplitOutline, inheritIndex: number): IslandPlace =>
   halves !== undefined ? ISLAND_PLACE.Cut : defaultSide === undefined || defaultSide === inheritIndex ? ISLAND_PLACE.Keep : ISLAND_PLACE.New;
 
@@ -179,7 +183,7 @@ export function arrangedPieces(
       const incoming=moves.filter(m=>m.to===sideIndex);
       if(side.world!==undefined) {
         const world=[...side.world.filter((_,i)=>!leaving.has(i)),...incoming.map(m=>original.pieces[m.from].world![m.index]!)];
-        // 保存に使う世界の輪は元の構成要素そのもの。平面の area は下見だけなので、既存の周の描き方を使う。
+        // 記録には、元の世界の輪をそのまま使う。平らな `area` は下見にだけ使う。
         return {world,area:worldPreviewCenter===undefined?oneTurnRings(world):flatOneTurn(world,worldPreviewCenter)};
       }
       return {area:[...side.area.filter((_,i)=>!leaving.has(i)),...incoming.map(m=>original.pieces[m.from].area[m.index]!)]};
@@ -209,13 +213,13 @@ export function splitResultOf(outlines: SplitOutlines, inheritIndex: number, pla
 }
 
 /**
- * 島を行き先へ入れて、片と切り口を組み直す。`places` を省くと、いまの行き先のまま、引き継ぎ先だけを替える。外周が 1 つの
- * 面の分割は、そのまま返す。
+ * 島を行き先へ入れて、片と切り口を組み直す。`places` を省くと、行き先はそのままで、
+ * 引き継ぎ先だけを替える。外周が 1 つの面なら、何も変えずに返す。
  */
 export const arrangeIslands = (result: SplitResult, inheritIndex: number, places = result.islandPlaces ?? INITIAL_PLACES): SplitResult =>
   result.outlines === undefined ? result : splitResultOf(result.outlines, inheritIndex, places);
 
-/** 行き先を変えた結果の確定可否。B724 の幅の検査も、閉じた線・一周する線では選び直した片にかける。 */
+/** 行き先を変えた結果を確定できない理由。幅の検査は、閉じた線と一周する線で選び直した片にも行う。 */
 export const ISLAND_ARRANGEMENT_PROBLEM = { Empty: 'empty', Thin: 'thin' } as const;
 export type IslandArrangementProblem = (typeof ISLAND_ARRANGEMENT_PROBLEM)[keyof typeof ISLAND_ARRANGEMENT_PROBLEM];
 export function islandArrangementProblem(result: SplitResult): IslandArrangementProblem | null {

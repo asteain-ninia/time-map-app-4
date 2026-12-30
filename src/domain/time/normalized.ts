@@ -65,7 +65,7 @@ function daysToYearStart(calendar: Calendar, year: number): number {
   return days;
 }
 
-/** 時刻を日数に直す。月日が無ければ 1 月 1 日とする。正しい時刻だけを渡す（{@link validate}）。 */
+/** 時刻を日数に直す。月日が無ければ 1 月 1 日とする。正しい時刻だけを渡す（`validate`）。 */
 export function normalize(point: TimeValue, calendar: Calendar): Normalized {
   const c: CompleteTimePoint = complete(point);
   let days = daysToYearStart(calendar, c.year);

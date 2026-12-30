@@ -966,7 +966,7 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
     memo.done.set(featureId, plain);
     return plain;
   }
-  // 集約の記録が無ければ子をたどらない。新しい索引でも巡回の道具を作らずに済む。
+  // 集約地物の記録が無ければ、下位領域をたどらない。
   const spans = index.spansOf.get(featureId) ?? [];
   if (!spans.some(s => s.kind === FEATURE_KIND.Aggregate)) {
     const intervals = plainExistence(index, featureId);

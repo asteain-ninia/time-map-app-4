@@ -1,6 +1,5 @@
-// 面の作図のうち、世界を一周する輪郭（FR-07）と、北極から南極まで届く面における土地の側に関わる操作。
-// 解釈は `world-ring/circling-draft.ts` と `world-ring/pole-span.ts` の各 1 ファイルで行い、線と点の
-// 作図にはない。
+// 面を描いている間の、世界を一周する輪郭と、北極から南極まで届く面の土地の側の扱い。形の読み方は
+// `world-ring/circling-draft.ts` と `world-ring/pole-span.ts` が決める。線と点には使わない。
 
 import type { WorldCoordinate } from '../coordinate';
 import { samePointAcrossSeam } from '../geo/seam';

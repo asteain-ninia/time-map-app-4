@@ -1,25 +1,6 @@
-// U14 — user-selectable AUTO-REPAIR options for the FR-106 inconsistencies, and
-// their pure application (input project → repaired project), with a re-validation
-// guard.
-//
-// 教訓5.22 / R2: a repair is applied to a NEW instance; the input project is
-// never mutated. After applying we RE-RUN the consistency check (and the schema
-// round-trip) so a repair that does not actually resolve the issue — or that
-// introduces a new one — is reported rather than silently accepted (受け入れ基準5).
-//
-// Repair OPTIONS are offered per inconsistency kind (spec §修復オプションの例).
-// Each option is a pure descriptor (id + 日本語 label + a kind it applies to);
-// applying an option transforms the project. We deliberately do NOT share a
-// single repair routine across kinds whose exclusion rules differ (教訓5.30 過剰
-// 共有の戒め): each kind gets its own apply function.
-//
-// Time-conflict repair (FR-106 f) re-orders / de-overlaps the series via the U09
-// `normalizeSeries` — the SINGLE owner of the time-reorg rules (单一真实源). It can
-// never produce a 0-entry series (受け入れ基準5: 錨列が0件になる結果は許可しない):
-// normalizeSeries preserves at least the entries it is given, and we never call
-// it with an empty list.
-//
-// Pure & framework-free.
+// 読み込んだプロジェクトの誤り（`consistency.ts`）の直し方。誤りごとに選べる直し方と、それを当てる
+// 処理を持つ。渡されたプロジェクトは変えない。直った後の再検査は、呼び出し側（`ui/file-ops`）が
+// 行う。
 
 import { createAnchor, type AnchorSnapshot } from '../anchor';
 import {
@@ -66,8 +47,6 @@ import {
 import type { DomainProject, FeatureHistory } from './serialize';
 import { PERSISTENCE_MESSAGES } from './messages';
 
-// --- repair option descriptors ----------------------------------------------
-
 export const REPAIR_OPTION = {
   /** 存在しない頂点参照 → 当該地物を除外する。 */
   DropFeatureWithMissingVertex: 'drop-feature-missing-vertex',
@@ -77,57 +56,39 @@ export const REPAIR_OPTION = {
   DropTopologyFeature: 'drop-topology-feature',
   /** 形状保持規則違反 → 当該地物を除外する。 */
   DropShapeRoleFeature: 'drop-shape-role-feature',
-  /**
-   * 形状保持規則違反（子を持つ末端 = FR-35 末端→集約 過渡状態）→ FR-37 直轄領（元形状−子の和）
-   * を実体化して当該末端を集約地物へ昇格する（面積保存・地物削除ゼロの非破壊修復）。
-   */
+  /** 直轄領を作り、末端地物を集約地物にする。土地も地物も失わない。 */
   MaterializeDirectDomain: 'materialize-direct-domain',
   /**
-   * 形状保持規則違反（子を持つ末端地物）→ **そのまま残して読み込む**（記録を何も変えない。
-   * 2026-10-04、B39 の再検証 3-1）。分け残しを作る修復で解決できない場合（幾何が解けない・面積が
-   * 合わない）でも、読み込みを止めず、親を消さずに開けるようにする。読み込んだあとに件数を
-   * 通知する。
+   * 下位領域を持つ末端地物を、そのまま残す。直轄領を作れない形でも、地物を消さずに
+   * 開けるようにする。
    */
   KeepLeafWithChildren: 'keep-leaf-with-children',
-  /**
-   * 末端排他違反 / 錨間オーバーラップ → **そのまま残して読み込む**（重なりは残る。記録を何も
-   * 変えない。2026-10-04、B39 の戻しの再検証 / B91）。以前の選択肢は「一方を除外」だけで、
-   * それが既定だったので、何も触らずに押すと利用者の描いた地物が消えた。こちらを既定にする。
-   */
+  /** 重なりを、そのまま残す。既定にして、何も選ばずに進んでも、描いた地物が消えないようにする。 */
   KeepOverlap: 'keep-overlap',
-  /**
-   * どの年にも下位領域の無い集約地物 → **そのまま残して読み込む**（記録を何も変えない。B79）。選択肢はこれだけ
-   * （所有者の裁定 2026-11-03「読み込みから除外は要らない」）。
-   */
+  /** どの年にも下位領域の無い集約地物を、そのまま残す。 */
   KeepEmptyAggregate: 'keep-empty-aggregate',
-  /**
-   * どの年にも存在しない直轄領 → **そのまま残して読み込む**（記録を何も変えない。既定。問 2 の段 Q2-3）。
-   * ほかに除外を選べる。
-   */
+  /** どの年にも存在しない直轄領を、そのまま残す（既定）。 */
   KeepDirectDomainWithoutParent: 'keep-direct-domain-without-parent',
   /** リング階層不整合（穴の親不在・包含/交差違反など）→ 当該地物を除外する。 */
   DropRingHierarchyFeature: 'drop-ring-hierarchy-feature',
   /** 末端排他違反 / 錨間オーバーラップ → 当該地物の一方を除外する。 */
   DropOverlappingFeature: 'drop-overlapping-feature',
-  /** 時間矛盾 → 錨列を昇順に整列・重複解消（U09 normalizeSeries）。 */
+  /** 歴史の錨を時刻の順に並べ、重複を無くす。 */
   NormalizeSeries: 'normalize-series',
   /** 孤立した歴史（所有地物が全スナップショットに不在）→ 当該歴史を除外する。 */
   DropOrphanHistory: 'drop-orphan-history',
   /**
-   * 孤立した歴史 → **中に含まれる地物ごとに系列を作成する**（中身を捨てない救済。司令塔の決定
-   * (3)）。持ち主がなくなった歴史でも、その錨には子や孫の記録がそのまま残っていることが多い。中身を
-   * 捨てると実データで数十件の地物が丸ごと消えるので、こちらを既定にする。
+   * 持ち主の居ない歴史から、載っている地物ごとの歴史を作る。中身を捨てると、多くの地物が
+   * 消えることがあるので、こちらを既定にする。
    */
   MaterializeOrphanHistory: 'materialize-orphan-history',
   /** 同一地物を所有する重複した歴史 → 先頭のみ残し、重複分を除外する。 */
   DropDuplicateOwnerHistories: 'drop-duplicate-owner-histories',
-  /** 共有頂点の座標が同じ年の記録どうしで食い違う → その年の間だけ、正とする版へ揃える（B72）。 */
+  /** 共有頂点の座標が同じ年の記録どうしで食い違う → その年の間だけ、正とする版へ揃える。 */
   ReconcileVertexCoordinate: 'reconcile-vertex-coordinate',
   /**
-   * 系列の持ち主ではない地物が錨に含まれている（B58）→ **その地物ごとの系列へ移す**（選択肢 1 つで既定）。
-   * 同じ年の記録がその地物の系列にもあって内容が食い違うときは、そちらを残し、上位領域の歴史の錨の中の記録は
-   * 捨てる。本体は `affiliation/own-series.ts` の `liftRecordsToOwnSeries`。開くときに確認画面を出さずに
-   * 自動適用する選択肢（{@link AUTO_APPLY_REPAIR_OPTIONS}）。
+   * 持ち主ではない地物の記録を、その地物の歴史へ移す（`liftRecordsToOwnSeries`）。
+   * 同じ年の記録がその地物の歴史にもあって中身が違えば、そちらを残し、移すほうを捨てる。
    */
   MoveRecordsToOwnSeries: 'move-records-to-own-series',
 } as const;
@@ -136,7 +97,7 @@ export type RepairOptionId = (typeof REPAIR_OPTION)[keyof typeof REPAIR_OPTION];
 
 export interface RepairOption {
   readonly id: RepairOptionId;
-  /** 日本語 label shown to the user (FR-115). */
+  /** 画面に出す文。 */
   readonly label: string;
 }
 
@@ -157,8 +118,6 @@ const LABELS: Readonly<Record<RepairOptionId, string>> = {
   [REPAIR_OPTION.DropOverlappingFeature]: PERSISTENCE_MESSAGES.repairDropOverlappingFeature,
   [REPAIR_OPTION.NormalizeSeries]: PERSISTENCE_MESSAGES.repairNormalizeSeries,
   [REPAIR_OPTION.DropOrphanHistory]:
-    // 「空のタイムライン」と呼んでいたが、持ち主がいないだけで中には地物の記録が残っている
-    // （中身のある歴史を「空」と言うのは事実と違う）。本体の取り込みで言い直した。
     PERSISTENCE_MESSAGES.repairDropOrphanHistory,
   [REPAIR_OPTION.MaterializeOrphanHistory]:
     PERSISTENCE_MESSAGES.repairMaterializeOrphanHistory,
@@ -169,10 +128,7 @@ const LABELS: Readonly<Record<RepairOptionId, string>> = {
   [REPAIR_OPTION.MoveRecordsToOwnSeries]: PERSISTENCE_MESSAGES.repairMoveRecordsToOwnSeries,
 };
 
-/**
- * The repair options offered for one inconsistency (1 つ以上, 受け入れ基準5). The
- * order is the recommended presentation order; the first is the default.
- */
+/** 選べる直し方。先頭が既定。知らせるだけの誤りでは空。 */
 export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
   const opt = (id: RepairOptionId): RepairOption => ({
     id,
@@ -182,25 +138,15 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
     case INCONSISTENCY.MissingVertexReference:
       return [opt(REPAIR_OPTION.DropFeatureWithMissingVertex)];
     case INCONSISTENCY.TreeTopology:
-      // dangling-parent は、指す上位領域がどの年にも存在しない場合だけになった（その年だけ存在しない場合は食い
-      // 違いではない。B191）。そのため、全部の年で最上位にする。どの年にも存在しない直轄領は、そのまま残すのを
-      // 既定とする（記録を消さない）。また、最上位にする方法は提示しない（直轄領は上位領域の土地の残りであり、
-      // 最上位の直轄領は存在しないため）。
+      // どの年にも存在しない直轄領に、「最上位にする」は出さない。直轄領は上位領域の土地の
+      // 残りなので、最上位にはならない。
       if (inc.detail === NEVER_EXISTS_DETAIL.DirectDomain) {
         return [opt(REPAIR_OPTION.KeepDirectDomainWithoutParent), opt(REPAIR_OPTION.DropTopologyFeature)];
       }
       return [opt(REPAIR_OPTION.DetachToTopLevel), opt(REPAIR_OPTION.DropTopologyFeature)];
     case INCONSISTENCY.ShapePreservation:
-      // A declared LEAF that has ACQUIRED children (detail=leaf-with-children) is the
-      // FR-35 末端→集約 過渡状態 the add flow legitimately leaves behind (resolve-shape /
-      // leaf-with-children-footprint pin it as a valid mid-state). It can be repaired
-      // NON-DESTRUCTIVELY by materialising its FR-37 直轄領 (元形状 − 子の和) as a new 末端
-      // child and promoting the leaf to a shapeless aggregate — 面積保存・地物削除ゼロ, the
-      // same canonicalisation the 所属変更 commit performs. Offered FIRST (recommended);
-      // Drop stays as a last-resort fallback. leaf-empty-shape carries NO shape to
-      // materialise, so it keeps Drop only.
-      // 分け残しを作る修復で解けないときにも、親を消さずに開けるよう「そのまま残す」を
-      // 2 番目に置く（2026-10-04、B39 の再検証 3-1。除外は最後の手段）。
+      // 直轄領を作れば、土地も地物も失わない。解けないときのために「そのまま残す」を次に置き、
+      // 除外は最後に置く。形の無い末端地物には直轄領を作れない。
       if (inc.detail === SHAPE_DETAIL_LEAF_WITH_CHILDREN) {
         return [
           opt(REPAIR_OPTION.MaterializeDirectDomain),
@@ -208,10 +154,7 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
           opt(REPAIR_OPTION.DropShapeRoleFeature),
         ];
       }
-      // どの年にも下位領域の無い集約地物は「そのまま残す」だけ（所有者の裁定 2026-11-03「読み込みから除外は
-      // 要らない。選べるのは『そのまま残す』か『末端地物にする』」。「末端地物にする」は、形の出どころが
-      // 決まっていない。`docs/現状.md` の B151）。下位領域が無い年だけの集約地物は、その年に
-      // 存在しないだけなので行にならない（問 2）。
+      // どの年にも下位領域の無い集約地物は、「そのまま残す」だけ。
       if (inc.detail === NEVER_EXISTS_DETAIL.Aggregate) {
         return [opt(REPAIR_OPTION.KeepEmptyAggregate)];
       }
@@ -220,20 +163,14 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
       return [opt(REPAIR_OPTION.DropRingHierarchyFeature)];
     case INCONSISTENCY.TerminalExclusion:
     case INCONSISTENCY.AnchorSpatialOverlap:
-      // **既定は「そのまま残す」**（2026-10-04、B91）。除外は最後の手段。
+      // 既定は「そのまま残す」。
       return [opt(REPAIR_OPTION.KeepOverlap), opt(REPAIR_OPTION.DropOverlappingFeature)];
     case INCONSISTENCY.TimeConflict:
       return [opt(REPAIR_OPTION.NormalizeSeries)];
     case INCONSISTENCY.OrphanHistory:
-      // **既定は「各地物に自分の年表を作って残す」**（所有者の裁定 2026-09-07。原則:
-      // 削除以外でデータが勝手に消えるのは良くない）。持ち主が居ない歴史でも、その錨には
-      // 子・孫の記録が残っている。「捨てる」は最後の手段として残す。
-      //
-      // 以前これを既定にできなかったのは、起こした系列を歴史の **末尾へ足していた**
-      // からである。並びが変わると、時刻ごとの頂点の束（後に来た方が勝つ）と、食い違う
-      // 頂点を揃える修復（同じ古さなら先に見えた方を正とする）の勝ち負けが入れ替わり、重なりが一度
-      // 隠れて次の修復で「新しい不整合」として現れる（seed 36002 / 36004）。後始末として
-      // 起こした系列を写し元の位置に置くようにした（affiliation/materialize.ts）。
+      // 既定は、地物ごとの歴史を作って残すこと。作った歴史は、元の歴史の位置に置く
+      // （`affiliation/materialize.ts`）。末尾に足すと、同じ id の頂点の座標がどちらに決まるかが
+      // 変わり、後から別の誤りが出る。
       return [
         opt(REPAIR_OPTION.MaterializeOrphanHistory),
         opt(REPAIR_OPTION.DropOrphanHistory),
@@ -243,25 +180,22 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
     case INCONSISTENCY.VertexCoordinateDivergence:
       return [opt(REPAIR_OPTION.ReconcileVertexCoordinate)];
     case INCONSISTENCY.ForbiddenSharedVertex:
-      // 頂点を共有できない組み合わせ（線情報と面情報、点情報とほかの地物）は、知らせるだけで直し
-      // 方は無い（2026-12-10 の所有者の決定）。
+      // 頂点を共有できない組は、知らせるだけにする。
       return [];
     case INCONSISTENCY.RecordOutsideOwnSeries:
       return [opt(REPAIR_OPTION.MoveRecordsToOwnSeries)];
     case INCONSISTENCY.BrokenTerritoryRing:
-      return []; // B323: 修復の行に含めない。
+      return []; // 修復の行に含めない。
     case INCONSISTENCY.WorldCirclingRing:
-      return []; // B660: 知らせるだけで、修復の行に含めない。
+      return []; // 知らせるだけで、修復の行に含めない。
     case INCONSISTENCY.LineZeroLengthEdge:
-      return []; // B420: 知らせるだけで、修復の行に含めない。
+      return []; // 知らせるだけで、修復の行に含めない。
     case INCONSISTENCY.UnsharedSeam:
-      return []; // 知らせるだけで、修復の行に含めない（アプリ自身の確定も T 字を残しうる。docs/現状.md の B198 の残り）。
+      return []; // 共有頂点でつながっていない境は、知らせるだけにする。アプリの確定でも残ることがある。
   }
 }
 
-// --- application: pure project transforms -----------------------------------
-
-/** Map a per-snapshot feature transform across every anchor in every history. */
+/** すべての歴史の錨の地物を、`transform` で書き換える。 */
 function mapSnapshotFeatures(
   project: DomainProject,
   transform: (features: readonly Feature[]) => Feature[],
@@ -285,24 +219,15 @@ function mapSnapshotFeatures(
 }
 
 /**
- * Remove the given feature ids from every snapshot AND drop any FeatureHistory
- * those ids own. Dropping the snapshot occurrences alone would leave the owning
- * history (project.histories keyed by featureId) behind as a zombie/orphan series
- * whose snapshots no longer contain their owner feature — which the consistency
- * check `detectOrphanHistories` flags. Both must be removed atomically so a repair
- * cannot manufacture a new inconsistency (受け入れ基準5 適用後に新たな不整合を作らない).
+ * 地物 `ids` を、全部の年から、その歴史ごと除く。歴史を残すと、持ち主の居ない歴史になる。
+ * 除いた地物を上位領域にしていた地物は、最上位にする。
  *
- * 消す地物を親にしていた地物は、下の参照の掃除で最上位になる（孫は親を保つ。右の欄の「すべての年から削除」と
- * 同じ扱い）。
- *
- * **消す地物の歴史の錨には、持ち主のほかの地物は載っていない前提で捨てる**（B58。記録の置き場は自分の歴史の錨
- * だけ）。修復のダイアログは行を報告の順に当て、置き場の行（下位領域ごとの歴史の錨へ移す）は、この修復を使う行
- * （年ごとの行）より前に並ぶので、ここに来るときには揃っている（開くときに確かめずに揃えた形も同じ）。揃って
- * いない記録を直接渡すと、消す地物の歴史の錨に載っていた地物の記録も一緒に消える。
+ * 除く地物の歴史の錨に、ほかの地物が載っていないことを前提にする。載っていると、
+ * その記録も消える。修復の画面は、記録をそれぞれの歴史へ移す行を先に当てるので、ここではもう
+ * 載っていない。
  */
 function dropFeatures(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
   const drop = new Set<FeatureId>(ids);
-  // Drop the histories owned by a removed feature (zombie-history prevention).
   const histories = project.histories
     .filter((h) => !drop.has(h.featureId))
     .map((h) => ({
@@ -310,12 +235,9 @@ function dropFeatures(project: DomainProject, ids: readonly FeatureId[]): Domain
       series: {
         entries: h.series.entries.map((e) => {
           const before = e.anchor.snapshot;
-          // Remove the targets AND scrub them from every SURVIVOR's references (教訓5.21):
-          // clear a parentId that points at a dropped feature, else a dangling 上位領域参照
-          // remains and the repaired project still fails validation.
+          // 除いた地物を指す `parentId` を外す。
           const kept = before.features.filter((f) => !drop.has(f.id));
-          // 地物を除外した歴史の錨では、除外した地物だけが参照していた頂点の本体も一緒に削除する
-          // （B40。削除と同じ規則）。地物を除外していない錨の頂点表は変更しない。
+          // 除いた地物だけが使っていた頂点も落とす。
           const vertices =
             kept.length === before.features.length
               ? before.vertices
@@ -331,23 +253,19 @@ function dropFeatures(project: DomainProject, ids: readonly FeatureId[]): Domain
         }),
       },
     }));
-  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   return { ...project, histories };
 }
 
-/**
- * 対象の地物を全部の年で最上位にする（どの錨でも親参照を外す）。対象が抜けて下位領域の居なくなる集約地物が出れば、
- * 再検証が新しい不整合として拾い、修復のダイアログは別の方法を選ばせる。純粋。
- */
+/** 地物 `ids` を、全部の年で最上位にする。 */
 function detachToTopLevel(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
   const detach = new Set<FeatureId>(ids);
   return mapSnapshotFeatures(project, (features) =>
-    // 全部の年で最上位にするので、直轄領ならもう直轄領ではない（印も外す。B349 と同じ 1 本）。
+    // 直轄領の印も外す。
     features.map((f) => (detach.has(f.id) ? withVanishedParentDetached(f) : f)),
   );
 }
 
-/** Re-normalize the anchor series of the given feature histories (FR-106 f). */
+/** 歴史の錨を時刻の順に並べ直す。 */
 function normalizeHistories(
   project: DomainProject,
   featureIds: readonly FeatureId[],
@@ -359,31 +277,20 @@ function normalizeHistories(
       ? { featureId: h.featureId, series: normalizeSeries(h.series.entries, calendar) }
       : h,
   );
-  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   return { ...project, histories };
 }
 
-/** Remove the FeatureHistory entries owned by the given ids (orphan-history repair). */
+/** 持ち主の居ない歴史を除く。 */
 function dropHistories(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
   const drop = new Set<FeatureId>(ids);
-  // **落とすのは孤立した歴史だけ**（増分 7 の手直し 項目 10）。歴史は持ち主 id で引かれる
-  // ので、id が一致する歴史を全部落とすと、同じ id で **持ち主がちゃんと居る**重複した
-  // 歴史まで巻き込んで地物が丸ごと失われていた（所有者の原則「削除以外でデータが勝手に
-  // 消えるのは良くない」に反する）。判定は検出（`detectOrphanHistories`）と同じ述語。
-  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
+  // 同じ id で持ち主の居る歴史もありうるので、id だけで除かない。
   return {
     ...project,
     histories: project.histories.filter((h) => !(drop.has(h.featureId) && isOrphanHistory(h))),
   };
 }
 
-/**
- * For each owner id in `ids`, keep only the FIRST FeatureHistory keyed by it and drop
- * the rest, collapsing a duplicate-owner timeline to a single deterministic one. The
- * first occurrence (file order) is authoritative; later duplicates are removed. The
- * remaining history is left intact (its snapshots are not touched), so this repair
- * never manufactures an orphan/missing-vertex issue out of the survivor. Pure.
- */
+/** 同じ地物の歴史が 2 本以上あれば、先の 1 本だけを残す。 */
 function dropDuplicateOwnerHistories(
   project: DomainProject,
   ids: readonly FeatureId[],
@@ -392,11 +299,10 @@ function dropDuplicateOwnerHistories(
   const seen = new Set<FeatureId>();
   const histories = project.histories.filter((h) => {
     if (!targets.has(h.featureId)) return true;
-    if (seen.has(h.featureId)) return false; // a later duplicate → drop.
+    if (seen.has(h.featureId)) return false;
     seen.add(h.featureId);
-    return true; // the first occurrence → keep.
+    return true;
   });
-  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   return { ...project, histories };
 }
 
@@ -410,17 +316,14 @@ interface VertexVersion {
 }
 
 /**
- * ある版の座標が、その系列でいつから続いているか。`moved` は、同じ系列の前の錨がこの頂点を
- * 別の点に持っていた（＝その年に本当に動かした記録である）こと。問うのは「動いたか」なので、同じ点かで比べる
- * （`samePointAcrossSeam`。開発ガイド §5.107）。検出と同じ畳まない比べにすると、前の錨と表記だけが違う版
- * （経度 180 と -180）を「動かした版」と読み、ほかの系列が本当に動かした座標を巻き戻す。
+ * ある座標が、その歴史でいつから続いているか。`moved` は、1 つ古い歴史の錨では頂点が別の
+ * 点にあったか（その年に動かした記録か）。経度の +180 度と −180 度は同じ点とみなす
+ * （`samePointAcrossSeam`）。違う点とみなすと、動かしていないのに動かしたことになり、
+ * 本当に動かした座標が元に戻る。
  *
- * **過去の錨でも、地物がこの頂点を引いているかを確かめる。** 引いていない錨の表に残っている体は、
- * そこに頂点が居た記録ではない。それを「前の座標」と読むと、初めて頂点を引いた錨が「動かした版」に
- * なり、ほかの系列が本当に動かした座標を巻き戻す（読み込み時の修復は取り消せない）。だから引いて
- * いない錨は体が無い錨と同じに扱い、そこで打ち切る。その先まで遡って探すと、引いていない期間を
- * またいで別の誤判定になる。今の版そのものが引かれていないとき（どの地物も引かず、紛れ込みの写しが
- * 競う）は、表の中の比較しか材料が無いので従来どおり表で見る。
+ * 古い歴史の錨でも、地物がこの頂点を使っているかを確かめる。使っていない頂点の座標は、
+ * そこに頂点があった記録ではない。使っていない歴史の錨に着いたら、そこで止まる。いまの座標をどの
+ * 地物も使っていないときは、頂点の表だけで比べる。
  */
 function versionRecord(
   version: VertexVersion,
@@ -442,14 +345,13 @@ function versionRecord(
 }
 
 /**
- * 同じ年に効いている版のうち、正とする 1 つを選ぶ（B72。README B-3）。
+ * 同じ年に効いている座標のうち、正しいとみなす 1 つを選ぶ。
  *
- * 1. どの地物も引いていない版は、引いている版があれば正にしない（紛れ込みの写し。性質検査 seed 36004）。
- * 2. 動かした記録があれば、いちばん新しく動かした版。動かした年の座標を巻き戻さない
- *    （`editing/vertex-carry-forward.ts` の「本当に動かした記録は壊さない」）。
- * 3. どれも動かしていなければ、いちばん古くからある版（後から現れた系列の錨は移動前の写しを
- *    持っていることがある。同じ注記の「隣が 1500 年から現れる」形）。
- * 4. それでも同じなら検出の走査順で先のもの。
+ * 1. 地物が使っている座標があれば、使われていないものは選ばない
+ * 2. 動かした記録があれば、いちばん新しく動かしたもの
+ * 3. 無ければ、いちばん古くから続くもの。後から現れた地物は、動かす前の座標を
+ *    写していることがある
+ * 4. それでも決まらなければ、並びの先のもの
  */
 function canonicalVersion(
   versions: readonly VertexVersion[],
@@ -490,20 +392,16 @@ function sameRewrites(
 }
 
 /**
- * 「共有頂点の座標が食い違っている」の修復（FR-106 拡張。B72 で作り直した）。
+ * 共有頂点の座標の食い違いを直す。
  *
- * **同じ頂点 id が年によって別の場所を指すのは正常な形**で（`editing/vertex-carry-forward.ts`）、
- * 検出（`detectVertexDivergence`）が問題にするのは「同じ年に効いている錨どうしで座標が違う」
- * ことだけである。だから修復も、検出と同じ時刻の切り方で年ごとに見て、**その年に食い違っている
- * 頂点を、その年に効いている錨の中でだけ**揃える。ほかの頂点・ほかの年の座標には触らない
- * （以前は全部の頂点 id を全部の年で 1 つの座標へ揃えていて、正しく動かした年の座標まで戻した）。
+ * 同じ頂点が年によって別の場所にあるのは、正しい形である（`editing/vertex-carry-forward.ts`）。
+ * 直すのは、同じ年に効いている歴史の錨どうしで座標が違うものだけである。食い違っていない頂点と
+ * 年の座標は変えない。
  *
- * 1 本の錨が複数の年の断面にまたがり、断面ごとに書き換えが違うときは、**境目で錨を割る**
- * （教訓 5.89。後ろの片は前の片の終わりを引き継ぐ）。割らないと、食い違っていない年まで動く。
+ * 1 つの歴史の錨が、直す年と直さない年にまたがるなら、境目で分ける。
  *
- * 1 回の適用で **全部の頂点・全部の年**を揃える。1 つだけ揃えると、時刻の断面の重なり検査が
- * 読む「同じ id は後勝ちの頂点表」の中で別の食い違いが形を歪めたままになり、途中で新しい重なりを
- * 作って修復の再検証が断る（以前からの理由。修復が行き詰まる）。純粋。変化の無い錨は同じ値を返す。
+ * 全部の頂点と年を 1 度に直す。1 つずつ直すと、途中の形に新しい重なりができて、
+ * 修復が進まなくなる。
  */
 function reconcileVertexCoordinates(project: DomainProject, calendar: Calendar): DomainProject {
   const slicesByEntry = new Map<
@@ -601,8 +499,8 @@ function reconcileVertexCoordinates(project: DomainProject, calendar: Calendar):
     return { featureId: history.featureId, series: { entries: out } };
   });
   if (!changed) return project;
-  // 極の隣の頂点の経度が変わると、極までの国境も変わる。頂点の移動と違い、食い違っていた
-  // 座標へ戻してはいけないので、読み込みと同じく、元の記録を渡さずにそろえる。
+  // 極の隣の頂点の経度が変わると、極までの国境も変わる。食い違っていた座標に戻さないよう、
+  // 元の記録は渡さずにそろえる。
   return alignPoleCorners({ ...project, histories: [] }, { ...project, histories }, calendar);
 }
 
@@ -611,48 +509,17 @@ export function overlapDropTarget(ids: readonly FeatureId[]): FeatureId | undefi
   return ids[0];
 }
 
-/** Drop the FIRST of the overlapping pair (deterministic: the lower-ordered id). */
+/** 重なっている 2 つのうち、先のほうを除く。 */
 function dropOneOfPair(project: DomainProject, ids: readonly FeatureId[]): DomainProject {
   const first = overlapDropTarget(ids);
   return first === undefined ? project : dropFeatures(project, [first]);
 }
 
-// --- FR-37 直轄領 materialisation (NON-DESTRUCTIVE leaf-with-children repair) -----
-//
-// A declared LEAF that has ACQUIRED children (ShapePreservation detail=leaf-with-children)
-// is the FR-35 末端→集約 過渡状態 the add flow legitimately leaves behind (resolve-shape /
-// leaf-with-children-footprint pin it as a valid mid-state). At load it trips
-// ShapePreservation, and the ONLY prior repair was DropShapeRoleFeature = DELETE the parent
-// = 元領域 (元形状 − 子の和) の沈黙損失 (実ユーザーデータ損失). This repair instead does what the
-// 所属変更 commit does at FR-37: materialise the 直轄領 (元形状 − 子の和) as a NEW 末端地物 child
-// and promote the leaf to a shapeless aggregate — 面積保存・地物削除ゼロ.
-//
-// SINGLE SOURCE OF TRUTH (教訓 5.29): the 直轄領 geometry is built by the promotion unit's
-// buildDirectDomainForLeaf (resolveLeafShape + 子の和 + seam 整列 差分 + buildDirectDomainShape)
-// and the leaf→aggregate transition by toShapelessAggregate — this module re-implements NO boolean
-// ops / no geometry.
-//
-// ID SAFETY (最重要, 教訓 5.37 / 5.20): every minted id (直轄領 feature/vertex/ring) comes from
-// a DETERMINISTIC generator SEEDED with EVERY raw id already in the project (collectRawIds,
-// the same collector the app's shared minter uses) plus a FIXED time source, so the output is a
-// pure, idempotent function of the input and every new id is DISJOINT from all existing ids.
-// The 直轄領 feature id is minted ONCE and reused at every anchor the leaf is a
-// leaf-with-children at, so a MULTI-ANCHOR leaf yields ONE 直轄領 identity whose history spans
-// exactly the matching existence intervals; untouched anchors keep their own snapshot (FR-55).
-//
-// AREA GUARD (面積保存): the load-time check does NOT compare an aggregate against a former
-// leaf shape (an aggregate's shape is just the union of its children), so a rewrap / reparent bug would pass
-// load-time re-validation while SILENTLY losing area — the exact bug class this repair exists to
-// fix. We therefore assert resolveFeatureArea(leaf) is unchanged (within U08 tolerance) BEFORE
-// committing each anchor; any mismatch / unresolved geometry BAILS the whole repair (returns the
-// project UNCHANGED). The re-check after the repair then still reports the row and the Drop fallback
-// remains, so an imperfect materialisation can never corrupt or lose data (教訓 5.22 / 5.26).
-
 /**
- * 子を持つ末端地物の修復。末端地物が子を持つすべての歴史の錨で、集約地物と直轄領に作り替える。本体は、
- * 面の中に下位領域を描いた確定の後始末（B39）と共有する関数（`promotion/materialize-over-time.ts`。
- * 開発ガイド§5.44）。修復は直轄領を使い回さず、毎回新しく作成する（従来どおり）。形状を解決できない
- * 場合や面積を保てない場合は入力をそのまま返すため、再検査で「解消できなかった」と表示される。
+ * 下位領域を持つ末端地物を、そうなっている全部の歴史の錨で、集約地物と直轄領に作り替える
+ * （`promotion/materialize-over-time.ts`）。ほかの直轄領は使い回さず、新しく作る。
+ * 形を求められないか、土地の面積が変わるなら、入力をそのまま返す。画面は「直せなかった」と
+ * 知らせる。
  */
 function materializeDirectDomain(
   input: DomainProject,
@@ -665,11 +532,9 @@ function materializeDirectDomain(
 }
 
 /**
- * 孤立した歴史（持ち主が全スナップショットに不在）の中に残っている地物を、地物ごとの歴史へ移す（司令塔の
- * 決定 (3)）。移し終えて空になった歴史は削除し、存在しなくなった持ち主を指す所属を外す。中身を捨てない
- * 救済処理。自分の系列を持たない地物は系列を新規作成し、既に持つ地物は、その系列が覆っていない年の記録を
- * 足す。移す処理の本体は揃える関数と共有する同じ関数（`affiliation/own-series.ts` の
- * `moveRecordsOutOf`）。揃える関数と違い、移した歴史の錨を畳まない。純粋関数。
+ * 持ち主の居ない歴史に載っている地物を、地物ごとの歴史へ移す（`moveRecordsOutOf`）。
+ * 歴史の無い地物には新しく作り、ある地物には、その歴史に無い年の記録を足す。移した歴史の
+ * 錨はまとめない。空になった歴史は除き、居なくなった持ち主を指す所属は外す。
  */
 function materializeOrphanHistories(
   project: DomainProject,
@@ -684,22 +549,15 @@ function materializeOrphanHistoriesWithReport(
   ownerIds: readonly FeatureId[],
   calendar: Calendar,
 ): { readonly project: DomainProject; readonly discarded: number } {
-  // 写し元は **行の持ち主 id の、孤立した方の歴史だけ**（項目 10。持ち主のいる同 id の歴史は読まない）。
-  // 移す処理の本体は揃える関数と同じ関数（`moveRecordsOutOf`）。揃える関数は孤立した歴史を写し
-  // 元にしないため、ここでは写し元を孤立した歴史に絞って呼び出す。
+  // 同じ id で持ち主の居る歴史からは移さない。
   const owners = new Set<FeatureId>(ownerIds);
   const isTarget = (h: FeatureHistory): boolean => owners.has(h.featureId) && isOrphanHistory(h);
   const lifted = moveRecordsOutOf(project.histories, isTarget, calendar);
-  // 移し終えてもなお持ち主が存在しない歴史は、中身が無いか、中身が既に別の歴史を持っているため
-  // 削除する。
+  // 移した後も持ち主の居ない歴史には、もう要る記録が残っていないので除く。
   const remaining = lifted.histories.filter((h) => !isTarget(h));
-  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   const moved: DomainProject = { ...project, histories: remaining };
 
-  // **消えた親を指す parentId を残さない**（裁定「子は最上位へ昇格」/ 決定 (1)）。
-  // 起こした地物の親は、その孤立した歴史の持ち主だったことが多く、その持ち主は
-  // いま落としたところである。指したままにすると読み込みの階層検査が別の不整合を
-  // 出し、修復が不動点へ収束しない（性質検査 seed=36004 が実際にそれを捕まえた）。
+  // 除いた持ち主を指す所属を外す。残すと、別の誤りになる。
   const dangling = recordsWithVanishedParent(moved.histories, featureIdsInAnyAnchor(moved.histories)).map(
     (r) => r.featureId,
   );
@@ -709,12 +567,7 @@ function materializeOrphanHistoriesWithReport(
   };
 }
 
-/**
- * {@link applyRepair} と同じ修復を適用し、**捨てた記録の件数**も返す（修復の報告に表示する）。
- * 件数が出るのはいまのところ「各地物に自分の年表を作って残す」だけ（同じ年に自分の系列の記録と食い
- * 違う孤立した歴史の記録は、自分の系列の側を正として捨てる）。
- */
-/** 記録を何も変えずに「そのまま残す」選択肢（読み込みの流れが、その行を残したまま開く）。 */
+/** 記録を変えずに残す直し方。読み込みは、その誤りを残したまま開く。 */
 export const KEEP_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<RepairOptionId>([
   REPAIR_OPTION.KeepLeafWithChildren,
   REPAIR_OPTION.KeepOverlap,
@@ -723,19 +576,17 @@ export const KEEP_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<RepairOp
 ]);
 
 /**
- * 開く流れが、修復の板を出さずに確かめずに当てる選択肢（B58。計画 §2 の案 C）。結線は開く流れの側（B58-2）。
- * 板を出さずに当てるのは、記録を捨てずに置き場だけを揃え、どの年の見え方も変えない形のときだけ
- * （{@link autoRepairOnLoad}）。同じ選択肢を修復の板から当てると、同じ年に中身の食い違う記録があれば
- * 上位領域の歴史の錨の中の側を捨てることがある（{@link moveRecordsToOwnSeries} の `discarded`）。
+ * 読み込みのときに、修復の画面を出さずに当ててよい直し方。どの年の見え方も変わらず、
+ * 記録も捨てないときだけ当てる（{@link autoRepairOnLoad}）。修復の画面から同じ直し方を選ぶと、
+ * 同じ年に中身の違う記録があれば、片方を捨てることがある。
  */
 export const AUTO_APPLY_REPAIR_OPTIONS: ReadonlySet<RepairOptionId> = new Set<RepairOptionId>([
   REPAIR_OPTION.MoveRecordsToOwnSeries,
 ]);
 
 /**
- * 系列の持ち主ではない地物を、その地物ごとの系列へ移す（B58）。**どの行に適用しても、すべての系列を 1 度に
- * 揃える**（プロジェクト全体に効く）。行ごとに写し元を絞ると、先に適用した行で捨てる記録が、後の行で
- * 作成する地物の錨に隠れて増えうる。処理の本体は揃える関数（`liftRecordsToOwnSeries`）。純粋関数。
+ * 持ち主ではない地物の記録を、その地物の歴史へ移す。どの行に当てても、全部の歴史を 1 度に直す。
+ * 行ごとに直すと、先に当てた行で捨てる記録が、後の行に隠れて増えることがある。
  */
 function moveRecordsToOwnSeries(
   project: DomainProject,
@@ -743,7 +594,6 @@ function moveRecordsToOwnSeries(
 ): { readonly project: DomainProject; readonly discarded: number } {
   const lifted = liftRecordsToOwnSeries(project.histories, calendar);
   if (lifted.histories === project.histories) return { project, discarded: 0 };
-  // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
   return { project: { ...project, histories: lifted.histories }, discarded: lifted.discarded };
 }
 
@@ -753,22 +603,18 @@ export interface AutoRepairOnLoad {
   readonly project: DomainProject;
   /** 新しく自分の歴史の錨を持った地物の数。 */
   readonly createdCount: number;
-  /** もとから自分の歴史の錨を持っていて、ほかの歴史の錨の中にあった記録をそこへ移した地物の数（B238 の形）。 */
+  /** もとから自分の歴史があり、ほかの歴史にあった記録をそこへ移した地物の数。 */
   readonly mergedCount: number;
 }
 
 /**
- * **開く流れが、修復の板を出す前に確かめずに当てる修復**（B58。計画 §2 の案 C）。選択肢が
- * {@link AUTO_APPLY_REPAIR_OPTIONS} に入っている行（いまは「下位領域ごとの歴史の錨へ移す」だけ）を、どの年の
- * 見え方も変えないときだけ当てる。当てないときは入力をそのまま返し、データ整合性チェックがその行（置き場の行）を
- * 修復のダイアログに出す（B58 の段階 2 の後半）。
+ * 読み込みのときに、修復の画面を出さずに直せる分を直す。どの年の見え方も変わらないときだけ直し、
+ * そうでなければ入力をそのまま返して、修復の画面に任せる。
  *
- * 当てない形（2026-12-10 の進め役の決定）:
- * - 同じ年に中身の違う記録が 2 か所にあり、片方を捨てることになる（`discarded` が 1 以上）。
- * - 持ち主の居ない歴史（孤立した歴史）が変わる（揃える関数は孤立した歴史を写し元にしないが、自分の系列を
- *   持たない地物が孤立した歴史にも載っていると、その記録も一緒に起こす）。孤立した歴史は利用者が板で選ぶ。
+ * 次のときは直さない。
  *
- * 純粋。
+ * - 同じ年に中身の違う記録が 2 か所にあり、片方を捨てることになる
+ * - 持ち主の居ない歴史が変わる。どうするかは、利用者が修復の画面で選ぶ
  */
 export function autoRepairOnLoad(project: DomainProject, calendar: Calendar): AutoRepairOnLoad {
   const rows = detectRecordsOutsideOwnSeries(project.histories).filter((inc) =>
@@ -781,14 +627,13 @@ export function autoRepairOnLoad(project: DomainProject, calendar: Calendar): Au
   const after = new Set<FeatureHistory>(lifted.histories);
   if (project.histories.some((h) => isOrphanHistory(h) && !after.has(h))) return unchanged;
   return {
-    // Spread to preserve every other project field (uiSettings ほか); see mapSnapshotFeatures.
     project: { ...project, histories: lifted.histories },
     createdCount: lifted.createdIds.length,
     mergedCount: lifted.mergedIds.length,
   };
 }
 
-/** {@link repairOptionsInContext} の結果: 並べた選択肢と、並びを変えた理由（1 行。無ければ省略）。 */
+/** 選べる直し方と、並びを変えた理由の文。 */
 export interface RepairOptionsInContext {
   readonly options: readonly RepairOption[];
   readonly note?: string;
@@ -810,15 +655,15 @@ export const LEAF_DEFAULT = {
 export type LeafDefault = (typeof LEAF_DEFAULT)[keyof typeof LEAF_DEFAULT];
 
 /**
- * 読み込んだプロジェクトに合わせて選択肢を並べる（B79・B93・B933）。
+ * プロジェクトに合わせて並べた、選べる直し方。
  *
- * 1. 子を持つ末端の行は `leafDefault` が言う方法を既定（先頭）にする。「そのまま残す」が既定のとき、「直轄領を生成」は
- *    2 番目に置く。どれになるかは、ほかの行の修復も当てた結果で決まるので、行を並べる側
- *    （`ui/file-ops/repair-flow.ts` の `buildRepairRows`）が渡す。
- * 2. `tried`（出直した板で、この行に 1 回目に選んで解消しなかった方法）は先頭から外す。
+ * 1. 下位領域を持つ末端地物では、`leafDefault` を先頭にする。どちらが既定になるかは、
+ *    ほかの行も直した結果で決まるので、`ui/file-ops/repair-flow.ts` の `buildRepairRows` が
+ *    渡す。
+ * 2. 前に選んで直らなかった方法（`tried`）は、先頭から外す。
  *
- * それ以外は {@link repairOptionsFor} のまま。**既定が記録を消す選択肢になることは無い**（除外は常に
- * 最後。3 で残りが除外だけなら、前回の方法を先頭に残して理由の 1 行で選ばせる）。純粋。
+ * 記録を除く方法は、既定にしない。残りがそれだけなら、前に選んだ方法を先頭に残し、
+ * 理由の文を付ける。
  */
 export function repairOptionsInContext(
   inc: Inconsistency,
@@ -855,14 +700,14 @@ function optionsSettledForLeafWithChildren(
   return { options };
 }
 
-/** 記録を読み込みから除く方法か（`REPAIR_OPTION.Drop*`）。 */
+/** 記録を除く方法か。 */
 function isDropOption(optionId: RepairOptionId): boolean {
   return optionId.startsWith('drop-');
 }
 
 /**
- * {@link repairOptionsInContext} の 2。並びは「まだ試していない方法 → 試した方法 → 除く方法」。
- * 除く方法は試していても最後のまま（既定に繰り上げない）。
+ * {@link repairOptionsInContext} の 2。まだ選んでいない方法、選んだ方法、記録を除く方法の順に
+ * 並べる。
  */
 function withTriedOptionsMoved(
   settled: RepairOptionsInContext,
@@ -875,8 +720,7 @@ function withTriedOptionsMoved(
   const drops = settled.options.filter((o) => isDropOption(o.id));
   return {
     options: [...fresh, ...retried, ...drops],
-    // 残りが除外だけとするのは、除外が本当に残っているときだけ（どの年にも下位領域の無い集約地物の行には
-    // 除外が無い）。
+    // 記録を除く方法の無い誤りもある。
     note:
       fresh.length > 0 || drops.length === 0
         ? PERSISTENCE_MESSAGES.repairTriedMovedNote
@@ -885,12 +729,9 @@ function withTriedOptionsMoved(
 }
 
 /**
- * 子を持つ末端の行で、`project` に直轄領を作る修復を当てても何も変えられないか（B93）。**修復を実際に当てて、入力と
- * 同じものが返るかで判定する**（修復は面積が保てない・差分が解けないときに入力をそのまま返す）。保存の前の確認が使う。
- * 修復の画面の既定は、ほかの行の修復も当てた結果で決める（`ui/file-ops/repair-flow.ts` の `buildRepairRows`。B933）。
- *
- * 以前は修復を当てずに錨の並びの形で推測していて、掛かる形はどれも 1 枚で解け、本当に解けない形には
- * 掛からなかった（修復の守りの再検証の重 2）。純粋。
+ * 下位領域を持つ末端地物に、直轄領を作れないか。実際に当ててみて、変わらなければ
+ * 作れないとみなす。保存の前の確認が使う。修復の画面の既定は、ほかの行も直した結果で決める
+ * （`ui/file-ops/repair-flow.ts` の `buildRepairRows`）。
  */
 export function leafWithChildrenCannotSettle(
   project: DomainProject,
@@ -900,6 +741,7 @@ export function leafWithChildrenCannotSettle(
   return materializeDirectDomain(project, inc, calendar) === project;
 }
 
+/** {@link applyRepair} と同じ直し方を当て、捨てた記録の件数も返す。 */
 export function applyRepairWithReport(
   project: DomainProject,
   inc: Inconsistency,
@@ -923,26 +765,15 @@ export function applyRepairWithReport(
   return { project: applyRepair(project, inc, optionId, calendar), discardedRecords: 0 };
 }
 
-/**
- * Apply the chosen repair option for one inconsistency, returning a NEW project
- * (教訓5.22: the input is never mutated). Unknown / mismatched option↔kind pairs
- * return the project unchanged so a caller cannot accidentally corrupt state.
- */
+/** 選んだ直し方を当てたプロジェクトを返す。 */
 export function applyRepair(
   project: DomainProject,
   inc: Inconsistency,
   optionId: RepairOptionId,
   calendar: Calendar,
 ): DomainProject {
-  // GUARD (受け入れ基準5 / 教訓5.22): an option only describes a repair for the
-  // inconsistency KIND it was offered for (repairOptionsFor). The switch below
-  // dispatches purely on optionId and would otherwise apply e.g. a Drop*/Detach
-  // transform to inc.featureIds regardless of whether that option was ever
-  // offered for inc.kind — so a mismatched, replayed, or forged option↔inc pair
-  // (e.g. DropOverlappingFeature against a TimeConflict) would silently delete /
-  // re-parent the arbitrary feature sitting at inc.featureIds[0]. Reject any
-  // such pair by returning the project UNCHANGED (the input is never mutated),
-  // so no repair runs that was not actually offered for this inconsistency.
+  // その誤りに出していない直し方なら、何もしない。`optionId` だけで分岐すると、関係の無い地物を
+  // 消すことがある。
   if (!repairOptionsFor(inc).some((o) => o.id === optionId)) return project;
   switch (optionId) {
     case REPAIR_OPTION.DropFeatureWithMissingVertex:

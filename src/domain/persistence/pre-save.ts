@@ -1,30 +1,20 @@
-// 保存の直前の整合検査（司令塔の決定 (3)、増分 7 の手直し 2 回目で年を見るように直した）。
+// 保存の前の確認。開き直すと地物が失われるファイルを、アプリが書かないようにする。
 //
-// **これが守るもの**: アプリ自身が「開き直すと地物が失われるファイル」を書かないこと。
-// 読み込み時の修復（consistency / repair）は *開くとき*の防波堤なので、書くときに
-// 壊れていれば「開いたら直せますよ」と言われるだけで、書いた時点の記録は既に危うい。
+// 保存を止めるもの:
 //
-// 見つけるものは 2 段に分かれる。
+// 1. 持ち主の居ない歴史。中に載っている地物の記録は、次に開いたときの修復で消えることがある。
+// 2. どの年にも存在しない上位領域を指す記録。
 //
-//   **止める**（どの年で見ても壊れている。修復で中身が落ちうる）:
-//   1. 持ち主の居ない系列 — 歴史の持ち主が、その歴史のどの錨にも居ない。中に載って
-//      いる地物の記録は、読み込みの修復で「中身を捨てる」を選ばれると丸ごと消える。
-//   2. どの年にも居ない親を指す parentId — 親をどの年からも消したのに、子の parentId が
-//      親を指したまま。
+// 利用者に聞くもの（次に開くと、修復を聞かれる形）:
 //
-//   **聞く**（開くと修復を聞かれる形）:
-//   3. その年の所属が輪になる／1 枚の面（末端地物）が下位領域を持つ（B256。段 Q2-12a で確定がこの形を作らなくなった後の、進め役の仮決定）、など。判定は
-//      読み込みの検査と同じ `checkHierarchyOverTime`（同じ時刻の切り方・同じ断面・同じ判定）。
-//   4. どの年にも存在しない記録（どの年にも下位領域の無い集約地物・どの年にも存在しない直轄領）。判定は
-//      読み込みの検査と同じ `neverExistingRecords`。
-//   **保存を止めて利用者を行き止まりにしない**ために、理由（どの地物が・何年に・どの親を）を見せて
-//   ［このまま保存する（次に開くときに修復されます）］［キャンセル］を選ばせる。
+// 3. 所属が輪になっている、末端地物が下位領域を持つ、など。判定は読み込みと同じ
+//    `checkHierarchyOverTime`。
+// 4. どの年にも存在しない記録。判定は読み込みと同じ `neverExistingRecords`。
 //
-// その年に存在しない上位領域を指す記録（上位領域は別の年には存在する）は、止めも聞きもしない。その年は
-// 最上位と読む（B191。所有者の答え 2026-12-10）。下位領域が 1 つも居ない年の集約地物と、上位領域の記録が
-// その年に集約地物として無い直轄領も、その年に存在しないだけなので言わない（問 2。所有者の答え 2026-12-11）。
+// 3 と 4 で保存を止めると、直せない利用者が保存できなくなる。そこで、
+// どの地物が何年にどうなっているかを見せて、［このまま保存する］か［キャンセル］を選んでもらう。
 //
-// 純粋: 入力を変更せず、問題の一覧を返すだけ。文言の組み立てもここ 1 か所。
+// 上位領域がその年に存在しないだけの記録は、止めも聞きもしない。その年は最上位と読む。
 
 import { HIERARCHY_VIOLATION } from '../hierarchy/validate';
 import { stringTupleKey, type FeatureId } from '../ids';
@@ -51,12 +41,9 @@ export const PRE_SAVE_PROBLEM = {
   OrphanHistory: 'orphan-history',
   /** どの年にも居ない親を parentId が指している（止める）。 */
   DanglingParent: 'dangling-parent',
-  /** 1 枚の面（末端地物）が、その年に下位領域を持つ（聞く。B256）。 */
+  /** 末端地物が、その年に下位領域を持つ（利用者に聞く）。 */
   LeafWithChildren: 'leaf-with-children',
-  /**
-   * どの年にも存在しない記録（ユーザーに確認する）。どの年にも下位領域がない集約地物と、どの年にも存在しない
-   * 直轄領（直轄領なら `parentId` に記録が指す上位領域が入る）。
-   */
+  /** どの年にも存在しない記録（利用者に聞く）。直轄領なら、`parentId` に上位領域を入れる。 */
   NeverExists: 'never-exists',
   /** その年の所属が輪になる・最上位の印が食い違う、など（聞く）。 */
   OtherHierarchy: 'other-hierarchy',
@@ -68,17 +55,14 @@ export interface PreSaveProblem {
   readonly kind: PreSaveProblemKind;
   /** 持ち主の居ない系列ならその持ち主、親の食い違いならその子。 */
   readonly featureId: FeatureId;
-  /**
-   * 親を参照しているとき（どの年にも存在しない親、またはどの年にも存在しない直轄領の上位領域）に限り、その
-   * 参照先を設定する。
-   */
+  /** 上位領域についての問題のときだけ、その上位領域を入れる。 */
   readonly parentId?: FeatureId;
   /** 年をまたぐ食い違い（聞く側）のときだけ、食い違っている年。 */
   readonly atTime?: TimePoint;
   /**
-   * 下位領域を持つ末端地物のときだけ設定する。直轄領を作れず、次に開くときの既定の修復が「そのまま残す」
-   * になるかどうかを表す（`repair.ts` の `leafWithChildrenCannotSettle`。ほかの問題の修復が先に適用されて
-   * 作成できるようになることまでは考慮しない）。
+   * 下位領域を持つ末端地物のときだけ入れる。直轄領を作れず、次に開いたときの修復の既定が
+   * 「そのまま残す」になるか（`leafWithChildrenCannotSettle`）。先に直るほかの問題のおかげで
+   * 作れるようになる場合は、考えに入れない。
    */
   readonly keptByDefault?: boolean;
 }
@@ -91,17 +75,14 @@ export function isBlockingPreSaveProblem(problem: PreSaveProblem): boolean {
   );
 }
 
-/**
- * 保存しようとしている企画に、開き直すと地物が失われる状態や修復の確認を求められる状態が
- * 含まれていないかを確認する。見つからなければ空配列を返す（空配列は真値＝「問題なし」）。
- */
+/** 保存するプロジェクトの問題の一覧。無ければ空。 */
 export function checkBeforeSave(
   project: DomainProject,
   calendar: Calendar,
 ): readonly PreSaveProblem[] {
   const problems: PreSaveProblem[] = [];
 
-  // すべての錨に居る地物 id（「どの年にも居ない」はこの集合で見る。読み込みの検査と同じ 1 本）。
+  // どれかの歴史の錨に載っている地物の id。
   const alive = featureIdsInAnyAnchor(project.histories);
 
   for (const history of project.histories) {
@@ -128,16 +109,14 @@ export function checkBeforeSave(
     });
   }
 
-  // 年をまたぐ食い違い（読み込み時の検査と同じ判定）。上の「どの年にも存在しない親」は重複して
-  // 出さない。同じ地物・同じ種類は最初の年だけ出す（年の数だけ並べない）。
+  // 読み込みと同じ、年ごとの検査。同じ地物の同じ種類の問題は、最初の年だけを出す。
   const seenYearly = new Set<string>();
   for (const inc of checkHierarchyOverTime(project.histories, calendar)) {
     const head = inc.featureIds[0];
     if (head === undefined) continue;
-    // どの年にも居ない親（読み込みの検査ではこれだけが dangling-parent）は、止める側で出している。
+    // どの年にも存在しない上位領域は、上で止める側に入れてある。
     if (inc.detail === HIERARCHY_VIOLATION.DanglingParent) continue;
-    // 形状のない末端地物は保存前の検査の対象外（読み込み時の修復に任せる）。下位領域を持つ末端地物は
-    // ユーザーに確認する（B256）。
+    // 形の無い末端地物は、ここでは扱わず、読み込みのときの修復に任せる。
     if (inc.kind === INCONSISTENCY.ShapePreservation && inc.detail !== SHAPE_DETAIL_LEAF_WITH_CHILDREN) continue;
     const kind =
       inc.detail === SHAPE_DETAIL_LEAF_WITH_CHILDREN
@@ -201,7 +180,7 @@ export function preSaveConfirmLines(
     const at = p.atTime;
     const year = at === undefined ? '' : yearLabel(at);
     const name = (id: FeatureId): string => nameOf(id, at) ?? nameOf(id, undefined) ?? String(id);
-    // **次に開くときに、既定の修復が実際に何をするか**まで言う（増分 7 の手直し 3 回目 1-3）。
+    // 次に開いたとき、既定の修復で何が起きるかまで書く。
     if (p.kind === PRE_SAVE_PROBLEM.LeafWithChildren) {
       lines.push(
         p.keptByDefault === true
