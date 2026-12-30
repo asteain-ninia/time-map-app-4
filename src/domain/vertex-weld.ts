@@ -120,9 +120,6 @@ export interface WeldIndex {
   readonly byKey: ReadonlyMap<string, Vertex>;
 }
 
-/** 候補の無い表。すべての点を採番する。 */
-export const EMPTY_WELD_INDEX: WeldIndex = { byKey: new Map<string, Vertex>() };
-
 /**
  * 候補の頂点の組から、{@link WeldIndex} を作る。同じキーなら、前の組、組の中では前の頂点を
  * 優先する。

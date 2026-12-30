@@ -8,14 +8,12 @@ import {
   type AggregateFeature,
   type LeafFeature,
 } from '../feature';
-import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
+import { asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 export const ATTRS = createBasicAttributes('test', 0, 100);
 export const COLOR = createColorInfo(true, '#fff', '#0f0', '#000');
-
-export const fid = (s: string): FeatureId => asFeatureId(s);
 
 let counter = 0;
 export function freshIdPorts() {

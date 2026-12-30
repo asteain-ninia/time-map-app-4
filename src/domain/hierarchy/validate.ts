@@ -19,8 +19,6 @@ import {
 import { createValidationUnionMemo, mergePlacedAreasWithMemo, type ValidationUnionMemo } from './validation-union-memo';
 
 export const HIERARCHY_VIOLATION = {
-  /** 最上位の印と、所属の有無が食い違う。 */
-  TopLevelMismatch: 'top-level-mismatch',
   /** 所属が輪になっている。 */
   Cycle: 'cycle',
   /** `parentId` の指す地物が無い。 */
@@ -45,32 +43,6 @@ export interface HierarchyViolation {
 export interface HierarchyValidation {
   readonly ok: boolean;
   readonly violations: readonly HierarchyViolation[];
-}
-
-/** ファイルに書かれていた最上位の印。無い地物は、所属から決まるとみなす。 */
-export type TopLevelFlags = ReadonlyMap<FeatureId, boolean>;
-
-export const NO_EXPLICIT_FLAGS: TopLevelFlags = new Map<FeatureId, boolean>();
-
-/**
- * 最上位の印と所属の有無が食い違う地物を見つける。指す地物が無い所属は、無いとみなす（それ自体は
- * {@link checkDanglingParents} が言う）。
- */
-export function checkTopLevelEquivalence(
-  forest: Forest,
-  flags: TopLevelFlags,
-): HierarchyViolation[] {
-  const out: HierarchyViolation[] = [];
-  for (const id of forest.orderedIds) {
-    const flag = flags.get(id);
-    if (flag === undefined) continue;
-    const f = forest.byId.get(id);
-    const hasParent = f?.parentId !== undefined && forest.byId.has(f.parentId);
-    if (flag !== !hasParent) {
-      out.push({ kind: HIERARCHY_VIOLATION.TopLevelMismatch, featureIds: [id] });
-    }
-  }
-  return out;
 }
 
 /** 所属が輪になった地物を見つける。同じ輪は 1 回だけ返す。 */
@@ -557,8 +529,6 @@ export function checkAggregateChildCounts(forest: Forest): HierarchyViolation[] 
 }
 
 export interface ValidateOptions {
-  /** ファイルに書かれていた最上位の印。省略すると調べない。 */
-  readonly topLevelFlags?: TopLevelFlags;
   /** 頂点の表。省略すると、集約地物の形を調べない。 */
   readonly vertexStore?: VertexStore;
   /** 下位領域の無い集約地物を違反とするか（既定は真）。 */
@@ -575,12 +545,10 @@ export function validateHierarchy(
   options: ValidateOptions = {},
 ): HierarchyValidation {
   const forest = buildForest(features);
-  const flags = options.topLevelFlags ?? NO_EXPLICIT_FLAGS;
   const flagEmpty = options.flagEmptyAggregates ?? true;
 
   const violations: HierarchyViolation[] = [
     ...checkDuplicateIds(features),
-    ...checkTopLevelEquivalence(forest, flags),
     ...checkCycles(forest),
     ...checkDanglingParents(forest, options.presentInSomeYear),
   ];

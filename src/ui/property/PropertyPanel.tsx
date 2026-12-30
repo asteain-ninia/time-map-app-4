@@ -41,7 +41,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { endTime, hasGapAfter, resolveAt, type AnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
 import type { TimePoint } from '../../domain/time/time-point';
-import { FEATURE_KIND, type Feature } from '../../domain/feature';
+import { FEATURE_KIND, MAX_DETAIL_DOCUMENT_LENGTH, type Feature } from '../../domain/feature';
 import type { OriginEvent } from '../../domain/feature-origin';
 import { stringTupleKey, type AnchorId, type FeatureId } from '../../domain/ids';
 import type { VertexOwnerLookup } from '../../domain/selection';
@@ -84,7 +84,6 @@ import type {
   PropertyEditIntent,
   PropertyEditValues,
 } from './contracts';
-import { DETAIL_DOCUMENT_PLAN, planDetailDocumentEdit } from './detail-document';
 import { buildEditIntent, isNoOpEdit, sameTextValues, valuesFromFeature } from './edit-intent';
 import {
   changedIntervalFields,
@@ -885,9 +884,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
         return;
       }
       // 長すぎる作業メモはここで断る。ドメインの RangeError は、利用者に見せる断りではない。
-      const docPlan = planDetailDocumentEdit(feature, draft.values.detailDocument);
-      if (docPlan.kind === DETAIL_DOCUMENT_PLAN.TooLong) {
-        setMessage(detailDocumentTooLongMessage(docPlan.length));
+      const memoLength = draft.values.detailDocument.length;
+      if (memoLength > MAX_DETAIL_DOCUMENT_LENGTH) {
+        setMessage(detailDocumentTooLongMessage(memoLength));
         return;
       }
       // 何も変わらない保存は記録しない。空の取り消しができてしまう。

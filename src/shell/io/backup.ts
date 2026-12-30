@@ -290,7 +290,7 @@ export interface BackupFsOps {
 
 /** バックアップ実行の結果。 */
 export type BackupResult =
-  | { readonly ok: true; readonly createdName: string; readonly deletedNames: readonly string[] }
+  | { readonly ok: true }
   /** `created` は、新しい世代は作成でき、古い世代の削除だけに失敗したかどうかを表す。 */
   | { readonly ok: false; readonly created: boolean; readonly message: string };
 
@@ -339,7 +339,7 @@ export async function runBackup(
       }
     }
     if (failures.length > 0) return { ok: false, created, message: failures.join(' / ') };
-    return { ok: true, createdName: newName, deletedNames: toDelete };
+    return { ok: true };
   } catch (error) {
     return { ok: false, created, message: reasonOf(error) };
   }

@@ -9,7 +9,6 @@ import {
   type ProcessResult,
   type CommittedResult,
 } from '../../domain/consistency/index';
-import { buildForest } from '../../domain/hierarchy/forest';
 import { displayedFeatures } from '../../domain/hierarchy/sole-direct-domain';
 import type { FeatureId } from '../../domain/ids';
 import { createIdGeneratorState, type IdReservation } from '../../domain/id-generator';
@@ -19,9 +18,6 @@ import {
   buildAffiliationProposalForTargets,
   featuresWithDestination,
   gainingParentId,
-  isLegalNewParent,
-  parentExisting,
-  parentNone,
   planMovedTargets,
   type AffiliationProposal,
   type AffiliationRejected,
@@ -168,8 +164,6 @@ export interface UseReparentToolState {
   readonly guide: string;
   /** 断りや知らせの文。無ければ null。 */
   readonly message: string | null;
-  /** 対象と移動先が揃い、確定できるか。 */
-  readonly canConfirm: boolean;
   /** 最上位にできるか。対象だけがあればよい。 */
   readonly canConfirmNone: boolean;
   /** 持ち越しているダイアログの選択。止まったときの対象が 1 つも残っていなければ null。 */
@@ -194,10 +188,6 @@ export interface UseReparentToolActions<S> {
   readonly clearNewParent: () => void;
   /** 所属変更をやめる。 */
   readonly cancel: () => void;
-  /** 選んだ移動先へ移す。 */
-  readonly confirm: () => void;
-  /** 最上位にする。 */
-  readonly confirmNone: () => void;
   /**
    * 所属変更を確定する。確定できたら `true`、断られたら `false`。断られたときは、ダイアログを
    * 閉じないこと。
@@ -352,17 +342,6 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     () => planMovedTargets(displayedFeatures(resolveFeatures()), targetIds, null),
     [resolveFeatures, targetIds, liveRevision],
   );
-
-  // 確定と同じ判定を使う。
-  const canConfirm = useMemo(() => {
-    if (flow === REPARENT_FLOW.Idle) return false;
-    if (targetIds.length === 0 || newParentId === null) return false;
-    const forest = buildForest(resolveFeatures());
-    // 実際に移す地物だけを確かめる。
-    const { movedIds } = planMovedTargets(resolveFeatures(), plan.movedIds, parentExisting(newParentId));
-    return movedIds.length > 0 && movedIds.every((id) => isLegalNewParent(forest, id, newParentId).ok);
-    // `resolveFeatures` は中身を読むだけなので、ほかの値の変化で計算し直す。
-  }, [flow, targetIds, plan, newParentId, resolveFeatures, liveRevision]);
 
   const canConfirmNone = useMemo(
     () => flow !== REPARENT_FLOW.Idle && targetIds.length > 0,
@@ -519,15 +498,6 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     [targetIds, targetSource, driveProposal],
   );
 
-  const confirm = useCallback((): void => {
-    if (newParentId === null) return;
-    confirmWith(parentExisting(newParentId));
-  }, [newParentId, confirmWith]);
-
-  const confirmNone = useCallback((): void => {
-    confirmWith(parentNone);
-  }, [confirmWith]);
-
   const guide = useMemo(
     () =>
       targetIds.length === 0
@@ -547,7 +517,6 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     newParentId,
     guide,
     message,
-    canConfirm,
     canConfirmNone,
     carriedChoice,
     start,
@@ -557,8 +526,6 @@ export function useReparentTool<S>(options: UseReparentToolOptions<S>): UseRepar
     clearSelection,
     clearNewParent,
     cancel,
-    confirm,
-    confirmNone,
     confirmWith,
     previewTrialWith,
     discardPreview,

@@ -76,7 +76,7 @@ describe('createLiveDrillBinding — a contained drill commits: new feature born
     });
     expect(drilled.status).toBe('drilled');
     if (drilled.status !== 'drilled') return;
-    const newFeatureId = drilled.newFeatureId;
+    const newFeatureId = drilled.proposal.newFeature.id;
     expect(newFeatureId).not.toBe(target.feature.id);
 
     const binding = createLiveDrillBinding({

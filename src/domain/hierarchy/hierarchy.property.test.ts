@@ -1,7 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { asFeatureId } from '../ids';
 import { validForestArb, withEnclosedVoid } from './arbitraries';
 import { buildForest } from './forest';
 import { derivedDepth } from './depth';
@@ -77,30 +76,6 @@ describe('forest invariants hold for any valid forest (受け入れ基準5)', ()
         expect(shapeKinds(sample.features, sample.store)).toEqual([]);
         const enclosed = withEnclosedVoid(sample);
         expect(shapeKinds(enclosed.features, enclosed.store)).toEqual([]);
-      }),
-      { numRuns: 50 },
-    );
-  });
-
-  it('a deliberately broken top-level flag is always detected (no false negative)', () => {
-    fc.assert(
-      fc.property(validForestArb(), ({ features }) => {
-        const forest = buildForest(features);
-        // Mark a NON-root feature as top-level=true (a mismatch), or a root as
-        // top-level=false. Pick a parented feature when available.
-        const parented = features.find((f) => f.parentId !== undefined);
-        const flags = new Map<ReturnType<typeof asFeatureId>, boolean>();
-        if (parented !== undefined) {
-          flags.set(parented.id, true); // claims root yet nested -> mismatch
-        } else {
-          const rootId = forest.rootIds[0];
-          if (rootId === undefined) return;
-          flags.set(rootId, false); // claims nested yet rootless -> mismatch
-        }
-        const result = validateHierarchy(features, { topLevelFlags: flags });
-        expect(
-          result.violations.some((v) => v.kind === HIERARCHY_VIOLATION.TopLevelMismatch),
-        ).toBe(true);
       }),
       { numRuns: 50 },
     );

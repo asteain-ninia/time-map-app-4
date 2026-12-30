@@ -1528,7 +1528,7 @@ test.describe('増分 5 の手直し B4 — 最上位へは、何が起きるか
     // 何が起きるかは予告の欄が言う。描いただけの面にはもともと所属が無いので、所属しなくなるとは言わない
     // （`reparent-detach-confirm` は所属のある地物のときだけ出る。inc7-structure が確かめる）。
     //
-    // **わざと壊すなら**: `reparent-confirm-none` の `onClick` を `reparent.confirmNone()`
+    // **わざと壊すなら**: `reparent-confirm-none` の `onClick` を `reparent.confirmWith(parentNone)`
     // に戻すと、板が出ないままその場で確定してここが赤くなる。
     const { app, page } = await launchApp();
     try {

@@ -69,7 +69,7 @@ describe('空の要求IDの ACK', () => {
     // や発行側の不具合と重なって誤って一致し、購読者確認を偽造できないこと。
     const { hub, guard, armedTimers } = wired(() => '');
     expect(guard.onCloseAttempt()).toBe(CLOSE_DECISION.Block);
-    hub.acceptAck({ requestId: '' });
+    hub.acceptAck({ requestId: '' }, 42);
     // ACK が確定していないので、応答なし判定のタイマーは残ったまま。
     expect(armedTimers()).toBe(1);
   });

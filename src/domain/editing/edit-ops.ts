@@ -15,58 +15,26 @@ import {
   type PointFeature,
 } from '../feature';
 import { minRingVertexCount, RING_KIND, withRingVertexIds, type Ring, type Shape } from '../ring';
-import { createCommandResult, type CommandResult } from '../command/result';
-import type { DomainId, FeatureId, RingId, VertexId } from '../ids';
+import type { FeatureId, RingId, VertexId } from '../ids';
 
-/**
- * 編集で消えた・増えた頂点と輪。画面の選択は、一律に空にせず、これを見て決め直す。残った頂点は
- * 選べるままにし、足した頂点は選択に入れられる。
- */
-export interface SelectionDelta {
-  /** 編集で無くなった頂点。 */
-  readonly removedVertexIds: readonly VertexId[];
-  /** 編集で増えた頂点。 */
-  readonly addedVertexIds: readonly VertexId[];
-  /**
-   * 編集で無くなった輪。穴を消すと中の飛び地も一緒に消えることがあるので、前後の差の全部を
-   * 入れる。
-   */
-  readonly removedRingIds: readonly RingId[];
-  /** 地物ごと削除されたときの番号。 */
-  readonly deletedFeatureId?: FeatureId;
-}
-
-/**
- * 編集の結果。残った地物の新しい形か、地物ごと削除する印。どちらも {@link SelectionDelta} を
- * 持つ。
- */
+/** 編集の結果。残った地物の新しい形か、地物ごと削除する印。 */
 export type FeatureEditResult =
-  | { readonly kind: 'feature'; readonly feature: Feature; readonly selection: SelectionDelta }
-  | { readonly kind: 'delete-feature'; readonly featureId: FeatureId; readonly selection: SelectionDelta };
+  | {
+      readonly kind: 'feature';
+      readonly feature: Feature;
+      /**
+       * 編集で無くなった輪。穴を消すと中の飛び地も一緒に消えることがあるので、前後の差の全部を
+       * 入れる。
+       */
+      readonly removedRingIds: readonly RingId[];
+    }
+  | { readonly kind: 'delete-feature'; readonly featureId: FeatureId; readonly removedRingIds: readonly RingId[] };
 
-function survives(feature: Feature, selection: SelectionDelta): FeatureEditResult {
-  return { kind: 'feature', feature, selection };
+function survives(feature: Feature, removedRingIds: readonly RingId[] = []): FeatureEditResult {
+  return { kind: 'feature', feature, removedRingIds };
 }
-function deleteFeature(featureId: FeatureId, selection: SelectionDelta): FeatureEditResult {
-  return { kind: 'delete-feature', featureId, selection };
-}
-
-/**
- * {@link FeatureEditResult} を、選択を決め直すための {@link CommandResult} に直す。
- * 消えた頂点・輪・地物は `deleted`、足した頂点は `created`、残った地物は `survived`。同じ番号が
- * 2 つに入ることは無い。
- */
-export function commandResultFromEditResult(result: FeatureEditResult): CommandResult {
-  const { selection } = result;
-  const deleted: DomainId[] = [...selection.removedVertexIds, ...selection.removedRingIds];
-  if (selection.deletedFeatureId !== undefined) deleted.push(selection.deletedFeatureId);
-
-  const created: DomainId[] = [...selection.addedVertexIds];
-
-  const survived: DomainId[] = [];
-  if (result.kind === 'feature') survived.push(result.feature.id);
-
-  return createCommandResult({ survived, created, deleted });
+function deleteFeature(featureId: FeatureId, removedRingIds: readonly RingId[] = []): FeatureEditResult {
+  return { kind: 'delete-feature', featureId, removedRingIds };
 }
 
 /** `startVertexId` と `endVertexId` の間に `newVertexId` を入れる。 */
@@ -98,11 +66,7 @@ export function addVertexToLine(
 ): FeatureEditResult | undefined {
   const next = insertBetween(feature.vertexIds, startVertexId, endVertexId, newVertexId, false);
   if (next === undefined) return undefined;
-  return survives(withLineVertexIds(feature, next), {
-    removedVertexIds: [],
-    addedVertexIds: [newVertexId],
-    removedRingIds: [],
-  });
+  return survives(withLineVertexIds(feature, next));
 }
 
 export function addVertexToLeafRing(
@@ -125,11 +89,7 @@ export function addVertexToLeafRing(
     rings.push(withRingVertexIds(ring, next));
   }
   if (!found) return undefined;
-  return survives(withLeafShape(feature, { rings }), {
-    removedVertexIds: [],
-    addedVertexIds: [newVertexId],
-    removedRingIds: [],
-  });
+  return survives(withLeafShape(feature, { rings }));
 }
 
 /**
@@ -141,12 +101,7 @@ export function deletePointVertex(
   vertexId?: VertexId,
 ): FeatureEditResult | undefined {
   if (vertexId !== undefined && vertexId !== feature.vertexId) return undefined;
-  return deleteFeature(feature.id, {
-    removedVertexIds: [feature.vertexId],
-    addedVertexIds: [],
-    removedRingIds: [],
-    deletedFeatureId: feature.id,
-  });
+  return deleteFeature(feature.id);
 }
 
 /**
@@ -159,20 +114,8 @@ export function deleteLineVertex(
 ): FeatureEditResult | undefined {
   if (!feature.vertexIds.includes(vertexId)) return undefined;
   const remaining = feature.vertexIds.filter((id) => id !== vertexId);
-  if (remaining.length < 2) {
-    // 線ごと削除するので、残りの頂点も全部消える。
-    return deleteFeature(feature.id, {
-      removedVertexIds: feature.vertexIds.slice(),
-      addedVertexIds: [],
-      removedRingIds: [],
-      deletedFeatureId: feature.id,
-    });
-  }
-  return survives(withLineVertexIds(feature, remaining), {
-    removedVertexIds: [vertexId],
-    addedVertexIds: [],
-    removedRingIds: [],
-  });
+  if (remaining.length < 2) return deleteFeature(feature.id);
+  return survives(withLineVertexIds(feature, remaining));
 }
 
 /**
@@ -218,35 +161,12 @@ export function deleteWholeRing(feature: Feature, ringId: RingId): FeatureEditRe
 
 /** 頂点か輪を削除した後の `shape` から、結果を作る。領土の輪が無ければ、地物ごと削除する。 */
 function leafReshaped(feature: LeafFeature, shape: Shape): FeatureEditResult {
-  // 編集の前後の頂点と輪を比べて、消えたものを集める。
-  const afterVertexIds = collectShapeVertexIds(shape);
-  const removedVertexIds: VertexId[] = [];
-  for (const vid of collectShapeVertexIds(feature.shape)) {
-    if (!afterVertexIds.has(vid)) removedVertexIds.push(vid);
-  }
   const removedRingIds = ringsDroppedFrom(feature.shape, shape);
 
   // 領土の輪が無ければ面にならないので、地物ごと削除する。
   const hasTerritory = shape.rings.some((r) => r.kind === RING_KIND.Territory);
-  if (!hasTerritory) {
-    return deleteFeature(feature.id, {
-      removedVertexIds,
-      addedVertexIds: [],
-      removedRingIds,
-      deletedFeatureId: feature.id,
-    });
-  }
-  return survives(withLeafShape(feature, shape), {
-    removedVertexIds,
-    addedVertexIds: [],
-    removedRingIds,
-  });
-}
-
-function collectShapeVertexIds(shape: Shape): Set<VertexId> {
-  const out = new Set<VertexId>();
-  for (const ring of shape.rings) for (const vid of ring.vertexIds) out.add(vid);
-  return out;
+  if (!hasTerritory) return deleteFeature(feature.id, removedRingIds);
+  return survives(withLeafShape(feature, shape), removedRingIds);
 }
 
 /**
@@ -335,7 +255,7 @@ export function deleteVertices(feature: Feature, vertexIds: readonly VertexId[])
     steps.push({
       vertexId,
       ...(ringId === undefined ? {} : { ringId }),
-      removedRingIds: result.selection.removedRingIds,
+      removedRingIds: result.removedRingIds,
     });
     if (result.kind === 'delete-feature') return { kind: 'delete-feature', featureId: result.featureId, steps };
     current = result.feature;

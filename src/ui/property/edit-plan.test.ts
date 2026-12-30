@@ -280,7 +280,6 @@ describe('年ちょうどの時点から保存に渡す編集時刻は「年だ�
 describe('新しい錨で増える量の概算（設計書 §A.3 / §D.3）', () => {
   it('材料があるときだけ概算を添える（数字を捏造しない）', () => {
     const without = plan({ time: timePointYear(1200), series: seriesAt(0) });
-    expect(without.estimatedBytes).toBeNull();
     expect(without.badgeNote).not.toContain('ファイルが');
 
     const withSize = plan({
@@ -288,7 +287,6 @@ describe('新しい錨で増える量の概算（設計書 §A.3 / §D.3）', ()
       series: seriesAt(0),
       size: { featureCount: 61, vertexCount: 3067 },
     });
-    expect(withSize.estimatedBytes).not.toBeNull();
     expect(withSize.badgeNote).toContain('ファイルが');
   });
 
@@ -298,7 +296,7 @@ describe('新しい錨で増える量の概算（設計書 §A.3 / §D.3）', ()
       series: seriesAt(1200),
       size: { featureCount: 61, vertexCount: 3067 },
     });
-    expect(p.estimatedBytes).toBeNull();
+    expect(p.badgeNote).not.toContain('ファイルが');
   });
 
   it('デーレ共和国の実測（圧縮前で錨 1 本 = 約 270 KiB）と桁が合う', () => {

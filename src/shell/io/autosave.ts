@@ -24,8 +24,6 @@ export const realTimerPort: TimerPort = {
 export interface AutoSaveScheduler {
   /** 設定値で間隔を設定または再設定し、タイマーを開始または再開始する。 */
   reconfigure: (intervalMs: number) => void;
-  /** 自動保存を停止する。再設定されるまでコールバックは呼ばれない。 */
-  stop: () => void;
   /** タイマーが現在動作しているかどうかを返す。 */
   isRunning: () => boolean;
 }
@@ -55,7 +53,6 @@ export function createAutoSaveScheduler(
 
   return {
     reconfigure,
-    stop,
     isRunning: () => handle !== undefined,
   };
 }

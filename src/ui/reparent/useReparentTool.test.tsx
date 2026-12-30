@@ -2,8 +2,7 @@
 //
 // Locks the three confirmed bughunt fixes at the hook seam:
 //   A. parentNone (最上位化 / detach) had NO UI entry point — only parentExisting was
-//      reachable. confirmNone + canConfirmNone are the missing entry point. Asserts a
-//      target-only confirmNone builds a parentNone proposal (the target ends up 親なし).
+//      reachable. Asserts a target-only confirmWith(parentNone) builds a parentNone proposal (the target ends up 親なし).
 //   B. buildAffiliationProposal was called WITHOUT a vertexStore, so the post-reparent
 //      形状=和・隙間なし check (checkAggregateShapes via validateHierarchy) was silently
 //      skipped. Asserts a reparent whose shape cannot resolve is CAUGHT (Rejected).
@@ -14,7 +13,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { parentCreate, parentNone } from '../../domain/affiliation/decision';
+import { parentCreate, parentExisting, parentNone } from '../../domain/affiliation/decision';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import {
@@ -135,7 +134,7 @@ function mount(opts: {
 
 describe('useReparentTool — bughunt 欠落配線', () => {
   // --- BUG A: parentNone (最上位化 / detach) UI entry point ------------------
-  describe('A. confirmNone (最上位化 / parentNone)', () => {
+  describe('A. 最上位化 (parentNone)', () => {
     it('canConfirmNone is true once a target is picked (no new parent needed)', () => {
       const child = squareLeaf('child', 0, 0, 'A'); // child of aggregate A
       const sib = squareLeaf('sib', 2, 0, 'A'); // keep A from being an empty aggregate
@@ -149,7 +148,7 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       expect(result.current.canConfirmNone).toBe(true); // target alone is enough
     });
 
-    it('confirmNone builds a parentNone proposal — the target is detached to 親なし', () => {
+    it('confirmWith(parentNone) builds a parentNone proposal — the target is detached to 親なし', () => {
       const child = squareLeaf('child', 0, 0, 'P');
       const sib = squareLeaf('sib', 2, 0, 'P'); // keep P alive after child detaches
       const probe = commitProbe(COMMITTED);
@@ -159,7 +158,7 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       });
       act(() => result.current.start());
       act(() => result.current.pick(fid('child')));
-      act(() => result.current.confirmNone());
+      act(() => { result.current.confirmWith(parentNone); });
 
       expect(probe.callCount()).toBe(1);
       const proposal = probe.lastProposal();
@@ -169,11 +168,11 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       expect(moved?.parentId).toBeUndefined();
     });
 
-    it('confirmNone with no target is a no-op (does not drive U13)', () => {
+    it('confirmWith(parentNone) with no target is a no-op (does not drive U13)', () => {
       const probe = commitProbe(COMMITTED);
       const { result } = mount({ features: [agg('P')], startProcess: probe.startProcess });
       act(() => result.current.start());
-      act(() => result.current.confirmNone());
+      act(() => { result.current.confirmWith(parentNone); });
       expect(probe.callCount()).toBe(0);
     });
   });
@@ -199,7 +198,7 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       act(() => result.current.start());
       act(() => result.current.pick(fid('c'))); // target
       act(() => result.current.pick(fid('B'))); // new parent (aggregate)
-      act(() => result.current.confirm());
+      act(() => { result.current.confirmWith(parentExisting(fid('B'))); });
       // The 形状=和 check ran, failed to resolve, and rejected BEFORE U13.
       expect(result.current.flow).toBe(REPARENT_FLOW.Rejected);
       expect(result.current.message).not.toBeNull();
@@ -223,7 +222,7 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       act(() => result.current.start());
       act(() => result.current.pick(fid('A'))); // target = A
       act(() => result.current.pick(fid('B'))); // new parent = B
-      act(() => result.current.confirm()); // U13 stub rejects
+      act(() => { result.current.confirmWith(parentExisting(fid('B'))); }); // U13 stub rejects
       expect(result.current.flow).toBe(REPARENT_FLOW.Rejected);
       expect(result.current.targetId).toBe(fid('A')); // stale selection still held
 
@@ -243,7 +242,7 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       act(() => result.current.start());
       act(() => result.current.pick(fid('A')));
       act(() => result.current.pick(fid('B')));
-      act(() => result.current.confirm());
+      act(() => { result.current.confirmWith(parentExisting(fid('B'))); });
       expect(result.current.flow).toBe(REPARENT_FLOW.Rejected);
       // Click A again after rejection: A becomes the fresh target (it is NOT toggled off via
       // the stale-target same-id rule, which was the bug).

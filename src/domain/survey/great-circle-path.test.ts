@@ -6,7 +6,6 @@ import { greatCircleDistanceKm, lineLengthKm } from '../geo/geodesy';
 import { DISTANCE_MEASURE } from '../geo/geodesy';
 import {
   DEGREES_PER_SEGMENT,
-  MAX_PATH_SEGMENTS,
   MIN_PATH_SEGMENTS,
   equirectangularPath,
   greatCirclePath,
@@ -22,10 +21,9 @@ describe('segmentCountForAngle (adaptive subdivision)', () => {
     expect(segmentCountForAngle(NaN)).toBe(MIN_PATH_SEGMENTS);
   });
 
-  it('scales with the arc and clamps to the maximum', () => {
+  it('scales with the arc', () => {
     expect(segmentCountForAngle(DEGREES_PER_SEGMENT)).toBe(1);
-    expect(segmentCountForAngle(180)).toBeLessThanOrEqual(MAX_PATH_SEGMENTS);
-    expect(segmentCountForAngle(100000)).toBe(MAX_PATH_SEGMENTS);
+    expect(segmentCountForAngle(180)).toBe(180 / DEGREES_PER_SEGMENT);
   });
 });
 

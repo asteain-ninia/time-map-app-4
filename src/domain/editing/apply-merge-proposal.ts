@@ -426,7 +426,7 @@ export function applyMergeProposal(
       error instanceof AffiliationDirectDomainError &&
       error.featureId === failedId && error.stage === 'area-mismatch' && error.midEdge === undefined &&
       compareTime(error.at, anchorTime, calendar) >= 0 &&
-      firstTimeUnder(histories, gainingId, topCreatedId, error.at, null, calendar, []) !== null
+      firstTimeUnder(histories, gainingId, topCreatedId, error.at, error.at, calendar) !== null
     ) {
       const cycleAt = firstTimeUnder(histories, gainingId, topCreatedId, anchorTime, null, calendar);
       refuseMergeParentCycle(histories, gainingId, afterById.get(gainingId), cycleAt ?? error.at, calendar);

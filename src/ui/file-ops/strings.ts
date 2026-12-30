@@ -302,7 +302,6 @@ export const REPAIR_FLOW_TEXT = {
 
 /** 不整合の細かい理由（`detail` の符号ごと。`repair-flow.ts` の `DETAIL_TEXT`）。 */
 export const REPAIR_DETAIL_TEXT = {
-  topLevelMismatch: '最上位フラグと、上位領域の有無が一致していません。',
   cycle: '上位領域をたどると循環しています。',
   danglingParent: '上位領域に指定された地物が、どの年にも存在しません。',
   directDomainNeverExists: '直轄領ですが、有効になる年の記録がありません（どの年にも存在しません）。',
