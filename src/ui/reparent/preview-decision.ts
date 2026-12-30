@@ -3,19 +3,19 @@ import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
-// B466: 名前・種別は構造試行のキーから外す。確定へこの仮名を渡さない。直轄領の仮名は、この確定で
-// 上書きが効く区間を結果の中で識別するためだけに使う。
+// 確定を試すときの仮の名前。確定には渡さない。直轄領の仮の名前は、名前を付ける区間を、
+// 結果の中で見分けるために使う。
 export const PREVIEW_AGGREGATE_NAME = '__B466_PREVIEW_AGGREGATE__';
 export const PREVIEW_DIRECT_DOMAIN_NAME = '__B466_PREVIEW_DIRECT_DOMAIN__';
 
 export interface ReparentCommitOptions {
   readonly directDomainNameOverride?: string;
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
-  /** 直轄領の名前が記録の分割・統合に影響する区分。通常の新しい名前は同じ鍵。 */
+  /** 直轄領の名前が記録の分割・統合に影響する区分。ふつうの新しい名前は同じキーになる。 */
   readonly directDomainPreviewKey?: string;
 }
 
-/** 新設する集約の段と実在する行き先だけ。表示用の名前・種別を含めない。 */
+/** 新しく作る集約地物と、もうある移動先だけ。表示用の名前・種別を含めない。 */
 export function structuralDecision(decision: ParentDecision): ParentDecision {
   return decision.kind === PARENT_DECISION.Create
     ? { kind: decision.kind, spec: { name: PREVIEW_AGGREGATE_NAME }, above: structuralDecision(decision.above) }
@@ -26,20 +26,20 @@ export function structuralKey(decision: ParentDecision, options: ReparentCommitO
   return JSON.stringify([structuralDecision(decision),options?.carryAcrossAbsence ?? null,options?.directDomainPreviewKey ?? null]);
 }
 
-/** 試した確定で実際に起きること（{@link reparentOutcome} が前後の記録の差から作る）。 */
+/** 確定を試して分かった変化。 */
 export interface ReparentOutcome {
   /** 確定の年に直轄領を持つ上位領域。残りの領域が生じるかを、起きる前に言い切るのに使う。 */
   readonly directDomainOwners: ReadonlySet<FeatureId>;
-  /** 移す地物の、確定で前の記録にまとめられるなどして無くなる記録の始まり。引き継ぐ年として表示しない。 */
+  /**
+   * 移す地物の記録のうち、確定すると前の記録にまとまって無くなるものの開始。引き継ぐ年として
+   * 予告しない。
+   */
   readonly removedRecords: ReadonlyMap<FeatureId, readonly TimePoint[]>;
   /** 存在・種類の変化の文。 */
   readonly lines: readonly string[];
 }
 
-/**
- * 試しの確定が重なりの解決で止まったことの印（B663）。断られる試し（null）と分ける。記録の差分は残す地物を
- * 選ぶまで決まらないので、確認の画面は差分の代わりに、次に重なりの解決へ進むことを表示する。
- */
+/** 試した確定が、重なりの解決で止まった印。断られたとき（null）と分ける。 */
 export const PREVIEW_NEEDS_OVERLAP_RESOLUTION = { needsOverlapResolution: true } as const;
 export type PreviewNeedsOverlapResolution = typeof PREVIEW_NEEDS_OVERLAP_RESOLUTION;
 
@@ -57,8 +57,8 @@ export type RecordPreviewPresentation =
     };
 
 /**
- * 試しの確定の結果を、確認の画面の表示にする。確定まで進んだ試しだけを `present` に渡し、重なりの解決で止まった
- * 試しは印のまま、断られた試しは null のまま返す。
+ * 試した確定の結果を、表示の形にする。確定まで進んだものだけを `present` に渡し、止まったものは
+ * 印のまま、断られたものは null のまま返す。
  */
 export function presentPreviewTrial<Trial extends object>(
   trial: Trial | PreviewNeedsOverlapResolution | null,

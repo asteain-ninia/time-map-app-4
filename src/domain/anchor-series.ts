@@ -78,7 +78,6 @@ export function withEntryStart(entry: AnchorEntry, start: TimePoint): AnchorEntr
   return { anchor: entry.anchor, start, end: entry.end };
 }
 
-/** Returns a copy of the entry with a new end time (or `null` to clear it). */
 export function withEntryEnd(entry: AnchorEntry, end: AnchorEnd | null): AnchorEntry {
   return { anchor: entry.anchor, start: entry.start, end };
 }

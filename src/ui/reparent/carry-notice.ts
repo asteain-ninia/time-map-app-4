@@ -1,9 +1,8 @@
-// UI layer (reparent): **所属変更の板が出す、後の記録への引き継ぎの予告**（B160）と、下位領域を全て失って存在しなくなる
-// 集約地物が、後の年に存在しなくなる・再び現れる年の予告（B229）。
+// 所属変更のダイアログに出す予告の文。より新しい年の記録への引き継ぎと、下位領域をすべて失う
+// 集約地物について書く。
 //
-// 年の計算は確定と同じ引き継ぎの計画（`domain/affiliation/parent-carry.ts` の `planParentCarry`）を、確定と同じく確定の
-// 前の記録に当てる。存在しなくなる集約地物は、その計画どおりに所属を差し替えた記録との存在の差から数える
-// （`domain/affiliation/emptied-parents.ts` の `planEmptiedParents`。教訓 5.26 / 5.29）。ここは文にするだけ。純粋。
+// 年の計算は確定と同じ計画（{@link planParentCarry}・{@link planEmptiedParents}）を使う。
+// ここでは文にするだけ。
 
 import { NOWHERE_RECORD, planEmptiedParents, type EmptiedParentPlan } from '../../domain/affiliation/emptied-parents';
 import {
@@ -34,14 +33,14 @@ function nameInYearOf(histories: readonly FeatureHistory[], features: readonly F
   const latest = lazyLatestNames(histories, calendar);
   return (id, year) => {
     const feature = features.find((f) => f.id === id);
-    // 見ている年に存在する地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（仮決定 74）。
-    // 消える年・再び現れる年の名前へ進まない。記録から引くのは見ている年に存在しない地物だけ。
+    // 見ている年に存在する地物は、その年の呼び方（名前が無ければ id）で呼ぶ。記録から探すのは、
+    // 存在しない地物だけ。
     if (feature !== undefined) return featureDisplayName(feature);
     return featureDisplayNameIn(histories, id, year, calendar, latest) ?? idToString(id);
   };
 }
 
-/** 記録の最新の名前の表を、要るときに 1 回だけ作って使い回す（描くたびに全記録をなめない）。 */
+/** 記録の最も新しい名前の表を、要るときに 1 回だけ作る。 */
 function lazyLatestNames(
   histories: readonly FeatureHistory[],
   calendar: Calendar,
@@ -63,14 +62,16 @@ function yearLabels(times: readonly TimePoint[], calendar: Calendar): string[] {
 }
 
 /**
- * `at` に `targetIds` を `destination` へ移すときの予告の文（無ければ空）。
- * 1. 後の記録にも新しい所属を入れる年、2. 所属が別に決まっているので止まる年、
- * 3. 新しく作る上位領域が下位領域を全部失って存在しなくなる年、4. 下位領域を全て失う集約地物が後の年に
- * 存在しなくなる・再び現れる年（{@link emptiedParentLines}。その年から存在しなくなることは、ダイアログが
- * `affiliation/preview.ts` の `aggregatesAbsentAfterMove` で言う）。
- * `features` は確定の提案に渡すのと同じ、`at` の年の地物（`affiliation/candidates.ts` の `featuresWithDestination`）。
- * 名前を引くのに使う。
- * `removedRecords` は、確定を試して無くなると分かった記録（{@link ReparentOutcome}）。その年は、引き継ぐ年として言わない。
+ * `at` に `targetIds` を `destination` へ移すときの予告の文。無ければ空。
+ *
+ * 1. より新しい年の記録にも、新しい所属を入れる年。
+ * 2. 所属が別に決まっているので、止まる年。
+ * 3. 新しく作る上位領域が、下位領域をすべて失って存在しなくなる年。
+ * 4. 下位領域をすべて失う集約地物が、より新しい年に存在しなくなる・再び存在する
+ *    年（{@link emptiedParentLines}）。
+ *
+ * `features` は、確定に使うのと同じ、`at` の年の地物。`removedRecords` は、確定すると無くなる
+ * 記録（`ReparentOutcome`）で、その年は予告しない。
  */
 export function reparentCarryNotice(
   histories: readonly FeatureHistory[],
@@ -87,8 +88,7 @@ export function reparentCarryNotice(
     ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }),
   });
   const lines: string[] = [];
-  // 引き継ぐ年と止まる年が同じ地物をまとめる。地物によって違えば、どの地物のことかを名前で示す
-  // （まとめて表示すると、同じ年に「適用する」と「維持する」が並ぶ。B469）。
+  // 引き継ぐ年と止まる年が同じ地物をまとめる。違えば、地物の名前を付けて分ける。
   const ranges = new Map<string, { carried: string[]; stops: string[]; names: string[] }>();
   for (const p of plans) {
     const removed = removedRecords?.get(p.targetId) ?? [];
@@ -106,7 +106,7 @@ export function reparentCarryNotice(
   for (const { carried, stops, names } of ranges.values()) {
     const who = ranges.size === 1 ? undefined : names;
     if (carried.length > 0) lines.push(REPARENT_STRINGS.previewCarryLater(carried, who));
-    // 素性の欄の「この姿は○年まで続きます」と同じく、効く範囲の終わりは引き継ぎが無くても言う。
+    // 新しい所属が効く範囲の終わりは、引き継ぎが無くても言う。
     if (stops.length > 0) lines.push(REPARENT_STRINGS.previewCarryStops(stops, who));
   }
   if (destination.kind === CARRY_DESTINATION.Created) {
@@ -120,10 +120,10 @@ export function reparentCarryNotice(
 }
 
 /**
- * `at` に `targetIds` を `destination` へ移すと、より新しい年に互いを上位領域にする記録になるため確定できない、という
- * 拒否の文言（そうならなければ null）。`carryAcrossAbsence` は、ダイアログの「存在しない期間を越えて引き継ぐか」の
- * 選択。確定時の拒否（`domain/affiliation/parent-cycle-refusal.ts`）と同じ計画・同じ文言で、ボタンを押す前に
- * 表示する。
+ * `at` に `targetIds` を `destination` へ移すと、より新しい年に互いを上位領域にすることになり、
+ * 確定できないという文。そうならなければ null。確定のときの断り
+ * （`domain/affiliation/parent-cycle-refusal.ts`）と同じ文にする。`carryAcrossAbsence` は、
+ * 存在しない期間を越えて引き継ぐか。
  */
 export function reparentCycleNotice(
   histories: readonly FeatureHistory[],
@@ -143,16 +143,15 @@ export function reparentCycleNotice(
   const latest = lazyLatestNames(histories, calendar);
   const nameOf = (id: FeatureId): string => {
     const feature = features.find((f) => f.id === id);
-    // 見ている年に存在する地物は、その年の呼び方（名前が無ければ id）だけで呼ぶ（仮決定 74）。
-    // 輪になる年の名前へ進むと、同じダイアログのほかの行（id）と食い違う。記録から引くのは見ている
-    // 年に存在しない地物だけ。
+    // 見ている年に存在する地物は、その年の呼び方で呼ぶ。輪になる年の名前を使うと、
+    // ダイアログのほかの行と食い違う。
     if (feature !== undefined) return featureDisplayName(feature);
     return featureDisplayNameIn(histories, id, cycle.at, calendar, latest) ?? idToString(id);
   };
   return msgAffiliationParentCycle(formatTimePoint(cycle.at), nameOf(cycle.targetId), nameOf(destinationId));
 }
 
-/** 下位領域を全て失って、どの年にも存在しなくなる集約地物の文（記録が無くなるもの、記録が残るものの順。無ければ空。B576）。 */
+/** どの年にも存在しなくなる集約地物の文。無ければ空。 */
 export function nowhereLines(
   histories: readonly FeatureHistory[],
   plans: readonly EmptiedParentPlan[],
@@ -168,10 +167,7 @@ export function nowhereLines(
   });
 }
 
-/**
- * 下位領域を全て失って、より古いどの年にも存在しなくなり、より新しい年から始まる集約地物の文（始まる年の古い順。
- * 存在しなくなる年・始まる年・現れ方ごとに 1 文。無ければ空。B763）。
- */
+/** より古い年には存在しなくなり、より新しい年から始まる集約地物の文。無ければ空。 */
 export function startsLaterLines(
   histories: readonly FeatureHistory[],
   plans: readonly EmptiedParentPlan[],
@@ -196,11 +192,7 @@ export function startsLaterLines(
   );
 }
 
-/**
- * 下位領域を全て失う集約地物の予告文全体（合体（結合）と、形を無くす確定）。確定の年から存在しなくなるもの、どの
- * 年にも存在しなくなるもの（{@link nowhereLines}）、より新しい年から始まるもの（{@link startsLaterLines}）、より
- * 新しい年に存在しなくなる・再び存在するもの（{@link emptiedParentLines}）の順。
- */
+/** 下位領域をすべて失う集約地物の予告の全体。結合と、形を無くす確定で使う。 */
 export function emptiedNoticeLines(
   histories: readonly FeatureHistory[],
   plans: readonly EmptiedParentPlan[],
@@ -222,8 +214,8 @@ export function emptiedNoticeLines(
 }
 
 /**
- * 所属変更で下位領域を全て失い、「この年から存在しなくなります」とは別の文言で表示する集約地物
- * （{@link reparentEmptiedNotice}）。
+ * 「この年から存在しなくなります」とは別の文で知らせる
+ * 集約地物（{@link reparentEmptiedNotice}）。
  */
 export interface ReparentEmptiedNotice {
   /** その集約地物。確定の年から存在しなくなる文では言わない。 */
@@ -232,8 +224,8 @@ export interface ReparentEmptiedNotice {
 }
 
 /**
- * `at` に `targetIds` を `destination` へ移すと、どの年にも存在しなくなる集約地物（B576）・より新しい年から始まる
- * 集約地物（B763）と、その文。引数は {@link reparentCarryNotice} と同じ。
+ * `at` に `targetIds` を `destination` へ移すと、どの年にも存在しなくなるか、より新しい年から
+ * 始まる集約地物と、その文。引数は {@link reparentCarryNotice} と同じ。
  */
 export function reparentEmptiedNotice(
   histories: readonly FeatureHistory[],
@@ -256,15 +248,10 @@ export function reparentEmptiedNotice(
 }
 
 /**
- * 下位領域を全て失う集約地物が、後の年に存在しなくなる・再び現れることを言う文（年と種類ごとに 1 文。古い順）。
- * `plans` は、確定の前後の存在の差から作った計画（所属変更の `planEmptiedParents`・合体（結合）の
- * `planMergeParentChanges`・形を無くす確定の `emptiedPlansAfterVanish`）。`features` は確定の年の地物
- * （名前を引く）、`at` は確定の年。
+ * 下位領域をすべて失う集約地物が、より新しい年に存在しなくなる・再び存在することの文（古い順）。
+ * `plans` は確定の前後の違いから作った計画、`features` は確定の年 `at` の地物。
  *
- * 確定の年に存在しなくなること（所属変更の板と {@link emptiedNoticeLines}）と、どの年にも存在しなくなること
- * （{@link nowhereLines}）・後の年から始まること（{@link startsLaterLines}）は別の文で言うので、ここでは言わない。言うのは、確定の年には消えず後の年に消えるもの（B242。消える上位領域の
- * そのまた上位領域が、後の年の途中だけ下位領域を全て失う形）、一度戻ってまた消えるもの、再び現れる年
- * （区間が複数あればそのたび。B339）。
+ * 確定の年に存在しなくなることは、ほかの文が言うので、ここでは言わない。
  */
 export function emptiedParentLines(
   histories: readonly FeatureHistory[],
@@ -290,8 +277,7 @@ export function emptiedParentLines(
         disappeared = true;
         continue;
       }
-      // 前に消えてから一度も戻っていない（あいだの年は確定の前から存在しない）なら、消えたままなので
-      // 表示しない。
+      // 前に存在しなくなってから、再び存在した年が無ければ、続けて存在しないだけなので言わない。
       const back = p.returns.some((r) => compare(previous, r, calendar) < 0 && compare(r, iv.start, calendar) <= 0);
       if (!disappeared || back) events.push({ featureId: p.featureId, at: iv.start, kind: disappeared ? 'again' : 'later' });
       disappeared = true;
@@ -328,9 +314,8 @@ export function emptiedParentLines(
 }
 
 /**
- * 引き継ぎが形だけ無い期間を越えて再び現れる記録まで届く所の知らせ（B389）。ダイアログはこれが
- * 空でないときだけ「越えるか止めるか」の選択肢を表示する。年の計算は確定と同じ計画
- * （`planParentCarry` の `absenceCrossings`）。
+ * 引き継ぎが、存在しない期間を越えて、再び存在する記録まで届くことの知らせ。空でなければ、
+ * ダイアログが「越えるか止めるか」の選択肢を出す。
  */
 export function reparentAbsenceCrossingLines(
   histories: readonly FeatureHistory[],

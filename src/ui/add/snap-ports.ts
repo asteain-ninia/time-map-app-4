@@ -1,5 +1,4 @@
-// 作図の吸着と排他判定を、地図の当たり判定へつなぐ。表示深さで省略された頂点も
-// 共有できるようにし、境界への吸着は面の内側への配置とは区別する。
+// 描いている間の吸着と、面の内側に点を置けるかの判定を、地図の当たり判定につなぐ。
 
 import type { DomainProject } from '../../domain/persistence/index';
 import { asFeatureId, type FeatureId, type VertexId } from '../../domain/ids';
@@ -39,13 +38,16 @@ import type { AddProximityCandidate, AddTerminalHit } from './useAddTool';
 
 import { ADD_TEXT } from './strings';
 
-/** 描いた形を丸ごと含む面を引く口。`drawn` は、一周の輪郭に書き直した面の、記録される形（`joinedFaceShape`）。 */
+/**
+ * 描いた形を丸ごと含む面を探す関数。`drawn` は、一周の輪郭に直した面の、
+ * 記録される形（`joinedFaceShape`）。
+ */
 export type FacesContaining = (
   coordinates: readonly WorldCoordinate[],
   drawn?: ReturnType<typeof joinedFaceShape>,
 ) => readonly FeatureId[];
 
-/** 供給元が 1 回の問い合わせで要る「いまの世界」。呼び出しのたびに読み直す（教訓 5.3）。 */
+/** 供給元が 1 回の問い合わせで要る「いまの世界」。呼び出しのたびに読み直す。 */
 export interface AddSnapContext {
   readonly root: DomainProject;
   readonly time: TimePoint;
@@ -55,20 +57,20 @@ export interface AddSnapContext {
 }
 
 export interface AddSnapPortsDeps {
-  /** いまの世界（毎回読み直す。掴んだ写しを持ち回さない）。 */
+  /** いまの記録。写しを持たず、毎回読み直す。 */
   readonly readContext: () => AddSnapContext;
   /**
-   * いま描いているカメラと画面の大きさ。地図がまだ載っていなければ null。
-   * **描いたのと同じ変換**でなければ「見えている場所」と「吸着する場所」がずれる。
+   * いま描いている表示範囲と、画面の大きさ。地図が無ければ null。描画と同じものを使わないと、
+   * 見えている場所と吸着する場所がずれる。
    */
   readonly readCamera: () => { readonly camera: Camera; readonly viewport: Viewport } | null;
 }
 
 export interface AddSnapPorts {
   /**
-   * FR-31: 許容範囲内にある既存の頂点（無ければ null）。吸着が無効なときも null。候補は `tool` で描いている地物と **
-   * 同じ種類の地物の頂点だけ**（線なら線情報、面なら面情報。点のツールは吸着しない）。`exclude` の頂点は候補から外す
-   * （穴・飛び地ツールの 1 点目は、対象の面情報自身の頂点を外す）。
+   * 許容範囲の中にある、既存の頂点。無いか、吸着が無効なら null。候補は、`tool` で描いている
+   * 地物と同じ種類の地物の頂点だけ。`exclude` の頂点は除く（穴・飛び地の 1 点目は、対象の面自身の
+   * 頂点に吸着しない）。
    */
   readonly resolveProximity: (
     raw: WorldCoordinate,
@@ -78,29 +80,25 @@ export interface AddSnapPorts {
   /** 既存の頂点の、いまの年の座標（いまの年に無ければ null）。 */
   readonly vertexBodyOf: (vertexId: VertexId) => WorldCoordinate | null;
   /**
-   * FR-29: その点が内側か境界の上にある末端地物の全部（内側のものが先、それぞれ後に描かれるものが先）。
-   * 可否も断り文の名前も、この 1 回の解決から作る（判定を 2 経路に割らない）。
+   * その点が、内側か境界の上にある末端地物。内側のものが先で、それぞれ後に描かれるものが先。
    *
-   * 断るのは内側のときだけだが、入れ子の見分け（置いた頂点の全部が、同じ末端地物の内側か境界の上か）に、
-   * どの面の線の上にあるかも使う。
+   * 境界の上の面も返す。点がすべて同じ末端地物に触れているかで、その中に下位領域を描いていると
+   * 見分けるためである。
    */
   readonly terminalsAt: (coordinate: WorldCoordinate) => readonly AddTerminalHit[];
   /** 地物の表示名（吸着の予告「『◯◯』の頂点に合わせます」に使う）。 */
   readonly featureNameOf: (featureId: FeatureId) => string | null;
   /**
-   * 全頂点を含む面を内側から返し、土地を持つ下書きでは重なるものに絞る。
-   * 親の実領域は子の和なので、末端の先祖も候補にする。境界の頂点だけで描いた湾や
-   * 一周する面では、頂点が全部触れていても土地が重ならないことがある。
-   * ここで親候補そのものを制限しないのは、離れた下位領域も選べるようにするため。
+   * すべての頂点を含む面を、内側から返す。描いた形に土地があれば、土地が重なるものに絞る。
+   * 境界の頂点だけで囲んだ湾のように、頂点が触れていても土地が重ならないことがある。
+   *
+   * 上位領域の既定を決めるためのもので、候補は絞らない。離れた面も選べるためである。
    */
   readonly facesContaining: FacesContaining;
   readonly parentLand: (id: FeatureId) => WorldArea | undefined;
 }
 
-/**
- * 使用中のツールの吸着先になる地物の種類（FR-30）。線を描くなら線情報、面を描くなら面情報。
- * 点情報はどの地物とも頂点を共有しないので null（吸着しない）。
- */
+/** 吸着する相手の種類。線は線、面は面。点は頂点を共有しないので null。 */
 function snapOwnerKindFor(tool: AddToolKind): FeatureKind | null {
   switch (tool) {
     case ADD_TOOL_KIND.Line:
@@ -126,7 +124,7 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     exclude?: ReadonlySet<VertexId>,
   ): AddProximityCandidate | null => {
     const ctx = readContext();
-    // 吸着の ON/OFF と「頂点」のチェックはここ 1 か所で見る（呼び出し側で二重に見ない）。
+    // 吸着の設定は、ここだけで見る。
     if (!ctx.snap.enabled || !ctx.snap.vertex) return null;
     const ownerKind = snapOwnerKindFor(tool);
     if (ownerKind === null) return null;
@@ -146,13 +144,11 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
         radiusPx: snapRadiusPx(ctx.snap.tolerancePx, view.camera.zoom),
         // 選択中の地物の辺の中点は、既存の共有頂点とは異なるため候補にしない。
         activeFeature: null,
-        // **同じ種類の地物の頂点だけを候補にする**。共有頂点を作れるのは面情報どうしと
-        // 線情報どうしだけで、点情報はどの地物とも共有しない。最寄りを選んでから外すと、
-        // 手前の別の種類の頂点に隠れて、後ろの同じ種類の頂点へ吸着できなくなるので、
-        // 当たり判定が選ぶ前に外す。
+        // 種類の違う頂点は、最も近いものを選ぶ前に除く。後で除くと、近くの別の種類の頂点に隠れて、
+        // 同じ種類の頂点に吸着できない。
         vertexOwnerKind: ownerKind,
-        // 表示の深さは見え方の設定なので、国を 1 つの面として表示している間も、下位領域と直轄領の頂点を
-        // 候補にする。候補にしないと、同じ場所に置いた点が別の頂点になり、境界がつながらない。
+        // 国を 1 つの面として表示している間も、下位領域の頂点を候補にする。しないと、同じ場所に別の
+        // 頂点ができて、境界がつながらない。
         includeOmittedVertices: true,
         ...(exclude === undefined ? {} : { excludeVertexIds: exclude }),
       },
@@ -162,17 +158,14 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     const vertex = getVertex(verticesAt(ctx.root, ctx.time), hit.vertexId);
     if (vertex === undefined) return null;
     return {
-      // **押した位置と同じ周回へ寄せて返す。** 当たり判定は ±360 度の複製まで見て
-      // 「見えているものは掴める」を成り立たせているが、保存されている座標は 1 つの周回に
-      // しかない。そのまま返すと、地図を日付変更線の向こうへパンして描いているときに
-      // 吸着の印と下書きの点が、押した所から 1 周離れた所に置かれる。
+      // 押した位置に近い経度に直して返す。直さないと、±180 度の境の向こうを見ているときに、点が
+      // 1 周離れた所に置かれる。
       coordinate: createCoordinate(
         vertex.coordinate.lon +
           LONGITUDE_PERIOD * Math.round((raw.lon - vertex.coordinate.lon) / LONGITUDE_PERIOD),
         vertex.coordinate.lat,
       ),
-      // 保存する本体の座標は **元の値**（共有頂点は同じ id を 2 つの地物が指すので、値が食い
-      // 違ってはいけない。読み込み側はリングごとに連続した座標へ戻すので形は正しく復元される）。
+      // 保存する座標は、元の値のまま。同じ頂点が、2 つの座標を持たないようにする。
       bodyCoordinate: vertex.coordinate,
       featureId: hit.featureId,
       vertexId: hit.vertexId,
@@ -185,11 +178,8 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
   };
 
   /**
-   * その点が触れている末端地物の全部（FR-29）。
-   *
-   * 「末端地物」は子を持たない leaf である（FR-27 の定義。ドメイン側の `spatial/terminals.ts` と同じ規則）。
-   * 子を持つ面は排他検証の対象から外れているので、FR-29 でも塞がない。でないと、排他違反にならない場所なのに
-   * 頂点が置けない、という食い違いが生まれる。
+   * その点に触れている末端地物。子を持つ面は含めない。重なりの検査の対象ではないので、
+   * 中に点を置ける。
    */
   const terminalHitsAt = (coordinate: WorldCoordinate): readonly LeafPointHit[] => {
     const ctx = readContext();
@@ -239,12 +229,12 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
     if (coordinates.length === 0) return [];
     const ctx = readContext();
     const features = featuresAt(ctx.root, ctx.time);
-    // その年の実効の上位領域でたどる（その年に存在しない上位領域は面ではないので候補に入れない。B191）。
+    // 上位領域は、その年に存在するものだけをたどる。
     const present = new Set<FeatureId>(features.map((f) => f.id));
     const parentOf = new Map<FeatureId, FeatureId | undefined>(
       features.map((f) => [f.id, effectiveParentId(f, present)]),
     );
-    // 点ごとの、触れている末端の連なり（末端 → 先祖）。点が内側にある末端のものが先で、それぞれ後に描かれるものが先。
+    // 点ごとの、触れている末端地物から上位領域への連なり。点が内側にあるものが先。
     const chainsAt = (c: WorldCoordinate): FeatureId[][] =>
       leavesAtPointIncludingBoundary(ctx.root, ctx.time, c).map((hit) => selfAndAncestors(hit.featureId, parentOf));
     const first = chainsAt(coordinates[0]!);
@@ -254,8 +244,7 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
       const here = new Set<FeatureId>(chainsAt(c).flat());
       for (const id of [...common]) if (!here.has(id)) common.delete(id);
     }
-    // 連なりから共通でない面を除いた先頭が、その連なりのいちばん内側。ほかの連なりの途中にある面は、内側の面を持つ
-    // 連なりを先に並べてから出す。
+    // どの点にも共通する面だけを残す。先頭が、いちばん内側になる。
     const chains = first.map((chain) => chain.filter((id) => common.has(id))).filter((chain) => chain.length > 0);
     const isInnermost = (id: FeatureId): boolean => chains.every((chain) => chain.indexOf(id) <= 0);
     const containing = [...new Set(chains.filter((chain) => isInnermost(chain[0]!)).flat())];
@@ -268,11 +257,11 @@ export function createAddSnapPorts(deps: AddSnapPortsDeps): AddSnapPorts {
   };
 
   /**
-   * `faces` のうち、自分か下位領域の土地が、描いた形の土地と重なるもの。線や角で接するだけの面は入れない。
+   * `faces` のうち、自分か下位領域の土地が、描いた形の土地と重なるもの。線や角で接するだけの面は
+   * 入れない。
    *
-   * 海岸線の頂点を飛ばして湾を埋めると、飛ばした頂点のずれの分だけ、細い帯で国と重なる。重なりの全部がどこまで拡大しても
-   * 見えない細さなら、その国の中に描いたとは読まない（読むと、帯だけが州になり、描いた湾が消える）。描いた形そのものが
-   * それほど細いときは、目盛りより太い重なりを全部数える。
+   * 拡大しても見えないほど細い重なりは、重なりと数えない。海岸線の頂点を飛ばして湾を埋めると、
+   * 細い重なりができるためである。描いた形そのものが細いときは、数える。
    */
   const facesOverlapping = (
     land: TerminalGeometry,
