@@ -30,6 +30,8 @@ const TEXT_READING_TESTS = [
   'src/ui/property/property-layout.test.ts',
   'src/ui/reparent/reparent-layout.test.tsx',
   'src/ui/shell/command-result.test.ts',
+  'src/ui/shell/screen-text-no-exist-verb.test.ts',
+  'src/ui/shell/screen-text-no-internal-terms.test.ts',
   'src/ui/shell/shell-layout.test.ts',
   'src/ui/shell/ui-text-catalog.test.ts',
   'src/ui/shell/ui-text-tables.test.ts',
