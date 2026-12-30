@@ -1,9 +1,8 @@
-// 世界を一周する輪を持つ面が関わる確定のうち、まだ計算できないものを断る関門（技術方針 §6.27）。
+// 世界を一周する輪を持つ面が関わる確定のうち、計算できないものを断る検査。
 //
-// 重なりの検出・直轄領の作成・土地の返しは一周の輪も計算するが、読めない輪や、計算の結果を書けない形
-// （`domain/world-ring/world-land.ts` の `isCalculable` で使えない輪など）がある。そのまま確定すると、重なった面・直轄領の
-// 無い上位領域・空いたままの土地が、何も言わずに残る。その結果になる確定だけを、ここで断る。
-// 一周の輪を持つ面がどの年にも無い記録では、面の形を引かずに終える。
+// 一周の輪もほとんどは計算できるが、読めない輪や、結果を書けない形（`isCalculable` で使えない
+// 輪など）がある。そのまま確定すると、重なった面・直轄領の無い上位領域・空いたままの土地が無言で
+// 残る。一周の輪を持つ面がどの年にも無ければ、面の形を引かずに終える。
 
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/serialize';
@@ -27,7 +26,7 @@ import { gateViolation, RING_BREAK, type RingBreak, type RingHierarchyGateViolat
 const circles = (feature: Feature | undefined): feature is LeafFeature =>
   feature?.kind === FEATURE_KIND.Leaf && shapeCirclesWorld(feature.shape);
 
-/** 系列ごとの、一周の輪を持つ面があるか。系列は書き換えられないので、確定のたびに全部を読み直さない。 */
+/** 系列ごとの、一周の輪を持つ面があるかのキャッシュ。系列は書き換えられない。 */
 const circlingHistories = new WeakMap<FeatureHistory, boolean>();
 function historyCircles(history: FeatureHistory): boolean {
   let found = circlingHistories.get(history);
@@ -79,10 +78,12 @@ function yearStateOf(root: DomainProject, time: TimePoint): YearState {
 }
 
 /**
- * 年 `time` に居なくなった面 `lost` の土地のうち、上位領域 `parentId` の、それより前のいちばん遅い 1 枚の面の記録の中に
- * ある所が、その年のどの面にも入らずに残っているか（返す土地の決まりは `domain/promotion/return-land.ts`）。上位領域が
- * 前に 1 枚の面の記録を持たなければ、返す土地は無い。ほかの下位領域が残る年に、受け取る直轄領がちょうど 1 つ居なければ、
- * 土地は返さない決まりなので、空いたままでよい。計算できなければ真。
+ * 年 `time` に存在しなくなった面 `lost` の土地のうち、上位領域 `parentId` へ返すはずの所が、
+ * どの面にも入らずに残っているか。計算できなければ真。
+ *
+ * 返すのは、上位領域がそれより古い年に 1 枚の面だったときの土地だけ
+ * （`domain/promotion/return-land.ts`）。ほかの下位領域が残る年に、受け取る直轄領がちょうど
+ * 1 つ無ければ、返さない決まりなので空いたままでよい。
  */
 function leavesGap(
   after: DomainProject,
@@ -117,12 +118,13 @@ function leavesGap(
 }
 
 /**
- * `before` から `after` で新しくできた、一周の輪を持つ面が関わる次の形を返す。空なら通す。
- *   - 一周の輪を持つ面と、ほかの末端の面の重なりを計算できない（計算できる重なりは、確定の途中で解決してある）。
- *   - 一周の輪が関わる面が、形を持ったまま下位領域を持つ（直轄領を作れなかった）。
- *   - 下位領域の始まりが遅くなり、空いた土地を上位領域へ返すところを、返せずに空いたままになった。
+ * `before` から `after` で新しくできた、次の形を返す。空なら通す。
  *
- * 見る年は、前と後の記録の切れ目の全部。描いた年には離れていても、後の年に形が変わって重なることがある。
+ * - 一周の輪を持つ面と、ほかの末端の面の重なりを計算できない。
+ * - 一周の輪が関わる面が、形を持ったまま下位領域を持つ（直轄領を作れなかった）。
+ * - 下位領域の始まりが新しくなって空いた土地を、上位領域へ返せなかった。
+ *
+ * 描いた年には離れていても、より新しい年に重なることがあるので、前と後の記録の切れ目を全部見る。
  */
 export function worldCirclingViolationsIntroduced(
   before: DomainProject,
@@ -161,7 +163,7 @@ export function worldCirclingViolationsIntroduced(
     for (const [id, start] of firstStart) {
       const lost = was.byId.get(id);
       if (lost === undefined || now.byId.has(id) || compare(start, time, calendar) <= 0) continue;
-      // 上位領域も一緒に居なくなる年（ただ 1 つの下位領域だった国）は、その上の、まだ居る上位領域が土地を受け取る。
+      // 上位領域も一緒に存在しなくなる年は、その上の、まだ存在する上位領域が土地を受け取る。
       const parentBefore = (id: FeatureId): FeatureId | undefined => {
         const feature = was.byId.get(id);
         return feature === undefined ? undefined : effectiveParentId(feature, was.byId);

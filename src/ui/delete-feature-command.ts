@@ -1,4 +1,4 @@
-// 全部の年の削除（U31）を、根を丸ごと入れ替える 1 つの取り消し単位にする。
+// 全部の年の削除を、根を丸ごと入れ替える 1 つの取り消し単位にする。
 
 import { pruneSelectionRenames } from '../domain/selection/selection-renames';
 import { createStateSwapCommand, defineCommandKind, type Command } from '../domain/command/index';
@@ -15,17 +15,11 @@ const DELETE_COMMIT_KIND = defineCommandKind('u44-delete-commit');
 /** 全年削除の確定結果に結びつける、利用者が指定した地物。連鎖で消えた地物は含めない。 */
 export type DeleteFeatureCommand = Command<DomainRoot> & { readonly allYearsDeleteTarget: FeatureId };
 
-// --- 全部の年の削除 → 根を丸ごと入れ替える命令（FR-41 / FR-73 / FR-85） -------
-//
-// 削除の中身（対象の記録を落とす・全部の年の参照を外す・どの年にも存在しなくなった集約地物を記録ごと落とす）は、
-// 中核の `deletion/bundle.ts` の `deleteFeatureFromHistories` が 1 か所で持つ。編集→削除のメニュー・Delete キー・
-// 右サイドバーの削除は、どれもここを通る（削除の道を 2 本にしない。§4 / 教訓 5.30）。ここは命令に包むだけである。
-
 /**
- * `targetId` をすべての年から削除する不可分なコマンドを構築する。対象がどの年にも存在しなければ `null` を返す（取り
- * 消し履歴に追加しない。教訓 5.24）。追加・分割・通常編集の確定と同じ「ルートを丸ごと入れ替える」形なので、取り
- * 消しの 1 段階として扱われ、選択の更新も同じ `CommandResult` で動く（教訓 5.11 / 5.23）。取り消し時は構築時の root
- * をそのまま戻す。
+ * `targetId` をすべての年から削除するコマンドを作る。対象がどの年にも存在しなければ `null`。
+ * メニュー・Delete キー・右サイドバーの削除は、どれもここを通る。削除の中身は
+ * `deleteFeatureFromHistories` が持ち、ここは根を丸ごと入れ替えるコマンドに包むだけ。
+ * 取り消しは、作ったときの根へ戻す。
  */
 export function createDeleteFeatureCommandForRoot(
   root: DomainRoot,
@@ -35,13 +29,10 @@ export function createDeleteFeatureCommandForRoot(
   if (planned === null) return null;
   const histories = planned.histories;
 
-  // SPREAD to preserve ALL of root's fields, including the optional ones
-  // (snapMarks, origins …), which a field-by-field literal would silently drop.
+  // 欄を 1 つずつ書くと、省略できる欄（`snapMarks` など）を落とすので、広げて写す。
   const finalState: DomainRoot = pruneSelectionRenames({ ...root, histories });
 
-  // すべての年からの削除では、対象と、どの年にも存在しなくなって記録ごと削除した集約地物を選択から外すため、
-  // 削除処理が返す deleted を使う。削除の survived は残った系列の持ち主すべて。コマンドの通知には makeCommand
-  // と同じく、記録が変わった地物だけを含める（B387）。削除の対象自身は deleted に入る。
+  // 対象と、どの年にも存在しなくなった集約地物を選択から外すため、削除処理が返す `deleted` を使う。
   const { deleted } = planned;
   const changed = changedHistoryFeatureIds(root, finalState);
   const survived = new Set<DomainId>();
@@ -63,12 +54,8 @@ export type DeleteFeatureCommandResult =
   | { readonly kind: 'refused'; readonly message: string };
 
 /**
- * 削除の命令を、投げたら断りに変えて構築する（B295）。
- *
- * 構築はその場で削除の後の記録を組む。組み立てが投げると、形を無くす確定は束ねの守り（`runGuarded`）が
- * 内部の断りに変えるが、削除の構築 2 か所（確定と、影響の確認を出す前の漏斗）は受け止めておらず、状態行に何も
- * 出ないまま止まっていた。構築の 1 呼び出しだけを包み、文は {@link rejectionOfThrow} の 1 本に寄せる。投げた時点では
- * 記録も履歴も変わっていない。
+ * 削除のコマンドを作る。作る途中の例外は、断りに変えて返す。受け止めないと、状態行に何も
+ * 出ないまま止まる。例外が起きた時点では、記録も履歴も変わっていない。
  */
 export function tryCreateDeleteFeatureCommandForRoot(
   root: DomainRoot,

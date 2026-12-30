@@ -1,4 +1,4 @@
-// B589: 追加した下位領域を選んでいる間だけ見えるとき、保存の結果に深さの知らせを続ける。
+// 追加した下位領域を選んでいる間だけ見えるとき、保存の結果に深さの知らせを続ける。
 import { FEATURE_KIND } from '../domain/feature';
 import { derivedDepths, isDepthUndefined } from '../domain/hierarchy/depth';
 import type { FeatureId } from '../domain/ids';
@@ -10,7 +10,10 @@ import { resolveDisplayFor } from './map/display-resolution-cache';
 import { resolveFilteredDisplay } from './map/filtered-display';
 import { APP_STRINGS } from './shell/strings';
 
-/** 選択による上描きなしの表示を、描画側と同じ解決結果で確かめる。深さを上げても絞り込み等で隠れるなら、この文は出さない。 */
+/**
+ * 選択していないときに見えるかを、描画側と同じ解決結果で確かめる。深さを上げても絞り込みなどで
+ * 隠れるなら、この文は出さない。
+ */
 export function addDepthNote(
   root: DomainProject,
   id: FeatureId,

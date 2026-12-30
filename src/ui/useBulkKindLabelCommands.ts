@@ -25,13 +25,13 @@ export function useBulkKindLabelCommands(
   statusMessageStore: StatusMessageStore,
 ) {
   /**
-   * 種別ラベルの一括設定画面を開く（増分 7 の中身 8）。確定は 1 つの複合コマンドになるため、335
-   * 件でも Ctrl+Z 1 回で元に戻る。
+   * 種別ラベルの一括設定の画面を開く。確定は 1 つのコマンドなので、何件でも 1 回の取り消しで
+   * 戻る。
    */
   const [bulkKindTargets, setBulkKindTargets] = useState<readonly FeatureId[] | null>(null);
   const openBulkKindLabel = useCallback((featureIds: ReadonlySet<FeatureId>): void => {
     if (featureIds.size === 0) return;
-    // 読み込みの間はダイアログを出さずに断る（`requestDelete` と同じ。B120）。
+    // 読み込みの間は、ダイアログを出さずに断る。
     if (store.getState().refuseEditDuringLoad()) return;
     setBulkKindTargets([...featureIds]);
   }, [store]);

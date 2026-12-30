@@ -1,6 +1,4 @@
-// 地図と一覧の右クリックメニューを組み立てる関数（composeContextMenuFor）と、メニュー項目が呼ぶ操作
-// （頂点の共有解除、道具の選択、右サイドバーのプロパティ表示）およびその年に歴史の錨があるかの判定を
-// 持つ hook。App.tsx が 1 か所で呼ぶ。
+// 地図と一覧の右クリックメニューを組み立てる関数と、項目から呼ぶ操作を持つ hook。
 
 import { useRef, useCallback } from 'react';
 import { type IdGeneratorState, createIdGeneratorState } from '../domain/id-generator';
@@ -38,7 +36,6 @@ import type { FeatureSnapshot } from '../domain/editing/index';
 import type { SidebarFocusStore } from './shell/sidebar-focus';
 import type { RecordCommand } from './commit-ports';
 
-/** {@link useContextMenuActions} が組み立て（App.tsx）から受け取るもの。 */
 export interface ContextMenuActionsDeps {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
   readonly vertexDeleteBinding: LiveConsistencyBinding<FeatureSnapshot>;
@@ -63,25 +60,10 @@ export function useContextMenuActions({
   sidebarFocusStore,
   calendar,
 }: ContextMenuActionsDeps): ContextMenuActions {
-  // --- fr96 右クリックメニューの本結線 (FR-96 / FR-33) -------------------------
-  //
-  // The U36 composition (composeMenuFor) + dispatch (dispatchMenuItem) were live and
-  // unit-tested, but the App never supplied them to MapContextMenu (教訓 5.7 ロジックは
-  // あるが UI から呼ばれない). This block supplies the live lookups + the intent router so
-  // the dynamic menu composes from the SAME truth the renderer / hit-test resolve
-  // (resolveDisplayFor owners / sharedVertexIdsFor / featureByIdAt, 教訓 5.29) and
-  // every offered item fires the SAME flow the UI-button path runs (教訓 5.6).
-
-  // FR-33 unshare — the id-generation state the unshare launcher threads through its
-  // sequential mints. Session-local and monotonic; advanced via onIdStateAdvanced so
-  // a second unshare can never re-mint an id of the first (教訓 5.37). The tick is a
-  // monotonic integer source (never wall-clock alone — 教訓 5.37).
+  // 共有解除の採番の状態。使うたびに進め、同じ ID を 2 度作らない。
   const unshareIdStateRef = useRef<IdGeneratorState>(createIdGeneratorState());
   const unshareTickRef = useRef(0);
-  // 教訓 5.37 (5.37 重複チェック): EVERY project raw id — features / vertices / rings
-  // across ALL anchors — so an unshare-minted vertex id can collide with nothing that
-  // exists at ANY time. Derived by the SAME collectRawIds the shared minter
-  // scans, memoized per root IDENTITY (the root is immutable; a commit swaps it).
+  // 全部の年の、地物・頂点・輪の ID。根が替わるまで使い回す。
   const reservedRawIdsRef = useRef<{ root: DomainRoot | null; ids: ReadonlySet<string> }>({
     root: null,
     ids: new Set<string>(),
@@ -94,13 +76,8 @@ export function useContextMenuActions({
     return reservedRawIdsRef.current.ids;
   }, [store]);
 
-  // FR-33 共有解除 — run the live unshare launcher (live-unshare.ts). The ports are
-  // the App's existing seams: store 直読 getRoot/getTime, the SAME pure applyProposal
-  // the edit binding applies a FeatureSnapshot with (U44 applyEditProposal — reusing
-  // vertexDeleteBinding's ports, a createLiveEditBinding over the live root), and the
-  // whole-state-swap command recorded through the ONE history-record seam
-  // (recordCommand → historyExecute → applyCommandResult, whose U22 reresolve promotes
-  // the launcher-built preference — the new-id remap is already inside it).
+  // 共有解除を実行する。地物の編集と同じ関数で根に当て、根を丸ごと入れ替えるコマンドとして
+  // 記録する。
   const runUnshareIntent = useCallback(
     (vertexIds: ReadonlySet<VertexId>, ownerFeatureId: FeatureId | null): void => {
       runUnshare(
@@ -110,11 +87,8 @@ export function useContextMenuActions({
           getTime: () => store.getState().currentTime,
           getIdState: () => unshareIdStateRef.current,
           now: () => (unshareTickRef.current += 1),
-          // 必須 (教訓 5.37): the project-wide raw-id reservation set.
           getReservedVertexIds: getReservedRawIds,
           applyProposal: (root, proposal) => vertexDeleteBinding.ports.applyProposal(root, proposal),
-          // fr100: the unshare plan is built and committed at getTime() = currentTime
-          // in ONE synchronous run — that is the commit's anchor time.
           recordCommit: (command, preference) =>
             recordCommand(command, preference, store.getState().currentTime),
           onDetached: (pairs) => {
@@ -133,13 +107,8 @@ export function useContextMenuActions({
     [store, getReservedRawIds, vertexDeleteBinding, recordCommand],
   );
 
-  // 道具を構える。The SAME store transitions the toolbar buttons drive (単一真実源, 教訓 5.29).
-  // 頂点の選択は `setActiveTool` の出口で捨てる（B114。印の無い道具に見えない頂点を残さない）。
-  //
-  // **増分 5b: `setMode(Edit)` を先に立てるのをやめた。** モードは道具から導出される
-  // ようになったので（設計書 §D.1）、ここで立てるのは二重であり、しかも **鍵が
-  // 閉じているときに黙って開けてしまう**（K-6 の抜け道）。鍵が閉じていれば
-  // `setActiveTool` 自身が構えを断る。
+  // ツールを選ぶ。モードはツールから決まるので `setMode` は呼ばない。先に呼ぶと、読み取り専用の
+  // ロックを無言で外してしまう。ロック中は `setActiveTool` が断る。
   const armEditTool = useCallback(
     (tool: ToolId): void => {
       store.getState().setActiveTool(tool);
@@ -148,9 +117,9 @@ export function useContextMenuActions({
   );
 
   /**
-   * 右クリックした地物を選んで、道具を替える（分割 / 所属変更 / 結合。地図と一覧の共通の処理）。確認が必要な
-   * 描きかけがあれば、［破棄する］が選ばれるまで選択も道具も動かさない（B386）。既にその道具を構えているときは、
-   * 保持している前の対象を解除するため、`reArmActiveTool` と同じくいったん外してから構え直す。
+   * 右クリックした地物を選んで、ツールを替える。確認の要る描きかけがあれば、［破棄する］が
+   * 選ばれるまで選択もツールも変えない。同じツールをすでに使っているときは、前の対象を外すため、
+   * いったん外してから選び直す。
    */
   const armEditToolOn = useCallback(
     (tool: ToolId, featureId: FeatureId, discardApproved = false, onArmed?: () => void): void => {
@@ -170,49 +139,29 @@ export function useContextMenuActions({
     [store],
   );
 
-  // fr96 EditProperties — 右パネルの「選んだ地物」の区画へ寄せる（増分 4 / 結合点 #3）。
-  //
-  // **旧: `document.getElementById('sidebar-tab-properties')?.click()`。** タブの DOM が
-  // 在ることと、押すと切り替わることの両方に依存していて、**排他タブをやめて上下 2 区画に
-  // した瞬間に成り立たなくなる**（同じ箇所のコメント自身が「明示的なタブ状態 API は
-  // shell の改修になるので後回し」と認めていた）。増分 4 でその API を作ったので、
-  // ここは口を 1 回呼ぶだけになった（教訓 5.33: 層をまたぐ契約は型で固定する）。
-  //
-  // 2 区画なので「切り替える」ではなく「その区画を先頭まで戻して印を移す」である
-  // （設計書 §I.3）。対象の地物は呼び出し側が既に `setActiveFeature` で選んでいる。
+  // 右サイドバーの選択中の地物の欄へ移る。地物は呼び出し側が選んでおく。
   const focusPropertyTab = useCallback((): void => {
     sidebarFocusStore.focus(SIDEBAR_SECTION.Properties);
   }, [sidebarFocusStore]);
 
-  /**
-   * その時刻ちょうどに錨があるか（＝この保存は上書きか、新設か）。判定は `anchorStartsAt`
-   * 1 か所で、保存の結果の文（B172）も同じものを使う。
-   */
+  /** その年ちょうどに歴史の錨があるか（保存が上書きになるか、新しく作るか）。 */
   const anchorExistsAt = useCallback(
     (featureId: FeatureId, at: TimePoint): boolean =>
       anchorStartsAt(store.getState().domain, featureId, at, calendar),
     [store, calendar],
   );
 
-  // fr96 composeFor — assemble the U36 ComposeInput from the LIVE store snapshot at
-  // right-click time (store.getState() per request — never a stale capture, 教訓 5.6)
-  // and the three single-source lookups:
-  //   featureKindLookup ← featureByIdAt (the same effective-at-time feature the draw
-  //     / hit-test resolve);
-  //   ownerLookup       ← resolveDisplayFor(...).owners (the grabbable vertex→owner
-  //     map the hit-test grabs from — a cache HIT off the frame already resolved);
-  //   sharedLookup      ← sharedVertexIdsFor (the RAW depth-independent shared set the
-  //     FR-30 marker draws and the FR-33 unshare detaches — no drift, 教訓 5.29).
+  // 右クリックした時点の状態から、メニューの項目を組み立てる。地物の種類・頂点の
+  // 持ち主・共有しているかは、描画や当たり判定と同じ関数で引く。
   const composeContextMenuFor = useCallback(
     (request: ContextMenuRequest): ContextMenuModel | NoMenu => {
-      // B706: 空白をクリックしても既存の選択は動かさないが、その地物の操作も出さない (§I.3)。
-      // 表示操作と道具の確定・取り消しは MapContextMenu が別途追加する。
+      // 空白のクリックでは、選択は変えず、選択中の地物の操作も出さない。表示の操作と、
+      // ツールの確定・取り消しは MapContextMenu が足す。
       if (request.hit.kind === HIT_KIND.Empty) return NO_MENU;
       const s = store.getState();
       const resolution = resolveDisplayFor(s.domain, s.currentTime, s.displayControl);
       return composeMenuFor({
-        // 項目の相手は **押した地物**。選択へ引き上げた後なら選択と同じで、道具が描きかけを持っていて引き上げて
-        // いないときも、道具の対象ではなく押した地物に向ける（引き上げるのと同じ 1 本で読み替える）。
+        // 項目の対象は、右クリックした地物。ツールの描きかけがあって選択を変えていないときも同じ。
         selection: promoteHitToSelection(s.selection, request.hit),
         mode: s.mode,
         activeTool: s.activeTool,
@@ -221,27 +170,20 @@ export function useContextMenuActions({
           featureKindLookup: {
             kindOf: (fid) => featureByIdAt(s.domain, s.currentTime, fid)?.kind ?? null,
           },
-          // 持ち主は絞り込みを踏まえた 1 本から（B42。当たり判定・選択の見直し・素性欄と同じ）。
+          // 絞り込みを踏まえた持ち主。当たり判定や選択の見直しと同じものを使う。
           ownerLookup: ownerLookupFromMap(vertexOwnersUnderFilter(resolution, s.filter)),
           sharedLookup: sharedLookupFromSet(sharedVertexIdsFor(resolution)),
         },
-        // FR-113 Phase 2: the LIVE per-feature 強調集合 decides WHICH of「この地物を強調」/
-        // 「強調を解除」the menu offers — read from the SAME store slice the draw path
-        // resolves emphasis from, at right-click time (never a stale capture, 教訓 5.6).
+        // 「強調」と「強調を解除」のどちらを出すかを決める。
         emphasizedFeatureIds: s.filter.emphasizedIds,
         isIndividuallyHidden: (fid) => s.filter.individual.get(fid)?.hidden === true,
-        // ...and the 種別/深度軸 decides whether that item is ENABLED. The axis verdict comes
-        // from the SAME FR-113 resolution the map paints (教訓 5.29 単一解決) with the
-        // per-feature集合 factored out, so an axis-emphasized target gets the shown-but-
-        // disabled item rather than a no-op toggle (出す=起きる, 教訓 5.6).
+        // 種別や深さの設定で強調されている地物では、個別の強調を切り替えても見た目が
+        // 変わらないので、項目を押せなくする。
         axisEmphasisLookup: {
           isEmphasizedByOtherAxis: (fid) =>
             isEmphasizedByOtherAxisUnderFilter(resolution, s.filter, fid),
         },
-        // 「この年に歴史の錨を作成」の出し分け（増分 2 の手直し A5 / GPT#9）。組み立ては純粋関数で
-        // 錨の系列を知らないので、**対象の地物を組み立てと同じ判定で求めてから**ここでドメインを
-        // 参照する。既に錨がある年では出したまま灰色にして理由を見せる（「押せる項目を押したら
-        // 拒否される」をなくす、出す=起きる, 教訓 5.6）。
+        // すでに歴史の錨がある年では、「この年に歴史の錨を作成」を灰色にして理由を見せる。
         hasAnchorAt: (fid) => anchorExistsAt(fid, s.currentTime),
         endHereRefusal: (fid) => {
           const series = s.domain.histories.find((h) => h.featureId === fid)?.series;
@@ -251,8 +193,8 @@ export function useContextMenuActions({
           );
           return refusal === null ? null : END_HERE_DISABLE_REASON[refusal];
         },
-        // 対象の印（増分 7 / 設計書 §D.5・§I.3）。**右クリックした瞬間の集合**をモデルが
-        // 保持しているため、「選んだ n 件をまとめて…」は表示したときと同じ対象に対して実行される。
+        // 右クリックした時点のチェックを渡す。「選んだ n 件をまとめて…」は、表示したときと同じ
+        // 対象に効く。
         markedFeatureIds: s.ledger.marked,
         monthDay: monthDayLabel(s.currentTime) ?? undefined,
       });
