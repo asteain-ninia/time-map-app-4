@@ -32,9 +32,11 @@ import { type Feature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import { originEventsOf } from '../../domain/feature-origin';
+import { existenceIntervals } from '../../domain/hierarchy/existence';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { VertexOwnerLookup } from '../../domain/selection';
 import type { Calendar } from '../../domain/time/calendar';
+import { isWithin } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import { featureByIdAt, liveExistenceIndex } from '../live-lookup';
@@ -418,6 +420,13 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
         <AddDraftForm
           store={addDraft}
           autoColorDefault={() => store.getState().projectSettings.newAreaAutoColorDefault}
+          parentEndAt={(featureId, at) => {
+            // 飾りの年や次の錨の始まりではなく、いま存在している区間の終わり（B893）。
+            // 候補の列挙は従来のまま。選択欄が現れたときにだけ、共通の存在の索引を読む。
+            const index = liveExistenceIndex(getRoot(), calendar);
+            return existenceIntervals(index, featureId)
+              .find((interval) => isWithin(at, interval.start, interval.end, calendar))?.end ?? null;
+          }}
           hasUnsavedInput={() => draftStatus.get() !== null}
         >
           {propertyPanel}

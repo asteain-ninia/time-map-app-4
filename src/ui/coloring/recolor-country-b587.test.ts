@@ -17,6 +17,9 @@ import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { serialize, type DomainProject } from '../../domain/persistence';
 import { splitOnScreen } from '../../test-support/screen-proposals';
 import { createLiveAddBinding, createLiveAffiliationBinding, createLiveKnifeBinding } from '../consistency-binding';
+import { createLiveIntervalBinding } from '../consistency-interval-binding';
+import { buildEndHereIntent } from '../property/interval-edit';
+import { buildSyntheticNestedProject, SYNTHETIC_NEST_PARENT_ID, SYNTHETIC_NEST_OUTSIDER_ID } from '../e2e/synthetic-project';
 import { existingFeatureByIdAt, existingFeaturesAt, featuresAt, verticesAt } from '../live-lookup';
 import { box, hist, project, problems, tryMerge, timeOf, recordAt, type Drawn } from '../merge/fixtures-merge-result-series';
 import { maybeComposeAutoRecolor, paletteFromRoot } from './recolor-binding';
@@ -152,4 +155,42 @@ describe('B587: 実際の確定の国どうしの塗り分け', () => {
     expect(born.color.fillColor).not.toBe(fill(after, 'P'));
     expect(fill(after, 'P')).toBe(palette[0]);
   });
+});
+
+// inc7-fix2 A-1 と同じ材料・確定の入口。新しい国境の色を合わせるためだけに元の国へ後の錨を作ると、
+// その国を終了してもその錨で再び存在し始めてしまう。
+it('B587: 新しい国境では所属変更で錨ができた国の色を優先し、元の国は後の色錨で再出現しない', () => {
+  const before = buildSyntheticNestedProject(project([]), 3, [1000]);
+  const moveAt = timeOf(1700);
+  const p = SYNTHETIC_NEST_PARENT_ID;
+  const q = SYNTHETIC_NEST_OUTSIDER_ID;
+  const child = fid('syn-nest-child-0');
+  const built = buildAffiliationProposalForTargets(featuresAt(before, moveAt), [child], parentExisting(fid(q)), {
+    idState: createIdGeneratorState(0, 0), now: () => 1, vertexStore: verticesAt(before, moveAt), reservedIds: collectRawIds(before),
+  });
+  if (built.status !== 'proposal') throw new Error(built.status);
+  const moved = createLiveAffiliationBinding({ getRoot: () => before, ...idPorts() })
+    .startProcess(toAffiliationEditProposal(built.proposal, moveAt));
+  if (moved.status !== PROCESS_STATUS.Committed) throw new Error(moved.status);
+  const colored = maybeComposeAutoRecolor(moved.command, before, moveAt);
+  const after = colored.execute(before).state;
+  expect(fill(after, p, 1700)).toBe(fill(before, p, 1700));
+  expect(fill(after, q, 1700)).not.toBe(fill(after, p, 1700));
+  expect(after.histories.find((h) => h.featureId === fid(p))).toBe(before.histories.find((h) => h.featureId === fid(p)));
+  expect(colored.undo(after).state).toEqual(before);
+  expect(colored.redo(before).state).toEqual(after);
+  const parent = after.histories.find((h) => h.featureId === fid(p))!;
+  expect(parent.series.entries.map((e) => e.start.year)).toEqual([1000]);
+  const ended = createLiveIntervalBinding({ getRoot: () => after }).start(
+    buildEndHereIntent(fid(p), parent.series.entries[0]!.anchor.id, timeOf(1500)),
+  );
+  if (!ended.ok || ended.result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(ended));
+  const command = maybeComposeAutoRecolor(ended.result.command, after, ended.recolorAt);
+  const final = command.execute(after).state;
+  expect(fill(final, p, 1499)).toBeDefined();
+  expect(fill(final, p, 1500)).toBeUndefined();
+  expect(fill(final, p, 1700)).toBeUndefined();
+  expect(problems(final)).toEqual([]);
+  expect(command.undo(final).state).toEqual(after);
+  expect(command.redo(after).state).toEqual(final);
 });

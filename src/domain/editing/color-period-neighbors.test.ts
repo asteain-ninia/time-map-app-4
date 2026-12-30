@@ -5,7 +5,8 @@
 //   npx vitest run src/domain/editing/color-period-neighbors.test.ts
 
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as intervalOps from '../affiliation/series-intervals';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, resolveAt } from '../anchor-series';
@@ -313,14 +314,17 @@ describe('色が効く期間の隣は、年ごとの断面から作るグラフ�
           const first = recordAt(histories, id, year(at));
           const actual = byYear.get(id)!;
           const expected = new Set<string>();
-          if (first !== undefined) {
+          const initiallyPresent = existingSliceAt(histories, year(at), calendar).features.some((f) => f.id === id);
+          if (first !== undefined && initiallyPresent) {
             for (let y = at; y < HORIZON; y += 1) {
               const now = recordAt(histories, id, year(y));
               if (now === undefined) continue;
               // 色を書く記録: その年の歴史の錨と、intoLater なら同じ色の、より新しい年に始まる歴史の錨。
               const written =
                 now.entry === first.entry ||
-                (intoLater && compare(now.entry.start, year(at), calendar) > 0 && colorInfoEqual(now.feature.color, first.feature.color));
+                (intoLater && compare(now.entry.start, year(at), calendar) > 0 &&
+                  colorInfoEqual(now.feature.color, first.feature.color) &&
+                  existingSliceAt(histories, now.entry.start, calendar).features.some((f) => f.id === id));
               if (!written) continue;
               const features = existingSliceAt(histories, year(y), calendar).features;
               const graph = hasHistoricalCountryRecords(histories) ? buildCountryAdjacency(features) : buildAdjacencyFromLeaves(features);
@@ -335,10 +339,52 @@ describe('色が効く期間の隣は、年ごとの断面から作るグラフ�
           const last = `${String(HORIZON - 1)}:`;
           expect(new Set((found.get(id) ?? []).filter((n) => n.forever).map((n) => `${last}${n.neighbor}:${n.fill}`)))
             .toEqual(new Set([...expected].filter((key) => key.startsWith(last))));
-          expect(found.has(id)).toBe(first !== undefined);
+          expect(found.has(id)).toBe(first !== undefined && initiallyPresent);
         }
       }),
       { numRuns: 400 },
     );
   });
+});
+
+// B587: たくさんの改名錨を持つ州でも、親を各錨の数だけ引き直す 2 乗の経路に戻らない。
+// 時間ではなく区間の交差を数える。色の歴史の錨そのものはまとめない。
+it.each([true, false])('B587: 4国×20州×100錨、同じ土地・所属なら根と引用の区間の計算を増やさない（同じ形の物=%s）', (sameShape) => {
+  const make = (anchorCount: number): FeatureHistory[] => {
+    const out: FeatureHistory[] = [];
+    for (let country = 0; country < 4; country += 1) {
+      const parent = 'P'+String(country);
+      out.push(hist([1000, null, aggregate(parent)]));
+      for (let i = 0; i < 20; i += 1) {
+        const id = parent+'-L'+String(i);
+        const shared = i === 0 ? 'cross'+String(country-1) : i === 1 ? 'cross'+String(country) : id+'-a';
+        const f = leaf(id, [shared, id+'-b', id+'-c'], '#aaaaaa', { parent });
+        out.push(hist(...Array.from({ length: anchorCount }, (_, k): Span => {
+          const material = sameShape ? f : leaf(id, [shared, id+'-b', id+'-c'], '#aaaaaa', { parent });
+          return [1000+k, null, { ...material, attributes: { ...material.attributes, name: id+'-'+String(k) } }];
+        })));
+      }
+    }
+    return out;
+  };
+  const ids = Array.from({ length: 4 }, (_, i) => fid('P'+String(i)));
+  const runs = [10, 100].map((n) => {
+    const histories = make(n);
+    const spy = vi.spyOn(intervalOps, 'intersectIntervals');
+    try {
+      const result = colorPeriodNeighbors(histories, ids, year(1000), calendar);
+      expect([...result].map(([id, rows]) => [id, rows.map((r) => [r.neighbor, r.forever])]))
+        .toEqual([
+          [ids[0], [[ids[1], true]]],
+          [ids[1], [[ids[0], true], [ids[2], true]]],
+          [ids[2], [[ids[1], true], [ids[3], true]]],
+          [ids[3], [[ids[2], true]]],
+        ]);
+      return spy.mock.calls.length;
+    } finally { spy.mockRestore(); }
+  });
+  console.info("区間交差の回数（錨10本・100本）", runs);
+  expect(runs[0]).toBeGreaterThan(0);
+  expect(runs[1]).toBeLessThanOrEqual(runs[0]! * 2);
+  expect(runs[1]).toBeLessThan(1500);
 });

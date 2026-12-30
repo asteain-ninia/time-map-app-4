@@ -32,6 +32,15 @@ describe('restoreDroppedPoints', () => {
     ]);
   });
 
+  it('sameTurn なら、+180 度と -180 度の辺の途中の点を、両方とも戻す', () => {
+    const corners: WorldCoordinate[] = [c(-180, -80), c(-60, -80), c(60, -80), c(180, -80), c(180, -60), c(60, -60), c(-60, -60), c(-180, -60)];
+    const middles = [c(180, -72), c(-180, -72)];
+    const restored = (options?: { sameTurn: boolean }) => restoreDroppedPoints([[corners]], middles, options)[0]![0]!
+      .filter((q) => q.lat === -72).map((q) => q.lon).sort((a, b) => a - b);
+    expect(restored({ sameTurn: true })).toEqual([-180, 180]);
+    expect(restored()).toHaveLength(1);
+  });
+
   it('別の輪に残っている点も、その点を通る輪へ挿す（点の有無は輪ごと）', () => {
     // A の南の辺の上に P(5,0)。P は B の頂点として残っている。
     const a = SQ;

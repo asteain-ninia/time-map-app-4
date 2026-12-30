@@ -34,6 +34,7 @@ import { asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { lazyMint } from '../domain/promotion/materialize-over-time';
 import type { VertexRemap } from '../domain/shared-vertex';
 import { dissolvedStayAt, keptFrom, type CornerStay, type DissolvedStay } from '../domain/affiliation/dissolved-direct-domain';
+import { absorbAddedAnchors } from '../domain/affiliation/absorb-repeated-anchors';
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
 import type { AddSnapshot } from '../domain/add/index';
 import type { SplitEditProposal } from '../domain/knife/index';
@@ -359,9 +360,13 @@ export function bindPortsToProposal<Snapshot>(
       const connected = trial === undefined || trial === finalState
         ? joined
         : yield* connectAfterResolution(baseline, trial, joined, proposal.anchorTime, withheld);
-      const kept = keepsFrom === undefined || keepsFrom === null || connected === trial
-        ? connected
-        : keptFrom(baseline, connected, keepsFrom, calendar);
+      // 隣とつなぐ操作では、試し当てで隣の頂点に替えたときに分けた歴史の錨も見る。
+      const since = base.connectBorders === undefined ? finalState : baseline;
+      const entries = absorbAddedAnchors(since.histories, connected.histories, proposal.anchorTime, calendar);
+      const tidied = entries === connected.histories ? connected : { ...connected, histories: entries };
+      const kept = keepsFrom === undefined || keepsFrom === null || tidied === trial
+        ? tidied
+        : keptFrom(baseline, tidied, keepsFrom, calendar);
       const histories = settleVacatedAggregates(baseline.histories, kept.histories, calendar);
       return histories === kept.histories ? kept : { ...kept, histories };
     },
@@ -1045,7 +1050,12 @@ function carvePortsFor<Snapshot>(
         ? {}
         : {
             checkConstraints: (resultState: DomainRoot, joinedRingAt?: LongEdgeHints['joinedRingAt']) =>
-              longEdgeViolationsIntroduced(access.getRoot(), resultState, { ...carveLongEdgeHints(remapOf(proposal)), carved: proposal.featureId, joinedRingAt }),
+              longEdgeViolationsIntroduced(access.getRoot(), resultState, {
+                ...carveLongEdgeHints(remapOf(proposal)),
+                // 直轄領だけの国を切ると、形が変わるのは直轄領の記録。
+                carved: carveTarget(access.getRoot(), proposal.featureId, proposal.anchorTime, calendar).owner,
+                joinedRingAt,
+              }),
           }),
       checkBeforeCommit: (finalState) => {
         const before = access.getRoot();

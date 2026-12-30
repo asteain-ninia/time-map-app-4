@@ -9,6 +9,7 @@
 import { createAnchorSnapshot, type Anchor } from '../anchor';
 import { applyPastEdit, effectiveEnd, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { intersectIntervals, insideAny, splitSeriesAtTimes, type TimeInterval } from '../affiliation/series-intervals';
+import { aggregateRecordIntervals, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -72,29 +73,35 @@ export function rewriteFeatureColorsAtTime(
   if (writes.length === 0) return histories;
   // 同じ国へ2回書くと、1回目の色が2回目に「後の錨へ引き継ぐ色」になる。親と直轄領を両方書く場合にも
   // 前の書き込みの結果が後の書き込みに影響する。これらは順番どおりに処理する（通常の独立した色の計画は一括）。
-  const writeIds = new Set(writes.map((w) => w.featureId));
-  if (writeIds.size !== writes.length || (writes.length > 1 && includesDirectDomainPair(histories, writeIds))) {
-    let sequential = histories;
-    for (const write of writes) sequential = rewriteFeatureColorsAtTime(sequential, [write], anchorTime, calendar, intoLaterAnchors);
-    return sequential;
+  if (writes.length > 1) {
+    const ordered = orderedWrites(histories, writes);
+    if (ordered.size > 0) {
+      // 波及する直轄領が同じ、または同じ id を複数回書くものだけを分離する。関係のない州は一括のまま。
+      let sequential = rewriteFeatureColorsAtTime(histories, writes.filter((w) => !ordered.has(w.featureId)), anchorTime, calendar, intoLaterAnchors);
+      for (const write of writes) if (ordered.has(write.featureId)) {
+        sequential = rewriteFeatureColorsAtTime(sequential, [write], anchorTime, calendar, intoLaterAnchors);
+      }
+      return sequential;
+    }
   }
   const locate = createHistoryLocator(histories, anchorTime, calendar);
+  const present = colorPresence(histories, calendar);
   let next: FeatureHistory[] | null = null;
   // 国の色が変わる区間だけを控え、直轄領へ同じ色を渡す。末端だけの保存には追加の走査を行わない。
   const changedParents = new Map<FeatureId, ColorInfo>();
   for (const { featureId, color } of writes) {
     const index = locate(featureId);
     if (index === undefined) continue;
-    next ??= [...histories];
-    const history = next[index];
+    const history = (next ?? histories)[index];
     if (history === undefined) continue;
-    // 書き込む前の色（後の年の歴史の錨へも書く地物だけ引く）。
-    const from = intoLaterAnchors.has(featureId)
-      ? recordInSeriesAt(history.series, featureId, anchorTime, calendar)?.feature.color
-      : undefined;
-    const atTime = recolorSeriesAt(history, featureId, color, anchorTime, calendar);
-    const series = recolorLaterAnchors(atTime, featureId, from, color, anchorTime, calendar);
     const own = recordInSeriesAt(history.series, featureId, anchorTime, calendar)?.feature;
+    // 記録があっても存在しない国・直轄領には色の錨を作らない。同じ色の書き直しもまったく変更しない。
+    if (own === undefined || colorInfoEqual(own.color, color) || !present(own, anchorTime)) continue;
+    const from = intoLaterAnchors.has(featureId) ? own.color : undefined;
+    const atTime = recolorSeriesAt(history, featureId, color, anchorTime, calendar);
+    const series = recolorLaterAnchors(atTime, featureId, from, color, anchorTime, calendar, present);
+    if (series === history.series) continue;
+    next ??= [...histories];
     if (own?.kind === FEATURE_KIND.Aggregate || (series !== atTime && series.entries.some((entry) =>
       entry.anchor.snapshot.features.some((f) => f.id === featureId && f.kind === FEATURE_KIND.Aggregate)))) {
       changedParents.set(featureId, color);
@@ -108,32 +115,64 @@ export function rewriteFeatureColorsAtTime(
 
 /** 同時に書く地物の中に、いずれかの歴史の錨で直轄領と上位領域の関係があるか。 */
 const directParentsMemo = new WeakMap<FeatureHistory, ReadonlySet<FeatureId>>();
-function includesDirectDomainPair(histories: readonly FeatureHistory[], ids: ReadonlySet<FeatureId>): boolean {
-  return histories.some((h) => {
-    if (!ids.has(h.featureId)) return false;
-    let parents = directParentsMemo.get(h);
-    if (parents === undefined) {
-      const made = new Set<FeatureId>();
-      for (const entry of h.series.entries) for (const f of entry.anchor.snapshot.features) {
-        if (f.id === h.featureId && isDirectDomainLeaf(f) && f.parentId !== undefined) made.add(f.parentId);
-      }
-      parents = made;
-      directParentsMemo.set(h, parents);
-    }
-    for (const parent of parents) if (ids.has(parent)) return true;
-    return false;
-  });
+function directParentsOf(history: FeatureHistory): ReadonlySet<FeatureId> {
+  const known = directParentsMemo.get(history);
+  if (known !== undefined) return known;
+  const parents = new Set<FeatureId>();
+  for (const entry of history.series.entries) for (const f of entry.anchor.snapshot.features) {
+    if (f.id === history.featureId && isDirectDomainLeaf(f) && f.parentId !== undefined) parents.add(f.parentId);
+  }
+  directParentsMemo.set(history, parents);
+  return parents;
+}
+
+function orderedWrites(histories: readonly FeatureHistory[], writes: readonly FeatureColorWrite[]): ReadonlySet<FeatureId> {
+  const ids = new Set<FeatureId>();
+  const ordered = new Set<FeatureId>();
+  for (const { featureId } of writes) {
+    if (ids.has(featureId)) ordered.add(featureId);
+    ids.add(featureId);
+  }
+  for (const h of histories) {
+    // 直轄領自身が書き込みに入らなくても、同じ直轄領の別の時期の親を両方書く場合は波及先が重なる。
+    const participating = [...directParentsOf(h)].filter((id) => ids.has(id));
+    if (ids.has(h.featureId)) participating.push(h.featureId);
+    if (participating.length > 1) for (const id of participating) ordered.add(id);
+  }
+  return ordered;
+}
+
+/** ふつうの地物は記録の年に存在する。存在の索引が必要なのは集約地物と直轄領だけ。 */
+function colorPresence(histories: readonly FeatureHistory[], calendar: Calendar): (f: Feature, at: TimePoint) => boolean {
+  let index: ExistenceIndex | undefined;
+  return (f, at) => {
+    if (f.kind !== FEATURE_KIND.Aggregate && !isDirectDomainLeaf(f)) return true;
+    index ??= existenceIndexOf(histories, calendar);
+    return insideAny(at, existenceIntervals(index, f.id), calendar);
+  };
 }
 
 /**
  * 親の色の今回の書き換えが届く区間だけ、利用者の色の印を持たない直轄領を揃える（B303・B587）。
- * 改名や既存の別の年の色の修復はしない。直前の色を残す必要のある区間は、その境で歴史の錨を分ける。
+ * `syncDirectDomainLooks` は所属・期間・属性の変更後に名前も含めて揃える処理。ここは既に確定した記録への
+ * 自動配色なので、今回の書き込み範囲を基準にして既存の別の年の色や名前を巻き込まない。
+ * 同じ直轄領の記録で親が途切れる間は前の色を保つ。存在しない年への色のためだけの錨は増やさない。
  */
 function followParentRecolor(
   before: readonly FeatureHistory[], after: readonly FeatureHistory[], parents: ReadonlyMap<FeatureId, ColorInfo>,
   at: TimePoint, calendar: Calendar, intoLater: ReadonlySet<FeatureId>,
 ): readonly FeatureHistory[] {
   const changed = new Map<FeatureId, readonly TimeInterval[]>();
+  let index: ExistenceIndex | undefined;
+  const readIndex = (): ExistenceIndex => index ??= existenceIndexOf(after, calendar);
+  const recordedParent = new Map<FeatureId, readonly TimeInterval[]>();
+  const aggregateRecordsOf = (id: FeatureId): readonly TimeInterval[] => {
+    const known = recordedParent.get(id);
+    if (known !== undefined) return known;
+    const intervals = aggregateRecordIntervals(readIndex(), id);
+    recordedParent.set(id, intervals);
+    return intervals;
+  };
   for (const [id, spans] of colorWriteSpans(before, parents.keys(), at, calendar, intoLater)) {
     const color = parents.get(id)!;
     changed.set(id, spans.filter((span) =>
@@ -141,8 +180,18 @@ function followParentRecolor(
   }
   let any = false;
   const out = after.map((history) => {
+    if (![...directParentsOf(history)].some((id) => changed.has(id))) return history;
     const entries = history.series.entries;
     const changes: { interval: TimeInterval; color: ColorInfo }[] = [];
+    const append = (interval: TimeInterval, color: ColorInfo): void => {
+      const last = changes.at(-1);
+      if (last !== undefined && colorInfoEqual(last.color, color) &&
+          (last.interval.end === null || compare(last.interval.end, interval.start, calendar) >= 0)) {
+        const end = last.interval.end === null || interval.end === null ? null :
+          compare(last.interval.end, interval.end, calendar) >= 0 ? last.interval.end : interval.end;
+        last.interval = { start: last.interval.start, end };
+      } else changes.push({ interval, color });
+    };
     for (let i = 0; i < entries.length; i += 1) {
       const entry = entries[i]!;
       const own = entry.anchor.snapshot.features.find((f) => f.id === history.featureId);
@@ -151,9 +200,21 @@ function followParentRecolor(
       const color = parents.get(own.parentId);
       const intervals = changed.get(own.parentId);
       if (color === undefined || intervals === undefined || colorInfoEqual(own.color, color)) continue;
-      for (const interval of intersectIntervals(
-        [{ start: entry.start, end: effectiveEnd(entries, i, calendar) }], intervals, calendar,
-      )) changes.push({ interval, color });
+      const end = effectiveEnd(entries, i, calendar);
+      for (const interval of intersectIntervals([{ start: entry.start, end }], intervals, calendar)) {
+        // 書くのは直轄領が実際に存在する区間だけ。親の記録が無い年は同じ錨の前の色を保ち、直轄領自身が
+        // 存在しないときは戻る年まで前の色を引き継ぐ（不在の年に復元用の色錨を作らない）。
+        const visible = existenceIntervals(readIndex(), history.featureId);
+        const attached = intersectIntervals(visible, aggregateRecordsOf(own.parentId), calendar);
+        for (const part of intersectIntervals([interval], attached, calendar)) {
+          let until = part.end;
+          if (until !== null && !insideAny(until, attached, calendar)) {
+            until = attached.find((iv) => compare(iv.start, until!, calendar) > 0)?.start ?? null;
+          }
+          if (end !== null && (until === null || compare(until, end, calendar) > 0)) until = end;
+          append({ start: part.start, end: until }, color);
+        }
+      }
     }
     if (changes.length === 0) return history;
     const split = splitSeriesAtTimes(history.series, history.featureId,
@@ -189,11 +250,13 @@ function recolorLaterAnchors(
   to: ColorInfo,
   anchorTime: TimePoint,
   calendar: Calendar,
+  present: (f: Feature, at: TimePoint) => boolean,
 ): AnchorSeries {
-  if (from === undefined) return series;
+  if (from === undefined || colorInfoEqual(from, to)) return series;
   let changed = false;
   const entries = series.entries.map((entry) => {
-    if (laterRecordToRecolor(entry, featureId, from, anchorTime, calendar) === undefined) return entry;
+    const record = laterRecordToRecolor(entry, featureId, from, anchorTime, calendar);
+    if (record === undefined || !present(record, entry.start)) return entry;
     const { features, vertices } = entry.anchor.snapshot;
     changed = true;
     return withEntrySnapshot(
@@ -239,20 +302,21 @@ export function colorWriteSpans(
   intoLaterAnchors: ReadonlySet<FeatureId> = NO_FEATURES,
 ): ReadonlyMap<FeatureId, readonly ColorWriteSpan[]> {
   const locate = createHistoryLocator(histories, anchorTime, calendar);
+  const present = colorPresence(histories, calendar);
   const out = new Map<FeatureId, readonly ColorWriteSpan[]>();
   for (const featureId of featureIds) {
     const index = locate(featureId);
     const entries = index === undefined ? undefined : histories[index]?.series.entries;
     if (entries === undefined) continue;
     const at = recordInSeriesAt({ entries }, featureId, anchorTime, calendar);
-    if (at === undefined) continue;
+    if (at === undefined || !present(at.feature, anchorTime)) continue;
     const spans: ColorWriteSpan[] = [
       { entry: at.entry, feature: at.feature, interval: { start: anchorTime, end: effectiveEnd(entries, entries.indexOf(at.entry), calendar) } },
     ];
     if (intoLaterAnchors.has(featureId)) {
       entries.forEach((entry, i) => {
         const feature = laterRecordToRecolor(entry, featureId, at.feature.color, anchorTime, calendar);
-        if (feature === undefined) return;
+        if (feature === undefined || !present(feature, entry.start)) return;
         const end = effectiveEnd(entries, i, calendar);
         if (end !== null && compare(entry.start, end, calendar) >= 0) return;
         spans.push({ entry, feature, interval: { start: entry.start, end } });
