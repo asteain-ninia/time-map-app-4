@@ -1,20 +1,17 @@
-// 描画層の VTransform プロパティテスト（U17）向けの fast-check ジェネレーター。
-//
-// 正常なカメラ・表示領域・カーソル入力に加えて、極端な連続した経度、制限値の端のズーム、
-// つぶれた表示領域などの異常な入力も生成する。仕様で挙げられている境界条件（病的入力・極端
-// カメラ）で、往復変換・カーソル基準のズーム・周回の不変条件を検証するためである。
+// 座標の変換のプロパティテストで使う、fast-check の生成器。極端な経度・上限と下限のズーム・大きさ
+// 0 の表示領域なども作る。
 
 import fc from 'fast-check';
 
 import type { Camera, Viewport } from './camera';
 import type { ScreenPoint, WorldPoint } from './vtransform';
 
-/** 正で有限のズーム値（1 度あたりの CSS px）。世界全体から都市の拡大表示までを覆う範囲。 */
+/** ズーム（1 度あたりの CSS px）。世界全体から都市までの範囲。 */
 export function zoomArb(): fc.Arbitrary<number> {
   return fc.double({ min: 0.05, max: 5000, noNaN: true, noDefaultInfinity: true });
 }
 
-/** ±180° を超えて何周もし得る連続した経度（FR-07）。 */
+/** ±180° を超えて何周もし得る連続した経度。 */
 export function continuousLonArb(): fc.Arbitrary<number> {
   return fc.double({ min: -1e6, max: 1e6, noNaN: true, noDefaultInfinity: true });
 }

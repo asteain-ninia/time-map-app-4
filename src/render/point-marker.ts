@@ -21,7 +21,7 @@ const STAR: readonly ScreenPoint[] = Array.from({length:10}, (_,i) => {
   return {x:Math.cos(angle)*r,y:Math.sin(angle)*r};
 });
 
-/** Coordinates in units of the marker radius. Circle and double circle use circular outlines. */
+/** 点の印の頂点。印の半径を 1 とする。丸と二重丸は空で、円として描く。 */
 export function pointMarkerVertices(icon: PointIcon | undefined): readonly ScreenPoint[] | undefined {
   switch (icon) {
     case 'square': return SQUARE;
@@ -31,7 +31,7 @@ export function pointMarkerVertices(icon: PointIcon | undefined): readonly Scree
   }
 }
 
-/** Actual screen-space outer contour, also used at a larger radius for selection outlines. */
+/** 点の印の外側の輪郭を画面に描く。選んだ点の輪も、大きい半径でこれを使う。 */
 export function tracePointMarker(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, icon?: PointIcon): void {
   if (icon === 'square') { ctx.rect(x-radius,y-radius,2*radius,2*radius); return; }
   const vertices = pointMarkerVertices(icon);
@@ -41,7 +41,7 @@ export function tracePointMarker(ctx: CanvasRenderingContext2D, x: number, y: nu
   ctx.closePath();
 }
 
-/** Two concentric strokes, each contained in the outer marker radius; no image asset. */
+/** 二重丸。2 本とも、印の半径の内側に収める。 */
 export function drawDoublePointMarker(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, color: string): void {
   const stroke = Math.max(1,radius*.22);
   ctx.strokeStyle=color;
@@ -59,9 +59,9 @@ function segmentDistanceSq(x:number,y:number,ax:number,ay:number,bx:number,by:nu
   return (x-ax-t*dx)**2+(y-ay-t*dy)**2;
 }
 
-/** Keep the existing centre grab circle (§M-11); custom marker edges can extend it.
- * The outline allowance is at most 3px even when high zoom enlarges the centre circle.
- * The double circle is one target, including the transparent gap between its rings.
+/**
+ * 印をつかめる範囲。中心の円に、印の角の分を足す。足すのは最大 3px。二重丸は、輪の間の透けた
+ * 所もつかめる。
  */
 export function pointMarkerContains(icon: PointIcon | undefined, radius: number, grabRadius: number, x:number,y:number):boolean {
   const distanceSq = x * x + y * y;
@@ -85,7 +85,7 @@ function outlineAllowance(grabRadius: number): number {
   return Math.min(POINT_OUTLINE_ALLOWANCE_PX, Math.max(0, grabRadius - DEFAULT_POINT_RADIUS_PX));
 }
 
-/** Broad phase only; nonpoint exact hit tests still use their original radius. */
+/** 点をつかめる距離の上限。候補を絞るためだけに使う。 */
 export function maxPointGrabReachPx(grabRadius:number):number {
   const pad = outlineAllowance(grabRadius);
   const r=Math.max(0,MAX_POINT_RADIUS_PX+Math.min(0,grabRadius-DEFAULT_POINT_RADIUS_PX));

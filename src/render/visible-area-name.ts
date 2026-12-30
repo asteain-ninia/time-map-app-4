@@ -1,5 +1,5 @@
-// B907: 地物の名前が画面の端から出るときだけ、見えている土地に置き直す。
-// 名前の計算・キャッシュと、カメラによる一時的な位置を分ける。土地を書き換えず、重い集合演算も行わない。
+// 地物の名前が画面の端から出るときだけ、見えている土地に置き直す。名前の計算・キャッシュと、
+// カメラによる一時的な位置を分ける。土地を書き換えず、重い集合演算も行わない。
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../domain/geometry/types';
 import { operandArea, type WorldArea } from '../domain/world-ring/world-ring';
@@ -42,9 +42,9 @@ export function boundsOf(ring: GeoRing): WorldRect {
   return result;
 }
 
-/** 外周の外接矩形すら画面に掛からなければ、名前を置く土地も無い。
- * 面名が画面に届く余白を含めて地物を選ぶため、実際には土地が画面外の候補も来る。
- * この場合は名前を元の位置に描く経路だけ残し、土地の探索は行わない。
+/**
+ * 外周の範囲も画面に掛からなければ、名前を置く土地は無い。地物は、名前が届く分だけ広く選ぶので、
+ * 画面の外の土地も来る。そのときは探さず、元の位置に描く。
  */
 export function mayHaveVisibleNameLand(shape: GeoMultiPolygon, view: WorldRect): boolean {
   return shape.some(piece => {
@@ -56,11 +56,11 @@ export function mayHaveVisibleNameLand(shape: GeoMultiPolygon, view: WorldRect):
   });
 }
 
-/** カメラ付近の緯度帯に掛かる辺だけを、輪ごとに 1 組覚える。
- * 文字の大きさを変えて同じ画面で何度も探索しても、帯の外へ出ている大きな海岸線を走査し直さない。
- * すべての経度の辺を残す（緯線と輪の交点の偶奇判定に必要）。少し広めに取るので小さいパンでも使える。
- * 輪を変更すると参照が変わる。WeakMap は各辺の両端の参照をたかだか 1 組ずつ持つだけで、
- * 過去のカメラ位置の分は持たない。
+/**
+ * カメラの近くの緯度の帯に掛かる辺を、輪ごとに 1 組だけ覚える。字の大きさを変えて何度も
+ * 探しても、大きな海岸線を調べ直さない。帯は少し広く取るので、少し動かしても使える。
+ *
+ * 緯線との交点を数えて内外を決めるので、経度では絞らない。
  */
 interface EdgeBand {
   readonly south: number;
@@ -86,9 +86,7 @@ function bandEdges(ring: GeoRing, bottom: number, top: number): readonly WorldPo
   return ends;
 }
 
-/** 一周の輪の展開も、同じ画面で字の大きさを試すたびに作り直さない。経度は既に正規化済み。
- * 1 つの世界面に 1 組だけ。形の参照と展開の範囲の両方で有効性を確かめる。
- */
+/** 一周する輪を広げた形も、面ごとに 1 組だけ覚える。形の参照と、広げた範囲が同じなら使える。 */
 const expandedWorlds = new WeakMap<WorldArea, { readonly west: number; readonly east: number; readonly shape: GeoMultiPolygon }>();
 export function ringsForView(world: WorldArea, west: number, east: number): GeoMultiPolygon {
   const known = expandedWorlds.get(world);
@@ -102,8 +100,9 @@ export function ringsForView(world: WorldArea, west: number, east: number): GeoM
   return shape;
 }
 
-/** 1 本の緯線での輪の内側、および字の高さの帯に掛かる辺の経度範囲を求める。
- * 辺が名前の長方形を横切る範囲を先に除くので、四隅だけの検査では見落とす凹みや穴も除かれる。
+/**
+ * 1 本の緯線の上で輪の内側になる経度の範囲と、字の高さの帯に掛かる辺の経度の範囲を求める。
+ * 辺が名前の長方形を横切る所を除くので、四隅だけを調べると見落とす凹みや穴も避けられる。
  */
 function scanRing(
   ring: GeoRing, y: number, box: NameBox, forbidden: Interval[], south: number, north: number,
@@ -175,12 +174,11 @@ function closestLon(
 }
 
 /**
- * 画面内で名前の長方形を収める。まず元の位置から画面の端へ押し込んだ点を試す。この点が使える広い土地では
- * パンに対して連続に動く。穴や凹みがあるときだけ、見える土地の範囲の緯線を追加で調べる。
- * 探索する緯線は有限なので、細い入り江などで置ける点を全部列挙するものではない。土地の外へは置かない。
+ * 画面の中で、名前の長方形が土地に収まる所を探す。まず、元の位置から画面の端へ寄せた所を試す。
+ * 広い土地では、地図を動かしても滑らかに動く。収まらなければ、見えている緯線をいくつか調べる。
+ * 細い入り江などは見つけられないことがある。土地の外へは置かない。
  *
- * 通常の片は座標をコピーせず、画面のほうを周の数だけずらす。一周する片は既存の展開を使い、
- * ふさぐ経線を画面の外に置く。穴も同じ周へ展開する（集合の差は取らない）。
+ * ふつうの片は、画面のほうを周の数だけずらして比べる。一周する片は、広げた形を使う。
  */
 export function visibleNameSeat(
   preferred: WorldPoint,
@@ -205,8 +203,8 @@ export function visibleNameSeat(
   const shift = viewTurn * LONGITUDE_PERIOD;
   const screen = { ...view, minLon: view.minLon - shift, maxLon: view.maxLon - shift };
   const original = { lon: preferred.lon + turn * LONGITUDE_PERIOD - shift, lat: preferred.lat };
-  // 基準点が画面を出たばかりなら、その端にとどめる。さらに離れていくと少しずつ画面の中央へ寄せる。
-  // とくに経度が基準点の真裏を通るときも、最も近い周が変わるだけで画面の反対側へ飛ばない。
+  // 基準の点が画面を出たばかりなら、その端に置く。離れるほど、画面の中央へ寄せる。経度が基準の点の
+  // 真裏を通っても、画面の反対側へ飛ばない。
   const towardMiddle = (x: number, lo: number, hi: number): number => {
     if (lo >= hi) return (lo + hi) / 2;
     const edge = clamp(x, lo, hi);
@@ -278,7 +276,7 @@ export interface GlyphSeat {
   readonly box: NameBox;
 }
 
-/** 直前の配置が、今の倍率でも画面内の同じ土地に収まるか。探索せず、その場所の各字箱だけを調べる。 */
+/** 直前の置き方が、今の倍率でも画面の中の同じ土地に収まるか。字ごとの箱だけを調べ、探し直さない。 */
 export function glyphSeatFitsAt(
   at: WorldPoint, extent: NameBox, glyphs: readonly GlyphSeat[], view: WorldRect,
   zoom: number, shape: GeoMultiPolygon, world?: WorldArea,

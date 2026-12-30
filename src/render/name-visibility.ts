@@ -1,5 +1,5 @@
-// B907: 一定の大きさの名前は、字の半分が見えていれば動かさない。
-// 字の実際の塗りを画素で読む代わりに、行幅と字の高さの箱の面積を使う。縁取りと字間は数えない。
+// 一定の大きさの名前は、字の半分が見えていれば動かさない。字の実際の塗りを画素で読む代わりに、
+// 行幅と字の高さの箱の面積を使う。縁取りと字間は数えない。
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 import type { MeasuredLabel } from './label-extent';
 import type { WorldRect } from './visible-extent';

@@ -1,24 +1,5 @@
-// U42 のドメインから描画への計測用アダプタ（受け入れ基準 2、統合の接続点）。
-//
-// このモジュールが性能計測を実データに基づくものにする接続点である。
-// ハーネスの入口（`runPerfHarness`）は描画フレームのコストを測る。
-// しかし実際に実行すべき NFR 5.2 規模は「5,000 オブジェクト × 平均 10 錨」である。
-// 歴史の錨はドメイン側（`generateSyntheticProject` が作る `DomainProject`）にしか存在しない。
-// U19 の描画ベンチマークは `EvaluatedFeature[]` を描くが、この型は歴史の錨を持たない。
-// 未接続のままだとハーネスは歴史の錨を持たない描画データを測ることになり、NFR 規模の歴史の錨の
-// 次元が使われない。記録される `scale` もデータではなく定数になってしまう。
-//
-// このモジュールは、その差を埋める唯一の型付きアダプタである。
-// 歴史の錨を持つ `DomainProject` を受け取り、各地物の歴史の錨の列を指定した歴上点で実際のドメイン
-// 解決経路（`existingSliceAt`）に通す。これはアプリが描画時に使うのと同じ年の断面であり、
-// すべての歴史の錨の列を実際にたどって有効な完全状態のスナップショットを選択する（§5.8）。
-// その解決済みスナップショットを描画用の `EvaluatedFeature` に平坦化して変換し、
-// さらに実際に計測した規模（解決済み地物数と実際の歴史の錨の平均数）を返す。
-// ハーネスはこの実測した規模をレコードに記録し、定数は使わない（受け入れ基準 2: 規模が実測と
-// 一致する機械可読レコード）。
-//
-// 層と依存方向（技術方針 2.13）: `render` 層に置き、内側の `domain` 層だけに依存する。
-// 純粋性: 新しい配列を生成し、入力を変更しない。
+// 計測のために、歴史の錨のあるプロジェクトを、ある年の描画の入力に直す。アプリと同じ
+// `existingSliceAt` で年の状態を求めるので、錨をたどる処理も実際に通る。
 
 import type { Feature } from '../../domain/feature';
 import { existingSliceAt } from '../../domain/hierarchy/existence';
@@ -55,11 +36,8 @@ export interface ProjectFeatureScene {
 }
 
 /**
- * 解決済みのドメインの `Feature` 1 件（およびそのスナップショットの頂点ストア）を、
- * 描画用の `EvaluatedFeature` に変換する。集約地物は独自の形状を持たず、その領域は U08 が算出する和
- * 集合から導かれるため、ここでは出力しない。描画できるのは集約地物がまとめる末端地物だけである
- * （受け入れ基準: 省略は描画指示に現れない）。頂点を解決できない地物は読み飛ばし、null を返す。
- * 純粋関数である。
+ * 地物 1 件を描画の入力に直す。集約地物は自分の形を持たないので null（末端地物だけを描く）。
+ * 頂点が見つからない地物も null。
  */
 function toEvaluatedFeature(
   feature: Feature,
@@ -97,8 +75,7 @@ function toEvaluatedFeature(
       return line;
     }
     case 'leaf': {
-      // 各領土リングとそれに属する穴リングを 1 つのポリゴン片にする。
-      // これにより穴の中の飛び地は独立した片になる（教訓 5.1 全片保持）。
+      // 領土の輪と、その穴を 1 つの片にする。
       const territories = feature.shape.rings.filter((r) => r.kind === 'territory');
       const holes = feature.shape.rings.filter((r) => r.kind === 'hole');
       const polygons: { lon: number; lat: number }[][][] = [];
@@ -142,16 +119,8 @@ function toEvaluatedFeature(
 }
 
 /**
- * 合成の {@link DomainProject} を指定した歴上点で評価し、ハーネスが計測する描画シーンに変換する。
- * すべての地物の履歴について、歴史の錨の列を `time` で実際のドメイン経路（`existingSliceAt`、
- * アプリが描画する同じ年の断面）を通して解決する。これにより歴史の錨の列が実際にたどられ、
- * NFR 5.2 の歴史の錨の次元が迂回されずに使われる。その後、有効な歴史の錨の完全状態
- * スナップショットを描画用地物に平坦化して変換する。
- *
- * 返り値の `scale` はデータから計算する。`objectCount` は解決済みの描画可能な地物数であり、
- * `meanAnchorsPerFeature` はプロジェクト全体の歴史の錨の総数を履歴数で割った実際の平均値である。
- * ハーネスは定数ではなくこの値をレコードに記録する（受け入れ基準 2）。
- * 純粋関数であり、時計を参照せず入力を変更しない。
+ * プロジェクトを `time` の年の状態にし、描画の入力に直す。`scale` は、描ける地物の数と、歴史
+ * 1 つあたりの錨の数の平均を、データから数えたもの。
  */
 export function evaluateProjectForMeasurement(
   project: DomainProject,
@@ -179,12 +148,7 @@ export function evaluateProjectForMeasurement(
   };
 }
 
-/**
- * 合成ハーネスの既定の評価時刻は 0 年である。生成されたすべての地物の最初の歴史の錨
- * （`timePointYear(0)`）が有効になるため、プロジェクト全体が存在状態として解決され、
- * NFR の全規模が実体化される。ハーネスとテストで計測時刻を一致させるために公開し、
- * ここだけで定義する。
- */
+/** 計測する年（0 年）。作った地物は全部 0 年に最初の錨があるので、全部が描かれる。 */
 export function defaultMeasurementTime(): TimePoint {
   return timePointYear(0);
 }
