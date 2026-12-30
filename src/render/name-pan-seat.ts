@@ -1,4 +1,4 @@
-// 一定の大きさの名前を見える土地へ動かしたときの、直前の位置。同じ所に置けるあいだは動かさない。
+// 一定の大きさの名前を見える土地や線へ動かしたときの、直前の位置。同じ所に置けるあいだは動かさない。
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import type { WorldArea } from '../domain/world-ring/world-ring';
 import type { WorldPoint } from './vtransform';
@@ -7,7 +7,8 @@ import type { WorldPoint } from './vtransform';
 export interface NameRelocationMemory {
   readonly at: WorldPoint;
   readonly name: string;
-  readonly shape: GeoMultiPolygon;
+  /** 面の形か、線の頂点の列。 */
+  readonly shape: GeoMultiPolygon | readonly WorldPoint[];
   readonly world?: WorldArea;
 }
 export class NameRelocationSession {
@@ -18,7 +19,7 @@ export class NameRelocationSession {
   endFrame(): void { this.previous = this.next; }
   clear(): void { this.previous.clear(); this.next.clear(); }
 
-  last(id: string, name: string, shape: GeoMultiPolygon, world?: WorldArea): NameRelocationMemory | undefined {
+  last(id: string, name: string, shape: NameRelocationMemory['shape'], world?: WorldArea): NameRelocationMemory | undefined {
     const memory = this.previous.get(id);
     return memory?.name === name && memory.shape === shape && memory.world === world ? memory : undefined;
   }

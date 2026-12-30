@@ -49,14 +49,16 @@ function sumOverScreen(
   return total;
 }
 
-/** 線分 `a`〜`b` のうち、`rect` に入っている部分の割合（0〜1）。 */
-function shareInside(a: WorldPoint, b: WorldPoint, rect: WorldRect): number {
+/** 線分 `a`〜`b` のうち、`rect` に入っている部分の両端（`a` を 0、`b` を 1 とする割合）。 */
+export function spanInside(
+  a: WorldPoint, b: WorldPoint, rect: WorldRect,
+): { readonly from: number; readonly to: number } | undefined {
   let from = 0;
   let to = 1;
   const dLon = b.lon - a.lon;
   const dLat = b.lat - a.lat;
   if (dLon === 0) {
-    if (a.lon < rect.minLon || a.lon > rect.maxLon) return 0;
+    if (a.lon < rect.minLon || a.lon > rect.maxLon) return undefined;
   } else {
     const west = (rect.minLon - a.lon) / dLon;
     const east = (rect.maxLon - a.lon) / dLon;
@@ -64,14 +66,14 @@ function shareInside(a: WorldPoint, b: WorldPoint, rect: WorldRect): number {
     to = Math.min(to, Math.max(west, east));
   }
   if (dLat === 0) {
-    if (a.lat < rect.minLat || a.lat > rect.maxLat) return 0;
+    if (a.lat < rect.minLat || a.lat > rect.maxLat) return undefined;
   } else {
     const south = (rect.minLat - a.lat) / dLat;
     const north = (rect.maxLat - a.lat) / dLat;
     from = Math.max(from, Math.min(south, north));
     to = Math.min(to, Math.max(south, north));
   }
-  return Math.max(0, to - from);
+  return from <= to ? { from, to } : undefined;
 }
 
 /** 折れ線のうち、画面に入っている部分の長さ（CSS px）。`bounds` は `points` の外接矩形。 */
@@ -87,8 +89,8 @@ export function visibleLengthPx(
     for (let i = 1; i < points.length; i += 1) {
       const a = points[i - 1]!;
       const b = points[i]!;
-      const share = shareInside(a, b, screen);
-      if (share > 0) total += share * Math.hypot(b.lon - a.lon, b.lat - a.lat);
+      const span = spanInside(a, b, screen);
+      if (span !== undefined) total += (span.to - span.from) * Math.hypot(b.lon - a.lon, b.lat - a.lat);
     }
     return total;
   });
