@@ -533,6 +533,18 @@ describe('直轄領と下位領域の境の途中に、前からある角が乗�
     expect(areaAt(saved, C, 1700)).toBeCloseTo(16, 10);
   });
 
+  it('隣の角が入って辺が折れ、国の角がちょうど辺に乗ったら、国の角も入れる', () => {
+    const root = project([
+      history('P', 1600, face('P', box(0, 10, 0, 10), 1600)),
+      history('N', 1600, face('N', [[12, 2], [13, 5], [11, 4]], 1600)),
+    ]);
+    const saved = manifestToProject(serialize(add(root, face('C', [[8, -2], [14, -4], [14, 3.9999999]], 1700, P), 1700)));
+    expect(cited(saved, C, 1700)).toEqual(expect.arrayContaining(['n0@12,2', 'p1@10,0']));
+    expect(areaAt(saved, C, 1700)).toBeCloseTo(23.9999999, 10);
+    expect(seams(saved)).toEqual([]);
+    expect(loadIssues(saved)).toEqual([]);
+  });
+
   it.each([0, 1, 2])('隣がより古い年に一周する輪を持っていても、国の角はどの年にも入る（輪の始まり %i）', (turn) => {
     const cap = [['w0', 60, 0], ['w1', 180, 0], ['w2', -60, 0]] as const;
     const ringed = faceWithIds('N', [...cap.slice(turn), ...cap.slice(0, turn)], 900);

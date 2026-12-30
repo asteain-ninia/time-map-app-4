@@ -291,8 +291,18 @@ export function followHoldersByYear(
           exactContact: faces.some((f) => f.directDomain),
         });
       }
-      const together = entering.length < 2 ? undefined : insertTogether(next, faceId, entering, (f) => f.id === faceId);
-      return together?.snap ?? entering.reduce((s, v) => insertInto(s, faceId, v), next);
+      const enter = (from: AnchorSnapshot, list: readonly MidEdgeVertex[]): AnchorSnapshot =>
+        (list.length < 2 ? undefined : insertTogether(from, faceId, list, (f) => f.id === faceId))?.snap ??
+        list.reduce((s, v) => insertInto(s, faceId, v), from);
+      let done = enter(next, entering);
+      // ほかの頂点が入ると、辺が目盛りの分だけ折れて、直轄領の角がちょうど乗ることがある。入る物が無くなるまで調べ直す。
+      for (let before = next; done !== before;) {
+        const inside = referencedVertexIds(faceIn(done, faceId)!);
+        const rest = entering.filter((v) => v.exactContact === true && !inside.includes(v.body.id));
+        before = done;
+        done = enter(done, rest);
+      }
+      return done;
     };
     const tryWrite = (ids: ReadonlySet<VertexId>): readonly FeatureHistory[] | undefined => {
       const next = write(ids);
