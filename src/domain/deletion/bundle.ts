@@ -18,13 +18,14 @@
 
 import { createAnchorSnapshot } from '../anchor';
 import { createSeriesResolver, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
-import { cutDormantDirectDomainRecords } from '../affiliation/direct-domain-records';
+import { cutDormantDirectDomainRecords, cutOwnedSeries } from '../affiliation/direct-domain-records';
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
 import { scrubFeatureReferences, scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { pruneVertexStore, referencedVertexIds, type Feature } from '../feature';
 import type { DomainId, FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import {
+  endedWithParentDiff,
   existenceIndexOf,
   existingSlice,
   firstOwnerHistories,
@@ -201,6 +202,23 @@ function withoutTarget(histories: readonly FeatureHistory[], targetId: FeatureId
 }
 
 /**
+ * 削除の前 `before` では上位領域と一緒に終わったままで、削除の後 `after` では存在することになる年の記録を切る（B730）。
+ * 終わりを外す道がもう無いので、残すと、終わったはずの下位領域が、その年に描いた面の上に現れる。
+ */
+function withoutEndedRecords(
+  before: readonly FeatureHistory[], after: readonly FeatureHistory[], calendar: Calendar,
+): readonly FeatureHistory[] {
+  const cuts = new Map(endedWithParentDiff(before, after, calendar).map(({ featureId, returned }) => [featureId, returned]));
+  if (cuts.size === 0) return after;
+  return after.flatMap((h) => {
+    const spans = cuts.get(h.featureId);
+    if (spans === undefined || spans.length === 0) return [h];
+    const series = cutOwnedSeries(h.series, h.featureId, spans, calendar);
+    return series === undefined ? [] : [{ ...h, series }];
+  });
+}
+
+/**
  * `targetId` を全部の年から消した後の系列を組む（純粋）。対象がどこにも居なければ `null`
  * （取り消しの段を積まない ―― 教訓 5.24）。
  *
@@ -209,6 +227,7 @@ function withoutTarget(histories: readonly FeatureHistory[], targetId: FeatureId
  * 2. 対象の記録を落とし、対象への参照を全部の年の記録から外す（{@link withoutTarget}）。下位領域・その下の記録は
  *    それぞれ自分の歴史の錨にある（記録の置き場は 1 通り。B58）ので、対象の歴史を落としても一緒には消えず、対象の
  *    下位領域だった年は最上位になる。
+ *    対象と一緒に終わったままだった年の下位領域の記録は、直轄領と同じように切る（{@link withoutEndedRecords}）。
  * 3. 対象の上位領域（その上も）のうち、削除でどの年にも存在しなくなったものを、記録ごと落とす
  *    （`dropVacatedAggregates`）。一部の年だけ下位領域を全て失う上位領域の記録は、切らずに残す。その年に存在しない
  *    ことは読む側が決めるので、後で下位領域が戻れば、上位領域もその上も記録のまま戻る。
@@ -223,13 +242,14 @@ export function deleteFeatureFromHistories(
   const live = cutDormantDirectDomainRecords(histories, histories, targetId, calendar);
   const swept = withoutTarget(live, targetId);
   if (swept === null) return null;
+  const remaining = withoutEndedRecords(live, swept.histories, calendar);
   // 削除で存在しなくなりうるのは、対象を下位領域に数えていた上位領域と、その上だけ。
   const vacated =
     swept.parentIds.size === 0
-      ? swept.histories
+      ? remaining
       : dropVacatedAggregates(
           live,
-          swept.histories,
+          remaining,
           withAncestors(existenceIndexOf(live, calendar), swept.parentIds),
           calendar,
           { releaseDirectDomains: true },

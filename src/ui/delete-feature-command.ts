@@ -1,8 +1,5 @@
 // 全部の年の削除（U31）を、根を丸ごと入れ替える 1 つの取り消し単位にする。
 
-import { leafPeriodMint } from '../domain/affiliation/aggregate-leaf-period';
-import { separateReturnedCorners } from '../domain/affiliation/returned-corners';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
 import { pruneSelectionRenames } from '../domain/selection/selection-renames';
 import { createStateSwapCommand, defineCommandKind, type Command } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
@@ -36,10 +33,7 @@ export function createDeleteFeatureCommandForRoot(
 ): DeleteFeatureCommand | null {
   const planned = deleteFeatureFromHistories(root.histories, targetId, calendar);
   if (planned === null) return null;
-  // 対象と一緒に終わったままだった下位領域は、対象が無くなると最上位で存在する。隣と食い違う頂点は分ける（B730）。
-  const histories = separateReturnedCorners(
-    root.histories, planned.histories, calendar, () => leafPeriodMint(planned.histories, collectRawIds(root)),
-  );
+  const histories = planned.histories;
 
   // SPREAD to preserve ALL of root's fields, including the optional ones
   // (snapMarks, origins …), which a field-by-field literal would silently drop.

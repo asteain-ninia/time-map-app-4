@@ -157,9 +157,9 @@ describe('下位領域ごと終わる印の読み方（B730 の裁定）', () =>
     expect(slices.map((s) => s.features.map((f) => String(f.id)).sort().join(' '))).toEqual(['D N P', 'D N P X', 'X']);
   });
 
-  it('国の記録を全部削除すると印も無くなり、州は最上位で残る', () => {
+  it('国の記録を全部削除すると印も無くなる。州は最上位で残り、終わったままだった年には現れない', () => {
     const after = deleteFeatureFromHistories(nation(true), fid('N'), calendar)!.histories;
-    expect(at(after, 1500)).toBe('D P');
+    expect([1499, 1500].map((t) => at(after, t))).toEqual(['D P', '']);
     expect(JSON.stringify(after)).not.toContain('withChildren');
   });
 

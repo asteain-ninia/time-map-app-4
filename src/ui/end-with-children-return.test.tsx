@@ -113,12 +113,11 @@ describe('隣が共有頂点を動かした後に州が戻る', () => {
     }
   });
 
-  it('国をすべての年から削除して州が最上位で戻るときも、同じように分ける', () => {
-    const root = move(world(), 'X', 1600, [['c', 13, 10]])!;
+  it('国をすべての年から削除しても、終わったままの年に州は現れない', () => {
+    const root = move(world(), 'X', 1600, [['c', 8, 8]])!;
     const after = createDeleteFeatureCommandForRoot(root, F('N'))!.execute(root).state;
-    expect(existing(after, 1600)).toEqual(['P', 'Q', 'X', 'Z']);
+    expect([1400, 1500, 1600].map((year) => existing(after, year))).toEqual([['P', 'Q', 'X', 'Z'], ['X', 'Z'], ['X', 'Z']]);
     expect(issues(after)).toEqual([]);
-    expect(outline(after, 'P', 1600)).toBe(outline(root, 'P', 1400));
     expect(entriesOf(after, 'X')).toEqual(entriesOf(root, 'X'));
   });
 

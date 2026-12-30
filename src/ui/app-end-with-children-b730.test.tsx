@@ -202,7 +202,7 @@ describe('［存続期間を編集］', () => {
 
     await app.click('anchor-interval-end-anchor-N-0-clear');
     await app.click('save-button');
-    if (app.has('anchor-unend-impact')) await app.click('anchor-unend-impact-confirm');
+    await app.click('anchor-unend-impact-confirm');
     expect(root(app).histories).toEqual(before.histories);
   });
 

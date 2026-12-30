@@ -294,6 +294,8 @@ export const RAW_PARENT_ID_READ_FILES = {
  */
 export const UNFOLDED_COORDINATE_COMPARES = ['quantizedEqual', 'coordinatesEqual'];
 export const UNFOLDED_COORDINATE_COMPARE_FILES = {
+  'src/domain/affiliation/returned-corners.ts':
+    '再び存在する地物と隣で、同じ年に同じ id の体の記録が割れるかを問う。整合性の検査（`consistency.ts`）と同じ比べ（B730）',
   'src/domain/editing/drag-session.ts':
     'ポインタを押した位置と今の位置（どちらも画面から取った連続の座標）。記録の体どうしの比べではない',
   'src/domain/editing/shape-neutral-vertex.ts':
