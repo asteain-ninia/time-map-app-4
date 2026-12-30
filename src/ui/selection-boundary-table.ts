@@ -1,4 +1,4 @@
-// B465: 一つの錨境の証明。実在する引用と明示された有向対応だけを扱う純粋関数。
+// 一つの錨境の証明。実在する引用と明示された有向対応だけを扱う純粋関数。
 import type { VertexId } from '../domain/ids';
 
 export type Links = Map<VertexId, Set<VertexId>>;
@@ -23,8 +23,10 @@ export interface BoundaryTable {
   readonly uncertain: ReadonlySet<VertexId>;
 }
 
-/** 明示された付け替えだけを辺にする。同じ組の両端に、実際の角が各1つあるときだけ選ぶ。
- * 順方向にも読めることが必要。途中に別の角がある・分岐・合流・輪になる場合は推測しない。 */
+/**
+ * 記録された付け替えだけを使う。同じ組の両端に、実際の角が 1 つずつあるときだけ対応させる。
+ * 途中に別の角がある・分かれる・合流する・輪になる場合は推測しない。
+ */
 export function buildBoundaryTable(before: ReadonlySet<VertexId>, after: ReadonlySet<VertexId>, directed: Links): BoundaryTable {
   const connected: Links = new Map();
   for (const [from, targets] of directed)
@@ -44,8 +46,8 @@ export function buildBoundaryTable(before: ReadonlySet<VertexId>, after: Readonl
     const markUncertain=()=>{for(const id of [...old,...next])uncertain.add(id);};
     if (old.length !== 1 || next.length !== 1) {markUncertain();continue;}
     const from = old[0]!, to = next[0]!;
-    // 1 対 1 の直列だけ。過去の書き置きと別の吸着が混在して分岐する組は、
-    // 実際の操作順を断定できないので両端の既存規則へ戻す。
+    // 1 対 1 に続くものだけ。過去の記録と別の吸着が混ざって分かれる組は、
+    // 操作の順を決められないので、両端の規則へ戻す。
     const incoming = new Map<VertexId,number>();
     for (const id of group) for (const target of directed.get(id) ?? [])
       incoming.set(target,(incoming.get(target) ?? 0)+1);

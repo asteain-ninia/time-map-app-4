@@ -11,23 +11,15 @@ export function useFileOperationLatch(
   onLoadActivity: ((active: boolean) => void) | undefined,
   discardPendingAssets: () => void,
 ) {
-  // 破壊的置換フローを相互排他するためのフラグ（5th bughunt #1/#2/#3 — 並行実行によるデータ損失・UX
-  // 不具合の修正）。「開く」「新規」「D&D」「終了ガード」は、未保存警告（FR-107）や修復（FR-106）
-  // モーダルを await する間、単一の pendingUnsaved / pendingRepair スロットとストアへの反映を
-  // 占有する。直列化しないと、最初のフローがモーダルで中断中に 2 つ目のフローが実行され、次の 3 つの
-  // 不具合が起きる。#1 [HIGH/data-loss] load A の修復ダイアログ表示中に load B（問題なし）がストアへ
-  // 反映された後、A の修復完了処理がクロージャに保持していた古いプロジェクトで B を上書きし、読み
-  // 込んだばかりの B が無言で失われる。#2 [data-loss] 2 つ目の load の promptUnsaved が単一の
-  // pendingUnsaved スロットを上書きし、1 つ目の resolver が解決できなくなる（await が永久に終わらず
-  // フローがリークする）。#3 [ux] 開く／新規の promptUnsaved 中断中に自動保存の定期処理が走り、
-  // レンダラー内警告と同時にネイティブの Save-As ダイアログが開く。これらの破壊的置換フローを 1 つの
-  // フラグで相互排他して防ぐ（教訓 5.6 同一フロー）。フラグが立っている間の破壊的処理はスキップし
-  // （no-op。後続の再実行で再試行可能）、自動保存の定期処理はフラグを立てないが実行を見送る（FileOpsController の自動保存の
-  // 購読を参照）。保存同士（保存 A→保存 B）は、このフラグではなく bridge の saveChain がキューで
-  // 直列化する（編集内容の消失防止の担当）ため、ここでは制限しない（制限すると保存 B が破棄され、
-  // 交互実行の挙動が壊れる。教訓 5.24 責務の単一化）。このフラグは ref（React state を経由しない）
-  // のため、再描画なしで非同期処理を制御できる。finally で必ず解放するため、例外発生や中断でも
-  // ファイル操作全体が動かなくなることはない（教訓 5.2）。
+  // 開く・新規・ドラッグ＆ドロップ・終了の確認を、同時に 1 つだけにする印。これらは確認や修復の
+  // 画面で答えを待つので、重なると次のことが起きる。
+  //
+  // - 修復の画面を出している間に別のファイルが開き、後から前のファイルで上書きされる。
+  // - 2 つ目の確認が 1 つ目を置き換え、1 つ目の答えが永久に返らない。
+  //
+  // 印が付いている間に来た操作は、捨てる。自動保存は印を付けないが、付いている間は休む。
+  // 保存どうしの順番は `bridge.ts` が守るので、ここでは止めない。止めると、2 つ目の保存が
+  // 捨てられる。印は必ず `finally` で外す。
   const opInFlightRef = useRef(false);
   const onLoadActivityRef = useRef(onLoadActivity);
   onLoadActivityRef.current = onLoadActivity;
@@ -50,11 +42,8 @@ export function useFileOperationLatch(
           store.getState().setDocumentLoadActive(false);
           onLoadActivityRef.current?.(false);
         }
-        // UC1: the TOTAL discard point for a staged asset capture. Every load entry
-        // (開く / D&D) runs through here, so whatever path the flow took — reflected
-        // (already promoted), 修復中止, 二度目も Unresolved, reject, cancel, or a throw —
-        // no un-committed bytes survive the operation (教訓 5.2 全経路で破棄). A flow that
-        // promoted has already cleared the stage, so this is then a no-op.
+        // 確定しなかった読み込みの画像などを、必ずここで捨てる。確定していれば、
+        // もう空になっている。
         discardPendingAssets();
       }
     },

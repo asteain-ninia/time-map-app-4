@@ -1,23 +1,8 @@
-// fr96 — the right-click menu ITEM → flow LAUNCH routing (the thin, testable seam
-// between the PURE U36 dispatch and the App's live effects; vertex-delete.ts /
-// live-unshare.ts の同型 sibling, 教訓 5.34).
+// 右クリックメニューで選んだ項目を、対応する既存の処理へ渡す。
 //
-// WHY THIS FILE (Codex F1b): the routing used to live inline in App.tsx's
-// onSelectMenuItem, so its ONE stateful guard — the EditProperties live-existence
-// check — was untestable without a full App harness. Extracted here, the routing is
-// pure over injected ports and Vitest pins every branch, especially the STALE
-// EditProperties no-op:
-//
-//   dispatchMenuItem validates only the FROZEN model (frozen at menu-open by design —
-//   dispatch.ts's drift guard blocks items absent/disabled IN THE MODEL). But the
-//   TARGET can cease to exist while the menu is open (the menu suspends the global
-//   shortcuts — F1a — yet defense must not depend on that alone, 深層防御). Every
-//   other flow re-reads the live root downstream (EditDelete funnel / vertex-delete
-//   plan / unshare plan all no-op on a stale target), but EditProperties and the tool
-//   arms would have promoted a nonexistent id into the selection (setActiveFeature is
-//   unvalidated). So THIS seam re-checks existence against the LIVE root at the LIVE
-//   time before opening properties / arming a tool: absent ⇒ no-op
-//   (the menu closes itself; nothing dangles — 教訓 5.5 / 5.6).
+// `dispatchMenuItem` は、開いたときの項目の可否しか調べない。開いている間に対象が
+// 存在しなくなることがあるので、右サイドバーを開く項目とツールを選ぶ項目は、いまの根と年で存在を
+// 確かめてから選択する。ほかの項目は、渡した先で確かめる。
 
 import { assertNever } from '../domain/assert-never';
 import {
@@ -35,113 +20,77 @@ import { featureExistsAt } from './live-lookup';
 import { TOOL_ID } from './shell/tools';
 import type { ToolId } from './state/session';
 
-/** The host effects a chosen menu item can launch (the SAME flows the UI buttons run). */
+/** メニューの項目から呼ぶ処理。画面のほかのボタンと同じもの。 */
 export interface MenuLaunchPorts {
   readonly getRoot: () => DomainProject;
   readonly getTime: () => TimePoint;
   /**
-   * 地物をすべての年から削除する（影響ダイアログから）。**メニューを開いた対象の地物**の id を渡す。ツールに
-   * 描きかけがあるあいだの右クリックは選択を動かさないため、現在の選択を消すと、右クリックしていない地物が
-   * 削除対象になる。
+   * 地物をすべての年から削除する（影響の確認を通す）。メニューを開いた対象の ID を渡す。
+   * 描きかけがある間の右クリックは選択を変えないので、いまの選択を消すと別の地物が対象になる。
    */
   readonly deleteFeature: (featureId: FeatureId) => void;
-  /** The runEditDelete vertex branch, fed the intent's own payload (FR-88). */
   readonly deleteVertices: (
     ownerFeatureId: FeatureId,
     vertexIds: ReadonlySet<VertexId>,
   ) => void;
-  /** Promote the target + focus the プロパティ tab (called ONLY for a live target). */
+  /** 対象を選択し、プロパティのタブへ移る。対象が存在するときだけ呼ぶ。 */
   readonly openProperties: (featureId: FeatureId) => void;
   /**
-   * FR-57「この年に歴史の錨を作成」（設計書 §D.3, 増分 2 の中身 3）— いま見ている年に、姿を変えずに
-   * 歴史の錨を 1 本足す。App 側は対象を選んでから既存のコマンド 1 本
-   * (`COMMAND_ID.EditCreateAnchorHere`) を投げるだけにするので、押せるかどうか（錨が既にある年か、
-   * 年ちょうどか、読むだけでないか）の判定はそのコマンドの `canRun` と権限の関門 1 か所に集まる
-   * （2 つ目の判定をここに書かない — 教訓 5.13 / 5.30）。
-   *
-   * 省略可。まだ繋いでいない呼び出し側（テストの薄い差し替えなど）では、この項目は何もしない
-   * 正直な空実装になる（黙って別の経路へ流さない）。
+   * いま見ている年に、形を変えずに歴史の錨を足す。できるかどうかの判定は、コマンド
+   * `EditCreateAnchorHere` が 1 か所で行う。省略すると何もしない。
    */
   readonly createAnchorHere?: ((featureId: FeatureId) => void) | undefined;
   /**
-   * メニューを開いた対象の地物を選んで、ツールを切り替える（分割→knife / 所属変更→reparent / 結合→merge）。
-   * 描きかけがあるあいだの右クリックは選択を動かさないため、現在の選択のままにすると、右クリックしていない地物が
-   * 選ばれたままツールだけが切り替わる（B386）。
+   * メニューを開いた対象を選択して、ツールを切り替える。描きかけがある間の右クリックは選択を
+   * 変えないので、対象の選択も一緒に行う。
    */
   readonly armEditTool: (tool: ToolId, featureId: FeatureId) => void;
-  /** The FR-33 live unshare launcher (ONE composite undo unit + selection remap). */
   readonly unshare: (
     vertexIds: ReadonlySet<VertexId>,
     ownerFeatureId: FeatureId | null,
   ) => void;
-  /**
-   * FR-113 個別非表示 — force-hide the target feature via the session display filter
-   * (store.setFeatureHidden). DISPLAY-only: no domain mutation, no history, no dirty, so
-   * — unlike every flow above — it needs no live-existence guard (a stale id is a
-   * harmless no-op override that reconcileToLiveFeatures prunes on the next edit).
-   */
+  /** 表示だけを変えるので、存在は確かめない。存在しない ID は、次の編集で取り除かれる。 */
   readonly hideFeature: (featureId: FeatureId) => void;
-  /**
-   * FR-113 Phase 2 強調 — add/remove the target from the session 強調集合
-   * (store.setFeatureEmphasized). DISPLAY-only, exactly like {@link hideFeature}: no domain
-   * mutation, no history, no dirty, no live-existence guard (a stale id is a harmless
-   * session override that reconcileToLiveFeatures prunes on the next structure change).
-   */
+  /** 表示だけを変えるので、{@link hideFeature} と同じく存在は確かめない。 */
   readonly setFeatureEmphasized: (featureId: FeatureId, emphasized: boolean) => void;
   /**
-   * 対象の印（`markedFeatures`, 増分 7 / 設計書 §D.5）を 1 件つけ外しする
-   * （store.toggleFeatureMark）。表示状態と同じくドメインデータを変更しないので存在チェックは不要
-   * （消えた id はストアのクリーンアップ処理で除外する）。省略可 ―― 接続していない呼び出し側では
-   * 何も行わない空の実装になる。
+   * チェックを 1 件つけ外しする。存在しない ID はストアが取り除くので、存在は確かめない。
+   * 省略すると何もしない。
    */
   readonly setFeatureMarked?: ((featureId: FeatureId, marked: boolean) => void) | undefined;
-  /** 集約地物の全下位領域に印をつける（FR-48 後半 / 増分 7 の中身 3）。 */
+  /** 集約地物の全部の下位領域にチェックを付ける。 */
   readonly markSubtree?: ((featureId: FeatureId) => void) | undefined;
-  /** 印を付けた地物の所属をまとめて変える（増分 7 の中身 2b / V8）。 */
+  /** 印を付けた地物の所属をまとめて変える。 */
   readonly reparentMarked?: ((featureIds: ReadonlySet<FeatureId>) => void) | undefined;
-  /** 印を付けた地物へ種別ラベルを一括設定（増分 7 の中身 8）。 */
+  /** 印を付けた地物へ種別ラベルを一括設定。 */
   readonly bulkKindLabel?: ((featureIds: ReadonlySet<FeatureId>) => void) | undefined;
-  /** 「この年で終了する」（設計書 §A.3 の削除の入口 A / 増分 7 の中身 5）。 */
   readonly endHere?: ((featureId: FeatureId) => void) | undefined;
 }
 
-/**
- * Route a chosen item through the PURE dispatch (drift guard: a disabled / stale item
- * is BLOCKED there, 教訓 5.13) and launch the matching EXISTING flow — never a
- * simplified side-path (教訓 5.6). The FLOW → TOOL_ID mapping lives HERE, once.
- */
+/** 選んだ項目を、対応する既存の処理へ渡す。項目とツールの対応はここだけに置く。 */
 export function launchMenuItem(
   itemKind: MenuItemKind,
   model: ContextMenuModel,
   ports: MenuLaunchPorts,
 ): void {
   const intent = dispatchMenuItem(itemKind, model);
-  if (isBlocked(intent)) return; // disabled / stale in the model: never fires (教訓 5.13)
+  if (isBlocked(intent)) return;
   switch (intent.kind) {
     case FLOW_KIND.Delete:
       ports.deleteFeature(intent.featureId);
       return;
     case FLOW_KIND.DeleteVertex:
-      // The intent names its own owner + vertex set (the composed target), so the
-      // funnel deletes EXACTLY what the menu offered (教訓 5.6); a stale target is a
-      // no-op inside buildVertexDeletePlan (owner/vertex absent ⇒ null plan).
       ports.deleteVertices(intent.ownerFeatureId, intent.vertexIds);
       return;
     case FLOW_KIND.EditProperties: {
-      // F1b — LIVE existence check (see the module note): the frozen model can
-      // outlive its target; promoting a nonexistent id would leave the property
-      // panel pointing at nothing. Absent at the live (root, time) ⇒ no-op.
+      // メニューを開いている間に対象が消えることがある。存在しない ID を選択すると、右サイドバーが
+      // 何も指さなくなるので、存在しなければ何もしない。
       const alive = featureExistsAt(ports.getRoot(), ports.getTime(), intent.featureId);
       if (!alive) return;
       ports.openProperties(intent.featureId);
       return;
     }
     case FLOW_KIND.CreateAnchorHere:
-      // FR-57「この年に歴史の錨を作成」— 有効な対象かどうかの検査はここでは行わない。App 側は
-      // 対象を選んでから既存コマンドを実行し、そのコマンドの `canRun`（現在時刻に錨が無いか／
-      // 年ちょうどか）と権限チェックが 1 か所で判定する（教訓 5.13）。消えた対象は createAnchorHere
-      // の中で「その時刻に存在しない」ため何も起きない（無効な取り消し履歴を作らない、教訓 5.24）。
-      // ポートが接続されていなければ何もしない。
       ports.createAnchorHere?.(intent.featureId);
       return;
     case FLOW_KIND.Split:
@@ -154,23 +103,15 @@ export function launchMenuItem(
       armToolOnLive(TOOL_ID.EditMerge, intent.seedFeatureId, ports);
       return;
     case FLOW_KIND.Unshare:
-      // A stale unshare target is a no-op inside buildUnsharePlan (owner does not
-      // cite / not shared ⇒ null plan, no幽霊 undo — 教訓 5.24).
       ports.unshare(intent.vertexIds, intent.ownerFeatureId);
       return;
     case FLOW_KIND.HideFeature:
-      // FR-113 個別非表示 — session display state only (no live-existence guard needed;
-      // see MenuLaunchPorts.hideFeature). The store's reconcile prunes a stale id later.
       ports.hideFeature(intent.featureId);
       return;
     case FLOW_KIND.SetFeatureEmphasis:
-      // FR-113 Phase 2 強調/強調解除 — one arm for both items; the intent's `emphasized`
-      // carries the direction the composer showed (see MenuLaunchPorts.setFeatureEmphasized).
       ports.setFeatureEmphasized(intent.featureId, intent.emphasized);
       return;
     case FLOW_KIND.SetFeatureMark:
-      // 増分 7 / 設計書 §D.5 — 印はセッション限りの集合。強調と同じ形で、出した項目が
-      // 向きを決める。
       ports.setFeatureMarked?.(intent.featureId, intent.marked);
       return;
     case FLOW_KIND.MarkSubtree:
@@ -183,8 +124,7 @@ export function launchMenuItem(
       ports.bulkKindLabel?.(intent.featureIds);
       return;
     case FLOW_KIND.EndHere:
-      // 設計書 §A.3 の入口 A。消えた対象は App 側の存続期間コマンドが「錨が見つかりません」で
-      // 拒否するので、ここに 2 つ目のチェックは書かない（教訓 5.13）。
+      // 存在しない対象は、存続期間のコマンドの側が断る。
       ports.endHere?.(intent.featureId);
       return;
     default:
@@ -192,7 +132,7 @@ export function launchMenuItem(
   }
 }
 
-/** ツールの切り替えと同時に選択も移すので、プロパティと同じく、すでに存在しない地物なら何もしない。 */
+/** 選択も移すので、存在しない地物なら何もしない。 */
 function armToolOnLive(tool: ToolId, featureId: FeatureId, ports: MenuLaunchPorts): void {
   if (!featureExistsAt(ports.getRoot(), ports.getTime(), featureId)) return;
   ports.armEditTool(tool, featureId);

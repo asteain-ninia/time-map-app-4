@@ -1,4 +1,4 @@
-// UI layer (U21 / 時刻レール): 年の入力欄と［移動］。
+// 年の入力欄と［移動］。
 
 import { useEffect, useRef } from 'react';
 
@@ -12,8 +12,8 @@ export interface RailYearInputProps {
 }
 
 /**
- * 年の入力欄。Enter で確定する（設計書 §I.2）。エラーは状態行に出し、ここでは `title` と読み上げと枠の色にだけ
- * 反映する。レールは 112px 固定で、表示行を増やすと地図が動く。
+ * 年の入力欄。Enter で移る。誤りの文は状態行に出し、ここでは枠の色と `title` と読み上げだけを
+ * 変える。行を増やすと地図が動く。
  */
 export function RailYearInput(props: RailYearInputProps): JSX.Element {
   const { focusYearSignal } = props;
@@ -34,15 +34,15 @@ export function RailYearInput(props: RailYearInputProps): JSX.Element {
 
   const confirmYear = (): void => {
     confirm(() => {
-      // 欄に残ると、続けて押したショートカットの文字が年の欄に入る（B583）。
+      // 欄に残ると、続けて押したショートカットの文字が年の欄に入る。
       yearRef.current?.blur();
     });
   };
 
   return (
     <div className="rail__group rail__year" data-testid="rail-year">
-      {/* `type="number"` にしない。`,` `.` `[` `]` 空白や全角の数字を打つと、ブラウザが値を丸ごと空にする。レールは
-          これらのキーを使うので、押し間違いで打ちかけの年が消える。文字は `ymd-draft.ts` が読む。 */}
+      {/* `type="number"` にしない。`,` や `[` や全角の数字を打つと、ブラウザが欄を空にする。
+         文字は `ymd-draft.ts` が読む。 */}
       <input
         ref={yearRef}
         type="text"

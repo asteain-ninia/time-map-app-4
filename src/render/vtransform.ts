@@ -1,28 +1,8 @@
-// VTransform は、正距円筒図法の世界座標と画面座標を変換する純粋関数の集まりである（U17、
-// FR-05 / FR-07 / FR-08 / FR-11 / FR-17）。
+// 世界座標と画面座標の変換。描画と当たり判定の両方が使う。
 //
-// このファイルの関数はすべて純粋関数である。`CanvasRenderingContext2D`、グローバル変数、時刻、
-// 状態の書き換えは一切使わない（教訓 5.17）。Canvas 2D 描画系と将来の WebGL 描画系は、
-// この変換結果を使って描画コマンドを発行する。変換自体は描画系に依存しないため、
-// WebGL の退避路（技術方針 R1）でそのまま再利用でき、素の Node 上で単体テストとプロパティテストを
-// 実行できる（NFR 5.8）。
-//
-// 座標モデル（spec §3 / §実装方針）は次の通りである。
-// - 世界座標は度単位の (lon, lat) である。経度は U03 の `WorldCoordinate` と同じく連続した
-//   経度であり、カメラの centerLon も連続値のまま扱う。ここでは範囲 [-180, 180) に収める
-//   処理はしない。表示時の経度の正規化と ±360° の周回回数の計算はすべて U05 の `seam` と
-//   `longitude` を通す。このモジュールでは日付変更線の検出や ±360° の折り返しを再実装しない
-//   （教訓 §4 / §5.30。1 か所で定義する方針）。
-// - 画面座標は CSS ピクセル単位の (x, y) である。原点は描画領域の左上、x は右向き、
-//   y は下向きとする。devicePixelRatio は関わらない（spec §HiDPI）。
-//   CSS ピクセル基準のため、FR-17 の一定の画面サイズは端末に依らず安定する。
-// - zoom は 1 度あたりの CSS ピクセル数である。正距円筒図法の線形性に従い、
-//   経度方向と緯度方向で同じ倍率を使う（FR-05）。緯度は上向きに増えるため、
-//   緯度が増えると画面座標の y は減る。
-//
-// この 1 組の変換が、描画、当たり判定、将来の選択の根拠になる（教訓 5.29 派生形状は単一判定）。
-// worldToScreen と screenToWorld は厳密に逆関数であり、「ここに描かれているならここを
-// クリックできる」という対応がずれない。
+// - 世界座標は度の (lon, lat)。経度は連続する値のままで、[-180, 180) に収めない。
+// - 画面座標は CSS px の (x, y)。左上が原点で、y は下向き。`devicePixelRatio` は使わない。
+// - `zoom` は 1 度あたりの CSS px で、縦横で同じ。
 
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
@@ -30,27 +10,11 @@ import type { Camera, Viewport, ZoomRange } from './camera';
 import { clampLat, clampZoom, WORLD_LAT_SPAN_DEG, WORLD_LON_SPAN_DEG } from './camera';
 
 /**
- * 1 フレームで列挙する ±360° 周回の複製の最大数である。
+ * 1 フレームで描く ±360° の写しの数の上限。
  *
- * 下の日付変更線をまたぐ描画用のループは、両端を含む整数の周回範囲を列挙する。
- * 通常は小さい範囲に収まる。実用的な倍率なら 1 つ、最大まで縮小しても数十個である。
- * しかし、次の 2 つの有限で異常な入力ではこの範囲が膨れ上がる。
- * 値が有限のままであるため、フレームごとの有限性の検査では防げない。
- *
- * - 巨大な有限の `centerLon`（例: 1e20）。centerLon は連続した経度であり、上限も下限も無く、
- *   クランプされない。移動や拡大縮小でクランプされるのは倍率だけである（camera.ts の clampZoom を
- *   参照）。そのため 2^53 を超える値になり得る。このとき leftLon と rightLon、
- *   ひいては minTurn と maxTurn が `Number.MAX_SAFE_INTEGER` を超える。
- *   その規模では 1 が ULP より小さく `t += 1` が何も変わらないため、ループが終わらず描画や当たり
- *   判定のフレームが停止する。
- * - 極端に小さい正の倍率で非常に広い範囲を覆う場合、`maxTurn − minTurn` が有限だが巨大な値になる。
- *   描画系と当たり判定の両方がこれを毎フレーム呼ぶため、巨大な turns[] 配列が確保されてメモリが
- *   枯渇する。
- *
- * `MAX_WRAP_REPLICAS` で列挙数に上限を設けることで、どちらの経路でも停止やメモリ枯渇を防ぐ。
- * 通常の周回数の上限は、表示領域の幅を、最小の実用倍率における 1 周分の画面幅で割った値である。
- * FR-10 の最小倍率（1 px/deg）で 4K 幅の表示領域（約 4096 px）なら約 12 周分になる。
- * 実際に最大まで縮小したフレームを切り詰めないよう余裕を持たせつつ、異常な入力では処理を打ち切る。
+ * ふつうは多くても十数個。経度の中心には上限が無いので、2^53 を超えると `t += 1` が進まず、
+ * ループが終わらない。倍率が極端に小さいと、写しの数が膨大になってメモリを使い切る。どちらも、
+ * ここで打ち切る。
  */
 export const MAX_WRAP_REPLICAS = 100_000;
 
@@ -72,25 +36,10 @@ export function toWorldPoint(c: WorldPoint): WorldPoint {
 }
 
 /**
- * 世界座標を画面座標（CSS ピクセル）に変換する。表示領域の中心がカメラの中心に対応し、
- * 経度・緯度の 1 度が `zoom` CSS ピクセルに相当する。経度は範囲 [-180, 180) に収めず、
- * 連続した差 `lon - centerLon` をそのまま使う。日付変更線をまたぐ移動と周回ごとの複製描画
- * （{@link wrapTurnsForLonSpan} を参照）で連続性を保つためである。
- * ここで範囲 [-180, 180) に収めると、±180° をまたぐ地物がちぎれてしまう。
+ * 世界座標を画面座標（CSS px）に直す。逆は {@link screenToWorld}。
  *
- * 緯度は上下が反転し、緯度が増えると y が減る。純粋関数であり、逆関数は {@link screenToWorld}
- * である。
- *
- * 未計測カメラの検査（病的入力の安全性。{@link zoomAtCursor} や {@link wrapTurnsForLonSpan} と同じ
- * 方針）: 地図の描画領域が最初に計測される前は、カメラの zoom は 0 である。
- * `initialCamera` と `fitWorldZoom` は、つぶれた表示領域や未計測の表示領域に対して「未計測」を表す
- * 0 を返す。0×0 でマウントされた場合もまさにそのカメラが初期値になる（host-ports の
- * `createAddHostPorts` を参照）。zoom が有限でないか 0 以下のとき、`(world − center) * zoom` という
- * 縮尺には意味が無い。中心に NaN や ±Infinity が入っていればそれも伝播するため、
- * この時点では画面座標を定義できない。そこで、すべての世界座標を表示領域の中心（カメラ中心に
- * 対応する画面座標）へ集約する。これにより結果は有限に保たれ、{@link screenToWorld} の同じ代わりの
- * 処理と厳密に逆対応する。最初に計測されたフレームから有限の正の zoom が入り、
- * 通常のアフィン変換に戻る。
+ * 画面をまだ測れていないときは、カメラの倍率が 0（{@link fitWorldZoom}）で、位置を決められない。
+ * そのときは、全部を画面の中心にする。
  */
 export function worldToScreen(
   world: WorldPoint,
@@ -108,22 +57,11 @@ export function worldToScreen(
 }
 
 /**
- * 画面座標（CSS ピクセル）を世界座標に変換する。{@link worldToScreen} の厳密な代数的逆関数である。
- * 世界座標→画面座標→世界座標、および画面座標→世界座標→画面座標の往復は、浮動小数点の丸め誤差を
- * 除いて元の値に一致する（受け入れ基準 1。プロパティテストで検証済み）。
- * 返される経度は連続した経度であり、[-180, 180) の外に出ることもある。
- * 代表値の経度が必要な呼び出し側は、この関数の中で独自に折り返さず、U05 の正規化に通す。
+ * 画面座標（CSS px）を世界座標に直す。{@link worldToScreen} の逆。経度は連続する値で、[-180,
+ * 180) の外にも出る。
  *
- * 未計測カメラの検査（病的入力の安全性。bughunt2 の不具合対策）: 描画領域が計測される前は、
- * カメラの zoom は 0 である。これは `initialCamera` や `fitWorldZoom` が返す未計測を示す値で、
- * 0×0 でマウントされた場合もこれが設定される（host-ports の `createAddHostPorts` を参照）。
- * 画面上の位置ずれを zoom 0 で割ると経度・緯度が ±Infinity になり、後続の処理をすべて壊す。
- * 最も起きやすいのは計測前の `pointerdown` である。App の当たり判定が `liveHitTestAt` からこの
- * `screenToWorld` を呼び、∞ の世界座標が頂点の近接判定や面情報の包含判定を壊していた。
- * この検査では、縮尺が無いと位置ずれを計算できないため、有限な世界座標としてカメラの中心を返す。
- * これは {@link worldToScreen} の代わりの処理（表示領域の中心とカメラの中心の対応）と厳密に逆
- * 対応する。`zoomAtCursor` は自前で除算を検査しているが、ここで変換ペア自体を保護することですべての
- * 呼び出し側が安全になる。最初に計測されたフレームから有限の正の zoom が入り、通常の変換に戻る。
+ * 画面をまだ測れていないときは倍率が 0 で、割ると ∞ になる。測る前に地図を押されても当たり判定が
+ * 壊れないよう、カメラの中心を返す。
  */
 export function screenToWorld(
   screen: ScreenPoint,
@@ -141,14 +79,8 @@ export function screenToWorld(
 }
 
 /**
- * FR-11 の初期表示で世界全体を収める倍率を求める。経度 360° と緯度 180° の両方が表示領域に収まる
- * 最大の倍率（1 度あたりの CSS ピクセル数）である。制約が厳しい軸に合わせる。
- * 横長なら緯度、縦長なら経度が制約になる。そのため、どちらの軸からもはみ出さず、
- * 不必要に小さくなることもない（受け入れ基準 4）。
- *
- * 表示領域だけに依存する純粋関数で、カメラには依存しない。
- * 幅や高さが 0 以下または有限でないつぶれた表示領域に対しては、NaN や Infinity ではなく 0 を返す。
- * これにより、呼び出し側は `zoom === 0` で未計測を判定できる（病的入力の安全性）。
+ * 世界全体（360° × 180°）が画面に収まる、最大の倍率。画面の幅か高さが 0 なら 0 を返し、
+ * 「まだ測れていない」ことを表す。
  */
 export function fitWorldZoom(viewport: Viewport): number {
   const { widthCss, heightCss } = viewport;
@@ -165,11 +97,7 @@ export function fitWorldZoom(viewport: Viewport): number {
   return Math.min(zoomForLon, zoomForLat);
 }
 
-/**
- * FR-11 の初期カメラを返す。中心経度 0°、中心緯度 0°、zoom は {@link fitWorldZoom} の値である。
- * 新しい U16 の `Camera` 値として返す。描画層がこの値を提案し、U16 が保存する（1 か所で定義する
- * 方針）。純粋関数。
- */
+/** 起動のときのカメラ。中心は (0, 0)、倍率は {@link fitWorldZoom}。 */
 export function initialCamera(viewport: Viewport): Camera {
   return {
     centerLon: 0,
@@ -179,23 +107,8 @@ export function initialCamera(viewport: Viewport): Camera {
 }
 
 /**
- * カーソル位置を基準としたホイールズーム（FR-08）。倍率変更後も、いまカーソル下にある世界座標が同じ
- * 画面座標にとどまる新しいカメラを計算する。これはカーソルに向かって拡大縮小するための不変
- * 条件である（受け入れ基準 2。任意のカーソル位置と倍率変化量についてプロパティテストで検証済み）。
- *
- * 手順（spec §カーソル中心ズーム。純粋な代数計算だけで行う）は次の通りである。
- * - 変更前のカメラで `cursor` の下にある世界座標 W を求める。
- * - 指定された新しい倍率を `range` の範囲に収める。
- * - worldToScreen(W, newCamera) === cursor となる新しい中心を求める。
- *   正距円筒図法の変換では閉じた式で解ける。
- *   - newCenterLon = W.lon - (cursor.x - cx) / newZoom
- *   - newCenterLat = W.lat + (cursor.y - cy) / newZoom
- *
- * centerLon は連続した経度のまま扱い、範囲 [-180, 180) に収めない。
- * そのため、日付変更線の近くで拡大縮小しても中心が戻されない（受け入れ基準 2 末項）。
- * 入力のカメラは変更せず、新しい `Camera` を返す（教訓 5.17）。
- * 倍率がすでに上下限に達していてクランプで固定された場合は、その固定値で中心を再計算する。
- * 結果としてカメラは変わらず、不変条件も保たれる。
+ * カーソルの下の世界座標を動かさずに、倍率を変える。倍率は `range` に収める。経度の中心は
+ * 連続する値のまま返す。
  */
 export function zoomAtCursor(
   camera: Camera,
@@ -204,16 +117,8 @@ export function zoomAtCursor(
   nextZoom: number,
   range?: ZoomRange,
 ): Camera {
-  // カーソルの不変条件を保つには、`screenToWorld` で変更前のカメラを逆変換する必要がある。その際に
-  // `camera.zoom` で割る（vtransform.ts §screenToWorld）。`clampZoom` が保証するのは新しい倍率が
-  // 有限の正の値であることだけで、変更前の倍率は検査されない。地図の描画領域が最初に計測される前は
-  // カメラの zoom が 0 である（`initialCamera` と `fitWorldZoom` が、つぶれた表示領域や未計測の
-  // 表示領域に対して未計測を示す 0 を返す）。その状態でホイール操作が起きると 0 で割ることになり、
-  // カーソル下の世界座標が ±Infinity になる。さらに centerLon と centerLat も ∞ に壊れ、以後の
-  // 変換と周回数の列挙がすべて壊れる。未計測のカメラ（zoom が有限でないか 0 以下）に対しては
-  // 何もしない。この時点ではカーソル下に意味のある世界座標は無く、描画系も `zoom === 0` を
-  // 未計測として扱っているためである（異常な入力への対策。周回範囲を求める関数と同じ代替処理の
-  // 方針）。最初に計測されたフレームで有限の正の zoom が設定される。
+  // 画面をまだ測れていないとき（倍率が 0）は、何もしない。割ると、カメラの中心が
+  // ∞ になって戻せなくなる。
   if (!Number.isFinite(camera.zoom) || camera.zoom <= 0) {
     return camera;
   }
@@ -224,20 +129,12 @@ export function zoomAtCursor(
   return {
     zoom: clampedZoom,
     centerLon: world.lon - (cursor.x - cx) / clampedZoom,
-    // 連続した経度の centerLon と違い、緯度には周期性が無い。
-    // 極付近の画面上下端で拡大縮小すると、画面上の位置ずれの項によって新しい中心が ±90° を超え、
-    // 世界が画面外に出て戻れなくなる恐れがある。そこで世界の物理的な範囲 [−90, 90] に制限する
-    // （clampLat は clampZoom と同じ役割で、緯度の制限境界を 1 か所で定義する）。
-    // 範囲内の操作ではカーソルの不変条件が保たれ、極を超える異常な場合だけが制限される。
+    // 極の近くで拡大縮小しても、世界が画面の外へ出ないようにする。
     centerLat: clampLat(world.lat + (cursor.y - cy) / clampedZoom),
   };
 }
 
-/**
- * カーソル位置を基準に、倍率を掛け算で変える 1 段階のズーム（例: ホイール 1 目盛りで factor 1.1）を
- * 適用する。{@link zoomAtCursor} の薄い補助関数であり、クランプ前の目標倍率は
- * `camera.zoom * factor` である。純粋関数。
- */
+/** 倍率を `factor` 倍にする。カーソルの下は動かさない（{@link zoomAtCursor}）。 */
 export function zoomStepAtCursor(
   camera: Camera,
   viewport: Viewport,
@@ -249,33 +146,13 @@ export function zoomStepAtCursor(
 }
 
 /**
- * 連続した経度 `[lonMin, lonMax]` にわたる内容を持つ描画要素について、画面内に入るすべての複製を
- * 描画するために必要な ±360° の周回オフセットの集合を返す。
- * これは HB-14 の根本修正であり、拡大すると地物が消える不具合に対処する。
+ * 経度 `[lonMin, lonMax]` の描画要素を、画面に入る全部の写しで描くための ±360° の番号。
  *
- * 地物の描画要素は連続した経度を持つ。U03 は経度を範囲 [-180, 180) に収めず、`committed-features` も
- * そのまま通す。そのため点情報が lon = 360 にあり、日付変更線をまたぐ線情報が lon ∈ [179, 181] に
- * またがることがある。周回を基準範囲 `[-180, 180)` から列挙すると、表示幅が 1 周に収まるまで拡大
- * したときに `[0]` だけになり、lon = 360 の地物は画面から大きく外れた位置に描画されて消える。
+ * 地物の経度は [-180, 180) に収まらないので、要素自身の範囲から求める。画面の範囲から求めると、
+ * 拡大したときに、経度 360 の地物などが消える。
  *
- * この関数は、描画要素自身の経度範囲を基準にして周回を列挙する。
- * 複製 `[lonMin + k·360, lonMax + k·360]` が表示範囲 `[leftLon, rightLon]` と交差しうる整数 k
- * だけを列挙する。したがって結果は任意の連続した経度に対応する。
- * さらに重要な点として、周期を考慮した表示領域のクリッピングと結果が一致する。
- * このクリッピングはいずれかの複製が交差するときに限り地物を残す。
- * そのため、どの拡大率でも「クリッピングで残った地物は描画される」が成り立つ（教訓 5.29、
- * 単一真実源）。
- *
- * 周回ごとの浮動小数点数の累積を避けるため、閉じた式で求める。周期（360°）は U05 の `LONGITUDE_PERIOD` を使う。
- *
- * - minTurn = ceil((leftLon − lonMax) / period)（左端に届く最初の複製）
- * - maxTurn = floor((rightLon − lonMin) / period)（右端にまだ接する最後の複製）
- *
- * 両端を含む整数範囲 [minTurn, maxTurn] が、ちょうど重なる複製に一致する。
- * 表示領域やカメラがつぶれているか不正な場合、または範囲が有限でない場合は `[0]` を返す。
- * 1 フレームでは少なくとも元の位置の周回を描画する必要があるためである（教訓 5.18）。
- * 範囲が空の場合も元の位置の周回を返す。これは lonMin > lonMax のときであり、
- * 最小値と最大値から成る外接矩形からは生じない。
+ * 画面をまだ測れていないとき・値が有限でないとき・どの写しも画面に掛からないときは、
+ * `[0]`（元の位置だけ）を返す。
  */
 export function wrapTurnsForLonSpan(
   lonMin: number,
@@ -288,8 +165,7 @@ export function wrapTurnsForLonSpan(
     viewport.widthCss <= 0 ||
     !Number.isFinite(camera.zoom) ||
     camera.zoom <= 0 ||
-    // centerLon は範囲 [-180, 180) に収めない（FR-07）が、有限でないと、
-    // 左右端の経度と周回の境界も有限でなくなり、列挙ループが停止しなくなる。
+    // 有限でないと、下のループが終わらない。
     !Number.isFinite(camera.centerLon) ||
     !Number.isFinite(lonMin) ||
     !Number.isFinite(lonMax) ||
@@ -301,12 +177,7 @@ export function wrapTurnsForLonSpan(
   const rightLon = screenToWorld({ x: viewport.widthCss, y: 0 }, camera, viewport).lon;
   const minTurn = Math.ceil((leftLon - lonMax) / LONGITUDE_PERIOD);
   const maxTurn = Math.floor((rightLon - lonMin) / LONGITUDE_PERIOD);
-  // 大きさの上限チェックである（{@link MAX_WRAP_REPLICAS}）。
-  // centerLon または lonMin・lonMax が有限でも非常に大きいと、境界値が安全な整数の精度を超える。
-  // その結果、`t += 1` のループが進まなくなり、フレームが停止する。
-  // また、広い範囲に対して拡大率が極端に小さいと、両端を含む件数が有限ながら膨大になり、
-  // 毎フレーム無制限にメモリを確保してしまう。どちらの場合も、元の位置の周回 `[0]` を返して処理を
-  // 打ち切る。
+  // 写しの数の上限（{@link MAX_WRAP_REPLICAS}）。超えたら、元の位置だけを返す。
   if (
     !Number.isSafeInteger(minTurn) ||
     !Number.isSafeInteger(maxTurn) ||

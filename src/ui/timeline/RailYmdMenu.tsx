@@ -1,4 +1,4 @@
-// UI layer (U21 / 時刻レール): 「月日 ▾」。
+// 「月日 ▾」。
 
 import { OptionPopover } from '../shell/OptionPopover';
 
@@ -13,7 +13,7 @@ export interface RailYmdMenuProps {
   readonly closeKey: string;
 }
 
-/** 月日 ▾（直接ジャンプの月日）。月日は、［未指定］を外すまで打てない。勝手に補わない（U-14）。 */
+/** 月日の入力。［未指定］を外すまで打てない。 */
 export function RailYmdMenu(props: RailYmdMenuProps): JSX.Element {
   const { closeKey, onPopoverOpenChange } = props;
   const { draft, errors, composition, patch } = props.year;

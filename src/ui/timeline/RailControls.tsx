@@ -1,9 +1,7 @@
-// UI layer (U21 / 時刻レール): 操作列（設計書 §C.7 の (d) / §B.4 の畳みの表）。
+// 時間軸の操作のボタン。
 //
-// - ±1 の送りと再生の文字・読み上げ名、「ステップ単位」の `select` は、`e2e/ux-cluster.spec.ts` の HB-13 が
-//   固定している。ステップ値は常に 1 単位なので（FR-68）、10・100 の送りは別のボタンにする。
-// - 畳み方は窓幅だけで決める（`rail-fold.ts`）。中身の量で決めると、畳む → 器が縮む → もっと畳む、と続く
-//   （教訓 5.69）。各まとまりの幅は、`rail-fold.ts` の見積りと同じ数を CSS に書く（教訓 5.74）。
+// - 送りと再生の文字と読み上げ名は、`e2e/ux-cluster.spec.ts` が確かめている。
+// - 畳み方はウィンドウの幅だけで決める（`rail-fold.ts`）。まとまりの幅は、CSS に同じ値を書く。
 
 import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -36,18 +34,14 @@ export interface RailControlsProps {
   readonly playback: PlaybackController;
   /** 年月日の欄の初期値（現在時刻）。打ちかけがある間は上書きしない。 */
   readonly currentTime: TimePoint;
-  /** 月日の検証に使う暦（U02）。 */
+  /** 月日の検証に使う暦。 */
   readonly calendar: Calendar;
   /**
-   * 時刻を確定する。拒否されたら理由の文が返る（範囲外は丸めない）。`onMoved` は年が変わったときだけ
-   * 実行される（下書きを捨てるかの確認で止まったら実行されず、［破棄する］で年が変わったときに
-   * 実行される）。
+   * 年を動かす。断られたら理由を返す。`onMoved` は、年が変わったときだけ動く。下書きの確認で
+   * 止まったら、［破棄する］で年が変わったときに動く。
    */
   readonly onJumpTime: (point: TimePoint, onMoved: () => void) => string | null;
-  /**
-   * 入力された文字を解釈できなかったときのメッセージ（空欄・数字でない・月日が不正）。レールは 112px 固定で欄の下に
-   * 出せないので、状態行へ出す。
-   */
+  /** 入れた文字が読めないときの文。欄の下に出す場所が無いので、状態行に出す。 */
   readonly onRefuse: (message: string) => void;
   readonly onZoomIn: () => void;
   readonly onZoomOut: () => void;
@@ -99,7 +93,6 @@ export function RailControls(props: RailControlsProps): JSX.Element {
     projectLoadNonce,
   });
 
-  // --- まとまりごとの描画（行にも「≫」の中にも同じものを出す） ---------------
   const step100 = (
     <div className="rail__group rail__group--step100" data-testid="rail-step-100" key="step100">
       <StepButton
@@ -158,17 +151,14 @@ export function RailControls(props: RailControlsProps): JSX.Element {
     <RailAnchorJump key="anchorJump" onPrevAnchor={onPrevAnchor} onNextAnchor={onNextAnchor} />
   );
 
-  /**
-   * 「≫」の中身。`RAIL_ALL_GROUPS` から、行に出ていないものを選ぶ。落としたものを 1 つずつ足す形にすると、
-   * 足し忘れたものが行にも「≫」にも出なくなる。
-   */
+  /** 「≫」の中身。`RAIL_ALL_GROUPS` のうち、行に出ていないもの。 */
   const groupNodes: Readonly<Record<string, JSX.Element | undefined>> = {
     step100,
     step10,
     ymd: ymdGroup,
     unit: unitGroup,
     anchorJump,
-    // 拡大は、「拡大 ▾」が行にあれば「≫」には出さない。±1 の送りと年入力は、どの幅でも行に残る。
+    // 拡大は「拡大 ▾」が行にあれば出さない。±1 の送りと年の入力は、いつも行にある。
     playFull: speedGroup,
   };
   const overflowItems: JSX.Element[] = [];
@@ -207,8 +197,7 @@ export function RailControls(props: RailControlsProps): JSX.Element {
 
       {shown.has('ymd') && ymdGroup}
 
-      {/* 再生。文字と読み上げ名は HB-13 が固定している。「再生」と「一時停止」は字数が違うので、ボタンの幅は
-          CSS で固定する（変わると、畳みの見積りとずれる）。 */}
+      {/* 再生。「再生」と「一時停止」で幅が変わらないよう、CSS で固定する。 */}
       <div className="rail__group rail__playback" data-testid="timeline-playback">
         <button
           type="button"
@@ -339,9 +328,7 @@ function StepButton(props: {
       title={props.ariaLabel}
       {...press}
       onClick={(e) => {
-        // Enter・Space では pointerdown が発生せず、detail が 0 の click だけが発生する（押し続けると
-        // 連続して発生する）。マウスとタッチの click は detail が 1 以上で、押した時点ですでに
-        // 処理されている。
+        // キーボードで押したときだけ（detail が 0）。マウスとタッチは、押した時点でもう動いている。
         if (e.detail === 0) props.onStep();
       }}
     >

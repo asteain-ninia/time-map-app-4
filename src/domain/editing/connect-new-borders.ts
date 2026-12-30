@@ -1,13 +1,14 @@
-// 確定で新しくできた境を、両側の面情報が同じ頂点で持つようにする（B815。要件定義書 §4.7 の原則 9）。
+// 確定で新しくできた境を、両側の面が同じ頂点で持つようにする（要件定義書 §4.7 の原則 9）。
 //
-// 新しくできた境で片方だけが持つ頂点は、だれの頂点かで入れ方が決まる。
-// - **利用者が描いた頂点**: 隣にも、描いた年から入れる（`share-on-borders.ts`。所有者の決定 2026-12-27）。
-// - **重なりの解決で面に付いた角**: 位置が変わらなければ歴史の錨を増やさずに入れる（FR-55 の例外。{@link shareResolvedCorners}）。
-// - **隣が前から持っている頂点**: 新しい境を持つ面に、隣がその頂点を持つ年から入れる（{@link followHoldersByYear}）。
-//   隣が途中の年から持つなら、その年で歴史の錨を分ける。外すのは、頂点が動く年か、同じ境をその頂点なしで持つ隣が居る年から。先に面を描いてから隣の頂点を追加・削除したのと
-//   同じ記録になる（原則 3。原則 1 と食い違うときは原則 3 が先）。
+// 片方だけが持つ頂点は、次のように入れる。
 //
-// 確定の前からあった、つながっていない境には触らない。純粋。
+// - 利用者が描いた頂点: 隣にも、描いた年から入れる（`share-on-borders.ts`）。
+// - 重なりの解決で面に付いた角: 位置が変わらなければ、錨を増やさずに入れる
+//   （{@link shareResolvedCorners}）。
+// - 隣が前から持っている頂点: 新しい境を持つ面に、隣がその頂点を持つ年から入れる
+//   （{@link followHoldersByYear}）。先に面を描いてから隣の頂点を追加・削除したのと同じ記録になる。
+//
+// 確定の前からあった、つながっていない境には触らない。
 
 import { overlapsAny, type TimeInterval } from '../affiliation/series-intervals';
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
@@ -52,8 +53,8 @@ export function citedAnywhere(histories: readonly FeatureHistory[]): ReadonlySet
 }
 
 /**
- * 面情報 `faceId` が、どれかの年に、頂点 `drawn` と同じ位置で持つ頂点。描いた角は、重なりの解決で同じ位置の隣の頂点に
- * 引き替わっていることがあるので、番号でなく位置で探す。
+ * 面 `faceId` が、どれかの年に、頂点 `drawn` と同じ位置で持つ頂点。描いた角は、重なりの解決で
+ * 隣の頂点に替わっていることがあるので、位置で探す。
  */
 export function vertexIdsAtSpots(histories: readonly FeatureHistory[], faceId: FeatureId, drawn: readonly Vertex[]): ReadonlySet<VertexId> {
   const spots = new Set(drawn.map((v) => samePointKey(v.coordinate)));
@@ -64,7 +65,7 @@ export function vertexIdsAtSpots(histories: readonly FeatureHistory[], faceId: F
   return out;
 }
 
-/** 面情報ごとの、`before` では引いていず `after` で引く頂点から作った、頂点と、新しくそれを引く面情報の表。 */
+/** `before` では引いていず `after` で引く頂点と、それを引く面の表。 */
 export function newlyCited(before: readonly FeatureHistory[], after: readonly FeatureHistory[]): ReadonlyMap<VertexId, ReadonlySet<FeatureId>> {
   const old = new Map(before.map((h) => [h.featureId, h] as const));
   const out = new Map<VertexId, Set<FeatureId>>();
@@ -77,7 +78,7 @@ export function newlyCited(before: readonly FeatureHistory[], after: readonly Fe
   return out;
 }
 
-/** 切り口は端から数目盛りでも、辺を正確に分けるなら別の頂点として残す。近いだけの点は寄せない。 */
+/** 切り口は、端から数目盛りでも、辺を正確に分けるなら別の頂点として残す。 */
 function cutEdgeUnder(face: LeafFeature, store: VertexStore, body: Vertex, neighbours: readonly Vertex[]) {
   for (const ring of face.shape.rings) {
     const ids = ring.vertexIds;
@@ -99,9 +100,9 @@ function cutEdgeUnder(face: LeafFeature, store: VertexStore, body: Vertex, neigh
 }
 
 /**
- * 重なりの解決で面情報に新しく追加された頂点 `corners`（{@link newlyCited}。新しく採番した頂点と、隣から引き継いだ
- * 頂点）が、別の面情報の境界の途中に位置していれば、そこにも挿入する。その境界を持つすべての歴史の錨に追加し、
- * 歴史の錨は増やさない（`insertVertexIntoAreaEdge`）。位置が変わる頂点だけは、角を置いたときと同じく動く年まで入れる。
+ * 重なりの解決で面に付いた頂点 `corners`（{@link newlyCited}）が、別の面の境の途中にあれば、
+ * そこにも入れる。その境を持つ全部の錨に、錨を増やさずに入れる。位置が変わる頂点は、
+ * 動く年まで入れる。
  */
 export function* shareResolvedCorners(
   histories: readonly FeatureHistory[],
@@ -164,8 +165,7 @@ export function* shareResolvedCorners(
               ? insertExactAreaVertex(work, edge, held.body, when, calendar)
               : insertVertexIntoAreaEdge(work, edge, held.body, when, calendar, undefined, mint);
             if (next.every((x, k) => x === work[k])) continue;
-            // 追加する処理は、辺がまっすぐな年だけを調べて追加する。歴史の錨を追加した箇所も含めて、壊れる場合は
-            // 追加しない。
+            // 辺がまっすぐな年だけに入れ、壊れる場合は入れない。
             const parted = work.map((x, k) => (next[k] === x ? x : partedLike(x, next[k]!, calendar)));
             if (breaksCollinearRewrite(parted, next, calendar)) continue;
             work = next;
@@ -180,7 +180,7 @@ export function* shareResolvedCorners(
   return work;
 }
 
-/** 履歴 `history` を、`like` の歴史の錨の並びに合わせて、形を変えずに分ける。 */
+/** 履歴 `history` を、`like` の錨の並びに合わせて、形を変えずに分ける。 */
 const partedLike = (history: FeatureHistory, like: FeatureHistory, calendar: Calendar): FeatureHistory =>
   like.series.entries.reduce((h, { start }) => splitAt(h, start, calendar), history);
 
@@ -188,13 +188,15 @@ const partedLike = (history: FeatureHistory, like: FeatureHistory, calendar: Cal
 interface Stretch { readonly start: TimePoint; readonly snapshot: AnchorSnapshot }
 
 /**
- * 面情報 `faceId` の境の途中にある、隣の頂点を、隣がその頂点を持つ年から入れる（`at` の年から）。隣が歴史の錨の途中の年で
- * 頂点を持ち始めるなら、その年で `faceId` の歴史の錨を分ける。
+ * 面 `faceId` の境の途中にある隣の頂点を、隣がその頂点を持つ年から入れる（`at` の年から）。
+ * 隣が錨の途中の年から持つなら、その年で `faceId` の錨を分ける。
  *
- * 外すのは、頂点が動く年か、同じ境をその頂点なしで持つ面情報がある年から（一直線に並ぶものだけ）。隣が終わって相手が居なくなっただけ
- * の年では、残しても境はつながったままなので、残して歴史の錨を分けない。分けると、その後の編集が分けた年より先へ届かなくなる。
+ * 外すのは、頂点が動く年か、同じ境をその頂点なしで持つ面がある年から。隣が終わって
+ * 相手がいなくなっただけなら、残して錨を分けない。分けると、その後の編集が分けた年より先へ
+ * 届かなくなる。
  *
- * `droppable` は、確定で `faceId` に入れてあった隣の頂点。確定の前（`before`）から途中に乗っていた頂点は入れない。
+ * `droppable` は、確定で `faceId` に入れてあった隣の頂点。確定の前（`before`）から途中に
+ * 乗っていた頂点は入れない。
  */
 export function followHoldersByYear(
   before: readonly FeatureHistory[],
@@ -206,7 +208,7 @@ export function followHoldersByYear(
   { droppable = new Set(), marks = [], withheld }: {
     readonly droppable?: ReadonlySet<VertexId>;
     readonly marks?: readonly SnapMark[] | undefined;
-    /** 削り直しで輪の折り返しを防ぐために戻さなかった頂点（B310）。 */
+    /** 削り直しで輪の折り返しを防ぐために戻さなかった頂点。 */
     readonly withheld?: ReadonlySet<VertexId> | undefined;
   } = {},
 ): readonly FeatureHistory[] {
@@ -234,8 +236,7 @@ export function followHoldersByYear(
       const stretches: Stretch[] = [];
       let last: ReadonlyMap<VertexId, readonly Placement[]> | undefined;
       for (const [i, t] of times.entries()) {
-        // 対象が存在しない年には追加しない。区間の途中から存在する場合は、存在し始める年から
-        // 追加する。
+        // 対象が存在しない年には足さない。区間の途中から存在するなら、その年から足す。
         const from = exists(face, t, times[i + 1] ?? span.end)[0]?.start;
         if (stretches.length === 0 && (from === undefined || compare(from, span.start, calendar) > 0)) stretches.push({ start: span.start, snapshot: snap });
         if (from === undefined) continue;
@@ -259,8 +260,8 @@ export function followHoldersByYear(
       return work.map((x, k) => (k === h ? { featureId: faceId, series } : x));
     };
     const cited = new Set(referencedVertexIds(face));
-    // 期間は、`times` の何番目から何番目の手前までかで保持する。隣の歴史の錨が多いと、年ごとの時刻の比較が確定処理の
-    // 大半を占める。
+    // 期間は、`times` の何番目から何番目の手前までかで持つ。時刻の比較が確定の時間の大半を
+    // 占めるため。
     const indexOf = (time: TimePoint): number => {
       let [lo, hi] = [0, times.length];
       while (lo < hi) {
@@ -281,9 +282,7 @@ export function followHoldersByYear(
     const heldAt = new Map([...held].map(([id, list]) => [id, list.map(indexed)] as const));
     const movedAt = new Map([...moves].map(([id, times]) => [id, new Set(times.map(indexOf))] as const));
     const openAt = new Map([...open].map(([id, list]) => [id, list.map(indexed)] as const));
-    /**
-     * `times` の `i` 番目の年に持つ隣の頂点と、その頂点がある期間。`carried` は、すぐ前の区間で持つ頂点。
-     */
+    /** `times` の `i` 番目の年に持つ隣の頂点と、その期間。`carried` は、すぐ前の区間で持つ頂点。 */
     const sharedAt = (i: number, ids: ReadonlySet<VertexId>, carried: ReadonlyMap<VertexId, readonly Placement[]> | undefined): ReadonlyMap<VertexId, readonly Placement[]> => {
       const covers = (x: { readonly from: number; readonly to: number }): boolean => x.from <= i && i < x.to;
       const out = new Map<VertexId, readonly Placement[]>();
@@ -310,8 +309,8 @@ export function followHoldersByYear(
         if (shared) holding.set(spot, [...(holding.get(spot) ?? []), id]);
         else if (!cited.has(id)) left.push([id, spot]);
       }
-      // 隣が同じ位置に別の番号の頂点を持つ年からは、その頂点を使う。ただし、同じ年に両方の頂点を隣が持っていた
-      // 場合は、別々の頂点なので切り替えない。
+      // 隣が同じ位置に別の番号の頂点を持つ年からは、その頂点を使う。同じ年に両方を持っていたなら、
+      // 別々の頂点なので替えない。
       const held = (id: VertexId) => heldAt.get(id)!.filter(({ p }) => p.faces.length > 0);
       for (const [id, spot] of left) {
         const others = holding.get(spot) ?? [];
@@ -337,7 +336,8 @@ export function followHoldersByYear(
         (list.length < 2 ? undefined : insertTogether(from, faceId, list, (f) => f.id === faceId))?.snap ??
         list.reduce((s, v) => insertInto(s, faceId, v), from);
       let done = enter(next, entering);
-      // ほかの頂点が入ると、辺が目盛りの分だけ折れて、直轄領の角がちょうど乗ることがある。入る物が無くなるまで調べ直す。
+      // 頂点が入ると、辺が目盛りの分だけ折れて、直轄領の角がちょうど乗ることがある。
+      // 入るものが無くなるまで調べ直す。
       for (let before = next; done !== before;) {
         const inside = referencedVertexIds(faceIn(done, faceId)!);
         const rest = entering.filter((v) => v.exactContact === true && !inside.includes(v.body.id));
@@ -372,7 +372,10 @@ export function followHoldersByYear(
   return work;
 }
 
-/** `span` の間に、面 `face` の境の途中に乗る隣の頂点と、`droppable` のうち面が引く頂点の、それぞれがある期間。 */
+/**
+ * `span` の間に、面 `face` の境の途中に乗る隣の頂点と、`droppable` のうち面が引く頂点の、
+ * それぞれの期間。
+ */
 function neighboursOnBorder(
   histories: readonly FeatureHistory[],
   own: number,
@@ -425,10 +428,7 @@ function neighboursOnBorder(
   return out;
 }
 
-/**
- * `span` の期間のうち、`held` の頂点を持つ隣がいない年がある頂点について、同じ位置を途中に通る境界をその頂点なしで
- * 持つ面情報がある期間。
- */
+/** `held` の頂点を持つ隣が居ない年がある頂点について、同じ境をその頂点なしで持つ面がある期間。 */
 function openBorders(
   histories: readonly FeatureHistory[],
   own: number,
@@ -478,7 +478,7 @@ function openBorders(
   return out;
 }
 
-/** 確定の前の面 `old` が、`t` の年に、`body` を途中に乗せた辺を既に持っていたか。 */
+/** 確定の前の面 `old` が、`t` の年に、`body` を途中に乗せた辺をすでに持っていたか。 */
 function wasLooseAt(old: FeatureHistory | undefined, body: Vertex, t: TimePoint, calendar: Calendar): boolean {
   if (old === undefined) return false;
   const resolution = resolveAt(old.series, t, calendar);
@@ -493,8 +493,8 @@ function insertInto(snap: AnchorSnapshot, faceId: FeatureId, { body, neighbours,
     const i = borderEdgeUnder(body, neighbours, ring, snap.vertices, undefined, exactContact);
     if (i < 0) continue;
     const way = wayOfShortRingEdge(ring, i, snap.vertices);
-    // 1〜2 点で世界を一周する輪は、頂点を足すと半周以上の辺が残る。分割点は面ごとに決まらないため、
-    // 追加しない。
+    // 1〜2 点で世界を一周する輪は、頂点を足すと半周以上の辺が残り、割る点も面ごとに決まらないので、
+    // 足さない。
     if (way !== undefined) continue;
     return insertSeamsIntoSnapshot(
       snap,
@@ -508,7 +508,7 @@ function insertInto(snap: AnchorSnapshot, faceId: FeatureId, { body, neighbours,
   return snap;
 }
 
-/** 面 `faceId` の輪から、一直線に並ぶ頂点 `id` を外した写し。曲がっている輪があれば、そのまま。 */
+/** 面 `faceId` の輪から、一直線に並ぶ頂点 `id` を外した記録。曲がっている輪があれば、そのまま。 */
 function withoutCollinear(snap: AnchorSnapshot, faceId: FeatureId, id: VertexId): AnchorSnapshot {
   const face = faceIn(snap, faceId)!;
   if (face.shape.rings.some((r) => roleInRing(r, id, snap.vertices) === 'corner')) return snap;

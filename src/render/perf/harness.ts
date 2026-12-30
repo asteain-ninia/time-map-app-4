@@ -1,16 +1,7 @@
-// U42 の自作性能計測ハーネスの入口（技術方針 2.14、受け入れ基準 2）。
+// 性能の計測の入口。合成したプロジェクトを描き、FPS・操作の応答・メモリを測って、決めたしきい値と
+// 比べる。
 //
-// 3 つの層をつなぐ。合成地物（NFR 5.2 規模、描画ベンチマークの決定的な生成器による）、
-// `PerfSampler`（実計測またはモック）、純粋な集計と判定（src/domain/perf/metrics）を組み合わせる。
-// FPS（ズームとパン）、操作応答（確定までの遅延）、レンダラメモリを機械可読な {@link PerfRecord}
-// として出力し、1 か所で定義したしきい値に対して判定する。このハーネスは記録だけを行う。
-// レンダラの強化は対象外である（WebGL退避路は範囲外、仕様 §やらないこと）。
-//
-// 教訓 5.6 の適用: 合否は計測結果レコード（結果状態）で判定し、経路フラグにしない。
-// 決定性（NFR 5.8）: 決定的なサンプラーとシード値を使えばレコードを再現できる。
-// 実時間の FPS とメモリは実行環境によって変動する。そのため判定にはパーセンタイルを使う
-// （技術方針 R5）。また、CI ではレコードを厳密な合否条件ではなく回帰指標として扱う（受け入れ基準 2:
-// 記録できることが受け入れ要件）。
+// 時間とメモリは動かす環境で変わるので、CI では合否でなく、前との比較に使う。
 
 import type { Camera, Viewport } from '../camera';
 import { measureFrame } from '../feature-benchmark';
@@ -35,7 +26,7 @@ import {
   syntheticCalendar,
 } from './project-features';
 
-/** {@link runPerfHarness} のオプション。既定値は NFR 5.2 規模と実計測サンプラーである。 */
+/** {@link runPerfHarness} の設定。 */
 export interface HarnessOptions {
   readonly objectCount: number;
   readonly seed: number;
@@ -43,14 +34,11 @@ export interface HarnessOptions {
   readonly viewport: Viewport;
   /** FPS 計測（ズームとパンの区間）で採取するフレーム数。 */
   readonly fpsFrames: number;
-  /** 応答計測で操作の確定を繰り返す回数（技術方針 R5）。 */
+  /** 応答計測で操作の確定を繰り返す回数。 */
   readonly responseReps: number;
   /** メモリ読み取りの採取回数。 */
   readonly memoryReads: number;
-  /**
-   * 外部から渡せるサンプラー。テストでは決定的な偽のサンプラーを渡し、既定値は実計測
-   * サンプラーである。
-   */
+  /** 時間とメモリを測る関数。単体テストでは、決まった値を返すものを渡す。 */
   readonly sampler: PerfSampler;
 }
 
@@ -71,29 +59,15 @@ export function defaultHarnessOptions(): HarnessOptions {
 }
 
 /**
- * ハーネス全体を実行し、各指標（FPS、応答、メモリ）につき 1 レコードを含む機械可読な
- * {@link PerfReport} を返す。
+ * 計測を全部行い、FPS・応答・メモリの結果を返す。
  *
- * 計測対象は、ドメインの合成プロジェクトである（`generateSyntheticProject`、
- * NFR 5.2 規模は 5,000 オブジェクト × 平均 10 個の歴史の錨）。
- * これをある歴上点で実際の歴史の錨の解決経路に通し、ドメインから描画への変換アダプタ
- * （`evaluateProjectForMeasurement`）で描画用の地物へ変換する。
- * これが統合の接続点であり、NFR 規模における歴史の錨の次元を迂回せずに実際にたどる
- * （受け入れ基準 2）。
- *
- * FPS のフレーム処理では、それらの地物の構築と描画を実際に実行する。
- * そのためフレーム時間には、歴史の錨を持つプロジェクトの実際の描画コストが反映される。
- * 応答処理も同じ処理を 1 回の確定操作として実行する。メモリは地物を実体化した後に読み取る。
- * 3 つの指標はすべて 1 か所で定義したしきい値で判定する。
- * 各レコードには定数ではなく、実測した規模（解決済み地物数と実際の歴史の錨の平均数）を記録する
- * （受け入れ基準 2: 規模が実測と一致する機械可読レコード）。
+ * 合成したプロジェクトは地物 5,000 件、1 件に平均 10 個の歴史の錨がある。アプリと同じ方法で、
+ * ある年の状態を求めてから描く。
  */
 export function runPerfHarness(options: Partial<HarnessOptions> = {}): PerfReport {
   const o: HarnessOptions = { ...defaultHarnessOptions(), ...options };
 
-  // 指定された規模で歴史の錨を持つドメインのプロジェクトを生成し、解決経路を通して描画する地物へ
-  // 変換する。すべての地物の歴史の錨をここでたどる（resolveAt）ことで、歴史の錨の次元も実際に
-  // 検証する。
+  // 歴史の錨のあるプロジェクトを作り、ある年の状態にして描画の入力へ直す。
   const project = generateSyntheticProject({ objectCount: o.objectCount, seed: o.seed });
   const scene = evaluateProjectForMeasurement(
     project,
@@ -102,19 +76,15 @@ export function runPerfHarness(options: Partial<HarnessOptions> = {}): PerfRepor
   );
   const features = scene.features;
 
-  // 各レコードに記録する規模は、定数の `PERF_SCALE` ではなく、いま計測したデータから計算する。
-  // 解決済みの地物数と、プロジェクトにおける 1 地物あたりの実際の歴史の錨の平均数を使う。
-  // これにより CI や回帰監視の利用側は、実際に実行した規模を読み取れる。
+  // 記録する規模は、決めた値でなく、いま測ったデータから数える。
   const scale: PerfRecord['scale'] = scene.scale;
 
-  // FPS: ズームとパンの区間で、合成データの描画バッチ全体を構築・描画する各フレームのフレーム時間を
-  // 測定する。これがコストの代理指標になる。本番の処理経路と同じく clip と lod は有効にする。
+  // FPS。全部の地物の組み立てと描画を、フレームごとに測る。
   const frameTimes = o.sampler.sampleFrameTimes(() => {
     measureFrame(features, o.camera, o.viewport, { clip: true, lod: true }, 1);
   }, o.fpsFrames);
 
-  // 操作応答（技術方針 R5: 操作確定の応答）: 1 回の確定操作として全体の構築と描画にかかる時間を
-  // 繰り返し計測し、代表的なパーセンタイル値を取る。
+  // 操作の応答。1 回の確定で、全体を組み立てて描く時間を繰り返し測る。
   const responses = collectResponses(
     o.sampler,
     () => {

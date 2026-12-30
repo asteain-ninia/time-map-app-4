@@ -1,31 +1,21 @@
-// UI layer (U39): FR-107 終了確認ガードの **起動経路**（レンダラ側の接着層）.
+// ウィンドウを閉じる前の確認を、メインプロセスの問い合わせにつなぐ。
 //
-// これまでの欠落: `FileOpsController` は `registerWindowClose` で quitGuard ランナーを
-// host(App.tsx) に預け、App は `quitGuardRef` に保持していたが、**誰もそれを呼ばなかった**。
-// main 側にも `window.on('close')` が無かったため、× / Alt+F4 / タスクバー / OS
-// シャットダウンは未保存確認を一切通さずに閉じていた（残 HIGH リスク）。
-// このモジュールは main の close 照会 (U15 `timeMapApi.onCloseRequest`) を
-// その ref に繋ぐだけの薄い層で、React に依存しないので単体テストできる（受け入れ基準 7）。
-//
-// fail-closed（STATE.md 2026-07-02 の教訓「配線時 false=閉じない契約厳守」）:
-//   ランナー未登録 / 例外 / boolean 以外 は **すべて false（閉じない）**。
-//   「閉じられなくて困る」は復旧可能、「編集内容が消える」は復旧不能という非対称に従う。
+// 確認の処理が登録されていない・例外・真偽値でない返り値は、全部「閉じない」にする。
+// 閉じられないのは後で何とかなるが、消えた編集は戻らない。
 
 import type { Unsubscribe } from '../../shell/ipc/contract';
 
-/** 未保存確認ガードのランナー（`FileOpsController` が host に登録するもの）。 */
+/** 未保存の確認の処理（`FileOpsController` が登録する）。 */
 export type QuitGuardRunner = () => Promise<boolean>;
 
-/** U15 typed IPC のうち、この層が必要とする最小面（教訓 5.34 必要な口だけ取る）。 */
+/** メインプロセスの口のうち、ここで使うもの。 */
 export interface CloseRequestApi {
   readonly onCloseRequest: (runGuard: QuitGuardRunner) => Unsubscribe;
 }
 
 /**
- * ホスト（`globalThis`）から close 照会ブリッジを取り出す。preload の
- * contextBridge が無い環境（vitest / jsdom）では `undefined` を返し、呼び出し側は
- * 何も購読しない（honest no-op — 落ちない）。`log-sink.ts` の
- * `resolveDiagnosticLogSink` と同じ判定様式（形が合う時だけ受け入れる）。
+ * `globalThis` から、閉じる問い合わせの口を取り出す。preload の無い環境（単体テスト）では
+ * `undefined`。
  */
 export function resolveCloseRequestApi(host: unknown): CloseRequestApi | undefined {
   if (typeof host !== 'object' || host === null) return undefined;
@@ -35,28 +25,20 @@ export function resolveCloseRequestApi(host: unknown): CloseRequestApi | undefin
 }
 
 /**
- * ガードのランナーが **登録されていない** ときの代替判定（ホストが使う）。
+ * 確認の処理が登録されていないときの答え。
  *
- * なぜ必要か: `FileOpsController` は ErrorBoundary の内側に居るので、レンダラの描画
- * エラーを捕捉するとアンマウントされ、ランナーが外れる。そこで素の fail-closed
- * （常に false）を返すと **ウィンドウが二度と閉じられなくなる**（ブリック）。そこで
- * ガードが読むのと同じ単一基準（store の projectDirty）で:
- *   - クリーン → true（守るものが無いので、閉じてもデータ損失ではない）
- *   - ダーティ → false（fail-closed の契約は不変）
- * ダーティのままアンマウントされた場合はやはり閉じられない（残リスク）が、それは
- * 「未保存を勝手に捨てない」という契約そのもの。最終手段は OS のプロセス終了。
+ * 描画の例外で `FileOpsController` が外れると、確認の処理も無くなる。いつも「閉じない」と
+ * 答えると、ウィンドウを二度と閉じられない。そこで、未保存の変更が無ければ閉じ、あれば閉じない。
  */
 export function closeVerdictWithoutGuard(dirty: boolean): boolean {
   return !dirty;
 }
 
 /**
- * main の close 照会をレンダラの未保存確認ガードに繋ぐ（FR-107 の起動経路）。
+ * メインプロセスの問い合わせを、未保存の確認につなぐ。`getGuard` は問い合わせのたびに読むので、
+ * 確認の処理が差し替わっても古いものを使わない。
  *
- * `getGuard` は **呼ばれるたびに** 現在のランナーを読む（ref 経由）。コントローラの
- * 再マウントでランナーが差し替わっても stale なクロージャを掴まない（教訓 5.6 read live）。
- *
- * @returns 購読解除。ブリッジが無い環境では `undefined`（購読していない）。
+ * @returns 購読の解除。口が無い環境では `undefined`。
  */
 export function wireWindowCloseBridge(
   host: unknown,
@@ -68,10 +50,10 @@ export function wireWindowCloseBridge(
   if (api === undefined) return undefined;
   return api.onCloseRequest(async () => {
     const runGuard = getGuard();
-    // 未登録 = ガードを実行できない。「確認できないなら閉じない」が契約（fail-closed）。
+    // 確認できないなら閉じない。
     if (runGuard === null) return false;
     try {
-      // `=== true` は防御: 契約外の返り値（undefined 等）で閉じる方向へ倒さない。
+      // 真偽値以外の返り値で閉じないよう、`true` とだけ比べる。
       const allow = (await runGuard()) === true;
       if (allow) flushPrefs?.();
       return allow;

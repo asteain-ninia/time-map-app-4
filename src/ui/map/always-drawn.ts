@@ -213,7 +213,8 @@ export function missingAlwaysDrawnDecisions(
 /**
  * 必ず描く扱いが効いたときの、ステータスバーの文。ふつうに描かれているときは null。
  *
- * @param drawnIds いま描かれている地物@param depth その地物の深さ（分からなければ null）
+ * @param drawnIds いま描かれている地物
+ * @param depth その地物の深さ（分からなければ null）
  */
 export function describeForcedDraw(
   drawnIds: ReadonlySet<FeatureId>,

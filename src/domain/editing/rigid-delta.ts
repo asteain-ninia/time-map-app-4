@@ -1,42 +1,29 @@
-// U24 — THE rigid-move delta rule (FR-80 同一ベクトル / R3 seam), extracted so the
-// two places that need it cannot drift (教訓 5.29 単一真実源):
-//   - {@link moveDraggedVertexSet} (./move) applies it to produce the moved bodies;
-//   - {@link constrainSetSlide} (./slide) measures the set's gesture vector with it
-//     before scaling that vector down to the admissible intersection (N725-9).
+// まとめて動かすときの移動量の決まり。頂点の移動（`moveDraggedVertexSet`）と、
+// 滑りの制限（`constrainSetSlide`）が使う。
 //
-// LONGITUDE is measured as the SHORTEST wrapped delta: a primary at 179.9° dragged to
-// −179.9° has moved 0.2° east, not 359.8° west, and the companions must not be flung
-// around the globe. The whole-turn verdict is compared with a HALF-PERIOD tolerance,
-// NOT with `===`: `shortestLonDeltaDeg` folds through a modulo, so even a plainly
-// in-range delta comes back a few ULPs off its raw self and an exact comparison would
-// mistake that rounding for a seam crossing.
+// 経度の差は短いほうで測る。179.9 度から −179.9 度へは、東へ 0.2 度になる。
 //
-// Pure: no mutation, no globals.
+// 1 周を超えたかは `===` で比べず、半周のゆとりで見る。`shortestLonDeltaDeg` は剰余を通るので、
+// 範囲の中の差でも末尾の桁がずれ、またいだと読み違える。
 
 import type { WorldCoordinate } from '../coordinate';
 import { shortestLonDeltaDeg } from '../geo/longitude';
 import { LONGITUDE_PERIOD } from '../geo/seam';
 
-/** The one vector a rigid set move applies, plus whether the gesture wrapped the world. */
+/** 移動量と、1 周を超えたか。 */
 export interface RigidDelta {
   readonly dLon: number;
   readonly dLat: number;
   /**
-   * True iff the RAW longitude delta carried a whole ±360° turn (the user grabbed a
-   * wrap replica / dragged past the seam). Callers that place a point ABSOLUTELY must
-   * then re-place it on the branch {@link dLon} names, so one feature never straddles
-   * two ±360° frames (its bbox would degenerate to ~360° wide).
+   * 経度の差に 360 度の整数倍が入っていたか。点を絶対の位置に置く側は、{@link dLon} の周へ置き
+   * 直す。しないと、1 つの地物の頂点が 360 度離れた 2 か所に分かれる。
    */
   readonly wholeTurns: boolean;
 }
 
 /**
- * The displacement from `from` to `target` as ONE rigid vector.
- *
- * EXACTNESS in the overwhelmingly common case (|Δlon| ≤ 180): `dLon` is the RAW
- * difference — already the shortest one and bit-exact — so a caller that places the
- * primary at `target` verbatim and shifts companions by `dLon` moves them by exactly
- * the primary's own displacement.
+ * `from` から `target` への移動量。差が 180 度以下なら、`dLon` は引き算の結果そのままにする。
+ * `target` に置いた主の頂点と、`dLon` で動かした残りの頂点が、ずれずに動く。
  */
 export function rigidMoveDelta(from: WorldCoordinate, target: WorldCoordinate): RigidDelta {
   const rawDLon = target.lon - from.lon;

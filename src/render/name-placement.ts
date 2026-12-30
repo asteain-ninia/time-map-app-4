@@ -504,8 +504,8 @@ export function placedNameBox({ extent }: PlacedName, fontPx: number): NameBox {
 }
 
 /**
- * 土地の大きさを比べるための球。地図の平面で測ると、極に近い島が何倍も大きく数えられ、本土が広い国まで群島に
- * みなされる（B1064）。比にしか使わないので、大きさは問わない。
+ * 土地の大きさを比べるための球。地図の平面で測ると、極に近い島が何倍も大きく数えられ、
+ * 本土が広い国まで群島にみなされる。比にしか使わないので、大きさは問わない。
  */
 const COMPARED_ON = createGeoParams(1, 0);
 

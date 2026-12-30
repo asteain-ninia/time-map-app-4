@@ -1,6 +1,5 @@
-// 地物の歴史（系列）と、ある年に有効な記録を探す共通処理。確定処理（`apply-proposal.ts`・`apply-*-proposal.ts` とその
-// 各手順）と、確定と同じ区間を事前に数える処理（`affiliation/emptied-parents.ts` の結ぶの計画）の両方で使う（教訓
-// 5.44。別々に探すと、書き込む系列と数える系列が食い違う）。純粋。
+// 地物の歴史と、ある年に効いている記録を探す共通の処理。確定と、確定の前の数えの両方が使う。
+// 別々に探すと、書く系列と数える系列が食い違う。
 
 import { resolveAt, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { visibleFeatureName, type Feature } from '../feature';
@@ -11,9 +10,8 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
 /**
- * `featureId` の歴史を返す。記録の置き場は自身の歴史の錨の 1 通りだけで、1 つの地物の歴史は 1 本だけである（技術方針
- * §6.15。どちらに反するファイルも、開くときの検査で検出し、修復ダイアログで修正する）。そのため確定時の書き込み
- * 先もこれで取得する。その年に地物が記録されているかは確認しない（{@link recordInSeriesAt}）。
+ * `featureId` の歴史。1 つの地物の歴史は 1 本だけで、記録は自分の歴史にだけ入る（反する
+ * ファイルは、開くときに修復する）。その年に記録があるかは見ない（{@link recordInSeriesAt}）。
  */
 export function findHistoryIn(
   histories: readonly FeatureHistory[],
@@ -26,12 +24,7 @@ export function findHistoryIn(
   return { index, history };
 }
 
-/**
- * 系列 `series` において `at` に有効な歴史の錨と、その錨に含まれる `featureId` の記録を返す（その年に有効な錨が無い、
- * または錨に含まれていなければ undefined）。有効な錨は `resolveAt` が判定する（開始が `at` 以前で最も新しい錨を選び、
- * その錨の終了で区切る）。系列を 1 本決めてから取得する箇所（自身の歴史・上位領域の歴史・編集前後の系列）ではこれを
- * 使う。どの歴史に書かれた記録かを探す場合は {@link featureRecordAtIn} を使う。純粋。
- */
+/** 系列 `series` で `at` に効いている錨と、`featureId` の記録。無ければ undefined。 */
 export function recordInSeriesAt(
   series: AnchorSeries,
   featureId: FeatureId,
@@ -44,10 +37,7 @@ export function recordInSeriesAt(
   return feature === undefined ? undefined : { entry: resolution.entry, feature };
 }
 
-/**
- * `featureId` の、`at` に有効な記録を返す（自身の歴史のみを参照し、無ければ undefined）。確定の
- * 手順と、確定と同じ区間を事前に数える計画（`affiliation/emptied-parents.ts`）の両方でこれを使う。
- */
+/** `featureId` の、`at` に効いている記録。自分の歴史だけを見る。無ければ undefined。 */
 export function featureRecordAtIn(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
@@ -59,14 +49,9 @@ export function featureRecordAtIn(
 }
 
 /**
- * 記録のどこかにある名前のうち、**名前のある記録で錨の始まりが最も新しいもの**を地物ごとに集めた表。
- * 自分の系列の記録と、ほかの系列の錨に載った写しは、始まりが同じときにだけ自分の系列を優先する（
- * 写しは古い可能性があるため）。名前が空・内部 ID と同じ記録は「名前が無い」として数えない
- * （{@link visibleFeatureName}）。名前のある記録がどこにも無い地物は表に入らない。
- *
- * 記録から名前を引く決まりはこの表と {@link featureDisplayNameIn} の 1 本で、修復ダイアログの
- * 呼び名（`ui/file-ops/repair-names.ts`）も読み込み検査の報告行（`persistence/consistency.ts`）も
- * ここを通る（教訓 5.44。引く順の写しを作らない）。純粋。
+ * 地物ごとの、名前のある記録のうち錨の始まりが最も新しいものの名前。始まりが同じなら、
+ * 自分の系列の記録を優先する。名前が空か内部 ID と同じ記録は数えない
+ * （{@link visibleFeatureName}）。
  */
 export function latestRecordedNames(
   histories: readonly FeatureHistory[],
@@ -95,21 +80,14 @@ export function latestRecordedNames(
 }
 
 /**
- * `featureId` の表示名を、記録のどこかから引く。その年に自分の記録が無い地物（終わった上位領域など）を
- * 断りの文で言うとき用（B432）。名前の決まり（仮決定 74）: **その年に居る地物は、一覧・地図と同じく
- * 名前が無ければ id で呼ぶ。記録から引くのは、その年に居ない地物だけ。** 引く順は 1 つに決める:
- *   1. `at` の年に自分の記録があれば、その記録の名前だけを見る。名前が無ければ undefined を返し、
- *      別年の名前は返さない（呼び手が id へ落とす）。
- *   2. 自分の記録が無ければ、その年に効く写し（ほかの系列に載った記録）の名前。
- *   3. 写しも無ければ、名前のある記録のうち、錨の始まりが最も新しいもの
- *      （{@link latestRecordedNames}。始まりが同じときにだけ自分の系列を優先）。
- * その年に効く写し（2）は、その年の名前として、後の年の新しい記録（3）より先に返す。
- * 名前のある記録がどこにも無ければ undefined（呼び手が id へ落とす）。
+ * `featureId` の表示名を記録から引く。
  *
- * `at` が記録の途切れの中の年だと、3 は後の年の名前を返すことがある。その年に記録が無い地物を
- * 呼ぶための名前であり、改名後の名前で呼ぶのが画面のほかの場所（修復ダイアログ）と揃う。
- * `latest` は 3 の表を呼び手が使い回すための口（予告のように描くたびに何度も引く所用。
- * 渡さなければ引くたびに作る）。純粋。
+ * 1. `at` の年に自分の記録があれば、その名前だけを見る。名前が無ければ undefined（呼び出し側が
+ *    ID を使う）。ほかの年の名前は返さない。
+ * 2. 自分の記録が無ければ、その年に効いている、ほかの系列に載った記録の名前。
+ * 3. それも無ければ、{@link latestRecordedNames} の名前。改名した後の名前になることがある。
+ *
+ * `latest` は 3 の表を使い回すための引数。渡さなければ、そのたびに作る。
  */
 export function featureDisplayNameIn(
   histories: readonly FeatureHistory[],

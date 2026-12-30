@@ -1,6 +1,4 @@
 /// <reference types="vite/client" />
 
-// Build-time application version (HB-9 バージョン情報). Injected by Vite `define`
-// from package.json `version`; the same constant is defined in the vitest config
-// so the バージョン情報 view + its tests read ONE source of truth (§4 単一の真実源).
+// アプリの版。Vite が `package.json` の `version` を埋め込む。vitest の設定にも同じ定数がある。
 declare const __APP_VERSION__: string;

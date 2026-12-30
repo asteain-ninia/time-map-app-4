@@ -1,6 +1,5 @@
-// 重なりの解決の書き戻し（U06）: 優先した面の形を削る面から引き、溶接・角の共有・錨の割り方を
-// 揃えて、削る面の自身の歴史の錨へ書き込む。確定のバインディング（`consistency-binding.ts`）が
-// 提案ごとに結び付ける。
+// 重なりの解決の書き戻し。優先した面の形を削る面から引き、頂点の共有をそろえて、削る面の歴史の錨に
+// 書く。`consistency-binding.ts` が提案ごとに結び付ける。
 
 import { effectiveEnd, resolveAt, withEntrySnapshot } from '../domain/anchor-series';
 import { finishProcessSteps, type Conflict, type Resolution, type ResolutionRow } from '../domain/consistency/index';
@@ -76,8 +75,6 @@ import { ringShapeViolationsIntroduced, type JoinedRingAt } from './ring-hierarc
 import { vertexNamesOver } from '../domain/snap-mark';
 import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-context';
 
-// --- U06 difference write-back (applyResolution) ----------------------------
-
 /** 削って土地を検算した輪の並びと、その年。 */
 interface JoinedRing {
   readonly at: TimePoint;
@@ -100,10 +97,9 @@ interface MidEdgeCutCorner {
 }
 
 /**
- * B198 (ア): 前の切り口に共有した新しい角が、後の優先面の辺の変形で共有できなくなったとき。
- * その年に優先面と重ならないというだけで止めると、同じ削りで空けた隙間が残る。
- * この解決に入る前の同じ錨の面から引き直した形が、今の形を完全に含むときだけ、その年の削り直しを用意する。
- * 優先面を曲げたり、別の錨の記録や元の土地の外を足したりしない。
+ * 前の切り口と共有した角が、後の優先した面の変形で共有できなくなったときの、削り直しの材料。
+ * その年に重ならないからと止めると、同じ削りで空いた隙間が残る。この解決の前の形から引き直した
+ * 形が、いまの形を完全に含むときだけ返す。
  */
 function sourceForGapRetrim(
   original: DomainRoot,
@@ -125,9 +121,8 @@ function sourceForGapRetrim(
   if (sourceAt.kind !== 'present') return undefined;
   const liveVertices = verticesAt(work, time);
   const adjustIds = new Set(referencedVertexIds(adjust));
-  // 角も辺の途中の頂点も、後の年で新しい番号へ付け替わっていることがある（頂点を動かした
-  // 確定処理）。番号そのもので参照すると、付け替えに追従した面同士でも「共有を失った」と
-  // 判定できず、隙間が残る。同じ角の、その年の呼び名の組（書き置き）で照合する。
+  // 角も辺の途中の頂点も、より新しい年では新しい番号に付け替わっていることがある。番号で比べると
+  // 「共有を失った」と見分けられず隙間が残るので、同じ角の、その年の番号で照らし合わせる。
   const lostCorner = [...cutCorners].some(([corner, track]) => {
     const namesNow = (id: VertexId) => vertexNamesOver(original.snapMarks, new Set([id]), track.time, calendar)(time);
     const cornerNames = namesNow(corner);
@@ -162,16 +157,16 @@ function sourceForGapRetrim(
 }
 
 /**
- * 記録の形だけを `from` の形に替える。読んだ地物でなく記録に当てるので、解散の年の直轄領（印と所属を外して読む）を
- * 削っても、記録は直轄領のまま残り、上位領域が戻れば直轄領に戻る。
+ * 記録の形だけを `from` の形に替える。読み取った地物ではなく記録に当てるので、解散の年の直轄領を
+ * 削っても記録は直轄領のまま残る。
  */
 function withShapeOf(from: LeafFeature): (own: Feature) => Feature {
   return (own) => (own.kind === 'leaf' ? withLeafShape(own, from.shape) : own);
 }
 
 /**
- * 削る面 `adjust` の `time` の形を、この解決に入る前の形 `raw` へ戻したルート（その年を削り直す材料）。同じ
- * 頂点が `work` のその年に別の座標であるなら、戻すと同じ年に座標が 2 つになるため `undefined` を返す。
+ * 削る面 `adjust` の `time` の形を、この解決の前の形 `raw` へ戻した根（その年を削り直す材料）。
+ * 同じ頂点がその年に別の座標にあるなら、座標が 2 つになるので `undefined`。
  */
 function withShapeBeforeTrim(
   work: DomainRoot,
@@ -193,10 +188,9 @@ function withShapeBeforeTrim(
 }
 
 /**
- * B482: 前の年に削ってできた穴や切り口の頂点が、優先した面と一緒にこの年に動いた結果、削る面の領土リングの関係が
- * 新しく壊れている（穴が外周の外へ出るなど）ときだけ、削り直す入力として、この解決に入る前の形へ戻したルートを返す。
- * 優先した面は「もう重なっていない」と判定されるため、そのまま続けると壊れた形が記録に入る。壊れていない年は、
- * 追随して動いた形のままにする（所有者の裁定）。
+ * 前の年の削りでできた頂点が、優先した面と一緒にこの年に動いて、削る面の輪の関係を新しく壊した
+ * （穴が外周の外へ出るなど）ときだけ、解決の前の形へ戻した根を返す。優先した面とは「もう
+ * 重なっていない」と判定されるので、そのまま続けると壊れた形が記録に入る。
  */
 function sourceForBrokenRings(
   original: DomainRoot,
@@ -214,7 +208,10 @@ function sourceForBrokenRings(
   return withShapeBeforeTrim(work, adjust, raw, rawVertices, time);
 }
 
-/** `time` の年の削る面を、この解決に入る前の形へ戻した根。その年に居ないか、戻せなければ undefined。 */
+/**
+ * 削る面を、`time` の年だけ解決の前の形へ戻した根。その年に存在しないか、戻せなければ
+ * undefined。
+ */
 function sourceBeforeTrim(
   original: DomainRoot,
   work: DomainRoot,
@@ -291,23 +288,21 @@ function trimSchedule(
   return { years, onFollow };
 }
 
-/** 削る年ごとに区切る削り（{@link applyResolutionAt}）。削れなければ undefined を返す。 */
+/** 年ごとに区切る削り（{@link applyResolutionAt}）。削れなければ undefined を返す。 */
 type TrimSteps = Generator<void, DomainRoot | undefined, void>;
 
-/** 削りで戻さない頂点が無いこと（{@link applyResolutionAt} の B310）。 */
+/** 戻さない頂点が無いこと。 */
 const NOTHING_WITHHELD: ReadonlySet<VertexId> = new Set();
 
 /**
- * U06: 解決を 1 つ当てる。優先した面との重なりを削る面から引き、削った形をその年の歴史の錨に書いた状態を返す。集合演算が
- * できないか、削る面が末端地物として解決できなければ `undefined` を返し、呼び出し側が断る（教訓 5.22）。
+ * 解決を 1 つ当てる。削る面から優先した面を引き、その年の歴史の錨に書いた根を返す。
+ * 集合演算ができないか、削る面が末端地物でなければ `undefined`。
  *
- * `steps` は同じ削りを、削る年ごとに区切る口。後の年に歴史の錨が多い面を削ると年の数だけ掛かるので、
- * 確定の手続きはこれで進め、途中で画面へ譲る。
- *
- * `rows` は同じ回に当てる全部の行（当てる順）。同じ地物を削る行が 2 つ以上あれば、残す側の地物を合わせて見て、
- * 年ごとに全部引いてから角の動きを反映する。全部覆われる年は存在を切る（B668）。渡さなければ 1 行ずつ見る。
- *
- * `followedRings` は、削った面の追従で壊れた輪の覚え（B626・B991）。呼び手が、確定する形の違反を読む。
+ * - `steps`: 同じ削りを年ごとに区切って進め、途中で画面へ処理を譲る。
+ * - `rows`: 同じ回に当てる全部の行（当てる順）。同じ地物を削る行が 2 つ以上あれば、
+ *   残す側を合わせて見て、全部覆われる年は存在を切る。渡さなければ 1 行ずつ見る。
+ * - `followedRings`: 削った面の追従で壊れた輪の記録。呼び出し側が、確定する形の違反を調べるのに
+ *   使う。
  */
 export function applyResolutionAt(
   access: DomainRootAccess,
@@ -319,14 +314,15 @@ export function applyResolutionAt(
   readonly steps: (state: DomainRoot, conflict: Conflict, resolution: Resolution, rows?: readonly ResolutionRow[]) => TrimSteps;
   readonly joinedRingAt: JoinedRingAt;
 } {
-  // 別の年の切り口を辺へ入れると頂点列は作り直される。検算した輪は、地物と輪の番号で引き、年ごとに覚える。
+  // ほかの年の切り口を辺へ入れると頂点の並びが変わるので、確かめた輪を、地物と輪の番号で年ごとに
+  // 覚える。
   const joinedRings = new Map<string, Map<number, JoinedRing>>();
   const joinedOf = (id: FeatureId, ring: string) => joinedRings.get(stringTupleKey([id, ring]));
   const nextVertexId = access.nextVertexId;
   const nextRingId = access.nextRingId;
   const later = new LaterBodies(calendar);
-  // 優先した面ごとの、この解決で採番した切り口の角（座標のキー → 頂点）。優先した面の輪は 1 つの点に 1 つの
-  // 頂点しか参照できないため、別の地物や別の年を同じ点で削ったときも、同じ頂点を使う（B514）。
+  // 優先した面ごとの、この解決で作った切り口の角（座標のキー → 頂点）。優先した面の輪は 1 つの点で
+  // 1 つの頂点しか参照できないので、別の地物や年を同じ点で削るときも同じ頂点を使う。
   const cutsOn = new Map<FeatureId, Map<string, Vertex>>();
   // まとめた行の計算は最初の行で済む。確定をやり直す回は別の配列になる。
   const handled = new WeakMap<readonly ResolutionRow[], Set<FeatureId>>();
@@ -336,11 +332,14 @@ export function applyResolutionAt(
     adjustId: FeatureId,
     priorities: readonly LeafFeature[],
     onFollow: ((at: TimePoint) => void) | undefined,
-    /** 戻さない優先した面の頂点（下の B310 の注記）。 */
+    /** 戻さない頂点（下の {@link applyResolutionAt} の打ち直しの説明）。 */
     withheld: ReadonlySet<VertexId> = NOTHING_WITHHELD,
-    /** 戻して辺の途中に入り、後の年に別の座標を持つ頂点を、ここへ集める（下の B310 の注記）。 */
+    /** 戻して辺の途中に入り、より新しい年に別の座標を持つ頂点を、ここへ集める。 */
     sliding?: Set<VertexId>,
-    /** 削りを止める年（重なりの期間の終わりと存続期間の編集の区間の終わりの早いほう）。無ければ null。 */
+    /**
+     * 削りを止める年（重なりの期間の終わりと、存続期間の編集の区間の終わりの早いほう）。無ければ
+     * null。
+     */
     stop: TimePoint | null = null,
     /** 重なりの検出が挙げた次の切れ目（どちらかの面の形が次に変わる年）。無ければ null。 */
     nextSlice: TimePoint | null = null,
@@ -360,35 +359,31 @@ export function applyResolutionAt(
     const grouped = priorities.length < 8 ? undefined : yield* prepareGroupedLandCuts(
       landOfShape(original.shape, store), priorities.map((priority) => landOfShape(priority.shape, store)),
     );
-    // 途中の輪には最後には残らない辺や角がある。同じ年の引き算が全部済んでから、まとめて追従させる。
+    // 途中の輪には最後に残らない辺や角があるので、同じ年の引き算が全部済んでからまとめて
+    // 追従させる。
     for (const priority of priorities) {
       yield;
       const adjustArea = landOfShape(adjust.shape, vertices);
       const priorityArea = landOfShape(priority.shape, store);
       if (adjustArea === undefined || priorityArea === undefined) return undefined;
       if (!landsMeet(adjustId, adjustArea, priority.id, priorityArea)) continue;
-      // 面の全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105。分け残しと同じ 1 本。§5.44）。
-      // 引いた結果は 1 つの連続の枠にあるので、整列し直さない。全部覆われた年は、削る面がその年に居なくなる（所有者の裁定
-      // B77）。
+      // 面を引き、引けたことを確かめ、集合演算が消した一直線上の頂点を打ち直す。全部覆われた年は、
+      // 削る面がその年に存在しなくなる。
       //
-      // 打ち直す点には、優先した面の頂点のうち、削る前の削る面の輪の上に無いものも足す（B282）。集合演算は一直線上の点を
-      // 消すので、足さないと、優先した面の辺の途中の頂点が共有にならない。戻した点は下の溶接の (A) で共有頂点になる。輪の
-      // 上にあるものは、外から触れているだけの点なので戻さない（頼まれていない共有ができる）。
+      // 打ち直す点には、優先した面の頂点のうち、削る前の輪の上に無いものも足す。足さないと、
+      // 優先した面の辺の途中の頂点が共有にならない。輪の上にあるものは外から触れているだけなので、
+      // 足さない（頼まれていない共有ができる）。
       //
-      // 戻した頂点が後の年に動くと、付いて行った削る面の輪が壊れることがある（B310: 一直線上の頂点が、後の年に同じ辺の上を
-      // 角の外まで滑ると、辺が折り返す）。そのときは、戻して辺の途中に入った頂点のうち、後の年に別の座標を持つものを全部、
-      // 戻さずに削り直す（その頂点は共有しない）。判定は、全部の年を削り終えてから、下の `resolveWith` の呼び手が行う。後の
-      // 年でも重なっていれば、同じ解決がその年を削り直すので、途中の折り返しは残らない。溶接で置き換わった角の付け替え
-      // （`snapWeldedCorners`）と、削った面の角を優先した面に入れる処理（`shareTrimmedCorners`）も、同じときに共有をやめる
-      // （技術方針 §6.13）。存続期間の編集の確定は輪の検査を通らないので、ここで見る。
+      // 打ち直した頂点がより新しい年に動くと、付いて行った輪が壊れることがある（一直線上の頂点が
+      // 角の外まで滑ると、辺が折り返す）。そのときは、より新しい年に別の座標を持つ頂点を全部、
+      // 戻さずに削り直す。判定は全部の年を削り終えてから、下の `resolveWith` の呼び出し側が行う。
+      // 存続期間の編集の確定は輪の検査を通らないので、ここで見る。
       yield;
       const { restorable, subtracted } = yield* subtractKept(adjust, adjustArea, vertices, priority, priorityArea, store, withheld, grouped);
       if (subtracted.kind === 'empty') {
-        // 全域を失う年だけを切り落とす。止める年、次の錨の始まり、その錨の効く終わり、次の切れ目（優先した面の形が
-        // 次に変わる年）のうち、最も早い年まで存在を消し、それより新しい記録は残す。次の切れ目で、面は切る前の形で
-        // 戻り、同じ解決処理がその年の優先した面で削り直す。次の切れ目を入れないと、優先した面がより新しい年に
-        // 縮んでも、削る面が戻らない（B661）。どの年にも存在しなくなれば、歴史ごと削除する。空になった上位領域は、
-        // 存続期間の編集・削除と同じ後始末で扱う（下）。
+        // 全部覆われる年だけ存在を切る。止める年・次の錨の始まり・その錨の終わり・優先した面の形が
+        // 次に変わる年のうち、最も早い年まで切る。形が変わる年を入れないと、優先した面がより新しい
+        // 年に縮んでも、削る面が戻らない。どの年にも存在しなくなれば、歴史ごと消す。
         if (stop !== null && compareTime(time, stop, calendar) >= 0) return state;
         const run = ownRunAt(state, adjustId, time, stop);
         if (run === undefined) return undefined;
@@ -396,22 +391,18 @@ export function applyResolutionAt(
         return cutAdjustExistence(state, run.index, adjustId, [{ start: time, end: until }]);
       }
       if (subtracted.kind !== 'ok') return undefined;
-      // HB3-10: 削った境界を、既にある頂点へ溶接する。候補は次の順に優先する。
-      //   (A) 優先した面。削った境界の上の点は、優先した面の頂点そのものなので、同じ id を引いて共有頂点にする（FR-30 /
-      //       FR-31）。別の id にすると、後でドラッグしたときに離れ、重なりが戻る。
-      //   (B) 削る面自身。触っていない角の id を保つ。同じ面を何回も削るので、無いと、次の回が前の回の溶接と、前からの共有を
-      //       消してしまう（FR-95）。
-      //   (C) 削る面の上位領域の直轄領（近い順）。直轄領は下位領域の境界の頂点を id で引いているので（B192）、切り口の角が
-      //       既に直轄領の頂点にあることがある。無いと、同じ座標に 2 つ目の id ができ、直轄領が付いて来なくなる（B198）。
-      // 候補はこの 3 つだけにする。触れているだけの隣へ溶接すると、頼まれていない共有を作る。ただし、削る面が引いていた角 d が
-      // (A) で相手の角 e に置き換わったら、d を引いていたほかの面情報も e へ付け替える（下の `snapWeldedCorners`）。
+      // 削った境界を、既にある頂点へ溶接する。候補は次の順に優先する。
+      //   (A) 優先した面。同じ ID を引いて共有頂点にする。別の ID にすると、後でドラッグしたときに
+      // 離れて重なりが戻る。
+      //   (B) 削る面自身。触っていない角の ID を保つ。無いと、次の回の削りが前の回の共有を消す。
+      //   (C) 削る面の上位領域の直轄領（近い順）。無いと、同じ座標に 2 つ目の ID ができ、
+      // 直轄領が付いて来なくなる。これ以外の、触れているだけの隣へは溶接しない（頼まれていない
+      // 共有ができる）。ただし、(A) で角 d が相手の角 e に置き換わったら、d を引いていたほかの面も
+      // e へ付け替える（`snapWeldedCorners`）。
       //
-      // 相手の頂点が後の年に動くか、別の頂点へ付け替えられるなら、削った面もその年から一緒に動く（所有者の裁定。吸着と同じ
-      // `followCitedVerticesAt`）。溶接せずに別の id で同じ場所に置く形は採らない。後の年に隙間か重なりができる。一緒に動いた
-      // 結果の重なりと自己交差は、ダイアログのやり直しと形の検査が見る（面積 0 になったリングだけは、下で落とす。B322）。
-      //
-      // ただし、削る面が同じ点に元から自分の角 d を引いていて、相手の角 e が後の年に d を残して動くなら、e に替えず d の
-      // ままにする（{@link cornersPartingLater}）。
+      // 相手の頂点がより新しい年に動けば、削った面も一緒に動く。溶接せず別の ID で同じ場所に
+      // 置くと、より新しい年に隙間か重なりができる。ただし、e だけがより新しい年に
+      // d を残して動くなら、d のままにする（{@link cornersPartingLater}）。
       const parting = cornersPartingLater(state, adjust, vertices, priority, store, time, later);
       const cuts = cutsOn.get(priority.id) ?? new Map<string, Vertex>();
       cutsOn.set(priority.id, cuts);
@@ -432,7 +423,7 @@ export function applyResolutionAt(
       const ends = endsOf(adjust.shape, vertices.byId);
       const built = buildLandShape(subtracted.land, { nextVertexId: mintCorner, nextRingId }, candidates.flat(), prior, ends);
       if (built === undefined) return undefined;
-      // 保存して読み直した形の面積を確かめる。崩れた形を書くと偽の重なりが出て、やめるしかなくなる。
+      // 保存して読み直した形の面積を確かめる。崩れた形を書くと、偽の重なりが出て確定できなくなる。
       if (!(yield* shapeKeepsLandSteps(built, subtracted.land))) return undefined;
       for (const v of built.vertices) if (minted.has(v.id)) cuts.set(vertexCoordKey(v.coordinate), v);
       yield;
@@ -443,7 +434,7 @@ export function applyResolutionAt(
       adjust = result;
       vertices = createVertexStore(built.vertices);
       restored.push(...restorable);
-      // 残す面どうしの共有辺にできた切り口は、次の引き算で削る面の輪から消えても両側で共有する。
+      // 残す面どうしの共有辺にできた切り口は、次の引き算で削る面の輪から消えても、両側で共有する。
       // 途中の形は辺を探すためだけに使い、追従させない。
       if (sharedBorders.has(priority.id)) {
         const interim = reshapeInOwnHistory(bordered.histories, adjustId, time, withShapeOf(adjust), built.vertices, calendar);
@@ -454,11 +445,12 @@ export function applyResolutionAt(
     if (adjust === original) return state;
     const trimmed = adjust;
     const bodies = referencedVertexBodies(trimmed, vertices);
-    // 削る面自身の歴史の、その年の錨だけを書き換える（無ければ挿入する。より古い年の形は変えない。FR-55）。その年に
-    // 面が存在しなければ断る。
+    // 削る面自身の歴史の、その年の錨だけを書き換える（無ければ挿入する）。より古い年の形は
+    // 変えない。その年に面が存在しなければ断る。
     const histories = reshapeInOwnHistory(bordered.histories, adjustId, time, withShapeOf(trimmed), bodies, calendar);
     if (histories === undefined) return undefined;
-    // 東西の端をつないだ片は、元の輪の切れ目を通らない。全部引いて土地を検算した並びを、追従による移動の比較元にする。
+    // 東西の端をつないだ片は、元の輪の切れ目を通らない。全部引いて確かめた並びを、追従による移動の
+    // 比較の元にする。
     const originals = new Map(original.shape.rings.map((ring) => [ring.id, ring]));
     for (const ring of trimmed.shape.rings) {
       if (ring.circlingSide !== undefined) continue;
@@ -473,7 +465,7 @@ export function applyResolutionAt(
       }
       joinedRings.set(stringTupleKey([adjustId, ring.id]), joined.set(timeKeyOf(time), { at: time, run }));
     }
-    // 根の全部の欄を広げて残す（`uiSettings` を落とすと、読み込んだ配色が消える。FR-109/110）。
+    // 根の全部の欄を残す。`uiSettings` を落とすと、読み込んだ配色が消える。
     const written: DomainRoot = { ...state, histories };
     const followed = followCitedVerticesAt(state, written, adjustId, time, calendar, later);
     followedRings.record(written, followed, trimmed, time);
@@ -489,22 +481,20 @@ export function applyResolutionAt(
       }
     }
     const snapped = snapWeldedCorners(state, followed, pairs, time, store, later);
-    // 後追いと付け替えまで終わったら、この削りで新しく面積 0 になったリングを削除する（B322）。溶接した角が、より
-    // 新しい年に同じリングの別の頂点の座標へ動くと、面積の無いリングになる。リングが無くなれば、上の「全域を失う年」
-    // と同じに扱う（B77）。後追いで何も書き換えておらず、削った形にも面積 0 のリングが無ければ、調べるものは無い
-    // （付け替えは `breaksTrimmedRings` が守る）。
+    // 追従と付け替えの後で、この削りで新しく面積 0 になった輪を消す。溶接した角が、より新しい年に
+    // 同じ輪の別の頂点の座標へ動くとできる。追従で何も書き換えておらず、削った形にも面積
+    // 0 の輪が無ければ、調べなくてよい（付け替えは `breaksTrimmedRings` が守る）。
     const builtBodies = new Map(bodies.map((v) => [v.id, v.coordinate]));
     if (followed === written && zeroAreaRingKeys(trimmed, (id) => builtBodies.get(id)).size === 0) return snapped;
     return dropNewlyZeroAreaRings(state, snapped, adjustId, time);
   };
-  // 重なりが見つかった年に掛ける。後の年にだけ重なる相手は、押した年には居ない。削りは次の錨まで効くので、先に、削る面の
-  // 系列を重なりの終わる年で割る（B153）。割らないと、もう重ならない年まで削れたままになる。終わる年は確定の検査が見つけた
-  // 期間（`ConflictSpan.until`）で、`stopOf`（存続期間の編集の、新しく効くようになった区間の終わり）のほうが早ければ、
-  // そちらで割る。
+  // 重なりが見つかった年ごとに削る。削りは次の錨まで効くので、先に、重なりの終わる
+  // 年（`stopOf` のほうが早ければそちら）で削る面の系列を分ける。分けないと、もう重ならない年まで
+  // 削れる。
   //
-  // 期間の途中に始まる削る面の錨も、まだ重なっていれば、同じ解決で全部削る。別の相手で先に削った解決が、戻しの錨を期間の
-  // 途中に挿していることがある。切れ目の年だけを削ると、検出のやり直しのたびに 1 つずつしか進まず、相手が多いと、やり直しの
-  // 上限を超えて編集ごと断る。
+  // 期間の途中に始まる削る面の錨も、まだ重なっていれば全部削る。切れ目の年だけを削ると、
+  // 重なりの調べ直しのたびに 1 つずつしか進まず、相手が多いとやり直しの上限を超えて編集ごと
+  // 断られる。
   const resolveWith = function* (
     state: DomainRoot,
     conflict: Conflict,
@@ -566,7 +556,7 @@ export function applyResolutionAt(
       }
       if (together !== undefined) {
         const covered = yield* coveredThroughRun(source, together, adjustId, time, stop, withheld);
-        // 全部覆われた後の戻り方は、組ごとの削りに従う（B666）。
+        // 全部覆われた後の戻り方は、組ごとの削りに従う。
         if (covered === 'temporary') return undefined;
         if (covered) {
           const cut = cutAdjustExistence(source, covered.index, adjustId, [{ start: time, end: covered.until }]);
@@ -582,10 +572,10 @@ export function applyResolutionAt(
         next = yield* trimAt(work, time, adjustId, priorities, track, withheld, sliding, stop, nextSlice);
       }
       if (next === undefined) return undefined;
-      // この削りに追従した、より新しい年の輪が壊れたら、すぐにその年をこの解決に入る前の形へ戻す（B626・B991）。長い
-      // 辺は反対回りに読まれるので、残したまま進むと、その年の削りも、合わせて全部覆われるかの判定（B668）も、違う
-      // 土地を読むことになる。戻した年は、残した面と重なるなら、この後の年として削る。戻せない年は、確定時の
-      // チェックで断る。
+      // この削りに追従した、より新しい年の輪が壊れたら、すぐにその年を解決の前の形へ戻す。
+      // 長い辺は反対回りに読まれるので、残したまま進むと、その年の削りも覆われるかの判定も、
+      // 違う土地を読む。戻した年は、残した面と重なるなら、この後で削る。戻せない年は、確定の検査で
+      // 断る。
       const restoredYears: TimePoint[] = [];
       for (const at of followedRings.yearsOf(adjustId)) {
         const restored = sourceBeforeTrim(state, next, adjustId, at);
@@ -594,11 +584,11 @@ export function applyResolutionAt(
         restoredYears.push(at);
         next = restored;
       }
-      // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有頂点にする（B198）。
-      // 年ごとに入れるので、同じ解決で後の錨を削るときは、優先した面に入った頂点へ溶接する。
+      // 削った面の角が優先した面の辺の途中に乗ったら、優先した面にも同じ頂点を入れて共有する。
+      // 年ごとに入れるので、より新しい錨を削るときは、その頂点へ溶接する。
       if (next === work) continue;
       yield;
-      // 削りの切り口が、削る前に隣と共有していた辺の途中にできたら、その隣にも同じ頂点を入れる（B448・B440）。
+      // 削りの切り口が、削る前に隣と共有していた辺の途中にできたら、その隣にも同じ頂点を入れる。
       const keptIds = new Set(priorities.map((f) => f.id));
       const newCorners = newCornersOf(source, next, adjustId, time);
       let bordered = yield* shareCutBorderCorners(
@@ -625,8 +615,8 @@ export function applyResolutionAt(
             const beforeAdjustIds = new Set(referencedVertexIds(beforeAdjust));
             const afterPriorityIds = new Set(referencedVertexIds(afterPriority));
             const store = verticesOfAt(shared, time, [afterAdjust]);
-            // B282: 前から優先面にあった一直線の中点を削った面にも戻したときに限る。
-            // 元から曲がった角の後追いは、所有者が選んだ従来の記録を維持する。
+            // 前から優先した面にあった一直線上の点を、削った面にも戻したときに限る。元から曲がった
+            // 角の追従では、所有者が選んだ記録を保つ。
             for (const ring of afterAdjust.shape.rings) {
               const ids = ring.vertexIds;
               ids.forEach((middle, i) => {
@@ -642,18 +632,17 @@ export function applyResolutionAt(
             }
           }
         }
-        // 削った面が参照しなくなった頂点が、直轄領だけに一直線上の頂点として残るなら、直轄領からも削除する（B324 の
-        // C-2）。
+        // 削った面が参照しなくなった頂点が、直轄領だけに一直線上の頂点として残るなら、直轄領からも
+        // 消す。
         bordered = dropReleasedDirectDomainVertices(work, shared, adjustId, kept.id, time, calendar);
       }
       work = bordered;
     }
     return work;
   };
-  // B310 の判定（`trimAt` の注記）。輪が壊れていて、より新しい年に滑る戻した頂点があれば、それを戻さずに削り直した
-  // 結果を返す（その頂点は、どの年でも共有しない）。削り直しても別の理由で輪が壊れるときも、削り直したほうを返す。
-  // 戻すと、その壊れに折り返しが重なって記録に入る（存続期間の編集の確定は輪の形を検査しない。B322）。削り
-  // 直せないときだけ、元の結果を返す。
+  // 輪が壊れていて、より新しい年に滑る打ち直した頂点があれば、それを戻さずに削り直した結果を返す。
+  // 削り直しても別の理由で壊れるときも、削り直したほうを返す（戻すと、折り返しも重なって記録に
+  // 入る）。削り直せないときだけ、元の結果を返す。
   const steps = function* (
     state: DomainRoot,
     conflict: Conflict,
@@ -668,7 +657,7 @@ export function applyResolutionAt(
       const work = yield* resolveWith(state, conflict, resolution, NOTHING_WITHHELD, sliding, together);
       if (work === undefined || sliding.size === 0 || !breaksTrimmedRings(state, work)) return work;
       const retried = yield* resolveWith(state, conflict, resolution, sliding, undefined, together);
-      // 削り直しで外した頂点は、確定の直前に境をつなぐときにも戻さない（B310）。
+      // 削り直しで外した頂点は、確定の直前に境をつなぐときにも戻さない。
       if (retried !== undefined && withheldByFace !== undefined) {
         const skipped = withheldByFace.get(id) ?? new Set<VertexId>();
         for (const vertex of sliding) skipped.add(vertex);
@@ -701,9 +690,8 @@ export function applyResolutionAt(
 }
 
 /**
- * 削る面 `adjustId` の、`time` に効いている自分の歴史の錨の区間。`index` は歴史の番号、`until` は区間の終わり
- * （止める年 `stop`・次の歴史の錨の始まり・その錨の効く終わりの最も早い年。どれも無ければ null）。その年に自分の
- * 歴史の錨へ載っていなければ undefined。
+ * `time` に効いている、削る面自身の歴史の錨の区間。`until` は区間の終わり（`stop`・次の錨の
+ * 始まり・その錨の終わりの最も早い年。無ければ null）。その年に自分の錨が無ければ undefined。
  */
 function ownRunAt(
   state: DomainRoot,
@@ -725,10 +713,7 @@ function ownRunAt(
   return { index: found.index, until: bounds[0] ?? null };
 }
 
-/**
- * 同じ回に、同じ地物を削る側に選んだ行のまとまり（B668）。残す側の地物を合わせると削る地物が全部覆われる年を、
- * 一部ずつ削らずに見分けるのに使う。
- */
+/** 同じ回に、同じ地物を削る行のまとまり。残す側を合わせると全部覆われる年を見分けるのに使う。 */
 interface TrimmedTogether {
   /** その地物を削る行。 */
   readonly rows: readonly ResolutionRow[];
@@ -737,12 +722,13 @@ interface TrimmedTogether {
 }
 
 /**
- * 回の行 `rows` のうち、地物 `adjustId` を削る行のまとまり。次のときは合わせて見ない（undefined。1 行ずつ削る）。
+ * `rows` のうち、地物 `adjustId` を削る行のまとまり。次のときは undefined（1 行ずつ削る）。
+ *
  * - その地物を削る行が 1 つだけ。
- * - 残す側の地物のどれかが、同じ回に、その地物を削らない別の地物に削られる。残す側の地物を合わせた形が、行を当てる
- *   途中で縮むので、合わせた形で先に判定すると、1 行ずつ削った結果と土地が違うことがある（優先が輪になる形）。
- *   削る相手が、その地物を削る別の行の残す側なら、合わせた形は変わらないので合わせて見る。
- * - その地物を残す側に選んだ行が、その地物を削る行の間に並ぶ。その行の相手は、途中まで削られた形で削られる。
+ * - 残す側のどれかが、同じ回に、その地物を削らない別の地物に削られる。途中で残す側が縮むので、
+ *   1 行ずつ削った結果と違う土地になることがある。
+ * - その地物を残す側に選んだ行が、その地物を削る行の間にある。その行の相手は、途中まで削られた
+ *   形で削られる。
  */
 function trimmedTogether(
   rows: readonly ResolutionRow[],
@@ -772,9 +758,9 @@ function trimmedTogether(
 }
 
 /**
- * 削る面 `adjust` から残す面 `kept` を引く。確定の削り（{@link applyResolutionAt}）と、合わせて全部覆われるかの判定
- * （{@link coveredTogetherAt}）で共通して使う処理（開発ガイド §5.44）。打ち直す点の決め方は確定の削りの注記（B282・
- * B310）。`restorable` は、打ち直す候補にした残す面の頂点。
+ * 削る面 `adjust` から残す面 `kept` を引く。確定の削り（{@link applyResolutionAt}）と、
+ * 全部覆われるかの判定（{@link coveredTogetherAt}）が使う。`restorable` は、打ち直す候補にした
+ * 残す面の頂点。
  */
 function* subtractKept(
   adjust: LeafFeature,
@@ -803,7 +789,8 @@ function* subtractKept(
       : { kind: 'world', shape: joined };
     return { restorable, subtracted: { kind: 'ok', land } };
   }
-  // 一周の輪が関わる計算は、両方の面の一直線上の頂点を全部戻す。戻さないと決めた点と、外から触れているだけの点を除く。
+  // 一周の輪が関わる計算では、両方の面の一直線上の頂点を全部戻す。戻さないと決めた点と、
+  // 外から触れているだけの点は除く。
   const cut = grouped?.next(adjustArea, keptArea) ?? (yield* subtractLandSteps(adjustArea, keptArea, []));
   if (cut.kind !== 'ok' || cut.land.kind === 'planar') return { restorable, subtracted: cut };
   const shape = withoutPassingPoints(cut.land.shape, [...adjustPoints, ...restorable.map((v) => v.coordinate)]);
@@ -818,9 +805,8 @@ interface TrialFace {
 }
 
 /**
- * 引いた結果 `land` を、記録へ書いて読み直したのと同じ形の面にする。番号は仮のもので、記録には入れない。
- * 確定の削りが断る形（読み直すと面積が変わる）と、書いた後の後始末が要る形（面積 0 の輪。
- * {@link dropNewlyZeroAreaRings}）は undefined。
+ * 引いた結果 `land` を、記録に書いて読み直したのと同じ形の面にする。番号は仮のもの。
+ * 読み直すと面積が変わる形と、面積 0 の輪がある形は undefined。
  */
 function* trialFace(
   adjust: LeafFeature,
@@ -840,22 +826,21 @@ function* trialFace(
 }
 
 /**
- * 引き算 1 回と、その結果を読み直す確かめで、広さが動きうる量の上限（輪の長さの合計 × 目盛りの幅の倍数）。
+ * 引き算 1 回で広さが動きうる量の上限（輪の長さの合計 × 目盛りの幅の倍数）。
  *
- * 1 回の間に広さを見比べる確かめは、引き算の検算（面 = 残り + 共通部分）と、記録の形に直した前後の見比べ（両方向）の
- * 3 つ。どれも、比べる 2 つの形の輪の長さの合計 × 1 目盛りまでの違いを通す。1 つの形の輪の長さは、削る面と残す側の面の
- * 全部の輪の長さの合計 P を超えないので、合わせて 2P × 3 = 6P。ほかに、共通部分の点の丸めと、ここで広さを測るときの丸めが
- * それぞれ 2P まである。合計の 10P より大きく取る。
+ * 広さを見比べる確かめは 3 つあり、どれも、比べる 2 つの形の輪の長さの合計 × 1 目盛りまでの
+ * 違いを通す。1 つの形の輪の長さは、両方の面の合計 P を超えないので、合わせて 2P × 3 = 6P。
+ * 共通部分の点の丸めと、ここで測るときの丸めが 2P ずつ。合計の 10P より大きく取る。
  */
 const GRID_SLACK_PER_CUT = 16;
 
-/** 輪の長さの合計が `perimeter` の面どうしで、`cuts` 枚を全部引く間に広さが動きうる量の上限。 */
+/** 輪の長さの合計が `perimeter` のとき、`cuts` 枚を引く間に広さが動きうる量の上限。 */
 const slackOfCuts = (perimeter: number, cuts: number): number => (GRID_SLACK_PER_CUT * perimeter * (cuts + 1)) / QUANTIZE_SCALE;
 
 /**
- * 残す側のどの面とも重ならない円が削る面の中にあり、その広さが丸めの上限の和より大きいか。大きければ、どの順番で引いても
- * その円の土地は無くならないので、全部は覆われない。残す側の面が削る面の外へ広がっていて広さの合計では決まらないときも、
- * 自分と交わる輪郭の面が混じって広さを測れないときも、ここで決まる。一周の輪を持つ面があれば調べない。
+ * 残す側のどの面とも重ならない円が削る面の中にあり、その広さが丸めの上限の和より大きいか。
+ * 大きければ、どの順番で引いても全部は覆われない。残す側が削る面の外へ広がっているときや、
+ * 輪郭が自分と交わって広さを測れないときも、これで決まる。一周の輪を持つ面があれば調べない。
  */
 function keepsOpenDisc(adjust: Land, kept: readonly Land[]): boolean {
   if (adjust.kind !== 'planar') return false;
@@ -866,21 +851,24 @@ function keepsOpenDisc(adjust: Land, kept: readonly Land[]): boolean {
 }
 
 /**
- * 残す側の面を全部引いても、削る面が必ず残ると言えるか（{@link coveredTogetherAt} が計算を省くための証明）。
+ * 残す側を全部引いても、削る面が必ず残ると言えるか（{@link coveredTogetherAt} の計算を
+ * 省くため）。
  *
- * 引き算 1 回で減る広さは、引く面の広さと、丸めの上限（{@link GRID_SLACK_PER_CUT}）の和を超えない。だから、今残っている
- * 広さが、まだ引いていない面の広さの合計と、全部の回の丸めの上限の和より大きければ、どの順番で引いても全部は無くならない。
- * 引き算が「残りは丸めの幅の細い片だけ」と読んで残りなしとする広さも、その 1 回分の丸めの上限に収まる。
- * 差がこの中に入るとき（ちょうど覆う・丸めの幅だけ足りない）は何も言えないので、引いて確かめる。
+ * 1 回で減る広さは、引く面の広さと丸めの上限（{@link GRID_SLACK_PER_CUT}）の和を超えない。
+ * だから、いまの残りが、まだ引いていない面の広さと残りの回の丸めの上限の和より大きければ、
+ * 必ず残る。差がこの中なら何も言えないので、引いて確かめる。
  */
 interface LeftoverProof {
-  /** 削る面を全部引いた後にも必ず残るか。`rest` は途中の残り、`remaining` はまだ引いていない面の広さの合計。 */
+  /** 必ず残るか。`rest` は途中の残り、`remaining` はまだ引いていない面の広さの合計。 */
   readonly surelyLeft: (rest: Land, remaining: number) => boolean;
   /** 残す側の面ごとの広さ。 */
   readonly keptDeg2: readonly number[];
 }
 
-/** {@link LeftoverProof} を作る。広さを測れない面があれば undefined。残す側の面が多いと時間がかかるので、面ごとに区切る。 */
+/**
+ * {@link LeftoverProof} を作る。広さを測れない面があれば undefined。残す側が多いと
+ * 時間がかかるので、面ごとに区切る。
+ */
 function* leftoverProof(adjust: Land, kept: readonly Land[]): Generator<void, LeftoverProof | undefined, void> {
   const own = measureLand(adjust);
   if (own === undefined) return undefined;
@@ -904,17 +892,18 @@ function* leftoverProof(adjust: Land, kept: readonly Land[]): Generator<void, Le
 }
 
 /**
- * 年 `time` に、削る面が、同じ回にその面を削る行（`together`）の残す側の面を合わせると全部覆われるか（B668）。
+ * 年 `time` に、同じ回の行（`together`）の残す側を合わせると、削る面が全部覆われるか。
  *
- * 判定は、確定の削りと同じ引き算（{@link subtractKept}）を、始める面を替えて記録へ書かずに続けて行う。
- * 古い年の削りで座標を丸めた角が残す側の境に入っていると、
- * 引く順番によって、目盛りの幅ほどの細い残りが出ることがある。どれか 1 つの始め方で全部覆われれば、覆われると答える。判定だけが「全部覆われる」と言って土地が消えないよう、
- * 確定の削りが断る・後始末が要る形（引き算が計算できない、読み直すと面積が変わる、面積 0 の輪ができる、相手がその年に
- * 1 枚の面でない）は、覆われないと答えて通常の削りへ任せる。その年に重なりが続いていない行（{@link holdsAt}）と、
- * その年に居ない相手・重なっていない相手は飛ばす。
+ * 確定の削りと同じ引き算（{@link subtractKept}）を、始める面を替えて、記録へ書かずに続ける。
+ * 丸めた角が残す側の境に入っていると、引く順番によって目盛りの幅ほどの細い残りが
+ * 出ることがあるので、どれか 1 つの始め方で全部覆われれば、覆われるとする。
  *
- * 残す側の面が多いと引き算の回数が増える（始め方を替えるので、最大で面の数の 2 乗）。広さだけで必ず残ると言えたら
- * （{@link LeftoverProof}）、そこで覆われないと答える。区切りは面 1 枚ごと。
+ * 判定だけが「覆われる」と言って土地が消えないよう、確定の削りが断る形や後始末が要る
+ * 形になったら、覆われないと答えて通常の削りに任せる。その年に重なりが続いていない
+ * 行（{@link holdsAt}）と、存在しない相手・重なっていない相手は飛ばす。
+ *
+ * 引き算は最大で面の数の 2 乗回になるので、必ず残ると言えたら（{@link LeftoverProof}）そこで
+ * 終える。
  */
 function* coveredTogetherAt(
   state: DomainRoot,
@@ -988,17 +977,16 @@ interface CoveredRun {
 }
 
 /**
- * 年 `time` から、削る面のその年の歴史の錨の区間（{@link ownRunAt}）の終わりまで、削る面が、残す側の面を合わせると
- * 全部覆われ続けるか（B668）。覆われ続けるなら、存在を切る区間を返す。途中で覆われなくなるなら temporary。
+ * 年 `time` から、削る面のその年の錨の区間（{@link ownRunAt}）の終わりまで、全部覆われ続けるか。
+ * 覆われ続けるなら、存在を切る区間を返す。途中で覆われなくなるなら temporary。
  *
- * 区間の途中で、残す側の面が変わる年にも、その年の形で判定する。その年は、どれかの行の重なりが変わる年
- * （{@link TrimmedTogether.changes}）と、残す側の面の今の記録で形が変わる年（{@link shapeChangesOf}）。検出は削る前の
- * 記録で切れ目を決めるので、先に当てた行の削りで、残す側の面がより新しい年に頂点の動きに付いて行くようになった年は
- * 前者に入らない（B679）。**途中で覆われなくなる区間は、最初の年も合わせて見ない**: 1 行ずつ削ると、削る面は先に
- * 削られた形でその年に戻り、行の並ぶ順番によっては戻らない（`docs/現状.md` の B666）。合わせて存在を切ると、切る前の
- * 形で戻ることになり、土地の結果が今と変わる。区間の終わりまで覆われ続けるなら、1 行ずつ削っても、どの順番でも
- * 区間の全部で存在しなくなるので、土地の結果は同じになる。
+ * 区間の途中で、行の重なりが変わる年（{@link TrimmedTogether.changes}）と、残す側のいまの記録で
+ * 形が変わる年（{@link shapeChangesOf}）にも判定する。重なりは削る前の記録で調べているので、
+ * 先に当てた行の削りで残す側が動くようになった年は、前者に入らない。
  *
+ * 途中で覆われなくなる区間は、最初の年も合わせて見ない。1 行ずつ削ると、削る面は削られた形でその
+ * 年に戻るが、合わせて存在を切ると、切る前の形で戻り、土地の結果が変わる。終わりまで覆われ
+ * 続けるなら、どちらでも結果は同じになる。
  */
 function* coveredThroughRun(
   state: DomainRoot,
@@ -1033,10 +1021,10 @@ function* coveredThroughRun(
   return { ...run, years: [time, ...later.map(([, at]) => at)] };
 }
 
-/** {@link shapeChangesOf} の覚え。歴史は書き換えるたびに別の物になる。 */
+/** {@link shapeChangesOf} のキャッシュ。歴史は書き換えるたびに別のオブジェクトになる。 */
 const shapeChangesCache = new WeakMap<FeatureHistory, readonly TimePoint[]>();
 
-/** 歴史の持ち主について、記録の形が変わる年（現れる年・存在しなくなる年も入る。名前だけが変わる年は入らない）。 */
+/** 記録の形が変わる年。現れる年と存在しなくなる年を含み、名前だけが変わる年は含まない。 */
 function shapeChangesOf(history: FeatureHistory): readonly TimePoint[] {
   const known = shapeChangesCache.get(history);
   if (known !== undefined) return known;
@@ -1063,12 +1051,10 @@ function shapeChangesOf(history: FeatureHistory): readonly TimePoint[] {
 }
 
 /**
- * 残す側の面を合わせて全部覆う面の存在を切った後の、境の後始末（B681）。`before` は切る前、`cut` は切った後のルート。
- * 1 行ずつの削りで行ごとに相手の辺に対して行う 2 つの後始末を、合わせて覆った全部の面と判定した年 `years` の全部に
- * 対して行う。具体的には、切った面と境を共有していた隣へ残す側の面の頂点を入れる処理（{@link shareCutBorderCorners}）
- * と、切った面が参照しなくなった頂点が直轄領だけに残る場合に直轄領からも削除する処理
- * （{@link dropReleasedDirectDomainVertices}）。今の行の相手だけで行うと、ほかの面の辺の途中に頂点が残り、残る辺が
- * 行の並ぶ順番で変わってしまう。
+ * 残す側を合わせて全部覆った面の存在を切った後の、境の後始末。`before` は切る前、`cut` は切った
+ * 後の根。隣へ残す側の頂点を入れる処理（{@link shareCutBorderCorners}）と、参照されなくなった
+ * 頂点を直轄領から消す処理（{@link dropReleasedDirectDomainVertices}）を、合わせた全部の面と、
+ * 判定した全部の年 `years` に行う。いまの行の相手だけに行うと、残る頂点が行の順番で変わる。
  */
 function* settleCoveredBorders(
   before: DomainRoot,
@@ -1090,13 +1076,17 @@ function* settleCoveredBorders(
   return work;
 }
 
-/** {@link offRings} が辺を緯度の帯で先に落とすときの余白（度）。`liesMidEdge` の幅（目盛り 2 つ）より十分広い。 */
+/**
+ * {@link offRings} が辺を緯度で先に除くときの余白（度）。`liesMidEdge` の幅（目盛り
+ * 2 つ）より十分広い。
+ */
 const OFF_RINGS_LAT_SLACK = 1e-4;
 
 /**
- * `candidates` のうち、`feature` の輪の頂点とも、辺の途中とも重ならないもの（B282。削りで戻す点を絞る）。同じ点かは、溶接と
- * 同じ量子化の鍵で見る。2 目盛り以内の点を候補に足すのは、U06 の丸める前の交点で優先した面の境と確かめられるときだけ。
- * 丸めた輪から拾う幅は広げない（B311）。頂点の多い面でも遅くならないよう、辺を緯度 1 度ごとの帯に分けて見る。
+ * `candidates` のうち、`feature` の輪の頂点とも辺の途中とも重ならないもの（打ち直す点を絞る）。
+ * 同じ点かは、溶接と同じ量子化のキーで見る。2 目盛り以内の点を足すのは、丸める前の交点で優先した
+ * 面の境と確かめられるときだけ。頂点の多い面でも遅くならないよう、辺を緯度 1 度ごとの帯に分けて
+ * 見る。
  */
 function offRings(candidates: readonly Vertex[], feature: LeafFeature, store: VertexStore): {
   readonly provenance: readonly Vertex[];
@@ -1126,8 +1116,8 @@ function offRings(candidates: readonly Vertex[], feature: LeafFeature, store: Ve
     if (corners.has(vertexCoordKey(v.coordinate))) continue;
     const edges = bands.get(Math.floor(v.coordinate.lat)) ?? [];
     const near = edges.filter((e) => liesMidEdge(v.coordinate, e.a, e.b));
-    // 分割などでは 2 目盛りの近さが必要だが、元の辺から 1 目盛り内側の頂点は
-    // 前から触れていたとは限らない。近い辺について差分の計算と同じ格子で照合する。
+    // 分割などでは 2 目盛りの近さが要るが、元の辺から 1 目盛り内側の頂点は、前から触れていたとは
+    // 限らない。近い辺は、差の計算と同じ格子で照らし合わせる。
     if (near.some((e) => {
       const a = anchorLonToRef(e.a.lon, v.coordinate.lon);
       const b = anchorLonToRef(e.b.lon, a);
@@ -1140,13 +1130,14 @@ function offRings(candidates: readonly Vertex[], feature: LeafFeature, store: Ve
 }
 
 /**
- * 優先した面の頂点 e のうち、削る面が同じ点に別の頂点 d を引いていて、`time` より後の年に e だけが別の点へ動く記録が
- * あるもの（B642）。削る面の角を e に替えると、d を使うほかの面情報も e に付け替わり（{@link snapWeldedCorners}）、
- * 触っていない後の年の形が変わる（所有者の裁定「触っていない錨に影響を与えては行けません」）。溶接の候補から e を外すと、
- * 全部が d のままで、互いの共有も切れない。付け替えだけを止めると、削る面は e、隣は d を引き、後の年に離れるか重なる。
+ * 優先した面の頂点 e のうち、削る面が同じ点に別の頂点 d を引いていて、`time` より新しい年に
+ * e だけが動くもの。e に替えると、d を使うほかの面も e に付け替わり
+ * （{@link snapWeldedCorners}）、触っていない、より新しい年の形が変わる。溶接の候補から
+ * e を外すと、全部が d のままで、互いの共有も切れない。
  *
- * `time` から動く年の手前までだけ e にして、動く年から d に戻す形は採らない: d を使う面情報ごとに動く年の歴史の錨が増え、
- * 前の年に e へ吸着した地物が d と e のどちらに付いて行くのかを、書き置きから読めなくなる。
+ * 付け替えだけを止める案は採らない。削る面は e、隣は d を引き、より新しい年に離れるか重なる。
+ * 動く年の手前までだけ e にする案も採らない。d を使う面ごとに歴史の錨が増え、e へ吸着した地物が
+ * d と e のどちらに付いて行くのかを記録から読めなくなる。
  */
 function cornersPartingLater(
   state: DomainRoot,
@@ -1175,19 +1166,19 @@ interface CornerBefore {
 }
 
 /**
- * 削りの溶接で、削る面が引いていた角 d が、同じ座標にある優先した面の頂点 e に置き換わった組（d → e）を返す。
+ * 溶接で、削る面の角 d が、同じ座標の優先した面の頂点 e に置き換わった組（d → e）を返す。
  *
- * 組にするのは、e の角が d の角の続きであるものだけ: 輪の隣の頂点の少なくとも 1 つが、削る前の d の辺の上にある。同じ点かは、
- * `vertexCoordKey` と同じく日付変更線をまたいで読む（`samePointAcrossSeam`。削る面が経度 180、相手が -180 の形がある。開発
- * ガイド §5.107）。d の輪が削りで丸ごと消え、e の角が別の輪の続きなら組にしない（2 つの輪が 1 点で接し、その点を別々の id で
- * 持つ形）。当てはまる d が 2 つ以上あるときも組にしない。
+ * e の角が d の角の続きであるものだけを組にする。つまり、輪の隣の頂点の少なくとも 1 つが、
+ * 削る前の d の辺の上にある。同じ点かは、日付変更線をまたいで見る（`samePointAcrossSeam`）。
+ * 次は組にしない。
  *
- * 削る前から e だった角の続きも組にしない。これは角の両側の辺ごとに見る。面情報全体で「前から e を引いていたか」を見ると、点で
- * 接する飛び地の輪が e を引いているだけで、d を使うほかの面情報が付け替わらない。d が、同じダイアログで前の相手を削ったときに入った
- * 頂点でも、同じに扱う。
+ * - d の輪が削りで消え、e の角が別の輪の続きであるもの（2 つの輪が 1 点で接していた形）。
+ * - 当てはまる d が 2 つ以上あるもの。
+ * - 削る前から e だった角の続き。これは角の両側の辺ごとに見る。面全体で見ると、
+ *   点で接する飛び地の輪が e を引いているだけで、d を使うほかの面が付け替わらない。
  *
- * 置き換わる先は、削る面が別の番号で同じ点に持っていた頂点のこともある。日付変更線の両側に 1 つずつ頂点を持つ帯は、
- * 削った後に両側の片がつながると、片方の頂点だけが残る。残らなかったほうを共有していた面も付け替える（B665）。
+ * 置き換わる先は、削る面が同じ点に別の番号で持っていた頂点のこともある。日付変更線の両側に頂点を
+ * 持つ帯は、削った後に両側がつながると、片方だけが残る。
  */
 function weldedCorners(
   adjust: LeafFeature,
@@ -1200,7 +1191,8 @@ function weldedCorners(
   const now = new Set(referencedVertexIds(trimmed));
   const partner = new Set(referencedVertexIds(priority));
   const own = new Set(referencedVertexIds(adjust));
-  // 削る前の角を座標の鍵で引けるようにする。削った形から消えた角は d の候補で、残った角は、e が前から e だったかを見る。
+  // 削る前の角を座標のキーで引けるようにする。消えた角は d の候補、残った角は、e が前から
+  // e だったかを見るのに使う。
   const cornersByKey = new Map<string, CornerBefore[]>();
   for (const ring of adjust.shape.rings) {
     const ids = ring.vertexIds;
@@ -1244,9 +1236,8 @@ function weldedCorners(
 }
 
 /**
- * 削る面が、区間 `lost` の間、全域を失って存在しなくなる形にする（B77）。その区間の存在を切り、どの年にも
- * 存在しなくなれば歴史ごと削除し、空になった上位領域の後始末まで行う。引いた結果が空の年（`trimAt`）と、面積 0 の
- * リングを削除してリングが無くなった年（{@link dropNewlyZeroAreaRings}）で使う。
+ * 削る面を、区間 `lost` の間、存在しない形にする。どの年にも存在しなくなれば歴史ごと消し、
+ * 空になった上位領域の後始末まで行う。
  */
 function cutAdjustExistence(
   state: DomainRoot,
@@ -1257,32 +1248,30 @@ function cutAdjustExistence(
   const found = state.histories[index];
   if (found === undefined || found.featureId !== adjustId) return undefined;
   const series = cutSeries(found.series, adjustId, lost, calendar);
-  // 空になった上位領域の後始末も行う。唯一の下位領域が全域を失うと、下位領域の無い錨が残り、どの年にも存在しない
-  // 国になる。計画は、存続期間の編集と同様に、切る前の記録に当てる。
+  // 唯一の下位領域が無くなると、下位領域の無い国の錨が残るので、上位領域も後始末する。計画は、
+  // 切る前の記録から立てる。
   const plans = planIntervalEmptiedParents(state.histories, adjustId, lost, calendar);
   let histories: readonly FeatureHistory[] = state.histories.map((h, i) =>
     i === index ? { featureId: adjustId, series } : h);
   histories = withoutOwnerlessHistory(histories, adjustId);
   histories = cutEmptiedParents(histories, plans, calendar);
-  // 上位領域の記録がここで切れると、上位領域が終わったより新しい年に最上位の地物として存在していた直轄領が、
-  // 存在しないと読まれる。確定の後始末（`settleVacatedAggregates`）はそれを通常の面として書くので、ここで先に書く。
-  // 後にすると、この後にその直轄領を削る行が何も削らず、書き戻された面が、残すと選んだ面と重なったまま確定する
-  // （B1041）。
+  // 上位領域がここで終わると、より新しい年に最上位の地物として存在していた直轄領が、存在しないと
+  // 読まれる。確定の後始末（`settleVacatedAggregates`）がそれを通常の面として書くが、それでは遅い。
+  // この後に直轄領を削る行が何も削らず、残すと選んだ面と重なったまま確定するので、ここで先に書く。
   const cutIds = new Set([adjustId, ...plans.map((plan) => plan.featureId)]);
   if (histories.some((h) => directDomainParentsIn(h.series, h.featureId).some((id) => cutIds.has(id)))) {
     histories = keepReleasedDirectDomains(state.histories, histories, calendar);
   }
-  // 上位領域がどの年からも消えたら、それを指すより古い年の記録の所属を外す。外さないと、壊れた参照（dangling-parent）
-  // が残り、保存できない（B191）。
+  // 上位領域がどの年からも消えたら、それを指す記録の所属を外す。外さないと、壊れた参照が残って
+  // 保存できない。
   histories = scrubReferencesToVanished(state.histories, histories, calendar);
   return { ...state, histories };
 }
 
 /**
- * 面積 0 のリング（符号付き面積がちょうど 0 で、同じ座標を繰り返す）の、リング id → 座標の並びのキー。キーは、削る
- * 前のリングと比べるため、開始点と向きに依存しない形に揃える。面積は量子化の格子の整数で計算し、細い三角形を 0 と
- * 誤判定しないようにする。同じ座標を繰り返さないリングは含めない（8 の字型は符号付き面積が打ち消し合っても両側に
- * 土地がある）。
+ * 面積 0 の輪（符号付き面積がちょうど 0 で、同じ座標を繰り返す）の、輪の ID → 座標の並びの
+ * キー。キーは始点と向きによらない。面積は量子化した整数で計算し、細い三角形を 0 と誤らない。
+ * 同じ座標を繰り返さない輪は含めない（8 の字の輪は、面積が打ち消し合っても土地がある）。
  */
 function zeroAreaRingKeys(
   feature: LeafFeature,
@@ -1297,8 +1286,7 @@ function zeroAreaRingKeys(
     if (coords.some((c) => c === undefined)) continue;
     const keys = coords.map((c) => vertexCoordKey(c!));
     if (new Set(keys).size === keys.length) continue;
-    // 経度の継ぎ目をまたぐリングでも面積を計算できるよう、前の頂点からの差を 1 周の範囲に収めて
-    // 加算する。
+    // 日付変更線をまたぐ輪でも計算できるよう、前の頂点からの差を 1 周の範囲に収めて足す。
     const points: { readonly x: number; readonly y: number }[] = [];
     let x = 0;
     let prevLonCell: number | undefined;
@@ -1326,10 +1314,9 @@ function zeroAreaRingKeys(
 }
 
 /**
- * 後追いと付け替えの後で、この削りによって新しく面積 0 になったリングだけを削除する（B322）。対象は、削る面の `time`
- * から先に始まる歴史の錨だけ。削る前からあった面積 0 のリングは削除しない（B323）。削除するリングの配下にある穴・飛び
- * 地も削除する。リングが残ればその歴史の錨の形だけを書き換え、無くなれば、その歴史の錨の区間を
- * {@link cutAdjustExistence} で切る。
+ * 追従と付け替えの後で、この削りで新しく面積 0 になった輪と、その中の穴・飛び地を消す。対象は、
+ * 削る面の `time` 以降の歴史の錨だけ。削る前からあった面積 0 の輪は消さない。輪が
+ * 1 つも残らなければ、その錨の区間を {@link cutAdjustExistence} で切る。
  */
 function dropNewlyZeroAreaRings(
   before: DomainRoot,
@@ -1396,13 +1383,13 @@ function dropNewlyZeroAreaRings(
 }
 
 /**
- * 削りの溶接で置き換わった角の組（{@link weldedCorners}）ごとに、d を e へ吸着したのと同じに、d を使う全部の面情報を e に
- * 付け替える（所有者の答え）。「頂点」の道具と同じ `applyWeldSnap` を使う（開発ガイド §5.44）。後ろの錨へ持ち込み、e の後の
- * 年の動きに追わせ、吸着の記録を残す。`before` は削る前の根（e の後の年の動きを取る）。
+ * 溶接で置き換わった角の組（{@link weldedCorners}）ごとに、d を使う全部の面を e に付け替える。
+ * 「頂点」ツールの吸着と同じ `applyWeldSnap` を使う。`before` は削る前の根（e のより新しい年の
+ * 動きを読む）。
  *
- * 付け替えた結果、どこかの錨で領土リングが新しく壊れるなら、その組は付け替えず d のまま残す。存続期間の編集の確定は輪の
- * 検査を通らないので、ここで見る。e が後の年に d を残して動く組も付け替えない（B642）。ふつうは溶接の前に外れるが
- * （{@link cornersPartingLater}）、削る面が別の輪で e を引いていれば、e は溶接の候補に残ってここへ来る。
+ * 付け替えるとどこかの錨で輪が新しく壊れる組と、e がより新しい年に d を残して動く組は、
+ * d のまま残す。後者はふつう溶接の前に外れるが（{@link cornersPartingLater}）、削る面が別の輪で
+ * e を引いていると、ここへ来る。
  */
 function snapWeldedCorners(
   before: DomainRoot,
@@ -1433,9 +1420,8 @@ function snapWeldedCorners(
 
 
 /**
- * 面の土地の形・外接矩形と、仮の差し引き結果のキャッシュ（B454）。重なりが多いと、`shareTrimmedCorners` が
- * 解決ごとにすべての面を計算し直す。地物の記録と頂点データが前と同じ参照なら、キャッシュした形を
- * 使う。頂点データの参照が 1 つでも変われば計算し直すため、結果は変わらない。
+ * 面の形・外接矩形と、試した引き算の結果のキャッシュ。重なりが多いと `shareTrimmedCorners` が
+ * 解決ごとに全部の面を計算し直すため。地物の記録と頂点のデータが前と同じ参照のときだけ使う。
  */
 interface ShapeBox { readonly minLon:number; readonly maxLon:number; readonly minLat:number; readonly maxLat:number }
 const shapeBoxCache=new WeakMap<LeafFeature,{bodies:readonly (Vertex|undefined)[];shape:GeoMultiPolygon|undefined;box:ShapeBox|undefined}>();
@@ -1487,9 +1473,9 @@ function subtractTrialOk(subject:GeoMultiPolygon,clip:GeoMultiPolygon):boolean{
 /** 辺の途中へ入れた頂点。`along` は、辺が沿う軸。 */
 interface AxisInsert { readonly along:'lon'|'lat'; readonly at:number }
 /**
- * `after` が、`before` の緯線か経線に沿う辺の途中に、その線上にちょうど位置する頂点を入れただけの形なら、追加した
- * 頂点を返す。斜めの辺に入れた頂点は目盛りへ丸めた分だけ辺を曲げるので、1 つでもあれば undefined。180 度以上の辺と
- * 経度 180 度をまたぐ辺も、連続した経度への変換が変わりうるため undefined。
+ * `after` が、`before` の緯線か経線に沿う辺の途中に、ちょうどその線上の頂点を入れただけの
+ * 形なら、足した頂点を返す。それ以外は undefined。斜めの辺の頂点は丸めで辺を曲げ、180 度以上の
+ * 辺と経度 180 度をまたぐ辺は連続した経度への変換が変わりうるので、除く。
  */
 function axisInserts(before:GeoMultiPolygon,after:GeoMultiPolygon):AxisInsert[]|undefined{
   const inserts:AxisInsert[]=[];
@@ -1520,18 +1506,18 @@ const insertsOutside=(inserts:readonly AxisInsert[],box:ShapeBox):boolean=>inser
   :[-720,-360,0,360,720].every(turn=>at+turn<box.minLon-OFF_RINGS_LAT_SLACK||at+turn>box.maxLon+OFF_RINGS_LAT_SLACK));
 
 /**
- * 削りでできた共通の境の途中の角を、優先した面と共有する（B198 のウ・エ）。候補は 2 通りある。
- * - 削る前からあった角: 隣の頂点まで優先した面の辺に沿い、その区間が削る前の面の内側だったもの。前から触れていただけの角や
- *   境は入れない。
- * - この削りで新しくできた角: 優先した面の辺の途中に乗り、隣の頂点が同じ辺の上にあるもの。後の年の錨は、前の年の削りを引き
- *   継いだ形から削るので、区間の中点が元の輪の上に乗り、1 つ目の見方では外れる。
+ * 削りでできた境の途中の角を、優先した面と共有する。候補は 2 通り。
  *
- * 同じ辺に揃う角は、まとめて試してから領土リングを検査し、だめなら 1 つずつ試す（1 つずつでは両方落ちる形がある）。
+ * - 削る前からあった角: 隣の頂点まで優先した面の辺に沿い、その区間が削る前の面の内側だったもの。
+ *   前から触れていただけの角や境は入れない。
+ * - この削りでできた角: 優先した面の辺の途中に乗り、隣の頂点が同じ辺の上にあるもの。
+ *   より新しい錨は、前の年の削りを引き継いだ形から削るので、1 つ目の見方では外れる。
  *
- * 歴史の錨は増やさず、その辺を引き、頂点が辺の途中に乗る全部の年の錨に入れる。頂点がほかの年に別の座標を持つなら、その年と
- * 重なる錨には入れない（B198 のイ）。入れると領土リングどうしが重なる・穴が外へはみ出す・輪が自分と交わる・長さ 0 の辺が
- * できる形は、T 字のまま残す（切り口は目盛りへ丸めるので、優先した面の辺からわずかに外へ出ることがある。検査は
- * `breaksTrimmedRings`）。
+ * 同じ辺の角は、まとめて試してから 1 つずつ試す（1 つずつでは両方落ちる形がある）。
+ *
+ * 歴史の錨は増やさず、その辺を引く全部の年の錨に入れる。頂点がほかの年に別の座標を持つなら、
+ * その年と重なる錨には入れない。入れると輪が壊れる形（`breaksTrimmedRings`）は、
+ * 辺の途中に乗ったままにする。
  */
 function* shareTrimmedCorners(
   before: DomainRoot,
@@ -1554,8 +1540,8 @@ function* shareTrimmedCorners(
       ? oldLand.kind === 'world' && locateInWorldArea(point, oldLand.shape) === POINT_LOCATION.Inside
       : [-360, 0, 360].some((turn) =>
           locatePointInMultiPolygon(createCoordinate(point.lon + turn, point.lat), alignedOld) === POINT_LOCATION.Inside);
-  // 相手の外接矩形から離れた頂点は、相手の辺に乗らない。同じ年に相手が多いと、切り口のほとんどがほかの相手の物なので、
-  // 相手の輪をたどる前に外す。矩形の幅が半周以上の面と、一周する面は、矩形で外さない。
+  // 相手の外接矩形から離れた頂点は、相手の辺に乗らないので先に除く。幅が半周以上の面と一周する
+  // 面は、矩形で除かない。
   const otherBox = shapeAndBoxOf(other, initialStore).box;
   const reachesOther = ({ coordinate }: Vertex): boolean =>
     otherBox === undefined || otherBox.maxLon - otherBox.minLon >= 180 || boxesMeet(edgeBoxOf(coordinate, coordinate), otherBox);
@@ -1582,12 +1568,11 @@ function* shareTrimmedCorners(
       probes.push({midpoint:{...a,coordinate:midpoint},ends:[a,b]});
     }
   }
-  // 先に元の輪（変更の無い辺）の上の中点を帯の索引で除外する。優先した面の輪を全ての元の角で
-  // 走査しない。丸めで元の輪からわずかに外れた点も新しい境界の根拠にしない。穴も飛び地も含む元の面の
-  // 内側だけを見る。
+  // 変わっていない辺の上の中点を先に除く。丸めで元の輪からわずかに外れた点も、
+  // 新しい境とはみなさない。
   const off = new Set(offRings(probes.map(p=>p.midpoint),old,oldStore).exactRestore);
-  // 角を入れる辺は、切り口のもう一端も乗る辺にする。優先した面の細い先の近くでは、1 つの角が左右どちらの辺にも乗るので、
-  // 位置だけでは決まらない。左右の交点が同じ目盛りに丸まった角や、先から数目盛りの所の角は、当てはまる辺を全部持つ。
+  // 角を入れる辺は、切り口のもう一端も乗る辺にする。優先した面の細い先の近くでは、
+  // 1 つの角が左右どちらの辺にも乗るので、位置だけでは決まらない。当てはまる辺を全部持つ。
   const destinations = new Map<VertexId, Destination[]>();
   const assign = (vertex: Vertex, neighbors: readonly Vertex[]) => {
     if (!reachesOther(vertex)) return;
@@ -1627,15 +1612,15 @@ function* shareTrimmedCorners(
       assign(vertex, neighbors);
     });
   }
-  // 試すのは、平面の多角形で表せる面どうしだけ。一周の輪を持つ面が含まれる組は、試さずに角を共有する。角を入れると、
-  // 別の面から優先した面を引く計算ができなくなる形では、その角の共有を見送る。輪に異常は無いため`breaksTrimmedRings`
-  // では検出できないが、続く別の面の削りが拒否されて、確定全体が失敗する。相手は、その年に優先した面と実際に
-  // 重なっている面だけに絞る（B454）。外接矩形が重なるだけの面まで試すと、実データでは処理時間の大半を使う。
-  // 触れているだけの面や、後のやり直しで重なる面では共有の結果が変わりうるが、処理速度を優先した。角を入れても土地は
-  // 変わらないので、重なっているかどうかと、入れる前の試行結果は、候補の間で使い回す。
+  // 角を入れると、別の面から優先した面を引く計算ができなくなることがある。輪は壊れないので
+  // `breaksTrimmedRings` では見つからないが、続く別の面の削りが断られ、確定全体が失敗する。
+  // だから試し、できなくなる角は共有しない。
+  //
+  // 試すのは平面の多角形で表せる面どうしで、その年に優先した面と実際に重なっている相手だけ。
+  // 外接矩形が重なるだけの面まで試すと、実データでは時間の大半を使う。
   let others: {id:FeatureId;shape:GeoMultiPolygon;box:ShapeBox}[]|undefined;
-  // 優先した面と重なっているかは、最初の形で調べて面ごとに記録する（B454）。調べるのは、角を入れる辺の近くにある
-  // 面だけにする。形が変わるのは、その辺の近くだけである。
+  // 優先した面と重なっているかは、最初の形で調べて覚える。形が変わるのは角を入れる辺の
+  // 近くだけなので、その近くの面だけを調べる。
   let firstPriorityShape: GeoMultiPolygon|undefined;
   const overlapsPriority=new Map<FeatureId,boolean>();
   const breaksDifference=(before:DomainRoot,after:DomainRoot,edge:{startVertexId:VertexId;endVertexId:VertexId}):boolean=>{
@@ -1647,8 +1632,8 @@ function* shareTrimmedCorners(
     const priorityAfterEntry=shapeOf(after,priorityId);
     const priorityBefore=priorityBeforeEntry?.shape;
     const priorityAfter=priorityAfterEntry?.shape;
-    // 重なりは、角を入れる前の優先した面で調べる。入れた後の面では、共通部分を計算できない組が「重なり無し」になり、守る
-    // べき面が試行から外れる。
+    // 重なりは、角を入れる前の形で調べる。入れた後の形では、計算できない組が「重なり無し」になり、
+    // 試すべき面が外れる。
     const beforeStore=vertexBodiesAt(before,time,[edge.startVertexId,edge.endVertexId]);
     const start=getVertex(beforeStore,edge.startVertexId),end=getVertex(beforeStore,edge.endVertexId);
     if(priorityBefore===undefined||priorityAfter===undefined||start===undefined||end===undefined)return false;
@@ -1663,8 +1648,8 @@ function* shareTrimmedCorners(
       }
     }
     const box=edgeBoxOf(start.coordinate,end.coordinate);
-    // 削る面自身は試さない。角を入れる前の優先した面で調べるので、削った後の面も「重なっている」に含まれうる。その
-    // 試行が失敗すると、角の共有を見送って重なりが残り、確定全体が失敗する。
+    // 削る面自身は試さない。角を入れる前の形で見ると「重なっている」に含まれうるが、
+    // その失敗で共有を見送ると、重なりが残って確定全体が失敗する。
     const near=others.filter(other=>other.id!==adjustId&&boxesMeet(other.box,box));
     const overlaps=(other:{id:FeatureId;shape:GeoMultiPolygon}):boolean=>{
       let known=overlapsPriority.get(other.id);
@@ -1674,27 +1659,25 @@ function* shareTrimmedCorners(
       }
       return known;
     };
-    // 緯線か経線に沿う辺の途中に、相手の範囲の外で頂点を入れても、相手との引き算の結果は変わらない。辺に沿う線と
-    // 相手の辺の交点は、線をどこで分割したかによらない。そのような面は試さない（B454）。
+    // 緯線か経線に沿う辺の途中に、相手の範囲の外で頂点を入れても、相手との引き算の結果は
+    // 変わらないので、試さない。
     const inserts=axisInserts(priorityBefore,priorityAfter);
     for(const other of near){
       if(inserts!==undefined&&insertsOutside(inserts,other.box))continue;
-      // 前に試した相手は、前の削りで重なっていた面なので、今回も試すことになる見込みが高い。重なりを調べる前に
-      // 試し、引ければ終える。見送るのは「引けなくなり、かつ重なっている」ときだけなので、調べる順序は結果を
-      // 変えない。
+      // 前に試した相手は、重なりを調べる前に試し、引ければ終える。見送るのは「引けなくなり、
+      // かつ重なっている」ときだけなので、順序は結果を変えない。
       if(subtractTrialCache.has(other.shape)&&subtractTrialOk(other.shape,priorityAfter))continue;
-      // 優先した面と実際に重なっていない面は試さない（B454）。重なっている第三の面との
-      // 試行（材料Fの保護）は残る。
+      // 優先した面と実際に重なっていない面は試さない。
       if(!overlaps(other))continue;
-      // 試すのは「ほかの面から優先した面を引く」向きだけにする。逆向きは、この解決では使わない。逆向きが
-      // 計算できないだけで共有を見送ると、辺を共有する 2 面と新しい三角形の間で、重なりの解決が繰り返し発生して
-      // 確定しない。
+      // 「ほかの面から優先した面を引く」向きだけを試す。逆向きは、この解決では使わない。
+      // 逆向きの失敗で見送ると、重なりの解決が繰り返し起きて確定しない。
       if(!subtractTrialOk(other.shape,priorityAfter)&&subtractTrialOk(other.shape,priorityBefore))return true;
     }
     return false;
   };
-  // ある辺に入れると優先した面の輪が壊れる角は、次の辺に入れる。先に入れた頂点は、その辺の新しい端になる。
-  // 1〜2 点で世界を一周する輪では、角と一緒に、半周以上の辺を割る点も入る。その点も辺の新しい端なので、位置で見分ける。
+  // ある辺に入れると優先した面の輪が壊れる角は、次の辺に入れる。先に入れた頂点は、その辺の新しい
+  // 端になる。1〜2 点で世界を一周する輪では、半周以上の辺を割る点も入り、それも端になるので、
+  // 位置で見分ける。
   const chosen = new Map<VertexId, Destination>();
   const edgeOf = (a: Vertex, b: Vertex, id: VertexId) => {
     const edge = chosen.get(id)!;
@@ -1724,13 +1707,13 @@ function* shareTrimmedCorners(
       if (corners.size === 0) break;
       work = yield* insertCornersIntoEdgesOf(work, priorityId, corners, time, { edgeOf, breaks: breaksDifference, togetherAtTime: true });
     }
-    // 角を入れるうちに、優先した面のより新しい年に歴史の錨ができることがある。年によって座標の違う角は、その錨にだけ
-    // 入るので、できる前に試した角をもう一度試す。
+    // 角を入れるうちに、優先した面のより新しい年に歴史の錨ができることがある。年によって座標の違う
+    // 角はその錨にだけ入るので、先に試した角ももう一度試す。
     if (anchorsOf(work) === anchors) return work;
   }
 }
 
-/** 削りの角を入れる、優先した面の辺（{@link shareTrimmedCorners} が入れ始める前の両端）。 */
+/** 角を入れる、優先した面の辺（{@link shareTrimmedCorners} が入れ始める前の両端）。 */
 interface Destination {
   readonly start: VertexId;
   readonly end: VertexId;
@@ -1739,21 +1722,17 @@ interface Destination {
 }
 
 /**
- * 面 `targetId` の輪の辺のうち、頂点 `corners` が途中に乗る辺へ、その頂点を入れて共有頂点にする。削りの角を優先した
- * 面へ入れる所（{@link shareTrimmedCorners}）と、切り口を隣へ入れる所（{@link shareCutBorderCorners}）が通る 1 本。
+ * 面 `targetId` の輪の辺のうち、頂点 `corners` が途中に乗る辺へ、その頂点を入れて
+ * 共有頂点にする。
  *
- * 辺は入れるたびに面のいまの輪から探す（先に入れた頂点が次の辺の端になる）。1 つの角が 2 つの辺に乗るときは、
- * `edgeOf` が真を返す辺を選ぶ。`edgeTakes` が偽を返す辺には入れない。
- * 同じ辺に揃う頂点は全てまとめて試し当て、その形で領土リングを検査する（1 つずつでは両方落ちる形があるため）。
- * まとめて入れられなければ 1 つずつ試す。入れると領土リングどうしが重なる・穴が外へはみ出す・輪が自分と交わる・
- * 長さ 0 の辺ができる形（`breaksTrimmedRings`）と、`breaks` が真を返す形は入れず、T 字のまま残す。
- * 歴史の錨の扱いは辺に入れる部品（`insertVertexIntoAreaEdge`）に任せる。
- * 頂点の多い面や歴史の錨の多い面では 1 回入れるだけで時間が掛かるので、入れるたびに区切る。
- *
- * `togetherAtTime` が真なら、まとめて入れた頂点のどれかがその年の面の輪に入らなかったとき、まとめた結果を採らずに
- * 1 つずつ試す（優先した面へ入れる所の決まり）。偽なら採る: ほかの年に別の座標を持つ頂点（動かしてきた面の元の角）は、
- * その年を覆う歴史の錨には入らず、後の年の錨にだけ入る。1 つずつ入れ直すと、先に入れた頂点が後の年の錨の辺を切り、
- * 残りの頂点がその錨に入らなくなる。
+ * - 辺は、入れるたびにいまの輪から探す。1 つの角が 2 つの辺に乗るときは、`edgeOf` が真を返す辺を
+ *   選ぶ。`edgeTakes` が偽を返す辺には入れない。
+ * - 同じ辺の頂点は、まとめて試してから 1 つずつ試す。輪が壊れる形（`breaksTrimmedRings`）と、
+ *   `breaks` が真を返す形は入れない。
+ * - `togetherAtTime` が真なら、まとめて入れた頂点のどれかがその年の輪に入らなかったとき、
+ *   1 つずつ試す。偽なら、まとめた結果を採る。ほかの年に別の座標を持つ頂点は、より新しい年の
+ *   錨にだけ入るが、1 つずつ入れ直すと、先に入れた頂点が辺を切り、残りが入らなくなる。
+ * - 1 回入れるだけで時間がかかる面があるので、入れるたびに区切る。
  */
 function* insertCornersIntoEdgesOf(
   root: DomainRoot,
@@ -1831,7 +1810,7 @@ function* insertCornersIntoEdgesOf(
   }
 }
 
-/** 削った面の、削る前の面が引いていなかった頂点（切り口の交点と、溶接で当たった優先した面の頂点）。 */
+/** 削った面の、削る前には引いていなかった頂点（切り口の交点と、溶接で当たった優先した面の頂点）。 */
 function newCornersOf(before: DomainRoot, trimmed: DomainRoot, adjustId: FeatureId, time: TimePoint): readonly Vertex[] {
   const old = existingFeatureByIdAt(before, time, adjustId);
   const now = existingFeatureByIdAt(trimmed, time, adjustId);
@@ -1841,22 +1820,19 @@ function newCornersOf(before: DomainRoot, trimmed: DomainRoot, adjustId: Feature
 }
 
 /**
- * 切り口が、削る前の削る面の辺 a–b の途中にできたとき、同じ辺を引くほかの面情報（境を共有していた隣）にも、同じ頂点を入れて
- * 共有頂点にする（B448・B440。分割の FR-95 と同じ決まり）。入れないと、削った面の新しい角が隣の辺の途中に乗ったまま残る。
- * 同じ解決で隣も同じ相手に削ると、目盛り 1 つ違う頂点が別に求まり、動かしていない面どうしの細い重なりを聞き直す（開発
- * ガイド §5.94）。
+ * 切り口が、削る前の辺 a–b の途中にできたとき、同じ辺を引く隣の面にも同じ頂点を入れて共有する。
+ * 入れないと、同じ解決で隣も削ったとき、目盛り 1 つ違う頂点が別に求まり、動かしていない
+ * 面どうしの細い重なりができる。
  *
- * 対象は `corners` のうち、削る前の辺 a–b の途中に乗るもの。1 行ずつの削りは、新しくできた頂点（{@link newCornersOf}）を、
- * 合わせて全部覆う面の存在を切ったときは、残した面の頂点を渡す（{@link settleCoveredBorders}）。`keptIds` は優先した面。隣が
- * 辺 a–b を引いていないか、優先した面だけが引くときは、何もしない（優先した面へ入れるのは {@link shareTrimmedCorners}）。
+ * `corners` は、1 行ずつの削りでは新しくできた頂点（{@link newCornersOf}）、
+ * 面の存在を切ったときは残した面の頂点（{@link settleCoveredBorders}）。`keptIds` は優先した面。
  *
- * {@link shareTrimmedCorners} より先に呼ぶ。あちらは、優先した面と重なるほかの面の削りが計算できなくなる形を見送る（B198 の
- * エ）。隣が先に同じ頂点を持っていれば、見送りに当たらない。後に呼ぶと、見送られた角が隣にも入らず、隣を削るときに交点が
- * 目盛り 1 つ違う所へ求まる。
+ * {@link shareTrimmedCorners} より先に呼ぶ。あちらは、ほかの面の削りが計算できなくなる角を
+ * 見送る。後に呼ぶと、見送られた角が隣にも入らない。
  *
- * 入れ方は {@link insertCornersIntoEdgesOf}。歴史の錨は増やさず、その辺を引き、頂点が辺の途中に乗る全部の年の錨に入れる。
- * ほかの年に別の座標を持つ頂点は、その年と重なる錨には入らず、T 字のまま残る（B198 のイ）。その年に居る隣が無ければ何も
- * しないので、削った形が続く年の途中から現れる隣との境にも、T 字が残る。
+ * 歴史の錨は増やさず、その辺を引く全部の年の錨に入れる。ほかの年に別の座標を持つ頂点は、
+ * その年と重なる錨には入らない。その年に隣が存在しなければ何もしないので、より新しい年に現れる
+ * 隣との境では、頂点が辺の途中に乗ったままになる。
  */
 function* shareCutBorderCorners(
   before: DomainRoot,
@@ -1868,8 +1844,7 @@ function* shareCutBorderCorners(
 ): Generator<void, DomainRoot, void> {
   const old = existingFeatureByIdAt(before, time, adjustId);
   if (old?.kind !== 'leaf' || corners.length === 0) return trimmed;
-  // 削る前の辺ごとに、その途中に乗る切り口を集める。頂点の多い面で遅くならないよう、切り口の緯度の範囲と重ならない
-  // 辺は先に除外する（緯度は周をまたがない）。
+  // 削る前の辺ごとに、途中に乗る切り口を集める。切り口の緯度の範囲と重ならない辺は先に除く。
   const oldStore = verticesOfAt(before, time, [old]);
   const south = Math.min(...corners.map((c) => c.coordinate.lat)) - OFF_RINGS_LAT_SLACK;
   const north = Math.max(...corners.map((c) => c.coordinate.lat)) + OFF_RINGS_LAT_SLACK;
@@ -1886,8 +1861,8 @@ function* shareCutBorderCorners(
     });
   }
   if (cuts.length === 0) return trimmed;
-  // 辺 a–b を続けて引いていた隣（向きは問わない）。削る前の記録で見る: 削りの溶接は、削る面の角を優先した面の
-  // 頂点へ付け替えるとき、その角を引く隣の輪の id も付け替える（`snapWeldedCorners`）。削る面と優先した面は数えない。
+  // 辺 a–b を引いていた隣（向きは問わない）。溶接が隣の輪の ID も付け替えるので
+  // （`snapWeldedCorners`）、削る前の記録で見る。削る面と優先した面は数えない。
   const cutsByEnd = new Map<VertexId, number[]>();
   cuts.forEach(({ a, b }, k) => {
     for (const id of [a.id, b.id]) cutsByEnd.set(id, [...(cutsByEnd.get(id) ?? []), k]);
@@ -1913,7 +1888,7 @@ function* shareCutBorderCorners(
   for (const [neighbourId, held] of neighbours) {
     for (const k of held) {
       const cut = cuts[k]!;
-      // 入れる先は、隣のいまの輪の、両端が元の辺 a–b の上にある辺（端は a・b そのものか、先に入れた切り口）。
+      // 入れる先は、隣のいまの輪の、両端が元の辺 a–b の上にある辺。
       const onCut = (p: Vertex): boolean =>
         samePointAcrossSeam(p.coordinate, cut.a.coordinate) ||
         samePointAcrossSeam(p.coordinate, cut.b.coordinate) ||
@@ -1927,8 +1902,8 @@ function* shareCutBorderCorners(
 }
 
 /**
- * 削った形 `trimmed`（頂点の本体は `bodies`）の辺の途中に、戻す点 `restore` から入った頂点（B282）のうち、`time` より
- * 新しい年に別の座標を持つもの（B310）。角に入った頂点は、溶接で共有するものなので数えない。輪の検査は重いので、
+ * 打ち直す点 `restore` のうち、削った形 `trimmed` の辺の途中に入り、`time` より新しい年に別の
+ * 座標を持つもの。角に入ったものは溶接で共有するので数えない。輪の検査は重いので、
  * これが空でないときだけ行う。
  */
 function restoredMidEdgeMovingLater(
@@ -1956,8 +1931,8 @@ function restoredMidEdgeMovingLater(
 }
 
 /**
- * 削りの書き込み（`before` から `after`）で、どこかの歴史の錨の面情報の領土リングが、新しく自己交差する・長さ 0 の
- * 辺を持つ・領土リングの検査に違反するようになったかを判定する（B310）。{@link snapWeldedCorners} もこれを使う。
+ * 削りの書き込みで、どこかの歴史の錨の輪が、新しく自己交差する・長さ 0 の辺を持つ・輪の検査に
+ * 違反するようになったか。
  */
 function breaksTrimmedRings(before: DomainRoot, after: DomainRoot): boolean {
   return (
@@ -1966,12 +1941,12 @@ function breaksTrimmedRings(before: DomainRoot, after: DomainRoot): boolean {
   );
 }
 
-/** 削りを止める年を、削る面の系列（持ち主の id）と削る年から決める口。止めないなら null。 */
+/** 削りを止める年を、削る面の系列（持ち主の ID）と削る年から決める関数。止めないなら null。 */
 export type StopOf = (historyId: FeatureId, time: TimePoint) => TimePoint | null;
 
 /**
- * 削る年の並び（古い順）。切れ目の年 `times` と、それぞれの切れ目から止める年（`stopAt`。無ければ記録の終わり）
- * までの間に始まる、削る面の系列の歴史の錨の年（`inside`）。同じ年は 1 度だけ含める。
+ * 削る年の並び（古い順）。切れ目の年 `times` と、それぞれの止める年（`stopAt`。無ければ記録の
+ * 終わり）までの間に始まる、削る面の歴史の錨の年（`inside`）。同じ年は 1 度だけ含める。
  */
 function withAnchorsInside(
   state: DomainRoot,
@@ -1982,8 +1957,7 @@ function withAnchorsInside(
   const byKey = new Map<number, { time: TimePoint; inside: boolean }>();
   const keyOf = timeKeyOf;
   for (const time of times) byKey.set(keyOf(time), { time, inside: false });
-  // 切れ目も歴史の錨も年の数だけある（より新しい年に歴史の錨が多い面）ので、歴史の錨の年は歴史ごとに
-  // 1 度だけ数値に変換する。
+  // 年の数が多いので、歴史の錨の年は歴史ごとに 1 度だけ数値に変える。
   const startKeys = new Map<FeatureHistory, readonly number[]>();
   for (const time of times) {
     const found = findHistoryIn(state.histories, adjustId);
@@ -2006,7 +1980,7 @@ function timeKeyOf(time: TimePoint): number {
   return normalizeTime(time, calendar) as unknown as number;
 }
 
-/** `time` を含む重なりの期間。期間を言わない検出・どの期間にも入らない年なら undefined。 */
+/** `time` を含む重なりの期間。期間の情報が無いか、どの期間にも入らなければ undefined。 */
 function spanAt(conflictTime: Conflict['time'], time: TimePoint): { readonly until: TimePoint | null } | undefined {
   if (conflictTime.kind !== 'range') return undefined;
   return conflictTime.spans.find(
@@ -2015,15 +1989,15 @@ function spanAt(conflictTime: Conflict['time'], time: TimePoint): { readonly unt
 }
 
 /**
- * `time` を含む重なりの期間の終わり（その年からは重ならない）。終わらない検出や、期間が指定されていない
- * 検出なら null。
+ * `time` を含む重なりの期間の終わり（その年からは重ならない）。終わらないか、期間の情報が
+ * 無ければ null。
  */
 function spanUntil(conflictTime: Conflict['time'], time: TimePoint): TimePoint | null {
   return spanAt(conflictTime, time)?.until ?? null;
 }
 
 /**
- * 重なりが `time` に続いているか。その年だけを調べた検出は終わりが指定されていないため、その年から先もすべて
+ * 重なりが `time` に続いているか。その年だけを調べた検出には終わりが無いので、
  * 続いているとみなす。
  */
 function holdsAt(conflictTime: Conflict['time'], time: TimePoint): boolean {
@@ -2038,10 +2012,9 @@ function earlierStop(a: TimePoint | null, b: TimePoint | null): TimePoint | null
 }
 
 /**
- * `adjustId` を `times` の年に削る前に、削りを止める年（`stopOf`）で、削る面の系列の歴史の錨を分ける
- * （{@link splitSeriesAt}。開発ガイド §5.89）。削りは次の歴史の錨まで効くので、分ければ、止める年から先は削る前の
- * 形のまま残る。挿入するのは作業中の状態の歴史の錨のコピーなので、同じ面を別の組で先に削っていれば、その削りは残る。
- * 止める年が無い・既にその年に歴史の錨がある・その年に存在しないなら分けない。
+ * `adjustId` を `times` の年に削る前に、止める年（`stopOf`）で歴史の錨を分ける
+ * （{@link splitSeriesAt}）。削りは次の錨まで効くので、分ければ、止める年より新しい年は削る前の
+ * 形のまま残る。止める年が無い・その年にすでに錨がある・存在しないなら、分けない。
  */
 function splitAtStops(state: DomainRoot, adjustId: FeatureId, times: readonly TimePoint[], stopOf: StopOf): DomainRoot {
   let work = state;

@@ -1,18 +1,7 @@
-// U24 — the confirm-time (RELEASE) edit flow: assemble the complete-state edit
-// proposal and drive U13 (FR-59 / FR-61〜63, 教訓5.7 完了トリガー / 5.24 no-op).
+// ドラッグを離したときの確定。動いていなければ何もせず、吸着が残っていれば共有する組を決め、提案
+// 1 つを整合性の検査（`startProcess`）へ渡す。
 //
-// LAYER: pure `domain` logic. This module is the調停: on a confirming release it
-// (1) runs the no-op guard (教訓5.24 — zero move / no change ⇒ do nothing, no
-// ghost undo), (2) decides whether a still-standing snap candidate becomes a
-// share pair to forward to U11 (受け入れ基準12 — only a candidate that survives to
-// release counts; a lapsed one is dropped), and (3) hands ONE EditProposal to
-// U13's startProcess (the SINGLE confirm path; we never re-implement the fixed
-// pipeline here, spec §依存 U13 / 教訓5.26).
-//
-// The proposal carries the COMPLETE target state (FR-59 一体編集): even an
-// attribute-only edit is the whole feature snapshot, never a partial confirm. The
-// snapshot is opaque to U13; this unit provides a concrete {@link FeatureSnapshot}
-// the U13 ports apply.
+// 確定の道はこの検査を通る 1 本だけ。提案は、属性だけの編集でも、地物の完全な状態を持つ。
 
 import { startProcess } from '../consistency/orchestrator';
 import {
@@ -33,69 +22,56 @@ import { dragDelta, EDIT_TOOL, isNoOp, type DragSession } from './drag-session';
 import type { SnapDecision } from './snap';
 
 /**
- * The concrete complete-state snapshot U24 confirms (FR-59). It is the whole
- * after-state for the touched feature: its full record plus any vertex bodies the
- * edit created / moved (the U13 ports merge them into app state). For a deletion
- * the feature is absent and `deletedFeatureId` is set (片落とし禁止: this is the
- * one indivisible proposal that includes the deletion).
+ * 確定で渡す、地物の編集の後の完全な状態と、動いた・足した頂点。地物を削除するなら `feature` は
+ * 無く、`deletedFeatureId` が入る。
  */
 export interface FeatureSnapshot {
-  /** The feature's complete after-state, or undefined when it is being deleted. */
+  /** 編集の後の地物。削除なら undefined。 */
   readonly feature?: Feature;
-  /** Vertex bodies created or moved by this edit (id → new body). */
+  /** 足した・動かした頂点。 */
   readonly vertices: readonly Vertex[];
   /**
-   * **穴・飛び地の追加**（FR-22）で、足した輪が引く **既にある頂点**（配置のときに吸着した頂点。FR-31）。id も体も
-   * 吸着先のまま（同じ頂点を 2 つの輪が引く＝共有頂点。FR-30）。`vertices` には入れない: `vertices` の体は、その頂点を
-   * 引くほかの地物の記録にも配るので、動いていない頂点を入れると、隣の地物に同じ内容の歴史の錨が増える。
-   * 確定（`applyEditProposal`）は、この体を対象の地物の記録にだけ入れ、地物の追加と同じ後始末をする（吸着した 2 つの
-   * 頂点の間にある隣の頂点を輪へ入れる・吸着先がより新しい年に動けばその年から一緒に動く）。
+   * 穴・飛び地の追加で、足した輪が引く、吸着先の既存の頂点。
+   *
+   * `vertices` には入れない。そちらはほかの地物の記録にも配るので、動いていない頂点を入れると、
+   * 隣に同じ内容の錨が増える。確定では、対象の地物の記録にだけ入れ、地物の追加と同じ後始末をする
+   * （`applyEditProposal`）。
    */
   readonly reusedVertices?: readonly Vertex[];
-  /** Set when the edit deletes the feature entirely (line<2 / leaf no-territory / point). */
+  /** 地物ごと削除するときの番号。 */
   readonly deletedFeatureId?: FeatureId;
   /**
-   * A decided shared-vertex pair to share at confirm (FR-31). Present ONLY when a
-   * snap candidate survived to release; U13/U11 execute the share + its FR-32
-   * validation — U24 does not (受け入れ基準12). Absent ⇒ a plain move.
+   * 吸着で共有する頂点の組。離したときに吸着が残っていた場合だけ入る。共有してよいかの検査は、
+   * ここではしない。
    */
   readonly sharePair?: { readonly dragged: VertexId; readonly target: VertexId };
   /**
-   * **辺に頂点を足した編集**（FR-87 / N-06）のときだけ立つ: 足した辺の両端と、足した頂点。
-   *
-   * 足す辺を隣の地物と共有しているとき（両端の頂点を隣も続けて引いているとき）、足した
-   * 頂点は **その辺を共有するすべての地物の輪に同じ頂点として入る**（共有頂点の規則。
-   * 増分 8A の手直し・反証 重 2）。入れないと、押した地物の輪にだけ頂点が増え（T 字）、
-   * あとでその頂点を動かすと隣との間に隙間ができる。入れるのは `applyEditProposal` で、
-   * 同じ 1 つの提案の中なので取り消し 1 回で全部戻る。
+   * 辺に頂点を足した編集の、辺の両端と足した頂点。確定（`applyEditProposal`）で、
+   * その辺を共有する全部の地物の輪にも同じ頂点を入れる。入れないと、後でその頂点を動かしたときに
+   * 隣との間に隙間ができる。
    */
   readonly edgeInsert?: EdgeInsert;
   /**
-   * **頂点の削除**（FR-88）のときだけ立つ: 削除した頂点（削除した順）。隣り合う面情報が共有する、境の途中の一直線上の
-   * 頂点なら、共有している全部の面情報からも、見ている年から消す（問 22。
-   * `shared-vertex-delete.ts`）。消すのは `applyEditProposal` で、同じ 1 つの提案の中なので取り消し 1 回で全部戻る
-   * （辺に頂点を足す {@link edgeInsert} と対）。
+   * 頂点の削除で消した頂点（消した順）。隣と共有する境の途中で一直線に並ぶ頂点なら、確定で、
+   * 共有する全部の面からも消す（`shared-vertex-delete.ts`）。
    */
   readonly vertexDelete?: VertexDelete;
   /**
-   * **頂点・地物の移動**で、動いた頂点の旧番号→新番号の対応（頂点不変化）。
-   * `vertices` には新しい番号の体が入り、地物の記録は旧番号のまま渡す。
-   * 付け替えは確定（`applyEditProposal`）が全履歴に対して行う ―― 共有相手が
-   * 別の履歴に居るため、提案の側では付け替え切れない。動いていない頂点と、
-   * 吸着が成立して吸着先の番号へ付け替わる主頂点は、ここに入らない。
-   * 無ければ従来どおり同じ番号で動く（予約の無い引きなど）。集約地物の移動でも、
-   * 計画で動く頂点ぶんの対応がここに載る。
+   * 動いた頂点の、元の番号 → 新しい番号。`vertices` には新しい番号で入れ、地物は元の番号のまま
+   * 渡す。共有する相手がほかの履歴に居るので、付け替えは確定が全部の履歴に対して行う。
+   *
+   * 動いていない頂点と、吸着先の番号になる主の頂点は入れない。無ければ同じ番号のまま動く。
    */
   readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId>;
   /**
-   * **頂点・地物の移動**で、利用者が画面で動かした経度の量（度）。保存する体は経度を畳むので、半周以上の移動は
-   * 体の座標だけではどちら回りに動いたか分からない。確定の前の長い辺の関門（`geo/long-edge.ts` の
-   * `introducedLongEdgeStartIndexes`）が、動いた頂点の向きを読むのに使う。
+   * 画面で動かした経度の量（度）。保存する座標は経度を畳むので、半周以上動かしたときに、
+   * どちら回りかを座標だけでは決められない。確定の前の長い辺の
+   * 検査（`introducedLongEdgeStartIndexes`）が使う。
    */
   readonly movedLonDeg?: number;
   /**
-   * **土地の側の入れ替え**のときだけ真: 極の線を反対の向きに進む並びへ書き直した。輪は同じ頂点の間を反対回りに進むので、
-   * 確定の前の長い辺の関門は、編集の前の並びと比べずに、結果の輪だけを測る。
+   * 土地の側の入れ替えのときだけ真。輪は同じ頂点の間を反対回りに進むので、長い辺の検査は、
+   * 編集の前と比べずに結果の輪だけを測る。
    */
   readonly landFlipped?: boolean;
 }
@@ -141,29 +117,19 @@ export function buildSnapshot(input: BuildSnapshotInput): FeatureSnapshot {
 interface BuildSnapshotInput {
   readonly feature?: Feature | undefined;
   readonly vertices: readonly Vertex[];
-  /** 足した輪が引く既存の頂点（{@link FeatureSnapshot.reusedVertices}）。空なら付けない。 */
   readonly reusedVertices?: readonly Vertex[] | undefined;
   readonly deletedFeatureId?: FeatureId | undefined;
-  /**
-   * Accepts an explicit `undefined` (the return shape of
-   * {@link decideSharePairAtRelease}) so callers can forward a possibly-absent
-   * share pair without conditional spreading; {@link buildSnapshot} drops the key
-   * when undefined to honour exactOptionalPropertyTypes on {@link FeatureSnapshot}.
-   */
+  /** `undefined` も渡せる。{@link buildSnapshot} が、undefined なら欄ごと省く。 */
   readonly sharePair?: { readonly dragged: VertexId; readonly target: VertexId } | undefined;
-  /** 辺に頂点を足した編集の、辺の両端と足した頂点（{@link FeatureSnapshot.edgeInsert}）。 */
   readonly edgeInsert?: EdgeInsert | undefined;
-  /** 頂点の削除で削除した頂点（{@link FeatureSnapshot.vertexDelete}）。 */
   readonly vertexDelete?: VertexDelete | undefined;
-  /** 動いた頂点の旧番号→新番号（{@link FeatureSnapshot.movedVertexRenames}）。空なら付けない。 */
   readonly movedVertexRenames?: ReadonlyMap<VertexId, VertexId> | undefined;
-  /** 利用者が画面で動かした経度の量（{@link FeatureSnapshot.movedLonDeg}）。 */
   readonly movedLonDeg?: number | undefined;
 }
 
 /**
- * この提案の確定で付け替わる頂点の旧番号→新番号の対応（移動した頂点の付け替えと、吸着で共有になる
- * 主頂点）。選択状態を更新するために画面側で参照する。付け替えが無ければ undefined を返す。
+ * 確定で付け替わる頂点の、元の番号 → 新しい番号（動いた頂点と、吸着で共有になる主の頂点）。
+ * 画面の選択を更新するために使う。無ければ undefined。
  */
 export function vertexRenamesOfSnapshot(
   snapshot: FeatureSnapshot,
@@ -175,14 +141,9 @@ export function vertexRenamesOfSnapshot(
   return renames.size === 0 ? undefined : renames;
 }
 
-// --- snap → share-pair decision at release (受け入れ基準12) -------------------
-
 /**
- * Decide the share pair from the session's LIVE snap candidate at release. A
- * candidate that is still standing AND the session is dragging a vertex with a
- * known id becomes a share pair forwarded to U11; otherwise undefined (a lapsed /
- * never-standing candidate is dropped — "snapped but released away ⇒ no share",
- * FR-31). U24 only DECIDES the pair; U11 validates (FR-32) and shares.
+ * 離したときに吸着が残っていて、番号のある頂点を動かしていたなら、共有する組を返す。それ以外は
+ * undefined。
  */
 export function decideSharePairAtRelease(
   session: DragSession,
@@ -190,45 +151,28 @@ export function decideSharePairAtRelease(
   const snap: SnapDecision | null = session.snap;
   if (snap === null) return undefined;
   const dragged = session.draggedVertexId;
-  if (dragged === undefined) return undefined; // feature-move has no single vertex.
-  if (dragged === snap.vertexId) return undefined; // never share with itself.
+  if (dragged === undefined) return undefined; // 地物の移動では、頂点が 1 つに決まらない。
+  if (dragged === snap.vertexId) return undefined; // 自分自身とは共有しない。
   return { dragged, target: snap.vertexId };
 }
 
-// --- attribute-only no-op (教訓5.24 baseline same source as form sync) --------
-
-// --- the RELEASE entry point (教訓5.7 完了トリガー) --------------------------
-
 export const RELEASE_OUTCOME = {
-  /** Nothing changed: no consistency run, no history (教訓5.24). */
+  /** 何も変わらない。検査も履歴も無い。 */
   NoOp: 'no-op',
-  /** A proposal was assembled and U13 ran; carries the process result. */
+  /** 提案を作り、検査へ渡した。 */
   Processed: 'processed',
-  /**
-   * **確定の関門が断った**（増分 3 の手直し A5 / A6）。何も記録せず、理由だけを返す。
-   * `NoOp`（何も変わっていないので黙って終わる）とは別の値である ―― こちらは
-   * 「変わろうとしたが通せなかった」ので、**画面に理由を出さなければならない**
-   * （無反応にしない。設計書 §H.5 / G-23 の共通の出口）。
-   */
+  /** 確定を断った。`NoOp` と違い、変えようとしてできなかったので、画面に理由を出す。 */
   Refused: 'refused',
 } as const;
 
-/**
- * 確定を拒否した理由（機械可読。文言は UI 層で管理する ―― 教訓 5.26 拒否理由は「テストできる値」
- * と「通知の文」の両方を返す）。
- */
+/** 確定を断った理由。文は画面の側が持つ。 */
 export const EDIT_REFUSAL = {
   /**
-   * N-51: 1 回の移動で経度を 180 度以上動かした（技術方針 §6.8）。保存形式は
-   * 「隣り合う頂点は最短方向で繋がっている」と仮定するので、この移動で生まれる辺は
-   * **保存して読み直すと必ず別の形になる**。追加の道具は同じ規則で断っており
-   * （`domain/add/shape-draft.ts` の `confirmShape`）、編集だけ素通りしていた（反証 #4）。
+   * この移動で 180 度以上の辺ができる。保存形式は隣り合う頂点を短いほうでつなぐので、
+   * 保存して開き直すと違う形になる（技術方針 §6.8）。
    */
   LongDrag: 'long-drag',
-  /**
-   * 緯度 ±90 度の外へ頂点を置こうとした（バグ狩り #3）。北極の上にも南極の下にも
-   * 場所は無い。状態行が同じ場所で座標を「—」と出しているのに操作だけ通っていた。
-   */
+  /** 緯度 ±90 度の外へ頂点を置こうとした。 */
   OutsideWorld: 'outside-world',
 } as const;
 
@@ -244,14 +188,11 @@ export type ReleaseOutcome<S> =
     };
 
 /**
- * 確定の関門（増分 3 の手直し A5 / A6）。通らなければ理由を返す（通れば null）。
+ * 確定してよいかを調べる。だめなら理由、よければ null。
  *
- * **経度は「1 回の移動の差」で見る**。保存されている座標どうしの差で見てはいけない ――
- * 日付変更線をまたぐ正しい地物は代表値では 358 度離れて見えるので、それを断ると継ぎ目の
- * 地物が 1 つも編集できなくなる。断るべきなのは **利用者が意図した移動が半周以上のとき**で、
- * それはドラッグの押した点と離した点の差にそのまま表れる（`dragDelta`）。
- *
- * **緯度は移動後の体で見る**。こちらは差ではなく位置そのものが世界の外かどうかである。
+ * 経度は、動かした後の辺の長さで見る（{@link longEdgeAfterMove}）。保存された座標どうしの差で
+ * 見ると、日付変更線をまたぐ地物が 358 度離れて見え、編集できなくなる。緯度は、動かした後の
+ * 位置が世界の外かで見る。
  */
 function refusalFor(
   session: DragSession,
@@ -266,14 +207,12 @@ function refusalFor(
 }
 
 /**
- * この移動で **保存できない長さの辺** ができるか。
+ * この移動で、保存できない長さの辺ができるか。
  *
- * リングが渡されていれば、動かす前の並びと、動く頂点を動かした後の並びを `introducedLongEdgeStartIndexes` に掛け、
- * この移動で新しく 180 度以上になった辺があれば断る。「新しく長くなったか」の判定は、確定の手続きの長い辺の関門
- * （`ui/ring-hierarchy-gate.ts` の `longEdgeViolationsIntroduced`）と同じこの 1 本である: 前から長さの変わらない辺
- * （両端が動かない辺と、両端が同じだけ動いた辺）は長くても断らず、極を囲んで世界を一周する輪は、輪を閉じる辺も
- * 辺ごとの短い差で測る。渡されていなければ、1 回の移動量そのものが半周以上かどうかで粗く見る（それでも「意図が
- * 半周以上」は捕まる）。
+ * 輪が渡されていれば、動かす前と後の並びを `introducedLongEdgeStartIndexes` で比べ、新しく
+ * 180 度以上になった辺があれば真。確定の手続きの検査（`longEdgeViolationsIntroduced`）と同じ
+ * 判定で、長さの変わらない辺は、長くても断らない。渡されていなければ、1 回の移動量が半周以上かで
+ * 粗く見る。
  */
 function longEdgeAfterMove(
   session: DragSession,
@@ -281,8 +220,8 @@ function longEdgeAfterMove(
   movingRings: readonly MovingRing[] | undefined,
 ): boolean {
   const { dLon, dLat } = dragDelta(session);
-  // 面を動かす 1 回の移動では、輪が渡されていても移動量を確認する。集約地物では形の変わる輪だけが
-  // 渡るため、辺が短く収まっていても、形の変わらない下位領域は半周以上動いている。
+  // 面の移動では、輪が渡されていても移動量を見る。集約地物では形の変わる輪だけが渡るので、
+  // 辺が短く収まっていても、形の変わらない下位領域が半周以上動いていることがある。
   if (
     movingRings === undefined ||
     movingRings.length === 0 ||
@@ -291,18 +230,16 @@ function longEdgeAfterMove(
     if (Math.abs(dLon) >= MAX_EDGE_LON_SPAN_DEG) return true;
     if (movingRings === undefined || movingRings.length === 0) return false;
   }
-  // 動く頂点は **記録に入る座標データ**（確定時の `vertices`。正規化して目盛りに揃えたもの）で測る。動かす前の
-  // 座標に移動量を足した値は、揃えると末尾がずれ、ちょうど 180 度になる辺を見逃す（B148 の審査）。座標データは
-  // 正規化してあり、どの周へ動いたかは、関門が動かした量（`movedLonDeg`）から読み取る。材料にない頂点（輪の id が
-  // 渡らない呼び出し）は移動量を足した値で測る。
+  // 動く頂点は、記録に入る座標（正規化して目盛りにそろえた値）で測る。動かす前の座標に移動量を
+  // 足した値では、末尾がずれて、ちょうど 180 度になる辺を見逃す。どの周へ動いたかは、
+  // 動かした量（`movedLonDeg`）から読む。頂点の番号が渡らない呼び出しでは、移動量を足した値で測る。
   const bodies = new Map<VertexId, WorldCoordinate>(snapshot.vertices.map((v) => [v.id, v.coordinate]));
   for (const ring of movingRings) {
     if (ring.movingIndexes.length === 0) continue;
     const n = ring.coordinates.length;
     const moving = new Set<number>(ring.movingIndexes);
-    // 並びの番号には輪の添字を使う。移動する頂点は、確定処理と同様に新しい番号（添字 + n）で渡し、番号の
-    // 対応によって「利用者が動かした頂点」であることを伝える（畳んだ経度が同じになる、ちょうど 1 周の移動も
-    // 移動量の周として判定される）。
+    // 番号には輪の中の位置を使い、動く頂点は新しい番号（位置 + n）で渡す。番号が変わることで、
+    // 動かした頂点だと伝わる。畳んだ経度が同じになる、ちょうど 1 周の移動も見分けられる。
     const beforeIds = ring.coordinates.map((_, i) => i);
     const previousIdOf = new Map<number, number>();
     const afterIds: number[] = [];
@@ -314,8 +251,7 @@ function longEdgeAfterMove(
       afterIds.push(n + i);
       previousIdOf.set(n + i, i);
       const id = ring.vertexIds?.[i];
-      // 動いた頂点は新しい番号の体で渡される（頂点不変化）ので、輪の旧番号から対応を通して
-      // 取得する。取得できないと足した値で測り、ちょうど 180 度の辺を見逃す。
+      // 動いた頂点は新しい番号で渡されるので、対応を通して引く。
       const body =
         id === undefined ? undefined : bodies.get(snapshot.movedVertexRenames?.get(id) ?? id);
       return body ?? { lon: c.lon + dLon, lat: c.lat + dLat };
@@ -336,27 +272,17 @@ function longEdgeAfterMove(
 }
 
 /**
- * 動かす前のリング 1 本を、**画面に見えているとおりの連続経度**で表したもの
- * （増分 3 の手直し 2 回目 / A5）。確定の関門は、この並びと、動く頂点を動かした後の並びを比べて、
- * **移動後の辺**が保存できる長さに収まるかを見る（`longEdgeAfterMove`）。
+ * 動かす前の輪 1 本。画面に見えているとおりの、連続した経度で表す。
  *
- * **なぜ移動量だけでは足りないか**: 1 回の移動が 180 度未満でも、動かした先が隣の頂点から
- * 見て 180 度以上になれば、保存して読み直したときに別の形になる（実測: 160 度の移動で
- * 経度差 211.8 度の辺ができた）。結果の辺そのものを、確定の手続きの長い辺の関門と同じ 1 本
- * （`geo/long-edge.ts` の `introducedLongEdgeStartIndexes`）で見る。
- *
- * **経度は画面に見えている並びで渡す**。関門は隣り合う頂点を短いほうでつないで測るので、日付変更線を
- * またぐ正しい地物（179 度 → −179 度）を 358 度の辺とは読まない。極を囲んで世界を一周する輪は、連続へ
- * 戻した列のどこかに 1 周ぶんの飛びが残るが、その辺も短いほうの差で測る。ちょうど 180 度の辺の向きだけは
- * 渡した値の向きで読むので、画面と同じ向きの列（`buildMovingRings`）を渡す。
+ * 移動量だけでは足りない。160 度の移動でも、隣の頂点から見て 211.8
+ * 度の辺ができることがあるので、動かした後の辺を測る。検査は隣り合う頂点を短いほうでつないで
+ * 測るので、日付変更線をまたぐ地物も長い辺とは読まない。ちょうど 180 度の辺の向きだけは渡した
+ * 値で読むので、画面と同じ向きの列（`buildMovingRings`）を渡す。
  */
 export interface MovingRing {
   /** 動かす前の頂点の並び（連続経度）。添字は下の `movingIndexes` と対応する。 */
   readonly coordinates: readonly WorldCoordinate[];
-  /**
-   * `coordinates` と同じ並びの頂点 id（B148 の審査）。渡されていれば、動く頂点は確定の材料の体（記録に入る
-   * 座標）で測る。`buildMovingRings` は必ず渡す。
-   */
+  /** `coordinates` と同じ並びの頂点の番号。あれば、動く頂点を記録に入る座標で測る。 */
   readonly vertexIds?: readonly VertexId[];
   /** 面のリングなら真（最後の頂点から先頭へ戻る「閉じる辺」も数える）。線は偽。 */
   readonly closed: boolean;
@@ -367,12 +293,11 @@ export interface MovingRing {
 }
 
 /**
- * 確定処理の呼び出し方法。素の `ports` か、束ねが提案に結び直して実行する `runProcess` か。束ねの
- * `.ports` は `detectSpatial` が空なので、重なりを検出したい経路は `runProcess` を渡す（教訓 5.101）。
+ * 確定の手続きの呼び方。`ports` か、提案に合わせて組み直して動かす `runProcess`。`.ports` の
+ * `detectSpatial` は空のことがあるので、重なりを見つけたい経路は `runProcess` を渡す。
  */
 export type ReleaseProcess<S> =
   | {
-      /** The U13 dependency ports (FR-61 pipeline). */
       readonly ports: ConsistencyPorts<S, FeatureSnapshot>;
       readonly runProcess?: undefined;
     }
@@ -384,32 +309,26 @@ export type ReleaseProcess<S> =
 
 export type ReleaseInput<S> = ReleaseProcess<S> &
   ReleasePreparation & {
-    /** The current domain state to validate against. */
     readonly current: S;
   };
 
 /** 離したものから提案を組むのに要る物（確定の手続きはまだ走らせない）。 */
 export interface ReleasePreparation {
   readonly session: DragSession;
-  /** The anchor time the edit confirms at (FR-59). */
+  /** 確定する年。 */
   readonly anchorTime: TimePoint;
-  /** The complete after-state snapshot for the touched feature (assembled by caller). */
+  /** 地物の編集の後の完全な状態。 */
   readonly snapshot: FeatureSnapshot;
-  /**
-   * Override the no-op decision (e.g. attribute-only edits where the gesture had
-   * no move but the attribute changed). Default uses the drag {@link isNoOp}.
-   */
+  /** 動いていなくても変化ありとみなす（属性だけの編集など）。省けば {@link isNoOp} で決める。 */
   readonly forceChanged?: boolean;
   /**
-   * 動かす前のリング（連続経度）と、そのうち動く頂点の添字（増分 3 の手直し 2 回目 / A5）。
-   * 渡されていれば **移動後の辺そのもの**を判定する。渡されていなければ（単体テストや、リングを組み
-   * 立てられない経路では）**1 回の移動量**で粗く判定する。どちらも `domain/geo/long-edge.ts` の同じ
-   * 述語を通す。
+   * 動かす前の輪と、そのうち動く頂点の位置。あれば動かした後の辺を測り、無ければ 1 回の移動量で
+   * 粗く見る。
    */
   readonly movingRings?: readonly MovingRing[];
 }
 
-/** {@link prepareRelease} の結果。手続きへ流す提案か、手続きの前に決まった結末か。 */
+/** {@link prepareRelease} の結果。提案か、手続きの前に決まった結末。 */
 export type PreparedRelease =
   | { readonly proposal: EditProposal<FeatureSnapshot>; readonly settled?: undefined }
   | {
@@ -419,26 +338,21 @@ export type PreparedRelease =
         | { readonly kind: typeof RELEASE_OUTCOME.Refused; readonly reason: EditRefusalKind };
     };
 
-/**
- * ドラッグ終了時の内容が変化にあたるか、および確定の条件を満たすかを確認し、提案を作成する。
- * 確定処理自体は呼び出し元が実行する。純粋。
- */
+/** 離したときに変化があるか、確定してよいかを調べ、提案を作る。確定は呼び出し元が行う。 */
 export function prepareRelease(input: ReleasePreparation): PreparedRelease {
   const changed = input.forceChanged === true || !isNoOp(input.session);
-  // No-op guard: a zero-move drag with no forced change does nothing (教訓5.24).
   if (!changed && input.snapshot.sharePair === undefined) {
     return { settled: { kind: RELEASE_OUTCOME.NoOp } };
   }
 
   const featureId = input.snapshot.deletedFeatureId ?? input.snapshot.feature?.id;
   if (featureId === undefined) {
-    // 空のスナップショット: 編集対象が見つからないか、移動した頂点がすべて元の位置にある（B544）。確定する
-    // 内容が無いため、拒否判定より先に確認する（何も変わらないドラッグに対して「半周以上」などの通知を
-    // 出さない。教訓5.18）。
+    // 編集する対象が見つからないか、全部の頂点が元の位置にある。確定する中身が無いので、
+    // 断る理由より先に見る。何も変わらないドラッグに「半周以上」などの通知を出さない。
     return { settled: { kind: RELEASE_OUTCOME.NoOp } };
   }
 
-  // 確定の関門（A5 / A6）。**記録する前**に見る（教訓 5.22 確定までの非破壊）。
+  // 記録する前に調べる。
   const refusal = refusalFor(input.session, input.snapshot, input.movingRings);
   if (refusal !== null) {
     return { settled: { kind: RELEASE_OUTCOME.Refused, reason: refusal } };
@@ -447,12 +361,7 @@ export function prepareRelease(input: ReleasePreparation): PreparedRelease {
   return { proposal: createEditProposal(featureId, input.anchorTime, input.snapshot) };
 }
 
-/**
- * Confirm a release: run the no-op guard, then (if changed) assemble the proposal
- * and drive U13's fixed-order pipeline. The SINGLE confirm path (教訓5.26): the
- * full integrity check always goes through U13. Pure — U13 commits via its ports,
- * nothing is mutated here.
- */
+/** 離したときの確定。変化が無ければ何もせず、あれば提案を作って整合性の検査へ渡す。 */
 export function confirmRelease<S>(input: ReleaseInput<S>): ReleaseOutcome<S> {
   const { proposal, settled } = prepareRelease(input);
   if (settled !== undefined) return settled;

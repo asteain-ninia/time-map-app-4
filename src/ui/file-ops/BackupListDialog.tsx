@@ -1,21 +1,13 @@
-// UI layer (増分 8D): 「バックアップから開く」の世代の一覧（設計書 §E.1 の V14 の手順 (a)）。
+// 「バックアップから開く」の世代の一覧。保存のたびに残る世代を、日時・大きさ・地物数で並べ、
+// 行を押すとその世代を開く。未保存の確認・読み込み・修復は、呼び出し側が行う。
 //
-// 保存のたびに保存ファイルの隣へ残る世代（`<名前>.bak.<時刻>-<連番>`）を、主プロセスが
-// 一覧にして返す（`listBackups`）。この板はそれを **日時・大きさ・地物数** で並べ、行を押すと
-// その世代の id を返すだけの表示である。未保存の確認・読み込み・修復・保存先を確定させない
-// 規則は、呼び出し側（`openBackupCommand` と保存文脈）が受け持つ。
+// どのファイルの世代を見ればよいか分からないとき（新規、元のファイルが壊れて開けない）は、
+// 「世代はまだありません」とは言わず、元のファイルを選ばせる。
 //
-// 行は 1 つずつボタンになっていて、**押すとそのまま開く**（設計書の手順は「行を選ぶ」の次が
-// 未保存の確認で、別の［開く］を挟まない）。やめるのは［キャンセル］・Esc・閉じるボタン。
+// 地物数は、一覧を出した後で 1 行ずつ埋まる（数えている間は「…」、読めなければ「—」）。
 //
-// **板が出ている間は鍵盤の持ち主を名乗る**（`useModalRegistration`。司令塔の決定 (13)）。
-// 名乗らないと、板の上で Ctrl+Z が背後へ抜けて世界が巻き戻る。
-//
-// 増分 8D の手直し:
-//   - **どのファイルの世代を見ればよいか分からない**（新規・元のファイルが壊れて開けなかった）
-//     ときは「戻せる世代はまだありません」と言わない（事実に反する）。「開いているファイルが
-//     ありません。元のファイルを選ぶと、その世代を一覧します」と［元のファイルを選択…］を出す。
-//   - 地物数は板を出したあとで 1 行ずつ埋まる（数えている間は「…」、読めなければ「—」）。
+// 出ている間は、キー操作の持ち主を名乗る（`useModalRegistration`）。名乗らないと、Ctrl+Z が背後の
+// 地図へ届く。
 
 import { useCallback, useEffect, useRef } from 'react';
 
@@ -30,30 +22,26 @@ export interface BackupListDialogProps {
   /** 主プロセスが返した一覧（基準が無ければ `basis: 'none'`。行は新しい順）。 */
   readonly listing: BackupListing;
   /**
-   * 後から数えた地物数（id → 数。読めなければ null）。一覧に数が入っていない行だけを参照する。無い
-   * 行はカウント中のため「…」を表示する。
+   * 後から数えた地物数（id → 数。読めなければ null）。一覧に数が無い行だけが使う。
+   * ここにも無ければ、数えている途中なので「…」を出す。
    */
   readonly featureCounts?: ReadonlyMap<string, number | null> | undefined;
   /** 行を押したらその id、やめたら null。 */
   readonly onChoose: (id: string | null) => void;
-  /**
-   * 基準が無いときの［元のファイルを選択…］（主プロセスの「開く」ダイアログで選択させる）。
-   * 未指定ならボタンを表示しない。
-   */
+  /** ［元のファイルを選択…］を押したとき。無ければボタンを出さない。 */
   readonly onPickSource?: (() => void) | undefined;
   /** 元のファイルを選んでいる最中（ボタンを止める）。 */
   readonly picking?: boolean | undefined;
-  /** 板が出ている間は鍵盤の持ち主を名乗る（App の `toolModalChange('backup-list')`）。 */
+  /** 出ている間、キー操作の持ち主を名乗る（App の `toolModalChange('backup-list')`）。 */
   readonly onModalChange?: ((open: boolean) => void) | undefined;
-  /** Front-most z-index from U20's z-order model (FR-112 前面化). */
   readonly zIndex?: number;
 }
 
 const NO_ENTRIES: readonly BackupEntry[] = [];
 
 /**
- * ファイルのサイズを読みやすい形式にする（「820 KB」「1.3 MB」）。1,024 で割る（OS の表示と同じ）。
- * ロケールに依存しない（`toLocaleString` を使わない。status-format.ts の方針と同じ）。
+ * ファイルの大きさを読みやすくする（「820 KB」「1.3 MB」）。OS の表示と同じく 1,024 で割る。
+ * ロケールで変わる `toLocaleString` は使わない。
  */
 export function formatByteSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '—';
@@ -86,9 +74,8 @@ export function BackupListDialog(props: BackupListDialogProps): JSX.Element {
   // ［元のファイルを選択…］は選んでいる間は押せなくなり、フォーカスを失う。
   useKeepFocusInModal(rootRef);
 
-  // 開いたらフォーカスを先頭の行（いちばん新しい世代）へ移す。基準が無ければ［元のファイルを選択
-  // …］へ、どちらも無ければダイアログ自体へ移す。元のファイルを選んで一覧が差し替わったときも
-  // 同じ。
+  // 開いたら、一番新しい世代の行へフォーカスを移す。一覧が無ければ［元のファイルを選択…］、
+  // それも無ければダイアログ自体へ移す。元のファイルを選んで一覧が替わったときも同じ。
   useEffect(() => {
     const first = rootRef.current?.querySelector<HTMLButtonElement>(
       '[data-testid="backup-row"], [data-testid="backup-pick-source"]',
@@ -180,8 +167,7 @@ export function BackupListDialog(props: BackupListDialogProps): JSX.Element {
             </>
           )}
           <div className="backup-dialog__actions">
-            {/* 増分 8D の再手直し（司令塔の決定 2-4）: 元のファイルを選んだあとも選び直せる。
-                選び間違えると、新規にするか別のファイルを開き終えるまで抜けられなかった。 */}
+            {/* 元のファイルを選んだ後も、選び直せるようにする。 */}
             {listing.basis === 'file' && onPickSource !== undefined && (
               <button
                 type="button"

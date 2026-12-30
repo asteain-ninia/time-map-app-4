@@ -1,22 +1,7 @@
-// U27 — the drill-tool (穴あけによる新地物生成) interaction hook (FR-45 / FR-92 /
-// FR-94 / FR-97, 教訓 5.2 / 5.7 / 5.11 / 5.22 / 5.26).
+// 穴あけのツールの状態。対象の面・くり抜く形の点・文を持つ。形の計算と確定は
+// domain（`drillRegion` など）が行い、確定するまで記録は変えない。
 //
-// UI layer: holds the TRANSIENT drill state (chosen target末端 + the region vertex
-// draft + a message) and DRIVES the whole interaction by delegating every domain
-// decision to the pure U27 functions — start → select target末端 (LEAF gate) → place
-// ≥3 region vertices / undo → confirm region → 新地物プロパティ入力 (U23 form re-use) →
-// save runs `drillRegion` (妥当性検証 + U06 差/積 + 新地物生成 + 上位領域初期継承) and
-// adapts the DrillEditProposal to a U13 EditProposal<DrillEditProposal> (via the domain's
-// `toEditProposal`) then runs U13 through the injected startProcess. It NEVER
-// re-implements geometry or mutates shared domain state before confirm (教訓 5.22
-// 確定までの非破壊). The domain command + assembler already existed and were unit-tested;
-// this hook is the消費する ui コンシューマ that makes them reachable (教訓 5.7 —
-// integration-lens: dead code until the UI drives it).
-//
-// The single reset契約 ({@link discard}) runs on every exit path (cancel / commit /
-// tool switch / mode switch / Escape) so the transient draft never leaks (教訓 5.2).
-// Drill is structurally the KNIFE flow (target末端 → geometry input → 新地物プロパティ →
-// 2 地物 1 undo 確定) with the ring-edit face-select+vertex-input bridge.
+// やめる道（キャンセル・確定・ツールやモードの切り替え）は、どれも同じ片付けを通る。
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -48,7 +33,6 @@ import { DRILL_STRINGS } from './strings';
 import { withReportHint } from '../strings';
 import { typedFieldsOf, type TypedFields } from '../add/add-draft-store';
 import type { AddProximityCandidate } from '../add/useAddTool';
-// 世界の外の断りは追加の道具と同じ文（画面の言い方を道具ごとに割らない。B143）。
 import { ADD_STRINGS, shapeRejectionMessage } from '../add/strings';
 import { readOutlinePress } from '../../domain/world-ring/pole-press';
 import { closingEdgeCirclesWorld, placedShortWay } from '../../domain/geo/long-edge';
@@ -57,14 +41,9 @@ import { continuousCorners, poleCornerProblem } from '../../domain/world-ring/po
 
 import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../shell/tool-ports';
 
-// --- Layer-crossing ports (the contracts; 教訓 5.33 / 5.34) ------------------
-
 /**
- * Start the U13 consistency process for the drill proposal (FR-94 / §依存 U13).
- * Generic over the opaque domain state `S`; the host binds it to U13's
- * `startProcess(current, proposal, ports)` via {@link createLiveDrillBinding}. The
- * proposal carries the WHOLE drill (原末端への穴形成 + 新地物 + 頂点) in ONE snapshot so
- * U13 confirms it as a single不可分 undo unit (FR-94).
+ * 確定の手続きを始める関数。穴のあいた元の地物と、新しい地物を、まとめて渡す。元に戻すのも
+ * 1 回で済む。
  */
 export type StartDrillProcess<S> = (
   proposal: EditProposal<DrillEditProposal>,
@@ -76,63 +55,53 @@ export interface UseDrillToolOptions<S> {
   readonly anchorTime: ResolveAnchorTime;
   readonly ids: ShapeToolIdPorts;
   /**
-   * 元の頂点を新しくできた地物が使い回してよいかの判定を、確定の時点で作って返す
-   * （より新しい年の歴史の錨に出てくる id は使い回さない。`createVertexReuseCheck`。分割ツールと
-   * 同じ）。省略時は常に使い回す。
+   * 元の頂点を、新しい地物が使い回してよいかの判定を作る。後の歴史の錨に出てくる頂点は使い
+   * 回さない（`createVertexReuseCheck`）。省けば、いつも使い回す。
    */
   readonly reusableVertex?: () => VertexReuseCheck;
-  /** グリッドへの吸着（FR-78）の間隔。［面を追加］と同じプロジェクトの設定から読む。省略すると既定の間隔。 */
+  /** グリッドの間隔。省けば既定の間隔。 */
   readonly gridSpacing?: GridSpacingDeg | undefined;
-  /** FR-31: 許容の距離の中にある既存の頂点（無ければ null）。供給元は［面を追加］と同じ。省略すると頂点へは吸着しない。 */
+  /** 近くにある既存の頂点（無ければ null）。省けば、頂点には吸着しない。 */
   readonly resolveProximity?: ((raw: WorldCoordinate, tool: AddToolKind) => AddProximityCandidate | null) | undefined;
   readonly startProcess: StartDrillProcess<S>;
-  /** Commit handler (教訓 5.11): host swaps state + re-resolves selection. */
+  /** 確定した。 */
   readonly onCommitted: (result: ProcessResult<S>, snapshot: DrillEditProposal) => void;
-  /**
-   * Conflict handler (FR-62): host opens the conflict-resolution flow. `resume` は、重なりの解決を
-   * やめたときに宿主が呼ぶ口（B491）。くり抜く形の点を打っている途中へ戻る。
-   */
+  /** 重なりが見つかった。`resume` は、重なりの解決をやめたときに呼ぶ。点を打っている途中へ戻る。 */
   readonly onConflicts?:
     | ((result: ProcessResult<S>, proposal: EditProposal<DrillEditProposal>, resume: () => void) => void)
     | undefined;
-  /**
-   * Promote the chosen target末端 into the host selection so it is highlighted while
-   * drilling (mirrors the knife/ring-edit target promotion). Called ONLY after the
-   * LEAF gate passes, so clicking an aggregate never selects it.
-   */
+  /** 選んだ対象を、画面の選択にもする。集約地物は断るので、選択にもならない。 */
   readonly onTargetSelected?: ((featureId: FeatureId) => void) | undefined;
-  /** Un-promote the target on an explicit cancel (mirrors the knife onCancelled). */
+  /** キャンセルした。画面の選択を外す。 */
   readonly onCancelled?: (() => void) | undefined;
 }
-
-// --- Flow phase the chrome reads (mirrors the transient state + U13 outcomes) ----
 
 /** くり抜く領域を確定できる最少の頂点の数。 */
 const MIN_REGION_VERTICES = 3;
 
 export const DRILL_FLOW = {
   Idle: 'idle',
-  /** Armed; awaiting a target末端 click (no draft yet). */
+  /** 対象を選ぶのを待っている。 */
   SelectingTarget: 'selecting-target',
-  /** A target末端 is chosen and the region vertex draft is running. */
+  /** 点を打っている。 */
   DrawingRegion: 'drawing-region',
-  /** The region is confirmed; the新地物プロパティ input form is up. */
+  /** 名前を入れている。 */
   EnteringProperties: 'entering-properties',
-  /** U13 paused on a spatial conflict (FR-62). */
+  /** 重なりの解決を待っている。 */
   ConflictPaused: 'conflict-paused',
-  /** drillRegion / U13 rejected; a Japanese message is shown (教訓 5.22). */
+  /** 断られた。 */
   Rejected: 'rejected',
 } as const;
 
 export type DrillFlow = (typeof DRILL_FLOW)[keyof typeof DRILL_FLOW];
 
-/** 配置した点。既存の頂点へ吸着した点は、その頂点の番号も持つ（確定すると同じ頂点を引く。FR-30）。 */
+/** 打った点。既存の頂点に吸着したら、その頂点の番号も持つ。確定すると同じ頂点を使う。 */
 interface RegionPoint {
   readonly at: WorldCoordinate;
   readonly snappedTo: VertexId | null;
 }
 
-/** 吸着の予告。`used` は、この範囲でもう使った頂点か（クリックすると断られる）。 */
+/** 吸着の予告。`used` は、もう使った頂点か（クリックすると断る）。 */
 export interface DrillPreviewSnap {
   readonly coordinate: WorldCoordinate;
   readonly featureId: FeatureId;
@@ -141,86 +110,68 @@ export interface DrillPreviewSnap {
 
 export interface UseDrillToolState {
   readonly flow: DrillFlow;
-  /** The chosen target末端 id (null while still選択中). */
+  /** 対象の面。まだなら null。 */
   readonly targetId: FeatureId | null;
-  /** The in-progress region vertices (empty until a target is chosen). */
+  /** 打った点。 */
   readonly region: readonly WorldCoordinate[];
-  /** 置いた点の数。範囲を閉じるために最初の点へ重ねた点も数えるので、取り消すたびに 1 つ減る。 */
+  /** 打った点の数。形を閉じるために最初の点へ重ねた点も数えるので、戻すたびに 1 つ減る。 */
   readonly placedCount: number;
   /** 仮の線に描く点。カーソルの所へ次の点を置くと形に入る点も含む。 */
   readonly drawnRegion: readonly WorldCoordinate[];
-  /** The cursor-follow preview point（吸着した後の、クリックすると点を置く位置。null when idle / no draft）. */
+  /** 次に点を打つ位置（吸着した後）。無ければ null。 */
   readonly preview: WorldCoordinate | null;
   /** クリックすると吸着する既存の頂点（無ければ null）。 */
   readonly previewSnap: DrillPreviewSnap | null;
-  /** グリッドへの吸着が有効か。利用者の設定なので、範囲を破棄しても保持する（輪郭ツールと同じ）。 */
+  /** グリッドに吸着するか。利用者の設定なので、形を捨てても残す。 */
   readonly gridSnap: boolean;
-  /** The per-state Japanese guide (FR-92). */
+  /** 案内の文。 */
   readonly guide: string;
-  /** A rejection / info message kept until a meaningful event (教訓 5.12). null = none. */
+  /** 断りや知らせの文。無ければ null。 */
   readonly message: string | null;
-  /** Whether the region draft can confirm (≥3 vertices). */
+  /** 確定できるか（3 点以上）。 */
   readonly canConfirm: boolean;
-  /**
-   * 重なりの解決を中止したあとや保存が拒否されたあと、点を打つ状態へ戻るときに持ち越す名前・種別（B491）。点が
-   * 無くなったら破棄する。持ち越していなければ null。
-   */
+  /** 点を打つ段へ戻ったときに持ち越す、名前と種別。点が無くなったら捨てる。 */
   readonly carriedFields: TypedFields | null;
 }
 
 export interface UseDrillToolActions {
-  /** 起動: overlay on, awaiting a target末端 click (教訓 5.7 start trigger). */
+  /** 始める。 */
   start(): void;
-  /** Run the reset契約 on an external tool / mode switch (教訓 5.2 (d)/(e)). */
+  /** ツールかモードの切り替えで、片付ける。 */
   resetForSwitch(): void;
   /**
-   * A LEFT click. `featureIdAtPoint` is the controller's own hit-test result (the
-   * feature id under the click, or null), passed in so the hook stays free of any
-   * point→id geometry — mirrors the knife/ring-edit split where the controller owns
-   * `featureAtPoint` and the hook drives the state machine (教訓 5.14 / 5.33).
+   * 左クリック。`featureIdAtPoint` は、その点にある地物。
    *
-   * TWO PHASES (N725-2 裁定 2026-07-25: ring-edit と同型に揃える): the FIRST click
-   * picks the target末端 face ONLY (LEAF gate; no region vertex is placed by the
-   * selection click); each SUBSEQUENT click adds a region vertex — deliberately
-   * hit-test independent, so a vertex can sit in a hole void or outside the face
-   * (the domain rejects an escaping region at save, not the click).
+   * 最初のクリックは対象を選ぶだけで、点は打たない。その後のクリックは、地物があるかに関わらず
+   * 点を打つ。面の外の点も打てる。はみ出した形は、確定のときに断る。
    */
   handleClick(point: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap?: boolean, poleReach?: number): void;
-  /** Update the cursor-follow preview (region draft). `suppressSnap` は、既存の頂点への吸着を切るか（`Ctrl`）。 */
+  /** カーソルに付いてくる予告を動かす。`suppressSnap` なら、既存の頂点に吸着しない（`Ctrl`）。 */
   updatePreview(point: WorldCoordinate, suppressSnap?: boolean, poleReach?: number): void;
   /** 吸着の予告だけを消す（吸着の設定を変えたとき）。 */
   clearPreviewSnap(): void;
   setGridSnap(gridSnap: boolean): void;
-  /** ポインタが地図を出た: カーソルを追う仮の頂点と辺を消す（B338）。地図へ戻れば次の {@link updatePreview} がまた出す。 */
+  /** カーソルが地図の外に出たので、予告を消す。 */
   clearPreview(): void;
   /** 最後の頂点を取り消す (FR-78). */
   undoLastVertex(): void;
-  /** CONFIRM the region → 新地物プロパティ入力 (教訓 5.7 完了トリガー). */
+  /** 形を決め、名前を入れる段へ進む。 */
   confirmRegion(): void;
-  /** SAVE新地物 props → drillRegion → toEditProposal → U13 (教訓 5.7 完了トリガー). */
+  /** 名前を受けて、確定する。 */
   save(props: NewFeatureProperties): void;
-  /**
-   * **Esc の階段 1 段目**（設計書 §D.4 / §D.4.1）: くり抜く形の頂点列だけを **まとめて**
-   * 捨て、**対象は掴んだまま**引き直しへ戻る。1 つずつ戻すのは `Ctrl+Z` と
-   * オプションバーの［1 つ戻す］（{@link UseDrillToolActions.undoLastVertex}）の役目。
-   */
+  /** 点を全部捨て、対象は残す。1 つずつ戻すのは {@link UseDrillToolActions.undoLastVertex}。 */
   discardRegion(): void;
-  /** 保存が拒否された状態から、点を残したままくり抜く形の描き直しへ戻る。入力した名前・種別は持ち越す。 */
+  /** 断られた後、点と名前を残して、描き直しへ戻る。 */
   resumeFromRejected(): void;
-  /** 年の移動の［破棄する］。どの局面からでも、対象を掴んだまま空の形へ戻す（B112）。 */
+  /** 年の移動の［破棄する］。どの局面からでも、対象を掴んだまま空の形へ戻す。 */
   discardForTimeMove(): void;
-  /**
-   * **Esc の階段 2 段目**（設計書 §D.4）: 掴んでいる対象だけを離して対象選びへ戻す。
-   * **道具は持ったまま**。選択への昇格を戻すのはコントローラの持ち場である。
-   */
+  /** 対象を外し、選び直しへ戻る。ツールは続ける。 */
   releaseTarget(): void;
-  /** Cancel the whole operation; discard ALL transient state (Escape; 教訓 5.2). */
+  /** 全部やめる。 */
   cancel(): void;
 }
 
 export type UseDrillTool = UseDrillToolState & UseDrillToolActions;
-
-// --- The hook ---------------------------------------------------------------
 
 export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   const {
@@ -241,7 +192,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   const [armed, setArmed] = useState(false);
   const [targetId, setTargetId] = useState<FeatureId | null>(null);
   const [placed, setPlaced] = useState<readonly RegionPoint[]>([]);
-  // 最初の点をもう一度押したのは範囲を閉じる操作なので、その点は形に入れない。
+  // 最初の点をもう一度押したのは、閉じる操作なので、形には入れない。
   const region = useMemo(() => withoutClosingPoint(placed.map(({ at }) => ({ coordinate: at }))).map((p) => p.coordinate), [placed]);
   const [preview, setPreview] = useState<WorldCoordinate | null>(null);
   const drawnRegion = useMemo(
@@ -255,16 +206,13 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   const [conflictPaused, setConflictPaused] = useState(false);
   const [rejected, setRejected] = useState(false);
   const [carriedFields, setCarriedFields] = useState<TypedFields | null>(null);
-  // 囲んだ形が無くなったら（全部戻した・捨てた・対象を離した・確定した）、その形に付けた名前も捨てる。
+  // 形が無くなったら、その形に付けた名前も捨てる。
   const regionGone = region.length === 0;
   useEffect(() => {
     if (regionGone) setCarriedFields(null);
   }, [regionGone]);
 
-  // The SINGLE reset契約 every exit path funnels through (教訓 5.2). Drops the target,
-  // the region draft, the preview, the message and any U13 outcome flag together;
-  // `armed` (tool-active) is kept unless a full stop is requested (start / cancel /
-  // resetForSwitch set it explicitly).
+  // やめるときの片付け。`armed` は、呼び出し側が決める。
   const clearPreview = useCallback(() => {
     setPreview(null);
     setPreviewSnap(null);
@@ -299,11 +247,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     onCancelled?.();
   }, [discard, onCancelled]);
 
-  // --- Esc の階段（設計書 §D.4 / §D.4.1。増分 5 の手直し B1）--------------------
-  //
-  // **`cancel` との違い**: `cancel` は［キャンセル］ボタン・拒否の dismiss・素性入力の板の
-  // 取消 ―― 利用者が「この作業をやめる」と言った経路なので道具ごと降りてよい。下の 2 つは
-  // **Escape の経路**で、1 回押すごとに 1 段だけ戻る。
+  // Escape で 1 段戻る。`cancel` と違い、ツールは続ける。
 
   /** 1 段目: くり抜く形の頂点列だけをまとめて捨て、対象は掴んだままにする。 */
   const discardRegion = useCallback(() => {
@@ -313,9 +257,8 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   }, [clearPreview]);
 
   /**
-   * 年の移動時の［破棄する］（B112）。どの状態からでも、対象を選択したまま空の形へ戻す。Escape の 1
-   * 段戻しとは別の処理である。属性入力の状態での Escape は対象を解除する段階まで戻る。対象がその
-   * 年に存在しなければ、選択を解除するのは呼び出し側の監視処理の担当。
+   * 年を動かすときの［破棄する］。どの段からでも、対象を残して点を捨てる。対象がその年に
+   * 無いときの扱いは、呼び出し側が決める。
    */
   const discardForTimeMove = useCallback(() => {
     setPlaced([]);
@@ -337,9 +280,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     discard();
   }, [discard]);
 
-  // Resolve + LEAF-gate a clicked feature id (educated by the SAME resolve ports the
-  // confirm uses so the hit and the edit agree, 教訓 5.29). checkDrillable also gates
-  // NotTerminal at confirm time, so this is a двойное防御 for the UX message.
+  // クリックした地物が末端なら返す。確定のときにも、もう一度調べる。
   const resolveTargetLeaf = useCallback(
     (featureId: FeatureId): LeafFeature | undefined => {
       const feature = resolveFeature(featureId);
@@ -350,15 +291,15 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   );
 
   /**
-   * その位置で配置すると吸着する既存の頂点（無ければ null）。プレビューと配置の両方で同じこの関数を使う。対象の
-   * 面自身の頂点も候補になる。
+   * その位置で吸着する既存の頂点（無ければ null）。予告と点の配置の両方が使う。対象の面の頂点も
+   * 入る。
    */
   const snapCandidateAt = useCallback(
     (point: WorldCoordinate, suppressSnap: boolean): AddProximityCandidate | null =>
       suppressSnap ? null : (resolveProximity?.(point, ADD_TOOL_KIND.Face) ?? null),
     [resolveProximity],
   );
-  /** その頂点を、範囲がもう同じ周で通っているか（{@link vertexReuseOf}）。 */
+  /** その頂点を、もう使ったか（{@link vertexReuseOf}）。 */
   const usesVertex = useCallback(
     ({ vertexId, coordinate }: AddProximityCandidate): boolean => {
       const next = placedShortWay(placed.at(-1)?.at, coordinate);
@@ -370,16 +311,16 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
   const handleClick = useCallback(
     (pressed: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap = false, poleReach = 0) => {
       if (!armed || entering) return;
-      // A target末端 is chosen ⇒ this click adds a region vertex; else it picks the target.
+      // 対象があれば点を打ち、無ければ対象を選ぶ。
       if (targetId !== null) {
-        // Guard: the target must still exist (time move / delete abandons the draft).
+        // 対象が無くなっていたら、やめる。
         if (resolveTargetLeaf(targetId) === undefined) {
           setMessage(DRILL_STRINGS.targetGone);
           discard();
           return;
         }
-        // 配置する座標は、［面を追加］と同じ優先順の 1 本で決める: 近くの既存の頂点（FR-31）→ 地図の端と外の極 →
-        // グリッド（FR-78）→ クリックした座標。
+        // 点の位置は［面を追加］と同じ順で決める。近くの既存の頂点、地図の端と極、グリッド、
+        // クリックした所。
         const { point, near: proximity } = readOutlinePress(pressed, poleReach, (at) => snapCandidateAt(at, suppressSnap));
         // 同じ輪が同じ頂点を 2 回引く形は作らない（FR-32。［面を追加］と同じ断り）。
         if (proximity !== null && usesVertex(proximity)) {
@@ -387,9 +328,9 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
           return;
         }
         const { coordinate, source } = resolveSnap({ raw: point, gridSnap, gridSpacing, proximity });
-        // どこにも吸着しない点は、押した座標のまま保持する。目盛りへ丸めると、斜めの線の上に並べた点と、1 目盛りの
-        // 幅のある形を見分けられない（`drill-geometry.ts` の `flatRegionReject`）。記録する座標は、確定時の計算で
-        // 丸める。
+        // 吸着しない点は、押した座標のまま持つ。ここで丸めると、斜めの線に並べた点と、
+        // 少しだけ幅のある形を見分けられない（`drill-geometry.ts` の `flatRegionReject`）。
+        // 記録するときに丸める。
         const at = source === SNAP_SOURCE.None ? point : coordinate;
         setPlaced((p) => [
           ...p,
@@ -405,8 +346,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
         setMessage(DRILL_STRINGS.notLeaf);
         return;
       }
-      // Phase 1 (N725-2): the selection click picks the face and places NO vertex —
-      // the region starts empty and every vertex is an explicit phase-2 click.
+      // 対象を選ぶクリックでは、点を打たない。
       setTargetId(featureIdAtPoint);
       setPlaced([]);
       setMessage(null);
@@ -435,10 +375,8 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     setMessage(null);
   }, [clearPreviewSnap]);
 
-  // CONFIRM REGION trigger (教訓 5.7): advance to新地物プロパティ入力. The actual geometry
-  // 妥当性検証 runs at `save` through drillRegion (教訓 5.26 確定前に同じサービスで検証),
-  // so a too-small / invalid region surfaces its typed message there, not here.
-  // 世界を一周する範囲だけはここで断る。頂点を動かしても直らず、別のツールを使うことになるので、名前を入力させない。
+  // 名前を入れる段へ進む。形の検査は `save` で行う。世界を一周する形だけは、ここで断る。
+  // 点を動かしても直らないので。
   const confirmRegion = useCallback(() => {
     if (targetId === null || region.length < MIN_REGION_VERTICES) return;
     const feature = resolveFeature(targetId);
@@ -455,11 +393,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     setMessage(null);
   }, [targetId, region, resolveFeature, resolveStore, clearPreview]);
 
-  // SAVE trigger (教訓 5.7): assemble the新地物プロパティ, run the pure U27 command
-  // (妥当性検証 + U06 差/積 + 新地物生成 + 上位領域初期継承), adapt the DrillEditProposal to
-  // a U13 EditProposal<DrillEditProposal> (carrying the WHOLE drill in one snapshot, FR-94),
-  // and run U13. Branch on the discriminated result (受け入れ基準 6): a DrillRejected
-  // surfaces the domain's own Japanese文言 (二重定義回避) and moves to the Rejected step.
+  // 新しい地物を作り、確定の手続きを始める。断られたら、domain の文をそのまま出す。
   const save = useCallback(
     (props: NewFeatureProperties) => {
       if (targetId === null) return;
@@ -474,8 +408,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
           ? { attributes: props.attributes, color: props.color }
           : { attributes: props.attributes, color: props.color, kindLabel: props.kindLabel };
 
-      // 描いた範囲を拒否する。修正対象は描いた形なので、確定処理で拒否されたときと同じ状態へ移し、［戻って
-      // 編集］と Esc で点と名前を残して描き直しへ戻れるようにする（B616）。何も記録しない（教訓 5.22）。
+      // 形を断る。確定で断られたときと同じ状態にし、点と名前を残して描き直しへ戻れるようにする。
       const refuse = (reason: string): void => {
         setRejected(true);
         setCarriedFields(typedFieldsOf(props));
@@ -497,7 +430,6 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
         ...(reusableVertex === undefined ? {} : { reusable: reusableVertex() }),
       });
       if (drilled.status === DRILL_STATUS.Rejected) {
-        // 妥当性検証拒否: surface the domain's Japanese文言 (教訓 5.26).
         refuse(drilled.message);
         return;
       }
@@ -507,16 +439,12 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
       const outcome = startProcess(edit);
       switch (outcome.status) {
         case PROCESS_STATUS.Committed:
-          // 教訓 5.11: host swaps state + re-resolves selection (promoting the new
-          // feature). Then discard ALL transient state (教訓 5.2). Defer side effects
-          // out of the synchronous save so React batches the discard cleanly.
           onCommitted(outcome, snapshot);
           discard();
           return;
         case PROCESS_STATUS.ConflictsPending:
-          // FR-62: pause; the host opens the conflict flow. Keep the session (paused,
-          // not abandoned) until the conflict flow commits (the host re-arms the tool) or
-          // cancels (the host calls the resume below, B491).
+          // 重なりの解決が終わるまで、状態を残す。確定すれば呼び出し側がツールを始め直し、
+          // やめれば下の関数を呼ぶ。
           onConflicts?.(outcome, edit, () => {
             setConflictPaused(false);
             setEntering(false);
@@ -526,8 +454,7 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
           setMessage(null);
           return;
         case PROCESS_STATUS.Rejected:
-          // FR-115 / 117: an internal-error carries the「開発者へ報告」hint, matching
-          // add/knife — never surface the raw internal message without guidance.
+          // 内部エラーには、開発者へ報告する案内を付ける。
           setRejected(true);
           setCarriedFields(typedFieldsOf(props));
           setMessage(
@@ -554,7 +481,6 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
     ],
   );
 
-  // --- Derived view -------------------------------------------------------
   const flow: DrillFlow = useMemo(() => {
     if (rejected) return DRILL_FLOW.Rejected;
     if (conflictPaused) return DRILL_FLOW.ConflictPaused;

@@ -1,10 +1,8 @@
-// UI layer (U21 / 時刻レール): Alt+← で戻る年の履歴。
+// Alt+← で戻る年の履歴。移る前の時点を積む。つまみを引く・送りを押し続ける・再生は、
+// 始める前の時点を 1 つだけ積む。
 //
-// 積むのは「移る前の時点」。つまみの引き・年送りの長押し・再生は、途中で何度も年が動くが、利用者から見れば
-// 1 回の移動なので、始める前の時点を 1 件だけ積む（B604・B618）。
-//
-// 年の動きはストアの書き込みごとにその場で見る。描画の後で見ると、再生が終わりに着いた最後の 1 コマが
-// 「再生は止まっている」と読まれ、途中の年が積まれる。
+// 年の動きは、ストアに書かれたその場で見る。描画の後で見ると、再生の最後の 1 回が「再生は
+// 止まっている」とみなされ、途中の年が積まれる。
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
@@ -34,7 +32,10 @@ const HISTORY_LIMIT = 50;
 const MODIFIER_KEYS: ReadonlySet<string> = new Set(['Shift', 'Control', 'Alt', 'Meta']);
 
 export interface YearHistory {
-  /** ひと続きの移動の始まり。{@link YEAR_RUN.Drag} と {@link YEAR_RUN.Key} の終わりはここで見る。 */
+  /**
+   * 続けて動く移動の始まり。{@link YEAR_RUN.Drag} と {@link YEAR_RUN.Key} の終わりは、
+   * ここで見る。
+   */
   readonly beginRun: (run: YearRun) => void;
   readonly endRun: (run: YearRun) => void;
   /** 次に戻る時点。無ければ undefined。 */
@@ -53,7 +54,7 @@ export function useYearHistory<S>(
   /** 直前に年が動く前の {@link entries}。 */
   const entriesBeforeMove = useRef<readonly TimePoint[]>([]);
   const runs = useRef(new Set<YearRun>());
-  /** いまのひと続きの移動で、始める前の時点をもう積んだか。 */
+  /** 今の移動で、始める前の時点をもう積んだか。 */
   const recorded = useRef(false);
   /** 年が動いた回数。 */
   const moves = useRef(0);
@@ -75,13 +76,14 @@ export function useYearHistory<S>(
       const before = last;
       last = state;
       if (state.projectLoadNonce !== before.projectLoadNonce) {
-        // 別の書類になった。前の書類でいた年も、読み込みが年を始まりへ戻した動きも、戻り先にしない（B534）。
+        // 別の書類になった。前の書類でいた年も、読み込みが年を始まりへ戻した動きも、
+        // 戻り先にしない。
         entries.current = [];
         recorded.current = false;
         return;
       }
       if (state.currentTime === before.currentTime) return;
-      // 同じ時点を入れ直しただけなら、年は動いていない（B619）。
+      // 同じ時点を入れ直しただけなら、年は動いていない。
       if (compare(before.currentTime, state.currentTime, calendar) === 0) return;
       moves.current += 1;
       entriesBeforeMove.current = entries.current;
@@ -89,7 +91,7 @@ export function useYearHistory<S>(
         if (recorded.current) return;
         recorded.current = true;
       }
-      // 引き戻した後などは、同じ時点がもう先頭にある。
+      // 同じ時点が、もう先頭にあることがある。
       const top = entries.current.at(-1);
       if (top !== undefined && compare(top, before.currentTime, calendar) === 0) return;
       entries.current = [...entries.current, before.currentTime].slice(-HISTORY_LIMIT);
@@ -110,7 +112,7 @@ export function useYearHistory<S>(
     };
   }, [endRun]);
 
-  // キーを押し続けると、同じ打鍵が繰り返し届く。2 回目からを、最初の 1 回と同じ移動として数える。
+  // 押し続けたキーは繰り返し届く。2 回目からは、最初と同じ移動とみなす。
   useEffect(() => {
     let heldCode: string | null = null;
     let movesAtPress = 0;

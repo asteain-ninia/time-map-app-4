@@ -1,17 +1,13 @@
-// 重なりの行が最初のままの局面で、断られた選び方を覚え、まだ試していない選び方を示す（B468）。
-// 解けるかどうかは U13 の確定の手続きだけが判断する。ここから確定は呼ばない。
+// 断られた残し方を覚え、まだ試していないものを出す。確定できるかは、確定の手続きだけが決める。
 //
-// 次の案は、基準の選び方（呼ぶ側が渡す。画面は利用者が自分で選んだ残し方）から変える行が最少の、まだ断られていない組。
-// 変える行の少ない順に 1 つずつ作って確かめるので、手間は断られた回数 × 行の数までで、行が増えても全部の組は
-// 数え上げない。
+// 次の案は、利用者が自分で選んだ残し方から、変える行がいちばん少ないもの。少ない順に作って
+// 確かめるので、手間は断られた回数 × 行の数まで。
 //
 // 採らなかった案:
-// - 直前に断られた組を基準にし、全部の組（2 の行数乗）から変える行が最少の組を探す形。数え上げるので 8 行で打ち切る
-//   必要があり、案を重ねるうちに利用者の選び方から離れる。同数のときに組の番号の小さいほうを採ると、地物の id の順
-//   しだいで確定までの回数が大きく変わる（実データの 10 行の例の机上で、平均 125 回にも 3 回にもなった）。
-// - U13 が「削れなかった断りを決めた行」を添え、その行までの選び方が同じ組をまとめて消す形。重なりの見逃しの直し
-//   （B457）の後は、実データの面の移動 8 例（3〜13 行、合わせて 10,256 組）で、行で決まる断りが 1 件も出なかった。
-//   断りは全部、確定する形の関門か収束の失敗で、どの行で決まったとは言えない。
+// - 直前に断られた組から、変える行がいちばん少ないものを探す。全部の組（2 の行数乗）を数えるので
+//   8 行で打ち切ることになり、重ねるうちに利用者の選び方から離れる。
+// - 断られた理由の行までが同じ組を、まとめて捨てる。実データの 8 例（10,256 組）で、
+//   行で決まる断りは 1 件も無かった。
 import type { Conflict } from '../../domain/consistency/index';
 import type { ResolutionDrafts } from './model';
 
@@ -19,8 +15,8 @@ import type { ResolutionDrafts } from './model';
 export type RowChoice = 0 | 1;
 
 /**
- * 固定された行順での、各行の選択内容。行が無い・同じ id の行がある・同じ地物どうしの行・未選択の行があれば
- * undefined を返す（推測して補わない）。
+ * 各行で選んだ側。行が無い・同じ id の行がある・同じ地物どうしの行・選んでいない行があれば、
+ * undefined。
  */
 export function rowChoices(conflicts: readonly Conflict[], drafts: ResolutionDrafts): readonly RowChoice[] | undefined {
   if (conflicts.length === 0 || new Set(conflicts.map((c) => c.id)).size !== conflicts.length) return undefined;
@@ -35,7 +31,7 @@ export function rowChoices(conflicts: readonly Conflict[], drafts: ResolutionDra
   return choices;
 }
 
-/** {@link rowChoices} の逆。選択欄に置く形にする。 */
+/** {@link rowChoices} の逆。画面の選択の形に戻す。 */
 export function draftsOfChoices(conflicts: readonly Conflict[], choices: readonly RowChoice[]): ResolutionDrafts {
   return new Map(conflicts.map((c, i) => [c.id, choices[i] === 1 ? c.b.featureId : c.a.featureId]));
 }
@@ -46,9 +42,8 @@ export function choicesKey(choices: readonly RowChoice[]): string {
 }
 
 /**
- * 拒否された組み合わせ（`rejected`。{@link choicesKey} の集合）に含まれない組み合わせのうち、`own` から選択を
- * 変える行が最少のものを返す。同数なら、上の行を `own` のまま保つ方（変えるのは下の行）を選ぶ。すべての組み
- * 合わせが拒否されていれば null。
+ * 断られた組（`rejected`。{@link choicesKey} の集合）に無いもののうち、`own` から変える
+ * 行がいちばん少ないもの。同じ数なら、上の行を `own` のままにする。全部断られていれば null。
  */
 export function nearestUntried(
   own: readonly RowChoice[],

@@ -1,4 +1,4 @@
-// 一定の大きさの名前を見える土地へ動かしたときの、直前の位置（B907）。同じ所に置けるあいだは動かさない。
+// 一定の大きさの名前を見える土地へ動かしたときの、直前の位置。同じ所に置けるあいだは動かさない。
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import type { WorldArea } from '../domain/world-ring/world-ring';
 import type { WorldPoint } from './vtransform';

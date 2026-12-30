@@ -1,11 +1,10 @@
-// メインプロセスで受け止められなかったエラーと、画面側のプロセスの停止を、診断ログの記録に変える
-// （FR-117）。画面側のエラーは `src/ui/discovery/global-handlers.ts` が記録する。
+// メインプロセスで受け止められなかったエラーと、画面のプロセスの停止を、診断ログの記録にする。
+// 画面の側のエラーは `src/ui/discovery/global-handlers.ts` が記録する。
 //
-// 記録は `uncaughtExceptionMonitor` で行い、アプリの動きを変えない。`unhandledRejection` は、
-// 購読しなくてもアプリは止まらず、標準エラー出力に警告が出るだけなので、購読して記録に替える。
+// 記録は `uncaughtExceptionMonitor` で行い、アプリの動きは変えない。`unhandledRejection` は、
+// もともと警告が出るだけなので、購読して記録する。
 //
-// 受け止められなかった例外の知らせは、Electron の標準では英語の題名と呼び出し履歴を出す。`uncaughtException` を
-// 購読すると標準の知らせは出なくなり、アプリはそのまま動き続けるので、同じ知らせを日本語で出す（B916）。
+// `uncaughtException` を購読すると、Electron の英語の知らせは出なくなる。代わりに日本語で出す。
 
 import type { DiagnosticLogRecord } from '../ipc/contract';
 import { errorText } from '../io/write-failure';
@@ -35,7 +34,7 @@ export function installProcessErrorLog(
   });
 }
 
-/** 未捕捉の例外を、日本語の題名と本文で `show` に通知する。元の文は診断ログにだけ残る。 */
+/** 受け止められなかった例外を、日本語で知らせる。元の文は診断ログにだけ残す。 */
 export function installUncaughtExceptionNotice(
   source: { on(event: 'uncaughtException', listener: () => void): unknown },
   show: (title: string, message: string) => void,

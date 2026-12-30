@@ -1,24 +1,10 @@
-// `MapRenderer` の既定の Canvas 2D 実装である（U17、技術方針 2.4）。
+// `MapRenderer` の Canvas 2D での実装。`CanvasRenderingContext2D` を扱うのは、このファイルだけ。
+// 座標の計算は `vtransform.ts` にある。
 //
-// 描画層で Canvas 固有の API である `CanvasRenderingContext2D` を直接扱うのは、
-// このファイルだけである。座標変換の計算は純粋な `vtransform` モジュールにある。
-// そのためこのクラスは、カメラと表示領域の状態を保持すること、純粋な変換関数を呼んで配置を
-// 求めること、描画命令を出すことだけを行う。WebGL バックエンドへ差し替える場合は、
-// 同じ `MapRenderer` インターフェースに対してこのファイルだけを再実装すればよい（R1退避路、
-// 受け入れ基準 5）。
-//
-// HiDPI の扱い（仕様書 §HiDPI）。バックバッファの寸法は物理ピクセル（CSS ピクセル ×
-// `devicePixelRatio`）で指定する。コンテキストには毎フレーム 1 回だけ `devicePixelRatio` の倍率を
-// 掛ける。それ以降の描画はすべて CSS ピクセル座標で行う。
-// `devicePixelRatio` は世界座標と画面座標の変換には含めない。
-// そのため FR-17 が定める画面上の固定サイズは端末に依存せず一定になる。
-//
-// 日付変更線の周回（FR-07）。毎フレーム、周回させる描画要素ごとに、その要素の経度範囲が画面に入る
-// ±360° の周回オフセットの集合を純粋な変換関数から取得し、オフセットごとに 1 回ずつ描画する。
-// `wrap` を `false` にした要素は 1 回だけ描画する。周期には U05 の定数を使い、
-// このファイルに独自の周期定数は持たない。画面に入る周回が 1 つだけの要素は 1 回だけ描画する。
-// 世界が複数周ぶん見えるまで縮小したフレームでは、隙間なく並べるために複数回描画する。
-// 1 回だけの場合も同じループで処理し、特別な分岐は設けない（教訓 5.18）。
+// - キャンバスの実寸は CSS px × `devicePixelRatio`。倍率は毎フレーム 1 回だけ掛け、あとは全部 CSS
+//   px で描く。
+// - 周回する描画要素は、画面に入る ±360° の写しごとに 1 回ずつ描く。`wrap` が `false` なら
+//   1 回だけ。
 
 import { POINT_ICON } from '../domain/point-appearance';
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
@@ -66,11 +52,8 @@ import {
 } from './vtransform';
 
 /**
- * このレンダラーが駆動する最小限の Canvas サーフェスである。
- * テスト用の差し替え実装でも構築できるよう、DOM の `HTMLCanvasElement` ではなく構造的型で定義する。
- * 実物の `<canvas>` もこの型を満たす。HiDPI の寸法設定のため、物理ピクセル単位でバックバッファの
- * `width` / `height` を設定できる必要がある。CSS ピクセル単位のスタイルサイズは、
- * このレンダラーでは設定しない。
+ * この描画器が使うキャンバス。単体テストの代用品も渡せるよう、`HTMLCanvasElement` にしない。
+ * `width`・`height` は物理 px。
  */
 export interface CanvasSurface {
   /** バックバッファの幅（物理ピクセル）。 */
@@ -80,12 +63,12 @@ export interface CanvasSurface {
   getContext(contextId: '2d'): CanvasRenderingContext2D | null;
 }
 
-/** 面を描いておく下地。{@link CanvasSurface} のうち、ほかの下地へ写せるもの。 */
+/** 面を描いておく下地。ほかの下地へ写せるもの。 */
 export type LayerSurface = CanvasSurface & CanvasImageSource;
 
 /**
- * 面の層の下地を作る。作れない環境では null。`onLost` は、描いた中身が失われたときに呼ぶ
- * （GPU の作り直しで、ブラウザがキャンバスを白紙に戻す）。
+ * 面の層の下地を作る。作れなければ null。`onLost` は、描いた中身が失われたときに呼ぶ（GPU の作り
+ * 直しで、ブラウザがキャンバスを白紙に戻す）。
  */
 export type CreateLayer = (onLost: () => void) => LayerSurface | null;
 
@@ -113,15 +96,13 @@ const DEFAULT_VIEWPORT: Viewport = {
 };
 
 /**
- * Canvas 2D のテキスト配置の既定値である。ラベル 1 個ごとに 2 回使うため、インライン化せず定数名を
- * 与える。1 回目は `align` や `baseline` が未指定のときの代わりの値として、
- * 2 回目は描画後の復元値として使う。両者が同じ値でなければ、指定した配置が次のラベルに漏れる（V1
- * 判読性）。
+ * 文字の配置の既定。省略されたときの値と、描いた後に戻す値の両方に使う。違うと、指定した配置が
+ * 次のラベルに残る。
  */
 const DEFAULT_TEXT_ALIGN: CanvasTextAlign = 'left';
 const DEFAULT_TEXT_BASELINE: CanvasTextBaseline = 'alphabetic';
 
-/** 覚えておく名前の寸法の数。1 画面に描く名前の数より十分に多くし、描くたびに消えて測り直すことを防ぐ。 */
+/** 覚えておく名前の寸法の数。1 画面の名前の数より十分に多くし、測り直しを防ぐ。 */
 const MAX_MEASURED_LABELS = 65536;
 
 function labelFont(fontPx: number): string {
@@ -140,8 +121,8 @@ export class Canvas2DMapRenderer implements MapRenderer {
   /** 面の層。作れない環境では null。まだ作っていなければ undefined。 */
   private layer: ShapeLayer | null | undefined;
   /**
-   * 直前のフレームの面。`origin` は、層に描いてあるならそれを全部描いたときのカメラ、
-   * 直接描いたならそのフレームのカメラ。
+   * 直前のフレームの面。`origin` は、層に描いてあれば、それを全部描いたときのカメラ。
+   * 直接描いたなら、そのフレームのカメラ。
    */
   private lastShapes: { frame: ShapeFrame; origin: Camera; inLayer: boolean } | null = null;
 
@@ -152,7 +133,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
       viewport?: Viewport;
       /** 面の層の下地を作成する関数。テスト時に差し替える。 */
       createLayer?: CreateLayer;
-      /** 名前を 1 コマで描き切れず、もう 1 度描いてほしいときに呼ぶ。`drawBatch` の中で呼ぶ。 */
+      /** 名前を 1 フレームで描き切れず、もう 1 度描いてほしいときに呼ぶ。`drawBatch` の中で呼ぶ。 */
       onUnfinished?: () => void;
     },
   ) {
@@ -172,8 +153,6 @@ export class Canvas2DMapRenderer implements MapRenderer {
     this.applyBackingBufferSize();
   }
 
-  // -- カメラ / 表示領域 -------------------------------------------------------
-
   setCamera(camera: Camera): void {
     this.camera = camera;
   }
@@ -185,15 +164,9 @@ export class Canvas2DMapRenderer implements MapRenderer {
   setViewport(viewport: Viewport): void {
     this.viewport = viewport;
     this.applyBackingBufferSize();
-    // FR-10 即時反映（第7波 setviewport-reclamp）。有効なズームの下限は現在の表示領域の全体表示
-    // ズームから算出するため、表示領域の変更で下限が動く場合がある。
-    // 全体表示の倍率が 1 未満だったウィンドウを広げると、カメラが設定値の下限より下に置かれたまま、
-    // 下限だけが設定値まで戻る。その結果、カメラが `effectiveZoomRange()` の範囲外に取り残される。
-    // この状態でホイールを縮小方向に回すと、倍率が下限へ引き上げられて拡大してしまい、
-    // 操作が逆転する。そこで `setZoomRange` と同じ単一の真実源のクランプ処理をここでも実行し、
-    // 現在のカメラ倍率を新しい有効範囲に収め直す。これにより、ホイール操作から常に現在の倍率へ
-    // 到達できる。値が変わったときだけ再代入し、範囲内のリサイズではカメラの参照を保つ。
-    // 呼び出し側が `getCamera()` の差分で再描画や同期を判定するため、不要な通知を防げる。
+    // 表示領域が変わると、ズームの下限（全体表示の倍率）も動く。今の倍率を新しい範囲に収めないと、
+    // 縮小の操作で拡大してしまう。値が変わったときだけ差し替える（呼び出し側が `getCamera()` の
+    // 参照の違いで描き直しを決める）。
     const clamped = clampZoom(this.camera.zoom, this.effectiveZoomRange());
     if (clamped !== this.camera.zoom) {
       this.camera = { ...this.camera, zoom: clamped };
@@ -206,32 +179,20 @@ export class Canvas2DMapRenderer implements MapRenderer {
 
   setZoomRange(range: ZoomRange): void {
     this.zoomRange = range;
-    // FR-10 / FR-109 即時反映。設定変更は次回のホイール操作まで待たず、現在のカメラへ即座に反映する
-    // 必要がある。たとえば 50 倍まで拡大した状態で上限を 10 倍に下げた場合など、
-    // 現在の倍率が新しい範囲から外れたら、ここで有効範囲へクランプし直す。
-    // これにより次の描画フレームで制限内の倍率が反映される。
-    // クランプにはホイール操作と同じ `effectiveZoomRange()` を使う。
-    // 全体表示の下限が適用された範囲に合わせることで、ホイール操作で到達できない倍率に止まることを
-    // 防ぐ。値が変わったときだけ再代入し、範囲内の更新では何もしない。
-    // 呼び出し側が `getCamera()` の差分で再描画や同期を判定するため、カメラの参照を保つことで不要な
-    // 通知を防げる。
+    // 設定の変更を、すぐ今の倍率に当てる。範囲はホイールの操作と同じもの。値が変わったときだけ
+    // 差し替える。
     const clamped = clampZoom(this.camera.zoom, this.effectiveZoomRange());
     if (clamped !== this.camera.zoom) {
       this.camera = { ...this.camera, zoom: clamped };
     }
   }
 
-  /**
-   * バックバッファの寸法を物理ピクセル（CSS ピクセル × dpr）に設定する。
-   * ストア側の値は CSS ピクセル基準のまま保つ。
-   */
+  /** キャンバスの実寸を物理 px にする。 */
   private applyBackingBufferSize(): void {
     const { width, height } = backingSize(this.viewport);
     this.surface.width = width;
     this.surface.height = height;
   }
-
-  // -- 座標変換（描画と当たり判定で共有、教訓 5.29） ---------------------------
 
   worldToScreen(world: WorldPoint): ScreenPoint {
     return worldToScreen(world, this.camera, this.viewport);
@@ -246,16 +207,10 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 
   /**
-   * ホイールズームに実際に適用するズーム範囲を返す。全体表示の倍率が設定された下限より小さい
-   * 場合は、下限を全体表示の倍率まで引き下げる（Codex medium #6）。
+   * ズームの範囲。全体表示の倍率が設定の下限より小さければ、下限をそこまで下げる。
    *
-   * 初期カメラは FR-11 の全体表示（`initialCamera` → `fitWorldZoom`）になる。
-   * 300×100 のような狭い表示領域では、この値が `zoomRange.minZoom`（1）より小さくなることがある。
-   * 設定値の下限をそのまま使うと、利用者が最初に縮小のホイール操作をしたときに倍率が下限へ
-   * 引き上げられ、かえって拡大してしまい不自然な逆転が起きる。
-   * 初期カメラと同じ基準から有効な下限を算出することで、全体表示の初期状態を許容範囲内に保ち、
-   * 最初の縮小操作が正しく縮小として働くようにする。設定された上限は変更しない。
-   * 表示領域が未計測で全体表示の倍率が 0 などつぶれた値になっている場合は、設定範囲をそのまま使う。
+   * 起動のときは全体表示なので、狭い画面では倍率が設定の下限より小さい。下限をそのまま使うと、
+   * 縮小の操作で拡大してしまう。表示領域がまだ測れていなければ、設定のまま。
    */
   effectiveZoomRange(): ZoomRange {
     const fit = fitWorldZoom(this.viewport);
@@ -265,33 +220,19 @@ export class Canvas2DMapRenderer implements MapRenderer {
     return { minZoom: fit, maxZoom: this.zoomRange.maxZoom };
   }
 
-  // -- 描画 --------------------------------------------------------------------
-
   drawBatch(batch: RenderBatch): void {
     const { ctx } = this;
     const dpr = pixelRatio(this.viewport);
 
-    // 変換行列をリセットし、dpr の倍率を 1 回だけ掛ける。以降の座標はすべて CSS ピクセルで扱う。
+    // `devicePixelRatio` の倍率を掛ける。これより後は、全部 CSS px。
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, this.viewport.widthCss, this.viewport.heightCss);
 
-    // 描画要素を外側のループで走査する。これにより、`wrap === false` の描画要素は周回ごとに繰り
-    // 返さず 1 回だけ描画される。これは経緯線やグリッド層のように、すでに連続した表示領域全体へ
-    // 並べて作成済みの要素である。すでに並べてある半透明の描画要素を周回ごとに重ね描きすると、
-    // パス描画の計算量が増え（縮小時に約 O(turns²)）、同じ画素で不透明度が加算されて
-    // 濃くなってしまう（Codex high #2）。周回対象の描画要素（地物やベースマップ）は周回
-    // オフセットごとに 1 回描画し、画面上のすべての複製を日付変更線をまたいで並べる（FR-07）。
+    // 描画要素ごとに、画面に入る写しを描く。`wrap` が `false` のもの（経緯線など）は、
+    // もう画面全体に並べてあるので 1 回だけ。重ねると、半透明の色が濃くなる。
     //
-    // HB-14 の根本修正（拡大すると地物が消える問題）。描画要素ごとの周回オフセット集合は、
-    // `[-180, 180)` の基準範囲ではなく、その要素自身が持つ連続した経度範囲から
-    // `wrapTurnsForLonSpan` で算出する。地物は連続した経度を保持する。
-    // U03 は経度を範囲 [-180, 180) に収めず、`committed-features` も値をそのまま渡す。
-    // たとえば経度 360 の点情報や、日付変更線をまたぐ経度 [179, 181] の線情報があり得る。
-    // 従来の基準範囲の周回リストでは、拡大して 1 周分しか映らないときに `[0]` だけになり、
-    // こうした地物が画面外へ描かれて消えてしまっていた。周期を考慮した表示クリップはすべての複製を
-    // 検査して残していたにもかかわらずである。描画要素ごとに周回を求めることで、
-    // クリップが残した複製を過不足なく描画し、どの拡大率でも保持された地物が必ず
-    // 描画されるようにする。
+    // 写しの範囲は、要素自身の経度の範囲から求める。地物の経度は [-180, 180) に収まらないので、
+    // その範囲を前提にすると、拡大したときに消える地物が出る。
     this.nameSprites.beginFrame(this.camera.zoom);
     const shapes = shapeRun(batch.primitives);
     const layered = this.prepareShapeLayer(shapes.items);
@@ -324,10 +265,10 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 
   /**
-   * 面の並びを、直前のコマの絵を使い回して層に用意する。使い回せないコマは null（直接描く）。
+   * 面を、直前のフレームの絵を使い回して層に用意する。使い回せなければ null（直接描く）。
    *
-   * 使い回せると分かった最初のコマで層に全部描き、次からはずらして帯だけを描き足す。面が変わり
-   * 続けるコマ（拡大縮小など）では層へ描く手間をかけない。
+   * 使い回せると分かった最初のフレームで層に全部描き、次からは、ずらして端の帯だけを描き足す。
+   * 面が変わり続けるフレーム（拡大縮小など）では、層へ描かない。
    */
   private prepareShapeLayer(shapes: readonly PolygonShapePrimitive[]): LayerSurface | null {
     const frame: ShapeFrame = { shapes, camera: this.camera, viewport: this.viewport };
@@ -441,16 +382,11 @@ export class Canvas2DMapRenderer implements MapRenderer {
         this.drawPlacedName(primitive, lonOffset);
         return;
       default:
-        // 網羅性検査。新しい描画要素の種類を追加した場合は、この switch を拡張する。
-        // 暗黙のスキップを許さない。
         return assertNeverPrimitive(primitive);
     }
   }
 
-  /**
-   * ±360° の経度オフセットを適用した世界座標を画面座標へ変換する。
-   * 日付変更線の複製を描画するための処理である。
-   */
+  /** 経度を ±360° ずらした世界座標を、画面の座標にする。 */
   private project(world: WorldPoint, lonOffset: number): ScreenPoint {
     return worldToScreen(
       { lon: world.lon + lonOffset, lat: world.lat },
@@ -463,7 +399,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
     const { x, y } = this.project(p.at, lonOffset);
     const ctx = this.ctx;
     ctx.beginPath();
-    // `radiusPx` は画面上の固定サイズ（FR-17）であり、ズーム倍率を掛けない。
+    // `radiusPx` は画面上の固定サイズであり、ズーム倍率を掛けない。
     if (p.icon === POINT_ICON.DoubleCircle) {
       drawDoublePointMarker(ctx, x, y, p.radiusPx, p.fill);
       return;
@@ -474,10 +410,8 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 
   /**
-   * 編集ハンドル（FR-87 / HB3-9）を画面上の固定サイズで描画する。`radiusPx` と `strokeWidthPx` は
-   * 画面座標で固定されており、{@link drawPoint} と同様にズーム倍率を掛けない（FR-17）。頂点
-   * ハンドルは塗りつぶしの円（移動・削除の対象）、辺ハンドルは四角（新規頂点追加の対象）として描き
-   * 分ける。どちらも内側を `fill` の色で塗り、背景や塗りの色に埋もれないよう輪郭線を描く。
+   * 編集ハンドルを、画面上の決まった大きさで描く。頂点は円、辺の中点は四角。
+   * 下の塗りに埋もれないよう、輪郭を付ける。
    */
   private drawHandle(p: HandlePrimitive, lonOffset: number): void {
     const { x, y } = this.project(p.at, lonOffset);
@@ -495,7 +429,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
       this.drawHandleRing(p, x, y);
       return;
     }
-    // 点情報の頂点だけ、点の印と大きさに合わせる。ほかの頂点は従来の円。
+    // 点情報の頂点は、点の印と大きさに合わせる。ほかは円。
     if (p.pointIcon === POINT_ICON.DoubleCircle) {
       drawDoublePointMarker(ctx, x, y, p.radiusPx, p.fill);
       ctx.beginPath();
@@ -513,11 +447,8 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 
   /**
-   * 描画済みのハンドルと同心で、その外側に FR-82 の選択リングを線だけで描く。
-   * ハンドル自身の輪郭線より上に強調表示を重ねるため、最後に描画する。
-   * 塗りつぶしを行わないため、ハンドルの `fill` が示す FR-30 の共有頂点の色が下にそのまま見える。
-   * これにより共有状態と選択状態を同時に判読できる。リングの半径と線幅は CSS ピクセル単位の画面固定
-   * サイズであり、ズーム倍率を掛けない（FR-17）。
+   * 選んだ頂点の輪を、ハンドルの外側に線だけで描く。塗ると、共有頂点を示すハンドルの色が
+   * 見えなくなる。
    */
   private drawHandleRing(p: HandlePrimitive, x: number, y: number): void {
     const ring = p.ring;
@@ -535,13 +466,10 @@ export class Canvas2DMapRenderer implements MapRenderer {
     const ctx = this.ctx;
     ctx.beginPath();
     this.tracePath(ctx, p.points, lonOffset);
-    ctx.lineWidth = p.widthPx; // 画面上の固定サイズ（FR-17）。
+    ctx.lineWidth = p.widthPx; // 画面上の固定サイズ。
     ctx.strokeStyle = p.stroke;
-    // FR-82 点線アウトライン。任意で破線を指定できる。この線を描画する間だけ適用し、
-    // 直後に実線へ戻す。ラベルの `lineJoin` や `textAlign` の復元と同じ扱いである。
-    // 破線設定が残ると、次のポリゴン境界や次フレームの線まで意図せず破線になる。
-    // 後続の呼び出しは `lineWidth` と `strokeStyle` を毎回設定するが、破線は設定しないためである。
-    // `dashPx` を省略した場合は破線状態に一切触れないため、既存の線の描画結果は完全に同じになる。
+    // 破線は、この線だけに効かせ、すぐ実線へ戻す。ほかの描画は破線の設定を書き直さないので、
+    // 残すと、次の境界まで破線になる。
     if (p.dashPx !== undefined) ctx.setLineDash([...p.dashPx]);
     ctx.stroke();
     if (p.dashPx !== undefined) ctx.setLineDash([]);
@@ -552,7 +480,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
     const ctx = this.ctx;
     ctx.beginPath();
     this.tracePath(ctx, p.points, lonOffset);
-    ctx.lineWidth = p.widthPx; // 画面上の固定サイズ（FR-17）。
+    ctx.lineWidth = p.widthPx; // 画面上の固定サイズ。
     ctx.strokeStyle = p.stroke;
     ctx.stroke();
   }
@@ -566,19 +494,15 @@ export class Canvas2DMapRenderer implements MapRenderer {
     ctx.fillStyle = p.fill;
     ctx.fill();
     if (p.stroke !== undefined && p.strokeWidthPx !== undefined) {
-      ctx.lineWidth = p.strokeWidthPx; // 塗りつぶし付きの場合も画面上の固定サイズ（FR-17）。
+      ctx.lineWidth = p.strokeWidthPx; // 塗りつぶし付きの場合も画面上の固定サイズ。
       ctx.strokeStyle = p.stroke;
       ctx.stroke();
     }
   }
 
   /**
-   * 穴や飛び地を持つ面情報を描画する（FR-20 / FR-21）。すべての部分のリングを 1 つのパスにまとめ、
-   * even-odd 規則で塗りつぶす。領土リングは領域を追加し、その内側の穴リングは領域をくり抜いて
-   * 透過させ、穴の中の飛び地は再び塗りつぶす。これにより FR-24 の交互の階層を単一の塗り色で表す。
-   * リングごとの色分けや接続線は使わない。輪郭線がある場合は、各リングを画面上の固定幅で描く
-   * （FR-17）。穴の境界も実際の境界であるため、穴リングも領土リングと同様に輪郭線を描くが、個別に
-   * 塗りつぶすことはない。別の塗りスタイルを持たないため、飛び地は本土と同じ色になる（FR-101）。
+   * 穴や飛び地のある面を描く。全部の輪を 1 つのパスにして even-odd で塗るので、穴は透け、
+   * 穴の中の飛び地は塗られる。枠線は、穴の輪にも引く。
    */
   private drawShape(
     ctx: CanvasRenderingContext2D,
@@ -597,12 +521,11 @@ export class Canvas2DMapRenderer implements MapRenderer {
     }
     if (!any) return;
     ctx.fillStyle = p.fill;
-    // even-odd 規則により、入れ子の深さが奇数の穴は透過し、偶数の飛び地は再び塗られる（FR-21）。
     ctx.fill('evenodd');
     this.strokeShape(ctx, p);
   }
 
-  /** 今のパスに面の枠線を引く。下に敷く線があれば先に引く。線幅は画面上の固定サイズ（FR-17）。 */
+  /** 今のパスに面の枠線を引く。下に敷く線があれば先に引く。 */
   private strokeShape(ctx: CanvasRenderingContext2D, p: PolygonShapePrimitive): void {
     if (p.stroke === undefined || p.strokeWidthPx === undefined) return;
     if (p.strokeHalo !== undefined) {
@@ -616,9 +539,9 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 
   /**
-   * 世界を一周する輪郭を持つ面を描く（{@link WorldShapeOutline}）。画面に掛かるすべての周を 1 つの
-   * パスにまとめて 1 度だけ塗る。海岸線の両端は画面の外にあるので、帯をふさぐ縦の辺は画面に入らない。枠線は
-   * 塗りとは別のパスで、海岸線と閉じた輪にだけ引く。
+   * 世界を一周する輪郭を持つ面を描く（{@link WorldShapeOutline}）。画面に掛かる全部の周を
+   * 1 つのパスにまとめ、1 度だけ塗る。海岸線の両端は画面の外にあるので、帯をふさぐ縦の辺は画面に
+   * 入らない。枠線は塗りとは別のパスで、海岸線と閉じた輪にだけ引く。
    */
   private drawWorldShape(
     ctx: CanvasRenderingContext2D,
@@ -684,39 +607,28 @@ export class Canvas2DMapRenderer implements MapRenderer {
 
   private drawLabel(p: LabelPrimitive, lonOffset: number): void {
     const anchor = this.project(p.at, lonOffset);
-    // V1 判読性。画面座標での位置ずらしは投影後に適用し、ズーム倍率を掛けない（`fontPx` と同じく
-    // FR-17 に従う）。縁取りと文字本体の配置をそろえ、輪郭が文字の下からずれないようにする。
+    // ずらす量は画面上の px。縁取りと文字の両方に効かせる。
     const x = anchor.x + (p.offsetPx?.x ?? 0);
     const y = anchor.y + (p.offsetPx?.y ?? 0);
     const ctx = this.ctx;
-    // `fontPx` は画面上の固定サイズ（FR-17）である。フォントは CSS ピクセルで指定し、
-    // ズーム倍率を掛けない。
     ctx.font = labelFont(p.fontPx);
-    // V1 判読性。Canvas の既定値に暗黙で依存せず、テキストの基準位置を明示的に設定する。経線の下に
-    // 中央揃えで置くラベルや、緯線から持ち上げるラベルでは、`align` や `baseline` の指定が
-    // 必要になる。未指定時は Canvas の既定値を使うため、既存のラベルは従来どおり描画される。
     ctx.textAlign = p.align ?? DEFAULT_TEXT_ALIGN;
     ctx.textBaseline = p.baseline ?? DEFAULT_TEXT_BASELINE;
     const lines = p.wrapped?.lines ?? [p.text];
     const pitch = p.wrapped?.pitchPx ?? 0;
     const top = y - pitch / 2;
-    // HB3-26。背景と同じ色の上でも文字が読めるよう、対照色の縁取りを先に描いてから本体を重ねる。
-    // 角が尖らないよう丸い結合（`round`）を使う。
+    // 背景と同じ色でも読めるよう、縁取りを先に描く。角が尖らないよう `round` でつなぐ。
     if (p.halo !== undefined) {
       ctx.lineJoin = 'round';
       ctx.lineWidth = Math.max(2, p.fontPx / 5);
       ctx.strokeStyle = p.halo;
       lines.forEach((line, i) => ctx.strokeText(line, x, top + i * pitch, MAX_LABEL_WIDTH_PX));
-      // HB3-26 レビュー修正。縁取りで設定した `'round'` が後続の線や次フレームのポリゴン境界・
-      // 経緯線に影響しないよう、既定の `'miter'` に戻す。このレンダラーは各描画で `lineWidth` と
-      // `strokeStyle` は設定するが、`lineJoin` は設定しないためである。
+      // ほかの描画は `lineJoin` を書き直さないので、既定に戻す。
       ctx.lineJoin = 'miter';
     }
     ctx.fillStyle = p.fill;
     lines.forEach((line, i) => ctx.fillText(line, x, top + i * pitch, MAX_LABEL_WIDTH_PX));
-    // Canvas のテキスト既定値を復元する（直前の `lineJoin` 復元と同じ扱い）。指定された `align` や
-    // `baseline` が次のラベルや次フレームへ残ると、既定値に依存するすべてのラベルの配置が意図せず
-    // 変わってしまう。
+    // 配置の指定が次のラベルに残らないよう、既定に戻す。
     ctx.textAlign = DEFAULT_TEXT_ALIGN;
     ctx.textBaseline = DEFAULT_TEXT_BASELINE;
   }
@@ -773,11 +685,8 @@ function shapeRun(primitives: readonly DrawPrimitive[]): {
 }
 
 /**
- * 描画要素を日付変更線の周回ループで複製するかどうかを判定する（FR-07）。明示的に `wrap` を
- * オフにできるのは経緯線とラベルだけである。これらは grid-layer によって連続した
- * 表示領域全体にすでに並べて作成される場合があるためである。それ以外の描画要素はすべて周回させる。
- * 既定値は `true`（周回する）とし、フラグを省略した場合も並べて描画する元の動作を維持する。欠落した
- * フラグは暗黙にスキップせず、明示的な既定値で扱う（教訓 5.18）。
+ * 周回の写しを描くか。経緯線とラベルだけは、画面全体に並べて作ることがあるので
+ * `wrap` で止められる。省略すると写す。
  */
 function primitiveWraps(primitive: DrawPrimitive): boolean {
   if (primitive.kind === 'gridline' || primitive.kind === 'label') {
@@ -787,17 +696,11 @@ function primitiveWraps(primitive: DrawPrimitive): boolean {
 }
 
 /**
- * 周回対象の描画要素の内容が占める連続した経度の範囲 `[min, max]` を返す。
- * 空のジオメトリなど位置の範囲を持たない場合は `undefined` を返す。
- * 連続した経度が何周分ずれていても、画面上のすべての複製を正確に描画するための ±360° の周回
- * オフセットを選ぶために使う（HB-14）。
+ * 描画要素の経度の範囲 `[min, max]`。写しをいくつ描くかを決めるために使う。形が空なら
+ * `undefined`。
  *
- * 点情報は単一の基準点であるため `min === max` になる。ラベルは基準点に加えて現在のズーム倍率での
- * 文字列の幅を含む。これにより、基準点が画面端のすぐ外にある名前も端に表示される。
- * 線情報とポリゴンは頂点の範囲、ベースマップは指定された経度の両端を返す。
- * 面の周回オフセットは `shape-layer` の `shapeTurns` で求める。
- * 頂点配列が空の場合は `undefined` を返し、呼び出し側が元の位置の周回を代わりの値として使う。
- * データが無い場合に例外で落とさず、欠落として扱う（教訓 5.18）。
+ * ラベルは、今の倍率での文字の幅を含める。基準の点が画面のすぐ外にある名前も、
+ * 端に見えるようにするため。面は `shape-layer.ts` の `shapeTurns` が求める。
  */
 function primitiveLonSpan(
   p: Exclude<DrawPrimitive, PolygonShapePrimitive>,
@@ -827,8 +730,7 @@ function primitiveLonSpan(
     case 'gridline': {
       const span = lonSpanOfPoints(p.points);
       if (span === undefined) return undefined;
-      // 折れ線の miter 接続は線幅の半分より外に出うる。2 点の場合は線自体の両側の幅だけ。
-      // Canvas の既定 miterLimit=10 の上界を用いて安全側に候補を残す。
+      // 折れ線の角は、線の幅の半分より外へ出る。Canvas の `miterLimit` の既定（10）を上限に使う。
       const margin = screenMarginDegrees(p.widthPx / 2 * (p.points.length > 2 ? 10 : 1), zoom);
       return { min: span.min - margin, max: span.max + margin };
     }
@@ -845,14 +747,8 @@ function screenMarginDegrees(pixels: number, zoom: number): number {
   return Number.isFinite(zoom) && zoom > 0 ? pixels / zoom : 0;
 }
 
-// 経度範囲のキャッシュ（bughunt3 #low: `drawBatch` ごとの再計算を解消）。
-// `drawBatch` はパンやズームのたびに毎フレーム実行され、`primitiveLonSpan` はキャッシュが無ければ、
-// 頂点配列を持つ描画要素の全頂点を毎回走査する。しかし描画要素のジオメトリは、
-// カメラの移動では変わらず、ドメインデータ・選択時刻・LOD の変更時に再構築されるまで不変である。
-// 経度範囲は頂点配列に対する純粋関数なので、配列参照をキーにしてキャッシュする。
-// フレーム間で同じ `points` 配列を使い回せばキャッシュに当たり、再構築で新しい配列になれば 1 回だけ
-// 再計算する。`WeakMap` を使うため、次の再構築で破棄された描画要素のキャッシュも GC で回収され、
-// 肥大化しない。空配列を表す `undefined` も有効なキャッシュ値であり、`.has` で有無を判別する。
+// 頂点の配列ごとの、経度の範囲の控え。`drawBatch` は毎フレーム動くが、配列はデータか
+// LOD が変わるまで同じものが使われる。空の配列の `undefined` も控えるので、`.has` で見る。
 const lonSpanCache = new WeakMap<
   readonly WorldPoint[],
   { min: number; max: number } | undefined
@@ -885,7 +781,6 @@ function assertNeverPrimitive(value: never): void {
   throw new Error(`Canvas2DMapRenderer: unhandled primitive ${JSON.stringify(value)}`);
 }
 
-/** {@link primitiveLonSpan} 用の網羅性検査である。 */
 function assertNeverPrimitiveSpan(value: never): undefined {
   throw new Error(`Canvas2DMapRenderer: unhandled primitive span ${JSON.stringify(value)}`);
 }

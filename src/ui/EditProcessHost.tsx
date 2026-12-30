@@ -1,12 +1,11 @@
-// UI layer: **面と頂点の移動・頂点の削除・存続期間の編集の、最初の確定の計算を進める**（B490）。
+// 面と頂点の移動・頂点の削除・存続期間の編集の、最初の確定の計算を進める。
 //
-// 離した（押した）直後の計算は、後の年に歴史の錨が多い面や大きな面では数秒かかる。追加の［保存］と同じ口
-// （`startProcessWithProgress` と `ProcessRun`）で区切って進め、画面を止めない。すぐ終わる計算は離した実行の中で
-// 終わり、ここは何も描かず、何も止めない。
+// より新しい年に歴史の錨が多い面や大きな面では計算に数秒かかるので、`ProcessRun` で区切って進め、
+// 画面を止めない。すぐ終わる計算は離した処理の中で終わり、ここは何も描かない。
 //
-// **計算が画面へ譲った後の入力は、窓の捕捉段で受ける**。選択の道具は離した時点で鍵盤を持っていないので、描画を待って
-// から覆うと、その前に届いた Ctrl+Z や押下が通る。受けなかった入力は状態行で言う。焦点は動かさない（計算が終われば、
-// 離した直後と同じ所に焦点がある。［キャンセル］を押しても、消えるボタンへは移さない）。
+// 計算中の入力は、ウィンドウのキャプチャ段階で受ける。描画を待ってから覆うと、その前に届いた
+// Ctrl+Z やクリックが通るため。受けなかった入力は状態行で知らせる。フォーカスは動かさないので、
+// 計算が終われば離した直後と同じ所にある。
 
 import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 import { useStore } from 'zustand';
@@ -25,8 +24,9 @@ import { TIME_CHANGE_SOURCE, type createSessionStore } from './state/store';
 import { captureCurrentFor } from './useConflictHandlers';
 
 /**
- * 作成した提案を確定する計算を始める。結果は 1 度だけ `onFinished` へ渡す。すぐ終われば呼び出し元の処理の
- * 中で渡す。取りやめた場合や計算中に前提が変わった場合は `undefined` を渡し、その理由は状態行に表示する。
+ * 作った提案を確定する計算を始める。結果は 1 度だけ `onFinished` へ渡す。すぐ終われば呼び出し
+ * 元の処理の中で渡す。取りやめた場合と、計算中に前提が変わった場合は `undefined` を渡し、
+ * 理由を状態行に出す。
  */
 export type StartEditProcess = <Snapshot>(
   binding: Pick<LiveConsistencyBinding<Snapshot>, 'startProcessWithProgress'>,
@@ -54,7 +54,8 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
   const { progress, run } = useProcessRun<DomainRoot>();
   const running = useRef<Running | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
-  // 読み込みで捨てた計算を始めた時の番号。反映は状態行を消すので、その後でもう一度言う。
+  // 読み込みで捨てた計算の、始めたときの番号。読み込みの反映は状態行を消すので、
+  // その後でもう一度言うために使う。
   const lostToLoad = useRef<number | null>(null);
 
   const refuse = useCallback(
@@ -62,8 +63,8 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
     [statusMessageStore],
   );
   /**
-   * 計算中に前提が変わって結果を破棄したことを表示する。変更側の結果メッセージがこのあとに出るなら、その
-   * 後ろへ続ける。
+   * 計算中に前提が変わって結果を捨てたことを知らせる。変えた側の結果の文がこの後に出るなら、
+   * その後ろへ続ける。
    */
   const sayStale = useCallback((): void => {
     const before = statusMessageStore.get();
@@ -121,15 +122,14 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
     startRef.current = start;
     return () => {
       startRef.current = null;
-      // コンポーネントがアンマウントされた後は結果を受け取れない。計算を止め、ウィンドウに付けた
-      // 受け口を外して、引きを元へ戻す。
+      // アンマウント後は結果を受け取れないので、計算を止め、ウィンドウの受け口を外す。
       run.cancel();
       running.current?.end(undefined);
     };
   }, [startRef, start, run]);
 
-  // 根の入れ替え・読み込みの始まり・年・鍵と道具の変化は、次の区切りを待たずに計算結果を破棄して
-  // 通知する。
+  // 根の入れ替え・読み込みの開始・年・読み取り専用・ツールの変化では、次の区切りを待たずに結果を
+  // 捨てて知らせる。
   useEffect(
     () =>
       store.subscribe((state) => {
@@ -153,8 +153,8 @@ export function EditProcessHost({ store, statusMessageStore, startRef }: EditPro
     statusMessageStore.noticeAfter(PROCESS_PROGRESS_STRINGS.staleEdit);
   }, [loadNonce, statusMessageStore]);
 
-  // 計算中は年を動かさない（引いている間と同じ制御）。設定の補正は止められないので、上の監視処理が
-  // 破棄する。
+  // 計算中は、ドラッグ中と同じく年を動かさない。設定による年の補正は止められないので、
+  // 上の監視が捨てる。
   useEffect(
     () =>
       store.getState().addTimeChangeGate((time, source) => {
@@ -189,10 +189,9 @@ const DIALOG_POLL_MS = 50;
 const MODIFIER_KEYS: ReadonlySet<string> = new Set(['Control', 'Shift', 'Alt', 'Meta']);
 
 /**
- * 計算中に前面へ出た確認ダイアログ（終了・書類の入れ替え）が閉じてから渡す。表示されたまま渡すと、「計算が
- * 終わっていない変更は失われます」と確認している間に記録が完了し、重なりで止まれば画面が 2 枚になる。回答後の
- * 処理（終了・入れ替え）が先に進むよう、閉じたかどうかは次の実行時に確認する。入れ替えで破棄された計算の
- * 結果は、渡しても `ProcessRun` が受け付けない。
+ * 計算中に前に出た確認（終了や文書の入れ替え）が閉じてから渡す。出たまま渡すと、「終わっていない
+ * 変更は失われます」と聞いている間に記録が済んだり、重なりの画面が 2 枚目として出たりする。
+ * 答えた後の処理が先に進むよう、閉じたかどうかは次の実行で確かめる。
  */
 function afterDialogs(deliver: () => void): void {
   if (document.querySelector(OPEN_DIALOG) === null) deliver();
@@ -200,9 +199,8 @@ function afterDialogs(deliver: () => void): void {
 }
 
 /**
- * 計算中のキー入力とポインター押下を、進捗表示の外側では受け付けない。戻り値は解除用の関数。ウィンドウを
- * 閉じようとしたときの確認画面のように、計算中に前面へ出た画面には、押下もキー入力（Esc を含む）もそのまま渡す。その
- * 後ろの道具とショートカットキーは、画面側で止めている。
+ * 計算中のキー入力とポインターの押下を、進捗の表示の外では受けない。戻り値は解除の関数。
+ * 計算中に前に出た画面（終了の確認など）には、Esc も含めてそのまま渡す。
  */
 function holdInput(panel: () => HTMLElement | null, onEscape: () => void, onRefused: () => void): () => void {
   const inPanel = (e: Event): boolean => e.target instanceof Node && panel()?.contains(e.target) === true;

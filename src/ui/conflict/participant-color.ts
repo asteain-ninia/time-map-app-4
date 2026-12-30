@@ -1,20 +1,11 @@
-// UI layer (U35 / conflict): 重なりの 2 件を **地図と同じ色で** 見分ける色見本の色（増分 8E）。
+// 重なりの 2 件を見分ける色見本の色。名前の無い面どうしは呼び名が同じになるので、地図で塗っている
+// 色を添える。
 //
-// 設計書 §E.1 の V13 ③は「行に色見本と名前が出る」。名前が空の面どうしは呼び名が同じ
-// 「名前のない面（1200年に作成）」になりうるので、**名前だけでは 2 件を見分けられない**。
-// そこで地図の上で塗られている色（通常表示色）を行に添える。重なっている 2 件は、配色した
-// ときに隣どうしだったなら自動配色で違う色になっている（四色の配色の規則）ので、**たいていは**
-// 色で見分けられる。
+// 離れていた同じ色の面を重ねたとき、手動で同じ色にしたとき、追加のツールで確定前の面は、
+// 2 つの色が同じになることがある。同じか近いとき（{@link swatchesIndistinguishable}）は、
+// 番号札も付ける。
 //
-// ただし **いつも違う色とは限らない**（増分 8E の手直し。設計適合 S2-4・GPT 重 2）:
-//   - 離れていて同じ色だった 2 面を、頂点のドラッグで重ねたとき
-//   - 手動配色で同じ色を選んでいたとき
-//   - 追加の道具の確定前の面（色は既定色のまま。確定すると自動配色で別の色になる）
-// そこで、2 つの色見本が同じか近いとき（{@link swatchesIndistinguishable}）は、行・ラジオ・
-// 地図の下見の 3 か所に **番号札（①②）** を添えて見分ける（8B の「番号札」と同じ考え方）。
-//
-// 色は解決の対象にしている **試しの状態**（`trialState`）の、重なりの年の姿から読む
-// （ミニマップと同じ状態を見る。教訓 5.29）。見つからなければ undefined（色見本を出さない）。
+// 色は、解決の途中の状態（`trialState`）から、重なりの年で読む。
 
 import type { Conflict, ConflictTime } from '../../domain/consistency/index';
 import type { FeatureId } from '../../domain/ids';
@@ -27,7 +18,7 @@ function representativeTime(time: ConflictTime): TimePoint {
   return time.kind === 'point' ? time.at : time.from;
 }
 
-/** 重なりの片方の、地図での塗りの色（`#rrggbb`）。見つからなければ undefined。 */
+/** 地図での塗りの色（`#rrggbb`）。見つからなければ undefined。 */
 export function participantFillColor(
   conflict: Conflict,
   featureId: FeatureId,
@@ -41,9 +32,8 @@ export function participantFillColor(
 export const PARTICIPANT_TAGS = ['①', '②'] as const;
 
 /**
- * 2 つの色見本が「近い」とみなされる距離（RGB の各成分 0〜255 の直線距離）。48 は、同じ色相で
- * 明るさが 1 段違う程度（例 #2e7d32 と #388e3c は約 30）を「近い」に含め、四色の配色で使う色どうし
- * （色相が違う）は含めない幅として選んだ。
+ * 2 つの色が「近い」とみなす距離（RGB の直線距離）。48 は、明るさが 1 段違うだけの色（#2e7d32 と
+ * #388e3c は約 30）を近いとし、四色の配色の色どうしは近いとしない幅。
  */
 export const SWATCH_NEAR_DISTANCE = 48;
 
@@ -55,8 +45,8 @@ function parseHex(color: string): readonly [number, number, number] | undefined 
 }
 
 /**
- * 2 つの色見本で 2 件を **見分けられない** か。どちらかの色が無い・読めない、同じ色、
- * または {@link SWATCH_NEAR_DISTANCE} より近い色なら true（番号札を添える）。
+ * 2 つの色見本で見分けられないか。色が無い・読めない・同じ・{@link SWATCH_NEAR_DISTANCE} より
+ * 近いなら真。
  */
 export function swatchesIndistinguishable(
   a: string | undefined,

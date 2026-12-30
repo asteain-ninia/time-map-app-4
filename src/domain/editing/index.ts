@@ -1,10 +1,4 @@
-// U24 public barrel — the edit-tool foundation (FR-87 / FR-88 / FR-89 / FR-28 /
-// FR-31). Pure `domain` operation-layer logic: handle model, edge-slide collision,
-// screen-space snap, the press→move→release drag session, feature-edit ops, move
-// helpers, and the confirm-time edit flow that drives U13. Upper layers (render /
-// ui wiring) import from here; the actual hit-test / pointer routing / highlight
-// rendering lives in those layers and depends on these pure functions (依存方向は
-// domain へ内向き固定, 技術方針 2.13 / 5.4).
+// 編集ツールの土台の公開口。画面側はここから読み込む。
 
 export {
   type BoundaryEdge,

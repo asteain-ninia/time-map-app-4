@@ -1,14 +1,5 @@
-// UI layer (U35 / conflict): the draft-state + apply/cancel hook.
-//
-// Holds the TRANSIENT draft state (per-conflict priority choice) and drives the
-// three exit paths — apply / cancel / re-構成 — discarding the draft on every one
-// (教訓 5.2 全経路で破棄). The DOMAIN work (difference / re-detect / single-undo
-// commit) is delegated to an injected U13 adapter (`ApplyResolutionsWithProgress`):
-// this hook never mutates shared domain state nor splits the apply (教訓 5.22 / 受け入れ基準 5).
-//
-// The input that opens the modal is ONLY the U13 process result (a
-// `ConflictsPendingResult`); the UI never re-scans a data source to invent
-// conflicts (教訓 5.3 / 5.6 / 受け入れ基準 1).
+// 重なりの解決の画面の状態。選んだ残し方を持ち、適用・キャンセル・一覧の入れ替えを扱う。
+// 形の計算と記録は、渡された関数が行う。
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 
@@ -40,28 +31,20 @@ import type { ProgressRequest } from '../shell/process-progress';
 import { PROCESS_PROGRESS_STRINGS } from '../shell/strings';
 import { useProcessRun } from '../shell/useProcessRun';
 
-// --- the U13 apply adapter (the layer-crossing contract, 教訓 5.33) ----------
-
 /**
- * Apply ALL resolutions in one request and re-evaluate (U13「方針適用と再評価」).
- * Generic over the opaque domain state `S`: U35 never inspects `S`. The host
- * binds this to U13's `applyResolutionSteps(current, proposal, resolutions, ports)`
- * via a thin closure; U35 depends only on this signature, fixed by both-side
- * tests when wired (spec §依存: 未確定時はアダプタ越し). The result goes to
- * `request.onFinished`, once, possibly after yielding to the screen.
+ * 選んだ残し方を全部まとめて使い、もう一度調べる関数。中身の状態 `S` は見ない。結果は
+ * `request.onFinished` へ 1 回だけ渡る。途中で画面に処理を返すことがある。
  */
 export type ApplyResolutionsWithProgress<S> = (
   resolutions: readonly Resolution[], request: ProgressRequest<S>,
 ) => void;
 
-// --- modal phase (型経由の分岐, 教訓 5.19) ----------------------------------
-
 export const MODAL_PHASE = {
-  /** Showing conflicts; the user is choosing policies. */
+  /** 残す側を選んでいる。 */
   Resolving: 'resolving',
-  /** U13 returned a rejection; the Japanese message is shown. */
+  /** 断られた。理由を出している。 */
   Rejected: 'rejected',
-  /** The edit + every resolution committed as one undo unit (modal can close). */
+  /** 確定した。画面を閉じてよい。 */
   Committed: 'committed',
 } as const;
 
@@ -69,58 +52,47 @@ export type ModalPhase = (typeof MODAL_PHASE)[keyof typeof MODAL_PHASE];
 
 export interface ConflictResolutionState<S> {
   readonly phase: ModalPhase;
-  /** The current conflict list (re-構成 on再競合, 教訓 5.5). */
+  /** 今の重なりの一覧。 */
   readonly conflicts: readonly Conflict[];
-  /**
-   * The intermediate trial state the CURRENT conflicts were detected against
-   * (proposal applied + any difference adjustments from the latest round). The
-   * preview resolves participant geometry from here so it tracks the live trial,
-   * never the committed root — updated on every再競合 round (教訓 5.6 / 5.29).
-   */
+  /** 今の重なりを見つけた時点の、途中の状態。小さい地図はここから形を引く。 */
   readonly trialState: S;
   readonly drafts: ResolutionDrafts;
-  /** The derived list view-model (受け入れ基準 2). */
+  /** 一覧の中身。 */
   readonly listVM: ConflictListVM;
-  /** Apply-enable gate: all conflicts resolved AND there is at least one (受け入れ基準 5). */
+  /** ［適用］を押せるか。重なりがあり、全部選んだときだけ。 */
   readonly canApply: boolean;
   readonly busy: boolean;
   readonly progress: ProcessProgress | null;
-  /** The Japanese rejection message when `phase === Rejected` (FR-115). */
+  /** 断られた理由（`phase === Rejected` のとき）。 */
   readonly rejectionMessage: string | null;
-  /** 断られた後の次の手（B468）。断られた選び方を覚えない場面（修復・行が変わった後など）は null。 */
+  /** 断られた後の次の手。断られた選び方を覚えない場面（修復・行が変わった後など）は null。 */
   readonly retrySuggestion: RetrySuggestion | null;
-  /**
-   * ［まだ試していない選び方を表示］によって、利用者が自分で選んだ残し方から残す地物が変更された行（重なりの
-   * id）。
-   */
+  /** ［まだ試していない選び方を表示］で、利用者の選び方から変わった行（重なりの id）。 */
   readonly suggestedChanges: ReadonlySet<string>;
-  /** 確定の結果は出たが、記録する前に利用者へ見せる文（{@link UseConflictResolutionOptions.noticeBeforeCommit}）。無ければ null。 */
+  /**
+   * 記録する前に見せる文（{@link UseConflictResolutionOptions.noticeBeforeCommit}）。無ければ
+   * null。
+   */
   readonly commitNotice: readonly string[] | null;
 }
 
-/** 断られた後の次の手（B468）。 */
+/** 断られた後の次の手。 */
 export interface RetrySuggestion {
   /**
-   * まだ断られていない選び方のうち、利用者が自分で選んだ残し方から変更する行が最少のもの。すべての選び方が
-   * 断られた場合は null。
+   * まだ断られていない残し方のうち、利用者の選び方から変える行がいちばん少ないもの。
+   * 全部断られていれば null。
    */
   readonly drafts: ResolutionDrafts | null;
-  /** `drafts` が、利用者が自分で選んだ残し方から残す地物を変える行（重なりの id。行の順）。 */
+  /** `drafts` が、利用者の選び方から変える行（重なりの id。行の順）。 */
   readonly changed: readonly string[];
 }
 
 export interface ConflictResolutionActions {
-  /** Choose / change the priority feature for one conflict (FR-63). */
+  /** 残す側を選ぶ。 */
   choosePriority(conflictId: string, priorityFeatureId: FeatureId): void;
-  /** Apply all policies via the U13 adapter (only when `canApply`). */
+  /** 選んだ残し方を全部使う（`canApply` のときだけ）。 */
   apply(): void;
-  /**
-   * Re-enter the Resolving phase from Rejected so the user can pick different
-   * policies and apply again — WITHOUT discarding the conflict set / calling
-   * `onCancel` (FR-115 行き止まり解消). The rejected drafts are already spent
-   * (cleared on rejection, 教訓 5.2 全経路で破棄), so the user re-picks fresh; the
-   * conflict list is untouched. No-op outside the Rejected phase (型経由の分岐).
-   */
+  /** 断られた後、選び直しに戻る。重なりの一覧は残し、`onCancel` は呼ばない。 */
   resetToResolving(): void;
   /** 未試行案を選択欄に置くのみ。確定は利用者の［適用］で行う。 */
   chooseUntried(): void;
@@ -128,7 +100,7 @@ export interface ConflictResolutionActions {
   acceptCommit(): void;
   /** `commitNotice` を見て選び直す。何も渡さず、選んだ残し方は残る。 */
   reviseChoices(): void;
-  /** Cancel: discard ALL draft state; no domain change (教訓 5.2 / 受け入れ基準 7). */
+  /** キャンセルする。選んだ内容を捨て、記録は変えない。 */
   cancel(): void;
 }
 
@@ -136,30 +108,29 @@ export type UseConflictResolution<S> = ConflictResolutionState<S> &
   ConflictResolutionActions;
 
 export interface UseConflictResolutionOptions<S> {
-  /** The U13 process result that opened the modal (唯一の入力, 教訓 5.3). */
+  /** この画面を開いた、確定の結果。 */
   readonly pending: ConflictsPendingResult<S>;
   readonly initialDrafts?: ResolutionDrafts | undefined;
   /** 読み込み時の修復は、選ぶ規則が異なるので探索に含めない。 */
   readonly allowRetryAlternatives?: boolean | undefined;
-  /** The U13 apply-and-reevaluate adapter. */
+  /** 選んだ残し方を使い、もう一度調べる関数。 */
   readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<S>;
   /** 適用を押した時点で基準を捕捉する口。返った判定が偽なら結果を渡さない。 */
   readonly captureCurrent?: (() => () => boolean) | undefined;
-  /** 確定の結果を渡す前に利用者へ見せる文（無ければ空）。あれば、`acceptCommit` まで `onCommitted` を呼ばない（B576）。 */
+  /** 記録する前に見せる文（無ければ空）。あれば、`acceptCommit` まで `onCommitted` を呼ばない。 */
   readonly noticeBeforeCommit?: ((result: ProcessResult<S>) => readonly string[]) | undefined;
-  /** Called when the user cancels (host abandons the paused edit). */
+  /** キャンセルした。 */
   readonly onCancel?: (() => void) | undefined;
   /**
-   * Called when U13 commits (host closes modal + records the single undo unit).
-   * `answered` は、確定までに利用者が残す地物を選んで［適用］した全部の組（最初に出た順）。2 回目からの質問で
-   * 答えた組も入る。開いたときの一覧（`pending.conflicts`）は 1 回目の組しか持たない（B662）。
+   * 確定した。`answered` は、利用者が答えた全部の組（最初に出た順）。`pending.conflicts` には
+   * 1 回目の組しか無い。
    */
   readonly onCommitted?: ((result: ProcessResult<S>, answered: readonly Conflict[]) => void) | undefined;
 }
 
 /**
- * 断られたときにダイアログへ出す文。削った形が作れないときは、どの地物かを名前で示す（B130）。`guided` は、
- * 次にどうするかを別の文で案内する場面（{@link RetrySuggestion}）。そのときは何が起きたかだけを表示する。
+ * 断られたときの文。形が作れないときは、地物の名前を言う。`guided` なら、次にどうするかは別の
+ * 文で言うので、何が起きたかだけにする。
  */
 function rejectionText(rejected: RejectedResult, rowCount: number, guided: boolean): string {
   if (rejected.kind === REJECTION_KIND.Internal) return withReportHint(rejected.message);
@@ -173,11 +144,8 @@ function rejectionText(rejected: RejectedResult, rowCount: number, guided: boole
 }
 
 /**
- * 断られた選び方 `choices` を覚え（`rejected` に足す）、次の手を返す。
- *
- * 次の案は、利用者が自分で選んだ残し方 `own` から変える行が最少の組にする。案は変える行の少ない順に出るので、
- * 最初に確定できる組は、確定できる組のうち `own` から変える行が最少の組になる。直前に断られた組を基準にすると、
- * 案を重ねるうちに利用者の選び方から離れる（`retry-choices.ts` の冒頭）。
+ * 断られた残し方 `choices` を `rejected` に足し、次の案を返す。基準は、利用者が自分で選んだ残し
+ * 方 `own`（理由は `retry-choices.ts`）。
  */
 function suggestAfterRejection(
   conflicts: readonly Conflict[],
@@ -195,12 +163,10 @@ function suggestAfterRejection(
 }
 
 /**
- * The conflict-resolution hook. Initialises FROM the U13 pending result only;
- * every exit path resets the draft (教訓 5.2). On apply: when U13 returns…
- *   - `committed` ⇒ phase Committed, host closes + records ONE undo unit;
- *   - `conflicts-pending` ⇒ re-構成 with the UPDATED list, drafts pruned to the
- *     surviving conflicts (stale choices discarded, 教訓 5.2 / 5.5);
- *   - `rejected` ⇒ phase Rejected, the Japanese message shown (FR-115 / 117).
+ * 重なりの解決の状態を持つ。適用の結果は次のとおり。
+ * - `committed`: 画面を閉じ、1 回分として記録する。
+ * - `conflicts-pending`: 新しい一覧に替える。残っている重なりの選択は残す。
+ * - `rejected`: 選んだ内容を捨て、理由を出す。
  */
 export function useConflictResolution<S>(
   options: UseConflictResolutionOptions<S>,
@@ -209,9 +175,7 @@ export function useConflictResolution<S>(
 
   const [phase, setPhase] = useState<ModalPhase>(MODAL_PHASE.Resolving);
   const [conflicts, setConflicts] = useState<readonly Conflict[]>(pending.conflicts);
-  // The trial state the CURRENT conflicts were detected against; seeded from the
-  // opening pending result and re-set on every再競合 round so the preview reads
-  // the live trial geometry (the re-conflict stale-minimap fix, 教訓 5.6 / 5.29).
+  // 新しい重なりが出るたびに替える。替えないと、小さい地図に削る前の形が出る。
   const [trialState, setTrialState] = useState<S>(pending.trialState);
   const [drafts, setDrafts] = useState<ResolutionDrafts>(() => options.initialDrafts ?? EMPTY_DRAFTS);
   const [rejectionMessage, setRejectionMessage] = useState<string | null>(null);
@@ -219,22 +183,18 @@ export function useConflictResolution<S>(
   // 試した選択は下書きとは別の観測。最初の行だけが続き、同じ書類・提案である場合に限る。
   const retryHistory = useRef<{
     readonly pending: ConflictsPendingResult<S>;
-    /** 断られた選び方（`choicesKey`）。 */
+    /** 断られた残し方（`choicesKey`）。 */
     readonly rejected: Set<string>;
     readonly isCurrent: () => boolean;
     available: boolean;
     /** 利用者が自分で選んで［適用］した、いちばん新しい残し方。案の基準。 */
     own: readonly RowChoice[] | null;
-    /**
-     * 案を選択欄に表示してから、利用者が行を選び直していないか。そのまま［適用］されたら `own` は変更しない
-     * （案は利用者の選び方ではない）。
-     */
+    /** 案を置いてから、利用者が選び直していないか。そのまま［適用］されたら、`own` は変えない。 */
     suggestionPlaced: boolean;
   } | null>(null);
   // 残す地物を選んで［適用］した組（id ごとに最初に出た行。同じ止まった確定の間だけ持つ）。
   const answered = useRef<{ readonly pending: ConflictsPendingResult<S>; readonly rows: Map<string, Conflict> } | null>(null);
-  // 選択欄に反映した案。案が変更した行の印は、その行がまだ案のとおりに選ばれている間だけ表示する（下の
-  // `suggestedChanges`）。
+  // 置いた案。行の印は、案のとおりに選ばれている間だけ出す。
   const [placedSuggestion, setPlacedSuggestion] = useState<RetrySuggestion | null>(null);
   // 記録する前の確認に答えるまで止めている結果。
   const [held, setHeld] = useState<{
@@ -261,13 +221,11 @@ export function useConflictResolution<S>(
   );
 
   const cancel = useCallback(() => {
-    // 確定した後は取り消せない（宿主が閉じる）。確定と取消しが両方届くと、確定した編集を宿主が
-    // 破棄してしまうおそれがある。
+    // 確定した後は取り消せない。両方が届くと、確定した編集を捨ててしまう。
     if (phaseRef.current === MODAL_PHASE.Committed) return;
-    // 適用が進んでいる間もやめられる（B490）。遅れて届いた結果は受け取らない。
+    // 適用が進んでいる間もやめられる。遅れて届いた結果は受け取らない。
     run.cancel();
     setHeld(null);
-    // Discard ALL transient state (教訓 5.2). No domain change (受け入れ基準 7).
     setDrafts(EMPTY_DRAFTS);
     setRetrySuggestion(null);
     retryHistory.current = null;
@@ -280,13 +238,7 @@ export function useConflictResolution<S>(
 
   const resetToResolving = useCallback(() => {
     if (run.current !== null) return;
-    // Re-arm the resolving phase from Rejected (FR-115 行き止まり解消). ONLY the
-    // Rejected phase has a path here: never re-open a Committed modal, and a
-    // no-op while already Resolving (型経由の分岐, 教訓 5.19). The drafts were
-    // already cleared on rejection (教訓 5.2), so we keep them empty here — the
-    // user re-picks fresh, and `canApply` re-arms once every conflict has a
-    // policy again. The conflict set is left intact: this is NOT a cancel
-    // (onCancel is NOT called, no domain change).
+    // 断られたときだけ、選び直しに戻る。選んだ内容は、断られたときに捨ててある。
     setPhase((p) => {
       if (p !== MODAL_PHASE.Rejected) return p;
       setRejectionMessage(null);
@@ -322,9 +274,7 @@ export function useConflictResolution<S>(
   }, []);
 
   const apply = useCallback(() => {
-    // Hard gate: never split the apply; only fire while RESOLVING and when全件
-    // resolved (受け入れ基準 5). Gating on phase stops a re-apply after the modal has
-    // already committed / been rejected (the drafts are spent — 教訓 5.2).
+    // 選んでいる最中で、全部選んだときだけ進む。
     if (phase !== MODAL_PHASE.Resolving || phaseRef.current !== MODAL_PHASE.Resolving ||
       conflictsRef.current !== conflicts || run.current !== null || held !== null) return;
     if (!allConflictsResolved(conflicts, drafts) || conflicts.length === 0) return;
@@ -369,34 +319,24 @@ export function useConflictResolution<S>(
           break;
         }
         case PROCESS_STATUS.ConflictsPending:
-          // 以前の行が蓄積される局面は、初期の行だけの組合せとして扱えない。
+          // 途中で新しい行が出たら、最初の行だけの組とはみなせない。
           history.available = false;
           setRetrySuggestion(null);
-          // 再競合: re-構成 with the updated list, PRUNING drafts to the surviving
-          // conflicts (教訓 5.2 / 5.5 / 受け入れ基準 7). A departed conflict's choice is
-          // dropped (it cannot leak), but a STILL-PRESENT conflict keeps its chosen
-          // priority so the user only picks policies for the genuinely-new conflicts.
-          // This matches the live adapter, which ACCUMULATES policies by conflict id
-          // across rounds (consistency-binding.createAccumulatingApplyWithProgress): discarding a
-          // surviving choice here would force a needless re-pick and could oscillate.
+          // 残っている重なりの選択は残し、新しい重なりだけを選ばせる。呼び出し側も、回をまたいで
+          // 選択をためている（consistency-binding.createAccumulatingApplyWithProgress）。
           conflictsRef.current = result.conflicts;
           setConflicts(result.conflicts);
-          // Advance the preview to the difference-adjusted trial state of this round
-          // so the minimap shows the current (trimmed) trial geometry, not the stale
-          // pre-resolution shapes (the re-conflict stale-minimap fix, 教訓 5.6).
+          // 小さい地図も、削った後の形にする。
           setTrialState(result.trialState);
           setDrafts((d) => pruneDrafts(d, result.conflicts));
           setRejectionMessage(null);
           setPhase(MODAL_PHASE.Resolving);
           break;
         case PROCESS_STATUS.Rejected: {
-          // Discard the transient drafts on rejection too (教訓 5.2 全経路で破棄): the
-          // policy set that produced the rejection is spent, so the Rejected modal
-          // must not stay immediately re-applicable with the same (rejected) choices.
+          // 断られた選び方のまま、もう一度［適用］できないようにする。
           setDrafts(EMPTY_DRAFTS);
-          // 時刻による拒否や古い状況に対する結果は「選び方で断られた」とは数えない。内部
-          // エラーになった選び方は、試したものとして記録する。記録しないと、その選び方が「まだ
-          // 試していない」として再び選択欄に置かれる。
+          // 時間切れや古い結果は「断られた」に数えない。内部エラーは数える。数えないと、
+          // 同じ選び方をまた案に出してしまう。
           const guided = choices !== undefined && history.isCurrent() &&
             ((result.kind === REJECTION_KIND.ConstraintViolation && result.detail !== undefined) ||
               result.kind === REJECTION_KIND.ConvergenceFailure ||
@@ -418,8 +358,7 @@ export function useConflictResolution<S>(
           accept(result);
           return;
         }
-        // A stale result is not a resolution rejection. Keep the choices and trial
-        // intact; leave the user in control of abandoning the paused edit.
+        // 古い結果なので、選んだ内容は残す。
         history.available = false;
         rejectAsStale();
       },
@@ -440,8 +379,6 @@ export function useConflictResolution<S>(
     if (placedSuggestion === null || placed === null) return new Set();
     return new Set(placedSuggestion.changed.filter((id) => drafts.has(id) && drafts.get(id) === placed.get(id)));
   }, [placedSuggestion, drafts]);
-  // Apply-enable mirror of the `apply` gate: only while resolving, and全件揃ったとき
-  // (受け入れ基準 5). A committed / rejected modal is never re-applicable (教訓 5.2).
   const canApply =
     !busy && held === null && phase === MODAL_PHASE.Resolving &&
     conflicts.length > 0 &&

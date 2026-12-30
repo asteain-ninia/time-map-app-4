@@ -1,10 +1,12 @@
-// 重なりの解決で削った面情報の、より新しい年の輪の崩れ（技術方針 §6.8）。
+// 重なりの解決で削った面の、より新しい年の輪の崩れを調べる。
 //
-// 削った面情報は、残した地物の頂点へ揃え、その頂点のより新しい年の移動に追従する。追従した形の長い辺は、保存されている
-// 座標では反対回りの短い辺に見えるので、確定する形だけを見ても分からない。そこで、追従した所で、その年の土地がどの経度の
-// 範囲にあるはずかを覚え、確定する形の頂点をその範囲に置き直して辺を測る。
+// 削った面は、残した地物の頂点に付いて、より新しい年にも動く。動いた後の長い辺は、
+// 保存された座標では反対回りの短い辺に見えるので、確定する形だけを見ても崩れが分からない。そこで、
+// 追従させた所で、その年の土地がどの経度の範囲にあるはずかを覚え、頂点をその範囲に置き直して辺を
+// 測る。
 //
-// 輪が壊れた年は、解決の前の形へ戻して削り直す（`consistency-resolution.ts`）。戻せなかった年に違反が残れば、確定を断る。
+// 輪が壊れた年は、解決の前の形へ戻して削り直す（`consistency-resolution.ts`）。戻せない年に違反が
+// 残れば、確定を断る。
 
 import type { WorldCoordinate } from '../domain/coordinate';
 import type { LeafFeature } from '../domain/feature';
@@ -44,14 +46,14 @@ function problemAfterMove(
   if (hasLongEdge(placed, true)) {
     return { kind: RING_BREAK.LongEdge, center: { lon: ringLonExtentCenter(placed), lat: 0 }, retrim: true };
   }
-  // 一周ずれた自分との重なりも、輪の自己交差として調べる（B991）。
+  // 一周ずれた自分との重なりも、輪の自己交差として調べる。
   const flaw = firstRingFlaw(after);
   if (flaw !== undefined && firstRingFlaw(before) === flaw) return undefined;
   const priorArea = cellRingSignedAreaX2(toCellCoordinates(original));
   const area = cellRingSignedAreaX2(toCellCoordinates(placed));
   if (flaw !== undefined) {
-    // 向きが保たれた輪の局所的な折り返しは、辺の途中を滑る頂点を外す処理（B310）に任せ、
-    // 確定時に残った違反だけを断る。輪全体が潰れた場合や一周ずれた土地は先に戻す。
+    // 向きが保たれた輪の局所的な折り返しは、辺の途中を滑る頂点を外す処理に任せ、確定のときに残った
+    // 違反だけを断る。輪の全体がつぶれた場合と、土地が一周ずれた場合は、先に戻す。
     let west = Infinity, east = -Infinity;
     for (const { lon } of placed) {
       west = Math.min(west, lon);
@@ -81,7 +83,10 @@ export class FollowedRingChecks {
     this.rings = this.rings.filter((r) => r.featureId !== featureId || compareTime(r.at, at, this.calendar) !== 0);
   }
 
-  /** `time` の年に削った形 `trimmed` を書いた根 `written` と、その頂点の追従まで終えた根 `followed` を比べる。 */
+  /**
+   * `time` の年に削った形 `trimmed` を書いた根 `written` と、追従まで終えた根 `followed` を
+   * 比べる。
+   */
   record(written: DomainProject, followed: DomainProject, trimmed: LeafFeature, time: TimePoint): void {
     if (written === followed) return;
     const base = findHistoryIn(written.histories, trimmed.id)?.history.series ?? { entries: [] };
@@ -89,8 +94,8 @@ export class FollowedRingChecks {
       if (compareTime(entry.start, time, this.calendar) <= 0 || base.entries.includes(entry)) continue;
       this.forget(trimmed.id, entry.start);
       const feature = entry.anchor.snapshot.features.find((f) => f.id === trimmed.id);
-      // 比べる相手は、同じ年の、追従する前に有効だった形。`time` の年の形と比べると、その年に自分で輪の向きを変えてある記録を、
-      // 追従で裏返ったと読み違える。
+      // 比べる相手は、同じ年の、追従する前の形。`time` の年の形と比べると、その年に自分で輪の向きを
+      // 変えた記録を、追従で裏返ったと誤る。
       const prior = resolveAt(base, entry.start, this.calendar);
       if (feature?.kind !== 'leaf' || prior.kind !== 'present') continue;
       const { features, vertices } = prior.entry.anchor.snapshot;
@@ -98,8 +103,8 @@ export class FollowedRingChecks {
       if (was?.kind !== 'leaf') continue;
       for (const ring of feature.shape.rings) {
         const from = was.shape.rings.find((r) => r.id === ring.id);
-        // 追従は並びを変えずに番号と座標だけを替える。
-        // 世界を一周する輪は、経度の範囲が決まらないので見ない。
+        // 追従は並びを変えず、番号と座標だけを替える。世界を一周する輪は、経度の範囲が
+        // 決まらないので見ない。
         if (from === undefined || from.vertexIds.length !== ring.vertexIds.length || ring.circlingSide !== undefined) continue;
         const before = ringCoordinates(from.vertexIds, vertices);
         const after = ringCoordinates(ring.vertexIds, entry.anchor.snapshot.vertices);
@@ -128,8 +133,8 @@ function remainsIn(state: DomainProject, { featureId, at, vertexIds, problem }: 
   const store = verticesOfAt(state, at, [feature]);
   const remains = feature.shape.rings.some((ring) => {
     if (!ring.vertexIds.some((id) => vertexIds.has(id))) return false;
-    // 東西へ伸びて自分と重なった輪は、削ると両端がつながって一周の輪郭になる。輪の傷は消えるが、削る前には無かった
-    // 土地を持つので、前の形へ戻して削り直していなければ断る。
+    // 東西へ伸びて自分と重なった輪は、削ると両端がつながって一周の輪になる。輪の傷は消えるが、
+    // 削る前には無かった土地を持つので、前の形へ戻して削り直していなければ断る。
     if (ring.circlingSide !== undefined) return problem.retrim;
     const coordinates = ringCoordinates(ring.vertexIds, store);
     if (coordinates === undefined) return false;
