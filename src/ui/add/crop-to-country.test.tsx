@@ -335,7 +335,28 @@ describe('国の土地だけに州を描く（B743）', () => {
     expect(tool.save()?.status).toBe(PROCESS_STATUS.ConflictsPending);
     const state = tool.keep('S');
     const recordOf = (of: DomainRoot) => of.histories.find((h) => h.featureId === F('Q'));
-    expect(recordOf(state)).toBe(recordOf(root));
+    expect(recordOf(state)).toEqual(recordOf(root));
+  });
+
+  // 1200 年の歴史の錨は 900 年と中身が同じで、確定の前からある。
+  it.each([{ years: [900] }, { years: [900, 1200] }])('900 年から続く州を残し、切り口の角が無くなったら、州と隣国の歴史の錨を増やさない（$years）', ({ years }) => {
+    const notch: readonly LonLat[] = [[22, 40], [20, 30], [18, 40]];
+    const since = (id: string, { feature, vertices }: ReturnType<typeof face>) =>
+      hist(id, years.map((year) => ({ year, features: [feature], vertices })));
+    const root = project([
+      hist('P', [{ year: 900, features: [aggOf('P')], vertices: [] }]),
+      since('D', face('D', { at: [[0, 0], [40, 0], [40, 40], [28, 40], [28, 20], [12, 20], [12, 40], [0, 40]] }, [], [], { parent: 'P', directDomain: true })),
+      since('S', face('S', { at: [[12, 20], [28, 20], [28, 40], ...notch, [12, 40]] }, [], [], { parent: 'P' })),
+      since('Q', face('Q', box(-50, -50, 90, 90), [{ at: [[0, 0], [40, 0], [40, 40], [28, 40], ...notch, [12, 40], [0, 40]] }])),
+    ]);
+    expect(issues(root)).toEqual([]);
+    const tool = draw(root, [[10, 35], [30, 35], [20, 5]], ['P', 'S']);
+    tool.choose('P');
+    expect(tool.save()?.status).toBe(PROCESS_STATUS.ConflictsPending);
+    const state = tool.keep('S');
+    const recordOf = (of: DomainRoot, id: string) => of.histories.find((h) => h.featureId === F(id));
+    expect(recordOf(state, 'S')?.series.entries.map((e) => e.start.year)).toEqual(years);
+    expect(recordOf(state, 'Q')).toEqual(recordOf(root, 'Q'));
   });
 
   it('海岸線の頂点を飛ばして湾を埋めても、見えない細さの重なりだけを州にしない', () => {
