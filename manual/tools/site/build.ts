@@ -308,7 +308,7 @@ export function screenNamesIn(texts: readonly string[]): string[] {
 export function renderVideoFigure(src: string, recordingHref: string): string {
   return `<figure class="video-box">
 <video controls preload="metadata" width="1280" height="800" src="${escapeHtml(src)}"></video>
-<figcaption>実際のアプリをマウスとキーボードで操作して録画しました（<a href="${escapeHtml(recordingHref)}">録画について</a>）。手順の時刻を押すと、その場面へ移動します。</figcaption>
+<figcaption><strong>仮の動画です。</strong>画面の見た目や手順の細部は、いまのアプリと違うことがあります。gimoza 1.0.0 で撮り直します。実際のアプリをマウスとキーボードで操作して録画しました（<a href="${escapeHtml(recordingHref)}">録画について</a>）。手順の時刻を押すと、その場面へ移動します。</figcaption>
 </figure>`;
 }
 

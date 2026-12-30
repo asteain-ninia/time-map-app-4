@@ -306,19 +306,20 @@ it('時間軸の歴史の錨の右クリックで 1200 年に終了させても�
   expect(after.histories[0]!.series.entries[1]!.anchor).toEqual(before.histories[0]!.series.entries[2]!.anchor);
 });
 
-// 州 a は 1500 年に終わり、国 P は終了年 1800 を書いて延ばしてある（1500〜1800 年は 1 枚の面）。
-describe('B259: 国の存続期間を延ばした期間の歴史の錨を、一覧から削除する', () => {
-  async function openExtended(width: number): Promise<AppBench> {
+// 国 P は終了年 1800 を書いて延ばしてある（1500〜1800 年は 1 枚の面）。過去の州・将来の面の有無を変える。
+describe('国の存続期間を延ばした期間の歴史の錨を、終了・削除する（B259・B1054）', () => {
+  async function openExtended(width: number, other: 'past-child' | 'none' | 'future-face' = 'past-child'): Promise<AppBench> {
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const face = leafTile('P', 0, 0, width, 10);
     const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
       histories: [
-        { featureId: fid('a'), series: { entries: [
+        ...(other === 'past-child' ? [{ featureId: fid('a'), series: { entries: [
           { anchor: anchorOf('anchor-a-1000', [withName(a.feature, '州A')], a.vertices), start: timePointYear(1000), end: timePointYear(1500) },
-        ] } },
+        ] } }] : []),
         { featureId: fid('P'), series: { entries: [
           { anchor: anchorOf('anchor-P-1000', [withName(aggregate('P'), '国P')], []), start: timePointYear(1000), end: timePointYear(1500) },
           { anchor: anchorOf('anchor-P-1500', [withName(face.feature, '国P')], face.vertices), start: timePointYear(1500), end: timePointYear(1800) },
+          ...(other === 'future-face' ? [{ anchor: anchorOf('anchor-P-1900', [withName(face.feature, '再建した国P')], face.vertices), start: timePointYear(1900), end: null }] : []),
         ] } },
       ],
       settings: DEFAULT_SETTINGS,
@@ -333,6 +334,24 @@ describe('B259: 国の存続期間を延ばした期間の歴史の錨を、一�
     return app;
   }
   const exists = (app: AppBench, year: number) => featureByIdAt(app.store.getState().domain, timePointYear(year), fid('P')) !== undefined;
+
+  it.each(['none', 'past-child', 'future-face'] as const)('B1054: 国を終了する前の予告が、確定で残る記録と一致する (%s)', async (other) => {
+    const app = await openExtended(12, other);
+    const before = app.store.getState().domain;
+    expect(exists(app, 1499)).toBe(other === 'past-child');
+    expect(exists(app, 1500)).toBe(true);
+    await app.click('end-here');
+    const warning = app.text('end-here-impact-ends');
+    await app.click('end-here-impact-cancel');
+    expect(app.store.getState().domain).toBe(before);
+    await app.click('end-here');
+    await app.click('end-here-impact-confirm');
+    expect(app.store.getState().domain.histories.find((h) => h.featureId === fid('P'))?.series.entries.map((e) => e.start.year))
+      .toEqual(other === 'none' ? undefined : other === 'past-child' ? [1000] : [1000, 1900]);
+    expect(warning.includes(PROPERTY_STRINGS.impactTitle('国P'))).toBe(other === 'none');
+    expect(warning.includes('より古い記録は残ります')).toBe(other !== 'none');
+    expect(warning.includes(PROPERTY_STRINGS.endHereImpactReappears('1900年'))).toBe(other === 'future-face');
+  });
 
   it('確認の画面が 1500 年から存在しなくなると言い、確定すると存在しない', async () => {
     const app = await openExtended(10);

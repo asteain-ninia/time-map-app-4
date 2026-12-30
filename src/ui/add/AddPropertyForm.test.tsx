@@ -267,3 +267,60 @@ describe('AddPropertyForm（B362: その年に存在しない集約地物の候�
     expect(onChooseParent).toHaveBeenCalledWith('gone');
   });
 });
+
+describe('AddPropertyForm（B893: 上位領域の候補への添え書き）', () => {
+  it('紀元前の終了日・不在・継続中を言い分け、地物の番号のまま選択する', async () => {
+    const onChooseParent = vi.fn();
+    const parentEndAt = vi.fn((id: string) => id === 'finite' ? timePointYearMonthDay(-200, 4, 1) : null);
+    const at = timePointYear(-300);
+    render(
+      <AddPropertyForm
+        showParent
+        parentCandidates={[
+          { featureId: 'finite' as never, displayName: '古国' },
+          { featureId: 'absent' as never, displayName: '不在国', absent: true },
+          { featureId: 'open' as never, displayName: '継続国' },
+        ]}
+        defaultParentId={null}
+        currentTime={at}
+        parentEndAt={parentEndAt}
+        onChooseParent={onChooseParent}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    const select = screen.getByTestId('add-parent') as HTMLSelectElement;
+    expect([...select.options].map((o) => [o.value, o.textContent, o.disabled])).toEqual([
+      ['', '最上位（上位領域を持たない）', false],
+      ['finite', '古国（現在の記録では紀元前200年4月1日で終了）', false],
+      ['absent', '不在国（この年は存在しません）', false],
+      ['open', '継続国', false],
+    ]);
+    expect(parentEndAt.mock.calls.map(([id]) => id)).toEqual(['finite', 'open']);
+    const user = userEvent.setup();
+    await user.selectOptions(select, 'finite');
+    expect(onChooseParent).toHaveBeenLastCalledWith('finite');
+    expect(select).toHaveAttribute('title', '古国（現在の記録では紀元前200年4月1日で終了）');
+    await user.selectOptions(select, 'absent');
+    expect(onChooseParent).toHaveBeenLastCalledWith('absent');
+    expect(select).toHaveAttribute('title', '不在国（この年は存在しません）');
+  });
+
+  it('上位領域を尋ねない追加（点・線・分割・穴あけ）では終了時点の問い合わせを行わない', () => {
+    const parentEndAt = vi.fn();
+    render(
+      <AddPropertyForm
+        showParent={false}
+        parentCandidates={[{ featureId: 'finite' as never, displayName: '古国' }]}
+        defaultParentId={null}
+        currentTime={timePointYear(1000)}
+        parentEndAt={parentEndAt}
+        onChooseParent={vi.fn()}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('add-parent')).toBeNull();
+    expect(parentEndAt).not.toHaveBeenCalled();
+  });
+});
