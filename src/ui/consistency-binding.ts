@@ -343,8 +343,7 @@ function* connectAfterResolution(
   const tried = new Map(trial.histories.map((h) => [h.featureId, h] as const));
   const shared = histories;
   for (const { featureId } of after.histories.filter((h) => tried.get(h.featureId) !== h)) {
-    yield;
-    histories = followHoldersByYear(before.histories, histories, featureId, at, calendar, exists, { marks: after.snapMarks, withheld: withheld.get(featureId) });
+    histories = yield* followHoldersByYear(before.histories, histories, featureId, at, calendar, exists, { marks: after.snapMarks, withheld: withheld.get(featureId) });
   }
   histories = followRenumbered(before.histories, histories, new Set(newlyCited(shared, histories).keys()), at, calendar, exists, after.snapMarks);
   return histories === after.histories ? after : { ...after, histories };
@@ -370,7 +369,7 @@ function* connectDrawnFace(
   const borrowed = new Set(shared.histories.filter((h) => h.featureId === featureId)
     .flatMap((h) => [...citedAnywhere([h])].filter((id) => known.has(id) && !drawn.has(id))));
   const exists = existsDuring(after.histories, calendar);
-  const followed = followHoldersByYear(before.histories, shared.histories, featureId, anchorTime, calendar, exists, {
+  const followed = yield* followHoldersByYear(before.histories, shared.histories, featureId, anchorTime, calendar, exists, {
     droppable: borrowed, marks: after.snapMarks, withheld: withheld.get(featureId),
   });
   const entered = new Set([...drawn, ...borrowed, ...newlyCited(shared.histories, followed).keys()]);
@@ -806,7 +805,7 @@ function* connectMovedFaces(
   let histories = shared.histories;
   for (const h of shared.histories) {
     if (was.get(h.featureId) === h || (!deleted && ![...citedAnywhere([h])].some((id) => placed.has(id)))) continue;
-    histories = followHoldersByYear(before.histories, histories, h.featureId, anchorTime, calendar, exists, {
+    histories = yield* followHoldersByYear(before.histories, histories, h.featureId, anchorTime, calendar, exists, {
       marks: after.snapMarks, withheld: withheld.get(h.featureId),
     });
   }

@@ -195,10 +195,12 @@ interface Stretch { readonly start: TimePoint; readonly snapshot: AnchorSnapshot
  * 相手がいなくなっただけなら、残して錨を分けない。分けると、その後の編集が分けた年より先へ
  * 届かなくなる。
  *
+ * 面の歴史の錨ごとに区切る。隣にも歴史の錨が多いと、全体では数秒かかるため。
+ *
  * `droppable` は、確定で `faceId` に入れてあった隣の頂点。確定の前（`before`）から途中に
  * 乗っていた頂点は入れない。
  */
-export function followHoldersByYear(
+export function* followHoldersByYear(
   before: readonly FeatureHistory[],
   histories: readonly FeatureHistory[],
   faceId: FeatureId,
@@ -211,7 +213,7 @@ export function followHoldersByYear(
     /** 削り直しで輪の折り返しを防ぐために戻さなかった頂点。 */
     readonly withheld?: ReadonlySet<VertexId> | undefined;
   } = {},
-): readonly FeatureHistory[] {
+): Generator<void, readonly FeatureHistory[], void> {
   const h = histories.findIndex((x) => x.featureId === faceId);
   const history = histories[h];
   if (history === undefined) return histories;
@@ -220,6 +222,7 @@ export function followHoldersByYear(
   const spans = history.series.entries.map(({ start }, e) => ({ start, end: effectiveEnd(history.series.entries, e, calendar) }));
   for (const span of spans) {
     if (compare(span.start, at, calendar) < 0) continue;
+    yield;
     const entry = resolveAt(work[h]!.series, span.start, calendar);
     if (entry.kind !== 'present') continue;
     const snap = entry.entry.anchor.snapshot;

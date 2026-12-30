@@ -157,7 +157,7 @@ describe('隣が前から持つ頂点を、歴史の錨の多い面に入れる'
     });
     const a = history('a', entries(face));
     const histories = [a, history('b', entries(tile('b', 10))), counted(history('far', entries(tile('far', 100))))];
-    const after = followHoldersByYear([], histories, fid('a'), T, calendar, existsDuring(histories, calendar));
+    const after = finishProcessSteps(followHoldersByYear([], histories, fid('a'), T, calendar, existsDuring(histories, calendar)));
     expect(after[0]!.series.entries.every(({ anchor }) => (anchor.snapshot.features[0] as LeafFeature).shape.rings[0]!.vertexIds.length === 6)).toBe(true);
     // 面の歴史の錨ごとに全部を読むと、200 × 200 回を超える。
     expect(reads).toBeLessThan(anchors * 5);

@@ -3,9 +3,9 @@
 //
 //   npx vitest run src/ui/consistency-binding.share-on-border.test.tsx
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
+import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
 import { ANCHOR_EDIT_ITEM } from '../domain/editing/anchor-edit';
 import { buildSnapshot } from '../domain/editing/edit-flow';
 import { withLeafShape } from '../domain/feature';
@@ -51,6 +51,37 @@ const sound = (root: DomainRoot): void => {
   expect(again.histories).toEqual(root.histories);
   expect(seams(again)).toEqual([]);
 };
+
+describe('歴史の錨の多い面を、隣の境に付ける', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('隣が前から持つ頂点を入れる計算を、面の歴史の錨ごとに区切る。結果は区切らないときと同じ', async () => {
+    const years = Array.from({ length: 30 }, (_, i) => 1000 + i);
+    const wide = B.map(([id, lon, lat]): Pt => [id, lon, lat < 0 ? 4 : lat]);
+    const root = project([hist('A', years.map((year) => rec('A', year, A))), hist('B', [rec('B', 0, wide)])]);
+    const moved = A.map(([id, lon, lat]): Pt => [id, lon === 0 ? 0 : 12, lat]);
+    const proposal = createEditProposal(F('A'), Y(1000), buildSnapshot({ feature: leafOf('A', A.map(([id]) => id)), vertices: verts(moved) }));
+    const binding = () => {
+      let n = 0;
+      return createLiveShapeEditBinding({ getRoot: () => root, nextVertexId: () => asVertexId(`v${String((n += 1))}`), nextRingId: () => asRingId(`r${String((n += 1))}`) }, UI_COMMAND_LABEL.Edit);
+    };
+    const recordOf = (result: ProcessResult<DomainRoot> | undefined): DomainRoot => {
+      if (result?.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
+      return result.command.execute(root).state;
+    };
+    const whole = recordOf(binding().startProcess(proposal));
+    expect(years.every((year) => idAt(whole, 'A', year, [12, 4]) === 'b1')).toBe(true);
+    // 区切るたびに画面へ譲るように、時計を大きく進める。
+    let time = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (time += 1000));
+    let pauses = 0;
+    const stepped = await new Promise<ProcessResult<DomainRoot> | undefined>((resolve) => {
+      binding().startProcessWithProgress(proposal, { isCurrent: () => true, onProgress: ({ stage }) => { if (stage === 'final-check') pauses += 1; }, onFinished: resolve });
+    });
+    expect(recordOf(stepped).histories).toEqual(whole.histories);
+    expect(pauses).toBeGreaterThan(years.length);
+  });
+});
 
 describe('頂点を動かして隣の境の途中に付ける', () => {
   const start = () => rigOf([hist('A', [rec('A', 0, A)]), hist('B', [rec('B', 0, B)])]);
