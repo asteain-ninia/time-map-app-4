@@ -8,7 +8,7 @@ import { createCoordinate } from '../coordinate';
 import {
   createAggregateFeature,
   createLeafFeature,
-  type Feature,
+  type Feature, type AggregateFeature, type LeafFeature,
 } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -51,7 +51,7 @@ export function leafTile(
   h: number,
   parentId?: string,
   shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
-): { feature: Feature; vertices: Vertex[] } {
+): { feature: LeafFeature; vertices: Vertex[] } {
   const corners = [
     createCoordinate(x, y),
     createCoordinate(x + w, y),
@@ -77,7 +77,7 @@ export function leafTile(
 export function aggregate(
   id: string,
   parentId?: string,
-): Feature {
+): AggregateFeature {
   const attrs = createBasicAttributes(`agg-${id}`, 0, 1);
   return parentId === undefined
     ? createAggregateFeature(asFeatureId(id), attrs, COLOR)

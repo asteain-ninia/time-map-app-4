@@ -38,7 +38,7 @@ const RED = '#e15759';
 const GREEN = '#59a14f';
 const BLUE = '#4e79a7';
 const PURPLE = '#b07aa1';
-const paint = (f: Feature, fill: string, name: string): Feature => ({
+const paint = <F extends Feature>(f: F, fill: string, name: string): F => ({
   ...withName(f, name),
   color: createColorInfo(true, fill, deriveSelectedColor(fill), '#708090'),
 });
@@ -46,12 +46,14 @@ const paint = (f: Feature, fill: string, name: string): Feature => ({
 type Row = readonly [year: number, fill: string, end?: number | undefined, name?: string];
 // 国 P の下に州 H と直轄領 D がある。H は P の 1 つの色と同じ赤なので、D が赤になると色が重複する。
 // 最上位の面 W は、国が終わって D と H が最上位になる年に隣り合う。
-const H = leafTile('H', 0, 0, 10, 10, 'P');
-const D = leafTile('D', 10, 0, 10, 10, 'P', [H]);
-const W = leafTile('W', 20, 0, 10, 10, undefined, [D]);
+const IDS = { P: 'P', H: 'H', D: 'D', W: 'W' };
 
 /** `manual` なら、国の色は右サイドバーで変えられる手動の色。 */
-function world(country: readonly Row[], domain: readonly Row[], marks: { readonly directDomainColorByUser?: true } = {}, manual = false): DomainProject {
+function world(country: readonly Row[], domain: readonly Row[], marks: { readonly directDomainColorByUser?: true } = {}, manual = false,
+  ids = IDS, adjacent = true): DomainProject {
+  const H = leafTile(ids.H, 0, 0, 10, 10, ids.P);
+  const D = leafTile(ids.D, adjacent ? 10 : 50, 0, 10, 10, ids.P, [H]);
+  const W = leafTile(ids.W, 20, 0, 10, 10, undefined, [D]);
   const rows = (specs: readonly Row[], make: (fill: string, name: string) => Feature, fallback: string, vertices: typeof D.vertices) =>
     specs.map(([year, fill, end, name]) => ({
       year, ...(end === undefined ? {} : { end }), features: [make(fill, name ?? fallback)], vertices,
@@ -59,12 +61,12 @@ function world(country: readonly Row[], domain: readonly Row[], marks: { readonl
   return {
     ...buildEmptyProject(),
     histories: [
-      history('P', rows(country, (fill, name) => ({
-        ...paint(aggregate('P'), fill, name), ...(manual ? { color: createColorInfo(false, fill, '#405060', '#708090') } : {}),
+      history(ids.P, rows(country, (fill, name) => ({
+        ...paint(aggregate(ids.P), fill, name), ...(manual ? { color: createColorInfo(false, fill, '#405060', '#708090') } : {}),
       }), 'ピー', [])),
-      history('H', [{ year: 1000, features: [paint(H.feature, RED, 'エイチ')], vertices: H.vertices }]),
-      history('W', [{ year: 1000, features: [paint(W.feature, RED, 'ダブリュー')], vertices: W.vertices }]),
-      history('D', rows(domain, (fill, name) => ({ ...paint(D.feature, fill, name), directDomain: true as const, ...marks }), 'ピー 直轄領', D.vertices)),
+      history(ids.H, [{ year: 1000, features: [paint(H.feature, RED, 'エイチ')], vertices: H.vertices }]),
+      history(ids.W, [{ year: 1000, features: [paint(W.feature, RED, 'ダブリュー')], vertices: W.vertices }]),
+      history(ids.D, rows(domain, (fill, name) => ({ ...paint(D.feature, fill, name), directDomain: true as const, ...marks }), 'ピー 直轄領', D.vertices)),
     ],
   };
 }
@@ -221,5 +223,87 @@ describe('B1000: 国の色が変わらない年は、直轄領の自動配色の
     act(() => (document.activeElement as HTMLElement | null)?.blur());
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
     expect(app.store.getState().domain).toEqual(before);
+  });
+});
+
+const fillsOf = (root: DomainProject, id: string) =>
+  root.histories.find((h) => h.featureId === fid(id))!.series.entries.map((e) =>
+    [e.start.year, e.anchor.snapshot.features[0]!.color.fillColor]);
+const historyOf = (root: DomainProject, id: string) => root.histories.find((h) => h.featureId === fid(id));
+
+describe('B1000/B587: 新しく存在する直轄領が国の色を使う期間だけの配色', () => {
+  it.each([IDS, { P: 'A', H: 'B', D: 'C', W: 'Z' }])('国の番号順にかかわらず、国・直轄領の1100年だけ塗り直す ($P)', async (ids) => {
+    const app = await editing(world([[1000, RED], [1200, GREEN]], [[1200, PURPLE]], {}, false, ids), ids.D, 1300);
+    const before = app.store.getState().domain;
+    await setYear(app,'start',ids.D,0,1100);
+    const after = app.store.getState().domain;
+    expect(fillsOf(after,ids.P)).toEqual([[1000,RED],[1100,BLUE],[1200,GREEN]]);
+    expect(fillsOf(after,ids.D)).toEqual([[1100,BLUE],[1200,PURPLE]]);
+    // 色の衝突を国の側だけで解いたので、もとの州・隣国に後の年まで続く色の錨は作らない。
+    for (const id of [ids.H,ids.W]) expect(historyOf(after,id)).toBe(historyOf(before,id));
+    expect(historyOf(after,ids.P)?.series.entries[2]).toBe(historyOf(before,ids.P)?.series.entries[1]);
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    await app.key('z',{ctrlKey:true,code:'KeyZ'});
+    expect(app.store.getState().domain).toBe(before);
+    await app.key('y',{ctrlKey:true,code:'KeyY'});
+    expect(app.store.getState().domain).toBe(after);
+  });
+
+  it('国の手動色は優先しない。直轄領の以前の錨も保つ', async () => {
+    const app = await editing(world([[1000, RED], [1200, GREEN]], [[1200, PURPLE]], {}, true),'D',1300);
+    const before=app.store.getState().domain;
+    await setYear(app,'start','D',0,1100);
+    const after=app.store.getState().domain;
+    expect(historyOf(after,'P')).toBe(historyOf(before,'P'));
+    expect(fillsOf(after,'D')).toEqual([[1100,RED],[1200,PURPLE]]);
+  });
+
+  it('国の色が元の直轄領の錨の年にも続くときは、国を塗って以前の色を上書きしない', async () => {
+    const app=await editing(world([[1000,RED]],[[1200,PURPLE]]),'D',1300);
+    const before=app.store.getState().domain;
+    await setYear(app,'start','D',0,1100);
+    const after=app.store.getState().domain;
+    expect(historyOf(after,'P')).toBe(historyOf(before,'P'));
+    expect(fillsOf(after,'D')).toEqual([[1100,PURPLE]]);
+    expect(fillsOf(after,'H')[0]).toEqual([1000,RED]);
+    expect(fillsOf(after,'W')[0]).toEqual([1000,RED]);
+  });
+
+  it('直轄領が元の国色を引き継いでいても、書き込みが元の存在の年を越える国は対象にしない', async () => {
+    const app=await editing(world([[1000,RED]],[[1200,RED]]),'D',1300);
+    const before=app.store.getState().domain;
+    await setYear(app,'start','D',0,1100);
+    const after=app.store.getState().domain;
+    expect(historyOf(after,'P')).toBe(historyOf(before,'P'));
+    expect(fillsOf(after,'D')).toEqual([[1100,RED]]);
+    expect(fillsOf(after,'H')[0]).toEqual([1000,RED]);
+    expect(fillsOf(after,'W')[0]).toEqual([1000,RED]);
+  });
+
+  it('国の後の錨があっても、直轄領の既存の別の色を写しただけなら国を優先しない', async () => {
+    const app=await editing(world([[1000,RED],[1200,RED,undefined,'キュー']],[[1200,PURPLE]]),'D',1300);
+    const before=app.store.getState().domain;
+    await setYear(app,'start','D',0,1100);
+    const after=app.store.getState().domain;
+    expect(historyOf(after,'P')).toBe(historyOf(before,'P'));
+    expect(fillsOf(after,'D').every(([,fill])=>fill===PURPLE)).toBe(true);
+  });
+
+  it('直轄領が国境を作らないなら、国に色の錨を増やさない', async () => {
+    const app=await editing(world([[1000,RED],[1200,GREEN]],[[1200,PURPLE]],{},false,IDS,false),'D',1300);
+    const before=app.store.getState().domain;
+    await setYear(app,'start','D',0,1100);
+    const after=app.store.getState().domain;
+    expect(historyOf(after,'P')).toBe(historyOf(before,'P'));
+    expect(fillsOf(after,'D')).toEqual([[1100,RED],[1200,PURPLE]]);
+  });
+
+  it('利用者が色の印を付けた直轄領のために、国の色を決め直さない', async () => {
+    const app=await editing(world([[1000,RED],[1200,GREEN]],[[1200,PURPLE]],{directDomainColorByUser:true}),'D',1300);
+    const before=app.store.getState().domain;
+    await setYear(app,'start','D',0,1100);
+    const after=app.store.getState().domain;
+    expect(historyOf(after,'P')).toBe(historyOf(before,'P'));
+    expect(fillsOf(after,'D')).toEqual([[1100,PURPLE]]);
   });
 });

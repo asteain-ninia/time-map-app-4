@@ -14,7 +14,7 @@ import { colorInfoEqual, createBasicAttributes, createColorInfo } from '../attri
 import { buildAdjacencyFromLeaves } from '../coloring/adjacency-from-features';
 import { buildCountryAdjacency } from '../coloring/country-adjacency';
 import { hasHistoricalCountryRecords } from './country-color-period-neighbors';
-import { createAggregateFeature, createLeafFeature, withParentId, type Feature } from '../feature';
+import { createAggregateFeature, createLeafFeature, withParentId, type AggregateFeature, type Feature } from '../feature';
 import { existingSliceAt } from '../hierarchy/existence';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -43,7 +43,7 @@ function leaf(id: string, ring: readonly string[], fill: string, options: { pare
     },
   );
 }
-const aggregate = (id: string): Feature =>
+const aggregate = (id: string): AggregateFeature =>
   createAggregateFeature(fid(id), createBasicAttributes(id, 0, 0), createColorInfo(false, '#000000', '#000000', '#0d0d0d'));
 
 type Span = readonly [start: number, end: number | null, feature: Feature];

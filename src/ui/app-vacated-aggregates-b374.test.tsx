@@ -9,7 +9,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import { withAutoColorEnabled } from '../domain/attributes';
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
-import { createLeafFeature, FEATURE_KIND, type Feature } from '../domain/feature';
+import { createLeafFeature, FEATURE_KIND, type AreaFeature } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency, neverExistingRecords } from '../domain/persistence/consistency';
 import { CAL } from '../domain/persistence/fixtures';
@@ -45,8 +45,8 @@ afterEach(() => {
 });
 
 const y = timePointYear;
-const under = (feature: Feature, parent: string): Feature => ({ ...feature, parentId: fid(parent) });
-const country = (id: string, parent?: string): Feature =>
+const under = (feature: AreaFeature, parent: string): AreaFeature => ({ ...feature, parentId: fid(parent) });
+const country = (id: string, parent?: string): AreaFeature =>
   withName(aggregate(id, parent), `国 ${id}`);
 
 /** 遠くにいて、どの操作にも関わらない地物。 */

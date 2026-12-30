@@ -12,7 +12,7 @@ import {
   FEATURE_KIND,
   createAggregateFeature,
   createLeafFeature,
-  type Feature,
+  type Feature, type AggregateFeature,
   type LeafFeature,
 } from '../domain/feature';
 import { existenceIndexOf, existenceIntervals, existingSliceAt, recordedSliceAt } from '../domain/hierarchy/existence';
@@ -63,7 +63,7 @@ export function leafOf(
   );
 }
 
-export const aggOf = (id: string, parent?: string): Feature =>
+export const aggOf = (id: string, parent?: string): AggregateFeature =>
   createAggregateFeature(
     asFeatureId(id),
     createBasicAttributes(`${id}の名`, 0, 9999),

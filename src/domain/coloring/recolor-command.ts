@@ -357,6 +357,13 @@ export interface CountryColorScope {
   readonly preference: (id: FeatureId) => number;
   /** 従来の末端地物の隣接・自動配色の条件でも塗り直す場合、その対象を従来どおり含める。 */
   readonly legacyCandidates: () => ReadonlySet<FeatureId>;
+  /** 新しく存在するようになった直轄領の色を代表する国。今回の新しい期間だけ塗り直せるもの。 */
+  readonly arrivedDomainParents?: ReadonlySet<FeatureId>;
+}
+
+interface CountryColorCandidates {
+  readonly targets: ReadonlySet<FeatureId>;
+  readonly reconsider: ReadonlySet<FeatureId>;
 }
 
 function countryColorCandidates<S>(
@@ -367,10 +374,12 @@ function countryColorCandidates<S>(
   after: S,
   preferred: (id: FeatureId) => number,
   legacy: ReadonlySet<FeatureId>,
-): ReadonlySet<FeatureId> {
+  arrivedDomainParents: ReadonlySet<FeatureId>,
+): CountryColorCandidates {
   const was = targetSetOf(port, baseline);
   const now = targetSetOf(port, after);
   const candidates = new Set([...now].filter((id) => !was.has(id) || legacy.has(id)));
+  const reconsider = new Set<FeatureId>();
   const oldNodes = new Set(previous?.nodes ?? []);
   for (const id of now) if (!oldNodes.has(id)) candidates.add(id);
 
@@ -390,9 +399,22 @@ function countryColorCandidates<S>(
     for (const b of neighborsOf(current, a)) {
       if (a >= b) continue;
       const bAuto = now.has(b);
-      if ((!aAuto && !bAuto) || candidates.has(a) || candidates.has(b)) continue;
+      if (!aAuto && !bAuto) continue;
+      const parentA = aAuto && arrivedDomainParents.has(a);
+      const parentB = bAuto && arrivedDomainParents.has(b);
+      const arrivedDomainEdge = (parentA || parentB) && !oldNeighbors.has(b);
+      if (!arrivedDomainEdge && (candidates.has(a) || candidates.has(b))) continue;
       const currentFill = fill(a);
       if (currentFill === null || currentFill !== fill(b)) continue;
+      // 直轄領の最初の期間を延ばしたとき、国の色がその直轄領の色になる（B1000・B587）。
+      // その期間だけ書ける国と新しい隣との衝突は、従来の末端の候補が既にあっても国の側で解く。
+      // 元から存在する年や手動の色にはこの優先を適用しない。
+      if (arrivedDomainEdge) {
+        const id = !parentB ? a : !parentA ? b : preferred(a) > preferred(b) ? a : b;
+        candidates.add(id);
+        reconsider.add(id);
+        continue;
+      }
       const changedFill = (id: FeatureId): boolean => {
         const old = port.colorOf(baseline, id);
         return old === null || canonicalColor(old.fillColor) !== fill(id);
@@ -404,7 +426,7 @@ function countryColorCandidates<S>(
       candidates.add(!bAuto ? a : !aAuto ? b : changeA !== changeB ? (changeA ? a : b) : preferred(a) > preferred(b) ? a : b);
     }
   }
-  return candidates;
+  return { targets: candidates, reconsider };
 }
 
 /**
@@ -458,8 +480,10 @@ export function composeWithRecolor<S>(
   const compared: AdjacencyTransition = countryScope === undefined ? transition : { ...transition, previous: readPrevious };
   const legacy = countryScope?.legacyCandidates() ?? new Set<FeatureId>();
   const keepable = samePalette(palettes.previous, palettes.current) ? targetSetOf(port, baseline) : undefined;
-  const candidates = keepable === undefined || countryScope === undefined ? undefined
-    : countryColorCandidates(readPrevious(), transition.current, port, baseline, afterStructure, countryScope.preference, legacy);
+  const country = keepable === undefined || countryScope === undefined ? undefined
+    : countryColorCandidates(readPrevious(), transition.current, port, baseline, afterStructure, countryScope.preference, legacy,
+      countryScope.arrivedDomainParents ?? new Set<FeatureId>());
+  const candidates = country?.targets;
 
   if (legacy.size === 0 && (candidates === undefined || candidates.size === 0) &&
     !recolorInputChanged(compared, palettes, port, baseline, afterStructure)) {
@@ -472,7 +496,10 @@ export function composeWithRecolor<S>(
   // 替わっていた）。維持してよいのは、以前から自動配色の面で、パレットが変わっていない場合である。
   // パレットが変わる場合（FR-109）、新しい面情報、自動配色を有効にした面情報（FR-100）は従来どおり
   // 決め直す。
-  const changes = planColorChanges(port, afterStructure, transition.current, palettes.current, keepable, arrived, candidates);
+  // 戻った直轄領のための色を決める国は、隣の地物より id が小さくても元の衝突色を先に確保しない。
+  const keep = country === undefined || country.reconsider.size === 0 || keepable === undefined ? keepable
+    : new Set([...keepable].filter((id) => !country.reconsider.has(id)));
+  const changes = planColorChanges(port, afterStructure, transition.current, palettes.current, keep, arrived, candidates);
   if (changes.length === 0) {
     // 再配色の入力は変わったが、実際に色が変わる自動配色対象はない。
     // 塗り直すものがないため、構造変更の 1 単位のままにする（空の変更を作らない）。

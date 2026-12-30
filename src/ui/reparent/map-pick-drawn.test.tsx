@@ -17,7 +17,6 @@ import { buildReparentHighlight } from '../../render/reaffiliation-batch';
 import type { DomainRoot } from '../consistency-context';
 import { featureShapesAt } from '../discovery/marked-shapes';
 import { featuresAt } from '../live-lookup';
-import * as selectionPath from '../map/always-drawn';
 import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 import { TOOL_ID } from '../shell/tools';
@@ -71,7 +70,6 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
           anchorTime={() => store.getState().currentTime}
           screenToWorld={(lon, lat) => ({ lon, lat })}
           featureAtPoint={b.featureAtPoint}
-          targetAtPoint={b.targetAtPoint}
           resolveShapes={b.resolveShapes}
           drawSink={drawSink}
           optionBar={optionBar}
@@ -270,55 +268,31 @@ describe('描かれていないものは選ばれず、描かれているもの�
     expect(h.picked()).toEqual(['P', 'U']);
   });
 
-  it('点情報・線情報の真上を押すと、それが対象になる。行き先は、その下に描かれている面情報から選ぶ', () => {
+  it('点情報と線情報は対象にも行き先にもならず、その下に描かれている面情報が選ばれる', () => {
     const h = mount();
     h.click([5, 5]);
-    expect(h.picked()).toEqual(['town', '']);
-    // 同じ点をもう一度押しても、下の国を行き先にしない。
-    h.click([5, 5]);
-    expect(h.picked()).toEqual(['town', '']);
-    expect(screen.getByTestId('reparent-message').textContent).toBe(REPARENT_STRINGS.samePickNotice);
-    h.click([25, 5]);
-    expect(h.picked()).toEqual(['town', 'A']);
-    h.click(AT.Z);
-    expect(h.picked()).toEqual(['town', 'U']);
-    h.openOptions();
-    expect(parentAt(h.confirm(), 'town')).toBe('U');
+    expect(h.picked()).toEqual(['A', '']);
     cleanup();
     const deep = mount();
     deep.depth(1);
     deep.click([25, 5]);
-    expect(deep.picked()).toEqual(['road', '']);
+    expect(deep.picked()).toEqual(['Q', '']);
     deep.click([5, 5]);
-    expect(deep.picked()).toEqual(['road', 'P']);
+    expect(deep.picked()).toEqual(['Q', 'P']);
   });
 
-  it('点情報だけを対象に新しい上位領域を作ろうとすると、確定せずに理由を表示する（B577）', () => {
-    const h = mount();
-    h.click([5, 5]);
-    expect(h.picked()).toEqual(['town', '']);
-    const before = h.store.getState().domain;
-    fireEvent.click(screen.getByTestId('reparent-create-parent'));
-    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '王国' } });
-    fireEvent.click(screen.getByTestId('reparent-options-confirm'));
-    expect(screen.getByTestId('reparent-options-message').textContent).toContain('「都市」だけを「王国」の下位領域にすることはできません');
-    expect(h.store.getState().domain).toBe(before);
+  it('点情報・線情報と面情報の両方を一覧でチェックしていれば、面情報だけを移し、除外した件数を知らせる', () => {
+    const h = mount({ marked: ['town', 'road', 'P'] });
+    h.openOptions();
+    fireEvent.click(screen.getByTestId('reparent-parent-existing-pick-item-U'));
+    expect(screen.getByTestId('reparent-preview').textContent).toContain(REPARENT_STRINGS.previewDroppedNotArea(2));
+    const after = h.confirm();
+    expect([parentAt(after, 'P'), parentAt(after, 'town'), parentAt(after, 'road')]).toEqual(['U', undefined, undefined]);
   });
 
-  it('面情報と余白を押したとき、面情報の当たり判定は 1 回だけ走る', () => {
-    const h = mount();
-    for (const at of [AT.P, [150, 50], AT.Z] as const) {
-      const spy = vi.spyOn(selectionPath, 'selectionPathFor');
-      h.click(at);
-      expect(spy).toHaveBeenCalledTimes(1);
-      spy.mockRestore();
-    }
-    expect(h.picked()).toEqual(['A', 'U']);
-  });
-
-  it('非表示の点情報は選ばれず、その下の面情報が選ばれる', () => {
-    const h = mount();
-    h.hide('town');
+  it('点情報・線情報だけを一覧でチェックしていれば、未選択から始まり、押した面情報が対象になる', () => {
+    const h = mount({ marked: ['town', 'road'] });
+    expect(h.picked()).toEqual(['', '']);
     h.click([5, 5]);
     expect(h.picked()).toEqual(['A', '']);
   });

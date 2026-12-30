@@ -43,6 +43,9 @@ import {
   createLineFeature,
   createPointFeature,
   type Feature,
+  type AreaFeature,
+  type OptionalCommonFields,
+  type OptionalAreaFields,
 } from '../feature';
 import {
   asAnchorId,
@@ -232,69 +235,58 @@ function serializeShape(shape: Shape): PersistedShape {
   return { rings: shape.rings.map(serializeRing) };
 }
 
-/** Serialize the common (kindLabel / parentId / detailDocument / referenceName) optionals onto a plain object. */
+/** Serialize the common (kindLabel / detailDocument / referenceName) optionals onto a plain object. */
 function serializeCommon(feature: Feature): {
   id: string;
   attributes: PersistedBasicAttributes;
   color: PersistedColorInfo;
   kindLabel?: string;
-  parentId?: string;
   detailDocument?: string;
   referenceName?: string;
+} {
+  // exactOptionalPropertyTypes: attach each optional key only when present — an
+  // absent optional is OMITTED from the manifest, never written as `undefined`.
+  return {
+    id: idToString(feature.id),
+    attributes: serializeAttributes(feature.attributes),
+    color: serializeColor(feature.color),
+    ...(feature.kindLabel !== undefined ? { kindLabel: feature.kindLabel } : {}),
+    // 作業メモ・参照名 (FR-98): written verbatim when present. The domain never carries ''
+    // (constructors / withXxx normalize it to absent), so serialize has no
+    // normalization of its own — one canonical empty form everywhere.
+    ...(feature.detailDocument !== undefined ? { detailDocument: feature.detailDocument } : {}),
+    ...(feature.referenceName !== undefined ? { referenceName: feature.referenceName } : {}),
+  };
+}
+
+/** 面情報の共通の欄（{@link serializeCommon} と、上位領域・印）。印は、立っているときだけ書く。 */
+function serializeAreaCommon(feature: AreaFeature): ReturnType<typeof serializeCommon> & {
+  parentId?: string;
   directDomain?: true;
   directDomainNamedByUser?: true;
   directDomainColorByUser?: true;
   topLevelByUser?: true;
 } {
-  // exactOptionalPropertyTypes: attach each optional key only when present — an
-  // absent optional is OMITTED from the manifest, never written as `undefined`.
-  const out: {
-    id: string;
-    attributes: PersistedBasicAttributes;
-    color: PersistedColorInfo;
-    kindLabel?: string;
-    parentId?: string;
-    detailDocument?: string;
-    referenceName?: string;
-    directDomain?: true;
-    directDomainNamedByUser?: true;
-    directDomainColorByUser?: true;
-    topLevelByUser?: true;
-  } = {
-    id: idToString(feature.id),
-    attributes: serializeAttributes(feature.attributes),
-    color: serializeColor(feature.color),
+  return {
+    ...serializeCommon(feature),
+    ...(feature.parentId !== undefined ? { parentId: idToString(feature.parentId) } : {}),
+    ...(feature.directDomain === true ? { directDomain: true as const } : {}),
+    ...(feature.directDomainNamedByUser === true ? { directDomainNamedByUser: true as const } : {}),
+    ...(feature.directDomainColorByUser === true ? { directDomainColorByUser: true as const } : {}),
+    ...(feature.topLevelByUser === true ? { topLevelByUser: true as const } : {}),
   };
-  if (feature.kindLabel !== undefined) out.kindLabel = feature.kindLabel;
-  if (feature.parentId !== undefined) out.parentId = idToString(feature.parentId);
-  // 作業メモ (FR-98): written verbatim when present. The domain never carries ''
-  // (constructors / withDetailDocument normalize it to absent), so serialize has
-  // no normalization of its own — one canonical empty form everywhere.
-  if (feature.detailDocument !== undefined) out.detailDocument = feature.detailDocument;
-  // 参照名 (FR-98): 同じ規律（ドメインが '' を持たないので、あれば書くだけ）。
-  if (feature.referenceName !== undefined) out.referenceName = feature.referenceName;
-  // 分け残し（直轄領）の印: 立っているときだけ書く（印なしは鍵ごと書かない）。
-  if (feature.directDomain === true) out.directDomain = true;
-  // 利用者が直轄領に名前を付けた印（B303）: 同じ規律。
-  if (feature.directDomainNamedByUser === true) out.directDomainNamedByUser = true;
-  // 利用者が直轄領の色を直した印: 同じ規律。
-  if (feature.directDomainColorByUser === true) out.directDomainColorByUser = true;
-  // 利用者が所属変更で最上位にした印: 同じ規律（立っているときだけ書く）。
-  if (feature.topLevelByUser === true) out.topLevelByUser = true;
-  return out;
 }
 
 function serializeFeature(feature: Feature): PersistedFeature {
-  const common = serializeCommon(feature);
   switch (feature.kind) {
     case 'point':
-      return { kind: 'point', ...common, vertexId: idToString(feature.vertexId) };
+      return { kind: 'point', ...serializeCommon(feature), vertexId: idToString(feature.vertexId) };
     case 'line':
-      return { kind: 'line', ...common, vertexIds: feature.vertexIds.map(idToString) };
+      return { kind: 'line', ...serializeCommon(feature), vertexIds: feature.vertexIds.map(idToString) };
     case 'leaf':
-      return { kind: 'leaf', ...common, shape: serializeShape(feature.shape) };
+      return { kind: 'leaf', ...serializeAreaCommon(feature), shape: serializeShape(feature.shape) };
     case 'aggregate':
-      return { kind: 'aggregate', ...common };
+      return { kind: 'aggregate', ...serializeAreaCommon(feature) };
   }
 }
 
@@ -476,61 +468,48 @@ function deserializeShape(shape: PersistedShape): Shape {
   return createShape(shape.rings.map(deserializeRing));
 }
 
-/** Rebuild the optional (kindLabel / parentId / detailDocument / referenceName) common fields for a feature. */
-function deserializeOptional(feature: PersistedFeature): {
-  kindLabel?: string;
-  parentId?: FeatureId;
-  detailDocument?: string;
-  referenceName?: string;
-  directDomain?: true;
-  directDomainNamedByUser?: true;
-  directDomainColorByUser?: true;
-  topLevelByUser?: true;
-} {
-  const out: {
-    kindLabel?: string;
-    parentId?: FeatureId;
-    detailDocument?: string;
-    referenceName?: string;
-    directDomain?: true;
-    directDomainNamedByUser?: true;
-    directDomainColorByUser?: true;
-    topLevelByUser?: true;
-  } = {};
-  if (feature.kindLabel !== undefined) out.kindLabel = feature.kindLabel;
-  if (feature.parentId !== undefined) out.parentId = asFeatureId(feature.parentId);
-  // 作業メモ (FR-98): passed through to the domain constructors, whose shared
-  // buildCommon normalizes a hand-crafted '' to ABSENT (canonical empty
-  // form) — so a manifest carrying `detailDocument: ''` loads identically to one
-  // without the key, and present-'' vs absent can never diverge in featuresEqual.
-  if (feature.detailDocument !== undefined) out.detailDocument = feature.detailDocument;
-  // 参照名 (FR-98): 同じく buildCommon が '' を absent へ揃える。
-  if (feature.referenceName !== undefined) out.referenceName = feature.referenceName;
-  // 分け残し（直轄領）の印。集約に書かれていても createAggregateFeature が落とす。
-  if (feature.directDomain === true) out.directDomain = true;
-  // 利用者が直轄領に名前を付けた印。直轄領の印と一緒でなければ buildCommon が落とす。
-  if (feature.directDomainNamedByUser === true) out.directDomainNamedByUser = true;
-  // 利用者が直轄領の色を直した印。直轄領の印と一緒でなければ buildCommon が落とす。
-  if (feature.directDomainColorByUser === true) out.directDomainColorByUser = true;
-  // 利用者が所属変更で最上位にした印。上位領域と一緒に書かれていても buildCommon が落とす。
-  if (feature.topLevelByUser === true) out.topLevelByUser = true;
-  return out;
+/**
+ * Rebuild the optional (kindLabel / detailDocument / referenceName) common fields for a feature.
+ *
+ * 作業メモ・参照名 (FR-98) は domain constructors へそのまま渡す。shared buildCommon が hand-crafted '' を ABSENT
+ * (canonical empty form) へ揃えるので、present-'' vs absent can never diverge in featuresEqual.
+ */
+function deserializeOptional(feature: PersistedFeature): OptionalCommonFields {
+  return {
+    ...(feature.kindLabel !== undefined ? { kindLabel: feature.kindLabel } : {}),
+    ...(feature.detailDocument !== undefined ? { detailDocument: feature.detailDocument } : {}),
+    ...(feature.referenceName !== undefined ? { referenceName: feature.referenceName } : {}),
+  };
+}
+
+/**
+ * 面情報の任意の欄。置けない組み合わせの印は domain constructors が落とす（集約地物の直轄領の印、直轄領でない記録の
+ * 名前・色の印、上位領域のある記録の「利用者が最上位にした」印）。
+ */
+function deserializeAreaOptional(feature: Extract<PersistedFeature, { kind: 'leaf' | 'aggregate' }>): OptionalAreaFields {
+  return {
+    ...deserializeOptional(feature),
+    ...(feature.parentId !== undefined ? { parentId: asFeatureId(feature.parentId) } : {}),
+    ...(feature.directDomain === true ? { directDomain: true as const } : {}),
+    ...(feature.directDomainNamedByUser === true ? { directDomainNamedByUser: true as const } : {}),
+    ...(feature.directDomainColorByUser === true ? { directDomainColorByUser: true as const } : {}),
+    ...(feature.topLevelByUser === true ? { topLevelByUser: true as const } : {}),
+  };
 }
 
 function deserializeFeature(feature: PersistedFeature): Feature {
   const id = asFeatureId(feature.id);
   const attributes = deserializeAttributes(feature.attributes);
   const color = deserializeColor(feature.color);
-  const optional = deserializeOptional(feature);
   switch (feature.kind) {
     case 'point':
-      return createPointFeature(id, attributes, color, asVertexId(feature.vertexId), optional);
+      return createPointFeature(id, attributes, color, asVertexId(feature.vertexId), deserializeOptional(feature));
     case 'line':
-      return createLineFeature(id, attributes, color, feature.vertexIds.map(asVertexId), optional);
+      return createLineFeature(id, attributes, color, feature.vertexIds.map(asVertexId), deserializeOptional(feature));
     case 'leaf':
-      return createLeafFeature(id, attributes, color, deserializeShape(feature.shape), optional);
+      return createLeafFeature(id, attributes, color, deserializeShape(feature.shape), deserializeAreaOptional(feature));
     case 'aggregate':
-      return createAggregateFeature(id, attributes, color, optional);
+      return createAggregateFeature(id, attributes, color, deserializeAreaOptional(feature));
   }
 }
 

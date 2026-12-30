@@ -14,7 +14,7 @@ import { createAnchor } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { shareCorners } from '../deletion/fixtures';
-import { createAggregateFeature, createLeafFeature, type Feature, type OptionalCommonFields } from '../feature';
+import { createAggregateFeature, createLeafFeature, type Feature, type AggregateFeature, type LeafFeature, type OptionalAreaFields } from '../feature';
 import { b191Root } from '../hierarchy/fixtures-b191';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
@@ -50,7 +50,7 @@ function square(
   id: string,
   x: number,
   y: number,
-  optional: OptionalCommonFields = {},
+  optional: OptionalAreaFields = {},
   shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
 ): { feature: Feature; vertices: Vertex[] } {
   return area(id, [[x, y], [x + 10, y], [x + 10, y + 10], [x, y + 10]], optional, shareWith);
@@ -60,9 +60,9 @@ function square(
 function area(
   id: string,
   corners: readonly (readonly [number, number])[],
-  optional: OptionalCommonFields = {},
+  optional: OptionalAreaFields = {},
   shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
-): { feature: Feature; vertices: Vertex[] } {
+): { feature: LeafFeature; vertices: Vertex[] } {
   const vertices = shareCorners(
     corners.map(([lon, lat], i) => createVertex(asVertexId(`${id}${String(i)}`), { lon, lat })),
     shareWith,
@@ -77,7 +77,7 @@ function area(
   return { feature, vertices };
 }
 
-function aggregate(id: string, optional: OptionalCommonFields = {}): Feature {
+function aggregate(id: string, optional: OptionalAreaFields = {}): AggregateFeature {
   return createAggregateFeature(asFeatureId(id), createBasicAttributes(id, 1000, 1000), COLOR, optional);
 }
 

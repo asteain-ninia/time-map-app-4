@@ -3,7 +3,7 @@
 
 import { resolveAt } from '../../domain/anchor-series';
 import type { WorldCoordinate } from '../../domain/coordinate';
-import { FEATURE_KIND, isDrawableLineVertexCount, visibleFeatureName, type Feature } from '../../domain/feature';
+import { FEATURE_KIND, isAreaFeature, isDrawableLineVertexCount, visibleFeatureName, type Feature } from '../../domain/feature';
 import { originEventsOf } from '../../domain/feature-origin';
 import { createGeoParams, type GeoParams } from '../../domain/geo/geo-params';
 import { lineLengthKm, multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
@@ -32,8 +32,12 @@ export function shownFeatureName(feature: Feature): string {
   return visibleFeatureName(feature) ?? PROPERTY_STRINGS.unnamedFeature;
 }
 
-/** 上位領域の名前。最上位の地物と、上位領域を引けないときは `null`。 */
-export function parentNameOf(feature: Feature, featureAt: (id: FeatureId) => Feature | null): string | null {
+/** 上位領域の名前。最上位の地物と、上位領域を引けないときは `null`。上位領域を持たない点情報・線情報は `undefined`。 */
+export function parentNameOf(
+  feature: Feature,
+  featureAt: (id: FeatureId) => Feature | null,
+): string | null | undefined {
+  if (!isAreaFeature(feature)) return undefined;
   const parent = feature.parentId === undefined ? null : featureAt(feature.parentId);
   return parent === null ? null : shownFeatureName(parent);
 }

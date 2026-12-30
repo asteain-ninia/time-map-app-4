@@ -24,7 +24,7 @@ import {
   createAggregateFeature,
   createLeafFeature,
   createPointFeature,
-  type Feature,
+  type Feature, type LeafFeature,
 } from '../../domain/feature';
 import {
   B191_ABSENT_YEAR,
@@ -103,7 +103,7 @@ const vA1 = asVertexId('A-v1');
 const fB = asFeatureId('B');
 const vB1 = asVertexId('B-v1');
 
-function featureA(): Feature {
+function featureA(): LeafFeature {
   return createLeafFeature(
     fA,
     createBasicAttributes('織田領', 1560, 1582),
@@ -136,7 +136,7 @@ function resolveLeafVertex(id: VertexId): WorldCoordinate | undefined {
   return LEAF_VERTICES.get(id);
 }
 
-function featureL(): Feature {
+function featureL(): LeafFeature {
   const ring = createTerritoryRing(asRingId('L-r1'), [vL1, vL2, vL3, vL4]);
   return createLeafFeature(
     fL,
@@ -1848,11 +1848,11 @@ describe('下位領域の右の欄は、下位領域の歴史の錨を出す（�
   // 記録の置き場は下位領域も自分の系列だけ（技術方針 §6.15）。上位領域の歴史の錨を借りない。
   const fChild = asFeatureId('child');
   const fParent = asFeatureId('parent');
-  const vChild = asVertexId('child-v1');
-  const vertexStore = () => createVertexStore([createVertex(vChild, createCoordinate(1, 1))]);
+  const vChild = ['child-v1', 'child-v2', 'child-v3'].map(asVertexId);
+  const vertexStore = () => createVertexStore(vChild.map((id, i) => createVertex(id, createCoordinate(1 + (i === 1 ? 1 : 0), 1 + (i === 2 ? 1 : 0)))));
 
   function childNamed(name: string): Feature {
-    return createPointFeature(fChild, createBasicAttributes(name, 0, 9999), color, vChild, { parentId: fParent });
+    return createLeafFeature(fChild, createBasicAttributes(name, 0, 9999), color, createShape([createTerritoryRing(asRingId('child-r'), vChild)]), { parentId: fParent });
   }
 
   /** 上位領域: 0 年から（2000 年に改名）。下位領域: 0 年に現れ、1200 年に改名。どちらも自分の系列を持つ。 */
@@ -1910,7 +1910,7 @@ describe('下位領域の右の欄は、下位領域の歴史の錨を出す（�
           ? { anchorIntervalDispatch: intervalSpy().dispatch }
           : {})}
         calendar={cal}
-        ownerLookup={ownerLookupFromMap(new Map([[vChild, fChild]]))}
+        ownerLookup={ownerLookupFromMap(new Map(vChild.map((id) => [id, fChild])))}
       />,
     );
     return store;

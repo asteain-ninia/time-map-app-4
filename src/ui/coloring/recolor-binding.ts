@@ -21,7 +21,7 @@
 // non-interference) is the domain composeWithRecolor's; this module only supplies
 // the port, the palette and the two adjacency snapshots (教訓 5.6 / 5.20).
 
-import type { ColorInfo } from '../../domain/attributes';
+import { colorInfoEqual, type ColorInfo } from '../../domain/attributes';
 import { changedHistoryIds } from '../../domain/affiliation/series-intervals';
 import type { Command } from '../../domain/command/command';
 import {
@@ -40,6 +40,7 @@ import { countryColorNodes, createCountryAdjacencyMemo, hasCountryRecords } from
 import { colorPeriodNeighbors } from '../../domain/editing/color-period-neighbors';
 import { hasHistoricalCountryRecords } from '../../domain/editing/country-color-period-neighbors';
 import {
+  colorWriteSpans,
   rewriteFeatureColorAtTime,
   rewriteFeatureColorsAtTime,
 } from '../../domain/editing/recolor-at-time';
@@ -257,6 +258,7 @@ export function maybeComposeAutoRecolor(
   };
   const known = new Set<FeatureId>(baseline.histories.map((h) => h.featureId));
   const arrived = arrivedFeatures(known, previousFeatures, currentFeatures);
+  const arrivalEnds = arrivedUntil(baseline, arrived, time, calendar);
   // 同色の新しい国境では、できる限り新しい歴史の錨を作らず、今回の記録に色を合わせる。
   // 同じ条件なら集約地物の色だけの錨を増やすより、末端の色を選ぶ。優先度が必要な辺だけ錨を引く。
   const countryPreference = countries ? (() => {
@@ -278,6 +280,7 @@ export function maybeComposeAutoRecolor(
   // その入力が変わらない（国の節点が消えた・増えただけなど）ときは新しい国境の必要な箇所だけを塗る。
   const countryScope = countryPreference === undefined ? undefined : {
     preference: countryPreference,
+    arrivedDomainParents: parentsOfArrivedDomains(postRoot, previousFeatures, currentFeatures, arrived, arrivalEnds, time, calendar),
     legacyCandidates: (): ReadonlySet<FeatureId> => {
       const before = new Map(displayedPrevious.map((f) => [f.id, f]));
       const after = new Map(displayedCurrent.map((f) => [f.id, f]));
@@ -296,11 +299,47 @@ export function maybeComposeAutoRecolor(
     baseline,
     transition,
     palettes,
-    domainRootColorPort(time, calendar, bornFeatures(known, postRoot), arrivedUntil(baseline, arrived, time, calendar)),
+    domainRootColorPort(time, calendar, bornFeatures(known, postRoot), arrivalEnds),
     undefined,
     new Set([...arrived, ...facesShowingRecordedAutoColor(baseline, previousFeatures, currentFeatures)]),
     countryScope,
   );
+}
+
+/**
+ * 以前から存在する国の下で、今回初めて有効になった直轄領の色の書き込み先は国（B587）。
+ * B1000 のように開始を早めた年で国境を塗り分ける場合、元の直轄領が存在していた年に国の色を
+ * 持ち込まないよう、国の現在の色を書いてよい期間が直轄領の新しい期間を出ない場合だけ優先する。
+ * 直轄領が以前の別の色を引き継いでいれば、今回新しく国の色を写した場合とは区別する。
+ * 手動色、既に現れていた直轄領は従来の条件のまま扱う。
+ */
+function parentsOfArrivedDomains(
+  root: DomainRoot, previous: readonly Feature[], current: readonly Feature[],
+  arrived: ReadonlySet<FeatureId>, arrivalEnds: ReadonlyMap<FeatureId, TimePoint>,
+  time: TimePoint, calendar: Calendar,
+): ReadonlySet<FeatureId> {
+  if (arrived.size === 0) return new Set();
+  const present = new Map(current.map((f) => [f.id, f]));
+  const prior = new Set(previous.map((f) => f.id));
+  const ends = new Map<FeatureId, TimePoint | null>();
+  for (const f of current) {
+    if (!arrived.has(f.id) || !isDirectDomainLeaf(f) || f.directDomainColorByUser === true || !f.color.autoColorEnabled) continue;
+    const parent = effectiveParentId(f, present);
+    const parentColor = parent === undefined ? undefined : present.get(parent)?.color;
+    if (parent === undefined || !prior.has(parent) || parentColor?.autoColorEnabled !== true || !colorInfoEqual(f.color, parentColor)) continue;
+    const end = arrivalEnds.get(f.id) ?? null;
+    const known = ends.get(parent);
+    if (known === undefined || (end !== null && (known === null || compare(end, known, calendar) < 0))) ends.set(parent, end);
+  }
+  if (ends.size === 0) return new Set();
+  const writes = colorWriteSpans(root.histories, ends.keys(), time, calendar);
+  const eligible = new Set<FeatureId>();
+  for (const [id, end] of ends) {
+    const spans = writes.get(id);
+    if (spans !== undefined && spans.length > 0 && (end === null || spans.every(({ interval }) =>
+      interval.end !== null && compare(interval.end, end, calendar) <= 0))) eligible.add(id);
+  }
+  return eligible;
 }
 
 /**

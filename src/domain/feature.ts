@@ -2,14 +2,16 @@
 //
 // The discriminant is the literal `kind` field; a `switch` over features is
 // exhaustiveness-checked via `assertNever`. Each variant carries the shared
-// fields (id, attributes, color, optional kindLabel, optional parentId,
-// optional detailDocument, optional referenceName) plus its own variant-specific data.
+// fields (id, attributes, color, optional kindLabel, optional detailDocument,
+// optional referenceName) plus its own variant-specific data. 上位領域に関わる欄は面情報だけが持つ。
 //
 // KEY INVARIANTS expressed in the types:
 //   - Aggregate has NO `shape` field (FR-35). Its area is the runtime union of
 //     its children and is computed elsewhere; assigning a shape to an aggregate
 //     is a compile error because the field does not exist. We do NOT add a shape
 //     field "for symmetry" (lesson 5.25).
+//   - 点情報・線情報・面情報は互いに独立している（FR-34）。上位領域（`parentId`）と、最上位・直轄領の印は面情報だけの
+//     欄で（{@link AreaCommon}）、点情報と線情報には型の上で置けない。
 //   - No `depth` field on any feature (FR-38): hierarchy depth is derived from
 //     the parent chain, never stored, so it cannot drift.
 //   - Top-level <=> no parent (FR-34 / FR-39): there is a single optional
@@ -48,15 +50,13 @@ export const FEATURE_KIND = {
 
 export type FeatureKind = (typeof FEATURE_KIND)[keyof typeof FEATURE_KIND];
 
-/** Fields shared by every feature variant. */
+/** Fields shared by every feature variant. 面情報だけの欄は {@link AreaCommon}。 */
 export interface FeatureCommon {
   readonly id: FeatureId;
   readonly attributes: BasicAttributes;
   readonly color: ColorInfo;
   /** Free, display-only label (FR-40). Absent if not set. */
   readonly kindLabel?: string;
-  /** Parent in the forest (FR-34). Absent <=> this feature is top-level. */
-  readonly parentId?: FeatureId;
   /**
    * 作業メモ (FR-98。保存形式の欄名は詳細文書だった頃のまま): free PLAIN text —
    * no formatting, no embedded images, no in-document links — with NO bearing on
@@ -76,6 +76,12 @@ export interface FeatureCommon {
    * 写しごとに持つ点も名前・作業メモと同じ。
    */
   readonly referenceName?: string;
+}
+
+/** 面情報（末端地物・集約地物）だけが持つ欄。点情報と線情報は上位領域を持たない（FR-34）。 */
+export interface AreaCommon extends FeatureCommon {
+  /** Parent in the forest (FR-34). Absent <=> this feature is top-level. */
+  readonly parentId?: FeatureId;
   /**
    * **分け残し（直轄領）の印**（FR-37 / 所有者の裁定 2026-09-07「名前で判定してはいけない。
    * データの印で見分ける」）。形を持つ末端が子を得たとき、その「元の形 − 子の和」として
@@ -129,14 +135,17 @@ export interface FeatureCommon {
   readonly topLevelByUser?: true;
 }
 
+/** 面情報だけの欄を、点情報と線情報には置けないようにする型。 */
+type NoAreaFields = { readonly [K in Exclude<keyof AreaCommon, keyof FeatureCommon>]?: never };
+
 /** FR-18: a single vertex. */
-export interface PointFeature extends FeatureCommon {
+export interface PointFeature extends FeatureCommon, NoAreaFields {
   readonly kind: typeof FEATURE_KIND.Point;
   readonly vertexId: VertexId;
 }
 
 /** FR-19: an ordered path of vertices. */
-export interface LineFeature extends FeatureCommon {
+export interface LineFeature extends FeatureCommon, NoAreaFields {
   readonly kind: typeof FEATURE_KIND.Line;
   readonly vertexIds: readonly VertexId[];
 }
@@ -165,7 +174,7 @@ export function isDrawableLineVertexCount(resolvedCount: number): boolean {
 }
 
 /** FR-20: an area defined by a set of rings (territory + hole). */
-export interface LeafFeature extends FeatureCommon {
+export interface LeafFeature extends AreaCommon {
   readonly kind: typeof FEATURE_KIND.Leaf;
   readonly shape: Shape;
 }
@@ -175,11 +184,19 @@ export interface LeafFeature extends FeatureCommon {
  * its area is derived at runtime from its children. 下位領域の一覧も持たない。どれが下位領域かは、
  * 下位領域の側の `parentId` だけで決まる（`hierarchy/forest.ts`・`hierarchy/existence.ts`）。
  */
-export interface AggregateFeature extends FeatureCommon {
+export interface AggregateFeature extends AreaCommon {
   readonly kind: typeof FEATURE_KIND.Aggregate;
 }
 
-export type Feature = PointFeature | LineFeature | LeafFeature | AggregateFeature;
+/** 面情報（FR-20・FR-35）。上位領域を持てるのも、上位領域になれるのも、面情報だけ（FR-34）。 */
+export type AreaFeature = LeafFeature | AggregateFeature;
+
+export type Feature = PointFeature | LineFeature | AreaFeature;
+
+/** 地物が面情報（末端地物か集約地物）か。 */
+export function isAreaFeature(feature: Feature): feature is AreaFeature {
+  return feature.kind === FEATURE_KIND.Leaf || feature.kind === FEATURE_KIND.Aggregate;
+}
 
 // --- Optional-field helpers (exactOptionalPropertyTypes-aware) --------------
 //
@@ -188,17 +205,21 @@ export type Feature = PointFeature | LineFeature | LeafFeature | AggregateFeatur
 
 export interface OptionalCommonFields {
   readonly kindLabel?: string;
-  readonly parentId?: FeatureId;
   readonly detailDocument?: string;
   /** 参照名（{@link FeatureCommon.referenceName}）。 */
   readonly referenceName?: string;
-  /** 分け残し（直轄領）の印（{@link FeatureCommon.directDomain}）。 */
+}
+
+/** 面情報の任意の欄。 */
+export interface OptionalAreaFields extends OptionalCommonFields {
+  readonly parentId?: FeatureId;
+  /** 分け残し（直轄領）の印（{@link AreaCommon.directDomain}）。 */
   readonly directDomain?: true;
-  /** 利用者が直轄領に名前を付けた印（{@link FeatureCommon.directDomainNamedByUser}）。直轄領の印と一緒のときだけ立つ。 */
+  /** 利用者が直轄領に名前を付けた印（{@link AreaCommon.directDomainNamedByUser}）。直轄領の印と一緒のときだけ立つ。 */
   readonly directDomainNamedByUser?: true;
-  /** 利用者が直轄領の色を直した印（{@link FeatureCommon.directDomainColorByUser}）。直轄領の印と一緒のときだけ立つ。 */
+  /** 利用者が直轄領の色を直した印（{@link AreaCommon.directDomainColorByUser}）。直轄領の印と一緒のときだけ立つ。 */
   readonly directDomainColorByUser?: true;
-  /** 利用者が所属変更で最上位にした印（{@link FeatureCommon.topLevelByUser}）。親と一緒なら落ちる。 */
+  /** 利用者が所属変更で最上位にした印（{@link AreaCommon.topLevelByUser}）。親と一緒なら落ちる。 */
   readonly topLevelByUser?: true;
 }
 
@@ -287,38 +308,41 @@ function buildCommon(
 ): FeatureCommon {
   // exactOptionalPropertyTypes: attach an optional key ONLY when a value is
   // provided — never write a present-`undefined` key.
-  const common: {
-    id: FeatureId;
-    attributes: BasicAttributes;
-    color: ColorInfo;
-    kindLabel?: string;
-    parentId?: FeatureId;
-    detailDocument?: string;
-    referenceName?: string;
-    directDomain?: true;
-    directDomainNamedByUser?: true;
-    directDomainColorByUser?: true;
-    topLevelByUser?: true;
-  } = { id, attributes, color };
   const kindLabel = normalizeKindLabel(optional.kindLabel);
-  if (kindLabel !== undefined) common.kindLabel = kindLabel;
-  if (optional.parentId !== undefined) common.parentId = optional.parentId;
   const detailDocument = normalizeDetailDocument(optional.detailDocument);
-  if (detailDocument !== undefined) common.detailDocument = detailDocument;
   const referenceName = normalizeReferenceName(optional.referenceName);
-  if (referenceName !== undefined) common.referenceName = referenceName;
-  if (optional.directDomain === true) common.directDomain = true;
-  if (optional.directDomain === true && optional.directDomainNamedByUser === true) common.directDomainNamedByUser = true;
-  if (optional.directDomain === true && optional.directDomainColorByUser === true) common.directDomainColorByUser = true;
-  // 「利用者が最上位にした」印は、上位領域を持つ記録には付けられない（最上位でないものに「なぜ
-  // 最上位か」は無いため）。親と一緒に渡された場合は外す。
-  if (optional.topLevelByUser === true && optional.parentId === undefined) common.topLevelByUser = true;
-  return common;
+  return {
+    id,
+    attributes,
+    color,
+    ...(kindLabel !== undefined ? { kindLabel } : {}),
+    ...(detailDocument !== undefined ? { detailDocument } : {}),
+    ...(referenceName !== undefined ? { referenceName } : {}),
+  };
+}
+
+function buildAreaCommon(
+  id: FeatureId,
+  attributes: BasicAttributes,
+  color: ColorInfo,
+  optional: OptionalAreaFields,
+): AreaCommon {
+  const direct = optional.directDomain === true;
+  return {
+    ...buildCommon(id, attributes, color, optional),
+    ...(optional.parentId !== undefined ? { parentId: optional.parentId } : {}),
+    ...(direct ? { directDomain: true as const } : {}),
+    ...(direct && optional.directDomainNamedByUser === true ? { directDomainNamedByUser: true as const } : {}),
+    ...(direct && optional.directDomainColorByUser === true ? { directDomainColorByUser: true as const } : {}),
+    // 「利用者が最上位にした」印は、上位領域を持つ記録には付けられない（最上位でないものに「なぜ
+    // 最上位か」は無いため）。親と一緒に渡された場合は外す。
+    ...(optional.topLevelByUser === true && optional.parentId === undefined ? { topLevelByUser: true as const } : {}),
+  };
 }
 
 /**
- * The optional common fields (kindLabel / parentId / detailDocument / referenceName) a feature
- * currently carries, as an {@link OptionalCommonFields} bag ready to feed back into
+ * The optional fields (kindLabel / parentId / detailDocument / referenceName ほか) an area feature
+ * currently carries, as an {@link OptionalAreaFields} bag ready to feed back into
  * a constructor. SINGLE source of the「identity を保存する feature 再構築は任意共有
  * フィールドを全て運ぶ」rule (教訓 5.29 / 5.30): every constructor-based rebuild that
  * PRESERVES a feature's identity (末端→集約の {@link toShapelessAggregate}) defers here, so adding a new optional common
@@ -326,7 +350,7 @@ function buildCommon(
  * others carry it. Newly MINTED features deliberately do NOT use this — a new feature
  * starts with absent optionals.
  */
-export function commonOptionalOf(feature: Feature): OptionalCommonFields {
+export function commonOptionalOf(feature: AreaFeature): OptionalAreaFields {
   const out: {
     kindLabel?: string;
     parentId?: FeatureId;
@@ -362,22 +386,22 @@ export interface NewFeatureProperties {
 }
 
 /**
- * 新しく作る地物（追加・穴あけ・分割・合体・所属変更で作る上位領域）の任意の欄を、値のある欄だけで
+ * 新しく作る面情報（追加・穴あけ・分割・合体・所属変更で作る上位領域）の任意の欄を、値のある欄だけで
  * 構成する。新しい地物が持つ任意の欄は種別ラベルと上位領域だけで、ほかの欄は空から始まる
  * （{@link commonOptionalOf} は既にある地物の欄を写すための関数で、新しい地物には使わない）。
  */
 export function newFeatureOptional(
   parentId: FeatureId | undefined,
   kindLabel: string | undefined,
-): OptionalCommonFields {
+): OptionalAreaFields {
   if (kindLabel === undefined) return parentId === undefined ? {} : { parentId };
   return parentId === undefined ? { kindLabel } : { kindLabel, parentId };
 }
 
 /**
- * この最上位の記録は **利用者が所属変更で最上位にしたもの**か（{@link FeatureCommon.topLevelByUser}）。
+ * この最上位の記録は **利用者が所属変更で最上位にしたもの**か（{@link AreaCommon.topLevelByUser}）。
  * 偽なら、最上位であっても「上位領域が終わった・消えたので帳簿として外した」か、初めから最上位の記録。
- * 上位領域を持つ記録では常に偽。読む所は {@link FeatureCommon.topLevelByUser} にある。
+ * 上位領域を持つ記録では常に偽。読む所は {@link AreaCommon.topLevelByUser} にある。
  */
 export function isTopLevelByUser(feature: Feature): boolean {
   return feature.parentId === undefined && feature.topLevelByUser === true;
@@ -385,7 +409,7 @@ export function isTopLevelByUser(feature: Feature): boolean {
 
 /**
  * この地物は **分け残し（直轄領）** か（FR-37 / 所有者の裁定 2026-09-07）。
- * 印（{@link FeatureCommon.directDomain}）を持つ **末端**だけが真になる。名前は見ない。
+ * 印（{@link AreaCommon.directDomain}）を持つ **末端**だけが真になる。名前は見ない。
  *
  * 末端に限るのは、分け残しが「形を持つ末端」として生まれるからである。別の経路で
  * 集約へ変わった地物に印が残っていても（{@link toShapelessAggregate} は任意欄をすべて
@@ -396,10 +420,10 @@ export function isDirectDomainLeaf(feature: Feature): boolean {
 }
 
 /**
- * 直轄領の印（{@link FeatureCommon.directDomain}）と、名前・色を付けた印を外す（所属は変えない）。所属変更で元の上位領域から
+ * 直轄領の印（{@link AreaCommon.directDomain}）と、名前・色を付けた印を外す（所属は変えない）。所属変更で元の上位領域から
  * 離れた直轄領をふつうの末端地物にする（`promotion/direct-domain-follow.ts` の `releaseMovedDirectDomains`）。純粋。
  */
-export function withoutDirectDomainMark<F extends Feature>(feature: F): F {
+export function withoutDirectDomainMark<F extends { readonly directDomain?: true }>(feature: F): F {
   if (feature.directDomain !== true) return feature;
   const next: Record<string, unknown> = { ...feature };
   delete next['directDomain'];
@@ -409,14 +433,14 @@ export function withoutDirectDomainMark<F extends Feature>(feature: F): F {
 }
 
 /**
- * 直轄領の記録に「利用者が名前を付けた」印（{@link FeatureCommon.directDomainNamedByUser}）を立てる・外す。
+ * 直轄領の記録に「利用者が名前を付けた」印（{@link AreaCommon.directDomainNamedByUser}）を立てる・外す。
  * 直轄領でない記録はそのまま返す。純粋関数。
  */
 export function withDirectDomainNamedByUser<F extends Feature>(feature: F, named: boolean): F {
   return withDirectDomainUserMark(feature, 'directDomainNamedByUser', named);
 }
 
-/** 直轄領の記録に「利用者が色を直した」印（{@link FeatureCommon.directDomainColorByUser}）を立てる・外す。純粋。 */
+/** 直轄領の記録に「利用者が色を直した」印（{@link AreaCommon.directDomainColorByUser}）を立てる・外す。純粋。 */
 export function withDirectDomainColorByUser<F extends Feature>(feature: F, colored: boolean): F {
   return withDirectDomainUserMark(feature, 'directDomainColorByUser', colored);
 }
@@ -460,37 +484,23 @@ export function createLeafFeature(
   attributes: BasicAttributes,
   color: ColorInfo,
   shape: Shape,
-  optional: OptionalCommonFields = {},
+  optional: OptionalAreaFields = {},
 ): LeafFeature {
-  return { kind: FEATURE_KIND.Leaf, ...buildCommon(id, attributes, color, optional), shape };
+  return { kind: FEATURE_KIND.Leaf, ...buildAreaCommon(id, attributes, color, optional), shape };
 }
 
 export function createAggregateFeature(
   id: FeatureId,
   attributes: BasicAttributes,
   color: ColorInfo,
-  optional: OptionalCommonFields = {},
+  optional: OptionalAreaFields = {},
 ): AggregateFeature {
   // 分け残しの印は末端地物にしか付かない（集約地物に変わったらもう分け残しではない）。末端地物から
   // 集約地物への変換（toShapelessAggregate）は任意項目をすべて引き継ぐため、ここでこの印を削除し、
   // 集約地物に印が残らないようにする。
-  const aggregateOptional: OptionalCommonFields =
-    optional.directDomain === undefined
-      ? optional
-      : {
-          ...(optional.kindLabel !== undefined ? { kindLabel: optional.kindLabel } : {}),
-          ...(optional.parentId !== undefined ? { parentId: optional.parentId } : {}),
-          ...(optional.detailDocument !== undefined
-            ? { detailDocument: optional.detailDocument }
-            : {}),
-          ...(optional.referenceName !== undefined
-            ? { referenceName: optional.referenceName }
-            : {}),
-          ...(optional.topLevelByUser === true ? { topLevelByUser: true as const } : {}),
-        };
   return {
     kind: FEATURE_KIND.Aggregate,
-    ...buildCommon(id, attributes, color, aggregateOptional),
+    ...buildAreaCommon(id, attributes, color, withoutDirectDomainMark(optional)),
   };
 }
 
@@ -545,7 +555,7 @@ export function isTopLevel(feature: Feature): boolean {
  * 設定するときも、前の記録に残っていた印は削除する（この印は上位領域を持つ記録には存在できない）。
  * 利用者の所属変更は {@link withChosenParentId} を使う。
  */
-export function withParentId<F extends Feature>(
+export function withParentId<F extends AreaFeature>(
   feature: F,
   parentId: FeatureId | undefined,
 ): F {
@@ -587,10 +597,10 @@ export function withVanishedParentDetached<F extends Feature>(feature: F): F {
  * **利用者が所属変更で選んだ所属**を書き換える（所属変更の確定とその後の記録への引き継ぎ
  * `applyParentCarry`、終わりを延ばす確認で「後の記録の所属へ早める」を選んだときの
  * 3 か所だけが使う）。`undefined`（「最上位へ」）なら最上位にしたうえで
- * {@link FeatureCommon.topLevelByUser} の印を立てる。上位領域を選んだなら {@link withParentId} と同じ
+ * {@link AreaCommon.topLevelByUser} の印を立てる。上位領域を選んだなら {@link withParentId} と同じ
  * （印は落ちる）。
  */
-export function withChosenParentId<F extends Feature>(
+export function withChosenParentId<F extends AreaFeature>(
   feature: F,
   parentId: FeatureId | undefined,
 ): F {
@@ -684,11 +694,10 @@ export function withLeafShape(feature: LeafFeature, shape: Shape): LeafFeature {
 // --- 末端→集約 transition (FR-35) -------------------------------------------
 
 /**
- * Convert a non-aggregate feature into a shapeless AggregateFeature, preserving
+ * Convert an area feature into a shapeless AggregateFeature, preserving
  * the shared fields (id, attributes, color, kindLabel, parentId, detailDocument). This is the「末端→集約」transition (FR-35): the
  * moment a feature gains children it becomes an aggregate, whose area is the derived
- * union of those children (派生集約=子の和). Its own geometry (a leaf's `shape`, a
- * point's `vertexId`, a line's `vertexIds`) is DROPPED — an aggregate has no shape
+ * union of those children (派生集約=子の和). A leaf's own `shape` is DROPPED — an aggregate has no shape
  * field, so a former leaf can never silently keep a footprint beyond the union of
  * its children. The conversion is idempotent
  * on aggregates.
@@ -698,7 +707,7 @@ export function withLeafShape(feature: LeafFeature, shape: Shape): LeafFeature {
  * The optional common fields ride through {@link commonOptionalOf} (単一真実源) so
  * this identity-preserving rebuild can never silently drop one of them (FR-98).
  */
-export function toShapelessAggregate(feature: Feature): AggregateFeature {
+export function toShapelessAggregate(feature: AreaFeature): AggregateFeature {
   return createAggregateFeature(
     feature.id,
     feature.attributes,

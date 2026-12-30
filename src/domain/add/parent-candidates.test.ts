@@ -12,7 +12,6 @@ import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
 
 import {
-  isFaceFeature,
   parentCandidates,
 } from './parent-candidates';
 
@@ -33,14 +32,6 @@ function line(id: string): Feature {
 function point(id: string): Feature {
   return createPointFeature(asFeatureId(id), attrs, color, asVertexId('p'));
 }
-
-describe('isFaceFeature (FR-77: only面情報 can parent)', () => {
-  it('leaf is a face; line/point are not', () => {
-    expect(isFaceFeature(leaf('L'))).toBe(true);
-    expect(isFaceFeature(line('N'))).toBe(false);
-    expect(isFaceFeature(point('P'))).toBe(false);
-  });
-});
 
 describe('parentCandidates (FR-77 / 教訓 5.3 / 5.18)', () => {
   it('lists only displayed faces existing at the time', () => {

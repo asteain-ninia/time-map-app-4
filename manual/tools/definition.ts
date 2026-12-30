@@ -59,17 +59,22 @@ const common = {
   from: when,
   /** 存在の終わり（歴史の錨の終了。書かなければ続く）。 */
   to: when.optional(),
-  /** 上位領域（集約地物）の id。 */
-  parent: z.string().optional(),
   kindLabel: z.string().optional(),
   /** 作業メモ（出典など）。 */
   memo: z.string().optional(),
 };
 
+/** 面（area・aggregate）だけが持つ欄。点と線は上位領域を持たない（FR-34）。 */
+const areaCommon = {
+  ...common,
+  /** 上位領域（集約地物）の id。 */
+  parent: z.string().optional(),
+};
+
 const aggregateSchema = z
   .object({
     kind: z.literal('aggregate'),
-    ...common,
+    ...areaCommon,
     /**
      * 塗りの色をパレットの何番目にするか（0 から）。書かなければ、どの集約地物も同じ灰色。
      * 隣り合う国を、深さ 0 の地図で塗り分けたいときに書く。
@@ -81,7 +86,7 @@ const aggregateSchema = z
 const areaSchema = z
   .object({
     kind: z.literal('area'),
-    ...common,
+    ...areaCommon,
     /** 面の元。2 つ以上なら和を 1 つの面にする（その間の境は消える）。`outline` とどちらか一方だけを書く。 */
     parts: z.array(partSchema).min(1).optional(),
     /**
@@ -128,6 +133,11 @@ const lineSchema = z
   .strict();
 
 export const sampleFeatureSchema = z.discriminatedUnion('kind', [aggregateSchema, areaSchema, pointSchema, lineSchema]);
+
+/** 上位領域の id（点と線は持たない）。 */
+export function parentIdOf(f: z.infer<typeof sampleFeatureSchema>): string | undefined {
+  return 'parent' in f ? f.parent : undefined;
+}
 
 const referenceSchema = z
   .object({
@@ -182,10 +192,11 @@ export const sampleDefinitionSchema = z
       }
     }
     for (const [i, f] of d.features.entries()) {
-      if (f.parent !== undefined) {
-        const parent = d.features.find((p) => p.id === f.parent);
+      const parentId = parentIdOf(f);
+      if (parentId !== undefined) {
+        const parent = d.features.find((p) => p.id === parentId);
         if (parent === undefined || parent.kind !== 'aggregate') {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['features', i, 'parent'], message: `上位領域 ${f.parent} は集約地物の id で` });
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['features', i, 'parent'], message: `上位領域 ${parentId} は集約地物の id で` });
         }
       }
       if (f.kind === 'line' && (f.path === undefined) === (f.parts === undefined)) {

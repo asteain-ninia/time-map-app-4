@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo, type ColorInfo } from '../attributes';
-import { createAggregateFeature, createLeafFeature, referencedVertexIds, withColor, type Feature } from '../feature';
+import { FEATURE_KIND, createAggregateFeature, createLeafFeature, referencedVertexIds, withColor, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
@@ -95,7 +95,10 @@ function countryAndDomain(): readonly FeatureHistory[] {
       createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 0), e.anchor.snapshot.features[0]!.color),
     ], createVertexStore()))) } },
     { ...d, series: { entries: d.series.entries.map((e) => withEntrySnapshot(e, createAnchorSnapshot(
-      e.anchor.snapshot.features.map((f) => ({ ...f, parentId: asFeatureId('P'), directDomain: true as const })),
+      e.anchor.snapshot.features.map((f) => {
+        if (f.kind !== FEATURE_KIND.Leaf) throw new Error('直轄領の材料は末端地物');
+        return { ...f, parentId: asFeatureId('P'), directDomain: true as const };
+      }),
       e.anchor.snapshot.vertices,
     ))) } },
   ];

@@ -22,7 +22,7 @@
 // module never resolves time itself; the caller backs the predicate with U09 /
 // the displayed feature data.
 
-import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, type Feature } from '../feature';
+import { FEATURE_KIND, featureDisplayName, isAreaFeature, isDirectDomainLeaf, type Feature } from '../feature';
 import type { FeatureId } from '../ids';
 
 /** A parent candidate: the face id plus its display name (for the選択 UI). */
@@ -31,13 +31,6 @@ export interface ParentCandidate {
   readonly displayName: string;
   /** 記録はあるが下位領域が居なくてその年に存在しない集約地物（B362）。選ぶと子を得て存在する。 */
   readonly absent?: boolean;
-}
-
-/** True iff a feature is a面情報 (leaf or aggregate) — the only parentable kind. */
-export function isFaceFeature(feature: Feature): boolean {
-  return (
-    feature.kind === FEATURE_KIND.Leaf || feature.kind === FEATURE_KIND.Aggregate
-  );
 }
 
 /**
@@ -67,7 +60,7 @@ export function parentCandidates(
 ): ParentCandidate[] {
   const out: ParentCandidate[] = [];
   for (const feature of displayedFeatures) {
-    if (!isFaceFeature(feature)) continue;
+    if (!isAreaFeature(feature)) continue;
     // **直轄領（分け残し）は上位領域にしない**（B39。所有者の裁定 2026-11-03「直轄領を 1 つに保つ。2 つ目
     // 以降は既存の直轄領から削って作る」）。残すと、面の中に 2 人目を描いたとき入れ子の既定がいちばん内側の
     // 直轄領を指し、「直轄領 直轄領」の鎖ができる（1 回目の直しを戻させた形）。直轄領の中に描いた面は
