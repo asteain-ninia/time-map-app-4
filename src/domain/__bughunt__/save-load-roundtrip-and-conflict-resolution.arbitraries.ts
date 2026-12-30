@@ -754,6 +754,7 @@ export function corrupt(
       if (feats.length < 2) return null;
       const a = feats[0]!;
       const b = feats[1]!;
+      if (!isAreaFeature(a) || !isAreaFeature(b)) return null;
       mapFirstEntryFeatures(histories, hi, (features) =>
         features.map((f) => {
           if (isAreaFeature(f) && f.id === a.id) return withParentId(f, b.id);
@@ -768,7 +769,7 @@ export function corrupt(
       const ghost = asFeatureId('ghost-parent-xyz');
       const h = histories[hi]!;
       const first = h.series.entries[0]!.anchor.snapshot.features[0];
-      if (first === undefined) return null;
+      if (first === undefined || !isAreaFeature(first)) return null;
       mapFirstEntryFeatures(histories, hi, (features) =>
         features.map((f) => (isAreaFeature(f) && f.id === first.id ? withParentId(f, ghost) : f)),
       );
