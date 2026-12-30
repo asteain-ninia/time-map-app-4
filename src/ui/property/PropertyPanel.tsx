@@ -57,6 +57,7 @@
 //
 // The panel holds NO map-draw state in React (技術方針 2.3); it reads the store.
 
+import { displayedIntervals } from '../../domain/hierarchy/sole-direct-domain';
 import { endHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 import { DISABLE_REASON_MESSAGE } from '../../domain/context-menu/items';
 import { END_HERE_DISABLE_REASON } from './interval-edit';
@@ -69,7 +70,6 @@ import type { TimePoint } from '../../domain/time/time-point';
 import type { PaletteThemeId } from '../../domain/coloring';
 import type { Feature } from '../../domain/feature';
 import type { OriginEvent } from '../../domain/feature-origin';
-import { existenceIntervals } from '../../domain/hierarchy/existence';
 import { stringTupleKey, type AnchorId, type FeatureId } from '../../domain/ids';
 import type { VertexOwnerLookup } from '../../domain/selection';
 import type { Calendar } from '../../domain/time/calendar';
@@ -1095,7 +1095,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
    */
   const existenceLabel = useMemo<string | undefined>(() => {
     if (displaySeries === null || targetFeatureId === null || existenceIndex === null) return undefined;
-    return existenceLabelOf(existenceIntervals(existenceIndex, targetFeatureId));
+    return existenceLabelOf(displayedIntervals(existenceIndex, targetFeatureId));
   }, [displaySeries, targetFeatureId, existenceIndex]);
 
   /**

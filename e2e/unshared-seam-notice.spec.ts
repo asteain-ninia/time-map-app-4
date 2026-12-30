@@ -110,7 +110,9 @@ test('B324: 地図に存在しない直轄領の境は知らせず、実在す�
       await jumpToYear(page, 250);
       expect((await committedVertices(page, 'D')).size).toBe(0);
       await jumpToYear(page, 300);
-      expect((await committedVertices(page, 'D')).size).toBe(4);
+      // 直轄領しか無い国は、直轄領と同じ形の 1 枚の面として表示する（B252・B259）。
+      expect((await committedVertices(page, 'P')).size).toBe(4);
+      expect((await committedVertices(page, 'D')).size).toBe(0);
       await expect(page.getByTestId('repair-dialog')).toHaveCount(0);
     }
   } finally { await app.close(); }

@@ -197,6 +197,49 @@ describe('錨編集: 名前・色など', () => {
 });
 
 describe('錨編集: 形', () => {
+  it('直轄領だけの国の形を写すと、国の錨の期間だけ直轄領の形が変わる', () => {
+    const domain = { parentId: asFeatureId('p'), directDomain: true, name: '王領', directDomainNamedByUser: true } as const;
+    const root = rootOf(
+      history('p', [1000, 1300, 1500].map(year => ({ year, aggregate: true }))),
+      history('d', [
+        { ...domain, year: 1000, corners: small },
+        { ...domain, year: 1200, corners: small.map(([v, x, z]) => [v + 'b', x + 20, z]) },
+      ]),
+    );
+    const after = committed(edit(root, 'p', 1300, { shape: 'older' }));
+    expect(yearsOf(after, 'd')).toEqual([1000, 1200, 1300, 1500]);
+    const d = entriesOf(after, 'd');
+    expect(d[2]!.anchor.snapshot).toEqual(d[0]!.anchor.snapshot);
+    expect(d[3]!.anchor.snapshot).toEqual(entriesOf(root, 'd')[1]!.anchor.snapshot);
+    expect(entriesOf(after, 'p')).toEqual(entriesOf(root, 'p'));
+    clean(after);
+  });
+
+  it('国の名前と形を同時に写しても、州が戻る年の直轄領の名前と形を保つ', () => {
+    const domain = { parentId: asFeatureId('p'), directDomain: true, directDomainNamedByUser: true } as const;
+    const root = rootOf(
+      history('p', [
+        { year: 1000, aggregate: true, name: '甲' },
+        { year: 1300, aggregate: true, name: '乙' },
+        { year: 1500, aggregate: true, name: '丙' },
+      ]),
+      history('d', [
+        { ...domain, year: 1000, name: '王領', corners: small },
+        { ...domain, year: 1200, name: '王領', corners: large },
+        { ...domain, year: 1400, name: '離宮', corners: large },
+      ]),
+      history('s', [{ parentId: asFeatureId('p'), year: 1400, corners: small.map(([v, x, z]) => [v + 's', x + 30, z]) }]),
+    );
+    const after = committed(edit(root, 'p', 1300, { shape: 'older', name: 'newer' }));
+    expect(entriesOf(after, 'p').map(e => featureOf(e).attributes.name)).toEqual(['甲', '丙', '丙']);
+    expect(yearsOf(after, 'd')).toEqual([1000, 1200, 1300, 1400]);
+    const d = entriesOf(after, 'd');
+    expect(d[2]!.anchor.snapshot).toEqual(d[0]!.anchor.snapshot);
+    expect(d[3]).toEqual(entriesOf(root, 'd')[2]);
+    expect(entriesOf(after, 's')).toEqual(entriesOf(root, 's'));
+    clean(after);
+  });
+
   it('点情報は位置を、線情報は経路を写す', () => {
     const attrs = createBasicAttributes('t', 0, 9999);
     const at = (year: number, feature: Feature, corners: readonly Corner[]): AnchorEntry => createAnchorEntry(
@@ -285,6 +328,28 @@ describe('錨編集: 写した形の角と隣の角（B841）', () => {
   const neighbour: readonly Corner[] = [['u', 10, 0], ['e', 20, 0], ['f', 20, 10], ['v', 10, 10]];
   const SHARED = ['a@0,0', 'u@10,0', 'v@10,10', 'd@0,10'];
   const APART = ['a@0,0', 'b@10,0', 'c@10,10', 'd@0,10'];
+
+  it('直轄領だけの国に新しい錨の形を写すと、隣と共有した角が接する面にも写した年から入る', () => {
+    const domain = { parentId: asFeatureId('p'), directDomain: true } as const;
+    const root = rootOf(
+      history('p', [1000, 1300, 1500].map(year => ({ year, aggregate: true }))),
+      history('x', [
+        { ...domain, year: 1000, corners: narrow },
+        { ...domain, year: 1500, corners: small },
+      ]),
+      history('n', [{ year: 1300, end: 1500, corners: neighbour }]),
+      history('m', [{ year: 1000, corners: [['m0', 0, -10], ['m1', 20, -10], ['e', 20, 0], ['a', 0, 0]] }]),
+    );
+    clean(root);
+    const after = committed(edit(root, 'p', 1300, { shape: 'newer' }));
+    expect(yearsOf(after, 'x')).toEqual([1000, 1300, 1500]);
+    expect(placesOf(entriesOf(after, 'x')[1]!)).toEqual(SHARED);
+    expect(placesOf(entriesOf(after, 'x')[2]!)).toEqual(APART);
+    expect(placesOf(entriesOf(after, 'm')[0]!)).toEqual(placesOf(entriesOf(root, 'm')[0]!));
+    expect(entriesOf(after, 'm')[1]?.start.year).toBe(1300);
+    expect(placesOf(entriesOf(after, 'm')[1]!)).toContain('u@10,0');
+    clean(after);
+  });
 
   /**
    * x の 1300 年へ写し、x のほかの歴史の錨と隣が同じままで、取り消し・やり直し・開き直しで記録が変わらないことを

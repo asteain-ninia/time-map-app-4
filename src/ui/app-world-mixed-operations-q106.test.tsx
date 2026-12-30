@@ -18,7 +18,7 @@ import { buildTmap } from '../shell/io/tmap';
 import type { SaveRequest, SaveResponse } from '../shell/ipc/contract';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
-import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
+import { featureByIdAt, featuresAt, recordedFeaturesAt, verticesAt } from './live-lookup';
 import { COMMAND_ID } from './shell/commands';
 import { MENU_ITEM_LABELS } from './shell/strings';
 import { EDIT_MODE } from './state/session';
@@ -160,9 +160,9 @@ function ringArea(ring:Ring,coordinates:ReadonlyMap<string,Vertex>):number{
   expect(Math.abs(turn)).toBeCloseTo(360,5);
   return 32400-(ring.circlingSide==='north'?1:-1)*Math.sign(turn)*integral;
 }
-function areas(p:DomainProject,year:number):Map<string,number>{
+function areas(p:DomainProject,year:number,read=featuresAt):Map<string,number>{
   const vertices=verticesAt(p,y(year)).byId;
-  return new Map(featuresAt(p,y(year)).flatMap(f=>f.kind==='leaf'?[[String(f.id),
+  return new Map(read(p,y(year)).flatMap(f=>f.kind==='leaf'?[[String(f.id),
     f.shape.rings.reduce((sum,r)=>sum+(r.kind==='hole'?-1:1)*ringArea(r,vertices),0)] as const]:[]));
 }
 const total=(a:Map<string,number>):number=>[...a.values()].reduce((x,z)=>x+z,0);
@@ -319,7 +319,7 @@ async function run(seed:number,wave=false):Promise<void>{
     for(const year of [1000,1100,1200,1250,1400,1469,1470,1500,1699,1700,1800]){
       const expected=initial+(year>=1200?extra:0)-(ended&&year>=1700?240:0);
       checkArea(root(app),year,expected);
-      expect(areas(root(app),year).get('D')).toBeCloseTo(240,4);
+      expect(areas(root(app),year,recordedFeaturesAt).get('D')).toBeCloseTo(240,4);
     }
     noProblems(root(app));
     await roundTrip(app,zip,before,after);

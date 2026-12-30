@@ -124,6 +124,12 @@ it('直轄領を削る側として初期選択するのは差し引きの板を�
   const context = { project, calendar: CAL };
   const rows = buildRepairRows(report, context);
   const row = rows.find(r => r.slices !== undefined)!;
+  const result = subtractRepairPeriods(project, [{ inconsistency: row.inconsistency, choice: { adjust: source.featureId } }], CAL);
+  expect(result.kind).toBe('ok');
+  if (result.kind === 'ok') {
+    expect([1000, 1100, 1500].map(y => area(result.project, 'P', y))).toEqual([50, 50, 100]);
+    expect(area(result.project, 'A', 1100)).toBe(100);
+  }
   const onResolve = vi.fn();
   render(<RepairDialog report={report} context={context} namer={buildRepairNamer(project)} onResolve={onResolve} />);
   expect(screen.getByTestId(`repair-option-${String(row.index)}-keep-overlap`)).toBeChecked();

@@ -423,7 +423,7 @@ describe('この編集が触っていない集約地物の記録が連合を指�
     expect(complaints(after)).toEqual([]);
   });
 
-  it('連合に直轄領がある形: 国 Q の記録が指す年は、連合は集約地物のまま直轄領が州の土地の分だけ広がり、指していない年は 1 枚の面に戻る', () => {
+  it('連合に直轄領がある形: 国 Q の記録が残る年も、国が存在しなければ連合は 1 枚の面になる', () => {
     const u = tile('U', 0, 60);
     const a = tile('a', 0, 20, 'P', [u]);
     const c = tile('c', 20, 20, 'Q', [u, a]);
@@ -438,8 +438,8 @@ describe('この編集が触っていない集約地物の記録が連合を指�
     expect(complaints(start)).toEqual([]);
     const after = startAt(start, 'a', 1000, 1200);
     expect(recordsOf(after, 'Q')).toEqual(['1000→1150 集約', '1300→ 集約']);
-    expect(screenAt(after, 1100)).toEqual({ U: 'aggregate^-', dU: 'leaf*^U' });
-    expect(areaAt(after, 'dU', 1100)).toBe(480);
+    expect(screenAt(after, 1100)).toEqual({ U: 'leaf^-' });
+    expect(areaAt(after, 'U', 1100)).toBe(480);
     expect(screenAt(after, 1175)).toEqual({ U: 'leaf^-' });
     expect(areaAt(after, 'U', 1175)).toBe(480);
     expect(complaints(after)).toEqual([]);

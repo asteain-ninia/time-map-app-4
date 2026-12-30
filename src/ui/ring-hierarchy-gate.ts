@@ -50,7 +50,8 @@ import { LONGITUDE_PERIOD, samePointAcrossSeam, unwrapRing, unwrapRingClosed } f
 import { quantizeScalar } from '../domain/geometry/quantize';
 import { grownFlaw, NO_FLAWS, RING_FLAW_DETAIL, ringCoordinates, ringFlaws, type RingFlaws } from '../domain/geometry/ring-flaws';
 import { stringTupleKey, type FeatureId, type RingId, type VertexId } from '../domain/ids';
-import { sliceVertexStore } from '../domain/hierarchy/existence';
+import { existingSliceAt, sliceVertexStore } from '../domain/hierarchy/existence';
+import { displayedAs } from '../domain/hierarchy/sole-direct-domain';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { isZeroLengthVertexEdge } from '../domain/shared-vertex';
 import { RING_KIND, type Ring, type Shape } from '../domain/ring';
@@ -62,7 +63,7 @@ import { getVertex, type VertexStore } from '../domain/vertex';
 import { circlingRingFlaws } from '../domain/world-ring/recorded-shape';
 
 import { createdAtOf, participantDisplayName } from './conflict/participant-name';
-import { featureByIdAt, featuresAt, sliceAt, verticesAt } from './live-lookup';
+import { existingFeatureByIdAt, existingFeaturesAt, existingRootSliceAt, verticesAt } from './live-lookup';
 import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
 import { SIDEBAR_CONTENT_STRINGS } from './shell/strings';
 import { formatTimePoint } from './timeline/time-display';
@@ -188,13 +189,14 @@ export function gateViolation(
   named: Feature, at: TimePoint, violations: readonly RingViolation[], breaks: RingBreak,
   histories: readonly FeatureHistory[], calendar: Calendar,
 ): RingHierarchyGateViolation {
+  const shown = displayedAs(existingSliceAt(histories, at, calendar).features, named);
   return {
     kind: RING_HIERARCHY_GATE_KIND,
     featureId: named.id,
     at,
     violations,
     breaks,
-    featureName: participantDisplayName(named, createdAtOf(histories, named.id, calendar)),
+    featureName: participantDisplayName(shown, createdAtOf(histories, shown.id, calendar)),
     atLabel: formatTimePoint(at),
   };
 }
@@ -223,16 +225,16 @@ export function ringHierarchyViolationsIntroduced(
     const at = entry.start;
     // 頂点は系列をまたいで共有されうるので、その年に効いている頂点全体で引く
     // （地図に描くのと同じ引き方。教訓 5.29）。表は、調べる面が引く分だけを組む。
-    const effective = new Map(featuresAt(after, at).map((f) => [f.id, f]));
+    const effective = new Map(existingFeaturesAt(after, at).map((f) => [f.id, f]));
     const checked = candidates.map((candidate) => {
       const live = effective.get(candidate.id);
       return { candidate, leaf: live !== undefined && isLeaf(live) ? live : candidate };
     });
-    const store = sliceVertexStore(sliceAt(after, at), checked.map(({ leaf }) => leaf));
+    const store = sliceVertexStore(existingRootSliceAt(after, at), checked.map(({ leaf }) => leaf));
     for (const { candidate, leaf } of checked) {
       const result = validateCandidate(leaf.shape, store);
       if (result.valid) continue;
-      const priorLeaf = featureByIdAt(before, at, candidate.id);
+      const priorLeaf = existingFeatureByIdAt(before, at, candidate.id);
       const priorStore = priorLeaf !== undefined && isLeaf(priorLeaf) ? verticesAt(before, at) : undefined;
       const prior = violationKeysBefore(priorLeaf, priorStore);
       // 分割の隣だけ。元の穴・外周の形を保つ辺の細分なら、同じ違反の分類が変わっただけ。
@@ -353,7 +355,7 @@ function vertexRevisitIntroduced(leaf: LeafFeature, before: DomainProject, at: T
   collectRevisitedVertexIds(leaf, revisited);
   if (revisited.size === 0) return false;
   const already = new Set<VertexId>();
-  for (const feature of featuresAt(before, at)) if (isLeaf(feature)) collectRevisitedVertexIds(feature, already);
+  for (const feature of existingFeaturesAt(before, at)) if (isLeaf(feature)) collectRevisitedVertexIds(feature, already);
   for (const id of revisited) if (!already.has(id)) return true;
   return false;
 }

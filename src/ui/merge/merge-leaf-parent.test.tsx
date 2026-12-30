@@ -785,9 +785,11 @@ describe('予告と直轄領の名前: 合体のダイアログは、所属変�
     const renamed = expectSound(before, commitMerge(before, 3000, ['A', 'B'], parentExisting(fid('P')), '新王領'));
     expect(allDirectDomainIds(renamed)).toEqual(['D']);
     expect(at(renamed, 3000, 'D')?.attributes.name).toBe('新王領');
-    expect(at(renamed, 2000, 'D')?.attributes.name).toBe('王領');
+    const nameAt = (project: DomainProject, year: number) =>
+      recordedSliceAt(project.histories, Y(year), calendar).features.find(f => f.id === fid('D'))?.attributes.name;
+    expect(nameAt(renamed, 2000)).toBe('王領');
     const oracle = reparentAt(withUnion(before.histories, ab, 0), 3000, ['AB'], 'P', '新王領');
-    for (const y of [2000, 3000, 4000]) expect(at(renamed, y, 'D')?.attributes.name).toBe(at(oracle, y, 'D')?.attributes.name);
+    for (const y of [2000, 3000, 4000]) expect(nameAt(renamed, y)).toBe(nameAt(oracle, y));
   });
 
   it('画面の道（合体の道具の確定 confirmWith）でも、欄に入れた名前が確定まで届く', () => {

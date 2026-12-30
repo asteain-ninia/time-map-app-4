@@ -27,7 +27,7 @@ import {
 } from './index';
 import { planEnding } from '../../domain/affiliation/interval-edit';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
-import { featureByIdAt } from '../live-lookup';
+import { featureByIdAt, recordedFeaturesAt } from '../live-lookup';
 import type { HostAnchorIntervalDispatch } from './usePropertyEditing';
 import { formatTimePoint, monthDayLabel } from '../timeline/time-display';
 import { removedAnchorNotice } from './removed-anchor-changes';
@@ -242,7 +242,8 @@ export function useEndHere({
         return { name, view: null };
       }
       const nameThen = (id: FeatureId, when: TimePoint): string => {
-        const feature = featureByIdAt(s.domain, when, id);
+        // 直轄領だけの国では、国を終了して初めて直轄領が別の面として現れる。
+        const feature = featureByIdAt(s.domain, when, id) ?? recordedFeaturesAt(s.domain, when).find(f => f.id === id);
         return feature !== undefined ? featureDisplayName(feature) : idToString(id);
       };
       const promotedNames = promoted.map((id) => nameThen(id, at));

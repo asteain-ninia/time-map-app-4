@@ -13,6 +13,8 @@
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, effectiveEnd, withUniqueAnchorId, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { splitSeriesAtTimes } from '../affiliation/series-intervals';
+import { soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import { featuresWithDestination } from '../affiliation/candidates';
 import { parentExisting, parentNone } from '../affiliation/decision';
 import { editDissolvedAt } from '../affiliation/dissolved-direct-domain';
@@ -239,12 +241,22 @@ export function applyAnchorEdit(
   if (before === undefined || table === undefined) return root;
   const choices = effectiveAnchorEditChoices(table, snapshot.choices);
   if (Object.keys(choices).length === 0) return root;
-  const index = before.entries.indexOf(table.target.entry);
+  const index = before.entries.findIndex(e => e.anchor.id === snapshot.anchorId);
   const at = table.target.entry.start;
   const until = effectiveEnd(before.entries, index, calendar);
 
-  let next = editDissolvedAt(root, featureId, at, calendar, (r) =>
-    writeOwnItems(r, featureId, at, table, choices, calendar));
+  const { shape, ...attributes } = choices;
+  const sole = shape === undefined ? undefined : soleDirectDomainAt(root.histories, featureId, at, calendar);
+  let next = root;
+  if (sole && shape !== undefined) {
+    // 直轄領の錨が国の錨をまたぐときだけ区切る。直轄領自身の次の錨も変更しない。
+    const id = sole.domain.id;
+    const times = sole.stopsAt === null ? [at] : [at, sole.stopsAt];
+    const split = splitSeriesAtTimes(seriesOf(root, id)!, id, times, calendar);
+    next = writeOwnItems(withSeries(root, id, split), id, at, table, { shape }, calendar);
+  }
+  next = editDissolvedAt(next, featureId, at, calendar, (r) =>
+    writeOwnItems(r, featureId, at, table, sole ? attributes : choices, calendar));
   const parentSource = chosenSource(table, choices, ANCHOR_EDIT_ITEM.Parent);
   if (parentSource !== undefined) {
     next = writeParent(next, featureId, at, until, parentSource.feature.parentId, snapshot.mintTime, calendar);

@@ -16,7 +16,7 @@ import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import type { TimePoint } from '../../domain/time/time-point';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
-import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
+import { existingFeaturesAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 /**
  * `at` の年に `targetIds` を `decision` の行き先へ移す確定処理を開始する。提案が拒否された場合は、その
@@ -30,7 +30,7 @@ export function startMove(
   decision: ParentDecision,
   carryAcrossAbsence?: CarryAcrossAbsence,
 ): ProcessResult<DomainRoot> {
-  const features = featuresWithDestination(featuresAt(root, at), recordedFeaturesAt(root, at), gainingParentId(decision));
+  const features = featuresWithDestination(existingFeaturesAt(root, at), recordedFeaturesAt(root, at), gainingParentId(decision));
   const built = buildAffiliationProposalForTargets(features, targetIds, decision, {
     idState: createIdGeneratorState(0, 0),
     now: () => 1,
