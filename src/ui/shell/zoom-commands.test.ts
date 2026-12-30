@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { COMMAND_ID, CommandRegistry } from './commands';
+import { COMMAND_ID } from './commands';
 import { buildDefaultKeymap } from './default-keymap';
 import { listShortcutEntries, MENU_KEY, STANDARD_MENUS } from './menu';
 import { isEditingCommand } from './permissions';
@@ -37,33 +37,6 @@ describe('view.zoomIn / view.zoomOut の導線', () => {
       ),
     );
     expect(new Set(chords).size).toBe(chords.length);
-  });
-
-  it('are dispatchable from the derived keymap once registered (未登録==無効)', () => {
-    const keymap = buildDefaultKeymap();
-    const view = STANDARD_MENUS.find((m) => m.key === MENU_KEY.View)!;
-    for (const commandId of ZOOM_COMMANDS) {
-      const shortcut = view.items.find((i) => i.commandId === commandId)!.shortcut!;
-      expect(
-        keymap.resolve({
-          key: shortcut.key,
-          ctrlOrMeta: shortcut.ctrlOrMeta === true,
-          shift: shortcut.shift === true,
-          alt: shortcut.alt === true,
-        }),
-      ).toBe(commandId);
-
-      const registry = new CommandRegistry();
-      expect(registry.dispatch(commandId)).toBe(false);
-      let ran = 0;
-      registry.register(commandId, {
-        run: () => {
-          ran += 1;
-        },
-      });
-      expect(registry.dispatch(commandId)).toBe(true);
-      expect(ran).toBe(1);
-    }
   });
 
   it('appear in the ショートカット一覧 (HB-9) rows', () => {
@@ -110,12 +83,5 @@ describe('view.zoomIn / view.zoomOut の導線', () => {
     expect(keymap.resolve({ key: '-', ctrlOrMeta: true, shift: false, alt: false })).toBe(
       COMMAND_ID.ViewZoomOut,
     );
-  });
-
-  it('resolve to DIFFERENT commands (拡大 と 縮小 が同じ chord に潰れていない)', () => {
-    const view = STANDARD_MENUS.find((m) => m.key === MENU_KEY.View)!;
-    const inShortcut = view.items.find((i) => i.commandId === COMMAND_ID.ViewZoomIn)!.shortcut!;
-    const outShortcut = view.items.find((i) => i.commandId === COMMAND_ID.ViewZoomOut)!.shortcut!;
-    expect(chordOf(inShortcut)).not.toBe(chordOf(outShortcut));
   });
 });

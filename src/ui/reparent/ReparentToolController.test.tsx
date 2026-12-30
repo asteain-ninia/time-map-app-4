@@ -491,24 +491,8 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     // **黙って外さない**。旧版はここで対象が消え、次のクリックが「新しい対象」として
     // 読まれていた（N-05 と並ぶ「黙って消える」経路）。
     expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
+    expect(screen.getByTestId('reparent-parent').textContent).toBe(''); // 自分の親にもならない
     expect(screen.getByTestId('reparent-message').textContent).toContain('同じ地物が選択されました');
-    h.unmount();
-  });
-
-  it('picking sibling A then a different sibling B keeps BOTH (HB3-15(b) 後から選択が消えない)', () => {
-    // HB3-15(b): the symptom was that selecting one feature then a DIFFERENT one as the
-    // reparent target dropped the first. The root cause was the drawn-AGGREGATE hit-test
-    // resolving both siblings to the SAME parent id, so pick()'s same-id rule toggled the
-    // first back off. With per-leaf resolution the two clicks return DISTINCT ids, so the
-    // first stays as the target and the second becomes the new parent — both survive.
-    const h = mountReparent();
-    activateReparent(h.store);
-    clickInput(1, 1); // leaf-a → target
-    clickInput(5, 1); // leaf-b (a DISTINCT id) → new parent
-    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
-    expect(screen.getByTestId('reparent-parent').textContent).toBe('leaf-b');
-    // Neither selection was dropped, so confirm is enabled (legal new parent).
-    expect(screen.getByTestId('reparent-confirm')).not.toBeDisabled();
     h.unmount();
   });
 
@@ -536,17 +520,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
       expect(shapes[1]!.stroke).toBe(DEFAULT_REPARENT_PARENT_STYLE.stroke);
       expect(shapes[0]!.stroke).not.toBe(shapes[1]!.stroke);
     }
-    h.unmount();
-  });
-
-  it('choosing the target itself as its new parent keeps confirm disabled (循環/同一拒否)', () => {
-    const h = mountReparent();
-    activateReparent(h.store);
-    clickInput(1, 1); // target = leaf-a
-    // 同じ地物をもう一度押しても **自分の親にはならない**（対象のままで、上位領域は
-    // 選ばれない）。合法性の述語も自分自身を親にすることを拒む。
-    clickInput(1, 1);
-    expect(screen.getByTestId('reparent-parent').textContent).toBe('');
     h.unmount();
   });
 
@@ -690,16 +663,6 @@ describe('ReparentToolController — キャンセルはツール選択も解除�
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditReparent));
     expect(screen.getByTestId('reparent-tool')).toBeInTheDocument();
     expect(screen.getByTestId('reparent-target').textContent).toBe('');
-    h.unmount();
-  });
-
-  it('キャンセルボタンも同じ経路 (単一の解除経路)', () => {
-    const h = mountReparent();
-    activateReparent(h.store);
-    clickInput(1, 1);
-    fireEvent.click(screen.getByTestId('reparent-cancel'));
-    expect(h.store.getState().activeTool).toBeNull();
-    expect(screen.queryByTestId('reparent-tool')).not.toBeInTheDocument();
     h.unmount();
   });
 

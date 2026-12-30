@@ -189,18 +189,25 @@ describe('palette change → immediate auto-recolor as ONE undo unit (ユーザ�
   it('a SINGLE undo reverts BOTH the palette and the recoloured fill; redo re-applies both', () => {
     clearLiveLookupCache();
     const { store, commitPalette, undo, redo } = makeFunnel(rootWithLeaf(true));
+    // 開いた直後の中身を、保存済みの中身として覚えさせる（未保存の印の行き来を見るため）。
+    store.getState().reflectLoadedProject(store.getState().domain, {
+      projectSettings: store.getState().projectSettings,
+    });
     commitPalette(OCEAN);
     expect(fillOf(store.getState().domain, 'A')).toBe('#112244');
+    expect(store.getState().projectDirty).toBe(true);
 
     undo();
     // ONE Ctrl+Z: fill AND palette revert together (single composite undo unit).
     expect(fillOf(store.getState().domain, 'A')).toBe('#000000');
     expect(store.getState().domain.uiSettings.project.customPalette).toEqual([]);
     expect(store.getState().projectSettings.customPalette).toEqual([]);
+    expect(store.getState().projectDirty).toBe(false); // 保存済みの中身へ戻った
 
     redo();
     expect(fillOf(store.getState().domain, 'A')).toBe('#112244');
     expect(store.getState().projectSettings.customPalette).toEqual(['#112244', '#334466']);
+    expect(store.getState().projectDirty).toBe(true);
   });
 });
 

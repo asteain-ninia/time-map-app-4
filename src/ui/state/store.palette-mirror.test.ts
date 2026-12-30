@@ -71,36 +71,6 @@ describe('applyCommandResult — mirrors a committed palette into projectSetting
   });
 });
 
-describe('applyUndoRedoResult — symmetric palette mirror + correct dirty (教訓 5.23)', () => {
-  it('undo of a palette change reflects the restored palette AND reads clean at the saved baseline', () => {
-    const store = makeStore({ tag: 'd0', palette: P0 });
-    // Establish a saved baseline: domain d0 + the CURRENT (P0) settings are the saved ref.
-    store.getState().reflectLoadedProject(
-      { tag: 'd0', palette: P0 },
-      { projectSettings: store.getState().projectSettings },
-    );
-    expect(store.getState().projectDirty).toBe(false);
-    const savedDomain = store.getState().domain;
-
-    // Commit a palette change P0→P1 (applyCommandResult mirror + forced dirty).
-    store.getState().applyCommandResult({ tag: 'd1', palette: P1 }, EMPTY_COMMAND_RESULT, undefined);
-    expect(store.getState().projectSettings.customPalette).toEqual(['#112244', '#334466']);
-    expect(store.getState().projectDirty).toBe(true);
-
-    // Undo back to the saved domain/palette: the mirror restores P0 AND, because clean is
-    // computed against the POST-mirror palette, projectDirty clears (not falsely dirty).
-    store.getState().applyUndoRedoResult(savedDomain, EMPTY_COMMAND_RESULT, undefined);
-    const s = store.getState();
-    expect(s.projectSettings.customPalette).toEqual([]);
-    expect(s.projectDirty).toBe(false); // back to saved state ⇒ clean
-
-    // Redo forward to P1: dirty again, palette mirrored forward (symmetry).
-    store.getState().applyUndoRedoResult({ tag: 'd1', palette: P1 }, EMPTY_COMMAND_RESULT, undefined);
-    expect(store.getState().projectSettings.customPalette).toEqual(['#112244', '#334466']);
-    expect(store.getState().projectDirty).toBe(true);
-  });
-});
-
 describe('readDomainProjectSettings omitted — mirror is skipped (honest absence)', () => {
   it('never touches projectSettings when no reader is injected', () => {
     const store = createSessionStore<TestDomain>({
