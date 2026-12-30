@@ -119,7 +119,7 @@ export function settledEndLines(
     if (endsAt === null || !survives.until(featureId, endsAt)) return [];
     const name = nameOf(featureId);
     return [
-      ...(goesOn && survives.at(featureId, start) ? [REPARENT_STRINGS.previewExistsOn(name, formatTimePoint(start))] : []),
+      ...(goesOn && survives.through(featureId, start, endsAt) ? [REPARENT_STRINGS.previewExistsOn(name, formatTimePoint(start))] : []),
       REPARENT_STRINGS.previewExistsUntil(name, formatTimePoint(endsAt)),
     ];
   });

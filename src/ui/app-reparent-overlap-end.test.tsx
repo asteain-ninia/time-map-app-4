@@ -103,9 +103,9 @@ describe('B1069: 重なりの解決に進む所属変更の確認に、終わる
     }
   });
 
-  it('途中の年だけ全部覆われるなら、続けて存在するとは言わず、終わる年は表示する', async () => {
-    for (const [keep, periods] of [['x', [[1000, 2000]]], ['o', [[1000, 1500], [1700, 2000]]]] as const) {
-      const { app, lines } = await preview([...BASE, leaf('外', undefined, [[1500, OVER_ALL, 1700]])], ['k']);
+  it.each([1500, 1600])('途中の年だけ全部覆われるなら、続けて存在するとは言わず、終わる年は表示する: %i 年から', async (from) => {
+    for (const [keep, periods] of [['x', [[1000, 2000]]], ['o', [[1000, from], [1700, 2000]]]] as const) {
+      const { app, lines } = await preview([...BASE, leaf('外', undefined, [[from, OVER_ALL, 1700]])], ['k']);
       expect(endLines(lines)).toEqual([ENDS]);
       expect((await resolveKeeping(app, keep))('k')).toEqual(periods);
       cleanup();
