@@ -1,55 +1,29 @@
-// U08 forest model + cycle-safe traversal (domain layer, pure).
-//
-// The parent/child relation over面情報 is read as a FOREST: every feature has at
-// most one parent (`parentId`); multiple roots are allowed (FR-34). This module
-// is the SINGLE source of truth for:
-//   - parent -> children (direct sub-regions) and child -> parent lookups,
-//   - leaf vs aggregate classification by RESULT STATE (下位領域を持つか, 教訓5.6),
-//   - the cycle-safe traversal helper that EVERY recursive walk routes through
-//     (visited set, 教訓5.28) so cyclic / broken data returns a finite result.
-//
-// Nothing here mutates its inputs; everything is derived from the plain feature
-// set passed in. We never add a new domain type (spec §依存: U03 の型を入力に取る).
+// 上位領域と下位領域の関係の索引。輪になった記録でも、たどる処理は必ず終わる。
 
 import type { Feature } from '../feature';
 import type { FeatureId } from '../ids';
 
 import { effectiveParentId } from './effective-parent';
 
-/**
- * An indexed, read-only view of a feature set as a forest. Built once from a
- * feature list; all U08 queries take this so the parent/child maps are computed
- * a single time (O(n)) and reused (避: O(n²) 退化, 受け入れ基準6).
- */
+/** ある年の地物の集まりを、上位・下位の両方から引けるようにしたもの。 */
 export interface Forest {
-  /** featureId -> feature. */
   readonly byId: ReadonlyMap<FeatureId, Feature>;
-  /** parentId -> direct child ids, in input order. */
   readonly childrenOf: ReadonlyMap<FeatureId, readonly FeatureId[]>;
-  /** The features that have no (resolvable) parent — the forest roots. */
+  /** 最上位の地物。 */
   readonly rootIds: readonly FeatureId[];
-  /** Input order of every feature id (stable iteration). */
   readonly orderedIds: readonly FeatureId[];
 }
 
 /**
- * Build the forest view from a feature set.
- *
- * Parent links are read through {@link effectiveParentId}: a `parentId` that does
- * not resolve to a feature of this slice is "no parent" (その年に存在しない上位領域は
- * 最上位と読む。B191。どの年にも居ない壊れた参照を言うのは検査の仕事). Children are
- * derived solely from parent links (単一真実源。集約地物は下位領域の一覧を持たない).
+ * 地物の集まりから索引を作る。その年に存在しない上位領域を指すものは、最上位とする
+ * （{@link effectiveParentId}）。
  */
 export function buildForest(features: readonly Feature[]): Forest {
   const byId = new Map<FeatureId, Feature>();
   const orderedIds: FeatureId[] = [];
   for (const f of features) {
-    // Duplicate ids are LAST-WRITE-WINS for the byId lookup; `orderedIds` keeps
-    // each id ONCE (first occurrence position) so downstream passes — children
-    // bucketing, depth, validation — process every feature a single time. Without
-    // this dedup, a duplicate id would be appended to its parent's children bucket
-    // more than once and unioned / validated twice, corrupting results silently.
-    // The duplicate itself is a domain violation surfaced by checkDuplicateIds.
+    // 同じ id が 2 つあれば後のものを使い、並びには 1 回だけ入れる。2 回入れると、下位領域として
+    // 2 回数えてしまう。重複そのものは `checkDuplicateIds` が見つける。
     if (!byId.has(f.id)) orderedIds.push(f.id);
     byId.set(f.id, f);
   }
@@ -68,7 +42,6 @@ export function buildForest(features: readonly Feature[]): Forest {
         bucket.push(id);
       }
     } else {
-      // No parent, or a parent absent from this slice: a root (読む側で最上位と読む。B191).
       rootIds.push(id);
     }
   }
@@ -76,40 +49,22 @@ export function buildForest(features: readonly Feature[]): Forest {
   return { byId, childrenOf, rootIds, orderedIds };
 }
 
-/** Direct sub-regions (children) of a feature, in input order. Empty if none. */
+/** 直接の下位領域。 */
 export function directChildIds(forest: Forest, id: FeatureId): readonly FeatureId[] {
   return forest.childrenOf.get(id) ?? [];
 }
 
-/**
- * RESULT-STATE classification (教訓5.6): a feature is an AGGREGATE iff it has at
- * least one direct child in the parent relation, otherwise a LEAF — independent
- * of its declared `kind`. The discriminant `kind` is the structural type; this
- * predicate is the hierarchy-derived role used for the形状=和 check.
- */
+/** 下位領域を持つか。`kind` には依らない。 */
 export function hasChildren(forest: Forest, id: FeatureId): boolean {
   return directChildIds(forest, id).length > 0;
 }
 
-// --- cycle-safe parent-chain walk (教訓5.28) --------------------------------
-
-/**
- * Outcome of walking the parent chain upward from a feature to its root.
- * Either a clean ascent (`cyclic: false`) reaching a root after `length` hops,
- * or a cycle detection (`cyclic: true`) listing the ids on the cycle.
- *
- * The walk ALWAYS terminates: a `visited` set blocks re-entry, so even
- * self-parenting (A→A) or a multi-node cycle (A→B→A) yields a finite result.
- */
+/** 最上位までたどった結果。所属が輪になっていれば `cyclic` が真で、輪の中の id を持つ。 */
 export type ParentWalk =
   | { readonly cyclic: false; readonly chain: readonly FeatureId[]; readonly rootId: FeatureId }
   | { readonly cyclic: true; readonly cycle: readonly FeatureId[] };
 
-/**
- * Walk from `startId` up through `parentId` links until a root (no resolvable
- * parent) is reached, or a cycle is found. `chain` is the ordered list of ids
- * visited starting at `startId` and ending at the root (inclusive).
- */
+/** `startId` から最上位までたどる。`chain` は `startId` から始まる順で、最上位も含む。 */
 export function walkToRoot(forest: Forest, startId: FeatureId): ParentWalk {
   const visited = new Set<FeatureId>();
   const chain: FeatureId[] = [];
@@ -117,7 +72,6 @@ export function walkToRoot(forest: Forest, startId: FeatureId): ParentWalk {
 
   while (current !== undefined) {
     if (visited.has(current)) {
-      // Re-entry: the chain from the first occurrence of `current` is the cycle.
       const from = chain.indexOf(current);
       const cycle = from >= 0 ? chain.slice(from) : [current];
       return { cyclic: true, cycle };
@@ -128,27 +82,20 @@ export function walkToRoot(forest: Forest, startId: FeatureId): ParentWalk {
     const f: Feature | undefined = forest.byId.get(current);
     const parentId: FeatureId | undefined = f === undefined ? undefined : effectiveParentId(f, forest.byId);
     if (parentId === undefined) {
-      // Root reached (no parent, or a parent absent from this slice).
       return { cyclic: false, chain, rootId: current };
     }
     current = parentId;
   }
 
-  // Unreachable in practice (startId is always defined); satisfy the type.
+  // ここには来ない。型を満たすために書く。
   return { cyclic: false, chain: [startId], rootId: startId };
 }
 
-/**
- * Enumerate ALL descendants of `id` (its sub-tree, excluding `id` itself) in a
- * cycle-safe, depth-first manner. A `visited` set blocks re-entry so broken
- * data (a child that is also an ancestor) cannot loop forever (教訓5.28). Order
- * is deterministic (input order at each level).
- */
+/** すべての下位領域（自分は含まない）。並びは、いつも同じになる。 */
 export function descendantIds(forest: Forest, id: FeatureId): FeatureId[] {
   const out: FeatureId[] = [];
   const visited = new Set<FeatureId>([id]);
   const stack: FeatureId[] = [...directChildIds(forest, id)];
-  // Process children left-to-right; push in reverse so pop yields input order.
   stack.reverse();
 
   while (stack.length > 0) {

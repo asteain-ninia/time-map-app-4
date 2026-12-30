@@ -1,28 +1,14 @@
-// ドメイン層（time）: 暦設定。
-//
-// すべての時刻計算（normalize / denormalize / compare / duration / isWithin / validate）は
-// 引数として Calendar を受け取る。暦の定数（1 年の日数、各月の日数、うるう年の規則）は計算関数の
-// 中に固定値として書かない。この構造は将来の独自暦（要件 7.1）のための拡張点である。
-// 初期実装ではグレゴリオ暦のみを提供する。
-//
-// 教訓 5.19: 暦の選択は文字列による分岐ではなく、型付きのファクトリや定数を通して行う。
+// 暦。時刻の計算はすべて暦を引数で受け取る。いまはグレゴリオ暦だけがある。
 
-/**
- * 暦法を識別する型。将来の独自暦を追加するときは、型を自由に広げるのではなく拡張する。
- * 分岐には文字列リテラルを直接使わず、ファクトリを通す。
- */
 export type CalendarId = 'gregorian';
 
 /**
- * 暦設定。各月の日数表とうるう年の規則を保持する。正規化表現の基本単位はちょうど 1 日である。
- *
- * 0 年の規約: このモジュールでは、0 年が存在し負の年をそれより古い年とする天文学的な連続年数を
- * 使う。画面上の紀元前・紀元後の表記（負の年の表示変換）は別の部分の責務である。
- * このモジュール内のすべての関数はこの単一の規約に従う。
+ * 暦の決まり。各月の日数と、うるう年。0 年があるとみなし、それより古い年は負の数で表す（天文学の
+ * 数え方）。紀元前の書き方に直すのは表示の側で行う。
  */
 export interface Calendar {
   readonly id: CalendarId;
-  /** 平年（うるう年でない年）の各月の日数を順に並べた配列。配列の長さが 1 年の月数を定義する。 */
+  /** 平年の各月の日数。長さが 1 年の月の数になる。 */
   readonly commonMonthDays: readonly number[];
   /** {@link year} がこの暦でうるう年なら true を返す。 */
   readonly isLeapYear: (year: number) => boolean;
@@ -31,9 +17,7 @@ export interface Calendar {
 }
 
 function gregorianIsLeapYear(year: number): boolean {
-  // 標準的なグレゴリオ暦の規則に従う。4 で割り切れる年をうるう年とするが、100 で割り切れる年は
-  // 除外し、400 で割り切れる年は再び含める。符号にかかわらず倍数の剰余は 0 になるため、
-  // 負の年（天文学的な年数）でもそのまま成立する。
+  // 負の年でも、余りが 0 になるかだけを見るので、同じ式でよい。
   return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 }
 
@@ -48,10 +32,7 @@ const CALENDARS: Readonly<Record<CalendarId, Calendar>> = {
   gregorian: GREGORIAN,
 };
 
-/**
- * 指定された ID に対応する暦設定を返す。呼び出し側では文字列リテラルで暦の定数を参照せず、
- * このファクトリを使う。
- */
+/** 暦を返す。 */
 export function getCalendar(id: CalendarId): Calendar {
   return CALENDARS[id];
 }
@@ -61,13 +42,8 @@ export function monthsPerYear(calendar: Calendar): number {
   return calendar.commonMonthDays.length;
 }
 
-/**
- * 指定された年の 1 始まりの月における日数を、うるう年を考慮して返す。
- * 呼び出し側は範囲内の月（1..monthsPerYear）を渡す必要がある。
- * 範囲の検査は正規化と逆変換の前に {@link validate} が行う。
- */
+/** その年のその月の日数。`month` は 1 から始まり、範囲は `validate` が先に確かめる。 */
 export function daysInMonth(calendar: Calendar, year: number, month: number): number {
-  // month は 1 始まりであり、この検査で noUncheckedIndexedAccess を満たす。
   const base = calendar.commonMonthDays[month - 1];
   if (base === undefined) {
     throw new RangeError(`month ${month} is out of range for calendar ${calendar.id}`);

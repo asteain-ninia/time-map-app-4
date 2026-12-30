@@ -1,27 +1,7 @@
-// U14 — persisted-manifest schema (Zod) and TS types derived from it.
+// 保存するファイルの形。型は、この Zod の定義から作る。ここでは形だけを調べ、中身の誤りは
+// `consistency.ts` が調べる。
 //
-// SINGLE declarative source (技術方針 2.10 / FR-103 / FR-116): the manifest's
-// structural shape is written ONCE as a Zod schema; the persisted TS types are
-// derived from it via `z.infer`, so validation logic and type are never written
-// twice. The schema is the structural-validity boundary (構造的妥当性); the
-// SEPARATE consistency layer (./consistency) is the domain-semantics boundary
-// (ドメイン整合性) — the two are deliberately distinct stages (spec §整合性).
-//
-// DISCRIMINATED UNION ON `version` (FR-104): the top-level manifest is a
-// discriminated union keyed by the literal `version` string. Today exactly one
-// version (`SCHEMA_VERSION`) is supported, but the branch structure exists from
-// the start so a future migration unit can add a branch without restructuring
-// (spec §マイグレーションのスコープ外 — we DO build the discriminant, we do NOT
-// write migration code).
-//
-// STRICTNESS (FR-116 / NFR 5.5): every object is `.strict()` so unknown keys are
-// REJECTED. This makes the schema double as the sanitizer for external input —
-// nothing the model did not declare can ride along into the domain. Optional
-// fields use `.optional()` (key-absent allowed) to stay consistent with the
-// domain's `exactOptionalPropertyTypes` "absent vs undefined" discipline; the
-// serializer omits absent optionals rather than writing `undefined`.
-//
-// This module is PURE and framework-free (domain layer). It imports Zod only.
+// どの項目も、知らない欄があれば断る（`.strict()`）。省略できる欄は、値が無ければ欄ごと書かない。
 
 import { z } from 'zod';
 
@@ -47,56 +27,33 @@ import {
 } from './settings-constraints';
 
 /**
- * The one schema version this build understands (FR-104). A manifest whose
- * `version` is not exactly this value is treated as INCOMPATIBLE by the parse
- * entry point (warned / rejected, never migrated — spec §やらないこと).
+ * 対応している版。違う版のファイルは開かず、移行もしない。
  *
- * 値の `tmap` は開発時のコードネームで、利用者には見えない**内部の識別子**である。
- * 所有者の実データと、それを作る生成器（`derle-map-visualizer/gimoza.js`）も同じ
- * 文字列を書くので、変えるなら両方を一緒に変える。変えるかどうかは決まっていない
- * （現状.md の B3）。
+ * `tmap` は開発時の名前で、利用者には見えない。所有者の実データと、それを作る
+ * `derle-map-visualizer/gimoza.js` も同じ文字列を書くので、変えるなら両方を変える。
+ * 変えるかどうかは決まっていない（docs/現状.md）。
  */
 export const SCHEMA_VERSION = 'tmap/1' as const;
 
-// --- primitive leaf schemas -------------------------------------------------
-
-/** A branded-id string at the persisted layer (plain non-empty string). */
+/** 空でない id。 */
 const idSchema = z.string().min(1);
 
-/** A finite number (rejects NaN / ±Infinity, which JSON cannot even carry). */
+/** 有限の数。 */
 const finiteNumber = z.number().finite();
 
 /**
- * A coordinate scalar (degrees): finite AND bounded in magnitude.
- *
- * `.finite()` alone is NOT enough (单一真实源 with the domain construction seam):
- * a finite-but-astronomical scalar (e.g. lon = 1e302 in a crafted/corrupted
- * manifest) is not a representable map point and overflows the U06 quantization
- * grid to ±Infinity, which would later throw deep inside the boolean-op pipeline
- * (breaking the R2 "never throw" contract). The SAME bound the domain
- * `createCoordinate` enforces is restated here so a pathological coordinate is
- * rejected at the structural-validity boundary (a clean schema error on load)
- * rather than crashing deserialize or a later geometry op.
+ * 座標（度）。大きさにも上限を付ける。大きすぎる値は、座標の目盛りに直すときに無限大になり、
+ * 後の計算が例外を投げる。`createCoordinate` と同じ上限を使う。
  */
 const coordinateScalar = finiteNumber
   .min(-MAX_COORDINATE_MAGNITUDE)
   .max(MAX_COORDINATE_MAGNITUDE);
 
 /**
- * A year is a plain integer (negative = BCE; matches domain `Year`), bounded in
- * magnitude to ±MAX_YEAR. The bound is the SAME one the domain `validate`
- * enforces (単一真実源, imported from the time module) and is the structural
- * defence against an unbounded persisted year: without it a crafted manifest
- * could carry a huge year (e.g. 1e20) that, once normalized to a day-count,
- * overflows Number.MAX_SAFE_INTEGER — collapsing distinct days to one value
- * (breaking compare/duration exactness) and turning the year-by-year
- * denormalize walk into an effectively-infinite hang. Every persisted year leaf
- * (anchor start/end via timePointSchema, attribute startYear/endYear, timeline
- * bounds) flows through this one schema, so the bound is enforced once.
+ * 年。負の数は紀元前。{@link MAX_YEAR} を超える年は、日数が正確に表せず、1 年ずつ数える処理も
+ * 終わらなくなる。
  */
 const yearSchema = z.number().int().min(-MAX_YEAR).max(MAX_YEAR);
-
-// --- coordinate / vertex (FR-103 全頂点・共有頂点) ---------------------------
 
 export const coordinateSchema = z
   .object({
@@ -112,8 +69,6 @@ export const vertexSchema = z
   })
   .strict();
 
-// --- attributes / color (FR-97) ---------------------------------------------
-
 export const basicAttributesSchema = z
   .object({
     name: z.string(),
@@ -122,32 +77,25 @@ export const basicAttributesSchema = z
   })
   .strict();
 
-/** A透過度（アルファ）leaf: a finite number in [0,1] (U33 spec 行23-26 / AC1). */
+/** 透明度（0〜1）。 */
 const opacitySchema = z.number().min(0).max(1);
 
 export const colorInfoSchema = z
   .object({
     autoColorEnabled: z.boolean(),
     fillColor: z.string(),
-    // 通常表示色の透過度（アルファ）— part of the persisted style attribute (U33
-    // spec 行23-26 / AC1).
+    // 通常時の塗りの透明度。
     fillOpacity: opacitySchema,
     selectedColor: z.string(),
-    // 選択表示色の透過度（アルファ）— part of the persisted style attribute (U33
-    // spec 行23-26 / AC1).
+    // 選択時の塗りの透明度。
     selectedOpacity: opacitySchema,
     borderColor: z.string(),
   })
   .strict();
 
-// --- rings (FR-20〜25: 領土リング / 穴リング, discriminated union) -----------
-//
-// `kind` is the discriminant. A hole ring REQUIRES a parentRingId (a hole is
-// never outermost — mirrors the domain type); a territory ring's parent is
-// optional (top-level vs enclave). The territory→hole alternation that the type
-// cannot fully express is a CONSISTENCY check, not a schema concern.
+// 輪。穴には、必ず親の輪がある。領土と穴が交互になっているかは `consistency.ts` が調べる。
 
-/** 世界を一周する輪郭の、内側が広がる極の側（技術方針 §6.27）。欄が無ければ普通の輪郭。 */
+/** 世界を一周する輪郭の、内側が広がる極の側（技術方針 §6.27）。無ければ普通の輪郭。 */
 const circlingSideSchema = z.enum([POLE_SIDE.North, POLE_SIDE.South]).optional();
 
 export const territoryRingSchema = z
@@ -175,11 +123,7 @@ export const ringSchema = z.discriminatedUnion('kind', [
   holeRingSchema,
 ]);
 
-/**
- * Report every element whose id an EARLIER element of `items` already used, as
- * `${label}: ${id}` at `pathOf(index)` (the later duplicate; 教訓 5.26 拒否理由は path 付き).
- * The ring / vertex / anchor uniqueness refinements below share this one walk.
- */
+/** 同じ id が 2 つあれば、後のほうを誤りにする。 */
 function addDuplicateIdIssues<T>(
   items: readonly T[],
   idOf: (item: T) => string,
@@ -203,17 +147,8 @@ export const shapeSchema = z
     rings: z.array(ringSchema),
   })
   .strict()
-  // RING-ID UNIQUENESS (bug-hunt fix): a shape's rings are addressed by RingId —
-  // resolveLeafShape buckets hole rings under their territory parent's id and a
-  // ring's parentRingId references another ring's id. A duplicate RingId makes
-  // that addressing ambiguous: two rings sharing an id mean a parentRingId no
-  // longer names exactly one parent, and the indexById maps the structured ring
-  // checks build collapse last-write-wins (the first ring's vertices/role are
-  // silently dropped). Like the duplicate-vertex collapse, this destroys evidence
-  // BEFORE any consistency check can see it, so a corrupt / hand-edited
-  // shape would load as a valid-looking but wrong feature. Reject any duplicate
-  // id at this structural boundary, reporting the path of the offending later
-  // ring (教訓 5.26 拒否理由は path 付き).
+  // 輪の id の重複を断る。穴の親を輪の id で指すので、重複すると、どの輪を指すかが決まらない。
+  // 後の処理では先の輪が黙って消えるので、ここで止める。
   .superRefine((shape, ctx) => {
     addDuplicateIdIssues(
       shape.rings,
@@ -222,8 +157,8 @@ export const shapeSchema = z
       'duplicate ring id in shape',
       ctx,
     );
-    // 点の無い一周の輪郭は、世界の全部を囲む外周だけ。普通の輪郭の点の不足は、読み込みを止めずに知らせる
-    // （`detectTerritoryRingNotices`）。
+    // 点の無い一周の輪郭は、世界の全部を囲む外周だけに許す。普通の輪郭の点の不足は、
+    // 読み込みを止めずに知らせる（`detectTerritoryRingNotices`）。
     shape.rings.forEach((ring, i) => {
       if (ring.circlingSide === undefined || ring.vertexIds.length > 0) return;
       if (ring.kind === 'territory' && ring.parentRingId === undefined && ring.circlingSide === POLE_SIDE.North) return;
@@ -235,21 +170,9 @@ export const shapeSchema = z
     });
   });
 
-// --- features (FR-18/19/20/35: 点 / 線 / 末端 / 集約, discriminated union) ---
-//
-// 不正状態を表現不能に (技術方針 2.10): an aggregate has NO `shape` key (its area
-// is the runtime union of children — FR-35); a leaf HAS a `shape`. `.strict()`
-// means a `shape` accidentally placed on an aggregate is REJECTED, and a
-// `childIds` on a leaf is REJECTED. parentId は面情報だけの欄で、点・線に
-// あれば REJECTED。kindLabel/parentId/detailDocument/referenceName are optional (key-absent).
+// 地物。集約地物は形を持たず、末端地物は形を持つ。`parentId` は、面情報だけの欄である。
 
-// The maximum accepted length of a作業メモ (FR-98; 欄名は詳細文書のまま) is DEFINED on the domain side
-// (feature.ts, next to the field and its birth-time RangeError guard) and merely
-// RESTATED here at the READ boundary — the same single-source pattern as
-// MAX_COORDINATE_MAGNITUDE / MAX_YEAR above (persistence imports domain, never
-// the reverse). Re-exported so persistence consumers (and the FR-98 editor via
-// this barrel) share the ONE bound: WRITE(ドメイン誕生時 reject)⊆READ(schema
-// max) can never drift apart.
+// 作業メモの長さの上限。地物を作るときの検査と同じ値を使う。
 export { MAX_DETAIL_DOCUMENT_LENGTH } from '../feature';
 
 const featureCommon = {
@@ -257,33 +180,25 @@ const featureCommon = {
   attributes: basicAttributesSchema,
   color: colorInfoSchema,
   kindLabel: z.string().optional(),
-  // 作業メモ (FR-98。プレーンテキスト。欄名は詳細文書だった頃のまま) — optional
-  // (key-absent). The serializer never writes the key for an absent memo, and the
-  // deserialize boundary collapses a hand-crafted '' to absent (canonical empty form).
+  // 作業メモ。欄の名前は、詳細文書と呼んでいた頃のまま。
   detailDocument: z.string().max(MAX_DETAIL_DOCUMENT_LENGTH).optional(),
-  // 参照名 (FR-98): 本アプリの外にある資料を指す名前 1 件。optional (key-absent)。
-  // 種別ラベルと同じく上限は持たない。
+  // 参照名。アプリの外にある資料を指す名前。
   referenceName: z.string().optional(),
 };
 
-/**
- * 面情報（末端地物・集約地物）だけが持つ欄。点情報と線情報は上位領域を持たない（FR-34）ので、これらの欄のある点情報・
- * 線情報は、知らない欄と同じく `.strict()` が断る。
- */
+/** 面情報だけの欄。点情報と線情報にあれば断る。 */
 const areaCommon = {
   ...featureCommon,
   parentId: idSchema.optional(),
-  // 分け残し（直轄領）の印（FR-37 / 所有者の裁定 2026-09-07「名前で判定しない」）。
-  // 値は true だけ（印なしは鍵ごと書かない。印が無い＝分け残しとして扱わない）。
+  // 直轄領の印。値は true だけで、印が無ければ欄ごと書かない。
   directDomain: z.literal(true).optional(),
-  // 利用者が直轄領に自分で名前を付けた印（B303 / 所有者の答え 2026-12-11）。値は true だけ。直轄領の印の無い記録に
-  // 書かれていても buildCommon が落とす。印の無い直轄領の名前は、上位領域の名前に揃える。
+  // 利用者が直轄領に名前を付けた印。値は true だけ。印の無い直轄領の名前は、上位領域の名前に
+  // 合わせる。
   directDomainNamedByUser: z.literal(true).optional(),
-  // 利用者が直轄領の色を直した印（所有者の答え 2026-12-11「色も上位領域に付いて行く」）。名前の印と同じ規律。
+  // 利用者が直轄領の色を直した印。名前の印と同じ規律。
   directDomainColorByUser: z.literal(true).optional(),
-  // 利用者が所属変更で最上位にした印（B184 / 所有者の答え 2026-11-08）。値は true だけ
-  // （印なしは鍵ごと書かない）。上位領域を持つ記録に書かれていても buildCommon が落とす。
-  // 印の無い最上位の記録は「上位領域が終わったので外れた」として読む。
+  // 利用者が所属の変更で最上位にした印。値は true だけ。印の無い最上位の記録は、
+  // 上位領域が終わったので外れたと読む。
   topLevelByUser: z.literal(true).optional(),
 };
 
@@ -314,12 +229,12 @@ export const leafFeatureSchema = z
   .strict();
 
 /**
- * 集約地物。下位領域は、下位領域の側の `parentId` だけで決まる。**読むときに `childIds`（下位領域の一覧）があっても
- * 読み捨てる**（中身は見ない。書き出しはしない）。
- * 値も残さない。深く入れ子にした値が残ると、メインプロセスから画面の側へ渡すところで失敗する（B925）。保存形式の後方互換は考えない決まりだが、所有者の実データと、それを
- * 作る生成器（`derle-map-visualizer/gimoza.js`）がまだ書いているので、断ると実データが開けなくなる。生成器が書かなく
- * なり、実データを作り直したら、`childIds` の行を消して `.strict()` で断る形にしてよい（`uiSettingsSchema` の `app` と
- * 同じ扱い）。
+ * 集約地物。下位領域は、下位領域の側の `parentId` だけで決まる。
+ *
+ * 読むときに `childIds` があっても、中身を見ずに捨てる。所有者の実データと、それを作る
+ * `derle-map-visualizer/gimoza.js` がまだ書いているので、断ると実データが開けない。
+ * 生成側が書かなくなり、実データを作り直したら、`childIds` の行を消してよい。値を残さないのは、
+ * 深い入れ子の値があると、メインプロセスから画面へ渡すところで失敗するためである。
  */
 export const aggregateFeatureSchema = z
   .object({
@@ -336,18 +251,8 @@ export const featureSchema = z.discriminatedUnion('kind', [
   aggregateFeatureSchema,
 ]);
 
-// --- time point (FR-54〜59: 歴史の錨 の開始/終了時刻) ------------------------
-//
-// Mirrors the domain TimePoint discriminated union on `granularity` so the
-// "unspecified month/day" state is structural, never a stray undefined.
-
-// The integer/strict structural shape. The semantic RANGE of month/day (1..12,
-// 1..daysInMonth honouring leap years) is NOT expressible structurally without
-// duplicating the calendar table, so it is enforced as a refinement that routes
-// through the SAME domain `validate` the in-memory constructors use (単一真実源).
-// This closes the load-time hole where an out-of-range persisted date (e.g.
-// month 13, or month >= 14 which `daysInMonth` throws RangeError on) would either
-// silently alias to a different day after normalize, or crash the loader.
+// 月と日の範囲は、この後で暦と合わせて確かめる（`validate`）。範囲の外の日付を通すと、
+// 別の日になるか、例外になる。
 const timePointStructuralSchema = z.discriminatedUnion('granularity', [
   z.object({ granularity: z.literal('year'), year: yearSchema }).strict(),
   z
@@ -363,15 +268,10 @@ const timePointStructuralSchema = z.discriminatedUnion('granularity', [
     .strict(),
 ]);
 
-// Only the Gregorian calendar is persistable today (projectSettings.calendarId is
-// the `gregorian` literal); range-validate against it. A future multi-calendar
-// build would thread the manifest's calendar id in here.
+// 保存できる暦は、いまはグレゴリオ暦だけ。
 const GREGORIAN_CALENDAR = getCalendar('gregorian');
 
-/**
- * The domain {@link TimePoint} for a persisted time point. The range refinement below
- * and the loader (`serialize.ts` deserialize) build it through this one function.
- */
+/** ファイルの時刻を {@link TimePoint} に直す。 */
 export function toTimePoint(tp: z.infer<typeof timePointStructuralSchema>): TimePoint {
   switch (tp.granularity) {
     case 'year':
@@ -393,14 +293,8 @@ export const timePointSchema = timePointStructuralSchema.superRefine((tp, ctx) =
   }
 });
 
-// --- anchor + anchor series (FR-54〜59: 各地物の歴史の錨) --------------------
-//
-// An anchor's snapshot is the full state at that anchor: the features at that
-// time plus the vertex store they reference. The最上位フラグ・親子関係・種別ラベル
-// (FR-103) live inside each feature (parentId / kindLabel) and are persisted as
-// part of the feature objects; top-level is DERIVED (no parent), so no separate
-// flag is stored — the schema cannot represent a contradictory "top-level AND
-// has parent" state (FR-39).
+// 歴史の錨の中身。その年の地物と、それが使う頂点を全部持つ。最上位かどうかは、`parentId` の有無で
+// 決まるので書かない。
 
 export const anchorSnapshotSchema = z
   .object({
@@ -408,20 +302,9 @@ export const anchorSnapshotSchema = z
     vertices: z.array(vertexSchema),
   })
   .strict()
-  // VERTEX-ID UNIQUENESS (bug-hunt fix): a snapshot's vertex store is a MAP keyed
-  // by VertexId (createVertexStore does `byId.set(v.id, v)` in a loop), so two
-  // array entries sharing an id but carrying DIFFERENT coordinates collapse
-  // last-write-wins on load — the first vertex's coordinate is irreversibly
-  // dropped before any consistency check runs. The MissingVertexReference check
-  // cannot recover it: the surviving (last) vertex still satisfies every
-  // reference, so a corrupt / hand-edited manifest loads silently with a
-  // moved-or-dropped vertex and NO inconsistency reported. The store collapse is
-  // the destruction of evidence; the only place to catch it is BEFORE load, at
-  // this structural boundary. Reject any duplicate id, reporting the path of the
-  // offending later entry (教訓 5.26 拒否理由は path 付き).
+  // 頂点の id の重複を断る。読み込むと後の頂点だけが残り、座標が違っていたことが分からなくなる。
   .superRefine((snapshot, ctx) => {
-    // B987: 格子外の頂点を持つファイルは断る。座標一つずつに検査器を足さず、錨ごとの検査でまとめて見る。
-    // 目盛りの判定は保存と同じ丸めを使い、±180・±90・-0 の表記は変えない。
+    // 座標が目盛りの上に無い頂点を断る。保存のときと同じ丸めで調べる。
     snapshot.vertices.forEach(({ coordinate }, i) => {
       for (const axis of ['lon', 'lat'] as const) {
         if (quantizeScalar(coordinate[axis]) !== coordinate[axis]) {
@@ -449,10 +332,9 @@ export const anchorEntrySchema = z
   .object({
     anchor: anchorSchema,
     start: timePointSchema,
-    // null = open-ended (mirrors the domain `TimePoint | null`); the key is
-    // always present so the open-ended case is explicit, never an absent key.
+    // null は、終了なし。欄は必ず書く。
     end: timePointSchema.nullable(),
-    // この終わりで下位領域も一緒に終わる印（B730）。印なしは鍵ごと書かない。
+    // この終わりで下位領域も一緒に終わる印。印が無ければ欄ごと書かない。
     endsWithChildren: z.literal(true).optional(),
   })
   .strict()
@@ -461,27 +343,14 @@ export const anchorEntrySchema = z
     path: ['endsWithChildren'],
   });
 
-/**
- * A persisted feature-history is a NAMED series so the manifest can carry many
- * independent feature timelines. `featureId` ties the series to a stable feature
- * identity across anchors.
- */
+/** 地物 1 つの歴史。 */
 export const featureHistorySchema = z
   .object({
     featureId: idSchema,
     entries: z.array(anchorEntrySchema),
   })
   .strict()
-  // ANCHOR-ID UNIQUENESS within a series (bug-hunt fix, INV-6): the AnchorId is
-  // the routing key for every by-id edit (U09 changeStart / setEnd / deleteAnchor
-  // all locate the target via the FIRST entry matching the id). Two entries
-  // sharing an id make those edits silently act on the earlier occurrence
-  // regardless of which the user meant, and the later one is unreachable by id —
-  // a corrupt / hand-edited manifest would load that ambiguity silently.
-  // U09 normalizeSeries repairs it (keep-last) and validateSeries flags it, but a
-  // file never re-normalized on load (deserializeHistory restores entries
-  // verbatim) would slip through. Catch it at this structural boundary, reporting
-  // the path of the offending later entry (教訓 5.26 拒否理由は path 付き).
+  // 歴史の錨の id の重複を断る。編集は id で歴史の錨を選ぶので、重複すると、先のものだけが変わる。
   .superRefine((history, ctx) => {
     addDuplicateIdIssues(
       history.entries,
@@ -493,9 +362,9 @@ export const featureHistorySchema = z
   });
 
 /**
- * 吸着の書き置き（B213。`domain/snap-mark.ts`）: `at` の年に、頂点 `from` が頂点 `to` へ付け替わった。
- * `trackedBefore` の省略は吸着、`null` は同じ角の呼び名の変更、年は元の地物の側にだけ当てる条件。
- * `undoesSnap` は、`to` から吸着で離れた角だけが `to` へ戻る記録。
+ * 吸着の記録（`domain/snap-mark.ts`）。`at` の年に、頂点 `from` が頂点 `to` に付け替わった。
+ * `trackedBefore` は、省略なら吸着、`null` なら同じ角の id を変えただけ、年なら元の地物の
+ * 側にだけ当てる条件。`undoesSnap` は、`to` から離れた角だけが `to` へ戻る記録。
  */
 export const snapMarkSchema = z
   .object({
@@ -509,7 +378,7 @@ export const snapMarkSchema = z
   .refine((m) => m.from !== m.to, { message: 'snap mark points a vertex to itself' })
   .refine((m) => m.undoesSnap === undefined || m.trackedBefore === undefined, { message: 'snap mark both renames and undoes a snap' });
 
-/** できた地物がどの地物からできたか（`domain/feature-origin.ts`）。元の地物は、記録に残っていなくてよい。 */
+/** 地物が、どの地物からできたか（`domain/feature-origin.ts`）。元の地物は、もう無くてもよい。 */
 const featureOriginSchema = z
   .object({
     featureId: idSchema,
@@ -526,20 +395,12 @@ const selectionRenameSchema = z.object({
   to: idSchema,
 }).strict().refine((m) => m.from !== m.to, { message: 'selection rename points a vertex to itself' });
 
-// --- settings (FR-109: プロジェクト固有設定 + FR-110: アプリ全体設定) -------
-
 /**
- * Project-scoped settings (FR-109).
+ * プロジェクトの設定。赤道長と扁平率は、ここではなく `ui.project` に置く。
  *
- * 測地の値（赤道長・扁平率）はここに **入れない**。置き場は `ui.project` の `equatorLengthKm`・
- * `flattening` の 1 か所だけで、面積・長さ・測る道具はその値で測る（範囲の検査も
- * `uiProjectSettingsSchema` がする）。
- *
- * 書き出しは `geo` を書かない。**読むときに `geo` があっても読み捨てる**（中身は見ないので、壊れた
- * 値でも開ける）。保存形式の後方互換は考えない決まりだが、所有者の実データを作る生成器
- * （`derle-map-visualizer/gimoza.js`）がまだ `settings.project.geo` を書いているので、断ると実データが
- * 開けなくなる。生成器が書かなくなったら、`geo` の行と変換を消して `.strict()` で断る形にしてよい
- * （現状.md の B326。`uiSettingsSchema` の `app` と同じ扱い）。
+ * 読むときに `geo` があっても、中身を見ずに捨てる。実データを作る
+ * `derle-map-visualizer/gimoza.js` がまだ書いているので、断ると実データが開けない。
+ * 生成側が書かなくなったら、`geo` の行と変換を消してよい。
  */
 export const projectSettingsSchema = z
   .object({
@@ -555,7 +416,7 @@ export const projectSettingsSchema = z
     snapDistancePx,
   }));
 
-/** App-wide settings (FR-110). */
+/** アプリ全体の設定。 */
 export const appSettingsSchema = z
   .object({
     autoColorDefault: z.boolean(),
@@ -569,39 +430,13 @@ export const settingsSchema = z
   })
   .strict();
 
-// --- UI settings (FR-109 / FR-110: the FULL session-settings surface) --------
-//
-// The narrow `settings` block above carries only the calendar/grid/snap
-// subset the early domain modelled. The actual user-facing settings panel (U38)
-// owns a much richer PROJECT/APP settings surface (zoom limits, timeline bounds,
-// grid color/opacity, area-label threshold, palette, project name/description …)
-// that lives in the U16 store. Those were previously NOT persisted at all — a
-// save dropped them and a load never restored them (二重真実源: store vs.
-// domain.settings, never synced). This `ui` block is the persisted home for that
-// full surface so a save round-trips it and a load hydrates the store from it.
-//
-// STRUCTURAL CONTRACT (技術方針 2.13 layering): the domain layer must not import
-// the UI's `ProjectSettings` / `AppSettings` types. Instead this schema declares
-// the persisted SHAPE structurally; the UI types are assignable to/from it by
-// structural typing (the UI bridge passes the live store slice directly and
-// hydrates it back). Keep these fields in lock-step with `ui/state/settings.ts`.
-//
-// The `ui` block is REQUIRED: every project carries its settings (a new project
-// starts from the defaults) and every save writes them.
+// 設定画面で変える、プロジェクトの設定。ここから UI の型は読み込めないので、形を別に書く。
+// `ui/state/settings.ts` と欄をそろえておく。
 
 const colorHexSchema = z.string();
 
-// SEMANTIC range/order enforcement (bug-hunt fix): the structural shape below
-// validates each numeric field as a bare finite number, which is NOT enough — a
-// crafted / corrupted manifest could load with timelineMinYear > timelineMaxYear,
-// renderFps = 0, zoomMin > zoomMax, flattening > 0.99 (degenerate geodesy near 1),
-// gridOpacity outside [0,1], snapDistance ≤ 0, etc. Those pass structural
-// validation and the consistency layer does not cover settings, so they produce a
-// "valid" project that breaks timeline derivation / rendering / area math. The
-// range + order RULES are single-sourced in `./settings-constraints` (shared with
-// the UI confirm path so the form and the file can never disagree) and enforced
-// HERE via superRefine, at the load boundary. Each failing field gets its own
-// `path` so the parse boundary reports it inline (教訓 5.26 拒否理由は path 付き).
+// 範囲と大小の順も確かめる。逆の年の範囲や 0.99 を超える扁平率を通すと、タイムラインや面積の計算が
+// 壊れる。決まりは `./settings-constraints` にあり、設定画面も同じものを使う。
 
 export const uiProjectSettingsSchema = z
   .object({
@@ -611,9 +446,7 @@ export const uiProjectSettingsSchema = z
     flattening: finiteNumber,
     timelineMinYear: yearSchema,
     timelineMaxYear: yearSchema,
-    // FR-13 グリッド ON/OFF (受け入れ基準 9). Required: 保存形式の後方互換は考えないので、
-    // 鍵の無い `ui` を「可視」と読み替える補完は持たない。z.boolean() fully validates the
-    // value; no superRefine needed.
+    // グリッドを表示するか。
     gridVisible: z.boolean(),
     gridSpacingDeg: finiteNumber,
     gridColor: colorHexSchema,
@@ -692,15 +525,12 @@ export const uiProjectSettingsSchema = z
     }
   });
 
-// バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定（吸着の距離・描画の頻度・頂点の印の上限・取り消しの
-// 上限・使い方の表示）は **プロジェクトのファイルに入れない**。以前は `ui.app` に入っていたので、
-// 新規・別のファイル・起動し直しで黙って変わり、変えただけでプロジェクトに未保存の印が付いた。
-// 置き場はアプリ側の設定ファイル（`shell/io/app-prefs.ts`、userData の `app-prefs.json`）。
+// 設定画面の設定。アプリ全体の設定はここに入れず、アプリの設定ファイル（`shell/io/app-prefs.ts`）に
+// 置く。プロジェクトに入れると、別のファイルを開いただけで変わる。
 //
-// 書き出しは `project` だけ。**読むときに `app` があっても読み捨てる**（中身は見ない）。保存形式の
-// 後方互換は考えない決まりだが、所有者の実データを作る生成器（`derle-map-visualizer/gimoza.js`）が
-// まだ `ui.app` を書いているので、断ると実データが開けなくなる。生成器が書かなくなったら、
-// `app` の行を消して `.strict()` で断る形にしてよい（現状.md の B167）。
+// 読むときに `app` があっても、中身を見ずに捨てる。実データを作る
+// `derle-map-visualizer/gimoza.js` がまだ書いているので、断ると実データが開けない。
+// 生成側が書かなくなったら、`app` の行を消してよい。
 export const uiSettingsSchema = z
   .object({
     project: uiProjectSettingsSchema,
@@ -709,12 +539,7 @@ export const uiSettingsSchema = z
   .strict()
   .transform(({ project }) => ({ project }));
 
-// --- base-map reference (FR-103 / FR-104: ベースマップ参照 + メタ) -----------
-//
-// The schema carries a REFERENCE (a relative path / id into the ZIP container)
-// plus equirectangular meta (赤道長 lives in settings; here the world rectangle
-// the image is pasted onto). Binary validation of the image bytes is out of
-// scope (spec §やらないこと); we validate the reference + meta only.
+// 背景地図の参照と、画像を貼る範囲。画像の中身は、ここでは調べない。
 
 export const equirectangularMetaSchema = z
   .object({
@@ -727,25 +552,23 @@ export const equirectangularMetaSchema = z
 
 export const baseMapReferenceSchema = z
   .object({
-    /** Relative reference into the ZIP container, or the preset sentinel id. */
+    /** ファイルの中の相対パスか、同梱の出界図を表す id。 */
     source: z.string(),
     meta: equirectangularMetaSchema,
   })
   .strict();
 
-// --- top-level manifest (discriminated union on `version`, FR-104) ----------
-
-/** The body of a v1 manifest (everything except the version discriminant). */
+/** ファイルの中身のうち、`version` 以外。 */
 const manifestV1Body = {
   histories: z.array(featureHistorySchema),
   settings: settingsSchema,
   baseMap: baseMapReferenceSchema,
-  // 画面のプロジェクト設定は保存ファイルに必ず書く（FR-109）。
+  // 画面のプロジェクト設定は保存ファイルに必ず書く。
   ui: uiSettingsSchema,
-  // 吸着の書き置き（B213）。任意の節で、無ければ書き置きが無いだけ（吸着し直していない）。
+  // 吸着の書き置き。任意の節で、無ければ書き置きが無いだけ（吸着し直していない）。
   snapMarks: z.array(snapMarkSchema).optional(),
   selectionRenames: z.array(selectionRenameSchema).optional(),
-  // 分割・穴あけ・合体（結合）でできた地物の元（B731）。任意の節で、無ければ記録が無いだけ。
+  // 分割・穴あけ・合体（結合）でできた地物の元。任意の節で、無ければ記録が無いだけ。
   origins: z.array(featureOriginSchema).optional(),
 };
 
@@ -756,16 +579,8 @@ export const manifestV1Schema = z
   })
   .strict();
 
-/**
- * The manifest schema as a discriminated union on `version`. Only one branch
- * exists today; the union is the seam a future migration unit extends. Using a
- * discriminated union (not a bare object) means a non-matching `version` fails
- * with a discriminant error the parse entry point turns into an incompatibility
- * result (FR-104) rather than a pile of field errors.
- */
+/** ファイル全体の形。版ごとに分けられるように、`version` で分岐する。 */
 export const manifestSchema = z.discriminatedUnion('version', [manifestV1Schema]);
-
-// --- derived TS types (z.infer — NO second declaration, 技術方針 2.10) -------
 
 export type PersistedCoordinate = z.infer<typeof coordinateSchema>;
 export type PersistedVertex = z.infer<typeof vertexSchema>;

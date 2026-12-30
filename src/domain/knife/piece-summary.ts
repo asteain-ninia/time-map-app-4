@@ -1,12 +1,7 @@
-// V10 / N-09（増分 8B）: 分けた片を「面 1 / 面 2」ではなく、番号札・方角・面積で呼ぶための
-// 材料を作る（純粋関数）。
+// 分けた片の番号・方角・番号を置く位置。引き継ぎ先を選ぶ画面と地図の下見が、同じものを使う。
 //
-// 画面（継承先の板）と地図の下見（render の knife-batch）が **同じ番号と同じ札の位置**を
-// 使うように、ここ 1 か所で決める（教訓 5.29 単一の真実源）。面積は画面側がプロジェクトの
-// 測地設定で測る（素性欄の面積と同じ数を出すため）ので、ここでは扱わない。
-//
-// 方角は「切る前の面全体の外接矩形の中心」から見た、片の重心の向き。縦長・横長の面でも
-// 北と南・東と西が素直に出るよう、外接矩形の半幅・半高で割ってから角度を取る。
+// 方角は、切る前の面の外接矩形の中心から見た、片の重心の向き。縦長や横長の面でも東西南北が自然に
+// 出るよう、矩形の半分の幅と高さで割ってから角度を求める。
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
@@ -41,10 +36,7 @@ export interface PieceSummary {
   readonly labelPoint: WorldCoordinate;
 }
 
-/**
- * 中心からのずれ（半幅・半高で割った値）がこれ未満なら「中央」と呼ぶ。0.2 は外接矩形の中央 2 割の
- * 範囲で、そこに重心がある断片に方角を付けても読み手の役に立たない。
- */
+/** 中心からのずれがこれ未満なら「中央」と呼ぶ（矩形の半分の幅と高さを 1 とする）。 */
 const CENTER_RADIUS = 0.2;
 
 /** 8 方位を 45 度ずつ、東から反時計回りに並べたもの。 */
@@ -114,8 +106,8 @@ function centroidOf(mp: GeoMultiPolygon): WorldCoordinate | undefined {
 }
 
 /**
- * 多角形の内側に必ず入るラベルの位置。重心が内側ならそれ、外れる（凹んだ形）なら、外接矩形を横に 8
- * 等分した 7 本の水平線のうち、多角形の中を通るいちばん長い区間の中点。
+ * 多角形の必ず内側になる、番号を置く位置。重心が内側ならそれを使う。外れるなら、外接矩形を横に
+ * 8 等分した 7 本の水平線のうち、多角形の中を通るいちばん長い区間の中点を使う。
  */
 export function interiorPoint(poly: GeoPolygon): WorldCoordinate | undefined {
   const c = centroidOf([poly]);
@@ -160,9 +152,8 @@ function directionOf(point: WorldCoordinate, box: BBox): PieceDirection {
 }
 
 /**
- * 分けた片ごとに番号・方角・札の位置を決める。並びは `pieces` のまま（番号＝添字＋1）。
- * 札は各片の **いちばん大きい多角形** の内側に置く（飛び地付きの片でも本体に出す）。
- * 方角は `within`（省略すると片の全部）の範囲の中心から見る。
+ * 片ごとの番号・方角・番号の位置。番号は、`pieces` の並びの順に 1 から付ける。番号は片のいちばん
+ * 大きい多角形の内側に置く。方角は、`within`（省略すると片の全部）の中心から見る。
  */
 export function summarizePieces(pieces: readonly GeoMultiPolygon[], within: GeoMultiPolygon = pieces.flat()): PieceSummary[] {
   const box = multiPolygonBBox(within);

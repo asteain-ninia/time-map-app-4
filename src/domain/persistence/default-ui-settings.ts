@@ -1,11 +1,10 @@
-// 保存形式の画面設定の既定値。合成プロジェクトの生成と検査の材料で共有する。
-// 検査専用の部品や fast-check には依存しない。
+// 保存する画面設定の既定値。測定用のプロジェクトと検査が使う。
 
 import type { UiSettings } from './serialize';
 
 /**
- * 新しいプロジェクトの既定（`ui/state/settings.ts` の `DEFAULT_PROJECT_SETTINGS`）と
- * 同じ値の画面の設定。ずれると `ui/file-ops/ui-settings-bridge.test.ts` が落ちる（ドメインの層は UI の既定を読めない）。
+ * `ui/state/settings.ts` の `DEFAULT_PROJECT_SETTINGS` と同じ値にする。ここから UI の値は読み
+ * 込めないので、`ui/file-ops/ui-settings-bridge.test.ts` が一致を確かめる。
  */
 export const DEFAULT_UI_SETTINGS: UiSettings = {
   project: {

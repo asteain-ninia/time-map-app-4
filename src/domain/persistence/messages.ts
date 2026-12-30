@@ -1,17 +1,14 @@
-// 読み込み・保存・修復の利用者向けの文（FR-115 / 技術方針 5.5）。
-//
-// 文言の表（開発ガイド §5.99）。`boundary.ts`（読み込みの入口の断り）・`pre-save.ts`
-// （保存の前の点検）・`repair.ts`（修復の選択肢）がここを引く。この表は何も読み込まない
-// （読み込む側との import の輪を作らないため）。
-//
-// 名前や年を埋め込む文は、組み立てをここに置いた小さな関数にしてある。数や名前の
-// 計算（`String(...)`・件数の数え上げ）は呼ぶ側に残し、ここでは埋め込むだけにする。
+// 読み込み・保存・修復の、利用者に見せる文。読み込む側と輪にならないよう、このファイルは何も読み
+// 込まない。
 
-/** 名前のない地物を文の中で呼ぶ語（B142。画面側の `ui/strings.ts` の `FEATURE_NAME_TEXT` と同じ語。中核は画面側を読み込めないので、ここにも置く）。 */
+/**
+ * 名前のない地物を文の中で呼ぶ語。画面の `ui/strings.ts` の `FEATURE_NAME_TEXT` と同じ語にする。
+ * ここからは読み込めないので、別に持つ。
+ */
 const UNNAMED_FEATURE = '名前のない地物';
 const UNNAMED_AGGREGATE = '名前のない集約地物';
 
-/** 「名前」か、名前が空なら「名前のない地物」（カギ括弧を付けない。B142）。 */
+/** 地物の名前。空なら「名前のない地物」。 */
 function quoted(name: string): string {
   return name.trim() === '' ? UNNAMED_FEATURE : `「${name}」`;
 }
@@ -24,7 +21,6 @@ export const PERSISTENCE_MESSAGES = {
     'このファイルは現在のバージョンでは対応していない形式です。読み込みを中止しました。',
   invalid: 'ファイルの内容が壊れているか、形式が正しくありません。読み込みできませんでした。',
 
-  // --- 保存を止める文（pre-save.ts の preSaveBlockMessage） ---
   preSaveOrphanOne: (name: string): string => `持ち主のない歴史が 1 件あります（${name}）`,
   preSaveOrphanMany: (count: number, name: string): string =>
     `持ち主のない歴史が ${count} 件あります（${name} ほか）`,
@@ -37,7 +33,6 @@ export const PERSISTENCE_MESSAGES = {
   preSaveBlocked: (heads: string): string =>
     `保存を中止しました: ${heads}。このまま保存すると、開き直したときに地物が失われます。直前の操作を Ctrl+Z で取り消してから保存してください。`,
 
-  // --- 保存の前に聞く板の 1 行（pre-save.ts の preSaveConfirmLines） ---
   preSaveLeafWithChildren: (name: string, year: string): string =>
     `${quoted(name)}は、${year}に単独の面のまま下位領域を持っています → 次回開くときに、修復方法を確認します（既定では直轄領を作成し、下位領域と直轄領を集約する地物にします）`,
   /** 同じ形で、直轄領を作れない（読み込みの修復の既定が「そのまま残す」になる）とき。 */
@@ -51,7 +46,6 @@ export const PERSISTENCE_MESSAGES = {
   preSaveTopologyOther: (name: string, year: string): string =>
     `${quoted(name)}と上位領域の関係が、${year}で矛盾しています → 次回開くときに、修復方法を確認します`,
 
-  // --- 修復の選択肢（repair.ts の LABELS） ---
   repairDropFeatureWithMissingVertex: '存在しない頂点を参照している地物を、すべての年の記録ごと読み込みから除外します。',
   repairDetachToTopLevel: '上位領域への参照を解除して、すべての年でこの地物を最上位に変更します。',
   repairDropTopologyFeature: '階層構造が壊れている地物を、すべての年の記録ごと読み込みから除外します。',
@@ -69,8 +63,7 @@ export const PERSISTENCE_MESSAGES = {
     'リング階層（領土と穴の入れ子関係・包含）が壊れている地物を、すべての年の記録ごと読み込みから除外します。',
   repairDropOverlappingFeature: '重なっている地物の一方を、すべての年の記録ごと読み込みから除外します。',
   repairNormalizeSeries: '歴史の錨を時系列順に整列し、重複や矛盾を解消します。',
-  // 「空のタイムライン」と呼んでいたが、持ち主が居ないだけで中には地物の記録が残っている
-  // （中身のある歴史を「空」と言うのは事実と違う）。本体の取り込みで言い直した。
+  // 持ち主が居ないだけで、中には地物の記録が残っている。「空」とは書かない。
   repairDropOrphanHistory:
     '持ち主のない歴史を、中に残っている地物の記録ごと読み込みから除外します（その地物にほかの歴史がない場合、地物自体も削除されます）。',
   repairMaterializeOrphanHistory:
@@ -79,17 +72,16 @@ export const PERSISTENCE_MESSAGES = {
     '同一地物を所有する歴史が複数あるとき、先頭の歴史のみを残して重複分を読み込みから除外します。',
   repairReconcileVertexCoordinate:
     '同じ年の記録どうしで同一頂点の座標が一致していない箇所だけを、最後に移動した記録の座標に合わせます。ほかの年の座標は変更しません。',
-  // 修復のダイアログにこの行が出るのは、開くときに揃えなかった形（同じ年に中身の違う記録が 2 か所にある・
-  // 持ち主の居ない歴史にも載っている）だけなので、捨てる場合を言う（B58 の段階 2 の後半）。
+  // この行が出るのは、同じ年に中身の違う記録が 2 か所にあるか、持ち主の居ない歴史にも
+  // 載っているときだけなので、捨てる場合も書く。
   repairMoveRecordsToOwnSeries:
     '下位領域ごとの歴史の錨へ移動します。同じ年の記録が下位領域の錨にもある場合は、そちらを残し、上位領域の錨にある記録は破棄します（破棄した件数は読み込み後に表示します）。',
 
-  // --- 選択肢の並びを変えた理由の 1 行（repair.ts の repairOptionsInContext） ---
   /** 子を持つ末端の行で、既定を「そのまま残す」にしたときの理由。 */
   repairKeepLeafWithChildrenNote: 'この形は自動で修復できないため、そのまま開きます。',
-  /** 出直した板で、前回の方法を先頭から外したときの理由（B79）。 */
+  /** 出直した板で、前回の方法を先頭から外したときの理由。 */
   repairTriedMovedNote: '前回選択した方法では解消できなかったため、別の方法を先頭に表示しています。',
-  /** 出直した板で、前回の方法のほかに捨てる方法しか無いときの理由（B79）。 */
+  /** 出直した板で、前回の方法のほかに捨てる方法しか無いときの理由。 */
   repairTriedOnlyDropNote:
     '前回選択した方法では解消できませんでした。残っているのは、読み込みから除外する方法だけです。除外するかどうかを選択してください。',
 } as const;
