@@ -37,7 +37,7 @@ import { deriveAnchorId } from '../anchor-id';
 import { editFeatureInterval } from '../affiliation/interval-edit';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { parentExisting } from '../affiliation/decision';
-import { projectOf } from '../persistence/fixtures';
+import { emptyProject } from '../persistence/fixtures';
 import { effectiveStateAt } from './materialize-over-time';
 
 const calendar = getCalendar('gregorian');
@@ -45,8 +45,6 @@ const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const T0 = timePointYear(0);
 const Y = (y: number): TimePoint => timePointYear(y);
 const P = asFeatureId('P');
-
-const emptyProject = (): DomainProject => projectOf([]);
 
 function square(
   id: string,

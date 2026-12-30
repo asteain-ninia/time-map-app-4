@@ -27,7 +27,7 @@ function hist(id: string, records: readonly (readonly [number, number | null, re
     records.map(([start, end, corners]) => {
       const ring = createTerritoryRing(asRingId(`r-${id}`), corners.map((c) => c.id));
       const feature = createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), COLOR, createShape([ring]));
-  return { year: start, end, features: [feature], vertices: corners };
+      return { year: start, end, features: [feature], vertices: corners };
     }),
   );
 }

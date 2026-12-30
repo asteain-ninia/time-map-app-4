@@ -38,15 +38,11 @@ function hist(id: string, records: readonly (readonly [number, number | null, re
     records.map(([start, end, corners]) => {
       const feature = createLeafFeature(
         asFeatureId(id),
-        createBasicAttributes(`${id}  return { year: start, end, features: [feature], vertices: corners };
-    }),
-  );
-}
-${String(start)}`, 0, 9999),
+        createBasicAttributes(`${id}@${String(start)}`, 0, 9999),
         COLOR,
         createShape([createTerritoryRing(asRingId(`r-${id}`), corners.map((c) => c.id))]),
       );
-  return { year: start, end, features: [feature], vertices: corners };
+      return { year: start, end, features: [feature], vertices: corners };
     }),
   );
 }
