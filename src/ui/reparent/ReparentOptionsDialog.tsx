@@ -596,6 +596,8 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     }
     const missing = plan.dropped.filter((d) => d.reason === MOVED_TARGET_DROP.Missing).length;
     if (missing > 0) lines.push(REPARENT_STRINGS.previewDroppedMissing(missing));
+    const notArea = plan.dropped.filter((d) => d.reason === MOVED_TARGET_DROP.NotArea).length;
+    if (notArea > 0) lines.push(REPARENT_STRINGS.previewDroppedNotArea(notArea));
     const empty = plan.dropped.filter((d) => d.reason === MOVED_TARGET_DROP.EmptyAggregate).length;
     if (empty > 0) lines.push(REPARENT_STRINGS.previewDroppedEmpty(empty));
     if (nothingMoves) return lines;

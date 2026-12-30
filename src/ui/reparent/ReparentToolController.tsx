@@ -34,7 +34,7 @@ import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
 import type { EditProposal, ProcessResult } from '../../domain/consistency/index';
-import { FEATURE_KIND, type Feature } from '../../domain/feature';
+import { isAreaFeature, type Feature } from '../../domain/feature';
 import { stringTupleKey, type FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { AffiliationSnapshot } from '../../domain/editing/apply-affiliation-proposal';
@@ -127,10 +127,8 @@ export interface ReparentToolControllerProps<S> {
   readonly resolveReservedIds: ResolveReservedIds;
   /** Pointer client-coords → world (U17). */
   readonly screenToWorld: ScreenToWorld;
-  /** 行き先を選ぶとき: 押した所にいま描かれている面情報（要件定義書の原則 11。ホストの `drawnAreaAt`）。 */
+  /** 移す地物と行き先を選ぶとき: 押した所にいま描かれている面情報（要件定義書の原則 11。ホストの `drawnAreaAt`）。 */
   readonly featureAtPoint: FeatureAtPoint;
-  /** 移す地物を選ぶとき: 押した所にいま描かれている地物（点情報・線情報を含む。原則 11）。 */
-  readonly targetAtPoint: FeatureAtPoint;
   /** 対象・行き先の地図の強調に使う形（HB3-15(c)）。 */
   readonly resolveShapes?: ResolveShapes | undefined;
   /** The reparent target-highlight render sink (U17, HB3-15(c)). Defaults to a no-op. */
@@ -273,7 +271,7 @@ function isExplicitSingleSource(source: ReparentTargetSource): boolean {
 export function ReparentToolController<S>(
   props: ReparentToolControllerProps<S>,
 ): JSX.Element | null {
-  const { store, startProcess, resolveFeatures, anchorTime, screenToWorld, featureAtPoint, targetAtPoint, onConflicts } =
+  const { store, startProcess, resolveFeatures, anchorTime, screenToWorld, featureAtPoint, onConflicts } =
     props;
   const resolveStore = props.resolveStore;
   const resolveRecordedFeatures = props.resolveRecordedFeatures;
@@ -357,10 +355,10 @@ export function ReparentToolController<S>(
     prevActiveRef.current = isReparentActive;
     if (isReparentActive) {
       reparent.start();
-      // 選択している地物を、所属を変更する対象にする（B590）。一覧の印があれば印の地物に、右サイドバーの［上位領域］の
+      // 選択している面情報を、所属を変更する対象にする（B590）。一覧の印があれば印の地物に、右サイドバーの［上位領域］の
       // ボタンから来たときはその地物に、下で入れ替わる。
       const target = initialTargetOf(store.getState(), (id) => displayedFeatures(resolveFeatures()).find((f) => f.id === id));
-      if (target !== null) reparent.setTargets([target.id]);
+      if (target !== null && isAreaFeature(target)) reparent.setTargets([target.id]);
     } else {
       reparent.resetForSwitch();
     }
@@ -858,16 +856,10 @@ export function ReparentToolController<S>(
     (e: { clientX: number; clientY: number; button?: number }) => {
       if (e.button !== undefined && e.button !== 0) return;
       const world = screenToWorld(e.clientX, e.clientY);
-      const drawn = targetAtPoint(world);
-      // 選んだ点情報・線情報をもう一度押したときは、下の面情報を行き先にせず、同じ地物だと知らせる。
-      const picksTarget = reparent.picksTargetNext || (drawn !== null && reparent.targetIds.includes(drawn));
-      // 行き先は面情報だけなので、点情報・線情報の真上を押したときだけ、その下の面情報を探し直す。
-      const kind = drawn === null ? undefined : resolveFeatures().find((f) => f.id === drawn)?.kind;
-      const coversArea = kind === FEATURE_KIND.Point || kind === FEATURE_KIND.Line;
-      const fid = coversArea && !picksTarget ? featureAtPoint(world) : drawn;
+      const fid = featureAtPoint(world);
       if (fid !== null) reparent.pick(fid);
     },
-    [reparent, screenToWorld, resolveFeatures, featureAtPoint, targetAtPoint],
+    [reparent, screenToWorld, featureAtPoint],
   );
 
   // カメラの素通し（車輪と左以外のポインタ。左ボタンは道具の入力）。

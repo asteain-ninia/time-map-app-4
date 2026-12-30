@@ -850,7 +850,7 @@ export function App(): JSX.Element {
     (targetId: FeatureId) => announceToolTargetGone(targetId, APP_STRINGS.toolTargetGoneByTime),
     [announceToolTargetGone],
   );
-  // 所属変更の対象は面とは限らない（集約地物、右サイドバーから対象にした点情報・線情報）ので、地物と書く（B651）。
+  // 所属変更の対象は国（集約地物）のことが多いので、面でなく地物と書く（B651）。
   const onReparentTargetGone = useCallback(
     (targetId: FeatureId) => announceToolTargetGone(targetId, APP_STRINGS.toolFeatureTargetGoneByTime),
     [announceToolTargetGone],
@@ -3126,7 +3126,6 @@ export function App(): JSX.Element {
               anchorTime={reparentAnchorTime}
               screenToWorld={screenToWorld}
               featureAtPoint={reparentBootstrap.featureAtPoint}
-              targetAtPoint={reparentBootstrap.targetAtPoint}
               resolveShapes={reparentBootstrap.resolveShapes}
               drawSink={reparentDrawSink}
               mapCameraInput={mapCameraInput}

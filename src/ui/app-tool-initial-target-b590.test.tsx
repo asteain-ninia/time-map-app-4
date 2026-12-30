@@ -386,14 +386,15 @@ describe('B590: 所属', () => {
     expect(app.text('reparent-parent')).toBe('b');
   });
 
-  it.each([['p', '港'], ['l', '街道']])('点情報・線情報（%s）も対象になり、次のクリックが新しい上位領域になる', async (id, name) => {
+  it.each(['p', 'l'])('点情報・線情報（%s）は所属を持たないので、未選択から始まる。その上を押すと下の国が対象になる', async (id) => {
     const app = await mountSelecting(id);
+    expect(app.has('basic-info')).toBe(true);
+    expect(app.has('parent-row')).toBe(false);
     await app.click('tool-edit.reparent');
-    expect(target(app)).toContain(name);
-    expect(app.text('reparent-target')).toBe(id);
-    await app.tap('reparent-input-layer', 30, 10);
-    expect(app.text('reparent-target')).toBe(id);
-    expect(app.text('reparent-parent')).toBe('b');
+    expect(target(app)).toContain('未選択');
+    expect(active(app)).toBe(id);
+    await app.tap('reparent-input-layer', 3, 3);
+    expect(app.text('reparent-target')).toBe('a');
   });
 
   it('一覧のチェックがあれば、チェックを付けた地物が対象になる', async () => {
