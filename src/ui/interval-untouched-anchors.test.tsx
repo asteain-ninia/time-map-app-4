@@ -14,10 +14,10 @@ import type { DomainProject } from '../domain/persistence/serialize';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear as Y } from '../domain/time/time-point';
 import { createLiveEditBinding } from './consistency-binding';
-import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { tryCreateDeleteFeatureCommandForRoot } from './delete-feature-command';
 import { buildEmptyProject } from './file-ops/save-context';
 import { withName } from './fixtures-app-bench';
+import { commitInterval } from './fixtures-interval-edit';
 import { featureByIdAt } from './live-lookup';
 import { buildEndHereIntent, buildSetEndIntent } from './property/index';
 import { startMove } from './reparent/fixtures-commit-move';
@@ -35,16 +35,10 @@ function anchorAt(root: DomainProject, id: string, year: number): AnchorId {
   return found.entry.anchor.id;
 }
 
-function edit(root: DomainProject, intent: Parameters<ReturnType<typeof createLiveIntervalBinding>['start']>[0]): DomainProject {
-  const started = createLiveIntervalBinding(access(root)).start(intent);
-  if (!started.ok) throw new Error(`始められない: ${JSON.stringify(started)}`);
-  if (started.result.status !== 'committed') throw new Error(`確定しない: ${started.result.status}`);
-  return started.result.state;
-}
 const endHere = (root: DomainProject, id: string, year: number): DomainProject =>
-  edit(root, buildEndHereIntent(fid(id), anchorAt(root, id, year), Y(year)));
+  commitInterval(root, buildEndHereIntent(fid(id), anchorAt(root, id, year), Y(year)));
 const writeEnd = (root: DomainProject, id: string, anchorYear: number, end: number | null): DomainProject =>
-  edit(root, buildSetEndIntent(fid(id), anchorAt(root, id, anchorYear), end === null ? null : Y(end)));
+  commitInterval(root, buildSetEndIntent(fid(id), anchorAt(root, id, anchorYear), end === null ? null : Y(end)));
 
 const recordOf = (root: DomainProject, id: string) => root.histories.find((h) => h.featureId === fid(id));
 const yearsOf = (root: DomainProject, id: string) =>

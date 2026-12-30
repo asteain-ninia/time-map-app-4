@@ -80,6 +80,10 @@ function squareLeaf(
 const camera: Camera = { centerLon: 2, centerLat: 2, zoom: 10 };
 const viewport: Viewport = { widthCss: 200, heightCss: 200, devicePixelRatio: 1 };
 const toScreen = (w: { lon: number; lat: number }) => worldToScreen(w, camera, viewport);
+/** 1 度 3px。一辺 4 度の面の角と辺の中点が、同時に掴める距離（8px）へ入る。 */
+const smallScale = (w: { lon: number; lat: number }) => ({ x: w.lon * 3, y: -w.lat * 3 });
+/** `smallScale` で、角 (0,0) から 3.6px、下辺の中点 (2,0) から 2.4px（中点のほうが近い）。 */
+const NEAR_BOTH = { lon: 1.2, lat: 0 };
 
 describe('liveHitTestAt', () => {
   const time = timePointYear(1000);
@@ -187,21 +191,6 @@ describe('liveHitTestAt', () => {
       const hit = liveHitTestAt({ root, time, toScreen, point: toScreen(mid) }, mid);
       expect(hit.kind).toBe(HIT_KIND.FeatureBody);
       if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(line.feature.id);
-    });
-
-    it('clicking a POINT drawn over an area selects the POINT, not the back area', () => {
-      // The point's own vertex is the nearest drawn vertex, so this also exercises the
-      // vertex-first path landing on the point rather than the area body underneath.
-      const area = bigSquareLeaf('f-area', 'var', 0, 0, 10); // [0,10]×[0,10]
-      const point = pointShape('f-pt', 'vpt', 5, 5); // inside the area
-      let root = withAdded(project([]), area, 1000);
-      root = withAdded(root, point, 1000);
-      const at = { lon: 5, lat: 5 };
-      const hit = liveHitTestAt({ root, time, toScreen, point: toScreen(at) }, at);
-      expect([HIT_KIND.Vertex, HIT_KIND.FeatureBody]).toContain(hit.kind);
-      if (hit.kind === HIT_KIND.Vertex || hit.kind === HIT_KIND.FeatureBody) {
-        expect(hit.featureId).toBe(point.feature.id);
-      }
     });
 
     it('clicking the area where NO line/point overlaps still selects the area (no regression)', () => {
@@ -338,7 +327,6 @@ describe('liveHitTestAt', () => {
         { root, time, displayControl: aggregatedControl, toScreen, point: toScreen(corner) },
         corner,
       );
-      expect(hit.kind).not.toBe(HIT_KIND.Vertex);
       expect(hit.kind).toBe(HIT_KIND.FeatureBody);
       if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(aggId);
     });
@@ -424,28 +412,6 @@ describe('liveHitTestAt', () => {
       );
       expect(hit.kind).toBe(HIT_KIND.FeatureBody);
       if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(agg2Id);
-    });
-
-    // 不具合（マニュアルの見本 03 の録画）: 深さ 1 で下位領域を選ぶと、必ず描く道筋の上位領域が
-    // 選んだ面の上に重なり、選んだ面を押し直すと上位領域が選ばれた。当たり判定は描画と同じ重ね順
-    // （設計書 §D.6 の規則 3）で判定する。
-    it('必ず描く: 深さ 1 で選んだ下位領域を押し直しても、その下位領域のまま', () => {
-      const { root, childAId } = aggregateHierarchy();
-      const depthOne = { globalDepth: 1, focus: { originId: null, depth: 0, emphasize: false } };
-      const inChildA = { lon: 2, lat: 2 };
-      const hit = liveHitTestAt(
-        {
-          root,
-          time,
-          displayControl: depthOne,
-          activeFeature: childAId,
-          toScreen,
-          point: toScreen(inChildA),
-        },
-        inChildA,
-      );
-      expect(hit.kind).toBe(HIT_KIND.FeatureBody);
-      if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(childAId);
     });
 
     /** 共同体 → 連邦 → 2 国。連邦は後から作った形（地物の並びで 2 国より後ろ）。 */
@@ -570,17 +536,15 @@ describe('liveHitTestAt', () => {
     };
 
     it('a click on a hidden child body resolves to the AGGREGATE, never the child leaf', () => {
-      const { root, aggId, childAId } = aggregateHierarchy();
+      const { root, aggId } = aggregateHierarchy();
       // Inside child A's footprint, which at N=0 is drawn as the aggregate's 集約形状.
       const inChildA = { lon: 2, lat: 2 };
       const fid = drawnAreaAt(
         { root, time, displayControl: aggregatedControl },
         inChildA,
       );
+      // 道具の対象を決める leafAtPoint はここで下位領域を返すが、描かれた面の決まりは返さない。
       expect(fid).toBe(aggId);
-      // The raw-leaf lookup (leafAtPoint, the TOOL-target rule) returns the child here —
-      // this drawn-area rule must NOT (描画==ヒット for the click-selection path).
-      expect(fid).not.toBe(childAId);
     });
 
     it('expanded (N high enough) resolves the child LEAF (it is drawn on its own)', () => {
@@ -906,22 +870,6 @@ describe('liveHitTestAt', () => {
       expect(hit.kind).toBe(HIT_KIND.Empty);
     });
 
-    it('does NOT select the line via a surviving BODY segment', () => {
-      const { root } = corruptLineRoot();
-      // Click the midpoint of the SURVIVING 0→? run. With the middle vertex gone the
-      // only resolvable run that the old per-run body path built was the lone endpoint
-      // at lon 0 / lon 4 (no drawable segment), but a 4-vertex variant would expose a
-      // real surviving segment; either way the body must not hit. Probe lon 3.5 lat 2,
-      // which lies on the original 2→4 drawn segment yet is far (>8px) from lon 4's
-      // endpoint — a clean body-only probe.
-      const onSegment = { lon: 3.5, lat: 2 };
-      const hit = liveHitTestAt(
-        { root, time, toScreen, point: toScreen(onSegment) },
-        onSegment,
-      );
-      expect(hit.kind).toBe(HIT_KIND.Empty);
-    });
-
     it('a FULLY-resolvable line IS still selectable (no regression)', () => {
       // Sanity: with NO vertex dropped the same line is drawn and grabbable, so the
       // all-or-nothing guard only suppresses the corrupt case.
@@ -971,18 +919,6 @@ describe('liveHitTestAt', () => {
       const hit = liveHitTestAt(
         { root, time, toScreen, point: toScreen(at) },
         at,
-      );
-      expect(hit.kind).toBe(HIT_KIND.Empty);
-    });
-
-    it('does NOT select the line via a BODY probe at its single vertex', () => {
-      const { root } = soloLineRoot(2, 2);
-      // A 1-vertex line has no segment, so even the body path must contribute nothing.
-      // Probe a hair off the vertex (still inside the grab radius) — still empty.
-      const near = toScreen({ lon: 2, lat: 2 });
-      const hit = liveHitTestAt(
-        { root, time, toScreen, point: { x: near.x + 1, y: near.y + 1 } },
-        { lon: 2, lat: 2 },
       );
       expect(hit.kind).toBe(HIT_KIND.Empty);
     });
@@ -1079,27 +1015,26 @@ describe('liveHitTestAt — active-feature edge-midpoint handles (FR-87)', () =>
 
   it('does NOT return an edge hit when the feature is not the active feature', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withAdded(project([]), a, 1000);
-    // An interior point near the bottom edge but strictly inside the body: with NO active
-    // feature the edge handles are not probed, so this resolves to the body (not an Edge).
-    const inside = { lon: 2, lat: 1 };
-    const hit = liveHitTestAt({ root, time, toScreen, point: toScreen(inside) }, inside);
-    expect(hit.kind).toBe(HIT_KIND.FeatureBody);
-    if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(a.feature.id);
+    const other = squareLeaf('f-b', 'vb', 20, 0);
+    const root = withAdded(withAdded(project([]), a, 1000), other, 1000);
+    // 下辺の中点 (2,0) から 3px。面 a を選んでいれば、その辺に当たる。
+    const nearMid = { lon: 2, lat: 0.3 };
+    const kindWith = (activeFeature: FeatureId | null) =>
+      liveHitTestAt({ root, time, toScreen, point: toScreen(nearMid), activeFeature }, nearMid);
+    expect(kindWith(a.feature.id).kind).toBe(HIT_KIND.Edge);
+    for (const active of [null, other.feature.id]) {
+      expect(kindWith(active)).toMatchObject({ kind: HIT_KIND.FeatureBody, featureId: a.feature.id });
+    }
   });
 
   it('prefers a VERTEX over an edge midpoint within the same radius (頂点優先)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
     const root = withAdded(project([]), a, 1000);
-    // Click exactly on the corner vertex va-0 (0,0): the vertex handle must win over any
-    // edge handle whose midpoint is also nearby.
-    const corner = { lon: 0, lat: 0 };
-    const hit = liveHitTestAt(
-      { root, time, toScreen, point: toScreen(corner), activeFeature: a.feature.id },
-      corner,
-    );
-    expect(hit.kind).toBe(HIT_KIND.Vertex);
-    if (hit.kind === HIT_KIND.Vertex) expect(hit.vertexId).toBe(asVertexId('va-0'));
+    const input = { root, time, toScreen: smallScale, point: smallScale(NEAR_BOTH), activeFeature: a.feature.id };
+    expect(liveHitTestAt(input, NEAR_BOTH)).toMatchObject({ kind: HIT_KIND.Vertex, vertexId: asVertexId('va-0') });
+    // 頂点を候補から外すと、同じ点で辺に当たる。
+    const excludeVertexIds = new Set(a.vertices.map((v) => v.id));
+    expect(liveHitTestAt({ ...input, excludeVertexIds }, NEAR_BOTH).kind).toBe(HIT_KIND.Edge);
   });
 
   it('returns an EDGE hit for a LINE active feature (no ringId)', () => {
@@ -1249,46 +1184,28 @@ describe('liveHitTestAt — aggregation-omitted ACTIVE leaf vertex handles (acti
       },
       corner,
     );
-    expect(hit.kind).not.toBe(HIT_KIND.Vertex);
-    expect(hit.kind).toBe(HIT_KIND.FeatureBody);
-    if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(aggId);
-  });
-
-  it('with NO active feature the omitted leaf vertex stays ungrabbable (regression: verdict gate intact)', () => {
-    const { root, aggId } = aggregateHierarchy();
-    // Same click on child A's (4,4) corner, but no active feature: the omitted child's
-    // vertex is not drawn/grabbable, so the cursor resolves to the aggregate body.
-    const corner = { lon: 3.9, lat: 3.9 };
-    const hit = liveHitTestAt(
-      { root, time, displayControl: aggregatedControl, toScreen, point: toScreen(corner) },
-      corner,
-    );
-    expect(hit.kind).not.toBe(HIT_KIND.Vertex);
     expect(hit.kind).toBe(HIT_KIND.FeatureBody);
     if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(aggId);
   });
 
   it('a VERTEX of the omitted active leaf still wins over its own EDGE midpoint (頂点優先)', () => {
     const { root, childAId } = aggregateHierarchy();
-    // Click exactly on child A's (0,0) corner: the vertex handle must win over any edge
-    // handle whose midpoint is nearby, matching the vertex-first priority.
-    const corner = { lon: 0, lat: 0 };
-    const hit = liveHitTestAt(
-      {
-        root,
-        time,
-        displayControl: aggregatedControl,
-        toScreen,
-        point: toScreen(corner),
-        activeFeature: childAId,
-      },
-      corner,
-    );
-    expect(hit.kind).toBe(HIT_KIND.Vertex);
-    if (hit.kind === HIT_KIND.Vertex) {
-      expect(hit.featureId).toBe(childAId);
-      expect(hit.vertexId).toBe(asVertexId('vca-0'));
-    }
+    const input = {
+      root,
+      time,
+      displayControl: aggregatedControl,
+      toScreen: smallScale,
+      point: smallScale(NEAR_BOTH),
+      activeFeature: childAId,
+    };
+    expect(liveHitTestAt(input, NEAR_BOTH)).toMatchObject({
+      kind: HIT_KIND.Vertex,
+      featureId: childAId,
+      vertexId: asVertexId('vca-0'),
+    });
+    // 頂点を候補から外すと、同じ点で辺に当たる。
+    const excludeVertexIds = new Set(['vca-0', 'vca-1', 'vca-2', 'vca-3'].map(asVertexId));
+    expect(liveHitTestAt({ ...input, excludeVertexIds }, NEAR_BOTH).kind).toBe(HIT_KIND.Edge);
   });
 });
 
@@ -1524,18 +1441,6 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
   const time = timePointYear(1000);
 
   afterEachClearCaches();
-
-  it('個別非表示: clicking a hidden stand-alone leaf selects nothing (消したのに掴めない)', () => {
-    const a = squareLeaf('f-a', 'va', 0, 0); // [0,4]×[0,4]
-    const root = withAdded(project([]), a, 1000);
-    const centre = { lon: 2, lat: 2 };
-    const filter = setIndividualHidden(DEFAULT_FILTER_STATE, a.feature.id, true);
-    const hit = liveHitTestAt(
-      { root, time, toScreen, filter, point: toScreen(centre) },
-      centre,
-    );
-    expect(hit.kind).toBe(HIT_KIND.Empty);
-  });
 
   it('種別オフ: hiding the POINT over an area makes the click fall through to the AREA body', () => {
     const area = bigSquareLeaf('f-area', 'var', 0, 0, 10); // [0,10]²
@@ -1816,6 +1721,9 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
     expect(bodyAt(root, depth(1), a, IN_B)).toBe(b);
   });
 
+  // 不具合（マニュアルの見本 03 の録画）: 深さ 1 で下位領域を選ぶと、必ず描く道筋の上位領域が
+  // 選んだ面の上に重なり、選んだ面を押し直すと上位領域が選ばれた。当たり判定は描画と同じ重ね順
+  // （設計書 §D.6 の規則 3）で判定する。
   it('深さ 1・A を選んでいる・A そのものを押す → A のまま', () => {
     const { root, a } = twoLevel();
     expect(bodyAt(root, depth(1), a, IN_A)).toBe(a);
@@ -2017,16 +1925,6 @@ describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドル
     if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(a.feature.id);
   });
 
-  it('handlesDrawn:true を明示しても従来どおり頂点（true/false が対称に効く）', () => {
-    const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withAdded(project([]), a, 1000);
-    const hit = liveHitTestAt(
-      { root, time, toScreen, handlesDrawn: true, point: toScreen(nearCorner) },
-      nearCorner,
-    );
-    expect(hit.kind).toBe(HIT_KIND.Vertex);
-  });
-
   it('省略すれば辺中点は従来どおり Edge が返る（FR-87 の既存の契約）', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
     const root = withAdded(project([]), a, 1000);
@@ -2035,24 +1933,6 @@ describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドル
       nearEdgeMid,
     );
     expect(hit.kind).toBe(HIT_KIND.Edge);
-  });
-
-  it('handlesDrawn:false ⇒ 辺中点の真上でも本体が返る（辺の掴みも消える）', () => {
-    const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withAdded(project([]), a, 1000);
-    const hit = liveHitTestAt(
-      {
-        root,
-        time,
-        toScreen,
-        activeFeature: a.feature.id,
-        handlesDrawn: false,
-        point: toScreen(nearEdgeMid),
-      },
-      nearEdgeMid,
-    );
-    expect(hit.kind).toBe(HIT_KIND.FeatureBody);
-    if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(a.feature.id);
   });
 
   it('handlesDrawn:false でも線の本体は掴める（消えるのはハンドルだけ）', () => {

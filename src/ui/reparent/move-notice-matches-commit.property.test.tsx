@@ -33,7 +33,7 @@ import {
   planParentCarry,
 } from '../../domain/affiliation/parent-carry';
 import { aggregatesAbsentAfterMove, gainingParentId } from '../../domain/affiliation/preview';
-import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
+import { PROCESS_STATUS, REJECTION_KIND, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
 import { applyEditProposal } from '../../domain/editing/apply-proposal';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../../domain/feature';
 import {
@@ -61,7 +61,7 @@ import { featuresAt, recordedFeaturesAt } from '../live-lookup';
 import { buildDeleteAnchorIntent } from '../property/index';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 
-import { startMove } from './fixtures-commit-move';
+import { ProposalRefusedError, startMove } from './fixtures-commit-move';
 
 const Y = timePointYear;
 /** 姿を比べる年（区切りの年と、その間）。 */
@@ -118,12 +118,15 @@ function plan(root: DomainProject, op: Op): Planned | null {
 }
 
 function committed(result: ProcessResult<DomainRoot>): DomainProject | null {
+  if (result.status === PROCESS_STATUS.Rejected && result.kind === REJECTION_KIND.Internal) {
+    throw new Error(`確定の途中で例外: ${result.message}`);
+  }
   return result.status === PROCESS_STATUS.Committed ? result.state : null;
 }
 
 /**
  * 計画した確定を画面と同じ処理の流れで通す。提案が却下された場合、確定しなかった場合、または重なりの
- * 解決で止まった場合は null を返す。
+ * 解決で止まった場合は null を返す。途中で例外が起きたら投げる。
  */
 function commit(root: DomainProject, planned: Planned): DomainProject | null {
   let minted = 0;
@@ -141,8 +144,10 @@ function commit(root: DomainProject, planned: Planned): DomainProject | null {
   }
   try {
     return committed(startMove(root, planned.at, [planned.target.id], planned.decision));
-  } catch {
-    return null; // 提案が断られた（すでにその下に居る・輪になる、など）。
+  } catch (error) {
+    // 提案が断られた（すでにその下に居る・輪になる、など）ときだけ飛ばす。
+    if (error instanceof ProposalRefusedError) return null;
+    throw error;
   }
 }
 

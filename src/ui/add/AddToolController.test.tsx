@@ -366,18 +366,6 @@ describe('U23 integration: 全経路で破棄 (受け入れ基準 6, 教訓 5.2)
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
   });
 
-  it('save (commit) re-arms an empty session for the next add (受け入れ基準 6)', () => {
-    const h = mountApp();
-    selectTool('tool-add.point');
-    clickMap(1, 1);
-    act(() => fireEvent.click(screen.getByTestId('add-complete')));
-    act(() => fireEvent.click(screen.getByTestId('add-save')));
-    expect(h.startProcess).toHaveBeenCalledTimes(1);
-    // Committed → the prior session is discarded and a fresh empty one re-armed
-    // (the tool is still selected); the next add begins with zero vertices.
-    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
-  });
-
   it('tool switch (面 → 線): 確定できない量の打ちかけは、聞かずに捨てる', () => {
     // **増分 5 の手直し A3 で契約が変わった**。確定できる点数まで打っていたら
     // 「黙って捨てない」（＝1 度聞く）ようになったので、聞かずに捨てるのは
@@ -1243,27 +1231,6 @@ describe('U23 手直し: 置く動作は、予約されたカーソル移動よ�
 // いる。閾値は **確定できる点数** ―― それ以上なら聞き、それ未満なら報せて片付ける。
 
 describe('U23 手直し 2 回目 D1: 年が動いたときの下書き', () => {
-  it('確定できる点数まで打っていたら、年を動かす前に確認する（「続ける」で年も戻る）', () => {
-    const h = mountApp();
-    selectTool('tool-add.area');
-    clickMap(0, 0);
-    clickMap(5, 0);
-    clickMap(5, 5); // 3 点＝面は確定できる
-    act(() => {
-      h.store.getState().setCurrentTime(timePointYearMonthDay(1800, 1, 1), 'numericJump');
-    });
-    expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
-    expect(screen.getByTestId('add-draft-discard-confirm').textContent).toContain('表示中の年を変更する');
-    // 「続ける」＝下書きを残し、**年も元へ戻す**（打った頂点はいまの年のものだから）。
-    act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
-    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
-    expect(h.store.getState().currentTime.year).toBe(1500);
-    // **板は閉じたままである**（3 回目の手直し）。年を戻したこと自体を見張りが
-    // 「新しい年の変化」と読むと板が開き直し、年が 1500 ⇄ 1800 を往復して
-    // 「捨てる」以外に抜け道が無くなる（実測 r2d）。
-    expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
-  });
-
   it('同じ年の中で月や日だけが動いても確認する（B43。吸着した相手はその月に居ないかもしれない）', () => {
     const h = mountApp();
     selectTool('tool-add.area');
@@ -1322,8 +1289,10 @@ describe('U23 手直し 2 回目 D1: 年が動いたときの下書き', () => {
       act(() => {
         h.store.getState().setCurrentTime(timePointYearMonthDay(1800, 1, 1), 'numericJump');
       });
-      expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
+      expect(screen.getByTestId('add-draft-discard-confirm').textContent).toContain('表示中の年を変更する');
       act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
+      // 下書きを残し、年も元へ戻す（打った頂点は元の年のもの）。年を戻したことを「新しい年の
+      // 変化」と読むと確認が開き直し、年が 1500 と 1800 を往復して「捨てる」以外に抜け道が無くなる。
       expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
       expect(h.store.getState().currentTime.year).toBe(1500);
     }
@@ -1653,18 +1622,9 @@ describe('U23 手直し A2: 素性を入力している局面でも Escape が�
     expect(presses).toBeLessThanOrEqual(5);
   });
 
-  it('自分の Escape で出した板は、Escape で捨てる（reason=escape だけの扱い）', () => {
-    mountApp();
-    drawCompletableFace();
-    pressEscape();
-    expect(confirmShown()).toBe(true);
-    pressEscape();
-    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
-  });
-
   it('年が動いて出た板は、従来どおり Escape ＝「このままにする」（年も戻る）', () => {
     // 外で起きたことを取り消すのが Escape の意味なので、こちらは「捨てる」にしない。自分の Escape
-    // で出した板（上の it）とは扱いが違う。同じにすると、どちらかが必ず壊れる（片方は永久に戻れない
+    // で出した板（A2 の検査）とは扱いが違う。同じにすると、どちらかが必ず壊れる（片方は永久に戻れない
     // ／片方は入力途中の内容が消える）。
     const h = mountApp();
     drawCompletableFace();

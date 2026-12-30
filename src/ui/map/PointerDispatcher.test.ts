@@ -23,7 +23,7 @@ import {
 } from '../../domain/selection';
 import { asFeatureId, asVertexId } from '../../domain/ids';
 import { EDIT_MODE, type EditMode } from '../state/session';
-import { DEFAULT_ZOOM_RANGE, type Camera, type ScreenPoint, type Viewport } from '../../render';
+import { DEFAULT_ZOOM_RANGE, screenToWorld, type Camera, type ScreenPoint, type Viewport } from '../../render';
 
 const VIEWPORT: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
 
@@ -506,9 +506,14 @@ describe('wheel → U17 cursor-anchored zoom (受け入れ基準 2)', () => {
   it('scroll up zooms IN; the cursor world point stays under the cursor', () => {
     const { camera, dispatcher } = setup(EDIT_MODE.View);
     const before = camera.camera.zoom;
-    dispatcher.wheel({ x: 200, y: 150, deltaY: -100 });
+    const cursor = { x: 200, y: 150 }; // 画面の中央 (400, 300) から外す。
+    const world = screenToWorld(cursor, camera.camera, VIEWPORT);
+    dispatcher.wheel({ ...cursor, deltaY: -100 });
     expect(camera.writes.length).toBe(1);
     expect(camera.camera.zoom).toBeGreaterThan(before);
+    const after = screenToWorld(cursor, camera.camera, VIEWPORT);
+    expect(after.lon).toBeCloseTo(world.lon, 9);
+    expect(after.lat).toBeCloseTo(world.lat, 9);
   });
 
   it('scroll down zooms OUT', () => {

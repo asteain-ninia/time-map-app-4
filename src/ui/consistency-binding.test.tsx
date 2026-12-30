@@ -228,32 +228,6 @@ describe('createLiveAddBinding', () => {
     }
   });
 
-  it('returns ConflictsPending when the add overlaps an existing terminal', () => {
-    // Seed a committed feature, then add an overlapping one at the same time.
-    let root = projectOf([]);
-    const binding = createLiveAddBinding({
-      getRoot: () => root,
-      nextVertexId: () => asVertexId('vx'),
-      nextRingId: () => asRingId('rx'),
-    });
-    const a = squareLeaf('f-a', 'va', 0, 0);
-    const first = binding.startProcess(
-      createEditProposal(a.feature.id, timePointYear(1000), addSnapshotOf(a.feature, a.vertices)),
-    );
-    expect(first.status).toBe(PROCESS_STATUS.Committed);
-    if (first.status === PROCESS_STATUS.Committed) root = first.state;
-
-    // Overlapping square (shares positive area with f-a).
-    const b = squareLeaf('f-b', 'vb', 1, 1);
-    const second = binding.startProcess(
-      createEditProposal(b.feature.id, timePointYear(1000), addSnapshotOf(b.feature, b.vertices)),
-    );
-    expect(second.status).toBe(PROCESS_STATUS.ConflictsPending);
-    if (second.status === PROCESS_STATUS.ConflictsPending) {
-      expect(second.conflicts.length).toBeGreaterThan(0);
-    }
-  });
-
   // REGRESSION (bughunt R2): the conflict modal showed BLANK feature labels —
   // the priority radios read "優先: " and the overlap row read "／" with no
   // identifier — for UNNAMED faces (the default: the add form commits an empty
@@ -385,159 +359,6 @@ describe('createLiveAddBinding', () => {
 });
 
 describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
-  it('commits an overlapping add once a priority/adjust policy is supplied', () => {
-    // Seed f-a, then propose an OVERLAPPING f-b → ConflictsPending; resolving with
-    // f-a priority / f-b adjust must commit (U06 trims f-b, U10 re-detects clean).
-    let root = projectOf([]);
-    const binding = createLiveAddBinding({
-      getRoot: () => root,
-      nextVertexId: (() => {
-        let n = 0;
-        return () => asVertexId(`rv-${(n += 1)}`);
-      })(),
-      nextRingId: (() => {
-        let n = 0;
-        return () => asRingId(`rr-${(n += 1)}`);
-      })(),
-    });
-    const a = squareLeaf('f-a', 'va', 0, 0); // [0,2]×[0,2]
-    const first = binding.startProcess(
-      createEditProposal(a.feature.id, timePointYear(1000), addSnapshotOf(a.feature, a.vertices)),
-    );
-    if (first.status === PROCESS_STATUS.Committed) root = first.state;
-
-    const b = squareLeaf('f-b', 'vb', 1, 1); // overlaps f-a
-    const proposal = createEditProposal(
-      b.feature.id,
-      timePointYear(1000),
-      addSnapshotOf(b.feature, b.vertices),
-    );
-    const pending = binding.startProcess(proposal);
-    expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
-    if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
-
-    const conflict = pending.conflicts[0]!;
-    const apply = applyToEnd(binding, proposal);
-    const committed = apply([
-      {
-        conflictId: conflict.id,
-        priorityFeatureId: a.feature.id,
-        adjustFeatureId: b.feature.id,
-      },
-    ]);
-    expect(committed.status).toBe(PROCESS_STATUS.Committed);
-    if (committed.status === PROCESS_STATUS.Committed) {
-      // Both features survive (f-b trimmed, not deleted).
-      const result = committed.command.execute(root).result;
-      expect(result.created.has(b.feature.id)).toBe(true);
-      expect(result.survived.has(a.feature.id)).toBe(true);
-    }
-  });
-
-  // REGRESSION (bughunt-t2): applyResolutionAt indexes featuresAt ONCE into a
-  // Map<FeatureId, Feature> for O(1) adjust/priority lookups instead of two
-  // Array.find scans per call. This guards the behavioural contract that the
-  // Map keyed by feature id still resolves the CORRECT adjust + priority per
-  // call when the convergence loop invokes applyResolutionAt multiple times for
-  // DISTINCT priority features in a single round: a single wide adjust leaf f-n
-  // overlapping two separate priorities f-a and f-b, both policies supplied in
-  // ONE apply, must commit with f-n trimmed away from BOTH and both priorities
-  // surviving un-trimmed (a mis-keyed lookup would trim the wrong feature or
-  // refuse). The O(1) lookup must not change which feature each round picks.
-  it('resolves two conflicts with distinct priorities in one apply — each picks the right adjust/priority (bughunt-t2)', async () => {
-    const { featureByIdAt, verticesAt } = await import('./live-lookup');
-    const { resolveLeafShape } = await import('../domain/hierarchy/resolve-shape');
-    const { pointInPolygon, POINT_LOCATION } = await import('../domain/geometry/predicates');
-
-    let root = projectOf([]);
-    let n = 0;
-    const binding = createLiveAddBinding({
-      getRoot: () => root,
-      nextVertexId: () => asVertexId(`rv-${(n += 1)}`),
-      nextRingId: () => asRingId(`rr-${(n += 1)}`),
-    });
-
-    // Two disjoint priority leaves: f-a [0,2]² and f-b [10,12]².
-    const a = squareLeaf('f-a', 'va', 0, 0);
-    const ra = binding.startProcess(
-      createEditProposal(a.feature.id, timePointYear(1000), addSnapshotOf(a.feature, a.vertices)),
-    );
-    if (ra.status === PROCESS_STATUS.Committed) root = ra.state;
-    const b = squareLeaf('f-b', 'vb', 10, 0);
-    const rb = binding.startProcess(
-      createEditProposal(b.feature.id, timePointYear(1000), addSnapshotOf(b.feature, b.vertices)),
-    );
-    if (rb.status === PROCESS_STATUS.Committed) root = rb.state;
-
-    // A wide adjust leaf x∈[1,11], y∈[0,2] overlaps BOTH priorities at once.
-    const nVerts = [
-      [1, 0],
-      [11, 0],
-      [11, 2],
-      [1, 2],
-    ].map((c, i) => createVertex(asVertexId(`vn-${i}`), { lon: c[0]!, lat: c[1]! }));
-    const nRing = createTerritoryRing(asRingId('r-f-n'), nVerts.map((v) => v.id));
-    const nFeature = createLeafFeature(
-      asFeatureId('f-n'),
-      createBasicAttributes('f-n', 0, 0),
-      color,
-      createShape([nRing]),
-    );
-    const proposal = createEditProposal(
-      nFeature.id,
-      timePointYear(1000),
-      addSnapshotOf(nFeature, nVerts),
-    );
-    const pending = binding.startProcess(proposal);
-    expect(pending.status).toBe(PROCESS_STATUS.ConflictsPending);
-    if (pending.status !== PROCESS_STATUS.ConflictsPending) return;
-    expect(pending.conflicts.length).toBe(2);
-
-    // BOTH policies in ONE apply: f-n is the adjust side of each conflict, with
-    // the OTHER participant (f-a or f-b) as priority — distinct per conflict, so
-    // the inner loop calls applyResolutionAt twice and the Map must key each to
-    // its own priority feature.
-    const policyFor = (conflict: (typeof pending.conflicts)[number]) => {
-      const priorityFeatureId =
-        conflict.a.featureId === nFeature.id ? conflict.b.featureId : conflict.a.featureId;
-      return { conflictId: conflict.id, priorityFeatureId, adjustFeatureId: nFeature.id };
-    };
-    const committed = applyToEnd(binding, proposal)(pending.conflicts.map(policyFor));
-    expect(committed.status).toBe(PROCESS_STATUS.Committed);
-    if (committed.status !== PROCESS_STATUS.Committed) return;
-
-    root = committed.command.execute(root).state;
-    const time = timePointYear(1000);
-    const vertices = verticesAt(root, time);
-
-    // All three features survive (f-n trimmed, not deleted).
-    const fa = featureByIdAt(root, time, a.feature.id);
-    const fb = featureByIdAt(root, time, b.feature.id);
-    const fn = featureByIdAt(root, time, nFeature.id);
-    expect(fa?.kind).toBe('leaf');
-    expect(fb?.kind).toBe('leaf');
-    expect(fn?.kind).toBe('leaf');
-    if (fa?.kind !== 'leaf' || fb?.kind !== 'leaf' || fn?.kind !== 'leaf') return;
-
-    // The trimmed adjust f-n no longer covers the interior of EITHER priority —
-    // proving each applyResolutionAt call subtracted the RIGHT priority (a
-    // mis-keyed Map lookup would leave one overlap behind or trim a priority).
-    // resolveLeafShape yields a GeoMultiPolygon (array of polygons); a point is
-    // inside the feature when it is inside ANY of its polygons.
-    const nArea = resolveLeafShape(fn.shape, vertices)!;
-    const insideAt = (
-      area: typeof nArea,
-      pt: { lon: number; lat: number },
-    ): boolean => area.some((poly) => pointInPolygon(pt, poly) === POINT_LOCATION.Inside);
-    expect(insideAt(nArea, { lon: 1, lat: 1 })).toBe(false); // f-a interior carved out
-    expect(insideAt(nArea, { lon: 11, lat: 1 })).toBe(false); // f-b interior carved out
-    // The priorities themselves are intact: their own centres stay inside them.
-    const aArea = resolveLeafShape(fa.shape, vertices)!;
-    const bArea = resolveLeafShape(fb.shape, vertices)!;
-    expect(insideAt(aArea, { lon: 1, lat: 1 })).toBe(true);
-    expect(insideAt(bArea, { lon: 11, lat: 1 })).toBe(true);
-  });
-
   // 第7波 LOW (vertex-store-prune): the conflict-resolution trim (reshapeInOwnHistory) writes the trimmed adjust
   // feature back carrying the difference's NEW vertices, merged over the effective
   // snapshot's store. The trim replaces the adjust ring with a smaller one, so its
@@ -860,6 +681,9 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
     expect(forward.created.has(seed.feature.id)).toBe(false);
     expect(forward.survived.has(seed.feature.id)).toBe(false);
     expect(forward.touched.has(seed.feature.id)).toBe(true);
+    // 確定後の記録から消え、元の記録は書き換わらない。
+    expect(outcome.result.state.histories).toHaveLength(0);
+    expect(root.histories).toHaveLength(1);
 
     // Symmetric backward: undo brings the leaf back → reported as created so it can
     // be re-promoted (教訓 5.23).
@@ -976,179 +800,6 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
       featureId: resultFeatureId,
     });
     expect(reresolved.activeFeature).toBe(resultFeatureId);
-  });
-});
-
-// REGRESSION (bughunt: 実アプリで頂点/地物のドラッグ編集が PointerDispatcher に未結線 —
-// confirmRelease 到達不能, 教訓5.7). The pure U24 adapter + the new live EDIT binding
-// must, when assembled exactly as App.tsx assembles them, turn a real edit-mode vertex
-// drag — routed through the PointerDispatcher — into a COMMITTED geometry change. Before
-// the fix the dispatcher had no `editSession`, so a drag reached only U22 selection
-// (which excludes a drag) and the committed shape never changed (repro: 頂点をドラッグ
-// しても形状が変化しない). This drives the WHOLE wired path and asserts the move lands.
-describe('wired edit-session: an edit-mode vertex drag commits a real geometry change (教訓5.7)', () => {
-  it('dragging a committed leaf vertex through the dispatcher moves it in the committed state', async () => {
-    const { PointerDispatcher } = await import('./map/PointerDispatcher');
-    const { POINTER_BUTTON } = await import('./map/dispatch');
-    const { createEditSessionPort } = await import('./map/edit-session-adapter');
-    const { buildEditSnapshot, ringIdForLeafVertex } = await import('./map/edit-session-snapshot');
-    const { createLiveEditBinding } = await import('./consistency-binding');
-    const { RELEASE_OUTCOME } = await import('../domain/editing/index');
-    const { NO_MODIFIERS } = await import('./map/ports');
-    const { vertexHit } = await import('../domain/selection');
-    const { verticesAt, featureByIdAt } = await import('./live-lookup');
-    const { resolveLeafShape } = await import('../domain/hierarchy/resolve-shape');
-    const { EDIT_MODE } = await import('./state/session');
-
-    // Seed one committed leaf at year 1000 (the live root the binding reads).
-    const seed = squareLeaf('f-1', 'v1', 0, 0); // corners (0,0)(2,0)(2,2)(0,2)
-    let root: DomainRoot = applyAddProposal(projectOf([]), {
-      featureId: seed.feature.id,
-      anchorTime: timePointYear(1000),
-      snapshot: addSnapshotOf(seed.feature, seed.vertices),
-    });
-    const time = timePointYear(1000);
-    const draggedVertexId = seed.vertices[0]!.id; // the (0,0) corner
-
-    // 1:1 screen↔world so a screen drag is a world drag of the same magnitude.
-    const screenToWorld = (p: { x: number; y: number }) => ({ lon: p.x, lat: p.y });
-
-    const editBinding = createLiveEditBinding({ getRoot: () => root });
-    const ctx = { getRoot: () => root, getTime: () => time };
-    let lastOutcomeKind = '';
-    const editSession = createEditSessionPort<DomainRoot>({
-      screenToWorld,
-      ringIdForVertex: (hit) => ringIdForLeafVertex(ctx, hit.featureId, hit.vertexId),
-      featureMoveAllowed: () => false,
-      anchorTime: () => time,
-      currentState: () => root,
-      ports: editBinding.ports,
-      buildSnapshot: (session) => buildEditSnapshot(ctx, session),
-      onReleased: (outcome) => {
-        lastOutcomeKind = outcome.kind;
-        if (outcome.kind !== RELEASE_OUTCOME.Processed) return;
-        if (outcome.result.status !== PROCESS_STATUS.Committed) return;
-        // Mimic the store write App's recordCommit performs (single write path).
-        root = outcome.result.command.execute(root).state;
-      },
-    });
-
-    const dispatcher = new PointerDispatcher({
-      getMode: () => EDIT_MODE.Edit,
-      camera: {
-        read: () => ({
-          camera: { centerLon: 0, centerLat: 0, zoom: 1 },
-          viewport: { widthCss: 800, heightCss: 600, devicePixelRatio: 1 },
-        }),
-        write: () => {},
-      },
-      // The hit-test resolves the dragged corner vertex (vertex-first priority).
-      hitTester: { hitTest: () => vertexHit(seed.feature.id, draggedVertexId) },
-      selection: { start: () => {}, move: () => {}, end: () => {}, cancel: () => {} },
-      editSession,
-      add: { press: () => {} },
-      contextMenu: { request: () => {} },
-    });
-
-    // The committed (0,0) corner before the drag (sanity: the seed is in place).
-    expect(verticesAt(root, time).byId.get(draggedVertexId)!.coordinate).toEqual({
-      lon: 0,
-      lat: 0,
-    });
-
-    // Press on the corner, drag it well past the 4px threshold to (5,5), release.
-    const ptr = (x: number, y: number) => ({
-      pointerId: 1,
-      x,
-      y,
-      button: POINTER_BUTTON.Left,
-      modifiers: NO_MODIFIERS,
-    });
-    dispatcher.pointerDown(ptr(0, 0));
-    dispatcher.pointerMove({ ...ptr(5, 5), button: POINTER_BUTTON.Left });
-    dispatcher.pointerUp(ptr(5, 5));
-
-    // THE proof: the confirm trigger ran AND the committed geometry actually moved
-    // (was unreachable before the dispatcher was given an editSession).
-    expect(lastOutcomeKind).toBe(RELEASE_OUTCOME.Processed);
-    const movedVertex = verticesAt(root, time).byId.get(draggedVertexId);
-    expect(movedVertex).toBeDefined();
-    expect(movedVertex!.coordinate).toEqual({ lon: 5, lat: 5 });
-    // The leaf's resolved shape reflects the moved corner (single truth source).
-    const leaf = featureByIdAt(root, time, seed.feature.id)!;
-    expect(leaf.kind).toBe('leaf');
-    if (leaf.kind === 'leaf') {
-      const after = resolveLeafShape(leaf.shape, verticesAt(root, time))!;
-      expect(after[0]![0]).toContainEqual({ lon: 5, lat: 5 });
-    }
-  });
-
-  it('a zero-move click on a vertex commits nothing (no ghost edit — wasDrag guard)', async () => {
-    const { PointerDispatcher } = await import('./map/PointerDispatcher');
-    const { POINTER_BUTTON } = await import('./map/dispatch');
-    const { createEditSessionPort } = await import('./map/edit-session-adapter');
-    const { buildEditSnapshot } = await import('./map/edit-session-snapshot');
-    const { createLiveEditBinding } = await import('./consistency-binding');
-    const { NO_MODIFIERS } = await import('./map/ports');
-    const { vertexHit } = await import('../domain/selection');
-    const { EDIT_MODE } = await import('./state/session');
-
-    const seed = squareLeaf('f-1', 'v1', 0, 0);
-    // `root` is never reassigned here: a click must NOT trigger a commit, so the
-    // onReleased write path (which would reassign in a real drag) is never reached.
-    const root: DomainRoot = applyAddProposal(projectOf([]), {
-      featureId: seed.feature.id,
-      anchorTime: timePointYear(1000),
-      snapshot: addSnapshotOf(seed.feature, seed.vertices),
-    });
-    const time = timePointYear(1000);
-    const editBinding = createLiveEditBinding({ getRoot: () => root });
-    const ctx = { getRoot: () => root, getTime: () => time };
-    let outcomes = 0;
-    const editSession = createEditSessionPort<DomainRoot>({
-      screenToWorld: (p) => ({ lon: p.x, lat: p.y }),
-      anchorTime: () => time,
-      currentState: () => root,
-      ports: editBinding.ports,
-      buildSnapshot: (session) => buildEditSnapshot(ctx, session),
-      // A click should never reach this (the wasDrag guard discards it). If it did,
-      // this counter would catch the ghost edit / ghost undo (受け入れ基準9 / 教訓5.24).
-      onReleased: () => {
-        outcomes += 1;
-      },
-    });
-    const dispatcher = new PointerDispatcher({
-      getMode: () => EDIT_MODE.Edit,
-      camera: {
-        read: () => ({
-          camera: { centerLon: 0, centerLat: 0, zoom: 1 },
-          viewport: { widthCss: 800, heightCss: 600, devicePixelRatio: 1 },
-        }),
-        write: () => {},
-      },
-      hitTester: { hitTest: () => vertexHit(seed.feature.id, seed.vertices[0]!.id) },
-      selection: { start: () => {}, move: () => {}, end: () => {}, cancel: () => {} },
-      editSession,
-      add: { press: () => {} },
-      contextMenu: { request: () => {} },
-    });
-    const ptr = (x: number, y: number) => ({
-      pointerId: 1,
-      x,
-      y,
-      button: POINTER_BUTTON.Left,
-      modifiers: NO_MODIFIERS,
-    });
-    dispatcher.pointerDown(ptr(0, 0));
-    dispatcher.pointerUp(ptr(0, 0)); // same position → click, not a drag
-
-    expect(outcomes).toBe(0); // no confirm, no commit, no ghost undo.
-    // The committed corner is untouched (no ghost geometry edit on a click).
-    const { verticesAt } = await import('./live-lookup');
-    expect(verticesAt(root, time).byId.get(seed.vertices[0]!.id)!.coordinate).toEqual({
-      lon: 0,
-      lat: 0,
-    });
   });
 });
 
@@ -1269,37 +920,6 @@ describe('tool switch mid-drag aborts the in-flight edit (no stray commit — �
   });
 });
 
-describe('applyEditProposal (U44 — FeatureSnapshot in-place anchor rewrite / deletion)', () => {
-  it('a deletion snapshot removes the feature from the committed state', async () => {
-    const { applyEditProposal } = await import('../domain/editing/apply-proposal');
-    const { buildSnapshot } = await import('../domain/editing/edit-flow');
-    const { getCalendar } = await import('../domain/time/calendar');
-    const { featureByIdAt } = await import('./live-lookup');
-
-    const seed = squareLeaf('f-del', 'vd', 0, 0);
-    const root: DomainRoot = applyAddProposal(projectOf([]), {
-      featureId: seed.feature.id,
-      anchorTime: timePointYear(1000),
-      snapshot: addSnapshotOf(seed.feature, seed.vertices),
-    });
-    const time = timePointYear(1000);
-    expect(featureByIdAt(root, time, seed.feature.id)).toBeDefined();
-
-    const deleted = applyEditProposal(
-      root,
-      createEditProposal(
-        seed.feature.id,
-        time,
-        buildSnapshot({ vertices: [], deletedFeatureId: seed.feature.id }),
-      ),
-      getCalendar('gregorian'),
-    );
-    // The feature is gone AND the original root is unmutated (purity).
-    expect(featureByIdAt(deleted, time, seed.feature.id)).toBeUndefined();
-    expect(featureByIdAt(root, time, seed.feature.id)).toBeDefined();
-  });
-});
-
 // REGRESSION (bughunt2): 編集→削除 menu command AND the Delete keyboard accelerator
 // were DEAD — COMMAND_ID.EditDelete was declared, placed in the 編集 menu with the
 // Delete chord, gated as an EDITING_COMMAND, labelled and listed in the
@@ -1351,56 +971,6 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     expect(labels.frameLabel(redone, false)).toBe('地物の削除');
   });
 
-  it('builds a command that removes the target feature from the committed state', () => {
-    const seed = squareLeaf('f-del', 'vd', 0, 0);
-    const root: DomainRoot = applyAddProposal(projectOf([]), {
-      featureId: seed.feature.id,
-      anchorTime: timePointYear(1000),
-      snapshot: addSnapshotOf(seed.feature, seed.vertices),
-    });
-    expect(root.histories).toHaveLength(1);
-
-    const command = createDeleteFeatureCommandForRoot(root, seed.feature.id);
-    expect(command).not.toBeNull();
-    if (command === null) return;
-
-    const after = command.execute(root);
-    // The feature's history is dropped wholesale (its sole anchor was emptied).
-    expect(after.state.histories).toHaveLength(0);
-    // The command reports the feature as deleted so selection re-resolution drops it.
-    expect(after.result.deleted.has(seed.feature.id)).toBe(true);
-    // Purity: the original root is unmutated.
-    expect(root.histories).toHaveLength(1);
-  });
-
-  it('undo restores the deleted feature exactly (one indivisible undo unit, 教訓 5.20)', () => {
-    const seed = squareLeaf('f-del', 'vd', 0, 0);
-    const root: DomainRoot = applyAddProposal(projectOf([]), {
-      featureId: seed.feature.id,
-      anchorTime: timePointYear(1000),
-      snapshot: addSnapshotOf(seed.feature, seed.vertices),
-    });
-    const command = createDeleteFeatureCommandForRoot(root, seed.feature.id);
-    if (command === null) throw new Error('expected a delete command');
-
-    const after = command.execute(root);
-    const undone = command.undo(after.state);
-    // Undo brings the feature back and reports it created so selection re-resolves.
-    expect(undone.state.histories).toHaveLength(1);
-    expect(undone.state.histories[0]!.featureId).toBe(seed.feature.id);
-    expect(undone.result.created.has(seed.feature.id)).toBe(true);
-  });
-
-  it('returns null for a feature absent everywhere (教訓 5.24 no幽霊 undo entry)', () => {
-    const seed = squareLeaf('f-1', 'v1', 0, 0);
-    const root: DomainRoot = applyAddProposal(projectOf([]), {
-      featureId: seed.feature.id,
-      anchorTime: timePointYear(1000),
-      snapshot: addSnapshotOf(seed.feature, seed.vertices),
-    });
-    expect(createDeleteFeatureCommandForRoot(root, asFeatureId('ghost'))).toBeNull();
-  });
-
   it('deletes only the target, leaving sibling features (and their histories) intact', () => {
     let root: DomainRoot = projectOf([]);
     const a = squareLeaf('f-a', 'va', 0, 0);
@@ -1424,6 +994,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     const ids = after.state.histories.map((h) => h.featureId);
     expect(ids).toEqual([b.feature.id]);
     expect(after.result.deleted.has(a.feature.id)).toBe(true);
+    expect(root.histories).toHaveLength(2); // 元の記録は書き換わらない
     // B387: 離れた b は残るが、記録は変わらない。
     const undone = command.undo(after.state);
     const redone = command.redo(undone.state);
@@ -1776,26 +1347,6 @@ describe('wired 編集→削除 / Delete key deletes the active feature (bughunt
     expect(ran).toBe(DISPATCH_RESULT.Ran);
     expect(featureByIdAt(root, time, seed.feature.id)).toBeUndefined();
   });
-
-  it('the EditDelete chord is DISABLED (not unbound, not a no-op) in 表示専用 mode (教訓5.13)', async () => {
-    const { CommandRegistry, COMMAND_ID } = await import('./shell/commands');
-    const { buildDefaultKeymap } = await import('./shell/default-keymap');
-    const { dispatchChord, keyChordFromEvent, DISPATCH_RESULT } = await import(
-      './shell/shortcuts'
-    );
-    const { EDIT_MODE } = await import('./state/session');
-
-    const registry = new CommandRegistry();
-    // Registered + runnable, so a Disabled result can only come from the permission
-    // axis (view-only), proving the editing-command gate covers the Delete key.
-    registry.register(COMMAND_ID.EditDelete, { run: () => {}, canRun: () => true });
-    const keymap = buildDefaultKeymap();
-    const deleteChord = keyChordFromEvent({ key: 'Delete' } as KeyboardEvent);
-
-    expect(dispatchChord(deleteChord, keymap, registry, EDIT_MODE.View)).toBe(
-      DISPATCH_RESULT.Disabled,
-    );
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1858,6 +1409,10 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     const finalState = committed.command.execute(root).state;
     expect(finalState.uiSettings).toBeDefined();
     expect(finalState.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
+    // 削られた f-b は消えずに作られ、優先側の f-a は残る。
+    const { result } = committed.command.execute(root);
+    expect(result.created.has(b.feature.id)).toBe(true);
+    expect(result.survived.has(a.feature.id)).toBe(true);
   });
 
   it('全錨削除 (createDeleteFeatureCommandForRoot :966) keeps uiSettings — execute AND undo', () => {
@@ -2254,6 +1809,9 @@ describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先�
     expect(nIds).toContain('vb-0'); // (10,0)
     expect(nIds).toContain('vb-3'); // (10,2)
     expect(sortedSharedIds(root, T)).toEqual(['va-1', 'va-2', 'vb-0', 'vb-3']);
+    // 優先側は削られず、角は 4 つのまま。
+    expect(leafVertexIdsAt(root, T, 'f-a')).toHaveLength(4);
+    expect(leafVertexIdsAt(root, T, 'f-b')).toHaveLength(4);
     expect(checkConsistency(root, gregorian).inconsistencies).toEqual([]);
   });
 

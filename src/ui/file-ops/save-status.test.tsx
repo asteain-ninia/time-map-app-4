@@ -33,7 +33,7 @@ import { createSessionStore, type SessionStore } from '../state/store';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 import { StatusMessageStore } from '../shell/status-message';
 
-import { FileOpsController } from './FileOpsController';
+import { FileOpsController, type FileDropHandlers } from './FileOpsController';
 import { buildEmptyProject, type SaveStatus } from './save-context';
 import { OVERWRITE_STRINGS } from './strings';
 
@@ -191,6 +191,7 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
 
     expect(screen.queryByTestId('overwrite-dialog')).not.toBeInTheDocument();
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
+    expect(api.save).not.toHaveBeenCalled();
   });
 
   it('確認していない保存先へは、自動保存が 1 バイトも書かない（A4-a）', async () => {
@@ -241,9 +242,7 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
     });
     expect(api.save).toHaveBeenCalledTimes(1);
 
-    await act(async () => {
-      store.getState().updateProjectSetting('gridVisible', false);
-    });
+    await touch(store);
     await act(async () => {
       tick?.();
     });
@@ -500,7 +499,13 @@ describe('上書き確認は排他（A1 / A2）— 確認したファイルと�
   it('確認を出している間は 開く / ドラッグ＆ドロップ / 新規 が走らない（致命の根）', async () => {
     // 確認中に別のファイルを読み込めると、「A を上書きする」を押した時点で保存先は
     // B になっており、**画面で確認したのとは別のファイルを初回確認なしで上書きする**。
-    const { registry, api } = await renderWithLoadedProject();
+    let handlers: FileDropHandlers | null = null;
+    const { registry, api } = await renderWithLoadedProject({
+      registerDropTarget: (h) => {
+        handlers = h;
+        return () => {};
+      },
+    });
 
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileSave);
@@ -508,13 +513,23 @@ describe('上書き確認は排他（A1 / A2）— 確認したファイルと�
     expect(screen.getByTestId('overwrite-dialog')).toBeInTheDocument();
 
     const loadsBefore = (api.load as ReturnType<typeof vi.fn>).mock.calls.length;
-    await act(async () => {
-      registry.dispatch(COMMAND_ID.FileOpen);
-    });
-    await act(async () => {
-      registry.dispatch(COMMAND_ID.FileNew);
-    });
+    const drop = {
+      preventDefault: () => {},
+      dataTransfer: { files: [Object.assign(new File([], 'b.gimoza'), { path: '/tmp/b.gimoza' })] },
+    } as unknown as React.DragEvent;
+    for (const start of [
+      () => registry.dispatch(COMMAND_ID.FileOpen),
+      () => handlers!.onDrop(drop),
+      () => registry.dispatch(COMMAND_ID.FileNew),
+    ]) {
+      await act(async () => {
+        start();
+      });
+      // 走り出すと、変更があるので未保存の確認が出る。
+      expect(screen.queryByTestId('unsaved-modal-root')).not.toBeInTheDocument();
+    }
     expect((api.load as ReturnType<typeof vi.fn>).mock.calls.length).toBe(loadsBefore);
+    expect(api.loadDropped).not.toHaveBeenCalled();
     // 確認はまだ生きていて、答えれば保存できる。
     await act(async () => {
       fireEvent.click(screen.getByTestId('overwrite-confirm'));

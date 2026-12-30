@@ -8,7 +8,7 @@
 // の 2 段にする。2 の走査は「新しい板を足したのに配線を忘れた」をその場で落とす。
 
 import { readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 import { render } from '@testing-library/react';
@@ -35,6 +35,7 @@ const MODAL_COMPONENTS = [
   'PreSaveConfirmDialog',
   // 右サイドバーの入力を捨てる前の確認（器は `ImpactConfirmDialog`）。
   'PropertyDraftConfirm',
+  'AnchorEditDialog',
 ] as const;
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
@@ -82,6 +83,14 @@ function openingTags(source: string, component: string): string[] {
 }
 
 describe('板の登録 — 出している場所は必ず名乗る口を渡す（決定 (13)）', () => {
+  it('useModalRegistration を呼ぶ部品は、全部この一覧にある', () => {
+    const callers = sourceFiles('src').flatMap((file) =>
+      readSourceText(file).includes('useModalRegistration(') ? [basename(file, '.tsx')] : [],
+    );
+    expect(callers).toContain('ImpactConfirmDialog');
+    expect(callers.filter((name) => !(MODAL_COMPONENTS as readonly string[]).includes(name))).toEqual([]);
+  });
+
   it.each(MODAL_COMPONENTS)('%s を出すすべての場所が onModalChange を渡す', (component) => {
     const offenders: string[] = [];
     for (const file of sourceFiles('src')) {

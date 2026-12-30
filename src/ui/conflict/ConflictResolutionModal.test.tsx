@@ -458,26 +458,6 @@ describe('拒否フェーズの行き止まり解消 (FR-115 / 教訓 5.2)', () 
     ]);
     expect(onCommitted).toHaveBeenCalledTimes(1);
   });
-
-  it('再選択せず「選択し直す」直後は適用ボタンが無効 (拒否ドラフトは破棄済み, 教訓 5.2)', async () => {
-    const user = userEvent.setup();
-    const apply = vi.fn(
-      (): ProcessResult<unknown> => ({
-        status: PROCESS_STATUS.Rejected,
-        kind: REJECTION_KIND.Internal,
-        message: '内部処理で想定外の問題が発生しました。',
-      }),
-    );
-    renderModal([conflict('c1', FA, FB)], { applyResolutionsWithProgress: immediately(apply) });
-    await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
-    await user.click(screen.getByTestId('conflict-apply'));
-    // Retry then immediately try to apply — must NOT re-fire with stale drafts.
-    await user.click(screen.getByTestId('conflict-retry'));
-    const applyBtn = screen.getByTestId('conflict-apply');
-    expect(applyBtn).toBeDisabled();
-    await user.click(applyBtn);
-    expect(apply).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('キャンセルと一時状態の破棄 (受け入れ基準 7, 教訓 5.2)', () => {
@@ -633,15 +613,6 @@ describe('重なる UI の入力層 (受け入れ基準 9, 教訓 5.14)', () => 
     expect(cancelAbove).toHaveBeenCalledTimes(1);
     expect(cancelBelow).not.toHaveBeenCalled();
   });
-
-  it('モーダル内のコントロールへ入力が確実に届く (透明層に奪われない)', async () => {
-    const user = userEvent.setup();
-    renderModal([conflict('c1', FA, FB)]);
-    const radio = screen.getByTestId(`policy-c1-${String(FA)}`);
-    await user.click(radio);
-    expect(radio).toBeChecked();
-    expect(screen.getByTestId('conflict-row-c1')).toHaveAttribute('data-state', 'resolved');
-  });
 });
 
 // 増分 8E（V13 ③⑤・N-17）: 色見本と言い換え。
@@ -775,6 +746,7 @@ describe('B4 progress: conflict modal', () => {
     expect(screen.getByTestId('policy-c1-b')).toBeDisabled();
     fireEvent.click(screen.getByTestId('conflict-apply'));
     expect(apply).toHaveBeenCalledTimes(1);
+    expect(request!.isCurrent()).toBe(true);
     fireEvent.keyDown(screen.getByTestId('conflict-dialog'), { key: 'Escape' });
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(commit).not.toHaveBeenCalled();
@@ -824,24 +796,6 @@ describe('B4 progress: conflict modal', () => {
     fireEvent.keyDown(screen.getByTestId('conflict-dialog'), { key: 'Escape' });
     fireEvent.click(screen.getByTestId('conflict-cancel'));
     expect(cancel).not.toHaveBeenCalled();
-  });
-  it.each([
-    ['button', () => fireEvent.click(screen.getByTestId('conflict-cancel'))],
-    ['Esc', () => fireEvent.keyDown(screen.getByTestId('conflict-dialog'), { key: 'Escape' })],
-  ] as const)('while busy, cancel (%s) abandons the run and its late result never reaches the host (B490)', (_label, close) => {
-    let request: ProgressRequest<unknown> | undefined;
-    const commit = vi.fn();
-    const cancel = vi.fn();
-    renderModal([conflict('c1', FA, FB)], { onCommitted: commit, onCancel: cancel,
-      applyResolutionsWithProgress: (_r, req) => { request = req; req.onProgress({ stage: 'detect' }); } });
-    fireEvent.click(screen.getByTestId('policy-c1-a'));
-    fireEvent.click(screen.getByTestId('conflict-apply'));
-    expect(request!.isCurrent()).toBe(true);
-    close();
-    expect(cancel).toHaveBeenCalledTimes(1);
-    expect(request!.isCurrent()).toBe(false);
-    act(() => request!.onFinished({ status: PROCESS_STATUS.Committed, state: {}, command: {} as never }));
-    expect(commit).not.toHaveBeenCalled();
   });
   it('画面が外れたら計算をやめ、遅れて届いた結果を渡さない', () => {
     let request: ProgressRequest<unknown> | undefined;

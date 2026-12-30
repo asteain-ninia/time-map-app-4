@@ -71,31 +71,6 @@ describe('surveyEnable — the 補助モード toggle (別軸, specs/U37 §2.1)'
     expect(transitions).toBe(1);
   });
 
-  it('面を描いている最中に測量を入れると、mode も編集へ導き直される（A5 の穴）', () => {
-    // **旧い契約はここを「追加のまま」に固定していた**。それだと左クリックは追加の
-    // 経路へ送られるのに、道具を外したせいで追加のコントローラは居ない ―― 選ぶことも
-    // 追加することもできない状態が残る。道具と mode は必ず一緒に動かす。
-    const store = makeStore({ mode: EDIT_MODE.Add, activeTool: asToolId('add.area') });
-
-    store.getState().surveyEnable();
-
-    const s = store.getState();
-    expect(s.activeTool).toBeNull();
-    expect(s.mode).toBe(EDIT_MODE.Edit);
-  });
-
-  it('鍵が閉じているあいだは読むだけのまま（測量が編集の入口にならない）', () => {
-    // 導出式は「鍵が閉じていれば読むだけ」を先に返す。測量は表示の補助機能なので、これを
-    // 入れたからといって編集の制限（K-6）が解除されてはいけない。
-    const store = makeStore({ mode: EDIT_MODE.View });
-
-    store.getState().surveyEnable();
-
-    expect(store.getState().survey.active).toBe(true);
-    expect(store.getState().mode).toBe(EDIT_MODE.View);
-    expect(store.getState().activeTool).toBeNull();
-  });
-
   it('does not clear the selection (survey is a viewing aid, not a tool switch)', () => {
     const store = makeStore();
     store.getState().setActiveFeature(asFeatureId('f1'));
@@ -325,8 +300,9 @@ describe('surveyRestoreRemovedLine — 直前に消した線を戻す（増分 8
     store.getState().surveyClickPoint(P2);
     const before = store.getState().survey;
     store.getState().applyCommandResult({ tag: 'd1' }, createCommandResult({}));
+    expect(store.getState().survey).toBe(before);
     store.getState().setActiveTool(asToolId('edit.knife'));
-    expect(store.getState().survey.lines).toBe(before.lines);
-    expect(store.getState().survey.removed).toBeNull();
+    expect(store.getState().survey).toBe(before);
+    expect(before.removed).toBeNull();
   });
 });

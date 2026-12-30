@@ -26,6 +26,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FrameScheduler } from '../../render/frame-scheduler';
+import { worldToScreen } from '../../render';
 import type { Camera } from '../../render/camera';
 import type { DrawPrimitive } from '../../render/map-renderer';
 
@@ -115,7 +116,7 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
     mount.remove();
   });
 
-  it('coalesces tool-draft draws (drawAdd / drawKnife) and the LAST overlay wins on the deferred frame', () => {
+  it.each(['drawAdd', 'drawKnife'] as const)('coalesces tool-draft draws (%s) and the LAST overlay wins on the deferred frame', (draw) => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
     document.body.appendChild(mount);
@@ -136,19 +137,18 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
     ];
 
     // A tool-draft move burst: many overlay draws within one frame.
-    for (let i = 1; i <= 10; i += 1) ports.drawAdd(overlayAt(i));
+    for (let i = 1; i <= 10; i += 1) ports[draw](overlayAt(i));
 
     // Nothing painted synchronously; one frame scheduled.
     expect(ctx.clearRects).toBe(clearsBefore);
     expect(fake.pending()).toBe(1);
 
-    // The single frame composes ONCE. The renderer's last point arc must reflect the LAST
-    // overlay (lon = 10), proving the latest draft — not a stale one — survived the
-    // coalescing (no lost update).
+    // The single frame composes ONCE, and the only point it draws is the LAST overlay (lon = 10).
+    ctx.arcs = [];
     fake.tick(16);
     expect(ctx.clearRects).toBe(clearsBefore + 1);
-    // The fill-style red overlay point is the LAST arc recorded this composite.
-    expect(ctx.arcs.length).toBeGreaterThan(0);
+    const { camera, viewport } = ports.readCamera();
+    expect(ctx.arcs.map((arc) => arc.x)).toEqual([worldToScreen({ lon: 10, lat: 0 }, camera, viewport).x]);
 
     scheduler.dispose();
     ports.dispose();

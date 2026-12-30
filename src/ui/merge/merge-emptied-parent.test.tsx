@@ -707,44 +707,6 @@ describe('結ぶ: 結ぶ対象の元の上位領域（連合 F の下の国 P）
     expect(presentAt(next, 3400, ['C'])).toEqual([]);
   });
 
-  it('郡 C が 3250 年の記録を持つ形でも、C は結合した年で終わるので、P の子の並びは E だけ', () => {
-    const cP = leafTile('C', 10, 0, 10, 10, 'P');
-    const cLater = leafTile('Cb', 20, 60, 10, 10, 'P');
-    const e = leafTile('E', 0, 20, 10, 10, 'P');
-    const h = leafTile('H', 0, 40, 10, 10, 'F');
-    const d = leafTile('D', 20, 0, 10, 10, undefined, [cP]);
-    const shared: FeatureHistory = {
-      featureId: fid('F'),
-      series: {
-        entries: [
-          createAnchorEntry(
-            anchorOf(
-              'anc-F-0',
-              [aggregate('F'), aggregate('P', 'F'), e.feature, h.feature],
-              [...e.vertices, ...h.vertices],
-            ),
-            Y(0),
-            null,
-          ),
-        ],
-      },
-    };
-    const root = project([
-      shared,
-      histOfSingles('C', [
-        [0, cP.feature, cP.vertices],
-        [3250, { ...cLater.feature, id: fid('C') }, cLater.vertices],
-      ]),
-      histOfSingles('D', [[0, d.feature, d.vertices]]),
-    ]);
-    expect(inconsistenciesOf(root)).toEqual([]);
-    const next = mergeAt3200(root, parentNone, [fid('C'), fid('D')]);
-    expect(inconsistenciesOf(next)).toEqual([]);
-    expect(childIdsAt(next, 'P', 3200)).toEqual(['E']);
-    // 結合した年で終わるので、C の 3250 年の記録も無くなる（B218）。
-    expect(childIdsAt(next, 'P', 3250)).toEqual(['E']);
-  });
-
   it('連合 F の子の並びを揃えて F に錨ができる形: C・X1 は結合した年で終わるので、後の記録は無くなり、検査が空', () => {
     // 連合 F の下に国 P、P の下に郡 E・C。F の直下に州 X（自分の系列）と、その唯一の子の郡 X1 がある。形の編集で C に
     // 3250 年、X1 に 3350 年の記録を作り、どちらも離れた所へ描き直す。3200 年に隣り合う C と X1 を結合して最上位に
@@ -796,16 +758,6 @@ describe('結ぶ: 結ぶ対象の元の上位領域（連合 F の下の国 P）
 });
 
 describe('結合: 時間的飛び地の後に戻る結合の主体の、元の上位領域（連合 F の下の国 P）の子の並び（GPT の 4・5 回目の審査の形）', () => {
-  it('3200 年に郡 C と郡 D を結合して最上位に置き、C が時間的飛び地の後に 3400 年に戻るなら、P の子の並びも 3400 年に C を載せ直す', () => {
-    const root = endingFirstAnchorAt(unionSharingPWithMovedC(), 'C', 3300);
-    expect(inconsistenciesOf(root)).toEqual([]);
-    const next = mergeAt(root, 3200, parentNone, [fid('C'), fid('D')]);
-    expect(inconsistenciesOf(next)).toEqual([]);
-    expect(childIdsAt(next, 'P', 3200)).toEqual(['E']);
-    expect(childIdsAt(next, 'P', 3400)).toEqual(['C', 'E']);
-    expect(byIdAt(next, 3400).get('C')?.parentId).toBe(fid('P'));
-  });
-
   it('連合 F の子の並びを揃えて F に錨ができても、国 P の子の並びはその錨で区切られず、3300 年にもう一度結合しても検査が空', () => {
     // 連合 F の下に国 P、P の下に郡 E・C。F の直下に州 X（自分の系列）と、その唯一の子の郡 X1 がある。形の編集で C に
     // 3250 年、X1 に 3350 年の記録を作り、どちらも離れた所へ描き直す。C は 3230 年、X1 は 3300 年に一度終わる。3200

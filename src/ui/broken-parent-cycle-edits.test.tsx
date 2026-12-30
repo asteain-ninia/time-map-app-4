@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { parentExisting } from '../domain/affiliation/decision';
+import { PROCESS_STATUS } from '../domain/consistency/index';
 import type { Feature } from '../domain/feature';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { checkConsistency } from '../domain/persistence/consistency';
@@ -55,6 +56,7 @@ describe('所属が輪になっている壊れた記録の編集は、必ず終�
 
   it('どの歴史の錨の存続期間の編集も、確定か理由つきの断りになる', () => {
     let committed = 0;
+    const refused = new Set<string>();
     for (const { featureId, series } of root.histories) {
       for (const { anchor } of series.entries) {
         for (const intent of [
@@ -65,12 +67,18 @@ describe('所属が輪になっている壊れた記録の編集は、必ず終�
           buildDeleteAnchorIntent(featureId, anchor.id),
         ]) {
           const started = createLiveIntervalBinding({ getRoot: () => root }).start(intent);
-          if (started.ok) committed += 1;
-          else expect(started.reason, `${String(featureId)} ${intent.op}`).toBeDefined();
+          if (!started.ok) {
+            refused.add(started.reason.code);
+            continue;
+          }
+          // 途中の例外は `Rejected` になって返る。
+          expect(started.result.status, `${String(featureId)} ${intent.op}`).toBe(PROCESS_STATUS.Committed);
+          committed += 1;
         }
       }
     }
     expect(committed).toBeGreaterThan(20);
+    expect([...refused].sort()).toEqual(['endBeyondNextEnd', 'endNotAfterStart', 'startCrossesAnchor', 'wouldBeEmpty']);
   });
 
   it('どの地物も、全部の年から削除できる', () => {

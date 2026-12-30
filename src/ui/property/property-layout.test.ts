@@ -24,7 +24,8 @@ import { readSourceText } from '../../test-support/read-source-text';
 
 // 改行は `readSourceText` が LF に揃える（CRLF のチェックアウトで規則の照合が外れないように）。
 const here = dirname(fileURLToPath(import.meta.url));
-const css = readSourceText(resolve(here, 'property.css'));
+// 注釈は除く。残すと、注釈の直後の宣言を `decl` が「無い」と読む。
+const css = readSourceText(resolve(here, 'property.css')).replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** セレクタが完全一致する最初の規則の本体を取り出す（shell-layout.test.ts と同じ作法）。 */
 function ruleBody(selector: string): string {

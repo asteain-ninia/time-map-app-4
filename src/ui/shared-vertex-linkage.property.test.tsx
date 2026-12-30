@@ -26,6 +26,7 @@ import { createEditProposal } from '../domain/consistency/index';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
 import type { FeatureSnapshot } from '../domain/editing/edit-flow';
+import { ShareLandingCollapseError } from '../domain/editing/share-landing-refusal';
 import {
   createLeafFeature,
   createLineFeature,
@@ -186,7 +187,9 @@ function commitEdit(root: DomainProject, featureId: FeatureId, snapshot: Feature
   let next: DomainProject;
   try {
     next = applyEditProposal(root, createEditProposal(featureId, T, snapshot), calendar);
-  } catch {
+  } catch (error) {
+    // 吸着で輪や線がつぶれるときの断りだけを受ける。
+    if (!(error instanceof ShareLandingCollapseError)) throw error;
     return REFUSED;
   }
   if (ringHierarchyViolationsIntroduced(root, next).length > 0) return REFUSED;
@@ -367,17 +370,22 @@ describe('共有頂点の性質（今の作りの入口: 確定・関門・共�
   });
 
   it('移動・吸着・共有解除のランダムな列で、操作のたびに性質が保たれる', () => {
+    const done: Record<Op['kind'], number> = { move: 0, moveBack: 0, noopMove: 0, snap: 0, unshare: 0 };
     fc.assert(
       fc.property(fc.array(opArb, { minLength: 1, maxLength: 12 }), (ops) => {
         let root = baseProject();
         ops.forEach((op, i) => {
           const label = `#${String(i)} ${JSON.stringify(op)}`;
-          root = applyOp(root, op, label);
+          const next = applyOp(root, op, label);
+          if (next !== root) done[op.kind] += 1;
+          root = next;
           checkInvariants(root, label);
         });
       }),
       { seed: SEED, numRuns: NUM_RUNS },
     );
+    // どの操作も、断られてばかりではない。
+    for (const [kind, count] of Object.entries(done)) expect(count, kind).toBeGreaterThan(50);
   });
 });
 

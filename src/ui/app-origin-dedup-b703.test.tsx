@@ -90,8 +90,8 @@ describe('B703: 由来を表示するときだけ番号でまとめる', () => {
     const loaded = loadTmapBytes('/tmp/b703.gimoza', buildTmap({ manifest, baseMapImage: new Uint8Array() }));
     if (!loaded.ok) throw new Error(loaded.reason);
     expect(loaded.manifest).toEqual(manifest);
-    const app = await mountApp(latestStore, p);
-    // mountApp の初回の開く操作は通常のIPCの形を使う。もう一度、実ZIPから読んだ記録を渡す。
+    // 空の書類から始め、実ZIPから読んだ記録を開く。
+    const app = await mountApp(latestStore, buildEmptyProject());
     app.api.next = async () => loaded;
     await app.key('o', { ctrlKey: true, code: 'KeyO' });
     await app.moveTo(1550);

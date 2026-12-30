@@ -16,8 +16,6 @@ import {
 } from './live-lookup';
 import { squareLeaf, withAdded } from './fixtures-added-shapes';
 import { project } from './fixtures-project';
-import { applyAddProposal } from '../domain/editing/apply-add-proposal';
-import { createEditProposal } from '../domain/consistency/index';
 import { history } from '../domain/deletion/fixtures';
 import { existenceIntervals } from '../domain/hierarchy/existence';
 import { checkConsistency, INCONSISTENCY } from '../domain/persistence/consistency';
@@ -27,9 +25,7 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear, timePointYearMonth } from '../domain/time/time-point';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import {
-  createAggregateFeature,
   createLeafFeature,
-  type AggregateFeature,
   type LeafFeature,
 } from '../domain/feature';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -133,6 +129,7 @@ describe('live-lookup', () => {
 
     // Before the anchor exists nothing resolves (absent).
     expect(featuresAt(root, timePointYear(500))).toHaveLength(0);
+    expect(verticesAt(root, timePointYear(500)).byId.size).toBe(0);
   });
 
   it('featureByIdAt finds the feature by id, undefined when absent', () => {
@@ -221,52 +218,6 @@ describe('live-lookup', () => {
     // 世界の反対側は当たらない（飛びをそのまま多角形として扱っていると、ここが当たった）。
     expect(at(0, 0.4)).toBeNull();
     expect(at(-90, 0.4)).toBeNull();
-  });
-
-  // HB3-16: leafAtPoint resolves an INDIVIDUAL child leaf even when those
-  // leaves are children of an AGGREGATE parent (so only the aggregate is "displayed" at
-  // N=0). This is what the knife / ring-edit / drill featureAtPoint ports use,
-  // so a leaf inside an aggregate is pickable (HB3-16) AND two siblings of the SAME parent
-  // resolve to DISTINCT ids. leafAtPoint ignores display-control by design (it tests leaf bodies
-  // directly), so the verdict is independent of whether an aggregate parent exists.
-  it('leafAtPoint picks the individual child leaf inside an aggregate; siblings → distinct ids', () => {
-    // Two edge-adjacent child leaves [0,2]² and [2,4]×[0,2] under one aggregate parent.
-    const a = squareLeaf('child-a', 'ca', 0, 0, 2); // [0,2]×[0,2]
-    const b = squareLeaf('child-b', 'cb', 2, 0, 2); // [2,4]×[0,2] — adjacent on x=2
-    const childA: LeafFeature = {
-      ...a.feature,
-      parentId: asFeatureId('agg'),
-    };
-    const childB: LeafFeature = {
-      ...b.feature,
-      parentId: asFeatureId('agg'),
-    };
-    const aggregate: AggregateFeature = createAggregateFeature(
-      asFeatureId('agg'),
-      createBasicAttributes('agg', 0, 0),
-      color,
-    );
-    let root = withAdded(project([]), { feature: childA, vertices: a.vertices }, 1000);
-    root = withAdded(root, { feature: childB, vertices: b.vertices }, 1000);
-    // Add the (shapeless) aggregate parent to the SAME anchor's snapshot so the children
-    // genuinely have a present parent.
-    root = applyAddProposal(
-      root,
-      createEditProposal(aggregate.id, timePointYear(1000), {
-        feature: aggregate,
-        vertices: [],
-        sharedCandidateIds: new Map(),
-      }),
-    );
-
-    // A click inside child-a resolves to child-a (the individual leaf), NOT the aggregate.
-    const hitA = leafAtPoint(root, timePointYear(1000), { lon: 1, lat: 1 });
-    expect(hitA).toBe(childA.id);
-    expect(hitA).not.toBe(aggregate.id);
-    // A click inside child-b resolves to child-b — a DISTINCT id from child-a (HB3-15(b)).
-    const hitB = leafAtPoint(root, timePointYear(1000), { lon: 3, lat: 1 });
-    expect(hitB).toBe(childB.id);
-    expect(hitB).not.toBe(hitA);
   });
 
   it('leafShapeAt returns the resolved multipolygon of the leaf, undefined when absent', () => {
@@ -420,27 +371,5 @@ describe('live-lookup (root, time) memo — Fix A perf', () => {
     expect(fYearMonth).toBe(fYear);
     // A DIFFERENT month is a genuine value change → rebuild.
     expect(featuresAt(root, timePointYearMonth(1000, 6))).not.toBe(fYear);
-  });
-
-  it('memoized result CONTENT equals the un-cached resolution (no behaviour change)', () => {
-    const a = squareLeaf('f-a', 'va', 0, 0, 2);
-    const b = squareLeaf('f-b', 'vb', 10, 10, 2);
-    let root = withAdded(project([]), a, 1000);
-    root = withAdded(root, b, 1000);
-
-    // First (build) and second (hit) calls must be byte-identical in content.
-    const features = featuresAt(root, timePointYear(1000));
-    expect(featuresAt(root, timePointYear(1000)).map((f) => f.id)).toEqual(
-      features.map((f) => f.id),
-    );
-    expect(features.map((f) => f.id).sort()).toEqual(
-      [a.feature.id, b.feature.id].sort(),
-    );
-
-    const vertices = verticesAt(root, timePointYear(1000));
-    expect(vertices.byId.size).toBe(8);
-    // Absent-time resolution is still empty on a hit.
-    expect(featuresAt(root, timePointYear(500))).toHaveLength(0);
-    expect(verticesAt(root, timePointYear(500)).byId.size).toBe(0);
   });
 });

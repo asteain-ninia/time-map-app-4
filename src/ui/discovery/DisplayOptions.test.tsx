@@ -69,9 +69,9 @@ function withLabelledLeaf(root: DomainRoot, idRaw: string, kindLabel: string): D
 /** 島国 2 件・州 1 件・札なし 1 件。 */
 function projectWithKindLabels(): DomainRoot {
   let root = project([]);
-  root = withLabelledLeaf(root, 'f1', '島国');
+  root = withLabelledLeaf(root, 'f1', '州');
   root = withLabelledLeaf(root, 'f2', '島国');
-  root = withLabelledLeaf(root, 'f3', '州');
+  root = withLabelledLeaf(root, 'f3', '島国');
   root = withLabelledLeaf(root, 'f4', '');
   return root;
 }
@@ -217,10 +217,11 @@ describe('表示 ▾ — 種別（FR-40 の札）ごとの 3 トグル（増分 
   it('いま世界に在る札ごとに 1 行が出て、件数の多い順に並ぶ', () => {
     setup(projectWithKindLabels());
     open();
-    expect(screen.getByTestId('display-filter-label-row-島国')).toBeInTheDocument();
-    expect(screen.getByTestId('display-filter-label-row-州')).toBeInTheDocument();
     // 札の無い地物は行を作らない。
-    expect(screen.queryByTestId('display-filter-label-row-')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId(/^display-filter-label-row-/).map((row) => row.dataset['testid'])).toEqual([
+      'display-filter-label-row-島国',
+      'display-filter-label-row-州',
+    ]);
   });
 
   it('［非表示］はその札の地物を表示から外す', () => {
