@@ -21,7 +21,7 @@
 
 import { samePointAcrossSeam } from './geo/seam';
 import { nextRawId, type IdGeneratorState, type TimeSource } from './id-generator';
-import { asVertexId, type FeatureId, type VertexId } from './ids';
+import { asVertexId, stringTupleKey, type FeatureId, type VertexId } from './ids';
 import { createVertex, getVertex, setVertex, type VertexStore } from './vertex';
 
 // ---------------------------------------------------------------------------
@@ -48,8 +48,8 @@ export interface ShapeReference {
 /** Stable string key identifying a container (for same-container detection). */
 export function containerKey(container: ShapeContainer): string {
   return container.kind === 'ring'
-    ? `ring:${container.featureId}:${container.ringId}`
-    : `line:${container.featureId}`;
+    ? stringTupleKey(['ring', container.featureId, container.ringId])
+    : stringTupleKey(['line', container.featureId]);
 }
 
 // ---------------------------------------------------------------------------

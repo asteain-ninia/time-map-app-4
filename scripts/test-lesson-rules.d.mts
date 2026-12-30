@@ -19,6 +19,15 @@ export declare const PAST_EDIT_WRITE_FILES: Readonly<Record<string, { readonly c
 export declare const RECORD_PRESENCE_READS: readonly string[];
 export declare const RECORD_PRESENCE_READ_FILES: Readonly<Record<string, string>>;
 export declare const RAW_RESOLVE_AT_FILES: Readonly<Record<string, string>>;
+export declare const RAW_RESOLVE_AT_WRAPPERS: readonly string[];
+export declare const UNFOLDED_COORDINATE_COMPARE_FILES: Readonly<Record<string, string>>;
+export declare const UNFOLDED_COORDINATE_COMPARES: readonly string[];
+export declare const VERTEX_DELETE_BINDING_WIRING: {
+  readonly file: string;
+  readonly variable: string;
+  readonly factory: string;
+  readonly forbidden: readonly string[];
+};
 export declare const SCAN_TEST_FILE_PATTERN: RegExp;
 export declare const SCAN_FIXTURE_FILE_PATTERN: RegExp;
 export declare const TEXT_QUERY_NAME_PATTERN: RegExp;

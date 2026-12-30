@@ -7,7 +7,7 @@ import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
-import { FEATURE_KIND, referencedVertexIds, withAttributes, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
+import { FEATURE_KIND, isAreaFeature, referencedVertexIds, withAttributes, withLeafShape, withParentId, type Feature, type LeafFeature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type ShapeToolIdPorts, type VertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
@@ -619,7 +619,7 @@ function unselectedLater(before: Root, after: Root, year: number, mergeTargets: 
   return failures;
 }
 const stepArb = fc.record({
-  kind: fc.constantFrom('split', 'merge'),
+  kind: fc.constantFrom('split' as const, 'merge' as const),
   year: fc.constantFrom(1000, 1050, 1100, 1200, 1300, 1400, 1500),
   pick: fc.nat({ max: 15 }),
   other: fc.nat({ max: 15 }),
@@ -726,9 +726,10 @@ function parentsWorld(): Root {
   const parented = root.histories.map(h => h.featureId === fid('Z') ? h : {
     ...h, series: { entries: h.series.entries.map(e => ({
       ...e, anchor: { ...e.anchor, snapshot: {
-        ...e.anchor.snapshot, features: e.anchor.snapshot.features.map(f => ({
-          ...f, parentId: fid(h.featureId === fid('C') ? 'Q' : 'P'),
-        })),
+        ...e.anchor.snapshot, features: e.anchor.snapshot.features.map(f => {
+          if (!isAreaFeature(f)) throw new Error('expected area fixture');
+          return withParentId(f, fid(h.featureId === fid('C') ? 'Q' : 'P'));
+        }),
       } },
     })) },
   });

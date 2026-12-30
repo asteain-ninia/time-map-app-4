@@ -191,6 +191,7 @@ function reject(
 
 function resolvePropertyDecision(
   byId: ReadonlyMap<FeatureId, Feature>,
+  targetIds: readonly FeatureId[],
   decision: PropertyDecision,
 ):
   | { readonly ok: true; readonly props: NewFeatureProperties }
@@ -198,7 +199,7 @@ function resolvePropertyDecision(
   if (decision.kind === PROPERTY_DECISION.New) {
     return { ok: true, props: decision.properties };
   }
-  const source = byId.get(decision.sourceId);
+  const source = targetIds.includes(decision.sourceId) ? byId.get(decision.sourceId) : undefined;
   if (source === undefined) {
     return {
       ok: false,
@@ -349,7 +350,7 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
   }
 
   // プロパティ実体化 (FR-52)。
-  const propsResult = resolvePropertyDecision(byId, propertyDecision);
+  const propsResult = resolvePropertyDecision(byId, uniqueTargets, propertyDecision);
   if (!propsResult.ok) return propsResult.rejection;
   const props = propsResult.props;
 

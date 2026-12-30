@@ -617,6 +617,34 @@ describe('提案の付随情報と拒否の種類', () => {
     }
   });
 
+  it('B1308: 同じ年に居るが結合対象でない地物を引き継ぎ元に選べない。選べる対象からは引き継げる', () => {
+    const a = rectLeaf('a', 0, 0, 10, 10);
+    const b = rectLeaf('b', 10, 0, 20, 10);
+    const c = rectLeaf('c', 30, 0, 40, 10);
+    const features = featuresOf([a, b, c]);
+    const vertices = storeOf(a, b, c);
+    const targets = [a.feature.id, b.feature.id];
+    const common = { features, vertices, targetIds: targets, parentDecision: parentNone };
+    const ids = makeIdPorts();
+    const rejected = buildMergeProposal({ ...common, propertyDecision: propertyInherit(c.feature.id), ids });
+    expect(rejected).toEqual({
+      status: MERGE_STATUS.Rejected, kind: 'inherit-source', message: MSG_MERGE_INHERIT_SOURCE,
+      detail: { sourceId: c.feature.id },
+    });
+    // 断った案が採番も進めないこと。
+    expect(ids.nextFeatureId()).toBe(fid('m-f0'));
+    const eligible = propertyInheritCandidates(features, targets).map((x) => x.featureId);
+    expect(eligible).toEqual(targets);
+    for (const source of [a.feature, b.feature]) {
+      const p = proposalOf(buildMergeProposal({
+        ...common, propertyDecision: propertyInherit(source.id), ids: makeIdPorts(),
+      }));
+      expect(p.propertySourceId).toBe(source.id);
+      expect(p.nextFeatures.find((f) => f.id === p.resultFeatureId)?.attributes.name).toBe(source.attributes.name);
+      expect(p.nextFeatures.find((f) => f.id === c.feature.id)).toBe(c.feature);
+    }
+  });
+
   it('経度180度以上の辺ができる和は、長い辺として断る', () => {
     const wide = rectLeaf('wide', -170, -80, 10, 80);
     const other = rectLeaf('other', 60, 5, 180, 10);

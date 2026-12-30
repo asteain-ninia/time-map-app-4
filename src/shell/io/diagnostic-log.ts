@@ -312,7 +312,8 @@ export async function appendDiagnosticLog(env: DiagnosticLogEnv, record: unknown
  * ファイルが作られる前に実行されるため、ファイルがまだ存在しなくても今日の予定ファイル名を
  * 保持件数に含める。そうしないと、既存の 7 世代に今日の新規ファイルが加わり一時的に 8 世代になる。
  * 時計のずれで未来の日付のファイルが上位に来ても、使用中の今日のファイル自体は削除しない。
- * ディレクトリが存在しない場合や一覧取得・削除の失敗は例外を投げずに終了し、起動を止めない。
+ * ディレクトリが存在しない場合や一覧取得の失敗は例外を投げずに終了し、起動を止めない。
+ * 個々のファイルの削除に失敗しても、ほかの古いファイルの削除は続ける。
  */
 export async function pruneDiagnosticLogs(env: DiagnosticLogEnv): Promise<void> {
   try {
@@ -333,7 +334,11 @@ export async function pruneDiagnosticLogs(env: DiagnosticLogEnv): Promise<void> 
       // 使用中の今日のファイルは削除しない。時計の巻き戻しで未来の日付のファイルが新しい順の上位に
       // 来た場合への防御である。
       if (name === todayName) continue;
-      await env.fs.remove(join(env.dir, name));
+      try {
+        await env.fs.remove(join(env.dir, name));
+      } catch {
+        // B1305: ほかのアプリが開いているなど、この 1 件を消せなくても残りを整理する。
+      }
     }
   } catch {
     // 起動時の整理は可能な範囲で実行し、起動を止めたり異常終了させたりしない（FR-117）。
