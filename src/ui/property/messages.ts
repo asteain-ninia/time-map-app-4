@@ -6,6 +6,7 @@
 // one-to-one (受け入れ基準 1, 教訓 5.29). Stringly-duplicated copies would let a
 // branch drift; the single table prevents it.
 
+import { POINT_APPEARANCE_STRINGS } from './point-appearance-strings';
 import { FEATURE_KIND, type FeatureKind } from '../../domain/feature';
 import { MAX_DETAIL_DOCUMENT_LENGTH } from '../../domain/index';
 // 鍵のラベルは `shell/strings.ts` が唯一の置き場（`shell/strings.ts` は何も import
@@ -709,6 +710,7 @@ export const STYLE_STRINGS = {
   fillColorLabel: '通常表示色',
   selectedColorLabel: '選択表示色',
   opacityLabel: '不透明度',
+  ...POINT_APPEARANCE_STRINGS,
   autoColorOnNotice: '自動配色が有効なため、色は自動設定されます（変更不可）。',
 } as const;
 

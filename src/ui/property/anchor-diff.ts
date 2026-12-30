@@ -22,6 +22,7 @@
 import type { AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorSnapshot } from '../../domain/anchor';
 import { colorInfoEqual } from '../../domain/attributes';
+import { pointAppearanceEqual } from '../../domain/point-appearance';
 import {
   FEATURE_KIND,
   featureDisplayName,
@@ -162,11 +163,16 @@ export function shapeChanged(
   return false;
 }
 
-/** 見た目（色・不透明度・パレット・自動配色）が変わったか。 */
+function pointAppearanceChanged(before: Feature, after: Feature): boolean {
+  return before.kind === FEATURE_KIND.Point && after.kind === FEATURE_KIND.Point && !pointAppearanceEqual(before, after);
+}
+
+/** 見た目（色・不透明度・パレット・自動配色・点情報のアイコンと大きさ）が変わったか。 */
 function styleChanged(before: Feature, after: Feature): boolean {
   const b = before.color;
   const a = after.color;
   return (
+    pointAppearanceChanged(before, after) ||
     b.autoColorEnabled !== a.autoColorEnabled ||
     b.fillColor !== a.fillColor ||
     b.fillOpacity !== a.fillOpacity ||
@@ -273,6 +279,7 @@ export function userChangesBetween(
   return changesBetween(previous, current, featureId, parentNames).filter(({ kind }) => {
     if (kind === ANCHOR_CHANGE.Name) return !follows || after.directDomainNamedByUser === true || before.directDomainNamedByUser === true;
     if (kind === ANCHOR_CHANGE.Style) {
+      if (pointAppearanceChanged(before, after)) return true;
       if (follows) return after.directDomainColorByUser === true || before.directDomainColorByUser === true;
       const { autoColorEnabled, fillColor, selectedColor } = before.color;
       return !(autoColorEnabled && after.color.autoColorEnabled) ||

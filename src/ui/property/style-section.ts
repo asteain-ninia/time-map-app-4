@@ -22,6 +22,7 @@ import {
   autoColorToggleable,
 } from '../../domain/coloring';
 import type { PaletteThemeId } from '../../domain/coloring';
+import type { PointAppearance } from '../../domain/point-appearance';
 import { STYLE_STRINGS } from './messages';
 
 /** U33 style-section Japanese UI strings (NFR 5.7), single-sourced here. */
@@ -54,7 +55,7 @@ export function resolveStylePermissions(autoColorEnabled: boolean, areaStyle: bo
 }
 
 /** The editable style values shown in the section. */
-export interface StyleValues {
+export interface StyleValues extends PointAppearance {
   readonly autoColorEnabled: boolean;
   readonly paletteTheme: PaletteThemeId;
   readonly fillColor: string;

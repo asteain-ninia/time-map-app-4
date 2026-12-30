@@ -22,7 +22,7 @@
 import { useId, useMemo } from 'react';
 
 import { DECORATIVE_OPEN_END_YEAR } from '../../domain/attributes';
-import type { Feature } from '../../domain/feature';
+import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { OUTLINE_KIND, type OutlineState } from '../../domain/world-ring/circling-shape';
 
 import { usesAreaStyle, type PaletteThemeId } from '../../domain/coloring';
@@ -161,6 +161,8 @@ function styleValuesFromDraft(draft: PropertyEditValues): StyleValues {
     fillOpacity: draft.fillOpacity,
     selectedColor: draft.selectedColor,
     selectedOpacity: draft.selectedOpacity,
+    ...(draft.pointIcon === undefined ? {} : { pointIcon: draft.pointIcon }),
+    ...(draft.pointSize === undefined ? {} : { pointSize: draft.pointSize }),
   };
 }
 
@@ -482,6 +484,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
       <StyleSection
         values={styleValuesFromDraft(draft)}
         areaStyle={areaStyle}
+        pointStyle={feature.kind === FEATURE_KIND.Point}
         paletteThemes={paletteThemes}
         sectionEnabled={editable}
         onChange={(raw) => {
@@ -503,6 +506,8 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
             fillOpacity: next.fillOpacity,
             selectedColor: next.selectedColor,
             selectedOpacity: next.selectedOpacity,
+            ...(feature.kind !== FEATURE_KIND.Point || next.pointIcon === undefined ? {} : { pointIcon: next.pointIcon }),
+            ...(feature.kind !== FEATURE_KIND.Point || next.pointSize === undefined ? {} : { pointSize: next.pointSize }),
           });
         }}
       />

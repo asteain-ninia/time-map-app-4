@@ -66,6 +66,7 @@ export const UI_COMMAND_LABEL = {
   EditKind: 'editKind',
   EditReference: 'editReference',
   EditColor: 'editColor',
+  EditPointAppearance: 'editPointAppearance',
   EditNote: 'editNote',
   /** 値を変えずに「この年に歴史の錨を作成」（Ctrl+K, 増分 2 の中身 3）。 */
   CreateAnchor: 'createAnchor',
@@ -135,6 +136,7 @@ const COMMAND_LABEL_JA: Readonly<Record<string, string>> = {
   [UI_COMMAND_LABEL.EditKind]: COMMAND_LABEL_TEXT.editKind,
   [UI_COMMAND_LABEL.EditReference]: COMMAND_LABEL_TEXT.editReference,
   [UI_COMMAND_LABEL.EditColor]: COMMAND_LABEL_TEXT.editColor,
+  [UI_COMMAND_LABEL.EditPointAppearance]: COMMAND_LABEL_TEXT.editPointAppearance,
   [UI_COMMAND_LABEL.EditNote]: COMMAND_LABEL_TEXT.editNote,
   [UI_COMMAND_LABEL.CreateAnchor]: COMMAND_LABEL_TEXT.createAnchor,
   [UI_COMMAND_LABEL.DeleteAnchor]: COMMAND_LABEL_TEXT.deleteAnchor,
