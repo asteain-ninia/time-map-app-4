@@ -2,13 +2,13 @@
 //
 // 拡大・縮小・移動の途中は、選んである置き方を変えない。止まって少し後に、見えている土地での置き方を描画の合間に
 // 計算し、名前が画面からはみ出しているときと、字をはっきり大きくできるときだけ、全部の名前を一度に替える。
-// 替えるときは、前の名前と溶け替える。
+// 替えるときは、前の名前と溶け替える。土地が減って字が外へ出た名前だけは、待たずに替える。
 //
 // 同じ画面で出した答えは覚えておく。前の置き方を保つかどうかは、そこへ来るまでの経路で変わるので、覚えていないと、
 // 同じ所へ戻ったときに違う見え方になる。
 
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
-import type { GeoMultiPolygon } from '../domain/geometry/types';
+import type { GeoMultiPolygon, GeoRing } from '../domain/geometry/types';
 import type { WorldArea } from '../domain/world-ring/world-ring';
 
 import type { Camera, Viewport } from './camera';
@@ -30,6 +30,7 @@ import { landKey, type NameRequest } from './name-planner';
 import { mayHaveVisibleNameLand, nameFitsView } from './visible-area-name';
 import type { WorldRect } from './visible-extent';
 import { clipLand } from './visible-land';
+import type { WorldPoint } from './vtransform';
 
 /** 地図が止まってから、置き直しの計算を始めるまでの時間（ms）。 */
 export const NAME_SETTLE_MS = 250;
@@ -61,12 +62,15 @@ export interface ShownName {
   readonly leaving: boolean;
 }
 
-/** 名前を描こうとしている地物。`whole` は、土地全体に合わせた置き方。 */
-interface Candidate {
+interface Land {
   readonly key: string;
-  readonly label: string;
   readonly shape: GeoMultiPolygon;
   readonly world: WorldArea | undefined;
+}
+
+/** 名前を描こうとしている地物。`whole` は、土地全体に合わせた置き方。 */
+interface Candidate extends Land {
+  readonly label: string;
   readonly whole: PlacedName;
 }
 
@@ -113,7 +117,10 @@ export class NameReselector {
   private readonly fades = new Map<string, { readonly from: PlacedName | null; readonly start: number }>();
   /** 画面ごとの答え。使った順に並べる。 */
   private readonly views = new Map<string, Map<string, Answer>>();
+  /** 置き方を決めた土地。`whole` も、新しい形の計算が済むまでは、前の形の置き方のことがある。 */
+  private readonly landOf = new WeakMap<PlacedName, Land>();
   private viewKey = '';
+  private zoom = 0;
   private settled: Settled | null = null;
   private job: Generator<void, void> | null = null;
   private cancelTimer: (() => void) | null = null;
@@ -127,6 +134,7 @@ export class NameReselector {
     this.time = this.options.now();
     this.candidates = new Map();
     const { zoom } = camera;
+    this.zoom = zoom;
     // 拡大して戻したときの端数の違いは、同じ画面とみなす。
     const key = [
       Math.round(Math.log(zoom) * 1e5), Math.round(camera.centerLon * zoom), Math.round(camera.centerLat * zoom),
@@ -141,13 +149,21 @@ export class NameReselector {
 
   /** この地物に描く名前。`whole` は、土地全体に合わせた置き方。 */
   shown({ id, shape, world, name: label }: NameRequest, whole: PlacedName): readonly ShownName[] {
-    this.candidates.set(id, { key: landKey(shape, world), label, shape, world, whole });
+    const land: Land = { key: landKey(shape, world), shape, world };
+    this.candidates.set(id, { ...land, label, whole });
+    if (!this.landOf.has(whole)) this.landOf.set(whole, land);
     const chosen = this.chosen.get(id);
     if (chosen !== undefined && chosen.label !== label) {
       this.chosen.delete(id);
       this.fades.delete(id);
+    } else if (chosen?.choice.kind === 'fitted' && this.strayed(chosen.choice.name, land)) {
+      // 隣の土地の上に残さないよう、止まるのを待たずに土地全体の置き方へ替える。
+      this.chosen.set(id, { key: land.key, label, choice: WHOLE });
+      this.fades.delete(id);
     }
-    const name = this.current(id, whole);
+    const from = this.fades.get(id)?.from ?? null;
+    if (from !== null && this.strayed(from, land)) this.fades.delete(id);
+    const name = this.current(id, whole, land);
     const fade = this.fades.get(id);
     const passed = fade === undefined ? 1 : (this.time - fade.start) / NAME_FADE_MS;
     if (fade === undefined || passed >= 1) {
@@ -198,9 +214,24 @@ export class NameReselector {
     this.job = null;
   }
 
-  private current(id: string, whole: PlacedName): PlacedName | null {
+  private current(id: string, whole: PlacedName, land: Land): PlacedName | null {
     const choice = this.chosen.get(id)?.choice ?? WHOLE;
-    return choice.kind === 'whole' ? whole : choice.kind === 'hidden' ? null : choice.name;
+    if (choice.kind === 'whole') return this.strayed(whole, land) ? null : whole;
+    return choice.kind === 'hidden' ? null : choice.name;
+  }
+
+  /**
+   * 前の形で決めた名前の字が、形が変わったせいで土地の外へ出たか。島の間の海や細い穴に掛かっていた字は、
+   * 決めたときから外にあるので数えない。
+   */
+  private strayed(name: PlacedName, land: Land): boolean {
+    const made = this.landOf.get(name);
+    if (made === undefined || made.key === land.key) return false;
+    const { lon, lat } = name.at;
+    const { name: { glyphs }, fontPx } = drawnName(name, this.zoom);
+    const fontDeg = fontPx / this.zoom;
+    const off = pointsOffLand(glyphs.map((g) => ({ lon: lon + g.x * fontDeg, lat: lat - g.y * fontDeg })), land);
+    return off.length > 0 && pointsOffLand(off, made).length < off.length;
   }
 
   /** この画面での答えがまだ無い地物。 */
@@ -247,11 +278,13 @@ export class NameReselector {
     }
     const start = this.options.now();
     const instant = this.options.reducedMotion();
-    for (const [id, { key, label, whole }, choice] of answers) {
-      const from = this.current(id, whole);
+    for (const [id, candidate, choice] of answers) {
+      const { key, label, shape, world, whole } = candidate;
+      const from = this.current(id, whole, candidate);
       this.chosen.set(id, { key, label, choice });
       known.set(id, { key, whole, choice });
-      if (!instant && this.current(id, whole) !== from) this.fades.set(id, { from, start });
+      if (choice.kind === 'fitted') this.landOf.set(choice.name, { key, shape, world });
+      if (!instant && this.current(id, whole, candidate) !== from) this.fades.set(id, { from, start });
     }
     // 画面に無い地物の置き方は忘れ、次に出たときは土地全体の置き方から始める。
     for (const id of this.chosen.keys()) if (!candidates.has(id)) this.chosen.delete(id);
@@ -421,15 +454,33 @@ function coversHole(name: PlacedName, land: GeoMultiPolygon, { zoom, view }: Set
         const x = lon + ((g.x + dx) * fontPx) / zoom;
         const y = name.at.lat - ((g.y + dy) * fontPx) / zoom;
         if (x <= west || x >= east || y <= south || y >= north) continue;
-        let inside = false;
-        let a = hole.at(-1)!;
-        for (const b of hole) {
-          if (a.lat > y !== b.lat > y && x < a.lon + ((b.lon - a.lon) * (y - a.lat)) / (b.lat - a.lat)) inside = !inside;
-          a = b;
-        }
-        if (inside) return true;
+        if (crossesOdd(hole, { lon: x, lat: y })) return true;
       }
     }
   }
   return false;
+}
+
+/** 点から東へ引いた線が、輪と奇数回交わるか。 */
+function crossesOdd(ring: GeoRing, { lon, lat }: WorldPoint): boolean {
+  let odd = false;
+  let a = ring.at(-1)!;
+  for (const b of ring) {
+    if (a.lat > lat !== b.lat > lat && lon < a.lon + ((b.lon - a.lon) * (lat - a.lat)) / (b.lat - a.lat)) odd = !odd;
+    a = b;
+  }
+  return odd;
+}
+
+/** 土地の外にある点。 */
+function pointsOffLand(points: readonly WorldPoint[], { shape, world }: Land): readonly WorldPoint[] {
+  // 点の周りだけを切り出し、頂点の多い海岸線を点ごとにたどらない。
+  const lons = points.map(({ lon }) => lon);
+  const lats = points.map(({ lat }) => lat);
+  const margin = 0.01;
+  const near = clipLand(shape, world, {
+    minLon: Math.min(...lons) - margin, maxLon: Math.max(...lons) + margin,
+    minLat: Math.min(...lats) - margin, maxLat: Math.max(...lats) + margin,
+  });
+  return points.filter((p) => !near.some((piece) => piece.filter((ring) => crossesOdd(ring, p)).length % 2 === 1));
 }
