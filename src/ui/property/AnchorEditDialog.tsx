@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { usesAreaStyle } from '../../domain/coloring';
 import {
   ANCHOR_EDIT_CELL,
   ANCHOR_EDIT_ITEM,
@@ -20,11 +21,12 @@ import { formatTimePoint } from '../timeline/time-display';
 
 import { ANCHOR_EDIT_STRINGS as S } from './anchor-edit-strings';
 import { anchorEditValueText, anchorShapeFigures, type AnchorEditValueContext } from './anchor-edit-values';
-import { PROPERTY_STRINGS } from './messages';
+import { PROPERTY_STRINGS, STYLE_STRINGS } from './messages';
 
 export interface AnchorEditDialogProps {
   readonly table: AnchorEditTable;
   readonly context: AnchorEditValueContext;
+  readonly impactLines: (choices: AnchorEditChoices) => readonly string[];
   readonly onConfirm: (choices: AnchorEditChoices) => void;
   readonly onCancel: () => void;
   readonly onModalChange?: (open: boolean) => void;
@@ -46,8 +48,9 @@ function blockedText(cell: AnchorEditCell): string | null {
   }
 }
 
-export function AnchorEditDialog({ table, context, onConfirm, onCancel, onModalChange }: AnchorEditDialogProps): JSX.Element {
+export function AnchorEditDialog({ table, context, impactLines, onConfirm, onCancel, onModalChange }: AnchorEditDialogProps): JSX.Element {
   const [choices, setChoices] = useState<AnchorEditChoices>({});
+  const impacts = useMemo(() => impactLines(choices), [choices, impactLines]);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   useModalRegistration(onModalChange, true);
   const onKeyDown = useModalKeydown(dialogRef, onCancel);
@@ -56,6 +59,12 @@ export function AnchorEditDialog({ table, context, onConfirm, onCancel, onModalC
   }, []);
 
   const { target, sources, rows } = table;
+  const colors = SOURCES.flatMap((side) => sources[side]?.feature.color ?? []);
+  const own = target.feature.color;
+  const showSelected = colors.some((c) => c.selectedColor !== own.selectedColor || c.selectedOpacity !== own.selectedOpacity);
+  const area = usesAreaStyle(target.feature.kind);
+  const showBorder = area && colors.some((c) => c.borderColor !== own.borderColor);
+  const showPalette = area && colors.some((c) => c.paletteTheme !== own.paletteTheme);
   const figures = useMemo(() => anchorShapeFigures([target, sources.older, sources.newer]), [target, sources]);
   const startOf = (record: AnchorEditRecord | undefined): string | null =>
     record === undefined ? null : formatTimePoint(record.entry.start);
@@ -76,6 +85,8 @@ export function AnchorEditDialog({ table, context, onConfirm, onCancel, onModalC
   /** 値の言葉と、色の見本か形の図。 */
   const value = (record: AnchorEditRecord, item: AnchorEditItem, figure: number): JSX.Element => {
     const path = item === ANCHOR_EDIT_ITEM.Shape ? figures?.paths[figure] : undefined;
+    const color = record.feature.color;
+    const isColor = item === ANCHOR_EDIT_ITEM.Color;
     return (
       <>
         {path !== undefined && (
@@ -84,11 +95,19 @@ export function AnchorEditDialog({ table, context, onConfirm, onCancel, onModalC
           </svg>
         )}
         <span className="anchor-edit__value">
-          {item === ANCHOR_EDIT_ITEM.Color && (
-            <span className="anchor-edit__swatch" style={{ backgroundColor: record.feature.color.fillColor }} aria-hidden="true" />
+          {isColor && (
+            <span className="anchor-edit__swatch" style={{ backgroundColor: color.fillColor }} aria-hidden="true" />
           )}
           {anchorEditValueText(record, item, context)}
         </span>
+        {isColor && showSelected && (
+          <span className="anchor-edit__value">
+            <span className="anchor-edit__swatch" style={{ backgroundColor: color.selectedColor }} aria-hidden="true" />
+            {STYLE_STRINGS.selectedColorLabel} {color.selectedColor}{S.valueSeparator}{S.opacity(color.selectedOpacity.toLocaleString('ja-JP'))}
+          </span>
+        )}
+        {isColor && showBorder && <span className="anchor-edit__value">{PROPERTY_STRINGS.borderColorLabel} {color.borderColor}</span>}
+        {isColor && showPalette && <span className="anchor-edit__value">{STYLE_STRINGS.paletteLabel} {color.paletteTheme}</span>}
       </>
     );
   };
@@ -174,6 +193,9 @@ export function AnchorEditDialog({ table, context, onConfirm, onCancel, onModalC
         {blockedReason !== null && (
           <p className="impact-confirm-dialog__note" data-testid="anchor-edit-blocked">{blockedReason}</p>
         )}
+        <div role="status">
+          {impacts.map((line) => <p key={line} className="impact-confirm-dialog__note">{line}</p>)}
+        </div>
         <p className="impact-confirm-dialog__note">{PROPERTY_STRINGS.impactUndoNote}</p>
         <div className="impact-confirm-dialog__footer anchor-edit__footer">
           <button type="button" data-testid="anchor-edit-cancel" onClick={onCancel}>

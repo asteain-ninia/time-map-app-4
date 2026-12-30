@@ -254,7 +254,7 @@ export function useEndHere({
           promotedCount: promoted.length,
           promotedNames,
           releasedDirectDomains: releasedDirectDomains.map((d) => ({ name: nameThen(d.featureId, at), returnsAt: d.returnsAt })),
-          ...(removedAnchorChanges === undefined ? {} : { removedAnchorChanges }),
+          ...(removed === null ? {} : { removedAnchor: { changes: removedAnchorChanges } }),
           ...(reappearsAt === null ? {} : { reappearsAt }),
           returningPromotedCount: plan?.returningPromotedCount ?? 0,
           cascaded,

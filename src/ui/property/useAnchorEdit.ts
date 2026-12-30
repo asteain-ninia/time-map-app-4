@@ -3,6 +3,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { cascadedEnds } from '../../domain/affiliation/interval-edit';
+import { settleVacatedAggregates } from '../../domain/affiliation/vacated-aggregates';
 import { createEditProposal } from '../../domain/consistency/index';
 import {
   ANCHOR_EDIT_ITEMS,
@@ -10,7 +12,7 @@ import {
   type AnchorEditChoices,
   type AnchorEditTable,
 } from '../../domain/editing/anchor-edit';
-import type { AnchorEditSnapshot } from '../../domain/editing/apply-anchor-edit';
+import { applyAnchorEdit, type AnchorEditSnapshot } from '../../domain/editing/apply-anchor-edit';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { asRingId, asVertexId, type AnchorId, type FeatureId } from '../../domain/ids';
 import { resolveAt } from '../../domain/anchor-series';
@@ -22,6 +24,7 @@ import type { SharedIdMint } from '../tool-bootstraps';
 
 import { ANCHOR_EDIT_STRINGS as S } from './anchor-edit-strings';
 import type { AnchorEditValueContext } from './anchor-edit-values';
+import { cascadedImpactLines, cascadedImpactsOf } from './end-here-impact';
 import { PROPERTY_TEXT } from './messages';
 import { selectedPropertyTarget } from './live-selection-target';
 import { confirmSidebarEdit, runAfterDrafts, type SidebarEditDeps } from './sidebar-edit';
@@ -34,6 +37,7 @@ export interface AnchorEditDeps extends SidebarEditDeps {
 export interface PendingAnchorEdit {
   readonly table: AnchorEditTable;
   readonly context: AnchorEditValueContext;
+  readonly impactLines: (choices: AnchorEditChoices) => readonly string[];
   readonly confirm: (choices: AnchorEditChoices) => void;
 }
 
@@ -95,17 +99,34 @@ export function useAnchorEdit({
         return;
       }
       const { equatorLengthKm, flattening } = before.projectSettings;
+      const at = table.target.entry.start;
+      const mintTime = Date.now();
+      const proposalFor = (choices: AnchorEditChoices) =>
+        createEditProposal<AnchorEditSnapshot>(featureId, at, { anchorId, choices, mintTime });
       setPending({
         table,
         context: { histories: before.domain.histories, calendar, geoParams: createGeoParams(equatorLengthKm, flattening) },
+        impactLines: (choices) => {
+          if (choices.parent === undefined) return [];
+          const { domain } = before;
+          let trial;
+          try {
+            trial = applyAnchorEdit(domain, proposalFor(choices), calendar);
+          } catch {
+            // 所属を写せない場合は確定の入口で理由を表示する。
+            return [];
+          }
+          const after = settleVacatedAggregates(domain.histories, trial.histories, calendar);
+          const ends = cascadedEnds(domain.histories, after, featureId, calendar);
+          return cascadedImpactLines(cascadedImpactsOf(domain, ends, calendar));
+        },
         // 影響を選んでから、作成中の形・右サイドバーの入力を破棄してよいかを確認する（「この年で終了する」と同じ順。B385）。
         confirm: (choices) => {
           setPending(null);
-          const at = table.target.entry.start;
           const [start, items] = [formatTimePoint(at), itemNames(choices)];
           runAfterDrafts(deps, before, featureId, (discard) => confirmSidebarEdit(deps, {
             binding,
-            proposal: createEditProposal<AnchorEditSnapshot>(featureId, at, { anchorId, choices, mintTime: Date.now() }),
+            proposal: proposalFor(choices),
             done: S.done(start, items),
             doneSentence: S.doneSentence(start, items),
             discard,
