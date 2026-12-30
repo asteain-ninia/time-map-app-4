@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
+import { isAreaFeature } from '../domain/feature';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import { timePointYear as Y, timePointYearMonthDay as D } from '../domain/time/time-point';
 import type { DomainProject } from '../domain/persistence';
@@ -54,7 +55,8 @@ function project(): DomainProject {
   const child = leaf('child', '州', 15, 10, 1470, 'agg');
   const sole = leaf('sole', '直轄領', 35, 10, 1500, 'country');
   const soleAnchor = sole.series.entries[0]!;
-  const soleRecord = { ...soleAnchor.anchor.snapshot.features[0]!, directDomain: true as const };
+  const soleArea = soleAnchor.anchor.snapshot.features.find(isAreaFeature)!;
+  const soleRecord = { ...soleArea, directDomain: true as const };
   return { ...buildEmptyProject(), histories: [
     fixed,
     { ...rename, series: { entries: [{ ...original, end: Y(1200) }, nextEntry] } },
