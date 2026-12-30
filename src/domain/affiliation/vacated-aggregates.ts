@@ -10,7 +10,9 @@ import {
   existenceDiff,
   existenceIndexOf,
   existenceIntervals,
+  existsInSomeYear,
   keepsRecordedPresence,
+  withoutEndingChildren,
   type ExistenceIndex,
 } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
@@ -144,7 +146,8 @@ export function dropVacatedDirectDomains(
  * **下位領域の無い自分の記録だけが残って、どの年にも存在しなくなった上位領域** を系列ごと落とす。
  *
  * - 見るのは `candidates`（この確定で下位領域を失いうる上位領域）だけで、`before` のどこかの年に存在していたものに
- *   限る。前からどの年にも存在しない記録は触らない。
+ *   限る。前からどの年にも存在しない記録は触らない。下位領域ごと終わる印のためだけに存在しなかったものは、存在していたと
+ *   数える（`existsInSomeYear`。印を外しても戻らなくなれば落とす）。
  * - 上位領域としてまだ指しているのが、この片付けで一緒に消える上位領域・指している年には存在せずほかの年に存在する
  *   地物だけなら、空と数える。
  * - 重複した持ち主・別の系列に載る記録は修復の仕事なので触らない。
@@ -202,15 +205,15 @@ export function dropVacatedAggregates(
   const was = existenceIndexOf(before, calendar);
   const final = existenceIndexOf(after, calendar);
   const removed = new Set(
-    existenceDiff(was, final, hollow)
-      .filter((change) => change.whole)
+    [...hollow]
+      .filter((id) => existenceIntervals(final, id).length === 0 && existsInSomeYear(before, id, calendar))
       .filter(
-        ({ featureId }) =>
+        (featureId) =>
           options.releaseDirectDomains === true ||
           [...(domainsOf.get(featureId) ?? [])].every((id) => staysPlainFace(was, final, id, featureId)),
-      )
-      .map((change) => change.featureId),
+      ),
   );
+  const plain = existenceIndexOf(withoutEndingChildren(after), calendar);
   const remaining = new Set(after.map((history) => history.featureId).filter((id) => !removed.has(id)));
   /**
    * 残る地物が、`parentId` が上位領域として記録されている年に `parentId` を参照しているかどうかを判定する。ほかの年に
@@ -224,7 +227,7 @@ export function dropVacatedAggregates(
     const asAggregate = aggregateRecordIntervals(final, parentId);
     return [...pointing].some(([child, spans]) => {
       const years = intersectIntervals(asAggregate, mergeIntervals(spans, calendar), calendar);
-      const exists = existenceIntervals(final, child);
+      const exists = existenceIntervals(plain, child);
       return years.length > 0 && (exists.length === 0 || intersectIntervals(exists, years, calendar).length > 0);
     });
   };
