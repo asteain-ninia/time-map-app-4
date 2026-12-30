@@ -74,7 +74,6 @@ describe('B380: 直轄領を一つに決められない片',()=>{
   it('直轄領が二つなら返す側も引く側も無変更。直轄領一つなら書く対照',()=>{
     const two = material({second:true});
     expect(returnLandToParents(two.before,two.after,CAL)).toBe(two.after);
-    // 150 年は C（10×10）の所が空いたまま（D1 100 + D2 30 + X 40 = 170 < 300）。
     const twoCarve=material({second:true,carving:true});
     expect(carveLandFromParents(twoCarve.after,twoCarve.before,CAL)).toBe(twoCarve.before);
     const one=material({second:false});
