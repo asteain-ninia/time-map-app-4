@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { ANCHOR_EDIT_STRINGS } from './anchor-edit-strings';
+import { POINT_APPEARANCE_STRINGS } from './point-appearance-strings';
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { withPointAppearance, type PointFeature } from '../../domain/feature';
@@ -18,6 +20,12 @@ const entry = (f: PointFeature, year: number) => createAnchorEntry(
   createAnchor(asAnchorId(String(year)), createAnchorSnapshot([f], createVertexStore([vertex]))), timePointYear(year), null);
 const names = { before: () => '', after: () => '' };
 describe('点の見た目の下書き・錨の差分', () => {
+  it('錨編集と素性欄のアイコン・大きさの文言が一致する', () => {
+    expect([ANCHOR_EDIT_STRINGS.items.pointIcon, ANCHOR_EDIT_STRINGS.items.pointSize]).toEqual(
+      [POINT_APPEARANCE_STRINGS.pointIconLabel, POINT_APPEARANCE_STRINGS.pointSizeLabel],
+    );
+  });
+
   it('既定の読取は変更なし、アイコン・大きさはそれぞれ実入力になり、下書きを他項目の確定に重ねても失わない', () => {
     const base = valuesFromFeature(feature);
     const explicit = { ...feature, pointIcon: POINT_ICON.Circle, pointSize: POINT_SIZE.Medium };

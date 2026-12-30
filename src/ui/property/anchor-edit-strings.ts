@@ -1,7 +1,5 @@
 // 「ほかの錨から項目を写す」の確認画面・ボタン・通知の文言（文言の表、開発ガイド §2.12・§5.99）。
-// 点情報の文言は素性欄と共通の表から引く。
-
-import { POINT_APPEARANCE_STRINGS } from './point-appearance-strings';
+// 時間軸の表（`timeline/rail-strings.ts`）と同じく、他のモジュールを読み込まない独立した表にする。
 
 export const ANCHOR_EDIT_STRINGS = {
   /** 右サイドバーのボタン。時間軸の右クリックのメニューも同じ文（`RAIL_STRINGS.menuEditAnchorItems`）。 */
@@ -24,8 +22,8 @@ export const ANCHOR_EDIT_STRINGS = {
     shape: '形',
     parent: '上位領域',
     color: '色',
-    pointIcon: POINT_APPEARANCE_STRINGS.pointIconLabel,
-    pointSize: POINT_APPEARANCE_STRINGS.pointSizeLabel,
+    pointIcon: 'アイコン',
+    pointSize: '大きさ',
     referenceName: '参照名',
     detailDocument: '作業メモ',
   },

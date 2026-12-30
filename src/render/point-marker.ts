@@ -1,4 +1,4 @@
-// Q302: one screen-space geometry for point symbols, labels, handles and hit tests.
+// 点の印・名前・ハンドル・当たり判定で共通に使う画面上の形と大きさ。
 import type { PointIcon, PointSize } from '../domain/point-appearance';
 import type { ScreenPoint } from './vtransform';
 
