@@ -431,7 +431,7 @@ function wireIpc(): void {
     },
   };
 
-  // 印は推測できない値にする。{@link LoadResponse.commitToken} を受け取った画面だけが、
+  // 印は推測できない値にする。`LoadResponse.commitToken` を受け取った画面だけが、
   // 保存先を変えられる。
   const pendingLoadPath: PendingLoadPathRef = {
     get: () => pendingLoadPathEntry,

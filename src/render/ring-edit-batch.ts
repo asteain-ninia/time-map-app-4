@@ -1,4 +1,4 @@
-// 穴・飛び地を追加している途中の描画要素を作る。作りは {@link buildAddPrimitives} と同じで、入力が
+// 穴・飛び地を追加している途中の描画要素を作る。作りは `buildAddPrimitives` と同じで、入力が
 // {@link RingAddDraft} になる。穴と飛び地で、線の色を変える。
 
 import { samePointAcrossSeam } from '../domain/geo/seam';

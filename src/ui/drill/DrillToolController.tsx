@@ -452,7 +452,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       onDirtyChange: onPropertiesDirtyChange,
     };
     addDraft.set(mine);
-    // 局面を離れる・道具を降りる・アンマウントの全経路で必ず閉じる。
+    // この段を離れる・ツールをやめる・部品が外れる、のどれでも必ず閉じる。
     return () => {
       if (addDraft.get() === mine) addDraft.set(null);
     };

@@ -1,5 +1,5 @@
 // 穴あけの範囲を描いている途中の、仮の線と印を描画要素の一覧にする。作りは `ring-edit-batch.ts` の
-// {@link buildRingEditPrimitives} と同じ。
+// `buildRingEditPrimitives` と同じ。
 
 import type { WorldCoordinate } from '../domain/coordinate';
 
