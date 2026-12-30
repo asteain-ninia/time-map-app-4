@@ -17,7 +17,7 @@ import type { VertexId } from '../ids';
 import { liesMidEdge } from '../knife/split-geometry';
 import { createShape, withRingVertexIds, type Ring, type Shape } from '../ring';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
-import { vertexCoordKey } from '../vertex-weld';
+import { endsOf, vertexCoordKey } from '../vertex-weld';
 
 import { LAT_MARGIN_DEG, midEdgeIndexOnRing } from './mid-edge-contact';
 
@@ -97,8 +97,9 @@ export interface FittedShape extends RecordedShape {
 export function fitShapeToYear(
   recorded: RecordedShape,
   year: YearRecords,
-  vertexAt: (place: WorldCoordinate) => Vertex,
+  vertexAt: (place: WorldCoordinate, end?: VertexId) => Vertex,
 ): FittedShape {
+  const ends = endsOf(recorded.shape, recorded.store.byId);
   const present = [year.directDomain, year.neighbours];
   const presentRecords = present.flatMap((c) => c.records);
   const used = new Map<VertexId, Vertex>();
@@ -108,12 +109,15 @@ export function fitShapeToYear(
 
   const rings = recorded.shape.rings.map((ring): VertexId[] => {
     const bodies = ring.vertexIds.map((id) => getVertex(recorded.store, id));
+    // 一周の直轄領では片端しか残らない。まだ訪れていない側も含め、元の輪の別の頂点は借りない。
+    const reserved = new Set(ring.vertexIds);
     const out: VertexId[] = [];
     bodies.forEach((v, i) => {
       if (v === undefined) return;
       const place = vertexCoordKey(v.coordinate);
       const keep = (w: Vertex): void => {
         out.push(w.id);
+        reserved.add(w.id);
         used.set(w.id, w);
         places.add(place);
         if (w.id !== v.id) changed = true;
@@ -121,7 +125,7 @@ export function fitShapeToYear(
       const citedHere = present.some((c) => c.byId.has(v.id) && !citedElsewhere(c, v));
       const movedAway = [...present, year.leaving].some((c) => citedElsewhere(c, v));
       if (citedHere && !movedAway) return keep(v);
-      const samePlace = present.map((c) => c.byPlace.get(place)).find((w) => w !== undefined);
+      const samePlace = present.map((c) => c.byPlace.get(place)).find((w) => w !== undefined && !reserved.has(w.id));
       if (samePlace !== undefined) return keep(samePlace);
       // その年に残る面の辺がここを通るのに頂点が無い（境から消された）なら、まっすぐな所の頂点は外す。
       const before = bodies[(i + bodies.length - 1) % bodies.length];
@@ -137,8 +141,8 @@ export function fitShapeToYear(
       }
       if (movedAway) {
         const left = year.leaving.byPlace.get(place);
-        if (left !== undefined && !present.some((c) => citedElsewhere(c, left))) return keep(left);
-        const fresh = vertexAt(v.coordinate);
+        if (left !== undefined && !reserved.has(left.id) && !present.some((c) => citedElsewhere(c, left))) return keep(left);
+        const fresh = vertexAt(v.coordinate, ends.has(v.id) ? v.id : undefined);
         created.add(fresh.id);
         return keep(fresh);
       }

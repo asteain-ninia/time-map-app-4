@@ -5,6 +5,7 @@
 //
 // 純粋（I/O・時計・乱数なし）。
 
+import type { RingEnds } from '../vertex-weld';
 import type { WorldCoordinate } from '../coordinate';
 import { finishProcessSteps } from '../finish-steps';
 import { FEATURE_KIND } from '../feature';
@@ -174,10 +175,11 @@ export const buildLandShape = (
   ids: DirectDomainIdPorts,
   reuseVertices: readonly Vertex[],
   prior: readonly PriorRing[] = [],
+  ends?: RingEnds,
 ): BuiltDirectDomainShape | undefined =>
   land.kind === 'planar'
-    ? buildDirectDomainShape(land.shape, ids, reuseVertices, prior)
-    : buildWorldDomainShape(land.shape, ids, reuseVertices, prior);
+    ? buildDirectDomainShape(land.shape, ids, reuseVertices, prior, ends)
+    : buildWorldDomainShape(land.shape, ids, reuseVertices, prior, ends);
 
 /** `subject` の土地が、座標の丸めでできる細い片を除いて `clip` の中にあるか。 */
 export const landWithin = (subject: Land, clip: Land): boolean =>
@@ -191,9 +193,9 @@ export const shapeKeepsLand = (built: BuiltDirectDomainShape, land: Land): boole
 
 /** {@link shapeKeepsLand} を、一周の輪が関わるときに集合演算 1 回ごとに区切って進める。 */
 export function* shapeKeepsLandSteps(built: BuiltDirectDomainShape, land: Land): Generator<void, boolean, void> {
-  return land.kind === 'planar'
+  return land.kind === 'planar' && !shapeCirclesWorld(built.shape)
     ? shapeKeepsArea(built.shape, built.vertices, land.area ?? netLonLatArea(land.shape))
-    : yield* shapeKeepsWorldLandSteps(built.shape, built.vertices, land.shape);
+    : yield* shapeKeepsWorldLandSteps(built.shape, built.vertices, worldOf(land));
 }
 
 // --- 地物の土地の見比べ ------------------------------------------------------

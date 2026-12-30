@@ -26,8 +26,7 @@ import { sameRecordedShape } from '../domain/shape-record';
 import { featureByIdAt, featuresAt, vertexBodiesAt, verticesAt, verticesOfAt } from './live-lookup';
 import { detectTerminalOverlaps, worldTerminal, type TerminalShape } from '../domain/spatial/index';
 import {
-  alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, ringLonExtentCenter, samePointAcrossSeam,
-  unwrapRingAnchored, unwrapRingClosed,
+  alignMultiPolygon, anchorLonToRef, referenceLonForMultiPolygon, samePointAcrossSeam,
 } from '../domain/geo/seam';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { gridInteriorParameter } from '../domain/geo/grid-edge';
@@ -35,8 +34,8 @@ import { openDisc } from '../domain/geometry/open-disc';
 import { QUANTIZE_SCALE, toCell } from '../domain/geometry/quantize';
 import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '../domain/geometry/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
-import { enclosingDirectDomains, nestRingsByContainment, nestWorldRings, type RawRing } from '../domain/promotion/direct-domain';
-import { keepRingIds, priorRingsOf, type PriorRing } from '../domain/promotion/ring-identity';
+import { enclosingDirectDomains } from '../domain/promotion/direct-domain';
+import { priorRingsOf } from '../domain/promotion/ring-identity';
 import { directDomainParentsIn } from '../domain/promotion/direct-domain-follow';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
 import { lazyMint } from '../domain/promotion/materialize-over-time';
@@ -53,10 +52,9 @@ import {
   type LandResult,
 } from '../domain/promotion/land';
 import { subtractAcrossSeam } from '../domain/promotion/subtract-across-seam';
-import { withoutPassingPoints, worldAreaOfPlanar } from '../domain/world-ring/world-land';
-import { normalizedWorldAreaSteps } from '../domain/world-ring/world-area-ops';
+import { withoutPassingPoints, joinedWorldAreaSteps } from '../domain/world-ring/world-land';
 import { prepareGroupedLandCuts, type GroupedLandCuts } from '../domain/world-ring/grouped-subtraction';
-import { locateInWorldArea, WORLD_RING_KIND } from '../domain/world-ring/world-ring';
+import { locateInWorldArea } from '../domain/world-ring/world-ring';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import {
   pruneVertexStore,
@@ -69,7 +67,7 @@ import {
 import { createShape } from '../domain/ring';
 import { validateRingHierarchy } from '../domain/ring-hierarchy';
 import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../domain/vertex';
-import { buildWeldIndex, ringRevisitsCoordinate, vertexCoordKey, weldRingVertices } from '../domain/vertex-weld';
+import { endsOf, vertexCoordKey } from '../domain/vertex-weld';
 import { liesMidEdge } from '../domain/knife/split-geometry';
 import { compare as compareTime, normalize as normalizeTime } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
@@ -80,117 +78,10 @@ import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-
 
 // --- U06 difference write-back (applyResolution) ----------------------------
 
-interface OriginalRing {
-  readonly center: number;
-  /** 保存上の同じ位置にある頂点を、輪に沿った経度の目盛りで区別する。 */
-  readonly byPoint: ReadonlyMap<string, ReadonlyMap<number, Vertex>>;
-}
-
-/** 両端とも -180 度で記録されることがある。両端の頂点からだけ、元の輪を引けるようにする。 */
-function endsOf(adjust: LeafFeature, store: VertexStore, prior: readonly PriorRing[]): ReadonlyMap<VertexId, OriginalRing> {
-  const ends = new Map<VertexId, OriginalRing>();
-  adjust.shape.rings.forEach((ring, i) => {
-    if (ring.circlingSide !== undefined || prior[i]!.keys.size === ring.vertexIds.length) return;
-    const vertices = ring.vertexIds.map((id) => getVertex(store, id)!);
-    const points = unwrapRingClosed(vertices.map((v) => v.coordinate));
-    const byPoint = new Map<string, Map<number, Vertex>>();
-    points.forEach((point, j) => {
-      const key = vertexCoordKey(point);
-      const group = byPoint.get(key) ?? new Map<number, Vertex>();
-      group.set(toCell(point.lon), vertices[j]!);
-      byPoint.set(key, group);
-    });
-    const original = { center: ringLonExtentCenter(points), byPoint };
-    for (const byLon of byPoint.values()) {
-      if (byLon.size > 1) for (const v of byLon.values()) ends.set(v.id, original);
-    }
-  });
-  return ends;
-}
-
 /** 削って土地を検算した輪の並びと、その年。 */
 interface JoinedRing {
   readonly at: TimePoint;
   readonly run: VertexRun<VertexId>;
-}
-
-/** 元の輪と同じ周で削った輪の経度を読む。途中の頂点が残ればそこで合わせ、無ければ輪の中央で合わせる。 */
-function longitudesInOriginal(coords: readonly WorldCoordinate[], original: OriginalRing): number[] {
-  const points = unwrapRingAnchored(coords, original.center);
-  const cells = points.map((point) => toCell(point.lon));
-  for (const [i, point] of points.entries()) {
-    const group = original.byPoint.get(vertexCoordKey(point));
-    if (group?.size !== 1) continue;
-    const shift = group.keys().next().value! - cells[i]!;
-    return cells.map((cell) => cell + shift);
-  }
-  return cells;
-}
-
-/** 削った土地を記録の形に組む。頂点は候補の先の組を優先し、輪の id は削る前の輪から引き継ぐ（B682）。 */
-function shapeFromLand(
-  land: Land,
-  nextVertexId: () => VertexId,
-  nextRingId: () => RingId,
-  candidates: readonly (readonly Vertex[])[],
-  prior: readonly PriorRing[],
-  ends: ReadonlyMap<VertexId, OriginalRing> = new Map(),
-): { readonly shape: ReturnType<typeof createShape>; readonly vertices: readonly Vertex[] } | undefined {
-  if (land.kind === 'world' && ends.size === 0) {
-    return buildLandShape(land, { nextVertexId, nextRingId }, candidates.flat(), prior);
-  }
-  const vertices: Vertex[] = [];
-  const raws: RawRing[] = [];
-  // 細い面で分かれた 2 つの片の切り口は、同じ目盛りに丸められることがある。先の輪で採番した頂点を後の輪も
-  // 参照しないと、同じ座標に別の頂点が並び、残した面はその片方しか共有しない（分割・穴あけの片と同じ決まり。
-  // `piece-vertices.ts`）。
-  const table = new Map(buildWeldIndex(candidates).byKey);
-
-  const buildRing = (coords: GeoMultiPolygon[number][number]): VertexId[] => {
-    const vertexIds: VertexId[] = [];
-    const aligned = new Map<OriginalRing, number[]>();
-    const select = (candidate: Vertex, position: number): Vertex => {
-      const original = ends.get(candidate.id);
-      if (original === undefined) return candidate;
-      const cells = aligned.get(original) ?? longitudesInOriginal(coords, original);
-      aligned.set(original, cells);
-      return original.byPoint.get(vertexCoordKey(candidate.coordinate))?.get(cells[position]!) ?? candidate;
-    };
-    // 既存の頂点データも、新しい頂点と一緒に入れる。`reshapeInOwnHistory` は、その写しの地物が参照する頂点だけを
-    // 残すため、データのない id はエラーを出さずに欠落し、削る面の形を解決できなくなる（教訓 5.31 / FR-106(a)）。
-    for (const v of weldRingVertices(coords, { byKey: table }, nextVertexId, ends.size === 0 ? undefined : select)) {
-      vertices.push(v);
-      vertexIds.push(v.id);
-      const key = vertexCoordKey(v.coordinate);
-      if (!table.has(key)) table.set(key, v);
-    }
-    return vertexIds;
-  };
-
-  if (land.kind === 'world') {
-    const rings = nestWorldRings(land.shape, nextRingId, buildRing, prior);
-    return rings === undefined || rings.length === 0 ? undefined : { shape: createShape(rings), vertices };
-  }
-  for (const poly of land.shape) {
-    // poly[0] が外周、poly[1..] が穴。削った結果に穴ができることがあり、穴を落とすと、除いたはずの重なりが戻って解決が
-    // 終わらない（FR-26 / 教訓 5.20）。
-    const outer = poly[0];
-    if (outer === undefined) continue;
-    const outerIds = buildRing(outer);
-    if (outerIds.length < 3) continue;
-    raws.push({ id: nextRingId(), vertexIds: outerIds, coords: outer, isOuter: true });
-    for (let h = 1; h < poly.length; h += 1) {
-      const holeCoords = poly[h];
-      if (holeCoords === undefined) continue;
-      const holeIds = buildRing(holeCoords);
-      if (holeIds.length < 3) continue;
-      raws.push({ id: nextRingId(), vertexIds: holeIds, coords: holeCoords, isOuter: false });
-    }
-  }
-  if (raws.length === 0) return undefined;
-  // 輪の親は包含関係で決める。穴の中の飛び地は差分計算では独立した片になるため、片の順のまま組み
-  // 立てると、最上位の領土が穴の中に重なる形で確定する（分け残しと同じ組み立て）。
-  return { shape: createShape(nestRingsByContainment(keepRingIds(raws, prior))), vertices };
 }
 
 /** 土地 `land` を持つ面 `id` の、重なりの検出へ渡す形。 */
@@ -537,7 +428,8 @@ export function applyResolutionAt(
         minted.add(id);
         return id;
       };
-      const built = shapeFromLand(subtracted.land, mintCorner, nextRingId, candidates, prior, endsOf(adjust, vertices, prior));
+      const ends = endsOf(adjust.shape, vertices.byId);
+      const built = buildLandShape(subtracted.land, { nextVertexId: mintCorner, nextRingId }, candidates.flat(), prior, ends);
       if (built === undefined) return undefined;
       // 保存して読み直した形の面積を確かめる。崩れた形を書くと偽の重なりが出て、やめるしかなくなる。
       if (!(yield* shapeKeepsLandSteps(built, subtracted.land))) return undefined;
@@ -896,16 +788,10 @@ function* subtractKept(
       adjustArea.shape, keptArea.shape, adjustPoints, restorable.map((v) => v.coordinate), { allowCollapsedTrimTriangle: true },
     );
     if (cut.kind !== 'ok') return { restorable, subtracted: cut };
-    const land: Land = { kind: 'planar', shape: cut.shape, area: cut.area };
-    // 普通の輪の東西の端が重なる記録だけ、差を球の上でつなぐ。切り口が消えて一周の輪ができたら、
-    // 平面で引いた土地と一致することを確かめてその輪を使う。一周しない片は元の輪の東西を保つ。
-    if (ringRevisitsCoordinate(adjustArea.shape)) {
-      const joined = yield* normalizedWorldAreaSteps(worldAreaOfPlanar(cut.shape));
-      if (joined.ok && joined.area.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling)) {
-        const world: Land = { kind: 'world', shape: joined.area };
-        if (sameLand(land, world)) return { restorable, subtracted: { kind: 'ok', land: world } };
-      }
-    }
+    const joined = yield* joinedWorldAreaSteps(cut.shape);
+    const land: Land = joined === undefined
+      ? { kind: 'planar', shape: cut.shape, area: cut.area }
+      : { kind: 'world', shape: joined };
     return { restorable, subtracted: { kind: 'ok', land } };
   }
   // 一周の輪が関わる計算は、両方の面の一直線上の頂点を全部戻す。戻さないと決めた点と、外から触れているだけの点を除く。
@@ -932,13 +818,10 @@ function* trialFace(
   land: Land,
 ): Generator<void, TrialFace | undefined, void> {
   let n = 0;
-  const built = shapeFromLand(
-    land,
-    () => asVertexId(`trial-v${String((n += 1))}`),
-    () => asRingId(`trial-r${String((n += 1))}`),
-    [],
-    [],
-  );
+  const built = buildLandShape(land, {
+    nextVertexId: () => asVertexId(`trial-v${String((n += 1))}`),
+    nextRingId: () => asRingId(`trial-r${String((n += 1))}`),
+  }, []);
   if (built === undefined || !(yield* shapeKeepsLandSteps(built, land))) return undefined;
   const feature = withLeafShape(adjust, built.shape);
   const store = createVertexStore(built.vertices);
