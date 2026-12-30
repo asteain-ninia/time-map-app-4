@@ -7,10 +7,13 @@ import { setEndWithChildren } from '../domain/anchor-series';
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
 import { buildSnapshot } from '../domain/editing/edit-flow';
 import { asRingId, asVertexId } from '../domain/ids';
-import { checkConsistency } from '../domain/persistence/consistency';
+import { existsDuring } from '../domain/editing/share-on-borders';
+import { checkConsistency, detectUnsharedSeamInconsistencies } from '../domain/persistence/consistency';
+import { createTerminalShapeCache } from '../domain/spatial/index';
 
 import { createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { introducedOverlapsDetector } from './consistency-overlap-detector';
 import { shapesAt } from './fixtures-edit-rig';
 import { calendar, existing, F, Y, VanishApp, aggOf, hist, issues, leafOf, project, starts, verts, type EntrySpec } from './fixtures-vanish-shape';
 import { featuresAt, leafAtPoint, recordedFeaturesAt, verticesAt } from './live-lookup';
@@ -108,6 +111,31 @@ describe('終わったままの年に隣の面を編集しても、州は動か�
   });
 });
 
+describe('終わったままの年は、境の検査・頂点の受け渡しでも居ないと数える', () => {
+  const root = world(true, 1700, [
+    hist('W', [{ ...face('W', 1600, [['w0', -10, 0], ['w1', 0, 0], ['w2', 0, 10], ['w3', -10, 10]]), end: 1700 }]),
+  ]);
+  it('州と同じ位置に別の頂点を持つ面が、終わったままの年にだけあっても知らせない', () => {
+    expect(detectUnsharedSeamInconsistencies(root.histories, calendar)).toEqual([]);
+    const without = root.histories.map((h) => (h.featureId === F('N') ? world(false, 1700).histories[0]! : h));
+    expect(detectUnsharedSeamInconsistencies(without, calendar)).not.toEqual([]);
+  });
+  it('頂点を渡す側にも受け取る側にも入る期間から除く', () => {
+    const p = seriesOf(root, 'P').entries[0]!.anchor.snapshot.features[0]!;
+    expect(existsDuring(root.histories, calendar)(p, Y(1200), null)).toMatchObject([
+      { start: { year: 1200 }, end: { year: 1500 } }, { start: { year: 1700 }, end: null },
+    ]);
+  });
+  it('州そのものの開始年は、終わったままの年へ早められる', () => {
+    const w = world(true);
+    const app = new VanishApp({ ...w, histories: w.histories.map((h) => (h.featureId === F('P')
+      ? hist('P', [face('P', 1200, P_RING, 'N'), face('P', 1700, P_RING, 'N')]) : h)) });
+    expect(app.changeStart('P', 1700, 1600)).toBe('committed');
+    expect(starts(app.root, 'P')).toEqual(['1200', '1600']);
+    expect([1599, 1600].map((year) => existing(app.root, year))).toEqual([['X'], ['P', 'X']]);
+  });
+});
+
 describe('終わったままの年に、州のあった所へ動かした面', () => {
   const Z: readonly Pt[] = [['z0', 30, 0], ['z1', 35, 0], ['z2', 35, 5], ['z3', 30, 5]];
   const onto: readonly Pt[] = [['z0', 2, 2], ['z1', 7, 2], ['z2', 7, 7], ['z3', 2, 7]];
@@ -125,5 +153,15 @@ describe('終わったままの年に、州のあった所へ動かした面', (
     expect(JSON.stringify(conflictYears(withZ(1700)))).toContain('1700');
     // 形も所属も同じ歴史の錨（1650 年）で州だけが戻る。
     expect(JSON.stringify(conflictYears(withZ(undefined, [face('P', 1650, P_RING, 'N')])))).toContain('1650');
+  });
+
+  it('印を外すと州が最上位で現れるので、後から描いた面との重なりが見つかる', () => {
+    const z = hist('Z', [face('Z', 1600, onto)]);
+    const [committed, result] = [world(true, undefined, [z]), world(false, undefined, [z])];
+    const n = featuresAt(committed, Y(1200)).find((f) => f.id === F('N'))!;
+    const found = introducedOverlapsDetector(createTerminalShapeCache())(
+      { getRoot: () => committed }, createEditProposal(n.id, Y(1200), buildSnapshot({ feature: n, vertices: [] })),
+    )(result);
+    expect(JSON.stringify(found)).toContain('1600');
   });
 });

@@ -18,10 +18,13 @@ function withoutAddedWithin(
   before: AnchorSeries, now: AnchorSeries, ended: readonly TimeInterval[], calendar: Calendar,
 ): AnchorSeries {
   const starts = new Set(before.entries.map((e) => normalize(e.start, calendar)));
+  // 前からある歴史の錨は、始まりが変わっていても、利用者が動かしたもの（開始年の編集）なので残す。
+  const known = new Set(before.entries.map((e) => e.anchor.id));
   const out: AnchorEntry[] = [];
   let changed = false;
   for (const entry of now.entries) {
-    const within = starts.has(normalize(entry.start, calendar)) ? undefined : ended.find((iv) => insideAny(entry.start, [iv], calendar));
+    const added = !known.has(entry.anchor.id) && !starts.has(normalize(entry.start, calendar));
+    const within = added ? ended.find((iv) => insideAny(entry.start, [iv], calendar)) : undefined;
     const prev = out[out.length - 1];
     // すぐ前の歴史の錨から途切れて始まるものは、記録の続きに足したものではない。
     if (within === undefined || prev === undefined || (prev.end !== null && compare(prev.end, entry.start, calendar) !== 0)) {
@@ -41,18 +44,16 @@ function withoutAddedWithin(
 
 /**
  * 編集の前 `before` に上位領域と一緒に終わったままだった年へ、確定 `after` が足した歴史の錨を取り除く（先頭の注記）。編集で
- * 上位領域が戻った年に足したものは残す。`edited` は編集した地物そのもの（その歴史の錨は、置いた年のまま残す）。該当が
- * なければ `after` をそのまま返す。
+ * 上位領域が戻った年に足したものは残す。該当がなければ `after` をそのまま返す。
  */
 export function keepEndedRecords(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
   calendar: Calendar,
-  edited?: FeatureId,
 ): readonly FeatureHistory[] {
   if (before === after || !hasEndWithChildren(before) || !hasEndWithChildren(after)) return after;
   const was = existenceIndexOf(before, calendar);
-  const changed = new Set(changedHistoryIds(before, after).filter((id) => id !== edited && endedWithParentIntervals(was, id).length > 0));
+  const changed = new Set(changedHistoryIds(before, after).filter((id) => endedWithParentIntervals(was, id).length > 0));
   if (changed.size === 0) return after;
   const seriesBefore = new Map(before.map((h) => [h.featureId, h.series]));
   const without = (endedOf: (id: FeatureId) => readonly TimeInterval[]): readonly FeatureHistory[] => {
