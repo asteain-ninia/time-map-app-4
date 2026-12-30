@@ -140,3 +140,9 @@ describe('B1069: 重なりの解決に進む所属変更の確認に、終わる
     expect(periods('k')).toEqual([[1000, 1600]]);
   });
 });
+
+it('B1076: 残した面が移動先の国より新しい年に終わっても、削った州は、国が終わった後の年に現れない', async () => {
+  const { app } = await preview([...BASE, leaf('外', undefined, [[1600, OVER_ALL, 2100]])], ['k']);
+  const periods = await resolveKeeping(app, 'o');
+  expect([periods('x'), periods('k'), periods('p')]).toEqual([[[1000, 1600]], [[1000, 1600]], [[1000, 2000]]]);
+});

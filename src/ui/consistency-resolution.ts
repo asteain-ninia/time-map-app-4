@@ -19,6 +19,7 @@ import { cutSeries, splitSeriesAt, type TimeInterval } from '../domain/affiliati
 import { planIntervalEmptiedParents } from '../domain/affiliation/emptied-parents';
 import { keepReleasedDirectDomains } from '../domain/affiliation/vacated-aggregates';
 import { cutEmptiedParents } from '../domain/editing/parent-settle';
+import { splitTimeOf } from '../domain/hierarchy/existence';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
 import { scrubReferencesToVanished } from '../domain/affiliation/vanished-references';
 import { sameRecordedShape } from '../domain/shape-record';
@@ -507,8 +508,10 @@ export function applyResolutionAt(
     const adjustId = resolution.adjustFeatureId;
     const rows = together?.rows ?? [{ conflict, resolution }];
     const plans = rows.map((row) => {
-      const stopAt: StopOf = (id, time) =>
-        earlierStop(spanUntil(row.conflict.time, time), stopOf?.(id, time) ?? null);
+      const stopAt: StopOf = (id, time) => {
+        const stop = earlierStop(spanUntil(row.conflict.time, time), stopOf?.(id, time) ?? null);
+        return stop === null ? null : splitTimeOf(state.histories, adjustId, stop, calendar);
+      };
       return { row, stopAt, times: row.conflict.slices ?? [anchorTime], corners: new Map<VertexId, MidEdgeCutCorner>() };
     });
     // 相手ごとに重なりが終わる年を先に区切る。戻りの錨も、まだ重なるほかの相手の削りに含める。
@@ -1046,7 +1049,8 @@ function* coveredThroughRun(
   const inside = new Map<number, TimePoint>();
   const add = (at: TimePoint): void => {
     const key = timeKeyOf(at);
-    if (key > from && key < until) inside.set(key, at);
+    // 区間の途中で存在しない年は、上位領域と一緒に終わったままの年だけなので、覆われるかを見ない。
+    if (key > from && key < until && existingFeatureByIdAt(state, at, adjustId) !== undefined) inside.set(key, at);
   };
   together.changes.forEach(add);
   const kept = new Set(together.rows.map((row) => row.resolution.priorityFeatureId));
