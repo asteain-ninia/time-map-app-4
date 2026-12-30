@@ -48,7 +48,10 @@ const endless = (root: DomainProject): DomainProject => withResult(root, (h) => 
   return { ...h, series: cleared.series };
 });
 
-/** 「残す」との違いは、`gone` が 1500 年から（戻る年まで）居ないことだけ。印を外せば、同じ地図になる。 */
+/**
+ * 「残す」との違いは、`gone` が 1500 年から（戻る年まで）居ないことだけ。印を外せば、同じ枚数の面が同じ上位領域の下に残る
+ * （直轄領がまとまる形では番号が替わるので、番号は比べない）。
+ */
 function expectOnlyEnds(histories: Histories, gone: readonly (readonly [string, number])[], decision?: ParentDecision, targets?: string[]): DomainProject {
   expect(asks(histories, targets)).toBe(true);
   const [together, keep] = [merge(histories, true, decision, targets), merge(histories, false, decision, targets)];
@@ -93,6 +96,24 @@ describe('下位領域ごと終わる予定の国を、その終わりより古�
     expect(standing(after, 1499)).toEqual(['P^R', 'Q^R', 'R^-', '直^R']);
     expect(standing(after, 1500)).toEqual([]);
     expect(standing(endless(after), 2500)).toEqual(['P^R', 'Q^R', 'R^-', '直^R']);
+  });
+
+  it('終わらない国どうしを合体してから、結果の国を 1500 年に下位領域ごと終わらせたのと同じ記録になる（原則 3）', () => {
+    for (const m of [other(1400, false, true), other(1400, false), other(1500, true, true)]) {
+      const planned = [...nation(), ...m];
+      const unplanned = planned.map((h) => {
+        if (h.featureId !== fid('N') && !(h.featureId === fid('M') && h.series.entries[0]!.end?.year === 1500)) return h;
+        const cleared = setEnd(h.series, h.series.entries[0]!.anchor.id, null, calendar);
+        if (!cleared.ok) throw new Error('終わりを外せない');
+        return { ...h, series: cleared.series };
+      });
+      const endedLater = withResult(merge(unplanned, undefined), (h) => {
+        const ended = setEnd(h.series, h.series.entries.at(-1)!.anchor.id, Y(1500), calendar);
+        if (!ended.ok) throw new Error('終わらせられない');
+        return marked({ ...h, series: ended.series }, 1500);
+      });
+      expect(projectsEqual(merge(planned, true), endedLater)).toBe(true);
+    }
   });
 
   it('同じ年に州を残して終わる国の州は、終わらない', () => {

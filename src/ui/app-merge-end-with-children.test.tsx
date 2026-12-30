@@ -94,7 +94,7 @@ describe('下位領域ごと終わる予定の国を結合する確認の画面�
     expect(namesAt(await confirm(app), 1500)).toContain('北州');
   });
 
-  it('重なりの解決をやめて開き直すと、前に選んだまま', async () => {
+  it('重なりの解決をやめて開き直すと前に選んだままで、解決すると予定どおり終わる', async () => {
     // 1350〜1380 年に、1 つにまとまる直轄領と重なる隣国。
     const [narrow, wide, e] = [leafTile('c', 50, 0, 10, 10), leafTile('c', 35, 0, 25, 10), leafTile('E', 30, 0, 10, 10, 'M')];
     const c = withName(narrow.feature, '隣国');
@@ -111,5 +111,16 @@ describe('下位領域ごと終わる予定の国を結合する確認の画面�
     await app.key('Escape');
     await app.click('merge-confirm');
     expect(screen.getByTestId('merge-end-children-together')).toBeChecked();
+    // 重なりを解決して確定しても、北国の州と直轄領は 1500 年で終わる。
+    await app.click('merge-options-confirm');
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+    for (const input of document.querySelectorAll<HTMLInputElement>('[data-testid="conflict-dialog"] input[data-testid^="policy-"]')) {
+      if (input.closest('label')?.textContent?.includes('隣国') === true) await app.click(input.dataset['testid']!);
+    }
+    await app.click('conflict-apply');
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(false));
+    const after = app.store.getState().domain;
+    expect(namesAt(after, 1499)).toContain('北州');
+    expect(namesAt(after, 1500)).toEqual(['南国 直轄領', '南州', '隣国'].sort());
   });
 });
