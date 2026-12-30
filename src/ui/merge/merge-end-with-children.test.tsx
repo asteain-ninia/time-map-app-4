@@ -195,15 +195,15 @@ const shared = (drawn: Drawn): Drawn => {
   const rings = feature.shape.rings.map((r) => ({ ...r, vertexIds: r.vertexIds.map((id) => ids.get(id)!) }));
   return { feature: { ...feature, shape: { ...feature.shape, rings } }, vertices: vertices.map((v) => ({ ...v, id: ids.get(v.id)! })) };
 };
-/** その年の面ごとの、頂点の番号と座標。 */
+/** その年の面ごとの、輪と頂点の番号と座標。 */
 const outlines = (root: DomainProject, year: number): Map<string, string> => {
   const { byId } = verticesAt(root, Y(year));
   return new Map(featuresAt(root, Y(year)).flatMap((f) => (f.kind !== FEATURE_KIND.Leaf ? [] : [[
-    String(f.id), JSON.stringify(f.shape.rings.map((r) => r.vertexIds.map((id) => [id, byId.get(id)!.coordinate]))),
+    String(f.id), JSON.stringify(f.shape.rings.map((r) => [r.id, ...r.vertexIds.map((id) => [id, byId.get(id)!.coordinate])])),
   ] as const])));
 };
 /**
- * 「残す」との違いが、`gone` の地物が居ないことだけなのを、面の頂点の番号まで含めて確かめる。
+ * 「残す」との違いが、`gone` の地物が居ないことだけなのを、面の輪と頂点の番号まで含めて確かめる。
  */
 function expectOnlyGone(together: DomainProject, keep: DomainProject, year: number, gone: ReadonlySet<string>): void {
   const placed = (root: DomainProject, out: ReadonlySet<string>): string[] => {
@@ -255,6 +255,15 @@ describe('結果の国の終わりでは表せないとき、下位領域のそ�
     // E の角と、Q との境は、合体の前と同じ番号。
     const land = featuresAt(after, Y(1500)).find((f) => isDirectDomainLeaf(f))!;
     expect(new Set(land.kind === FEATURE_KIND.Leaf ? land.shape.rings[0]!.vertexIds : [])).toEqual(new Set(['v20_0', 'v30_0', 'v30_10', 'v20_10']));
+  });
+
+  it('州が N より後の年に郡ごと終わる予定でも、N と一緒に終わり、先に自分の歴史の錨で戻った郡は残る', () => {
+    const after = merge([
+      nation()[0]!, marked(rec('P', [1000, 1700, agg('P', 'N')]), 1700), rec('g', [1000, undefined, tile('g', 0, 'P')], [1600, undefined, tile('g', 0, 'P')]),
+      ...other(undefined, false),
+    ], true);
+    expectClean(after);
+    expect([1499, 1500, 1600, 1700].map((year) => standing(after, year).filter((s) => /^[Pg]/.test(s)))).toEqual([['P^R', 'g^P'], [], ['g^-'], ['g^-']]);
   });
 
   it('1600 年に終わる国との合体でも、同じに終わる', () => {
