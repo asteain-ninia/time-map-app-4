@@ -47,6 +47,9 @@ export function wrappedHeightBoundPx(text: string, fontPx: number): number {
   return text.length * fontPx > MAX_LABEL_WIDTH_PX ? (1 + LINE_PITCH) * fontPx : 0;
 }
 
+/** 文字の縁取りの線の太さ（CSS px）。 */
+export const labelHaloPx = (fontPx: number): number => Math.max(2, fontPx / 5);
+
 /** 縁取りが文字の外側へはみ出す分の余白（CSS px）。 */
 const HALO_ALLOWANCE_PX = 2;
 
