@@ -59,7 +59,7 @@ function nestedProject(): DomainProject {
   return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
 }
 
-/** 同じ年に、c の記録が P の錨と c 自身の錨にあり、名前が食い違う。 */
+/** 同じ年に、c の記録が P の歴史の錨と c 自身の歴史の錨にあり、名前が食い違う。 */
 function conflictingProject(): DomainProject {
   const p = leafTile('P', 100, 0, 10, 10);
   const c = leafTile('c', 0, 0, 10, 10);

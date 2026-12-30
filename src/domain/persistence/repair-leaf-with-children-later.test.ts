@@ -46,7 +46,7 @@ interface Square {
 /** 正方形の末端。名前は id と同じ。 */
 const square = (id: string, at: number, size: number, parentId?: string) => squareLeaf(id, id, at, at, size, parentId);
 
-/** 錨の並びから系列を作る（各錨: 年・地物・頂点・書かれた終わり）。 */
+/** 歴史の錨の並びから系列を作る（それぞれ年・地物・頂点・書かれた終わり）。 */
 function seriesOf(
   ownerId: string,
   anchors: readonly { year: number; s: Square; end?: number }[],
@@ -68,7 +68,7 @@ function seriesOf(
   };
 }
 
-/** 1 本の錨の系列（追加の確定と同じ形: 描いた年に始まり、終わりなし）。 */
+/** 歴史の錨が 1 つの系列（追加の確定と同じ形: 描いた年に始まり、終わりなし）。 */
 const historyAt = (s: Square, year: number): FeatureHistory => seriesOf(String(s.feature.id), [{ year, s }]);
 
 function featuresAt(root: DomainProject, at: TimePoint): Feature[] {
