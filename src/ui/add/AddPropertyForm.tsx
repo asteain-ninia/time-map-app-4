@@ -54,13 +54,19 @@ function defaultColorFor(autoColorEnabled: boolean): ColorInfo {
   );
 }
 
+/** 上位領域が終わる時点と、下位領域も一緒に終わるか。 */
+export interface ParentEnd {
+  readonly at: TimePoint;
+  readonly withChildren: boolean;
+}
+
 export interface AddPropertyFormProps {
   /** Show the parent selector (face only; FR-77). */
   readonly showParent: boolean;
   /** The eligible face parents at the current time (FR-77). */
   readonly parentCandidates: readonly ParentCandidate[];
   /** 現在の記録で存在する区間の終わり。上位領域の候補を出すときだけ、添え書きのために読む（B893）。 */
-  readonly parentEndAt?: (featureId: FeatureId, at: TimePoint) => TimePoint | null;
+  readonly parentEndAt?: (featureId: FeatureId, at: TimePoint) => ParentEnd | null;
   /**
    * 候補が 1 つに決まるときの既定（決まらなければ null）。増分 3 の手直し B2:
    * 入れ子として通した形が黙って「上位領域なし」で保存されるのを防ぐ。
@@ -146,7 +152,7 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
       const end = candidate.absent === true ? null : parentEndAt?.(candidate.featureId, currentTime) ?? null;
       const label = candidate.absent === true
         ? ADD_STRINGS.parentAbsentNote(candidate.displayName, formatThisTime(currentTime))
-        : end === null ? candidate.displayName : ADD_STRINGS.parentEndNote(candidate.displayName, formatTimePoint(end));
+        : end === null ? candidate.displayName : ADD_STRINGS.parentEndNote(candidate.displayName, formatTimePoint(end.at), end.withChildren);
       return { featureId: candidate.featureId, label };
     });
   }, [showParent, parentCandidates, parentEndAt, currentTime]);

@@ -47,7 +47,8 @@ export const ADD_STRINGS = {
   /** その年に存在しない集約地物の候補への添え書き（所属変更と同じ言い方）。 */
   parentAbsentNote: (name: string, thisTime: string): string => `${name}（${thisTime}は存在しません）`,
   /** B893: 子を追加すると存続期間も変わり得るので、追加前の記録についての表示とする。 */
-  parentEndNote: (name: string, end: string): string => `${name}（現在の記録では${end}で終了）`,
+  parentEndNote: (name: string, end: string, withChildren: boolean): string =>
+    `${name}（現在の記録では${end}で${withChildren ? '下位領域も一緒に' : ''}終了）`,
   save: '保存',
   /** 保存が走っている間の［保存］の文（B39 の直し。分割の「分割しています…」と同じ器）。 */
   saving: '保存しています…',

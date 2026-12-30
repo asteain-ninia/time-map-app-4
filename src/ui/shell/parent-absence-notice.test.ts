@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
-import { createAnchorEntry } from '../../domain/anchor-series';
+import { createAnchorEntry, setEndWithChildren } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createAggregateFeature, createLeafFeature } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
@@ -116,6 +116,20 @@ describe('parentAbsenceNotice', () => {
 });
 
 describe('mergeParentAbsenceNotice', () => {
+  it('親が下位領域ごと終わるなら、結合後の地物も同じ年に終わると言い、最上位になるとは言わない（B730）', () => {
+    const said = (...spans: Parameters<typeof histories>[0]) => mergeParentAbsenceNotice(
+      histories(spans).map((h) => h.featureId === asFeatureId('P')
+        ? { ...h, series: setEndWithChildren(h.series, timePointYear(3600), true, calendar) } : h),
+      asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar);
+    expect(said([3400, 3600])).toBe(PARENT_ABSENCE_STRINGS.resultEndsWithParent('北州', '3600年', null));
+    expect(said([3400, 3600], [3700, null])).toBe(PARENT_ABSENCE_STRINGS.resultEndsWithParent('北州', '3600年', '3700年'));
+    // 戻った後に、下位領域を残して終わる年は、今までどおり言う。
+    expect(said([3400, 3600], [3700, 3800])).toBe([
+      PARENT_ABSENCE_STRINGS.resultEndsWithParent('北州', '3600年', '3700年'),
+      PARENT_ABSENCE_STRINGS.parentEnds('北州', { label: '3800年', that: 'その年' }, null),
+    ].join('。'));
+  });
+
   it('所属変更と同じく、親を指す地物に限って最上位になると言う（B395）', () => {
     const text = mergeParentAbsenceNotice(histories([[3400, 3600]]), asFeatureId('P'), '北州', at, [asFeatureId('A')], calendar);
     expect(text).toContain('その年も所属先にこの上位領域を指定している地物は最上位になります');
