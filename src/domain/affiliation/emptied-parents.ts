@@ -37,7 +37,7 @@
 import { createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, resolveAt, withEntrySnapshot } from '../anchor-series';
 import { featureRecordAtIn, findHistoryIn } from '../editing/containing-history';
-import { FEATURE_KIND, withChosenParentId } from '../feature';
+import { FEATURE_KIND, withChosenParentId, isAreaFeature } from '../feature';
 import {
   aggregateRecordIntervals,
   existenceDiff,
@@ -249,7 +249,7 @@ export function recordsWithMovedParents(
     const entries = series.entries.map((entry) => {
       if (!insideAny(entry.start, [range], calendar)) return entry;
       const features = entry.anchor.snapshot.features.map((f) =>
-        f.id === plan.targetId && f.parentId !== newParentId ? withChosenParentId(f, newParentId) : f,
+        isAreaFeature(f) && f.id === plan.targetId && f.parentId !== newParentId ? withChosenParentId(f, newParentId) : f,
       );
       if (features.every((f, k) => f === entry.anchor.snapshot.features[k])) return entry;
       changed = true;

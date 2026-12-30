@@ -18,8 +18,8 @@ const own = (id: string, ...rows: readonly Row[]): FeatureHistory =>
     features: f === null ? [] : [f],
     vertices: f === null || f.kind === 'aggregate' ? [] : leafTile(id, 0, 0, 8, 8).vertices,
   })));
-const leaf = (id: string, parentId?: string): Feature => leafTile(id, 0, 0, 8, 8, parentId).feature;
-const domain = (parentId: string): Feature => ({ ...leaf('d', parentId), directDomain: true as const });
+const leaf = (id: string, parentId?: string) => leafTile(id, 0, 0, 8, 8, parentId).feature;
+const domain = (parentId: string) => ({ ...leaf('d', parentId), directDomain: true as const });
 const ids = (histories: readonly FeatureHistory[]) => histories.map((h) => String(h.featureId)).sort();
 const drop = (before: readonly FeatureHistory[], after: readonly FeatureHistory[]) =>
   ids(dropVacatedAggregates(before, after, [fid('U'), fid('A')], CAL));

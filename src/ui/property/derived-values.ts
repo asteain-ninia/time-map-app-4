@@ -3,7 +3,7 @@
 
 import { resolveAt } from '../../domain/anchor-series';
 import type { WorldCoordinate } from '../../domain/coordinate';
-import { FEATURE_KIND, isDrawableLineVertexCount, visibleFeatureName, type Feature } from '../../domain/feature';
+import { FEATURE_KIND, isAreaFeature, isDrawableLineVertexCount, visibleFeatureName, type Feature } from '../../domain/feature';
 import { originEventsOf } from '../../domain/feature-origin';
 import { createGeoParams, type GeoParams } from '../../domain/geo/geo-params';
 import { lineLengthKm, multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
@@ -17,7 +17,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import type { TimePoint } from '../../domain/time/time-point';
 import { getVertex } from '../../domain/vertex';
 import { outlineStateOf, type OutlineState } from '../../domain/world-ring/circling-shape';
-import { resolveDrawnArea } from '../../domain/world-ring/feature-world-area';
+import { resolveMeasuredArea } from '../../domain/world-ring/feature-world-area';
 import { shapeAreaKm2 } from '../../domain/world-ring/recorded-shape';
 import { worldAreaKm2 } from '../../domain/world-ring/world-ring';
 
@@ -32,8 +32,12 @@ export function shownFeatureName(feature: Feature): string {
   return visibleFeatureName(feature) ?? PROPERTY_STRINGS.unnamedFeature;
 }
 
-/** 上位領域の名前。最上位の地物と、上位領域を引けないときは `null`。 */
-export function parentNameOf(feature: Feature, featureAt: (id: FeatureId) => Feature | null): string | null {
+/** 上位領域の名前。最上位の地物と、上位領域を引けないときは `null`。上位領域を持たない点情報・線情報は `undefined`。 */
+export function parentNameOf(
+  feature: Feature,
+  featureAt: (id: FeatureId) => Feature | null,
+): string | null | undefined {
+  if (!isAreaFeature(feature)) return undefined;
   const parent = feature.parentId === undefined ? null : featureAt(feature.parentId);
   return parent === null ? null : shownFeatureName(parent);
 }
@@ -58,7 +62,7 @@ export function featureAreaKm2At(
     return undefined;
   }
   // Build the forest over the AREA features so an aggregate's child union resolves
-  // through the SAME U08 path the renderer uses (single truth source, 教訓 5.29).
+  // through the SAME U08 path as the renderer, without its display-only seam join.
   const areaFeatures = effective.filter(
     (f) => f.kind === FEATURE_KIND.Leaf || f.kind === FEATURE_KIND.Aggregate,
   );
@@ -69,13 +73,13 @@ export function featureAreaKm2At(
     const area = shapeAreaKm2(feature.shape, (id) => getVertex(store, id)?.coordinate, geoParams);
     return area > 0 ? area : undefined;
   }
-  const drawn = resolveDrawnArea(forest, store, featureId);
+  const drawn = resolveMeasuredArea(forest, store, featureId);
   if (drawn.kind === 'world') return drawn.area.length === 0 ? undefined : worldAreaKm2(drawn.area, geoParams);
   if (drawn.kind === 'failed' || isMultiPolygonEmpty(drawn.area)) {
     // No area to show: either unresolvable (missing vertex / child / rejected union)
     // OR resolved to an EMPTY multipolygon — a CHILDLESS aggregate (or one whose only
     // children are point / line, filtered out above) resolves to status 'ok' + empty
-    // (resolveDrawnArea → planar EMPTY_MULTI_POLYGON). Both must yield `undefined` so the
+    // (resolveMeasuredArea → planar EMPTY_MULTI_POLYGON). Both must yield `undefined` so the
     // panel shows NO 面積 row rather than a fabricated '0.00 km²' — restoring parity with
     // the map (which draws nothing for such a feature) and honouring the honest-stub
     // contract (bughunt review 集約穴 / 教訓 5.7 / 5.26: no fabricated value).

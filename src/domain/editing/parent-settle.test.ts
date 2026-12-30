@@ -19,7 +19,7 @@ const own = (id: string, ...rows: readonly Row[]): FeatureHistory =>
     features: [f],
     vertices: f.kind === 'aggregate' ? [] : leafTile(id, 0, 0, 8, 8).vertices,
   })));
-const leaf = (id: string, parentId?: string): Feature => leafTile(id, 0, 0, 8, 8, parentId).feature;
+const leaf = (id: string, parentId?: string) => leafTile(id, 0, 0, 8, 8, parentId).feature;
 const cutsOf = (before: readonly FeatureHistory[], after: readonly FeatureHistory[]) =>
   planAbsentYearCuts(before, after, fid('U'), CAL).map(({ featureId, cuts }) =>
     [String(featureId), cuts.map((c) => [c.start.year, c.end?.year ?? null])]);

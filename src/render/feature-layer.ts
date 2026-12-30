@@ -942,24 +942,36 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions, visible: read
         };
 
         let chosen: NameSeat | undefined;
-        // 最後に置いた場所が、今も同じ土地・画面に収まるなら別の座を探さない。
-        // 倍率変更で全体の字が大きく入らなくなった場合も、直前の読める大きさを残す。
+        // 直前の座が使えるなら、その座で入る最大の字をまず求める。
         if (previous !== undefined) {
-          const oldSize = Math.min(fontPx, previous.fontPx);
-          const desired = [...new Set([fontPx, oldSize])];
-          for (const px of desired) {
-            if (!nameFitsView(previous.at, boxAt(px), view, zoom)) continue;
+          const fitsAtPrior = (px: number): boolean => {
+            if (!nameFitsView(previous.at, boxAt(px), view, zoom)) return false;
             const land = landAt(px);
             const same = previous.zoom === zoom && previous.fontPx === px && previous.drawnName === capped &&
               previous.landShape === land.shape && previous.landWorld === land.world;
-            if (same || glyphSeatFitsAt(previous.at, boxAt(px), glyphsAt(px), view, zoom, land.shape, land.world)) {
-              chosen = { at: previous.at, fontPx: px }; break;
+            return same || glyphSeatFitsAt(previous.at, boxAt(px), glyphsAt(px), view, zoom, land.shape, land.world);
+          };
+          if (fitsAtPrior(fontPx)) chosen = { at: previous.at, fontPx };
+          else {
+            const min = PLACED_NAME_MIN_FONT_PX;
+            const oldSize = Math.min(fontPx, previous.fontPx);
+            const lower = oldSize < fontPx && fitsAtPrior(oldSize) ? oldSize :
+              min < oldSize && fitsAtPrior(min) ? min : undefined;
+            if (lower !== undefined) {
+              let best = lower;
+              let high = fontPx;
+              for (let i = 0; i < 5; i += 1) {
+                const px = (best + high) / 2;
+                if (fitsAtPrior(px)) best = px;
+                else high = px;
+              }
+              chosen = { at: previous.at, fontPx: best };
             }
           }
         }
-        if (chosen === undefined) {
+        if (chosen === undefined || chosen.fontPx < fontPx) {
           const land = landAt(fontPx);
-          chosen = panNameSeat(capped, land.shape, land.world, zoom, view, fontPx, searchView => {
+          const ordinary = panNameSeat(capped, land.shape, land.world, zoom, view, fontPx, searchView => {
             let size = fontPx;
             let seat = visibleNameSeat(capped.at, boxAt(fontPx), searchView, zoom, land.shape, land.world);
             if (seat === undefined) {
@@ -984,6 +996,8 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions, visible: read
             }
             return seat === undefined ? undefined : { at: seat, fontPx: size };
           });
+          // 名前が大きくなり始めたら、同じ座の履歴で小ささを固定しない。
+          if (ordinary !== undefined && (chosen === undefined || ordinary.fontPx > chosen.fontPx * 1.25)) chosen = ordinary;
         }
         at = chosen?.at;
         drawFont = chosen?.fontPx ?? fontPx;

@@ -77,6 +77,21 @@ describe('assembleAddProposal (FR-76 / FR-59 / 教訓 5.15)', () => {
     expect(p.featureId).toBe(p.snapshot.feature.id);
   });
 
+  it.each([
+    [ADD_TOOL_KIND.Point, [[1, 2]]],
+    [ADD_TOOL_KIND.Line, [[0, 0], [1, 1]]],
+  ] as const)('%s: 上位領域が選ばれていても持たない（FR-34）', (tool, coords) => {
+    const { ids } = makeIds();
+    const p = assembleAddProposal({
+      draft: draftOf(tool, coords),
+      properties,
+      parent: parentSelection(asFeatureId('parent')),
+      currentTime,
+      ids,
+    });
+    expect('parentId' in p.snapshot.feature).toBe(false);
+  });
+
   it('line: builds a line feature with ordered vertex ids', () => {
     const { ids } = makeIds();
     const p = assembleAddProposal({

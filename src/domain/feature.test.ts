@@ -28,7 +28,7 @@ import {
   withPointVertexId,
   withReferenceName,
   withVanishedParentDetached,
-  type Feature,
+  type AreaFeature,
 } from './feature';
 import { createVertex, createVertexStore } from './vertex';
 
@@ -250,7 +250,7 @@ describe('detailDocument (FR-98) — 作業メモは kindLabel と同型の任�
     const otherAttrs = createBasicAttributes('改名', 1, 99);
     const otherColor = createColorInfo(false, '#a', '#b', '#c');
     const someShape = createShape([createTerritoryRing(asRingId('r'), [])]);
-    const transitions: ReadonlyArray<(f: Feature) => Feature> = [
+    const transitions: ReadonlyArray<(f: AreaFeature) => AreaFeature> = [
       (f) => withParentId(f, asFeatureId('new-parent')),
       (f) => withParentId(f, undefined),
       (f) => withKindLabel(f, 'ラベル'),
@@ -265,7 +265,7 @@ describe('detailDocument (FR-98) — 作業メモは kindLabel と同型の任�
         fc.string({ minLength: 1, maxLength: 60 }),
         fc.array(fc.integer({ min: 0, max: transitions.length - 1 }), { maxLength: 8 }),
         (document, steps) => {
-          let f: Feature = withDetailDocument(
+          let f: AreaFeature = withDetailDocument(
             createLeafFeature(asFeatureId('f'), attrs, color, createShape()),
             document,
           );
@@ -315,7 +315,7 @@ describe('referenceName (FR-98) — 参照名は 1 件の任意共有フィー�
   });
 
   it('property: EVERY identity-preserving with系/遷移 application preserves referenceName', () => {
-    const transitions: ReadonlyArray<(f: Feature) => Feature> = [
+    const transitions: ReadonlyArray<(f: AreaFeature) => AreaFeature> = [
       (f) => withParentId(f, asFeatureId('new-parent')),
       (f) => withKindLabel(f, 'ラベル'),
       (f) => withDetailDocument(f, 'メモ'),
@@ -329,7 +329,7 @@ describe('referenceName (FR-98) — 参照名は 1 件の任意共有フィー�
         fc.string({ minLength: 1, maxLength: 40 }).filter((s) => s.trim() === s && s.length > 0),
         fc.array(fc.integer({ min: 0, max: transitions.length - 1 }), { maxLength: 8 }),
         (name, steps) => {
-          let f: Feature = withReferenceName(
+          let f: AreaFeature = withReferenceName(
             createLeafFeature(asFeatureId('f'), attrs, color, createShape(), { directDomain: true }),
             name,
           );

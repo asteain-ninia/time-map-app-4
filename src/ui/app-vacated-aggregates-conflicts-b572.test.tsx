@@ -11,7 +11,7 @@ import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregate
 import { withAutoColorEnabled } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
 import { aggregate, fid, history, leafTile, type EntrySpec } from '../domain/deletion/fixtures';
-import { createLeafFeature, createLineFeature, createPointFeature, FEATURE_KIND, withParentId, type Feature } from '../domain/feature';
+import { createLeafFeature, FEATURE_KIND, withParentId, isAreaFeature, type Feature, type AggregateFeature } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency, neverExistingRecords } from '../domain/persistence/consistency';
 import { CAL } from '../domain/persistence/fixtures';
@@ -48,7 +48,7 @@ afterEach(() => {
 type Tile = ReturnType<typeof leafTile>;
 type History = DomainProject['histories'][number];
 
-const country = (id: string, parent?: string): Feature =>
+const country = (id: string, parent?: string): AggregateFeature =>
   withName(aggregate(id, parent), `国 ${id}`);
 const single = (tile: Tile, year: number): History =>
   history(String(tile.feature.id), [{ year, features: [tile.feature], vertices: tile.vertices }]);
@@ -423,22 +423,6 @@ describe('重なりの解決で、国 N の最後の下位領域 b が消える'
   });
 });
 
-/** b を線・点に置き換える。N の歴史の錨はそのまま。 */
-const asLineOrPoint = (project: DomainProject, kind: 'line' | 'point'): DomainProject => ({
-  ...project,
-  histories: project.histories.map((h) => {
-    if (h.featureId !== fid('b')) return h;
-    const tile = leafTile('b', 30, 0, 8, 8);
-    const { id, attributes, color } = tile.feature;
-    const vertices = tile.vertices.slice(0, kind === 'line' ? 2 : 1);
-    const parent = { parentId: fid('N') };
-    const feature = kind === 'line'
-      ? createLineFeature(id, attributes, color, vertices.map((v) => v.id), parent)
-      : createPointFeature(id, attributes, color, vertices[0]!.id, parent);
-    return history('b', [{ year: 1200, features: [feature], vertices }]);
-  }),
-});
-
 const deleteVertices = (...ids: readonly string[]) => async (app: AppBench): Promise<void> => {
   await select(app, 'b');
   await app.click('tool-edit.vertex');
@@ -460,9 +444,7 @@ const LOSING: Record<string, ToolCase> = {
       await app.click('ring-delete-impact-confirm');
     },
   },
-  '頂点の削除（面）': { world: alone, at: 1200, run: deleteVertices('v-b-0', 'v-b-1') },
-  '頂点の削除（線）': { world: (shell) => asLineOrPoint(alone(shell), 'line'), at: 1200, run: deleteVertices('v-b-0') },
-  '頂点の削除（点）': { world: (shell) => asLineOrPoint(alone(shell), 'point'), at: 1200, run: deleteVertices('v-b-0') },
+  頂点の削除: { world: alone, at: 1200, run: deleteVertices('v-b-0', 'v-b-1') },
   所属変更: {
     world: alone,
     at: 1200,
@@ -519,7 +501,7 @@ describe('国 N の下位領域そのものを、重なり無しで編集する'
   // 操作する面（a・t）を N の下に、b を最上位に置く。所属変更と合体（結合）は N から離れるので上で見る。
   const placed = (h: History, parent: string | undefined): History => history(String(h.featureId), h.series.entries.map((e) => ({
     year: e.start.year,
-    features: e.anchor.snapshot.features.map((f) => withParentId(f, parent === undefined ? undefined : fid(parent))),
+    features: e.anchor.snapshot.features.map((f) => (isAreaFeature(f) ? withParentId(f, parent === undefined ? undefined : fid(parent)) : f)),
     vertices: [...e.anchor.snapshot.vertices.byId.values()],
   })));
   const under = (project: DomainProject): DomainProject => {

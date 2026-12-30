@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { aggregate, fid, leafTile } from '../deletion/fixtures';
+import type { Feature } from '../feature';
 import { asFeatureId } from '../ids';
 
 import { CREATE_TERMINAL, parentCreateWithTerminal, parentExisting, parentNone } from './decision';
@@ -15,7 +16,7 @@ import {
   previewDirectDomain,
 } from './preview';
 
-function world(): ReturnType<typeof leafTile>['feature'][] {
+function world(): Feature[] {
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
   const b = leafTile('b', 10, 0, 10, 10, 'agg');
   const lone = leafTile('lone', 40, 0, 10, 10);

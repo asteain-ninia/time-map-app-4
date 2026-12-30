@@ -275,6 +275,9 @@ export const REPARENT_STRINGS = {
   /** 洗い直しで外したもの（その年に居ない）。 */
   previewDroppedMissing: (count: number): string =>
     `${String(count)} 件は、表示中の年に存在しないため対象から除外しました。`,
+  /** 洗い直しで外したもの（点情報・線情報）。 */
+  previewDroppedNotArea: (count: number): string =>
+    `${String(count)} 件は、上位領域を持たない点情報・線情報のため対象から除外しました。`,
   /** 洗い直しで外したもの（空の集約地物）。 */
   previewDroppedEmpty: (count: number): string =>
     `${String(count)} 件は、下位領域を 1 つも持たない集約地物のため対象から除外しました。`,

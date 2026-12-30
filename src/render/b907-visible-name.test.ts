@@ -531,3 +531,31 @@ it('描画余白には残るが画面外の面に対して、名前の座探索�
     expect(spy).toHaveBeenCalled();
   }finally{spy.mockRestore()}
 });
+
+it.each(['国', '王国', '大王国', '西方王国'])('B907: %s が端から広がると名前も育ち、同じ座で小ささを固定しない', (label) => {
+  const shape: GeoMultiPolygon = [[box(-30,-20,30,20)]];
+  const f = { ...land(shape), label };
+  const name = planName(shape, label);
+  const session = new NameRelocationSession();
+  let compared = 0;
+  let grew = false;
+  let prior: PlacedNamePrimitive | undefined;
+  for (let width = 4; width <= 1420; width += 8) {
+    const options = opts(-46 + width / 40, 0, { viewport: { widthCss: 1280, heightCss: 720, devicePixelRatio: 1 } });
+    session.beginFrame();
+    const hot = fit(f, { ...options, nameRelocations: session }, name)[0];
+    session.endFrame();
+    const cold = fit(f, options, name)[0];
+    if (cold?.at !== undefined) {
+      expect(hot?.at).toBeDefined();
+      expect(hot!.fontPx + 1e-7).toBeGreaterThanOrEqual(cold.fontPx * .8);
+      compared += 1;
+    }
+    if (prior?.at !== undefined && hot?.at !== undefined && hot.at.lon === prior.at.lon &&
+      hot.at.lat === prior.at.lat && hot.fontPx > prior.fontPx) grew = true;
+    if (width === 780) expect(hot!.fontPx).toBeGreaterThanOrEqual(88);
+    prior = hot;
+  }
+  expect(compared).toBeGreaterThan(100);
+  expect(grew).toBe(true);
+});

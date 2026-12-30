@@ -46,7 +46,7 @@ const path='/tmp/q102.gimoza';
 const recorded=(root:Root):Manifest=>structuredClone(serialize(root));
 const root=(app:AppBench):Root=>app.store.getState().domain;
 const row=(p:Root,id:string)=>p.histories.find(h=>h.featureId===fid(id))!;
-function named(f:Feature,name:string):Feature{return {...withName(f,name),color:manual};}
+function named<F extends Feature>(f:F,name:string):F{return {...withName(f,name),color:manual};}
 function series(id:string,tile:ReturnType<typeof leafTile>):Root['histories'][number]{
   return history(id,years.map(year=>({year,features:[named(tile.feature,id+'@'+year)],vertices:tile.vertices})));
 }

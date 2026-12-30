@@ -2,13 +2,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Canvas2DMapRenderer } from '../../render/canvas2d-renderer';
 import { FakeContext2D } from '../../render/fake-canvas';
 import { circlingRing, oneTurnRings, type WorldArea } from '../../domain/world-ring/world-ring';
 import { NamePlanner } from '../../render/name-planner';
 import type { EvaluatedArea, EvaluatedFeature } from '../../render/feature-layer';
 
 import { hostPortsOptions } from './fixtures';
-import { createAddHostPorts } from './host-ports';
+import { createAddHostPorts, type AddHostPorts } from './host-ports';
 import type { FrameSummary } from './host-frame';
 
 const LAND: EvaluatedArea = {
@@ -148,5 +149,61 @@ it('B1126: 一周する面は範囲だけでなく世界の輪の情報も名前
     expect(request.mock.calls.some(([r]) => r.world === world && r.shape === shape)).toBe(true);
   } finally {
     ports.dispose();
+  }
+});
+
+
+
+it.each([false, true])('B907: 半面積をまたぐパンでも座を保ち、別ホストや別の確定一覧へ持ち出さない（面に合わせる %s）', (fit) => {
+  Object.assign(ctx, { measureText: (text: string) => ({ width: text.length * 12 }) });
+  vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation(
+    function (this: HTMLCanvasElement) {
+      return this.parentElement === null ? null : ctx as unknown as CanvasRenderingContext2D;
+    },
+  );
+  const drawBatch = vi.spyOn(Canvas2DMapRenderer.prototype, 'drawBatch');
+  const land: EvaluatedArea = {
+    ...LAND, label: '王国',
+    shape: [[[
+      { lon: -30, lat: -30 }, { lon: 30, lat: -30 }, { lon: 30, lat: 30 }, { lon: -30, lat: 30 },
+    ]]],
+  };
+  let committed: readonly EvaluatedFeature[] = [land];
+  const create = () => createAddHostPorts(document.createElement('div'), hostPortsOptions({
+    committedFeatures: () => committed, gridVisible: () => false, fitNamesToArea: () => fit,
+    loadPresetBaseMapImage: async () => null,
+  }));
+  const firstHost = create();
+  const otherHost = create();
+  try {
+    // 実際の名前の計算を待つ。毎回異なる確定一覧を返すと履歴の範囲が変わる。
+    if (fit) vi.runAllTimers();
+    const at = (ports: AddHostPorts, centerLon: number) => {
+      ports.writeCamera({ centerLon, centerLat: 0, zoom: 40 });
+      const label = drawBatch.mock.calls.at(-1)![0].primitives.find((p) =>
+        fit ? p.kind === 'placedName' : p.kind === 'label' && p.text === land.label,
+      );
+      if (label?.kind === 'placedName') return label.at ?? label.name.at;
+      if (label?.kind === 'label') return label.at;
+      throw new Error('名前の描画命令が無い');
+    };
+    // 800px / 40 = 20度。中心名が左端を0.5pxだけまたぐ。
+    const near = 9.9875, over = 10.0125;
+    const otherFirst = at(otherHost, near);
+    const original = at(firstHost, near);
+    expect(original.lon).toBeCloseTo(0, 8);
+    expect(otherFirst).toEqual(original);
+    const relocated = at(firstHost, over);
+    expect(relocated.lon).toBeGreaterThan(original.lon);
+    for (const lon of [near, over, near]) expect(at(firstHost, lon)).toEqual(relocated);
+    // 別ホストの描画が履歴を引き継いだり、元のホストの履歴を消したりしない。
+    expect(at(otherHost, near)).toEqual(original);
+    expect(at(firstHost, near)).toEqual(relocated);
+    // 確定一覧の参照が変わると以前の履歴は使わない。
+    committed = [...committed];
+    expect(at(firstHost, near)).toEqual(original);
+  } finally {
+    firstHost.dispose();
+    otherHost.dispose();
   }
 });

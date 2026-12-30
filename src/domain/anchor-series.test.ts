@@ -26,7 +26,8 @@ import {
 } from './anchor-series.arbitraries';
 import { createBasicAttributes, createColorInfo } from './attributes';
 import { createCoordinate } from './coordinate';
-import { createPointFeature } from './feature';
+import { createLeafFeature } from './feature';
+import { createShape } from './ring';
 import { getCalendar } from './time/calendar';
 import { normalize } from './time/normalized';
 import { asAnchorId, asFeatureId, asVertexId } from './ids';
@@ -843,11 +844,11 @@ describe('withEntrySnapshot (AC-6, FR-59)', () => {
   it('replaces the whole snapshot as one unit, preserving shape + parent refs', () => {
     const vid = asVertexId('v-x');
     const fid = asFeatureId('f-x');
-    const feature = createPointFeature(
+    const feature = createLeafFeature(
       fid,
       createBasicAttributes('orig', 0, 1),
       createColorInfo(true, '#000000', '#111111', '#222222'),
-      vid,
+      createShape(),
       { parentId: asFeatureId('parent-1') },
     );
     const snap = createAnchorSnapshot(
@@ -858,11 +859,11 @@ describe('withEntrySnapshot (AC-6, FR-59)', () => {
     const e = createAnchorEntry(anchor, timePointYear(0), null);
 
     // An "attribute-only" edit still goes through a full snapshot replacement.
-    const newFeature = createPointFeature(
+    const newFeature = createLeafFeature(
       fid,
       createBasicAttributes('renamed', 0, 1),
       feature.color,
-      vid,
+      createShape(),
       { parentId: asFeatureId('parent-1') },
     );
     const newSnap = createAnchorSnapshot(
@@ -871,7 +872,7 @@ describe('withEntrySnapshot (AC-6, FR-59)', () => {
     );
     const updated = withEntrySnapshot(e, newSnap);
     const f = updated.anchor.snapshot.features[0]!;
-    expect(f.kind).toBe('point'); // shape/kind retained
+    expect(f.kind).toBe('leaf'); // shape/kind retained
     expect(f.parentId).toBe(asFeatureId('parent-1')); // parent retained
     expect(updated.anchor.snapshot.vertices.byId.size).toBe(1); // vertices retained
   });

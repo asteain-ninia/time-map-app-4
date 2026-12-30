@@ -55,6 +55,8 @@ import { timePointKey } from '../../domain/anchor-id';
 import { FEATURE_KIND, featureDisplayName, type LeafFeature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { placedShortWay } from '../../domain/geo/long-edge';
+import { leafShapePieces, resolveLeafShape as recordedLeafShape } from '../../domain/hierarchy/resolve-shape';
+import { shapeCirclesWorld } from '../../domain/ring';
 import { pressedPole } from '../../domain/world-ring/pole-press';
 import {
   KNIFE_LINE_KIND,
@@ -388,17 +390,25 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // **穴のある面はもう 2 つにまとまらない**（増分 8B の手直し / B69）。外周を切片で分けて
   // 穴を差し引くので、穴だけを持つ面には注記を出さない。`splitsIntoManyPieces` は保存された
   // ままの経度を受けても経度をつないでから判定する（反証 2-4）。
+  const targetIdForNotice = knifeState.phase === KNIFE_PHASE.Inactive || knifeState.phase === KNIFE_PHASE.SelectingTarget
+    ? undefined : knifeState.targetId;
   const twoPiecesReason = useMemo((): string | null => {
-    if (targetShape === undefined) return null;
-    // 世界を一周する輪郭を持つ面は、外周が 1 つなら 3 つ以上にも分かれる。
-    if ('world' in targetShape) return targetShape.world.length > 1 ? KNIFE_STRINGS.twoPiecesReasonExclave : null;
-    if (targetShape.length === 0 || splitsIntoManyPieces(targetShape)) return null;
+    if (targetShape === undefined || targetIdForNotice === undefined) return null;
+    const target = resolveFeature(targetIdForNotice);
+    if (target?.kind !== FEATURE_KIND.Leaf) return null;
+    // B328: 強調する形は日付変更線でつながっていても、分割は記録の片を切る。
+    // この注記だけは leafShapeAt と同じ記録の輪を使う（splitsIntoManyPieces 内で経度をつなぐ）。
+    if (shapeCirclesWorld(target.shape)) {
+      return (leafShapePieces(target.shape)?.length ?? 0) > 1 ? KNIFE_STRINGS.twoPiecesReasonExclave : null;
+    }
+    const recorded = recordedLeafShape(target.shape, resolveStore());
+    if (recorded === undefined || recorded.length === 0 || splitsIntoManyPieces(recorded)) return null;
     // 1 多角形で 2 つにまとまるのは、外周が自分に接している（くびれで囲んだ入り江）面だけ。
     // これを「穴」と呼ぶのは今までどおり（言い換えは 8E の文言の総点検で）。
-    return targetShape.length > 1
+    return recorded.length > 1
       ? KNIFE_STRINGS.twoPiecesReasonExclave
       : KNIFE_STRINGS.twoPiecesReasonHole;
-  }, [targetShape]);
+  }, [targetShape, targetIdForNotice, resolveFeature, resolveStore, liveDomain, liveTime]);
   const twoPiecesNote =
     twoPiecesReason === null
       ? null

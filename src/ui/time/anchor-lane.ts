@@ -21,10 +21,13 @@
 
 import type { Calendar } from '../../domain/time/calendar';
 import { denormalize, normalize, type Normalized } from '../../domain/time/normalized';
-import { timePointYear, type TimePoint } from '../../domain/time/time-point';
+import { complete, timePointYear, timePointYearMonth, type TimePoint } from '../../domain/time/time-point';
+
+import type { RailTickUnit } from './rail-ticks';
 
 import {
   MIN_VIEW_DAYS,
+  pixelToTime,
   ZOOM_STEP,
   viewSpanDays,
   zoomView,
@@ -254,10 +257,10 @@ export function dayToPixel(day: number, view: TimeBarView): number {
 }
 
 /**
- * ピクセル位置に対応する時刻。**年に丸める**（設計書 §O の B-4 / 増分 2 の中身 1c）。1px が数年に
+ * 右クリックの年指定に使うピクセル位置に対応する時刻。**年に丸める**（設計書 §O の B-4 / 増分 2 の中身 1c）。1px が数年に
  * 当たる軸では位置から算出した月日に意味が無く、編集時刻は現在時刻に一本化されているので、丸めずに
- * 置くと月日つきの錨が保存ファイルに増える。**位置を時刻に変換する処理はここ 1 か所だけ**にして、
- * 利用側が個別に対策しなくてよい形にする（教訓 5.29）。
+ * 置くと月日つきの錨が保存ファイルに増える。**この年の丸めはここ 1 か所だけ**にして、
+ * 利用側が個別に対策しなくてよい形にする（教訓 5.29）。左クリックの帯は B1058 の別の決まり。
  */
 export function yearAtPixel(
   px: number,
@@ -266,6 +269,23 @@ export function yearAtPixel(
 ): TimePoint {
   const day = Math.round(pixelToDay(px, view));
   return timePointYear(denormalize(day as Normalized, calendar).year);
+}
+
+/**
+ * 空の帯を押した位置に対応する時刻（B1058）。目盛りと同じ粒度で、月・年なら各期間の始め。
+ * 窓の左端が期間の途中でも、押した月・年を変えない。始めが窓の外なら時刻移動の確定後に窓を寄せる。
+ * 錨の印、右クリック、スライダー、再生の換算はここを通さない。
+ */
+export function laneTimeAtPixel(
+  px: number,
+  view: TimeBarView,
+  calendar: Calendar,
+  unit: RailTickUnit,
+): TimePoint {
+  const day = pixelToTime(px, view, calendar);
+  if (unit === 'day') return day;
+  const { year, month } = complete(day);
+  return unit === 'year' ? timePointYear(year) : timePointYearMonth(year, month);
 }
 
 /** 押した列・許容範囲の右端は半開。時間軸の終端へ届いたときだけ閉じる。 */

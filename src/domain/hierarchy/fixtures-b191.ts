@@ -18,7 +18,7 @@
 import { createAnchor } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
+import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
@@ -45,7 +45,7 @@ const vertex = (id: string, lon: number, lat: number): Vertex => createVertex(as
 const C_VERTICES: readonly Vertex[] = [vertex('c0', 10, 10), vertex('c1', 20, 10), vertex('c2', 20, 20), vertex('c3', 10, 20)];
 const D_VERTICES: readonly Vertex[] = [vertex('c1', 20, 10), vertex('d1', 30, 10), vertex('d2', 30, 20), vertex('c2', 20, 20)];
 
-function leafOf(id: string, vertices: readonly Vertex[], parentId?: FeatureId): Feature {
+function leafOf(id: string, vertices: readonly Vertex[], parentId?: FeatureId): LeafFeature {
   return createLeafFeature(
     asFeatureId(id),
     createBasicAttributes(`${id} の面`, 1000, 1000),

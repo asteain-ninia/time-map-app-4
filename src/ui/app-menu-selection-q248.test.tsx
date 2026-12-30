@@ -100,11 +100,12 @@ describe('B1187: 面の描きかけから右欄の親操作へ',()=>{
   });
 });
 
-async function mergeMenu(app:AppBench,way:'ledger'|'map'):Promise<HTMLElement> {
+async function menuItem(app:AppBench,way:'ledger'|'map',label:string):Promise<HTMLElement> {
   if(way==='ledger') {act(()=>fireEvent.contextMenu(screen.getByTestId('ledger-row-a')));await app.flush();}
   else await app.rightClick('map-input-layer',5,5);
-  return screen.getAllByTestId('context-menu-item').find(e=>e.textContent===CONTEXT_MENU_ITEM_MESSAGES.merge)!;
+  return screen.getAllByTestId('context-menu-item').find(e=>e.textContent===label)!;
 }
+const mergeMenu=(app:AppBench,way:'ledger'|'map')=>menuItem(app,way,CONTEXT_MENU_ITEM_MESSAGES.merge);
 describe('B1188: 結合の可否が対象の種類と合う',()=>{
   it.each([['ledger','p'],['map','p'],['ledger','l'],['map','l']] as const)('%s: 面と%sを印に入れると押せない理由がある',async (way,other)=>{
     const app=await setup();
@@ -113,6 +114,20 @@ describe('B1188: 結合の可否が対象の種類と合う',()=>{
     const item=await mergeMenu(app,way);
     expect(item).toBeDisabled();
     expect(item).toHaveAttribute('title',MSG_MERGE_NOT_AREA);
+  });
+  it('所属の一括変更は、点情報・線情報だけの印では理由を出して押せない',async()=>{
+    const app=await setup();
+    await app.click('ledger-mark-p');
+    await app.click('ledger-mark-l');
+    const item=await menuItem(app,'ledger',CONTEXT_MENU_ITEM_MESSAGES.reparentMarked);
+    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute('title',CONTEXT_MENU_ITEM_MESSAGES.disabledReparentNotArea);
+  });
+  it('所属の一括変更は、印に面情報があれば点情報が混じっていても押せる',async()=>{
+    const app=await setup();
+    await app.click('ledger-mark-p');
+    await app.click('ledger-mark-a');
+    expect(await menuItem(app,'ledger',CONTEXT_MENU_ITEM_MESSAGES.reparentMarked)).toBeEnabled();
   });
   it('2面の印なら押せる',async()=>{
     const app=await setup();

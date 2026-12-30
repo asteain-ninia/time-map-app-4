@@ -105,7 +105,7 @@ describe('利用者が最上位にした印（topLevelByUser）', () => {
     expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);
     if (parsed.outcome !== PARSE_OUTCOME.Ok) return;
     const persisted = parsed.manifest.histories[0]!.entries[0]!.anchor.snapshot.features[0]!;
-    expect(persisted.topLevelByUser).toBe(true);
+    expect(persisted).toMatchObject({ topLevelByUser: true });
     const loaded = deserialize(parsed.manifest).histories[0]!.series.entries[0]!.anchor.snapshot.features[0]!;
     expect(isTopLevelByUser(loaded)).toBe(true);
     expect(projectsEqual(deserialize(parsed.manifest), project)).toBe(true);
