@@ -29,7 +29,6 @@ const FIRST = rowId(0);
 const LAST = rowId(COUNT - 1);
 
 async function mount(histories: readonly FeatureHistory[]): Promise<AppBench> {
-  Element.prototype.scrollIntoView = () => {};
   const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [...histories],

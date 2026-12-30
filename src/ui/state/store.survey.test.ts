@@ -8,13 +8,8 @@
 // the whole slice. They also pin that NO survey action ever touches
 // `projectDirty` or the domain reference (survey is non-persisted UI display).
 //
-// **増分 5 の手直し A5 で `surveyEnable` の契約が変わった。** 以前ここは「道具は外すが
-// `mode` は変えない」を固定していたが、それが欠陥そのものだった ―― 道具を外したのに
-// `mode` を追加のまま残すと、**画面は「選択」なのに内部は「追加」**になり、左クリックは
-// 追加の経路へ送られるのに追加のコントローラは居らず、選ぶことも追加することも
-// できなくなる。いまの契約は「**測量を入れたら道具は外れ、`mode` も道具から導き直す**」
-// （`mode = 鍵が閉 ? 読むだけ : 面/線/点 ? 追加 : 編集`）。測量が第 4 のモードになった
-// わけではない ―― `mode` は相変わらず道具から導かれるだけである。
+// 測量を入れるとツールは外れ、`mode` もツールから導き直す。ツールを外したのに `mode` を追加のまま残すと、左クリックは
+// 追加の経路へ送られるのに受け手が居らず、選ぶことも追加することもできなくなる。
 
 import { describe, expect, it } from 'vitest';
 

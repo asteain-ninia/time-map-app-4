@@ -20,8 +20,7 @@
 // PLACEMENT: このベンチはアプリが実際に走らせるホットスポット（committed-features /
 // display-resolution-cache / live-hit-test / live-existence — すべて ui 層）を直接
 // 計測する。render 層は ui を import できない（eslint import/no-restricted-paths）ので、
-// render ではなく ui/map に置く（「既存ベンチの流儀に合う場所」）。プロダクションコードは
-// 一切変更していない（ベンチ追加のみ）。
+// render ではなく ui/map に置く（「既存ベンチの流儀に合う場所」）。
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

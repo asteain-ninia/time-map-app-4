@@ -1,16 +1,6 @@
 // W3-A — ナイフの「対象取得」と「対象面強調」を単一真実源に固定する回帰テスト
 // (FR-44 / FR-90 / FR-92 / FR-113, 教訓 5.29 二重真実源を作らない / HB3-16 前例).
 //
-// WHY THIS FILE EXISTS (HB4-1 診断の副次発見・実測証拠 screenshots/__visual__/
-// hb4-1-b2-child-click.png):
-// ナイフだけが対象取得に表示解決の `drawnAreaAt`(=描画されている集約体 id)を使い、
-// 強調表示には生リーフ解決の `leafShapeAt`(=末端地物の生形状)を使っていた。二つの解決が
-// 別物なので、既定の集約表示 (globalDepth=0) では:
-//   (a) FR-35 の真の集約地物(shapeless)をクリックすると `leafShapeAt` が undefined を返し
-//       強調がゼロ = 何も選べていないように見える(実際 LEAF ゲートに弾かれ分割不能);
-//   (b) FR-37 の遷移状態(子を持つ末端地物 = 直轄領構成)では、描かれているのは
-//       「親自身の形状 ∪ 子の形状」の集約形状なのに、強調されるのは親の生形状だけ =
-//       クリックした場所と全く別の場所が光る。
 // 末端地物だけを対象にする道具（ナイフ・リング編集・穴あけ）は `leafAtPoint` で取得する (HB3-16)。集約地物も対象に
 // できる結合と所属変更は、描かれている地物を `drawnAreaAt` で取得する（要件定義書の原則 11）。
 //
@@ -23,17 +13,13 @@
 //      `activeFeature` ではない(選択が残っているだけで強調が出る二重真実源を断つ);
 //   4. FR-113 で非表示のリーフはツール取得からも消える。
 //
-// W3-AB fix-forward (レビュー HIGH): 可視ゲートと形状解決は「取得の瞬間」だけでなく
-// 取得した後も効き続けなければならない。削除した knife-target-shape.test.tsx が持っていた
-// 「gate は SKIP であって FREEZE ではない」(camera は再解決しない / 時刻・選択は再解決する)
-// の逆方向不変条件をここへ継承し、さらに:
+// 可視の判定と形の解決は「取得の瞬間」だけでなく、取得した後も効き続ける（カメラの移動では取り直さず、時刻・選択の
+// 変化では取り直す）:
 //   5. 対象取得後に時刻を動かすと強調が現在時刻の形へ再解決される(凍結しない);
 //   6. 対象取得後にその末端を FR-113 で非表示にすると、強調が消え対象選択へ戻る
 //      (= 非表示地物は分割できない。ストアの activeFeature heal と対称);
 //   7. 本番結線 (`createKnifeBootstrap` の featureAtPoint = leafAtPoint + 可視ゲート) を
 //      実コントローラへ通し、非表示リーフがコントローラ経由でも取得できないこと。
-
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -311,15 +297,13 @@ interface Harness {
   readonly store: StoreApi<SessionStore<DomainRoot>>;
   readonly batches: DrawPrimitive[][];
   readonly resolveLeafShape: ReturnType<typeof vi.fn>;
-  readonly unmount: () => void;
 }
 
 /**
  * Mount the REAL KnifeToolController over `root` with the PRODUCTION ports — i.e. the
  * ports `createKnifeBootstrap` itself returns, INCLUDING the FR-113 可視ゲート
- * (`isToolTargetVisible`) the composition root layers on `leafAtPoint` (レビュー LOW #5:
- * the previous harness passed a bare `leafAtPoint`, so「実コントローラ経由で非表示リーフが
- * 取得できない」は一度も検証されていなかった). Root / time / filter are read from the SAME
+ * (`isToolTargetVisible`) the composition root layers on `leafAtPoint`, so「非表示リーフは取得
+ * できない」is checked through the real controller. Root / time / filter are read from the SAME
  * session store the controller subscribes to, so a time move or a 個別非表示 in a test flows
  * through exactly the production path (教訓 5.6 stale capture を作らない).
  */
@@ -353,7 +337,7 @@ function mountKnifeOver(root: DomainRoot): Harness {
   );
   const resolveLeafShape = vi.fn(ports.resolveLeafShape);
 
-  const utils = render(
+  render(
     <KnifeToolController<DomainRoot>
       cutRefusal={undefined}
       store={store}
@@ -370,7 +354,7 @@ function mountKnifeOver(root: DomainRoot): Harness {
     />,
   );
 
-  return { store, batches, resolveLeafShape, unmount: utils.unmount };
+  return { store, batches, resolveLeafShape };
 }
 
 /** The 直轄領構成 harness (親の直轄領と離れた子). */
@@ -407,7 +391,6 @@ describe('W3-A ナイフ対象面強調 — 出所はツール自身のターゲ
     activateKnife(h.store);
     expect(screen.getByTestId('knife-guide').textContent).toContain('末端地物を選択');
     expect(lastEmphasis(h)).toHaveLength(0);
-    h.unmount();
   });
 
   it('クリックした位置のリーフの形状がそのまま強調される (クリック点を内包)', () => {
@@ -422,7 +405,6 @@ describe('W3-A ナイフ対象面強調 — 出所はツール自身のターゲ
     expect(prim.kind === 'shape' && contains(prim.pieces, { lon: 25, lat: 25 })).toBe(true);
     // 親(直轄領)の生形状は強調されない = クリックと別の場所が光らない。
     expect(prim.kind === 'shape' && contains(prim.pieces, { lon: 5, lat: 5 })).toBe(false);
-    h.unmount();
   });
 
   it('カメラだけの更新では対象形状を再解決しない (camera は React 描画パスに乗せない)', () => {
@@ -435,7 +417,6 @@ describe('W3-A ナイフ対象面強調 — 出所はツール自身のターゲ
       h.store.getState().setCenterLon(3);
     });
     expect(h.resolveLeafShape.mock.calls.length).toBe(callsAfterSelect);
-    h.unmount();
   });
 
   it('キャンセルすると強調も消える (教訓 5.2 全経路で破棄)', () => {
@@ -447,7 +428,6 @@ describe('W3-A ナイフ対象面強調 — 出所はツール自身のターゲ
       fireEvent.keyDown(window, { key: 'Escape' });
     });
     expect(lastEmphasis(h)).toHaveLength(0);
-    h.unmount();
   });
 });
 
@@ -480,7 +460,6 @@ describe('世界を一周する輪郭を持つ面を分ける（技術方針 §6
     expect(screen.queryByTestId('knife-two-pieces-note')?.textContent).toBe(
       island ? KNIFE_STRINGS.twoPiecesNote(KNIFE_STRINGS.twoPiecesReasonExclave) : undefined,
     );
-    h.unmount();
   });
 
   it('時刻や表示が変わっても、対象の面が存在するあいだは手放さない', () => {
@@ -492,14 +471,12 @@ describe('世界を一周する輪郭を持つ面を分ける（技術方針 §6
     expect(shapesOf(h)).toHaveLength(1);
     const state = h.store.getState();
     expect(projectedHeldDrawingLoss(state, { tool: TOOL_ID.EditKnife, id: asFeatureId('cap') })).toBe(false);
-    h.unmount();
   });
 });
 
 // --- 3. 取得後も可視ゲート / 形状解決が効き続ける (gate は SKIP であって FREEZE ではない) --
 //
-// 削除された knife-target-shape.test.tsx の逆方向不変条件 ('a time change STILL flows
-// through the gate (skip, not freeze)') の継承 + FR-113 の取得後追随 (W3-AB レビュー HIGH)。
+// カメラの移動では取り直さず、時刻と FR-113 の変化では取り直す。
 
 describe('W3-A fix-forward: 取得済みターゲットは時刻 / FR-113 の変化に追随する', () => {
   it('時刻を動かすと強調が再解決される (camera は skip、時刻は freeze しない)', () => {
@@ -521,7 +498,6 @@ describe('W3-A fix-forward: 取得済みターゲットは時刻 / FR-113 の変
     expect(emphasisAtT1).toHaveLength(1);
     const prim = emphasisAtT1[0]!;
     expect(prim.kind === 'shape' && contains(prim.pieces, { lon: 5, lat: 5 })).toBe(true);
-    h.unmount();
   });
 
   it('対象を FR-113 で非表示にすると強調が消え、対象選択へ戻る (非表示地物は分割できない)', () => {
@@ -540,7 +516,6 @@ describe('W3-A fix-forward: 取得済みターゲットは時刻 / FR-113 の変
     expect(lastEmphasis(h)).toHaveLength(0);
     expect(screen.getByTestId('knife-tool').dataset['flow']).toBe('selecting-target');
     expect(screen.getByTestId('knife-message').textContent).toContain('表示されなくなった');
-    h.unmount();
   });
 
   it('FR-113 非表示のリーフは実コントローラ経由でも取得できない (本番結線の可視ゲート)', () => {
@@ -555,7 +530,6 @@ describe('W3-A fix-forward: 取得済みターゲットは時刻 / FR-113 の変
     // 見えている親の直轄領はそのまま取得できる (ゲートは対象を狭めるだけ)。
     clickInput(5, 5);
     expect(screen.getByTestId('knife-tool').dataset['flow']).toBe('drawing-cut');
-    h.unmount();
   });
 
   it('非表示になった対象は確定経路 (resolveFeature) からも消える (多重防御)', () => {

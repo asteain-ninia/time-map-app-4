@@ -1,6 +1,6 @@
 // 第124キュー: 一覧の実配線と保存記録を、複数の操作を組み合わせて見比べる。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
@@ -14,9 +14,7 @@ import { COMMAND_ID } from './shell/commands';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-const originalScroll = Element.prototype.scrollIntoView;
-beforeEach(() => { Element.prototype.scrollIntoView = () => {}; });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); Element.prototype.scrollIntoView = originalScroll; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const selected = (app: AppBench) => app.text('app-active-feature');
 const state = (app: AppBench) => app.store.getState().domain;

@@ -52,7 +52,6 @@ describe('createAddHostPorts — the persistent survey slot (U37 / FR-15)', () =
   it('survey primitives persist across tool-overlay draws and redraws; only drawSurvey([]) clears', () => {
     stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     let frame: FrameSummary | null = null;
     const ports = createAddHostPorts(mount, hostPortsOptions({
@@ -95,6 +94,5 @@ describe('createAddHostPorts — the persistent survey slot (U37 / FR-15)', () =
     expect(frame!.point).toBe(0);
 
     ports.dispose();
-    mount.remove();
   });
 });

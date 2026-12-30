@@ -3,7 +3,7 @@
 //
 //   npx vitest run src/ui/app-manual-world-circling.test.tsx --maxWorkers=2
 import { act, cleanup, fireEvent } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FEATURE_KIND, referencedVertexIds } from '../domain/feature';
 import { checkConsistency } from '../domain/persistence/index';
@@ -21,12 +21,9 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 vi.setConfig({ testTimeout: 30_000 });
-const originalScroll = Element.prototype.scrollIntoView;
-beforeEach(() => { Element.prototype.scrollIntoView = () => {}; });
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  Element.prototype.scrollIntoView = originalScroll;
 });
 
 const doc = new DOMParser().parseFromString(readSourceText('manual/site/pages/world-circling.html'), 'text/html');

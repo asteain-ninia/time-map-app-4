@@ -183,7 +183,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { detectTerminalOverlaps } from '../../domain/spatial/index';
 import { createVertex } from '../../domain/vertex';
 
-// 範囲6・止める1・2の材料。頂点を並べて面を作り、期間ごとに錨を置く。
+// 頂点を並べて面を作り、期間ごとに錨を置く。
 function polygonHistory(id: string, parts: readonly { coords: readonly (readonly [number, number])[]; range: readonly [number, number | null] }[]): FeatureHistory {
   const entries = parts.map((part, p) => {
     const vertices = part.coords.map(([lon, lat], i) => createVertex(asVertexId(`${id}-${String(p)}-v${String(i)}`), createCoordinate(lon, lat)));

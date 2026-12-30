@@ -63,7 +63,6 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
   it('coalesces N camera writes (pan/zoom) into ONE composite per frame, while the camera truth + onCameraChange stay synchronous', () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const cameras: Camera[] = [];
     const ports = createAddHostPorts(mount, hostPortsOptions({
@@ -113,13 +112,11 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
 
     scheduler.dispose();
     ports.dispose();
-    mount.remove();
   });
 
   it.each(['drawAdd', 'drawKnife'] as const)('coalesces tool-draft draws (%s) and the LAST overlay wins on the deferred frame', (draw) => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const ports = createAddHostPorts(mount, hostPortsOptions());
     const fake = makeFakeScheduler();
@@ -152,13 +149,11 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
 
     scheduler.dispose();
     ports.dispose();
-    mount.remove();
   });
 
   it('the configured FPS actually CAPS pan repaints (renderFps=1 → not every notch draws)', () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const ports = createAddHostPorts(mount, hostPortsOptions());
     const fake = makeFakeScheduler();
@@ -193,13 +188,11 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
 
     scheduler.dispose();
     ports.dispose();
-    mount.remove();
   });
 
   it('without an injected requester the host paints SYNCHRONOUSLY (legacy callers / pre-mount)', () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const ports = createAddHostPorts(mount, hostPortsOptions());
     const base = ports.readCamera().camera;
@@ -211,6 +204,5 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
     expect(ctx.clearRects).toBe(clearsBefore + 1);
 
     ports.dispose();
-    mount.remove();
   });
 });
