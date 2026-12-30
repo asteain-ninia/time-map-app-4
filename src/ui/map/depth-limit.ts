@@ -1,4 +1,4 @@
-// 深さ（FR-42 の全体の深さ）の上限と、上限に収める計算。「深さ ▾」の部品とキー（Shift+[・Shift+]）の両方が使う。
+// 表示する階層の深さの上限と、上限に収める計算。「深さ ▾」と、キー（Shift+[・Shift+]）が使う。
 
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { maxDerivedDepth } from '../../domain/hierarchy/depth';

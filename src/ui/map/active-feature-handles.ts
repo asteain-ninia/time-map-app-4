@@ -1,13 +1,9 @@
-// UI 層（地図）: 選んでいる地物の編集ハンドルと、ドラッグ中のプレビューの描画要素を作る
-// （HB3-9 / HB3-4 / FR-87 / FR-88）。
+// 選んでいる地物の編集の印（頂点と辺のハンドル）と、ドラッグ中の形を描く。
 //
-// - 地物と頂点の表は `resolveDisplayFor` から取る。確定済みの形の描画や当たり判定と同じ解決結果なので、
-//   描いた位置と掴める位置がずれない（教訓 5.29）。
-// - ドラッグ中も確定済みの状態は変えない（教訓 5.22）。動いている形は {@link DragSession} にだけあり、
-//   確定と同じドメイン層の `move` で一時的な頂点の表に当てて描く（教訓 5.30）。
-// - 編集モードで地物を選んでいる間は、合成のたびに呼ばれる。カメラによらない解決結果はキャッシュされ、
-//   画面で一定の大きさにする投影はレンダラーが行う（FR-17 / 教訓 5.5）。
-// - 入力は変更しない。
+// - 地物と頂点は `resolveDisplayFor` から取る。描画や当たり判定と同じなので、
+//   見えている位置とつかめる位置がずれない。
+// - ドラッグ中も記録は変えない。動いている形は {@link DragSession} から、確定と同じ計算で作る。
+// - 描画のたびに呼ばれる。印の大きさは、描画側が画面で一定にする。
 
 import { computeHandles, EMPTY_HANDLES, type EditHandles } from '../../domain/editing/handles';
 import {
@@ -69,19 +65,19 @@ import { resolveDisplayFor, type DisplayResolution } from './display-resolution-
 import { isFeatureVisibleUnderFilter } from './filtered-display';
 import { sharedVertexIdsFor } from './shared-vertex-derivation';
 
-/** ドラッグ中プレビュー輪郭の画面固定の見た目（HB3-4 / FR-78）。 */
+/** ドラッグ中の輪郭の見た目。大きさは画面で一定。 */
 export interface EditPreviewStyle {
   /** プレビュー輪郭の線の色。元の形状の上で目立つ、明るいアクセント色とする。 */
   readonly stroke: string;
-  /** プレビュー輪郭の線幅（CSS px、画面固定、FR-17）。 */
+  /** プレビュー輪郭の線幅（CSS px、画面固定）。 */
   readonly widthPx: number;
-  /** プレビューの点マーカーの半径（点情報用、CSS px、FR-17）。 */
+  /** プレビューの点マーカーの半径（点情報用、CSS px）。 */
   readonly pointRadiusPx: number;
   /** プレビューの点マーカーの塗り色。 */
   readonly pointFill: string;
 }
 
-/** 既定のプレビュー輪郭スタイル（HB3-4）。下にある確定済みの形と見分けられる、明るい色の線にする。 */
+/** 既定のプレビュー輪郭スタイル。下にある確定済みの形と見分けられる、明るい色の線にする。 */
 export const DEFAULT_EDIT_PREVIEW_STYLE: EditPreviewStyle = {
   stroke: '#ff8a00',
   widthPx: 2,
@@ -90,9 +86,8 @@ export const DEFAULT_EDIT_PREVIEW_STYLE: EditPreviewStyle = {
 };
 
 /**
- * {@link DragSession} を `store` の写しに適用した、プレビュー用の頂点表を返す。入力は変更しない
- * （教訓 5.17 / 5.22）。動かす計算は、確定と同じドメイン層の `move` を使う（教訓 5.30）。
- * 解決できないときは、中途半端な形を作らず `store` をそのまま返す（教訓 5.18）。
+ * ドラッグ中の頂点の表。確定と同じ `move` で動かす。`store` は変えない。計算できなければ、
+ * `store` をそのまま返す。
  */
 export function previewVertexStore(
   feature: Feature,
@@ -100,7 +95,7 @@ export function previewVertexStore(
   session: DragSession,
 ): VertexStore {
   if (session.target.tool === EDIT_TOOL.VertexMove) {
-    // 一緒に動く頂点も同じ量だけ動かす（FR-80）。確定と同じ `moveDraggedVertexSet` を使う（教訓 5.29/5.30）。
+    // 一緒に動く頂点も、同じ量だけ動かす。
     const moved = moveDraggedVertexSet(
       session.target.vertexId,
       session.companionVertexIds,
@@ -108,9 +103,8 @@ export function previewVertexStore(
       session.preview,
     );
     if (moved === undefined) return store;
-    // 頂点ごとに `setVertex` を繰り返さず、1 回でまとめて設定する。この処理は `pointermove` のたびに
-    // 全頂点表（derle では 99,314 頂点）をコピーするので、選んだ頂点の数だけコピーすると 16.6ms に
-    // 収まらない。FR-110 の上限はこの後に適用されるため、ここの負荷は減らない。
+    // 頂点を 1 つずつ書き込まない。書くたびに全頂点の表を写すので、頂点の多い地図では、
+    // カーソルの動きに間に合わない。
     return setVertices(store, moved);
   }
   if (session.target.tool === EDIT_TOOL.FeatureMove) {
@@ -120,22 +114,17 @@ export function previewVertexStore(
       moveFeatureVertices(feature, store, { dLon: delta.dLon, dLat: delta.dLat }),
     );
   }
-  // EdgeAdd（FR-87）: 足す頂点を、予約した ID でカーソルの位置に置く（HB3-4）。地物の ID の並びへ
-  // 差し込むのは {@link previewFeature}。
+  // 辺に頂点を足すときは、予約した id の頂点を、カーソルの位置に置く。輪へ入れるのは
+  // {@link previewFeature}。
   return setVertex(store, createVertex(session.target.newVertexId, session.preview));
 }
 
 /**
- * ドラッグ中に描く地物を返す。移動ではそのまま、EdgeAdd（FR-87）では、予約した `newVertexId` を押した辺の
- * 両端の間に差し込んだ写しを返す。ハンドルと輪郭は地物の ID の並びを読むので、頂点の表に足すだけでは
- * 新しい頂点が描かれない。
+ * ドラッグ中に描く地物。辺に頂点を足すときは、予約した `newVertexId` を、押した辺の両端の間に
+ * 入れたもの。頂点の表に足すだけでは、描かれない。
  *
- * 差し込みは、線は確定と同じ `addVertexToLine`、面は確定が隣のリングへ入れるときと同じ
- * `insertSeamsIntoFeature` を使い、プレビューと確定の形をそろえる（教訓 5.30）。差し込む辺が無ければ、
- * 地物をそのまま返す（教訓 5.18）。
- *
- * 末端地物の辺は、押した辺の進み方（`pressed`）も合わせて選ぶ。世界を一周する 2 点の輪は、同じ両端の
- * 辺を 2 本持つためである。
+ * 入れ方は確定と同じ関数を使う。入れる辺が無ければ、地物をそのまま返す。世界を一周する
+ * 2 点の輪は、同じ両端の辺を 2 本持つので、押した辺の進み方（`pressed`）も合わせる。
  */
 function previewFeature(
   feature: Feature,
@@ -153,7 +142,7 @@ function previewFeature(
     return result !== undefined && result.kind === 'feature' ? result.feature : feature;
   }
   if (pressed === undefined) return feature;
-  // 両端を結ぶ辺を持つすべてのリングに、同じ頂点を入れる。確定も同じである（B71）。
+  // 両端を結ぶ辺を持つすべてのリングに、同じ頂点を入れる。確定も同じである。
   const added = createVertex(newVertexId, session.preview);
   const seams = [{ vertex: added, coordinate: added.coordinate }];
   return insertSeamsIntoFeature(feature, pressed.edge, new Set([newVertexId]), seams, vertices, { areasOnly: true });
@@ -177,8 +166,8 @@ function pressedEdgeOf(feature: Feature, session: DragSession, vertices: VertexS
 }
 
 /**
- * 辺に頂点を追加するドラッグ中の形状に、確定時に入る「残った半周以上の辺を割る点」を追加する（技術方針 §
- * 6.27）。番号は、この描画の中だけで使う。
+ * 辺に頂点を足すドラッグ中の形に、確定のときに入る点（経度の差が 180 度以上の辺を分ける点）を
+ * 足す。id は、この描画の中だけで使う。
  */
 function withPreviewSplits(
   feature: Feature,
@@ -196,8 +185,8 @@ function withPreviewSplits(
 }
 
 /**
- * ドラッグ中に描画する形状。頂点を移動（追加）した形状に、確定時に加わる変更（残った半周以上の辺の分割と、極に触れる
- * 角をそろえること）を適用して返す。`drawn` は頂点を追加した後の地物、`vertices` は移動前の頂点表。
+ * ドラッグ中に描く形。頂点を動かした後、確定のときに加わる変更（長い辺を分ける・極に触れる
+ * 頂点をそろえる）も当てる。`drawn` は頂点を足した後の地物、`vertices` は動かす前の頂点の表。
  */
 function draggedShape(
   drawn: Feature,
@@ -213,14 +202,10 @@ function committedFeature(resolution: DisplayResolution, id: FeatureId): Feature
   return resolution.areaFeaturesById.get(id) ?? resolution.features.find((f) => f.id === id);
 }
 
-// ドラッグ中は解決結果が変わらないので、辺を共有する隣の地物は、解決結果ごとに 1 度だけ探す（B71）。
+// 辺を共有する隣の地物は、ドラッグ中は変わらないので、1 度だけ探す。
 const edgeAddNeighbourCache = new WeakMap<DisplayResolution, Map<string, readonly Feature[]>>();
 
-/**
- * 辺に頂点を追加するドラッグで、押した地物以外に形状が変わる地物（両端の辺を持つリングや
- * 線）について、作成中の頂点を差し込んだレコードを返す。
- * ハンドルは出さず、輪郭だけを描画するために使う。
- */
+/** 辺に頂点を足すとき、一緒に形が変わる隣の地物に、足している頂点を入れたもの。輪郭だけを描く。 */
 function edgeAddNeighbourFeatures(
   resolution: DisplayResolution,
   session: DragSession,
@@ -228,7 +213,7 @@ function edgeAddNeighbourFeatures(
 ): readonly Feature[] {
   if (session.target.tool !== EDIT_TOOL.EdgeAdd) return [];
   const { featureId, startVertexId, endVertexId, newVertexId } = session.target;
-  // id は任意の文字列を許すので、区切りでつなぐと別の組が同じ鍵になりうる（B308）。
+  // id は任意の文字列を許すので、区切りでつなぐと別の組が同じキーになりうる。
   const key = stringTupleKey([String(featureId), String(startVertexId), String(endVertexId), String(newVertexId)]);
   let byKey = edgeAddNeighbourCache.get(resolution);
   if (byKey === undefined) {
@@ -247,10 +232,7 @@ function edgeAddNeighbourFeatures(
   return out;
 }
 
-/**
- * `feature` のドラッグ中のプレビューの輪郭を作る（HB3-4）。末端地物は領土と穴のリングごとの折れ線、
- * 線情報は折れ線、点情報は点の印になる。
- */
+/** `feature` の、ドラッグ中の輪郭。面情報は輪ごとの折れ線、線情報は折れ線、点情報は点の印。 */
 export function buildEditPreviewPrimitives(
   feature: Feature,
   store: VertexStore,
@@ -278,12 +260,10 @@ export function buildEditPreviewPrimitives(
 }
 
 /**
- * 地物の輪郭の折れ線を世界座標で返す。末端地物は領土と穴のリングごとに閉じた折れ線、線情報は 1 本の折れ線。
- * 点情報と、独自の形を持たない集約地物（FR-35）は空配列。
+ * 地物の輪郭の折れ線（世界の座標）。面情報は輪ごとに閉じた折れ線、線情報は 1 本。点情報と、
+ * 形を持たない集約地物は空。
  *
- * ドラッグ中のプレビュー（HB3-4）と点線の輪郭（FR-82）の両方がこれを使う（技術方針 R3 / 教訓 5.29）。
- * 日付変更線は、確定済みの描画と同じ関数で扱う。線は `unwrapLonSequence`、リングは `unwrapRingClosed` で、
- * どちらも短い側を通る（FR-07 / HB-14）。緯度は変えない。
+ * ドラッグ中の輪郭と、点線の輪郭に使う。日付変更線では、描画と同じ関数で、短いほうを通る。
  */
 function outlinePolylines(
   feature: Feature,
@@ -314,15 +294,15 @@ function outlinePolylines(
       break;
     }
     default:
-      // 点情報（輪郭なし）および集約地物（独自形状なし、FR-35）では輪郭を生成しない。
+      // 点情報（輪郭なし）および集約地物（独自形状なし）では輪郭を生成しない。
       break;
   }
   return out;
 }
 
 /**
- * 世界を一周する輪の輪郭。描いた海岸線と同じ 1 周分で、始点の 360 度先で終わる（始点へ戻る線は引かない）。
- * 普通の輪と、ドラッグの途中で一周しなくなった輪は undefined。
+ * 世界を一周する輪の輪郭。始点の 360 度先で終わり、始点へ戻る線は引かない。ふつうの輪と、
+ * ドラッグの途中で一周しなくなった輪は undefined。
  */
 function circlingOutline(
   ring: Ring,
@@ -333,22 +313,19 @@ function circlingOutline(
   return isReadableRing(circling) ? circlingCoast(circling, { first: 0, last: 0 }) : undefined;
 }
 
-/**
- * FR-82 頂点選択コンテキスト地物の輪郭（点線アウトライン）の画面固定スタイル。
- * 寸法はすべて CSS px であり（FR-17）、どの拡大率でも点線の間隔は一定になる。
- */
+/** 選んだ頂点を持つ地物の、点線の輪郭の見た目。大きさは CSS px で、画面で一定。 */
 export interface ContextOutlineStyle {
   /** 輪郭の線の色。 */
   readonly stroke: string;
-  /** 輪郭の線幅（CSS px、画面固定、FR-17）。 */
+  /** 輪郭の線幅（CSS px、画面固定）。 */
   readonly widthPx: number;
-  /** 点線のパターン `[線の長さ, 空白の長さ, …]`（CSS px、FR-82）。 */
+  /** 点線のパターン `[線の長さ, 空白の長さ, …]`（CSS px）。 */
   readonly dashPx: readonly number[];
 }
 
 /**
- * 既定の点線の輪郭（FR-82）。色は、頂点の選択リング（`DEFAULT_EDIT_HANDLE_STYLE.selectedRing.stroke`）と同じ
- * 系統にする。点線なので、選択中の地物の実線やドラッグ中プレビューのオレンジの実線と区別できる。
+ * 既定の点線の輪郭。色は、選んだ頂点の印（`DEFAULT_EDIT_HANDLE_STYLE.selectedRing.stroke`）と
+ * 同じ系統にする。
  */
 export const DEFAULT_CONTEXT_OUTLINE_STYLE: ContextOutlineStyle = {
   stroke: '#00e5ff',
@@ -356,10 +333,7 @@ export const DEFAULT_CONTEXT_OUTLINE_STYLE: ContextOutlineStyle = {
   dashPx: [6, 4],
 };
 
-/**
- * 頂点を選んでいる地物の、点線の輪郭を作る（FR-82）。形は {@link outlinePolylines} から取る。
- * 点情報は輪郭を持たず、選んだ頂点にはリングが付くので、何も返さない。
- */
+/** 選んだ頂点を持つ地物の、点線の輪郭。点情報には輪郭が無いので、何も返さない。 */
 export function buildContextOutlinePrimitives(
   feature: Feature,
   store: VertexStore,
@@ -384,7 +358,7 @@ function resolveRing(
   return out;
 }
 
-/** 開いた点列の経度を連続した値に直す。確定済みの線の描画と同じ `unwrapLonSequence` を使い、緯度は変えない。 */
+/** 開いた点の列の経度を、連続した値に直す。線の描画と同じ `unwrapLonSequence` を使う。 */
 function unwrapLonPoints(
   points: readonly { lon: number; lat: number }[],
 ): { lon: number; lat: number }[] {
@@ -392,7 +366,7 @@ function unwrapLonPoints(
   return points.map((p, i) => ({ lon: lons[i]!, lat: p.lat }));
 }
 
-/** 閉じたリングの経度を連続した値に直す。確定済みの面の描画と同じ `unwrapRingClosed` を使い、緯度は変えない。 */
+/** 閉じた輪の経度を、連続した値に直す。面の描画と同じ `unwrapRingClosed` を使う。 */
 function unwrapRingClosedPoints(
   points: readonly { lon: number; lat: number }[],
 ): { lon: number; lat: number }[] {
@@ -401,8 +375,8 @@ function unwrapRingClosedPoints(
 }
 
 /**
- * 連続した経度に直した点列から、画面上で一定の太さの折れ線を作る（FR-17）。毎フレーム呼ばれるので、
- * `points` はコピーせずに保持する。呼び出し側は、後から変更される配列を渡さない。
+ * 点の列から、画面で太さが一定の折れ線を作る。`points` は写さずに持つので、後から変わる配列を
+ * 渡さないこと。
  */
 function linePrimitive(
   points: readonly { lon: number; lat: number }[],
@@ -413,19 +387,19 @@ function linePrimitive(
 }
 
 /**
- * ハンドルに付ける選択の情報（FR-80 / FR-82）。省略すると、強調なしのハンドルを描く。呼び出し側は U22 の
- * 選択状態を渡す。1 つの頂点のドラッグは {@link DragSession} から読むので、ここには入れない。
+ * ハンドルに付ける、選択の情報。省略すると、強調しない。1 つの頂点のドラッグは
+ * {@link DragSession} から読むので、ここには入れない。
  */
 export interface HandleSelectionInput {
-  /** U22 の選択集合に含まれる頂点（FR-80）。 */
+  /** 選んでいる頂点。 */
   readonly selectedVertexIds?: ReadonlySet<VertexId>;
-  /** 進行中の複数頂点ドラッグで移動している頂点（FR-80 同時移動 / FR-82）。 */
+  /** 進行中の複数頂点ドラッグで移動している頂点。 */
   readonly draggingVertexIds?: ReadonlySet<VertexId>;
   /**
-   * 選んだ頂点を持つ地物（`selection.vertexOwner`、FR-81）。リングはこの地物のハンドルにだけ付ける。
-   * 共有頂点は複数の地物が同じ ID を持つので（FR-30）、絞らないと、選んでいない隣の地物にもリングが出る。
+   * 選んだ頂点を持つ地物（`selection.vertexOwner`）。印は、この地物のハンドルにだけ付ける。
+   * 共有頂点は複数の地物が持つので、絞らないと、隣の地物にも印が出る。
    *
-   * 省略か `null` なら、渡された頂点の集合をそのまま使う。
+   * 省略か `null` なら、渡された頂点をそのまま使う。
    */
   readonly ownerFeatureId?: FeatureId | null;
 }
@@ -434,12 +408,8 @@ const NO_HANDLE_SELECTION: HandleSelectionInput = {};
 const NO_HIGHLIGHT: HandleHighlightInput = {};
 
 /**
- * 1 つの地物のハンドルに付ける強調を求める（FR-82）。この地物の選択
- * （{@link HandleSelectionInput.ownerFeatureId}）と、いまのドラッグで動く頂点を合わせる。
- *
- * 1 つの頂点の移動と、EdgeAdd で足す頂点は、選択に入らず {@link DragSession} にだけある（教訓 5.22）。
- * どの頂点かは、吸着や共有化と同じ `draggedVertexId` で読む（教訓 5.29）。`FeatureMove` では undefined
- * なので、何も足さない。
+ * 1 つの地物のハンドルに付ける強調。選んだ頂点と、ドラッグで動く頂点を合わせる。1 つの頂点の
+ * 移動と、辺に足す頂点は、選択に入らず {@link DragSession} にだけある。
  */
 function highlightFor(
   selection: HandleSelectionInput,
@@ -459,24 +429,20 @@ function highlightFor(
       }
     : NO_HIGHLIGHT;
   if (live === null || live.draggedVertexId === undefined) return base;
-  // 掴んだ頂点と、一緒に動く頂点にリングを付ける（FR-80）。プレビューの位置を決めるのと同じ集合である
-  // （教訓 5.29）。
+  // つかんだ頂点と、一緒に動く頂点に印を付ける。
   const dragging = new Set<VertexId>(base.draggingVertexIds ?? []);
   for (const id of movingVertexIds(live)) dragging.add(id);
   return { ...base, draggingVertexIds: dragging };
 }
 
 /**
- * いまの歴上点で選んでいる地物の、編集ハンドルとドラッグ中のプレビューを作る（HB3-9 / HB3-4 / FR-87 / FR-88）。
+ * 選んでいる地物の、編集のハンドルとドラッグ中の形を作る。`time` に存在しない地物は描かない。
  *
- * - `session` がその地物のドラッグなら、動かした後の位置でハンドルと輪郭を描く。それ以外は確定済みの位置で
- *   描く。`time` に存在しない地物は描かない（教訓 5.18）。
- * - `cap` は頂点の印の上限（FR-110、`appSettings.vertexMarkerCap`）。超えたら、先頭の N 件に絞るのではなく、
- *   頂点と辺のハンドルとプレビューの輪郭をまとめて消す。0 は全部消し、undefined は上限なし。選んだ頂点と
- *   動かしている頂点は消さない（`domain/selection/visual.ts`）。
- * - `selection` の頂点には、塗りとは別のリングを重ねる（FR-80 / FR-82）。共有頂点の色（FR-30）は下に残る。
- * - 選んだ頂点の持ち主が、選んでいる地物でないときは、持ち主の点線の輪郭と頂点ハンドルも描く（FR-82）。
- *   選んでいる地物には点線を重ねない。
+ * - `session` がその地物のドラッグなら、動かした後の位置で描く。
+ * - `cap` は頂点の印の上限。超えたら、ハンドルとドラッグ中の輪郭をまとめて消す。
+ *   0 はすべて消し、undefined は上限なし。選んだ頂点と、動かしている頂点は残す。
+ * - `selection` の頂点には、別の印を重ねる。共有頂点の色は、下に残る。
+ * - 選んだ頂点が、選んでいない地物のものなら、その地物の点線の輪郭と頂点のハンドルも描く。
  */
 export function buildActiveFeatureHandlePrimitives(
   root: DomainProject,
@@ -492,13 +458,12 @@ export function buildActiveFeatureHandlePrimitives(
   contextOutlineStyle: ContextOutlineStyle = DEFAULT_CONTEXT_OUTLINE_STYLE,
   view?: HandleView,
 ): DrawPrimitive[] {
-  // 頂点は、選んでいない地物のものも掴めるが、掴んでもその地物は選ばれない（U22）。その頂点が属する地物の
-  // 頂点ハンドルを描かないと、頂点を選んだことが画面に出ない。辺の中点を掴めるのは選んでいる
-  // 地物だけなので（FR-87）、辺ハンドルは描かない。どの地物かは、ドメイン層の `classifyFeatureHighlights`
-  // が判定する。
+  // 選んでいない地物の頂点もつかめるが、つかんでもその地物は選ばれない。頂点のハンドルを
+  // 描かないと、選んだことが画面に出ない。辺をつかめるのは選んでいる地物だけなので、辺のハンドルは
+  // 描かない。
   const contextOwner = contextFeatureOf(activeFeature, selection);
-  // 頂点は、選択中の地物に限らず、描画されているどの地物のものもつかめる。選択していない地物の頂点を
-  // ドラッグしている間は、その地物も変更中の形状で描く。描かないと、離した瞬間に初めて形が変わって見える（B869）。
+  // 選んでいない地物の頂点をドラッグしている間は、その地物も動かした形で描く。描かないと、
+  // 離した瞬間に初めて形が変わる。
   const draggedOther =
     session != null && session.target.tool === EDIT_TOOL.VertexMove && session.target.featureId !== activeFeature
       ? session.target.featureId
@@ -536,8 +501,7 @@ export function buildActiveFeatureHandlePrimitives(
   if (contextOwner !== null && contextOwner !== draggedOther) {
     parts.push(
       featureHandleParts(resolution, filter, contextOwner, {
-        // ドラッグ中の地物は上で描画した。ここでは確定済みの位置だけを描画し、プレビュー輪郭や
-        // セッション由来のドラッグ中リングは表示しない。
+        // ドラッグ中の地物は、上で描いた。ここでは、記録の位置だけを描く。
         session: null,
         style,
         previewStyle,
@@ -545,18 +509,17 @@ export function buildActiveFeatureHandlePrimitives(
         selection,
         includeEdges: false,
         view,
-        // 形を点線でなぞる（FR-82）。
+        // 形を点線でなぞる。
         contextOutline: contextOutlineStyle,
       }),
     );
   }
 
-  // 全部の地物の輪郭を描いてから、全部のハンドルを描く（教訓 5.14）。地物ごとに描くと、共有する境界（FR-30）で、
-  // 隣の地物の点線が、操作するハンドルの上に重なる。
+  // すべての輪郭を描いてから、すべてのハンドルを描く。地物ごとに描くと、共有する境で、
+  // 隣の点線がハンドルの上に重なる。
   const out: DrawPrimitive[] = [];
   for (const part of parts) out.push(...part.under);
-  // 辺を共有する隣の地物の輪郭も、一緒に変形して描く（B71）。隣の辺は掴めないので、ハンドルは
-  // 表示しない。
+  // 辺を共有する隣の輪郭も、一緒に変形して描く。隣の辺はつかめないので、ハンドルは出さない。
   if (
     session != null &&
     session.target.tool === EDIT_TOOL.EdgeAdd &&
@@ -577,12 +540,11 @@ export function buildActiveFeatureHandlePrimitives(
 }
 
 /**
- * 「動かす」ツールで地物をドラッグしている間のプレビューを作る。このツールは頂点ハンドルを描かないので、
- * {@link buildActiveFeatureHandlePrimitives} は通らない。輪郭だけなので、頂点の印の上限（FR-110）は
- * 効かせない（理由は {@link featureHandleParts} の中）。ドラッグしていないか、対象が別の地物か、
- * 隠れていれば空配列を返す。
+ * 「動かす」ツールで地物をドラッグしている間の輪郭。頂点の印の上限は効かせない（理由は
+ * {@link featureHandleParts}）。ドラッグしていないか、対象が別の地物か、隠れていれば空。
  *
- * 集約地物では、下位の末端地物すべての輪郭と、動かない頂点の印を描く（{@link aggregateMovePreviewPrimitives}）。
+ * 集約地物では、下位の末端地物の輪郭と、動かない頂点の印を描く
+ * （{@link aggregateMovePreviewPrimitives}）。
  */
 export function buildFeatureMovePreviewPrimitives(
   root: DomainProject,
@@ -609,15 +571,12 @@ export function buildFeatureMovePreviewPrimitives(
   return buildEditPreviewPrimitives(preview.feature, preview.vertices, previewStyle);
 }
 
-/**
- * 集約地物のドラッグ中に、移動しない頂点へ表示する印。プレビューの輪郭と見分けるための色である。
- */
+/** 集約地物を動かすとき、動かない頂点に出す印。輪郭と見分けられる色にする。 */
 export const AGGREGATE_MOVE_FIXED_MARK = { radiusPx: 4, fill: '#d32f2f' } as const;
 
 /**
- * 集約地物のドラッグ中のプレビューを作る。動く頂点は移動先に、動かない頂点は元の位置に置いた輪郭を描く。
- * 動かない頂点の印は、上限を超えたら省く。輪郭は省かない（FR-110）。頂点表は計画が持つ小さいものを使い、
- * 毎フレーム全頂点をコピーしない。
+ * 集約地物のドラッグ中の形。動く頂点は移動先に、動かない頂点は元の位置に置いて輪郭を描く。
+ * 動かない頂点の印は、上限を超えたら省く。頂点の表は、計画が持つ小さいものを使う。
  */
 function aggregateMovePreviewPrimitives(
   { plan, vertices }: LiveAggregateMove,
@@ -646,10 +605,7 @@ function aggregateMovePreviewPrimitives(
   return out;
 }
 
-/**
- * 選んだ頂点が属する地物が、選んでいる地物でなければ、その ID を返す（FR-82）。無ければ null。判定はドメイン
- * 層の`classifyFeatureHighlights` を使い、{@link FEATURE_HIGHLIGHT.Context} の地物を取得する（教訓 5.29）。
- */
+/** 選んだ頂点を持つ地物が、選んでいる地物でなければ、その id。無ければ null。 */
 function contextFeatureOf(
   activeFeature: FeatureId | null,
   selection: HandleSelectionInput,
@@ -667,40 +623,36 @@ function contextFeatureOf(
 
 const EMPTY_VERTEX_IDS: ReadonlySet<VertexId> = new Set<VertexId>();
 
-/** {@link featureHandleParts} における地物ごとのオプション。 */
+/** {@link featureHandleParts} の、地物ごとの設定。 */
 interface FeatureHandleOptions {
   readonly session: DragSession | null | undefined;
   readonly style: EditHandleStyle | undefined;
   readonly previewStyle: EditPreviewStyle | undefined;
   readonly cap: number | undefined;
   readonly selection: HandleSelectionInput;
-  /** 辺ハンドルも描くか（FR-87）。選んでいる地物だけ true。 */
+  /** 辺ハンドルも描くか。選んでいる地物だけ true。 */
   readonly includeEdges: boolean;
-  /** 形をなぞる点線（FR-82）。undefined なら描かない。 */
+  /** 形をなぞる点線。undefined なら描かない。 */
   readonly contextOutline?: ContextOutlineStyle;
-  /** いまのカメラと表示領域（FR-110）。 */
+  /** いまのカメラと表示領域。 */
   readonly view: HandleView | undefined;
 }
 
 /**
- * ハンドルを絞り込むためのカメラと表示領域（FR-110）。表示領域内の頂点だけを描画し、上限も表示領域内の数で
- * 判定する。地図の合成と同じ値を渡す。省略すると絞り込まず、上限は地物の頂点の総数で判定する。
+ * 見えているハンドルだけにするための、表示範囲。上限も、見えている数で判定する。
+ * 省略すると絞らず、地物の頂点の総数で判定する。
  */
 export interface HandleView {
   readonly camera: Camera;
   readonly viewport: Viewport;
 }
 
-/**
- * 表示領域の周りの余白（CSS px）。中心が画面の外でも、円やリングが画面に掛かるハンドルを描く。
- * 半径・リング・線幅を十分に覆う値にする。
- */
+/** 表示範囲の周りの余白（CSS px）。中心が画面の外でも、印が画面に掛かるハンドルを描く。 */
 const HANDLE_VIEW_MARGIN_PX = 32;
 
 /**
- * `view` の表示領域に見えるハンドルだけに絞り込む（FR-110）。周回の複製（FR-07）は、レンダラーと
- * 同じ `wrapTurnsForLonSpan` で数える。選んだ頂点と動かしている頂点は、表示領域の外でも残す
- * （`domain/selection/visual.ts`）。
+ * `view` の中に見えるハンドルだけにする。360 度ずつずらした写しも数える。選んだ頂点と、
+ * 動かしている頂点は、外にあっても残す。
  */
 function filterHandlesToView(
   handles: EditHandles,
@@ -739,35 +691,32 @@ function filterHandlesToView(
 }
 
 /**
- * 1 つの地物の描画要素を、描く順に分けたもの。呼び出し側は、全部の地物の `under` を描いてから `handles` を描く
- * （理由は {@link buildActiveFeatureHandlePrimitives} の中）。
+ * 1 つの地物の描くものを、描く順に分けたもの。すべての地物の `under` を描いてから、`handles` を
+ * 描く。
  */
 interface FeatureHandleParts {
-  /** 形をなぞる線（FR-82 の点線と、HB3-4 のプレビュー）。 */
+  /** 点線の輪郭と、ドラッグ中の輪郭。 */
   readonly under: readonly DrawPrimitive[];
-  /** 掴めるもの（頂点ハンドルと辺ハンドル）。 */
+  /** つかめるもの（頂点ハンドルと辺ハンドル）。 */
   readonly handles: readonly DrawPrimitive[];
 }
 
 const NO_PARTS: FeatureHandleParts = { under: [], handles: [] };
 
-/**
- * 1 つの地物の、ハンドル・プレビュー・点線の輪郭を作る。隠れているか、その歴上点に無ければ、どちらも空で返す
- * （教訓 5.18）。
- */
+/** 1 つの地物の、ハンドルと輪郭を作る。隠れているか、その年に存在しなければ空。 */
 function featureHandleParts(
   resolution: DisplayResolution,
   filter: FilterState,
   featureId: FeatureId,
   options: FeatureHandleOptions,
 ): FeatureHandleParts {
-  // 表示フィルタで隠れた地物には描かない（FR-113）。選択の修復がまだでも、隠れた地物のハンドルは出ない。
+  // 絞り込みで隠れた地物には描かない。
   if (!isFeatureVisibleUnderFilter(resolution, filter, featureId)) return NO_PARTS;
   const { vertices } = resolution;
   const committed = committedFeature(resolution, featureId);
   if (committed === undefined) return NO_PARTS;
 
-  // この地物のドラッグのときだけ、動かした後の形にする。別の地物の古いセッションは使わない（教訓 5.6）。
+  // この地物のドラッグのときだけ、動かした後の形にする。別の地物の古いセッションは使わない。
   const { session } = options;
   const live = session != null && session.target.featureId === featureId ? session : null;
   const pressed = live === null ? undefined : pressedEdgeOf(committed, live, vertices);
@@ -776,7 +725,7 @@ function featureHandleParts(
       ? { feature: committed, vertices }
       : draggedShape(previewFeature(committed, live, vertices, pressed), vertices, live, pressed);
 
-  // 集約地物は形を持たないので（FR-35）、`computeHandles` は空を返す。
+  // 集約地物は形を持たないので、`computeHandles` は空を返す。
   const all = computeHandles(feature, previewStore);
   const highlight = highlightFor(options.selection, live, featureId);
   const point = feature.kind === FEATURE_KIND.Point ? feature : undefined;
@@ -789,24 +738,24 @@ function featureHandleParts(
   const unfiltered: EditHandles = options.includeEdges
     ? all
     : { vertices: all.vertices, edges: [] };
-  // 表示領域内のハンドルだけを作り、上限もその数で判定する（FR-110）。頂点が数万ある地物も、拡大すれば
-  // 編集できる。
+  // 見えているハンドルだけを作り、上限もその数で判定する。頂点の多い地物も、拡大すれば編集できる。
   const handles: EditHandles =
     options.view === undefined
       ? unfiltered
       : filterHandlesToView(unfiltered, options.view, highlight);
 
-  // この輪郭には、次の 2 つを効かせない。
-  // - FR-113 の薄表示: 薄い地物の頂点も掴める（`isFeatureVisibleUnderFilter`）。薄くすると、どの地物を
-  //   掴んでいるのか分からなくなる。ハンドルとリングも同じである。
-  // - FR-110 の上限: リングごとに折れ線 1 本で、確定済みの形を描くのと同じ規模の処理である。
+  // 輪郭には、次の 2 つを効かせない。
+  //
+  // - 薄く見せる絞り込み: 薄い地物の頂点もつかめるので、薄くすると、どれをつかんでいるか
+  //   分からなくなる。
+  // - 頂点の印の上限: 輪ごとに折れ線 1 本なので、重くない。
   const under: DrawPrimitive[] =
     options.contextOutline === undefined
       ? []
       : buildContextOutlinePrimitives(feature, previewStore, options.contextOutline);
 
-  // 上限を超えたら、ハンドルとプレビューの輪郭をまとめて消す（FR-110）。選んだ頂点と動かしている頂点は残す。
-  // 当たり判定に上限は無いので、消すと、掴んで動かしても画面に何も出ない。
+  // 上限を超えたら、ハンドルとドラッグ中の輪郭をまとめて消す。選んだ頂点と動かしている頂点は残す。
+  // 当たり判定に上限は無いので、消すと、動かしていても画面に何も出ない。
   if (options.cap !== undefined && handles.vertices.length > options.cap) {
     const ringed = unfiltered.vertices.filter((v) =>
       isRingedVertex(v.vertexId, highlight),
@@ -835,8 +784,7 @@ function featureHandleParts(
   }
   const out: DrawPrimitive[] = [];
   if (hasHandles) {
-    // 共有頂点は専用の色で塗る（FR-30）。選択とドラッグの強調は別のリングなので、両方を見分けられる
-    // （FR-80 / FR-82）。
+    // 共有頂点は別の色で塗る。選択とドラッグの印は重ねて描くので、両方を見分けられる。
     out.push(
       ...buildEditHandlePrimitives(
         handles,
@@ -851,11 +799,8 @@ function featureHandleParts(
 }
 
 /**
- * 選んでいる地物の頂点の印が上限で消えていれば、表示領域の中の頂点の数と上限を返す（設計書 §H.5）。
- * 消えていなければ null。
- *
- * 数え方は {@link featureHandleParts} の上限の判定と同じにする。`active-feature-handles.cap-status.test.ts` が、
- * 描いた結果と突き合わせて検査する（教訓 5.29）。上限の判定はドラッグで変わらないので、プレビューは見ない。
+ * 選んでいる地物の頂点の印が上限で消えていれば、見えている頂点の数と上限。消えていなければ
+ * null。数え方は {@link featureHandleParts} と同じにすること。
  */
 export function activeFeatureHandleCapStatus(
   root: DomainProject,

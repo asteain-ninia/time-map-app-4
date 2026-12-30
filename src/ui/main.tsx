@@ -8,7 +8,7 @@ if (container === null) {
   throw new Error('Root container #root not found');
 }
 
-// どの部品の受け手よりも先に張る（B511・B879）。
+// どの部品の受け手よりも先に張る。
 installClosedScreenPressGuard(window);
 installHeldPressGuard(window);
 

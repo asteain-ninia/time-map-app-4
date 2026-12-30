@@ -1,8 +1,6 @@
-// UI layer (shell): **所属変更・結ぶの確定の板が出す、親が後の年に居なくなる予告**（B146）。
-//
-// 年の計算は `domain/affiliation/parent-carry.ts` の `upcomingParentAbsence`（今回の所属が効く区間のうち、移した後に
-// 親が存在しない区間）と、結ぶは `parentAbsenceWithin` を結果地物が居る区間（`merge/later-events.ts`）に当てたもの。
-// その区間は、移した・結んだ地物を読む側で最上位と読む（B191）。ここは文にするだけ。純粋。
+// 所属変更と結合のダイアログに出す、上位領域がより新しい年に存在しなくなることの予告。その間、
+// 移した地物は最上位として扱われる。年の計算は `domain/affiliation/parent-carry.ts` で行い、
+// ここでは文にするだけ。純粋。
 
 import { parentAbsenceWithin, upcomingParentAbsence, type ParentAbsence, type CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import { existenceIndexOf, existingSliceAt, type ExistenceIndex } from '../../domain/hierarchy/existence';
@@ -17,9 +15,8 @@ import { PARENT_ABSENCE_STRINGS } from '../strings';
 import { formatThatTime, formatTimePoint } from '../timeline/time-display';
 
 /**
- * `at` に `targetIds` を `parentId` の下へ移すときの予告の文。親が存在しなくならなければ null。`index` は
- * `histories` の存在する区間の索引（画面からは記録 1 式ごとに保持した `liveExistenceIndex` を渡す。省略すると、その
- * 場で作る）。
+ * `at` に `targetIds` を `parentId` の下へ移すときの予告の文。上位領域が存在しなくならなければ
+ * null。`index` は、`histories` の存在する期間の索引。省略すると、その場で作る。
  */
 export function parentAbsenceNotice(
   histories: readonly FeatureHistory[],
@@ -36,9 +33,8 @@ export function parentAbsenceNotice(
 }
 
 /**
- * `at` で `targetIds` を結合し、結果地物を `parentId` の下に置くときの予告メッセージ。結果地物が存在する区間だけで
- * 数える（結果地物が終わった後に親が終わっても、最上位になる地物がないので表示しない）。親が下位領域ごと終わる年に土地の
- * 続く主体があれば、結果地物は最上位で続くので（`affiliation/return-anchors.ts`）、解散と同じ文になる。
+ * `at` に `targetIds` を結合し、できた地物を `parentId` の下に置くときの予告の文。できた地物が
+ * 存在する期間だけを見る。
  */
 export function mergeParentAbsenceNotice(
   histories: readonly FeatureHistory[],

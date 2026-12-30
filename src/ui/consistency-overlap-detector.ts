@@ -1,6 +1,5 @@
-// 確定時の重なり検出（U10）: 形の変わった面で増えた重なりだけを、より新しい年の切れ目まで確認する。以前からある
-// 重なりは挙げないので、重なりを残して開いた地図でも、形を変えない保存は止まらない（B1045）。確定の結び付け処理
-// （`consistency-binding.ts`）と存続期間の編集の結び付け処理が使う。
+// 確定するときの、重なりの検出。形の変わった面で増えた重なりだけを、より新しい年まで調べる。
+// もとからある重なりは挙げないので、重なりのある地図でも、形を変えない保存は止まらない。
 
 import {
   type EditProposal,
@@ -62,13 +61,8 @@ import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-
 const UNKNOWN_FEATURE_WORD = CONSISTENCY_BINDING_TEXT.unknownFeatureWord;
 
 /**
- * A display-name lookup over the trial state at the anchor time (FR-62).
- *
- * 増分 8E（N-18）: 名前が空の面を **内部 ID で呼ばない**。以前は id へ落としていたので、
- * 重なり解決の行とラジオに `f-5-4 ／ f-b-a` と出ていた（追加の板は名前を空のまま確定
- * できるので、これが既定の見え方だった）。いまは「名前のない面（1500年に作成）」と呼ぶ
- * （規則は `conflict/participant-name.ts` の 1 か所）。その時刻に見つからない id は種類も
- * 分からないので「名前のない地物」と呼ぶ（ここでも id は出さない）。
+ * `time` の地物の表示名。名前が無ければ「名前のない面（1500年に作成）」のように呼び、内部の
+ * id は出さない（`conflict/participant-name.ts`）。
  */
 function displayNamesAt(root: DomainRoot, time: TimePoint): (id: FeatureId) => string {
   return (id) => {
@@ -92,18 +86,16 @@ interface BoundSpatialDetector {
 }
 
 /**
- * `time` に居る地物のうち、`before` と比べて **形が変わりうるもの** の id。地物の記録か、引いている頂点の体のどれかが
- * 違えば「変わった」と見る。同じ物でなければ値で比べる: 結果の年に効く歴史の錨や頂点の体が確定済みと入れ替わっただけの
- * 面は、編集を続けている記録では同じ物、開き直した記録では中身の同じ別の物になる。
+ * `time` の地物のうち、`before` と比べて形が変わったかもしれないものの id。記録か、
+ * 引いている頂点の座標が違えば入れる。
  *
- * ただし、記録が変わっても形が少しも変わらない面情報（名前だけ・辺の線にちょうど乗る頂点が出入りしただけ。
- * `sameOutline`）は、重なりを変えないので入れない。
+ * - 参照が違っても、中身が同じなら変わっていない。開き直した記録では、参照がすべて違う。
+ * - 名前だけの変更や、辺の上に乗る頂点の出入りのように、形が変わらないもの（`sameOutline`）は
+ *   入れない。
  *
- * 経路（どの道具が何を掴んだか）ではなく結果の状態から決める（教訓 5.6）: 共有頂点を動かせば
- * 掴んでいない隣の面も入り、面を消す提案なら何も入らない。子が全部去って末端に戻った面も入る。
- *
- * 記録が同じ物で、引く頂点の体も違いえない地物（{@link featuresWithOtherVertices} に入らない地物）は、頂点を引かずに
- * 「変わっていない」と読む。頂点の表は、残りの地物が引く分だけを組む。
+ * どの操作かではなく、結果から決める。共有頂点を動かせば隣の面も入り、下位領域がすべて無くなって
+ * 末端地物に戻った面も入る。{@link featuresWithOtherVertices} に無い地物は、頂点を調べずに
+ * 「変わっていない」とする。
  */
 export function changedFeatureIdsAt(
   before: DomainRoot,
@@ -159,10 +151,11 @@ export function changedFeatureIdsAt(
 }
 
 /**
- * `root` の末端の形を、切れ目を順に進みながら引く口。最初の 1 回は全部の末端を確かめ、2 回目からは、前に引いた断面から
- * 記録か頂点の体が変わったかもしれない末端だけを確かめ直す（頂点の表もその分だけ）。`cache` が途中でほかの根に使われて
- * いても（検出を止めているあいだに同じ束ねが別の確定を始めた形）、自分が最後に作った覚えへ戻してから続ける。ほかの根の
- * 覚えから続けると、変わっていない面に別の形のオブジェクトが返り、調べ直す歴上点が変わる。
+ * `root` の末端地物の形を、年を順に進みながら読む関数。2 回目からは、
+ * 前の年から変わったかもしれないものだけを調べ直す。
+ *
+ * `cache` は、検出を止めている間に、ほかの確定が使うことがある。自分が最後に作った内容へ
+ * 戻してから続ける。戻さないと、変わっていない面に別のオブジェクトが返り、調べ直す年が変わる。
  */
 function terminalWalk(root: DomainRoot, cache: TerminalShapeCache): (time: TimePoint) => readonly TerminalShape[] {
   let last: { readonly slice: Slice; readonly entries: TerminalShapeCache['entries'] } | undefined;
@@ -181,15 +174,12 @@ function terminalWalk(root: DomainRoot, cache: TerminalShapeCache): (time: TimeP
 }
 
 /**
- * 押した年より後の時刻の切れ目（読み込みの検査と同じ {@link distinctAnchorTimes}）と、その切れ目で
- * その編集の結果が効いているか（`reached`）。書き換えた錨の開始年だけでは足りない: 外の地物が後の年に
- * 現れるだけなら、押した年の錨がその年まで続いて重なる。効いていない切れ目では、どの履歴も確定済みと同じ
- * 錨を見ているので調べない。増えた重なりはそこで終わる。
+ * 確定する年より後の、記録が変わる年と、その年にも編集の結果が効いているか（`reached`）。
  *
- * 切れ目には、書き換えた履歴の **確定済みの側の** 境目も入れる（B131 の審査 4）。存続期間の編集で終わりを
- * 外すと、元の終わりの年は結果の側の境目から消えるが、形の変わった面の顔ぶれはその年で変わる。そこを
- * 調べないと、調べ始める年がその年より前のとき、形の変わった面が 0 件の切れ目のまま後の年を「静か」と
- * 読んで飛ばす。この 2 つで、調べ始める年が最初に変わる年より前でも正しく動く。
+ * 書き換えた歴史の錨の開始だけでは足りない。ほかの地物が後から現れて重なることもある。
+ *
+ * 確定の前の記録で変わる年も入れる。終わりを外すと、元の終わりの年は結果から消えるが、
+ * 形の変わった面はその年に変わる。入れないと、変化が無いとみなして、先の年を飛ばしてしまう。
  */
 function laterSlices(
   committed: DomainRoot,
@@ -201,9 +191,8 @@ function laterSlices(
   for (const history of result.histories) {
     const prior = priorById.get(history.featureId);
     if (prior === history) continue;
-    // 歴史の錨そのものが同じでも、有効な区間が動いていれば、その区間は確定済みと違う（B131。
-    // 存続期間の編集は歴史の錨を作らず、開始年・終了年・次の歴史の錨を動かすだけ）。区間まで同じ
-    // 歴史の錨だけをスキップする。
+    // 歴史の錨が同じでも、効く期間が変わっていれば、違うものとする。存続期間の編集は、
+    // 歴史の錨の中身を変えない。
     const priorSpans = new Map<Anchor, TimeInterval>();
     prior?.series.entries.forEach((entry, i, entries) =>
       priorSpans.set(entry.anchor, { start: entry.start, end: effectiveEnd(entries, i, calendar) }),
@@ -218,12 +207,11 @@ function laterSlices(
       }
       reach.push(span);
     });
-    // 確定済みの側で有効だった区間のうち、結果に同じ形で残らなかったものも確認する（B131 の GPT の審査
-    // 1）。地物が存在しなくなる区間では、その地物は形の変わった面に入らないが、子がなくなった上位領域が
-    // 末端地物に戻り（`changedFeatureIdsAt`）、その上位領域が後の年に重なることがある。
+    // 確定の前に効いていて、結果に残らなかった期間も調べる。地物が存在しなくなると、
+    // 上位領域が末端地物に戻り、より新しい年に重なることがある。
     for (const [anchor, span] of priorSpans) if (!kept.has(anchor)) reach.push(span);
   }
-  // 印や上位領域の記録だけを書き換えても、記録の変わらない下位領域がその年に現れる・居なくなる。
+  // 上位領域の記録だけを書き換えても、下位領域がその年に現れたり、存在しなくなったりする。
   reach.push(...endedWithParentDiff(committed.histories, result.histories, calendar).flatMap((c) => [...c.ended, ...c.returned]));
   if (reach.length === 0) return [];
   const reached = intervalsTest(reach, calendar);
@@ -241,18 +229,16 @@ function sameSpan(a: TimeInterval, b: TimeInterval): boolean {
 }
 
 /**
- * 形を変える編集（輪郭の道具・頂点のドラッグ・面の移動・辺からの頂点の追加）の検出。
- * **形の変わった面の重なりが、確定済みの形より増えた組だけ** を競合にする（B97 / B98）。
+ * 形を変える編集の、重なりの検出。形の変わった面について、確定の前より重なりが増えた組だけを
+ * 挙げる。
  *
- * 形の変わらない面どうしの組は調べない（他の組の古い重なりで普通の穴あけやドラッグを止めない）。
- * 「形の変わった面」は結果の状態から決める（{@link changedFeatureIdsAt}）ので、共有頂点を動かして
- * 掴んでいない隣の面の辺が第三の面を横切る形も見る。増えたかどうかは組ごとに重なりの形を比べる:
- * 前からあった組でも、同じ相手へ別の所で重なったら止める（教訓 5.97。1 ビットの例外にしない）。
- * 全部の組を調べないので、実データでも確定が固まらない。
+ * - 形の変わらない面どうしは調べない。もとからある重なりで、関係のない編集を止めないため。
+ * - もとから重なっていた組でも、別の所で重なれば挙げる。
+ * - 形の変わった面は、結果から決める（{@link changedFeatureIdsAt}）。共有頂点に引かれた隣の面も
+ *   入る。
  *
- * `committedCache` は確定済みの形の覚え。試しの状態の覚え（`cache`）と分けるのは、1 つの覚えを
- * 交互に使うと毎回入れ替わって効かないため。確定済みの根はドラッグのあいだ変わらないので、
- * 2 回目からは全部当たる。
+ * `committedCache` は、確定の前の形の覚え。案を当てた形の覚え（`cache`）と 1 つにすると、
+ * 毎回入れ替わって効かない。
  */
 export function introducedOverlapsDetector(committedCache: TerminalShapeCache): SpatialDetectorFor {
   return (access, proposal, cache) => {
@@ -260,15 +246,14 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
       const anchor = proposal.anchorTime;
       const committed = access.getRoot();
       const found = new Map<string, FoundOverlap>();
-      /** `keep` に無い組の、続いている期間をこの切れ目で閉じる。 */
+      /** `keep` に無い組の、続いている期間を、この年で閉じる。 */
       const closeExcept = (keep: ReadonlySet<string>, time: TimePoint): void => {
         for (const [id, overlap] of found) {
           const last = overlap.spans[overlap.spans.length - 1]!;
           if (last.until === null && !keep.has(id)) last.until = time;
         }
       };
-      // 前の切れ目の形と重なり。どちらの形も変わっていない組は調べ直さない（実データの切れ目はほとんどが
-      // 遠くの地物の改名なので、切れ目ごとに全部の組を調べると確定処理が固まる）。
+      // 1 つ前の年の形と重なり。どちらの形も変わらない組は、調べ直さない。
       let previous: SliceOverlaps | undefined;
       let previousTime = anchor;
       const later = laterSlices(committed, resultState, anchor);
@@ -282,12 +267,11 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
         yield { stage: 'detect', slice: sliceProgress, part: 'scope' };
         const { at: time, reached } = slices[i]!;
         if (!reached) {
-          // 次に効く切れ目は書き換えた履歴の錨の始まりなので、静かな切れ目とは判定されず、すべてを調べ
-          // 直す。
+          // 次に調べる年は、書き換えた系列の歴史の錨が始まる年なので、全部を調べ直す。
           closeExcept(new Set(), time);
           continue;
         }
-        // 重なりが変わりえない切れ目は、全部の地物を組み立てない。前の切れ目の重なりが続いている。
+        // 重なりが変わりえない年では、全部の地物を組み立てない。1 つ前に調べた年の重なりが続いている。
         if (previous !== undefined && quiet?.(time, previousTime, previous) === true) {
           previousTime = time;
           continue;
@@ -326,8 +310,8 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
           const grown = difference(pair.overlap, was.overlap);
           // 比べられないなら止める側へ倒す（重なりを黙って通さない）。
           if (!isOk(grown)) return true;
-          // 一周の輪を持つ面が入る組は、2 つの重なりを別々に 1 周分へ切るので、同じ重なりでも丸め誤差による
-          // 細片が残る。
+          // 世界を一周する輪を持つ面は、2 つの重なりを別々に 1 周分に切るので、同じ重なりでも、
+          // 丸めの細い片が残る。
           return pair.world === true ? !grown.result.every(isRoundingSliver) : !isMultiPolygonEmpty(grown.result);
         });
         closeExcept(new Set(introduced.map((pair) => conflictIdFor(pair.a, pair.b))), time);
@@ -364,7 +348,7 @@ export function introducedOverlapsDetector(committedCache: TerminalShapeCache): 
   };
 }
 
-/** 重なりの計算の区切りの列を、進みの段 `progress` に、調べている組の番号を足した列として進める。 */
+/** 重なりの計算を、調べている組の番号を付けて進める。 */
 function* reportEach<T>(
   steps: Generator<OverlapProgress, T, void>,
   progress: Extract<ProcessProgress, { readonly stage: 'detect' }>,
@@ -376,7 +360,7 @@ function* reportEach<T>(
   }
 }
 
-/** 検出の途中の、組ごとの覚え。最初の年の重なりと名前を板に見せる。 */
+/** 検出の途中の、組ごとの記録。最初の年の重なりと名前を、重なりの解決の画面に見せる。 */
 interface FoundOverlap {
   readonly pair: OverlapPair;
   readonly names: (id: FeatureId) => string;
@@ -384,20 +368,20 @@ interface FoundOverlap {
   readonly spans: { readonly from: TimePoint; until: TimePoint | null }[];
   readonly slices: TimePoint[];
   /**
-   * 増えた重なりが、どの切れ目でも座標の目盛りより細い片だけか（`板` に表示するのは最初の年の重なりなので、別に
-   * 保持する）。
+   * 増えた重なりが、どの年でも、座標の目盛りより細い片だけか。画面に出すのは最初の年の
+   * 重なりなので、別に持つ。
    */
   belowGrid: boolean;
 }
 
-/** 1 つの切れ目の末端の形と、形の変わった面の重なり。 */
+/** 調べる年 1 つ分の、末端地物の形と、形の変わった面の重なり。 */
 interface SliceOverlaps {
   readonly shapes: ReadonlyMap<FeatureId, GeoMultiPolygon>;
   readonly involved: ReadonlySet<FeatureId>;
   /** 形の変わった面の全部を囲む矩形。 */
   readonly involvedBox: BBox | undefined;
   readonly pairs: readonly OverlapPair[];
-  /** この切れ目で調べ直した組（前の切れ目からそのまま続く組は入らない）。 */
+  /** この年で調べ直した組（1 つ前に調べた年からそのまま続く組は入らない）。 */
   readonly fresh: ReadonlySet<string>;
 }
 
@@ -408,9 +392,8 @@ function sameIds(a: ReadonlySet<FeatureId>, b: ReadonlySet<FeatureId>): boolean 
 }
 
 /**
- * 切れ目 1 つの重なり（形の変わった面 `involved` を含む組）。形はキャッシュ（`TerminalShapeCache`）
- * から同じオブジェクトで返るので、前の切れ目と同一なら形も同じ。どちらの形も変わっていない組は前の
- * 結果を使う。
+ * ある年の、形の変わった面 `involved` を含む組の重なり。形が 1 つ前の年と同じ組は、
+ * 前の結果を使う。
  */
 function* overlapsAtSlice(
   terminals: readonly TerminalShape[],
@@ -464,25 +447,22 @@ function boxesMayTouch(a: BBox, b: BBox): boolean {
 }
 
 /**
- * 形を囲む矩形。重なりの検出（`spatial/overlap.ts`）と同じ {@link seamContinuousShape} で連続した経度に
- * 展開してから囲む（§5.107）。保存された座標をそのまま囲むと、継ぎ目をまたぐ面は反対側の半周を
- * 囲んでしまい、その面本来の場所を「遠い」と判定してしまう。
+ * 形を囲む矩形。経度を連続した値に直してから囲む（{@link seamContinuousShape}）。
+ * そのまま囲むと、日付変更線をまたぐ面は、反対側の半周を囲んでしまう。
  */
 function continuousBox(shape: GeoMultiPolygon): BBox | undefined {
   return seamContinuousShape(shape).bbox;
 }
 
-/** 面の形を囲む矩形（解決できなければ undefined。解決できない面は末端の形にならない）。 */
+/** 面の形を囲む矩形。形を求められなければ undefined。 */
 function leafBox(leaf: LeafFeature, store: VertexStore): BBox | undefined {
   const geometry = terminalShapeOf(leaf.shape, store);
   return geometry === undefined ? undefined : continuousBox(geometry.shape);
 }
 
 /**
- * 2 つの歴史の錨で同じ地物の **形と所属** が同じか。形は面の輪（輪の種類・入れ子・参照する頂点の並び）とその頂点の
- * 座標、所属は上位領域（`parentId`）。名前や色だけを変えた記録は真となる。集約地物の下位領域の出入りは確認しない
- * （出入りする下位領域側の記録も同じ切れ目で変わり、その所属の違いで偽になるため）。これが真の地物では、重なり
- * （末端地物の形と、どの地物が末端地物か）は変わらない。点情報と線情報は偽（呼び出し元が種類ごとに扱う）。
+ * 2 つの歴史の錨で、同じ地物の形と所属が同じか。名前や色だけの違いなら真。真なら、
+ * 重なりは変わらない。点情報と線情報は偽を返し、呼び手が扱う。
  */
 function sameShapeAndAffiliation(a: Feature, b: Feature, aStore: VertexStore, bStore: VertexStore): boolean {
   if (a.parentId !== b.parentId) return false;
@@ -491,14 +471,15 @@ function sameShapeAndAffiliation(a: Feature, b: Feature, aStore: VertexStore, bS
 }
 
 /**
- * 切れ目が、形の変わった面の重なりを変えないかを、全部の地物を組み立てずに決める口を作る。実データで
- * 切れ目を増やすのはほとんどが遠くの地物の改名なので、切れ目ごとに全部を組み立てると、後の年が 50 あれば
- * 確定 1 回が約 3.5 秒になる（実測）。真を返してよいのは、その切れ目で錨の変わる履歴がどれも
- *   - この編集で書き換えた履歴ではなく（書き換えたなら形の変わった面そのものが変わりうる）、
- *   - 形と所属が前の切れ目と同じか（{@link sameShapeAndAffiliation}。名前だけ変えた記録）、そうでなければ、
- *     変わった面が形の変わった面を囲む矩形に届かず、形の変わった面そのものでもその子でもない
- * ときだけ。上位領域と一緒に終わった地物が居なくなる・戻る切れ目も偽（自分の記録は変わらない）。迷ったら偽（全部を
- * 組み立てて調べる）。
+ * その年に、形の変わった面の重なりが変わらないかを、全部の地物を集めずに調べる。歴史の錨が変わる
+ * 年のほとんどは、遠くの地物の改名である。毎回全部を集めると、確定が遅くなる。
+ *
+ * 真を返すのは、その年に変わる系列がどれも、次の両方に当たるときだけ。迷ったら偽を返す。
+ *
+ * - この編集で書き換えた系列ではない。
+ * - 形と所属が前と同じか、変わった面が、形の変わった面を囲む矩形に届かず、その下位領域でもない。
+ *
+ * 上位領域と一緒に終わった地物が、存在しなくなる年と戻る年は偽。
  */
 function quietSliceTest(
   committed: DomainRoot,
@@ -517,7 +498,7 @@ function quietSliceTest(
       add(entry.start, history);
       if (entry.end !== null) add(endTime(entry.end), history);
     }
-    // 書き換えた履歴の確定済みの側の境目でも、形の変わった面の顔ぶれが変わりうる（`laterSlices` の注記）。
+    // 確定の前の記録で変わる年でも、形の変わった面が入れ替わることがある（`laterSlices`）。
     const prior = priorById.get(history.featureId);
     if (prior === undefined || prior === history) continue;
     for (const entry of prior.series.entries) {
@@ -549,12 +530,12 @@ function quietSliceTest(
       for (const feature of [...beforeFeatures, ...nowFeatures]) {
         const a = beforeById.get(feature.id);
         const b = nowById.get(feature.id);
-        // 形と所属が前の切れ目と同じ地物（名前だけ変えた記録など）は、形の変わった面でも重なりを変えない。
+        // 形と所属が前の年と同じなら、形の変わった面でも、重なりは変わらない。
         if (a !== undefined && b !== undefined && sameShapeAndAffiliation(a, b, beforeStore, nowStore)) continue;
         if (previous.involved.has(feature.id)) return false;
         if (feature.parentId !== undefined && previous.involved.has(feature.parentId)) return false;
-        // 子が加わる・離れると親が末端地物かどうかが変わり、親の形の重なりが消える・現れる（子の位置は
-        // 遠くてもよい）。
+        // 下位領域が加わるか離れると、上位領域が末端地物かどうかが変わる。下位領域が遠くにあっても
+        // 同じ。
         if (a?.parentId !== b?.parentId) return false;
         // 集約地物の記録が始まる・終わると、記録の変わらない直轄領も存在し始める・存在しなくなる。
         if ((a?.kind === 'aggregate') !== (b?.kind === 'aggregate')) return false;
