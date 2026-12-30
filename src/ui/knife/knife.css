@@ -1,25 +1,15 @@
-/* U26 — knife-tool chrome styles (FR-90 / FR-92 / FR-93, 教訓 5.14 input layers). */
+/* 分割のツール。 */
 
-/* The knife-tool is MAP-ANCHORED (AppShell mapOverlay — 第6工程: the old full-shell
-   shell-grid mirror collapsed its empty auto rows and covered the 上部バー/timeline
-   bands). Like the add-tool (shell.css), the scaffold is inset:0 of the map cell so
-   its input bridge shares the canvas' exact client rect and "clicked here ⇒ cut here"
-   cannot diverge (教訓 5.29: screenToWorld converts against the canvas rect). The
-   scaffold itself takes no pointer events; only the bridge does. */
+/* 地図と同じ枠に重ねる。クリックの位置を地図の枠で計算するので、枠がずれてはいけない。 */
 .knife-tool {
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
 
-/* The transparent map-input bridge: fills the map cell exactly (the scaffold is
-   inset:0 of .map-area) while selecting / drawing and captures pointer events,
-   forwarding them to the hook. Removed the moment the session ends, so it never
-   steals input outside a knife op (教訓 5.14). */
+/* 入力を受ける層。地図をちょうど覆う。 */
 .knife-tool__input {
-  /* z-index keeps the bridge BELOW the floating controls / guide (z-index 40) so
-     the 確定 button is clickable, not shadowed by the transparent bridge
-     (教訓 5.14: 透明な層が操作を奪わない). */
+  /* ほかの部品より下に置く。上にすると、ボタンが押せない。 */
   position: absolute;
   inset: 0;
   z-index: 1;
@@ -28,18 +18,12 @@
   touch-action: none;
   background: transparent;
 }
-/* 素性を入れている最終段階（N-13）。同じ橋を「幕」として残し、地図の地物を触れなくする
-   （ホイールと中ボタンの移動は通す）。押せないことが指先で分かるよう矢印を変える。 */
+/* 名前を入れている間も残し、地図の地物を触れなくする。 */
 .knife-tool__input[data-locked='true'] {
   cursor: not-allowed;
 }
 
-/* **確定の列は地図から降ろした**（増分 5d でオプションバーの確定欄 176px へ移した／
-   設計書 §B.5 の台帳 #4）。この道具の `__controls` クラスは **どの JSX からも参照
-   されなくなった**ので規則ごと消した ―― 使われない `pointer-events: auto` の規則を
-   残すと、次に誰かが「まだ地図に確定ボタンがある」と読む（教訓 5.7 の逆＝実体の無い
-   記述を残さない）。 */
-/* 継承先選択モーダル — centered over a full-surface backdrop (FR-93 / 教訓 5.14). */
+/* 引き継ぐ面を選ぶ画面。 */
 .knife-modal-root {
   position: fixed;
   inset: 0;
@@ -47,9 +31,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  /* Re-enable input: the modal is a child of the pointer-events:none .knife-tool
-     scaffold, so without this the choices / 確定 buttons inherit `none` and the
-     backdrop + dialog are unclickable for real users (教訓 5.14). */
+  /* 親が pointer-events: none なので、auto に戻さないと画面が押せない。 */
   pointer-events: auto;
 }
 .knife-backdrop {
@@ -73,7 +55,7 @@
   color: var(--c-text-muted);
   font-size: 13px;
 }
-/* 選んでいる片が何を引き継ぐかの 1 文（V10 ①）と、2 つにまとまる面の注記（V10 ③④）。 */
+/* 引き継ぐ面を言う文と、2 つにしか分かれないことの注記。 */
 .knife-dialog__inherit {
   margin: 0 0 12px;
   font-size: 13px;
@@ -105,8 +87,7 @@
 }
 .knife-dialog__choices {
   display: flex;
-  /* 片は 3〜7 になることがある（V10: まっすぐな線が凹んだ国を何度も横切る）。
-     呼び名に方角と面積が入って長くなったので、横に溢れさせず折り返す。 */
+  /* 面が多く、呼び名も長いので、折り返す。 */
   flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 16px;
@@ -125,7 +106,7 @@
   background: #fff8e1;
   font-weight: 600;
 }
-/* 飛び地ごとの行き先。数が多いときは、確定のボタンが画面の外へ出ないよう、一覧の中だけを送る。 */
+/* 飛び地の行き先。多くても下のボタンが見えるよう、一覧の中だけをスクロールする。 */
 .knife-islands__title {
   margin: 0 0 4px;
   font-size: 14px;
@@ -161,22 +142,8 @@
   color: #fff;
   border-color: var(--c-accent);
 }
-/* **非継承側の素性入力の板は地図から降ろした**（司令塔の決定 (5) / 設計書 §B.5 の
-   台帳 #9）。素性は右パネルの「新規の姿」（`add-property-form`）で受けるので、地図の
-   中央に `pointer-events: auto` の板を出す規則そのものが要らなくなった。`knife-props`
-   は `hidden` の観測ミラーだけになったので規則の対象から外す ―― `hidden` の要素に位置と
-   影を与えても意味が無いし、規則が残っていると次に読む人が「まだ地図に板がある」と
-   読む（教訓 5.7 の逆＝実体の無い記述を残さない。`knife-rejected` と同じ扱い）。 */
 
-/* The conflict-paused notice is a direct child of the pointer-events:none scaffold;
-   re-enable input so it behaves like the other centred notices (教訓 5.14). It has no
-   button of its own — the U35 conflict flow owns the next step.
-
-   **拒否の板は地図から降ろした**（増分 5 の手直し B3 / 設計書 §B.5 の台帳 #7）。
-   `pointer-events: auto` の板が地図に重なっていたので、**断りが出ているあいだ地図の
-   クリックが奪われて**いた（K-2）。断り文はオプションバーの「次の一手」、［キャンセル］は
-   確定欄が出す。`knife-rejected` は `hidden` の観測ミラーだけになったので、この規則の
-   対象から外した ―― `hidden` の要素に位置と影を与えても意味が無い。 */
+/* 重なりの解決を待っている知らせ。親が pointer-events: none なので、auto に戻す。 */
 .knife-tool > [data-testid='knife-conflict-paused'] {
   position: absolute;
   top: 50%;

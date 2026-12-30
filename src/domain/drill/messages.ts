@@ -1,25 +1,19 @@
-// U27 — Japanese user-facing messages for the穴あけによる新地物生成 (FR-45 / FR-115).
-//
-// Single source for UI notification + test assertion (教訓5.26: 拒否理由は通知用文言
-// とテスト可能な戻り値の両方で扱う). Each rejection kind maps to one Japanese message;
-// the machine-readable kind lives in `drill-geometry.ts`'s discriminated result.
+// 穴あけを断るときの文。
 
 import { DRILL_REJECT, type DrillRejectKind } from './drill-geometry';
 
 /**
- * 断りの文に入れる、穴あけの操作の名前（「〜ので、穴あけを確定しませんでした。」）。画面のコマンドの名前
- * （`ui/shell/command-result-strings.ts` の `COMMAND_LABEL_TEXT.drill`）と同じ語。
+ * 断りの文に入れる、穴あけの操作の名前。画面のコマンドの
+ * 名前（`ui/shell/command-result-strings.ts` の `COMMAND_LABEL_TEXT.drill`）と同じ語にする。
  */
 export const MSG_DRILL_OPERATION_NAME = '穴あけ';
 
-/** Japanese rejection messages (FR-115). Keyed by the machine-readable kind. */
 export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
   [DRILL_REJECT.NotTerminal]:
     '集約地物には穴をあけられません。末端地物を選択してください。',
   [DRILL_REJECT.DegenerateRegion]:
     '指定領域の頂点が足りません。3 頂点以上で領域を指定してください。',
-  // 面の追加の「面積がありません（3 点が一直線です）。どれか 1 点をずらしてください。」
-  // と同じ趣旨。穴あけの指定領域は 4 点以上でも一直線になりうるので、点の数は言わない。
+  // 範囲は 4 点以上でも一直線になりうるので、点の数は言わない。
   [DRILL_REJECT.NoArea]:
     '指定領域の面積がありません（頂点が一直線上に並んでいます）。いずれかの頂点を移動して指定し直してください。',
   [DRILL_REJECT.EdgeFoldsBack]:
@@ -44,14 +38,13 @@ export const DRILL_REJECT_MESSAGE: Readonly<Record<DrillRejectKind, string>> = {
     '指定領域が世界を一周しているため、穴をあけられません。分割ツールで、世界を一周する分断線を描いて分割してください。',
   [DRILL_REJECT.Internal]:
     '内部エラーが発生しました。開発者へ報告してください。',
-  // 長いのは穴あけ後の形の辺で、指定領域の途中に点を打っても直らない。取れる次の手は「別の場所に穴をあける」。
+  // 長いのは穴あけ後の形の辺で、範囲の途中に点を打っても直らない。別の場所にあけるよう案内する。
   [DRILL_REJECT.LongEdge]:
     '穴あけ後の形が世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。別の場所に穴をあけてください。',
   [DRILL_REJECT.DrawnLongEdge]:
     '指定領域の辺が世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。途中に頂点を配置してください。',
 };
 
-/** Resolve the Japanese message for a rejection kind (FR-115). */
 export function drillRejectMessage(kind: DrillRejectKind): string {
   return DRILL_REJECT_MESSAGE[kind];
 }

@@ -1,4 +1,4 @@
-// B465: 選択用の頂点番号変更の記録を整理する。吸着の記録（B213）には触れない。
+// 選択用の頂点番号変更の記録を整理する。吸着の記録には触れない。
 import { referencedVertexIds } from '../feature';
 import type { FeatureId, VertexId } from '../ids';
 import type { DomainProject } from '../persistence/serialize';
@@ -6,15 +6,14 @@ import { getCalendar } from '../time/calendar';
 import { normalize } from '../time/normalized';
 
 /**
- * 変更が不要なときは同じルートオブジェクトを返す。形状・頂点本体・吸着の記録は変更しない。
- * 削除対象は次のとおりである。
+ * 頂点の番号の付け替えの記録から、もう要らないものを消す。形と頂点は変えない。変更が無ければ同じ
+ * 参照を返す。
  *
- * - 全期間のどの歴史の錨にも記録がない所有地物。元に戻す操作は別のルートを丸ごと保持する。
- * - 所有者・境界・元番号・先番号がすべて同じ重複記録。
- * - 同じ年の共有解除が元の番号への吸着で打ち消されており、その新番号がどの歴史の錨にも残らず、
- *   その番号に関わる記録がこの解除と逆方向の吸着だけであるもの。
- *   別の番号への連鎖、記録を残した年の解除、開始年を変えた記録は残す。
- *   吸着の印は残るため、消えた番号も B213 の採番からは守られる。
+ * - 持ち主の記録がどの歴史の錨にも無いもの
+ * - 持ち主・境界・元の番号・先の番号がすべて同じ、重複した記録
+ * - 同じ年の共有解除が元の番号への吸着で打ち消され、新しい番号がどの歴史の錨にも残らず、
+ *   その番号に関わる記録がこの解除と逆向きの吸着だけのもの。別の番号へ続くもの、記録を残した年の
+ *   解除、開始年を変えた記録は残す。吸着の印は残るので、消えた番号が使い回されることはない
  */
 export function pruneSelectionRenames(root: DomainProject): DomainProject {
   const renames=root.selectionRenames;
@@ -30,8 +29,7 @@ export function pruneSelectionRenames(root: DomainProject): DomainProject {
   const presentOwners=new Set<FeatureId>();
   const presentIds=new Set<VertexId>();
   const possible=new Set(unique.map(m=>m.to));
-  // ほかの地物の歴史の錨の中にある記録も走査する。選択の元番号または先番号を持つ頂点本体と
-  // 参照はすべて保護する。
+  // ほかの地物の歴史の錨も調べる。先の番号を持つ頂点と、その参照があるかを見る。
   for(const history of root.histories) for(const entry of history.series.entries){
     for(const feature of entry.anchor.snapshot.features){
       if(owners.has(feature.id))presentOwners.add(feature.id);
@@ -39,8 +37,8 @@ export function pruneSelectionRenames(root: DomainProject): DomainProject {
     }
     for(const id of entry.anchor.snapshot.vertices.byId.keys()) if(possible.has(id))presentIds.add(id);
   }
-  // 共有解除で生まれた番号に別の来歴がないことを確認する。
-  // 複数の所有地物や日付をまたぐ記録は保持する。
+  // 共有解除で生まれた番号に別の来歴が無いことを確かめる。持ち主が複数のものと、日付をまたぐ記録は
+  // 残す。
   const live=unique.filter(m=>presentOwners.has(m.ownerFeatureId));
   const renameUse=new Map<VertexId,number>();
   const snapUse=new Map<VertexId,NonNullable<DomainProject['snapMarks']>[number][]>();

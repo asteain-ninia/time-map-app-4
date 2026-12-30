@@ -1,5 +1,4 @@
-// 地図の描画。レンダラーのホストを作り、描く内容・カメラの操作・再描画の間引きをつなぐ。
-// 状態は持たず、描くたびにストアから読む。カメラは `ports.writeCamera` だけで書く。
+// 地図の描画。描くたびにストアから読み、状態は持たない。カメラは `ports.writeCamera` だけで書く。
 
 import type { MutableRefObject } from 'react';
 
@@ -37,14 +36,14 @@ import { displayedBaseMapInput, type BasemapStaging } from '../../file-ops/basem
 import type { MountStore, MountTransients } from './shared';
 
 export interface MountRenderOptions {
-  /** 地図の canvas のマウント先（AppShell が `onMapMount` に渡す div）。 */
+  /** 地図の canvas を置く div。 */
   readonly el: HTMLDivElement;
   readonly store: MountStore;
   /** 部品間で共有する可変の参照（編集プレビューと保留中の再描画を直ちに描く関数）。 */
   readonly transients: MountTransients;
   /** 有効なレンダラを格納する参照。 */
   readonly rendererRef: MutableRefObject<AddHostPorts | null>;
-  /** マウント前に渡された FR-10 のズーム範囲。 */
+  /** マウント前に渡されたズーム範囲。 */
   readonly zoomRangeRef: MutableRefObject<ZoomRange | null>;
   /** S7 ベースマップ（出界図）: 読み込んだ下地画像のバイト列。 */
   readonly baseMapImageRef: MutableRefObject<Uint8Array>;
@@ -56,10 +55,7 @@ export interface MountRenderOptions {
   readonly fitCameraToAllRef: MutableRefObject<(() => void) | null>;
   /** 拡大・縮小関数を格納する参照。 */
   readonly zoomMapRef: MutableRefObject<((direction: ZoomDirection) => void) | null>;
-  /**
-   * 拡大・縮小の前に呼ぶ関数の置き場。変更前の倍率と、いまの上限・下限を渡す。断りを出すかは
-   * `map/zoom-limit-notice.ts` が決める。
-   */
+  /** 拡大・縮小の前に呼ぶ関数。変える前の倍率と、上限・下限を渡す。 */
   readonly zoomCommandNoticeRef?: MutableRefObject<
     ((direction: ZoomDirection, zoomBefore: number, range: ZoomRange) => void) | null
   >;
@@ -75,8 +71,8 @@ export interface MountRender {
   /** 有効なレンダラホスト。カメラの唯一の読み書き経路でもある。 */
   readonly ports: AddHostPorts;
   /**
-   * 再描画の間引きを始める。入力の側のリスナーと、モードの購読を登録した後に呼ぶ。先に呼ぶと、
-   * マウント直後の描画が遅れ、購読の順も入れ替わる。
+   * 再描画を始める。入力のリスナーとモードの購読を登録した後に呼ぶ。先に呼ぶと、
+   * 購読の順が変わる。
    */
   readonly startRedrawScheduling: () => void;
   /** 終了処理。購読解除、スケジューラ破棄、ホスト破棄、遅延接続の解除の順に行う。 */
@@ -111,7 +107,6 @@ export function createMountRender(options: MountRenderOptions): MountRender {
         s.currentTime,
         s.activeFeature,
         s.displayControl,
-        // 表示条件。
         s.filter,
       );
     },
@@ -143,17 +138,16 @@ export function createMountRender(options: MountRenderOptions): MountRender {
     onCameraChange: (camera) => publishCameraHooks(camera),
     // HB-14 観測フック。このフレームのクリップ後に残った確定済み地物の数。
     onVisibleFeatureCount: (count) => publishVisibleCountHook(count),
-    // 選択中の地物の編集ハンドル。地物と頂点は描画と同じ結果を使う。
+    // 選んでいる地物の頂点の印。形は描画と同じものを使う。
     //
-    // `view` を渡すと、見えている頂点だけを作って数える。大きな地物でも、拡大すれば上限を下回って
-    // 編集できる（FR-110）。矩形選択の枠と、候補一覧で乗せた頂点の囲みも、この層のいちばん上に
-    // 足す。
+    // `view` を渡すと、見えている頂点だけを数える。頂点の多い地物でも、拡大すれば編集できる。
+    // 矩形選択の枠と、候補の一覧で指した頂点の囲みも、この層に描く。
     editHandles: withCandidateHoverLayer(() => transients.candidateHover, withRubberBandLayer(() => transients.rubberBand, withSlideHighlightLayer(() => transients.liveEditSession, (view) => {
       const s = store.getState();
       // 閲覧のみのときは、ハンドルを出さない（編集できない）。
       if (s.mode === EDIT_MODE.View) return [];
-      // ハンドルを出すのは頂点を操作するツールだけ（`toolShowsVertexHandles`）。「動かす」ツールは
-      // ハンドルを出さないが、ドラッグ中の輪郭はここで描く。
+      // 頂点を扱うツールだけが、印を出す。［動かす］は印を出さないが、引いている間の輪郭はここで
+      // 描く。
       if (!toolShowsVertexHandles(s.activeTool)) {
         return buildFeatureMovePreviewPrimitives(
           s.domain,
@@ -166,9 +160,8 @@ export function createMountRender(options: MountRenderOptions): MountRender {
           s.appSettings.vertexMarkerCap,
         );
       }
-      // ドラッグの間は、動いている位置に描く。選んでいない地物の頂点を引いているときは、
-      // その地物も描く。頂点の数が上限（`vertexMarkerCap`）を超えたら、ハンドルを出さない
-      // （FR-110）。
+      // 引いている間は、動いている位置に描く。選んでいない地物の頂点を引いているときは、
+      // その地物も描く。数が上限を超えたら、印を出さない。
       return buildActiveFeatureHandlePrimitives(
         s.domain,
         s.currentTime,
@@ -178,13 +171,11 @@ export function createMountRender(options: MountRenderOptions): MountRender {
         undefined,
         undefined,
         s.appSettings.vertexMarkerCap,
-        // FR-113: フィルタで非表示になっているアクティブ地物のハンドルを抑制する。
+        // フィルタで非表示になっているアクティブ地物のハンドルを抑制する。
         s.filter,
-        // 選んだ頂点を強調する。共有頂点は隣の地物も同じ ID を使うので、持ち主（`vertexOwner`）も
-        // 渡す。
+        // 選んだ頂点を強調する。共有頂点は隣の地物と同じ番号なので、持ち主も渡す。
         //
-        // `draggingVertexIds` は渡さない。動いている頂点は、ドラッグの状態から求める。
-        // 選択から渡すと、動いていない頂点まで動いている色になる。
+        // `draggingVertexIds` は渡さない。渡すと、動いていない頂点まで、動いている色になる。
         {
           selectedVertexIds: s.selection.vertexIds,
           ownerFeatureId: s.selection.vertexOwner,
@@ -206,9 +197,8 @@ export function createMountRender(options: MountRenderOptions): MountRender {
       );
     },
     onFrameComposed: (summary) => publishFrameHook(summary),
-    // 背景画像。プロジェクトが持つ画像があればそれ、無ければ同梱の
-    // 出界図（`resolveDisplayedBasemap`）。設定で選んでいる途中の画像があれば、設定を開いている
-    // 間だけそれを描く。
+    // 背景画像。無ければ同梱のものを使う。設定で選んでいる途中の画像があれば、設定を開いている
+    // 間だけ出す。
     baseMap: () =>
       displayedBaseMapInput(
         store.getState().domain.baseMap,
@@ -220,11 +210,10 @@ export function createMountRender(options: MountRenderOptions): MountRender {
   rendererRef.current = ports;
   // 保持中のベースマップが変わったら（選択・破棄・確定による取り出し）再描画する。
   const unsubscribeBasemapStaging = basemapStaging.subscribe(() => ports.redraw());
-  // マウント前に指定されたクランプ範囲を適用する（FR-10 即時反映）。
+  // マウント前に指定されたクランプ範囲を適用する。
   if (zoomRangeRef.current !== null) ports.setZoomRange(zoomRangeRef.current);
 
-  // 地物の範囲にカメラを合わせる。いまの歴上点の形を使う。範囲が求められなければ、
-  // カメラを動かさずに false を返す。
+  // 地物が収まるようにカメラを動かす。範囲が分からなければ、動かさずに false を返す。
   fitCameraToFeatureRef.current = (featureId: FeatureId): boolean => {
     const s = store.getState();
     const bounds = featureBoundsAt(s.domain, s.currentTime, featureId);
@@ -238,8 +227,7 @@ export function createMountRender(options: MountRenderOptions): MountRender {
     return true;
   };
 
-  // 全体表示。描いている地物を全部収める。1 つも無ければ、世界全体を表示する（FR-11）。隠れた地物は
-  // 数えない。数えると、何も無い所まで引いてしまう。
+  // 描いている地物を全部収める。1 つも無ければ、世界全体。隠した地物は数えない。
   fitCameraToAllRef.current = (): void => {
     const s = store.getState();
     const { viewport } = ports.readCamera();
@@ -254,7 +242,7 @@ export function createMountRender(options: MountRenderOptions): MountRender {
     ports.writeCamera(cameraForFit(bounds, viewport, { range: ports.effectiveZoomRange() }));
   };
 
-  // 拡大・縮小。ホイールと違い、画面の中心を基準にする（`keyboardZoomCamera`）。
+  // 拡大・縮小。ホイールと違い、画面の中心を基準にする。
   zoomMapRef.current = (direction: ZoomDirection): void => {
     const { camera, viewport } = ports.readCamera();
     zoomCommandNoticeRef?.current?.(direction, camera.zoom, ports.effectiveZoomRange());
@@ -263,8 +251,7 @@ export function createMountRender(options: MountRenderOptions): MountRender {
     );
   };
 
-  // 再描画をスケジューラに通し、設定の FPS を上限にする（FR-110）。同じフレームの要求は 1
-  // 回にまとまる。
+  // 再描画は、設定の FPS を上限にする。同じフレームの要求は 1 回にまとまる。
   let renderFps = store.getState().appSettings.renderFps;
   const redrawScheduler = createRedrawScheduler({
     draw: () => ports.redraw(),
@@ -276,13 +263,12 @@ export function createMountRender(options: MountRenderOptions): MountRender {
   // 編集のドラッグの描画も間引く。
   transients.scheduleEditPreviewRedraw = (): void => redrawScheduler.request();
 
-  // 購読は `startRedrawScheduling` で始める。それまでは null。
+  // 購読は `startRedrawScheduling` で始める。
   let unsubscribe: (() => void) | null = null;
   const startRedrawScheduling = (): void => {
-    // パン・ホイール・ツールの描画・大きさの変更による再描画も、同じスケジューラに通す。
-    // カメラなどの状態はすぐに書かれ、遅れるのは描画だけ。
+    // 遅れるのは描画だけで、カメラなどの値はすぐ書かれる。
     ports.setRedrawRequester(requestRedraw);
-    // 描画に使う値が変わったら描き直す。どの値を見るかは `map/redraw-watch` にまとめてある。
+    // 描画に使う値が変わったら描き直す。
     let prevWatch = redrawWatch(store.getState());
     let prevLoadNonce = store.getState().projectLoadNonce;
     unsubscribe = store.subscribe((s) => {
@@ -311,8 +297,7 @@ export function createMountRender(options: MountRenderOptions): MountRender {
     redrawScheduler.dispose();
     ports.dispose();
     rendererRef.current = null;
-    // 破棄したホストを使わないよう、カメラの操作の関数を外す（教訓 5.2）。外さないと、
-    // メニューの拡大・縮小が有効のまま残る。
+    // 外さないと、片付けた後もメニューの拡大・縮小が押せる。
     zoomMapRef.current = null;
     fitCameraToAllRef.current = null;
     fitCameraToFeatureRef.current = null;

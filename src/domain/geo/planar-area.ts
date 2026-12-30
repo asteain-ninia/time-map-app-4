@@ -1,20 +1,12 @@
-// 地図の座標、すなわち経度・緯度の平面上で、靴紐公式によりリングの面積を求める。
-// 単位は度の 2 乗であり、惑星上の面積ではない。
+// 地図の座標の上での、輪の面積（度の 2 乗）。惑星の上の面積ではない。輪の向き・入れ子の
+// 大小・つぶれた輪の判定と、集合演算の検算に使う。画面に出す面積は ./geodesy を使う。
 //
-// 集合演算の丸めの検算、リングの入れ子を決める面積の大小比較、リングの向き、
-// およびつぶれたリングの判定に使う。技術方針 §2.9「地図の座標の上で測る量」を参照。
-// 画面に表示する面積や断片の大小は惑星上で測るため、./geodesy の関数を使う。
-//
-// ここだけで定義し、他所にコピーしない。教訓 5.44 に従い、同名の別定義は ESLint が止める。
-// 対象名の一覧は scripts/test-lesson-rules.mjs にある。足す順は先頭の辺から、
-// 最後の頂点と先頭の頂点を結ぶ辺までとする。絶対値や半分を掛ける処理は呼び出し側で行う。
+// 同じ計算をほかに書かない。同じ名前の定義は ESLint が止める（名前の一覧は
+// scripts/test-lesson-rules.mjs）。
 
 import type { WorldCoordinate } from '../coordinate';
 
-/**
- * リングの符号付き面積の 2 倍を度の 2 乗で返す。正の値は反時計回りを表し、内側が辺の左側にある。
- * 負の値は時計回りを表す。欠けた頂点は飛ばす。
- */
+/** 符号付きの面積の 2 倍（度の 2 乗）。正なら反時計回り。欠けた頂点は飛ばす。 */
 export function planarRingSignedAreaX2(ring: readonly WorldCoordinate[]): number {
   const n = ring.length;
   let acc = 0;
@@ -27,10 +19,7 @@ export function planarRingSignedAreaX2(ring: readonly WorldCoordinate[]): number
   return acc;
 }
 
-/**
- * 座標格子の整数で表したリングの、符号付き面積の 2 倍。整数の積は倍精度で正確に表せる大きさを超えるため、BigInt で
- * 加算して丸め誤差を出さない。
- */
+/** 同じものを、座標の格子の整数で求める。積が倍精度に収まらないので、BigInt を使う。 */
 export function cellRingSignedAreaX2(cells: readonly WorldCoordinate[]): bigint {
   return cells.reduce((sum, p, i) => {
     const q = cells[(i + 1) % cells.length]!;

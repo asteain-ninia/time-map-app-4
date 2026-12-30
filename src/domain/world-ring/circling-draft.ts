@@ -1,9 +1,9 @@
-// 作図の点の並びから、世界を一周する輪郭を読む（FR-07、技術方針 §6.27）。面の追加と、穴・飛び地の追加が使う。確定・仮の
-// 描画・案内の文は、同じ {@link readCirclingDraft} の答えを使う。
+// 描いている点の並びが、世界を一周する輪かを調べる（技術方針 §6.27）。面の追加と、穴・飛び地の
+// 追加が使う。確定・仮の線・案内の文は、どれも {@link readCirclingDraft} の答えを使う。
 //
-// 3 点以上は、置いた点を短いほうでつないで閉じると世界を一周するかで決める。極に点がある輪は一周と読まない。極へは最後の
-// 点からまっすぐ向かい、極の線を通って閉じるので、普通の輪郭になる（`pole-corner.ts`）。1〜2 点は形から決まらないので、利用者が
-// 一周と決めたときだけ一周と読む。1 点の輪（緯度の円）と 2 点の輪は、そのまま記録できるので点を足さない。
+// 3 点以上なら、短いほうでつないで閉じたときに一周するかで決める。極に点がある輪は、極の線を通って
+// 閉じるので、ふつうの輪になる（`pole-corner.ts`）。1〜2 点では決まらないので、利用者が一周と
+// 決めたときだけ一周とする。
 
 import type { WorldCoordinate } from '../coordinate';
 import { closingEdgeCirclesWorld, longEdgeSplitPoints, longEdgeStartIndexes, placedShortWay } from '../geo/long-edge';
@@ -26,7 +26,7 @@ export const CIRCLING_PROBLEM = {
 
 export type CirclingProblem = (typeof CIRCLING_PROBLEM)[keyof typeof CIRCLING_PROBLEM];
 
-/** 作図中の輪の、一周の輪郭に関わる部分。`P` は置いた点（座標と、吸着先などの付属の情報）。 */
+/** 描いている輪のうち、一周するかを決めるもの。`P` は点（座標と、吸着先など）。 */
 export interface CirclingDraft<P> {
   readonly vertices: readonly P[];
   /** 点が 1〜2 個の輪を、利用者が一周と決めたか。 */
@@ -49,7 +49,7 @@ export interface CirclingReading<P> {
 export const canCircleDraft = ({ vertices }: { readonly vertices: readonly unknown[] }): boolean =>
   vertices.length > 0 && vertices.length < 3;
 
-/** 作図中の形が世界を一周するなら、その輪郭。一周しなければ null。`added` は、足す点を作る。 */
+/** 一周するなら、その輪。しなければ null。`added` は、足す点を作る。 */
 export function readCirclingDraft<P extends Placed>(
   draft: CirclingDraft<P>,
   added: (coordinate: WorldCoordinate) => P,
@@ -104,8 +104,8 @@ export const oppositeSide = (side: PoleSide): PoleSide =>
   side === POLE_SIDE.North ? POLE_SIDE.South : POLE_SIDE.North;
 
 /**
- * 3 点以上で一周した輪の最初の点に `at` が `reachDeg` 度以内で重なるなら、最初の点を、最後の点から短い方向でつながる
- * 周で返す。ここを押すのは輪を閉じる操作なので、点を足さない。
+ * 3 点以上で一周した輪の最初の点から `reachDeg` 度以内を押したら、最初の点を、最後の点から
+ * 短いほうでつながる周回で返す。輪を閉じる操作なので、点は足さない。
  */
 export function firstPointWithin(
   points: readonly WorldCoordinate[],
@@ -118,20 +118,22 @@ export function firstPointWithin(
   return Math.hypot(near.lon - first.lon, near.lat - first.lat) <= reachDeg ? first : null;
 }
 
-/** 並びの最後の点が吸着した頂点を、前の点がもう使っているときの、2 つの点の関わり。 */
+/** 最後の点が吸着した頂点を、前の点も使っているとき、同じ周か別の周か。 */
 export const VERTEX_REUSE = {
-  /** 同じ周で、同じ頂点をもう一度通る。1 つの輪は同じ頂点を 2 回引けないので、置けない（FR-32）。 */
+  /** 同じ周で、同じ頂点をもう一度通る。1 つの輪は同じ頂点を 2 回使えないので、置けない。 */
   SameTurn: 'same-turn',
-  /** 別の周で通る、右の端と左の端の角（B665）。頂点を共有しない点として置ける。 */
+  /** 別の周で通る、右の端と左の端の角。頂点を共有しない点として置ける。 */
   OtherTurn: 'other-turn',
 } as const;
 
 export type VertexReuse = (typeof VERTEX_REUSE)[keyof typeof VERTEX_REUSE];
 
 /**
- * 連続した経度で並べた `points` の最後の点が吸着した頂点を、それより前の点が使っているか。`uses` は、指定した番号の
- * 点がその頂点を使っているかを返す。使っていなければ null。間に極の点があれば、別の周とみなす。極はどの経度にも
- * 存在するため、極を通って同じ場所へ戻る線は、世界を一周した線である可能性がある。どちらかは、後続の点で決まる。
+ * 最後の点が吸着した頂点を、前の点も使っているか。使っていなければ null。`uses` は、
+ * その番号の点がその頂点を使っているか。
+ *
+ * 間に極の点があれば、別の周とみなす。極を通って同じ場所へ戻る線は、世界を一周した線かもしれず、
+ * 後の点を見ないと決まらない。
  */
 export function vertexReuseOf(points: readonly WorldCoordinate[], uses: (index: number) => boolean): VertexReuse | null {
   const last = points.length - 1;
@@ -146,22 +148,23 @@ export function vertexReuseOf(points: readonly WorldCoordinate[], uses: (index: 
 const onSameTurn = (a: WorldCoordinate, b: WorldCoordinate): boolean => Math.abs(a.lon - b.lon) < LONGITUDE_PERIOD / 2;
 
 /**
- * 最初の点を押して輪を閉じた記録。`at` は、押したときの点の数。`corner` は、続けて点を置いたときに角になる点。null
- * のときは、吸着を切って最初の点のすぐ横に置いた `at` 個目の点で、それより前に押した所を角にしない。
+ * 最初の点を押して輪を閉じた記録。`at` は、そのときの点の数。`corner` は、続けて点を置いたときに
+ * 角になる点。吸着を切って最初の点のすぐ横に点を置いたときは null で、それより前に押した所は
+ * 角にしない。
  */
 export interface FirstPress<P> {
   readonly at: number;
   readonly corner: P | null;
 }
 
-/** 最初の点を押したことを `presses` に足す。押せるのは、世界を一周した並びだけ（{@link firstPointWithin}）。 */
+/**
+ * 最初の点を押したことを `presses` に足す。押せるのは、一周した並びだけ
+ * （{@link firstPointWithin}）。
+ */
 export const pressedFirst = <P>(presses: readonly FirstPress<P>[], at: number, corner: P): readonly FirstPress<P>[] =>
   [...pressesWithin(presses, at - 1), { at, corner }];
 
-/**
- * 吸着を切って最初の点のすぐ横に点を置くことを `presses` に足す。`count` は、置く前の点の数。その点が輪の端なので、前に最初の
- * 点を押した所は角でない。
- */
+/** 吸着を切って最初の点のすぐ横に点を置くことを `presses` に足す。`count` は、置く前の点の数。 */
 export const placedBesideFirst = <P>(presses: readonly FirstPress<P>[], count: number): readonly FirstPress<P>[] =>
   presses.length === 0 ? presses : [...presses, { at: count + 1, corner: null }];
 
@@ -170,19 +173,18 @@ export const pressesWithin = <P>(presses: readonly FirstPress<P>[], count: numbe
   presses.every(({ at }) => at <= count) ? presses : presses.filter(({ at }) => at <= count);
 
 /**
- * 置いた点の並びに、最初の点を押した所の角を足した並び（B665。技術方針 §6.27）。地図の左右の端まで描く形では、右の端の角が、
- * 左の端の最初の点と同じ場所になる。確定・仮の線・知らせは、どれもこの並びを読む。
+ * 置いた点に、最初の点を押した所の角を足した並び（技術方針 §6.27）。地図の左右の端まで描く
+ * 形では、右の端の角が、左の端の最初の点と同じ場所になる。
  *
- * 押したことが角なのか、輪を閉じただけなのかは、置いた点の全部で決める。角なしの並びが世界を一周するなら、閉じただけで、後の
- * 点は海岸線に足した点である。一周しないなら、折り返したか極に触れた形で、押した所は角である。何度も押したら、最後に押した
- * ときだけを見る。押すたびに、それまでの並びは一周しているので、前に押した所は角でない。
+ * 押した所が角か、輪を閉じただけかは、置いた点の全部で決める。角なしで一周するなら閉じただけ、
+ * しないなら角とする。何度も押したら、最後だけを見る。
  */
 export function withFirstCorner<P extends Placed>(vertices: readonly P[], presses: readonly FirstPress<P>[]): readonly P[] {
   const press = presses.at(-1);
   if (press === undefined || press.corner === null || press.at >= vertices.length) return vertices;
   const points = vertices.map((v) => v.coordinate);
   if (circlesAsDrawn(points)) return vertices;
-  // 隣の点がもう最初の点と同じ場所にあれば、その点が角である。
+  // 隣の点が最初の点と同じ場所なら、その点が角。
   if ([press.at - 1, press.at].some((i) => samePointAcrossSeam(points[i]!, points[0]!))) return vertices;
   return continueFrom(vertices.slice(0, press.at), [press.corner, ...vertices.slice(press.at)]);
 }
@@ -194,9 +196,9 @@ function continueFrom<P extends Placed>(head: readonly P[], rest: readonly P[]):
 }
 
 /**
- * 極を通って最初の点へ戻った後に続けて描いたとき、その点が左右の端の別の角かどうかを判定し直す。極を押した
- * 経度によらず、確定時と同じく両隣の経線に極の点をそろえてから、最初の点と同じ周の点だけを除く。置いた点は
- * 残しておくので、さらに点を置いて一周すれば、端の角として使える。
+ * 極を通って最初の点へ戻った後に続けて描いたら、その点が端の別の角かを調べ直す。両隣の経線に極の
+ * 点をそろえてから、最初の点と同じ周のものだけを除く。置いた点は残すので、後で一周すれば
+ * 角になる。
  */
 function withoutPoleClosures<P extends Placed>(vertices: readonly P[]): readonly P[] {
   const first = vertices[0]?.coordinate;
@@ -222,7 +224,8 @@ function withoutPoleClosures<P extends Placed>(vertices: readonly P[]): readonly
 }
 
 /**
- * 輪を閉じるために最初の点と同じ場所に置いた点を除く。世界を一周する並びの末尾は {@link readCirclingDraft} が除く。
+ * 輪を閉じるために最初の点と同じ場所に置いた点を除く。一周する並びの末尾は
+ * {@link readCirclingDraft} が除く。
  */
 export function withoutClosingPoint<P extends Placed>(vertices: readonly P[]): readonly P[] {
   let count = vertices.length;
@@ -231,7 +234,7 @@ export function withoutClosingPoint<P extends Placed>(vertices: readonly P[]): r
   return withoutPoleClosures(count === vertices.length ? vertices : vertices.slice(0, count));
 }
 
-/** `next` は、次の点を置いた後の並び。次の点を除いた並びを返す。次の点が輪を閉じるなら、同じ場所に先に置いた点も除く。 */
+/** `next` から、次に置く点を除いた並び。次の点が輪を閉じるなら、同じ場所に先に置いた点も除く。 */
 export function beforeNextPoint<P extends Placed>(next: readonly P[]): readonly P[] {
   if (next.length > 1 && samePointAcrossSeam(next.at(-1)!.coordinate, next[0]!.coordinate)) {
     return withoutClosingPoint(next.slice(0, -1));

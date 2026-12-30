@@ -1,12 +1,4 @@
-// UI layer (U38 / settings): Japanese UI text for the settings dialog, centralised
-// (FR-115 / NFR 5.7, 技術方針 5.5「i18n 抽象なし方針」).
-//
-// Every user-visible string the settings dialog shows lives here as a plain
-// constant; no component hardcodes a literal inline (教訓 5.19: 表示文言・分岐識別子
-// は定数を経由する). Validation rejection messages are produced from a single map so
-// the dialog UI and the confirm-entry validation (which can be hit without the UI)
-// return the SAME Japanese reason (教訓 5.26). A future localisation unit (FR-7.2)
-// forks this single module — there is no i18n abstraction layer.
+// 設定の画面の文。断る理由は、画面と確定の検査で同じものを使う。
 
 import { FLATTENING_MAX, FLATTENING_MIN } from '../../domain/persistence/settings-constraints';
 import {
@@ -14,49 +6,37 @@ import {
   BACKUP_GENERATIONS_RANGE,
 } from '../../shell/ipc/contract';
 
-/** Dialog chrome: title, tab labels, action buttons. */
 export const SETTINGS_STRINGS = {
   propertyConsentBody: '設定を保存すると、右サイドバーの未確定の変更が失われます。',
   propertyConsentKeep: '設定に戻る',
   propertyConsentDiscard: '未確定の変更を破棄して設定を保存',
-  /**
-   * 設定を保存すると、いま見ている年がタイムラインの範囲の外へ出て、道具の描きかけを捨てることになるとき
-   * （B492。所有者の裁定 2026-12-23: 保存する前に聞く）。
-   */
+  /** 保存すると今の年が範囲の外になり、ツールの描きかけを捨てることになるとき。 */
   drawingConsentBody:
     '作成中の形があります。設定を保存すると表示中の年が時間軸の範囲外になるため、作成中の形は破棄されます。破棄して保存しますか？',
   drawingConsentKeep: '設定に戻る',
   drawingConsentDiscard: '作成中の形を破棄して設定を保存',
 
-  /** Dialog title. */
   title: '設定',
-  /** Tab label for project-specific settings (FR-109). */
   tabProject: 'プロジェクト設定',
-  /** Tab label for app-wide settings (FR-110). */
   tabApp: 'アプリ全体設定',
-  /** 増分 8D: 保存とバックアップの節（G-5）。 */
+  /** 保存とバックアップの節。 */
   tabBackup: '保存とバックアップ',
-  /** Hint shown under the project tab clarifying the save context (教訓 5.36). */
+  /** プロジェクト設定のタブの説明。 */
   projectScopeHint:
     'これらの設定はプロジェクトごとに保存されます（変更すると未保存の変更になります）。',
-  /** Hint shown under the app tab clarifying the save context (教訓 5.36). */
+  /** アプリ全体設定のタブの説明。 */
   appScopeHint: 'これらの設定はアプリ全体に適用され、どのプロジェクトでも共通です。',
   /**
-   * K-6「閲覧のみ」の告知（教訓 5.13 / 5.36）。プロジェクト設定は保存ファイルの中身
-   * なので、表示専用モードの間は 1 件も変更できない。入力を disabled にするだけだと
-   * 「なぜ押せないのか」が画面から読み取れず、利用者は壊れたと受け取る（過去に同じ
-   * 形で「押せないボタン」の問い合わせが出ている）ので、理由と戻り方を必ず添える。
-   * アプリ全体設定は所有者裁定どおり変更できるので、その旨も同じ 1 文に入れる。
+   * 閲覧モードの間は変えられないこと。押せないだけだと壊れたように見えるので、理由と、
+   * 変えられるようにする方法を言う。
    */
   projectReadOnlyHint:
     '「閲覧のみ」の間はプロジェクト設定を変更できません（アプリ全体設定は変更できます）。変更するには編集ロックを解除してください。',
-  /** Save / apply button (確定). */
   save: '保存',
-  /** Cancel button: discards all draft state (教訓 5.2). */
   cancel: 'キャンセル',
 } as const;
 
-/** Project-specific field labels (FR-109). */
+/** プロジェクト設定の欄の名前。 */
 export const PROJECT_FIELD_STRINGS = {
   projectName: 'プロジェクト名',
   projectDescription: '説明',
@@ -64,7 +44,7 @@ export const PROJECT_FIELD_STRINGS = {
   flattening: '扁平率',
   timelineMinYear: '時間軸の最小年',
   timelineMaxYear: '時間軸の最大年',
-  // FR-13 グリッド ON/OFF切替 (受け入れ基準 9).
+  // グリッドを出すか。
   gridVisible: 'グリッドを表示',
   gridSpacingDeg: 'グリッド間隔',
   gridColor: 'グリッド色',
@@ -73,34 +53,26 @@ export const PROJECT_FIELD_STRINGS = {
   areaLabelOccupancyThreshold: '面情報ラベルの表示閾値（画面占有率）',
   newAreaAutoColorDefault: '新規の面の自動配色を既定で有効にする',
   customPalette: 'カスタムパレット',
-  // FR-10 zoom-limit inputs (provided by U39; range 0.1×..10000×, min ≤ max).
+  // 拡大率の上限と下限。
   zoomMin: '最小ズーム倍率',
   zoomMax: '最大ズーム倍率',
 } as const;
 
-/** Base-map controls (FR-04 / FR-109; replacement runs through the host runner). */
+/** 背景地図。 */
 export const BASEMAP_STRINGS = {
-  /** Button that hands the replacement request to the host (起動点のみ). */
   replace: 'ベースマップを差し替える…',
-  /**
-   * Note clarifying the FR-04 contract: only the image is swapped — the current
-   * projection / range (正距円筒メタ) is kept, so features stay aligned. Unreadable
-   * images are rejected and the current map is kept.
-   */
+  /** 差し替わるのは画像だけで、投影と範囲は今のまま。読めない画像は断る。 */
   note: '同一投影・範囲を前提に画像のみを差し替えます（PNG / JPEG）。読み込めない画像は適用されません。',
 } as const;
 
-/** Custom-palette management controls (FR-109 / FR-102). */
+/** パレット。 */
 export const PALETTE_STRINGS = {
   add: '色を追加',
   remove: '削除',
   empty: 'カスタムパレットは空です。',
 } as const;
 
-/**
- * 「保存とバックアップ」の節（増分 8D / 設計書 G-5・FR-108、V12 の合格条件④）。
- * 自動保存の間隔と残す世代の数。アプリ全体に効く（どのプロジェクトでも同じ）。
- */
+/** 保存とバックアップ。 */
 export const BACKUP_SETTINGS_STRINGS = {
   hint: 'これらの設定はアプリ全体に適用されます（どのプロジェクトでも共通）。［適用］を押すとすぐに反映されます。',
   interval: '自動保存の間隔（分）',
@@ -108,21 +80,18 @@ export const BACKUP_SETTINGS_STRINGS = {
   apply: '適用',
   applied: '適用しました。',
   intervalInvalid: `自動保存の間隔は ${String(AUTO_SAVE_INTERVAL_MINUTES_RANGE.min)}〜${String(AUTO_SAVE_INTERVAL_MINUTES_RANGE.max)} 分の整数で入力してください。`,
-  /**
-   * 下限は 2（増分 8D の手直し）。いちばん新しい世代はいまのファイルの写しなので、1 では
-   * 戻す先が無い。理由も一緒に言う。
-   */
+  /** いちばん新しい世代は今のファイルの写しなので、1 では戻す先が無い。 */
   generationsInvalid: `残す世代の数は ${String(BACKUP_GENERATIONS_RANGE.min)} 以上 ${String(BACKUP_GENERATIONS_RANGE.max)} 以下の整数で入力してください。最新の世代は現在のファイルと同じ内容のため、1 世代では前の状態に戻せません。`,
   /** いまの世代の数（V14 の入口）。 */
   generationCount: (sourceName: string, count: number): string =>
     `${sourceName} の世代は現在 ${String(count)} 個あります（「ファイル」→「バックアップから開く」から戻せます）。`,
   generationNone: '戻せる世代はまだありません。保存するたびに 1 世代ずつ残ります。',
-  /** どのファイルの世代を数えればよいか分からない（増分 8D の手直し。「無い」とは言わない）。 */
+  /** どのファイルの世代を数えればよいか分からない。 */
   generationNoBasis:
     '開いているファイルがありません。ファイルを開くか保存すると、世代の数を表示します。',
   generationLoading: '世代数を確認しています…',
   generationUnavailable: '世代の数を取得できませんでした。',
-  /** 世代数を下げると次の保存で消える数（増分 8D の手直し。欄の下に先に出す）。 */
+  /** 世代数を下げると次の保存で消える数。 */
   shrinkPreview: (sourceName: string, deleteCount: number, keep: number): string =>
     `この数に変更すると、次の保存時に ${sourceName} の古い世代が ${String(deleteCount)} 個削除されます（新しい ${String(keep)} 個が残ります）。`,
   /** 世代数を下げた（いま開いているファイルで数が出せないとき）。 */
@@ -133,22 +102,19 @@ export const BACKUP_SETTINGS_STRINGS = {
   /** ［適用］／［保存］で出す確認（いま開いているファイルで消える数が分かるとき）。 */
   shrinkConfirm: (sourceName: string, deleteCount: number): string =>
     `次の保存時に ${sourceName} の古い世代が ${String(deleteCount)} 個削除されます。ほかのファイルも、次の保存時に上限を超える古い世代が削除されます。この数に変更しますか？`,
-  /**
-   * ［適用］／［保存］で出す確認（数が分からないとき。増分 8D の再手直し・司令塔の決定 2-3:
-   * 開いているファイルが無くても、下げたら必ず確かめる）。
-   */
+  /** 消える数が分からないときの確認。ファイルを開いていなくても、減らしたら必ず聞く。 */
   shrinkConfirmGeneric: (keep: number): string =>
     `次に保存したファイルで、新しい上限（${String(keep)} 個）を超える古い世代が削除されます。この数に変更しますか？`,
   shrinkConfirmYes: 'この数に変更する',
   shrinkConfirmNo: 'キャンセル（数を戻す）',
-  /** 設定を書けなかった（増分 8D の手直し。入力は残す）。 */
+  /** 設定を書けなかった。 */
   writeFailed: '設定をファイルに書き込めませんでした。値は変更していません。',
   /** 自動保存がいつ動くか（静かに待機していることを先に言う。状態行の断り書きと同じ趣旨）。 */
   autoSaveNote:
     '自動保存は、保存先が決まっていて一度上書きを確認したファイルにのみ、変更があるときに実行されます。',
 } as const;
 
-/** App-wide field labels (FR-110). */
+/** アプリ全体設定の欄の名前。 */
 export const APP_FIELD_STRINGS = {
   /** 描くときの吸着の許容範囲は別にあり、オプションバーの「吸着 ▾」で決める。 */
   snapDistancePx: '頂点を移動するときの吸着の許容範囲 (px)',
@@ -161,7 +127,7 @@ export const APP_FIELD_STRINGS = {
   showFirstRunGuide: '起動時に使い方の案内を表示する',
 } as const;
 
-/** 設定の値の断り（`validation.ts` の `REJECTION`）。数や一覧は呼ぶ側で整える。 */
+/** 設定の値を断る理由（`validation.ts` の `REJECTION`）。 */
 export const SETTINGS_REJECTION_TEXT = {
   timelineOrder: '時間軸の最小年は最大年より小さくしてください。',
   equatorNonPositive: '赤道長は 0 より大きい値を入力してください。',
@@ -173,11 +139,7 @@ export const SETTINGS_REJECTION_TEXT = {
   vertexMarkerCapRange: '全頂点マーカー表示上限は 0 以上の整数で入力してください。',
   undoStackSizeRange: '「元に戻す」の履歴上限は 1 以上の整数で入力してください。',
   notANumber: '数値を入力してください。',
-  /**
-   * 数の欄が空のまま［保存］された（バグ狩り 2026-11-08-3 の 1-12）。どの欄かを名前で言う ――
-   * 以前は空が 0 に読まれ、欄によって黙って前の値に戻ったり、最小と最大の順のような関係の
-   * ない理由で断られたりした。
-   */
+  /** 数の欄が空のとき。どの欄かを名前で言う。 */
   empty: (label: string): string => `「${label}」が未入力です。数値を入力してください。`,
   timelineYearBound: (max: string): string =>
     `時間軸の年は ±${max} 年以内の整数で入力してください。`,
@@ -189,7 +151,7 @@ export const SETTINGS_REJECTION_TEXT = {
     `描画更新頻度は ${min}〜${max} FPS の範囲で入力してください。`,
 } as const;
 
-/** 設定の画面の部品の中の文（`SettingsDialog.tsx`）。 */
+/** 設定の画面の、ほかの文。 */
 export const SETTINGS_DIALOG_TEXT = {
   customPaletteColorLabel: (index: string): string => `カスタムパレット色 ${index}`,
 } as const;

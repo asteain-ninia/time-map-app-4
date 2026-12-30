@@ -1,5 +1,5 @@
-// E2E 専用の操作インターフェース（合成データの投入・規模の集計・末端地物の報告）を、App.tsx の所定の
-// 位置で登録する hook。E2E ブリッジが無い本番ビルドでは、登録は何もしない。
+// E2E の操作（合成データを載せる・規模を数える・末端地物の中身を読む）を登録する。
+// 本番では何もしない。
 
 import { useCallback, useEffect } from 'react';
 import { createSessionStore } from '../state/store';
@@ -19,9 +19,7 @@ export function useAppE2eHarness(
   store: ReturnType<typeof createSessionStore<DomainRoot>>,
   statusMessages?: Pick<StatusMessageStore, 'clear'>,
 ): void {
-  // 合成データの投入は実機の読み込み・新規作成と同じく、ステータス行を消してから反映する（B223）。
-  // 消さないと、反映時に破棄した未処理の通知（noticeAfter）が前のメッセージの後ろに続く。破棄の
-  // 通知は反映後の effect で出るため、消去は反映の前でよい。
+  // 載せる前に、状態行の文を消す。残すと、捨てたものの知らせが前の文の後ろに続く。
   const reflectSynthetic = useCallback(
     (project: DomainRoot) => {
       statusMessages?.clear();
@@ -29,10 +27,7 @@ export function useAppE2eHarness(
     },
     [store, statusMessages],
   );
-  // E2E 専用の規模観測（T-2）。受け入れ条件が実データの規模で書かれている（775 地物・表示名の重複
-  // 12 件・2,230 頂点の地物・錨 689 件）のに、そのどれも画面からは数えられない。一覧の行には
-  // 名前しか含まれず、頂点数はどこにも表示されないためである。ドメインの値をそのまま集計する口を 1
-  // つだけ設ける。E2E ブリッジが無い本番ビルドでは何も追加されない（登録が no-op になる）。
+  // 規模を数える。
   useEffect(
     () =>
       registerE2eHarnessAction(globalThis, 'getProjectStats', () =>
@@ -41,10 +36,7 @@ export function useAppE2eHarness(
     [store],
   );
 
-  // 増分 4: **5,000 行の合成データ**の入口（T-2）。受け入れ条件が「5,000 行で台帳の DOM ノードが 20
-  // 個以下」なので、その規模を実アプリで作れないと測れない。読み込みと同じ処理
-  // （`reflectLoadedProject`）を通すので、読み込んだあとの画面は「開いたとき」とまったく同じ
-  // 状態になる（一覧の絞り込み・束・選択もリセットされる）。
+  // 地物の多い合成データ。読み込みと同じ手順（`reflectLoadedProject`）で反映する。
   useEffect(
     () =>
       registerE2eHarnessAction(globalThis, 'loadSyntheticProject', (count) => {
@@ -53,8 +45,7 @@ export function useAppE2eHarness(
     [store, reflectSynthetic],
   );
 
-  // 増分 6: **1 地物が 5 万錨**の投入口（T-2）。設計書 §F.2 の受け入れ条件がその規模で
-  // 書かれている。集約地物の下位領域の形も作れる。系列を取得する経路が違うので別に計測する。
+  // 歴史の錨の多い合成データ。
   useEffect(
     () =>
       registerE2eHarnessAction(globalThis, 'loadSyntheticAnchors', (count, options) => {
@@ -63,8 +54,7 @@ export function useAppE2eHarness(
     [store, reflectSynthetic],
   );
 
-  // 増分 8B の手直し: 末端地物の内容を表示とは独立に読み取る仕組み（T-2）。分割の E2E テストが、
-  // 片の数・元の地物の id と素性・年表・片の重なり・点の持ち主をドメインの値で検証する。
+  // 末端地物の中身を読む。
   useEffect(
     () =>
       registerE2eHarnessAction(globalThis, 'getLeafReport', (query) => {
@@ -74,7 +64,7 @@ export function useAppE2eHarness(
     [store],
   );
 
-  // 記録の置き場の検査のための入れ子（増分 7 の手直し A）。
+  // 記録の置き場の検査のための入れ子。
   useEffect(
     () =>
       registerE2eHarnessAction(globalThis, 'loadSyntheticNested', (childCount, years, options) => {
