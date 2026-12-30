@@ -26,6 +26,7 @@ import {
   type Slice,
 } from '../domain/hierarchy/existence';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
+import { asSingleAreas, displayedAs } from '../domain/hierarchy/sole-direct-domain';
 import { alignMultiPolygon, LONGITUDE_PERIOD } from '../domain/geo/seam';
 import { pointInPolygon, POINT_LOCATION } from '../domain/geometry/predicates';
 import type { WorldCoordinate } from '../domain/coordinate';
@@ -97,7 +98,32 @@ function createLookupMemo<T>(
 // 作成する。記録上の全地物（その年に有効な歴史の錨に含まれる地物のすべて）は、存在する地物の一覧の元になる。
 // 所属変更と合体の行き先の候補は、ここから「存在しない集約地物」も拾う（`recordedFeaturesAt`）。
 const recordedMemo = createLookupMemo((root, time) => recordedSliceAt(firstOwnerHistories(root.histories), time, calendar));
-const sliceMemo = createLookupMemo((root, time) => existingSlice(recordedMemo.lookup(root, time)));
+const existingMemo = createLookupMemo((root, time) => existingSlice(recordedMemo.lookup(root, time)));
+const sliceMemo = createLookupMemo((root, time) => asSingleAreas(existingMemo.lookup(root, time)));
+
+/**
+ * その年に存在する地物を、直轄領だけになった国も集約地物と直轄領に分けたまま返す。国と直轄領の記録を別々に書き換える
+ * 合体・所属変更と、形の記録を持つ地物の番号で通す重なりの検出・解決・修復・形の検査に使う。
+ */
+export function existingFeaturesAt(root: DomainProject, time: TimePoint): readonly Feature[] {
+  return existingRootSliceAt(root, time).features;
+}
+
+/** {@link existingFeaturesAt} の元の断面。 */
+export function existingRootSliceAt(root: DomainProject, time: TimePoint): Slice {
+  return existingMemo.lookup(root, time);
+}
+
+/** {@link existingFeaturesAt} から番号で引く。重なりの検出・解決と形の検査は、どの年も形の記録を持つ地物の番号で通す。 */
+export function existingFeatureByIdAt(root: DomainProject, time: TimePoint, featureId: FeatureId): Feature | undefined {
+  return existingFeaturesAt(root, time).find((f) => f.id === featureId);
+}
+
+/** {@link existingFeatureByIdAt} の地物の、地図での姿（名前・色を画面に出すとき）。 */
+export function displayedFeatureAt(root: DomainProject, time: TimePoint, featureId: FeatureId): Feature | undefined {
+  const feature = existingFeatureByIdAt(root, time, featureId);
+  return feature && displayedAs(existingFeaturesAt(root, time), feature);
+}
 const verticesMemo = createLookupMemo((root, time) => sliceVertexStore(sliceMemo.lookup(root, time)));
 const vertexReader = createSliceVertexReader();
 
@@ -351,6 +377,7 @@ export function recordedFeaturesAt(root: DomainProject, time: TimePoint): readon
 /** テスト用: (root, time) の覚えを捨てる。 */
 export function clearLiveLookupCache(): void {
   recordedMemo.clear();
+  existingMemo.clear();
   sliceMemo.clear();
   verticesMemo.clear();
   vertexReader.clear();

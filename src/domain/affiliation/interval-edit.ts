@@ -46,6 +46,7 @@ import {
   type Feature,
   withParentId,
 } from '../feature';
+import { displayedIntervals, soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import { featureRecordAtIn } from '../editing/containing-history';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
 import { samePointKey } from '../geo/seam';
@@ -1127,7 +1128,8 @@ function cascadedEnds(
   return [...ids].flatMap((id) => {
     const wasAggregate = childPresenceIntervals(beforeIndex, id);
     if (wasAggregate.length === 0) return [];
-    const visible = existenceIntervals(afterIndex, id);
+    // 直轄領として記録が戻っても、国と一枚の間は地図には戻らない。
+    const visible = displayedIntervals(afterIndex, id);
     const result: CascadedEnd[] = [];
     let next = 0;
     let lastReported = -1;
@@ -1151,7 +1153,10 @@ function cascadedEnds(
         whole: visible.length === 0 && featurePresence(after, id, calendar).length === 0,
         existsNowhere: visible.length === 0,
         returnsAt,
-        returnsAsLeaf: returnsAt !== null && featureRecordAtIn(after, id, returnsAt, calendar)?.kind === FEATURE_KIND.Leaf,
+        returnsAsLeaf: returnsAt !== null && (
+          featureRecordAtIn(after, id, returnsAt, calendar)?.kind === FEATURE_KIND.Leaf ||
+          soleDirectDomainAt(after, id, returnsAt, calendar) !== undefined
+        ),
         startsLater: returnsAt !== null && next === 0,
       });
     }

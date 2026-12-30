@@ -13,10 +13,11 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { ADD_STRINGS } from './add/strings';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
+import { aggOf, hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
 import { OUTLINE_STRINGS } from './property/outline-strings';
+import { OUTLINE_BUTTON, OUTLINE_EDIT } from './property/outline-text';
 import type { SessionStore } from './state/store';
 
 const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
@@ -216,6 +217,19 @@ describe('［一周の輪郭に変換］', () => {
   });
 });
 
+it('直轄領だけが残った国の輪郭も、一周の輪郭に変換できる', async () => {
+  const domain = leafOf('D', FRAME.map(([id]) => id), { parent: 'A', directDomain: true });
+  const app = await open(project([
+    hist('A', [{ year: 1000, features: [aggOf('A')], vertices: [] }]),
+    hist('D', [{ year: 1000, features: [domain], vertices: verts(FRAME) }]),
+  ]));
+  expect(app.text('outline-value')).toBe(OUTLINE_STRINGS.mapFrame);
+  await app.click('outline-convert');
+  expect(ringsAt(domainOf(app), 1000)).toEqual([expect.objectContaining({ circlingSide: POLE_SIDE.South })]);
+  expect(app.text('outline-value')).toBe(ADD_STRINGS.circlingState(POLE_SIDE.South));
+  expectClean(domainOf(app));
+});
+
 describe('［反対側にする］', () => {
   it('土地の側を入れ替え、元に戻せる', async () => {
     const app = await open(cap());
@@ -250,6 +264,48 @@ describe('［反対側にする］', () => {
     expect(entriesOf(domainOf(app), 'A')[1]).toBe(newer);
     expect(app.text('statusbar-result')).toContain(OUTLINE_STRINGS.flipped('1000年', '南極側'));
     expect(app.text('statusbar-result')).not.toContain('変わっていません');
+    expectClean(domainOf(app));
+  });
+
+  it('直轄領だけが残った国でも入れ替え、直轄領のより新しい歴史の錨は変わっていないと言う', async () => {
+    const corners = ['a0', 'a1', 'a2'];
+    const ring = createTerritoryRing(asRingId('T'), corners.map(asVertexId), undefined, POLE_SIDE.North);
+    const domain = [withLeafShape(leafOf('D', corners, { parent: 'A', directDomain: true }), createShape([ring]))];
+    const points = verts([['a0', -120, 30], ['a1', 0, 30], ['a2', 120, 30]]);
+    const app = await open(project([
+      hist('A', [{ year: 1000, features: [aggOf('A')], vertices: [] }]),
+      hist('D', [{ year: 1000, end: 1500, features: domain, vertices: points }, { year: 1500, features: domain, vertices: points }]),
+    ]));
+    expect(app.text('outline-value')).toBe(ADD_STRINGS.circlingState(POLE_SIDE.North));
+    const newer = entriesOf(domainOf(app), 'D')[1];
+    await app.click('outline-flip');
+    expect(ringsAt(domainOf(app), 1000)[0]!.circlingSide).toBe(POLE_SIDE.South);
+    expect(entriesOf(domainOf(app), 'D')[1]).toBe(newer);
+    expect(app.text('statusbar-result')).toContain('変わっていません');
+    expectClean(domainOf(app));
+  });
+
+  it.each([
+    ['国だけが新しい歴史の錨を持つ年', aggOf('A'), undefined],
+    ['国が 1 枚の面へ戻る年', undefined, 1500],
+    ['国の記録だけが終わる年', null, undefined],
+  ] as const)('直轄領だけが残った国の入れ替えは、%sから変わっていないと言う', async (_name, later, domainEnd) => {
+    const corners = ['a0', 'a1', 'a2'];
+    const ring = createTerritoryRing(asRingId('T'), corners.map(asVertexId), undefined, POLE_SIDE.North);
+    const area = (f: ReturnType<typeof leafOf>) => withLeafShape(f, createShape([ring]));
+    const points = verts([['a0', -120, 30], ['a1', 0, 30], ['a2', 120, 30]]);
+    const app = await open(project([
+      hist('A', [
+        { year: 1000, end: 1500, features: [aggOf('A')], vertices: [] },
+        ...(later === null ? [] : [{ year: 1500, features: [later ?? area(leafOf('A', corners))], vertices: later === undefined ? points : [] }]),
+      ]),
+      hist('D', [{ year: 1000, ...(domainEnd === undefined ? {} : { end: domainEnd }), features: [area(leafOf('D', corners, { parent: 'A', directDomain: true }))], vertices: points }]),
+    ]));
+    await app.click('outline-flip');
+    expect(ringsAt(domainOf(app), 1000)[0]!.circlingSide).toBe(POLE_SIDE.South);
+    const shown = featureByIdAt(domainOf(app), timePointYear(1500), fid(later === null ? 'D' : 'A'));
+    expect(shown?.kind === FEATURE_KIND.Leaf && shown.shape.rings[0]!.circlingSide).toBe(POLE_SIDE.North);
+    expect(app.text('statusbar-result')).toContain(OUTLINE_STRINGS.notInNewer('1500年', 1, OUTLINE_BUTTON[OUTLINE_EDIT.Flip]));
     expectClean(domainOf(app));
   });
 

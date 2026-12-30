@@ -3,7 +3,7 @@
 // 右の欄（`PropertyPanel`）と同じ区間（`liveExistenceIndex` の存在する区間。地図・一覧と同じ読み取り）から、
 // 同じ `existenceLabelOf` の 1 本で文にする。
 
-import { existenceIntervals } from '../../domain/hierarchy/existence';
+import { displayedIntervals } from '../../domain/hierarchy/sole-direct-domain';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { Calendar } from '../../domain/time/calendar';
@@ -17,5 +17,5 @@ export function detailLifetimeLabel(
   featureId: FeatureId,
   calendar: Calendar,
 ): string | undefined {
-  return existenceLabelOf(existenceIntervals(liveExistenceIndex(root, calendar), featureId));
+  return existenceLabelOf(displayedIntervals(liveExistenceIndex(root, calendar), featureId));
 }

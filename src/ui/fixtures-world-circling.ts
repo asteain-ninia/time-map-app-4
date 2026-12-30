@@ -37,6 +37,29 @@ export function face(id: string, outer: RingSpec, holes: readonly RingSpec[] = [
     vertices: verts([outer, ...holes, ...more].flatMap(({ at }) => at).map((p) => [idOf(p), p[0], p[1]] as const)),
   };
 }
+/** 両端を -180 度で記録した普通の輪。東西に別の頂点を持つ。 */
+export function seamToSeam(south: number): Face {
+  const lons = [-180, -90, 0, 90, -180];
+  const points = [...lons, ...[...lons].reverse()].map((lon, i) => [String(i), lon, i < 5 ? -70 : south] as const);
+  return { feature: leafOf('A', points.map(([id]) => id)), vertices: verts(points) };
+}
+
+/** {@link seamToSeam} の帯で、東西の端の辺の途中（南緯 78 度）にも、それぞれ別の頂点を持つ面。 */
+export function seamToSeamWithMiddles(): Face {
+  const band = seamToSeam(-85);
+  const at = band.vertices.map(({ id, coordinate }) => [id as string, coordinate.lon, coordinate.lat] as const);
+  const points = [...at.slice(0, 5), ['east', -180, -78] as const, ...at.slice(5), ['west', -180, -78] as const];
+  return { feature: leafOf('A', points.map(([id]) => id)), vertices: verts(points) };
+}
+
+/** 南緯 70 度の海岸を、東側だけ、または東西の端を含めて全部共有する隣。 */
+export function coastNeighbour(both: boolean): Face {
+  const coast = seamToSeam(-90).vertices.slice(both ? 0 : 3, 5);
+  const north = [...coast].reverse().map(({ id, coordinate }) => [`n${id}`, coordinate.lon, -55] as const);
+  const vertices = [...coast, ...verts(north)];
+  return { feature: leafOf('C', vertices.map(({ id }) => id)), vertices };
+}
+
 export const N = 'north', S = 'south';
 export const circle = (lat: number, side: PoleSide): RingSpec => ({ at: [[0, lat], [120, lat], [-120, lat]], side });
 export const box = (west: number, south: number, east: number, north: number): RingSpec =>

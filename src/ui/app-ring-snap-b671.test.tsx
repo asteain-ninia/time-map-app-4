@@ -447,6 +447,38 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     expect(app.text('ring-edit-vertex-count')).toBe('4');
   });
 
+  it('直轄領だけが残った国でも、足した飛び地の辺がより新しい年に経度の差 180 度以上になる形は確定しない', async () => {
+    const c = leafTile('c', 60, 30, 10, 10);
+    const cLater: Tile = {
+      feature: c.feature,
+      vertices: c.vertices.map((v) => (String(v.id) === 'v-c-0' ? createVertex(v.id, createCoordinate(-129, 30)) : v)),
+    };
+    const corners = ['d0', 'd1', 'd2', 'd3'];
+    const d: Tile = {
+      feature: leafOf('d', corners, { parent: 'p', directDomain: true }),
+      vertices: verts([['d0', 10, 0], ['d1', 20, 0], ['d2', 20, 10], ['d3', 10, 10]]),
+    };
+    const app = await open(
+      project(
+        ['p', [{ year: 1000, tile: { feature: aggOf('p'), vertices: [] } }]],
+        ['d', [{ year: 1000, tile: d }]],
+        ['c', [{ year: 1000, tile: c }, { year: 1500, tile: cLater }]],
+      ),
+      1300,
+    );
+    const start = domainOf(app);
+    expect(featureByIdAt(start, timePointYear(1300), fid('p'))?.kind).toBe(FEATURE_KIND.Leaf);
+    await drawRing(app, [15, 5], [[51, 21], [59, 31], [51, 25]]);
+    await app.click('ring-edit-confirm');
+    expect(domainOf(app)).toBe(start);
+    expect(app.text('ring-edit-message')).toBe(
+      RING_HIERARCHY_GATE_STRINGS.refusedCreate(
+        RING_BREAK_PHRASE_TEXT.longEdge,
+        RING_HIERARCHY_GATE_STRINGS.where(featureByIdAt(start, timePointYear(1500), fid('p'))!.attributes.name, '1500年'),
+      ),
+    );
+  });
+
   describe('1 点目は、対象の面情報自身の頂点へ吸着しない', () => {
     it('自分の外周の頂点の近くから配置し始めた穴は、クリックした位置から始まり、確定できる', async () => {
       const app = await open(project(['a', [{ year: 1000, tile: leafTile('a', 0, 0, 60, 60) }]]), 1150);

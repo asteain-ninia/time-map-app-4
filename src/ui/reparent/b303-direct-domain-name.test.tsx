@@ -231,7 +231,7 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
   });
 
   it('右の欄で直した名前は、後ろの記録へ引き継いだ記録でも守る', () => {
-    // P は 0 年から集約地物（直轄領 D だけ）。D は 0 年と 2000 年（形の違う記録）に既定の名前の記録を持つ。
+    // 州があって直轄領を選べる国。D は 0 年と 2000 年（形の違う記録）に既定の名前の記録を持つ。
     const D = asFeatureId('D');
     const d = (ring: readonly string[]) => leaf('D', 'P 直轄領', ring, { parentId: P, directDomain: true });
     const root = project([
@@ -249,6 +249,7 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
           ],
         },
       },
+      history('C1', [{ year: 0, feature: leaf('C1', '州', ['c0', 'c1', 'c2', 'c3'], { parentId: P }) }]),
       history('D', [
         { year: 0, feature: d(['p0', 'p1', 'p2', 'p3']) },
         { year: 2000, feature: d(['p0', 'p1', 'c0', 'p2', 'p3']) },

@@ -7,6 +7,8 @@
 // 項目の一覧は、地物の型の欄の全部を {@link FIELD_ROLE} で分類して決める。欄を足すと型検査がここで止まるので、錨編集の表から
 // 漏れない。純粋。
 
+import { createAnchor, createAnchorSnapshot } from '../anchor';
+import { singleArea, soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import type { AnchorEntry, AnchorSeries } from '../anchor-series';
 import { colorInfoEqual, type BasicAttributes } from '../attributes';
 import { FEATURE_KIND, isDirectDomainLeaf, withVanishedParentDetached, type Feature } from '../feature';
@@ -177,6 +179,16 @@ function recordOf(
 ): AnchorEditRecord | undefined {
   const feature = entry?.anchor.snapshot.features.find((f) => f.id === featureId);
   if (entry === undefined || feature === undefined) return undefined;
+  if (feature.kind === FEATURE_KIND.Aggregate) {
+    const { histories, calendar } = reading;
+    const sole = soleDirectDomainAt(histories, featureId, entry.start, calendar);
+    if (sole !== undefined) {
+      // 見比べる年と名前は国の錨、形と頂点はその年の直轄領から取る。
+      const leaf = singleArea(feature, sole.domain);
+      const snapshot = createAnchorSnapshot([leaf], sole.vertices);
+      return { entry: { ...entry, anchor: createAnchor(entry.anchor.id, snapshot) }, feature: leaf };
+    }
+  }
   // B530: 上位領域が終わった後の年には、直轄領の印と所属を外した状態を表示する。錨編集でも、各錨の
   // 始まりの年で同じ状態を参照する。記録そのものはまだ書き換えない。
   const released = isDirectDomainLeaf(feature) && feature.parentId !== undefined &&

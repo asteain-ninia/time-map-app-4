@@ -200,7 +200,7 @@ function unitePlanar(
   // (179° → −179°) が 358° と出て誤爆するので、必ず畳む前のこの位置で見る。述語は
   // `domain/geo/long-edge.ts` の 1 本だけを呼ぶ (教訓 5.29 単一真実源)。
   // 経度をちょうど一周する形（−120〜240° など）も同じ理由で断る。どの辺も短いが、畳むと両端が同じ
-  // 座標になり、外周が同じ頂点を 2 回引く（`vertex-weld.ts` の `ringRevisitsCoordinate`。分割・穴あけと同じ 1 本）。
+  // 座標になる（`vertex-weld.ts` の `ringRevisitsCoordinate`）。
   // 断った和が世界を一周する形かは、呼び手（{@link uniteLeafShapes}）が見る。
   // 戻す前は 360 度の長い辺として断られていた形である。
   if (countLongEdgesInMultiPolygon(unioned.area) > 0 || ringRevisitsCoordinate(unioned.area)) {

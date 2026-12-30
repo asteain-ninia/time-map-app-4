@@ -41,6 +41,7 @@ import { releaseMovedDirectDomains } from '../promotion/direct-domain-follow';
 import { anchorFor, withHistories, rewriteFeatureSnapshotAtTime } from './anchor-write';
 import { existenceIndexOf } from '../hierarchy/existence';
 import { materializeDestinationDirectDomain } from './parent-settle';
+import { shareJoinedEnds } from './share-joined-ends';
 
 // --- affiliation slice (U28 所属変更 → reparent + auto-prune over histories) --
 
@@ -378,9 +379,11 @@ export function applyAffiliationProposal(
     root.histories, settled, calendar,
     snapshot.onlyUntil === undefined ? undefined : { start: anchorTime, end: snapshot.onlyUntil.until },
   );
-  if (snapshot.onlyUntil === undefined) return withHistories(root, absorbed);
+  const finish = (records: readonly FeatureHistory[]) =>
+    shareJoinedEnds(root, withHistories(root, records), new Set([...promotedLeafIds, ...laterLeafParents]), anchorTime, calendar);
+  if (snapshot.onlyUntil === undefined) return finish(absorbed);
   // 錨編集でコピーした歴史の錨は、直前の歴史の錨と内容が同じになっても消さない（B580 の決定）。移した地物の記録だけ、
   // 削除する前のまま残す。
   const own = new Map(settled.filter((h) => movedIds.has(h.featureId)).map((h) => [h.featureId, h] as const));
-  return withHistories(root, absorbed.map((h) => own.get(h.featureId) ?? h));
+  return finish(absorbed.map((h) => own.get(h.featureId) ?? h));
 }

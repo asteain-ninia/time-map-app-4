@@ -46,10 +46,12 @@ import { sameOutline } from '../domain/editing/rewrite-breaks';
 import { vertexIdLists } from '../domain/editing/shape-neutral-vertex';
 import { FEATURE_KIND, type Feature, type LeafFeature, type LineFeature } from '../domain/feature';
 import { hasLongEdge, introducedLongEdgeStartIndexes, keepsLongitudeFrame, type IntroducedLongEdgeHints, type VertexRun } from '../domain/geo/long-edge';
-import { samePointAcrossSeam, unwrapRing, unwrapRingClosed } from '../domain/geo/seam';
+import { LONGITUDE_PERIOD, samePointAcrossSeam, unwrapRing, unwrapRingClosed } from '../domain/geo/seam';
+import { quantizeScalar } from '../domain/geometry/quantize';
 import { grownFlaw, NO_FLAWS, RING_FLAW_DETAIL, ringCoordinates, ringFlaws, type RingFlaws } from '../domain/geometry/ring-flaws';
 import { stringTupleKey, type FeatureId, type RingId, type VertexId } from '../domain/ids';
-import { sliceVertexStore } from '../domain/hierarchy/existence';
+import { existingSliceAt, sliceVertexStore } from '../domain/hierarchy/existence';
+import { displayedAs } from '../domain/hierarchy/sole-direct-domain';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { isZeroLengthVertexEdge } from '../domain/shared-vertex';
 import { RING_KIND, type Ring, type Shape } from '../domain/ring';
@@ -61,7 +63,7 @@ import { getVertex, type VertexStore } from '../domain/vertex';
 import { circlingRingFlaws } from '../domain/world-ring/recorded-shape';
 
 import { createdAtOf, participantDisplayName } from './conflict/participant-name';
-import { featureByIdAt, featuresAt, sliceAt, verticesAt } from './live-lookup';
+import { existingFeatureByIdAt, existingFeaturesAt, existingRootSliceAt, verticesAt } from './live-lookup';
 import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
 import { SIDEBAR_CONTENT_STRINGS } from './shell/strings';
 import { formatTimePoint } from './timeline/time-display';
@@ -187,13 +189,14 @@ export function gateViolation(
   named: Feature, at: TimePoint, violations: readonly RingViolation[], breaks: RingBreak,
   histories: readonly FeatureHistory[], calendar: Calendar,
 ): RingHierarchyGateViolation {
+  const shown = displayedAs(existingSliceAt(histories, at, calendar).features, named);
   return {
     kind: RING_HIERARCHY_GATE_KIND,
     featureId: named.id,
     at,
     violations,
     breaks,
-    featureName: participantDisplayName(named, createdAtOf(histories, named.id, calendar)),
+    featureName: participantDisplayName(shown, createdAtOf(histories, shown.id, calendar)),
     atLabel: formatTimePoint(at),
   };
 }
@@ -222,16 +225,16 @@ export function ringHierarchyViolationsIntroduced(
     const at = entry.start;
     // 頂点は系列をまたいで共有されうるので、その年に効いている頂点全体で引く
     // （地図に描くのと同じ引き方。教訓 5.29）。表は、調べる面が引く分だけを組む。
-    const effective = new Map(featuresAt(after, at).map((f) => [f.id, f]));
+    const effective = new Map(existingFeaturesAt(after, at).map((f) => [f.id, f]));
     const checked = candidates.map((candidate) => {
       const live = effective.get(candidate.id);
       return { candidate, leaf: live !== undefined && isLeaf(live) ? live : candidate };
     });
-    const store = sliceVertexStore(sliceAt(after, at), checked.map(({ leaf }) => leaf));
+    const store = sliceVertexStore(existingRootSliceAt(after, at), checked.map(({ leaf }) => leaf));
     for (const { candidate, leaf } of checked) {
       const result = validateCandidate(leaf.shape, store);
       if (result.valid) continue;
-      const priorLeaf = featureByIdAt(before, at, candidate.id);
+      const priorLeaf = existingFeatureByIdAt(before, at, candidate.id);
       const priorStore = priorLeaf !== undefined && isLeaf(priorLeaf) ? verticesAt(before, at) : undefined;
       const prior = violationKeysBefore(priorLeaf, priorStore);
       // 分割の隣だけ。元の穴・外周の形を保つ辺の細分なら、同じ違反の分類が変わっただけ。
@@ -343,10 +346,6 @@ function collectRevisitedVertexIds(leaf: LeafFeature, into: Set<VertexId>): void
 /**
  * この確定で、1 本の輪が同じ頂点を 2 回参照する形（FR-32）が新しくできたか（B665）。
  *
- * 東の端と西の端が同じ位置で重なる面を上位領域にして下位領域を追加すると、直轄領の組み立て
- * （`domain/promotion/direct-domain.ts` の `buildDirectDomainShape`）が、同じ座標にある両端の頂点を同じ頂点にまとめる。
- * 分割・穴あけ・結合は、形を組む所で断る（`domain/vertex-weld.ts` の `ringRevisitsCoordinate`）。
- *
  * 編集の前のその年に、どれかの面の輪が 2 回参照していた頂点は数えない（もとからの記録を理由に、関係のない確定を
  * 断らない。記録が別の歴史の錨へ移っても、頂点の番号は変わらない）。ふつうの輪は 2 回参照する頂点を持たないので、
  * ふつうの確定では編集の前の地物を引かない。
@@ -356,7 +355,7 @@ function vertexRevisitIntroduced(leaf: LeafFeature, before: DomainProject, at: T
   collectRevisitedVertexIds(leaf, revisited);
   if (revisited.size === 0) return false;
   const already = new Set<VertexId>();
-  for (const feature of featuresAt(before, at)) if (isLeaf(feature)) collectRevisitedVertexIds(feature, already);
+  for (const feature of existingFeaturesAt(before, at)) if (isLeaf(feature)) collectRevisitedVertexIds(feature, already);
   for (const id of revisited) if (!already.has(id)) return true;
   return false;
 }
@@ -681,11 +680,19 @@ export function bornRingLongEdgeViolations(
 export type JoinedRingAt = (id: FeatureId, at: TimePoint, ring: string) =>
   { readonly run: VertexRun<VertexId>; readonly carried: boolean } | undefined;
 
+/** 輪が経度の全部にわたり、東西の端が同じ経線に届くか。 */
+function spansWorld(coordinates: readonly WorldCoordinate[]): boolean {
+  const lons = unwrapRingClosed(coordinates).map(({ lon }) => lon);
+  return quantizeScalar(Math.max(...lons) - Math.min(...lons)) >= LONGITUDE_PERIOD;
+}
+
 /** {@link longEdgeViolationsIntroduced} が、番号の変わった頂点と半周以上の移動を読むための手がかり。 */
 export type LongEdgeHints = IntroducedLongEdgeHints<VertexId> & {
   readonly joinedRingAt?: JoinedRingAt | undefined;
   /** 土地の側を入れ替えた面情報。極の線を反対の向きに進むので、前の並びとは比べない。 */
   readonly flipped?: FeatureId;
+  /** 分割・穴あけをした元の地物。東西の端が重なる輪は、切ると端どうしがつながり、前の経度の並びでは測れない。 */
+  readonly carved?: FeatureId;
 };
 
 /**
@@ -741,6 +748,7 @@ export function longEdgeViolationsIntroduced(
         // 土地の計算か利用者の変換で、世界を一周する輪が普通の輪に（またはその逆に）替わった。辺ごとの対応が無いので、結果だけを測る。
         // 北極から南極まで届く面の土地の側を入れ替えた輪も同じ。
         if (oldRun.circling !== circling || hints.flipped === feature.id) return !circling && hasLongEdge(unwrapRingClosed(coordinates), true);
+        if (hints.carved === feature.id && !circling && spansWorld(oldCoordinates)) return hasLongEdge(unwrapRingClosed(coordinates), true);
         const joined = hints.joinedRingAt?.(feature.id, at, key);
         // その年に削っていない輪も、削った年の輪の頂点に付いて動いたものなら、元の輪の枠には載らない。
         if (joined !== undefined && !(joined.carried && keepsLongitudeFrame({ ids: oldIds, coordinates: oldCoordinates }, { ids, coordinates }, hints))) {

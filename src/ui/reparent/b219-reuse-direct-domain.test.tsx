@@ -149,7 +149,8 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     expect(directDomainIds(after)).toEqual([D]);
     expect(featuresAt(after, at).find((f) => f.id === P)?.kind).toBe('aggregate');
     expect(nameAt(after, D, 3000)).toBe('新王領');
-    expect(nameAt(after, D, 2000)).toBe('王領');
+    expect(nameAt(after, D, 2000)).toBeUndefined();
+    expect(recordedFeaturesAt(after, y(2000)).find(f => f.id === D)?.attributes.name).toBe('王領');
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
 
     const undone = result.command.undo(after).state;
@@ -163,7 +164,8 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     const reopened = manifestToProject(parsed.manifest);
     expect(directDomainIds(reopened)).toEqual([D]);
     expect(nameAt(reopened, D, 3000)).toBe('新王領');
-    expect(nameAt(reopened, D, 2000)).toBe('王領');
+    expect(nameAt(reopened, D, 2000)).toBeUndefined();
+    expect(recordedFeaturesAt(reopened, y(2000)).find(f => f.id === D)?.attributes.name).toBe('王領');
     expect(checkConsistency(reopened, calendar).inconsistencies).toEqual([]);
   });
 
@@ -195,7 +197,8 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     const after = committed.state;
     expect(directDomainIds(after)).toEqual([D]);
     expect(nameAt(after, D, 3000)).toBe('新王領');
-    expect(nameAt(after, D, 2000)).toBe('王領');
+    expect(nameAt(after, D, 2000)).toBeUndefined();
+    expect(recordedFeaturesAt(after, y(2000)).find(f => f.id === D)?.attributes.name).toBe('王領');
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   });
 
@@ -305,7 +308,8 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     expect(directDomainIds(after)).toEqual([D]);
     expect(nameAt(after, D, 3200)).toBeUndefined();
     expect(nameAt(after, D, 3600)).toBe(expected);
-    expect(nameAt(after, D, 2000)).toBe('王領');
+    expect(nameAt(after, D, 2000)).toBeUndefined();
+    expect(recordedFeaturesAt(after, y(2000)).find(f => f.id === D)?.attributes.name).toBe('王領');
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
     const serialized = serialize(after);
     const parsed = parseManifest(JSON.parse(JSON.stringify(serialized)) as unknown);

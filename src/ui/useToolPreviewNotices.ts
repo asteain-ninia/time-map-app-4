@@ -10,7 +10,7 @@ import type { TimePoint } from '../domain/time/time-point';
 import type { FeatureId } from '../domain/ids';
 import type { Feature } from '../domain/feature';
 import { directDomainToReuse } from '../domain/promotion/materialize-over-time';
-import { featuresAt, liveExistenceIndex, recordedFeaturesAt } from './live-lookup';
+import { existingFeaturesAt, liveExistenceIndex, recordedFeaturesAt } from './live-lookup';
 import {
   featuresWithDestination,
   reusedDirectDomainName,
@@ -171,7 +171,7 @@ export function useToolPreviewNotices(
       const s = store.getState();
       return mergeDirectDomainPreview(
         s.domain.histories,
-        featuresAt(s.domain, s.currentTime),
+        existingFeaturesAt(s.domain, s.currentTime),
         targetIds,
         gainingParentId,
         s.currentTime,
@@ -191,7 +191,7 @@ export function useToolPreviewNotices(
       return mergeEmptiedNotice(
         s.domain.histories,
         featuresWithDestination(
-          featuresAt(s.domain, s.currentTime),
+          existingFeaturesAt(s.domain, s.currentTime),
           recordedFeaturesAt(s.domain, s.currentTime),
           gainingParentId,
         ),
@@ -214,7 +214,7 @@ export function useToolPreviewNotices(
       const s = store.getState();
       return mergeLaterNotice(
         s.domain.histories,
-        featuresAt(s.domain, s.currentTime),
+        existingFeaturesAt(s.domain, s.currentTime),
         targetIds,
         s.currentTime,
         calendar,
@@ -228,7 +228,7 @@ export function useToolPreviewNotices(
   const mergeAbsenceCrossingNoticeOf = useCallback(
     (targetIds: readonly FeatureId[]): readonly string[] => {
       const s = store.getState();
-      return mergeAbsenceCrossingLines(s.domain.histories, featuresAt(s.domain, s.currentTime), targetIds, s.currentTime, calendar);
+      return mergeAbsenceCrossingLines(s.domain.histories, existingFeaturesAt(s.domain, s.currentTime), targetIds, s.currentTime, calendar);
     },
     [store, calendar],
   );
