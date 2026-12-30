@@ -9,6 +9,7 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { setEndWithChildren } from '../domain/anchor-series';
 import { planEnding } from '../domain/affiliation/interval-edit';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { Feature } from '../domain/feature';
@@ -419,6 +420,21 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
     if (!built.ok) throw new Error(`build:${built.reason.code}`);
     const after = built.finalState;
     expect(featureByIdAt(after, timePointYear(1600), fid('a'))?.parentId).toBe(fid('q'));
+  });
+
+  it('割る処理: 下位領域ごと終わる印のある終わりを外しても、割った歴史の錨の始まりに印は付かない', () => {
+    const plain = laterParentWorld();
+    const root: DomainProject = { ...plain, histories: plain.histories.map((h) => (h.featureId !== fid('a') ? h : {
+      ...h, series: setEndWithChildren(h.series, timePointYear(1500), true, CAL),
+    })) };
+    const preview = previewAnchorIntervalForRoot(root, {
+      featureId: fid('a'), anchorId: root.histories.find((h) => h.featureId === fid('a'))!.series.entries[0]!.anchor.id,
+      op: ANCHOR_INTERVAL_OP.SetEnd, newEnd: null, approvedUnend: true, restoreParentChoice: RESTORE_PARENT_CHOICE.Later,
+    });
+    if (!preview.ok) throw new Error(`preview:${preview.reason.code}`);
+    // 始まりは、歴史の錨の行を押すと表示中の年になり、次の編集がほかの地物の歴史の錨に書く。
+    expect(preview.finalState.histories.find((h) => h.featureId === fid('a'))!.series.entries.map((e) => e.start))
+      .toEqual([timePointYear(1000), timePointYear(1500)]);
   });
 
   it('止める2材料: 不在の行は選んだ所属で数える（元の上位領域が途中で終わる形・逆形）', () => {

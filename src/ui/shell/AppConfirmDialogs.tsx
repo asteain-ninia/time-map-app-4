@@ -230,14 +230,15 @@ export function AppConfirmDialogs({
           testIdPrefix="end-here-impact"
           title={pendingEndHere.view.title}
           groups={pendingEndHere.view.groups}
+          {...(pendingEndHere.view.choices === undefined ? {} : { choices: pendingEndHere.view.choices })}
           confirmLabel={pendingEndHere.view.confirmLabel}
           cancelLabel={pendingEndHere.view.cancelLabel}
           note={pendingEndHere.view.note}
-          onConfirm={() => {
+          onConfirm={(choice) => {
             const target = pendingEndHere;
             setPendingEndHere(null);
             // B385: 影響を決めてから、道具・右の欄の捨てる確認へ進む。
-            target.approve();
+            target.approve(choice);
           }}
           onCancel={() => setPendingEndHere(null)}
           onModalChange={toolModalChange('end-here-impact')}

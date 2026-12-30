@@ -24,6 +24,8 @@
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
 import {
   createAnchorEntry,
+  endMarked,
+  endsWithChildren,
   type AnchorEntry,
   type AnchorSeries,
 } from '../anchor-series';
@@ -64,7 +66,7 @@ import {
   type Ring,
   type Shape,
 } from '../ring';
-import type { TimePoint } from '../time/time-point';
+import type { TimePoint, TimeValue } from '../time/time-point';
 import type { SnapMark } from '../snap-mark';
 import type { FeatureOrigin } from '../feature-origin';
 import { pointAppearanceEqual, pointAppearanceFields } from '../point-appearance';
@@ -290,7 +292,7 @@ function serializeFeature(feature: Feature): PersistedFeature {
   }
 }
 
-function serializeTimePoint(tp: TimePoint): PersistedTimePoint {
+function serializeTimePoint(tp: TimeValue): PersistedTimePoint {
   switch (tp.granularity) {
     case 'year':
       return { granularity: 'year', year: tp.year };
@@ -324,6 +326,7 @@ function serializeEntry(entry: AnchorEntry): PersistedAnchorEntry {
     anchor: serializeAnchor(entry.anchor),
     start: serializeTimePoint(entry.start),
     end: entry.end === null ? null : serializeTimePoint(entry.end),
+    ...(endsWithChildren(entry.end) ? { endsWithChildren: true as const } : {}),
   };
 }
 
@@ -533,7 +536,7 @@ function deserializeEntry(entry: PersistedAnchorEntry): AnchorEntry {
   return createAnchorEntry(
     deserializeAnchor(entry.anchor),
     toTimePoint(entry.start),
-    entry.end === null ? null : toTimePoint(entry.end),
+    entry.end === null ? null : endMarked(toTimePoint(entry.end), entry.endsWithChildren === true),
   );
 }
 
@@ -614,7 +617,7 @@ export function manifestToProject(manifest: Manifest): DomainProject {
 // round-trip equality (for tests / callers; structural value equality)
 // ============================================================================
 
-function timePointsEqual(a: TimePoint, b: TimePoint): boolean {
+function timePointsEqual(a: TimeValue, b: TimeValue): boolean {
   if (a.granularity !== b.granularity) return false;
   if (a.year !== b.year) return false;
   if (a.granularity === 'year') return true;
@@ -625,7 +628,7 @@ function timePointsEqual(a: TimePoint, b: TimePoint): boolean {
   return a.day === (b as { day: number }).day;
 }
 
-function endsEqual(a: TimePoint | null, b: TimePoint | null): boolean {
+function endsEqual(a: TimeValue | null, b: TimeValue | null): boolean {
   if (a === null || b === null) return a === b;
   return timePointsEqual(a, b);
 }
@@ -709,7 +712,7 @@ export function snapshotsEqual(
 function entriesEqual(a: AnchorEntry, b: AnchorEntry): boolean {
   if (a.anchor.id !== b.anchor.id) return false;
   if (!timePointsEqual(a.start, b.start)) return false;
-  if (!endsEqual(a.end, b.end)) return false;
+  if (!endsEqual(a.end, b.end) || endsWithChildren(a.end) !== endsWithChildren(b.end)) return false;
   return snapshotsEqual(a.anchor.snapshot, b.anchor.snapshot);
 }
 

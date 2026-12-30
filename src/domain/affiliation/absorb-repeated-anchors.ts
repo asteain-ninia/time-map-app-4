@@ -20,6 +20,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare, isWithin, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
+import { joinableAnchors } from '../hierarchy/existence';
 import type { TimeInterval } from './series-intervals';
 import { getVertex, type VertexStore } from '../vertex';
 
@@ -111,7 +112,7 @@ function anchorsBefore(series: AnchorSeries | undefined, ownerId: FeatureId, cal
 /**
  * `ownerId` の系列 `series` で、直前の連続する歴史の錨と同じ内容になった錨を削除し、直前の錨に統合する（先頭の
  * 注記）。直前の錨は削除した錨の終わりを引き継ぐため、地物が存在する年は変わらない。`before` は編集前のこの地物の系列
- * （無ければ、すべてをこの編集が作成した錨とみなす）。純粋関数。
+ * （無ければ、すべてをこの編集が作成した錨とみなす）。`joinable` が偽を返す統合はしない。純粋関数。
  */
 export function absorbRepeatedAnchors(
   series: AnchorSeries,
@@ -119,6 +120,7 @@ export function absorbRepeatedAnchors(
   calendar: Calendar,
   before: AnchorSeries | undefined,
   onlyWithin?: TimeInterval,
+  joinable?: (older: AnchorEntry, entry: AnchorEntry) => boolean,
 ): AnchorSeries {
   if (series.entries.length < 2) return series;
   const was = anchorsBefore(before, ownerId, calendar);
@@ -131,7 +133,8 @@ export function absorbRepeatedAnchors(
     const untouchedRepeat = own !== undefined && own.repeated && own.key === key;
     // B700: 錨編集では、選んだ錨の期間の外にある錨を前の錨に吸収しない。
     const mayAbsorb = onlyWithin === undefined || isWithin(entry.start, onlyWithin.start, onlyWithin.end, calendar);
-    if (mayAbsorb && prev !== undefined && key !== undefined && key === prevKey && follows(prev, entry, calendar) && !untouchedRepeat) {
+    if (mayAbsorb && prev !== undefined && key !== undefined && key === prevKey && follows(prev, entry, calendar) && !untouchedRepeat &&
+        joinable?.(prev, entry) !== false) {
       out[out.length - 1] = { anchor: prev.anchor, start: prev.start, end: entry.end };
       return;
     }
@@ -141,7 +144,11 @@ export function absorbRepeatedAnchors(
   return out.length === series.entries.length ? series : normalizeSeries(out, calendar);
 }
 
-/** 編集の前 `before` と後 `after` で書き換わった地物（系列の参照が違う地物）に {@link absorbRepeatedAnchors} を当てる。 */
+/**
+ * 編集の前 `before` と後 `after` で書き換わった地物（系列の参照が違う地物）に {@link absorbRepeatedAnchors} を当てる。
+ *
+ * 上位領域が下位領域ごと終わったままの年に始まる歴史の錨は、中身が同じでも残す（{@link joinableAnchors}）。
+ */
 export function absorbRepeatedAnchorsAfterEdit(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
@@ -149,10 +156,11 @@ export function absorbRepeatedAnchorsAfterEdit(
   onlyWithin?: TimeInterval,
 ): readonly FeatureHistory[] {
   const seriesBefore = new Map(before.map((h) => [h.featureId, h.series]));
+  const joinable = joinableAnchors(after, calendar);
   return after.map((h) => {
     const was = seriesBefore.get(h.featureId);
     if (was === h.series) return h;
-    const series = absorbRepeatedAnchors(h.series, h.featureId, calendar, was, onlyWithin);
+    const series = absorbRepeatedAnchors(h.series, h.featureId, calendar, was, onlyWithin, joinable);
     return series === h.series ? h : { featureId: h.featureId, series };
   });
 }

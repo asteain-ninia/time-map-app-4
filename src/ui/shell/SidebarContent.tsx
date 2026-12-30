@@ -32,7 +32,7 @@ import { type Feature } from '../../domain/feature';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import { originEventsOf } from '../../domain/feature-origin';
-import { existenceIntervals } from '../../domain/hierarchy/existence';
+import { endingChildrenIntervals, existenceIntervals } from '../../domain/hierarchy/existence';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { VertexOwnerLookup } from '../../domain/selection';
 import type { Calendar } from '../../domain/time/calendar';
@@ -424,8 +424,12 @@ export function buildSidebarContent<S>(deps: SidebarContentDeps<S>): SidebarProp
             // 飾りの年や次の錨の始まりではなく、いま存在している区間の終わり（B893）。
             // 候補の列挙は従来のまま。選択欄が現れたときにだけ、共通の存在の索引を読む。
             const index = liveExistenceIndex(getRoot(), calendar);
-            return existenceIntervals(index, featureId)
+            const end = existenceIntervals(index, featureId)
               .find((interval) => isWithin(at, interval.start, interval.end, calendar))?.end ?? null;
+            return end === null ? null : {
+              at: end,
+              withChildren: endingChildrenIntervals(index, featureId).some((iv) => isWithin(end, iv.start, iv.end, calendar)),
+            };
           }}
           hasUnsavedInput={() => draftStatus.get() !== null}
         >

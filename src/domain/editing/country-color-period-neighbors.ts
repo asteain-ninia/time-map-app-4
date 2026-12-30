@@ -5,7 +5,7 @@ import { intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterva
 import { hasCountryRecords, siblingColorId, type ColorClaim } from '../coloring/country-adjacency';
 import type { PeriodNeighbor } from '../coloring/auto-color';
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
-import { existenceIndexOf, existenceIntervals, firstOwnerHistories } from '../hierarchy/existence';
+import { existenceIndexOf, existenceIntervals, firstOwnerHistories, hasEndWithChildren } from '../hierarchy/existence';
 import type { FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -195,7 +195,8 @@ export function countryColorPeriodNeighbors(
   // 存在を読む区間だけ、同じ種類・所属・直轄領の印で続く錨をまとめて既存の存在索引を通す。決まり 2 の子
   // の区間の和と解散の年の端は同じ。持ち主以外にも記録を持つ場合は元の系列で読む。
   const ordinaryOwnership = materials.every((m) => m.singleOwner);
-  const compact = ordinaryOwnership
+  // 上位領域と一緒に終わったままの年に始まる錨は、その年から戻る印になるので（決まり 6）、まとめずに読む。
+  const compact = ordinaryOwnership && !hasEndWithChildren(histories)
     ? materials.map((m) => [...m.ids].every((id) => sources.get(id)?.length === 1)
       ? m.compactHistory : m.source)
     : histories;

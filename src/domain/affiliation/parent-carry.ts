@@ -58,6 +58,7 @@ import { effectiveEnd, hasGapAfter, resolveAt, withEntrySnapshot, type AnchorEnt
 import { FEATURE_KIND, isTopLevelByUser, withChosenParentId, isAreaFeature } from '../feature';
 import {
   aggregateRecordIntervals,
+  endingChildrenIntervals,
   existenceIndexOf,
   existenceIntervals,
   type ExistenceIndex,
@@ -775,6 +776,7 @@ export function upcomingParentAbsence(
     carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence },
   );
   const gainingDuring = gainingDuringOf(index, plans);
+  const endingWithChildren = endingChildrenIntervals(index, parentId);
   let from: TimePoint | null = null;
   const reappearCandidates: TimePoint[] = [];
   for (const plan of plans) {
@@ -795,7 +797,8 @@ export function upcomingParentAbsence(
     let absentFrom: TimePoint | null = null;
     for (const segment of timeline) {
       const pointing = segment.countedAsChild && segment.recordedAfterParentId === parentId;
-      const absent = pointing && segment.afterParentId === undefined;
+      // 上位領域と一緒に終わったままの年は、最上位にはならない（決まり 6）。
+      const absent = pointing && segment.afterParentId === undefined && !insideAny(segment.interval.start, endingWithChildren, calendar);
       // 直前の区間が、隣り合う「親を指すのに最上位と読む区間」かどうか。
       const previousAbsentAdjacent =
         previous !== undefined &&

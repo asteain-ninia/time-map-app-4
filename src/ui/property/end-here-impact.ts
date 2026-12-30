@@ -21,7 +21,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { DomainRoot } from '../consistency-context';
-import type { ImpactGroup } from '../shell/ImpactConfirmDialog';
+import type { ImpactChoice, ImpactGroup } from '../shell/ImpactConfirmDialog';
 import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import { summarizeNames } from './delete-impact';
@@ -250,6 +250,8 @@ export function intervalDoneStatus(
 export interface EndHereImpactView {
   readonly title: string;
   readonly groups: readonly ImpactGroup[];
+  /** 下位領域を残すか、同じ年に終わらせるか。どちらでも同じ結果なら無い。 */
+  readonly choices?: ImpactChoice;
   readonly confirmLabel: string;
   readonly cancelLabel: string;
   readonly note: string;
@@ -278,6 +280,8 @@ export function buildEndHereImpactView(input: {
    * 下位領域が存在しなくなって記録も削除されるもの（4 回目 #1）。
    */
   readonly cascaded?: readonly CascadedImpact[];
+  /** 同じ年に終わる下位領域と直轄領の文（`endedTogetherLines`）。 */
+  readonly endedTogetherLines?: readonly string[];
   /** 上位領域が 1 枚の面に戻る年に無くなる、利用者が直轄領に付けた名前・色などの文（B380）。 */
   readonly directDomainLines?: readonly string[];
   /** より新しい年にこの地物の下位領域になるはずの地物（その年の名前と年。年の古い順。B191）。 */
@@ -346,7 +350,7 @@ export function buildEndHereImpactView(input: {
       {
         testId: 'cascaded',
         heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
-        lines: cascadedImpactLines(cascaded),
+        lines: [...(input.endedTogetherLines ?? []), ...cascadedImpactLines(cascaded)],
       },
       directDomainInputsGroup(input.directDomainLines ?? []),
     ],

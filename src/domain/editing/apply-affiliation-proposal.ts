@@ -21,6 +21,7 @@ import { absorbRepeatedAnchorsAfterEdit } from '../affiliation/absorb-repeated-a
 import type { AffiliationProposal } from '../affiliation/proposal';
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
 import { cutDormantRecordsOfMoved } from '../affiliation/direct-domain-records';
+import { sourceReturnsUnder, withReturnAnchors } from '../affiliation/return-anchors';
 import { AffiliationParentCycleError } from '../affiliation/parent-cycle-refusal';
 import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { MSG_AFFILIATION_OPERATION_NAME } from '../affiliation/messages';
@@ -274,6 +275,7 @@ export function applyAffiliationProposal(
   // 記録ごと無くなる地物（どの年にも存在しなくなった上位領域）の id を、新しい直轄領に振らないようにする。
   let idsBefore: ReadonlySet<string> | undefined;
   const idsBeforeEdit = (): ReadonlySet<string> => (idsBefore ??= collectRawIds(root));
+  const returns = sourceReturnsUnder(root.histories, destinationId, snapshot.targetIds, anchorTime, calendar, 'all');
   for (const createdId of snapshot.createdIds) {
     if (deferredCreatedIds.has(createdId)) continue; // 手順 3c で年ごとに作る。
     const created = afterById.get(createdId);
@@ -288,7 +290,10 @@ export function applyAffiliationProposal(
     const anchor = anchorFor([created], createVertexStore([]), createdId, anchorTime);
     histories = [
       ...histories,
-      { featureId: createdId, series: { entries: [createAnchorEntry(anchor, anchorTime, destinationReturnsAt)] } },
+      { featureId: createdId, series: withReturnAnchors(
+        { entries: [createAnchorEntry(anchor, anchorTime, destinationReturnsAt)] },
+        createdId, returns, calendar,
+      ) },
     ];
   }
 

@@ -4,11 +4,11 @@
 // 欄の下の断り・保存の列の 1 行・保存に渡す操作は、全部 {@link readIntervalDraft} の同じ結果を使う
 // （別々に読むと、画面が言うことと保存の結果が食い違う）。
 
-import { changeStart, hasGapAfter, type AnchorEntry } from '../../domain/anchor-series';
+import { changeStart, hasGapAfter, endTime, type AnchorEntry } from '../../domain/anchor-series';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
-import type { TimePoint } from '../../domain/time/time-point';
+import type { TimeValue } from '../../domain/time/time-point';
 import { draftFromTimePoint, parseYmdDraft, ymdErrorMessage, type YmdDraft } from '../timeline/ymd-draft';
 
 import type { IntervalBoundaryIntent, PropertyEditIntent, PropertyEditValues, PropertySaveStep } from './contracts';
@@ -42,7 +42,7 @@ export function intervalDraftOf(entry: AnchorEntry | null | undefined): Interval
 }
 
 /** 同じ時点か（粒度まで同じ。500年 と 500年1月 は別の値として扱う＝粒度を落とす・上げる編集は変更）。 */
-export function sameTimePoint(a: TimePoint | null, b: TimePoint | null): boolean {
+export function sameTimePoint(a: TimeValue | null, b: TimeValue | null): boolean {
   if (a === null || b === null) return a === b;
   if (a.granularity !== b.granularity || a.year !== b.year) return false;
   if (a.granularity === 'year' || b.granularity === 'year') return true;
@@ -181,7 +181,7 @@ export function readIntervalDraft(
   if (refusal !== null) return { ...NO_INTERVAL_CHANGE, changed: true, startError, endError, refusal };
 
   const start = parsedStart?.ok === true ? parsedStart.point : entry.start;
-  const end = !endChanged ? entry.end : parsedEnd?.ok === true ? parsedEnd.point : null;
+  const end = !endChanged ? endTime(entry.end) : parsedEnd?.ok === true ? parsedEnd.point : null;
   const index = entries.indexOf(entry);
   if (endChanged) {
     if (end !== null && compare(start, end, calendar) >= 0) endError = PROPERTY_TEXT.intervalEndNotAfterStart;

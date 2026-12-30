@@ -24,6 +24,7 @@
 import { dissolvedStayAt } from '../affiliation/dissolved-direct-domain';
 import { directDomainIntervalsIn, directDomainIntervalsOf } from '../affiliation/direct-domain-records';
 import type { CarryAcrossAbsence, ParentCarryPlan } from '../affiliation/parent-carry';
+import type { SourceReturns } from '../affiliation/return-anchors';
 import {
   featurePresence,
   insideAny,
@@ -56,6 +57,7 @@ import {
   previewIds,
   reusableAt,
   walkMergedLand,
+  withReturnTimes,
   type MergeSeriesLand,
   type MergeSeriesRemap,
   type TargetLand,
@@ -109,6 +111,8 @@ export interface MergeDirectDomainInput {
   readonly nextFeatureId: () => FeatureId;
   /** 形だけ無い期間を越えて再び現れる主体も、結果地物へ入れるか（結合のダイアログの選択）。 */
   readonly carryAcrossAbsence?: CarryAcrossAbsence | undefined;
+  /** 結果地物が上位領域と一緒に終わったままの間の、主体の戻り。 */
+  readonly returns?: SourceReturns | undefined;
 }
 
 /** 主体と、自分の土地を合わせる区間（結合で消える主体は合体した年からの続き。主体に選んだ末端地物は、直轄領である区間ごと）。 */
@@ -261,6 +265,7 @@ function ownLandsOf(
   at: TimePoint,
   calendar: Calendar,
   carryAcrossAbsence: CarryAcrossAbsence | undefined,
+  returns?: SourceReturns,
 ): OwnLands {
   const chosen = new Set(directDomainTargets.map((t) => t.featureId));
   const endingRuns = [...new Set(endingIds)].flatMap((featureId): TargetRun[] => {
@@ -268,7 +273,8 @@ function ownLandsOf(
     return run === undefined ? [] : [{ featureId, run }];
   });
   const runs = [...endingRuns, ...directDomainTargets];
-  const { records, times } = recordsAndTimes(histories, runs, chosen, at, calendar);
+  const { records, times: recorded } = recordsAndTimes(histories, runs, chosen, at, calendar);
+  const times = withReturnTimes(recorded, returns, calendar);
   const foldedIds = [...new Set(records.map((r) => r.feature.id))];
   const landOf = createLandReader(histories, calendar, false);
   const cache = new Map<TimePoint, readonly TargetLand[]>();
@@ -276,7 +282,7 @@ function ownLandsOf(
     let lands = cache.get(t);
     if (lands === undefined) {
       lands = runs
-        .filter(({ run }) => insideAny(t, [run], calendar))
+        .filter(({ featureId, run }) => insideAny(t, [run], calendar) && returns?.counts(featureId, t) !== false)
         .map(({ featureId }) => landOf(featureId, t));
       cache.set(t, lands);
     }
@@ -312,7 +318,7 @@ function ownLandsOf(
 /** 結果地物の直轄領の計画（先頭の決まり）。作り直さなくてよければ undefined。 */
 export function planMergeDirectDomain(input: MergeDirectDomainInput): MergeDirectDomainPlan | undefined {
   const { histories, result, at, calendar } = input;
-  const own = ownLandsOf(histories, input.endingIds, input.directDomainTargets, at, calendar, input.carryAcrossAbsence);
+  const own = ownLandsOf(histories, input.endingIds, input.directDomainTargets, at, calendar, input.carryAcrossAbsence, input.returns);
   if (own.movesAsIs()) return undefined;
   const { runs, records, times, foldedIds } = own;
   const walked = own.walk(input.ids);

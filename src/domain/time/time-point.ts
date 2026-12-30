@@ -18,11 +18,11 @@
 export type TimeGranularity = 'year' | 'yearMonth' | 'yearMonthDay';
 
 /**
- * 作中時間軸上の 1 点を表す型。`granularity` を判別子とする判別可能ユニオン型とし、
+ * 作中時間軸上の 1 点の値。`granularity` を判別子とする判別可能ユニオン型とし、
  * 月や日の未指定を構造で表現する。`month?: number` のように `undefined` が有効な値と混同される形は
  * 採らない。
  */
-export type TimePoint =
+export type TimeValue =
   | { readonly granularity: 'year'; readonly year: number }
   | { readonly granularity: 'yearMonth'; readonly year: number; readonly month: number }
   | {
@@ -31,6 +31,13 @@ export type TimePoint =
       readonly month: number;
       readonly day: number;
     };
+
+/**
+ * 作中時間軸上の 1 点を表す型。歴史の錨の終わり（`anchor-series.ts` の `AnchorEnd`）は、下位領域も一緒に終わる印を持てる
+ * ので、そのままでは渡せない。始まり・表示中の年・区間の端に使うときは `endTime` で時刻だけを取り出す。
+ * {@link TimeValue} を受け取るのは、比べる・書き出すだけで時刻を返さない関数に限る。
+ */
+export type TimePoint = TimeValue & { readonly withChildren?: never };
 
 /** 未指定の粒度を正規化するときに適用する既定の月と日。 */
 export const DEFAULT_MONTH = 1;
