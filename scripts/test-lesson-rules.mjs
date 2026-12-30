@@ -445,7 +445,7 @@ export const CAST_NOTE = 'キャストの例外:';
 /** いま残っている違反の件数。増えても減っても検査は落ちる。減ったら、ここの数も下げる。 */
 export const VIOLATION_LIMITS = {
   /** テストの中で、要素を探す言葉に日本語を直書きしている所。 */
-  textQueryLiterals: 91,
+  textQueryLiterals: 89,
   /** オブジェクトリテラルをドメインの型へキャストしている所。 */
   domainLiteralCasts: 35,
 };

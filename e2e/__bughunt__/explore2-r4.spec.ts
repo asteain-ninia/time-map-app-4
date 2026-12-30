@@ -45,9 +45,6 @@
 //   - settings: invalid clamp (min>max) REJECTED with an error; valid clamp applied
 //   - metamorphic: time forward∘back = identity / undo∘op = identity / save→load reachable
 
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 
@@ -59,9 +56,7 @@ import {
   enterEditMode,
   leaveViewMode,
   returnToViewMode,
-  armAddAreaTool,
   squareCorners,
-  placeVertices,
   listedFeatureCount,
 } from '../helpers';
 import { assertClickable, fitHalf, maxFeasibleHalf, placeSquareScene } from './scene-layout';
@@ -69,9 +64,6 @@ import { createExploration, showSidebarTab } from './explore-probes';
 
 import { commitExplorationFace } from './explore-add-flow';
 import { currentUndoFrame, stepExplorationHistory, COMMAND_LABEL_TEXT } from './explore-history';
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
-mkdirSync(shotDir, { recursive: true });
 
 const {
   anomalies,
@@ -81,48 +73,13 @@ const {
   checkAnchorOrdering,
   clickMenuCommand,
   diagFeatureCount,
-} = createExploration();
-
-let shotN = 0;
-async function shot(page: Page, label: string): Promise<void> {
-  shotN += 1;
-  const n = String(shotN).padStart(2, '0');
-  const file = resolve(shotDir, `r2-4-${n}-${label}.png`);
-  try {
-    await page.screenshot({ path: file });
-  } catch (e) {
-    record('screenshot-fail', `${label}: ${String(e)}`);
-  }
-}
-
-// --- camera hooks: NaN/Infinity + clamp gate ---------------------------------
-async function readNum(page: Page, attr: string): Promise<number> {
-  const raw = await page.getByTestId('map-input-layer').getAttribute(attr).catch(() => null);
-  return raw === null ? Number.NaN : Number(raw);
-}
-
-async function checkCamera(
-  page: Page,
-  where: string,
-  clamp?: { readonly min: number; readonly max: number },
-): Promise<void> {
-  const layer = page.getByTestId('map-input-layer');
-  for (const a of ['data-pan-x', 'data-pan-y', 'data-zoom']) {
-    const raw = await layer.getAttribute(a).catch(() => null);
-    if (raw === null) continue;
-    const v = Number(raw);
-    if (!Number.isFinite(v)) record('coord-nonfinite', `${where}: ${a}=${raw}`);
-  }
-  if (clamp !== undefined) {
-    const z = await readNum(page, 'data-zoom');
-    if (Number.isFinite(z)) {
-      const eps = 1e-6;
-      if (z < clamp.min - eps || z > clamp.max + eps) {
-        record('zoom-clamp-violation', `${where}: data-zoom=${z} outside [${clamp.min}, ${clamp.max}]`);
-      }
-    }
-  }
-}
+  shot,
+  checkCamera,
+  commitFaceMaybeConflict,
+  gateConflictModal,
+  checkFileMenu,
+  checkParity,
+} = createExploration('r2-4');
 
 async function diagFields(page: Page): Promise<{ unsaved: string; time: string }> {
   if (!(await clickMenuCommand(page, 'help', 'help.diagnostics'))) return { unsaved: '?', time: '?' };
@@ -133,58 +90,6 @@ async function diagFields(page: Page): Promise<{ unsaved: string; time: string }
   await page.getByTestId('diagnostics-panel-close').click().catch(() => undefined);
   await page.keyboard.press('Escape').catch(() => undefined);
   return { unsaved, time };
-}
-
-// Commit one square face. Returns whether it committed cleanly, paused on the
-// conflict modal, or was rejected before save.
-async function commitFaceMaybeConflict(
-  page: Page,
-  cx: number,
-  cy: number,
-  half: number,
-): Promise<'committed' | 'conflict' | 'rejected'> {
-  await armAddAreaTool(page);
-  const corners = squareCorners(cx, cy, half);
-  await placeVertices(page, corners);
-  const vcText = ((await page.getByTestId('add-vertex-count').textContent()) ?? '').trim();
-  if (vcText !== '4') record('add-vertex-drop', `expected 4 vertices, got ${vcText}`);
-  const complete = page.getByTestId('add-complete');
-  // **点が落ちたときは確定できないのが正しい。**
-  //
-  // この fixture はわざと 3 枚の面を重ねるので、**FR-29（他の面の内側に頂点を置けない）**
-  // が角を 1 つ断ることがある ―― 断られたら 3 点しか無く、［完了］は押せない。
-  // 旧版はここを `expect(complete).toBeEnabled()` で **落として**いたが、それは
-  // 「アプリが正しく断った」ことを不具合として扱う形である（増分 5d で地図セルが縦に
-  // 83px 広がり、クラスタの相似縮小が要らなくなって重なりが濃くなったので表に出た）。
-  // 探索の作法どおり **観察として記録して先へ進む**（上の `add-vertex-drop`）。
-  if (!(await complete.isEnabled().catch(() => false))) {
-    record('add-complete-disabled', `vertices=${vcText} のため確定できない（FR-29 の断りか）`);
-    await page.keyboard.press('Escape').catch(() => undefined);
-    return 'rejected';
-  }
-  await complete.click();
-  if ((await page.getByTestId('add-rejected').count()) > 0) {
-    const m = ((await page.getByTestId('add-rejected').textContent()) ?? '').trim();
-    record('add-rejected', `add rejected before save: ${m}`);
-    await page.getByTestId('add-rejected-dismiss').click().catch(() => undefined);
-    return 'rejected';
-  }
-  await page.getByTestId('add-save').click();
-  // 保存は 1 コマ遅れて走り、板も遅れて出る（教訓 §5.88）。時間切れつきで待ち、出なければ先へ。
-  const paused = await page
-    .getByTestId('conflict-modal-root')
-    .waitFor({ state: 'visible', timeout: 1500 })
-    .then(
-      () => true,
-      () => false,
-    );
-  if (paused) return 'conflict';
-  try {
-    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 6000 });
-  } catch {
-    record('add-no-selection', 'active-feature empty after add commit (no conflict modal)');
-  }
-  return 'committed';
 }
 
 /**
@@ -217,23 +122,6 @@ async function fillChecked(input: Locator, value: string, label: string): Promis
     return false;
   }
   return true;
-}
-
-// Gate the conflict modal invariants and return row count.
-async function gateConflictModal(page: Page, where: string): Promise<number> {
-  const remText = ((await page.getByTestId('conflict-remaining').textContent()) ?? '').trim();
-  if (/NaN|Infinity|undefined/.test(remText)) {
-    record('conflict-remaining-malformed', `${where}: remaining="${remText}"`);
-  }
-  const rows = page.locator('[data-testid^="conflict-row-select-"]');
-  const n = await rows.count();
-  if (n === 0) record('conflict-no-rows', `${where}: conflict modal shown but 0 rows`);
-  const apply = page.getByTestId('conflict-apply');
-  const applyEnabledEarly = await apply.isEnabled().catch(() => false);
-  if (n > 0 && applyEnabledEarly) {
-    record('conflict-apply-enabled-early', `${where}: apply enabled before any policy chosen`);
-  }
-  return n;
 }
 
 test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) / time月日 / undo連打 / extreme pan', () => {
@@ -381,12 +269,7 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       }
 
       await returnToViewMode(page);
-      await showSidebarTab(page, 'features');
-      const listAfterConflict = await listedFeatureCount(page);
-      const diagAfterConflict = await diagFeatureCount(page);
-      if (Number.isFinite(diagAfterConflict) && diagAfterConflict !== listAfterConflict) {
-        record('view-count-mismatch-conflict', `list=${listAfterConflict} diag=${diagAfterConflict}`);
-      }
+      await checkParity(page, 'conflict');
 
       // =====================================================================
       // 2. SETTINGS — invalid clamp REJECTED, then a valid clamp + APP tab poke.
@@ -647,32 +530,11 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       const dirtyNow = (await diagFields(page)).unsaved;
       if (dirtyNow !== 'あり') record('dirty-not-set', `after edits unsaved=${dirtyNow} (expected あり)`);
       await returnToViewMode(page);
-      await page.getByTestId('menu-file').click();
-      const fileItems = page.getByTestId('menu-items-file');
-      if (await fileItems.isVisible().catch(() => false)) {
-        for (const cmd of ['file.new', 'file.open', 'file.save', 'file.saveAs']) {
-          const it = fileItems.locator(`[data-command="${cmd}"]`);
-          if ((await it.count()) === 0) {
-            record('file-command-missing', `${cmd} not present in ファイル menu`);
-          } else if (!(await it.isEnabled().catch(() => false))) {
-            record('file-command-disabled', `${cmd} disabled (save should be reachable when dirty)`);
-          }
-        }
-        await page.getByTestId('menu-file').click().catch(() => undefined);
-      } else {
-        record('menu-not-open', 'ファイル menu did not open');
-      }
-      await fileItems.waitFor({ state: 'detached', timeout: 3000 }).catch(() => undefined);
-      await shot(page, 'file-menu');
+      await checkFileMenu(page);
 
       // Final parity + camera.
       await returnToViewMode(page);
-      await showSidebarTab(page, 'features');
-      const finalList = await listedFeatureCount(page);
-      const finalDiag = await diagFeatureCount(page);
-      if (Number.isFinite(finalDiag) && finalDiag !== finalList) {
-        record('view-count-mismatch-final', `list=${finalList} diag=${finalDiag}`);
-      }
+      await checkParity(page, 'final');
       await checkCamera(page, 'final');
       await activeFeature(page);
       await shot(page, 'final');

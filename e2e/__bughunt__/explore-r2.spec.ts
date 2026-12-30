@@ -18,9 +18,6 @@
 // Assertions are intentionally lenient; anomalies surface via console.log
 // ("BUGHUNT:...") and a final BUGHUNT_SUMMARY JSON line the runner scrapes.
 
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -35,34 +32,8 @@ import {
 import { placeSquareScene } from './scene-layout';
 import { createExploration } from './explore-probes';
 
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
-mkdirSync(shotDir, { recursive: true });
 
-const { anomalies, record, activeFeature, attachListeners } = createExploration();
-
-let shotN = 0;
-async function shot(page: Page, label: string): Promise<void> {
-  shotN += 1;
-  const n = String(shotN).padStart(2, '0');
-  const file = resolve(shotDir, `r2-${n}-${label}.png`);
-  try {
-    await page.screenshot({ path: file });
-  } catch (e) {
-    record('screenshot-fail', `${label}: ${String(e)}`);
-  }
-}
-
-// Gate ALL numeric data-* hooks on the map input layer for non-finite values.
-async function checkCamera(page: Page, where: string): Promise<void> {
-  const layer = page.getByTestId('map-input-layer');
-  for (const a of ['data-pan-x', 'data-pan-y', 'data-zoom']) {
-    const raw = await layer.getAttribute(a);
-    if (raw === null) continue;
-    const v = Number(raw);
-    if (!Number.isFinite(v)) record('coord-nonfinite', `${where}: ${a}=${raw}`);
-  }
-}
+const { anomalies, record, activeFeature, attachListeners, shot, checkCamera } = createExploration('r2');
 
 async function modeOf(page: Page): Promise<string> {
   return ((await page.getByTestId('app-mode').textContent()) ?? '').trim();
