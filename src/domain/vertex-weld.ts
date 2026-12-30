@@ -86,8 +86,8 @@ export function endsOf(shape: Shape, store: ReadonlyMap<VertexId, Vertex>): Ring
       group.set(toCell(point.lon), vertices[j]!);
       byPoint.set(key, group);
     });
-    const cells = points.map((point) => toCell(point.lon));
-    const original = { id: ring.id, center: ringLonExtentCenter(points), west: Math.min(...cells), east: Math.max(...cells), byPoint };
+    const lons = points.map((point) => point.lon);
+    const original = { id: ring.id, center: ringLonExtentCenter(points), west: toCell(lons.reduce((a, b) => Math.min(a, b))), east: toCell(lons.reduce((a, b) => Math.max(a, b))), byPoint };
     for (const byLon of byPoint.values()) {
       if (byLon.size > 1) for (const v of byLon.values()) ends.set(v.id, original);
     }
