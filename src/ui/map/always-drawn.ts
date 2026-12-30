@@ -181,8 +181,8 @@ export interface MissingAlwaysDrawn {
  * 塗るのは、下位領域が 1 つも描かれていない選択中の地物だけ。開いているかは、深さの値でなく
  * 描かれた結果で見る（深さは地物ごとに変えられる）。
  *
- * @param drawnIds 描画列に入っている地物（表示条件で隠す前）@param visibleIds 表示条件を通った
- * 地物。条件が無ければ null。
+ * @param drawnIds 描画列に入っている地物（表示条件で隠す前）
+ * @param visibleIds 表示条件を通った地物。条件が無ければ null。
  * @param areaIds 面の地物（点と線は畳まれないので足さない）
  */
 export function missingAlwaysDrawnDecisions(
