@@ -10,7 +10,9 @@ import { DEFAULT_GRID_STYLE } from '../../render/grid-layer';
 
 import { PRESET_BASEMAP_META } from '../map/base-map-asset';
 
-import type { BaseMapInput, CreateAddHostPortsOptions, FrameInputs } from './host-ports';
+import type { CreateAddHostPortsOptions } from './host-ports';
+import type { BaseMapInput } from './host-base-map';
+import type { FrameInputs } from './host-frame';
 
 /** 検査がふつう省く、1 フレームの合成の欄（中身の無い層・既定のラベルとグリッド）。 */
 type FrameInputDefaults =

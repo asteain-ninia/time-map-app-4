@@ -18,7 +18,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeContext2D } from '../../render/fake-canvas';
 import type { DrawPrimitive } from '../../render/map-renderer';
 
-import { createAddHostPorts, type FrameSummary } from './host-ports';
+import { createAddHostPorts } from './host-ports';
+import type { FrameSummary } from './host-frame';
 import { hostPortsOptions } from './fixtures';
 
 function stubCanvas(): FakeContext2D {

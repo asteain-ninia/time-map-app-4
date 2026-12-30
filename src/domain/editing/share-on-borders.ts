@@ -74,8 +74,8 @@ export function newlyPlacedVertices(
  *
  * どこにも入らなければ `histories` をそのまま返す。
  */
-export function shareOnBorders<T extends readonly FeatureHistory[]>(
-  histories: T,
+export function* shareOnBorders(
+  histories: readonly FeatureHistory[],
   placed: ReadonlyMap<VertexId, ReadonlySet<FeatureId>>,
   at: TimePoint,
   calendar: Calendar,
@@ -83,7 +83,7 @@ export function shareOnBorders<T extends readonly FeatureHistory[]>(
   exists: ExistsDuring = existsDuring(histories, calendar),
   until: TimePoint | null = null,
   marks: readonly SnapMark[] = [],
-): T | readonly FeatureHistory[] {
+): Generator<void, readonly FeatureHistory[], void> {
   if (placed.size === 0) return histories;
   const positions = placementsOf(histories, new Set(placed.keys()), at, calendar, exists);
   const { changes: moves, tracks } = movements(histories, positions, marks, at, calendar);
@@ -126,12 +126,14 @@ export function shareOnBorders<T extends readonly FeatureHistory[]>(
       if (aligned) batches.set(history.featureId, aligned);
     }
   }
-  let work: readonly FeatureHistory[] = histories;
+  let work = histories;
   for (const { start, end, vertices } of groups.values()) {
+    yield;
     work = shareGroup(work, vertices, start, calendar, mint, exists, end, (id) => !batches.has(id));
   }
   for (const [owner, aligned] of batches) {
     for (const { start, end, vertices } of aligned) {
+      yield;
       work = shareGroup(work, vertices, start, calendar, mint, exists, end, (id) => id === owner);
     }
   }
@@ -389,10 +391,20 @@ export type Spots = readonly { readonly id: VertexId; readonly at: WorldCoordina
 
 /** 面情報が引いている頂点の位置（極の点を除く）。 */
 export const sortSpots = (placements: ReadonlyMap<VertexId, readonly Placement[]>): Spots =>
-  [...placements]
-    .flatMap(([id, list]) => list.flatMap(({ body, faces }) =>
-      faces.length === 0 || isPole(body.coordinate) ? [] : [{ id, at: body.coordinate }]))
-    .sort((a, b) => a.at.lat - b.at.lat);
+  sortedSpots([...placements].flatMap(([id, list]) => list.flatMap(({ body, faces }) =>
+    faces.length === 0 || isPole(body.coordinate) ? [] : [{ id, at: body.coordinate }])));
+
+/** 緯度の順に並べる。同じ頂点の同じ位置（歴史の錨の数だけある）は 1 つにまとめる。 */
+export function sortedSpots(spots: Spots): Spots {
+  const known = new Map<VertexId, WorldCoordinate[]>();
+  return spots.filter(({ id, at }) => {
+    const places = known.get(id);
+    if (places === undefined) known.set(id, [at]);
+    else if (places.some((p) => p.lon === at.lon && p.lat === at.lat)) return false;
+    else places.push(at);
+    return true;
+  }).sort((a, b) => a.at.lat - b.at.lat);
+}
 
 /** `spots` のうち、面情報 `feature` のどれかの辺のそばにある頂点。辺の途中かは {@link borderEdgeUnder} が決める。 */
 export function spotsNearEdges(feature: LeafFeature, store: VertexStore, spots: Spots): ReadonlySet<VertexId> {
@@ -412,8 +424,9 @@ export function edgesNearSpots({ vertexIds, circlingSide }: Ring, store: VertexS
       const [minLat, maxLat] = [Math.min(a.lat, b.lat) - LAT_MARGIN_DEG, Math.max(a.lat, b.lat) + LAT_MARGIN_DEG];
       const bLon = anchorLonToRef(b.lon, a.lon);
       const reach = Math.abs(bLon - a.lon) / 2 + LAT_MARGIN_DEG;
-      for (let k = firstAtOrAbove(spots, minLat); k < spots.length && spots[k]!.at.lat <= maxLat; k += 1) {
-        if (!anyLon && Math.abs(wrapLonDeg(spots[k]!.at.lon - (a.lon + bLon) / 2)) > reach) continue;
+      const middle = (a.lon + bLon) / 2;
+      for (const k of spotsInBand(spots, minLat, maxLat, anyLon ? undefined : { middle, reach })) {
+        if (!anyLon && Math.abs(wrapLonDeg(spots[k]!.at.lon - middle)) > reach) continue;
         const edges = near.get(spots[k]!.id);
         if (edges === undefined) near.set(spots[k]!.id, [i]);
         else if (edges.at(-1) !== i) edges.push(i);
@@ -424,15 +437,66 @@ export function edgesNearSpots({ vertexIds, circlingSide }: Ring, store: VertexS
   return near;
 }
 
-function firstAtOrAbove(spots: Spots, lat: number): number {
-  let [lo, hi] = [0, spots.length];
+/** 頂点がこれより少ない緯度の帯は、経度で分けずに全部見る。 */
+const FEW_SPOTS = 32;
+/** 辺がこれより多くの経度の区分にわたるなら、区分に分けた表を使わない。 */
+const FEW_LON_BINS = 8;
+const lonBinOf = (lon: number): number => ((Math.floor(lon) % 360) + 360) % 360;
+/** `spots` の番号を、経度 1 度ごとに分けた表（それぞれ緯度の順）。 */
+const lonBinsCache = new WeakMap<Spots, ReadonlyMap<number, readonly number[]>>();
+
+function lonBinsOf(spots: Spots): ReadonlyMap<number, readonly number[]> {
+  const known = lonBinsCache.get(spots);
+  if (known !== undefined) return known;
+  const bins = new Map<number, number[]>();
+  spots.forEach(({ at }, k) => {
+    const bin = lonBinOf(at.lon);
+    const list = bins.get(bin);
+    if (list === undefined) bins.set(bin, [k]);
+    else list.push(k);
+  });
+  lonBinsCache.set(spots, bins);
+  return bins;
+}
+
+/**
+ * 緯度 `minLat`〜`maxLat` の頂点の番号（小さい順）。海岸線のように同じ緯度に頂点が多く並ぶときは、`near` の経度から
+ * 離れた区分を除く。除き切れない頂点は呼び手が経度で外す。
+ */
+function* spotsInBand(
+  spots: Spots, minLat: number, maxLat: number, near: { readonly middle: number; readonly reach: number } | undefined,
+): Generator<number, void, void> {
+  const from = firstAtOrAbove(spots, minLat);
+  const inBand = (k: number | undefined): k is number => k !== undefined && k < spots.length && spots[k]!.at.lat <= maxLat;
+  if (near !== undefined && inBand(from + FEW_SPOTS)) {
+    const west = Math.floor(near.middle - near.reach - LAT_MARGIN_DEG);
+    const east = Math.floor(near.middle + near.reach + LAT_MARGIN_DEG);
+    if (east - west < FEW_LON_BINS) {
+      const bins = lonBinsOf(spots);
+      const found: number[] = [];
+      for (let lon = west; lon <= east; lon += 1) {
+        const bin = bins.get(lonBinOf(lon)) ?? [];
+        for (let j = firstIndex(bin.length, (i) => bin[i]! >= from); inBand(bin[j]); j += 1) found.push(bin[j]!);
+      }
+      yield* found.sort((a, b) => a - b);
+      return;
+    }
+  }
+  for (let k = from; inBand(k); k += 1) yield k;
+}
+
+/** 0〜`length` のうち、`reached` が真になる最初の番号（真になった後はずっと真）。無ければ `length`。 */
+function firstIndex(length: number, reached: (i: number) => boolean): number {
+  let [lo, hi] = [0, length];
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (spots[mid]!.at.lat < lat) lo = mid + 1;
-    else hi = mid;
+    if (reached(mid)) hi = mid;
+    else lo = mid + 1;
   }
   return lo;
 }
+
+const firstAtOrAbove = (spots: Spots, lat: number): number => firstIndex(spots.length, (i) => spots[i]!.at.lat >= lat);
 
 /**
  * 頂点 `v` が途中に乗る、輪 `ring` の辺の番号（無ければ -1）。細くとがった所で 2 本の辺に乗るなら、`v` の両隣

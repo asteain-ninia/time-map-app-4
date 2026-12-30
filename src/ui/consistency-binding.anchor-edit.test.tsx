@@ -161,6 +161,25 @@ describe('錨編集: 名前・色など', () => {
     clean(after);
   });
 
+  it('直轄領に手動の色を写すと、選択表示色が写す年の自動配色と同じでも国の色に戻らない（B1150）', () => {
+    const direct = { name: '甲 直轄領', corners: small, parentId: asFeatureId('p'), directDomain: true } as const;
+    const manual = { ...color, selectedColor: '#ababab' };
+    const auto = { ...red, selectedColor: manual.selectedColor, autoColorEnabled: true };
+    const before = rootOf(
+      history('p', [{ year: 1000, name: '甲', aggregate: true }]),
+      history('d', [
+        { ...direct, year: 1000, color: manual, directDomainColorByUser: true },
+        { ...direct, year: 1300, color: auto, directDomainColorByUser: true },
+        { ...direct, year: 1500, color: auto, directDomainColorByUser: true },
+      ]),
+    );
+    clean(before);
+    const after = committed(edit(before, 'd', 1300, { color: 'older' }));
+    expect(featureOf(entriesOf(after, 'd')[1]!)).toEqual(featureOf(entriesOf(before, 'd')[0]!));
+    expect(entriesOf(after, 'd')[2]).toEqual(entriesOf(before, 'd')[2]);
+    clean(after);
+  });
+
   it('直轄領の名前を写しても、ほかの錨へ名前と印を運ばない', () => {
     const p = asFeatureId('p');
     const withDirect = rootOf(

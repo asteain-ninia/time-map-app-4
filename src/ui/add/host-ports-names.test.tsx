@@ -8,7 +8,8 @@ import { NamePlanner } from '../../render/name-planner';
 import type { EvaluatedArea, EvaluatedFeature } from '../../render/feature-layer';
 
 import { hostPortsOptions } from './fixtures';
-import { createAddHostPorts, type FrameSummary } from './host-ports';
+import { createAddHostPorts } from './host-ports';
+import type { FrameSummary } from './host-frame';
 
 const LAND: EvaluatedArea = {
   kind: 'area',

@@ -1157,7 +1157,7 @@ export function runsAlongEdge(
  *
  * - **判定と断面は開くときの検査と同じ**（原則 10）。重なりは存在する地物の断面（`existingSliceAt`・
  *   `sliceVertexStore`）の末端の形（`extractTerminalShapes` → `detectTerminalOverlaps`）。T 字は継ぎ目の検出
- *   （`tJunctionKeys`）。見る年は開くときの検査の切り方（`distinctAnchorTimes`）のうち、書き換えた錨のうち T より
+ *   （`tJunctionSlices`）。見る年は開くときの検査の切り方（`distinctAnchorTimes`）のうち、書き換えた錨のうち T より
  *   前から効くものの区間（開始〜`effectiveEnd` と T の早いほう）の中の年。入れる前の記録の同じ年にもある重なりの
  *   組と、同じ年の同じ位置にもある T 字は数えない（同じ組の T 字が別の年や辺の別の所に前からあっても、増えた T 字は数える）。
  * - 調べる地物・頂点・辺は、入れた辺の近くだけに絞る（`rewrite-breaks.ts` の頭の注記）。答えは全部で調べたときと同じ。

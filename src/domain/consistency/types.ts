@@ -315,9 +315,9 @@ export interface ConsistencyPorts<S, Snapshot> {
   /**
    * 確定時の後処理。`checkBeforeCommit` の前に、確定前のルート状態 `current` と確定する状態を受け取り、後処理を
    * 済ませた状態を返す（確定する状態・命令・結果はどれもこの後処理後の状態になる）。未指定なら何もしない。
-   * 純粋関数である。
+   * 純粋関数である。長くなる所では区切る。
    */
-  readonly settleBeforeCommit?: (current: S, finalState: S) => S;
+  readonly settleBeforeCommit?: (current: S, finalState: S) => Generator<void, S, void>;
 
   /** U10 — detect terminal-vs-terminal spatial overlaps over the result state (step 3). */
   readonly detectSpatial: (resultState: S) => SpatialCheckResult;

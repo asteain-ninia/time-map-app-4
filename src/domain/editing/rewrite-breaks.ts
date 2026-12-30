@@ -2,7 +2,7 @@
 // 年の全部で、新しい重なり・新しい T 字ができていないかを見る（B368）。
 //
 // 判定は開くときのデータ整合性チェックと同じ（原則 10）。重なりは存在する地物の断面の末端の形
-// （`detectTerminalOverlaps`）、T 字は継ぎ目の検出（`tJunctionKeys`）。
+// （`detectTerminalOverlaps`）、T 字は継ぎ目の検出（`tJunctionSlices`）。
 //
 // **速さ**: 頂点を足す・消すのは頻繁な操作で、頂点の多い面情報（境に 4,000 角・歴史の錨 10 本）で全部の辺を調べると 1 回に
 // 1 秒以上かかった。書き換えで変わるのは出入りした頂点とその両隣のあいだだけなので、次のように絞る。
@@ -22,7 +22,7 @@ import { existingSliceAt, sliceVertexStore, type Slice } from '../hierarchy/exis
 import { buildForest } from '../hierarchy/forest';
 import { stringTupleKey, type FeatureId, type VertexId } from '../ids';
 import { distinctAnchorTimes } from '../persistence/consistency';
-import { tJunctionKeys, type SeamArea } from '../persistence/consistency-seams';
+import { tJunctionSlices, type SeamArea } from '../persistence/consistency-seams';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Ring } from '../ring';
 import { detectTerminalOverlaps } from '../spatial/overlap';
@@ -81,11 +81,14 @@ function nearRewrite(
   return { nearBefore, nearAfter, times: distinctAnchorTimes(nearAfter, calendar).filter(within) };
 }
 
-/** 書き換えた辺の近くで、前には無い T 字が後にあるか（{@link tJunctionKeys} を前後で比べる）。 */
+/** 書き換えた辺の近くで、前には無い T 字が後にあるか（{@link tJunctionSlices} を前後で比べる）。 */
 function hasNewTJunction({ nearBefore, nearAfter, times }: NearRewrite, region: Box | undefined, calendar: Calendar): boolean {
   const area = region && areaAround(region);
-  const old = tJunctionKeys(nearBefore, times, calendar, area);
-  for (const key of tJunctionKeys(nearAfter, times, calendar, area)) if (!old.has(key)) return true;
+  const old = tJunctionSlices(nearBefore, times, calendar, area);
+  for (const [spot, slices] of tJunctionSlices(nearAfter, times, calendar, area)) {
+    const known = old.get(spot);
+    for (const slice of slices) if (known?.has(slice) !== true) return true;
+  }
   return false;
 }
 
@@ -533,23 +536,23 @@ function boxOf(store: VertexStore): Box | undefined {
 const circlesWorld = (feature: Feature): boolean =>
   feature.kind === FEATURE_KIND.Leaf && feature.shape.rings.some((ring) => ring.circlingSide !== undefined);
 
+/** 履歴のいずれかの錨が `region` の近くにあるか（{@link snapshotNearRegion}）。 */
+export const nearRegion = (history: FeatureHistory, region: Box | undefined): boolean =>
+  region === undefined || history.series.entries.some((entry) => snapshotNearRegion(entry.anchor.snapshot, region));
+
 /**
- * 履歴のいずれかの錨の頂点表の外接矩形が `region` と重なるか、集約地物を含むか。経度が半周を超えて広がる矩形（継ぎ
- * 目をまたぐ辺・地物）と、継ぎ目に触れる範囲と、世界を一周する輪（1 点だけの輪もあり、頂点の経度は境の広がりを
- * 表さない）は、経度では絞らない（緯度だけで見る）。`region` が無ければすべて近いとみなす。
+ * 錨の写しの頂点表の外接矩形が `region` と重なるか、集約地物を含むか。経度が半周を超えて広がる矩形（継ぎ目をまたぐ
+ * 辺・地物）と、継ぎ目に触れる範囲は、経度では絞らない（緯度だけで見る）。世界を一周する輪は、土地が頂点の範囲の外の極まで
+ * 届くので、緯度でも絞らない。`region` が無ければすべて近いとみなす。
  */
-export function nearRegion(history: FeatureHistory, region: Box | undefined): boolean {
-  if (region === undefined) return true;
-  const regionWraps = wraps(region);
-  return history.series.entries.some((entry) => {
-    const snap = entry.anchor.snapshot;
-    if (snap.features.some((f) => f.kind === FEATURE_KIND.Aggregate)) return true;
-    const box = boxOf(snap.vertices);
-    if (box === undefined) return false;
-    if (box.minLat > region.maxLat + NEAR_MARGIN || box.maxLat < region.minLat - NEAR_MARGIN) return false;
-    if (regionWraps || box.maxLon - box.minLon > 180 || snap.features.some(circlesWorld)) return true;
-    return box.minLon <= region.maxLon + NEAR_MARGIN && box.maxLon >= region.minLon - NEAR_MARGIN;
-  });
+export function snapshotNearRegion(snap: AnchorSnapshot, region: Box | undefined): boolean {
+  if (region === undefined || snap.features.some((f) => f.kind === FEATURE_KIND.Aggregate)) return true;
+  const box = boxOf(snap.vertices);
+  const circles = snap.features.some(circlesWorld);
+  if (box === undefined) return circles;
+  if (!circles && (box.minLat > region.maxLat + NEAR_MARGIN || box.maxLat < region.minLat - NEAR_MARGIN)) return false;
+  if (circles || wraps(region) || box.maxLon - box.minLon > 180) return true;
+  return box.minLon <= region.maxLon + NEAR_MARGIN && box.maxLon >= region.minLon - NEAR_MARGIN;
 }
 
 /** 頂点・辺が、範囲 `box` の近く（ゆとり {@link NEAR_MARGIN}）に掛かるか。経度は 360 度ずらした表記も近いと読む。 */
