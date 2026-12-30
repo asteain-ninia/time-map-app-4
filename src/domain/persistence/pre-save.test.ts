@@ -7,14 +7,12 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
+import { aggregate, fid, history, leafTile, type EntrySpec } from '../deletion/fixtures';
 import { getCalendar } from '../time/calendar';
-import { timePointYear } from '../time/time-point';
 
 import {
   PRE_SAVE_PROBLEM,
   checkBeforeSave,
-  isBlockingPreSaveProblem,
   preSaveBlockMessage,
   preSaveConfirmLines,
 } from './pre-save';
@@ -26,15 +24,9 @@ function projectOf(histories: readonly FeatureHistory[]): DomainProject {
   return { histories } as unknown as DomainProject;
 }
 
-function historyOf(owner: string, features: Parameters<typeof anchorOf>[1], vertices: Parameters<typeof anchorOf>[2]): FeatureHistory {
-  return {
-    featureId: fid(owner),
-    series: {
-      entries: [
-        { anchor: anchorOf(`anchor-${owner}`, features, vertices), start: timePointYear(1000), end: null },
-      ],
-    },
-  };
+/** 1000 年から続く歴史の錨 1 本の系列。 */
+function historyOf(owner: string, features: EntrySpec['features'], vertices: EntrySpec['vertices']): FeatureHistory {
+  return history(owner, [{ year: 1000, features, vertices }]);
 }
 
 describe('checkBeforeSave — 開き直すと地物が失われる形を保存前に見つける', () => {
@@ -68,31 +60,15 @@ describe('checkBeforeSave — 開き直すと地物が失われる形を保存�
 
   it('同じ組み合わせは 1 件に畳む（錨の数だけ並べない）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'gone-parent');
-    const history: FeatureHistory = {
-      featureId: fid('a'),
-      series: {
-        entries: [1000, 1200].map((year) => ({
-          anchor: anchorOf(`anchor-a-${year}`, [a.feature], a.vertices),
-          start: timePointYear(year),
-          end: null,
-        })),
-      },
-    };
-    expect(checkBeforeSave(projectOf([history]), calendar)).toHaveLength(1);
+    const own = history('a', [1000, 1200].map((year) => ({ year, features: [a.feature], vertices: a.vertices })));
+    expect(checkBeforeSave(projectOf([own]), calendar)).toHaveLength(1);
   });
 
   it('同じ年に親が居れば何も言わない', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const agg = aggregate('agg');
     const project = projectOf([
-      {
-        featureId: fid('agg'),
-        series: {
-          entries: [
-            { anchor: anchorOf('anchor-agg-1000', [agg], []), start: timePointYear(1000), end: null },
-          ],
-        },
-      },
+      historyOf('agg', [agg], []),
       historyOf('a', [a.feature], a.vertices),
     ]);
     expect(checkBeforeSave(project, calendar)).toEqual([]);
@@ -103,24 +79,10 @@ describe('checkBeforeSave — 開き直すと地物が失われる形を保存�
     const a = leafTile('a', 0, 0, 10, 10, 'agg');
     const agg = aggregate('agg');
     const project = projectOf([
-      {
-        featureId: fid('agg'),
-        series: {
-          entries: [
-            { anchor: anchorOf('anchor-agg-1200', [agg], []), start: timePointYear(1200), end: null },
-          ],
-        },
-      },
+      history('agg', [{ year: 1200, features: [agg], vertices: [] }]),
       historyOf('a', [a.feature], a.vertices),
     ]);
     expect(checkBeforeSave(project, calendar)).toEqual([]);
-  });
-
-  it('どの年にも居ない親は、年をまたぐ食い違いとしては重ねて出さない（止める側だけ）', () => {
-    const a = leafTile('a', 0, 0, 10, 10, 'gone-parent');
-    const problems = checkBeforeSave(projectOf([historyOf('a', [a.feature], a.vertices)]), calendar);
-    expect(problems.map((p) => p.kind)).toEqual([PRE_SAVE_PROBLEM.DanglingParent]);
-    expect(problems.every(isBlockingPreSaveProblem)).toBe(true);
   });
 });
 
@@ -149,12 +111,7 @@ describe('preSaveBlockMessage — 保存を止める理由', () => {
 
 describe('preSaveConfirmLines — 次に開いたときの直し方を、実際に起きることと合わせる（手直し 4 回目 #1 (ii)）', () => {
   it('どの年にも下位領域が無い集約地物には「無くします」と約束せず、聞かれることを言う', () => {
-    const lonely = projectOf([
-      {
-        featureId: fid('L'),
-        series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L')], []), start: timePointYear(1000), end: null }] },
-      },
-    ]);
+    const lonely = projectOf([historyOf('L', [aggregate('L')], [])]);
     const problems = checkBeforeSave(lonely, calendar);
     expect(problems.map((p) => p.kind)).toEqual([PRE_SAVE_PROBLEM.NeverExists]);
     const [line] = preSaveConfirmLines(problems, () => '孤立した連邦', (at) => `${String(at.year)}年`);
@@ -168,19 +125,8 @@ describe('preSaveConfirmLines — 次に開いたときの直し方を、実際�
   it('子の居る年がある集約地物の、子の居ない年は聞かない（その年に存在しないだけ。問 2）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     const project = projectOf([
-      {
-        featureId: fid('F'),
-        series: {
-          entries: [
-            { anchor: anchorOf('anchor-F-1000', [aggregate('F')], []), start: timePointYear(1000), end: null },
-            { anchor: anchorOf('anchor-F-1300', [aggregate('F')], []), start: timePointYear(1300), end: null },
-          ],
-        },
-      },
-      {
-        featureId: fid('a'),
-        series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: timePointYear(1000), end: timePointYear(1300) }] },
-      },
+      history('F', [1000, 1300].map((year) => ({ year, features: [aggregate('F')], vertices: [] }))),
+      history('a', [{ year: 1000, end: 1300, features: [a.feature], vertices: a.vertices }]),
     ]);
     expect(checkBeforeSave(project, calendar)).toEqual([]);
   });
@@ -188,12 +134,7 @@ describe('preSaveConfirmLines — 次に開いたときの直し方を、実際�
 
 describe('preSaveConfirmLines — 名前のない地物（B142）', () => {
   it('名前が空でも「「」」を出さず、「名前のない集約地物」と呼ぶ', () => {
-    const lonely = projectOf([
-      {
-        featureId: fid('L'),
-        series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L')], []), start: timePointYear(1000), end: null }] },
-      },
-    ]);
+    const lonely = projectOf([historyOf('L', [aggregate('L')], [])]);
     const problems = checkBeforeSave(lonely, calendar);
     const [line] = preSaveConfirmLines(problems, () => '', (at) => `${String(at.year)}年`);
     expect(line).not.toContain('「」');

@@ -9,7 +9,7 @@ import { serialize } from '../../domain/persistence/serialize';
 import { richValidProject } from '../../domain/persistence/fixtures';
 import { MAX_BASE_MAP_IMAGE_BYTES } from '../../domain/basemap/index';
 import { BASEMAP_ENTRY, MANIFEST_ENTRY } from '../io/entry-paths';
-import { buildTmap, deflateInThreadPool, readTmap } from '../io/tmap';
+import { buildTmap, readTmap } from '../io/tmap';
 import {
   DEFAULT_APP_PREFS,
   IPC_CHANNEL,
@@ -46,6 +46,7 @@ import {
 } from './ipc-handlers';
 import { SHELL_MAIN_STRINGS } from './strings';
 import { SHELL_IO_STRINGS } from '../io/strings';
+import { makeMemorySaveEnv } from '../io/fixtures-memory-save';
 import type { SaveEnv } from '../io/save';
 import { backupName } from '../io/backup';
 
@@ -61,54 +62,17 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
   disk: Map<string, Uint8Array>;
   saveCalls: string[];
 } {
-  const disk = new Map<string, Uint8Array>();
+  const { env, disk } = makeMemorySaveEnv();
   const saveCalls: string[] = [];
-  let pendingPath = '';
-  let pendingData: Uint8Array = new Uint8Array();
-  const dirOf = (p: string): string => p.slice(0, p.lastIndexOf('/'));
-  const nameOf = (p: string): string => p.slice(p.lastIndexOf('/') + 1);
-
   const saveEnv: SaveEnv = {
-    deflate: deflateInThreadPool,
+    ...env,
     atomicFs: {
-      open: async (p) => {
-        pendingPath = p;
+      ...env.atomicFs,
+      open: (p) => {
         saveCalls.push(p);
-        return 1;
-      },
-      write: async (_fd, data) => {
-        pendingData = data;
-      },
-      fsync: async () => {
-        disk.set(pendingPath, pendingData);
-      },
-      close: async () => {},
-      rename: async (from, to) => {
-        const d = disk.get(from);
-        if (d !== undefined) {
-          disk.set(to, d);
-          disk.delete(from);
-        }
-      },
-      unlink: async (p) => {
-        disk.delete(p);
+        return env.atomicFs.open(p);
       },
     },
-    backupFs: {
-      listDir: async (dir) => [...disk.keys()].filter((p) => dirOf(p) === dir).map(nameOf),
-      copyFile: async (s, d) => {
-        const data = disk.get(s);
-        if (data !== undefined) disk.set(d, data);
-      },
-      remove: async (p) => {
-        disk.delete(p);
-      },
-      modifiedAt: async (p) => (disk.has(p) ? 500 : undefined),
-    },
-    now: () => 1000,
-    token: () => 'tok',
-    splitPath: (full) => ({ dir: dirOf(full), name: nameOf(full) }),
-    joinPath: (dir, name) => `${dir}/${name}`,
   };
 
   let cur: string | undefined;
