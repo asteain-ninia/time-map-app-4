@@ -181,8 +181,8 @@ recordScenario(SAMPLE_ID, {
     expectSampleFileClean(report);
     // 地物は 3 つのまま。
     expect(saved.histories).toHaveLength(3);
-    // ニューファンドランドの錨は 1927 年と、1934・1949・2001 年の出来事の日の 4 本
-    // （1927 年の判断の日は資料で 3 月 1 日と 4 月 1 日の 2 通りあるので、年だけのまま）。
+    // ニューファンドランドの歴史の錨は 1927 年と、1934・1949・2001 年の出来事の日の 4 本（1927 年の
+    // 判断の日は資料で 3 月 1 日と 4 月 1 日の 2 通りあるので、年だけのまま）。
     const history = saved.histories.find((h) => h.featureId === NEWFOUNDLAND);
     expect(history?.series.entries.map((e) => e.start)).toEqual([Y1927, COMMISSION_FROM, JOINED, RENAMED].map(toTimePoint));
     const nf = (at: When) => featuresAtTime(saved, at).find((f) => f.id === NEWFOUNDLAND);

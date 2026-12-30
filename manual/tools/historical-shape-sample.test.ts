@@ -86,7 +86,7 @@ class Session {
   }
 }
 
-// 古い年の姿を丸ごと比べる。境に頂点が増えた見本では、この比較が本当に食い違うことも確かめる。
+// 古い年の状態を丸ごと比べる。境に頂点が増えた見本では、この比較で実際に食い違うことも確かめる。
 function oldDigest(project: DomainProject, at: number): string {
   const t = year(at);
   const features = [...featuresAt(project, t)].sort((a, b) => String(a.id).localeCompare(String(b.id)));

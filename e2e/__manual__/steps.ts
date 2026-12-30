@@ -25,7 +25,10 @@ export function stepButton(page: Page, delta: 1 | -1): Locator {
   return page.getByTestId('timeline-step').getByRole('button', { name: label, exact: true });
 }
 
-/** 時間軸の［次へ ▶］か［◀ 前へ］を押して、1 年動かす。動いた先が `expected` であることを確かめる（月日のある歴上点からは、隣の年の同じ月日へ動く）。 */
+/**
+ * 時間軸の［次へ ▶］か［◀ 前へ］を押して、1 年動かす。動いた先が `expected` であることを確かめる（月日のある
+ * 時点からは、隣の年の同じ月日へ動く）。
+ */
 export async function stepYear(
   ctx: ScenarioContext,
   delta: 1 | -1,
@@ -45,8 +48,9 @@ export async function jumpYear(ctx: ScenarioContext, year: number, options?: Ste
 }
 
 /**
- * 時間軸の年の欄に年を打ち、［月日 ▾］で月と日を打って［ジャンプ］を押す。月と日は、［未指定］を押して外してから
- * 打つ。年を打ち直したとき月日欄がどうなるかは前の状態で変わるため、月日は年を打った後に明示的に指定・未指定する。
+ * 時間軸の年の欄に年を入力し、［月日 ▾］で月と日を入力して［ジャンプ］を押す。月と日は、［未指定］を押して
+ * 外してから入力する。年を入力し直したとき月日欄がどうなるかは前の状態で変わるため、月日は年を入力した後に明示的に
+ * 指定または未指定にする。
  */
 export async function jumpDay(ctx: ScenarioContext, at: TimePoint, options?: StepOptions): Promise<void> {
   if (at.granularity !== 'yearMonthDay') throw new Error('月日のある歴上点を渡す（年だけなら `jumpYear`、月までなら `jumpMonth`）');
@@ -54,8 +58,8 @@ export async function jumpDay(ctx: ScenarioContext, at: TimePoint, options?: Ste
 }
 
 /**
- * 時間軸の年の欄に年を打ち、［月日 ▾］で月だけを打って［ジャンプ］を押す（日は［未指定］のまま）。
- * 出典で月までしか分からない出来事に使う。
+ * 時間軸の年の欄に年を入力し、［月日 ▾］で月だけを入力して［ジャンプ］を押す（日は［未指定］
+ * のまま）。出典で月までしか分からない出来事に使う。
  */
 export async function jumpMonth(ctx: ScenarioContext, at: TimePoint, options?: StepOptions): Promise<void> {
   if (at.granularity !== 'yearMonth') throw new Error('月までの歴上点を渡す（年だけなら `jumpYear`、月日までなら `jumpDay`）');
@@ -83,8 +87,8 @@ async function jumpMonthOrDay(ctx: ScenarioContext, at: TimePoint, options?: Ste
     await ctx.type(field(input), String(value));
   }
   if (at.granularity === 'yearMonth') {
-    // 前が月日の歴上点だと、年を打ち直しても日が残る（1958 年 2 月へ跳んで 2 月 4 日になった）。
-    // 日の［未指定］が押されていない（= 日が入っている）ときは押して外す。
+    // 前の状態が月日のある時点だと、年を入力し直しても日が残る（1958 年 2 月へ移動して 2 月 4
+    // 日になった）。日の［未指定］が押されていない（= 日が入っている）ときは押して外す。
     const dayUnset = field(RAIL_STRINGS.jumpFieldDayUnsetLabel(title));
     if ((await dayUnset.getAttribute('aria-pressed')) !== 'true') await ctx.click(dayUnset);
   }

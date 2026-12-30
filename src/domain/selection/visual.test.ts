@@ -1,6 +1,6 @@
 // U22 visual-classification tests — 地物側（FR-82: アクティブと頂点選択コンテキストは別々の
-// 視覚状態で、同時に有効になりうる）。頂点側（選択／ドラッグ中／表示上限）はハンドルの経路が
-// 決めるため、単体テストはそちらにある（`ui/map/active-feature-handles.test.ts` の FR-110 の門と
+// 視覚状態で、同時に有効になりうる）。頂点側（選択／ドラッグ中／表示上限）はハンドルの処理で
+// 決まるため、単体テストはそちらにある（`ui/map/active-feature-handles.test.ts` の FR-110 の検査と
 // 選択リングの免除、`render/edit-handles-layer.test.ts` の Dragging > Selected）。接続されていない
 // 頂点側の分類器は B2 で廃止した。
 

@@ -98,8 +98,9 @@ export interface OpenSampleOptions {
   /** `manual/samples/<id>/` の id。 */
   readonly sampleId: string;
   /**
-   * 録画を始める歴上点。年だけなら数、月・月日までなら `timePointYearMonth`・`timePointYearMonthDay`。
-   * 地物が年の途中から始まる見本は、その日まで進めてから開かないと一覧に地物が出ない（見本 21）。
+   * 録画を始める暦上の時点。年だけなら数値、月・月日までなら `timePointYearMonth`・
+   * `timePointYearMonthDay`。地物が年の途中から始まる見本は、その日まで進めてから開かないと一覧に
+   * 地物が出ない（見本 21）。
    */
   readonly year: When;
   /**
@@ -313,7 +314,7 @@ export function anchorSpans(project: DomainProject, id: string): [number | strin
   return history.series.entries.map((e) => [spanEnd(e.start), e.end === null ? null : spanEnd(e.end)]);
 }
 
-/** その歴上点の最上位の地物の id（その歴上点に存在しない上位領域を指す記録は最上位として扱う）。整列して返す。 */
+/** その時点の最上位の地物の id（その時点に存在しない上位領域を指す記録は最上位として扱う）。整列して返す。 */
 export function topLevelIdsAtTime(project: DomainProject, at: When): string[] {
   const features = featuresAtTime(project, at);
   const present = new Set(features.map((f) => f.id));
@@ -334,7 +335,7 @@ export function childIdsAtTime(project: DomainProject, at: When, parent: Feature
 }
 
 /**
- * その歴上点の形状だけの要約（頂点の座標と、面ごとの輪の頂点の並び）。名前・種別・上位領域が変わる年同士で、
+ * その時点の形状だけの要約（頂点の座標と、面ごとの輪の頂点の並び）。名前・種別・上位領域が変わる年同士で、
  * 形状が変わっていないことを比較するのに使う。
  */
 export function shapeDigest(project: DomainProject, at: When): string {
@@ -345,7 +346,7 @@ export function shapeDigest(project: DomainProject, at: When): string {
 }
 
 /**
- * その歴上点の頂点の座標だけの要約。地物の値（作業メモや名前）が変わる年同士で、頂点の位置が
+ * その時点の頂点の座標だけの要約。地物の値（作業メモや名前）が変わる年同士で、頂点の位置が
  * 変わっていないことを比較するのに使う。
  */
 export function vertexDigest(project: DomainProject, at: When): string {
@@ -353,8 +354,8 @@ export function vertexDigest(project: DomainProject, at: When): string {
 }
 
 /**
- * その歴上点の状態の要約（存在する地物の全部の値と、その歴上点の頂点の座標）。2 つのファイルで同じ年の要約が
- * 等しければ、その歴上点の地図と一覧は同じに見える。Map と Set はキーで整列して並べる。
+ * その時点の状態の要約（存在する地物の全部の値と、その時点の頂点の座標）。2 つのファイルで同じ年の要約が
+ * 等しければ、その時点の地図と一覧は同じに見える。Map と Set はキーで整列して並べる。
  */
 export function timeDigest(project: DomainProject, at: When): string {
   const features = [...featuresAt(project, toTimePoint(at))].sort((a, b) => String(a.id).localeCompare(String(b.id)));

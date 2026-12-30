@@ -50,8 +50,8 @@ describe('U30 結合 — reparentByContainment 境界頂点の穴 (bughunt2 回�
     const outer = [c(0, 0), c(20, 0), c(20, 20), c(0, 20)];
     const hole = [c(0, 5), c(10, 5), c(10, 15), c(0, 15)];
 
-    // 前提の確認: 穴の先頭頂点は外周の境界線上にある（Inside ではなく Boundary）。これが、旧
-    // inner[0] の 1 頂点だけで判定する処理に誤判定させていた条件である。
+    // 前提の確認: 穴の先頭頂点は外周の境界線上にある（Inside ではなく Boundary）。これが、以前の
+    // inner[0] の 1 頂点だけで判定する処理で誤判定が起きていた条件である。
     expect(pointInPolygon(hole[0]!, [outer])).toBe(POINT_LOCATION.Boundary);
 
     // ドーナツ (外環 + 穴) を 1 ポリゴンとして渡す。整列はこの段の内部で共通アンカーへ

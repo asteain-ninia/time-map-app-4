@@ -284,7 +284,7 @@ describe('RepairDialog — 増分 8D（N-22）', () => {
     };
     expect(describeInconsistency(inc)).not.toContain('f-9-1');
     // 増分 8D の手直し: 報告データしか無いときは「名前が無い」とは表示しない（名前があっても欄に ID
-    // が入ってくる種類なので、不明なだけ）。
+    // が入ってくる種類なので、名前が不明なだけ）。
     expect(describeInconsistency(inc)).toContain('名称不明の地物 1 件');
     expect(describeInconsistency(inc)).not.toContain('名前のない地物');
   });

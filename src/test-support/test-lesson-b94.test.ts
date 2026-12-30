@@ -354,9 +354,9 @@ function scanProduction(): RepoScan {
   return result;
 }
 
-// §5.101: 確定処理の束ねの `.ports` は重なり検出が空のため、`ports:` へそのまま渡さない（展開して渡す形も
-// 同様）。地図描画用の `render.ports` はカメラなどの入口であり、確定処理とは関係しない。変数に代入してから
-// 渡す記述は検出対象外。
+// §5.101: 確定処理をまとめたものの `.ports` は重なり検出が空のため、`ports:` へそのまま渡さない（展開して
+// 渡す形も同様）。地図描画用の `render.ports` はカメラなどの入口であり、確定処理とは関係しない。変数に
+// 代入してから渡す記述は検出対象外。
 function bundledPortsPassed(source: ts.SourceFile): string[] {
   const isBundled = (value: ts.Expression): boolean => {
     const target = unwrap(value);
