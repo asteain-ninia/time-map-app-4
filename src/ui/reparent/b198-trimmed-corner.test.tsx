@@ -33,9 +33,9 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
 import { createLiveAddBinding, createLiveAffiliationBinding, createLiveEditBinding } from '../consistency-binding';
+import { project } from '../fixtures-project';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { applyToEnd } from '../../test-support/apply-to-end';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -80,20 +80,6 @@ function history(owner: string, f: Face, years: readonly number[] = [YEAR]): Fea
         ),
       ),
     },
-  };
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

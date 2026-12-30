@@ -45,6 +45,7 @@ import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featureShapesAt } from '../discovery/marked-shapes';
+import { project as projectOf } from '../fixtures-project';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain/consistency/index';
 
@@ -62,24 +63,9 @@ import type { ScreenToWorld, FeatureAtPoint, ResolveShapes } from '../shell/tool
 import { REPARENT_STRINGS } from './strings';
 import { REPARENT_CHOICE, type ReparentChoice } from './ReparentOptionsDialog';
 import { REPARENT_TARGET_SOURCE, type ReparentTargetSource } from './useReparentTool';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** An axis-aligned [ox,ox+w]×[0,2] leaf + its vertices. */
 function rectLeaf(
@@ -111,7 +97,7 @@ function rectLeaf(
 function twoTopLevelLeaves(): DomainRoot {
   const a = rectLeaf('leaf-a', 'va', 0, 2); // [0,2]×[0,2]
   const b = rectLeaf('leaf-b', 'vb', 4, 2); // [4,6]×[0,2] — disjoint from A
-  let project = applyAddProposal(emptyProject(), {
+  let project = applyAddProposal(projectOf([]), {
     featureId: a.feature.id,
     anchorTime: ANCHOR,
     snapshot: { feature: a.feature, vertices: a.vertices, sharedCandidateIds: new Map() },

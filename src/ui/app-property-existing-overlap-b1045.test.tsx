@@ -1,7 +1,6 @@
 // B1045: 既存の領土の重なりを残して開いた文書でも、形を変えない属性編集を保存できる。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { fid } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
@@ -9,20 +8,10 @@ import type { DomainProject } from '../domain/persistence/index';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 const originalScrollIntoView = Element.prototype.scrollIntoView;
 afterEach(() => {
@@ -32,7 +21,7 @@ afterEach(() => {
 });
 
 const mount = (project: DomainProject): Promise<AppBench> =>
-  mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  mountApp(latestStore, project);
 
 async function startEditing(app: AppBench, year: number, selected: string): Promise<void> {
   await app.moveTo(year);
@@ -43,6 +32,7 @@ async function startEditing(app: AppBench, year: number, selected: string): Prom
 
 
 import {shapesAt} from './fixtures-edit-rig';
+import { latestStore } from './fixtures-store-capture';
 import {F,Y,leafOf,hist,project,verts,reopen,issues} from './fixtures-vanish-shape';
 import {serialize} from '../domain/persistence/index';
 import {createColorInfo} from '../domain/attributes';

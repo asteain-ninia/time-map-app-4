@@ -4,7 +4,6 @@
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { withAutoColorEnabled } from '../domain/attributes';
 import { PROCESS_STATUS } from '../domain/consistency/index';
@@ -20,24 +19,15 @@ import { timePointYear } from '../domain/time/time-point';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { buildEmptyProject } from './file-ops/save-context';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, featuresAt } from './live-lookup';
 import { buildDeleteAnchorIntent, buildEndHereIntent, type AnchorIntervalEditIntent } from './property/index';
 import { PROPERTY_STRINGS } from './property/messages';
-import type { SessionStore } from './state/store';
 import { applyToEnd } from '../test-support/apply-to-end';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -161,7 +151,7 @@ interface Opened {
 async function opened(fixture: DomainProject, year: number, selected: string): Promise<Opened> {
   const saved: ReturnType<typeof serialize>[] = [];
   const app = await mountApp(
-    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+    latestStore,
     fixture,
     ({ api }) => {
       const save: typeof api.save = async ({ manifest }) => {

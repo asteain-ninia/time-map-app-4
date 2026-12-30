@@ -15,8 +15,8 @@ import { createVertex } from '../domain/vertex';
 
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
 import { applyToEnd } from '../test-support/apply-to-end';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 vi.mock('../domain/geo/long-edge', async (importOriginal) => {
   const real = await importOriginal<typeof import('../domain/geo/long-edge')>();
@@ -50,17 +50,7 @@ describe('打ち直しが効かないとき', () => {
     const c = createCoordinate;
     const south = [-180, -90, 0, 90, 179.99].map((lon) => c(lon, -90));
     const north = [179.99, 90, 0, -90, -180].map((lon) => c(lon, -60));
-    let root: DomainRoot = {
-      histories: [],
-      settings: {
-        calendarId: 'gregorian',
-        gridSpacingDeg: 10,
-        snapDistancePx: 50,
-        autoColorDefault: true,
-      },
-      baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    let root: DomainRoot = project([]);
     let n = 0;
     const binding = createLiveAddBinding({
       getRoot: () => root,

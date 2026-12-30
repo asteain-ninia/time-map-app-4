@@ -3,7 +3,6 @@
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { MENU_ITEM_KIND } from '../domain/context-menu/items';
@@ -28,25 +27,17 @@ import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
 import { toPersistedUiSettings } from './file-ops/ui-settings-bridge';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { existingFeatureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
 import { SIDEBAR_CONTENT_STRINGS } from './shell/strings';
 import { DEFAULT_PROJECT_SETTINGS } from './state/settings';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE } from './state/store';
 import { formatThisTime, formatTimePoint } from './timeline/time-display';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -89,7 +80,7 @@ async function editingAt(
   selected: string | null = 'a',
   project: DomainProject = world(),
 ): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(latestStore, project);
   await app.click('mode-view');
   await moveTo(app, time);
   if (selected !== null) act(() => app.store.getState().setActiveFeature(fid(selected)));

@@ -2,27 +2,15 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/serialize';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
-const latest = (): StoreApi<SessionStore<DomainProject>> =>
-  captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>;
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(cleanup);
 
 it('B170: 一覧の矢印で非表示の地物を選び、「表示」のパネルのボタンへ Tab で移って再び表示する', async () => {
@@ -33,7 +21,7 @@ it('B170: 一覧の矢印で非表示の地物を選び、「表示」のパネ�
       return history(id, [{ year: 1000, features: [withName(t.feature, id)], vertices: t.vertices }]);
     }),
   };
-  const app = await mountApp(latest, project);
+  const app = await mountApp(latestStore, project);
   const user = userEvent.setup();
   await app.moveTo(1100);
   await app.click('sidebar-tab-list');

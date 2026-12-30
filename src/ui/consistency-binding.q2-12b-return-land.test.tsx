@@ -46,11 +46,11 @@ import {
 import { withOwnVertex } from '../test-support/own-vertex';
 import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
 import { featuresAt, leafAtPoint, verticesAt } from './live-lookup';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from './property/index';
 import { ANCHOR_INTERVAL_OP } from './property/contracts';
 import { UI_COMMAND_LABEL } from './shell/command-result';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -58,15 +58,6 @@ const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 
 function hist(id: string, year: number, features: readonly Feature[], vertices: readonly Vertex[]): FeatureHistory {
   return { featureId: fid(id), series: { entries: [createAnchorEntry(anchorOf(`anc-${id}-${String(year)}`, features, vertices), Y(year), null)] } };
-}
-
-function shell(histories: readonly FeatureHistory[]): DomainRoot {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
 }
 
 /** 0 年から最上位の面情報 `ids`（一辺 10 の四角を横に並べ、隣と共有頂点でつなぐ）。 */
@@ -78,18 +69,18 @@ function tiles(ids: readonly string[]): DomainRoot {
     made.push(t);
     histories.push(hist(id, 0, [t.feature], t.vertices));
   });
-  return shell(histories);
+  return project(histories);
 }
 
 /** 1000 年からの 40×40 の面 P（`withWest` なら、西に辺を共有する Q も置く）。 */
 function country(withWest = false): DomainRoot {
   if (!withWest) {
     const p = leafTile('P', 0, 0, 40, 40);
-    return shell([hist('P', 1000, [p.feature], p.vertices)]);
+    return project([hist('P', 1000, [p.feature], p.vertices)]);
   }
   const q = leafTile('Q', -40, 0, 40, 40);
   const p = leafTile('P', 0, 0, 40, 40, undefined, [q]);
-  return shell([hist('Q', 1000, [q.feature], q.vertices), hist('P', 1000, [p.feature], p.vertices)]);
+  return project([hist('Q', 1000, [q.feature], q.vertices), hist('P', 1000, [p.feature], p.vertices)]);
 }
 
 function access(root: DomainRoot) {
@@ -321,7 +312,7 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     const c = leafTile('C', 10, 0, 10, 10, 'P', [rest]);
     const k = leafTile('K', 30, 0, 10, 10, 'P');
     // 読み込める記録: P は初めから集約地物。C が居なくなる年にも、別の州 K と直轄領 D が残る。
-    const before = reopened(shell([
+    const before = reopened(project([
       hist('P', 1200, [aggregate('P')], []),
       hist('D', 1200, [d], rest.vertices),
       hist('C', 1200, [c.feature], c.vertices),
@@ -426,7 +417,7 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
     const ddAt = (corner: Vertex): Feature =>
       createLeafFeature(fid('dd'), createBasicAttributes('P 直轄領', 0, 1), COLOR, ddShape(corner), { parentId: fid('P'), directDomain: true });
     const moved = createVertex(p.vertices[2]!.id, { lon: 45, lat: 45 });
-    const root = shell([
+    const root = project([
       {
         featureId: fid('P'),
         series: {
@@ -559,7 +550,7 @@ describe('問 2 の段 Q2-12b: 州が居なくなった前の側の年の土地�
       ]),
       { parentId: fid('P'), directDomain: true },
     );
-    const root = shell([
+    const root = project([
       {
         featureId: fid('P'),
         series: {
@@ -791,7 +782,7 @@ describe('国を 1 枚の面に戻す年の形を、その年の隣の頂点に�
   });
 
   it('経度 180 度をまたぐ、へこみのある州の土地も全部返す', () => {
-    const p = shell([]);
+    const p = project([]);
     const vertices = acrossDateLine([[-20, 0], [20, 0], [20, 40], [-20, 40]]).map(([lon, lat], i) => createVertex(asVertexId(`P-v${String(i)}`), { lon, lat }));
     const feature = createLeafFeature(
       fid('P'),
@@ -919,7 +910,7 @@ describe('すぐ前と中身が同じになった歴史の錨を消す（所有�
     const renamed = { ...p.feature, attributes: createBasicAttributes('新 P', 0, 1) };
     const entry = (year: number, feature: Feature, end: number | null = null) =>
       createAnchorEntry(anchorOf(`p-${String(year)}`, [feature], p.vertices), Y(year), end === null ? null : Y(end));
-    const withEntries = (...entries: AnchorEntry[]): DomainRoot => shell([{ featureId: plain.featureId, series: { entries } }]);
+    const withEntries = (...entries: AnchorEntry[]): DomainRoot => project([{ featureId: plain.featureId, series: { entries } }]);
     const remove = (r: DomainRoot): DomainRoot => commitInterval(r, buildDeleteAnchorIntent(fid('P'), anchorIdOf(r, 'P', 1200)));
     expect(anchorYears(remove(withEntries(entry(1000, p.feature), entry(1200, renamed), entry(1300, p.feature))), 'P')).toEqual([1000]);
     expect(anchorYears(remove(withEntries(entry(1000, p.feature, 1100), entry(1200, renamed), entry(1300, p.feature))), 'P')).toEqual([1000, 1300]);
@@ -1278,7 +1269,7 @@ describe('B380 返った土地の新しい角の共有', () => {
     const wFeature = withLeafShape(w.feature, createShape([{ ...wRing,
       vertexIds: [wRing.vertexIds[0]!, wRing.vertexIds[1]!, oldMiddle.id, ...wRing.vertexIds.slice(2)],
     }]));
-    const root = shell([
+    const root = project([
       { featureId: fid('P'), series: { entries: [
         createAnchorEntry(anchorOf('anc-P-1000', [p.feature], p.vertices), Y(1000), null),
         createAnchorEntry(anchorOf('anc-P-1200', [aggregate('P')], []), Y(1200), null),
@@ -1316,7 +1307,7 @@ describe('B380 返った土地の新しい角の共有', () => {
     if (west.feature.kind !== FEATURE_KIND.Leaf || laterWest.feature.kind !== FEATURE_KIND.Leaf) throw Error('面がない');
     const dd = { ...west.feature, directDomain: true as const };
     const laterDD = { ...dd, shape: laterWest.feature.shape };
-    const root = shell([
+    const root = project([
       { featureId: fid('P'), series: { entries: [
         createAnchorEntry(anchorOf('anc-P-1200', [aggregate('P')], []), Y(1200), null),
         createAnchorEntry(anchorOf('anc-P-1300', [aggregate('P')], []), Y(1300), null),

@@ -4,32 +4,22 @@
 //   npx vitest run src/ui/app-manual-world-circling.test.tsx --maxWorkers=2
 import { act, cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { FEATURE_KIND, referencedVertexIds } from '../domain/feature';
-import { checkConsistency, type DomainProject } from '../domain/persistence/index';
+import { checkConsistency } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { readSourceText } from '../test-support/read-source-text';
 import { mountApp } from './fixtures-app-bench';
 import { field, named, screenText } from './fixtures-manual-reader';
+import { latestStore } from './fixtures-store-capture';
 import { project } from './fixtures-vanish-shape';
 import { box, circle, face, N, oneYear, S, type Face, type LonLat, type RingSpec } from './fixtures-world-circling';
 import { featuresAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.setConfig({ testTimeout: 30_000 });
 const originalScroll = Element.prototype.scrollIntoView;
 beforeEach(() => { Element.prototype.scrollIntoView = () => {}; });
@@ -44,7 +34,7 @@ const LAYERS = ['add', 'ring-edit', 'knife', 'merge', 'drill', 'map'].map((l) =>
 
 /** 国 `faces` のある地図を編集できる状態で開き、見出し `heading` の節を読む人。節の文に無い名前は押せない。 */
 async function reader(heading: string, faces: readonly Face[] = []) {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project(faces.map(oneYear)));
+  const app = await mountApp(latestStore, project(faces.map(oneYear)));
   await app.moveTo(1000);
   await app.click('mode-view');
   const part = [...doc.querySelectorAll('h2, h3')].find((h) => h.textContent === heading)!.parentElement!;

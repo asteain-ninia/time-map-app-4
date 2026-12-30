@@ -30,6 +30,7 @@ import { pointInPolygon, POINT_LOCATION } from '../../domain/geometry/predicates
 import { activeColor } from '../../render/feature-layer';
 import { HIT_KIND } from '../../domain/selection';
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../../domain/consistency/index';
 import { timePointYear } from '../../domain/time/time-point';
@@ -49,23 +50,8 @@ import type { AddSnapshot } from '../../domain/add/index';
 import { worldToScreen, screenToWorld, wrapTurnsForLonSpan } from '../../render';
 import type { Camera, Viewport } from '../../render';
 import type { DisplayControlInput } from '../../render/display-pipeline';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** A 4×4 square leaf with origin offset; corners at (ox,oy)…(ox+4,oy+4). */
 function squareLeaf(
@@ -180,7 +166,7 @@ describe('liveHitTestAt', () => {
 
   it('returns a VERTEX hit when the click is within the screen-px radius of a vertex (頂点優先)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0); // corner v at (0,0)
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     // Screen position of the (0,0) corner vertex.
     const corner = toScreen({ lon: 0, lat: 0 });
     const hit = liveHitTestAt(
@@ -196,7 +182,7 @@ describe('liveHitTestAt', () => {
 
   it('returns a FEATURE BODY hit when the click is inside the leaf but not near a vertex', () => {
     const a = squareLeaf('f-a', 'va', 0, 0); // covers [0,4]×[0,4]
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     const centre = { lon: 2, lat: 2 };
     const screen = toScreen(centre);
     const hit = liveHitTestAt({ root, time, toScreen, point: screen }, centre);
@@ -206,7 +192,7 @@ describe('liveHitTestAt', () => {
 
   it('returns EMPTY when the click is in empty space', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     const far = { lon: 50, lat: 50 };
     const hit = liveHitTestAt({ root, time, toScreen, point: toScreen(far) }, far);
     expect(hit.kind).toBe(HIT_KIND.Empty);
@@ -214,7 +200,7 @@ describe('liveHitTestAt', () => {
 
   it('prefers a vertex over the enclosing body when both are under the cursor', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     // The (4,4) corner vertex is inside the leaf body too; the vertex must win.
     const corner = { lon: 4, lat: 4 };
     const hit = liveHitTestAt({ root, time, toScreen, point: toScreen(corner) }, corner);
@@ -225,7 +211,7 @@ describe('liveHitTestAt', () => {
     // a の角 (4,4) と、そのすぐ隣の b の角 (4.3,4.3)。カーソルは a の角の真上。
     const a = squareLeaf('f-a', 'va', 0, 0);
     const b = squareLeaf('f-b', 'vb', 4.3, 4.3);
-    const root = commit(commit(emptyProject(), a, 1000), b, 1000);
+    const root = commit(commit(project([]), a, 1000), b, 1000);
     const corner = { lon: 4, lat: 4 };
     const input = { root, time, toScreen, point: toScreen(corner) };
     setHitIndexEnabledForTest(indexed);
@@ -247,7 +233,7 @@ describe('liveHitTestAt', () => {
 
   it('selects a stand-alone POINT feature as a body when clicked near it', () => {
     const p = pointFeature('f-p', 'vp', 3, 3);
-    const root = commit(emptyProject(), p, 1000);
+    const root = commit(project([]), p, 1000);
     const at = { lon: 3, lat: 3 };
     const hit = liveHitTestAt({ root, time, toScreen, point: toScreen(at) }, at);
     // A point's own vertex is the nearest vertex → vertex hit on its owner.
@@ -273,7 +259,7 @@ describe('liveHitTestAt', () => {
         [1, 5],
         [9, 5],
       ]);
-      let root = commit(emptyProject(), area, 1000);
+      let root = commit(project([]), area, 1000);
       root = commit(root, line, 1000);
       // Mid of the line segment (lon 5, lat 5): inside the area body AND on the line,
       // far (>8px at zoom 10) from every line endpoint and every area corner vertex.
@@ -288,7 +274,7 @@ describe('liveHitTestAt', () => {
       // vertex-first path landing on the point rather than the area body underneath.
       const area = bigSquareLeaf('f-area', 'var', 0, 0, 10); // [0,10]×[0,10]
       const point = pointFeature('f-pt', 'vpt', 5, 5); // inside the area
-      let root = commit(emptyProject(), area, 1000);
+      let root = commit(project([]), area, 1000);
       root = commit(root, point, 1000);
       const at = { lon: 5, lat: 5 };
       const hit = liveHitTestAt({ root, time, toScreen, point: toScreen(at) }, at);
@@ -306,7 +292,7 @@ describe('liveHitTestAt', () => {
         [1, 5],
         [9, 5],
       ]);
-      let root = commit(emptyProject(), area, 1000);
+      let root = commit(project([]), area, 1000);
       root = commit(root, line, 1000);
       // lon 5, lat 2: inside the area, ~3° (30 px) below the line at lat 5 — out of reach.
       const inAreaOnly = { lon: 5, lat: 2 };
@@ -338,7 +324,7 @@ describe('liveHitTestAt', () => {
         [179, 0],
         [-179, 0], // stored representative; drawn unwrapped at lon 181
       ]);
-      const root = commit(emptyProject(), ln, 1000);
+      const root = commit(project([]), ln, 1000);
       // The midpoint of the DRAWN segment is lon 180 (between 179 and 181), lat 0.
       const drawnMid = { lon: 180, lat: 0 };
       const hit = liveHitTestAt(
@@ -354,7 +340,7 @@ describe('liveHitTestAt', () => {
         [179, 0],
         [-179, 0],
       ]);
-      const root = commit(emptyProject(), ln, 1000);
+      const root = commit(project([]), ln, 1000);
       // lon 175 is ~4° (40 px at zoom 10) from the drawn run [179,181] — well outside the
       // 8 px grab radius, and far from either drawn endpoint. With the WRONGLY-unwrapped
       // ~358° body [179,-179] this point sits squarely ON the giant segment (a false hit,
@@ -399,7 +385,7 @@ describe('liveHitTestAt', () => {
         createBasicAttributes('f-agg', 0, 0),
         color,
       );
-      let root = commit(emptyProject(), { feature: agg, vertices: [] }, 1000);
+      let root = commit(project([]), { feature: agg, vertices: [] }, 1000);
       root = commit(root, childAp, 1000);
       root = commit(root, childBp, 1000);
       return { root, aggId, childAId: childAp.feature.id, childBId: childBp.feature.id };
@@ -498,7 +484,7 @@ describe('liveHitTestAt', () => {
         createBasicAttributes('f-agg2', 0, 0),
         color,
       );
-      let root = commit(emptyProject(), { feature: agg1, vertices: [] }, 1000);
+      let root = commit(project([]), { feature: agg1, vertices: [] }, 1000);
       root = commit(root, { feature: agg2, vertices: [] }, 1000);
       root = commit(root, { feature: withParentId(child1A.feature, agg1Id), vertices: child1A.vertices }, 1000);
       root = commit(root, { feature: withParentId(child1B.feature, agg1Id), vertices: child1B.vertices }, 1000);
@@ -553,7 +539,7 @@ describe('liveHitTestAt', () => {
         createAggregateFeature(maliId, createBasicAttributes('f-mali', 0, 0), color),
         fcId,
       );
-      let root = commit(emptyProject(), { feature: fc, vertices: [] }, 1000);
+      let root = commit(project([]), { feature: fc, vertices: [] }, 1000);
       root = commit(root, { feature: withParentId(sen.feature, maliId), vertices: sen.vertices }, 1000);
       root = commit(root, { feature: withParentId(sud.feature, maliId), vertices: sud.vertices }, 1000);
       root = commit(root, { feature: mali, vertices: [] }, 1000);
@@ -652,7 +638,7 @@ describe('liveHitTestAt', () => {
         createBasicAttributes('f-agg', 0, 0),
         color,
       );
-      let root = commit(emptyProject(), { feature: agg, vertices: [] }, 1000);
+      let root = commit(project([]), { feature: agg, vertices: [] }, 1000);
       root = commit(root, childAp, 1000);
       root = commit(root, childBp, 1000);
       return { root, aggId, childAId: childAp.feature.id };
@@ -723,7 +709,7 @@ describe('liveHitTestAt', () => {
 
     it('grabs a VERTEX shown only as a +360° replica', () => {
       const a = squareLeaf('f-a', 'va', 0, 0); // canonical corner at lon 0; replica at 360
-      const root = commit(emptyProject(), a, 1000);
+      const root = commit(project([]), a, 1000);
       // The (0,0) corner's REPLICA is at lon 360, lat 0 — on screen under wrapCamera.
       const replicaCorner = wrapToScreen({ lon: 360, lat: 0 });
       const hit = liveHitTestAt(
@@ -741,7 +727,7 @@ describe('liveHitTestAt', () => {
 
     it('grabs an AREA BODY shown only as a +360° replica', () => {
       const a = squareLeaf('f-a', 'va', 0, 0); // covers canonical [0,4]²; replica [360,364]²
-      const root = commit(emptyProject(), a, 1000);
+      const root = commit(project([]), a, 1000);
       // Centre of the replica body (lon 362, lat 2), away from any vertex.
       const replicaCentre = { lon: 362, lat: 2 };
       const screen = wrapToScreen(replicaCentre);
@@ -755,7 +741,7 @@ describe('liveHitTestAt', () => {
 
     it('grabs a POINT shown only as a +360° replica', () => {
       const p = pointFeature('f-p', 'vp', 3, 3); // canonical lon 3; replica lon 363
-      const root = commit(emptyProject(), p, 1000);
+      const root = commit(project([]), p, 1000);
       const at = { lon: 363, lat: 3 };
       const hit = liveHitTestAt(
         { root, time, toScreen: wrapToScreen, wrap, point: wrapToScreen(at) },
@@ -770,7 +756,7 @@ describe('liveHitTestAt', () => {
         [0, 2],
         [4, 2],
       ]); // canonical horizontal seg lon 0→4; replica lon 360→364
-      const root = commit(emptyProject(), ln, 1000);
+      const root = commit(project([]), ln, 1000);
       // Mid of the replica segment (lon 362, lat 2) — not near an endpoint.
       const mid = { lon: 362, lat: 2 };
       const hit = liveHitTestAt(
@@ -791,7 +777,7 @@ describe('liveHitTestAt', () => {
       // single edge would be re-read as the short way round — a genuinely wide area
       // is represented with each edge ≤ 180°.
       const big = bigSquareLeaf('f-big', 'vbig', 0, -80, 160); // canonical [0,160]×[-80,80]
-      const root = commit(emptyProject(), big, 1000);
+      const root = commit(project([]), big, 1000);
       const wideCamera: Camera = { centerLon: 820, centerLat: 0, zoom: 0.2 }; // view spans ~1000° (>2 turns)
       const wideToScreen = (w: { lon: number; lat: number }) =>
         worldToScreen(w, wideCamera, wrapViewport);
@@ -828,7 +814,7 @@ describe('liveHitTestAt', () => {
         createBasicAttributes('f-mpagg', 0, 0),
         color,
       );
-      let root = commit(emptyProject(), { feature: agg, vertices: [] }, 1000);
+      let root = commit(project([]), { feature: agg, vertices: [] }, 1000);
       root = commit(root, { feature: withParentId(childA.feature, aggId), vertices: childA.vertices }, 1000);
       root = commit(root, { feature: withParentId(childB.feature, aggId), vertices: childB.vertices }, 1000);
       // Centre of the SECOND polygon's +360° replica body (canonical lon 8 → replica 368),
@@ -866,7 +852,7 @@ describe('liveHitTestAt', () => {
       // A point at canonical lon 0. A tiny-zoom frame whose covered span is millions of
       // degrees → `wrapTurnsForLonSpan` returns thousands of turns (well below the cap).
       const p = pointFeature('f-zp', 'vzp', 0, 0);
-      const root = commit(emptyProject(), p, 1000);
+      const root = commit(project([]), p, 1000);
       // A tiny zoom whose covered span is ~7.2 million degrees → tens of thousands of turns,
       // yet the 8px grab radius is only a small fraction of that span (so the cursor window
       // is a SMALL slice of the drawn turn list — the clamp's win is unambiguous here).
@@ -909,7 +895,7 @@ describe('liveHitTestAt', () => {
       // the point's lat so no replica is within the grab radius). The clamp must not invent
       // a hit, and must not iterate the whole turn list to decide so.
       const p = pointFeature('f-zp2', 'vzp2', 0, 0);
-      const root = commit(emptyProject(), p, 1000);
+      const root = commit(project([]), p, 1000);
       const tinyCamera: Camera = { centerLon: 3_600_000, centerLat: 0, zoom: 5e-5 };
       const tinyViewport: Viewport = { widthCss: 360, heightCss: 360, devicePixelRatio: 1 };
       const drawnTurns = wrapTurnsForLonSpan(0, 0, tinyCamera, tinyViewport);
@@ -983,7 +969,7 @@ describe('liveHitTestAt', () => {
         [2, 2], // middle vertex — this one we drop
         [4, 2],
       ]);
-      const committed = commit(emptyProject(), ln, 1000);
+      const committed = commit(project([]), ln, 1000);
       const root = dropVertex(committed, asVertexId('vcl-1'));
       return { root, lineId: ln.feature.id };
     }
@@ -1024,7 +1010,7 @@ describe('liveHitTestAt', () => {
         [2, 2],
         [4, 2],
       ]);
-      const root = commit(emptyProject(), ln, 1000);
+      const root = commit(project([]), ln, 1000);
       const endpoint = { lon: 0, lat: 2 };
       const hit = liveHitTestAt(
         { root, time, toScreen, point: toScreen(endpoint) },
@@ -1054,7 +1040,7 @@ describe('liveHitTestAt', () => {
       // lineFeature builds a vertex per point; one point ⇒ a 1-vertex line.
       const ln = lineFeature('f-solo', 'vsolo', [[lon, lat]]);
       expect(ln.feature.kind === 'line' && ln.feature.vertexIds.length).toBe(1);
-      return { root: commit(emptyProject(), ln, 1000), lineId: ln.feature.id };
+      return { root: commit(project([]), ln, 1000), lineId: ln.feature.id };
     }
 
     it('does NOT select the line via its single (invisible) VERTEX', () => {
@@ -1154,7 +1140,7 @@ describe('liveHitTestAt — active-feature edge-midpoint handles (FR-87)', () =>
 
   it('returns an EDGE hit at a leaf edge midpoint of the ACTIVE feature (ring + endpoints)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0); // corners (0,0)(4,0)(4,4)(0,4)
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     // Midpoint of the bottom edge va-0(0,0)→va-1(4,0) is (2,0), inside the body but far
     // (>8px at zoom 10) from every corner vertex.
     const mid = { lon: 2, lat: 0 };
@@ -1173,7 +1159,7 @@ describe('liveHitTestAt — active-feature edge-midpoint handles (FR-87)', () =>
 
   it('does NOT return an edge hit when the feature is not the active feature', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     // An interior point near the bottom edge but strictly inside the body: with NO active
     // feature the edge handles are not probed, so this resolves to the body (not an Edge).
     const inside = { lon: 2, lat: 1 };
@@ -1184,7 +1170,7 @@ describe('liveHitTestAt — active-feature edge-midpoint handles (FR-87)', () =>
 
   it('prefers a VERTEX over an edge midpoint within the same radius (頂点優先)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     // Click exactly on the corner vertex va-0 (0,0): the vertex handle must win over any
     // edge handle whose midpoint is also nearby.
     const corner = { lon: 0, lat: 0 };
@@ -1201,7 +1187,7 @@ describe('liveHitTestAt — active-feature edge-midpoint handles (FR-87)', () =>
       [0, 0],
       [10, 0],
     ]);
-    const root = commit(emptyProject(), ln, 1000);
+    const root = commit(project([]), ln, 1000);
     // Midpoint of the single segment vl-0(0,0)→vl-1(10,0) is (5,0), far from both ends.
     const mid = { lon: 5, lat: 0 };
     const hit = liveHitTestAt(
@@ -1252,7 +1238,7 @@ describe('liveHitTestAt — aggregation-omitted ACTIVE leaf vertex handles (acti
       createBasicAttributes('f-agg', 0, 0),
       color,
     );
-    let root = commit(emptyProject(), { feature: agg, vertices: [] }, 1000);
+    let root = commit(project([]), { feature: agg, vertices: [] }, 1000);
     root = commit(root, childAp, 1000);
     root = commit(root, childBp, 1000);
     return { root, aggId, childAId: childAp.feature.id, childBId: childBp.feature.id };
@@ -1417,7 +1403,7 @@ describe('verticesInRectangle (FR-80 rubber-band)', () => {
   it('returns the vertices of a leaf inside the world box', () => {
     // A 4×4 square leaf with corners at (0,0)..(4,4).
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     // A box that encloses the two lower corners (0,0) and (4,0) but not the upper ones.
     const hit = verticesInRectangle({ root, time }, { lon: -1, lat: -1 }, { lon: 5, lat: 1 });
     expect(hit).not.toBeNull();
@@ -1427,7 +1413,7 @@ describe('verticesInRectangle (FR-80 rubber-band)', () => {
 
   it('returns all four corners when the box encloses the whole leaf (corner order agnostic)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     // Opposite corners given in a non-min/max order (the box is normalized internally).
     const hit = verticesInRectangle({ root, time }, { lon: 5, lat: 5 }, { lon: -1, lat: -1 });
     expect(hit).not.toBeNull();
@@ -1443,7 +1429,7 @@ describe('verticesInRectangle (FR-80 rubber-band)', () => {
 
   it('returns null when the box contains no vertex (教訓 5.18 nothing-inside)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     const hit = verticesInRectangle({ root, time }, { lon: 50, lat: 50 }, { lon: 60, lat: 60 });
     expect(hit).toBeNull();
   });
@@ -1452,7 +1438,7 @@ describe('verticesInRectangle (FR-80 rubber-band)', () => {
     // Two disjoint square leaves; a box that encloses BOTH must resolve to a single owner.
     const a = squareLeaf('f-a', 'va', 0, 0); // [0,4]²
     const b = squareLeaf('f-b', 'vb', 10, 0); // [10,14]×[0,4]
-    let root = commit(emptyProject(), a, 1000);
+    let root = commit(project([]), a, 1000);
     root = commit(root, b, 1000);
     const hit = verticesInRectangle({ root, time }, { lon: -1, lat: -1 }, { lon: 20, lat: 5 });
     expect(hit).not.toBeNull();
@@ -1479,7 +1465,7 @@ describe('verticesInRectangle (FR-80 rubber-band)', () => {
     });
     const a = leaf('f-a', [vertex('a-0', 0, 0), shared[0], shared[1], vertex('a-1', 0, 10)]);
     const b = leaf('f-b', [shared[0], vertex('b-0', 20, 0), vertex('b-1', 20, 10), shared[1]]);
-    const root = commit(commit(emptyProject(), a, 1000), b, 1000);
+    const root = commit(commit(project([]), a, 1000), b, 1000);
     const around = (lon0: number, lon1: number) =>
       [{ lon: lon0, lat: -1 }, { lon: lon1, lat: 11 }] as const;
     const ids = (...names: string[]) => new Set(names.map(asVertexId));
@@ -1535,7 +1521,7 @@ describe('verticesInRectangle (FR-80 rubber-band)', () => {
 
     it('a box around a +360° replica selects the leaf (same set the click hit-test grabs)', () => {
       const a = squareLeaf('f-a', 'va', 0, 0); // canonical [0,4]²; replica [360,364]²
-      const root = commit(emptyProject(), a, 1000);
+      const root = commit(project([]), a, 1000);
       // Box drawn around the replica: continuous world lon [359, 365], lat [-1, 5]. It
       // encloses all four replica corners (lon 360/364, lat 0/4) yet no canonical vertex
       // lon (0..4) lies in [359,365] — so the raw-lon compare finds nothing (the bug).
@@ -1574,7 +1560,7 @@ describe('verticesInRectangle (FR-80 rubber-band)', () => {
 
     it('does NOT over-select: a box around the replica does not grab a canonical-only vertex', () => {
       const a = squareLeaf('f-a', 'va', 0, 0); // replica [360,364]²
-      const root = commit(emptyProject(), a, 1000);
+      const root = commit(project([]), a, 1000);
       // A box that hugs ONLY the replica's lower-left corner region [359,361]×[-1,1]:
       // it must contain exactly the replica of the (0,0) corner (lon 360), and none of
       // the other replica corners (lon 364) nor any spurious replica.
@@ -1589,7 +1575,7 @@ describe('verticesInRectangle (FR-80 rubber-band)', () => {
 
     it('unpanned box still selects by canonical lon (no regression when a wrap frame is present)', () => {
       const a = squareLeaf('f-a', 'va', 0, 0); // [0,4]²
-      const root = commit(emptyProject(), a, 1000);
+      const root = commit(project([]), a, 1000);
       // A CANONICAL-frame box (lon [-1,5]) with the DEFAULT (unpanned) camera as the wrap
       // frame: the canonical position IS on-screen, so the renderer draws offset 0 and the
       // enumeration includes it — the leaf is selected exactly as the pre-wrap code did.
@@ -1621,7 +1607,7 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
 
   it('個別非表示: clicking a hidden stand-alone leaf selects nothing (消したのに掴めない)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0); // [0,4]×[0,4]
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     const centre = { lon: 2, lat: 2 };
     const filter = setIndividualHidden(DEFAULT_FILTER_STATE, a.feature.id, true);
     const hit = liveHitTestAt(
@@ -1634,7 +1620,7 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
   it('種別オフ: hiding the POINT over an area makes the click fall through to the AREA body', () => {
     const area = bigSquareLeaf('f-area', 'var', 0, 0, 10); // [0,10]²
     const point = pointFeature('f-pt', 'vpt', 5, 5); // drawn on top, inside the area
-    let root = commit(emptyProject(), area, 1000);
+    let root = commit(project([]), area, 1000);
     root = commit(root, point, 1000);
     const at = { lon: 5, lat: 5 };
 
@@ -1670,7 +1656,7 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
         ),
         vertices: bVertices,
       };
-      const root = commit(commit(emptyProject(), a, 1000), b, 1000);
+      const root = commit(commit(project([]), a, 1000), b, 1000);
       return { root, hiddenId: a.feature.id, visibleId: b.feature.id, at: { lon: 4, lat: 0 } };
     };
 
@@ -1749,7 +1735,7 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
 
   it('再表示: un-hiding a feature makes it selectable again (復活)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     const centre = { lon: 2, lat: 2 };
     const hidden = setIndividualHidden(DEFAULT_FILTER_STATE, a.feature.id, true);
     expect(
@@ -1770,7 +1756,7 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
   // 見えているものは掴める、を当たり判定の側でも固定する。
   it('必ず描く: 隠れていても「選んでいる」地物は本体を掴める（手直し B7 / §D.6）', () => {
     const a = squareLeaf('f-a', 'va', 0, 0); // [0,4]×[0,4]
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     const centre = { lon: 2, lat: 2 };
     const filter = setIndividualHidden(DEFAULT_FILTER_STATE, a.feature.id, true);
 
@@ -1793,7 +1779,7 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
     // 選んでいるあいだは隠れたままである（不要な地物まで選択できるようになっていない）。
     const a = squareLeaf('f-a', 'va', 0, 0);
     const b = squareLeaf('f-b', 'vb', 20, 20);
-    let root = commit(emptyProject(), a, 1000);
+    let root = commit(project([]), a, 1000);
     root = commit(root, b, 1000);
     const centre = { lon: 2, lat: 2 };
     const filter = setIndividualHidden(DEFAULT_FILTER_STATE, a.feature.id, true);
@@ -1809,7 +1795,7 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
     // leaves (FR-87); but an FR-113-HIDDEN active feature must expose none — so clicking
     // its vertex resolves to EMPTY, not a Vertex hit (defense-in-depth for the heal).
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     const corner = { lon: 0, lat: 0 };
     const filter = setIndividualHidden(DEFAULT_FILTER_STATE, a.feature.id, true);
     const hit = liveHitTestAt(
@@ -1838,7 +1824,7 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
     const b = squareLeaf('f-b', 'vb', 6, 0);
     const agg = asFeatureId('f-agg');
     let root = commit(
-      emptyProject(),
+      project([]),
       { feature: createAggregateFeature(agg, createBasicAttributes('f-agg', 0, 0), color), vertices: [] },
       1000,
     );
@@ -1865,7 +1851,7 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
     const fed = asFeatureId('f-fed');
     const rep = asFeatureId('f-rep');
     let root = commit(
-      emptyProject(),
+      project([]),
       { feature: createAggregateFeature(fed, createBasicAttributes('f-fed', 0, 0), color), vertices: [] },
       1000,
     );
@@ -2090,7 +2076,7 @@ describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドル
 
   it('省略すれば従来どおり頂点が返る（既定は true。既存の契約が生きている）', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     const hit = liveHitTestAt(
       { root, time, toScreen, point: toScreen(nearCorner) },
       nearCorner,
@@ -2101,7 +2087,7 @@ describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドル
 
   it('handlesDrawn:false ⇒ 頂点の真上でも、その頂点を持つ地物の本体が返る', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     const hit = liveHitTestAt(
       { root, time, toScreen, handlesDrawn: false, point: toScreen(nearCorner) },
       nearCorner,
@@ -2113,7 +2099,7 @@ describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドル
 
   it('handlesDrawn:true を明示しても従来どおり頂点（true/false が対称に効く）', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     const hit = liveHitTestAt(
       { root, time, toScreen, handlesDrawn: true, point: toScreen(nearCorner) },
       nearCorner,
@@ -2123,7 +2109,7 @@ describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドル
 
   it('省略すれば辺中点は従来どおり Edge が返る（FR-87 の既存の契約）', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     const hit = liveHitTestAt(
       { root, time, toScreen, activeFeature: a.feature.id, point: toScreen(nearEdgeMid) },
       nearEdgeMid,
@@ -2133,7 +2119,7 @@ describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドル
 
   it('handlesDrawn:false ⇒ 辺中点の真上でも本体が返る（辺の掴みも消える）', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     const hit = liveHitTestAt(
       {
         root,
@@ -2156,7 +2142,7 @@ describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドル
       [0, 0],
       [10, 0],
     ]);
-    const root = commit(emptyProject(), ln, 1000);
+    const root = commit(project([]), ln, 1000);
     const mid = { lon: 5, lat: 0 };
     const hit = liveHitTestAt(
       { root, time, toScreen, handlesDrawn: false, point: toScreen(mid) },
@@ -2170,7 +2156,7 @@ describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドル
     // 点は「頂点しか持たない地物」なので、頂点を返さなくする直しが行き過ぎると
     // **点が丸ごと選べなくなる**。本体として返ることを固定する。
     const p = pointFeature('f-p', 'vp', 3, 3);
-    const root = commit(emptyProject(), p, 1000);
+    const root = commit(project([]), p, 1000);
     const at = { lon: 3, lat: 3 };
     const hit = liveHitTestAt(
       { root, time, toScreen, handlesDrawn: false, point: toScreen(at) },
@@ -2182,7 +2168,7 @@ describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドル
 
   it('handlesDrawn:false でも何も無い所は空のまま（本体を作り出さない）', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     const far = { lon: 50, lat: 50 };
     const hit = liveHitTestAt(
       { root, time, toScreen, handlesDrawn: false, point: toScreen(far) },
@@ -2195,7 +2181,7 @@ describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドル
     // 1 点だけ検証して通すと「たまたまその角だけ落ちた」を見逃す。角 4 つと辺の中点 4 つをすべて
     // 検証し、返るのが本体だけであることを保証する。
     const a = squareLeaf('f-a', 'va', 0, 0); // 角 (0,0)(4,0)(4,4)(0,4)
-    const root = commit(emptyProject(), a, 1000);
+    const root = commit(project([]), a, 1000);
     const probes = [
       { lon: 0.2, lat: 0.2 },
       { lon: 3.8, lat: 0.2 },
@@ -2243,7 +2229,7 @@ describe('B1291: 周回した点・線が画面の端に見えるときも掴め
       const line = lineFeature('line','vl',[[at(.5),-10],[at(.5),10]]);
       const edge = side<0?0:viewport.widthCss;
       const pos = {x:edge-side*.25,y:180},world=screenToWorld(pos,camera,viewport);
-      const pRoot=commit(emptyProject(),point,1000), lRoot=commit(emptyProject(),line,1000);
+      const pRoot=commit(project([]),point,1000), lRoot=commit(project([]),line,1000);
       const common={time:timePointYear(1000),point:pos,toScreen:screen,wrap:{camera,viewport}};
       for (const indexed of [false,true]) {
         setHitIndexEnabledForTest(indexed);

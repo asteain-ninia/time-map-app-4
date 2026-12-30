@@ -3,23 +3,19 @@
 // 処理のスケジュールだけを手動で進められるように差し替える（計算・ホスト側の配線・状態行は本物）。
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { aggregate, history, leafTile } from '../../domain/deletion/fixtures';
 import { asFeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence';
 import { mountApp, type AppBench } from '../fixtures-app-bench';
+import { latestStore } from '../fixtures-store-capture';
 import { SENTENCE_END } from '../shell/strings';
-import type { SessionStore } from '../state/store';
 import { buildEmptyProject } from './save-context';
 import { REPAIR_STRINGS } from './strings';
 
-const harness=vi.hoisted(()=>({stores:[] as unknown[],queued:[] as (()=>void)[],started:0,time:0}));
-vi.mock('../state/store', async(importActual)=>{
-  const actual=await importActual<typeof import('../state/store')>();
-  return {...actual,createSessionStore:(options:never)=>{
-    const store:unknown=actual.createSessionStore(options);harness.stores.push(store);return store;
-  }};
-});
+const harness=vi.hoisted(()=>({queued:[] as (()=>void)[],started:0,time:0}));
+vi.mock('../state/store', async (load) =>
+  (await import('../fixtures-store-capture')).captureStores(await load()),
+);
 // 時計は読むたびに 10ms 進める。区切りの長さ（6ms）を毎回超えるので、計算は 1 歩ごとに予約を挟む。
 vi.mock('../shell/process-progress', async(importActual)=>{
   const actual=await importActual<typeof import('../shell/process-progress')>();
@@ -29,7 +25,7 @@ vi.mock('../shell/process-progress', async(importActual)=>{
   };
   return {...actual,runBackgroundSteps};
 });
-afterEach(()=>{cleanup();vi.restoreAllMocks();harness.stores.length=0;harness.queued.length=0;harness.started=0;});
+afterEach(()=>{cleanup();vi.restoreAllMocks();harness.queued.length=0;harness.started=0;});
 
 const noticeText='共有頂点でつながっていない境界';
 function fixture(withWarning:boolean,broken=false,year=0):DomainProject{
@@ -41,7 +37,7 @@ function fixture(withWarning:boolean,broken=false,year=0):DomainProject{
   }
   return {...buildEmptyProject(),histories};
 }
-const mount=(p:DomainProject)=>mountApp(()=>harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,p,undefined,{waitForCommit:false});
+const mount=(p:DomainProject)=>mountApp(latestStore,p,undefined,{waitForCommit:false});
 /** 予約された区切りを 1 つ進める。 */
 const step=async(app:AppBench)=>{act(()=>{harness.queued.shift()?.();});await app.flush();};
 /** 予約された区切りを、無くなるまで進める。 */

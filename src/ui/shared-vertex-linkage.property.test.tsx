@@ -43,7 +43,7 @@ import { createVertex, createVertexStore, getVertex, type VertexStore } from '..
 import { buildUnsharePlan } from './live-unshare';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { ringHierarchyViolationsIntroduced, ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
+import { project } from './fixtures-project';
 
 const SEED = 3004;
 const NUM_RUNS = 150;
@@ -78,18 +78,13 @@ function line(id: string, points: readonly Pt[]) {
 }
 
 function baseProject(): DomainProject {
-  return {
-    histories: [
-      face('A', [['a0', 0, 0], ['s0', 10, 0], ['s1', 10, 10], ['a3', 0, 10]]),
-      face('B', [['s0', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['s1', 10, 10]]),
-      face('C', [['c0', 30, 0], ['c1', 40, 0], ['c2', 40, 10], ['c3', 30, 10]]),
-      line('L', [['l0', 0, 30], ['m', 10, 30], ['l2', 20, 30]]),
-      line('M', [['m', 10, 30], ['n1', 10, 40], ['n2', 10, 50]]),
-    ],
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return project([
+    face('A', [['a0', 0, 0], ['s0', 10, 0], ['s1', 10, 10], ['a3', 0, 10]]),
+    face('B', [['s0', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['s1', 10, 10]]),
+    face('C', [['c0', 30, 0], ['c1', 40, 0], ['c2', 40, 10], ['c3', 30, 10]]),
+    line('L', [['l0', 0, 30], ['m', 10, 30], ['l2', 20, 30]]),
+    line('M', [['m', 10, 30], ['n1', 10, 40], ['n2', 10, 50]]),
+  ]);
 }
 
 // ---------------------------------------------------------------------------

@@ -46,12 +46,12 @@ import { participantDisplayName } from './conflict/participant-name';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { createLiveAddBinding, createLiveKnifeBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
 import { verticesAt } from './live-lookup';
 import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { formatTimePoint } from './timeline/time-display';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { splitOnScreen } from '../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -82,17 +82,6 @@ const history = (
       ),
     ),
   },
-});
-const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
-  histories,
-  settings: {
-    calendarId: 'gregorian',
-    gridSpacingDeg: 10,
-    snapDistancePx: 50,
-    autoColorDefault: true,
-  },
-  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  uiSettings: DEFAULT_UI_SETTINGS,
 });
 
 // 甲（K）: 0 年の四角。3000 年に右上の角 k1 を内側へ動かす（乙と重ならない向き）。

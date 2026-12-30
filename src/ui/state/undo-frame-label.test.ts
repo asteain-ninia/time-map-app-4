@@ -26,7 +26,7 @@ import { featureByIdAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { COMMAND_LABEL_TEXT } from '../shell/command-result-strings';
 import { createUndoFrameLabels, soleTouchedFeatureName } from './undo-frame-label';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { project as projectOf } from '../fixtures-project';
 
 function command(label: string): Command<number> {
   const outcome = { state: 0, result: createCommandResult({}) };
@@ -93,8 +93,7 @@ describe('対象の名前を引く', () => {
   const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
   function project(...names: readonly (readonly [id: string, name: string])[]): DomainProject {
-    return {
-      histories: names.map(([id, name]) => {
+    return projectOf(names.map(([id, name]) => {
         const vertices = [
           [0, 0],
           [2, 0],
@@ -122,16 +121,7 @@ describe('対象の名前を引く', () => {
             ],
           },
         };
-      }),
-      settings: {
-        calendarId: 'gregorian',
-        gridSpacingDeg: 10,
-        snapDistancePx: 50,
-        autoColorDefault: true,
-      },
-      baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+      }));
   }
 
   const A = asFeatureId('a');

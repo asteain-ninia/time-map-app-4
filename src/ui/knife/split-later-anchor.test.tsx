@@ -21,7 +21,7 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids'
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, projectOf } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -68,18 +68,13 @@ const LATER = [
 ] as const;
 
 function rootWith(later: LeafFeature, laterVertices: readonly Vertex[]): DomainRoot {
-  return {
-    histories: [
-      history('P', [
-        [1000, leaf('P', 'P', P_RING), P_V],
-        [1400, later, laterVertices],
-      ]),
-      history('N', [[1000, leaf('N', 'N', ['p1', 'n1', 'n2', 'p2']), N_V]]),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    history('P', [
+      [1000, leaf('P', 'P', P_RING), P_V],
+      [1400, later, laterVertices],
+    ]),
+    history('N', [[1000, leaf('N', 'N', ['p1', 'n1', 'n2', 'p2']), N_V]]),
+  ]);
 }
 
 /**

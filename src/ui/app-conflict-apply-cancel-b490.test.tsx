@@ -2,7 +2,6 @@
 // 実行しても、結果は記録に入らない。実際の App と確定の手続きで確認する（差し替えるのは時計と描画の予約だけ）。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createBasicAttributes } from '../domain/attributes';
 import type { ProcessSteps } from '../domain/consistency';
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -12,18 +11,13 @@ import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import { pressRaw, runScheduled } from './fixtures-raw-input';
+import { latestStore } from './fixtures-store-capture';
 import type { StepRunnerOptions } from './shell/process-progress';
-import type { SessionStore } from './state/store';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[], queued: [] as (() => void)[], time: 0 }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+const harness = vi.hoisted(() => ({ queued: [] as (() => void)[], time: 0 }));
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.mock('./shell/process-progress', async (importActual) => {
   const actual = await importActual<typeof import('./shell/process-progress')>();
   return { ...actual, runProcessSteps: <T,>(steps: ProcessSteps<T>, options: StepRunnerOptions<T>) =>
@@ -58,7 +52,7 @@ const phase = (): string | null => screen.queryByTestId('add-tool')?.getAttribut
 const vertexCount = (): string | null => screen.queryByTestId('add-vertex-count')?.textContent ?? null;
 /** 面を描き、名前を入れて［保存］を押し、計算の途中で返す。`lon` が -20 ならA国に重なる。 */
 async function saveArea(lon: number): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project(), undefined, { waitForCommit: false });
+  const app = await mountApp(latestStore, project(), undefined, { waitForCommit: false });
   await app.moveTo(1200);
   await app.click('mode-view');
   await app.click('tool-add.area');

@@ -22,12 +22,12 @@ import { buildTmap } from '../../shell/io/tmap';
 import { applyToEnd } from '../../test-support/apply-to-end';
 import { createLiveAddBinding, createLiveKnifeBinding, createLiveMergeBinding, createLiveShapeEditBinding } from '../consistency-binding';
 import { tryCreateDeleteFeatureCommandForRoot } from '../delete-feature-command';
+import { project } from '../fixtures-project';
 import { clearLiveLookupCache, featuresAt, verticesAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { maybeComposeAutoRecolor } from './recolor-binding';
 import { buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
 import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 // 変更するのは再配色の隣接入力を取得する処理だけ。対照でも同じ実際の maybeComposeAutoRecolor が、
 // 対象色・新しくできた面・より新しい年の錨・パレット・コマンド結果の処理を行う。対照は毎回前後の全
@@ -82,14 +82,9 @@ function initial():Root{
   const cap=tile('polar-cap',[polar,point('pole2',-30,70),point('pole3',90,70)],'north');
   const rim=tile('polar-edge',[point('rim-left',-155,64),point('rim-right',-145,64),polar]);
   const all=[a,b,c,d,west,east,cap,rim];
-  return {
-    histories:all.map(t=>history(t.feature.id,years.map(year=>({
-      year,features:[{...t.feature,attributes:{...t.feature.attributes,name:t.feature.id+'@'+year}}],vertices:t.vertices,
-    })))),
-    settings:{calendarId:'gregorian',gridSpacingDeg:10,snapDistancePx:50,autoColorDefault:true},
-    baseMap:{source:'s',meta:{lonWest:-180,lonEast:180,latNorth:90,latSouth:-90}},
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return project(all.map(t=>history(t.feature.id,years.map(year=>({
+    year,features:[{...t.feature,attributes:{...t.feature.attributes,name:t.feature.id+'@'+year}}],vertices:t.vertices,
+  })))));
 }
 function idsFor(root:Root,step:string){
   let n=0;

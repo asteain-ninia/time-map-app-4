@@ -4,7 +4,6 @@
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import type { AnchorEntry } from '../domain/anchor-series';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -12,22 +11,14 @@ import type { DomainProject, FeatureHistory } from '../domain/persistence/index'
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE } from './state/store';
 import { formatTimePoint } from './timeline/time-display';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -87,10 +78,7 @@ const nameInput = (): HTMLInputElement => screen.getByLabelText(PROPERTY_STRINGS
 
 /** a を選び（`row` なら 1000 年の歴史の錨の行も押し）、`time` へ移って名前を打つ。 */
 async function typedAt(project: DomainProject, time: TimePoint, row = true): Promise<AppBench> {
-  const app = await mountApp(
-    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
-    project,
-  );
+  const app = await mountApp(latestStore, project);
   await app.moveTo(1000);
   await app.click('mode-view');
   act(() => app.store.getState().setActiveFeature(fid('a')));
@@ -168,7 +156,7 @@ describe('同じ歴史の錨の中で月日を動かしてから入力したと�
     const project = renamedInJuly();
     const a = leafTile('a', 0, 0, 10, 10);
     const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
-    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+    const app = await mountApp(latestStore, {
       ...project,
       histories: [
         ...project.histories,

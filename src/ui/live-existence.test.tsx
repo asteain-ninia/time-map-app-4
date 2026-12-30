@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createLiveExistenceResolver } from './live-existence';
 import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
 import { TOOL_ID } from './shell/tools';
 import { EDIT_MODE } from './state/session';
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
@@ -29,23 +30,8 @@ import { createShape, createTerritoryRing } from '../domain/ring';
 import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import type { AddSnapshot } from '../domain/add/index';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** A 2×2 square leaf at the given lon/lat offset. */
 function squareLeaf(
@@ -92,7 +78,7 @@ function withLeaf(
 describe('createLiveExistenceResolver', () => {
   it('answers feature/vertex existence from the live committed root', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withLeaf(emptyProject(), a, 1000);
+    const root = withLeaf(project([]), a, 1000);
     const resolver = createLiveExistenceResolver(() => root);
     const vid = a.vertices[0]!.id;
 
@@ -110,7 +96,7 @@ describe('createLiveExistenceResolver', () => {
 
   it('B26: featureExistsInAnyYear answers whether the feature exists in some year', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withLeaf(emptyProject(), a, 1000);
+    const root = withLeaf(project([]), a, 1000);
     const resolver = createLiveExistenceResolver(() => root);
     expect(resolver.featureExistsInAnyYear?.(a.feature.id)).toBe(true);
     expect(resolver.featureExistsInAnyYear?.(asFeatureId('nowhere'))).toBe(false);
@@ -118,7 +104,7 @@ describe('createLiveExistenceResolver', () => {
 
   it('reads the root LIVE through the thunk (never a stale capture)', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    let root = emptyProject();
+    let root = project([]);
     const resolver = createLiveExistenceResolver(() => root);
 
     expect(resolver.featureExistsAt(a.feature.id, timePointYear(1000))).toBe(false);
@@ -130,7 +116,7 @@ describe('createLiveExistenceResolver', () => {
 describe('session store wired with the live existence resolver (App.tsx wiring)', () => {
   it('B26: keeps the active feature when a time change moves past its existence', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withLeaf(emptyProject(), a, 1000);
+    const root = withLeaf(project([]), a, 1000);
 
     // Hold the store behind a ref so the resolver thunk can read it AFTER creation
     // (the same chicken/egg the App.tsx liveRootRef resolves).
@@ -161,7 +147,7 @@ describe('session store wired with the live existence resolver (App.tsx wiring)'
 
   it('drops the vertex selection when its vertices cease to exist at the new time', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    const root = withLeaf(emptyProject(), a, 1000);
+    const root = withLeaf(project([]), a, 1000);
 
     const ref: { store: StoreApi<SessionStore<DomainRoot>> | null } = { store: null };
     const store = createSessionStore<DomainRoot>({
@@ -184,7 +170,7 @@ describe('session store wired with the live existence resolver (App.tsx wiring)'
 
   it('動かした年をまたいで年を替えても、書き置きの対応で同じ角の頂点の選択を保つ', () => {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    let root = withLeaf(emptyProject(), a, 0);
+    let root = withLeaf(project([]), a, 0);
     // 1000 年に角 va-0 を新しい番号 va-0-moved で動かす（頂点不変化）。
     const movedId = asVertexId('va-0-moved');
     root = applyEditProposal(
@@ -229,7 +215,7 @@ describe('年の移動で頂点の選択が別の頂点へ移らない（削除�
   // 2000 年: b を削除し、辺 c-d に va-m(m) を足す → 輪は a・c・m・d。
   function rootWithRingChangedAt2000(): { root: DomainRoot; featureId: ReturnType<typeof asFeatureId> } {
     const a = squareLeaf('f-a', 'va', 0, 0);
-    let root = withLeaf(emptyProject(), a, 1000);
+    let root = withLeaf(project([]), a, 1000);
     const mId = asVertexId('va-m');
     const ring = createTerritoryRing(asRingId('r-f-a'), [
       a.vertices[0]!.id,
@@ -324,7 +310,7 @@ describe('吸着の書き置きをたどるとき、その地物に当てはま�
       ['vc-1', 24, 10],
       ['vc-2', 20, 16],
     ]);
-    let root = withLeaf(emptyProject(), a, 1000);
+    let root = withLeaf(project([]), a, 1000);
     root = withLeaf(root, c, 1000);
     const snap = (
       owner: { feature: LeafFeature },

@@ -34,7 +34,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { createShape } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
 import { featureByIdAt } from '../live-lookup';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { project as projectOf } from '../fixtures-project';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -458,20 +458,7 @@ describe('ToolOptionBar — 合成ルートの繋ぎ方（App.tsx が渡す形�
     // 合成ルート（App.tsx）は本物のドメインルートと `featureByIdAt` を渡す。ここで同じ形を 1 回組み
     // 立てて、**型が合うことと落ちないこと**を確認する（渡し方の食い違いは実行時に「対象欄が黙って
     // 空」になるだけで気づけない）。
-    const project: DomainProject = {
-      histories: [],
-      settings: {
-        calendarId: 'gregorian',
-        gridSpacingDeg: 10,
-        snapDistancePx: 50,
-        autoColorDefault: true,
-      },
-      baseMap: {
-        source: 's',
-        meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
-      },
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const project: DomainProject = projectOf([]);
     const store = createSessionStore<DomainProject>({
       initialDomain: project,
       initial: { mode: EDIT_MODE.Edit, activeTool: TOOL_ID.EditReparent },

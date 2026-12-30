@@ -21,9 +21,9 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 
 import { createLiveMergeBinding } from '../consistency-binding';
+import { project } from '../fixtures-project';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const Y = timePointYear;
 
@@ -47,12 +47,7 @@ function hist(id: string, features: readonly Feature[], vertices: readonly Verte
 function world(): DomainProject {
   const a = leafTile('A', 0, 0, 10, 10);
   const b = leafTile('B', 10, 0, 10, 10, undefined, [a]);
-  return {
-    histories: [hist('A', [a.feature], a.vertices), hist('B', [b.feature], b.vertices)],
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return project([hist('A', [a.feature], a.vertices), hist('B', [b.feature], b.vertices)]);
 }
 
 function proposalOf(root: DomainProject, ids: ShapeToolIdPorts): MergeProposal {

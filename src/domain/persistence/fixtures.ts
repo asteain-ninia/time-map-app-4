@@ -118,6 +118,14 @@ export const DEFAULT_BASEMAP: BaseMapReference = {
   meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
 };
 
+/** 既定の設定・背景地図・表示設定で、歴史の列だけを渡して書類を作る。 */
+export const projectOf = (histories: readonly FeatureHistory[]): DomainProject => ({
+  histories,
+  settings: DEFAULT_SETTINGS,
+  baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
+});
+
 /** Wrap a snapshot's features + vertices into a single-anchor history at year. */
 export function singleAnchorHistory(
   featureId: string,

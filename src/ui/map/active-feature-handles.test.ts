@@ -11,14 +11,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createCoordinate } from '../../domain/coordinate';
 import type { DomainProject } from '../../domain/persistence/index';
-import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  pointFeature,
-  squareLeaf,
-  singleAnchorHistory,
-} from '../../domain/persistence/fixtures';
+import { pointFeature, squareLeaf, singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import { createLeafFeature, createLineFeature } from '../../domain/feature';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -39,6 +32,7 @@ import {
   DEFAULT_FILTER_STATE,
   setFeatureEmphasized,
   setIndividualHidden,
+  type FilterState,
 } from '../discovery/index';
 
 import {
@@ -47,6 +41,8 @@ import {
   buildContextOutlinePrimitives,
   buildEditPreviewPrimitives,
   buildFeatureMovePreviewPrimitives,
+  type HandleSelectionInput,
+  type HandleView,
 } from './active-feature-handles';
 import { clearDisplayResolutionCache } from './display-resolution-cache';
 import { clearFilteredDisplayCache } from './filtered-display';
@@ -59,14 +55,9 @@ const DISPLAY: DisplayControlInput = {
 /** A project with one square leaf (4 vertices) effective from year 0. */
 function leafProject() {
   const leaf = squareLeaf('leaf-1', 'A国', 0, 0, 10);
-  const root: DomainProject = {
-    histories: [
-      singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  const root: DomainProject = projectOf([
+    singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0),
+  ]);
   return { root, leaf };
 }
 
@@ -74,6 +65,35 @@ afterEach(() => {
   clearDisplayResolutionCache();
   clearFilteredDisplayCache();
 });
+
+/** 0 年の、`active` を選んだときのハンドル。書かなかった欄は本体の既定に任せる。 */
+function handlesOf(
+  root: DomainProject,
+  active: string | null,
+  opts?: {
+    readonly session?: DragSession | null;
+    readonly cap?: number | undefined;
+    readonly filter?: FilterState;
+    readonly selection?: HandleSelectionInput | undefined;
+    readonly view?: HandleView;
+  },
+) {
+  return buildActiveFeatureHandlePrimitives(
+    root,
+    timePointYear(0),
+    active === null ? null : asFeatureId(active),
+    DISPLAY,
+    // 本体はドラッグの無いことを、省略と null のどちらでも受ける。両方の形を通す。
+    opts && (opts.session ?? null),
+    undefined,
+    undefined,
+    opts?.cap,
+    opts?.filter,
+    opts?.selection,
+    undefined,
+    opts?.view,
+  );
+}
 
 function handles(prims: readonly { kind: string }[]): HandlePrimitive[] {
   return prims.filter((p): p is HandlePrimitive => p.kind === 'handle');
@@ -92,12 +112,7 @@ function lastIndexOfKind(prims: readonly { kind: string }[], kind: string): numb
 describe('buildActiveFeatureHandlePrimitives (HB3-9 static handles)', () => {
   it('emits a vertex handle per vertex + edge handles for the active leaf', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-    );
+    const prims = handlesOf(root, 'leaf-1');
     // 4 vertices + 4 closed-ring edges.
     expect(vertexHandles(prims)).toHaveLength(4);
     expect(handles(prims)).toHaveLength(8);
@@ -108,41 +123,21 @@ describe('buildActiveFeatureHandlePrimitives (HB3-9 static handles)', () => {
   it('returns no primitives when there is no active feature', () => {
     const { root } = leafProject();
     expect(
-      buildActiveFeatureHandlePrimitives(root, timePointYear(0), null, DISPLAY),
+      handlesOf(root, null),
     ).toEqual([]);
   });
 
   it('FR-113 (F2): draws NO handles when the display filter HIDES the active feature', () => {
     const { root } = leafProject();
     const hidden = setIndividualHidden(DEFAULT_FILTER_STATE, asFeatureId('leaf-1'), true);
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      hidden,
-    );
+    const prims = handlesOf(root, 'leaf-1', { filter: hidden });
     // Hidden active feature ⇒ no handles drawn (不変条件: 非表示地物にはハンドルが出ない).
     expect(prims).toEqual([]);
   });
 
   it('FR-113 (F2): the DEFAULT (inert) filter leaves handles unchanged (zero overhead)', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-    );
+    const prims = handlesOf(root, 'leaf-1', { filter: DEFAULT_FILTER_STATE });
     expect(vertexHandles(prims)).toHaveLength(4);
   });
 });
@@ -150,64 +145,32 @@ describe('buildActiveFeatureHandlePrimitives (HB3-9 static handles)', () => {
 describe('buildActiveFeatureHandlePrimitives (FR-110 vertexMarkerCap perf gate)', () => {
   it('draws ALL handles when the vertex count is <= cap', () => {
     const { root } = leafProject(); // 4-vertex square
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      4, // cap == count → still all handles
-    );
+    const prims = handlesOf(root, 'leaf-1', {
+      cap: 4, // cap == count → still all handles
+    });
     expect(vertexHandles(prims)).toHaveLength(4);
     expect(handles(prims)).toHaveLength(8);
   });
 
   it('suppresses ALL handles WHOLESALE (vertex + edge) when count > cap', () => {
     const { root } = leafProject(); // 4-vertex square
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      3, // 4 > 3 → nothing drawn (not a leading-N slice)
-    );
+    const prims = handlesOf(root, 'leaf-1', {
+      cap: 3, // 4 > 3 → nothing drawn (not a leading-N slice)
+    });
     expect(handles(prims)).toHaveLength(0);
     expect(prims).toHaveLength(0);
   });
 
   it('cap === 0 suppresses all handles', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      0,
-    );
+    const prims = handlesOf(root, 'leaf-1', { cap: 0 });
     expect(handles(prims)).toHaveLength(0);
     expect(prims).toHaveLength(0);
   });
 
   it('undefined cap leaves handles unlimited (default behaviour)', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-    );
+    const prims = handlesOf(root, 'leaf-1', { cap: undefined });
     expect(handles(prims)).toHaveLength(8);
   });
 
@@ -227,16 +190,10 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 vertexMarkerCap perf gate)'
       { lon: 0, lat: 0 },
     );
     session = updateDrag(session, { preview: { lon: 3, lat: 4 } });
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
+    const prims = handlesOf(root, 'leaf-1', {
       session,
-      undefined,
-      undefined,
-      1, // 4 > 1
-    );
+      cap: 1, // 4 > 1
+    });
     // No preview outline, no edge handles, no un-dragged vertex handles.
     expect(lines(prims)).toHaveLength(0);
     expect(handles(prims).filter((h) => h.handleKind === 'edge')).toHaveLength(0);
@@ -259,13 +216,7 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
     let session: DragSession = beginDrag(target, { lon: 0, lat: 0 });
     session = updateDrag(session, { preview: { lon: 3, lat: 4 } });
 
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      session,
-    );
+    const prims = handlesOf(root, 'leaf-1', { session });
 
     // The dragged vertex handle is now at the PREVIEW position, not the committed (0,0).
     const vh = vertexHandles(prims);
@@ -289,13 +240,7 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
     let session: DragSession = beginDrag(target, { lon: 1, lat: 1 });
     session = updateDrag(session, { preview: { lon: 6, lat: 3 } });
 
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      session,
-    );
+    const prims = handlesOf(root, 'leaf-1', { session });
     const vh = vertexHandles(prims);
     // Original corners (0,0),(10,0),(10,10),(0,10) shifted by (+5,+2).
     const moved = vh.map((h) => `${h.at.lon},${h.at.lat}`).sort();
@@ -312,13 +257,7 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
       } as const,
       { lon: 99, lat: 99 },
     );
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      session,
-    );
+    const prims = handlesOf(root, 'leaf-1', { session });
     // Committed positions only — no preview outline, handle still at (0,0).
     expect(lines(prims)).toHaveLength(0);
     expect(vertexHandles(prims).some((h) => h.at.lon === 0 && h.at.lat === 0)).toBe(true);
@@ -335,10 +274,7 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
       beginDrag({ tool: EDIT_TOOL.VertexMove, featureId: asFeatureId('leaf-1'), vertexId: asVertexId('leaf-1-0') }, { lon: 0, lat: 0 }),
       { preview: { lon: 3, lat: 4 } },
     );
-    const prims = buildActiveFeatureHandlePrimitives(
-      root, timePointYear(0), active === null ? null : asFeatureId(active), DISPLAY, session,
-      undefined, undefined, undefined, undefined, selection,
-    );
+    const prims = handlesOf(root, active, { session, selection });
     const dragged = vertexHandles(prims).filter((h) => h.at.lon === 3 && h.at.lat === 4);
     expect(dragged).toHaveLength(1);
     expect(dragged[0]!.ring!.stroke).toBe(DEFAULT_EDIT_HANDLE_STYLE.draggingRing.stroke);
@@ -352,14 +288,9 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
 
   it('previews a point feature drag at the cursor', () => {
     const pt = pointFeature('pt-1', '首都', 50, 30);
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([
+      singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0),
+    ]);
     const session = updateDrag(
       beginDrag(
         {
@@ -371,13 +302,7 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
       ),
       { preview: { lon: 70, lat: 35 } },
     );
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('pt-1'),
-      DISPLAY,
-      session,
-    );
+    const prims = handlesOf(root, 'pt-1', { session });
     // The vertex handle AND a preview point marker sit at the cursor.
     expect(vertexHandles(prims).some((h) => h.at.lon === 70 && h.at.lat === 35)).toBe(true);
     const points = prims.filter((p) => p.kind === 'point');
@@ -424,14 +349,9 @@ function sharedCornerProject(): DomainProject {
     createShape([rRing]),
   );
   const store = createVertexStore([...lVerts, ...rVerts]);
-  return {
-    histories: [
-      singleAnchorHistory('grp', [leafL, leafR], store, 0),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory('grp', [leafL, leafR], store, 0),
+  ]);
 }
 
 /** The largest adjacent-lon gap magnitude along a polyline's points (no implicit
@@ -568,12 +488,7 @@ describe('buildEditPreviewPrimitives (Fix C #4 — seam-crossing preview outline
 describe('buildActiveFeatureHandlePrimitives (FR-30 shared-vertex visual)', () => {
   it('fills the SHARED vertex handle with sharedVertexFill; non-shared with vertexFill', () => {
     const root = sharedCornerProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-L'),
-      DISPLAY,
-    );
+    const prims = handlesOf(root, 'leaf-L');
     const vh = vertexHandles(prims);
     expect(vh).toHaveLength(4);
     // The handle at the shared corner (10,0) uses sharedVertexFill.
@@ -588,12 +503,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-30 shared-vertex visual)', () =
 
   it('draws every vertex with the normal fill when the active feature shares nothing', () => {
     const { root } = leafProject(); // a lone square, no sharing
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-    );
+    const prims = handlesOf(root, 'leaf-1');
     const vh = vertexHandles(prims);
     expect(vh).toHaveLength(4);
     for (const h of vh) {
@@ -603,12 +513,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-30 shared-vertex visual)', () =
 
   it('marks the shared vertex from the NEIGHBOUR feature\'s perspective too (symmetry)', () => {
     const root = sharedCornerProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-R'),
-      DISPLAY,
-    );
+    const prims = handlesOf(root, 'leaf-R');
     const vh = vertexHandles(prims);
     const sharedHandle = vh.find((h) => h.at.lon === 10 && h.at.lat === 0)!;
     expect(sharedHandle.fill).toBe(DEFAULT_EDIT_HANDLE_STYLE.sharedVertexFill);
@@ -624,18 +529,9 @@ describe('buildActiveFeatureHandlePrimitives (FR-30 shared-vertex visual)', () =
 describe('buildActiveFeatureHandlePrimitives (FR-80/82 selected-vertex highlight)', () => {
   it('rings ONLY the selected vertex handles; the rest stay ringless', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      { selectedVertexIds: new Set([asVertexId('leaf-1-0')]) },
-    );
+    const prims = handlesOf(root, 'leaf-1', {
+      selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0')]) },
+    });
     const vh = vertexHandles(prims);
     expect(vh).toHaveLength(4);
     const ringed = vh.filter((h) => h.ring !== undefined);
@@ -648,41 +544,18 @@ describe('buildActiveFeatureHandlePrimitives (FR-80/82 selected-vertex highlight
   it('produces a DIFFERENT primitive set for the same feature once a vertex is selected', () => {
     // The regression itself: 選択前後で描画指示が変わらない = 画素差ゼロ.
     const { root } = leafProject();
-    const before = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-    );
-    const after = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      { selectedVertexIds: new Set([asVertexId('leaf-1-0')]) },
-    );
+    const before = handlesOf(root, 'leaf-1');
+    const after = handlesOf(root, 'leaf-1', {
+      selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0')]) },
+    });
     expect(after).not.toEqual(before);
   });
 
   it('keeps 共有 (fill) and 選択 (ring) simultaneously readable on one vertex', () => {
     const root = sharedCornerProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-L'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      { selectedVertexIds: new Set([asVertexId('shared-v')]) },
-    );
+    const prims = handlesOf(root, 'leaf-L', {
+      selection: { selectedVertexIds: new Set([asVertexId('shared-v')]) },
+    });
     const sharedHandle = vertexHandles(prims).find((h) => h.at.lon === 10 && h.at.lat === 0)!;
     expect(sharedHandle.fill).toBe(DEFAULT_EDIT_HANDLE_STYLE.sharedVertexFill);
     expect(sharedHandle.ring!.stroke).toBe(DEFAULT_EDIT_HANDLE_STYLE.selectedRing.stroke);
@@ -699,13 +572,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-80/82 selected-vertex highlight
       { lon: 0, lat: 0 },
     );
     session = updateDrag(session, { preview: { lon: 3, lat: 4 } });
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      session,
-    );
+    const prims = handlesOf(root, 'leaf-1', { session });
     const vh = vertexHandles(prims);
     const dragged = vh.find((h) => h.at.lon === 3 && h.at.lat === 4)!;
     expect(dragged.ring).toEqual({
@@ -728,18 +595,10 @@ describe('buildActiveFeatureHandlePrimitives (FR-80/82 selected-vertex highlight
       } as const,
       { lon: 0, lat: 0 },
     );
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
+    const prims = handlesOf(root, 'leaf-1', {
       session,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      { selectedVertexIds: new Set([asVertexId('leaf-1-0'), asVertexId('leaf-1-1')]) },
-    );
+      selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0'), asVertexId('leaf-1-1')]) },
+    });
     const vh = vertexHandles(prims);
     const dragged = vh.find((h) => h.at.lon === 0 && h.at.lat === 0)!;
     const merelySelected = vh.find((h) => h.at.lon === 10 && h.at.lat === 0)!;
@@ -750,18 +609,9 @@ describe('buildActiveFeatureHandlePrimitives (FR-80/82 selected-vertex highlight
   it('rings a multi-vertex simultaneous drag supplied by the caller (FR-80 同時移動)', () => {
     const { root } = leafProject();
     const both = new Set([asVertexId('leaf-1-0'), asVertexId('leaf-1-1')]);
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      { selectedVertexIds: both, draggingVertexIds: both },
-    );
+    const prims = handlesOf(root, 'leaf-1', {
+      selection: { selectedVertexIds: both, draggingVertexIds: both },
+    });
     const ringed = vertexHandles(prims).filter((h) => h.ring !== undefined);
     expect(ringed).toHaveLength(2);
     for (const h of ringed) {
@@ -784,13 +634,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-80/82 selected-vertex highlight
       ),
       { preview: { lon: 3, lat: 4 } },
     );
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      session,
-    );
+    const prims = handlesOf(root, 'leaf-1', { session });
     const vh = vertexHandles(prims);
     const ringed = vh.filter((h) => h.ring !== undefined);
     // 主頂点 (3,4) と随伴頂点 (0,10)+(3,4) = (3,14) の 2 つだけがドラッグ中リングを持つ。
@@ -816,18 +660,9 @@ describe('buildActiveFeatureHandlePrimitives (FR-80/82 selected-vertex highlight
 
   it('ignores selected ids that belong to another feature (no phantom rings)', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      { selectedVertexIds: new Set([asVertexId('someone-elses-vertex')]) },
-    );
+    const prims = handlesOf(root, 'leaf-1', {
+      selection: { selectedVertexIds: new Set([asVertexId('someone-elses-vertex')]) },
+    });
     for (const h of vertexHandles(prims)) expect(h.ring).toBeUndefined();
   });
 });
@@ -842,21 +677,13 @@ describe('buildActiveFeatureHandlePrimitives (FR-81 選択 owner の照合)', ()
     // drawn: every ring in the output would necessarily be a phantom on L's own copy of
     // the shared vertex. Before the owner check there was exactly such a ring.
     const root = sharedCornerProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-L'), // active = L
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      setIndividualHidden(DEFAULT_FILTER_STATE, asFeatureId('leaf-R'), true),
-      {
+    const prims = handlesOf(root, 'leaf-L', {
+      filter: setIndividualHidden(DEFAULT_FILTER_STATE, asFeatureId('leaf-R'), true),
+      selection: {
         selectedVertexIds: new Set([asVertexId('shared-v')]),
         ownerFeatureId: asFeatureId('leaf-R'), // …but the selection belongs to R
       },
-    );
+    });
     const vh = vertexHandles(prims);
     expect(vh.length).toBeGreaterThan(0); // L's handles are drawn…
     // …and NONE of them is ringed: L has selected nothing.
@@ -868,21 +695,9 @@ describe('buildActiveFeatureHandlePrimitives (FR-81 選択 owner の照合)', ()
     // the SAME world position (10,0). Without the owner check the id matched in both handle
     // sets, so the vertex was ringed twice — once of them on a feature that selected nothing.
     const root = sharedCornerProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-L'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      {
-        selectedVertexIds: new Set([asVertexId('shared-v')]),
-        ownerFeatureId: asFeatureId('leaf-R'),
-      },
-    );
+    const prims = handlesOf(root, 'leaf-L', {
+      selection: { selectedVertexIds: new Set([asVertexId('shared-v')]), ownerFeatureId: asFeatureId('leaf-R') },
+    });
     const ringed = vertexHandles(prims).filter((h) => h.ring !== undefined);
     expect(ringed).toHaveLength(1);
     expect(ringed[0]!.at).toEqual({ lon: 10, lat: 0 });
@@ -892,21 +707,9 @@ describe('buildActiveFeatureHandlePrimitives (FR-81 選択 owner の照合)', ()
     // The complement of the test above — proves the owner check is a match, not a blanket
     // suppression of shared vertices (骨抜き防止).
     const root = sharedCornerProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-L'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      {
-        selectedVertexIds: new Set([asVertexId('shared-v')]),
-        ownerFeatureId: asFeatureId('leaf-L'),
-      },
-    );
+    const prims = handlesOf(root, 'leaf-L', {
+      selection: { selectedVertexIds: new Set([asVertexId('shared-v')]), ownerFeatureId: asFeatureId('leaf-L') },
+    });
     const ringed = vertexHandles(prims).filter((h) => h.ring !== undefined);
     expect(ringed).toHaveLength(1);
     expect(ringed[0]!.at).toEqual({ lon: 10, lat: 0 });
@@ -921,21 +724,9 @@ describe('buildActiveFeatureHandlePrimitives (FR-81 選択 owner の照合)', ()
 describe('buildActiveFeatureHandlePrimitives (FR-82 頂点選択コンテキスト地物)', () => {
   it('draws the OWNER\'s ringed vertex handles even with NO active feature', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      null, // アクティブ地物なし
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      {
-        selectedVertexIds: new Set([asVertexId('leaf-1-0')]),
-        ownerFeatureId: asFeatureId('leaf-1'),
-      },
-    );
+    const prims = handlesOf(root, null, {
+      selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0')]), ownerFeatureId: asFeatureId('leaf-1') },
+    });
     const vh = vertexHandles(prims);
     expect(vh).toHaveLength(4);
     const ringed = vh.filter((h) => h.ring !== undefined);
@@ -948,41 +739,20 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 頂点選択コンテキス�
     // 描画==ヒット: an edge midpoint is grabbable ONLY for the active feature, so drawing
     // one on a non-active owner would put an ungrabbable handle on screen.
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      null,
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      {
-        selectedVertexIds: new Set([asVertexId('leaf-1-0')]),
-        ownerFeatureId: asFeatureId('leaf-1'),
-      },
-    );
+    const prims = handlesOf(root, null, {
+      selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0')]), ownerFeatureId: asFeatureId('leaf-1') },
+    });
     expect(handles(prims).filter((h) => h.handleKind === 'edge')).toHaveLength(0);
   });
 
   it('draws BOTH the active feature (edges included) and the context owner', () => {
     const root = sharedCornerProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-L'), // active = L
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      {
+    const prims = handlesOf(root, 'leaf-L', {
+      selection: {
         selectedVertexIds: new Set([asVertexId('rv1')]), // R の (20,0) を選択
         ownerFeatureId: asFeatureId('leaf-R'),
       },
-    );
+    });
     // L keeps its edge handles (active), and R's selected vertex is ringed.
     expect(handles(prims).filter((h) => h.handleKind === 'edge').length).toBeGreaterThan(0);
     const ringed = vertexHandles(prims).filter((h) => h.ring !== undefined);
@@ -992,44 +762,19 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 頂点選択コンテキス�
 
   it('FR-113: a context owner HIDDEN by the display filter draws nothing', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      null,
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      setIndividualHidden(DEFAULT_FILTER_STATE, asFeatureId('leaf-1'), true),
-      {
-        selectedVertexIds: new Set([asVertexId('leaf-1-0')]),
-        ownerFeatureId: asFeatureId('leaf-1'),
-      },
-    );
+    const prims = handlesOf(root, null, {
+      filter: setIndividualHidden(DEFAULT_FILTER_STATE, asFeatureId('leaf-1'), true),
+      selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0')]), ownerFeatureId: asFeatureId('leaf-1') },
+    });
     expect(prims).toHaveLength(0);
   });
 
   it('an owner WITHOUT any selected vertex adds nothing (no second handle set)', () => {
     const root = sharedCornerProject();
-    const withOwner = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-L'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      { selectedVertexIds: new Set(), ownerFeatureId: asFeatureId('leaf-R') },
-    );
-    const plain = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-L'),
-      DISPLAY,
-    );
+    const withOwner = handlesOf(root, 'leaf-L', {
+      selection: { selectedVertexIds: new Set(), ownerFeatureId: asFeatureId('leaf-R') },
+    });
+    const plain = handlesOf(root, 'leaf-L');
     expect(withOwner).toEqual(plain);
   });
 });
@@ -1041,21 +786,10 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 頂点選択コンテキス�
 describe('buildActiveFeatureHandlePrimitives (FR-110 cap は選択リングを巻き込まない)', () => {
   it('keeps the SELECTED vertex handle (ringed) while capping all the others', () => {
     const { root } = leafProject(); // 4 頂点
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      1, // 4 > 1 → FR-79 相当の全頂点ハンドルは抑制
-      DEFAULT_FILTER_STATE,
-      {
-        selectedVertexIds: new Set([asVertexId('leaf-1-0')]),
-        ownerFeatureId: asFeatureId('leaf-1'),
-      },
-    );
+    const prims = handlesOf(root, 'leaf-1', {
+      cap: 1, // 4 > 1 → FR-79 相当の全頂点ハンドルは抑制
+      selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0')]), ownerFeatureId: asFeatureId('leaf-1') },
+    });
     const vh = vertexHandles(prims);
     expect(vh).toHaveLength(1);
     expect(vh[0]!.at).toEqual({ lon: 0, lat: 0 });
@@ -1067,18 +801,10 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 cap は選択リングを�
 
   it('caps everything (returns nothing) when nothing is selected', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      1,
-      DEFAULT_FILTER_STATE,
-      { selectedVertexIds: new Set(), ownerFeatureId: null },
-    );
+    const prims = handlesOf(root, 'leaf-1', {
+      cap: 1,
+      selection: { selectedVertexIds: new Set(), ownerFeatureId: null },
+    });
     expect(prims).toHaveLength(0);
   });
 });
@@ -1095,21 +821,9 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
 
   it('アクティブ地物なし + 頂点選択オーナー → そのオーナーの輪郭が点線で描かれる', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      null,
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      {
-        selectedVertexIds: new Set([asVertexId('leaf-1-0')]),
-        ownerFeatureId: asFeatureId('leaf-1'),
-      },
-    );
+    const prims = handlesOf(root, null, {
+      selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0')]), ownerFeatureId: asFeatureId('leaf-1') },
+    });
     const outline = dashed(prims);
     expect(outline).toHaveLength(1);
     // 閉じた四角形の輪郭 (4 頂点 + 閉じ点)。
@@ -1126,42 +840,18 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
 
   it('オーナー == アクティブ地物 → 点線は出ない (合成規則: 選択スタイル優先)', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'), // active == owner
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      {
-        selectedVertexIds: new Set([asVertexId('leaf-1-0')]),
-        ownerFeatureId: asFeatureId('leaf-1'),
-      },
-    );
+    const prims = handlesOf(root, 'leaf-1', {
+      selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0')]), ownerFeatureId: asFeatureId('leaf-1') },
+    });
     expect(dashed(prims)).toHaveLength(0);
     expect(lines(prims)).toHaveLength(0);
   });
 
   it('アクティブ L + オーナー R → 点線は R だけを囲む (L はアクティブ表示のまま)', () => {
     const root = sharedCornerProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-L'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      {
-        selectedVertexIds: new Set([asVertexId('rv1')]),
-        ownerFeatureId: asFeatureId('leaf-R'),
-      },
-    );
+    const prims = handlesOf(root, 'leaf-L', {
+      selection: { selectedVertexIds: new Set([asVertexId('rv1')]), ownerFeatureId: asFeatureId('leaf-R') },
+    });
     const outline = dashed(prims);
     expect(outline).toHaveLength(1);
     // R の四隅 (10,0),(20,0),(20,10),(10,10) — L の (0,0) は含まれない。
@@ -1178,21 +868,12 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
   // 点線が grab target を横切って覆う（描画とヒット判定の対応が読みにくくなる）。
   it('点線は A のハンドルより下 — 輪郭群はフレーム全体でハンドル群より先に積まれる', () => {
     const root = sharedCornerProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-L'), // A = アクティブ
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      {
+    const prims = handlesOf(root, 'leaf-L', {
+      selection: {
         selectedVertexIds: new Set([asVertexId('shared-v')]), // 共有境界上の頂点
         ownerFeatureId: asFeatureId('leaf-R'), // B = コンテキスト地物
       },
-    );
+    });
     expect(dashed(prims)).toHaveLength(1);
     expect(lastIndexOfKind(prims, 'line')).toBeLessThan(
       prims.findIndex((p) => p.kind === 'handle'),
@@ -1214,21 +895,10 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
       ),
       { preview: { lon: -3, lat: -4 } },
     );
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-L'),
-      DISPLAY,
+    const prims = handlesOf(root, 'leaf-L', {
       session,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      {
-        selectedVertexIds: new Set([asVertexId('rv1')]),
-        ownerFeatureId: asFeatureId('leaf-R'),
-      },
-    );
+      selection: { selectedVertexIds: new Set([asVertexId('rv1')]), ownerFeatureId: asFeatureId('leaf-R') },
+    });
     // A のプレビュー輪郭 (実線) と B の点線の 2 本。
     expect(lines(prims)).toHaveLength(2);
     expect(dashed(prims)).toHaveLength(1);
@@ -1252,21 +922,10 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
       asFeatureId('leaf-L'),
       true,
     );
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      null,
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      emphasized,
-      {
-        selectedVertexIds: new Set([asVertexId('rv1')]),
-        ownerFeatureId: asFeatureId('leaf-R'),
-      },
-    );
+    const prims = handlesOf(root, null, {
+      filter: emphasized,
+      selection: { selectedVertexIds: new Set([asVertexId('rv1')]), ownerFeatureId: asFeatureId('leaf-R') },
+    });
     const outline = dashed(prims);
     expect(outline).toHaveLength(1);
     expect(outline[0]!.stroke).toBe(DEFAULT_CONTEXT_OUTLINE_STYLE.stroke);
@@ -1278,38 +937,18 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
 
   it('選択が空ならオーナーが指名されていても点線は出ない (教訓 5.18)', () => {
     const root = sharedCornerProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-L'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      { selectedVertexIds: new Set(), ownerFeatureId: asFeatureId('leaf-R') },
-    );
+    const prims = handlesOf(root, 'leaf-L', {
+      selection: { selectedVertexIds: new Set(), ownerFeatureId: asFeatureId('leaf-R') },
+    });
     expect(dashed(prims)).toHaveLength(0);
   });
 
   it('FR-113: 表示フィルタで隠れたオーナーには点線も出ない', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      null,
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      setIndividualHidden(DEFAULT_FILTER_STATE, asFeatureId('leaf-1'), true),
-      {
-        selectedVertexIds: new Set([asVertexId('leaf-1-0')]),
-        ownerFeatureId: asFeatureId('leaf-1'),
-      },
-    );
+    const prims = handlesOf(root, null, {
+      filter: setIndividualHidden(DEFAULT_FILTER_STATE, asFeatureId('leaf-1'), true),
+      selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0')]), ownerFeatureId: asFeatureId('leaf-1') },
+    });
     expect(prims).toHaveLength(0);
   });
 
@@ -1318,21 +957,10 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
     // 輪郭は確定描画と同等のコストで、これを消すと「どの地物の頂点を掴んでいるか」が完全に
     // 見えなくなる（86948d7 で解消した無反応の再発）。
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      null,
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      1, // 4 > 1
-      DEFAULT_FILTER_STATE,
-      {
-        selectedVertexIds: new Set([asVertexId('leaf-1-0')]),
-        ownerFeatureId: asFeatureId('leaf-1'),
-      },
-    );
+    const prims = handlesOf(root, null, {
+      cap: 1, // 4 > 1
+      selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0')]), ownerFeatureId: asFeatureId('leaf-1') },
+    });
     expect(dashed(prims)).toHaveLength(1);
     // 選択済み頂点のハンドルだけが cap を生き残る (既存契約)。
     expect(vertexHandles(prims)).toHaveLength(1);
@@ -1340,26 +968,12 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
 
   it('点情報のオーナーには点線を出さない (輪郭が無い — リングだけが状態を語る)', () => {
     const pt = pointFeature('pt-1', '首都', 50, 30);
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      null,
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      { selectedVertexIds: new Set([pt.vertex.id]), ownerFeatureId: asFeatureId('pt-1') },
-    );
+    const root: DomainProject = projectOf([
+      singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0),
+    ]);
+    const prims = handlesOf(root, null, {
+      selection: { selectedVertexIds: new Set([pt.vertex.id]), ownerFeatureId: asFeatureId('pt-1') },
+    });
     expect(lines(prims)).toHaveLength(0);
     // ハンドル自体は出る (86948d7 の挙動は不変) — 点線が無いだけ。
     expect(vertexHandles(prims).filter((h) => h.ring !== undefined)).toHaveLength(1);
@@ -1438,13 +1052,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレ�
 
   it('gives the in-flight new vertex a handle at the cursor with the DRAGGING ring', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      edgeAddSession(),
-    );
+    const prims = handlesOf(root, 'leaf-1', { session: edgeAddSession() });
     const vh = vertexHandles(prims);
     expect(vh).toHaveLength(5); // 4 committed + the one being born
     const born = vh.find((h) => h.at.lon === 5 && h.at.lat === -4);
@@ -1456,13 +1064,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレ�
 
   it('routes the preview OUTLINE through the new vertex (geometry follows the cursor)', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      edgeAddSession(),
-    );
+    const prims = handlesOf(root, 'leaf-1', { session: edgeAddSession() });
     const outline = lines(prims);
     expect(outline).toHaveLength(1);
     expect(outline[0]!.points.some((p) => p.lon === 5 && p.lat === -4)).toBe(true);
@@ -1478,11 +1080,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレ�
       createShape([createTerritoryRing(asRingId('leaf-a-r'), [aBl.id, svBot.id, svTop.id, aTl.id])]));
     const b = createLeafFeature(asFeatureId('leaf-b'), createBasicAttributes('B国', 0, 100), color,
       createShape([createTerritoryRing(asRingId('leaf-b-r'), [svBot.id, bBr.id, bTr.id, svTop.id])]));
-    const root: DomainProject = {
-      histories: [singleAnchorHistory('leaf-a', [a, b], createVertexStore([aBl, aTl, svBot, svTop, bBr, bTr]), 0)],
-      settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([singleAnchorHistory('leaf-a', [a, b], createVertexStore([aBl, aTl, svBot, svTop, bBr, bTr]), 0)]);
     const session = updateDrag(
       beginDrag({
         tool: EDIT_TOOL.EdgeAdd, featureId: asFeatureId('leaf-a'), ringId: asRingId('leaf-a-r'),
@@ -1491,7 +1089,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレ�
       } as const, { lon: 10, lat: 5 }),
       { preview: { lon: 15, lat: 5 } },
     );
-    const prims = buildActiveFeatureHandlePrimitives(root, timePointYear(0), asFeatureId('leaf-a'), DISPLAY, session);
+    const prims = handlesOf(root, 'leaf-a', { session });
     const throughPreview = lines(prims).filter((l) => l.points.some((pt) => pt.lon === 15 && pt.lat === 5));
     // 押した A の輪郭と、共有辺を引く B の輪郭の 2 本が下書きの点を通る。
     expect(throughPreview).toHaveLength(2);
@@ -1515,13 +1113,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレ�
       ),
       { preview: { lon: 6, lat: 6 } },
     );
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      stale,
-    );
+    const prims = handlesOf(root, 'leaf-1', { session: stale });
     expect(vertexHandles(prims)).toHaveLength(4);
     expect(vertexHandles(prims).some((h) => h.ring !== undefined)).toBe(false);
   });
@@ -1541,94 +1133,42 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 視野内カウント Handl
 
   it('view があると視野内のハンドルだけが生成される', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      undefined,
-      undefined,
-      VIEW,
-    );
+    const prims = handlesOf(root, 'leaf-1', { view: VIEW });
     expect(vertexHandles(prims)).toHaveLength(1);
     expect(handles(prims)).toHaveLength(3); // 頂点1 + 辺中点2
   });
 
   it('cap は視野内個数に掛かる: 総頂点数 > cap でも視野内 <= cap なら描画される', () => {
     const { root } = leafProject(); // 総頂点 4
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      2, // 4 > 2 だが視野内は 1
-      DEFAULT_FILTER_STATE,
-      undefined,
-      undefined,
-      VIEW,
-    );
+    const prims = handlesOf(root, 'leaf-1', {
+      cap: 2, // 4 > 2 だが視野内は 1
+      view: VIEW,
+    });
     expect(vertexHandles(prims)).toHaveLength(1);
     // 同条件で view なしなら従来どおり全抑制 (回帰確認)
-    const without = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      2,
-    );
+    const without = handlesOf(root, 'leaf-1', { cap: 2 });
     expect(handles(without)).toHaveLength(0);
   });
 
   it('視野内個数が cap を超えたら従来どおり全抑制 (しきい値であって先頭 N ではない)', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      0, // 視野内 1 > 0
-      DEFAULT_FILTER_STATE,
-      undefined,
-      undefined,
-      VIEW,
-    );
+    const prims = handlesOf(root, 'leaf-1', {
+      cap: 0, // 視野内 1 > 0
+      view: VIEW,
+    });
     expect(handles(prims)).toHaveLength(0);
   });
 
   it('選択済み頂点は視野外でも生き残る (常時スタイル契約は視野フィルタより優先)', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      {
+    const prims = handlesOf(root, 'leaf-1', {
+      selection: {
         // (10,10) = 視野外の頂点を選択
         selectedVertexIds: new Set([asVertexId('leaf-1-2')]),
         ownerFeatureId: asFeatureId('leaf-1'),
       },
-      undefined,
-      VIEW,
-    );
+      view: VIEW,
+    });
     // 視野外 (10,10) の選択頂点のハンドルが位置で確認できること
     expect(
       vertexHandles(prims).some((h) => h.at.lon === 10 && h.at.lat === 10),
@@ -1638,23 +1178,12 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 視野内カウント Handl
 
   it('ワールドラップ: 1 周先のカメラからも同じ頂点が視野内と判定される (FR-07)', () => {
     const { root } = leafProject();
-    const prims = buildActiveFeatureHandlePrimitives(
-      root,
-      timePointYear(0),
-      asFeatureId('leaf-1'),
-      DISPLAY,
-      null,
-      undefined,
-      undefined,
-      undefined,
-      DEFAULT_FILTER_STATE,
-      undefined,
-      undefined,
-      {
+    const prims = handlesOf(root, 'leaf-1', {
+      view: {
         camera: { centerLon: 360, centerLat: 0, zoom: 10 },
         viewport: { widthCss: 100, heightCss: 100, devicePixelRatio: 1 },
       },
-    );
+    });
     expect(vertexHandles(prims)).toHaveLength(1);
   });
 });

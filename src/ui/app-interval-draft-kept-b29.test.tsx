@@ -3,32 +3,22 @@
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
-import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear } from '../domain/time/time-point';
 import type { LoadResponse } from '../shell/ipc/contract';
 import { pressHistoryKey, typeInto } from '../test-support/text-typing';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
 import { APP_STRINGS } from './shell/strings';
-import type { SessionStore } from './state/store';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[], laneIndex: 0 }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      harness.stores.push(store);
-      return store;
-    },
-  };
-});
+const harness = vi.hoisted(() => ({ laneIndex: 0 }));
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 // jsdom の時間軸は幅を持たないので、右クリックがどの歴史の錨の印に当たったかだけを決める。
 vi.mock('./time/anchor-lane', async (importActual) => {
   const actual = await importActual<typeof import('./time/anchor-lane')>();
@@ -64,7 +54,7 @@ async function editing(
 ): Promise<AppBench> {
   const b = leafTile('b', 10, 0, 10, 10);
   const c = leafTile('c', 20, 0, 10, 10, undefined, [b]);
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [history('b', spans.map(({ name, ...span }) => (
       { ...span, features: [withName(b.feature, name)], vertices: b.vertices }))),

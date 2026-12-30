@@ -2,7 +2,6 @@
 // 文だけを表示しないこと（FR-115）。画面が結果の `message` をそのまま表示する入口を、1 つずつ確かめる。
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { withName } from '../domain/attributes';
 import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
@@ -18,26 +17,17 @@ import type { DomainRoot } from './consistency-context';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import { lineOf } from './fixtures-edit-rig';
+import { latestStore } from './fixtures-store-capture';
 import { aggOf, hist, leafOf, project, verts } from './fixtures-vanish-shape';
-import type { SessionStore } from './state/store';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
 import { SIDEBAR_CONTENT_STRINGS } from './shell/strings';
 import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 import { createRingEditBootstrap } from './tool-bootstraps';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -49,7 +39,7 @@ const renamed = (feature: Feature, name: string): Feature => withAttributes(feat
 /** 右サイドバーから、地物 `id` の 2 本目の歴史の錨へ、1 つ古い錨の `item` を写す。出た文を返す。 */
 async function copyOlder(histories: readonly FeatureHistory[], id: string, year: number, item: string): Promise<string> {
   const root: DomainProject = { ...buildEmptyProject(), histories };
-  const app: AppBench = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root);
+  const app: AppBench = await mountApp(latestStore, root);
   await app.moveTo(year);
   await app.click('mode-view');
   act(() => app.store.getState().setActiveFeature(asFeatureId(id)));

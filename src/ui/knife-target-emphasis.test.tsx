@@ -48,6 +48,7 @@ import { createSessionStore, type SessionStore } from './state/store';
 import { EDIT_MODE } from './state/session';
 import { TOOL_ID } from './shell/tools';
 import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
 
 import { KnifeToolController, type KnifeDrawSink } from './knife/index';
 import { KNIFE_STRINGS } from './knife/strings';
@@ -72,26 +73,11 @@ import { POINT_LOCATION, pointInPolygon } from '../domain/geometry/index';
 import type { AddSnapshot } from '../domain/add/index';
 import type { DrawPrimitive } from '../render/map-renderer';
 import type { TargetShape } from '../render/reaffiliation-batch';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 // --- Fixtures ---------------------------------------------------------------
 
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const TIME = timePointYear(1000);
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** A square leaf spanning [ox, ox+size] × [oy, oy+size]. */
 function squareLeaf(
@@ -149,7 +135,7 @@ function trueAggregateRoot(): {
     createBasicAttributes('agg', 0, 0),
     COLOR,
   );
-  let root = commit(emptyProject(), { feature: agg, vertices: [] });
+  let root = commit(project([]), { feature: agg, vertices: [] });
   root = commit(root, { feature: withParentId(childA.feature, aggId), vertices: childA.vertices });
   root = commit(root, { feature: withParentId(childB.feature, aggId), vertices: childB.vertices });
   return { root, aggId, childAId: childA.feature.id, childBId: childB.feature.id };
@@ -168,7 +154,7 @@ function directTerritoryRoot(): {
 } {
   const parent = squareLeaf('f-parent', 0, 0, 10); // 直轄領 [0,10]²
   const child = squareLeaf('f-child', 20, 20, 10); // 子 [20,30]²
-  let root = commit(emptyProject(), parent);
+  let root = commit(project([]), parent);
   root = commit(root, {
     feature: withParentId(child.feature, parent.feature.id),
     vertices: child.vertices,
@@ -190,7 +176,7 @@ function overlappingTerritoryRoot(): {
 } {
   const parent = squareLeaf('f-parent', 0, 0, 10); // 直轄領 [0,10]²
   const child = squareLeaf('f-child', 4, 4, 4); // 子 [4,8]² — 親の内側
-  let root = commit(emptyProject(), parent);
+  let root = commit(project([]), parent);
   root = commit(root, {
     feature: withParentId(child.feature, parent.feature.id),
     vertices: child.vertices,
@@ -474,7 +460,7 @@ describe('世界を一周する輪郭を持つ面を分ける（技術方針 §6
     const rings = [createTerritoryRing(asRingId('r-cap'), ids.slice(0, 3), undefined, 'north')];
     if (island) rings.push(createTerritoryRing(asRingId('r-isle'), ids.slice(3)));
     const feature = createLeafFeature(asFeatureId('cap'), createBasicAttributes('cap', 0, 0), COLOR, createShape(rings));
-    return commit(emptyProject(), { feature, vertices: vertices.slice(0, island ? 6 : 3) });
+    return commit(project([]), { feature, vertices: vertices.slice(0, island ? 6 : 3) });
   }
   const shapesOf = (h: Harness) =>
     lastEmphasis(h).flatMap((p) => (p.kind === 'shape' ? [{ circling: p.world !== undefined, ranges: p.pieces.length }] : []));

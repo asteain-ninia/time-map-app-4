@@ -3,7 +3,6 @@
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { eachInOwnSeries, history, leafTile } from '../domain/deletion/fixtures';
 import { asFeatureId } from '../domain/ids';
@@ -12,23 +11,14 @@ import { getCalendar } from '../domain/time/calendar';
 import { buildEmptyProject } from './file-ops/save-context';
 import { OVERWRITE_STRINGS } from './file-ops/strings';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { VIEW_COMMAND_TEXT } from './map/strings';
 import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
 import { COMMAND_ID } from './shell/commands';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -51,7 +41,7 @@ function world(): DomainProject {
 }
 
 async function mount(editable = false): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world());
+  const app = await mountApp(latestStore, world());
   await app.moveTo(1200);
   if (editable) await app.click('mode-view');
   return app;

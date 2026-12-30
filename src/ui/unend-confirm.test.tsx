@@ -7,7 +7,6 @@
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { setEndWithChildren } from '../domain/anchor-series';
 import { planEnding } from '../domain/affiliation/interval-edit';
@@ -21,24 +20,15 @@ import { timePointYear } from '../domain/time/time-point';
 import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
 import { ANCHOR_INTERVAL_OP, RESTORE_PARENT_CHOICE } from './property/contracts';
 import { PROPERTY_STRINGS } from './property/messages';
 import { buildUnendConfirmation } from './property/unend-confirm';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -47,7 +37,7 @@ afterEach(() => {
 
 const CAL = getCalendar('gregorian');
 const mount = (project: DomainProject): Promise<AppBench> =>
-  mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  mountApp(latestStore, project);
 
 async function startEditing(app: AppBench, year: number, selected: string): Promise<void> {
   await app.moveTo(year);

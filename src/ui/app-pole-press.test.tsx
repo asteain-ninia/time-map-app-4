@@ -2,7 +2,6 @@
 // 確認する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { asFeatureId } from '../domain/ids';
 import { FEATURE_KIND, referencedVertexIds } from '../domain/feature';
@@ -13,23 +12,14 @@ import { timePointYear } from '../domain/time/time-point';
 import { getVertex } from '../domain/vertex';
 import { shapeAreaKm2 } from '../domain/world-ring/recorded-shape';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { project } from './fixtures-vanish-shape';
 import { box, circle, face, N, oneYear, S, type Face } from './fixtures-world-circling';
 import { featuresAt, verticesAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.setConfig({ testTimeout: 30_000 });
 afterEach(() => {
   cleanup();
@@ -42,7 +32,7 @@ const YEAR = timePointYear(1000);
 const domainOf = (app: AppBench): DomainProject => app.store.getState().domain;
 
 async function open(...faces: readonly Face[]): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project(faces.map(oneYear)));
+  const app = await mountApp(latestStore, project(faces.map(oneYear)));
   await app.moveTo(1000);
   await app.click('mode-view');
   return app;

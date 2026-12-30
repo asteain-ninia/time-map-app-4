@@ -33,6 +33,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { sharedVertexIdsOf } from './map/shared-vertex-derivation';
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
@@ -50,26 +51,11 @@ import { resolveAt } from '../domain/anchor-series';
 import { timePointYear } from '../domain/time/time-point';
 import type { AddSnapshot } from '../domain/add/index';
 import { applyToEnd } from '../test-support/apply-to-end';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const NUM_RUNS = 120;
 const T = timePointYear(1000);
 const gregorian = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 function rectLeaf(
   idRaw: string,
@@ -126,7 +112,7 @@ function runScenario(adjust: {
   x1: number;
   y1: number;
 }): Scenario | undefined {
-  let root = emptyProject();
+  let root = project([]);
   let n = 0;
   const binding = createLiveAddBinding({
     getRoot: () => root,

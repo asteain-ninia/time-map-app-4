@@ -3,7 +3,6 @@
 // 確認する。
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { withAutoColorEnabled } from '../domain/attributes';
 import { FEATURE_KIND, referencedVertexIds } from '../domain/feature';
@@ -13,6 +12,7 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { worldAreaDeg2 } from '../domain/world-ring/world-ring';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { hist, project } from './fixtures-vanish-shape';
 import { box, circle, face, landAt, N, oneYear, S, type Face, type RingSpec } from './fixtures-world-circling';
 import { featureByIdAt, featuresAt } from './live-lookup';
@@ -21,20 +21,10 @@ import { PROPERTY_STRINGS } from './property/messages';
 import { RING_EDIT_STRINGS, RING_REJECT_MESSAGES } from './ring-edit/strings';
 import { COMMAND_LABEL_TEXT } from './shell/command-result-strings';
 import { APP_STRINGS } from './shell/strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.setConfig({ testTimeout: 60_000 });
 afterEach(() => {
   cleanup();
@@ -47,7 +37,7 @@ const WHOLE: RingSpec = { at: [], side: N };
 const domainOf = (app: AppBench): DomainProject => app.store.getState().domain;
 
 async function open(root: DomainProject, year = 1000): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root);
+  const app = await mountApp(latestStore, root);
   await app.moveTo(year);
   await app.click('mode-view');
   return app;

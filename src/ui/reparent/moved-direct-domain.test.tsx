@@ -28,9 +28,9 @@ import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createLiveAffiliationBinding, createLiveEditBinding } from '../consistency-binding';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { ANCHOR_INTERVAL_OP, type AnchorIntervalEditIntent } from '../property/contracts';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -52,17 +52,12 @@ const history = (f: Feature): FeatureHistory => ({
   featureId: f.id,
   series: { entries: [createAnchorEntry(createAnchor(asAnchorId(`a-${String(f.id)}-0`), { features: [f], vertices: createVertexStore(V) }), Y(0))] },
 });
-const START: DomainProject = {
-  histories: [
-    history(leaf('A', ['a0', 'a1', 'a2', 'a3'])),
-    history(leaf('X', ['a1', 'x1', 'x2', 'a2'])),
-    history(leaf('E', ['e0', 'e1', 'e2', 'e3'])),
-    history(leaf('Z', ['e1', 'z1', 'z2', 'e2'])),
-  ],
-  settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  uiSettings: DEFAULT_UI_SETTINGS,
-};
+const START: DomainProject = project([
+  history(leaf('A', ['a0', 'a1', 'a2', 'a3'])),
+  history(leaf('X', ['a1', 'x1', 'x2', 'a2'])),
+  history(leaf('E', ['e0', 'e1', 'e2', 'e3'])),
+  history(leaf('Z', ['e1', 'z1', 'z2', 'e2'])),
+]);
 
 function committed(result: ProcessResult<DomainRoot>): DomainRoot {
   if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);

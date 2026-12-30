@@ -36,8 +36,8 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveAffiliationBinding } from '../consistency-binding';
+import { project as projectOf } from '../fixtures-project';
 import { rejectionOfThrow } from '../rejection-of-throw';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -101,23 +101,13 @@ function history(owner: string, entries: ReadonlyArray<{ readonly year: number; 
 
 /** 王国（州を持たない面。0 年と 3600 年に記録）と、その東隣の州（0 年から。王国の東の辺を共有する）。 */
 function project(kingdomAt3600: Face): DomainProject {
-  return {
-    histories: [
-      history('K', [
-        { year: 0, face: square('K', '王国', 0, 0, 30) },
-        { year: 3600, face: kingdomAt3600 },
-      ]),
-      history('C1', [{ year: 0, face: square('C1', '東州', 30, 0, 30, false, [square('K', '王国', 0, 0, 30)]) }]),
-    ],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    history('K', [
+      { year: 0, face: square('K', '王国', 0, 0, 30) },
+      { year: 3600, face: kingdomAt3600 },
+    ]),
+    history('C1', [{ year: 0, face: square('C1', '東州', 30, 0, 30, false, [square('K', '王国', 0, 0, 30)]) }]),
+  ]);
 }
 
 function featuresAt(root: DomainProject, year: number): Feature[] {

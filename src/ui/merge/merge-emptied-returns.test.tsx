@@ -9,7 +9,6 @@
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -37,26 +36,17 @@ import type { DomainRoot } from '../consistency-context';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import { buildEmptyProject } from '../file-ops/save-context';
 import { loadedResponse, mountApp } from '../fixtures-app-bench';
+import { latestStore } from '../fixtures-store-capture';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { buildDeleteAnchorIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
 import { commitMove } from '../reparent/fixtures-commit-move';
 import { COMMAND_ID } from '../shell/commands';
 import { mergeEmptiedNotice } from './merge-emptied-notice';
-import type { SessionStore } from '../state/store';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('../state/store', async (importActual) => {
-  const actual = await importActual<typeof import('../state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('../state/store', async (load) =>
+  (await import('../fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -387,7 +377,7 @@ describe('合体の後に下位領域の居る年が増えると、上位領域�
   it('App で国 P と国 Q を合体し、保存して開き直してから州 a の終わりを消すと、結果地物が続けて存在する', async () => {
     const saved: ReturnType<typeof serialize>[] = [];
     const app = await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+      latestStore,
       twoNations(),
       (bench) => {
         const capture = async ({ manifest }: Parameters<typeof bench.api.save>[0]) => {

@@ -15,7 +15,7 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
+import { CAL, projectOf } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
@@ -60,19 +60,14 @@ const P_ = v('p', 10, 10);
 const V = v('v', 10, 5);
 const Y = v('y', 13, 5);
 const N_V = [Q, v('n1', 20, 0), v('n2', 20, 10), P_];
-const root: DomainRoot = {
-  histories: [
-    history('A', [[0, leaf('A', ['a0', 'q', 'v', 'p', 'a3']), [v('a0', 0, 0), Q, V, P_, v('a3', 0, 10)]]]),
-    history('N', [
-      [0, leaf('N', ['q', 'n1', 'n2', 'p', 'v']), [...N_V, V]],
-      [3000, leaf('N', ['q', 'n1', 'n2', 'p', 'y']), [...N_V, Y]],
-    ]),
-    history('P', [[3000, leaf('P', ['p', 'y', 'q']), [P_, Y, Q]]]),
-  ],
-  settings: DEFAULT_SETTINGS,
-  baseMap: DEFAULT_BASEMAP,
-  uiSettings: DEFAULT_UI_SETTINGS,
-};
+const root: DomainRoot = projectOf([
+  history('A', [[0, leaf('A', ['a0', 'q', 'v', 'p', 'a3']), [v('a0', 0, 0), Q, V, P_, v('a3', 0, 10)]]]),
+  history('N', [
+    [0, leaf('N', ['q', 'n1', 'n2', 'p', 'v']), [...N_V, V]],
+    [3000, leaf('N', ['q', 'n1', 'n2', 'p', 'y']), [...N_V, Y]],
+  ]),
+  history('P', [[3000, leaf('P', ['p', 'y', 'q']), [P_, Y, Q]]]),
+]);
 
 describe('分けるの新しい片は、使い回した元の頂点が後の年に隣から落ちただけなら付け替わらない（B203。分けるの束ね）', () => {
   it('A を 2000 年に縦に分ける: 板を出さずに確定し、右の片は 3000 年も v を引く', () => {

@@ -4,7 +4,6 @@
 // `app-tools-conflict-cancel-b491.test.tsx` の「存続期間の編集」で確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { PROCESS_STATUS, type ProcessResult, type ProcessSteps } from '../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -15,27 +14,21 @@ import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { buildSetEndIntent } from './property/index';
 import { PROPERTY_STRINGS } from './property/messages';
 import type { StepRunnerOptions } from './shell/process-progress';
 import { PROCESS_PROGRESS_STRINGS } from './shell/strings';
-import type { SessionStore } from './state/store';
 
 const harness = vi.hoisted(() => ({
-  stores: [] as unknown[],
   /** 真の間は、計算が区切りごとに `queued` へ続きを積んで止まる。 */
   sliced: false,
   queued: [] as (() => void)[],
   time: 0,
 }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.mock('./shell/process-progress', async (importActual) => {
   const actual = await importActual<typeof import('./shell/process-progress')>();
   return { ...actual, runProcessSteps: <T,>(steps: ProcessSteps<T>, options: StepRunnerOptions<T>) =>
@@ -96,7 +89,7 @@ function diverging(): DomainProject {
 }
 
 async function mount(project: DomainProject, year = 1150): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project, undefined, { waitForCommit: false });
+  const app = await mountApp(latestStore, project, undefined, { waitForCommit: false });
   if (app.has('repair-dialog')) await app.click('repair-apply');
   await app.moveTo(year);
   await app.click('mode-view');

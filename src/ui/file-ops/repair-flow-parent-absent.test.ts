@@ -20,7 +20,7 @@ import {
   repairOptionsFor,
   type Inconsistency,
 } from '../../domain/persistence/index';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { projectOf } from '../../domain/persistence/fixtures';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
@@ -67,16 +67,11 @@ describe('修復の板: 上位領域にかかわる行', () => {
       parentId: fid('P'),
       directDomain: true,
     });
-    const project = {
-      histories: [
-        { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('anchor-P', [aggregate('P')], []), start: timePointYear(1500), end: null }] } },
-        { featureId: fid('C'), series: { entries: [{ anchor: anchorOf('anchor-C', [c.feature], c.vertices), start: timePointYear(1500), end: null }] } },
-        { featureId: fid('D'), series: { entries: [{ anchor: anchorOf('anchor-D', [dd], d.vertices), start: timePointYear(1000), end: timePointYear(1400) }] } },
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const project = projectOf([
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('anchor-P', [aggregate('P')], []), start: timePointYear(1500), end: null }] } },
+      { featureId: fid('C'), series: { entries: [{ anchor: anchorOf('anchor-C', [c.feature], c.vertices), start: timePointYear(1500), end: null }] } },
+      { featureId: fid('D'), series: { entries: [{ anchor: anchorOf('anchor-D', [dd], d.vertices), start: timePointYear(1000), end: timePointYear(1400) }] } },
+    ]);
     const rows = buildRepairRows(checkConsistency(project, CAL), { project, calendar: CAL });
     expect(rows.map((r) => r.inconsistency.detail)).toEqual([NEVER_EXISTS_DETAIL.DirectDomain]);
     const applied = applyChosenRepairs(project, rows, defaultRepairChoices(rows), CAL);

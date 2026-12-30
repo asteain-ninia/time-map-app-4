@@ -24,7 +24,7 @@ import {
 } from '../../domain/editing/drag-session';
 import { unwrapRingClosed } from '../../domain/geo/seam';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -44,12 +44,7 @@ function project(lons: readonly [number, number, number, number]): DomainProject
     COLOR,
     createShape([createTerritoryRing(asRingId('r'), vertices.map((v) => v.id))]),
   );
-  return {
-    histories: [singleAnchorHistory('A', [feature], createVertexStore(vertices), 0)],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([singleAnchorHistory('A', [feature], createVertexStore(vertices), 0)]);
 }
 
 function storedAfterAdd(root: DomainProject, press: WorldCoordinate, at: WorldCoordinate): WorldCoordinate {
@@ -124,12 +119,7 @@ describe('B80: 辺に足した頂点の経度は [-180, 180) で保存する', (
 /** 地物 1 つだけのプロジェクト。 */
 function single(feature: Feature, points: readonly (readonly [string, number, number])[]): DomainProject {
   const vertices = points.map((p) => createVertex(asVertexId(p[0]), createCoordinate(p[1], p[2])));
-  return {
-    histories: [singleAnchorHistory(String(feature.id), [feature], createVertexStore(vertices), 0)],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([singleAnchorHistory(String(feature.id), [feature], createVertexStore(vertices), 0)]);
 }
 
 /** 確定で保存される頂点の体（id → [経度, 緯度]）。 */

@@ -10,7 +10,7 @@ import { createAnchorEntry } from '../domain/anchor-series';
 import { PROCESS_STATUS, createEditProposal, type Conflict } from '../domain/consistency/index';
 import { anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import { asRingId, asVertexId } from '../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
+import { projectOf } from '../domain/persistence/fixtures';
 import { manifestToProject, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex } from '../domain/vertex';
@@ -29,7 +29,6 @@ const history = (id: string, tiles: readonly (readonly [year: number, tile: Tile
     ),
   },
 });
-const root = (histories: readonly FeatureHistory[]): DomainRoot => ({ histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS });
 const reopened = (state: DomainRoot): DomainRoot => manifestToProject(serialize(state));
 const withCorner = (t: Tile, index: number, lon: number, lat: number): Tile => ({
   feature: t.feature,
@@ -66,7 +65,7 @@ function addOver(state: DomainRoot): { readonly conflicts: readonly Conflict[]; 
 describe('B639 — 開き直した記録でも、同じ編集の重なりの検査と解決が同じ結果になる', () => {
   it('隣の面の歴史の錨が変わるだけの年を、A の形が変わった年と読まない', () => {
     const { a, b } = neighbours();
-    const state = root([history('A', [[1000, a]]), history('B', [[1000, b[0]!], [1100, b[1]!], [1200, b[2]!]])]);
+    const state = projectOf([history('A', [[1000, a]]), history('B', [[1000, b[0]!], [1100, b[1]!], [1200, b[2]!]])]);
     const kept = addOver(state);
     const opened = addOver(reopened(state));
     expect(kept.conflicts.map((c) => c.slices)).toEqual([[T]]);
@@ -76,7 +75,7 @@ describe('B639 — 開き直した記録でも、同じ編集の重なりの検�
 
   it('A 自身の歴史の錨が、同じ形のまま分かれているときも同じ', () => {
     const { a, b } = neighbours();
-    const state = root([history('A', [[1000, a], [1100, a]]), history('B', [[1000, b[0]!], [1100, b[1]!]])]);
+    const state = projectOf([history('A', [[1000, a], [1100, a]]), history('B', [[1000, b[0]!], [1100, b[1]!]])]);
     const kept = addOver(state);
     const opened = addOver(reopened(state));
     expect(kept.conflicts.map((c) => c.slices)).toEqual([[T]]);
@@ -87,7 +86,7 @@ describe('B639 — 開き直した記録でも、同じ編集の重なりの検�
   it('A の角が本当に動く年は、どちらの記録でも調べる', () => {
     const { a, b } = neighbours();
     const moved = withCorner(a, 0, 0.5, 0);
-    const state = root([history('A', [[1000, a], [1100, moved]]), history('B', [[1000, b[0]!]])]);
+    const state = projectOf([history('A', [[1000, a], [1100, moved]]), history('B', [[1000, b[0]!]])]);
     const kept = addOver(state);
     const opened = addOver(reopened(state));
     expect(kept.conflicts.map((c) => c.slices)).toEqual([[T, timePointYear(1100)]]);

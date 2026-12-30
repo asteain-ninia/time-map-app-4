@@ -1,27 +1,19 @@
 // 探索の場面配置だけを検査する。実 App のポインタ入口と既定の吸着を使う。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { fitHalf, placeSquareGrid, placeSquareScene, worldBand, type SceneBox } from '../../e2e/__bughunt__/scene-layout';
-import type { DomainProject } from '../domain/persistence/index';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import { hist, project } from './fixtures-vanish-shape';
 import { face } from './fixtures-world-circling';
-import type { SessionStore } from './state/store';
 import { ADD_STRINGS } from './add/strings';
+import { latestStore } from './fixtures-store-capture';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 async function open(world = project([])) {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world);
+  const app = await mountApp(latestStore, world);
   await app.moveTo(1150);
   await app.click('mode-view');
   await app.click('tool-add.area');

@@ -4,7 +4,6 @@
 // 再実行できる。
 import { act, cleanup, fireEvent, screen, waitFor as waitForDom } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createColorInfo } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -18,20 +17,16 @@ import type { LoadResponse, SaveRequest, SaveResponse } from '../shell/ipc/contr
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, featuresAt, leafAtPoint, verticesAt } from './live-lookup';
 import { COMMAND_ID } from './shell/commands';
 import { MENU_ITEM_LABELS } from './shell/strings';
 import { EDIT_MODE } from './state/session';
-import type { SessionStore } from './state/store';
 
-const captured=vi.hoisted(()=>({stores:[] as unknown[]}));
-vi.mock('./state/store',async(importActual)=>{
-  const actual=await importActual<typeof import('./state/store')>();
-  return {...actual,createSessionStore:(options:never)=>{
-    const store=actual.createSessionStore(options);captured.stores.push(store);return store;
-  }};
-});
-afterEach(()=>{cleanup();vi.restoreAllMocks();captured.stores.length=0;});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
 vi.setConfig({testTimeout:60_000});
 const waitFor=<T,>(check:()=>T|Promise<T>):Promise<T>=>waitForDom(check,{timeout:5000});
 
@@ -358,7 +353,7 @@ async function reopen(app:AppBench,loaded:Extract<LoadResponse,{ok:true}>,after:
 async function runSequence(seed:number,ops:readonly Op[],direct=false,resident=false,gap=false){
   const base=fixture(direct,gap);
   const zip:{bytes?:Uint8Array;count:number}={count:0};
-  const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<Root>>,base,({api})=>{
+  const app=await mountApp(latestStore,base,({api})=>{
     const save=async(request:SaveRequest):Promise<SaveResponse>=>{
       zip.bytes=buildTmap(request);zip.count++;
       return {ok:true,path};

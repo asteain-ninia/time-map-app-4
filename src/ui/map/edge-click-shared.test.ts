@@ -15,12 +15,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { RELEASE_OUTCOME } from '../../domain/editing';
 import { FEATURE_KIND, createLeafFeature, type Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../../domain/ids';
-import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  singleAnchorHistory,
-} from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import {
   isParsed,
   manifestToProject,
@@ -58,15 +53,10 @@ const leaf = (id: string, ids: readonly string[]): Feature =>
 function sharedEdgeProject(): DomainProject {
   const s1 = v('s1', 10, 0);
   const s2 = v('s2', 10, 10);
-  return {
-    histories: [
-      singleAnchorHistory('A', [leaf('A', ['a0', 's1', 's2', 'a3'])], createVertexStore([v('a0', 0, 0), s1, s2, v('a3', 0, 10)]), 0),
-      singleAnchorHistory('B', [leaf('B', ['s1', 'b1', 'b2', 's2'])], createVertexStore([s1, v('b1', 20, 0), v('b2', 20, 10), s2]), 0),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory('A', [leaf('A', ['a0', 's1', 's2', 'a3'])], createVertexStore([v('a0', 0, 0), s1, s2, v('a3', 0, 10)]), 0),
+    singleAnchorHistory('B', [leaf('B', ['s1', 'b1', 'b2', 's2'])], createVertexStore([s1, v('b1', 20, 0), v('b2', 20, 10), s2]), 0),
+  ]);
 }
 
 /**
@@ -75,15 +65,10 @@ function sharedEdgeProject(): DomainProject {
 function seamProject(): DomainProject {
   const s1 = v('s1', 179, 0);
   const s2 = v('s2', -179, 0);
-  return {
-    histories: [
-      singleAnchorHistory('A', [leaf('A', ['s1', 's2', 'a2', 'a3'])], createVertexStore([s1, s2, v('a2', -179, 10), v('a3', 179, 10)]), 0),
-      singleAnchorHistory('B', [leaf('B', ['s2', 's1', 'b2', 'b3'])], createVertexStore([s2, s1, v('b2', 179, -10), v('b3', -179, -10)]), 0),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory('A', [leaf('A', ['s1', 's2', 'a2', 'a3'])], createVertexStore([s1, s2, v('a2', -179, 10), v('a3', 179, 10)]), 0),
+    singleAnchorHistory('B', [leaf('B', ['s2', 's1', 'b2', 'b3'])], createVertexStore([s2, s1, v('b2', 179, -10), v('b3', -179, -10)]), 0),
+  ]);
 }
 
 interface Harness {

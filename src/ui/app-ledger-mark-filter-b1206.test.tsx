@@ -1,23 +1,18 @@
 // B1206: 絞り込みの結果と文脈として表示する行を区別する（B162/B1120）。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
-import { serialize, type DomainProject } from '../domain/persistence';
+import { serialize } from '../domain/persistence';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { LEDGER_STRINGS } from './discovery/strings';
-import type { SessionStore } from './state/store';
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (load) => {
-  const actual = await load<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const s = actual.createSessionStore(options); captured.stores.push(s); return s;
-  }};
-});
+import { latestStore } from './fixtures-store-capture';
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 const oldScroll = Element.prototype.scrollIntoView;
 beforeEach(() => { Element.prototype.scrollIntoView = () => {}; });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; Element.prototype.scrollIntoView = oldScroll; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); Element.prototype.scrollIntoView = oldScroll; });
 const marks = (app: AppBench) => [...app.store.getState().ledger.marked].map(String).sort();
 async function setup(): Promise<AppBench> {
   const entries = ['a', 'b', 'c', 'x'].map((id, i) => {
@@ -29,7 +24,7 @@ async function setup(): Promise<AppBench> {
   const root = { ...buildEmptyProject(), histories: [
     history('P', [{ year: 900, features: [{ ...withName(aggregate('P'), '連合親'), kindLabel: '国' }], vertices: [] }]), ...entries,
   ] };
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root);
+  const app = await mountApp(latestStore, root);
   await app.moveTo(1100); await app.click('mode-view'); await app.click('sidebar-tab-list'); await app.click('list-shape-tree');
   return app;
 }

@@ -22,7 +22,7 @@ import { EMPTY_SELECTION, replaceVertices, reresolveAfterStructureChange } from 
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import type { DomainProject } from '../domain/persistence/index';
-import { singleAnchorHistory, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, DEFAULT_BASEMAP } from '../domain/persistence/fixtures';
+import { singleAnchorHistory, projectOf } from '../domain/persistence/fixtures';
 
 import { buildUnsharePlan, runUnshare, type UnsharePorts } from './live-unshare';
 import { clearLiveLookupCache, featuresAt, verticesAt } from './live-lookup';
@@ -51,15 +51,10 @@ function sharedVertexProject(): DomainProject {
   const a2 = createVertex(asVertexId('a2'), createCoordinate(0, 10));
   const b0 = createVertex(asVertexId('b0'), createCoordinate(30, 0));
   const b1 = createVertex(asVertexId('b1'), createCoordinate(30, 10));
-  return {
-    histories: [
-      singleAnchorHistory('A', [leaf('A', 'A-r', [a0.id, a1.id, vs.id, a2.id])], createVertexStore([vs, a0, a1, a2])),
-      singleAnchorHistory('B', [leaf('B', 'B-r', [vs.id, b0.id, b1.id])], createVertexStore([vs, b0, b1])),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory('A', [leaf('A', 'A-r', [a0.id, a1.id, vs.id, a2.id])], createVertexStore([vs, a0, a1, a2])),
+    singleAnchorHistory('B', [leaf('B', 'B-r', [vs.id, b0.id, b1.id])], createVertexStore([vs, b0, b1])),
+  ]);
 }
 
 /** Three leaves A/B/C all citing `vs` (a 3-owner shared vertex). */
@@ -71,16 +66,11 @@ function threeOwnerProject(): DomainProject {
   const b1 = createVertex(asVertexId('b1'), createCoordinate(20, 10));
   const c0 = createVertex(asVertexId('c0'), createCoordinate(30, 0));
   const c1 = createVertex(asVertexId('c1'), createCoordinate(30, 10));
-  return {
-    histories: [
-      singleAnchorHistory('A', [leaf('A', 'A-r', [a0.id, a1.id, vs.id])], createVertexStore([vs, a0, a1])),
-      singleAnchorHistory('B', [leaf('B', 'B-r', [vs.id, b0.id, b1.id])], createVertexStore([vs, b0, b1])),
-      singleAnchorHistory('C', [leaf('C', 'C-r', [vs.id, c0.id, c1.id])], createVertexStore([vs, c0, c1])),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory('A', [leaf('A', 'A-r', [a0.id, a1.id, vs.id])], createVertexStore([vs, a0, a1])),
+    singleAnchorHistory('B', [leaf('B', 'B-r', [vs.id, b0.id, b1.id])], createVertexStore([vs, b0, b1])),
+    singleAnchorHistory('C', [leaf('C', 'C-r', [vs.id, c0.id, c1.id])], createVertexStore([vs, c0, c1])),
+  ]);
 }
 
 function leafRingIds(root: DomainProject, id: FeatureId): readonly VertexId[] {

@@ -19,8 +19,8 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
 import { featuresAt, verticesAt } from '../live-lookup';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -30,24 +30,14 @@ function root(): DomainRoot {
   const p = leafTile('P', 0, 0, 10, 10, 'N');
   const q = leafTile('Q', 10, 0, 10, 10, 'N', [p]);
   const d1 = leafTile('D1', 0, 40, 10, 10, 'D');
-  const base: DomainRoot = {
-    histories: [
-      // 国 N（州 P・Q）と国 D（州 D1）。どれも自分の歴史の錨を持つ。
-      { featureId: fid('N'), series: { entries: [createAnchorEntry(anchorOf('n0', [aggregate('N')], []), y(0), null)] } },
-      { featureId: fid('P'), series: { entries: [createAnchorEntry(anchorOf('p0', [p.feature], p.vertices), y(0), null)] } },
-      { featureId: fid('Q'), series: { entries: [createAnchorEntry(anchorOf('q0', [q.feature], q.vertices), y(0), null)] } },
-      { featureId: fid('D'), series: { entries: [createAnchorEntry(anchorOf('d0', [aggregate('D')], []), y(0), null)] } },
-      { featureId: fid('D1'), series: { entries: [createAnchorEntry(anchorOf('d10', [d1.feature], d1.vertices), y(0), null)] } },
-    ],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  const base: DomainRoot = project([
+    // 国 N（州 P・Q）と国 D（州 D1）。どれも自分の歴史の錨を持つ。
+    { featureId: fid('N'), series: { entries: [createAnchorEntry(anchorOf('n0', [aggregate('N')], []), y(0), null)] } },
+    { featureId: fid('P'), series: { entries: [createAnchorEntry(anchorOf('p0', [p.feature], p.vertices), y(0), null)] } },
+    { featureId: fid('Q'), series: { entries: [createAnchorEntry(anchorOf('q0', [q.feature], q.vertices), y(0), null)] } },
+    { featureId: fid('D'), series: { entries: [createAnchorEntry(anchorOf('d0', [aggregate('D')], []), y(0), null)] } },
+    { featureId: fid('D1'), series: { entries: [createAnchorEntry(anchorOf('d10', [d1.feature], d1.vertices), y(0), null)] } },
+  ]);
   const own = base.histories[0]!;
   const r = resolveAt(own.series, y(3400), calendar);
   if (r.kind !== 'present') throw new Error('absent');

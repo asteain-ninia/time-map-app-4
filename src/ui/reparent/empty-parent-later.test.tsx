@@ -29,7 +29,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveAffiliationBinding } from '../consistency-binding';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { project } from '../fixtures-project';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -49,20 +49,6 @@ function own(
         ),
       ),
     },
-  };
-}
-
-function project(histories: FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -88,30 +74,20 @@ function commitMove(root: DomainProject, year: number, targetId: string, decisio
 function union(): DomainProject {
   const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
   const c = leafTile('C', 20, 0, 10, 10, 'B');
-  return {
-    histories: [
-      own('F', [[0, aggregate('F'), []]]),
-      own('A', [[0, aggregate('A', 'F'), []]]),
-      own('X', [
-        [0, aggregate('X', 'A'), []],
-        [3400, aggregate('X', 'A'), []],
-      ]),
-      own('X1', [[0, x1.feature, x1.vertices]]),
-      own('B', [
-        [0, aggregate('B'), []],
-        [3400, aggregate('B', 'X'), []],
-      ]),
-      own('C', [[0, c.feature, c.vertices]]),
-    ],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return project([
+    own('F', [[0, aggregate('F'), []]]),
+    own('A', [[0, aggregate('A', 'F'), []]]),
+    own('X', [
+      [0, aggregate('X', 'A'), []],
+      [3400, aggregate('X', 'A'), []],
+    ]),
+    own('X1', [[0, x1.feature, x1.vertices]]),
+    own('B', [
+      [0, aggregate('B'), []],
+      [3400, aggregate('B', 'X'), []],
+    ]),
+    own('C', [[0, c.feature, c.vertices]]),
+  ]);
 }
 
 /** その年に存在する地物（下位領域の居ない集約地物は、記録があっても存在しない。問 2）。 */

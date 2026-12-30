@@ -56,6 +56,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { createLiveAffiliationBinding, createLiveMergeBinding } from '../consistency-binding';
 import { rejectionOfThrow } from '../rejection-of-throw';
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { REPARENT_STRINGS } from '../reparent/strings';
 
@@ -66,7 +67,6 @@ import { defaultDirectDomainName } from '../../domain/promotion/direct-domain';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { recordedSliceAt } from '../../domain/hierarchy/existence';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -82,15 +82,6 @@ function hist(id: string, records: readonly Rec[]): FeatureHistory {
         createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, features, vertices), Y(start), end === null ? null : Y(end)),
       ),
     },
-  };
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

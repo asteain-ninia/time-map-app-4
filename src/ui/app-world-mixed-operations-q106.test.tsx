@@ -2,7 +2,6 @@
 // GIMOZA_Q106_EXPLORE=1 で全32種の混在列を回す。通常も1/2点・逆順・両極・斜辺・日付変更線・直轄領を含む。
 import { act, cleanup, fireEvent, screen, waitFor as waitForDom } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { aggregate, anchorOf, fid, leafTile, rng } from '../domain/deletion/fixtures';
@@ -18,22 +17,17 @@ import { buildTmap } from '../shell/io/tmap';
 import type { SaveRequest, SaveResponse } from '../shell/ipc/contract';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, featuresAt, recordedFeaturesAt, verticesAt } from './live-lookup';
 import { COMMAND_ID } from './shell/commands';
 import { MENU_ITEM_LABELS } from './shell/strings';
 import { EDIT_MODE } from './state/session';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  }};
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 vi.setConfig({ testTimeout: 60_000 });
 const waitFor = <T,>(check: () => T | Promise<T>): Promise<T> => waitForDom(check, { timeout: 5000 });
 const cal = getCalendar('gregorian');
@@ -270,7 +264,7 @@ async function run(seed:number,wave=false):Promise<void>{
     width:24+Math.floor(next()*9),variation:wave?2+seed%2:seed%4,keepCap:next()<.5,wave};
   if(wave&&seed%3!==0)m.west=165+seed%5;
   const base=fixture(m), zip:{bytes?:Uint8Array;count:number}={count:0};
-  const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,base,({api})=>{
+  const app=await mountApp(latestStore,base,({api})=>{
     const save=async(request:SaveRequest):Promise<SaveResponse>=>{zip.bytes=buildTmap(request);zip.count++;return {ok:true,path};};
     Object.assign(api,{save,saveAs:save});
   });
@@ -407,7 +401,7 @@ async function runDirect(seed:number):Promise<void>{
   const next=rng(seed),sign:1|-1=next()<.5?1:-1,latitude=48+Math.floor(next()*9),reverse=next()<.5;
   const west=-40+Math.floor(next()*5),east=-7+Math.floor(next()*5),keepC=next()<.5;
   const base=directFixture(sign,latitude,reverse), zip:{bytes?:Uint8Array;count:number}={count:0};
-  const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,base,({api})=>{
+  const app=await mountApp(latestStore,base,({api})=>{
     const save=async(request:SaveRequest):Promise<SaveResponse>=>{zip.bytes=buildTmap(request);zip.count++;return {ok:true,path};};
     Object.assign(api,{save,saveAs:save});
   });
@@ -484,7 +478,7 @@ async function repairMixed(sign:1|-1,variation:number,keepCap:boolean):Promise<v
   const b=leafTile('B',25,Math.min(sign*40,sign*60),30,20),w=leafTile('W',-100,-10,12,12);
   const inputProject:DomainProject={...buildEmptyProject(),histories:[h,series('B',b,[1000,1700]),series('W',w,[1000,1400])]};
   const inputManifest=record(inputProject);
-  const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,inputProject);
+  const app=await mountApp(latestStore,inputProject);
   await waitFor(()=>expect(app.has('repair-dialog')).toBe(true));
   const rows=screen.getAllByTestId(/^repair-row-\d+$/);
   expect(rows).toHaveLength(1);
@@ -532,7 +526,7 @@ describe('Q106 新しい一周の輪を足す',()=>{
   it.each([1,-1] as const)('極%sの新しい一周の輪を普通の面と重ねて足す',async(sign)=>{
     const existing=leafTile('B',10,Math.min(sign*40,sign*65),25,25);
     const base:DomainProject={...buildEmptyProject(),histories:[series('B',existing,[1000]),series('W',leafTile('W',-100,-10,12,12),[1000])]};
-    const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,base);
+    const app=await mountApp(latestStore,base);
     const before=root(app);
     await editingAt(app,y(1200));
     await app.click('tool-add.area');
@@ -560,7 +554,7 @@ describe('Q106 一周同士の重なりと第三の面へ割った点を配る',
       createShape([createTerritoryRing(asRingId('a'),av.map(v=>v.id),undefined,sign===1?'north':'south')]))};
     const c=leafTile('C',-70,Math.min(30*sign,coast),40,30);
     const base:DomainProject={...buildEmptyProject(),histories:[series('A',a,[1000]),series('C',c,[1000])]};
-    const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,base);
+    const app=await mountApp(latestStore,base);
     const before=root(app),oldNotices=checkConsistency(before,cal).notices??[];
     await editingAt(app,y(1200));
     await app.click('tool-add.area');

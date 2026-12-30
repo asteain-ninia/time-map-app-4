@@ -20,13 +20,7 @@ import { createHoleRing, createShape, createTerritoryRing } from '../../domain/r
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
 import type { DomainProject } from '../../domain/persistence/index';
-import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  singleAnchorHistory,
-  squareLeaf,
-} from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, squareLeaf, projectOf } from '../../domain/persistence/fixtures';
 import {
   beginDrag,
   constrainSlide,
@@ -78,19 +72,14 @@ function sharedEdgeProject(): DomainProject {
     ]),
   );
 
-  return {
-    histories: [
-      singleAnchorHistory(
-        'leaf-a',
-        [a, b],
-        createVertexStore([aBl, aTl, svBot, svTop, bBr, bTr]),
-        0,
-      ),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory(
+      'leaf-a',
+      [a, b],
+      createVertexStore([aBl, aTl, svBot, svTop, bBr, bTr]),
+      0,
+    ),
+  ]);
 }
 
 /** `sv-top`(A の右上、B と共有)を掴んだ vertex-move セッション。 */
@@ -127,14 +116,9 @@ function slideOneFrame(root: DomainProject, session: DragSession, target: { lon:
 describe('HB4-2: 頂点滑りは「ドラッグ頂点に接続して連動する辺」に対して発生してはならない', () => {
   it('制御群(緑): 共有していない単独地物の頂点ドラッグでは自地物の辺に滑らない', () => {
     const a = squareLeaf('leaf-a', 'A国', 0, 0, 10);
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory('leaf-a', [a.feature], createVertexStore(a.vertices), 0),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([
+      singleAnchorHistory('leaf-a', [a.feature], createVertexStore(a.vertices), 0),
+    ]);
     const session = beginDrag(
       {
         tool: EDIT_TOOL.VertexMove,
@@ -235,19 +219,14 @@ function coincidentButUnsharedProject(): DomainProject {
     createShape([createTerritoryRing(asRingId('leaf-b-r'), [bBl.id, bBr.id, bTr.id, bTl.id])]),
   );
 
-  return {
-    histories: [
-      singleAnchorHistory(
-        'leaf-a',
-        [a, b],
-        createVertexStore([aBl, aTl, aBr, aTr, bBl, bTl, bBr, bTr]),
-        0,
-      ),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory(
+      'leaf-a',
+      [a, b],
+      createVertexStore([aBl, aTl, aBr, aTr, bBl, bTl, bBr, bTr]),
+      0,
+    ),
+  ]);
 }
 
 describe('HB4-2 回帰: id を共有しない隣接地物では従来どおり滑る (FR-28 / 診断 H5)', () => {
@@ -308,19 +287,14 @@ function holeTouchingTerritoryProject(): DomainProject {
     ]),
   );
 
-  return {
-    histories: [
-      singleAnchorHistory(
-        'leaf-t',
-        [f],
-        createVertexStore([tBl, tBr, tTr, shared, hA, hB]),
-        0,
-      ),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory(
+      'leaf-t',
+      [f],
+      createVertexStore([tBl, tBr, tTr, shared, hA, hB]),
+      0,
+    ),
+  ]);
 }
 
 /**
@@ -356,19 +330,14 @@ function multiPieceNeighbourProject(): DomainProject {
     ]),
   );
 
-  return {
-    histories: [
-      singleAnchorHistory(
-        'leaf-a',
-        [a, b],
-        createVertexStore([aBl, aTl, svBot, svTop, bBr, bTr, iBl, iBr, iTr, iTl]),
-        0,
-      ),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory(
+      'leaf-a',
+      [a, b],
+      createVertexStore([aBl, aTl, svBot, svTop, bBr, bTr, iBl, iBr, iTr, iTl]),
+      0,
+    ),
+  ]);
 }
 
 describe('HB4-2 fix-forward (敵対レビュー #1/#2/#3): 連動地物は内外判定の候補にしてはならない', () => {

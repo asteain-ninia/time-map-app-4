@@ -1,35 +1,27 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { getCalendar } from '../domain/time/calendar';
 import { denormalize, normalize, type Normalized } from '../domain/time/normalized';
-import type { DomainProject } from '../domain/persistence';
 import { timePointYear as year, timePointYearMonth as month, timePointYearMonthDay as day, type TimePoint } from '../domain/time/time-point';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import { buildEmptyProject } from './file-ops/save-context';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE } from './state/store';
 import { readRailObservation } from './e2e/rail-observation';
+import { latestStore } from './fixtures-store-capture';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  captured.stores.length = 0;
 });
 vi.setConfig({ testTimeout: 60_000 });
 
 async function open(min: TimePoint, max: TimePoint, at: TimePoint): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, buildEmptyProject());
+  const app = await mountApp(latestStore, buildEmptyProject());
   act(() => {
     app.store.getState().setTimelineRange(min, max);
     app.store.getState().setCurrentTime(at, TIME_CHANGE_SOURCE.NumericJump);

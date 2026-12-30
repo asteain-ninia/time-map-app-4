@@ -21,6 +21,7 @@ import { liveHitTestAt, drawnAreaAt, setHitIndexEnabledForTest } from './live-hi
 import type { LiveHitTestInput } from './live-hit-test';
 import { HIT_KIND, type HitResult } from '../../domain/selection';
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../../domain/consistency/index';
 import { timePointYear } from '../../domain/time/time-point';
@@ -41,25 +42,10 @@ import { worldToScreen, screenToWorld } from '../../render';
 import type { Camera, Viewport, ScreenPoint } from '../../render';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { DisplayControlInput } from '../../render/display-pipeline';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const time = timePointYear(1000);
 const viewport: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** A leaf from explicit `[vertexId, lon, lat]` corners (shared ids across leaves are
  *  intentional — a reused id + coord makes a genuine multi-owner shared vertex). */
@@ -199,7 +185,7 @@ const ROOT: DomainRoot = [
   seamLeaf,
   childA2,
   childB2,
-].reduce(commit, emptyProject());
+].reduce(commit, project([]));
 
 // Stable display-control identities so the shared (root,time,control) resolution memo
 // HITS across property runs (the broad-phase index is keyed by that resolution).

@@ -25,9 +25,9 @@ import { createVertex, type Vertex } from '../domain/vertex';
 
 import { createLiveAddBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { applyToEnd } from '../test-support/apply-to-end';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const T = timePointYear(1000);
 const CAL = getCalendar('gregorian');
@@ -39,20 +39,6 @@ const box = (w: number, s: number, e: number, n: number): GeoRing => [
   c(e, n),
   c(w, n),
 ];
-
-function emptyRoot(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 const addSnapshot = (b: Built): AddSnapshot => ({
   feature: b.feature,
@@ -123,7 +109,7 @@ function netArea(mp: GeoMultiPolygon): number {
 
 /** `adjust` と `priority` を置き、`priority` を優先して `adjust` を削る。 */
 function trim(adjust: Built, priority: Built): { root: DomainRoot; committed: boolean } {
-  let root = emptyRoot();
+  let root = project([]);
   let n = 0;
   const binding = createLiveAddBinding({
     getRoot: () => root,

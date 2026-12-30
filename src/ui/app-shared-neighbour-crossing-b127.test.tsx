@@ -3,7 +3,6 @@
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { withAutoColorEnabled } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -11,21 +10,12 @@ import { serialize, type DomainProject } from '../domain/persistence/index';
 
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 import { RING_BREAK_PHRASE_TEXT } from './strings';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 // 画面を丸ごと描くので、PC が混んでいると 1 件が既定の 5 秒を超える。
 vi.setConfig({ testTimeout: 30_000 });
@@ -42,7 +32,7 @@ async function pullSharedCorner(to: readonly [number, number]): Promise<AppBench
       { year: 1000, features: [{ ...feature, color: withAutoColorEnabled(feature.color, false) }], vertices },
     ])),
   };
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(latestStore, project);
   await app.moveTo(1000);
   await app.click('mode-view');
   act(() => app.store.getState().setActiveFeature(fid('a')));

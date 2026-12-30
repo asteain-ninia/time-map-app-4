@@ -4,7 +4,6 @@
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { createColorInfo } from '../domain/attributes';
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
@@ -16,21 +15,12 @@ import { getVertex } from '../domain/vertex';
 
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featuresAt, verticesAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -136,7 +126,7 @@ it('最後の州が終了したら地図で国の頂点を動かし、国を分�
       ...base.histories.slice(2),
     ],
   };
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, before);
+  const app = await mountApp(latestStore, before);
   await app.click('mode-view');
   await open(app, 1400, 'tool-edit.vertex');
   const country = featuresAt(root(app), Y(1400)).find(f => f.attributes.name === 'P')!;
@@ -155,7 +145,7 @@ it('最後の州が終了したら地図で国の頂点を動かし、国を分�
 it.each([1750, 1200])('1800 年に吸着した後、%i 年に分割し、角を共有する面を後から描いても、描いた面との重なりを聞かれない', async (year) => {
   const seen: string[][][] = [];
   for (const domain of [true, false]) {
-    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world(domain));
+    const app = await mountApp(latestStore, world(domain));
     await app.click('mode-view');
     act(() => { app.store.getState().setGlobalDepth(3); });
     await app.flush();
@@ -175,7 +165,7 @@ it.each([1750, 1200])('1800 年に吸着した後、%i 年に分割し、角を�
 });
 
 it('吸着した直轄領を 1750 年に分割し、片の角を動かしても、国が戻る 1900 年からの直轄領の角は変わらない', async () => {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world(true));
+  const app = await mountApp(latestStore, world(true));
   await app.click('mode-view');
   act(() => { app.store.getState().setGlobalDepth(3); });
   await app.flush();

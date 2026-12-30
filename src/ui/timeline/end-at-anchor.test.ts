@@ -8,8 +8,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { AnchorEntry } from '../../domain/anchor-series';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
-import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
+import { projectOf } from '../../domain/persistence/fixtures';
+import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 
@@ -32,13 +32,6 @@ function history(): { histories: readonly FeatureHistory[]; entries: readonly An
   return { histories: [{ featureId: fid('a'), series: { entries } }], entries };
 }
 
-const rootOf = (histories: readonly FeatureHistory[]): DomainProject => ({
-  histories,
-  settings: DEFAULT_SETTINGS,
-  baseMap: DEFAULT_BASEMAP,
-  uiSettings: DEFAULT_UI_SETTINGS,
-});
-
 describe('錨の時点で終わらせる（月日つきの錨）', () => {
   it('終わらせる時点は錨の開始そのもの（月日まで）', () => {
     const { entries } = history();
@@ -47,18 +40,18 @@ describe('錨の時点で終わらせる（月日つきの錨）', () => {
 
   it('途切れた後の区間の最初の錨（1200年6月1日）は、何も残らないので断る', () => {
     const { histories, entries } = history();
-    expect(endAtAnchorRefusal(rootOf(histories), fid('a'), entries[1]!, calendar)).toBe('endNotAfterStart');
+    expect(endAtAnchorRefusal(projectOf(histories), fid('a'), entries[1]!, calendar)).toBe('endNotAfterStart');
     // 最初の区間の最初の錨も同じ。
-    expect(endAtAnchorRefusal(rootOf(histories), fid('a'), entries[0]!, calendar)).toBe('endNotAfterStart');
+    expect(endAtAnchorRefusal(projectOf(histories), fid('a'), entries[0]!, calendar)).toBe('endNotAfterStart');
   });
 
   it('その時点に存在しない地物は、そう断る', () => {
     const { histories, entries } = history();
-    expect(endAtAnchorRefusal(rootOf(histories), fid('missing'), entries[1]!, calendar)).toBe('absent');
+    expect(endAtAnchorRefusal(projectOf(histories), fid('missing'), entries[1]!, calendar)).toBe('absent');
   });
 
   it('前の記録から続いている錨（1300年）は、断らない', () => {
     const { histories, entries } = history();
-    expect(endAtAnchorRefusal(rootOf(histories), fid('a'), entries[2]!, calendar)).toBeNull();
+    expect(endAtAnchorRefusal(projectOf(histories), fid('a'), entries[2]!, calendar)).toBeNull();
   });
 });

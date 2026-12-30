@@ -23,7 +23,7 @@ import { createVertex, createVertexStore } from '../../domain/vertex';
 
 import { featureByIdAt } from '../live-lookup';
 import { maybeComposeAutoRecolor } from './recolor-binding';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { project } from '../fixtures-project';
 
 const [BLUE, ORANGE, , RED] = DEFAULT_BASE_COLORS as readonly [string, string, string, string];
 const MANUAL = '#123456';
@@ -60,15 +60,6 @@ function hist(...spans: readonly Span[]): FeatureHistory {
         );
       }),
     },
-  };
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 

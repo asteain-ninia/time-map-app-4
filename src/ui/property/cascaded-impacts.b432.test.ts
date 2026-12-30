@@ -13,7 +13,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
 import { cascadedImpactsOf } from './end-here-impact';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { project } from '../fixtures-project';
 
 const Y = timePointYear;
 
@@ -42,12 +42,7 @@ const histories: FeatureHistory[] = [
   },
 ];
 const CAL = getCalendar('gregorian');
-const root: DomainProject = {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+const root: DomainProject = project(histories);
 
 describe('cascadedImpactsOf（一緒に終わった知らせの名前）', () => {
   it('その年に居て名前が無ければ、ほかの年の名前ではなく id で呼ぶ', () => {
