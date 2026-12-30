@@ -1,5 +1,4 @@
-// E2E が地図の状態を読むための口（`window.__E2E__` と `data-zoom` などの属性）。読むだけで、
-// 状態は持たない。
+// E2E が地図の状態を読む口（`window.__E2E__` と、`data-zoom` などの属性）。
 
 import type { MutableRefObject } from 'react';
 
@@ -21,16 +20,16 @@ import { getVertex } from '../../../domain/vertex';
 import type { Camera as RenderCamera } from '../../../render/camera';
 import type { MountStore } from './shared';
 
-// 最後に描いたフレームの、種類ごとの描画要素の数。ホストの onFrameComposed で更新する。
+// 最後に描いたフレームの、種類ごとの数。
 export type E2EFrameSummary = {
   handle: number;
   label: number;
-  /** 面情報の名前の置き直しと溶け替えが、残っていないか（FR-86）。 */
+  /** 面情報の名前の置き直しと溶け替えが、残っていないか。 */
   namesSettled: boolean;
   shape: number;
   point: number;
   line: number;
-  /** FR-82: このフレームで描画した点線アウトライン（頂点選択コンテキスト地物）の数。 */
+  /** このフレームで描画した点線アウトライン（頂点選択コンテキスト地物）の数。 */
   dashedLine: number;
   preview: number;
   hasLivePreview: boolean;
@@ -38,7 +37,7 @@ export type E2EFrameSummary = {
 };
 
 export interface MountObservationOptions {
-  /** 地図の canvas のマウント先（AppShell が `onMapMount` に渡す div）。 */
+  /** 地図の canvas を置く div。 */
   readonly el: HTMLDivElement;
   readonly store: MountStore;
   /** 稼働中のレンダラー（`__E2E__.screenToWorld` が参照する）。 */
@@ -48,7 +47,7 @@ export interface MountObservationOptions {
 export interface MountObservation {
   /** HB-1 観測フックと pointer/wheel リスナーの取り付け先（地図入力層）。 */
   readonly hookTarget: HTMLElement;
-  /** 地図セル（.map-area）。FR-111 のカーソル読み取りはここに付く。 */
+  /** 地図セル（.map-area）。カーソルの座標はここで受ける。 */
   readonly mapCell: HTMLElement;
   /** 現在のカメラを観測フック（pan / zoom）とストアへ反映する。 */
   readonly publishCameraHooks: (camera: RenderCamera) => void;
@@ -61,8 +60,8 @@ export interface MountObservation {
 }
 
 /**
- * 観測の口を取り付ける。`createAddHostPorts` は作るときに `onCameraChange` を呼ぶので、
- * 取り付け先（`hookTarget`・`mapCell`）はレンダラーより先に決める。
+ * 読む口を付ける。`createAddHostPorts` が作るときに `onCameraChange` を呼ぶので、
+ * 付ける先はそれより先に決める。
  */
 export function createMountObservation(
   options: MountObservationOptions,
@@ -75,8 +74,7 @@ export function createMountObservation(
   );
   const hookTarget: HTMLElement = inputLayer ?? el;
 
-  // 地図のセル。カーソルの座標はここで受ける。入力の層で受けると、ツールの入力の層が上に
-  // 重なったときに届かず、計測や作図の間に座標が消える。
+  // カーソルの座標を受ける要素。入力の層で受けると、ツールの層が上に重なったときに座標が消える。
   const mapCell: HTMLElement = el.parentElement ?? hookTarget;
 
   /** 現在のカメラの移動量（pan）とズームを観測フックへ反映する。 */
@@ -85,10 +83,10 @@ export function createMountObservation(
     hookTarget.dataset['panX'] = String(camera.centerLon);
     hookTarget.dataset['panY'] = String(camera.centerLat);
     hookTarget.dataset['zoom'] = String(camera.zoom);
-    // カメラの変更をストアへ反映する、ただ 1 つの経路（教訓 5.29）。
+    // カメラの変更をストアへ反映する、ただ 1 つの経路。
     const s = store.getState();
     const cur = s.camera;
-    // ストアの更新は 1 回にする。`updateCamera` は `centerLon` も一緒に書く。
+    // 書くのは 1 回だけ。`updateCamera` が `centerLon` も一緒に書く。
     if (
       cur.zoom !== camera.zoom ||
       cur.centerLon !== camera.centerLon ||
@@ -102,7 +100,7 @@ export function createMountObservation(
     }
   };
 
-  /** 画面に残った確定済みの地物の数を `data-visible-feature-count` に出す。 */
+  /** 画面に出ている地物の数。 */
   const publishVisibleCountHook = (count: number): void => {
     hookTarget.dataset['visibleFeatureCount'] = String(count);
   };
@@ -134,7 +132,7 @@ export function createMountObservation(
       getMode: (): string => store.getState().mode,
       /** 最後に描いたフレームの、種類ごとの描画要素の数。 */
       getPrimitiveCounts: (): E2EFrameSummary => ({ ...lastFrame }),
-      /** このフレームにツールのプレビュー（FR-78 仮表示オーバーレイ）があるかどうか。 */
+      /** このフレームにツールのプレビューがあるかどうか。 */
       hasLivePreview: (): boolean => lastFrame.hasLivePreview,
       /** いま描いている地物の数。描画と同じ関数で求める。片がいくつあっても 1 と数える。 */
       getDrawnFeatureCount: (): number => {
@@ -148,7 +146,7 @@ export function createMountObservation(
         );
         return new Set(drawn.map((f) => f.id)).size;
       },
-      /** 地物ごとの、実際に塗った色（{@link drawnFeatureFills}）。 */
+      /** 地物ごとの、実際に塗った色。 */
       getDrawnFeatureFills: (): Record<string, string> => {
         const s = store.getState();
         return drawnFeatureFills(
@@ -172,10 +170,7 @@ export function createMountObservation(
         clientY: number,
       ): { readonly lon: number; readonly lat: number } | null =>
         rendererRef.current?.screenToWorld(clientX, clientY) ?? null,
-      /**
-       * いまの年の地物 `featureId` の頂点を、ID と座標で返す（ハンドルには ID が無いので、
-       * どの頂点が動いたかを調べるのに使う）。引けなければ空。
-       */
+      /** 今の年の地物の頂点。どの頂点が動いたかを調べるのに使う。引けなければ空。 */
       getCommittedVertices: (
         featureId: string,
       ): readonly { readonly id: string; readonly lon: number; readonly lat: number }[] => {
@@ -190,13 +185,10 @@ export function createMountObservation(
         }
         return out;
       },
-      /** 選んでいる頂点の全部の ID（`app-active-vertex` は 1 つしか出さない）。 */
+      /** 選んでいる頂点の全部。`app-active-vertex` には 1 つしか出ない。 */
       getSelectedVertexIds: (): readonly string[] =>
         [...store.getState().selection.vertexIds].map(String),
-      /**
-       * 時間軸の観測。中身は `ui/e2e/rail-observation.ts` にある。時間軸がまだ無い間も関数は置く
-       * （読めないのか、値が 0 なのかを見分けるため）。
-       */
+      /** 時間軸の値。時間軸がまだ無い間も、この関数は置く。 */
       getAnchorLaneStats: (): AnchorLaneStats =>
         readRailObservation()?.getAnchorLaneStats() ?? ABSENT_LANE_STATS,
       getAnchorMarkPositions: (): readonly number[] =>

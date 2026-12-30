@@ -1,9 +1,8 @@
-// 記録された面の形を、世界を一周する輪郭（FR-07、技術方針 §6.27）として見分け、作り変える。右サイドバーが使う。
+// 記録した面が、世界を一周する輪かを見分け、形を変える。右サイドバーが使う（技術方針 §6.27）。
 //
-// 「地図の端まで下ろした形」は、一周の輪郭を書けないときの、極を含む土地の描き方。海岸線の両端から地図の左右の端に
-// 沿って極まで下ろし、極の行（緯度ちょうど 90 度）でつなぐ。左右の端と極の行は土地の境ではないので、変換で外す。
-//
-// 純粋。
+// 「地図の端まで下ろした形」は、一周の輪を使わずに極を含む土地を描く方法。海岸線の両端から、
+// 地図の左右の端に沿って極まで下ろし、極の線でつなぐ。左右の端と極の線は土地の境ではないので、
+// 変えるときに外す。
 
 import type { WorldCoordinate } from '../coordinate';
 import { placedShortWay } from '../geo/long-edge';
@@ -29,12 +28,15 @@ import { recordedPoleSpan, type RecordedPoleSpan } from './pole-span';
 import { circlingRing, isReadableRing } from './world-ring';
 
 /**
- * 地図の端・極の行とみなす近さ（度）。ほかの形式から取り込んだ面では、右の端が 179.994 度だったり、角が丸められた
- * 点になっていたりする。
+ * 地図の端や極の線とみなす近さ（度）。ほかの形式から取り込んだ面では、端が
+ * 179.994 度だったりする。
  */
 const FRAME_REACH_DEG = 0.1;
 
-/** 左右の端の 2 つの頂点を、同じ位置とみなす近さ（度）。東の端を 180 度のわずかに手前へ置く描き方がある。 */
+/**
+ * 左右の端の頂点を、同じ位置とみなす近さ（度）。東の端を、180 度のわずかに手前へ置く描き
+ * 方がある。
+ */
 const SEAM_REACH_DEG = 0.0001;
 
 type CoordinateOf = (id: VertexId) => WorldCoordinate | undefined;
@@ -44,7 +46,7 @@ const withContour = (ring: Ring, vertexIds: readonly VertexId[], side: PoleSide)
     ? createHoleRing(ring.id, vertexIds, ring.parentRingId, side)
     : createTerritoryRing(ring.id, vertexIds, ring.parentRingId, side);
 
-/** 地図の端まで下ろした輪から、左右の端と極の行を外した一周の輪。当てはまらない輪なら null。 */
+/** 地図の端まで下ろした輪から、左右の端と極の線を外した一周の輪。当てはまらなければ null。 */
 function ringWithoutMapFrame(ring: Ring, coordinateOf: CoordinateOf, prefers: (id: VertexId) => boolean): Ring | null {
   if (ring.circlingSide !== undefined) return null;
   const n = ring.vertexIds.length;
@@ -61,8 +63,7 @@ function ringWithoutMapFrame(ring: Ring, coordinateOf: CoordinateOf, prefers: (i
   const fromPole = points.map(({ lat }) => (side === POLE_SIDE.North ? POLE_LAT - lat : POLE_LAT + lat));
   if (fromPole.some((deg) => 2 * POLE_LAT - deg <= FRAME_REACH_DEG)) return null;
 
-  // 極の行はひと続き。その次の頂点から輪を並べ直すと、右か左の端・海岸線・反対の端・極の行の
-  // 順になる。
+  // 極の線はひと続き。その次の頂点から並べ直すと、端・海岸線・反対の端・極の線の順になる。
   const inRow = fromPole.map((deg) => deg <= FRAME_REACH_DEG);
   const rowEnds = inRow.flatMap((here, i) => (here && !inRow[(i + 1) % n]! ? [i] : []));
   if (rowEnds.length !== 1) return null;
@@ -76,7 +77,8 @@ function ringWithoutMapFrame(ring: Ring, coordinateOf: CoordinateOf, prefers: (i
   };
   const [first, last] = [alongEdge(rest), alongEdge([...rest].reverse())];
   if (first.length === 0 || last.length === 0) return null;
-  // 海岸線の両端は、端に沿う頂点のうち極からいちばん遠いもの。両端の緯度が違えば、その間の端は境として残す。
+  // 海岸線の両端は、端に沿う頂点のうち極からいちばん遠いもの。両端の緯度が違えば、その間の端は
+  // 境として残す。
   const coastFrom = Math.min(fromPole[first.at(-1)!]!, fromPole[last.at(-1)!]!);
   const frame = new Set([...first, ...last].filter((i) => fromPole[i]! < coastFrom));
   let kept = rest.filter((i) => !frame.has(i));
@@ -96,9 +98,9 @@ function ringWithoutMapFrame(ring: Ring, coordinateOf: CoordinateOf, prefers: (i
 }
 
 /**
- * 地図の端まで下ろした輪をすべて一周の輪郭に変換した形。1 本も無ければ null。海岸線の頂点・輪の id・穴の親は
- * 変えない。左右の端の同じ位置にある 2 つの頂点は 1 つにする。`prefers` が真の頂点（ほかの地物からも参照される頂点）
- * を残す。
+ * 地図の端まで下ろした輪を、全部一周の輪に変えた形。1 つも無ければ null。海岸線の頂点と輪の
+ * 番号は変えない。左右の端の同じ位置の頂点は 1 つにし、`prefers` が真のほう（ほかの地物も使う
+ * 頂点）を残す。
  */
 export function convertedToCircling(
   shape: Shape,
@@ -115,8 +117,8 @@ export function convertedToCircling(
 }
 
 /**
- * 土地になる側を反対にした形。輪が一周の領土 1 本だけの形でなければ null（ほかの輪が外周に収まらなくなる）。
- * 世界全体の反対は土地が無いため、これも null。
+ * 土地の側を反対にした形。一周する領土の輪 1 つだけの形でなければ null。ほかの輪があると
+ * 収まらない。世界全体の反対には土地が無いので、これも null。
  */
 export function flippedCircling(shape: Shape): Shape | null {
   const [ring, ...others] = shape.rings;
@@ -124,10 +126,7 @@ export function flippedCircling(shape: Shape): Shape | null {
   return createShape([withContour(ring, ring.vertexIds, oppositeSide(ring.circlingSide))]);
 }
 
-/**
- * 普通の領土 1 本だけの形が、北極から南極まで届くなら、その土地の側。ほかの輪があれば、反対側にすると収まらないので
- * null。
- */
+/** 北極から南極まで届く、ふつうの輪 1 つだけの形なら、その土地の側。ほかの輪があれば null。 */
 function poleSpanOf(shape: Shape, coordinateOf: CoordinateOf): RecordedPoleSpan | null {
   const [ring, ...others] = shape.rings;
   if (ring === undefined || others.length > 0 || ring.circlingSide !== undefined) return null;
@@ -141,7 +140,7 @@ export interface ReshapedOutline {
   readonly vertices: readonly Vertex[];
 }
 
-/** 北極から南極まで届く面の、土地の側を反対にした形。2 本の線の頂点は変えず、極の頂点だけを置き直す。 */
+/** 北極から南極まで届く面の、土地の側を反対にした形。極の頂点だけを置き直す。 */
 export function flippedPoleSpan(shape: Shape, coordinateOf: CoordinateOf, nextVertexId: () => VertexId): ReshapedOutline | null {
   const span = poleSpanOf(shape, coordinateOf);
   const [ring] = shape.rings;
@@ -168,7 +167,7 @@ export type OutlineState =
   | { readonly kind: typeof OUTLINE_KIND.MapFrame }
   /** 外側の輪郭が無い面（世界の全部）。`holes` は穴の数。 */
   | { readonly kind: typeof OUTLINE_KIND.WholeWorld; readonly holes: number }
-  /** 北極から南極まで届く面。`narrow` は、狭いほうが土地か（両側が同じ広さなら null）。 */
+  /** 北極から南極まで届く面。`narrow` は、狭いほうが土地か。両側が同じ広さなら null。 */
   | { readonly kind: typeof OUTLINE_KIND.PoleSpan; readonly narrow: boolean | null }
   | {
       readonly kind: typeof OUTLINE_KIND.Circling;

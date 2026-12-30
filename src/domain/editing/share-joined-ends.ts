@@ -54,8 +54,10 @@ function changedFrom(
     .map(({ start }) => start).sort((a, b) => compare(a, b, calendar))[0];
 }
 
-/** 普通の輪の両端が直轄領で一つになったら、片端だけを共有する隣の番号を残す。
- * 両端とも共有しているときは、重なりの解決と同じく、残った頂点へ隣も付け替える。 */
+/**
+ * 普通の輪の両端が直轄領で 1 つになったら、片端だけを共有する隣の番号を残す。
+ * 両端とも共有しているときは、残った頂点へ隣も付け替える。
+ */
 export function shareJoinedEnds(
   before: DomainProject,
   after: DomainProject,
@@ -96,8 +98,8 @@ export function shareJoinedEnds(
         }
         const shared = result.histories;
         result = applyWeldSnap(before, result, { dragged: lost, target: kept.id }, year, calendar);
-        // 同じ輪に両端があるなど、隣を付け替えられない場合は共有を外したまま確定しない。両端が別々の頂点に戻る
-        // 年からの記録まで付け替わる場合も、隣が反対の端の動きに付いて土地が変わるので確定しない。
+        // 同じ輪に両端があるなど、隣を付け替えられない場合は、共有を外したまま確定しない。
+        // 両端が別々の頂点に戻る年からの記録まで付け替わる場合も、隣の土地が変わるので確定しない。
         const failedAt = sharedFrom(vertex) ?? (end && changedFrom(shared, result.histories, end, calendar));
         if (failedAt) {
           throw new AffiliationDirectDomainError(parent.id, featureDisplayName(parent), failedAt, 'build', undefined, operation, compare(failedAt, at, calendar) === 0);

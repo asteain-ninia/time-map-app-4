@@ -1,7 +1,5 @@
-// 分断線を確定できないときに画面へ出す文（FR-115）。
-//
-// 世界を一周する輪郭を持つ面は、分断線を延ばさずに描いた範囲だけで分ける（技術方針 §6.27）。同じ理由の断りでも
-// 次にできることが普通の面と違うので、文だけをここで選ぶ。断るかどうかと理由は `checkSplittable` が決める。
+// 分割を断る文。世界を一周する面は、同じ理由でも次にできることが普通の面と違うので、文を分ける。
+// 断るかどうかは `checkSplittable` が決める。
 
 import { FEATURE_KIND, type Feature } from '../feature';
 import { LONGITUDE_PERIOD, unwrapRing } from '../geo/seam';

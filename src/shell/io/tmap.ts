@@ -1,24 +1,7 @@
-// 命名について: このファイル名およびこの層の識別子にある「Tmap」は、アプリの正式名称である
-// 「gimoza」と同じものを指す。`tmap` は開発初期のコードネームであり、保存ファイルの拡張子は
-// `.gimoza` に統一済みである。`readTmap`、`buildTmap`、`TmapContents` やこのファイル名などの内部
-// 識別子はそのまま残している。`Tmap` と `gimoza` に意味の違いはない。
+// `.gimoza`（ZIP）を組み立て、分解する。`tmap` は開発の初めの頃の名前で、`gimoza` と同じもの。
 //
-// U15: `.gimoza` ZIP コンテナを読み書きするアダプターである（技術方針 2.12 / FR-103）。
-//
-// 純粋関数で構成され、Electron に依存しない（受け入れ基準7）。
-// `buildTmap` はマニフェストの値とベースマップ画像から ZIP バイト配列を組み立てる。
-// `readTmap` は ZIP バイト列を同じ要素に分解する。どちらも単一のエントリパス規約
-// （entry-paths.ts）を使う。書き込みは Node の zlib で圧縮して ZIP の形に並べ、読み込みは fflate の
-// 同期関数 `unzipSync` を使う（技術方針 2.12）。
-//
-// マニフェストは UTF-8 の JSON テキストとして格納し、ベースマップ画像はそのまま格納する。
-// 添付ファイルの領域は持たない。FR-98 の改定（2026-11-03）により、地物の資料は本アプリの外が
-// 正本になった。ほかのエントリが含まれていても読み込み時に無視し、
-// 次の保存時には書き戻さない。ただし、後述のサイズ上限には算入する。
-// `readTmap` は判別可能な結果型を返す。マニフェストは JSON を解析しただけの生の `unknown` のまま
-// 返し、ここではあえて検証しない。Zod による検証は、読み込みアダプターが `parseManifest` を通じて
-// 行う（R8 / 受け入れ基準5）。このアダプターはバイト列とエントリの相互変換だけを扱い、
-// 構造の正当性はここでは保証しない。
+// 書くときは Node の zlib で圧縮し、読むときは fflate の `unzipSync` を使う。中のファイルの名前は
+// `entry-paths.ts` にある。`readTmap` は中身の JSON を検査せずに返す。検査は `load.ts` が行う。
 
 import { promisify } from 'node:util';
 import { crc32, deflateRaw, deflateRawSync } from 'node:zlib';
@@ -30,22 +13,19 @@ import { SHELL_IO_STRINGS } from './strings';
 
 /** {@link buildTmap} の入力。マニフェストの値とベースマップ画像を持つ。 */
 export interface TmapContents {
-  /** JSON に変換するマニフェストの値。U14 で直列化済みのものを渡す。 */
+  /** JSON にする中身。もう直列化してあるもの。 */
   readonly manifest: unknown;
   /** ベースマップ画像のバイト列。 */
   readonly baseMapImage: Uint8Array;
 }
 
-/**
- * マニフェストを JSON の文字列に変換し終えた、書き込む直前の内容（B24）。
- * 変換した文字列で大きさを検査し、同じ文字列をそのまま書く（`validateSaveRequest`）。
- */
+/** JSON の文字列にし終えた中身。大きさを確かめた文字列（`validateSaveRequest`）を、そのまま書く。 */
 export interface SerializedTmap {
   readonly manifestJson: string;
   readonly baseMapImage: Uint8Array;
 }
 
-/** {@link readTmap} が `.gimoza` のバイト列から取り出す内容。 */
+/** {@link readTmap} が取り出したもの。 */
 export interface ExtractedTmap {
   /** 検証前の生のマニフェスト。JSON を解析しただけの値である。 */
   readonly manifest: unknown;
@@ -53,38 +33,29 @@ export interface ExtractedTmap {
 }
 
 /**
- * サイズの上限値である（Codex 全体レビュー MED「zip・サイズ上限なし — 巨大ファイルで main
- * 停止」）。コンテナの上限は、IPC 層がディスクから読み込む量を制限する。
- * 数 GB のファイルが選ばれても、stat で事前に拒否し、`unzipSync` によってメインプロセスのイベント
- * ループが停止しないようにする。エントリごとの上限は、`unzipSync` が展開する量を制限する。
- * 小さなコンテナが巨大な `originalSize` を申告する ZIP ボム対策として、展開前に fflate のフィルタで
- * 拒否する。どちらの値も通常のプロジェクト（実測 derle 実データは数十 MB 級）より十分に大きいため、
- * 正当なファイルが拒否されることはない。異常なファイルによってメインプロセスが停止するのを
- * 防ぐために設けている。
+ * 大きさの上限。巨大なファイルや、小さく見せて中身が巨大な ZIP を開いたときに、
+ * アプリが止まらないようにする。ふつうのプロジェクト（実データで数十 MB）には当たらない。
  */
 export const MAX_TMAP_BYTES = 1024 * 1024 * 1024; // 1 GiB。コンテナと stat の上限。
 export const MAX_TMAP_ENTRY_BYTES = 512 * 1024 * 1024; // 512 MiB。1 エントリあたりの展開後の上限。
 /**
- * 全エントリの展開後サイズの合計に対する上限。個々の上限を満たす多数のエントリの合計でメモリ不足が
- * 起きるのを防ぐ（GPT-5.6 Sol review #2）。
+ * 全部のファイルの、展開した後の合計の上限。1 つずつは上限の中でも、合計でメモリが
+ * 足りなくなることがある。
  */
 export const MAX_TMAP_TOTAL_BYTES = 1024 * 1024 * 1024; // 1 GiB。展開後の合計の上限。
 
-/** {@link readTmap} の上限を上書きする任意指定のオプション。テストで小さな値を渡すために使う。 */
+/** 上限を変える（単体テスト用）。 */
 export interface ReadTmapCaps {
   readonly maxContainerBytes?: number;
   readonly maxEntryBytes?: number;
   readonly maxTotalBytes?: number;
 }
 
-/**
- * `.gimoza` の読み込み結果。失敗時は ZIP の破損、必須エントリの欠落、不正な JSON といった理由を
- * 表す。
- */
+/** {@link readTmap} の結果。 */
 export type ReadTmapResult =
   | { readonly ok: true; readonly contents: ExtractedTmap }
   | { readonly ok: false; readonly reason: 'corrupt'; readonly message: string }
-  /** 上限を超えた。壊れているとは限らない（B596）。 */
+  /** 上限を超えた。壊れているとは限らない。 */
   | { readonly ok: false; readonly reason: 'too-large'; readonly message: string }
   | {
       readonly ok: false;
@@ -93,19 +64,16 @@ export type ReadTmapResult =
       readonly message: string;
     };
 
-/** ZIP に入れる 1 エントリ。名前は ASCII だけである（entry-paths.ts）。 */
+/** ZIP に入れるファイル 1 つ。名前は ASCII だけ。 */
 interface TmapEntry {
   readonly name: string;
   readonly data: Uint8Array;
 }
 
-/**
- * 圧縮は最も軽いレベルにする。既定のレベルでは処理時間が 2〜3 倍になり、ファイルサイズは 1 割ほどしか
- * 小さくならない（B24）。
- */
+/** 圧縮はいちばん軽くする。既定では 2〜3 倍の時間がかかり、大きさは 1 割ほどしか減らない。 */
 const DEFLATE_OPTIONS = { level: 1 } as const;
 
-/** マニフェストを先頭に並べる。`version` が先頭に来る順序は直列化処理によって保たれる。 */
+/** `manifest.json` を先頭にする。 */
 function tmapEntries(contents: SerializedTmap): readonly TmapEntry[] {
   return [
     { name: MANIFEST_ENTRY, data: strToU8(contents.manifestJson) },
@@ -119,14 +87,13 @@ const END_RECORD_BYTES = 22;
 /** 展開に必要な ZIP の版（2.0）。deflate を使うファイルの値である。 */
 const ZIP_VERSION = 20;
 const METHOD_DEFLATE = 8;
-/** エントリの日付は使わないので、ZIP で表せる最初の日（1980-01-01）に固定する。 */
+/** エントリの日付は使わないので、ZIP で表せる最初の日に固定する。 */
 const DOS_DATE = (1 << 5) | 1;
 
 /**
- * 圧縮済みのエントリを ZIP 形式で並べる。CRC とサイズは、各エントリの前のヘッダーと末尾の一覧の
- * 両方に書き込む。読み込み側は展開前に一覧のサイズで上限を確認する（{@link readTmap}）。展開後の
- * 合計は保存前に 1 GiB 以下と確認しているため（`validateSaveRequest`）、4 GiB を超えるファイル
- * 向けの形式（ZIP64）は使わない。
+ * 圧縮したファイルを ZIP の形に並べる。CRC と大きさは、各ファイルの前と、末尾の一覧の両方に
+ * 書く。読む側は、展開する前に一覧の大きさで上限を確かめる。合計は 1 GiB 以下と確かめてあるので
+ * （`validateSaveRequest`）、ZIP64 は使わない。
  */
 function packZip(entries: readonly TmapEntry[], deflated: readonly Uint8Array[]): Uint8Array {
   const parts = entries.map(({ name, data }, i) => ({
@@ -181,9 +148,8 @@ function packZip(entries: readonly TmapEntry[], deflated: readonly Uint8Array[])
 }
 
 /**
- * マニフェストとベースマップ画像から `.gimoza` の ZIP バイト配列を組み立てる（FR-103）。
- * 純粋関数であり、同じ入力からは同じバイト列を返す。
- * 圧縮が終わるまで呼び出し側を止めるので、アプリの保存では {@link buildTmapAsync} を使う。
+ * `.gimoza` のバイト列を作る。同じ入力なら同じ結果になる。圧縮が終わるまで止まるので、
+ * アプリの保存では {@link buildTmapAsync} を使う。
  */
 export function buildTmap(contents: TmapContents): Uint8Array {
   const { manifest, baseMapImage } = contents;
@@ -196,12 +162,10 @@ export type Deflate = (data: Uint8Array) => Promise<Uint8Array>;
 
 const deflateRawAsync = promisify<Uint8Array, typeof DEFLATE_OPTIONS, Uint8Array>(deflateRaw);
 
-/** zlib の別スレッドで圧縮する。圧縮している間も、呼び出し側のイベントループは止まらない。 */
+/** zlib の別のスレッドで圧縮する。 */
 export const deflateInThreadPool: Deflate = (data) => deflateRawAsync(data, DEFLATE_OPTIONS);
 
-/**
- * {@link buildTmap} と同じバイト列を、変換済みの内容から、圧縮の間イベントループを止めずに組み立てる。
- */
+/** {@link buildTmap} と同じバイト列を、アプリを止めずに作る。 */
 export async function buildTmapAsync(
   contents: SerializedTmap,
   deflate: Deflate,
@@ -210,7 +174,7 @@ export async function buildTmapAsync(
   return packZip(entries, await Promise.all(entries.map(({ data }) => deflate(data))));
 }
 
-/** 一覧と、項目の前（またはデータの直後）にある CRC・圧縮後の長さ・展開後の長さを照合する。 */
+/** 末尾の一覧と、ファイルの前（かデータの直後）にある CRC と大きさが合うか。 */
 function matchesZipEntry(view: DataView, at: number, directory: number, data: Uint8Array): boolean {
   const local = view.getUint32(at + 42, true);
   const nameStart = local + LOCAL_HEADER_BYTES;
@@ -240,7 +204,7 @@ function matchesZipEntry(view: DataView, at: number, directory: number, data: Ui
     view.getUint32(bodyEnd, true) === 0x08074b50 && matches(bodyEnd + 4));
 }
 
-/** unzipSync が照合しない項目のヘッダーと展開した内容を、使う項目だけ末尾の一覧と照合する。 */
+/** 使うファイルだけ、展開した中身と CRC を末尾の一覧と比べる。`unzipSync` は比べない。 */
 function matchesZipDirectory(bytes: Uint8Array, manifest: Uint8Array, image?: Uint8Array): boolean {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   // 末尾のレコードには最大 65535 バイトのコメントが続く。
@@ -281,16 +245,13 @@ function decodeManifest(bytes: Uint8Array): unknown {
 }
 
 /**
- * `.gimoza` のバイト列からマニフェストとベースマップ画像を取り出す（FR-103）。想定される失敗では
- * 例外を投げない。ZIP の破損、必須エントリの欠落、不正なマニフェスト JSON はいずれも `ok: false` を
- * 持つ判別可能な結果として返す。これにより、呼び出し側が拒否理由へ対応付けられる（受け入れ基準5）。
- * マニフェストは生の `unknown` のまま返し、検証は解析の境界で行う。
+ * `.gimoza` から中身と背景地図の画像を取り出す。壊れた ZIP・足りないファイル・読めない JSON は、
+ * 例外にせず `ok: false` で返す。中身の JSON は検査していない。
  */
 export function readTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): ReadTmapResult {
   const maxContainer = caps.maxContainerBytes ?? MAX_TMAP_BYTES;
   const maxEntry = caps.maxEntryBytes ?? MAX_TMAP_ENTRY_BYTES;
-  // バイト層でのコンテナサイズ上限検査である。IPC ハンドラはこれより前に stat で拒否するが、
-  // この純粋関数のアダプターを呼び出す側すべてに同じ上限を適用する。
+  // 読む前にも大きさで断っているが、ここを直接呼ぶときにも同じ上限を当てる。
   if (bytes.length > maxContainer) {
     return {
       ok: false,
@@ -310,9 +271,7 @@ export function readTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): ReadTmapRe
     message: SHELL_IO_STRINGS.totalTooLarge(Math.floor(maxTotal / (1024 * 1024))),
   };
   let entries: Record<string, Uint8Array>;
-  // ZIP ボム対策の第 1 段階である。fflate のフィルタは展開前に各エントリが申告する展開後サイズ
-  // `originalSize` を確認する。そのため、巨大なエントリや合計サイズが巨大になるエントリの組（Sol
-  // review #2）は、正しく申告されていれば展開せずに拒否できる。
+  // 1 回目の検査。展開する前に、ZIP に書いてある大きさ（`originalSize`）で断る。
   let oversizedEntry: string | undefined;
   let declaredTotal = 0;
   let declaredTotalExceeded = false;
@@ -332,26 +291,18 @@ export function readTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): ReadTmapRe
       },
     });
   } catch {
-    // 部品の英語の例外文は画面へ出さない（B495）。
+    // 部品の英語の例外文は画面へ出さない。
     return { ok: false, reason: 'corrupt', message: SHELL_IO_STRINGS.notReadableContainer };
   }
   if (oversizedEntry !== undefined) return entryTooLarge(oversizedEntry);
   if (declaredTotalExceeded) return totalTooLarge;
-  // 第 2 段階である。申告サイズは攻撃者が操作でき、改ざんしたセントラルディレクトリで実際より小さく
-  // 申告できる。そのため、実際の展開後の長さを再検証する。
+  // 2 回目の検査。書いてある大きさは偽れるので、展開した長さでも確かめる。
   //
-  // 残る制約の許容（Sol 3周目 #1、ここで対策を止める理由）: fflate の `unzipSync` は申告された
-  // `originalSize` の大きさのバッファへ各エントリを展開する。
-  // そのため、実際より小さく偽装された場合はその小さいサイズで切り詰められ、
-  // メモリ使用量は上限内に収まる。後続の実長再検査にも切り詰め後の長さが渡るため、
-  // 偽装された ZIP ボムは検出できない。残るのは CPU 負荷だけである。
-  // deflate ストリームは最後まで展開されるが、入力は前述の 1 GiB のコンテナ上限に抑えられる。
-  // したがって、細工されたファイルを開いた場合でもメインスレッドの停止は 1 回限りかつ有界である。
-  // ストリーミングでバイト単位の厳密な CPU 制限を行うには、fflate 内部のチャンクごとの出力サイズ
-  // 保証が必要になる。利用者が選んだファイルをローカルで開く単一利用者向けのオフラインツールには、
-  // その複雑さは見合わない。2 周目に行ったストリーミングへの書き直しでは、途中までしかない
-  // アーカイブの完全性（#2）と先頭に余分なデータを持つ ZIP の許容（#4）が退行した。
-  // `unzipSync` はどちらも正しく扱えるため、書き直しは取り消した。
+  // `unzipSync` は書いてある大きさまでしか展開しないので、小さく偽った ZIP は途中で切れ、
+  // メモリは上限を超えない。切れた中身は、後の {@link matchesZipDirectory} が CRC の違いで断る。
+  //
+  // 少しずつ展開する作りには変えない。一度試したが、途中で切れた ZIP を通し、先頭に余分な
+  // データのある ZIP を断るようになった。
   let actualTotal = 0;
   for (const [entryName, entryBytes] of Object.entries(entries)) {
     if (entryBytes.length > maxEntry) return entryTooLarge(entryName);
@@ -387,7 +338,7 @@ export function readTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): ReadTmapRe
   try {
     manifest = decodeManifest(manifestBytes);
   } catch {
-    // 部品の英語の例外文は画面へ出さない（B495）。
+    // 部品の英語の例外文は画面へ出さない。
     return { ok: false, reason: 'corrupt', message: SHELL_IO_STRINGS.unreadableContents };
   }
 
@@ -395,16 +346,10 @@ export function readTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): ReadTmapRe
 }
 
 /**
- * 保存ファイル内の地物数を返す（増分 8D。世代の一覧の「地物数」列で使う）。
+ * 保存ファイルの中の、地物の数を返す。同じ地物がいくつの錨にあっても 1 件と数える。
  *
- * 世代の一覧は 10 個前後のファイルを一度に読むため、ベースマップ画像などは展開しない。
- * マニフェストの 1 エントリだけを取り出して数える。数える対象は、すべての歴史に含まれる歴史の錨の
- * 写しに現れる地物 ID の種類の数である。同じ地物が 100 個の歴史の錨に現れても 1 件と数える。
- *
- * ファイルが壊れている場合、構造が異なる場合、サイズ上限を超えた場合は `null` を返す。
- * 画面には「—」を表示する。壊れた世代が 1 つ混ざっていてもほかの世代から復元できるよう、
- * その 1 行だけを読めない扱いにして一覧自体は表示する。一覧の目安として数えるだけなので Zod での
- * 検証は行わない。ファイルを開くときには `loadTmapBytes` が通常どおり検証する。
+ * 世代の一覧で何個も続けて読むので、`manifest.json` だけを展開し、検査はしない。壊れているか、
+ * 大きすぎれば `null`。その行だけ「—」と出し、一覧は出す。
  */
 export function countFeaturesInTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}): number | null {
   const maxContainer = caps.maxContainerBytes ?? MAX_TMAP_BYTES;
@@ -431,9 +376,8 @@ export function countFeaturesInTmap(bytes: Uint8Array, caps: ReadTmapCaps = {}):
 }
 
 /**
- * 検証前の生のマニフェスト JSON から、地物 ID の種類の数を数える。
- * 構造が異なる場合は `null` を返す。schema.ts の構造に従い、
- * `histories[].entries[].anchor.snapshot.features[].id` を辿る。
+ * 検査していない JSON から、地物の id の種類を数える。形が違えば `null`。
+ * `histories[].entries[].anchor.snapshot.features[].id` をたどる。
  */
 export function countManifestFeatures(manifest: unknown): number | null {
   if (typeof manifest !== 'object' || manifest === null) return null;

@@ -1,25 +1,8 @@
-// U24 — vertex / edge handle model (FR-87).
+// 選択した地物の、頂点のハンドルと辺の中点のハンドルを計算する。頂点のハンドルは移動と削除、
+// 辺のハンドルは頂点の追加に使う。
 //
-// Given a selected feature's evaluated shape, compute the structured data the
-// render layer and hit-test consume: one VERTEX handle per vertex (the target of
-// "move" / "delete") and one EDGE handle per edge midpoint (the target of "add a
-// new vertex"). Each handle carries WORLD coordinates + a kind + its origin
-// (which ring / which vertex id / which edge endpoints) so the caller can map a
-// hit back to a structural element (受け入れ基準1).
-//
-// LAYER: pure `domain` logic. This unit supplies world coordinates and kinds
-// only; the on-screen constant-size rendering (FR-17, world→screen) is the render
-// layer's job (spec §スコープ「ハンドルの画面上一定サイズ表示はワールド→スクリーン
-// 変換の責務」). We never compute screen coordinates here.
-//
-// Origin model: a handle's origin identifies the structural element it came from.
-//   - point feature: one vertex handle (no edges → no edge handles).
-//   - line feature: a vertex handle per vertex; an edge handle per consecutive
-//     pair (an open path: n vertices → n-1 edges, NOT closed).
-//   - leaf feature: per RING (territory / hole / enclave) a vertex handle per
-//     vertex and an edge handle per edge of the implicitly-CLOSED ring (last→first
-//     edge included), so hole rings and enclave rings each get their own handles
-//     (受け入れ基準1「穴リング・飛び地リングの各辺にもエッジハンドルが出る」).
+// どの輪・頂点・辺から来たかと、世界の座標だけを持つ。画面の上で大きさを一定にするのは、
+// 描画の側で行う。線は閉じないので辺は n−1 本、面は輪ごとに最後→最初の辺も持つ。
 
 import type { WorldCoordinate } from '../coordinate';
 import { shortestLonDeltaDeg, wrapLonDeg } from '../geo/longitude';
@@ -36,31 +19,21 @@ import { RING_KIND, type Ring } from '../ring';
 import { circlingEdgeMidpoints, circlingRing } from '../world-ring/world-ring';
 
 export const HANDLE_KIND = {
-  /** A vertex handle: move / delete target (FR-87). */
   Vertex: 'vertex',
-  /** An edge-midpoint handle: add-a-new-vertex target (FR-87). */
   Edge: 'edge',
 } as const;
 
-/**
- * Where a vertex handle came from: the owning feature, the ring it belongs to
- * (absent for a point / line — they have no ring), and the vertex id. The world
- * coordinate is the vertex's evaluated position.
- */
+/** 頂点のハンドル。 */
 export interface VertexHandle {
   readonly kind: typeof HANDLE_KIND.Vertex;
   readonly featureId: FeatureId;
-  /** The ring the vertex belongs to (leaf only); absent for point / line. */
+  /** 頂点を持つ輪（面だけ）。 */
   readonly ringId?: RingId;
   readonly vertexId: VertexId;
   readonly position: WorldCoordinate;
 }
 
-/**
- * Where an edge handle came from: the owning feature, ring (leaf only), and the
- * two endpoint vertex ids of the edge. The world coordinate is the edge midpoint;
- * dragging it inserts a new vertex between `startVertexId` and `endVertexId`.
- */
+/** 辺のハンドル。座標は辺の中点で、引くと `startVertexId` と `endVertexId` の間に頂点を足す。 */
 export interface EdgeHandle {
   readonly kind: typeof HANDLE_KIND.Edge;
   readonly featureId: FeatureId;
@@ -70,23 +43,16 @@ export interface EdgeHandle {
   readonly midpoint: WorldCoordinate;
 }
 
-/** The structured handle set for a selected feature (the render layer reads it). */
 export interface EditHandles {
   readonly vertices: readonly VertexHandle[];
   readonly edges: readonly EdgeHandle[];
 }
 
-/** The empty handle set (a feature with no resolvable vertices). 教訓5.18. */
 export const EMPTY_HANDLES: EditHandles = { vertices: [], edges: [] };
 
 function midpoint(a: WorldCoordinate, b: WorldCoordinate): WorldCoordinate {
-  // Seam-aware midpoint (FR-87 review): a raw longitude average puts the midpoint
-  // of a seam-crossing edge (e.g. +179 → -179) at the ANTIPODE (0°), so the drawn
-  // edge handle — and, now that FR-87 makes it grabbable, its hit target — would
-  // sit half a world away from the edge the render layer actually draws (the render
-  // path unwraps via unwrapLon*Sequence). Step along the SHORT arc using the single
-  // source-of-truth shortestLonDeltaDeg, then fold back to base range. A non-seam
-  // edge's short delta equals the plain difference, so this is unchanged there.
+  // 経度を足して 2 で割ると、日付変更線をまたぐ辺（179 → −179）の中点が地球の反対側に来る。
+  // 短いほうの差の半分を進めてから畳む。
   return {
     lon: wrapLonDeg(a.lon + shortestLonDeltaDeg(a.lon, b.lon) / 2),
     lat: (a.lat + b.lat) / 2,
@@ -116,8 +82,6 @@ function edgeHandle(
     : { kind: HANDLE_KIND.Edge, featureId, ringId, startVertexId, endVertexId, midpoint: mid };
 }
 
-// --- per-variant computation ------------------------------------------------
-
 function pointHandles(feature: PointFeature, store: VertexStore): EditHandles {
   const v = getVertex(store, feature.vertexId);
   if (v === undefined) return EMPTY_HANDLES;
@@ -134,7 +98,7 @@ function lineHandles(feature: LineFeature, store: VertexStore): EditHandles {
     const v = getVertex(store, id);
     if (v === undefined) continue;
     vertices.push(vertexHandle(feature.id, id, v.coordinate));
-    // Open path: an edge to the NEXT vertex only (no wrap-around closing edge).
+    // 線は閉じないので、次の頂点への辺だけ。
     if (i + 1 < ids.length) {
       const nextId = ids[i + 1];
       if (nextId === undefined) continue;
@@ -147,8 +111,8 @@ function lineHandles(feature: LineFeature, store: VertexStore): EditHandles {
 }
 
 /**
- * 世界を一周する輪の辺の中点（頂点の順）。1 点の輪の辺と 2 点の輪の片方の辺は半周以上あるため、短い方の中点に
- * 置くと海岸線から外れる。通常の輪と、ドラッグの途中などで一周しない輪では undefined。
+ * 世界を一周する輪の、辺の中点（頂点の順）。1〜2 点の輪の辺は半周以上あるので、短いほうの中点に
+ * 置くと海岸線から外れる。普通の輪と、ドラッグの途中などで一周しない輪は undefined。
  */
 function circlingMidpoints(ring: Ring, store: VertexStore): readonly WorldCoordinate[] | undefined {
   if (ring.circlingSide === undefined) return undefined;
@@ -173,7 +137,6 @@ function ringHandles(
     const v = getVertex(store, id);
     if (v === undefined) continue;
     out.vertices.push(vertexHandle(featureId, id, v.coordinate, ring.id));
-    // Closed ring: edge to the next vertex with wrap-around (last → first).
     const nextId = ids[(i + 1) % n];
     if (nextId === undefined) continue;
     const next = getVertex(store, nextId);
@@ -187,17 +150,13 @@ function ringHandles(
 function leafHandles(feature: LeafFeature, store: VertexStore): EditHandles {
   const out = { vertices: [] as VertexHandle[], edges: [] as EdgeHandle[] };
   for (const ring of feature.shape.rings) {
-    // Every ring — territory, hole AND enclave — gets handles (受け入れ基準1).
     if (ring.kind !== RING_KIND.Territory && ring.kind !== RING_KIND.Hole) continue;
     ringHandles(feature.id, ring, store, out);
   }
   return { vertices: out.vertices, edges: out.edges };
 }
 
-/**
- * Compute the handle set for a feature against its evaluated vertex store. An
- * aggregate feature has no own shape (FR-35) → no handles. 受け入れ基準1.
- */
+/** 地物のハンドルを計算する。自分の形を持たない集約地物には無い。 */
 export function computeHandles(feature: Feature, store: VertexStore): EditHandles {
   switch (feature.kind) {
     case FEATURE_KIND.Point:
@@ -207,8 +166,6 @@ export function computeHandles(feature: Feature, store: VertexStore): EditHandle
     case FEATURE_KIND.Leaf:
       return leafHandles(feature, store);
     case FEATURE_KIND.Aggregate:
-      // Aggregates carry no shape of their own; nothing to edit directly (FR-35 /
-      // 教訓5.25: do not widen handle computation to derived union shapes).
       return EMPTY_HANDLES;
     default:
       return EMPTY_HANDLES;

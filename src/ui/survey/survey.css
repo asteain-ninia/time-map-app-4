@@ -1,13 +1,7 @@
-/* U37 — survey-mode chrome styles (FR-14 / FR-15 / FR-16, 教訓 5.14 input layers). */
+/* 測量。 */
 
-/* The transparent map-input bridge. It is mounted INSIDE the map cell through
-   AppShell's mapOverlay slot (.map-area__overlay, absolute inset:0 over the map
-   only), so filling its parent makes its client rect equal the canvas' box by
-   construction — "clicked here ⇒ measured here" cannot diverge (教訓 5.29:
-   screenToWorld converts against the canvas rect), and it can never cover the
-   上部バー survey controls / toolbar / timeline the way a whole-shell overlay
-   scaffold (whose empty auto rows collapse) would (教訓 5.14: 透明な層が背面の
-   操作を奪わない). Mounted only while survey mode is active. */
+/* 入力を受ける層。測量の間だけ地図をちょうど覆う。クリックの位置を地図の枠で計算するので、
+   枠がずれてはいけない。 */
 .survey-tool__input {
   position: absolute;
   inset: 0;
@@ -17,12 +11,7 @@
   background: transparent;
 }
 
-/* 測量の入口（アプリバー）と読み取り（オプションバーの設定欄）。どちらも通常フローの
-   シェル行に居るので、地図の上に重ならない（教訓 5.14 の罠が構造的に起きない）。
-
-   **増分 5a: 折り返さない。** 折り返す作りだと、測量を ON にした瞬間にアプリバーの段が
-   増えて地図が 87〜95px 縮んだ。いまは入口だけがアプリバーに残り、読み取りは高さ 40px
-   固定の帯（`.option-bar`）の中なので、どちらも段が増えようがない。 */
+/* 入口と読み取り。折り返すと段が増えるので、折り返さない。 */
 .survey-controls {
   display: flex;
   align-items: center;
@@ -31,7 +20,7 @@
   font-size: 12px;
 }
 
-/* オプションバーの中の姿（増分 5a）。 */
+/* オプションバーの中の姿。 */
 .survey-controls--bar {
   min-width: 0;
   overflow: hidden;
@@ -42,14 +31,12 @@
   flex-wrap: nowrap;
 }
 
-/* 帯の中では短いラベル（「正距円筒 1,234.56 km」）を出すので、確保する幅も詰める。
-   値が入っても幅が跳ねないことは変わらず必要（K-3）。 */
+/* オプションバーの中では、ラベルが短いので幅も狭くする。 */
 .survey-controls--bar .survey-controls__distance {
   min-width: 11em;
 }
 
-/* 第6工程 (B2): the control labels never letter-wrap under flex pressure — their
-   boxes are part of the topbar's fixed occupancy. */
+/* 文字を折り返さない。 */
 .survey-controls button {
   white-space: nowrap;
 }
@@ -61,20 +48,14 @@
   flex-wrap: wrap;
 }
 
-/* 第6工程 (B2 fixed occupancy): each readout row reserves its MAXIMUM realistic
-   width, so placeholder '—' vs measured values — and the 度分秒/十進/両方 format
-   switch — never change the block's occupied size (the reserved boxes cover the
-   widest 'both' rendering; content only ever varies INSIDE them). */
+/* 入りうるいちばん長い値の幅を取っておく。値や座標の出し方が変わっても、幅が変わらない。 */
 .survey-controls__distance {
   display: inline-block;
   min-width: 14em;
 }
 
-/* 増分 8C / N-52: 2 本の線の凡例。距離のラベルの下に、地図の線と同じ色・太さ・線種の
-   線を引く（色・太さ・刻みは `SurveyControls.tsx` の LegendLabel が `DEFAULT_SURVEY_STYLE`
-   から変数で渡す）。**横幅を 1px も足さない**ために、見本を文字の横へ並べず背景の線に
-   している ―― 設定欄の予算に余りが無く、横に並べると読み取りごと「≫」へ畳まれた。
-   下の余白は行の箱の高さを変えない（インラインの padding）ので、40px の帯も動かない。 */
+/* 線の見本。幅も高さも増やさないよう、背景の線で描く。色・太さ・破線は `SurveyControls.tsx` の
+   LegendLabel が渡す。 */
 .survey-controls__legend {
   padding-bottom: 4px;
   background-image: linear-gradient(var(--survey-legend-color), var(--survey-legend-color));

@@ -1,25 +1,6 @@
-// 地物から隣接グラフを導出する（U33 / FR-101）。同じ階層に限り、共有頂点の共引用に基づいて四色塗
-// 分けで使う隣接グラフを構築する。
-//
-// 頂点を共有する地物の判定は、共有頂点の逆引きインデックス（`buildReverseIndex`、
-// shared-vertex §4.1「単一の導出」）を単一の真実源として使う（教訓 5.29）。
-// 共有・連動移動・共有解除・連続性の各経路と同じ導出を使うことで、独自のリング走査による食い違いを
-// 防ぐ。2 つの末端地物は、いずれかの VertexId を双方のリングが引用している場合にのみ隣接する。
-// SpatialIndex や HitIndex は点や重なりの当たり判定に使う外接矩形ベースの粗い絞り込みであり、
-// 位相的な隣接判定には使わない。
-//
-// 同一階層の規則（FR-101 / FR-37 直轄領）: `featuresAt` は最上位の末端地物と集約地物の下位末端
-// 地物を合わせて返す。FR-37 により形状を持つ末端地物が下位領域を持つと、こうした形状付きの下位末端
-// 地物が作られる。下位末端地物が最上位の末端地物と同じ位置の境界頂点を共有していても、
-// 両者は別の階層なので互いに制約してはならない。したがって辺は、その歴上点で同じ実効的な上位領域を
-// 持つ末端地物の間にだけ張る（`effectiveParentId`。undefined は最上位の階層）。
-// 記録された上位領域が `features` に存在しない末端地物（その年に存在しない上位領域、
-// B191）は最上位として扱う。そのため、`features` には末端地物だけでなく、集約地物を含むその歴上
-// 点のすべての地物を渡す必要がある。すべての末端地物は節点として残るため、各階層は独立した連結
-// 成分になり、貪欲彩色が階層ごとに色を決める（非連結グラフは成分ごとに彩色される）。
-//
-// 純粋性と決定性（受け入れ基準 6）: 処理は純粋で決定的である。
-// 節点や隣接一覧の並べ替えおよび署名の正規化は `buildAdjacencyGraph` に委ねる。
+// 面情報どうしの隣接を、共有頂点から求める。2 つの末端地物が同じ頂点を使い、その年の上位領域が
+// 同じなら、隣接とみなす。階層の違う面どうしは、頂点を共有していても隣接にしない。
+// その年に存在しない上位領域を指すものは、最上位とみなす。
 
 import { FEATURE_KIND, type Feature, type LeafFeature } from '../feature';
 import { effectiveParentId } from '../hierarchy/effective-parent';
@@ -42,23 +23,18 @@ function isLeaf(feature: Feature): feature is LeafFeature {
 }
 
 /**
- * 指定した歴上点の末端地物から、同一階層の共有頂点による隣接グラフを構築する。
- * 節点は全末端地物の ID である。辺は、同じ VertexId を引用し合う同一階層の末端地物の組である。
- * 逆引きインデックスはコンテナ（リングの vertexId 一覧）だけを読み、座標は読まない。
- * B177 により頂点表は使われていなかったため引数から外した。
- * 存在しない頂点 ID を引用していても辺が張られる現行の仕様は維持している。
+ * 同じ階層の末端地物の隣接グラフを作る。`features` には、集約地物を含むその年の全部の地物を
+ * 渡す。
  */
 export function buildAdjacencyFromLeaves(
   features: readonly Feature[],
 ): AdjacencyGraph {
   const leaves = features.filter(isLeaf);
   const nodes: FeatureId[] = leaves.map((leaf) => leaf.id);
-  // その年に存在する全地物（集約地物を含む）。上位領域は通常は集約地物なので、
-  // 末端地物だけから作ってはならない。
+  // 集約地物も含める。末端地物だけでは、上位領域が存在するかを判定できない。
   const present = new Set<FeatureId>(features.map((f) => f.id));
 
-  // 各末端地物の実効的な上位領域（undefined は最上位の階層）。
-  // 同一階層かどうかを判定するための基準である。
+  // 末端地物の、その年の上位領域。最上位なら undefined。
   const layerOf = new Map<FeatureId, FeatureId | undefined>();
   for (const leaf of leaves) layerOf.set(leaf.id, effectiveParentId(leaf, present));
   const reverseIndex = leafReverseIndex(leaves);
@@ -66,8 +42,7 @@ export function buildAdjacencyFromLeaves(
 
   const edges: AdjacencyEdge[] = [];
   for (const refs of reverseIndex.values()) {
-    // この頂点を参照している末端地物 ID の一覧（重複なし）。1 つの末端地物が複数のリングから
-    // 参照する場合があるため、自己辺や余計な辺ができないよう重複を除く。
+    // この頂点を使う末端地物。1 つの地物の複数の輪が使うことがあるので、重複を除く。
     const owners: FeatureId[] = [];
     const seen = new Set<FeatureId>();
     for (const ref of refs) {
@@ -77,13 +52,11 @@ export function buildAdjacencyFromLeaves(
       owners.push(owner);
     }
     if (owners.length < 2) continue;
-    // 同じ頂点を参照する末端地物のうち、同一階層のすべての組に無向辺を張る。並べ替え・重複排除・
-    // 自己辺の除去は buildAdjacencyGraph が行う。
     for (let i = 0; i < owners.length; i += 1) {
       for (let j = i + 1; j < owners.length; j += 1) {
         const a = owners[i];
         const b = owners[j];
-        if (a === undefined || b === undefined) continue; // noUncheckedIndexedAccess
+        if (a === undefined || b === undefined) continue;
         if (sameLayer(a, b)) edges.push({ a, b });
       }
     }
@@ -92,9 +65,7 @@ export function buildAdjacencyFromLeaves(
   return buildAdjacencyGraph(nodes, edges);
 }
 
-/**
- * 和や差分の判定でも同じリングの参照表を使う。対象の頂点を限定しても、参照の抽出方法は変えない。
- */
+/** 末端地物の頂点の逆引き。`onlyVertices` を渡すと、その頂点だけを調べる。 */
 function leafReverseIndex(leaves: readonly LeafFeature[], onlyVertices?: ReadonlySet<VertexId>) {
   const containers: ContainerEntry[] = [];
   for (const leaf of leaves) for (const ring of leaf.shape.rings) {
@@ -114,10 +85,7 @@ function sameCitations(a: ReadonlySet<VertexId>, b: ReadonlySet<VertexId>): bool
   return true;
 }
 
-/**
- * 地物やリングが重複している場合や、連結したキーが衝突しうる ID を含む場合は、
- * 通常の構築処理に任せる。
- */
+/** 地物や輪が重複しているか、つないだキーが衝突しうる id があれば、差分の計算は使わない。 */
 function safeUniqueLeaves(features: readonly Feature[]): { present: ReadonlySet<FeatureId>; leaves: Map<FeatureId, LeafFeature> } | undefined {
   const seen = new Set<FeatureId>();
   const leaves = new Map<FeatureId, LeafFeature>();
@@ -136,9 +104,7 @@ function safeUniqueLeaves(features: readonly Feature[]): { present: ReadonlySet<
   return { present: seen, leaves };
 }
 
-/**
- * 名前・色・座標だけが変わり、同じ順序で同じ形状を持つ場合は、参照表を作らずに等しいと判定する。
- */
+/** 形と並びが同じか。名前・色・座標だけの変更なら、逆引きを作らずに済む。 */
 function sameOrderedInputs(a: readonly Feature[], b: readonly Feature[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
@@ -152,12 +118,9 @@ function sameOrderedInputs(a: readonly Feature[], b: readonly Feature[]): boolea
 }
 
 /**
- * B177: 変更後のグラフを使い、変更前のグラフを構築せずに前後の隣接関係が等しいかを判定する。
- * 節点集合が異なる場合は null を返す。節点集合が同じ場合、頂点の参照または実効的な上位領域が
- * 変わった末端地物に接する辺以外は変化しない。該当する変更前の参照だけを逆引きし、変更後のグラフの
- * 隣接先と照合する。辺の並べ替えや署名の作成は行わない。等しければ変更後のグラフを返し、異なれば
- * null を返す。ID に不整合がある場合は従来どおり変更前のグラフを構築して返す。前提として、current
- * は buildAdjacencyFromLeaves(after) で作られたグラフであること（この関数内では検証しない）。
+ * 編集の前後で隣接が同じかを、前のグラフを作らずに調べる。同じなら変更後のグラフを、違えば
+ * null を返す。形か上位領域が変わった末端地物に接する辺だけを比べる。`current` には
+ * `buildAdjacencyFromLeaves(after)` の結果を渡す（ここでは確かめない）。
  */
 export function adjacencyBeforeFromDelta(
   before: readonly Feature[], after: readonly Feature[], current: AdjacencyGraph,
@@ -213,8 +176,7 @@ function adjacencyAfterFromKnown(
   const layers = new Map<FeatureId, FeatureId | undefined>();
   const wanted = new Set<VertexId>();
   let sameNodes = a.size === b.size;
-  // 多数が変わるときは古い辺の列挙と新しい辺の走査を両方行わず、全体の再構築に切り替える。
-  // 速度のための分岐で、どちらも同じグラフを返す。
+  // 変わったものが多いときは、差分を調べるより全体を作り直すほうが速い。結果は同じである。
   const limit = Math.max(16, Math.ceil(Math.max(a.size, b.size) / 4));
   for (const id of a.keys()) {
     if (!b.has(id)) {
@@ -260,10 +222,8 @@ function adjacencyAfterFromKnown(
 }
 
 /**
- * 確定時の隣接関係の覚え（B177）。根や年の番号だけでなく、実際に隣接を読む断面の地物 ID、
- * 種別、所属、形状の参照を照合する。記録・形状は不変値。重なり解決で読み替えた断面も
- * 同じ入口に渡すため、別の年・取り消し・開き直し・試行の途中でも古いグラフを誤用しない。
- * 直前の1断面だけを保持する。初回や断面が異なる場合は従来の「後だけ全構築」を用いる。
+ * 直前の 1 回のグラフを覚えておくもの。地物の id・種類・所属・形が前回と同じときだけ使い回す。
+ * 年の番号では比べないので、別の年や、重なりの解決の途中の状態を渡しても、古いグラフは返らない。
  */
 export function createLeafAdjacencyMemo(): (
   before: readonly Feature[], after: readonly Feature[],

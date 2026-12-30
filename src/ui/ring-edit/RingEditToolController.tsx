@@ -1,26 +1,6 @@
-// U25 — the ring-edit (穴 / 飛び地 の追加・削除) INTEGRATION component (FR-22 / FR-24 /
-// FR-94, 教訓 5.2 / 5.7 / 5.11 / 5.14).
-//
-// This is the layer-crossing wiring the integration lens flags: the pure U25 domain
-// (auto-mode / draft / commands / confirm) + the pure {@link useRingEditTool} hook +
-// the {@link buildRingEditPrimitives} render batch are UNREACHABLE until the UI calls
-// them. This component is that call site — the消費する ui コンシューマ. It binds to the
-// single-truth session store (U16), and:
-//   - arms / discards a ring-edit session from the toolbar tool + mode (教訓 5.2 全経路):
-//     selecting `edit.ring` in 編集モード starts; leaving the tool / mode funnels through
-//     `resetForSwitch` so no一時状態 leaks;
-//   - turns map-input LEFT clicks into target-face selection / vertex placement (add) or
-//     ring hit-test deletion (delete), with the controller owning `featureAtPoint`
-//     (教訓 5.14) exactly as the knife/merge controllers do;
-//   - wires every COMPLETE trigger (confirm add / click-delete) to the hook (教訓 5.7);
-//     確定 assembles the snapshot and runs U24 → U13 through the injected startProcess;
-//   - wires Escape→cancel and Ctrl+Z→undo vertex (FR-78);
-//   - feeds `buildRingEditPrimitives(draft)` to the injected render sink on every draft
-//     change so the overlay / markers / preview / closing line are drawn (FR-22); an
-//     idle draft yields [] so the overlay self-clears (教訓 5.2).
-//
-// The component holds NO domain truth and writes the store ONLY through the
-// host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
+// 穴と飛び地を、追加・削除するツールの画面。状態は {@link useRingEditTool} が持ち、ここでは地図の
+// クリックとキーを渡し、描きかけの輪を地図に描き、オプションバーに案内とボタンを出す。記録は
+// `onCommitted` を通してだけ変える。
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
@@ -85,45 +65,40 @@ import {
   type StartRingEditProcess,
 } from './useRingEditTool';
 
-// --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
-
-/** The render sink the provisional ring-edit primitives are pushed into (U17). It
- * shares the renderer's single tool-overlay slot (like the knife/merge sinks). */
+/** 描きかけの輪を地図に描く口。 */
 export interface RingEditDrawSink {
   drawRingEdit(primitives: readonly DrawPrimitive[]): void;
 }
 
-/** A no-op draw sink (for hosts / tests that have not mounted a renderer yet). */
+/** 何も描かない口（テスト用）。 */
 export const NO_RING_EDIT_DRAW_SINK: RingEditDrawSink = {
   drawRingEdit() {
-    /* nothing to draw into yet */
   },
 };
 
 export interface RingEditToolControllerProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
-  /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
+  /** 選んだまま存在しない年の地物の、名前を引く関数。 */
   readonly describeAbsent?: DescribeAbsent<S> | undefined;
-  /** オプションバー（設計書 §C.4）。確定の列はここへ出す（増分 5d / E-2）。 */
+  /** オプションバー。［確定］などはここに出す。 */
   readonly optionBar?: OptionBarStore | undefined;
-  /** U24→U13 confirm adapter (host-bound; createLiveEditBinding + confirmRingEdit). */
+  /** 確定の手続きを始める関数。 */
   readonly startProcess: StartRingEditProcess<S>;
-  /** Injected id minting (NFR 5.8; shared minter so ids never collide). */
+  /** 番号を作る関数。 */
   readonly ids: RingIdPorts;
-  /** Resolve a clicked feature id → domain Feature (LEAF gate is in the hook). */
+  /** id から地物を引く。 */
   readonly resolveFeature: ResolveFeature;
-  /** Resolve the live vertex store for geometry. */
+  /** 頂点の表を引く。 */
   readonly resolveStore: ResolveVertexStore;
-  /** The anchor time the ring edit confirms at (UI 文脈優先). */
+  /** 確定する年（今の年）。 */
   readonly anchorTime: ResolveAnchorTime;
-  /** The current domain state the U13 pipeline validates against (live-lookup). */
   readonly current: ResolveCurrent<S>;
-  /** Pointer client-coords → world (U17). */
+  /** 画面の座標を、地図の座標にする。 */
   readonly screenToWorld: ScreenToWorld;
-  /** Feature id under a world point (host hit-test, individual leaf). */
+  /** その点にある末端の地物の id。 */
   readonly featureAtPoint: FeatureAtPoint;
   /**
-   * FR-31: 配置する頂点の近くにある既存の頂点（無ければ null）。供給元は［面を追加］と同じ（`ui/add/snap-ports.ts`）。
+   * 近くにある既存の頂点。無ければ null。［面を追加］と同じもの（`ui/add/snap-ports.ts`）。
    * 渡さなければ吸着しない。
    */
   readonly resolveProximity?:
@@ -134,25 +109,24 @@ export interface RingEditToolControllerProps<S> {
   /** 「吸着」の設定のパネルの開閉を伝える口（［面を追加］と同じ）。 */
   readonly onSnapPopoverOpenChange?: ((open: boolean) => void) | undefined;
   /**
-   * 最後の外周を消して地物がその年から消えるとき、より新しい年の記録で再び現れる年の表示（無ければ
-   * null）。消すのはその年から次の錨の直前までなので、より新しい年に錨があると「消えます」だけでは
-   * 誤りになる（バグ狩り2026-11-08 の 4 回目 1-8 と同じケース。ホストが根から取得する）。
+   * 最後の外周を消すと地物がその年から消えるとき、より新しい年でまた現れる年。無ければ null。
+   * 消えるのは次の歴史の錨までなので、「消えます」だけでは誤りになる。
    */
   readonly describeReappearsAfterDelete?: ((featureId: FeatureId) => string | null) | undefined;
   /**
-   * 最後の外周を消して地物がその年から消えるとき、下位領域を全て失って自動で消える上位領域の予告文（無ければ空。
-   * バグ狩り 6 回目の H2。頂点の削除の確認と同じ `sliceDeleteEmptiedNotice` をホストが根から取得する）。
+   * 最後の外周を消すと地物がその年から消えるとき、下位領域が無くなって一緒に消える上位領域の文。
+   * 無ければ空。
    */
   readonly describeEmptiedAfterDelete?: ((featureId: FeatureId) => readonly string[]) | undefined;
-  /** The provisional ring-edit render sink (U17). Defaults to a no-op. */
+  /** 描きかけの輪を描く口。 */
   readonly drawSink?: RingEditDrawSink | undefined;
-  /** Forward camera-only events (wheel + non-left pointer) to the live dispatcher. */
+  /** ホイールと中ボタンを、地図の移動・拡大へ渡す。 */
   readonly mapCameraInput?: MapCameraInput | undefined;
-  /** Host commit handler (教訓 5.11): swap state + re-resolve selection. `endsJoined` は `useRingEditTool` の注記。 */
+  /** 確定した。`endsJoined` は `useRingEditTool` を見る。 */
   readonly onCommitted?:
     | ((result: ProcessResult<S>, snapshot: FeatureSnapshot, endsJoined: boolean) => void)
     | undefined;
-  /** Host conflict handler (FR-62): open the conflict-resolution flow. `resume` は `useRingEditTool` の注記。 */
+  /** 重なりが見つかった。解決の画面を出す。`resume` は `useRingEditTool` を見る。 */
   readonly onConflicts?:
     | ((
         result: ProcessResult<S>,
@@ -163,48 +137,35 @@ export interface RingEditToolControllerProps<S> {
       ) => void)
     | undefined;
   /**
-   * Report whether a ring-edit session is in progress (教訓 c1e5534). The host raises
-   * the global-shortcut suspension while this is true so the controller's OWN Ctrl+Z
-   * (undo vertex, FR-78) is the only handler (no double undo) AND a stray global Delete
-   * cannot hit the target face while a ring-delete is in progress (H1). Fires `true`
-   * whenever the flow is past Idle, `false` on return to Idle.
+   * 途中かを伝える。真の間、ホストは全体のショートカットを止める。止めないと、Ctrl+Z が二重に
+   * 効き、Delete が対象の地物を消す。
    */
   readonly onDrawingChange?: ((drawing: boolean, target?: FeatureId) => void) | undefined;
   /**
-   * **本物のモーダルが開いた／閉じた**ことを報せる口（増分 5 の手直し 2 回目）。
-   * この道具の本物のモーダルは「描きかけを捨てますか」の板だけである ―― 背面を覆う
-   * 板を置いてあるので、答えるまで背後で Ctrl+S などが走ってはいけない。
-   * `onDrawingChange`（＝下書きを持っている）とは意味が違うので別の口にする。
+   * 描きかけを捨てるかの確認が、開いた・閉じたことを伝える。`onDrawingChange` とは分ける。
+   * 確認の画面の間は、Ctrl+S も通さない。
    */
   readonly onModalChange?: ((open: boolean) => void) | undefined;
   /**
-   * 輪郭を消す前の確認ダイアログ（`ring-delete-impact`）が表示中であることを通知するコールバック。
-   * **別のコールバックにしてある**のは、上の `onModalChange` が「作図をやめますか」の
-   * 確認用だからである。2 つのダイアログが同じコールバックを共有すると、片方が閉じた瞬間にもう
-   * 片方の表示状態まで消えてしまう（決定 (13)）。
+   * 輪を消す前の確認が、開いた・閉じたことを伝える。`onModalChange` と同じ口にすると、
+   * 片方が閉じたときに、もう片方の印まで消える。
    */
   readonly onImpactModalChange?: ((open: boolean) => void) | undefined;
-  /**
-   * **打ちかけの輪郭を捨てたことを伝える口**（増分 5 の手直し 2 回目。追加の道具の
-   * `onDraftDiscarded` と同じ役割）。捨てた頂点の数を状態行へ出すために要る。
-   */
+  /** 捨てた点の数を伝える（状態行に出す）。 */
   readonly onDraftDiscarded?: ((count: number) => void) | undefined;
-  /** 年の移動・設定の補正・読み込みで捨てたものを報せる口（B112）。 */
+  /** 年の移動・設定の補正・読み込みで捨てたものを報せる口。 */
   readonly onDraftLost?: DraftLostHandler | undefined;
-  /** 一覧で別の地物を選んで下書きを片付けたあとに視点を合わせる口（B118）。 */
+  /** 一覧で別の地物を選んで下書きを片付けたあとに視点を合わせる口。 */
   readonly onFocusSelection?: (() => void) | undefined;
-  /** 選択を動かすと聞く下書きを持っているかの変化を伝える口（B118。板のあいだ視点を止める）。 */
+  /** 選択を動かすと確認が要る下書きがあるかを伝える。確認の画面の間、地図を動かさないため。 */
   readonly onDraftHeldChange?: ((held: boolean) => void) | undefined;
-  /**
-   * いま Ctrl+Z で戻せる操作（配置した点）をツールが持っているか（B64）。対象を選択しただけで点が
-   * 無い間は false を返し、ホストが取り消し・やり直しを全体の処理へ渡す。
-   */
+  /** Ctrl+Z をこのツールが受けるか。受けない間は、ホストが全体の「元に戻す」を通す。 */
   readonly onUndoPointChange?: ((hasPoint: boolean) => void) | undefined;
-  /** いま Ctrl+Z で戻す相手の実行関数を宿主へ報せる口（B405。編集メニューの行き先）。 */
+  /** 点を戻す関数を伝える（編集メニューの「元に戻す」が使う）。 */
   readonly onToolPointUndoChange?: ToolPointUndoChange | undefined;
-  /** 掴んでいた面がいまの年に居なくなり、手放したことを伝える口（B112）。 */
+  /** 掴んでいた面がいまの年に居なくなり、手放したことを伝える口。 */
   readonly onTargetGone?: ((targetId: FeatureId) => void) | undefined;
-  /** Provisional draw style override. */
+  /** 描き方。 */
   readonly style?: RingEditStyle | undefined;
 }
 
@@ -215,7 +176,7 @@ function lastTerritoryLine(at: string, reappearsLabel: string | null): string {
     : PROPERTY_STRINGS.ringDeleteLineLastTerritoryReappears(at, reappearsLabel);
 }
 
-/** リングの種類を画面の言葉にする（設計書 §H.1 の「外周／穴／飛び地」）。 */
+/** 輪の種類の、画面に出す名前。 */
 function ringKindLabel(kind: RingKind): string {
   return kind === RING_KIND.Hole
     ? RING_EDIT_STRINGS.ringKindHole
@@ -242,25 +203,18 @@ export function RingEditToolController<S>(
   const onCommitted = props.onCommitted ?? NOOP_COMMITTED;
   const drawSink = props.drawSink ?? NO_RING_EDIT_DRAW_SINK;
 
-  // FR-78 グリッドスナップ: the project grid spacing, read + coerced from the SAME
-  // project setting the add tool reads (単一の真実源), so an add-hole vertex snaps to
-  // the identical graticule an add-tool vertex would (mirrors AddToolController).
+  // グリッドの間隔。［面を追加］と同じ設定を使う。
   const gridSpacingRaw = useStore(store, (s) => s.projectSettings.gridSpacingDeg);
   const gridSpacing = coerceGridSpacing(gridSpacingRaw);
 
   const { promoteTargetSelection, unpromoteOwnTarget, forgetOwnPromotion } =
     useTargetPromotion(store);
 
-  // CANCEL = leave the tool. **これは［キャンセル］を押されたときの経路だけである** ――
-  // ボタンとして「やめる」を押したのは「この作業をやめる」という意思表示だから、道具ごと
-  // 降りてよい。**Escape はここを通らない**（増分 5 の手直し B1 / 設計書 §D.4）: Escape は
-  // 1 回で 1 段だけ戻る階段で、道具を降りるのは大域の `shell/escape-ladder.ts` の持ち場。
+  // ［キャンセル］では、ツールごとやめる。対象だけを外すと、ボタンは押されたままで、
+  // もう一度押しても始まらない。
   //
-  // Un-promoting the target alone left the toolbar button `aria-pressed=true` while the
-  // session was disarmed, so pressing the SAME button again ran the store's press-toggle
-  // (tool → null) instead of re-arming — the tool could only be revived by detouring
-  // through another tool. Releasing `activeTool` here keeps the toolbar's pressed state
-  // and the session's armed state ONE truth (教訓 5.2 全経路で破棄 + 単一の真実源).
+  // Escape はここを通らない。1 回で 1 段だけ戻り、ツールをやめるのは `shell/escape-ladder.ts` が
+  // 行う。
   const releaseToolOnCancel = useCallback(() => {
     unpromoteOwnTarget();
     store.getState().setActiveTool(null);
@@ -281,27 +235,23 @@ export function RingEditToolController<S>(
     ...(onConflicts ? { onConflicts } : {}),
   });
 
-  // --- 教訓 5.2 全経路で破棄 ＋ 設計書 §D.4.1 の 3「確定できる点数まで来ている下書きは
-  // 捨てる前に確認」。道具・鍵の出入りは共有の見張り（`shell/useDraftSwitchGuard`）が
-  // 1 本で受ける ―― **確定できる輪郭（3 点以上）を持っているあいだは、切替先を構えずに
-  // 聞く**。旧版はここで無条件に `resetForSwitch()` を呼んでいたので、**輪郭 4 点が
-  // 確認なしに消えていた**（増分 5 の手直し 2 回目）。
-  // **重なりで止まっている間は 0 と数える**（教訓 5.95。`AddToolController` の draftSizeRef と
-  // 同じ理由）。この頂点はもう確定の手続きに渡してあり、行き先は重なり解決の板が決める。
-  // 数えていると、板を閉じたあとの構え直しで「描きかけの頂点 4 個を捨てました」と嘘をつく。
+  // 確定できる輪（3 点以上）があれば、ツールを切り替える前に確認する
+  // （`shell/useDraftSwitchGuard`）。
+  //
+  // 重なりの解決を待っている間は 0 と数える。その点はもう確定の手続きに渡してあるので、
+  // 数えると「頂点 4 個を捨てました」と誤って出る。
   const drawnCount = ring.draft === null ? 0 : placedRing(ring.draft).length;
   const ringVertexCount = ring.flow === RING_EDIT_FLOW.ConflictPaused ? 0 : drawnCount;
   const ringGuard: DraftSwitchGuard = useDraftSwitchGuard({
     store,
     toolId: TOOL_ID.EditRing,
-    // 輪郭は **3 点で確定できる**（`useRingEditTool` の `canConfirm` と同じ一線）。
     asksOnToolSwitch: ring.canConfirm,
     drawingIdentity: ring.draft?.vertices,
     heldTargetId: ring.targetId,
     vertexCount: ringVertexCount,
     onArm: ring.start,
     onDisarm: ring.resetForSwitch,
-    // 利用者自身の Escape で「捨てる」と答えられた **1 段ぶん**（設計書 §D.4.1 の表）。
+    // Escape の「捨てる」で、1 段戻る。
     onDiscardPoints: () => {
       if (ring.draft !== null && ring.draft.vertices.length > 0) {
         ring.discardDraftVertices();
@@ -329,25 +279,20 @@ export function RingEditToolController<S>(
     onTargetGone: props.onTargetGone,
   });
 
-  // --- Feed the provisional ring-edit primitives to the render sink on every draft
-  // change (FR-22). An idle draft yields [] so the overlay vanishes on reset (教訓 5.2).
+  // 状態が変わるたびに描き直す。空なら、地図から消える。
   useEffect(() => {
     drawSink.drawRingEdit(buildRingEditPrimitives(ring.draft, style, ring.draftBreak?.edges));
   }, [ring.draft, ring.draftBreak, drawSink, style]);
 
-  // B64: Ctrl+Z で戻す対象をツールが持っているか。**面を選択している間は常に持っている**
-  // （2026-11-03 の所有者の裁定）: 頂点があれば 1 つ戻し、無ければ選択を解除して選び直しへ戻る。
-  // そのため全体の取り消しへは渡さない。穴を削除するモードで面を選択しているとき（下書きが
-  // 無いとき）はツールで受け付けないため、全体の処理へ渡す。
+  // 面を選んでいる間は、いつも Ctrl+Z を受ける。点があれば 1 つ戻し、無ければ面を外す。削除のときは
+  // 受けない。
   const ringHasUndoPoint = ring.draft !== null;
   const onUndoPointChange = props.onUndoPointChange;
-  // 面を掴んだ直後の Ctrl+Z も大域へ漏らさない（B391）。
+  // 面を掴んだ直後の Ctrl+Z も大域へ漏らさない。
   useReportUndoPoint(onUndoPointChange, ringHasUndoPoint);
 
-  // B405: 編集メニューの「元に戻す」の実行先。頂点がある間だけ、Ctrl+Z と同じ頂点を戻す操作を
-  // 登録する。頂点が無いときの Ctrl+Z（掴んだ面を離す。2026-11-03 の裁定）は「戻す点」が無いので
-  // メニューには載せない ―― その間のメニューは地図全体を取り消す。確認ダイアログが出ている間と、
-  // 競合で止まっている間も登録しない。
+  // 編集メニューの「元に戻す」。点があり、確認の画面が出ておらず、重なりの解決を待っていない
+  // 間だけ、点を 1 つ戻す。点が無いときの、面を外す操作はメニューに載せない。
   const onToolPointUndoChange = props.onToolPointUndoChange;
   const ringPointUndoOrNull =
     ring.draft !== null &&
@@ -359,32 +304,22 @@ export function RingEditToolController<S>(
       : null;
   useReportToolPointUndo(onToolPointUndoChange, DRAFTING_TOOL.RingEdit, ringPointUndoOrNull);
 
-  // --- Keyboard: Escape→cancel, Ctrl+Z→undo vertex (FR-78). Active while a session runs.
   const onDrawingChange = props.onDrawingChange;
-  // **重なりで止まっている間は打鍵を受けない**（鍵盤は板のもの。教訓 5.95。穴あけ・分けると
-  // 同じ形）。受けると Escape が板の下で下書きを捨て、Ctrl+Z が止まっている頂点を減らす。
+  // 重なりの解決を待っている間は、キーを受けない。受けると、解決の画面の裏で、Escape が下書きを
+  // 捨て、Ctrl+Z が点を減らす。
   useToolKeydown({
     active: ring.flow !== RING_EDIT_FLOW.Idle && ring.flow !== RING_EDIT_FLOW.ConflictPaused,
     confirmOpen: () => ringGuard.pending !== null,
     escapeInEditable: false,
     onEscape: (e) => {
-      // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
+      // Escape は 1 回で 1 段だけ戻る。
       //
-      // **1 回の Escape で 1 段だけ**戻る。旧版は 1 回で「手順の対象」「元からの選択」
-      // 「道具」の三段をまとめて捨てていた（GPT #8）。
-      //
-      //   1. 打った頂点列がある → **頂点列だけをまとめて捨てる**（面も道具も保つ）
-      //   2. 対象の面を掴んでいる → 面だけ離す（道具は持ったまま）
-      //   3. どちらも無い → **何もせず大域の階段へ譲る**（preventDefault もしない）
-      //
-      // 3 で止めないのが肝である ―― 大域の `shell/escape-ladder.ts` が「頂点を外す →
-      // 地物の選択を外す → 道具を『選ぶ』へ戻す」を順にやる。ここで止めると、道具を
-      // 構えているあいだ素の状態へ戻る道が無くなる。3 の局面では `onDrawingChange` も
-      // false を報せている（対象が null なら名乗らない）ので、名乗りと段が食い違わない。
-      //
-      // **0 段目がもう 1 つある**（増分 5 の手直し 2 回目）: 「捨てますか」の板が
-      // 出ていたら、まずそれに答える。答え方は **なぜ聞いているか**で変わる
-      // （設計書 §D.4.1 の 4 / 教訓 5.70）。
+      //   0. 確認の画面が出ている → それに答える。ツールの切り替えで出たなら「続ける」、
+      //      Escape で出たなら「捨てる」。
+      //   1. 点がある → 点を全部捨てる。3 点以上なら、先に確認する。
+      //   2. 対象を選んでいる → 対象を外す。
+      //   3. 何も無い → 何もせず、`shell/escape-ladder.ts` に任せる。ここで止めると、
+      //      ツールをやめられない。
       if (ringGuard.pending !== null) {
         e.preventDefault();
         if (ringGuard.pending === DISCARD_REASON.Escape) ringGuard.discard();
@@ -393,7 +328,7 @@ export function RingEditToolController<S>(
       }
       if (ring.draft !== null && ring.draft.vertices.length > 0) {
         e.preventDefault();
-        // **確定できる点数（3 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
+        // 3 点以上あれば、先に確認する。
         if (ring.canConfirm) {
           ringGuard.askOnEscape();
           return;
@@ -410,11 +345,8 @@ export function RingEditToolController<S>(
       return;
     },
     onOtherKey: (e) => {
-      // **頂点が無いときの Ctrl+Z は、掴んだ面を離して面の選び直しへ戻る**（2026-11-03 の
-      // 所有者の裁定。2026-11-01 の B64 の取り込みで「受けずに大域の取り消しへ通す」に変えた
-      // のを戻した）。離し方は上の Escape の 2 段目と同じで、道具は持ったまま、道具が昇格させた
-      // 選択だけを元へ戻す。分ける・穴あけは今も、点が無ければ大域へ通す（裁定は輪郭だけ）。
-      // Ctrl+Shift+Z はやり直しの別名なので受けない（`undoesToolPoint`）。
+      // 点が無いときの Ctrl+Z は、面を外して選び直しへ戻る。分割と穴あけでは、点が無ければ全体の
+      // 「元に戻す」になる。Ctrl+Shift+Z はやり直しなので受けない。
       if (ringHasUndoPoint && undoesToolPoint(DRAFTING_TOOL.RingEdit, e)) {
         e.preventDefault();
         if (ring.draft !== null && ring.draft.vertices.length > 0) {
@@ -439,28 +371,18 @@ export function RingEditToolController<S>(
     ],
   });
 
-  // --- Report the in-progress ring-edit to the host so it suspends the GLOBAL shortcut
-  // dispatcher (教訓 c1e5534): the controller's OWN Ctrl+Z (undo vertex) is the only
-  // handler (no double undo, H2) AND a stray global Delete cannot fire during a
-  // ring-delete (H1). The flow is the single truth; we only mirror it up.
+  // 途中かをホストへ伝える。
   useReportDrawing(
     onDrawingChange,
     ring.flow !== RING_EDIT_FLOW.Idle && ring.targetId !== null,
     ring.targetId,
   );
 
-  // **モーダルは別に報せる**（増分 5 の手直し A4 と同じ規律）。この道具の本物のモーダルは
-  // 「描きかけを捨てますか」の板だけである ―― 下書きを持っているだけなら Ctrl+S は
-  // 通してよいが、確認の背後で保存が走ると何に答えたのか分からなくなる。
+  // 確認の画面が出ているかを、別に伝える。
   useReportModal(props.onModalChange, ringGuard.pending !== null);
 
-  // --- Map-input handler: a LEFT click resolves the feature under it and routes to the
-  // hook (target select / vertex place / ring delete). The controller owns the hit-test
-  // (教訓 5.14); the hook drives the state machine.
-  // --- 案内・断り・確定の列をオプションバーへ（増分 5d / 設計書 §C.4 / E-2 / N-27）---
-  //
-  // 確定欄は 176px ＝ U-8 の下限（幅 60px）で 2 つが限度なので、［確定］［キャンセル］だけを
-  // 置き、残りは設定欄へ差し込む。**testid は 1 つも変えていない**（T-1）。
+  // オプションバーに、案内とボタンを出す。ボタンの列には 2 つしか入らないので、
+  // ［確定］［キャンセル］だけを置き、残りは設定の側に置く。
   const optionBar = props.optionBar;
   const ringAdding = ring.subMode === RING_EDIT_SUBMODE.Add;
   const toggleSubMode = ring.toggleSubMode;
@@ -469,16 +391,14 @@ export function RingEditToolController<S>(
   const onToggleSubMode = useCallback(() => {
     if (ringIsBoardOpen()) return;
     if (ringAdding && ring.canConfirm) {
-      // B402: 持ち替えと同じ確認を使う。道具は降りず、承認してから削除側へ切り替える。
+      // 持ち替えと同じ確認を使う。道具は降りず、承認してから削除側へ切り替える。
       store.getState().runAfterDraftSettled(toggleSubMode, true, DISCARD_REASON.Action);
       return;
     }
     toggleSubMode();
     if (ringAdding && ringVertexCount > 0) onDraftDiscarded?.(ringVertexCount);
   }, [ringIsBoardOpen, ringAdding, ring.canConfirm, store, toggleSubMode, ringVertexCount, onDraftDiscarded]);
-  // 「吸着」の設定（［面を追加］と同じストアの設定・同じパネル）。設定を変えたら、その場で
-  // 予告表示を消す（切ったのに琥珀の輪が残ると「切ったのに効いている」と誤解されるため。教訓
-  // 5.5）。
+  // 吸着の設定。［面を追加］と同じ。変えたら、出ている予告をすぐ消す。
   const snapSettings = useStore(store, (s) => s.snapSettings);
   const clearPreviewSnap = ring.clearPreviewSnap;
   const setSnapSettings = useCallback(
@@ -509,13 +429,11 @@ export function RingEditToolController<S>(
         onClick: () => ring.cancel(),
       },
     ],
-    // **同一性を安定させる**（増分 5 の手直し B3 の注記 7）。依存に道具の戻り値を
-    // 丸ごと入れると **毎レンダー新しい配列と新しい関数**になり、帯への押し込みが
-    // 毎回走る（`setCommit` は `onClick` を同一性で見るので常に「違う」になる）。
+    // 依存には要るものだけを入れる。ツールの戻り値を丸ごと入れると、毎回ボタンを作り直す。
     [ringAdding, ring.canConfirm, ring.confirm, ring.cancel],
   );
-  // ［一周の輪郭にする］（頂点が 1〜2 個の間）か［反対側にする］（側を選べる一周の輪郭）。どちらも使えない状態では
-  // 表示しない。
+  // ［一周の輪郭にする］（点が 1〜2 個の間）か、［反対側にする］（どちらの側かを選べる輪）。
+  // どちらもできなければ出さない。
   const ringDraft = ring.draft;
   const circlingAction = useMemo(() => {
     if (ringDraft === null) return null;
@@ -590,8 +508,8 @@ export function RingEditToolController<S>(
       onSnapPopoverOpenChange,
     ],
   );
-  // 吸着の予告（「次の一手」欄）。拒否の文言があればそちらを表示する（［面を追加］と同じ優先順）。吸着先がこの
-  // 輪ですでに使った頂点なら、クリックすると拒否されることをあらかじめ表示する。
+  // 吸着の予告。断られた理由があれば、それを先に出す。この輪で使った頂点に吸着するときは、
+  // 押すと断られることを先に言う。
   const featureNameOf = props.featureNameOf;
   const previewSnap = ring.draft?.previewSnap ?? null;
   const previewSnapUsed =
@@ -603,14 +521,10 @@ export function RingEditToolController<S>(
       : previewSnapUsed
         ? ADD_STRINGS.snapAlreadyUsed
         : snapPreviewText(featureNameOf?.(previewSnap.featureId) ?? null);
-  // **帯へ押し込む条件は「店の真実（いま構えている道具）」と AND する**（手直し 3 回目）。
-  // 道具の `flow` は自分の state なので、`activeTool` が外れてから畳まれるまで **1 コミット
-  // 遅れる**。その 1 コミットのあいだに押し直すと、**降りたばかりの道具が次の持ち主の
-  // 中身を自分のもので上書きする**（実測: 分ける → 選ぶ で対象欄が「手順 1/4（選んで
-  // いません）」になり、そのあと空で固まった）。押し込みは店が「いまこの道具」と
-  // 言っているあいだだけにする。
+  // 今のツールがこれのときだけ、オプションバーに入れる。`flow` は、ツールを外してから
+  // 1 回遅れて変わるので、それだけで見ると、次のツールの中身を上書きする。
   const ringArmedHoldsBar = (ring.flow !== RING_EDIT_FLOW.Idle) && ringGuard.armed;
-  // 描いている輪が制約に反しているあいだは、その知らせを断りとして出す（FR-25）。
+  // 描いている輪が制約に反しているあいだは、その知らせを断りとして出す。
   const refusal = ring.message ?? ring.draftBreak?.text ?? null;
   useToolBarChrome({
     optionBar,
@@ -622,20 +536,14 @@ export function RingEditToolController<S>(
     extras: ringExtras,
   });
 
-  // --- 対象欄（240px）は **この道具が自分で押し込む**（増分 5 の手直し B3 / バグ狩り #6）--
+  // 対象の欄は、このツールが自分で入れる。まだ選んでいないのに、一覧で選んだ地物の名前が
+  // 出ないようにするため。
   //
-  // `shell/ToolOptionBar` の `TOOLS_WITH_OWN_TARGET` に輪郭が入ったので、あちらは
-  // `activeFeature` から対象欄を作らない。それまでは **1 度も面を押していないのに一覧で
-  // 選んだ地物の名前が出て**、次の一手の「編集する面を選んでください」と矛盾していた。
-  // 名前の作り方は `describeOptionBarTarget` をそのまま使う（写像表を増やさない＝教訓 5.29）。
-  //
-  // **空へ戻すのは後片付けでやる**（`useToolBarChrome` と同じ理由＝教訓 5.68）。5 つの
-  // コントローラは全部が同時にマウントされているので、effect の本体で「降りているなら
-  // 空へ」と書くと、構えていない道具が構えている道具の押し込みを踏み消す。
+  // 空へ戻すのは、片付けのときだけ。どのツールの部品も同時にあるので、「使っていなければ
+  // 空にする」と書くと、使っているツールの中身を消す。
   const ringStage =
     ring.targetId === null ? RING_EDIT_STRINGS.stage(1) : RING_EDIT_STRINGS.stage(2);
-  // 掴んだ対象を取得できない場合や、何も掴んでおらず選択した地物がその年に存在しない場合は、上の
-  // 帯と同じく「（この年には存在しません）」と表示する（B158）。
+  // 対象が引けないか、選んだ地物がその年に無ければ、「（この年には存在しません）」と出す。
   const ringAbsentText = useAbsentTargetText(store, props.describeAbsent, ring.targetId);
   const liveRevision = useLiveRevision(store);
   const ringTargetName = useMemo(() => {
@@ -659,14 +567,14 @@ export function RingEditToolController<S>(
     [screenToWorld, snapSettings],
   );
 
-  // 地図の上にいる最後のカーソル。`Ctrl` だけを押し離ししたときに、同じ位置の予告を出し直す。
+  // 最後のカーソルの位置。`Ctrl` だけを押したり離したりしたときに、予告を出し直す。
   const lastPointerRef = useRef<{ clientX: number; clientY: number; ctrlKey: boolean } | null>(null);
 
   const onMapPointerDown = useCallback(
     (e: { clientX: number; clientY: number; button?: number; ctrlKey?: boolean }) => {
       if (e.button !== undefined && e.button !== 0) return;
       const world = screenToWorld(e.clientX, e.clientY);
-      // `Ctrl` を押している間は既存の頂点への吸着を切る（［面を追加］と同じ。クリックのイベント自身から読む）。
+      // `Ctrl` を押している間は、既存の頂点に吸着しない。
       ring.handleClick(world, featureAtPoint(world), e.ctrlKey === true, reachDegAt(e.clientX, e.clientY), poleReachDegAt(e));
     },
     [ring, screenToWorld, featureAtPoint, reachDegAt, poleReachDegAt],
@@ -676,21 +584,18 @@ export function RingEditToolController<S>(
     (e: { clientX: number; clientY: number; ctrlKey?: boolean }) => {
       const ctrlKey = e.ctrlKey === true;
       lastPointerRef.current = { clientX: e.clientX, clientY: e.clientY, ctrlKey };
-      // Only meaningful while drafting; the hook ignores a preview with no draft.
       ring.updatePreview(screenToWorld(e.clientX, e.clientY), ctrlKey, reachDegAt(e.clientX, e.clientY), poleReachDegAt(e));
     },
     [ring, screenToWorld, reachDegAt, poleReachDegAt],
   );
 
-  // **ポインタが地図を出たら、カーソルを追う仮の頂点と辺を消す**（B338。所有者の答え 2026-12-11 の問 23）。
-  // 地図へ戻れば次の移動がまた出す。置いた頂点は残る。
+  // 地図の外へ出たら、カーソルを追う点と辺を消す。打った点は残る。
   const onMapPointerLeave = useCallback(() => {
     lastPointerRef.current = null;
     ring.clearPreview();
   }, [ring]);
 
-  // カーソルを動かさずに `Ctrl` を押したり離したりしたら、同じ位置の予告を再表示する。確認画面が出ている
-  // 間は待機する。
+  // `Ctrl` だけを押したり離したりしたら、同じ位置で予告を出し直す。確認の画面の間は待つ。
   useControlKeyWatch(
     ring.flow === RING_EDIT_FLOW.Drafting,
     (ctrlKey) => {
@@ -720,10 +625,7 @@ export function RingEditToolController<S>(
 
   return (
     <div className="ring-edit-tool" data-testid="ring-edit-tool" data-flow={ring.flow}>
-      {/* The transparent map-input bridge mounted while a session runs (教訓 5.14):
-          forwards LEFT presses to the hook (target / vertex / ring input) AND
-          camera-only events (wheel + non-left pointer) to the live dispatcher so
-          中ボタンパン / ホイールズーム keep working. */}
+      {/* 地図の上に重ねる、入力を受ける層。左クリックはツールへ、ホイールと中ボタンは地図へ渡す。 */}
       <ToolInputBridge
           className="ring-edit-tool__input"
           testId="ring-edit-input-layer"
@@ -737,9 +639,7 @@ export function RingEditToolController<S>(
         onMapCameraPointerCancel={onMapCameraPointerCancel}
       />
 
-      {/* 案内・断り・確定の列は **オプションバーへ移した**（増分 5d / 設計書 §C.4 /
-          E-2 / N-27）。地図の上に押せる部品を置かないので K-2 の事故が構造的に
-          起こり得ない。ここに残すのは観測のミラーだけである。 */}
+      {/* テストと読み上げのための隠し要素。画面の文は案内に出す。 */}
       <span data-testid="ring-edit-guide" hidden>
         {ring.guide}
       </span>
@@ -757,8 +657,7 @@ export function RingEditToolController<S>(
         {drawnCount}
       </span>
 
-      {/* **輪郭を消す前の確認**（N-05 / 設計書 §A.3。増分 7 の中身 7）。器は削除・錨と
-          同じ 1 つで、**「最後の外周を消すと面ごと消える」を事前に文で**出す。 */}
+      {/* 輪を消す前の確認。最後の外周なら、面ごと消えることを言う。 */}
       {ring.pendingDelete !== null && (
         <ImpactConfirmDialog
           {...(props.onImpactModalChange ? { onModalChange: props.onImpactModalChange } : {})}
@@ -814,9 +713,7 @@ export function RingEditToolController<S>(
         </p>
       )}
 
-      {/* 確定できる輪郭を捨てる前の確認（設計書 §D.4.1 の 3）。**器は追加の道具・
-          分ける・穴あけと共有の本物のモーダル**なので、この板が出ているあいだ地図の
-          入力ブリッジは背面の覆いに遮られる（K-2 / 教訓 5.14）。 */}
+      {/* 描きかけの輪を捨てる前の確認。 */}
       <DraftGuardConfirm idPrefix="ring-edit-draft-discard" guard={ringGuard} />
     </div>
   );

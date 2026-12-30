@@ -1,31 +1,12 @@
-// U27 — the drill-tool (穴あけによる新地物生成) INTEGRATION component (FR-45 / FR-92 /
-// FR-94 / FR-97, 教訓 5.2 / 5.7 / 5.11 / 5.14).
+// 穴あけのツールの画面。末端の面を選び、くり抜く形の点を打ち、新しい地物の名前を入れて保存する。
+// 状態は {@link useDrillTool} が持ち、ここでは次のことを行う。
+// - ツールとモードの切り替えで、始めたり、やめたりする。
+// - 地図のクリックを、対象の選択か、点の配置として渡す。
+// - Esc・Enter・Ctrl+Z を受ける。
+// - 描いている形を、地図に描く（{@link buildDrillPrimitives}）。
+// - 名前と種別は、右サイドバーの「新規の姿」で入れてもらう（{@link AddDraftStore}）。
 //
-// This is the layer-crossing wiring the integration lens flags: the pure U27 domain
-// (checkDrillable / drillRegion / assembleDrillProposal / toEditProposal) + the pure
-// {@link useDrillTool} hook + the {@link buildDrillPrimitives} render batch are
-// UNREACHABLE until the UI calls them (dead code — no UI referenced domain/drill). This
-// component is that call site — the消費する ui コンシューマ. It binds to the single-truth
-// session store (U16), and:
-//   - arms / discards a drill session from the toolbar tool + mode (教訓 5.2 全経路):
-//     selecting `edit.drill` in 編集モード starts; leaving the tool / mode funnels through
-//     `resetForSwitch` so no一時状態 leaks;
-//   - turns map-input LEFT clicks into target末端-face selection (first click) / region
-//     vertex placement (subsequent clicks), the controller owning `featureAtPoint`
-//     (教訓 5.14) exactly as the knife/ring-edit controllers do;
-//   - wires the COMPLETE triggers (confirm region → 新地物プロパティ入力 → save) to the
-//     hook (教訓 5.7); save runs drillRegion and drives U13 through the injected
-//     startProcess (FR-94 — 原末端への穴形成 + 新地物 = ONE undo unit);
-//   - wires Escape→cancel and Ctrl+Z→undo vertex (FR-78);
-//   - feeds `buildDrillPrimitives(region, preview)` to the injected render sink on every
-//     draft change so the region overlay / markers / preview / closing line are drawn
-//     (FR-45); an empty region yields [] so the overlay self-clears (教訓 5.2);
-//   - hands the新地物 basic属性 input to the RIGHT PANEL's「新規の姿」through the shared
-//     {@link AddDraftStore} (FR-97 / 教訓 5.30 / 司令塔の決定 (5)) — the SAME U23 form the
-//     add tool uses, at the same place, with showParent=false (上位領域は元末端から初期継承).
-//
-// The component holds NO domain truth and writes the store ONLY through the
-// host-supplied `onCommitted` (教訓 5.22 確定までの非破壊 / 単一の真実源).
+// 記録は `onCommitted` を通してだけ変える。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolInputBridge, useToolCameraPassthrough } from '../shell/ToolInputBridge';
@@ -86,130 +67,99 @@ import {
   type UseDrillToolOptions,
 } from './useDrillTool';
 
-// --- Injected ports (the layer-crossing contracts; 教訓 5.33) ----------------
-
-/** The render sink the provisional drill primitives are pushed into (U17). It shares
- * the renderer's single tool-overlay slot (like the knife/ring-edit sinks). */
+/** 描いている形を地図に描く口。 */
 export interface DrillDrawSink {
   drawDrill(primitives: readonly DrawPrimitive[]): void;
 }
 
-/** A no-op draw sink (for hosts / tests that have not mounted a renderer yet). */
+/** 何も描かない口（単体テスト用）。 */
 export const NO_DRILL_DRAW_SINK: DrillDrawSink = {
   drawDrill() {
-    /* nothing to draw into yet */
   },
 };
 
 export interface DrillToolControllerProps<S> {
   readonly carveEndNotice?: (targetId: FeatureId) => string | null;
   readonly store: StoreApi<SessionStore<S>>;
-  /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
+  /** 選んだまま存在しない年の地物の、名前を引く関数。 */
   readonly describeAbsent?: DescribeAbsent<S> | undefined;
-  /** オプションバー（設計書 §C.4）。確定の列はここへ出す（増分 5d / E-2）。 */
+  /** オプションバー。［確定］などはここに出す。 */
   readonly optionBar?: OptionBarStore | undefined;
-  /** U27→U13 process-start adapter (host-bound; createLiveDrillBinding). */
+  /** 確定の手続きを始める関数。 */
   readonly startProcess: StartDrillProcess<S>;
-  /** Injected id minting (NFR 5.8; shared minter so ids never collide). */
+  /** 番号を作る関数。 */
   readonly ids: ShapeToolIdPorts;
-  /** 元の頂点を新しくできた地物が使い回してよいかの判定（確定の時点で作る。省略時は常に使い回す）。 */
+  /** 元の頂点を、新しい地物が使い回してよいかの判定。確定のときに作る。省けば、いつも使い回す。 */
   readonly reusableVertex?: () => VertexReuseCheck;
-  /** Resolve a clicked feature id → domain Feature (LEAF gate is in the hook). */
+  /** id から地物を引く。 */
   readonly resolveFeature: ResolveFeature;
-  /** Resolve the live vertex store for geometry. */
+  /** 頂点の表を引く。 */
   readonly resolveStore: ResolveVertexStore;
-  /** The anchor time the drill confirms at (= 現在選択時刻, 文脈優先). */
+  /** 確定する年（今の年）。 */
   readonly anchorTime: ResolveAnchorTime;
-  /** Pointer client-coords → world (U17). */
+  /** 画面の座標を、地図の座標にする。 */
   readonly screenToWorld: ScreenToWorld;
-  /** Feature id under a world point (host hit-test, individual leaf). */
+  /** その点にある末端の地物の id。 */
   readonly featureAtPoint: FeatureAtPoint;
   /**
-   * 配置する頂点の近くにある既存の頂点を取得する関数（［面を追加］と同じ `ui/add/snap-ports.ts`）。渡さなければ
-   * 頂点へは吸着しない。
+   * 打つ点の近くにある既存の頂点を探す（［面を追加］と同じ `ui/add/snap-ports.ts`）。
+   * 無ければ吸着しない。
    */
   readonly resolveProximity?: UseDrillToolOptions<S>['resolveProximity'];
   /** 地物の表示名（吸着の予告「「◯◯」の頂点に合わせます」に使う）。 */
   readonly featureNameOf?: ((featureId: FeatureId) => string | null) | undefined;
   /** 「吸着」の設定のパネルの開閉を伝える口（［面を追加］と同じ）。 */
   readonly onSnapPopoverOpenChange?: ((open: boolean) => void) | undefined;
-  /** The provisional drill render sink (U17). Defaults to a no-op. */
+  /** 形を描く口。省けば描かない。 */
   readonly drawSink?: DrillDrawSink | undefined;
-  /** Forward camera-only events (wheel + non-left pointer) to the live dispatcher. */
+  /** ホイールと中ボタンを、地図の移動・拡大へ渡す。 */
   readonly mapCameraInput?: MapCameraInput | undefined;
-  /** Host commit handler (教訓 5.11): swap state + re-resolve selection. */
+  /** 確定した。 */
   readonly onCommitted?:
     | ((result: ProcessResult<S>, snapshot: DrillEditProposal) => void)
     | undefined;
-  /** Host conflict handler (FR-62): open the conflict-resolution flow. */
+  /** 重なりが見つかった。解決の画面を出す。 */
   readonly onConflicts?:
     | ((result: ProcessResult<S>, proposal: EditProposal<DrillEditProposal>, resume: () => void) => void)
     | undefined;
   /**
-   * Report whether a drill session is in progress (教訓 c1e5534). The host raises the
-   * global-shortcut suspension while this is true so the controller's OWN Ctrl+Z (undo
-   * vertex, FR-78) is the only handler (no double undo, H2) AND a stray global Delete
-   * cannot hit the target末端 face while the region draft / property form (H1) is up.
-   * Fires `true` whenever the flow is past Idle, `false` on return to Idle.
+   * 穴あけの途中かを伝える。真の間、ホストは全体のショートカットを止める。止めないと、
+   * Ctrl+Z が二重に効き、Delete が対象の地物を消す。
    */
   readonly onDrawingChange?: ((drawing: boolean, target?: FeatureId) => void) | undefined;
   /**
-   * **本物のモーダルが開いた／閉じた**ことを報せる口（増分 5 の手直し A4 / GPT #5）。
-   *
-   * `onDrawingChange`（＝下書きを持っている）と **分けて**報せる。両者は鍵盤の持ち主として
-   * 意味が違う ―― 下書きを持っているだけなら保存（Ctrl+S）は通してよいが、**モーダルが
-   * 開いているあいだは通してはいけない**（確認の背後で保存が走ると、何に対して答えたのか
-   * 分からなくなる）。旧版は「対象を持っている」という理由だけで下書き扱いにしていたので、
-   * 継承先の選択や素性の入力の途中で Ctrl+S / Ctrl+Shift+S / Ctrl+N / Ctrl+O が
-   * **背後で走った**。
+   * 確認の画面が開いた・閉じたことを伝える。`onDrawingChange` とは分ける。形を描いているだけなら
+   * Ctrl+S を通してよいが、確認の画面が出ている間は通さない。
    */
   readonly onModalChange?: ((open: boolean) => void) | undefined;
-  /**
-   * **打ちかけの形を捨てたことを伝える口**（増分 5 の手直し 2 回目。追加の道具の
-   * `onDraftDiscarded` と同じ役割）。捨てた頂点の数を状態行へ出すために要る。
-   */
+  /** 捨てた頂点の数を伝える（状態行に出す）。 */
   readonly onDraftDiscarded?: ((count: number) => void) | undefined;
-  /** 年の移動・設定の補正・読み込みで捨てたものを報せる口（B112）。 */
+  /** 年の移動・設定の補正・読み込みで捨てたものを報せる口。 */
   readonly onDraftLost?: DraftLostHandler | undefined;
-  /** 一覧で別の地物を選んで下書きを片付けたあとに視点を合わせる口（B118）。 */
+  /** 一覧で別の地物を選んで下書きを片付けたあとに視点を合わせる口。 */
   readonly onFocusSelection?: (() => void) | undefined;
-  /** 選択を動かすと聞く下書きを持っているかの変化を伝える口（B118。板のあいだ視点を止める）。 */
+  /** 選択を動かすと確認が要る下書きがあるかを伝える。確認の画面の間、地図を動かさないため。 */
   readonly onDraftHeldChange?: ((held: boolean) => void) | undefined;
-  /**
-   * いま Ctrl+Z で戻す相手（打った点）を道具が持っているか（B64）。対象を掴んだだけで点が無い
-   * あいだは偽を報せ、ホストが取り消し・やり直しを大域へ通す。
-   */
+  /** Ctrl+Z で戻す点があるか。無い間は、ホストが全体の「元に戻す」を通す。 */
   readonly onUndoPointChange?: ((hasPoint: boolean) => void) | undefined;
-  /** いま Ctrl+Z で戻す相手の実行関数を宿主へ報せる口（B405。編集メニューの行き先）。 */
+  /** 点を戻す関数を伝える（編集メニューの「元に戻す」が使う）。 */
   readonly onToolPointUndoChange?: ToolPointUndoChange | undefined;
-  /** 掴んでいた面がいまの年に居なくなり、手放したことを伝える口（B112）。 */
+  /** 掴んでいた面がいまの年に居なくなり、手放したことを伝える口。 */
   readonly onTargetGone?: ((targetId: FeatureId) => void) | undefined;
   /**
-   * 新しい地物の素性入力を **右パネルの「新規の姿」**へ渡す口（司令塔の決定 (5) /
-   * 設計書 §B.5 の台帳 #9 / §C.2 の 27）。追加の道具・分ける道具と同じ 1 本の橋である。
-   *
-   * **省略できるのは型の上だけ**である。渡さないと「素性を入れる局面なのに入力の口が
-   * どこにも無い」＝手順が進まない状態になるので、合成ルートは必ず渡すこと（単体テストも
-   * `AddDraftForm` を一緒に載せる形にしてある）。
+   * 名前と種別を、右サイドバーの「新規の姿」で入れてもらうための口。渡さないと入れる所が
+   * 無くなり、先へ進めない。
    */
   readonly addDraft?: AddDraftStore | undefined;
-  /** Provisional draw style override. */
+  /** 描き方。 */
   readonly style?: DrillStyle | undefined;
 }
 
-/**
- * 上位領域の候補は **常に空**である（`showParent: false` なので欄そのものは表示されない）。毎
- * レンダー新しい配列を作らないよう 1 つに固定する（`AddDraftStore` は参照の同一性で比較するので、
- * 作り直すと渡すたびに購読者へ通知される）。
- */
+/** 上位領域の候補。欄を出さないので、いつも空。毎回作ると、参照が変わって購読者へ通知が飛ぶ。 */
 const NO_PARENT_CANDIDATES: readonly ParentCandidate[] = [];
 
-/**
- * 上位領域は **ドメインが元の末端地物から引き継ぐ**（FR-45 / `assembleDrillProposal`）ので、
- * 選ばせない＝選ばれても何もしない。`showParent: false` と対で置く。
- */
+/** 上位領域は元の末端地物から引き継ぐので、選ばせない。 */
 const NOOP_CHOOSE_PARENT = (): void => {
-  /* 新地物の上位領域は assembleDrillProposal が元末端から継ぐ (FR-45) */
 };
 
 export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.Element | null {
@@ -232,19 +182,11 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
 
   const { promoteTargetSelection, unpromoteOwnTarget, forgetOwnPromotion } =
     useTargetPromotion(store);
-  // W3-B — CANCEL = leave the tool (Escape / キャンセル / 拒否の dismiss). Un-promoting the
-  // target alone left the toolbar button `aria-pressed=true` while the session was
-  // disarmed, so pressing the SAME button again ran the store's press-toggle (tool → null)
-  // instead of re-arming — the drill could only be revived by detouring through another
-  // tool. Releasing `activeTool` here keeps the toolbar's pressed state and the session's
-  // armed state ONE truth (教訓 5.2 全経路で破棄 + 単一の真実源), so the next press always
-  // re-arms. `setActiveTool(null)` runs the store's own selection reset契約, which subsumes
-  // the target un-promotion. Same規約 as ring-edit (8950639) / knife.
+  // ［キャンセル］では、ツールごとやめる。対象だけを外すと、ボタンは押されたままで、
+  // もう一度押しても始まらない。
   //
-  // **これは［キャンセル］を押されたときの経路だけである**（増分 5 の手直し B1）――
-  // ボタンとして「やめる」を押したのは「この作業をやめる」という意思表示だから道具ごと
-  // 降りてよい。**Escape はここを通らない**: Escape は 1 回で 1 段だけ戻る階段で、道具を
-  // 降りるのは大域の `shell/escape-ladder.ts` の持ち場である（設計書 §D.4）。
+  // Escape はここを通らない。1 回で 1 段だけ戻り、ツールをやめるのは `shell/escape-ladder.ts` が
+  // 行う。
   const releaseToolOnCancel = useCallback(() => {
     unpromoteOwnTarget();
     store.getState().setActiveTool(null);
@@ -266,20 +208,15 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     ...(onConflicts ? { onConflicts } : {}),
   });
 
-  // --- 教訓 5.2 全経路で破棄 ＋ 設計書 §D.4.1 の 3「確定できる点数まで来ている下書きは
-  // 捨てる前に確認」。道具・鍵の出入りは共有の見張り（`shell/useDraftSwitchGuard`）が
-  // 1 本で受ける ―― **確定できる形（3 点以上）を持っているあいだは、切替先を構えずに
-  // 聞く**。旧版はここで無条件に `resetForSwitch()` を呼んでいたので、**穴あけ 4 点が
-  // 確認なしに消えていた**（増分 5 の手直し 2 回目）。
-  // **板に出す頂点の数は「点を打っている最中」だけ数える**。`region` は素性を
-  // 入力している局面でも確定済みの形として生きているので、点の数で言うと
-  // 「描きかけの頂点が 3 個あります」と、失われるのが頂点だと読めてしまう
-  // （「打ちかけの入力があります」と言う）。聞くかどうかは局面でも見る（B406）。
+  // 確定できる形（3 点以上）があれば、ツールを切り替える前に確認する
+  // （`shell/useDraftSwitchGuard`）。
+  //
+  // 確認の画面に出す点の数は、点を打っている間だけ数える。名前を入れている間も言うと、無くなるのが
+  // 点だけに読める。
   const drillDrawingRegion = drill.flow === DRILL_FLOW.DrawingRegion;
   const drillDraftPoints = drillDrawingRegion ? drill.placedCount : 0;
-  // **素性欄の打ちかけ**（増分 8B の手直し）。右パネルの欄が「名前か種別に何か打った」を
-  // 変わったときだけ知らせてくる（`AddDraftPrompt.onDirtyChange`）。Escape と、年の移動で
-  // 捨てたものを言うときに読む。
+  // 名前か種別に何か入れたか。右サイドバーの欄が、変わったときに知らせる。Escape と、年を動かして
+  // 捨てたときに見る。
   const propertiesDirtyRef = useRef(false);
   // くり抜く形を確定した後の属性を保持している状態（入力途中と、保存が拒否された後）。
   const drillHoldsProperties =
@@ -287,20 +224,17 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   const drillGuard: DraftSwitchGuard = useDraftSwitchGuard({
     store,
     toolId: TOOL_ID.EditDrill,
-    // 面をくり抜く形は **3 点で確定できる**（`useDrillTool` の `canConfirm` と同じ基準）。属性を
-    // 入力している状態でも、くり抜く形と入力した内容を失うため確認する（B406）。
+    // 3 点で確定できる（`canConfirm` と同じ）。名前を入れている間も、形と名前が無くなるので
+    // 確認する。
     asksOnToolSwitch: drillDraftPoints >= 3 || drillHoldsProperties,
     drawingIdentity: drill.region,
     heldTargetId: drill.targetId,
-    // 年を移動するときも同じ条件で確認する（属性を入力している状態の形も入力した年のもの。
-    // 監視処理の既定がこの条件を使う）。
+    // 年を動かすときも、同じ条件で確認する。
     vertexCount: drillDraftPoints,
     onArm: drill.start,
     onDisarm: drill.resetForSwitch,
-    // 利用者自身の Escape で「捨てる」と答えられた **1 段ぶん**（設計書 §D.4.1 の表）。
-    // **局面で分ける**（点の数だけで見てはいけない）―― 素性を入力している最中も
-    // `region` は確定済みの形として生きているので、点の数で判定すると「対象を離す」
-    // 段まで戻らず、右パネルの素性欄が閉じないまま残る。
+    // Escape の「捨てる」で、1 段戻る。名前を入れている間は `region` も残っているので、
+    // 点の数で決めてはいけない。
     onDiscardPoints: () => {
       if (drill.flow === DRILL_FLOW.DrawingRegion && drill.region.length > 0) {
         drill.discardRegion();
@@ -336,8 +270,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     onTargetGone: props.onTargetGone,
   });
 
-  // --- Feed the provisional drill primitives to the render sink on every draft change
-  // (FR-45). An empty region yields [] so the overlay vanishes on reset (教訓 5.2).
+  // 形が変わるたびに描き直す。空なら、地図から消える。
   useEffect(() => {
     drawSink.drawDrill(
       buildDrillPrimitives(
@@ -347,54 +280,31 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     );
   }, [drill.drawnRegion, drill.preview, drill.previewSnap, drawSink, style]);
 
-  // N-13: 属性を入力している間に地図（幕）が押されたか（押されたら次の一手の案内で理由を
-  // 表示する）。この局面を離れたらリセットする（下の effect）。
+  // 名前を入れている間に地図を押したか。押したら、押せない理由を案内に出す。
   const [mapLockedHint, setMapLockedHint] = useState(false);
 
-  // --- Keyboard: Escape→cancel, Ctrl+Z→undo vertex (FR-78). Active while a session runs,
-  // EXCEPT while the U35 conflict modal owns the screen (ConflictPaused): there the MODAL
-  // owns Esc, and a tool-side cancel would release `activeTool` under the open modal, leaving
-  // nothing to step back to (W3-AB レビュー LOW; mirrors knife and merge).
+  // キーを受けるのは、穴あけの途中だけ。重なりの解決の画面が出ている間は、そちらが Esc を受ける。
   const onDrawingChange = props.onDrawingChange;
   useToolKeydown({
     active: drill.flow !== DRILL_FLOW.Idle && drill.flow !== DRILL_FLOW.ConflictPaused,
     confirmOpen: () => drillGuard.pending !== null,
     escapeInEditable: true,
     onEscape: (e, { inEditable, target }) => {
-      // --- Esc の階段（設計書 §D.4 / 増分 5 の手直し B1）--------------------
+      // Escape は 1 回で 1 段だけ戻る。
       //
-      // **1 回の Escape で 1 段だけ**戻る。旧版は 1 回で「手順の対象」「元からの選択」
-      // 「道具」の三段をまとめて捨てていた（GPT #8）。
-      //
-      //   0. 「捨てますか」の板が出ている → まずそれに答える（下の注記）
-      //   1. 素性を入力している → **対象を離す**段まで戻す（道具は持ったまま。欄に
-      //      打ちかけがあれば 1 度聞く＝増分 5 の手直し 2 回目）
-      //   2. くり抜く形の頂点列がある → **頂点列だけをまとめて捨てる**（対象も道具も
-      //      保つ。確定できる点数なら 1 度聞く）
-      //   3. 対象を掴んでいる → 対象だけ離す（道具は持ったまま。**元からの選択は保つ**）
-      //   4. どれも無い → **何もせず大域の階段へ譲る**（preventDefault もしない）
-      //
-      // 4 で止めないのが肝である ―― 大域の `shell/escape-ladder.ts` が「頂点を外す →
-      // 地物の選択を外す → 道具を『選ぶ』へ戻す」を順にやる。4 の局面では
-      // `onDrawingChange` も false を報せている（対象が null なら名乗らない）ので、
-      // 名乗りと段が食い違わない。
-      //
-      // **0 の手前にもう 1 段ある**（増分 5 の手直し 2 回目）: 「捨てますか」の板が
-      // 出ていたら、まずそれに答える。答え方は **なぜ聞いているか**で変わる
-      // （設計書 §D.4.1 の 4 / 教訓 5.70）。
+      //   0. 確認の画面が出ている → それに答える。
+      //   1. 名前を入れている → 対象を外す所まで戻る。入れたものがあれば、先に確認する。
+      //   2. 点がある → 点を全部捨てる。3 点以上なら、先に確認する。
+      //   3. 対象を選んでいる → 対象を外す。
+      //   4. 何も無い → 何もせず、`shell/escape-ladder.ts` に任せる。
       if (drillGuard.pending !== null) {
         e.preventDefault();
         if (drillGuard.pending === DISCARD_REASON.Escape) drillGuard.discard();
         else drillGuard.keep();
         return;
       }
-      // **素性を入力している局面**（決定 (5) で右パネルへ移った）。欄が「打ちかけ無し」を
-      // 名乗っていれば 1 回でやめ、打ちかけがあれば 1 度聞く。**やめた先は「対象を離す」段**
-      // （§D.4.1 の階段）で、道具は持ったままである（旧版は道具ごと降りていた）。
-      //
-      // **打ちかけは中身でも見る**（増分 8B の手直し。分ける道具の反証 2-2 と同じ形）。
-      // 穴あけにも幕を掛けたので、名前を打ってから地図を押すと焦点が欄から外れる ――
-      // 焦点のある欄だけを見ていると、次の Escape で打ちかけが確認なしに捨てられる。
+      // 名前を入れているとき。何か入れてあれば確認する。フォーカスのある欄だけでなく、
+      // 中身でも見る。地図を押すとフォーカスが欄から外れるため。
       if (drill.flow === DRILL_FLOW.EnteringProperties) {
         e.preventDefault();
         if (escapeAsksBeforeDiscard(
@@ -410,7 +320,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
         return;
       }
       if (inEditable) return; // ここから下は文字の欄の中では動かさない。
-      // 断られた後の Escape は、重なりの解決をやめたときと同じく形の描き直しへ戻る（B491）。
+      // 断られた後の Escape は、重なりの解決をやめたときと同じく形の描き直しへ戻る。
       if (drill.flow === DRILL_FLOW.Rejected) {
         e.preventDefault();
         drill.resumeFromRejected();
@@ -418,7 +328,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       }
       if (drill.region.length > 0) {
         e.preventDefault();
-        // **確定できる点数（3 点以上）まで来ていたら 1 度聞く**（§D.4.1 の 3）。
+        // 3 点以上あれば、先に確認する。
         if (drill.region.length >= 3) {
           drillGuard.askOnEscape();
           return;
@@ -437,8 +347,8 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     onOtherKey: (e) => {
       // ここから下は作図中の打鍵だけ。文字の欄の中は上の関門で既に降りている。
       if (drill.flow !== DRILL_FLOW.DrawingRegion) return;
-      // Enter は面・線の追加と同じく、作図中は常に抑止する（点が足りない間に、フォーカスが残った
-      // ツールボタンが押されて描いた形が消えないようにするため）。
+      // Enter は、点が足りなくても止める。止めないと、フォーカスの残ったツールのボタンが押され、
+      // 形が消える。
       if (e.key === 'Enter') {
         e.preventDefault();
         if (drill.canConfirm) drill.confirmRegion();
@@ -465,27 +375,20 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     ],
   });
 
-  // --- Report the in-progress drill to the host so it suspends the GLOBAL shortcut
-  // dispatcher (教訓 c1e5534): the controller's OWN Ctrl+Z (undo vertex) is the only
-  // handler (no double undo, H2) AND a stray global Delete cannot fire during a drill
-  // (H1). The flow is the single truth; we only mirror it up.
-  // 捨てて道具を離れた直後は、地図が取り消しを受ける（B394）。
+  // 穴あけの途中かをホストへ伝える。
   useReportDrawing(
     onDrawingChange,
     drill.flow !== DRILL_FLOW.Idle && drill.targetId !== null,
     drill.targetId,
   );
 
-  // B64: 穴の形に点が無い間だけ、戻す対象が無い。属性の入力へ進んだ後は形が下書きとして残るため
-  // 「ある」として扱う。
+  // 戻す点が無いのは、点が 1 つも無い間だけ。名前を入れている間は「ある」とする。
   const onUndoPointChange = props.onUndoPointChange;
   const drillHasUndoPoint = !(drill.flow === DRILL_FLOW.DrawingRegion && drill.region.length === 0);
-  // 点の描画とグローバルの Ctrl+Z の許可を別の描画フレームにしない。点が表示された直後の打鍵も、同じ状態のツールが
-  // 受け付ける（B391）。
+  // 点を打った直後の Ctrl+Z も効くよう、点の表示と同時に伝える。
   useReportUndoPoint(onUndoPointChange, drillHasUndoPoint);
 
-  // B405: 編集メニューの「元に戻す」の処理先。くり抜く形の点を打っている最中で確認ダイアログが
-  // 出ていない間だけ、Ctrl+Z と同じ点戻しを登録する。
+  // 編集メニューの「元に戻す」。点を打っていて、確認の画面が出ていない間だけ、点を 1 つ戻す。
   const onToolPointUndoChange = props.onToolPointUndoChange;
   const drillPointUndo =
     drill.flow === DRILL_FLOW.DrawingRegion &&
@@ -495,34 +398,20 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       : null;
   useReportToolPointUndo(onToolPointUndoChange, DRAFTING_TOOL.Drill, drillPointUndo);
 
-  // --- 新しい地物の素性入力は **右パネルの「新規の姿」**で受ける（司令塔の決定 (5) /
-  // 設計書 §B.5 の台帳 #9 / §C.2 の 27）------------------------------------------------
+  // 名前と種別は、右サイドバーの「新規の姿」で入れる。地図の上に出すと、くり抜いた形が隠れる。
+  // 上位領域は元の地物から引き継ぐので、欄を出さない（`showParent: false`）。
   //
-  // **なぜ移すのか**: 同じ「新しい地物の素性を入れる」作業なのに置き場が追加の道具と
-  // 2 通りあると、名前欄の焦点も保存ボタンの名前も 2 通りになる。加えて地図の中央の板は
-  // **いまくり抜いた形の真上に出る**ので、穴の形を見ながら名前を入れられなかった（追加の
-  // 道具が N-15 で直したのと同じ害）。右パネルなら覆わない。
-  //
-  // **上位領域は聞かない**（`showParent: false`）。新地物の上位領域は
-  // `assembleDrillProposal` が元の末端地物から引き継ぐ（FR-45）ので、ここで選ばせると
-  // 「選んだのに反映されない欄」になる。
-  //
-  // **自分の局面でないときは何もしない**（`!drillEntering` で早々に抜ける）。追加・分ける・
-  // 穴あけの 3 つが同じ 1 本の口を共有していて 3 つとも同時にマウントされている ――
-  // 「自分の番でなければ `null` を押し込む」と書くと、**別の道具が開いている入力待ちを
-  // 踏み消す**（教訓 5.68 と同じ形の事故）。後片付けも「自分が押し込んだものがまだ
-  // 載っているときだけ」戻す。
+  // 名前を入れる段でなければ、何もしない。追加・分割・穴あけが同じ口を使うので、`null` を入れると、
+  // ほかのツールの欄を消してしまう。片付けも、自分が入れたものが残っているときだけ行う。
   const addDraft = props.addDraft;
   const drillEntering = drill.flow === DRILL_FLOW.EnteringProperties;
   const enteringTime = anchorTime();
-  // effect の依存は値で比較する（同じ時点を別のオブジェクトで受け取っても、入力待ちを設定し
-  // 直さない）。
+  // 値で比べる。同じ年を別のオブジェクトで受け取っても、欄を作り直さない。
   const enteringTimeKey = timePointKey(enteringTime);
   const drillSave = drill.save;
   const drillCancel = drill.cancel;
   const drillCarriedFields = drill.carriedFields;
-  // 読み込みの間は属性の入力欄に留まる（確定処理で拒否すると、中止するしかない画面へ移り、囲んだ頂点と
-  // 名前を捨てることになる。追加ツールの `runSave` と同じ）。
+  // 読み込みの間は、保存せずに欄を残す。確定で断ると、点と名前を捨てることになる。
   const runDrillSave = useCallback(
     (properties: Parameters<typeof drillSave>[0]) => {
       if (store.getState().refuseEditDuringLoad()) return;
@@ -530,7 +419,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     },
     [drillSave, store],
   );
-  // 素性欄の打ちかけ（増分 8B の手直し）。欄が変わったときだけ知らせてもらう。
+  // 素性欄の打ちかけ。欄が変わったときだけ知らせてもらう。
   const onPropertiesDirtyChange = useCallback((dirty: boolean) => {
     propertiesDirtyRef.current = dirty;
   }, []);
@@ -548,8 +437,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
   useEffect(() => {
     if (addDraft === undefined || !drillEntering) return;
     const mine: AddDraftPrompt = {
-      // くり抜いて生まれるのは面である（`showParent` を明示しているので、この値から
-      // 上位領域の欄の有無は決まらない）。
+      // できるのは面。
       tool: ADD_TOOL_KIND.Face,
       parentCandidates: NO_PARENT_CANDIDATES,
       defaultParentId: null,
@@ -557,15 +445,14 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       showParent: false,
       ...initialFieldsOf(drillCarriedFields),
       onChooseParent: NOOP_CHOOSE_PARENT,
-      // **戻り値は丸ごと渡す**（種別ラベルを黙って落とさない ―― 過去に同じ取りこぼしが
-      // あった）。`NewFeatureProperties` は `drill.save` が受ける形と同じ 3 つ組である。
+      // 種別も含めて、全部渡す。
       onSave: runDrillSave,
       onCancel: drillCancel,
       note: endNotice,
       onDirtyChange: onPropertiesDirtyChange,
     };
     addDraft.set(mine);
-    // 局面を離れる・道具を降りる・アンマウントの全経路で必ず閉じる（教訓 5.2）。
+    // この段を離れる・ツールをやめる・部品が外れる、のどれでも必ず閉じる。
     return () => {
       if (addDraft.get() === mine) addDraft.set(null);
     };
@@ -580,35 +467,16 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     onPropertiesDirtyChange,
   ]);
 
-  // **モーダルは別に報せる**（増分 5 の手直し A4）。新地物の素性入力は、Escape / Tab しか
-  // 自分では受けない本物のモーダルである。
-  // 板が閉じた直後の打鍵を、閉じる前の持ち主で処理しない（B394）。
-  // **素性入力はもうモーダルではない**（決定 (5)）。右パネルの「新規の姿」で受けるので、
-  // 鍵盤の持ち主は入力欄（`text`）である。**本物のモーダルは「捨てますか」の板だけ**で、
-  // これは背面を覆う板を置いた本物のモーダルなので、答えるまで背後で Ctrl+S などが
-  // 走ってはいけない（増分 5 の手直し 2 回目）。
+  // 確認の画面だけがモーダル。名前は右サイドバーで入れるので、モーダルではない。
   useReportModal(props.onModalChange, drillGuard.pending !== null);
 
-  // --- Map-input handler: a LEFT click resolves the feature under it and routes to the
-  // hook (target末端 select / region vertex place). The controller owns the hit-test
-  // (教訓 5.14); the hook drives the state machine.
-  // --- 案内・断り・確定の列をオプションバーへ（増分 5d / 設計書 §C.4 / E-2 / N-27）---
-  //
-  // 確定欄は 176px ＝ U-8 の下限（幅 60px）で 2 つが限度なので、［確定］［キャンセル］だけを
-  // 置き、残りは設定欄へ差し込む。**testid は 1 つも変えていない**（T-1）。
+  // オプションバーに、案内と［確定］［キャンセル］などを出す。
   const optionBar = props.optionBar;
-  // **断られた局面では［確定］を出さない**（増分 5 の手直し B3 / バグ狩り #13）。
-  // 旧版は断り文と［キャンセル］を **地図の中央の板**に出していたが、その板の親は
-  // `pointer-events: none` なので **出ているのに押せないボタン**だった。板は消し、
-  // 断り文は帯の「次の一手」へ、［キャンセル］は確定欄へ移す。
+  // 断られたときと、名前を入れている間は、［確定］を出さない。名前を入れている間の確定は、
+  // 右サイドバーの［保存］が行う。［キャンセル］は残す。名前の欄にフォーカスがあると、
+  // Escape がツールに届かないため。
   //
-  // **素性入力の局面でも［確定］は出さない**（司令塔の決定 (5)）。くり抜く形はもう確定
-  // 済みで、次の確定は右パネルの［保存］が持つ ―― 同じ働きのボタンを 2 か所に置くと、
-  // 押した側で結果が変わる余地が生まれる。逆に［キャンセル］は残す: 空にすると名前を打って
-  // いる途中で取りやめる手が Escape だけになり、その Escape も右パネルの名前欄に焦点が
-  // あるあいだは焦点の守り（`isEditableTarget`）に阻まれて道具へ届かない。
-  //
-  // 断られた局面では［キャンセル］の左に［戻って編集］を出す。押すと Esc と同じく、点と名前を残して描き直しへ戻る。
+  // 断られたときは［戻って編集］も出す。押すと Esc と同じく、点と名前を残して描き直しへ戻る。
   const drillRejected = drill.flow === DRILL_FLOW.Rejected;
   const drillCommit = useMemo(
     () =>
@@ -646,9 +514,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
               onClick: () => drill.cancel(),
             },
           ],
-    // **同一性を安定させる**（増分 5 の手直し B3 の注記 7）。依存に道具の戻り値を
-    // 丸ごと入れると **毎レンダー新しい配列と新しい関数**になり、帯への押し込みが
-    // 毎回走る（`setCommit` は `onClick` を同一性で見るので常に「違う」になる）。
+    // 依存には要るものだけを入れる。ツールの戻り値を丸ごと入れると、毎回ボタンを作り直す。
     [
       drillRejected,
       drillEntering,
@@ -658,15 +524,10 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       drill.resumeFromRejected,
     ],
   );
-  // **素性入力に入ったら［1 つ戻す］も引っ込める**（司令塔の決定 (5)）。押せてしまうと
-  // **確定済みのくり抜く形から頂点が 1 つ黙って減り、戻したはずの頂点を含まない形が
-  // 保存される**（`undoLastVertex` は局面を見ずに配列を削るだけである）。分ける道具は
-  // 最初から「分断線を引いている間だけ」出しており、追加の道具も同じ理由で素性入力中は
-  // ［1 つ戻す］を出さない ―― ここだけ常時出ていた。確定が断られた段でも同じで、押すと断った理由が
-  // 消える（B617）。
+  // ［1 つ戻す］は、点を打っている間だけ出す。名前を入れている間に押せると、確定した形から点が
+  // 減る。
   //
-  // 「吸着」の設定は［面を追加］と同じ店の設定・同じパネルである。設定を変えたら、その場で予告を捨てる（切ったのに
-  // 印が残ると「切ったのに効いている」と読める。教訓 5.5）。
+  // 吸着の設定は［面を追加］と同じもの。変えたら、すぐに予告を消す。
   const snapSettings = useStore(store, (s) => s.snapSettings);
   const clearPreviewSnap = drill.clearPreviewSnap;
   const setSnapSettings = useCallback(
@@ -720,20 +581,14 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
       : previewSnap.used
         ? ADD_STRINGS.snapAlreadyUsed
         : snapPreviewText(featureNameOf?.(previewSnap.featureId) ?? null);
-  // **帯へ押し込む条件は「店の真実（いま構えている道具）」と AND する**（手直し 3 回目）。
-  // 道具の `flow` は自分の state なので、`activeTool` が外れてから畳まれるまで **1 コミット
-  // 遅れる**。その 1 コミットのあいだに押し直すと、**降りたばかりの道具が次の持ち主の
-  // 中身を自分のもので上書きする**（実測: 分ける → 選ぶ で対象欄が「手順 1/4（選んで
-  // いません）」になり、そのあと空で固まった）。押し込みは店が「いまこの道具」と
-  // 言っているあいだだけにする。
+  // 今のツールが穴あけのときだけ、オプションバーに入れる。`flow` は、ツールを外してから
+  // 1 回遅れて変わるので、それだけで見ると、次のツールの中身を上書きする。
   const drillArmedHoldsBar = (drill.flow !== DRILL_FLOW.Idle) && drillGuard.armed;
   useToolBarChrome({
     optionBar,
     active: drillArmedHoldsBar,
     slotId: 'drill',
-    // **素性入力の局面では行き先まで言う**（司令塔の決定 (5)）。`guideEnterProperties` は
-    // 「どこで入れるのか」を言っていない ―― 板が目の前に出ていたころはそれで足りたが、
-    // いま欄は右パネルにある。断り（`message`）が出ているときは今までどおり最優先。
+    // 名前を入れる段では、どこで入れるかまで言う。断られた理由があれば、それを先に出す。
     nextStep:
       drill.message ??
       (drillEntering
@@ -746,22 +601,15 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     extras: drillExtras,
   });
 
-  // --- 対象欄（240px）は **この道具が自分で押し込む**（増分 5 の手直し B3 / バグ狩り #6）--
-  //
-  // `shell/ToolOptionBar` の `TOOLS_WITH_OWN_TARGET` に穴あけが入ったので、あちらは
-  // `activeFeature` から対象欄を作らない。それまでは **1 度も対象を押していないのに一覧で
-  // 選んだ地物の名前が出て**、次の一手の「穴をあける末端地物を選んでください」と矛盾した。
-  // 名前の作り方は `describeOptionBarTarget` をそのまま使う（教訓 5.29）。
-  //
-  // **空へ戻すのは後片付けでやる**（`useToolBarChrome` と同じ理由＝教訓 5.68）。
+  // 対象の欄は、このツールが自分で入れる。まだ選んでいないのに、一覧で選んだ地物の名前が
+  // 出ないようにするため。空に戻すのは、片付けのとき。
   const drillStage =
     drill.flow === DRILL_FLOW.EnteringProperties
       ? DRILL_STRINGS.stage(3)
       : drill.targetId === null
         ? DRILL_STRINGS.stage(1)
         : DRILL_STRINGS.stage(2);
-  // 掴んだ対象が引けない・掴んでいなくて選んだ地物がその年に存在しないときは、上の帯と同じく
-  // 「（この年には存在しません）」と言う（B158）。
+  // 選んだ対象がその年に無ければ、「（この年には存在しません）」と出す。
   const drillAbsentText = useAbsentTargetText(store, props.describeAbsent, drill.targetId);
   const drillTargetName = useMemo(() => {
     if (drill.targetId === null) return drillAbsentText;
@@ -775,21 +623,19 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     targetName: drillTargetName,
   });
 
-  // 地図の上にある最後のカーソル。`Ctrl` だけを押し離ししたときに、同じ位置の予告を出し直す。
+  // 最後のカーソルの位置。`Ctrl` だけを押したり離したりしたときに、予告を出し直すために使う。
   const lastPointerRef = useRef<{ clientX: number; clientY: number; ctrlKey: boolean } | null>(null);
 
   const onMapPointerDown = useCallback(
     (e: { clientX: number; clientY: number; button?: number; ctrlKey?: boolean }) => {
       if (e.button !== undefined && e.button !== 0) return;
-      // N-13（増分 8B の手直し）: 素性を入れている最終段階では、幕（入力の橋）が地図の
-      // クリックを受け止めるだけで何もしない ―― 背後の地物を選んだり動かしたりさせない。
-      // 黙って無視すると「効かない」と読まれるので、理由を次の一手に出す。
+      // 名前を入れている間は、地図のクリックを受けるだけで何もせず、理由を案内に出す。
       if (drillEntering) {
         setMapLockedHint(true);
         return;
       }
       const world = screenToWorld(e.clientX, e.clientY);
-      // `Ctrl` を押している間は既存の頂点への吸着を切る（［面を追加］と同じ。クリックのイベント自身から読む）。
+      // `Ctrl` を押している間は、既存の頂点に吸着しない。
       drill.handleClick(world, featureAtPoint(world), e.ctrlKey === true, poleReachDeg(screenToWorld, snapSettings, e));
     },
     [drill, drillEntering, screenToWorld, featureAtPoint, snapSettings],
@@ -805,14 +651,13 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
     [drill, drillEntering, screenToWorld, snapSettings],
   );
 
-  // **ポインタが地図を出たら、カーソルを追う仮の頂点と辺を消す**（B338。所有者の答え 2026-12-11 の問 23）。
-  // 地図へ戻れば次の移動がまた出す。置いた頂点は残る。
+  // カーソルが地図の外に出たら、仮の点と辺を消す。打った点は残る。
   const onMapPointerLeave = useCallback(() => {
     lastPointerRef.current = null;
     drill.clearPreview();
   }, [drill]);
 
-  // カーソルを動かさずに `Ctrl` を押し離ししたら、同じ位置の予告を出し直す。確認の画面が出ている間は待つ。
+  // `Ctrl` だけを押したり離したりしたら、予告を出し直す。確認の画面が出ている間は待つ。
   useControlKeyWatch(
     drill.flow === DRILL_FLOW.DrawingRegion,
     (ctrlKey) => {
@@ -843,14 +688,8 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
 
   return (
     <div className="drill-tool" data-testid="drill-tool" data-flow={drill.flow}>
-      {/* The transparent map-input bridge mounted while selecting / drawing (教訓 5.14):
-          forwards LEFT presses + moves to the hook (target / region input) AND camera-
-          only events (wheel + non-left pointer) to the live dispatcher so 中ボタンパン /
-          ホイールズーム keep working. Only up while drawing so it never steals input
-          during the property form. */}
-      {/* N-13「最終段階だけ幕が無い」の穴あけの半分（増分 8B の手直し）: 素性を入れている
-          間も同じ橋を **幕** として残す。分ける道具と同じ形（左クリックは受け止めて理由を
-          言う、ホイールと中ボタンの移動は通す）。 */}
+      {/* 地図の上に重ねる、入力を受ける層。左クリックはツールへ、ホイールと中ボタンは地図へ渡す。 */}
+      {/* 名前を入れている間も残し、ほかの地物を選んだり動かしたりさせない。 */}
       {(drawing || drillEntering) && (
         <ToolInputBridge
           className="drill-tool__input"
@@ -867,8 +706,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
         />
       )}
 
-      {/* 案内・断り・確定の列は **オプションバーへ移した**（増分 5d / 設計書 §C.4 /
-          E-2 / N-27）。ここに残すのは観測のミラーだけである。 */}
+      {/* テストが読むための隠し要素。 */}
       <span data-testid="drill-guide" hidden>
         {drill.guide}
       </span>
@@ -881,21 +719,10 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
         {drill.placedCount}
       </span>
 
-      {/* **新地物の素性入力の板は地図から消した**（司令塔の決定 (5) / 設計書 §B.5 の
-          台帳 #9 / §C.2 の 27）。素性は **右パネルの「新規の姿」**（`add-property-form`）で
-          受ける ―― 板はくり抜いたばかりの形の真上に出るので、穴を見ながら名前を入れられ
-          なかった。押し込みは上の `addDraft` の effect が行う。
-
-          `drill-props` は **「素性入力の局面に居る」ことの観測ミラー**として `hidden` で
-          残す（T-1 役割はそのまま／T-2 隠し観測は足す一方）。既に `drill-guide` /
-          `drill-message` / `drill-vertex-count` / `drill-rejected` が同じ形で残っており、
-          探索の spec（`e2e/__visual__/driver-a.spec.ts`）が「いまどの段に居るか」を
-          この名前の有無で見ている。 */}
+      {/* 名前を入れている段かを、テストが見るための隠し要素。 */}
       {drillEntering && <span data-testid="drill-props" hidden />}
 
-      {/* 確定できる形を捨てる前の確認（設計書 §D.4.1 の 3）。**器は追加の道具・分ける
-          道具と共有の本物のモーダル**なので、この板が出ているあいだ地図の入力ブリッジは
-          背面の覆いに遮られる（K-2 / 教訓 5.14）。 */}
+      {/* 形を捨てる前の確認。 */}
       <DraftGuardConfirm
         idPrefix="drill-draft-discard"
         guard={drillGuard}
@@ -916,11 +743,7 @@ export function DrillToolController<S>(props: DrillToolControllerProps<S>): JSX.
         </p>
       )}
 
-      {/* **断りの板は地図から消した**（増分 5 の手直し B3 / GPT #11 / バグ狩り #13）。
-          旧版はここに［キャンセル］ボタンを出していたが、親の `.drill-tool` が
-          `pointer-events: none` なので **出ているのに押せないボタン**だった。断り文は
-          帯の「次の一手」が、［戻って編集］［キャンセル］は帯の確定欄が出す。ここに残るのは観測のミラー
-          だけである（testid は役割のまま＝T-1）。 */}
+      {/* 断られたときの文を、テストが見るための隠し要素。文は案内に出す。 */}
       {drill.flow === DRILL_FLOW.Rejected && drill.message !== null && (
         <span data-testid="drill-rejected" hidden>
           {drill.message}

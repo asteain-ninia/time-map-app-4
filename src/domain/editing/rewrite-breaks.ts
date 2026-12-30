@@ -1,15 +1,13 @@
-// 形を変えない頂点の書き換え（`shape-neutral-vertex.ts`）の後の検査: 書き換えの前後を比べて、書き換えた歴史の錨の効く
-// 年の全部で、新しい重なり・新しい T 字ができていないかを見る（B368）。
+// 形を変えない頂点の書き換え（`shape-neutral-vertex.ts`）の後に、新しい重なりや、辺の途中に乗る
+// 頂点（T 字）ができていないかを調べる。書き換えた錨が効く全部の年を見る。判定は、
+// 開くときのデータ整合性チェックと同じ（`detectTerminalOverlaps`・`tJunctionSlices`）。
 //
-// 判定は開くときのデータ整合性チェックと同じ（原則 10）。重なりは存在する地物の断面の末端の形
-// （`detectTerminalOverlaps`）、T 字は継ぎ目の検出（`tJunctionSlices`）。
-//
-// **速さ**: 頂点を足す・消すのは頻繁な操作で、頂点の多い面情報（境に 4,000 角・歴史の錨 10 本）で全部の辺を調べると 1 回に
-// 1 秒以上かかった。書き換えで変わるのは出入りした頂点とその両隣のあいだだけなので、次のように絞る。
-// - 調べる履歴は、頂点表の外接矩形が書き換えた辺の近くにあるものと、集約地物を載せるもの（直轄領が存在するかを決める）。
-// - T 字は、書き換えた辺の近くの頂点と辺だけで調べる（新しい T 字はそこにしかできない）。
-// - 重なりは、先に書き換えた辺の近くの辺だけを見て「新しい重なりができない」と言い切れる年を除き（{@link cannotOverlapNewly}）、
-//   言い切れない年だけ、末端の形どうしの集合演算をする。除く条件は、迷ったら集合演算へ回す側に倒す。
+// 頂点の多い面で全部の辺を調べると 1 秒以上かかるので、次のように絞る。
+// - 履歴は、書き換えた辺の近くにあるものと、集約地物を載せるもの（直轄領が存在するかを
+//   決める）だけ。
+// - T 字は、書き換えた辺の近くの頂点と辺だけ。
+// - 重なりは、近くの辺だけを見て「新しくできない」と言い切れる年を除き
+//   （{@link cannotOverlapNewly}）、残りの年だけ集合演算をする。迷ったら集合演算へ回す。
 
 import type { AnchorSnapshot } from '../anchor';
 import type { AnchorEntry } from '../anchor-series';
@@ -41,8 +39,8 @@ export const REWRITE_BREAK = {
 export type RewriteBreak = (typeof REWRITE_BREAK)[keyof typeof REWRITE_BREAK];
 
 /**
- * 書き換えが有効な区間。`bent` は、頂点が辺の線から外れて形状がわずかに変わりうるかどうかを示す（重なりはこの
- * 区間だけ調べる）。
+ * 書き換えが効く区間。`bent` は、頂点が辺の線から外れて、形がわずかに変わりうるか。重なりは、
+ * この区間だけ調べる。
  */
 export interface RewrittenSpan {
   readonly start: TimePoint;
@@ -58,7 +56,7 @@ export interface RewriteScope {
   readonly region: Box | undefined;
 }
 
-/** 書き換えた辺の近くの履歴（前後で同じ並び）と、書き換えた錨の効く区間の中の、錨の切れ目の年。 */
+/** 書き換えた辺の近くの履歴（前後で同じ並び）と、書き換えた区間の中の、錨の切れ目の年。 */
 interface NearRewrite {
   readonly nearBefore: readonly FeatureHistory[];
   readonly nearAfter: readonly FeatureHistory[];
@@ -72,7 +70,7 @@ function nearRewrite(
   calendar: Calendar,
 ): NearRewrite {
   const within = intervalsTest(spans, calendar);
-  // 書き換えた辺の近くの履歴だけ（並びは保つ。同じ id の頂点は後勝ちなので、並びを変えると答えが変わる）。
+  // 並びは保つ。同じ番号の頂点は後のものが勝つので、並びを変えると答えが変わる。
   const near = before.flatMap((history, h) =>
     nearRegion(history, region) || (after[h] !== history && nearRegion(after[h]!, region)) ? [h] : [],
   );
@@ -82,8 +80,8 @@ function nearRewrite(
 }
 
 /**
- * 書き換えた辺の近くで、前には無い T 字が後にあるか（{@link tJunctionSlices} を前後で比べる）。1〜2 点で世界を一周する輪の長い
- * 辺に前から乗っていた頂点は、その辺を割った後にだけ T 字として見つかるので、前の記録では長い辺も調べる。
+ * 書き換えた辺の近くで、前に無い T 字が後にあるか。1〜2 点で世界を一周する輪の長い辺に前から
+ * 乗っていた頂点は、その辺を割った後にだけ見つかるので、前の記録では長い辺も調べる。
  */
 function hasNewTJunction({ nearBefore, nearAfter, times }: NearRewrite, region: Box | undefined, calendar: Calendar): boolean {
   const area = region && areaAround(region);
@@ -96,8 +94,8 @@ function hasNewTJunction({ nearBefore, nearAfter, times }: NearRewrite, region: 
 }
 
 /**
- * 書き換えの前後で、書き換えた錨が有効な区間の中に、新しい重なりや T 字ができるか。できなければ `none`。`before` と
- * `after` は、履歴と歴史の錨の並びが同じ（錨の写しだけが違う）こと。純関数。
+ * 書き換えた錨が効く区間に、新しい重なりか T 字ができるか。できなければ `none`。`before` と
+ * `after` は、履歴と錨の並びが同じこと。
  */
 export function newBreakWithin(
   before: readonly FeatureHistory[],
@@ -134,10 +132,8 @@ export function newBreakWithin(
 }
 
 /**
- * 書き換えの前後で、書き換えた錨が有効な区間の中に、新しい T 字ができるか（重なりは確認しない。
- * {@link newBreakWithin} の 2 と同じ判定）。形状を変える書き換え（利用者が行った頂点の削除を、
- * より新しい年の歴史の錨へ引き継ぐ `vertex-delete-carry.ts`）で使用する。新しい重なりは確定処理の重なり検出が
- * 担当する。`before` と `after` の並びの決まりは {@link newBreakWithin} と同じ。純関数。
+ * {@link newBreakWithin} の、T 字だけを見る版。形を変える書き換え（頂点の削除の引き継ぎ
+ * `vertex-delete-carry.ts`）が使う。新しい重なりは、確定の重なりの検出が見つける。
  */
 export function newTJunctionWithin(
   before: readonly FeatureHistory[],
@@ -150,18 +146,16 @@ export function newTJunctionWithin(
   return rewrite.times.length > 0 && hasNewTJunction(rewrite, scope.region, calendar);
 }
 
-// --- 新しい重なりができないと言い切れる年を除く ---------------------------------------------------------
-
 /**
- * 輪の一続きの曲がり。書き換えの前後で、両端 a・b のあいだだけが異なる。`points` は両端を含む頂点の座標（頂点数が
- * 多いほう）、`edges` は書き換え後に a と b のあいだを結ぶ辺。
+ * 輪の一続きの曲がり。書き換えの前後で、両端 a・b の間だけが違う。`points` は両端を含む
+ * 座標（頂点の多いほう）、`edges` は書き換えた後に a と b の間を結ぶ辺。
  */
 interface Bend {
   readonly points: readonly WorldCoordinate[];
   readonly edges: readonly (readonly [WorldCoordinate, WorldCoordinate])[];
 }
 
-/** 書き換えた写し → その中の曲がり。輪の違いが一続きでなければ `null`（言い切れない）。 */
+/** 書き換えた記録 → その中の曲がり。違いが一続きでなければ `null`（言い切れない）。 */
 type Bends = ReadonlyMap<VertexStore, readonly Bend[] | null>;
 
 function bendsBySnapshot(before: readonly FeatureHistory[], after: readonly FeatureHistory[]): Bends {
@@ -203,8 +197,8 @@ function bendsIn(was: AnchorSnapshot, now: AnchorSnapshot): readonly Bend[] | nu
 }
 
 /**
- * 閉じた輪 `longer` から連続した頂点を抜くと `shorter` になるなら、その部分列を両隣の頂点と一緒に返す（同じ輪なら
- * 空）。そうでなければ undefined。
+ * 閉じた輪 `longer` から続いた頂点を抜くと `shorter` になるなら、その部分を両隣の頂点と一緒に
+ * 返す。同じ輪なら空、当てはまらなければ undefined。
  */
 export function insertedRun(longer: readonly VertexId[], shorter: readonly VertexId[]): readonly VertexId[] | undefined {
   const n = longer.length;
@@ -217,9 +211,9 @@ export function insertedRun(longer: readonly VertexId[], shorter: readonly Verte
 }
 
 /**
- * 面情報の輪が、書き換えの前後で変わらない形かどうか。輪ごとに、同じ頂点の並びか、辺の線にちょうど乗る連続した頂点が
- * 出入りしただけかを判定する。通常の書き換えでは既存頂点の体の移動は別に調べる。分割の隣では strictAddition で、
- * 既存頂点の座標も比較し、少なくとも 1 点の追加を求める。純粋関数。
+ * 面の形が、書き換えの前後で変わらないか。輪ごとに、同じ並びか、辺の線にちょうど乗る続いた頂点が
+ * 出入りしただけかを見る。`strictAddition` なら（分割の隣）、既存の頂点の座標も比べ、
+ * 1 点以上増えていることも求める。
  */
 export function sameOutline(
   was: Feature, wasStore: VertexStore, now: Feature, nowStore: VertexStore,
@@ -242,7 +236,7 @@ export function sameOutline(
   return unchanged && (!strict || inserted);
 }
 
-/** 同じ並びの頂点を一度だけ走査する。通常の書き換えでは、長い輪だけを見て一続きの出入りを調べる。 */
+/** 並びを 1 度だけ走査する。普通の書き換えでは、長い輪だけを見て、一続きの出入りを調べる。 */
 function sameRingOutline(short: Ring, shortStore: VertexStore, long: Ring, longStore: VertexStore, strict: boolean): boolean {
   const a = short.vertexIds;
   const b = long.vertexIds;
@@ -267,15 +261,16 @@ function sameRingOutline(short: Ring, shortStore: VertexStore, long: Ring, longS
       const points = coordinates([a[j]!, ...b.slice(from, to), a[next]!], longStore);
       return points.every((p) => p !== undefined) && isStrictEdgeSubdivision(points[0]!, points.at(-1)!, points.slice(1, -1));
     }
-    // 1〜2 点で一周する輪は辺の向きをここでは判定できない。細分だけを除き、既存の頂点と座標は通常どおり比べる。
+    // 1〜2 点で一周する輪の辺の向きは、ここでは決められない。細かく割っただけのものとは認めず、
+    // 既存の頂点と座標は普通どおり比べる。
     if (a.length < 3) return false;
     const start = oldFrame[j]!;
     // 世界を一周する輪は、最後の頂点から先頭へ戻る辺で周がひとつ進む。
     const first = oldFrame[next]!;
     const end = long.circlingSide !== undefined && next === 0
       ? { ...first, lon: anchorLonToRef(first.lon, start.lon) } : first;
-    // 分割の輪の検査は U06 の格子で判定する。元の頂点をそのまま保つ細分では、格子外の古い座標での
-    // 浮動小数点数の外積チェックを重ねて要求しない。
+    // 分割の輪の検査は、目盛りの上で判定する。元の頂点をそのまま保つなら、目盛りから外れた古い
+    // 座標での外積の検査は重ねない。
     return continuousGridSubdivision(start, end, newFrame.slice(from, to));
   };
 
@@ -308,14 +303,15 @@ function sameRingOutline(short: Ring, shortStore: VertexStore, long: Ring, longS
 const CLEAR_QUANTA = 8;
 
 /**
- * 書き換えの後の断面 `slice` で、曲がりのごく近くにあるのが次の辺だけなら、書き換えで新しい重なりの組はできない（真）。
+ * 断面 `slice` で、曲がりのごく近くにあるのが次の辺だけなら、新しい重なりはできない（真）。
  *
- * - 書き換えの後の曲がりの辺そのもの（同じ座標で引く辺）。この辺を引く面情報どうしは、書き換えの前に重なっていなければ
- *   辺を挟んで反対の側に居て、曲がりの両側を受け渡すだけなので、書き換えの後も重ならない。
- * - 曲がりの端 a・b から離れていく辺。曲がりの中へは入らない。
+ * - 書き換えた後の曲がりの辺そのもの。この辺を引く面どうしは、前に重なっていなければ辺を挟んで
+ *   反対側に居て、境を受け渡すだけになる。
+ * - 曲がりの端 a・b から離れていく辺。
  *
- * ほかの辺が近くに無ければ、曲がりの中は、上の辺を引かない面情報が全部を覆うか全く覆わないかのどちらか。覆う面情報が
- * あれば、曲がりを受け取った面情報と新しく重なりうるので偽。**迷う形は全部偽**（呼び手が集合演算で確かめる）。
+ * ほかの辺が近くに無ければ、上の辺を引かない面は、曲がりの中を全部覆うか、
+ * 全く覆わないかのどちらか。覆う面があれば、新しく重なりうるので偽。迷う形は全部偽にして、
+ * 集合演算で確かめる。
  */
 function cannotOverlapNewly(slice: Slice, bends: Bends, edgesNear: NearEdges): boolean {
   let bend: LocalBend | undefined;
@@ -361,7 +357,7 @@ const bendKey = (b: Bend, local: LocalBend['local']): string => {
 
 const sameBend = (bend: LocalBend, b: Bend): boolean => bend.key === bendKey(b, bend.local);
 
-/** 曲がりを、端 a を原点にした目盛りの座標で測る。測れない形（短すぎる・長すぎる辺）は undefined。 */
+/** 曲がりを、端 a を原点にした目盛りの座標で測る。短すぎる・長すぎる辺は undefined。 */
 function localBend(b: Bend): LocalBend | undefined {
   const origin = b.points[0]!;
   const lon0 = toCell(origin.lon);
@@ -373,8 +369,8 @@ function localBend(b: Bend): LocalBend | undefined {
   const points = b.points.map(local);
   const end = points[points.length - 1]!;
   const length = Math.hypot(end[0], end[1]);
-  // 短い辺は幅に対して曲がりが大きく、経度で 90 度を超える辺は周の選び方が要る。どちらも集合演算で
-  // 処理する。
+  // 短い辺は幅に対して曲がりが大きく、経度で 90 度を超える辺は周の選び方が要る。どちらも集合演算に
+  // 任せる。
   if (length < 1000 * CLEAR_QUANTA || Math.abs(end[0]) > 90 * QUANTIZE_SCALE) return undefined;
   const ux = end[0] / length;
   const uy = end[1] / length;
@@ -450,8 +446,8 @@ function segmentDistance(p: Point, q: Point, r: Point, s: Point): number {
 }
 
 /**
- * 面情報 `feature` が曲がりの所を覆うか（すべての輪を数える偶奇判定。曲がりの近くに、その面情報の辺が無いときだけ
- * 使う）。1 周して閉じない輪（極を囲む輪）や、体の無い頂点を参照する輪は、覆うとみなす。
+ * 面が曲がりの所を覆うか（全部の輪を数える偶奇の判定。近くに面の辺が無いときだけ使う）。
+ * 極を囲む輪や、頂点が見つからない輪は、覆うとみなす。
  */
 function coversPoint(feature: Feature, store: VertexStore, bend: LocalBend): boolean {
   if (feature.kind !== FEATURE_KIND.Leaf) return false;
@@ -482,8 +478,6 @@ function coversPoint(feature: Feature, store: VertexStore, bend: LocalBend): boo
   }
   return inside;
 }
-
-// --- 書き換えた辺の近く --------------------------------------------------------------------------------
 
 /** 経度・緯度の外接矩形（経度は記録の値のまま）。 */
 export interface Box {
@@ -516,8 +510,8 @@ export class BoxBuilder {
 const NEAR_MARGIN = 1e-4;
 
 /**
- * 経度で絞り込めない範囲か（半周を超えて広がる、または継ぎ目に触れる。180 と -180 の表記の地物が反対の端に
- * 位置する）。
+ * 経度で絞れない範囲か（半周を超えるか、日付変更線に触れる）。180 と -180 で書かれた地物は、
+ * 反対の端にある。
  */
 const wraps = (box: Box): boolean =>
   box.maxLon - box.minLon > 180 || box.minLon <= -180 + NEAR_MARGIN || box.maxLon >= 180 - NEAR_MARGIN;
@@ -539,14 +533,14 @@ function boxOf(store: VertexStore): Box | undefined {
 const circlesWorld = (feature: Feature): boolean =>
   feature.kind === FEATURE_KIND.Leaf && feature.shape.rings.some((ring) => ring.circlingSide !== undefined);
 
-/** 履歴のいずれかの錨が `region` の近くにあるか（{@link snapshotNearRegion}）。 */
+/** 履歴のどれかの錨が `region` の近くにあるか（{@link snapshotNearRegion}）。 */
 export const nearRegion = (history: FeatureHistory, region: Box | undefined): boolean =>
   region === undefined || history.series.entries.some((entry) => snapshotNearRegion(entry.anchor.snapshot, region));
 
 /**
- * 錨の写しの頂点表の外接矩形が `region` と重なるか、集約地物を含むか。経度が半周を超えて広がる矩形（継ぎ目をまたぐ
- * 辺・地物）と、継ぎ目に触れる範囲は、経度では絞らない（緯度だけで見る）。世界を一周する輪は、土地が頂点の範囲の外の極まで
- * 届くので、緯度でも絞らない。`region` が無ければすべて近いとみなす。
+ * 頂点の範囲が `region` と重なるか、集約地物を含むか。経度で絞れない範囲（半周を
+ * 超える・日付変更線に触れる）は、緯度だけで見る。世界を一周する輪は、土地が頂点の範囲の外の
+ * 極まで届くので、緯度でも絞らない。`region` が無ければ、全部を近いとみなす。
  */
 export function snapshotNearRegion(snap: AnchorSnapshot, region: Box | undefined): boolean {
   if (region === undefined || snap.features.some((f) => f.kind === FEATURE_KIND.Aggregate)) return true;
@@ -558,7 +552,10 @@ export function snapshotNearRegion(snap: AnchorSnapshot, region: Box | undefined
   return box.minLon <= region.maxLon + NEAR_MARGIN && box.maxLon >= region.minLon - NEAR_MARGIN;
 }
 
-/** 頂点・辺が、範囲 `box` の近く（ゆとり {@link NEAR_MARGIN}）に掛かるか。経度は 360 度ずらした表記も近いと読む。 */
+/**
+ * 頂点か辺が、範囲 `box`（ゆとり {@link NEAR_MARGIN}）に掛かるか。経度は 360 度ずらした表記も
+ * 見る。
+ */
 function areaAround(box: Box): SeamArea {
   const minLat = box.minLat - NEAR_MARGIN;
   const maxLat = box.maxLat + NEAR_MARGIN;

@@ -1,15 +1,7 @@
-// UI layer (U39): 上書き保存の確認ダイアログ（設計書 §H.6 / 実装計画 増分 1 の中身 3）。
+// 上書き保存の確認。保存先の名前とフルパスを見せる。似た名前のファイルの取り違えを防ぐ。
 //
-// **これまで Ctrl+S は確認なく読み込み元を上書きしていた**（V12）。調査中に実データの正準
-// ファイルが上書きされた実績があり（開発ガイド §5.48）、フル版と間引き版のように名前が
-// 似たファイルを扱う運用では取り違えが起きる。**行き先の名前とフルパスを見せてから書く。**
-//
-// 「初回の上書きだけ」聞く理由: 毎回聞くと確認が儀式になり、読まずに押すようになる
-// （そうなると確認が無いのと同じである）。セッション中に保存先が変わったら、その新しい
-// 行き先について改めて 1 回聞く。
-//
-// 器は既存の未保存警告と同じ DraggablePanel + useModalKeydown で揃える（教訓 5.6:
-// 同じ種類の判断は同じ形で聞く）。Esc と閉じるボタンは「やめる」＝安全側に倒す。
+// 聞くのは、保存先ごとに初回だけ。毎回聞くと、読まずに押すようになる。Esc と閉じるボタンは
+// 「やめる」。
 
 import { useCallback, useEffect, useRef } from 'react';
 
@@ -22,7 +14,7 @@ export interface OverwriteConfirmDialogProps {
   readonly savePath: string;
   /** 画面に出すファイル名（拡張子込み）。 */
   readonly fileName: string;
-  /** true = 上書きする、false = やめる。Esc と閉じるは false。 */
+  /** 真なら上書きする。偽ならやめる（Esc と閉じるボタンも）。 */
   readonly onDecide: (confirmed: boolean) => void;
   readonly zIndex?: number;
 }
@@ -53,8 +45,8 @@ export function OverwriteConfirmDialog(props: OverwriteConfirmDialogProps): JSX.
         id="overwrite-confirm"
         title={OVERWRITE_STRINGS.title}
         initialPosition="center"
-        // 終了・入れ替えの確認に続いて表示されるので、同じ重なり順（1200）で重なりの画面（1000）
-        // より上に出す。未保存の変更の確認は、この画面が出る前に閉じている。
+        // 終了・差し替えの確認に続いて出るので、同じ高さ（1200）にし、重なりの解決の
+        // 画面（1000）より手前に出す。未保存の確認は、この画面が出る前に閉じている。
         zIndex={zIndex ?? 1200}
         onClose={cancel}
       >

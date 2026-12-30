@@ -4,20 +4,12 @@ import { useStore } from 'zustand';
 import { createSessionStore } from '../state/store';
 import type { DomainRoot } from '../consistency-context';
 
-/**
- * A hidden marker reflecting the live selection's active feature id for回帰観点
- * E2E observability (教訓 5.11). It is a pure mirror of the store — no truth lives
- * here. Empty string when nothing is selected.
- */
+/** 選択中の地物の id。何も選んでいなければ空文字列。 */
 export function ActiveFeatureMarker(props: {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
 }): JSX.Element {
   const active = useStore(props.store, (s) => s.selection.activeFeature);
-  // HB-15 観測フック: mirror the live vertex-selection truth (the first selected
-  // vertex id + its owner feature) into hidden data-testid markers so a behavioural
-  // E2E can assert an edit-mode click on a known vertex actually selected THAT vertex
-  // (既存 app-active-feature 方式). Pure mirrors of the U22 selection state — no truth
-  // lives here (技術方針 2.5). Empty string when no vertex is selected.
+  // 選択中の最初の頂点の id と、その頂点を持つ地物の id。選んでいなければ空文字列。
   const vertexId = useStore(props.store, (s) => {
     const it = s.selection.vertexIds.values().next();
     return it.done === true ? '' : (it.value as unknown as string);
@@ -41,15 +33,7 @@ export function ActiveFeatureMarker(props: {
   );
 }
 
-/**
- * HB-4 observability marker: mirrors the live session mode + active tool ids for
- * the回帰観点 E2E (the 表示専用→編集 transition + edit-tool activation). Pure
- * mirrors of the store truth — no state lives here (技術方針 2.5). Empty string
- * for "no active tool". The toolbar buttons already expose their `disabled`
- * state for the test; this surfaces the underlying mode/tool the gate derives
- * from, so a regression can pin the cause (mode flipped) as well as the effect
- * (buttons enabled).
- */
+/** 今のモードとツールの id。ツールが無ければ空文字列。 */
 export function SessionModeMarker(props: {
   readonly store: ReturnType<typeof createSessionStore<DomainRoot>>;
 }): JSX.Element {

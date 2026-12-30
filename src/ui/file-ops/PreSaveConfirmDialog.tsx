@@ -1,16 +1,9 @@
-// UI layer (U39): 保存の前の確認（増分 7 の手直し 2 回目 / 司令塔の決定 (3) の年を見る直し）。
+// 保存前の検査で、年をまたぐ所属の食い違いを見つけたときの確認。中身は失われず、
+// 開くときに修復できるので、止めずに、続けるかを聞く。地物が失われる形なら、この画面は出ず、
+// 保存を止める。
 //
-// 保存の直前の検査が **年をまたぐ所属の食い違い**（所属の輪、下位領域を持つ
-// 末端地物など）を見つけたときに出す。どれも中身が
-// 失われる形ではない（読み込みの修復で直せる）ので、**保存を止めて行き止まりにしない**:
-// 理由を名前と年で見せてから［このまま保存する（次に開くときに修復されます）］［キャンセル］を
-// 選ばせる。持ち主の居ない系列・どの年にも居ない親は、これまでどおり保存を止める（板は出ない）。
-//
-// 器は上書きの確認と同じ DraggablePanel + useModalKeydown で揃える（教訓 5.6: 同じ種類の
-// 判断は同じ形で聞く）。Esc と閉じるボタンは「やめる」＝安全側に倒す。
-//
-// **出ている間は鍵盤の持ち主を自分で名乗る**（`useModalRegistration`。設計書 §B.5 の台帳 #27。
-// 本体の取り込みで台帳に載せ、名乗りを足した。`FileOpsController` の `modalOpen` にも入る）。
+// Esc と閉じるボタンは「やめる」。出ている間は、キー操作の持ち主を自分で名乗る
+// （`useModalRegistration`）。
 
 import { useCallback, useEffect, useRef } from 'react';
 
@@ -24,11 +17,11 @@ export interface PreSaveConfirmDialogProps {
   /** true = このまま保存する、false = やめる。Esc と閉じるは false。 */
   readonly onDecide: (confirmed: boolean) => void;
   readonly zIndex?: number;
-  /** 出ている間、鍵盤の持ち主を名乗る口（App は `toolModalChange('pre-save')`）。 */
+  /** 出ている間、キー操作の持ち主を名乗る（App の `toolModalChange('pre-save')`）。 */
   readonly onModalChange?: ((open: boolean) => void) | undefined;
 }
 
-/** 板に並べる行の上限（それより多ければ「ほか n 件」で畳む）。 */
+/** 画面に並べる行の上限（それより多ければ「ほか n 件」で畳む）。 */
 const MAX_LINES = 6;
 
 export function PreSaveConfirmDialog(props: PreSaveConfirmDialogProps): JSX.Element {
@@ -61,8 +54,8 @@ export function PreSaveConfirmDialog(props: PreSaveConfirmDialogProps): JSX.Elem
         id="pre-save-confirm"
         title={PRE_SAVE_STRINGS.title}
         initialPosition="center"
-        // 終了・入れ替えの確認に続いて出るので、同じ高さ（1200）で重なりの
-        // 画面（1000）より上に出す。
+        // 終了・差し替えの確認に続いて出るので、同じ高さ（1200）にし、重なりの解決の
+        // 画面（1000）より手前に出す。
         zIndex={zIndex ?? 1200}
         onClose={cancel}
       >

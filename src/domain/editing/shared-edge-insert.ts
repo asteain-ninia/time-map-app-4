@@ -1,8 +1,5 @@
-// 辺の途中に足した頂点を、同じ辺を引いているほかの地物の輪・線へ配る（確定の年の錨と、後の年の錨）。
-//
-// 通常編集の確定（`apply-proposal.ts` の `applyEditProposal`）が辺に頂点を追加したときと、重なりのダイアログの削り・
-// 直轄領の交点（`insertVertexIntoAreaEdge`。`ui/consistency-resolution.ts`・`promotion/direct-domain-crossings.ts`）が通る。
-// 確定の土台（`anchor-write.ts`）と形を変えない頂点の部品（`shape-neutral-vertex.ts`）を使い、確定の本体は読み込まない。純粋。
+// 辺の途中に足した頂点を、同じ辺を引くほかの地物へ配る。通常の編集の確定と、アプリが作った頂点の
+// 挿入（{@link insertVertexIntoAreaEdge}）が使う。
 
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import { applyPastEdit, resolveAt, withEntrySnapshot } from '../anchor-series';
@@ -41,26 +38,21 @@ import { anchorFor, snapshotOrEmpty, carryIntoLaterAnchors } from './anchor-writ
 import type { SnapMark } from '../snap-mark';
 
 /**
- * 辺に足した頂点を、**同じ辺（両端の id が続けて並ぶ辺。向きは問わない）を引いている
- * ほかの地物**の輪・線にも入れる（増分 8A の手直し・反証 重 2）。並べ方の規則は分割の
- * 「共有辺の途中を切る」（FR-95。{@link spliceSeamsAfter}）と同じ 1 本を使う。
+ * 辺に足した頂点を、同じ辺（両端が続けて並ぶ。向きは問わない）を引くほかの地物の輪・線にも
+ * 入れる。
  *
- * - 入れる id は、確定で吸着が共有に変わったなら **共有先の id**（`applySharePair` が押した
- *   地物の中で付け替えるのと同じ id）、そうでなければ足した頂点の id。
- * - 判定は **輪（線）ごと**。その id を既に引いている輪には入れない（同じ頂点を 2 度
- *   引かせない）。押した地物も対象で、同じ辺を引く別の輪（隣り合う穴どうし）にも入る。
- * - T の時点で効いている錨に入れ、さらに **T より後ろの錨へも引き継ぐ**。決めるのは錨ごとで、a と b が
- *   続けて並ぶ輪がある錨へ引き継ぐ。利用者が辺の途中に足した頂点は、後の年の辺の途中にも乗り、
- *   入れても新しい重なりや T 字ができない場合に限って引き継ぐ。
- * - 頂点の体は、その写しに同じ id の体が無いときだけ足す（共有先の体は正しい座標を持つ）。同じ点の別の表記
- *   （経度 180 と -180）で記録にある体は、配る前に表記を全部揃える（`alignVertexNotation`。B357）。どこにも
- *   入らなければ、表記も揃えない。
- * - 世界を一周する輪がその辺を持つときは、辺を進む向きで選び（{@link CollinearEdge} の `way`）、足した後に残った半周
- *   以上の辺を割る（{@link splitLongEdgesAroundAdded}。技術方針 §6.27）。割る点の番号は、同じ場所なら同じにする。
- * - `takes` が偽を返す地物には入れない（省けば全部の地物。重なりのダイアログの削りと直轄領の交点が部品に断られた
- *   ときは面情報だけに入れる。{@link insertVertexIntoAreaEdge}）。
+ * - 入れる番号は、吸着で共有になったなら吸着先の番号、そうでなければ足した頂点の番号。
+ * - 判定は輪・線ごと。もう引いている輪には入れない。押した地物の別の輪（隣り合う穴どうし）にも
+ *   入る。
+ * - T に効く錨に入れ、より新しい錨へも引き継ぐ。引き継ぐのは、頂点がその年の辺の途中にも乗り、
+ *   新しい重なりや T 字ができない錨だけ。
+ * - 頂点は、その記録に同じ番号が無いときだけ足す。同じ点の別の表記は、先にそろえる
+ *   （{@link alignVertexNotation}）。
+ * - 世界を一周する輪がその辺を持つときは、進む向きで辺を選び、残った半周以上の辺を割る
+ *   （{@link splitLongEdgesAroundAdded}）。
+ * - `takes` が偽を返す地物には入れない。
  *
- * 純関数。変化の無い履歴は同じ値を返す。
+ * 変わらない履歴は同じ値を返す。
  */
 export function applyEdgeInsertToHistories(
   histories: readonly FeatureHistory[],
@@ -72,7 +64,10 @@ export function applyEdgeInsertToHistories(
   { takes = () => true, extendAlongMovedEdges = false, marks, nextVertexId, way }: {
     readonly takes?: (feature: Feature) => boolean;
     readonly extendAlongMovedEdges?: boolean;
-    /** 書き置き。辺の両端は、錨ごとに、その錨の始まる年の呼び名で探す（{@link edgeOverTime}）。 */
+    /**
+     * 頂点の付け替えの記録。辺の両端を、錨ごとに、その年の番号で探すのに使う
+     * （{@link edgeOverTime}）。
+     */
     readonly marks?: readonly SnapMark[] | undefined;
     /** 半周以上の辺を割る点の番号の採番。省けば割らない。 */
     readonly nextVertexId?: (() => VertexId) | undefined;
@@ -85,22 +80,19 @@ export function applyEdgeInsertToHistories(
   const shared = sharePair !== undefined && sharePair.dragged === insert.vertexId;
   const insertedId = shared && sharePair !== undefined ? sharePair.target : insert.vertexId;
   const body = insertedId === added.id ? added : createVertex(insertedId, added.coordinate);
-  // 吸着で共有に変わった頂点は、より新しい年の錨でも **共有先の id** で入れる。共有先がより新しい年に
-  // 動くときは、確定の最後に `followVertexTracksAcross` が、その年から先の体を移動後の座標に揃える
-  // （所有者の裁定2026-11-08: その年から先も一緒に動く。以前はその年から先を自分の id で持ち、またぐ錨を
-  // 割っていた）。
+  // 吸着で共有になった頂点は、より新しい錨でも吸着先の番号で入れる。吸着先がより新しい年に
+  // 動くなら、確定の最後に `followVertexTracksAcross` が、動いた後の座標にそろえる。
   const insertedIds: ReadonlySet<VertexId> = new Set([insertedId, insert.vertexId]);
   const around = circlingEdgeAt(histories, insert, insertedIds, anchorTime, calendar);
   const seams: readonly SeamInsertion[] = [{ vertex: body, coordinate: body.coordinate }];
-  // 辺の両端は、より新しい年で別の番号へ付け替わっていることがある（頂点を動かした確定・結合）。その年の番号で
-  // 探さないと、より新しい年の辺へ追加した頂点が入らず、操作の順によって記録が変わる。T に有効な歴史の錨は、押した
-  // 辺を参照するなら押した辺と同じ番号で参照するため、T の番号だけで探す。
+  // 辺の両端は、より新しい年で別の番号へ替わっていることがある。その年の番号で探さないと頂点が
+  // 入らず、操作の順で記録が変わる。T に効く錨は、T の番号だけで探す。
   const edgeFrom = edgeNamedAt(insert.startVertexId, insert.endVertexId, marks, anchorTime, calendar, around?.way ?? way);
   const edge = edgeFrom(anchorTime);
   const finish = around === undefined || nextVertexId === undefined
     ? (snap: AnchorSnapshot): AnchorSnapshot => snap
     : shortRingFinish(histories, edgeFrom, insertedId, anchorTime, calendar, nextVertexId);
-  // 押した地物の輪には、もう頂点が入っている。確定がこの年に立てた歴史の錨だけを仕上げる。
+  // 押した地物の輪には、もう頂点が入っている。この確定がこの年に立てた錨だけを仕上げる。
   let pressedFinished = false;
   const aligned = alignVertexNotation(histories, [body]).map((history) => {
     if (around === undefined) return history;
@@ -115,22 +107,21 @@ export function applyEdgeInsertToHistories(
     pressedFinished ||= changed;
     return changed ? { featureId: history.featureId, series: { entries } } : history;
   });
-  // 既に入っている印はどちらの id でも「切ってある」と読む（二重に入れない・辺はまだ続いている）。
+  // どちらの番号で入っていても、切ってあるとみなす。
   const seamIds = insertedIds;
-  // 辺の両端における、時点 T の座標（確定後の T の写しから取得する。どの写しでも同じ id の体は同じ
-  // 座標になる）。どの写しにも両端がそろわなければ提案の頂点から取得する（どちらにもなければ undefined）。
+  // T の年の、辺の両端の座標。確定した後の記録から引き、無ければ提案の頂点から引く。
+  // どちらにも無ければ undefined。
   const endsAtT =
     edgeEndsAt(aligned, edge, anchorTime, calendar) ??
     edgeEndsIn(movedVertices, insert.startVertexId, insert.endVertexId);
   const carriesCollinear = extendAlongMovedEdges && endsAtT !== undefined &&
     liesMidWay(body.coordinate, endsAtT.a, endsAtT.b, edge.way);
-  // 辺の外へ引いた頂点は、同じ辺を参照する隣へもコピーする。後で動く吸着先も、端点が同じ歴史の錨へ入れてから
-  // 吸着先の動きを反映する。
+  // 辺の外へ引いた頂点は、同じ辺を引く隣へもそのまま写す。吸着先が後で動く場合も、端が同じ錨へ先に
+  // 入れてから、吸着先の動きを当てる。
   const copyIntoUnmovedEdges = !carriesCollinear || (shared && vertexMovesFrom(aligned, body, anchorTime, calendar));
-  // 判定は **輪（線）ごと**（再検証 重 2-2）。押した地物も対象に含める ―― 押した地物が同じ辺を 2 つの輪で
-  // 参照している（隣り合う穴どうし）と、もう片方の輪にも入れる必要がある。押した輪は既に a・新・b と並んでいて a–b
-  // の辺を持たないため、二重には入らない。印の 2 つの id は追加した頂点 1 つの別名なので、どちらかを既に参照する輪・
-  // 線には入れない（同じ頂点を 2 度参照させない）。
+  // 押した地物も対象に含める。同じ辺を 2 つの輪で引いている（隣り合う穴どうし）と、もう片方の輪にも
+  // 要る。押した輪には a–b の辺がもう無いので、二重には入らない。印の 2 つの番号は同じ頂点の
+  // 別名なので、どちらかをもう引く輪には入れない。
   const holders: EdgeHolderOptions = { skipListsCitingMarks: true };
   const withAddedVertex = (
     snap: AnchorSnapshot,
@@ -140,16 +131,14 @@ export function applyEdgeInsertToHistories(
   ): AnchorSnapshot => {
     const inserted = insertSeamsIntoSnapshot(snap, here, seamIds, seams, takes, holders);
     const next = inserted === snap ? snap : finish(inserted, start);
-    // B383: 入れると領土リングを新しく壊すスナップショットには入れない（その年は T 字が残る）。
-    // ただし操作年に有効なスナップショットは除外しない。除外すると境が揃わず重なりが生まれ、
-    // 穴のはみ出しを拒否するチェックより先に競合解決の画面が表示されてしまう。
+    // 領土の輪を新しく壊すなら入れない。ただし、操作した年に効く記録は外さない。外すと境がそろわず
+    // 重なりができ、穴のはみ出しを断る検査より先に、重なりの解決の画面が出る。
     return guardRingHierarchy && snapshotBreaksRingHierarchy(snap, next) ? snap : next;
   };
 
   const inserted = aligned.map((history) => {
     let series = history.series;
-    // (1) T の時点で有効な歴史の錨（無ければ T に歴史の錨を作成する）。入れる先の輪・線が無い履歴には
-    // 歴史の錨を作成しない。
+    // (1) T に効く錨。無ければ T に錨を立てる。入れる輪・線が無い履歴には立てない。
     const resolution = resolveAt(series, anchorTime, calendar);
     if (
       resolution.kind === 'present' &&
@@ -166,11 +155,10 @@ export function applyEdgeInsertToHistories(
       );
     }
     if (copyIntoUnmovedEdges) {
-      // 後続の歴史の錨も同じ座標で辺を持つなら、押した面と隣の境を揃える。辺が無い歴史の錨は飛ばして、その先で再び
-      // 現れる辺も確認する（B150）。
+      // (2) より新しい錨。同じ座標で辺を持つなら、境をそろえる。辺が無い錨は飛ばし、その先も見る。
       series = carryIntoLaterAnchors(series, anchorTime, null, calendar, (snap, entry) => {
         const here = edgeFrom(entry.start);
-        // 頂点表に a・b の両方が無い錨には a–b の辺が無い（写しの頂点表は引く id を全部持つ。§5.31）。
+        // 頂点の表に a と b の両方が無ければ、a–b の辺も無い。
         if (!storeHoldsAny(snap.vertices, here.a) || !storeHoldsAny(snap.vertices, here.b)) return null;
         if (!edgeEndsUnmoved(snap.vertices, here, endsAtT)) return null;
         const next = withAddedVertex(snap, here, entry.start, true);
@@ -198,8 +186,8 @@ export function applyEdgeInsertToHistories(
 }
 
 /**
- * 頂点 `added` を追加したスナップショットの、世界を一周する輪に残った半周以上の辺を割る（同じ辺を持つ通常の
- * 輪も、同じ点で割る）。
+ * 頂点 `added` を足した記録の、世界を一周する輪に残った半周以上の辺を割る。同じ辺を持つ普通の
+ * 輪も、同じ点で割る。
  */
 function longEdgeSplitter(
   edgeFrom: EdgeOverTime,
@@ -227,8 +215,9 @@ function longEdgeSplitter(
 }
 
 /**
- * 割る点に使える、面情報の頂点（場所 → id）。`at` の年の頂点を先に使い、無ければほかの年の頂点を使う（同じ場所で割った
- * 点が、年ごとに別の番号にならないように）。別の歴史の錨で違う場所にある頂点は使わない。
+ * 割る点に使える、面の頂点（場所 → 番号）。`at` の年の頂点を先に使い、無ければほかの年のものを
+ * 使う。同じ場所で割った点が、年ごとに別の番号にならないようにする。別の錨で違う場所にある頂点は
+ * 使わない。
  */
 export function unmovingVerticesAt(
   histories: readonly FeatureHistory[],
@@ -261,7 +250,10 @@ export function unmovingVerticesAt(
   return out;
 }
 
-/** 1〜2 点で世界を一周する輪の辺へ頂点 `added` を入れた後の仕上げ（{@link longEdgeSplitter}）。`mint` は割る点の番号の採番。 */
+/**
+ * 1〜2 点で世界を一周する輪の辺へ頂点 `added` を入れた後の仕上げ（{@link longEdgeSplitter}）。
+ * `mint` は割る点の採番。
+ */
 export function shortRingFinish(
   histories: readonly FeatureHistory[],
   edgeFrom: EdgeOverTime,
@@ -285,33 +277,19 @@ interface AreaEdge {
 }
 
 /**
- * 一直線に乗る頂点 `vertex` を、ほかの面情報の辺 a–b にも入れて共有頂点にする。通るのは 3 か所。
- * - 重なりのダイアログの削りで、削った面の角が優先した面の辺の途中に乗ったとき（B198。`ui/consistency-resolution.ts` の
- *   `shareTrimmedCorners`）。
- * - 直轄領を組み立てて採番した交点が、下位領域などの辺の途中に乗ったとき（B324 の C-1。`promotion/direct-domain-crossings.ts`）。
- * - 分割の切り口が、2 点で世界を一周する輪の短いほうの辺に乗ったとき（`apply-carve-proposal.ts` の
- *   `insertIntoShortRings`）。
+ * アプリが作った一直線上の頂点 `vertex` を、ほかの面の辺 a–b にも入れて共有頂点にする（重なりの
+ * 解決の削り、直轄領の交点、分割の切り口など）。
  *
- * 入れ方は形を変えない頂点の部品（{@link insertCollinearVertex}。B368、所有者の答え 2026-12-11「歴史の錨を増やさない」）。
- * 辺 a–b を同じ座標で持つ全部の面情報の全部の歴史の錨（T より前の錨も、後ろの錨も）に入れ、歴史の錨は挿さない。
- * **面情報だけに入れる**（線情報と面情報は頂点を共有しない。FR-30）。
+ * 入れ方は {@link insertCollinearVertex}。辺 a–b を持つ全部の面の全部の錨に、錨を増やさずに
+ * 入れる。線には入れない。頂点が動く年など、入れられない錨では、辺の途中に乗ったまま残す。
  *
- * 頂点の id をある錨の効く年に別の座標で持つ錨（削る前から削った面が持っていて、後の年の錨で動く角など）があると、その錨と、
- * 年の重なりで連なる同じ辺の錨には入れない（T 字のまま残し、データ整合性チェックの継ぎ目の検出が言う。B198 の (ア)、計画
- * §6 の問い 2 の仮決定 (ア)）。頂点が T の時点の辺の途中に乗らなければ何も書かない（呼び手は同じ `liesMidEdge` で辺を
- * 探すので、普通は起きない。形の変わる書き方へは戻らない）。
+ * より古い年へ入れると新しい重なりか T 字ができるときは、操作した年に錨を立てて書く
+ * （{@link applyEdgeInsertToHistories}）。この書き方は、座標をより新しい錨へもそのまま配るので、
+ * 後で別の点へ動く頂点（{@link vertexMovesFrom}）は入れない。
  *
- * **部品が「前の年へ入れると、その年に新しい重なりか前の版に無い T 字ができる」と言ったとき**（`NOT_APPLIED.EarlierOverlap`・
- * `EarlierTJunction`。斜めの辺で目盛りに丸めた角が辺の線からわずかに外へ出て、前の年に境を同じ頂点で共有しない隣と重なる
- * 形。S3 の審査の止める指摘）は、押した年（T）に錨を立てる今までの書き方にする（{@link applyEdgeInsertToHistories}。
- * 進め役の仮決定 2026-12-11。分割・穴あけの切り口と同じ）。今までの書き方は、入れた錨の座標を後ろの錨へそのまま引き継ぐ
- * ので、その年より後に別の点を持つ頂点（`vertexMovesFrom`）は今までどおり入れない（T 字のまま残す）。同じ点の
- * 別の表記だけなら、配る処理が表記を揃えるので入れる（B357）。
- *
- * 1〜2 点で世界を一周する輪の辺は、進み方 `edge.way` を渡す。入れた後に残った半周以上の辺は割り、割った点は同じ境を
- * 持つほかの面にも入れる（{@link shareSplitVertices}）。`mint` は割る点の番号の採番。
- *
- * 純関数。変化の無い履歴は同じ値を返す。
+ * 1〜2 点で世界を一周する輪の辺は、進み方 `edge.way` を渡す。残った半周以上の辺は割り、
+ * 割った点は同じ境を持つほかの面にも入れる（{@link shareSplitVertices}）。`mint` は割る点の
+ * 採番。変わらない履歴は同じ値を返す。
  */
 export function insertVertexIntoAreaEdge(
   histories: readonly FeatureHistory[],
@@ -328,7 +306,7 @@ export function insertVertexIntoAreaEdge(
     : shareSplitVertices(histories, inserted, new Set([vertex.id]), anchorTime, calendar, marks, mint);
 }
 
-/** 辺 1 本を持つ面情報へ入れる（{@link insertVertexIntoAreaEdge} の、割った点をほかの面へ入れる前まで）。 */
+/** {@link insertVertexIntoAreaEdge} の、割った点をほかの面へ入れる前まで。 */
 function insertIntoAreaEdge(
   histories: readonly FeatureHistory[],
   edge: AreaEdge,
@@ -390,8 +368,9 @@ export function leavesAt(
 }
 
 /**
- * `before` から `after` への書き換えで一周の輪に割り足した点（増えた頂点のうち `drawn` でないもの）を、`at` の年に同じ境を
- * 持つほかの面の辺にも入れて、共有頂点にする（{@link shareAlongBorders}）。
+ * `before` から `after` への書き換えで一周の輪に割り足した点（増えた頂点のうち
+ * `drawn` でないもの）を、`at` の年に同じ境を持つほかの面の辺にも入れる
+ * （{@link shareAlongBorders}）。
  */
 export function shareSplitVertices<T extends readonly FeatureHistory[]>(
   before: readonly FeatureHistory[],
@@ -408,11 +387,12 @@ export function shareSplitVertices<T extends readonly FeatureHistory[]>(
 }
 
 /**
- * 面情報 `faces` の頂点のうち `known` でないものを、`at` の年に同じ境界を持つほかの面情報の辺にも入れる。同じ境界を
- * 両端の異なる辺で持つ面情報には、辺の両端で探索する挿入処理が届かないためである。境界を横切るだけの辺には入れない。
- * 相手も 1〜2 点の一周の輪なら、そこで割った点を続けて配る（点を入れた輪は 3 点以上になり、それ以上割らないので
- * 止まる）。頂点を入れると、その辺を持ついずれかの面情報の領土リングが壊れる場合は、その辺への挿入全体を中止する。
- * `takes` が偽を返す辺（両端の番号）には入れない。
+ * 面 `faces` の頂点のうち `known` でないものを、`at` の年に同じ境を持つほかの面の辺にも入れる。
+ * 両端の違う辺で境を持つ面には、両端で探す挿入が届かない。境を横切るだけの辺には入れない。
+ *
+ * 相手も 1〜2 点の一周の輪なら、そこで割った点も続けて配る（点を入れた輪は 3 点以上になるので、
+ * 必ず止まる）。どれかの面の領土の輪が壊れるなら、その辺への挿入を全部やめる。`takes` が偽を返す
+ * 辺には入れない。
  */
 export function shareAlongBorders<T extends readonly FeatureHistory[]>(
   before: T,
@@ -424,7 +404,10 @@ export function shareAlongBorders<T extends readonly FeatureHistory[]>(
   mint: () => VertexId,
   takes: (start: VertexId, end: VertexId) => boolean = () => true,
 ): T | FeatureHistory[] {
-  /** 割った点 → その両隣（点の所の境の向き）。穴や飛び地が割った点で外周に接すると、輪ごとに向きが違うので、全部の輪の分を持つ。 */
+  /**
+   * 割った点 → その両隣（境の向き）。穴や飛び地が割った点で外周に接すると、輪ごとに向きが
+   * 違うので、全部の輪の分を持つ。
+   */
   const splits = new Map<VertexId, { readonly vertex: Vertex; readonly neighbours: Vertex[] }>();
   for (const { feature, store } of faces) {
     for (const { vertexIds: ids } of feature.shape.rings) {
@@ -459,7 +442,10 @@ export function shareAlongBorders<T extends readonly FeatureHistory[]>(
   return histories;
 }
 
-/** 1 点で接する角など、既存のどの錨の輪も曲げずに入る場合だけ共有する。錨を分ける書き方には戻さない。 */
+/**
+ * 1 点で接する角など、どの錨の輪も曲げずに入る場合だけ共有する。操作した年に錨を立てる書き方には
+ * 切り替えない。
+ */
 export function insertExactAreaVertex(
   histories: readonly FeatureHistory[],
   edge: AreaEdge,
@@ -483,8 +469,8 @@ export function insertExactAreaVertex(
 }
 
 /**
- * 同じ辺に揃う複数の削りの角を一度に適用できるか試す（B198）。より古い年に新しい重なりや T
- * 字ができるなど、形を変えない処理が拒否する場合は、従来の 1 角ずつの処理に切り替える。
+ * 同じ辺に乗る複数の角を、まとめて入れられるか試す。形を変えない処理が断るなら、1 つずつ入れる
+ * 処理に切り替える。
  */
 export function tryInsertAreaVerticesTogether(
   histories: readonly FeatureHistory[],
@@ -500,8 +486,8 @@ export function tryInsertAreaVerticesTogether(
 }
 
 /**
- * T の年に、頂点を足した辺を世界を一周する輪が持つなら、その辺の進み方（`start` から `end` へ）。持たなければ
- * undefined。進み方は、頂点がもう入っている押した地物の輪から、頂点を抜いて読む。
+ * T の年に、頂点を足した辺を世界を一周する輪が持つなら、`start` から `end` への進み方。無ければ
+ * undefined。押した地物の輪には頂点がもう入っているので、抜いて読む。
  */
 function circlingEdgeAt(
   histories: readonly FeatureHistory[],
@@ -533,7 +519,7 @@ function circlingEdgeAt(
   return held ? { way } : undefined;
 }
 
-/** T の時点で両端を `start`・`end` と呼ぶ辺（{@link edgeOverTime}）。 */
+/** T の年に両端を `start`・`end` と呼ぶ辺（{@link edgeOverTime}）。 */
 function edgeNamedAt(
   start: VertexId,
   end: VertexId,
@@ -545,7 +531,7 @@ function edgeNamedAt(
   return edgeOverTime(marks, { a: new Set([start]), b: new Set([end]), way }, at, calendar);
 }
 
-/** 提案の頂点 `vertices` の中の、辺の両端 a・b の座標（どちらかが無ければ undefined）。 */
+/** 提案の頂点 `vertices` の中の、辺の両端の座標。どちらかが無ければ undefined。 */
 function edgeEndsIn(
   vertices: readonly Vertex[],
   a: VertexId,
@@ -556,7 +542,7 @@ function edgeEndsIn(
   return va === undefined || vb === undefined ? undefined : { a: va.coordinate, b: vb.coordinate };
 }
 
-/** 頂点表 `store` での a・b の座標が、T の時点の座標と同じか（体が無い・T の座標が分からなければ偽）。 */
+/** 表 `store` での a・b の座標が、T の年と同じか。分からなければ偽。 */
 function edgeEndsUnmoved(
   store: VertexStore,
   edge: CollinearEdge,

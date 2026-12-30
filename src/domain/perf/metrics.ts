@@ -1,28 +1,11 @@
-// U42 — pure performance aggregation + judgement (技術方針 2.14 / 教訓 5.41).
-//
-// The「集計・判定」half of the self-built measurement harness, kept PURE and
-// framework-free so Vitest can pin it with known sample arrays (受け入れ基準 2):
-//   - frame-time samples (ms) → representative FPS,
-//   - response-time samples (ms) → representative response,
-//   - memory samples (bytes) → peak / representative memory,
-//   - (metric, threshold) → a machine-readable pass/fail record.
-// The side-effecting sample采取 (clock / performance API / process memory) lives
-// in the adapter layer (src/render/perf), NOT here. All thresholds come from the
-// single source `./thresholds` (受け入れ基準 6 / 開発ガイド §4).
+// 測った値の集計と、目標を満たすかの判定（技術方針 2.14）。目標の値は `./thresholds` にある。
 
 import {
   PERF_PERCENTILES,
   PERF_THRESHOLDS,
 } from './thresholds';
 
-/**
- * The percentile (`p` in [0,100]) of a sample array via linear interpolation
- * between the closest ranks. Pure & deterministic: the same array + p always
- * yields the same value (NFR 5.8). An empty array yields `NaN` (no data).
- *
- * Exported so judgement code and tests share ONE percentile definition rather
- * than each re-deriving "representative value" (開発ガイド §4).
- */
+/** 百分位数（`p` は 0〜100）。間は直線で補う。値が無ければ `NaN`。 */
 export function percentile(samples: readonly number[], p: number): number {
   if (samples.length === 0) return Number.NaN;
   if (p <= 0) return Math.min(...samples);
@@ -38,10 +21,8 @@ export function percentile(samples: readonly number[], p: number): number {
 }
 
 /**
- * Representative FPS from frame-time samples (ms/frame). Uses the high-percentile
- * frame time (slow frames) → FPS, so the figure is the SUSTAINED rate rather than
- * the optimistic mean (技術方針 R5 / thresholds.frameTimePercentile). A frame time
- * of 0 or a negative value is ignored as invalid; no valid samples → 0 FPS.
+ * コマごとの時間から求めた FPS。平均ではなく、遅いほうのコマで計算する。0 以下の時間は除き、
+ * 値が無ければ 0。
  */
 export function fpsFromFrameTimes(frameTimesMs: readonly number[]): number {
   const valid = frameTimesMs.filter((t) => t > 0 && Number.isFinite(t));
@@ -51,25 +32,21 @@ export function fpsFromFrameTimes(frameTimesMs: readonly number[]): number {
   return 1000 / repFrameMs;
 }
 
-/**
- * Representative response time (ms) from operation-commit samples. The high
- * percentile (technically the slow-tail latency the user feels) is the figure
- * compared against the 100ms bound (技術方針 R5: 操作確定の応答を測る). Empty → NaN.
- */
+/** 確定にかかる時間の代表の値（ミリ秒）。遅いほうの百分位数を使う。値が無ければ `NaN`。 */
 export function representativeResponseMs(responseMs: readonly number[]): number {
   const valid = responseMs.filter((t) => t >= 0 && Number.isFinite(t));
   if (valid.length === 0) return Number.NaN;
   return percentile(valid, PERF_PERCENTILES.responsePercentile);
 }
 
-/** Peak (max) memory in bytes from samples. Empty → NaN (no data, not "0 used"). */
+/** メモリの使用量の最大（バイト）。値が無ければ `NaN`。 */
 export function peakMemoryBytes(memoryBytes: readonly number[]): number {
   const valid = memoryBytes.filter((b) => b >= 0 && Number.isFinite(b));
   if (valid.length === 0) return Number.NaN;
   return Math.max(...valid);
 }
 
-/** The performance metric a record describes. */
+/** 測る項目。 */
 export const PERF_METRIC = {
   fps: 'fps',
   responseMs: 'responseMs',
@@ -77,26 +54,21 @@ export const PERF_METRIC = {
 } as const;
 export type PerfMetric = (typeof PERF_METRIC)[keyof typeof PERF_METRIC];
 
-/** The comparison direction a threshold uses. */
+/** 目標との比べ方。 */
 export const PERF_COMPARISON = {
-  /** Pass when measured >= threshold (e.g. FPS). */
+  /** 目標以上なら合格（FPS など）。 */
   atLeast: 'atLeast',
-  /** Pass when measured <= threshold (e.g. response ms, memory bytes). */
+  /** 目標以下なら合格（時間・メモリなど）。 */
   atMost: 'atMost',
 } as const;
 export type PerfComparison = (typeof PERF_COMPARISON)[keyof typeof PERF_COMPARISON];
 
-/**
- * A machine-readable measurement record (受け入れ基準 2 / 計測結果レコード). Carries
- * the metric, the measurement condition, the data scale, the measured value, the
- * threshold, the comparison direction, and the computed pass/fail — so a CI/回帰
- * consumer can detect a未達 without re-deriving anything.
- */
+/** 測定の結果 1 件。 */
 export interface PerfRecord {
   readonly metric: PerfMetric;
-  /** What was measured (e.g. 'zoom/pan FPS', '選択応答', 'レンダラ heap'). */
+  /** 何を測ったか（例: 'zoom/pan FPS'、'選択応答'）。 */
   readonly condition: string;
-  /** The data scale the measurement ran at (objects × mean anchors). */
+  /** 測ったときのデータの量。 */
   readonly scale: { readonly objectCount: number; readonly meanAnchorsPerFeature: number };
   readonly measured: number;
   readonly threshold: number;
@@ -104,11 +76,7 @@ export interface PerfRecord {
   readonly pass: boolean;
 }
 
-/**
- * Judge a measured value against a threshold, producing a {@link PerfRecord}.
- * A `NaN` measured value (no samples) is always a FAIL (we cannot prove the
- * target was met, 教訓 5.6: 判定は結果状態で). Pure & deterministic.
- */
+/** 測った値を目標と比べる。`NaN`（値が無い）は、いつも不合格にする。 */
 export function judge(args: {
   readonly metric: PerfMetric;
   readonly condition: string;
@@ -134,7 +102,7 @@ export function judge(args: {
   };
 }
 
-/** Convenience: judge FPS samples against the 60FPS target (NFR 5.1). */
+/** FPS を目標と比べる。 */
 export function judgeFps(
   frameTimesMs: readonly number[],
   condition: string,
@@ -150,7 +118,7 @@ export function judgeFps(
   });
 }
 
-/** Convenience: judge response samples against the 100ms bound (NFR 5.1 / R5). */
+/** 確定にかかる時間を目標と比べる。 */
 export function judgeResponse(
   responseMs: readonly number[],
   condition: string,
@@ -166,7 +134,7 @@ export function judgeResponse(
   });
 }
 
-/** Convenience: judge memory samples against the 2GB bound (NFR 5.2 / R4). */
+/** メモリの使用量を目標と比べる。 */
 export function judgeMemory(
   memoryBytes: readonly number[],
   condition: string,
@@ -182,13 +150,13 @@ export function judgeMemory(
   });
 }
 
-/** A full report: all three records + an overall pass (every record passes). */
+/** 測定の結果の全部。どれも合格なら `pass` が真。 */
 export interface PerfReport {
   readonly records: readonly PerfRecord[];
   readonly allPass: boolean;
 }
 
-/** Bundle records into a report, computing the overall pass (教訓 5.6: 結果状態で判定). */
+/** 結果をまとめる。 */
 export function buildReport(records: readonly PerfRecord[]): PerfReport {
   return { records, allPass: records.every((r) => r.pass) };
 }

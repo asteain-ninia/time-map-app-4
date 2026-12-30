@@ -1,9 +1,4 @@
-// U42 — performance harness public barrel (domain layer: pure, framework-free).
-//
-// The PURE half of the self-built measurement harness (技術方針 2.14): the single
-// threshold/scale source, the集計/判定 functions, the采取 adapter CONTRACT, and
-// the synthetic-data generator. The side-effecting real samplers live in
-// src/render/perf and import this — never the reverse (依存方向は内向き).
+// 性能の測定の公開窓口。
 
 export {
   PERF_THRESHOLDS,

@@ -1,81 +1,48 @@
-// UI layer (U35 / conflict): Japanese UI text for the conflict-resolution modal,
-// centralised (FR-115, 技術方針 5.5「i18n 抽象なし方針」).
-//
-// Every user-visible string the modal, list, policy controls, guide and error
-// banner show lives here as a plain constant. No component hardcodes a literal
-// inline (教訓 5.19: 表示文言・分岐識別子は定数を経由する). A future localisation
-// unit (FR-7.2) forks this single module — there is no i18n abstraction layer.
+// 重なりの解決の画面の文。
 
-/** Modal chrome: title, paused-confirmation banner, list/section headings. */
 export const CONFLICT_STRINGS = {
-  /** Modal title. */
   title: '重なりの解決',
-  /**
-   * The paused-confirmation banner (FR-62): tells the user the edit is held
-   * because terminal features overlap, so they know confirmation is suspended.
-   */
+  /** 編集が止まっている理由。 */
   pausedBanner:
     '末端地物どうしの重なりが見つかったため、編集の確定を一時停止しています。各重なりで残す地物を選んでから適用してください。',
   repairBanner: '読み込む記録の重なった部分を取り除きます。表示された期間ごとに、残す地物を選んでから適用してください。',
-  /** List section heading. */
   listHeading: '重なりの一覧',
-  /** The single conflict-kind label in scope (FR-26: terminal overlap only). */
   kindTerminalOverlap: '末端地物の重なり',
-  /** Resolution state: not yet chosen. */
   stateUnresolved: '未選択',
-  /** Resolution state: a priority feature was chosen. */
   stateResolved: '選択済み',
-  /** Remaining-unresolved counter prefix (受け入れ基準 2: 未選択の件数が一目で分かる). */
+  /** まだ選んでいない件数の、前と後ろの語。 */
   remainingPrefix: '未選択',
-  /** Remaining-unresolved counter suffix. */
   remainingSuffix: '件',
-  /** All conflicts resolved message. */
   allResolved: 'すべての重なりで残す地物を選びました。適用できます。',
-  /**
-   * 冒頭の文の **言い換え**（増分 8E / 設計書 §E.1 の V13・§H.1）。冒頭の文そのものは
-   * 変えない（文言の総点検は 8E の後半でまとめて行う）。「末端地物」が初見では読めない
-   * ので、用語集の説明文をそのまま添える。
-   */
+  /** 冒頭の文の言い換え。「末端地物」が初めての人には分からないので、用語集の説明を添える。 */
   pausedBannerParaphrase:
     '末端地物は「国境を持つ面」のことです。実際に形を持ち、隣と重なることができない面のため、重なった部分をどちらに残すかを選んでください。',
 } as const;
 
-/**
- * 解決を適用したあとに状態行へ出す文（増分 8E / 設計書 §E.1 の V13 ⑦）。
- * 「何をしたか」を過去形で言い切り、どの年の話かを添える（§H.5）。
- */
+/** 解決した後に、状態行へ出す文。 */
 export const RESOLVED_STRINGS = {
-  /** 元に戻す枠に出す操作名（設計書 §E.1 の V13「元に戻せます: 重なりの解消（Ctrl+Z）」）。 */
+  /** 元に戻す操作の名前。 */
   undoLabel: '重なりの解消',
   /** 「アルラーク国とバアカの重なりを解消しました（1200年）」。 */
   one: (a: string, b: string, at: string): string => `${a}と${b}の重なりを解消しました（${at}）`,
-  /** 2 件以上を解消したとき（2 回目からの質問で答えた組も数える）。名前は最初の 1 件だけ出し、残りは件数で言う。 */
+  /** 2 件以上を解消したとき。名前は最初の 1 件だけを出し、残りは件数で言う。 */
   many: (a: string, b: string, rest: number, at: string): string =>
     `${a}と${b}ほか ${String(rest)} 件の重なりを解消しました（${at}）`,
-  /** 確定で新しくできるはずだった地物が、解決で全部覆われ、どの年にも残らなかったとき（B738）。上の文の後ろへ続ける。 */
+  /** 作るはずの地物が全部覆われ、どの年にも残らなかったとき。上の文の後ろに続ける。 */
   neverCreated: (names: readonly string[]): string =>
     `${names.join('と')}は、すべての期間で全体がほかの地物に覆われたため、作成されませんでした。`,
-  /**
-   * 板の［キャンセル］で重なりの解決をやめたとき。止まっていた編集は記録されない
-   * （何が起きたか → どうなったか）。成功でも失敗でもないので中立の色で出す。
-   */
+  /** ［キャンセル］でやめたとき。 */
   cancelled: '重なりの解決を中止しました。一時停止していた編集は記録されていません。',
   /**
-   * 輪郭・結合・所属変更の確定が止まっていたとき（B491）。穴・飛び地の点を打っている途中か、対象を選んだ所へ
-   * 戻る。道具によって残るものが違うので、点とは言わない。
+   * 輪郭・結合・所属変更の確定が止まっていたとき。ツールによって残るものが違うので、
+   * 点とは言わない。
    */
   cancelledBackToTool:
     '重なりの解決を中止しました。編集は記録されていません。ツールは確定を押す前の状態に戻っています。',
-  /**
-   * 追加（面・線・点）・分割・穴あけの保存が止まっていたとき（B491）。点を打っている途中へ戻るので、
-   * 何が残っていて次に何ができるかまで言う。
-   */
+  /** 追加・分割・穴あけの保存が止まっていたとき。点を打っている途中へ戻る。 */
   cancelledBackToDrawing:
     '重なりの解決を中止しました。編集は記録されていません。配置した頂点は残っています。頂点を追加するか、最後の頂点を取り消して形を修正できます。',
-  /**
-   * 解決した結果が元の記録と同じだったとき（B519。開始年の変更の断りと同じ言い方）。記録も取り消しの 1 回も増えない。
-   * 道具は［キャンセル］と同じ所へ戻るので、残っているものの言い分けも同じ。
-   */
+  /** 解決した結果が、元の記録と同じだったとき。記録しない。ツールは［キャンセル］と同じ所へ戻る。 */
   unchanged: '重なりを解決しても各時点の記録は元と変わらないため、編集は記録されていません。',
   unchangedBackToTool:
     '重なりを解決しても各時点の記録は元と変わらないため、編集は記録されていません。ツールは確定を押す前の状態に戻っています。',
@@ -83,74 +50,48 @@ export const RESOLVED_STRINGS = {
     '重なりを解決しても各時点の記録は元と変わらないため、編集は記録されていません。配置した頂点は残っています。頂点を追加するか、最後の頂点を取り消して形を修正できます。',
 } as const;
 
-/** 記録せずに画面を閉じて、止まっていた道具を確定を押す前へ戻したときの文の組（描いた点が残るか、道具の対象が残るか）。 */
+/** 記録せずに閉じ、ツールを確定の前へ戻したときの文の組（描いた点が残るか、対象が残るか）。 */
 export const RESUMED_TEXT = {
   drawing: { cancelled: RESOLVED_STRINGS.cancelledBackToDrawing, unchanged: RESOLVED_STRINGS.unchangedBackToDrawing },
   tool: { cancelled: RESOLVED_STRINGS.cancelledBackToTool, unchanged: RESOLVED_STRINGS.unchangedBackToTool },
 } as const;
 
-/** Resolution-policy control labels (FR-63: choose the priority feature). */
+/** 残す側を選ぶ欄。 */
 export const POLICY_STRINGS = {
-  /** Prompt above the two priority choices. */
   prompt: '残す地物を選択',
-  /** Radio/label prefix for the priority (kept-whole) feature. */
   priorityPrefix: '優先',
-  /**
-   * Description of what happens to the non-priority feature. 存在しなくなる期間の終わり（再び存在する年）は言わない。
-   * 形を変える確定では、残した地物の形が変わる年に戻るが、その年だけを調べる確定（右サイドバーの保存）では、
-   * 取り除かれた地物の次の歴史の錨まで戻らない。
-   */
+  /** 残さない側がどうなるか。いつ戻るかは言わない。確定のしかたによって違うため。 */
   adjustNote: 'もう一方は重なった部分が取り除かれます。すべて重なっている期間は、存在しなくなります。',
-  /** 修復のとき（B91）: 形が残らない差し引きは断るので、存在しなくなる年は作らない。 */
+  /** 修復のとき: 形が残らない差し引きは断るので、存在しなくなる年は作らない。 */
   adjustNoteRepair: 'もう一方は重なった部分が取り除かれます。取り除くと形が残らない場合は、残す地物を選び直してください。',
 } as const;
 
-/** Minimap preview labels and region descriptions (FR-63 描き分け). */
+/** 小さい地図。 */
 export const PREVIEW_STRINGS = {
-  /** Accessible label of the minimap canvas region. */
   ariaLabel: '重なりのプレビュー地図',
-  /** Legend: the priority (kept-whole) feature. */
   legendPriority: '優先（そのまま残す）',
-  /** Legend: the adjusted (trimmed) feature's remaining area. */
   legendRemaining: '調整後に残る領域',
-  /** Legend: the overlap area that is removed from the adjusted feature. */
   legendOverlap: '重なり（取り除かれる領域）',
-  /** Shown before a priority is chosen. */
+  /** 残す側を選ぶ前に出す。 */
   chooseFirst: '残す地物を選ぶと、取り除かれる領域が表示されます。',
-  /**
-   * 凡例: 残す側を選ぶ前の灰色（増分 8E / N-17）。選ぶ前のミニマップは両方の面を同じ灰色で
-   * 描くので、その色が何なのかを凡例に足す（選んだあとは出さない）。
-   */
+  /** 残す側を選ぶ前の灰色の凡例。 */
   legendNeutral: '残す側を選ぶ前の面',
 } as const;
 
 /** {@link ACTION_STRINGS.retryNext} が名前で言う行の数の上限。 */
 const RETRY_ROWS_SHOWN = 3;
 
-/** Action buttons (FR-63 / 受け入れ基準 5・7). */
+/** ボタン。 */
 export const ACTION_STRINGS = {
-  /** Apply (confirm) button. Disabled until every conflict has a policy. */
   apply: '適用',
-  /**
-   * Cancel button: abandons the paused confirmation (nothing is recorded). 道具の確定が止まっていたなら、
-   * 道具は確定を押す前へ戻り、描いた点・選んだ対象は残る（B491）。
-   */
+  /** 止まっていた確定をやめる。ツールは確定の前へ戻り、描いた点と選んだ対象は残る。 */
   cancel: 'キャンセル',
-  /** Title shown on the disabled apply button explaining why. */
+  /** ［適用］が押せない理由。 */
   applyDisabledHint: 'すべての重なりで残す地物を選ぶと適用できます。',
-  /**
-   * Retry button shown in the rejection banner (FR-115 行き止まり解消): re-enters
-   * the resolving phase so the user can pick different policies and apply again,
-   * WITHOUT abandoning the paused edit (cancel) — the rejected drafts are spent
-   * (教訓 5.2) so the user starts the re-pick fresh.
-   */
+  /** 断られたときに、編集を捨てずに選び直す。 */
   retry: '選択し直す',
   retryUntried: 'まだ試していない選び方を表示',
-  /**
-   * 断られた後、まだ試していない選び方が残っているとき（B468）。［まだ試していない選び方を表示］で
-   * 置く選び方が、利用者が自分で選んだ残し方からどの行を変えるかを言う。行は「地物／地物」で呼び、多ければ 3 行
-   * までにする。
-   */
+  /** 断られた後、まだ試していない残し方があるとき。どの行を変えるかを言う。多ければ 3 行まで。 */
   retryNext: (changedRows: readonly string[]): string => {
     const shown = changedRows.slice(0, RETRY_ROWS_SHOWN).map((row) => `「${row}」`).join('');
     const rest = changedRows.length - RETRY_ROWS_SHOWN;
@@ -159,31 +100,23 @@ export const ACTION_STRINGS = {
   /** 全部の選び方が断られたとき。 */
   retryNone: (total: number): string =>
     `試した ${String(total)} 通りはすべて確定できませんでした。キャンセルして形を修正してください。`,
-  /** 行を「地物／地物」で呼ぶ（{@link ACTION_STRINGS.retryNext} ほか）。 */
+  /** 行の呼び方（{@link ACTION_STRINGS.retryNext} など）。 */
   retryRowName: (a: string, b: string): string => `${a}／${b}`,
 } as const;
 
 /**
- * 選んだ結果で上位領域がどの年にも存在しなくなるとき、記録する前に出す確認（B576）。どの上位領域かの文は、ほかのツールの
- * 確認と同じ（`property/messages.ts` の `endHereImpactCascadedWhole`・`endHereImpactCascadedRecordKept`）。
+ * 選んだ結果で、上位領域がどの年にも無くなるときの確認。どの上位領域かの文は、ほかのツールと同じ
+ * （`property/messages.ts` の `endHereImpactCascadedWhole`・
+ * `endHereImpactCascadedRecordKept`）。
  */
 export const VANISH_STRINGS = {
   title: '選択した内容で重なりを解決しますか',
   heading: '存在しなくなる上位領域',
 } as const;
 
-/**
- * First-time guide (FR-118). Japanese only (FR-115).
- *
- * **形は共有の器（`shell/GuidePanel`）が持つ**（増分 6）。ここは「重なり解決の使い方」
- * という中身だけを持ち、初回起動のガイド（`shell/strings.ts` の `FIRST_RUN_GUIDE`）と
- * 同じ器を通る ―― 器を写して 2 枚にすると、閉じ方だけが 1 枚で違う、が必ず起きる
- * （教訓 5.44）。
- */
+/** 使い方。枠は `shell/GuidePanel` を使う。 */
 export const GUIDE_STRINGS = {
-  /** Guide heading. */
   heading: 'この画面の使い方',
-  /** Step-by-step body lines (read in order). */
   steps: [
     '重なりが見つかったため、確定を保留しています。',
     '各重なりで、残す側の末端地物を選びます。',
@@ -191,18 +124,15 @@ export const GUIDE_STRINGS = {
     'すべての重なりで残す地物を選ぶと［適用］できます。',
     'ミニマップで、どこがどれだけ重なっているかを確認できます。',
   ] as readonly string[],
-  /** Dismiss-and-suppress button. */
   dismiss: '今後表示しない',
-  /** Close-without-suppress button (keep showing next time). */
   close: '閉じる',
-  /** Re-show the guide control label (when suppressed). */
   reshow: '使い方を表示',
 } as const;
 
 /**
- * 削った形が作れなかった断りの、何が起きたかだけの文。次にどうするかを別の文（{@link ACTION_STRINGS.retryNext}・
- * {@link ACTION_STRINGS.retryNone}）で言う場面ではこれだけを出す。{@link REJECTION_TEXT.untrimmable} の「削る側を
- * 残す側に選ぶか」は、その選び方がもう断られた後では合わない（B468）。
+ * 削った形が作れなかったときの、何が起きたかの文。次にどうするかを
+ * {@link ACTION_STRINGS.retryNext} か {@link ACTION_STRINGS.retryNone} で言うときは、
+ * これだけを出す。{@link REJECTION_TEXT.untrimmable} の勧める選び方は、もう断られている。
  */
 const untrimmableFact = (kept: string, trimmed: string): string =>
   `${kept}を残す選び方では、${trimmed}の重なった部分を取り除いた形を安全に作成できませんでした。`;
@@ -210,9 +140,8 @@ const untrimmableFact = (kept: string, trimmed: string): string =>
 /** 適用が断られたときの、理由を言い分ける文（言い分けない理由は確定の手続きの文のまま出す）。 */
 export const REJECTION_TEXT = {
   /**
-   * 残す側を選ぶと、もう一方の形が作れない（多くは、全部覆われて何も残らない。B130）。
-   * 重なりが 1 行だけなら「ほかの行」は無いので、削る側を残す選び直しを言う。
-   * 2 行以上なら、名指しの行だけ選び直して進める場合と、ほかの行の選び直しが要る場合がある。
+   * 残す側を選ぶと、もう一方の形が作れない（多くは、全部覆われて何も残らない）。重なりが
+   * 1 行だけなら「ほかの行」は無いので、削る側を残すように言う。
    */
   untrimmable: (kept: string, trimmed: string, rowCount = 1): string =>
     rowCount <= 1
@@ -221,7 +150,7 @@ export const REJECTION_TEXT = {
   untrimmableFact,
 } as const;
 
-/** 画面に出す言葉（教訓 5.19: 文言は定数を経由する）。 */
+/** 地物の呼び名。 */
 export const PARTICIPANT_NAME_STRINGS = {
   /** 「名前のない面（1500年に作成）」。 */
   unnamedWithYear: (kindWord: string, createdLabel: string): string =>
@@ -232,7 +161,7 @@ export const PARTICIPANT_NAME_STRINGS = {
   namedWithYear: (name: string, createdLabel: string): string => `${name}（${createdLabel}に作成）`,
 } as const;
 
-/** 名前の無い地物を呼ぶ「何であるか」の語（`participant-name.ts` の `UNNAMED_KIND_WORD` / `UNKNOWN_KIND_WORD`）。 */
+/** 名前の無い地物の種別の語（`participant-name.ts`）。 */
 export const PARTICIPANT_KIND_TEXT = {
   kindPoint: '点',
   kindLine: '線',
@@ -242,13 +171,13 @@ export const PARTICIPANT_KIND_TEXT = {
   unknownKind: '地物',
 } as const;
 
-/** 重なりの一覧の 1 行（`model.ts` / `ConflictResolutionModal.tsx`）。 */
+/** 一覧の 1 行。 */
 export const CONFLICT_ROW_TEXT = {
   timeSince: (from: string): string => `${from}から`,
   timeBetween: (from: string, until: string): string => `${from}から${until}になるまで`,
   timeSpanSeparator: '、',
   /** 2 件の名前のあいだ（前の空白も値に含む。後ろの空白は部品の側の {' '}）。 */
   participantSeparator: ' ／',
-  /** ［まだ試していない選び方を表示］が、利用者が自分で選んだ残し方から残す地物を変えた行の印（B468）。 */
+  /** ［まだ試していない選び方を表示］が、利用者が自分で選んだ残し方から残す地物を変えた行の印。 */
   changedFromOwnChoice: '自分で選んだ残し方から変更',
 } as const;

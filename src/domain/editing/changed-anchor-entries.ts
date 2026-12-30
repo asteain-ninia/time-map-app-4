@@ -1,12 +1,13 @@
-// 確定の前後で変わった歴史の錨を数える 1 本。確定の前の関門と、極に触れる角をそろえる段が使う。
-//
-// 純粋（I/O・時計・乱数なし）。
+// 確定の前後で変わった歴史の錨を集める。
 
 import type { AnchorEntry } from '../anchor-series';
 import type { FeatureId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 
-/** 参照が変わった歴史の錨 `entry` と、その系列 `history`、同じ地物の編集の前の系列（編集で生まれた系列なら undefined）。 */
+/**
+ * 変わった錨 `entry` と、その系列 `history`、同じ地物の編集の前の系列（編集で生まれたなら
+ * undefined）。
+ */
 export interface ChangedAnchorEntry {
   readonly history: FeatureHistory;
   readonly priorHistory: FeatureHistory | undefined;
@@ -14,10 +15,8 @@ export interface ChangedAnchorEntry {
 }
 
 /**
- * `before` から `after` で **参照が変わった系列の、参照が変わった歴史の錨** を、`after` の系列の順・錨の順に返す。
- * ドメインは不変なので、変更していない系列・錨は同じ参照のまま残る。確定前の検証（入れ子・輪の傷）、集約地物を
- * 動かしたときの削られた下位領域の集計、極に触れる角をそろえる処理が、確定後の状態のどこを対象にするかをこの関数で
- * 決める。
+ * 参照が変わった錨を、`after` の系列の順・錨の順に返す。値は書き換えられないので、変えていない
+ * 系列と錨は参照が同じままになる。
  */
 export function changedAnchorEntries(
   before: Pick<DomainProject, 'histories'>,

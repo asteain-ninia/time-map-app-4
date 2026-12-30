@@ -1,22 +1,8 @@
-// U14 — the external-input PARSE BOUNDARY (R8 / FR-104 / FR-116).
+// 外から来たデータを確かめる入口。ファイルやプロセス間の通信から来た値は、必ず
+// {@link parseManifest} を通してから使う。
 //
-// This is the ONLY sanctioned entry point through which raw external input (IPC
-// payloads, file-read bytes already turned into a JS value, external-map input)
-// is allowed to become a typed domain manifest. Every such boundary MUST route
-// through `parseManifest` here so an unvalidated value can never reach the
-// domain (spec 受け入れ基準8). The module is named `boundary` precisely so the
-// lint rule can target it: shell / IPC code may import `parseManifest` from this
-// module, but may NOT hand a bare `unknown` to the deserializer directly.
-//
-// FR-104 version handling: the FIRST thing checked is the manifest's `version`
-// string. If it is missing / not a string / not the supported value, the result
-// is a structured INCOMPATIBLE outcome (warned or rejected — never migrated),
-// carrying BOTH a machine-readable code (for tests / callers) AND a 日本語 user
-// message (教訓5.26: 拒否理由は通知と戻り値の両方で). Only a version-compatible
-// payload proceeds to the full structural (Zod) validation.
-//
-// Pure & framework-free: takes an `unknown`, returns a discriminated result. No
-// I/O, no throwing for the expected rejection paths.
+// 先に `version` を確かめる。無いか、対応していない版なら、中身は見ずに断る。古い版からの
+// 移行はしない。
 
 import { z } from 'zod';
 
@@ -27,29 +13,25 @@ import {
 } from './schema';
 import { PERSISTENCE_MESSAGES } from './messages';
 
-/** Why a parse attempt did not yield a usable manifest. */
+/** 読み取りの結果の種類。 */
 export const PARSE_OUTCOME = {
-  /** The payload is a valid, version-compatible manifest. */
+  /** 正しい。 */
   Ok: 'ok',
-  /** The `version` is missing / unreadable: cannot even classify the format. */
+  /** `version` が無いか、読めない。 */
   VersionMissing: 'version-missing',
-  /** The `version` is a known shape but not a value this build supports. */
+  /** 対応していない版。 */
   VersionIncompatible: 'version-incompatible',
-  /** Version is fine but the body failed structural (Zod) validation. */
+  /** 版は合うが、中身の形が正しくない。 */
   Invalid: 'invalid',
 } as const;
 
-/** A single structural issue (path + message) for the Invalid outcome. */
+/** 誤り 1 件の、場所と内容。 */
 export interface ParseIssue {
   readonly path: readonly (string | number)[];
   readonly message: string;
 }
 
-/**
- * Result of {@link parseManifest}. On success the typed manifest is exposed; on
- * any failure a machine code AND a 日本語 message are returned so the UI can
- * notify the user while tests assert on the code (教訓5.26).
- */
+/** {@link parseManifest} の結果。失敗したときは、種類と、利用者に見せる文を返す。 */
 export type ParseResult =
   | { readonly outcome: typeof PARSE_OUTCOME.Ok; readonly manifest: Manifest }
   | {
@@ -68,8 +50,6 @@ export type ParseResult =
       readonly message: string;
     };
 
-// --- 日本語 user messages (FR-115; gathered as constants, 技術方針 5.5) ------
-
 export const MSG_VERSION_MISSING =
   PERSISTENCE_MESSAGES.versionMissing;
 
@@ -80,18 +60,17 @@ export const MSG_INVALID =
   PERSISTENCE_MESSAGES.invalid;
 
 /**
- * 誤りをこの件数まで集めたら検査をやめる（B926）。全部を集めると、小さく圧縮されたファイルでも誤りの一覧だけで
- * メモリを使い切る。画面には件数も中身も表示せず、一覧は原因を調べるときに先頭を見るためだけに使う。数えるのは、zod
- * が `errorMap` からメッセージを取得する誤りだけである。`message` を付けた誤り（番号の重複など）は最後まで調べる。
+ * 誤りがこの件数になったら、検査をやめる。全部を集めると、小さく圧縮されたファイルでも、
+ * 誤りの一覧だけでメモリを使い切ることがある。一覧は原因を調べるときに先頭を見るだけで、
+ * 画面には出さない。数えるのは、zod が `errorMap` から文を取る誤りだけで、`message` を付けた誤り
+ * （番号の重複など）は最後まで調べる。
  */
 export const MAX_PARSE_ISSUES = 100;
 
 /** 検査を途中でやめるために投げる印。{@link parseManifest} の外へは出ない。 */
 class TooManyIssues extends Error {}
 
-// --- the boundary entry point -----------------------------------------------
-
-/** Shallow read of the `version` field without trusting the rest of the value. */
+/** 中身を信用せずに、`version` だけを読む。 */
 function readVersion(input: unknown): { kind: 'missing' } | { kind: 'found'; version: string } {
   if (typeof input !== 'object' || input === null) return { kind: 'missing' };
   const v = (input as Record<string, unknown>)['version'];
@@ -99,16 +78,7 @@ function readVersion(input: unknown): { kind: 'missing' } | { kind: 'found'; ver
   return { kind: 'found', version: v };
 }
 
-/**
- * Parse and validate an arbitrary external value into a typed {@link Manifest}.
- * Order (FR-104): (1) classify the version first, returning an incompatibility
- * result WITHOUT touching the body if it is unknown; (2) only then run the full
- * Zod structural validation. A version-compatible-but-malformed body yields the
- * Invalid outcome with per-issue detail.
- *
- * This is the single boundary the lint rule guards (R8): the domain must never
- * receive a manifest that did not pass through here.
- */
+/** 外から来た値を確かめて、{@link Manifest} にする。 */
 export function parseManifest(input: unknown): ParseResult {
   const version = readVersion(input);
   if (version.kind === 'missing') {
@@ -146,7 +116,7 @@ export function parseManifest(input: unknown): ParseResult {
   }
 }
 
-/** True iff the result is the success branch (narrowing helper for callers). */
+/** 読み取りに成功したか。 */
 export function isParsed(result: ParseResult): result is {
   readonly outcome: typeof PARSE_OUTCOME.Ok;
   readonly manifest: Manifest;
@@ -154,7 +124,7 @@ export function isParsed(result: ParseResult): result is {
   return result.outcome === PARSE_OUTCOME.Ok;
 }
 
-/** Map a ZodError's issues to the unit's plain ParseIssue list. */
+/** ZodError の誤りを {@link ParseIssue} に直す。 */
 function toIssues(error: z.ZodError): ParseIssue[] {
   return error.issues.map((issue) => ({
     path: [...issue.path],

@@ -1,22 +1,13 @@
-// UI layer (file-ops): 背景地図の差し替えを、設定の板の［保存］まで待たせる置き場と、
-// 背景地図の参照ごとの画像のバイトの対応表（バグ狩り 2026-11-08-4 の 1-4）。
+// 選んだ背景地図を、設定の［保存］まで置いておく場所と、背景地図の参照ごとの画像の表。
 //
-// **なぜ要るのか**: 画像を選んだ瞬間に店の背景地図を書き換えていたので、設定の［キャンセル］でも
-// Ctrl+Z でも戻らなかった（背景地図の画像のバイトは領域の外にあり、取り消しの履歴に載らなかった）。
-// 選んだ画像はここに **置くだけ**にし、［保存］のときに設定の変更と同じ 1 つの命令に入れて確定する。
-// ［キャンセル］は置いたものを捨てる。
+// 選んだ画像は置くだけにし、［保存］のときに、設定の変更と同じ 1 つの操作で確定する。
+// だから［キャンセル］でも Ctrl+Z でも戻せる。
 //
-// **バイトの持ち方（教訓 5.20）**: 命令が持つのは `{ source, meta }` の参照だけで、画像のバイトの写しは
-// 持たない。バイトは「背景地図の参照（オブジェクト）→ 画像」の弱い対応表（WeakMap）に、**1 つのまま**
-// 置く。取り消し・やり直しで根の背景地図の参照が変わったら、対応表から引いて保存用・表示用のバイトを
-// 合わせる（`FileOpsController` の購読）。参照が履歴から外れれば、バイトも一緒に解放される。
+// 画像は、背景地図の参照をキーにした弱い表（WeakMap）に置く。取り消し・やり直しで参照が変わったら、
+// ここから引く（`FileOpsController` の購読）。参照が履歴から外れれば、画像も解放される。
 //
-// **置いてあるあいだの表示（B180。所有者の裁定）**: 選んだ画像は、設定を開いているあいだだけ地図に出す。
-// 出すのは表示の読み口（`displayedBaseMapInput`）が「置いたもの、無ければ確定済み」を読むからで、店・
-// 保存用のバイト・未保存の印には触らない。だから捨てれば（［キャンセル］・Esc・×）元の画像へ戻り、
-// 置いているあいだの上書き保存・自動保存は確定済みのバイトを書く。置き場が変わったら合図を出し、
-// 地図はそれで描き直す。画像の復号は描画側が `createImageBitmap` で行い（Object URL は作らない）、
-// 復号の覚えはバイトの参照への弱い対応表なので、捨てたバイトは置き場が手放した時点で解放できる。
+// 置いてある間は、地図にもその画像を出す（{@link displayedBaseMapInput}）。ストア・保存用の
+// 画像・未保存の印には触らないので、その間の保存は、確定済みの画像を書く。
 
 import type { EquirectangularMeta } from '../../domain/basemap/index';
 
@@ -63,7 +54,7 @@ export class BasemapStaging {
     return this.saveRevision;
   }
 
-  /** 画像を選び始める。返す印を `stage` に渡す（GPT の審査: 捨てたあとに終わった処理を登録しない）。 */
+  /** 画像を選び始める。返す印を `stage` に渡す。 */
   begin(): number {
     this.generation += 1;
     this.saveRevision += 1;
@@ -71,7 +62,8 @@ export class BasemapStaging {
   }
 
   /**
-   * 選んだ画像を置く（前に置いたものは捨てる）。`ticket` が古い（捨てた・選び直した）なら登録せず、false を返す。
+   * 選んだ画像を置く。前に置いたものは捨てる。`ticket` が古ければ（捨てたか、選び直した後）、
+   * 置かずに false を返す。
    */
   stage(next: StagedBaseMap, ticket: number): boolean {
     if (ticket !== this.generation) return false;
@@ -91,14 +83,14 @@ export class BasemapStaging {
     return out;
   }
 
-  /** 置いたものを捨てる（設定の［キャンセル］・板を閉じたとき）。 */
+  /** 置いたものを捨てる（設定の［キャンセル］・画面を閉じたとき）。 */
   discard(): void {
     this.generation += 1;
     this.saveRevision += 1;
     this.setStaged(null);
   }
 
-  /** いまの保存用のバイトの読み口（`FileOpsController` が結ぶ）。 */
+  /** 今の保存用の画像の読み口（`FileOpsController` が渡す）。 */
   bindCurrentBytes(read: () => Uint8Array | undefined): void {
     this.currentBytes = read;
   }
@@ -107,7 +99,7 @@ export class BasemapStaging {
     return this.currentBytes();
   }
 
-  /** 描画が画像を読めずに同梱の地図へ替えたときの受け口（`FileOpsController` が結ぶ。B897）。 */
+  /** 描画が画像を読めず、同梱の地図に替えたときの知らせ先（`FileOpsController` が渡す）。 */
   bindUnusable(listener: (bytes: Uint8Array) => void): void {
     this.onUnusable = listener;
   }
@@ -122,17 +114,15 @@ export class BasemapStaging {
     this.bytesByRef.set(ref, bytes);
   }
 
-  /** 覚えていなければ undefined。 */
+  /** 表に無ければ undefined。 */
   bytesOf(ref: object): Uint8Array | undefined {
     return this.bytesByRef.get(ref);
   }
 }
 
 /**
- * 地図に表示する背景地図の入力を決める（B180）: 仮置きした画像（設定で選んで［保存］を待っている
- * 画像）があればその参照・範囲・バイト列の 3 つを、無ければ確定済みの参照とバイト列を返す。参照ごと
- * 仮置きしたものを使うのは、同梱の地図のプロジェクトではバイト列だけ替えても描画側が同梱の地図を
- * 選ぶため。
+ * 地図に出す背景地図。置いてある画像があればそれを、無ければ確定済みのものを返す。画像だけでなく
+ * 参照ごと替える。同梱の地図のプロジェクトでは、画像だけ替えても、描画が同梱の地図を選ぶ。
  */
 export function displayedBaseMapInput(
   committed: { readonly source: string; readonly meta: EquirectangularMeta },

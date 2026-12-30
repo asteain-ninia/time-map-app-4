@@ -1,15 +1,7 @@
-// U19 の性能計測用ハーネスである（NFR 5.1 / 5.2 / 5.8、受け入れ基準 5）。
+// 約 5,000 件の合成した地物で、描画にかかる時間を測る。画面の外を省くか・頂点を間引くか、の
+// 4 通りを比べる。60FPS が出ることを確かめるものではない。
 //
-// 合成データを使って地物の描画経路を計測する。NFR 5.2 の規模である約 5,000 件の地物を生成し、
-// クリッピングの ON/OFF と LOD の ON/OFF を組み合わせた 4 パターンで、描画バッチの生成時間と
-// Canvas2D 描画処理の実行時間を測る。目的は CI 上で実測 60FPS を保証することではない（実行環境に
-// 依存するため）。再現可能な計測手段を提供し、最適化によってコストが変わることを示すことにある
-// （受け入れ基準 5: クリッピング/LOD の有無で描画コストが変わることを計測で示す）。
-// jsdom や GPU のない素の Node 環境で動かせるよう、描画先は呼び出しを記録する `FakeCanvasSurface`
-// にする。
-//
-// `generateSyntheticFeatures` は時計や `Math.random` を使わず、シード値が同じなら結果も
-// 同じになるため、計測を再現できる（NFR 5.8）。時計を読むのは `measureFrame` だけである。
+// 地物は種の値だけで決まるので、同じ条件で測り直せる。時計を読むのは `measureFrame` だけ。
 
 import { Canvas2DMapRenderer } from './canvas2d-renderer';
 import type { Camera, Viewport } from './camera';
@@ -24,13 +16,11 @@ import {
   buildFeaturePrimitives,
 } from './feature-layer';
 
-/**
- * 合成データを再現可能にするための小さな決定的線形合同法（LCG）である。`Math.random` は使わない。
- */
+/** 種の値だけで決まる乱数（線形合同法）。 */
 function makeRng(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
-    // Numerical Recipes の LCG パラメーター。
+    // 係数は Numerical Recipes のもの。
     s = (Math.imul(1664525, s) + 1013904223) >>> 0;
     return s / 0xffffffff;
   };
@@ -67,11 +57,7 @@ function squareAreaWithHole(id: string, lon: number, lat: number, r: number): Ev
   };
 }
 
-/**
- * `seed` から決定的に、世界全体へ分布する `count` 件の合成地物（点情報・線情報・面情報の混在）を
- * 生成する。NFR 5.2 の既定の規模は 5,000 件である。穴や飛び地の経路も計測に含めるため、
- * 面情報には穴を持たせるなど形状を意図的に分散させる（受け入れ基準 5）。
- */
+/** 点・線・面が混ざった `count` 件の地物を、世界全体に作る。面には穴のあるものも入れる。 */
 export function generateSyntheticFeatures(count = 5000, seed = 1): EvaluatedFeature[] {
   const rng = makeRng(seed);
   const out: EvaluatedFeature[] = [];
@@ -111,9 +97,9 @@ export function generateSyntheticFeatures(count = 5000, seed = 1): EvaluatedFeat
 
 /** 1 フレーム分の計測結果である。描画要素数と所要時間（ms）を持つ。 */
 export interface FrameMeasurement {
-  /** 構築処理が出力した描画要素の数である。コストの代理指標として使う（受け入れ基準 5）。 */
+  /** 構築処理が出力した描画要素の数である。コストの代理指標として使う。 */
   readonly primitiveCount: number;
-  /** `iterations` フレーム分の構築と描画にかかった実時間の平均である。単位は ms とする。 */
+  /** 1 フレームの組み立てと描画の時間の平均（ms）。 */
   readonly avgMs: number;
   /** 表示領域によるクリッピングが有効かどうかである。 */
   readonly clip: boolean;
@@ -121,11 +107,7 @@ export interface FrameMeasurement {
   readonly lod: boolean;
 }
 
-/**
- * 指定された地物と設定で 1 フレーム分の構築と描画のコストを計測し、`iterations` 回で平均する。
- * 記録用の偽の描画先を使うため、画面なし環境で実行できる。毎回同じになる描画要素数と平均所要時間
- * （ms）を返す。
- */
+/** 1 フレームの組み立てと描画の時間を、`iterations` 回測って平均する。 */
 export function measureFrame(
   features: readonly EvaluatedFeature[],
   camera: Camera,
@@ -162,7 +144,7 @@ export function measureFrame(
   };
 }
 
-/** 比較計測用の、クリッピングと LOD の 4 通りの組み合わせである（受け入れ基準 5）。 */
+/** 比較計測用の、クリッピングと LOD の 4 通りの組み合わせである。 */
 export interface BenchmarkReport {
   readonly featureCount: number;
   readonly clipOnLodOn: FrameMeasurement;
@@ -171,12 +153,7 @@ export interface BenchmarkReport {
   readonly clipOffLodOff: FrameMeasurement;
 }
 
-/**
- * 指定したカメラと表示領域で、`features` に対してクリッピングと LOD の全 4 通りを実行する。
- * 呼び出し側（テストまたは CLI）は結果を確認し、地図の一部だけを表示したときにクリッピングで描画
- * 要素数が減ることと、縮小表示したときに LOD で 1 フレーム当たりのコストが減ることを確かめる
- * （受け入れ基準 5）。
- */
+/** 画面の外を省くか・頂点を間引くか、の 4 通りを測る。 */
 export function runBenchmark(
   features: readonly EvaluatedFeature[],
   camera: Camera,

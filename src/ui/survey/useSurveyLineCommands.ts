@@ -1,4 +1,4 @@
-// 測量の線 1 本ずつの操作: 右クリックメニューの項目・線の削除・直前に消した線を戻す（増分 8C）。
+// 測量の線 1 本ずつの操作: 右クリックメニューの項目・線の削除・直前に消した線を戻す。
 
 import { useCallback, useRef, type MutableRefObject } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
@@ -12,7 +12,7 @@ import { surveyLineMenuItems, type SurveyLineMenuItem } from './survey-menu';
 
 export interface SurveyLineCommands {
   readonly restoreRemovedSurveyLine: () => boolean;
-  /** 状態行の［戻す］。線の覚えが捨てられたら、`useUndoRedoCommands` の購読がこのボタンだけを外す。 */
+  /** 状態行の［戻す］。消した線の記録が無くなったら、`useUndoRedoCommands` がボタンだけを外す。 */
   readonly surveyRestoreActionRef: MutableRefObject<StatusAction | null>;
   readonly surveyMenuItemsFor: (lineIds: readonly number[]) => readonly SurveyLineMenuItem[];
   readonly removeSurveyLine: (lineId: number) => void;
@@ -22,21 +22,13 @@ export function useSurveyLineCommands(
   store: StoreApi<SessionStore<DomainRoot>>,
   statusMessageStore: StatusMessageStore,
 ): SurveyLineCommands {
-  /**
-   * **直前に消した測量の線を戻す**（増分 8C の手直し / 反証 #2）。状態行の［戻す］と、
-   * 線を消した直後の Ctrl+Z（`useUndoRedoCommands`）の 2 つの入口が、この 1 本を通る。
-   * 覚えが無ければ何もしない（`false`）。
-   */
+  /** 最後に消した線を戻す。状態行の［戻す］と、直後の Ctrl+Z が使う。無ければ何もせず `false`。 */
   const restoreRemovedSurveyLine = useCallback((): boolean => {
     if (!store.getState().surveyRestoreRemovedLine()) return false;
     statusMessageStore.success(SURVEY_STRINGS.lineRestored);
     return true;
   }, [store, statusMessageStore]);
-  /**
-   * 状態行の［戻す］ボタン。**同じオブジェクトを使い回す**。続けて 2 本消しても状態行の文は同じで、
-   * ボタンは押した時点の記録（最後に消した 1 本）を参照する。記録が破棄されたら
-   * `useUndoRedoCommands` の購読がボタンだけを外す（文は残す。教訓 5.12）。
-   */
+  /** 状態行の［戻す］。同じオブジェクトを使い回し、押したときに、最後に消した線を戻す。 */
   const surveyRestoreActionRef = useRef<StatusAction | null>(null);
   surveyRestoreActionRef.current ??= {
     label: SURVEY_STRINGS.restoreLineAction,
@@ -47,11 +39,7 @@ export function useSurveyLineCommands(
   const restoreRemovedSurveyLineRef = useRef(restoreRemovedSurveyLine);
   restoreRemovedSurveyLineRef.current = restoreRemovedSurveyLine;
 
-  /**
-   * 測量の線を右クリックしたときのメニュー項目（増分 8C / 設計書 §E.1 V15）。距離は読み取りと同じ
-   * `projectSettings` の 2 値から測る（教訓 5.29）。開いた瞬間に 1 度だけ呼ばれ、メニューが項目を
-   * 固定する。
-   */
+  /** 線を右クリックしたときの項目。メニューを開いたときに 1 度だけ作る。 */
   const surveyMenuItemsFor = useCallback(
     (lineIds: readonly number[]) => {
       const s = store.getState();
@@ -63,10 +51,7 @@ export function useSurveyLineCommands(
     },
     [store],
   );
-  /**
-   * 「この線を消す」。もう無い id（メニューを開いてからクリアした等）なら何もしない。
-   * 消せたら状態行に「測量の線を消しました［戻す］」を出す（増分 8C の手直し / 反証 #2）。
-   */
+  /** 線を消し、状態行に［戻す］を出す。もう無ければ何もしない。 */
   const removeSurveyLine = useCallback(
     (lineId: number): void => {
       const before = store.getState().survey;

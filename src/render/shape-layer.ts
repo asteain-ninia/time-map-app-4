@@ -1,17 +1,12 @@
-// 面情報のレイヤー。地図を動かすあいだ、描画済みの面情報をずらして再利用する（NFR 5.1）。
+// 地図を動かす間、描いた面をずらして使い回すための判定。描くのは `canvas2d-renderer.ts`。
 //
-// 地図を動かしても変わるのはカメラだけである。しかし面情報を毎フレーム描き直すと、
-// 実データの全体表示では線と塗りの計算だけで 1 フレームの予算（16.6ms）を超える。
-// そのため面情報だけを別の描画先（レイヤー）に描いておき、次のフレームでは整数画素だけずらして、
-// 新しく表示された帯だけを描き足す。
+// 全部の面を毎フレーム描き直すと、実データの全体表示では 1 フレーム（16.6ms）に収まらない。
+// そこで面だけを別の層に描き、次のフレームでは画素の整数倍だけずらして、新しく見えた帯だけを描き
+// 足す。
 //
-// 描画結果を破棄する条件は {@link reuseShift} の 1 か所で決める。
-// 面情報の形状・色・線の幅・重ね順、拡大率、地図の大きさのいずれかが変わったとき、
-// または移動量が画素の整数倍でないときに破棄する。破棄したフレームはレイヤーを使わずに直接
-// 描画する。これにより、編集中や拡大縮小のフレームはレイヤーが無い場合と同じ手順で描画される。
-//
-// このファイルは純粋な判定処理だけを持つ。描画先を保持して実際に描画するのは canvas2d-renderer
-// である。
+// 使い回せるかは {@link reuseShift} が決める。面の形・色・線の幅・重ね順、倍率、
+// 地図の大きさのどれかが変わったときと、移動が画素の整数倍でないときは使い回さず、層を使わずに
+// 直接描く。
 
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
@@ -40,12 +35,10 @@ export interface PixelShift {
   readonly dy: number;
 }
 
-/**
- * 整数ピクセルとみなす許容誤差。これより端数が大きい移動は、ずらすと描画がぼけるため再利用しない。
- */
+/** 移動の量を整数の画素とみなす誤差。これより端数が大きいと、ずらした絵がぼける。 */
 const WHOLE_PIXEL_TOLERANCE = 1 / 256;
 
-/** Canvas の既定の miterLimit。線は線幅の半分のこの倍数まで頂点からはみ出す。 */
+/** Canvas の `miterLimit` の既定。線の角は、線の幅の半分のこの倍数まで外へ出る。 */
 const MITER_LIMIT = 10;
 
 /** レイヤー描画先の大きさ。物理ピクセル単位。 */
@@ -62,11 +55,10 @@ export function pixelRatio(viewport: Viewport): number {
 }
 
 /**
- * `last` で描画した面情報を `next` のフレームでも再利用できるなら、ずらす画素数を返す。
- * 再利用できなければ null を返す。
+ * `last` で描いた面を `next` でも使い回せるなら、ずらす画素数を返す。使い回せなければ null。
  *
- * `origin` は面情報全体を最後に描画したときのカメラである。端数は `origin` を基準に計算する。
- * 直前のフレームから計算すると、許容した誤差がフレームごとに累積するためである。
+ * `origin` は、面の全体を最後に描いたときのカメラ。端数はここから数える。直前のフレームから
+ * 数えると、誤差が溜まる。
  */
 export function reuseShift(last: ShapeFrame, origin: Camera, next: ShapeFrame): PixelShift | null {
   if (
@@ -86,9 +78,7 @@ export function reuseShift(last: ShapeFrame, origin: Camera, next: ShapeFrame): 
   return sameShapesWhereKept(last, next, keptRect(shift, width, height)) ? shift : null;
 }
 
-/**
- * `from` から `to` へのカメラ移動で描画内容が動く画素数を返す。整数ピクセルでなければ null を返す。
- */
+/** カメラの移動で、絵が動く画素数。整数でなければ null。 */
 function wholeShift(from: Camera, to: Camera, viewport: Viewport): PixelShift | null {
   const scale = to.zoom * pixelRatio(viewport);
   const x = (from.centerLon - to.centerLon) * scale;
@@ -133,11 +123,10 @@ export function exposedRects(
 }
 
 /**
- * 残る矩形の中で、前のフレームと次のフレームの面情報が同じ順序・同じ形状・同じ色かを判定する。
+ * 残る範囲で、前と次のフレームの面が、順番・形・色とも同じか。
  *
- * 画面外の面情報は描画対象の一覧に入らないため、地図を動かすと一覧の要素は変わる。
- * 片方にしか無い面情報は、残る矩形に重ならないことを確認して読み飛ばす。
- * 重なる場合は、消えたか増えた面情報である。
+ * 画面の外の面は一覧に入らないので、地図を動かすと一覧は変わる。片方にしか無い面は、
+ * 残る範囲に掛からなければ無視する。掛かるなら、消えたか増えた面。
  */
 function sameShapesWhereKept(last: ShapeFrame, next: ShapeFrame, kept: PixelRect): boolean {
   const a = last.shapes;
@@ -161,7 +150,10 @@ function sameShapesWhereKept(last: ShapeFrame, next: ShapeFrame, kept: PixelRect
   return true;
 }
 
-/** 形状は参照で比較する。feature-layer は変わらない形状に対して毎フレーム同じ `pieces` と `world` を渡す。 */
+/**
+ * 形は参照で比べる。`feature-layer.ts` は、変わらない形に毎フレーム同じ `pieces` と
+ * `world` を渡す。
+ */
 function sameShape(a: PolygonShapePrimitive, b: PolygonShapePrimitive): boolean {
   return (
     a.pieces === b.pieces &&
@@ -175,10 +167,8 @@ function sameShape(a: PolygonShapePrimitive, b: PolygonShapePrimitive): boolean 
 }
 
 /**
- * 面情報を描画する周回の番号（±360° の複製）を返す。線の太さだけが画面にかかる周回も含める。
- *
- * レイヤーを使うフレームと使わないフレームの両方がこの関数を使う。
- * 片方だけが端の周回を省くと、画面の縁の描画結果が変わってしまうためである。
+ * 面を描く写しの番号。線の太さだけが画面に掛かる写しも入れる。層を使うフレームも使わない
+ * フレームもこれを使う。違うと、画面の縁の絵が変わる。
  */
 export function shapeTurns(
   shape: PolygonShapePrimitive,
@@ -188,7 +178,7 @@ export function shapeTurns(
   return turnsOver(shapeBounds(shape.pieces), shape, camera, viewport);
 }
 
-/** 面 `shape` の一部の点の並び `points` を描く周回の番号。決め方は {@link shapeTurns} と同じ。 */
+/** 面 `shape` の点の並び `points` を描く写しの番号。決め方は {@link shapeTurns} と同じ。 */
 export function pointsTurns(
   points: readonly WorldPoint[],
   shape: PolygonShapePrimitive,
@@ -254,10 +244,7 @@ interface ShapeBounds {
   readonly maxLat: number;
 }
 
-/**
- * 形状ごとの外接矩形のキャッシュ。形状は破壊的に変更せず差し替えるため、参照をキーにすれば古い値が
- * 残らない。
- */
+/** 形ごとの範囲の控え。形は書き換えずに差し替えるので、参照で引ける。 */
 const boundsCache = new WeakMap<PolygonShapePrimitive['pieces'], ShapeBounds>();
 const pointsBoundsCache = new WeakMap<readonly WorldPoint[], ShapeBounds>();
 

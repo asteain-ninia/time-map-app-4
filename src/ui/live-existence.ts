@@ -1,24 +1,5 @@
-// UI layer — the LIVE time-existence resolver over the committed DomainProject.
-//
-// WHY THIS FILE EXISTS (教訓 5.5 / 5.6 / 5.29 — 単一の真実源):
-// The session store (U16) re-validates time-dependent selection on EVERY
-// time-change through an injected {@link ExistenceResolver} (existence.ts). The
-// store re-implements NO time logic — it calls the injected predicates opaquely.
-// The composition root must therefore supply predicates bound to the LIVE domain
-// root so a time change actually deselects a feature / vertex that ceased to
-// exist at the new time (FR-64 / FR-66 / FR-70). Before this, App.tsx created the
-// store with NO `existence` option, so it fell back to ALWAYS_PRESENT_RESOLVER
-// and the documented re-validation funnel was a silent no-op in the shipped app:
-// selecting a feature effective only in [t0, t1] then moving the timeline past t1
-// left it the active selection (property panel / delete / edit-move all acted on
-// a feature `resolveAt` no longer returned) even though the map had dropped it.
-//
-// The resolution rule is the SAME live-lookup the renderer / hit-test / knife use
-// (featuresAt / verticesAt), so "exists for re-validation" == "drawn / hittable"
-// — no second truth source that could drift. The resolver reads the root through
-// an injected `getRoot` thunk (NOT a captured snapshot, 教訓 5.6): the store is
-// created before its own state exists, so the root is read live at call time, the
-// same getRoot-ref pattern recordCommit uses.
+// 選択の見直しに使う、いまの根での存在の判定。描画や当たり判定と同じ関数を使うので、描かれるものと
+// 食い違わない。根は呼ばれるたびに `getRoot` で読む。
 
 import { displayedIntervals } from '../domain/hierarchy/sole-direct-domain';
 import type { DomainProject } from '../domain/persistence/index';
@@ -33,22 +14,17 @@ import { featureByIdAt, featureExistsAt, liveExistenceIndex, verticesAt } from '
 import { citedVertices, createOwnerSelectionCorrespondence } from './selection-boundaries';
 
 /**
- * Build an {@link ExistenceResolver} bound to the live domain root. The `getRoot`
- * thunk is read on every predicate call so the resolver always sees the CURRENT
- * committed root (a load / new / edit swaps it wholesale), never a stale capture.
+ * いまの根に結び付けた {@link ExistenceResolver} を作る。
  *
- * - `featureExistsAt(id, t)` — the feature is effective at `t` iff it appears in
- *   the union of every present anchor's snapshot at `t` (featuresAt). This is the
- *   exact set the renderer draws and the hit-test picks from (単一真実源).
- * - `vertexExistsAt(owner, vid, t)` — その年の持ち主の地物が `vid` を引いているか。
- *   頂点の体がどこかに在るだけでは足りない ―― 持ち主がその番号を引いていない年で
- *   選択を保つと、別の頂点の選択になってしまう。集約地物は自分の形を持たないので、
- *   その場合だけ頂点の体の存在（verticesAt）で答える。
+ * - `featureExistsAt(id, t)`: 地物がその年に存在するか。
+ * - `vertexExistsAt(owner, vid, t)`: その年に、持ち主の地物が `vid` を引いているか。
+ *   頂点がどこかに在るだけでは足りない。持ち主が引いていない年で選択を保つと、
+ *   別の頂点の選択になる。集約地物は自分の形を持たないので、頂点の存在だけで答える。
  */
 export function createLiveExistenceResolver(
   getRoot: () => DomainProject,
 ): ExistenceResolver {
-  // root の違う世代・Undo の対応を混ぜない。古い世代は Undo 履歴から外れれば回収できる。
+  // 根ごとにキャッシュを分ける。取り消しの履歴から外れた根の分は、回収される。
   type RootMemo = {
     readonly markedOwners: ReadonlySet<FeatureId>;
     readonly byOwner: Map<FeatureId, ReturnType<typeof createOwnerSelectionCorrespondence>>;
@@ -84,22 +60,21 @@ export function createLiveExistenceResolver(
       }
       return citedVertices(owner).has(vertexId);
     },
-    // B26: どこかの年に存在するかを返す（地図や一覧と同じ判定。`featureExistsAt` をどの年で呼んでも偽なら
-    // 偽）。歴史の錨が残っていても、どの年にも存在しない地物（下位領域が 1 つも無いままの集約地物など）は偽
-    // （問 2 の段 Q2-2）。編集・取り消しのあとに 1 回だけ計算する（年の移動では再計算しない）。
+    // どこかの年に存在するか。歴史の錨が残っていても、どの年にも存在しない地物（下位領域が
+    // 1 つも無い集約地物など）は偽。編集や取り消しの後に 1 度だけ計算し、年の移動では計算し
+    // 直さない。
     featureExistsInAnyYear: (featureId: FeatureId): boolean =>
       displayedIntervals(liveExistenceIndex(getRoot()), featureId).length > 0,
-    // すべての境界で一意にたどれた場合だけ、途中で元の番号が別の角に使われても対応関係を優先する。
-    // たどれない境界は undefined を返すので、元の番号や両端の規則は変わらない。
+    // 全部の境で一意にたどれたときだけ、途中で元の番号が別の角に使われていても、対応を優先する。
+    // たどれなければ undefined。
     confirmedCornerForTimeMove: (owner, vertexId, fromTime, toTime) => {
       const root=getRoot();
       if(!root.selectionRenames?.length || !memo(root).markedOwners.has(owner))return undefined;
       return correspondence(root,owner).confirmed(vertexId,fromTime,toTime);
     },
-    // 年の移動で、選んでいる頂点が移動先の年に同じ番号で居ないとき、書き置きの
-    // 対応で同じ角の別の番号を引く。輪の並びの位置では引かない ―― 削除と追加で
-    // 並びが変わると、同じ位置には別の頂点が居て、選択がそちらへ移ってしまう。
-    // 対応が無ければ undefined（選択は外れる）。
+    // 移動先の年に同じ番号の頂点が無いとき、記録された対応から、同じ角の別の番号を引く。無ければ
+    // undefined（選択は外れる）。輪の並びの位置では引かない。頂点の追加や削除で並びが変わると、
+    // 別の頂点に選択が移る。
     sameCornerVertexId: (
       ownerFeatureId: FeatureId,
       vertexId: VertexId,

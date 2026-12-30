@@ -71,10 +71,7 @@ function straightRuns(ring: GeoRing, clip: readonly Segment[], includePoint: (po
   return out;
 }
 
-/**
- * 座標の格子上の線分同士の交点を求める。分数のまま区間内にあるかを検査し、照合用にだけ浮動小数点へ
- * 戻す。
- */
+/** 2 本の線分の交点を、分数のまま正しく求める。照らし合わせるときだけ、数値に戻す。 */
 function exactIntersection(a: Segment, b: Segment): readonly [number, number] | undefined {
   let divisor = cross(a.delta, b.delta);
   if (divisor === 0n) return undefined;
@@ -87,8 +84,8 @@ function exactIntersection(a: Segment, b: Segment): readonly [number, number] | 
   return [at(0), at(1)];
 }
 
-// 計算ライブラリが出力した丸め前の交点を、厳密な分数から求めた候補と同じ位置かどうか照合する許容
-// 幅。座標の格子の 1 セルの 1/10000 である。丸め後の辺に近いだけの点は候補にしない。
+// ライブラリの出した交点と、正しい交点が同じかを見る幅（1 目盛りの 1/10000）。近いだけの点は、
+// 同じとしない。
 const MATCH = 1 / QUANTIZE_SCALE / 10000;
 const near = (p: WorldCoordinate, [x, y]: readonly [number, number]): boolean =>
   Math.abs(p.lon - x) <= MATCH && Math.abs(p.lat - y) <= MATCH;
@@ -104,9 +101,8 @@ function fitsSupport(p: WorldCoordinate, edge: Segment): boolean {
 }
 
 /**
- * ほぼ平行な線分の交点は、元の辺と分断線の両方に沿った細い帯で照合する。
- * 帯が長く重なる場合でも、座標の格子の 0.5 セルを超えるずれは認めない。
- * 0.5 セルの境界をまたいだときも、出力自体の丸め方は変えない。
+ * ほぼ平行な線分の交点は、両方の線に沿った細い帯で照らし合わせる。0.5 目盛りを超えるずれは
+ * 認めない。
  */
 function matchesEndpoint(p: WorldCoordinate, endpoint: Endpoint, run: Run): boolean {
   const [x, y] = endpoint.coordinate;
@@ -126,8 +122,8 @@ function matchesEndpoint(p: WorldCoordinate, endpoint: Endpoint, run: Run): bool
 }
 
 /**
- * 元のリングの連続した直線区間と、確認できた元の頂点および分断線との交点だけを根拠に頂点を
- * 復元する。複数の元の境界が当たる辺や、別の分断線の辺である可能性がある場合は推測で復元しない。
+ * 元の輪の直線の区間と、元の頂点、分断線との交点だけを根拠に、頂点を戻す。元の辺が
+ * 1 つに決まらないときは戻さない。
  */
 export function restoreCutBoundary(
   raw: GeoMultiPolygon,

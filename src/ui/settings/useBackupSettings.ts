@@ -1,24 +1,12 @@
-// UI layer (増分 8D / 設計書 G-5・FR-108、V12 の合格条件④): 設定の「保存とバックアップ」。
+// 設定の「保存とバックアップ」。自動保存の間隔（分）と残す世代の数は、アプリ全体の設定で、
+// `app-prefs.json` に置く。ほかの設定とは別に、`readAppPrefs` と `writeAppPrefs` で読み書きする。
 //
-// 自動保存の間隔（分）と残す世代の数は **アプリ全体の設定** で、保存ファイルではなく
-// この PC の userData（`app-prefs.json`）に置く（教訓 5.36 の境界: どのプロジェクトを
-// 開いても同じ間隔）。だから設定ダイアログの下書き（ストアのプロジェクト設定・アプリ全体
-// 設定）とは別の口で読み書きする: 読むのも書くのも型付きの IPC（`readAppPrefs` /
-// `writeAppPrefs`）で、主プロセスが書いたその場で自動保存へ効かせる。
-//
-// 下書きは文字列のまま持つ（打ちかけの「1」「12」を数へ丸めない）。［適用］とダイアログの
-// ［保存］で検証し、範囲外なら理由を出して書かない（教訓 5.26: 拒否理由は戻り値と画面の両方）。
-//
-// **いま世代がいくつ溜まっているか**も出す（設計書 §E.1 の V12 手順 (b)。V14 の入口）。
-// 数えるのは主プロセスの `countBackups`（ファイルを 1 つも開かない。パスは来ない）。
-//
-// 増分 8D の手直し:
-//   - **世代数を下げると、次の保存で古い世代がまとめて消える**。いまの数から消える数を出し、
-//     消える数が 1 つ以上なら［適用］／［保存］の前に確認を挟む（やめれば値は戻る）。
-//   - **書き込みの成否を見る**。書けなかったら入力を残して理由を出す（以前は「適用しました」と
-//     出し、再起動で既定へ戻って次の保存で世代が消えた）。
-//   - **確認の間と書き込み中は、設定の画面の全部の操作を止め**（`SettingsDialog`）、応答が来ても、
-//     頼んだあとに打ち直された下書きは上書きしない（以前は応答が、待っている間に打った値を消した）。
+// - 入力は文字列のまま持ち、［適用］か［保存］で検査する。
+// - 世代の数を減らすと、次の保存で古い世代がまとめて消える。その数を出し、書く前に確認する。
+//   今の数は `countBackups` で数える。
+// - 書けなければ、入力を残して理由を出す。
+// - 確認の間と書き込みの間は、設定の画面を操作させない（`SettingsDialog`）。応答が来ても、
+//   頼んだ後に変えられた入力は上書きしない。
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -51,10 +39,7 @@ export interface BackupSettingsField {
   readonly message: string;
 }
 
-/**
- * 世代数を下げたときに、次の保存で消える世代（増分 8D の手直し）。`deleteCount` が 1 以上の
- * ときだけ作る。
- */
+/** 世代の数を減らしたとき、次の保存で消える世代。1 つ以上消えるときだけ作る。 */
 export interface GenerationShrink {
   readonly sourceName: string;
   /** 次の保存で消える古い世代の数。 */
@@ -64,10 +49,8 @@ export interface GenerationShrink {
 }
 
 /**
- * 世代数を下げたときの確認（増分 8D の再手直し・司令塔の決定 2-3）。**下げたら必ず出す**。
- * 開いているファイルがなくて削除される数が分からなくても、ほかのファイルの世代は次に保存したときに
- * 新しい数を超える分だけ消えるので、確認なしに消える経路を残さない。いま開いているファイルで消える
- * 数が分かれば `known` に入れる（数を添えて表示する）。
+ * 世代の数を減らしたときの確認。減らしたら必ず出す。今のファイルで消える数が分からなくても、
+ * ほかのファイルの世代は、次に保存したときに消えるため。分かれば `known` に入れる。
  */
 export interface GenerationShrinkConfirm {
   /** 残す世代の数（下書きの値）。 */
@@ -88,7 +71,7 @@ export type BackupApplyOutcome =
   | 'needs-confirm'
   /** 書けなかった（理由は `writeError`。入力は残す）。 */
   | 'failed'
-  /** 応答が届く前に、呼び出した設定画面がもう閉じていた（呼び出し側は、いま出ている画面に触らない）。 */
+  /** 応答の前に、設定の画面が閉じていた。呼び出し側は、今の画面に触らない。 */
   | 'closed'
   /** 書き込み中なので落とした。 */
   | 'busy';
@@ -101,7 +84,7 @@ export interface UseBackupSettings {
   readonly generationsDraft: string;
   readonly setIntervalDraft: (value: string) => void;
   readonly setGenerationsDraft: (value: string) => void;
-  /** 直前の［適用］で出た理由（次の［適用］まで残す。教訓 5.12）。 */
+  /** 直前の［適用］で断られた理由。次の［適用］まで残す。 */
   readonly errors: readonly BackupSettingsField[];
   /** 直前の［適用］が書けたか（「適用しました」を出す）。 */
   readonly appliedOnce: boolean;
@@ -112,18 +95,15 @@ export interface UseBackupSettings {
   readonly generations: GenerationCount;
   /** 下書きが保存してある値と違うか。 */
   readonly dirty: boolean;
-  /**
-   * いまの下書きのまま書き込むと、次の保存で消える世代（世代数を下げたときだけ。消える数が 0 なら
-   * null）。入力欄の下に事前に表示する。
-   */
+  /** 今の入力のまま書くと、次の保存で消える世代。無ければ null。欄の下に先に出す。 */
   readonly shrinkPreview: GenerationShrink | null;
   /** 範囲内の世代数を下げたが、現在のファイルで消える数を出せない。 */
   readonly loweredWithoutCount: boolean;
   /** 確認を待っている「世代が消える」書き込み（［適用］／［保存］で、下げたら必ず出る）。 */
   readonly pendingShrink: GenerationShrinkConfirm | null;
   /**
-   * 検証して書く。世代数を下げて世代が消えるなら、`confirmShrink` が無い限り書かずに確認を
-   * 出す。変わっていなければ何もしない（教訓 5.24 の no-op ガード）。
+   * 検査して書く。世代が消えるなら、`confirmShrink` が無い限り、書かずに確認を出す。
+   * 変わっていなければ何もしない。
    */
   readonly apply: (options?: { readonly confirmShrink?: boolean }) => Promise<BackupApplyOutcome>;
   /** 「世代が消える」確認でやめる。世代数の下書きは保存してある値へ戻る。 */
@@ -159,11 +139,10 @@ export function validateBackupDraft(
 }
 
 /**
- * 世代数を `current` から `next` へ下げたとき、次の保存で消える世代の数（純粋）。
+ * 世代の数を `current` から `next` に減らしたとき、次の保存で消える数。
  *
- * 保存は世代を 1 つ足してから、上限を超えた古いものを消す。だから今 `count` 個あるとき、
- * 次の保存で消えるのは `count + 1 − next` 個（0 未満なら 0）。**下げたときだけ**数える ――
- * 上げた・同じときの「いつもの 1 個の入れ替わり」は利用者が選んだ結果ではない。
+ * 保存は 1 つ足してから古いものを消すので、`count + 1 − next` 個になる。減らしていないときは 0。
+ * いつもの 1 つの入れ替わりは数えない。
  */
 export function generationsToDelete(count: number, current: number, next: number): number {
   if (next >= current) return 0;
@@ -182,10 +161,10 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
   const [generations, setGenerations] = useState<GenerationCount>({ kind: 'loading' });
   // 閉じたあとに届いた応答で state を書かない（警告と、閉じた板の再描画を避ける）。
   const aliveRef = useRef(true);
-  // 下書きのバージョン。入力するたびに増える。書き込みの応答は、要求したときからバージョンが
-  // 変わっていないときだけ下書きを書き替える（待っている間に入力した値を消さない。GPT 指摘 4）。
+  // 入力の版。変えるたびに増える。書き込みの応答は、頼んだときから変わっていないときだけ、
+  // 入力を書き換える。
   const draftVersionRef = useRef(0);
-  // 書き込み中の印（state は描画の都合で遅れるので、二重の書き込みは ref で止める）。
+  // 書き込んでいるか。state は遅れて変わるので、二重の書き込みは ref で止める。
   const writingRef = useRef(false);
   useEffect(() => {
     aliveRef.current = true;
@@ -278,8 +257,7 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
         setPendingShrink(null);
         return 'unchanged';
       }
-      // 世代数を下げたら、確かめてから書く（増分 8D の手直し）。再手直し（司令塔の決定 2-3）:
-      // 開いているファイルが無くて数が分からなくても **いつも** 確かめる。
+      // 減らしたら、消える数が分からなくても確認する。
       const nextGenerations = result.value.backupGenerations;
       if (nextGenerations < saved.backupGenerations && options?.confirmShrink !== true) {
         setPendingShrink({ keep: nextGenerations, known: shrinkFor(nextGenerations) });
@@ -293,15 +271,15 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
       const versionAtRequest = draftVersionRef.current;
       let written: AppPrefsWriteResult;
       try {
-        // 変えた項目だけを書く。設定を開いたときにファイルを読めず既定値を出していても、触っていない項目を
-        // その値で上書きしない（B963）。
+        // 変えたものだけを書く。設定ファイルを読めずに既定値を出していても、触っていないものを
+        // 上書きしない。
         const { autoSaveIntervalMinutes, backupGenerations } = result.value;
         written = await port.writeAppPrefs({
           ...(autoSaveIntervalMinutes === saved.autoSaveIntervalMinutes ? {} : { autoSaveIntervalMinutes }),
           ...(backupGenerations === saved.backupGenerations ? {} : { backupGenerations }),
         });
       } catch {
-        // 例外の文は英語なので画面に出さない（B916）。
+        // 例外の文は英語なので画面に出さない。
         written = {
           ok: false,
           prefs: saved,

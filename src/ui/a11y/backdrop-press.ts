@@ -3,10 +3,11 @@
 import type { PointerEvent } from 'react';
 
 /**
- * 背後を覆う層の `onPointerDown`（または `onPointerDownCapture`）に渡す。何もしないと、押した所にフォーカスを
- * 受ける部品が無いのでフォーカスが `body` へ移り、Esc と Tab が画面に届かなくなる。`preventDefault` で移動を止め、
- * 既に画面の外にあれば画面へ戻す。画面は、覆う層と同じ親の中にある `aria-modal="true"` の要素である。下に重なった
- * 別の画面にフォーカスが残っているときも、画面の外にあると扱う。
+ * 背後を覆う層の `onPointerDown`（か `onPointerDownCapture`）に渡す。何もしないと、押したときに
+ * フォーカスが `body` へ移り、Esc と Tab が画面に届かなくなる。
+ *
+ * `preventDefault` で移るのを止め、もう画面の外にあれば画面へ戻す。画面は、覆う層と同じ親の
+ * 中にある `aria-modal="true"` の要素。
  */
 export function keepFocusOnBackdropPress(e: PointerEvent<HTMLElement>): void {
   e.preventDefault();

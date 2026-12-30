@@ -1,4 +1,4 @@
-// 分断線で面を分け、画面と同じ束ねで確定する検査の部品（技術方針 §6.27）。
+// 面を分けて、画面と同じ手順で確定するテストの部品。
 import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
@@ -26,7 +26,10 @@ import { splitOnScreen } from '../../test-support/screen-proposals';
 export const lineOf = (points: readonly LonLat[], closed = false) =>
   (closed ? createClosedKnifeLine : createOpenKnifeLine)(points.map(([lon, lat]) => createCoordinate(lon, lat)));
 
-/** `target` を線で分ける確定の手続きを始める。新しい地物の番号は NEW1・NEW2…。`places` は飛び地の行き先。続けて分けるときは、番号が重ならないよう `idsFrom` を進める。 */
+/**
+ * `target` を線で分ける、確定の手続きを始める。新しい地物の番号は NEW1・NEW2…。
+ * `places` は飛び地の行き先。続けて分けるときは、番号が重ならないように `idsFrom` を進める。
+ */
 export function beginSplit(root: DomainRoot, target: string, points: readonly LonLat[], { closed = false, inherit = 0, year = 1000, places = INITIAL_PLACES, idsFrom = 0 } = {}) {
   let n = idsFrom;
   let f = idsFrom;

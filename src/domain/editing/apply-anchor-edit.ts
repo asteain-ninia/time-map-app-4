@@ -1,15 +1,12 @@
-// 錨編集の確定。選んだ歴史の錨 1 つに、1 つ古い錨か 1 つ新しい錨の項目を写す（`anchor-edit.ts`）。
+// 「錨編集」の確定。選んだ歴史の錨 1 つに、隣の錨の項目を写す（`anchor-edit.ts`）。
 //
-// **書き換えるのは、選んだ錨が効いている期間だけ**（所有者の原則 2026-12-24「触っていない錨に影響を与えてはいけない」）。
-// 右サイドバーの保存は、直した値を、同じ値の続くより新しい錨へも引き継ぐ（`carry-forward.ts`）。錨編集は引き継がない。
-// 1 つ古い錨の値を写したときに引き継ぐと、触っていないより新しい錨の値まで変わる。
+// 書き換えるのは、選んだ錨が効いている期間だけ。右サイドバーの保存（`carry-forward.ts`）と違い、
+// より新しい錨へは引き継がない。1 つ古い錨の値を写して引き継ぐと、触っていない錨の値まで変わる。
 //
-// - 形: 写し元の輪と位置を入れ、隣と接する角は隣の頂点を使う。写した年より新しい年に、同じ頂点を引く隣の面情報が動くなら、
-//   その年から一緒に動く（吸着した頂点と同じ決まり。選んだ錨の期間の途中なら、その年で錨が割れる）。
-// - 上位領域: 所属変更の確定と同じ道を通す。引き継ぎだけを、選んだ錨の期間で止める。
-// - 写した後に隣の錨と中身が同じになっても、錨は消さない（B580 の決定）。
-//
-// 純粋。
+// - 形: 隣と接する角は隣の頂点を使う。より新しい年に隣が動くなら、その年から一緒に動く。
+//   期間の途中なら、その年で錨が分かれる。
+// - 上位領域: 所属変更の確定と同じ処理を使い、引き継ぎだけを選んだ錨の期間で止める。
+// - 写した後に隣の錨と中身が同じになっても、錨は消さない。
 
 import { pointIconOf, pointSizeOf } from '../point-appearance';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
@@ -65,17 +62,17 @@ import { copiedCornerTargets } from './extended-span-corners';
 import { repointThroughRemap } from './vertex-repoint';
 import { followReusedVertices } from './vertex-track-follow';
 
-/** 錨編集の提案の中身。値は確定のときに記録から引く。提案の `anchorTime` は選んだ錨の開始。 */
+/** 錨編集の提案。値は確定のときに記録から引く。提案の `anchorTime` は、選んだ錨の開始。 */
 export interface AnchorEditSnapshot {
   readonly anchorId: AnchorId;
   readonly choices: AnchorEditChoices;
-  /** 上位領域をコピーして直轄領を新しく作るときの採番用時刻（同じ提案を再適用しても同じ番号にする）。 */
+  /** 直轄領を新しく作るときの採番に使う時刻。同じ提案を当て直しても同じ番号になる。 */
   readonly mintTime: number;
 }
 
 /**
- * 上位領域をコピーできないとき（その年に存在しない・下位領域の配下に入る・面情報の下位領域が無い）に投げるエラー。
- * `message` は画面に表示する文。
+ * 上位領域を写せないとき（その年に存在しない・下位領域の下に入る・面の下位領域が無い）の例外。
+ * `message` は画面に出す文。
  */
 export class AnchorEditParentRefusedError extends Error {
   constructor(message: string) {
@@ -126,7 +123,7 @@ function withSeries(root: DomainProject, id: FeatureId, series: AnchorSeries): D
   return withHistories(root, root.histories.map((h) => (h.featureId === id ? { featureId: id, series } : h)));
 }
 
-/** 写し元の頂点の体を足し、もう引かない頂点の体を落とした錨の写し。 */
+/** 写し元の頂点を足し、引かなくなった頂点を外した錨の記録。 */
 function snapshotWith(entry: AnchorEntry, feature: Feature, bodies: readonly Vertex[]): AnchorEntry['anchor']['snapshot'] {
   const features = entry.anchor.snapshot.features.map((f) => (f.id === feature.id ? feature : f));
   return createAnchorSnapshot(
@@ -135,10 +132,7 @@ function snapshotWith(entry: AnchorEntry, feature: Feature, bodies: readonly Ver
   );
 }
 
-/**
- * 所属以外の項目を、`at` に始まる歴史の錨へ書き込む。書き込んだ歴史の錨は、隣の頂点の動きに追従する処理で
- * 分割されることがある。
- */
+/** 所属以外の項目を、`at` に始まる錨へ書く。隣の頂点の動きに追従すると、錨が分かれることがある。 */
 function writeOwnItems(
   root: DomainProject,
   featureId: FeatureId,
@@ -188,8 +182,8 @@ function writeOwnItems(
     i === pieces.length - 1 ? entry.end : null,
   ));
 
-  // 直轄領の名前・色をコピーしたなら、利用者が設定した値かどうかを、コピーした値と上位領域のその年の値から
-  // 判定し直す。対象は選んだ歴史の錨だけとする（ほかの歴史の錨へ値と印を引き継がない）。
+  // 直轄領の名前や色を写したなら、利用者が決めた値かどうかを、写した値と上位領域の値から決め直す。
+  // 選んだ錨だけに当てる。
   const marked = markDirectDomainEdits(before, { entries: spliced }, featureId, root.histories, at, calendar, 'anchorCopy').entries;
   const series = { entries: [...before.entries.slice(0, index), ...marked, ...before.entries.slice(index + 1)] };
   const next = withSeries(root, featureId, series);
@@ -200,7 +194,7 @@ function writeOwnItems(
   ));
 }
 
-/** 上位領域を写す。所属変更の確定と同じ道で、引き継ぎは `until`（次の錨の開始）で止める。 */
+/** 上位領域を写す。所属変更の確定と同じ処理を使い、`until`（次の錨の開始）で引き継ぎを止める。 */
 function writeParent(
   root: DomainProject,
   featureId: FeatureId,
@@ -233,8 +227,8 @@ function writeParent(
 }
 
 /**
- * 錨編集を適用した記録。選んだ歴史の錨がもう存在しない、またはコピーする項目が残っていない場合は、
- * 受け取った記録をそのまま返す。選んだ地物のほかの歴史の錨は、確定前と同じまま残す。
+ * 錨編集を当てた記録。選んだ錨が無いか、写す項目が残っていなければ、そのまま返す。
+ * 同じ地物のほかの錨は変えない。
  */
 export function applyAnchorEdit(
   root: DomainProject,
@@ -270,10 +264,7 @@ export function applyAnchorEdit(
   return withOtherAnchorsKept(next, featureId, before, index, calendar);
 }
 
-/**
- * 選んだ地物の系列のうち、選んだ歴史の錨の期間外を確定前の歴史の錨のままにする。選んだ歴史の錨の番号と
- * 終端も保つ。
- */
+/** 選んだ錨の期間の外を、確定の前の錨のままにする。選んだ錨の番号と終わりも保つ。 */
 function withOtherAnchorsKept(
   root: DomainProject,
   featureId: FeatureId,

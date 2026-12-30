@@ -1,33 +1,29 @@
-// U26 — Japanese guide text for the knife tool (FR-92 / FR-115).
-//
-// 操作ガイド文を画面上に常時表示し、現在のステートに応じて文面を切り替える (FR-92). The
-// strings live here (a single source) so the render/UI layer just selects by
-// phase and the wording is testable (教訓5.26 同一文言を UI とテストで共有).
+// ナイフツールの文。
 
 import { KNIFE_PHASE, type KnifeState } from './session';
 import { KNIFE_LINE_KIND, MIN_POINTS_TO_CLOSE, MIN_POINTS_TO_CUT } from './knife-line';
 
 /**
- * 断りの文に入れる、分割の操作の名前（「〜ので、分割を確定しませんでした。」）。画面のコマンドの名前
- * （`ui/shell/command-result-strings.ts` の `COMMAND_LABEL_TEXT.split`）と同じ語。
+ * 断りの文に入れる、操作の名前（「〜ので、分割を確定しませんでした。」）。
+ * `ui/shell/command-result-strings.ts` の `COMMAND_LABEL_TEXT.split` と同じ語にする。
  */
 export const MSG_SPLIT_OPERATION_NAME = '分割';
 
 export const KNIFE_GUIDE = {
   SelectTarget: '分割する末端地物を選択してください。',
   DrawCutEmpty: '対象面を分割する分断線を描いてください。',
-  // 確定の案内は、［一周の輪郭にする］が並ぶ 1280px の窓でもオプションバーの 1 行に収まる長さにする（311px。文字は 12px）。
+  // ［一周の輪郭にする］が並ぶ幅 1280px の画面でも、オプションバーの 1 行に収まる長さにする（文字
+  // 12px で 311px）。
   /** 確定できる点数（2 点）になったとき。 */
   DrawCutReady: '点を追加するか、Enter キーで確定します。',
-  /** 線を閉じた後（点はもう追加できない）。 */
   DrawCutClosed: '［分断線を確定］か Enter キーで確定します。',
-  /** 線を閉じられる点数（3 点）から。閉じ方も言うので、確定のほうは Enter キーだけを言って短くする。 */
+  /** 閉じ方も言うので、確定のほうは短くする。 */
   DrawCutClosable: 'Enter キーで確定します。最初の点の円をクリックすると、線が閉じます。',
   ChooseInheritor: '引き継ぎ先を選択し、確定してください。小さい方を囲んで表示しています。',
   EnterProperties: '新規地物のプロパティを入力してください。',
 } as const;
 
-/** 分割を断る理由の文（FR-115）。`split-geometry.ts` の `SPLIT_REJECT_MESSAGE` が引く。 */
+/** 分割を断る理由の文。 */
 export const SPLIT_REJECT_TEXT = {
   notTerminal: '集約地物は分割できません。末端地物を選択してください。',
   doesNotPierce: '分断線で対象面が 2 つに分割されていません。面の外から描き始めて、面を通り、面の外で描き終えてください。',
@@ -42,7 +38,7 @@ export const SPLIT_REJECT_TEXT = {
     '分断線の途中の区間が、分割後のいずれの面にも含まれませんでした。分断線を描き直してください。',
   chordEmptiesSide:
     '分断線の途中の区間で分割すると、片側に面が残りません。分断線を描き直してください。',
-  // 長いのは分割してできた形の辺で、分断線の途中に点を打っても直らない。取れる次の手は「別の場所で切る」。
+  // 長いのは、分けてできた形の辺なので、分断線に点を足しても直らない。別の場所で切るしかない。
   longEdge:
     '切り口が世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。別の位置で分割してください。',
   drawnLongEdge:
@@ -51,7 +47,7 @@ export const SPLIT_REJECT_TEXT = {
     '北極の頂点と南極の頂点が隣り合い、極へ向かう経線が決まらないため、分割できません。北極と南極の間に頂点を配置してください。',
 } as const;
 
-/** 世界を一周する輪郭を持つ面か、世界を一周する分断線での分割を断る文（`refusal-text.ts` が引く）。 */
+/** 世界を一周する面か、世界を一周する分断線での分割を断る文。 */
 export const CIRCLING_SPLIT_TEXT = {
   notDividedEndsAtPole:
     '分断線が極で終わっているため、対象面が 2 つに分割されていません。極を通り、別の海岸の外まで続く分断線を描いてください。',
@@ -71,10 +67,8 @@ export const CIRCLING_SPLIT_TEXT = {
 } as const;
 
 /**
- * The guide line for the current phase (FR-92). While drawing, the message
- * names how to confirm once the line can be confirmed (≥2, B594), and switches to the
- * 閉じる案内 once enough points are placed (≥3) so the固定円ヒント is surfaced only
- * when閉線 is actually possible (受け入れ基準3).
+ * いまの状態の案内の文。線を描いている間は、確定できる 2 点からは確定の仕方を、閉じられる
+ * 3 点からは閉じ方も言う。
  */
 export function knifeGuideText(state: KnifeState): string {
   switch (state.phase) {

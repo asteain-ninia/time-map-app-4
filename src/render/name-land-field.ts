@@ -77,7 +77,7 @@ function rasterize(rings: readonly (readonly PlanePoint[])[], grid: Grid): Uint8
   return land;
 }
 
-/** 通常の土地は従来の偶奇塗り。一周の片では外周の内側だけから、周を合わせた穴を引く。 */
+/** ふつうの土地は even-odd で塗る。一周の片では、外周の内側だけから、周を合わせた穴を引く。 */
 function rasterizeParts(parts: readonly LandFieldPart[], grid: Grid): Uint8Array {
   const ordinary = parts.filter((part) => !part.holesMayOverhang).flatMap((part) => part.rings);
   const land = ordinary.length === 0 ? new Uint8Array(grid.width * grid.height) : rasterize(ordinary, grid);

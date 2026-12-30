@@ -1,5 +1,4 @@
-// 地図の入力。ディスパッチャをカメラと当たり判定につなぎ、DOM のリスナーを登録する。ツールの入力の
-// 層から来るパンとズームも、同じディスパッチャを通す。
+// 地図の入力。DOM のリスナーを付け、ディスパッチャをカメラと当たり判定につなぐ。
 
 import type { MutableRefObject } from 'react';
 
@@ -35,14 +34,13 @@ import {
 import type { FeatureId } from '../../../domain/ids';
 import type { MountStore, MountTransients } from './shared';
 
-/** `PointerEvent.buttons` の左ボタンのビット。 */
 const LEFT_BUTTON_MASK = 1;
 
 export interface MountInputOptions {
   readonly store: MountStore;
   /** カメラの唯一の読み書き用ポート。描画側と同じ実体を使う。 */
   readonly ports: AddHostPorts;
-  /** pointer・wheel・contextmenu のリスナーを付ける、地図の入力の層。 */
+  /** 入力を受ける、地図の層。 */
   readonly hookTarget: HTMLElement;
   /** カーソルの座標を読むための、地図のセル。ツールの入力の層の上の移動も届く。 */
   readonly mapCell: HTMLElement;
@@ -69,14 +67,11 @@ export interface MountInputOptions {
     }) => readonly DescribedVertexCandidate[];
     readonly nameOf: (featureId: FeatureId) => string;
   };
-  /**
-   * ダイアログが開いたことを受け取る関数の置き場。ここで設定し、呼び出し側が開いた直後に呼ぶ。
-   * 押している途中なら、その押下を取り消す。
-   */
+  /** ダイアログが開いた直後に呼ぶ関数。押している途中なら取り消す。 */
   readonly boardOpenedRef: MutableRefObject<(() => void) | null>;
   /** 読み込みの開始を受け取る関数の置き場。編集のドラッグの途中なら、記録せずに取り消す。 */
   readonly loadStartedRef?: MutableRefObject<(() => void) | null>;
-  /** 編集のドラッグの間の年の扱いを、呼び出し側へ知らせる口（{@link DragYearHost}）。 */
+  /** ドラッグの間の、年の扱いを伝える口。 */
   readonly dragYearHostRef?: MutableRefObject<DragYearHost | null>;
   /** ホイールの 1 目盛りごとに、倍率を変える前に呼ぶ関数の置き場（上限・下限の断りに使う）。 */
   readonly wheelZoomNoticeRef?: MutableRefObject<
@@ -110,8 +105,7 @@ export function createMountInput(options: MountInputOptions): MountInput {
   const cameraPort: CameraPort = {
     read: () => ports.readCamera(),
     write: (camera) => {
-      // ここへ書くと onCameraChange が呼ばれ、ストアへも反映される。ここでストアへ直接書かない
-      // （全体表示などの変更と経路を分けない）。
+      // ストアへは、onCameraChange を通って反映される。ここで直接は書かない。
       ports.writeCamera(camera);
     },
   };
@@ -166,14 +160,12 @@ export function createMountInput(options: MountInputOptions): MountInput {
           transients.scheduleEditPreviewRedraw();
         });
 
-  // カーソルの座標を、間を空けてステータスバーへ渡す（移動のたびに React を描き直さない）。
-  // 最後の位置は必ず渡す。
+  // カーソルの座標を、間を空けてステータスバーへ渡す。最後の位置は必ず渡す。
   //
-  // 遅れて届く最後の分は、地図の外へ出たときと後始末のときに取り消す。取り消さないと、
-  // 消した座標がまた出たり、破棄したレンダラーを使ったりする。
+  // 地図の外へ出たときと片付けのときに、待っている分を取り消す。取り消さないと、消した座標がまた
+  // 出る。
   let cursorReadoutDisposed = false;
-  // 地図の上にある間の、最後のポインターの位置。カメラだけが変わったときに、座標を計算し直すのに
-  // 使う。
+  // 最後のポインターの位置。カメラだけが動いたときに、座標を計算し直す。
   let lastCursorClient: { readonly x: number; readonly y: number } | null = null;
   const publishCursorPosition = throttleTrailing(
     (clientX: number, clientY: number): void => {
@@ -191,8 +183,8 @@ export function createMountInput(options: MountInputOptions): MountInput {
     prevCamera = s.camera;
     if (lastCursorClient !== null) publishCursorPosition(lastCursorClient.x, lastCursorClient.y);
   });
-  // ボタンの解放を取りこぼした押下は、記録せずに取り消す。残すと、歴上点が変えられないままになり、
-  // 次のクリックの解放が古いドラッグの確定になる。パンも終えるが、断りは出さない。
+  // 離したことを受け取れなかった操作は、記録せずに取り消す。残すと、
+  // 歴上点を変えられないままになり、次のクリックで古いドラッグが確定する。
   const cancelledFor = (heldEdit: boolean, cause: DragCancelCause): void => {
     if (!heldEdit) return;
     options.dragYearHostRef?.current?.cancelled(cause, store.getState().currentTime);
@@ -204,8 +196,8 @@ export function createMountInput(options: MountInputOptions): MountInput {
     cancelledFor(heldEdit, DRAG_CANCEL_CAUSE.LostRelease);
   };
   /**
-   * 同じポインターの `pointerdown` がもう一度来たら、前の解放を取りこぼしている（押している
-   * 間にほかのボタンを押しても `pointerdown` は来ない）。
+   * 同じポインターの `pointerdown` がまた来たら、前に離したことを受け取れていない。
+   * 押したままほかのボタンを押しても、`pointerdown` は来ない。
    */
   const dropPressBeforeNewPress = (pointerId: number): void => {
     if (dispatcher.isTracking(pointerId)) dropLostPress(pointerId);
@@ -225,8 +217,7 @@ export function createMountInput(options: MountInputOptions): MountInput {
 
   const onPointerDown = (e: PointerEvent): void => {
     dropPressBeforeNewPress(e.pointerId);
-    // 待っている描画を先に実行する。描画は間引いているので、そのままだと、見えている地物と違う
-    // 地物に当たることがある。
+    // 待っている描画を先に済ませる。済ませないと、見えているものと違う地物に当たる。
     transients.flushRedraw();
     const { x, y } = toSurface(e.clientX, e.clientY);
     // 一覧は押すたびに閉じ、要るときだけ出し直す。
@@ -281,8 +272,8 @@ export function createMountInput(options: MountInputOptions): MountInput {
     // 地図の外で離した押下を残さない。出ている一覧はそのままにする。
     candidateGesture?.leave();
   };
-  // ドラッグの途中の Escape で、元の位置へ戻す。window のキャプチャの段階で受け取り、
-  // 取り消したときは伝播を止める（同じ Escape で選択まで解除されないように）。
+  // ドラッグ中の Escape で、元の位置へ戻す。先に受け取って伝播を止める。止めないと、同じ
+  // Escape で選択まで外れる。
   const keyWindow = hookTarget.ownerDocument.defaultView;
   const onKeyDown = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape') return;
@@ -291,7 +282,7 @@ export function createMountInput(options: MountInputOptions): MountInput {
     e.preventDefault();
     e.stopImmediatePropagation();
   };
-  // ブラウザの右クリックメニューを出さない。アプリのメニューは pointerdown で開いている。
+  // ブラウザのメニューを出さない。
   const onContextMenu = (e: MouseEvent): void => e.preventDefault();
   const onWheel = (e: WheelEvent): void => {
     // ページのスクロールを抑止し、ホイール操作をズームとして扱う。
@@ -306,7 +297,7 @@ export function createMountInput(options: MountInputOptions): MountInput {
   hookTarget.addEventListener('pointercancel', onPointerCancel);
   hookTarget.addEventListener('pointerleave', onPointerLeave);
   hookTarget.addEventListener('contextmenu', onContextMenu);
-  // `preventDefault` を効かせるため `passive: false` にする。
+  // `preventDefault` を効かせるため。
   hookTarget.addEventListener('wheel', onWheel, { passive: false });
   keyWindow?.addEventListener('keydown', onKeyDown, true);
   keyWindow?.addEventListener('blur', dropPressesOnWindowLeft);
@@ -315,9 +306,8 @@ export function createMountInput(options: MountInputOptions): MountInput {
   mapCell.addEventListener('pointermove', onCursorMove);
   mapCell.addEventListener('pointerleave', onCursorLeave);
 
-  // ツールの入力の層から、パンとズームを受ける口。ツールの層が地図を覆うので、
-  // ここへ渡してもらわないと、描いている間に中ボタンのパンとホイールが効かない。左ボタンはツールが
-  // 使うので、受けない。
+  // ツールの層から、移動と拡大を受ける口。ツールの層が地図を覆うので、これが無いと、描いている間に
+  // 中ボタンとホイールが効かない。左ボタンは受けない。
   cameraInputRef.current = {
     wheel: (clientX, clientY, deltaY, deltaMode): void => {
       const { x, y } = toSurface(clientX, clientY);
@@ -329,8 +319,7 @@ export function createMountInput(options: MountInputOptions): MountInput {
       // 当たり判定の前に、待っている描画を実行する。
       transients.flushRedraw();
       const { x, y } = toSurface(clientX, clientY);
-      // 捕捉先は、イベントが起きたツールの層にする。層の外へ出ても追える。
-      // 解放はディスパッチャがする。
+      // 捕捉するのは、押されたツールの層。離すのはディスパッチャが行う。
       dispatcher.pointerDown(
         PointerDispatcher.normalize(e, x, y),
         e.currentTarget as Element | null ?? undefined,
@@ -350,8 +339,8 @@ export function createMountInput(options: MountInputOptions): MountInput {
     pointerCancel: (pointerId): void => {
       dispatcher.pointerCancel(pointerId);
     },
-    // 計測中の左ドラッグを、パンとして始める。計測の層が、しきい値を超えたときに呼ぶ。
-    // ボタンを中ボタンに書き換えて、同じ経路に通す。基準は最初に押した位置。
+    // 測っている間の左ドラッグを、地図の移動にする。中ボタンに書き換えて、同じ経路に通す。基準は、
+    // 最初に押した位置。
     beginPan: (e, pressClientX, pressClientY): void => {
       dropPressBeforeNewPress(e.pointerId);
       transients.flushRedraw();
@@ -365,8 +354,7 @@ export function createMountInput(options: MountInputOptions): MountInput {
     },
   };
 
-  // モードかツールが変わったら、進行中の操作を捨てる（教訓 5.2）。ツールだけが
-  // 変わることもあるので、両方を見る。
+  // モードかツールが変わったら、途中の操作を捨てる。ツールだけが変わることもある。
   let prevMode = store.getState().mode;
   let prevActiveTool = store.getState().activeTool;
   // 計測の開始と終了でも捨てる。モードもツールも変わらないことがあるので、別に見る。
@@ -398,8 +386,8 @@ export function createMountInput(options: MountInputOptions): MountInput {
     dispatcher.onModeChange();
   });
 
-  // 編集のドラッグの間は、歴上点を変えさせない（`docs/ui-redesign/README.md` の B-3）。
-  // 設定の補正だけは止められないので、上の監視が取り消す。
+  // ドラッグの間は、歴上点を変えさせない。設定の変更で範囲の外になったときだけは止められないので、
+  // 上の監視が取り消す。
   const removeTimeGate = store.getState().addTimeChangeGate((time, source) => {
     if (source === TIME_CHANGE_SOURCE.RangeClamp || !dispatcher.holdsEditPress) return false;
     // 同じ歴上点への書き込みは変更とみなさない。
@@ -426,8 +414,8 @@ export function createMountInput(options: MountInputOptions): MountInput {
     if (foldedPan || foldedSelect) candidateGesture?.cancel();
   };
 
-  // 読み込みが始まったら、反映を待たずに取り消す。待つと、その前に離した操作が、もう替わる書類へ
-  // 記録される。
+  // 読み込みが始まった時点で取り消す。反映まで待つと、その間に離した操作が、
+  // もう替わるプロジェクトへ記録される。
   if (options.loadStartedRef !== undefined) {
     options.loadStartedRef.current = (): void => {
       if (!dispatcher.holdsEditPress) return;

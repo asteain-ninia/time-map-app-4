@@ -1,5 +1,5 @@
-// B227: 整合性検査の集合演算に入る前に、境界だけから重なりが無いと分かる組を除外する。true は
-// 証明できた場合だけ返す。座標・頂点列・片には手を加えない。判定できない組は旧 U06 へ戻す。
+// 境界だけから重なりが無いと分かる組を、集合演算の前に除く。真を返すのは証明できたときだけで、
+// 判定できない組は集合演算に任せる。
 import type { WorldCoordinate } from '../coordinate';
 import { orientationSign, pointInCells, POINT_LOCATION } from '../geometry/predicates';
 import { quantizeScalar, QUANTIZE_SCALE, toCell } from '../geometry/quantize';
@@ -44,7 +44,7 @@ interface Box {
   readonly minY: number;
   readonly maxY: number;
 }
-const GAP = 8; // U06 格子の数目盛り。除外できる範囲を狭めるだけで、U06 の許容値は変えない。
+const GAP = 8; // 目盛り数個分のすき間。除ける範囲を狭めるだけで、集合演算の許容幅は変えない。
 const MAX_VERTICES = 250_000;
 const MAX_RINGS = 64;
 const MAX_SCAN = 500_000;
@@ -103,7 +103,7 @@ function strictlySeparated(a: Edge, b: Edge): boolean {
   return byLine(a, b) || byLine(b, a);
 }
 
-/** 経度順の辺だけを走査する。全走査が病的な場合は従来の計算へ戻す。 */
+/** 経度の順に並べ、届く辺だけを比べる。比べる数が多すぎるときは、集合演算に任せる。 */
 function scan(
   a: Ring, b: Ring, visit: (e: Edge, f: Edge) => boolean, budget: { left: number; }, self = false,
 ): boolean {
@@ -166,8 +166,8 @@ function pointKey(p: Point): string {
 }
 
 /**
- * 同じ片の輪どうしは、共通端点が 1 つだけなら許容する。外周の外側および穴の内側（非土地側）が
- * 重ならないことを確認する。辺の重なり・T 字・交差・複数接点・近接がある場合は退避する。
+ * 同じ片の輪どうしは、端点を 1 つだけ共有してよい。土地でない側が重ならないことを確かめる。
+ * 辺の重なり・途中での接触・交差・複数の接点・近すぎる辺があれば、集合演算に任せる。
  */
 function internalContact(a: Ring, b: Ring, budget: { left: number }): readonly [number, number] | null | undefined {
   let contact: readonly [number, number] | null = null;
@@ -209,7 +209,7 @@ function makePolygon(poly: GeoPolygon, budget: { left: number }): Polygon | unde
       const prev = rings[j]!;
       const touch = internalContact(prev, ring, budget);
       if (touch === undefined) return undefined;
-      // 接点で途切れる区間も共通の輪の関係判定（§5.44）で確かめる。
+      // 接点で途切れる区間も共通の輪の関係判定で確かめる。
       if (j === 0) {
         if (!cellRingStrictlyContains(prev.relationRing, ring.relationRing)) return undefined;
       } else if (!ringsAreOutside(prev, ring)) return undefined;
@@ -226,8 +226,8 @@ function makePolygon(poly: GeoPolygon, budget: { left: number }): Polygon | unde
   return { rings, cells: rings.map(r => r.cells), box: boxOf(rings[0]!.points), contacts };
 }
 
-// 共有頂点の周りで、各輪の土地を向く扇形が重ならないか調べる。
-// 辺の向きの角度順は三角関数で近似せず、厳密な幾何述語で並べる。
+// 共有頂点の周りで、各輪の土地を向く扇形が重ならないかを調べる。辺の向きは、三角関数ではなく厳密な
+// 幾何の判定で並べる。
 function half(o: WorldCoordinate, p: WorldCoordinate): number {
   return p.lat > o.lat || (p.lat === o.lat && p.lon > o.lon) ? 0 : 1;
 }
@@ -279,9 +279,11 @@ function contactDisjoint(a: Ring, ai: number, b: Ring, bi: number): boolean {
   return sectorDisjoint(a, ai, b, bi, 'cell') && sectorDisjoint(a, ai, b, bi, 'raw');
 }
 
-/** 複数の輪の集まる点で、各片の土地は全ての輪の土地側扇形の共通部分。
- * 外周の内側から穴の内側を引くため、輪ごとに単独で他方の輪と比べるのでは不十分。
- * 全方向を厳密な角度順に並べ、隣接方向の間の開いた扇形を一つずつ比べる。 */
+/**
+ * 複数の輪が集まる点では、片の土地は、すべての輪の土地側の扇形の共通部分になる。輪を
+ * 1 つずつ相手の輪と比べるだけでは足りない。全部の方向を角度の順に並べ、隣り合う方向の間を
+ * 1 つずつ比べる。
+ */
 function incidentSectorsDisjoint(a: readonly Incident[], b: readonly Incident[], space: 'raw' | 'cell'): boolean {
   const incident = [...a, ...b];
   const o = a[0]!.ring.points[a[0]!.i]![space];
@@ -355,9 +357,9 @@ function disjointPolygons(a: Polygon, b: Polygon, budget: { left: number; }): bo
       return strictlySeparated(e, f);
     }, budget)) return false;
   }
-  // 境界を横切ることも、接点で内側が重なることもない。非共有点があれば輪ごとに内外を判定する。
-  // 全点が共有されていても辺が共有されない（弦になる）場合があるため、その中点を判定する。全辺が
-  // 完全に共有され、かつ反対側なら、その輪のすべての境界で土地が接するだけになる。
+  // 境界を横切らず、接点で内側も重ならないので、共有していない点があれば、輪ごとに内外を調べる。
+  // 全部の点を共有していても、辺を共有しなければ（弦になる）、その辺の中点で調べる。
+  // 全部の辺を共有していて反対側にあれば、土地は接するだけである。
   const samples = (x: Polygon, y: Polygon, shared: ReadonlySet<Point>, sharedEdges: ReadonlySet<Edge>): boolean => {
     for (const r of x.rings) {
       const p = r.points.find(v => !shared.has(v));

@@ -1,86 +1,47 @@
-// U14 — SHARED domain validator for the SEMANTIC range/order constraints on the
-// persisted settings surface (FR-109 / FR-110). Domain layer: pure, framework-free.
-//
-// WHY THIS EXISTS (bug-hunt fix): the Zod schema (`./schema`) validates most
-// numeric settings as a bare finite number with NO range or ordering refinement.
-// The UI's settings form DID enforce these rules (zoom 0.1×..10000× + min ≤ max,
-// flattening ∈ [0,0.99], timelineMinYear < timelineMaxYear, gridOpacity ∈ [0,1],
-// renderFps ∈ [1,60], snapDistance ≥ 0, …), but only on the UI confirm path —
-// a crafted / corrupted manifest loaded straight through the parse boundary
-// (`parseManifest` → Zod) bypassed every one of them. The result was a
-// structurally "valid" project carrying timelineMinYear > timelineMaxYear,
-// renderFps = 0, zoomMin > zoomMax, flattening > 0.99 (degenerate geodesy near 1),
-// gridOpacity outside [0,1], snapDistance ≤ 0, etc. — values that break timeline
-// derivation / rendering / area math, and which the domain consistency layer
-// (`./consistency`, feature-graph semantics) does not cover.
-//
-// SINGLE SOURCE OF TRUTH (教訓 5.19 / 5.36): the range/order RULES now live here
-// ONCE, at the domain layer, and are enforced at BOTH ends:
-//   - the persistence schema enforces them via `superRefine` (the load boundary),
-//   - the UI settings validation imports these SAME predicates/bounds (the
-//     confirm boundary), so the form and the file can never disagree.
-// The domain layer must not import the UI's setting TYPES (技術方針 2.13 layering),
-// so this module declares the rules over plain numeric inputs; the UI passes its
-// live values in. Bounds that already have a domain home (year magnitude via
-// `../time/validate`, grid spacings via `../basemap/grid`) are NOT re-declared —
-// they are referenced from their owning module.
+// 設定の値の範囲と、大小の順の決まり。設定画面の検査と、ファイルの読み込みが使う。
+// 片方だけで確かめると、画面では入れられない値が、ファイルからは入る。
 
 import { isGridSpacing } from '../basemap/grid';
 
-// --- numeric bounds (single place each rule's constant lives, 教訓 5.19) ------
-
-/** Alpha/opacity is a fraction in [0, 1] (grid opacity, fill/selected opacity). */
+/** 透明度の範囲。 */
 export const OPACITY_MIN = 0;
 export const OPACITY_MAX = 1;
 
-/** Area-label screen-occupancy threshold is a fraction in [0, 1] (FR-109). */
+/** 面積ラベルを出す、画面に占める割合の範囲。 */
 export const OCCUPANCY_MIN = 0;
 export const OCCUPANCY_MAX = 1;
 
-/**
- * Snap distance is a non-negative px radius (FR-110); a negative radius is
- * meaningless and a non-positive radius simply disables snapping (so 0 is the
- * inclusive floor).
- */
+/** 吸着の距離の下限（ピクセル）。0 なら吸着しない。 */
 export const SNAP_DISTANCE_MIN = 0;
 
-/** Vertex-marker display cap is a non-negative integer (FR-110; 0 == show none). */
+/** 頂点の印の数の上限の、下限。0 なら出さない。 */
 export const VERTEX_MARKER_CAP_MIN = 0;
 
-/**
- * Undo-stack depth limit is a positive integer (FR-74). At least one unit must be
- * retainable; the history clamps a value < 1 to 1 (withLimit), but a persisted /
- * confirmed value must already be a valid positive integer.
- */
+/** 元に戻せる回数の下限。 */
 export const UNDO_STACK_SIZE_MIN = 1;
 
-/** Render update rate is clamped to [1, 60] FPS (FR-110). */
+/** 描画の頻度の範囲（FPS）。 */
 export const MIN_RENDER_FPS = 1;
 export const MAX_RENDER_FPS = 60;
 
-/**
- * 扁平率は 0（球）以上 0.99 以下（FR-109。所有者の裁定 2026-12-24、B442）。1 では極半径が 0 になり、
- * 1 のひとつ手前では測地の式が倍精度で距離・面積を保てない。上限ちょうども入れられる。
- */
+/** 扁平率の範囲。0 は球。1 では極の半径が 0 になり、1 に近いと距離と面積が正確に計算できない。 */
 export const FLATTENING_MIN = 0;
 export const FLATTENING_MAX = 0.99;
 
-/** FR-10 user-settable zoom-limit boundary: [0.1×, 10000×]. */
+/** 拡大率の範囲。 */
 export const ZOOM_LIMIT_FLOOR = 0.1;
 export const ZOOM_LIMIT_CEIL = 10000;
-
-// --- pure predicates (the RULES, single source for schema + UI) --------------
 
 function isFiniteNumber(n: number): boolean {
   return typeof n === 'number' && Number.isFinite(n);
 }
 
-/** Equator length must be a finite, strictly-positive km value (FR-109 / U04). */
+/** 赤道長（km）として正しいか。 */
 export function isValidEquatorKm(equatorKm: number): boolean {
   return isFiniteNumber(equatorKm) && equatorKm > 0;
 }
 
-/** Flattening must be finite and in [0, 0.99]. */
+/** 扁平率として正しいか。 */
 export function isValidFlattening(flattening: number): boolean {
   return (
     isFiniteNumber(flattening) &&
@@ -89,62 +50,55 @@ export function isValidFlattening(flattening: number): boolean {
   );
 }
 
-/** An opacity/occupancy fraction in [0, 1]. */
+/** 0 以上 1 以下か。 */
 export function isValidUnitFraction(v: number): boolean {
   return isFiniteNumber(v) && v >= OPACITY_MIN && v <= OPACITY_MAX;
 }
 
-/** Grid spacing must be one of the allowed spacings (delegates to U18, 単一真実源). */
+/** 選べる経緯線の間隔か。 */
 export function isValidGridSpacing(spacingDeg: number): boolean {
   return isGridSpacing(spacingDeg);
 }
 
-/** Render FPS must be finite and in [1, 60]. */
+/** 描画の頻度として正しいか。 */
 export function isValidRenderFps(fps: number): boolean {
   return isFiniteNumber(fps) && fps >= MIN_RENDER_FPS && fps <= MAX_RENDER_FPS;
 }
 
-/** Snap distance must be finite and ≥ 0. */
+/** 吸着の距離として正しいか。 */
 export function isValidSnapDistancePx(px: number): boolean {
   return isFiniteNumber(px) && px >= SNAP_DISTANCE_MIN;
 }
 
-/** Vertex-marker cap must be a non-negative integer. */
+/** 頂点の印の数の上限として正しいか。 */
 export function isValidVertexMarkerCap(cap: number): boolean {
   return isFiniteNumber(cap) && Number.isInteger(cap) && cap >= VERTEX_MARKER_CAP_MIN;
 }
 
-/** Undo-stack depth limit must be a positive integer (FR-74). */
+/** 元に戻せる回数として正しいか。 */
 export function isValidUndoStackSize(size: number): boolean {
   return isFiniteNumber(size) && Number.isInteger(size) && size >= UNDO_STACK_SIZE_MIN;
 }
 
-/** 右サイドバーの「地物一覧」の高さ（px）として読める値。画面に入りきらない分は、表示するときに縮める。 */
+/**
+ * 右サイドバーの「地物一覧」の高さ（ピクセル）として正しいか。画面に入りきらない分は、
+ * 表示するときに縮める。
+ */
 export function isValidSidebarListHeight(px: number): boolean {
   return Number.isInteger(px) && px > 0 && px <= 100_000;
 }
 
-/** A single zoom magnitude must be finite and inside the FR-10 boundary [0.1, 10000]. */
+/** 拡大率が範囲の中か。 */
 export function isWithinZoomBoundary(v: number): boolean {
   return isFiniteNumber(v) && v >= ZOOM_LIMIT_FLOOR && v <= ZOOM_LIMIT_CEIL;
 }
 
-// --- order constraints (the cross-field RULES) -------------------------------
-
-/**
- * The timeline range must be NON-EMPTY and correctly ordered: minYear strictly
- * less than maxYear. A reversed or zero-width range breaks every timeline
- * derivation (interval enumeration, slider extent, anchor placement).
- */
+/** タイムラインの下限の年が、上限の年より小さいか。同じ年も認めない。 */
 export function isValidTimelineOrder(minYear: number, maxYear: number): boolean {
   return isFiniteNumber(minYear) && isFiniteNumber(maxYear) && minYear < maxYear;
 }
 
-/**
- * The zoom limits must be correctly ordered (min ≤ max). Order is only meaningful
- * once both ends are individually within the allowed boundary; a caller that
- * wants the full FR-10 rule should also check {@link isWithinZoomBoundary} on each.
- */
+/** 拡大率の下限が、上限以下か。それぞれの範囲は {@link isWithinZoomBoundary} で確かめる。 */
 export function isValidZoomOrder(zoomMin: number, zoomMax: number): boolean {
   return isFiniteNumber(zoomMin) && isFiniteNumber(zoomMax) && zoomMin <= zoomMax;
 }

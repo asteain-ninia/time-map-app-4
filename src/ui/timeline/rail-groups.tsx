@@ -1,4 +1,4 @@
-// UI layer (U21 / 時刻レール): 操作列のまとまりのうち、状態を持たないもの。行にも「≫」の中にも同じものを出す。
+// 時間軸の操作のボタンのうち、状態を持たないもの。行にも「≫」の中にも同じものを出す。
 
 import { PLAYBACK_SPEEDS, type PlaybackSpeed } from './playback';
 import { RAIL_STRINGS } from './rail-strings';
