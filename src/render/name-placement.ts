@@ -22,7 +22,7 @@ import {
   type LandFieldPart,
   type PlanePoint,
 } from './name-land-field';
-import { glyphShift, glyphWidth, isBlankName, splitGlyphs, textWidth, verticalCells, wrapName } from './name-lines';
+import { glyphShift, glyphWidth, isBlankName, LINE_PITCH, splitGlyphs, textWidth, verticalCells, wrapName } from './name-lines';
 import type { WorldPoint } from './vtransform';
 
 export const NAME_LAYOUT = {
@@ -68,8 +68,6 @@ export type NamePlacement =
 
 /** 最大からこの割合の範囲の置き方は、大きさが同じとみなして選ぶ。 */
 const NEAR_LARGEST = 0.9;
-/** 折り返した行の間隔（字の大きさに対する比）。 */
-const LINE_PITCH = 1.2;
 /** 字の間の空きの上限（字の大きさに対する比）。 */
 const MAX_LEVEL_GAP = 0.8;
 const MAX_WRAPPED_GAP = 0.2;

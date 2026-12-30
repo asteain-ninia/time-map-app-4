@@ -16,6 +16,7 @@
 
 import type { Camera, Viewport, ZoomRange } from './camera';
 import type { PlacedName } from './name-placement';
+import type { WrappedLabel } from './label-extent';
 import type { ScreenPoint, WorldPoint } from './vtransform';
 
 // --- 描画バッチ: 1 フレーム分の宣言的な記述 ---------------------------------
@@ -209,6 +210,7 @@ export interface LabelPrimitive {
   readonly kind: 'label';
   readonly at: WorldPoint;
   readonly text: string;
+  readonly wrapped?: WrappedLabel;
   /** CSS ピクセル単位の画面上で一定のフォントサイズ。ズーム率からは算出しない。 */
   readonly fontPx: number;
   readonly fill: string;

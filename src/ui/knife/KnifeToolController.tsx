@@ -126,6 +126,7 @@ export interface KnifeDrawSink {
 }
 
 export interface KnifeToolControllerProps<S> {
+  readonly carveEndNotice?: (targetId: FeatureId) => string | null;
   readonly store: StoreApi<SessionStore<S>>;
   /** 選んだまま存在しない年の地物の名前を引く口（B158。上の帯の `describeAbsent` と同じもの）。 */
   readonly describeAbsent?: DescribeAbsent<S> | undefined;
@@ -908,6 +909,11 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
         : [KNIFE_STRINGS.pieceLabel(only.number, KNIFE_DIRECTION_LABEL[only.direction], null)],
     );
   }, [enteringResult, inheritIndex]);
+  const liveRevision = useLiveRevision(store);
+  const endNotice = useMemo(
+    () => enteringProperties && knife.targetId !== null ? props.carveEndNotice?.(knife.targetId) ?? null : null,
+    [enteringProperties, knife.targetId, props.carveEndNotice, liveRevision],
+  );
   useEffect(() => {
     if (addDraft === undefined || !enteringProperties) return;
     const mine: AddDraftPrompt = {
@@ -925,7 +931,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       onSave: runKnifeSave,
       onCancel: knifeCancel,
       busyLabel: saveBusy ? KNIFE_STRINGS.committing : null,
-      note: namedPiecesNote,
+      note: endNotice === null ? namedPiecesNote : `${namedPiecesNote ?? ''}${endNotice}`,
       onDirtyChange: onPropertiesDirtyChange,
     };
     addDraft.set(mine);
@@ -937,6 +943,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
     addDraft,
     enteringProperties,
     enteringTimeKey,
+    endNotice,
     knifeCarriedFields,
     runKnifeSave,
     knifeCancel,
@@ -1230,7 +1237,6 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   // 掴んだ対象が引けない・掴んでいなくて選んだ地物がその年に存在しないときは、上の帯と同じく
   // 「（この年には存在しません）」と言う（B158）。
   const knifeAbsentText = useAbsentTargetText(store, props.describeAbsent, knife.targetId);
-  const liveRevision = useLiveRevision(store);
   const knifeTargetName = useMemo(() => {
     if (knife.targetId === null) return knifeAbsentText;
     const feature = resolveFeature(knife.targetId);

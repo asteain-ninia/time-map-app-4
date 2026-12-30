@@ -17,7 +17,7 @@ import {
   suspendsContextMenu,
   type FocusOwner,
 } from '../../shell/focus-owner';
-import { TOOL_ID, toolShowsVertexHandles } from '../../shell/tools';
+import { TOOL_ID, isSelectTool, toolShowsVertexHandles } from '../../shell/tools';
 import { EDIT_MODE, type EditMode, type ToolId } from '../../state/session';
 import type { AggregateMovePlan } from '../../../domain/editing/move';
 import { aggregateMoveAt, aggregateMoveBlock, carriedEditOf, committedVertexRenames, type AggregateMoveBlock, type CarriedEdit } from '../aggregate-move';
@@ -321,6 +321,15 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
       {
         getSelection: () => store.getState().selection,
         restoreSelection: (sel) => store.getState().restoreSelection(sel),
+        tryToggleMarkedFeature: (id) => {
+          const s = store.getState();
+          // 選択の道具で直せるときだけ。頂点操作の修飾キーや閲覧時の選択を変えない。
+          if (s.mode !== EDIT_MODE.Edit || !isSelectTool(s.activeTool)) return false;
+          if (id !== null && featureByIdAt(s.domain, s.currentTime, id) !== undefined) {
+            s.toggleFeatureMark(id);
+          }
+          return true;
+        },
       },
       surfaceToWorld,
       rectangleResolver,
