@@ -1,9 +1,5 @@
-// ドメイン層（time）: 正規化された整数表現と、それに基づく基本計算。
-//
-// 正規化値は、指定された暦の基準時点（0 年 1 月 1 日）からの通算日数（整数）を表す不透明なブランド
-// 付き整数である。基本単位（正規化値 1 単位 = 1 日）はここだけで定義し、他の関数では係数を掛け
-// 直さない（教訓 5.16、二重のスケーリングを避ける）。比較・期間・包含の判定はすべてこの整数表現で
-// 計算するため、浮動小数点誤差が発生せず（FR-70 / FR-72）、関数間の結果も一致する（単一の真実源）。
+// 時刻を、0 年 1 月 1 日からの日数（整数）に直して計算する。比較・期間・包含はすべてこの整数で
+// 行うので、誤差が出ない。
 
 import {
   daysInMonth,
@@ -20,25 +16,12 @@ import {
 
 declare const normalizedBrand: unique symbol;
 
-/**
- * 暦の基準時点からの通算日数を表す、不透明なブランド付き整数型。
- * 生の `number` と相互に代入できないため、正規化値と未正規化の数値を混同しない。
- */
+/** 0 年 1 月 1 日からの日数。 */
 export type Normalized = number & { readonly [normalizedBrand]: 'Normalized' };
 
 /** 3 値の順序比較の結果。 */
 export type Ordering = -1 | 0 | 1;
 
-/**
- * 標準的なグレゴリオ暦の規則（4 で割り切れ、100 の倍数は除外するが 400 の倍数は含む）に基づく、
- * 半開区間 [0, n) 内のうるう年の個数を O(1) で求める。n < 0 のときは [n, 0) 内のうるう年の個数を
- * 負の数で返す。これにより、符号の規約を「基準時点から n 年までに累積したうるう日の数」に
- * 一致させる。
- *
- * 導出: n >= 1 のとき 0 年（うるう年）を数えて、[0, n) のうるう年の個数は ⌊(n-1)/4⌋ - ⌊(n-1)/100⌋ +
- * ⌊(n-1)/400⌋ + 1 となる。負の被除数にも正しく動作する床除算を使い、補助関数 g(k)（閉区間 [0, k]
- * のうるう年の個数）の差として表す。
- */
 function floorDiv(a: number, b: number): number {
   return Math.floor(a / b);
 }
@@ -49,26 +32,17 @@ function gregorianLeapsThrough(k: number): number {
   return floorDiv(k, 4) - floorDiv(k, 100) + floorDiv(k, 400) + 1;
 }
 
-/**
- * 半開区間 [0, year) 内のグレゴリオ暦のうるう年の個数を O(1) で返す。
- * year < 0 のときは負の値を返す。
- */
+/** 0 年から `year` 年の前までの、うるう年の数。`year` が負なら、負の数で返す。 */
 function gregorianLeapsToYearStart(year: number): number {
   if (year > 0) return gregorianLeapsThrough(year - 1);
   if (year === 0) return 0;
-  // 負の年の場合、[year, 0) 内のうるう年の個数を負にして返し、基準時点からの累積の符号に合わせる。
-  // [year, -1] の個数は through(-1) - through(year-1) で求める。
-  // k < 0 のときの through(k) は同じ床除算の式を用いた両端を含む個数である。
+  // `k` が負でも、`gregorianLeapsThrough` の差は正しい。
   return -(gregorianLeapsThrough(-1) - gregorianLeapsThrough(year - 1));
 }
 
 /**
- * 基準時点（0 年 1 月 1 日）から (year, 1 月 1 日) までの日数を返す。
- * 各年の実際の日数を整数演算だけで数えるため、うるう年を正確に反映する。
- *
- * グレゴリオ暦では O(1) で計算する。各年は `commonLen` 日にうるう年ごとに 1 日だけ加えた日数であり
- * （{@link daysInYear} を参照）、範囲内のうるう年の個数が閉じた式で求まるためである。
- * 独自のうるう年規則を持つ将来の独自暦では、代わりの処理として年ごとのループで正確に合計する。
+ * 0 年 1 月 1 日から `year` 年 1 月 1 日までの日数。グレゴリオ暦は式で求め、ほかの暦では
+ * 1 年ずつ数える。
  */
 function daysToYearStart(calendar: Calendar, year: number): number {
   if (year === 0) return 0;
@@ -91,11 +65,7 @@ function daysToYearStart(calendar: Calendar, year: number): number {
   return days;
 }
 
-/**
- * TimePoint をブランド付き整数表現に正規化する。未指定の月日は、共通の補完処理を通じて暦の既定値（1
- * 月 1 日）で補完する。負の年（紀元前）は天文学的な連続年数で扱う。渡される値は暦に対して
- * 有効であることを前提とする（`validate` を参照）。
- */
+/** 時刻を日数に直す。月日が無ければ 1 月 1 日とする。正しい時刻だけを渡す（{@link validate}）。 */
 export function normalize(point: TimeValue, calendar: Calendar): Normalized {
   const c: CompleteTimePoint = complete(point);
   let days = daysToYearStart(calendar, c.year);
@@ -108,10 +78,7 @@ export function normalize(point: TimeValue, calendar: Calendar): Normalized {
   return days as Normalized;
 }
 
-/**
- * {@link normalize} の逆変換を行う。年・月・日がすべて確定した CompleteTimePoint を返す。元の
- * 未指定の粒度は意図的に復元できない。往復一致は補完後の完全な値に対して定義される。
- */
+/** 日数を年月日に直す。元の時刻に月日が無かったことは分からなくなる。 */
 export function denormalize(value: Normalized, calendar: Calendar): CompleteTimePoint {
   let remaining = value as number;
   // 基準時点からの年を順にたどって該当する年を特定する。
@@ -129,7 +96,7 @@ export function denormalize(value: Normalized, calendar: Calendar): CompleteTime
       remaining += daysInYear(calendar, year);
     } while (remaining < 0);
   }
-  // remaining はこの時点で `year` 年内の 0 始まりの日数インデックスになっている。
+  // ここからは、`year` 年の中の 0 から始まる日数。
   const months = monthsPerYear(calendar);
   let month = 1;
   while (month <= months) {
@@ -147,10 +114,7 @@ function diff(a: Normalized, b: Normalized): number {
   return (b as number) - (a as number);
 }
 
-/**
- * 2 つの正規化値を 3 値で比較する。a の方が古ければ -1、同時なら 0、a の方が新しければ +1 を返す。
- * 整数型の基本単位だけで計算する。
- */
+/** 2 つの日数を比べる。`a` が古ければ −1、同じなら 0、新しければ 1。 */
 export function compareNormalized(a: Normalized, b: Normalized): Ordering {
   const d = diff(a, b);
   if (d > 0) return -1;
@@ -158,19 +122,12 @@ export function compareNormalized(a: Normalized, b: Normalized): Ordering {
   return 0;
 }
 
-/**
- * 暦のもとで 2 つの TimePoint を 3 値で比較する。他の箇所と同じ正規化を通すため、
- * 期間や包含の判定と結果が食い違わない（単一の真実源）。
- */
+/** 2 つの時刻を比べる。 */
 export function compare(a: TimeValue, b: TimeValue, calendar: Calendar): Ordering {
   return compareNormalized(normalize(a, calendar), normalize(b, calendar));
 }
 
-/**
- * `from` から `to` までの期間を、基本単位である日数（整数）で返す。
- * `to` の方が新しければ正、古ければ負、同時なら 0 になる。
- * 正規化値の差として計算し、係数は掛けない。
- */
+/** `from` から `to` までの日数。`to` が古ければ負になる。 */
 export function durationNormalized(from: Normalized, to: Normalized): number {
   return diff(from, to);
 }
@@ -180,12 +137,7 @@ export function duration(from: TimeValue, to: TimeValue, calendar: Calendar): nu
   return durationNormalized(normalize(from, calendar), normalize(to, calendar));
 }
 
-/**
- * 正規化値に対する状態継続の判定を行う。`point` が半開区間 [startInclusive, endExclusive) に
- * 含まれるなら true を返す。`endExclusive` が null のときは右側が開いた区間（終了なし、
- * 状態が永続する）となり、point >= start の判定だけを行う。
- * これは FR-55（状態は開始時刻から次の歴史の錨の開始時刻の直前まで継続する）を実装したものである。
- */
+/** `point` が、始まりを含み終わりを含まない区間に入るか。終わりの null は、終了なし。 */
 export function isWithinNormalized(
   point: Normalized,
   startInclusive: Normalized,
@@ -196,10 +148,7 @@ export function isWithinNormalized(
   return compareNormalized(point, endExclusive) < 0;
 }
 
-/**
- * 暦のもとで TimePoint に対する状態継続の判定を行う。他の処理と同じ正規化と比較を通す（単一の真実
- * 源）。`endExclusive === null` は終了のない区間を表す。
- */
+/** 時刻が区間に入るか。`endExclusive` の null は、終了なし。 */
 export function isWithin(
   point: TimeValue,
   startInclusive: TimeValue,
@@ -214,9 +163,8 @@ export function isWithin(
 }
 
 /**
- * 時刻が `intervals`（半開区間。終わりの null は終了なし）のどれかに含まれるかを判定する関数を
- * 返す。区間は 1 度だけ正規化する。多数の時刻と多数の区間を比較する箇所（どちらも歴史の錨の数に
- * 比例する）では、この関数を使う。
+ * 時刻が `intervals`（終わりは含まない。null は終了なし）のどれかに入るかを判定する関数を返す。
+ * 区間を 1 度だけ日数に直すので、多くの時刻を調べるときに使う。
  */
 export function intervalsTest(
   intervals: readonly { readonly start: TimePoint; readonly end: TimePoint | null }[],
@@ -232,10 +180,7 @@ export function intervalsTest(
   };
 }
 
-/**
- * 半開区間 [aStart, aEnd) と [bStart, bEnd) が重なるかを判定する。終わりの null は終了なしを表す。
- * 端が接するだけの場合（`aEnd` と `bStart` が同じ時刻）は重ならない。
- */
+/** 2 つの区間が重なるか。終わりの null は終了なし。端が接するだけなら重ならない。 */
 export function intervalsOverlap(
   aStart: TimeValue,
   aEnd: TimeValue | null,
@@ -246,9 +191,7 @@ export function intervalsOverlap(
   return (bEnd === null || compare(aStart, bEnd, calendar) < 0) && (aEnd === null || compare(bStart, aEnd, calendar) < 0);
 }
 
-/**
- * 時刻を古い順に並べ、同じ時刻の 2 つ目以降を除外する。同じ時刻どうしでは、先に渡されたものを残す。
- */
+/** 時刻を古い順に並べ、同じ時刻は先のものだけを残す。 */
 export function sortUniqueTimes(times: readonly TimePoint[], calendar: Calendar): TimePoint[] {
   const sorted = [...times].sort((a, b) => compare(a, b, calendar));
   const out: TimePoint[] = [];
