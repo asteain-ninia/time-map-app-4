@@ -710,7 +710,7 @@ export class Canvas2DMapRenderer implements MapRenderer {
   }
 
   private drawPlacedName(p: PlacedNamePrimitive, lonOffset: number): void {
-    const { x, y } = this.project(p.at ?? p.name.at, lonOffset);
+    const { x, y } = this.project(p.name.at, lonOffset);
     const { left, right, top, bottom } = p.name.extent;
     if (x + right * p.fontPx < 0 || x + left * p.fontPx > this.viewport.widthCss) return;
     if (y + bottom * p.fontPx < 0 || y + top * p.fontPx > this.viewport.heightCss) return;
@@ -801,7 +801,7 @@ function primitiveLonSpan(
     }
     case 'placedName': {
       const { extent } = p.name;
-      const at = p.at ?? p.name.at;
+      const { at } = p.name;
       return { min: at.lon + (extent.left * p.fontPx) / zoom, max: at.lon + (extent.right * p.fontPx) / zoom };
     }
     case 'line':

@@ -62,7 +62,14 @@ async function darkBounds(page: Page): Promise<{ count: number; minX: number; ma
   });
 }
 
-for (const fit of [false, true]) test(`B907: ${fit ? '土地に合わせる' : '一定の大きさの'}名前を拡大・パンの途中でも表示する`, async () => {
+/** 面情報の名前の置き直しと溶け替えが済むのを待つ。 */
+async function namesSettled(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => (window as unknown as {
+    __E2E__?: { getPrimitiveCounts: () => { namesSettled: boolean } };
+  }).__E2E__?.getPrimitiveCounts().namesSettled)).toBe(true);
+}
+
+for (const fit of [false, true]) test(`B907: ${fit ? '土地に合わせる' : '一定の大きさの'}名前を、拡大・パンの後も画面の中に表示する`, async () => {
   const { app, page } = await launchApp();
   let before: boolean | undefined;
   try {
@@ -93,6 +100,7 @@ for (const fit of [false, true]) test(`B907: ${fit ? '土地に合わせる' : '
       return b.pale > b.width * b.height * 0.6 && b.count > 20 &&
         b.minX >= 1 && b.maxX < b.width-1 && b.minY >= 1 && b.maxY < b.height-1;
     };
+    await namesSettled(page);
     await expect.poll(name).toBe(true);
     const first = await darkBounds(page);
     const origin = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
@@ -101,6 +109,7 @@ for (const fit of [false, true]) test(`B907: ${fit ? '土地に合わせる' : '
     await page.mouse.move(origin.x - 20, origin.y, { steps: 4 });
     await page.mouse.up();
     await expect.poll(async () => (await liveCamera(page)).centerLon).toBeGreaterThan(cam.centerLon);
+    await namesSettled(page);
     await expect.poll(name).toBe(true);
     const next = await darkBounds(page);
     const cssScale = next.width / frame.width;
@@ -112,7 +121,7 @@ for (const fit of [false, true]) test(`B907: ${fit ? '土地に合わせる' : '
   }
 });
 
-test('B907: 半分以上見える面名は1px端に掛かっても移動や縮小をしない', async () => {
+test('面名は、動かしている間は土地に付いて動き、止まると画面の中へ置き直り、引くと元へ戻る', async () => {
   const { app, page } = await launchApp();
   let before: boolean | undefined;
   try {
@@ -123,33 +132,67 @@ test('B907: 半分以上見える面名は1px端に掛かっても移動や縮�
     if (await grid.getAttribute('aria-pressed') === 'true') await grid.click();
     const layer = page.getByTestId('map-input-layer');
     const frame = (await layer.boundingBox())!;
+    const middle = { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
+    const start = await liveCamera(page);
+    /** 国の中の、いちばん西と東の濃い画素の経度。 */
+    const nameSpan = async (): Promise<{ west: number; east: number }> => {
+      const { zoom } = await liveCamera(page);
+      const origin = (await worldToClient(page, { lon: 0, lat: 0 })).x - frame.x;
+      const ink = await page.getByTestId('map-canvas-mount').locator('canvas').first().evaluate((el, region) => {
+        const c = el as HTMLCanvasElement, scale = c.width / region.width;
+        const left = Math.ceil(region.left * scale), right = Math.floor(region.right * scale);
+        const { data, width } = c.getContext('2d')!.getImageData(left, 0, right - left, c.height);
+        let min = Infinity, max = -Infinity;
+        for (let i = 0; i < data.length; i += 4) if (Math.max(data[i]!, data[i + 1]!, data[i + 2]!) < 60 && data[i + 3]! > 200) {
+          const x = (left + (i / 4) % width) / scale;
+          min = Math.min(min, x); max = Math.max(max, x);
+        }
+        return { min, max };
+      }, { left: origin - 50 * zoom, right: origin + 50 * zoom, width: frame.width });
+      expect(ink.max).toBeGreaterThan(ink.min);
+      return { west: (ink.min - origin) / zoom, east: (ink.max - origin) / zoom };
+    };
+    await namesSettled(page);
+    const whole = await nameSpan();
+    await page.mouse.move(middle.x, middle.y);
     for (let i = 0; i < 22; i += 1) {
       const cam = await liveCamera(page);
-      if (cam.zoom > frame.width / 16 && cam.zoom > frame.height / 16) break;
-      const at = await worldToClient(page, { lon: 0, lat: 0 });
-      await page.mouse.move(at.x, at.y);
+      if (cam.zoom > frame.width / 24 && cam.zoom > frame.height / 24) break;
       await page.mouse.wheel(0, -360);
       await expect.poll(async () => (await liveCamera(page)).zoom).toBeGreaterThan(cam.zoom);
     }
     const cam = await liveCamera(page);
-    await expect.poll(async () => {
-      const b = await darkBounds(page);
-      return b.pale > b.width*b.height*.6 && b.count > 20 && b.minX > 10 && b.maxX < b.width - 10;
-    }).toBe(true);
+    await namesSettled(page);
     const first = await darkBounds(page);
+    expect(first.count).toBeGreaterThan(20);
     const dpr = first.width / frame.width;
-    const drag = Math.ceil(first.minX / dpr) + 1;
-    const middle = { x:frame.x + frame.width/2, y:frame.y + frame.height/2 };
-    await page.mouse.move(middle.x,middle.y);
+    // 名前の左の 3 割ほどが画面の左へ出るまで動かし、押したまま待つ。
+    const drag = Math.ceil((first.minX + 0.3 * (first.maxX - first.minX)) / dpr);
     await page.mouse.down();
-    await page.mouse.move(middle.x-drag,middle.y,{steps:5});
+    await page.mouse.move(middle.x - drag, middle.y, { steps: 5 });
+    await expect.poll(async () => Math.abs((await darkBounds(page)).maxX - (first.maxX - drag * dpr))).toBeLessThanOrEqual(4 * dpr);
     await page.mouse.up();
     await expect.poll(async () => (await liveCamera(page)).centerLon).toBeGreaterThan(cam.centerLon);
-    await expect.poll(async () => (await darkBounds(page)).minX).toBeLessThanOrEqual(Math.ceil(2*dpr));
+    await namesSettled(page);
     const after = await darkBounds(page);
-    // 端の小さな欠けは許すが、字の高さ・右端は元の大きさと平行移動の結果であること。
-    expect(Math.abs((after.maxY-after.minY)-(first.maxY-first.minY))).toBeLessThanOrEqual(Math.ceil(3*dpr));
-    expect(Math.abs(after.maxX-(first.maxX-drag*dpr))).toBeLessThanOrEqual(Math.ceil(4*dpr));
+    expect(after.count).toBeGreaterThan(20);
+    expect(after.minX).toBeGreaterThan(5 * dpr);
+    expect(after.maxX).toBeLessThan(after.width - 5 * dpr);
+    // 国の全部が見えるまで引くと、最初と同じ所へ戻る。
+    for (let i = 0; i < 22; i += 1) {
+      const now = await liveCamera(page);
+      if (now.zoom <= start.zoom * 1.01) break;
+      await page.mouse.wheel(0, 360);
+      await expect.poll(async () => (await liveCamera(page)).zoom).toBeLessThan(now.zoom);
+    }
+    // ポインターの所を中心に引くので、横へずれた分を戻す。
+    await page.getByRole('button', { name: '0度中心', exact: true }).click();
+    await expect.poll(async () => (await liveCamera(page)).centerLon).toBeCloseTo(0, 5);
+    await namesSettled(page);
+    // 引いた倍率は最初と少し違ってもよいので、国に対する位置（度）で比べる。
+    const back = await nameSpan();
+    expect(Math.abs(back.west - whole.west)).toBeLessThan(1);
+    expect(Math.abs(back.east - whole.east)).toBeLessThan(1);
   } finally {
     try { if (before !== undefined) await setFit(page,before); } finally { await app.close(); }
   }
@@ -200,6 +243,7 @@ test('B907: 格子で消える細い穴でも、拡大した島の上へ海域�
     await page.mouse.move(old.x,old.y);await page.mouse.down();
     await page.mouse.move(frame.x+frame.width/2,frame.y+frame.height/2,{steps:4});await page.mouse.up();
     await expect.poll(async()=>Math.abs((await liveCamera(page)).centerLon-x)).toBeLessThan(.1);
+    await namesSettled(page);
     const corner1=await worldToClient(page,{lon:x-.704,lat:y+.326});
     const corner2=await worldToClient(page,{lon:x+.704,lat:y-.326});
     const canvas=page.getByTestId('map-canvas-mount').locator('canvas').first();

@@ -18,9 +18,10 @@ import type { DrawPrimitive } from '../../render/map-renderer';
 import type { Camera, Viewport, ZoomRange } from '../../render/camera';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { GridStyle } from '../../render/grid-layer';
-import type { EvaluatedFeature, LabelThresholds } from '../../render/feature-layer';
+import type { EvaluatedArea, EvaluatedFeature, LabelThresholds } from '../../render/feature-layer';
 import { NameRelocationSession } from '../../render/name-pan-seat';
-import { NamePlanner } from '../../render/name-planner';
+import { NamePlanner, type NameRequest } from '../../render/name-planner';
+import { NameReselector } from '../../render/name-reselect';
 import { initialCamera } from '../../render/vtransform';
 import { createHostBaseMap, type BaseMapInput, type DecodeBaseMapImage, type LoadPresetBaseMapImage } from './host-base-map';
 import { composeFrameWithCount, type FrameSummary } from './host-frame';
@@ -297,6 +298,13 @@ export function createAddHostPorts(
     now: () => performance.now(),
     onReady: () => requestPaint(),
   });
+  const reselected = new NameReselector({
+    schedule: later,
+    now: () => performance.now(),
+    repaint: () => requestPaint(),
+    reducedMotion: () =>
+      mount.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+  });
 
   let disposed = false;
   const baseMap = createHostBaseMap(mount, renderer, options, () => disposed, () => paintWith(lastOverlay));
@@ -332,6 +340,10 @@ export function createAddHostPorts(
     const editing = options.editPreviewActive();
     names.beginFrame();
     nameRelocations.beginFrame();
+    reselected.beginFrame(camera, viewport);
+    const nameRequest = (area: EvaluatedArea): NameRequest => ({
+      id: area.id, shape: area.shape, name: area.label, ...(area.world === undefined ? {} : { world: area.world }),
+    });
     const { primitives, visibleCount } = composeFrameWithCount({
       baseImage: baseMap.baseImage,
       baseMeta: baseMap.baseMeta,
@@ -352,9 +364,9 @@ export function createAddHostPorts(
       thresholds: options.labelThresholds(),
       measureLabel: renderer.measureLabel,
       nameRelocations,
+      shownAreaNames: (area, whole) => reselected.shown(nameRequest(area), whole),
       placeAreaName: options.fitNamesToArea()
-        ? (area, minFontDeg) => names.placementOf({ id: area.id, shape: area.shape, name: area.label,
-          ...(area.world === undefined ? {} : { world: area.world }) }, minFontDeg)
+        ? (area, minFontDeg) => names.placementOf(nameRequest(area), minFontDeg)
         : null,
       grid: options.gridStyle(),
       // FR-13 ON/OFF: read the live gridVisible setting so a toggle reflects on the
@@ -365,6 +377,7 @@ export function createAddHostPorts(
     // 頂点や面をドラッグしている間は、名前の計算を止めて操作を優先する。離したあとの描画で続きを
     // 進める。
     names.endFrame(editing);
+    reselected.endFrame(editing);
     nameRelocations.endFrame();
     // HB3-9 観測フック: summarise the frame ACTUALLY drawn (per-kind primitive counts +
     // the tool-overlay/preview count) so a behavioural E2E can assert handles appear on
@@ -389,8 +402,10 @@ export function createAddHostPorts(
           }
           break;
         case 'label':
-        case 'placedName':
           label += 1;
+          break;
+        case 'placedName':
+          if (p.leaving !== true) label += 1;
           break;
         case 'shape':
           shape += 1;
@@ -413,6 +428,7 @@ export function createAddHostPorts(
     options.onFrameComposed({
       handle,
       label,
+      namesSettled: names.idle && reselected.idle,
       shape,
       point,
       line,
@@ -616,6 +632,7 @@ export function createAddHostPorts(
     dispose(): void {
       disposed = true;
       names.dispose();
+      reselected.dispose();
       cancelNameRepaint?.();
       resizeObserver?.disconnect();
       view?.removeEventListener('resize', onWindowResize);

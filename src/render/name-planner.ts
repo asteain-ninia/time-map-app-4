@@ -11,7 +11,7 @@ import { WORLD_RING_KIND, type WorldArea } from '../domain/world-ring/world-ring
 
 import { GLYPH_CLEARANCE } from './name-curve';
 import { isBlankName, splitGlyphs } from './name-lines';
-import { bindNameRelocationLand, placeName, type NamePlacement, type PlacedName } from './name-placement';
+import { placeName, type NamePlacement, type PlacedName } from './name-placement';
 
 /** 1 回の枠で計算に使う時間（ms）。1 コマ 16ms のうち、残りを描画と操作に空けておく。 */
 const SLICE_MS = 5;
@@ -117,6 +117,11 @@ function worldKindKey(world: WorldArea | undefined): string {
   return key;
 }
 
+/** 形の座標と、一周する輪の種類が同じなら同じになる鍵。 */
+export function landKey(shape: GeoMultiPolygon, world: WorldArea | undefined): string {
+  return `${shapeFacts(shape).fingerprint}/${worldKindKey(world)}`;
+}
+
 export class NamePlanner {
   /** 結果。使った順に並べ、古いものから捨てる。 */
   private readonly results = new Map<string, Result>();
@@ -143,9 +148,9 @@ export class NamePlanner {
    * 形が変わって計算し直しているあいだは、同じ地物の同じ名前の、直前の置き方を返す。
    */
   placementOf({ id, shape, name, world }: NameRequest, minFontDeg: number): PlacedName | null {
-    const { fingerprint, fontLimitDeg } = shapeFacts(shape);
+    const { fontLimitDeg } = shapeFacts(shape);
     if (isBlankName(name) || fontLimitDeg < minFontDeg) return null;
-    const key = `${fingerprint}/${worldKindKey(world)}/${name}`;
+    const key = `${landKey(shape, world)}/${name}`;
     const result = this.results.get(key);
     // 置けなかった土地は、前より小さい字を許すときだけ計算し直す。
     if (
@@ -160,7 +165,6 @@ export class NamePlanner {
         this.lastShown.delete(id);
         return null;
       }
-      bindNameRelocationLand(placement.name, shape, world);
       this.remember(this.lastShown, id, { name, placed: placement.name, usedAt: this.frame });
       return placement.name;
     }
@@ -187,6 +191,11 @@ export class NamePlanner {
       .sort((p, q) => p.roughFontDeg - q.roughFontDeg);
     if (paused) this.stopTimer();
     else if (this.hasWork()) this.startTimer();
+  }
+
+  /** 頼まれた計算が残っていないか。 */
+  get idle(): boolean {
+    return !this.hasWork();
   }
 
   dispose(): void {
