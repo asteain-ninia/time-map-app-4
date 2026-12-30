@@ -7,12 +7,14 @@ import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../domai
 import { createCoordinate } from '../domain/coordinate';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type LeafFeature } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
+import { checkConsistency } from '../domain/persistence/consistency';
+import { applyRepair, REPAIR_OPTION } from '../domain/persistence/repair';
 import { getVertex } from '../domain/vertex';
 import { sameWorldLand } from '../domain/world-ring/world-land';
 import { createLiveAddBinding } from './consistency-binding';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
-import { F, issues, leafOf, preSave, project, reopen, verts, Y } from './fixtures-vanish-shape';
+import { calendar, F, hist, issues, leafOf, preSave, project, reopen, verts, Y } from './fixtures-vanish-shape';
 import { box, landAt, type LonLat } from './fixtures-world-circling';
 import { featuresAt, verticesAt } from './live-lookup';
 import { anchorIdOf } from './fixtures-records';
@@ -94,6 +96,18 @@ describe.each([['経度 20 度', 20], ['経度 180 度の線', -180]])('%sから
     const started = createLiveIntervalBinding(access(both)).start(buildChangeStartIntent(F('S'), anchorIdOf(both, 'S', 1000), Y(1100)));
     if (!started.ok) throw new Error(JSON.stringify(started.reason));
     const after = committed(started.result);
+    expect(ringsOf(after)).toEqual([['territory', 'north', 0], ['hole', undefined, 4]]);
+    expectWholeWorld(after, root);
+  });
+
+  it('州を持つのに自分の輪郭も持つ国を、開くときの修復で直しても、直轄領の輪郭は州の境だけになる', () => {
+    const vertices = verts(small.map(([lon, lat], i) => [`S${String(i)}`, lon, lat] as const));
+    const state = leafOf('S', vertices.map((v) => String(v.id)), { parent: 'A' });
+    const broken = project([...root.histories, hist('S', [{ year: 1000, features: [state], vertices }])]);
+    const found = checkConsistency(broken, calendar).inconsistencies;
+    expect(found).toHaveLength(1);
+    const after = applyRepair(broken, found[0]!, REPAIR_OPTION.MaterializeDirectDomain, calendar);
+    expect(issues(after)).toEqual([]);
     expect(ringsOf(after)).toEqual([['territory', 'north', 0], ['hole', undefined, 4]]);
     expectWholeWorld(after, root);
   });
