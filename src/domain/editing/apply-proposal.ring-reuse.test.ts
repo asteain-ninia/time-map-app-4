@@ -22,18 +22,9 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
 import { applyEditProposal } from './apply-proposal';
 import { buildSnapshot } from './edit-flow';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { projectOf } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** 採番の口（足した輪は `r-new`、採番した頂点は `n0`, `n1`, …）。 */
 function ports(): RingIdPorts {
@@ -99,7 +90,7 @@ const starts = (root: DomainProject, id: string): number[] =>
 const a = leafTile('a', 0, 0, 40, 40);
 const c = leafTile('c', 60, 0, 10, 10);
 const base = (): DomainProject =>
-  project([
+  projectOf([
     history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
     history('c', [{ year: 1000, features: [c.feature], vertices: c.vertices }]),
   ]);
@@ -124,7 +115,7 @@ describe('B671: 足した輪が既存の頂点を引く確定', () => {
       ...(c.feature as LeafFeature),
       shape: createShape([createTerritoryRing(ringId, [...c.vertices.map((v) => v.id), mid.id])]),
     };
-    const before = project([
+    const before = projectOf([
       history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
       history('c', [{ year: 1000, features: [withMid], vertices: [...c.vertices, mid] }]),
     ]);
@@ -149,7 +140,7 @@ describe('B671: 足した輪が既存の頂点を引く確定', () => {
     ]);
 
   it('吸着先がより新しい年に動く記録では、足した輪もその年から一緒に動く（地物の追加と同じ。B154）', () => {
-    const before = project([history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]), cMovingAt1200()]);
+    const before = projectOf([history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]), cMovingAt1200()]);
     const after = addEnclaveAt(before, 'a', 1150, [[50, 0], [60, 0, 'v-c-0'], [60, 10, 'v-c-3'], [50, 10]]);
     expect(starts(after, 'a')).toEqual([1000, 1150, 1200]);
     expect(ringsAt(after, 'a', 1150)[1]).toEqual(['n0: 50,0', 'v-c-0: 60,0', 'v-c-3: 60,10', 'n1: 50,10']);
@@ -170,7 +161,7 @@ describe('B671: 足した輪が既存の頂点を引く確定', () => {
       calendar,
     );
     const movedFirst = addEnclaveAt(
-      project([history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]), cMovingAt1200()]),
+      projectOf([history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]), cMovingAt1200()]),
       'a',
       1150,
       [[50, 0], [60, 0, 'v-c-0'], [60, 10, 'v-c-3'], [50, 10]],
@@ -183,7 +174,7 @@ describe('B671: 足した輪が既存の頂点を引く確定', () => {
 
   it('対象の面のより新しい年の歴史の錨は書き換えない（足した輪は次の歴史の錨の前まで。吸着先の動きにはその間だけ付いて行く）', () => {
     const renamed: LeafFeature = { ...(a.feature as LeafFeature), attributes: { ...a.feature.attributes, name: 'a-later' } };
-    const before = project([
+    const before = projectOf([
       history('a', [
         { year: 1000, features: [a.feature], vertices: a.vertices },
         { year: 1300, features: [renamed], vertices: a.vertices },
@@ -219,7 +210,7 @@ describe('B671: 足した輪が既存の頂点を引く確定', () => {
       ...(outer.feature as LeafFeature),
       shape: createShape([outerRing, createHoleRing(asRingId('r-hole'), rim.map((v) => v.id), outerRing.id)]),
     };
-    const before = project([history('a', [{ year: 1000, features: [holed], vertices: [...outer.vertices, ...rim] }])]);
+    const before = projectOf([history('a', [{ year: 1000, features: [holed], vertices: [...outer.vertices, ...rim] }])]);
     const after = addEnclaveAt(before, 'a', 1150, [[30, 30], [15, 15, 'h0'], [45, 15, 'h2']]);
     const rings = ringsAt(after, 'a', 1150);
     expect(rings[2]).toEqual(['n0: 30,30', 'h0: 15,15', 'h1: 30,15', 'h2: 45,15']);

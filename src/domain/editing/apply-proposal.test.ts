@@ -38,12 +38,11 @@ import type { SplitEditProposal } from '../knife/proposal';
 import type { DrillEditProposal } from '../drill/proposal';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { projectOf } from '../persistence/fixtures';
+import { emptyProject } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
-const emptyProject = (): DomainProject => projectOf([]);
 
 function squareLeaf(
   idRaw: string,

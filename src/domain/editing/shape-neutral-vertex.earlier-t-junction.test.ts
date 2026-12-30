@@ -4,17 +4,16 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
+import { history } from '../deletion/fixtures';
 import { createLeafFeature } from '../feature';
-import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
+import { asFeatureId, asRingId, asVertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear as Y } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertex, type Vertex } from '../vertex';
 import { insertCollinearVertex, NOT_APPLIED } from './shape-neutral-vertex';
 
 const CAL = getCalendar('gregorian');
@@ -23,20 +22,14 @@ const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVerte
 
 /** 面情報 `id` の履歴。記録は［始まり, 終わり（無ければ null）, 外周の頂点］。 */
 function hist(id: string, records: readonly (readonly [number, number | null, readonly Vertex[]])[]): FeatureHistory {
-  return {
-    featureId: asFeatureId(id),
-    series: {
-      entries: records.map(([start, end, corners]) => {
-        const ring = createTerritoryRing(asRingId(`r-${id}`), corners.map((c) => c.id));
-        const feature = createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), COLOR, createShape([ring]));
-        return createAnchorEntry(
-          createAnchor(asAnchorId(`${id}-${String(start)}`), createAnchorSnapshot([feature], createVertexStore(corners))),
-          Y(start),
-          end === null ? null : Y(end),
-        );
-      }),
-    },
-  };
+  return history(
+    id,
+    records.map(([start, end, corners]) => {
+      const ring = createTerritoryRing(asRingId(`r-${id}`), corners.map((c) => c.id));
+      const feature = createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), COLOR, createShape([ring]));
+  return { year: start, end, features: [feature], vertices: corners };
+    }),
+  );
 }
 
 /** K（0..10 × 0..10）。1000 年から終わらない。東の辺は s1(10,0)–s2(10,10)。 */

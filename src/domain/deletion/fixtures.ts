@@ -135,7 +135,8 @@ export function aggregateRingWithCenter(): {
 /** 系列 1 本の錨 1 枚の指定（{@link history} に渡す）。 */
 export interface EntrySpec {
   readonly year: number;
-  readonly end?: number;
+  /** 終わりの年。省くか null なら終わりなし。 */
+  readonly end?: number | null;
   /** 真なら始まりを「year 年 1 月」で書く（「year 年」と同じ時点で、書き方だけが違う）。 */
   readonly monthOfStart?: boolean;
   readonly features: readonly Feature[];
@@ -150,7 +151,7 @@ export function history(owner: string, specs: readonly EntrySpec[]): FeatureHist
       entries: specs.map((s, i) => ({
         anchor: anchorOf(`anchor-${owner}-${String(i)}`, s.features, s.vertices),
         start: s.monthOfStart === true ? timePointYearMonth(s.year, 1) : timePointYear(s.year),
-        end: s.end === undefined ? null : timePointYear(s.end),
+        end: s.end === undefined || s.end === null ? null : timePointYear(s.end),
       })),
     },
   };

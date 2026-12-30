@@ -43,7 +43,7 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 import { settleParentAfterAdd } from './settle-after-add';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { projectOf } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const AUTO = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -93,20 +93,6 @@ function entry(owner: string, features: readonly Feature[], vertices: readonly V
     Y(start),
     end === null ? null : Y(end),
   );
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
 }
 
 const aggregateP = () =>
@@ -168,7 +154,7 @@ const ORIGINAL = { name: OLD_NAME, color: OLD_COLOR, kindLabel: undefined };
 /** 追加の確定の後始末: 3000 年に P の中へ X を描く。 */
 function settleAfterAdd(): DomainProject {
   const x = faceX(P);
-  const root = project([
+  const root = projectOf([
     ...parentAndRenamedDirectDomain(),
     { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 3000, null)] } },
   ]);
@@ -178,7 +164,7 @@ function settleAfterAdd(): DomainProject {
 /** 所属変更: 2000 年から最上位に居る X を、2200 年に P の下へ移す（P は 2500 年に末端へ戻る）。 */
 function reparent(): DomainProject {
   const x = faceX();
-  const root = project([
+  const root = projectOf([
     ...parentAndRenamedDirectDomain(),
     { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 2000, null)] } },
   ]);
@@ -225,7 +211,7 @@ describe('使い回す直轄領の新しい区間の名前・色', () => {
     // （古い名前）と、2200 年に改名した記録を持つ。
     const p = leafP();
     const x = faceX(P);
-    const root = project([
+    const root = projectOf([
       {
         featureId: P,
         series: { entries: [entry('P', [p.feature], p.vertices, 1000, 2000), entry('P', [aggregateP()], [], 2000, null)] },
@@ -253,7 +239,7 @@ describe('使い回す直轄領の新しい区間の名前・色', () => {
     // D は［1000, 1500）に古い名前、［3000, 終わりなし］に改名した名前。P は 1500〜3000 年に子 X を持つ末端。
     const p = leafP();
     const x = faceX(P);
-    const root = project([
+    const root = projectOf([
       {
         featureId: P,
         series: {
@@ -284,7 +270,7 @@ describe('使い回す直轄領の新しい区間の名前・色', () => {
     // D は 1000 年に古い名前、2500 年に改名した名前。P は 2500 年から子 X を持つ末端（D の 2500 年の記録は作り直す）。
     const x = faceX(P);
     const [p] = parentAndRenamedDirectDomain();
-    const root = project([
+    const root = projectOf([
       p!,
       {
         featureId: D,
@@ -329,7 +315,7 @@ describe('追加の後始末で、新しい面が直轄領の改名の後の記�
       createShape([createTerritoryRing(asRingId('r-0-0'), renamed.vertices.map((v) => v.id))]),
       { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true, kindLabel: '直轄' },
     );
-    const root = project([
+    const root = projectOf([
       p!,
       {
         featureId: D,
@@ -382,7 +368,7 @@ describe('追加の後始末で、新しい面が直轄領の改名の後の記�
     const x = rect('X', 'X', [0, 0, 40, 20], AUTO, { parentId: P });
     const p = leafP();
     const d1 = rect('D1', '別領', [0, 0, 40, 20], AUTO, { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true });
-    const root = project([
+    const root = projectOf([
       {
         featureId: P,
         series: {
@@ -427,7 +413,7 @@ describe('所属変更: 行き先が確定の年に形を持つ末端（B219）'
     histories: readonly FeatureHistory[] = parentAndRenamedDirectDomain(),
     xEntries: readonly AnchorEntry[] = [entry('X', [faceX().feature], faceX().vertices, 3000, null)],
   ): { readonly root: DomainProject; readonly after: DomainProject } {
-    const root = project([...histories, { featureId: X, series: { entries: xEntries } }]);
+    const root = projectOf([...histories, { featureId: X, series: { entries: xEntries } }]);
     const state = effectiveStateAt(root, Y(3000), calendar);
     const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
       idState: createIdGeneratorState(),
@@ -529,7 +515,7 @@ describe('所属変更: 行き先が確定の年に形を持つ末端（B219）'
     const { after } = reparentAt3000(undefined, withTwo);
     const x = faceX(P);
     const settled = settleParentAfterAdd(
-      project([...withTwo, { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 3000, null)] } }]),
+      projectOf([...withTwo, { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 3000, null)] } }]),
       X,
       Y(3000),
       calendar,
@@ -551,7 +537,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
 
   /** 3000 年に最上位の X を P の下へ移す（名前を付けるなら `override`）。 */
   function reparentXAt3000(histories: readonly FeatureHistory[], override?: string): DomainProject {
-    const root = project(histories);
+    const root = projectOf(histories);
     // 編集前の記録は、移す X が P と重なっていること（これから P の下へ入れる）のほかは整っている。D の記録を Q
     // の歴史の錨の中にも書いたデータ（下の「後の年にほかの地物の錨の中に居る」）の置き場の検出（B58）は数えない。
     expect(
@@ -573,7 +559,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
 
   /** 3000 年に P の下へ X を描いた（`histories` の X を P の子にした）あとの追加の後始末。 */
   const settleXAt3000 = (histories: readonly FeatureHistory[]): DomainProject =>
-    settleParentAfterAdd(project(histories), X, Y(3000), calendar);
+    settleParentAfterAdd(projectOf(histories), X, Y(3000), calendar);
 
   /** その年に `id` を載せている系列の数（同じ id の記録が 2 つの系列にあれば 2）。 */
   const recordsAt = (root: DomainProject, id: FeatureId, year: number): number =>
@@ -624,7 +610,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
 
     it('所属変更の「後の年に末端へ戻る行き先」も D を使い回さない', () => {
       // 2200 年（P は集約地物）に X を P の下へ移す。P は 2500 年に形を持つ末端へ戻る。
-      const root = project(histories(undefined, 2000));
+      const root = projectOf(histories(undefined, 2000));
       const state = effectiveStateAt(root, Y(2200), calendar);
       const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
         idState: createIdGeneratorState(),
@@ -879,7 +865,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
 
     /** 3000 年に最上位の X を P の下へ移す（P は子 D2 を持つ末端のまま記録されている）。 */
     function reparentOverKept(override?: string): DomainProject {
-      const root = project(histories(true));
+      const root = projectOf(histories(true));
       const state = effectiveStateAt(root, Y(3000), calendar);
       const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
         idState: createIdGeneratorState(),

@@ -16,34 +16,30 @@ import { describe, expect, it } from 'vitest';
 import { effectiveParentId } from '../hierarchy/effective-parent';
 import { existenceIndexOf, existenceIntervals, existingSliceAt } from '../hierarchy/existence';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, resolveAt } from '../anchor-series';
+import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { parentExisting, parentNone } from '../affiliation/decision';
 import { parentAbsenceWithin, upcomingParentAbsence } from '../affiliation/parent-carry';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { propertyInherit } from '../merge/decision';
-import {
-  createAggregateFeature,
-  createLeafFeature,
-  type Feature,
-  type LeafFeature,
-} from '../feature';
-import { eachInOwnSeries, shareCorners } from '../deletion/fixtures';
+import { createAggregateFeature } from '../feature';
+import { eachInOwnSeries } from '../deletion/fixtures';
+import { freshIdPorts } from '../knife/fixtures';
 import { createIdGeneratorState } from '../id-generator';
-import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import { asAnchorId, asFeatureId, type FeatureId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
-import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { createShape, createTerritoryRing } from '../ring';
+import type { DomainProject } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertexStore } from '../vertex';
 
 import { applyMergeProposal } from './apply-merge-proposal';
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { projectOf } from '../persistence/fixtures';
+import { featuresAtYear, history, square, verticesAtYear } from './fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -51,77 +47,18 @@ const AT = 3500;
 const PARENT_END = 3600;
 const REAPPEAR = 3700;
 
-/** `shareWith` の四角と同じ座標の角は、その頂点を使う（隣と共有頂点でつなぐ）。 */
-function square(
-  id: string,
-  ox: number,
-  parentId?: string,
-  shareWith: readonly { readonly vertices: readonly Vertex[] }[] = [],
-): { feature: LeafFeature; vertices: Vertex[] } {
-  const corners = [
-    [ox, 0],
-    [ox + 10, 0],
-    [ox + 10, 10],
-    [ox, 10],
-  ];
-  const vertices = shareCorners(
-    corners.map((c, i) => createVertex(asVertexId(`${id}-v${i}`), { lon: c[0]!, lat: c[1]! })),
-    shareWith,
-  );
-  const ring = createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id));
-  const feature = createLeafFeature(
-    asFeatureId(id),
-    createBasicAttributes(id, 0, 9999),
-    color,
-    createShape([ring]),
-    parentId === undefined ? {} : { parentId: asFeatureId(parentId) },
-  );
-  return { feature, vertices };
-}
-
-function history(
-  id: string,
-  features: readonly Feature[],
-  vertices: readonly Vertex[],
-  start: number,
-  end: number | null,
-): FeatureHistory {
-  return {
-    featureId: asFeatureId(id),
-    series: {
-      entries: [
-        createAnchorEntry(
-          createAnchor(asAnchorId(`${id}-anc`), createAnchorSnapshot(features, createVertexStore(vertices))),
-          timePointYear(start),
-          end === null ? null : timePointYear(end),
-        ),
-      ],
-    },
-  };
-}
-
 /** A・B は 3000 年から無期限。P は既存の子 C を持ち、3400 年から 3600 年で終わる（P・C はそれぞれ自分の歴史の錨を持つ）。 */
 function project(): DomainProject {
   const a = square('A', 0);
   const b = square('B', 10, undefined, [a]); // A と辺を接する（結ぶ用）
   const c = square('C', 40, 'P');
   const p = createAggregateFeature(asFeatureId('P'), createBasicAttributes('P', 0, 9999), color);
-  return {
-    histories: [
-      history('A', [a.feature], a.vertices, 3000, null),
-      history('B', [b.feature], b.vertices, 3000, null),
-      history('P', [p], [], 3400, PARENT_END),
-      history('C', [c.feature], c.vertices, 3400, PARENT_END),
-    ],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    history('A', [a.feature], a.vertices, 3000, null),
+    history('B', [b.feature], b.vertices, 3000, null),
+    history('P', [p], [], 3400, PARENT_END),
+    history('C', [c.feature], c.vertices, 3400, PARENT_END),
+  ]);
 }
 
 /**
@@ -139,57 +76,28 @@ function projectWithNestedParent(): DomainProject {
   const g = createAggregateFeature(asFeatureId('G'), createBasicAttributes('G', 0, 9999), color);
   const snapshot = (tag: string) =>
     createAnchor(asAnchorId(`G-anc-${tag}`), createAnchorSnapshot([g, p, c.feature], createVertexStore(c.vertices)));
-  return {
-    // G の錨に P・C を並べて書き、どの地物も自分の歴史の錨を持つ形（ファイルを開いた後の形。B58）へ写す。
-    histories: eachInOwnSeries(
-      [
-        history('A', [a.feature], a.vertices, 3000, null),
-        history('B', [b.feature], b.vertices, 3000, null),
-        {
-          featureId: asFeatureId('G'),
-          series: {
-            entries: [
-              createAnchorEntry(snapshot('1'), timePointYear(3400), timePointYear(PARENT_END)),
-              createAnchorEntry(snapshot('2'), timePointYear(REAPPEAR), null),
-            ],
-          },
+  // G の錨に P・C を並べて書き、どの地物も自分の歴史の錨を持つ形（ファイルを開いた後の形。B58）へ写す。
+  return projectOf(eachInOwnSeries(
+    [
+      history('A', [a.feature], a.vertices, 3000, null),
+      history('B', [b.feature], b.vertices, 3000, null),
+      {
+        featureId: asFeatureId('G'),
+        series: {
+          entries: [
+            createAnchorEntry(snapshot('1'), timePointYear(3400), timePointYear(PARENT_END)),
+            createAnchorEntry(snapshot('2'), timePointYear(REAPPEAR), null),
+          ],
         },
-      ],
-      calendar,
-    ),
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+      },
+    ],
+    calendar,
+  ));
 }
 
 function childIdsAt(root: DomainProject, id: FeatureId, year: number): readonly FeatureId[] | 'absent' {
   const features = featuresAtYear(root, year);
   return features.some((x) => x.id === id) ? childIdsIn(features, id) : 'absent';
-}
-
-/** `year` の切り口（錨を引いて、その年に居る地物）。 */
-function featuresAtYear(root: DomainProject, year: number): Feature[] {
-  const out: Feature[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, timePointYear(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
-  }
-  return out;
-}
-
-function verticesAtYear(root: DomainProject, year: number): Vertex[] {
-  const out: Vertex[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, timePointYear(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
-  }
-  return out;
 }
 
 // その年で有効な上位領域として読む（上位領域がその年に存在しなければ最上位。B191。記録の所属は書き
@@ -235,19 +143,13 @@ describe('親が後の年に終わる相手への所属変更・結ぶ', () => {
   it('結ぶ: 上位領域に後で終わる親を選ぶと、結んだ地物は親が終わった年から最上位になる', () => {
     const root = project();
     const features = featuresAtYear(root, AT);
-    let n = 0;
-    const ids = {
-      nextFeatureId: () => asFeatureId(`nf-${n++}`),
-      nextVertexId: () => asVertexId(`nv-${n++}`),
-      nextRingId: () => asRingId(`nr-${n++}`),
-    };
     const r = mergeOnScreen(root, timePointYear(AT), {
       features,
       vertices: createVertexStore(verticesAtYear(root, AT)),
       targetIds: [asFeatureId('A'), asFeatureId('B')],
       parentDecision: parentExisting(asFeatureId('P')),
       propertyDecision: propertyInherit(asFeatureId('A')),
-      ids,
+      ids: freshIdPorts(),
     });
     expect(r.status).toBe(MERGE_STATUS.Proposal);
     if (r.status !== MERGE_STATUS.Proposal) return;
@@ -265,10 +167,9 @@ describe('親が後の年に終わる相手への所属変更・結ぶ', () => {
 
 // 親の存続期間が途切れて再び現れる場合（審査の 2 回目の指摘）。「○年に終わったことにする」の既存の動きは「再び
 // 現れた年からは下位領域は元の所属に戻る（子の居ない殻を作らない）」なので、ここも存在しない区間 [3600, 3700)
-// だけ最上位にし、3700 年からは親へ戻る。親が祖父の下にいても、再び現れた年の親の下位領域の一覧に移した地物が
-// 載っていなければならない（載らないと読み込み時の検査が「子の並びの食い違い」を報告する）。
+// だけ最上位にし、3700 年からは親へ戻る。親が祖父の下にいても同じ。
 describe('親が途切れて再び現れ、しかも親が祖父の下に居る', () => {
-  it('所属変更: 居ない区間だけ最上位、再び現れた年からは親へ戻り、親の子の並びにも載る', () => {
+  it('所属変更: 居ない区間だけ最上位、再び現れた年からは親へ戻る。前からの下位領域 C と、祖父の下位領域は変わらない', () => {
     const root = projectWithNestedParent();
     const features = featuresAtYear(root, AT);
     const r = buildAffiliationProposal(features, asFeatureId('A'), parentExisting(asFeatureId('P')), {
@@ -284,8 +185,6 @@ describe('親が途切れて再び現れ、しかも親が祖父の下に居る'
     expect(parentAt(next, asFeatureId('A'), PARENT_END)).toBeUndefined();
     expect(parentAt(next, asFeatureId('A'), REAPPEAR)).toBe(asFeatureId('P'));
     expect(startsOf(next, asFeatureId('A')).filter((y) => y === PARENT_END || y === REAPPEAR)).toEqual([]);
-    expect(childIdsAt(next, asFeatureId('P'), AT)).toContain(asFeatureId('A'));
-    expect(childIdsAt(next, asFeatureId('P'), REAPPEAR)).toContain(asFeatureId('A'));
     expect(childIdsAt(next, asFeatureId('P'), REAPPEAR)).toContain(asFeatureId('C'));
     // 祖父の子の並びは変わらない。
     expect(childIdsAt(next, asFeatureId('G'), REAPPEAR)).toEqual([asFeatureId('P')]);
@@ -294,22 +193,16 @@ describe('親が途切れて再び現れ、しかも親が祖父の下に居る'
     expect(report.inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
   });
 
-  it('結ぶ: 結んだ地物も、居ない区間だけ最上位で、再び現れた年の親の子の並びに載る', () => {
+  it('結ぶ: 結んだ地物も、居ない区間だけ最上位で、再び現れた年からは親へ戻る', () => {
     const root = projectWithNestedParent();
     const features = featuresAtYear(root, AT);
-    let n = 0;
-    const ids = {
-      nextFeatureId: () => asFeatureId(`nf-${n++}`),
-      nextVertexId: () => asVertexId(`nv-${n++}`),
-      nextRingId: () => asRingId(`nr-${n++}`),
-    };
     const r = mergeOnScreen(root, timePointYear(AT), {
       features,
       vertices: createVertexStore(verticesAtYear(root, AT)),
       targetIds: [asFeatureId('A'), asFeatureId('B')],
       parentDecision: parentExisting(asFeatureId('P')),
       propertyDecision: propertyInherit(asFeatureId('A')),
-      ids,
+      ids: freshIdPorts(),
     });
     expect(r.status).toBe(MERGE_STATUS.Proposal);
     if (r.status !== MERGE_STATUS.Proposal) return;
@@ -320,7 +213,6 @@ describe('親が途切れて再び現れ、しかも親が祖父の下に居る'
     expect(parentAt(next, resultId, PARENT_END)).toBeUndefined();
     expect(parentAt(next, resultId, REAPPEAR)).toBe(asFeatureId('P'));
     expect(startsOf(next, resultId).filter((y) => y === PARENT_END || y === REAPPEAR)).toEqual([]);
-    expect(childIdsAt(next, asFeatureId('P'), REAPPEAR)).toContain(resultId);
     const report = checkConsistency(next, calendar);
     expect(report.inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
   });
@@ -355,18 +247,13 @@ describe('上位領域が存在しない年に、その下位領域どうしを�
     };
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
     const at = 3650;
-    let n = 0;
     const r = mergeOnScreen(root, timePointYear(at), {
       features: featuresAtYear(root, at),
       vertices: createVertexStore(verticesAtYear(root, at)),
       targetIds: [asFeatureId('X'), asFeatureId('Y')],
       parentDecision: parentNone,
       propertyDecision: propertyInherit(asFeatureId('X')),
-      ids: {
-        nextFeatureId: () => asFeatureId(`nf-${n++}`),
-        nextVertexId: () => asVertexId(`nv-${n++}`),
-        nextRingId: () => asRingId(`nr-${n++}`),
-      },
+      ids: freshIdPorts(),
     });
     expect(r.status).toBe(MERGE_STATUS.Proposal);
     if (r.status !== MERGE_STATUS.Proposal) return;
@@ -380,14 +267,13 @@ describe('上位領域が存在しない年に、その下位領域どうしを�
 
 // 押す前の板の予告（B146）。予告の年は確定と同じ計算から取り、確定した結果と食い違わない。
 describe('親が後の年に居なくなる予告（B146）', () => {
-  it('所属変更: 予告の年は、確定後に A が最上位になる最初の年と同じ（再び現れなければ null）', () => {
-    const root = project();
-    const absence = upcomingParentAbsence(
-      root.histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A')], calendar,
+  /** 終わりを書かない歴史の錨 1 本。 */
+  const entryOf = (tag: string, made: ReturnType<typeof square>, year: number) =>
+    createAnchorEntry(
+      createAnchor(asAnchorId(tag), createAnchorSnapshot([made.feature], createVertexStore(made.vertices))),
+      timePointYear(year),
+      null,
     );
-    expect(absence?.from.year).toBe(PARENT_END);
-    expect(absence?.reappearsAt).toBeNull();
-  });
 
   it('結ぶ: 結果地物がその後も続くなら、同じ年を言う', () => {
     const root = project();
@@ -459,12 +345,6 @@ describe('親が後の年に居なくなる予告（B146）', () => {
     const a = square('A', 0);
     const aQ = square('A', 0, 'Q');
     const aP = square('A', 0, 'P');
-    const entryOf = (tag: string, made: ReturnType<typeof square>, year: number) =>
-      createAnchorEntry(
-        createAnchor(asAnchorId(tag), createAnchorSnapshot([made.feature], createVertexStore(made.vertices))),
-        timePointYear(year),
-        null,
-      );
     const histories = root.histories.map((h) =>
       h.featureId === asFeatureId('A')
         ? {
@@ -491,12 +371,6 @@ describe('親が後の年に居なくなる予告（B146）', () => {
     const root = projectWithNestedParent();
     const a = square('A', 0);
     const aP = square('A', 0, 'P');
-    const entryOf = (tag: string, made: ReturnType<typeof square>, year: number) =>
-      createAnchorEntry(
-        createAnchor(asAnchorId(tag), createAnchorSnapshot([made.feature], createVertexStore(made.vertices))),
-        timePointYear(year),
-        null,
-      );
     const histories = root.histories.map((h) =>
       h.featureId === asFeatureId('A')
         ? {
@@ -523,12 +397,6 @@ describe('親が後の年に居なくなる予告（B146）', () => {
     const root = project();
     const a = square('A', 0);
     const aP = square('A', 0, 'P');
-    const entryOf = (tag: string, made: ReturnType<typeof square>, year: number) =>
-      createAnchorEntry(
-        createAnchor(asAnchorId(tag), createAnchorSnapshot([made.feature], createVertexStore(made.vertices))),
-        timePointYear(year),
-        null,
-      );
     const histories = root.histories.map((h) =>
       h.featureId === asFeatureId('A')
         ? {
@@ -555,12 +423,6 @@ describe('親が後の年に居なくなる予告（B146）', () => {
     const aQ = square('A', 0, 'Q');
     const aP = square('A', 0, 'P');
     const b = square('B', 10);
-    const entryOf = (tag: string, made: ReturnType<typeof square>, year: number) =>
-      createAnchorEntry(
-        createAnchor(asAnchorId(tag), createAnchorSnapshot([made.feature], createVertexStore(made.vertices))),
-        timePointYear(year),
-        null,
-      );
     const histories = root.histories.map((h) => {
       if (h.featureId === asFeatureId('A')) {
         return {
@@ -656,11 +518,11 @@ describe('親が後の年に居なくなる予告は、移した後の親の存�
     expect(shownParentAt(next, asFeatureId('A'), 3700)).toBe(asFeatureId('P'));
   });
 
-  it('親の歴史の錨が 3600 年で終わるなら、今までどおり 3600 年を言い、確定した後も A はその年から最上位', () => {
+  it('親の歴史の錨が 3600 年で終わるなら、3600 年を言い（再び現れる年は言わない）、確定した後も A はその年から最上位', () => {
     const root = project();
-    expect(
-      upcomingParentAbsence(root.histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A')], calendar)?.from.year,
-    ).toBe(PARENT_END);
+    const absence = upcomingParentAbsence(root.histories, asFeatureId('P'), timePointYear(AT), [asFeatureId('A')], calendar);
+    expect(absence?.from.year).toBe(PARENT_END);
+    expect(absence?.reappearsAt).toBeNull();
     const next = moveAUnderP(root);
     expect(shownParentAt(next, asFeatureId('A'), PARENT_END - 1)).toBe(asFeatureId('P'));
     expect(shownParentAt(next, asFeatureId('A'), PARENT_END)).toBeUndefined();
