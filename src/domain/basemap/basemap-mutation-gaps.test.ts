@@ -10,11 +10,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  BASEMAP_OUTCOME,
   IMAGE_VALIDATION_ERROR,
   MAX_BASE_MAP_IMAGE_BYTES,
   MAX_IMAGE_DIMENSION_PX,
   MIN_IMAGE_DIMENSION_PX,
-  isCorrectable,
+  decideBasemapReplacement,
   validateImageDescriptor,
 } from './format';
 import { GRID_EMPHASIS, graticuleLongitudes, latitudeEmphasis } from './grid';
@@ -49,8 +50,8 @@ describe('画像寸法の検証の境目', () => {
 describe('自動補正できる範囲の境目', () => {
   it('縦横比が目標の4倍ちょうど・1/4ちょうどは補正できる', () => {
     // 8:1 は目標2:1の4倍、1:2 は目標の1/4。
-    expect(isCorrectable(desc(8000, 1000))).toBe(true);
-    expect(isCorrectable(desc(1000, 2000))).toBe(true);
+    expect(decideBasemapReplacement(validateImageDescriptor(desc(8000, 1000))).outcome).toBe(BASEMAP_OUTCOME.CorrectedAndAdopted);
+    expect(decideBasemapReplacement(validateImageDescriptor(desc(1000, 2000))).outcome).toBe(BASEMAP_OUTCOME.CorrectedAndAdopted);
   });
 });
 

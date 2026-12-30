@@ -12,7 +12,6 @@ import {
   aspectRatio,
   correctedDimensions,
   decideBasemapReplacement,
-  isCorrectable,
   isFormatAdequate,
   validateImageDescriptor,
 } from './format';
@@ -74,28 +73,40 @@ describe('format adequacy (aspect 2:1)', () => {
 
 describe('correctability + corrected dimensions', () => {
   it('a moderately-off aspect is correctable', () => {
-    expect(isCorrectable({ widthPx: 3000, heightPx: 1800, source: '' })).toBe(true);
+    expect(decideBasemapReplacement(validateImageDescriptor(desc(3000, 1800)))).toMatchObject({
+      outcome: BASEMAP_OUTCOME.CorrectedAndAdopted,
+      dimensions: { widthPx: 3600, heightPx: 1800 },
+    });
   });
 
   it('an extreme banner (10:1) is not correctable', () => {
-    expect(isCorrectable({ widthPx: 10000, heightPx: 1000, source: '' })).toBe(false);
+    expect(decideBasemapReplacement(validateImageDescriptor(desc(10000, 1000)))).toMatchObject({
+      outcome: BASEMAP_OUTCOME.FallbackToPreset,
+      reason: BASEMAP_FALLBACK_REASON.Uncorrectable,
+    });
   });
 
   it('an extreme portrait (1:5) is not correctable', () => {
-    expect(isCorrectable({ widthPx: 1000, heightPx: 5000, source: '' })).toBe(false);
+    expect(decideBasemapReplacement(validateImageDescriptor(desc(1000, 5000)))).toMatchObject({
+      outcome: BASEMAP_OUTCOME.FallbackToPreset,
+      reason: BASEMAP_FALLBACK_REASON.Uncorrectable,
+    });
   });
 
   it.each([[10000,10000],[20000,5000],[8193,8193]])('第247 G2: 補正後の総画素数が上限を超える %i×%i は補正不可',(w,h)=>{
     const validation=validateImageDescriptor(desc(w,h));
     expect(validation.ok).toBe(true);
-    if(!validation.ok) return;
-    expect(isCorrectable(validation.descriptor)).toBe(false);
-    expect(decideBasemapReplacement(validation).outcome).toBe(BASEMAP_OUTCOME.FallbackToPreset);
+    expect(decideBasemapReplacement(validation)).toMatchObject({
+      outcome: BASEMAP_OUTCOME.FallbackToPreset,
+      reason: BASEMAP_FALLBACK_REASON.CorrectionTooLarge,
+    });
   });
 
   it('第247 G2: 8192×8192 は補正後が上限ちょうどなので補正可能',()=>{
-    expect(isCorrectable(desc(8192,8192))).toBe(true);
-    expect(correctedDimensions(desc(8192,8192))).toEqual({widthPx:16384,heightPx:8192});
+    expect(decideBasemapReplacement(validateImageDescriptor(desc(8192, 8192)))).toMatchObject({
+      outcome: BASEMAP_OUTCOME.CorrectedAndAdopted,
+      dimensions: { widthPx: 16384, heightPx: 8192 },
+    });
   });
 
   it('too-wide corrects by growing height to halve aspect', () => {
