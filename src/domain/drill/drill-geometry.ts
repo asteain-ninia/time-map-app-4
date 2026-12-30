@@ -31,7 +31,6 @@
 import { type WorldCoordinate } from '../coordinate';
 import { alignMultiPolygon, referenceLonForMultiPolygon, unwrapRing, unwrapRingAnchored } from '../geo/index';
 import { closingEdgeCirclesWorld, countLongEdgesInMultiPolygon, hasLongEdge, restoreDroppedPoints, restoreDroppedPointsAcross } from '../geo/long-edge';
-import { ringRevisitsCoordinate } from '../vertex-weld';
 import {
   BOOLEAN_OP_STATUS,
   difference,
@@ -70,7 +69,7 @@ import { isRoundingSliver } from '../promotion/subtract-across-seam';
 import { shapeCirclesWorld } from '../ring';
 import { type VertexStore } from '../vertex';
 import { circlingRingFlaws, resolveWorldArea } from '../world-ring/recorded-shape';
-import { isCalculable, worldAreaOfPlanar, worldLandWithinRoundingOf } from '../world-ring/world-land';
+import { isCalculable, joinedWorldArea, worldAreaOfPlanar, worldLandWithinRoundingOf } from '../world-ring/world-land';
 import { ordinaryRing, type WorldArea } from '../world-ring/world-ring';
 
 // ---------------------------------------------------------------------------
@@ -136,13 +135,6 @@ export const DRILL_REJECT = {
    * ため、該当するのはちょうど 180 度の辺と、世界を一周する範囲の閉じる辺である。
    */
   DrawnLongEdge: 'drawn-long-edge',
-  /**
-   * 穴あけ後の形（穴のあいた元の地物・新しい地物）の輪が、経度を畳むと同じ座標を 2 回持つ（B665）。そのまま頂点を組み
-   * 立てると、1 つの輪が同じ頂点を 2 回参照する（FR-32 に反する）。東端と西端が同じ位置で重なる面（追加ツールで両端を
-   * 経度 -180 度と +180 度に配置した面など）で、結果の輪が両端を持ったままのときに該当する。結合と同じ関数で確認する
-   * （`vertex-weld.ts` の `ringRevisitsCoordinate`。技術方針 §6.8）。
-   */
-  RingRevisitsCoordinate: 'ring-revisits-coordinate',
 } as const;
 
 export type DrillRejectKind = (typeof DRILL_REJECT)[keyof typeof DRILL_REJECT];
@@ -312,7 +304,6 @@ const REASON_OF_SPLIT: Partial<Record<SplitRejectKind, DrillRejectKind>> = {
   [SPLIT_REJECT.DegenerateLine]: DRILL_REJECT.DegenerateRegion,
   [SPLIT_REJECT.DrawnLongEdge]: DRILL_REJECT.DrawnLongEdge,
   [SPLIT_REJECT.LongEdge]: DRILL_REJECT.LongEdge,
-  [SPLIT_REJECT.RingRevisitsCoordinate]: DRILL_REJECT.RingRevisitsCoordinate,
 };
 
 /** 範囲が土地を 2 つに分けないときの理由。範囲は、土地の全部を覆うか、どこにも重ならないかのどちらかである。 */
@@ -488,6 +479,9 @@ export function checkDrillable(
     return rejection(DRILL_REJECT.Unresolvable);
   }
 
+  const joined = joinedWorldArea(rawTargetMp);
+  if (joined !== undefined) return checkCirclingDrill(leaf, store, region, joined);
+
   // R3 seam alignment (audit root cause A): the target is resolved from RAW stored
   // representatives (resolveLeafShape does zero seam handling), while the region is
   // unwrapped on its own first vertex. A seam-crossing target (e.g. an outer ring
@@ -536,12 +530,6 @@ export function checkDrillable(
     return rejection(DRILL_REJECT.LongEdge);
   }
 
-  // 東の端と西の端が同じ位置で重なる面に穴をあけると、穴のあいた元の地物の外周が両端を持ったままになり、同じ頂点を
-  // 2 回参照する（B665）。
-  if (ringRevisitsCoordinate(holedOriginal) || ringRevisitsCoordinate(newRegion)) {
-    return rejection(DRILL_REJECT.RingRevisitsCoordinate);
-  }
-
   // 範囲が元の外周・穴に接してできた、元の辺の途中の頂点。2 枚の面に実際にできた頂点から採る（教訓 §5.94。
   // 座標は `targetMp` と同じ、1 本の枝へ寄せた系）。
   const edgeCuts = computeEdgeCuts(leaf, store, [holedOriginal, newRegion], refLon);
@@ -557,8 +545,8 @@ function checkCirclingDrill(
   leaf: LeafFeature,
   store: VertexStore,
   region: readonly WorldCoordinate[],
+  area = resolveWorldArea(leaf.shape, store),
 ): DrillCheckResult {
-  const area = resolveWorldArea(leaf.shape, store);
   if (area === undefined) return rejection(DRILL_REJECT.Unresolvable);
   const continuous = unwrapRing([...region]);
   const points = continuous.map(quantizeCoordinate);

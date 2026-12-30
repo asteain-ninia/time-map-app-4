@@ -726,10 +726,10 @@ function addCitedIds(index: HistoryIndex, id: FeatureId, span: TimeInterval, cal
   });
 }
 
-/** 1 つの上位領域に書く形で、新しく採番した頂点。同じ位置には同じ頂点を使う（年ごとに別の id を振らない）。 */
+/** 同じ位置には年をまたいで同じ頂点を使う。普通の輪の東西の端だけは、元の頂点ごとに分ける。 */
 interface MintedVertices {
   readonly ids: ReadonlySet<VertexId>;
-  readonly at: (place: WorldCoordinate) => Vertex;
+  readonly at: (place: WorldCoordinate, end?: VertexId) => Vertex;
   /**
    * 地物 `ownerId`（`index` の記録を持つ）の `at` の年の形を組み立てる。輪の id は、直轄領の形を書き換えるとき
    * （`directDomain` がその地物）は、その年の輪のものを優先し、次にその地物がほかの年に持つ輪のものを使う。上位領域を
@@ -750,8 +750,8 @@ function mintedVertices(mint: (prefix: string) => string): MintedVertices {
   const ringsOf = new Map<FeatureId, RingsAt[]>();
   return {
     ids,
-    at: (place) => {
-      const key = vertexCoordKey(place);
+    at: (place, end) => {
+      const key = end === undefined ? vertexCoordKey(place) : `${vertexCoordKey(place)}/${end}`;
       const known = byPlace.get(key);
       if (known !== undefined) return known;
       const fresh = createVertex(asVertexId(mint('v')), place);

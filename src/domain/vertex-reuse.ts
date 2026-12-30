@@ -16,7 +16,7 @@ import type { WorldCoordinate } from './coordinate';
 import { referencedVertexIds } from './feature';
 import { storedCoordinate, storedCoordinateOnBranchOf } from './geo/seam';
 import { quantizedEqual } from './geometry/index';
-import type { VertexId } from './ids';
+import type { FeatureId, VertexId } from './ids';
 import { getCalendar, type Calendar } from './time/calendar';
 import { compare as compareTime } from './time/normalized';
 import type { TimePoint } from './time/time-point';
@@ -28,7 +28,11 @@ import type { DomainProject } from './persistence/serialize';
  * 元の頂点（id と体）を新しい持ち主が使い回してよければ真。`alone` は、同じ座標に別の id の頂点が重なっていない
  * （使い回しても、ほかの id を統合しない）とき真（{@link createMergeVertexReuseCheck} だけが参照する）。
  */
-export type VertexReuseCheck = (vertex: Vertex, alone: boolean) => boolean;
+export interface VertexReuseCheck {
+  (vertex: Vertex, alone: boolean): boolean;
+  /** 分割・穴あけで、ほかの面や元の面のより新しい錨に残る頂点を調べる。値は、ほかの地物が引くか。 */
+  readonly retainedEnds?: (target: FeatureId, ids: ReadonlySet<VertexId>) => ReadonlyMap<VertexId, boolean>;
+}
 
 /** 後の錨を見ない判定（後の錨が無いと分かっている場面・テスト用）。 */
 export const REUSE_ALWAYS: (vertex: Vertex) => boolean = () => true;
@@ -190,7 +194,23 @@ export function createMergeVertexReuseCheck(
  * 使う。
  */
 export function pieceReuseAt(root: DomainProject, at: TimePoint): VertexReuseCheck {
-  return createVertexReuseCheck(root.histories, at, getCalendar(root.settings.calendarId), root.snapMarks);
+  const calendar = getCalendar(root.settings.calendarId);
+  const reuse = createVertexReuseCheck(root.histories, at, calendar, root.snapMarks);
+  // FR-95 の付け替えは別の年の記録にも及ぶ。東西の端が重なる場合だけ調べる。
+  return Object.assign(reuse, {
+    retainedEnds(target: FeatureId, ids: ReadonlySet<VertexId>) {
+      const shared = new Map<VertexId, boolean>();
+      for (const { series } of root.histories) {
+        for (const { start, anchor } of series.entries) {
+          for (const feature of anchor.snapshot.features) {
+            if (feature.id === target && compareTime(start, at, calendar) <= 0) continue;
+            for (const id of referencedVertexIds(feature)) if (ids.has(id)) shared.set(id, shared.get(id) === true || feature.id !== target);
+          }
+        }
+      }
+      return shared;
+    },
+  });
 }
 
 /** 画面で `at` に合体をするときの判定。書き置きは見ない。 */

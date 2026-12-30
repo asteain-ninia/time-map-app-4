@@ -47,7 +47,11 @@ import {
   referencedVertexBodies,
   withParentId,
 } from '../feature';
+import { LONGITUDE_PERIOD, unwrapRingClosed } from '../geo/seam';
 import { quantizedEqual } from '../geometry/index';
+import { POINT_LOCATION } from '../geometry/predicates';
+import { toCell } from '../geometry/quantize';
+import { buildForest } from '../hierarchy/forest';
 import { asRingId, asVertexId, idToString, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
@@ -65,14 +69,20 @@ import {
 import { shareCornersOnBorder, shareDirectDomainCrossings } from '../promotion/direct-domain-crossings';
 import { ownRingsAround, ownRingsOf, priorRingsOf, ringsAt, ringsInOrder, type RingsAt } from '../promotion/ring-identity';
 import { buildLandShape, landOfShape, landsShareLand, shapeKeepsLand, subtractLand } from '../promotion/land';
+import { leafWorldAreas } from '../world-ring/feature-world-area';
+import { resolveWorldArea } from '../world-ring/recorded-shape';
+import { locateInWorldArea } from '../world-ring/world-ring';
+import { worldLandWithinRoundingOf, worldOverlapDeg2 } from '../world-ring/world-land';
 import type { Ring, Shape } from '../ring';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
+import { endsOf } from '../vertex-weld';
 import { createVertexStore, getVertex, type Vertex } from '../vertex';
 
 import { dissolvedStayAt, releaseDissolvedAt } from '../affiliation/dissolved-direct-domain';
 import { featureRecordAtIn } from './containing-history';
+import { shareJoinedEnds } from './share-joined-ends';
 
 /** `t` が区間の列のどれかに入るか（始まりは含み、終わりは含まない）。 */
 function inside(t: TimePoint, intervals: readonly TimeInterval[], calendar: Calendar): boolean {
@@ -234,7 +244,7 @@ function carveEntry(
   // 直轄領」が板に表示される。
   if (cut.kind === 'rejected') return { kind: 'untouched' };
   if (cut.kind === 'empty') return { kind: 'covered' };
-  const built = buildLandShape(cut.land, ports, reuse, prior);
+  const built = buildLandShape(cut.land, ports, reuse, prior, endsOf(dd.shape, ddStore.byId));
   if (built === undefined || !shapeKeepsLand(built, cut.land)) return { kind: 'untouched' };
   const known = new Set(reuse.map((v) => v.id));
   return {
@@ -515,6 +525,7 @@ export function refuseUnsettledParent(
   childId: FeatureId,
   at: TimePoint,
   calendar: Calendar,
+  placed: readonly Vertex[],
 ): void {
   const parents = new Set<FeatureId>();
   for (const entry of after.histories.find((h) => h.featureId === childId)?.series.entries ?? []) {
@@ -543,6 +554,41 @@ export function refuseUnsettledParent(
       compare(failedAt, at, calendar) === 0,
     );
   }
+  refuseParentExpansion(before, after, childId, at, calendar, placed);
+}
+
+/** 輪をたどった経度の幅が 1 周に届き、東の端と西の端が同じ経線に並ぶか。 */
+function reachesBothEnds(ring: Ring, byId: ReadonlyMap<VertexId, Vertex>): boolean {
+  const cells = unwrapRingClosed(ring.vertexIds.flatMap((id) => byId.get(id)?.coordinate ?? [])).map((c) => toCell(c.lon));
+  return Math.max(...cells) - Math.min(...cells) >= toCell(LONGITUDE_PERIOD);
+}
+
+/** 東西の端の両方に届く上位領域と、世界を一周する直轄領を持つ上位領域では、内側か境界に頂点を置いて土地を分ける追加で、
+ * 描いた年の土地を広げない（FR-29）。交点が入る前の頂点で判定し、土地はほかの下位領域も含めて比べる。 */
+function refuseParentExpansion(
+  before: DomainProject,
+  after: DomainProject,
+  childId: FeatureId,
+  at: TimePoint,
+  calendar: Calendar,
+  placed: readonly Vertex[],
+): void {
+  const child = featureRecordAtIn(after.histories, childId, at, calendar);
+  if (child?.kind !== FEATURE_KIND.Leaf || child.parentId === undefined) return;
+  const parentId = child.parentId;
+  const { features, store } = effectiveStateAt(before, at, calendar);
+  const parent = features.find((f) => f.id === parentId);
+  if (!parent || !features.some((f) => f.kind === FEATURE_KIND.Leaf &&
+    (f.id === parentId || (f.parentId === parentId && isDirectDomainLeaf(f))) &&
+    f.shape.rings.some((ring) => ring.circlingSide !== undefined || reachesBothEnds(ring, store.byId)))) return;
+  const original = leafWorldAreas(buildForest(features), store, [parentId])?.flat();
+  if (original && placed.some((v) => locateInWorldArea(v.coordinate, original) === POINT_LOCATION.Outside)) return;
+  const settled = effectiveStateAt(after, at, calendar);
+  const drawn = resolveWorldArea(child.shape, settled.store);
+  if (original && drawn && worldOverlapDeg2(original, drawn) === 0) return;
+  const current = leafWorldAreas(buildForest(settled.features), settled.store, [parentId])?.flat();
+  if (original && current && worldLandWithinRoundingOf(current, original)) return;
+  throw new AffiliationDirectDomainError(parentId, featureDisplayName(parent), at, 'area-mismatch', undefined, MSG_ADD_OPERATION_NAME, true);
 }
 
 /**
@@ -574,7 +620,7 @@ export function settleParentAfterAdd(
     if (parent === undefined) return current;
   }
   if (parent.kind !== FEATURE_KIND.Leaf && parent.kind !== FEATURE_KIND.Aggregate) return current;
-  return carveAndMaterialize(current, childId, parentId, calendar);
+  return carveAndMaterialize(current, childId, parentId, at, calendar);
 }
 
 /**
@@ -611,8 +657,8 @@ function settleInsideDissolved(
   if (stopsAt !== null && back !== undefined) {
     histories = repointParentWithin(histories, [childId], ownerId, back, [{ start: stopsAt, end: null }], calendar);
   }
-  const settled = carveAndMaterialize({ ...root, histories }, childId, ownerId, calendar);
-  return back === undefined ? settled : carveAndMaterialize(settled, childId, back, calendar);
+  const settled = carveAndMaterialize({ ...root, histories }, childId, ownerId, at, calendar);
+  return back === undefined ? settled : carveAndMaterialize(settled, childId, back, at, calendar);
 }
 
 /** {@link settleParentAfterAdd} の手順 2〜4。 */
@@ -620,6 +666,7 @@ function carveAndMaterialize(
   root: DomainProject,
   childId: FeatureId,
   parentId: FeatureId,
+  at: TimePoint,
   calendar: Calendar,
 ): DomainProject {
   // 2. 既にある直轄領から削る。新しい面が覆い尽くす年の直轄領の記録は、ここで無くなる。手順 3 が、その記録に
@@ -630,10 +677,11 @@ function carveAndMaterialize(
   // 3. 子を持つ末端の年を、集約地物 ＋ 直轄領に作り替える（直轄領は使い回す）。
   // 上位領域が存在しない年も、新しい面の所属は上位領域のまま書く（その年は読む側で最上位と読む。B191。所有者の
   // 答え 2026-12-10「錨は増やさない」）。
-  return materializeDirectDomainOverTime(carved.root, parentId, calendar, {
+  const settled = materializeDirectDomainOverTime(carved.root, parentId, calendar, {
     reuseExistingDirectDomain: true,
     avoidIds: idsBefore,
     historiesBefore,
     crossingsBefore: carved.minted,
   });
+  return shareJoinedEnds(root, settled, new Set([parentId]), at, calendar, MSG_ADD_OPERATION_NAME);
 }

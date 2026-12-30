@@ -34,7 +34,7 @@ import {
   buildPieceShape,
   buildRemap,
   buildWorldPieceShape,
-  createVertexPool,
+  createCarvePool,
   groupVerticesByKey,
   type BuiltPieceShape,
 } from '../piece-vertices';
@@ -227,7 +227,7 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   // inheritor first so the seam ids it mints are reused (not re-minted) by the others.
   // 座標の変わらない元の頂点は id と体をそのまま使う（B136。穴あけと同じ作法）。ただし後ろの錨に
   // 出てくる頂点は除く（GPT の審査の指摘。`reusable`）。
-  const pool = createVertexPool();
+  const pool = createCarvePool(target, store, inheritSide.world !== undefined, input.reusable);
   const existing = buildExistingSeed(target, store, input.reusable ?? REUSE_ALWAYS);
   const build = ({ area, world }: SplitSide, prior?: ReturnType<typeof priorRingsOf>): BuiltPieceShape => {
     if (world === undefined) return buildPieceShape(area, ids, pool, existing, prior);
@@ -261,7 +261,7 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   const vertexRemap = buildRemap(store, targetVertexIds, [
     builtInherit.byCoord,
     ...builtNews.map((b) => b.byCoord),
-  ]);
+  ], pool.endRemap);
 
   // U07 / FR-24: the re-parented hierarchy on EVERY piece MUST satisfy the 領土→穴→領土→…
   // alternation. buildPieceShape builds it by containment so this holds by

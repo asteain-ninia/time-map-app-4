@@ -647,7 +647,7 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
       // 年をこの確定が新しく作る場合は拒否する（要件定義書の原則 10）。
       settleBeforeCommit: (current, finalState) => {
         const settled = settleParentAfterResolution(finalState, proposal.featureId, proposal.anchorTime, calendar);
-        refuseUnsettledParent(current, settled, proposal.featureId, proposal.anchorTime, calendar);
+        refuseUnsettledParent(current, settled, proposal.featureId, proposal.anchorTime, calendar, proposal.snapshot.vertices);
         return connectDrawnFace(current, settled, proposal);
       },
     }),
@@ -1002,7 +1002,7 @@ function carvePortsFor<Snapshot>(
         ? {}
         : {
             checkConstraints: (resultState: DomainRoot, joinedRingAt?: LongEdgeHints['joinedRingAt']) =>
-              longEdgeViolationsIntroduced(access.getRoot(), resultState, { ...carveLongEdgeHints(remapOf(proposal)), joinedRingAt }),
+              longEdgeViolationsIntroduced(access.getRoot(), resultState, { ...carveLongEdgeHints(remapOf(proposal)), carved: proposal.featureId, joinedRingAt }),
           }),
       checkBeforeCommit: (finalState) => {
         const before = access.getRoot();
@@ -1141,8 +1141,7 @@ export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (acces
     applyProposal: (current, proposal) => applyAffiliationProposal(current, proposal, calendar),
     checkTime: checkTimeOver,
     checkConstraints,
-    // 上位領域にする面の東端と西端が同じ位置で重なっていると、直轄領の外周が同じ頂点を 2 回参照する（B665）。輪の
-    // 傷の検査は行わない（もとから自己交差している面を上位領域にできなくなるため）。
+    // 同じ頂点の重複だけを調べ、元の面の自己交差を新しい直轄領の傷に数えない。
     checkBeforeCommit: (finalState) => vertexRevisitViolationsIntroduced(access.getRoot(), finalState),
     detectSpatial: () => [],
     applyResolution: () => undefined,
