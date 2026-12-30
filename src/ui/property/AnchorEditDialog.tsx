@@ -26,7 +26,8 @@ import { PROPERTY_STRINGS, STYLE_STRINGS } from './messages';
 export interface AnchorEditDialogProps {
   readonly table: AnchorEditTable;
   readonly context: AnchorEditValueContext;
-  readonly impactLines: (choices: AnchorEditChoices) => readonly string[];
+  /** 選んだ上位領域を写すと、下位領域を失う地物に起きること。 */
+  readonly impactLines: (parent: AnchorEditChoices['parent']) => readonly string[];
   readonly onConfirm: (choices: AnchorEditChoices) => void;
   readonly onCancel: () => void;
   readonly onModalChange?: (open: boolean) => void;
@@ -50,7 +51,8 @@ function blockedText(cell: AnchorEditCell): string | null {
 
 export function AnchorEditDialog({ table, context, impactLines, onConfirm, onCancel, onModalChange }: AnchorEditDialogProps): JSX.Element {
   const [choices, setChoices] = useState<AnchorEditChoices>({});
-  const impacts = useMemo(() => impactLines(choices), [choices, impactLines]);
+  // 試算は確定 1 回分の時間がかかる。結果は上位領域の選択だけで決まるので、名前や色を選び直したときは試算しない。
+  const impacts = useMemo(() => impactLines(choices.parent), [choices.parent, impactLines]);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   useModalRegistration(onModalChange, true);
   const onKeyDown = useModalKeydown(dialogRef, onCancel);

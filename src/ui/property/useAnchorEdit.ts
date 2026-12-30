@@ -37,7 +37,7 @@ export interface AnchorEditDeps extends SidebarEditDeps {
 export interface PendingAnchorEdit {
   readonly table: AnchorEditTable;
   readonly context: AnchorEditValueContext;
-  readonly impactLines: (choices: AnchorEditChoices) => readonly string[];
+  readonly impactLines: (parent: AnchorEditChoices['parent']) => readonly string[];
   readonly confirm: (choices: AnchorEditChoices) => void;
 }
 
@@ -106,12 +106,12 @@ export function useAnchorEdit({
       setPending({
         table,
         context: { histories: before.domain.histories, calendar, geoParams: createGeoParams(equatorLengthKm, flattening) },
-        impactLines: (choices) => {
-          if (choices.parent === undefined) return [];
+        impactLines: (parent) => {
+          if (parent === undefined) return [];
           const { domain } = before;
           let trial;
           try {
-            trial = applyAnchorEdit(domain, proposalFor(choices), calendar);
+            trial = applyAnchorEdit(domain, proposalFor({ parent }), calendar);
           } catch {
             // 所属を写せない場合は確定の入口で理由を表示する。
             return [];
