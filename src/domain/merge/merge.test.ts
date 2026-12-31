@@ -430,7 +430,7 @@ describe('受け入れ基準 5: 不可分 1 アンドゥ・共有頂点継続', 
     // 末端 a (正方形 [0,0]-[10,10]) と末端 b (正方形 [10,10]-[20,20]) が角 (10,10) で接する。
     // 両末端の領土リングは共有頂点 sc (10,10) を「同一 VertexId」で参照する (真に共有)。
     // 角接合のため和の外周角として残る。座標の変わらない頂点は、結果地物が元の id と体のまま
-    // 参照する (B136。以前は新しい id へ作り直して remap で対応づけていた) ため、remap は空になる。
+    // 参照する (B136) ため、remap は空になる。
     const sc = 'shared-corner' as unknown as VertexId; // (10,10)
     const va0 = createVertex('a-v0' as unknown as VertexId, createCoordinate(0, 0));
     const va1 = createVertex('a-v1' as unknown as VertexId, createCoordinate(10, 0));
