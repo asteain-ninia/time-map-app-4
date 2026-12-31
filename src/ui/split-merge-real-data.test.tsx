@@ -1,5 +1,5 @@
 // 実データで「分ける・結ぶで増える錨は、形（座標の並び）か顔ぶれの変わる地物の分だけ」を固定する
-// （B136。バグ狩り 2026-11-01 の 1-2 の再現そのもの）。
+// （B136）。
 //
 // 3000 年にアルラーク国を水平線で分け、3200 年にエテ合議国とテレン合議国を結ぶ（どちらも道具の組み立て → 確定と
 // 同じ道）。座標の並びが同じで頂点の id だけが違う記録を、隣の地物に作らないことを見る。
@@ -131,7 +131,7 @@ describe.skipIf(!existsSync(canonicalPath))('実データ — 分ける・結ぶ
   it('3000 年にアルラーク国を水平線で分け、3200 年にエテ合議国とテレン合議国を結ぶ', () => {
     const root = load();
 
-    // --- 分ける（3000 年、外接矩形の中央を通る水平線。バグ狩りの手順と同じ 5 片になる）---
+    // --- 分ける（3000 年、外接矩形の中央を通る水平線。5 片になる）---
     const w3000 = at(root, 3000);
     const alruk = w3000.features.find((f) => f.kind === 'leaf' && f.attributes.name === 'アルラーク国');
     if (alruk?.kind !== 'leaf') throw new Error('アルラーク国が居ない');
@@ -201,8 +201,7 @@ describe.skipIf(!existsSync(canonicalPath))('実データ — 分ける・結ぶ
     expect(merge.nothing).toEqual([]);
     // 増えるのは、結合した国の 1 本だけ。消える 2 国の履歴には 3200 年の歴史の錨を足さず、その年に
     // 有効だった歴史の錨に 3200 年の終了年を書いて終わる（結合で消える地物は、なくなる区間だけ自分の
-    // 履歴から外す。B218）。修正前は、2 国の履歴に内容のない 3200 年の歴史の錨を足していたので、3
-    // 本増えていた。
+    // 履歴から外す。B218）。2 国の履歴に内容のない 3200 年の歴史の錨を足すと、3 本増える。
     expect(anchorCount(afterMerge) - anchorCount(afterSplit)).toBe(merge.shapeOrMembers.length);
     expect(merge.shapeOrMembers.length).toBe(1);
     for (const gone of [ete, teren]) {

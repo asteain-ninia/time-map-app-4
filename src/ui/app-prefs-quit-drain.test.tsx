@@ -82,7 +82,7 @@ it('先の応答待ちでまだIPCに渡していない次の設定を終了許�
   expect(b.writes).toHaveLength(1);
   const verdict = await b.close();
   expect(verdict()).toBe(true);
-  // 旧版は受領済みの一件目しか主に残さず、二件目をレンダラーごと失う。
+  // 受領済みの一件目しか主に残さないと、二件目をレンダラーごと失う。
   expect(b.writes).toEqual([{ snapDistancePx: 33 }, { showFirstRunGuide: false }]);
   await b.answer();
   expect(b.disk().snapDistancePx).toBe(33);

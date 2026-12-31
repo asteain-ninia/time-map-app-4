@@ -1,4 +1,4 @@
-// UI — live-existence resolver regression tests.
+// UI — live-existence resolver tests.
 //
 // 年を動かしたとき、選んでいる物がその年に存在するかを、確定済みの記録から判定する:
 //   1. createLiveExistenceResolver answers existence from the LIVE committed root
@@ -86,7 +86,7 @@ describe('session store wired with the live existence resolver (App.tsx wiring)'
     // Selected while present.
     expect(store.getState().activeFeature).toBe(a.feature.id);
 
-    // B26（2026-11-03 の所有者の裁定）: 存在する前の年へ動かしても選択は保つ（旧版は外していた）。
+    // B26（所有者の裁定）: 存在する前の年へ動かしても選択は保つ（外すと選び直しになる）。
     store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().activeFeature).toBe(a.feature.id);
 

@@ -496,7 +496,7 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
     );
   });
 
-  // bughunt5 HOLE-1: a SURVIVE vertex-delete that goes through the conflict modal must
+  // A SURVIVE vertex-delete that goes through the conflict modal must
   // carry BOTH the feature-active preference AND the vertex-owner to clear on commit —
   // reresolve cannot prune the deleted vertex ids (makeCommand reports deletion at
   // feature-history level only), so without this the host would leave a ghost vertex id
@@ -619,7 +619,7 @@ describe('runEditDelete — より新しい年の記録にも効いた削除の�
   });
 });
 
-// バグ狩り 2026-11-08 の 4 回目 1-8: 線を 2 点未満にするとパネルは「この年からこの地物そのものが
+// 線を 2 点未満にするとパネルは「この年からこの地物そのものが
 // 消えます」と表示するが、後の年に錨があると、その年からまた現れる。消すのはその年から次の錨の
 // 前までなので、パネルには再び現れる年を表示する。年は実際の確定（binding → 取り消し単位）の結果と
 // 一致しなければならない。

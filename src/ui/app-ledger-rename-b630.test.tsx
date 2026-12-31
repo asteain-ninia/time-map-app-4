@@ -87,7 +87,7 @@ describe('B1304: 編集ロック解除の案内は解除済みなら取り下げ
     expect(app.text('statusbar-result')).toContain(LEDGER_STRINGS.editRefusedViewOnly);
     await app.click('mode-view');
     expect(app.store.getState().selection).toEqual(selected);
-    // 以前のボタンが残っていれば押すと選択が外れるという旧版の動作も捕える。
+    // 以前のボタンが残っていれば、押すと選択が外れる形も捕える。
     if (app.has(unlockButtonId)) await app.click(unlockButtonId);
     expect(app.store.getState().selection).toEqual(selected);
     expect(app.has(unlockButtonId)).toBe(false);
