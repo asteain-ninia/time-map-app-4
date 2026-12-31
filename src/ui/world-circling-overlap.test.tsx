@@ -9,7 +9,7 @@ import { ADD_TOOL_KIND, CONFIRM_STATUS, PARENT_TOP_LEVEL, assembleAddProposal, c
 import { PROCESS_STATUS, createEditProposal, type Conflict, type ProcessResult } from '../domain/consistency/index';
 import { FEATURE_KIND, referencedVertexIds, withLeafShape, type LeafFeature } from '../domain/feature';
 import type { WorldCoordinate } from '../domain/coordinate';
-import { unwrapRing } from '../domain/geo/seam';
+import { storedCoordinate, unwrapRing } from '../domain/geo/seam';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { liesMidSegment } from '../domain/knife/split-geometry';
 import { checkConsistency, type Inconsistency } from '../domain/persistence/index';
@@ -150,6 +150,57 @@ describe('一周の輪を持つ面と重なる面を足す', () => {
 });
 
 const oneYear = (f: Face, year = 1000) => hist(String(f.feature.id), [{ year, features: [f.feature], vertices: verts(f.points) }]);
+
+/** 国 P を南へ 30 度、東へ `dLon` 度動かし、`order` の前にある面ほど残す。 */
+const moveCountry = (root: DomainRoot, order: readonly string[], dLon = 0): DomainRoot => {
+  const country = featureByIdAt(root, Y(1000), asFeatureId('P'))!;
+  const store = verticesAt(root, Y(1000));
+  const renames = new Map([...aggregateMoveAt(root, Y(1000), country.id)!.plan.movingVertexIds].map((id) => [id, asVertexId(`m-${id}`)]));
+  const binding = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove);
+  const proposal = createEditProposal(country.id, Y(1000), {
+    feature: country, movedVertexRenames: renames, movedLonDeg: dLon,
+    vertices: [...renames].map(([id, moved]) => {
+      const { lon, lat } = getVertex(store, id)!.coordinate;
+      return { ...getVertex(store, id)!, id: moved, coordinate: storedCoordinate({ lon: lon + dLon, lat: lat - 30 }) };
+    }),
+  });
+  const first = binding.startProcess(proposal);
+  if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(JSON.stringify(first).slice(0, 400));
+  const result = applyToEnd(binding, proposal)(first.conflicts.map(({ id, a, b }) => {
+    const [kept, cut] = order.indexOf(String(a.featureId)) < order.indexOf(String(b.featureId)) ? [a, b] : [b, a];
+    return { conflictId: id, priorityFeatureId: kept.featureId, adjustFeatureId: cut.featureId };
+  }));
+  if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result).slice(0, 400));
+  return result.state;
+};
+
+describe('一周の輪を持つ面を動かして隣に削らせる（B1078）', () => {
+  const sea = face('A', [
+    ...[-180, -90, 0, 90, 180].map((lon) => [lon, 0] as const), ...[180, 90, 0, -90, -180].map((lon) => [lon, 20] as const),
+  ]);
+  const coast = [[-140, 47], [-20, 50], [120, 52]] as const;
+
+  it.each([0, 40, -100])('東へ %i 度動かしても、描いた向きによらず同じ土地で確定する', (dLon) => {
+    const lands = [coast, [...coast].reverse()].map((points) => {
+      const cap = face('R', points, 'north');
+      const root = project([
+        hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
+        oneYear(sea), oneYear({ ...cap, feature: { ...cap.feature, parentId: asFeatureId('P') } }),
+      ]);
+      const after = moveCountry(root, ['A', 'R'], dLon);
+      expect(issues(after)).toEqual([]);
+      const saved = reopen(after);
+      expect(preSave(saved)).toEqual([]);
+      const moved = landOf(face('M', points.map(([lon, lat]) => [((lon + dLon + 540) % 360) - 180, lat - 30] as const), 'north'));
+      const land = landAt(saved, 'R')!;
+      expect(worldOverlapDeg2(land, landOf(sea))).toBe(0);
+      expect(sameWorldLand(landAt(saved, 'A')!, landOf(sea))).toBe(true);
+      expect(worldAreaDeg2(land)).toBeCloseTo(worldAreaDeg2(moved) - worldOverlapDeg2(moved, landOf(sea))!, 4);
+      return land;
+    });
+    expect(sameWorldLand(lands[0]!, lands[1]!)).toBe(true);
+  });
+});
 
 describe('東西の端が重なる普通の輪郭から重なりを取り除く（B665）', () => {
   // 東端も -180 度と書かれた記録。頂点の番号だけが西端と異なる。
@@ -407,29 +458,6 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
     const wide = band(20, 0);
     const notch = face('B1', box(20, 15, 30, 25));
     const slab = face('B2', box(-10, -5, 10, 25));
-
-    /** 国 P を南へ 30 度動かし、`order` の前にある面ほど残す。 */
-    const moveCountry = (root: DomainRoot, order: readonly string[]): DomainRoot => {
-      const country = featureByIdAt(root, Y(1000), asFeatureId('P'))!;
-      const store = verticesAt(root, Y(1000));
-      const renames = new Map([...aggregateMoveAt(root, Y(1000), country.id)!.plan.movingVertexIds].map((id) => [id, asVertexId(`m-${id}`)]));
-      const binding = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove);
-      const proposal = createEditProposal(country.id, Y(1000), {
-        feature: country, movedVertexRenames: renames, movedLonDeg: 0,
-        vertices: [...renames].map(([id, moved]) => {
-          const { lon, lat } = getVertex(store, id)!.coordinate;
-          return { ...getVertex(store, id)!, id: moved, coordinate: { lon, lat: lat - 30 } };
-        }),
-      });
-      const first = binding.startProcess(proposal);
-      if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(JSON.stringify(first).slice(0, 400));
-      const result = applyToEnd(binding, proposal)(first.conflicts.map(({ id, a, b }) => {
-        const [kept, cut] = order.indexOf(String(a.featureId)) < order.indexOf(String(b.featureId)) ? [a, b] : [b, a];
-        return { conflictId: id, priorityFeatureId: kept.featureId, adjustFeatureId: cut.featureId };
-      }));
-      if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result).slice(0, 400));
-      return result.state;
-    };
 
     it.each([
       ['切り欠きを先に', 5],
