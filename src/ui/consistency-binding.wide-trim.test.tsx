@@ -5,6 +5,7 @@
 // 「ヴィオニア大陸付近の領域01」）の中に上位領域なしで面を描き、「子を優先」で適用すると、崩れた面が偽の
 // 重なりを 10 件出し、どちらを選んでも断られた。
 
+import { rectangleRing as box } from '../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
@@ -34,12 +35,6 @@ const T = timePointYear(1000);
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-const box = (w: number, s: number, e: number, n: number): GeoRing => [
-  c(w, s),
-  c(e, s),
-  c(e, n),
-  c(w, n),
-];
 
 const addSnapshot = (b: Built): AddSnapshot => ({
   feature: b.feature,

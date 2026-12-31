@@ -1,21 +1,19 @@
+import { vertexAt as v } from '../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from './anchor';
 import { createAnchorEntry, normalizeSeries } from './anchor-series';
 import { createBasicAttributes, createColorInfo } from './attributes';
-import { createCoordinate } from './coordinate';
 import { createAggregateFeature, createLeafFeature, type Feature } from './feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from './ids';
 import { createShape, createTerritoryRing } from './ring';
 import { getCalendar } from './time/calendar';
 import { timePointYear } from './time/time-point';
-import { createVertex, createVertexStore, type Vertex } from './vertex';
+import { createVertexStore, type Vertex } from './vertex';
 import { REUSE_ALWAYS, createMergeVertexReuseCheck, createVertexReuseCheck, seedFromGroups } from './vertex-reuse';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
-const v = (id: string, lon: number, lat: number): Vertex =>
-  createVertex(asVertexId(id), createCoordinate(lon, lat));
 
 function series(anchors: readonly (readonly [number, readonly Vertex[], (readonly Feature[])?])[]) {
   return normalizeSeries(

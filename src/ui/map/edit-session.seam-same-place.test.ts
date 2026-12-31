@@ -1,5 +1,6 @@
 // B460・B544: 経度 180 で記録された頂点をドラッグして元の場所で離すと、保存する値は -180 に正規化されるが、同じ
 // 場所なので動いていない。継ぎ目から離れた同じ形で離したときと同じく、記録は 1 つも変わらないこと。
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -13,7 +14,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { EMPTY_SELECTION, vertexHit } from '../../domain/selection';
 import { timePointYear } from '../../domain/time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
+import { createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
 import { createLiveShapeEditBinding } from '../consistency-binding';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { createEditSessionPort } from './edit-session-adapter';
@@ -24,7 +25,6 @@ const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 
 /** 経度 `border` で頂点 a・b を共有する 2 面 W・E（どちらも 0 年の錨だけ）。東の端は `east`。 */
 function loaded(border: number, east: number): DomainProject {
-  const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
   const a = v('a', border, 0);
   const b = v('b', border, 10);
   const one = (id: string, vs: readonly Vertex[]) =>

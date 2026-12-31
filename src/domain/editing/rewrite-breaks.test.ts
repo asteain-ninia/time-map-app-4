@@ -2,12 +2,12 @@
 // 重なり・T 字ができる書き換えを拒否する）は `shape-neutral-vertex.test.ts` と `src/ui/b368-routes-now.test.tsx` で
 // 確認する。
 
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate } from '../coordinate';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
@@ -15,13 +15,12 @@ import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertexStore, type Vertex } from '../vertex';
 import { insertedRun, newBreakWithin, REWRITE_BREAK, sameOutline, snapshotNearRegion } from './rewrite-breaks';
 import { LEFTOVER, insertCollinearVertex } from './shape-neutral-vertex';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const ids = (text: string): VertexId[] => text.split(' ').map(asVertexId);
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 const leaf = (id: string, ring: readonly VertexId[], name = id): Feature =>
   createLeafFeature(asFeatureId(id), createBasicAttributes(name, 0, 9999), COLOR, createShape([createTerritoryRing(asRingId(`r-${id}`), ring)]));
 
