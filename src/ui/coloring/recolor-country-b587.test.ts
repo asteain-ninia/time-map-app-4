@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parentCreate, parentExisting, parentNone } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createColorInfo, createBasicAttributes } from '../../domain/attributes';
+import { deriveSelectedColor } from '../../domain/coloring/color-math';
 import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../../domain/consistency';
 import { aggregate } from '../../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
@@ -27,7 +28,8 @@ import { maybeComposeAutoRecolor, paletteFromRoot } from './recolor-binding';
 
 const at = timeOf(1200);
 const palette = paletteFromRoot(project([])).baseColors;
-const col = (i: number, auto = true) => createColorInfo(auto, palette[i]!, palette[i]!, '#111111');
+// 選択色も自動配色が決める色にする。違うと、色を保つ面にも選択色だけを書き直した歴史の錨ができる。
+const col = (i: number, auto = true) => createColorInfo(auto, palette[i]!, deriveSelectedColor(palette[i]!), '#111111');
 const tint = (drawn: Drawn, i: number, auto = true, parent?: string, dd = false, ownColor = false): Drawn => ({
   ...drawn,
   feature: {
@@ -158,13 +160,18 @@ describe('B587: 実際の確定の国どうしの塗り分け', () => {
   });
 });
 
-/** 全部の歴史の錨の色（地物・歴史の錨の始まりごと）。 */
+/** 全部の歴史の錨の色（「地物@歴史の錨の始まりの年」ごと）。 */
 function recordedColors(root: DomainProject): ReadonlyMap<string, string> {
   const out = new Map<string, string>();
   for (const h of root.histories) for (const e of h.series.entries) for (const f of e.anchor.snapshot.features) {
     out.set(`${f.id}@${String(e.start.year)}`, `${f.color.fillColor}/${f.color.selectedColor}/${String(f.color.autoColorEnabled)}`);
   }
   return out;
+}
+/** 確定で色が変わった記録と、増えた・消えた記録（「地物@歴史の錨の始まりの年」）。 */
+function colorRecordChanges(before: DomainProject, after: DomainProject): readonly string[] {
+  const [was, now] = [recordedColors(before), recordedColors(after)];
+  return [...new Set([...was.keys(), ...now.keys()])].filter((key) => was.get(key) !== now.get(key)).sort();
 }
 
 describe('B1285: 同じ上位領域の中の国どうしも塗り分ける', () => {
@@ -185,8 +192,9 @@ describe('B1285: 同じ上位領域の中の国どうしも塗り分ける', () 
     expect(fill(after, 'N1')).not.toBe(fill(after, 'N2'));
     expect(fill(after, 'N1d')).toBe(fill(after, 'N1'));
     expect(fill(after, 'N2d')).toBe(fill(after, 'N2'));
-    for (const u of unions) expect(fill(after, String(u.featureId))).toBe(fill(before, String(u.featureId)));
-    for (const id of ['N1', 'N2', 'N1d', 'N2d']) expect(fill(after, id, 1199)).toBe(palette[0]);
+    // 色を書くのは、色を変えた国とその直轄領の、確定した年の歴史の錨だけ。
+    const changed = fill(after, 'N1') === palette[0] ? 'N2' : 'N1';
+    expect(colorRecordChanges(before, after)).toEqual(['Q@1200', `${changed}@1200`, `${changed}d@1200`].sort());
   });
 
   it('所属変更で連合の中に新しい国を 2 つ作ると、違う色になる', () => {
@@ -210,16 +218,14 @@ describe('B1285: 同じ上位領域の中の国どうしも塗り分ける', () 
   it('上位領域が違う国どうしは、接していても比べない', () => {
     const before = project([union('U1', 3), union('U2', 4), ...nation('N1', 0, 'U1', 0), ...nation('N2', 0, 'U2', 20)]);
     const after = add(before, tint(box('Q', 10), 1, true, 'N2'));
-    const colors = recordedColors(after);
-    for (const [key, color] of recordedColors(before)) expect([key, colors.get(key)]).toEqual([key, color]);
+    expect(colorRecordChanges(before, after)).toEqual(['Q@1200']);
   });
 
   it('連合の中で国と州が並ぶときも、追加した州が国と違う色になる', () => {
     const before = project([union('U', 3), ...nation('N1', 0, 'U', 0)]);
     const after = add(before, tint(box('S', 10), 0, true, 'U'));
     expect(fill(after, 'S')).not.toBe(fill(after, 'N1'));
-    expect(fill(after, 'N1')).toBe(palette[0]);
-    expect(fill(after, 'N1d')).toBe(palette[0]);
+    expect(colorRecordChanges(before, after)).toEqual(['S@1200']);
   });
 
   it('連合の中の、直轄領だけの国の間に追加した州は、両側の国と違う色になる', () => {
@@ -228,7 +234,15 @@ describe('B1285: 同じ上位領域の中の国どうしも塗り分ける', () 
     expect(featuresAt(before, at).some((f) => f.id === fid('N1d'))).toBe(false);
     const after = add(before, tint(box('S', 10), 0, true, 'U'));
     expect(fill(after, 'S')).not.toBe(palette[0]);
-    for (const id of ['N1', 'N1d', 'N2', 'N2d']) expect(fill(after, id)).toBe(palette[0]);
+    expect(colorRecordChanges(before, after)).toEqual(['S@1200']);
+  });
+
+  it('連合の直轄領と接した国は、連合と違う色になる', () => {
+    const before = project([union('U', 0), hist('Ud', [[1000, tint(box('Ud', 20), 0, true, 'U', true)]]), ...nation('N1', 0, 'U', 0)]);
+    const after = add(before, tint(box('Q', 10), 1, true, 'N1'));
+    expect(fill(after, 'N1')).not.toBe(fill(after, 'U'));
+    expect(fill(after, 'Ud')).toBe(fill(after, 'U'));
+    expect(fill(after, 'N1d')).toBe(fill(after, 'N1'));
   });
 
   it('利用者が色を選んだ国は変えず、自動配色の国の色を変える。どちらも選んだ色なら変えない', () => {
@@ -238,9 +252,10 @@ describe('B1285: 同じ上位領域の中の国どうしも塗り分ける', () 
     expect(fill(changed, 'N1d')).toBe(palette[0]);
     expect(fill(changed, 'N2')).not.toBe(palette[0]);
     expect(fill(changed, 'N2d')).toBe(fill(changed, 'N2'));
+    expect(colorRecordChanges(mixed, changed)).toEqual(['N2@1200', 'N2d@1200', 'Q@1200']);
     const manual = project([union('U', 3), ...nation('N1', 0, 'U', 0, false), ...nation('N2', 0, 'U', 20, false)]);
     const kept = add(manual, tint(box('Q', 10), 1, true, 'N2'));
-    for (const id of ['N1', 'N1d', 'N2', 'N2d']) expect(fill(kept, id)).toBe(palette[0]);
+    expect(colorRecordChanges(manual, kept)).toEqual(['Q@1200']);
   });
 
   it('前から同じ色で並んでいる国は、関係の無い確定で塗り直さない', () => {
@@ -250,8 +265,7 @@ describe('B1285: 同じ上位領域の中の国どうしも塗り分ける', () 
     ]);
     const after = add(before, tint(box('Y', 70), 0));
     expect(fill(after, 'Y')).not.toBe(fill(after, 'Z'));
-    const colors = recordedColors(after);
-    for (const [key, color] of recordedColors(before)) expect([key, colors.get(key)]).toEqual([key, color]);
+    expect(colorRecordChanges(before, after)).toEqual(['Y@1200']);
   });
 
   it('日付変更線をまたいで接する国も塗り分ける', () => {
