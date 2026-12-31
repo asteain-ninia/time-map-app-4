@@ -31,7 +31,8 @@ vi.mock('./shell/process-progress', async (importActual) => {
     actual.runProcessSteps(steps, harness.sliced
       ? { ...options, now: () => { harness.time += 130; return harness.time; },
         schedule: (run) => { harness.queued.push(run); } }
-      : options) };
+      // 遅い機械でも途中で譲らないように、時計を止める。
+      : { ...options, now: () => 0 }) };
 });
 
 afterEach(() => {

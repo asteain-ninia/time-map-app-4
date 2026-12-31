@@ -461,4 +461,29 @@ describe('pruneDiagnosticLogs (起動時に古い世代を削除)', () => {
     await expect(pruneDiagnosticLogs({ fs, dir: '/logs' })).resolves.toBeUndefined();
     expect(fs.remove).not.toHaveBeenCalled();
   });
+
+  it.each([1, 2])('B1305: 消せない古いログ（%i 日）があっても他の古いログを整理し、次の起動で再試行する', async (locked) => {
+    const name = (d: number): string => `diagnostic-2026-07-0${d}.jsonl`;
+    const { fs, files } = makeFakeFs({
+      [`/logs/${name(1)}`]: 'oldest\n',
+      [`/logs/${name(2)}`]: 'old\n',
+      [`/logs/${name(3)}`]: 'old\n',
+      [`/logs/${name(4)}`]: 'retained\n',
+      '/logs/notes.txt': 'unrelated\n',
+    });
+    const remove = fs.remove;
+    let blocked = true;
+    fs.remove = vi.fn(async (path) => {
+      if (blocked && path.endsWith(name(locked))) throw new Error('EPERM');
+      await remove(path);
+    });
+    // 今日（5日）はまだ無い。4日と今日の枠のみ保護する。
+    const env = { fs, dir: '/logs', keepGenerations: 2, now: () => new Date(2026, 6, 5) };
+    await expect(pruneDiagnosticLogs(env)).resolves.toBeUndefined();
+    expect([...files.keys()].sort()).toEqual([`/logs/${name(locked)}`, `/logs/${name(4)}`, '/logs/notes.txt'].sort());
+    expect(fs.remove).toHaveBeenCalledTimes(3);
+    blocked = false;
+    await pruneDiagnosticLogs(env);
+    expect([...files.keys()].sort()).toEqual([`/logs/${name(4)}`, '/logs/notes.txt'].sort());
+  });
 });

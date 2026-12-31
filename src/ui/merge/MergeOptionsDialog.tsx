@@ -371,8 +371,9 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
               {directDomainPreviewLine(directDomain, directDomainName, thisTime)}
             </p>
           )}
-          {emptiedLines.map((line) => (
-            <p key={line} className="merge-options-dialog__hint" data-testid="merge-emptied-notice">
+          {/* B1303: 表示だけの行。同文の別地物が並んでも位置で区別する。 */}
+          {emptiedLines.map((line, i) => (
+            <p key={i} className="merge-options-dialog__hint" data-testid="merge-emptied-notice">
               {line}
             </p>
           ))}
@@ -488,8 +489,8 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
         {inheritedLines.length > 0 && (
           <fieldset className="merge-options-dialog__section" data-testid="merge-options-inherited">
             <legend>{MERGE_OPTIONS_STRINGS.inheritedHeading}</legend>
-            {inheritedLines.map((line) => (
-              <p key={line} className="merge-options-dialog__hint" data-testid="merge-inherited-line">
+            {inheritedLines.map((line, i) => (
+              <p key={i} className="merge-options-dialog__hint" data-testid="merge-inherited-line">
                 {line}
               </p>
             ))}
@@ -504,8 +505,8 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
             data-testid="merge-options-later-anchors"
           >
             <legend>{MERGE_OPTIONS_STRINGS.laterAnchorsHeading}</legend>
-            {laterAnchorLines.map((line) => (
-              <p key={line} className="merge-options-dialog__hint" data-testid="merge-later-anchors-line">
+            {laterAnchorLines.map((line, i) => (
+              <p key={i} className="merge-options-dialog__hint" data-testid="merge-later-anchors-line">
                 {line}
               </p>
             ))}

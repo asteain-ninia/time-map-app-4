@@ -70,3 +70,70 @@ describe('B630: 地物一覧での改名', () => {
     expect(document.body.textContent).toContain(LEDGER_STRINGS.renameEmpty);
   });
 });
+
+describe('B1304: 編集ロック解除の案内は解除済みなら取り下げる', () => {
+  const unlockButtonId = 'option-bar-next-action-ledger-unlock';
+
+  it('一覧で選択して閲覧専用の改名を試し、ツールバーで解除しても地物の選択を保つ', async () => {
+    const app = await mountNamed('エー');
+    await app.click('feature-list-item-a');
+    const selected = app.store.getState().selection;
+    expect(app.store.getState().activeFeature).toBe('a');
+    await app.click('mode-view');
+    act(() => fireEvent.doubleClick(screen.getByTestId('feature-list-item-a')));
+    await app.flush();
+    expect(app.has(unlockButtonId)).toBe(true);
+    expect(app.text('option-bar-next-step')).toContain(LEDGER_STRINGS.editRefusedViewOnly);
+    expect(app.text('statusbar-result')).toContain(LEDGER_STRINGS.editRefusedViewOnly);
+    await app.click('mode-view');
+    expect(app.store.getState().selection).toEqual(selected);
+    // 以前のボタンが残っていれば押すと選択が外れるという旧版の動作も捕える。
+    if (app.has(unlockButtonId)) await app.click(unlockButtonId);
+    expect(app.store.getState().selection).toEqual(selected);
+    expect(app.has(unlockButtonId)).toBe(false);
+    expect(app.text('option-bar-next-step')).not.toContain(LEDGER_STRINGS.editRefusedViewOnly);
+    expect(app.text('statusbar-result')).not.toContain(LEDGER_STRINGS.editRefusedViewOnly);
+  });
+
+  it('案内のボタン自体で解除する場合も選択を保ち、ボタンは消える', async () => {
+    const app = await mountNamed('エー');
+    await app.click('feature-list-item-a');
+    const selected = app.store.getState().selection;
+    await app.click('mode-view');
+    act(() => fireEvent.doubleClick(screen.getByTestId('feature-list-item-a')));
+    await app.flush();
+    expect(app.has(unlockButtonId)).toBe(true);
+    await app.click(unlockButtonId);
+    expect(app.store.getState().selection).toEqual(selected);
+    expect(app.has(unlockButtonId)).toBe(false);
+  });
+
+  it.each([{ ctrlKey: true }, { metaKey: true }])('閲覧専用時の印の案内も、ロック解除後は消え、選択と印を保つ (%j)', async (modifier) => {
+    const app = await mountNamed('エー');
+    await app.click('feature-list-item-a');
+    await app.click('ledger-mark-a');
+    const s = app.store.getState();
+    const selected = s.selection;
+    const marked = s.ledger.marked;
+    expect([...marked]).toEqual(['a']);
+    const before = s.domain;
+    await app.click('mode-view');
+    act(() => fireEvent.click(screen.getByTestId('feature-list-item-a'), modifier));
+    await app.flush();
+    expect(app.text('statusbar-result')).toContain(LEDGER_STRINGS.markReadOnly);
+    expect(app.text('option-bar-next-step')).toContain(LEDGER_STRINGS.markReadOnly);
+    expect(app.has(unlockButtonId)).toBe(true);
+    await app.click('mode-view');
+    expect(app.store.getState().selection).toEqual(selected);
+    expect(app.store.getState().ledger.marked).toEqual(marked);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.has(unlockButtonId)).toBe(false);
+    expect(app.text('option-bar-next-step')).not.toContain(LEDGER_STRINGS.markReadOnly);
+    expect(app.text('statusbar-result')).not.toContain(LEDGER_STRINGS.markReadOnly);
+    // 再び鍵を掛ければ、次の断りと案内はいつもどおり出る。
+    await app.click('mode-view');
+    act(() => fireEvent.click(screen.getByTestId('feature-list-item-a'), modifier));
+    await app.flush();
+    expect(app.has(unlockButtonId)).toBe(true);
+  });
+});

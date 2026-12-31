@@ -32,7 +32,7 @@ import {
 } from '../../domain/consistency/index';
 import type { Command } from '../../domain/command/command';
 import { EMPTY_COMMAND_RESULT } from '../../domain/command/result';
-import { createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
+import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore, type VertexStore } from '../../domain/vertex';
@@ -163,6 +163,7 @@ function mountDrill(
   outcome: ProcessResult<S> = committed,
   fixture: { feature: LeafFeature; store: VertexStore } = targetLeaf(),
   reusableVertex?: () => VertexReuseCheck,
+  resolveTarget?: (feature: LeafFeature) => Feature | undefined,
 ): Harness {
   const { feature, store: vstore } = fixture;
   const store = createSessionStore<S>({
@@ -181,7 +182,7 @@ function mountDrill(
   };
 
   const resolveFeature = (fid: typeof TARGET_ID): Feature | undefined =>
-    fid === TARGET_ID ? feature : undefined;
+    fid === TARGET_ID ? (resolveTarget === undefined ? feature : resolveTarget(feature)) : undefined;
   const resolveStore = (): VertexStore => vstore;
   // Clicking anywhere inside [0,20]² resolves the target; outside → miss.
   const featureAtPoint: FeatureAtPoint = (p) =>
@@ -1071,5 +1072,31 @@ describe('グリッドに吸着しているときの仮の線（B665）', () => 
     expect(drawn.flatMap((p) => (p.kind === 'point' ? [p.at] : []))).toContainEqual({ lon: 3, lat: 3 });
     expect(drawn.flatMap((p) => (p.kind === 'line' ? [p.points] : []))).toContainEqual([{ lon: 3, lat: 1 }, { lon: 3, lat: 3 }]);
     h.unmount();
+  });
+});
+
+describe('B1301: 選択した対象がクリック時に末端面でなくなったとき', () => {
+  it.each(['missing', 'aggregate'] as const)('%s: 下書きを破棄し理由を帯に残す', (gone) => {
+    let changed = false;
+    const h = mountDrill(committed, targetLeaf(), undefined, (feature) => !changed
+      ? feature
+      : gone === 'missing' ? undefined : createAggregateFeature(feature.id, feature.attributes, feature.color));
+    activateDrill(h.store);
+    clickInput(5, 5);
+    clickInput(2, 2);
+    expect(screen.getByTestId('drill-vertex-count')).toHaveTextContent('1');
+    expect(h.optionBar.get().nextStep).not.toBe(DRILL_STRINGS.targetGone);
+    // 監視の通知より先に次のクリックが届いた場合の live lookup。
+    changed = true;
+    clickInput(6, 4);
+    expect(screen.getByTestId('drill-vertex-count')).toHaveTextContent('0');
+    expect(h.optionBar.get().target.name).toBeNull();
+    expect(h.startProcess).not.toHaveBeenCalled();
+    expect(h.optionBar.get().nextStep).toBe(DRILL_STRINGS.targetGone);
+    expect(h.optionBar.get().nextStepIsRefusal).toBe(true);
+    changed = false;
+    clickInput(5, 5);
+    expect(h.optionBar.get().target.name).not.toBeNull();
+    expect(h.optionBar.get().nextStep).not.toBe(DRILL_STRINGS.targetGone);
   });
 });

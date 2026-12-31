@@ -27,7 +27,7 @@
 import type { Calendar } from './time/calendar';
 import { compare as compareTime, compareNormalized, normalize, type Normalized } from './time/normalized';
 import type { TimePoint } from './time/time-point';
-import type { VertexId } from './ids';
+import { stringTupleKey, type VertexId } from './ids';
 import type { RenamedSpan } from './editing/shape-neutral-vertex';
 
 /** `at` の年に、頂点 `from` が頂点 `to` へ付け替わった。 */
@@ -195,12 +195,12 @@ export function appendSnapMarks(
     return value;
   };
   const keyOf = (m: SnapMark): string =>
-    [
+    stringTupleKey([
       atOf(m.at),
       m.from,
       m.to,
       m.undoesSnap ? 'b' : m.trackedBefore === undefined ? 'u' : m.trackedBefore === null ? 'n' : atOf(m.trackedBefore),
-    ].join('|');
+    ]);
   const seen = new Set(list.map(keyOf));
   const fresh: SnapMark[] = [];
   for (const mark of additions) {
