@@ -1,28 +1,21 @@
 // 第95 B687: いま存在しない地物を選択したまま改名を指図しても、入力を開始せず事実を知らせる。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
-import type { DomainProject } from '../domain/persistence';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
 import { LEDGER_STRINGS } from './discovery/strings';
 import { LEDGER_MODE } from './discovery/ledger-state';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { SIDEBAR_CONTENT_STRINGS, STATUS_STRINGS } from './shell/strings';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE } from './state/store';
 import { formatThisTime } from './timeline/time-display';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 async function mount() {
   const a = leafTile('a', 0, 0, 10, 10);
@@ -33,7 +26,7 @@ async function mount() {
       { year: 1200, features: [withName(aggregate('p'), 'ピー')], vertices: [] }]),
     history('b', [{ year: 1000, end: 1200, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
   ] };
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root);
+  const app = await mountApp(latestStore, root);
   await app.moveTo(1100);
   await app.click('mode-view');
   await app.click('sidebar-tab-list');

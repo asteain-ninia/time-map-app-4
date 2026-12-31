@@ -1,4 +1,5 @@
-// 実データでの (1) 階層深度ごとの描画/選択の挙動 と (2) 表示解決のキャッシュ効きを実測する。
+// 実データで、階層の深さごとの描画と選択の時間、表示の控えの効きを測る。
+//
 //   npx vite-node derle-import/tools/diagnose-perf-depth.ts -- derle-world-full.gimoza
 
 import { readFileSync } from 'node:fs';

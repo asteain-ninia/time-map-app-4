@@ -1,16 +1,10 @@
-// 面から、ほかの面を全部除いた土地に収まる円を 1 つ探す。
+// 面の中で、ほかの面と重ならない円を 1 つ探す。「ほかの面を全部引いても必ず残る」ことを、
+// 集合演算を使わずに確かめるため。見つからなくても、残らないとは言えない。
 //
-// 「ほかの面を全部引いても必ず残る」ことを、集合演算を使わずに言うための部品。水平な線を何本か引き、線の上で面の中に
-// あってほかの面の外にある区間を求め、長い区間の真ん中から、どの辺にも掛からない円を取る。見つからないことは、
-// 残らないことを意味しない（細い土地や、線の掛からない土地は見つけられない）。
+// 水平な線を何本か引き、線の上で空いている区間の真ん中から、どの辺にも掛からない円を取る。
 //
-// ほかの面の内と外は、輪が自分と交わる面でも覆う側に倒して読む: 外周を何回まわるかと、線を何本横切ったかの、どちらかで
-// 内側なら覆う。穴は無いものとして覆う。`within` の穴の内側も、同じ読み方で面の外と読む。
-//
-// 記録の形は日付変更線の所で経度が折り返しているので、引き算（`promotion/subtract-across-seam.ts`）と同じ関数で、
-// 経度を連続した値に直して周をそろえてから読む。
-//
-// 純粋関数で構成され、入力は変更しない。
+// ほかの面は、広めに覆うものとして読む。輪が自分と交わる面でも、回る数と横切る数のどちらかで
+// 内側なら覆うとし、穴は無いものとする。`within` の穴の内側は、面の外とする。
 
 import { alignMultiPolygon, referenceLonForMultiPolygon, replicateAcrossSeam } from '../geo/seam';
 import type { GeoMultiPolygon, GeoRing } from './types';
@@ -46,7 +40,7 @@ function perimeterOf({ ends }: Outline): number {
   return sum;
 }
 
-/** 緯度 `lat` の水平な線が輪を横切る経度と、その向き（北へ +1、南へ −1）。西から順。 */
+/** 緯度 `lat` の線が輪を横切る経度と、向き（北へ +1、南へ −1）。西から順。 */
 function crossingsAt({ ends, south, north }: Outline, lat: number): { readonly x: number; readonly turn: number }[] {
   if (lat < south || lat > north) return [];
   const crossings: { x: number; turn: number }[] = [];
@@ -59,10 +53,7 @@ function crossingsAt({ ends, south, north }: Outline, lat: number): { readonly x
   return crossings.sort((a, b) => a.x - b.x);
 }
 
-/**
- * 緯度 `lat` の水平線上で、輪の内側（まわる回数か横切る本数のいずれかで内側と判定される範囲）へ入る位置と出る
- * 位置。
- */
+/** 緯度 `lat` の線が、輪の内側へ入る所と出る所。 */
 function coverMarksAt(ring: Outline, lat: number): { readonly x: number; readonly own: number; readonly covered: number }[] {
   let winding = 0;
   return crossingsAt(ring, lat).flatMap(({ x, turn }, i) => {
@@ -87,8 +78,8 @@ function nearestSquared({ ends }: Outline, x: number, y: number): number {
 }
 
 /**
- * 面 `within` の中で、`others` のどれとも重ならない円の面積（度の 2 乗。探した中で最大のもの。見つからなければ 0）
- * と、渡した面のすべての輪の長さの合計（度）。
+ * `within` の中で、`others` のどれとも重ならない円の面積（度の 2 乗。無ければ 0）と、
+ * 全部の輪の長さの合計（度）。
  */
 export function openDisc(
   within: GeoMultiPolygon,
@@ -114,12 +105,11 @@ export function openDisc(
   for (let k = 0; k < SCAN_LINES; k += 1) {
     const y = south + ((k + 0.5) / SCAN_LINES) * (north - south);
     const covers = near.flatMap((ring) => coverMarksAt(ring, y));
-    // 片ごとに、線を西から東へたどり、外周の中（own が奇数）にいて、覆う輪の数（covered）が 0 の区間を拾う。その片の
-    // 穴も覆う輪として数える。すべての輪をまとめて数えると、穴が外周の外へ出ている壊れたデータで、面の外にある穴の
-    // 内側を面の内側と誤判定してしまう。
+    // 面ごとに、線を西から東へたどり、外周の中で、何にも覆われていない区間を拾う。全部の
+    // 輪をまとめて数えると、穴が外周の外へ出ている壊れた形で、外側を内側と間違える。
     for (const [outer, ...holes] of pieces) {
       const crossings = crossingsAt(outer!, y);
-      // 線の掛からない片は、並べ直しても区間が無い（島の多い国では、ほとんどの片がこれに当たる）。
+      // 線の掛からない面は、並べ直しても区間が無い（島の多い国では、ほとんどの面がこれに当たる）。
       if (crossings.length === 0) continue;
       const marks = [
         ...crossings.map(({ x }) => ({ x, own: 1, covered: 0 })),
@@ -139,7 +129,7 @@ export function openDisc(
   }
   let widest = 0;
   for (const { x, y, length } of spans.sort((a, b) => b.length - a.length).slice(0, TRIED_SPANS)) {
-    // 円は区間の両端を越えないので、残りの区間からはもう広い円を取れない。
+    // 残りの区間からは、もう大きい円を取れない。
     if ((length / 2) ** 2 <= widest) break;
     let squared = Infinity;
     for (const ring of [...own, ...near]) if (squared > widest) squared = Math.min(squared, nearestSquared(ring, x, y));

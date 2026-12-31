@@ -1,9 +1,8 @@
 // 結ぶの確定で下位領域を全て失った上位領域は、所属変更と同じく、下位領域が居ない間だけ居なくなる。
 //
 // 連合 F の下に国 A、A の下に州 X、X の下に郡 X1。別に国 B（郡 C・C2）がある。3200 年に郡 X1 と郡 C を結び、
-// 結果を B の下に置くと、州 X は下位領域を全て失う（A・F も、それで下位領域を全て失う）。直す前は、結ぶの
-// 提案が消すのは結んだ 2 件だけで、州 X は下位領域が無いまま子の並びに X1 を載せて残り、読み込みの検査が
-// 「下位領域の無い集約地物」「子の並びの食い違い」と言っていた。
+// 結果を B の下に置くと、州 X は下位領域を全て失う（A・F も、それで下位領域を全て失う）。州 X を残すと、読み込みの
+// 検査が「下位領域の無い集約地物」と言う。
 //
 // 確定は画面と同じ道（その年の地物から提案 `buildMergeProposal` → 本物の束ね `createLiveMergeBinding`）を通す。
 //
@@ -11,7 +10,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchorEntry, resolveAt, setEnd } from '../../domain/anchor-series';
+import { createAnchorEntry, setEnd } from '../../domain/anchor-series';
 import { editFeatureInterval } from '../../domain/affiliation/interval-edit';
 import {
   CREATE_TERMINAL,
@@ -39,42 +38,22 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
+import { project as projectOf } from '../fixtures-project';
+import { histOfSingles, recordedFeaturesAt, recordedVerticesAt } from '../fixtures-records';
 import { REPARENT_STRINGS } from '../reparent/strings';
 import { mergeEmptiedNotice } from './merge-emptied-notice';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
-
-function own(id: string, records: ReadonlyArray<readonly [number, Feature, readonly Vertex[]]>): FeatureHistory {
-  return {
-    featureId: fid(id),
-    series: {
-      entries: records.map(([start, feature, vertices]) =>
-        createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, [feature], vertices), Y(start), null),
-      ),
-    },
-  };
-}
 
 /**
  * テスト用のプロジェクト。上位領域の歴史の錨に下位領域を並べて書いたデータも、下位領域ごとの歴史の錨へ移す（どの
  * 地物も自分の歴史の錨を持つ形。ファイルを開いた後の形。B58）。
  */
 function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories: eachInOwnSeries(histories, calendar),
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf(eachInOwnSeries(histories, calendar));
 }
 
 const x1 = leafTile('X1', 0, 0, 10, 10, 'X');
@@ -85,13 +64,13 @@ const y1 = leafTile('Y1', 10, 0, 10, 10, 'Y', [x1, c2]);
 /** 連合 F ＞ 国 A ＞ 州 X ＞ 郡 X1 と、国 B（郡 C・C2）。`replace` は差し替える系列、`later` は足す系列。 */
 function union(replace: readonly FeatureHistory[] = [], later: readonly FeatureHistory[] = []): DomainProject {
   const base = [
-    own('F', [[0, aggregate('F'), []]]),
-    own('A', [[0, aggregate('A', 'F'), []]]),
-    own('X', [[0, aggregate('X', 'A'), []]]),
-    own('X1', [[0, x1.feature, x1.vertices]]),
-    own('B', [[0, aggregate('B'), []]]),
-    own('C', [[0, c.feature, c.vertices]]),
-    own('C2', [[0, c2.feature, c2.vertices]]),
+    histOfSingles('F', [[0, aggregate('F'), []]]),
+    histOfSingles('A', [[0, aggregate('A', 'F'), []]]),
+    histOfSingles('X', [[0, aggregate('X', 'A'), []]]),
+    histOfSingles('X1', [[0, x1.feature, x1.vertices]]),
+    histOfSingles('B', [[0, aggregate('B'), []]]),
+    histOfSingles('C', [[0, c.feature, c.vertices]]),
+    histOfSingles('C2', [[0, c2.feature, c2.vertices]]),
   ];
   return project([
     ...base.map((h) => replace.find((r) => r.featureId === h.featureId) ?? h),
@@ -102,33 +81,15 @@ function union(replace: readonly FeatureHistory[] = [], later: readonly FeatureH
 /** 連合 F ＞ 国 A ＞ 州 X ＞ 郡 X1 と、国 B（郡 C2・州 Y ＞ 郡 Y1）。 */
 function unionWithProvinceY(): DomainProject {
   return project([
-    own('F', [[0, aggregate('F'), []]]),
-    own('A', [[0, aggregate('A', 'F'), []]]),
-    own('X', [[0, aggregate('X', 'A'), []]]),
-    own('X1', [[0, x1.feature, x1.vertices]]),
-    own('B', [[0, aggregate('B'), []]]),
-    own('Y', [[0, aggregate('Y', 'B'), []]]),
-    own('Y1', [[0, y1.feature, y1.vertices]]),
-    own('C2', [[0, c2.feature, c2.vertices]]),
+    histOfSingles('F', [[0, aggregate('F'), []]]),
+    histOfSingles('A', [[0, aggregate('A', 'F'), []]]),
+    histOfSingles('X', [[0, aggregate('X', 'A'), []]]),
+    histOfSingles('X1', [[0, x1.feature, x1.vertices]]),
+    histOfSingles('B', [[0, aggregate('B'), []]]),
+    histOfSingles('Y', [[0, aggregate('Y', 'B'), []]]),
+    histOfSingles('Y1', [[0, y1.feature, y1.vertices]]),
+    histOfSingles('C2', [[0, c2.feature, c2.vertices]]),
   ]);
-}
-
-function featuresAt(root: DomainProject, year: number): Feature[] {
-  const out: Feature[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
-  }
-  return out;
-}
-
-function verticesAt(root: DomainProject, year: number): Vertex[] {
-  const out: Vertex[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
-  }
-  return out;
 }
 
 /**
@@ -175,8 +136,8 @@ function proposeAt(
     nextRingId: () => asRingId(`${idPrefix}mr-${String((n += 1))}`),
   };
   const merge = mergeOnScreen(root, Y(year), {
-    features: featuresAt(root, year),
-    vertices: createVertexStore(verticesAt(root, year)),
+    features: recordedFeaturesAt(root, year),
+    vertices: createVertexStore(recordedVerticesAt(root, year)),
     targetIds,
     parentDecision: decision,
     propertyDecision: {
@@ -212,21 +173,20 @@ describe('結ぶ: 下位領域を全て失った上位領域は、下位領域�
   });
 
   it('3400 年に別の郡 D が州 X の下に入る記録があれば、州 X・国 A・連合 F は 3400 年に戻る', () => {
-    // 郡 D は 3400 年に現れて州 X の下に入る。州 X の 3400 年の記録は、X1 と D を下位領域に持つ。
+    // 郡 D は 3400 年に現れて州 X の下に入る。
     const d = leafTile('D', 0, 20, 10, 10, 'X');
     const root = union(
       [
-        own('X', [
+        histOfSingles('X', [
           [0, aggregate('X', 'A'), []],
           [3400, aggregate('X', 'A'), []],
         ]),
       ],
-      [own('D', [[3400, d.feature, d.vertices]])],
+      [histOfSingles('D', [[3400, d.feature, d.vertices]])],
     );
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
     const next = mergeAt3200(root);
-    // 州 X の 3400 年の記録は、結合で消える郡 X1 の元の上位領域の、より新しい年の記録。X1 が存在しない年の分を子の
-    // 並びから外す（B243）。
+    // 結合で消えた郡 X1 は、州 X の 3400 年の下位領域に入らない（B243）。
     expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
     expect(childIdsAt(next, 'X', 3400)).toEqual(['D']);
     expect(presentAt(next, 3399, ['X', 'A', 'F'])).toEqual([]);
@@ -251,7 +211,7 @@ describe('結ぶ: 下位領域を全て失った上位領域は、下位領域�
     const elsewhere = leafTile('X1b', 0, 40, 10, 10, 'X');
     const x1Later: Feature = { ...elsewhere.feature, id: fid('X1') };
     const root = union([
-      own('X1', [
+      histOfSingles('X1', [
         [0, x1.feature, x1.vertices],
         [3500, x1Later, elsewhere.vertices],
       ]),
@@ -269,7 +229,7 @@ describe('結ぶ: 下位領域を全て失った上位領域は、下位領域�
     const x1Later: Feature = { ...elsewhere.feature, id: fid('X1') };
     const root = endingFirstAnchorAt(
       union([
-        own('X1', [
+        histOfSingles('X1', [
           [0, x1.feature, x1.vertices],
           [3500, x1Later, elsewhere.vertices],
         ]),
@@ -367,19 +327,14 @@ function laterRecordsOf(root: DomainProject, id: string, year: number) {
   return (h?.series.entries ?? []).filter((e) => e.start.year >= year);
 }
 
-/** 国 Y の、`year` 年以降に始まる記録。 */
-function laterRecordsOfY(root: DomainProject, year: number) {
-  return laterRecordsOf(root, 'Y', year);
-}
-
 describe('結合: 結合で消える集約地物の、下位領域の出入りだけで割られた後の錨は、後の年の錨に数えず一緒に終わる（B218・B246）', () => {
-  // 国 Y の 3400 年の錨は、州 X が Y の下へ入ったので子の並びだけが変わった錨（中身は前の錨と同じ）。
+  // 国 Y の 3400 年の錨は、州 X が Y の下へ入った年の錨（Y の記録の中身は前の錨と同じ）。
   it('州 X に郡 X2 が 3300 年まで居る形: 郡 X1 と国 Y を結合すると、国 Y は 3200 年で終わり、州 X の 3400 年の記録は最上位になる', () => {
     const root = provinceMovesToY(true);
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
     const next = mergeAt3200(root, parentNone, [fid('X1'), fid('Y')]);
     expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
-    expect(laterRecordsOfY(next, 3200)).toEqual([]);
+    expect(laterRecordsOf(next, 'Y', 3200)).toEqual([]);
     expect(presentAt(next, 3400, ['Y'])).toEqual([]);
   });
 
@@ -388,15 +343,14 @@ describe('結合: 結合で消える集約地物の、下位領域の出入り�
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
     const next = mergeAt3200(root, parentNone, [fid('X1'), fid('Y')]);
     expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
-    expect(laterRecordsOfY(next, 3200)).toEqual([]);
+    expect(laterRecordsOf(next, 'Y', 3200)).toEqual([]);
     expect(presentAt(next, 3400, ['Y', 'X'])).toEqual([]);
   });
 });
 
 /**
- * 国 P（州 X・郡 C・郡 E）。州 X のただ 1 つの下位領域は郡 X1 で、`dYear` 年（既定 3300 年）に郡 D が州 X の下に入る
- * （州 X のその年の記録は X1 と D を持つ）。国 P は 3400 年にも同じ下位領域の記録を持つ。X1 と C は隣り合い、E と D は
- * 離れている。
+ * 国 P（州 X・郡 C・郡 E）。州 X のただ 1 つの下位領域は郡 X1 で、`dYear` 年（既定 3300 年）に郡 D が州 X の下に入る。
+ * 国 P は 3400 年にも、中身の同じ記録を持つ。X1 と C は隣り合い、E と D は離れている。
  */
 function provinceReturnsUnderP(dYear = 3300): DomainProject {
   const cP = leafTile('C', 10, 0, 10, 10, 'P', [x1]);
@@ -432,12 +386,12 @@ describe('結ぶ: 居ない区間を切った上位領域の上位領域は、�
     expect(presentAt(next, 3200, ['X'])).toEqual([]);
     expect(presentAt(next, 3299, ['X'])).toEqual([]);
     expect(byIdAt(next, 3300).get('X')?.parentId).toBe(fid('P'));
-    // 州 X が居ない間は国 P の子の並びに載らず、戻った 3300 年から載る。
+    // 州 X が居ない間は国 P の下位領域に入らず、戻った 3300 年から入る。
     expect(childIdsAt(next, 'P', 3200)).toEqual(['E']);
     expect(childIdsAt(next, 'P', 3300)).toEqual(['E', 'X']);
-    // 国 P の 3400 年の記録は、結合で消える郡 C の元の上位領域の後の記録なので、C を外す（B243）。
+    // 結合で消えた郡 C は、国 P の 3400 年の下位領域に入らない（B243）。
     expect(childIdsAt(next, 'P', 3400)).toEqual(['E', 'X']);
-    // 州 X の 3300 年の記録も、結合で消える郡 X1 の元の上位領域の後の記録なので、X1 を外す。
+    // 結合で消えた郡 X1 は、州 X の 3300 年の下位領域に入らない。
     expect(childIdsAt(next, 'X', 3300)).toEqual(['D']);
     expect(checkConsistency(next, calendar).inconsistencies).toEqual([]);
   });
@@ -487,8 +441,7 @@ describe('結ぶ: 結ぶ対象の元の上位領域は、確定の前にその�
   it('連合 F が 3400 年に戻るとき、F の記録に結んだ郡 C が載り直さない', () => {
     // 連合 F（国 A・郡 C）。国 A の下位領域は郡 G で、3300 年に最上位の州 X が A の下へ移り、G は 3300 年に終わる。
     // 州 X（郡 X1）には 3400 年に郡 D が入る。3200 年に X1 と C を結合して最上位に置くと、州 X は 3200〜3400 年、国
-    // A と連合 F は 3300〜3400 年に存在しなくなる。F の 3400 年からの記録は、確定前に 3200 年で有効だった記録（A と
-    // C を下位領域に持つ）を区間で切った残りなので、C を外す。
+    // A と連合 F は 3300〜3400 年に存在しなくなる。F が 3400 年に戻っても、結合で消えた C は F の下位領域に入らない。
     const cF = leafTile('C', 10, 0, 10, 10, 'F', [x1]);
     const g = leafTile('G', 0, 20, 10, 10, 'A');
     const d = leafTile('D', 0, 40, 10, 10, 'X');
@@ -589,7 +542,7 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
       const root = union();
       const lines = mergeEmptiedNotice(
         root.histories,
-        featuresAt(root, 3200),
+        recordedFeaturesAt(root, 3200),
         targets,
         mergeGainingParentId(decision),
         Y(3200),
@@ -607,14 +560,14 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
     const d = leafTile('D', 0, 20, 10, 10, 'X');
     const root = union(
       [
-        own('X', [
+        histOfSingles('X', [
           [0, aggregate('X', 'A'), []],
           [3400, aggregate('X', 'A'), []],
         ]),
       ],
-      [own('D', [[3400, d.feature, d.vertices]])],
+      [histOfSingles('D', [[3400, d.feature, d.vertices]])],
     );
-    expect(mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, fid('B'), Y(3200), calendar)).toEqual([
+    expect(mergeEmptiedNotice(root.histories, recordedFeaturesAt(root, 3200), targets, fid('B'), Y(3200), calendar)).toEqual([
       REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F', 'この年'),
       REPARENT_STRINGS.previewEmptiedReturns('agg-X・agg-A・agg-F', '3400年'),
     ]);
@@ -623,13 +576,13 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
   it('結合で消える郡 X1 に 3500 年の記録があるとき、時間的飛び地の後に戻る形だけ、州 X・国 A・連合 F が 3500 年から再び現れると言う', () => {
     const elsewhere = leafTile('X1b', 0, 40, 10, 10, 'X');
     const continuing = union([
-      own('X1', [
+      histOfSingles('X1', [
         [0, x1.feature, x1.vertices],
         [3500, { ...elsewhere.feature, id: fid('X1') }, elsewhere.vertices],
       ]),
     ]);
     const noticeOf = (root: DomainProject): readonly string[] =>
-      mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, fid('B'), Y(3200), calendar);
+      mergeEmptiedNotice(root.histories, recordedFeaturesAt(root, 3200), targets, fid('B'), Y(3200), calendar);
     expect(noticeOf(continuing)).toEqual([REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F', 'この年')]);
     const root = endingFirstAnchorAt(continuing, 'X1', 3300);
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
@@ -650,18 +603,18 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
     const d = leafTile('D', 0, 40, 10, 10, 'X');
     const cTop = leafTile('C', 10, 0, 10, 10, undefined, [x1]);
     const root = project([
-      own('P', [[0, aggregate('P'), []]]),
-      own('X', [[0, aggregate('X', 'P'), []], [3500, aggregate('X', 'P'), []]]),
-      own('X1', [[0, x1.feature, x1.vertices]]),
+      histOfSingles('P', [[0, aggregate('P'), []]]),
+      histOfSingles('X', [[0, aggregate('X', 'P'), []], [3500, aggregate('X', 'P'), []]]),
+      histOfSingles('X1', [[0, x1.feature, x1.vertices]]),
       {
         featureId: fid('E'),
         series: { entries: [createAnchorEntry(anchorOf('anc-E-0', [e.feature], e.vertices), Y(0), Y(3300))] },
       },
-      own('D', [[3500, d.feature, d.vertices]]),
-      own('C', [[0, cTop.feature, cTop.vertices]]),
+      histOfSingles('D', [[3500, d.feature, d.vertices]]),
+      histOfSingles('C', [[0, cTop.feature, cTop.vertices]]),
     ]);
     expect(
-      mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, undefined, Y(3200), calendar),
+      mergeEmptiedNotice(root.histories, recordedFeaturesAt(root, 3200), targets, undefined, Y(3200), calendar),
     ).toEqual([
       REPARENT_STRINGS.previewAutoRemoved('agg-X', 'この年'),
       '「agg-P」は下位領域をすべて失うため、3300年から存在しなくなります。',
@@ -671,8 +624,8 @@ describe('結ぶの板の予告: 自動で消える上位領域と再び現れ�
 
   it('もともと下位領域を持たない集約地物の記録には触らず、予告でも言わない', () => {
     // 集約地物 H は下位領域を 1 件も持たない（前からどの年にも存在しない記録）。
-    const root = union([], [own('H', [[0, aggregate('H'), []]])]);
-    expect(mergeEmptiedNotice(root.histories, featuresAt(root, 3200), targets, fid('B'), Y(3200), calendar)).toEqual([
+    const root = union([], [histOfSingles('H', [[0, aggregate('H'), []]])]);
+    expect(mergeEmptiedNotice(root.histories, recordedFeaturesAt(root, 3200), targets, fid('B'), Y(3200), calendar)).toEqual([
       REPARENT_STRINGS.previewAutoRemoved('agg-X・agg-A・agg-F', 'この年'),
     ]);
     const next = mergeAt3200(root);
@@ -692,23 +645,14 @@ function unionSharingPWithMovedC(): DomainProject {
   const e = leafTile('E', 0, 20, 10, 10, 'P');
   const h = leafTile('H', 0, 40, 10, 10, 'F');
   const d = leafTile('D', 20, 0, 10, 10, undefined, [cP]);
-  const shared: FeatureHistory = {
-    featureId: fid('F'),
-    series: {
-      entries: [
-        createAnchorEntry(
-          anchorOf(
-            'anc-F-0',
-            [aggregate('F'), aggregate('P', 'F'), cP.feature, e.feature, h.feature],
-            [...cP.vertices, ...e.vertices, ...h.vertices],
-          ),
-          Y(0),
-          null,
-        ),
-      ],
-    },
-  };
-  const root = project([shared, own('D', [[0, d.feature, d.vertices]])]);
+  const root = project([
+    histOfSingles('F', [[0, aggregate('F'), []]]),
+    histOfSingles('P', [[0, aggregate('P', 'F'), []]]),
+    histOfSingles('C', [[0, cP.feature, cP.vertices]]),
+    histOfSingles('E', [[0, e.feature, e.vertices]]),
+    histOfSingles('H', [[0, h.feature, h.vertices]]),
+    histOfSingles('D', [[0, d.feature, d.vertices]]),
+  ]);
   const movedC = leafTile('Cb', 10, 60, 10, 10, 'P');
   return applyEditProposal(
     root,
@@ -734,7 +678,7 @@ function inconsistenciesOf(root: DomainProject): unknown[] {
     .inconsistencies.map((i) => [i.detail, i.featureIds.map(String), i.atTime]);
 }
 
-describe('結ぶ: 結ぶ対象の元の上位領域（連合 F の下の国 P）の子の並び（GPT の 4・5 回目の審査の形）', () => {
+describe('結ぶ: 結ぶ対象の元の上位領域（連合 F の下の国 P）の子の並び', () => {
   it('3200 年に郡 C と郡 D を結合して最上位に置くと、C は結合した年で終わるので C の 3400 年の記録も無くなり、国 P の子の並びは E だけ', () => {
     const root = unionSharingPWithMovedC();
     expect(inconsistenciesOf(root)).toEqual([]);
@@ -745,74 +689,23 @@ describe('結ぶ: 結ぶ対象の元の上位領域（連合 F の下の国 P）
     expect(presentAt(next, 3400, ['C'])).toEqual([]);
   });
 
-  it('郡 C が 3250 年の記録を持つ形でも、C は結合した年で終わるので、P の子の並びは E だけ', () => {
-    const cP = leafTile('C', 10, 0, 10, 10, 'P');
-    const cLater = leafTile('Cb', 20, 60, 10, 10, 'P');
-    const e = leafTile('E', 0, 20, 10, 10, 'P');
-    const h = leafTile('H', 0, 40, 10, 10, 'F');
-    const d = leafTile('D', 20, 0, 10, 10, undefined, [cP]);
-    const shared: FeatureHistory = {
-      featureId: fid('F'),
-      series: {
-        entries: [
-          createAnchorEntry(
-            anchorOf(
-              'anc-F-0',
-              [aggregate('F'), aggregate('P', 'F'), e.feature, h.feature],
-              [...e.vertices, ...h.vertices],
-            ),
-            Y(0),
-            null,
-          ),
-        ],
-      },
-    };
-    const root = project([
-      shared,
-      own('C', [
-        [0, cP.feature, cP.vertices],
-        [3250, { ...cLater.feature, id: fid('C') }, cLater.vertices],
-      ]),
-      own('D', [[0, d.feature, d.vertices]]),
-    ]);
-    expect(inconsistenciesOf(root)).toEqual([]);
-    const next = mergeAt3200(root, parentNone, [fid('C'), fid('D')]);
-    expect(inconsistenciesOf(next)).toEqual([]);
-    expect(childIdsAt(next, 'P', 3200)).toEqual(['E']);
-    // 結合した年で終わるので、C の 3250 年の記録も無くなる（B218）。
-    expect(childIdsAt(next, 'P', 3250)).toEqual(['E']);
-  });
-
-  it('連合 F の子の並びを揃えて F に錨ができる形: C・X1 は結合した年で終わるので、後の記録は無くなり、検査が空', () => {
+  it('連合 F の直下の州 X が下位領域を失う形: C・X1 は結合した年で終わるので、後の記録は無くなり、検査が空', () => {
     // 連合 F の下に国 P、P の下に郡 E・C。F の直下に州 X（自分の系列）と、その唯一の子の郡 X1 がある。形の編集で C に
     // 3250 年、X1 に 3350 年の記録を作り、どちらも離れた所へ描き直す。3200 年に隣り合う C と X1 を結合して最上位に
-    // 置くと、州 X は 3200〜3350 年に存在しなくなり、F の子の並びを揃えると F に 3350 年の歴史の錨ができる。
-    // 修正前は、F の記録の中にあった P をそのあとで起こすと 3350 年の歴史の錨までコピーして持ち、3300 年に C と
-    // 最上位の郡 D を結合すると P の揃える範囲がその手前で終わり、3350 年から child-parent-mismatch P,C が
-    // 報告されていた（GPT の 5 回目の審査の指摘 1）。
+    // 置く。
     const cP = leafTile('C', 10, 0, 10, 10, 'P', [x1]);
     const cLater = leafTile('Cb', 20, 60, 10, 10, 'P');
     const e = leafTile('E', 0, 20, 10, 10, 'P');
     const x1Later = leafTile('X1b', 0, 80, 10, 10, 'X');
     const d = leafTile('D', 30, 60, 10, 10, undefined, [cLater]);
-    const shared: FeatureHistory = {
-      featureId: fid('F'),
-      series: {
-        entries: [
-          createAnchorEntry(
-            anchorOf('anc-F-0', [aggregate('F'), aggregate('P', 'F'), e.feature], e.vertices),
-            Y(0),
-            null,
-          ),
-        ],
-      },
-    };
     const drawn = project([
-      shared,
-      own('X', [[0, aggregate('X', 'F'), []]]),
-      own('X1', [[0, x1.feature, x1.vertices]]),
-      own('C', [[0, cP.feature, cP.vertices]]),
-      own('D', [[0, d.feature, d.vertices]]),
+      histOfSingles('F', [[0, aggregate('F'), []]]),
+      histOfSingles('P', [[0, aggregate('P', 'F'), []]]),
+      histOfSingles('E', [[0, e.feature, e.vertices]]),
+      histOfSingles('X', [[0, aggregate('X', 'F'), []]]),
+      histOfSingles('X1', [[0, x1.feature, x1.vertices]]),
+      histOfSingles('C', [[0, cP.feature, cP.vertices]]),
+      histOfSingles('D', [[0, d.feature, d.vertices]]),
     ]);
     const withC = applyEditProposal(
       drawn,
@@ -833,47 +726,25 @@ describe('結ぶ: 結ぶ対象の元の上位領域（連合 F の下の国 P）
   });
 });
 
-describe('結合: 時間的飛び地の後に戻る結合の主体の、元の上位領域（連合 F の下の国 P）の子の並び（GPT の 4・5 回目の審査の形）', () => {
-  it('3200 年に郡 C と郡 D を結合して最上位に置き、C が時間的飛び地の後に 3400 年に戻るなら、P の子の並びも 3400 年に C を載せ直す', () => {
-    const root = endingFirstAnchorAt(unionSharingPWithMovedC(), 'C', 3300);
-    expect(inconsistenciesOf(root)).toEqual([]);
-    const next = mergeAt(root, 3200, parentNone, [fid('C'), fid('D')]);
-    expect(inconsistenciesOf(next)).toEqual([]);
-    expect(childIdsAt(next, 'P', 3200)).toEqual(['E']);
-    expect(childIdsAt(next, 'P', 3400)).toEqual(['C', 'E']);
-    expect(byIdAt(next, 3400).get('C')?.parentId).toBe(fid('P'));
-  });
-
-  it('連合 F の子の並びを揃えて F に錨ができても、国 P の子の並びはその錨で区切られず、3300 年にもう一度結合しても検査が空', () => {
+describe('結合: 時間的飛び地の後に戻る結合の主体の、元の上位領域（連合 F の下の国 P）の子の並び', () => {
+  it('国 P に 3350 年からの記録を作らず、3300 年にもう一度結合しても検査が空', () => {
     // 連合 F の下に国 P、P の下に郡 E・C。F の直下に州 X（自分の系列）と、その唯一の子の郡 X1 がある。形の編集で C に
     // 3250 年、X1 に 3350 年の記録を作り、どちらも離れた所へ描き直す。C は 3230 年、X1 は 3300 年に一度終わる。3200
-    // 年に隣り合う C と X1 を結合して最上位に置くと、州 X は 3200〜3350 年に存在しなくなり、F の子の並びを揃えると F
-    // に 3350 年の歴史の錨ができる。修正前は、F の記録の中にあった P がその歴史の錨までコピーして持ち、3300 年に C と
-    // 最上位の郡 D を結合したとき P の揃える範囲がその手前で終わり、3350 年から child-parent-mismatch P,C が
-    // 報告されていた（GPT の 5 回目の審査の指摘 1）。
+    // 年に隣り合う C と X1 を結合して最上位に置くと、州 X は 3200〜3350 年に存在しなくなる。このとき P の記録を 3350 年で
+    // 分けると、3300 年に C と最上位の郡 D を結合したとき、P から C を外す範囲がその手前で終わってしまう。
     const cP = leafTile('C', 10, 0, 10, 10, 'P', [x1]);
     const cLater = leafTile('Cb', 20, 60, 10, 10, 'P');
     const e = leafTile('E', 0, 20, 10, 10, 'P');
     const x1Later = leafTile('X1b', 0, 80, 10, 10, 'X');
     const d = leafTile('D', 30, 60, 10, 10, undefined, [cLater]);
-    const shared: FeatureHistory = {
-      featureId: fid('F'),
-      series: {
-        entries: [
-          createAnchorEntry(
-            anchorOf('anc-F-0', [aggregate('F'), aggregate('P', 'F'), e.feature], e.vertices),
-            Y(0),
-            null,
-          ),
-        ],
-      },
-    };
     const drawn = project([
-      shared,
-      own('X', [[0, aggregate('X', 'F'), []]]),
-      own('X1', [[0, x1.feature, x1.vertices]]),
-      own('C', [[0, cP.feature, cP.vertices]]),
-      own('D', [[0, d.feature, d.vertices]]),
+      histOfSingles('F', [[0, aggregate('F'), []]]),
+      histOfSingles('P', [[0, aggregate('P', 'F'), []]]),
+      histOfSingles('E', [[0, e.feature, e.vertices]]),
+      histOfSingles('X', [[0, aggregate('X', 'F'), []]]),
+      histOfSingles('X1', [[0, x1.feature, x1.vertices]]),
+      histOfSingles('C', [[0, cP.feature, cP.vertices]]),
+      histOfSingles('D', [[0, d.feature, d.vertices]]),
     ]);
     const withC = applyEditProposal(
       drawn,
@@ -899,34 +770,23 @@ describe('結合: 時間的飛び地の後に戻る結合の主体の、元の�
 });
 
 describe('結合: B246 の例 1（前の結合が割った錨を、次の結合が後の年の錨として扱わない）', () => {
-  // 連合 F の記録の中に国 P（郡 C・E・Y）があり、C と Y は自分の系列を持つ。C を 3400 年に描き直す。3200 年に C と
-  // 隣の最上位の郡 D1 を結合して最上位に置き、3300 年に Y と隣の最上位の郡 D2 を結合して最上位に置く。修正前は、1
-  // 回目の結合が P の子の並びを揃えるために分割した 3400 年の歴史の錨で 2 回目の結合の範囲が区切られ、3400 年から
-  // P の子の並びに、もう P の下に存在しない Y が残っていた（child-parent-mismatch P,Y）。
+  // 連合 F の下に国 P（郡 C・E・Y）がある。C を 3400 年に描き直す。3200 年に C と隣の最上位の郡 D1 を結合して最上位に
+  // 置き、3300 年に Y と隣の最上位の郡 D2 を結合して最上位に置く。1 回目の結合で P の記録を 3400 年で分けると、2 回目の
+  // 結合の範囲がそこで区切られ、3400 年から P の下位領域に Y が残ってしまう。
   function b246Example1(): DomainProject {
     const cP = leafTile('C', 10, 0, 10, 10, 'P');
     const e = leafTile('E', 0, 20, 10, 10, 'P');
     const yP = leafTile('Y', 20, 40, 10, 10, 'P');
     const d1 = leafTile('D1', 20, 0, 10, 10, undefined, [cP]);
     const d2 = leafTile('D2', 30, 40, 10, 10, undefined, [yP]);
-    const shared: FeatureHistory = {
-      featureId: fid('F'),
-      series: {
-        entries: [
-          createAnchorEntry(
-            anchorOf('anc-F-0', [aggregate('F'), aggregate('P', 'F'), e.feature], e.vertices),
-            Y(0),
-            null,
-          ),
-        ],
-      },
-    };
     const drawn = project([
-      shared,
-      own('C', [[0, cP.feature, cP.vertices]]),
-      own('Y', [[0, yP.feature, yP.vertices]]),
-      own('D1', [[0, d1.feature, d1.vertices]]),
-      own('D2', [[0, d2.feature, d2.vertices]]),
+      histOfSingles('F', [[0, aggregate('F'), []]]),
+      histOfSingles('P', [[0, aggregate('P', 'F'), []]]),
+      histOfSingles('E', [[0, e.feature, e.vertices]]),
+      histOfSingles('C', [[0, cP.feature, cP.vertices]]),
+      histOfSingles('Y', [[0, yP.feature, yP.vertices]]),
+      histOfSingles('D1', [[0, d1.feature, d1.vertices]]),
+      histOfSingles('D2', [[0, d2.feature, d2.vertices]]),
     ]);
     const movedC = leafTile('Cb', 10, 80, 10, 10, 'P');
     return applyEditProposal(

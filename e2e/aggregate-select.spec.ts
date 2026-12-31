@@ -1,7 +1,7 @@
 // Codex #2 回帰ロック — 集約表示中はクリックで「見えている集約地物」を選ぶ behavioural E2E.
 //
 // ROOT (P1 描画と hit-test の不一致): the map draws AREAS through the U34 display
-// pipeline (committed-features → buildDisplayAreas), which at the default global
+// pipeline (committed-features → resolveDisplayControl), which at the default global
 // depth N=0 rolls a parent face up into its 集約形状 and OMITS the child faces. The
 // old hit-test ignored that — it tested the raw child leaf bodies / every child
 // vertex — so a click on the aggregate body selected a HIDDEN child and a click near
@@ -31,7 +31,7 @@ import {
   drawFace,
   enterEditMode,
   launchApp,
-  type ScreenPoint,
+  squareCorners,
 } from './helpers';
 
 test.describe('Codex #2 — 集約表示中のクリックは集約地物を選び、隠れた子/頂点は拾わない', () => {
@@ -54,14 +54,7 @@ test.describe('Codex #2 — 集約表示中のクリックは集約地物を選�
       // never click the parent's own footprint — we click the child's footprint, which
       // is what is actually drawn for the parent. The area tool is already armed, so
       // draw the corners directly (re-arming would reset the draft).
-      const px0 = cx - 180;
-      const py0 = cy;
-      const parentCorners: ReadonlyArray<ScreenPoint> = [
-        [px0 - 60, py0 - 60],
-        [px0 + 60, py0 - 60],
-        [px0 + 60, py0 + 60],
-        [px0 - 60, py0 + 60],
-      ];
+      const parentCorners = squareCorners(cx - 180, cy, 60);
       const parentId = await drawFace(page, parentCorners);
       expect(parentId.length).toBeGreaterThan(0);
 
@@ -71,12 +64,7 @@ test.describe('Codex #2 — 集約表示中のクリックは集約地物を選�
       // (hidden) child vertices we probe later.
       const ccx = cx + 100;
       const ccy = cy;
-      const childCorners: ReadonlyArray<ScreenPoint> = [
-        [ccx - 60, ccy - 60],
-        [ccx + 60, ccy - 60],
-        [ccx + 60, ccy + 60],
-        [ccx - 60, ccy + 60],
-      ];
+      const childCorners = squareCorners(ccx, ccy, 60);
       // 上位領域は唯一の実 option (index 1; index 0 は 親なし)。
       await commitFace(page, childCorners, { parentIndex: 1 });
 

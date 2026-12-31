@@ -32,6 +32,7 @@ import {
   requestYear,
   squareCorners,
   targetSelectedFace,
+  expectNoBoard,
 } from './helpers';
 import { createScratchDirs } from './scratch-dirs';
 
@@ -242,7 +243,7 @@ for (const c of CASES) {
   });
 }
 
-test.describe('B112 — 共有の関門', () => {
+test.describe('B112 — 共有の確認', () => {
   test('追加の道具でも、相手の居ない年へ頼んだ板の後ろで選択が外れない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -352,12 +353,6 @@ async function answerSettingsDrawingConsent(page: Page, count: string, points: n
 /** 通史の「G」の行。 */
 function historyRow(page: Page): Locator {
   return page.locator('[data-testid^="event-list-item-"]').filter({ hasText: G_NAME }).first();
-}
-
-/** 板が出ていないことを、少し待ってから確かめる（遅れて開く板も拾う）。 */
-async function expectNoBoard(page: Page): Promise<void> {
-  await page.waitForTimeout(400);
-  await expect(page.locator('[data-testid$="-draft-discard-confirm"]')).toHaveCount(0);
 }
 
 async function yearOf(page: Page): Promise<number> {

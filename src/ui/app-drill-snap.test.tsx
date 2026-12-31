@@ -4,7 +4,6 @@
 //   npx vitest run src/ui/app-drill-snap.test.tsx
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { withAutoColorEnabled } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -17,23 +16,14 @@ import { worldLandDeg2 } from '../domain/world-ring/world-land';
 import { ADD_STRINGS } from './add/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { leafOf, project as projectOf, verts } from './fixtures-vanish-shape';
 import { face, landAt, N, oneYear } from './fixtures-world-circling';
 import { featureByIdAt, verticesAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -62,7 +52,7 @@ const project = (years: readonly number[], ...tiles: readonly Tile[]): DomainPro
 });
 
 async function open(root: DomainProject): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root);
+  const app = await mountApp(latestStore, root);
   await app.moveTo(1150);
   await app.click('mode-view');
   await app.click('tool-edit.drill');

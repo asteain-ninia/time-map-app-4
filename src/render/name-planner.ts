@@ -3,7 +3,7 @@
 // 計算は 1 件で数 ms から数十 ms かかるので、描画の中では行わない。描画のたびに、画面に出ている面の名前を
 // 頼んでもらい、まだ計算していないものを、描画の合間に短い枠で進める。頼まれなくなった計算は捨てる。
 //
-// 結果は、形の座標と名前の文字を鍵に覚える。見ている年を変えて戻しても、改名だけの歴史の錨をまたいでも、
+// 結果は、形の座標と名前の文字をキーにして覚える。見ている年を変えて戻しても、改名だけの歴史の錨をまたいでも、
 // 形と名前が同じなら計算し直さない。
 
 import type { GeoMultiPolygon } from '../domain/geometry/types';
@@ -11,9 +11,9 @@ import { WORLD_RING_KIND, type WorldArea } from '../domain/world-ring/world-ring
 
 import { GLYPH_CLEARANCE } from './name-curve';
 import { isBlankName, splitGlyphs } from './name-lines';
-import { bindNameRelocationLand, placeName, type NamePlacement, type PlacedName } from './name-placement';
+import { placeName, type NamePlacement, type PlacedName } from './name-placement';
 
-/** 1 回の枠で計算に使う時間（ms）。1 コマ 16ms のうち、残りを描画と操作に空けておく。 */
+/** 1 回に計算へ使う時間（ms）。1 コマ 16ms の残りを、描画と操作に空けておく。 */
 const SLICE_MS = 5;
 /** できた名前を描き直してもらう間隔（ms）。 */
 const REPAINT_INTERVAL_MS = 100;
@@ -117,6 +117,11 @@ function worldKindKey(world: WorldArea | undefined): string {
   return key;
 }
 
+/** 形の座標と、一周する輪の種類が同じなら同じになるキー。 */
+export function landKey(shape: GeoMultiPolygon, world: WorldArea | undefined): string {
+  return `${shapeFacts(shape).fingerprint}/${worldKindKey(world)}`;
+}
+
 export class NamePlanner {
   /** 結果。使った順に並べ、古いものから捨てる。 */
   private readonly results = new Map<string, Result>();
@@ -139,13 +144,13 @@ export class NamePlanner {
   }
 
   /**
-   * 名前の置き方を返す。字が `minFontDeg` に届かない土地と、まだ計算していない土地では null。
-   * 形が変わって計算し直しているあいだは、同じ地物の同じ名前の、直前の置き方を返す。
+   * 名前の配置を返す。文字の大きさが `minFontDeg` に満たない土地と、まだ計算していない土地では
+   * null。形が変わって計算し直している間は、同じ地物の同じ名前の直前の配置を返す。
    */
   placementOf({ id, shape, name, world }: NameRequest, minFontDeg: number): PlacedName | null {
-    const { fingerprint, fontLimitDeg } = shapeFacts(shape);
+    const { fontLimitDeg } = shapeFacts(shape);
     if (isBlankName(name) || fontLimitDeg < minFontDeg) return null;
-    const key = `${fingerprint}/${worldKindKey(world)}/${name}`;
+    const key = `${landKey(shape, world)}/${name}`;
     const result = this.results.get(key);
     // 置けなかった土地は、前より小さい字を許すときだけ計算し直す。
     if (
@@ -160,7 +165,6 @@ export class NamePlanner {
         this.lastShown.delete(id);
         return null;
       }
-      bindNameRelocationLand(placement.name, shape, world);
       this.remember(this.lastShown, id, { name, placed: placement.name, usedAt: this.frame });
       return placement.name;
     }
@@ -187,6 +191,11 @@ export class NamePlanner {
       .sort((p, q) => p.roughFontDeg - q.roughFontDeg);
     if (paused) this.stopTimer();
     else if (this.hasWork()) this.startTimer();
+  }
+
+  /** 頼まれた計算が残っていないか。 */
+  get idle(): boolean {
+    return !this.hasWork();
   }
 
   dispose(): void {
@@ -236,8 +245,8 @@ export class NamePlanner {
   }
 
   /**
-   * 使った順のいちばん後ろに置き、多すぎれば古いものから捨てる。このコマと直前のコマで使ったものは捨てない。
-   * 捨てると、画面に出ている名前どうしが場所を取り合い、計算し直しが終わらない。
+   * 使用順の末尾に置き、多すぎれば古いものから捨てる。このフレームと直前のフレームで使ったものは捨てない。
+   * 捨てると、画面に出ている名前どうしが場所を取り合い、再計算が終わらない。
    */
   private remember<T extends { usedAt: number }>(known: Map<string, T>, key: string, value: T): void {
     value.usedAt = this.frame;

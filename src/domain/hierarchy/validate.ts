@@ -1,27 +1,5 @@
-// U08 hierarchy invariant validation (FR-34 / FR-35 / FR-38 / FR-39, pure).
-//
-// Structured validation over a feature forest. Every check returns BOTH a
-// machine-comparable result (violation kind + the feature ids involved) for
-// tests AND enough detail for the caller to build a日本語 message — this unit
-// does NOT generate UI strings (教訓5.26 / 技術方針5.5). The same service is the
-// shared pre-commit / load-time consistency gate (FR-106, 教訓5.26).
-//
-// Checks:
-//   1. TopLevelMismatch (FR-39 / FR-34): an EXPLICIT top-level flag must be
-//      equivalent to "has no parent". U03 models top-level as the absence of a
-//      parentId, so the in-memory model cannot drift; but persisted / external
-//      data can carry a separate flag, and load-time validation must detect both
-//      mismatch directions. The flag is supplied per feature; absent => derived
-//      from the parent link (always consistent).
-//   2. Cycle (教訓5.28): a parent chain that loops back on itself.
-//   3. DanglingParent: a parentId that references no present feature.
-//   4. 集約地物の形 (FR-35): 集約地物は形を持たず、形は直接の下位領域の和である。和が作れない
-//      (下位領域の形が解決できない・集合演算が弾く) ときだけ ShapeUnresolved と言う。下位領域の和の
-//      中の穴 (囲まれた外国の土地・最上位の面・誰も居ない所) は隙間と数えない (所有者の答え
-//      2026-12-11 の問 6)。和の中の穴は、ほかの地物が埋めているか、誰も居ない所で、正しい記録である。
-//   5. AggregateShapeMismatch: 下位領域が 1 つも居ない集約地物 ({@link checkAggregateChildCounts})。
-//
-// 種別ラベル (kindLabel, FR-40) is never consulted — proven by a regression test.
+// 所属と集約地物の検査。確定の前と読み込みのときに使う。違反の種類と地物を返し、文は呼び出し側が
+// 作る。種別ラベルは検査しない。
 
 import type { Feature } from '../feature';
 import { commonLonFrame, placeInLonFrame } from '../geo/index';
@@ -41,17 +19,15 @@ import {
 import { createValidationUnionMemo, mergePlacedAreasWithMemo, type ValidationUnionMemo } from './validation-union-memo';
 
 export const HIERARCHY_VIOLATION = {
-  /** Explicit top-level flag disagrees with "has no parent" (FR-39). */
-  TopLevelMismatch: 'top-level-mismatch',
-  /** A parent chain forms a cycle (教訓5.28). */
+  /** 所属が輪になっている。 */
   Cycle: 'cycle',
-  /** A parentId references a feature not present in the set. */
+  /** `parentId` の指す地物が無い。 */
   DanglingParent: 'dangling-parent',
-  /** 集約地物と宣言された地物に、下位領域が 1 つも居ない（{@link checkAggregateChildCounts}）。 */
+  /** 集約地物に、下位領域が 1 つも無い（{@link checkAggregateChildCounts}）。 */
   AggregateShapeMismatch: 'aggregate-shape-mismatch',
-  /** A shape could not be resolved (missing vertex/child, or union rejected). */
+  /** 集約地物の形を求められない。 */
   ShapeUnresolved: 'shape-unresolved',
-  /** Two or more features share the same FeatureId in the input set. */
+  /** 同じ id の地物が 2 つ以上ある。 */
   DuplicateId: 'duplicate-id',
 } as const;
 
@@ -60,7 +36,7 @@ export type HierarchyViolationKind =
 
 export interface HierarchyViolation {
   readonly kind: HierarchyViolationKind;
-  /** Feature ids involved in the violation (cycle members, the mismatched id…). */
+  /** 違反に関わる地物。 */
   readonly featureIds: readonly FeatureId[];
 }
 
@@ -69,72 +45,20 @@ export interface HierarchyValidation {
   readonly violations: readonly HierarchyViolation[];
 }
 
-/**
- * Optional per-feature EXPLICIT top-level flags, keyed by id. When a feature is
- * absent from this map its top-level status is derived from its parent link
- * (always consistent). Present entries let load-time validation detect a stored
- * flag that disagrees with the parent relation (FR-39, both directions).
- */
-export type TopLevelFlags = ReadonlyMap<FeatureId, boolean>;
-
-/** Empty flag map: every feature's top-level status is derived (no mismatch). */
-export const NO_EXPLICIT_FLAGS: TopLevelFlags = new Map<FeatureId, boolean>();
-
-// --- 1. top-level <=> no parent (FR-39 / FR-34) -----------------------------
-
-/**
- * Detect features whose EXPLICIT top-level flag disagrees with whether they have
- * a (resolvable) parent. Both directions are violations:
- *   - flag = true  but has a parent  → "claims root yet nested",
- *   - flag = false but has no parent → "claims nested yet rootless".
- * A dangling parent link counts as "has no parent" for this check (the dangling
- * link is reported separately by {@link checkDanglingParents}).
- */
-export function checkTopLevelEquivalence(
-  forest: Forest,
-  flags: TopLevelFlags,
-): HierarchyViolation[] {
-  const out: HierarchyViolation[] = [];
-  for (const id of forest.orderedIds) {
-    const flag = flags.get(id);
-    if (flag === undefined) continue; // derived: always consistent.
-    const f = forest.byId.get(id);
-    const hasParent = f?.parentId !== undefined && forest.byId.has(f.parentId);
-    if (flag !== !hasParent) {
-      out.push({ kind: HIERARCHY_VIOLATION.TopLevelMismatch, featureIds: [id] });
-    }
-  }
-  return out;
-}
-
-// --- 2 + 3. cycles and dangling parents -------------------------------------
-
-/**
- * Detect parent-chain cycles. Each distinct cycle is reported once (keyed by its
- * sorted member set) with all member ids. The walk is finite via a visited set
- * (教訓5.28) — even self-parenting and multi-node loops terminate.
- */
+/** 所属が輪になった地物を見つける。同じ輪は 1 回だけ返す。 */
 export function checkCycles(forest: Forest): HierarchyViolation[] {
   const out: HierarchyViolation[] = [];
   const reported = new Set<string>();
-  // Ids PROVEN acyclic (their chain reaches a root). Once known, any descendant
-  // reaching such an id can stop immediately — so the shared upper chain of a
-  // chain-shaped forest is walked once, not once per node (was O(n·depth)).
+  // 最上位までたどれると分かった地物。そこに着けば、先を調べなくてよい。
   const acyclic = new Set<FeatureId>();
   for (const id of forest.orderedIds) {
     if (acyclic.has(id)) continue;
     const walk = walkToRoot(forest, id);
     if (!walk.cyclic) {
-      // The whole clean chain (id..root) is acyclic; cache every node on it.
       for (const node of walk.chain) acyclic.add(node);
       continue;
     }
-    // Key by the sorted member SET. Use JSON.stringify (not join('|')) so the
-    // encoding is unambiguous: a FeatureId is z.string().min(1) and may itself
-    // contain a '|', so a join-delimited key collides across structurally-distinct
-    // cycles (e.g. ['a','b|c'] and ['a|b','c'] both yield 'a|b|c'), suppressing the
-    // second cycle. JSON.stringify preserves element boundaries, so distinct sets
-    // always produce distinct keys.
+    // id には `|` も入りうるので、つなぐだけでは別の輪が同じキーになる。
     const key = JSON.stringify([...walk.cycle].sort());
     if (reported.has(key)) continue;
     reported.add(key);
@@ -143,12 +67,7 @@ export function checkCycles(forest: Forest): HierarchyViolation[] {
   return out;
 }
 
-/**
- * Detect FeatureIds that appear more than once in the raw input set. The forest
- * de-duplicates ids (last-write-wins) so it cannot see this on its own; the raw
- * feature list is the only place the collision is observable. Each duplicated id
- * is reported ONCE so a UI / repair can ask which copy to keep.
- */
+/** 同じ id の地物を見つける。索引では 1 つになってしまうので、元の並びで調べる。 */
 export function checkDuplicateIds(features: readonly Feature[]): HierarchyViolation[] {
   const seen = new Set<FeatureId>();
   const reported = new Set<FeatureId>();
@@ -167,14 +86,9 @@ export function checkDuplicateIds(features: readonly Feature[]): HierarchyViolat
 }
 
 /**
- * 壊れた所属（`parentId` が指す地物が無い）を見つける。
- *
- * 断面に居ない上位領域を指す記録は、**その上位領域がどこかの年に存在するなら** 壊れた所属ではない。その年は
- * 読む側で最上位と読む（B191。所有者の答え 2026-12-10「上位領域が存在しない年は、読む側で最上位と読む」。読み方は
- * `effective-parent.ts`）。「どこかの年に存在する」は断面だけでは分からないので、呼び手が `presentInSomeYear` で
- * 渡す（読み込みの検査は全部の系列の錨、削除の判定は削除の前の全部の錨、所属変更の確定の前の検査は確定の前から
- * 書かれていた所属）。渡さなければ、断面に居ない上位領域を全部言う（断面だけを見る検査）。
- * この判定は、ここ 1 か所（教訓 §5.44）。
+ * `parentId` の指す地物が無い所属を見つける。上位領域が、その年に存在しなくても、どこかの年に
+ * 存在するなら違反ではない（最上位とみなす）。どこかの年に存在するかは `presentInSomeYear` で
+ * 渡す。渡さなければ、その年に無いものを全部返す。
  */
 export function checkDanglingParents(
   forest: Forest,
@@ -191,26 +105,18 @@ export function checkDanglingParents(
   return out;
 }
 
-// --- 4. 集約地物の形 = 直接の下位領域の和 (FR-35) ----------------------------------
-
 /**
- * 集約地物（結果の状態で直接の下位領域を 1 つ以上持つ地物。教訓 5.6）ごとに、形（直接の下位領域の和）が作れるかを
- * 見る。下位領域の形が解決できないか、和の集合演算が途中の結果を弾いたら ShapeUnresolved と言う。
+ * 集約地物の形を求められるかを確かめる。下位領域の形が分からないか、合わせる計算ができなければ
+ * 違反とする。
  *
- * **和の中の穴は言わない**（所有者の答え 2026-12-11 の問 6・仮決定 25）。下位領域に囲まれた、どの下位領域にも
- * 属さない所（囲まれた外国の土地・上位領域に属さない面・下位領域が終わって空いた所・誰も居ない所）は、ほかの地物が
- * 埋めているか誰も居ない所で、集約地物の形は和なので、その所は集約地物の土地ではないだけである。下位領域が自分で
- * 持つ穴（湖）と同じく正しい記録として扱う。集約地物は形を持たないので、「形が下位領域の和と食い違う」という壊れ方も
- * 無い（集約地物が形を持つ記録は、読み込みの検査の形状保持が言う）。
+ * 下位領域を合わせた形の中の穴は、違反にしない。ほかの国の土地か、誰も居ない所で、
+ * 正しい記録である。
  *
- * 下位領域の面の全部を先に 1 つの経度の枠へ載せてから（`commonLonFrame` と `placeInLonFrame`。経度の扱いの単一の
- * 真実源は `geo/seam.ts`）、枠の中で和を取る。
+ * 全部の下位領域を同じ経度の範囲にそろえてから合わせる。下位領域の無い集約地物は
+ * {@link checkAggregateChildCounts}、輪になった地物は {@link checkCycles} が見る。
  *
- * 下位領域が 1 つも居ない集約地物はここでは見ない（{@link checkAggregateChildCounts}）。輪になった地物は飛ばす
- * （{@link checkCycles} が言う）。
- *
- * `memo` を渡すと、同じ覚えを渡した前の呼び出しと、下位領域の下の木の面が同じ集約地物は、和を作り直さずに前の判定を
- * 返す（{@link createAggregateShapeMemo}）。調べる範囲も、返す違反と順序も変わらない。
+ * `memo` を渡すと、下位領域の形が前と同じ集約地物は、前の判定を返す
+ * （{@link createAggregateShapeMemo}）。
  */
 export function checkAggregateShapes(
   forest: Forest,
@@ -218,14 +124,13 @@ export function checkAggregateShapes(
   memo?: AggregateShapeMemo,
 ): HierarchyViolation[] {
   const out: HierarchyViolation[] = [];
-  // 地物ごとの面を 1 回の検査の間だけ保持する。集約地物の面は下位領域の面の和なので、保持しないと入れ子の
-  // 祖先ごとに配下の階層を計算し直す。親子構造と頂点表はこの間変わらないので、保持した面は正しい。
+  // 求めた形を、1 回の検査の間だけ覚える。覚えないと、上位領域ごとに下の階層を計算し直す。
   const areaCache = new Map<FeatureId, ShapeResolution>();
   const signatures = memo === undefined ? undefined : createSignatureReader(forest, store, memo);
   for (const id of forest.orderedIds) {
     const childIds = directChildIds(forest, id);
-    if (childIds.length === 0) continue; // not an aggregate (by result state).
-    if (walkToRoot(forest, id).cyclic) continue; // cycle handled elsewhere.
+    if (childIds.length === 0) continue;
+    if (walkToRoot(forest, id).cyclic) continue;
 
     let verdict: AggregateShapeVerdict;
     if (memo === undefined) {
@@ -237,9 +142,7 @@ export function checkAggregateShapes(
         verdict = remembered.verdict;
         memo.hits += 1;
       } else {
-        // 平らな親子構造で A→B→A と戻る形では、直前のキャッシュだけでなく 1 つ前のキャッシュも
-        // 比べる。木構造のキャッシュは祖先から子を共有しているため、別の時点の木構造をさらに
-        // 保持することはしない。
+        // 入れ子の無い地図では、1 つ前のものとも比べる。A→B→A と戻ることがある。
         const older = signature.kind === 'flat' ? memo.previousFlat.get(id) : undefined;
         if (older !== undefined && signature.kind === 'flat' && sameValues(older.signature.values, signature.values)) {
           verdict = older.verdict;
@@ -290,15 +193,11 @@ function aggregateShapeVerdict(
   return unionAll(placed, id, unions) === undefined ? AGGREGATE_SHAPE_VERDICT.Unresolved : AGGREGATE_SHAPE_VERDICT.Resolved;
 }
 
-// --- 前の判定の使い回し --------------------------------------------------------
+// 削除の判定（`deletion/eligibility.ts`）は、歴史の錨が始まる年ごとにこの検査を行う。年が違っても、
+// ほとんどの集約地物は下位領域の形が同じなので、判定を使い回す。
 //
-// 削除の判定（`deletion/eligibility.ts`）は、錨が始まる時刻ごとの世界を 1 つずつこの検査に掛ける。
-// 時刻が違っても、ほとんどの集約地物は下位領域の形が前の時刻と同じで、和を作り直しても答えは
-// 変わらない（名前を変えただけの錨でも時刻は 1 つ増える）。
-//
-// 集約地物 1 つの判定が読むのは、下位領域の並びと、各下位領域の面である。
-// B226: 前は下の木の座標を祖先ごとに平らな列に写した。同じ入力を自分の面と子の控えに分け、
-// 各地物の控えをその時刻に 1 回だけ作る。同じ値の子の控えを共有するので、深い入れ子でも座標を重ねて持たない。
+// 比べるのは、下位領域の並びと、それぞれの形の座標である。地物ごとに自分の形と下位領域の記録を
+// 持ち、同じものは共有する。上位領域ごとに座標を写すと、深い入れ子で座標が何重にもなる。
 
 type OwnAreaSignature = readonly (number | string)[];
 
@@ -315,10 +214,8 @@ type AreaSignature =
 type ShapeMemoEntry = { readonly signature: AreaSignature; readonly verdict: AggregateShapeVerdict };
 
 /**
- * 初回や大幅に違う断面では、途中の和の控えを作る費用の方が無駄になりやすい。
- * 直前と同じ並びの値（木なら共有された直下の控え）が 7/8 以上残るときだけ保持を試みる。
- * これは性能上の選択にすぎず、和の答えを使い回せるかは配置後の両入力の完全一致で別に決める。
- * 初回や差が大きいときも和の全検査は従来どおり行う。
+ * 初回や大きく違う年では、途中の結果を記録する手間が無駄になりやすい。前と同じものが 8 分の 7
+ * 以上残るときだけ記録する。高速化のための判断で、再利用できるかは別に確かめる。
  */
 function shouldRememberUnionParts(before: AreaSignature | undefined, after: AreaSignature): boolean {
   if (before === undefined || before.kind !== after.kind) return false;
@@ -337,9 +234,7 @@ function shouldRememberUnionParts(before: AreaSignature | undefined, after: Area
 }
 type FlatShapeMemoEntry = { readonly signature: FlatAreaSignature; readonly verdict: AggregateShapeVerdict };
 
-// 追加の控え（キャッシュ）は全体で上限を設ける（直近の控えと木の共有は従来どおり）。上限を超えたら古い
-// 追加の控えを破棄し、次に同じ面が来たときは通常どおり和を検査する。座標の値の比較を省略して
-// 一致とみなすことはない。
+// 1 つ前のものを覚えておく量の上限。超えたら古いものを捨てる。
 const MAX_PREVIOUS_FLAT_VALUES = 200_000;
 const MAX_PREVIOUS_FLAT_ENTRIES = 4_096;
 
@@ -352,7 +247,7 @@ export interface AggregateShapeMemo {
   /** 各集約地物の、直近以外の平らな控えを高々1つ。古いものから入れ替える。 */
   readonly previousFlat: Map<FeatureId, FlatShapeMemoEntry>;
   previousFlatValues: number;
-  /** 形全体が変わっても、同じ入力の途中の和は再利用できる（B226）。 */
+  /** 形全体が変わっても、同じ入力の途中の和は再利用できる。 */
   readonly unions: ValidationUnionMemo;
 }
 
@@ -389,7 +284,7 @@ const SIGNATURE_MARK = {
   Revisit: 'revisit',
 } as const;
 
-/** 自分の面を値で写す（従来と同じ片・輪の境目、座標、失敗の印）。 */
+/** 地物の自分の形を、比べられる値の列にして足す。 */
 function appendOwnArea(out: (number | string)[], feature: Feature, store: VertexStore): void {
   const own = resolveOwnLeafArea(feature, store);
   if (own.status === 'failed') {
@@ -416,10 +311,7 @@ function sameValues(a: OwnAreaSignature, b: OwnAreaSignature): boolean {
   return true;
 }
 
-/**
- * 親子関係が一対多に揃っているときだけ、キャッシュを木構造で共有する。整合性の崩れた手組みの
- * 親子構造では従来の処理を使う。
- */
+/** どの下位領域も上位領域を 1 つだけ持つか。違えば、記録を共有できない。 */
 function hasTreeChildren(forest: Forest): boolean {
   const seen = new Set<FeatureId>();
   for (const [parent, children] of forest.childrenOf) {
@@ -432,10 +324,7 @@ function hasTreeChildren(forest: Forest): boolean {
   return true;
 }
 
-/**
- * 値が同じ部分木どうしを比べる。id やオブジェクトの同一性だけでは判断せず、比べた結果は同じ時点の
- * 検査中だけ使い回す。
- */
+/** 下位領域の記録どうしを、値で比べる。結果は、1 回の検査の間だけ使い回す。 */
 function createTreeComparison(): (a: readonly AreaNode[], b: readonly AreaNode[]) => boolean {
   const pairs = new Map<AreaNode, Map<AreaNode, boolean>>();
   const remember = (a: AreaNode, b: AreaNode, same: boolean): void => {
@@ -472,15 +361,14 @@ function createTreeComparison(): (a: readonly AreaNode[], b: readonly AreaNode[]
 }
 
 function createSignatureReader(forest: Forest, store: VertexStore, memo: AggregateShapeMemo) {
-  // 入れ子の無い親子構造では、従来の平らなキャッシュでも各末端を 1 回ずつしか読まない。5,000 件が 1
-  // つの集約地物の下にある通常の負荷を、新たな木構造のキャッシュで増やさない。
+  // 入れ子が無ければ、平坦な記録で足りる。5,000 件が 1 つの集約地物の下にあるときに、余分な手間を
+  // 増やさない。
   const nested = [...forest.childrenOf.values()].some((children) =>
     children.some((child) => directChildIds(forest, child).length > 0));
   const tree = nested && hasTreeChildren(forest);
   const current = new Map<FeatureId, AreaNode>();
   const sameChildren = createTreeComparison();
-  // checkAggregateShapes は循環参照に達する地物を飛ばす。正しい親子表なら、その子孫も循環しない。
-  // 深い木構造でも再帰せず、下から 1 度ずつ作る。
+  // 循環した地物は検査しないので、ここでは循環しない。深い入れ子でも再帰せず、下から作る。
   const getNode = (id: FeatureId): AreaNode => {
     const stack: { id: FeatureId; expanded: boolean }[] = [{ id, expanded: false }];
     while (stack.length > 0) {
@@ -522,7 +410,10 @@ function createSignatureReader(forest: Forest, store: VertexStore, memo: Aggrega
   };
 }
 
-/** 壊れた親子表では訪問済みの印を含める従来の平らな控えを使う。 */
+/**
+ * 下位領域の形を、入れ子にせず 1 つの列にする。入れ子の無い地図と、下位領域を共有できない地図で
+ * 使う。
+ */
 function flatChildAreaSignature(
   forest: Forest,
   store: VertexStore,
@@ -556,7 +447,10 @@ function flatChildAreaSignature(
   return out;
 }
 
-/** Resolve every direct child's own derived area; undefined if any fails. 失敗が一周の輪のためだけなら 'world-circling'。 */
+/**
+ * 直接の下位領域の形をすべて求める。1 つでも求められなければ undefined、理由が一周の輪だけなら
+ * 'world-circling'。
+ */
 function resolveChildAreas(
   forest: Forest,
   store: VertexStore,
@@ -587,15 +481,9 @@ function unionInFrame(a: GeoMultiPolygon, b: GeoMultiPolygon): GeoMultiPolygon |
 }
 
 /**
- * 同じ枠に載った面の並びの和。和が弾かれたら undefined。
- *
- * 2 つずつ組にして和を作る（{@link mergePairwise}）。それまでの和へ 1 つずつ足すと、足すたびに
- * 和の全体を集合演算に通すので、下位領域の数の 2 乗で重くなる（下位領域 100 個の集約地物が
- * 50 個ある世界 1 つで 1.2 秒）。どの面も必ず 1 度は和を通る: 1 つだけのときは空の面との和に
- * 通すので、量子化と不変条件の検査（弾かれれば ShapeUnresolved）は下位領域 1 つの集約地物にも掛かる。
- *
- * 面は同じ枠に載っているので、組み方を変えても和は同じ領域になる（1 つずつ足す形との突き合わせは
- * `validate.reference.test.ts`）。
+ * 同じ範囲にそろえた面をすべて合わせる。合わせられなければ undefined。1 つだけのときも、
+ * 空の面と合わせて形の検査に通す。1 つずつ足すと下位領域の数の 2 乗で重くなるので、
+ * 2 つずつ組にする（{@link mergePairwise}）。
  */
 function unionAll(areas: readonly GeoMultiPolygon[], id: FeatureId, memo?: ValidationUnionMemo): GeoMultiPolygon | undefined {
   const only = areas[0];
@@ -604,26 +492,22 @@ function unionAll(areas: readonly GeoMultiPolygon[], id: FeatureId, memo?: Valid
   return memo === undefined ? mergePairwise(areas, unionInFrame) : mergePlacedAreasWithMemo(areas, id, unionInFrame, memo);
 }
 
-// --- 0-child aggregate verdict (FR-35, defined here, processed elsewhere) ----
-
 export const AGGREGATE_CHILD_VERDICT = {
-  /** A declared aggregate with >= 1 child: a normal aggregate. */
+  /** 下位領域を持つ集約地物。 */
   Aggregate: 'aggregate',
-  /** A declared aggregate with 0 children: 存在しない地物として読む側が除く（`existence.ts`）ので、検査に渡れば違反。 */
+  /**
+   * 下位領域の無い集約地物。存在しない地物として先に除かれる（`existence.ts`）ので、検査に来れば
+   * 違反である。
+   */
   EmptyAggregate: 'empty-aggregate',
-  /** Not a declared aggregate (point/line/leaf, or by result state a leaf). */
+  /** 集約地物でない。 */
   NotAggregate: 'not-aggregate',
 } as const;
 
 export type AggregateChildVerdict =
   (typeof AGGREGATE_CHILD_VERDICT)[keyof typeof AGGREGATE_CHILD_VERDICT];
 
-/**
- * Define the verdict for a feature's child-count state. A feature DECLARED as an
- * aggregate (kind === 'aggregate') with zero resolvable children is EmptyAggregate
- * — a uniquely-defined, testable verdict (spec 注意点「0 個下位領域の扱い」).
- * Everything with children is Aggregate; everything else is NotAggregate.
- */
+/** 集約地物に下位領域があるかを見る。 */
 export function aggregateChildVerdict(forest: Forest, feature: Feature): AggregateChildVerdict {
   const childCount = directChildIds(forest, feature.id).length;
   if (childCount > 0) return AGGREGATE_CHILD_VERDICT.Aggregate;
@@ -631,7 +515,7 @@ export function aggregateChildVerdict(forest: Forest, feature: Feature): Aggrega
   return AGGREGATE_CHILD_VERDICT.NotAggregate;
 }
 
-/** Report every declared aggregate that has lost all of its children (0 个). */
+/** 下位領域の無い集約地物をすべて返す。 */
 export function checkAggregateChildCounts(forest: Forest): HierarchyViolation[] {
   const out: HierarchyViolation[] = [];
   for (const id of forest.orderedIds) {
@@ -644,44 +528,27 @@ export function checkAggregateChildCounts(forest: Forest): HierarchyViolation[] 
   return out;
 }
 
-// --- combined entry point ---------------------------------------------------
-
 export interface ValidateOptions {
-  /** Explicit top-level flags to cross-check (default: derive, no mismatch). */
-  readonly topLevelFlags?: TopLevelFlags;
-  /** Vertex store for shape resolution (omit to skip the 形状=和 check). */
+  /** 頂点の表。省略すると、集約地物の形を調べない。 */
   readonly vertexStore?: VertexStore;
-  /** Treat a 0-child declared aggregate as a violation (default: true). */
+  /** 下位領域の無い集約地物を違反とするか（既定は真）。 */
   readonly flagEmptyAggregates?: boolean;
-  /**
-   * 形状=和 の検査の判定を、同じキャッシュを渡した前の呼び出しから使い回す
-   * （{@link createAggregateShapeMemo}。違反の中身と順序は変わらない）。
-   */
+  /** 前の判定を使い回すもの（{@link createAggregateShapeMemo}）。 */
   readonly aggregateShapeMemo?: AggregateShapeMemo;
-  /**
-   * この断面に居なくても、どこかの年に存在すると分かっている地物（それを指す記録は壊れた所属と言わない。
-   * {@link checkDanglingParents}）。
-   */
+  /** この年に無くても、どこかの年に存在すると分かっている地物（{@link checkDanglingParents}）。 */
   readonly presentInSomeYear?: PresentFeatureIds;
 }
 
-/**
- * Run every applicable hierarchy check over a feature set and return the
- * aggregated structured result. Topology checks (top-level, cycles, dangling)
- * always run; the 形状=和 check runs only when a vertex store is provided. Pure:
- * inputs are never mutated.
- */
+/** すべての検査を行う。集約地物の形は、頂点の表を渡したときだけ調べる。 */
 export function validateHierarchy(
   features: readonly Feature[],
   options: ValidateOptions = {},
 ): HierarchyValidation {
   const forest = buildForest(features);
-  const flags = options.topLevelFlags ?? NO_EXPLICIT_FLAGS;
   const flagEmpty = options.flagEmptyAggregates ?? true;
 
   const violations: HierarchyViolation[] = [
     ...checkDuplicateIds(features),
-    ...checkTopLevelEquivalence(forest, flags),
     ...checkCycles(forest),
     ...checkDanglingParents(forest, options.presentInSomeYear),
   ];

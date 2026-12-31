@@ -1,4 +1,4 @@
-// 右サイドバーの、分割・穴あけ・合体（結合）のつながりの 1 行（B731）。記録の読み方は `domain/feature-origin.ts`。純粋。
+// 分割・穴あけ・合体（結合）のつながりの 1 行を作る。記録の読み方は `domain/feature-origin.ts`。
 
 import type { OriginEvent } from '../../domain/feature-origin';
 

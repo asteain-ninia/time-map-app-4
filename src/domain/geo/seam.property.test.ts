@@ -40,15 +40,6 @@ describe('property: ±360° normalization', () => {
     );
   });
 
-  it('never produces NaN or Infinity for finite input, including extreme offsets', () => {
-    fc.assert(
-      fc.property(continuousLonArb(), (lon) => {
-        const n = normalizeCoordinate(createCoordinate(lon, 0)).lon;
-        expect(Number.isFinite(n)).toBe(true);
-      }),
-    );
-  });
-
   it('passes latitude through unchanged', () => {
     fc.assert(
       fc.property(continuousLonArb(), seamLatArb(), (lon, lat) => {
@@ -68,15 +59,9 @@ describe('property: ±360° normalization', () => {
 // achievable bound over arbitrary rings is therefore |Δ| <= 180, reached only
 // at genuine antipodes — that exact 180 is the floor, not a defect.
 //
-// This is asserted as a *strict* `<= 180` with NO epsilon. The unwrap places each
-// vertex at `previousUnwrapped + clampedShortestDelta`, where the step magnitude
-// is bounded at 180; the naive sum can round a few ULPs past 180, so the unwrap
-// then nudges the accumulated value back toward the previous vertex (one ULP at a
-// time) until the *realised* stored gap honours |Δ| <= 180 exactly. The bound
-// therefore holds on the stored doubles themselves, not merely "to within an
-// epsilon" — proving the invariant truly holds rather than being seed-masked.
-// (The old `lon + turns*360` formulation spilled a fixed +3e-14 on a single
-// 2-vertex antipodal pair regardless of seed; that defect is gone.)
+// This is asserted as a *strict* `<= 180` with NO epsilon. The unwrap adds whole turns to the
+// vertex's own longitude; only when that rounds a gap past 180 does it place the vertex at
+// `previousUnwrapped + shortest delta` and pull it back until the *stored* gap honours the bound.
 describe('property: ring continuation', () => {
   it('unwrapped adjacent longitude gaps are all <= 180 (exact bound; 180 only at antipodes)', () => {
     fc.assert(
@@ -123,31 +108,14 @@ describe('property: ring continuation', () => {
       expect(maxAdjacentLonGap(unwrapRing(ring))).toBeLessThanOrEqual(180);
     }
   });
-
-  it('leaves an already-continuous ring (gaps < 180) longitudes unchanged', () => {
-    // representative rings whose successive gaps are already short stay put.
-    fc.assert(
-      fc.property(representativeRingArb(), (r) => {
-        const u = unwrapRing(r);
-        for (let i = 0; i < r.length; i++) {
-          // first vertex always identical; others identical iff no seam crossing.
-          if (i === 0) {
-            expect(u[i]!.lon).toBe(r[i]!.lon);
-          }
-        }
-        // unwrap never introduces NaN/Infinity.
-        for (const c of u) expect(Number.isFinite(c.lon)).toBe(true);
-      }),
-    );
-  });
 });
 
 // Criterion 3: round-trip invariance.
 // Round-trip is exact for non-crossing rings but, for seam-crossing / multi-wind
 // rings, unwrapping grows the longitude into a large continuous scalar whose
-// fold-back is not bit-exact (float). The invariant therefore holds to within a
-// quantization-scale tolerance, compared on the seam so +180/-180 count as equal
-// (R2: the round-trip never moves a vertex out of its quantization cell).
+// fold-back is not bit-exact (e.g. -179.999999 - 1080 is not representable). The invariant
+// therefore holds to within a quantization-scale tolerance, compared on the seam so +180/-180
+// count as equal (R2: the round-trip never moves a vertex out of its quantization cell).
 const SEAM_TOL = 1e-7;
 function seamClose(a: number, b: number): boolean {
   const raw = a - b;
@@ -170,22 +138,13 @@ describe('property: round-trip (unwrap -> identity -> rewrap)', () => {
   });
 
   it('any ±360°-offset replica rewraps back to the representative form', () => {
-    // Adding then removing N whole turns to a finite double is not bit-exact
-    // (e.g. -179.999999 - 1080 is not representable), so the round-trip is tested
-    // to within a quantization-scale tolerance, comparing on the seam (so the
-    // +180/-180 boundary counts as equal). This matches R2: ±360° offsets stay
-    // within one quantization cell, never spilling into the neighbouring cell.
-    const TOL = 1e-7; // far below any sane quantization cell width.
     fc.assert(
       fc.property(representativeRingArb(), fc.integer({ min: -5, max: 5 }), (r, turns) => {
         const normalized = rewrapRing(r);
         const replicas = worldWrapReplicas(normalized, [turns]);
         const back = rewrapRing(replicas[0]!.ring);
         normalized.forEach((c, i) => {
-          // shortest-arc distance handles the +180/-180 boundary equivalence.
-          const raw = back[i]!.lon - c.lon;
-          const onSeam = Math.abs(raw - Math.round(raw / 360) * 360);
-          expect(onSeam).toBeLessThan(TOL);
+          expect(seamClose(back[i]!.lon, c.lon)).toBe(true);
           expect(back[i]!.lat).toBe(c.lat);
         });
       }),

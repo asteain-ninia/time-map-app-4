@@ -1,10 +1,10 @@
 // 第247 G2: 画像の大きさから補正後の容量を判定し、実際の確認画面で選択肢を確認する。
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { expect, it } from 'vitest';
 import { BasemapAspectDialog } from './BasemapAspectDialog';
-import { BasemapAspectPromptStore, basemapAspectQuestion, BASEMAP_ASPECT_STRINGS } from './basemap-aspect';
+import { BasemapAspectPromptStore, basemapAspectQuestion } from './basemap-aspect';
+import { BASEMAP_ASPECT_STRINGS } from './strings';
 
-afterEach(cleanup);
 it.each([[10000,false],[8192,true]] as const)('正方形 %i px の補正可否は2:1に直した寸法で決める', (size,canCorrect)=>{
   const question=basemapAspectQuestion({widthPx:size,heightPx:size})!;
   const store=new BasemapAspectPromptStore();

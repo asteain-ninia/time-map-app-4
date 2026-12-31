@@ -37,9 +37,6 @@
 //   - knife: split = 1->2, non-piercing rejected with 日本語 message, no add-rejected
 //   - metamorphic: delete∘undo = identity (count) / time fwd∘back = identity
 
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Page, type Locator } from '@playwright/test';
 
@@ -50,19 +47,18 @@ import {
   squareCorners,
   confirmDeleteIfAsked,
   listedFeatureCount,
-  armToolUnselected,
+  textOf,
 } from '../helpers';
 import { assertClickable, fitHalf, placeSquareScene } from './scene-layout';
 import { createExploration, showSidebarTab } from './explore-probes';
 
 import { commitExplorationFace } from './explore-add-flow';
 import { SPLIT_REJECT_TEXT } from '../../src/domain/knife/messages';
+import { RAIL_STRINGS } from '../../src/ui/timeline/rail-strings';
 import { saveExplorationSplit } from './explore-history';
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
-mkdirSync(shotDir, { recursive: true });
 
 const {
+  armEditTool,
   anomalies,
   record,
   activeFeature,
@@ -71,28 +67,12 @@ const {
   checkAnchorOrdering,
   clickMenuCommand,
   diagFeatureCount,
-} = createExploration();
-
-let shotN = 0;
-async function shot(page: Page, label: string): Promise<void> {
-  shotN += 1;
-  const n = String(shotN).padStart(2, '0');
-  const file = resolve(shotDir, `r2-2-${n}-${label}.png`);
-  try {
-    await page.screenshot({ path: file });
-  } catch (e) {
-    record('screenshot-fail', `${label}: ${String(e)}`);
-  }
-}
+  shot,
+  checkParity,
+} = createExploration('r2-2');
 
 async function armKnife(page: Page): Promise<boolean> {
-  await leaveViewMode(page);
-  const knife = page.getByTestId('tool-edit.knife');
-  if (!(await knife.isVisible().catch(() => false))) {
-    record('knife-tool-missing', 'tool-edit.knife not visible in the tool rail');
-    return false;
-  }
-  if ((await knife.getAttribute('aria-pressed')) !== 'true') await armToolUnselected(page, 'edit.knife');
+  if (!(await armEditTool(page, 'knife'))) return false;
   // The knife chrome (guide layer) should appear.
   await page.getByTestId('knife-tool').waitFor({ state: 'attached', timeout: 4000 }).catch(() => {
     record('knife-chrome-missing', 'knife-tool chrome did not mount after arming');
@@ -263,7 +243,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
               }
               await shot(page, 'knife-split-saved');
             } else {
-              const msg = ((await page.getByTestId('knife-message').textContent().catch(() => '')) ?? '').trim();
+              const msg = await textOf(page, 'knife-message');
               record('knife-piercing-rejected', `piercing cut did NOT open inheritor modal; message="${msg}"`);
             }
           } else {
@@ -275,12 +255,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
 
         // The split should leave the count at countBeforeSplit + 1 (1 -> 2).
         await returnToViewMode(page);
-        await showSidebarTab(page, 'features');
-        const countAfterSplit = await listedFeatureCount(page);
-        const diagAfterSplit = await diagFeatureCount(page);
-        if (Number.isFinite(diagAfterSplit) && diagAfterSplit !== countAfterSplit) {
-          record('view-count-mismatch-split', `feature-list=${countAfterSplit} diagnostics=${diagAfterSplit}`);
-        }
+        const countAfterSplit = await checkParity(page, 'split');
         expect(countAfterSplit, 'knife-split-count').toBe(countBeforeSplit + 1);
       }
 
@@ -300,12 +275,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       }
       await checkCamera(page, 'after-child-face');
       await returnToViewMode(page);
-      await showSidebarTab(page, 'features');
-      const countAfterChild = await listedFeatureCount(page);
-      const diagAfterChild = await diagFeatureCount(page);
-      if (Number.isFinite(diagAfterChild) && diagAfterChild !== countAfterChild) {
-        record('view-count-mismatch-child', `feature-list=${countAfterChild} diagnostics=${diagAfterChild}`);
-      }
+      const countAfterChild = await checkParity(page, 'child');
       expect(child, 'child-face must commit').toBe('committed');
       expect(countAfterChild, 'child-count including new direct domain').toBe(countBeforeChild + 2);
 
@@ -382,15 +352,13 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       await checkCamera(page, 'after-time-edges');
 
       // Step unit forward∘back = identity using the live ◀/▶ controls.
-      const fwd = page.getByRole('button', { name: /後へ進む$/ });
-      const back = page.getByRole('button', { name: /前へ戻る$/ });
-      if (await fwd.isVisible().catch(() => false)) {
-        const tA = ((await cur.textContent()) ?? '').trim();
-        for (let i = 0; i < 5; i += 1) await fwd.click().catch(() => undefined);
-        for (let i = 0; i < 5; i += 1) await back.click().catch(() => undefined);
-        const tB = ((await cur.textContent()) ?? '').trim();
-        if (tA !== tB) record('time-step-roundtrip', `fwd*5∘back*5 changed time: "${tA}" -> "${tB}"`);
-      }
+      const fwd = page.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(1, RAIL_STRINGS.unitYear) });
+      const back = page.getByRole('button', { name: RAIL_STRINGS.stepBackLabel(1, RAIL_STRINGS.unitYear) });
+      const tA = ((await cur.textContent()) ?? '').trim();
+      for (let i = 0; i < 5; i += 1) await fwd.click();
+      await expect(cur, '5 回進めると年が動く').not.toHaveText(tA);
+      for (let i = 0; i < 5; i += 1) await back.click();
+      await expect(cur, '同じ回数だけ戻すと元の年').toHaveText(tA);
       await shot(page, 'time-step-roundtrip');
 
       // =====================================================================
@@ -403,7 +371,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       if ((await flist.count()) > 0) {
         await flist.first().click();
         await page.waitForTimeout(100);
-        const selBefore = await activeFeature(page);
+        await activeFeature(page);
         await leaveViewMode(page);
         // Delete via keyboard (the live Delete accelerator).
         await page.keyboard.press('Delete');
@@ -435,7 +403,6 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
           record('view-count-mismatch-undo', `feature-list=${countAfterUndo} diagnostics=${diagAfterUndo}`);
         }
         await shot(page, 'after-undo-delete');
-        void selBefore;
       }
 
       // Anchor ordering on the surviving selection.

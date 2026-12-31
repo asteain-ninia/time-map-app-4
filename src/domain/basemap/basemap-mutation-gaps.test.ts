@@ -21,7 +21,7 @@ import {
 import { GRID_EMPHASIS, graticuleLongitudes, latitudeEmphasis } from './grid';
 import { MAX_VECTOR_BASEMAP_BYTES, VECTOR_BASEMAP_KIND, parseVectorBaseMap } from './vector';
 
-const desc = (widthPx: number, heightPx: number) => ({ widthPx, heightPx, source: '' });
+const desc = (widthPx: number, heightPx: number) => ({ widthPx, heightPx });
 
 describe('画像寸法の検証の境目', () => {
   it('片方だけが最小未満でも断る', () => {

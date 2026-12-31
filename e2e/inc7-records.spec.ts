@@ -27,44 +27,18 @@ import {
   openPropertySection,
   projectStats,
 } from './helpers';
+import {
+  childId,
+  childName,
+  PARENT_ID,
+  PARENT_NAME,
+  OUTSIDER_ID,
+  OUTSIDER_NAME,
+  selectRow,
+  markRow,
+} from './ledger-steps';
 
-const PARENT_ID = 'syn-nest-parent';
-const PARENT_NAME = '合成の連邦';
-const OUTSIDER_ID = 'syn-nest-outsider';
-const OUTSIDER_NAME = '合成の外の国';
 const CHILD_COUNT = 6;
-
-function childId(index: number): string {
-  return `syn-nest-child-${String(index)}`;
-}
-
-function childName(index: number): string {
-  return `合成州 ${String(index + 1).padStart(2, '0')}`;
-}
-
-/**
- * 一覧に 1 行を **表示する**。ツリー表示では集約地物の下位領域は折りたたまれていて DOM に
- * 存在しないため、名前で絞り込んで先祖を自動的に展開させる（増分 4 の「一致した子の先祖を自動で
- * 開く」）。
- */
-async function revealRow(page: Page, name: string, featureId: string): Promise<void> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('unified-list-filter').fill(name);
-  await expect(page.getByTestId(`feature-list-item-${featureId}`)).toBeVisible();
-}
-
-/** 一覧タブを開いて 1 行選ぶ（素性欄がその地物に切り替わる）。 */
-async function selectInLedger(page: Page, name: string, featureId: string): Promise<void> {
-  await revealRow(page, name, featureId);
-  await page.getByTestId(`feature-list-item-${featureId}`).click();
-  await expect(page.getByTestId('app-active-feature')).toHaveText(featureId);
-}
-
-/** 一覧の行に「対象にする」印を入れる。 */
-async function markInLedger(page: Page, name: string, featureId: string): Promise<void> {
-  await revealRow(page, name, featureId);
-  await page.getByTestId(`ledger-mark-${featureId}`).check();
-}
 
 /** 素性欄の「取り返しのつかないこと」を開いて、すべての年から削除。 */
 async function deleteAllYears(page: Page): Promise<void> {
@@ -101,7 +75,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       expect(before.historyCount).toBe(CHILD_COUNT + 2);
       expect(before.featureCount).toBe(CHILD_COUNT + 2);
 
-      await selectInLedger(page, PARENT_NAME, PARENT_ID);
+      await selectRow(page, PARENT_NAME, PARENT_ID);
       await deleteAllYears(page);
 
       // 子は 1 件も消えていない（集約地物だけが消える）。
@@ -117,7 +91,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
 
       // 子は消えた親を指したままにならず、最上位になっている（裁定「子は最上位へ昇格」）。以前は
       // 子の歴史の錨に親が存在せず、後処理が届かなかったため、消えた親を指したまま残っていた。
-      await selectInLedger(page, childName(0), childId(0));
+      await selectRow(page, childName(0), childId(0));
       await page.getByTestId('sidebar-tab-properties').click();
       await expect(page.getByTestId('parent-value')).toHaveText('最上位');
       await page.getByTestId('sidebar-tab-list').click();
@@ -140,7 +114,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       await enterEditMode(page);
       await jumpToYear(page, 1500);
 
-      await selectInLedger(page, PARENT_NAME, PARENT_ID);
+      await selectRow(page, PARENT_NAME, PARENT_ID);
       await page.getByTestId('sidebar-tab-properties').click();
       const endHere = page.getByTestId('end-here');
       await expect(endHere).toBeEnabled();
@@ -162,7 +136,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       expect(await listedFeatureCount(page)).toBe(0);
 
       // 子は最上位になっている（親欄が「最上位」）。
-      await selectInLedger(page, childName(0), childId(0));
+      await selectRow(page, childName(0), childId(0));
       await page.getByTestId('sidebar-tab-properties').click();
       await expect(page.getByTestId('parent-value')).toHaveText('最上位');
     } finally {
@@ -178,8 +152,8 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       await jumpToYear(page, 1200);
 
       // 2 件に印を付けて、外の国へまとめて移す。
-      await markInLedger(page, childName(0), childId(0));
-      await markInLedger(page, childName(1), childId(1));
+      await markRow(page, childName(0), childId(0));
+      await markRow(page, childName(1), childId(1));
       await armReparent(page);
       await page.getByTestId('reparent-confirm').click();
       await expect(page.getByTestId('reparent-options-dialog')).toBeVisible();
@@ -188,7 +162,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       await expect(page.getByTestId('reparent-options-dialog')).toHaveCount(0);
 
       // 元の集約地物をすべての年から削除。
-      await selectInLedger(page, PARENT_NAME, PARENT_ID);
+      await selectRow(page, PARENT_NAME, PARENT_ID);
       await deleteAllYears(page);
 
       // 移した 2 件も、残っていた 4 件も、1 件も失われていない。数は 6 州 ＋ 外の国 ＋ **分け残し
@@ -204,7 +178,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       // **上位領域は行き先の集約地物のまま**である（所有者の裁定 2026-09-07「直す」）。
       // 下位領域が居るかを歴史の錨 1 つずつで見ると、子が自分の歴史の錨を持つ行き先の
       // 集約地物を「下位領域を全部失った」と読み、ここが「上位領域なし」になる。
-      await selectInLedger(page, childName(0), childId(0));
+      await selectRow(page, childName(0), childId(0));
       await page.getByTestId('sidebar-tab-properties').click();
       await expect(page.getByTestId('parent-row')).toBeVisible();
       await expect(page.getByTestId('parent-value')).toHaveText(OUTSIDER_NAME);
@@ -236,8 +210,8 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       const initial = await projectStats(page);
 
       const federate = async (name: string): Promise<void> => {
-        await markInLedger(page, childName(0), childId(0));
-        await markInLedger(page, childName(1), childId(1));
+        await markRow(page, childName(0), childId(0));
+        await markRow(page, childName(1), childId(1));
         await armReparent(page);
         await page.getByTestId('reparent-confirm').click();
         await expect(page.getByTestId('reparent-options-dialog')).toBeVisible();
@@ -251,8 +225,8 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       const afterFirst = await projectStats(page);
 
       // 解体（最上位へ）。
-      await markInLedger(page, childName(0), childId(0));
-      await markInLedger(page, childName(1), childId(1));
+      await markRow(page, childName(0), childId(0));
+      await markRow(page, childName(1), childId(1));
       await armReparent(page);
       await page.getByTestId('reparent-confirm-none').click();
       await expect(page.getByTestId('reparent-options-dialog')).toBeVisible();

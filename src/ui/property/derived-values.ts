@@ -1,5 +1,5 @@
-// 記録から計算して求める地物の値（面積・長さ・輪郭の種類・上位領域の名前）。右サイドバーと詳細パネルが同じ関数を使う
-// （FR-20・FR-19・FR-07・FR-99）。純粋関数。計算できない値は `undefined` を返し、画面ではその行ごと表示しない。
+// 記録から計算する値（面積・長さ・輪郭の種類・上位領域の名前）。右サイドバーと詳細パネルが使う。
+// 求められなければ `undefined` を返し、画面では行を出さない。
 
 import { resolveAt } from '../../domain/anchor-series';
 import type { WorldCoordinate } from '../../domain/coordinate';
@@ -27,12 +27,15 @@ import { detailLifetimeLabel } from './detail-lifetime';
 import { PROPERTY_STRINGS } from './messages';
 import { originText } from './origin-text';
 
-/** 画面に出す名前。名前の無い地物を内部 ID で呼ばず、「名前のない地物」と呼ぶ（U-1）。 */
+/** 画面に出す名前。名前が無ければ、内部の id ではなく「名前のない地物」と呼ぶ。 */
 export function shownFeatureName(feature: Feature): string {
   return visibleFeatureName(feature) ?? PROPERTY_STRINGS.unnamedFeature;
 }
 
-/** 上位領域の名前。最上位の地物と、上位領域を引けないときは `null`。上位領域を持たない点情報・線情報は `undefined`。 */
+/**
+ * 上位領域の名前。最上位の地物と、上位領域を引けないときは `null`。点情報と線情報は
+ * `undefined`。
+ */
 export function parentNameOf(
   feature: Feature,
   featureAt: (id: FeatureId) => Feature | null,
@@ -49,26 +52,23 @@ export function featureAreaKm2At(
   featureId: FeatureId,
   geoParams: GeoParams,
 ): number | undefined {
-  // ONE featuresAt scan per resolve (bughunt #6): the effective feature set is read
-  // once and reused both to identify the target's kind and to build the AREA forest —
-  // the previous two calls doubled the O(histories × anchors) scan every frame.
+  // その時点の地物の一覧は 1 度だけ求め、種類の判定と面積の計算の両方に使う。
   const effective = featuresAt(root, time);
   const feature = effective.find((f) => f.id === featureId);
   if (
     feature === undefined ||
     (feature.kind !== FEATURE_KIND.Leaf && feature.kind !== FEATURE_KIND.Aggregate)
   ) {
-    // Point / line (no area) or an id not effective now → no row.
     return undefined;
   }
-  // Build the forest over the AREA features so an aggregate's child union resolves
-  // through the SAME U08 path as the renderer, without its display-only seam join.
+  // 面だけで階層を作る。集約地物の形は、地図と同じ処理で下位領域から求める。表示のためだけに
+  // 継ぎ目をつなぐ処理は通さない。
   const areaFeatures = effective.filter(
     (f) => f.kind === FEATURE_KIND.Leaf || f.kind === FEATURE_KIND.Aggregate,
   );
   const forest = buildForest(areaFeatures);
   const store = verticesAt(root, time);
-  // 世界を一周する輪を持つ面は平らな多角形に直せないので、記録された輪の種類ごとに測る（技術方針 §6.27）。
+  // 世界を一周する輪を持つ面は平らな多角形にできないので、記録された輪の種類ごとに測る。
   if (feature.kind === FEATURE_KIND.Leaf && shapeCirclesWorld(feature.shape) && directChildIds(forest, featureId).length === 0) {
     const area = shapeAreaKm2(feature.shape, (id) => getVertex(store, id)?.coordinate, geoParams);
     return area > 0 ? area : undefined;
@@ -76,13 +76,7 @@ export function featureAreaKm2At(
   const drawn = resolveMeasuredArea(forest, store, featureId);
   if (drawn.kind === 'world') return drawn.area.length === 0 ? undefined : worldAreaKm2(drawn.area, geoParams);
   if (drawn.kind === 'failed' || isMultiPolygonEmpty(drawn.area)) {
-    // No area to show: either unresolvable (missing vertex / child / rejected union)
-    // OR resolved to an EMPTY multipolygon — a CHILDLESS aggregate (or one whose only
-    // children are point / line, filtered out above) resolves to status 'ok' + empty
-    // (resolveMeasuredArea → planar EMPTY_MULTI_POLYGON). Both must yield `undefined` so the
-    // panel shows NO 面積 row rather than a fabricated '0.00 km²' — restoring parity with
-    // the map (which draws nothing for such a feature) and honouring the honest-stub
-    // contract (bughunt review 集約穴 / 教訓 5.7 / 5.26: no fabricated value).
+    // 形を求められないか、面の下位領域が無い集約地物。「0.00 km²」と出さず、行を出さない。
     return undefined;
   }
   return multiPolygonAreaKm2(drawn.area, geoParams);
@@ -108,7 +102,7 @@ export function featureLengthKmAt(
   return lineLengthKm(points, geoParams);
 }
 
-/** 面の輪郭の種類（FR-07）。下位領域を持つ面は、地図に出るのが下位領域の形なので出さない。 */
+/** 輪郭の種類。下位領域を持つ面では、地図に出るのが下位領域の形なので、返さない。 */
 export function featureOutlineAt(
   root: DomainProject,
   time: TimePoint,
@@ -132,7 +126,7 @@ export function featureOutlineAt(
   return outline;
 }
 
-/** 詳細パネルに出す、記録から計算した値（FR-99）。 */
+/** 詳細パネルに出す、記録から計算した値。 */
 export interface DetailValues {
   readonly lifetimeLabel: string | undefined;
   readonly parentName: string | null | undefined;
@@ -142,7 +136,7 @@ export interface DetailValues {
   readonly originLines: readonly string[];
 }
 
-/** {@link createDetailValuesReader} が読む、いまの記録・年・地球の大きさの設定。 */
+/** {@link createDetailValuesReader} が読む、いまの記録・年・地球の大きさ。 */
 export interface DetailValuesSource {
   readonly domain: DomainProject;
   readonly currentTime: TimePoint;
@@ -150,8 +144,8 @@ export interface DetailValuesSource {
 }
 
 /**
- * 詳細パネルの値を、いまの記録と年から引く関数を作る。パネルは描くたびに引くので、記録・年・設定が
- * 同じ間は前の答えを返す（下位領域の多い面の面積は、毎回計算すると重い）。
+ * 詳細パネルの値を引く関数を作る。記録・年・設定が同じ間は、前回の結果を返す。下位領域の多い面の
+ * 面積は、描画するたびに計算すると重い。
  */
 export function createDetailValuesReader(
   read: () => DetailValuesSource,

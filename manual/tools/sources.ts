@@ -1,13 +1,13 @@
 // マニュアルの見本の元データ（公開の地図データ）の一覧と、取り寄せ。
 //
-// 版を固定する: URL はタグを名指しし、取り寄せた後に SHA-256 を照合する。違えば使わずに止まる
-// （同じ URL の中身が替わったら、見本の形も黙って替わるため）。記録は `manual/元データ.md`。
+// - 同じ URL の中身が変わると見本の形も黙って変わるので、URL はタグで指し、SHA-256 を照合する。
+//   違えば止まる。
+// - 取り寄せたものは信頼しないデータとして扱い、`manual/.cache/`（追跡しない）に置くだけで
+//   実行しない。
+// - 大きな元データから抜き出したものと、地図からなぞったものは、取り寄せ先が無いので
+//   `manual/data/` で追跡する。これも SHA-256 を照合する。
 //
-// 取り寄せた物は信頼しないデータとして扱う: 置き場（既定は `manual/.cache/`。追跡しない）に置くだけで、
-// 実行はしない。JSON として読むのは呼び出し側。
-//
-// 大きな元データから見本に要る所だけを抜き出した物と、出典の地図からなぞった物は、`manual/data/` に追跡して
-// 置く（取り寄せ先の URL が無い）。読むときに同じく SHA-256 を照合する。作り方と出典は `manual/元データ.md`。
+// 作り方と出典は `manual/元データ.md`。
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -25,7 +25,7 @@ export const TRACKED_DATA_DIR = resolve(dirname(fileURLToPath(import.meta.url)),
 export type SourceDataset =
   /** 取り寄せる物。`fileName` は置き場の中のファイル名。 */
   | { readonly kind: 'remote'; readonly url: string; readonly sha256: string; readonly fileName: string }
-  /** 追跡している物。`fileName` は `manual/data/` の中のファイル名。 */
+  /** 追跡しているもの。`fileName` は `manual/data/` の中のファイルの名前。 */
   | { readonly kind: 'tracked'; readonly sha256: string; readonly fileName: string };
 
 function ne(name: string, sha256: string): SourceDataset {
@@ -36,7 +36,10 @@ function tracked(fileName: string, sha256: string): SourceDataset {
   return { kind: 'tracked', sha256, fileName };
 }
 
-/** 見本の定義の `sources` が名指しできるデータ。鍵は Natural Earth のファイル名から拡張子を除いたもの。 */
+/**
+ * 見本の定義の `sources` が使えるデータ。名前は、Natural Earth のファイル名から拡張子を
+ * 除いたもの。
+ */
 export const DATASETS = {
   ne_10m_admin_0_countries: ne('ne_10m_admin_0_countries', '239eec57ac17f100a11e2536cffc56752c318b50ae765b0918ff7aab4ce8f255'),
   ne_50m_admin_0_countries: ne('ne_50m_admin_0_countries', '3e458fc036ad0a66411f2c1e6cac49c5d7bfb81cb1123bc513b22511a2b7fdeb'),
@@ -47,18 +50,25 @@ export const DATASETS = {
   ne_50m_lakes: ne('ne_50m_lakes', 'd350b75978b26fe839b797c2c529b2fb8f47fb3983c03f4964e36d5df9378a52'),
   ne_10m_lakes_historic: ne('ne_10m_lakes_historic', '43913ce0f5c18fe4d551d628b836af0da59ba193631767b5012a7f97b6a5b615'),
   ne_10m_populated_places_simple: ne('ne_10m_populated_places_simple', 'fd3fa867a320cbd5c5b6bb5bc550afeec2939fb2cef688e508007282a55ac42f'),
-  /** Cliopatria v0.2.2 のポーランド・リトアニア共和国（1769〜1771 年の行）。作り方は `cliopatria-poland.py`。 */
+  /**
+   * Cliopatria v0.2.2 のポーランド・リトアニア共和国（1769〜1771 年の行）。作り方は
+   * `cliopatria-poland.py`。
+   */
   cliopatria_plc_1771: tracked('cliopatria-v0.2.2-plc-1771.geojson', 'cc79eaed3c8cf36658778866208e446401188c3a8fe69358371401548dae2a70'),
   /**
-   * 見本 17 の 1922〜1969 年のクウェートと中立地帯。Natural Earth のクウェートと、Commons の地図（パブリックドメイン）
-   * を重ね合わせて写した中立地帯から組んだ。作り方は `neutral-zone.py`。
+   * 見本 17 の、1922〜1969 年のクウェートと中立地帯。Natural Earth のクウェートと、
+   * Commons の地図（パブリックドメイン）からなぞった中立地帯で作った。作り方は
+   * `neutral-zone.py`。
    */
   kuwait_neutral_zone_1922: tracked('kuwait-neutral-zone-1922.geojson', '536257356b065bd541ecaa11829fb92572266b91f07781117d1403c3f105484c'),
-  /** 見本 15 のベルリンの壁の線（ベルリン州の 1989 年の壁の位置から。作り方は `berlin-wall.py`）。 */
+  /**
+   * 見本 15 のベルリンの壁の線（ベルリン州の「1989 年の壁の位置」から）。作り方は
+   * `berlin-wall.py`。
+   */
   berlin_wall_1989: tracked('berlin-wall-1989.geojson', '78e2c721ffa37069164c849df648e144710d4edf6e8dabe3e6d57e776e684071'),
   /**
-   * 見本 24 のエジプトとスーダン（境界の 2 つの土地を除いたもの）と、その 2 つの土地。Natural Earth の国と係争地の
-   * 層から、境界の頂点が一致するように作成した。作り方は `egypt-sudan.py`。
+   * 見本 24 のエジプトとスーダン（境界の 2 つの土地を除いたもの）と、その 2 つの土地。Natural
+   * Earth の国と係争地の層から、境の頂点が一致するように作った。作り方は `egypt-sudan.py`。
    */
   egypt_sudan_1899: tracked('egypt-sudan-1899.geojson', '6333ccebae70fdaee4171269bdf735c64a1ffe83e5a92315c043cdbf7d214b88'),
   // 係争地の見本（20- から）が使う層。
@@ -88,8 +98,8 @@ export function readTrackedDataset(ds: Extract<SourceDataset, { kind: 'tracked' 
 }
 
 /**
- * データを読み込む。追跡しているものは `manual/data/` から読み込む。取得するものは保存先から読み込み、無ければ
- * 取得して保存する。いずれも SHA-256 を照合し、一致しなければ例外を投げる。
+ * データを読む。追跡しているものは `manual/data/` から、ほかは置き場から読み、無ければ取り寄せて
+ * 置く。SHA-256 が違えば例外にする。
  */
 export async function ensureDataset(
   key: DatasetKey,
@@ -107,8 +117,7 @@ export async function ensureDataset(
     try {
       res = await fetchFn(ds.url, { signal: AbortSignal.timeout(60_000) });
     } catch (error) {
-      // 「fetch failed」だけでは、どの URL をなぜ取り寄せられなかったか分からない
-      // （2026-12-30、置き場に無い元データで録画が 5 分待って落ちた）。
+      // 「fetch failed」だけでは、どの URL をなぜ取り寄せられなかったかが分からない。
       const cause = error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : '';
       const reason = error instanceof Error ? `${error.message}${cause}` : String(error);
       throw new Error(

@@ -1,5 +1,5 @@
-// B260: 和を取る前にすべての面を同じ経度の範囲に揃える。片（領土とその穴）はまとめて移動する。一周する
-// 集まりでは複製を含む和を計算し、1周分の土地を検算する。切断した形は計算専用であり、記録には戻さない。
+// すべての面を同じ経度の範囲に揃えてから和を取る。各部分（領土とその穴）はまとめて動かす。世界を
+// 一周するときは、経度を 1 周ずらした複製を含めて和を取り、1 周分の土地を検算する。
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { alignMultiPolygon, commonLonFrame, placeInLonFrame, replicateAcrossSeam } from '../geo/index';
 import { countLongEdgesInMultiPolygon, restoreDroppedPoints, subdivideLongEdges } from '../geo/long-edge';
@@ -11,22 +11,23 @@ export type PeriodicUnion =
       readonly kind: 'ok';
       readonly area: GeoMultiPolygon;
       /**
-       * 失敗した和の演算を組み直したか（{@link rebuiltUnion}）。元の辺から 1 目盛りに満たない幅だけずれた頂点が
-       * 増えることがある。
+       * 失敗した和を組み直したか（{@link rebuiltUnion}）。元の辺から、1 目盛りに満たない
+       * 幅だけずれた頂点が増えることがある。
        */
       readonly rebuilt?: true;
     }
   | { readonly kind: 'rejected' | 'unrepresentable' };
 
-/** U06の空の面との和は全片を1回で揃える。途中の交点を格子へ丸めていく逐次の和にしない。 */
+/** すべての片を 1 回で合わせる。順に合わせると、途中の交点が毎回丸められる。 */
 function fullUnion(pieces: readonly GeoPolygon[]) {
   const ordered = pieces.map(poly => ({ poly, key: JSON.stringify(poly) })).sort((a,b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
   return union([], ordered.map(p => p.poly));
 }
 
 /**
- * {@link fullUnion} が失敗した面を、2 つずつ座標の目盛りの整数で組み直して和を取る（B935）。針のような面が隣の面の
- * 角や辺にほぼ接するときに使う。面積と元の頂点の検算は `settledUnion` が 1 回ごとに行う。
+ * {@link fullUnion} が失敗した面を、2 つずつ座標の目盛りの整数で組み直して和を取る。
+ * 針のような面が、隣の面の角や辺にほぼ接するときに使う。面積と元の頂点の検算は、
+ * `settledUnion` が 1 回ごとに行う。
  */
 function rebuiltUnion(pieces: readonly GeoPolygon[]): BooleanOpResult {
   let out: BooleanOpResult = settledUnion([], pieces.slice(0, 1));
@@ -43,7 +44,7 @@ function lonExtent(poly: GeoPolygon): { west: number; east: number } {
   return { west, east };
 }
 
-/** 演算結果から真ん中の1周だけを取り出す。緯度方向には元の土地を切らない。 */
+/** 演算結果から真ん中の 1 周だけを取り出す。緯度方向には元の土地を切らない。 */
 function windowOf(area: GeoMultiPolygon): GeoMultiPolygon {
   let south = 90, north = -90;
   for (const poly of area) for (const c of poly[0] ?? []) { south = Math.min(south, c.lat); north = Math.max(north, c.lat); }
@@ -70,9 +71,8 @@ function matchesWindow(area: GeoMultiPolygon, reference: GeoMultiPolygon, window
 }
 
 /**
- * 記録を作るための和では、元の頂点を戻した**切っていない輪**だけを返す。
- * 計算用の和（直轄領を作るために引く形）では、一周するときだけ真ん中の窓を使う。
- * 一周する帯など、どの片も1つの輪として取り出せないときは記録を作らない。
+ * 記録を作るための和では、元の頂点を戻した、切っていない輪だけを返す。計算用の和（直轄領を
+ * 作るために引く形）では、一周するときだけ、1 周分の窓で切った形を返す。
  */
 export function periodicUnion(areas: readonly GeoMultiPolygon[], keepPoints: readonly WorldCoordinate[], purpose: 'record' | 'calculation'): PeriodicUnion {
   const frame = commonLonFrame(areas);
@@ -89,7 +89,7 @@ export function periodicUnion(areas: readonly GeoMultiPolygon[], keepPoints: rea
   const cut = intersection(joined.result, window);
   if (!isOk(cut)) return { kind: 'rejected' };
   if (purpose === 'calculation') return { kind: 'ok', area: subdivideLongEdges(cut.result) };
-  // 各片を途中で切らず、中央の1周に外周の範囲の中央がある写しだけを採用する。
+  // 各片を途中で切らず、中央の 1 周に外周の範囲の中央がある写しだけを採用する。
   const central = joined.result.filter(poly => {
     const {west,east} = lonExtent(poly);
     const center = quantizeScalar((west+east)/2);

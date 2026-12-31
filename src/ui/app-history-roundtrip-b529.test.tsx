@@ -8,21 +8,15 @@ import { serialize, type DomainProject } from '../domain/persistence';
 import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
 import { APP_STRINGS } from './shell/strings';
 import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
-vi.setConfig({ testTimeout: 30_000 });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const slice = (year: number, name: string, changed = false) => {
@@ -50,7 +44,7 @@ const shapes = (app: AppBench, y: number): string[] => {
 };
 
 async function start(later: 'carry' | 'stop' | 'none', year = 1150): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as never, world(later));
+  const app = await mountApp(latestStore, world(later));
   expect(app.has('repair-dialog')).toBe(false);
   await app.moveTo(year);
   await app.click('mode-view');
@@ -225,7 +219,7 @@ describe('B529: 記録と表示の取り消し・やり直し', () => {
       for (const field of ['shape','name'] as const) {
         it(`anchor ${field} ${later} undo at ${year}`, async () => {
           const project = { ...world(), histories: [history('a', [slice(1000,'甲'), slice(1300,'乙',true), ...(later === 'stop' ? [slice(1500,'丙',true)] : [])])] };
-          const app = await mountApp(() => harness.stores.at(-1) as never, project);
+          const app = await mountApp(latestStore, project);
           await app.moveTo(1300);
           await app.click('mode-view');
           await app.click('feature-list-item-a');

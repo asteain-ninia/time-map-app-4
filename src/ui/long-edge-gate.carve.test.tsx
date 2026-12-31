@@ -1,4 +1,4 @@
-// 確定の関門: 分割・穴あけでできた地物の、より新しい年の形に、経度の差が 180 度以上の辺を作らない（B658。技術方針 §6.8）。
+// 確定前の検査: 分割・穴あけでできた地物の、より新しい年の形に、経度の差が 180 度以上の辺を作らない（B658。技術方針 §6.8）。
 // できた地物が使い回した元の頂点は、より新しい年に吸着先と一緒に動く。吸着先がその年に遠くにあると、分けた年には
 // 正しい輪が、その年だけ世界を一周する形になる。地物の追加と同じ検査（`long-edge-gate.test.tsx` の最後の組）。
 //
@@ -26,7 +26,7 @@ import { TOOL_ID } from './shell/tools';
 import { drillOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 const LONG = '経度の差が 180 度以上の辺ができる';
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 type At = readonly [lon: number, lat: number];
 
 /** 確定の結果。重なりの解決で止まったら、新しくできた地物を残して最後まで進める。 */
@@ -106,7 +106,7 @@ function drill(root: DomainRoot, owner: string, year: number, region: readonly A
     ids: access,
   });
   if (drilled.status !== DRILL_STATUS.Drilled) throw new Error(`穴をあけられない: ${drilled.message}`);
-  return settle(createLiveDrillBinding(access), toDrillEditProposal(drilled.proposal, t), [drilled.newFeatureId]);
+  return settle(createLiveDrillBinding(access), toDrillEditProposal(drilled.proposal, t), [drilled.proposal.newFeature.id]);
 }
 
 /** `year` 年の地物（名前で引く）の輪を「(経度,緯度) …」で。 */

@@ -2,15 +2,12 @@
 // 変異検査（2026-12-26）で生き残った分岐を、手計算で答えの分かる形で固定する。
 import { describe, expect, it } from 'vitest';
 
-import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import type { WorldCoordinate } from '../coordinate';
 import { BOOLEAN_OP } from '../geometry/boolean-ops';
-import { asRingId, asVertexId } from '../ids';
-import { createShape, createTerritoryRing } from '../ring';
-import { createVertex } from '../vertex';
+import { box, land, type Pair, points } from './fixtures';
 import { combineWorldAreas, normalizedWorldArea } from './world-area-ops';
 import {
   sameWorldLand,
-  shapeKeepsWorldLand,
   subtractWorldLand,
   withoutPassingPoints,
   worldCommonDeg2,
@@ -18,14 +15,7 @@ import {
   worldOverlap,
   worldOverlapDeg2,
 } from './world-land';
-import { circlingRing, ordinaryRing, WHOLE_WORLD_RING, type WorldArea, type WorldRing } from './world-ring';
-
-type Pair = readonly [number, number];
-const at = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-const points = (...list: Pair[]): WorldCoordinate[] => list.map(([lon, lat]) => at(lon, lat));
-const land = (outer: WorldRing, ...holes: WorldRing[]): WorldArea => [{ outer, holes }];
-const box = (west: number, south: number, east: number, north: number): WorldArea =>
-  land(ordinaryRing(points([west, south], [east, south], [east, north], [west, north])));
+import { circlingRing, ordinaryRing, WHOLE_WORLD_RING, type WorldArea } from './world-ring';
 
 /** 北極の点と南極の点が隣り合い、どの経線に沿うかが決まらない面。 */
 const poleToPole = (): WorldArea => land(ordinaryRing(points([0, 90], [0, -90], [40, -90], [40, 90])));
@@ -34,24 +24,24 @@ const poleTip = (): WorldArea => land(ordinaryRing(points([0, 90], [10, 10], [20
 
 describe('重なり', () => {
   it('緯度がちょうど接している相手とは、重なりなしと答える', () => {
-    expect(worldOverlap(poleTip(), box(0, -20, 30, 10))).toEqual([]);
-    expect(worldOverlap(box(0, -20, 30, 10), poleTip())).toEqual([]);
+    expect(worldOverlap(poleTip(), land(box(0, -20, 30, 10)))).toEqual([]);
+    expect(worldOverlap(land(box(0, -20, 30, 10)), poleTip())).toEqual([]);
   });
 
   it('極の点が 1 つの面との重なりは、両隣の経線に挟まれた土地で測る', () => {
-    expect(worldOverlapDeg2(poleTip(), box(0, 0, 30, 30))).toBe(10 * 20);
-    expect(worldOverlapDeg2(box(0, 0, 30, 30), poleTip())).toBe(10 * 20);
+    expect(worldOverlapDeg2(poleTip(), land(box(0, 0, 30, 30)))).toBe(10 * 20);
+    expect(worldOverlapDeg2(land(box(0, 0, 30, 30)), poleTip())).toBe(10 * 20);
   });
 
   it('極へ向かう経線の決まらない面とは、重なりを答えない', () => {
-    expect(worldOverlap(poleToPole(), box(0, 0, 30, 30))).toBeUndefined();
-    expect(worldOverlap(box(0, 0, 30, 30), poleToPole())).toBeUndefined();
+    expect(worldOverlap(poleToPole(), land(box(0, 0, 30, 30)))).toBeUndefined();
+    expect(worldOverlap(land(box(0, 0, 30, 30)), poleToPole())).toBeUndefined();
   });
 
   it('読めない輪を持つ面とは、重なりを答えない', () => {
     const unreadable = land(circlingRing(points([0, 60], [0, 70]), 'north'));
-    expect(worldOverlap(unreadable, box(0, 0, 30, 30))).toBeUndefined();
-    expect(worldOverlap(box(0, 0, 30, 30), unreadable)).toBeUndefined();
+    expect(worldOverlap(unreadable, land(box(0, 0, 30, 30)))).toBeUndefined();
+    expect(worldOverlap(land(box(0, 0, 30, 30)), unreadable)).toBeUndefined();
   });
 });
 
@@ -105,28 +95,19 @@ describe('引き算', () => {
 
 describe('土地の比較', () => {
   it('中にあるだけでは同じ土地ではない', () => {
-    const small = box(0, 0, 10, 10);
-    const big = box(-10, -10, 20, 20);
+    const small = land(box(0, 0, 10, 10));
+    const big = land(box(-10, -10, 20, 20));
     expect(worldLandWithinRoundingOf(small, big)).toBe(true);
     expect(sameWorldLand(small, big)).toBe(false);
     expect(sameWorldLand(big, small)).toBe(false);
-    expect(sameWorldLand(small, box(0, 0, 10, 10))).toBe(true);
+    expect(sameWorldLand(small, land(box(0, 0, 10, 10)))).toBe(true);
   });
 
   it('丸めの細片より幅のある小さな土地は、面積が小さくても中にあるとは言わない', () => {
     // 0.0001 度四方の土地は、自分と相手の周の長さから決まる面積の許容幅より小さいが、
     // 座標の丸めでできる細片（幅 2 目盛り）よりずっと太い。
-    const tiny = box(50, 50, 50.0001, 50.0001);
-    expect(worldLandWithinRoundingOf(tiny, box(0, 0, 10, 10))).toBe(false);
-  });
-
-  it('記録の形を読み直した土地が計算の結果と違えば、元の土地を保てていない', () => {
-    const vertices = points([0, 0], [10, 0], [10, 10], [0, 10]).map((coordinate, i) =>
-      createVertex(asVertexId(`v${String(i)}`), coordinate),
-    );
-    const shape = createShape([createTerritoryRing(asRingId('outer'), vertices.map((v) => v.id))]);
-    expect(shapeKeepsWorldLand(shape, vertices, box(0, 0, 10, 10))).toBe(true);
-    expect(shapeKeepsWorldLand(shape, vertices, box(0, 0, 20, 20))).toBe(false);
+    const tiny = land(box(50, 50, 50.0001, 50.0001));
+    expect(worldLandWithinRoundingOf(tiny, land(box(0, 0, 10, 10)))).toBe(false);
   });
 });
 
@@ -145,7 +126,7 @@ describe('辺の上の点の除去', () => {
 
   it('残す点と、極の隣の点は除かない', () => {
     const withMidpoint = land(ordinaryRing(points([0, 0], [5, 0], [10, 0], [10, 10], [0, 10])));
-    expect(outerPoints(withoutPassingPoints(withMidpoint, [at(5, 0)]))).toEqual(
+    expect(outerPoints(withoutPassingPoints(withMidpoint, points([5, 0])))).toEqual(
       points([0, 0], [5, 0], [10, 0], [10, 10], [0, 10]),
     );
     const meridian = land(ordinaryRing(points([0, 90], [0, 45], [0, 0], [10, 0], [10, 10])));
@@ -174,7 +155,7 @@ describe('辺の上の点の除去', () => {
 describe('もとから細い飛び地を持つ土地の引き算（B921）', () => {
   it('本土だけを覆っても、覆っていない飛び地は残る', () => {
     const thin = land(ordinaryRing(points([30, 0], [50, 0.0000001], [40, 0.0000001])));
-    const cut = subtractWorldLand([...box(0, 0, 10, 10), ...thin], box(-1, -1, 11, 11));
+    const cut = subtractWorldLand([...land(box(0, 0, 10, 10)), ...thin], land(box(-1, -1, 11, 11)));
     expect(cut.kind === 'ok' && cut.area.flatMap(({ outer }) => outer.points.map((p) => p.lon)).sort((a, b) => a - b))
       .toEqual([30, 40, 50]);
   });

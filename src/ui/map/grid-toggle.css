@@ -1,7 +1,4 @@
-/* U18 — グリッド表示 topBar toggle (FR-13). A FIXED, static control: its occupied
-   width depends only on its constant label (nowrap), never on selection / measurement
-   state, preserving the 上部バー占有幅=ウィンドウ幅のみ invariant (a4f6be9). Mirrors the
-   survey-controls topBar conventions (aria-pressed highlight + nowrap label). */
+/* グリッドの表示切替。幅は文だけで決まり、状態では変えない。 */
 .grid-toggle {
   display: flex;
   align-items: center;
@@ -12,7 +9,4 @@
   white-space: nowrap;
 }
 
-/* 押されている色は土台の 1 色（shell.css の `:where(button[aria-pressed='true'])`）。 */
-
-/* グリッドの表示切替は表示専用モードでは無効になる。無効の見え方は土台（shell.css）の 1 か所で決める
-   （押されたまま無効なら薄い青で、押されていることを残す）。 */
+/* 押されている色と無効の見え方は、土台（shell.css）で決める。 */

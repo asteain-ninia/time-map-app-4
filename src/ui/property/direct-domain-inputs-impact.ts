@@ -1,6 +1,6 @@
-// UI layer (右サイドバー / 時間軸): 直轄領と一緒に無くなる、利用者が直轄領に付けた名前・色などの文（B380・B762）。
-// 数えるのは確定と同じ空打ちの前後の記録から（`domain/affiliation/direct-domain-inputs.ts`）。歴史の錨を削除する前・存続期間を
-// 保存する前・「この年で終了する」の前の確認が、この 1 本を通す。純粋。
+// 直轄領と一緒に無くなる、利用者が直轄領に付けた名前や色の文。確定と同じ処理を試した前後の記録から
+// 求める（`domain/affiliation/direct-domain-inputs.ts`）。歴史の錨を削除する前、存続期間を保存する
+// 前、「この年で終了する」の前の確認で使う。
 
 import { DIRECT_DOMAIN_INPUT, type DirectDomainInput, type LostDirectDomainInputs } from '../../domain/affiliation/direct-domain-inputs';
 import type { TimeInterval } from '../../domain/affiliation/series-intervals';
@@ -27,7 +27,7 @@ const rangesText = (intervals: readonly TimeInterval[]): string =>
     .map(({ start, end }) => PROPERTY_STRINGS.anchorDeleteRange(formatTimePoint(start), end === null ? null : formatTimePoint(end)))
     .join(PROPERTY_STRINGS.existenceRunSeparator);
 
-/** 無くなる利用者の入力の文（直轄領ごと。無ければ空）。`before` は確定の前の根（上位領域の名前を引く）。 */
+/** 直轄領ごとの文。無ければ空。`before` は確定の前の記録で、上位領域の名前を引く。 */
 export function directDomainInputLines(
   before: DomainRoot,
   lost: readonly LostDirectDomainInputs[],

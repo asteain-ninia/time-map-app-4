@@ -1,20 +1,14 @@
-/* UI layer (U35 / conflict): conflict-resolution modal styles.
- *
- * The layering here ENCODES the input-layer design (教訓 5.14): the backdrop is a
- * full-surface capturing layer beneath the dialog; the row-highlight overlay is
- * `pointer-events: none` so it never steals input from the controls under it.
- */
+/* 重なりの解決の画面。背景の層が、画面の下で入力を全部受ける。 */
 
 .conflict-modal-root {
   position: fixed;
   inset: 0;
   z-index: 1000;
   /* 修復の画面は pointer-events: none の入れ物（.file-ops-dropzone）の中に出る。
-   * ここで auto に戻さないと、背後の幕がクリックを受けて画面が押せない（B91）。 */
+     auto に戻さないと、画面が押せない。 */
   pointer-events: auto;
 }
 
-/* Backdrop: under the dialog, captures input, blocks背面 operations. */
 .conflict-backdrop {
   position: absolute;
   inset: 0;
@@ -31,7 +25,7 @@
   max-width: 880px;
   width: 90%;
   max-height: min(88vh, calc(100vh - 32px));
-  /* 縦 flex: 本文の領域だけがスクロールし、［適用］［キャンセル］の列は下端に残る（教訓 5.61）。 */
+  /* 縦 flex: 本文の領域だけがスクロールし、［適用］［キャンセル］の列は下端に残る。 */
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -60,7 +54,7 @@
   margin: 0 0 12px;
 }
 
-/* 冒頭の文の言い換え（増分 8E）。冒頭の帯のすぐ下に、小さめの字で添える。 */
+/* 冒頭の文の言い換え。冒頭の帯のすぐ下に、小さめの字で添える。 */
 .conflict-dialog__paraphrase {
   margin: -6px 0 12px;
   font-size: 12px;
@@ -139,7 +133,7 @@
 
 .conflict-row__select {
   display: grid;
-  /* 名前の列を広く取る（B140）。時刻・種類・状態は中身の幅でよい。`minmax(0, …)` は教訓 5.50。 */
+  /* 名前の列を広く取る。ほかは中身の幅でよい。 */
   grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto;
   gap: 8px;
   width: 100%;
@@ -156,7 +150,7 @@
   font-weight: 600;
 }
 
-/* fieldset は既定で、折り返せない長い名前の幅まで広がる。0 にして、枠の中で折り返す（B948）。 */
+/* fieldset は、長い名前の幅まで広がる。0 にして、中で折り返す。 */
 .conflict-row__policy {
   min-inline-size: 0;
   overflow-wrap: anywhere;
@@ -177,7 +171,7 @@
   color: var(--c-text-muted);
 }
 
-/* 案が、利用者が自分で選んだ残し方から残す地物を変えた行の印（B468）。 */
+/* 案が、利用者が自分で選んだ残し方から残す地物を変えた行の印。 */
 .conflict-row__changed {
   margin: 0 0 4px;
   font-size: 12px;
@@ -202,8 +196,7 @@
   font-size: 12px;
 }
 
-/* 増分 8E（N-17 / V13 ③）: 凡例と行の色見本。ミニマップと地図で塗っている色をそのまま
- * 小さな四角で出す。枠線を付けるのは、白に近い色でも四角の輪郭が見えるようにするため。 */
+/* 色見本。枠線は、白に近い色でも四角が見えるように付ける。 */
 .conflict-preview__legend-item {
   display: flex;
   align-items: center;
@@ -237,8 +230,7 @@
   gap: 8px;
 }
 
-/* 番号札（増分 8E の手直し）。色見本で 2 件を見分けられないときだけ、名前の前に出る。
-   地図の下見にも同じ札が描かれる。 */
+/* 番号札。色で 2 件を見分けられないときだけ出る。 */
 .conflict-tag {
   display: inline-block;
   flex: 0 0 auto;
@@ -246,17 +238,15 @@
   font-weight: 700;
 }
 
-/* 1 組の参加者（色見本・番号札・名前）。日本語は語の途中でも折れるので、**組ごと**折り返す
- * 単位にする（B140）。組が行の幅より長いときだけ、その中で折る。 */
+/* 地物 1 つ（色見本・番号札・名前）。まとめて折り返す。行より長いときだけ、中で折る。 */
 .conflict-participant {
   display: inline-block;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
 
-/* 窓が狭いとき（800×600 など）は、名前を **行の全幅の 2 段目**へ下ろす（B140）。1 段目は
- * 時刻・種類・状態。名前の列が 180px ほどしか取れず、「デーレ共和国領海03」のような名前が
- * 語の途中で折れていた。2 段目なら 2 つの名前を、「／」の所で折り返す組のまま並べられる。 */
+/* ウィンドウが狭いときは、名前を 2 段目に下ろして全幅で出す。1 段目に置くと、名前が途中で
+   折れる。 */
 @media (max-width: 1100px) {
   .conflict-row__select {
     grid-template-columns: auto minmax(0, 1fr) auto;

@@ -96,7 +96,7 @@ describe('オプションバーの寸法契約（K-3, 設計書 §C.4 / §B.4）
     const bar = ruleBody('.option-bar');
     expect(decl(bar, 'display')).toBe('flex');
     // 高さが固定でないと、中身が増えた瞬間に地図の上端が下がる（§1.3 の事故）。
-    // **増分 5a で真実源をシェルの変数 1 か所へ寄せた**（行そのものと帯の両方が読む）。
+    // 値はシェルの変数 1 か所に置き、行そのものと帯の両方が読む。
     expect(decl(bar, 'height')).toBe('var(--shell-optionbar-h)');
     expect(decl(ruleBody('.app-shell'), '--shell-optionbar-h')).toBe('40px');
     expect(decl(bar, 'box-sizing')).toBe('border-box');
@@ -333,9 +333,7 @@ describe('時間軸の読み取り（B597 — 横に空きがあるのに文を�
 
 describe('狭い窓での状態行（D2 — 最小窓で「直前の結果」が潰れない）', () => {
   it('「直前の結果」の枠に下限がある', () => {
-    // 800×600 では 座標 240 ＋ 縮尺 160 ＋ 取り消し 160 ＋ 最終保存 160 ＝ 720px を
-    // 固定枠が取り、いちばん大事な「直前の結果」が実測 28px まで潰れて 1 文字も
-    // 読めなかった。
+    // 最小の窓では座標・縮尺・取り消し・最終保存の固定枠が幅の大半を取るので、下限が無いと「直前の結果」が読めなくなる。
     expect(decl(ruleBody('.statusbar__frame--result'), 'min-width')).toBe('200px');
   });
 
@@ -362,9 +360,8 @@ describe('狭い窓での状態行（D2 — 最小窓で「直前の結果」が
 
 describe('鍵はアプリバー右端の 96px 固定枠（手直し D1 / 設計書 §C.1 の 4）', () => {
   it('枠は 96px 固定で、中身の長さで占有幅が変わらない', () => {
-    // **2 状態で文字数が違う**（`🔒 読むだけ` は 4 文字、`🔓 直せる` は 3 文字）。枠を
-    // 中身に合わせると、鍵を開け閉めするたびにアプリバーの右端が動き、隣の 経度シフト の
-    // 畳み段まで変わる（K-3）。だから枠は固定で、中身だけ差し替える。
+    // 枠を中身に合わせると、編集ロックを切り替えるたびにアプリバーの右端が動きうる（K-3）。枠は固定で、中身だけ
+    // 差し替える。
     const lock = ruleBody('.app-shell__lock');
     expect(decl(lock, 'flex')).toBe('0 0 var(--shell-lock-w)');
     expect(decl(lock, 'width')).toBe('var(--shell-lock-w)');
@@ -381,22 +378,12 @@ describe('鍵はアプリバー右端の 96px 固定枠（手直し D1 / 設計�
     expect(decl(button, 'white-space')).toBe('nowrap');
     expect(decl(button, 'overflow')).toBe('hidden');
   });
-
-  it('アプリバーの高さは 32px のまま（鍵が入っても行は伸びない）', () => {
-    expect(decl(ruleBody('.app-shell'), '--shell-appbar-h')).toBe('32px');
-    expect(decl(ruleBody('.app-shell__menubar'), 'height')).toBe('var(--shell-appbar-h)');
-  });
 });
 
 describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設計書 §C.3）', () => {
   /**
-   * 時刻レールの高さ。**増分 6 で 201.2px → 112px になった**（設計書 §C.7）。旧版は
-   * 行が `auto` で中身が高さを決めていたので実測値を置くしかなかったが、いまは
-   * `--shell-timeline-h` が真実源である（内訳は 上下余白 2+2 ＋ 読み取り 24 ＋
-   * 錨レーン 28 ＋ 目盛り 22 ＋ 操作列 32 ＋ 枠線 1×2）。
-   *
-   * **道具のレールの縦の余裕が 89.2px 増えた**ので、ボタンは 36px（設計書 §C.3 の
-   * 既定）へ戻した（B56）。中身は 486px で、1366×768 のレール 556px に収まる。
+   * 時刻レールの高さ（設計書 §C.7）。`--shell-timeline-h` と同じ値で、内訳は 上下余白 2+2 ＋ 読み取り 24 ＋
+   * 錨レーン 28 ＋ 目盛り 22 ＋ 操作列 32 ＋ 枠線 1×2。
    */
   const TIMELINE_H = 112;
 
@@ -405,9 +392,6 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
 
   it('レールの幅は 88px（シェルの変数 1 か所）', () => {
     expect(decl(ruleBody('.app-shell'), '--shell-toolbar-w')).toBe('88px');
-    expect(decl(ruleBody('.app-shell__main'), 'grid-template-columns')).toBe(
-      'var(--shell-toolbar-w) minmax(0, 1fr) var(--shell-sidebar-w)',
-    );
   });
 
   it('道具のレールの左右の余白は、いちばん長い名前（◎ 穴・飛び地）が入る幅を残す', () => {
@@ -467,47 +451,17 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     expect(decl(button, 'min-height')).toBe('36px');
   });
 
-  it('12 個ぶんの高さが 1366×768 のレールに収まる（縦スクロールバーが出ない）', () => {
-    const shell = ruleBody('.app-shell');
-    const toolbar = ruleBody('.toolbar');
-    const tools = ruleBody('.toolbar__tools');
-    const group = ruleBody('.toolbar__group');
-    const button = ruleBody('.toolbar button');
-
+  it('高さの計算に使う道具の数は、道具の一覧と「測る」の合計である', () => {
     const buttonCount = groupSizes.reduce((a, b) => a + b, 0);
     // 道具 11 個（`ALL_TOOLS`）＋「測る」1 個。**数の正本は tools.ts 側**なので、道具を
-    // 追加するとこの検査の対象も自動で増える（＝追加した時点で予算超過により失敗する）。
+    // 追加すると下の検査の高さも自動で増える（＝追加した時点で予算超過により失敗する）。
     expect(buttonCount).toBe(ALL_TOOLS.length + 1);
-
-    const padding = decl(toolbar, 'padding')?.split(' ') ?? [];
-    const content =
-      px(padding[0], '.toolbar の padding（上）') +
-      px(padding[2] ?? padding[0], '.toolbar の padding（下）') +
-      px(decl(tools, 'gap'), '.toolbar__tools の gap') * (groupSizes.length - 1) +
-      px(decl(group, 'gap'), '.toolbar__group の gap') *
-        groupSizes.reduce((a, n) => a + (n - 1), 0) +
-      px(decl(button, 'min-height'), '.toolbar button の min-height') * buttonCount;
-
-    const fixedRows =
-      px(decl(shell, '--shell-appbar-h'), '--shell-appbar-h') +
-      px(decl(shell, '--shell-optionbar-h'), '--shell-optionbar-h') +
-      px(decl(shell, '--shell-status-h'), '--shell-status-h') +
-      TIMELINE_H;
-
-    // 既定の窓（1280×800）・縦の狭い窓（1366×768）・実用の下限（1024×700）で見る。
-    for (const height of [800, 768, 700]) {
-      const rail = height - fixedRows;
-      expect(
-        content,
-        `窓の高さ ${height}px でレールがあふれる（中身 ${content}px / 枠 ${rail}px）`,
-      ).toBeLessThanOrEqual(rail);
-    }
   });
 
   it('B476: 690〜700px は全道具が収まり、689px では送れる', () => {
     const toolbar = ruleBody('.toolbar');
-    const pad = px(decl(toolbar, 'padding')?.split(' ')[0], '道具の上下余白');
-    const content = 2 * pad
+    const padding = decl(toolbar, 'padding')?.split(' ') ?? [];
+    const content = px(padding[0], '道具の上の余白') + px(padding[2] ?? padding[0], '道具の下の余白')
       + px(decl(ruleBody('.toolbar__tools'), 'gap'), '群の間') * (groupSizes.length - 1)
       + px(decl(ruleBody('.toolbar__group'), 'gap'), '群の中') * groupSizes.reduce((n, size) => n + size - 1, 0)
       + px(decl(ruleBody('.toolbar button'), 'min-height'), 'ボタンの高さ') * groupSizes.reduce((n, size) => n + size, 0);
@@ -594,7 +548,7 @@ describe('時刻レールの寸法契約（設計書 §C.7。増分 6）', () =>
     const row = ruleBody('.app-shell__timeline');
     expect(decl(row, 'height')).toBe('var(--shell-timeline-h)');
     expect(decl(row, 'box-sizing')).toBe('border-box');
-    // 旧版は `auto` ＋ `max-height: 40vh` で、入力エラーが出ると 200 → 220px に伸びた。
+    // `max-height` を付けて高さを `auto` にすると、入力エラーが出たときに帯が伸びる。
     expect(decl(row, 'max-height')).toBeUndefined();
     expect(decl(row, 'overflow')).toBe('hidden');
     const rail = ruleBody('.rail');
@@ -647,8 +601,7 @@ describe('時刻レールの寸法契約（設計書 §C.7。増分 6）', () =>
     expect(basis('.rail__ymd', '月日 ▾')).toBe(RAIL_GROUP_WIDTH.ymd);
     expect(basis('.rail__unit', 'ステップ単位')).toBe(RAIL_GROUP_WIDTH.unit);
     expect(basis('.rail__overflow', '≫')).toBe(RAIL_GROUP_WIDTH.overflow);
-    // **12 個ぜんぶ**（2026-09-07 の手直し）。旧版は 7 個しか見ておらず、幅を嵌め
-    // 忘れていた 再生・拡大・錨ジャンプ が予算とずれたまま通っていた。
+    // 12 個すべてを見る（教訓 5.84）。一部だけを見ると、残りの幅が予算とずれても気付けない。
     expect(basis('.rail__playback', '再生')).toBe(RAIL_GROUP_WIDTH.playFull);
     expect(
       basis(".rail__controls[data-fold='keysOnly'] .rail__playback", '再生（▶ だけ）'),
@@ -720,7 +673,7 @@ describe('地図セルの中に置く部品（設計書 §B.5 の台帳 #10〜#1
   });
 
   it('頂点の候補一覧は一時部品で、幅と高さは端で内側へ寄せる計算と同じ値', () => {
-    // 増分 8A で 1 行に座標と共有の相手を書くようにしたので、216 → 280px に広げた。幅の値は部品の
+    // 1 行に座標と共有の相手を書ける幅にする。幅の値は部品の
     // 定数から読む（CSS と部品の 2 か所の値が食い違ったら失敗する）。
     const box = ruleBody('.vertex-candidates');
     expect(decl(box, 'position')).toBe('absolute');

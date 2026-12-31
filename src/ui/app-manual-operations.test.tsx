@@ -4,8 +4,7 @@
 //
 //   npx vitest run src/ui/app-manual-operations.test.tsx --maxWorkers=2
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { eachInOwnSeries, history, leafTile } from '../domain/deletion/fixtures';
@@ -16,28 +15,15 @@ import { readSourceText } from '../test-support/read-source-text';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp } from './fixtures-app-bench';
 import { field, named, screenText, squash } from './fixtures-manual-reader';
+import { latestStore } from './fixtures-store-capture';
 import { featuresAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
-const originalScroll = Element.prototype.scrollIntoView;
-beforeEach(() => { Element.prototype.scrollIntoView = () => {}; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
-  Element.prototype.scrollIntoView = originalScroll;
 });
 
 interface Section {
@@ -71,7 +57,7 @@ type Point = readonly [number, number];
 /** 1 つの節を上から順に読む人。`read` で次の手順へ進み、手順の文に無い名前は押せない。 */
 async function reader(id: string, year = 1950) {
   const section = sections.find((s) => s.id === id)!;
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, practice());
+  const app = await mountApp(latestStore, practice());
   await app.moveTo(year);
   let text = '';
   let at = -1;
@@ -137,8 +123,7 @@ describe('マニュアルの操作の章を、書いてあるとおりに実行�
     r.read('面の道具'); await r.press('▱ 面'); r.shows('▱ 面を描く');
     r.read('面の頂点を打つ');
     const area: Point[] = [[-60, 0], [-40, 0], [-30, 20], [-40, 40], [-60, 40]];
-    const hints: string[] = [];
-    for (const p of area) { await r.tap([p]); hints.push(r.app.text('option-bar-next-step')); }
+    await r.tap(area);
     r.read('閉じて確定'); await r.press('閉じて確定'); r.shows('新しい地物');
     r.read('面の名前を打つ'); await r.type('名前', 'オーストリア'); await r.type('種別', '国');
     r.shows('最上位（上位領域を持たない）');
@@ -273,7 +258,7 @@ describe('マニュアルの操作の章を、書いてあるとおりに実行�
     await r.press('◎ 穴・飛び地');
     await r.tap([[80, -20], [-40, -40], [-20, -40], [-20, -20]]);
     await r.app.click('ring-edit-confirm');
-    expect(r.status()).toContain('反映するには、その歴史の錨で［ほかの錨から項目を写す］を使用します。');
+    expect(r.status()).toContain('反映するには、その歴史の錨で［ほかの錨から項目を写す］を押してください。');
     await r.app.key('Escape'); await r.app.key('Escape'); await r.app.key('Escape');
     r.other('手順 1');
     expect(r.app.text('app-active-feature')).toBe('');

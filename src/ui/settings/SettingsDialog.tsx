@@ -1,26 +1,11 @@
-// UI layer (U38 / settings): the settings modal dialog (FR-109 / FR-110).
+// 設定の画面。プロジェクト設定・アプリ全体設定・保存とバックアップの 3 つのタブに分ける。
+// 変えた値は［保存］で検査してから書き、キャンセル・Esc・背景のクリックで捨てる。
 //
-// Presentational over `useSettingsDialog`: it renders the project-specific tab
-// (FR-109) and the app-wide tab (FR-110) as CLEARLY separated sections so the
-// user can see which scope each setting belongs to (受け入れ基準 3), edits feed
-// the draft only (教訓 5.22), confirm validates + writes changed keys (教訓 5.24 /
-// 5.26), and every exit path (cancel button, Esc, backdrop click, tab switch)
-// discards the draft (教訓 5.2). The rejection banner persists until a re-confirm
-// or explicit close, not an unrelated edit (教訓 5.12).
-//
-// The base-map control is only the REQUEST起動点 (FR-109): it invokes the host's
-// `onRequestBasemapReplace`, which forwards to U18; this dialog performs no
-// replacement / correction / fallback itself (spec §やらないこと, 受け入れ基準 1).
-//
-// K-6「読むだけ」(教訓 5.13 / 所有者裁定): 表示専用モードでは**プロジェクト設定タブの
-// 部品をすべて無効化**する（プロジェクト設定＝保存ファイルの中身）。アプリ全体設定タブ
-// は裁定どおり触れるままにし、「設定を読む」こと自体も止めない。無効化は見た目だけの
-// 封鎖にしない: 確定 (`useSettingsDialog(store, canEdit)` の confirm) と、ベースマップ
-// 差し替えの押下ハンドラの**両方**で同じ `canEdit` をもう一度確かめる。
+// 閲覧モードでは、プロジェクト設定だけを変えられない。部品を押せなくするだけでは足りないので、
+// ［保存］とベースマップの差し替えでも `canEdit` を確かめる。
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { DEFAULT_PALETTE_THEME } from '../../domain/coloring/palette';
 import { GRID_SPACINGS_DEG, coerceGridSpacing } from '../../domain/basemap/grid';
 import { isFocusLost, useModalKeydown, nextTabForArrow } from '../a11y/index';
 import { PROPERTY_STRINGS } from '../property/messages';
@@ -54,9 +39,8 @@ import {
 } from './strings';
 
 /**
- * 数値欄の入力を下書きの数値に変換する（バグ狩り 2026-11-08-3 の 1-12）。**空は NaN** にする。
- * `Number('')` は 0 なので、以前は空にした欄が黙って 0 になり、欄によって前の値のまま通ったり、
- * 関係のない理由（最小と最大の順など）で拒否されたりした。NaN は検査で「その欄が空です」になる。
+ * 数の欄の文字を数にする。空は NaN にする。`Number('')` は 0 なので、そのままだと、空にした欄が
+ * 黙って 0 になる。
  */
 function numberFromInput(raw: string): number {
   return raw.trim() === '' ? Number.NaN : Number(raw);
@@ -70,51 +54,41 @@ function inputValue(value: number): number | '' {
 const SETTINGS_TAB = {
   Project: 'project',
   App: 'app',
-  /** 増分 8D: 保存とバックアップ（G-5。自動保存の間隔・世代数）。 */
+  /** 保存とバックアップ（G-5。自動保存の間隔・世代数）。 */
   Backup: 'backup',
 } as const;
 
 type SettingsTab = (typeof SETTINGS_TAB)[keyof typeof SETTINGS_TAB];
 
-/** The scope tabs in traversal order (for the WAI-ARIA arrow-key navigation). */
+/** タブの順（矢印キーで動く順）。 */
 const SETTINGS_TAB_ORDER: readonly SettingsTab[] = [
   SETTINGS_TAB.Project,
   SETTINGS_TAB.App,
   SETTINGS_TAB.Backup,
 ];
 
-/** Palette themes offered for the default-theme select (single source, 教訓 5.19). */
-const PALETTE_THEME_OPTIONS = [DEFAULT_PALETTE_THEME] as const;
-
 export interface SettingsDialogProps {
-  /** The injected U16 store slice (current values + per-scope update actions). */
+  /** 今の設定と、書き込む関数。 */
   readonly store: SettingsStorePort;
-  /** Close the dialog (host unmounts it). Called after confirm or cancel. */
+  /** 画面を閉じる。 */
   readonly onClose: () => void;
   /**
-   * K-6: プロジェクト設定を変更してよいか。shell の `canEdit(mode)`（唯一の権限判定、教訓 5.13）
-   * をそのまま渡す。false =「読むだけ」となり、プロジェクト設定タブの部品はすべて無効化され、
-   * 確定してもプロジェクト設定は 1 件も書き込まれない。アプリ全体設定（FR-110、教訓 5.36 の区分で
-   * 「プロジェクトに属さない」側）はこの値に関わらず変更できる。**必須**にしてあるのは、渡し
-   * 忘れによって意図せず「編集可」になり、権限チェックが抜けるのを型で防ぐため。
+   * プロジェクト設定を変えてよいか。`canEdit(mode)` をそのまま渡す。アプリ全体設定は、
+   * 偽でも変えられる。渡し忘れると制限が抜けるので、省けないようにしてある。
    */
   readonly canEdit: boolean;
-  /**
-   * Hand a base-map replacement REQUEST to U18 (FR-109 起動点のみ). Optional; when
-   * absent the control is disabled. This dialog never performs the replacement.
-   */
+  /** 背景地図の差し替えを頼む。無ければボタンを押せなくする。 */
   readonly onRequestBasemapReplace?: (() => void) | undefined;
   /**
-   * 「保存とバックアップ」の節が使う口（増分 8D）。`window.timeMapApi` の
-   * `readAppPrefs` / `writeAppPrefs` / `listBackups`。無ければ節は読み取り不能の案内を出す。
+   * 「保存とバックアップ」が使う、`window.timeMapApi` の
+   * `readAppPrefs`・`writeAppPrefs`・`countBackups`。無ければ、読めないと案内する。
    */
   readonly backupPort?: BackupSettingsPort | undefined;
-  /** 変えたのに［保存］していない値があることを、終了の確認へ知らせる口（B447）。 */
+  /** 変えたのに［保存］していない値があることを、終了の確認へ知らせる口。 */
   readonly draftStatus?: Pick<SettingsDraftStatusStore, 'set'> | undefined;
   /**
-   * このプロジェクト設定を保存すると、道具の描きかけを捨てることになるか（B492）。いま見ている年が
-   * 新しいタイムラインの範囲の外へ出て、かつ道具が「捨てますか」と確認する価値のある描きかけを
-   * 持っているときに真。真なら、保存する前にダイアログの中で確認する。渡さなければ確認しない。
+   * 保存すると今の年が範囲の外になり、ツールの描きかけを捨てることになるか。真なら、
+   * 保存の前に確認する。渡さなければ確認しない。
    */
   readonly drawingLostBySaving?: ((next: ProjectSettings) => boolean) | undefined;
   /** 設定の上に重ねる確認（世代の数を減らす確認）が出ているかを名乗る口。 */
@@ -125,13 +99,12 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   const { store, onClose, canEdit, onRequestBasemapReplace, backupPort, draftStatus } = props;
   const dialog = useSettingsDialog(store, canEdit);
   const backup = useBackupSettings(backupPort);
-  // 世代の数を減らす確認の間と、書き込みの応答を待つ間は、設定画面の操作を受け付けない
-  // （閉じることもできない）。受け付けると、確認や書き込みが済んで画面が閉じるときに、その間に入力した
-  // 値が黙って消える。
+  // 世代を減らす確認の間と、書き込みを待つ間は、画面を操作させず、閉じさせない。その間に入力した
+  // 値が、閉じるときに通知なく消えるため。
   const locked = backup.pendingShrink !== null || backup.writing;
   const [tab, setTab] = useState<SettingsTab>(SETTINGS_TAB.Project);
 
-  // B447: 値が変わるたびに同一性を作り直す（確認のあとに変わったら答えを使い回せない）。
+  // 値が変わるたびに同一性を作り直す（確認のあとに変わったら答えを使い回せない）。
   const hasDraft = dialog.hasDraft || backup.dirty;
   const draft = useMemo(
     () => (hasDraft ? {} : null),
@@ -143,15 +116,13 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   useLayoutEffect(() => () => { draftStatus?.set(null); }, [draftStatus]);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  // Cancel = discard the draft (教訓 5.2) then close.
   const cancelAndClose = useCallback(() => {
     if (locked) return;
     dialog.cancel();
     onClose();
   }, [dialog, locked, onClose]);
 
-  // 増分 8D の手直し: ［保存］で「保存とバックアップ」を保存するとき、世代が消える確認が
-  // 表示されたら、確認で「この数にする」を押して保存できた時点でダイアログを閉じる。
+  // 世代が消える確認で「この数にする」を選び、書き込めたら、画面も閉じるか。
   const [closeAfterShrink, setCloseAfterShrink] = useState(false);
   const keepSettingsRef = useRef<HTMLButtonElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
@@ -165,8 +136,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
     readonly revision: typeof revision;
   } | null>(null);
   const [propertyConsentNotice, setPropertyConsentNotice] = useState<string | null>(null);
-  // 道具の描きかけを捨ててよいかを確認している最中か（B492）。右サイドバーの入力の確認より先に確認する（道具の
-  // 確認が先、という既にある順に合わせる）。
+  // ツールの描きかけを捨ててよいかを確認しているか。右サイドバーの入力の確認より先に聞く。
   const [drawingConsent, setDrawingConsent] = useState(false);
   const keepDrawingRef = useRef<HTMLButtonElement>(null);
   const consentOpen = propertyConsent !== null || drawingConsent;
@@ -196,18 +166,15 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
         return;
       }
     }
-    // 増分 8D: 「保存とバックアップ」の下書きが未適用のまま変わっていれば、［保存］でも一緒に書き
-    // 込む（［適用］を押し忘れた変更を黙って捨てない）。値が範囲外ならそのセクションを開いて理由を
-    // 表示し、何も書き込まずに留まる。
+    // 「保存とバックアップ」で変更して［適用］していない値も、［保存］で書き込む。範囲の外なら、
+    // そのタブを開いて理由を表示し、何も書き込まない。
     if (backup.dirty && backup.validate().length > 0) {
       setTab(SETTINGS_TAB.Backup);
       void backup.apply();
       return;
     }
-    // **描きかけを捨てることになる保存は、確定する前に聞く**（B492）。確定した後では範囲も年も決まって
-    // いて、聞いても答えが 1 つしか無い。［設定に戻る］なら何も確定せず、描きかけも設定の入力も残る。
-    // 右サイドバーの入力の確認（下の `property-consent`）はこの後に聞く。そこまで進んだ後（`approval`）は、
-    // ここはもう答え済み。
+    // 描きかけを捨てることになるなら、確定の前に確認する。後では戻せない。［設定に戻る］なら、
+    // 描きかけも設定の入力も残る。`approval` があるときは、すでに確認済み。
     if (canEdit && approval === undefined && !discardDrawing) {
       if (!dialog.validateBeforeConsent()) return;
       if (props.drawingLostBySaving?.(dialog.projectDraft) === true) {
@@ -220,7 +187,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
       setPropertyConsent({ prepared: result.prepared, revision });
       return;
     }
-    // Stay open on rejection so the user can fix the value (errors persist, 教訓 5.12).
+    // 断られたら、直せるよう開いたままにする。
     if (result.status === 'rejected') {
       if (approval !== undefined && result.errors.length === 0) {
         restoreSaveFocus.current = true;
@@ -229,8 +196,8 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
       return;
     }
     if (backup.dirty) {
-      // 増分 8D の手直し: 書き込みの成否を **待ってから** 閉じる。世代が消えるなら確認を表示して
-      // 留まり、書けなければ理由を表示して留まる（入力は残す）。
+      // 書き込みの結果を待ってから閉じる。世代が消えるなら確認を表示し、書き込めなければ理由を
+      // 表示して閉じずに残る。
       const outcome = await backup.apply();
       if (outcome === 'closed') return;
       if (outcome === 'needs-confirm') {
@@ -258,8 +225,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
     backup.cancelShrink();
   }, [backup]);
 
-  // Focus trap + Esc (受け入れ基準 3 / 6: モーダル離脱の全経路でドラフト破棄). The
-  // trap logic is the shared a11y helper (教訓 5.13 単一の真実源).
+  // Esc で閉じ、Tab は画面の中で回る。
   const keepEditingSettings = () => {
     restoreSaveFocus.current = true;
     setPropertyConsent(null);
@@ -269,9 +235,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
     dialogRef, consentOpen ? keepEditingSettings : cancelAndClose, consentOpen,
   );
 
-  // Arrow-key traversal between the scope tabs (WAI-ARIA tablist pattern). Focus
-  // FOLLOWS the arrow (setTab alone would leave DOM focus on the old tab, violating the
-  // tablist contract), so move focus to the target tab too (bughunt review #2).
+  // 矢印キーでタブを移る。フォーカスも一緒に移す。
   const onTabKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLButtonElement>) => {
       const next = nextTabForArrow(SETTINGS_TAB_ORDER, tab, e.key);
@@ -286,17 +250,15 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   useEffect(() => {
     dialogRef.current?.focus();
   }, []);
-  // 操作を止めると、ブラウザは押せなくなった部品からフォーカスを外す。止めたときも、また
-  // 操作できるようになったときも、フォーカスがどこにも無ければ設定画面へ入れる（入れないと、Tab が後ろの
-  // 画面の部品へ進み、Esc も届かない）。確認で変更を選ぶと、止めたまま確認だけが消えるので、そのときも
-  // 入れる。上に別の確認が出ていてフォーカスを持っていれば、奪わない。
+  // 押せなくなった部品からは、フォーカスが外れる。どこにも無ければ画面へ戻す。戻さないと、
+  // Tab が後ろの画面へ進み、Esc も届かない。上に別の確認が出ていれば奪わない。
   useEffect(() => {
     if (isFocusLost()) dialogRef.current?.focus();
   }, [locked, backup.pendingShrink]);
 
   return (
     <div className="settings-modal-root" data-testid="settings-modal-root">
-      {/* Backdrop: a click outside the dialog discards the draft (教訓 5.2). */}
+      {/* 背景を押したら、変えた値を捨てて閉じる。 */}
       <div
         className="settings-backdrop"
         data-testid="settings-backdrop"
@@ -318,9 +280,8 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
           <h2 className="settings-dialog__title">{SETTINGS_STRINGS.title}</h2>
         </header>
 
-        {/* 操作を受け付けない間は、中の部品をここ 1 か所でまとめて無効にする（教訓 5.13）。 */}
+        {/* 操作を受け付けない間は、中の部品をここ 1 か所でまとめて無効にする。 */}
         <fieldset className="settings-dialog__controls" disabled={locked}>
-          {/* Tabs make the project/app scope boundary explicit (受け入れ基準 3). */}
           <div className="settings-tabs" role="tablist" aria-label={SETTINGS_STRINGS.title} hidden={consentOpen}>
             <button
               type="button"
@@ -360,7 +321,7 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
             </button>
           </div>
 
-          {/* Rejection banner (FR-115). Persists until re-confirm / cancel (教訓 5.12). */}
+          {/* 断られた理由。次に［保存］するか、閉じるまで残す。 */}
           {dialog.errors.length > 0 && (
             <ul className="settings-dialog__errors" role="alert" data-testid="settings-errors">
               {dialog.errors.map((e) => (
@@ -371,14 +332,11 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
             </ul>
           )}
 
-          {/* Both panels are ALWAYS rendered; the inactive one carries `hidden` so each
-              tab's aria-controls IDREF always points at an existing panel (review #3: a
-              three-way render left the non-active tab's aria-controls dangling). Mirrors
-              the Sidebar tablist. */}
+          {/* どのタブの中身も描いておき、開いていないものは `hidden` にする。描かないと、タブの
+             aria-controls の指す先が無くなる。 */}
           <div className="settings-dialog__body" hidden={consentOpen}>
             <ProjectTab
               dialog={dialog}
-              committedPaletteTheme={store.projectSettings.defaultPaletteTheme}
               canEdit={canEdit}
               onRequestBasemapReplace={onRequestBasemapReplace}
               hidden={tab !== SETTINGS_TAB.Project}
@@ -471,31 +429,23 @@ export function SettingsDialog(props: SettingsDialogProps): JSX.Element {
   );
 }
 
-// --- Project-specific tab (FR-109) ------------------------------------------
-
 function ProjectTab(props: {
   readonly dialog: ReturnType<typeof useSettingsDialog>;
-  readonly committedPaletteTheme: string;
-  /** K-6: false =「読むだけ」。このタブの部品はすべて無効になる（教訓 5.13）。 */
+  /** false =「読むだけ」。このタブの部品はすべて無効になる。 */
   readonly canEdit: boolean;
   readonly onRequestBasemapReplace?: (() => void) | undefined;
-  /** Hide (but keep mounted) when the app tab is active, so aria-controls stays valid. */
+  /** 隠すだけで、外さない。aria-controls の指す先を残すため。 */
   readonly hidden: boolean;
 }): JSX.Element {
   const { dialog, canEdit, onRequestBasemapReplace, hidden } = props;
   const d = dialog.projectDraft;
   const set = dialog.setProjectField;
-  // ファイルの値が組み込みテーマ以外でも、その値を正しく表示する。
-  // 下書きで default を選んでも、保存するまでは元のテーマへ選び直せる。
-  const paletteThemes = [...new Set([...PALETTE_THEME_OPTIONS, props.committedPaletteTheme, d.defaultPaletteTheme])];
 
   const setNum = (key: ProjectSettingKey, raw: string): void => {
     set(key as never, numberFromInput(raw) as never);
   };
 
-  // K-6: このタブの部品は 1 つ残らずこの 1 つの変数で disabled を決める（教訓 5.13「部品ごとに
-  // 個別判定を書くと、見た目だけ非表示で…操作が残る」）。個別に条件を書き分けてよいのは「結線が
-  // 無い」ことによる無効（ベースマップの起動点）だけで、それも権限側の判定と OR で組み合わせる。
+  // このタブの部品は、全部これで押せるかを決める。部品ごとに条件を書くと、抜けが出る。
   const readOnly = !canEdit;
 
   return (
@@ -509,7 +459,7 @@ function ProjectTab(props: {
     >
       <p className="settings-section__hint">{SETTINGS_STRINGS.projectScopeHint}</p>
 
-      {/* K-6: なぜ触れないのかを画面に出す（無効化だけだと「壊れている」に見える）。 */}
+      {/* なぜ触れないのかを画面に出す（無効化だけだと「壊れている」に見える）。 */}
       {readOnly && (
         <p className="settings-section__readonly" data-testid="settings-project-readonly">
           {SETTINGS_STRINGS.projectReadOnlyHint}
@@ -582,7 +532,7 @@ function ProjectTab(props: {
         />
       </label>
 
-      {/* FR-10 zoom-limit inputs (provided by U39; range 0.1×..10000×, min ≤ max). */}
+      {/* 拡大率の上限と下限。 */}
       <label>
         {PROJECT_FIELD_STRINGS.zoomMin}
         <input
@@ -607,9 +557,7 @@ function ProjectTab(props: {
         />
       </label>
 
-      {/* FR-13 グリッド ON/OFF切替 (受け入れ基準 9): a checkbox in the SAME grid group
-          as 間隔/色/不透明度 (FR-109 永続プロジェクト設定). Rides the existing
-          validation→updateProjectSetting confirm flow like every other project field. */}
+      {/* グリッドを出すか。 */}
       <label>
         <input
           type="checkbox"
@@ -663,11 +611,8 @@ function ProjectTab(props: {
         />
       </label>
 
-      {/* Base-map: REQUEST起動点 only; replacement is U18's (受け入れ基準 1).
-          K-6: 差し替えは保存ファイルの背景地図そのものを入れ替えるので「読むだけ」では
-          止める。無効化に加えて**押下ハンドラでも `canEdit` を確かめる** — 見た目を
-          塞ぐだけだと、この起動点に別経路（ショートカット・自動化・将来の再結線）が
-          生えたときに素通りする（教訓 5.13）。 */}
+      {/* ここは差し替えを頼むだけ。閲覧モードでは変えられないので、ボタンを押せなくし、
+         押したときにも `canEdit` を確かめる。 */}
       <div className="settings-field settings-field--basemap">
         <span className="settings-field__label">{PROJECT_FIELD_STRINGS.baseMapId}</span>
         <button
@@ -707,32 +652,14 @@ function ProjectTab(props: {
         {PROJECT_FIELD_STRINGS.newAreaAutoColorDefault}
       </label>
 
-      <label>
-        {PROJECT_FIELD_STRINGS.defaultPaletteTheme}
-        <select
-          aria-label={PROJECT_FIELD_STRINGS.defaultPaletteTheme}
-          value={d.defaultPaletteTheme}
-          disabled={readOnly}
-          onChange={(e) => set('defaultPaletteTheme', e.target.value)}
-        >
-          {paletteThemes.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
-      </label>
-
       <CustomPaletteEditor dialog={dialog} readOnly={readOnly} />
     </section>
   );
 }
 
-// --- Custom palette management (FR-109 / FR-102) ----------------------------
-
 function CustomPaletteEditor(props: {
   readonly dialog: ReturnType<typeof useSettingsDialog>;
-  /** K-6: true =「読むだけ」。色の追加・変更・削除をすべて塞ぐ（教訓 5.13）。 */
+  /** true =「読むだけ」。色の追加・変更・削除をすべて塞ぐ。 */
   readonly readOnly: boolean;
 }): JSX.Element {
   const { dialog, readOnly } = props;
@@ -755,8 +682,7 @@ function CustomPaletteEditor(props: {
       {palette.length === 0 && <p className="settings-palette__empty">{PALETTE_STRINGS.empty}</p>}
       <ul className="settings-palette__list">
         {palette.map((color, i) => (
-          // Index keys are acceptable here: palette entries are positional and the
-          // list is small + fully controlled.
+          // 並びに意味があり、数も少ないので、番号をキーにする。
           <li key={`palette-${String(i)}`} className="settings-palette__item">
             <input
               type="color"
@@ -788,11 +714,9 @@ function CustomPaletteEditor(props: {
   );
 }
 
-// --- App-wide tab (FR-110) ---------------------------------------------------
-
 function AppTab(props: {
   readonly dialog: ReturnType<typeof useSettingsDialog>;
-  /** Hide (but keep mounted) when the project tab is active, so aria-controls stays valid. */
+  /** 隠すだけで、外さない。aria-controls の指す先を残すため。 */
   readonly hidden: boolean;
 }): JSX.Element {
   const { dialog, hidden } = props;
@@ -876,8 +800,7 @@ function AppTab(props: {
         {APP_FIELD_STRINGS.showConflictGuide}
       </label>
 
-      {/* 初回起動のガイド（増分 6 / 設計書 §H.3）。**恒久 OFF にした人が戻せる場所**が
-          ここである ―― ガイドの「今後表示しない」を押したきり二度と出せない、を作らない。 */}
+      {/* 初回のガイド。「今後表示しない」を押した人は、ここで戻せる。 */}
       <label>
         <input
           type="checkbox"
@@ -890,8 +813,6 @@ function AppTab(props: {
     </section>
   );
 }
-
-// --- 保存とバックアップ（増分 8D / 設計書 G-5・FR-108、V12 の合格条件④）---------------
 
 function generationText(backup: UseBackupSettings): string {
   const g = backup.generations;
@@ -914,9 +835,8 @@ function generationText(backup: UseBackupSettings): string {
 }
 
 /**
- * 自動保存の間隔と残す世代の数。**アプリ全体の設定**なので「読むだけ」でも変更できる（アプリ全体設定
- * タブと同じ扱い。K-6 はプロジェクト設定だけを止める）。［適用］はこのセクションだけをその場で
- * 保存し、ダイアログは閉じない。書き込み中は設定画面全体の操作を止める。
+ * 自動保存の間隔と、残す世代の数。アプリ全体の設定なので、閲覧モードでも変えられる。
+ * ［適用］はここだけをすぐ書き、画面は閉じない。
  */
 function BackupTab(props: {
   readonly backup: UseBackupSettings;
@@ -985,7 +905,7 @@ function BackupTab(props: {
           {generationsError}
         </p>
       )}
-      {/* 増分 8D の手直し: 世代数を下げると次の保存で消える数を、［適用］の前から出す。 */}
+      {/* 世代数を下げると次の保存で消える数を、［適用］の前から出す。 */}
       {backup.shrinkPreview !== null && backup.pendingShrink === null && (
         <p className="settings-section__hint" data-testid="settings-backup-shrink-preview">
           {BACKUP_SETTINGS_STRINGS.shrinkPreview(

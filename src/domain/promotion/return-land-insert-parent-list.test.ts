@@ -1,6 +1,5 @@
-// 先読み審査（範囲1・止める指摘）: 下位領域の開始年を遅らせて上位領域が 1 枚の面として差し
-// 込まれると、その上位領域（祖父）の一覧に差し込んだ地物が入らないまま確定していた。今は一覧を
-// 持たず、下位領域は所属だけで決まる。
+// 下位領域の開始年を遅らせると、上位領域がその間だけ 1 枚の面として差し込まれる。差し込まれた面も、祖父の
+// 下位領域として数える（下位領域の一覧は持たず、所属だけで決まる）。
 import { describe, expect, it } from 'vitest';
 import { changeStart } from '../anchor-series';
 import { editFeatureInterval } from '../affiliation/interval-edit';

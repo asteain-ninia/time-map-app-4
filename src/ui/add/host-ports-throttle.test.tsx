@@ -25,40 +25,13 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { FakeContext2D } from '../../render/fake-canvas';
 import { FrameScheduler } from '../../render/frame-scheduler';
+import { worldToScreen } from '../../render';
 import type { Camera } from '../../render/camera';
 import type { DrawPrimitive } from '../../render/map-renderer';
 
 import { createAddHostPorts } from './host-ports';
-import { hostPortsOptions } from './fixtures';
-
-// jsdom provides no real 2D context — stub getContext to a recording FakeContext2D so the
-// renderer constructs, and give the canvas a measured box so the camera is a well-defined
-// fit-all. We return ONE shared FakeContext2D so the test can read its `clearRects`
-// counter — drawBatch clears the surface once per composite, so clearRects == # of actual
-// paints performed.
-function stubCanvas(): FakeContext2D {
-  const ctx = new FakeContext2D();
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
-    () => ctx as unknown as CanvasRenderingContext2D,
-  );
-  vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockImplementation(
-    () =>
-      ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 800,
-        bottom: 600,
-        width: 800,
-        height: 600,
-        toJSON: () => ({}),
-      }) as DOMRect,
-  );
-  return ctx;
-}
+import { hostPortsOptions, stubCanvas } from './fixtures';
 
 /** A controllable rAF: queue callbacks, then `tick(timeMs)` runs the next one. */
 function makeFakeScheduler() {
@@ -90,7 +63,6 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
   it('coalesces N camera writes (pan/zoom) into ONE composite per frame, while the camera truth + onCameraChange stay synchronous', () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const cameras: Camera[] = [];
     const ports = createAddHostPorts(mount, hostPortsOptions({
@@ -140,13 +112,11 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
 
     scheduler.dispose();
     ports.dispose();
-    mount.remove();
   });
 
-  it('coalesces tool-draft draws (drawAdd / drawKnife) and the LAST overlay wins on the deferred frame', () => {
+  it.each(['drawAdd', 'drawKnife'] as const)('coalesces tool-draft draws (%s) and the LAST overlay wins on the deferred frame', (draw) => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const ports = createAddHostPorts(mount, hostPortsOptions());
     const fake = makeFakeScheduler();
@@ -164,29 +134,26 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
     ];
 
     // A tool-draft move burst: many overlay draws within one frame.
-    for (let i = 1; i <= 10; i += 1) ports.drawAdd(overlayAt(i));
+    for (let i = 1; i <= 10; i += 1) ports[draw](overlayAt(i));
 
     // Nothing painted synchronously; one frame scheduled.
     expect(ctx.clearRects).toBe(clearsBefore);
     expect(fake.pending()).toBe(1);
 
-    // The single frame composes ONCE. The renderer's last point arc must reflect the LAST
-    // overlay (lon = 10), proving the latest draft — not a stale one — survived the
-    // coalescing (no lost update).
+    // The single frame composes ONCE, and the only point it draws is the LAST overlay (lon = 10).
+    ctx.arcs = [];
     fake.tick(16);
     expect(ctx.clearRects).toBe(clearsBefore + 1);
-    // The fill-style red overlay point is the LAST arc recorded this composite.
-    expect(ctx.arcs.length).toBeGreaterThan(0);
+    const { camera, viewport } = ports.readCamera();
+    expect(ctx.arcs.map((arc) => arc.x)).toEqual([worldToScreen({ lon: 10, lat: 0 }, camera, viewport).x]);
 
     scheduler.dispose();
     ports.dispose();
-    mount.remove();
   });
 
   it('the configured FPS actually CAPS pan repaints (renderFps=1 → not every notch draws)', () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const ports = createAddHostPorts(mount, hostPortsOptions());
     const fake = makeFakeScheduler();
@@ -221,13 +188,11 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
 
     scheduler.dispose();
     ports.dispose();
-    mount.remove();
   });
 
   it('without an injected requester the host paints SYNCHRONOUSLY (legacy callers / pre-mount)', () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const ports = createAddHostPorts(mount, hostPortsOptions());
     const base = ports.readCamera().camera;
@@ -239,6 +204,5 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
     expect(ctx.clearRects).toBe(clearsBefore + 1);
 
     ports.dispose();
-    mount.remove();
   });
 });

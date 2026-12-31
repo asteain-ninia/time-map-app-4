@@ -23,32 +23,11 @@ import {
   placeVertices,
   returnToViewMode,
   squareCorners,
-  worldBandIn,
+  vertexHandlePositions,
+  snappedRightCorners,
 } from './helpers';
-
-interface HandlePos {
-  readonly lon: number;
-  readonly lat: number;
-}
-
-/** 最後に描かれた frame の primitive 種別ごとの数（観測フック __E2E__）。 */
-async function handleCount(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getPrimitiveCounts: () => { handle: number } };
-    }).__E2E__;
-    return e2e === undefined ? -1 : e2e.getPrimitiveCounts().handle;
-  });
-}
-
-async function vertexHandlePositions(page: Page): Promise<HandlePos[]> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getVertexHandlePositions: () => HandlePos[] };
-    }).__E2E__;
-    return e2e === undefined ? [] : e2e.getVertexHandlePositions();
-  });
-}
+import { handleCount } from './map-observations';
+import { worldBand } from './__bughunt__/scene-layout';
 
 async function mapAreaRect(page: Page): Promise<{ x: number; y: number; w: number; h: number }> {
   const box = await page.getByTestId('map-area').boundingBox();
@@ -75,7 +54,6 @@ test.describe('増分 3 — 隣り合う国が境界を共有して描ける（C
 
       // A の右辺の 2 隅（B が共有する角）。
       const aTopRight = aCorners[1]!;
-      const aBottomRight = aCorners[2]!;
 
       // --- B を描く。最初の 2 点は A の右辺の隅を**狙って**押す（吸着させる）。---
       await armAddAreaTool(page);
@@ -85,12 +63,7 @@ test.describe('増分 3 — 隣り合う国が境界を共有して描ける（C
       // 琥珀の輪は handle primitive 1 個として描かれる（追加モードでは他にハンドルが無い）。
       await expect.poll(async () => handleCount(page), { timeout: 10_000 }).toBeGreaterThan(0);
 
-      const bCorners: ReadonlyArray<readonly [number, number]> = [
-        [aTopRight[0] + 2, aTopRight[1] + 2],
-        [aTopRight[0] + 2 * half, aTopRight[1]],
-        [aBottomRight[0] + 2 * half, aBottomRight[1]],
-        [aBottomRight[0] + 2, aBottomRight[1] - 2],
-      ];
+      const bCorners = snappedRightCorners(aCorners);
       await drawFace(page, bCorners, { name: 'B' });
 
       // --- A の右上角を動かすと、B の対応する角も同じだけ動く（＝ 共有頂点）。---
@@ -192,7 +165,7 @@ test.describe('増分 3 — 隣り合う国が境界を共有して描ける（C
       // できた ―― 固定 px の `b.y + 40` は北緯 90 度より上になって置けなくなった）。
       // 左端・中央・右端と打つと、打った辺はどれも 180 度より短く、右端から左端へ閉じる辺だけが 180 度を超える。
       // （左端と右端を続けて打つと、日付変更線をまたぐ短い辺になって確定できる。）
-      const band = worldBandIn(b);
+      const band = worldBand(b);
       const left = band.left + 10;
       const right = band.right - 10;
       const top = band.top + 40;

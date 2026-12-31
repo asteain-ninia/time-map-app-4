@@ -3,9 +3,9 @@
 //
 // This fixes the contract the review flagged as missing: a real edit-mode pointer
 // gesture, routed by the PointerDispatcher through the EditSessionPort adapter,
-// MUST actually run U24's completion trigger (confirmRelease → U13). We assert the
+// MUST actually run U24's completion trigger (prepareRelease → U13). We assert the
 // U13 pipeline ran (time check + spatial detect + one command) — i.e. the confirm
-// is reached from the UI, not only from the domain barrel.
+// is reached from the UI, not only from the domain.
 
 import { describe, expect, it } from 'vitest';
 
@@ -26,9 +26,9 @@ import {
 } from '../../domain/selection';
 import { EDIT_TOOL, type DragSession } from '../../domain/editing';
 import { buildSnapshot, type FeatureSnapshot, type ReleaseOutcome } from '../../domain/editing';
-import { PROCESS_STATUS, type ConsistencyPorts, type ProcessResult } from '../../domain/consistency';
-import { defineCommandKind, createCommandResult, type Command } from '../../domain/command';
-import { timePointYear } from '../../domain/time';
+import { PROCESS_STATUS, startProcess, type ConsistencyPorts, type ProcessResult } from '../../domain/consistency';
+import { createCommandResult, type Command } from '../../domain/command';
+import { timePointYear } from '../../domain/time/time-point';
 import { asFeatureId, asVertexId } from '../../domain/ids';
 import { createLineFeature } from '../../domain/feature';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -44,12 +44,10 @@ interface FakeState {
   readonly applied: number;
 }
 
-const KIND = defineCommandKind('test/u40-u24');
-
 function fakeCommand(): Command<FakeState> {
   const result = createCommandResult({});
   const outcome = (state: FakeState) => ({ state, result });
-  return { kind: KIND, label: 'test', execute: outcome, undo: outcome, redo: outcome };
+  return { label: 'test', execute: outcome, undo: outcome, redo: outcome };
 }
 
 interface PortLog {
@@ -120,8 +118,7 @@ const FEATURE = createLineFeature(
 // screen px → world: a trivial 1:1 mapping is enough; we only need a real move.
 const screenToWorld = (p: ScreenPoint): WorldCoordinate => ({ lon: p.x, lat: p.y });
 
-/** 確定の手続きの呼び方（`ports` / `runProcess`）以外の deps の上書き。 */
-type ExtraDeps = Partial<Omit<EditSessionAdapterDeps<FakeState>, 'ports' | 'runProcess'>>;
+type ExtraDeps = Partial<EditSessionAdapterDeps<FakeState>>;
 
 function setup(hit: HitResult, extra: ExtraDeps = {}) {
   const log: PortLog = { applyProposal: 0, checkTime: 0, detectSpatial: 0, makeCommand: 0 };
@@ -129,8 +126,7 @@ function setup(hit: HitResult, extra: ExtraDeps = {}) {
   const editSession = createEditSessionPort<FakeState>({
     screenToWorld,
     anchorTime: () => timePointYear(0),
-    currentState: () => ({ applied: 0 }),
-    ports: recordingPorts(log),
+    startProcessFor: () => (proposal, onFinished) => onFinished(startProcess({ applied: 0 }, proposal, recordingPorts(log))),
     buildSnapshot: () => buildSnapshot({ feature: FEATURE, vertices: [] }),
     onReleased: (o) => outcomes.push(o),
     ...extra,
@@ -158,7 +154,7 @@ function ptr(
   return { pointerId, x, y, button, modifiers };
 }
 
-describe('edit-mode vertex drag drives U24 confirmRelease from the UI (受け入れ基準9 / 教訓5.7)', () => {
+describe('edit-mode vertex drag drives U24 prepareRelease from the UI (受け入れ基準9 / 教訓5.7)', () => {
   it('press→move→release on a VERTEX hit actually runs the U13 confirm pipeline', () => {
     const { dispatcher, log, outcomes } = setup(vertexHit(asFeatureId('L'), asVertexId('v0')));
     dispatcher.pointerDown(ptr(1, 10, 10));
@@ -192,7 +188,7 @@ describe('edit-mode vertex drag drives U24 confirmRelease from the UI (受け入
   // 受け入れ基準9 / 教訓5.24 / 5.30 — the BLOCKER regression: a 1–3px sub-threshold
   // press jitters below DRAG_THRESHOLD_PX (4), so the dispatcher / U22 treat it as a
   // CLICK. After quantization that 1–3px maps to a NON-zero world delta, so the old
-  // isNoOp()/confirmRelease() world-equality guard would have committed a ghost edit
+  // isNoOp()/prepareRelease() world-equality guard would have committed a ghost edit
   // and pushed an undo. Honouring wasDrag in release makes U24 agree with the single
   // threshold: a sub-threshold press is a click → NO confirm, NO U13, NO undo.
   it.each([1, 2, 3])(
@@ -265,81 +261,8 @@ describe('edit-mode vertex drag drives U24 confirmRelease from the UI (受け入
   });
 });
 
-// B98 / 教訓 5.101 — 本番は束ねの `.ports`（検出が空）ではなく、提案に結び直して実行する
-// `runProcess` を渡す。解放のたびに組み上がった提案がそこへ渡され、結果が onReleased に返る。
-describe('runProcess: 確定は束ねの startProcess へ流れる（教訓 5.101）', () => {
-  function setupWithRunProcess(hit: HitResult, extra: { featureMoveAllowed?: () => boolean } = {}) {
-    const proposals: { featureId: string; year: number }[] = [];
-    const outcomes: ReleaseOutcome<FakeState>[] = [];
-    const editSession = createEditSessionPort<FakeState>({
-      screenToWorld,
-      anchorTime: () => timePointYear(1200),
-      currentState: () => ({ applied: 0 }),
-      runProcess: (proposal) => {
-        proposals.push({ featureId: proposal.featureId, year: proposal.anchorTime.year });
-        return {
-          status: PROCESS_STATUS.ConflictsPending,
-          trialState: { applied: 1 },
-          conflicts: [],
-          unresolvedConflictIds: [],
-        };
-      },
-      buildSnapshot: () => buildSnapshot({ feature: FEATURE, vertices: [] }),
-      onReleased: (o) => outcomes.push(o),
-      ...extra,
-    });
-    const dispatcher = new PointerDispatcher({
-      getMode: () => EDIT_MODE.Edit,
-      camera: new FakeCamera(),
-      hitTester: { hitTest: () => hit },
-      selection: new FakeSelection(),
-      editSession,
-      add: { press: () => {} },
-      contextMenu: { request: () => {} },
-    });
-    return { dispatcher, proposals, outcomes };
-  }
-
-  it('頂点のドラッグ: 提案（地物・錨の年）が runProcess へ届き、その結果が onReleased に出る', () => {
-    const { dispatcher, proposals, outcomes } = setupWithRunProcess(
-      vertexHit(asFeatureId('L'), asVertexId('v0')),
-    );
-    dispatcher.pointerDown(ptr(1, 10, 10));
-    dispatcher.pointerMove(ptr(1, 40, 40));
-    dispatcher.pointerUp(ptr(1, 40, 40));
-    expect(proposals).toEqual([{ featureId: 'L', year: 1200 }]);
-    expect(outcomes).toHaveLength(1);
-    const outcome = outcomes[0]!;
-    expect(outcome.kind).toBe('processed');
-    if (outcome.kind === 'processed') {
-      expect(outcome.result.status).toBe(PROCESS_STATUS.ConflictsPending);
-      expect(outcome.proposal.featureId).toBe('L');
-    }
-  });
-
-  it('面の移動も同じ 1 本を通る', () => {
-    const { dispatcher, proposals } = setupWithRunProcess(featureBodyHit(asFeatureId('L')), {
-      featureMoveAllowed: () => true,
-    });
-    dispatcher.pointerDown(ptr(1, 10, 10));
-    dispatcher.pointerMove(ptr(1, 40, 40));
-    dispatcher.pointerUp(ptr(1, 40, 40));
-    expect(proposals).toHaveLength(1);
-  });
-
-  it('クリックは runProcess を呼ばない（幽霊の編集を作らない）', () => {
-    const { dispatcher, proposals, outcomes } = setupWithRunProcess(
-      vertexHit(asFeatureId('L'), asVertexId('v0')),
-    );
-    dispatcher.pointerDown(ptr(1, 10, 10));
-    dispatcher.pointerUp(ptr(1, 10, 10));
-    expect(proposals).toEqual([]);
-    expect(outcomes).toEqual([]);
-  });
-});
-
 // 受け入れ基準2 / FR-88 — a whole-feature MOVE from a feature-body hit also reaches
-// confirmRelease from the UI (the second tool the hit contract can express).
+// prepareRelease from the UI (the second tool the hit contract can express).
 describe('edit-mode feature-body drag drives a whole-feature move (受け入れ基準2 / FR-88)', () => {
   it('press→move→release on the ACTIVE feature body runs the U13 confirm pipeline', () => {
     const { dispatcher, log, outcomes } = setup(featureBodyHit(asFeatureId('L')), {
@@ -386,7 +309,7 @@ describe('edit-mode feature-body drag drives a whole-feature move (受け入れ�
 describe('edit-session onPreview tracks the live drag and clears on teardown (HB3-4)', () => {
   function previewSetup(
     hit: HitResult,
-    extra: Partial<EditSessionAdapterDeps<FakeState>> = {},
+    extra: ExtraDeps = {},
   ) {
     const previews: (null | { featureId: string; lon: number; lat: number })[] = [];
     const base = setup(hit, {
@@ -610,11 +533,11 @@ describe('edit-mode drag runs the slide/snap light path through update() (受け
 
 // FR-87 — an active-feature EDGE-handle hit begins an EDIT_TOOL.EdgeAdd drag: the adapter
 // reserves a new vertex id (injected minter, the SAME series add / knife use) and drives
-// the SAME confirmRelease pipeline vertex-move / feature-move reach from the UI.
+// the SAME prepareRelease pipeline vertex-move / feature-move reach from the UI.
 describe('edit-mode edge-handle drag drives an EdgeAdd session (FR-87)', () => {
   const EDGE = edgeHit(asFeatureId('L'), asVertexId('v0'), asVertexId('v1'));
 
-  function edgeSetup(extra: Partial<EditSessionAdapterDeps<FakeState>> = {}) {
+  function edgeSetup(extra: ExtraDeps = {}) {
     let minted = 0;
     const sessions: DragSession[] = [];
     const base = setup(EDGE, {
@@ -724,23 +647,27 @@ describe('edit-mode edge-handle drag drives an EdgeAdd session (FR-87)', () => {
 
 // B138 — 1 つの編集処理が頂点の移動・面の移動・辺からの頂点の追加を確定する。操作名（確定と取り消しの
 // 表示文）はバインディングを作るときに決まるので、本番ではツールごとにバインディングを選ぶ
-// （`startProcessFor`）。以前は 1 つのバインディングで操作名を渡しておらず、どれも「素性の変更」と
-// 表示していた。
+// （`startProcessFor`）。
 describe('startProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', () => {
   function setupByTool(hit: HitResult, extra: ExtraDeps = {}) {
     const asked: string[] = [];
+    const proposedYears: number[] = [];
+    const outcomes: ReleaseOutcome<FakeState>[] = [];
     const released: string[] = [];
     let minted = 0;
     const editSession = createEditSessionPort<FakeState>({
       screenToWorld,
       anchorTime: () => timePointYear(1200),
-      currentState: () => ({ applied: 0 }),
       startProcessFor: (tool) => (proposal, onFinished) => {
         asked.push(`${tool}:${proposal.featureId}`);
-        onFinished({ status: PROCESS_STATUS.ConflictsPending, trialState: { applied: 1 }, conflicts: [], unresolvedConflictIds: [] });
+        proposedYears.push(proposal.anchorTime.year);
+        onFinished({ status: PROCESS_STATUS.ConflictsPending, trialState: { applied: 1 }, conflicts: [] });
       },
       buildSnapshot: () => buildSnapshot({ feature: FEATURE, vertices: [] }),
-      onReleased: (_o, tool) => released.push(tool),
+      onReleased: (outcome, tool) => {
+        outcomes.push(outcome);
+        released.push(tool);
+      },
       nextVertexId: () => asVertexId(`new-${(minted += 1)}`),
       ...extra,
     });
@@ -758,14 +685,24 @@ describe('startProcessFor: 確定の束ねを道具ごとに選ぶ（B138）', (
       dispatcher.pointerMove(ptr(1, 40, 40));
       dispatcher.pointerUp(ptr(1, 40, 40));
     };
-    return { dispatcher, asked, released, drag };
+    return { dispatcher, asked, proposedYears, outcomes, released, drag };
   }
 
   it('頂点を引いたら頂点の移動の束ね', () => {
-    const { asked, released, drag } = setupByTool(vertexHit(asFeatureId('L'), asVertexId('v0')));
+    const { asked, proposedYears, outcomes, released, drag } = setupByTool(
+      vertexHit(asFeatureId('L'), asVertexId('v0')),
+    );
     drag();
     expect(asked).toEqual([`${EDIT_TOOL.VertexMove}:L`]);
     expect(released).toEqual([EDIT_TOOL.VertexMove]);
+    // 提案は見ている年のもので、束ねの結果と一緒に onReleased へ返る。
+    expect(proposedYears).toEqual([1200]);
+    const outcome = outcomes[0]!;
+    expect(outcome.kind).toBe('processed');
+    if (outcome.kind === 'processed') {
+      expect(outcome.result.status).toBe(PROCESS_STATUS.ConflictsPending);
+      expect(outcome.proposal.featureId).toBe('L');
+    }
   });
 
   it('面を丸ごと引いたら地物の移動の束ね', () => {
@@ -881,7 +818,7 @@ describe('押した時点で新しい番号を予約する（頂点不変化 塊
 // 結果を渡すのを同じ処理の中で行う（形が一瞬元へ戻って見えないようにする）。
 describe('startProcessFor: 計算の結果があとから届く', () => {
   const RESULT = {
-    status: PROCESS_STATUS.ConflictsPending, trialState: { applied: 1 }, conflicts: [], unresolvedConflictIds: [],
+    status: PROCESS_STATUS.ConflictsPending, trialState: { applied: 1 }, conflicts: [],
   } as const;
   function setup() {
     const log: string[] = [];
@@ -889,7 +826,6 @@ describe('startProcessFor: 計算の結果があとから届く', () => {
     const port = createEditSessionPort<FakeState>({
       screenToWorld,
       anchorTime: () => timePointYear(1200),
-      currentState: () => ({ applied: 0 }),
       startProcessFor: () => (_proposal, onFinished) => { log.push('計算'); deliver = onFinished; },
       buildSnapshot: () => buildSnapshot({ feature: FEATURE, vertices: [] }),
       onReleased: () => log.push('結果'),

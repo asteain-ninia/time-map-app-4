@@ -39,6 +39,7 @@ describe('auto-save scheduler (受け入れ基準3)', () => {
     const timer = makeFakeTimer();
     const sched = createAutoSaveScheduler(() => {}, timer);
     sched.reconfigure(12_345);
+    expect(sched.isRunning()).toBe(true);
     expect(timer.armedMs).toBe(12_345);
     sched.reconfigure(60_000);
     expect(timer.armedMs).toBe(60_000);
@@ -54,23 +55,13 @@ describe('auto-save scheduler (受け入れ基準3)', () => {
     expect(onTick).toHaveBeenCalledTimes(2);
   });
 
-  it('reconfigure replaces the prior timer (即時反映)', () => {
+  it('a non-positive interval disarms', () => {
     const timer = makeFakeTimer();
     const sched = createAutoSaveScheduler(() => {}, timer);
     sched.reconfigure(1000);
-    expect(sched.isRunning()).toBe(true);
-    sched.reconfigure(2000);
-    expect(timer.armedMs).toBe(2000);
-  });
-
-  it('stop() disarms; a non-positive interval also disarms', () => {
-    const timer = makeFakeTimer();
-    const sched = createAutoSaveScheduler(() => {}, timer);
-    sched.reconfigure(1000);
-    sched.stop();
-    expect(sched.isRunning()).toBe(false);
     sched.reconfigure(0);
     expect(sched.isRunning()).toBe(false);
+    sched.reconfigure(1000);
     sched.reconfigure(-5);
     expect(sched.isRunning()).toBe(false);
   });

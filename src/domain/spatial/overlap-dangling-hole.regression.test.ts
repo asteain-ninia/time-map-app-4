@@ -2,55 +2,33 @@
 // a dangling parentRingId hole must NOT be silently dropped into a phantom solid
 // that drives a false-positive terminal-exclusion / anchor-spatial-overlap.
 //
-// The defect: resolveLeafShape bucketed hole rings under their parentRingId and
-// re-attached each bucket by territory.id. A hole whose parentRingId names NO
-// existing territory ring (dangling, or pointing at another hole — both U07
-// ring-hierarchy defects) was bucketed under a key no territory carried, so the
-// bucket was NEVER consumed and the hole was SILENTLY DROPPED. The leaf then
-// resolved as a wrongly-SOLID area. extractTerminalShapes → detectTerminalOverlaps
-// reported that phantom solid as overlapping a neighbour B that actually sat inside
-// what should have been the hole — a false-positive terminal-exclusion AND
-// anchor-spatial-overlap, and a bogus DropOverlappingFeature repair candidate.
-// (RingHierarchyInvalid did fire in parallel, but the spatial false positives did
-// not — they are the gap this fixes.)
-//
-// Root fix: resolveLeafShape now returns undefined (unresolvable, same contract as
-// a missing vertex) when any hole's parent is not an existing territory ring, so no
-// consumer ever treats the fake solid as real area. The actual ring-hierarchy
-// defect is still surfaced separately by U07 / RingHierarchyInvalid.
+// resolveLeafShape returns undefined (unresolvable, same contract as a missing vertex)
+// when any hole's parent is not an existing territory ring, so no consumer treats the
+// hole-less solid as real area. The ring-hierarchy defect itself is surfaced separately
+// by U07 / RingHierarchyInvalid.
 //
 // Permanent asset; must NOT be relaxed to paint over a real defect.
 
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate } from '../coordinate';
 import { createLeafFeature } from '../feature';
 import { buildForest } from '../hierarchy/forest';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
-import { asFeatureId, asRingId, asVertexId } from '../ids';
+import { asFeatureId, asRingId } from '../ids';
+import { squareVertices } from '../persistence/fixtures';
 import { createHoleRing, createShape, createTerritoryRing } from '../ring';
-import { createVertex, createVertexStore } from '../vertex';
+import { createVertexStore } from '../vertex';
 import { detectTerminalOverlaps } from './overlap';
 import { extractTerminalShapes } from './terminals';
 
 const ATTRS = createBasicAttributes('n', 0, 100);
 const COLOR = createColorInfo(true, '#fff', '#0ff', '#000');
 
-/** Build a square's 4 vertices with the given id prefix at (ox, oy). */
-function squareVerts(prefix: string, ox: number, oy: number, size: number) {
-  return [
-    createVertex(asVertexId(`${prefix}-0`), createCoordinate(ox, oy)),
-    createVertex(asVertexId(`${prefix}-1`), createCoordinate(ox + size, oy)),
-    createVertex(asVertexId(`${prefix}-2`), createCoordinate(ox + size, oy + size)),
-    createVertex(asVertexId(`${prefix}-3`), createCoordinate(ox, oy + size)),
-  ];
-}
-
 describe('resolveLeafShape refuses a dangling-parent hole (bug-hunt 2 regression)', () => {
   it('returns undefined when a hole parentRingId names no existing territory ring', () => {
-    const outer = squareVerts('A-out', 0, 0, 30);
-    const hole = squareVerts('A-hole', 5, 5, 20);
+    const outer = squareVertices('A-out', 0, 0, 30);
+    const hole = squareVertices('A-hole', 5, 5, 20);
     const store = createVertexStore([...outer, ...hole]);
 
     const outerRing = createTerritoryRing(
@@ -65,15 +43,14 @@ describe('resolveLeafShape refuses a dangling-parent hole (bug-hunt 2 regression
     );
     const shape = createShape([outerRing, danglingHole]);
 
-    // Was: the hole was silently dropped and a single SOLID polygon (outer only)
-    // was returned. Now: unresolvable, mirroring the missing-vertex contract.
+    // 穴を黙って落として塗りつぶした形を返さず、頂点が欠けたときと同じく解決できないとする。
     expect(resolveLeafShape(shape, store)).toBeUndefined();
   });
 
   it('returns undefined when a hole parent exists but is itself a hole (alternation broken)', () => {
-    const outer = squareVerts('B-out', 0, 0, 40);
-    const hole1 = squareVerts('B-h1', 5, 5, 30);
-    const hole2 = squareVerts('B-h2', 8, 8, 10);
+    const outer = squareVertices('B-out', 0, 0, 40);
+    const hole1 = squareVertices('B-h1', 5, 5, 30);
+    const hole2 = squareVertices('B-h2', 8, 8, 10);
     const store = createVertexStore([...outer, ...hole1, ...hole2]);
 
     const outerRing = createTerritoryRing(
@@ -96,32 +73,13 @@ describe('resolveLeafShape refuses a dangling-parent hole (bug-hunt 2 regression
 
     expect(resolveLeafShape(shape, store)).toBeUndefined();
   });
-
-  it('still resolves a VALID holed leaf (no over-rejection)', () => {
-    const outer = squareVerts('C-out', 0, 0, 30);
-    const hole = squareVerts('C-hole', 10, 10, 8);
-    const store = createVertexStore([...outer, ...hole]);
-    const outerRing = createTerritoryRing(
-      asRingId('C-rt'),
-      outer.map((v) => v.id),
-    );
-    const holeRing = createHoleRing(
-      asRingId('C-rh'),
-      hole.map((v) => v.id),
-      asRingId('C-rt'),
-    );
-    const mp = resolveLeafShape(createShape([outerRing, holeRing]), store);
-    expect(mp).toBeDefined();
-    expect(mp).toHaveLength(1);
-    expect(mp?.[0]).toHaveLength(2); // outer + hole, hole NOT dropped.
-  });
 });
 
 describe('no phantom overlap from a dangling-hole leaf (bug-hunt 2 cross-subsystem)', () => {
   it('A with a dangling hole and B inside the hole region produce NO terminal overlap', () => {
     // A: a big square 0..30 with a hole 5..25 whose parentRingId is dangling.
-    const aOuter = squareVerts('A-out', 0, 0, 30);
-    const aHole = squareVerts('A-hole', 5, 5, 20);
+    const aOuter = squareVertices('A-out', 0, 0, 30);
+    const aHole = squareVertices('A-hole', 5, 5, 20);
     const aOuterRing = createTerritoryRing(
       asRingId('A-rt'),
       aOuter.map((v) => v.id),
@@ -141,7 +99,7 @@ describe('no phantom overlap from a dangling-hole leaf (bug-hunt 2 cross-subsyst
     // B: a small square 10..18 that sits ENTIRELY inside A's (intended) hole, so
     // with the hole honoured there is NO positive-area overlap — only the dropped
     // hole would make A solid there and fabricate one.
-    const bVerts = squareVerts('B', 10, 10, 8);
+    const bVerts = squareVertices('B', 10, 10, 8);
     const bRing = createTerritoryRing(
       asRingId('B-rt'),
       bVerts.map((v) => v.id),

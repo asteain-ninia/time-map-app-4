@@ -14,9 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import { parentExisting, parentNone } from '../../domain/affiliation/decision';
 import { CARRY_ACROSS_ABSENCE, CARRY_DESTINATION, planParentCarry } from '../../domain/affiliation/parent-carry';
-import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../../domain/deletion/fixtures';
-import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/existence';
 import {
   PARSE_OUTCOME,
   checkConsistency,
@@ -29,25 +27,16 @@ import {
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
-import { createLiveIntervalBinding } from '../consistency-interval-binding';
-import type { DomainRoot } from '../consistency-context';
+import { commitInterval } from '../fixtures-interval-edit';
+import { project } from '../fixtures-project';
+import { existenceSpans, anchorIdOf } from '../fixtures-records';
 import { featuresAt } from '../live-lookup';
-import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from '../property/index';
+import { buildChangeStartIntent, buildDeleteAnchorIntent } from '../property/index';
 
 import { commitMove } from './fixtures-commit-move';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
-
-function project(histories: DomainProject['histories']): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** 連合 U ＞ 国 P（省 a・b）と、最上位の国 Q（省 c）。どれも 1000 年から。 */
 function unionAndRival(): DomainProject {
@@ -71,26 +60,6 @@ function standing(root: DomainProject, year: number): string[] {
   return features
     .map((f) => `${String(f.id)}^${f.parentId !== undefined && ids.has(f.parentId) ? String(f.parentId) : '-'}`)
     .sort();
-}
-
-/** その地物が存在する区間（「開始-終わり」。終わりなしは空）。 */
-function existsIn(root: DomainProject, id: string): string[] {
-  return existenceIntervals(existenceIndexOf(root.histories, calendar), fid(id)).map(
-    (iv) => `${String(iv.start.year)}-${iv.end === null ? '' : String(iv.end.year)}`,
-  );
-}
-
-function editInterval(root: DomainProject, intent: AnchorIntervalEditIntent): DomainProject {
-  const begun = createLiveIntervalBinding({ getRoot: () => root as DomainRoot }).start(intent);
-  if (!begun.ok) throw new Error(`存続期間の編集が断られた: ${JSON.stringify(begun)}`);
-  if (begun.result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しなかった: ${begun.result.status}`);
-  return begun.result.state;
-}
-
-function anchorAt(root: DomainProject, owner: string, year: number) {
-  const entry = root.histories.find((h) => h.featureId === fid(owner))?.series.entries.find((e) => e.start.year === year);
-  if (entry === undefined) throw new Error(`${owner} に ${String(year)} 年の歴史の錨が無い`);
-  return entry.anchor.id;
 }
 
 /** データ整合性チェックも保存の前の確認も何も言わず、保存して開き直しても同じ。 */
@@ -120,8 +89,8 @@ describe('全土を統一した後に、1 つの省を元の国に残す', () =>
     const root = unified();
     expect(standing(root, 1100)).toEqual(['P^U', 'Q^-', 'U^-', 'a^P', 'b^P', 'c^Q']);
     expect(standing(root, 1300)).toEqual(['Q^-', 'a^Q', 'b^Q', 'c^Q']);
-    expect(existsIn(root, 'P')).toEqual(['1000-1200']);
-    expect(existsIn(root, 'U')).toEqual(['1000-1200']);
+    expect(existenceSpans(root, 'P')).toEqual(['1000-1200']);
+    expect(existenceSpans(root, 'U')).toEqual(['1000-1200']);
     // 元の国と連合の記録は、移した年で終わらない。
     expect(recordsOf(root, 'P').at(-1)).toMatch(/-:aggregate\^U$/);
     expect(recordsOf(root, 'U').at(-1)).toMatch(/-:aggregate\^-$/);
@@ -130,20 +99,20 @@ describe('全土を統一した後に、1 つの省を元の国に残す', () =>
 
   it('1 つの省の移した歴史の錨を削除すると、元の国と連合がその年から存在する', () => {
     const root = unified();
-    const next = editInterval(root, buildDeleteAnchorIntent(fid('a'), anchorAt(root, 'a', 1200)));
+    const next = commitInterval(root, buildDeleteAnchorIntent(fid('a'), anchorIdOf(root, 'a', 1200)));
     expect(standing(next, 1300)).toEqual(['P^U', 'Q^-', 'U^-', 'a^P', 'b^Q', 'c^Q']);
-    expect(existsIn(next, 'P')).toEqual(['1000-']);
-    expect(existsIn(next, 'U')).toEqual(['1000-']);
+    expect(existenceSpans(next, 'P')).toEqual(['1000-']);
+    expect(existenceSpans(next, 'U')).toEqual(['1000-']);
     expectClean(next);
   });
 
   it('移した歴史の錨の開始年を後ろへ動かすと、元の国と連合は動かした年まで存在する', () => {
     const root = unified();
-    const next = editInterval(root, buildChangeStartIntent(fid('a'), anchorAt(root, 'a', 1200), Y(1300)));
+    const next = commitInterval(root, buildChangeStartIntent(fid('a'), anchorIdOf(root, 'a', 1200), Y(1300)));
     expect(standing(next, 1250)).toEqual(['P^U', 'Q^-', 'U^-', 'a^P', 'b^Q', 'c^Q']);
     expect(standing(next, 1300)).toEqual(['Q^-', 'a^Q', 'b^Q', 'c^Q']);
-    expect(existsIn(next, 'P')).toEqual(['1000-1300']);
-    expect(existsIn(next, 'U')).toEqual(['1000-1300']);
+    expect(existenceSpans(next, 'P')).toEqual(['1000-1300']);
+    expect(existenceSpans(next, 'U')).toEqual(['1000-1300']);
     expectClean(next);
   });
 
@@ -152,15 +121,15 @@ describe('全土を統一した後に、1 つの省を元の国に残す', () =>
     const next = commitMove(root, Y(1300), [fid('a')], parentExisting(fid('P')));
     expect(standing(next, 1250)).toEqual(['Q^-', 'a^Q', 'b^Q', 'c^Q']);
     expect(standing(next, 1300)).toEqual(['P^U', 'Q^-', 'U^-', 'a^P', 'b^Q', 'c^Q']);
-    expect(existsIn(next, 'P')).toEqual(['1000-1200', '1300-']);
-    expect(existsIn(next, 'U')).toEqual(['1000-1200', '1300-']);
+    expect(existenceSpans(next, 'P')).toEqual(['1000-1200', '1300-']);
+    expect(existenceSpans(next, 'U')).toEqual(['1000-1200', '1300-']);
     expectClean(next);
   });
 
   it('移した歴史の錨を全部削除すると、ほかの地物の記録は移す前と同じになる', () => {
     const before = unionAndRival();
     let root = unified();
-    for (const id of ['a', 'b']) root = editInterval(root, buildDeleteAnchorIntent(fid(id), anchorAt(root, id, 1200)));
+    for (const id of ['a', 'b']) root = commitInterval(root, buildDeleteAnchorIntent(fid(id), anchorIdOf(root, id, 1200)));
     for (const year of [1000, 1100, 1200, 1300]) expect(standing(root, year)).toEqual(standing(before, year));
     for (const id of ['U', 'P', 'Q', 'a', 'b', 'c']) expect(recordsOf(root, id)).toEqual(recordsOf(before, id));
     expectClean(root);
@@ -169,7 +138,7 @@ describe('全土を統一した後に、1 つの省を元の国に残す', () =>
   it('存在しない期間のある国を、その期間より古い年に移すと、再び存在する年からの所属を選べる', () => {
     // 1200 年に省を全部移し、1300 年に省 a を元の国へ戻す。国 P は 1200〜1300 年だけ存在しない（記録は続く）。
     const root = commitMove(unified(), Y(1300), [fid('a')], parentExisting(fid('P')));
-    expect(existsIn(root, 'P')).toEqual(['1000-1200', '1300-']);
+    expect(existenceSpans(root, 'P')).toEqual(['1000-1200', '1300-']);
     // 1100 年に P を最上位へ移す。引き継ぎは、存在しない期間を越えるか止めるかを確認の画面で選ぶ（記録を切っていた版では、
     // 記録が 1200 年で途切れていたので、常に 1200 年で止まった）。
     const carry = planParentCarry(root.histories, [fid('P')], { kind: CARRY_DESTINATION.Top }, Y(1100), calendar);

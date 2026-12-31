@@ -35,14 +35,13 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 import { ReparentOptionsDialog, REPARENT_CHOICE } from './ReparentOptionsDialog';
 import { useReparentTool } from './useReparentTool';
-import { presentPreviewTrial } from './preview-decision';
 import { affiliationRecordPresentation } from './record-preview';
 import { affiliationRecordPreview } from './fixtures-record-preview';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
@@ -89,29 +88,19 @@ function root(): DomainRoot {
   const p = rect('P', 'P', [0, 0, 40, 40]);
   const d = rect('D', '王領', [0, 0, 40, 20], { parentId: P, directDomain: true, directDomainNamedByUser: true, directDomainColorByUser: true });
   const x = rect('X', 'X', [20, 25, 30, 35]);
-  return {
-    histories: [
-      {
-        featureId: P,
-        series: {
-          entries: [
-            entry('P', [createAggregateFeature(P, createBasicAttributes('P', 1000, 1000), COLOR)], [], 1000, 2500),
-            entry('P', [p.feature], p.vertices, 2500, null),
-          ],
-        },
+  return project([
+    {
+      featureId: P,
+      series: {
+        entries: [
+          entry('P', [createAggregateFeature(P, createBasicAttributes('P', 1000, 1000), COLOR)], [], 1000, 2500),
+          entry('P', [p.feature], p.vertices, 2500, null),
+        ],
       },
-      { featureId: D, series: { entries: [entry('D', [d.feature], d.vertices, 1000, 2500)] } },
-      { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 3000, null)] } },
-    ],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
     },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+    { featureId: D, series: { entries: [entry('D', [d.feature], d.vertices, 1000, 2500)] } },
+    { featureId: X, series: { entries: [entry('X', [x.feature], x.vertices, 3000, null)] } },
+  ]);
 }
 
 function directDomainIds(state: DomainRoot): FeatureId[] {
@@ -281,8 +270,8 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
         committing={false}
         reusedDirectDomainName={nameOf}
         recordPreview={(decision,options)=>{
-          return presentPreviewTrial(result.current.previewTrialWith(decision,options),
-            (trial) => affiliationRecordPresentation(opened,trial,calendar));
+          const trial=result.current.previewTrialWith(decision,options);
+          return trial===null ? null : affiliationRecordPresentation(opened,trial,calendar);
         }}
         onConfirm={(decision, options) => { result.current.confirmWith(decision, options); }}
         onCancel={() => {}}

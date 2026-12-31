@@ -1,11 +1,9 @@
-// U30 結合の世界シーム整列テスト (audit root cause A の横展開).
+// U30 結合の世界シーム整列テスト.
 //
-// unionLeafShapes / nestRingsByContainment.ringContains はいずれも resolveLeafShape の
-// RAW representative 座標を消費する。シームをまたいで隣接する 2 末端 (+179 付近 と −179
-// 付近) は representative 空間で ~360° 離れて格納され得るため、整列せず U06 union に
-// 渡すと「逆回り ~358°」で別片に散らばる。共有ヘルパ alignMultiPolygon /
-// referenceLonForMultiPolygon (drill / 集約 union / unwrapShape と同一の単一真実源) で
-// 共通 world-turn へ揃えてから演算することを固定する。
+// 結合する末端の形（leaf-union.ts の uniteLeafShapes）と輪の入れ子の判定（nestRingsByContainment）は、
+// 保存された経度のまま頂点を受け取る。日付変更線をまたいで隣り合う 2 つの末端（+179 付近と −179 付近）は、
+// 保存の経度では約 360 度離れているので、そのまま和を取ると別々の片に散らばる。alignMultiPolygon で
+// 共通の周へ揃えてから演算することを固定する。
 
 import { describe, expect, it } from 'vitest';
 
@@ -15,14 +13,14 @@ import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { createLeafFeature, type Feature, type LeafFeature } from '../feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, RING_KIND } from '../ring';
-import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
+import { createVertex, type Vertex } from '../vertex';
 import {
   MERGE_STATUS,
   buildMergeProposal,
   type MergeProposal,
 } from './proposal';
 import { parentNone, propertyNew } from './decision';
-import { makeIdPorts, COLOR } from './fixtures';
+import { makeIdPorts, storeOf, COLOR } from './fixtures';
 import { createBasicAttributes } from '../attributes';
 
 /** A quad leaf from an explicit (possibly seam-folded / reordered) coordinate ring. */
@@ -75,18 +73,30 @@ function donutLeaf(
   return { feature, vertices };
 }
 
-function storeOf(...leaves: readonly { vertices: readonly Vertex[] }[]): VertexStore {
-  const all: Vertex[] = [];
-  for (const l of leaves) all.push(...l.vertices);
-  return createVertexStore(all);
-}
+type Leaf = ReturnType<typeof quadLeaf>;
 
-function proposalOf(r: ReturnType<typeof buildMergeProposal>): MergeProposal {
-  if (r.status !== MERGE_STATUS.Proposal) {
-    throw new Error(`expected proposal, got ${JSON.stringify(r)}`);
-  }
+/** 末端の面を `order` の並びで 1 つに結合した提案。 */
+function merge(leaves: readonly Leaf[], order: readonly Leaf[] = leaves): MergeProposal {
+  const r = buildMergeProposal({
+    features: leaves.map((l) => l.feature),
+    vertices: storeOf(...leaves),
+    targetIds: order.map((l) => l.feature.id),
+    parentDecision: parentNone,
+    propertyDecision: propertyNew({ attributes: createBasicAttributes('結合', 0, 100), color: COLOR }),
+    ids: makeIdPorts(),
+  });
+  if (r.status !== MERGE_STATUS.Proposal) throw new Error(`expected proposal, got ${JSON.stringify(r)}`);
   return r.proposal;
 }
+
+/** 西・南・東・北の端を渡した矩形の 4 点。経度は折り返す。 */
+const box = (w: number, so: number, e: number, n: number): WorldCoordinate[] =>
+  [
+    [w, so],
+    [e, so],
+    [e, n],
+    [w, n],
+  ].map(([lon, lat]) => createCoordinate(wrapLonDeg(lon!), lat!));
 
 /** Count distinct territory (outer) rings in a built shape. */
 function territoryRingCount(features: readonly Feature[], resultId: FeatureId): number {
@@ -97,7 +107,7 @@ function territoryRingCount(features: readonly Feature[], resultId: FeatureId): 
   return result.shape.rings.filter((r) => r.kind === 'territory').length;
 }
 
-describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => {
+describe('U30 結合 — 世界シーム整列', () => {
   it('シームをまたいで隣接する 2 末端の論理和が 1 連続片へ結合される (~360° に散らばらない)', () => {
     // A: 経度 [170,180]×[0,10] (東端). B: 経度 [-180,-170]×[0,10] (西端, representative).
     // 連続フレームでは 180 == -180 を共有辺として隣接し [170,190]×[0,10] の 1 矩形。
@@ -113,22 +123,7 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
       createCoordinate(-170, 10),
       createCoordinate(-180, 10),
     ]);
-    const features = [a.feature, b.feature];
-    const store = storeOf(a, b);
-
-    const result = buildMergeProposal({
-      features,
-      vertices: store,
-      targetIds: [a.feature.id, b.feature.id],
-      parentDecision: parentNone,
-      propertyDecision: propertyNew({
-        attributes: createBasicAttributes('merged', 0, 100),
-        color: COLOR,
-      }),
-      ids: makeIdPorts('seam'),
-    });
-
-    const proposal = proposalOf(result);
+    const proposal = merge([a, b]);
     // Aligned union joins the seam-adjacent rectangles into a SINGLE territory.
     // Without alignment they land ~360° apart and the union yields two disjoint
     // territory rings (the regression this fixes).
@@ -151,22 +146,7 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
       createCoordinate(-170, 0),
       createCoordinate(-170, 10),
     ]);
-    const features = [a.feature, b.feature];
-    const store = storeOf(a, b);
-
-    const result = buildMergeProposal({
-      features,
-      vertices: store,
-      targetIds: [a.feature.id, b.feature.id],
-      parentDecision: parentNone,
-      propertyDecision: propertyNew({
-        attributes: createBasicAttributes('merged', 0, 100),
-        color: COLOR,
-      }),
-      ids: makeIdPorts('seam2'),
-    });
-
-    const proposal = proposalOf(result);
+    const proposal = merge([a, b]);
     expect(territoryRingCount(proposal.nextFeatures, proposal.resultFeatureId)).toBe(1);
   });
 
@@ -174,7 +154,7 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
     // A の東端頂点 (180) と B の西端頂点 (-180) は周期的に同一点である。整列は連続フレーム (>180°)
     // で union するため、整列結果をそのまま新規作成すると、新頂点が 190° のような representative
     // ではない値で格納される。その結果、representative で格納された旧頂点 (-170 など) と coordKey
-    // が一致せず、remap の対象から漏れる (Codex finding 3)。coordKey と格納値を representative へ
+    // が一致せず、remap の対象から漏れる。coordKey と格納値を representative へ
     // 正規化することで、(1) 新頂点がすべて |lon|<=180 になり、(2) 共有点を含む旧頂点が漏れなく
     // remap される。
     const a = quadLeaf('a', [
@@ -189,32 +169,17 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
       createCoordinate(-170, 10),
       createCoordinate(-180, 10),
     ]);
-    const features = [a.feature, b.feature];
-    const store = storeOf(a, b);
-
-    const result = buildMergeProposal({
-      features,
-      vertices: store,
-      targetIds: [a.feature.id, b.feature.id],
-      parentDecision: parentNone,
-      propertyDecision: propertyNew({
-        attributes: createBasicAttributes('merged', 0, 100),
-        color: COLOR,
-      }),
-      ids: makeIdPorts('remap'),
-    });
-
-    const proposal = proposalOf(result);
+    const proposal = merge([a, b]);
     // (1) 結果の頂点は全て representative（この形では 4 角が全部元の頂点のままで、新しく
     //     採番する頂点は無い。B136）。
     for (const v of proposal.nextVertices.byId.values()) {
       expect(Math.abs(v.coordinate.lon)).toBeLessThanOrEqual(180);
     }
-    // (2) 結合後も角に残る旧頂点 (各矩形の外側 2 角 ×2 = 4) は、座標が同じなので結果地物が元の id
-    // と体のまま参照する (B136。以前は周期同一の新頂点へ remap していた)。整列前は新頂点が 190° で
+    // (2) 結合後も角に残る旧頂点 (各矩形の外側 2 角 ×2 = 4) は、座標が同じなので結果地物が元の id と
+    // 実体のまま参照する (B136。以前は周期同一の新頂点へ remap していた)。整列前は新頂点が 190° で
     // 格納され、−170° 角の旧頂点が coordKey 不一致で取りこぼされていた (FR-95 取りこぼし。現在の
-    // 仕様では「元の id を参照せず新しい id になる」不具合として現れる)。継ぎ目の端 (±180,0)・
-    // (±180,10) は、和の南北の辺の一直線上に乗るため集合演算で消去されるが、長い辺の有無にかかわらず
+    // 仕様では「元の id を参照せず新しい id になる」不具合として現れる)。継ぎ目の端 (±180,0)・(±
+    // 180,10) は、和の南北の辺の一直線上に乗るため集合演算で消去されるが、長い辺の有無にかかわらず
     // 元の頂点を復元する (B279) ので、結果地物の辺に残る。周期同一の 2 点は先に現れた a の id を
     // 参照し、b の id はそこへ統合する対応になる。合わせて 6 つの旧頂点を参照する。
     const resultLeaf = proposal.nextFeatures.find((f) => f.id === proposal.resultFeatureId);
@@ -243,22 +208,7 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
       createCoordinate(50, 10),
       createCoordinate(40, 10),
     ]);
-    const features = [a.feature, b.feature];
-    const store = storeOf(a, b);
-
-    const result = buildMergeProposal({
-      features,
-      vertices: store,
-      targetIds: [a.feature.id, b.feature.id],
-      parentDecision: parentNone,
-      propertyDecision: propertyNew({
-        attributes: createBasicAttributes('merged', 0, 100),
-        color: COLOR,
-      }),
-      ids: makeIdPorts('disj'),
-    });
-
-    const proposal = proposalOf(result);
+    const proposal = merge([a, b]);
     expect(territoryRingCount(proposal.nextFeatures, proposal.resultFeatureId)).toBe(2);
   });
 
@@ -304,22 +254,7 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
       createCoordinate(-160, 20),
       createCoordinate(-170, 20),
     ]);
-    const features = [donut.feature, neighbor.feature];
-    const store = storeOf(donut, neighbor);
-
-    const result = buildMergeProposal({
-      features,
-      vertices: store,
-      targetIds: [donut.feature.id, neighbor.feature.id],
-      parentDecision: parentNone,
-      propertyDecision: propertyNew({
-        attributes: createBasicAttributes('merged', 0, 100),
-        color: COLOR,
-      }),
-      ids: makeIdPorts('donut'),
-    });
-
-    const proposal = proposalOf(result);
+    const proposal = merge([donut, neighbor]);
     const merged = proposal.nextFeatures.find((f) => f.id === proposal.resultFeatureId);
     if (merged === undefined || merged.kind !== 'leaf') {
       throw new Error('merged result leaf not found');
@@ -338,7 +273,7 @@ describe('U30 結合 — 世界シーム整列 (root cause A 横展開)', () => 
 //
 // 保存形式は「隣り合う頂点は最短方向で繋がっている」と仮定して経度を連続量へ戻すので、
 // 1 辺で 180 度以上を渡る形は保存して読み直すと必ず別の形になる。追加の道具では既に
-// 断っているので、結合でも同じ関門を通す (増分 3 の手直し / 教訓 5.29 単一真実源)。
+// 断っているので、結合でも同じ検査を通す (教訓 5.29 単一真実源)。
 
 /** 結果の末端地物を保存の値から読み直し、連続へ戻した形の面積（外周は足し、穴は引く）。 */
 function resultAreaAfterReload(p: MergeProposal): number {
@@ -387,19 +322,7 @@ describe('U30 結合 — 和が消した一直線上の頂点を挿し直し、�
       createCoordinate(0, 10),
     ]);
 
-    const result = buildMergeProposal({
-      features: [a.feature, b.feature],
-      vertices: storeOf(a, b),
-      targetIds: [a.feature.id, b.feature.id],
-      parentDecision: parentNone,
-      propertyDecision: propertyNew({
-        attributes: createBasicAttributes('merged', 0, 100),
-        color: COLOR,
-      }),
-      ids: makeIdPorts('wide'),
-    });
-
-    const proposal = proposalOf(result);
+    const proposal = merge([a, b]);
     expect(resultAreaAfterReload(proposal)).toBeCloseTo(340 * 10, 6);
     const ids = resultVertexIds(proposal);
     for (const id of ['wa-v1', 'wa-v4', 'wb-v1', 'wb-v4']) expect(ids.has(asVertexId(id))).toBe(true);
@@ -428,19 +351,7 @@ describe('U30 結合 — 和が消した一直線上の頂点を挿し直し、�
       createCoordinate(0, -70),
     ]);
 
-    const result = buildMergeProposal({
-      features: [p.feature, q.feature],
-      vertices: storeOf(p, q),
-      targetIds: [p.feature.id, q.feature.id],
-      parentDecision: parentNone,
-      propertyDecision: propertyNew({
-        attributes: createBasicAttributes('merged', 0, 100),
-        color: COLOR,
-      }),
-      ids: makeIdPorts('pole'),
-    });
-
-    const proposal = proposalOf(result);
+    const proposal = merge([p, q]);
     // P: 北の折れ線と緯度 -90 の間（台形 4 つと 89 度幅の台形 1 つ）。Q: 北の台形。
     const pArea = 90 * (20 + 25) / 2 + 90 * (25 + 20) / 2 + 90 * (20 + 25) / 2 + 89 * (25 + 20) / 2;
     const qArea = 90 * (15 + 20) / 2;
@@ -466,48 +377,12 @@ describe('U30 結合 — 和が消した一直線上の頂点を挿し直し、�
       createCoordinate(175, 10),
     ]);
 
-    const result = buildMergeProposal({
-      features: [a.feature, b.feature],
-      vertices: storeOf(a, b),
-      targetIds: [a.feature.id, b.feature.id],
-      parentDecision: parentNone,
-      propertyDecision: propertyNew({
-        attributes: createBasicAttributes('merged', 0, 100),
-        color: COLOR,
-      }),
-      ids: makeIdPorts('seam-ok'),
-    });
-
-    const proposal = proposalOf(result);
+    const proposal = merge([a, b]);
     expect(territoryRingCount(proposal.nextFeatures, proposal.resultFeatureId)).toBe(1);
   });
 });
 
 describe('B106 離れた片の穴が結合で消えない・領土にならない', () => {
-  const box = (w: number, so: number, e: number, n: number): WorldCoordinate[] =>
-    [
-      [w, so],
-      [e, so],
-      [e, n],
-      [w, n],
-    ].map(([lon, lat]) => createCoordinate(wrapLonDeg(lon!), lat!));
-
-  function merge(a: ReturnType<typeof quadLeaf>, b: ReturnType<typeof quadLeaf>): MergeProposal {
-    return proposalOf(
-      buildMergeProposal({
-        features: [a.feature, b.feature],
-        vertices: storeOf(a, b),
-        targetIds: [a.feature.id, b.feature.id],
-        parentDecision: parentNone,
-        propertyDecision: propertyNew({
-          attributes: createBasicAttributes('結合', 0, 100),
-          color: COLOR,
-        }),
-        ids: makeIdPorts('b106'),
-      }),
-    );
-  }
-
   function ringCounts(p: MergeProposal): { territories: number; holes: number } {
     const leaf = p.nextFeatures.find((f) => f.id === p.resultFeatureId) as LeafFeature;
     const holes = leaf.shape.rings.filter((r) => r.kind === RING_KIND.Hole).length;
@@ -517,14 +392,14 @@ describe('B106 離れた片の穴が結合で消えない・領土にならな�
   it('経度 0 付近の面と、平均 181 の穴を持つ 170..190 の面（和の整列で穴が消えていた）', () => {
     const near = quadLeaf('near', box(-10, 0, 10, 20));
     const far = donutLeaf('far', box(170, 0, 190, 20), box(178, 5, 184, 8));
-    expect(ringCounts(merge(near, far))).toEqual({ territories: 2, holes: 1 });
-    expect(ringCounts(merge(far, near))).toEqual({ territories: 2, holes: 1 });
+    expect(ringCounts(merge([near, far]))).toEqual({ territories: 2, holes: 1 });
+    expect(ringCounts(merge([far, near]))).toEqual({ territories: 2, holes: 1 });
   });
 
   it('外周の平均 179・穴の平均 181（入れ子の組み立ての寄せ直しで穴が領土になっていた）', () => {
     const near = quadLeaf('near', box(-10, 0, 10, 20));
     const far = donutLeaf('far', box(168, 0, 190, 20), box(178, 5, 184, 8));
-    expect(ringCounts(merge(near, far))).toEqual({ territories: 2, holes: 1 });
+    expect(ringCounts(merge([near, far]))).toEqual({ territories: 2, holes: 1 });
   });
 });
 
@@ -549,33 +424,14 @@ describe('B105 途中の和に長い辺ができても、次の和で形が崩�
       createCoordinate(5, 50),
       createCoordinate(-5, 50),
     ]);
-    const p = proposalOf(
-      buildMergeProposal({
-        features: [a.feature, b.feature, cut.feature],
-        vertices: storeOf(a, b, cut),
-        targetIds: [a.feature.id, b.feature.id, cut.feature.id],
-        parentDecision: parentNone,
-        propertyDecision: propertyNew({
-          attributes: createBasicAttributes('結合', 0, 100),
-          color: COLOR,
-        }),
-        ids: makeIdPorts('b105'),
-      }),
-    );
-    const leaf = p.nextFeatures.find((f) => f.id === p.resultFeatureId) as LeafFeature;
-    const mp = alignMultiPolygon(resolveLeafShape(leaf.shape, p.nextVertices)!);
-    let doubled = 0;
-    mp[0]![0]!.forEach((q, i, ring) => {
-      const r = ring[(i + 1) % ring.length]!;
-      doubled += q.lon * r.lat - r.lon * q.lat;
-    });
     // 340×30 ＋ 10×70 − 重なり 10×30。
-    expect(Math.abs(doubled) / 2).toBeCloseTo(10_600, 5);
+    expect(resultAreaAfterReload(merge([a, b, cut]))).toBeCloseTo(10_600, 5);
   });
 });
 
 describe('結合の順で結果が変わらない（途中の和の長い辺）', () => {
-  const box = (w: number, s: number, e: number, n: number): WorldCoordinate[] => [
+  /** 経度を折り返さない矩形の 4 点。 */
+  const rawBox = (w: number, s: number, e: number, n: number): WorldCoordinate[] => [
     createCoordinate(w, s),
     createCoordinate(e, s),
     createCoordinate(e, n),
@@ -589,38 +445,13 @@ describe('結合の順で結果が変わらない（途中の和の長い辺）'
     ['C B A', ['c', 'b', 'a']],
     ['B C A', ['b', 'c', 'a']],
   ])('順 %s で結合でき、面積が足し算と合う', (_name, order) => {
-    const a = quadLeaf('a', box(0, 0, 120, 10));
-    const b = quadLeaf('b', box(120, 0, 240, 10));
-    const c = quadLeaf('c', box(170, -5, 250, 15));
+    const a = quadLeaf('a', rawBox(0, 0, 120, 10));
+    const b = quadLeaf('b', rawBox(120, 0, 240, 10));
+    const c = quadLeaf('c', rawBox(170, -5, 250, 15));
     const byName = new Map([['a', a], ['b', b], ['c', c]]);
-    const result = buildMergeProposal({
-      features: [a.feature, b.feature, c.feature],
-      vertices: storeOf(a, b, c),
-      targetIds: order.map((name) => byName.get(name)!.feature.id),
-      parentDecision: parentNone,
-      propertyDecision: propertyNew({
-        attributes: createBasicAttributes('merged', 0, 100),
-        color: COLOR,
-      }),
-      ids: makeIdPorts('wide'),
-    });
-    if (result.status !== MERGE_STATUS.Proposal) throw new Error(result.kind);
-    const merged = result.proposal.nextFeatures.find((f) => f.kind === 'leaf');
-    if (merged === undefined || merged.kind !== 'leaf') throw new Error('結果の末端が無い');
-    const mp = alignMultiPolygon(resolveLeafShape(merged.shape, result.proposal.nextVertices)!);
-    let area = 0;
-    for (const poly of mp) {
-      poly.forEach((ring, r) => {
-        let s = 0;
-        ring.forEach((p, i) => {
-          const q = ring[(i + 1) % ring.length]!;
-          s += p.lon * q.lat - q.lon * p.lat;
-        });
-        area += (r === 0 ? 1 : -1) * Math.abs(s / 2);
-      });
-    }
+    const merged = merge([a, b, c], order.map((name) => byName.get(name)!));
     // A 1200 + B 1200 + C 80 × 20 − C と B の重なり 70 × 10。
-    expect(area).toBeCloseTo(1200 + 1200 + 1600 - 700, 6);
+    expect(resultAreaAfterReload(merged)).toBeCloseTo(1200 + 1200 + 1600 - 700, 6);
   });
 });
 
@@ -632,7 +463,7 @@ it('B260: 180度をまたぐ斜めの境の3面は結合の並びを変えても
   ];
   const leaves = input.map((ring, i) => quadLeaf(`slant-${String(i)}`, ring.map(([x,y]) => createCoordinate(x!,y!))));
   const coordinates = (order: readonly number[]) => {
-    const p = proposalOf(buildMergeProposal({ features: leaves.map(l=>l.feature), vertices: storeOf(...leaves), targetIds: order.map(i=>leaves[i]!.feature.id), parentDecision: parentNone, propertyDecision: propertyNew({ attributes: createBasicAttributes('結合',0,100), color: COLOR }), ids: makeIdPorts('b260') }));
+    const p = merge(leaves, order.map((i) => leaves[i]!));
     const result = p.nextFeatures.find(f=>f.id === p.resultFeatureId);
     if (result?.kind !== 'leaf') throw new Error('結果の面が無い');
     return resolveLeafShape(result.shape,p.nextVertices)!.flat(2).map(c=>`${c.lon},${c.lat}`).sort();
@@ -642,22 +473,15 @@ it('B260: 180度をまたぐ斜めの境の3面は結合の並びを変えても
 });
 
 it('B260: 全体では経度を一周しても、離れた土地と180度をまたぐ穴は1周分の元の輪で記録する', () => {
-  const box = (w:number,s:number,e:number,n:number) => [[w,s],[e,s],[e,n],[w,n]].map(([x,y])=>createCoordinate(wrapLonDeg(x!),y!));
   const donut=donutLeaf('donut',box(160,0,200,30),box(175,10,185,20));
   const pieces=[quadLeaf('A',box(-160,50,-40,60)),quadLeaf('B',box(-40,50,80,60)),quadLeaf('C',box(80,50,160,60))];
   const leaves=[donut,...pieces];
   for (const order of [leaves,[...leaves].reverse()]) {
-    const p=proposalOf(buildMergeProposal({features:leaves.map(l=>l.feature),vertices:storeOf(...leaves),targetIds:order.map(l=>l.feature.id),parentDecision:parentNone,propertyDecision:propertyNew({attributes:createBasicAttributes('結果',0,100),color:COLOR}),ids:makeIdPorts('b260-wrap')}));
+    const p = merge(leaves, order);
     const result=p.nextFeatures.find(f=>f.id===p.resultFeatureId);
     if(result?.kind!=='leaf')throw new Error('結果の面が無い');
     expect(result.shape.rings.filter(r=>r.kind===RING_KIND.Territory)).toHaveLength(2);
     expect(result.shape.rings.filter(r=>r.kind===RING_KIND.Hole)).toHaveLength(1);
-    const shape=resolveLeafShape(result.shape,p.nextVertices)!;
-    const expectedArea=4300;
-    let sum=0;
-    for(const poly of alignMultiPolygon(shape))poly.forEach((r,i)=>{
-      let twice=0;r.forEach((a,j)=>{const b=r[(j+1)%r.length]!;twice+=a.lon*b.lat-b.lon*a.lat;});sum+=(i===0?1:-1)*Math.abs(twice)/2;
-    });
-    expect(sum).toBe(expectedArea);
+    expect(resultAreaAfterReload(p)).toBe(4300);
   }
 });

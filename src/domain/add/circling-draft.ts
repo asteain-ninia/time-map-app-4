@@ -1,6 +1,5 @@
-// 面の作図のうち、世界を一周する輪郭（FR-07）と、北極から南極まで届く面における土地の側に関わる操作。
-// 解釈は `world-ring/circling-draft.ts` と `world-ring/pole-span.ts` の各 1 ファイルで行い、線と点の
-// 作図にはない。
+// 面を描いている間の、世界を一周する輪郭と、北極から南極まで届く面の土地の側の扱い。形の解釈は
+// `world-ring/circling-draft.ts` と `world-ring/pole-span.ts` で行う。線と点には使わない。
 
 import type { WorldCoordinate } from '../coordinate';
 import { samePointAcrossSeam } from '../geo/seam';
@@ -53,8 +52,8 @@ interface CornerSnap {
 }
 
 /**
- * 最初の点を押す。`near` は、最初の点の位置にある既存の頂点。最初の点がまだ共有していなければ、角がその頂点を使う
- * （1 つの輪は同じ頂点を 2 回参照しない。FR-32）。
+ * 最初の点を押す。`near` は、最初の点の位置にある既存の頂点。最初の点がまだ共有されていなければ、角でその頂点を
+ * 使う（1 つの輪は同じ頂点を 2 回参照しない。FR-32）。
  */
 export function pressFirst(session: AddSession, near: CornerSnap | null): AddSession {
   const first = session.vertices[0]!;

@@ -1,22 +1,6 @@
-// 地物一覧（内部語では「台帳」。設計書 §C.5 / C4 / FR-111 = R9）。
+// 地物一覧。階層の木を仮想スクロールで出し、行の中で名前と種別を直せる。
 //
-// **これが直すもの**（現状分析 C4 / C5 / C10）:
-//   - 775 行のフラットな名前一覧を **階層ツリー＋仮想スクロール** にする（G-7）
-//   - 行が [色][展開][名前][種別][錨の本数][👁] を運ぶ（種別 = G-2 の受け口）
-//   - **同名が複数あるときだけ**見分けを足す（〈親名〉→ 階層のみち → 通し番号と座標）
-//   - **その場編集**（名前・種別）。行を選ぶと素性欄へ行かずに直せる
-//   - 「地物を検索」を絞り込み欄へ統合する（E-6。母集団の食い違い N-41 が消える）
-//
-// **行の高さは 28px 固定・折り返しなし**（設計書 §C.5）。仮想スクロールなので、
-// 5,000 行でも DOM に載るのは窓に入るぶん＋前後 2 行だけである。
-//
-// **母集団は「現在時刻 / 通史」の 2 つのまま**（U-18 の裁定、§N-14 の (A)）。
-//
-// **表示条件で隠した地物も行は消さない**（増分 4 の手直し B1 / 決定 (2)）。一覧は
-// 「探す」ための場所なので、隠したものが消えると **隠したこと自体を取り消せなくなる**
-// （設計書 §C.5「設定も解除もこの 1 か所」／ N-40 の再発）。行に 🚫 が付き、同じ
-// ボタンで戻せる。地図に描くかどうかの判定そのものは描画・当たり判定と同じ 1 本
-// （`hiddenReasonsUnderFilter`）で、ここに別の規則を書かない（教訓 5.29）。
+// 表示条件で隠した地物も行は消さず 🚫 を付ける。消すと、隠したことを取り消す場所が無くなる。
 
 import {
   useCallback,
@@ -77,7 +61,7 @@ import { LEDGER_MODE } from './ledger-state';
 import { LEDGER_STRINGS } from './strings';
 import { HIDDEN_REASON, type HiddenReason } from './visibility';
 
-/** その場編集の結果。null なら通った、文字列なら断られた理由（G-20 / G-23 の共通枠へ）。 */
+/** その場編集の結果。null なら成功、文字列なら断った理由。 */
 export type LedgerQuickEdit = (
   featureId: FeatureId,
   patch: { readonly name?: string; readonly kindLabel?: string },
@@ -89,55 +73,35 @@ export interface FeatureLedgerProps<S> {
   readonly getTime: () => TimePoint;
   /** 行を選んだら視点を合わせる（U-4）。 */
   readonly onFocusFeatureCamera?: (featureId: FeatureId) => void;
-  /** 年を移る口（B541）。省略すると店の `setCurrentTime` を直接呼ぶ。 */
+  /** 年を移る口。省略すると店の `setCurrentTime` を直接呼ぶ。 */
   readonly onMoveTime?: MoveTime;
-  /** 別の行を選ぶ前に、右の欄の打ちかけへの返事を待つ（B385）。 */
+  /** 別の行を選ぶ前に、右の欄の打ちかけへの返事を待つ。 */
   readonly askBeforeRowSelect?: (featureId: FeatureId, proceed: () => void, validate: () => boolean) => boolean;
   /** その場編集（名前・種別）。合成ルートが `recordCommand` の 1 本へ繋ぐ。 */
   readonly onQuickEdit?: LedgerQuickEdit;
-  /**
-   * 拒否理由の共通枠（オプションバーの「次の一手」＋状態行）へ出す口。
-   * **`null` を渡すと断りを取り下げる**（正しくやり直せたのに理由が残らないように）。
-   */
+  /** 断った理由を出す先。`null` を渡すと取り下げる。 */
   readonly onRefusal?: (
     message: string | null,
     actions?: readonly OptionBarAction[],
   ) => void;
   /**
-   * **通ったことを状態行へ出す口**（2026-09-06、2 回目の手直し）。
-   *
-   * 断りは状態行に残る規約（K-7）なので、断られた操作をやり直して通っても古い断りが
-   * 居座って「直っていない」ように読める。`onRefusal(null)` は「次の一手」を下ろすだけ
-   * で状態行には手を出さないので、**通った事実を書いて上書きする**口が別に要る。
+   * 成功時のメッセージを状態行に出すためのコールバック。`onRefusal(null)` は状態行の古い断りを
+   * 消さないので、やり直して成功したらこちらで上書きする。
    */
   readonly onResult?: (message: string) => void;
-  /**
-   * 絞り込み欄へフォーカスを移す要求の受け口（Ctrl+F ＝「地物を検索」の行き先。E-6）。**DOM を
-   * 名前で探さない**ための最小限のインターフェースである（結合点 #3 の反省）。
-   */
+  /** 絞り込み欄へフォーカスを移す要求（Ctrl+F）を受け取る口。 */
   readonly filterFocus?: LedgerFilterFocusStore;
-  /**
-   * 鍵盤・メニューからの指図（F2）の口（手直し B8）。
-   * 合成ルートが `CommandRegistry` に繋ぐ。
-   */
+  /** キーボードやメニューからの指示（F2）を受け取る口。 */
   readonly commands?: LedgerCommandStore;
-  /**
-   * 一覧の行を右クリックしたときのコールバック（設計書 §I.3 の「台帳の行」。増分 5 からの持ち
-   * 越し）。合成ルートが **地図と同じ右クリックの仕組み**（`ContextMenuRequest`）へ渡す。メニューの
-   * 組み立ても実行も 1 本に統一するため、ここは座標と対象を渡すだけである。未設定ならブラウザの
-   * 既定のメニューが表示される（従来どおり）。
-   */
+  /** 一覧の行の右クリック。地図と同じメニューを開く。 */
   readonly onRowContextMenu?: (featureId: FeatureId, clientX: number, clientY: number) => void;
-  /**
-   * その場編集の入力途中の状態を、文書の入れ替え前の確認に反映するためのインターフェース（所有者の
-   * 決まり2026-12-20）。合成ルートが保持し、ファイル操作の側と共有する。
-   */
+  /** その場編集の入力途中の内容を、文書を入れ替える前の確認に数えるための口。 */
   readonly draftStatus?: LedgerDraftStatusStore;
   /** 状態行。通史の行から年を動かせなかった理由を出す。 */
   readonly statusMessages?: StatusMessageStore;
 }
 
-/** 行の 👁 が押されたときに何をするか（手直し B1）。 */
+/** 行の 👁 が押されたときに何をするか。 */
 type EyeAction =
   | { readonly kind: 'hide' }
   | { readonly kind: 'showIndividual' }
@@ -161,10 +125,8 @@ function hiddenTitleOf(reason: HiddenReason, kindLabel: string): string {
 /**
  * 🚫 を押したときの行き先。
  *
- * **「設定も解除もこの 1 か所」**（設計書 §C.5）。個別に隠したものはそのまま戻し、
- * 種別（札）で隠れているものは **その札の［非表示］を外す**（行のボタンからしか
- * 辿れない利用者が、隠したことを取り消せなくならないように）。点線面・深さは
- * 1 件だけ戻すという意味が無い軸なので、断って「表示 ▾」へ案内する。
+ * 個別の非表示は戻し、種別で隠れているものはその種別の非表示を外す。点・線・面と深さは 1 件だけ
+ * 戻せないので、断って「表示 ▾」へ案内する。
  */
 function eyeActionOf(reason: HiddenReason | null, kindLabel: string): EyeAction {
   if (reason === null) return { kind: 'hide' };
@@ -184,30 +146,20 @@ function ledgerRowId(featureId: FeatureId): string {
   return `ledger-row-${idToString(featureId)}`;
 }
 
-/** 一覧の行 1 つぶんの見た目。**28px 固定**なので中身は 1 行に収める。 */
 function LedgerRowView(props: {
   readonly row: LedgerRow;
   /** 窓の外でも描き続ける行（編集中）の、窓の上端からの位置（px）。窓の中の行は null。 */
   readonly pinnedTop: number | null;
   readonly active: boolean;
-  /** 対象の印が付いているか（`markedFeatures`。増分 7 / 設計書 §D.5）。 */
   readonly marked: boolean;
   /** 印をつけ外しする。 */
   readonly onToggleMark: () => void;
-  /**
-   * 印を付けられない理由（`null` なら付けられる）。**読み取り専用のときは付けられない**（司令塔の
-   * 決定 (11)）―― 印は「まとめて直す相手」なので、直せない状態で付けても次にできることが無い。
-   * 灰色にするだけでなく理由を表示する（教訓 5.26）。
-   */
+  /** 印を付けられない理由（`null` なら付けられる）。 */
   readonly markDisabledReason: string | null;
-  /** 行を右クリックした（設計書 §I.3 の「台帳の行」。増分 5 からの送り）。 */
   readonly onContextMenu?: ((clientX: number, clientY: number) => void) | undefined;
   /** その場編集の欄と、その最初の値。編集していなければ null。 */
   readonly editing: { readonly field: 'name' | 'kindLabel'; readonly initialValue: string } | null;
-  /**
-   * 行をクリックした。`markToggle` が真なら **選ぶのではなく印を付け外しする**（Ctrl/⌘ ＋クリック。
-   * 設計書 §C.5 の「☐ 対象チェック（Ctrl+クリック）」/ V8）。
-   */
+  /** 行をクリックした。`markToggle`（Ctrl/⌘ ＋クリック）なら、選ばずに印を付け外しする。 */
   readonly onSelect: (markToggle: boolean) => void;
   readonly onToggleExpand: () => void;
   readonly onEye: () => void;
@@ -260,26 +212,18 @@ function LedgerRowView(props: {
         props.onContextMenu === undefined
           ? undefined
           : (e) => {
-              // 台帳の行の右クリック（設計書 §I.3。増分 5 からの引き継ぎ）。ブラウザの既定の
-              // メニューは出さず、地図と **同じ 1 本**のメニュー組み立て・実行処理を通す。
               e.preventDefault();
               props.onContextMenu?.(e.clientX, e.clientY);
             }
       }
     >
-      {/*
-        **対象の印**（`markedFeatures`。増分 7 / 設計書 §D.5・§C.5 の「☐ 対象チェック」）。
-        選択（0 か 1 件）とは別概念で、まとめて片付ける相手の集合である。升目は
-        「入れると入る」向きなので、ラベルは「対象」で通す。
-      */}
       <input
         type="checkbox"
         className="ledger__mark"
         data-testid={`ledger-mark-${id}`}
         aria-label={LEDGER_STRINGS.markAria(row.name)}
         checked={marked}
-        // 一覧は Tab キーのフォーカス停止位置を 1 つにし、行の中は矢印キーで移動する（WAI-ARIA の
-        // ツリー操作の慣例。バグ狩り 2026-11-08 の 3 回目 1-6）。行の要素は Tab 順序に含めない。
+        // 行の中の要素は Tab の順に入れない。一覧で Tab の止まる位置は 1 つで、中は矢印キーで動く。
         tabIndex={-1}
         disabled={markDisabledReason !== null}
         title={markDisabledReason ?? undefined}
@@ -331,13 +275,10 @@ function LedgerRowView(props: {
           type="button"
           className="ledger__name"
           tabIndex={-1}
-          // T-1: 役割が同じ testid を持ち越す（一覧の行を選ぶ）。22 本の E2E がこれを使う。
           data-testid={`feature-list-item-${id}`}
           aria-pressed={active}
           title={row.qualifier === null ? row.name : `${row.name} ${row.qualifier}`}
           onClick={(e) => onSelect(e.ctrlKey || e.metaKey)}
-          // **読むだけでも同じ理由を出す**（手直し B11）。旧版は編集できないとき
-          // ダブルクリックが黙って何もしなかったので、「壊れている」と読めた。
           onDoubleClick={() => onStartEdit('name')}
         >
           <span className="ledger__name-text">{row.name}</span>
@@ -408,12 +349,10 @@ function LedgerRowView(props: {
 }
 
 /**
- * その場編集の入力欄。Enter で確定、Escape でやめる（値は親が確定させる）。
+ * その場編集の入力欄。Enter で確定、Escape でやめる。
  *
- * **やめ方は 2 通りで、意味が違う**（2026-09-06、2 回目の手直し）。Escape は利用者が
- * 自分でやめたのだから黙ってよい（`onCancel`）。焦点が外れたのは **状態行やモードの
- * ボタンを押しただけ**のことがあり、利用者から見れば打ちかけが理由なく消えるので、
- * 理由を出す側へ流す（`onBlurAway`）。旧版は両方を `onCancel` 1 本に流していた。
+ * ほかの場所を押してフォーカスが外れたときは、入力が消えた理由を出すので `onCancel` と分ける
+ * （`onBlurAway`）。
  */
 export function InlineInput(props: {
   readonly testid: string;
@@ -428,7 +367,7 @@ export function InlineInput(props: {
   const { testid, ariaLabel, initial, onCommit, onCancel, onBlurAway, onValueChange } = props;
   const [value, setValue] = useState(initial);
   const ref = useRef<HTMLInputElement | null>(null);
-  /** 日本語変換を確定する Enter・取り消す Escape を、保存・やめると取り違えない（素性欄の 3 欄と同じ）。 */
+  /** 日本語変換の Enter・Escape を、確定・やめると取り違えない。 */
   const ime = useImeComposition();
   useEffect(() => {
     ref.current?.focus();
@@ -468,8 +407,8 @@ export function InlineInput(props: {
   );
 }
 
-// ボタンを取り除く直前なら、焦点がそこにあるかを確かめられる。取り除いた後では
-// 別の場所で焦点が外れた場合と区別できない。
+// ボタンを取り除く直前に、フォーカスがそこにあるかを確かめる。取り除いた後では、別の場所で外れた
+// 場合と区別できない。
 function LedgerButton({
   onFocusedButtonRemoved,
   ...props
@@ -502,7 +441,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     statusMessages,
   } = props;
 
-  // 購読するのは、行の中身が変わりうる入力だけ（教訓 5.6: 根と年は fresh に読む）。
   const domain = useStore(store, (s) => s.domain);
   const currentTime = useStore(store, (s) => s.currentTime);
   const activeFeature = useStore(store, (s) => s.activeFeature);
@@ -518,12 +456,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
   /**
-   * その場編集の下書き（増分 4 の手直し G1）。
-   *
-   * **始めたときの文脈（年・鍵・道具）を一緒に持つ。** 旧版は「どの地物のどの欄か」
-   * しか持っていなかったので、**年 A で打ち始めて年 B へ移ってから Enter を押すと、
-   * 年 A のつもりで打った名前が年 B へ保存された**（保存は「いま見ている年」に効く）。
-   * 文脈が変わったら下書きは捨てる（K-5「一時的 UI 状態は全経路で破棄する」）。
+   * その場編集の下書き。始めたときの年・編集ロック・ツールを一緒に持ち、変わったら捨てる。
+   * 持たないと、ある年で打った名前が、移った先の年へ保存される。
    */
   const [editing, setEditing] = useState<{
     readonly featureId: FeatureId;
@@ -540,7 +474,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   const filterInputRef = useRef<HTMLInputElement | null>(null);
   const filterIme = useImeComposition();
 
-  // Ctrl+F（メニューの「地物を検索」）の行き先（E-6）。
+  // Ctrl+F（メニューの「地物を検索」）の行き先。
   useEffect(() => {
     if (filterFocus === undefined) return;
     return filterFocus.subscribe(() => {
@@ -551,24 +485,18 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     });
   }, [filterFocus]);
 
-  // --- 母集団（現在時刻） -----------------------------------------------------
+  // 母集団は、その年に存在する地物の全部。
   //
-  // **その年に居る地物ぜんぶ**が母集団である（手直し B1 / 決定 (2)）。表示条件で
-  // 隠れているものは 🚫 を付けて残す ―― 消すと「隠したことを取り消す」導線が
-  // 一覧から消えてしまう（設計書 §C.5「設定も解除もこの 1 か所」）。
-  //
-  // **`featuresAt` は 1 回だけ呼ぶ**（教訓 5.30 過剰計算の戒め）。母集団と親子関係を
-  // 別々の memo で作ると、時刻を動かすたびに O(履歴 × 錨) の走査が 2 回走る
-  // （`SidebarContent.test.tsx` の「featuresAt を 1 回だけ」がこれを固定している）。
+  // `featuresAt` は 1 回だけ呼ぶ。母集団と親子関係を別々に作ると、時刻を動かすたびに同じ走査が 2 回
+  // 走る。
   const { ledgerFeatures, forest, hiddenCount } = useMemo(() => {
     const root = getRoot();
     const time = getTime();
     const all = featuresAt(root, time);
     const resolution = resolveDisplayFor(root, time, displayControl);
-    // 隠れている理由の判定は **描画・当たり判定と同じ 1 つの処理**（教訓 5.29）。まとめて 1 回の
-    // 走査で求める（1 件ずつ問い合わせると件数の二乗になる）。
+    // まとめて 1 回の走査で求める。1 件ずつ問い合わせると件数の 2 乗になる。
     const hiddenReasons = hiddenReasonsUnderFilter(resolution, filter, all);
-    // 代表点は **重複名のものだけ**（実データで 12 件）。全件やると毎回 5 万頂点を走る。
+    // 代表点を出すのは同名の地物だけ。全件だと毎回すべての頂点を走る。
     const dup = duplicateNamedIds(all);
     const points =
       dup.size === 0
@@ -585,13 +513,12 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       forest: buildForest(all),
       hiddenCount: hiddenReasons.size,
     };
-    // domain / currentTime は購読の門で、中身は getRoot / getTime から fresh に読む。
+    // domain と currentTime は作り直すきっかけで、中身は getRoot / getTime から読む。
   }, [getRoot, getTime, domain, currentTime, filter, displayControl]);
 
   /** いまの年に居る地物の id。 */
   const currentIds = useMemo(() => new Set(ledgerFeatures.map((f) => f.id)), [ledgerFeatures]);
 
-  // --- 行の組み立て -----------------------------------------------------------
   const built = useMemo(
     () =>
       buildLedgerRows({
@@ -616,12 +543,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     ],
   );
 
-  // --- 通史（錨の一覧）--------------------------------------------------------
-  //
-  // **押せるかどうかは「その錨の年」で決める**（手直し G3）。旧版は現在時刻の表示条件で
-  // 判定していたので、**いま存在しない地物の履歴行がすべて押せなかった** ―― 過去に
-  // 消えた国や、まだ現れていない国の年へ飛べないという、通史の目的そのものを潰す形に
-  // なっていた。行を押すとまずその年へ移るのだから、判定もその年で行う。
+  // 押せるかどうかは、その歴史の錨の年で決める。現在時刻で決めると、いま存在しない地物の年へ
+  // 飛べない。
   const historyRows = useMemo(() => {
     if (ledger.mode !== LEDGER_MODE.History) return { rows: [], total: 0, hiddenCount: 0 };
     const root = getRoot();
@@ -636,9 +559,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       readonly hidden: boolean;
       readonly start: TimePoint;
     }[] = [];
-    // 同じ年の歴史の錨がいくつも並ぶので、**年ごとに 1 回だけ**判定して使い回す（教訓 5.30）。
-    // 歴史の錨 1 本ごとに判定し直すと、実データ（履歴 689 本 × 地物 775 件）で 50 万回級の
-    // 判定になり、通史の一覧を開いただけで固まる。
+    // 同じ年の歴史の錨が並ぶので、年ごとに 1 回だけ判定する。1 本ごとに判定すると、
+    // 通史を開いただけで固まる。
     const hiddenCache = new Map<string, ReadonlyMap<FeatureId, unknown>>();
     const hiddenAt = (at: TimePoint): ReadonlyMap<FeatureId, unknown> => {
       const key = formatTimePoint(at);
@@ -656,7 +578,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     for (const history of root.histories) {
       for (const entry of history.series.entries) {
         const owner = entry.anchor.snapshot.features.find((f) => f.id === history.featureId);
-        // 形の無い年の行は、名前を記録から引く（仮決定 74。B631）。
+        // 形の無い年の行は、名前を記録から引く。
         const name =
           owner !== undefined
             ? featureDisplayName(owner)
@@ -664,7 +586,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
               idToString(history.featureId));
         const label = LEDGER_STRINGS.historyRowLabel(formatTimePoint(entry.start), name);
         total += 1;
-        // B704: 通史でも、その錨に記録された種別で同じ絞り込みを使えるようにする。
+        // 通史でも、その錨に記録された種別で同じ絞り込みを使えるようにする。
         if (query !== '' && !foldForFilter(`${label} ${owner?.kindLabel ?? ''}`).includes(query)) continue;
         const hidden = hiddenAt(entry.start).get(history.featureId) !== undefined;
         if (hidden) hiddenCount += 1;
@@ -691,11 +613,10 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   const rowCount = isHistory ? historyRows.rows.length : built.rows.length;
 
   /**
-   * **表示中の全部に印を付ける／外す**。絞り込み中は件数と同じ一致集合に掛ける（B162/B1206）。
-   * 道筋として残る親、手で開いた一致しない子、選択のために残る行は結果ではない。
-   * 仮想化や木の折り畳みは結果の件数を変えない。絞り込みが無ければ従来どおり一覧に出る行だけ。
+   * 表示中の全部に印を付ける／外す。絞り込み中は一致した地物だけが対象で、絞り込みに一致した地物の
+   * 親として残る行や、選択のために残る行は含めない。
    */
-  // B1120: ボタンの可否と、実際に印を付け外しする母集合を一致させる。
+  // ボタンの可否と、実際に印を付け外しする母集合を一致させる。
   const visibleMarkIds = useMemo(
     () => ledger.query.trim() !== ''
       ? [...built.matchedIds]
@@ -731,8 +652,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     .map((at) => ({ at, row: built.rows[at]! }));
   const activeRow = renderedRows.find(({ row }) => row.featureId === activeFeature)?.row;
 
-  // 表示領域の高さを測る（レイアウトのある環境だけ実際の値が入る。jsdom では 0 のままなので
-  // `ledgerWindow` が先頭数行を返す＝教訓 5.49）。
+  // 表示領域の高さを測る。レイアウトの無い環境では 0 のまま。
   useLayoutEffect(() => {
     const el = scrollerRef.current;
     if (el === null) return;
@@ -748,9 +668,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     };
   }, []);
 
-  // **母集団が縮んだら、スクロール位置も一緒に詰める**（手直し G4）。5,000 件の下端を
-  // 見ているところで絞り込むと、`scrollTop` が行の総高さを超えたままになり、窓が
-  // 「行の無いところ」を指して一瞬まっさらになる（教訓 5.5: 依存する状態は変化時に再検証）。
+  // 行が減ったら、スクロール位置も詰める。詰めないと行の無い所を指して、一瞬何も出ない。
   useLayoutEffect(() => {
     const el = scrollerRef.current;
     const max = Math.max(0, rowCount * LEDGER_ROW_HEIGHT - viewportHeight);
@@ -758,10 +676,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     setScrollTop((prev) => (prev > max ? max : prev));
   }, [rowCount, viewportHeight]);
 
-  // **絞り込みの条件が変わったら先頭へ戻す**（バグ狩り 2026-11-08 の 1-7）。上の詰めは
-  // 「行の総高さを超えたとき」だけなので、結果が少し残る位置（9 件の途中）では前の位置のまま止まり、
-  // 探した名前そのもの（先頭の行）が窓の外に隠れて、絞り込みが効いていないように見えた。
-  // 選んでいる行へ寄せるのは選択が変わったときだけ（下の `revealSelectedRow`）で、条件の変更では動かさない。
+  // 絞り込みの条件が変わったら先頭へ戻す。戻さないと、一致した先頭の行が窓の外に隠れる。
   const queryRef = useRef(ledger.query);
   useLayoutEffect(() => {
     if (queryRef.current === ledger.query) return;
@@ -771,8 +686,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     setScrollTop(0);
   }, [ledger.query]);
 
-  // **プロジェクトを開き直したら先頭へ**（手直し B10）。一覧のセッション状態は store が
-  // 捨てるが、スクロール位置は画面側の状態なので、印を見て自分で戻す（K-5）。
+  // プロジェクトを開き直したら先頭へ戻す。
   const loadNonceRef = useRef(projectLoadNonce);
   useLayoutEffect(() => {
     if (loadNonceRef.current === projectLoadNonce) return;
@@ -783,7 +697,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     setEditing(null);
   }, [projectLoadNonce]);
 
-  // B170: 通史の矢印は **焦点だけ** を動かす。年と選択を変えるのは既存のボタン操作だけ。
+  // 通史の矢印キーはフォーカスだけを動かす。年と選択を変えるのはボタンを押したとき。
   const [historyFocusAttempt, setHistoryFocusAttempt] = useState(0);
   const pendingHistoryFocus = useRef<{
     readonly rows: typeof historyRows.rows;
@@ -821,7 +735,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     pendingHistoryFocus.current = button === null
       ? { rows: historyRows.rows, index, origin, loadNonce: projectLoadNonce }
       : null;
-    // スクロールが制限されてもこの操作の描画で一回だけ試す。後から手でスクロールした時まで持ち越さない。
+    // この操作の描画で 1 回だけ試す。後から手でスクロールしたときまで持ち越さない。
     if (button === null) setHistoryFocusAttempt((attempt) => attempt + 1);
     if (next !== scroller.scrollTop) {
       scroller.scrollTop = next;
@@ -845,11 +759,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     else if (index < 0) filterInputRef.current?.focus();
   };
 
-  // --- 選ぶ -------------------------------------------------------------------
-  //
-  // 描画ごとに変わる値を読むハンドラーは、この部品では `useCallback` でなく `useLatestHandler` で作る。
-  // `useCallback` を並べると、前の描画の行が一覧を使うたびに残り続ける（B791）。
-  // 確認の答えを待つ選択も、答えた時点の中身で動く（道具を捨てると視点を合わせる可否が変わる）。
+  // 描画ごとに変わる値を読むハンドラーは、`useCallback` でなく `useLatestHandler` で作る。
+  // `useCallback` を並べると、前の描画の行が残り続ける。
   const selectFeature = useLatestHandler(
     (featureId: FeatureId): void => {
       store.getState().setActiveFeature(featureId);
@@ -864,7 +775,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     onMoveTime,
   );
 
-  // 確認の間は選択を動かさず、答えの後に動かす（B385）。
+  // 確認の間は選択を動かさず、答えの後に動かす。
   const selectRow = useLatestHandler(
     (featureId: FeatureId): void => {
       const before = store.getState();
@@ -877,15 +788,10 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     },
   );
 
-  // **閉じた親の下に居る地物を選んだら、親を開いて行を出す**（手直し B2）。
-  // `expandLedgerPath` は用意されていたのに呼び出し元が 1 つも無く、Ctrl+P で
-  // 選んだ地物が **一覧に出てこなかった**（教訓 5.7 の型: 結線されていない完了トリガー）。
-  // **選択した地物と一覧の見せ方の 1 組につき 1 回だけ**開く（絞り込みで出ないときに永久に開き続けない）。
-  // 見せ方は、絞り込みの語・階層で並べるか。選択か見せ方が変わったときに、行が出ていなければ開く
-  // （絞り込みを消した・並びを［一覧］から［階層］へ戻した、で選択した行が閉じた上位領域の下に隠れたとき）。
-  // 行が出ていた組も、その 1 回を使ったものとして覚える（B589）。覚えないと、選択している地物の上位領域の
-  // 行を利用者が閉じたときや、取り消し・年の移動で閉じた上位領域の下へ移ったときに、ここが開き直す。
-  // 所属変更で移した先は、確定の処理が開く（`open-moved-destinations.ts`）。
+  // 閉じた親の下にある地物を選んだら、親を開いて行を出す。
+  //
+  // 選択と一覧の見せ方の組につき 1 回だけ開く。行が出ていた組も 1 回と数える。数えないと、利用者が
+  // 親を閉じたときに開き直してしまう。所属変更で移した先は `open-moved-destinations.ts` が開く。
   const expandedForRef = useRef<string | null>(null);
   const openPathTo = useLatestHandler(
     (featureId: FeatureId): void => {
@@ -915,12 +821,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     ledger.tree,
   ]);
 
-  // 自動で行を画面に入れるのは選択が変わったときだけ。鍵盤での移動は moveTo でも扱う。
-  // 選んだ行が窓の外だと、
-  // 何も動いていないように見えるので入れる。逆に
-  // **行を組み直しただけでは動かさない**（2026-09-06、最終手直し）。旧版は依存に
-  // `built.rows` を置いて毎回入れ直していたので、離れた行の 👁 を 1 つ押すだけで
-  // 一覧が選択行の位置へ跳ね戻った。判断そのものは `revealSelectedRow`（単体検査つき）。
+  // 選択行を表示範囲に入れるのは選択が変わったときだけ。行を組み直すたびに入れると、離れた行の👁を
+  // 押しただけで一覧が選択行へスクロールする。
   const revealedForRef = useRef<FeatureId | null>(null);
   useEffect(() => {
     // 通史は別の行の集合なので、戻ってきたら入れ直す（印を落とす）。
@@ -940,11 +842,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     if (decision.scrollTop !== null && el !== null) el.scrollTop = decision.scrollTop;
   }, [activeFeature, built.rows, isHistory]);
 
-  // --- その場編集 -------------------------------------------------------------
-  /**
-   * 「読むだけ」の断りに **次の一手のボタン**を添える（手直し E1 / 設計書 §H.5）。
-   * 文だけだと「では何をすればよいか」が残る ―― 鍵を開けるのがその 1 手である。
-   */
+  /** 閲覧モードの断りに、編集ロックを解除するボタンを添える。 */
   const unlockAction = useCallback(
     (): readonly OptionBarAction[] => [
       {
@@ -975,13 +873,10 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   const startEdit = useLatestHandler(
     (featureId: FeatureId, field: 'name' | 'kindLabel'): void => {
       if (!editable) {
-        // **読むだけでも同じ理由を出す**（手直し B11）。黙って何も起きないと、
-        // 「読むだけだから」ではなく「壊れている」と読める。
         onRefusal?.(LEDGER_STRINGS.editRefusedViewOnly, unlockAction());
         return;
       }
-      // 選択は存在しない年にも残る。入力欄を開いてから破棄するのではなく、その年の地物の有無を
-      // 確認し、一覧の保存時と同じ理由で先に止める（B687）。
+      // 選択はその年に存在しない地物にも残るので、入力欄を開く前に確かめて断る。
       const time = getTime();
       const feature = featureByIdAt(getRoot(), time, featureId);
       if (feature === undefined) {
@@ -994,13 +889,12 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         focusEditInput();
         return;
       }
-      // 入力欄は行の中に出るので、行が一覧に無ければ先に表示する（B687）。表示領域外の行は、編集中は
-      // 描画し続け、入力欄がフォーカスを取得するときにブラウザがそこまでスクロールする。
+      // 入力欄は行の中に出るので、行が一覧に無ければ先に出す。
       if (currentIds.has(featureId)) {
         if (s.ledger.mode === LEDGER_MODE.History) s.setLedgerMode(LEDGER_MODE.Current);
         if (!built.rows.some((r) => r.featureId === featureId)) openPathTo(featureId);
       }
-      // 名前は表示名でなく記録の名前から始める ―― 名前が無いときの id を記録させない（B630）。
+      // 名前は表示名でなく記録の名前から始める ―― 名前が無いときの id を記録させない。
       const recordedName = visibleFeatureName(feature);
       const initialValue = (field === 'name' ? recordedName : feature.kindLabel) ?? '';
       setEditing({
@@ -1015,9 +909,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     },
   );
 
-  // **打ちかけを文書の入れ替え前の確認へ入れる**（所有者の決まり 2026-12-20）。
-  // 始めたときの値と違うときだけ「失うものがある」と数え、同一性は値が変わる
-  // たびに作り直す（確認のあとに打ち直したら、確認を使い回せない）。
+  // 入力途中の内容を、文書を入れ替える前の確認対象に含める。値が変わるたびに新しいオブジェクトを
+  // 作るので、確認の後に打ち直すと確認結果を使い回せない。
   const ledgerDraft = useMemo(
     () =>
       editing !== null && editing.value !== editing.initialValue
@@ -1037,8 +930,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     draftStatus?.setOpen(false);
   }, [draftStatus]);
 
-  // 確認ダイアログが閉じたら、残した入力中の欄へフォーカスを戻す（［キャンセル］で入力中の名前を
-  // 残す、の続き。ダイアログがフォーカスを持ったまま終わらせない）。
+  // 確認ダイアログが閉じたら、残した入力欄へフォーカスを戻す。
   useEffect(() => {
     if (draftStatus === undefined) return;
     return draftStatus.subscribeRelease(() => {
@@ -1046,9 +938,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     });
   }, [draftStatus, focusEditInput]);
 
-  // 文書が差し替わったら、入力中の内容は理由文なしで消す（確認で自分から捨てると答えた直後に、下の
-  // 文脈変化の理由文を表示しない。同じ id の地物が新しい文書にも存在して文脈変化の判定が発火しない
-  // 場合でも、旧文書の入力中の内容を残さない）。
+  // 文書が差し替わったら、入力途中の内容を理由を出さずに消す。確認で捨てると答えた直後に、
+  // 下の理由文を出さないため。
   useEffect(() => {
     if (draftStatus === undefined) return;
     return draftStatus.subscribeDiscard(() => {
@@ -1057,21 +948,13 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   }, [draftStatus]);
 
   /**
-   * **文脈が変わったら下書きを捨てて、捨てたことを言う**（手直し G1 / K-5）。
-   *
-   * 捨てる契機は「年が動いた」「鍵が変わった」「道具が変わった」「対象の行が一覧から
-   * 消えた」（窓の外へ出ただけの行は数えない。B687）の 4 つ。**確認の板は出さない** ――
-   * 素性欄の N-04 は 4 欄ぶんの打ちかけを守る仕掛けで、28px の 1 行の入力にモーダルを重ねるのは釣り合わない。失うのは
-   * 打ちかけの数文字だけで、**間違った年へ保存される**という取り返しのつかない側は
-   * これで完全に消える。捨てたことは断りの枠に出すので黙って消えることもない。
+   * 年・編集ロック・ツールが変わったか、対象の行が無くなったら、下書きを捨てて理由を出す。
+   * 表示範囲の外へ出ただけの行は数えない。1 行の入力なので確認ダイアログは出さない。
    */
   useEffect(() => {
     if (editing === null) return;
     const changed =
-      // **年は値で比べる**（2026-09-06、2 回目の手直し）。`TimePoint` は object なので
-      // `!==` は参照の比較になり、**同じ年のままスライダを 1px 動かしただけ**でも真に
-      // なって打ちかけが捨てられていた（スライダが毎回新しい object を作る）。
-      // しかも出る理由は「年が変わったので」なので、嘘まで付いていた。
+      // 年は値で比べる。`TimePoint` は同じ年でも毎回新しいオブジェクトになる。
       formatTimePoint(editing.startedAt) !== formatTimePoint(currentTime) ||
       editing.startedMode !== mode ||
       editing.startedTool !== (activeTool === null ? null : (activeTool as unknown as string)) ||
@@ -1089,13 +972,12 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         onRefusal?.(LEDGER_STRINGS.editRefusedViewOnly, unlockAction());
         return;
       }
-      // 何も変えていなければ確定しない。名前の無い地物の空の欄も、断らずに閉じる（B630）。
+      // 何も変えていなければ確定しない。名前の無い地物の空の欄も、断らずに閉じる。
       if (unchanged) {
         onRefusal?.(null);
         return;
       }
-      // **空の名前は断る**（手直し B11）。名前が空だと一覧が id を出す形になり、
-      // 「名前を消した」のか「名前が引けなかった」のか画面から区別が付かない。
+      // 空の名前は断る。空だと一覧に id が出て、名前を引けなかった場合と区別できない。
       if (field === 'name' && value.trim() === '') {
         onRefusal?.(LEDGER_STRINGS.renameEmpty);
         return;
@@ -1110,21 +992,16 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     },
   );
 
-  // --- 鍵盤（設計書 §I.2 / 手直し B8）----------------------------------------
-  //
-  // 増分 2 の錨表と同じ作法にする: **矢印で行を移り、← → で開閉し、Enter で選び、
-  // F2 で改名する**。仮想スクロールなので窓の外の行は DOM に無い ―― だから焦点は
-  // 行のボタンではなく **スクロールの器**に置き、`aria-activedescendant` で
-  // 「いまどの行に居るか」を伝える（器は消えないので、送った先の行が窓の外でも
-  // 続けて打鍵できる）。
+  // フォーカスは行でなくスクロールコンテナに置き、いまの行は `aria-activedescendant` で伝える。仮想
+  // スクロールでは、表示範囲の外の行が DOM に無い。
   const moveTo = useLatestHandler(
     (index: number): void => {
       const row = built.rows[index];
       if (row === undefined) return;
       const list = scrollerRef.current;
       list?.focus();
-      // 絞り込みや手動スクロールで選択行が窓から外れても、Home・End や矢印で
-      // 同じ行へ移れるようにする。違う行なら選択が確定し、行が並び直してから送る。
+      // 選択行が表示範囲の外でも、Home・End や矢印で同じ行へ移れるようにする。違う行なら、選択が
+      // 確定して行が並び直してから送る。
       if (list !== null && row.featureId === activeFeature) {
         list.scrollTop = scrollTopForRow(index, list.scrollTop, list.clientHeight);
       }
@@ -1132,7 +1009,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     },
   );
 
-  /** その場の欄を Enter／Esc で閉じたら一覧へ焦点を戻す（欄が消えて焦点が失われない。1-8）。 */
+  /** 入力欄を閉じたら一覧へフォーカスを戻す。 */
   const refocusListAfterEdit = useCallback((): void => {
     queueMicrotask(() => {
       const active = document.activeElement;
@@ -1142,17 +1019,10 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
 
   const onListKeyDown = useLatestHandler(
     (e: React.KeyboardEvent<HTMLDivElement>): void => {
-      // **入力欄の中では、器の鍵盤を働かせない**（2026-09-06、2 回目の手直し D-2）。
-      //
-      // この handler は一覧の器（`.ledger`）に付いていて、中の絞り込み欄・
-      // その場編集の入力欄で押した鍵も **浮き上がってここへ届く**。
-      // 旧版はそれを見ずに Home/End/↑↓ を横取りしていたので、**文字を打っている最中に
-      // Home を押すと行頭へ戻らずに焦点ごと一覧へ飛び、打ちかけが理由もなく消えた**
-      // （実測: 絞り込み欄で Home → 焦点が `ledger-scroller`、その場編集では入力欄が
-      // 閉じた）。入力欄が焦点を持っているあいだは、その欄のものである。
+      // 入力欄の中で押したキーもここへ届く。拾うと、文字の入力中に Home で一覧へ飛んで入力が消える。
       const target = e.target as HTMLElement | null;
       if (target !== null && isTextEntryElement(target)) return;
-      // **修飾キー付きは大域のショートカットのもの**（D-3）。ここで矢印としても処理すると、1 回押して 2 つの操作が動く。
+      // 修飾キー付きはアプリのショートカットのもの。ここでも処理すると 1 回で 2 つ動く。
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === 'F2') {
         const active = store.getState().activeFeature;
@@ -1196,7 +1066,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
             store.getState().toggleLedgerExpanded(row.featureId, true);
             return;
           }
-          // 開いていない行では **親へ上がる**（木の作法）。
+          // 開いていない行では親へ上がる。
           for (let i = at - 1; i >= 0; i -= 1) {
             const candidate = built.rows[i];
             if (candidate !== undefined && candidate.indent < row.indent) {
@@ -1208,16 +1078,14 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         }
         case 'Enter': {
           const row = built.rows[at];
-          // B523: Tabで移った子のボタンのEnterは、そのボタンの既定の押下に任せる。
+          // Tabで移った子のボタンのEnterは、そのボタンの既定の押下に任せる。
           if (row === undefined || target !== scrollerRef.current) return;
           e.preventDefault();
           selectRow(row.featureId);
           return;
         }
-        // 行の部品は Tab キーの移動順から外したので（1-6）、押せなくなる操作のキーボード
-        // 処理をここに置く。スペースキー = 対象の印の切り替え（ツリー操作の慣習でスペースキーは
-        // 「選ぶ」）。メニューキー・Shift+F10 = 行の右クリックと同じメニュー（隠す・種別・
-        // 改名などはそこから操作できる）。
+        // 行の中のボタンは Tab で止まらないので、その操作のキーをここに置く。スペースで印の切り替え、
+        // メニューキーと Shift+F10 で右クリックと同じメニュー。
         case ' ': {
           const row = built.rows[at];
           // 行の中のボタンが焦点を持つときは、そのボタンの空白（押す）を奪わない。
@@ -1258,7 +1126,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
     });
   }, [commands, startEdit, store]);
 
-  // --- 👁 / 🚫 ---------------------------------------------------------------
   const onEye = useLatestHandler(
     (row: LedgerRow): void => {
       const action = eyeActionOf(row.hiddenReason, row.kindLabel);
@@ -1270,7 +1137,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         case 'showIndividual':
           s.setFeatureHidden(row.featureId, false);
           onRefusal?.(null);
-          // 通ったことを状態行へ書いて、古い断りを上書きする（2026-09-06）。
+          // 通ったことを状態行へ書いて、古い断りを上書きする。
           onResult?.(LEDGER_STRINGS.shownAgain(row.name));
           return;
         case 'showKindLabel':
@@ -1290,10 +1157,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   const filtering = ledger.query.trim() !== '';
   const selectionOutsideFilter =
     !isHistory && built.rows.some((r) => r.featureId === activeFeature && !r.matchesFilter);
-  // **状態行は隠れた行があるときだけ出す**（手直し A1）。件数は絞り込み欄の右に
-  // もう出ているので、隠れた行が無いときは同じ数を 2 か所に置くだけの
-  // 行になる。区画が低い窓では、この 1 行が行 1 つぶんの高さに相当する。
-  // B1121: 通史の非表示は各錨の時点で決めた行を数える。いまの年の地物数は通史の行数ではない。
+  // 状態行は隠れた行があるときだけ出す。通史では、各行の年で隠れているものを数える。
   const footerHiddenCount = isHistory ? historyRows.hiddenCount : hiddenCount;
   const showFooter = footerHiddenCount > 0;
 
@@ -1361,27 +1225,13 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         </button>
       </div>
 
-      {/*
-        **対象の印の件数と、外す 1 手**（`markedFeatures`。増分 7 / 設計書 §D.5・§C.5）。
-        印は 2 件以上になりうる集合なので、**いま何件を相手にしているか**が常に読めないと
-        「押したのに 3 件のはずが 2 件だった」が起きる。0 件のときは行そのものを出さない
-        （何も相手にしていない状態に説明は要らない）。
-      */}
-      {/*
-        **表示中の全部に印を付ける／外す**（バグ狩り #14 の観察: 400 件へ 1 件ずつ印を
-        付けるのに 29 秒かかる）。母集合は「いま一覧に出ている行」＝絞り込みの結果なので、
-        「共和国」で絞ってから 1 手で全部に印が付く。読むだけのときは押せない（決定 (11)）。
-      */}
-      {/* **印が 1 件でもあるときだけ出す**（増分 4 の「どの窓の大きさでも行が見えている」
-          を壊さないため）。この帯を常設にすると 800×600 で一覧の行が 1 行も入らなくなる
-          ―― 実測で落ちた。「表示中の全部に印」は 1 件目を付けたあとに使う形にしてある。 */}
+      {/* 印が 1 件でもあるときだけ出す。常に出すと、800×600 で一覧の行が 1 行も入らない。 */}
       {ledger.marked.size > 0 && (
         <div className="ledger__marks" data-testid="ledger-marks">
           <span data-testid="ledger-marked-count">
             {LEDGER_STRINGS.markedCount(ledger.marked.size)}
           </span>
-          {/* 通史の行にはチェック欄が無い。通史の絞り込みとは別の、現在時刻の行へ
-              チェックを付けてしまわないよう、通史では出さない。 */}
+          {/* 通史の行には印の欄が無いので出さない。 */}
           {!isHistory && (<>
           <LedgerButton
             onFocusedButtonRemoved={onFocusedButtonRemoved}
@@ -1445,9 +1295,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         aria-activedescendant={activeRow && ledgerRowId(activeRow.featureId)}
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         onKeyDown={(e) => {
-          // 通史では、↓ は全体が見えている先頭の行へ、↑ はそのすぐ上の行へ移る（途中で切れて見えている行があれば、
-          // その行）。行の中の矢印キー操作は、行側で先に処理する。画面の拡大率による 1px 未満の端数は、行の
-          // 境界とみなす。
+          // 通史の ↓ は全体が見えている先頭の行へ、↑ はそのすぐ上の行へ移る。行の中の矢印キーは
+          // 行側が先に処理する。1px 未満の端数は境界とみなす。
           if (e.target !== e.currentTarget) return;
           const firstVisible = Math.max(0, Math.ceil((e.currentTarget.scrollTop - 1) / LEDGER_ROW_HEIGHT));
           historyArrow(e, e.key === 'ArrowUp' ? firstVisible : firstVisible - 1);
@@ -1474,7 +1323,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                       className="ledger__name"
                       data-testid={`event-list-item-${row.anchorId}`}
                       data-history-row-index={win.startIndex + i}
-                      // Tab で止まるのは一覧の 1 か所だけにし、行へは矢印で移る（B170）。
+                      // Tab で止まるのは一覧の 1 か所だけにし、行へは矢印で移る。
                       tabIndex={-1}
                       onKeyDown={(e) => historyArrow(e, win.startIndex + i)}
                       disabled={row.hidden}
@@ -1483,11 +1332,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                         : {})}
                       onClick={() => {
                         if (row.hidden) return;
-                        // **年を先に動かす**（手直し G3）。いま存在しない地物でも、
-                        // その錨の年へ移れば居るので選べる。選択と視点は移動の続きとして
-                        // 渡す ―― 下書きの板で年が止まったら、どちらも動かない（B112）。
-                        // 時間軸の範囲の外の年なら動かさず、選ぶだけにする。範囲の外だけに存在する地物は
-                        // ここからしか選べず、選べないと存続期間を直せない（B533）。
+                        // 年を先に動かし、選択と視点はその続きとして渡す。下書きの確認で年が
+                        // 止まったら、どちらも動かない。時間軸の範囲の外の年なら、年は動かさず
+                        // 選ぶだけにする。
                         moveToHistoryRow(
                           row.start,
                           () => selectFeature(row.featureId),
@@ -1495,7 +1342,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                         );
                       }}
                     >
-                      {/* 省略された名前の全文（B942）。行の title は、押せない理由に使っている。 */}
+                      {/* 省略された名前の全文。行の title は、押せない理由に使っている。 */}
                       <span className="ledger__name-text" title={row.label}>{row.label}</span>
                     </LedgerButton>
                   </div>
@@ -1521,8 +1368,6 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                         })}
                     editing={editing?.featureId === row.featureId ? editing : null}
                     onSelect={(markToggle) => {
-                      // Ctrl/⌘ ＋クリックは **印のつけ外し**（設計書 §C.5 / V8 の
-                      // 「3 件を Ctrl+クリック」）。選択（0 か 1 件）は動かさない。
                       if (markToggle) {
                         if (!editable) {
                           onRefusal?.(LEDGER_STRINGS.markReadOnly, unlockAction());
@@ -1554,18 +1399,13 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                       );
                     }}
                     onBlurAwayEdit={(next) => {
-                      // メニューバーや確認ダイアログへフォーカスが移っただけでは破棄しない
-                      // （所有者の決まり 2026-12-20）。ファイルを開く確認は入力途中の編集内容を
-                      // 数えて表示するので、確認ダイアログにフォーカスが移る前に破棄してしまうと、
-                      // 数える対象が無くなる。ダイアログが表示されている間（hold）も同じ。
+                      // メニューバーや確認ダイアログへフォーカスが移っただけでは捨てない。捨てると、
+                      // ファイルを開く確認で入力途中の内容を含められない。
                       if (draftStatus?.isHeld()) return;
                       if (
                         next instanceof Element &&
                         next.closest('[role="menubar"], [aria-modal="true"]') !== null
                       ) return;
-                      // **理由を出してから捨てる**（2026-09-06、2 回目の手直し）。
-                      // 状態行やモードのボタンを押しただけで焦点が外れる ―― 打ちかけが
-                      // 理由もなく消えるのは、年が動いたときと同じ「黙って捨てた」である。
                       setEditing(null);
                       onRefusal?.(LEDGER_STRINGS.editDiscardedBlur);
                     }}

@@ -7,25 +7,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createCoordinate } from '../coordinate';
 import { asFeatureId } from '../ids';
-import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
+import { square } from './fixtures';
 import {
   detectTerminalOverlaps,
   detectTerminalOverlapsNaive,
   type PredicateCounter,
   type TerminalShape,
 } from './overlap';
-
-function square(x: number, y: number, size: number): GeoMultiPolygon {
-  const ring: GeoRing = [
-    createCoordinate(x, y),
-    createCoordinate(x + size, y),
-    createCoordinate(x + size, y + size),
-    createCoordinate(x, y + size),
-  ];
-  return [[ring]];
-}
 
 /**
  * A deterministic synthetic field of `n` mostly-disjoint terminals laid on a
@@ -57,15 +46,13 @@ describe('criterion 5: 5,000-terminal scale measurement (NFR 5.2)', () => {
     const counter: PredicateCounter = { count: 0 };
 
     const start = performance.now();
-    const pairs = detectTerminalOverlaps(terminals, { seamTurns: [0], counter });
+    detectTerminalOverlaps(terminals, { seamTurns: [0], counter });
     const elapsedMs = performance.now() - start;
 
     const allPairs = (n * (n - 1)) / 2; // 12,497,500
     // The structural win: candidate narrowing keeps predicate calls a tiny
     // fraction of the all-pairs count (grid is sparse, so ~O(n)).
     expect(counter.count).toBeLessThan(allPairs / 100);
-    // Sanity: the detector still produced a (deterministic) result set.
-    expect(Array.isArray(pairs)).toBe(true);
 
     // Recorded, not asserted (machine-dependent). NFR 5.2 wants "realistic time".
     console.log(

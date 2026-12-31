@@ -11,6 +11,7 @@ import {
   MSG_INVALID,
   MSG_VERSION_INCOMPATIBLE,
   MSG_VERSION_MISSING,
+  PARSE_OUTCOME,
 } from '../../domain/persistence/boundary';
 import { BASEMAP_ENTRY, MANIFEST_ENTRY } from './entry-paths';
 import { loadTmapBytes } from './load';
@@ -84,12 +85,12 @@ describe('countFeaturesInTmap の大きさの上限の境目', () => {
   });
 });
 
-describe('loadTmapBytes が断る理由の文', () => {
+describe('loadTmapBytes が断る理由と文', () => {
   it.each([
-    ['版が無い', { histories: [] }, MSG_VERSION_MISSING],
-    ['版が合わない', { version: 'tmap/999', histories: [] }, MSG_VERSION_INCOMPATIBLE],
-    ['中身が壊れている', { version: 'tmap/1', nonsense: true }, MSG_INVALID],
-  ] as const)('%s: その種類の文で断る', (_name, badManifest, message) => {
+    ['版が無い', { histories: [] }, PARSE_OUTCOME.VersionMissing, MSG_VERSION_MISSING],
+    ['版が合わない', { version: 'tmap/999', histories: [] }, PARSE_OUTCOME.VersionIncompatible, MSG_VERSION_INCOMPATIBLE],
+    ['中身が壊れている', { version: 'tmap/1', nonsense: true }, PARSE_OUTCOME.Invalid, MSG_INVALID],
+  ] as const)('%s: その種類の理由と文で断る', (_name, badManifest, outcome, message) => {
     const bytes = zipSync({
       [MANIFEST_ENTRY]: strToU8(JSON.stringify(badManifest)),
       [BASEMAP_ENTRY]: new Uint8Array([1, 2, 3]),
@@ -97,6 +98,7 @@ describe('loadTmapBytes が断る理由の文', () => {
     const res = loadTmapBytes('/d/bad.gimoza', bytes);
     if (res.ok || res.reason === 'cancelled') throw new Error('断られていない');
     expect(res.reason).toBe('invalid');
+    expect(res.parse?.outcome).toBe(outcome);
     expect(res.message).toBe(message);
   });
 });
@@ -128,9 +130,5 @@ describe('自動保存の間隔を変えたときの古いタイマー', () => {
     scheduler.reconfigure(0);
     expect(live.size).toBe(0);
     expect(scheduler.isRunning()).toBe(false);
-    // 止めたあとも残らない。
-    scheduler.reconfigure(1000);
-    scheduler.stop();
-    expect(live.size).toBe(0);
   });
 });

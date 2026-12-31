@@ -1,9 +1,5 @@
-// 親プロセスが終了したら本体も終了させる監視処理（`docs/実装済み.md` の B122。E2E のときだけ有効）。
-//
-// テスト実行を強制終了すると、非表示ウィンドウの Electron プロセスが閉じられずに残る。
-// そのため `E2E_TEST=1` のときだけ起動する。本番では動作しない。
-// 判定は `./headless-window` の `shouldWatchParentProcess` で行う。
-// Electron を import しない（開発ガイド §5.41）。
+// 親のプロセスが終わったら、自分も終わる。E2E だけで使う。テストの実行を強制終了すると、
+// 見えないウィンドウのプロセスが残るため。
 
 export const PARENT_WATCH_INTERVAL_MS = 2000;
 
@@ -24,9 +20,8 @@ export function startParentWatch(options: ParentWatchOptions): void {
 }
 
 /**
- * プロセスが生存しているかを判定する。`signal` の 0 は存在確認だけであり、シグナルは送信しない。
- * 権限不足による拒否（`EPERM`）はプロセスが存在することを示す。
- * 存在しないと確定できるのは `ESRCH` だけである。
+ * プロセスが生きているかを判定する。`signal` の 0 は存在確認のみを行う。`EPERM` は存在するが
+ * アクセスできないことを意味するため、存在しないと判定するのは `ESRCH` のみとする。
  */
 export function isProcessAlive(pid: number, probe: (pid: number, signal: 0) => unknown): boolean {
   try {

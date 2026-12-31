@@ -1,14 +1,5 @@
-// U29 — 末端→集約遷移 と 直轄領自動生成の部品 (FR-35 / FR-36 / FR-37)。全て pure domain
-// (技術方針 2.13): Electron/React/Canvas 非依存, Vitest 単体実行可。入力状態を破壊更新しない。
-//
-// 末端地物が下位領域を得たときの変換そのものは、呼び出し側が組み立てる: 所属変更の編集案
-// (`affiliation/proposal.ts`) と、年ごとの作り替え (`materialize-over-time.ts`。読み込みの修復・追加の
-// 後始末・確定の作り替えが通る)。確定前の階層検証 (U08) も呼び出し側が行う。
-// 本 module は、その呼び出し側が使う部品を置く:
-//   - 直轄領の生成 (FR-37, `buildDirectDomainForLeaf`): 「元形状 − 下位領域の和」を U06 のラッパ経由で
-//     算出し、差分が空 (トレランス内面積ゼロ) でなければ 1 つの直轄領 末端地物を作る。差分が複数片なら
-//     1 直轄領の複数領土リング (飛び地)。直轄領を作る所はここ 1 か所 (教訓 5.29)。
-//   - 直轄領の形の鍵 (`directDomainShapeKey`): 作る直轄領が年をまたいで同じかを比べる。
+// 直轄領を作る。末端地物が下位領域を得たときに、「元の形 − 下位領域の和」を末端地物にする。
+// 直轄領を作る所は、ここだけ。末端地物を集約地物に変えるのと、確定の前の検査は、呼び出し側が行う。
 
 import { withName, type BasicAttributes } from '../attributes';
 import {
@@ -43,22 +34,18 @@ import { subtractAcrossSeam } from './subtract-across-seam';
 import { periodicUnion } from './periodic-union';
 import { anyLeafCircles, buildLandShape, landOfShape, sameLand, shapeKeepsLand, type Land } from './land';
 
-// ---------------------------------------------------------------------------
-// 直轄領生成コア (FR-37) — 所属変更の編集案と年ごとの作り替えの単一真実源 (教訓 5.29)
-// ---------------------------------------------------------------------------
-
-/** 直轄領 末端地物の id 採番ポート (頂点・リング・地物; 注入・決定的, NFR 5.8)。 */
+/** 直轄領に使う id の採番。 */
 export interface DirectDomainMintPorts {
   readonly nextVertexId: () => VertexId;
   readonly nextRingId: () => RingId;
   readonly nextFeatureId: () => FeatureId;
 }
 
-/** {@link buildDirectDomainForLeaf} の結果 (判別共用体)。 */
+/** {@link buildDirectDomainForLeaf} の結果。 */
 export type DirectDomainForLeafResult =
   | {
       readonly kind: 'domain';
-      /** 生成した直轄領 末端地物 (parentId = leaf.id)。 */
+      /** 作った直轄領（上位領域は `leaf`）。 */
       readonly directDomain: LeafFeature;
       /** 直轄領が参照する新規頂点 (呼び出し側が頂点ストアへマージする)。 */
       readonly newVertices: readonly Vertex[];
@@ -67,33 +54,26 @@ export type DirectDomainForLeafResult =
   | {
       readonly kind: 'unresolved';
       /**
-       * `long-edge`: 打ち直しても経度 180 度以上の辺が残った。`area-mismatch`: 長い辺はないが、保存して読み
-       * 直した形の面積が差分の結果と合わない。`world-circling`: 元の形か下位領域が世界を一周する輪を持ち、残りの
-       * 土地を計算できないか記録に書けない。いずれも確定すると形が黙って変わってしまうため、呼び出し側は確定を
-       * 拒否する（B105）。`diff` は集合演算が失敗した場合、`add-up` は 面 = 差分 + 共通部分 が合わない場合
-       * （B108。面積に関するエラーなので `area-mismatch` と同じ文面で拒否する）。
+       * 止まった段階。
+       *
+       * - `long-edge`: 点を打ち直しても、経度 180 度以上の辺が残った。
+       * - `area-mismatch`: 保存して読み直した形の面積が、引き算の結果と合わない。
+       * - `world-circling`: 世界を一周する輪があり、残りの土地を計算できないか、記録に書けない。
+       * - `diff`: 集合演算が失敗した。
+       * - `add-up`: 面 = 差分 + 共通部分 が合わない。
+       *
+       * 確定すると形が変わってしまうので、呼び出し側は確定を断る。
        */
       readonly stage: 'world-circling' | 'original' | 'children' | 'diff' | 'add-up' | 'build' | 'long-edge' | 'area-mismatch';
     };
 
 /**
- * FR-37 直轄領 materialisation for ONE 末端地物 `leaf` that is `childIds` を獲得したとき。
- * 「元形状 − 下位領域の和」を U06 経由 (seam 整列, 単一真実源) で算出し、非空なら 1 つの
- * 直轄領 末端地物 (parentId = leaf.id, 既定名称「<元名> 直轄領」) と参照する新規頂点を
- * 生成して返す。差分が空 (子が親を完全被覆) なら 'empty' (直轄領不要, 退化ガード)。形状・
- * 差分が U06 で解決できなければ 'unresolved' (段階付き; 呼び出し側が拒否/フォールバック判断)。
+ * 末端地物 `leaf` が `childIds` を得たときの直轄領を作る。下位領域が `leaf` を覆い尽くせば
+ * `empty`。
  *
- * 所属変更の編集案 (`buildAffiliationProposalForTargets`, 直轄化/自治化) と年ごとの作り替え
- * (`materializeDirectDomainOverTime`) が共有する。純粋。
+ * 下位領域が元の形の外へはみ出していても断らない。集約地物の土地は、その分だけ広がる。
  *
- * 直轄化の意味論: 獲得下位領域は `leaf` の元形状の内側である必要はない。派生集約面積 =
- * 元形状 ∪ 子の和 (直轄領が元形状を保存し、子が自らの面積を足す)。本関数も呼び出し側も
- * 「派生面積 == 元形状」を強制しない: 下位領域が元形状の外にはみ出せば、集約地物の土地は広がる
- * (所有者の裁定で受け入れた動き。B193)。年ごとの作り替えが作り替えの前後で比べるのは
- * 「元形状 ∪ 子の和」が変わらないこと (組み直しの誤りの守り) で、はみ出しは断らない。
- *
- * `forest` は各 `childIds` が既に `leaf` を親とする状態上で構築されていること (各子の派生
- * 形状が解決できるように; 子の解決は `leaf` 自身の依然存在する形状に依存しない)。
+ * `forest` は、`childIds` がもう `leaf` を親とする状態で作ってあること。
  */
 export function buildDirectDomainForLeaf(
   leaf: LeafFeature,
@@ -103,34 +83,25 @@ export function buildDirectDomainForLeaf(
   ports: DirectDomainMintPorts,
   nameOverride?: string,
   /**
-   * 同じ直轄領の前の区間で採番した頂点（`materializeDirectDomainOverTime` が区間を古い順に作るときに渡す）。
-   * 元の面・子の頂点より後に、同じ座標と照合する候補にだけ使う（消えた点を辺へ戻す候補には入れない）。
-   * 区間ごとに採番し直すと、親の辺と子の辺の交点のような直轄領だけの頂点が年によって別の id になり、前の区間の
-   * id へ吸着した地物や、板で溶接した下位領域との共有が後の区間で切れてしまう（取り込み後の GPT の審査）。
+   * 同じ直轄領の、古い区間で採番した頂点。同じ座標なら使い回し、直轄領だけの頂点が年によって別の id
+   * にならないようにする。元の面・子の頂点より後に照合し、消えた点を辺へ戻す候補には入れない。
    */
   earlierMinted: readonly Vertex[] = [],
-  /** 直轄領の輪に id を残す、組み直す前の輪（`ring-identity.ts`）。渡さなければ全部の輪が新しい id になる。 */
+  /**
+   * 輪の id を残すための、組み直す前の輪（`ring-identity.ts`）。渡さなければ、すべての輪が新しい
+   * id になる。
+   */
   priorRings: readonly PriorRing[] = [],
 ): DirectDomainForLeafResult {
-  // **元の面の頂点 id を座標の一致で引き継ぐ**（B39 の手直し 2 回目 / 検証 2-4。開発ガイドの
-  // 「共有する点は 1 つの出どころから」）。分け残しの外周は元の面の外周そのものなので、新しく
-  // 採番すると、元の面と境を共有していた隣との共有が黙って切れる（座標は同じなので検査も
-  // 何も言わない。あとで隣の境の頂点を動かすと分け残しが付いてこない）。
-  // **子との境の頂点も、子の頂点 id を引き継ぐ**（B192。子孫の末端の形が引く頂点を同じ照合に
-  // 足す。`collectLeafShapeVertices`）。差分の結果に残る子の角は子の頂点そのものなので、座標の
-  // 照合で子の id に当たり、あとで子の角を動かすと分け残しも一緒に動く（FR-30。穴も重なりも
-  // 出ない。B152・B194）。元の面の頂点を先に並べるので、同じ座標に元の面と子の別 id があれば
-  // 元の面の id が勝つ（隣との共有を切らない）。親の辺と子の辺の交点（はみ出した子。B193）は
-  // どちらの頂点でもないので、今までどおり新しく採番する。
+  // 元の面と子孫の末端の頂点 id を、座標の一致で引き継ぐ。採番し直すと、隣や下位領域との共有が
+  // 切れ、後で境の頂点を動かしたときに直轄領が付いて来ない。元の面の頂点を先に並べ、同じ座標では
+  // 元の面の id を使う。
   const ownVertices = directDomainReuseVertices(leaf, forest, vertices, childIds);
   const reuse = [...ownVertices, ...earlierMinted];
   const ends = endsOf(leaf.shape, vertices.byId);
   const domain = (built: { readonly shape: Shape; readonly vertices: readonly Vertex[] }): DirectDomainForLeafResult => {
     const look = directDomainLookOf(leaf, nameOverride);
-    // 直轄領は新集約地物 (= leaf.id) の下位領域。
-    // **分け残しの印をここで立てる**（所有者の裁定 2026-09-07: 名前でなくデータの印で
-    // 見分ける）。直轄領を生む経路（所属変更・読み込みの修復・追加の後始末）はすべてこの関数を
-    // 通るので、印を立てる所はここ 1 か所である。名前は上書きされても印は残る。
+    // 直轄領の印を立てる所は、ここだけ。名前を変えても印は残る。
     const directDomain = createLeafFeature(ports.nextFeatureId(), look.attributes, look.color, built.shape, {
       parentId: leaf.id,
       directDomain: true,
@@ -156,8 +127,8 @@ export function buildDirectDomainForLeaf(
   if (originalShape === undefined) return { kind: 'unresolved', stage: 'original' };
   const childUnion = unionChildAreas(forest, vertices, childIds);
   if (childUnion === undefined) return { kind: 'unresolved', stage: 'children' };
-  // 子を全部の周で引き、引けたことを確かめ、集合演算が消した点を打ち直す（B108・B105）。子の角が親の斜めの辺に
-  // ほとんど接する所には、目盛りより細い片ができて差が断られる。そのときは、重なりの解決と同じく組み直して引く（B641）。
+  // 子の角が親の斜めの辺にほとんど接すると、目盛りより細い片ができて引き算が失敗する。そのときは、
+  // 重なりの解決と同じく組み直して引く。
   const subtracted = subtractAcrossSeam(
     originalShape,
     childUnion,
@@ -166,12 +137,11 @@ export function buildDirectDomainForLeaf(
     { allowCollapsedTrimTriangle: true },
   );
   if (subtracted.kind === 'rejected') return { kind: 'unresolved', stage: subtracted.stage };
-  // 差分が空 (U06 トレランス内面積ゼロ) → 直轄領を生成しない (退化ガード)。
   if (subtracted.kind === 'empty') return { kind: 'empty' };
   const land: Land = { kind: 'planar', shape: subtracted.shape, area: subtracted.area };
   const built = buildLandShape(land, ports, reuse, priorRings, ends);
   if (built === undefined) return { kind: 'unresolved', stage: 'build' };
-  // **保存して読み直した形の面積を検算する**（所属変更には面積の守りがここしか無い）。
+  // 保存して読み直した形の面積を確かめる。所属変更には、面積の検査がここにしか無い。
   const recorded = landOfShape(built.shape, createVertexStore(built.vertices));
   if (!shapeKeepsLand(built, land) || recorded === undefined || !sameLand(recorded, land)) {
     return { kind: 'unresolved', stage: 'area-mismatch' };
@@ -180,8 +150,8 @@ export function buildDirectDomainForLeaf(
 }
 
 /**
- * `leaf` から作る直轄領の名前・属性・色（既定の名前「<元名> 直轄領」または `nameOverride`。ほかの属性と色は `leaf`
- * から引き継ぐ）。{@link buildDirectDomainForLeaf} から呼ばれる純粋関数。
+ * `leaf` から作る直轄領の名前・属性・色。名前は `nameOverride` か既定の名前で、ほかは
+ * `leaf` から引き継ぐ。
  */
 function directDomainLookOf(
   leaf: LeafFeature,
@@ -191,17 +161,14 @@ function directDomainLookOf(
 }
 
 /**
- * {@link buildDirectDomainForLeaf} が `leaf` と `childIds` から作る直轄領の **形の鍵**: 実際に組み立てた直轄領の輪ごとの、
- * 各点の座標と引く頂点 id（使い回した頂点の id。新しく採番する点は id を入れない）。親の形と子の和が同じ間は、
- * この鍵が同じなら作る直轄領も同じ（座標も引く id も）。作る 1 本をそのまま通すので、作り方とずれない。
+ * {@link buildDirectDomainForLeaf} が作る直轄領の形のキー。各点の座標と、使い回した頂点の
+ * id からなる。親の形と子の和が同じ間は、キーが同じなら直轄領も同じ。
  *
- * - 和の内側にある継ぎ目の点（隣り合う子が共有する、境に乗らない点）は直轄領が引かないので、動いても鍵は変わらない
- *   （B200）。親の外にある子（B193）が動くだけでも変わらない。
- * - 子の頂点の id だけが同じ座標で付け替わる年は、直轄領が引く id が変わるので鍵も変わる（B205）。同じ座標に元の面や
- *   別の子の頂点があれば、作るときと同じ並びで先の頂点が勝つ。
- * - 輪の始まりと輪の並びは揃えてから比べる（集合演算の出力の並びの違いで割らない）。
+ * - 子どうしの継ぎ目の点は、直轄領が使わないので、動いてもキーは変わらない。
+ * - 同じ座標で子の頂点の id だけが変わる年は、キーも変わる。
+ * - 輪の始まりと並びは揃えてから比べる。
  *
- * 子が親を覆い尽くすなら `"empty"`、作れなければ `undefined`（作るときも失敗する）。純粋。
+ * 子が親を覆い尽くすなら `"empty"`、作れなければ `undefined`。
  */
 export function directDomainShapeKey(
   leaf: LeafFeature,
@@ -209,10 +176,9 @@ export function directDomainShapeKey(
   store: VertexStore,
   childIds: readonly FeatureId[],
 ): string | undefined {
-  // 新しく採番する点は、鍵の中では id を持たない（年ごとに採番し直すため比較しない）。識別には **ここで振った頂点 id
-  // の集合** を用い、id の形（接頭辞）では判定しない（B214。同じ接頭辞を持つ本物の id が同じ座標で付け替わっても鍵が
-  // 変わらなかったため）。仮の id は頂点ストアに既にある id を避けて割り振る（本物の id と同じ文字列になると、その
-  // 本物の点が「振った点」と誤判定される）。輪・地物の仮の id は鍵に含まれないため、頂点とは別の連番で割り振る。
+  // 採番した点は、キーに id を入れない。見分けるには、ここで振った id の集合を使う。id の接頭辞で
+  // 決めると、同じ接頭辞の本物の id が変わっても気づけない。仮の id は、既にある頂点の id を避けて
+  // 振る。
   let n = 0;
   const minted = new Set<VertexId>();
   const mintVertex = (): VertexId => {
@@ -232,7 +198,7 @@ export function directDomainShapeKey(
   return builtDirectDomainShapeKey(result.directDomain.shape, result.newVertices, minted);
 }
 
-/** 直轄領が座標の照合で使い回す頂点: 元の面の頂点を先に、子孫の末端の頂点をあとに（上の注記）。 */
+/** 直轄領が使い回す頂点。元の面の頂点を先に、子孫の末端の頂点を後に並べる。 */
 function directDomainReuseVertices(
   leaf: LeafFeature,
   forest: Forest,
@@ -245,11 +211,7 @@ function directDomainReuseVertices(
   ];
 }
 
-// ---------------------------------------------------------------------------
-// 下位領域の和 (片落とし禁止 教訓 5.1; 派生形状の単一解決判定 教訓 5.29)
-// ---------------------------------------------------------------------------
-
-/** 下位領域を1つの経度の範囲に揃え、U06で一度に和を取る（B260）。一周の窓で切った形は引き算の計算だけに使用する。 */
+/** 下位領域を同じ経度の範囲に揃え、一度に和を取る。1 周分の窓で切った形は、引き算にだけ使う。 */
 function unionChildAreas(
   forest: Forest,
   store: VertexStore,

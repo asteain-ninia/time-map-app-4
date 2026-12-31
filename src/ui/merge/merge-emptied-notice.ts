@@ -1,9 +1,5 @@
-// UI layer (merge): **結合のダイアログが出す、存在しなくなる上位領域と、削除する記録の予告**。所属変更の板と同じ文を出す
-// （「下位領域をすべて失うため、この年から存在しなくなります」と、どの年にも存在しなくなる文、後の年に存在しなくなる・再び
-// 存在する年の文、「…の記録を削除します」）。
-//
-// 数え方は確定と同じ。確定と同じ 1 本で主体の記録を動かした後の、存在の差から数える（`planMergeParentChanges`。
-// 教訓 5.26 / 5.29）。ここは文にするだけ。純粋。
+// 存在しなくなる上位領域と、消える記録を、結合のダイアログで予告する文。所属変更と同じ文を使い、
+// 確定と同じ計画（`planMergeParentChanges`）から作る。
 
 import type { Feature } from '../../domain/feature';
 import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
@@ -17,12 +13,15 @@ import { emptiedNoticeLines } from '../reparent/carry-notice';
 import { actualLook, formatChanges } from '../reparent/record-deltas';
 
 /**
- * `at` に `targetIds` を結合し、結果の地物を `gainingParentId`（`mergeGainingParentId` で決定から求めたもの）の下に
- * 置くときの予告メッセージ（無ければ空）。次の内容を含む。1. 下位領域を全て失って `at` の年から存在しなくなる
- * 上位領域、2. どの年にも存在しなくなる上位領域と記録が残るかどうか、3. より新しい年に存在しなくなる・再び存在する年
- * （確定の年に存在しなくなるものが無くても、より新しい年にだけ存在しなくなる上位領域があれば表示する。B242）、4.
- * 国などの記録を削除する年（B259）。`features` は結合の提案に渡すのと同じ、`at` の年の地物（`live-lookup.ts` の
- * `existingFeaturesAt`）。`carryAcrossAbsence` は存在しない期間の後の扱いの選択で、選択欄を表示していなければ渡さない。
+ * `at` に `targetIds` を合体し、結果地物を `gainingParentId` の下に置くときの予告。無ければ空。
+ *
+ * 1. 下位領域を全て失って、`at` から存在しなくなる上位領域。
+ * 2. どの年にも存在しなくなる上位領域と、記録が残るか。
+ * 3. より新しい年に存在しなくなるか、また存在する年。
+ * 4. 記録を消す年。
+ *
+ * `features` は `at` に存在する地物。`carryAcrossAbsence` は、存在しない期間の後の扱いの選択。
+ * 選択を出していなければ渡さない。
  */
 export function mergeEmptiedNotice(
   histories: readonly FeatureHistory[],

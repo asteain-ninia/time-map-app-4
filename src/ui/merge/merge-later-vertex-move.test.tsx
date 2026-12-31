@@ -1,10 +1,9 @@
-// 後の年に境の角を動かしてあると、それより前の年の結合を新しく断っていた形（先読み審査 範囲2・止める指摘）。
+// 後の年に境の角を動かしてあっても、それより前の年に結合できる。
 //
 // 1000 年から横に並ぶ面 3 枚 T00・T10・T20（隣どうしの角は共有頂点）。2500 年に T00 と T10 が共有する
 // 角 (10,10) を (10,12) へ動かして確定した後、2000 年に T10 と T20 を結合する。直す前は、結合の結果の
-// 地物が後の年の角の動きを引き継がず、2500 年に T00 と共有している頂点の位置が食い違うとして確定を断って
-// いた。結果の地物は主体の後の年の形の変化を引き継ぐ（`domain/merge/result-series.ts`）ので、2500 年に歴史の
-// 錨を持ち、その角は (10,12) で、T00 と同じ頂点を共有し続ける。
+// 角 (10,10) を (10,12) へ動かして確定した後、2000 年に T10 と T20 を結合する。
+// 結果の地物は主体の後の年の形の変化を引き継ぐ（`domain/merge/result-series.ts`）ので、2500 年に歴史の
 //
 //   npx vitest run src/ui/merge/merge-later-vertex-move.test.tsx
 
@@ -18,7 +17,6 @@ import { createCoordinate } from '../../domain/coordinate';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
 import { referencedVertexIds } from '../../domain/feature';
-import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import {
   MERGE_STATUS,
   toMergeEditProposal,
@@ -29,8 +27,11 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
+import { withName } from '../fixtures-app-bench';
+import { mergeIdPorts } from '../fixtures-commit';
+import { project } from '../fixtures-project';
+import { recordedFeaturesAt, recordedVerticesAt } from '../fixtures-records';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -48,37 +49,6 @@ function hist(id: string, records: readonly Rec[]): FeatureHistory {
   };
 }
 
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
-function named(feature: Feature, name: string): Feature {
-  return { ...feature, attributes: { ...feature.attributes, name } };
-}
-
-function featuresAt(root: DomainProject, year: number): Feature[] {
-  const out: Feature[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
-  }
-  return out;
-}
-
-function verticesAt(root: DomainProject, year: number): Vertex[] {
-  const out: Vertex[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
-  }
-  return out;
-}
-
 /** `year` 年に `id` の地物が引く頂点のうち、座標が (lon, lat) のものの id。 */
 function vertexIdAt(root: DomainProject, year: number, id: string, lon: number, lat: number): string | undefined {
   for (const h of root.histories) {
@@ -94,18 +64,8 @@ function vertexIdAt(root: DomainProject, year: number, id: string, lon: number, 
   return undefined;
 }
 
-function idPorts(): ShapeToolIdPorts {
-  let n = 0;
-  return {
-    nextFeatureId: () => asFeatureId(`RES${String((n += 1))}`),
-    nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
-    nextRingId: () => asRingId(`mr-${String((n += 1))}`),
-  };
-}
-
 describe('後の年に動かした境の角と、それより前の年の結合', () => {
-  // 画面と同じ判定で、より新しい年の歴史の錨が同じ id を別の座標で持つ角 (10,10) だけを新しい id に作り直す
-  // （直す前は確定は通るが、結果の地物の角が追従せず、T00 との共有が 2500 年で切れていた）。
+  // 画面と同じ判定で、より新しい年の歴史の錨が同じ id を別の座標で持つ角 (10,10) だけを新しい id に作り直す。
   it('2500 年に角を (10,12) へ動かした後で 2000 年に T10・T20 を結合しても確定し、結果の地物の 2500 年の角は (10,12) で T00 と共有する', () => {
     const t00 = leafTile('T00', 0, 0, 10, 10);
     const t10 = leafTile('T10', 10, 0, 10, 10, undefined, [t00]);
@@ -117,21 +77,21 @@ describe('後の年に動かした境の角と、それより前の年の結合'
       vertices.map((v) => (v.id === shared.id ? moved : v));
     const root = project([
       hist('T00', [
-        [1000, [named(t00.feature, 'T00')], t00.vertices],
-        [2500, [named(t00.feature, 'T00')], moveIn(t00.vertices)],
+        [1000, [withName(t00.feature, 'T00')], t00.vertices],
+        [2500, [withName(t00.feature, 'T00')], moveIn(t00.vertices)],
       ]),
       hist('T10', [
-        [1000, [named(t10.feature, 'T10')], t10.vertices],
-        [2500, [named(t10.feature, 'T10')], moveIn(t10.vertices)],
+        [1000, [withName(t10.feature, 'T10')], t10.vertices],
+        [2500, [withName(t10.feature, 'T10')], moveIn(t10.vertices)],
       ]),
-      hist('T20', [[1000, [named(t20.feature, 'T20')], t20.vertices]]),
+      hist('T20', [[1000, [withName(t20.feature, 'T20')], t20.vertices]]),
     ]);
     expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
 
-    const ids = idPorts();
+    const ids = mergeIdPorts();
     const merge = mergeOnScreen(root, Y(2000), {
-      features: featuresAt(root, 2000),
-      vertices: createVertexStore(verticesAt(root, 2000)),
+      features: recordedFeaturesAt(root, 2000),
+      vertices: createVertexStore(recordedVerticesAt(root, 2000)),
       targetIds: [fid('T10'), fid('T20')],
       parentDecision: parentNone,
       propertyDecision: {

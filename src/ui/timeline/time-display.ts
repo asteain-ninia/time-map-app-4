@@ -1,14 +1,5 @@
-// UI layer (U21 / timeline): pure display + mapping helpers.
-//
-// These are the framework-free, side-effect-free calculations the timeline UI
-// relies on. They are extracted as pure functions so they can be unit-tested in
-// the node Vitest environment without a DOM (spec テスト: 純粋に切り出したロジ
-// ックを Vitest 単体テスト). React components call these; the functions never
-// touch React, Zustand, Canvas, or the system clock (教訓 5.15).
-//
-// 暦法定数 (各月の日数・うるう年規則・年間日数・既定補完・年 0 規約) は U02 の
-// 単一の真実源にあり、ここでは UI 側で再実装しない (受け入れ基準 6)。年→日数
-// や正規化が要る箇所はすべて U02 の関数を経由する。
+// 時間軸の表示に使う計算。暦の計算（月の日数・うるう年など）はここに書かず、`domain/time` の関数を
+// 使う。純粋関数。
 
 import type { Calendar } from '../../domain/time/calendar';
 import {
@@ -19,28 +10,21 @@ import {
   isYearAligned,
   type CompleteTimePoint,
   type TimePoint,
+  type TimeValue,
 } from '../../domain/time/time-point';
 
 import { TIME_DISPLAY_TEXT } from './strings';
 
-// --- 紀元前 (BC) display convention -----------------------------------------
-//
-// U02 uses an astronomical continuous year count where year 0 exists and
-// negative years are years before it (calendar.ts). The UI converts a negative
-// year into a "紀元前" label here, in ONE place, so display and input
-// interpretation share the same convention (注意点: 紀元前表示の規約を一箇所に
-// 集約). Convention chosen: year y < 0 displays as 紀元前 (-y) 年, year y >= 0
-// displays as y 年 (year 0 displayed as "0 年" under the astronomical count —
-// kept explicit so the round-trip with parseYearLabel is total).
+// 紀元前の書き方。年 0 があり、負の年は「紀元前 (-y) 年」と書く。0 は「0 年」。
 
 export interface YearLabel {
-  /** True when the year is before the epoch (negative astronomical year). */
+  /** 紀元前か（負の年）。 */
   readonly isBce: boolean;
-  /** The magnitude shown to the user (always non-negative). */
+  /** 画面に出す年の数。負にならない。 */
   readonly magnitude: number;
 }
 
-/** Converts an astronomical year to its display decomposition (sign + magnitude). */
+/** 年を、紀元前かどうかと、年の数に分ける。 */
 export function toYearLabel(year: number): YearLabel {
   if (year < 0) {
     return { isBce: true, magnitude: -year };
@@ -48,24 +32,19 @@ export function toYearLabel(year: number): YearLabel {
   return { isBce: false, magnitude: year };
 }
 
-/** Renders an astronomical year as a Japanese label (紀元前 N 年 / N 年). */
+/** 年を文字にする（紀元前 N 年・N 年）。 */
 export function formatYear(year: number): string {
   const label = toYearLabel(year);
   return label.isBce ? TIME_DISPLAY_TEXT.bceYear(label.magnitude) : TIME_DISPLAY_TEXT.ceYear(label.magnitude);
 }
 
-// --- Full label of a complete time point ------------------------------------
-
-/** Renders a CompleteTimePoint as a full Japanese label (… 年 M 月 D 日). */
+/** 年月日を文字にする。 */
 export function formatCompleteTimePoint(point: CompleteTimePoint): string {
   return TIME_DISPLAY_TEXT.yearMonthDay(formatYear(point.year), point.month, point.day);
 }
 
-/**
- * Renders a TimePoint honoring its granularity — month/day that are NOT
- * specified are omitted (未指定は値が無い状態として握りつぶさない, 教訓 5.18).
- */
-export function formatTimePoint(point: TimePoint): string {
+/** 時点を文字にする。指定の無い月と日は省く。 */
+export function formatTimePoint(point: TimeValue): string {
   switch (point.granularity) {
     case 'year':
       return formatYear(point.year);
@@ -82,25 +61,24 @@ export function monthDayLabel(at: TimePoint): string | null {
 }
 
 /**
- * 文の中で時点を指す言い方。年ちょうどなら「この年」、年の途中なら「1200年7月1日」。同じ年に歴史の錨が
- * 並ぶと「この年」ではどれのことか分からない。
+ * 文の中で、時点を指す言い方。年ちょうどなら「この年」、年の途中なら「1200年7月1日」。
+ * 同じ年に歴史の錨が並ぶと、「この年」ではどれか分からない。
  */
 export function formatThisTime(at: TimePoint): string {
   return monthDayLabel(at) ?? TIME_DISPLAY_TEXT.thisYear;
 }
 
-/** すぐ前で言った時点をもう一度指す言い方。年ちょうどなら「その年」、年の途中なら「1200年7月1日」。 */
+/**
+ * すぐ前で言った時点を、もう一度指す言い方。年ちょうどなら「その年」、年の途中なら
+ * 「1200年7月1日」。
+ */
 export function formatThatTime(at: TimePoint): string {
   return monthDayLabel(at) ?? TIME_DISPLAY_TEXT.thatYear;
 }
 
 /**
- * A tooltip note explaining WHY a readout shows no month/day (HB3-3): the value's
- * granularity is year- or month-level, so month/day are genuinely unspecified
- * (U21「未指定=値なし」) — not missing or broken. Empty for a full y/m/d point, so a
- * complete value carries no needless tooltip. The visible label stays minimal
- * (formatTimePoint); this only clarifies on hover that the omission is intentional
- * (年のみ時は「YYYY年」と明示、月日は捏造しない — delegated decision 2026-06-22).
+ * 月や日が出ていない理由を説明する、ツールチップの文。年だけ、年月だけの時点なので、もともと指定が
+ * 無い。年月日がそろっていれば空。
  */
 export function granularityNote(point: TimePoint): string {
   switch (point.granularity) {
@@ -113,18 +91,11 @@ export function granularityNote(point: TimePoint): string {
   }
 }
 
-// --- Tick marks --------------------------------------------------------------
-//
-// Choose a readable tick spacing (in whole years) for a range so the slider's
-// labels do not overcrowd. The spacing is selected from a 1/2/5 * 10^n ladder
-// targeting roughly `targetTicks` labels. Pure and deterministic so it is
-// unit-testable and stable across renders.
-
 const TICK_LADDER = [1, 2, 5];
 
 /**
- * Picks a "nice" tick interval in years for a span (in years) so the number of
- * ticks is close to (but not exceeding) targetTicks. Always >= 1 year.
+ * 目盛りの間隔（年）を選ぶ。1・2・5 × 10^n から、目盛りの数が `targetTicks` を超えず、
+ * 近くなるものにする。1 年より細かくしない。
  */
 export function chooseYearTickInterval(spanYears: number, targetTicks: number): number {
   if (spanYears <= 0 || targetTicks <= 0) return 1;
@@ -137,14 +108,9 @@ export function chooseYearTickInterval(spanYears: number, targetTicks: number): 
   return Math.max(1, Math.round(10 * magnitude));
 }
 
-// --- Range端 clamping for the current time ----------------------------------
-
 /**
- * 候補が範囲 [min, max] の内側か（2026-09-06、2 回目の手直し）。
- *
- * {@link clampToRange} と **同じ比較** を使う（規則の写しを増やさない、教訓 5.13）。
- * 「範囲外なら黙って端へ丸める」をやめて「範囲外だと先に言う」ためだけに要る述語で、
- * 丸めそのものは今も `clampToRange` が担う。
+ * 時点が、範囲 [min, max] の中か。比べ方は {@link clampToRange} と同じ。範囲の外だと先に
+ * 知らせるために使う。
  */
 export function isWithinRange(
   candidate: TimePoint,
@@ -159,12 +125,7 @@ export function isWithinRange(
   );
 }
 
-/**
- * Clamps a candidate TimePoint into [min, max] using U02 comparison only
- * (no UI day math). Returns the candidate, or the nearer bound if it falls
- * outside. Used so step/jump cannot leave the configured range, and by the session
- * store (store.ts) for every time it commits — the ONE copy of this rule (教訓 5.44).
- */
+/** 時点を、範囲 [min, max] の中に収める。 */
 export function clampToRange(
   candidate: TimePoint,
   min: TimePoint,
@@ -174,8 +135,7 @@ export function clampToRange(
   const c = normalize(candidate, calendar);
   const lo = normalize(min, calendar);
   const hi = normalize(max, calendar);
-  // 端へ寄せるときは **境界の値をそのまま返す**（月日を補わない。U-14 / 教訓 5.18）。y/m/d へ
-  // 展開して返すと、範囲外へ移動した瞬間に現在時刻に「1月1日」が付与されてしまう。
+  // 端に収めるときは、端の値をそのまま返す。年月日に直すと、「1月1日」が付いてしまう。
   if (compareNormalized(c, lo) < 0) return min;
   if (compareNormalized(c, hi) > 0) return max;
   return candidate;

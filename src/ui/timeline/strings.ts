@@ -1,10 +1,6 @@
-// 年・月・日の書き方と、年月日の入力欄の文字（FR-115 日本語のみ）。
-//
-// 文言の表（開発ガイド §5.99）。`time-display.ts`（年の書き方の 1 か所）・`ymd-draft.ts`
-// （入力の断り）・`YearMonthDayInput.tsx`（素性欄などの年月日の欄）がここを引く。時刻レールの
-// 文は `rail-strings.ts`。この表は何も読み込まない。
+// 年月日の書き方と、入力欄の文。時間軸の文は `rail-strings.ts`。
 
-/** 年月日の書き方（`time-display.ts` / `ymd-draft.ts`）。 */
+/** 年月日の書き方。 */
 export const TIME_DISPLAY_TEXT = {
   bceYear: (magnitude: number): string => `紀元前${magnitude}年`,
   ceYear: (magnitude: number): string => `${magnitude}年`,
@@ -19,7 +15,7 @@ export const TIME_DISPLAY_TEXT = {
   granularityYearMonthNote: '日は未指定です（指定された年月のみ表示しています）',
 } as const;
 
-/** 年月日の入力の断り（`ymd-draft.ts` の `ymdErrorMessage`）。 */
+/** 入力の誤り（`ymd-draft.ts` の `ymdErrorMessage`）。 */
 export const YMD_ERROR_TEXT = {
   yearEmpty: '年を入力してください。',
   notInteger: '整数を入力してください。',

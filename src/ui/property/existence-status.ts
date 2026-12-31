@@ -1,14 +1,9 @@
-// UI 層: いま見ている年に、選んでいる地物がどういう状態か（右サイドバーと時刻レールの見出しが使う。教訓 5.29）。
+// 選んでいる地物が、見ている年に存在するか、しないならなぜかを求める。右サイドバーと時間軸の
+// 見出しが使う。
 //
-// 「この年で終了する」を押すと、地物はその年には居なくなる。「見つかりません」と言うと、操作が失敗したように読めるので、
-// 居ない理由を言い分ける。
-//   - 最初に存在する年より古い年 → 「○○年から始まります」
-//   - 終わった年以後             → 「○○年で終わっています」（より新しい年に再び現れるなら、その年も言う）
-// 居る年でも、その区間に終わりがあれば「○○年で終わります」と言う。
-//
-// 材料は、その地物が存在する区間（`domain/hierarchy/sole-direct-domain.ts` の `displayedIntervals`。地図・一覧と同じ）で、歴史の錨を
-// じかには見ない。下位領域が 1 つも存在しない年の集約地物と、上位領域がまだ始まっていない年などの直轄領は、歴史の錨が
-// あっても存在しないので、理由（`cause`）を付けて答える。終了年が書かれていないのに「終わっています」と言わないため。
+// 歴史の錨でなく、存在する期間（`displayedIntervals`）から決める。下位領域の無い年の集約地物や、
+// 上位領域がまだ始まっていない年の直轄領は、歴史の錨があっても存在しない。このときは理由を
+// `cause` に入れ、「終わっています」とは言わないようにする。
 
 import { displayedIntervals } from '../../domain/hierarchy/sole-direct-domain';
 import {
@@ -34,8 +29,8 @@ import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 
 /**
- * `cause`・`endCause` は、その年に歴史の錨があるのに存在しない理由（`recordedAbsenceCauseAt`）。歴史の錨の終わり
- * （終了年・記録の途切れ）で存在しないなら null。
+ * `cause` と `endCause` は、歴史の錨があるのに存在しない理由（`recordedAbsenceCauseAt`）。
+ * 歴史の錨の終わりや途切れで存在しないなら null。
  */
 export type ExistenceStatus =
   | { readonly kind: 'present'; readonly endsAt: TimePoint | null; readonly endCause: RecordedAbsenceCause | null }
@@ -56,7 +51,7 @@ function displayAbsenceCauseAt(index: ExistenceIndex, id: FeatureId, at: TimePoi
   return recordedAbsenceCauseAt(index, id, at);
 }
 
-/** `at` の年に、`featureId` がどういう状態か。`index` は記録 1 式の索引（画面では `liveExistenceIndex`）。 */
+/** `featureId` が `at` にどういう状態か。`index` は存在する期間の索引。 */
 export function existenceStatusAt(
   index: ExistenceIndex | null,
   featureId: FeatureId | null,
@@ -97,12 +92,12 @@ export function existenceStatusAt(
 }
 
 /**
- * 編集時刻のバッジ（右の欄と時間軸の見出し）が言い分ける、存在しない年の大分け。存在する年・状態が分からないときは
- * null。
- * - `not-yet` … 最初に存在する年より前（「まだありません」）。
- * - `ended` … 終了年・記録の途切れで終わった年（「もうありません（終わっています）」）。
- * - `unrecorded` … 歴史の錨はあるのに読み取りで存在しない、存在した年より後の年と、どの年にも存在しない地物
- *   （終了年が書かれていないので「終わっています」と言わない）。
+ * 存在しない年の大まかな区別。存在する年と、分からないときは null。
+ *
+ * - `not-yet`: 最初に存在する年より古い。
+ * - `ended`: 終了年か、記録の途切れで終わった後。
+ * - `unrecorded`: 歴史の錨はあるのに存在しない、最初に存在する年より新しい年。
+ *   どの年にも存在しない地物も含む。
  */
 export type AbsenceKind = 'not-yet' | 'ended' | 'unrecorded';
 
@@ -122,9 +117,8 @@ export function absenceKindOf(status: ExistenceStatus): AbsenceKind | null {
 }
 
 /**
- * 存在しない年に、選択中の地物の情報を参照するための記録（B26）。その年より古い最後の記録を使い、無ければ最初の記録を
- * 使う。右サイドバーの見出しと、年を移動したときの表示文で使う（教訓 5.29）。どの歴史の錨にも含まれていなければ
- * undefined。
+ * 存在しない年に、地物の名前などを引くための記録。その年より古い最後の記録、無ければ最初の記録。
+ * どこにも無ければ undefined。
  */
 export function featureSnapshotNear(
   series: AnchorSeries | null,
@@ -143,35 +137,33 @@ export function featureSnapshotNear(
 }
 
 /**
- * 錨を消した後、消した錨の年にこの地物がどうなるか。錨を消す前の板が使う。
+ * 歴史の錨を消した後、その年にこの地物がどうなるか。消す前の確認に使う。
  *
- * 1 つ前の記録がそのまま続くとは限らない。最初の錨を消すと次の錨の年まで存在せず（FR-54）、1 つ前の記録に終わりがあって
- * 隙間があるときも、次の記録まで存在しない。だから、削除の前後の記録それぞれから存在する年を読み取って比べる
- * （{@link existenceStatusAt}）。後の状態だけを見ると、もとから存在しない地物について、事実と違う文になる。
+ * 1 つ前の記録が続くとは限らないので、削除の前後で存在する期間を求めて比べる
+ * （{@link existenceStatusAt}）。後だけを見ると、もともと存在しない年について、
+ * 事実と違う文になる。
  *
- * - `previous-continues` … 消した年に存在し、1 つ前の記録の姿が続く。消す記録に終わりがあって、1 つ前の記録がそれを
- *   引き継ぐ（B175。所有者の裁定 2026-11-08）ときは `keptEnd` にその終わり。終わりの年が変わるときは `endChange` に
- *   前後の終わり。1 つ古い記録は 1 枚の面なのに、下位領域が居るので消した年からも集約地物のままなら `staysAggregate`
- *   （形は続かない。B764）。
- * - `unchanged` … 消した年には削除の前から存在せず、削除しても存在する年が 1 つも変わらない。`cause` は、その年に
- *   歴史の錨があるのに存在しない理由（歴史の錨の無い年なら null）。
- * - `gone` … 削除の前はどこかの年に存在し、消すとどの年にも存在しなくなる（地物を載せている最後の錨を消した。
- *   0 年が空・2000 年に地物・3000 年が空の系列で 2000 年を消すときなど）。
- * - `starts-later` … 消すのは最初の記録で、消した年に存在していた。地物は `startsAt` から始まるようになる。
- * - `absent` … 消した年に存在していたが、1 つ前の記録が先に終わっている（途切れている）。消した年からは存在せず、
+ * - `previous-continues`: 1 つ前の姿が続く。消す記録の終わりを引き継ぐなら `keptEnd`、
+ *   終わりが変わるなら `endChange` に前後の終わり。1 つ前は 1 枚の面なのに、下位領域があるので
+ *   集約地物のままなら `staysAggregate`。形は続かない。
+ * - `unchanged`: 消す前からその年に存在せず、存在する期間も変わらない。`cause` は歴史の
+ *   錨があるのに存在しない理由で、歴史の錨が無い年なら null。
+ * - `gone`: どの年にも存在しなくなる。
+ * - `starts-later`: 最初の記録を消すので、`startsAt` に始まるようになる。
+ * - `absent`: 1 つ前の記録が先に終わっているので、その年から存在しない。`reappearsAt` で再び
+ *   現れる。
+ * - `absent-by-reading`: 1 つ前の姿では、歴史の錨があっても存在しない（`cause`）。
  *   `reappearsAt` で再び現れる。
- * - `absent-by-reading` … 消した年に存在していたが、1 つ前の記録の姿では、歴史の錨があっても存在しない（`cause`）。
- *   `reappearsAt` で再び現れる。
- * - `changed` … 上のどれにも当たらない変わり方。存在しなくなる区間（`lost`）と存在するようになる区間（`gained`）を
- *   そのまま言う。
+ * - `changed`: それ以外。存在しなくなる期間 `lost` と、存在するようになる期間
+ *   `gained` をそのまま言う。
  *
- * 空打ちが断られて、消した後の記録が分からないときは、呼び手が結果を null にし、続くとも消えるとも言わない。
+ * 消した後の記録を求められないときは、呼び手が結果を null にし、続くとも消えるとも言わない。
  */
 export type AnchorDeleteOutcome =
   | {
       readonly kind: 'previous-continues';
       readonly endChange: { readonly before: TimePoint | null; readonly after: TimePoint | null } | null;
-      /** 消す記録に打たれていた終わりを、1 つ前の記録がそのまま引き継いだ（B175）。 */
+      /** 消す記録に打たれていた終わりを、1 つ前の記録がそのまま引き継いだ。 */
       readonly keptEnd: TimePoint | null;
       readonly staysAggregate?: true;
     }
@@ -187,11 +179,9 @@ export type AnchorDeleteOutcome =
   | { readonly kind: 'changed'; readonly lost: readonly TimeInterval[]; readonly gained: readonly TimeInterval[] };
 
 /**
- * 錨を削除する確定処理のドライラン前後の記録 `before`・`after` から算出する（素性欄の錨の表と時刻レールの右
- * クリックにある、錨の削除前の確認ダイアログが使う）。持ち主の載る錨が 1 本も残らない歴史は確定時に丸ごと削除される
- * （`domain/editing/ownerless-history.ts`。H4）ため、削除後に自身の歴史がなければ、どの年にも存在しなくなる。
- * `beforeIndex` は `before` の存在する区間の索引（画面側からは記録一式ごとに保持している `liveExistenceIndex` を
- * 渡す。省略すると、その場で生成する）。
+ * 削除の確定を試した前後の記録から求める。地物の載る歴史の錨が 1 本も残らない系列は、
+ * 確定で丸ごと消えるので、`after` に系列が無ければ、どの年にも存在しなくなる。`beforeIndex` を
+ * 省略すると、その場で作る。
  */
 export function anchorDeleteOutcomeAcross(
   before: readonly FeatureHistory[],
@@ -214,7 +204,7 @@ export function anchorDeleteOutcomeAcross(
     // 消す錨そのものに打たれていた終わり（次の錨で区切られていただけなら null）。
     const ownEnd = ownEntries.find((e) => compare(e.start, deletedStart, calendar) === 0)?.end ?? null;
     const kept =
-      ownEnd !== null && now.endsAt !== null && compare(ownEnd, now.endsAt, calendar) === 0 ? ownEnd : null;
+      ownEnd !== null && now.endsAt !== null && compare(ownEnd, now.endsAt, calendar) === 0 ? now.endsAt : null;
     const older = ownEntries.filter((e) => compare(e.start, deletedStart, calendar) < 0).at(-1);
     const staysAggregate =
       older?.anchor.snapshot.features.find((f) => f.id === featureId)?.kind === FEATURE_KIND.Leaf &&
@@ -231,9 +221,8 @@ export function anchorDeleteOutcomeAcross(
   const existsIn = displayedIntervals(afterIndex, featureId);
   const lost = mergeIntervals(subtractIntervals(existedIn, existsIn, calendar), calendar);
   const gained = mergeIntervals(subtractIntervals(existsIn, existedIn, calendar), calendar);
-  // 存在しない理由は、**消した年**で取得する。`now.cause` は使わない。`ended` の理由は最後に存在しなくなった
-  // 年のもので、その年と消した年の間に記録の途切れがあると、別の年の理由（「下位領域が存在しないので」）を
-  // 返してしまう。
+  // 理由は、削除した年で取得する。`now.cause` は最後に存在しなくなった年の理由なので、間に記録の
+  // 途切れがあると、別の年の理由を返してしまう。
   const cause = displayAbsenceCauseAt(afterIndex, featureId, deletedStart);
   if (lost.length === 0 && gained.length === 0) return { kind: 'unchanged', cause };
   if (existsIn.length === 0) return { kind: 'gone' };

@@ -294,7 +294,7 @@ describe('ringIsCollinear（全部の点が 1 本の直線の上か）', () => {
   });
 });
 
-describe('ringHasNoArea（保存の座標で目盛りの上かを決める。面の追加と確定の関門で共用）', () => {
+describe('ringHasNoArea（保存の座標で目盛りの上かを決める。面の追加と確定前の検査で共用）', () => {
   it('保存の座標が全部目盛りの上なら、測る座標が ±360 の丸めで目盛りから外れていても寄せて読む', () => {
     const saved = [c(-179.7, 0.1), c(-180, 0.4), c(179.7, 0.7)];
     // 連続の経度へ戻した形。180.3 は目盛りの上だが、-179.7 + 360 の倍精度の値は目盛りから外れる。
@@ -336,7 +336,7 @@ describe('ringHasZeroLengthEdge (acceptance criterion 3, shared quantization)', 
   });
 });
 
-describe('傷の数（確定の関門が前後を比べるのに使う）', () => {
+describe('傷の数（確定前の検査が前後を比べるのに使う）', () => {
   it('交差の数: 単純な輪は 0、蝶結びは 1、交差が 2 か所なら 2', () => {
     expect(ringSelfCrossingCount(rect(0, 0, 10, 10))).toBe(0);
     expect(ringSelfCrossingCount([c(0, 0), c(10, 10), c(10, 0), c(0, 10)])).toBe(1);

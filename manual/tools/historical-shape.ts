@@ -1,7 +1,8 @@
-// B434 / FR-55: より古い年の形状を検査する。共有境界を保つために後の分割などで追加された点だけは、
-// データの完全一致を求める代わりに、格子の丸め誤差の範囲で同じ辺を細分化したものだと確認する。錨・
-// 属性・既存の頂点や輪の削除・移動、および共有しない追加は認めない。録画後の検査専用。
-import { resolveAt } from '../../src/domain/anchor-series';
+// 録画の後の検査。より古い年の形が変わっていないことを確かめる。
+//
+// 後の分割などで共有境界に足された点だけは、同じ辺を分けたもの（ずれは丸めの範囲）なら認める。
+// 歴史の錨・属性の変更、頂点や輪の削除・移動、共有しない頂点の追加は認めない。
+import { endTime, resolveAt } from '../../src/domain/anchor-series';
 import type { WorldCoordinate } from '../../src/domain/coordinate';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../../src/domain/feature';
 import { unwrapRing } from '../../src/domain/geo/seam';
@@ -45,7 +46,7 @@ function additionsOnEdge(
     const y = py - ay;
     const along = x * dx + y * dy;
     const cross = x * dy - y * dx;
-    // (距離/格子幅)^2 = cross^2/len2。丸めの半対角線 (√2 / 2) を越えない。
+    // (距離 / 目盛り)² = cross² / len2。丸めの半対角線（√2 / 2）を超えてはいけない。
     if (along <= previous || along >= len2 || 2n * cross * cross > len2) return false;
     previous = along;
     return true;
@@ -110,21 +111,21 @@ function compareRing(
   return cursor === next.vertexIds.length ? null : `${owner}: 余分な頂点が残った`;
 }
 
-/** 旧年以前の錨は増減させない。次の年の錨のために後の終わりを打つのは許す。 */
+/** その年までの歴史の錨は、増減してはいけない。次の歴史の錨のために終わりを書くのは認める。 */
 function historicalAnchors(root: DomainProject, at: TimePoint): string {
   const cal = getCalendar(root.settings.calendarId);
   const rows = root.histories.flatMap((h) => {
     const entries = h.series.entries.filter((e) => compare(e.start, at, cal) <= 0).map((e) => ({
       id: e.anchor.id,
       start: e.start,
-      end: e.end !== null && compare(e.end, at, cal) <= 0 ? e.end : null,
+      end: e.end !== null && compare(e.end, at, cal) <= 0 ? endTime(e.end) : null,
     }));
     return entries.length === 0 ? [] : [{ owner: h.featureId, entries }];
   }).sort((a, b) => String(a.owner).localeCompare(String(b.owner)));
   return JSON.stringify(rows);
 }
 
-/** 録画前後でより古い年の一致が崩れた理由。空なら、その年の全差分が共有境界の自動細分化で説明できる。 */
+/** 録画の前後で、より古い年の形が変わった理由。空なら、違いは共有境界の分割だけ。 */
 export function historicalShapeProblems(before: DomainProject, after: DomainProject, when: number | TimePoint): string[] {
   const t = typeof when === 'number' ? timePointYear(when) : when;
   const old = featuresAt(before, t);
@@ -198,8 +199,8 @@ export function historicalShapeProblems(before: DomainProject, after: DomainProj
       }
     }
   }
-  // 表示時点に存在しない直轄領の記録にも、同じ共有境界の細分が入ることがある。存在する相手の数を
-  // 水増しせず、各記録の輪と頂点の実体ごとに独立して証明する。
+  // その年に存在しない直轄領の記録にも、同じ共有境界の点が入ることがある。存在する隣の数には
+  // 入れず、記録ごとに確かめる。
   const existingOwners = new Set(oldIds);
   for (const [owner, bodies] of localBodies) {
     const inactive = new Map<VertexId, SharedAddition>();

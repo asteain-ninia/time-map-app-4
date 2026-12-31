@@ -1,7 +1,6 @@
 // 状態行 5 枠の描画テスト（設計書 §C.8 / §H.6）。
 //
-// 「今どうなっているか」を映さず成功を一度も知らせない、が C6（件数では最多の根本原因）
-// だった。ここで固定するのは **5 枠が常にあること** と、**それぞれが何を出すか**である。
+// 固定するのは **5 枠が常にあること** と、**それぞれが何を出すか**である。
 // 寸法は shell.css の契約テスト（shell-layout.test.ts）が読む。
 
 /// <reference types="@testing-library/jest-dom" />
@@ -23,7 +22,7 @@ function makeStore(zoom = 940 / 360, equatorLengthKm = 42035) {
   return createSessionStore<Record<string, never>>({
     initialDomain: {},
     initial: {
-      camera: { centerLon: 0, centerLat: 0, zoom, panX: 0, panY: 0 },
+      camera: { centerLon: 0, centerLat: 0, zoom },
       projectSettings: { ...DEFAULT_PROJECT_SETTINGS, equatorLengthKm },
     },
   });
@@ -87,7 +86,7 @@ describe('状態行の 5 枠（設計書 §C.8）', () => {
     const { store } = renderStatus();
     expect(screen.getByTestId('statusbar-scale')).toHaveTextContent('1:169,000,000');
     // 2 倍に拡大したら分母はおよそ半分。
-    act(() => store.getState().setCamera({ ...store.getState().camera, zoom: (940 / 360) * 2 }));
+    act(() => store.getState().updateCamera({ zoom: (940 / 360) * 2 }));
     expect(screen.getByTestId('statusbar-scale')).toHaveTextContent('1:84,500,000');
   });
 });

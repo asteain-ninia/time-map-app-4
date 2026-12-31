@@ -12,11 +12,11 @@ import { timePointYear } from '../time/time-point';
 import {
   PROCESS_STATUS,
   createEditProposal,
-  startProcess,
-  type Command,
   type ConsistencyPorts,
   type EditProposal,
-} from '../index';
+} from '../consistency/types';
+import { startProcess } from '../consistency/orchestrator';
+import type { Command } from '../command/command';
 import type { FeatureSnapshot } from '../editing/edit-flow';
 import { applyEditProposal } from '../editing/apply-proposal';
 import { applyAddProposal } from '../editing/apply-add-proposal';
@@ -58,11 +58,10 @@ describe('drillRegion — 新地物生成 + 穴形成 (受け入れ1)', () => {
     if (res.status !== DRILL_STATUS.Drilled) return;
 
     // 原末端 id 不変.
-    expect(res.originalFeatureId).toBe(feature.id);
+    expect(res.proposal.originalFeatureId).toBe(feature.id);
     // 新地物は別 id・末端地物.
-    expect(res.newFeatureId).not.toBe(feature.id);
+    expect(res.proposal.newFeature.id).not.toBe(feature.id);
     expect(res.proposal.newFeature.kind).toBe(FEATURE_KIND.Leaf);
-    expect(res.proposal.newFeature.id).toBe(res.newFeatureId);
   });
 
   it('穴付き原末端は territory + hole を持つ (穴形成)', () => {
@@ -89,7 +88,6 @@ describe('上位領域の初期継承 (受け入れ2 / FR-45 / FR-39)', () => {
     const { feature, store } = unitSquare('sq', { parentId: parentA });
     const res = drillRegion(baseInput(feature, store));
     if (res.status !== DRILL_STATUS.Drilled) throw new Error('expected drilled');
-    expect(res.inheritedParentId).toBe(parentA);
     expect(res.proposal.newFeature.parentId).toBe(parentA);
   });
 
@@ -97,7 +95,6 @@ describe('上位領域の初期継承 (受け入れ2 / FR-45 / FR-39)', () => {
     const { feature, store } = unitSquare(); // no parent.
     const res = drillRegion(baseInput(feature, store));
     if (res.status !== DRILL_STATUS.Drilled) throw new Error('expected drilled');
-    expect(res.inheritedParentId).toBeUndefined();
     // 最上位フラグ真⇔親なし: the parentId key is absent on the new feature.
     expect('parentId' in res.proposal.newFeature).toBe(false);
   });
@@ -108,13 +105,10 @@ describe('対概念分離: 穴あけは必ず地物数を 1 増やす (受け入
     const { feature, store } = unitSquare();
     const res: DrillResult = drillRegion(baseInput(feature, store));
     if (res.status !== DRILL_STATUS.Drilled) throw new Error('expected drilled');
-    // The success variant ALWAYS carries newFeatureId (type-level: required field).
-    expect(res.newFeatureId).toBeTruthy();
     // 形状編集 (U25) would update one feature in place with NO new feature; the drill
-    // proposal touches the original + a NEW id (count +1).
-    expect(res.proposal.touchedFeatureIds).toContain(feature.id);
-    expect(res.proposal.touchedFeatureIds).toContain(res.newFeatureId);
-    expect(res.proposal.touchedFeatureIds.length).toBeGreaterThanOrEqual(2);
+    // proposal keeps the original + adds a NEW id (count +1).
+    expect(res.proposal.originalFeatureId).toBe(feature.id);
+    expect(res.proposal.newFeature.id).not.toBe(feature.id);
   });
 });
 
@@ -166,7 +160,6 @@ function makeSpyPorts(): {
   const makeCommand = vi.fn(
     (_baseline: FakeState, finalState: FakeState): Command<FakeState> =>
       ({
-        kind: 'drill-composite',
         label: 'drill',
         execute: () => ({ state: finalState, result: { touchedFeatureIds: [] } }),
         undo: () => ({ state: _baseline, result: { touchedFeatureIds: [] } }),
@@ -210,7 +203,7 @@ describe('U13 整合性維持プロセスのトリガーと単一アンドゥ単
 
     // 確定後の地物数が ちょうど 1 増える (受け入れ1: +1).
     expect(result.state.features.size).toBe(2);
-    expect(result.state.features.has(drill.newFeatureId)).toBe(true);
+    expect(result.state.features.has(drill.proposal.newFeature.id)).toBe(true);
     // 原末端は同一 id で残り、穴付き形状へ変化している.
     const remained = result.state.features.get(feature.id);
     expect(remained?.kind).toBe(FEATURE_KIND.Leaf);
@@ -248,7 +241,7 @@ describe('U13 整合性維持プロセスのトリガーと単一アンドゥ単
     const undone = command.undo(result.state);
     // 地物数が元どおり (2 → 1): 新地物は消える.
     expect(undone.state.features.size).toBe(1);
-    expect(undone.state.features.has(drill.newFeatureId)).toBe(false);
+    expect(undone.state.features.has(drill.proposal.newFeature.id)).toBe(false);
     // 原末端は同一 id で残り、穴のない元の末端形状 (territory のみ、Hole なし) へ戻る.
     const restored = undone.state.features.get(feature.id);
     expect(restored).toBeDefined();
@@ -264,12 +257,12 @@ describe('U13 整合性維持プロセスのトリガーと単一アンドゥ単
     // --- redo(): 新地物IDを初回生成IDのまま (再採番せず) 復元 -------------
     const redone = command.redo(undone.state);
     expect(redone.state.features.size).toBe(2);
-    // newFeatureId は初回生成値と同一値で features に存在する (ID再採番回避 / 教訓5.20).
-    expect(redone.state.features.has(drill.newFeatureId)).toBe(true);
-    const replayed = redone.state.features.get(drill.newFeatureId);
-    expect(replayed?.id).toBe(drill.newFeatureId);
+    // 新しい地物の id は初回生成値と同一値で features に存在する (ID再採番回避 / 教訓5.20).
+    expect(redone.state.features.has(drill.proposal.newFeature.id)).toBe(true);
+    const replayed = redone.state.features.get(drill.proposal.newFeature.id);
+    expect(replayed?.id).toBe(drill.proposal.newFeature.id);
     // redo は記録された plain data を再生するだけ — execute 時と同一の新地物オブジェクト.
-    expect(replayed).toBe(result.state.features.get(drill.newFeatureId));
+    expect(replayed).toBe(result.state.features.get(drill.proposal.newFeature.id));
   });
 });
 

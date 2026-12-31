@@ -1,34 +1,20 @@
-// U15: 世代バックアップの命名と間引き（FR-108 / NFR 5.2 / 受け入れ基準 3）。
+// 保存のたびに作るバックアップの世代。最大 N 個残し、超えたら古いものから消す。
 //
-// 保存ファイルごとに、時刻付きのバックアップを最大 N 世代残す。
-// 件数が N を超えたら古いものから削除する。新旧の順序はファイル名に埋め込んだ決定的なキーによって
-// `compareBackupNames` の 1 か所で決める。これにより、新旧の判定がファイルシステムの更新時刻や
-// 各所での現在時刻の取得に依存しない（教訓 5.15 の注意点）。
-//
-// 衝突回避（教訓 5.37）: 時刻には保存を実行した実時間を用いる。作中時間ではない。
-// ただし、短時間に連続して保存するとミリ秒精度だけでは衝突する。
-// そのため、同じミリ秒内で増えるゼロ埋めの連番もファイル名に含める。
-// 命名と間引き対象の選択のどちらにも同じ時刻と連番の組の全順序を使うため、両者の結果が一致する。
-//
-// 命名と選択の関数は Electron に依存しない純粋関数である（受け入れ基準 7）。
-// 実際のディレクトリ一覧取得、コピー、削除は、外部からポートを受け取る薄いラッパーである
-// `runBackup` が行う。
+// 新旧は、ファイル名に入れた時刻と連番で決める。更新時刻は、コピーなどで変わるので使わない。
+// 連番は、同じミリ秒に 2 回保存したときのため。
 
 import { countFeaturesInTmap, MAX_TMAP_BYTES } from './tmap';
 
-/** 世代数の上限の既定値（FR-108）。設定で上書きできる。 */
+/** 世代数の上限の既定値。設定で上書きできる。 */
 export const DEFAULT_MAX_GENERATIONS = 10;
 
 /** 元の保存ファイル名と世代を表す数字の間に入れる文字列。 */
 const BACKUP_INFIX = '.bak.';
 
 /**
- * `baseName` を時刻 `timestampMs` と同一ミリ秒内の連番 `sequence` で保存したときの
- * バックアップファイル名を作る。時刻は固定桁のゼロ埋め 10 進数として出力するため、
- * 文字列比較と時系列順の比較が一致する。同値のときは、同じくゼロ埋めした連番で順序を決める
- * （教訓 5.37）。
+ * 世代のファイル名。時刻と連番は桁をそろえるので、文字の順が古い順になる。
  *
- * 形式: `<baseName>.bak.<ts16>-<seq4>`（例: `world.gimoza.bak.0001718870400000-0003`）
+ * 形: `<baseName>.bak.<ts16>-<seq4>`（例: `world.gimoza.bak.0001718870400000-0003`）
  */
 export function backupName(baseName: string, timestampMs: number, sequence: number): string {
   const ts = String(Math.trunc(timestampMs)).padStart(16, '0');
@@ -43,14 +29,10 @@ interface BackupKey {
 }
 
 /**
- * バックアップファイル名から `(ts, seq)` キーを抽出する。
- * バックアップの形式に合致しない場合は undefined を返す。
+ * 世代のファイル名から、時刻と連番を取り出す。世代の名前でなければ undefined。
  *
- * 時刻と連番がアプリの出力する桁数（{@link backupName} の 16 桁以上の数字と 4 桁以上の
- * 数字）のときだけ世代とみなす（{@link parseBackupFileName} と同じ判定）。
- * 桁数を確認しないと、利用者が付けた `world.gimoza.bak.2024-10` のような名前まで世代として
- * 数えてしまう。その結果、上限枠を消費して正規の古い世代が早く消えたり、並び順で古い側に来た利用
- * 者のファイル自体が間引きで削除されたりする。
+ * 桁数も見る（{@link parseBackupFileName} と同じ）。見ないと、利用者が付けた
+ * `world.gimoza.bak.2024-10` のような名前を世代と数え、消してしまう。
  */
 export function backupKeyOf(baseName: string, fileName: string): BackupKey | undefined {
   const prefix = `${baseName}${BACKUP_INFIX}`;
@@ -64,12 +46,7 @@ export function backupKeyOf(baseName: string, fileName: string): BackupKey | und
   return { ts, seq };
 }
 
-/**
- * 同じ元ファイルに属するバックアップファイル名の全順序を定義する。昇順は古い順を表す。
- * ゼロ埋めした時刻、次に連番を固定桁の文字列として比較するため、結果は決定的でありファイルの更新
- * 時刻に依存しない（教訓 5.15）。バックアップとして解析できない名前は正規の世代ではないため末尾に
- * 並べる。
- */
+/** 世代の名前を、古い順に比べる。世代でない名前は最後に置く。 */
 export function compareBackupNames(baseName: string, a: string, b: string): number {
   const ka = backupKeyOf(baseName, a);
   const kb = backupKeyOf(baseName, b);
@@ -82,10 +59,8 @@ export function compareBackupNames(baseName: string, a: string, b: string): numb
 }
 
 /**
- * `baseName` の既存バックアップファイル名の一覧から、新しいバックアップを 1 つ追加した後の総数を
- * `maxGenerations` 以下にするために削除すべきものを選ぶ。超過分を古い順に選択する。
- * `maxGenerations` が 0 以下の場合は、追加する 1 つ以外は残さないものとして既存のものをすべて削除
- * 対象にする。同じ入力に対して同じ結果を返す純粋関数である。
+ * 新しい世代を 1 つ足した後の数が `maxGenerations` を超えないよう、消す世代を古い順に選ぶ。
+ * 0 以下なら、今ある世代を全部選ぶ。
  */
 export function selectBackupsToDelete(
   baseName: string,
@@ -96,25 +71,22 @@ export function selectBackupsToDelete(
   const backups = existing
     .filter((name) => backupKeyOf(baseName, name) !== undefined)
     .sort((a, b) => compareBackupNames(baseName, a, b)); // 古い順。
-  // 新しいバックアップを 1 つ追加すると件数は backups.length + 1 になる。
-  // 最終的な件数を `maxGenerations` 以下に収めるため、超過分を古い順に削除する。
+  // 足した後の数は backups.length + 1 になる。
   const cap = Math.max(0, Math.trunc(maxGenerations));
   const keepExisting = Math.max(0, cap - 1); // 追加する新しいバックアップの枠。
   const deleteCount = Math.max(0, backups.length - keepExisting);
-  // 増分 8D の修正: `keep` に含まれる世代（「バックアップから開く」の一覧で利用者に表示している
-  // 世代）は削除せずに飛ばす。代わりに新しい世代を削除することはしない。
-  // 利用者が選択しようとしている世代を保存処理が消さないよう、上限を一時的に超えるだけにとどめる。
+  // `keep` の世代（「バックアップから開く」の一覧に出ているもの）は消さない。代わりに新しい世代を
+  // 消すことはせず、一時的に上限を超えたままにする。
   return backups.slice(0, deleteCount).filter((name) => !keep.has(name));
 }
 
 const NO_NAMES: ReadonlySet<string> = new Set();
 
 /**
- * ファイル名が世代の名前の形（`<元の名前>.bak.<数字>-<数字>`）であれば、元の名前と保存時刻を返す
- * （増分 8D の修正）。世代の世代（`a.gimoza.bak.1-0000.bak.2-0000`）は元の名前まで取り除く。
+ * 世代の名前（`<元の名前>.bak.<数字>-<数字>`）なら、元の名前と保存の時刻を返す。世代の世代は、
+ * 元の名前まで取り除く。
  *
- * 世代のファイルをドラッグアンドドロップや「開く」で直接開いたときに、世代そのものを保存
- * 先にしないための判定に使う（設計書 §E.1 の V14 で指摘された危険）。
+ * 世代のファイルを直接開いたときに、世代そのものを保存先にしないために使う。
  */
 export function parseBackupFileName(
   fileName: string,
@@ -131,17 +103,12 @@ export function parseBackupFileName(
 }
 
 /**
- * 世代のファイル名パターン。時刻と連番がアプリの出力する桁数（{@link backupName} の 16 桁以上と 4
- * 桁以上）のときだけ世代とみなす（再検証 1-2: `計画.bak.2024-10` のような利用者が付けた名前まで
- * 世代とみなし、「1970 年の世代から復旧」と表示されていた）。
+ * 世代のファイル名の形式。桁数も確認する。確認しないと `計画.bak.2024-10` のような名前まで
+ * 世代とみなし、「1970 年の世代」と表示されてしまう。
  */
 const BACKUP_NAME_PATTERN = /^(.+)\.bak\.(\d{16,})-(\d{4,})$/;
 
-/**
- * 既存のバックアップ名の一覧から、`timestampMs` に対する同一ミリ秒内の次の連番を選ぶ。
- * 同じ時刻のバックアップがすでに存在する場合は最大の既存連番 + 1 を返し、存在しなければ 0 を返す。
- * 同一ミリ秒内に複数回保存しても衝突しない一意な名前を保証する（教訓 5.37）。
- */
+/** 同じミリ秒の世代があれば、いちばん大きい連番 + 1。無ければ 0。 */
 export function nextSequence(
   baseName: string,
   existing: readonly string[],
@@ -158,13 +125,9 @@ export function nextSequence(
   return max + 1;
 }
 
-// --- 世代の一覧（増分 8D。設計書 §E.1 の V14） ------------------------------
+// --- 世代の一覧 ------------------------------
 
-/**
- * 一覧に表示する 1 世代分の情報。ファイル名から読み取れる範囲のみを保持する。
- * `savedAtMs` は名前に埋め込んだ実時間の保存時刻であり、ファイルの更新時刻は見ない。
- * 新旧の並び順は名前のキーだけで決める（{@link compareBackupNames}、教訓 5.15）。
- */
+/** 一覧に出す世代 1 つ。`savedAtMs` は、ファイル名に入っている保存の時刻。 */
 export interface BackupGeneration {
   /** 世代のファイル名。ディレクトリは含まない。 */
   readonly fileName: string;
@@ -172,12 +135,7 @@ export interface BackupGeneration {
   readonly savedAtMs: number;
 }
 
-/**
- * ディレクトリ内のファイル名から、`baseName` の世代だけを新しい順に取り出す純粋関数。
- *
- * 世代かどうかの判定は {@link backupKeyOf} の 1 か所で行う。
- * アプリが出力する桁数の数字だけを対象とし、利用者が付けた似た名前は一覧にも出さない。
- */
+/** フォルダの中の名前から、`baseName` の世代だけを新しい順に取り出す。 */
 export function listBackupGenerations(
   baseName: string,
   names: readonly string[],
@@ -190,18 +148,18 @@ export function listBackupGenerations(
     if (!Number.isFinite(savedAtMs)) continue;
     generations.push({ fileName, savedAtMs });
   }
-  // `compareBackupNames` は古い順だが、一覧では新しいものを上に表示する。
+  // 比べる関数は古い順なので、逆にする。
   return generations.sort((a, b) => compareBackupNames(baseName, b.fileName, a.fileName));
 }
 
 /** ファイルの大きさと更新時刻。地物数のキャッシュのキーに使う。 */
 export interface BackupFileStat {
   readonly size: number;
-  /** 更新時刻（エポックミリ秒）。取得できない環境では -1 とし、キーには大きさとパスだけを使う。 */
+  /** 更新時刻（epoch ms）。分からなければ -1。 */
   readonly mtimeMs: number;
 }
 
-/** 一覧の作成時に読み取る処理のポート。外部から注入するため、Electron なしで単体テストできる。 */
+/** 一覧を作るときに使う、ファイルの操作。 */
 export interface BackupInspectPorts {
   /** ディレクトリ内のファイル名の一覧。 */
   listDir: (dir: string) => Promise<readonly string[]>;
@@ -209,7 +167,7 @@ export interface BackupInspectPorts {
   stat: (path: string) => Promise<BackupFileStat>;
 }
 
-/** 一覧の 1 行分の内容。メインプロセス内部の形式であり、画面へ渡す id はまだ割り当てていない。 */
+/** 一覧の 1 行分。画面へ渡す id は、まだ付いていない。 */
 export interface DescribedBackup extends BackupGeneration {
   /** 世代の絶対パス。メインプロセスの外へは出さない。 */
   readonly path: string;
@@ -219,14 +177,13 @@ export interface DescribedBackup extends BackupGeneration {
 }
 
 /**
- * `dir` にある `baseName` の世代を新しい順に並べ、ファイルサイズを付ける。
+ * `dir` にある `baseName` の世代を新しい順に並べ、大きさを付ける。
  *
- * 中身は読まない（増分 8D の修正）。以前は一覧を表示するたびにすべての世代を読み込んで地物を
- * 数えていたため、100 世代で 4〜6 秒かかり、その間は一覧の画面が表示されなかった。
- * 地物数は一覧を表示した後に、{@link countBackupFeatures} が 1 行ずつ埋める。
+ * 中身は読まない。全部読むと、100 世代で 4〜6 秒かかる。地物の数は、一覧を出した後で
+ * {@link countBackupFeatures} が 1 行ずつ数える。
  *
- * - 一覧の作成中に消えるなどして大きさを取得できない世代は、開けないため行ごと出さない。
- * - ディレクトリが読めない場合は例外にせず、空の一覧を返す。
+ * 大きさの分からない世代（途中で消えたなど）は、開けないので出さない。フォルダが読めなければ、
+ * 空の一覧を返す。
  */
 export async function describeBackups(
   ports: BackupInspectPorts,
@@ -254,11 +211,7 @@ export async function describeBackups(
   return rows;
 }
 
-/**
- * `dir` にある `baseName` の世代の数だけを返す（増分 8D の修正）。
- * 設定画面の「いまの世代の数」に使う。ディレクトリ内の名前を確認するだけで、
- * ファイルは 1 つも開かない。読めない場合は 0 を返す。
- */
+/** `dir` にある `baseName` の世代の数。名前だけを見て、ファイルは開かない。読めなければ 0。 */
 export async function countBackups(
   listDir: (dir: string) => Promise<readonly string[]>,
   dir: string,
@@ -272,9 +225,8 @@ export async function countBackups(
 }
 
 /**
- * 世代 1 つの地物数を数える（増分 8D の修正）。同じパス・大きさ・更新時刻の世代は `memo` に
- * キャッシュした数を使い、2 回目からはファイルを読まない。
- * 読めない世代や大きすぎる世代は null を返す。
+ * 世代 1 つの地物の数。パス・ファイルサイズ・更新時刻が同じなら、`memo` に記録した数を使う。
+ * 読めないか、大きすぎれば null を返す。
  */
 export async function countBackupFeatures(
   ports: { readonly stat: BackupInspectPorts['stat']; readonly readFile: (path: string) => Promise<Uint8Array> },
@@ -311,9 +263,7 @@ export async function countBackupFeatures(
 
 const FEATURE_MEMO_LIMIT = 500;
 
-/**
- * キャッシュにすでに数がある世代なら、ファイルを読まずにその数を返す。無ければ undefined を返す。
- */
+/** もう数えてある世代なら、その数を返す。無ければ undefined。 */
 export function memoizedFeatureCount(
   memo: ReadonlyMap<string, number | null> | undefined,
   row: Pick<DescribedBackup, 'path' | 'byteSize' | 'mtimeMs'>,
@@ -323,13 +273,9 @@ export function memoizedFeatureCount(
   return memo.has(key) ? (memo.get(key) ?? null) : undefined;
 }
 
-// --- 薄いファイルシステム実行ラッパー（ポート注入・Electron 非依存） --------
-
 /**
- * バックアップ実行時に行うディレクトリ操作のポート。大きなディレクトリで一覧取得や各世代のコピー・
- * 削除がメインプロセスを止めないよう、すべての操作を非同期（Promise を返す形）にしている
- * （bughunt4）。作成してから間引きする順序は、各手順を順に await して保証する（{@link runBackup} を
- * 参照）。
+ * 世代を作って消すときに使う、ファイルの操作。大きなフォルダでアプリが止まらないよう、
+ * 全部非同期。
  */
 export interface BackupFsOps {
   /** `dir` 内のファイル名の一覧を取得する。フルパスではない。 */
@@ -344,23 +290,17 @@ export interface BackupFsOps {
 
 /** バックアップ実行の結果。 */
 export type BackupResult =
-  | { readonly ok: true; readonly createdName: string; readonly deletedNames: readonly string[] }
-  /** `created` は、新しい世代は作成でき、古い世代の削除だけに失敗したかどうかを表す（B612）。 */
+  | { readonly ok: true }
+  /** `created` は、新しい世代は作成でき、古い世代の削除だけに失敗したかどうかを表す。 */
   | { readonly ok: false; readonly created: boolean; readonly message: string };
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
- * 正規の保存ファイルから時刻付きのバックアップを 1 つ作成し、古い世代を `maxGenerations` まで間引く
- * （FR-108）。バックアップはすでに原子的に配置済みの正規ファイルからコピーする。
- * これにより、書きかけのファイルがコピーされないようにする（受け入れ基準 3、教訓 5.22）。
- * 間引きは新しいコピーが成功した後に行い、先に削除して途中で異常終了した場合に世代数が期待より
- * 少なくならないようにする。コピーに失敗した場合は、今回付けた名前の書きかけの世代を削除する。
- * 残しておくと次の保存で 1 世代として数えられ、代わりに読める古い世代が消えてしまう（B612）。
+ * 保存したファイルから世代を 1 つ作り、古い世代を `maxGenerations` まで減らす。
  *
- * `dir` は保存ファイルがあるディレクトリ、`baseName` はそのファイル名。
- * `joinPath` はディレクトリと名前からフルパスを組み立てる関数であり、単体テストで Electron や path
- * モジュールに依存しないよう外部から注入する。
+ * 必ず、作った後で消す。先に消すと、途中で失敗したときに世代が減る。作るのに失敗したら、
+ * 書きかけの世代を消す。残すと次の保存で 1 世代と数えられ、代わりに読める世代が消える。
  */
 export async function runBackup(
   fs: BackupFsOps,
@@ -376,14 +316,11 @@ export async function runBackup(
     const before = await fs.listDir(dir);
     const seq = nextSequence(baseName, before, timestampMs);
     const newName = backupName(baseName, timestampMs, seq);
-    // 追加前のリストから削除対象を決める。`selectBackupsToDelete` が追加分の 1 枠を予約するため、
-    // 追加後の総数はちょうど `maxGenerations` になる。増分 8D の修正: 一覧に表示している世代の名前
-    // （`keep`）は削除しない。
+    // 足す分を 1 つ見込んで選ぶので、終わったときの数はちょうど `maxGenerations` になる。
     const toDelete = selectBackupsToDelete(baseName, before, maxGenerations, keep)
       // 今回作成したばかりの世代は最新のため、念のため削除対象から外す。
       .filter((name) => name !== newName);
-    // 1) 最初に、確定済みの正規ファイルから新しいバックアップを作成する。削除を始める前にコピーが
-    // 完了するよう await する。
+    // 1) 新しい世代を作る。終わるまで待つ。
     const newPath = joinPath(dir, newName);
     try {
       await fs.copyFile(joinPath(dir, baseName), newPath);
@@ -392,10 +329,7 @@ export async function runBackup(
       return { ok: false, created, message: [reasonOf(error), ...(leftover === null ? [] : [leftover])].join(' / ') };
     }
     created = true;
-    // 2) 新しいバックアップを作成した後でのみ、古い超過分を削除する（教訓 5.22: 先に削除して途中で
-    // 異常終了した場合に、世代数が期待より少なくならないようにする）。
-    // 消せない世代があっても、ほかの超過分の間引きは続ける（B1129）。
-    // 作成済みの世代はそのまま、失敗の理由は既存の診断ログの経路にまとめて渡す。
+    // 2) 古い世代を消す。消せない世代があっても、ほかは消す。失敗の理由は、まとめて診断ログへ渡す。
     const failures: string[] = [];
     for (const name of toDelete) {
       try {
@@ -405,21 +339,21 @@ export async function runBackup(
       }
     }
     if (failures.length > 0) return { ok: false, created, message: failures.join(' / ') };
-    return { ok: true, createdName: newName, deletedNames: toDelete };
+    return { ok: true };
   } catch (error) {
     return { ok: false, created, message: reasonOf(error) };
   }
 }
 
 /**
- * 上書きの前に、いまのファイルを最初の世代として複製する（B889）。
+ * 上書きの前に、今のファイルを最初の世代として残す。
  *
- * {@link runBackup} は書き込んだ後の内容を複製するので、世代が 1 つも無いファイルを上書きすると、
- * 開いた時点の内容がどこにも残らない。世代が 1 つでもあるとき、またはファイルがまだ無いときは、
- * 何もせずに `undefined` を返す。
+ * {@link runBackup} は書いた後の中身を写すので、世代が 1 つも無いファイルを上書きすると、
+ * 開いたときの中身がどこにも残らない。世代があるか、ファイルがまだ無ければ、何もせずに
+ * `undefined` を返す。
  *
- * 世代の時刻にはファイルの更新時刻を使う。一覧で、いつの内容かが分かるようにするためである。
- * 更新時刻が `nowMs` より新しいときは `nowMs` にする。この後の保存で作る世代のほうが新しく並ぶ。
+ * 世代の時刻は、いつの中身か分かるように、ファイルの更新時刻にする。`nowMs` より新しければ
+ * `nowMs` にして、この後の保存で作る世代のほうが新しく並ぶようにする。
  */
 export async function backupBeforeFirstOverwrite(
   fs: BackupFsOps,

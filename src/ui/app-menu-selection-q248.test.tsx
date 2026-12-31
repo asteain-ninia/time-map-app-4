@@ -1,7 +1,6 @@
 // 第248 B1187〜B1189: 画面の入口と実際の処理の対象・拒否理由を照合する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createBasicAttributes } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
@@ -9,26 +8,19 @@ import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { createLineFeature, createPointFeature } from '../domain/feature';
 import { asVertexId } from '../domain/ids';
 import { MSG_MERGE_NOT_AREA } from '../domain/merge/messages';
-import type { DomainProject } from '../domain/persistence';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex } from '../domain/vertex';
 import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
 import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  }};
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const a = leafTile('a', 0, 0, 10, 10, 'parent');
 const b = leafTile('b', 30, 0, 10, 10);
@@ -46,7 +38,7 @@ const histories = [
   history('l',[{year:1000,features:[line],vertices:lv}]),
 ];
 async function setup(): Promise<AppBench> {
-  const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {...buildEmptyProject(),histories});
+  const app=await mountApp(latestStore, {...buildEmptyProject(),histories});
   await app.moveTo(1200);
   await app.click('mode-view');
   act(()=>app.store.getState().setActiveFeature(fid('a')));

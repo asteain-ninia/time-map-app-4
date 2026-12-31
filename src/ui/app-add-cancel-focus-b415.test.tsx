@@ -1,31 +1,17 @@
-// @vitest-environment jsdom
 // B415: 面の追加・分割・穴あけで名前の入力をやめたら、右サイドバーで入力していた欄へフォーカスを戻す。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
-import type { DomainProject } from '../domain/persistence/index';
 
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
-import type { SessionStore } from './state/store';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      harness.stores.push(store);
-      return store;
-    },
-  };
-});
-
-vi.setConfig({ testTimeout: 30_000 });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -46,7 +32,7 @@ const NAMES = Object.keys(TOOLS) as ToolName[];
 /** a を選んで形を描き、`typed` なら右サイドバーの種別を入力してから、形を確定して名前の入力へ進む。 */
 async function toNameForm(typed: boolean, name: ToolName = '面の追加'): Promise<AppBench> {
   const a = leafTile('a', 0, 0, 40, 40);
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }])],
   });

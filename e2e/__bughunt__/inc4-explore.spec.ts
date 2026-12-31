@@ -11,9 +11,8 @@
 // ⚠️ 正準ファイルはアプリで直接開かない（教訓 5.48）。必ず一時コピーを開く。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -24,12 +23,8 @@ import {
   loadSyntheticProject,
   launchApp,
 } from '../helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { makeRecorder } from './findings';
 
 /** 何件を連続で直すか（実装計画 §4 の「仮名を 30 件連続で改名する」）。 */
 const RENAME_COUNT = 30;
@@ -37,24 +32,6 @@ const RENAME_COUNT = 30;
 /** 仮名に共通の語（「○○付近の領域NN」）と、付け直す名前の頭。 */
 const PROVISIONAL_NAME = '付近の領域';
 const NEW_NAME = '探索の本名';
-
-interface Finding {
-  readonly tag: string;
-  readonly detail: string;
-}
-
-function makeRecorder(): {
-  record: (tag: string, detail: string) => void;
-  findings: Finding[];
-} {
-  const findings: Finding[] = [];
-  return {
-    record: (tag, detail) => {
-      findings.push({ tag, detail });
-    },
-    findings,
-  };
-}
 
 /**
  * いまのカメラ（`data-zoom` / `data-pan-x` / `data-pan-y`）。

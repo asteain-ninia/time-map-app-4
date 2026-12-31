@@ -3,26 +3,15 @@ import { describe, expect, it } from 'vitest';
 
 import type { GeoMultiPolygon } from '../geometry/index';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
-import { coord, drawn, hole, leaf, store, territory } from '../ring-edit/fixtures';
-import { pointInPolygon, POINT_LOCATION } from '../geometry/index';
+import { coord, drawn } from '../ring-edit/fixtures';
 import { wrapLonDeg } from '../geo/longitude';
 import { quantizeScalar } from '../geometry/quantize';
+import { box as boxPoints, country, pieceAt, type Outline, type Point } from './fixtures';
 import type { SplitOutline } from './islands';
 import { createOpenKnifeLine } from './knife-line';
 import { checkSplittable, executeSplit, SPLIT_CHECK_STATUS, SPLIT_REJECT } from './split-geometry';
 
-type Point = readonly [number, number];
-type Outline = { readonly points: readonly Point[]; readonly holeOf?: number };
-const box = (west: number, east: number, south: number, north: number): Outline => ({
-  points: [[west, south], [east, south], [east, north], [west, north]],
-});
-const country = (...rings: readonly Outline[]) => ({
-  vertices: store(...rings.flatMap(({ points }, i) => points.map(([lon, lat], j): [string, number, number] => [`${i}-${j}`, lon, lat]))),
-  feature: leaf('F', rings.map(({ points, holeOf }, i) => {
-    const ids = points.map((_, j) => `${i}-${j}`);
-    return holeOf === undefined ? territory(`r${i}`, ids) : hole(`r${i}`, ids, `r${holeOf}`);
-  })),
-});
+const box = (...edges: Parameters<typeof boxPoints>): Outline => ({ points: boxPoints(...edges) });
 const split = (rings: readonly Outline[], line: readonly Point[]) => {
   const { feature, vertices } = country(...rings);
   const knife = createOpenKnifeLine(drawn(line));
@@ -37,7 +26,7 @@ const split = (rings: readonly Outline[], line: readonly Point[]) => {
   };
 };
 const at = (areas: readonly GeoMultiPolygon[], [lon, lat]: Point): number =>
-  areas.findIndex((mp) => mp.some((poly) => pointInPolygon(coord(lon, lat), poly) === POINT_LOCATION.Inside));
+  pieceAt(areas, coord(lon, lat));
 const planar = (mp: GeoMultiPolygon): number =>
   mp.reduce((sum, [outer, ...holes]) => sum + Math.abs(planarRingSignedAreaX2(outer!)) / 2 - holes.reduce((h, r) => h + Math.abs(planarRingSignedAreaX2(r)) / 2, 0), 0);
 

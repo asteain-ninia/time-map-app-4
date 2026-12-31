@@ -11,6 +11,7 @@ import {
   placeVertices,
   squareCorners,
 } from './helpers';
+import { undoWhenTextAppears } from './draft-undo-steps';
 
 test('面の追加: 最初の点が画面に出た直後の Ctrl+Z は点だけを戻す（B391）', async () => {
   const { page, app } = await launchApp();
@@ -25,17 +26,7 @@ test('面の追加: 最初の点が画面に出た直後の Ctrl+Z は点だけ�
     await expect(redo).toHaveText('0');
 
     // 点を受け付けた描画の更新を見たその場で Ctrl+Z を届ける。
-    await count.evaluate((indicator) => {
-      const observer = new MutationObserver(() => {
-        if (indicator.textContent?.trim() !== '1') return;
-        observer.disconnect();
-        indicator.setAttribute('data-accepted-point', '1');
-        (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', {
-          key: 'z', code: 'KeyZ', ctrlKey: true, bubbles: true, cancelable: true,
-        }));
-      });
-      observer.observe(indicator, { childList: true, characterData: true, subtree: true });
-    });
+    await undoWhenTextAppears(count, '1');
     await page.mouse.click(first.cx - 20, first.cy - 20);
     await expect(count).toHaveAttribute('data-accepted-point', '1');
     await expect(count).toHaveText('0');

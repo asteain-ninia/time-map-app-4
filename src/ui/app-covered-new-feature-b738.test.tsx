@@ -1,8 +1,6 @@
-// @vitest-environment jsdom
 // B738: 確定で新しくできるはずだった地物が、重なりの解決で全部覆われてどの年にも残らなかったら、結果の文で言う。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
@@ -10,22 +8,11 @@ import type { DomainProject } from '../domain/persistence/index';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      harness.stores.push(store);
-      return store;
-    },
-  };
-});
-
-vi.setConfig({ testTimeout: 30_000 });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -45,7 +32,7 @@ const land = (tile: Tile, name: string, end?: number) =>
   }]);
 
 async function mount(...histories: DomainProject['histories']): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories,
   });

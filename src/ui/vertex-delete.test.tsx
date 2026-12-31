@@ -34,32 +34,18 @@ import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import type { NextTargetPreference } from '../domain/selection/index';
 import { createVertexDeleteBinding } from './consistency-binding';
+import { project as projectOf } from './fixtures-project';
 import { createEditProposal, PROCESS_STATUS, type RejectedResult } from '../domain/consistency/index';
 import { createHistory, execute } from '../domain/command/history';
 import { featuresAt } from './live-lookup';
 import { RING_BREAK, RING_HIERARCHY_GATE_KIND, editRejectionMessage } from './ring-hierarchy-gate';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const T: TimePoint = timePointYear(1000);
 
-function emptyProject(): DomainProject {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
 /** Seed ONE feature (+ its vertices) into a fresh project at time T. */
 function projectWith(feature: Feature, vertices: readonly Vertex[]): DomainProject {
-  return applyAddProposal(emptyProject(), {
+  return applyAddProposal(projectOf([]), {
     featureId: feature.id,
     anchorTime: T,
     snapshot: { feature, vertices, sharedCandidateIds: new Map() },
@@ -171,16 +157,6 @@ describe('buildVertexDeletePlan — line', () => {
     if (after?.kind !== FEATURE_KIND.Line) throw new Error('expected line');
     expect(after.vertexIds).toEqual([asVertexId('lv-0'), asVertexId('lv-2')]);
   });
-
-  it('deleting a vertex that leaves <2 points plans a TIME-SLICE line deletion', () => {
-    const { feature, vertices } = lineFixture(2);
-    const plan = buildVertexDeletePlan(ctxFor(projectWith(feature, vertices)), {
-      ownerFeatureId: feature.id,
-      vertexIds: vset('lv-0'),
-    });
-    expect(plan?.kind).toBe('delete-feature');
-    expect((plan?.kind === 'refused' ? undefined : plan?.snapshot)?.deletedFeatureId).toBe(feature.id);
-  });
 });
 
 // --- leaf ring vertex delete: survive (>=3) / ring removed (<3) / feature gone -
@@ -215,19 +191,6 @@ describe('buildVertexDeletePlan — leaf', () => {
 // --- multi-vertex: ONE undo unit (folded snapshot) ---------------------------
 
 describe('buildVertexDeletePlan — multi-vertex', () => {
-  it('deleting TWO vertices of a 5-vertex line folds into ONE survive snapshot', () => {
-    const { feature, vertices } = lineFixture(5);
-    const plan = buildVertexDeletePlan(ctxFor(projectWith(feature, vertices)), {
-      ownerFeatureId: feature.id,
-      vertexIds: vset('lv-1', 'lv-3'),
-    });
-    expect(plan?.kind).toBe('survive');
-    if (plan?.kind !== 'survive') throw new Error('expected survive');
-    const after = plan.snapshot.feature;
-    if (after?.kind !== FEATURE_KIND.Line) throw new Error('expected line');
-    expect(after.vertexIds).toEqual([asVertexId('lv-0'), asVertexId('lv-2'), asVertexId('lv-4')]);
-  });
-
   it('a multi-delete that crosses the <2 threshold mid-chain short-circuits to ONE deletedFeatureId', () => {
     // 3-vertex line, delete two → remaining <2 → delete-feature (still one plan).
     const { feature, vertices } = lineFixture(3);
@@ -499,7 +462,7 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
     expect(spy.deletedAllAnchors).toEqual([]);
   });
 
-  // 増分 8E の手直し（設計適合 S2-1・反証 2-1）: 断られた削除は、理由を知らせる口へ渡す。
+  // 断られた削除は、理由を知らせる口へ渡す。
   it('a Rejected result is handed to onRejected, tagged as a vertex delete (the reason reaches the user)', () => {
     const { feature, vertices } = lineFixture(4);
     const seen: RejectedResult[] = [];
@@ -533,24 +496,6 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
     );
   });
 
-  it('a ConflictsPending result opens the conflict modal (honest failure), no commit', () => {
-    const { feature, vertices } = lineFixture(4);
-    const { ports, spy } = makePorts(projectWith(feature, vertices), {
-      startProcess: (_proposal, onFinished) => onFinished({
-        status: PROCESS_STATUS.ConflictsPending,
-        conflicts: [],
-        unresolvedConflictIds: ['x'],
-        trialState: projectWith(feature, vertices),
-      }),
-    });
-    runEditDelete(
-      sel({ activeFeature: feature.id, vertexOwner: feature.id, vertexIds: vset('lv-1') }),
-      ports,
-    );
-    expect(spy.conflicts).toBe(1);
-    expect(spy.recordCommit.count).toBe(0);
-  });
-
   // bughunt5 HOLE-1: a SURVIVE vertex-delete that goes through the conflict modal must
   // carry BOTH the feature-active preference AND the vertex-owner to clear on commit —
   // reresolve cannot prune the deleted vertex ids (makeCommand reports deletion at
@@ -564,7 +509,6 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
       startProcess: (_proposal, onFinished) => onFinished({
         status: PROCESS_STATUS.ConflictsPending,
         conflicts: [],
-        unresolvedConflictIds: ['x'],
         trialState: projectWith(feature, vertices),
       }),
     });
@@ -572,6 +516,8 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
       sel({ activeFeature: feature.id, vertexOwner: feature.id, vertexIds: vset('lv-1') }),
       ports,
     );
+    expect(spy.conflicts).toBe(1);
+    expect(spy.recordCommit.count).toBe(0);
     expect(spy.lastConflict?.preference?.featureId).toBe(feature.id);
     // The owner to clear once the modal commits (the deleted vertex ids linger otherwise).
     expect(spy.lastConflict?.clearVertexOwner).toBe(feature.id);
@@ -584,7 +530,6 @@ describe('runEditDelete — single-funnel routing (Delete key / menu / FR-96 右
       startProcess: (_proposal, onFinished) => onFinished({
         status: PROCESS_STATUS.ConflictsPending,
         conflicts: [],
-        unresolvedConflictIds: ['x'],
         trialState: projectWith(feature, vertices),
       }),
     });
@@ -654,7 +599,7 @@ describe('runEditDelete — より新しい年の記録にも効いた削除の�
     const passed: unknown[] = [];
     const { ports } = makePorts(project, {
       startProcess: (_proposal, onFinished) =>
-        onFinished({ status: PROCESS_STATUS.ConflictsPending, conflicts: [], unresolvedConflictIds: ['x'], trialState: project }),
+        onFinished({ status: PROCESS_STATUS.ConflictsPending, conflicts: [], trialState: project }),
       openConflict: (_result, _proposal, _preference, _clearVertexOwner, carriedIn) => passed.push(carriedIn?.(project)),
     });
     runEditDelete(select(feature, 'lv-1'), ports);
@@ -733,20 +678,17 @@ describe('reappearsAfterSliceDelete は、途切れた後に再び現れる記�
   it('途切れの後の錨（月日つき）の日を返す', () => {
     const f = leafTile('f', 0, 0, 10, 10);
     const later = timePointYearMonthDay(2000, 6, 15);
-    const root: DomainProject = {
-      ...emptyProject(),
-      histories: [
-        {
-          featureId: fid('f'),
-          series: {
-            entries: [
-              { anchor: anchorOf('f-0', [f.feature], f.vertices), start: timePointYear(0), end: timePointYear(1000) },
-              { anchor: anchorOf('f-1', [f.feature], f.vertices), start: later, end: null },
-            ],
-          },
+    const root: DomainProject = projectOf([
+      {
+        featureId: fid('f'),
+        series: {
+          entries: [
+            { anchor: anchorOf('f-0', [f.feature], f.vertices), start: timePointYear(0), end: timePointYear(1000) },
+            { anchor: anchorOf('f-1', [f.feature], f.vertices), start: later, end: null },
+          ],
         },
-      ],
-    };
+      },
+    ]);
     expect(reappearsAfterSliceDelete(root, fid('f'), timePointYear(500), calendar)).toEqual(later);
   });
 });

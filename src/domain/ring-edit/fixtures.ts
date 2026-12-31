@@ -8,7 +8,7 @@ import { createLeafFeature, type LeafFeature } from '../feature';
 import { placedShortWay } from '../geo/long-edge';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type RingId, type VertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
-import { createVertex, createVertexStore, setVertex, type Vertex, type VertexStore } from '../vertex';
+import { createVertex, createVertexStore, setVertex, type VertexStore } from '../vertex';
 
 export const fid = (s: string): FeatureId => asFeatureId(s);
 export const vid = (s: string): VertexId => asVertexId(s);
@@ -94,23 +94,10 @@ export function squareWithHoleLeaf(): { feature: LeafFeature; vertices: VertexSt
 export function idPorts(prefix = 'g'): {
   nextRingId: () => RingId;
   nextVertexId: () => VertexId;
-  minted: () => readonly string[];
 } {
   let n = 0;
-  const minted: string[] = [];
   return {
-    nextRingId: () => {
-      const id = `${prefix}-r${n++}`;
-      minted.push(id);
-      return rid(id);
-    },
-    nextVertexId: () => {
-      const id = `${prefix}-v${n++}`;
-      minted.push(id);
-      return vid(id);
-    },
-    minted: () => minted.slice(),
+    nextRingId: () => rid(`${prefix}-r${n++}`),
+    nextVertexId: () => vid(`${prefix}-v${n++}`),
   };
 }
-
-export type { Vertex };

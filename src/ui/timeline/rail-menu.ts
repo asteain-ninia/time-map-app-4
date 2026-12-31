@@ -1,24 +1,7 @@
-// UI layer (U21 / 時刻レール): **レールの右クリックの中身**（設計書 §I.3 の「時刻レールの
-// 錨の印」「時刻レールの空白」。増分 7 の申し送り §10 の 1 つ目）。
+// 時間軸の右クリックのメニューの中身。どれも前からある操作を呼ぶ。
 //
-// **中身の操作はどれも既存の経路を呼ぶだけ**で、新しい操作は作らない（依頼書の条件）:
-//   - 移動 … レールの `jumpTo`（クリックと同じ 1 本）
-//   - 開始年を変える … 素性欄の錨表の「存続期間」の欄を開いて開始の欄へ焦点を置く
-//   - ほかの錨から項目を写す … 素性欄の錨表のボタンと同じ確認の画面（`property/useAnchorEdit.ts`）
-//   - 消す … 素性欄の錨表と同じ影響の板 → 同じ `buildDeleteAnchorIntent`
-//   - この年に歴史の錨を作成 … 錨の作成を要求し、確認が済んでからその年へ移動
-//   - 左端にする … レールの横スクロール（Shift＋ホイールと同じ `scrollByPixels`）
-//   - 全体表示 … 操作列の［全体］と同じ `fitAll`
-//
-//   - ○年に終わったことにする … 素性欄のボタン・地図の右クリックと同じ「この年に終わったことに
-//     する」の経路（影響の板・確定・取り消し 1 回）を、**その錨の年**で呼ぶ
-//
-// 最後の項目は設計書 §I.3 が「この錨から後を切る」と呼んでいたもの（B66）。何を切るのかは
-// 2026-11-03 に所有者が「その錨の年で地物を終わらせる」と裁定した。項目名は既存の文言の
-// 言い方（「1200年に終わったことにする」）に揃える。既存の経路が断る形（集約地物の下位領域、
-// その錨の年に地物が現れたばかりで何も残らない）は、押す前に理由つきで灰色にする。
-//
-// 組み立ては純粋で、可否と理由をここ 1 か所で決める（出す=起きる、教訓 5.6）。
+// 「○年に終わったことにする」は、右サイドバーや地図の右クリックと同じことを、その歴史の錨の年で
+// 行う。できないときは、理由を付けて押せなくする。
 
 import { PROPERTY_STRINGS } from '../property/messages';
 
@@ -54,12 +37,9 @@ export type RailMenuInput =
       readonly editable: boolean;
       /** 系列の最後の 1 本か。 */
       readonly soleAnchor: boolean;
-      /** その錨の時点（「1200年」。月日つきの錨は「1200年6月1日」）。終わらせる項目の名前に入れる。 */
+      /** その歴史の錨の時点（「1200年」「1200年6月1日」）。項目の名前に入れる。 */
       readonly endLabel: string;
-      /**
-       * その錨の年で終わらせるのを、既存の「終わったことにする」が断る理由（断らないなら null）。
-       * 判定は合成ルートが確定と同じ関数で出す（ここで条件を写さない＝教訓 5.44）。
-       */
+      /** その時点で終わらせられない理由（できるなら null）。確定と同じ判定で出す。 */
       readonly endRefusal: string | null;
     }
   | {
@@ -81,7 +61,7 @@ function item(id: RailMenuItemId, label: string, reason: string | null): RailMen
 
 export function composeRailMenu(input: RailMenuInput): readonly RailMenuItem[] {
   if (input.kind === 'anchor') {
-    // 直す 4 項目の可否は同じ順で見る: 読むだけ → 項目ごとの理由（最後の 1 本・終わらせられない）。
+    // 編集の項目は、まず閲覧モードかを見て、次に項目ごとの理由を見る。
     const editReason = !input.editable ? RAIL_STRINGS.menuReasonViewOnly : null;
     return [
       item(RAIL_MENU_ITEM.JumpToAnchor, RAIL_STRINGS.menuJumpToAnchor, null),
@@ -94,9 +74,7 @@ export function composeRailMenu(input: RailMenuInput): readonly RailMenuItem[] {
       // 削除より上に置く（地図の右クリックと同じ順。「消す」と呼ばれる操作の実体はたいてい終了）。
       item(
         RAIL_MENU_ITEM.EndAtAnchor,
-        // **素性欄のボタンと同じ文**（`PROPERTY_STRINGS.endHereLabel`）を引く ―― 同じ操作を
-        // 別の言い方で呼ぶと、別の操作に見える。文言の表は何も読み込まない決まりなので、
-        // 表どうしをつながず、ここで素性欄の表から引く。
+        // 右サイドバーのボタンと同じ文を使う。違う言い方だと、別の操作に見える。
         PROPERTY_STRINGS.endHereLabel(input.endLabel),
         editReason ?? input.endRefusal,
       ),

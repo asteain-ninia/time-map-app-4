@@ -1,18 +1,7 @@
-// 地物一覧（台帳）の行を組み立てる純関数（設計書 §C.5 / C4 / FR-111 = R9）。
+// 地物一覧の行を組み立てる純関数。
 //
-// **なぜ純関数に切り出すか**: 一覧は 775 行（将来 5,000 行）を扱うので、行の組み立て
-// （階層のたたみ込み・絞り込み・重複名の見分け）を React の中に書くと、描画のたびに
-// 走る仕事なのか一度だけの仕事なのかが読めなくなる。ここは入力（地物の一覧・展開状態・
-// 絞り込み語）から行の配列を作るだけで、DOM も store も知らない（NFR 5.8）。
-//
-// **重複名の見分け方は 3 段**（設計書 §C.5。実データの「???州」10 件は**すべて
-// デーレ共和国の子**なので、〈親名〉を足しても 10 行が同じ表示になる）:
-//   1. 〈親名〉        … 親が違えば区別できる
-//   2. 階層のみち      … 親も同じなら、根からの道を出す
-//   3. 座標            … それでも同じなら、代表点の座標
-//
-// **段は「足りるまで」上げる**。かたまりごとに独立に決めるので、親で区別できる 2 件は
-// 〈親名〉のまま、区別できない 10 件だけが座標まで出る。
+// 同名の地物は 3 段で見分ける。親の名前 → 階層のみち → 代表点の座標の順に、区別できるまで上げる。
+// 同名のまとまりごとに決めるので、親で区別できるものに座標は出ない。
 
 import { walkToRoot, type Forest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
@@ -24,7 +13,7 @@ import type { HiddenReason } from './visibility';
 /** 台帳の 1 行が要る、地物 1 件ぶんの材料。呼び出し側（ホスト）が組み立てる。 */
 export interface LedgerFeature {
   readonly id: FeatureId;
-  /** 表示名（`featureDisplayName` の結果。名前が空なら id）。 */
+  /** 表示名。名前が空なら id。 */
   readonly name: string;
   readonly kind: DomainFeatureKind;
   /** 種別ラベル（FR-40）。付いていなければ空文字。 */
@@ -35,20 +24,11 @@ export interface LedgerFeature {
   readonly color: string;
   /** 錨の本数（自分の歴史の錨の本数）。 */
   readonly anchorCount: number;
-  /**
-   * いま地図に描かれていない（表示条件のどれかで隠れている）か。
-   *
-   * **一覧はこれが真でも行を消さない**（増分 4 の手直し B1 / 決定 (2)）。一覧は
-   * 「探す」ための場所なので、隠したものが消えると **隠したこと自体を取り消せなくなる**
-   * （設計書 §C.5「設定も解除もこの 1 か所」）。行には 🚫 が付き、同じボタンで戻せる。
-   */
+  /** 表示条件で隠れているか。真でも行は出す。 */
   readonly hidden: boolean;
   /** 隠れている理由（見えていれば null）。🚫 の説明と「戻す」ボタンの行き先を決める。 */
   readonly hiddenReason: HiddenReason | null;
-  /**
-   * 代表点（重複名の 3 段目でだけ使う）。引けないときは null。
-   * **全件ぶん先に計算しない**のが呼び出し側の約束で、ここは受け取るだけである。
-   */
+  /** 代表点。同名の見分けにだけ使う。 */
   readonly point: { readonly lon: number; readonly lat: number } | null;
 }
 
@@ -58,17 +38,13 @@ export interface LedgerRow {
   /** 木のインデント段数（最上位 = 0）。平のときは常に 0。 */
   readonly indent: number;
   readonly name: string;
-  /**
-   * 同名が複数あるときだけ足す見分けの文字列（〈親名〉/ 階層のみち / 座標）。
-   * 重複していなければ null。
-   */
+  /** 同名があるときだけ付ける見分け。無ければ null。 */
   readonly qualifier: string | null;
   /** 種別ラベル（FR-40）。空文字なら列は空。 */
   readonly kindLabel: string;
   readonly kind: DomainFeatureKind;
   readonly color: string;
   readonly anchorCount: number;
-  /** いま地図に描かれていないか（行は消さず 🚫 を出す。手直し B1）。 */
   readonly hidden: boolean;
   /** 隠れている理由（見えていれば null）。 */
   readonly hiddenReason: HiddenReason | null;
@@ -77,24 +53,18 @@ export interface LedgerRow {
   /** いま展開しているか（子を持たない行は常に false）。 */
   readonly expanded: boolean;
   /**
-   * 絞り込み条件に合致しないが、選択中の地物（およびそこへ辿る先祖）であるため残している行か
-   * （B162）。「絞り込みの結果」を対象にする操作（件数・表示中の全部に印を付ける）には含めない。
+   * 絞り込みに一致しないが、選択中の地物かその祖先なので残した行。件数や「表示中の全部に印」には
+   * 含めない。
    */
   readonly keptForSelection: boolean;
-  /** 行自身が絞り込み条件に一致するか。先祖として残る行と区別する（B1035）。 */
+  /** 行自身が絞り込み条件に一致するか。先祖として残る行と区別する。 */
   readonly matchesFilter: boolean;
 }
 
-/** 行の高さは 28px 固定・折り返しなし（設計書 §C.5 / §F.3）。 */
+/** 行の高さ（px）。折り返さない。 */
 export const LEDGER_ROW_HEIGHT = 28;
 
-/**
- * 仮想スクロールで、見えている範囲の前後に余分に描く行数。
- *
- * **2 行に抑えてある**のは受け入れ条件（5,000 行で DOM ノード 20 個以下）を、
- * いちばん背の高い窓でも満たすためである。余分を増やすとスクロール中のちらつきは
- * 減るが、その条件を落とす。
- */
+/** 見えている範囲の前後に余分に描く行数。増やすと DOM の要素が増える。 */
 export const LEDGER_OVERSCAN = 2;
 
 /** 仮想スクロールの窓（描く行の範囲と、上に空ける高さ）。 */
@@ -110,11 +80,10 @@ export interface LedgerWindow {
 }
 
 /**
- * いまのスクロール位置と窓の高さから、描く行の範囲を出す。
+ * スクロール位置と窓の高さから、描く行の範囲を出す。
  *
- * 高さが 0（レイアウトがまだ決まっていない・jsdom）のときは **先頭から
- * `LEDGER_OVERSCAN * 2 + 1` 行**を返す。0 行を返すと「一覧が空」と区別が付かず、
- * レイアウトを持たない環境の単体テストが中身を確かめられなくなる（教訓 5.49）。
+ * 高さが 0（レイアウトの前や jsdom）なら、先頭の `LEDGER_OVERSCAN * 2 + 1` 行を返す。0 行だと、
+ * 一覧が空の場合と区別できない。
  */
 export function ledgerWindow(
   rowCount: number,
@@ -139,9 +108,8 @@ export function ledgerWindow(
 }
 
 /**
- * 描画する行の添字を、上から順に返す。表示範囲内の行と、範囲外でも描画し続ける 1 行 `pinned`（編集中の行。
- * 無ければ負）。順をそろえるのは、並びが変わると DOM の付け替えが起き、入力欄のフォーカスが外れるためである
- * （B687）。
+ * 描く行の添字を、上から順に返す。`pinned` は範囲の外でも描く行（編集中の行。無ければ負）。
+ * 順がずれると DOM が付け替わり、入力欄のフォーカスが外れる。
  */
 export function renderedRowIndexes(win: LedgerWindow, pinned: number): readonly number[] {
   const inside = Array.from({ length: win.endIndex - win.startIndex }, (_, i) => win.startIndex + i);
@@ -168,28 +136,21 @@ export function scrollTopForRow(
 export interface RevealDecision {
   /** どの地物のために入れたかの印（次に渡し直す）。 */
   readonly revealedFor: FeatureId | null;
-  /** 入れるなら新しいスクロール位置。**動かさないなら null**。 */
+  /** 新しいスクロール位置。動かさないなら null。 */
   readonly scrollTop: number | null;
 }
 
 /**
- * 選んだ行を窓に入れるか決める（2026-09-06、最終手直し）。
+ * 選んだ行を窓に入れるか決める。入れるのは選んでいる地物が変わったときだけ。
  *
- * **入れるのは「選んでいる地物が変わったとき」だけである。** 旧版は「行を組み直したら
- * もう一度入れる」形だったので、離れた行の 👁 を押して 1 件隠す ―― つまり **選択は
- * 何も変わっていない** ―― だけで、一覧が選択行の位置へ跳ね戻った（実測。状態行が
- * 出て器が縮むぶん、跳ね幅も大きい）。押した行が目の前から消えるのは、押した人から
- * 見れば「押したものと関係ない場所へ飛ばされた」であり、E2E も同じ理由で揺れた。
- *
- * `rowIndex` が負（行がまだ無い）のときは **印を進めない**。閉じた親の下に居る地物を
- * Ctrl+P で選んだ直後がこれで、親が開いて行が現れた組み直しの回に、そこで初めて入れる。
+ * `rowIndex` が負（行がまだ無い）なら印を進めない。閉じた親が開いて行が現れたときに入れるため。
  */
 export function revealSelectedRow(input: {
   /** いま選んでいる地物（無ければ null）。 */
   readonly activeFeature: FeatureId | null;
-  /** 前回の印（`RevealDecision.revealedFor` をそのまま渡す）。 */
+  /** 前回の結果の `revealedFor`。 */
   readonly revealedFor: FeatureId | null;
-  /** 行の位置。**まだ行が無いなら負**（`findIndex` の -1 をそのまま渡してよい）。 */
+  /** 行の位置。まだ無ければ負。 */
   readonly rowIndex: number;
   /** いまのスクロール位置。 */
   readonly scrollTop: number;
@@ -230,8 +191,7 @@ function formatCompactLat(lat: number): string {
 
 function formatCompactLon(lon: number): string {
   if (!Number.isFinite(lon)) return LEDGER_STRINGS.unknownCoordinate;
-  // 経度は周回を持つ連続量なので、代表値（-180 以上 180 未満）に正規化してから返す。正規化は
-  // ドメインの単一の定義（Single Source of Truth）に合わせた式で、ここで新しい規則を作らない。
+  // 経度を -180 以上 180 未満にそろえる。
   const norm = ((((lon + 180) % 360) + 360) % 360) - 180;
   const word = norm < 0 ? LEDGER_STRINGS.west : LEDGER_STRINGS.east;
   return `${word}${Math.abs(norm).toFixed(1)}°`;
@@ -240,34 +200,20 @@ function formatCompactLon(lon: number): string {
 export interface LedgerBuildInput {
   /** 一覧に出しうる地物の全件（母集団は呼び出し側が絞ってから渡す）。 */
   readonly features: readonly LedgerFeature[];
-  /**
-   * 親子関係。**ドメインの `buildForest` が作ったものをそのまま受け取る**（G-7）。ここで親子関係を
-   * 再計算しない（教訓 5.29 単一の定義）。呼び出し側は `featuresAt` の結果に `buildForest` を
-   * 適用したものを、(ドメイン, 年) ごとに使い回して渡す。
-   */
+  /** 親子関係。`buildForest` の結果を受け取る。 */
   readonly forest: Forest;
   /** 展開している地物（木のとき）。 */
   readonly expanded: ReadonlySet<FeatureId>;
-  /**
-   * **利用者が自分で畳んだ地物**（手直し B3）。
-   *
-   * 絞り込み中は一致した子の先祖を自動で開く（`autoExpanded`）。旧版はそれが常に
-   * 勝っていたので、**絞り込み中は親の三角を押しても畳めなかった**（押しても何も
-   * 起きないボタン ＝ C9 の②）。ここに入っている地物は、自動で開く対象でも畳む。
-   */
+  /** 利用者が閉じた地物。絞り込み中でも閉じる。 */
   readonly collapsed?: ReadonlySet<FeatureId>;
   /**
-   * 選択した地物を表示するために展開した親（`LedgerState.revealed`）。展開して表示されているが、**
-   * 利用者が自分で展開した親ではない**ので、絞り込み中は条件に合致しない子を表示しない（バグ狩り
-   * 2026-11-08 の 2 回目 1-6）。
+   * 選んだ地物を見せるために開いた親（`LedgerState.revealed`）。絞り込み中は、一致しない子を
+   * 出さない。
    */
   readonly revealed?: ReadonlySet<FeatureId>;
   /** 絞り込み語（名前・種別ラベルの部分一致）。空なら絞らない。 */
   readonly query: string;
-  /**
-   * 現在選択中の地物（無ければ null）。絞り込み語に合致しなくても行を残す（B162。所有者の答え 2026-12-11 の
-   * 問 14）。消すと、右の欄が表示している地物が一覧のどこにあるのか分からなくなる。
-   */
+  /** 選択中の地物（無ければ null）。絞り込みに一致しなくても行を残す。 */
   readonly selected?: FeatureId | null;
   /** true = 木、false = 平（絞り込み結果を平らに見る）。 */
   readonly tree: boolean;
@@ -280,20 +226,11 @@ export interface LedgerBuildResult {
   readonly totalCount: number;
   /** 絞り込みに一致した地物の件数（畳んだ親を含まない）。 */
   readonly matchCount: number;
-  /** 絞り込みに一致した地物の集合。文脈の行や、木を畳んだかどうかに左右されない（B1206）。 */
+  /** 絞り込みに一致した地物の集合。文脈の行や、木を畳んだかどうかに左右されない。 */
   readonly matchedIds: ReadonlySet<FeatureId>;
-  /** 絞り込みのために自動で開いた親（画面の三角の状態に足して使う）。 */
-  readonly autoExpanded: ReadonlySet<FeatureId>;
 }
 
-/**
- * 台帳の行を組み立てる。
- *
- * **絞り込みは「一致した地物 ＋ その先祖」を残す**（木のとき）。先祖を落とすと、
- * 一致した子へ辿り着く道が画面から消えるので、木として意味を成さない。先祖は
- * 自動的に開いた状態にする（利用者が畳んだ状態を覚えたままにすると、絞り込んでも
- * 何も出ないように見える）。
- */
+/** 一覧の行を組み立てる。木の絞り込みでは、一致した地物とその祖先を残し、祖先は自動で開く。 */
 export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
   const {
     features,
@@ -367,27 +304,19 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
         toRow(f, 0, forest, qualifiers, false, keptForSelection.has(id), matched.has(id)),
       );
     }
-    return { rows, totalCount, matchCount: matched.size, matchedIds: matched, autoExpanded };
+    return { rows, totalCount, matchCount: matched.size, matchedIds: matched };
   }
 
-  // 木: 根から深さ優先で下る。**循環しても止まる**ように、通った id を覚える
-  // （教訓 5.28。`buildForest` の `walkToRoot` と同じ規律）。
+  // 循環していても止まるように、通った id を覚える。
   const visited = new Set<FeatureId>();
-  /**
-   * `allowed` は「親の側でこの行を表示すると決めたか」を表す。最上位の行は自身で絞り込み条件を
-   * 満たす必要があるが、子行は親の側で既に判断済み（手動で展開した親の子は、条件に合わない行も
-   * 表示する）。
-   */
+  /** `allowed` は、親の側でこの行を出すと決めたか。 */
   const walkDown = (id: FeatureId, indent: number, allowed: boolean): void => {
     if (visited.has(id)) return;
     visited.add(id);
     const f = byId.get(id);
     if (f === undefined) return;
     if (!allowed && !keep.has(id)) return;
-    // **利用者が自分で開いた親は、絞り込みに当たらない子も出す。**
-    // 絞り込み中に親の三角を押しても何も起きない、という「押しても何も起きないボタン」
-    // （C9 の②）を作らないため。絞り込みのために自動で開いた親（`autoExpanded`）は
-    // 当たった子だけを出す ―― そちらは「探した結果を見せる」ための開きだからである。
+    // 利用者が開いた親は、絞り込みに一致しない子も出す。出さないと、三角を押しても何も起きない。
     const openedByUser = expanded.has(id) && !collapsed.has(id);
     const children = (forest.childrenOf.get(id) ?? []).filter(
       (c) => (openedByUser && byId.has(c)) || keep.has(c),
@@ -401,13 +330,12 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
   };
   for (const rootId of forest.rootIds) walkDown(rootId, 0, false);
 
-  return { rows, totalCount, matchCount: matched.size, matchedIds: matched, autoExpanded };
+  return { rows, totalCount, matchCount: matched.size, matchedIds: matched };
 }
 
 /**
- * ［一覧］の並び: 階層ツリーを深さ優先でたどった順（B299。所有者の答え 2026-12-11 の問 14）。記録の中の
- * 並びは開き方で変わる（下位領域の記録が上位領域の前にも後ろにも来る）ので、そのまま使わない。
- * 上位領域をたどって循環する地物は最上位から到達できないので、最後に行を落とさないよう記録の順で追加する。
+ * ［一覧］の並びは、木を深さ優先でたどった順。記録の並びは開き方で変わるので使わない。
+ * 循環していて最上位から届かない地物は、最後に足す。
  */
 function treeOrder(forest: Forest): readonly FeatureId[] {
   const order = new Set<FeatureId>();
@@ -450,14 +378,7 @@ function toRow(
   };
 }
 
-/**
- * 重複名の見分け（3 段）。**かたまりごとに独立に段を上げる**ので、親で区別できる
- * かたまりは〈親名〉のままで、区別できないかたまりだけが座標まで出る。
- *
- * 段の判定は「そのかたまりの中で、その段の文字列が全部違うか」である。1 つでも
- * ぶつかっていれば次の段へ上げる。最後の段（座標）はぶつかりうるが、
- * それ以上出せるものが無いのでそこで止める。
- */
+/** 同名の見分けを作る。まとまりの中で全部が違う段まで上げる。座標でも同じなら、それ以上は上げない。 */
 export function buildQualifiers(
   features: readonly LedgerFeature[],
   byId: ReadonlyMap<FeatureId, LedgerFeature>,

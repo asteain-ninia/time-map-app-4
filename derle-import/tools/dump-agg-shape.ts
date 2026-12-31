@@ -1,4 +1,5 @@
-// デーレ共和国 (agg-02) の集約形状を JSON に書き出す (実キャンバス塗り時間の計測用)。
+// デーレ共和国（agg-02）の形を JSON に書き出す。キャンバスの塗りの時間を測るのに使う。
+//
 //   npx vite-node derle-import/tools/dump-agg-shape.ts
 
 import { readFileSync, writeFileSync } from 'node:fs';

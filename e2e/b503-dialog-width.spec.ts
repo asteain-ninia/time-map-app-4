@@ -2,30 +2,24 @@
 // ウィンドウの大きさで変わらないこと、中身が枠に収まること、高さの低いウィンドウでも確定ボタンが押せることを
 // 実寸で確認する。
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
 import type { Feature } from '../src/domain/feature';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 
-import { answerDraftDiscardIfAsked, enterEditMode, jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
+import {
+  answerDraftDiscardIfAsked,
+  enterEditMode,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  clickWorld,
+} from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
+import { LONG_NAMES, WINDOW_SIZES } from './fixtures/window-fit';
 
-const NAMES = {
-  短い名前: '国',
-  '日本語 40 字': '東方辺境諸侯領連合王国及び北部高原自治都市同盟共同統治地域特別行政管区第七番区画',
-  '区切りの無い英数字 80 字': 'Abcdefghij'.repeat(8),
-} as const;
-
-const SIZES = [
-  { width: 1280, height: 800 },
-  { width: 1024, height: 700 },
-  { width: 800, height: 600 },
-] as const;
+const NAMES = { 短い名前: '国', ...LONG_NAMES } as const;
 
 /** 板の幅 440px と左右の余白 16px ずつ（`shell.css` の `--dialog-w`・`--dialog-pad`）。 */
 const DIALOG_WIDTH = 472;
@@ -39,34 +33,19 @@ function writeProject(name: string): string {
     leafTile('f', -10, -20, 10, 40),
     leafTile('g', 0, -20, 10, 40),
   ];
-  const path = test.info().outputPath('long-names.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(
-    path,
-    buildTmap({
-      manifest: serialize({
-        ...buildEmptyProject(),
-        histories: [
-          history('s', [{ year: 1000, features: [named(aggregate('s'))], vertices: [] }]),
-          history('w', [{ year: 1000, features: [named(aggregate('w'))], vertices: [] }]),
-          ...leaves.map((l) =>
-            history(l.feature.id, [{ year: 1000, features: [named(l.feature)], vertices: l.vertices }]),
-          ),
-        ],
-      }),
-      baseMapImage: new Uint8Array(),
-    }),
-  );
-  return path;
-}
-
-async function clickWorld(page: Page, lon: number, lat: number): Promise<void> {
-  const p = await worldToClient(page, { lon, lat });
-  await page.mouse.click(p.x, p.y);
+  return writeProjectFile('long-names.gimoza', {
+    histories: [
+      history('s', [{ year: 1000, features: [named(aggregate('s'))], vertices: [] }]),
+      history('w', [{ year: 1000, features: [named(aggregate('w'))], vertices: [] }]),
+      ...leaves.map((l) =>
+        history(l.feature.id, [{ year: 1000, features: [named(l.feature)], vertices: l.vertices }]),
+      ),
+    ],
+  });
 }
 
 async function expectFits(page: Page, testId: string, confirmTestId?: string): Promise<void> {
-  for (const size of SIZES) {
+  for (const size of WINDOW_SIZES) {
     await page.setViewportSize(size);
     const fit = await page.getByTestId(testId).evaluate((el) => {
       const box = el.getBoundingClientRect();
@@ -93,7 +72,7 @@ async function expectFits(page: Page, testId: string, confirmTestId?: string): P
     });
     expect(reachable, `${confirmTestId} が低い窓で押せない`).toBe(true);
   }
-  await page.setViewportSize(SIZES[0]);
+  await page.setViewportSize(WINDOW_SIZES[0]);
 }
 
 for (const [label, name] of Object.entries(NAMES)) {
@@ -102,14 +81,14 @@ for (const [label, name] of Object.entries(NAMES)) {
     const path = writeProject(name);
     const { app, page } = await launchApp();
     try {
-      await page.setViewportSize(SIZES[0]);
+      await page.setViewportSize(WINDOW_SIZES[0]);
       expect(await loadProject(page, path)).toBe('loaded');
       await jumpToYear(page, 1200);
       await enterEditMode(page);
 
       await page.getByTestId('tool-edit.merge').click();
-      await clickWorld(page, -5, 0);
-      await clickWorld(page, 5, 0);
+      await clickWorld(page, [-5, 0]);
+      await clickWorld(page, [5, 0]);
       await expect(page.getByTestId('merge-target-count')).toHaveText('2');
       await page.getByTestId('merge-confirm').click();
       await page.getByTestId('merge-parent-existing').click();
@@ -125,9 +104,9 @@ for (const [label, name] of Object.entries(NAMES)) {
       await page.getByTestId('merge-options-cancel').click();
 
       await page.getByTestId('tool-edit.knife').click();
-      await clickWorld(page, -5, 0);
-      await clickWorld(page, -12, 5);
-      await clickWorld(page, 1, 5);
+      await clickWorld(page, [-5, 0]);
+      await clickWorld(page, [-12, 5]);
+      await clickWorld(page, [1, 5]);
       await expect(page.getByTestId('knife-cut-count')).toHaveText('2');
 
       await page.getByTestId('tool-edit.merge').click();

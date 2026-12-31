@@ -2,7 +2,7 @@
 // 頂点の削除）を、
 // 幅の広い地物に当てる。確定した形には、経度の差が 180 度以上の辺が 1 つもできない（B625・B626。技術方針 §6.8）。
 //
-// 判定は確定の関門とは別の測り方にする。関門は操作の前の形と比べるが、ここは世界の置き場を決めておく:
+// 判定は確定前の検査とは別の測り方にする。確定前の検査は操作の前の形と比べるが、ここは世界の置き場を決めておく:
 // 全部の頂点を、経度 `center` を中心とする幅 350 度の窓の中から出さない（操作の行き先を窓の中に限る）。すると、
 // どの頂点も窓の中の経度が 1 つに決まるので、確定した座標を窓の経度へ置き直して、隣り合う頂点の差を測ればよい。
 // 180 度以上の辺は保存の座標では反対回りの短い辺に見えるが、窓の経度で測れば 180 度以上のままである。
@@ -12,18 +12,7 @@ import { createEditRig, describeShapes, lineOf, shapesAt, type At, type EditRig 
 import { Y, aggOf, hist, leafOf, verts } from './fixtures-vanish-shape';
 import { TOOL_ID } from './shell/tools';
 import type { FeatureHistory } from '../domain/persistence/serialize';
-
-/** 種から決まる乱数（0 以上 1 未満）。 */
-function randomOf(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+import { rng } from '../domain/deletion/fixtures';
 
 const fold = (lon: number): number => ((((lon + 180) % 360) + 360) % 360) - 180;
 const HALF_WINDOW = 175;
@@ -184,7 +173,7 @@ describe('でたらめな操作の列で、確定した形に経度の差が 180
   it('幅の広い面情報・線情報への、頂点の移動・面の移動・辺からの頂点の追加・頂点の削除', () => {
     const tally = { committed: 0, refusedAtRelease: 0, rejectedLongEdge: 0, other: 0 };
     for (let seed = 0; seed < 60; seed += 1) {
-      const random = randomOf(seed * 7919 + 13);
+      const random = rng(seed * 7919 + 13);
       const center = [0, 170, -150, 95][seed % 4]!;
       const rig = createEditRig(wideWorld(center, random, seed % 2 === 0, seed % 3 === 0), { centerLon: center, centerLat: 10, zoom: 3 });
       expect(longEdges(rig, center)).toEqual([]);
@@ -219,7 +208,7 @@ describe('でたらめな操作の列で、確定した形に経度の差が 180
   it('別の地物の頂点への吸着を混ぜても、吸着先が離した座標にある年の形に 180 度以上の辺ができない（B650）', () => {
     const tally = { snapped: 0, rejectedLongEdge: 0, endedByLaterYear: 0 };
     for (let seed = 0; seed < 60; seed += 1) {
-      const random = randomOf(seed * 104729 + 7);
+      const random = rng(seed * 104729 + 7);
       const center = [0, 170, -150, 95][seed % 4]!;
       const rig = createEditRig(wideWorld(center, random, seed % 2 === 0, seed % 3 === 0), { centerLon: center, centerLat: 10, zoom: 3 });
       const log: string[] = [];

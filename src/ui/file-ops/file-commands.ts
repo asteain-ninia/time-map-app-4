@@ -1,18 +1,8 @@
-// UI layer (U39): the file-operation COMMAND handlers (FR-105) — thin handlers
-// that compose the typed IPC (U15), the unsaved guard (FR-107), the load flow
-// (FR-104/106), and the save context (教訓 5.36) into the operations the U20 menu /
-// shortcuts / D&D register (spec §A / §実装方針 2).
+// ファイルメニュー・ショートカット・ドラッグ＆ドロップのコマンドの中身。
+// 未保存の確認・読み込み・修復・保存を組み合わせる。
 //
-// 教訓 5.6 適用: 読み込み / D&D / 新規 / 終了 are reduced to a small set of handlers
-// that ALL pass through the SAME guard + flow; D&D is NOT a separate flow — it only
-// differs in how it obtains the dropped path, then joins the common load path
-// (注意点「同一フローへの収束」).
-//
-// DEPENDENCY-INJECTED (受け入れ基準 7 / 教訓 5.41): every external effect (the typed
-// IPC, the dialog, the domain reflect, the consistency check) is a port, so the
-// handlers are unit-testable without Electron and the App bridge binds the live
-// ports. The handlers re-implement none of U15's I/O, U14's checks, or U17's clamp
-// (単一の真実源, spec §やらないこと).
+// ドラッグ＆ドロップも、ファイルの選び方が違うだけで、同じ流れを通る。外への働きかけは全部
+// {@link FileCommandPorts} を通すので、単体テストで確かめられる。
 
 import type { Calendar } from '../../domain/time/calendar';
 import { finishProcessSteps } from '../../domain/consistency/index';
@@ -51,20 +41,14 @@ import {
 import { REPAIR_STRINGS, type RepairSummary } from './strings';
 
 /**
- * 保存の結末（設計書 §H.5 / 増分 1 の手直し A5）。
+ * 保存の結果。やめたのと、書けなかったのを、状態行で出し分ける。
  *
- * これまで保存の戻りは **真偽値ひとつ**だった。そのため「利用者がネイティブの保存
- * ダイアログを閉じた（＝何も起きていない）」と「ディスクに書けなかった（＝要対処）」が
- * 区別できず、前者にも状態行へ赤い「保存できませんでした」が出ていた（実機で確認）。
- * 結末を種別で返し、呼び出し側が色味と文言を選べるようにする。
- *
- * - `saved` … 書けた。`path` は実際に書いた先（名前を付けて保存では利用者が選んだ先）。
- * - `cancelled` … 利用者がやめた（上書き確認の「やめる」／ネイティブダイアログを閉じた）。
- * - `destination-changed` … 上書き確認の最中に保存先が変わったので中止した（A2）。
- * - `busy` … 別のファイル操作が進行中で落とした（確認ダイアログを二重に開かないため）。
- * - `document-changed` … 保存を頼んだあと、書く前に、開いている文書が別のものに差し替わった
- *   （開く・新規・ドラッグ＆ドロップ。B197）。頼まれたのは前の文書の保存なので、何も書かずにやめた。
- * - `write-failed` … 書き込みに失敗した。`message` は main が返した日本語の理由。
+ * - `saved`: 書けた。`path` は実際に書いた先。
+ * - `cancelled`: 利用者がやめた。
+ * - `destination-changed`: 上書きの確認の間に保存先が変わったので、やめた。
+ * - `busy`: 別のファイル操作が進んでいるので、やめた。
+ * - `document-changed`: 頼まれた後に、別の文書へ替わったので、書かずにやめた。
+ * - `write-failed`: 書けなかった。`message` はメインプロセスが返した理由。
  */
 export const SAVE_OUTCOME = {
   Saved: 'saved',
@@ -73,7 +57,7 @@ export const SAVE_OUTCOME = {
   Busy: 'busy',
   DocumentChanged: 'document-changed',
   WriteFailed: 'write-failed',
-  /** 書く中身が、保存先のファイルへ最後に書けた（開いた）中身と同じなので書かなかった（B210 (1)）。 */
+  /** 書く中身がファイルと同じなので、書かなかった。 */
   Unchanged: 'unchanged',
 } as const;
 
@@ -86,29 +70,21 @@ export type SaveOutcome =
   | { readonly kind: typeof SAVE_OUTCOME.WriteFailed; readonly message: string }
   | { readonly kind: typeof SAVE_OUTCOME.Unchanged };
 
-/**
- * 保存できたか（未保存ガードの「保存して続行」は成功したときだけ先へ進む）。書き込まなかった場合
- * （内容がファイルと同じ）も成功に含める ―― ファイルには現在の内容がすでに保存されている。
- */
+/** 保存できたか。中身が同じで書かなかったときも真（ファイルには今の中身がある）。 */
 export function saveSucceeded(outcome: SaveOutcome): boolean {
   return outcome.kind === SAVE_OUTCOME.Saved || outcome.kind === SAVE_OUTCOME.Unchanged;
 }
 
-/**
- * Ports the file commands depend on. Each maps 1:1 to a dependency unit's public
- * API (U15 typed IPC / U14 checks / domain reflect / U20 modals), fixed as a
- * contract so the App bridge wires the live ones and tests inject mocks (教訓 5.33).
- */
 interface ReplacementSnapshot {
   readonly drawing: object | null;
   readonly drawingFields: object | null;
   readonly propertyDraft: object | null;
   readonly ledgerDraft: object | null;
-  /** 設定の画面で変えて［保存］していない値（B447）。 */
+  /** 設定の画面で変えて［保存］していない値。 */
   readonly settingsDraft?: object | null;
-  /** 重なりの画面で止まっている、描いた形の無い変更（B456）。 */
+  /** 重なりの画面で止まっている、描いた形の無い変更。 */
   readonly pausedChange?: object | null;
-  /** 確定の計算が終わっていない移動・頂点の削除（B490）。 */
+  /** 確定の計算が終わっていない移動・頂点の削除。 */
   readonly calculatingEdit?: object | null;
   readonly nonce: number;
   readonly matchesCurrentContents: () => boolean;
@@ -116,68 +92,50 @@ interface ReplacementSnapshot {
 
 export interface FileCommandPorts {
   readonly readReplacement?: () => ReplacementSnapshot;
-  // -- unsaved guard (FR-107) ------------------------------------------------
   readonly guard: UnsavedGuardPorts;
 
-  // -- U15 typed IPC (FR-105) — the ONLY path to file I/O (FR-02 sandbox) ----
-  /** Save to the current path; resolves the OUTCOME (保存後 dirty 解消は caller). */
+  /** 今の保存先へ保存する。 */
   readonly save: () => Promise<SaveOutcome>;
-  /** 名前を付けて保存: main opens the dialog; resolves the OUTCOME. */
+  /** 名前を付けて保存する。保存先を選ぶ画面は、メインプロセスが出す。 */
   readonly saveAs: () => Promise<SaveOutcome>;
-  /**
-   * 自動保存の 1 回分（FR-108）。**手動の保存と別のメソッドにしてある**のは、成功しても状態行の
-   * 「直前の結果」を書き替えないためである（設計書 §H.5「自分から消えない」/教訓 5.12: 利用者が
-   * 次の判断に使う文言を、利用者が起こしていない操作で上書きしない）。保存の直列化・宛先の決定・
-   * lost-edit ガードは手動と同一の経路を通る（教訓 5.6）。
-   */
+  /** 自動保存。成功しても、状態行の「直前の結果」を書き替えない。ほかは手動の保存と同じ。 */
   readonly autoSave: () => Promise<SaveOutcome>;
   /**
-   * 要求されてまだ完了していない保存があるか（書き込み中か、待ち行列に並んでいる。B202 (c)）。その
-   * 間は「最後に保存できた内容」が古いため、「変更はありません」の判定で保存を省略しない。
+   * まだ終わっていない保存があるか（書いているものと、待っているもの）。その間は、比べる中身が
+   * 古いので、「変更はありません」と判定して省略しない。
    */
   readonly savePending: () => boolean;
-  /** Load (main opens the open dialog). Resolves the transport result. */
+  /** 開くファイルを選ばせて読み込む。 */
   readonly load: () => Promise<LoadTransport>;
-  /** D&D load: hand the dropped path to main. Resolves the transport result. */
+  /** 落とされたファイルを読み込む。 */
   readonly loadDropped: (droppedPath: string) => Promise<LoadTransport>;
   /**
-   * 世代の一覧を取得する（増分 8D）。メインプロセスがパスを伏せて id だけを返す。どのファイルの
-   * 世代を参照すればよいか決められなければ `basis: 'none'` を返す（増分 8D の手直し。「無い」とは
-   * 扱わない）。
+   * 世代の一覧。パスは渡さず id だけを返す。どのファイルの世代を見ればよいか分からなければ
+   * `basis: 'none'`。
    */
   readonly listBackups: () => Promise<BackupListing>;
-  /** 一覧の id で世代を開く（増分 8D）。保存先は確定しない。 */
+  /** 一覧の id で世代を開く。保存先は確定しない。 */
   readonly openBackup: (id: string) => Promise<LoadTransport>;
   /**
-   * 「バックアップから開く」の 1 回分の操作が終了したときに呼ぶ（増分 8D の手直し）。
-   * メインプロセスは、一覧に表示していた世代を保存時の間引き対象から除外するのをやめる。
-   * キャンセル・読み込み完了・失敗のいずれの場合でも呼ぶ。
+   * 「バックアップから開く」が終わったとき（やめた・開いた・失敗のどれでも）に呼ぶ。一覧に出した
+   * 世代は、これを呼ぶまで間引かれない。
    */
   readonly endBackupChoice: () => void;
 
-  // -- U14 consistency check (FR-106) ----------------------------------------
-  /** Deserialize the parsed manifest to a domain project (persistence-internal seam). */
+  /** 読み込んだ中身から `DomainProject` を組み立てる。 */
   readonly toProject: (parse: Extract<LoadStep, { kind: 'reflect-direct' }>['parse']) => DomainProject;
   /**
-   * Run U14's load-time consistency check over the project (FR-106). 知らせ（`notices`）は
-   * 入れない（`checkRepairConsistency`）。知らせは、反映した記録で数える（`completeLoad`）。
+   * 読み込みのときの整合性の検査。知らせ（`notices`）は入れない。知らせは、反映した記録で数える
+   * （{@link completeLoad}）。
    */
   readonly checkConsistency: (project: DomainProject, calendar: Calendar) => ConsistencyReport;
   readonly calendar: Calendar;
 
-  // -- auto-repair UI (FR-106) — returns the user's choices, or null to abort -
+  // 修復の画面を出し、選んだ直し方か null（中止）を返す。
   //
-  // `isRetry` distinguishes the FIRST open from a RE-PRESENT after the chosen
-  // repairs left the project inconsistent (REPAIR_OUTCOME.Unresolved). The
-  // controller shows the『前回の修復では解消できなかった』banner only on a retry —
-  // completeLoad stays pure (it merely passes the flag), so the seam lives entirely
-  // in the port contract (BUG #2: the retry banner was unreachable from the live
-  // flow because the controller had no way to tell first-open from retry-open).
-  //
-  // `project` は修復前の読み込んだプロジェクト（増分 8D の手直し）。修復ダイアログが対象の
-  // 地物を **名前で** 呼ぶ（名前が無ければ「名前のない面（1500年に作成）」）ために渡す。
-  //
-  // `tried` は出直しの板にだけ渡す、1 回目に選んだ方法（解消しなかった行の既定に戻さない。B79）。
+  // - `isRetry`: 1 回目の修復で解消しなかったので、もう一度出すとき。
+  // - `project`: 修復の前のプロジェクト。地物を名前で呼ぶために使う。
+  // - `tried`: 1 回目に選んだ方法。もう一度出すときだけ渡す。
   readonly promptRepair: (
     report: ConsistencyReport,
     isRetry: boolean,
@@ -185,85 +143,71 @@ export interface FileCommandPorts {
     tried?: readonly TriedRepair[],
   ) => Promise<RepairChoices | null>;
 
-  // -- reflect + notify ------------------------------------------------------
   /**
-   * Reflect a validated project into the domain (確定後のみ, 教訓 5.22). `info.repaired` は、修復
-   * ダイアログで直してから反映したかどうかを表す（増分 8D の手直し: 世代から開いて修復した
-   * 内容はどのファイルにも保存されていないため、未保存として扱う）。
+   * 確かめたプロジェクトを反映する。`info.repaired` は、修復したか。世代から開いて修復した
+   * 中身は、どのファイルにも無いので、未保存として扱う。
    */
   readonly reflectProject: (project: DomainProject, path: string, info?: ReflectInfo) => void;
-  /** Show a Japanese rejection / failure notice (FR-115). */
+  /** 断ったときや失敗したときの知らせ。 */
   readonly notify: (message: string) => void;
-  /** 修復ダイアログを通して読み込んだら、反映後に結果を通知する。省略可（通知先を持たないテスト用ホスト用）。 */
+  /** 修復して読み込んだ結果を、反映の後で知らせる。 */
   readonly reportRepairOutcome?: (summary: RepairSummary) => void;
-  /**
-   * 開くときに、上位領域の歴史の錨の中に書かれていた下位領域の記録を下位領域ごとの歴史の錨へ移したら、
-   * 反映後に件数を通知する（B58）。修復の通知（破棄した件数・残した件数）があれば、その後ろへ続ける。
-   * 省略可。
-   */
+  /** 開くときに記録を移した件数を、反映の後で知らせる。修復の知らせがあれば、その後ろに続ける。 */
   readonly reportOwnSeriesMoved?: (count: number) => void;
-  /** 修復の対象ではない境界を、開けた記録で1回だけ知らせる（B324）。数えるのは反映の後（{@link runAfterReflect}）。 */
+  /**
+   * 共有頂点でつながっていない境の件数を、1 回だけ知らせる。数えるのは反映の
+   * 後（{@link runAfterReflect}）。
+   */
   readonly reportUnsharedSeams?: (count: number) => void;
-  /** B323: 開いた記録の、傷のある領土リングの件数を知らせる。数えるのは反映の直後。 */
+  /** 開いた記録の、傷のある領土リングの件数を知らせる。数えるのは反映の直後。 */
   readonly reportBrokenTerritoryRings?: (count: number) => void;
   /**
-   * B660: 開いた記録のうち、普通の輪として記録されたまま世界を一周する領土リングを通知する。壊れた領土リングの
-   * 件数には含めず、どの地物のどの年の形かを渡す。数えるのは反映の直後。
+   * 普通の輪として記録されたまま世界を一周する輪を知らせる。壊れた輪の件数には含めない。
+   * 数えるのは反映の直後。
    */
   readonly reportWorldCirclingRings?: (rings: readonly WorldCirclingRingNotice[]) => void;
-  /** B420: 開いた記録の、隣り合う頂点が同じ位置にある線情報の件数を通知する。数えるのは反映の直後。 */
+  /** 開いた記録の、隣り合う頂点が同じ位置にある線情報の件数を通知する。数えるのは反映の直後。 */
   readonly reportLineZeroLengthEdges?: (count: number) => void;
   /**
-   * 反映した記録を数える時間のかかる計算を、画面に表示した後で区切りながら進め、終わったら結果を渡す（B324）。
-   * 反映の直後に呼ぶ。別のプロジェクトに切り替わったら（開く・新規作成）途中で止め、結果を渡さない。編集・元に
-   * 戻すでは止めず、渡した計算（開いた時点の記録）を最後まで進める。省略すると、その場で最後まで進める（予約機能を
-   * 持たないテスト用ホスト向け）。
+   * 時間のかかる計算を、画面に反映した後で分割して進め、完了したら結果を渡す。別のプロジェクトに
+   * 切り替わった場合は途中で中断し、結果を渡さない。編集や取り消しでは中断せず、開いた時点の記録を
+   * 最後まで数える。省略した場合は、その場で最後まで進める（単体テスト用）。
    */
   readonly runAfterReflect?: <T extends object>(steps: Generator<void, T, void>, onFinished: (result: T) => void) => void;
 }
 
-/** 世界を一周する領土リングの通知 1 件（B660）。その輪を持つ地物の名前（空のこともある）と、その形の歴史の錨の年。 */
+/** 世界を一周する輪の知らせ 1 件。地物の名前（空のこともある）と、錨の年。 */
 export interface WorldCirclingRingNotice {
   readonly featureName: string;
   readonly at: TimePoint;
 }
 
-/** 反映のときに添える事情（増分 8D の手直し）。 */
+/** 反映のときに添える事情。 */
 export interface ReflectInfo {
   /** 修復ダイアログで直してから反映したか。 */
   readonly repaired: boolean;
 }
 
-/** The save (with 名前を付けて保存 委譲) outcome. */
 async function doSave(ports: FileCommandPorts, needsSaveAs: boolean): Promise<SaveOutcome> {
   return needsSaveAs ? ports.saveAs() : ports.save();
 }
 
-/**
- * The 保存 command (FR-105 / spec §A). When the save target is undetermined it
- * routes to 名前を付けて保存; otherwise it saves to the current path. Returns the
- * {@link SaveOutcome} so the caller updates dirty / path (the store update is the
- * bridge's job) **and can tell「やめた」from「書けなかった」** — 真偽値ひとつでは
- * 利用者がダイアログを閉じただけの中止まで「保存できませんでした」と赤く出ていた。
- */
+/** 保存する。保存先が無ければ、名前を付けて保存になる。 */
 export function saveCommand(ports: FileCommandPorts, needsSaveAs: boolean): Promise<SaveOutcome> {
   return doSave(ports, needsSaveAs);
 }
 
-/** The 名前を付けて保存 command (FR-105). */
+/** 名前を付けて保存する。 */
 export function saveAsCommand(ports: FileCommandPorts): Promise<SaveOutcome> {
   return ports.saveAs();
 }
 
 /**
- * The SHARED load completion: classify the transport, then reject / reflect /
- * repair (FR-104/106). BOTH the menu/shortcut load and the D&D load call this, so
- * there is exactly one post-load flow (教訓 5.6). The unsaved guard has ALREADY run
- * before the transport was obtained (a破壊的置換 needs the guard first, spec §B).
+ * 読み込みの後半。断る・反映する・修復する、のどれかへ進む。メニューとドラッグ＆ドロップの
+ * 両方がここを通る。未保存の確認は、読み込む前に済んでいる。
  */
 async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, authorized = (): boolean => true): Promise<void> {
-  // Classify with no report first to short-circuit cancel / reject without a
-  // consistency pass; for an Ok parse we compute the report and re-classify.
+  // やめた・断るものは、検査をせずに先に終わらせる。
   const pre = classifyLoad(transport, undefined);
   if (pre.kind === LOAD_STEP.Cancelled) return;
   if (pre.kind === LOAD_STEP.Reject) {
@@ -273,27 +217,20 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
     return;
   }
 
-  // Ok parse: deserialize, run U14, classify with the report.
-  // **検査の前に、確かめずに揃える**（B58。計画 §2 の案 C）: 上位領域の歴史の錨の中に書かれた下位領域の記録を、
-  // 下位領域ごとの歴史の錨へ移す。どの年の見え方も変えない形だけを当てる（捨てる記録が出る・持ち主の居ない
-  // 歴史が変わる形は当てず、入力のまま進む。その形は検査が置き場の行を言うので、修復のダイアログで聞く）。
-  // 揃えた中身はファイルと違うので、反映は修復したときと同じ扱い
-  // （`repaired: true`。開いた直後は未保存の印を付けず、次の上書き保存で揃えた形を書く）。
+  // 検査の前に、利用者に聞かずにそろえる。上位領域の錨の中にある下位領域の記録を、下位領域自身の
+  // 歴史へ移す。どの年の見え方も変えないものだけを移し、残りは検査が見つけて、修復の画面で聞く。
+  //
+  // そろえた中身はファイルと違うので、修復したときと同じに扱う（`repaired: true`）。
   const { project, rewritten, moved } = alignOpenedProject(ports.toProject(pre.parse), ports.calendar);
-  /**
-   * 揃えた件数を通知する（反映後、修復の通知の後ろ）。揃えなかった形は、検査処理が置き場の行を修復ダイアログに
-   * 表示して揃えるので、反映するデータにほかの地物の歴史の錨の中の記録は残らない。
-   */
+  /** そろえた件数を、反映の後で知らせる。 */
   const reportOwnSeries = (): void => {
     if (moved > 0) ports.reportOwnSeriesMoved?.(moved);
   };
   const report = ports.checkConsistency(project, ports.calendar);
   /**
-   * データを変更しない通知（B323・B324・B420・B660）を、反映後のデータ `opened` で数えて表示する。反映の直後に、どの
-   * 経路（そのまま開く・修復して開く・修復をやり直して開く）でもここ 1 か所を呼ぶ。選んだ修復によって件数が
-   * 変わることがあるため、修復前の検査報告からは数えない。輪の傷はすぐ数えられるのでその場で表示する。
-   * 共有頂点でつながっていない境界は時間がかかるため、画面に表示した後へ回す（開く処理を待たせない）。通知は状態行の
-   * 末尾に追記するため、互いに上書きされない。
+   * 反映した記録 `opened` で数えて知らせる。どの経路でも、反映の直後にここを通る。選んだ修復で
+   * 件数が変わるので、修復の前の報告からは数えない。輪の傷はその場で、共有頂点でつながっていない
+   * 境は時間がかかるので画面に出した後で数える。
    */
   const reportNoticesOf = (opened: DomainProject): void => {
     if (ports.reportBrokenTerritoryRings !== undefined || ports.reportWorldCirclingRings !== undefined) {
@@ -324,7 +261,7 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
 
   if (step.kind === LOAD_STEP.ReflectDirect) {
     if (!authorized()) return;
-    // 空レポートは正当値 (教訓 5.18): reflect without a repair dialog.
+    // 不整合が無ければ、修復の画面を出さずに反映する。
     if (moved > 0 || rewritten) {
       ports.reflectProject(project, transport.ok ? transport.path : '', { repaired: true });
     } else {
@@ -334,16 +271,14 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
     reportNoticesOf(project);
     return;
   }
-  if (step.kind !== LOAD_STEP.Repair) return; // unreachable for an Ok parse
+  if (step.kind !== LOAD_STEP.Repair) return; // ここには来ない。
 
-  // Inconsistencies: drive the auto-repair UI (first open, isRetry=false). A null
-  // choice == 修復せず中止 — the user's explicit abort, which keeps the current state
-  // and is NOT a failure to notify about (受け入れ基準 3: 中止は静かに現状維持).
+  // 不整合があれば、修復の画面を出す。中止したら、何も変えず、知らせも出さない。
   const choices = await ports.promptRepair(step.report, false, project);
   if (choices === null) return;
   const rows = buildRepairRows(step.report, { project, calendar: ports.calendar });
   const applied = applyChosenRepairs(project, rows, choices, ports.calendar);
-  // 教訓 5.22: reflect ONLY when the repaired project is fully consistent.
+  // 全部直ったときだけ反映する。
   if (applied.outcome === REPAIR_OUTCOME.Applied) {
     if (!authorized()) return;
     ports.reflectProject(applied.project, transport.ok ? transport.path : '', { repaired: true });
@@ -353,14 +288,10 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
     return;
   }
   if (applied.outcome === REPAIR_OUTCOME.Unresolved) {
-    // The chosen repairs did not resolve everything; re-present ONCE (isRetry=true,
-    // so the controller shows the『前回は解消できなかった』banner — BUG #2).
+    // 直りきらなければ、1 回だけもう一度出す。
     const tried = triedRepairsFrom(rows, choices);
     const retry = await ports.promptRepair(applied.remaining, true, applied.project, tried);
-    // BUG #5: a cancelled retry must NOT silently drop the load. Unlike the first
-    // 中止 (which keeps the untouched current state with no surprise), reaching the
-    // retry means we already told the user their first repair failed; cancelling now
-    // is a genuine "could not make it consistent" outcome, so surface it explicitly.
+    // もう一度出した画面で中止したら、直せなかったことを知らせる。
     if (retry === null) {
       ports.notify(REPAIR_STRINGS.abortedUnresolved);
       return;
@@ -390,16 +321,13 @@ async function completeLoad(ports: FileCommandPorts, transport: LoadTransport, a
       reportNoticesOf(retried.project);
       return;
     }
-    // BUG #5: the SECOND attempt is ALSO Unresolved (or Incomplete, which cannot
-    // occur — promptRepair returns complete choices or null). We do NOT loop forever
-    // and we do NOT silently load inconsistent data: abort the load and tell the user
-    // the file could not be made consistent (教訓 5.22 確定までドメインを破壊しない).
+    // 2 回目でも直りきらなければ、読み込みをやめて知らせる。不整合のまま開くことはしない。
     ports.notify(REPAIR_STRINGS.abortedUnresolved);
   }
-  // Incomplete cannot occur here (promptRepair returns complete choices or null).
+  // 直し方が足りないまま、ここへ来ることは無い。
 }
 
-/** B35: 下書きはまだ捨てない。確認した文書・下書きに限って、置き換え直前に承認を使える。 */
+/** 下書きはまだ捨てない。確認した文書・下書きに限って、置き換え直前に承認を使える。 */
 async function authorizeReplacement(
   ports: FileCommandPorts,
   purpose: GuardPurpose = GUARD_PURPOSE.Replacement,
@@ -408,8 +336,8 @@ async function authorizeReplacement(
   const drawing = before?.drawing != null;
   const property = before?.propertyDraft != null;
   const ledger = before?.ledgerDraft != null;
-  // 設定画面の値は終了時のみ確認対象に含める（B447）。ファイルの切り替え時は、アプリ全体設定と
-  // 「保存とバックアップ」の値は残り、プロジェクト設定の値は破棄されたと通知する（B215）。
+  // 設定画面で変更した値は、終了するときだけ確認対象に含める。ファイルを切り替えるときは、アプリ
+  // 全体の設定はそのまま残る。
   const settings = purpose === GUARD_PURPOSE.Quit && before?.settingsDraft != null;
   const pausedChange = before?.pausedChange != null;
   const calculatingEdit = before?.calculatingEdit != null;
@@ -423,16 +351,14 @@ async function authorizeReplacement(
       current?.drawing === before?.drawing &&
       current?.drawingFields === before?.drawingFields &&
       current?.pausedChange === before?.pausedChange &&
-      // 計算は、読み込みが始まると中止される（EditProcessHost）。確認で破棄すると答えた計算が
-      // 消えただけなら「変わった」と数えない。記録まで済んだ・重なりで止まった場合は、書類の中身と
-      // pausedChange の照合によって中止される。
+      // 計算は、読み込みが始まると中止される。破棄すると答えた計算が消えただけなら、
+      // 「変わった」とは数えない。確定まで済んだか、重なりで止まったときは、文書の中身と
+      // `pausedChange` の比較で分かる。
       (current?.calculatingEdit === before?.calculatingEdit ||
         (before?.calculatingEdit != null && current?.calculatingEdit === null)) &&
       current?.propertyDraft === before?.propertyDraft &&
-      // 一覧の入力途中の内容は、OS のウィンドウがフォーカスを失うと消える（FeatureLedger の
-      // onBlurAwayEdit）。確認に回答した入力途中の内容が消えただけなら「変わった」とは数えない。
-      // 別の値や新しい入力途中の内容になっていれば、従来どおり中止する（Claude 2026-12-23 18:06
-      // 止める指摘）。
+      // 一覧で入力中の内容は、ウィンドウがフォーカスを失うと消える。消えただけなら「変わった」とは
+      // 数えない。別の値になっていれば中止する。
       (current?.ledgerDraft === before?.ledgerDraft ||
         (before?.ledgerDraft != null && current?.ledgerDraft === null)) &&
       (purpose !== GUARD_PURPOSE.Quit || current?.settingsDraft === before?.settingsDraft) &&
@@ -450,7 +376,7 @@ async function authorizeReplacement(
   return isCurrent() ? isCurrent : null;
 }
 
-/** 読み込み（FR-105）: 確認のあとに選択・読み込み・修復を行う。 */
+/** 読み込み。確認のあとに選択・読み込み・修復を行う。 */
 export async function openCommand(ports: FileCommandPorts): Promise<void> {
   const authorized = await authorizeReplacement(ports);
   if (authorized === null) return;
@@ -458,10 +384,7 @@ export async function openCommand(ports: FileCommandPorts): Promise<void> {
   await completeLoad(ports, transport, authorized);
 }
 
-/**
- * The D&D load command (FR-105 / spec §A): SAME guard + SAME completion as the
- * menu load, only the path source differs (教訓 5.6 同一フローへの収束).
- */
+/** 落とされたファイルを開く。ファイルの選び方が違うだけで、メニューの「開く」と同じ流れを通る。 */
 export async function dropLoadCommand(ports: FileCommandPorts, droppedPath: string): Promise<void> {
   const authorized = await authorizeReplacement(ports);
   if (authorized === null) return;
@@ -470,28 +393,20 @@ export async function dropLoadCommand(ports: FileCommandPorts, droppedPath: stri
 }
 
 /**
- * 「バックアップから開く」（増分 8D / 設計書 §E.1 の V14 の手順 (a)・§J.4 の #9）。
+ * 「バックアップから開く」。世代の一覧 → 選ぶ → 未保存の確認 → 読み込み → 修復 → 反映、
+ * の順に進む。保存先は確定しない。
  *
- * 順序は設計書のとおり: 世代の一覧を出す → 行を選ぶ → **①未保存の確認**（「開く」と同じ
- * 器）→ **②`openBackup` で読む** → 修復が要れば修復 → reflect（**③取り消し履歴はプロジェクト
- * 参照が変わるので現行どおり捨てられる**）。**④保存先を確定させない**のは reflect の側
- * （保存文脈）と主プロセスの側の両方が受け持つ。
+ * 描きかけなど、確定していない入力があれば、一覧より先に確認する。どこかでやめたら、何もしない。
  *
- * B35: 描きかけがある場合だけ、未保存の確認を一覧より先にまとめて出す。
- * 一覧で「やめる」を選んだら何もしない。未保存の確認で「キャンセル」を選んでも何もしない
- * （一覧へは戻らない ―― もう一度メニューから選べば済む）。
- *
- * 増分 8D の手直し: 一覧に出している世代は、この 1 回が終わるまで主プロセスが **保存の間引き
- * から外す**（未保存の確認で「保存」を選ぶと、その保存がいま選んだ世代を消していた）。
- * どの出口でも最後に `endBackupChoice` を呼んで、間引きの対象に戻す。
+ * 一覧に出した世代は、終わるまで間引かれない。未保存の確認で保存すると、選んだ世代が
+ * 消えることがあるため。どの終わり方でも、最後に `endBackupChoice` を呼ぶ。
  */
 export async function openBackupCommand(
   ports: FileCommandPorts,
   choose: (listing: BackupListing) => Promise<string | null>,
 ): Promise<void> {
   try {
-    // 一覧の入力途中の内容も先に確認する。世代一覧のパネルがフォーカスを取得すると、入力欄から
-    // フォーカスが外れて入力途中の内容が消えるため（所有者の決まり 2026-12-20）。
+    // 一覧で入力中の内容も、先に確認する。世代の一覧がフォーカスを取ると、入力中の内容が消える。
     const snapshot = ports.readReplacement?.();
     const early = snapshot?.drawing != null || snapshot?.pausedChange != null || snapshot?.calculatingEdit != null || snapshot?.ledgerDraft != null;
     const beforeList = early ? await authorizeReplacement(ports) : undefined;
@@ -513,12 +428,7 @@ export async function openBackupCommand(
   }
 }
 
-/**
- * The 新規プロジェクト command (FR-03 / spec §D): guard first (a破壊的置換), then the
- * caller initialises the new save context as ONE unit (`buildNewProjectContext` +
- * the empty domain). This handler only enforces the guard ordering; the atomic
- * initialisation is performed by the bridge so the store swap is one transition.
- */
+/** 新規。未保存の確認だけを行い、空のプロジェクトへの差し替えは呼び出し側が行う。 */
 export async function newProjectCommand(
   ports: FileCommandPorts,
   initialise: () => void,
@@ -527,15 +437,9 @@ export async function newProjectCommand(
   if (authorized !== null && authorized()) initialise();
 }
 
-/**
- * The app-quit guard (FR-107 / spec §B): the window-close request runs the SAME
- * guard; the quit proceeds ONLY when it returns true (教訓 5.41: the branch is a
- * pure-tested function, the actual quit is the bridge's effect). Returns whether
- * the caller may close the window.
- */
+/** 終了の前の確認。閉じてよければ真。 */
 export async function quitGuard(ports: FileCommandPorts): Promise<boolean> {
-  // 終了時も、入れ替えと同じ1つの確認で下書きを対象に含める。閉じる直前にもう一度同一性を確認する
-  // （確認のあとに変わっていたら中止して通知する）。
+  // 描きかけなども、差し替えのときと同じ確認で数える。確認の後に変わっていたら、中止して知らせる。
   const authorized = await authorizeReplacement(ports, GUARD_PURPOSE.Quit);
   return authorized !== null && authorized();
 }
@@ -552,8 +456,8 @@ export function keptFeatureCount(kept: readonly Inconsistency[]): number {
 }
 
 /**
- * 修復して読み込んだあとの通知。修復した件数・捨てた記録の件数・そのまま残した件数を1回で渡す
- * （状態行は上書き表示のため、分けると先の通知が消える）。どれも0なら通知しない。
+ * 修復して読み込んだ結果を、1 回で知らせる。状態行は置き換わるので、分けると先の知らせが消える。
+ * 全部 0 なら知らせない。
  */
 function reportOutcome(
   ports: FileCommandPorts,

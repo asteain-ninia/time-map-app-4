@@ -1,16 +1,14 @@
 // U32: 錨の一覧（FR-84）と、選んだ錨 1 本ぶんの存続期間エディタ（HB3-12 / FR-70,
 // FR-54〜FR-59）の検査。
 //
-// **増分 2 で一覧の形が 2 つ変わった。**
-//   1. 存続期間のエディタは **選ばれている錨 1 本ぶんだけ**、一覧の下に出る。以前は各行の
-//      中に畳んで入れていたが、それだと行の高さが可変になり、行数が増えたときに画面が
-//      持たない。だからこのファイルのエディタ検査は、どれも `selectedAnchorId` でその錨を
-//      選んだ状態で行う。
-//   2. 行は高さ 28px 固定の仮想スクロールになり、行には「その年に何が変わったか」の文が
-//      付く。錨が 10 本に育つと「0年 → 継続中」ばかりが並んで何が起きたのか読めなかった
-//      （現状分析 N-45）ので、前後 2 本を見比べた結果を行に書く。
+// 一覧の形は次の 2 つで決まっている。
+//   - 存続期間のエディタは、選ばれている錨 1 本ぶんだけ、一覧の下に出る。行の中に入れると行の高さが
+//     可変になり、行数が増えたときに仮想スクロールが成り立たない。だからこのファイルのエディタの
+//     検査は、どれも `selectedAnchorId` でその錨を選んだ状態で行う。
+//   - 行は高さ 28px 固定の仮想スクロールで、前後 2 本を見比べた「その年に何が変わったか」の文が付く。
+//     存続期間だけでは、錨が並んだときに何が起きたのか読み取れない（N-45）。
 //
-// 元からの検査意図はそのまま残してある。
+// エディタの検査で見ること:
 //   1. 年月日の粒度が選べ、月日を空にしたときは年だけの時刻になること（FR-70）。
 //   2. 終わりが決まっていない錨に、勝手な日付を作らないこと（F2）。
 // 保存の後に欄が直した後の値を映すことは PropertyPanel.test.tsx で見る（下書きは右サイドバーが持つ。B29）。
@@ -54,13 +52,9 @@ const color = createColorInfo(true, '#111111', '#222222', '#333333');
 /** 既定の母数（現在時刻の前後）を決める時刻。錨 2 本の列ではどこにいても全部出る。 */
 const now = timePointYear(1000);
 
-function entryA(start: number, end: number | null): AnchorEntry {
+function entryA(): AnchorEntry {
   const snap = createAnchorSnapshot([], createVertexStore([]));
-  return createAnchorEntry(
-    createAnchor(asAnchorId('a1'), snap),
-    timePointYear(start),
-    end === null ? null : timePointYear(end),
-  );
+  return createAnchorEntry(createAnchor(asAnchorId('a1'), snap), timePointYear(1000), timePointYear(1500));
 }
 
 function entryB(): AnchorEntry {
@@ -84,7 +78,7 @@ const startDayToggle = () => screen.getByTestId('anchor-interval-start-a1-day-to
  * 押したら適用する操作を取得する関数である。欄そのものは何も確定しない（B29）。
  */
 function renderEditor(selected: AnchorId): () => readonly IntervalBoundaryIntent[] {
-  const entries = [entryA(1000, 1500), entryB()];
+  const entries = [entryA(), entryB()];
   const entry = entries.find((e) => e.anchor.id === selected) ?? null;
   let latest: readonly IntervalBoundaryIntent[] = [];
   function Host(): JSX.Element {
@@ -221,7 +215,7 @@ describe('存続期間の欄 — 年月日の粒度 (FR-70)', () => {
   });
 });
 
-// --- 増分 2 で足した 2 つ -----------------------------------------------------
+// --- 行に付く変化の文と、仮想スクロール -----------------------------------------
 
 /** その錨の時点でこの地物が「その名前で」居るスナップショット。 */
 function snapshotNamed(name: string): AnchorSnapshot {
@@ -260,8 +254,7 @@ describe('錨の行には「その年に何が変わったか」が出る（現�
     expect(screen.getByTestId('anchor-diff-n1')).toHaveTextContent(
       '記録の開始: アアウェン州',
     );
-    // ここが「0年 → 継続中」しか表示しない行だったので、錨が並んでも何が起きたのか読み
-    // 取れなかった。
+    // 「0年 → 継続中」だけでは、錨が並んだときに何が起きたのか読み取れない。
     expect(screen.getByTestId('anchor-diff-n2')).toHaveTextContent(
       '名前の変更: アアウェン州 → 北アアウェン州',
     );
@@ -308,7 +301,7 @@ describe('錨が極端に多い地物でも画面が持つ（実装計画 増分
     );
     const rows = rowCount(container);
     expect(rows).toBeGreaterThan(0);
-    // 以前は series.entries を全部 DOM に作っていたので、ここが 5000 になっていた。
+    // 5000 本を全部 DOM に作らない。
     expect(rows).toBeLessThanOrEqual(25);
   });
 
@@ -322,9 +315,8 @@ describe('錨が極端に多い地物でも画面が持つ（実装計画 増分
   });
 });
 
-// 増分 2 の手直し C2 — 仮想スクロールの表示範囲が **スクロール位置に追随している**ことを
-// 直接検証する（反証 F12）。旧版の検査は「DOM の行数が 25 以下」しか見ていなかったので、「常に先頭
-// 16 行を出す」実装に差し替えてもテストが通ったままだった。
+// 仮想スクロールの表示範囲がスクロール位置に追随していることを直接確かめる。DOM の行数だけを見ると、
+// 常に先頭の 16 行を出す実装でも通ってしまう。
 describe('visibleRange — スクロール位置に追随する（C2 / 反証 F12）', () => {
   it('スクロールしていなければ先頭から', () => {
     expect(visibleRange(5000, 0)).toEqual({ start: 0, end: ANCHOR_VISIBLE_ROWS + ANCHOR_OVERSCAN_ROWS * 2 });
@@ -379,10 +371,8 @@ describe('neighbourWindow — 現在時刻の前後を切り出す（C2）', () 
     expect(w.offset).toBe(0);
   });
 
-  // **二分探索に置き換えたので、線形の参照実装と突き合わせる**（2026-09-07 の手直し）。
-  // 速くするための書き換えは「速くなったか」ではなく **答えが変わっていないか**で
-  // 守る。ここが赤くなるのは、境界（現在時刻ちょうど・全部が未来・全部が過去）の
-  // 扱いが線形版とずれたときである。
+  // 二分探索の切り出しを、線形に探す参照実装と突き合わせる。境界（現在時刻ちょうど・全部が未来・全部が
+  // 過去）の扱いが線形に探したときとずれたら落ちる。
   it('線形に探した中心と、二分探索の切り出しが一致する（境界も含めて）', () => {
     const years = Array.from({ length: 120 }, (_, i) => i * 3); // 0,3,6,…,357
     const rows = rowsOfYears(years);
@@ -406,8 +396,7 @@ describe('neighbourWindow — 現在時刻の前後を切り出す（C2）', () 
   });
 });
 
-// 増分 2 の手直し C1 — 選ばれている錨まで自動でスクロールし、キーボードで表示範囲の外へも行ける
-// （バグ狩り #9 / GPT#10 / 反証 F8）。
+// 選ばれている錨まで自動でスクロールし、キーボードで表示範囲の外へも行ける。
 describe('錨表の操作性（C1）', () => {
   const BIG = 200;
 
@@ -435,7 +424,7 @@ describe('錨表の操作性（C1）', () => {
   }
 
   it('選ばれている錨の行が、開いた直後から DOM に載っている（末尾側でも）', () => {
-    // 母数は 88..112 の 25 件。窓は 12 行なので、旧版では 112 の行は DOM に無かった。
+    // 母数は 88..112 の 25 件で、窓は 12 行。先頭から出すだけでは 112 の行は DOM に載らない。
     renderBig(asAnchorId('k112'));
     expect(screen.getByTestId('anchor-row-k112')).toBeInTheDocument();
   });

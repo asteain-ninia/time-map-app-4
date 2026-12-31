@@ -1,8 +1,8 @@
-// 世界を一周する輪を持つ地物の、地図に描く面。
+// 世界を一周する輪のある地物の、地図に描く面。
 //
-// 一周の輪は平らな多角形では書けないので、`hierarchy/resolve-shape.ts` の `resolveFeatureArea` は `world-circling` で
-// 断る。描画・当たり判定・範囲は {@link resolveDrawnArea}、面積は継ぎ目をつなぐ前の {@link resolveMeasuredArea} を通る。集約地物は、
-// 下にある形の全部の和になる。
+// 一周の輪は平らな多角形にできないので、`hierarchy/resolve-shape.ts` の `resolveFeatureArea` は
+// `world-circling` で断る。描画・当たり判定・範囲には {@link resolveDrawnArea}、面積には
+// {@link resolveMeasuredArea} を使う。集約地物は、下位の形を全部足す。
 
 import { FEATURE_KIND } from '../feature';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
@@ -49,8 +49,8 @@ function sectorOf(area: WorldArea): number {
 }
 
 /**
- * 普通の輪だけの面の並びを、できるだけ通常の集合演算で合成しておく。一周分を展開する計算（{@link combineWorldAreas}）
- * は重いので、そちらへ渡す面を減らす。並びの全体が経度を一周するときは、経度で分けた組ごとに合成する。
+ * 普通の輪だけの面を、先に普通の集合演算で合わせておく。{@link combineWorldAreas} は重いので、渡す
+ * 面を減らす。全体で世界を一周するときは、経度で分けた組ごとに合わせる。
  */
 function joinedPlanar(areas: readonly WorldArea[], featureId: FeatureId, memo: AreaUnionMemo | undefined): readonly WorldArea[] {
   const join = (group: readonly WorldArea[], groupMemo: AreaUnionMemo | undefined): readonly WorldArea[] | undefined => {
@@ -59,7 +59,8 @@ function joinedPlanar(areas: readonly WorldArea[], featureId: FeatureId, memo: A
     if (commonLonFrame(planar).wraps) return undefined;
     const joined = unionAreasPairwise(planar, featureId, groupMemo);
     const area = joined.status === 'ok' ? worldOf(joined.area) : undefined;
-    // 極に触れる面どうしの和は、極の読み方（./pole-corner）で読めない並びになることがある。そのときは足さずに渡す。
+    // 極に触れる面どうしを足すと、読めない並びになることがある（./pole-corner）。そのときは足さずに
+    // 渡す。
     return area !== undefined && isReadable(area) ? [area] : group;
   };
   const whole = join(areas, memo);
@@ -70,8 +71,8 @@ function joinedPlanar(areas: readonly WorldArea[], featureId: FeatureId, memo: A
 }
 
 /**
- * 普通の下位領域を普通の集合演算で足した面 `area` の外周が、地図の四角と同じ広さなら、その外周を世界全体に替えた面。
- * 四角の辺は、地図の左右の端と極の線で、土地の境ではない。そうでなければ undefined。
+ * 普通の集合演算で合わせた `area` の外周が、地図の四角と同じなら、外周を世界全体に替える。四角の
+ * 辺は地図の端で、土地の境ではない。違えば undefined。
  */
 export function wholeWorldOfFrame(area: GeoMultiPolygon): WorldArea | undefined {
   const frame = area.findIndex(([outer]) => Math.abs(Math.abs(planarRingSignedAreaX2(outer!)) - MAP_AREA_X2) < 1e-6);
@@ -83,9 +84,7 @@ export function wholeWorldOfFrame(area: GeoMultiPolygon): WorldArea | undefined 
 /** 地図の四角（経度 360 度・緯度 180 度）の、平面の広さの 2 倍。 */
 const MAP_AREA_X2 = 2 * 360 * 180;
 
-/**
- * `ids` の地物と、その下のすべての地物の形。1 つずつ計算用の面に直し、足さずに並べる。読めない輪があれば undefined。
- */
+/** `ids` の地物と、その下の全部の地物の形を並べる。足しはしない。読めない輪があれば undefined。 */
 export function leafWorldAreas(
   forest: Forest,
   store: VertexStore,
@@ -104,8 +103,8 @@ export function leafWorldAreas(
 }
 
 /**
- * 世界を一周する輪を持つ地物の面。地物自身の形と、その下の全部の地物の形を足す。輪が読めないか、和を計算
- * できないときは undefined。
+ * 世界を一周する輪のある地物の面。自身の形と、その下の全部の形を合わせる。読み取れないか、
+ * 合わせられなければ undefined。
  */
 export function resolveFeatureWorldArea(
   forest: Forest,
@@ -123,7 +122,7 @@ export function resolveFeatureWorldArea(
   });
 }
 
-/** 地図に描く土地。平らな多角形で書けるときは `planar`、世界を一周する輪があるときは `world`。 */
+/** 地図に描く土地。平らな多角形なら `planar`、世界を一周する輪があれば `world`。 */
 export type DrawnArea =
   | { readonly kind: 'planar'; readonly area: GeoMultiPolygon }
   | { readonly kind: 'world'; readonly area: WorldArea }
@@ -131,8 +130,9 @@ export type DrawnArea =
 
 type ReadableDrawnArea = Exclude<DrawnArea, { kind: 'failed' }>;
 
-/** 頂点表が年ごとに作り直されても、形と、引いている全頂点の体（同じ参照、または同じ番号・座標）が同じなら表示用の形を再利用できる。
- * 形だけで覚えると、頂点の移動で古い回答が残る。頂点表全体は保持しない。
+/**
+ * 描画する形をキャッシュする。頂点の表が作り直されても、形と、使用するすべての頂点が同じであれば
+ * 再利用する。形だけで判定すると、頂点を移動した後に古い形が残ってしまう。
  */
 interface LeafDrawnEntry {
   readonly ids: readonly VertexId[];
@@ -141,8 +141,7 @@ interface LeafDrawnEntry {
   readonly vertexCount: number;
 }
 
-// 履歴の錨は形の参照を長く持つ。弱参照だけに任せると、訪れた錨の分だけ表示用の形が増える。
-// 5,000 地物の規模を一度に保持しつつ、頂点の多い面で記憶量が無制限にならないようにする。
+// 覚えておく数の上限。歴史の錨が形を長く持つので、弱い参照だけでは増え続ける。
 const DRAWN_LEAF_KEEP = 6000;
 const DRAWN_VERTEX_KEEP = 1_000_000;
 
@@ -201,13 +200,14 @@ export class DrawnLeafCache {
 }
 const drawnLeaves = new DrawnLeafCache();
 
-/** 末端の記録の形を表示用に解く。描画・当たり判定・道具の強調表示は同じ継ぎ目の答えを使う。 */
+/** 末端の記録の形を表示用に変換する。描画・当たり判定・ツールの強調表示は、継ぎ目について同じ結果を使う。 */
 export function resolveDrawnLeafArea(shape: Shape, store: VertexStore): ReadableDrawnArea | undefined {
   return drawnLeaves.resolve(shape, store);
 }
 
-/** 面情報の地図に描く土地。世界を一周する面は `world`、ほかは同じ土地の日付変更線をつなぐ。
- * 末端の形は {@link resolveDrawnLeafArea} と共通にし、下位領域を持つ地物は従来の和で解く。
+/**
+ * 面情報のうち、地図に描画する領域。世界を一周する場合は `world`、しない場合は日付変更線で
+ * 分断された領域をつないだものを返す。末端の形は {@link resolveDrawnLeafArea} と同じ。
  */
 export function resolveDrawnArea(forest: Forest, store: VertexStore, featureId: FeatureId, memo?: AreaUnionMemo): DrawnArea {
   const feature = forest.byId.get(featureId);
@@ -222,7 +222,7 @@ export function resolveDrawnArea(forest: Forest, store: VertexStore, featureId: 
   return resolveArea(forest, store, featureId, memo, true);
 }
 
-/** 面積を測るための形。B328 の描画上のつなぎ直しをせず、従来の記録の輪・下位領域の和を返す。 */
+/** 面積を測るための形。日付変更線ではつながず、記録したままの輪を返す。 */
 export function resolveMeasuredArea(forest: Forest, store: VertexStore, featureId: FeatureId, memo?: AreaUnionMemo): DrawnArea {
   return resolveArea(forest, store, featureId, memo, false);
 }
@@ -252,7 +252,7 @@ function worldWithSeams(area: WorldArea): WorldArea {
   return drawn;
 }
 
-/** 普通の輪の表示用の形。同じ土地の日付変更線をつなぐ。末端の道具の対象・強調表示もこの答えを使う。 */
+/** ふつうの輪の、描く形。日付変更線で切れた土地をつなぐ。ツールの対象の強調にも使う。 */
 export function drawnPlanarWithSeams(area: GeoMultiPolygon): ReadableDrawnArea {
   const known = drawnPlanars.get(area);
   if (known !== undefined) return known;
@@ -264,17 +264,17 @@ export function drawnPlanarWithSeams(area: GeoMultiPolygon): ReadableDrawnArea {
 }
 
 /**
- * 集約地物の平面の和 `area` が世界を一周するなら、一周の輪郭に直した面。しなければ undefined。
+ * 下位領域の和 `area` が世界を一周するなら、一周の輪に直した面。しなければ undefined。
  *
- * 平面の和は、世界を一周する土地を州の境か地図の端で切った 1 枚の多角形になり、切り口が東西の両端に残る。切り口は
- * 外側の輪郭ではない。片の経度の範囲が一周を覆わなければ一周しないので、和の計算はやり直さない。
+ * 平らな和では、一周する土地が州の境か地図の端で切れ、切り口が残る。切り口は輪郭ではない。
+ * 経度の範囲が一周を覆わなければ、足し直さない。
  */
 function circlingSum(forest: Forest, store: VertexStore, featureId: FeatureId, area: GeoMultiPolygon): WorldArea | undefined {
   if (!commonLonFrame([area]).wraps) return undefined;
   const whole = wholeWorldOfFrame(area);
   if (whole !== undefined) return whole;
   const joined = normalizedWorldArea(worldOf(area));
-  // 両方の極に触れる和は、極の角が読めない並びになることがある。そのときは、下位領域から足し直す。
+  // 両方の極に触れる和は、読めない並びになることがある。そのときは、下位領域から足し直す。
   const sum = joined.ok ? joined.area : resolveFeatureWorldArea(forest, store, featureId);
   return sum !== undefined && isCircling(sum) ? sum : undefined;
 }

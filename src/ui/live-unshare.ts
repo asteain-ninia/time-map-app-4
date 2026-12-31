@@ -1,50 +1,12 @@
-// FR-33 共有解除 (unshare) — the LIVE launcher that turns a right-click「共有解除」
-// intent into ONE undo-unit structural edit over the committed DomainProject,
-// WITHOUT re-implementing the unshare op (it drives the domain single-source
-// {@link unshareReference}) and WITHOUT re-implementing the write-back store math
-// (it materialises each touched feature through the SAME {@link FeatureSnapshot}
-// U13 applies for a vertex edit).
+// 右クリックの［共有解除］を実行する。
 //
-// WHY THIS FILE EXISTS (教訓 5.7 完了トリガー / 5.29 単一真実源):
-// U11 (domain/shared-vertex) has the full unshare logic but NO UI launcher — the
-// only reachable path was its unit tests (AUDIT #4 到達ゼロ). vertex-delete.ts is
-// the exact sibling for 頂点削除; this is its 共有解除 counterpart. It is a pure PLAN
-// builder + a thin run-orchestration over injected ports, so the App composition
-// root stays thin and the whole thing is Vitest-testable without env (技術方針 2.5).
+// 確かめた持ち主の参照だけを外す。持ち主は同じ座標の新しい頂点を引き、ほかの地物は元の頂点を共有し
+// 続ける。全部を別々にするには、持ち主ごとに繰り返す。選択は、持ち主の新しい頂点へ移す。
 //
-// SEMANTICS — OWNER-QUALIFIED (右クリック「共有解除」= この所有者の参照を1つ剥がす):
-//   The unshare is always performed against a CONFIRMED owner (the active feature, or the
-//   single owner of a vertex selection). For each requested shared vertex we detach the
-//   OWNER's own reference: the OWNER gets a fresh same-coordinate copy `v'`, while EVERY
-//   other citer keeps the original `v`. So the owner is fully separated from ALL its
-//   neighbours in ONE operation (a 3-owner vertex A/B/C: unsharing owner A gives A `v'`,
-//   B & C keep sharing `v`). Complete un-weld = repeat per owner (1 op = 1 owner). The
-//   composer offers 共有解除 ONLY when the owner is resolvable, so a multi/unknown-owner
-//   selection never reaches here with `ownerFeatureId === null` (defensively no-op'd).
+// 座標は変わらず、重なりも生まれないので、確定の検査（U13）は通さない。変更後の根を組み立て、
+// 根を丸ごと入れ替える 1 つのコマンドとして記録する。
 //
-// SELECTION RE-RESOLUTION (受け入れ基準 12, 教訓 5.11):
-//   The owner's selection is REMAPPED onto the new `v'` ids: `v'` is `created`, the owner
-//   feature `survived`, and the preference {owner → new ids} promotes them. The
-//   minted ids cannot be named from the intent, so this launcher builds the preference
-//   itself.
-//
-// UNDO ATOMICITY (design gate — U13 は複数 feature を1提案で受けない):
-//   `EditProposal`/`createEditProposal` key on ONE `featureId` + ONE
-//   `FeatureSnapshot.feature` (consistency/types.ts), so an unshare cannot be a single
-//   `startProcess`. Verified: U13 does NOT batch features. So the undo-atomicity design
-//   is CHANGED: this module applies each touched feature's snapshot through the injected
-//   pure `applyProposal` (= U44 `applyEditProposal`) to build the final root, then wraps
-//   the baseline→final delta in ONE whole-state-swap {@link Command} recorded as a single
-//   composite undo unit (the SAME shape createDeleteFeatureCommandForRoot uses, FR-73 /
-//   FR-94). This bypasses U13's spatial/time convergence, which is CORRECT for unshare:
-//   the op mints a same-coordinate vertex and rewrites one id reference — coordinates are
-//   unchanged (shared-vertex §4.6.4), so no overlap appears and temporal validity is
-//   unchanged. Owner-qualified unshare touches exactly ONE feature (the owner).
-//
-// ID COLLISION (教訓 5.37): the mint must avoid EVERY project raw id, not just the current
-//   time slice. The caller supplies the project-wide reserved id set (`reservedVertexIds`),
-//   threaded into `unshareReference` so a fresh id can never collide with an id effective
-//   at another time / a loaded id.
+// 新しい ID は、いまの年だけでなくプロジェクト全体の ID と重ならないようにする。
 
 import { pruneSelectionRenames } from '../domain/selection/selection-renames';
 import {
@@ -71,12 +33,10 @@ import { createEditProposal, type EditProposal } from '../domain/consistency/ind
 import { createCommandResult, type CommandResult } from '../domain/command/result';
 import {
   createStateSwapCommand,
-  defineCommandKind,
   type Command,
 } from '../domain/command/index';
 import type { NextTargetPreference } from '../domain/selection/index';
 import {
-  createIdGeneratorState,
   type IdGeneratorState,
   type TimeSource,
 } from '../domain/id-generator';
@@ -89,55 +49,43 @@ import { containersOf } from './map/shared-vertex-derivation';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
-/** The right-click「共有解除」payload (= FLOW_KIND.Unshare intent minus the tag). */
 export interface UnshareIntent {
-  /** The SHARED vertices to detach (≥1) — only the shared subset (contracts §payload). */
+  /** 外す共有頂点（1 つ以上）。 */
   readonly vertexIds: ReadonlySet<VertexId>;
-  /** The CONFIRMED owner whose reference is detached; `null` is a defensive no-op. */
+  /** 参照を外す持ち主。`null` なら何もしない。 */
   readonly ownerFeatureId: FeatureId | null;
 }
 
-/** One touched feature's complete after-state, ready for {@link createEditProposal}. */
+/** 変更後の地物。{@link createEditProposal} に渡せる形。 */
 export interface UnshareSnapshot {
   readonly featureId: FeatureId;
   readonly snapshot: FeatureSnapshot;
 }
 
-/**
- * The pure PLAN for an unshare: the owner's reshaped after-state plus the change sets a
- * whole-state-swap command needs. `null` (no plan) means a no-op — no shared vertex the
- * owner cites — so the caller records NO command (no幽霊 undo, 教訓 5.24).
- */
+/** 共有解除の計画。外す共有頂点が無ければ `null` で、呼び出し側は何も記録しない。 */
 export interface UnsharePlan {
-  /** The owner feature's reshaped snapshot (the only touched feature; owner-qualified). */
+  /** 持ち主の変更後の形（変わる地物は持ち主だけ）。 */
   readonly snapshots: readonly UnshareSnapshot[];
-  /** The feature ids of {@link snapshots} (= the owner). */
   readonly touchedFeatureIds: readonly FeatureId[];
-  /** The freshly minted same-coordinate vertices the owner now cites (the remap target). */
+  /** 持ち主が新しく引く頂点。 */
   readonly createdVertexIds: readonly VertexId[];
-  /** The advanced id-generator state for the caller to thread forward. */
+  /** 次の採番に渡す状態。 */
   readonly nextIdState: IdGeneratorState;
   readonly detachedPairs: readonly { readonly from: VertexId; readonly detached: VertexId }[];
 }
 
-/** The live domain context a plan is built against (read fresh — never a stale capture). */
+/** 計画を作るときの根・年・採番。呼ぶたびに読む。 */
 export interface UnshareContext {
   readonly getRoot: () => DomainProject;
   readonly getTime: () => TimePoint;
-  /** The current id-generator state (threaded through the sequential mints). */
   readonly idState: IdGeneratorState;
-  /** A monotonic-ish integer source for the id mints (injected, 教訓 5.15 / 5.37). */
+  /** 採番に使う整数。 */
   readonly now: TimeSource;
-  /** EVERY project raw id, so a minted id avoids ids effective at another time (教訓 5.37). */
+  /** プロジェクト全体の ID。ほかの年にある ID とも重ならないように使う。 */
   readonly reservedVertexIds: ReadonlySet<string>;
 }
 
-/**
- * The OWNER's reference to a shared vertex — the one detached so the owner gets `v'` and
- * every other citer keeps `v` (owner-qualified, see the module note). Returns `null` when
- * the owner does not cite this vertex (a stale / cross-feature selection): that vertex is
- * then skipped. `refs` has ≥2 entries (the caller filtered to shared).
- */
+/** 持ち主がその頂点を引いている参照。引いていなければ `null`（その頂点は飛ばす）。 */
 function pickOwnerReference(
   refs: readonly ShapeReference[],
   ownerFeatureId: FeatureId,
@@ -145,7 +93,7 @@ function pickOwnerReference(
   return refs.find((r) => r.container.featureId === ownerFeatureId) ?? null;
 }
 
-/** Selected vertex ids in a deterministic order (so a redo replays identically). */
+/** やり直しても同じ結果になるよう、順序を決める。 */
 function orderedTargets(
   vertexIds: ReadonlySet<VertexId>,
   index: ReadonlyMap<VertexId, readonly ShapeReference[]>,
@@ -157,11 +105,7 @@ function orderedTargets(
   return out;
 }
 
-/**
- * Rebuild a touched feature's complete after-state from the FINAL shared-vertex state:
- * a leaf's rings / a line's path pick up their new id lists from the matching
- * containers; points / aggregates never own a container so are never here. Pure.
- */
+/** 変更後の共有頂点の状態から、地物の形を組み直す。 */
 function rebuildFeature(feature: Feature, state: SharedVertexState): Feature {
   switch (feature.kind) {
     case FEATURE_KIND.Leaf:
@@ -169,7 +113,7 @@ function rebuildFeature(feature: Feature, state: SharedVertexState): Feature {
     case FEATURE_KIND.Line:
       return rebuildLine(feature, state);
     default:
-      // Point / Aggregate own no ShapeContainer — they can never be an unshare target.
+      // 点と集約地物は、外す対象にならない。
       return feature;
   }
 }
@@ -179,7 +123,7 @@ function rebuildLeaf(feature: LeafFeature, state: SharedVertexState): LeafFeatur
     const entry = state.containers.get(
       containerKey({ kind: 'ring', featureId: feature.id, ringId: ring.id as RingId }),
     );
-    if (entry === undefined) return ring; // untouched ring keeps its exact ids
+    if (entry === undefined) return ring;
     return withRingVertexIds(ring, entry.vertexIds);
   });
   return withLeafShape(feature, createShape(rings));
@@ -190,16 +134,9 @@ function rebuildLine(feature: LineFeature, state: SharedVertexState): LineFeatur
   return entry === undefined ? feature : withLineVertexIds(feature, entry.vertexIds);
 }
 
-/**
- * Build the pure unshare plan (FR-33): detach the OWNER's reference per shared vertex
- * through the domain {@link unshareReference}, then materialise the owner as a
- * {@link FeatureSnapshot}. Returns `null` when the owner is unknown, or nothing the owner
- * cites in `intent.vertexIds` is actually shared at the current time (no-op / stale).
- * Pure — reads the live root at the anchor time only; never writes state.
- */
+/** 共有解除の計画を作る。持ち主が分からないか、指定の頂点がこの年に共有されていなければ `null`。 */
 export function buildUnsharePlan(ctx: UnshareContext, intent: UnshareIntent): UnsharePlan | null {
   const owner = intent.ownerFeatureId;
-  // Owner-qualified: no confirmed owner ⇒ no unshare (owner-null dangling guard).
   if (owner === null || intent.vertexIds.size === 0) return null;
 
   const root = ctx.getRoot();
@@ -210,22 +147,19 @@ export function buildUnsharePlan(ctx: UnshareContext, intent: UnshareIntent): Un
   const state0 = createSharedVertexState(vertices, containersOf(features));
   const index0 = buildReverseIndex(state0);
 
-  // Choose the OWNER's reference to detach per requested vertex that the owner cites AND
-  // is actually shared (≥2 references). The (container, position) refs stay valid across
-  // the sequential unshares below: each unshare rewrites only its own slot (same array
-  // length), so a later target's slot is untouched (バグハント3 index-once discipline).
+  // 持ち主が参照していて、2 つ以上の参照がある頂点だけを選ぶ。解除するたびに書き換わるのは自身の
+  // 位置だけなので、参照は順に処理できる。
   const detach: { readonly vertexId: VertexId; readonly reference: ShapeReference }[] = [];
   for (const vid of orderedTargets(intent.vertexIds, index0)) {
     const refs = referencesOf(state0, vid, index0);
-    if (refs.length < 2) continue; // not shared → skip (dispatch already filtered, defensive)
+    if (refs.length < 2) continue;
     const ownerRef = pickOwnerReference(refs, owner);
-    if (ownerRef === null) continue; // owner does not cite this vertex → not its to unshare
+    if (ownerRef === null) continue;
     detach.push({ vertexId: vid, reference: ownerRef });
   }
-  if (detach.length === 0) return null; // nothing to detach → no-op (no幽霊, 教訓 5.24)
+  if (detach.length === 0) return null;
 
-  // Apply the detaches sequentially, threading the id-generator state forward. The mint
-  // excludes EVERY project raw id (教訓 5.37) so a fresh id never collides across time.
+  // 順に外し、採番の状態を次へ渡す。
   let state = state0;
   let idState = ctx.idState;
   const createdVertexIds: VertexId[] = [];
@@ -237,13 +171,13 @@ export function buildUnsharePlan(ctx: UnshareContext, intent: UnshareIntent): Un
       reservedIds: ctx.reservedVertexIds,
     });
     if (res.result.status !== SHARED_VERTEX_OUTCOME.Applied || res.newVertexId === undefined) {
-      continue; // defensive: coordinates unchanged so a reject is not expected here
+      continue; // 座標は変わらないので、ふつうは断られない。
     }
     state = res.result.state;
     idState = res.idState;
     createdVertexIds.push(res.newVertexId);
     detachedPairs.push({ from: vertexId, detached: res.newVertexId });
-    const fid = reference.container.featureId; // === owner (we detached the owner's ref)
+    const fid = reference.container.featureId;
     const list = createdByFeature.get(fid);
     if (list === undefined) {
       createdByFeature.set(fid, [res.newVertexId]);
@@ -254,12 +188,11 @@ export function buildUnsharePlan(ctx: UnshareContext, intent: UnshareIntent): Un
   }
   if (createdVertexIds.length === 0) return null;
 
-  // Materialise each touched feature (the owner) as a complete-state snapshot: its
-  // reshaped record + the new same-coordinate vertex bodies its containers now cite.
+  // 持ち主の変更後の形と、新しく引く頂点を取り出す。
   const snapshots: UnshareSnapshot[] = [];
   for (const fid of touchedFeatureOrder) {
     const feature0 = featureByIdAt(root, time, fid);
-    if (feature0 === undefined) continue; // vanished at this time → skip (absence-not-crash)
+    if (feature0 === undefined) continue;
     const feature1 = rebuildFeature(feature0, state);
     const newBodies: Vertex[] = [];
     for (const vid of createdByFeature.get(fid) ?? []) {
@@ -282,41 +215,32 @@ export function buildUnsharePlan(ctx: UnshareContext, intent: UnshareIntent): Un
   };
 }
 
-// --- run orchestration (single undo unit, 教訓 5.6 / 5.11) -------------------
-
-const UNSHARE_COMMIT_KIND = defineCommandKind('u36-unshare-commit');
-
-/** The host ports the unshare run drives (injected — the SAME shape App supplies). */
+/** App から受け取る処理。 */
 export interface UnsharePorts {
   readonly getRoot: () => DomainProject;
   readonly getTime: () => TimePoint;
-  /** The current app id-generation state. */
   readonly getIdState: () => IdGeneratorState;
-  /** Monotonic integer source for id mints. */
   readonly now: TimeSource;
-  /** EVERY project raw id (project-wide collision reservation, 教訓 5.37). Required. */
+  /** プロジェクト全体の ID。 */
   readonly getReservedVertexIds: () => ReadonlySet<string>;
-  /** Apply ONE feature snapshot to the root WITHOUT recording history (= U44 applyEditProposal). */
+  /** 地物 1 つ分の変更を根に当てる。履歴には残さない。 */
   readonly applyProposal: (
     root: DomainProject,
     proposal: EditProposal<FeatureSnapshot>,
   ) => DomainProject;
-  /** Record the ONE composite command as a single undo unit + re-resolve selection. */
+  /** 1 回の取り消しの単位として記録し、選択を見直す。 */
   readonly recordCommit: (
     command: Command<DomainProject>,
     preference: NextTargetPreference,
   ) => boolean | void;
   readonly onDetached?: (pairs: UnsharePlan['detachedPairs']) => void;
-  /** Advance the app's id-generation state past the ids this unshare minted (教訓 5.37). */
+  /** 採番の状態を、この処理で使った分だけ進める。 */
   readonly onIdStateAdvanced?: (next: IdGeneratorState) => void;
 }
 
 /**
- * Build the whole-state-swap command + its lifecycle {@link CommandResult} for an
- * unshare (the SAME shape createDeleteFeatureCommandForRoot uses). `survived` = the
- * reshaped owner; `created` = the new same-coordinate vertices the owner now cites;
- * nothing is deleted (the original vertices keep their other citations). Undo is
- * symmetric (教訓 5.23): the created ids become deleted, the owner survives.
+ * 根を全体ごと入れ替えるコマンドと、その結果を作成する。元の頂点はほかの地物が参照しているため、
+ * 消えるものは無い。
  */
 function buildUnshareCommand(
   baseline: DomainProject,
@@ -328,16 +252,12 @@ function buildUnshareCommand(
 
   const forward: CommandResult = createCommandResult({ survived, created });
   return {
-    command: createStateSwapCommand(UNSHARE_COMMIT_KIND, UI_COMMAND_LABEL.Unshare, baseline, finalState, forward),
+    command: createStateSwapCommand(UI_COMMAND_LABEL.Unshare, baseline, finalState, forward),
     result: forward,
   };
 }
 
-/**
- * Derive the selection re-resolution preference for an unshare: REMAP the owner's vertex
- * selection onto the fresh `v'` ids (受け入れ基準 12, 教訓 5.11). The bridge cannot name
- * the minted ids, so the launcher builds this itself. Empty when nothing was minted.
- */
+/** 持ち主の頂点の選択を、新しい頂点へ移すための指定。 */
 function unshareRemapPreference(
   ownerFeatureId: FeatureId,
   createdVertexIds: readonly VertexId[],
@@ -346,13 +266,7 @@ function unshareRemapPreference(
   return { vertexSelection: { ownerFeatureId, vertexIds: new Set(createdVertexIds) } };
 }
 
-/**
- * Run FR-33 共有解除 against the live root (the ONE handler the右クリック「共有解除」
- * drives). Builds the pure plan, applies the owner's snapshot to assemble the final root,
- * records ONE whole-state-swap undo unit, and re-resolves the selection by REMAPPING the
- * owner's vertices onto the new `v'` ids. Returns the forward {@link CommandResult} (for
- * callers/tests), or `null` for a no-op (nothing shared / no owner → no幽霊, 教訓 5.24).
- */
+/** 共有解除を実行し、1 回の取り消しの単位として記録する。することが無ければ `null` を返す。 */
 export function runUnshare(intent: UnshareIntent, ports: UnsharePorts): CommandResult | null {
   const plan = buildUnsharePlan(
     {
@@ -373,8 +287,7 @@ export function runUnshare(intent: UnshareIntent, ports: UnsharePorts): CommandR
     finalState = ports.applyProposal(finalState, createEditProposal(featureId, time, snapshot));
   }
 
-  // B465: 共有解除そのものは形の書き置きに加えず、その持ち主の選択用の
-  // 対応だけを同じ履歴単位に記録する。保存・取り消しも形と一緒に扱う。
+  // 選択を引き継ぐための頂点の対応を、同じ履歴の単位に記録する。
   finalState = pruneSelectionRenames({
     ...finalState,
     selectionRenames: [
@@ -387,11 +300,8 @@ export function runUnshare(intent: UnshareIntent, ports: UnsharePorts): CommandR
   const { command, result } = buildUnshareCommand(baseline, finalState, plan);
   ports.onIdStateAdvanced?.(plan.nextIdState);
 
-  // owner is non-null here (buildUnsharePlan returned a non-null plan ⇒ owner confirmed).
+  // 計画があるので、持ち主は null ではない。
   const preference = unshareRemapPreference(intent.ownerFeatureId!, plan.createdVertexIds);
   if (ports.recordCommit(command, preference) !== false) ports.onDetached?.(plan.detachedPairs);
   return result;
 }
-
-/** A fresh id-generator state (used by tests / thin adapters that have no live state). */
-export { createIdGeneratorState };

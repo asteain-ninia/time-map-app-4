@@ -1,18 +1,15 @@
 // B739: 1200 年で削り、1300 年の錨も削られるときの切り口の共有。実際のファイルを開き、頂点削除・
 // 重なりのダイアログ・頂点移動と年の切り替えで確認する。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';
 import { fid, history } from '../src/domain/deletion/fixtures';
 import { createAggregateFeature, createLeafFeature } from '../src/domain/feature';
 import { asRingId, asVertexId } from '../src/domain/ids';
-import { serialize } from '../src/domain/persistence';
 import { createShape, createTerritoryRing } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
-import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { armVertexTool, committedVertices, jumpToYear, launchApp, leaveViewMode, loadProject, openDepthOptions, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 type Corner = readonly [string, number, number];
 const WEST: Corner = ['v0/0', 0, 0], EAST: Corner = ['v40/0', 40, 0];
@@ -42,10 +39,7 @@ function writeMaterial(): string {
     history(CHILD, [{ year: 1100, ...child }]),
     history(DD, [{ year: 1100, end: 1300, ...direct }, { year: 1300, ...direct }]),
   ] };
-  const path = test.info().outputPath('b739.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({ manifest: serialize(project), baseMapImage: new Uint8Array() }));
-  return path;
+  return writeProjectFile('b739.gimoza', project);
 }
 
 async function rightId(page: Page, featureId: string): Promise<string | undefined> {

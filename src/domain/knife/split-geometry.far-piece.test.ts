@@ -6,12 +6,10 @@ import { checkDrillable, DRILL_CHECK_STATUS } from '../drill/drill-geometry';
 import { storedCoordinate } from '../geo/seam';
 import type { GeoMultiPolygon } from '../geometry/index';
 import { coord, drawn, leaf, store, territory } from '../ring-edit/fixtures';
+import { box, type Point } from './fixtures';
 import { createClosedKnifeLine, createOpenKnifeLine } from './knife-line';
 import { checkSplittable, executeSplit, SPLIT_REJECT, type EdgeCutPoint } from './split-geometry';
 
-type Point = readonly [number, number];
-const box = (west: number, east: number, south: number, north: number): readonly Point[] =>
-  [[west, south], [east, south], [east, north], [west, north]];
 /** 日付変更線をまたぐ本土。頂点は保存の形（-180〜180 度）で持つ。 */
 const MAINLAND: readonly Point[] = [[170, -20], [-170, -20], [-170, 20], [170, 20]];
 const ISLAND = box(-10, -2, 40, 50);

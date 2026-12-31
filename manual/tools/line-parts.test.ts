@@ -9,7 +9,7 @@ import { parseSampleDefinition } from './definition';
 import type { GeoJsonCollection } from './geojson';
 import { verifySampleBytes } from './verify';
 
-/** 見出しだけの 2:1 の PNG（アプリの下絵の関門は見出しの寸法だけを見る）。 */
+/** 見出しだけの 2:1 の PNG（アプリの下絵の読み込み時の検査は見出しの寸法だけを確認する）。 */
 function tinyPng(): Uint8Array {
   const b = new Uint8Array(33);
   b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);

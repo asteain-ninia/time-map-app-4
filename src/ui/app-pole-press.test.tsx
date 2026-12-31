@@ -1,38 +1,26 @@
 // 地図の上端より外と上端のすぐ近くを押すと北極、下端は南極として扱う。面の追加・穴と飛び地・分断線を App の画面で
 // 確認する。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { asFeatureId } from '../domain/ids';
 import { FEATURE_KIND, referencedVertexIds } from '../domain/feature';
 import { createGeoParams } from '../domain/geo/geo-params';
-import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
+import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { getVertex } from '../domain/vertex';
 import { shapeAreaKm2 } from '../domain/world-ring/recorded-shape';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, expectKept } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { project } from './fixtures-vanish-shape';
 import { box, circle, face, N, oneYear, S, type Face } from './fixtures-world-circling';
 import { featuresAt, verticesAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
-vi.setConfig({ testTimeout: 30_000 });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -42,7 +30,7 @@ const YEAR = timePointYear(1000);
 const domainOf = (app: AppBench): DomainProject => app.store.getState().domain;
 
 async function open(...faces: readonly Face[]): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project(faces.map(oneYear)));
+  const app = await mountApp(latestStore, project(faces.map(oneYear)));
   await app.moveTo(1000);
   await app.click('mode-view');
   return app;
@@ -67,23 +55,6 @@ async function saveNamed(app: AppBench): Promise<void> {
   act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新しい国' } }); });
   await app.click('add-save');
   await waitFor(() => expect(app.has('add-name')).toBe(false));
-}
-/** 記録に食い違いが無く、元に戻す・やり直す・保存して開き直すで変わらない。 */
-async function expectKept(app: AppBench, start: DomainProject): Promise<void> {
-  const checked = checkConsistency(domainOf(app), getCalendar('gregorian'));
-  expect(checked.inconsistencies).toEqual([]);
-  expect(checked.notices ?? []).toEqual([]);
-  const after = serialize(domainOf(app));
-  act(() => (document.activeElement as HTMLElement | null)?.blur());
-  await app.key('z', { ctrlKey: true, code: 'KeyZ' });
-  expect(serialize(domainOf(app))).toEqual(serialize(start));
-  await app.key('y', { ctrlKey: true, code: 'KeyY' });
-  expect(serialize(domainOf(app))).toEqual(after);
-  await app.click('tool-edit.select');
-  await app.open(domainOf(app));
-  await app.click('unsaved-discard');
-  expect(app.has('repair-dialog')).toBe(false);
-  expect(serialize(domainOf(app))).toEqual(after);
 }
 
 describe('［面を追加］', () => {

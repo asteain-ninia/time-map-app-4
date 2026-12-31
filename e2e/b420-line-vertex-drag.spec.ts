@@ -1,18 +1,17 @@
 // FR-32: 実際に線を描き、頂点の道具で同じ線の隣の頂点まで引く。
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
 
 import { test, expect } from '@playwright/test';
 
 import { fid, history, leafTile } from '../src/domain/deletion/fixtures';
 import { createLineFeature } from '../src/domain/feature';
 import { asVertexId } from '../src/domain/ids';
-import { isParsed, manifestToProject, parseManifest, serialize } from '../src/domain/persistence/index';
+import { isParsed, manifestToProject, parseManifest } from '../src/domain/persistence/index';
 import { createVertex } from '../src/domain/vertex';
-import { buildTmap, readTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
+import { readTmap } from '../src/shell/io/tmap';
 
 import { addInputLayerBox, armVertexTool, committedVertices, drawFace, jumpToYear, launchApp, leaveViewMode, loadProject, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 test('B420: 線の隣り合う頂点が重なる移動は確定しない', async () => {
   const { app, page } = await launchApp();
@@ -55,13 +54,7 @@ function legacyLine(id: string, points: readonly (readonly [number, number])[]) 
 }
 
 function writeLegacyLines(histories: ReturnType<typeof legacyLine>[]): string {
-  const path = test.info().outputPath('legacy-collapsed-line.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({ ...buildEmptyProject(), histories }),
-    baseMapImage: new Uint8Array(),
-  }));
-  return path;
+  return writeProjectFile('legacy-collapsed-line.gimoza', { histories });
 }
 
 // 以前の版で保存された線を普通に開く。入力で新しく辺をつぶして用意するのではない。

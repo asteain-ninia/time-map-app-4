@@ -8,7 +8,7 @@
 // の 2 段にする。2 の走査は「新しい板を足したのに配線を忘れた」をその場で落とす。
 
 import { readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 import { render } from '@testing-library/react';
@@ -27,14 +27,15 @@ const MODAL_COMPONENTS = [
   'DeleteConfirmDialog',
   // 項目 6: 時刻レールの右クリック（開いているあいだ鍵盤の持ち主は `modal`）。
   'RailContextMenu',
-  // 増分 8D: バックアップから開く（世代の一覧）。
+  // バックアップから開く（世代の一覧）。
   'BackupListDialog',
-  // 増分 8E（G-10）: 背景地図の縦横比を聞く板。
+  // 背景地図の縦横比を聞くダイアログ。
   'BasemapAspectDialog',
-  // 本体の増分 7（手直し 2 回目）: 保存の前の確認の板（台帳 #27。本体の取り込みで足した）。
+  // 保存の前の確認。
   'PreSaveConfirmDialog',
   // 右サイドバーの入力を捨てる前の確認（器は `ImpactConfirmDialog`）。
   'PropertyDraftConfirm',
+  'AnchorEditDialog',
 ] as const;
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
@@ -82,6 +83,14 @@ function openingTags(source: string, component: string): string[] {
 }
 
 describe('板の登録 — 出している場所は必ず名乗る口を渡す（決定 (13)）', () => {
+  it('useModalRegistration を呼ぶ部品は、全部この一覧にある', () => {
+    const callers = sourceFiles('src').flatMap((file) =>
+      readSourceText(file).includes('useModalRegistration(') ? [basename(file, '.tsx')] : [],
+    );
+    expect(callers).toContain('ImpactConfirmDialog');
+    expect(callers.filter((name) => !(MODAL_COMPONENTS as readonly string[]).includes(name))).toEqual([]);
+  });
+
   it.each(MODAL_COMPONENTS)('%s を出すすべての場所が onModalChange を渡す', (component) => {
     const offenders: string[] = [];
     for (const file of sourceFiles('src')) {

@@ -13,16 +13,14 @@
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 import { RESOLVED_STRINGS } from '../src/ui/conflict/strings';
 import {
   addInputLayerBox,
   armAddAreaTool,
-  drawFace,
   enterEditMode,
   expectKeptWithSharedCorners,
   jumpToYear,
@@ -31,50 +29,12 @@ import {
   leafReport,
   projectStats,
   type ScreenPoint,
+  rectCorners,
+  worldToClient,
 } from './helpers';
-
-/** 中心 (cx, cy)・半幅 hw・半高 hh の長方形の 4 隅（左上から時計回り）。 */
-function rect(cx: number, cy: number, hw: number, hh: number): readonly ScreenPoint[] {
-  return [
-    [cx - hw, cy - hh],
-    [cx + hw, cy - hh],
-    [cx + hw, cy + hh],
-    [cx - hw, cy + hh],
-  ];
-}
-
-/** id → 片 → 環 → [経度, 緯度]。 */
-type DrawnShapes = Record<string, number[][][][]>;
-
-async function drawnShapes(page: Page): Promise<DrawnShapes> {
-  return page.evaluate(
-    () =>
-      (window as unknown as { __E2E__: { getDrawnFeatureShapes: () => DrawnShapes } }).__E2E__
-        .getDrawnFeatureShapes(),
-  );
-}
-
-/** 面を 1 つ描いて、その id を返す。 */
-async function face(page: Page, corners: readonly ScreenPoint[], name: string): Promise<string> {
-  await armAddAreaTool(page);
-  return drawFace(page, corners, { name });
-}
-
-/** 輪郭の道具を構え、(tx, ty) の面を対象にする。 */
-async function armRingOn(page: Page, tx: number, ty: number): Promise<void> {
-  await enterEditMode(page);
-  await page.getByTestId('tool-edit.ring').click();
-  await expect(page.getByTestId('ring-edit-tool')).toBeVisible();
-  await page.mouse.click(tx, ty);
-  await expect(page.getByTestId('ring-edit-tool')).toHaveAttribute('data-flow', 'drafting');
-}
-
-/** 対象を選んだ輪郭の道具で、頂点を打って確定する。 */
-async function drawRingAndConfirm(page: Page, corners: readonly ScreenPoint[]): Promise<void> {
-  for (const [x, y] of corners) await page.mouse.click(x, y);
-  await expect(page.getByTestId('ring-edit-vertex-count')).toHaveText(String(corners.length));
-  await page.getByTestId('ring-edit-confirm').click();
-}
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { drawnShapes } from './map-observations';
+import { face, closeGuideIfShown, keepFace, armRingOn, drawRingAndConfirm } from './conflict-steps';
 
 /** 消す側へ切り替えて (tx, ty) の面を選び、(rx, ry) の輪郭を消す確認に［はい］と答える。 */
 async function deleteRingAt(
@@ -93,18 +53,6 @@ async function deleteRingAt(
   await page.mouse.click(rx, ry);
   await page.getByTestId('ring-delete-impact-confirm').click();
   await expect(page.getByTestId('ring-delete-impact')).toHaveCount(0);
-}
-
-/** 初回のガイドが出ていれば閉じる。 */
-async function closeGuideIfShown(page: Page): Promise<void> {
-  const guide = page.getByTestId('conflict-guide');
-  if (await guide.isVisible()) await page.getByTestId('conflict-guide-close').click();
-  await expect(guide).toHaveCount(0);
-}
-
-/** 重なりの行で、残す面を名前で選ぶ（名前は検査が描いた面のデータで、画面の文言ではない）。 */
-async function keepFace(row: Locator, name: string): Promise<void> {
-  await row.getByRole('radio', { name: new RegExp(name) }).check();
 }
 
 /** 「捨てますか」の板が（遅れて出る分も含めて）出ていないこと。 */
@@ -130,9 +78,9 @@ async function twoFaces(page: Page): Promise<{
   const b = await addInputLayerBox(page);
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
-  const arlakId = await face(page, rect(cx - 220, cy, 80, 40), 'アルラーク国');
-  const baakaId = await face(page, rect(cx + 100, cy, 30, 130), 'バアカ');
-  return { cx, cy, arlakId, baakaId, crossing: rect(cx + 100, cy, 110, 25) };
+  const arlakId = await face(page, rectCorners(cx - 220, cy, 80, 40), 'アルラーク国');
+  const baakaId = await face(page, rectCorners(cx + 100, cy, 30, 130), 'バアカ');
+  return { cx, cy, arlakId, baakaId, crossing: rectCorners(cx + 100, cy, 110, 25) };
 }
 
 test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
@@ -268,15 +216,15 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       const b = await addInputLayerBox(page);
       const cx = b.x + b.width / 2;
       const cy = b.y + b.height / 2;
-      const outerId = await face(page, rect(cx, cy, 170, 130), '湾');
+      const outerId = await face(page, rectCorners(cx, cy, 170, 130), '湾');
       // 穴を開ける。
       await armRingOn(page, cx + 150, cy + 110);
-      await drawRingAndConfirm(page, rect(cx, cy, 80, 60));
+      await drawRingAndConfirm(page, rectCorners(cx, cy, 80, 60));
       await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を実行しました');
       await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
       await page.getByTestId('tool-edit.select').click();
       // 穴の空洞に島を描く（頂点はどれも湾の内側ではない）。
-      const islandId = await face(page, rect(cx, cy, 30, 25), '島');
+      const islandId = await face(page, rectCorners(cx, cy, 30, 25), '島');
       const before = await drawnShapes(page);
       const statsBefore = await projectStats(page);
 
@@ -313,7 +261,7 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       const { cx, cy, arlakId, baakaId } = await twoFaces(page);
       const before = await drawnShapes(page);
       const undo = (await page.getByTestId('app-can-undo').textContent()) ?? '';
-      const inside = rect(cx + 100, cy, 15, 15);
+      const inside = rectCorners(cx + 100, cy, 15, 15);
 
       // 隣（バアカ）を残す。
       await armRingOn(page, cx - 220, cy);
@@ -355,12 +303,12 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
       const b = await addInputLayerBox(page);
       const cx = b.x + b.width / 2;
       const cy = b.y + b.height / 2;
-      const outerId = await face(page, rect(cx, cy, 170, 130), '湾');
+      const outerId = await face(page, rectCorners(cx, cy, 170, 130), '湾');
       await armRingOn(page, cx + 150, cy + 110);
-      await drawRingAndConfirm(page, rect(cx, cy, 80, 60));
+      await drawRingAndConfirm(page, rectCorners(cx, cy, 80, 60));
       await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を実行しました');
       await page.getByTestId('tool-edit.select').click();
-      const islandId = await face(page, rect(cx, cy, 30, 25), '島');
+      const islandId = await face(page, rectCorners(cx, cy, 30, 25), '島');
       const before = await drawnShapes(page);
 
       await deleteRingAt(page, cx + 150, cy + 110, cx + 60, cy + 45);
@@ -407,14 +355,14 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
 
       // 穴を開ける。
       await armRingOn(page, cx - 280, cy);
-      await drawRingAndConfirm(page, rect(cx - 220, cy, 25, 15));
+      await drawRingAndConfirm(page, rectCorners(cx - 220, cy, 25, 15));
       await expect(result).toContainText('穴・飛び地の追加を実行しました');
       await expect(dialog).toHaveCount(0);
       await page.getByTestId('tool-edit.select').click();
 
       // バアカに接しない所に飛び地を足す。
       await armRingOn(page, cx - 280, cy);
-      await drawRingAndConfirm(page, rect(cx - 100, cy - 130, 30, 20));
+      await drawRingAndConfirm(page, rectCorners(cx - 100, cy - 130, 30, 20));
       await expect(dialog).toHaveCount(0);
       await expect
         .poll(async () => (await drawnShapes(page))[arlakId]!.length)
@@ -444,38 +392,6 @@ test.describe('B97 — 輪郭の確定は重なりの検出を通る', () => {
   });
 });
 
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
-
-/** 生きている描画の逆変換を 2 点で測って、世界→画面の式を作る。 */
-async function worldToScreen(
-  page: Page,
-): Promise<(lon: number, lat: number) => readonly [number, number]> {
-  const box = (await page.getByTestId('map-area').boundingBox())!;
-  const x0 = box.x + box.width * 0.25;
-  const x1 = box.x + box.width * 0.75;
-  const y0 = box.y + box.height * 0.25;
-  const y1 = box.y + box.height * 0.75;
-  const [p0, p1] = await page.evaluate(
-    ([a, b, c, d]) => {
-      const w = window as unknown as {
-        __E2E__: { screenToWorld: (x: number, y: number) => { lon: number; lat: number } | null };
-      };
-      return [w.__E2E__.screenToWorld(a, c), w.__E2E__.screenToWorld(b, d)];
-    },
-    [x0, x1, y0, y1] as const,
-  );
-  if (p0 === null || p1 === null) throw new Error('screenToWorld が使えない');
-  const ax = (p1.lon - p0.lon) / (x1 - x0);
-  const ay = (p1.lat - p0.lat) / (y1 - y0);
-  const bx = p0.lon - ax * x0;
-  const by = p0.lat - ay * y0;
-  return (lon, lat) => [(lon - bx) / ax, (lat - by) / ay];
-}
-
 test.describe('B97 — 実データのコピーで', () => {
   test.skip(!existsSync(canonicalPath), `実データ ${REAL_DATA_FILE} が無い`);
 
@@ -487,18 +403,13 @@ test.describe('B97 — 実データのコピーで', () => {
     const { app, page } = await launchAppWithProject(copy);
     try {
       await jumpToYear(page, 3000);
-      const toScreen = await worldToScreen(page);
       // アルラーク国（内側の点は `knife-v10-real.spec.ts` の探針の値。境界から離れている）。
-      const [ix, iy] = toScreen(96.6, 57.37);
+      const { x: ix, y: iy } = await worldToClient(page, { lon: 96.6, lat: 57.37 });
 
-      await enterEditMode(page);
-      await page.getByTestId('tool-edit.ring').click();
-      await expect(page.getByTestId('ring-edit-tool')).toBeVisible();
-      await page.mouse.click(ix, iy);
-      await expect(page.getByTestId('ring-edit-tool')).toHaveAttribute('data-flow', 'drafting');
+      await armRingOn(page, ix, iy);
       const before = (await leafReport(page, { names: ['アルラーク国'] })).entries[0]!;
 
-      for (const [x, y] of rect(ix, iy, 4, 3)) await page.mouse.click(x, y);
+      for (const [x, y] of rectCorners(ix, iy, 4, 3)) await page.mouse.click(x, y);
       const started = Date.now();
       await page.getByTestId('ring-edit-confirm').click();
       await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を実行しました');

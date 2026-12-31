@@ -2,12 +2,6 @@
 // draw path (committed-features) and the hit-test path (live-hit-test), not two/three
 // recomputations per interaction (教訓 5.29 単一真実源 = 単一 COMPUTATION).
 //
-// BEFORE THE FIX: buildCommittedFeatures (draw), liveHitTestAt (every pointerdown),
-// and drawnAreaAt (every knife click) EACH re-ran the whole U34 hierarchy/display
-// pipeline (buildForest + resolveDisplayControl) from scratch for the SAME immutable
-// (root, time, displayControl) generation — so a press paid a full re-resolution the
-// just-drawn frame already computed, and a knife click paid it twice.
-//
 // THIS TEST spies on `resolveDisplayControl` — the expensive pipeline step every path
 // funnels through — and asserts it runs EXACTLY ONCE across a draw + a press + a knife
 // click at one generation (the memo HIT), then re-runs only when an input IDENTITY
@@ -20,13 +14,7 @@ import { timePointYear } from '../../domain/time/time-point';
 import { FEATURE_KIND } from '../../domain/feature';
 import { createVertexStore } from '../../domain/vertex';
 import type { DomainProject } from '../../domain/persistence/index';
-import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  squareLeaf,
-  singleAnchorHistory,
-} from '../../domain/persistence/fixtures';
+import { squareLeaf, singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import type { DisplayControlInput } from '../../render/display-pipeline';
 import * as displayPipeline from '../../render/display-pipeline';
 
@@ -45,14 +33,9 @@ const DISPLAY: DisplayControlInput = {
 /** A single leaf existing from year 0 (one square territory at the origin). */
 function project(): DomainProject {
   const leaf = squareLeaf('leaf-1', 'A国', 0, 0, 10);
-  return {
-    histories: [
-      singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0),
+  ]);
 }
 
 afterEach(() => {
@@ -135,8 +118,7 @@ describe('display-resolution-cache (bughunt2: single shared computation)', () =>
   // bughunt3 回帰: the resolution EXPOSES the leaf/aggregate `areaFeatures` it already
   // filtered to build the forest, so the draw path (committed-features `buildAreas`) can
   // reuse it instead of re-running the IDENTICAL O(n) leaf/aggregate scan over `features`
-  // a second time per cache miss (every real state change). Before the fix the bundle had
-  // no `areaFeatures` field and committed-features re-filtered `features` itself.
+  // a second time per cache miss (every real state change).
   it('exposes the filtered AREA features (leaf + aggregate), reused not re-derived', () => {
     const root = project();
     const time = timePointYear(10);
@@ -156,10 +138,9 @@ describe('display-resolution-cache (bughunt2: single shared computation)', () =>
 
   // bughunt3 回帰 (Map allocation per selection toggle): the resolution ALSO exposes the
   // SELECTION-INDEPENDENT `areaFeaturesById` lookup the draw path needs to resolve each
-  // resolved shape back to its source feature for style/label. Before the fix the draw path
-  // (`buildAreas`) allocated `new Map(areaFeatures.map(...))` over ALL area features on
-  // EVERY call — and every selection toggle is a draw-cache miss, so a rapid hover cycle
-  // re-built an O(n) Map per pointer-move. Building it ONCE here, keyed only on
+  // resolved shape back to its source feature for style/label. Every selection toggle is a
+  // draw-cache miss, so building the Map over ALL area features inside the draw path would
+  // cost O(n) per toggle. Building it ONCE here, keyed only on
   // (root, time, displayControl), means a selection toggle reuses the SAME map object.
   it('exposes a by-id AREA-feature map, shared (same object) on a cache hit', () => {
     const root = project();
@@ -179,10 +160,9 @@ describe('display-resolution-cache (bughunt2: single shared computation)', () =>
 
   // bughunt3 回帰 (O(n·v) owner-Map rebuild per pointer event): the resolution ALSO
   // exposes the SELECTION-INDEPENDENT `grabbable` set + `owners` (vertex → owning feature)
-  // map the live hit-test's vertex-proximity step iterates. BEFORE THE FIX `liveHitTestAt`
-  // rebuilt this Map from scratch on EVERY pointer event — for a map with 5000 leaves each
-  // having a 100-vertex polygon that is 500,000 Map insertions per event, BEFORE the
-  // proximity test even began, with no caching across frames. Now it is built ONCE per
+  // map the live hit-test's vertex-proximity step iterates. Rebuilding this Map on every
+  // pointer event would cost 500,000 insertions per event for a map with 5000 leaves of
+  // 100 vertices each, BEFORE the proximity test even began. It is built ONCE per
   // (root, time, displayControl) generation and reused, so a pointer-move over an unchanged
   // domain is a cache HIT with zero re-insertions.
   it('exposes the grabbable set + owners map, shared (same object) on a cache hit', () => {

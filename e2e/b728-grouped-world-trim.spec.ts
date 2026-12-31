@@ -1,6 +1,5 @@
 // B728: 一周する面に 12 個の離れた面を残し、実際の確定・履歴・保存ファイルを確かめる。
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { withAutoColorEnabled } from '../src/domain/attributes';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
@@ -9,11 +8,11 @@ import { manifestToProject, serialize } from '../src/domain/persistence';
 import { WORLD_RING_KIND, worldAreaDeg2 } from '../src/domain/world-ring/world-ring';
 import { resolveWorldArea } from '../src/domain/world-ring/recorded-shape';
 import { loadTmapBytes } from '../src/shell/io/load';
-import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { featureByIdAt, verticesAt } from '../src/ui/live-lookup';
 import { timePointYear } from '../src/domain/time/time-point';
 import { armAddAreaTool, jumpToYear, launchApp, leafReport, loadProject, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 for (const sign of [1, -1]) {
   test(`B728: 12面を残す一周の面の確定・取り消し・ZIP往復（極の側 ${String(sign)}）`, async () => {
@@ -27,9 +26,7 @@ for (const sign of [1, -1]) {
       }]);
     });
     const manifest = serialize({ ...buildEmptyProject(), histories });
-    const file = test.info().outputPath('grouped.gimoza');
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, buildTmap({ manifest, baseMapImage: new Uint8Array() }));
+    const file = writeProjectFile('grouped.gimoza', { histories });
     const { app, page } = await launchApp();
     try {
       expect(await loadProject(page, file)).toBe('loaded');

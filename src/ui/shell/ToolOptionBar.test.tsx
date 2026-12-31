@@ -34,7 +34,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { createShape } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
 import { featureByIdAt } from '../live-lookup';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { project as projectOf } from '../fixtures-project';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -136,8 +136,7 @@ describe('ToolOptionBar — 道具名（112px）', () => {
   });
 
   it('道具を持ち替えると前の道具の中身は持ち越されない（claim が空へ戻す）', () => {
-    // **増分 5 の手直し C2 でナイフは「自前の対象を持つ道具」になった**ので、
-    // ここは押し込む側の道具（頂点）で組み直す。
+    // ナイフは自前の対象を持つツールなので、押し込む側のツール（頂点）で確かめる。
     const store = makeStore({
       mode: EDIT_MODE.Edit,
       activeTool: TOOL_ID.EditVertex,
@@ -458,20 +457,7 @@ describe('ToolOptionBar — 合成ルートの繋ぎ方（App.tsx が渡す形�
     // 合成ルート（App.tsx）は本物のドメインルートと `featureByIdAt` を渡す。ここで同じ形を 1 回組み
     // 立てて、**型が合うことと落ちないこと**を確認する（渡し方の食い違いは実行時に「対象欄が黙って
     // 空」になるだけで気づけない）。
-    const project: DomainProject = {
-      histories: [],
-      settings: {
-        calendarId: 'gregorian',
-        gridSpacingDeg: 10,
-        snapDistancePx: 50,
-        autoColorDefault: true,
-      },
-      baseMap: {
-        source: 's',
-        meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
-      },
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const project: DomainProject = projectOf([]);
     const store = createSessionStore<DomainProject>({
       initialDomain: project,
       initial: { mode: EDIT_MODE.Edit, activeTool: TOOL_ID.EditReparent },
@@ -509,7 +495,7 @@ describe('ToolOptionBar — 降りたら空へ戻る（教訓 5.2）', () => {
     expect(optionBar.get().toolName).toBeNull();
     // **対象は残る**（増分 5c で `setActiveTool` の既定が反転した＝`docs/現状.md` B28）。
     // 道具を外しても「いま選んでいる地物」は変わらないので、対象欄も変わらないのが
-    // 画面と状態の一致である。旧版はここで選択ごと消えていた。
+    // 画面と状態の一致である。
     expect(optionBar.get().target).toEqual({
       stage: null,
       name: describeOptionBarTarget(AAWEN),

@@ -1,14 +1,10 @@
-// 前の年（または後の年）の記録の形を、別の年の記録に書くときに、その年の頂点へ合わせる。
+// ある年の形を別の年の記録に書くときに、その年の頂点へ合わせる。
 //
-// 上位領域を 1 枚の面に戻す処理（`return-land.ts`）は、前の年の 1 枚の面の形を使う。土地が同じでも、その間に境の頂点は
-// 変わっている。
-//   - 隣との境に頂点が足されていれば、直轄領と隣の両方が引いている。前の形をそのまま書くと、上位領域の側にだけその頂点が
-//     無くなる（T 字の継ぎ目。隣の頂点を動かすと隙間ができる。境が斜めなら、目盛りの分だけ隣と重なる）。
-//   - 隣の角が動いていれば、前の形は同じ id を古い位置で持つ（頂点の位置の食い違いで編集が断られる）。
-//   - 境から頂点が消されていれば、前の形だけがその頂点を持つ。
+// 土地が同じでも、間の年に境の頂点が変わっていることがある。そのまま書くと、足された頂点が無くて
+// 隣との共有が切れたり、動いた頂点を古い位置で持ったりする。
 //
-// 頂点は、その年に残る記録（直轄領・隣・ほかの下位領域）が引いているものに合わせる。居なくなる下位領域だけが引く頂点は、
-// 下位領域と一緒に無くなるので入れない。純粋。
+// 頂点は、その年に残る記録（直轄領・隣・ほかの下位領域）が使っているものに合わせる。
+// 居なくなる下位領域だけが使う頂点は入れない。
 
 import type { WorldCoordinate } from '../coordinate';
 import { anchorLonToRef, samePointAcrossSeam } from '../geo/seam';
@@ -33,7 +29,7 @@ export function verticesOfShape({ shape, store }: RecordedShape): Vertex[] {
   return [...ids].flatMap((id) => getVertex(store, id) ?? []);
 }
 
-/** いくつかの記録が引く頂点を、id と位置の両方で引けるようにしたもの（先の記録を優先する）。 */
+/** いくつかの記録が使う頂点を、id と位置の両方で引けるようにしたもの。先の記録を優先する。 */
 export interface CitedVertices {
   readonly records: readonly RecordedShape[];
   readonly byId: ReadonlyMap<VertexId, Vertex>;
@@ -75,9 +71,8 @@ export interface YearRecords {
 }
 
 /**
- * 直轄領か残る面が参照する頂点 `v` を、上位領域の外周にも入れるか。直轄領となくなる面の 2 つだけが参照する頂点は、
- * その 2 つの境の端なので入れない。隣だけが参照する頂点は、編集の前から共有していない（T 字のままだった）ので
- * 入れない。
+ * 直轄領か残る面が使う頂点 `v` を、上位領域の外周にも入れるか。直轄領となくなる面だけが使う頂点は、
+ * その 2 つの境の端なので入れない。隣だけが使う頂点も、編集の前から共有していないので入れない。
  */
 export function belongsOnOutline(v: Vertex, year: YearRecords): boolean {
   const inDirectDomain = year.directDomain.byId.has(v.id);
@@ -85,14 +80,14 @@ export function belongsOnOutline(v: Vertex, year: YearRecords): boolean {
   return year.neighbours.byId.has(v.id) ? inDirectDomain || inLeaving : inDirectDomain && !inLeaving;
 }
 
-/** {@link fitShapeToYear} の結果。`created` は、位置の合う頂点が無くて `vertexAt` から取った頂点の id。 */
+/** {@link fitShapeToYear} の結果。`created` は、`vertexAt` から取った頂点の id。 */
 export interface FittedShape extends RecordedShape {
   readonly created: ReadonlySet<VertexId>;
 }
 
 /**
- * 別の年の記録の形 `recorded` を、`year` の年の頂点に合わせる（先頭の注記）。変えるものが無ければ `recorded` の形を
- * そのまま（同じ参照で）返す。`vertexAt` は、その位置に使える頂点が無いときに新しい頂点を返す。
+ * 別の年の形 `recorded` を、`year` の年の頂点に合わせる。変えるものが無ければ、`recorded` の形を
+ * 同じオブジェクトで返す。`vertexAt` は、その位置に使える頂点が無いときに、新しい頂点を返す。
  */
 export function fitShapeToYear(
   recorded: RecordedShape,
@@ -109,7 +104,7 @@ export function fitShapeToYear(
 
   const rings = recorded.shape.rings.map((ring): VertexId[] => {
     const bodies = ring.vertexIds.map((id) => getVertex(recorded.store, id));
-    // 一周の直轄領では片端しか残らない。まだ訪れていない側も含め、元の輪の別の頂点は借りない。
+    // 一周の直轄領では片端しか残らない。まだ処理していない側も含め、元の輪の別の頂点は使わない。
     const reserved = new Set(ring.vertexIds);
     const out: VertexId[] = [];
     bodies.forEach((v, i) => {
@@ -127,7 +122,7 @@ export function fitShapeToYear(
       if (citedHere && !movedAway) return keep(v);
       const samePlace = present.map((c) => c.byPlace.get(place)).find((w) => w !== undefined && !reserved.has(w.id));
       if (samePlace !== undefined) return keep(samePlace);
-      // その年に残る面の辺がここを通るのに頂点が無い（境から消された）なら、まっすぐな所の頂点は外す。
+      // 残る面の辺が通るのに頂点が無い所（境から消された所）では、まっすぐな辺の頂点を外す。
       const before = bodies[(i + bodies.length - 1) % bodies.length];
       const after = bodies[(i + 1) % bodies.length];
       if (
@@ -172,9 +167,8 @@ export function fitShapeToYear(
 }
 
 /**
- * 組み直した形に、残る面 `neighbours` が参照する頂点のうち、この形の辺の途中に乗るものを入れる。`directDomain` の辺の
- * 途中に前から乗っていたもの（編集の前からの T 字）は入れない。返した土地の縁はなくなった面の縁で、隣の頂点を
- * 持たないことがある。
+ * 残る面 `neighbours` の頂点のうち、組み直した形の辺の途中に乗るものを入れる。編集の前から
+ * `directDomain` の辺の途中に乗っていたものは入れない。
  */
 export function shareNeighbourVertices(
   built: RecordedShape,
@@ -196,8 +190,9 @@ export function shareNeighbourVertices(
 }
 
 /**
- * 輪 `ring`（頂点の並び `ids`）の辺の途中に乗る `candidates` を、その辺へ入れる（`bodies` にも足す）。1 つでも
- * 入れたら真。`vertexAt` は、1〜2 点で世界を一周する輪に残った半周以上の辺を割る点の頂点を返す。
+ * 輪 `ring`（頂点の並び `ids`）の辺の途中に乗る `candidates` を、その辺へ入れる（`bodies` にも
+ * 足す）。1 つでも入れたら真。`vertexAt` は、1〜2 点で世界を一周する輪の、半周以上の辺を割る点の
+ * 頂点を返す。
  */
 function insertMidEdge(
   ring: Ring,
@@ -244,8 +239,9 @@ function insertMidEdge(
 }
 
 /**
- * {@link insertMidEdge} の、1〜2 点で世界を一周する輪の分。1 つずつ入れ、残った半周以上の辺をそのつど割る
- * （{@link splitsAroundAdded}）。割る点と同じ所に `candidates` の頂点があれば、それを使う。
+ * {@link insertMidEdge} の、1〜2 点で世界を一周する輪の分。1 つずつ入れ、残った半周以上の
+ * 辺をそのつど割る（{@link splitsAroundAdded}）。割る点に `candidates` の頂点があれば、
+ * それを使う。
  */
 function insertOnShortRing(
   ring: Ring,

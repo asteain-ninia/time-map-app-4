@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { union, isOk, type GeoMultiPolygon, type GeoRing } from '../geometry/index';
+import { netArea } from '../promotion/fixtures';
 import { LONGITUDE_PERIOD, alignMultiPolygon, wrapLonDeg } from './index';
 
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
@@ -33,25 +34,6 @@ function expectInsideLonRange(inner: GeoRing, outer: GeoRing): void {
     expect(lon).toBeGreaterThan(lo);
     expect(lon).toBeLessThan(hi);
   }
-}
-
-function shoelace(ring: GeoRing): number {
-  let sum = 0;
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    sum += a.lon * b.lat - b.lon * a.lat;
-  });
-  return Math.abs(sum) / 2;
-}
-
-function netArea(mp: GeoMultiPolygon): number {
-  let total = 0;
-  for (const poly of mp) {
-    poly.forEach((ring, i) => {
-      total += i === 0 ? shoelace(ring) : -shoelace(ring);
-    });
-  }
-  return total;
 }
 
 describe('alignMultiPolygon は片ごとに揃える（B106）', () => {

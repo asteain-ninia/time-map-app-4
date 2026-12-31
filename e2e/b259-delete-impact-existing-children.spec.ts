@@ -1,12 +1,9 @@
 // B259: 実行によって作られた記録を実ファイルで開き、確認の件数・名前を実機の入口から見る。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
 import { caseOne, caseTwo } from '../src/ui/fixtures-delete-impact-b259';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { enterEditMode, jumpToYear, launchApp, loadProject, projectStats } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 for (const scenario of [
   { name: '終了後に所属錨を動かした州', root: () => caseOne(1500).result, id: 'P', year: 1100, line: null },
@@ -14,9 +11,7 @@ for (const scenario of [
     line: PROPERTY_STRINGS.impactPromoted(1, '州r') },
 ]) {
   test(`B259: ${scenario.name}は全年削除の確認に数えない`, async () => {
-    const path = test.info().outputPath('existing-child.gimoza');
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, buildTmap({ manifest: serialize(scenario.root()), baseMapImage: new Uint8Array() }));
+    const path = writeProjectFile('existing-child.gimoza', scenario.root());
     const { app, page } = await launchApp();
     try {
       expect(await loadProject(page, path)).toBe('loaded');

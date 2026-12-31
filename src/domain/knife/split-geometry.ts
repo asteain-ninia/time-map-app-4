@@ -1,26 +1,10 @@
-// U26 — split geometry: 分割可能検証 + 2 分割実行 (FR-44 / FR-90 / FR-91).
+// 分割できるかの検査と、分割の計算。穴や飛び地も含めて、できた片は 1 つも落とさない。
 //
-// Pure domain functions, framework-free. The face boolean演算 is delegated to U06
-// (the single window to polygon-clipping; spec §依存 / 技術方針 2.8) — this unit
-// NEVER imports polygon-clipping directly and never re-implements union/diff. The
-// R2 defense (quantize前後 + 不変条件再検証) lives inside that U06 wrapper, so every
-// op here inherits it (技術方針 R2).
-//
-// Strategy (spec §実装方針 4):
-//   - CLOSED knife line: the drawn closed polygon is the clip. One half =
-//     intersection(target, clip), the other = difference(target, clip). Either
-//     side may come back as多片・多リング (穴・飛び地) — 片落とし禁止: we keep ALL
-//     pieces of each side (教訓5.1).
-//   - OPEN knife line: the open polyline must pierce the target境界 from outside
-//     to outside (FR-90「外から外へ抜けて初めて 2 分割しうる」). We close the polyline
-//     into a half-region clip polygon by walking the polyline then returning along
-//     a far offset on one side; intersection/difference against the target then
-//     yield the two halves. A polyline that does not cut the面 into two pieces is
-//     rejected by验证 (貫通せず).
-//
-// 共有頂点継続 (FR-95) と リング再編記録 (FR-91) are produced as DATA here (旧→新
-// 頂点対応写像の素材, 切断点) and consumed by U11 via the proposal layer; this unit
-// generates the material, U11 owns the continuation rules (spec §依存 U11).
+// - 閉じた線: 線の内側と外側に分ける。
+// - 開いた線: 線が面の中を通る区間（切片）ごとに外周をたどって分ける。切片が k 本なら
+//   k+1 片になる。外周が自分に接する土地と、線の端が穴の中にある土地は、線の両端を面の外の枠まで
+//   延ばした多角形で 2 つに分ける。
+// - 世界を一周する面と線は `split-world.ts` で計算する。
 
 import { coordinatesEqual, createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
@@ -92,61 +76,38 @@ import { interiorPoint } from './piece-summary';
 import { untouchedIslands } from './untouched-islands';
 import { divideByCirclingLine, divideCirclingFace, flatOneTurn, WORLD_SPLIT_FAILURE } from './split-world';
 
-// ---------------------------------------------------------------------------
-// Discriminated 分割可能検証結果 (spec §成果物「判別共用体」)
-// ---------------------------------------------------------------------------
-
 export const SPLIT_REJECT = {
-  /** Target is not a terminal (leaf) feature — 集約地物は分割不可 (FR-44). */
+  /** 末端地物でない。 */
   NotTerminal: 'not-terminal',
-  /** The cut line does not pierce the面 into two pieces (貫通せず). */
+  /** 線が面を貫いていない。 */
   DoesNotPierce: 'does-not-pierce',
-  /** A resulting side has fewer than 3 vertices on its outer ring (FR-44). */
+  /** 分けた片の頂点が 3 つに足りない。 */
   TooFewVertices: 'too-few-vertices',
-  /** 閉じた線（世界を一周する線も含む）で分けた一方に、幅が 1 目盛り以上ある独立片がない（B724）。 */
+  /** 閉じた線（世界を一周する線も含む）で分けた一方に、幅が 1 目盛り以上ある独立片がない。 */
   TooThin: 'too-thin',
-  /** The boolean op produced an invalid shape (自己交差・不正形状). */
+  /** 集合演算の結果が、正しい形でない。 */
   InvalidShape: 'invalid-shape',
-  /** The target's shape could not be resolved (a vertex id is missing). */
+  /** 頂点が見つからず、面の形が決まらない。 */
   Unresolvable: 'unresolvable',
-  /** 世界を一周する輪を持つ面を、この分断線で分ける計算ができない（`split-world.ts`。技術方針 §6.27）。 */
+  /** 世界を一周する面を、この線で分ける計算ができない（`split-world.ts`）。 */
   WorldCircling: 'world-circling',
-  /** The cut line itself is degenerate (empty / fewer than 2 points). */
+  /** 分断線の点が足りない。 */
   DegenerateLine: 'degenerate-line',
-  /**
-   * The open cut self-intersects (figure-eight / chords crossing each other), so the
-   * iterative per-chord n-way split cannot honestly resolve it into k+1 simple pieces
-   * (HB3-5/19 G3). We reject rather than silently mis-process it.
-   */
+  /** 分断線が、面の中で自分と交わる。 */
   SelfIntersectingCut: 'self-intersecting-cut',
-  /**
-   * n 分割の途中で、ある切片 (境界→内部→境界の一続き) の内側の代表点が、それまでに
-   * 切ってできたどの片の内部にも入らなかった (V10 / N-08 の場面 (a))。以前は
-   * {@link SPLIT_REJECT.SelfIntersectingCut} と同じ理由コードを使い回していたので、どちらで
-   * 断られたかを判別できなかった。
-   */
+  /** 切片の内側の点が、どの片の内側にも入らない。 */
   ChordOutsidePieces: 'chord-outside-pieces',
-  /**
-   * n 分割の途中で、ある切片で片を切った結果の片側 (交差か差) が空になった
-   * (V10 / N-08 の場面 (b))。以前は {@link SPLIT_REJECT.SelfIntersectingCut} と共用だった。
-   */
+  /** 切片で分けた片の、片側が空になった。 */
   ChordEmptiesSide: 'chord-empties-side',
   /**
-   * 分割してできた形に「1 辺で経度 180 度以上を渡る辺」がある (N-51 / 技術方針 §6.8)。
-   *
-   * 保存形式は「隣り合う頂点は最短方向で繋がっている」と仮定して経度を連続量へ戻すので、
-   * 1 辺で 180 度以上を渡る形は保存して読み直すと必ず別の形になる。これは不具合ではなく
-   * 保存形式の恒久的な表現限界なので、**書く側で止める以外に手が無い**。
-   *
-   * 横に長い面を切ると、集合演算が一直線上に並ぶ途中の頂点を落とすため、切り口と関係の
-   * ない外周が「1 本の長い辺」に化けることがある。追加の道具では同じ形を断っているので、
-   * ここで素通りさせると「追加では作れない形がナイフでは作れる」という食い違いになる
-   * (増分 3 の手直し A5 / 教訓 5.29 単一真実源)。
+   * 分けてできた形に、1 本で経度 180 度以上にまたがる辺がある（技術方針 §6.8）。保存形式では、隣り
+   * 合う頂点を短いほうでつなぐので、このまま保存すると、開いたときに別の形になる。横に長い面では、
+   * 集合演算が一直線上の頂点を消して、切り口と関係の無い外周が長い辺になることがある。
    */
   LongEdge: 'long-edge',
   /**
-   * 引いた分断線に、保存できない長さの辺がある。点は打つたびに短いほうへ置かれる (`placedShortWay`) ので、
-   * 該当するのはちょうど 180 度の辺と、世界を一周する閉じた線の閉じる辺である。
+   * 引いた分断線に、保存できない長さの辺がある。点は短いほうでつながる周に置かれるので、
+   * 当てはまるのは、ちょうど 180 度の辺と、世界を一周する閉じた線の、終点と始点を結ぶ辺である。
    */
   DrawnLongEdge: 'drawn-long-edge',
   /** 引いた分断線で北極の点と南極の点が隣り合い、どの経線に沿うかが決まらない。 */
@@ -155,7 +116,7 @@ export const SPLIT_REJECT = {
 
 export type SplitRejectKind = (typeof SPLIT_REJECT)[keyof typeof SPLIT_REJECT];
 
-/** Japanese rejection messages (FR-115). Single source for UI + tests (教訓5.26). */
+/** 断りの文。 */
 export const SPLIT_REJECT_MESSAGE: Readonly<Record<SplitRejectKind, string>> = {
   [SPLIT_REJECT.NotTerminal]: SPLIT_REJECT_TEXT.notTerminal,
   [SPLIT_REJECT.DoesNotPierce]: SPLIT_REJECT_TEXT.doesNotPierce,
@@ -175,42 +136,30 @@ export const SPLIT_REJECT_MESSAGE: Readonly<Record<SplitRejectKind, string>> = {
   [SPLIT_REJECT.DrawnLongEdge]: SPLIT_REJECT_TEXT.drawnLongEdge,
 };
 
-/** The minimum vertex count for a valid terminal polygon outer ring (FR-44). */
+/** 外周の頂点の数の下限。 */
 export const MIN_POLYGON_VERTICES = 3;
 
-/**
- * The two resulting sides of a successful split, each as a GeoMultiPolygon
- * holding ALL of its pieces (教訓5.1). The pieces carry no area: the size order
- * (FR-93 小さい方・既定の継承先) is measured on the project's planet by
- * {@link pieceAreasKm2}, the same numbers the dialog shows (B325, 教訓 5.44).
- */
+/** 分けた片 1 つ。離れた土地も全部含む。面積は {@link pieceAreasKm2} で測る。 */
 export interface SplitSide {
   readonly area: GeoMultiPolygon;
   /**
-   * 世界を一周する輪郭を持つ面を分けた片の土地。あれば、形と面積はこちらから作る。`area` は、同じ土地を 1 周の範囲の
-   * 平らな多角形で書いたもので、下見と片の方角・番号の位置にだけ使う（範囲の端と極の線に沿う辺が入る）。画面に出すときは
-   * {@link confirmedArea} を通す。
+   * 世界を一周する面を分けた片の土地。あれば、記録の形と面積はこちらから作る。このとき `area` は、
+   * 同じ土地を 1 周分の平らな多角形にしたもので、下見と、片の方角・番号の位置にだけ使う。範囲の端と
+   * 極の線に沿う辺が入っているので、画面に出すときは {@link confirmedArea} を通す。
    */
   readonly world?: WorldArea;
 }
 
-/**
- * A point where the OPEN cut line crosses an EXISTING edge of the target leaf
- * partway along it (FR-95 共有辺途中切断点情報). The edge is identified by the ring
- * it belongs to and the edge's start vertex index within that ring, so the
- * split confirm can insert the same vertex on the共有相手 地物's corresponding
- * edge (FR-95). The coordinate is quantize-aligned (技術方針 R2 /
- * 教訓5.38: judged by線分交差) so the same node lands on both features.
- */
+/** 面の辺の途中にできた、切り口の点。同じ辺を共有する隣の地物にも、確定のときに同じ頂点を入れる。 */
 export interface EdgeCutPoint {
-  /** The target ring whose edge the cut crosses. */
+  /** 切った辺がある輪。 */
   readonly ringId: RingId;
-  /** The index of the edge's start vertex within that ring's vertexId list. */
+  /** 辺の始点の、輪の中での番号。 */
   readonly edgeStartIndex: number;
-  /** The start/end vertex ids of the crossed edge (for partner-edge matching). */
+  /** 辺の両端の頂点。隣の辺を探すのに使う。 */
   readonly edgeStartVertexId: VertexId;
   readonly edgeEndVertexId: VertexId;
-  /** The quantize-aligned cut-point coordinate (same node for both features). */
+  /** 切り口の座標。目盛りに丸めてある。 */
   readonly coordinate: WorldCoordinate;
 }
 
@@ -222,17 +171,9 @@ export const SPLIT_CHECK_STATUS = {
 export type SplitCheckResult =
   | {
       readonly status: typeof SPLIT_CHECK_STATUS.Splittable;
-      /**
-       * All resulting pieces (HB3-5/19 n-way: an open cut crossing the boundary 2k
-       * times yields k+1 pieces). `pieces.length >= 2`. The inheritance layer keeps one
-       * piece (`smallestPieceIndex` seeds FR-93) and mints the rest as new features.
-       */
+      /** 分けた片の全部。2 つ以上ある。 */
       readonly pieces: readonly SplitSide[];
-      /**
-       * 真のとき、開いた分断線を **延ばした先** でも面情報が切れている（B69 の残り。外周が自身に
-       * 接する土地と、線の端が穴の中にある土地は、その土地の中だけ線の延長で切る 2 分割の経路を
-       * 通る）。画面では確定前にこの内容を表示する。省略時は偽。
-       */
+      /** 真なら、線を延ばした所でも面が切れている。画面で、確定の前に知らせる。省略は偽。 */
       readonly cutsBeyondLine?: boolean;
       /** 外周が 2 つ以上ある面を開いた線で分けたときの、外周ごとの土地。`pieces` はここから組む。 */
       readonly outlines?: SplitOutlines;
@@ -240,7 +181,7 @@ export type SplitCheckResult =
   | {
       readonly status: typeof SPLIT_CHECK_STATUS.NotSplittable;
       readonly reason: SplitRejectKind;
-      /** Japanese user-facing message (FR-115). */
+      /** 利用者に見せる文。 */
       readonly message: string;
     };
 
@@ -252,27 +193,12 @@ function rejection(reason: SplitRejectKind): SplitCheckResult {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Clip-polygon construction
-// ---------------------------------------------------------------------------
-
 
 /**
- * Snap every cut-line vertex onto U06's integer quantization grid, dropping the
- * zero-length edges the snap can create (two distinct screen points collapsing
- * onto one grid node). This is the seam-sliver root fix (技術方針 R2 / 単一真実源):
- * the cut line — the ONLY non-grid input to the split — is brought onto the grid
- * BEFORE the clip is built, so the seam crossing both halves derive is computed
- * from grid-aligned segments and the two halves coincide to the quantum. We reuse
- * `quantizeCoordinate` (the single tolerance source) rather than re-deriving a
- * grid here. The array is never mutated; consecutive duplicates that snapping
- * produces are removed so the clip never carries a zero-length seam edge.
+ * 分断線の点を、座標の目盛りにそろえる。そろえて同じ点になった隣どうしは、1 つにまとめる。
  *
- * `closed` mirrors `quantizeRing`'s convention: a CLOSED line's closing edge is
- * implicit, so a trailing vertex that snapped onto the FIRST one is a zero-length
- * closing edge and must be removed too — otherwise a degenerate closed cut like
- * `[A, B, A']` (A' collapsing onto A) would survive the post-snap minimum check
- * (the count would read 3 while only 2 distinct nodes remain — review P2).
+ * 面の座標は目盛りにそろっているが、画面でクリックした線の点はそろっていない。
+ * そのまま計算すると、片どうしの境が目盛りより細かい所で食い違い、細い重なりができる。
  */
 function snapCutLine(
   line: readonly WorldCoordinate[],
@@ -286,8 +212,8 @@ function snapCutLine(
     if (prev !== undefined && prev.lon === q.lon && prev.lat === q.lat) continue;
     out.push(q);
   }
-  // For a CLOSED line the closing edge (last → first) is implicit; drop a trailing
-  // vertex equal to the first so first === last cannot masquerade as an extra node.
+  // 閉じた線では、最後の点が最初の点と同じになったら取り除く。残すと、点の数が足りるように
+  // 見えてしまう。
   if (closed) {
     while (out.length >= 2) {
       const first = out[0];
@@ -303,44 +229,14 @@ function snapCutLine(
 }
 
 /**
- * Build the CLOSED clip polygon for an open knife line by CONTINUING the polyline's
- * two END SEGMENTS outward to a far frame that strictly contains the target, then
- * closing the loop by walking that frame's border on ONE side. The resulting clip's
- * ONLY boundary that appears inside the target is the drawn polyline itself — the two
- * end-segment continuations run outward (away from the face, since `linePiercesFace`
- * guarantees both endpoints are already strictly outside), and the frame walk is far
- * outside the target entirely. So intersection / difference of the target against this
- * clip yield the two halves cut by EXACTLY the drawn line, whatever its shape.
+ * 開いた線の両端を、面と線を囲む枠まで延ばし、枠に沿って閉じた多角形を作る。面とこの多角形の
+ * 共通部分と差が、分けた 2 つの側になる。
  *
- * WHY the frame walk replaces the old parallel-offset reverse path (第8波 flagship):
- * the previous construction returned along a copy of the whole polyline translated by
- * a SINGLE fixed normal, joined to the forward path by two straight CONNECTOR edges in
- * that normal direction. For an AXIS-NON-PARALLEL or BENT (L/V) cut those connectors —
- * running sideways from an endpoint to the far offset copy — sliced THROUGH the target,
- * so the clip's in-face boundary was NOT the drawn line: a legitimate straight tilted
- * cut got rejected as invalid-shape (the offset copy landed on the wrong side and the
- * boolean op degenerated), and an L/V cut manufactured false diagonal chamfers / phantom
- * triangle pieces at the corners the connectors crossed (area was still conserved, so an
- * area-only test passed). Extending the END SEGMENTS along their OWN direction — the way
- * the user's stroke was already heading out of the face — and closing on a far frame keeps
- * every non-drawn boundary edge outside the target, so no phantom edge/vertex can appear.
- * For an axis-parallel straight cut this reduces to the same two vertical/horizontal
- * halves the old path produced (the extensions are collinear with the cut, the frame walk
- * is outside), so the common case is unchanged.
- *
- * Degenerate-extent guard (bug-hunt2 lineage): when an end segment has no usable
- * direction (a looping cut whose endpoints coincide, or a single collapsed node) the
- * continuation direction is derived from the polyline's overall bbox diagonal instead;
- * the caller additionally rejects a clip whose ring area is still ~0 with DegenerateLine,
- * so a polyline with no extent at all can never form a clip.
+ * 端の線分の向きのまま延ばす。線を横にずらした写しとつなぐと、つなぎの辺が面を横切って、
+ * 描いていない所が切れる。
  */
-//
-// 増分 8B の手直し（B69）: the "runs outward, away from the face" above holds only for a
-// CONVEX face. On a concave one a continuation re-enters the face and cuts where the user
-// drew nothing. The function therefore also returns the two CONTINUATIONS (line end →
-// frame) so the caller can tell whether that happened and say so (`cutsBeyondLine`).
-// Only the outline the line runs through comes here (B69), and only when the chords of its
-// outer ring cannot divide it (a line end inside a hole, or an outer ring touching itself).
+// へこんだ面では、延ばした先でもう一度面に入り、描いていない所を切ることがある。呼び出し側がそれを
+// 調べられるよう、延ばした線分も返す。
 function openLineToClip(
   line: readonly WorldCoordinate[],
   targetBox: BBox,
@@ -352,10 +248,7 @@ function openLineToClip(
   const last = line[line.length - 1];
   if (first === undefined || last === undefined) return { ring: [], continuations: [] };
 
-  // The frame must strictly contain the target AND the whole drawn polyline, with a
-  // generous margin so the two end-segment continuations reach it well outside the face
-  // and the frame walk never grazes the target. The margin scales with the combined
-  // extent (min 720° so a tiny target near the seam still gets a far frame).
+  // 枠は、面と線の両方より十分に大きくする。
   let minLon = targetBox.minX;
   let maxLon = targetBox.maxX;
   let minLat = targetBox.minY;
@@ -375,11 +268,8 @@ function openLineToClip(
     maxY: maxLat + margin,
   };
 
-  // The outward continuation direction of each end. `last` continues along the last
-  // segment (prev → last); `first` continues along the first segment REVERSED (next →
-  // first), i.e. the direction the stroke was already leaving the face by. A degenerate
-  // end segment (repeated node) falls back to the endpoint chord, then to the overall
-  // bbox diagonal — never a zero vector (which would give no exit ray).
+  // 両端を延ばす向き。端の線分の向きを使う。長さが無ければ、線の両端を結ぶ向き、それも無ければ
+  // 外接矩形の対角線の向きにする。
   const chord = endDirection(last.lon - first.lon, last.lat - first.lat, line);
   const lastPrev = line[line.length - 2];
   const firstNext = line[1];
@@ -398,9 +288,7 @@ function openLineToClip(
   const exitFirst = rayToFrame(first, firstDir, frame);
   if (exitLast === undefined || exitFirst === undefined) return { ring: [], continuations: [] };
 
-  // Clip = drawn line + continuation out to the frame at `last`, walk the frame border
-  // to the `first` exit, then the continuation back in to `first`. Walking the frame
-  // corners keeps the closing path strictly on the (outside-the-target) frame boundary.
+  // 多角形 = 描いた線 + 終点から枠まで + 枠に沿って回る + 枠から始点まで。
   const forward: WorldCoordinate[] = line.map((p) => ({ lon: p.lon, lat: p.lat }));
   const frameWalk = walkFrameBorder(exitLast, exitFirst, frame);
   return {
@@ -412,7 +300,7 @@ function openLineToClip(
   };
 }
 
-/** Whether segment a→b touches or crosses any ring edge of the face. Pure. */
+/** 線分 a→b が、面の輪の辺に触れるか交わるか。 */
 function segmentMeetsFace(a: WorldCoordinate, b: WorldCoordinate, mp: GeoMultiPolygon): boolean {
   for (const poly of mp) {
     for (const ring of poly) {
@@ -439,14 +327,15 @@ function loopHoldsPieceVertex(loop: readonly WorldCoordinate[], mp: GeoMultiPoly
 }
 
 /**
- * 面を、描いた線や範囲と同じ周へ揃える (B551)。`drawn` は描いた列を面の基準の経度（先頭の片の中央）の周へ置いた
- * 連続の列、`usual` は `mp` を同じ基準へ揃えた面。
+ * 面を、描いた線や範囲と同じ周の経度にそろえる。`drawn` は、描いた点を面の中央の経度の周に
+ * 置いたもの。`usual` は、同じ基準にそろえた面。
  *
- * ふだんは `usual` を使う。離れた片を持つ面では、基準から 180 度前後離れた片が、`drawn` と 1 周ずれた所に置かれる
- * ことがある。`drawn` の経度の範囲の中央へ揃え直すと、`drawn` に触れる片が増え、いま触れている片を 1 つも失わない
- * ときだけ、そちらを使う。
- * 1 つの片が 2 つの周で `drawn` にかかる形は、面をどこへ置いても揃わない。分割は {@link drawingOnEveryTurn} で見る。
- * 穴あけの範囲は面の中に収まるものだけなので、面を揃えるだけで足りる。
+ * ふだんは `usual` を使う。離れた片のある面では、基準から 180 度ほど離れた片が、`drawn` と
+ * 1 周ずれて置かれることがある。`drawn` の範囲の中央にそろえ直すと触れる片が増え、いま触れている
+ * 片を 1 つも失わないときだけ、そちらを使う。
+ *
+ * 1 つの片が 2 つの周で `drawn` にかかる形は、面をどう置いてもそろわない。分割では
+ * {@link drawingOnEveryTurn} を使う。穴あけの範囲は面の中に収まるので、これで足りる。
  */
 export function alignFaceToDrawing(
   mp: GeoMultiPolygon,
@@ -471,9 +360,8 @@ export function alignFaceToDrawing(
 }
 
 /**
- * 描いた点の列を、面の経度の範囲にかかる全部の周へ写す。どの周の座標で打っても、面のどの端にかかっても、地図の
- * 上で見えているとおりに面と比べるため（B551・B552）。面は動かさず、線の側を写す。元の周（ずらさない列）に近い
- * 順に返す。
+ * 描いた点の並びを、面の経度の範囲にかかる全部の周に写す。どの周で描いても、
+ * 面のどの端にかかっても、地図の見た目どおりに比べるため。元の周に近い順に返す。
  */
 function drawingOnEveryTurn(drawn: readonly WorldCoordinate[], mp: GeoMultiPolygon): (readonly WorldCoordinate[])[] {
   const box = multiPolygonBBox(mp);
@@ -493,7 +381,7 @@ function drawingMeetsPiece(drawn: readonly WorldCoordinate[], closed: boolean, p
   return ends.some((to, i) => edgeMeetsFace(drawn[i]!, to, [piece])) || (closed && loopHoldsPieceVertex(drawn, [piece]));
 }
 
-/** A non-zero direction for the polyline as a whole (chord, else bbox diagonal). */
+/** 線の全体の向き。両端を結ぶ向きか、外接矩形の対角線の向き。 */
 function endDirection(
   dx: number,
   dy: number,
@@ -517,7 +405,7 @@ function endDirection(
   };
 }
 
-/** A usable segment direction, falling back to `fallback` when the segment is degenerate. */
+/** 線分の向き。長さが無ければ `fallback`。 */
 function segmentDirection(
   dx: number,
   dy: number,
@@ -527,11 +415,7 @@ function segmentDirection(
   return fallback;
 }
 
-/**
- * Where the ray from `origin` (strictly inside `frame`) along direction `dir` first
- * crosses the frame border — the largest slab parameter that keeps the point inside.
- * Returns undefined only for a zero direction (guarded upstream). Pure.
- */
+/** 枠の内側の `origin` から `dir` の向きに進んで、枠に当たる点。向きの長さが 0 なら undefined。 */
 function rayToFrame(
   origin: WorldCoordinate,
   dir: { dx: number; dy: number },
@@ -546,18 +430,13 @@ function rayToFrame(
   return { lon: origin.lon + dir.dx * t, lat: origin.lat + dir.dy * t };
 }
 
-/**
- * The frame-corner vertices strictly BETWEEN the border points `from` and `to`, walking
- * counter-clockwise around the frame. `from`/`to` themselves are NOT included (the caller
- * emits them). This closes the clip along the outside-the-target frame border. Pure.
- */
+/** 枠の点 `from` から `to` まで反時計回りに進む間にある、枠の角。`from` と `to` は含まない。 */
 function walkFrameBorder(
   from: WorldCoordinate,
   to: WorldCoordinate,
   frame: BBox,
 ): WorldCoordinate[] {
-  // The four corners at their CCW perimeter params (see framePerimeterParam): the
-  // bottom→right corner sits at param 1, right→top at 2, top→left at 3, left→bottom at 0.
+  // 角の位置（{@link framePerimeterParam}）: 右下が 1、右上が 2、左上が 3、左下が 0。
   const corners: { param: number; point: WorldCoordinate }[] = [
     { param: 1, point: { lon: frame.maxX, lat: frame.minY } },
     { param: 2, point: { lon: frame.maxX, lat: frame.maxY } },
@@ -566,7 +445,6 @@ function walkFrameBorder(
   ];
   const start = framePerimeterParam(from, frame);
   const arcTo = forwardArc(start, framePerimeterParam(to, frame));
-  // Each corner strictly between `from` and `to` along the CCW walk, in walk order.
   const out = corners
     .filter((c) => {
       const arc = forwardArc(start, c.param);
@@ -578,10 +456,8 @@ function walkFrameBorder(
 }
 
 /**
- * Map a point ON the frame border to a scalar in [0,4) that increases counter-clockwise
- * from the bottom edge: [0,1) bottom (left→right), [1,2) right (bottom→top), [2,3) top
- * (right→left), [3,4) left (top→bottom). A point exactly on a corner maps to that
- * corner's integer. Pure.
+ * 枠の上の点を、反時計回りに増える 0 以上 4 未満の数で表す。下の辺が 0〜1、右が 1〜2、上が
+ * 2〜3、左が 3〜4。
  */
 function framePerimeterParam(p: WorldCoordinate, frame: BBox): number {
   const w = frame.maxX - frame.minX || 1;
@@ -597,49 +473,19 @@ function framePerimeterParam(p: WorldCoordinate, frame: BBox): number {
   return 0;
 }
 
-/** CCW arc length from `a` to `b` on the [0,4) perimeter, always in [0,4). */
+/** `a` から `b` まで反時計回りに進む長さ（0 以上 4 未満）。 */
 function forwardArc(a: number, b: number): number {
   const d = b - a;
   return d >= 0 ? d : d + 4;
 }
 
-/**
- * Border-classification tolerance for {@link framePerimeterParam}: a point produced by
- * {@link rayToFrame} lands on a frame edge up to float rounding, so "on this edge" is
- * judged within a tiny fraction of the frame extent rather than by exact equality.
- */
+/** {@link framePerimeterParam} で、枠の辺の上とみなす誤差（枠の大きさに対する割合）。 */
 const PERIM_EPS = 1e-9;
 
-/**
- * Below this chord/extent length (in continuous-lon degrees) the polyline has no
- * usable direction for the offset normal — i.e. effectively a single point. It is
- * one quantum of the U06 grid (1 / QUANTIZE_SCALE), the smallest distance two
- * distinct grid nodes can differ by, so a chord at or below it is treated as having
- * collapsed onto one node.
- */
+/** 線の長さがこれ以下なら、向きを決められない。座標の目盛り 1 つ分。 */
 const CHORD_DEGENERATE_EPS = 1 / QUANTIZE_SCALE;
 
-// ---------------------------------------------------------------------------
-// n-way OPEN split (HB3-5/19): a cut crossing the boundary 2k times → k+1 pieces.
-//
-// Strategy (確定プラン iterative-per-chord, G1〜G8): decompose the open line into
-// INTERIOR CHORDS (boundary-node → 面内部 → boundary-node), then split whichever
-// current piece the chord runs through ALONG THAT CHORD ONLY (ring walk, see
-// splitRingByChord). k chords → k+1 pieces. The dangling head/tail (line ends that
-// stop inside / start outside) are naturally dropped because a chord needs a boundary
-// crossing at BOTH ends (G2). A self-intersecting cut (chords crossing / touching each
-// other inside the face) is rejected (G3) rather than mis-processed.
-//
-// V10 / N-08 (増分 8B): this path used to cut each chord with openLineToClip — the chord
-// CONTINUED along its end segments out to a far frame. For a concave face that
-// continuation re-enters the face: for a straight line every later chord is collinear
-// with chord 1's continuation, so chord 1 already cut along chords 2..k, their interior
-// samples then sat exactly ON a piece boundary, no piece "contained" them, and every
-// straight line crossing a concave country 4+ times was refused (実データのアルラーク国で
-// 南北 110/199・東西 99/199 本). Splitting the ring by the chord itself cuts nothing else.
-// ---------------------------------------------------------------------------
-
-/** Scalar projection parameter of `p` onto segment a→b (0 at a, 1 at b). Pure. */
+/** `p` が線分 a→b のどこにあるか（a が 0、b が 1）。 */
 function paramAlong(a: WorldCoordinate, b: WorldCoordinate, p: WorldCoordinate): number {
   const dx = b.lon - a.lon;
   const dy = b.lat - a.lat;
@@ -648,7 +494,7 @@ function paramAlong(a: WorldCoordinate, b: WorldCoordinate, p: WorldCoordinate):
   return ((p.lon - a.lon) * dx + (p.lat - a.lat) * dy) / len2;
 }
 
-/** The boundary crossings of ONE line segment a→b, quantized + sorted by position along a→b. */
+/** 線分 a→b が面の輪と交わる点。目盛りに丸め、a に近い順に並べる。 */
 function segmentBoundaryCrossings(
   a: WorldCoordinate,
   b: WorldCoordinate,
@@ -684,18 +530,14 @@ function segmentBoundaryCrossings(
 }
 
 /**
- * Decompose the open cut line into INTERIOR CHORDS. Each chord is a polyline that
- * ENTERS the face at a boundary crossing, runs through its interior, and EXITS at a
- * boundary crossing (G2: both ends must be crossings; a dangling head/tail at a line
- * endpoint that is inside the face is dropped). A non-self-intersecting cut crossing
- * the boundary 2k times yields k chords. Pure.
+ * 開いた線から、面の中を通る区間（切片）を取り出す。どの切片も、両端は面の輪の上にある。
+ * 面の中で終わる線の余りは捨てる。
  */
 export function splitIntoChords(
   linePts: readonly WorldCoordinate[],
   mp: GeoMultiPolygon,
 ): WorldCoordinate[][] {
-  // 1. Build the augmented vertex list: every original vertex PLUS each segment's
-  //    boundary crossings, in order, flagged whether each is a boundary crossing.
+  // 線の点の間に、輪と交わる点を入れる。
   const aug: { point: WorldCoordinate; crossing: boolean }[] = [];
   const first = linePts[0];
   if (first === undefined) return [];
@@ -707,18 +549,8 @@ export function splitIntoChords(
     aug.push({ point: b, crossing: false });
   }
 
-  // 2. Classify each gap (in/out via its midpoint) and collect the INSIDE runs bounded by
-  //    boundary crossings at BOTH ends — those are the chords.
-  //
-  //    増分 8B の手直し（反証 2-3）: a run is ALSO ended at every boundary node it meets
-  //    on the way, even when the gaps on both sides of that node are inside. That is the
-  //    line touching the ring from inside (the tip of a notch) and going back in. Before,
-  //    the run went on through the touch point, which then became an INTERIOR node of one
-  //    chord lying ON the ring: the ring walk produced a pinched half (不正形状) and the
-  //    chord's sample point sat on the boundary (chord-outside-pieces). Two chords that
-  //    share that node are fine (chordsSelfIntersect allows a shared end), and the result
-  //    is the same as a line drawn a hair away from the tip.
-  // 区間の中点が面の内側（どれかの多角形の内側。穴は U06 の偶奇で抜ける）にあるか。
+  // 面の中を通る区間のうち、両端が輪の上にあるものを切片にする。線が内側から輪に触れて、
+  // また中へ戻る所でも切る。切らないと、輪に触れた点が切片の途中に入り、片の形が壊れる。
   const insideAt = (k: number): boolean =>
     locatePointInMultiPolygon(midpoint(aug[k]!.point, aug[k + 1]!.point), mp) === POINT_LOCATION.Inside;
   const chords: WorldCoordinate[][] = [];
@@ -740,35 +572,24 @@ export function splitIntoChords(
   return chords;
 }
 
-/** Midpoint of two world coordinates (planar; inputs are already seam-anchored). */
+/** 2 点の中点。 */
 function midpoint(a: WorldCoordinate, b: WorldCoordinate): WorldCoordinate {
   return createCoordinate((a.lon + b.lon) / 2, (a.lat + b.lat) / 2);
 }
 
-/**
- * A point strictly inside the face along a chord: the midpoint of the chord's FIRST
- * segment. {@link splitIntoChords} classified exactly that gap as inside by exactly
- * that midpoint, so it is never on the ring (増分 8B の手直し / 反証 2-3: the old pick,
- * an interior vertex of the chord, could be a point where the line touched the ring).
- * Chords never cross or touch each other inside the face (G3), so no earlier chord runs
- * through it either.
- */
+/** 切片の、必ず面の内側になる点。最初の線分の中点を使う。途中の頂点は、輪の上にあることがある。 */
 function chordInteriorSample(chord: readonly WorldCoordinate[]): WorldCoordinate {
   return midpoint(chord[0]!, chord[1] ?? chord[chord.length - 1]!);
 }
 
-/** The discriminated result of the n-way piece collector. */
+/** 片の計算の結果。 */
 type PiecesResult =
   | { readonly ok: true; readonly pieces: readonly GeoMultiPolygon[] }
   | { readonly ok: false; readonly reason: SplitRejectKind };
 
 /**
- * Whether two chords cross or touch each other INSIDE the face (G3: a genuinely
- * self-intersecting cut). Two chords may legitimately share an END node (the line
- * touched the boundary at one point and went back in), so a contact that is an end of
- * both chords is allowed; every other contact — a proper crossing, a touch at an
- * interior point, a collinear overlap — is a self-intersection. A chord is also checked
- * against itself (non-adjacent segments). Pure.
+ * 切片が面の中で交わるか触れるか。切片どうしが端の点を共有するのは許す（線が輪に 1 点で触れて、
+ * 中へ戻った所）。同じ切片の、隣り合わない線分どうしも調べる。
  */
 function chordsSelfIntersect(chords: readonly (readonly WorldCoordinate[])[]): boolean {
   const isEndOf = (chord: readonly WorldCoordinate[], p: WorldCoordinate): boolean =>
@@ -794,7 +615,7 @@ function chordsSelfIntersect(chords: readonly (readonly WorldCoordinate[])[]): b
   return false;
 }
 
-/** Squared planar distance from `p` to segment a→b, plus the clamped parameter along it. */
+/** `p` から線分 a→b までの距離の 2 乗と、いちばん近い点の位置。 */
 function pointSegmentDistance2(
   p: WorldCoordinate,
   a: WorldCoordinate,
@@ -807,8 +628,8 @@ function pointSegmentDistance2(
 }
 
 /**
- * A chord end located on a ring: on an existing vertex (`t === 0` at `edge`) or partway
- * along the edge `edge → edge+1` (`0 < t < 1`).
+ * 切片の端の、輪の上での位置。`t` が 0 なら頂点 `edge` の上、0 と 1 の間なら辺
+ * `edge → edge+1` の途中。
  */
 interface RingSpot {
   readonly edge: number;
@@ -816,19 +637,14 @@ interface RingSpot {
 }
 
 /**
- * How far (in grid quanta) a chord end may sit from the ring edge it was computed on.
- * The crossing is quantized onto the U06 grid, so it lies within half a quantum of the
- * true edge per axis; 2 quanta leaves slack without ever reaching a different edge of a
- * real map (the closest distinct vertices on the derle data are many quanta apart).
+ * 切片の端が辺から離れていてよい距離。端は目盛りに丸めてあるので、辺から最大で半目盛りほど
+ * 離れる。2 目盛りなら、別の辺に届くことはない。
  */
 const RING_SPOT_TOLERANCE = 2 / QUANTIZE_SCALE;
 
 /**
- * 点 `p` が辺 a→b の **途中**（両端を除く）に、切り口を記録するとき（{@link computeEdgeCuts} の
- * 判定）と同じ許容幅 {@link RING_SPOT_TOLERANCE} で乗っているかどうか。経度は `p` の周囲に寄せて
- * 比較する（辺が経度 ±180 をまたいでも同じ結果になる）。分割の切り口をより新しい年の歴史の錨の隣の
- * 辺へ入れてよいかの判定に使う（B145。端がその錨で動いて切り口が辺から外れた場合は入れない）。
- * 純粋関数。
+ * 点 `p` が、辺 a→b の途中（両端を除く）にあるか。許す誤差は {@link RING_SPOT_TOLERANCE}。
+ * 経度は `p` の周にそろえて比べるので、日付変更線をまたぐ辺でもよい。
  */
 export function liesMidEdge(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): boolean {
   const a2 = createCoordinate(anchorLonToRef(a.lon, p.lon), a.lat);
@@ -842,7 +658,7 @@ export function liesMidSegment(p: WorldCoordinate, a: WorldCoordinate, b: WorldC
   return t > 0 && t < 1 && d2 <= RING_SPOT_TOLERANCE * RING_SPOT_TOLERANCE;
 }
 
-/** Locate a chord end on `ring` (vertex equality first, else the nearest edge). */
+/** 切片の端の、`ring` の上での位置。同じ座標の頂点があればそれを、無ければいちばん近い辺を使う。 */
 function locateOnRing(ring: GeoRing, p: WorldCoordinate): RingSpot | undefined {
   const n = ring.length;
   for (let i = 0; i < n; i += 1) {
@@ -858,24 +674,13 @@ function locateOnRing(ring: GeoRing, p: WorldCoordinate): RingSpot | undefined {
     }
   }
   if (best === undefined || bestD2 > RING_SPOT_TOLERANCE * RING_SPOT_TOLERANCE) return undefined;
-  // A spot that clamps onto an edge END is that vertex — but then the vertex-equality
-  // pass above would have matched unless the point is off-grid by a hair. Keep it strictly
-  // mid-edge so the walk below inserts it as its own node.
+  // 同じ座標の頂点は先に調べたので、ここでは辺の途中とみなす。
   return { edge: best.edge, t: Math.min(Math.max(best.t, Number.EPSILON), 1 - Number.EPSILON) };
 }
 
 /**
- * Split ONE simple ring along a chord whose two ends lie on the ring and whose interior
- * runs strictly inside it (V10 / N-08 root fix). The ring is walked from the chord's
- * start P to its end Q and closed back along the chord (one half), and from Q to P and
- * closed along the chord forwards (the other half). NOTHING but the chord is cut — unlike
- * the old far-frame clip, whose continuation re-entered a concave face.
- *
- * P and Q are inserted as their own nodes when they fall mid-edge. Their coordinates are
- * the quantized crossings `splitIntoChords` computed against the QUANTIZED ring, i.e. the
- * same node `computeEdgeCuts` hands to the shared-edge neighbour (FR-95), so the seam node
- * and the neighbour's inserted node coincide. Returns undefined when either end cannot be
- * located on the ring, or both ends are the same spot (no area on one side). Pure.
+ * 輪 `ring` を、両端が輪の上にあって中を通る切片で 2 つに分ける。端が辺の途中にあれば、
+ * そこに頂点を足す。端が見つからないか、両端が同じ点なら undefined。
  */
 function splitRingByChord(
   ring: GeoRing,
@@ -889,8 +694,7 @@ function splitRingByChord(
   if (sp === undefined || sq === undefined) return undefined;
   if (sp.edge === sq.edge && sp.t === sq.t) return undefined;
 
-  // Walk the ring once, inserting P / Q (mid-edge) right after their edge's start vertex,
-  // ordered by their position along that edge; remember where each landed.
+  // 輪を 1 周たどり、切片の端を入れる。同じ辺に両端があれば、辺に沿った順に入れる。
   const aug: WorldCoordinate[] = [];
   let ip = -1;
   let iq = -1;
@@ -930,12 +734,7 @@ function splitRingByChord(
   return [half1, half2];
 }
 
-/**
- * Normalize a ring-walk half through U06 (quantize + kernel normalize + invariant check),
- * the same defense every boolean result gets (技術方針 R2). A chord strictly inside a
- * simple ring yields a simple half, so anything other than ONE polygon with ONE ring is a
- * degeneracy and is refused rather than silently reshaped.
- */
+/** 分けた輪の座標を目盛りにそろえ、形を検査する。1 つの輪でなくなったら undefined。 */
 function normalizeHalf(ring: GeoRing): GeoMultiPolygon | undefined {
   const res = union(multiPolygonFromRing(ring), EMPTY_MULTI_POLYGON);
   if (!isOk(res)) return undefined;
@@ -944,20 +743,8 @@ function normalizeHalf(ring: GeoRing): GeoMultiPolygon | undefined {
 }
 
 /**
- * Collect the k+1 pieces of an OPEN cut on a SIMPLE face (one polygon, one ring) by
- * splitting, chord by chord, the piece each chord runs through along that chord only
- * (G1/G6). `chords` are the {@link splitIntoChords} of the line on every turn it meets the face. `mp` must already be quantized onto the U06 grid (checkSplittable does it) so
- * the chord ends are the same nodes {@link computeEdgeCuts} produces (FR-95).
- *
- * Rejections (each its own reason, V10 / §M-6):
- *   - no chord at all → 貫通せず;
- *   - chords crossing / touching each other inside the face → 自己交差 (G3, a real one);
- *   - a chord whose interior lies in no current piece → chord-outside-pieces (should not
- *     happen once self-intersection is excluded; kept as an honest defensive code);
- *   - a chord whose ends cannot be placed on that piece's ring, or that leaves one side
- *     without area → chord-empties-side;
- *   - a half that U06 cannot normalize into one simple polygon → 不正形状.
- * Pure.
+ * 開いた線で、外周が 1 つで穴の無い面 `mp` を分けた片。`chords` は、面にかかる全部の周の線から
+ * 取り出した切片。`mp` は、先に目盛りにそろえておく。
  */
 export function collectOpenPieces(
   chords: readonly (readonly WorldCoordinate[])[],
@@ -966,8 +753,7 @@ export function collectOpenPieces(
   if (chords.length === 0) return { ok: false, reason: SPLIT_REJECT.DoesNotPierce };
   if (chordsSelfIntersect(chords)) return { ok: false, reason: SPLIT_REJECT.SelfIntersectingCut };
 
-  // Each chord cuts exactly ONE current piece (the one its interior sample lands in); that
-  // piece is replaced by its two halves, so k chords ⇒ k+1 pieces.
+  // 切片 1 本ごとに、それが通る片を 1 つ選んで 2 つに分ける。
   const pieces: GeoMultiPolygon[] = [mp];
   for (const chord of chords) {
     const sample = chordInteriorSample(chord);
@@ -992,8 +778,8 @@ export function collectOpenPieces(
 }
 
 /**
- * 外周が 1 つの土地（目盛りへ揃えたもの）を、外周に対して求めた切片 `chords` で k+1 片に分ける。外周だけを切片で分けてから、
- * 各片の穴を差し引く。切片が渡る穴は一緒に切れ、触れない穴は、まわりの片にそのまま残る。
+ * 外周が 1 つの土地を、切片 `chords` で k+1 片に分ける。外周だけを分けてから、各片の穴を引く。
+ * 切片が横切る穴は一緒に切れ、触れない穴は、まわりの片にそのまま残る。
  */
 function divideAlongChords(
   [outer, ...holes]: GeoPolygon,
@@ -1004,8 +790,7 @@ function divideAlongChords(
   const pieces: GeoMultiPolygon[] = [];
   for (const piece of collected.pieces) {
     const res = difference(piece, holes.map((ring) => [ring]));
-    // A piece always keeps the stretch of the outer ring it was cut from, so it can
-    // never vanish into the holes; an empty result is a degeneracy → refuse honestly.
+    // どの片にも外周の一部が残るので、穴を引いても空にはならない。空なら計算の失敗とみなす。
     if (!isOk(res) || res.result.length === 0) return { ok: false, reason: SPLIT_REJECT.InvalidShape };
     pieces.push(res.result);
   }
@@ -1013,8 +798,8 @@ function divideAlongChords(
 }
 
 /**
- * {@link divideAlongChords} の片が、それぞれ線の左側か。切片を 1 本渡るたびに側が入れ替わるように塗り分け、1 本目の切片の
- * すぐ左を左側とする。線が回り込んで、片が切片によって左にも右にもなるときも、切片の両側は必ず違う側になる。
+ * {@link divideAlongChords} の片が、それぞれ線の左側か。切片を 1 本横切るたびに左右を入れ替え、1
+ * 本目の切片のすぐ左を左側とする。線が回り込んでいても、切片の両側は必ず違う側になる。
  */
 function leftOfChords(
   outer: GeoRing,
@@ -1030,16 +815,9 @@ function leftOfChords(
   return pieces.map((piece) => (timesLeft(interiorPoint(piece[0]!)!, lefts) + besideFirst) % 2 === 1);
 }
 
-// ---------------------------------------------------------------------------
-// Seam alignment (R3: U05 owns ±360° unwrap; we anchor BOTH inputs to one branch)
-// ---------------------------------------------------------------------------
-
 /**
- * 分断線を連続の経度にして、先頭の頂点を `ref` の周へ置く（Codex M-antimeridian）。線は開いた
- * 列なので閉じた輪の展開（`unwrapRingAnchored`）を使わない。面の整列は `alignMultiPolygon` が
- * 片ごとに行う（輪を 1 本ずつ先頭の頂点で寄せると、幅の広い面の穴が別の周へ行って埋まる）。線は
- * 面から離れた所で始まることも、面の両端にかかることもあるので、面とは全部の周の写しで比べる
- * （{@link drawingOnEveryTurn}）。
+ * 分断線の経度を連続した値にして、最初の点を `ref` の周に置く。線は閉じていないので、輪のための
+ * `unwrapRingAnchored` は使わない。面とは、全部の周の写しで比べる（{@link drawingOnEveryTurn}）。
  */
 function unwrapAnchoredRing(ring: readonly WorldCoordinate[], ref: number): WorldCoordinate[] {
   const continuous = unwrapRing([...ring]);
@@ -1050,52 +828,24 @@ function unwrapAnchoredRing(ring: readonly WorldCoordinate[], ref: number): Worl
   return continuous.map((cc) => createCoordinate(cc.lon + shift, cc.lat));
 }
 
-// ---------------------------------------------------------------------------
-// Pierce detection (FR-90 / 教訓5.38: 線分交差で判定)
-// ---------------------------------------------------------------------------
-
 /**
- * Decide whether the OPEN cut polyline pierces the target face — i.e. whether it
- * (`line`, one of its `turns` from {@link drawingOnEveryTurn})
- * truly transits FROM outside the face, THROUGH its interior, BACK to outside,
- * which is the only way an open polyline can divide a single face into two pieces
- * (FR-90「外から外へ抜けて初めて 2 分割しうる」).
+ * 開いた線が、面を外から外へ貫いているか。次の両方を満たすときに真。
  *
- * The gate is a HARD outside→outside transit, not mere interior contact:
- *   (1) BOTH endpoints of the polyline must be STRICTLY OUTSIDE the filled face
- *       (not inside, not on the boundary). A cut wholly inside the face, or with
- *       one endpoint dangling inside (a "T" that does not exit), never bisects the
- *       面 — yet such a line has interior points, so an interior-contact test would
- *       wrongly accept it and the openLineToClip extrusion would then manufacture a
- *       split along edges the user never drew (Codex H1: OPEN cut over-acceptance).
- *   (2) The line must cross the outer boundary at ≥2 distinct boundary positions
- *       (`countBoundaryTransits`). 教訓5.38: judged by線分交差, and a transit through
- *       an EXISTING polygon vertex (FR-77 grid-snap: a corner-to-corner diagonal or
- *       a corner-entry/edge-exit cut) classifies as an Endpoint contact, never
- *       Proper — `countBoundaryTransits` counts BOTH so those真の貫通 are accepted.
- *
- * Both conditions are required: (1) alone would accept a line that merely touches
- * the boundary twice without spanning it from outside to outside; (2) alone would
- * accept a line that starts inside and only exits once. Together they pin the
- * outside→through→outside transit FR-90 mandates. The post-op pieces
- * non-empty check remains as defense-in-depth, but is no longer the sole gate.
+ * 1. 線の両端が面の外にある。端が中にある線は、面を分けない。
+ * 2. 線が輪を 2 か所以上で通る。頂点を通る所も数える。
  */
 function linePiercesFace(
   line: readonly WorldCoordinate[],
   turns: readonly (readonly WorldCoordinate[])[],
   mp: GeoMultiPolygon,
 ): boolean {
-  // (1) Both endpoints strictly OUTSIDE the face — a true outside→outside cut (FR-90 外から外へ): outside every
-  //     piece's filled region AND not lying on any ring boundary. 教訓5.1: every piece is considered.
   if (!endsOutsideFace(turns, mp)) return false;
-  // (2) ≥2 distinct boundary transits (Proper OR through-vertex): the line spans
-  //     the boundary, entering and leaving the interior.
   return countBoundaryTransits(line, mp) >= 2;
 }
 
 /**
- * 線の両端が面の外にあるか。1 点の判定で、輪の包含ではない。端は、線が切る周だけでなく全部の周で見る。切る周だけで
- * 見ると、地図の上では国の中にある端が、国のどこを横切ったかによって外と判定される。
+ * 線の両端が面の外にあるか。全部の周で調べる。線が切る周だけで見ると、地図では国の中にある端が、
+ * 外と判定されることがある。
  */
 function endsOutsideFace(turns: readonly (readonly WorldCoordinate[])[], mp: GeoMultiPolygon): boolean {
   const outside = (p: WorldCoordinate | undefined): boolean =>
@@ -1103,14 +853,7 @@ function endsOutsideFace(turns: readonly (readonly WorldCoordinate[])[], mp: Geo
   return turns.every((turn) => outside(turn[0]) && outside(turn[turn.length - 1]));
 }
 
-/**
- * Count boundary transits: a Proper crossing of a boundary edge counts as one;
- * an Endpoint contact (the line passes THROUGH a boundary vertex) also counts as
- * one transit, so a cut entering/exiting via an existing polygon vertex is not
- * mis-classified as a non-pierce. Each (line-segment, ring-edge) contact is
- * counted at most once; an Endpoint shared with the next edge of the same ring is
- * de-duplicated by keying on the quantized contact coordinate.
- */
+/** 線が輪を通る所の数。辺と交わる所も、頂点を通る所も数える。同じ点は 1 回だけ数える。 */
 function countBoundaryTransits(line: readonly WorldCoordinate[], mp: GeoMultiPolygon): number {
   const contacts = new Set<string>();
   let proper = 0;
@@ -1138,10 +881,6 @@ function countBoundaryTransits(line: readonly WorldCoordinate[], mp: GeoMultiPol
   return proper + contacts.size;
 }
 
-// ---------------------------------------------------------------------------
-// 遠い枠までの延長で切る 2 分割（外周が自分に接する土地・線の端が穴の中の線）と、外周ごとの分割
-// ---------------------------------------------------------------------------
-
 /** 刃で分けた 2 つの側。 */
 interface TwoSides {
   readonly inside: GeoMultiPolygon;
@@ -1157,8 +896,7 @@ function cutByBlade(mp: GeoMultiPolygon, blade: GeoMultiPolygon, kind: KnifeLine
   let [inside, outside] = cutWithBoundary(mp, blade);
   let rebuilt = false;
   if (kind === KNIFE_LINE_KIND.Open && (!isOk(inside) || !isOk(outside))) {
-    // 交点の丸めで戻した点が自己交差を作ることがある。片方だけを替えず、開いた分断線の従来の 2 片を
-    // 作り直す。両方とも通常の U06 の検査を通る必要がある。
+    // 交点の丸めで、戻した点が自己交差を作ることがある。片方だけを替えず、2 つの片とも計算し直す。
     [inside, outside] = [intersection(mp, blade), difference(mp, blade)];
     rebuilt = true;
   }
@@ -1178,15 +916,15 @@ type FarFrameResult =
   | { readonly ok: false; readonly reason: SplitRejectKind };
 
 /**
- * 開いた線の両端を遠い枠まで延ばした刃で、外周が 1 つの面を 2 つの側に分ける。
+ * 開いた線の両端を枠まで延ばし、外周が 1 つの面を 2 つの側に分ける。
  *
- * 延長は枠まで続くので、写しを 1 つの刃にまとめられない。線が面の中を通り抜ける周の刃だけで切る。2 つ以上の周で
- * 通り抜ける面（幅の広い面の両端）は順に切り、線を 1 本渡るたびに側が入れ替わるように組む。
+ * 延ばした線は枠まで続くので、別の周の写しと 1 つの多角形にまとめられない。線が面を貫く周だけで
+ * 切る。2 つ以上の周で貫く面（幅の広い面の両端）は順に切り、線を 1 本渡るたびに側が
+ * 入れ替わるように組む。
  */
 function cutByFarFrame(linePts: readonly WorldCoordinate[], mp: GeoMultiPolygon): FarFrameResult {
-  // 切る枠の大きさは面の外周の外接矩形から決める（頂点の無い面は貫けない）。穴は外周の中にあるので、正しい
-  // 形では穴を含めても同じ矩形になる。穴が外周の外へ出る壊れた記録では、矩形が変わると延長の線が辺と交わる
-  // 点の丸めが 1 目盛り動くので、外周だけを見る現在の結果を保つ（どちらを正とするかは決めていない）。
+  // 枠の大きさは、外周だけから決める。穴が外周の外へ出ている壊れた記録で穴も含めると、延ばした線と
+  // 辺の交点の丸めが 1 目盛り変わる。
   const box = multiPolygonBBox(mp.map((poly) => poly.slice(0, 1)));
   if (box === undefined) return { ok: false, reason: SPLIT_REJECT.DoesNotPierce };
 
@@ -1200,25 +938,16 @@ function cutByFarFrame(linePts: readonly WorldCoordinate[], mp: GeoMultiPolygon)
   let leftIsInside = false;
   let sides: Pick<TwoSides, 'inside' | 'outside'> = { inside: mp, outside: [] };
   for (const [n, line] of lines.entries()) {
-    // Pre-gate: cheaply reject a line that does not enter the face at all (貫通せず)
-    // with the correct message. NOT a Proper-only parity check — a cut entering or
-    // exiting through an existing polygon vertex (FR-77 grid-snap) must still pass
-    // here; the authoritative 2-piece test is the caller's non-empty gate.
+    // 面を貫かない線は、先に断る。
     if (!linePiercesFace(line, turns, mp)) return { ok: false, reason: SPLIT_REJECT.DoesNotPierce };
     const { ring, continuations } = openLineToClip(line, box);
-    // Reject a degenerate clip (bug-hunt2): even with the chord guard, a polyline
-    // with no spatial extent at all (every snapped vertex on one grid node) yields a
-    // zero-area ring. A zero-area clip makes intersection/difference vanish and would
-    // mis-report as 貫通せず/不正形状 — surface the honest 分断線の点が足りません instead.
-    // The clip ring is built in the seam-anchored planar system, so the planar area
-    // (twice, unsigned) is the right degeneracy probe — not a geodesic magnitude.
+    // 点が全部同じ位置にある線では、多角形の面積が 0 になる。「貫いていない」ではなく「点が
+    // 足りない」と断る。
     const turning = planarRingSignedAreaX2(ring);
     if (Math.abs(turning) <= CHORD_DEGENERATE_EPS) return { ok: false, reason: SPLIT_REJECT.DegenerateLine };
     if (n === 0) leftIsInside = turning > 0;
     const blade: GeoMultiPolygon = [[ring]];
-    // B69 の残り（外周が自分に接する面・線の端が穴の中の線）: the continuation
-    // may cut where nothing was drawn. Tell the caller so the UI can say so before the
-    // split is saved (所有者の原則「削除以外でデータが勝手に変わるのは良くない」).
+    // 延ばした所でも面が切れたら、画面で知らせる。
     cutsBeyondLine ||= continuations.some(([from, to]) => segmentMeetsFace(from, to, mp));
     const a = cutByBlade(sides.inside, blade, KNIFE_LINE_KIND.Open);
     const b = cutByBlade(sides.outside, blade, KNIFE_LINE_KIND.Open);
@@ -1236,8 +965,8 @@ function cutByFarFrame(linePts: readonly WorldCoordinate[], mp: GeoMultiPolygon)
 }
 
 /**
- * 切片の両端が、どれも両側の片の頂点になっているか。切片の端が元の頂点の 1 目盛り隣に来ると、集合演算が片側の端だけを動かし、
- * 片どうしが目盛りより細く重なることがある。
+ * 切片の両端が、両側の片の頂点になっているか。切片の端が元の頂点の 1 目盛り隣に来ると、
+ * 集合演算が片側の端だけを動かし、片どうしが細く重なることがある。
  */
 function chordEndsMatch(chords: readonly (readonly WorldCoordinate[])[], pieces: readonly GeoMultiPolygon[]): boolean {
   const corners = pieces.map((piece) => new Set(piece.flat(2).map(continuousCoordKey)));
@@ -1245,7 +974,7 @@ function chordEndsMatch(chords: readonly (readonly WorldCoordinate[])[], pieces:
     [chord[0]!, chord[chord.length - 1]!].every((end) => corners.filter((keys) => keys.has(continuousCoordKey(end))).length >= 2));
 }
 
-/** {@link cutEachOutline} の、外周 1 つ分。`halves` は線の左側と右側。線が通らなければ無い。 */
+/** {@link cutEachOutline} の、外周 1 つ分。`halves` は線の左側と右側で、線が通らなければ無い。 */
 interface DividedOutline {
   readonly whole: GeoMultiPolygon;
   readonly halves?: readonly [GeoMultiPolygon, GeoMultiPolygon];
@@ -1253,10 +982,13 @@ interface DividedOutline {
 }
 
 /**
- * 外周が 2 つ以上ある面情報を、外周ごとに、線を描いた所だけで切る（B69）。線を延長するのは、線の端が穴の中にある
- * 土地、外周が自身に接する土地、切片で分けると片どうしの端が合わない土地の中だけである。線が通らない土地は、切らずに
- * 元の形のまま返す。線が通ったのに切れない土地が 1 つでもあれば、面全体の分割を拒否する。`InvalidShape` は組み直して
- * 求め直すため、ほかの理由で拒否する土地がないときだけ返す。土地は {@link largestFirst} の順で返す。
+ * 外周が 2 つ以上ある面を、外周ごとに、線を描いた所だけで切る。線を延ばすのは、線の端が穴の
+ * 中にある土地、外周が自分に接する土地、切片で分けると片の端が合わない土地の中だけである。
+ * 線が通らない土地は切らない。
+ *
+ * 線が通ったのに切れない土地が 1 つでもあれば、面全体の分割を断る。`InvalidShape` は別の
+ * 計算でやり直せるので、ほかの理由で断る土地が無いときだけ返す。土地は {@link largestFirst} の
+ * 順で返す。
  */
 function cutEachOutline(
   linePts: readonly WorldCoordinate[],
@@ -1309,8 +1041,8 @@ function cutEachOutline(
 }
 
 /**
- * 辺を共有して接する土地へ、ほかの土地の切り口の点を挿す。行き先が分かれても、接する辺の頂点が両側でそろう。接していなければ、
- * どの形も変えない。
+ * 辺を共有する土地に、ほかの土地の切り口の点を入れる。行き先が分かれても、接する辺の頂点が
+ * 両側でそろう。
  */
 function shareCutPoints(outlines: readonly DividedOutline[]): readonly DividedOutline[] {
   const pointsOf = (areas: readonly GeoMultiPolygon[]): WorldCoordinate[] => areas.flat(3);
@@ -1341,28 +1073,19 @@ const BEYOND_POLE_LAT = 95;
 const beyondPole = (p: WorldCoordinate): WorldCoordinate =>
   isPole(p) ? createCoordinate(p.lon, Math.sign(p.lat) * BEYOND_POLE_LAT) : p;
 
-/** 経度 180 度以上の辺があるか。開いた線が極を通る間は、極という 1 つの点にいるので数えない。 */
+/** 経度 180 度以上の辺があるか。極を通る間は 1 つの点にいるので、数えない。 */
 const cutHasLongEdge = (points: readonly WorldCoordinate[], kind: KnifeLineKind): boolean => {
   if (kind === KNIFE_LINE_KIND.Closed) return hasLongEdge(points, true);
   const inMap = ({ lat }: WorldCoordinate): boolean => Math.abs(lat) < POLE_LAT;
   return points.slice(1).some((to, i) => (inMap(points[i]!) || inMap(to)) && hasLongEdge([points[i]!, to], false));
 };
 
-// ---------------------------------------------------------------------------
-// Public: 分割可能検証 (spec §成果物 主関数 1)
-// ---------------------------------------------------------------------------
-
 /**
- * Validate that `target` (a terminal leaf feature) can be split by `line` into
- * two valid polygons, each with ≥3 vertices (FR-44 / FR-90). Returns a
- * discriminated result carrying both halves on success or a machine-readable
- * reason + Japanese message on failure (教訓5.26: テスト可能な戻り値 + 通知用文言).
+ * 面 `target` を線 `line` で分けられるかを調べ、分けられるなら片を返す。分けられなければ、
+ * 理由と文を返す。末端地物でなければ、計算の前に断る。
  *
- * 集約地物は受け取らない (FR-44 / 教訓5.25): a non-leaf target is rejected before any
- * geometry runs, so the幾何・編集案 path never sees an aggregate.
- *
- * 集合演算が断って片が作れないときは、線が面の角や辺にほぼ接している（B935）。断られた分割だけを、組み直して求める
- * {@link checkRebuiltSplit} に任せる。
+ * 線が面の角や辺のすぐそばを通ると、集合演算が失敗して片が作れないことがある。そのときは
+ * {@link checkRebuiltSplit} でやり直す。
  */
 export function checkSplittable(
   target: Feature,
@@ -1376,12 +1099,13 @@ export function checkSplittable(
 }
 
 /**
- * 分断線の点と点の間が、面の頂点から {@link RING_SPOT_TOLERANCE} 以内を横切るときは、その頂点を通す（B976）。交点は目盛りへ
- * 丸めるので、前の分割の線をなぞった線でも、前の切り口の 1 目盛り隣に切り口ができる。すると、隣の境に頂点の無い点が乗ったり、
- * 2 つの片がわずかに重なったりする。動かすのは線だけで、面と隣の頂点は動かず、片を合わせた土地も変わらない。
+ * 分断線が、面の頂点から {@link RING_SPOT_TOLERANCE} 以内を横切るときは、
+ * その頂点を通るようにする。交点は目盛りに丸めるので、前の切り口をなぞった線でも、前の頂点の
+ * 1 目盛り隣に切り口ができる。すると、隣の境の辺の途中に点が乗ったり、2 つの片がわずかに
+ * 重なったりする。面と隣の頂点は動かさない。
  *
- * 利用者が置いた点は動かさず、その点から目盛り 4 つ以内の頂点へも寄せない。面の辺に沿って走る線（辺の両端がどちらも近い）も、極細の片の扱い（B724）を変えないよう、
- * そのままにする。
+ * 利用者が置いた点は動かさず、その点から 4 目盛り以内の頂点にも寄せない。面の辺に沿う線（辺の
+ * 両端がどちらも近い）も、そのままにする。
  */
 function throughCorners(target: Feature, store: VertexStore, line: KnifeLine): KnifeLine {
   if (target.kind !== FEATURE_KIND.Leaf || circlingCut(line) !== null) return line;
@@ -1397,7 +1121,7 @@ function throughCorners(target: Feature, store: VertexStore, line: KnifeLine): K
       const { d2, t } = pointSegmentDistance2(at, a, b);
       return within(d2) ? { at, t } : undefined;
     };
-    // 置いた点が頂点のそばにあれば、頂点へ寄せない。寄せると、線が置いた点との間を往復して分けられないことがある。
+    // 置いた点のそばの頂点に寄せると、線が置いた点との間を往復して、分けられないことがある。
     const atEnd = (at: WorldCoordinate): boolean => [a, b].some((p) => within(((p.lon - at.lon) ** 2 + (p.lat - at.lat) ** 2) / 4));
     return rings.flatMap((ring) => {
       const near = ring.map(beside);
@@ -1411,9 +1135,9 @@ function throughCorners(target: Feature, store: VertexStore, line: KnifeLine): K
 }
 
 /**
- * 片が作れずに拒否された分割を、世界を一周する面情報と同じ計算（{@link checkCirclingSplit}）で求める。穴あけの
- * `carveByLoop` と同じく、拒否された演算を目盛りの整数で組み直す。面情報または閉じた線がもともと壊れているとき、
- * 分けられないとき、2 つの片が切り口の同じ点を参照しないとき、片を記録用の形式に変換できないときは undefined を返す。
+ * 集合演算が失敗した分割を、世界を一周する面と同じ整数の計算（{@link checkCirclingSplit}）でやり
+ * 直す。面か閉じた線がもともと壊れているとき、分けられないとき、2 つの片が切り口で同じ点を
+ * 使わないとき、片を記録形式にできないときは undefined。
  */
 function checkRebuiltSplit(target: Feature, store: VertexStore, line: KnifeLine): SplitCheckResult | undefined {
   const face = target.kind === FEATURE_KIND.Leaf ? resolveLeafShape(target.shape, store) : undefined;
@@ -1432,7 +1156,10 @@ function checkRebuiltSplit(target: Feature, store: VertexStore, line: KnifeLine)
   return { status: SPLIT_CHECK_STATUS.Splittable, pieces: sides };
 }
 
-/** 片を記録の形に書いて読み直しても同じ土地か。書けない片は、確定の段階で例外にせず、線を引いた所で断る。 */
+/**
+ * 片を記録の形に書いて読み直しても、同じ土地になるか。書けない片は、確定のときの例外にせず、
+ * 線を引いた所で断る。
+ */
 function isRecordable(piece: WorldArea): boolean {
   let n = 0;
   const next = (): string => String((n += 1));
@@ -1441,10 +1168,11 @@ function isRecordable(piece: WorldArea): boolean {
 }
 
 /**
- * 面を、閉じた線 `points` の内側と外側（この順。土地が無い側は空）に、目盛りの整数だけで分ける。`divideByLoop` は、
- * 東西の周の写しで交点の丸めが違うと、縁を輪につなげずに断る。面と線を合わせて世界の 1 周に収まるときは写しが
- * 要らないので、写しを作らずに求める。1 周に収まらないか、2 つの片の境が元の輪郭と合わなければ undefined。穴あけでも
- * 使う。
+ * 面を、閉じた線 `points` の内側と外側（この順。土地が無い側は空）に、整数の計算だけで分ける。
+ *
+ * `divideByLoop` は、東西の周の写しで交点の丸めが違うと、縁を輪につなげず失敗する。
+ * 面と線の全体が世界の 1 周に収まるときは写しが要らないので、写しを作らずに計算する。
+ * 収まらないか、2 つの片の境が元の輪郭と合わなければ undefined。穴あけでも使う。
  */
 export function divideOnOneTurn(target: LeafFeature, store: VertexStore, points: readonly WorldCoordinate[]): readonly [WorldArea, WorldArea] | undefined {
   const resolved = resolveLeafShape(target.shape, store);
@@ -1462,7 +1190,7 @@ export function divideOnOneTurn(target: LeafFeature, store: VertexStore, points:
   return pieces.every(isCalculable) && piecesKeepOutline(target, store, pieces) ? pieces : undefined;
 }
 
-/** {@link checkSplittable} の、断られた計算を組み直さない版。穴あけは、組み直しを自分で受け持つので、これを使う。 */
+/** {@link checkSplittable} の、失敗した計算をやり直さない版。やり直しを自分で行う穴あけが使う。 */
 export function checkDirectSplit(
   target: Feature,
   store: VertexStore,
@@ -1486,35 +1214,18 @@ export function checkDirectSplit(
 
   if (world !== undefined) {
     const cut = checkCirclingSplit(world, line);
-    // 地図の切れ目から極までの線など、元の普通の輪なら切れる線もある。1 周を超えて自分と重なる線は、平面では重なりが
-    // 見えないので、ここで断る。
+    // 地図の端から極までの線のように、普通の輪としてなら切れる線もある。1 周を超えて自分と重なる
+    // 線は、平らな計算では重なりが見えないので、ここで断る。
     if (circles || cut.status === SPLIT_CHECK_STATUS.Splittable || cut.reason === SPLIT_REJECT.SelfIntersectingCut) return cut;
   }
   if (resolvedMp === undefined) return rejection(SPLIT_REJECT.Unresolvable);
 
-  // R3 seam alignment: anchor BOTH the target rings AND the cut line onto ONE
-  // common longitude branch (the target's outer-ring reference) before any
-  // geometry. The resolved target keeps its stored ±360° branch; if the cut was
-  // drawn on a different replica (target near −180°, cut near +180°) the two would
-  // be ~360° apart and the boolean ops would see no overlap. Anchoring removes that
-  // mismatch; for single-branch (non-seam) inputs it is the identity.
+  // 面と線を、同じ周の経度にそろえる。そろえないと、日付変更線の向こう側で描いた線が、面と約 360
+  // 度離れる。
   const refLon = referenceLonForMultiPolygon(resolvedMp);
   const usualMp = alignMultiPolygon(resolvedMp, refLon);
 
-  // Seam-unwrap the cut line into a single continuous run before geometry (R3),
-  // then SNAP every cut vertex onto the same integer grid U06 quantizes to
-  // (技術方針 R2 / 単一真実源). WHY this is the seam-sliver root fix: a cut drawn from
-  // SCREEN pixels (screen→world) carries sub-grid float residue. If the clip is
-  // built from those raw floats, U06 quantizes the clip and the target
-  // INDEPENDENTLY inside intersection() and difference(), and the seam crossing
-  // the kernel computes can land a sub-grid distance apart between the two halves
-  // — U10 then sees a thin positive-area SEAM SLIVER and U06's difference cannot
-  // converge within the round cap (ConvergenceFailure). Snapping the cut line to
-  // the grid HERE makes the clip's seam edge grid-aligned, so both halves derive
-  // their shared seam vertices from the identical grid-aligned segments and the
-  // two halves coincide to the quantum (proven for screen-derived non-integer
-  // cuts in split-geometry.seam.test.ts). The snap is the SAME grid the proposal
-  // layer mints vertices on (quantizeCoordinate), so no second tolerance is born.
+  // 線の経度を連続した値にしてから、目盛りにそろえる（{@link snapCutLine}）。
   const placedPts = snapCutLine(
     unwrapAnchoredRing([...line.points], refLon),
     line.kind === KNIFE_LINE_KIND.Closed,
@@ -1524,11 +1235,7 @@ export function checkDirectSplit(
   // 極に届く普通の面は、極の線が輪郭の辺になる。開いた線は、その辺を越えて面の外へ出す。
   const linePts = line.kind === KNIFE_LINE_KIND.Open ? path.map(beyondPole) : [...path];
 
-  // Re-check the minimum AFTER the snap: distinct screen points can collapse onto
-  // one grid node (an open line whose two clicks landed within one grid cell, or a
-  // closed line whose first/last fold together), leaving too few unique vertices to
-  // form a cut. Without this the degenerate input would mis-report as 貫通せず /
-  // 不正形状 instead of the honest 分断線の点が足りません (FR-115 / 教訓5.26).
+  // そろえた後に、点が減っていることがある。
   if (linePts.length < minPoints) {
     return rejection(SPLIT_REJECT.DegenerateLine);
   }
@@ -1543,31 +1250,12 @@ export function checkDirectSplit(
     line.kind === KNIFE_LINE_KIND.Closed,
   );
 
-  // HB3-5/19 n-way split scope: the chord path is taken for an OPEN cut on a face of ONE
-  // polygon whose outer ring is simple (holes allowed — see below); a cut crossing the
-  // outer boundary 2k times yields k+1 pieces. Every CLOSED cut and every pinched-outer
-  // face goes through the single-clip 2-way path; an OPEN cut on a multi-region (exclave)
-  // face is cut outline by outline into two sides (`cutEachOutline`). targetMp +
-  // linePts are already seam-anchored to ONE branch above (R3) so the chord planar geometry
-  // is correct across the antimeridian.
+  // 切片で分けるのは、外周が 1 つで、自分に接しない面だけ。穴はあってよい。閉じた線と、外周が自分に
+  // 接する面は、2 つの側に分ける。外周が 2 つ以上ある面は、外周ごとに切る
+  // （{@link cutEachOutline}）。
   //
-  // V10 / N-08 (増分 8B): the chord path now cuts along the chords ONLY (ring walk), so it
-  // also takes the ONE-chord case. The far-frame clip of the 2-way path continues the
-  // line's end segments outward, and on a CONCAVE face that continuation re-enters the
-  // face and silently cuts parts the user never crossed (a short line over one arm of a U
-  // also slices the other arm). The 2-way path stays for CLOSED cuts (no continuation) and
-  // for pinched faces (現状分析 §11-14: those still fall to 2 pieces — the UI says
-  // so before confirming, and `cutsBeyondLine` says when the continuation cut something).
-  // The chord path works on the QUANTIZED face so its chord ends are exactly the nodes
-  // computeEdgeCuts inserts on a shared-edge neighbour (FR-95).
-  //
-  // 増分 8B の手直し（B69 / GPT 重 3・反証 2-1）: a face with HOLES (one polygon, simple
-  // outer ring) takes the chord path too. Only the OUTER ring is split along the chords
-  // (the chords are found against the outer ring alone, so a chord runs straight over a
-  // hole), and each piece then has the holes subtracted (`difference`). A hole a chord
-  // crosses is thereby cut along the chord as well; a hole it does not touch stays whole in
-  // the piece around it. Before, such faces took the far-frame path, and a short line over
-  // one arm of a concave sea also cut its other arms (実データ 34 地物・面積で 18%).
+  // 切片が 1 本でも、枠まで延ばす計算は使わない。へこんだ面では、延ばした先で描いていない所が
+  // 切れる。
   let pieces: GeoMultiPolygon[];
   let cutsBeyondLine = false;
   const manyPiecesFace = splitsIntoManyPieces(targetMp);
@@ -1584,9 +1272,7 @@ export function checkDirectSplit(
   let outlines: readonly DividedOutline[] | undefined;
   let cutArea = targetMp;
   if (chords.length >= 1) {
-    // One chord keeps the 2-way gate's meaning: the line must run outside → through →
-    // outside (FR-90). A line that dangles inside stays 貫通せず, as before. The gate looks
-    // at the WHOLE face: a line end inside a hole is outside the face.
+    // 切片が 1 本なら、線の両端が面の外にあることも要る。穴の中は、面の外とみなす。
     if (chords.length === 1 && !linePiercesFace(chordsByTurn[0]!.turn, turns, targetMp)) {
       return rejection(SPLIT_REJECT.DoesNotPierce);
     }
@@ -1602,8 +1288,8 @@ export function checkDirectSplit(
   } else {
     let sides: TwoSides | undefined;
     if (line.kind === KNIFE_LINE_KIND.Closed) {
-      // 面に触れる全部の周の線をまとめて 1 つの分断線にする。触れない写しは、演算の入力を変えないよう
-      // 入れない。
+      // 面に触れる周の線だけを、1 つの分断線にまとめる。触れない写しを入れると、計算の入力が
+      // 変わる。
       const loops = turns.filter((loop) => targetMp.some((piece) => drawingMeetsPiece(loop, true, piece)));
       if (loops.length === 0) return rejection(SPLIT_REJECT.DoesNotPierce);
       sides = cutByBlade(targetMp, loops.map((loop) => [loop]), line.kind);
@@ -1614,38 +1300,31 @@ export function checkDirectSplit(
       ({ sides, cutsBeyondLine } = cut);
       useLegacyRestoration = sides.rebuilt;
     }
-    // Both sides must be non-empty (a 2-piece split) — otherwise the line did not
-    // actually divide the face (貫通せず / fully-inside line that vanished).
+    // 片側が空なら、面は分かれていない。
     if (sides.inside.length === 0 || sides.outside.length === 0) {
       return rejection(SPLIT_REJECT.DoesNotPierce);
     }
     pieces = [sides.inside, sides.outside];
-    // B724: 丸めでできた幅 1 目盛り未満の片だけでは、閉じた線で分割できたことにしない。
-    // ほかに幅のある片がある側はそのまま許す（極細の片も勝手に落とさない）。
+    // 丸めでできた、幅が 1 目盛りに足りない片だけの側は、分割できたとみなさない。幅のある片もある
+    // 側なら、細い片も落とさずに残す。
     if (line.kind === KNIFE_LINE_KIND.Closed &&
         pieces.some((side) => !side.some((poly) => ringHasOneCellWidth(poly[0] ?? [])))) {
       return rejection(SPLIT_REJECT.TooThin);
     }
   }
 
-  // Each piece's every outer ring must have ≥3 vertices (FR-44 最低 3 頂点). collectOpenPieces
-  // already enforces this; the 2-way path is checked here.
   for (const p of pieces) {
     if (!everyOuterRingHasMinVertices(p)) {
       return rejection(SPLIT_REJECT.TooFewVertices);
     }
   }
 
-  // 集合演算で消えた一直線上の途中の頂点を、元の面と線の点からすべての片へ挿入し直す（合体（結合）・
-  // 穴あけと同じ処理）。長い辺の有無にかかわらず戻すので、下見の片も確定時の片と同じ頂点を持つ。切り口の
-  // 点が、隣と共有する一直線上の頂点の 1〜2 目盛り横にずれても、その頂点を戻す（戻さないと隣との共有が
-  // 切れる）。南極点の行で世界を一周する面では、消えると長い辺になる（B272）。
+  // 集合演算で消えた一直線上の頂点を、すべての片に戻す。戻さないと、隣との共有が切れる。南極点の
+  // 行で世界を一周する面では、長い辺もできる。
   pieces = restoreDroppedPointsAcross(pieces, [...cutArea.flat(2), ...linePts]);
 
-  // 弦を歩く片と、上で従来の 2 片に戻した場合は、開いた刃の従来の補正も共通の検査の前に行う。切り
-  // 口の点が格子の外の交点を丸めた点で終わるため、元の頂点が片の辺にちょうどは乗らないことがある。
-  // 辺から 2 目盛り以内で、両端からはその幅より離れた、どの片にもない元の頂点を戻す（B277。判定の
-  // 本体は `restoreDroppedPoints` の許容値の形で、合体・穴あけと同じ処理）。
+  // 切り口の点は丸めてあるので、元の頂点が片の辺にちょうど乗らないことがある。辺から
+  // 2 目盛り以内にあり、両端からはそれより離れていて、どの片にも無い元の頂点を戻す。
   if (useLegacyRestoration) {
     const restored = restoreDroppedPointsAcross(pieces, cutArea.flat(2), {
       toleranceCells: 2,
@@ -1663,11 +1342,8 @@ export function checkDirectSplit(
     pieces = restored;
   }
 
-  // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形になるので、
-  // 確定させずにここで断る。ここに到達するのは、挿し直しても残る長い辺である。ここで調べるのは
-  // `targetMp` / `linePts` と同じ **連続経度** の系 (R3 で 1 本の枝へ寄せた後) の値である。代表値
-  // ([-180,180) へ畳んだ値) に掛けると、正常な日付変更線またぎ (179° → −179°) が 358° と出て
-  // 誤検出される。述語は `domain/geo/long-edge.ts` の関数だけを呼ぶ (教訓 5.29 単一真実源)。
+  // 連続した経度のままで調べる。[-180, 180) に収めた値では、日付変更線をまたぐ普通の辺（179° →
+  // −179°）が 358 度と読まれる。
   if (outlines !== undefined) {
     let next = 0;
     outlines = shareCutPoints(outlines.map((outline) =>
@@ -1692,16 +1368,16 @@ export function checkDirectSplit(
 }
 
 /**
- * 割らずに記録できる土地か。できない土地は、線で切った形のほかに行き先を選べない。世界を一周する土地は、`area` が下見用に 1 周で
- * 切った形で、極の線などに長い辺を持つので、そこでは調べない。一周の輪のまま記録できる。
+ * 切らずに記録できる土地か。できない土地は、線で切った形のほかに行き先を選べない。世界を一周する
+ * 土地は、`area` がプレビュー用で長い辺を持つので、ここでは調べない。
  */
 const canStayWhole = ({ area, world }: SplitSide): boolean =>
   world?.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling) === true ||
   countLongEdgesInMultiPolygon(area) === 0;
 
 /**
- * 外周ごとに切った土地を、行き先を変えられる島と、いつも切る土地に分けて、最初の行き先で 2 つの片に組む。`outlines` は
- * {@link largestFirst} の順で渡す。
+ * 外周ごとに切った土地を、行き先を変えられる島と、いつも切る土地に分け、最初の行き先で 2 つの
+ * 片にまとめる。`outlines` は {@link largestFirst} の順で渡す。
  */
 function splittableOutlines(outlines: readonly SplitOutline[]): SplitCheckResult {
   const main = outlines.find(({ halves }) => halves !== undefined);
@@ -1731,13 +1407,13 @@ function checkSplitAroundWorld(area: WorldArea, ring: CirclingRing): SplitCheckR
   }
   const divided = divideByCirclingLine(area, ring);
   if (!divided.ok) return rejection(REASON_OF_WORLD_FAILURE[divided.reason]);
-  // B724: 下見用に 1 周で切る前の輪を見る。
+  // 下見用に 1 周で切る前の輪を見る。
   if (!divided.pieces.every(hasOneCellWidth)) return rejection(SPLIT_REJECT.TooThin);
   const [north, south] = divided.pieces.map((world): SplitSide => ({ area: flatOneTurn(world, 0), world }));
   return { status: SPLIT_CHECK_STATUS.Splittable, pieces: [north!, south!] };
 }
 
-/** {@link checkSplittable} の、世界を一周する輪郭を持つ面の版。線の読み方と断りは普通の面と同じ。 */
+/** {@link checkSplittable} の、世界を一周する面の版。 */
 function checkCirclingSplit(area: WorldArea | undefined, line: KnifeLine): SplitCheckResult {
   if (area === undefined) return rejection(SPLIT_REJECT.Unresolvable);
   if (!isCalculable(area)) return rejection(SPLIT_REJECT.WorldCircling);
@@ -1758,8 +1434,7 @@ function checkCirclingSplit(area: WorldArea | undefined, line: KnifeLine): Split
       whole: sideOfWorld([whole]),
       ...(halves === undefined ? {} : { halves: [sideOfWorld(halves[0]), sideOfWorld(halves[1])] as const }),
     }));
-    // 線が通ったのに切れない領域（中で同じ経路を折り返すなど）があれば、通常の面と同様に全体を
-    // 拒否する。
+    // 線が通ったのに切れない土地があれば、普通の面と同じように全体を断る。
     if (outlines.some(({ whole, halves }) => halves === undefined && splitIntoChords(points, whole.area).length > 0)) {
       return rejection(SPLIT_REJECT.DoesNotPierce);
     }
@@ -1770,31 +1445,23 @@ function checkCirclingSplit(area: WorldArea | undefined, line: KnifeLine): Split
 }
 
 /**
- * Whether an OPEN cut can split this face into k+1 pieces (現状分析 §11-14): exactly one
- * polygon whose outer ring does not touch or cross itself (some real islands are stored as
- * one ring pinched into a lagoon — that is a hole in disguise, and walking such a ring along
- * a chord does not give two simple halves). HOLES ARE ALLOWED (増分 8B の手直し / B69): the
- * outer ring is split along the chords and the holes are subtracted from each piece. A face
- * with exclaves, or with a pinched outer ring, is split into 2 pieces. Exported so the UI
- * can say so BEFORE confirming (V10 ④).
+ * 開いた線で、3 つ以上の片に分けられる面か。外周が 1 つで、自分に接しない面なら真。
+ * 穴はあってよい。それ以外の面は 2 つにしか分けられないので、画面で先に知らせる。
  *
- * The outer ring is first made longitude-continuous (`unwrapRing`) and then judged on the
- * U06 grid — the same values the split itself works on (反証 2-4: the UI passes the STORED
- * ring, and a face spanning the antimeridian read as self-crossing there while the split,
- * which unwraps first, cut it into 3 pieces). For an already continuous ring the unwrap is
- * the identity. Pure.
+ * 輪の経度を連続した値にし、目盛りにそろえてから調べる。保存された値のままでは、
+ * 日付変更線をまたぐ面が自分と交わるように見える。
  */
 export function splitsIntoManyPieces(mp: GeoMultiPolygon): boolean {
   if (mp.length !== 1 || (mp[0]?.length ?? 0) < 1) return false;
   return !ringSelfIntersects(quantizeRing(unwrapRing([...mp[0]![0]!])));
 }
 
-/** Wrap a resolved multi-polygon piece as a {@link SplitSide}. */
+/** 平らな多角形から片を作る。 */
 function sideOf(mp: GeoMultiPolygon): SplitSide {
   return { area: mp };
 }
 
-/** Every polygon piece's outer ring (index 0) must have ≥3 vertices (FR-44 / FR-45). */
+/** どの多角形の外周にも、頂点が 3 つ以上あるか。 */
 export function everyOuterRingHasMinVertices(mp: GeoMultiPolygon): boolean {
   for (const poly of mp) {
     const outer = poly[0];
@@ -1803,54 +1470,38 @@ export function everyOuterRingHasMinVertices(mp: GeoMultiPolygon): boolean {
   return true;
 }
 
-// ---------------------------------------------------------------------------
-// Public: 分割実行 (spec §成果物 主関数 2)
-// ---------------------------------------------------------------------------
-
-/**
- * The geometric result of a split (spec §成果物 SplitResult 相当). Carries both
- * sides' resolved geometry + area (片落とし禁止: each side is a full multi-polygon),
- * keyed so the inheritance layer can pick the小さい方 (FR-93), PLUS the共有辺途中
- * 切断点情報 (`edgeCuts`) the proposal layer turns into U11 `SharedEdgeCutSpec`s
- * (FR-95). The 旧→新頂点対応写像 needs minted ids and so is produced at the proposal
- * layer; the cut-point edge identities + coordinates are pure geometry and live
- * here (spec §成果物 SplitResult「共有辺途中切断点情報」).
- */
+/** 分割の結果。 */
 export interface SplitResult {
-  /**
-   * All resulting pieces (HB3-5/19 n-way: k+1 for 2k crossings). `pieces.length >= 2`.
-   */
+  /** 分けた片の全部。2 つ以上ある。 */
   readonly pieces: readonly SplitSide[];
-  /** {@link SplitCheckResult} と同じ印（延ばした先でも切れている）。省略＝偽。 */
+  /** 線を延ばした所でも面が切れているか。省略は偽。 */
   readonly cutsBeyondLine?: boolean;
-  /** {@link SplitCheckResult} の同じ欄に、切り口を付けたもの。島の行き先は `arrangeIslands` で変える。 */
+  /**
+   * {@link SplitCheckResult} の同じ欄に、切り口を付けたもの。島の行き先は `arrangeIslands` で
+   * 変える。
+   */
   readonly outlines?: SplitOutlines;
   /** 最初の行き先から変えた島。`outlines` があるときだけ持つ。 */
   readonly islandPlaces?: IslandPlaces;
-  /**
-   * Every point where the split cut an existing target edge partway along it (FR-95):
-   * the new piece vertices lying on an original edge (増分 8B の再手直し — read off the
-   * pieces, so the neighbour's node and the piece's vertex are one source). Empty when
-   * the cut only meets existing vertices. 片落とし禁止: every cut edge is recorded.
-   */
+  /** 面の辺の途中にできた切り口の全部。元の頂点だけを通ったなら空。 */
   readonly edgeCuts: readonly EdgeCutPoint[];
 }
 
 /**
- * 座標のキー。経度を畳まず、目盛りへも揃えない。面の基準の経度へ寄せた連続の座標どうしを比べる所で
- * 使う（±180 へ畳む `samePointKey`・`vertexCoordKey` を使うと、一周する面の両端が同じキーになる）。
+ * 連続した経度のままの座標のキー。{@link computeEdgeCuts} のように、面の基準の経度にそろえた
+ * 座標どうしを比べるときに使う。±180 度に収める `samePointKey` や `vertexCoordKey` では、
+ * 一周する面の両端が同じキーになる。
  */
 function continuousCoordKey(p: WorldCoordinate): string {
   return `${p.lon},${p.lat}`;
 }
 
 /**
- * 片の頂点のうち、**元の外周・穴の上にあるもの**の座標の鍵（格子へ丸めた座標を {@link continuousCoordKey} に通した値）。
+ * 片の頂点のうち、元の外周か穴の上にあるもののキー。
  *
- * 片の辺を、引いている片の輪の数で分ける。片どうしは重ならないので、元の外周・穴の上の辺は 1 枚の片だけが
- * 引き、切り口の線の上の辺は両側の 2 枚が同じ 2 点で引く。引く輪が 1 つだけの辺の両端を集める。切り口の
- * 線の上にあって面の内側にある頂点（分断線の点）は、どの辺も 2 枚が引くので入らない。両側の片で切り口の
- * 線の頂点の並びが食い違う辺は 1 枚ずつに数えるので、その端は入る（切り口を落とす側へは倒さない）。純関数。
+ * 片どうしは重ならないので、元の輪の上の辺は 1 つの片だけが使い、切り口の線の上の辺は両側の
+ * 2 つの片が使う。1 つの片だけが使う辺の両端を集める。面の内側にある分断線の点は入らない。
+ * 両側で頂点の並びが食い違う切り口の辺は、1 つずつに数えるので、その端は入る。
  */
 function pieceBoundaryVertexKeys(pieces: readonly GeoMultiPolygon[]): Set<string> {
   const ringKeys: string[][] = [];
@@ -1885,42 +1536,19 @@ function pieceBoundaryVertexKeys(pieces: readonly GeoMultiPolygon[]): Set<string
 }
 
 /**
- * Compute every 共有辺途中切断点 (FR-95) **from the vertices the pieces actually have**
- * (増分 8B の再手直し / 再検証 3-1・2-1): every piece vertex that is NOT an original
- * target vertex and lies on an original target edge (strictly between its ends, within
- * {@link RING_SPOT_TOLERANCE}) is a point where the split cut that edge, and the
- * neighbour sharing the edge needs the same node there.
+ * 面の辺の途中にできた切り口をすべて求める。片の頂点のうち、元の頂点ではなく、元の外周か穴の
+ * 上にあって（{@link pieceBoundaryVertexKeys}）、元の辺から {@link RING_SPOT_TOLERANCE}
+ * 以内にあるものを選ぶ。
  *
- * WHY not intersect the drawn line with the edges any more: the cut seam the pieces carry
- * is computed by the split itself — by the ring walk on the QUANTIZED chord ends, by U06's
- * `difference` against the holes along that quantized chord, or by the far-frame clip's
- * continuations. Re-deriving the crossing from the drawn segment a→b put the neighbour's
- * node on a DIFFERENT grid point whenever the chord P→Q was a hair off a→b (a slanted
- * line over a hole: one grid step apart, in 265 of 1,278 real-data lines), the apply step
- * then found no piece vertex there and dropped the cut, and the island kept a T-junction
- * against the sea. The continuation of the far-frame path also cut shared edges the drawn
- * line never crossed, and those were never transferred at all. Taking the cut points from
- * the pieces makes the neighbour's node and the piece's vertex ONE source, whatever path
- * produced it; it also works for a closed cut that crosses the boundary.
+ * 描いた線と辺の交点を計算し直すことはしない。丸めのために、片の頂点と 1 目盛りずれた
+ * 点になることがあり、隣に入れる頂点と片の頂点が合わなくなる。
  *
- * 候補にするのは **元の外周・穴の上にある片の頂点だけ**である。分断線の点は片の頂点になるが、面の
- * 内側にあれば元の辺を切っていない ―― それが元の辺から {@link RING_SPOT_TOLERANCE} 以内にあるとき
- * （共有する頂点や辺をねらって打った点が、目盛り 1〜2 つ内側に入ったとき）に切り口に数えると、片の外周は
- * 元の辺のまま、隣の辺だけがその点へ折れて、隣と片が細く重なる。格子へ丸めた本物の切り口も辺から
- * 目盛り半分ほど離れるので、辺からの距離では見分けられない。見分けるのは片の辺の引かれ方である:
- * 元の外周・穴の上の辺は 1 枚の片だけが引き、切り口の線の上の辺は両側の 2 枚が引く。引く片が 1 枚だけの
- * 辺の端になっている頂点が、元の外周・穴の上の頂点である（{@link pieceBoundaryVertexKeys}）。
+ * 面の内側にある分断線の点は、元の辺のすぐそばにあっても数えない。数えると、隣の辺だけがその点へ
+ * 折れて、細い重なりができる。辺からの距離では本物の切り口と見分けられないので、片の辺の使われ
+ * 方で見分ける。
  *
- * Every candidate is assigned to its NEAREST original edge only (a point near a corner is
- * not inserted into both edges). Coordinates are in the seam-anchored system the pieces
- * use (R3): each original vertex is anchored to `refLon`, the edge end to its start, then
- * both are quantized onto the U06 grid. A piece far from `refLon` may sit a whole turn away from
- * its edges, so a vertex that meets nothing on its own turn is tried on the others (B551).
- * For each recorded cut we store the ring id, the edge's start index, the two edge vertex ids
- * and the piece vertex's coordinate. Pure.
- *
- * 穴あけも同じ 1 本を使う（`drill/drill-geometry.ts`。片は、穴のあいた元の地物と、新しくできる地物の 2 枚）。穴の
- * 縁の辺は 2 枚が引くので候補にならず、範囲が元の外周に内側から接する点だけが切り口になる。
+ * 1 つの頂点は、いちばん近い辺にだけ入れる。離れた片では、辺と 1 周ずれていることがあるので、
+ * ほかの周でも調べる。穴あけも使う（`drill/drill-geometry.ts`）。
  */
 export function computeEdgeCuts(
   target: LeafFeature,
@@ -1994,7 +1622,8 @@ export function computeEdgeCuts(
     const turns = wholeTurnsOver(p.lon, p.lon, west - RING_SPOT_TOLERANCE, east + RING_SPOT_TOLERANCE).map((dx) =>
       dx === 0 ? p : quantizeCoordinate(createCoordinate(p.lon + dx, p.lat)),
     );
-    // 元の頂点かは全部の周で先に見る。片どうしが接する所では、別の周にある元の頂点が、自分の周の辺にも乗る。
+    // 元の頂点かどうかは、先に全部の周で見る。片どうしが接する所では、別の周にある元の頂点が、
+    // 自分の周の辺にも乗る。
     if (turns.some((q) => original.has(continuousCoordKey(q)))) return undefined;
     for (const q of turns) {
       const edge = nearestEdge(q);
@@ -2027,8 +1656,8 @@ export function computeEdgeCuts(
 }
 
 /**
- * 辺のキー。同じ両端の辺が東回りと西回りの 2 本あるので、進みはキーの小さいほうの端から測る。1 周する辺は向きを
- * 区別しない。
+ * 辺のキー。同じ両端の辺が東回りと西回りの 2 本あるので、進みはキーの小さいほうの端から測る。
+ * 1 周する辺は、向きを区別しない。
  */
 function edgeKeyOf(a: WorldCoordinate, b: WorldCoordinate, step: number): string {
   const [from, to] = [samePointKey(a), samePointKey(b)];
@@ -2053,7 +1682,10 @@ function edgeUses(pieces: readonly WorldArea[]): ReadonlyMap<string, { readonly 
   return uses;
 }
 
-/** 目盛りの点 `p` が、辺 a→b の線の上の点を目盛りへ丸めたものか（線が、`p` を中心とする目盛り 1 つの升を通るか）。 */
+/**
+ * 目盛りの点 `p` が、辺 a→b の上の点を丸めたものか（辺が、`p` を中心とする 1 目盛りの升を
+ * 通るか）。
+ */
 function roundedFromLine(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): boolean {
   const from = (q: WorldCoordinate): readonly [bigint, bigint] => [BigInt(toCell(q.lon) - toCell(a.lon)), BigInt(toCell(q.lat) - toCell(a.lat))];
   const size = (n: bigint): bigint => (n < 0n ? -n : n);
@@ -2062,12 +1694,13 @@ function roundedFromLine(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordin
 }
 
 /**
- * 組み直した片 `pieces` の境が、元の面の輪郭に切り口の点（{@link computeCirclingEdgeCuts}）を入れたものと、辺 1 本ごとに同じか。
- * 同じなら、片どうしの間にも、切り口の点を受け取る隣の地物との間にも、隙間と重なりは無い。`target` は普通の輪だけの面。
+ * 片 `pieces` の境が、元の輪郭に切り口の点（{@link computeCirclingEdgeCuts}）を入れたものと、辺
+ * 1 本ごとに同じか。同じなら、片どうしの間にも、切り口を受け取る隣との間にも、隙間と重なりは
+ * 無い。`target` は普通の輪だけの面。
  *
- * 辺の一部だけに接する隣は切り口の点を受け取らないので、境が丸めの幅だけずれる。普通の分割でも同じだけずれる。それより
- * 大きくずらさないよう、丸めの幅より外れた切り口は断る。切り口が辺にちょうど乗ることは求めない。斜めの辺ではほぼ起きず、
- * 組み直しの大半が断りになる。
+ * 辺の一部だけに接する隣は切り口を受け取らないので、境が丸めの幅だけずれる。普通の分割でも
+ * 同じだけずれる。それより大きく外れた切り口は断る。辺にちょうど乗ることは求めない。
+ * 斜めの辺ではほとんど起きないためである。
  */
 export function piecesKeepOutline(target: LeafFeature, store: VertexStore, pieces: readonly WorldArea[]): boolean {
   const cuts = computeCirclingEdgeCuts(target, store, pieces);
@@ -2094,8 +1727,9 @@ export function piecesKeepOutline(target: LeafFeature, store: VertexStore, piece
 }
 
 /**
- * {@link computeEdgeCuts} の、世界を一周する輪郭を持つ面向けの版。1〜2 点で一周する輪は半周以上の辺を持つので、辺の
- * 進み方を調べて比較する。その辺を分割する点も片の頂点なので、切り口と同様に隣へ渡る。穴あけでも同じ関数を使う。
+ * {@link computeEdgeCuts} の、世界を一周する面の版。1〜2 点で一周する輪は半周以上の辺を
+ * 持つので、辺の進み方を調べて比べる。その辺を分ける点も片の頂点なので、切り口と同じように隣へ
+ * 渡る。穴あけでも使う。
  */
 export function computeCirclingEdgeCuts(
   target: LeafFeature,
@@ -2115,8 +1749,7 @@ export function computeCirclingEdgeCuts(
       return { ringId: ring.id, index, startId, endId, start, end };
     });
   });
-  // 切り口の線の上の辺は両側の片が参照する。参照する片が 1 つだけの辺の端点が、元の海岸線上の
-  // 点である。
+  // 1 つの片だけが使う辺の両端が、元の海岸線の上の点である。
   const onCoast = new Map<string, WorldCoordinate>();
   for (const { count, ends } of edgeUses(pieces).values()) if (count === 1) for (const p of ends) onCoast.set(samePointKey(p), p);
   const cuts: EdgeCutPoint[] = [];
@@ -2139,11 +1772,8 @@ export function computeCirclingEdgeCuts(
 }
 
 /**
- * Execute the split, assuming `checkSplittable` already passed. Re-runs the same
- * validation (教訓5.26: コマンド確定前にも同じドメインサービスで再検証) and returns the
- * two sides + the共有辺途中切断点情報 (FR-95), or undefined when (re)validation fails
- * — the caller treats undefined as "do not commit" and surfaces the message from a
- * fresh `checkSplittable`.
+ * 分割する。{@link checkSplittable} と同じ検査をもう一度行い、通れば片と切り口を返す。
+ * 通らなければ undefined。
  */
 export function executeSplit(
   target: Feature,
@@ -2168,9 +1798,7 @@ export function prepareSplit(target: Feature, store: VertexStore, line: KnifeLin
 }
 
 function splitFromCheck(target: Feature,store: VertexStore,check: Extract<SplitCheckResult, { status: typeof SPLIT_CHECK_STATUS.Splittable }>): SplitResult {
-  // Mid-edge cut points are read off the pieces themselves (増分 8B の再手直し): every
-  // new piece vertex lying on an original edge. Same seam-anchored system as
-  // checkSplittable (R3): the reference is the target's outer-ring branch.
+  // 片の頂点と同じ、面の外周を基準にした経度で比べる。
   const pieces: readonly SplitSide[] = check.pieces;
   const resolvedMp = target.kind === FEATURE_KIND.Leaf ? resolveLeafShape(target.shape, store) : undefined;
   const refLon = resolvedMp === undefined ? 0 : referenceLonForMultiPolygon(resolvedMp);
@@ -2194,26 +1822,27 @@ function splitFromCheck(target: Feature,store: VertexStore,check: Extract<SplitC
   return splitResultOf(outlines, largerCutSide(outlines), INITIAL_PLACES);
 }
 
-/** 引き継ぎ先を選ぶ前の片を組むときに、島を付ける側。既定の引き継ぎ先と同じ決まりを、地球の大きさで使う。 */
+/**
+ * 引き継ぎ先を選ぶ前に、島を付けておく側。大きいほうを選ぶ。プロジェクトの赤道長はまだ
+ * 使えないので、地球の大きさで比べる。
+ */
 const largerCutSide = (outlines: SplitOutlines): number => {
   const [sideA, sideB] = cutSides(outlines);
   return largestPieceIndex({ pieces: [sideA, sideB], edgeCuts: [] }, createGeoParams(40075, 0));
 };
 
 /**
- * 片の、確定する形の平らな多角形。普通の面の片は、極に触れる角を両隣の頂点の経線にそろえる（確定の `alignPoleCorners` と同じ
- * 決まり。技術方針 §6.27）。残す面を選ぶ画面の図・番号・面積と、地図の下見に使う。記録は切ったままの `area` から作る。
+ * 片の、確定後の平らな多角形。普通の面の片は、極に触れる角を隣の頂点の経線にそろえる（確定の
+ * `alignPoleCorners` と同じ。技術方針 §6.27）。引き継ぎ先を選ぶ画面の図・番号・面積と、地図の
+ * プレビューに使う。記録は `area` から作る。
  */
 export function confirmedArea({ area, world }: SplitSide): GeoMultiPolygon {
   return world === undefined ? area.map((poly) => poly.map((ring) => continuousCorners(ring))) : area;
 }
 
 /**
- * The area (km²) of every piece, in piece order, measured on the project's planet
- * (赤道長・扁平率, FR-109 / B325). The single place the split's piece sizes come from:
- * the inheritor dialog shows these numbers, and {@link smallestPieceIndex} /
- * {@link largestPieceIndex} order the pieces by them, so the preview box and the default
- * inheritor can never disagree with the areas on screen (教訓 5.44). Pure.
+ * 片ごとの面積（km²）。プロジェクトの赤道長と扁平率で測る。引き継ぎ先を選ぶ画面の面積と、
+ * {@link smallestPieceIndex}・{@link largestPieceIndex} の並べ順の決定で、同じ値を使う。
  */
 export function pieceAreasKm2(result: SplitResult, geoParams: GeoParams): number[] {
   return (result.pieces).map((piece) => sideAreaKm2(piece, geoParams));
@@ -2224,10 +1853,8 @@ export const sideAreaKm2 = (side: SplitSide, geoParams: GeoParams): number =>
   side.world === undefined ? multiPolygonAreaKm2(confirmedArea(side), geoParams) : worldAreaKm2(side.world, geoParams);
 
 /**
- * 面積の差がこの相対幅以内なら同面積として扱う（B312）。面積計算が保証する精度（数値積分の
- * 許容誤差と同値）で、一直線上の頂点の戻り方で足し算の順が変わって生じる最後の桁の入れ替わりを
- * 吸収し、座標の目盛り 1 つ分の本物の差は吸収しない。幅の基準は片の面積の合計（穴の引き算の誤差は
- * 外周の大きさで決まるため）。
+ * 面積の差がこの割合以内なら、同じ面積とみなす。計算の順の違いで出る誤差は吸収し、座標の
+ * 1 目盛り分の差は吸収しない。割合の基準は、片の面積の合計。
  */
 const EQUAL_AREA_RELATIVE_TOLERANCE = 1e-12;
 
@@ -2236,10 +1863,9 @@ function equalAreaTolerance(areas: readonly number[]): number {
 }
 
 /**
- * 片の大小を決めるための面積。ふつうは {@link pieceAreasKm2} そのもの（教訓 5.44）。赤道長が
- * 極端だと、面積が無限大に溢れたり 0 に潰れたりして大小が決まらなくなるため（先読み審査の範囲4・
- * 軽い指摘1）、そのときだけ赤道長を地球の大きさに置き換えて測り直す。面積は赤道長の 2 乗に比例し、
- * 扁平率はそのままなので、片どうしの比と大小は変わらない。
+ * 片の大小を決めるための面積。赤道長が極端に大きいか小さいと、面積が無限大や
+ * 0 になって比べられないので、そのときだけ地球の大きさで測り直す。扁平率が同じなら、
+ * 大小は変わらない。
  */
 function pieceAreasForOrdering(result: SplitResult, geoParams: GeoParams): number[] {
   const areas = pieceAreasKm2(result, geoParams);
@@ -2250,11 +1876,7 @@ function pieceAreasForOrdering(result: SplitResult, geoParams: GeoParams): numbe
   return pieceAreasKm2(result, { equatorKm: 40075, flattening: geoParams.flattening });
 }
 
-/**
- * The index of the SMALLEST piece by area (FR-93 小さい方プレビュー, generalized to n-way).
- * Ties (within the area computation's own precision, B312) resolve to the LOWEST index
- * deterministically; the value is only a preview/seed hint. Pure.
- */
+/** いちばん小さい片の番号。同じ面積なら、番号の小さいほう。 */
 export function smallestPieceIndex(result: SplitResult, geoParams: GeoParams): number {
   const areas = pieceAreasForOrdering(result, geoParams);
   const limit = Math.min(...areas) + equalAreaTolerance(areas);
@@ -2262,14 +1884,9 @@ export function smallestPieceIndex(result: SplitResult, geoParams: GeoParams): n
 }
 
 /**
- * The index of the LARGEST piece by area — the 既定の継承先 (増分 8B の手直し / 設計適合の
- * 重 1). The piece that keeps the original feature (its id, name, colour and timeline)
- * defaults to the biggest remainder: cutting a strip off a country should make the STRIP
- * new, not rename the bulk. With 3〜7 pieces the old default (the smallest) handed the
- * original identity to a sliver. FR-93 still boxes the SMALLEST piece in the preview
- * ({@link smallestPieceIndex}); only the seeded selection moved. 島のある面では、線が切った所だけの大きさで決める
- * （島は行き先を変えても、選んだ引き継ぎ先に付いて動く）。Ties (within the area
- * computation's own precision, B312) resolve to the LOWEST index deterministically. Pure.
+ * いちばん大きい片の番号。引き継ぎ先の既定にする。国から細い土地を切り出したとき、
+ * 元の名前と記録が大きいほうに残るようにするため。島のある面では、線が切った所だけの大きさで
+ * 決める。同じ面積なら、番号の小さいほう。
  */
 export function largestPieceIndex(result: SplitResult, geoParams: GeoParams): number {
   const [sideA, sideB] = result.outlines === undefined ? [] : cutSides(result.outlines);

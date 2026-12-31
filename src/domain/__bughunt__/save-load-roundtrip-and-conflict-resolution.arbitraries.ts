@@ -62,12 +62,10 @@ import { eachInOwnSeries } from '../deletion/fixtures';
 import { validateHierarchy } from '../hierarchy/validate';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, isAlternationValid, RING_KIND, type Ring } from '../ring';
-import { addVertexToLeafRing, deleteLeafVertex, deleteLineVertex, commandResultFromEditResult, type FeatureEditResult } from '../editing/edit-ops';
-import { EMPTY_SELECTION, withActiveFeature, withVertexSet, type SelectionState } from '../selection/state';
-import { reresolveAfterStructureChange } from '../selection/reresolve';
+import { addVertexToLeafRing, deleteLeafVertex, deleteLineVertex } from '../editing/edit-ops';
 import { validateRingHierarchy } from '../ring-hierarchy';
 import { createHistory, execute, redo, undo } from '../command/history';
-import { defineCommandKind, type Command } from '../command/command';
+import { type Command } from '../command/command';
 import { EMPTY_COMMAND_RESULT } from '../command/result';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
@@ -100,7 +98,7 @@ export const BASEMAP: BaseMapReference = {
   meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
 };
 
-export const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 0.5, 0.75);
+export const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 0.5, 0.75);
 
 // --- arbitraries built from REAL domain factories (R7) ----------------------
 
@@ -542,7 +540,6 @@ export function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
         '#102030',
         '#405060',
         '#708090',
-        'default',
         cmd.opacity,
         0.75,
       );
@@ -987,12 +984,9 @@ export const corruptionArb: fc.Arbitrary<CorruptionTag> = fc.constantFrom(
 // history module (undo ∘ op = identity; redo ∘ undo ∘ op = op; insert∘delete = id).
 // ============================================================================
 
-export const EDIT_KIND = defineCommandKind('bughunt2/edit');
-
 export function reversibleEdit(prior: DomainProject, cmd: EditCmd): Command<DomainProject> {
   const after = applyCmd(prior, cmd);
   return {
-    kind: EDIT_KIND,
     label: `edit:${cmd.tag}`,
     execute() {
       return { state: after, result: EMPTY_COMMAND_RESULT };
@@ -1017,16 +1011,9 @@ export function reversibleEdit(prior: DomainProject, cmd: EditCmd): Command<Doma
 //       invariant battery + the in-memory AND JSON+Zod round-trip after each.
 //       The earlier walk only moved/recoloured/retimed; it never inserts or
 //       removes a vertex, so the persistence layer was never exercised against a
-//       changed ring/line cardinality + the U22 selection delta.
+//       changed ring/line cardinality.
 //
-//   (b) SELECTION-VALIDITY law (選択が常に有効): after each structural edit we feed
-//       the edit's CommandResult through the REAL U22
-//       reresolveAfterStructureChange and assert the surviving selection refers
-//       ONLY to ids that still exist in the post-edit snapshot (no dangling
-//       active feature / vertex). This is the brief's "selection always valid"
-//       invariant, exercised through the production re-resolution path.
-//
-//   (c) A NEW corruption class for the conflict-resolution surface:
+//   (b) A NEW corruption class for the conflict-resolution surface:
 //       RingHierarchyInvalid (a holed leaf whose hole's parentRingId is rewritten
 //       to a non-existent territory ring — structurally representable, so the Zod
 //       schema accepts it, but U07 validateRingHierarchy rejects it). We drive the
@@ -1120,20 +1107,19 @@ export function structCmdArb(): fc.Arbitrary<StructCmd> {
  * feature from the op result. 辺に頂点を足すときだけは、アプリの確定と同じ 1 本
  * （`insertVertexIntoAreaEdge`。形を変えない頂点の部品）で、同じ辺を同じ座標で持つ全部の面（別の系列・前と後ろの
  * 錨も）に頂点を入れる。部品が入れなかったとき（辺の上に乗らない・同じ id が別の座標で記録にある）は何もしない。
- * Returns the new project AND the edit-ops result (so the caller can drive U22 selection
- * re-resolution). Inapplicable picks no-op.
+ * 当てはまらない指定では何もしない。
  */
 export function applyStructCmd(
   project: DomainProject,
   cmd: StructCmd,
-): { project: DomainProject; result: FeatureEditResult | null } {
+): DomainProject {
   const histories = [...project.histories];
   const n = histories.length;
-  if (n === 0) return { project, result: null };
+  if (n === 0) return project;
   const hi = cmd.hi % n;
   const history = histories[hi]!;
   const entries = history.series.entries;
-  if (entries.length === 0) return { project, result: null };
+  if (entries.length === 0) return project;
   const e0 = entries[0]!;
   const features = e0.anchor.snapshot.features;
   const store = e0.anchor.snapshot.vertices;
@@ -1144,7 +1130,7 @@ export function applyStructCmd(
   const commit = (
     newFeatures: readonly Feature[],
     newStore = store,
-  ): { project: DomainProject; result: FeatureEditResult | null } => {
+  ): DomainProject => {
     const newEntries = entries.map((e, i) =>
       i === 0
         ? {
@@ -1155,16 +1141,16 @@ export function applyStructCmd(
         : e,
     );
     histories[hi] = { featureId: history.featureId, series: { entries: newEntries } };
-    return { project: { ...project, histories }, result: null };
+    return { ...project, histories };
   };
 
   switch (cmd.tag) {
     case 'addLeafVertex': {
       const leaves = features.filter((f): f is LeafFeature => f.kind === 'leaf');
-      if (leaves.length === 0) return { project, result: null };
+      if (leaves.length === 0) return project;
       const leaf = leaves[cmd.pick % leaves.length]!;
       const ring = leaf.shape.rings[cmd.pick % leaf.shape.rings.length]!;
-      if (ring.vertexIds.length < 2) return { project, result: null };
+      if (ring.vertexIds.length < 2) return project;
       const si = cmd.pick % ring.vertexIds.length;
       const startV = ring.vertexIds[si]!;
       const endV = ring.vertexIds[(si + 1) % ring.vertexIds.length]!;
@@ -1174,9 +1160,9 @@ export function applyStructCmd(
       // Idempotency / id-collision guard: a re-add on the same edge would mint a
       // duplicate vertex id; skip if it already exists (the op would still splice,
       // creating a degenerate duplicate-id ring the store cannot represent).
-      if (store.byId.has(newId)) return { project, result: null };
+      if (store.byId.has(newId)) return project;
       const res = addVertexToLeafRing(leaf, ring.id, startV, endV, newId);
-      if (res === undefined || res.kind !== 'feature') return { project, result: null };
+      if (res === undefined || res.kind !== 'feature') return project;
       const mid = createVertex(
         newId,
         quantizeCoordinate(createCoordinate((sCoord.lon + eCoord.lon) / 2, (sCoord.lat + eCoord.lat) / 2)),
@@ -1192,18 +1178,18 @@ export function applyStructCmd(
         e0.start,
         CAL,
       );
-      if (inserted.every((h, i) => h === project.histories[i])) return { project, result: null };
-      return { project: { ...project, histories: inserted }, result: res };
+      if (inserted.every((h, i) => h === project.histories[i])) return project;
+      return { ...project, histories: inserted };
     }
     case 'delLeafVertex': {
       const leaves = features.filter((f): f is LeafFeature => f.kind === 'leaf');
-      if (leaves.length === 0) return { project, result: null };
+      if (leaves.length === 0) return project;
       const leaf = leaves[cmd.pick % leaves.length]!;
       const ring = leaf.shape.rings[cmd.pick % leaf.shape.rings.length]!;
-      if (ring.vertexIds.length === 0) return { project, result: null };
+      if (ring.vertexIds.length === 0) return project;
       const victim = ring.vertexIds[cmd.pick % ring.vertexIds.length]!;
       const res = deleteLeafVertex(leaf, ring.id, victim);
-      if (res === undefined) return { project, result: null };
+      if (res === undefined) return project;
       if (res.kind === 'delete-feature') {
         // The whole leaf was removed (last territory ring gone). Drop it from the
         // snapshot. If it owned this history → that history becomes orphan, which the
@@ -1211,9 +1197,8 @@ export function applyStructCmd(
         // invariant battery (which forbids orphan-by-refs) honest, only remove the
         // feature when it is NOT this history's owner. Otherwise no-op (an owner
         // self-deletion is the deletion-flow's concern, not this round-trip walk).
-        if (res.featureId === history.featureId) return { project, result: null };
-        const out = commit(removeFeature(features, res.featureId));
-        return { project: out.project, result: res };
+        if (res.featureId === history.featureId) return project;
+        return commit(removeFeature(features, res.featureId));
       }
       // Survives: the affected ring may have lost vertices; drop any vertex that no
       // longer appears in the leaf's rings (keep the store ref-tight so refsResolve
@@ -1226,20 +1211,18 @@ export function applyStructCmd(
         if (f.kind === 'point') stillCited.add(f.vertexId);
       }
       const keptVerts = [...store.byId.values()].filter((v) => stillCited.has(v.id));
-      const out = commit(newFeatures, createVertexStore(keptVerts));
-      return { project: out.project, result: res };
+      return commit(newFeatures, createVertexStore(keptVerts));
     }
     case 'delLineVertex': {
       const lines = features.filter((f): f is LineFeature => f.kind === 'line');
-      if (lines.length === 0) return { project, result: null };
+      if (lines.length === 0) return project;
       const line = lines[cmd.pick % lines.length]!;
       const victim = line.vertexIds[cmd.pick % line.vertexIds.length]!;
       const res = deleteLineVertex(line, victim);
-      if (res === undefined) return { project, result: null };
+      if (res === undefined) return project;
       if (res.kind === 'delete-feature') {
-        if (res.featureId === history.featureId) return { project, result: null };
-        const out = commit(removeFeature(features, res.featureId));
-        return { project: out.project, result: res };
+        if (res.featureId === history.featureId) return project;
+        return commit(removeFeature(features, res.featureId));
       }
       const newFeatures = features.map((f) => (f.id === line.id ? res.feature : f));
       const stillCited = new Set<string>();
@@ -1249,58 +1232,9 @@ export function applyStructCmd(
         if (f.kind === 'point') stillCited.add(f.vertexId);
       }
       const keptVerts = [...store.byId.values()].filter((v) => stillCited.has(v.id));
-      const out = commit(newFeatures, createVertexStore(keptVerts));
-      return { project: out.project, result: res };
+      return commit(newFeatures, createVertexStore(keptVerts));
     }
   }
-}
-
-/**
- * SELECTION-VALIDITY (選択が常に有効). Build a selection that targets the edited
- * feature + a couple of its pre-edit vertices, run the REAL U22
- * reresolveAfterStructureChange with the edit's CommandResult, and assert the
- * surviving selection references ONLY ids that EXIST in the post-edit first
- * snapshot (no dangling active feature, no dangling selected vertex). A deleted
- * feature / removed vertex must have dropped out.
- */
-export function selectionStaysValid(
-  before: DomainProject,
-  after: DomainProject,
-  hi: number,
-  result: FeatureEditResult,
-): boolean {
-  const beforeFeatures = before.histories[hi]!.series.entries[0]!.anchor.snapshot.features;
-  if (beforeFeatures.length === 0) return true;
-  const target = beforeFeatures[0]!;
-  // Pick up to 3 vertex ids the target referenced before the edit.
-  const beforeStore = before.histories[hi]!.series.entries[0]!.anchor.snapshot.vertices;
-  const targetVerts: string[] = [];
-  if (target.kind === 'point') targetVerts.push(target.vertexId);
-  if (target.kind === 'line') targetVerts.push(...target.vertexIds);
-  if (target.kind === 'leaf') for (const r of target.shape.rings) targetVerts.push(...r.vertexIds);
-  const pickVerts = new Set(
-    targetVerts.slice(0, 3).map((v) => asVertexId(v)).filter((v) => beforeStore.byId.has(v)),
-  );
-
-  let sel: SelectionState = withActiveFeature(EMPTY_SELECTION, target.id);
-  if (pickVerts.size > 0) sel = withVertexSet(sel, target.id, pickVerts);
-
-  const cmdResult = commandResultFromEditResult(result);
-  const next = reresolveAfterStructureChange(sel, cmdResult);
-
-  const afterEntry = after.histories[hi]!.series.entries[0]!;
-  const afterFeatureIds = new Set(afterEntry.anchor.snapshot.features.map((f) => f.id as string));
-  const afterVertexIds = new Set([...afterEntry.anchor.snapshot.vertices.byId.keys()].map((v) => v as string));
-
-  // Active feature, if retained, must still exist post-edit.
-  if (next.activeFeature !== null && !afterFeatureIds.has(next.activeFeature as string)) return false;
-  // Every retained selected vertex must still exist post-edit.
-  for (const vid of next.vertexIds) {
-    if (!afterVertexIds.has(vid as string)) return false;
-  }
-  // The owner, if any, must still exist.
-  if (next.vertexOwner !== null && !afterFeatureIds.has(next.vertexOwner as string)) return false;
-  return true;
 }
 
 // --- NEW corruption class: RingHierarchyInvalid (dangling hole parent ring) --
@@ -1609,7 +1543,7 @@ export function mixedCmdArb(): fc.Arbitrary<MixedCmd> {
 }
 
 export function applyMixedCmd(project: DomainProject, m: MixedCmd): DomainProject {
-  return m.mix === 'edit' ? applyCmd(project, m.cmd) : applyStructCmd(project, m.cmd).project;
+  return m.mix === 'edit' ? applyCmd(project, m.cmd) : applyStructCmd(project, m.cmd);
 }
 
 /**
@@ -2016,7 +1950,7 @@ export class StructStatefulCmd implements fc.Command<ProjectModel, ProjectReal> 
     return true;
   }
   run(_m: ProjectModel, r: ProjectReal): void {
-    r.project = applyStructCmd(r.project, this.cmd).project;
+    r.project = applyStructCmd(r.project, this.cmd);
     const check = checkAllInvariants(r.project);
     if (!check.ok) {
       throw new Error(`[stateful] invariant "${check.failed}" broke after struct ${JSON.stringify(this.cmd)}`);
@@ -2149,7 +2083,7 @@ export class StructThenSaveLoadStatefulCmd implements fc.Command<ProjectModel, P
     return true;
   }
   run(_m: ProjectModel, r: ProjectReal): void {
-    r.project = applyStructCmd(r.project, this.cmd).project;
+    r.project = applyStructCmd(r.project, this.cmd);
     const check = checkAllInvariants(r.project);
     if (!check.ok) {
       throw new Error(

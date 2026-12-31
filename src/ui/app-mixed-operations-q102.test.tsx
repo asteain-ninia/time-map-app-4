@@ -4,7 +4,6 @@
 // 再実行できる。
 import { act, cleanup, fireEvent, screen, waitFor as waitForDom } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createColorInfo } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -17,21 +16,16 @@ import { buildTmap } from '../shell/io/tmap';
 import type { LoadResponse, SaveRequest, SaveResponse } from '../shell/ipc/contract';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { mountApp, withName, type AppBench, runLabeledMenuCommand, typeInto } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, featuresAt, leafAtPoint, verticesAt } from './live-lookup';
 import { COMMAND_ID } from './shell/commands';
-import { MENU_ITEM_LABELS } from './shell/strings';
 import { EDIT_MODE } from './state/session';
-import type { SessionStore } from './state/store';
 
-const captured=vi.hoisted(()=>({stores:[] as unknown[]}));
-vi.mock('./state/store',async(importActual)=>{
-  const actual=await importActual<typeof import('./state/store')>();
-  return {...actual,createSessionStore:(options:never)=>{
-    const store=actual.createSessionStore(options);captured.stores.push(store);return store;
-  }};
-});
-afterEach(()=>{cleanup();vi.restoreAllMocks();captured.stores.length=0;});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
 vi.setConfig({testTimeout:60_000});
 const waitFor=<T,>(check:()=>T|Promise<T>):Promise<T>=>waitForDom(check,{timeout:5000});
 
@@ -81,13 +75,6 @@ function changePaths(a:unknown,b:unknown,key=''):string[]{
   return [...aa.flatMap(([k,v])=>bb.has(k)?changePaths(v,bb.get(k),key+'/'+k):[key+'/'+k]),
     ...[...bb.keys()].filter(k=>!aa.some(([n])=>n===k)).map(k=>key+'/'+k)];
 }
-async function menu(app:AppBench,which:'edit'|'file',command:keyof typeof MENU_ITEM_LABELS):Promise<void>{
-  await app.click('menu-'+which);
-  const item=screen.getAllByRole('menuitem').find(e=>e.textContent?.startsWith(MENU_ITEM_LABELS[command]));
-  expect(item,command).toBeDefined();
-  expect(item,command).not.toBeDisabled();
-  act(()=>{fireEvent.click(item!);});await app.flush();
-}
 async function editingAt(app:AppBench,year:number):Promise<void>{
   if(app.store.getState().mode===EDIT_MODE.View)await app.click('mode-view');
   expect(app.store.getState().mode).toBe(EDIT_MODE.Edit);
@@ -115,9 +102,6 @@ async function chooseAnchor(app:AppBench,id:string,anchor:string):Promise<void>{
   await openDetails(app,'anchor-section','anchor-section-summary');
   if(screen.getByTestId('anchor-row-'+anchor).getAttribute('aria-selected')!=='true')await app.click('anchor-row-'+anchor);
   expect(screen.getByTestId('anchor-row-'+anchor)).toHaveAttribute('aria-selected','true');
-}
-async function type(app:AppBench,id:string,value:string):Promise<void>{
-  act(()=>{fireEvent.change(screen.getByTestId(id),{target:{value}});});await app.flush();
 }
 async function confirm(app:AppBench,id:string):Promise<void>{
   await waitFor(()=>expect(screen.getByTestId(id)).not.toBeDisabled());
@@ -212,7 +196,7 @@ async function operation(app:AppBench,op:Op,step:number):Promise<OpResult>{
       if(app.has('knife-confirm-inheritor')){
         await app.click('knife-confirm-inheritor');
         await waitFor(()=>expect(app.has('add-name')||app.has('conflict-dialog')||root(app)!==before).toBe(true));
-        if(app.has('add-name')){await type(app,'add-name','split-'+step);await confirm(app,'add-save');}
+        if(app.has('add-name')){await typeInto(app,'add-name','split-'+step);await confirm(app,'add-save');}
       }
     }else{
       if(picks.length<2)return false;
@@ -222,7 +206,7 @@ async function operation(app:AppBench,op:Op,step:number):Promise<OpResult>{
       await confirm(app,'merge-confirm');
       await waitFor(()=>expect(app.has('merge-options-dialog')).toBe(true));
       await app.click('merge-parent-none');
-      if(op.pick%2===0){await app.click('merge-property-new');await type(app,'merge-property-new-name','merge-'+step);}
+      if(op.pick%2===0){await app.click('merge-property-new');await typeInto(app,'merge-property-new-name','merge-'+step);}
       else await app.click('merge-property-inherit');
       await confirm(app,'merge-options-confirm');
       await waitFor(()=>expect(!app.has('merge-options-dialog')||app.has('conflict-dialog')).toBe(true));
@@ -286,7 +270,7 @@ async function operation(app:AppBench,op:Op,step:number):Promise<OpResult>{
         const next=entries[i+1]?.start.year??2000;
         const newYear=entry.start.year+5;
         if(newYear>=next||entry.end!==null&&newYear>=entry.end.year)return false;
-        await type(app,'anchor-interval-start-'+entry.anchor.id+'-year',String(newYear));
+        await typeInto(app,'anchor-interval-start-'+entry.anchor.id+'-year',String(newYear));
         await confirm(app,'save-button');
       }else{
         verify=()=>expect(row(root(app),id)?.series.entries.some(e=>e.anchor.id===entry.anchor.id)??false).toBe(false);
@@ -328,15 +312,15 @@ async function roundTrip(app:AppBench,before:Manifest,after:Manifest):Promise<vo
   // 道具は確定後の通常の入口から降り、画面のメニューで履歴を戻す。
   await app.click('tool-edit.select');
   expect(recorded(root(app))).toEqual(after);
-  await menu(app,'edit',COMMAND_ID.EditUndo);
+  await runLabeledMenuCommand(app,'edit',COMMAND_ID.EditUndo);
   expect(recorded(root(app))).toEqual(before);
-  await menu(app,'edit',COMMAND_ID.EditRedo);
+  await runLabeledMenuCommand(app,'edit',COMMAND_ID.EditRedo);
   expect(recorded(root(app))).toEqual(after);
 }
 
 async function saveZip(app:AppBench,zip:{bytes?:Uint8Array;count:number},after:Manifest):Promise<Extract<LoadResponse,{ok:true}>>{
   const beforeSave=zip.count;
-  await menu(app,'file',COMMAND_ID.FileSave);
+  await runLabeledMenuCommand(app,'file',COMMAND_ID.FileSave);
   if(app.has('overwrite-confirm'))await app.click('overwrite-confirm');
   await waitFor(()=>expect(zip.count).toBeGreaterThan(beforeSave));
   await waitFor(()=>expect(app.store.getState().projectDirty).toBe(false));
@@ -348,7 +332,7 @@ async function saveZip(app:AppBench,zip:{bytes?:Uint8Array;count:number},after:M
 async function reopen(app:AppBench,loaded:Extract<LoadResponse,{ok:true}>,after:Manifest):Promise<void>{
   const old=root(app);
   app.api.next=async()=>loaded;
-  await menu(app,'file',COMMAND_ID.FileOpen);
+  await runLabeledMenuCommand(app,'file',COMMAND_ID.FileOpen);
   await waitFor(()=>expect(app.has('repair-dialog')||root(app)!==old).toBe(true));
   expect(app.has('repair-dialog')).toBe(false);
   expect(root(app)).not.toBe(old);
@@ -358,7 +342,7 @@ async function reopen(app:AppBench,loaded:Extract<LoadResponse,{ok:true}>,after:
 async function runSequence(seed:number,ops:readonly Op[],direct=false,resident=false,gap=false){
   const base=fixture(direct,gap);
   const zip:{bytes?:Uint8Array;count:number}={count:0};
-  const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<Root>>,base,({api})=>{
+  const app=await mountApp(latestStore,base,({api})=>{
     const save=async(request:SaveRequest):Promise<SaveResponse>=>{
       zip.bytes=buildTmap(request);zip.count++;
       return {ok:true,path};
@@ -417,12 +401,12 @@ async function runSequence(seed:number,ops:readonly Op[],direct=false,resident=f
     // 主検査では各手順で実際の「開く」を実行する。こちらは同じ履歴を保持したまま操作列全体を
     // 往復させ、直前の 1 手の比較では見つからない履歴の取り違えを検出する。
     for(let i=snapshots.length-2;i>=0;i--){
-      await menu(app,'edit',COMMAND_ID.EditUndo);
+      await runLabeledMenuCommand(app,'edit',COMMAND_ID.EditUndo);
       expect(recorded(root(app)),`resident undo ${i}`).toEqual(snapshots[i]);
     }
     expect(app.text('app-can-undo')).toBe('0');
     for(let i=1;i<snapshots.length;i++){
-      await menu(app,'edit',COMMAND_ID.EditRedo);
+      await runLabeledMenuCommand(app,'edit',COMMAND_ID.EditRedo);
       expect(recorded(root(app)),`resident redo ${i}`).toEqual(snapshots[i]);
     }
     expect(app.text('app-can-redo')).toBe('0');
@@ -436,27 +420,23 @@ describe('Q102 実Appの5〜10手の混在列',()=>{
     const kinds:Kind[]=['split','merge','reparent','anchorEdit','interval','anchorDelete','overlap'];
     const sequence=kinds.map(kind=>({kind,pick:4}));
     const result=await runSequence(10201,sequence);
-    console.log('Q102 fixed',result);
     expect(result.done).toHaveLength(7);
   });
   it.each([10202,10203,10204,10205,10206,10207,10208,10209,10210,10211,10212,10213])('乱数種 %s',async(seed)=>{
     const sequence=operations(seed);
     const result=await runSequence(seed,sequence);
-    console.log('Q102 result',seed,result);
     expect(result.done.length).toBeGreaterThanOrEqual(5);
     expect(result.done.length).toBeLessThanOrEqual(10);
   });
   it.each([10214,10215,10216,10217,10218,10219,10220,10221])('重なりと錨の編集・直轄領を混ぜる乱数種 %s',async(seed)=>{
     const sequence=variantOperations(seed);
     const result=await runSequence(seed,sequence,true);
-    console.log('Q102 variant result',seed,result);
     expect(result.done.length).toBeGreaterThanOrEqual(5);
     expect(result.done.length).toBeLessThanOrEqual(10);
   });
   it.each([10204,10209,10214,10221])('履歴を保持した列全体を元へ戻してやり直す %s',async(seed)=>{
     const variant=seed>=10214;
     const result=await runSequence(seed,variant?variantOperations(seed):operations(seed),variant,true);
-    console.log('Q102 resident result',seed,result);
     expect(result.done.length).toBeGreaterThanOrEqual(5);
   });
 });
@@ -501,7 +481,6 @@ describe('Q102 反証と追加の境界例',()=>{
 
   it.each([10256,10258])('遅れて出る競合・無変更を含む10手の固定種 %s',async(seed)=>{
     const result=await runSequence(seed,extendedOperations(seed),true,false,false);
-    console.log('Q102 boundary result',seed,result);
     expect(result.done.length).toBeGreaterThanOrEqual(5);
     expect(result.conflictRounds).toBeGreaterThan(0);
   });

@@ -1,10 +1,10 @@
 // 変異検査（history.ts 全体38件、基準 master a1d9178f）で見つけた検査の漏れ。直接関わる検査3
-// ファイル35件と、広い範囲6ファイル85件でも残った4件を検出する。本体の変更はない。
+// ファイル35件と、広い範囲6ファイル85件でも検出漏れとなった4件を検出する。本体の変更はない。
 
 import { describe, expect, it } from 'vitest';
 
 import { createCommandResult } from './result';
-import { defineCommandKind, type Command } from './command';
+import { type Command } from './command';
 import {
   createHistory,
   execute,
@@ -12,8 +12,6 @@ import {
   undo,
   withLimit,
 } from './history';
-
-const KIND = defineCommandKind('test/history-mutation');
 
 // 実行・取り消し・やり直しで結果がすべて異なるコマンド。やり直しは最初の実行で採番した ID を
 // 復元する（教訓 5.20）ため、実際の処理では実行とやり直しの挙動が異なることがある。
@@ -23,7 +21,6 @@ function distinctCommand(): Command<number> {
     result: createCommandResult({}),
   });
   return {
-    kind: KIND,
     label: 'distinct',
     execute: step(10),
     undo: step(-10),

@@ -24,11 +24,14 @@ import { createShape, createTerritoryRing, createHoleRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonthDay } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
-import type {
-  BaseMapReference,
-  DomainProject,
-  FeatureHistory,
-  ProjectSettings,
+import { isParsed, parseManifest } from './boundary';
+import {
+  manifestToProject,
+  serialize,
+  type BaseMapReference,
+  type DomainProject,
+  type FeatureHistory,
+  type ProjectSettings,
 } from './serialize';
 import { DEFAULT_UI_SETTINGS } from './default-ui-settings';
 
@@ -38,7 +41,7 @@ export const CAL = getCalendar('gregorian');
 
 // Non-default透過度（アルファ）so the round-trip test proves alpha is persisted
 // and restored verbatim (U33 spec 行23-26 / AC1・AC5), not silently reset to 1.
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 0.5, 0.75);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 0.5, 0.75);
 
 /** A square territory ring (4 vertices) placed at (ox, oy) with the given size. */
 export function squareVertices(prefix: string, ox: number, oy: number, size: number) {
@@ -51,7 +54,7 @@ export function squareVertices(prefix: string, ox: number, oy: number, size: num
 }
 
 /** A leaf feature whose single territory ring is a square at (ox, oy). */
-export function squareLeaf(id: string, name: string, ox: number, oy: number, size = 10) {
+export function squareLeaf(id: string, name: string, ox: number, oy: number, size = 10, parentId?: string) {
   const verts = squareVertices(id, ox, oy, size);
   const ring = createTerritoryRing(
     asRingId(`${id}-r`),
@@ -62,6 +65,7 @@ export function squareLeaf(id: string, name: string, ox: number, oy: number, siz
     createBasicAttributes(name, 0, 100),
     COLOR,
     createShape([ring]),
+    parentId === undefined ? {} : { parentId: asFeatureId(parentId) },
   );
   return { feature, vertices: verts };
 }
@@ -117,6 +121,24 @@ export const DEFAULT_BASEMAP: BaseMapReference = {
   source: '@preset/equirectangular-world',
   meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
 };
+
+/** 既定の設定・背景地図・表示設定で、歴史の列だけを渡して書類を作る。 */
+export const projectOf = (histories: readonly FeatureHistory[]): DomainProject => ({
+  histories,
+  settings: DEFAULT_SETTINGS,
+  baseMap: DEFAULT_BASEMAP,
+  uiSettings: DEFAULT_UI_SETTINGS,
+});
+
+/** 保存して読み直した書類（JSON を通す）。 */
+export function reopen(project: DomainProject): DomainProject {
+  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(project))));
+  if (!isParsed(parsed)) throw new Error('検査の材料を読み直せない');
+  return manifestToProject(parsed.manifest);
+}
+
+/** 地物の無い書類。 */
+export const emptyProject = (): DomainProject => projectOf([]);
 
 /** Wrap a snapshot's features + vertices into a single-anchor history at year. */
 export function singleAnchorHistory(

@@ -1,12 +1,5 @@
-// U33 の隣接グラフ。四色塗分けの入力であり、再配色を行うかどうかの判定基準にもなる。
-// 選択された作中時間における面情報の集合について、同一階層で境界を共有する組（隣接関係）を表す
-// （FR-101）。
-//
-// このモジュールは隣接関係そのものは算出しない。共有境界の算出は依存する U10 / U11 の責務である
-// （仕様 §やらないこと）。受け取ったグラフを安定した決定的な形（並べ替えた節点一覧と正規化した無向
-// 辺）に整え、彩色結果が入力だけで決まるようにする（教訓 5.19 決定性）。
-//
-// グラフの構築と差分比較は純粋で決定的であり、入力を変更しない。
+// 隣接グラフ。面情報どうしの隣接を、いつも同じ並びで持つ。隣接そのものは
+// `adjacency-from-features.ts` が求める。
 
 import type { FeatureId } from '../ids';
 import { idToString } from '../ids';
@@ -17,40 +10,22 @@ export interface AdjacencyEdge {
   readonly b: FeatureId;
 }
 
-/**
- * 正規化された決定的な隣接グラフ。並べ替えた節点一覧と、各節点から並べ替えた隣接節点一覧への写像を
- * 持つ。自己辺は除かれ、各無向辺は双方向に 1 回ずつ現れる。
- * 正規化を単一の真実源に保つため、このモジュールの全構築または差分の入口で構築する。
- */
+/** 隣接グラフ。地物も隣も id の順に並び、辺は両方の側に 1 回ずつ入る。 */
 export interface AdjacencyGraph {
-  /** ID 順に並べた全節点。処理順を安定させるための並びである（教訓 5.19）。 */
+  /** ID 順に並べた全節点。処理順を安定させるための並びである。 */
   readonly nodes: readonly FeatureId[];
   /** 節点 ID から、ID 順に並べた隣接節点一覧への写像。 */
   readonly neighbors: ReadonlyMap<FeatureId, readonly FeatureId[]>;
-  /**
-   * このグラフの節点集合と無向辺集合を表す、比較可能な正規化済み署名。
-   * 構築時に 1 回だけ算出する（{@link computeAdjacencySignature} を参照）。
-   * 再配色の判定では、比較のたびに辺集合を並べ替えて結合せず、この算出済みの文字列同士を比較する。
-   */
+  /** 地物と辺の全部を表す文字列。隣接が変わったかの比較に使う。作るときに 1 回だけ求める。 */
   readonly signature: string;
 }
 
-/**
- * 文字列に変換済みの 2 つの ID を比較する。{@link buildAdjacencyGraph} 内の比較関数は、
- * 各 ID の文字列を最初に 1 回だけ `idStr` に求めてキャッシュし、すべての比較と署名作成で再
- * 利用する。比較ごとに {@link idToString} を 2 回呼び出したり（O(V·d·log d) 回の無駄な呼び出し）、
- * {@link computeAdjacencySignature} で節点や辺ごとに呼び出し直したりするのを避けるためである。
- * 比較自体は従来と同じ辞書順なので、決定性は変わらない。
- */
+/** id の文字列どうしを比べる。呼び出し側は、id を 1 回だけ文字列に直して使い回す。 */
 function compareStr(sa: string, sb: string): number {
   return sa < sb ? -1 : sa > sb ? 1 : 0;
 }
 
-/**
- * 節点集合と辺一覧から正規化済みの隣接グラフを構築する。節点と各隣接節点一覧は ID 順に並ぶ。
- * 自己辺（a===b）と重複辺は無視する。`nodes` に含まれない節点を参照する辺も無視する（指定された節点
- * 集合に対して閉じたグラフになる）。純粋関数であり、入力を変更しない。
- */
+/** 地物と辺から隣接グラフを作る。自分への辺、重複した辺、`nodes` に無い地物への辺は無視する。 */
 export function buildAdjacencyGraph(
   nodes: Iterable<FeatureId>,
   edges: Iterable<AdjacencyEdge>,
@@ -66,9 +41,6 @@ export function buildAdjacencyGraph(
     adj.get(edge.a)?.add(edge.b);
     adj.get(edge.b)?.add(edge.a);
   }
-  // 各 ID の文字列表現を 1 回だけ求め、すべての並べ替え比較と署名作成で再利用する。
-  // 比較ごとに idToString を 2 回呼んだり、computeAdjacencySignature で節点や辺ごとに再
-  // 計算したりしないためである。
   const idStr = new Map<FeatureId, string>();
   for (const id of nodeSet) {
     idStr.set(id, idToString(id));
@@ -85,10 +57,9 @@ export function buildAdjacencyGraph(
 }
 
 /**
- * 既に正規化したグラフの一部の隣接一覧を差し替える（B177）。replacements は新規・消失・辺に影響した
- * 節点をすべて含み（消失した節点は空集合）、存続する節点については変更後の完全な隣接先を持つ。
- * 変更された節点とそれに接する節点だけ、一覧を組み直す。元のグラフは変更しない。節点集合・隣接の
- * 並び・署名は、全体の構築と同じ正規化を使う。
+ * 隣接グラフの一部だけを差し替える。`replacements` には、増えた・消えた・辺が変わった地物をすべて
+ * 入れる（消えた地物は空の集合）。残る地物には、変更後の隣接する地物をすべて入れる。結果は全体を
+ * 作り直した場合と同じになる。
  */
 export function patchAdjacencyGraph(
   previous: AdjacencyGraph, nodes: Iterable<FeatureId>,
@@ -127,12 +98,7 @@ export function neighborsOf(graph: AdjacencyGraph, id: FeatureId): readonly Feat
   return graph.neighbors.get(id) ?? [];
 }
 
-/**
- * 正規化済みのグラフデータから、一意に比較できる署名を算出する。全構築と差分構築から 1 回だけ
- * 呼ばれ、結果はグラフの {@link AdjacencyGraph.signature} にキャッシュされる。同じ節点集合と同じ
- * 共有境界を持つ 2 つのグラフは、挿入順にかかわらず同じ文字列になる。再配色の判定はこの結果の状態を
- * 表すキーで行う（教訓 5.6）。
- */
+/** 地物と辺の全部を表す文字列を作る。 */
 function computeAdjacencySignature(
   nodes: readonly FeatureId[],
   neighbors: ReadonlyMap<FeatureId, readonly FeatureId[]>,
@@ -147,22 +113,7 @@ function computeAdjacencySignature(
       if (sid < sn) edges.push([sid, sn]);
     }
   }
-  // 並べ替えは不要である。節点も隣接一覧も ID 順に並んでおり、`sid < sn` の辺だけをその順に
-  // 集めるため、辺の並びは最初から `(sid, sn)` 順になっている（B177）。
-  //
-  // 孤立した節点も含めることで、辺のない節点が追加された場合も署名が異なるようにする。
-  // JSON で符号化することで、区切り文字（','、';'、'|'）を含む ID の衝突を防ぐ。
-  // 単一の節点 "a,b" が 2 つの節点 "a" と "b" と同じ署名になると、再配色の判定が実際の隣接変化を
-  // 見逃してしまうためである。
+  // 地物も隣も id の順なので、並べ替えは要らない。隣の無い地物も入れる。区切り文字でつなぐと、
+  // 区切り文字を含む id が別のグラフと同じ文字列になるので、JSON にする。
   return JSON.stringify([nodes.map(strOf), edges]);
-}
-
-/**
- * グラフの節点集合と無向辺集合を表す、比較可能な正規化済み署名を返す。
- * 構築時に 1 回だけ算出されグラフ上にキャッシュされる（教訓 5.6: 呼び出し経路ではなく結果状態で
- * 変化を検出する）。この関数はキャッシュされた値を O(1) で返すため、繰り返しの再配色判定で辺集合を
- * 並べ替え直すことがない。
- */
-export function adjacencySignature(graph: AdjacencyGraph): string {
-  return graph.signature;
 }

@@ -114,7 +114,7 @@ describe('buildRepairNamer', () => {
     const drop = repairOptionsFor(inc).find((o) => o.id === REPAIR_OPTION.DropOrphanHistory);
     expect(drop).toBeDefined();
     const text = repairOptionText(drop!, inc, namer);
-    expect(text).toContain('持ち主のない歴史（中に地物の記録 4 件）');
+    expect(text).toContain('対応する地物がない歴史（中の地物の記録 4 件）');
     expect(text).not.toContain('空');
     // 名前の引き先が無い呼び出しでも「空」とは言わない（U14 の文も直した）。
     expect(repairOptionText(drop!)).not.toContain('空');
@@ -189,8 +189,7 @@ describe('buildRepairNamer', () => {
   });
 });
 
-// 取り込み（増分 8A〜8E）で、呼び名の規則を `conflict/participant-name.ts` の 1 か所にまとめた（B83）。
-// 修復ダイアログの側で変わったのは、見えない文字だけの名前を名前と見なさないことと、紀元前の年の書き方。
+// 呼び名の規則は `conflict/participant-name.ts` の 1 か所にある（B83）。見えない文字だけの名前は名前と見なさない。
 describe('修復ダイアログの呼び名は重なり解決と同じ規則を通る', () => {
   const PROJECT = project([
     history('z-1', [[-300, [feature('z-1', 'leaf', '​ ')]]]),

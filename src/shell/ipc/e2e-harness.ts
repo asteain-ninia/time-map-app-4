@@ -1,28 +1,16 @@
-// E2E 専用のテストハーネスが層をまたいで共有する約束事（開発ガイド §5.33）。
+// E2E だけの入口の約束。`E2E_TEST=1` で起動したときだけ、ファイルを選ぶ画面を出さずに `.gimoza` を
+// 開ける。
 //
-// 目的: Playwright for Electron から実データ（.gimoza）をネイティブダイアログなしで読み込む経路を、
-// E2E_TEST=1 のときだけ有効にする。
-// 経路は 3 層を通る。
-// - メインプロセス (shell/main/index.ts): E2E_TEST=1 のときだけ webPreferences.additionalArguments
-//   にフラグを追加する
-// - プリロード (shell/preload/index.ts): process.argv にフラグがあるときだけ contextBridge で E2E
-//   ブリッジを公開する
-// - レンダラー (ui/e2e/harness.ts): ブリッジがあるときだけ window.__E2E__ に操作を登録する
+// - メインプロセスが、preload の起動の引数に印を足す。
+// - preload は、印があるときだけ、入口があることを画面へ伝える。
+// - 画面（`ui/e2e/harness.ts`）は、伝わったときだけ `window.__E2E__` を作る。
 //
-// フラグと公開名はこのファイルだけで定義し、両側の単体テスト（e2e-harness.test.ts / preload.test.ts
-// / ui/e2e/harness.test.ts）で固定する。文字列が偶然一致することに頼らないためである。
-//
-// 本番ビルド（E2E_TEST 未設定）ではフラグが追加されないため、プリロードもレンダラーも何も
-// 公開しない。ブリッジ自体は I/O を一切持たず、ハーネスが有効であることを示すだけである。
-// 実際の読み込みはレンダラーが既存の typed IPC（LoadDropped）を通じて行う。
-// IPC 契約（contract.ts）は変更していない。
-//
-// 層: shell/ipc。Electron を import しない純粋モジュールであり、レンダラーからも import できる。
+// 本番では印が付かないので、何も公開しない。読み込みは、ドラッグ＆ドロップと同じ道を通る。
 
-/** メインプロセスからプリロードへ渡すフラグ。Chromium の switch と衝突しない名前にしている。 */
+/** メインプロセスから preload へ渡す印。 */
 export const E2E_HARNESS_ARGV_FLAG = '--tmap-e2e-harness';
 
-/** プリロードが contextBridge で公開する E2E ブリッジのグローバル名（`window.timeMapE2E`）。 */
+/** preload が画面に公開する名前（`window.timeMapE2E`）。 */
 export const E2E_HARNESS_BRIDGE_KEY = 'timeMapE2E';
 
 /** プリロードが公開する E2E ブリッジの型。有効であることを示すプロパティだけを持つ。 */
@@ -30,24 +18,17 @@ export interface E2eHarnessBridge {
   readonly harness: true;
 }
 
-/**
- * メインプロセス側。E2E モードならフラグを、そうでなければ空配列を返す。
- * 戻り値は webPreferences.additionalArguments にそのまま渡す。
- * 本番では空配列となり、プリロードの argv には何も追加されない。
- */
+/** E2E なら印、そうでなければ空の配列。`webPreferences.additionalArguments` に渡す。 */
 export function e2eHarnessAdditionalArguments(e2eTest: boolean): readonly string[] {
   return e2eTest ? [E2E_HARNESS_ARGV_FLAG] : [];
 }
 
-/** プリロード側。process.argv にメインプロセスが追加したフラグがあるかを判定する。 */
+/** 起動の引数に印があるか。 */
 export function isE2eHarnessArgv(argv: readonly string[]): boolean {
   return argv.includes(E2E_HARNESS_ARGV_FLAG);
 }
 
-/**
- * レンダラー側。グローバル（window）にプリロードが公開した E2E ブリッジがあれば返す。
- * `harness: true` でないなど形式が異なるものは、存在しないものとして扱う。
- */
+/** preload が公開した入口があれば返す。形が違えば、無いものとする。 */
 export function readE2eHarnessBridge(host: object): E2eHarnessBridge | null {
   const candidate = (host as Record<string, unknown>)[E2E_HARNESS_BRIDGE_KEY];
   if (typeof candidate !== 'object' || candidate === null) return null;

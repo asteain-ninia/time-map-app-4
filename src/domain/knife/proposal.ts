@@ -1,24 +1,6 @@
-// U26 — split edit-proposal assembly (FR-44 / FR-93 / FR-94 / FR-95).
-//
-// Pure domain logic that turns a geometric {@link SplitResult} + the user's
-// 継承先選択 (InheritanceChoice) + the非継承側 properties (from U23's add flow) into
-// ONE indivisible {@link SplitEditProposal} for U13 (spec §実装方針 8 / FR-59 一体
-// 性). The proposal bundles, as a single value:
-//   - the継承先側 feature: SAME feature id / parent / anchors の同一性を保ったまま形状
-//     だけが分割後へ変化 (FR-44),
-//   - the非継承側 new terminal feature: a fresh id, U23 properties, and上位領域を元
-//     末端地物から初期継承 (FR-44 と整合),
-//   - every newly-minted vertex (両側のリングが参照する; 教訓5.20 依存データも保存),
-//   - 旧→新頂点対応写像 (VertexRemap) — the material the split confirm
-//     (`editing/apply-carve-proposal.ts`) repoints every citation through to引き継ぐ共有頂点関係
-//     (FR-95). This unit GENERATES the map; the confirm applies it.
-//
-// 集約地物は受け取らない (FR-44 / 教訓5.25): assembly takes the geometry SplitResult,
-// which is only produced for a leaf target by split-geometry's gate.
-//
-// ID minting is delegated to injected ports so the proposal stays pure and
-// deterministic (NFR 5.8 / 教訓5.37); redo replays the recorded ids rather than
-// re-minting (教訓5.20) — the ids live in the returned snapshot as plain data.
+// 分割の編集案を組み立てる。引き継ぎ先の片は、id・上位領域・歴史の錨をそのままに、形だけが変わる。
+// ほかの片は、新しい id の末端地物になる。確定と、頂点の付け替えの適用は
+// `editing/apply-carve-proposal.ts` が行う。
 
 import { type WorldCoordinate } from '../coordinate';
 import { storedCoordinate } from '../geo/index';
@@ -47,43 +29,25 @@ import { REUSE_ALWAYS, seedFromGroups, type VertexReuseCheck, type VertexSeed } 
 import { arrangeIslands } from './islands';
 import type { EdgeCutPoint, SplitResult, SplitSide } from './split-geometry';
 
-// ---------------------------------------------------------------------------
-// 継承先選択 (spec §成果物 InheritanceChoice 相当)
-// ---------------------------------------------------------------------------
-
-/**
- * Which PIECE keeps the original feature's identity (FR-93 / HB3-5/19 n-way). The
- * non-chosen pieces each become a new terminal feature. The UI seeds this from the
- * 小さい方 preview but the user confirms it (教訓5.3/5.4: UI 文脈を第一候補に, never a
- * fixed default).
- *
- * `inheritIndex` selects the piece that retains the original identity.
- */
+/** 元の地物を引き継ぐ片。画面で利用者が選ぶ。 */
 export interface InheritanceChoice {
-  /** n-way: index into `SplitResult.pieces` that keeps the original identity. */
+  /** 引き継ぐ片の、`SplitResult.pieces` での番号。 */
   readonly inheritIndex: number;
 }
 
-/** n-way factory (HB3-5/19): pick the piece at `inheritIndex` to keep the original identity. */
+/** 番号から、引き継ぎ先の選択を作る。 */
 export function createInheritanceChoiceAt(inheritIndex: number): InheritanceChoice {
   return { inheritIndex };
 }
 
-// ---------------------------------------------------------------------------
-// MultiPolygon → Shape (mint ring + vertex ids; 片落とし禁止 教訓5.1)
-// ---------------------------------------------------------------------------
-//
-// 片の輪は、片が共有する 1 つの頂点の表から組む（`piece-vertices.ts` の `buildPieceShape`。穴あけと同じ 1 本）。
-// 切り口の上の座標は、継承先の側でも新しくできた地物の側でも同じ頂点 id になる（FR-95 / Codex H2）。
-
 /**
- * 元の地物が引いている頂点から、片の輪を組むときの種を作る（B136）。分けた片の輪に同じ座標が出てきたら、
- * 新しい id を採番せずに元の頂点をそのまま使う。
+ * 元の地物が使う頂点のうち、片の輪でも使い回すもの。片の輪に同じ座標が出てきたら、新しい
+ * id を付けずに元の頂点を使う。
  *
- * 使い回すのは、後ろの錨に一度も出てこない頂点だけ（`reusable`・`seedFromGroups`。`vertex-reuse.ts`）。
- * 同じ座標に重なる古い頂点が 2 つ以上あるときは、その全部が後ろの錨に出てこないときだけ先の 1 つを種にし
- * （後のほうは `buildRemap` で先のほうへ畳む）、1 つでも出てくるなら種にしない（全部が新しい id へ
- * 寄る。畳んだ先が後ろで動いていると、畳んだ元を引く後ろの錨の記録が壊れる ―― GPT の 3 回目の審査）。
+ * 使い回すのは、新しい年の歴史の錨に出てこない頂点だけである（`vertex-reuse.ts`）。
+ * 同じ座標に元の頂点が 2 つ以上あれば、その全部が新しい年に出てこないときだけ、先の 1 つを使う。
+ * 1 つでも出てくるなら使い回さない。まとめた先が新しい年に動いていると、まとめた元を使う新しい
+ * 年の記録が壊れるためである。
  */
 function buildExistingSeed(
   target: LeafFeature,
@@ -94,25 +58,9 @@ function buildExistingSeed(
 }
 
 /**
- * True iff EVERY ring of `shape` has at least {@link minRingVertexCount} (3; 一周の輪は 1。
- * 世界の全部を囲む外周は 0) vertices — the same最低 3 頂点 invariant the geometry layer enforces on its boolean
- * output (split-geometry `everyOuterRingHasMinVertices` + U06 `checkRing` /
- * INVARIANT_VIOLATION.TooFewVertices).
- *
- * The geometry层's check is partial — `everyOuterRingHasMinVertices` only inspects
- * each piece's OUTER ring (index 0). A degenerate HOLE ring (quantized down to <3
- * vertices) that slips through is silently mis-handled by {@link
- * nestRingsByContainment}: {@link ringStrictlyContains} returns false for any
- * length<3 ring, so the degenerate ring finds no containing parent and is demoted
- * to a TOP-LEVEL territory (a phantom, area≈0 piece) rather than dropped or
- * rejected — and {@link isAlternationValid} cannot catch it because a parentless
- * territory is a structurally valid alternation. We therefore re-assert the ≥3
- * 頂点 invariant at the proposal gate so such a
- * ring fails LOUDLY instead of committing a phantom territory into a Shape. Under
- * the production pipeline (executeSplit → checkSplittable → U06 boolean ops) the
- * R2 defense already rejects degenerate rings upstream, so this guard never fires
- * there; it hardens the public assembly entry point against a hand-built or
- * future-changed SplitResult (defense-in-depth, 教訓5.26).
+ * すべての輪に、必要な頂点があるか（普通の輪は 3、一周の輪は 1、世界の全部を囲む外周は 0）。分割の
+ * 計算は外周だけを調べるので、穴もここで確かめる。頂点の足りない穴を通すと、どの領土にも
+ * 入らないとみなされて、面積の無い領土になる。
  */
 function everyRingHasMinVertices(shape: Shape): boolean {
   for (const ring of shape.rings) {
@@ -121,112 +69,78 @@ function everyRingHasMinVertices(shape: Shape): boolean {
   return true;
 }
 
-// ---------------------------------------------------------------------------
-// SplitEditProposal (spec §成果物 SplitEditProposal 相当)
-// ---------------------------------------------------------------------------
-
 /**
- * A共有辺途中切断点 carried on the proposal (FR-95). It pins the cut coordinate to a
- * specific edge of the ORIGINAL target feature (by container key + edge start),
- * so the split confirm (`editing/apply-carve-proposal.ts`) can find the共有相手 (partner)
- * edge and insert the same cut vertex there. The two edge endpoint vertex ids let it
- * match the partner edge (an edge of another feature citing BOTH endpoints — i.e. a
- * shared edge). This is the material U26 generates; the confirm does the insertion.
+ * 元の面の辺の途中にできた、切り口の点。同じ辺を共有する隣の地物にも、確定のときに同じ頂点を
+ * 入れる。隣の辺は、両端の頂点の id で探す。
  */
 export interface SplitSharedEdgeCut {
-  /** The original target feature whose edge the cut crosses. */
+  /** 切った面。 */
   readonly featureId: FeatureId;
-  /** The ring of that feature carrying the crossed edge. */
+  /** 切った辺がある輪。 */
   readonly ringId: RingId;
-  /** Index of the edge's start vertex within the ring's vertexId list. */
+  /** 辺の始点の、輪の中での番号。 */
   readonly edgeStartIndex: number;
-  /** The crossed edge's endpoint vertex ids (for partner-edge matching). */
+  /** 辺の両端の頂点。 */
   readonly edgeStartVertexId: VertexId;
   readonly edgeEndVertexId: VertexId;
-  /** The quantize-aligned cut-point coordinate (same node on both features). */
+  /** 切り口の座標。目盛りに丸めてある。 */
   readonly cutCoordinate: WorldCoordinate;
 }
 
 /**
- * The indivisible split edit案 for U13 (spec §実装方針 8 / FR-94). Carries the
- * 継承先側更新 + 非継承側新規生成 + 新頂点 as ONE value; U13 applies it (and any
- * 競合解決) as a single undo unit (FR-73 / FR-94). The proposal is opaque to U13:
- * the host's U13 port reads these fields to apply the change and to wire共有頂点
- * via U11 (using `vertexRemap`). 部分確定禁止 (FR-59): every field is applied together.
+ * 分割の編集案。引き継ぎ先の変更・新しい地物・新しい頂点を、1 回で元に戻せる 1 つの
+ * 確定としてまとめて適用する。
  */
 export interface SplitEditProposal {
-  /** The feature kept whole (SAME id; only its shape changes — FR-44). */
+  /** 引き継ぎ先の地物。id は変わらない。 */
   readonly inheritorFeatureId: FeatureId;
-  /** The継承先側 feature's new shape (form change of the original feature). */
+  /** 引き継ぎ先の新しい形。 */
   readonly inheritorShape: Shape;
-  /**
-   * The newly-created non-inheritor terminal features (fresh ids; FR-44 / HB3-5/19
-   * n-way). For a 2-piece split this has length 1; a k+1-piece split has k. Each
-   * inherits the original's parent + the shared U23 default properties.
-   */
+  /** 新しい末端地物。上位領域は、元の地物と同じ。 */
   readonly newFeatures: readonly LeafFeature[];
-  /** Every newly-minted vertex BOTH features reference (教訓5.20 依存データ). */
+  /** 片が使う新しい頂点の全部。 */
   readonly vertices: readonly Vertex[];
-  /** 旧→新頂点対応写像 (FR-95) — the split confirm repoints every citation through it. */
+  /** 元の頂点と、分けた後の頂点の対応。 */
   readonly vertexRemap: VertexRemap;
-  /**
-   * 共有辺途中切断点情報 (FR-95) — the cut points where the分断線 crossed an existing
-   * target edge mid-way. The split confirm inserts each into the partner feature's
-   * edge too (FR-95). Empty when no edge was cut mid-way (closed cut, or all
-   * crossings hit existing nodes).
-   */
+  /** 辺の途中の切り口。無ければ空。 */
   readonly sharedEdgeCuts: readonly SplitSharedEdgeCut[];
-  /** Feature ids the command touches (継承先 + 新規); for symmetric notify (教訓5.23). */
+  /** 確定で触る地物（引き継ぎ先と新しい地物）。 */
   readonly touchedFeatureIds: readonly FeatureId[];
 }
 
 export interface AssembleSplitInput {
-  /** The original target leaf feature (its identity continues on the継承先側). */
+  /** 切る前の地物。 */
   readonly target: LeafFeature;
-  /** The vertex store BEFORE the split (for old-vertex coordinate lookup). */
+  /** 切る前の頂点の表。 */
   readonly store: ReadonlyMap<VertexId, Vertex>;
   readonly result: SplitResult;
   readonly choice: InheritanceChoice;
   readonly nonInherited: NewFeatureProperties;
   readonly ids: ShapeToolIdPorts;
-  /**
-   * 元の頂点を再利用してよいかの判定（`createVertexReuseCheck`。より新しい年の歴史の錨に出てくる id
-   * は再利用しない）。省略時は常に再利用する（より新しい年の歴史の錨が無い場面・テスト用）。
-   */
+  /** 元の頂点を使い回してよいかの判定（`createVertexReuseCheck`）。省略すると、いつも使い回す。 */
   readonly reusable?: VertexReuseCheck;
 }
 
 /**
- * Assemble the {@link SplitEditProposal} (spec §成果物 主関数 3). The継承先 side is
- * decided by `choice.inheritIndex`; that side rebuilds the ORIGINAL feature's shape
- * (same id / parent / attributes / anchors continue — FR-44), and the other side
- * becomes a NEW leaf feature carrying the U23 properties and the original's parent
- * (FR-44 と整合). All minted vertices from BOTH sides are bundled (教訓5.20), and the
- * old→new vertex remap is produced for U11 (FR-95).
+ * 分割の編集案を組み立てる。`choice.inheritIndex` の片が元の地物を引き継ぎ、ほかの片は新しい
+ * 末端地物になる。
  */
 export function assembleSplitProposal(input: AssembleSplitInput): SplitEditProposal {
   const { target, store, choice, nonInherited, ids } = input;
 
-  // n-way piece selection (HB3-5/19): the inheritor keeps the original identity; every
-  // OTHER piece becomes a new feature.
   const pieceCount = input.result.pieces.length;
-  // Resolve ONE effective index and reuse it for BOTH the inheritor pick AND the
-  // non-inheritor filter. If they diverge (e.g. an out-of-range/stale UI index after a
-  // re-cut produced fewer pieces), pieces[0] would become BOTH the inheritor shape and a
-  // new feature — a phantom duplicate piece (Sonnet review HB3-5/19, 教訓5.7系の堅牢性).
+  // 範囲の外の番号は、ここで直してから使う。直さないと、先頭の片が、引き継ぎ先と新しい地物の
+  // 両方になる。
   const rawIndex = choice.inheritIndex;
   const inheritIndex = rawIndex >= 0 && rawIndex < pieceCount ? rawIndex : 0;
-  // 割れない島は引き継ぎ先に付くので（B69）、渡された結果の引き継ぎ先によらず、ここで決めた引き継ぎ先で組み直す。
+  // 切らない島は引き継ぎ先に付くので、ここで決めた引き継ぎ先で組み直す。
   const result = arrangeIslands(input.result, inheritIndex);
   const pieces = result.pieces;
   const inheritSide = pieces[inheritIndex]!;
   const newSides = pieces.filter((_, i) => i !== inheritIndex);
 
-  // ONE shared vertex pool across ALL pieces so a shared-seam coordinate resolves to the
-  // SAME minted VertexId on every piece (FR-95 / Codex H2 generalized). Build the
-  // inheritor first so the seam ids it mints are reused (not re-minted) by the others.
-  // 座標の変わらない元の頂点は id と体をそのまま使う（B136。穴あけと同じ作法）。ただし後ろの錨に
-  // 出てくる頂点は除く（GPT の審査の指摘。`reusable`）。
+  // 全部の片で 1 つの頂点の表を使い、切り口の同じ座標が同じ id になるようにする。座標の変わらない
+  // 元の頂点は、そのまま使う。新しい年の歴史の錨に出てくる頂点は除く。
   const pool = createCarvePool(target, store, inheritSide.world !== undefined, input.reusable);
   const existing = buildExistingSeed(target, store, input.reusable ?? REUSE_ALWAYS);
   const build = ({ area, world }: SplitSide, prior?: ReturnType<typeof priorRingsOf>): BuiltPieceShape => {
@@ -238,14 +152,10 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   const builtInherit = build(inheritSide, priorRingsOf(target.shape, store));
   const builtNews = newSides.map((side) => build(side));
 
-  // 継承先: keep the original feature, swap only its shape (form change; FR-44).
   const inheritorShape = builtInherit.shape;
 
-  // 非継承側: each remaining piece is a NEW terminal feature carrying the SAME shared
-  // U23 default properties (one shared default, not per-piece forms) + inherited parent.
-  // 非継承側は元の地物の上位領域を継ぐ（上位領域初期継承; FR-44）。写すのは記録の生の所属で、その年の実効の
-  // 上位領域（`hierarchy/effective-parent.ts`）ではない。上位領域がその年に存在しなくても P を写し、P が戻る年に
-  // 片も P の下へ入る（B191 の計画の D8。`editing/raw-parent-on-write.b191.test.ts`）。
+  // 上位領域は、記録の `parentId` をそのまま写す。その年に上位領域が存在しなくても写す。
+  // 最上位として書くと、上位領域が戻る年に、片だけが外れる。
   const optional = newFeatureOptional(target.parentId, nonInherited.kindLabel);
   const newFeatures = builtNews.map((built) =>
     createLeafFeature(
@@ -263,10 +173,7 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
     ...builtNews.map((b) => b.byCoord),
   ], pool.endRemap);
 
-  // U07 / FR-24: the re-parented hierarchy on EVERY piece MUST satisfy the 領土→穴→領土→…
-  // alternation. buildPieceShape builds it by containment so this holds by
-  // construction; we assert it (教訓5.26: 確定前に同じサービスで検証) so a future change
-  // that breaks alternation fails loudly. Delegated to U07's validator (過少共有 5.30).
+  // 領土と穴が交互になっているか。
   if (
     !isAlternationValid(inheritorShape) ||
     builtNews.some((b) => !isAlternationValid(b.shape))
@@ -274,9 +181,7 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
     throw new Error('split produced an invalid ring hierarchy (FR-24 alternation)');
   }
 
-  // FR-44 最低 3 頂点 / 教訓5.26: every ring (outer AND hole, every piece) must clear the
-  // ≥3 頂点 invariant（一周の輪は 1 点から、世界の全部を囲む外周は 0 点）. Re-assert the same invariant the geometry layer enforces so a degenerate ring fails loudly here rather than committing a
-  // phantom territory into a Shape.
+  // 穴も含めて、すべての輪の頂点の数を確かめる。
   if (
     !everyRingHasMinVertices(inheritorShape) ||
     builtNews.some((b) => !everyRingHasMinVertices(b.shape))
@@ -285,8 +190,6 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
     throw new Error('split produced a degenerate ring (FR-44 最低3頂点)');
   }
 
-  // FR-95: carry the共有辺途中切断点情報 from the geometry result onto the proposal,
-  // pinned to the ORIGINAL target's edges so the host can resolve the partner edge.
   const sharedEdgeCuts = result.edgeCuts.map((cut) =>
     toSplitSharedEdgeCut(target.id, cut),
   );
@@ -302,10 +205,7 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
   };
 }
 
-/**
- * Convert a geometry {@link EdgeCutPoint} into a proposal {@link SplitSharedEdgeCut}. 穴あけも同じ 1 本を使う
- * （範囲が元の地物の外周に接するとき。`drill/proposal.ts`）。
- */
+/** 切り口を、編集案に入れる形に直す。穴あけも使う（`drill/proposal.ts`）。 */
 export function toSplitSharedEdgeCut(featureId: FeatureId, cut: EdgeCutPoint): SplitSharedEdgeCut {
   return {
     featureId,
@@ -313,13 +213,13 @@ export function toSplitSharedEdgeCut(featureId: FeatureId, cut: EdgeCutPoint): S
     edgeStartIndex: cut.edgeStartIndex,
     edgeStartVertexId: cut.edgeStartVertexId,
     edgeEndVertexId: cut.edgeEndVertexId,
-    // 切り口は片の頂点と同じ保存形式で持つ（B113）。分割の幾何計算は連続した経度を使うため、継ぎ
-    // 目の向こうの切り口が片の頂点と一致せず、確定処理が内部エラーで拒否されていた。
+    // 片の頂点と同じ、保存形式の経度に直す。連続した経度のままでは、日付変更線の向こうの切り口が
+    // 片の頂点と一致しない。
     cutCoordinate: storedCoordinate(cut.coordinate),
   };
 }
 
-/** Every vertex id referenced by the target leaf's rings. */
+/** 面の輪が使う頂点の id の全部。 */
 function collectVertexIds(target: LeafFeature): ReadonlySet<VertexId> {
   const set = new Set<VertexId>();
   for (const ring of target.shape.rings) {
@@ -328,17 +228,7 @@ function collectVertexIds(target: LeafFeature): ReadonlySet<VertexId> {
   return set;
 }
 
-// ---------------------------------------------------------------------------
-// U13 wiring — adapt SplitEditProposal → EditProposal<Snapshot> (FR-94, §実装方針8)
-// ---------------------------------------------------------------------------
-
-/**
- * Adapt a {@link SplitEditProposal} into a U13 {@link EditProposal} (FR-94 /
- * §実装方針8). The anchored feature is the継承先 (its identity continues); the
- * complete split (継承先更新 + 非継承側新規 + 頂点 + 共有継続) rides in the opaque
- * snapshot so U13 confirms ALL of it as ONE indivisible undo unit. `anchorTime` is
- * the start the edit confirms at (supplied by the caller — UI 文脈優先, 教訓5.3).
- */
+/** 分割の編集案を、確定の手続きに渡す形に直す。`anchorTime` は、画面で見ている歴上点。 */
 export function toEditProposal(
   proposal: SplitEditProposal,
   anchorTime: TimePoint,

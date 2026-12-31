@@ -2,11 +2,10 @@
 // 経路ごとに、確定の後の「ほかの面情報の歴史の錨の
 // 始まりの並び」と「共有頂点でつながっていない境の行」（`detectUnsharedSeamInconsistencies`）を固定する。
 //
-// アプリが隣の境へ出し入れする経路は部品（`src/domain/editing/shape-neutral-vertex.ts`）へ寄せてあり、題に「S6 で寄せた」など
-// と書く（経路 1・2 は S2、4・7 は S3、6 は S4、3・5 は S6）。所有者の答え（2026-12-11: 歴史の錨を増やさない）のとおり
-// 「増えない」を期待し、部品が断る形（前の年に重なり・T 字ができる）だけが、見ている年に錨を立てる。利用者が自分で頂点を
-// 削除・追加する経路 8・9 は、頂点がまっすぐな所にあっても、見ている年の錨から効く（所有者の答え 2026-12-13）。経路 10（合体の付け替え）は問 2 の段
-// Q2-9 で寄せる。題の頭の「経路 N」は計画 §1.2 の番号（段の班が grep で引く）。
+// アプリが隣の境へ頂点を出し入れする経路は部品（`src/domain/editing/shape-neutral-vertex.ts`）へ寄せてあり、歴史の錨を
+// 増やさない。部品が断る形（前の年に重なり・T 字ができる）だけが、見ている年に歴史の錨を立てる。利用者が自分で頂点を
+// 削除・追加する経路 8・9 は、頂点がまっすぐな所にあっても、見ている年の歴史の錨から効く。題の「経路 N」と「SN」は、
+// 計画の経路と段の番号。
 //
 // 画面と同じ確定の束ね（`createLiveKnifeBinding` などの `startProcess`・`applyResolutionsWithProgressFor`）を通す。
 //
@@ -59,13 +58,13 @@ import {
   createVertexDeleteBinding,
 } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
 import { featuresAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { buildVertexDeletePlan } from './vertex-delete';
 import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
 import { withOwnVertex } from '../test-support/own-vertex';
 import { drillOnScreen, splitOnScreen } from '../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -117,13 +116,6 @@ function history(records: readonly (readonly [number, Face])[], end?: number): F
     },
   };
 }
-
-const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
-  histories,
-  settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  uiSettings: DEFAULT_UI_SETTINGS,
-});
 
 /** 分割・穴あけの競合解決では、新しくできた地物（id が `k-`・`d-` で始まる）を優先する。 */
 const preferMade = (a: FeatureId, b: FeatureId): FeatureId => (/^(k|d)-/.test(String(a)) ? a : b);

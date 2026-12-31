@@ -1,6 +1,6 @@
-// 年の区間（半開区間の列）の加減算と、歴史の錨の系列を区間の境目で分割する・切り取るための関数群。存続期間の編集・
-// 所属変更・存在の読み取り（`hierarchy/existence.ts`）から使われる。存在するかどうかの規則は持たないため、
-// `hierarchy/existence.ts` も `interval-edit.ts` も読み込まない（読み込むと循環参照になる）。純粋関数。
+// 年の区間（始まりを含み、終わりを含まない区間の列）の足し引きと、歴史の錨の系列を区間の境で
+// 分ける・切る関数。存在判定の決まりは持たない。循環参照になるので、`hierarchy/existence.ts` と
+// `interval-edit.ts` は読み込まない。
 
 import { createAnchor } from '../anchor';
 import {
@@ -17,7 +17,7 @@ import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare, intervalsOverlap, isWithin } from '../time/normalized';
-import type { TimePoint } from '../time/time-point';
+import type { TimePoint, TimeValue } from '../time/time-point';
 
 /** 半開区間 [start, end)。`end === null` は「ずっと先まで」。 */
 export interface TimeInterval {
@@ -26,7 +26,7 @@ export interface TimeInterval {
 }
 
 /** `a < b`（null は無限大）。 */
-export function endsBefore(a: TimePoint | null, b: TimePoint | null, calendar: Calendar): boolean {
+export function endsBefore(a: TimeValue | null, b: TimeValue | null, calendar: Calendar): boolean {
   if (a === null) return false;
   if (b === null) return true;
   return compare(a, b, calendar) < 0;
@@ -91,12 +91,9 @@ export function insideAny(t: TimePoint, intervals: readonly TimeInterval[], cale
 }
 
 /**
- * 系列を時刻 `t` で 2 つに分割する（`t` で有効な歴史の錨が `t` より前に始まっていて、`shouldSplit` が
- * 真のときだけ）。後半は前半のコピーで、**前半の終わりを引き継ぐ**（終わりのある錨を分割しても、後半がその
- * 終わりより先へ続かない）。錨を同じ内容のまま分割する処理はすべてこれを使う（集約地物の空の区間を末端地物にする
- * 処理 `aggregate-leaf-period.ts`、競合解決で削りを止める年 `ui/consistency-resolution.ts` など。開発ガイド §
- * 5.44）。時刻が暦に無いかどうかは確認しない（呼び出し元は記録や検出から得た時刻を渡す）。分割しない場合は同じ
- * 系列を返す。
+ * 系列を `t` で 2 つに分ける。条件は、`t` に効いている歴史の錨が `t` より前に始まり、`shouldSplit`
+ * が真であること。後半は前半のコピーで、元の終わりを引き継ぐ。分けない場合は同じ系列を返す。
+ * 歴史の錨を同じ内容のまま分ける処理はすべてこれを使う。`t` が暦に存在するかは調べない。
  */
 export function splitSeriesAt(
   series: AnchorSeries,
@@ -122,7 +119,7 @@ export function boundariesOf(intervals: readonly TimeInterval[]): TimePoint[] {
   return intervals.flatMap((iv) => (iv.end === null ? [iv.start] : [iv.start, iv.end]));
 }
 
-/** 系列を `times` の順に {@link splitSeriesAt} で割る（`t` をまたぐ錨の id は前の片に残る）。 */
+/** 系列を `times` の順に {@link splitSeriesAt} で分ける。元の id は、前の側に残る。 */
 export function splitSeriesAtTimes(
   series: AnchorSeries,
   ownerId: FeatureId,
@@ -133,13 +130,10 @@ export function splitSeriesAtTimes(
   return times.reduce((out, t) => splitSeriesAt(out, ownerId, t, calendar, shouldSplit), series);
 }
 
-// --- 区間を指定して居なくする ------------------------------------------------------
-
 /**
- * 系列の `cuts` の区間で、その地物を存在しない状態にする（歴史の錨を区間の境目で分割し、区間内の
- * 部分を取り除く）。残る部分の最初の断片は元の錨の id を保ち、2 つ目以降はコピーに一意な id を
- * 振る。残る部分の終わりが元の有効な終わりと異なる場合は、明示的に終わりを設定する（そこに
- * 途切れができる）。純粋関数。
+ * 系列の `cuts` の区間で、地物を存在しない状態にする。区間の境界で分け、区間内を取り除く。残る
+ * 最初の部分は元の id を持ち、2 つ目からは新しい id にする。残る部分の終わりが元と違えば、終わりを
+ * 設定する。
  */
 export function cutSeries(
   series: AnchorSeries,
@@ -155,8 +149,8 @@ export function cutSeries(
     pieces.forEach((piece, k) => {
       const sameEnd =
         piece.end === null ? end === null : end !== null && compare(piece.end, end, calendar) === 0;
-      // 終わりの無い歴史の錨は、次の錨の始まりで区切られている。次の錨が切り取られて無くなるなら、
-      // その始まりを明示的な終わりとして設定する（設定しないと、残る錨がその先まで続いてしまう）。
+      // 終わりの無い歴史の錨は、次の始まりで区切られている。次が切られて無くなるなら、その始まりを
+      // 終わりとして書く。書かないと、その先まで続いてしまう。
       const next = series.entries[i + 1];
       const nextSurvives = next !== undefined && !insideAny(next.start, cuts, calendar);
       const keepOwnEnd = sameEnd && (entry.end !== null || next === undefined || nextSurvives);
@@ -215,10 +209,9 @@ export function intersectIntervals(
 }
 
 /**
- * 編集の前 `before` と後 `after` で入れ替わった・増えた・消えた系列を返す（**参照で比較する**。編集で変更されなかった
- * 系列は同じ参照のまま返る）。順序は `after` にあって `before` にない系列、続いて `before` にあって `after` にない
- * 系列。編集前後の系列を比較する箇所はすべてこれを使う（開発ガイド §5.44）。持ち主の id で引いて比較すると、同じ
- * 地物の系列が 2 本ある記録で、変更していない系列まで入れ替わったと数えてしまう。
+ * 編集の前後で、入れ替わった・増えた・消えた系列。参照で比べる。並びは、`after` だけにあるもの、
+ * `before` だけにあるものの順。持ち主の id で引いて比べると、同じ地物の系列が 2 本ある記録で、
+ * 変えていないものまで数えてしまう。
  */
 export function changedHistories(
   before: readonly FeatureHistory[],
@@ -229,7 +222,7 @@ export function changedHistories(
   return [...after.filter((h) => !inBefore.has(h)), ...before.filter((h) => !inAfter.has(h))];
 }
 
-/** {@link changedHistories} の系列の持ち主（重なりなし。並びは同じ）。 */
+/** {@link changedHistories} の系列の持ち主（重複なし。並びは同じ）。 */
 export function changedHistoryIds(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],

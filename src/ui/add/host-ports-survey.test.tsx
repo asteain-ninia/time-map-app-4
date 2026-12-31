@@ -15,34 +15,11 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { FakeContext2D } from '../../render/fake-canvas';
 import type { DrawPrimitive } from '../../render/map-renderer';
 
 import { createAddHostPorts } from './host-ports';
 import type { FrameSummary } from './host-frame';
-import { hostPortsOptions } from './fixtures';
-
-function stubCanvas(): FakeContext2D {
-  const ctx = new FakeContext2D();
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
-    () => ctx as unknown as CanvasRenderingContext2D,
-  );
-  vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockImplementation(
-    () =>
-      ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 800,
-        bottom: 600,
-        width: 800,
-        height: 600,
-        toJSON: () => ({}),
-      }) as DOMRect,
-  );
-  return ctx;
-}
+import { hostPortsOptions, stubCanvas } from './fixtures';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -75,7 +52,6 @@ describe('createAddHostPorts — the persistent survey slot (U37 / FR-15)', () =
   it('survey primitives persist across tool-overlay draws and redraws; only drawSurvey([]) clears', () => {
     stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     let frame: FrameSummary | null = null;
     const ports = createAddHostPorts(mount, hostPortsOptions({
@@ -118,6 +94,5 @@ describe('createAddHostPorts — the persistent survey slot (U37 / FR-15)', () =
     expect(frame!.point).toBe(0);
 
     ports.dispose();
-    mount.remove();
   });
 });

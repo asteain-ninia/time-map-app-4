@@ -4,7 +4,6 @@
 
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { history } from '../domain/deletion/fixtures';
@@ -16,17 +15,11 @@ import { createShape, createTerritoryRing } from '../domain/ring';
 import { createVertex } from '../domain/vertex';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 type Pt = readonly [number, number];
@@ -49,7 +42,7 @@ it.each([
 ] as const)('B384・B409: %sは、理由を画面に出し、点を残して描き直しへ戻れる', async (_, region, reason) => {
   const alert = vi.fn();
   vi.stubGlobal('alert', alert);
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project(SQUARE));
+  const app = await mountApp(latestStore, project(SQUARE));
   await app.moveTo(1200);
   await app.click('mode-view');
   await app.click('feature-list-item-A');

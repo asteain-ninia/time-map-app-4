@@ -1,9 +1,7 @@
 // FR-107 close ブリッジ（レンダラ側の起動経路）の契約テスト.
 //
-// これまで欠けていたのは「main の close 要求を受け取って quitGuard を起動する経路」
-// そのもの: FileOpsController は `registerWindowClose` でランナーを host に預け、
-// App.tsx はそれを ref に持つだけで、**誰も呼ばなかった**。この単位はその ref と
-// U15 typed IPC (`timeMapApi.onCloseRequest`) を繋ぐ薄い接着層で、以下を固定する:
+// FileOpsController が `registerWindowClose` で預けたランナーの ref と、IPC
+// （`timeMapApi.onCloseRequest`）を繋ぐ薄い接着層で、以下を固定する:
 //   - 判定は登録済みランナー（= 未保存確認ガード）の結果をそのまま返す;
 //   - ランナー未登録 / 例外 / 非 boolean は **false（閉じない）**（fail-closed）;
 //   - IPC ブリッジが無い環境（vitest/jsdom）では何も購読しない（honest no-op）。

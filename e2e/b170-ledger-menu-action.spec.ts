@@ -1,13 +1,9 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { MENU_ITEM_KIND } from '../src/domain/context-menu/items';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { enterEditMode, launchApp, loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 async function chooseWithKeyboard(page: Page, kind: string): Promise<void> {
   const menu = page.getByTestId('context-menu');
@@ -29,15 +25,12 @@ for (const trigger of ['Shift+F10', 'ContextMenu', 'mouse'] as const) {
     try {
       const a = leafTile('syn-0000', 0, 0, 10, 10);
       const b = leafTile('syn-0001', 20, 0, 10, 10);
-      const path = test.info().outputPath('project.gimoza');
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, buildTmap({ manifest: serialize({
-        ...buildEmptyProject(),
+      const path = writeProjectFile('project.gimoza', {
         histories: [
           history('syn-0000', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
           history('syn-0001', [{ year: 0, features: [b.feature], vertices: b.vertices }]),
         ],
-      }), baseMapImage: new Uint8Array() }));
+      });
       expect(await loadProject(page, path)).toBe('loaded');
       await enterEditMode(page);
       const row = page.getByTestId('feature-list-item-syn-0000');

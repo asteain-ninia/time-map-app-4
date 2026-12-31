@@ -3,9 +3,20 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  ADD_TOOL_KIND, confirmShape, CONFIRM_STATUS, drawnVertices, joinedFaceShape, longEdgeStartIndexes, placeVertex, pressFirst, readCircling, startSession, updatePreview,
-  type AddSession, type ShapeDraft,
+  ADD_TOOL_KIND,
+  confirmShape,
+  CONFIRM_STATUS,
+  drawnVertices,
+  joinedFaceShape,
+  placeVertex,
+  pressFirst,
+  readCircling,
+  startSession,
+  updatePreview,
+  type AddSession,
+  type ShapeDraft,
 } from '../domain/add/index';
+import { longEdgeStartIndexes } from '../domain/geo/long-edge';
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
@@ -19,6 +30,7 @@ import { resolveWorldArea } from '../domain/world-ring/recorded-shape';
 import { sameWorldLand, worldAreaOfPlanar } from '../domain/world-ring/world-land';
 import { circlingRing, ordinaryRing, type WorldArea } from '../domain/world-ring/world-ring';
 import { buildAddPrimitives } from '../render/add-batch';
+import { randomIndexOf } from '../test-support/random';
 import { createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { project, Y } from './fixtures-vanish-shape';
@@ -27,13 +39,6 @@ import { UI_COMMAND_LABEL } from './shell/command-result';
 
 const FIRST = 'first';
 type Step = LonLat | typeof FIRST;
-function randomOf(seed: number): (count: number) => number {
-  let state = seed;
-  return (count) => {
-    state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
-    return Math.floor((state / 0x80000000) * count);
-  };
-}
 /** 一周する線を引いて最初の点を押し、折り返す・足す・極へ下ろす点を続ける。東西と上下の向きも混ぜる。 */
 function randomSteps(pick: (count: number) => number): Step[] {
   const west = -180 + 10 * pick(4);
@@ -104,7 +109,7 @@ function confirmedLand(draft: ShapeDraft): WorldArea {
 
 describe('最初の点を押した後に続けて描いた形', () => {
   it('角を手で置いた形・仮の塗り・飛び地と、確定した土地が同じである。次の点の予告も、置いた後と同じ形である', () => {
-    const pick = randomOf(11);
+    const pick = randomIndexOf(11);
     const seen = { corner: 0, coast: 0 };
     for (let i = 0; i < 800; i += 1) {
       const steps = randomSteps(pick);

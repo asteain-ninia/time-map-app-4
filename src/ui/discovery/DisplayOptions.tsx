@@ -1,32 +1,17 @@
-// 表示の設定（オプションバーの「表示 ▾」ポップオーバー。増分 4 の中身 7 / C7）。
+// 表示の設定（オプションバーの「表示 ▾」）。
 //
-// **これが直すもの**: 表示制御パネルは可変長の一覧の**後ろ**に置かれていたので、
-// `offsetTop` が 28,546px（63 画面ぶん下）になり、実装済みなのに誰も辿り着けなかった
-// （現状分析 C7 / V5 の 36.4 秒）。オプションバーの設定欄へ移すと 1 クリックで開く。
-//
-// **中身は 4 つ**（設計書 §E.1 の V5(b) / G-6 / G-22）:
-//   1. **種別（FR-40 の札）ごとに 1 行**、各行に［非表示］［薄く表示］［強調］の 3 トグル
-//   2. 点／線／面 の軸（表示と強調。既存の 2 つをそのまま連れてくる）
-//   3. **深さの強調**（G-6。`setEmphasizedDepth` は UI の表示条件の状態
-//      （`filter-state.ts`）に在るのに呼び出し元が 1 つも無かった＝現状.md R8）
-//   4. 不透明度・階層深度で隠す・個別非表示の一括再表示・強調をすべて解除
-//
-// **［薄く表示］は不透明度 0.25 固定・確定不要・もう一度押すと解除・取り消しの対象外**
-// （設計書 §E.1 の V5(b)）。データを変えないので取り消しの単位に載せない（§D.7）。
-//
-// **置き方**（増分 3 の「吸着 ▾」と同じ作法。`src/ui/add/SnapOptions.tsx` が手本）:
-//   - `position: fixed` にしてアンカーの矩形から座標を出す（帯は `overflow: hidden`）
-//   - `.display-options__panel[hidden] { display: none }` を **必ず書く**（教訓 5.56:
-//     クラスの `display` は `[hidden]` に勝つので、閉じているのに 0,0 に居座って
-//     下のボタンのクリックを奪う）
-//   - **背面を覆う板を置かない**（K-2）。閉じるのは document の pointerdown を聞く形
+// - 位置は `position: fixed` でアンカーの矩形から出す（帯が `overflow: hidden` なので、中に置くと
+//   切れる）。
+// - `.display-options__panel[hidden] { display: none }` を消さない。クラスの `display` は
+//   `[hidden]` に勝つので、閉じていても左上に残って下のボタンのクリックを奪う。
+// - 背面を覆う要素は置かず、document の pointerdown で閉じる。
 
 import { useEffect, useMemo, useState } from 'react';
 import { useStore } from 'zustand';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { featureDisplayName } from '../../domain/feature';
-import { derivedDepths, isDepthUndefined } from '../../domain/hierarchy';
+import { derivedDepths, isDepthUndefined } from '../../domain/hierarchy/depth';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
 
@@ -65,7 +50,6 @@ const KIND_ROWS: readonly {
   { axis: FEATURE_KIND_AXIS.Area, label: FILTER_STRINGS.kindAreaLabel, testid: 'area' },
 ];
 
-/** 種別（札）の 3 トグル（並びは 設計書 §E.1 の V5(b) のとおり）。 */
 const LABEL_TOGGLES: readonly {
   readonly toggle: KindLabelToggle;
   readonly label: string;
@@ -84,7 +68,6 @@ export interface DisplayOptionsProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
   readonly getRoot: () => DomainProject;
   readonly getTime: () => TimePoint;
-  /** 開閉の報せ（`focusOwner` の導出。設計書 §D.1）。増分 5c で足した。 */
   readonly onOpenChange?: (open: boolean) => void;
 }
 
@@ -98,23 +81,19 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
   const mode = useStore(store, (s) => s.mode);
   const activeTool = useStore(store, (s) => s.activeTool);
   const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
-  // 増分 8E（G-12）: 赤道・0 度・180 度の強調（セッション限りの見え方）。
+  // 赤道・0 度・180 度の強調（セッション限りの見え方）。
   const gridEmphasisVisible = useStore(store, (s) => s.gridEmphasisVisible);
 
-  // 開閉そのものは共通の器（`shell/OptionPopover`）が持つ。ここが `open` を控えるのは
-  // **開いている間だけ数え直す**中身（種別の一覧・外れている知らせ）のためで、真実源は
-  // 器の側である（教訓 5.29: 二重の真実源を作らないので、書くのは器だけ・読むのはここだけ）。
+  // 開閉を持つのは `OptionPopover`。ここの控えは、開いている間だけ数え直すためのもの。
   const [open, setOpen] = useState(false);
 
-  // いま世界にある種別（札）を数える。**アプリは札の一覧を持っていない**（利用者が自由に書く
-  // 文字列）ので、そのときのデータから数え直すしかない。開いている間だけ数えれば足りるので、`open`
-  // を依存配列に入れて閉じている間は実行しない。
+  // 種別は利用者が自由に書く文字列なので、そのときのデータから数える。
   const kindLabels = useMemo<readonly { label: string; count: number }[]>(() => {
     if (!open) return [];
     const counts = new Map<string, number>();
     for (const f of featuresAt(getRoot(), getTime())) {
       const label = f.kindLabel ?? '';
-      // 教訓 5.18: 空かどうかは長さで決める。札の無いものは行を作らない。
+      // 空かどうかは長さで決める。札の無いものは行を作らない。
       if (label.length === 0) continue;
       counts.set(label, (counts.get(label) ?? 0) + 1);
     }
@@ -124,11 +103,8 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
   }, [open, getRoot, getTime, domain, currentTime]);
 
   /**
-   * 選んでいる地物が表示条件から外れているか（増分 4 の手直し E1 / 設計書 §D.6）。
-   *
-   * 外れていても「必ず描く」で地図には出る（規則 1）。**それを黙ってやらない**ための
-   * 知らせと、緩めるボタンの材料をここで作る。判定は一覧・描画・当たり判定と同じ
-   * 1 本（`hiddenReasonUnderFilter`）を通す（教訓 5.29）。
+   * 選んでいる地物は、表示条件から外れていても地図に描かれる。それを知らせて、条件を緩めるボタンを
+   * 出すために使う。
    */
   const hiddenSelection = useMemo(() => {
     if (!open || activeFeature === null) return null;
@@ -171,8 +147,7 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
       buttonClassName="display-options__button"
       panelClassName="display-options__panel"
       ariaLabel={FILTER_STRINGS.displayMenuLabel}
-      /* K-5「状態が移ったら閉じる」。旧版はこの 4 つを ref に控えて自分で比べていたが、
-         同じ判断が増分 5 で 3 枚に増えるので、器へ渡す 1 本の指紋に畳んだ。 */
+      /* モード・ツール・年・プロジェクトのどれかが変わったら閉じる。 */
       closeKey={`${mode}|${activeTool ?? ''}|${String(currentTime)}|${projectLoadNonce}`}
       /* 中身の行数（種別の一覧）が変わると高さが変わるので、置き場所を測り直す。 */
       measureKey={kindLabels}
@@ -181,15 +156,11 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
         onOpenChange?.(open);
       }}
     >
-      {/* 既存の表示制御パネルと **同じ testid** を持ち越す（T-1: 役割で維持する）。
-          置き場所が一覧の下からここへ移っただけで、役割は同じである。 */}
       {() => (
         <section className="display-filter" data-testid="display-filter">
           <h3 className="display-filter__title">{FILTER_STRINGS.sectionTitle}</h3>
           <p className="display-filter__help">{FILTER_STRINGS.sectionHelp}</p>
 
-          {/* 選んでいる地物が表示条件から外れているときの知らせ＋緩める導線（E1）。
-              **先頭に置く** ―― 開いた理由がまさにこれであることが多いからである。 */}
           {hiddenSelection !== null && (
             <div className="display-filter__hidden-notice" data-testid="display-hidden-notice">
               <p className="display-filter__hidden-title">
@@ -345,7 +316,6 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
             <p className="display-filter__emphasize-hint">{FILTER_STRINGS.emphasizeHint}</p>
           </fieldset>
 
-          {/* 深さの強調（G-6 / R8）。**`filter-state.ts` に在るのに呼び出し元が 1 つも無かった。** */}
           <div className="display-filter__depth">
             <label className="display-filter__depth-toggle">
               <input
@@ -369,8 +339,8 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
               disabled={!depthEmphasisActive}
               value={filter.emphasizedDepth ?? 0}
               onCommit={(depth) => {
-                const result = validateDepthThreshold(depth);
-                if (result.ok) store.getState().setFilterEmphasizedDepth(result.value);
+                const valid = validateDepthThreshold(depth);
+                if (valid !== null) store.getState().setFilterEmphasizedDepth(valid);
               }}
             />
             <p className="display-filter__depth-hint">{FILTER_STRINGS.emphasizeDepthHint}</p>
@@ -387,7 +357,6 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
             {FILTER_STRINGS.emphasizeClearAllLabel}
           </button>
 
-          {/* 不透明度（既存）。 */}
           <label className="display-filter__opacity" title={FILTER_STRINGS.opacityHint}>
             <span>
               {FILTER_STRINGS.opacityLabel}: {filter.opacity.toFixed(2)}
@@ -401,8 +370,8 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
               step={OPACITY_STEP}
               value={filter.opacity}
               onChange={(e) => {
-                const result = validateOpacity(Number(e.target.value));
-                if (result.ok) store.getState().setFilterOpacity(result.value);
+                const opacity = validateOpacity(Number(e.target.value));
+                if (opacity !== null) store.getState().setFilterOpacity(opacity);
               }}
             />
           </label>
@@ -431,8 +400,8 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
               disabled={!depthActive}
               value={filter.depthThreshold ?? 0}
               onCommit={(depth) => {
-                const result = validateDepthThreshold(depth);
-                if (result.ok) store.getState().setFilterDepthThreshold(result.value);
+                const valid = validateDepthThreshold(depth);
+                if (valid !== null) store.getState().setFilterDepthThreshold(valid);
               }}
             />
             <p className="display-filter__depth-hint">{FILTER_STRINGS.depthHint}</p>
@@ -449,9 +418,8 @@ export function DisplayOptions<S>(props: DisplayOptionsProps<S>): JSX.Element {
             {FILTER_STRINGS.showAllHiddenLabel(hiddenCount)}
           </button>
 
-          {/* 増分 8E（G-12 / FR-13）: 緯経線グリッドの強調。**地物の表示条件とは別のもの**
-              なので、地物の「強調をすべて解除」では外れない。保存ファイルに書かず、
-              読むだけでも切り替えられる（グリッドの表示切替と同じ「セッション限りの見え方」）。 */}
+          {/* 緯経線グリッドの強調。地物の表示条件とは別で、「強調をすべて解除」では外れない。
+             保存しない。 */}
           <fieldset className="display-filter__grid" data-testid="display-filter-grid">
             <legend>{FILTER_STRINGS.gridGroupLabel}</legend>
             <label className="display-filter__kind" title={FILTER_STRINGS.gridEmphasisHint}>
@@ -484,12 +452,9 @@ function kindAxisJaLabel(axis: FeatureKindAxis): string {
 }
 
 /**
- * 「表示 ▾」をオプションバーの設定欄へ **常設で** 差し込む配線（描画するものは無い）。
+ * 「表示 ▾」をオプションバーへ常設で差し込む（描画するものは無い）。
  *
- * **常設（`registerPersistentSlot`）にする理由**: 表示の設定は道具の状態ではない。
- * 読むだけのときも、道具を持っていないときも、面を描いている最中も同じように使える
- * 必要がある。道具の枠（`registerOptionSlot`）へ入れると、道具が帯を持ち直した瞬間に
- * 落ちて画面から消える（`option-bar.ts` の `claim` は持った瞬間に中身を空へ戻す）。
+ * ツールの枠（`registerOptionSlot`）へ入れると、ツールを持ち替えた瞬間に中身が空に戻って消える。
  */
 export function DisplayOptionsSlot<S>(props: {
   readonly store: StoreApi<SessionStore<S>>;

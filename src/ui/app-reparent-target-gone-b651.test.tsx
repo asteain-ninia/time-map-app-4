@@ -1,34 +1,23 @@
 // B651: 所属変更のツールが、表示中の年に存在しなくなった対象を持ったまま確定へ進まない。
 // 実際の App で、画面と同じ入口（地図・右サイドバー・一覧のチェック）から確かめる。
 
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
 import { REPARENT_STRINGS } from './reparent/strings';
 import { APP_STRINGS } from './shell/strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -47,8 +36,7 @@ const leaf = (tile: ReturnType<typeof leafTile>, name: string, year = 1000, end?
 const WORLD: readonly History[] = [leaf(A, 'エー'), leaf(B, 'ビー'), leaf(D, 'ディー'), leaf(E, 'イー', 1100)];
 
 async function mount(year: number): Promise<AppBench> {
-  Element.prototype.scrollIntoView = () => {};
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [...WORLD],
   });

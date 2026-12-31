@@ -16,12 +16,7 @@ import {
   squareCorners,
   targetSelectedFace,
 } from './helpers';
-
-const SIZES = [
-  { width: 1280, height: 800 },
-  { width: 1024, height: 700 },
-  { width: 800, height: 600 },
-] as const;
+import { WINDOW_SIZES } from './fixtures/window-fit';
 
 const HALF = 70;
 
@@ -66,7 +61,7 @@ async function openForm(page: Page, tool: 'knife' | 'drill' | 'area'): Promise<v
   await page.getByTestId('drill-confirm').click();
 }
 
-for (const size of SIZES) {
+for (const size of WINDOW_SIZES) {
   for (const tool of ['knife', 'drill', 'area'] as const) {
     test(`B472: ${String(size.width)}x${String(size.height)} で［保存］が 1 回の押下で効く（${tool}）`, async () => {
       const { app, page } = await launchApp();

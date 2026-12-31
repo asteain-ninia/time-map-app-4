@@ -12,8 +12,6 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchor } from '../../domain/anchor';
-import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
 import { parentExisting } from '../../domain/affiliation/decision';
 import { AffiliationDirectDomainError } from '../../domain/affiliation/direct-domain-refusal';
 import { msgAffiliationLaterDirectDomain } from '../../domain/affiliation/messages';
@@ -26,17 +24,19 @@ import {
   type ProcessResult,
 } from '../../domain/consistency/index';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
-import { FEATURE_KIND, createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
+import { FEATURE_KIND, createLeafFeature, type LeafFeature } from '../../domain/feature';
 import { shareCorners } from '../../domain/deletion/fixtures';
 import { createIdGeneratorState } from '../../domain/id-generator';
-import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
-import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
+import { checkConsistency, type DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
-import { createLiveAffiliationBinding, rejectionOfThrow } from '../consistency-binding';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { createLiveAffiliationBinding } from '../consistency-binding';
+import { project as projectOf } from '../fixtures-project';
+import { histOfFaces, recordedFeaturesAt, recordedVerticesAt } from '../fixtures-records';
+import { rejectionOfThrow } from '../rejection-of-throw';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -81,68 +81,23 @@ function square(
   return { feature, vertices: dropLastVertex ? vertices.slice(0, 3) : vertices };
 }
 
-function history(owner: string, entries: ReadonlyArray<{ readonly year: number; readonly face: Face }>): FeatureHistory {
-  return {
-    featureId: asFeatureId(owner),
-    series: {
-      entries: entries.map((e) =>
-        createAnchorEntry(
-          createAnchor(asAnchorId(`a-${owner}-${String(e.year)}`), {
-            features: [e.face.feature],
-            vertices: createVertexStore(e.face.vertices),
-          }),
-          Y(e.year),
-        ),
-      ),
-    },
-  };
-}
-
 /** 王国（州を持たない面。0 年と 3600 年に記録）と、その東隣の州（0 年から。王国の東の辺を共有する）。 */
 function project(kingdomAt3600: Face): DomainProject {
-  return {
-    histories: [
-      history('K', [
-        { year: 0, face: square('K', '王国', 0, 0, 30) },
-        { year: 3600, face: kingdomAt3600 },
-      ]),
-      history('C1', [{ year: 0, face: square('C1', '東州', 30, 0, 30, false, [square('K', '王国', 0, 0, 30)]) }]),
-    ],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
-function featuresAt(root: DomainProject, year: number): Feature[] {
-  const out: Feature[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
-  }
-  return out;
-}
-
-function verticesAt(root: DomainProject, year: number): Vertex[] {
-  const out: Vertex[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
-  }
-  return out;
+  return projectOf([
+    histOfFaces('K', [
+      { year: 0, face: square('K', '王国', 0, 0, 30) },
+      { year: 3600, face: kingdomAt3600 },
+    ]),
+    histOfFaces('C1', [{ year: 0, face: square('C1', '東州', 30, 0, 30, false, [square('K', '王国', 0, 0, 30)]) }]),
+  ]);
 }
 
 /** 画面と同じ道で、3200 年に州を王国の下へ移す確定。 */
 function reparentAt3200(root: DomainProject, parent: FeatureId = KINGDOM): ProcessResult<DomainProject> {
-  const r = buildAffiliationProposalForTargets(featuresAt(root, 3200), [PROVINCE], parentExisting(parent), {
+  const r = buildAffiliationProposalForTargets(recordedFeaturesAt(root, 3200), [PROVINCE], parentExisting(parent), {
     idState: createIdGeneratorState(0, 0),
     now: () => 1,
-    vertexStore: createVertexStore(verticesAt(root, 3200)),
+    vertexStore: createVertexStore(recordedVerticesAt(root, 3200)),
   });
   if (r.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${JSON.stringify(r)}`);
   let n = 0;
@@ -172,8 +127,8 @@ describe('所属変更: 後の年の形から直轄領を作れないときの�
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     if (result.status !== PROCESS_STATUS.Committed) return;
     for (const year of [3200, 3600]) {
-      expect(featuresAt(result.state, year).find((f) => f.id === KINGDOM)?.kind).toBe(FEATURE_KIND.Aggregate);
-      expect(featuresAt(result.state, year).find((f) => f.id === PROVINCE)?.parentId).toBe(KINGDOM);
+      expect(recordedFeaturesAt(result.state, year).find((f) => f.id === KINGDOM)?.kind).toBe(FEATURE_KIND.Aggregate);
+      expect(recordedFeaturesAt(result.state, year).find((f) => f.id === PROVINCE)?.parentId).toBe(KINGDOM);
     }
     expect(checkConsistency(result.state, calendar).inconsistencies).toEqual([]);
   });

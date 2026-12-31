@@ -1,6 +1,5 @@
-// 作図中の輪を描く部品。面・穴・飛び地の追加と、穴あけの範囲が使う。線の場所は `draft-outline.ts` が決める。
-//
-// サイズは画面座標で固定の px 値で受け取り（FR-17）、座標変換と日付変更線をまたぐ複製（FR-07）は U17 が行う。
+// 作図中の輪を描画する部品。面・穴・飛び地の追加と、穴あけの範囲の作図で使う。線を描く位置は
+// `draft-outline.ts` が決める。大きさは画面上の px。
 
 import type { DraftOutline } from './draft-outline';
 import type { DrawPrimitive } from './map-renderer';
@@ -33,9 +32,8 @@ export function placedEdgePrimitives({ placed }: DraftOutline, style: DraftShape
 }
 
 /**
- * 最後に配置した頂点から現在のプレビュー点までを結ぶカーソル追従のプレビュー辺と、
- * プレビューマーカー。プレビュー辺は、配置済みの頂点が 1 点以上あり、
- * かつプレビュー点があるときだけ描く（教訓 5.18: 配置済みだが未ホバーのときは辺を描かない）。
+ * 最後に置いた頂点からカーソルへの辺と、カーソルの位置の印。どちらかの点が無ければ、
+ * 辺は描かない。
  */
 export function previewPrimitives({ cursor }: DraftOutline, style: DraftShapeStyle, stroke: string): DrawPrimitive[] {
   const at = cursor.at(-1);
@@ -54,9 +52,8 @@ export function previewPrimitives({ cursor }: DraftOutline, style: DraftShapeSty
 }
 
 /**
- * 最後に配置した頂点から最初の頂点へ戻る半透明のクロージング線（仕様 §クロージング線半透明）。
- * 1〜2 点でつぶれたループを作らないよう、輪を閉じられるとき（`closable`）だけ描く（教訓 5.18）。
- * 色は辺の色（16 進 6 桁）にアルファ値 66（約 0.4）を付け、未完成の輪だと一目で分かるようにする。
+ * 最後に置いた頂点から最初の頂点へ戻る辺。輪を閉じられるとき（`closable`）だけ描く。色は、
+ * 辺の色（16 進 6 桁）に透明度 66（約 0.4）を付けて、まだ閉じていないことを示す。
  */
 export function closingPrimitives(
   { closing }: DraftOutline,

@@ -1,11 +1,8 @@
-// 集合演算へ渡す面から、相手に届かない頂点を省く。
+// 集合演算へ渡す面から、相手に届かない頂点を省く。頂点の多い海岸線を、たくさんの相手と比べるため。
 //
-// 頂点の多い海岸線を多くの相手と比べるとき、相手の近くを通る辺だけが共通部分を決める。相手の外接矩形より北・南・
-// 矩形どうしの間の経度のどれか 1 つの中を続けて通る頂点は、両端だけにしても、つなぐ辺が同じ範囲の中に収まる（どの範囲も
-// 凸である）。矩形の中の点から見た輪の回り方は変わらないので、共通部分も変わらない。残る頂点は座標の実体のままで、切り口の
-// 新しい点を作らない。省いた輪は矩形の外で自分と交わりうるので、共通部分の計算だけに使う。
-//
-// 純粋（I/O・時計・乱数なし）。
+// 相手の外接矩形より北だけ・南だけ・間の経度だけを通る頂点の続きは、両端だけにしても、
+// 共通部分は変わらない。新しい点は作らない。省いた輪は、相手から離れた所で自分と
+// 交わることがあるので、共通部分の計算だけに使う。
 
 import type { WorldCoordinate } from '../coordinate';
 import { QUANTIZE_SCALE } from '../geometry/quantize';
@@ -49,7 +46,7 @@ function windowsOf(area: GeoMultiPolygon): Windows {
   return { south, north, spans };
 }
 
-/** 頂点のある、相手に届かない範囲。`gap` は何番目の間か（いちばん西が 0）で、相手と同じ経度なら -1。 */
+/** 頂点のある、相手に届かない範囲。`gap` は西から何番目の間か。相手と同じ経度なら -1。 */
 interface Clear {
   readonly south: boolean;
   readonly north: boolean;
@@ -93,7 +90,7 @@ function nearRing(ring: GeoRing, windows: Windows): GeoRing | undefined {
   return kept.length === ring.length ? ring : kept;
 }
 
-/** `area` から、`other` に届かない頂点・輪・片を省いた形。`other` との共通部分は変わらない。 */
+/** `area` から、`other` に届かない頂点と輪を省いた形。 */
 export function nearWindows(area: GeoMultiPolygon, other: GeoMultiPolygon): GeoMultiPolygon {
   const windows = windowsOf(other);
   return area.flatMap(([outer, ...holes]) => {

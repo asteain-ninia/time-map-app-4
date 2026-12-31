@@ -33,16 +33,16 @@
 import { expect } from '../../test-support/fast-expect';
 import fc from 'fast-check';
 import { createAnchor, type Anchor, type AnchorSnapshot } from '../anchor';
-import { changeStart, createAnchorEntry, deleteAnchor, effectiveEnd, normalizeSeries, resolveAt, setEnd, validateSeries, withEntryEnd, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
+import { changeStart, createAnchorEntry, deleteAnchor, effectiveEnd, normalizeSeries, resolveAt, setEnd, validateSeries, withEntryEnd, endTime, type AnchorEntry, type AnchorSeries, type SeriesResult } from '../anchor-series';
 import { applyPastEdit } from '../anchor-series';
 import { makeAnchor } from '../anchor-series.arbitraries';
-import { type Command, type CommandOutcome, defineCommandKind } from '../command/command';
+import { type Command, type CommandOutcome } from '../command/command';
 import { createCommandResult } from '../command/result';
 import { canRedo, canUndo, execute, redo, undo, withLimit, type History } from '../command/history';
 import { createCompositeCommand } from '../command/command';
 import { getCalendar } from '../time/calendar';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
-import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
+import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint, type TimeValue } from '../time/time-point';
 import { compare } from '../time/normalized';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
 import { createBasicAttributes, createColorInfo } from '../attributes';
@@ -90,7 +90,7 @@ export function expectNoBadNumbers(s: AnchorSeries): void {
   }
 }
 
-export function checkTimePointFinite(t: TimePoint): void {
+export function checkTimePointFinite(t: TimeValue): void {
   expect(isFiniteNumber(t.year)).toBe(true);
   if (t.granularity === 'yearMonth' || t.granularity === 'yearMonthDay') {
     expect(isFiniteNumber(t.month)).toBe(true);
@@ -154,7 +154,7 @@ export function serializeSeries(s: AnchorSeries): SerializedSeries {
     entries: s.entries.map((e) => ({
       anchorId: e.anchor.id,
       start: e.start,
-      end: e.end,
+      end: endTime(e.end),
       features: e.anchor.snapshot.features,
       vertices: [...e.anchor.snapshot.vertices.byId.values()].map((v) => ({
         id: v.id,
@@ -199,9 +199,9 @@ export function viewSeries(s: AnchorSeries): unknown {
 }
 
 /**
- * {@link viewSeries} で、終了年を「実際に有効な終了年」として読んだ形。次の錨の開始年で切れる錨は、その年を
- * 終了年として書いてあっても書いていなくても同じ記録なので、同じものとして読む（`changeStart` はどちらで
- * 書いてあるかを区別しない）。
+ * {@link viewSeries} で、終了年を「実際に有効な終了年」として読み取った形式。次の錨の開始年で終了する錨は、
+ * その年を終了年として書いてあっても書いていなくても同じ記録なので、同じものとして扱う（`changeStart`
+ * はどちらで書いてあるかを区別しない）。
  */
 export function readSeries(s: AnchorSeries): unknown {
   return viewSeries({ entries: s.entries.map((e, i) => withEntryEnd(e, effectiveEnd(s.entries, i, cal))) });
@@ -214,8 +214,6 @@ export function readSeries(s: AnchorSeries): unknown {
 // values (the series is small), so undo/redo are deterministic replays that do
 // not depend on re-deriving anything.
 
-export const SERIES_EDIT = defineCommandKind('bughunt/series-edit');
-
 export function makeSeriesCommand(
   label: string,
   before: AnchorSeries,
@@ -225,7 +223,6 @@ export function makeSeriesCommand(
   const toAfter = (): CommandOutcome<AnchorSeries> => ({ state: after, result });
   const toBefore = (): CommandOutcome<AnchorSeries> => ({ state: before, result });
   return {
-    kind: SERIES_EDIT,
     label,
     execute: toAfter,
     undo: toBefore,
@@ -1081,8 +1078,6 @@ export interface SeriesPair {
   readonly b: AnchorSeries;
 }
 
-export const PAIR_EDIT = defineCommandKind('bughunt/pair-edit');
-
 export function makePairCommand(
   label: string,
   before: SeriesPair,
@@ -1091,7 +1086,7 @@ export function makePairCommand(
   const result = createCommandResult({});
   const toAfter = (): CommandOutcome<SeriesPair> => ({ state: after, result });
   const toBefore = (): CommandOutcome<SeriesPair> => ({ state: before, result });
-  return { kind: PAIR_EDIT, label, execute: toAfter, undo: toBefore, redo: toAfter };
+  return { label, execute: toAfter, undo: toBefore, redo: toAfter };
 }
 
 export function viewPair(p: SeriesPair): unknown {

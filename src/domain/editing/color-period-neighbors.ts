@@ -1,18 +1,17 @@
-// 自動配色で書く色が効く期間に、色を書く面と隣り合う面（FR-101。`docs/技術方針.md` §6.9）。
+// 自動配色の色が効く期間に、色を書く面と隣り合う面を探す。
 //
-// 色は `anchorTime` の歴史の錨に書かれ、その地物の次の歴史の錨まで効く（`recolor-at-time.ts` の `colorWriteSpans`）。その期間の
-// 途中から始まる隣や、途中で形の変わる隣とも同じ色にならないように、色を選ぶ側（`coloring/auto-color.ts`）へ期間の隣を渡す。
+// 色は、次の歴史の錨まで効く。その途中から始まる面や、形が変わる面とも同じ色にならないように、
+// 期間全体の隣を調べる。
 //
-// 隣り合いの決まりは、年の断面から作るグラフ（`coloring/adjacency-from-features.ts`）と同じにする: 同じ頂点 id を引く末端地物
-// どうしで、その年の実効の上位領域（`hierarchy/effective-parent.ts`）が同じもの。ここでは年ごとの断面を組まず、記録の区間の
-// 重なりで同じ答えを出す（`color-period-neighbors.test.ts` が、年ごとのグラフと突き合わせる）。調べるのは、色を書く面が引く
-// 頂点を引いている記録だけで、全部の系列を 1 度だけ見る。純粋。
+// 隣り合うのは、同じ頂点を引き、その年の上位領域も同じ末端地物どうし。その年だけの地物から作る
+// グラフ（`coloring/adjacency-from-features.ts`）と同じ答えになる。ここでは年ごとに地物を集めず、
+// 記録の期間の重なりから求める。純粋。
 
 import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import { intersectIntervals, subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
 import type { PeriodNeighbor } from '../coloring/auto-color';
 import { FEATURE_KIND, isDirectDomainLeaf, type LeafFeature } from '../feature';
-import { existenceIndexOf, existenceIntervals, firstOwnerHistories, type ExistenceIndex } from '../hierarchy/existence';
+import { existenceIndexOf, existenceIntervals, firstOwnerHistories, hasEndWithChildren, type ExistenceIndex } from '../hierarchy/existence';
 import type { FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
@@ -22,16 +21,15 @@ import { colorWriteSpans } from './recolor-at-time';
 import { countryColorPeriodNeighbors, hasHistoricalCountryRecords } from './country-color-period-neighbors';
 
 export interface ColorPeriodOptions {
-  /** 後の年の歴史の錨にも同じ色を書く地物（{@link colorWriteSpans}）。 */
+  /** より新しい年の歴史の錨にも同じ色を書く地物（{@link colorWriteSpans}）。 */
   readonly intoLaterAnchors?: ReadonlySet<FeatureId> | undefined;
-  /** 地物ごとの、参照する期間の終了時点。ここにある地物は、色が有効な期間のうち、この時点より前だけを対象にする。 */
+  /** 地物ごとの、調べる期間の終わり。ここにある地物は、これより古い期間だけを調べる。 */
   readonly until?: ReadonlyMap<FeatureId, TimePoint> | undefined;
 }
 
 /**
- * 見つかった隣接記録 1 件。2 つの記録の有効期間の重なりを、日数に変換した値（`from`・`to`）で
- * 保持する。階層や直轄領の規則により重なりの一部だけが隣接する場合は、その区間を `layered` に
- * 保持する。
+ * 見つかった隣の記録。`from`・`to` は、期間の重なりを日数で表したもの。重なりの一部だけで隣り
+ * 合うときは、その期間を `layered` に入れる。
  */
 interface Found {
   readonly feature: LeafFeature;
@@ -41,7 +39,7 @@ interface Found {
   readonly layered: readonly TimeInterval[] | undefined;
 }
 
-/** 色を書く記録 1 つ: 形と、見る区間（`from`・`to` は日数に直した始まりと終わり）と、見つけた隣。 */
+/** 色を書く記録。形と、調べる期間（日数）と、見つけた隣。 */
 interface WrittenRecord {
   readonly id: FeatureId;
   readonly feature: LeafFeature;
@@ -72,8 +70,8 @@ function entrySpans(history: FeatureHistory, calendar: Calendar): readonly Entry
 }
 
 /**
- * `ids` の地物の色を `anchorTime` から設定するとき、その色が有効な期間に隣接する面情報の記録（地物ごと。
- * 隣接がなければ空配列）。その年に記録の無い地物は含めない。
+ * `ids` の地物の色を `anchorTime` から書くとき、その色が効く期間に隣り合う面の記録。隣が無ければ
+ * 空の配列。その年に記録の無い地物は入れない。
  */
 export function colorPeriodNeighbors(
   histories: readonly FeatureHistory[],
@@ -116,8 +114,7 @@ function findPeriodNeighbors(
   // この塗り直しが色を書く記録（歴史の錨ごとの地物）。
   const written = new Map<AnchorEntry, Set<FeatureId>>();
   const citing = new Map<VertexId, WrittenRecord[]>();
-  // 参照する区間の終了時点のうち最も新しいもの（終了のない区間があれば null）。これより新しい歴史の錨は
-  // 参照しない。
+  // 調べる期間の終わりのうち、最も新しいもの。終わりの無い期間があれば null。
   let latest: Normalized | null | undefined;
   for (const [id, spans] of colorWriteSpans(histories, ids, anchorTime, calendar, options.intoLaterAnchors)) {
     const found: Found[] = [];
@@ -148,6 +145,8 @@ function findPeriodNeighbors(
 
   const since = normalize(anchorTime, calendar);
   let index: ExistenceIndex | undefined;
+  // 上位領域と一緒に終わる地物がある記録では、ふつうの面も記録の年に存在するとは限らない。
+  const endedWithParent = hasEndWithChildren(histories);
   const existence = (id: FeatureId): readonly TimeInterval[] =>
     existenceIntervals((index ??= existenceIndexOf(histories, calendar)), id);
   // その形と頂点を共有する「色を書く記録」。
@@ -195,12 +194,12 @@ function findPeriodNeighbors(
           const to = endsEarlier ? record.to : span.to;
           if (to !== null && from >= to) continue;
           let layered: readonly TimeInterval[] | undefined;
-          if (!plainSameLayer(record.feature, feature)) {
+          if (endedWithParent || !plainSameLayer(record.feature, feature)) {
             const overlap: TimeInterval = {
               start: startsLater ? record.interval.start : span.interval.start,
               end: endsEarlier ? record.interval.end : span.interval.end,
             };
-            layered = sameLayerIntervals(record.feature, feature, overlap, existence, calendar);
+            layered = sameLayerIntervals(record.feature, feature, overlap, existence, calendar, endedWithParent);
             if (layered.length === 0) continue;
           }
           record.found.push({ feature, planned, from, to, layered });
@@ -218,16 +217,15 @@ function clipEnd(interval: TimeInterval, until: TimePoint, calendar: Calendar): 
   return { start: interval.start, end: until };
 }
 
-/** 直轄領ではなく、所属先も同じ 2 つの記録か（有効期間の重なりの全体で、どちらも存在して同じ階層に属する）。 */
+/** どちらも直轄領ではなく、所属も同じか。同じなら、重なりの全体で同じ階層にある。 */
 function plainSameLayer(a: LeafFeature, b: LeafFeature): boolean {
   return a.parentId === b.parentId && a.directDomain !== true && b.directDomain !== true;
 }
 
 /**
- * 記録 `a` と記録 `b` の有効期間の重なり `overlap` のうち、どちらも存在して同じ階層に属する区間。各年の判定規則と
- * 同じく、直轄領は存在する区間だけを対象とする（`hierarchy/existence.ts` の規則 3）。所属先の上位領域が同じなら同じ
- * 階層とする。異なる場合は、どちらも最上位として扱われる間（所属が無いか、所属先の上位領域が存在しない間。B191）だけ
- * 同じ階層とする。
+ * 重なり `overlap` のうち、どちらも存在して同じ階層にある期間。直轄領は存在する期間だけを見る。
+ * `endedWithParent` なら、ほかの面も同じ。所属が違っても、どちらも最上位として扱われる間は、
+ * 同じ階層とみなす。
  */
 function sameLayerIntervals(
   a: LeafFeature,
@@ -235,10 +233,11 @@ function sameLayerIntervals(
   overlap: TimeInterval,
   existence: (id: FeatureId) => readonly TimeInterval[],
   calendar: Calendar,
+  endedWithParent: boolean,
 ): readonly TimeInterval[] {
   let out: readonly TimeInterval[] = [overlap];
-  if (isDirectDomainLeaf(a)) out = intersectIntervals(out, existence(a.id), calendar);
-  if (isDirectDomainLeaf(b)) out = intersectIntervals(out, existence(b.id), calendar);
+  if (endedWithParent || isDirectDomainLeaf(a)) out = intersectIntervals(out, existence(a.id), calendar);
+  if (endedWithParent || isDirectDomainLeaf(b)) out = intersectIntervals(out, existence(b.id), calendar);
   if (a.parentId === b.parentId) return out;
   if (a.parentId !== undefined) out = subtractIntervals(out, existence(a.parentId), calendar);
   if (b.parentId !== undefined) out = subtractIntervals(out, existence(b.parentId), calendar);

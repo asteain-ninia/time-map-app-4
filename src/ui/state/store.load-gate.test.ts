@@ -48,8 +48,7 @@ describe('読み込みの間の書き込み', () => {
     expect(store.getState().projectDirty).toBe(true);
   });
 
-  // 1-3: アプリ全体設定はプロジェクトの中身ではないので、読み込みの間も拒否しない（以前は書類を
-  // 未保存にする鍵だけ拒否していた）。
+  // アプリ全体の設定はプロジェクトの中身ではないので、読み込みの間も断らない。
   it('アプリの設定は読み込みの間も断らない（書類を変えない）', () => {
     const store = storeOf();
     store.getState().setDocumentLoadActive(true);
@@ -72,7 +71,7 @@ describe('読み込みの間の書き込み', () => {
     expect(seen).not.toContain(true);
   });
 
-  it('動いていないときの関門は偽を返し、知らせない', () => {
+  it('動いていないときの停止判定は偽を返し、知らせない', () => {
     const store = storeOf();
     const refused = vi.fn();
     const remove = store.getState().addLoadRefusalListener(refused);

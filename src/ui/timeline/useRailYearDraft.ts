@@ -1,4 +1,4 @@
-// UI layer (U21 / 時刻レール): 年の欄と「月日 ▾」が共有する、打ちかけの年月日。
+// 年の欄と「月日 ▾」が共に使う、入力の途中の年月日。
 
 import { useEffect, useLayoutEffect, useState } from 'react';
 
@@ -18,17 +18,14 @@ import {
 export interface RailYearDraftOptions {
   /** 年月日の欄の初期値（現在時刻）。打ちかけがある間は上書きしない。 */
   readonly currentTime: TimePoint;
-  /** 月日の検証に使う暦（U02）。 */
+  /** 月日の検証に使う暦。 */
   readonly calendar: Calendar;
   /**
-   * 時刻を確定する。断られたら理由の文が返る（範囲外は丸めない）。`onMoved` は年が動いたときだけ走る
-   * （下書きを捨てるかの確認で止まったら走らず、［破棄する］で動いたときに走る）。
+   * 年を移動する。拒否されたら理由を返す。`onMoved` は、年が変わったときだけ呼ばれる。下書きの
+   * 確認で止まったら、［破棄する］で年が変わったときに呼ばれる。
    */
   readonly onJumpTime: (point: TimePoint, onMoved: () => void) => string | null;
-  /**
-   * 入力文字列を解釈できなかったときの拒否理由（空欄・数字でない・月日が不正）。レールは 112px 固定で欄の下に
-   * 表示できないため、状態行へ表示する。
-   */
+  /** 入れた文字が読めないときの文を、状態行に出す。 */
   readonly onRefuse: (message: string) => void;
   /** 読み込み・新規作成で動く世代の印。動いたら、年の欄の打ちかけを捨てる。 */
   readonly projectLoadNonce: number;
@@ -59,18 +56,19 @@ export interface RailYearDraft {
 export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
   const { currentTime, calendar, onJumpTime, onRefuse, projectLoadNonce } = options;
 
-  // 入力途中の値がないときだけ、現在の年に追従する。`key` で入力欄を作り直すと、再生などで時刻が動くたびに、
-  // 入力途中の数字が消える（設計書 §D.7）。
-  // 月日を明示的に編集したかと入力値を一緒に持つ。年だけを編集した操作では月日を未指定にする。
+  // 入力の途中でなければ、今の年に合わせる。`key` で作り直すと、再生のたびに、打っている数字が
+  // 消える。
+  //
+  // 月日を自分で変えたかも持つ。年だけを変えたなら、月日は未指定にする。
   const [{ draft }, setEditing] = useState(() => ({
     draft: draftFromTimePoint(currentTime), ymdTouched: false,
   }));
   const [dirty, setDirty] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [jumps, setJumps] = useState(0);
-  /** IME の変換確定の Enter を、ジャンプの Enter と取り違えない（`ui/ime-composition.ts` の 1 本）。 */
+  /** 日本語の変換を確定する Enter を、移動の Enter と間違えない。 */
   const ime = useImeComposition();
-  /** 変換中か。`ime` の印は変わっても描き直さないので、入力中の誤りを出し直すために別に持つ。 */
+  /** 変換中か。`ime` の印が変わっても描き直さないので、別に持つ。 */
   const [composing, setComposing] = useState(false);
   const composition = {
     onCompositionStart: (): void => {
@@ -87,14 +85,13 @@ export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
     },
   };
 
-  // 別の書類に切り替わったら、前の書類で入力途中だった年とエラー表示を破棄する（B534）。下の
-  // 追従処理によって現在の年が再設定される。
+  // 別のプロジェクトを開いたら、打っていた年と誤りの文を捨てる。
   useEffect(() => {
     setDirty(false);
     setRefusal(null);
   }, [projectLoadNonce]);
 
-  // 描き直しと同時に追従させる。useEffect で遅らせると、年が動いた直後に入力した文字を今の年で上書きする。
+  // 描き直しと同時に合わせる。遅れると、年が動いた直後に打った文字を上書きする。
   useLayoutEffect(() => {
     if (dirty) return;
     setEditing({ draft: draftFromTimePoint(currentTime), ymdTouched: false });
@@ -115,8 +112,8 @@ export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
     setRefusal(null);
   };
 
-  // 入力中の誤り（FR-67）。状態行には出さない（打つたびに直前の結果を消してしまう）。時間軸の範囲の外は、
-  // 打っている途中の年（範囲が 1000 年からのときの「1」）と区別できないので、確定するときに断る。
+  // 入力途中の誤り。状態行には出さない。範囲外かどうかは入力途中の年と区別できないため、確定時に
+  // 判定する。
   const typing = dirty && !composing ? ymdTypingError(draft, calendar) : null;
   const ymdError =
     typing !== null && typing.field !== 'year'
@@ -124,11 +121,10 @@ export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
       : null;
 
   const confirm = (onMoved: () => void): void => {
-    // 右サイドバーの存続期間の欄と同じ規則（`ymd-draft.ts`）で読む（教訓 5.44）。
+    // 右サイドバーの存続期間の欄と同じ規則（`ymd-draft.ts`）で読む。
     const parsed = parseYmdDraft(draft, calendar);
     if (!parsed.ok) {
-      // 空欄のときは、共有の文「年を入力してください。」を使わない。状態行に出すので、どの欄のことかと、
-      // 何をすればよいかも書く（設計書 §H.5）。
+      // 空のときは、どの欄に何を入れるかまで言う。状態行に出すため。
       const message =
         parsed.error === 'year-empty'
           ? RAIL_STRINGS.emptyYear

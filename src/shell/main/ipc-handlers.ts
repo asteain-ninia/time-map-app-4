@@ -1,8 +1,5 @@
-// U15: 共通契約の全チャネルを受ける、メインプロセス側の IPC ハンドラ（開発ガイド §5.33 / 受け入れ基準 4, 6）。
-// チャネル名は共通契約から読む。
-//
-// 副作用のある依存（IPC の登録・ダイアログ・ファイル・保存・自動保存）は `IpcDeps` で受け取るので、Electron が
-// 無くても単体テストできる（受け入れ基準 7 / 開発ガイド §5.41）。実物は `main/index.ts` が渡す。
+// 画面からの IPC を受ける、メインプロセスの関数。ダイアログ・ファイル・自動保存などは `IpcDeps` で
+// 受け取るので、Electron なしで単体テストできる。実物は `main/index.ts` が渡す。
 
 import { MAX_BASE_MAP_IMAGE_BYTES } from '../../domain/basemap/index';
 import { isParsed, parseManifest } from '../../domain/persistence/boundary';
@@ -35,7 +32,6 @@ import {
   type BackupCount,
   type BackupEntry,
   type BackupListing,
-  type CloseResponseAck,
   type DiagnosticLogRecord,
   type FailedFile,
   type IpcChannel,
@@ -46,74 +42,60 @@ import {
 } from '../ipc/contract';
 import { SHELL_MAIN_STRINGS } from './strings';
 
-/** チャネルと非同期ハンドラを紐づける登録関数である（Electron の `ipcMain.handle` に相当）。 */
+/** チャネルに関数を登録する（Electron の `ipcMain.handle`）。 */
 export type IpcRegistrar = (
   channel: IpcChannel,
   handler: (...args: never[]) => unknown,
 ) => void;
 
-/**
- * Electron の `IpcMainInvokeEvent` のうち、使う部分。送信元の `webContents` の ID を、問い合わせたウィンドウと
- * 比べる。別の `webContents` が requestId になりすまして終了を操作するのを防ぐ。
- */
+/** Electron の `IpcMainInvokeEvent` のうち、使う部分。どのウィンドウから来たかを調べる。 */
 interface IpcSenderEvent {
   readonly sender: { readonly id: number };
 }
 
-/**
- * ダイアログのポートである。利用者が選んだパスを返し、キャンセルされたときは `undefined` を返す。
- */
+/** ファイルを選ぶ画面。選んだパスを返し、キャンセルなら `undefined`。 */
 export interface DialogPort {
   /**
-   * 「名前を付けて保存」のダイアログを開く。キャンセルなら `undefined`。`defaultPath` は、世代から開いた後の
-   * 保存でのみ渡す。既定のファイル名を元のファイル名にする（設計書 §E.1）。
+   * 保存先を選ぶ画面。`defaultPath` は、世代から開いた後の保存だけで渡す。既定の名前が元の
+   * ファイルの名前になる。
    */
   showSaveDialog: (defaultPath?: string) => Promise<string | undefined>;
   /** 「開く」ダイアログを開く。キャンセル時は `undefined` を返す。 */
   showOpenDialog: () => Promise<string | undefined>;
-  /**
-   * ベースマップ差し替え用の画像選択ダイアログを開く（FR-04）。キャンセル時は `undefined` を返す。
-   */
+  /** 背景地図の画像を選ぶ画面。 */
   showOpenImageDialog: () => Promise<string | undefined>;
 }
 
 /** ファイル読み込みのポートである。生のバイト列を読み込む。拒否や例外はハンドラ側で捕捉する。 */
 export interface ReadFilePort {
   readFile: (path: string) => Promise<Uint8Array>;
-  /**
-   * ファイルを読まずにバイト数を取得する（`stat`）。大きすぎる画像を読み込んで IPC で渡す前に拒否するために使う
-   * （FR-04）。例外はハンドラが捕捉する。
-   */
+  /** ファイルの大きさ。読む前に、大きすぎるものを断るために使う。 */
   statSize: (path: string) => Promise<number>;
-  /**
-   * ファイルの大きさと更新時刻を取得する。世代の地物数を「パス・大きさ・更新時刻」で記憶し、2 回目からはファイルを
-   * 読まない。渡さなければ、大きさだけで記憶する。
-   */
+  /** 大きさと更新時刻。世代の地物の数を控えるときの鍵に使う。無ければ、大きさだけを使う。 */
   statInfo?: ((path: string) => Promise<BackupFileStat>) | undefined;
 }
 
-/** 上書き保存の宛先となる「現在の文書パス」を保持する参照である（FR-105）。 */
+/** 上書き保存の宛先となる「現在の文書パス」を保持する参照である。 */
 export interface CurrentPathRef {
   get: () => string | undefined;
   set: (path: string | undefined) => void;
 }
 
 /**
- * 確定を待っている読み込み先。読み込みが成功しただけでは保存先を変えず、`{ token, path }` をここに保持し、`token` を
- * レンダラーへ返す。レンダラーが読み込みを反映し終えてトークンを返したときに、{@link handleCommitLoadedPath} が
- * `currentPath` を変更する。`senderId` は、同じウィンドウからの確定かを確かめるために持つ。
+ * 読み込んだが、まだ保存先にしていないファイル。画面が読み込みを終えて `token` を返したら、
+ * {@link handleCommitLoadedPath} が `currentPath` にする。
  */
 export interface PendingLoadEntry {
   readonly token: string;
   readonly path: string;
   /**
-   * 読み込みを始めた `webContents.id`。単体テストのようにイベントなしで呼ぶ場合は未指定となり、そのときは
-   * トークンだけで確かめる。
+   * 読み込みを頼んだ `webContents.id`。単体テストでは無いことがあり、そのときは `token` だけを
+   * 見る。
    */
   readonly senderId?: number | undefined;
   /**
-   * 世代から開いた読み込みだけが持つ、元のファイルの絶対パス。確定しても `currentPath` は世代のパスにならず、未確定に
-   * 戻る。次の保存は「名前を付けて保存」になり、既定の名前と世代の一覧の対象は、この元のファイルになる。
+   * 世代から開いたときの、元のファイル。`currentPath` は空に戻り、次の保存は「名前を付けて
+   * 保存」になる。既定の名前と世代の一覧には、このファイルを使う。
    */
   readonly restoredFrom?: string | undefined;
 }
@@ -125,9 +107,8 @@ export interface PendingLoadPathRef {
 }
 
 /**
- * 読み込みの確定で保存先が変わるたび（{@link handleCommitLoadedPath}）に増やす番号。保存処理は、開始時と終了時でこの
- * 値が同じときだけ、`currentPath` を自分の保存先へ変更する。異なる場合は、保存の途中で別のファイルを
- * 開いたことになるため、保存先を元のファイルへ戻さない。レンダラーの `onSaved` の検査と対になる。
+ * 読み込みで保存先が変わるたびに増やす番号。保存の開始時と終了時で値が同じときだけ、`currentPath`
+ * を更新する。異なる場合は、保存の間に別のファイルが開かれている。
  */
 export interface LoadCommitCounterRef {
   /** 現在の読み込み確定カウンタを返す。保存処理は開始時にこの値を取得する。 */
@@ -137,8 +118,8 @@ export interface LoadCommitCounterRef {
 }
 
 /**
- * 世代の一覧でレンダラーへ渡した ID と、その実体。`ListBackups` のたびに全体を差し替えるので、前の一覧の ID は
- * 使えなくなる。`OpenBackup` はこの表の ID だけを受け付け、パスは受け取らない。
+ * 世代の一覧で画面へ渡した id と、その中身。一覧を出すたびに全部入れ替える。画面からは、
+ * パスでなくこの id を受け取る。
  */
 export interface IssuedBackup {
   /** 世代の絶対パス。 */
@@ -151,105 +132,80 @@ export interface IssuedBackup {
   readonly savedAtMs: number;
 }
 
-/** {@link IssuedBackup} の表を保持する参照。 */
 export interface BackupListingRef {
   get: () => ReadonlyMap<string, IssuedBackup>;
   set: (listing: ReadonlyMap<string, IssuedBackup>) => void;
 }
 
-/**
- * 世代から戻した元のファイルのパス。世代を開くと `currentPath` は未確定に戻るので、世代の一覧の対象と「名前を付けて
- * 保存」の既定の名前のために、別に持つ。次に保存が成功したときか、別のファイルを開いたときに消す。
- */
+/** 世代から開いた、元のファイル。保存できたときか、別のファイルを開いたときに消す。 */
 export interface RestoredSourceRef {
   get: () => string | undefined;
   set: (path: string | undefined) => void;
 }
 
-/** IPC 受信処理が必要とする依存一式である。Electron 無しで実行できるよう外部から注入する。 */
+/** IPC の関数が使うもの。 */
 export interface IpcDeps {
   readonly registrar: IpcRegistrar;
   readonly dialog: DialogPort;
   readonly readFile: ReadFilePort;
   readonly saveEnv: SaveEnv;
   readonly currentPath: CurrentPathRef;
-  /** 確定を待っている読み込み先（{@link PendingLoadEntry}）。 */
+  /** 保存先にするのを待っているファイル。 */
   readonly pendingLoadPath: PendingLoadPathRef;
-  /**
-   * 読み込みが成功するたびに、推測できないトークンを作る（本番は `randomUUID`）。`LoadResponse.commitToken` で
-   * レンダラーへ渡し、確定のときに返してもらう。
-   */
+  /** 読み込みのたびに、推測できない印を作る（本番は `randomUUID`）。 */
   readonly newLoadToken: () => string;
-  /** 読み込みを確定した回数（{@link LoadCommitCounterRef}）。 */
+  /** 読み込みで保存先が変わった回数。 */
   readonly loadCommitCounter: LoadCommitCounterRef;
   /** 世代の一覧でレンダラーへ渡した ID の表。 */
   readonly backupListing: BackupListingRef;
   /** 世代から戻した元のファイル。 */
   readonly restoredSource: RestoredSourceRef;
   /**
-   * 世代の一覧の対象の候補。開こうとしてまだ確定していないファイル（壊れていて開けない、修復の確認でやめた）と、
-   * 一覧の画面で選んだ元のファイルが入る。保存先も、世代から戻した元のファイルも無いときだけ使う。保存先にはならない。
-   * 読み込みの確定か新規作成で消す。
+   * 世代の一覧を出す候補。開こうとして、まだ保存先になっていない
+   * ファイル（壊れていた・修復をやめた）か、一覧の画面で選んだファイル。保存先も元のファイルも
+   * 無いときに使う。保存先にはしない。
    */
   readonly sourceCandidate: RestoredSourceRef;
   /** 世代の地物数の覚え。キーは「パス・大きさ・更新時刻」。渡さなければ毎回読む。 */
   readonly backupFeatureMemo?: Map<string, number | null> | undefined;
   /** 自動保存の設定（間隔と世代数）をスケジューラへ適用する。 */
   readonly applyAutoSaveConfig: (config: AutoSaveConfig) => void;
-  /** バックアップで保持する世代数の上限である。設定をまだ読めていない間は undefined（B963）。 */
+  /** バックアップで保持する世代数の上限である。設定をまだ読めていない間は undefined。 */
   readonly maxGenerations?: number | undefined;
-  /**
-   * 診断ログを 1 件、JSONL ファイルに足す（FR-117 / FR-02）。書き込みの失敗は実装側で無視するので、この Promise は
-   * 拒否されない。
-   */
+  /** 診断ログを 1 件書く。書けなくても拒否しない。 */
   readonly appendDiagnosticLog: (record: DiagnosticLogRecord) => Promise<void>;
-  /**
-   * アプリ側の設定（userData 配下の JSON ファイル 1 個）を読み書きする（決定 (2)）。
-   * 合成ルートでファイルシステムのアダプターに紐づける。ファイルが無いとき（初回起動）と壊れて
-   * いるときは既定値を返し、読めないときは例外を投げる。
-   */
+  /** アプリ全体の設定を読む。ファイルが無いか壊れていれば既定値、読めなければ例外。 */
   readonly readAppPrefs: () => Promise<AppPrefs>;
   /** 書き込みの成否を返す。書き込めなかった設定値は有効にしない。 */
   readonly writeAppPrefs: (patch: Partial<AppPrefs>) => Promise<AppPrefsFileWriteResult>;
-  /**
-   * レンダラーの終了確認の判定を受け取る（FR-107）。終了ガード（`close-guard.ts`）につなぎ、
-   * 検証はそちらで行う。`ipcMain.handle` の登録をここに集め、ウィンドウを作り直したときの多重登録を防ぐ。
-   */
+  /** 閉じてよいかの答えを、終了の確認（`close-guard.ts`）へ渡す。形の検査は受け取る側で行う。 */
   readonly acceptCloseVerdict: (payload: unknown, senderId: number) => void;
-  /**
-   * レンダラーの受領 ACK を受け取る（FR-107）。判定より先に届き、購読者がいることを終了ガードに
-   * 知らせる。検証は `close-guard.ts` で行う。`senderId` は応答を送った `webContents.id` で、要求を送ったウィンドウからの
-   * 応答だけを受け付ける。
-   */
+  /** ACK を、終了の確認へ渡す。`senderId` は送った `webContents.id`。 */
   readonly acceptCloseAck: (payload: unknown, senderId: number) => void;
-  /**
-   * 送信元がこのアプリのウィンドウの `webContents` なら `true`。すべての invoke ハンドラで検証し、一致しない場合は
-   * 例外を投げずにキャンセルや何もしない応答を返す。呼び出し側（単体テストを含む）が必ず指定するよう必須にしている。
-   */
+  /** このアプリのウィンドウからの呼び出しか。違えば、例外にせず、断る値を返す。 */
   readonly isTrustedSender: (senderId: number) => boolean;
 }
 
 const READ_FAILED_MSG = SHELL_MAIN_STRINGS.readFailed;
-/** 一覧に無い ID で世代を開こうとしたときの文。古い一覧の ID か、不正な呼び出しで出る。 */
+/** 一覧に無い id で開こうとしたとき。 */
 export const UNKNOWN_BACKUP_MSG =
   SHELL_MAIN_STRINGS.unknownBackup;
 /**
- * 一覧で選んだ世代が、開く直前に見つからなかったときの文。一覧を出した後に、アプリの外で消されたか、名前が変わったときに
- * 出る。一覧に出ている世代は、アプリの間引きでは消えない。
+ * 選んだ世代のファイルが無かったとき。一覧に出ている世代はアプリでは削除しないので、外部で
+ * 削除されたか、名前が変わっている。
  */
 export const BACKUP_GONE_MSG =
   SHELL_MAIN_STRINGS.backupGone;
 const FILE_TOO_LARGE_MSG = SHELL_MAIN_STRINGS.fileTooLarge(Math.floor(MAX_TMAP_BYTES / (1024 * 1024)));
 
 /**
- * レンダラーから届いた {@link SaveRequest} を、書き込む前に調べる。読み込み側が断るファイルを書くと、二度と開けなくなる。
- * - 1. 形（ベースマップが実際の `Uint8Array` か）
- * - 2. 各エントリのバイト数の上限（manifest の JSON も含む。読み込み側も上限をかける）
- * - 3. manifest が、読み込み側と同じ Zod の検査（`parseManifest`）を通ること
+ * 保存する中身を、書く前に調べる。読めないファイルを書くと、二度と開けない。
+ * - 背景地図の画像が `Uint8Array` か。
+ * - 1 つずつの大きさが、読み込みの上限の中か。
+ * - 読み込みと同じ検査（`parseManifest`）に通るか。
  *
- * 問題が無ければ、検査した JSON の文字列を含む、書き込む内容を返す。呼び出し側は `req` を読み直さず、これを
- * そのまま書く。変換が 1 回で済み、検査した内容と書く内容が食い違わない（B24）。失敗したら、日本語の文を返す。
- * `caps` はテストから差し替える。本番は読み込み側の定数を使う。
+ * 通れば、書く中身を返す。検査した文字列をそのまま書くので、検査したものと違うものは書かれない。
+ * だめなら日本語の文を返す。`caps` は単体テスト用。
  */
 export function validateSaveRequest(
   req: SaveRequest,
@@ -264,10 +220,7 @@ export function validateSaveRequest(
     return refuse(SHELL_MAIN_STRINGS.baseMapTooLarge);
   }
   let totalBytes = req.baseMapImage.length;
-  // manifest エントリの上限検査である（Sol review #4）。`buildTmapAsync` が埋め込む JSON の文字列そのものを
-  // 測る。`Buffer.byteLength` は実体のバッファを確保せずに UTF-8 バイト数を計算する。循環参照などで
-  // 直列化できない manifest は変換で例外になり、`undefined` は文字列にならず計測で例外になるので、
-  // どちらもここで拒否する。
+  // 書く文字列そのものの大きさを測る。JSON にできないもの（循環参照・`undefined`）は、ここで断る。
   let manifestJson: string;
   let manifestBytes: number;
   try {
@@ -279,10 +232,8 @@ export function validateSaveRequest(
   if (manifestBytes > maxEntry) {
     return refuse(SHELL_MAIN_STRINGS.manifestTooLarge);
   }
-  // 展開後の合計も、読み込み側（`MAX_TMAP_TOTAL_BYTES`）と同じ上限で調べる。
-  //
-  // 残る隙間: ZIP のヘッダの数百バイトは数えていないので、合計がちょうど 1 GiB 付近なら、保存できても読み込み側の
-  // 上限を超えることがある。実データは数十 MB なので、別の上限は設けない。
+  // 合計も、読み込みと同じ上限で確認する。ZIP の数百バイトは数えないため、1 GiB 付近では
+  // 保存できても開けないことがある。実データは数十 MB なので、そのままにする。
   totalBytes += manifestBytes;
   if (totalBytes > maxTotal) {
     return refuse(SHELL_MAIN_STRINGS.projectTooLarge);
@@ -294,19 +245,17 @@ export function validateSaveRequest(
   return { ok: true, contents: { manifestJson, baseMapImage: req.baseMapImage } };
 }
 
-// --- ハンドラの実装（単体テストから直接呼ぶため公開している） ---------------
-
-/** 現在のパスへ上書き保存する。パスが未設定なら「名前を付けて保存」を開く（FR-105）。 */
+/** 現在のパスへ上書き保存する。パスが未設定なら「名前を付けて保存」を開く。 */
 export function handleSave(deps: IpcDeps, req: SaveRequest): Promise<SaveResponse> {
   return runSave(deps, deps.currentPath.get(), req);
 }
 
-/** 名前を付けて保存する。常にダイアログを開いて保存先を選ぶ（FR-105）。 */
+/** 名前を付けて保存する。常にダイアログを開いて保存先を選ぶ。 */
 export function handleSaveAs(deps: IpcDeps, req: SaveRequest): Promise<SaveResponse> {
   return runSave(deps, undefined, req);
 }
 
-/** 保存ダイアログを開く。世代から戻した後だけ、元のファイルを既定値に渡す（設計書 §E.1）。 */
+/** 保存先を選ばせる。世代から開いた後は、元のファイルを既定にする。 */
 function askSaveTarget(deps: IpcDeps): Promise<string | undefined> {
   const restored = deps.restoredSource.get();
   return restored === undefined
@@ -315,8 +264,8 @@ function askSaveTarget(deps: IpcDeps): Promise<string | undefined> {
 }
 
 /**
- * 保存の失敗を応答に変える。画面には日本語の理由だけを渡し（FR-115）、元のエラーメッセージは診断ログに
- * 残す。保存の応答を遅らせないため、ログの書き込みは待たない。
+ * 書き込めなかったときの応答を作る。画面には日本語の理由だけを返し、元のエラーは診断ログに残す。
+ * ログの書き込みは待たない。
  */
 function saveWriteFailed(deps: IpcDeps, error: unknown): SaveResponse {
   void handleAppendLog(deps, {
@@ -333,8 +282,8 @@ function saveWriteFailed(deps: IpcDeps, error: unknown): SaveResponse {
 }
 
 /**
- * この保存の後に残す世代数。設定をまだ読めていなければ、ここで読み直す。それでも読めなければ、古い世代を
- * 1 つも消さない（既定の 10 世代で間引くと、多く残す設定の人の世代が消える。B963）。
+ * 残す世代の数。設定をまだ読めていなければ、ここで読む。それでも読めなければ、1 つも消さない。
+ * 既定の 10 で消すと、多く残す設定の人の世代が消える。
  */
 async function generationsToKeep(deps: IpcDeps): Promise<number> {
   if (deps.maxGenerations !== undefined) return deps.maxGenerations;
@@ -346,13 +295,10 @@ async function runSave(
   knownTarget: string | undefined,
   req: SaveRequest,
 ): Promise<SaveResponse> {
-  // 要求が届いた時点の文書番号（確定カウンタ）を取得する。
-  // この行より前で非同期処理を待ってはいけない（B486）。保存先ダイアログの表示もこの後に
-  // 置くことで、番号を取得する前に待機処理が混入するのを防ぐ。
+  // 保存を頼まれた時点の番号。これより前で待つと、その間に別のファイルが開くことがある。
   const documentAtStart = deps.loadCommitCounter.get();
-  // 保存先ダイアログ自体の失敗も、後続の書き込み失敗と同じく `write-failed` で返す。
-  // 例外のまま返すと、レンダラー側の手動保存は失敗通知を出さずに終わっていた（自動保存側だけが
-  // 例外を捕捉していた）。
+  // 保存先を選ぶ画面を出せなかったときも `write-failed` を返す。例外のままだと、手動の保存では何も
+  // 通知が出ない。
   let target: string | undefined;
   try {
     target = knownTarget ?? (await askSaveTarget(deps));
@@ -360,11 +306,10 @@ async function runSave(
     return saveWriteFailed(deps, error);
   }
   if (target === undefined) return { ok: false, reason: 'cancelled' };
-  // レンダラーから届いた内容は、書き込む前に検査する。不正な内容で、既存のファイルとバックアップを壊さない。
+  // おかしな中身で、今のファイルと世代を壊さないため。
   const checked = validateSaveRequest(req);
   if (!checked.ok) return { ok: false, reason: 'write-failed', message: checked.message };
-  // 保存の途中で例外が出ても、IPC の拒否にはせず、必ず `write-failed` の応答にする。拒否では、レンダラーが理由を
-  // 見分けられない。
+  // 例外も `write-failed` にする。拒否すると、画面で理由が分からない。
   let result: Awaited<ReturnType<typeof saveTmap>>;
   try {
     result = await saveTmap(
@@ -372,8 +317,8 @@ async function runSave(
       target,
       checked.contents,
       await generationsToKeep(deps),
-      // 「バックアップから開く」の一覧に出ている世代は間引かない。未保存の確認で「保存」を選んだときに、選んでいる
-      // 世代が消えるのを防ぐ。
+      // 一覧に出ている世代は消さない。未保存の確認で「保存」を選ぶと、選んでいる世代が
+      // 消えることがある。
       protectedBackupPaths(deps),
     );
   } catch (error) {
@@ -381,16 +326,14 @@ async function runSave(
   }
   if (result.ok && deps.loadCommitCounter.get() === documentAtStart) {
     deps.currentPath.set(target);
-    // 書き込み先が新しい保存先になったため、「世代から戻した元のファイル」の記録を消去する。
-    // 以後の一覧は新しい保存先の世代を対象とし、「名前を付けて保存」の既定ファイル名も付けない。
+    // 保存先が決まったので、元のファイルは忘れる。
     deps.restoredSource.set(undefined);
   }
   const { firstBackup } = result;
   const firstBackupFailed = firstBackup?.ok === false;
   if (firstBackupFailed) logBackupFailure(deps, SHELL_MAIN_STRINGS.logFirstBackupNotCreated, firstBackup.message);
   if (!result.ok) return saveWriteFailed(deps, result.error);
-  // 本体ファイルの書き込みは成功しているため、バックアップの失敗は保存の失敗として扱わない。
-  // 失敗理由は診断ログに残し、世代を作成できなかったときだけ画面へ通知する（B612・B889）。
+  // 世代を作れなくても、保存は成功とする。理由は診断ログに残し、画面にも知らせる。
   const { backup } = result;
   if (!backup.ok) {
     logBackupFailure(
@@ -409,20 +352,20 @@ function logBackupFailure(deps: IpcDeps, message: string, cause: string): void {
   void handleAppendLog(deps, { level: 'warning', message, recordedAtMs: deps.saveEnv.now(), context: { cause } });
 }
 
-/** ダイアログを開いてファイルを読み込み、Zod の境界検証を通す（FR-105）。 */
+/** ダイアログを開いてファイルを読み込み、Zod の境界検証を通す。 */
 export async function handleLoad(deps: IpcDeps, senderId?: number): Promise<LoadResponse> {
   const path = await deps.dialog.showOpenDialog();
   if (path === undefined) return { ok: false, reason: 'cancelled' };
   return readAndParse(deps, path, senderId);
 }
 
-/** ドラッグ＆ドロップされた絶対パスのファイルを読み込み、検証する（FR-105）。 */
+/** ドラッグ＆ドロップされた絶対パスのファイルを読み込み、検証する。 */
 export async function handleLoadDropped(
   deps: IpcDeps,
   droppedPath: unknown,
   senderId?: number,
 ): Promise<LoadResponse> {
-  // レンダラーからの値は信用せず型から確認する（B927）。
+  // レンダラーからの値は信用せず型から確認する。
   if (typeof droppedPath !== 'string' || droppedPath === '') {
     return { ok: false, reason: 'read-failed', message: READ_FAILED_MSG };
   }
@@ -435,14 +378,12 @@ async function readAndParse(
   senderId?: number,
   restore?: IssuedBackup,
 ): Promise<LoadResponse> {
-  // 世代のファイル（`<名前>.bak.<時刻>-<連番>`）を、ドラッグ＆ドロップや「開く」で直接開いたときも、一覧から
-  // 開いたときと同じに扱う。保存先にすると、次の Ctrl+S で世代のファイルが上書きされてしまう。
+  // 世代のファイルを「開く」やドロップで直接開いたときも、一覧から開いたときと同じにする。
+  // 保存先にすると、次の Ctrl+S で世代が上書きされる。
   const asBackup = restore ?? backupFromFileName(deps, path);
   const sourcePath = asBackup?.sourcePath ?? path;
   if (restore === undefined) {
-    // 開こうとしたファイルを一覧の基準候補として保存する。
-    // 破損して開けなかった場合に、「バックアップから開く」でそのファイルの世代を
-    // 表示できるようにするためである。読み込みが確定すれば消去する。
+    // 壊れていて開けなくても、「バックアップから開く」でこのファイルの世代を出せるようにする。
     deps.sourceCandidate.set(sourcePath);
   }
   const failedFile = (): FailedFile => ({
@@ -452,8 +393,7 @@ async function readAndParse(
   });
   let bytes: Uint8Array;
   try {
-    // 読み込む前に大きさの上限を調べる。数 GB のファイルを読み込んで `unzipSync` へ渡すと、メインプロセスが止まる。
-    // `readTmap` も、実際のバイト数と各エントリの展開後の大きさを調べる。
+    // 数 GB のファイルを読むとアプリが止まるので、先に大きさを調べる。
     const sizeBytes = await deps.readFile.statSize(path);
     if (sizeBytes > MAX_TMAP_BYTES) {
       return { ok: false, reason: 'read-failed', message: FILE_TOO_LARGE_MSG, file: failedFile() };
@@ -464,17 +404,14 @@ async function readAndParse(
   }
   const response = loadTmapBytes(path, bytes);
   if (!response.ok) return response.reason === 'cancelled' ? response : { ...response, file: failedFile() };
-  // ここでは保存先を変えない。この後、レンダラーが修復の確認（FR-106）で中止したり、反映に失敗したりすると、前の
-  // プロジェクトが開いたまま残る。先に変えてしまうと、次の Ctrl+S で前のプロジェクトの内容が、開かなかったファイルに
-  // 上書きされてしまう。そのためパスをトークンと一緒に保持し、レンダラーは反映するとき（`reflectProject`）にだけ
-  // `CommitLoadedPath` を呼ぶ。
+  // ここでは保存先を変えない。この後で修復をやめると、前のプロジェクトが開いたまま残る。先に
+  // 変えると、次の Ctrl+S で開かなかったファイルが前のプロジェクトで上書きされる。
   const token = deps.newLoadToken();
   if (asBackup === undefined) {
     deps.pendingLoadPath.set({ token, path, senderId });
     return { ...response, commitToken: token };
   }
-  // 世代から開いた読み込みは、確定しても保存先にしない。元のファイルのパスを保持し、どのファイルのいつの世代かを
-  // 画面へ返す。
+  // 世代から開いたものは保存先にせず、どのファイルのいつの世代かを画面へ返す。
   deps.pendingLoadPath.set({ token, path, senderId, restoredFrom: asBackup.sourcePath });
   return {
     ...response,
@@ -483,7 +420,7 @@ async function readAndParse(
   };
 }
 
-/** ファイル名が世代の形なら、一覧から開いたときと同じ世代の情報を作る。違えば `undefined`。 */
+/** ファイル名が世代の形なら、その情報。違えば `undefined`。 */
 function backupFromFileName(deps: IpcDeps, path: string): IssuedBackup | undefined {
   const { dir, name } = deps.saveEnv.splitPath(path);
   const parsed = parseBackupFileName(name);
@@ -497,8 +434,8 @@ function backupFromFileName(deps: IpcDeps, path: string): IssuedBackup | undefin
 }
 
 /**
- * どのファイルの世代を一覧に出すかを決める。保存先、世代から戻した元のファイル、まだ確定していないファイル
- * （{@link IpcDeps.sourceCandidate}）の順に見る。
+ * どのファイルの世代を出すか。保存先、世代から開いた元のファイル、
+ * {@link IpcDeps.sourceCandidate} の順に見る。
  */
 function backupBasisOf(deps: IpcDeps): string | undefined {
   return deps.currentPath.get() ?? deps.restoredSource.get() ?? deps.sourceCandidate.get();
@@ -518,10 +455,7 @@ function statOf(deps: IpcDeps): (path: string) => Promise<BackupFileStat> {
   return async (path) => ({ size: await deps.readFile.statSize(path), mtimeMs: -1 });
 }
 
-/**
- * `ListBackups` の要求で「元のファイルを選ばせる」指定かどうかを判定する。
- * レンダラーからの値は信用せず型と値を検査する。
- */
+/** 「元のファイルを選ぶ」の指定があるか。 */
 function wantsPickSource(request: unknown): boolean {
   return (
     typeof request === 'object' &&
@@ -531,14 +465,13 @@ function wantsPickSource(request: unknown): boolean {
 }
 
 /**
- * 世代を新しい順に返す（設計書 §E.1）。
+ * 世代を新しい順に返す。
  *
- * 対象のファイルは {@link backupBasisOf} で決める。決まらなければ `basis: 'none'` を返す。「世代が 0 個」と返すと、事実と
- * 違う。`pickSource` が真なら、「開く」ダイアログで元のファイルを選ばせ、対象の候補にする。保存先は変えない。
+ * どのファイルの世代かは {@link backupBasisOf} で決め、決まらなければ `basis: 'none'`。
+ * `pickSource` が真なら、元のファイルを利用者に選ばせる。保存先は変えない。
  *
- * 世代のファイルは読まない。地物数は後から {@link handleCountBackupFeatures} が数え、数えたことのある世代は覚えた値を
- * 添える。各行には、この一覧だけで使う ID を付け、パスはレンダラーへ渡さない。表にある世代は、
- * {@link handleEndBackupChoice} などで表が空になるまで、保存のときに間引かない。
+ * 中身は読まず、地物の数は、控えがあるときだけ付ける。表にある世代は、
+ * {@link handleEndBackupChoice} などで表が空になるまで、保存のときに消さない。
  */
 export async function handleListBackups(
   deps: IpcDeps,
@@ -586,7 +519,7 @@ export async function handleListBackups(
   return { basis: 'file', sourceName: name, entries };
 }
 
-/** 一覧の 1 行の世代の地物数を数える。`id` は直前の一覧のものだけ。読めないか、一覧に無ければ `null`。 */
+/** 一覧の 1 行の、地物の数を数える。一覧に無いか、読めなければ `null`。 */
 export async function handleCountBackupFeatures(
   deps: IpcDeps,
   id: unknown,
@@ -600,15 +533,12 @@ export async function handleCountBackupFeatures(
   );
 }
 
-/**
- * 「バックアップから開く」が終わったとき（キャンセルも読み込みの完了も）の後始末。一覧の表を空にし、世代を保存のときに
- * 間引けるように戻す。
- */
+/** 「バックアップから開く」が終わった。表を空にし、世代をまた消せるようにする。 */
 export function handleEndBackupChoice(deps: IpcDeps): void {
   deps.backupListing.set(new Map());
 }
 
-/** いまの対象のファイルの世代の数だけを返す（設定画面で使う）。ファイル名だけを見て、中は開かず、ID も付けない。 */
+/** 世代の数だけを返す（設定の画面用）。ファイルの名前だけを見る。 */
 export async function handleCountBackups(deps: IpcDeps): Promise<BackupCount> {
   const source = backupBasisOf(deps);
   if (source === undefined) return { basis: 'none' };
@@ -618,8 +548,8 @@ export async function handleCountBackups(deps: IpcDeps): Promise<BackupCount> {
 }
 
 /**
- * 新規作成のときに、保存先、世代から戻した元のファイル、一覧の対象の候補、一覧の表、確定を待っている読み込みを消す。
- * 途中の保存が終わったときに保存先を前のファイルへ戻さないよう、読み込みを確定した回数も進める。
+ * 新規にしたとき、保存先と前のファイルに関する状態をすべて消去する。実行中の保存が保存先を
+ * 戻さないよう、番号も進める。
  */
 export function handleForgetSaveTarget(deps: IpcDeps): void {
   deps.currentPath.set(undefined);
@@ -631,9 +561,8 @@ export function handleForgetSaveTarget(deps: IpcDeps): void {
 }
 
 /**
- * 一覧で選んだ世代を開く。`id` は直前の {@link handleListBackups} が割り当てたものだけを受け付け、パスとしては
- * 扱わない。読み込む直前にファイルの存在を確認し、無ければ理由を返す。読み込み時の検査は通常と同じで、トークンに
- * 「世代から開いた」印を付ける。完了したら一覧の表を空にする。
+ * 一覧で選んだ世代を開く。受け取るのは、直前の {@link handleListBackups} が付けた id だけ。
+ * 読み込めたら、表を空にする。
  */
 export async function handleOpenBackup(
   deps: IpcDeps,
@@ -657,11 +586,10 @@ export async function handleOpenBackup(
 }
 
 /**
- * 確定を待っている読み込み先を、保存先にする。レンダラーが返したトークンが一致し、読み込みを始めたウィンドウからの
- * 要求であるときだけ。やめた読み込みや、後の読み込みで上書きされたもの、二重の要求は、トークンが合わないので無視する。
+ * 待っているファイルを保存先にする。印が合い、読み込みと同じウィンドウから来たときだけ。
  *
- * 保存先を変えたかどうかを返す（B206）。`false` を受け取ったレンダラーは、保存先を取り消す。黙って捨てると、レンダラー
- * だけが新しいファイルを保存先と思い込み、次の上書き保存が前のファイルを新しい内容で上書きする。
+ * 変えたかどうかを返す。`false` なら、画面も保存先を取り下げる。そうしないと、画面だけが新しい
+ * ファイルを保存先と思い込み、次の保存が前のファイルを新しい中身で上書きする。
  */
 export function handleCommitLoadedPath(
   deps: IpcDeps,
@@ -680,17 +608,15 @@ export function handleCommitLoadedPath(
       // 別のファイルを開いたため、世代から復元した元のファイルの記録を破棄する。
       deps.restoredSource.set(undefined);
     } else {
-      // 世代から開いた読み込みは、保存先を未確定に戻す。世代のパスを保存先にすると、次の Ctrl+S で世代が
-      // 上書きされてしまう。
+      // 世代を保存先にすると、次の Ctrl+S で上書きされる。
       deps.currentPath.set(undefined);
       deps.restoredSource.set(pending.restoredFrom);
     }
-    // 読み込みが確定したので、一覧の対象の候補と ID の表を消す。残すと、前の一覧の ID でファイルを開けてしまう。
+    // 残すと、前の一覧の id でファイルを開けてしまう。
     deps.sourceCandidate.set(undefined);
     deps.backupListing.set(new Map());
     deps.pendingLoadPath.set(undefined);
-    // MED: 読み込みの確定で保存先が変更された。実行中の保存処理が完了したときに `currentPath` を
-    // 元に戻さないよう、世代番号を進める。
+    // 動いている保存が、終わったときに `currentPath` を戻さないようにする。
     deps.loadCommitCounter.bump();
     return true;
   }
@@ -698,12 +624,8 @@ export function handleCommitLoadedPath(
 }
 
 /**
- * ベースマップを差し替える（FR-04）。画像を選ばせ、読み込んだバイト列を返す。返せないときは、例外を投げずに理由を返す。
- * レンダラーは、キャンセル以外の理由を利用者に知らせる（B929）。画像の形式と寸法は、レンダラーが調べる。
- *
- * 大きさの上限 {@link MAX_BASE_MAP_IMAGE_BYTES} は、読み込む前に `stat` で調べる。数 GB のファイルを読み込んで IPC で渡して
- * から断るのを防ぐ。上限はレンダラーの検査と同じ定数である（教訓 5.29）。ダイアログの失敗も含めて、全部を 1 つの `try` に
- * 入れる。
+ * 背景地図の画像を選択させて読み込む。失敗した場合は理由を返す。形式と寸法は画面側で確認する。
+ * ファイルサイズは、読み込む前に {@link MAX_BASE_MAP_IMAGE_BYTES} と比べる。
  */
 export async function handleOpenImage(deps: IpcDeps): Promise<OpenImageResponse> {
   try {
@@ -713,9 +635,7 @@ export async function handleOpenImage(deps: IpcDeps): Promise<OpenImageResponse>
     const sizeBytes = await deps.readFile.statSize(path);
     if (sizeBytes > MAX_BASE_MAP_IMAGE_BYTES) return { ok: false, reason: 'too-large' };
     const bytes = await deps.readFile.readFile(path);
-    // 実際の読み込み長を再確認する（F3、TOCTOU 対策）。`stat` と読み込みの間にファイルが大きくなる
-    // 可能性があり、`stat` を通過しても上限を超えることがあるためである。
-    // 上限を超えたバイト列を IPC で返してはならない。
+    // 調べてから読むまでの間に、大きくなることがある。
     if (bytes.length > MAX_BASE_MAP_IMAGE_BYTES) return { ok: false, reason: 'too-large' };
     return { ok: true, bytes };
   } catch {
@@ -732,8 +652,8 @@ export function autoSaveConfigOf(prefs: AppPrefs): AutoSaveConfig {
 }
 
 /**
- * 起動時に、保存してあった設定を自動保存に適用し、適用した値を返す。これが無いと、変更した間隔と世代数が再起動で
- * 既定値に戻る。設定ファイルを読めなければ何も適用せず undefined を返す。次の保存でもう一度読む（B963）。
+ * 保存してある自動保存の設定を使い、使った値を返す。読めなければ、何もせず undefined を返す。
+ * 次の保存でまた読む。
  */
 export async function restoreAutoSaveConfig(deps: IpcDeps): Promise<AutoSaveConfig | undefined> {
   let prefs: AppPrefs;
@@ -747,10 +667,7 @@ export async function restoreAutoSaveConfig(deps: IpcDeps): Promise<AutoSaveConf
   return config;
 }
 
-/**
- * 診断ログを 1 件、JSONL ファイルに追記する（FR-117 / FR-02）。失敗しても例外は無視する。エラーを記録する処理が
- * 新しいエラーを発生させないようにするためである。
- */
+/** 診断ログを 1 件書く。失敗しても無視する。記録の失敗で、新しいエラーを出さないため。 */
 export async function handleAppendLog(
   deps: IpcDeps,
   record: DiagnosticLogRecord,
@@ -758,15 +675,11 @@ export async function handleAppendLog(
   try {
     await deps.appendDiagnosticLog(record);
   } catch {
-    // アダプター自体もベストエフォートで動作するが、拒否が IPC 境界を越えてレンダラーに
-    // 戻らないようにここでも防御する（FR-117、`log.ts` の `LogSink` 契約）。
+    // 拒否を画面へ返さない。
   }
 }
 
-/**
- * アプリ側の設定を読み込む（決定 (2)）。読み込めない場合は既定値を返す。
- * 初回起動時にはまだファイルが存在しないのが通常であり、異常ではないためである。
- */
+/** アプリ全体の設定を読む。読めなければ既定値。 */
 export async function handleReadAppPrefs(deps: IpcDeps): Promise<AppPrefs> {
   try {
     return await deps.readAppPrefs();
@@ -776,8 +689,8 @@ export async function handleReadAppPrefs(deps: IpcDeps): Promise<AppPrefs> {
 }
 
 /**
- * アプリの設定の一部を書き換え、書き込めたかどうかを返す。例外は投げない。書き込めなかった値は適用しない。適用すると、
- * いまの世代数と再起動した後の世代数が食い違い、次の保存で複数の世代がまとめて消える。
+ * 設定の一部を変更し、書き込めたかを返す。書き込めなかった値は反映しない。反映すると、再起動後と
+ * 世代数が食い違い、世代がまとめて消える。
  */
 export async function handleWriteAppPrefs(
   deps: IpcDeps,
@@ -790,19 +703,15 @@ export async function handleWriteAppPrefs(
     result = { ok: false, prefs: await handleReadAppPrefs(deps), error };
   }
   if (!result.ok) return prefsWriteFailed(deps, result.prefs, result.error);
-  // 自動保存の間隔と世代数は、書き込みが成功したらすぐに反映する。反映する箇所はここだけにする。レンダラーから値を
-  // 直接渡せる経路を作ると、保存した値と食い違い、範囲の検査も通らない（世代数 0 になると、次の保存で
-  // バックアップがすべて削除される。B927）。ほかの設定を変えただけなら、自動保存のタイマーは動かさない。
+  // 自動保存の間隔と世代数は、書けたらすぐ使う。変えるのはここだけにする。画面から直接渡せると、
+  // 範囲の検査を通らず、世代数 0 で世代が全部消えることがある。
   if (touchesAutoSave(patch)) {
     deps.applyAutoSaveConfig(autoSaveConfigOf(result.prefs));
   }
   return result;
 }
 
-/**
- * 設定を書き込めなかったときの応答。画面には日本語の理由だけを返し、元のエラーの文は診断ログに残す
- * （保存の {@link saveWriteFailed} と同じ形）。応答を遅らせないため、ログの書き込みは待たない。
- */
+/** 設定を書き込めなかったときの応答。画面には日本語の理由だけを返し、元のエラーは診断ログに残す。 */
 function prefsWriteFailed(deps: IpcDeps, prefs: AppPrefs | null, error: unknown): AppPrefsWriteResult {
   void handleAppendLog(deps, {
     level: 'error',
@@ -813,10 +722,7 @@ function prefsWriteFailed(deps: IpcDeps, prefs: AppPrefs | null, error: unknown)
   return { ok: false, prefs, message: appPrefsWriteFailedMessage(error) };
 }
 
-/**
- * 部分更新に自動保存の 2 項目のどちらかが含まれるかを判定する。
- * レンダラーからの値は信用せず型から確認する。
- */
+/** 自動保存の間隔か世代数を変えるものか。 */
 function touchesAutoSave(patch: unknown): boolean {
   return (
     typeof patch === 'object' &&
@@ -832,15 +738,9 @@ const REFUSED_PREFS_WRITE: AppPrefsWriteResult = {
   message: SHELL_MAIN_STRINGS.prefsWriteRefused,
 };
 
-// --- 登録: 共有チャネルごとに 1 ハンドラー ----------------------------------
-
-/**
- * 型の付いた IPC ハンドラを登録する。{@link IPC_CHANNEL} の全チャネルを 1 回ずつ登録し、過不足はテストで調べる
- * （受け入れ基準4）。
- */
+/** IPC の関数を全部登録する。{@link IPC_CHANNEL} との過不足は、単体テストが調べる。 */
 export function registerIpcHandlers(deps: IpcDeps): void {
-  // すべての invoke ハンドラで送信元を確認する。信頼できない送信元には、例外を投げずに、チャネルごとの拒否用の値を
-  // 返す。拒否すると、プリロードの失敗に見えて原因を探しにくい。
+  // 知らない送信元には、断る値を返す。拒否すると、preload の失敗と見分けにくい。
   const trusted = (event: IpcSenderEvent): boolean => deps.isTrustedSender(event.sender.id);
   const REFUSED = { ok: false, reason: 'cancelled' } as const;
 
@@ -848,7 +748,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     trusted(event) ? handleSave(deps, req) : REFUSED) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.SaveAs, ((event: IpcSenderEvent, req: SaveRequest) =>
     trusted(event) ? handleSaveAs(deps, req) : REFUSED) as (...args: never[]) => unknown);
-  // 読み込みは、送信元の ID を残す。確定（`CommitLoadedPath`）が同じウィンドウから来たかを確かめるためである。
+  // 読み込みを頼んだウィンドウを控え、保存先にするときに同じかを調べる。
   deps.registrar(IPC_CHANNEL.Load, ((event: IpcSenderEvent) =>
     trusted(event) ? handleLoad(deps, event.sender.id) : REFUSED) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.LoadDropped, ((event: IpcSenderEvent, p: unknown) =>
@@ -872,8 +772,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     trusted(event) ? handleWriteAppPrefs(deps, patch) : REFUSED_PREFS_WRITE) as (
     ...args: never[]
   ) => unknown);
-  // 世代の一覧と、一覧の ID で開くハンドラ。開くときは、通常の読み込みと同じく送信元の ID を残し、確定が同じウィンドウ
-  // から来たかを確かめる。
+  // 世代から開くときも、頼んだウィンドウを控える。
   const NO_BASIS = { basis: 'none' } as const;
   deps.registrar(IPC_CHANNEL.ListBackups, ((event: IpcSenderEvent, request: unknown) =>
     trusted(event) ? handleListBackups(deps, request) : NO_BASIS) as (...args: never[]) => unknown);
@@ -890,47 +789,35 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     trusted(event) ? handleCountBackups(deps) : NO_BASIS) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.ForgetSaveTarget, ((event: IpcSenderEvent) =>
     trusted(event) ? handleForgetSaveTarget(deps) : undefined) as (...args: never[]) => unknown);
-  // 終了確認の応答は、送信元の ID も渡す。問い合わせたウィンドウからの応答かを、終了ガードが確かめる。
+  // 問い合わせたウィンドウからの返事かを、終了の確認が調べる。
   deps.registrar(IPC_CHANNEL.CloseAck, ((event: IpcSenderEvent, payload: unknown) =>
-    trusted(event)
-      ? handleCloseAck(deps, payload, event.sender.id)
-      : { ok: true }) as (...args: never[]) => unknown);
+    trusted(event) ? handleCloseAck(deps, payload, event.sender.id) : undefined) as (...args: never[]) => unknown);
   deps.registrar(IPC_CHANNEL.CloseResponse, ((event: IpcSenderEvent, payload: unknown) =>
-    trusted(event)
-      ? handleCloseResponse(deps, payload, event.sender.id)
-      : { ok: true }) as (...args: never[]) => unknown);
+    trusted(event) ? handleCloseResponse(deps, payload, event.sender.id) : undefined) as (...args: never[]) => unknown);
 }
 
-/**
- * レンダラーの受領 ACK を、終了ガードへ渡す（FR-107）。検証はガードが行う。ガードが例外を投げても、応答は常に
- * `{ok:true}`。
- */
+/** ACK を終了の確認へ渡す。例外は外へ出さない。 */
 export function handleCloseAck(
   deps: IpcDeps,
   payload: unknown,
   senderId: number,
-): CloseResponseAck {
+): void {
   try {
     deps.acceptCloseAck(payload, senderId);
   } catch {
-    // 例外を無視する（`handleCloseResponse` と同じ理由）。ガード側が独自にログを記録する。
+    // 記録は、終了の確認の側が残す。
   }
-  return { ok: true };
 }
 
-/**
- * レンダラーの終了確認の判定を、終了ガード（`close-guard.ts`）へ渡す（FR-107）。検証はガードが行う。ガードが例外を投げても
- * 応答は常に `{ok:true}`。拒否すると、プリロードの送信の失敗に見える。閉じるかどうかは、応答ではなくガードが決める。
- */
+/** 閉じてよいかの答えを、終了の確認へ渡す。例外は外へ出さない。 */
 export function handleCloseResponse(
   deps: IpcDeps,
   payload: unknown,
   senderId: number,
-): CloseResponseAck {
+): void {
   try {
     deps.acceptCloseVerdict(payload, senderId);
   } catch {
     // 例外を無視する（上記コメントを参照）。ガード側が独自にログを記録する。
   }
-  return { ok: true };
 }

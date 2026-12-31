@@ -5,6 +5,7 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { createGeoParams, deriveBody } from '../geo/geo-params';
 import { locatePointInMultiPolygon, POINT_LOCATION } from '../geometry/predicates';
 import { RING_CONTAINMENT } from '../geometry/ring-relation';
+import { box, land, points } from './fixtures';
 import { POLE_CORNER_PROBLEM, poleCornerProblem } from './pole-corner';
 import {
   circlingCourse,
@@ -24,10 +25,7 @@ import {
   type WorldRing,
 } from './world-ring';
 
-type Pair = readonly [number, number];
 const at = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-const points = (...list: Pair[]): WorldCoordinate[] => list.map(([lon, lat]) => at(lon, lat));
-const land = (outer: WorldRing, ...holes: WorldRing[]): WorldArea => [{ outer, holes }];
 const { Inside, Outside, Boundary } = POINT_LOCATION;
 
 /** 途中で経度が戻る入り江のある海岸線（北が土地）。経度 30〜60 度で、緯度 50〜55 度の海が東へ入り込む。 */
@@ -198,8 +196,6 @@ describe('2. 面積', () => {
 describe('5. 収まりと重なり', () => {
   const north = (lat: number, lon = 0): WorldRing => circlingRing(points([lon, lat]), 'north');
   const south = (lat: number, lon = 0): WorldRing => circlingRing(points([lon, lat]), 'south');
-  const box = (west: number, southLat: number, east: number, northLat: number): WorldRing =>
-    ordinaryRing(points([west, southLat], [east, southLat], [east, northLat], [west, northLat]));
   const { Within, Crosses, Outside: Apart } = RING_CONTAINMENT;
 
   it('一周どうし', () => {

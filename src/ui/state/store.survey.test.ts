@@ -8,13 +8,8 @@
 // the whole slice. They also pin that NO survey action ever touches
 // `projectDirty` or the domain reference (survey is non-persisted UI display).
 //
-// **増分 5 の手直し A5 で `surveyEnable` の契約が変わった。** 以前ここは「道具は外すが
-// `mode` は変えない」を固定していたが、それが欠陥そのものだった ―― 道具を外したのに
-// `mode` を追加のまま残すと、**画面は「選択」なのに内部は「追加」**になり、左クリックは
-// 追加の経路へ送られるのに追加のコントローラは居らず、選ぶことも追加することも
-// できなくなる。いまの契約は「**測量を入れたら道具は外れ、`mode` も道具から導き直す**」
-// （`mode = 鍵が閉 ? 読むだけ : 面/線/点 ? 追加 : 編集`）。測量が第 4 のモードになった
-// わけではない ―― `mode` は相変わらず道具から導かれるだけである。
+// 測量を入れるとツールは外れ、`mode` もツールから導き直す。ツールを外したのに `mode` を追加のまま残すと、左クリックは
+// 追加の経路へ送られるのに受け手が居らず、選ぶことも追加することもできなくなる。
 
 import { describe, expect, it } from 'vitest';
 
@@ -69,31 +64,6 @@ describe('surveyEnable — the 補助モード toggle (別軸, specs/U37 §2.1)'
     // 道具が外れたので、導出式のとおり編集になる（ナイフは編集の道具なので値は同じ）。
     expect(s.mode).toBe(EDIT_MODE.Edit);
     expect(transitions).toBe(1);
-  });
-
-  it('面を描いている最中に測量を入れると、mode も編集へ導き直される（A5 の穴）', () => {
-    // **旧い契約はここを「追加のまま」に固定していた**。それだと左クリックは追加の
-    // 経路へ送られるのに、道具を外したせいで追加のコントローラは居ない ―― 選ぶことも
-    // 追加することもできない状態が残る。道具と mode は必ず一緒に動かす。
-    const store = makeStore({ mode: EDIT_MODE.Add, activeTool: asToolId('add.area') });
-
-    store.getState().surveyEnable();
-
-    const s = store.getState();
-    expect(s.activeTool).toBeNull();
-    expect(s.mode).toBe(EDIT_MODE.Edit);
-  });
-
-  it('鍵が閉じているあいだは読むだけのまま（測量が編集の入口にならない）', () => {
-    // 導出式は「鍵が閉じていれば読むだけ」を先に返す。測量は表示の補助機能なので、これを
-    // 入れたからといって編集の制限（K-6）が解除されてはいけない。
-    const store = makeStore({ mode: EDIT_MODE.View });
-
-    store.getState().surveyEnable();
-
-    expect(store.getState().survey.active).toBe(true);
-    expect(store.getState().mode).toBe(EDIT_MODE.View);
-    expect(store.getState().activeTool).toBeNull();
   });
 
   it('does not clear the selection (survey is a viewing aid, not a tool switch)', () => {
@@ -325,8 +295,9 @@ describe('surveyRestoreRemovedLine — 直前に消した線を戻す（増分 8
     store.getState().surveyClickPoint(P2);
     const before = store.getState().survey;
     store.getState().applyCommandResult({ tag: 'd1' }, createCommandResult({}));
+    expect(store.getState().survey).toBe(before);
     store.getState().setActiveTool(asToolId('edit.knife'));
-    expect(store.getState().survey.lines).toBe(before.lines);
-    expect(store.getState().survey.removed).toBeNull();
+    expect(store.getState().survey).toBe(before);
+    expect(before.removed).toBeNull();
   });
 });

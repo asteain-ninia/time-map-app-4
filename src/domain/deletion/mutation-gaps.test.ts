@@ -21,7 +21,6 @@ describe('describeDeletionImpact — 独り占めしている頂点だけを数�
 
     const impact = describeDeletionImpact(histories, after, fid('a'), calendar);
 
-    expect(impact.vertexCount).toBe(4);
     expect(impact.soleVertexCount).toBe(3);
   });
 
@@ -38,7 +37,6 @@ describe('describeDeletionImpact — 独り占めしている頂点だけを数�
 
     const impact = describeDeletionImpact(histories, after, fid('a'), calendar);
 
-    expect(impact.vertexCount).toBe(4);
     expect(impact.soleVertexCount).toBe(3);
   });
 });

@@ -1,7 +1,7 @@
-// 見本の定義（`manual/samples/<見本の id>/sample.json`）の形と、読み込みの検査。
+// 見本の定義（`manual/samples/<見本の id>/sample.json`）の形と検査。
 //
-// 定義は「どの元データのどの地物を、どの地物にし、どう束ね、いつから存在させるか」だけを書く。
-// 座標・頂点 id・色・歴史の錨の組み立ては生成器（build.ts）がアプリの関数で行う。
+// 定義には、どの元データをどの地物にし、どの上位領域に入れ、いつから存在させるかだけを書く。
+// 座標・頂点の id・色・歴史の錨は build.ts が作る。
 
 import { z } from 'zod';
 
@@ -17,8 +17,8 @@ const year = z.number().int();
 const CALENDAR = getCalendar('gregorian');
 
 /**
- * 歴上点。年だけなら数（`1889`、紀元前は負の数）、月日まで分かるなら文字列（`"1889-11-02"`、月までなら
- * `"1889-11"`）で書く。出典で確かめられない月日は書かず、年だけにする。
+ * 歴上点。年だけなら数（`1889`。紀元前は負の数）、月日も分かるなら文字列（`"1889-11-02"`、
+ * 月までなら `"1889-11"`）。出典で確かめられない月日は書かない。
  */
 const when = z.union([year, z.string()]).transform((raw, ctx): TimePoint => {
   if (typeof raw === 'number') return timePointYear(raw);
@@ -45,8 +45,9 @@ const partSchema = z
     source: z.string(),
     where: whereSchema,
     /**
-     * 選んだ地物の多角形のうち、この経度・緯度の点を内側に含むものを除く（今の州に入っているが、当時は
-     * 別の単位だった島など）。どの多角形にも入らない点は書き誤りとしてエラーにする。
+     * 選んだ地物の多角形のうち、この点（経度・緯度）を内側に含むものを除く。
+     * 今の州に入っているが、当時は別だった島などに使う。どの多角形にも入らない点は、
+     * 書き誤りとして例外にする。
      */
     omit: z.array(lonLat).min(1).optional(),
   })
@@ -64,7 +65,7 @@ const common = {
   memo: z.string().optional(),
 };
 
-/** 面（area・aggregate）だけが持つ欄。点と線は上位領域を持たない（FR-34）。 */
+/** 面（area・aggregate）だけが持つ欄。点と線は上位領域を持たない。 */
 const areaCommon = {
   ...common,
   /** 上位領域（集約地物）の id。 */
@@ -76,8 +77,8 @@ const aggregateSchema = z
     kind: z.literal('aggregate'),
     ...areaCommon,
     /**
-     * 塗りの色をパレットの何番目にするか（0 から）。書かなければ、どの集約地物も同じ灰色。
-     * 隣り合う国を、深さ 0 の地図で塗り分けたいときに書く。
+     * 塗りの色をパレットの何番目にするか（0 から）。省略すると灰色。隣り合う国を、深さ
+     * 0 の地図で塗り分けたいときに書く。
      */
     colorIndex: z.number().int().nonnegative().optional(),
   })
@@ -87,17 +88,17 @@ const areaSchema = z
   .object({
     kind: z.literal('area'),
     ...areaCommon,
-    /** 面の元。2 つ以上なら和を 1 つの面にする（その間の境は消える）。`outline` とどちらか一方だけを書く。 */
+    /** 面の元。2 つ以上なら和を取り、間の境は消える。`outline` とどちらか一方だけを書く。 */
     parts: z.array(partSchema).min(1).optional(),
     /**
-     * 外周の経度・緯度の列（最初の点は繰り返さない）。経線と緯線で決まる区画など、元データの層が無い面に使う。
-     * 経度は連続の値で書く（160 → 210 は日付変更線をまたいで東へ 50 度）。
+     * 外周の経度・緯度の列（最初の点は繰り返さない）。経線と緯線で決まる区画など、元データに無い
+     * 面に使う。経度は続いた値で書く（160 → 210 は、日付変更線をまたいで東へ 50 度）。
      */
     outline: z.array(lonLat).min(3).optional(),
     /**
-     * 塗りの色をパレットの何番目にするか（0 から）。書かなければ自動配色の計画の色。自動配色は同じ
-     * 上位領域に属する隣どうしだけを塗り分けるので、上位領域が違う隣（係争地の両側など）を塗り
-     * 分けたいときに書く。パレットの色なので、後で塗り直されない（現状.md の B178）。
+     * 塗りの色をパレットの何番目にするか（0 から）。省略すると自動配色。自動配色は同じ上位領域の
+     * 下の隣どうしだけを塗り分けるので、上位領域の違う隣（係争地の両側など）を塗り分けたいときに
+     * 書く。
      */
     colorIndex: z.number().int().nonnegative().optional(),
   })
@@ -117,14 +118,14 @@ const lineSchema = z
     kind: z.literal('line'),
     ...common,
     /**
-     * 経度・緯度の列。経度は連続の値で書く（170 → 190 は日付変更線をまたいで東へ 20 度）。
+     * 経度・緯度の列。経度は続いた値で書く（170 → 190 は、日付変更線をまたいで東へ 20 度）。
      * `parts` とどちらか一方だけを書く。
      */
     path: z.array(lonLat).min(2).optional(),
     /**
-     * 元データの線（LineString・MultiLineString）。選んだ線の部品を端どうしでつなぎ、1 本の線にする
-     * （つながらない・枝分かれする・輪になるならエラーにする。アプリの線情報は 1 本の線で、同じ点を 2
-     * 回通れない）。
+     * 元データの線（LineString・MultiLineString）。端どうしでつなぎ、1 本の線にする。
+     * つながらない・枝分かれする・輪になるなら例外にする。アプリの線情報は 1 本の線で、同じ点を
+     * 2 回通れない。
      */
     parts: z.array(partSchema).min(1).optional(),
     /** 辺をこの度数以下に刻む（緯線など、まっすぐ描きたい長い辺）。 */
@@ -157,11 +158,11 @@ export const sampleDefinitionSchema = z
     /** 時間軸の範囲（設定の「タイムラインの範囲」）。 */
     timeline: z.object({ min: year, max: year }).strict(),
     /**
-     * 設定の「最大ズーム倍率」（書かなければ新規作成の既定）。数十 km の範囲に点が集まる見本で、既定の倍率では
-     * 寄り切れないときに上げる。範囲（0.1〜10000）はアプリの読み込み処理で検査する。
+     * 設定の「最大ズーム倍率」。省略すると新規作成の既定。数十 km の範囲に点が集まり、
+     * 既定では寄り切れない見本で上げる。範囲（0.1〜10000）は、アプリの読み込みが調べる。
      */
     zoomMax: z.number().positive().optional(),
-    /** 別名 → 元データの鍵（`sources.ts` の DATASETS）。 */
+    /** 別名から、元データの名前（`sources.ts` の DATASETS）を引く。 */
     sources: z.record(z.string(), z.string().refine(isDatasetKey, '元データの鍵が sources.ts に無い')),
     features: z.array(sampleFeatureSchema).min(1),
     references: z.array(referenceSchema).default([]),
@@ -179,8 +180,8 @@ export const sampleDefinitionSchema = z
       if (f.to !== undefined && compare(f.to, f.from, CALENDAR) <= 0) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['features', i, 'to'], message: 'to は from より新しく' });
       }
-      // 時間軸の上限は max 年の初め。max 年の途中から始まる地物は、表示できる歴上点が無い。
-      // （from の書き方が誤っているときは、ここでは何も言わない。上の when の検査が断る。）
+      // 時間軸の上限は max 年の初めなので、max 年の途中から始まる地物は表示できない。
+      // from の書き方の誤りは、上の when の検査が言う。
       const fromMonth = 'month' in f.from ? f.from.month : 1;
       const fromDay = 'day' in f.from ? f.from.day : 1;
       if (f.from.year > d.timeline.max || (f.from.year === d.timeline.max && (fromMonth > 1 || fromDay > 1))) {

@@ -8,7 +8,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { RING_KIND } from '../ring';
-import { RING_COMMAND_STATUS, RING_REJECT, addEnclave, addHole } from './commands';
+import { RING_ADD_MODE } from './auto-mode';
+import { RING_COMMAND_STATUS, RING_REJECT, addRing } from './commands';
 import { coord, hole, idPorts, leaf, rid, store, territory } from './fixtures';
 
 /** T0（0〜100）→ H0（20〜80）→ T1（30〜70）→ H1（40〜60）の入れ子。 */
@@ -44,8 +45,9 @@ describe('入れ子で一番深い親を選ぶ', () => {
   it('飛び地の実に穴を足すと、親は外側の領土ではなく飛び地になる', () => {
     const { feature, vertices } = nestedLeaf();
     // 最初の点 (35,35) は T1 の実の中（H1 の外）。T0 の実でもあるが深いのは T1。
-    const res = addHole(
+    const res = addRing(
       feature,
+      RING_ADD_MODE.Hole,
       [coord(35, 35), coord(38, 35), coord(36, 38)],
       vertices,
       idPorts('h'),
@@ -61,11 +63,12 @@ describe('入れ子で一番深い親を選ぶ', () => {
   it('飛び地の穴の空きに飛び地を足すと、親は外側の穴ではなくその穴になる', () => {
     const { feature, vertices } = nestedLeaf();
     // 最初の点 (45,45) は H1 の空きの中。H0 の空きでもあるが深いのは H1。
-    const res = addEnclave(
+    const res = addRing(
       feature,
+      RING_ADD_MODE.Enclave,
       [coord(45, 45), coord(48, 45), coord(46, 48)],
-      idPorts('e'),
       vertices,
+      idPorts('e'),
     );
     expect(res.status).toBe(RING_COMMAND_STATUS.Ok);
     if (res.status !== RING_COMMAND_STATUS.Ok) return;
@@ -78,8 +81,9 @@ describe('入れ子で一番深い親を選ぶ', () => {
   it('穴の空き（飛び地の外）に穴を足そうとすると、囲む領土が無いで断る', () => {
     const { feature, vertices } = nestedLeaf();
     // 最初の点 (25,25) は H0 の空きで、T1 の外。どの領土の実にも入らない。
-    const res = addHole(
+    const res = addRing(
       feature,
+      RING_ADD_MODE.Hole,
       [coord(25, 25), coord(28, 25), coord(26, 28)],
       vertices,
       idPorts('h'),

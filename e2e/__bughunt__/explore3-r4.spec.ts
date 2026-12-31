@@ -59,28 +59,22 @@
 //   - reparent: count-stable restructure (no feature created/destroyed)
 //   - save→load reachability + dirty flag (no native dialog fired)
 
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 import {
-  confirmReparentDialogIfOpen,
   launchApp,
   returnToViewMode,
   listedFeatureCount,
 } from '../helpers';
 import { SCENE_MARGIN, assertClickable, placeSquareScene, fitHalf, scaleSiblingSquares } from './scene-layout';
 
-import { commitExplorationFace, type ExplorationFaceOptions } from './explore-add-flow';
+import { commitExplorationFace } from './explore-add-flow';
 import { gridCellAtScreen, prepareExplorationGrid } from './explore-grid-flow';
 import { setExplorationDepth } from './explore-depth';
-import { createExploration, showSidebarTab, confirmMergeOptions } from './explore-probes';
+import { commitExplorationReparent } from './explore-history';
+import { createExploration, showSidebarTab } from './explore-probes';
 
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
-mkdirSync(shotDir, { recursive: true });
 
 const {
   anomalies,
@@ -94,80 +88,14 @@ const {
   checkParity,
   knifeSplitVertical,
   diagCurrentTime,
-} = createExploration();
-
-let shotN = 0;
-async function shot(page: Page, label: string): Promise<void> {
-  shotN += 1;
-  const n = String(shotN).padStart(2, '0');
-  const file = resolve(shotDir, `r3-4-${n}-${label}.png`);
-  try {
-    await page.screenshot({ path: file });
-  } catch (e) {
-    record('screenshot-fail', `${label}: ${String(e)}`);
-  }
-}
-
-// --- camera + active-vertex hooks: NaN/Infinity gate -------------------------
-async function checkCamera(page: Page, where: string): Promise<void> {
-  const layer = page.getByTestId('map-input-layer');
-  for (const a of ['data-pan-x', 'data-pan-y', 'data-zoom']) {
-    const raw = await layer.getAttribute(a).catch(() => null);
-    if (raw === null) continue;
-    const v = Number(raw);
-    if (!Number.isFinite(v)) record('coord-nonfinite', `${where}: ${a}=${raw}`);
-  }
-  for (const id of ['app-active-vertex', 'app-active-vertex-owner']) {
-    const t = ((await page.getByTestId(id).textContent().catch(() => '')) ?? '').trim();
-    if (/NaN|Infinity/.test(t)) record('vertex-hook-malformed', `${where}: ${id}="${t}"`);
-  }
-}
-
-// 両方の探索で同じ新しい面の作り方を通す。確認と保存結果を読んでから次へ進む。
-async function commitFace(
-  page: Page,
-  cx: number,
-  cy: number,
-  half: number,
-  opts?: ExplorationFaceOptions,
-): Promise<'committed' | 'rejected' | 'conflict'> {
-  return commitExplorationFace(page, record, cx, cy, half, opts);
-}
-
-// Try ONE merge of two faces clicked at (ax,ay) and (bx,by). Returns count delta-aware outcome.
-async function tryMerge(
-  page: Page,
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-): Promise<'merged' | 'no-confirm'> {
-  await page.mouse.click(ax, ay);
-  await page.waitForTimeout(70);
-  await page.mouse.click(bx, by);
-  await page.waitForTimeout(120);
-  const tc = ((await page.getByTestId('merge-target-count').textContent().catch(() => '')) ?? '').trim();
-  record('merge-target-count', `merge target-count="${tc}"`);
-  const mergeConfirm = page.getByTestId('merge-confirm');
-  if (
-    (await mergeConfirm.isVisible().catch(() => false)) &&
-    (await mergeConfirm.isEnabled().catch(() => false))
-  ) {
-    await mergeConfirm.click().catch(() => undefined);
-    await page.waitForTimeout(220);
-    // FR-52: merge-confirm opens the options dialog; 確定 with the seeded defaults
-    // runs the merge (the caller asserts the count drops after this returns).
-    await confirmMergeOptions(page);
-    if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-      await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-    }
-    return 'merged';
-  }
-  const msg = ((await page.getByTestId('merge-message').textContent().catch(() => '')) ?? '').trim();
-  if (msg) record('merge-flow-note', `merge produced message="${msg}"`);
-  else record('merge-flow-note', 'merge-confirm not enabled (fewer than 2 valid targets resolved)');
-  return 'no-confirm';
-}
+  shot,
+  checkCameraAndVertex: checkCamera,
+  tryMerge,
+  checkFileMenu,
+  undoAndRedoSplit,
+  probePlayback,
+  timeCamera,
+} = createExploration('r3-4');
 
 test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then knife / split×5→chained-merge / extra-long playback + step-storm / 60-feature interleaved perf + undo-storm', () => {
   test('explore3-r4: very-deep nest, reparent an exclave hole out then knife the parent, five consecutive splits then two merges with undo/redo, ~10s playback + speed-cycle + step-storm, 60-feature interleaved grid perf + undo storm + save/load', async () => {
@@ -224,7 +152,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       let level = 0;
       let previousNestId = "";
       for (; level < DEPTH; level += 1) {
-        const res = await commitFace(page, nest.cx, nest.cy, half, {
+        const res = await commitExplorationFace(page, record, nest.cx, nest.cy, half, {
           parentId: level === 0 ? "" : previousNestId,
           name: `nest-L${level}`,
         });
@@ -248,7 +176,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       await shot(page, 'deep-nest');
       const reachedDepth = level;
       record('nest-depth-reached', `committed a nesting chain of depth ${reachedDepth}`);
-      const countAfterNest = await checkParity(page, 'after-nest');
+      await checkParity(page, 'after-nest');
 
       await returnToViewMode(page);
       await showSidebarTab(page, 'properties');
@@ -285,7 +213,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
         { avoidTopChrome: true, name: 'r4-exclave-pierce' },
       );
 
-      const bigRes = await commitFace(page, exCx, exCy, exHalf, { name: 'exclave-parent' });
+      const bigRes = await commitExplorationFace(page, record, exCx, exCy, exHalf, { name: 'exclave-parent' });
       if (bigRes === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       const multiHoleOk = bigRes === 'committed';
       // 1面目ができても親候補の末尾は親とは限らない（第71）。
@@ -306,7 +234,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       if (multiHoleOk) {
         for (let i = 0; i < 2; i += 1) {
           const off = i === 0 ? innerL : innerR;
-          const r = await commitFace(page, off[0], off[1], innerHalf, {
+          const r = await commitExplorationFace(page, record, off[0], off[1], innerHalf, {
             parentId: exParentId,
             name: `exclave-inner-${i + 1}`,
           });
@@ -359,19 +287,8 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
         const confirmVisible = await confirm.isVisible().catch(() => false);
         const confirmEnabled = confirmVisible && (await confirm.isEnabled().catch(() => false));
         record('reparent-confirm-state', `confirm visible=${confirmVisible} enabled=${confirmEnabled} target="${tgtMarker}" parent="${parMarker}"`);
-        if (confirmEnabled) {
-          await confirm.click().catch(() => undefined);
-          // **増分 7**: ［所属を変更］は 3 択の板を開く。地図で拾った上位領域は
-          // 「既存から選ぶ」枝の初期値なので、そのまま確定すれば従来と同じ結果になる。
-          await confirmReparentDialogIfOpen(page);
-          await page.waitForTimeout(160);
-        } else if (parMarker === '') {
-          record('reparent-no-parent', 'new-parent click resolved no feature; confirm not enabled (hole reparent-out)');
-        }
-        if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-          record('reparent-conflict', 'exclave-hole reparent surfaced conflict modal');
-          await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-        }
+        expect(confirmEnabled, '所属の変更を確定できる').toBe(true);
+        expect(await commitExplorationReparent(page, record), '所属の変更が確定した').toBe(true);
         await clearStuckModals(page, 'after-hole-reparent');
         await checkCamera(page, 'after-hole-reparent');
         await shot(page, 'reparented-hole');
@@ -444,7 +361,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       });
       const sx = splitScene.cx;
       const sy = splitScene.cy;
-      const baseRes = await commitFace(page, sx, sy, sHalf, { name: 'split-base' });
+      const baseRes = await commitExplorationFace(page, record, sx, sy, sHalf, { name: 'split-base' });
       if (baseRes === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       if (baseRes !== 'committed') {
         record('split-base-not-committed', `split-base outcome=${baseRes} — knife/merge phase cannot run`);
@@ -475,35 +392,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       record('splits-done', `completed ${splitsDone}/${cutXs.length} consecutive splits`);
       const countAfterSplits = await checkParity(page, 'after-splits');
 
-      // --- UNDO∘op ≈ identity, then op∘逆op ≈ identity. -------------------------
-      if (splitsDone > 0) {
-        await armEditTool(page, 'select');
-        const canUndo = page.getByTestId('app-can-undo');
-        const canRedo = page.getByTestId('app-can-redo');
-        const u0 = ((await canUndo.textContent()) ?? '').trim();
-        if (u0 !== '1') record('undo-unavailable', `expected can-undo=1 after splits, got ${u0}`);
-        await page.keyboard.press('Control+z');
-        await page.waitForTimeout(180);
-        const redoAfter = ((await canRedo.textContent()) ?? '').trim();
-        if (redoAfter !== '1') {
-          record('undo-no-redo', `Ctrl+Z after split did not enable redo (can-redo=${redoAfter})`);
-        }
-        await checkCamera(page, 'after-undo-split');
-        const countAfterUndo = await checkParity(page, 'after-undo-split');
-        if (countAfterUndo >= countAfterSplits) {
-          record('undo-no-reduction', `undo did not reduce count: after-splits=${countAfterSplits} after-undo=${countAfterUndo}`);
-        } else {
-          record('undo-reduced', `undo moved count ${countAfterSplits} -> ${countAfterUndo}`);
-        }
-        await armEditTool(page, 'select');
-        await page.keyboard.press('Control+y').catch(() => undefined);
-        await page.waitForTimeout(180);
-        const countAfterRedo = await checkParity(page, 'after-redo-split');
-        if (countAfterRedo !== countAfterSplits) {
-          record('redo-not-identity', `redo did not restore count: expected ${countAfterSplits}, got ${countAfterRedo}`);
-        }
-        await shot(page, 'undo-redo-split');
-      }
+      if (splitsDone > 0) await undoAndRedoSplit(page, countAfterSplits);
 
       // --- CHAINED MERGE: two merges in a row, each must shrink the count. -------
       if (splitsDone >= 2) {
@@ -534,113 +423,44 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       // D. EXTRA-LONG PLAYBACK (~10s) + SPEED CYCLING + STEP STORM (real buttons).
       // =====================================================================
       await returnToViewMode(page);
-      const playback = page.getByTestId('timeline-playback');
-      if (await playback.isVisible().catch(() => false)) {
-        const speed = page.getByRole('combobox', { name: '再生速度' });
-        const optLabels = (await speed.locator('option').allTextContents().catch(() => [])) ?? [];
-        if (optLabels.length > 0) {
-          await speed.selectOption({ index: optLabels.length - 1 }).catch(() => undefined);
-        }
-        const toggle = page.getByRole('button', { name: /再生|一時停止/ }).first();
-        const cur = page.getByTestId('timeline-current');
-        const before = ((await cur.textContent().catch(() => '')) ?? '').trim();
-        if (/NaN|Infinity|undefined/.test(before)) record('timeline-current-malformed', `pre-play="${before}"`);
-
-        await toggle.click().catch(() => undefined); // ▶ play
-        await page.waitForTimeout(120);
-        const pressedDuringPlay = await toggle.getAttribute('aria-pressed').catch(() => null);
-        if (pressedDuringPlay !== 'true') {
-          record('playback-not-pressed', `play button aria-pressed=${pressedDuringPlay} after clicking 再生`);
-        }
-
-        const samples: number[] = [];
-        const parseYear = (t: string): number => {
-          const m = t.match(/-?\d+/);
-          return m ? Number(m[0]) : Number.NaN;
-        };
-        // ~10s of playback (40 × 250ms), with a SPEED CYCLE at the midpoint.
-        for (let i = 0; i < 40; i += 1) {
-          await page.waitForTimeout(250);
+      await probePlayback(page, 40, { changeSpeed: true });
+      // --- STEP STORM through the REAL forward/back BUTTONS (pointer events).
+      const cur = page.getByTestId('timeline-current');
+      const parseYear = (t: string): number => Number(t.match(/-?\d+/)?.[0] ?? Number.NaN);
+      const stepFwd = page.getByRole('button', { name: /後へ進む/ }).first();
+      const stepBack = page.getByRole('button', { name: /前へ戻る/ }).first();
+      const fwdVisible = await stepFwd.isVisible().catch(() => false);
+      const backVisible = await stepBack.isVisible().catch(() => false);
+      if (fwdVisible && backVisible) {
+        const stepSamples: string[] = [];
+        const before2 = parseYear(((await cur.textContent().catch(() => '')) ?? '').trim());
+        for (let i = 0; i < 8; i += 1) {
+          await stepFwd.click().catch(() => undefined);
+          await page.waitForTimeout(60);
           const t = ((await cur.textContent().catch(() => '')) ?? '').trim();
-          if (/NaN|Infinity|undefined/.test(t)) record('timeline-current-malformed', `play sample ${i}="${t}"`);
-          const y = parseYear(t);
-          if (Number.isFinite(y)) samples.push(y);
-          if (i === 19) {
-            // Cycle the speed mid-playback (down then back up) — a live setting
-            // change while the timer is running, which r3-* never did.
-            if (optLabels.length > 1) {
-              await speed.selectOption({ index: 0 }).catch(() => undefined);
-              await page.waitForTimeout(120);
-              await speed.selectOption({ index: optLabels.length - 1 }).catch(() => undefined);
-            }
-            await shot(page, 'playback-mid');
-          }
+          stepSamples.push(t);
+          if (/NaN|Infinity|undefined/.test(t)) record('timeline-step-malformed', `fwd step ${i} current="${t}"`);
         }
-        await toggle.click().catch(() => undefined); // ⏸ pause
-        await page.waitForTimeout(150);
-        const pressedAfterPause = await toggle.getAttribute('aria-pressed').catch(() => null);
-        if (pressedAfterPause === 'true') {
-          record('playback-pause-stuck', 'pause click left play button still aria-pressed=true');
+        const afterFwd = parseYear(((await cur.textContent().catch(() => '')) ?? '').trim());
+        // 8 back steps should undo the 8 forward steps (op∘逆op identity proxy on time).
+        for (let i = 0; i < 8; i += 1) {
+          await stepBack.click().catch(() => undefined);
+          await page.waitForTimeout(60);
+          const t = ((await cur.textContent().catch(() => '')) ?? '').trim();
+          if (/NaN|Infinity|undefined/.test(t)) record('timeline-step-malformed', `back step ${i} current="${t}"`);
         }
-        await shot(page, 'playback-paused');
-
-        let regressions = 0;
-        for (let i = 1; i < samples.length; i += 1) {
-          const prev = samples[i - 1];
-          const curY = samples[i];
-          if (prev !== undefined && curY !== undefined && curY < prev) regressions += 1;
+        const afterBack = parseYear(((await cur.textContent().catch(() => '')) ?? '').trim());
+        record('timeline-step', `before=${before2} afterFwd=${afterFwd} afterBack=${afterBack}; fwd samples=${JSON.stringify(stepSamples)}`);
+        if (Number.isFinite(before2) && Number.isFinite(afterFwd) && afterFwd < before2) {
+          record('timeline-step-direction', `forward step DECREASED time: ${before2} -> ${afterFwd}`);
         }
-        if (regressions > 0) {
-          record('playback-non-monotone', `timeline-current regressed ${regressions}× during play: ${JSON.stringify(samples)}`);
+        if (Number.isFinite(before2) && Number.isFinite(afterBack) && afterBack !== before2) {
+          // Only a soft note: clamping at range edges can legitimately break exact symmetry.
+          record('timeline-step-asymmetry', `8 fwd + 8 back did not return to start: ${before2} -> ${afterBack}`);
         }
-        if (samples.length >= 2) {
-          const first = samples[0];
-          const last = samples[samples.length - 1];
-          if (first !== undefined && last !== undefined && last === first) {
-            record('playback-no-advance', `timeline-current did not advance during ~10s play (stayed ${first})`);
-          }
-        }
-        const after = ((await cur.textContent().catch(() => '')) ?? '').trim();
-        if (/NaN|Infinity|undefined/.test(after)) record('timeline-current-malformed', `post-pause="${after}"`);
-
-        // --- STEP STORM through the REAL forward/back BUTTONS (pointer events).
-        const stepFwd = page.getByRole('button', { name: /後へ進む/ }).first();
-        const stepBack = page.getByRole('button', { name: /前へ戻る/ }).first();
-        const fwdVisible = await stepFwd.isVisible().catch(() => false);
-        const backVisible = await stepBack.isVisible().catch(() => false);
-        if (fwdVisible && backVisible) {
-          const stepSamples: string[] = [];
-          const before2 = parseYear(((await cur.textContent().catch(() => '')) ?? '').trim());
-          for (let i = 0; i < 8; i += 1) {
-            await stepFwd.click().catch(() => undefined);
-            await page.waitForTimeout(60);
-            const t = ((await cur.textContent().catch(() => '')) ?? '').trim();
-            stepSamples.push(t);
-            if (/NaN|Infinity|undefined/.test(t)) record('timeline-step-malformed', `fwd step ${i} current="${t}"`);
-          }
-          const afterFwd = parseYear(((await cur.textContent().catch(() => '')) ?? '').trim());
-          // 8 back steps should undo the 8 forward steps (op∘逆op identity proxy on time).
-          for (let i = 0; i < 8; i += 1) {
-            await stepBack.click().catch(() => undefined);
-            await page.waitForTimeout(60);
-            const t = ((await cur.textContent().catch(() => '')) ?? '').trim();
-            if (/NaN|Infinity|undefined/.test(t)) record('timeline-step-malformed', `back step ${i} current="${t}"`);
-          }
-          const afterBack = parseYear(((await cur.textContent().catch(() => '')) ?? '').trim());
-          record('timeline-step', `before=${before2} afterFwd=${afterFwd} afterBack=${afterBack}; fwd samples=${JSON.stringify(stepSamples)}`);
-          if (Number.isFinite(before2) && Number.isFinite(afterFwd) && afterFwd < before2) {
-            record('timeline-step-direction', `forward step DECREASED time: ${before2} -> ${afterFwd}`);
-          }
-          if (Number.isFinite(before2) && Number.isFinite(afterBack) && afterBack !== before2) {
-            // Only a soft note: clamping at range edges can legitimately break exact symmetry.
-            record('timeline-step-asymmetry', `8 fwd + 8 back did not return to start: ${before2} -> ${afterBack}`);
-          }
-          await shot(page, 'playback-stepped');
-        } else {
-          record('timeline-step-missing', `step buttons not both visible (fwd=${fwdVisible} back=${backVisible})`);
-        }
+        await shot(page, 'playback-stepped');
       } else {
-        record('playback-control-missing', 'timeline-playback control not visible');
+        record('timeline-step-missing', `step buttons not both visible (fwd=${fwdVisible} back=${backVisible})`);
       }
       await checkCamera(page, 'after-playback');
       await returnToViewMode(page);
@@ -664,7 +484,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
           // カメラが変わっても、同じ世界座標のセルを画面に写す。
           const cell = grid[r]![c]!;
           const { cx: gxc, cy: gyc, half: gh } = await gridCellAtScreen(page, cell);
-          const res = await commitFace(page, gxc, gyc, gh, { name: `grid-${r}-${c}`, parentId: "", fixedCell: cell });
+          const res = await commitExplorationFace(page, record, gxc, gyc, gh, { name: `grid-${r}-${c}`, parentId: "", fixedCell: cell });
           if (res === 'committed') placed += 1;
           else if (res === 'conflict') {
             gridConflicts += 1;
@@ -702,49 +522,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
 
       // --- PERF: hard pan + zoom burst over the densest scene; time each leg. ----
       await returnToViewMode(page);
-      const lbox = await inputLayer.boundingBox();
-      const wx = lbox ? lbox.x + lbox.width / 2 : cx;
-      const wy = lbox ? lbox.y + lbox.height / 2 : cy;
-      const timeLeg = async (label: string, fn: () => Promise<void>): Promise<void> => {
-        const t0 = Date.now();
-        await fn();
-        const dt = Date.now() - t0;
-        if (dt > 5000) record('perf-slow-leg', `${label} took ${dt}ms with ${countAfterGrid} features`);
-        await checkCamera(page, `perf-${label}`);
-      };
-      await timeLeg('zoom-in', async () => {
-        for (let i = 0; i < 24; i += 1) {
-          await page.mouse.move(wx, wy);
-          await page.mouse.wheel(0, -120);
-          await page.waitForTimeout(8);
-        }
-      });
-      await shot(page, 'perf-zoomed-in');
-      await timeLeg('pan-burst', async () => {
-        const pan = async (dx: number, dy: number): Promise<void> => {
-          await page.mouse.move(wx, wy);
-          await page.mouse.down();
-          for (let s = 1; s <= 6; s += 1) {
-            await page.mouse.move(wx + (dx * s) / 6, wy + (dy * s) / 6);
-            await page.waitForTimeout(6);
-          }
-          await page.mouse.up();
-          await page.waitForTimeout(20);
-        };
-        await pan(800, 0);
-        await pan(-1600, 0);
-        await pan(0, 800);
-        await pan(0, -1600);
-      });
-      await shot(page, 'perf-panned');
-      await timeLeg('zoom-out', async () => {
-        for (let i = 0; i < 30; i += 1) {
-          await page.mouse.move(wx, wy);
-          await page.mouse.wheel(0, 120);
-          await page.waitForTimeout(8);
-        }
-      });
-      await shot(page, 'perf-zoomed-out');
+      await timeCamera(page, { featureCount: countAfterGrid, zoomIn: 24, reach: 800, zoomOut: 30, slowMs: 5000 });
 
       // --- UNDO STORM. ----------------------------------------------------------
       await armEditTool(page, 'select');
@@ -770,30 +548,15 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       const unsavedNow = await diagUnsaved(page);
       if (!/^(あり|なし)$/.test(unsavedNow)) record('dirty-malformed', `unsaved="${unsavedNow}"`);
       await returnToViewMode(page);
-      await page.getByTestId('menu-file').click();
-      const fileItems = page.getByTestId('menu-items-file');
-      if (await fileItems.isVisible().catch(() => false)) {
-        for (const cmd of ['file.new', 'file.open', 'file.save', 'file.saveAs']) {
-          const it = fileItems.locator(`[data-command="${cmd}"]`);
-          if ((await it.count()) === 0) record('file-command-missing', `${cmd} not present in ファイル menu`);
-        }
-        await page.getByTestId('menu-file').click().catch(() => undefined);
-      } else {
-        record('menu-not-open', 'ファイル menu did not open');
-      }
-      await fileItems.waitFor({ state: 'detached', timeout: 3000 }).catch(() => undefined);
-      await shot(page, 'file-menu');
+      await checkFileMenu(page);
 
-      const finalList = await checkParity(page, 'final');
+      await checkParity(page, 'final');
       await checkCamera(page, 'final');
       await activeFeature(page);
       const finalTime = await diagCurrentTime(page);
       record('final-current-time', `final current-time="${finalTime}"`);
       await shot(page, 'final');
 
-      void countAfterNest;
-      void finalList;
-      void reachedDepth;
       console.log(`BUGHUNT_SUMMARY: ${JSON.stringify(anomalies)}`);
       await expect(page.getByTestId('app-shell')).toBeVisible();
     } finally {

@@ -2,7 +2,7 @@
 // (第5次バグハント MEDIUM / a11y). Verifies focus-on-mount, Esc = 分断線へ戻る, and the
 // Tab / Shift+Tab focus trap (背面へ抜けない) added via the shared trap helper.
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -11,16 +11,12 @@ import { ISLAND_PLACE } from '../../domain/knife/index';
 
 import { InheritorModal } from './InheritorModal';
 
-afterEach(() => cleanup());
 
 /**
  * Two simple square pieces for the preview.
  *
- * HB4-1: this fixture used to sit at lat 0〜1, i.e. touching the equator. That
- * made the (broken) `+lat` path space and the `-lat` viewBox窓 degenerately
- * adjacent, so a latitude-dependent rendering bug could never surface here. The
- * band is now closed inside the northern hemisphere (lat 30〜31) so any future
- * coordinate-space drift shows up instead of hiding at y=0.
+ * The band sits inside the northern hemisphere (lat 30〜31): near the equator the `+lat`
+ * and `-lat` spaces touch, so a latitude-dependent rendering bug would not surface.
  */
 const PIECES: readonly GeoMultiPolygon[] = [
   [
@@ -202,7 +198,7 @@ describe('InheritorModal — 増分 8B（V10 / N-09）', () => {
       '2（東・2.00 km²）',
     );
     expect(screen.getByTestId('knife-inherit-sentence').textContent).toBe(
-      '2（東・2.00 km²） が「アルラーク国」として残り、名前・色・歴史の錨を引き継ぎます。残りの 1 片は新しい地物になります。',
+      '2（東・2.00 km²） が「アルラーク国」として残り、名前・色・歴史の錨を引き継ぎます。残りの 1 つは新しい地物になります。',
     );
     expect(screen.getByTestId('knife-two-pieces-note').textContent).toBe(
       '注記',

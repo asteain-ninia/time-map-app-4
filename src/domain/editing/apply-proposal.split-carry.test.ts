@@ -28,7 +28,7 @@ import {
   executeSplit,
   largestPieceIndex,
 } from '../knife/split-geometry';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { CAL, projectOf } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
@@ -40,7 +40,7 @@ import { splitOnScreen } from '../../test-support/screen-proposals';
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), c(lon, lat));
 
@@ -74,13 +74,6 @@ function history(
     ),
   };
 }
-
-const project = (histories: FeatureHistory[]): DomainProject => ({
-  histories,
-  settings: DEFAULT_SETTINGS,
-  baseMap: DEFAULT_BASEMAP,
-  uiSettings: DEFAULT_UI_SETTINGS,
-});
 
 interface Placed {
   readonly feature: LeafFeature;
@@ -227,8 +220,7 @@ describe('分割 — 一直線上の元の頂点を片に戻す（継ぎ目の�
 
   it('下見の片（checkSplittable）も、集合演算が消した共有辺の中点（一直線上の頂点）を持つ', () => {
     // 集合演算は中点を消すが、`checkSplittable` が長い辺の有無によらず元の頂点を分割後の片の辺へ
-    // 戻すので、プレビューの片も確定後の片と同じ頂点を持つ（B279・B280 と同じ仕様。以前は
-    // プレビューの片には無く、確定の `executeSplit` だけが戻していた）。
+    // 戻すので、プレビューの片も確定後の片と同じ頂点を持つ（B279・B280 と同じ仕様）。
     const store = createVertexStore(A_M_V);
     const check = checkSplittable(A_M, store, createOpenKnifeLine([c(5, -1), c(5, 11)]));
     if (check.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error('分けられない線');
@@ -264,7 +256,7 @@ describe('分割 — 一直線上の元の頂点を片に戻す（継ぎ目の�
       ['共有辺を中点と端の間で横切る線', [c(-1, 2.5), c(11, 2.5)]],
     ] as const) {
       it(`${label}・${lineLabel}: 分けたあと T 字 0、中点は片と隣が同じ id で引く`, () => {
-        const root = project([
+        const root = projectOf([
           history('A', [[0, [A_M], A_M_V]]),
           history('B', [[0, [bShape], [...B_V, M]]]),
         ]);
@@ -293,7 +285,7 @@ describe('分割 — 切り口が一直線上の共有頂点のすぐ横を通�
   const B_M = leaf('B', ['b1', 'b2', 's2', 'm', 's1']);
   for (const k of [1, 2]) {
     it(`切り口が m の ${String(k)} 目盛り横: 分けたあと T 字 0、m は片と隣が同じ id で引く`, () => {
-      const root = project([
+      const root = projectOf([
         history('A', [[0, [A_M], [...A_V, M]]]),
         history('B', [[0, [B_M], [...B_V, M]]]),
       ]);
@@ -316,7 +308,7 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
 
   for (const [label, bShape] of B_SHAPES) {
     it(`${label}: 隣だけが後ろ（1700 年）に錨を持っていても、そこで T 字 0・id での共有が保たれる`, () => {
-      const root = project([
+      const root = projectOf([
         history('A', [[0, [A], A_V]]),
         history('B', [
           [0, [bShape], B_V],
@@ -341,7 +333,7 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
   }
 
   it('逆の組: B を分け、A だけが後ろの年に錨を持つ', () => {
-    const root = project([
+    const root = projectOf([
       history('A', [
         [0, [A], A_V],
         [1700, [A], A_V],
@@ -357,10 +349,9 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
 
   it('隣が共有辺を引かない後ろの錨は触らず、その先で元の境目に戻った錨には入れる（B144）', () => {
     // B は 1700 年に遠くへ移り（A と何も共有しない）、1800 年に元の形へ戻る。
-    // 以前は 1700 年で打ち切り、1800 年の B は切り口を持たず古い id のままだった（T 字・共有切れ）。
     const far = [v('f0', 30, 0), v('f1', 40, 0), v('f2', 40, 10), v('f3', 30, 10)];
     const bFar = leaf('B', ['f0', 'f1', 'f2', 'f3']);
-    const root = project([
+    const root = projectOf([
       history('A', [[0, [A], A_V]]),
       history('B', [
         [0, [B_BACKWARD], B_V],
@@ -384,7 +375,7 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
   it('隣が後ろの錨で辺の端を動かし、その先で元の座標に戻すと、戻った錨には切り口と付け替えが入る（審査の指摘 2・3）', () => {
     // B は 700 年に s1 を (14,0) へ動かし（切り口 (10,5) は動いた辺の上に無い）、900 年に (10,0) へ戻す。
     const moved = [v('s1', 14, 0), v('b1', 20, 0), v('b2', 20, 10), S2];
-    const root = project([
+    const root = projectOf([
       history('A', [[0, [A], A_V]]),
       history('B', [
         [0, [B_BACKWARD], B_V],
@@ -416,7 +407,7 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
   // 共有が続く（形同一で終わる方は `src/ui/knife/split-later-anchor-b77.test.tsx` で確認する）。
   it('継承先に後ろの錨があっても、新しくできた地物が居る間は、隣・継承先・新しい片が同じ座標を同じ id で引く（B278）', () => {
     // A は 1800 年に錨を持つ（西の角だけ動かした形）。B は 1700 年と 1900 年に錨を持つ。
-    const root = project([
+    const root = projectOf([
       history('A', [
         [0, [A], A_V],
         [1800, [A], [v('a0', -2, 0), ...A_V.slice(1)]],
@@ -480,7 +471,7 @@ describe('分割 — 切り口と付け替えを、隣の後ろの年の錨へ�
         CAL,
       ),
     };
-    const root = project([aEnding, history('B', [[0, [B_BACKWARD], B_V]])]);
+    const root = projectOf([aEnding, history('B', [[0, [B_BACKWARD], B_V]])]);
     const after = splitAt(root, 'A', 1500, CUT);
     const piece = leavesAt(after, 1500).find((p) => !['A', 'B'].includes(String(p.feature.id)))!;
     const pieceId = String(piece.feature.id);
@@ -524,7 +515,7 @@ describe('分けるの新しい片は、使い回した元の頂点が後の年�
   const N_V = [Q, v('n1', 20, 0), v('n2', 20, 10), P_];
   const PT = leaf('P', ['p', 'y', 'q']);
   const base = (): DomainProject =>
-    project([
+    projectOf([
       history('A', [[0, [A2], A_V2]]),
       history('N', [
         [0, [N0], [...N_V, V]],
@@ -565,7 +556,7 @@ describe('分割 — 後の年に動いた角の新しい頂点を、隣の辺�
   const D = leaf('D', ['d0', 'd1', 'se', 'sw']);
   const moved = (at: WorldCoordinate): Vertex => v('sw', at.lon, at.lat);
   const base = (later: readonly (readonly [number, WorldCoordinate])[]): DomainProject =>
-    project([
+    projectOf([
       history('C', [
         [1000, [C], C_V],
         ...later.map(([year, at]) => [year, [C], C_V.map((x) => (x.id === SW.id ? moved(at) : x))] as const),

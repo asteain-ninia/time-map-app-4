@@ -1,31 +1,21 @@
 // 第124キュー: 一覧の実配線と保存記録を、複数の操作を組み合わせて見比べる。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
 import { serialize, type DomainProject } from '../domain/persistence';
 import { LEDGER_STRINGS } from './discovery/strings';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { mountApp, withName, type AppBench, chooseContextMenu } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { COMMAND_ID } from './shell/commands';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
-const originalScroll = Element.prototype.scrollIntoView;
-beforeEach(() => { Element.prototype.scrollIntoView = () => {}; });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); Element.prototype.scrollIntoView = originalScroll; captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-const latest = () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>;
 const selected = (app: AppBench) => app.text('app-active-feature');
 const state = (app: AppBench) => app.store.getState().domain;
 const currentRows = () => screen.queryAllByTestId(/^ledger-row-/).map(e => e.dataset.testid!.slice(11)).sort();
@@ -41,7 +31,7 @@ function material(): DomainProject {
   ] };
 }
 async function setup(root = material()) {
-  const app = await mountApp(latest, root);
+  const app = await mountApp(latestStore, root);
   await app.moveTo(1100);
   await app.click('mode-view');
   await app.click('sidebar-tab-list');
@@ -63,10 +53,7 @@ async function deleteRow(app: AppBench, id: string) {
   act(() => fireEvent.contextMenu(screen.getByTestId('ledger-row-' + id)));
   await app.flush();
   expect(selected(app)).toBe(id);
-  const item = screen.getAllByTestId('context-menu-item').find(e => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete);
-  expect(item).toBeDefined();
-  act(() => fireEvent.click(item!));
-  await app.flush();
+  await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.delete);
   expect(selected(app)).toBe(id);
   await app.click('delete-impact-confirm');
   await waitFor(() => expect(state(app).histories.some(h => h.featureId === id)).toBe(false));

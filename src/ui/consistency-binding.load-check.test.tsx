@@ -11,12 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
-import {
-  PROCESS_STATUS,
-  createEditProposal,
-  type ConflictsPendingResult,
-  type ProcessResult,
-} from '../domain/consistency/index';
+import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { parentNone as affiliationParentNone } from '../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { createCoordinate } from '../domain/coordinate';
@@ -67,11 +62,12 @@ import {
   createVertexDeleteBinding,
 } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
+import { accessOf, paused } from './fixtures-commit';
+import { project } from './fixtures-project';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const timePointYearOf = (t: TimePoint): number => t.year;
@@ -131,17 +127,6 @@ const history = (
     ),
   },
 });
-const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
-  histories,
-  settings: {
-    calendarId: 'gregorian',
-    gridSpacingDeg: 10,
-    snapDistancePx: 50,
-    autoColorDefault: true,
-  },
-  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  uiSettings: DEFAULT_UI_SETTINGS,
-});
 
 function bindingOf(root: DomainRoot) {
   let n = 0;
@@ -169,10 +154,6 @@ function moveAggregate(root: DomainRoot, id: string, dLon: number) {
 }
 type Proposal = ReturnType<typeof moveFace>;
 
-function paused(result: ProcessResult<DomainRoot>): ConflictsPendingResult<DomainRoot> {
-  if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${result.status}`);
-  return result;
-}
 function resolveKeeping(root: DomainRoot, proposal: Proposal, priority: FeatureId, adjust: FeatureId): DomainRoot {
   const binding = bindingOf(root);
   const first = paused(binding.startProcess(proposal));
@@ -264,7 +245,7 @@ describe('解決で共有した頂点の相手が、後の年で動く', () => {
     const after = resolveKeeping(root, moveFace(root, 'A', 8), asFeatureId('B'), asFeatureId('A'));
     expect(loadIssues(after)).toEqual([]);
     // A は B の 2000 年の座標へ引きずられない。重なりは B が遠くへ移る 2000 年に終わるので、A はその年から
-    // 動かした形に戻る（B153。前は 2000 年も削った形のままだった）。
+    // 動かした形に戻る（B153）。
     const lons = (year: number) =>
       featuresAt(after, timePointYear(year))
         .filter((f) => f.id === asFeatureId('A'))
@@ -477,15 +458,7 @@ describe('吸着の付け替えは、頂点を引かない錨の先へも届く'
   });
 });
 
-describe('移動のほかの確定も、後の年の重なりを板で止める', () => {
-  const access = (root: DomainRoot) => {
-    let n = 0;
-    return {
-      getRoot: () => root,
-      nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
-      nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
-    };
-  };
+describe('移動のほかの確定も、後の年の記録と食い違わない', () => {
   const attrs = createBasicAttributes('新しい面', 0, 9999);
 
   it('追加: 1500 年から現れる面に重なる 1000 年の面（B129）', () => {
@@ -497,7 +470,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
       vertices: bodies('a', box(5, 15, 0, 10)),
       sharedCandidateIds: new Map<never, never>(),
     });
-    const binding = createLiveAddBinding(access(root));
+    const binding = createLiveAddBinding(accessOf(root));
     const first = paused(binding.startProcess(proposal));
     expect(first.conflicts[0]!.slices).toEqual([timePointYear(1500)]);
     const result = applyToEnd(binding, proposal)(
@@ -531,7 +504,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
       ids: knifeIds(),
     });
     const proposal = splitToEdit(split, T);
-    const binding = createLiveKnifeBinding(access(root));
+    const binding = createLiveKnifeBinding(accessOf(root));
     const result = binding.startProcess(proposal);
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     const presentAt = (year: number) =>
@@ -554,7 +527,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
     });
     if (res.status !== DRILL_STATUS.Drilled) throw new Error(res.status);
     const proposal = drillToEdit(res.proposal, T);
-    const binding = createLiveDrillBinding(access(root));
+    const binding = createLiveDrillBinding(accessOf(root));
     const result = binding.startProcess(proposal);
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     const presentAt = (year: number) =>
@@ -586,7 +559,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
       ids: makeIdPorts(),
     });
     if (built.status !== MERGE_STATUS.Proposal) throw new Error(built.status);
-    const result = createLiveMergeBinding(access(root)).startProcess(toMergeEditProposal(built.proposal, T));
+    const result = createLiveMergeBinding(accessOf(root)).startProcess(toMergeEditProposal(built.proposal, T));
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     expect(loadIssues(result.state)).toEqual([]);
   });
@@ -614,7 +587,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
       ids: makeIdPorts(),
     });
     if (built.status !== MERGE_STATUS.Proposal) throw new Error(built.status);
-    const result = createLiveMergeBinding(access(root)).startProcess(toMergeEditProposal(built.proposal, T));
+    const result = createLiveMergeBinding(accessOf(root)).startProcess(toMergeEditProposal(built.proposal, T));
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
     expect(loadIssues(result.state)).toEqual([]);
     const startsOf = (id: FeatureId): number[] =>
@@ -641,7 +614,7 @@ describe('移動のほかの確定も、後の年の重なりを板で止める'
         vertexStore: createVertexStore([...pBodies, ...lBodies, ...otherBodies]),
       });
       if (built.status !== 'proposal') throw new Error(built.status);
-      return paused(createLiveAffiliationBinding(access(root)).startProcess(toAffiliationEditProposal(built.proposal, T)));
+      return paused(createLiveAffiliationBinding(accessOf(root)).startProcess(toAffiliationEditProposal(built.proposal, T)));
     }
 
     it('押した年に親の中に居る第三の面との重なりも言う（形の変わった面だけ見て落とさない）', () => {

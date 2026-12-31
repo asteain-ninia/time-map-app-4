@@ -1,13 +1,8 @@
-// UI layer (U21 / 時刻レール): 目盛りと再生ヘッド（設計書 §C.7 の (c)）。
+// 時間軸の目盛りと、今の年のつまみ。目盛りを押すと、その年へ移る。押すのを受けるのは
+// `input[type=range]`。
 //
-// **目盛りは押すとその年へ飛ぶ**（現状の目盛りは押せない飾りだった）。押せる実体は
-// `input[type=range]` で、**読み上げ名「時間軸スライダー」は据え置く**（T-1: testid と
-// 読み上げ名は役割で維持し、改名しない）。つまみの位置は表示範囲の中の割合なので、
-// レールを拡大すると目盛りも錨の印も同じだけ動く ―― 軸の写像は 1 つである。
-//
-// **「単位: 年」は消さない**（U-27）。軸の右側に専用の余白（`--rail-unit-gutter`）を取り、そこに置く。
-// 軸はその余白の手前で終わるが、右端のラベルは余白へ半分はみ出すので、長いラベルは「単位」にかからない所まで
-// 左へ寄せる（`tickLabelShiftPx`）。日まで拡大して日付の目盛りになったら「単位: 日」と出す（B913）。
+// 右端の「単位」には専用の余白がある。目盛りの文字は、かからない所まで左へ寄せる
+// （`tickLabelShiftPx`）。
 
 import type { CSSProperties } from 'react';
 
@@ -25,7 +20,7 @@ export interface RailTicksProps {
   readonly targetTicks?: number;
   /** つまみの値（表示範囲の中の割合 0〜1）。 */
   readonly fraction: number;
-  /** The current date shown in the readout, not the encoded thumb position. */
+  /** 今の年月日。つまみの位置の値ではない。 */
   readonly currentTimeLabel: string;
   /** 現在時刻が表示範囲の外か（つまみは端に寄っている）。 */
   readonly playheadOutside: boolean;
@@ -33,11 +28,7 @@ export interface RailTicksProps {
   readonly onDragStart: () => void;
   /** つまみを動かした（割合を確定する）。 */
   readonly onFraction: (fraction: number) => void;
-  /**
-   * 矢印キーで 1 目盛りぶん動かす（2026-09-07 の手直し）。`input[type=range]` の既定の増分
-   * （`step`）は割合なので、**年の切り下げで変化が無くなり何も起きなかった** ―― 送りボタンと同じ
-   * 「単位 1 つ」を動かす。
-   */
+  /** 矢印キーで 1 単位動かす。`input` の既定の動きは割合なので、年に丸めると動かない。 */
   readonly onArrowStep: (direction: -1 | 1) => void;
 }
 
@@ -70,12 +61,7 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
             className="rail__tick"
             style={{ left: `${String(tick.px)}px` } satisfies CSSProperties}
             data-tick-year={tick.year}
-            /* **左端のラベルは軸の外へ出さない**（2026-09-07 の最終手直し）。
-               ラベルは目盛りの上に中央揃えで置くので、いちばん左の目盛り（px≒0）の
-               ラベルは軸の左へ半分はみ出す ―― 行は `overflow: hidden` なので、実測で
-               「0年」の左 7.7px が切れて「年」しか読めなかった。右端は「単位」の
-               余白が受けているが、左には受け皿が無いので **その目盛りだけ左揃え**に
-               する（目盛りの線そのものの位置は動かさない）。 */
+            /* 左端の文字は左揃えにする。中央揃えだと、左半分が切れる。 */
             data-align={tick.px - tickLabelWidthPx(tick.label) / 2 < 0 ? 'left' : 'center'}
             aria-hidden="true"
           >
@@ -93,8 +79,7 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
         <input
           className="rail__slider"
           type="range"
-          /* 時間軸に焦点があるときも単一キーなどが効く決まりなので、つまみ一般の
-             遮りからこの 1 本だけ外す名乗り（B404。focus-guard.ts）。 */
+          /* つまみにフォーカスがあっても、全体のショートカットを効かせる（focus-guard.ts）。 */
           data-global-shortcuts="true"
           aria-label={RAIL_STRINGS.sliderLabel}
           aria-valuetext={currentTimeLabel}
@@ -105,12 +90,9 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
           onPointerDown={onDragStart}
           onChange={(e) => onFraction(Number(e.target.value))}
           onKeyDown={(e) => {
-            // Alt+← はグローバルなショートカット（時間を戻す）なので、Alt と一緒に押された
-            // 矢印はここでは処理しない。処理すると年が動いたうえでグローバルなショートカットも動く
-            // （B404）。
+            // Alt+← は「戻る」のショートカットなので、ここでは扱わない。
             if (e.altKey) return;
-            // 矢印は「単位 1 つ」。既定の 1 歩（割合 0.0001）は年に届かず、
-            // value が現在時刻から作り直されて元に戻っていた。
+            // 矢印キーは 1 単位動かす。
             if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
               e.preventDefault();
               onArrowStep(-1);

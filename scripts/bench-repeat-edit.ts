@@ -1,6 +1,7 @@
-// 任意実行: npx vite-node scripts/bench-repeat-edit.ts -- moves
-//           npx vite-node scripts/bench-repeat-edit.ts -- edges
-// 測るのは確定の純粋な書き込み口。通常の検査に時間の閾値は持ち込まない。
+// 同じ編集を繰り返したときの、確定の時間を測る。必要なときだけ手で動かす。
+//
+// - npx vite-node scripts/bench-repeat-edit.ts -- moves
+// - npx vite-node scripts/bench-repeat-edit.ts -- edges
 import { performance } from 'node:perf_hooks';
 
 import { applyAddProposal } from '../src/domain/editing/apply-add-proposal';

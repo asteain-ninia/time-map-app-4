@@ -53,11 +53,10 @@ test.describe('HB-14: 拡大しても画面内の地物が消えない', () => {
       const cy = b.y + b.height / 2;
       await page.mouse.move(cx, cy);
 
+      const visibleCount = async (): Promise<number> => Number(await inputLayer.getAttribute('data-visible-feature-count'));
+
       // Baseline: the feature is on screen, so at least one feature survives the clip.
-      const baselineCount = Number(
-        await inputLayer.getAttribute('data-visible-feature-count'),
-      );
-      expect(baselineCount).toBeGreaterThanOrEqual(1);
+      expect(await visibleCount()).toBeGreaterThanOrEqual(1);
 
       let prevZoom = Number(await inputLayer.getAttribute('data-zoom'));
 
@@ -73,11 +72,8 @@ test.describe('HB-14: 拡大しても画面内の地物が消えない', () => {
 
         // The committed feature, still dead-centre under the cursor, MUST remain in
         // the candidate/clip set: the count never falls to 0 (HB-14 の核心アサート).
-        const countNow = Number(
-          await inputLayer.getAttribute('data-visible-feature-count'),
-        );
         expect(
-          countNow,
+          await visibleCount(),
           `visible feature count must not drop to 0 at zoom ${zoomNow} (step ${step})`,
         ).toBeGreaterThanOrEqual(1);
 
@@ -86,10 +82,7 @@ test.describe('HB-14: 拡大しても画面内の地物が消えない', () => {
 
       // After all the zoom-in steps the feature is still visible — the classic
       // "拡大すると地物が消える" did NOT happen — and the camera ended deeply zoomed in.
-      const finalCount = Number(
-        await inputLayer.getAttribute('data-visible-feature-count'),
-      );
-      expect(finalCount).toBeGreaterThanOrEqual(1);
+      expect(await visibleCount()).toBeGreaterThanOrEqual(1);
       const finalZoom = Number(await inputLayer.getAttribute('data-zoom'));
       expect(finalZoom).toBeGreaterThan(prevZoom * 0.5); // finite, positive, deeply zoomed
     } finally {

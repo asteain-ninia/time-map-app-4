@@ -21,6 +21,7 @@ import {
   returnToViewMode,
   squareCorners,
   targetSelectedFace,
+  expectNoBoard,
 } from './helpers';
 
 interface ToolCase {
@@ -135,11 +136,6 @@ async function expectReleasedBecauseHidden(
   await expect(result).toContainText(APP_STRINGS.toolTargetReleasedHidden);
   await expect(result).not.toContainText(APP_STRINGS.toolTargetGoneByTime);
   if (discarded !== null) await expect(result).toContainText(discarded);
-}
-
-async function expectNoBoard(page: Page): Promise<void> {
-  await page.waitForTimeout(400);
-  await expect(page.locator('[data-testid$="-draft-discard-confirm"]')).toHaveCount(0);
 }
 
 for (const c of CASES) {

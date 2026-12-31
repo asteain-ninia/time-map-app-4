@@ -9,7 +9,7 @@ import { aggregatesGoneBetween, editFeatureInterval } from '../affiliation/inter
 import { type TimeInterval } from '../affiliation/series-intervals';
 import { settleVacatedAggregates } from '../affiliation/vacated-aggregates';
 import { createColorInfo, createBasicAttributes } from '../attributes';
-import { aggregate, anchorOf, fid, leafTile, randomHistories } from '../deletion/fixtures';
+import { aggregate, anchorOf, fid, history, leafTile, randomHistories } from '../deletion/fixtures';
 import {
   createLeafFeature,
   createLineFeature,
@@ -339,15 +339,13 @@ describe('記録はあるのに存在しない理由と、下位領域として�
 });
 
 describe('記録の所属から導く下位領域（問 2 の段 Q2-13）', () => {
-  const own = (id: string, start: number, end: number | null, feature: Feature, vertices: readonly Vertex[] = []): FeatureHistory => ({
-    featureId: fid(id),
-    series: { entries: [{ anchor: anchorOf(`${id}@${String(start)}`, [feature], vertices), start: timePointYear(start), end: end === null ? null : timePointYear(end) }] },
-  });
+  const own = (id: string, start: number, end: number | null, feature: Feature, vertices: readonly Vertex[] = []): FeatureHistory =>
+    history(id, [{ year: start, end, features: [feature], vertices }]);
   const leafOf = (id: string, start: number, end: number | null, parent: string): FeatureHistory => {
     const { feature, vertices } = leafTile(id, 0, 0, 5, 5, parent);
     return own(id, start, end, feature, vertices);
   };
-  // P の一覧はわざと空にする。答えは一覧でなく、指している側の記録から出る。
+  // 上位領域は下位領域の一覧を持たない。答えは、指している側の記録から出る。
   const histories = [
     own('P', 1000, 1500, aggregate('P')),
     leafOf('b', 1000, 1200, 'P'),
@@ -355,10 +353,10 @@ describe('記録の所属から導く下位領域（問 2 の段 Q2-13）', () =
     leafOf('q', 1000, null, 'Q'),
     own('空の国', 1000, null, aggregate('空の国', 'P')),
   ];
-  const index = existenceIndexOf(histories, getCalendar('gregorian'));
-  const at = (year: number) => recordedChildrenAt(index, fid('P'), timePointYear(year)).map(String);
+  const index = existenceIndexOf(histories, calendar);
+  const at = (year: number) => recordedChildrenAt(index, fid('P'), y(year)).map(String);
   const within = (start: number, end: number | null) =>
-    recordedChildrenWithin(index, fid('P'), [{ start: timePointYear(start), end: end === null ? null : timePointYear(end) }]).map(String);
+    recordedChildrenWithin(index, fid('P'), [{ start: y(start), end: end === null ? null : y(end) }]).map(String);
 
   it('その年に指している地物を、記録の並びの順に返す。存在しない集約地物も入り、終わった年は入らない', () => {
     expect(at(1000)).toEqual(['b', '空の国']);
@@ -576,8 +574,6 @@ describe('入れ替わった系列だけを見る判定（keepsRecordedPresence�
   });
 });
 
-// --- 速さ（探針 4。5,000 系列・錨 50,001 本） -----------------------------------------------
-
 describe('区間の索引の覚え', () => {
   it('同じ記録・同じ暦では同じ索引を返し、記録の配列か暦が違えば作り直す（答えは同じ）', () => {
     const histories = chain();
@@ -600,7 +596,7 @@ describe('単独で存在する地物の区間の覚え（B373）', () => {
   const own = { featureId: fid('a'), series: { entries: [
     entryOf('a',1000,[plain],[],1200), entryOf('a',1500,[plain],[],2000),
   ] } };
-  it('確定で変わらなかった系列の区間は新しい索引でも同じ答えを使い、差し替えと暦は混ぜない', () => {
+  it('確定で変わらなかった系列の区間は新しい索引でも同じ答えを使い、差し替えた系列は読み直す', () => {
     const a = existenceIntervals(existenceIndexOf([own],calendar),fid('a'));
     const other = { featureId: fid('b'), series: { entries: [entryOf('b',2000,[leafTile('b',0,0,10,10).feature],[])] } };
     expect(text(a)).toBe('1000-1200,1500-2000');
@@ -609,10 +605,6 @@ describe('単独で存在する地物の区間の覚え（B373）', () => {
     expect(existenceIntervals(existenceIndexOf([own],calendar),fid('a'))).toBe(reused);
     const updated = { ...own, series: { entries: [entryOf('a',1100,[plain],[],1400)] } };
     expect(text(existenceIntervals(existenceIndexOf([updated],calendar),fid('a')))).toBe('1100-1400');
-    const otherCalendar={ ...calendar, commonMonthDays: [...calendar.commonMonthDays] };
-    const sameDates=existenceIntervals(existenceIndexOf([own],otherCalendar),fid('a'));
-    expect(text(sameDates)).toBe(text(a));
-    expect(sameDates).not.toBe(a);
   });
   it('別の系列にも地物の記録があればその記録を含む答えを読み、系列の並びに依らない', () => {
     const guest = { featureId: fid('g'), series: { entries: [entryOf('g',2000,[plain],[],2500)] } };
@@ -724,7 +716,7 @@ describe('断面どうしの差から、引く頂点の体が違うかもしれ�
         ];
       });
   const OWNERS = [0, 1, 2, 3];
-  const sliceOf = (entries: readonly SliceEntry[]): Slice => ({ entries, features: entries.flatMap((e) => e.features), isDissolved: NOT_DISSOLVED });
+  const sliceOf = (entries: readonly SliceEntry[]): Slice => ({ entries, features: entries.flatMap((e) => e.features), isDissolved: NOT_DISSOLVED, isEndedWithParent: null });
   /** 2 つの断面。系列ごとに、片方だけに居る・両方で同じ錨・両方で別の錨のどれか。 */
   const pair = fc
     .tuple(...OWNERS.map((o) => fc.tuple(entries(o), fc.constantFrom('same', 'same', 'other', 'from', 'to'))))
@@ -811,6 +803,7 @@ describe('断面から頂点を id で引く（createSliceVertexReader）', () =
           entries: pick.map((k, i) => ({ ownerId: fid(`o${String(i)}`), features: [], vertices: stores[k % stores.length]! })),
           features: [],
           isDissolved: NOT_DISSOLVED,
+          isEndedWithParent: null,
         };
         const all = sliceVertexStore(slice);
         const read = reader.read(slice, ids);

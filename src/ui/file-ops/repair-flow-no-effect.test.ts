@@ -19,15 +19,11 @@ import {
   PARSE_OUTCOME,
   REPAIR_OPTION,
   checkConsistency,
-  manifestToProject,
-  parseManifest,
-  serialize,
   type DomainProject,
   type Inconsistency,
 } from '../../domain/persistence/index';
 import { SHAPE_DETAIL_LEAF_WITH_CHILDREN } from '../../domain/persistence/consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
-import type { FeatureHistory } from '../../domain/persistence/serialize';
+import { projectOf } from '../../domain/persistence/fixtures';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
@@ -38,23 +34,14 @@ import {
   buildRepairRows,
   defaultRepairChoices,
 } from './repair-flow';
+import { reopen } from '../fixtures-records';
 
 const CAL = getCalendar('gregorian');
 const y = timePointYear;
 
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
-}
-
-function reopen(p: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(p))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return manifestToProject(parsed.manifest);
-}
-
 /** 一度も子を持たない集約地物。 */
 function lonely(): DomainProject {
-  return project([
+  return projectOf([
     {
       featureId: fid('L'),
       series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L')], []), start: y(1000), end: null }] },
@@ -67,7 +54,7 @@ function danglingCopy(): DomainProject {
   const c = leafTile('c', 0, 0, 10, 10);
   const copy = leafTile('c', 0, 0, 10, 10, 'P');
   const x = leafTile('x', 20, 0, 10, 10);
-  return project([
+  return projectOf([
     {
       featureId: fid('c'),
       series: { entries: [{ anchor: anchorOf('anchor-c', [c.feature], c.vertices), start: y(1000), end: null }] },
@@ -127,7 +114,7 @@ describe('効かない方法を既定にしない（B79）', () => {
 
   it('子の居た年がある集約地物の、子の居ない年は行にならない（ほかの地物の歴史の錨の中にだけ書かれた揃っていないファイルでも）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'R');
-    const p = project([
+    const p = projectOf([
       {
         featureId: fid('a'),
         series: {
@@ -143,7 +130,7 @@ describe('効かない方法を既定にしない（B79）', () => {
 
   it('自分の歴史の錨を持つ集約地物の、子の居ない年も行にならない', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
-    const old = project([
+    const old = projectOf([
       {
         featureId: fid('F'),
         series: {
@@ -180,7 +167,7 @@ describe('出直した板で、いま効かなかった方法を既定にしな�
     detail,
   });
   // 1 枚の面 c・d が、それぞれの中の 1 枚を下位領域に持つ（直轄領を作れる形）。
-  const leavesWithChildren = project(
+  const leavesWithChildren = projectOf(
     [
       leafTile('c', 0, 0, 20, 20),
       leafTile('c1', 0, 0, 10, 10, 'c'),
@@ -213,11 +200,11 @@ describe('出直した板で、いま効かなかった方法を既定にしな�
   });
 
   it('残りが捨てる方法だけなら、捨てる方法を既定に繰り上げない。理由の 1 行で別の方法を促す', () => {
-    const target = inc(HIERARCHY_VIOLATION.TopLevelMismatch);
+    const target = inc(HIERARCHY_VIOLATION.DanglingParent);
     const rows = buildRepairRows(
       { ok: false, inconsistencies: [target] },
       {
-        project: project([]),
+        project: projectOf([]),
         calendar: CAL,
         tried: [{ inconsistency: target, optionId: REPAIR_OPTION.DetachToTopLevel }],
       },

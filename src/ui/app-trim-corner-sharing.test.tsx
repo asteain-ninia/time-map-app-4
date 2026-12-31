@@ -1,7 +1,6 @@
 // 重なりの解決で削った角を、残した面が同じ頂点で描くこと。App の保存・重なりの板・結合・頂点の移動を通して確かめる。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { referencedVertexIds } from '../domain/feature';
 import { asFeatureId } from '../domain/ids';
@@ -9,24 +8,14 @@ import type { DomainProject } from '../domain/persistence';
 import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { hist, leafOf, verts } from './fixtures-vanish-shape';
 import { featureByIdAt, verticesAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
-vi.setConfig({ testTimeout: 30_000 });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 type Point = readonly [number, number];
 const root = (app: AppBench) => app.store.getState().domain;
@@ -40,7 +29,7 @@ function tile(id: string, points: readonly Point[]) {
 }
 
 const open = (histories: DomainProject['histories']) =>
-  mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, { ...buildEmptyProject(), histories });
+  mountApp(latestStore, { ...buildEmptyProject(), histories });
 
 /** 開いている重なりの板で、全部の行で `keep` を残して確定する。 */
 async function keepAll(app: AppBench, keep: string): Promise<void> {

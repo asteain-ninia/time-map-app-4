@@ -1,20 +1,19 @@
-// 重なりの解決で、確定の前は国の土地だったのにどの面情報のものでもなくなった所を、国の直轄領に入れる。
+// 重なりの解決で、国の土地だったのにどの面のものでもなくなった所を、国の直轄領に入れる。
 //
-// 重なりの解決で削る形は、残す面のその年の形に沿う。残す面の境がより新しい年に動くと、削られた面は古い年の境で切られた
-// まま残り、間の土地が空くことがある。直轄領は、描いた面を解決の前の形のまま差し引いて作ってあるので、その土地を
-// 持っていない。直轄領は上位領域の土地の残りなので（要件定義書の原則 7）、空いた所は直轄領になる。
+// 削る形は、残す面のその年の形に沿う。残す面の境が新しい年に動くと、削られた面は古い年の境で
+// 切られたままなので、間の土地が空く。
 //
-// **決まり**
-//   - 入れるのは、解決が削った所のうち、確定の前の国の土地で、解決の後に効いている面が 1 つも無い所だけ。描いた形・動かした
-//     形そのものが空けた所、もとから空いていた所、残した隣国が占める所には触らない。
-//   - 座標の丸めだけでできる細い片は入れない。
-//   - 直轄領の無い年に直轄領を足すのは、確定の前のその年に、国が 1 枚の面だったか、直轄領を持っていたときだけ。州だけで
-//     全域を覆っていた国には、直轄領を新しく作らない。その国を束ねる連合の直轄領にも入れない。
-//   - 足す直轄領は、確定の前のその年に居た直轄領にする（番号・名前・色・利用者が付けた印）。国は年ごとに別の番号の
-//     直轄領を持てるので、ほかの年の直轄領を延ばさない。その番号の記録が解決の後のその年にあれば、足さない。
-//   - 直轄領の歴史の錨は、入れる土地がある年の境だけで分け、1 つ古い歴史の錨と中身が同じになればまとめる。
+// - 入れるのは、解決が削った所のうち、確定の前は国の土地で、解決の後に面が 1 つも無い所だけ。
+//   もとから空いていた所や、残した隣国が占める所には触らない。座標の丸めだけでできる細い片も
+//   入れない。
+// - 直轄領の無い年に足すのは、確定の前のその年に、国が 1 枚の面だったか、
+//   直轄領を持っていたときだけ。その国を束ねる連合の直轄領には入れない。
+// - 足す直轄領は、確定の前のその年にあったもの（番号・名前・色・利用者が付けた印）。国は年ごとに
+//   別の番号の直轄領を持てるので、ほかの年の直轄領を延ばさない。
+// - 直轄領の歴史の錨は、入れる土地がある年の境だけで分け、1 つ古い歴史の錨と中身が
+//   同じになればまとめる。
 //
-// 集合演算が断る年は、今の記録のままにする。純粋。
+// 集合演算が失敗する年は、記録を変えない。
 
 import type { AnchorEntry } from '../anchor-series';
 import { collapseRecords } from '../affiliation/own-series';
@@ -66,7 +65,10 @@ export interface ResolvedRecords {
   readonly after: readonly FeatureHistory[];
 }
 
-/** 緯度の範囲と、連続の経度の範囲。`everywhere` は、世界を一周する輪を持つ面（経度では絞らない）。 */
+/**
+ * 緯度の範囲と、連続した経度の範囲。`everywhere` は、世界を一周する輪を持つ面（経度では
+ * 絞らない）。
+ */
 interface Extent {
   readonly south: number;
   readonly north: number;
@@ -167,8 +169,8 @@ function withoutSlivers(land: Land): Land {
 const ROUNDED_CORNER_CELLS = 2;
 
 /**
- * 空いた所の角のうち、まわりの面の頂点から丸めの分だけ離れたものを、その頂点に重ねる。細くとがった先は、差の計算で
- * もとの角の 1 目盛り隣に角ができる。そのまま境に入れると、隣の輪郭が自分自身と交わる。
+ * 空いた領域の角のうち、周囲の面の頂点から丸め誤差の分だけ離れたものを、その頂点に重ねる。そのまま
+ * 足すと、隣の輪郭が自分自身と交わる。
  */
 function onKnownCorners(land: Land, known: readonly Vertex[]): Land {
   if (land.kind !== 'planar') return land;
@@ -197,8 +199,8 @@ function onKnownCorners(land: Land, known: readonly Vertex[]): Land {
 }
 
 /**
- * `land` に `fill` を足す。接する辺の角は、丸めの分だけ相手の辺から離れていることがある。そのまま足すと、辺に沿った針が
- * できて計算が断られるので、先に両方の辺へ相手の角を入れておく。
+ * `land` に `fill` を足す。接する辺の角は、丸め誤差の分だけ相手の辺から離れていることがある。
+ * そのまま足すと辺に沿った細い突起ができて計算が失敗するので、先に両方の辺へ相手の角を追加する。
  */
 function addTouching(land: Land, fill: Land, keep: readonly WorldCoordinate[]): LandResult {
   if (land.kind !== 'planar' || fill.kind !== 'planar' || isEmptyLand(land)) return mergeLand(land, fill, undefined, keep);
@@ -211,13 +213,14 @@ function addTouching(land: Land, fill: Land, keep: readonly WorldCoordinate[]): 
   return mergeLand({ kind: 'planar', shape: base }, { kind: 'planar', shape: added }, undefined, keep);
 }
 
-/** `land` から `clips` を順に引く。集合演算が断れば undefined。 */
+/** `land` から `clips` を順に引く。集合演算が失敗すれば undefined。 */
 function subtractAll(land: Land, clips: readonly LandPiece[]): Land | undefined {
   let rest = land;
   for (const clip of clips) {
     if (isEmptyLand(rest)) return EMPTY_LAND;
     if (rest.kind === 'planar' && clip.land.kind === 'planar') {
-      // 接するだけの面との差も丸めで壊れることがあるので、重なりの解決の削りと同じ組み直しを使う。
+      // 接するだけの面との差も丸め誤差で壊れることがあるので、重なり解決の削除と同じ組み直しを
+      // 使う。
       const cut = subtractAcrossSeam(rest.shape, clip.land.shape, [], undefined, { allowCollapsedTrimTriangle: true });
       if (cut.kind === 'rejected') return undefined;
       rest = cut.kind === 'empty' ? EMPTY_LAND : { kind: 'planar', shape: cut.shape };
@@ -248,7 +251,7 @@ interface FillYear {
   /** 確定の前の国の土地を持っていた、近くの面。 */
   readonly own: readonly LeafAt[];
   readonly directDomain: LeafAt | undefined;
-  /** 直轄領が無い年に戻す、この編集で居なくなった直轄領の記録（国が 1 枚の面だった年は undefined）。 */
+  /** 直轄領が無い年に戻す、この編集で無くなった直轄領の記録。国が 1 枚の面だった年は undefined。 */
   readonly removed: LeafFeature | undefined;
 }
 
@@ -289,8 +292,8 @@ function fillYearAt({ records, trial, current, index, calendar }: FillContext, {
   const near = trimmed.flatMap(({ was }) => extentsOf(was.leaf, was.store));
   const nearby = ({ leaf, store }: LeafAt): boolean => extentsOf(leaf, store).some((a) => near.some((b) => extentsTouch(a, b)));
 
-  // 確定で所属の変わった面は、変わった後の国の土地と数える。土地は、いちばん下の段の国のものと数える（国の土地を、
-  // その国を束ねる連合の直轄領に移さない）。
+  // 所属が変わった面は、変更後の国の土地と数える。国の土地を連合の直轄領に移さないよう、最下層の
+  // 国のものとする。
   const belonged = ({ leaf }: LeafAt): boolean => {
     const owners = chainOf(tried.has(leaf.id) ? tried : before, leaf.id);
     const owner = owners.find((id) => now.get(id)?.kind === FEATURE_KIND.Aggregate);
@@ -375,8 +378,8 @@ function filledDirectDomain(year: FillYear, t: TimePoint, directDomainId: () => 
 }
 
 /**
- * 上位領域の年の区間ごとに、空いた土地を直轄領に入れる記録を決める関数を返す（入れる土地が無い区間では undefined）。
- * 歴史の錨が変わっても、形の材料が 1 つ古い区間と同じなら、集合演算をやり直さずに同じ形を使う。
+ * 上位領域の年の区間ごとに、空いた土地を直轄領に入れる記録を決める関数を返す。形の元データが 1 つ
+ * 古い区間と同じなら、集合演算をやり直さない。
  */
 function fillPlanner(context: FillContext, front: FrontSpan, absent: AbsentDirectDomain): (span: TimeInterval) => SpanPlan | undefined {
   let last: { readonly year: FillYear; readonly filled: RecordedShape | undefined } | undefined;
@@ -413,8 +416,8 @@ function deepestFirst(ids: Iterable<FeatureId>, existence: ExistenceIndex): Feat
 }
 
 /**
- * 重なりの解決の後の記録 `records.after` で、空いた国の土地を直轄領に入れる（先頭の注記）。入れる所が無ければ
- * `records.after` をそのまま返す。`project` は、新しい頂点・輪の採番で避ける id を持つ記録。
+ * 重なり解決後の記録 `records.after` で、空いた国の土地を直轄領に入れる。入れる
+ * 箇所がなければそのまま返す。`project` は、採番で避ける id を持つ記録。
  */
 export function* fillReleasedLand(records: ResolvedRecords, project: HistoriesHolder, calendar: Calendar): Generator<void, readonly FeatureHistory[], void> {
   const { before, after } = records;

@@ -30,6 +30,7 @@ import { buildAddPrimitives } from '../render/add-batch';
 import { buildDrillPrimitives } from '../render/drill-batch';
 import type { DrawPrimitive } from '../render/map-renderer';
 import { buildRingEditPrimitives } from '../render/ring-edit-batch';
+import { randomIndexOf } from '../test-support/random';
 
 import { ADD_STRINGS, shapeRejectionMessage } from './add/strings';
 import { createLiveAddBinding, createLiveDrillBinding, createLiveShapeEditBinding } from './consistency-binding';
@@ -93,7 +94,7 @@ function addFace(at: readonly LonLat[], checked = true): Drawn {
   return { drawn, result: typeof root === 'string' ? `×確定: ${root}` : ringsOf(root, 'A').join('|') };
 }
 
-/** 北半球と南半球の、経度 -170〜170 度の面。両方の極に触れる。 */
+/** 北半球と南半球の、経度 -171〜171 度の面。両方の極に触れる。 */
 const WIDE: Points = [
   ['a', -171, 90], ['b', -171, 0], ['c', -171, -90], ['d', 0, -90], ['e', 171, -90], ['f', 171, 0], ['g', 171, 90], ['h', 0, 90],
 ];
@@ -150,13 +151,6 @@ function drill(root: DomainRoot, at: readonly LonLat[]): Drawn {
   return { drawn, result: ringsOf(outcome.state, 'NEW').join('|') };
 }
 
-function randomOf(seed: number): (count: number) => number {
-  let state = seed;
-  return (count) => {
-    state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff;
-    return Math.floor((state / 0x80000000) * count);
-  };
-}
 /** 極の点を 1 つ以上持つ列。北極だけ・両方の極・続けて 2 点の極を混ぜる。 */
 function polar(pick: (count: number) => number): LonLat[] {
   const out: LonLat[] = [];
@@ -178,7 +172,7 @@ describe('仮の線は、確定した形と一致する', () => {
     ['飛び地', (at: readonly LonLat[]) => addRingTo(island(), at)],
     ['穴あけ', (at: readonly LonLat[]) => drill(wide(), at)],
   ] as const)('%s', (_, run) => {
-    const pick = randomOf(11);
+    const pick = randomIndexOf(11);
     let committed = 0;
     for (let i = 0; i < 400; i += 1) {
       const at = polar(pick);
@@ -192,7 +186,7 @@ describe('仮の線は、確定した形と一致する', () => {
 });
 
 it('面の追加の確かめと確定の手続きは、同じ形を断る', () => {
-  const pick = randomOf(23);
+  const pick = randomIndexOf(23);
   let refused = 0;
   for (let i = 0; i < 400; i += 1) {
     const at = polar(pick);

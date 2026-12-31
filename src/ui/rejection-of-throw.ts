@@ -1,6 +1,5 @@
-// 確定処理が投げた例外を、画面に表示できる拒否結果に変換する共通関数（B295）。確定処理の統合
-// （consistency-binding）と全期間の削除コマンド生成（delete-feature-command）で同じ文言を使う。
-// 削除側が統合モジュール全体を読み込まないよう、ここに分離した。
+// 確定処理の例外を、画面に出せる断りに変える。すべての年からの削除がバインディングの全体を読み
+// 込まないよう、ここに分ける。
 
 import {
   PROCESS_STATUS,
@@ -27,19 +26,14 @@ import { ShareLandingCollapseError } from '../domain/editing/share-landing-refus
 import { APP_STRINGS } from './shell/strings';
 
 /**
- * 確定の口が投げた例外を断りに変える（`consistency-binding.ts` の `runGuarded` と `runStepped` が
- * 同じ 1 本を使う。片方だけ直すと、競合を解決したあとの確定だけ別の文になる）。
+ * 確定処理の例外を断りに変える。`consistency-binding.ts` の `runGuarded` と `runStepped` も
+ * 使う。
  *
- * 所属変更が後の年の形から直轄領を作れないとき・結合の結果地物の置き場から直轄領を作れないとき
- * （`AffiliationDirectDomainError`）と、結合の結果地物を置く
- * 上位領域が後の年に結果地物の下へ入って所属が輪になるとき（`MergeParentCycleError`。B217）・結合した年より新しい年に
- * 主体を合わせた形を作れないとき（`MergeLaterShapeError`）・所属変更の行き先が
- * 後の年に移す地物の下へ入るとき（`AffiliationParentCycleError`）は、利用者が
- * 直せる入力の問題なので、年と地物の名前を入れた文で「制約に反する」断りにする。直轄領を作れない原因が、
- * 面情報の頂点が別の面情報の辺の途中に乗っている形（B198）なら、その 2 つの名前と直し方を言う。作れなかった年が
- * 確定の年（画面に出ている年）なら、どちらの文も年を言わず「○年へ行って」とも言わない（B198 の (2)。確定の年かは
- * 投げる側が持たせる `atCommitYear`）。同じ輪・線の2頂点を吸着で1つにする形（B483）も対象の地物が分かる制約の断りにする。
- * ほかは想定外なので、今までどおり「内部エラー」の断り（開発者へ報告の案内）にする。
+ * 利用者が直せる原因の例外は、年と地物の名前を入れた文で断る。面の頂点が別の面の辺の途中に
+ * 乗っているために直轄領を作れないときは、2 つの面の名前と直し方を言う。作れない年が、
+ * 画面に出ている確定の年なら（`atCommitYear`）、年は言わない。
+ *
+ * ほかは想定外なので、報告の案内を付けた「内部エラー」の断りにする。
  */
 export function rejectionOfThrow(error: unknown): RejectedResult {
   if (error instanceof ShareLandingCollapseError) {
@@ -60,7 +54,8 @@ export function rejectionOfThrow(error: unknown): RejectedResult {
       detail: error.message,
     };
   }
-  // 錨編集で上位領域を写せない（その年に存在しない・移す地物の下に入る）。文は所属変更の断りと同じもの。
+  // 「錨編集」で上位領域を写せない（その年に存在しないか、移す地物の下に入る）。メッセージは
+  // 所属変更が拒否されたときと同じ。
   if (error instanceof AnchorEditParentRefusedError) {
     return {
       status: PROCESS_STATUS.Rejected,

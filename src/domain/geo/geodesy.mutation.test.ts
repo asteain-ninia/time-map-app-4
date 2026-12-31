@@ -13,6 +13,10 @@ import {
 
 const c = createCoordinate;
 const SPHERE = createGeoParams(40000, 0);
+/** SPHERE の半径（km）。 */
+const a = 40000 / (2 * Math.PI);
+const oneRadDeg = 180 / Math.PI;
+const tenDegRad = (10 * Math.PI) / 180;
 const WGS84 = createGeoParams(2 * Math.PI * 6378.137, 1 / 298.257223563);
 
 /** 赤道から緯度までの子午線弧長（北を正とする）を地図上の直線で測る。 */
@@ -55,15 +59,11 @@ describe('geodesy mutation survivors', () => {
   });
 
   it('a great circle whose central angle is exactly 1 radian is not 0', () => {
-    const oneRadDeg = 180 / Math.PI;
     const expected = equirectangularDistanceKm(c(0, 0), c(0, oneRadDeg), WGS84);
     expect(greatCircleDistanceKm(c(0, 0), c(0, oneRadDeg), WGS84)).toBeCloseTo(expected, 9);
   });
 
   it('a ring with a 1-radian-wide edge keeps that edge in the area', () => {
-    const oneRadDeg = 180 / Math.PI;
-    const a = 40000 / (2 * Math.PI);
-    const tenDegRad = (10 * Math.PI) / 180;
     // 上辺が斜めの台形。面積は上辺の下の sin の積分から下辺の下を引いたもの。
     const expected =
       a *
@@ -78,19 +78,14 @@ describe('geodesy mutation survivors', () => {
   });
 
   it('a ring with a 1-radian-tall edge keeps that edge in the area', () => {
-    const oneRadDeg = 180 / Math.PI;
-    const a = 40000 / (2 * Math.PI);
     const area = ringAreaKm2(
       [c(0, 0), c(10, 0), c(10, oneRadDeg), c(0, oneRadDeg)],
       SPHERE,
     );
-    expect(area).toBeCloseTo(a * a * ((10 * Math.PI) / 180) * Math.sin(1), 6);
+    expect(area).toBeCloseTo(a * a * tenDegRad * Math.sin(1), 6);
   });
 
   it('a slanted edge spanning exactly 1 radian of latitude keeps its mean zone', () => {
-    const oneRadDeg = 180 / Math.PI;
-    const a = 40000 / (2 * Math.PI);
-    const tenDegRad = (10 * Math.PI) / 180;
     // 赤道から上辺までの面積: 斜めの辺の下は sin の積分、平らな上辺の下は矩形。
     const expected =
       a * a * ((1 - Math.cos(1)) / (1 / tenDegRad) + tenDegRad * Math.sin(1));
@@ -107,7 +102,6 @@ describe('geodesy mutation survivors', () => {
   });
 
   it('a map line spanning exactly 1 radian is not treated as a parallel or meridian', () => {
-    const oneRadDeg = 180 / Math.PI;
     // 緯度差 -1 ラジアンの子午線は長さ 0 にならない。
     expect(equirectangularDistanceKm(c(0, oneRadDeg), c(0, 0), WGS84)).toBeCloseTo(
       meridianArcKm(oneRadDeg, WGS84),

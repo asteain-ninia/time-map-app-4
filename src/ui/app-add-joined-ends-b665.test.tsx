@@ -10,21 +10,15 @@ import { getVertex } from '../domain/vertex';
 import { sameWorldLand, worldLandDeg2 } from '../domain/world-ring/world-land';
 import { ordinaryRing, type WorldArea } from '../domain/world-ring/world-ring';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { Y, issues, preSave, project, reopen } from './fixtures-vanish-shape';
 import { box, face, landAt, oneYear, S, type Face, type LonLat } from './fixtures-world-circling';
 import { featuresAt, verticesAt } from './live-lookup';
 import { APP_STRINGS } from './shell/strings';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
-vi.setConfig({ testTimeout: 30_000 });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -36,7 +30,7 @@ const BAND: LonLat[] = [[-180, -50], [-90, -50], [0, -50], [90, -50], [180, -50]
 const landOf = (points: readonly LonLat[]): WorldArea => [{ outer: ordinaryRing(points.map(([lon, lat]) => ({ lon, lat }))), holes: [] }];
 
 async function open(faces: readonly Face[] = []): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as never, project(faces.map(oneYear)));
+  const app = await mountApp(latestStore, project(faces.map(oneYear)));
   await app.moveTo(1000);
   await app.click('mode-view');
   return app;

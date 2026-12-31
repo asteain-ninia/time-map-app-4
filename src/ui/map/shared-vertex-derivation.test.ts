@@ -22,7 +22,7 @@ import {
   sharedVertexIdsOf,
 } from './shared-vertex-derivation';
 
-const COLOR = createColorInfo(true, '#111111', '#222222', '#333333', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333', 1, 1);
 const vid = (s: string): ReturnType<typeof asVertexId> => asVertexId(s);
 
 /** Two square leaves that SHARE the vertex `vs` on their touching edge. */
@@ -79,7 +79,7 @@ describe('sharedVertexIdsOf — ≥2 shape references ⇒ shared', () => {
 });
 
 describe('containersOf — only rings + line paths are containers', () => {
-  it('leaf rings and line paths contribute; the count matches', () => {
+  it('leaf rings contribute; the count matches', () => {
     const { features } = twoLeavesSharingVertex();
     const entries = containersOf(features);
     expect(entries.length).toBe(2); // two leaf rings

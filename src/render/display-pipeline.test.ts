@@ -5,15 +5,15 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import * as depthModule from '../domain/hierarchy/depth';
 import { createCoordinate } from '../domain/coordinate';
+import { attrs, COLOR, DISJOINT_VERTICES, fid } from '../domain/display/fixtures';
 import {
   createAggregateFeature,
   createLeafFeature,
   type Feature,
 } from '../domain/feature';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
+import { asRingId, asVertexId } from '../domain/ids';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { buildForest, type Forest } from '../domain/hierarchy/forest';
 import { createVertex, createVertexStore, type VertexStore } from '../domain/vertex';
@@ -21,28 +21,16 @@ import { createVertex, createVertexStore, type VertexStore } from '../domain/ver
 import type { FeatureStyle } from './feature-layer';
 import {
   type DisplayControlInput,
-  buildDisplayAreas,
   resolveDisplayControl,
 } from './display-pipeline';
-import type { DisplayPresentation } from './display-bridge';
+import { toEvaluatedAreas, type DisplayPresentation } from './display-bridge';
 
 // --- a two-level forest: root(0) -> mid(1) -> { leafA(2), leafB(2) } ----------
 //
 // Plus a second sibling tree to prove focus restricts to ONE vertical region.
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
-const attrs = (name: string) => createBasicAttributes(name, 0, 1);
-const fid = (s: string): FeatureId => asFeatureId(s);
-
 const VERTICES = [
-  createVertex(asVertexId('a0'), createCoordinate(0, 0)),
-  createVertex(asVertexId('a1'), createCoordinate(1, 0)),
-  createVertex(asVertexId('a2'), createCoordinate(1, 1)),
-  createVertex(asVertexId('a3'), createCoordinate(0, 1)),
-  createVertex(asVertexId('b0'), createCoordinate(10, 10)),
-  createVertex(asVertexId('b1'), createCoordinate(11, 10)),
-  createVertex(asVertexId('b2'), createCoordinate(11, 11)),
-  createVertex(asVertexId('b3'), createCoordinate(10, 11)),
+  ...DISJOINT_VERTICES,
   createVertex(asVertexId('c0'), createCoordinate(20, 20)),
   createVertex(asVertexId('c1'), createCoordinate(21, 20)),
   createVertex(asVertexId('c2'), createCoordinate(21, 21)),
@@ -95,7 +83,7 @@ function control(over: Partial<DisplayControlInput> = {}): DisplayControlInput {
 }
 
 function drawnIds(forest: Forest, vs: VertexStore, ctl: DisplayControlInput): string[] {
-  return buildDisplayAreas(forest, vs, ctl, presentationFor).map((a) => a.id);
+  return toEvaluatedAreas(resolveDisplayControl(forest, vs, ctl), presentationFor).map((a) => a.id);
 }
 
 // =============================================================================
@@ -263,8 +251,8 @@ describe('display pipeline: purity', () => {
     const f = forest();
     const vs = store();
     const ctl = control({ globalDepth: 1 });
-    const first = buildDisplayAreas(f, vs, ctl, presentationFor);
-    const second = buildDisplayAreas(f, vs, ctl, presentationFor);
+    const first = toEvaluatedAreas(resolveDisplayControl(f, vs, ctl), presentationFor);
+    const second = toEvaluatedAreas(resolveDisplayControl(f, vs, ctl), presentationFor);
     expect(first).toEqual(second);
     expect(ctl.globalDepth).toBe(1); // input not mutated.
   });

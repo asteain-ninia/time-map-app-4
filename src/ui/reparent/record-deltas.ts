@@ -6,7 +6,7 @@ import { existenceDiff, existenceIndexOf } from '../../domain/hierarchy/existenc
 import { featuresEqual, type DomainProject, type FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import { normalize, type Normalized } from '../../domain/time/normalized';
-import type { TimePoint } from '../../domain/time/time-point';
+import type { TimePoint, TimeValue } from '../../domain/time/time-point';
 import { verticesEqual } from '../../domain/vertex';
 import { formatTimePoint } from '../timeline/time-display';
 import { REPARENT_STRINGS } from './strings';
@@ -38,7 +38,7 @@ function ownerRecord(entry: AnchorEntry, owner: FeatureId): Feature | undefined 
   return entry.anchor.snapshot.features.find(f => f.id === owner);
 }
 
-function sameTime(a: TimePoint | null, b: TimePoint | null, calendar: Calendar): boolean {
+function sameTime(a: TimeValue | null, b: TimeValue | null, calendar: Calendar): boolean {
   if (a === null || b === null) return a === b;
   return a.granularity === b.granularity && normalize(a,calendar) === normalize(b,calendar);
 }
@@ -85,8 +85,10 @@ function historiesOf(root: DomainProject): Map<FeatureId,FeatureHistory> | null 
   return result;
 }
 
-/** 前半の終わりを縮めて新しい錨で同じ区間を隙間なく分けただけか。元からある次の錨を
- * 使って穴を埋めたとはみなさない。実効の終わりまでの新設錨をたどる。 */
+/**
+ * 1 つの歴史の錨を、新しい歴史の錨で隙間なく分けただけか。前からある次の歴史の錨が隙間を埋めた
+ * 場合は、含めない。
+ */
 function splitOnlyEnd(old: AnchorEntry, now: AnchorEntry, prior: FeatureHistory, next: FeatureHistory,
   left: ReadonlyMap<Normalized,AnchorEntry>, right: ReadonlyMap<Normalized,AnchorEntry>, calendar: Calendar): boolean {
   if (now.end===null || sameTime(old.end,now.end,calendar)) return false;

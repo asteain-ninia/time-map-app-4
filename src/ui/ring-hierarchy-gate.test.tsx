@@ -1,4 +1,4 @@
-// 増分 8E（G-14）: 穴・飛び地の形を **この編集で新しく壊した** ときだけ止める関門。
+// 増分 8E（G-14）: 穴・飛び地の形を **この編集で新しく壊した** ときだけ止める検査。
 
 import { describe, expect, it } from 'vitest';
 
@@ -16,13 +16,12 @@ import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 
 import { RING_VIOLATION, type RingViolation } from '../domain/ring-hierarchy';
 
-import { RING_BREAK_PHRASE_TEXT } from './strings';
+import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 
 import {
   EDIT_OPERATION,
   RING_BREAK,
   RING_HIERARCHY_GATE_KIND,
-  RING_HIERARCHY_GATE_STRINGS,
   editRejectionMessage,
   resolutionRejectionMessage,
   isNewViolation,
@@ -32,7 +31,7 @@ import {
   tagRejectionOperation,
   violationKey,
 } from './ring-hierarchy-gate';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
+import { project as projectOf } from './fixtures-project';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -69,33 +68,23 @@ function faceWithTwoHoles(holeAPoint: Pt): { feature: LeafFeature; vertices: Ver
 }
 
 function project(face: { feature: LeafFeature; vertices: Vertex[] }, anchor = 'a-1', year = 1200): DomainProject {
-  return {
-    histories: [
-      {
-        featureId: face.feature.id,
-        series: normalizeSeries(
-          [
-            createAnchorEntry(
-              createAnchor(
-                asAnchorId(anchor),
-                createAnchorSnapshot([face.feature], createVertexStore(face.vertices)),
-              ),
-              timePointYear(year),
+  return projectOf([
+    {
+      featureId: face.feature.id,
+      series: normalizeSeries(
+        [
+          createAnchorEntry(
+            createAnchor(
+              asAnchorId(anchor),
+              createAnchorSnapshot([face.feature], createVertexStore(face.vertices)),
             ),
-          ],
-          calendar,
-        ),
-      },
-    ],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
+            timePointYear(year),
+          ),
+        ],
+        calendar,
+      ),
     },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  ]);
 }
 
 describe('ringHierarchyViolationsIntroduced（G-14）', () => {
@@ -141,7 +130,7 @@ describe('ringHierarchyViolationsIntroduced（G-14）', () => {
   });
 });
 
-// 増分 8E の手直し（GPT 重 3）: もとから壊れていた面でも、**新しい破損** は断る。
+// もとから壊れていた面でも、**新しい破損** は断る。
 describe('ringHierarchyViolationsIntroduced — もとから壊れていた面（違反の集合で比べる）', () => {
   /**
    * 外周 [0,10]² に 3 つの穴を持つ面。
@@ -223,9 +212,8 @@ describe('ringHierarchyViolationsIntroduced — もとから壊れていた面�
   });
 });
 
-// 増分 8E の再手直し（再検証 2-1）: 「親の外へ出る」違反の 2 種類（交わる・完全に外）は同じ種類の
-// 違反として扱う。外へ出ていた穴・飛び地を戻す途中（完全に外 → はみ出す）は止めず、悪化（はみ出す
-// →完全に外）は引き続き拒否する。再検証の合成 synth2 の K1〜K4 をそのまま写した。
+// 「親の外へ出る」違反の 2 種類（交わる・完全に外）は同じ種類の違反として扱う。外へ出ていた穴・飛び地を戻す途中
+// （完全に外 → はみ出す）は止めず、悪化（はみ出す → 完全に外）は拒否する。
 describe('ringHierarchyViolationsIntroduced — 外へ出ていた穴・飛び地を戻す途中', () => {
   type RingSpec = {
     readonly kind: 't' | 'h' | 'n';
@@ -402,7 +390,7 @@ describe('editRejectionMessage', () => {
     );
   });
 
-  it('この関門の違反でない結果には印を付けない', () => {
+  it('この検査の違反でない結果には印を付けない', () => {
     const plain = rejected(undefined);
     expect(tagRejectionOperation(plain, EDIT_OPERATION.DeleteVertex, 1)).toBe(plain);
   });
@@ -467,7 +455,7 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
     );
   });
 
-  it('重なりの解決の画面の文は、同じ壊れ方と面と年に続けて、選び方を変える手を言う。関門でない断りは変えない（B468）', () => {
+  it('重なりの解決の画面の文は、同じ壊れ方と面と年に続けて、選び方を変える方法を示す。検査によるものではない断りは変えない（B468）', () => {
     const found = ringShapeViolationsIntroduced(project(faceOf(SQUARE)), project(faceOf(BOWTIE), 'a-2'));
     expect(resolutionRejectionMessage(rejected(found))).toBe(
       RING_HIERARCHY_GATE_STRINGS.refusedInResolution(
@@ -779,12 +767,7 @@ describe('ringShapeViolationsIntroduced（FR-32。1 本の輪の自己交差と�
           calendar,
         ),
       });
-      return {
-        histories: [history(faceA, aVertices), history(faceB, bVertices)],
-        settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-        baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-        uiSettings: DEFAULT_UI_SETTINGS,
-      };
+      return projectOf([history(faceA, aVertices), history(faceB, bVertices)]);
     };
     // 乙は (10,0)(10.1,0.3)(10.3,0.9) で一直線になる。甲は四角形のまま。
     const found = ringShapeViolationsIntroduced(build([10, 0.1], 'a-1'), build([10, 0], 'a-2'));

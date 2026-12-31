@@ -1,21 +1,7 @@
-// UI layer (U39): zoom-limit validation + the ZoomRange supply to the camera (FR-10).
-//
-// This module owns the PURE zoom-limit logic that the spec requires to be unit-
-// testable without Electron / OS dialogs (受け入れ基準 7 / NFR 5.8): validating a
-// user-entered min/max against the FR-10 allowed boundary, and deriving the
-// currently-effective clamp range a camera (U17) consumes.
-//
-// SINGLE SOURCE OF TRUTH (spec §E 設定値のハードコード禁止, 教訓 5.19):
-//   - the FR-10 default (1×..50×) and the allowed input boundary (0.1×..10000×)
-//     are owned ONCE by U16 (`../state/settings`) and imported here; they are
-//     never re-declared at a call site. The render layer's `DEFAULT_ZOOM_RANGE`
-//     (= 1×..50×) mirrors the same default by spec contract.
-//
-// CLAMP IS SUPPLIED, NOT COMPUTED (spec §E / 注意点「クランプは供給に徹する」): the
-// clamp arithmetic lives in U17 (`render/camera` clampZoom / `vtransform`
-// zoomAtCursor). This module produces the {@link ZoomRange} VALUE; it never
-// re-implements the clamp judgement (単一の真実源).
+// ズームの上限・下限の入力検査と、地図へ渡す範囲。既定値と入力可能な範囲は、設定側
+// （`../state/settings`）で持つ。倍率を範囲に収める計算は、描画側が行う。
 
+// 境界の判定は中核の 1 本（保存ファイルの読み込みと同じ述語。写しを持たない）。
 import { isWithinZoomBoundary } from '../../domain/persistence/settings-constraints';
 import {
   ZOOM_LIMIT_CEIL,
@@ -25,37 +11,24 @@ import {
 
 import { ZOOM_LIMIT_TEXT } from './strings';
 
-// 境界の判定は中核の 1 本（保存ファイルの読み込みと同じ述語。写しを持たない）。
-export { isWithinZoomBoundary };
-
-/**
- * The render-layer clamp shape (`render/camera#ZoomRange`) reproduced here as a
- * pure value type so this ui module does not import the render layer just for a
- * 2-field shape (it stays `ui → domain/ui-state` only, 技術方針 2.13). The
- * ui-wiring bridge passes a `{ minZoom, maxZoom }` produced here to U17, which
- * accepts exactly this structural shape (教訓 5.33: contract fixed by both sides).
- */
+/** 地図の倍率の範囲。描画の `ZoomRange` と同じ形。2 つの欄のために、描画の層を読み込まない。 */
 export interface ZoomRangeValue {
   readonly minZoom: number;
   readonly maxZoom: number;
 }
 
-// --- validation result (教訓 5.26: テスト可能な戻り値 + 日本語拒否理由) --------
-
-/** A validation error keyed to the offending field, with a Japanese reason. */
+/** 断る理由と、その欄。 */
 export interface ZoomLimitError {
-  /** `zoomMin` or `zoomMax` (so the UI can place the error inline). */
+  /** どちらの欄か。 */
   readonly field: 'zoomMin' | 'zoomMax';
-  /** The Japanese rejection reason (FR-115). */
+  /** 断る理由の文。 */
   readonly message: string;
 }
 
-/** The validated min/max pair on success, or the list of Japanese reasons. */
+/** 検査の結果。通れば上限・下限、だめなら理由の一覧。 */
 export type ZoomLimitValidation =
   | { readonly ok: true; readonly zoomMin: number; readonly zoomMax: number }
   | { readonly ok: false; readonly errors: readonly ZoomLimitError[] };
-
-// --- Japanese rejection messages (single map, FR-115) -----------------------
 
 export const ZOOM_LIMIT_REJECTION = {
   notANumber: ZOOM_LIMIT_TEXT.notANumber,
@@ -68,12 +41,8 @@ function isFiniteNumber(n: number): boolean {
 }
 
 /**
- * Validate a user-entered zoom-limit pair (FR-10, spec §E). Both values must lie
- * within the allowed boundary [0.1×, 10000×] AND satisfy zoomMin ≤ zoomMax. The
- * SAME function backs the dialog's inline error and any non-UI confirm entry, so
- * an out-of-range / reversed pair can never reach the store (教訓 5.26 確定前検証).
- * Returns the clean pair on success or the full list of Japanese reasons; never
- * throws (the rejection is a value, not an exception).
+ * 上限・下限を検査する。どちらも入力可能な範囲にあり、下限が上限以下であること。満たさなければ、
+ * 理由をすべて返す。
  */
 export function validateZoomLimits(
   zoomMin: number,
@@ -93,9 +62,7 @@ export function validateZoomLimits(
     errors.push({ field: 'zoomMax', message: ZOOM_LIMIT_REJECTION.outOfRange });
   }
 
-  // The order check is only meaningful once both values are finite numbers; a
-  // reversed pair (min > max) is rejected even when both are individually in
-  // range (受け入れ基準 5: 最小>最大の入力が無効として弾かれる).
+  // 大小は、両方が数のときだけ比べる。
   if (
     isFiniteNumber(zoomMin) &&
     isFiniteNumber(zoomMax) &&
@@ -112,12 +79,8 @@ export function validateZoomLimits(
 }
 
 /**
- * Derive the currently-effective {@link ZoomRangeValue} the camera (U17) clamps
- * against, from the project settings (FR-10 / FR-109 即時反映). The bridge passes
- * this VALUE to U17 on every settings change so the new limit takes effect at
- * once; U17 applies the clamp (this module never does, spec §E). The stored
- * values are already validated, so this is a plain projection (no re-clamping of
- * the bounds themselves — that would silently hide a bad stored value).
+ * プロジェクトの設定から、地図の倍率の範囲を取り出す。保存された値は検査済みなので、
+ * ここでは直さない。
  */
 export function zoomRangeOf(settings: ProjectSettings): ZoomRangeValue {
   return { minZoom: settings.zoomMin, maxZoom: settings.zoomMax };

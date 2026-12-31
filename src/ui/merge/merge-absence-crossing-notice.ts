@@ -1,5 +1,5 @@
-// UI layer (merge): **結合のダイアログが、途中で存在しなくなって再び存在する結合対象を知らせる行**（B389・B558）。行があるときだけ、
-// 再び存在する年からの扱いの選択を出す。数え方は確定と同じ計画（`planMergeAbsenceCrossings`）。ここは文にするだけ。純粋。
+// 途中で存在しなくなってまた存在する地物を、結合のダイアログで知らせる文。
+// 確定と同じ計画（`planMergeAbsenceCrossings`）から作る。
 
 import { featureDisplayName, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';

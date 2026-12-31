@@ -1,6 +1,6 @@
 // 穴あけの変異検査で検出されなかった境界条件の固定。対象は drill-geometry.ts / proposal.ts の
-// 判定のうち、既存の検査が「頂点が境界の上だけ」「片側だけ長い辺」「穴の縁の共有の確認」「触れた
-// 地物の並び」を通っていなかった箇所。
+// 判定のうち、既存の検査が「頂点が境界の上だけ」「片側だけ長い辺」「穴の縁の共有の確認」を
+// 通っていなかった箇所。
 
 import { describe, expect, it } from 'vitest';
 
@@ -8,7 +8,7 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import type { GeoMultiPolygon } from '../geometry/index';
 import { asRingId, asVertexId } from '../ids';
 import { checkDrillable, DRILL_CHECK_STATUS } from './drill-geometry';
-import { ATTRS, COLOR, fid, freshIdPorts, squareLeaf, unitSquare } from './fixtures';
+import { ATTRS, COLOR, freshIdPorts, squareLeaf, unitSquare } from './fixtures';
 import { assembleDrillProposal } from './proposal';
 
 const c = createCoordinate;
@@ -40,15 +40,13 @@ describe('checkDrillable — 指定領域の頂点が全部外周の上にある
 });
 
 const outer: WorldCoordinate[] = [c(0, 0), c(10, 0), c(10, 10), c(0, 10)];
-const hole: WorldCoordinate[] = [c(3, 3), c(7, 3), c(7, 7), c(3, 7)];
 
 function assemble(
   holedOriginal: GeoMultiPolygon,
   newRegion: GeoMultiPolygon,
   edgeCuts: Parameters<typeof assembleDrillProposal>[0]['geometry']['edgeCuts'] = [],
-  parentId?: ReturnType<typeof fid>,
 ) {
-  const { feature, store } = unitSquare('sq', parentId === undefined ? {} : { parentId });
+  const { feature, store } = unitSquare('sq');
   return assembleDrillProposal({
     target: feature,
     store,
@@ -57,19 +55,6 @@ function assemble(
     ids: freshIdPorts(),
   });
 }
-
-describe('assembleDrillProposal — 触れた地物の並び', () => {
-  it('親があるときは元の地物・新しい地物・親の3つ、無いときは2つだけ', () => {
-    const withParent = assemble([[outer, hole]], [[hole]], [], fid('parent'))!;
-    expect(withParent.touchedFeatureIds).toEqual([
-      fid('sq'),
-      withParent.newFeature.id,
-      fid('parent'),
-    ]);
-    const topLevel = assemble([[outer, hole]], [[hole]])!;
-    expect(topLevel.touchedFeatureIds).toEqual([fid('sq'), topLevel.newFeature.id]);
-  });
-});
 
 describe('assembleDrillProposal — 穴の縁の共有の確認', () => {
   it('元の地物だけにある点が元の頂点から遠ければ組み立てない（経度が合っていても）', () => {

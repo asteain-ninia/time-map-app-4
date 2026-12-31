@@ -13,26 +13,26 @@ import { createAnchorEntry } from '../../domain/anchor-series';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo, withName } from '../../domain/attributes';
-import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
+import { createEditProposal } from '../../domain/consistency/index';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import { createLeafFeature, isDirectDomainLeaf, withAttributes, type Feature } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
-import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import type { DomainProject, FeatureHistory } from '../../domain/persistence/index';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../../domain/ring';
-import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createLiveAffiliationBinding, createLiveEditBinding } from '../consistency-binding';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import type { DomainRoot } from '../consistency-context';
+import { committed } from '../fixtures-commit';
+import { project } from '../fixtures-project';
+import { loadIssues } from '../fixtures-records';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { ANCHOR_INTERVAL_OP, type AnchorIntervalEditIntent } from '../property/contracts';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
-const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const Y = timePointYear;
 const fid = asFeatureId;
@@ -52,22 +52,12 @@ const history = (f: Feature): FeatureHistory => ({
   featureId: f.id,
   series: { entries: [createAnchorEntry(createAnchor(asAnchorId(`a-${String(f.id)}-0`), { features: [f], vertices: createVertexStore(V) }), Y(0))] },
 });
-const START: DomainProject = {
-  histories: [
-    history(leaf('A', ['a0', 'a1', 'a2', 'a3'])),
-    history(leaf('X', ['a1', 'x1', 'x2', 'a2'])),
-    history(leaf('E', ['e0', 'e1', 'e2', 'e3'])),
-    history(leaf('Z', ['e1', 'z1', 'z2', 'e2'])),
-  ],
-  settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  uiSettings: DEFAULT_UI_SETTINGS,
-};
-
-function committed(result: ProcessResult<DomainRoot>): DomainRoot {
-  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
-  return result.state;
-}
+const START: DomainProject = project([
+  history(leaf('A', ['a0', 'a1', 'a2', 'a3'])),
+  history(leaf('X', ['a1', 'x1', 'x2', 'a2'])),
+  history(leaf('E', ['e0', 'e1', 'e2', 'e3'])),
+  history(leaf('Z', ['e1', 'z1', 'z2', 'e2'])),
+]);
 
 let seq = 0;
 /** 選んだ地物の所属変更を確定する。 */
@@ -109,8 +99,6 @@ function editLastAnchor(
   return committed(started.result);
 }
 
-const issues = (root: DomainProject): string[] => checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
-
 /** A の直轄領（「A 直轄領」の id）の、その年の姿（上位領域は実効の所属で読む。B191）。 */
 function aDomainAt(root: DomainProject, id: FeatureId, year: number): string {
   const slice = featuresAt(root, Y(year));
@@ -128,7 +116,7 @@ describe('所属変更で元の上位領域から離れた直轄領は、ふつ�
   it('国 A を、形を持つ末端の下へ移す: 「A 直轄領」は A の直轄領のままで、行き先の改名には付いて行かない', () => {
     const s = move(S0, ['A'], parentExisting(fid('E')), 1000);
     expect(aDomainAt(s, A_DD, 1500)).toBe('A 直轄領/直轄領/A');
-    expect(issues(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
     expect(aDomainAt(rename(s, fid('E'), 2000, '帝国'), A_DD, 2500)).toBe('A 直轄領/直轄領/A');
     expect(aDomainAt(rename(s, fid('A'), 2000, '新A'), A_DD, 2500)).toBe('新A 直轄領/直轄領/A');
   });
@@ -139,7 +127,7 @@ describe('所属変更で元の上位領域から離れた直轄領は、ふつ�
     expect(aDomainAt(s, A_DD, 1500)).toBe('A 直轄領/直轄領/A');
     const renamed = rename(s, fid('E'), 2000, '帝国');
     expect(aDomainAt(renamed, A_DD, 2500)).toBe('A 直轄領/直轄領/A');
-    expect(issues(renamed)).toEqual([]);
+    expect(loadIssues(renamed)).toEqual([]);
   });
 
   it('A の下位領域を全部（直轄領も）選んで、新しい上位領域の下へ移す: A は無くなり、後で改名しても「A 直轄領」のまま', () => {
@@ -154,7 +142,7 @@ describe('所属変更で元の上位領域から離れた直轄領は、ふつ�
     const s = move(S0, [String(A_DD)], parentExisting(fid('E')), 1000);
     expect(aDomainAt(s, A_DD, 1500)).toBe('A 直轄領/末端/E');
     expect(featuresAt(s, Y(1500)).find((f) => f.id === fid('A'))?.kind).toBe('aggregate');
-    expect(issues(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
   });
 
   it('直轄領を最上位へ移す: 印を外したふつうの最上位の地物', () => {

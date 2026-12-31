@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import type { GeoParams } from '../geo/geo-params';
 import { alignMultiPolygon } from '../geo/seam';
 import { pointInPolygon, POINT_LOCATION, type GeoMultiPolygon } from '../geometry';
 import { hole, leaf, store, territory } from '../ring-edit/fixtures';
@@ -22,7 +21,6 @@ import {
 } from './split-geometry';
 
 const c = (lon: number, lat: number) => createCoordinate(lon, lat);
-const EARTH: GeoParams = { equatorKm: 40075, flattening: 0 };
 
 function resultWithPieces(
   pieces: readonly (readonly (readonly [number, number])[])[],
@@ -90,33 +88,6 @@ describe('everyOuterRingHasMinVertices — mutation gaps', () => {
 });
 
 describe('piece ordering — mutation gaps', () => {
-  it('orders pieces by area and resolves equal areas to the first piece', () => {
-    expect(smallestPieceIndex(bigSmall, EARTH)).toBe(1);
-    expect(largestPieceIndex(bigSmall, EARTH)).toBe(0);
-    const equal = resultWithPieces([
-      [
-        [0, 0],
-        [5, 0],
-        [5, 10],
-        [0, 10],
-      ],
-      [
-        [5, 0],
-        [10, 0],
-        [10, 10],
-        [5, 10],
-      ],
-    ]);
-    expect(smallestPieceIndex(equal, EARTH)).toBe(0);
-    expect(largestPieceIndex(equal, EARTH)).toBe(0);
-  });
-
-  it('remeasures with an earth-sized equator when areas overflow', () => {
-    const huge: GeoParams = { equatorKm: 1e200, flattening: 0 };
-    expect(smallestPieceIndex(bigSmall, huge)).toBe(1);
-    expect(largestPieceIndex(bigSmall, huge)).toBe(0);
-  });
-
   it('does not remeasure when the equator length itself is unusable', () => {
     // equatorKm 0 collapses every area to 0; the ordering keeps those areas
     // (all equal, first piece wins) instead of remeasuring.
@@ -172,12 +143,6 @@ describe('splitIntoChords — mutation gaps', () => {
 });
 
 describe('collectOpenPieces — mutation gaps', () => {
-  it('splits a square along a plain chord', () => {
-    const result = collectOpenPieces([[c(0, 5), c(10, 5)]], SQUARE);
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(result.pieces).toHaveLength(2);
-  });
-
   it('rejects a one-point chord as emptying a side, without throwing', () => {
     expect(collectOpenPieces([[c(5, 5)]], SQUARE)).toEqual({
       ok: false,

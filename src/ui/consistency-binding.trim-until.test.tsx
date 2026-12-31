@@ -1,8 +1,7 @@
 // 重なりの解決で削った面の形は、重なりの終わる年で元の形に戻る（`docs/現状.md` の B153）。
 //
-// 直す前は、解決の削り（`applyResolutionAt`）が、重なりを見つけた年から削る面の次の錨まで削った形を効かせ、
-// 確定の検査が見つけた重なりの終わり（`ConflictSpan.until`）で止めなかった。だから、重なりが途中の年で終わる
-// 形では、もう重ならない後の年まで削れたままだった。存続期間の編集・追加・面の移動の 3 つの経路で見る。
+// 削りは、重なりを見つけた年から、確定の検査が見つけた重なりの終わり（`ConflictSpan.until`）までで止める。その後の
+// 年は、もう重ならないので元の形のままにする。存続期間の編集・追加・面の移動の 3 つの経路で見る。
 // どの形も、板で解いた結果を保存して開き直すと読み込みの検査が何も言わず、取り消し 1 回で元に戻る。
 //
 //   npx vitest run src/ui/consistency-binding.trim-until.test.tsx
@@ -35,8 +34,7 @@ import {
 import { eachInOwnSeries } from '../domain/deletion/fixtures';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
-import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
-import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
+import { projectsEqual, type FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { detectTerminalOverlaps } from '../domain/spatial/overlap';
@@ -47,11 +45,13 @@ import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
 import { applyResolutionAt } from './consistency-resolution';
+import { accessOf } from './fixtures-commit';
+import { project } from './fixtures-project';
+import { reopen } from './fixtures-records';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, type AnchorIntervalEditIntent } from './property/index';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { featuresAt, verticesAt } from './live-lookup';
 import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -104,33 +104,9 @@ const history = (owner: string, entries: readonly EntrySpec[]): FeatureHistory =
     ),
   },
 });
-const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
-  histories,
-  settings: {
-    calendarId: 'gregorian',
-    gridSpacingDeg: 10,
-    snapDistancePx: 50,
-    autoColorDefault: true,
-  },
-  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  uiSettings: DEFAULT_UI_SETTINGS,
-});
-const access = (root: DomainRoot) => {
-  let n = 0;
-  return {
-    getRoot: () => root,
-    nextVertexId: () => asVertexId(`new-v-${String((n += 1))}`),
-    nextRingId: () => asRingId(`new-r-${String((n += 1))}`),
-  };
-};
 const loadIssues = (root: DomainRoot): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => i.kind);
 
-function reopened(root: DomainRoot): DomainRoot {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return manifestToProject(parsed.manifest);
-}
 /** その年のその地物の経度の幅（`西,東`）。存在しなければ空。 */
 function lonAt(root: DomainRoot, id: string, year: number): string {
   const f = featuresAt(root, timePointYear(year)).find((x) => x.id === asFeatureId(id));
@@ -169,14 +145,14 @@ function resolveTrimming<S>(
 function checkedCommit(root: DomainRoot, done: ProcessResult<DomainRoot>): DomainRoot {
   if (done.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${done.status}`);
   expect(loadIssues(done.state)).toEqual([]);
-  expect(loadIssues(reopened(done.state))).toEqual([]);
+  expect(loadIssues(reopen(done.state))).toEqual([]);
   const executed = done.command.execute(root).state;
   expect(executed).toBe(done.state);
   expect(projectsEqual(done.command.undo(executed).state, root)).toBe(true);
   return done.state;
 }
 function resolveInterval(root: DomainRoot, intent: AnchorIntervalEditIntent, adjust: string): DomainRoot {
-  const binding = createLiveIntervalBinding(access(root));
+  const binding = createLiveIntervalBinding(accessOf(root));
   const begun = binding.start(intent);
   if (!begun.ok) throw new Error('組み立てが断った');
   if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${begun.result.status}`);
@@ -195,7 +171,7 @@ function moveAggregate(root: DomainRoot, id: string, dLon: number) {
   const feature = features.find((f) => f.id === asFeatureId(id))!;
   return createEditProposal(feature.id, T, buildSnapshot({ feature, vertices: moved }));
 }
-const shapeBinding = (root: DomainRoot) => createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove);
+const shapeBinding = (root: DomainRoot) => createLiveShapeEditBinding(accessOf(root), UI_COMMAND_LABEL.FeatureMove);
 
 describe('存続期間の編集: 削った面は、重なりの終わる年で元の形に戻る', () => {
   it('A の 1500 年の錨を消して 1500〜1800 年だけ B と重なる。A を残して B を削ると、B は 1800 年から元の形', () => {
@@ -242,7 +218,7 @@ describe('追加: 削った面は、重なりの終わる年で元の形に戻�
       vertices: bodies('a', box(5, 15)),
       sharedCandidateIds: new Map<never, never>(),
     });
-    const after = resolveTrimming(root, createLiveAddBinding(access(root)), proposal, 'A');
+    const after = resolveTrimming(root, createLiveAddBinding(accessOf(root)), proposal, 'A');
     expect(lonAt(after, 'A', 1000)).toBe('5,15');
     expect(lonAt(after, 'A', 1500)).toBe('5,10');
     expect(lonAt(after, 'A', 1700)).toBe('5,15');
@@ -267,7 +243,7 @@ describe('全部覆われて存在しなくなった面は、残した面が縮�
       vertices: bodies('a', box(25, 35)),
       sharedCandidateIds: new Map<never, never>(),
     });
-    const after = resolveTrimming(root, createLiveAddBinding(access(root)), proposal, 'A');
+    const after = resolveTrimming(root, createLiveAddBinding(accessOf(root)), proposal, 'A');
     expect(lonAt(after, 'A', 1000)).toBe('');
     expect(lonAt(after, 'A', 1299)).toBe('');
     expect(lonAt(after, 'A', 1300)).toBe('30,35');
@@ -300,8 +276,8 @@ describe('全部覆われて存在しなくなった面は、残した面が縮�
 describe('多くの相手の重なりが、別々の年に終わる（B153 の GPT の審査）', () => {
   it('1 回の解決で収まる: 9 つの相手が 1600〜2400 年に順に終わっても、確定できて、それぞれの終わりで削りが止まる', () => {
     // A1〜A9 は 1500 年に始まり、1600〜2400 年に順に終わる。Ai は経度 [2i−1, 2i]・緯度 5〜15。1000 年に経度 0〜
-    // 20・緯度 0〜10 の Z を足し、全部の組で Ai を残して Z を削る。修正前は、1 つ目の解決が 1600 年に挿入した
-    // 戻しの錨で後の解決の削りが途切れ、検出のやり直しのたびに 1 つずつしか進まず、上限に達して拒否されていた。
+    // 20・緯度 0〜10 の Z を足し、全部の組で Ai を残して Z を削る。前の解決が挿入した戻しの錨で後の解決の削りが
+    // 途切れると、検出のやり直しのたびに 1 つずつしか進まない。相手を 9 つにするのは、やり直しの上限を超えるためである。
     const partners = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) =>
       history(`A${String(i)}`, [{ year: 1500, end: 1500 + 100 * i, lon: [2 * i - 1, 2 * i], lat: [5, 15] }]),
     );
@@ -313,7 +289,7 @@ describe('多くの相手の重なりが、別々の年に終わる（B153 の G
       vertices: bodies('z', box(0, 20)),
       sharedCandidateIds: new Map<never, never>(),
     });
-    const after = resolveTrimming(root, createLiveAddBinding(access(root)), proposal, 'Z');
+    const after = resolveTrimming(root, createLiveAddBinding(accessOf(root)), proposal, 'Z');
     const vertexCount = (year: number): number =>
       referencedVertexIds(featuresAt(after, timePointYear(year)).find((f) => f.id === asFeatureId('Z'))!).length;
     expect(vertexCount(1000)).toBe(4);
@@ -462,7 +438,7 @@ describe('板の 2 行をまとめて当てる: 残す側の面が別の行で�
       vertices: bodies('z', box(5, 20)),
       sharedCandidateIds: new Map<never, never>(),
     });
-    const binding = createLiveAddBinding(access(root));
+    const binding = createLiveAddBinding(accessOf(root));
     const first = binding.startProcess(proposal);
     if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`板が出ない: ${first.status}`);
     /** 組ごとに削る側の名前を選ぶ。 */
@@ -537,7 +513,7 @@ describe('板の 2 行をまとめて当てる: 残す側の面が別の行で�
       overlap: [],
     };
     const resolution = { conflictId: conflict.id, adjustFeatureId: asFeatureId('B'), priorityFeatureId: asFeatureId('A') };
-    const next = applyResolutionAt(access(root), T)(root, conflict, resolution)!;
+    const next = applyResolutionAt(accessOf(root), T)(root, conflict, resolution)!;
     const vertices = verticesAt(next, T);
     const shapes = featuresAt(next, T).flatMap((f) =>
       f.kind === FEATURE_KIND.Leaf ? [{ id: f.id, shape: resolveLeafShape(f.shape, vertices)! }] : []);

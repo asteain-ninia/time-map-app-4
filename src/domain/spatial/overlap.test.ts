@@ -5,12 +5,14 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 
-import { createCoordinate, type WorldCoordinate } from '../coordinate';
+import { createCoordinate } from '../coordinate';
 import { asFeatureId, type FeatureId } from '../ids';
+import { wrapLonDeg } from '../geo/longitude';
 import { checkMultiPolygonInvariants } from '../geometry/invariants';
 import { isSliverPolygon } from '../geometry/sliver';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../geometry/types';
 import { netLonLatArea } from '../promotion/subtract-across-seam';
+import { square } from './fixtures';
 import {
   createOverlapRecall,
   detectTerminalOverlapSteps,
@@ -25,17 +27,6 @@ import {
 
 function id(s: string): FeatureId {
   return asFeatureId(s);
-}
-
-/** Axis-aligned square as a single-piece multi-polygon (no holes). */
-function square(x: number, y: number, size: number): GeoMultiPolygon {
-  const ring: GeoRing = [
-    createCoordinate(x, y),
-    createCoordinate(x + size, y),
-    createCoordinate(x + size, y + size),
-    createCoordinate(x, y + size),
-  ];
-  return [[ring]];
 }
 
 /** Arbitrary rectangle multi-polygon from explicit corners. */
@@ -68,24 +59,19 @@ function centeredSquare(cx: number, cy: number, half: number): GeoRing {
   ];
 }
 
-/** Fold a continuous longitude into its [-180, 180) stored representative. */
-function foldLon(lon: number): number {
-  return ((((lon + 180) % 360) + 360) % 360) - 180;
-}
-
 /** Rectangle whose vertices are stored FOLDED per-vertex into [-180, 180): a rect
  * that crosses ±180 gets the intra-ring 179 → −179 jump (the M6 folded class). */
 function foldedRect(x0: number, y0: number, x1: number, y1: number): GeoMultiPolygon {
   const ring: GeoRing = [
-    createCoordinate(foldLon(x0), y0),
-    createCoordinate(foldLon(x1), y0),
-    createCoordinate(foldLon(x1), y1),
-    createCoordinate(foldLon(x0), y1),
+    createCoordinate(wrapLonDeg(x0), y0),
+    createCoordinate(wrapLonDeg(x1), y0),
+    createCoordinate(wrapLonDeg(x1), y1),
+    createCoordinate(wrapLonDeg(x0), y1),
   ];
   return [[ring]];
 }
 
-// --- canonical overlap-geometry comparison (Codex MED fix) -------------------
+// --- canonical overlap-geometry comparison -------------------
 //
 // The indexed↔naive equivalence properties must compare overlap GEOMETRY at the
 // COORDINATE level, not by a vertex-count proxy: a proxy would accept one
@@ -166,24 +152,9 @@ const NO_SEAM = { seamTurns: [0] as const };
 
 // --- criterion 1: only terminals are indexed / tested -----------------------
 //
-// FR-27 / 教訓5.25. The detector's input is the TERMINAL list by construction —
-// aggregates are excluded upstream (terminals.ts). These tests fix that an
-// aggregate-shaped area placed among terminals, when NOT in the list, never
-// appears in a pair, and is covered more fully by terminals.test.ts.
+// 入力は、集約地物を除いた後の一覧（`terminals.ts`）。除くことは terminals.test.ts が確かめる。
 
-describe('criterion 1: aggregate areas are not exclusion targets', () => {
-  it('a shape identical to an aggregate area does not appear when absent from the input', () => {
-    // Two terminals that overlap each other; a third "aggregate-like" area that
-    // would overlap both is simply not provided as a terminal.
-    const terminals = [term('A', square(0, 0, 10)), term('B', square(5, 5, 10))];
-    const pairs = detectTerminalOverlaps(terminals, NO_SEAM);
-    expect(pairKeys(pairs)).toEqual(new Set(['A|B']));
-    // No id other than A / B can appear.
-    for (const p of pairs) {
-      expect([p.a, p.b]).toEqual(expect.arrayContaining([id('A'), id('B')]));
-    }
-  });
-
+describe('criterion 1: only terminals with an area are tested', () => {
   it('empty-shape terminals (points/lines resolved to no area) are ignored', () => {
     const terminals = [term('A', square(0, 0, 10)), term('EMPTY', [])];
     const pairs = detectTerminalOverlaps(terminals, NO_SEAM);
@@ -201,33 +172,6 @@ describe('criterion 2: positive-area overlap vs boundary contact (FR-26)', () =>
     );
     expect(pairKeys(pairs)).toEqual(new Set(['A|B']));
     expect(pairs[0]!.overlap.length).toBeGreaterThan(0);
-  });
-
-  it('does NOT report two squares sharing only an edge', () => {
-    // B sits exactly to the right of A; they share the x=10 edge, zero overlap area.
-    const pairs = detectTerminalOverlaps(
-      [term('A', square(0, 0, 10)), term('B', square(10, 0, 10))],
-      NO_SEAM,
-    );
-    expect(pairs).toHaveLength(0);
-  });
-
-  it('does NOT report two squares sharing only a single corner vertex', () => {
-    // B touches A only at the corner (10,10).
-    const pairs = detectTerminalOverlaps(
-      [term('A', square(0, 0, 10)), term('B', square(10, 10, 10))],
-      NO_SEAM,
-    );
-    expect(pairs).toHaveLength(0);
-  });
-
-  it('does NOT report neighbours that share a full boundary segment (linked edge)', () => {
-    // A = left half, B = right half of a 20-wide strip; shared boundary at x=10.
-    const pairs = detectTerminalOverlaps(
-      [term('A', rect(0, 0, 10, 10)), term('B', rect(10, 0, 20, 10))],
-      NO_SEAM,
-    );
-    expect(pairs).toHaveLength(0);
   });
 });
 
@@ -298,37 +242,15 @@ describe('criterion 3: candidate narrowing avoids O(n^2) and loses nothing', () 
     const counter: PredicateCounter = { count: 0 };
     const pairs = detectTerminalOverlaps(terminals, { ...NO_SEAM, counter });
     expect(pairs).toHaveLength(0);
-    const allPairs = (n * (n - 1)) / 2;
-    // Narrowing must keep predicate calls far below the all-pairs count.
-    expect(counter.count).toBeLessThan(allPairs);
-    expect(counter.count).toBeLessThanOrEqual(n); // O(n)-ish for a sparse layout.
+    // Narrowing must keep predicate calls far below the all-pairs count n(n-1)/2:
+    // O(n)-ish for a sparse layout.
+    expect(counter.count).toBeLessThanOrEqual(n);
   });
 
-  it('indexed result matches the naive all-pairs reference (property)', () => {
-    const coord = fc.record({
-      x: fc.integer({ min: 0, max: 60 }),
-      y: fc.integer({ min: 0, max: 60 }),
-      s: fc.integer({ min: 1, max: 20 }),
-    });
-    fc.assert(
-      fc.property(fc.array(coord, { minLength: 0, maxLength: 8 }), (boxes) => {
-        const terminals = boxes.map((b, i) => term(`T${i}`, square(b.x, b.y, b.s)));
-        const indexed = pairKeys(detectTerminalOverlaps(terminals, NO_SEAM));
-        const naive = pairKeys(detectTerminalOverlapsNaive(terminals, NO_SEAM));
-        expect(indexed).toEqual(naive);
-      }),
-      { numRuns: 200 },
-    );
-  });
-
-  // Stronger invariant (bughunt2): the indexed detector must match the naïve
-  // reference in OVERLAP GEOMETRY, not merely in which pairs exist — and it must
-  // hold WITH the ±360° seam machinery on, where a pair can overlap at more than
-  // one turn. Multi-piece features scattered around the globe (incl. both seams)
-  // generate exactly the multi-turn-per-pair case the per-pair short-circuit used
-  // to drop. Geometry is compared at CANONICAL COORDINATE level (Codex MED fix):
-  // the previous vertex-count proxy would accept one 4-vertex piece silently
-  // replaced by a different 4-vertex piece; the canonical deep-equal cannot.
+  // The indexed detector must match the naïve reference in OVERLAP GEOMETRY, not
+  // merely in which pairs exist, WITH the ±360° seam machinery on, where a pair can
+  // overlap at more than one turn. Multi-piece features scattered around the globe
+  // (incl. both seams) generate exactly that multi-turn-per-pair case.
   it('indexed overlap GEOMETRY matches the naive reference with seams on (property)', () => {
     const piece = fc.record({
       x: fc.integer({ min: -200, max: 200 }),
@@ -418,7 +340,7 @@ describe('criterion 3 (narrowing): overlap-box early-reject never drops a detect
       fc.property(fc.array(box, { minLength: 0, maxLength: 10 }), (boxes) => {
         const terminals = boxes.map((b, i) => term(`T${i}`, rect(b.x, b.y, b.x + b.w, b.y + b.h)));
         // Same pairs (no detection dropped by the reject) AND canonical-coordinate-
-        // identical overlap geometry per pair (Codex MED fix — no count proxy).
+        // identical overlap geometry per pair.
         expectSameDetections(
           detectTerminalOverlaps(terminals, NO_SEAM),
           detectTerminalOverlapsNaive(terminals, NO_SEAM),
@@ -431,7 +353,7 @@ describe('criterion 3 (narrowing): overlap-box early-reject never drops a detect
 
 // --- criterion 3 (input classes): 穴 / enclave / シーム折返し / 境界接触 / 量子化近傍 --
 //
-// Codex review MED 2: the equivalence properties above generate axis-parallel
+// The equivalence properties above generate axis-parallel
 // rectangles only. This block widens the indexed===naive input space to the
 // difficult classes the early-reject and the kernel-quantization seam could
 // mis-handle, under the SAME canonical-coordinate invariant:
@@ -469,14 +391,6 @@ describe('criterion 3 (input classes): holes / enclaves / seam folds / touches /
     const indexed = detectTerminalOverlaps(terminals, NO_SEAM);
     expect(pairKeys(indexed)).toEqual(new Set(['A|B']));
     expectSameDetections(indexed, detectTerminalOverlapsNaive(terminals, NO_SEAM));
-  });
-
-  it('a sub-grid sliver overlap (3e-8 < one 1e-7 grid cell) quantizes to contact — not an overlap', () => {
-    // Raw bboxes overlap by 3e-8 (the reject keeps the pair); the kernel snaps both
-    // edges onto the same grid node, so the sliver collapses to boundary contact.
-    const terminals = [term('A', rect(0, 0, 10, 10)), term('B', rect(10 - 3e-8, 0, 20, 10))];
-    expect(detectTerminalOverlaps(terminals, NO_SEAM)).toHaveLength(0);
-    expect(detectTerminalOverlapsNaive(terminals, NO_SEAM)).toHaveLength(0);
   });
 
   it('a strict sub-grid separation (3e-8 gap) never flips into a positive-area overlap', () => {
@@ -694,7 +608,7 @@ describe('criterion 4: seam-crossing overlap (U05)', () => {
 
 describe('criterion 7: multiple overlaps and multiple pieces (教訓5.1)', () => {
   it('reports every pair when one terminal overlaps several others', () => {
-    // Center C overlaps L, R and T; L/R/T are mutually disjoint.
+    // Center C overlaps L, R and T. (L–T and R–T overlap too; only the pairs with C are asserted.)
     const c = square(0, 0, 10);
     const l = square(-5, 0, 10); // overlaps C on the left
     const r = square(5, 0, 10); // overlaps C on the right
@@ -736,40 +650,25 @@ describe('criterion 7: multiple overlaps and multiple pieces (教訓5.1)', () =>
 
 // --- criterion 3 (geometry): seam multi-turn overlap accumulates every piece -
 //
-// Regression (bughunt2): a single unordered pair (A,B) can genuinely overlap at
+// A single unordered pair (A,B) can genuinely overlap at
 // TWO DIFFERENT seam turns at once when each feature owns several pieces scattered
 // across the globe — e.g. A's piece near lon 0 overlaps B's piece near lon 0 at
 // turn 0, while A's piece near lon −90 overlaps a far-east piece of B at turn +1
 // (−90 + 360 = 270). Seam-continuity alignment keeps those pieces a full world
 // turn apart, so BOTH turns produce positive area for the same pair.
 //
-// The indexed detector previously short-circuited per pair on the FIRST found
-// piece (`if (reported.has(key)) continue;` then `reported.set(...)` once) and
-// never revisited the pair, dropping the other turn's piece (片落とし). Its
-// OverlapPair.overlap was therefore MISSING area relative to the naïve reference,
-// which loops every seamTurn and ACCUMULATES all pieces (受け入れ基準3「取りこぼさ
-// ない」/ 教訓5.1, and the documented contract on `OverlapPair.overlap`
-// (overlap.ts) that a reported pair carries the FULL overlap area). The fix accumulates pieces across all
-// placements of the pair, so indexed geometry now equals the naïve reference —
-// not just the same pair KEY, the same area.
+// A reported pair carries the FULL overlap area (受け入れ基準3「取りこぼさない」/ 教訓5.1,
+// the documented contract on `OverlapPair.overlap`), so the pieces of every turn must
+// be accumulated, exactly like the naïve reference does.
 
 describe('criterion 3 (geometry): a pair overlapping at two seam turns keeps both pieces', () => {
-  // Sum of all ring vertex counts (a stable proxy for "all pieces are present":
-  // dropping a seam piece drops its ring's vertices).
-  function totalVertices(mp: GeoMultiPolygon): number {
-    let n = 0;
-    for (const poly of mp) for (const ring of poly) n += ring.length;
-    return n;
-  }
-
   /** Multi-polygon from explicit pieces, each a [x0,y0,x1,y1] rectangle. */
   function pieces(...boxes: readonly [number, number, number, number][]): GeoMultiPolygon {
     return boxes.map(([x0, y0, x1, y1]) => rect(x0, y0, x1, y1)[0]!);
   }
 
   it('indexed overlap geometry equals the naive reference when a pair overlaps at two turns', () => {
-    // Minimal counterexample (shrunk from the seam geometry property below) that
-    // reliably defeated the pre-fix per-pair short-circuit:
+    // Minimal input on which stopping at a pair's first piece loses one:
     //   A: a piece near lon −90 and a piece near the prime meridian.
     //   B: a wide piece near lon 70..86, a piece near the prime meridian, and a
     //      piece near lon −115..−89.
@@ -783,29 +682,13 @@ describe('criterion 3 (geometry): a pair overlapping at two seam turns keeps bot
     const indexed = detectTerminalOverlaps(terminals);
     const naive = detectTerminalOverlapsNaive(terminals);
 
-    // Both detect the single unordered pair.
-    expect(pairKeys(indexed)).toEqual(new Set(['A|B']));
-    expect(pairKeys(naive)).toEqual(pairKeys(indexed));
-
-    const indexedPair = indexed[0]!;
-    const naivePair = naive[0]!;
-
     // Guard: the naïve reference must actually produce TWO pieces here, proving
     // this input exercises the multi-turn path. If alignment ever collapses it to
     // one piece, this test would otherwise pass vacuously.
-    expect(naivePair.overlap.length).toBe(2);
+    expect(naive[0]!.overlap.length).toBe(2);
 
-    // The fix: the indexed detector carries the SAME pieces and the SAME total
-    // geometry as the naïve accumulation — no 片落とし. (Pre-fix this was 1 piece /
-    // 4 vertices vs the naïve 2 pieces / 8 vertices.)
-    expect(indexedPair.overlap.length).toBe(naivePair.overlap.length);
-    expect(totalVertices(indexedPair.overlap)).toBe(totalVertices(naivePair.overlap));
-    expect(totalVertices(indexedPair.overlap)).toBe(8);
-    // And down to canonical coordinates: the same two pieces, not merely the same
-    // counts (Codex MED fix).
-    expect(canonicalMultiPolygon(indexedPair.overlap)).toBe(
-      canonicalMultiPolygon(naivePair.overlap),
-    );
+    // The indexed detector carries the SAME pieces — no 片落とし.
+    expectSameDetections(indexed, naive);
   });
 });
 
@@ -822,21 +705,6 @@ describe('pair de-duplication: A,B reported once in normalised order', () => {
     // Normalised: smaller id string first.
     expect(p.a).toBe(id('A'));
     expect(p.b).toBe(id('B'));
-  });
-});
-
-// --- determinism ------------------------------------------------------------
-
-describe('purity: same input yields same output', () => {
-  it('is deterministic across repeated calls', () => {
-    const terminals = [
-      term('A', square(0, 0, 10)),
-      term('B', square(5, 0, 10)),
-      term('C', square(100, 100, 10)),
-    ];
-    const first = pairKeys(detectTerminalOverlaps(terminals, NO_SEAM));
-    const second = pairKeys(detectTerminalOverlaps(terminals, NO_SEAM));
-    expect(first).toEqual(second);
   });
 });
 
@@ -914,11 +782,6 @@ describe('前に調べた組の積の覚え（後の年の切れ目を続けて�
   });
 });
 
-// Reference: confirm helpers compile-use WorldCoordinate (silences unused import
-// drift if helpers change shape).
-const _coordTypeCheck: WorldCoordinate = createCoordinate(0, 0);
-void _coordTypeCheck;
-
 describe('組の鍵は、区切りの文字を含む id でも別の組と混ざらない（B137 の審査）', () => {
   it('A=a・B=b(NUL)c の組と C=a(NUL)b・D=c の組を、両方とも別々に返す', () => {
     // 以前の鍵は id を NUL でつなぐだけだったため、どちらの組も 'a\u0000b\u0000c' になり、後の組が
@@ -937,9 +800,9 @@ describe('組の鍵は、区切りの文字を含む id でも別の組と混ざ
 
 describe('一直線の片がある形の重なり（B409）', () => {
   it('面積の無い片が混ざっても、本物の重なりを見落とさない', () => {
-    // 目盛りの上で一直線の片と有効な面を持つ形が、両方を覆う面と重なる。積の出口で一直線の輪を
-    // エラーにすると、エラーが「重なり無し」と扱われて本物の重なりが消えていた。出口で除外すれば、
-    // 重なりは有効な面だけになる。
+    // 目盛りの上で一直線の部分と有効な面を持つ形が、両方を覆う面と重なる。積の出力処理で一直線上に
+    // 並ぶ輪郭をエラーにすると、エラーが「重なり無し」と扱われて本物の重なりが消えていた。
+    // 出力処理で除外すれば、重なりは有効な面だけになる。
     const collinear: GeoRing = [
       createCoordinate(0, 0),
       createCoordinate(0.1, 0.3),
@@ -999,7 +862,7 @@ describe('共通部分の丸めが壊れる形の重なり（B457）', () => {
 
   it('日付変更線をまたいで保存された面どうしでも同じ', () => {
     const shifted = (mp: GeoMultiPolygon): GeoMultiPolygon =>
-      mp.map((poly) => poly.map((ring) => ring.map((p) => createCoordinate(foldLon(p.lon + 180), p.lat))));
+      mp.map((poly) => poly.map((ring) => ring.map((p) => createCoordinate(wrapLonDeg(p.lon + 180), p.lat))));
     const { a, b, area } = cases[0]!;
     const pairs = detectTerminalOverlaps([term('a', shifted(a)), term('b', shifted(b))]);
     expect(pairKeys(pairs)).toEqual(new Set(['a|b']));

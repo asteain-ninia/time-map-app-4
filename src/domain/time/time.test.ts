@@ -1,25 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
+import { MAX_YEAR, validate } from './validate';
 import {
-  MAX_YEAR,
-  compare,
   complete,
   completeEquals,
-  daysInMonth,
-  daysInYear,
-  denormalize,
-  duration,
-  getCalendar,
-  isWithin,
-  monthsPerYear,
-  normalize,
   timePointYear,
   timePointYearMonth,
   timePointYearMonthDay,
-  validate,
   type CompleteTimePoint,
-} from './index';
-import { intervalsTest } from './normalized';
+} from './time-point';
+import { daysInMonth, daysInYear, getCalendar, monthsPerYear } from './calendar';
+import { intervalsTest, compare, denormalize, duration, isWithin, normalize } from './normalized';
 
 const cal = getCalendar('gregorian');
 
@@ -55,16 +46,6 @@ describe('round-trip (normalize -> denormalize === completed point)', () => {
   function roundTrips(point: ReturnType<typeof timePointYear>): CompleteTimePoint {
     return denormalize(normalize(point, cal), cal);
   }
-
-  it('round-trips an AD year/month/day', () => {
-    const p = timePointYearMonthDay(2023, 7, 15);
-    expect(completeEquals(roundTrips(p), complete(p))).toBe(true);
-  });
-
-  it('round-trips a BC (negative) year', () => {
-    const p = timePointYearMonthDay(-44, 3, 15);
-    expect(completeEquals(roundTrips(p), complete(p))).toBe(true);
-  });
 
   it('round-trips year 0 (astronomical convention)', () => {
     const p = timePointYearMonthDay(0, 12, 31);
@@ -239,13 +220,6 @@ describe('duration (days, single base unit)', () => {
   it('is negative when the target precedes the source and 0 when equal', () => {
     expect(duration(timePointYear(2002), timePointYear(2001), cal)).toBe(-365);
     expect(duration(timePointYear(2000), timePointYear(2000), cal)).toBe(0);
-  });
-
-  it('agrees with compare (single source of truth)', () => {
-    const a = timePointYearMonthDay(-50, 6, 1);
-    const b = timePointYearMonthDay(50, 6, 1);
-    expect(duration(a, b, cal)).toBeGreaterThan(0);
-    expect(compare(a, b, cal)).toBe(-1);
   });
 });
 

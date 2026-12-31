@@ -1,6 +1,4 @@
-// 分割・穴あけ・合体（結合）と所属変更のパネルに出す予告文（より新しい年で上位領域が存在しなくなる・空になる
-// 上位領域・より新しい年の記録・一緒に移動する下位領域・所属の循環・再利用する直轄領の名前）を、現在の
-// ルート状態と年から作る関数を返す hook。
+// 分割・穴あけ・合体（結合）・所属変更のパネルに出す予告の文を、いまの根と年から作る hook。
 
 import { useCallback, useRef } from 'react';
 import { createSessionStore } from './state/store';
@@ -21,6 +19,7 @@ import { mergeParentAbsenceNotice, parentAbsenceNotice } from './shell/parent-ab
 import { mergeAbsenceCrossingLines } from './merge/merge-absence-crossing-notice';
 import { mergeDirectDomainPreview } from './merge/merge-direct-domain-notice';
 import { mergeEmptiedNotice } from './merge/merge-emptied-notice';
+import { mergeEndWithChildrenLines } from './merge/merge-end-with-children-notice';
 import { mergeLaterNotice, type MergeLaterNotice } from './merge/merge-later-anchors-notice';
 import {
   reparentAbsenceCrossingLines,
@@ -54,6 +53,7 @@ export interface ToolPreviewNotices {
   ) => readonly string[];
   readonly mergeLaterNoticeOf: (targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => MergeLaterNotice;
   readonly mergeAbsenceCrossingNoticeOf: (targetIds: readonly FeatureId[]) => readonly string[];
+  readonly mergeEndWithChildrenNoticeOf: (targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence) => readonly string[];
   readonly reparentCarryNoticeOf: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
@@ -61,7 +61,7 @@ export interface ToolPreviewNotices {
     carryAcrossAbsence?: CarryAcrossAbsence,
     removedRecords?: ReadonlyMap<FeatureId, readonly TimePoint[]>,
   ) => readonly string[];
-  /** 所属変更で、どの年にも存在しなくなる・後の年から始まる集約地物の予告（B576・B763）。 */
+  /** 所属変更で、どの年にも存在しなくなる・後の年から始まる集約地物の予告。 */
   readonly reparentEmptiedNoticeOf: (
     destination: CarryDestination,
     targetIds: readonly FeatureId[],
@@ -80,13 +80,13 @@ export interface ToolPreviewNotices {
   ) => string | null;
   readonly reusedDirectDomainNamesOf: (ownerId: FeatureId, targetIds: readonly FeatureId[]) => ReadonlySet<string>;
   readonly reusedDirectDomainNameOf: (ownerId: FeatureId, targetIds: readonly FeatureId[]) => string | undefined;
-  /** その年に存在しない地物の名前を記録から引く（B432。所属変更の画面の予告が空の名前にならないようにするため）。 */
+  /** その年に存在しない地物の名前を、記録から引く。 */
   readonly recordedNameOf: (featureId: FeatureId) => string | undefined;
 }
 
 /**
- * より新しい年に存在しなくなる予告で行き先を呼ぶ名前。その年に存在する地物は、名前がなければ id を
- * 使う（仮決定 74）。その年に存在しない集約地物（行き先の候補には出る）だけ、名前を記録から引く。
+ * より新しい年に存在しなくなる予告で、行き先を呼ぶ名前。その年に存在する地物は、名前が無ければ
+ * ID を使う。その年に存在しない集約地物だけ、名前を記録から引く。
  */
 export function absenceParentName(
   histories: DomainRoot['histories'],
@@ -95,7 +95,7 @@ export function absenceParentName(
   calendar: Calendar,
   latest?: () => ReturnType<typeof latestRecordedNames>,
 ): string {
-  // その年に居て名前が無ければ featureDisplayNameIn が undefined を返し、id へ落ちる。
+  // その年に存在して名前が無ければ、ID を使う。
   return featureDisplayNameIn(histories, parentId, at, calendar, latest) ?? idToString(parentId);
 }
 
@@ -118,9 +118,8 @@ export function useToolPreviewNotices(
     [calendar],
   );
   /**
-   * 選んだ上位領域がより新しい年に存在しなくなるときの予告の文（B146）。所属変更の画面は、移す地物の新しい
-   * 所属が効く区間（`parentAbsenceNotice`）、結合の画面は、結果地物が存在する区間
-   * （`mergeParentAbsenceNotice`）で数える。
+   * 選んだ上位領域が、より新しい年に存在しなくなるときの予告。数える区間は、所属変更では新しい
+   * 所属が効く間、結合では結果地物が存在する間。
    */
   const absenceNoticeWith = useCallback(
     (notice: typeof parentAbsenceNotice, parentId: FeatureId, targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence): string | null => {
@@ -156,16 +155,7 @@ export function useToolPreviewNotices(
     [absenceNoticeWith],
   );
 
-  /**
-   * 結ぶ対象を失って自動で消える上位領域と、それが再び現れる年を予告する文（結ぶのパネルで使用する）。確定処理で
-   * 対象の記録を更新するのと同じ処理を通した結果との、存在状態の差から算出する（`planMergeParentChanges`）。対象年の
-   * 地物は、結ぶの提案に渡すものと同じである。具体的には、その年に存在する地物に加え、移動先がその年に存在しない
-   * 集約地物であれば、その地物と上位の存在しない集約地物を含める（`featuresWithDestination`）。
-   */
-  /**
-   * 結合の画面の、結果地物の置き場が集約地物と直轄領に変わる見込み（B249。画面は所属変更の画面と同じ文と直轄領の
-   * 名前の欄を出す）。確定時と同じく、確定前の記録に対して計算する。
-   */
+  /** 結果地物の置き場が、集約地物と直轄領に変わる見込み。確定の前の記録で計算する。 */
   const mergeDirectDomainPreviewOf = useCallback(
     (targetIds: readonly FeatureId[], gainingParentId: FeatureId): DirectDomainPreview | null => {
       const s = store.getState();
@@ -181,6 +171,8 @@ export function useToolPreviewNotices(
     [store, calendar],
   );
 
+  // 結合で対象を失って存在しなくなる上位領域と、それが再び存在する年の予告。確定と同じ計画
+  // （`planMergeParentChanges`）の、前後の存在の差から数える。
   const mergeEmptiedNoticeOf = useCallback(
     (
       targetIds: readonly FeatureId[],
@@ -206,8 +198,8 @@ export function useToolPreviewNotices(
   );
 
   /**
-   * 結合した年より新しい年についての行（結果地物が引き継ぐ変化と、結合で消える地物のより新しい年の錨。B218。結合の
-   * ダイアログが使う）。確定と同じ計画を、確定時と同じく確定前の記録に対して計算する。
+   * 結合した年より新しい年についての予告（結果地物が引き継ぐ変化と、結合で消える地物の錨）。
+   * 確定と同じ計画を、確定の前の記録で計算する。
    */
   const mergeLaterNoticeOf = useCallback(
     (targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence): MergeLaterNotice => {
@@ -224,7 +216,10 @@ export function useToolPreviewNotices(
     [store, calendar],
   );
 
-  /** 途中で存在しなくなって再び存在する結合対象の知らせ（B389・B558。結合のダイアログが選択を出すかどうか決める）。 */
+  /**
+   * 途中で存在しなくなって再び存在する、結合の対象の知らせ。選択肢を出すかどうかを決めるのに
+   * 使う。
+   */
   const mergeAbsenceCrossingNoticeOf = useCallback(
     (targetIds: readonly FeatureId[]): readonly string[] => {
       const s = store.getState();
@@ -233,10 +228,23 @@ export function useToolPreviewNotices(
     [store, calendar],
   );
 
-  /**
-   * 移す地物の後続の記録への引き継ぎの予告の文（B160。所属変更の画面が使う）。年の計算には確定時と
-   * 同じ `planParentCarry` を使い、確定前の記録に対して適用する。
-   */
+  /** 下位領域ごと終わる予定の結合対象の知らせ。 */
+  const mergeEndWithChildrenNoticeOf = useCallback(
+    (targetIds: readonly FeatureId[], carryAcrossAbsence?: CarryAcrossAbsence): readonly string[] => {
+      const s = store.getState();
+      return mergeEndWithChildrenLines(
+        s.domain.histories,
+        existingFeaturesAt(s.domain, s.currentTime),
+        targetIds,
+        s.currentTime,
+        calendar,
+        carryAcrossAbsence,
+      );
+    },
+    [store, calendar],
+  );
+
+  /** 所属変更を、より新しい記録へどこまで引き継ぐかの予告。確定と同じ `planParentCarry` を使う。 */
   const reparentCarryNoticeOf = useCallback(
     (
       destination: CarryDestination,
@@ -273,7 +281,7 @@ export function useToolPreviewNotices(
     [store, calendar],
   );
 
-  /** 形だけ無い期間を越える所の知らせ（B389。所属変更の板が選択を出すかどうか決める）。 */
+  /** 形だけが無い期間を越えて引き継ぐときの知らせ。選択肢を出すかどうかを決めるのに使う。 */
   const reparentAbsenceCrossingNoticeOf = useCallback(
     (
       destination: CarryDestination,
@@ -293,10 +301,7 @@ export function useToolPreviewNotices(
     [store, calendar],
   );
 
-  /**
-   * より新しい年に行き先が移す地物の下へ入るので確定できないことを知らせる文（所属変更の画面が使う。確定と同じ
-   * 判定）。
-   */
+  /** より新しい年に、行き先が移す地物の下へ入るので確定できないことの知らせ。 */
   const reparentCycleNoticeOf = useCallback(
     (
       destination: CarryDestination,
@@ -310,10 +315,7 @@ export function useToolPreviewNotices(
     [store, calendar],
   );
 
-  /**
-   * 行き先がほかの年に持っていて、所属変更の確定が使い回す直轄領の名前（B219。所属変更の板が空欄のときの名前に
-   * 使う）。確定と同じ 1 本を、確定と同じく確定の前の記録に当てる。
-   */
+  /** 行き先がほかの年に持っていて、確定が使い回す直轄領の名前。名前の欄が空のときに使う。 */
   const reusedDirectDomainNameOf = useCallback(
     (ownerId: FeatureId, targetIds: readonly FeatureId[]): string | undefined => {
       const s = store.getState();
@@ -327,7 +329,7 @@ export function useToolPreviewNotices(
       const reused = directDomainToReuse(store.getState().domain.histories, ownerId, new Set(targetIds));
       const names = new Set<string>();
       if (reused !== undefined) {
-        // directDomainToReuse は全錨が同じ持ち主の直轄領である系列だけを返す。
+        // `directDomainToReuse` は、全部の錨が同じ持ち主の直轄領である系列だけを返す。
         for (const entry of reused.series.entries) {
           const own = entry.anchor.snapshot.features.find(f => f.id === reused.featureId);
           if (own !== undefined) names.add(own.attributes.name);
@@ -336,7 +338,7 @@ export function useToolPreviewNotices(
       return names;
     }, [store],
   );
-  /** その年に居ない地物の名前を、記録から引く決まりの 1 本で引く（B432・仮決定 74）。 */
+  /** その年に存在しない地物の名前を、記録から引く。 */
   const recordedNameOf = useCallback(
     (featureId: FeatureId): string | undefined => {
       const s = store.getState();
@@ -361,6 +363,7 @@ export function useToolPreviewNotices(
     mergeEmptiedNoticeOf,
     mergeLaterNoticeOf,
     mergeAbsenceCrossingNoticeOf,
+    mergeEndWithChildrenNoticeOf,
     reparentCarryNoticeOf,
     reparentEmptiedNoticeOf,
     reparentAbsenceCrossingNoticeOf,

@@ -2,7 +2,7 @@
 //
 // ROOT (教訓 5.7 合成ルートの結線漏れ): the screen→world math (HB-7) and the live
 // domain-lookup (live-lookup.ts) were correct, but App.tsx drove the map pointer
-// dispatcher with EMPTY_HIT_TESTER / NOOP_SELECTION_PORT, so an edit-mode click on a
+// dispatcher with an always-empty hit tester / a no-op selection port, so an edit-mode click on a
 // vertex / feature resolved to nothing and could never select. HB-15 wires the LIVE
 // hit-test (box-corrected screen↔world + featuresAt/verticesAt/leafAtPoint, 頂点優先)
 // and the LIVE SelectionPort (vertex → replaceVertexSelection, body → setActiveFeature)

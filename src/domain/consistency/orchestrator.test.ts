@@ -10,7 +10,6 @@ import { describe, expect, it } from 'vitest';
 import { asFeatureId, type FeatureId } from '../ids';
 import { timePointYear } from '../time/time-point';
 import {
-  COMPOSITE_COMMAND_KIND,
   createCompositeCommand,
   type Command,
 } from '../command/index';
@@ -25,7 +24,6 @@ import {
   applyResolutionSteps,
   finishProcessSteps,
   conflictIdFor,
-  DEFAULT_MAX_CONVERGENCE_ROUNDS,
   MSG_TIME_VALIDATION_FAILED,
   MSG_CONSTRAINT_VIOLATION,
   MSG_CONVERGENCE_FAILED,
@@ -35,6 +33,7 @@ import {
   type Resolution,
   type ResolutionRow,
 } from './index';
+import { MAX_CONVERGENCE_ROUNDS } from './orchestrator';
 
 // --- test fixtures ----------------------------------------------------------
 
@@ -193,7 +192,6 @@ describe('受け入れ基準2: 空間競合の構造化リスト (FR-62)', () =>
     expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (result.status !== PROCESS_STATUS.ConflictsPending) return;
     expect(result.conflicts.map((x) => x.id)).toEqual([c1.id, c2.id]);
-    expect(result.unresolvedConflictIds).toEqual([c1.id, c2.id]);
   });
 });
 
@@ -256,16 +254,17 @@ describe('受け入れ基準4: 全競合解決まで未確定 / 単一アンド�
     ));
     expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (result.status !== PROCESS_STATUS.ConflictsPending) return;
-    expect(result.unresolvedConflictIds).toEqual([c2.id]);
+    expect(result.conflicts).toEqual([c1, c2]);
     expect(log.calls).not.toContain('makeCommand');
     expect(log.calls).not.toContain('applyResolution'); // not applied while未充足
   });
 
-  it('全競合に方針指定で確定し、確定は単一の不可分コマンド (composite) になる', () => {
+  it('全競合に方針指定で確定し、確定は単一のコマンドになる', () => {
     const c1 = conflict(conflictIdFor(FA, FB), FA, FB);
     const c2 = conflict(conflictIdFor(FB, FC), FB, FC);
     let detectCount = 0;
     const log: SpyLog = { calls: [] };
+    const made = createCompositeCommand<State>('整合性維持', []);
     let madeCommands = 0;
     const ports = makePorts(log, {
       detectSpatial() {
@@ -274,7 +273,7 @@ describe('受け入れ基準4: 全競合解決まで未確定 / 単一アンド�
       },
       makeCommand() {
         madeCommands += 1;
-        return createCompositeCommand<State>('整合性維持', []);
+        return made;
       },
     });
 
@@ -288,7 +287,7 @@ describe('受け入れ基準4: 全競合解決まで未確定 / 単一アンド�
     if (result.status !== PROCESS_STATUS.Committed) return;
     // Exactly one command minted (does not split into 2+).
     expect(madeCommands).toBe(1);
-    expect(result.command.kind).toBe(COMPOSITE_COMMAND_KIND);
+    expect(result.command).toBe(made);
   });
 
   it('makeCommand は確定対象の全 feature id を touched として受け取る', () => {
@@ -396,7 +395,7 @@ describe('受け入れ基準7: 差分調整後の再検出と収束 (FR-61)', ()
     ));
     expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (result.status !== PROCESS_STATUS.ConflictsPending) return;
-    expect(result.unresolvedConflictIds).toEqual([cNew.id]);
+    expect(result.conflicts).toEqual([cNew]);
     // ITEM-1 lock: a re-conflict round carries the DIFFERENCE-ADJUSTED trial state
     // (workState — proposal applied + the c1 resolution), NOT the un-adjusted
     // proposal trial state, so the UI preview tracks the current trimmed geometry
@@ -419,41 +418,13 @@ describe('受け入れ基準7: 差分調整後の再検出と収束 (FR-61)', ()
       proposalFor(FA, 'a'),
       [resolutionFor(c, FA, FB)],
       ports,
-      { maxRounds: 3 },
     ));
     expect(result.status).toBe(PROCESS_STATUS.Rejected);
     if (result.status !== PROCESS_STATUS.Rejected) return;
     expect(result.kind).toBe(REJECTION_KIND.ConvergenceFailure);
     expect(result.message).toBe(MSG_CONVERGENCE_FAILED);
-    // bounded: initial detect + one per round (3) = 4, not unbounded.
-    expect(detectCalls).toBeLessThanOrEqual(4);
-  });
-
-  it('maxRounds:Infinity は停止性を壊さず既定上限にクランプされる (無限ループ防止)', () => {
-    // A non-finite cap must NOT defeat termination (the for-loop bound). The
-    // orchestrator clamps Infinity / NaN to the default cap and still rejects with
-    // a convergence failure instead of spinning forever.
-    const c = conflict(conflictIdFor(FA, FB), FA, FB);
-    let detectCalls = 0;
-    const log: SpyLog = { calls: [] };
-    const ports = makePorts(log, {
-      detectSpatial() {
-        detectCalls += 1;
-        return [c]; // never converges.
-      },
-    });
-    const result = finishProcessSteps(applyResolutionSteps(
-      EMPTY_STATE,
-      proposalFor(FA, 'a'),
-      [resolutionFor(c, FA, FB)],
-      ports,
-      { maxRounds: Number.POSITIVE_INFINITY },
-    ));
-    expect(result.status).toBe(PROCESS_STATUS.Rejected);
-    if (result.status !== PROCESS_STATUS.Rejected) return;
-    expect(result.kind).toBe(REJECTION_KIND.ConvergenceFailure);
-    // Bounded by the DEFAULT cap: initial detect + one per round = cap + 1.
-    expect(detectCalls).toBeLessThanOrEqual(DEFAULT_MAX_CONVERGENCE_ROUNDS + 1);
+    // 最初の検出が 1 回と、削るたびに 1 回。
+    expect(detectCalls).toBe(MAX_CONVERGENCE_ROUNDS + 1);
   });
 
   it('差分調整後の状態が制約違反なら、空間競合ゼロでも確定しない (FR-61 制約再検証)', () => {
@@ -754,11 +725,11 @@ describe('座標の目盛りより細い重なり（Conflict.belowGrid）', () =
         return detectCalls === 1 ? [c] : [thin(c)];
       },
     });
-    const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports, {
-      maxRounds: 3,
-    }));
+    const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports));
     if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
-    expect(result.state).toEqual({ applied: ['proposal:a', `adjust:${FB}`, `adjust:${FB}`, `adjust:${FB}`] });
+    expect(result.state).toEqual({
+      applied: ['proposal:a', ...Array.from({ length: MAX_CONVERGENCE_ROUNDS }, () => `adjust:${FB}`)],
+    });
   });
 
   it('上限まで削って太い重なりも残っていれば、今までどおり断る', () => {
@@ -777,7 +748,6 @@ describe('座標の目盛りより細い重なり（Conflict.belowGrid）', () =
       proposalFor(FA, 'a'),
       [resolutionFor(c, FA, FB), resolutionFor(other, FA, FC)],
       ports,
-      { maxRounds: 3 },
     ));
     if (result.status !== PROCESS_STATUS.Rejected) throw new Error(result.status);
     expect(result.kind).toBe(REJECTION_KIND.ConvergenceFailure);
@@ -796,6 +766,6 @@ describe('座標の目盛りより細い重なり（Conflict.belowGrid）', () =
     });
     const result = finishProcessSteps(applyResolutionSteps(EMPTY_STATE, proposalFor(FA, 'a'), [resolutionFor(c, FA, FB)], ports));
     if (result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(result.status);
-    expect(result.unresolvedConflictIds).toEqual([fresh.id]);
+    expect(result.conflicts).toEqual([fresh]);
   });
 });

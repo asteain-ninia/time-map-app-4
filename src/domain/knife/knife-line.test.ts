@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createCoordinate } from '../coordinate';
 import {
-  KNIFE_LINE_KIND,
   MIN_POINTS_TO_CLOSE,
-  createClosedKnifeLine,
   createOpenKnifeLine,
   isKnifeLineEmpty,
   shouldCloseOnCircleClick,
@@ -15,11 +13,6 @@ import {
 const c = (lon: number, lat: number) => createCoordinate(lon, lat);
 
 describe('KnifeLine value', () => {
-  it('open vs closed carry the discriminant', () => {
-    expect(createOpenKnifeLine([]).kind).toBe(KNIFE_LINE_KIND.Open);
-    expect(createClosedKnifeLine([]).kind).toBe(KNIFE_LINE_KIND.Closed);
-  });
-
   it('emptiness is decided by length (教訓5.18)', () => {
     expect(isKnifeLineEmpty(createOpenKnifeLine([]))).toBe(true);
     expect(isKnifeLineEmpty(createOpenKnifeLine([c(0, 0)]))).toBe(false);

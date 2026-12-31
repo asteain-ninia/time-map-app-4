@@ -1,17 +1,13 @@
 // B672・B675: より新しい年の歴史の錨を持つ面・線・点のファイルを開き、右サイドバーの［1100年で終了する］の確認を通す。より新しい
 // 歴史の錨は残り、その年から再び存在する。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { lineFeature, pointFeature } from '../src/domain/persistence/fixtures';
-import { serialize } from '../src/domain/persistence/index';
 import { createCoordinate } from '../src/domain/coordinate';
 import { createVertex } from '../src/domain/vertex';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, projectStats } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 for (const kind of ['face', 'line', 'point'] as const) {
   test(`B672: ${kind} は、1200 年から再び存在すると確認してから終了・Undo/Redoできる`, async () => {
@@ -22,16 +18,11 @@ for (const kind of ['face', 'line', 'point'] as const) {
     const renamed = { ...initial, attributes: { ...initial.attributes, name: 'エー二' } };
     const moved = source.vertices.map((v, i) => i === source.vertices.length - 1
       ? createVertex(v.id, createCoordinate(v.coordinate.lon, v.coordinate.lat + 4)) : v);
-    const path = test.info().outputPath('future.gimoza');
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, buildTmap({
-      manifest: serialize({ ...buildEmptyProject(), histories: [history('a', [
+    const path = writeProjectFile('future.gimoza', { histories: [history('a', [
         { year: 1000, end: 1200, features: [initial], vertices: source.vertices },
         { year: 1200, end: 1400, features: [renamed], vertices: source.vertices },
         { year: 1400, features: [renamed], vertices: moved },
-      ])] }),
-      baseMapImage: new Uint8Array(),
-    }));
+      ])] });
     const { app, page } = await launchApp();
     try {
       expect(await loadProject(page, path)).toBe('loaded');

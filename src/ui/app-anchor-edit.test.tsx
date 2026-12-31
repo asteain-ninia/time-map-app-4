@@ -12,23 +12,16 @@ import { timePointYear } from '../domain/time/time-point';
 import { getVertex } from '../domain/vertex';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
 import { PROPERTY_STRINGS } from './property/messages';
 import { COMMAND_ID } from './shell/commands';
 import { MENU_ITEM_LABELS } from './shell/strings';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
-
-vi.setConfig({ testTimeout: 30_000 });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -54,7 +47,7 @@ function world(neighbour = false): DomainProject {
 }
 
 async function start(project: DomainProject, year = 1300): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as never, project);
+  const app = await mountApp(latestStore, project);
   expect(app.has('repair-dialog')).toBe(false);
   await app.moveTo(year);
   await app.click('mode-view');
@@ -179,7 +172,7 @@ describe('ほかの錨から項目を写す', () => {
 
   it('通常表示色が同じでも、写す選択表示色と不透明度を確定する前に見比べられる（B1151）', async () => {
     const a = leafTile('a', 0, 0, 20, 20);
-    const older = createColorInfo(false, '#101010', '#ababab', '#333333', 'default', 1, 0.75);
+    const older = createColorInfo(false, '#101010', '#ababab', '#333333', 1, 0.75);
     const target = { ...older, selectedColor: '#202020', selectedOpacity: 0.5 };
     const app = await start({
       ...buildEmptyProject(),
@@ -189,8 +182,10 @@ describe('ほかの錨から項目を写す', () => {
       ])],
     });
     await app.click(OPEN);
-    const cells = screen.getByTestId('anchor-edit-row-color').querySelectorAll('td');
+    const row = screen.getByTestId('anchor-edit-row-color');
+    const cells = row.querySelectorAll('td');
     for (const [index, color] of [target, older].entries()) {
+      expect(cells[index]!.querySelectorAll('.anchor-edit__value')).toHaveLength(2);
       expect(cells[index]).toHaveTextContent(color.selectedColor);
       expect(cells[index]).toHaveTextContent(String(color.selectedOpacity));
     }

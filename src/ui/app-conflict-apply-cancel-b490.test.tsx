@@ -2,7 +2,6 @@
 // 実行しても、結果は記録に入らない。実際の App と確定の手続きで確認する（差し替えるのは時計と描画の予約だけ）。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createBasicAttributes } from '../domain/attributes';
 import type { ProcessSteps } from '../domain/consistency';
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -10,20 +9,15 @@ import { withAttributes } from '../domain/feature';
 import type { DomainProject } from '../domain/persistence';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, drainQueue } from './fixtures-app-bench';
 import { pressRaw, runScheduled } from './fixtures-raw-input';
+import { latestStore } from './fixtures-store-capture';
 import type { StepRunnerOptions } from './shell/process-progress';
-import type { SessionStore } from './state/store';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[], queued: [] as (() => void)[], time: 0 }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+const harness = vi.hoisted(() => ({ queued: [] as (() => void)[], time: 0 }));
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.mock('./shell/process-progress', async (importActual) => {
   const actual = await importActual<typeof import('./shell/process-progress')>();
   return { ...actual, runProcessSteps: <T,>(steps: ProcessSteps<T>, options: StepRunnerOptions<T>) =>
@@ -46,19 +40,11 @@ function project(): DomainProject {
   ] };
 }
 
-async function drain(app: AppBench): Promise<void> {
-  for (let pass = 0; harness.queued.length > 0 && pass < 200; pass += 1) {
-    act(() => harness.queued.shift()!());
-    await app.flush();
-  }
-  expect(harness.queued).toHaveLength(0);
-}
-
 const phase = (): string | null => screen.queryByTestId('add-tool')?.getAttribute('data-phase') ?? null;
 const vertexCount = (): string | null => screen.queryByTestId('add-vertex-count')?.textContent ?? null;
 /** 面を描き、名前を入れて［保存］を押し、計算の途中で返す。`lon` が -20 ならA国に重なる。 */
 async function saveArea(lon: number): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project(), undefined, { waitForCommit: false });
+  const app = await mountApp(latestStore, project(), undefined, { waitForCommit: false });
   await app.moveTo(1200);
   await app.click('mode-view');
   await app.click('tool-add.area');
@@ -72,7 +58,7 @@ async function saveArea(lon: number): Promise<AppBench> {
 /** A国に重なる面を保存し、重なりの解決の画面が出る所まで進める。 */
 async function toConflictDialog(): Promise<AppBench> {
   const app = await saveArea(-20);
-  await drain(app);
+  await drainQueue(app, harness.queued);
   expect(app.has('conflict-dialog')).toBe(true);
   return app;
 }
@@ -104,7 +90,7 @@ describe('B490: ［適用］の計算が進んでいる間も取りやめられ�
     expect(vertexCount()).toBe('4');
     expect(app.text('statusbar-result')).toContain(RESOLVED_STRINGS.cancelledBackToDrawing);
 
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.store.getState().domain).toBe(before);
     expect(app.text('app-can-undo')).toBe('0');
     expect(app.has('conflict-dialog')).toBe(false);
@@ -119,12 +105,12 @@ describe('B490: ［適用］の計算が進んでいる間も取りやめられ�
     await app.click('conflict-cancel');
     await app.click('add-complete');
     await app.click('add-save');
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(true);
     act(() => fireEvent.click(document.querySelector('[data-testid="conflict-dialog"] [data-testid^="policy-"]')!));
     await app.flush();
     await app.click('conflict-apply');
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(false);
     expect(JSON.stringify(app.store.getState().domain.histories)).toContain('新しい面');
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });

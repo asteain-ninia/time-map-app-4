@@ -7,13 +7,11 @@
 //
 // 輪の階層と面積の細かい形は単体（`src/domain/promotion/direct-domain.seam.test.ts`）が見る。
 
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
-import { expect, test, type Page } from '@playwright/test';
-import { strFromU8, unzipSync } from 'fflate';
+import { expect, test } from '@playwright/test';
 
 import {
   armAddAreaTool,
@@ -26,12 +24,9 @@ import {
   placeVertices,
   worldToClient,
 } from './helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { saveOverCopy } from './save-reopen';
+import { savedManifest } from './saved-manifest';
 
 const ISLAND_ID = 'area-544';
 const ISLAND_NAME = '？？？大湾の島01';
@@ -53,9 +48,7 @@ interface SavedRing {
 
 /** 保存したファイルから、分け残しの輪の種類を数える。 */
 function savedDirectDomainRingKinds(path: string): readonly string[] {
-  const manifest = JSON.parse(
-    strFromU8(unzipSync(new Uint8Array(readFileSync(path)))['manifest.json']!),
-  ) as unknown;
+  const manifest = savedManifest(path);
   const kinds: string[] = [];
   const walk = (node: unknown): void => {
     if (Array.isArray(node)) {
@@ -72,30 +65,6 @@ function savedDirectDomainRingKinds(path: string): readonly string[] {
   };
   walk(manifest);
   return kinds;
-}
-
-/**
- * 開いたコピーへ上書き保存する。読み込んだ先への初回の上書きでは確認ダイアログが出る（V12）。書き込む
- * 内容がファイルと同じなら、書き込まずに「変更はありません」と表示する（バグ狩り 2026-11-08-3 の 1-5）。
- * そのため、開き直しただけの状態から実行するときは `expectUnchanged` でその文を待つ。
- */
-async function saveOverCopy(page: Page, options: { expectUnchanged?: boolean } = {}): Promise<void> {
-  // 入力欄の外へ焦点を移してから押す（教訓 5.54）。
-  await page.getByTestId('statusbar').click();
-  await page.keyboard.press('Control+s');
-  if (options.expectUnchanged === true) {
-    await expect(page.getByTestId('statusbar-result')).toContainText('変更はありません');
-    return;
-  }
-  const overwrite = page.getByTestId('overwrite-dialog');
-  const asked = await overwrite
-    .waitFor({ state: 'visible', timeout: 5_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (asked) await page.getByTestId('overwrite-confirm').click();
-  await expect(page.getByTestId('statusbar-result')).toContainText('保存しました', {
-    timeout: 60_000,
-  });
 }
 
 test.describe('B90 — 実データのコピーで', () => {

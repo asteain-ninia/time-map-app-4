@@ -1,11 +1,10 @@
-// 世界を一周する輪郭を持つ面の分割の計算（技術方針 §6.27）。
+// 世界を一周する面の分割の計算（技術方針 §6.27）。
 //
-// 片の数え方は普通の面（`split-geometry.ts`）と同じにそろえる。外周が 1 つの面は、一周の海岸線を分断線で切ってから、普通の
-// 穴を差し引く。穴の形で土地が離れても、同じ側の土地は 1 つの片である。外周が 2 つ以上の面と閉じた分断線は、2 つの側に
-// 分ける。線を延ばして切ることはしない（延ばすと極まで届き、描いていない所で土地を割る）。線が通らない外周の土地は、割らずに
-// そのまま返す（行き先は `islands.ts` が決める）。
-//
-// 純粋。線と線の交点・片のたどり直しは `world-ring/world-area-ops.ts` の 1 本に任せる。
+// 片の数え方は、普通の面（`split-geometry.ts`）と同じにする。外周が 1 つの面は、一周の海岸線を
+// 分断線で切ってから、普通の穴を引く。穴の形で土地が離れても、同じ側の土地は 1 つの片である。外周が
+// 2 つ以上の面と閉じた分断線は、2 つの側に分ける。線は延ばさない（延ばすと極まで届き、描いていない
+// 所で土地が分かれる）。線が通らない土地は、切らずにそのまま返す（行き先は `islands.ts` が
+// 決める）。
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { anchorLonToRef, LONGITUDE_PERIOD, wholeTurnsOver } from '../geo/seam';
@@ -184,8 +183,9 @@ function divideManyPieces(area: WorldArea, points: readonly WorldCoordinate[]): 
 }
 
 /**
- * 面 `area` を、普通の閉じた線の内側と外側（この順）に分ける。どちらかに土地が無ければ `NotDivided`。穴あけも使う。
- * 差は組み直して求めることがあるので（`combineWorldAreas`）、内側と外側の広さの和が元の面と合うかを確かめる。
+ * 面 `area` を、普通の閉じた線の内側と外側（この順）に分ける。どちらかに土地が無ければ `NotDivided`。穴あけ処理でも
+ * 使う。差は組み直して求めることがあるので（`combineWorldAreas`）、内側と外側の広さの和が元の面の広さと合うかを
+ * 確かめる。
  */
 export function divideByLoop(area: WorldArea, points: readonly WorldCoordinate[]): WorldSplit {
   const loop: WorldArea = [{ outer: ordinaryRing(points), holes: [] }];
@@ -225,7 +225,8 @@ export function divideCirclingFace(area: WorldArea, cut: WorldCut): WorldSplit {
   const endsOutside = isOutside(points[0]!, area) && isOutside(points[points.length - 1]!, area);
   if (area.length > 1) return endsOutside ? divideManyPieces(area, points) : failed(WORLD_SPLIT_FAILURE.NotDivided);
   const divided = divideOnePiece(area[0]!, points);
-  // 1 か所だけを切る線は、両端が面の外に要る。両側に一周の海岸線がある土地を 2 か所で切ると、どちらの片も一周しない。
+  // 1 か所だけを切る線は、両端が面の外にある必要がある。両側に一周の海岸線がある土地を 2 か所で切ると、どちらの片も
+  // 一周しない。
   const onceCut = divided.ok && divided.pieces.length === 2 && divided.pieces.some((piece) => piece.some(isCircling));
   return onceCut && !endsOutside ? failed(WORLD_SPLIT_FAILURE.NotDivided) : divided;
 }

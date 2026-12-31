@@ -77,8 +77,7 @@ describe('clampToRange (U02 比較のみ)', () => {
 });
 
 describe('isWithinRange（2026-09-06、2 回目の手直し）', () => {
-  // 「範囲外なら黙って端へ丸める」のをやめ、「範囲外だと先に示す」ための述語。丸めそのものは
-  // `clampToRange` が担い、比較は同じものを使う（教訓 5.13）。
+  // 範囲外だと先に示すための述語。丸めは `clampToRange` が担い、比較は同じものを使う（教訓 5.13）。
   const min = timePointYear(0);
   const max = timePointYear(1000);
 

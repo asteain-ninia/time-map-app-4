@@ -1,9 +1,10 @@
-// B728: 記録への書き戻し前の差の覚えは、逐次計算の輪の順・向き・始点・座標と同じでなければならない。
+// B728: 記録へ書き戻す前の差のキャッシュは、逐次計算の輪の順・向き・始点・座標と
+// 同じでなければならない。
 import { expect, it, vi } from 'vitest';
 import { finishProcessSteps } from '../finish-steps';
 import { storedCoordinate } from '../geo/seam';
 import { POLE_SIDE } from '../ring';
-import { prepareGroupedLandCuts, prepareGroupedWorldCuts, subtractWorldLandGrouped } from './grouped-subtraction';
+import { prepareGroupedLandCuts, prepareGroupedWorldCuts } from './grouped-subtraction';
 import * as land from './world-land';
 import { circlingRing, ordinaryRing, WHOLE_WORLD_RING, type WorldArea } from './world-ring';
 
@@ -249,12 +250,10 @@ it('審査の最初の三角形も含め、くびれの幅・極・始点を替�
           if (cache !== undefined) expect(cache.next(before, clip)).toEqual(single);
           before = single.area;
         }
-        expect(subtractWorldLandGrouped(subject, clips, 8)).toEqual({ kind: 'ok', area: before });
         if (cache === undefined) skipped++; else compared++;
       }
     }
   }
   expect(skipped).toBeGreaterThanOrEqual(32);
   expect(compared).toBeGreaterThan(0);
-  console.log(JSON.stringify({ compared, skipped }));
 }, 60_000);

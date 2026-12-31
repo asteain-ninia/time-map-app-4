@@ -1,27 +1,20 @@
 // B477: 一覧の行のメニューから開いた削除の確認を閉じたら、フォーカスが一覧へ戻って ↓ で
 // 続けられる。一覧にフォーカスがある状態から地図を右クリックして開いたときは一覧へ戻さず、地図の
 // 単一キーが効く。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { MENU_ITEM_KIND } from '../src/domain/context-menu/items';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { enterEditMode, launchApp, liveCamera, loadProject, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 test('B477: 行のメニュー → 全部の年から削除の後は一覧へ、地図の右クリックの後は地図へ戻る', async () => {
   const { app, page } = await launchApp();
   try {
     const tiles = [0, 1, 2].map((i) => leafTile(`syn-000${String(i)}`, i * 20, 0, 10, 10));
-    const path = test.info().outputPath('project.gimoza');
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, buildTmap({ manifest: serialize({
-      ...buildEmptyProject(),
+    const path = writeProjectFile('project.gimoza', {
       histories: tiles.map((tile) =>
         history(String(tile.feature.id), [{ year: 0, features: [tile.feature], vertices: tile.vertices }])),
-    }), baseMapImage: new Uint8Array() }));
+    });
     expect(await loadProject(page, path)).toBe('loaded');
     await enterEditMode(page);
     const ledger = page.getByTestId('ledger-scroller');

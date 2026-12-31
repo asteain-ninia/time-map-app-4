@@ -4,7 +4,7 @@
 // まとめ書きは「どの系列に書くか」を元の系列の並びで 1 度だけ探し、同じ系列への書き込みを並びの
 // 順に重ねる。これが 1 件ずつ（書くたびに探し直す）と同じになるのは、色だけの書き込みがその年に
 // 効いている錨の地物の顔ぶれを変えないから。探し方（持ち主の系列・その年に居ないので書かない）と、同じ地物に 2 度書く形・錨の差し込みと書き替えの両方を揃えて比べる。
-// 地物が居ない年に何も書かないことは `recolor-at-time.absent-year.test.ts`（B412）が見る。
+// 地物が居ない年には、どちらの入口でも何も書かない（空の歴史の錨を足さない。B412）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -152,5 +152,27 @@ describe('rewriteFeatureColorsAtTime — 1 件ずつ重ねたのと同じ系列�
     expect(next[0]).toBe(base[0]);
     expect(next[1]).not.toBe(base[1]);
     expect(next[2]).toBe(base[2]);
+  });
+});
+
+const RED = color('#ff0000');
+
+/** まとめ書きと 1 件ずつの両方で、`id` を `year` 年に塗った結果。 */
+function recolorBoth(base: readonly FeatureHistory[], id: string, year: number): readonly (readonly FeatureHistory[])[] {
+  const at = timePointYear(year);
+  return [
+    rewriteFeatureColorsAtTime(base, [{ featureId: asFeatureId(id), color: RED }], at, calendar),
+    rewriteFeatureColorAtTime(base, asFeatureId(id), RED, at, calendar),
+  ];
+}
+
+describe('色の書き込みは、地物が居ない年に空の歴史の錨を足さない（B412）', () => {
+  it('地物が居ない年（始まりの前・終わりの後）には空の歴史の錨を足さない', () => {
+    const base: readonly FeatureHistory[] = [
+      history('G', [entry('G@1000', [leaf('G')], 1000)]),
+      history('E', [entry('E@0', [leaf('E')], 0, 1500)]),
+    ];
+    for (const result of recolorBoth(base, 'G', 0)) expect(result).toEqual(base);
+    for (const result of recolorBoth(base, 'E', 2000)) expect(result).toEqual(base);
   });
 });

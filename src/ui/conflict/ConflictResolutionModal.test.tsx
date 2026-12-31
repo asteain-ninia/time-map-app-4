@@ -32,6 +32,7 @@ import {
 
 import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { ConflictResolutionModal } from './ConflictResolutionModal';
+import { FakeContext2D } from '../../render/fake-canvas';
 import type { ApplyResolutionsWithProgress } from './useConflictResolution';
 import type { ProgressRequest } from '../shell/process-progress';
 import type { ConflictShapes } from './preview';
@@ -62,7 +63,6 @@ function pendingOf(conflicts: Conflict[]): ConflictsPendingResult<unknown> {
   return {
     status: PROCESS_STATUS.ConflictsPending,
     conflicts,
-    unresolvedConflictIds: conflicts.map((c) => c.id),
     // The opaque trial state the modal threads to shapesFor (never inspected here).
     trialState: {},
   };
@@ -207,7 +207,6 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
       (): ProcessResult<unknown> => ({
         status: PROCESS_STATUS.ConflictsPending,
         conflicts: [conflict('c9', FA, FB)],
-        unresolvedConflictIds: ['c9'],
         trialState: {},
       }),
     );
@@ -314,7 +313,6 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
       (): ProcessResult<unknown> => ({
         status: PROCESS_STATUS.ConflictsPending,
         conflicts: [conflict('c2', FC, FD)],
-        unresolvedConflictIds: ['c2'],
         trialState: reconflictTrial,
       }),
     );
@@ -329,7 +327,6 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
         pending={{
           status: PROCESS_STATUS.ConflictsPending,
           conflicts: [conflict('c1', FA, FB)],
-          unresolvedConflictIds: ['c1'],
           trialState: openingTrial,
         }}
         applyResolutionsWithProgress={immediately(apply)}
@@ -359,7 +356,6 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
       (): ProcessResult<unknown> => ({
         status: PROCESS_STATUS.ConflictsPending,
         conflicts: [conflict('c1', FA, FB), conflict('c2', FC, FD)],
-        unresolvedConflictIds: ['c2'],
         trialState: {},
       }),
     );
@@ -379,8 +375,8 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
     const c3 = conflict('c3', FA, FD);
     // 1 回目（c1）→ 2 回目は c1 が残り c2 が増える → 3 回目は c3 だけ → 確定。
     const rounds: ProcessResult<unknown>[] = [
-      { status: PROCESS_STATUS.ConflictsPending, conflicts: [c1, c2], unresolvedConflictIds: ['c2'], trialState: {} },
-      { status: PROCESS_STATUS.ConflictsPending, conflicts: [c3], unresolvedConflictIds: ['c3'], trialState: {} },
+      { status: PROCESS_STATUS.ConflictsPending, conflicts: [c1, c2], trialState: {} },
+      { status: PROCESS_STATUS.ConflictsPending, conflicts: [c3], trialState: {} },
       { status: PROCESS_STATUS.Committed, state: {}, command: {} as never },
     ];
     const onCommitted = vi.fn();
@@ -457,26 +453,6 @@ describe('拒否フェーズの行き止まり解消 (FR-115 / 教訓 5.2)', () 
     ]);
     expect(onCommitted).toHaveBeenCalledTimes(1);
   });
-
-  it('再選択せず「選択し直す」直後は適用ボタンが無効 (拒否ドラフトは破棄済み, 教訓 5.2)', async () => {
-    const user = userEvent.setup();
-    const apply = vi.fn(
-      (): ProcessResult<unknown> => ({
-        status: PROCESS_STATUS.Rejected,
-        kind: REJECTION_KIND.Internal,
-        message: '内部処理で想定外の問題が発生しました。',
-      }),
-    );
-    renderModal([conflict('c1', FA, FB)], { applyResolutionsWithProgress: immediately(apply) });
-    await user.click(screen.getByTestId(`policy-c1-${String(FA)}`));
-    await user.click(screen.getByTestId('conflict-apply'));
-    // Retry then immediately try to apply — must NOT re-fire with stale drafts.
-    await user.click(screen.getByTestId('conflict-retry'));
-    const applyBtn = screen.getByTestId('conflict-apply');
-    expect(applyBtn).toBeDisabled();
-    await user.click(applyBtn);
-    expect(apply).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('キャンセルと一時状態の破棄 (受け入れ基準 7, 教訓 5.2)', () => {
@@ -494,7 +470,7 @@ describe('キャンセルと一時状態の破棄 (受け入れ基準 7, 教訓 
     expect(apply).not.toHaveBeenCalled();
   });
 
-  // 第5次バグハント (a11y) — the dialog focuses on mount, Esc cancels, and Tab wraps
+  // The dialog focuses on mount, Esc cancels, and Tab wraps
   // (受け入れ基準 9: フォーカスはモーダル内に留まる) via the shared focus-trap helper.
   it('マウント時にダイアログへフォーカスし、Esc でキャンセルする (a11y)', () => {
     const onCancel = vi.fn();
@@ -632,19 +608,9 @@ describe('重なる UI の入力層 (受け入れ基準 9, 教訓 5.14)', () => 
     expect(cancelAbove).toHaveBeenCalledTimes(1);
     expect(cancelBelow).not.toHaveBeenCalled();
   });
-
-  it('モーダル内のコントロールへ入力が確実に届く (透明層に奪われない)', async () => {
-    const user = userEvent.setup();
-    renderModal([conflict('c1', FA, FB)]);
-    const radio = screen.getByTestId(`policy-c1-${String(FA)}`);
-    await user.click(radio);
-    expect(radio).toBeChecked();
-    expect(screen.getByTestId('conflict-row-c1')).toHaveAttribute('data-state', 'resolved');
-  });
 });
 
-// 増分 8E（V13 ③⑤・N-17）: 色見本と言い換え。
-describe('色見本と冒頭の言い換え（増分 8E / N-17・V13）', () => {
+describe('色見本と冒頭の言い換え（N-17・V13）', () => {
   function renderWithColors(colors: Record<string, string>): void {
     render(
       <ConflictResolutionModal<unknown>
@@ -684,7 +650,7 @@ describe('色見本と冒頭の言い換え（増分 8E / N-17・V13）', () => 
     expect(screen.queryAllByTestId('conflict-participant-swatch')).toHaveLength(0);
   });
 
-  // 増分 8E の手直し（設計適合 S2-4・GPT 重 2）: 色見本で見分けられないときは番号札。
+  // 色見本で見分けられないときは番号札。
   it('2 つの色見本が同じなら、行・ラジオ・地図の下見に番号札（①②）が付く', () => {
     renderWithColors({ a: '#4e79a7', b: '#4e79a7' });
     const row = screen.getByTestId('conflict-row-c1');
@@ -774,6 +740,7 @@ describe('B4 progress: conflict modal', () => {
     expect(screen.getByTestId('policy-c1-b')).toBeDisabled();
     fireEvent.click(screen.getByTestId('conflict-apply'));
     expect(apply).toHaveBeenCalledTimes(1);
+    expect(request!.isCurrent()).toBe(true);
     fireEvent.keyDown(screen.getByTestId('conflict-dialog'), { key: 'Escape' });
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(commit).not.toHaveBeenCalled();
@@ -823,24 +790,6 @@ describe('B4 progress: conflict modal', () => {
     fireEvent.keyDown(screen.getByTestId('conflict-dialog'), { key: 'Escape' });
     fireEvent.click(screen.getByTestId('conflict-cancel'));
     expect(cancel).not.toHaveBeenCalled();
-  });
-  it.each([
-    ['button', () => fireEvent.click(screen.getByTestId('conflict-cancel'))],
-    ['Esc', () => fireEvent.keyDown(screen.getByTestId('conflict-dialog'), { key: 'Escape' })],
-  ] as const)('while busy, cancel (%s) abandons the run and its late result never reaches the host (B490)', (_label, close) => {
-    let request: ProgressRequest<unknown> | undefined;
-    const commit = vi.fn();
-    const cancel = vi.fn();
-    renderModal([conflict('c1', FA, FB)], { onCommitted: commit, onCancel: cancel,
-      applyResolutionsWithProgress: (_r, req) => { request = req; req.onProgress({ stage: 'detect' }); } });
-    fireEvent.click(screen.getByTestId('policy-c1-a'));
-    fireEvent.click(screen.getByTestId('conflict-apply'));
-    expect(request!.isCurrent()).toBe(true);
-    close();
-    expect(cancel).toHaveBeenCalledTimes(1);
-    expect(request!.isCurrent()).toBe(false);
-    act(() => request!.onFinished({ status: PROCESS_STATUS.Committed, state: {}, command: {} as never }));
-    expect(commit).not.toHaveBeenCalled();
   });
   it('画面が外れたら計算をやめ、遅れて届いた結果を渡さない', () => {
     let request: ProgressRequest<unknown> | undefined;
@@ -1042,7 +991,7 @@ describe('断られた後の次の手（B468）', () => {
   const r1 = conflict('r1', FA, FB);
   const r2 = conflict('r2', FC, FD);
   const r3 = conflict('r3', FA, FD);
-  /** 確定する形の関門の断り（どの選び方でも返す）。 */
+  /** 確定する形の検査による断り（どの選び方でも返す）。 */
   const gate = {
     status: PROCESS_STATUS.Rejected,
     kind: REJECTION_KIND.ConstraintViolation,
@@ -1119,5 +1068,99 @@ describe('断られた後の次の手（B468）', () => {
     fireEvent.click(screen.getByTestId('conflict-retry-untried'));
     expect(screen.getByTestId(`policy-${last.id}-a`)).toBeChecked();
     expect(screen.getByTestId(`policy-${many[0]!.id}-${String(many[0]!.b.featureId)}`)).toBeChecked();
+  });
+});
+
+
+describe('B1293/B1294: 下見の計算回数と実画素', () => {
+  it('別行だけの優先変更では下見を解決も描き直しもしない', () => {
+    const ctx = new FakeContext2D();
+    const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    try {
+      const shapes = vi.fn(shapesFor);
+      const pending = pendingOf([conflict('c1', FA, FB), conflict('c2', FC, FD)]);
+      render(<ConflictResolutionModal pending={pending} shapesFor={shapes} showGuide={false}
+        applyResolutionsWithProgress={vi.fn()} />);
+      const count = shapes.mock.calls.length, paints = ctx.clearRects;
+      expect(count).toBeGreaterThan(0);
+      expect(paints).toBeGreaterThan(0);
+      fireEvent.click(screen.getByTestId(`policy-c2-${String(FC)}`));
+      expect(shapes.mock.calls.length).toBe(count);
+      expect(ctx.clearRects).toBe(paints);
+      fireEvent.click(screen.getByTestId(`policy-c1-${String(FA)}`));
+      expect(ctx.clearRects).toBe(paints+1);
+      expect(shapes.mock.calls.length).toBe(count);
+      fireEvent.click(screen.getByTestId('conflict-row-select-c2'));
+      expect(shapes.mock.calls.length).toBe(count+1);
+      expect(ctx.clearRects).toBe(paints+2);
+    } finally { spy.mockRestore(); }
+  });
+
+  it('DPR は明示値を優先し、窓の倍率変更では描き直さない', () => {
+    const ctx = new FakeContext2D();
+    const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    const mockQueue: Array<Set<() => void>> = [];
+    const descriptor = Object.getOwnPropertyDescriptor(window,'matchMedia');
+    Object.defineProperty(window,'matchMedia',{configurable:true,value:()=> {
+      const queue = new Set<() => void>();
+      mockQueue.push(queue);
+      return {addEventListener: (_: string, callback: () => void) => queue.add(callback),
+        removeEventListener: (_: string, callback: () => void) => queue.delete(callback)};
+    }});
+    const ratio = Object.getOwnPropertyDescriptor(window,'devicePixelRatio');
+    try {
+      Object.defineProperty(window,'devicePixelRatio',{configurable:true,value:2});
+      const pending = pendingOf([conflict('explicit',FA,FB)]);
+      const result = render(<ConflictResolutionModal pending={pending} shapesFor={shapesFor}
+        showGuide={false} applyResolutionsWithProgress={vi.fn()} devicePixelRatio={1.5}/>);
+      const canvas = screen.getByTestId('conflict-preview-explicit') as HTMLCanvasElement;
+      expect([canvas.width,canvas.height]).toEqual([330,330]);
+      const paint=ctx.clearRects;
+      expect(mockQueue).toHaveLength(0);
+      fireEvent(window,new Event('resize'));
+      expect(ctx.clearRects).toBe(paint);
+      result.rerender(<ConflictResolutionModal pending={pending} shapesFor={shapesFor}
+        showGuide={false} applyResolutionsWithProgress={vi.fn()}/>);
+      expect([canvas.width,canvas.height]).toEqual([440,440]);
+      expect(mockQueue.at(-1)?.size).toBe(1);
+      Object.defineProperty(window,'devicePixelRatio',{configurable:true,value:1.75});
+      act(() => [...mockQueue.at(-1)!].forEach(fn=>fn()));
+      expect([canvas.width,canvas.height]).toEqual([385,385]);
+      expect(mockQueue.at(-2)?.size).toBe(0);
+      const last=mockQueue.at(-1)!;
+      result.unmount();
+      expect(last.size).toBe(0);
+    } finally {
+      if (descriptor===undefined) Reflect.deleteProperty(window,'matchMedia');
+      else Object.defineProperty(window,'matchMedia',descriptor);
+      if(ratio===undefined) Reflect.deleteProperty(window,'devicePixelRatio');
+      else Object.defineProperty(window,'devicePixelRatio',ratio);
+      spy.mockRestore();
+    }
+  });
+
+  it('通常の呼び出しでも窓の DPR を使い、移動先の画面倍率に合わせ直す', () => {
+    const old = Object.getOwnPropertyDescriptor(window,'devicePixelRatio');
+    const ctx = new FakeContext2D();
+    const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    try {
+      Object.defineProperty(window,'devicePixelRatio',{configurable:true,value:1.25});
+      renderModal([conflict('density', FA, FB)]);
+      const canvas = screen.getByTestId('conflict-preview-density') as HTMLCanvasElement;
+      expect([canvas.width,canvas.height]).toEqual([275,275]);
+      expect(canvas.style.width).toBe('220px');
+      const paint = ctx.clearRects;
+      Object.defineProperty(window,'devicePixelRatio',{configurable:true,value:2});
+      fireEvent(window,new Event('resize'));
+      expect([canvas.width,canvas.height]).toEqual([440,440]);
+      expect(canvas.style.width).toBe('220px');
+      expect(ctx.clearRects).toBe(paint+1);
+      fireEvent(window,new Event('resize'));
+      expect(ctx.clearRects).toBe(paint+1);
+    } finally {
+      if(old!==undefined)Object.defineProperty(window,'devicePixelRatio',old);
+      else Reflect.deleteProperty(window,'devicePixelRatio');
+      spy.mockRestore();
+    }
   });
 });

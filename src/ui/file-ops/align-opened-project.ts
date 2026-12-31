@@ -1,4 +1,5 @@
-// 開いた書類を、検査の前に、確かめずにそろえる。開く処理（`file-commands.ts`）と往復の検査が同じ 1 本を呼ぶ。
+// 開いたプロジェクトを、検査の前に、利用者に確認せずにそろえる。開く処理（`file-commands.ts`）と、
+// 往復の検査が使う。
 
 import { alignPoleCorners } from '../../domain/editing/align-pole-corners';
 import { withCanonicalWholeWorld } from '../../domain/editing/whole-world-outline';
@@ -16,8 +17,9 @@ export interface OpenedProject {
 
 export function alignOpenedProject(loaded: DomainProject, calendar: Calendar): OpenedProject {
   const auto = autoRepairOnLoad(loaded, calendar);
-  // 極に触れる輪郭は、極の点を両隣の頂点の経線の上に置いた形で記録する（技術方針 §6.27）。そろっていない輪郭は、
-  // ここで 1 度だけそろえる。世界全体を囲む外周の形式（`whole-world-outline.ts`）も同じ。
+  // 極に触れる輪は、極の点を両隣の頂点の経線の上に置いて記録する（技術方針 §6.27）。
+  // そろっていなければ、ここでそろえる。世界の全部を囲む外周の書き方（`whole-world-outline.ts`）も
+  // 同じ。
   const outlined = withCanonicalWholeWorld(auto.project);
   const project = alignPoleCorners({ ...outlined, histories: [] }, outlined, calendar);
   return { project, rewritten: project !== auto.project, moved: auto.createdCount + auto.mergedCount };

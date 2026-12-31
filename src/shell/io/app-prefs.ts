@@ -1,17 +1,8 @@
-// U15: アプリ側の設定ファイル（userData の `app-prefs.json` 1 ファイル）を扱う。
-// 増分 6 の手直し（司令塔の決定 (2)、2026-09-07）による。
+// アプリ全体の設定のファイル（userData の `app-prefs.json`）を読み書きする。プロジェクトとは別に、
+// この PC のアプリに付く設定を置く。
 //
-// 理由: 初回起動のガイドの「今後表示しない」は、プロジェクトの設定（保存ファイルの
-// `uiSettings`）にしか保存されていなかった。起動直後は新規プロジェクトの状態なので、
-// その設定がどこにも保存されず、選択しても次の起動で再表示されていた。
-// この PC のこのアプリに属する設定は、プロジェクトとは別の場所に保存する必要がある。
-//
-// 書き込み先は userData の中だけとする（FR-02 オフライン・ローカルのみ）。
-// 内容は小さな JSON ファイル 1 つとし、破損していた場合は既定値に戻す。
-// 設定ファイルの破損によってアプリが起動できなくなるのを避けるためである。
-//
-// 物理ファイルシステムは {@link AppPrefsFs} として注入により分離し、併合と解釈は純粋関数として
-// 単体テストできるようにする（教訓 5.41）。
+// 壊れていても起動できるよう、読めない中身は既定値にする。ファイルの操作は {@link AppPrefsFs} で
+// 渡すので、単体テストで確かめられる。
 
 import { randomUUID } from 'node:crypto';
 import { mkdir as fsMkdir, readFile as fsReadFile } from 'node:fs/promises';
@@ -41,17 +32,14 @@ export const APP_PREFS_FILE = 'app-prefs.json';
 
 /** 読み書きに必要な最小限のファイルシステム操作。単体テストで差し替えられるよう注入する。 */
 export interface AppPrefsFs {
-  /** ファイルを読み込む。存在しない場合は、`code` が `ENOENT` のエラーで reject する。 */
+  /** ファイルを読む。無ければ、`code` が `ENOENT` のエラーになる。 */
   readFile: (path: string) => Promise<string>;
   /** 指定したミリ秒だけ待つ（読めなかったときに読み直すまでの間）。 */
   wait: (ms: number) => Promise<void>;
   /**
-   * 書き込みに使うファイルシステム操作。一時ファイルへの書き込み、fsync、名前変更の順で処理する。
-   * プロジェクトの保存と同じ `atomicWrite` を用いる。増分 8D の再手直しで変更した。以前は
-   * `fs.writeFile` で直接書き込んでいたが、`writeFile` はファイルを開いた時点で内容を空にするため、
-   * 容量切れ・電源断・強制終了などで途中で失敗するとファイルが破損していた。その結果、次の起動で
-   * 世代数が既定値の 10 に戻り、次の保存で古い世代が利用者に確認せずまとめて削除されていた。一時
-   * ファイルの名前変更であれば、途中で失敗しても前のファイルがそのまま残る。
+   * 書き込みに使う操作。プロジェクトの保存と同じ `atomicWrite` で書く。`fs.writeFile` は開いた
+   * 時点で中身を空にするので、途中で失敗するとファイルが壊れる。世代数が既定に戻り、
+   * 次の保存で古い世代がまとめて消える。
    */
   atomic: FsOps;
   /** 一時ファイルの名前が他のファイルと衝突しないようにするための識別子。 */
@@ -60,7 +48,7 @@ export interface AppPrefsFs {
   mkdir: (dir: string) => Promise<void>;
 }
 
-/** 本番環境用の {@link AppPrefsFs} 実装。 */
+/** 本番の {@link AppPrefsFs}。 */
 export const nodeAppPrefsFs: AppPrefsFs = {
   readFile: (path) => fsReadFile(path, 'utf8'),
   wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
@@ -71,7 +59,7 @@ export const nodeAppPrefsFs: AppPrefsFs = {
   },
 };
 
-/** 保存先（`userData` ディレクトリ）とファイルシステム操作をまとめた環境オブジェクト。 */
+/** ファイルの置き場所と、ファイルの操作。 */
 export interface AppPrefsEnv {
   readonly fs: AppPrefsFs;
   readonly userDataDir: string;
@@ -83,8 +71,8 @@ export function appPrefsPath(userDataDir: string): string {
 }
 
 /**
- * 読み込んだ文字列を設定として解釈する。未知の項目は破棄し、欠けている項目は既定値で補う。
- * 手で書き換えたファイルや一部が壊れたファイルでも、起動が止まらないようにするためである。
+ * 読んだ文字列を設定に変換する。未知の項目は破棄し、足りない項目は既定値にする。手で書き換えた
+ * ファイルでも起動できるようにするため。
  */
 export function parseAppPrefs(text: string): AppPrefs {
   let value: unknown;
@@ -131,10 +119,9 @@ type AppSettingsPrefs = Pick<
 >;
 
 /**
- * 読み込んだ値または部分更新から、「アプリ全体設定」の項目を取り出す。不正な値の場合は `base` の
- * 値を使う。読み込み時は既定値、併合時は現在の値になる。値の範囲の検証には保存ファイルの読み込みと
- * 同じ `settings-constraints` を参照し、設定画面、保存ファイル、この設定ファイルの間で規則が食い
- * 違わないようにする。
+ * 値から「アプリ全体設定」の項目を取り出す。正しくない項目は `base` の値にする（読むときは
+ * 既定値、書くときは今の値）。値の範囲は、保存ファイルを読むときと同じ `settings-constraints` で
+ * 決める。
  */
 function appSettingsOf(record: Readonly<Record<string, unknown>>, base: AppSettingsPrefs): AppSettingsPrefs {
   return {
@@ -154,9 +141,8 @@ function appSettingsOf(record: Readonly<Record<string, unknown>>, base: AppSetti
 }
 
 /**
- * 範囲内の整数であればその値を返し、そうでなければ既定値を返す（増分 8D）。
- * 設定ファイルは手動で編集される可能性があるため、0 分（毎ティック保存）や 1 億世代といった値を
- * メインプロセスへそのまま渡さない。
+ * 範囲の中の整数ならその値、そうでなければ既定値。手で書き換えたファイルの「0 分ごとに
+ * 保存」のような値を、そのまま使わない。
  */
 function integerInRange(
   raw: unknown,
@@ -168,11 +154,7 @@ function integerInRange(
   return raw;
 }
 
-/**
- * 部分更新を現在の設定に併合する純粋関数。範囲外の値は現在の値のままにする。
- * 設定画面が先に拒否するため、ここに範囲外の値が渡るのは不正な呼び出しだけだが、
- * メインプロセスの入り口としてそのまま信用しない。
- */
+/** 変更を今の設定に合わせる。範囲の外の値は、今の値のままにする。 */
 export function mergeAppPrefs(current: AppPrefs, patch: Partial<AppPrefs>): AppPrefs {
   return {
     showFirstRunGuide:
@@ -197,10 +179,11 @@ export function mergeAppPrefs(current: AppPrefs, patch: Partial<AppPrefs>): AppP
 const READ_RETRY_WAITS_MS = [100, 300] as const;
 
 /**
- * 設定ファイルの値を読む。存在しない場合と破損している場合は既定値とする。ほかのアプリ（ウイルス対策や
- * 同期のソフトなど）が使っていて読めない場合は、少し待って読み直し、それでも読めなければ例外を投げる。
- * 値が分からないことを「ファイルが無い」と同じに扱うと、書き込み時にほかの項目が既定値で上書きされ、
- * 保存時に既定の世代数で古い世代が消えてしまう（B963）。
+ * 設定を読む。ファイルが無いか、壊れていれば既定値にする。ほかのアプリが使っていて読めなければ、
+ * 少し待って読み直し、だめなら例外を投げる。
+ *
+ * 読めないことを「無い」と同じに扱うと、書くときにほかの項目が既定値で上書きされ、次の保存で古い
+ * 世代が消える。
  */
 export async function readAppPrefs(env: AppPrefsEnv): Promise<AppPrefs> {
   const path = appPrefsPath(env.userDataDir);
@@ -216,22 +199,21 @@ export async function readAppPrefs(env: AppPrefsEnv): Promise<AppPrefs> {
   }
 }
 
-/** {@link writeAppPrefs} の結果。失敗のときは元のエラーを返し、画面の文と診断ログは呼び出し側が作る。 */
+/**
+ * {@link writeAppPrefs} の結果。失敗なら元のエラーを返す。画面の文と診断ログは、呼び出し側が
+ * 作る。
+ */
 export type AppPrefsFileWriteResult =
   | { readonly ok: true; readonly prefs: AppPrefs }
   /** `prefs` は、いまディスクにある値。ファイルを読めず、分からなければ null。 */
   | { readonly ok: false; readonly prefs: AppPrefs | null; readonly error: unknown };
 
 /**
- * 部分更新を併合して設定ファイルに書き込む。例外は投げず、書き込みの成否を返す（増分 8D の
- * 手直し）。
+ * 変更を合わせて書き込む。例外は投げない。
  *
- * 以前は書き込みに失敗しても併合後の値を返していた。「最悪でも初回ガイドが再表示されるだけ」という
- * 前提だったためである。8D で自動保存の間隔と世代数をここに追加したことで、
- * この前提が成り立たなくなった。画面には「適用しました」と表示され、その起動中は新しい世代数が
- * 有効になるものの、再起動すると既定値に戻り、次の保存でバックアップ世代がまとめて削除されていた。
- * 書き込みに失敗した場合は `ok: false` と、現在ディスク上にある値を返す。いまの値を読めない場合も、
- * 書き込まずに `ok: false` を返す（B963）。
+ * 書けなければ `ok: false` と、今ファイルにある値を返す。成功したように見せると、
+ * 次の起動で世代数が既定に戻り、古い世代がまとめて消える。今の値を読めないときも、書かずに
+ * `ok: false` を返す。
  */
 export async function writeAppPrefs(
   env: AppPrefsEnv,
@@ -247,7 +229,7 @@ export async function writeAppPrefs(
   const path = appPrefsPath(env.userDataDir);
   try {
     await env.fs.mkdir(dirname(path));
-    // 一時ファイルに書き込み、fsync してから名前を変更する。途中で失敗しても前のファイルが残る。
+    // 途中で失敗しても、前のファイルが残る。
     const written = await atomicWrite(
       env.fs.atomic,
       path,
@@ -265,16 +247,13 @@ export async function writeAppPrefs(
 export const APP_PREFS_QUIT_WAIT_MS = 2_000;
 
 /**
- * 書き込みを 1 件ずつ順番に実行する関数（1-3）。`writeAppPrefs` は読み込み、併合、
- * 書き込みの順で処理するため、2 件を同時に実行すると、後からの書き込みが先の変更を含まずに
- * 上書きして消してしまう。設定画面の［保存］はアプリ全体設定と「保存とバックアップ」を連続して
- * 書き込み、初回ガイドも別に書き込むため、メインプロセスの入り口でこの関数を通して直列化する。
- * 前の書き込みが失敗しても次の書き込みは実行する。
+ * 設定の書き込みを 1 件ずつ順番に行う関数を作る。読み込み・反映・書き込みを行うため、同時に動くと
+ * 後の処理が先の変更を上書きして消してしまう。前の書き込みが失敗しても、次の書き込みは実行する。
  */
 export interface SerialAppPrefsWriter {
   (patch: Partial<AppPrefs>): Promise<AppPrefsFileWriteResult>;
   readonly hasPending: () => boolean;
-  /** 待機中に受けた書き込みも同じ上限内で待つ。false は時間切れ（書き込み成功の判定ではない）。 */
+  /** 待っている間に来た書き込みも、同じ上限の中で待つ。偽は時間切れで、書き込みの失敗ではない。 */
   readonly waitForIdle: () => Promise<boolean>;
 }
 

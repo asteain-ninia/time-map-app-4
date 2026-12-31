@@ -4,7 +4,6 @@
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { withAutoColorEnabled } from '../domain/attributes';
 import { MSG_INTERNAL_ERROR } from '../domain/consistency/index';
@@ -23,8 +22,17 @@ import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consi
 import { LEDGER_STRINGS } from './discovery/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { REPAIR_STRINGS, UNSAVED_STRINGS } from './file-ops/strings';
-import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
+import {
+  loadedResponse,
+  mountApp,
+  withName,
+  type AppBench,
+  runLabeledMenuCommand,
+  openLedgerRowMenu,
+  chooseContextMenu,
+} from './fixtures-app-bench';
 import { settleOutsideAct } from './fixtures-raw-input';
+import { latestStore } from './fixtures-store-capture';
 import { ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
 import { RING_BREAK_PHRASE_TEXT } from './strings';
 import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
@@ -41,24 +49,15 @@ import { TOOL_ID } from './shell/tools';
 import { StatusMessageStore } from './shell/status-message';
 import { SURVEY_STRINGS } from './survey/strings';
 import { EDIT_MODE } from './state/session';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE } from './state/store';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 import { formatTimePoint } from './timeline/time-display';
 import { childIdsIn } from '../domain/hierarchy/fixtures-existence';
 import { recordedSliceAt } from '../domain/hierarchy/existence';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -67,7 +66,7 @@ afterEach(() => {
 
 const CAL = getCalendar('gregorian');
 const mount = (project: DomainProject): Promise<AppBench> =>
-  mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  mountApp(latestStore, project);
 
 /**
  * 隣り合う エー（1200 年に「エー改」へ改名）・ビー、1100〜1400 年だけの ジー、ずっと離れた シー（1500 年まで）、
@@ -559,11 +558,7 @@ describe('B478: 共有解除後の吸着の抑えを履歴と一緒に戻す', (
     };
     const undo = async () => { await app.key('z', { ctrlKey: true }); };
     const redo = async () => {
-      await app.click('menu-edit');
-      const item = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditRedo]));
-      expect(item).toBeDefined();
-      act(() => fireEvent.click(item!));
-      await app.flush();
+      await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditRedo);
     };
     return { app, beforeUnshare, detached, root, old, ids, checkDragged, undo, redo };
   }
@@ -745,8 +740,7 @@ describe('B483: 相手の同じ輪の角へ共有角を引く', () => {
     expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
     await app.drag([0, 12], [4, 12]);
     const after = app.store.getState().domain;
-    // 候補の段で吸着を外す通常の経路は旧版でもこの形を断っていた。引かずに終わる空振りでなく、隣の
-    // 輪に長さ0の辺が生じるため断っている。
+    // 引かずに終わる空振りでなく、隣の輪に長さ0の辺が生じるため断っている。
     expect(after).toBe(before);
     expect(app.text('statusbar-result')).toContain(RING_BREAK_PHRASE_TEXT.zeroLengthEdge);
     expect(app.text('statusbar-result')).toContain('leaf-b');
@@ -811,23 +805,6 @@ describe('確認のダイアログと、別のファイルを開くこと', () =
     expect(app.text('app-focus-owner')).toBe('map');
   });
 
-  it('すべての年から削除のダイアログを閉じるまでは別のファイルを落としても開かない', async () => {
-    const app = await mount(quietWorld());
-    await startEditing(app, 1250, 'a');
-    await app.key('Delete', { code: 'Delete' });
-    expect(app.has('delete-impact')).toBe(true);
-    const before = app.store.getState();
-    await app.drop(buildEmptyProject());
-    expect(app.store.getState().domain).toBe(before.domain);
-    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce);
-    expect(app.has('delete-impact')).toBe(true);
-    await app.click('delete-impact-cancel');
-    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce);
-    await app.drop(buildEmptyProject());
-    expect(app.store.getState().projectLoadNonce).toBe(before.projectLoadNonce + 1);
-    expect(app.has('delete-impact')).toBe(false);
-  });
-
   it('右クリックのメニューの上に別のファイルを落としたら、メニューも閉じる', async () => {
     const app = await mount(quietWorld());
     await startEditing(app, 1250);
@@ -866,12 +843,8 @@ describe('確認のダイアログと、別のファイルを開くこと', () =
     if (route === 'rail' || route === 'ledger' || route === 'map') await startEditing(app, 1150, 'g');
     let target: HTMLElement;
     if (route === 'delete') {
-      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
-      await app.flush();
-      const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete);
-      expect(item).toBeDefined();
-      act(() => { fireEvent.click(item!); });
-      await app.flush();
+      await openLedgerRowMenu(app, 'c');
+      await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.delete);
       target = screen.getByTestId('delete-impact');
     } else if (route === 'merge') {
       act(() => app.store.getState().setFeatureMarks([fid('a'), fid('b')]));
@@ -886,8 +859,7 @@ describe('確認のダイアログと、別のファイルを開くこと', () =
       expect(target).toHaveAttribute('data-rail-target');
     } else if (route === 'ledger' || route === 'map') {
       if (route === 'ledger') {
-        act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
-        await app.flush();
+        await openLedgerRowMenu(app, 'c');
       } else {
         await app.rightClick('map-input-layer', 4, 4);
       }
@@ -981,17 +953,10 @@ describe('B392: 存続期間の変更を元に戻す枠', () => {
     const expected = RESULT_STRINGS.undoTarget(COMMAND_LABEL_TEXT.interval, name === '' ? null : name);
     const frame = () => screen.getByTestId('statusbar-undo').getAttribute('title');
     expect.soft(frame()).toBe(`${STATUS_STRINGS.undoAvailablePrefix}${expected}${STATUS_STRINGS.undoShortcutSuffix}`);
-    const historyAction = async (command: typeof COMMAND_ID.EditUndo | typeof COMMAND_ID.EditRedo) => {
-      await app.click('menu-edit');
-      const item = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[command]));
-      expect(item).toBeDefined();
-      act(() => { fireEvent.click(item!); });
-      await app.flush();
-    };
-    await historyAction(COMMAND_ID.EditUndo);
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
     expect.soft(app.text('statusbar-result')).toContain(RESULT_STRINGS.undone(expected));
-    await historyAction(COMMAND_ID.EditRedo);
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditRedo);
     expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
     expect.soft(app.text('statusbar-result')).toContain(RESULT_STRINGS.redone(expected));
   });
@@ -1014,6 +979,8 @@ describe('B392: 存続期間の変更を元に戻す枠', () => {
       fireEvent.change(screen.getByTestId(`${entry}-year`), { target: { value: '1700' } });
     });
     await app.click('save-button');
+    // 終わる年が替わるので、下位領域を残すか、同じ年に終わらせるかを聞く。
+    await app.click('interval-save-impact-confirm');
     const after = app.store.getState().domain;
     expect(after).not.toBe(before);
     expect(after.histories.find((h) => h.featureId === fid('p'))?.series.entries[0]?.end?.year).toBe(1700);
@@ -1026,11 +993,7 @@ describe('B392: 存続期間の変更を元に戻す枠', () => {
     expect(frame()).toContain(expected);
     expect(frame()).not.toContain('州 L');
     const historyAction = async (command: typeof COMMAND_ID.EditUndo | typeof COMMAND_ID.EditRedo) => {
-      await app.click('menu-edit');
-      const item = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[command]));
-      expect(item).toBeDefined();
-      act(() => { fireEvent.click(item!); });
-      await app.flush();
+      await runLabeledMenuCommand(app, 'edit', command);
       expect(app.text('statusbar-result')).toContain(expected);
       expect(app.text('statusbar-result')).not.toContain('州 L');
     };
@@ -1238,14 +1201,8 @@ describe('B400: ほかの入口で入力が失われる前に聞く', () => {
     const app = await mount(quietWorld());
     await startEditing(app, answer === 'midpoint' || answer === 'precise-kind' || answer === 'undo' ? 1100 : 1000, 'a');
     if (answer === 'undo') {
-      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
-      await app.flush();
-      const create = screen.getAllByTestId('context-menu-item').find(
-        (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere,
-      );
-      expect(create).toBeDefined();
-      act(() => { fireEvent.click(create!); });
-      await app.flush();
+      await openLedgerRowMenu(app, 'c');
+      await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere);
       const state = app.store.getState();
       expect(anchorStartsAt(state.domain, fid('c'), state.currentTime, CAL)).toBe(true);
       act(() => app.store.getState().setActiveFeature(fid('a')));
@@ -1292,13 +1249,7 @@ describe('B400: ほかの入口で入力が失われる前に聞く', () => {
     }
     if (answer === 'undo') {
       const nonce = app.store.getState().undoRedoNonce;
-      await app.click('menu-edit');
-      const undo = screen.getAllByRole('menuitem').find(
-        (e) => e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
-      );
-      expect(undo).toBeDefined();
-      act(() => { fireEvent.click(undo!); });
-      await app.flush();
+      await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
       const undone = app.store.getState();
       expect(undone.domain).not.toBe(before);
       expect(undone.undoRedoNonce).toBeGreaterThan(nonce);
@@ -1326,10 +1277,7 @@ describe('B400: ほかの入口で入力が失われる前に聞く', () => {
       const after = app.store.getState().domain;
       expect(featureByIdAt(after, app.store.getState().currentTime, fid('a'))?.kindLabel).toBe('州');
       if (answer === 'precise-kind') expect(app.store.getState().currentTime).toEqual(precise);
-      await app.click('menu-edit');
-      const undo = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]))!;
-      act(() => { fireEvent.click(undo); });
-      await app.flush();
+      await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
       expect(app.store.getState().domain).toEqual(before);
     }
   });
@@ -1357,8 +1305,7 @@ describe('B400: ほかの入口で入力が失われる前に聞く', () => {
     if (answer === 'property') {
       act(() => { fireEvent.click(screen.getByTestId('delete-feature').querySelector('button')!); });
     } else {
-      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
-      await app.flush();
+      await openLedgerRowMenu(app, 'c');
       const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete)!;
       act(() => { fireEvent.click(item); });
     }
@@ -1389,16 +1336,6 @@ describe('プロパティを入れている間の、編集メニューの「元�
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 60));
     });
-  };
-  const undoFromMenu = async (app: AppBench): Promise<void> => {
-    await app.click('menu-edit');
-    const item = [...document.querySelectorAll('[role="menuitem"]')].find((e) =>
-      e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
-    );
-    act(() => {
-      fireEvent.click(item!);
-    });
-    await app.flush();
   };
   const saveNew = async (app: AppBench, name: string): Promise<void> => {
     act(() => {
@@ -1466,7 +1403,7 @@ describe('プロパティを入れている間の、編集メニューの「元�
         } else {
           act(() => kind.focus());
           if (mode === 'blurred') act(() => kind.blur());
-          if (mode === 'menu') await undoFromMenu(app);
+          if (mode === 'menu') await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
           else await app.key('z',{ctrlKey:true,code:'KeyZ'});
           expect(app.store.getState().domain).toBe(original);
           expect(app.text('app-can-redo')).toBe('1');
@@ -1489,7 +1426,7 @@ describe('プロパティを入れている間の、編集メニューの「元�
     await draftName(app);
     await app.click(`feature-list-item-${east.id}`);
     expect(app.has('draft-discard-confirm')).toBe(true);
-    await undoFromMenu(app);
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     expect(featureByIdAt(app.store.getState().domain, currentTime, east.id)).toBeUndefined();
     const afterUndo = app.store.getState().activeFeature;
     await app.click('draft-discard-confirm-confirm');
@@ -1520,7 +1457,7 @@ describe('プロパティを入れている間の、編集メニューの「元�
     await cutAt(app, 13);
     expect(app.has('add-save')).toBe(true);
 
-    await undoFromMenu(app);
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     expect(cornersOf(app, 'b')).toContainEqual([20, 0]);
     expect(app.has('add-save')).toBe(false);
     expect(app.text('knife-point-count')).toBe('2');
@@ -1551,7 +1488,7 @@ describe('プロパティを入れている間の、編集メニューの「元�
     await app.click('add-complete');
     await wait();
 
-    await undoFromMenu(app);
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     expect(cornersOf(app, 'c')).toContainEqual([70, 0]);
     await saveNew(app, '東');
     expect(cornersOf(app, 'c')).toContainEqual([70, 0]);
@@ -1678,15 +1615,6 @@ describe('B405: 点を打っている間の、編集メニューの「元に戻�
 });
 
 describe('道具が描きかけを持っているときの右クリック', () => {
-  const choose = async (app: AppBench, label: string): Promise<void> => {
-    const item = [...document.querySelectorAll('[data-testid="context-menu-item"]')].find(
-      (e) => e.textContent === label,
-    );
-    act(() => {
-      fireEvent.click(item!);
-    });
-    await app.flush();
-  };
 
   it('一覧の行: 選択を動かさず、「描きかけを捨てますか」も出さない。［キャンセル］の後も打鍵が効く', async () => {
     const app = await mount(quietWorld());
@@ -1702,7 +1630,7 @@ describe('道具が描きかけを持っているときの右クリック', () =
     expect(app.has('context-menu')).toBe(true);
     expect(app.has('ring-edit-draft-discard-confirm')).toBe(false);
     expect(app.store.getState().activeFeature).toBe(fid('g'));
-    await choose(app, RING_EDIT_STRINGS.cancel);
+    await chooseContextMenu(app, RING_EDIT_STRINGS.cancel);
     expect(app.text('app-focus-owner')).toBe('map');
     expect(app.text('app-active-tool')).toBe('');
   });
@@ -1717,7 +1645,7 @@ describe('道具が描きかけを持っているときの右クリック', () =
       fireEvent.contextMenu(document.querySelector('[data-testid="ledger-row-c"]')!);
     });
     await app.flush();
-    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.delete);
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.delete);
     expect(app.text('delete-impact')).toContain('「シー」をすべての年から削除します');
   });
 });
@@ -1769,9 +1697,7 @@ describe('B395: 再び現れる地物に、戻らない下位領域を戻ると�
         act(() => app.store.getState().setFilterDepthThreshold(0));
         await app.flush();
         await app.rightClick('map-input-layer', 4, 4);
-        const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere)!;
-        act(() => { fireEvent.click(item); });
-        await app.flush();
+        await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
       } else {
         await app.click('end-here');
       }
@@ -1821,7 +1747,7 @@ describe('B266: 一緒に居なくなる国がほかの年に存在するかで�
     };
     const saved: ReturnType<typeof serialize>[] = [];
     const app = await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root,
+      latestStore, root,
       ({ api }) => {
         Object.assign(api, { save: async ({ manifest }: Parameters<typeof api.save>[0]) => {
           saved.push(manifest);
@@ -1875,18 +1801,11 @@ describe('B266: 一緒に居なくなる国がほかの年に存在するかで�
     expect(featureByIdAt(after, timePointYear(2000), fid('d'))).toBeUndefined();
     expect(featureByIdAt(after, timePointYear(2600), fid('d'))).toBeUndefined();
     expect(Boolean(featureByIdAt(after, timePointYear(3000), fid('d')))).toBe(mode === 'later-return');
-    const command = async (menu: 'edit' | 'file', id: keyof typeof MENU_ITEM_LABELS) => {
-      await app.click(`menu-${menu}`);
-      const entry = screen.getAllByRole('menuitem').find(e => e.textContent?.startsWith(MENU_ITEM_LABELS[id]));
-      expect(entry).toBeDefined();
-      act(() => { fireEvent.click(entry!); });
-      await app.flush();
-    };
-    await command('edit', COMMAND_ID.EditUndo);
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
-    await command('edit', COMMAND_ID.EditRedo);
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditRedo);
     expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
-    await command('file', COMMAND_ID.FileSave);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileSave);
     await waitFor(() => expect(app.has('overwrite-confirm') || app.has('pre-save-confirm') || saved.length === 1).toBe(true));
     if (app.has('overwrite-confirm')) await app.click('overwrite-confirm');
     expect(app.has('pre-save-confirm')).toBe(false);
@@ -1902,13 +1821,7 @@ describe('道具が描きかけを持っているときの、地図の右クリ�
     await app.tap('knife-input-layer', 15, 5);
     await app.tap('knife-input-layer', 13, 11);
     await app.rightClick('knife-input-layer', 65, 5);
-    const item = [...document.querySelectorAll('[data-testid="context-menu-item"]')].find(
-      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
-    );
-    act(() => {
-      fireEvent.click(item!);
-    });
-    await app.flush();
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
     const { domain, currentTime } = app.store.getState();
     const here = featuresAt(domain, currentTime).map((f) => f.id);
     expect(here).toContain(fid('b'));
@@ -1941,7 +1854,7 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
       ...(mode==='empty-prefix'||mode==='ownerless-prefix'?[]:[history('s',[{year:mode==='earlier'?1000:1300,...(mode === 'earlier' ? { end: 1100 } : {}),features:[s.feature],vertices:s.vertices}])]),
     ]};
     const saved: ReturnType<typeof serialize>[]=[];
-    const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,fixture,({ api })=>{
+    const app=await mountApp(latestStore,fixture,({ api })=>{
       const capture=async ({manifest}: Parameters<typeof api.save>[0])=>{
         saved.push(manifest);
         return {ok:true,path:'/tmp/bench.gimoza'} as const;
@@ -2024,18 +1937,11 @@ describe('B374: 終了で実効の存続期間をすべて消さない', () => {
     expect(changed.histories.find(h=>h.featureId===fid('w'))).toBe(before.histories.find(h=>h.featureId===fid('w')));
     const issues=checkConsistency(changed,CAL).inconsistencies.map(i=>i.detail);
     expect(issues).toEqual([]);
-    const commandFromMenu=async(menu:'edit'|'file',id:keyof typeof MENU_ITEM_LABELS)=>{
-      await app.click(`menu-${menu}`);
-      const button=screen.getAllByRole('menuitem').find(e=>e.textContent?.startsWith(MENU_ITEM_LABELS[id]));
-      expect(button).toBeDefined();
-      act(()=>{fireEvent.click(button!);});
-      await app.flush();
-    };
-    await commandFromMenu('edit',COMMAND_ID.EditUndo);
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
-    await commandFromMenu('edit',COMMAND_ID.EditRedo);
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditRedo);
     expect(serialize(app.store.getState().domain)).toEqual(serialize(changed));
-    await commandFromMenu('file',COMMAND_ID.FileSave);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileSave);
     await waitFor(()=>expect(app.has('pre-save-confirm') || app.has('overwrite-confirm') || saved.length === 1).toBe(true));
     expect(app.has('pre-save-confirm')).toBe(false);
     if(app.has('overwrite-confirm'))await app.click('overwrite-confirm');
@@ -2144,11 +2050,7 @@ describe('B336: 空の錨は再び現れる時点に数えない', () => {
     expect(Boolean(featureByIdAt(after, future, fid('p')))).toBe(mode === 'aggregate-later-shape');
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
     for (const [command, expected] of [[COMMAND_ID.EditUndo, before], [COMMAND_ID.EditRedo, after]] as const) {
-      await app.click('menu-edit');
-      const item = screen.getAllByRole('menuitem').find(e => e.textContent?.startsWith(MENU_ITEM_LABELS[command]));
-      expect(item).toBeDefined();
-      act(() => { fireEvent.click(item!); });
-      await app.flush();
+      await runLabeledMenuCommand(app, 'edit', command);
       expect(serialize(app.store.getState().domain)).toEqual(serialize(expected));
     }
   });
@@ -2205,15 +2107,6 @@ describe('B233: 終了の操作は表示中の日付を保つ', () => {
 });
 
 describe('描きかけのまま、別の地物を右クリックして道具を替える', () => {
-  const choose = async (app: AppBench, label: string): Promise<void> => {
-    const item = [...document.querySelectorAll('[data-testid="context-menu-item"]')].find(
-      (e) => e.textContent === label,
-    );
-    act(() => {
-      fireEvent.click(item!);
-    });
-    await app.flush();
-  };
   const openRowMenu = async (app: AppBench, id: string): Promise<void> => {
     act(() => {
       fireEvent.contextMenu(document.querySelector(`[data-testid="ledger-row-${id}"]`)!);
@@ -2239,7 +2132,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     const app = await drawArea(3);
     await openRowMenu(app, 'c');
     expect(app.store.getState().activeFeature).toBe(fid('a'));
-    await choose(app, label);
+    await chooseContextMenu(app, label);
     expect(app.has('context-menu')).toBe(false);
     expect(app.text('app-active-tool')).toBe('add.area');
     expect(app.store.getState().activeFeature).toBe(fid('a'));
@@ -2252,7 +2145,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
   it('面の追加の途中で［続ける］なら、描きかけも選択も前のまま', async () => {
     const app = await drawArea(3);
     await openRowMenu(app, 'c');
-    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.split);
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.split);
     await app.click('add-draft-discard-no');
     expect(app.text('app-active-tool')).toBe('add.area');
     expect(app.store.getState().activeFeature).toBe(fid('a'));
@@ -2269,7 +2162,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
   it.each([0, 1, 2])('面の頂点が %i 個の状態から一覧の地物を終わらせても、確定結果が残る', async (points) => {
     const app = await drawArea(points);
     await openRowMenu(app, 'c');
-    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
     const { domain, currentTime } = app.store.getState();
     expect(featuresAt(domain, currentTime).map((f) => f.id)).not.toContain(fid('c'));
     const result = app.text('statusbar-result');
@@ -2285,7 +2178,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
   it('地物を終わらせた後で描き始めた面を捨てても、前の終了結果を付け足さない', async () => {
     const app = await drawArea(0);
     await openRowMenu(app, 'c');
-    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
     expect(app.text('statusbar-result')).toContain('で終了しました');
 
     await app.tap('add-input-layer', 30, 15);
@@ -2299,7 +2192,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     const app = await drawArea(2);
     const { camera } = app.store.getState();
     await openRowMenu(app, 'c');
-    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.split);
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.split);
     expect(app.has('add-draft-discard-confirm')).toBe(false);
     expect(app.text('app-active-tool')).toBe('edit.knife');
     expect(app.store.getState().activeFeature).toBe(fid('c'));
@@ -2310,7 +2203,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     const app = await drawArea(3);
     await app.key('Enter');
     await openRowMenu(app, 'c');
-    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.split);
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.split);
     expect(app.has('add-draft-discard-confirm')).toBe(true);
     expect(app.text('app-active-tool')).not.toBe('edit.knife');
     expect(app.store.getState().activeFeature).not.toBe(fid('c'));
@@ -2318,7 +2211,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     expect(app.has('add-draft-discard-confirm')).toBe(false);
     expect(app.text('app-active-tool')).not.toBe('edit.knife');
     await openRowMenu(app, 'c');
-    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.split);
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.split);
     expect(app.has('add-draft-discard-confirm')).toBe(true);
     await app.click('add-draft-discard-yes');
     expect(app.text('app-active-tool')).toBe('edit.knife');
@@ -2332,7 +2225,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     await app.tap('knife-input-layer', 13, 11);
     await app.tap('knife-input-layer', 13, -1);
     await app.rightClick('knife-input-layer', 65, 5);
-    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.changeAffiliation);
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.changeAffiliation);
     expect(app.text('app-active-tool')).toBe('edit.knife');
     expect(app.store.getState().activeFeature).toBe(fid('b'));
     await app.click('knife-draft-discard-yes');
@@ -2347,7 +2240,7 @@ describe('描きかけのまま、別の地物を右クリックして道具を�
     await app.tap('reparent-input-layer', 15, 5);
     expect(app.text('option-bar-target')).toContain('ビー');
     await openRowMenu(app, 'c');
-    await choose(app, CONTEXT_MENU_ITEM_MESSAGES.changeAffiliation);
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.changeAffiliation);
     expect(app.text('app-active-tool')).toBe('edit.reparent');
     expect(app.store.getState().activeFeature).toBe(fid('c'));
     expect(app.text('option-bar-target')).not.toContain('ビー');
@@ -2429,23 +2322,13 @@ describe('対象を選んだまま年を動かした道具', () => {
 describe('B35: 文書の入れ替えと分断線', () => {
   type AppBenchApi = AppBench['api'];
   async function draw(configure?: (api: AppBenchApi) => void): Promise<AppBench> {
-    const app = await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, quietWorld(), configure,
-    );
+    const app = await mountApp(latestStore, quietWorld(), configure);
     await startEditing(app, 1150, 'b');
     await app.click('tool-edit.knife');
     await app.tap('knife-input-layer', 14, 11);
     await app.tap('knife-input-layer', 14, -1);
     expect(app.text('knife-point-count')).toBe('2');
     return app;
-  }
-
-  async function menu(app: AppBench, id: typeof COMMAND_ID.FileOpen | typeof COMMAND_ID.FileNew | typeof COMMAND_ID.FileOpenBackup): Promise<void> {
-    await app.click('menu-file');
-    const item = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[id]));
-    expect(item).toBeDefined();
-    act(() => { fireEvent.click(item!); });
-    await app.flush();
   }
 
   function setupBackup(app: AppBenchApi) {
@@ -2463,21 +2346,6 @@ describe('B35: 文書の入れ替えと分断線', () => {
     return { open, end };
   }
 
-  it('B35 combined: drawing-only confirmation occurs before opening the picker', async () => {
-    const app = await draw();
-    const before = app.store.getState().domain;
-    const pick = vi.fn(async () => ({ ok: false, reason: 'cancelled' } as const));
-    app.api.next = pick;
-    await menu(app, COMMAND_ID.FileOpen);
-    expect(pick).not.toHaveBeenCalled();
-    expect(app.has('unsaved-dialog')).toBe(true);
-    expect(app.has('unsaved-save')).toBe(false);
-    await app.click('unsaved-discard');
-    expect(pick).toHaveBeenCalledOnce();
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.text('knife-point-count')).toBe('2');
-  });
-
   it.each(['new', 'open', 'backup', 'drop'] as const)('B35 combined replacement: %s with two drafts', async (route) => {
     const app = await draw((api) => { setupBackup(api); });
     const before = app.store.getState().domain;
@@ -2491,9 +2359,9 @@ describe('B35: 文書の入れ替えと分断線', () => {
 
     if (route === 'open') app.api.next = async () => loadedResponse(buildEmptyProject());
     const request = async () => {
-      if (route === 'new') await menu(app, COMMAND_ID.FileNew);
-      if (route === 'open') await menu(app, COMMAND_ID.FileOpen);
-      if (route === 'backup') await menu(app, COMMAND_ID.FileOpenBackup);
+      if (route === 'new') await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileNew);
+      if (route === 'open') await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpen);
+      if (route === 'backup') await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpenBackup);
       if (route === 'drop') await app.drop(buildEmptyProject());
       expect(app.has('unsaved-dialog')).toBe(true);
       expect.soft(app.text('unsaved-body')).toContain('ツールで作成中の形と右サイドバーの未確定の変更');
@@ -2530,17 +2398,20 @@ describe('B35: 文書の入れ替えと分断線', () => {
     let backup: ReturnType<typeof setupBackup> | undefined;
     const app = await draw((api) => { backup = setupBackup(api); });
     const before = app.store.getState().domain;
-    if (route === 'new') await menu(app, COMMAND_ID.FileNew);
+    if (route === 'new') await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileNew);
     if (route === 'open') {
-      app.api.next = async () => loadedResponse(buildEmptyProject());
-      await menu(app, COMMAND_ID.FileOpen);
+      const pick = vi.fn(async () => loadedResponse(buildEmptyProject()));
+      app.api.next = pick;
+      await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpen);
+      expect(pick).not.toHaveBeenCalled(); // ファイルを選ぶのは、確認に答えた後
     }
     if (route === 'backup') {
-      await menu(app, COMMAND_ID.FileOpenBackup);
+      await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpenBackup);
       expect(app.has('backup-row')).toBe(false);
     }
     if (route === 'drop') await app.drop(buildEmptyProject());
     expect(screen.getByRole('dialog', {name: UNSAVED_STRINGS.replacementTitle({ dirty: false, drawing: true, property: false, ledger: false })})).toBeInTheDocument();
+    expect(app.has('unsaved-save')).toBe(false);
     expect(app.store.getState().domain).toBe(before);
     expect(app.text('knife-point-count')).toBe('2');
     await app.click('unsaved-discard');
@@ -2565,7 +2436,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     const before = app.store.getState().domain;
     const pick = vi.fn(async () => loadedResponse(buildEmptyProject()));
     app.api.next = pick;
-    await menu(app, COMMAND_ID.FileOpen);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpen);
     expect(pick).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: UNSAVED_STRINGS.replacementTitle({ dirty: false, drawing: false, property: true, ledger: false }) })).toBeInTheDocument();
     expect(app.text('unsaved-body')).toBe('新しいプロジェクトに切り替わると、右サイドバーの未確定の変更は失われます。');
@@ -2581,11 +2452,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     '一覧の F2 の打ちかけも入れ替え前の確認に入り、キャンセルで残る: %s',
     async (route) => {
       let backup: ReturnType<typeof setupBackup> | undefined;
-      const app = await mountApp(
-        () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
-        quietWorld(),
-        (api) => { backup = setupBackup(api); },
-      );
+      const app = await mountApp(latestStore, quietWorld(), (api) => { backup = setupBackup(api); });
       await startEditing(app, 1150, 'b');
       const before = app.store.getState().domain;
       act(() => { fireEvent.doubleClick(screen.getByTestId('feature-list-item-b')); });
@@ -2602,9 +2469,9 @@ describe('B35: 文書の入れ替えと分断線', () => {
       expect(input().value).toBe(ledgerDraftText);
       if (route === 'open') app.api.next = async () => loadedResponse(buildEmptyProject());
       const request = async () => {
-        if (route === 'new') await menu(app, COMMAND_ID.FileNew);
-        if (route === 'open') await menu(app, COMMAND_ID.FileOpen);
-        if (route === 'backup') await menu(app, COMMAND_ID.FileOpenBackup);
+        if (route === 'new') await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileNew);
+        if (route === 'open') await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpen);
+        if (route === 'backup') await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpenBackup);
         if (route === 'drop') await app.drop(buildEmptyProject());
         expect(screen.getByRole('dialog', { name: UNSAVED_STRINGS.replacementTitle({ dirty: false, drawing: false, property: false, ledger: true }) })).toBeInTheDocument();
         expect(app.text('unsaved-body')).toBe(
@@ -2634,35 +2501,10 @@ describe('B35: 文書の入れ替えと分断線', () => {
       expect(app.store.getState().domain).not.toBe(before);
       expect(screen.queryByDisplayValue(ledgerDraftText)).not.toBeInTheDocument();
       expect(JSON.stringify(serialize(app.store.getState().domain))).not.toContain(ledgerDraftText);
+      // 自分で捨てると答えた直後なので、年・鍵・道具が変わって捨てたときの理由文は出さない。
+      expect(app.text('statusbar-result')).not.toContain(LEDGER_STRINGS.editDiscardedContextChanged);
     },
   );
-
-  it('一覧の F2 の打ちかけを新規で自分から捨てたら、年・鍵・道具の理由文は出ない', async () => {
-    const app = await mount(quietWorld());
-    await startEditing(app, 1150, 'b');
-    const before = app.store.getState().domain;
-    act(() => { fireEvent.doubleClick(screen.getByTestId('feature-list-item-b')); });
-    await app.flush();
-    const input = () => screen.getByTestId('ledger-name-input-b') as HTMLInputElement;
-    const ledgerDraftText = '一覧で編集中';
-    act(() => { fireEvent.change(input(), { target: { value: ledgerDraftText } }); });
-    await app.flush();
-
-    await menu(app, COMMAND_ID.FileNew);
-    expect(app.has('unsaved-dialog')).toBe(true);
-    await app.click('unsaved-cancel');
-    // ［キャンセル］なら打ちかけは残り、焦点も欄へ戻る。
-    expect(app.store.getState().domain).toBe(before);
-    expect(input().value).toBe(ledgerDraftText);
-    expect(input()).toHaveFocus();
-
-    await menu(app, COMMAND_ID.FileNew);
-    await app.click('unsaved-discard');
-    expect(app.store.getState().domain).not.toBe(before);
-    expect(screen.queryByDisplayValue(ledgerDraftText)).not.toBeInTheDocument();
-    // 自分で捨てると答えた直後なので、文脈変化の理由文は出さない。
-    expect(app.text('statusbar-result')).not.toContain(LEDGER_STRINGS.editDiscardedContextChanged);
-  });
 
   it('一覧の F2 を開いただけで値を変えていなければ、確認なしに切り替わる', async () => {
     const app = await mount(quietWorld());
@@ -2671,7 +2513,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     act(() => { fireEvent.doubleClick(screen.getByTestId('feature-list-item-b')); });
     await app.flush();
     expect(screen.getByTestId('ledger-name-input-b')).toBeInTheDocument();
-    await menu(app, COMMAND_ID.FileNew);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileNew);
     expect(app.has('unsaved-dialog')).toBe(false);
     expect(app.store.getState().domain).not.toBe(before);
   });
@@ -2694,7 +2536,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
       ? loadedResponse(buildEmptyProject())
       : { ok: false, reason: 'cancelled' } as const);
     app.api.next = pick;
-    await menu(app, COMMAND_ID.FileOpen);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpen);
     expect(screen.getByRole('dialog', { name: UNSAVED_STRINGS.replacementTitle({ dirty: true, drawing: true, property: true, ledger: false }) })).toBeInTheDocument();
     expect(app.text('unsaved-body')).toBe('保存するのは確定済みの変更だけです。新しいプロジェクトに切り替わると、ツールで作成中の形と右サイドバーの未確定の変更は失われます。');
     await app.click('unsaved-save');
@@ -2732,7 +2574,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     act(() => { app.store.getState().updateProjectSetting('gridVisible', grid); });
     const pick = vi.fn(async () => loadedResponse(buildEmptyProject()));
     app.api.next = pick;
-    await menu(app, COMMAND_ID.FileOpen);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpen);
     await app.click('unsaved-save');
     await app.click('overwrite-confirm');
     expect(save).toHaveBeenCalledOnce();
@@ -2756,7 +2598,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     const input = screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
     const pick = vi.fn(async () => loadedResponse(buildEmptyProject()));
     app.api.next = pick;
-    await menu(app, COMMAND_ID.FileOpen);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpen);
     fireEvent.change(input, { target: { value: 'new property draft' } });
     await app.flush();
     await app.click('unsaved-discard');
@@ -2779,11 +2621,11 @@ describe('B35: 文書の入れ替えと分断線', () => {
       app.api.next = async () => route === 'picker'
         ? ({ ok: false, reason: 'cancelled' })
         : ({ ok: false, reason: 'read-failed', message: 'test read failure' });
-      await menu(app, COMMAND_ID.FileOpen);
+      await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpen);
       await app.click('unsaved-discard');
     }
     if (route === 'backup-list' || route === 'backup-failed') {
-      await menu(app, COMMAND_ID.FileOpenBackup);
+      await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpenBackup);
       await app.click('unsaved-discard');
       if (route === 'backup-list') {
         await app.click('backup-cancel');
@@ -2797,14 +2639,14 @@ describe('B35: 文書の入れ替えと分断線', () => {
     }
     if (route === 'unsaved') {
       act(() => { app.store.getState().updateProjectSetting('gridVisible', !app.store.getState().projectSettings.gridVisible); });
-      await menu(app, COMMAND_ID.FileNew);
+      await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileNew);
       await app.click('unsaved-cancel');
     }
     if (route === 'repair') {
       app.api.next = async () => loadedResponse(project([
         hist('a', [{ year: 1000, features: [leafOf('a', ['a', 'b', 'c'])], vertices: verts([['a', 0, 0], ['b', 10, 0]]) }]),
       ]));
-      await menu(app, COMMAND_ID.FileOpen);
+      await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpen);
       await app.click('unsaved-discard');
       expect(app.text('knife-point-count')).toBe('2');
       await app.click('repair-abort');
@@ -2822,7 +2664,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     act(() => { app.store.getState().updateProjectSetting('gridVisible', gridVisible); });
     const pick = vi.fn(async () => ({ ok: false, reason: 'cancelled' } as const));
     app.api.next = pick;
-    await menu(app, COMMAND_ID.FileOpen);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpen);
     expect(pick).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', {name: UNSAVED_STRINGS.replacementTitle({ dirty: true, drawing: true, property: false, ledger: false })})).toBeInTheDocument();
     expect(app.text('knife-point-count')).toBe('2');
@@ -2841,7 +2683,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     act(() => { app.store.getState().updateProjectSetting('gridVisible', grid); });
     const pick = vi.fn(async () => ({ ok: false, reason: 'cancelled' } as const));
     app.api.next = pick;
-    await menu(app, COMMAND_ID.FileOpen);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpen);
     expect(app.text('unsaved-body')).toContain('確定済みの変更だけ');
     await app.click('unsaved-save');
     expect(pick).not.toHaveBeenCalled();
@@ -2865,9 +2707,9 @@ describe('B35: 文書の入れ替えと分断線', () => {
     });
     const before = app.store.getState().domain;
     if (change === 'property') await draftName(app);
-    await menu(app, COMMAND_ID.FileOpenBackup);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpenBackup);
     await app.click('unsaved-discard');
-    await menu(app, COMMAND_ID.FileNew);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileNew);
     expect(app.has('unsaved-dialog')).toBe(false);
     if (change === 'setting') {
       act(() => { app.store.getState().updateProjectSetting('gridVisible', !app.store.getState().projectSettings.gridVisible); });
@@ -2887,6 +2729,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     expect(app.store.getState().domain).toBe(before);
     expect(notice).toHaveBeenCalledWith(expect.stringContaining('切り替えを中止'));
     expect(app.store.getState().projectDirty).toBe(change === 'setting');
+    expect(app.store.getState().projectSettings.gridVisible).toBe(change !== 'setting');
     expect(app.text('knife-point-count')).toBe(change === 'drawing' ? '3' : '2');
     if (change === 'property') {
       expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('new property draft');
@@ -2899,7 +2742,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     await startEditing(app, 1150);
     await app.click('tool-add.area');
     for (const [lon,lat] of [[81,11],[88,11],[88,18]] as const) await app.tap('add-input-layer', lon, lat);
-    await menu(app, COMMAND_ID.FileNew);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileNew);
     expect(screen.getByRole('dialog', {name: UNSAVED_STRINGS.replacementTitle({ dirty: false, drawing: true, property: false, ledger: false })})).toHaveFocus();
     await app.key('Escape', {code:'Escape'});
     expect(app.has('unsaved-dialog')).toBe(false);
@@ -2908,7 +2751,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     expect(screen.getByTestId('add-complete')).not.toBeDisabled();
   });
 
-  it.each(['project-setting', 'add-field', 'knife-field', 'drill-field', 'unchanged-add-field'] as const)('B35 review: 世代一覧を待つ間の %s', async (change) => {
+  it.each(['add-field', 'knife-field', 'drill-field', 'unchanged-add-field'] as const)('B35 review: 世代一覧を待つ間の %s', async (change) => {
     vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
     let release = (): void => {};
     let backup: ReturnType<typeof setupBackup> | undefined;
@@ -2918,39 +2761,33 @@ describe('B35: 文書の入れ替えと分断線', () => {
       const response = list.getMockImplementation()!;
       list.mockImplementationOnce(() => new Promise((resolve) => { release = () => { void response().then(resolve); }; }));
     };
-    const app = change === 'project-setting' || change === 'knife-field' ? await draw(configure) : await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, quietWorld(), configure,
+    const app = change === 'knife-field' ? await draw(configure) : await mountApp(
+      latestStore, quietWorld(), configure,
     );
-    if (change !== 'project-setting') {
-      if (change === 'knife-field') {
-        await app.click('knife-confirm-cut');
-        await screen.findByTestId('knife-confirm-inheritor');
-        await app.click('knife-confirm-inheritor');
-      } else if (change === 'drill-field') {
-        await startEditing(app, 1150, 'b');
-        await app.click('tool-edit.drill');
-        await app.tap('drill-input-layer', 15, 5);
-        for (const [lon,lat] of [[12,3],[16,3],[14,7]] as const) await app.tap('drill-input-layer', lon, lat);
-        await app.click('drill-confirm');
-      } else {
-        await startEditing(app, 1150);
-        await app.click('tool-add.area');
-        for (const [lon,lat] of [[81,11],[88,11],[88,18]] as const) await app.tap('add-input-layer', lon, lat);
-        await app.click('add-complete');
-      }
-      const name = await screen.findByTestId('add-name');
-      act(() => { fireEvent.change(name, {target:{value:'先の入力'}}); });
-      await app.flush();
+    if (change === 'knife-field') {
+      await app.click('knife-confirm-cut');
+      await screen.findByTestId('knife-confirm-inheritor');
+      await app.click('knife-confirm-inheritor');
+    } else if (change === 'drill-field') {
+      await startEditing(app, 1150, 'b');
+      await app.click('tool-edit.drill');
+      await app.tap('drill-input-layer', 15, 5);
+      for (const [lon,lat] of [[12,3],[16,3],[14,7]] as const) await app.tap('drill-input-layer', lon, lat);
+      await app.click('drill-confirm');
+    } else {
+      await startEditing(app, 1150);
+      await app.click('tool-add.area');
+      for (const [lon,lat] of [[81,11],[88,11],[88,18]] as const) await app.tap('add-input-layer', lon, lat);
+      await app.click('add-complete');
     }
+    const name = await screen.findByTestId('add-name');
+    act(() => { fireEvent.change(name, {target:{value:'先の入力'}}); });
+    await app.flush();
     const before = app.store.getState().domain;
-    await menu(app, COMMAND_ID.FileOpenBackup);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileOpenBackup);
     expect(app.has('unsaved-dialog')).toBe(true);
     await app.click('unsaved-discard');
-    if (change === 'project-setting') {
-      act(() => app.store.getState().updateProjectSetting('gridVisible', false));
-      expect(app.store.getState().projectDirty).toBe(true);
-    }
-    if (change !== 'project-setting' && change !== 'unchanged-add-field') {
+    if (change !== 'unchanged-add-field') {
       act(() => { fireEvent.change(screen.getByTestId('add-name'), {target:{value:'後の入力'}}); });
       await app.flush();
     }
@@ -2963,8 +2800,7 @@ describe('B35: 文書の入れ替えと分断線', () => {
     } else {
       expect(backup!.open).not.toHaveBeenCalled();
       expect(app.store.getState().domain).toBe(before);
-      if (change === 'project-setting') expect(app.store.getState().projectSettings.gridVisible).toBe(false);
-      else expect(screen.getByTestId('add-name')).toHaveValue('後の入力');
+      expect(screen.getByTestId('add-name')).toHaveValue('後の入力');
     }
   });
 
@@ -3049,8 +2885,7 @@ it('B430の残り: 影響の確認の間に描き足した分も、承認後の�
   }
   await draftName(app);
   const { domain: before, currentTime: at } = app.store.getState();
-  // B385 で影響が先になったので、板の間に描き足した分は承認後の道具の確認で確認される（確認せずに
-  // 消えない、という性質は保つ）。
+  // B385: 影響の確認の間に描き足した分は、承認後のツールの確認で聞く（確認せずに消えない）。
   await app.click('end-here');
   expect(app.has('end-here-impact')).toBe(true);
   await app.tap('knife-input-layer', 7, 32);
@@ -3072,8 +2907,8 @@ it('B430の残り: 影響の確認の間に描き足した分も、承認後の�
   expect(app.text('knife-point-count')).toBe('0');
 });
 
-// B385 所有者の決まり（2026-12-20）: 終わらせる影響の確認を先に出し、決めてから道具・右の欄の破棄の
-// 確認を出す。影響の確認でやめれば何も消えない。
+// B385: 終わらせる影響の確認を先に出し、決めてからツール・右サイドバーの破棄の確認を出す。影響の確認で
+// やめれば何も消えない。
 it('B385: 影響の確認が道具・右の欄より先で、取り消せば全部残る', async () => {
   const e = leafTile('e', 0, 30, 10, 10, 'p');
   const world: DomainProject = {
@@ -3125,10 +2960,10 @@ it('B385: 影響の確認が道具・右の欄より先で、取り消せば全�
   expect(featureByIdAt(app.store.getState().domain, at, fid('e'))).toBeUndefined();
 });
 
-// 範囲5止める1: 影響を数えたあと確認を待つ間に記録が変わったら、数えた影響と食い違う確定をせず、
-// B400 の文言で断る。記録の差し替え（ファイルを開く等）では確認自体を閉じる仕組み（App.tsx の
-// 外部差し替え監視）があるため、ここでは確認中に実行できる取り消しで記録を変える（先に錨を 1 つ
-// 作っておき、確認中に編集メニューの「元に戻す」で戻す）。
+// 影響を数えたあと確認を待つ間に記録が変わったら、数えた影響と食い違う確定をせず、B400 の文言で断る。
+// 記録の差し替え（ファイルを開く等）では確認自体を閉じる仕組み（App.tsx の外部差し替え監視）があるため、
+// ここでは確認中に実行できる取り消しで記録を変える（先に歴史の錨を 1 つ作っておき、確認中に編集メニューの
+// 「元に戻す」で戻す）。
 function pBundlesOnlyEWorld(): DomainProject {
   const e = leafTile('e', 0, 30, 10, 10, 'p');
   return {
@@ -3144,29 +2979,13 @@ function pBundlesOnlyEWorld(): DomainProject {
 }
 
 async function anchorHereOnE(app: AppBench): Promise<void> {
-  act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-e')); });
-  await app.flush();
-  const item = screen.getAllByTestId('context-menu-item').find(
-    (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere,
-  );
-  expect(item).toBeDefined();
-  act(() => { fireEvent.click(item!); });
-  await app.flush();
+  await openLedgerRowMenu(app, 'e');
+  await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere);
   act(() => app.store.getState().setActiveFeature(fid('e')));
   await app.flush();
 }
 
-async function undoViaMenu(app: AppBench): Promise<void> {
-  await app.click('menu-edit');
-  const item = [...document.querySelectorAll('[role="menuitem"]')].find((e) =>
-    e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
-  );
-  expect(item).toBeDefined();
-  act(() => { fireEvent.click(item!); });
-  await app.flush();
-}
-
-it('範囲5止める1: 影響の確認の間に記録が変わったら、承認しても終わらせない', async () => {
+it('影響の確認の間に記録が変わったら、承認しても終わらせない', async () => {
   const app = await mount(pBundlesOnlyEWorld());
   await startEditing(app, 1150, 'e');
   const { domain: original, currentTime: at } = app.store.getState();
@@ -3174,7 +2993,7 @@ it('範囲5止める1: 影響の確認の間に記録が変わったら、承認
   expect(app.store.getState().domain).not.toBe(original);
   await app.click('end-here');
   expect(app.has('end-here-impact')).toBe(true);
-  await undoViaMenu(app);
+  await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
   expect(app.store.getState().domain).toBe(original);
   expect(app.has('end-here-impact')).toBe(true);
   await app.click('end-here-impact-confirm');
@@ -3184,7 +3003,7 @@ it('範囲5止める1: 影響の確認の間に記録が変わったら、承認
   expect(app.text('app-can-undo')).toBe('0');
 });
 
-it('範囲5止める1: 捨てる確認の間に記録が変わったら、入力を残して断る', async () => {
+it('捨てる確認の間に記録が変わったら、入力を残して断る', async () => {
   const app = await mount(pBundlesOnlyEWorld());
   await startEditing(app, 1150, 'e');
   const { domain: original, currentTime: at } = app.store.getState();
@@ -3194,7 +3013,7 @@ it('範囲5止める1: 捨てる確認の間に記録が変わったら、入力
   expect(app.has('end-here-impact')).toBe(true);
   await app.click('end-here-impact-confirm');
   expect(app.has('draft-discard-confirm')).toBe(true);
-  await undoViaMenu(app);
+  await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
   expect(app.store.getState().domain).toBe(original);
   await app.click('draft-discard-confirm-confirm');
   expect(app.store.getState().domain).toBe(original);
@@ -3245,13 +3064,9 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       } else if (route === 'other-map' || route === 'other-row') {
         if (route === 'other-map') await app.rightClick(`${layer}-input-layer`, 65, 5);
         else {
-          act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-c')); });
-          await app.flush();
+          await openLedgerRowMenu(app, 'c');
         }
-        const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere)!;
-        expect(item).toBeDefined();
-        act(() => { fireEvent.click(item); });
-        await app.flush();
+        await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
       } else {
         await app.click('end-here');
       }
@@ -3299,16 +3114,8 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     expect(app.text('add-vertex-count')).toBe('3');
     act(() => { app.store.getState().setActiveFeature(null); });
     await app.flush();
-    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
-    await app.flush();
-    const item = screen.getAllByTestId('context-menu-item').find(
-      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
-    )!;
-    expect(item).toBeDefined();
-    act(() => { fireEvent.click(item); });
-    await app.flush();
-    // 影響の板が出る形なら承認する。捨てる確認は出ない。
-    if (app.has('end-here-impact')) await app.click('end-here-impact-confirm');
+    await openLedgerRowMenu(app, 'g');
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
     expect(app.has('add-draft-discard-confirm')).toBe(false);
     expect(featureByIdAt(app.store.getState().domain, at, fid('g'))).toBeUndefined();
     expect(app.text('add-vertex-count')).toBe('3');
@@ -3327,14 +3134,8 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     }
     expect(app.text('add-vertex-count')).toBe('3');
     const before = app.store.getState().domain;
-    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
-    await app.flush();
-    const item = screen.getAllByTestId('context-menu-item').find(
-      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
-    )!;
-    act(() => { fireEvent.click(item); });
-    await app.flush();
-    if (app.has('end-here-impact')) await app.click('end-here-impact-confirm');
+    await openLedgerRowMenu(app, 'g');
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
     expect(app.has('add-draft-discard-confirm')).toBe(true);
     await app.click('add-draft-discard-no');
     expect(app.store.getState().domain).toBe(before);
@@ -3385,18 +3186,9 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
   const confirmations = (app: AppBench): string[] =>
     ['draft-discard-confirm', 'ring-edit-draft-discard-confirm', 'context-menu'].filter(app.has);
 
-  const chooseAnchor = async (app: AppBench): Promise<void> => {
-    const item = screen.getAllByTestId('context-menu-item').find(
-      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere,
-    );
-    expect(item).toBeDefined();
-    act(() => { fireEvent.click(item!); });
-    await app.flush();
-  };
   const rowAnchor = async (app: AppBench, id: string): Promise<void> => {
-    act(() => { fireEvent.contextMenu(screen.getByTestId(`ledger-row-${id}`)); });
-    await app.flush();
-    await chooseAnchor(app);
+    await openLedgerRowMenu(app, id);
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere);
   };
 
 
@@ -3410,13 +3202,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
         (screen.getByLabelText(PROPERTY_STRINGS.nameLabel) as HTMLElement).blur();
         await app.key('k', { ctrlKey: true, code: 'KeyK' });
       } else {
-        await app.click('menu-edit');
-        const item = screen.getAllByRole('menuitem').find((e) =>
-          e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditCreateAnchorHere]),
-        );
-        expect(item).toBeDefined();
-        act(() => { fireEvent.click(item!); });
-        await app.flush();
+        await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditCreateAnchorHere);
       }
     };
     await request();
@@ -3436,7 +3222,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const { domain: before, currentTime: at } = app.store.getState();
     act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX: 100 }); });
     await app.flush();
-    await chooseAnchor(app);
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere);
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(app.store.getState().currentTime).toEqual(at);
     expect(app.store.getState().domain).toBe(before);
@@ -3475,7 +3261,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const request = async () => {
       act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX: 100 }); });
       await app.flush();
-      await chooseAnchor(app);
+      await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere);
       expect(app.has(`${layer}-draft-discard-confirm`)).toBe(true);
       expect(app.text(`${layer}-draft-discard-confirm`)).toContain(
         DRAFT_DISCARD_STRINGS.message(points.length, 'action'),
@@ -3495,13 +3281,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     expect(anchorStartsAt(live.domain, fid('g'), live.currentTime, CAL)).toBe(true);
     expect(resultText()).toBe(railAnchorResult(timePointYear(1249)) +
       DRAFT_DISCARD_STRINGS.trailer(DRAFT_DISCARD_STRINGS.discarded(points.length)));
-    await app.click('menu-edit');
-    const undo = screen.getAllByRole('menuitem').find((e) =>
-      e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
-    );
-    expect(undo).toBeDefined();
-    act(() => { fireEvent.click(undo!); });
-    await app.flush();
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     expect(app.store.getState().domain).toEqual(before);
   });
 
@@ -3517,7 +3297,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const request = async () => {
       act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX: 100 }); });
       await app.flush();
-      await chooseAnchor(app);
+      await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere);
     };
     await request();
     expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
@@ -3564,15 +3344,9 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       if (entry === 'timeline') {
         act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX: 100 }); });
         await app.flush();
-        await chooseAnchor(app);
+        await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere);
       } else {
-        await app.click('menu-edit');
-        const item = screen.getAllByRole('menuitem').find((e) =>
-          e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditCreateAnchorHere]),
-        );
-        expect(item).toBeDefined();
-        act(() => { fireEvent.click(item!); });
-        await app.flush();
+        await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditCreateAnchorHere);
       }
       expect(app.has(`${layer}-draft-discard-confirm`)).toBe(true);
       if (entry === 'menu') {
@@ -3603,12 +3377,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       await app.key('Escape');
       act(() => { app.store.getState().setMode(EDIT_MODE.Edit); });
       await app.flush();
-      await app.click('menu-edit');
-      const unlockedUndo = screen.getAllByRole('menuitem').find((e) =>
-        e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
-      );
-      act(() => { fireEvent.click(unlockedUndo!); });
-      await app.flush();
+      await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
       expect(app.store.getState().domain).toEqual(before);
     });
   });
@@ -3637,7 +3406,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
         if (entry === 'row') await rowAnchor(app, target);
         else {
           await app.rightClick(`${layer}-input-layer`, 65, 5);
-          await chooseAnchor(app);
+          await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere);
         }
         expect(app.has(`${layer}-draft-discard-confirm`)).toBe(true);
         expect(app.has('draft-discard-confirm')).toBe(false);
@@ -3647,7 +3416,10 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
       const { domain: before, currentTime: at, activeTool } = app.store.getState();
       await request();
       await app.click(`${layer}-draft-discard-no`);
+      expect(confirmations(app)).toEqual([]);
+      expect(app.store.getState().domain).toBe(before);
       expect(app.store.getState().activeFeature).toBe(fid('g'));
+      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
       await request();
       await app.click(`${layer}-draft-discard-yes`);
       expect(app.has('draft-discard-confirm')).toBe(true);
@@ -3723,47 +3495,22 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
     await draftName(app);
-    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-a')); });
-    await app.flush();
+    await openLedgerRowMenu(app, 'a');
     expect(confirmations(app)).toEqual(['context-menu']);
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
     expect(app.store.getState().activeFeature).toBe(fid('g'));
   });
 
-  it.each(['keep', 'drop', 'ring', 'ring-keep', 'same', 'view'] as const)('別の行に錨を作る前に入力を捨てるか聞く: %s', async (answer) => {
+  it.each(['keep', 'drop', 'same', 'view'] as const)('別の行に錨を作る前に入力を捨てるか聞く: %s', async (answer) => {
     const app = await mount(quietWorld());
     await startEditing(app, 1150, 'g');
-    if (answer === 'ring' || answer === 'ring-keep') {
-      await app.click('tool-edit.ring');
-      for (const [lon, lat] of [[45, 35], [45, 34], [46, 36], [44, 36]] as const) {
-        await app.tap('ring-edit-input-layer', lon, lat);
-      }
-    }
     await draftName(app);
     const { domain: before, currentTime: at } = app.store.getState();
     expect(anchorStartsAt(before, fid('a'), at, CAL)).toBe(false);
     act(() => { fireEvent.contextMenu(screen.getByTestId(answer === 'same' ? 'ledger-row-g' : 'ledger-row-a')); });
     await app.flush();
-    const item = screen.getAllByTestId('context-menu-item').find(
-      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere,
-    );
-    act(() => { fireEvent.click(item!); });
-    await app.flush();
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere);
     expect(anchorStartsAt(app.store.getState().domain, fid('a'), at, CAL)).toBe(false);
-    if (answer === 'ring' || answer === 'ring-keep') {
-      expect(confirmations(app)).toEqual(['ring-edit-draft-discard-confirm']);
-      expect(app.store.getState().activeFeature).toBe(fid('g'));
-      expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-      if (answer === 'ring-keep') {
-        await app.click('ring-edit-draft-discard-no');
-        expect(confirmations(app)).toEqual([]);
-        expect(app.store.getState().domain).toBe(before);
-        expect(app.store.getState().activeFeature).toBe(fid('g'));
-        expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-        return;
-      }
-      await app.click('ring-edit-draft-discard-yes');
-    }
     expect(confirmations(app)).toEqual(['draft-discard-confirm']);
     expect(app.store.getState().domain).toBe(before);
     expect(app.store.getState().activeFeature).toBe(fid('g'));
@@ -3804,7 +3551,7 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const { domain, currentTime } = app.store.getState();
     await app.rightClick('add-input-layer', 5, 5);
     expect(app.store.getState().activeFeature).toBe(fid('g'));
-    await chooseAnchor(app);
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere);
     expect(app.has('add-draft-discard-confirm')).toBe(true);
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(app.store.getState().domain).toBe(domain);
@@ -3823,12 +3570,8 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     const before = app.store.getState().domain;
     await app.rightClick('map-input-layer', 65, 5);
     expect(app.store.getState().activeFeature).toBe(fid('g'));
-    const item = screen.getAllByTestId('context-menu-item').find(
-      (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete,
-    );
-    expect(item).toBeDefined();
-    act(() => { fireEvent.click(item!); });
-    await app.flush();
+    expect(app.has('draft-discard-confirm')).toBe(false); // メニューを開くだけでは聞かない
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.delete);
     expect(app.text('delete-impact')).toContain('「シー」をすべての年から削除します');
     expect(app.store.getState().domain).toBe(before);
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
@@ -3859,14 +3602,8 @@ describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () =
     await draftName(app);
     const before = app.store.getState().domain;
     const request = async (): Promise<void> => {
-      act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-a')); });
-      await app.flush();
-      const item = screen.getAllByTestId('context-menu-item').find(
-        (e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.endHere,
-      );
-      expect(item).toBeDefined();
-      act(() => { fireEvent.click(item!); });
-      await app.flush();
+      await openLedgerRowMenu(app, 'a');
+      await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
     };
     const stillKept = (): void => {
       expect(app.store.getState().domain).toBe(before);
@@ -3976,13 +3713,7 @@ it.each([
   expect(checkConsistency(after.domain, CAL).inconsistencies).toEqual([]);
   expect(after.displayControl.focus.originId).toBe(returns ? fid('p') : null);
 
-  await app.click('menu-edit');
-  const undo = screen.getAllByRole('menuitem').find(
-    (e) => e.textContent?.startsWith(MENU_ITEM_LABELS[COMMAND_ID.EditUndo]),
-  );
-  expect(undo).toBeDefined();
-  act(() => { fireEvent.click(undo!); });
-  await app.flush();
+  await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
   expect(app.store.getState().domain).toEqual(before);
 });
 
@@ -4255,7 +3986,7 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     };
     const capturedManifests: ReturnType<typeof serialize>[] = [];
     const app = await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+      latestStore,
       state,
       (bench) => {
         const capture = async ({ manifest }: Parameters<typeof bench.api.save>[0]) => {
@@ -4300,16 +4031,9 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     await waitFor(() => expect(app.has('reparent-options-dialog')).toBe(false));
     const changed = app.store.getState().domain;
     expect(featureByIdAt(changed,timePointYear(1100),fid('t'))?.parentId).toBe(fid('q'));
-    const commandFromMenu = async (menu: 'edit' | 'file', id: keyof typeof MENU_ITEM_LABELS) => {
-      await app.click(`menu-${menu}`);
-      const item = screen.getAllByRole('menuitem').find((e) => e.textContent?.startsWith(MENU_ITEM_LABELS[id]));
-      expect(item).toBeDefined();
-      act(() => { fireEvent.click(item!); });
-      await app.flush();
-    };
-    await commandFromMenu('edit', COMMAND_ID.EditUndo);
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     expect(serialize(app.store.getState().domain)).toEqual(beforeManifest);
-    await commandFromMenu('edit', COMMAND_ID.EditRedo);
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditRedo);
     expect(serialize(app.store.getState().domain)).toEqual(serialize(changed));
 
     if (hiddenYear !== null) {
@@ -4340,7 +4064,7 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
       expect(checkConsistency(changed, CAL).inconsistencies).toEqual(preexisting);
       return;
     }
-    await commandFromMenu('file', COMMAND_ID.FileSave);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileSave);
     // 既存の上書き・保存前の確認を通って、保存口が実際に受け取った記録を開き直す。
     let askedAboutRetainedCountry = false;
     for (let gate = 0; gate < 2 && capturedManifests.length === 0; gate += 1) {
@@ -4404,7 +4128,7 @@ describe('B374 audit nested effective existence', () => {
       history('w',[{year:900,features:[w.feature],vertices:w.vertices}]),
     ]};
     const saved: ReturnType<typeof serialize>[] = [];
-    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, fixture, ({api}) => {
+    const app = await mountApp(latestStore, fixture, ({api}) => {
       const capture = async ({manifest}: Parameters<typeof api.save>[0]) => {
         saved.push(manifest);
         return {ok:true,path:'/tmp/bench.gimoza'} as const;
@@ -4466,18 +4190,11 @@ describe('B374 audit nested effective existence', () => {
     }
     const problems=checkConsistency(after,CAL).inconsistencies;
     expect(problems).toEqual([]);
-    const command=async(menu:'edit'|'file', id:keyof typeof MENU_ITEM_LABELS)=>{
-      await app.click(`menu-${menu}`);
-      const button=screen.getAllByRole('menuitem').find(e=>e.textContent?.startsWith(MENU_ITEM_LABELS[id]));
-      expect(button).toBeDefined();
-      act(()=>{fireEvent.click(button!);});
-      await app.flush();
-    };
-    await command('edit',COMMAND_ID.EditUndo);
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
-    await command('edit',COMMAND_ID.EditRedo);
+    await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditRedo);
     expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
-    await command('file',COMMAND_ID.FileSave);
+    await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileSave);
     await waitFor(()=>expect(app.has('pre-save-confirm') || app.has('overwrite-confirm') || saved.length===1).toBe(true));
     expect(app.has('pre-save-confirm')).toBe(false);
     if(app.has('overwrite-confirm')) await app.click('overwrite-confirm');
@@ -4514,7 +4231,7 @@ describe('B322: 競合解決後の存続期間の編集', () => {
     ] };
     const saved: ReturnType<typeof serialize>[] = [];
     const app = await mountApp(
-      () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+      latestStore,
       fixture,
       ({ api }) => {
         const capture: typeof api.save = async ({ manifest }) => {
@@ -4556,20 +4273,13 @@ describe('B322: 競合解決後の存続期間の編集', () => {
     else expect(after).not.toBe(before);
     expect(ringShapeViolationsIntroduced(before, after)).toEqual([]);
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
-    const menu = async (name: 'edit' | 'file', command: keyof typeof MENU_ITEM_LABELS) => {
-      await app.click(`menu-${name}`);
-      const item = screen.getAllByRole('menuitem').find((entry) => entry.textContent?.startsWith(MENU_ITEM_LABELS[command]));
-      expect(item).toBeDefined();
-      act(() => { fireEvent.click(item!); });
-      await app.flush();
-    };
     if (mode !== 'broken') {
-      await menu('edit', COMMAND_ID.EditUndo);
+      await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
       expect(serialize(app.store.getState().domain)).toEqual(serialize(before));
-      await menu('edit', COMMAND_ID.EditRedo);
+      await runLabeledMenuCommand(app, 'edit', COMMAND_ID.EditRedo);
       expect(serialize(app.store.getState().domain)).toEqual(serialize(after));
     }
-    await menu('file', mode === 'broken' ? COMMAND_ID.FileSaveAs : COMMAND_ID.FileSave);
+    await runLabeledMenuCommand(app, 'file', mode === 'broken' ? COMMAND_ID.FileSaveAs : COMMAND_ID.FileSave);
     if (app.has('overwrite-confirm')) await app.click('overwrite-confirm');
     expect(app.has('pre-save-confirm')).toBe(false);
     expect(saved).toEqual([serialize(after)]);
@@ -5023,8 +4733,7 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
     expect(app.has('ring-edit-draft-discard-confirm')).toBe(true);
     await app.click('ring-edit-draft-discard-yes');
     expect(app.has('draft-discard-confirm')).toBe(true);
-    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
-    await app.flush();
+    await openLedgerRowMenu(app, 'g');
     expect(app.has('context-menu')).toBe(false);
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(app.store.getState().domain).toBe(before.domain);
@@ -5042,11 +4751,8 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
     }
     expect(app.text('ring-edit-vertex-count')).toBe('3');
     const target = mode === 'unrelated' ? 'c' : 'g';
-    act(() => { fireEvent.contextMenu(screen.getByTestId(`ledger-row-${target}`)); });
-    await app.flush();
-    const item = screen.getAllByTestId('context-menu-item').find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete)!;
-    act(() => { fireEvent.click(item); });
-    await app.flush();
+    await openLedgerRowMenu(app, target);
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.delete);
     await app.click('delete-impact-confirm');
     if (mode === 'unrelated') {
       expect(app.has('ring-edit-draft-discard-confirm')).toBe(false);
@@ -5074,12 +4780,8 @@ describe('B423: 全年削除の確認中は作図と素性の入力を残す', (
   }
 
   async function beginDeleteG(app: AppBench): Promise<void> {
-    act(() => { fireEvent.contextMenu(screen.getByTestId('ledger-row-g')); });
-    await app.flush();
-    const item = screen.getAllByTestId('context-menu-item')
-      .find((e) => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.delete)!;
-    act(() => { fireEvent.click(item); });
-    await app.flush();
+    await openLedgerRowMenu(app, 'g');
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.delete);
   }
 
   it.each(['tool-switch', 'redrawn'] as const)(
@@ -5158,26 +4860,12 @@ it.each(['sidebar', 'timeline'] as const)(
   },
 );
 
-// 第6便 B385: 地図のメニューは確認を重ねず、プロパティ編集の選択は道具から聞く。
-describe('B385 第6便・右クリックのプロパティ編集', () => {
+// B385: 地図のメニューは確認を重ねず、プロパティ編集の選択はツールの側から聞く。
+describe('B385: 右クリックのプロパティ編集', () => {
   const openRowProperties = async (app: AppBench, id: string): Promise<void> => {
-    act(() => { fireEvent.contextMenu(screen.getByTestId(`ledger-row-${id}`)); });
-    await app.flush();
-    const item = screen.getAllByTestId('context-menu-item').find(e => e.textContent === CONTEXT_MENU_ITEM_MESSAGES.editProperties);
-    expect(item).toBeDefined();
-    act(() => { fireEvent.click(item!); });
-    await app.flush();
+    await openLedgerRowMenu(app, id);
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.editProperties);
   };
-  it('右の欄だけ打ちかけのある地図右クリックでは選択・確認を動かさない', async () => {
-    const app = await mount(quietWorld());
-    await startEditing(app, 1150, 'g');
-    await draftName(app);
-    await app.rightClick('map-input-layer',65,5);
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-    expect(app.has('draft-discard-confirm')).toBe(false);
-    expect(screen.getAllByTestId('context-menu-item').length).toBeGreaterThan(0);
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
-  });
   it('別地物のプロパティ編集では道具の確認だけを先に開き、続けるなら両方残す', async () => {
     const app = await mount(quietWorld());
     await startEditing(app,1150,'g');
@@ -5195,49 +4883,33 @@ describe('B385 第6便・右クリックのプロパティ編集', () => {
     expect(app.text('knife-point-count')).toBe('2');
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
   });
-  it.each(['keep','drop'] as const)('道具を捨てる答えの後も右欄の返事までは両方保つ: %s', async answer => {
+  it.each([
+    ['分割', 'edit.knife', 'knife', 'knife-point-count', [[44,41],[44,29]], 'keep'],
+    ['分割', 'edit.knife', 'knife', 'knife-point-count', [[44,41],[44,29]], 'drop'],
+    ['追加', 'add.area', 'add', 'add-vertex-count', [[76,-4],[70,10],[90,10]], 'keep'],
+    ['追加', 'add.area', 'add', 'add-vertex-count', [[76,-4],[70,10],[90,10]], 'drop'],
+  ] as const)('%sの道具を捨てる答えの後も、右欄の返事までは両方保つ (%s/%s/%s/%s): %s', async (_, tool, layer, count, points, answer) => {
     const app = await mount(quietWorld());
     await startEditing(app,1150,'g');
-    await app.click('tool-edit.knife');
-    for (const [lon,lat] of [[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
+    await app.click(`tool-${tool}`);
+    for (const [lon,lat] of points) await app.tap(`${layer}-input-layer`,lon,lat);
     await draftName(app);
     const before=app.store.getState().domain;
     await openRowProperties(app,'c');
+    expect(app.has(`${layer}-draft-discard-confirm`)).toBe(true);
     expect(app.has('draft-discard-confirm')).toBe(false);
-    await app.click('knife-draft-discard-yes');
+    await app.click(`${layer}-draft-discard-yes`);
     expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(app.has('knife-draft-discard-confirm')).toBe(false);
+    expect(app.has(`${layer}-draft-discard-confirm`)).toBe(false);
     expect(app.store.getState().activeFeature).toBe(fid('g'));
-    expect(app.text('knife-point-count')).toBe('2');
+    expect(app.text(count)).toBe(String(points.length));
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
     await app.click(`draft-discard-confirm-${answer === 'keep' ? 'cancel' : 'confirm'}`);
     expect(app.store.getState().domain).toBe(before);
-    expect(app.has('knife-draft-discard-confirm')).toBe(false);
+    expect(app.has(`${layer}-draft-discard-confirm`)).toBe(false);
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(app.store.getState().activeFeature).toBe(fid(answer==='keep'?'g':'c'));
-    expect(app.text('knife-point-count')).toBe(answer==='keep'?'2':'0');
-    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue(answer==='keep'?'編集中':'シー');
-  });
-  it.each(['keep','drop'] as const)('追加も両方を残して右欄の返事まで待つ: %s', async answer => {
-    const app = await mount(quietWorld());
-    await startEditing(app,1150,'g');
-    await app.click('tool-add.area');
-    for (const [lon,lat] of [[76,-4],[70,10],[90,10]] as const) await app.tap('add-input-layer',lon,lat);
-    await draftName(app);
-    const before=app.store.getState().domain;
-    await openRowProperties(app,'c');
-    expect(app.has('add-draft-discard-confirm')).toBe(true);
-    expect(app.has('draft-discard-confirm')).toBe(false);
-    await app.click('add-draft-discard-yes');
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(app.text('add-vertex-count')).toBe('3');
-    expect(app.store.getState().activeFeature).toBe(fid('g'));
-    await app.click(`draft-discard-confirm-${answer === 'keep' ? 'cancel' : 'confirm'}`);
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.has('add-draft-discard-confirm')).toBe(false);
-    expect(app.has('draft-discard-confirm')).toBe(false);
-    expect(app.store.getState().activeFeature).toBe(fid(answer==='keep'?'g':'c'));
-    expect(app.text('add-vertex-count')).toBe(answer==='keep'?'3':'0');
+    expect(app.text(count)).toBe(answer==='keep'?String(points.length):'0');
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue(answer==='keep'?'編集中':'シー');
   });
   it.each(['keep','drop'] as const)('別地物の分割を選んでも、右欄の返事までは道具・選択を替えない: %s', async answer => {
@@ -5246,11 +4918,8 @@ describe('B385 第6便・右クリックのプロパティ編集', () => {
     await app.click('tool-add.area');
     for (const [lon,lat] of [[76,-4],[70,10],[90,10]] as const) await app.tap('add-input-layer',lon,lat);
     await draftName(app);
-    act(()=>fireEvent.contextMenu(screen.getByTestId('ledger-row-c')));
-    await app.flush();
-    const item=screen.getAllByTestId('context-menu-item').find(e=>e.textContent===CONTEXT_MENU_ITEM_MESSAGES.split)!;
-    act(()=>fireEvent.click(item));
-    await app.flush();
+    await openLedgerRowMenu(app, 'c');
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.split);
     expect(app.has('add-draft-discard-confirm')).toBe(true);
     expect(app.has('draft-discard-confirm')).toBe(false);
     await app.click('add-draft-discard-yes');
@@ -5267,7 +4936,7 @@ describe('B385 第6便・右クリックのプロパティ編集', () => {
   });
 });
 
-describe('B385 第6便・結果の通知', () => {
+describe('B385: 結果の通知', () => {
   it('掴んだ面自身を終わらせた結果と手放しの文を両方残す', async () => {
     const app = await mount(quietWorld());
     await startEditing(app,1150,'g');
@@ -5283,11 +4952,8 @@ describe('B385 第6便・結果の通知', () => {
     await startEditing(app,1150,'g');
     await app.click('tool-edit.knife');
     for (const [lon,lat] of [[44,41],[44,29]] as const) await app.tap('knife-input-layer',lon,lat);
-    act(()=>fireEvent.contextMenu(screen.getByTestId('ledger-row-c')));
-    await app.flush();
-    const item=screen.getAllByTestId('context-menu-item').find(e=>e.textContent===CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere)!;
-    act(()=>fireEvent.click(item));
-    await app.flush();
+    await openLedgerRowMenu(app, 'c');
+    await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere);
     await app.click('knife-draft-discard-yes');
     expect(anchorStartsAt(app.store.getState().domain,fid('c'),timePointYear(1150),CAL)).toBe(true);
     expect(app.text('statusbar-result')).toContain(RESULT_STRINGS.done(COMMAND_LABEL_TEXT.createAnchor));

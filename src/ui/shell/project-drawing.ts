@@ -1,4 +1,4 @@
-// B35: 文書の入れ替え前に読む、道具の下書きの同一性。下書きを変更しない。
+// 文書の入れ替え前に読む、道具の下書きの同一性。下書きを変更しない。
 import { useEffect, useRef } from 'react';
 
 import type { FeatureId } from '../../domain/ids';
@@ -38,9 +38,8 @@ export function readProjectDrawing(store: object): object | null {
 }
 
 /**
- * 重なりの画面で止まっている、描いた形を持たない変更（存続期間・頂点の削除・移動・結合・
- * 所属変更など）。終了と文書の入れ替えの確認だけが参照する。「描きかけ」と表示すると、何も
- * 描いていない利用者に対して事実と異なるため分ける（B456）。
+ * 重なりの解決の画面で止まっている、形を描いていない変更（存続期間・所属変更など）。
+ * 何も描いていないので「作図中」とは分けて伝える。
  */
 export function usePausedChange(store: object, read: () => object | null): void {
   useReader(pausedChangeReaders, store, read);
@@ -50,10 +49,7 @@ export function readPausedChange(store: object): object | null {
   return readFirst(pausedChangeReaders, store);
 }
 
-/**
- * 面と頂点の移動・頂点の削除・存続期間の編集のうち、確定の計算が終わっていない変更（B490）。終了時と文書の入れ替え
- * 時の確認でのみ参照する。
- */
+/** 確定の計算が終わっていない変更（移動・頂点の削除・存続期間の編集・穴と飛び地）。 */
 export function useCalculatingEdit(store: object, read: () => object | null): void {
   useReader(calculatingEditReaders, store, read);
 }
@@ -65,11 +61,10 @@ export function readCalculatingEdit(store: object): object | null {
 const baselineReaders = new WeakMap<object, Set<() => FeatureId | null>>();
 
 /**
- * 面・線の追加の見張りが保持している選択の基準（最後に選んでいた地物）を、生で読める形で
- * 公開する。選択を外している間にその地物を終わらせる形は、確定で選択が
- * 基準へ戻るだけなので描きかけは残る。終了側の判定が現在の選択（空）だけを見ると
- * 「選択が動いた」と読んで聞きすぎるため、基準そのものを渡す。基準が空（未選択で
- * 描き始めた）と、追加の道具が無い形（`undefined`）は区別する。
+ * 面・線の追加を始めたときに選んでいた地物。
+ *
+ * 選択を外している間は、いまの選択だけを見ると「選択が変わった」と判断して余計に聞くので、これを
+ * 使う。何も選ばずに描き始めた場合（空）と、追加のツールが無い場合（`undefined`）は区別する。
  */
 export function useAddDrawingSelectionBaseline(store: object, read: () => FeatureId | null): void {
   const latest = useRef(read);

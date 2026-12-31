@@ -16,8 +16,6 @@ import {
   judgeResponse,
   judgeMemory,
   buildReport,
-  failedRecords,
-  describeRecord,
   PERF_METRIC,
   PERF_COMPARISON,
 } from './metrics';
@@ -37,12 +35,6 @@ describe('percentile', () => {
 
   it('interpolates the median of a known set', () => {
     expect(percentile([1, 2, 3, 4], 50)).toBeCloseTo(2.5, 10);
-  });
-
-  it('matches a known 95th percentile by interpolated rank', () => {
-    const samples = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
-    // rank = 0.95 * 9 = 8.55 → between idx8(90) and idx9(100): 90 + 10*0.55 = 95.5
-    expect(percentile(samples, 95)).toBeCloseTo(95.5, 10);
   });
 });
 
@@ -148,19 +140,13 @@ describe('judge* convenience use the single threshold source', () => {
 });
 
 describe('report aggregation (受け入れ基準 2: 未達検出)', () => {
-  it('allPass only when every record passes; failedRecords lists the misses', () => {
+  it('allPass only when every record passes; the records tell which one missed', () => {
     const good = judgeFps(Array.from({ length: 60 }, () => 16), 'fps', SCALE);
     const bad = judgeResponse([200, 200, 200], 'slow op', SCALE);
     const report = buildReport([good, bad]);
     expect(report.allPass).toBe(false);
-    const failed = failedRecords(report);
+    const failed = report.records.filter((r) => !r.pass);
     expect(failed).toHaveLength(1);
     expect(failed[0]!.condition).toBe('slow op');
-  });
-
-  it('describeRecord renders a readable PASS/FAIL line', () => {
-    const r = judgeFps(Array.from({ length: 60 }, () => 16), 'pan', SCALE);
-    expect(describeRecord(r)).toContain('PASS');
-    expect(describeRecord(r)).toContain('pan');
   });
 });

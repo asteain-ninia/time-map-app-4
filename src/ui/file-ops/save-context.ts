@@ -1,23 +1,7 @@
-// UI layer (U39): the SAVE CONTEXT — the session-level file-operation state that
-// a destructive operation must initialise as ONE unit (教訓 5.36 / FR-03 / FR-107).
+// 保存先などの状態。新規・読み込み・保存のたびに、丸ごと差し替える（教訓 §5.36）。
+// 一部だけを差し替えると、画面のプロジェクトと保存先が食い違う。
 //
-// 教訓 5.36 適用 (spec §D): a new project (and a freshly LOADED project) must
-// initialise NOT just the displayed domain data but, AS THE SAME save context,
-// also: the save-target path, the project metadata and the backup target. This module
-// owns that bundle as ONE immutable value built ONCE (`buildNewProjectContext` /
-// `contextForLoadedFile`), so a path can never be
-//「表示だけ差し替えて保存先を取り残す」(受け入れ基準 4). The unsaved-changes flag is NOT
-// part of it: the single dirty truth is the session store's `projectDirty`
-// (spec §B 単一基準 / 教訓 5.30), which the LOAD / NEW reflect sets in the same
-// transition that swaps the domain (clean, except a project opened from a backup
-// generation and repaired, which is not on disk and starts dirty). The exit-confirmation
-// guard (FR-107) is likewise not part of it: it is always armed and asks whenever that
-// flag is up.
-//
-// This is pure & framework-free (受け入れ基準 7): the React shell holds an instance
-// and swaps it wholesale; the bundle and its builders are unit-testable with no
-// Electron. The DISPLAYED domain truth is owned elsewhere (domain/persistence);
-// this module carries only the file-operation session state around it.
+// 未保存の変更があるかは、ここには持たない。ストアの `projectDirty` だけで見る。
 
 import { PRESET_BASEMAP_ID, FULL_WORLD_META } from '../../domain/basemap/preset';
 import type { DomainProject, ProjectSettings } from '../../domain/persistence/index';
@@ -26,107 +10,49 @@ import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 import { toPersistedUiSettings } from './ui-settings-bridge';
 
 /**
- * Project-level metadata that is part of the save context (spec §D メタdata). Kept
- * minimal here (name / description); richer metadata lives in the persisted
- * manifest. Re-initialised together with the rest of the context on new-project.
- */
-export interface ProjectMetadata {
-  readonly name: string;
-  readonly description: string;
-}
-
-/** Empty metadata for a brand-new, never-named project. */
-export const EMPTY_PROJECT_METADATA: ProjectMetadata = {
-  name: '',
-  description: '',
-};
-
-/**
- * The complete file-operation save context (spec §D). Built as ONE value so every
- * destructive transition (new / load) replaces ALL of it atomically:
- *   - `savePath`: the current save-target absolute path, or null when undetermined
- *     (新規プロジェクトで一度も保存していない). A null path routes 保存 → 名前を付けて保存.
- *   - `metadata`: project name / description.
- *   - `baseMapId`: the background base-map reference; a new project uses the preset
- *     出界図 (FR-03). A loaded project carries the file's reference.
- *   - `backupTarget`: the generation-backup target (= the save path). A new project
- *     has no backup series yet, so it does NOT inherit the previous project's
- *     series (spec §D バックアップ対象). Mirrors `savePath`.
+ * 保存先などの状態。`savePath` は今の保存先の絶対パスで、未確定なら null。null なら、
+ * 保存は名前を付けて保存になる。
  */
 export interface SaveContext {
   readonly savePath: string | null;
-  readonly metadata: ProjectMetadata;
-  readonly baseMapId: string;
-  readonly backupTarget: string | null;
   /**
-   * 保存先を **取り下げた** 状態か（{@link contextWithoutSaveTarget}）。
-   *
-   * 読み込みは成功してドメインは差し替わったのに、保存先を main へ確定する通信に失敗した
-   * ときだけ真になる。`savePath` は null だが、**これは「新規プロジェクト」ではない**
-   * ——画面に「（新規・未保存）」と出すと、読み込んだはずのファイルが無かったことに
-   * されたように見える。「保存先: 未確定」と出し分けるための印である。
+   * 保存先を取り下げたか（{@link contextWithoutSaveTarget}）。ファイルは開けたが、保存先の確定に
+   * 失敗したときだけ真。新規ではないので、「（新規・未保存）」でなく「保存先: 未確定」と表示する。
    */
   readonly destinationRetracted: boolean;
   /**
-   * **世代から開いた**ときだけ付く「何の、いつの世代か」（増分 8D / 設計書 §E.1 の V14）。
-   * このとき `savePath` は null（＝次の保存は「名前を付けて保存」）で、アプリバーは
-   * 「〈元の名前〉（…の世代から復旧・保存先は未確定）」と出す。保存できたら消える。
+   * 世代から開いたときの、元のファイルと世代の日時。このとき `savePath` は null。保存できたら
+   * 消える。
    */
   readonly restoredFrom: RestoredFrom | null;
 }
 
-/**
- * Build the save context for a NEW project (spec §D / 教訓 5.36). Initialises ALL
- * fields together: empty path (→ 名前を付けて保存 on first save), empty metadata,
- * the PRESET 出界図 background (FR-03), and no backup series. Returns a fresh value each call (no shared mutable default).
- *
- * The displayed DOMAIN state (地物 0 件の空プロジェクト) is initialised by the
- * caller against the domain/persistence empty-project factory and committed in the
- * SAME transition as this context (受け入れ基準 4: 同時初期化), so neither half is
- * left stale.
- */
-/**
- * ホストへ上げる「保存の素性」（設計書 §H.6 / V12）。ウィンドウタイトルと状態行が読む。
- *
- * `savePath` は SaveContext と同じ値の写しで、`savedAtMs` は **セッションの事実** である
- * （文書の属性ではないので SaveContext には入れない）。プロジェクトを開き直すと null に戻る
- * ——「このセッションでまだ一度も保存していない」を「未保存」と出すため。
- */
+/** App へ知らせる、保存の状態。タイトルと状態行が使う。 */
 export interface SaveStatus {
   /** いまの保存先の絶対パス。null = 保存先が決まっていない新規。 */
   readonly savePath: string | null;
-  /** 最後に保存できた時刻（epoch ms）。null = このセッションでまだ保存していない。 */
+  /** 最後に保存できた時刻（epoch ms）。null は、開いてからまだ保存していない。 */
   readonly savedAtMs: number | null;
   /**
-   * 自動保存が本体ファイルへ書き込める状態か（A4-a）。false のときは「保存先が未確定」か「その
-   * 保存先への上書きを利用者がまだ確認していない」ため、自動保存はティックのたびに**通知せず
-   * 何もしない**。何も表示しないと「5 分ごとに保存されているはず」という誤解のまま作業が進むので、
-   * 状態行の最終保存の枠に控えめに表示する（設計書 §H.5: 状態は常設の場所に出す）。
+   * 自動保存を実行できる状態か。保存先が未確定か、上書きをまだ確認していなければ偽。自動保存は
+   * 何もしないので、状態行の「最終保存」の枠に、そのことを表示する。
    */
   readonly autoSaveArmed: boolean;
-  /**
-   * 保存先を取り下げた状態かどうか（読み込みは成功したが、保存先の確定に失敗した）。画面には
-   * 「（新規・未保存）」ではなく「保存先: 未確定」と表示する。
-   */
+  /** 保存先を取り下げたか。画面には「保存先: 未確定」と出す。 */
   readonly destinationRetracted: boolean;
-  /** 世代から開いて、まだどこにも保存していないとき（増分 8D）。null = そうではない。 */
+  /** 世代から開いて、まだどこにも保存していないとき。null = そうではない。 */
   readonly restoredFrom: RestoredFrom | null;
   /**
-   * 直前の自動保存に失敗した理由の文（B201）。null は成功しているか、まだ試行していない状態を表す。
-   * 自動保存は状態行の「直前の結果」を書き替えない（A4-c）ため、失敗した内容は「最終保存」の枠に表示する。
-   * 次に保存に成功したとき（手動・自動とも）と、別の文書へ差し替えたときに消える。
+   * 直前の自動保存が失敗した理由。成功したか、まだ実行していなければ null。「最終保存」の枠に
+   * 表示する。次に保存できたとき（手動保存も含む）と、別の文書へ切り替わったときに消える。
    */
   readonly autoSaveFailure: string | null;
 }
 
 /**
- * 上書き確認から戻ってきたときに、**本当にその先へ書いてよいか**を決める（A2）。
- *
- * 確認ダイアログを出している間にプロジェクトが差し替わりうる（読み込み・新規・
- * ドラッグ＆ドロップ）。**確認したファイルと実際に書かれるファイルが入れ替わる**のが
- * 増分 1 の検証で見つかった唯一の「致命」だった。だから確認を出した時点の保存先と
- * 保存文脈の世代を控えておき、戻ってきたときに突き合わせる。世代が動いていなければ
- * 何も起きていないので素通し、動いていたら**保存先が同じときだけ**書く。
+ * 上書きの確認から戻ったときに、書き込んでよいかを判定する。確認中にプロジェクトが切り替わると、
+ * 確認したファイルとは別のファイルへ書き込んでしまう。確認前の保存先と番号を控えておき、番号が
+ * 変わっていたら、保存先が同じときだけ書き込む。
  */
 export const SAVE_AFTER_CONFIRM = {
   /** そのまま保存してよい。 */
@@ -163,104 +89,59 @@ export function decideSaveAfterConfirm(input: {
 export function buildNewProjectContext(): SaveContext {
   return {
     savePath: null,
-    metadata: EMPTY_PROJECT_METADATA,
-    // FR-03: a new project shows the preset 出界図 as its background.
-    baseMapId: PRESET_BASEMAP_ID,
-    backupTarget: null,
     // 保存先が無いのは「まだ決めていない」からで、取り下げたからではない。
     destinationRetracted: false,
     restoredFrom: null,
   };
 }
 
-/**
- * Build the save context for a successfully LOADED file (spec §D 同じ保存文脈). The
- * load establishes a new save baseline: the load path becomes the save path AND
- * the backup target, and metadata + base-map come from the file.
- */
-export function contextForLoadedFile(args: {
-  readonly path: string;
-  readonly metadata: ProjectMetadata;
-  readonly baseMapId: string;
-}): SaveContext {
+/** ファイルを開いたときの状態。開いたファイルが保存先になる。 */
+export function contextForLoadedFile(args: { readonly path: string }): SaveContext {
   return {
     savePath: args.path,
-    metadata: args.metadata,
-    baseMapId: args.baseMapId,
-    backupTarget: args.path,
     destinationRetracted: false,
     restoredFrom: null,
   };
 }
 
 /**
- * **世代から開いた**ときの保存文脈（増分 8D / 設計書 §E.1 の V14・§J.4 の #9 の ④）。
- *
- * 読み込みと同じく新しい文脈にするが、**保存先は確定させない**: `savePath` と
- * `backupTarget` は null で、次の保存は必ず「名前を付けて保存」へ落ちる（{@link needsSaveAs}）。
- * 世代そのもののパスを保存先にすると、次の Ctrl+S が世代を上書きする（設計書 §O の GPT V14）。
- * 主プロセスの側も同じ規則で保存先を未確定へ戻すので、両側のどちらか一方が壊れても
- * 世代は上書きされない。
+ * 世代から開いたときの状態。保存先は確定しない。世代のパスを保存先にすると、次の保存で世代が
+ * 上書きされる。メインプロセスの側も、同じように確定しない。
  */
-export function contextForRestoredBackup(args: {
-  readonly restoredFrom: RestoredFrom;
-  readonly metadata: ProjectMetadata;
-  readonly baseMapId: string;
-}): SaveContext {
+export function contextForRestoredBackup(args: { readonly restoredFrom: RestoredFrom }): SaveContext {
   return {
     savePath: null,
-    metadata: args.metadata,
-    baseMapId: args.baseMapId,
-    backupTarget: null,
     destinationRetracted: false,
     restoredFrom: args.restoredFrom,
   };
 }
 
-/**
- * Apply a successful SAVE to a context (spec §A 保存後): adopt the (possibly new,
- * from 名前を付けて保存) path as the save path AND backup target. Returns a new value
- * (immutable).
- */
+/** 保存できた後の状態。書いた先が保存先になる。 */
 export function contextAfterSave(context: SaveContext, savedPath: string): SaveContext {
   return {
     ...context,
     savePath: savedPath,
-    backupTarget: savedPath,
     // 書けたのだから宛先は確定している。
     destinationRetracted: false,
-    // 世代から開いたあとでも、書けた先が新しい保存先になる（増分 8D）。
+    // 世代から開いたあとでも、書けた先が新しい保存先になる。
     restoredFrom: null,
   };
 }
 
 /**
- * Clear the SAVE TARGET from a context so the next 保存 routes to 名前を付けて保存
- * (HIGH-2 fail-safe). Used when the renderer already adopted a loaded file's path but
- * main's `currentPath` was NOT actually promoted onto it (the load-commit IPC failed):
- * a plain 保存 would then atomic-write THIS project's content to the PREVIOUS file's path.
- * Nulling `savePath` (and its mirror `backupTarget`) makes {@link needsSaveAs} true, so
- * main is asked for a fresh destination instead of silently targeting the wrong file. The
- * rest of the context (metadata / baseMapId) is untouched — only the
- * destination is retracted. Returns a new value (immutable).
+ * 保存先を取り下げた状態。ファイルは開けたが、メインプロセスが保存先を確定できなかったときに使う。
+ * 取り下げないと、次の保存で、前のファイルへこのプロジェクトが書き込まれる。
  */
 export function contextWithoutSaveTarget(context: SaveContext): SaveContext {
-  return { ...context, savePath: null, backupTarget: null, destinationRetracted: true };
+  return { ...context, savePath: null, destinationRetracted: true };
 }
 
-/**
- * Whether a 保存 must route to 名前を付けて保存 (spec §A): true when the save path is
- * undetermined (a new project that has never been saved). Single decision the save
- * command consults so both the menu 保存 and the guard's 保存 branch agree (教訓 5.30).
- */
+/** 保存に、名前を付けて保存が要るか（保存先が未確定か）。 */
 export function needsSaveAs(context: SaveContext): boolean {
   return context.savePath === null;
 }
 
-/**
- * Default project settings for a brand-new empty project (FR-03 / spec §D). 測地の値（赤道長・
- * 扁平率）の既定はここに無い ―― `DEFAULT_PROJECT_SETTINGS` の 1 か所だけ（現状.md の B326）。
- */
+/** 新規のプロジェクトの設定。赤道の長さと扁平率の既定は、`DEFAULT_PROJECT_SETTINGS` にある。 */
 const NEW_PROJECT_SETTINGS: ProjectSettings = {
   calendarId: 'gregorian',
   gridSpacingDeg: 10,
@@ -268,22 +149,13 @@ const NEW_PROJECT_SETTINGS: ProjectSettings = {
   autoColorDefault: true,
 };
 
-/**
- * Build the empty DOMAIN project for a new project (spec §D / FR-03): 地物 0 件,
- * the preset 出界図 background, and default settings. Committed in the SAME
- * transition as {@link buildNewProjectContext} so the displayed data and the save
- * context are never left half-initialised (受け入れ基準 4: 同時初期化). A fresh
- * value each call (no shared mutable default).
- */
+/** 新規の、空のプロジェクト。地物は無く、背景地図は同梱のもの。呼ぶたびに新しい値を返す。 */
 export function buildEmptyProject(): DomainProject {
   return {
     histories: [],
     settings: NEW_PROJECT_SETTINGS,
     baseMap: { source: PRESET_BASEMAP_ID, meta: FULL_WORLD_META },
-    // A new project starts at the DEFAULT UI settings (FR-109 既定値). Folding
-    // them in here means a new project SERIALIZES its settings (a save right after 新規
-    // round-trips the defaults) AND the new-project path can hydrate the store from a
-    // single source — the same defaults the store itself initialises with (単一の真実源).
+    // 画面の設定の既定。ストアの既定と同じ。
     uiSettings: toPersistedUiSettings(DEFAULT_PROJECT_SETTINGS),
   };
 }

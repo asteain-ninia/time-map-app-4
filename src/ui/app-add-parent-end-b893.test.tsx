@@ -2,27 +2,22 @@
 // 歴史の錨の終了・飾りの終了年・地物の存在の終了を区別する。App の追加操作で確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
+import { setEndWithChildren } from '../domain/anchor-series';
 import { isAreaFeature } from '../domain/feature';
 import type { FeatureHistory } from '../domain/persistence/serialize';
+import { getCalendar } from '../domain/time/calendar';
 import { timePointYear as Y, timePointYearMonthDay as D } from '../domain/time/time-point';
 import type { DomainProject } from '../domain/persistence';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featuresAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -57,6 +52,7 @@ function project(): DomainProject {
   const soleAnchor = sole.series.entries[0]!;
   const soleArea = soleAnchor.anchor.snapshot.features.find(isAreaFeature)!;
   const soleRecord = { ...soleArea, directDomain: true as const };
+  const together = history('together', [{ year: 1000, end: 1500, features: [withName(aggregate('together'), '下位領域ごと終わる国')], vertices: [] }]);
   return { ...buildEmptyProject(), histories: [
     fixed,
     { ...rename, series: { entries: [{ ...original, end: Y(1200) }, nextEntry] } },
@@ -66,13 +62,15 @@ function project(): DomainProject {
     child,
     history('country', [{ year: 1000, end: 1500, features: [withName(aggregate('country'), '直轄だけの国')], vertices: [] }]),
     { ...sole, series: { entries: [{ ...soleAnchor, anchor: { ...soleAnchor.anchor, snapshot: { ...soleAnchor.anchor.snapshot, features: [soleRecord] } } }] } },
+    { ...together, series: setEndWithChildren(together.series, Y(1500), true, getCalendar('gregorian')) },
+    leaf('together-child', '一緒に終わる州', 55, 30, undefined, 'together'),
     history('absent', [{ year: 1000, features: [withName(aggregate('absent'), '不在国')], vertices: [] }]),
     history('old-child', [{ year: 1000, end: 1100, features: [leafTile('old-child', 55, 10, 12, 12, 'absent').feature], vertices: leafTile('old-child', 55, 10, 12, 12, 'absent').vertices }]),
   ] };
 }
 
 async function mounted(p = project()): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, p);
+  const app = await mountApp(latestStore, p);
   expect(app.has('repair-dialog'), app.text('repair-dialog')).toBe(false);
   expect(app.store.getState().domain.histories.map((h) => h.featureId)).toEqual(p.histories.map((h) => h.featureId));
   await app.moveTo(1150);
@@ -105,6 +103,8 @@ describe('B893: 面追加時の上位領域の終了時点', () => {
       agg: '下位領域で続く国（現在の記録では1470年で終了）',
       child: '州（現在の記録では1470年で終了）',
       country: '直轄だけの国（現在の記録では1500年で終了）',
+      together: '下位領域ごと終わる国（現在の記録では1500年で下位領域も一緒に終了）',
+      'together-child': '一緒に終わる州（現在の記録では1500年で下位領域も一緒に終了）',
       absent: '不在国（この年は存在しません）',
     });
     expect([...select.options].every((option) => !option.disabled)).toBe(true);

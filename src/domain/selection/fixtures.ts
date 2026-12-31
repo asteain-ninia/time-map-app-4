@@ -3,6 +3,8 @@
 
 import { createCoordinate } from '../coordinate';
 import { asFeatureId, asVertexId, type FeatureId, type VertexId } from '../ids';
+import type { HitResult } from './contracts';
+import { SELECTION_EVENT, type SelectionEvent } from './reducer';
 
 export function fid(raw: string): FeatureId {
   return asFeatureId(raw);
@@ -28,4 +30,14 @@ export function owners(
   const m = new Map<VertexId, FeatureId>();
   for (const [v, f] of pairs) m.set(vid(v), fid(f));
   return m;
+}
+
+/** 押下の出来事。 */
+export function down(at: ReturnType<typeof coord>, hit: HitResult, shiftHeld = false): SelectionEvent {
+  return { kind: SELECTION_EVENT.PointerDown, at, hit, shiftHeld };
+}
+
+/** 解放の出来事。 */
+export function up(at: ReturnType<typeof coord>): SelectionEvent {
+  return { kind: SELECTION_EVENT.PointerUp, at };
 }

@@ -1,32 +1,8 @@
-// UI layer (U38 / settings): the draft-state + validate + confirm/cancel hook.
+// 設定の画面の、入力中の値を持つ hook。確定で検査し、変わったものだけを書く。プロジェクト設定は
+// 1 回分の「元に戻す」になり、アプリ全体設定は設定ファイルへ書かれる。
 //
-// This is the調停層 (spec §目的): it holds the TRANSIENT draft (project + app
-// settings) while the dialog is open, validates on confirm with the SAME pure
-// functions a non-UI path would use (教訓 5.26), writes ONLY the changed keys
-// through U16's per-scope update actions (no-op guard, 教訓 5.24), and discards the
-// draft on EVERY exit path (教訓 5.2). It never mutates the committed store value
-// until confirm succeeds (教訓 5.22).
-//
-// The committed values (baseline) and the update actions are INJECTED so this
-// hook depends only on a small contract — it never reaches into the store shape
-// itself, and a test can drive it with fakes (教訓 5.33 / 受け入れ基準 3). Project
-// settings route through `commitProjectSettingsChange`（取り消しの 1 手になる命令。1-4。口が
-// 無い器では `updateProjectSetting`）and app settings through `updateAppSetting`
-// （アプリ側の設定ファイル。1-3）; the two save contexts are kept distinct (教訓 5.36 / 受け入れ基準 3).
-//
-// K-6「読むだけ」の関門（教訓 5.13 / 所有者裁定）。
-//
-// 教訓 5.13「表示専用モードでは編集経路を一括無効化する」(引用):「表示専用モードでは、
-// 編集 UI・編集メニュー項目・編集ショートカットを同じ権限判定で一括無効化する。**部品
-// ごとに個別判定を書くと、見た目だけ非表示でショートカットや右クリック操作が残る。**
-// モード境界は共通ヘルパーまたは状態機械で表現する。」
-//
-// 適用: 「読むだけ」の間、プロジェクト設定（＝保存ファイルの中身, FR-109, 教訓 5.36 の
-// 区分）は 1 件も書かない。判定は shell の `canEdit(mode)` **1 本**を `canEdit` 引数と
-// して受け取るだけで、この層は自前のモード判定を持たない。関門は「入力を disabled に
-// する」だけでは足りない（見た目を塞いでも、下書きを別経路で書き換えてから確定させれば
-// 通ってしまう）ので、**書き込みが起きるこの confirm() でもう一度確かめる**。
-// アプリ全体設定（FR-110）は所有者裁定どおり「読むだけ」でも変更できる。
+// 閲覧モードでは、プロジェクト設定を 1 つも書かない。画面で押せなくするだけでは足りないので、
+// 書く直前の confirm() でも確かめる。
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -47,80 +23,62 @@ import {
   validateProjectSettings,
 } from './validation';
 
-// --- The injected store contract (the layer-crossing契約, 教訓 5.33) ----------
-
-/**
- * The slice of U16's store this hook needs. The host binds these to the live
- * store's current values + actions; the hook never inspects the store directly,
- * so it is testable with fakes and the project/app save contexts stay distinct
- * (教訓 5.36).
- */
+/** ストアのうち、ここで使うもの。 */
 export interface SettingsStorePort {
-  /** Current committed PROJECT settings (the baseline; same source as init). */
+  /** 今のプロジェクト設定。 */
   readonly projectSettings: ProjectSettings;
-  /** Current committed APP settings (the baseline). */
+  /** 今のアプリ全体設定。 */
   readonly appSettings: AppSettings;
   /**
-   * 読み込み・新規で更新される世代の印（ストアの `projectLoadNonce`）。変わったら、プロジェクト設定の
-   * 下書きをいまの {@link projectSettings} で作り直す（B215）。前のプロジェクトの値を残すと、入力欄が
-   * 前の値のまま出て、［保存］がその値を新しいプロジェクトへ入れる。
+   * プロジェクトを読み込むたびに変わる番号。変わったら、入力を今の {@link projectSettings} で作り
+   * 直す。そのまま残すと、［保存］したときに前のプロジェクトの値が新しいプロジェクトへ反映される。
    */
   readonly projectLoadNonce: number;
-  /** U16: write ONE project setting (dirty-marks the project, notifies, 教訓 5.35). */
+  /** プロジェクト設定を 1 つ書く。 */
   updateProjectSetting<K extends ProjectSettingKey>(key: K, value: ProjectSettings[K]): void;
   /**
-   * U16: write BOTH timeline-range bounds atomically (finding bughunt2). The
-   * confirm path uses this — never two `updateProjectSetting` calls — for the
-   * timeline keys, because the per-key path derives the range after EACH single
-   * write and a forward range shift ([0,10000]→[20000,30000]) passes through a
-   * transient inverted {newMin, oldMax} that throws. One transaction over the
-   * validated (min < max) pair removes that intermediate inversion.
+   * 時間軸の範囲の両端を一度に書く。1 つずつ書くと、範囲を大きく動かしたとき、途中で最小が最大を
+   * 超えて例外になる。
    */
   setProjectTimelineRangeYears(minYear: number, maxYear: number): void;
   /**
-   * 読み込み中なら true を返し、状態行で理由を表示する（U16）。**確定の前に確認する**: ストアへの書き
-   * 込みは読み込み中は黙って拒否されるため、確認せずに進むと保存できていないのにダイアログが閉じて入力が
-   * 消える。省略時は拒否しない。
+   * 読み込み中なら真を返し、ステータスバーに理由を表示する。確定の前に確認する。読み込み中の書き
+   * 込みは通知なく破棄されるため、確認しないと、保存できていないのに画面が閉じる。未指定なら
+   * 拒否しない。
    */
   refuseEditDuringLoad?(): boolean;
   /**
-   * U16: write ONE app setting (notifies, 教訓 5.35)。プロジェクトは未保存にならない。アプリ側の
-   * 設定ファイルへは `app-settings-sync` が書く（1-3）。
+   * アプリ全体設定を 1 つ書く。プロジェクトは未保存にならない。設定ファイルへは
+   * `app-settings-sync` が書く。
    */
   updateAppSetting<K extends AppSettingKey>(key: K, value: AppSettings[K]): void;
   /**
-   * 変わったプロジェクト設定を、取り消しの **1 手** になる命令として確定する（バグ狩り 2026-11-08-3 の
-   * 1-4。FR-73）。渡すのは検査済みの下書きの全体。合成ルートは App の recordCommand の漏斗へつなぐ
-   * （命令が root.uiSettings.project へ書き、店が写し返す。パレットが変われば自動配色も同じ 1 手）。
-   * **省略可**: 無い（単体テスト・取り消しを使わない器）ときは、従来どおり鍵ごとに店へ書く
-   * （時間軸の 2 つの端は {@link setProjectTimelineRangeYears} で一度に）。その経路は取り消しに載らない。
+   * プロジェクト設定を、1 回分の「元に戻す」として確定する。検査済みの全部を渡す。
+   *
+   * 無ければ、1 つずつストアへ書く。その場合、「元に戻す」には載らない。
    */
   commitProjectSettingsChange?(next: ProjectSettings): void;
   prepareProjectSettingsChange?(next: ProjectSettings): PreparedProjectSettingsChange | null;
   /**
-   * 選択済みの背景地図の画像があるか（バグ狩り 2026-11-08-4 の 1-4）。あれば［保存］は設定が
-   * 変わっていなくても {@link commitProjectSettingsChange} を呼び、画像の差し替えを同じ 1 回の操作に
-   * 含める。
+   * 選んだ背景地図の画像があるか。あれば、設定が変わっていなくても
+   * {@link commitProjectSettingsChange} を呼び、差し替えを同じ変更にまとめる。
    */
   hasStagedBaseMap?(): boolean;
   /** 置いてある背景地図の画像を捨てる（［キャンセル］・閉じるとき）。 */
   discardStagedBaseMap?(): void;
   /**
-   * プロジェクトが切り替わり、プロジェクト設定の入力途中の変更を破棄したことを伝える（B215）。変更が
-   * 無ければ呼ばない。描画ツールが入力途中の操作を破棄したときと同じく、状態行の「直前の結果」へ
-   * 表示する（B112）。
+   * プロジェクトが替わり、入力中のプロジェクト設定を破棄したことを伝える（ステータスバーに
+   * 表示する）。未指定なら呼ばない。
    */
   reportProjectDraftDiscarded?(): void;
 }
 
-// --- Confirm outcome (テスト可能な戻り値, 教訓 5.26) --------------------------
-
 export const CONFIRM_STATUS = {
-  /** Changed keys were written (or it was a clean no-op with no errors). */
+  /** 書いた。 */
   Applied: 'applied',
-  /** Nothing changed; no write, no dirty-mark, no notification (教訓 5.24). */
+  /** 何も変わっていないので、書かなかった。 */
   NoOp: 'noop',
-  /** Validation rejected the draft; the committed value is untouched (教訓 5.22). */
+  /** 断られた。 */
   Rejected: 'rejected',
   PropertyConsent: 'property-consent',
 } as const;
@@ -129,60 +87,45 @@ export type ConfirmStatus = (typeof CONFIRM_STATUS)[keyof typeof CONFIRM_STATUS]
 
 export interface ConfirmResult {
   readonly status: ConfirmStatus;
-  /** The project keys that were written (deterministic order). */
+  /** 書いたプロジェクト設定。 */
   readonly changedProject: readonly ProjectSettingKey[];
-  /** The app keys that were written. */
+  /** 書いたアプリ全体設定。 */
   readonly changedApp: readonly AppSettingKey[];
-  /** The Japanese rejection reasons when status === Rejected (FR-115). */
+  /** 断られた理由。 */
   readonly errors: readonly SettingsValidationError[];
   readonly prepared?: PreparedProjectSettingsChange;
 }
 
-// --- Hook state + actions ----------------------------------------------------
-
 export interface SettingsDialogState {
   readonly projectDraft: ProjectSettings;
   readonly appDraft: AppSettings;
-  /**
-   * The rejection errors from the LAST failed confirm. Cleared ONLY by a
-   * successful confirm, an explicit cancel, or a re-confirm — NOT by unrelated
-   * field edits (教訓 5.12: judgement messages survive unrelated interactions).
-   */
+  /** 直前の確定で断られた理由。ほかの欄を変えても消さず、次の確定かキャンセルで消す。 */
   readonly errors: readonly SettingsValidationError[];
-  /** 変えたのに確定していない欄があるか（プロジェクト設定・アプリ全体設定。B447）。 */
+  /** 変えて確定していない欄があるか。 */
   readonly hasDraft: boolean;
 }
 
 export interface SettingsDialogActions {
-  /** Update one PROJECT draft field (does NOT touch the committed store, 教訓 5.22). */
+  /** プロジェクト設定の入力を変える。 */
   setProjectField<K extends ProjectSettingKey>(key: K, value: ProjectSettings[K]): void;
-  /** Update one APP draft field. */
+  /** アプリ全体設定の入力を変える。 */
   setAppField<K extends AppSettingKey>(key: K, value: AppSettings[K]): void;
-  /**
-   * Validate the draft and, on success, write ONLY the changed keys through the
-   * per-scope U16 actions (no-op guard, 教訓 5.24). Returns the outcome so a
-   * non-UI caller / test can observe it (教訓 5.26).
-   */
+  /** 検査して、変わったものだけを書く。 */
   confirm(approval?: PreparedProjectSettingsChange): ConfirmResult;
   /** 描きかけの確認より前に、書き込まず値の検査だけをする。 */
   validateBeforeConsent(): boolean;
-  /** Discard the draft: reset to baseline + clear errors (教訓 5.2 全経路で破棄). */
+  /** 入力を捨てる。 */
   cancel(): void;
 }
 
 export type UseSettingsDialog = SettingsDialogState & SettingsDialogActions;
 
 /**
- * The settings-dialog hook. Initialises the draft FROM the injected committed
- * values (same source as the baseline used for the no-op diff, 教訓 5.24). The
- * caller re-mounts (or keys) the hook when the dialog opens so the draft is fresh
- * each time (教訓 5.2: a stale draft never leaks across opens).
+ * 設定の画面の hook。画面を開くたびに作り直すので、前の入力は残らない。
  *
- * @param canEdit 編集してよいか（shell の `canEdit(mode)` をそのまま渡す）。false =
- *   「読むだけ」。このときプロジェクト設定は 1 件も書かず、検証もしない（直せない値を
- *   理由に「保存」全体を拒むと、変更できるはずのアプリ全体設定まで巻き添えになる）。
- *   必須引数にしてあるのは、呼ぶ側に「どちらなのか」を必ず決めさせるためで、既定値を
- *   与えて黙って編集可へ倒れる（＝関門が消える）事故を避ける（教訓 5.13）。
+ * @param canEdit プロジェクト設定を変えてよいか。偽なら書かず、検査もしない。直せない値を
+ * 理由に、アプリ全体設定まで保存できなくなるため。渡し忘れると制限が抜けるので、
+ * 省けないようにしてある。
  */
 export function useSettingsDialog(
   store: SettingsStorePort,
@@ -192,12 +135,10 @@ export function useSettingsDialog(
   const [appDraft, setAppDraft] = useState<AppSettings>(store.appSettings);
   const [errors, setErrors] = useState<readonly SettingsValidationError[]>([]);
 
-  // B215: プロジェクト設定の下書きの世代と、編集途中かどうかを比較する基準値（作成時または最後に
-  // 確定したときの値）。読み込みや新規作成で世代が変わったら、下書きを現在のプロジェクトの値で作り
-  // 直す。編集途中（基準値から変更した欄）があれば、破棄した旨を表示する。確定した値は
-  // 編集途中ではない（保存とバックアップの確認待ちでは、確定した後もダイアログが開いたままになる）。
-  // アプリ全体設定の下書きとその拒否理由はプロジェクトに属さない（1-3）ので残し、それ以外の理由
-  // （破棄した下書きの理由・読み込み中の拒否理由）は消す。
+  // 今の入力を、どのプロジェクトのどの値から始めたか。プロジェクトが替わったら作り直し、
+  // 変えた欄があれば、捨てたことを知らせる。確定した値は、変えた欄に数えない。
+  //
+  // アプリ全体設定の入力と、その断りの理由は、プロジェクトが替わっても残す。
   const seedRef = useRef({
     nonce: store.projectLoadNonce,
     settings: store.projectSettings,
@@ -214,9 +155,8 @@ export function useSettingsDialog(
     setErrors((prev) => prev.filter(isAppSettingError));
     if (typed) store.reportProjectDraftDiscarded?.();
   }, [store, projectDraft]);
-  // B603: アプリ全体設定は、画面を開いている間にも有効な値が変わる（前に保存した値を書き込めず、
-  // ストアがディスクの値へ戻したときなど）。変更していない欄は有効な値に合わせ、入力した欄はそのまま
-  // 残す。合わせないと、有効でない値が欄に残り、［保存］を押したときにそれが書き込まれる。
+  // アプリ全体設定は、画面を開いている間にも変わる（書き込めずに戻したときなど）。触っていない
+  // 欄は、今の値に合わせる。合わせないと、［保存］で古い値が書かれる。
   useEffect(() => {
     const seed = seedRef.current;
     if (seed.appliedApp === store.appSettings) return;
@@ -227,13 +167,8 @@ export function useSettingsDialog(
 
   const setProjectField = useCallback(
     <K extends ProjectSettingKey>(key: K, value: ProjectSettings[K]) => {
-      // Draft-only write (教訓 5.22). Errors are NOT cleared here (教訓 5.12).
-      //
-      // ここは「読むだけ」でも塞がない。下書きは確定するまで誰にも影響しないうえ、
-      // ここを塞ぐと関門が「下書きを書けないこと」に化けてしまい、本当の関門
-      // （confirm() の権限再確認）が効いているかどうかを試せなくなる。テストは
-      // わざとここから下書きを汚してから confirm() を呼び、1 件も書かれないことを
-      // 確かめている（見た目だけの封鎖になっていない証, 教訓 5.13）。
+      // 拒否の理由は、ここでは消さない。閲覧モードでも止めない。止めるのは confirm() で、
+      // テストでもそれを確かめている。
       setProjectDraft((d) => ({ ...d, [key]: value }));
     },
     [],
@@ -246,10 +181,7 @@ export function useSettingsDialog(
     [],
   );
 
-  /**
-   * プロジェクト設定が変更されており、読み込み中なら真。アプリ全体設定だけなら拒否しない（ストアと
-   * 同じ。アプリ全体設定はプロジェクトの内容ではない＝1-3）。
-   */
+  /** プロジェクト設定が変わっていて、読み込み中か。アプリ全体設定だけなら断らない。 */
   const refusedDuringLoad = (changedProject: readonly ProjectSettingKey[]): boolean =>
     (changedProject.length > 0 || store.hasStagedBaseMap?.() === true) &&
     store.refuseEditDuringLoad?.() === true;
@@ -271,16 +203,11 @@ export function useSettingsDialog(
   const confirm = useCallback((approval?: PreparedProjectSettingsChange): ConfirmResult => {
     const refused: ConfirmResult = { status: CONFIRM_STATUS.Rejected, changedProject: [], changedApp: [], errors: [] };
     if (approval !== undefined && !canEdit) return refused;
-    // K-6「読むだけ」のチェック（教訓 5.13）。ここが**実際に書き込む唯一の場所**なので、見た目
-    // （disabled）とは別にもう一度権限を確認する。プロジェクト設定は 1 件も書き込まず、検証もしない
-    // — 「読むだけ」では修正できない値を理由に確定全体を拒否すると、裁定で「変更してよい」とされた
-    // アプリ全体設定まで保存できなくなる。早い段階で分岐しているのは、以降の処理（プロジェクト側の
-    // 検証・タイムライン・パレットの原子的経路）を丸ごとスキップすることを一目で
-    // 分かるようにするため（教訓 5.9: 排他分岐が重要処理を黙って飛ばしていないか）。
+    // 閲覧モード。プロジェクト設定は書かず、検査もせず、アプリ全体設定だけを保存する。
     if (!canEdit) {
       const appOnlyV = validateAppSettings(appDraft);
       if (!appOnlyV.ok) {
-        setErrors(appOnlyV.errors); // 教訓 5.12: 再確定まで理由を残す。
+        setErrors(appOnlyV.errors); // 再確定まで理由を残す。
         return {
           status: CONFIRM_STATUS.Rejected,
           changedProject: [],
@@ -304,15 +231,13 @@ export function useSettingsDialog(
       };
     }
 
-    // Re-validate at the confirm entry with the SAME pure functions (教訓 5.26).
     const { projectV, appV, errors: all } = validateEditable();
     if (!projectV.ok || !appV.ok) {
-      setErrors(all); // Replaces the previous reason on re-confirm (教訓 5.12).
+      setErrors(all);
       return { status: CONFIRM_STATUS.Rejected, changedProject: [], changedApp: [], errors: all };
     }
 
-    // No-op guard: only write keys that actually changed (教訓 5.24). Baseline is
-    // the SAME committed source the draft initialised from (教訓 5.24).
+    // 変わったものだけを書く。
     const changedProject = changedProjectKeys(store.projectSettings, projectV.value);
     const changedApp = changedAppKeys(store.appSettings, appV.value);
     if (refusedDuringLoad(changedProject)) {
@@ -325,9 +250,8 @@ export function useSettingsDialog(
       };
     }
 
-    // 1-4: 取り消しの関数があれば、変更されたプロジェクト設定をすべてまとめて 1 つの命令で確定する
-    // （パレットも時間軸の範囲も同じ 1 回の操作）。キーごとにストアへ書く経路は取り消し履歴に
-    // 載らず、直後の Ctrl+Z がその前の別の編集を黙って取り消してしまっていた。
+    // すべてを 1 つのコマンドで確定する。1 つずつ更新すると履歴に載らず、直後の Ctrl+Z が、その前の
+    // 別の編集を取り消してしまう。
     const commitProjectSettingsChange = store.commitProjectSettingsChange;
     const stagedBaseMap = store.hasStagedBaseMap?.() === true;
     if (approval !== undefined) {
@@ -342,14 +266,10 @@ export function useSettingsDialog(
     } else if ((changedProject.length > 0 || stagedBaseMap) && commitProjectSettingsChange !== undefined) {
       commitProjectSettingsChange(projectV.value);
     } else {
-      // 取り消しの口が無い器（単体テストなど）: 従来どおり鍵ごとに店へ書く。
-      // finding bughunt2: the two timeline bounds MUST be written in ONE transaction
-      // (writing them one-by-one passes through a transient inverted range that
-      // throws in deriveTimelineState). The whole draft is already validated above
-      // (min < max), so the pair is safe.
+      // 1 つずつストアへ書く。時間軸の範囲の両端だけは一度に書く。
       const timelineChanged = changedProject.some(isTimelineKey);
       for (const key of changedProject) {
-        if (isTimelineKey(key)) continue; // handled atomically below
+        if (isTimelineKey(key)) continue;
         writeProject(store, projectV.value, key);
       }
       if (timelineChanged) {
@@ -362,11 +282,11 @@ export function useSettingsDialog(
     for (const key of changedApp) {
       writeApp(store, appV.value, key);
     }
-    // 確定した下書きは、このあとプロジェクトが替わっても入力途中ではない（B215）。比べるのは
-    // 下書きそのもの（検査で整えた値と比べると、整えただけの欄を入力途中とみなす）。
+    // 確定した入力は、プロジェクトが替わっても「破棄した」に数えない。検証で整えた値ではなく、
+    // 入力そのものを保持する。整えた値と比べると、整えただけの欄まで変更したとみなしてしまう。
     seedRef.current = { ...seedRef.current, settings: projectDraft, app: appDraft };
 
-    setErrors([]); // A successful confirm clears the reason (教訓 5.12).
+    setErrors([]);
     const status =
       changedProject.length === 0 && changedApp.length === 0 && !stagedBaseMap
         ? CONFIRM_STATUS.NoOp
@@ -375,8 +295,7 @@ export function useSettingsDialog(
   }, [projectDraft, appDraft, store, canEdit, validateEditable]);
 
   const cancel = useCallback(() => {
-    // Discard the transient draft on the cancel path (教訓 5.2). Re-seed from the
-    // committed baseline; clear the rejection reason (explicit close契機, 教訓 5.12).
+    // 今の設定に戻し、断りの理由も消す。
     setProjectDraft(store.projectSettings);
     seedRef.current = {
       nonce: store.projectLoadNonce,
@@ -390,8 +309,8 @@ export function useSettingsDialog(
     store.discardStagedBaseMap?.();
   }, [store]);
 
-  // 比較対象は、作成時および最後に確定したときの値。確定後も画面が開いたままの間（世代数の
-  // 確認待ち）は、入力を終えた値を数えない。確定・取りやめでは必ず `setErrors` で再描画する。
+  // 作成したときか、最後に確定したときの値と比べる。確定の後も画面が開いていること（世代の
+  // 確認待ち）があるため。
   const hasDraft =
     changedProjectKeys(seedRef.current.settings, projectDraft).length > 0 ||
     changedAppKeys(seedRef.current.app, appDraft).length > 0;
@@ -404,17 +323,15 @@ const LOAD_REFUSAL_ERRORS: readonly SettingsValidationError[] = [
   { field: 'documentLoad', message: APP_STRINGS.editRefusedDuringLoad },
 ];
 
-/** アプリ全体設定の欄への断りの理由か（プロジェクトが替わっても残す。B215）。 */
+/** アプリ全体設定の欄への断りか。プロジェクトが替わっても残す。 */
 function isAppSettingError(error: SettingsValidationError): boolean {
   return (APP_SETTING_KEYS as readonly string[]).includes(error.field);
 }
 
-/** The two timeline-range bound keys, written atomically (finding bughunt2). */
+/** 時間軸の範囲の両端。一度に書く。 */
 function isTimelineKey(key: ProjectSettingKey): boolean {
   return key === 'timelineMinYear' || key === 'timelineMaxYear';
 }
-
-// --- Type-preserving single-key writers (avoid an unsafe cast) ----------------
 
 function writeProject<K extends ProjectSettingKey>(
   store: SettingsStorePort,

@@ -5,29 +5,21 @@
 
 import { act, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { FEATURE_KIND } from '../domain/feature';
-import type { DomainProject } from '../domain/persistence';
 import { timePointYear } from '../domain/time/time-point';
 import { getVertex } from '../domain/vertex';
 
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, verticesAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const tile = (id: string, w: number, s: number, width: number, height: number) => {
   const { feature, vertices } = leafTile(id, w, s, width, height);
@@ -48,7 +40,7 @@ const selected = (app: AppBench): string[] => [...app.store.getState().selection
 it.each([['そのまま確定する', false], ['重なりを解決して確定する', true]] as const)('%sと、隣の頂点に替わった頂点を選んだままで、取り消し・やり直しの後も選んだまま', async (_, overlaps) => {
   // a の角 (20,20) を、n の角 (28,20) へ動かす。b があれば、動かした a の東の辺が b に重なる。
   const histories = [tile('a', 0, 0, 20, 20), tile('n', 28, 20, 10, 10), ...(overlaps ? [tile('b', 23, 10, 10, 5)] : [])];
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, { ...buildEmptyProject(), histories });
+  const app = await mountApp(latestStore, { ...buildEmptyProject(), histories });
   await app.moveTo(1100);
   await app.click('mode-view');
   await app.click('feature-list-item-a');

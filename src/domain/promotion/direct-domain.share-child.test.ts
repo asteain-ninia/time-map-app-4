@@ -9,59 +9,38 @@ import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { createAggregateFeature, createLeafFeature, type LeafFeature } from '../feature';
-import { wrapLonDeg } from '../geo/index';
+import { createAggregateFeature, type Feature } from '../feature';
 import type { GeoRing } from '../geometry/index';
 import { buildForest } from '../hierarchy/forest';
-import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
-import { RING_KIND, createShape, createTerritoryRing } from '../ring';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { asFeatureId, type FeatureId, type VertexId } from '../ids';
+import { RING_KIND } from '../ring';
+import { createVertexStore, type Vertex } from '../vertex';
 
 import { buildDirectDomainForLeaf, type DirectDomainForLeafResult } from './promote';
+import { box, outerRingLeaf, sequentialIdPorts, type BuiltLeaf } from './fixtures';
 
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const P = asFeatureId('P');
 const D = asFeatureId('D');
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
 
-function box(w: number, s: number, e: number, n: number): GeoRing {
-  return [c(w, s), c(e, s), c(e, n), c(w, n)];
-}
-
-interface Built {
-  readonly feature: LeafFeature;
-  readonly vertices: readonly Vertex[];
-}
-
 /** 外周 1 本の末端。頂点 id は `<id>-1` … `<id>-n`（外周の並びどおり）。 */
-function leafOf(id: string, outer: GeoRing, parentId?: FeatureId): Built {
-  const vertices = outer.map((q, i) => createVertex(asVertexId(`${id}-${i + 1}`), c(wrapLonDeg(q.lon), q.lat)));
-  return {
-    vertices,
-    feature: createLeafFeature(
-      asFeatureId(id),
-      createBasicAttributes(id, 0, 0),
-      COLOR,
-      createShape([createTerritoryRing(asRingId(`${id}-o`), vertices.map((v) => v.id))]),
-      parentId === undefined ? {} : { parentId },
-    ),
-  };
-}
+const leafOf = (id: string, outer: GeoRing, parentId?: FeatureId): BuiltLeaf =>
+  outerRingLeaf(id, outer, { parentId, firstIndex: 1 });
 
-function build(parent: Built, children: readonly Built[]): DirectDomainForLeafResult {
-  const store = createVertexStore([...parent.vertices, ...children.flatMap((k) => k.vertices)]);
-  const forest = buildForest([parent.feature, ...children.map((k) => k.feature)]);
-  let n = 0;
+/** `children` の分を `parent` から除いた直轄領。`others` は、下位領域に数えずに階層へ入れる地物。 */
+function build(
+  parent: BuiltLeaf,
+  children: readonly { readonly feature: Feature; readonly vertices: readonly Vertex[] }[],
+  others: readonly BuiltLeaf[] = [],
+): DirectDomainForLeafResult {
+  const all = [parent, ...children, ...others];
   return buildDirectDomainForLeaf(
     parent.feature,
-    forest,
+    buildForest(all.map((k) => k.feature)),
     children.map((k) => k.feature.id),
-    store,
-    {
-      nextVertexId: () => asVertexId(`new-${(n += 1)}`),
-      nextRingId: () => asRingId(`newr-${(n += 1)}`),
-      nextFeatureId: () => asFeatureId(`newf-${(n += 1)}`),
-    },
+    createVertexStore(all.flatMap((k) => k.vertices)),
+    sequentialIdPorts('new-'),
   );
 }
 
@@ -136,16 +115,7 @@ describe('B192 直轄領の子との境の頂点は、子の頂点 id を引く'
     const parent = leafOf('P', box(0, 0, 40, 40));
     const child = leafOf('C', box(10, 10, 20, 20), P);
     const grand = leafOf('G', box(20, 10, 30, 20), asFeatureId('C'));
-    const store = createVertexStore([...parent.vertices, ...child.vertices, ...grand.vertices]);
-    const forest = buildForest([parent.feature, child.feature, grand.feature]);
-    let n = 0;
-    const r = domainOf(
-      buildDirectDomainForLeaf(parent.feature, forest, [asFeatureId('C')], store, {
-        nextVertexId: () => asVertexId(`new-${(n += 1)}`),
-        nextRingId: () => asRingId(`newr-${(n += 1)}`),
-        nextFeatureId: () => asFeatureId(`newf-${(n += 1)}`),
-      }),
-    );
+    const r = domainOf(build(parent, [child], [grand]));
     expect(ringIds(r, 'hole')).toEqual([['C-1', 'C-2', 'C-3', 'C-4', 'G-2', 'G-3']]);
   });
 
@@ -156,16 +126,7 @@ describe('B192 直轄領の子との境の頂点は、子の頂点 id を引く'
     const aggregate = createAggregateFeature(D, createBasicAttributes('D', 0, 0), COLOR, {
       parentId: P,
     });
-    const store = createVertexStore([...parent.vertices, ...grand.vertices]);
-    const forest = buildForest([parent.feature, aggregate, grand.feature]);
-    let n = 0;
-    const r = domainOf(
-      buildDirectDomainForLeaf(parent.feature, forest, [D], store, {
-        nextVertexId: () => asVertexId(`new-${(n += 1)}`),
-        nextRingId: () => asRingId(`newr-${(n += 1)}`),
-        nextFeatureId: () => asFeatureId(`newf-${(n += 1)}`),
-      }),
-    );
+    const r = domainOf(build(parent, [{ feature: aggregate, vertices: [] }], [grand]));
     expect(ringIds(r, 'hole')).toEqual([['G-1', 'G-2', 'G-3', 'G-4']]);
   });
 });

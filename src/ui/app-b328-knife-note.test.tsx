@@ -1,31 +1,23 @@
 // #700 B328：地図でつないだ表示の輪は一片でも、ナイフが切る記録の外周は二片。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
-import type { DomainProject } from '../domain/persistence';
 import { timePointYear } from '../domain/time/time-point';
 import { mountApp } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { project, F } from './fixtures-vanish-shape';
 import { box, face, oneYear } from './fixtures-world-circling';
 import { LONGITUDE_SHIFT_TEXT } from './map/strings';
 import { KNIFE_STRINGS } from './knife/strings';
 import { leafTargetShapeAt, leafShapeAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const captured=vi.hoisted(()=>({stores:[] as unknown[]}));
-vi.mock('./state/store',async(importActual)=>{
-  const actual=await importActual<typeof import('./state/store')>();
-  return {...actual,createSessionStore:(options:never)=>{
-    const store:unknown=actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  }};
-});
-afterEach(()=>{cleanup();vi.restoreAllMocks();captured.stores.length=0;});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
 it('実App: 日付変更線でつないで描く二片の面にも、両片を切る前と継承先の板で二分割の案内が出る',async()=>{
   const f=face('A',box(160,0,180,20),[],[box(-180,0,-160,20)]);
-  const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,project([oneYear(f)]));
+  const app=await mountApp(latestStore,project([oneYear(f)]));
   await app.moveTo(1000);
   await app.click('mode-view');
   act(()=>fireEvent.click(screen.getByRole('button',{name:LONGITUDE_SHIFT_TEXT.presetPacific})));

@@ -13,22 +13,13 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, resolveAt } from '../anchor-series';
-import { deriveAnchorId } from '../anchor-id';
 import { parentExisting } from '../affiliation/decision';
 import { buildAffiliationProposal } from '../affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import {
-  FEATURE_KIND,
-  createLeafFeature,
-  isDirectDomainLeaf,
-  type Feature,
-  type LeafFeature,
-} from '../feature';
+import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type LeafFeature } from '../feature';
 import { alignMultiPolygon, wrapLonDeg } from '../geo/index';
-import type { GeoMultiPolygon, GeoRing } from '../geometry/index';
+import type { GeoRing } from '../geometry/index';
 import { buildForest } from '../hierarchy/forest';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { createIdGeneratorState } from '../id-generator';
@@ -38,7 +29,6 @@ import {
   SHAPE_DETAIL_LEAF_WITH_CHILDREN,
 } from '../persistence/consistency';
 import { applyRepair, REPAIR_OPTION } from '../persistence/repair';
-import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { RING_KIND, createHoleRing, createShape, createTerritoryRing, type Ring, type Shape } from '../ring';
 import { validateRingHierarchy } from '../ring-hierarchy';
 import { getCalendar } from '../time/calendar';
@@ -47,7 +37,8 @@ import { createVertex, createVertexStore, type Vertex, type VertexStore } from '
 
 import { buildDirectDomainShape } from './direct-domain';
 import { buildDirectDomainForLeaf } from './promote';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { effectiveStateAt } from './materialize-over-time';
+import { netArea, projectOfLeaves, sequentialIdPorts, shoelace } from './fixtures';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -152,29 +143,10 @@ function leafOf(spec: LeafSpec): { feature: LeafFeature; vertices: Vertex[] } {
   return { feature, vertices };
 }
 
-function shoelace(ring: GeoRing): number {
-  let sum = 0;
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    sum += a.lon * b.lat - b.lon * a.lat;
-  });
-  return Math.abs(sum) / 2;
-}
-
-function netArea(mp: GeoMultiPolygon): number {
-  let total = 0;
-  for (const poly of alignMultiPolygon(mp)) {
-    poly.forEach((ring, i) => {
-      total += i === 0 ? shoelace(ring) : -shoelace(ring);
-    });
-  }
-  return total;
-}
-
 function shapeNetArea(shape: Shape, store: VertexStore): number {
   const mp = resolveLeafShape(shape, store);
   if (mp === undefined) throw new Error('形が解決できない');
-  return netArea(mp);
+  return netArea(alignMultiPolygon(mp));
 }
 
 /** 領土と穴の数、親の種類を含む輪の階層の要約。 */
@@ -187,38 +159,6 @@ function hierarchyOf(shape: Shape): { territories: number; holes: number; orphan
     orphanHoles: holes.filter(
       (h) => h.parentRingId === undefined || byId.get(h.parentRingId)?.kind !== RING_KIND.Territory,
     ).length,
-  };
-}
-
-function historyOf(s: { feature: LeafFeature; vertices: Vertex[] }): FeatureHistory {
-  return {
-    featureId: s.feature.id,
-    series: {
-      entries: [
-        createAnchorEntry(
-          createAnchor(
-            deriveAnchorId(s.feature.id, Y0),
-            createAnchorSnapshot([s.feature], createVertexStore(s.vertices)),
-          ),
-          Y0,
-          null,
-        ),
-      ],
-    },
-  };
-}
-
-function projectOf(...items: { feature: LeafFeature; vertices: Vertex[] }[]): DomainProject {
-  return {
-    histories: items.map(historyOf),
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -378,25 +318,18 @@ describe('B90 分け残しの輪の階層（継ぎ目に接する・またぐ形
 
     it('読み込みの修復（applyRepair の「直轄領を生成」）のあと、不整合が残らない', () => {
       const { parent, child } = childAndParent(k);
-      const root = projectOf(parent, child);
+      const root = projectOfLeaves(parent, child);
       const incs = checkConsistency(root, CAL).inconsistencies;
       expect(incs.map((i) => i.detail)).toEqual([SHAPE_DETAIL_LEAF_WITH_CHILDREN]);
       const repaired = applyRepair(root, incs[0]!, REPAIR_OPTION.MaterializeDirectDomain, CAL);
       expect(checkConsistency(repaired, CAL).inconsistencies).toEqual([]);
 
-      const features: Feature[] = [];
-      const vertices: Vertex[] = [];
-      for (const h of repaired.histories) {
-        const at = resolveAt(h.series, Y0, CAL);
-        if (at.kind !== 'present') continue;
-        features.push(...at.entry.anchor.snapshot.features);
-        vertices.push(...at.entry.anchor.snapshot.vertices.byId.values());
-      }
+      const { features, store } = effectiveStateAt(repaired, Y0, CAL);
       const dd = features.find(
         (f): f is LeafFeature => f.kind === FEATURE_KIND.Leaf && isDirectDomainLeaf(f),
       );
       if (dd === undefined) throw new Error('分け残しが無い');
-      expectGoodDirectDomain(dd, createVertexStore(vertices), k);
+      expectGoodDirectDomain(dd, store, k);
     });
   });
 });
@@ -435,6 +368,40 @@ describe('B90 buildDirectDomainShape（組み立ての段だけ）', () => {
     expect(hole?.parentRingId).toBe(outer?.id);
     expect(enclave?.parentRingId).toBe(hole?.id);
     expect(innerHole?.parentRingId).toBe(enclave?.id);
+  });
+
+  describe('経度 20 度で切れた土地は、つないでから組み、切り口を輪郭に残さない', () => {
+    const along = (lats: readonly number[]): GeoRing => [20, 140, 260, 380].map((lon, i) => c(lon, lats[i]!));
+    const band = (south: readonly number[], north: readonly number[]): GeoRing => [...along(south), ...[...along(north)].reverse()];
+    const kindsOf = (area: Parameters<typeof buildDirectDomainShape>[0]) =>
+      buildDirectDomainShape(area, makePorts())!.shape.rings.map((r) => [r.kind, r.circlingSide, r.vertexIds.length]);
+    const lake = boxRing([70, -5, 90, 5]);
+    const flat = (lat: number): number[] => [lat, lat, lat, lat];
+
+    it.each([
+      ['海岸線が 2 本の帯', [[band(flat(-30), flat(30))]], [['territory', 'north', 3], ['hole', 'north', 3]]],
+      ['北と南の海岸線が 1 点で触れる帯', [[band([-30, 0, -30, -30], [30, 0, 30, 30])]], [['territory', 'north', 3], ['hole', 'north', 3]]],
+      ['南極まで', [[band(flat(-90), flat(-10))]], [['territory', 'south', 3]]],
+      ['北極から南極まで、湖が 1 つ', [[band(flat(-90), flat(90)), lake]], [['territory', 'north', 0], ['hole', undefined, 4]]],
+    ] as const)('%s', (_, area, rings) => {
+      expect(kindsOf(area)).toEqual(rings);
+    });
+
+    it('両端が 1 点で触れるだけの帯は、切り口が無いので、普通の輪のまま組む', () => {
+      expect(kindsOf([[band([0, -30, -30, 0], [0, 30, 30, 0]).filter((_, i) => i !== 4 && i !== 7)]]).map(([, side]) => side)).toEqual([undefined]);
+    });
+
+    it('つないでも一周せず、切り口の端が海岸線にある 2 片は、両端の頂点を残して 2 片のまま組む', () => {
+      expect(kindsOf([[boxRing([20, -30, 140, 30])], [boxRing([260, -30, 380, 30])]])).toEqual([
+        ['territory', undefined, 4], ['territory', undefined, 4],
+      ]);
+    });
+
+    it('つなぐと 1 周より長く巻く普通の輪になる 2 片は、2 片のまま組む', () => {
+      const lower = [c(0, -40), c(150, -20), c(300, 0), c(300, 10), c(150, -10), c(0, -30)];
+      const upper = [c(300, 0), c(420, 16), c(420, 26), c(300, 10)];
+      expect(kindsOf([[lower], [upper]])).toEqual([['territory', undefined, 6], ['territory', undefined, 4]]);
+    });
   });
 });
 
@@ -477,9 +444,9 @@ describe('B90 性質: 経度をずらしても、輪の階層と面積は変わ�
           a.south + a.height - 1,
         ];
         const holes = a.holeCells.map((i) => boxRing(cellBox(i, 1)));
-        // 飛び地は、最初の穴の中に置ける大きさのときだけ。
+        // 飛び地は、最初の穴の中に置く（高さは最小の 8 でも置ける）。
         const enclaves =
-          a.withEnclave && a.height >= 8
+          a.withEnclave
             ? [
                 {
                   holeIndex: 0,
@@ -503,17 +470,12 @@ describe('B90 性質: 経度をずらしても、輪の階層と面積は変わ�
         const childBox = cellBox(3, 1);
         const child = leafOf({ id: 'C', outer: boxRing(childBox), parentId: P });
         const store = createVertexStore([...parent.vertices, ...child.vertices]);
-        let n = 0;
         const built = buildDirectDomainForLeaf(
           parent.feature,
           buildForest([parent.feature, child.feature]),
           [C],
           store,
-          {
-            nextVertexId: () => asVertexId(`n${(n += 1)}`),
-            nextRingId: () => asRingId(`nr${(n += 1)}`),
-            nextFeatureId: () => asFeatureId(`nf${(n += 1)}`),
-          },
+          sequentialIdPorts(),
         );
         if (built.kind !== 'domain') throw new Error(`分け残しができない: ${built.kind}`);
         const after = createVertexStore([...store.byId.values(), ...built.newVertices]);

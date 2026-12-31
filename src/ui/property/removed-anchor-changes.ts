@@ -1,4 +1,5 @@
-// 歴史の錨が無くなる前の確認が言う、利用者が書いた変化の文。［○年で終了する］と歴史の錨の削除の両方が使う。
+// 歴史の錨がなくなる前の確認に表示する、利用者が入力した変更内容の文。「この年で終了する」と、
+// 歴史の錨の削除で使う。
 
 import { copiesFormerChildren } from '../../domain/affiliation/aggregate-leaf-period';
 import type { AnchorEntry } from '../../domain/anchor-series';
@@ -12,7 +13,10 @@ import { ANCHOR_DIFF_STRINGS, changeSentence, userChangesBetween } from './ancho
 import { shownFeatureName } from './derived-values';
 import { PROPERTY_STRINGS } from './messages';
 
-/** `entry` が無くなって `previous`（1 つ古い歴史の錨）の内容が続くとき、無くなる変化の文。言うことが無ければ undefined。 */
+/**
+ * `entry` が無くなって、1 つ古い `previous` の内容が続くときに、無くなる変化の文。無ければ
+ * undefined。
+ */
 export function removedAnchorChangesText(
   root: DomainRoot,
   featureId: FeatureId,
@@ -31,8 +35,9 @@ export function removedAnchorChangesText(
 }
 
 /**
- * ［○年で終了する］で無くなる歴史の錨 `entry` について確認で言うこと。変化が無い歴史の錨も、無くなることは言う（B1153）。
- * ただし、下位領域の有無で面と集約地物が入れ替わっただけの歴史の錨は、アプリが作ったものなので言わない（B971。undefined）。
+ * 「この年で終了する」で無くなる歴史の錨 `entry` について知らせる内容。変化が無くても、歴史の錨が
+ * 無くなることは知らせる。下位領域の有無で面と集約地物が入れ替わっただけのものは、アプリが
+ * 作ったものなので知らせない（undefined）。
  */
 export function removedAnchorNotice(
   root: DomainRoot,

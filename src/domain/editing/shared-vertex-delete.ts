@@ -1,23 +1,17 @@
-// 頂点の削除で、隣り合う面情報が共有する **境の途中の一直線上の頂点** を、共有している全部の面情報から消す
-// （問 22。所有者の答え 2026-12-11「共有している全部の面情報から消す」）。
+// 頂点の削除で、隣り合う面が共有する、境の途中の一直線上の頂点を、共有する全部の面から消す。
 //
-// 片方の面情報からだけ消すと、その面情報の辺はまっすぐになるが、もう片方は頂点を持ったままで、頂点がまっすぐになった
-// 辺の途中に乗る（T 字）。後でもう片方のその頂点を動かすと、削除した側は付いて来ず、隙間ができた。一直線上の途中の
-// 頂点は形を作っていないので、全部の面情報から消しても、どの面情報の形も変わらない。
+// 片方からだけ消すと、もう片方の頂点が、まっすぐになった辺の途中に乗る。後でその頂点を動かすと
+// 隙間ができる。一直線上の頂点は形を作っていないので、全部から消しても形は変わらない。
 //
-// 消す範囲は辺に頂点を足す確定（`shared-edge-insert.ts` の `applyEdgeInsertToHistories`）と対になる形にする:
-//   - 削除の年 T に効いている記録（無ければ T に錨を立てる）と、T より後ろの錨を見る。前の年の記録には頂点が残る（利用者が
-//     自分でした削除は、まっすぐな所の頂点も角と同じに、見ている年から効く。所有者の答え 2026-12-13）。選んだ面情報の
-//     後ろの錨も含む（後ろの錨に頂点が残ると、隣から消した年に T 字になる）。ここで外さなかった選んだ面情報の後ろの錨は、
-//     この後に `vertex-delete-carry.ts` が見る（角の頂点と同じ引き継ぎ。外すと新しい T 字ができる錨には残す。B654）。
-//   - その頂点を引く面情報の輪の全部で頂点が両隣と一直線に並ぶときだけ消す。後の年に頂点の位置を変えた記録があれば、
-//     その年からは頂点を残す。角を持つ面情報が始まる年まで削除が届くときは操作を断る。
-//   - 頂点を消す記録と効く年が重なる記録からも消す（{@link laterDropKeys}）。錨の始まりの年の断面だけで決めると、記録の
-//     途中の年から別の面情報がその点を引き始めたとき、片方にだけ頂点が残る。
+// - 削除の年 T に効く記録（無ければ T に錨を立てる）と、より新しい錨から消す。より古い年には残す。
+// - 頂点を引く面の輪の全部で、両隣と一直線に並ぶときだけ消す。より新しい年に位置を変えた
+//   記録があれば、その年からは残す。
+// - 消す記録と効く年が重なる記録からも消す（{@link laterDropKeys}）。記録の途中の年から別の面が引き
+//   始めたとき、片方だけに残るのを防ぐ。
+// - ここで外さなかった、選んだ面のより新しい錨は、`vertex-delete-carry.ts` が見る。
 //
-// 消すのは面情報からだけ（線情報と面情報は頂点を共有しない。FR-30）。
-// どの頂点を消すかは、削除の前の T の断面で決める（{@link planCollinearDelete}）。3 つ以上の面情報が集まる点
-// （ほかの面情報には角）や、選んだ面情報で角の頂点は、今のまま選んだ面情報からだけ消す。純粋。
+// 消すのは面からだけ。どの頂点を消すかは、削除の前の T の断面で決める
+// （{@link planCollinearDelete}）。選んだ面で角の頂点は、選んだ面からだけ消す。
 
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import { applyPastEdit, effectiveEnd, resolveAt, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
@@ -68,8 +62,9 @@ function withoutVertex(feature: LeafFeature, v: VertexId): LeafFeature {
 }
 
 /**
- * `at` の時点で、その頂点を参照する面情報のすべての輪で両隣と一直線に並ぶ削除対象を返す。隣がより新しい年から
- * 参照する頂点も含める。同じ境の上の頂点をまとめて選んだときは、前の頂点を消した形で次を確認する。
+ * `at` の年に、頂点を参照するすべての面のすべての輪で、両隣と一直線に並ぶ削除対象。隣がより新しい
+ * 年から参照する頂点も含める。同じ境の上の頂点をまとめて選んだときは、直前の頂点を削除した状態で
+ * 次の頂点を判定する。
  */
 export function planCollinearDelete(
   histories: readonly FeatureHistory[],
@@ -94,18 +89,18 @@ export function planCollinearDelete(
   return out;
 }
 
-/** 写し `snapshot` から、共有している一直線上の途中の頂点 `vertexIds` を順に外す。変わらなければ null。 */
+/** 記録から、一直線上の頂点 `vertexIds` を順に外す。変わらなければ null。 */
 function dropFromSnapshot(snapshot: AnchorSnapshot, vertexIds: readonly VertexId[]): AnchorSnapshot | null {
   let features: readonly Feature[] = snapshot.features;
   let changed = false;
   for (const v of vertexIds) {
-    // 1 つの錨（持ち主 1 つ。B58）の中だけで決める。ほかの面情報は自分の錨で同じ判定を通る。
+    // 錨 1 つの中だけで決める。ほかの面は、自分の錨で同じ判定を通る。
     if (roleInFeatures(features, v, snapshot.vertices) !== 'mid') continue;
     features = features.map((f) => (f.kind === FEATURE_KIND.Leaf ? withoutVertex(f, v) : f));
     changed = true;
   }
   if (!changed) return null;
-  // 誰も引かなくなった頂点の体は落とす（残すと、隣が動かした後に古い座標の体が残る。B204）。
+  // どこからも引かれなくなった頂点は、表から消す。残すと、隣が動かした後に古い座標が残る。
   const cited = new Set<VertexId>(features.flatMap((f) => referencedVertexIds(f)));
   const removed = new Set(vertexIds.filter((v) => !cited.has(v)));
   const store =
@@ -116,8 +111,8 @@ function dropFromSnapshot(snapshot: AnchorSnapshot, vertexIds: readonly VertexId
 }
 
 /**
- * 削除前の記録 `before` の `at` の時点で、頂点 `v` を参照する面情報のすべての輪（2 つ以上）で、`v` が両隣と一直線に
- * 並ぶか。
+ * 削除の前の記録 `before` の `at` の年に、頂点 `v` を引く輪が 2 つ以上あり、その全部で両隣と
+ * 一直線に並ぶか。
  */
 function sharedMidAt(before: readonly FeatureHistory[], v: VertexId, at: TimePoint, calendar: Calendar): boolean {
   const { features, store } = effectiveStateAt({ histories: before }, at, calendar);
@@ -136,9 +131,10 @@ const entryKey = (ownerId: FeatureId, start: TimePoint): string =>
   stringTupleKey([String(ownerId), JSON.stringify(start)]);
 
 /**
- * 年 `at` に共有している一直線上の途中の頂点 `v` を全部の面情報から消すとき、`at` より後ろの錨のうち `v` を外すもの
- * （{@link entryKey}）。削除の前の記録 `before` で決める。錨の始まりの年の断面で共有する一直線上の途中の頂点なら外し、
- * 外す記録（`at` に効いている記録を含む）と効く年が重なる、`v` が途中の錨も、増えなくなるまで外す。純粋。
+ * `at` の年に一直線上の頂点 `v` を削除するとき、より新しい歴史の錨のうち `v` を外す対象
+ * （{@link entryKey}）。削除前の記録 `before` をもとに決める。歴史の錨の開始年に共有される
+ * 一直線上の頂点なら外す。外す記録と有効な年が重なり、`v` が途中にある歴史の錨も、対象が
+ * 増えなくなるまで外す。
  */
 function laterDropKeys(
   before: readonly FeatureHistory[],
@@ -192,10 +188,9 @@ function laterDropKeys(
 }
 
 /**
- * 一直線上の途中の頂点 `vertices`（{@link planCollinearDelete}）を、確定後の記録 `histories` から外す。対象は、年
- * `at` に有効な記録（無ければ `makeAnchor` を使って `at` に歴史の錨を作成する）と、`at` より新しい年の歴史の錨（この
- * モジュールの先頭のコメントを参照）である。より新しい年のどの歴史の錨から外すかは、削除前の記録 `before` で決める
- * （{@link laterDropKeys}）。変更のない系列は元の値をそのまま返す。純粋関数。
+ * 一直線上の頂点 `vertices`（{@link planCollinearDelete}）を、確定後の記録 `histories` から外す。
+ * `at` に有効な記録が無ければ、`makeAnchor` で歴史の錨を追加する。より新しい歴史の錨は、削除前の
+ * 記録 `before` をもとに決める（{@link laterDropKeys}）。変更のない系列は同じ値を返す。
  */
 export function dropSharedCollinearVertices(
   before: readonly FeatureHistory[],
@@ -234,16 +229,13 @@ export function dropSharedCollinearVertices(
 }
 
 /**
- * 頂点の削除を断る形（B-2 の仮決定 28。直轄領の枝の審査の低い指摘 7）: 選んだ面情報では両隣と一直線に並ぶ途中の頂点が、
- * ほかの面情報の角になっている（3 つ以上の面情報が集まる点）。選んだ面情報からだけ消すと、その辺の途中にほかの面情報の角が乗り、
- * 境が共有頂点でつながらなくなる。
+ * 削除を断る頂点と年。選んだ面では一直線上の頂点が、ほかの面では角になっている形を探す。
+ * 選んだ面からだけ消すと、辺の途中にほかの面の角が乗る。
  *
- * 削除の年 `at` の断面で角になっているものに加えて、`at` で一直線上の途中にある頂点は、
- * 後ろの年に頂点を引く記録の始まりの年の断面も見る。どこかの年で、ある面情報には途中・ほかの面情報には角になり、その年に
- * 効く記録のどれかから削除が頂点を消す（{@link dropSharedCollinearVertices} が書き換える記録）なら断る（その年から先で境が
- * 共有頂点でつながらなくなる。境のために歴史の錨は増やさない）。削除がその年の記録に届かなければ断らない（再審査の低い指摘 1 の (a)）。
+ * `at` の断面に加えて、`at` で一直線上にある頂点は、より新しい年に頂点を引く記録の始まりの年も
+ * 見る。どこかの年で角になり、削除がその年の記録に届くなら断る。届かなければ断らない。
  *
- * 最初に当たった頂点と年を返す。当たらなければ undefined。削除の前の記録 `histories` に当てる。純粋。
+ * 最初に当たったものを返し、無ければ undefined。`histories` は削除の前の記録。
  */
 export function findJunctionVertexDelete(
   histories: readonly FeatureHistory[],
@@ -273,10 +265,8 @@ export function findJunctionVertexDelete(
 }
 
 /**
- * 年 `at` の一直線上の途中の頂点 `v` を削除するとき（{@link dropSharedCollinearVertices}）、年 `t` に有効な
- * 記録のどれかから `v` が削除されるかを返す。書き換えられるのは、`at` に有効だった記録（`at` で分割して書き
- * 換える）と、`at` より新しい年に始まる {@link laterDropKeys} の記録である。その記録の中で `v` が途中（角でない
- * 位置）にあれば削除される。
+ * `at` の年の削除で、年 `t` に効く記録のどれかから頂点 `v` が消えるか。書き換わるのは、
+ * `at` に効く記録と、{@link laterDropKeys} の記録。
  */
 function dropReaches(
   histories: readonly FeatureHistory[],
@@ -310,7 +300,7 @@ function isJunction(features: readonly Feature[], v: VertexId, store: VertexStor
   return mid && corner;
 }
 
-/** `at` より後ろに始まる記録のうち、頂点 `v` を引く地物が載っている記録の始まり（古い順・重複なし）。 */
+/** `at` より後に始まる記録のうち、頂点 `v` を引く地物が載るものの始まり（古い順。重なりなし）。 */
 function laterStartsCiting(
   histories: readonly FeatureHistory[],
   v: VertexId,

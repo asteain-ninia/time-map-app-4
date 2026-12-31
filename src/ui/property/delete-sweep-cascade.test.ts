@@ -29,15 +29,7 @@ import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
-import {
-  checkConsistency,
-  manifestToProject,
-  parseManifest,
-  PARSE_OUTCOME,
-  serialize,
-  type DomainProject,
-  type FeatureHistory,
-} from '../../domain/persistence/index';
+import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
@@ -51,6 +43,8 @@ import {
 } from '../consistency-binding';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import { createDeleteFeatureCommandForRoot } from '../delete-feature-command';
+import { project } from '../fixtures-project';
+import { reopen } from '../fixtures-records';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { reparentCarryNotice } from '../reparent/carry-notice';
 import { REPARENT_STRINGS } from '../reparent/strings';
@@ -60,21 +54,11 @@ import { buildVertexDeletePlan } from '../vertex-delete';
 
 import { buildDeleteAnchorIntent, buildEndHereIntent, endHereTargetOf } from './interval-edit';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 
 // --- 道具 ---------------------------------------------------------------------------
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 function own(
   id: string,
@@ -109,12 +93,6 @@ function incons(root: DomainProject): string[] {
 
 function preSave(root: DomainProject): string[] {
   return checkBeforeSave(root, calendar).map((p) => `${p.kind}:${String(p.featureId)}${p.atTime ? `@${String(p.atTime.year)}` : ''}`);
-}
-
-function reopen(root: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(`parse: ${parsed.outcome}`);
-  return manifestToProject(parsed.manifest);
 }
 
 /** 確定後の確認: 読み込み時の検査と保存前の確認で問題が出ず、保存して開き直しても同じ状態になる。 */

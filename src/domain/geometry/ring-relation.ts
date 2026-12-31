@@ -1,25 +1,13 @@
-// 2 つのリング（ポリゴン）の位置関係を、保存用の座標の格子の整数で厳密に判定する。
-// 集合演算の結果検査（./invariants）、リングの入れ子検査（../ring-hierarchy）、
-// 入れ子の組み立て（../promotion/direct-domain、../geo/seam）はすべてこのモジュールを使う
-// （開発ガイド §5.44）。
+// 2 つの輪や面の位置関係を、格子の整数で正しく調べる。集合演算の検査（./invariants）も、
+// 輪の入れ子（../ring-hierarchy ほか）も、ここを使う。
 //
-// 度の値で比較しない理由: 座標は格子の倍数を倍精度浮動小数点数で保持するため、
-// 斜めの辺上で格子上に乗っているはずの点も、度の値ではわずかに辺から外れる。
-// その結果、接しているだけの形状が座標次第で交差・内側・外側のいずれにも判定されてしまう（B636、
-// B637）。座標の格子の整数で比較すれば、頂点も接点同士の中点（整数の半分）も倍精度で正確に
-// 表現できるため、許容幅が不要になる。1 セルより細い重なりやはみ出しも、そのまま重なり・はみ
-// 出しとして判定する。
+// 度のままでは比べない。斜めの辺の上の点がわずかにずれ、接しているだけの形が、交差にも内側にも
+// 外側にもなる。整数なら許容差が要らず、1 目盛りより細い重なりも見つかる。格子の外の座標は、
+// 丸めてから比べる。
 //
-// 座標の格子に載っていない座標（手で書き換えたファイルなどの頂点）は、集合演算の入口（./quantize）と同様に格子へ
-// 丸めて判定する。
-//
-// 判定方法: リングの境界を相手の境界との接点で区間に分割する。
-// 交差（Proper）が無ければ、1 つの区間は丸ごと相手の内側・外側・境界上のいずれかに収まる。
-// そのため区間ごとに 1 点を調べればよく、接点の無い辺は前の辺と同じ側にある。
-// 頂点の内外判定と交差判定だけでは、相手の境界上の 2 点を結ぶ辺が内側や外側を通る形を見落とす
-// （B613、B614、B635）。
-//
-// 純粋関数で構成され、入力は変更しない。
+// 輪の境界を、相手と触れる点で区切り、区間ごとに 1 点を調べる。交差が無ければ、区間の全体が相手の
+// 内側・外側・境のどれかになる。頂点の位置と交差だけで決めると、相手の境界の 2 点を結ぶ辺が、
+// へこんだ所の外を通るのを見落とす。
 
 import type { WorldCoordinate } from '../coordinate';
 import { cellRingSignedAreaX2, planarRingSignedAreaX2 } from '../geo/planar-area';
@@ -35,10 +23,7 @@ export interface CellBox {
   readonly north: number;
 }
 
-/**
- * 座標の格子の整数に変換したリング。度単位のリング（{@link GeoRing}）と取り違えないよう型を
- * 分けている。
- */
+/** 格子の整数にした輪。度の輪（{@link GeoRing}）と間違えないよう、型を分ける。 */
 export interface CellRing {
   /** 頂点配列。`lon` と `lat` は度ではなく座標の格子の整数である。 */
   readonly cells: GeoRing;
@@ -86,9 +71,7 @@ export function cellBoxesTouch(a: CellBox, b: CellBox): boolean {
   return a.west <= b.east && b.west <= a.east && a.south <= b.north && b.south <= a.north;
 }
 
-// --- 2 つのリングの辺の組 ---------------------------------------------------
-
-/** 連続する辺（始点が `from` 以上 `until` 未満）をまとめた外接矩形。辺が多ければ、前半と後半に分けて持つ。 */
+/** 続いた辺（始点が `from` 以上 `until` 未満）の外接矩形。多ければ半分ずつに分けて持つ。 */
 interface EdgeBlock extends CellBox {
   readonly from: number;
   readonly until: number;
@@ -125,9 +108,8 @@ function edgeBlock(cells: GeoRing, from: number, until: number): EdgeBlock {
 }
 
 /**
- * 頂点の配列ごとの {@link EdgeBlock}。海岸線を多くの島と比べるとき、島ごとに海岸全体を走査せずに済ませる（B819）。
- * 配列が使われなくなれば一緒に破棄される。キャッシュ後に書き替えると結果が古くなるため、配列を凍結し、書き替え時に
- * 例外が出るようにする。
+ * 輪ごとの {@link EdgeBlock}。海岸線をたくさんの島と比べるとき、毎回全部を見ないため。
+ * 書き換えると古くなるので、配列を凍結する。
  */
 const edgeBlocks = new WeakMap<GeoRing, EdgeBlock>();
 
@@ -141,7 +123,7 @@ function edgeBlocksOf(cells: GeoRing): EdgeBlock {
   return root;
 }
 
-/** 外接矩形が `box` に重なるか接する辺の番号を、小さい順に `visit` に渡す。`visit` が真を返したら打ち切り、真を返す。 */
+/** 外接矩形が `box` に重なるか接する辺の番号を、順に `visit` に渡す。真が返ったら止める。 */
 function anyEdgeNear(cells: GeoRing, box: CellBox, visit: (index: number) => boolean): boolean {
   const scan = (from: number, until: number): boolean => {
     for (let i = from; i < until; i += 1) if (cellBoxesTouch(edgeBox(cells, i), box) && visit(i)) return true;
@@ -154,7 +136,10 @@ function anyEdgeNear(cells: GeoRing, box: CellBox, visit: (index: number) => boo
   return cells.length <= MIN_BLOCK_EDGES ? scan(0, cells.length) : search(edgeBlocksOf(cells));
 }
 
-/** 点の上を通るか、点から東への半直線と交わりうる辺の番号。辺の少ないリングでは undefined（すべての辺を調べる）。 */
+/**
+ * 点の上を通るか、点から東へ引いた線と交わりうる辺の番号。辺が少なければ undefined（全部を
+ * 調べる）。
+ */
 function edgesEastOf(cells: GeoRing, { lon, lat }: WorldCoordinate): readonly number[] | undefined {
   if (cells.length <= MIN_BLOCK_EDGES) return undefined;
   const found: number[] = [];
@@ -166,10 +151,8 @@ function edgesEastOf(cells: GeoRing, { lon, lat }: WorldCoordinate): readonly nu
 }
 
 /**
- * 外接矩形が重なるか接する辺の組（`a` の辺と `b` の辺）を列挙し、それぞれの辺のインデックスを
- * `visit` に渡す。`visit` が真を返した時点で走査を打ち切り、真を返す。
- * 外接矩形が離れた辺同士は点を共有しないため、スキップしても結果は変わらない。
- * 渡す順は決めない（頂点の少ないリングの辺の順になる）。
+ * 外接矩形が重なるか接する、`a` と `b` の辺の組を `visit` に渡す。真が返ったら止める。
+ * 順は決まっていない。
  */
 function anyEdgePair(a: CellRing, b: CellRing, visit: (i: number, j: number) => boolean): boolean {
   if (a.box === undefined || b.box === undefined || !cellBoxesTouch(a.box, b.box)) return false;
@@ -181,10 +164,8 @@ function anyEdgePair(a: CellRing, b: CellRing, visit: (i: number, j: number) => 
   return false;
 }
 
-// --- リングの境界がポリゴンのどこを通るか -----------------------------------
-
 interface Passage {
-  /** 境界がいずれかの辺と交差する（Proper）。このとき `inside` と `outside` は調べない。 */
+  /** どれかの辺と交わる。このとき `inside` と `outside` は調べない。 */
   readonly crosses: boolean;
   /** 境界の一部が、ポリゴンの領域の内側を通る。 */
   readonly inside: boolean;
@@ -192,19 +173,15 @@ interface Passage {
   readonly outside: boolean;
 }
 
-/**
- * 1 本の辺上の接点と、相手の辺と重なる区間。位置は辺の始点から長いほうの軸に沿って測ったセル数で
- * 表す。
- */
+/** 1 本の辺の上の、触れる点と重なる区間。位置は、始点から長いほうの軸で測った目盛り。 */
 interface EdgeContacts {
   readonly points: { readonly along: number; readonly point: WorldCoordinate }[];
   readonly runs: { readonly from: number; readonly to: number }[];
 }
 
 /**
- * `ring` の境界が `polygon` の内側・外側を通るかを調べる。
- * `stopAt` を指定すると、その側を通る区間を 1 つ見つけた時点で打ち切る。
- * その場合、もう一方のフラグは途中までの結果になる。
+ * `ring` の境界が、`polygon` の内側と外側を通るかを調べる。`stopAt` を渡すと、その側が
+ * 1 つ見つかった所で止める。もう片方の答えは途中のものになる。
  */
 function passageThrough(
   ring: CellRing,
@@ -244,7 +221,7 @@ function passageThrough(
 
   const polygonCells = polygon.map((other) => other.cells);
   const seen = { inside: false, outside: false };
-  // 現在の区間が位置する側。境界上から始まる区間では undefined に戻し、区間の中点で判定し直す。
+  // 今の区間がどちら側か。境界の上から始まる区間は undefined にし、中点で調べる。
   let side: PointLocation | undefined;
   const enter = (point: WorldCoordinate): boolean => {
     side = pointInCells(point, polygonCells, edgesEastOf);
@@ -287,10 +264,7 @@ function passageThrough(
   return { crosses: false, ...seen };
 }
 
-/**
- * 辺 [a,b] の始点から `p` までの距離を、長いほうの軸に沿ってセル数で返す。
- * `p` は辺上にあることを前提とする。
- */
+/** 辺 [a,b] の始点から、辺の上の点 `p` までの距離（長いほうの軸の目盛り）。 */
 function distanceAlong(a: WorldCoordinate, b: WorldCoordinate, p: WorldCoordinate): number {
   return Math.abs(b.lon - a.lon) >= Math.abs(b.lat - a.lat) ? Math.abs(p.lon - a.lon) : Math.abs(p.lat - a.lat);
 }
@@ -304,12 +278,10 @@ function isBetween(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoordinate): 
   );
 }
 
-/** 座標の格子上の 2 点の中点を返す。整数の半分になるため倍精度浮動小数点で正確に表現できる。 */
+/** 2 点の中点。整数の半分なので、倍精度で正しく表せる。 */
 function midpoint(p: WorldCoordinate, q: WorldCoordinate): WorldCoordinate {
   return { lon: (p.lon + q.lon) / 2, lat: (p.lat + q.lat) / 2 };
 }
-
-// --- リングがリングに収まるか -----------------------------------------------
 
 export const RING_CONTAINMENT = {
   /** 収まっている。境界での接触と同一の形状を含む。 */
@@ -330,10 +302,8 @@ export function ringContainment(outer: CellRing, inner: CellRing): RingContainme
 }
 
 /**
- * `inner` の境界が `outer` の外側をまったく通らない場合に真を返す。
- * 一直線になったリングや外周上に乗るリングのように内部面積を持たないリングも、
- * 収まっているとみなす。集合演算の出力検査では、外周の内側にある面積 0 の穴（安全に削除できる、
- * B409）と、外周の外にはみ出した不正な穴（削除せず不具合として報告すべき）を区別するために使う。
+ * `inner` の境界が、`outer` の外側をまったく通らないか。一直線の輪や、外周の上に乗る輪でも
+ * 真になる。取り除いてよいつぶれた穴と、外へはみ出した穴を見分けるのに使う。
  */
 export function ringLiesWithinRing(outer: GeoRing, inner: GeoRing): boolean {
   if (outer.length < 3) return false;
@@ -341,43 +311,32 @@ export function ringLiesWithinRing(outer: GeoRing, inner: GeoRing): boolean {
 }
 
 /**
- * `inner` が `outer` の真に内側に収まる場合に真を返す。すなわち、`inner` が `outer` の内側に
- * 面積のある内部を持ち、かつ `inner` の境界が `outer` の外側を通らない。
- * 両方のリングは暗黙的に閉じたもの（末尾から先頭への辺を含む）として扱う。
+ * `inner` が `outer` の内側にあるか。`inner` の境界が外側を通らず、内側に面積を持つこと。
+ * 境界の上に乗るだけの輪と、同じ形の輪は偽。
  *
- * 集合演算の結果における穴と外周の検査や、分割・合体（結合）・直轄領のリングの入れ子構築（U26）で
- * 使う。外周の境界上に丸ごと乗るリング（つぶれたリングや `outer` と同じ形のリング）は内部を
- * 持たないため、収まっていないと判定する。
- *
- * 先頭頂点 1 点や重心では判定しない。先頭頂点は相手の境界上に乗ることが多く（B109）、
- * 凹んだリングの重心はリングの外に出ることがある。
+ * 先頭の頂点や重心では決めない。先頭の頂点は相手の境界の上にあることが多く、へこんだ輪の重心は
+ * 輪の外に出ることがある。
  */
 export function ringStrictlyContains(outer: GeoRing, inner: GeoRing): boolean {
   return cellRingStrictlyContains(toCellRing(outer), toCellRing(inner));
 }
 
-/** {@link ringStrictlyContains} の引数に、座標の格子の整数へ変換したリングを受け取る版。 */
+/** {@link ringStrictlyContains} の、格子の整数の輪を受け取る形。 */
 export function cellRingStrictlyContains(outer: CellRing, inner: CellRing): boolean {
   if (inner.cells.length < 3 || outer.cells.length < 3) return false;
   const passage = passageThrough(inner, [outer]);
   return !passage.crosses && !passage.outside && passage.inside;
 }
 
-// --- 領域が重なるか ---------------------------------------------------------
-
 /**
- * 2 つのポリゴンの領域（外周の内側かつ穴の外側）が重なるかを返す。
- * 辺や角の共有、相手の穴をちょうど埋める形などの境界での接触は重なりに含めない（FR-26）。
- * リング同士の重なりを調べる場合は、穴の無いポリゴンとして渡す。
+ * 2 つの面の土地が重なるか。辺や角で接するだけや、相手の穴をちょうど埋める形は、重ならない。
+ * 輪どうしを比べるときは、穴の無い面として渡す。
  *
- * 重なる場合、片方の外周の一部がもう片方の領域の内側を通るか、2 つの外周が同じ形である。
- * 外周が内側を通る箇所は、相手の外周や穴の境界との交差か、内側を通る区間として現れる。
- * 相手の穴の中にある飛び地の外周は相手の外側を通るだけなので、重ならない。
- * 外周が同じ形のときは、共有する辺に対して内側が同じ側に来る（{@link sharesEdgeOnSameSide}）。
+ * 重なるのは、片方の外周がもう片方の土地の中を通るか、2 つの外周が同じ形のとき。同じ形かは、
+ * 共有する辺の内側が同じ側かで見る（{@link sharesEdgeOnSameSide}）。
  *
- * 外周は自己交差の無いリング、穴は外周の内側にあるリングであることを呼び出し側が事前に確認する。
- * 穴が外周と辺を共有するポリゴンでは、相手の外周がその辺を横切るだけでも重なりと判定する。
- * 穴の境界との交差を、領域の内側へ入ったとみなすためである。
+ * 外周は自分と交わらず、穴は外周の内側にあること。穴が外周と辺を共有する面では、相手の外周がその
+ * 辺を横切るだけでも、重なるとする。
  */
 export function landsOverlap(a: CellPolygon, b: CellPolygon): boolean {
   const outerA = a[0];
@@ -391,15 +350,10 @@ function outlineEntersLand(outline: CellRing, land: CellPolygon): boolean {
   return passage.crosses || passage.inside;
 }
 
-/**
- * 2 つのリングが正の長さの境界区間を共有し、かつその共有線に対して内部が同じ側にある場合に真を
- * 返す。境界が互いの内部に入らない重複したポリゴン片や穴を検出する条件である。
- * 2 つの片が境界を共有して隣接する正当な接触では、内部が共有辺の反対側にあるため真にはならない。
- */
+/** 2 つの輪が境界を共有し、内側が同じ側にあるか。隣り合う面は、内側が反対の側なので偽。 */
 export function sharesEdgeOnSameSide(a: CellRing, b: CellRing): boolean {
-  // 反時計回り（+1）では各有向辺の左側、時計回り（-1）では右側が内部になる。
-  // 面積 0 のリングは内部側を持たない。
-  // 向きを求めるには全部の頂点を見るので、重なる辺が見つかってから求める。
+  // 反時計回り（+1）なら辺の左が内側、時計回り（-1）なら右が内側。全部の頂点を見るので、
+  // 重なる辺が見つかってから求める。
   let sides: readonly [number, number] | undefined;
   return anyEdgePair(a, b, (i, j) => {
     const a1 = a.cells[i]!;
@@ -415,12 +369,10 @@ export function sharesEdgeOnSameSide(a: CellRing, b: CellRing): boolean {
 }
 
 /**
- * リングの向きを返す。1 は反時計回り、-1 は時計回り、0 は面積なしである。
- * 先頭頂点を原点として計算する。
+ * 輪の向き。1 は反時計回り、-1 は時計回り、0 は面積なし。
  *
- * 座標の格子の整数同士の積は倍精度浮動小数点で正確に表せる 2^53 を超えることがある。
- * 細長いリングでは面積が丸め誤差に埋もれて 0 や逆の符号になり得るため、倍精度の計算結果が丸め誤差の
- * 上限を超えるときだけ採用し、それ以外は BigInt で計算し直す。
+ * 細長い輪では、面積が丸め誤差に埋もれる。誤差より大きいときだけ倍精度の答えを使い、
+ * そうでなければ BigInt で計算し直す。
  */
 function windingOf({ cells }: CellRing): number {
   const origin = cells[0];
@@ -428,8 +380,7 @@ function windingOf({ cells }: CellRing): number {
   const local = cells.map(({ lon, lat }) => ({ lon: lon - origin.lon, lat: lat - origin.lat }));
   const approx = planarRingSignedAreaX2(local);
   const size = local.reduce((max, { lon, lat }) => Math.max(max, Math.abs(lon), Math.abs(lat)), 0);
-  // 積は 2n 個あり、いずれも size² 以下である。加算の途中結果も 2n·size² 以下なので、
-  // 丸め誤差は 4n²·size²·ε を超えない。
+  // 積は 2n 個で、どれも size² 以下。だから丸め誤差は 4n²·size²·ε を超えない。
   if (Math.abs(approx) > 8 * cells.length ** 2 * size ** 2 * Number.EPSILON) return Math.sign(approx);
   const exact = cellRingSignedAreaX2(local);
   return exact > 0n ? 1 : exact < 0n ? -1 : 0;

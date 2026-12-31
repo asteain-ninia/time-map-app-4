@@ -1,15 +1,14 @@
-// UI 層（U16 / 地図）: 頂点の候補一覧の状態（設計書 §B.5 の台帳 #12 / V9）。
+// 頂点の候補一覧の状態。
 //
-// 実データでは、隣の頂点までの画面上の距離の中央値が、世界全体の表示で 0.4px 台、×16 でも 7px 以下しかない（§F.3）。掴める
-// 距離は 8px 以上なので、隣の頂点も必ず入る。最も近い 1 つを黙って選ぶと、どの頂点か分からないまま形が動くので、候補が
+// 世界全体の表示では、隣の頂点までの画面上の距離が 1px に満たないことが多く、掴める距離に必ず
+// 複数入る。最も近い 1 つを黙って選ぶと、どの頂点か分からないまま形が動くので、候補が
 // 2 つ以上あれば一覧を出して選ばせる。
 //
-// 値を更新するのは地図のポインターの処理で、購読するのは一覧だけなので、React の外に置く（`CursorPositionStore` と同じ）。
+// 値を更新するのは地図のポインターの処理で、購読するのは一覧だけなので、React の外に置く。
 //
-// - 1 行の書式は「頂点 #412（34.10°N 12.51°E・アルラーク国と共有）」。
 // - 出すのは、押して動かさずに離したときだけ。ドラッグは、最も近い頂点を掴んで動かす。
 // - 一覧から選んだ頂点は、直後の左ドラッグ 1 回だけ、優先して掴む（{@link preferListPick}）。
-// - 世界・年・道具・表示・カメラが変わったら閉じる。古い候補を選ばせない（教訓 5.2）。
+// - 世界・年・ツール・表示・カメラが変わったら閉じる。古い候補を選ばせない。
 
 import type { FeatureId, VertexId } from '../../domain/ids';
 import type { WorldCoordinate } from '../../domain/coordinate';
@@ -26,13 +25,9 @@ import { VERTEX_CANDIDATE_ROW_STRINGS, VERTEX_CANDIDATE_ROW_TEXT } from './strin
 
 /** 一覧に表示する候補 1 件。 */
 export interface VertexCandidateRow {
-  /**
-   * 選択時に選択状態の所有者とする地物。現在選択中の地物がこの頂点を参照していればその地物にする。
-   */
+  /** 選んだときに頂点の持ち主とする地物。選択中の地物がこの頂点を参照していれば、その地物にする。 */
   readonly featureId: FeatureId;
   readonly vertexId: VertexId;
-  /** 所有地物の表示名。取得できなければ空文字とする。 */
-  readonly featureName: string;
   /** 1 行の本文（「頂点 #412（34.10°N 12.51°E・アルラーク国と共有）」）。 */
   readonly label: string;
   /** クリック位置からの画面上の距離（px）。 */
@@ -55,7 +50,6 @@ export interface VertexCandidateState {
 
 export type VertexCandidateListener = (state: VertexCandidateState | null) => void;
 
-/** 一覧を 1 つだけ保持する最小限の pub/sub ストア。スナップショットの同一性を保つ。 */
 export class VertexCandidateStore {
   private state: VertexCandidateState | null = null;
   private readonly listeners = new Set<VertexCandidateListener>();
@@ -76,10 +70,7 @@ export class VertexCandidateStore {
     this.emit();
   }
 
-  /**
-   * 一覧を閉じる。Escape キーと地図上の別箇所のクリックで必ず消去する仕様（§B.5 の台帳 #12 の
-   * 条件）であるため、呼び出し側はその 2 つの経路から必ずこのメソッドを呼ぶ。
-   */
+  /** 一覧を閉じる。Escape と、地図の別の場所のクリックは、必ずここを呼ぶ。 */
   clear(): void {
     this.setHover(null);
     if (this.state === null) return;
@@ -87,10 +78,8 @@ export class VertexCandidateStore {
     this.emit();
   }
 
-  // --- 行に乗っている頂点 ---------------------
-  //
-  // 一覧の行にカーソルかフォーカスがある間、その頂点を地図の上で強調する。頂点が密集した所では、座標と距離だけでは、どの点か
-  // 分からない。一覧を閉じると必ず消える（`clear` が先にここを空にする）。
+  // 一覧の行にカーソルかフォーカスがある間、その頂点を地図の上で強調する。頂点が密集した所では、
+  // 座標と距離だけではどの点か分からない。
 
   private hover: WorldCoordinate | null = null;
   private readonly hoverListeners = new Set<(hover: WorldCoordinate | null) => void>();
@@ -122,16 +111,15 @@ export const VERTEX_CANDIDATE_MIN = 2;
  */
 export const VERTEX_CANDIDATE_MAX_ROWS = 20;
 
-// ---------------------------------------------------------------------------
-// 掴める距離にある頂点の全所有者（`docs/実装済み.md` の B42 / 設計書 §E.1 V9）
-// ---------------------------------------------------------------------------
+// 掴める距離にある頂点と、それを参照する地物の全部。
 
 /** 掴める距離にある頂点 1 つに、座標と参照している全地物の情報を追加したもの。 */
 export interface DescribedVertexCandidate extends NearVertexCandidate {
   readonly coordinate: WorldCoordinate;
   /**
-   * この頂点を引く地物の全部（重複なし、データ順）。当たり判定は、共有頂点の持ち主を 1 つしか返さないので、「…と共有」は
-   * ここから作る。描画の琥珀色や「共有を解く」と同じ `containersOf` → `buildReverseIndex` で求める（教訓 5.29）。
+   * この頂点を参照しているすべての地物（重複なし、データ順）。当たり判定は共有頂点の持ち主を 1
+   * つしか返さないので、「…と共有」はここから作る。描画の琥珀色や「共有を解く」と同じ
+   * `containersOf` → `buildReverseIndex` で求める。
    */
   readonly citers: readonly FeatureId[];
 }
@@ -139,9 +127,8 @@ export interface DescribedVertexCandidate extends NearVertexCandidate {
 const citerCache = new WeakMap<DisplayResolution, ReadonlyMap<VertexId, readonly FeatureId[]>>();
 
 /**
- * 頂点 ID から、その頂点を参照する地物の一覧を取得する対応表。解決結果ごとに 1 回だけ生成する（WeakMap）。深さの
- * 設定で折りたたまれた地物も数える。共有しているかどうかは表示の深さによらない（`shared-vertex-derivation.ts` の
- * 注記）。
+ * 頂点 ID から、その頂点を参照する地物を引く対応表。解決結果ごとに 1 回だけ作る。
+ * 共有しているかどうかは表示の深さによらないので、折りたたまれた地物も数える。
  */
 export function vertexCitersFor(
   resolution: DisplayResolution,
@@ -163,7 +150,7 @@ export function vertexCitersFor(
   return out;
 }
 
-/** 候補に座標と参照している全地物を追加する。取得できない頂点は除外する（教訓 5.18）。 */
+/** 候補に座標と参照している全地物を追加する。取得できない頂点は除外する。 */
 export function describeNearVertices(
   resolution: DisplayResolution,
   near: readonly NearVertexCandidate[],
@@ -183,26 +170,16 @@ export function describeNearVertices(
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// 1 行の書式
-// ---------------------------------------------------------------------------
-
-/** 画面に表示される文言（教訓 5.64: 検査に文字列を直書きさせない）。 */
-export { VERTEX_CANDIDATE_ROW_STRINGS };
-
 /** 共有相手を名前で並べる上限件数。これを超える場合は「ほか N 件」と表示する。 */
 const SHARED_NAMES_MAX = 2;
 
-/**
- * 頂点の番号を返す。実データの頂点 ID は `v412` の形式であるため、先頭の `v` を除いた数字だけを
- * 返す。形式が異なる ID（合成データや将来の採番）はそのまま返す。番号を新しく作り出さない。
- */
+/** 頂点の番号。`v412` の形なら `v` を除いた数字を返し、ほかの形の ID はそのまま返す。 */
 export function vertexNumberOf(vertexId: VertexId): string {
   const m = /^v(\d+)$/.exec(vertexId);
   return m === null ? vertexId : m[1]!;
 }
 
-/** 座標を「34.10°N 12.51°E」の形式に整形する（設計書 §E.1 V9 の書式、小数 2 桁）。 */
+/** 「34.10°N 12.51°E」の形にする。 */
 export function formatCandidateCoordinate(c: WorldCoordinate): string {
   const lat = `${Math.abs(c.lat).toFixed(2)}°${c.lat < 0 ? 'S' : 'N'}`;
   // 経度は範囲 [-180, 180) に収めてから表示し、連続した経度の複製を見せない。
@@ -245,16 +222,13 @@ export function buildCandidateRow(
   return {
     featureId: main,
     vertexId: c.vertexId,
-    featureName: nameOf(main),
     label: VERTEX_CANDIDATE_ROW_TEXT.label(VERTEX_CANDIDATE_ROW_STRINGS.vertex(vertexNumberOf(c.vertexId)), parts.join(VERTEX_CANDIDATE_ROW_TEXT.separator)),
     distancePx: c.distancePx,
     coordinate: c.coordinate,
   };
 }
 
-/**
- * 候補の配列（近い順）から一覧の状態を生成する。候補が 2 つ未満なら一覧を出さないため null を返す。
- */
+/** 候補が 2 つ未満なら null（一覧を出さない）。 */
 export function buildCandidateState(
   at: ScreenPoint,
   found: readonly DescribedVertexCandidate[],
@@ -279,11 +253,6 @@ export function buildCandidateState(
   };
 }
 
-// ---------------------------------------------------------------------------
-// 一覧から選んだ頂点を、直後の左ドラッグ 1 回だけ優先して掴む
-// ---------------------------------------------------------------------------
-
-/** {@link preferListPick} が参照する選択状態の形（U22 の選択状態の一部）。 */
 export interface VertexSelectionView {
   readonly vertexIds: ReadonlySet<VertexId>;
   readonly vertexOwner: FeatureId | null;
@@ -302,9 +271,8 @@ export interface ListPick {
  * 有無にかかわらず次に押したときに消える。
  */
 export interface ListPickOnce {
-  /** 一覧から 1 つ選んだことを記録する。以前の印は破棄する。 */
   arm(pick: ListPick): void;
-  /** 押下ごとに 1 回呼び出す。保持していた印を消去し、付いていた印を返す。無ければ null を返す。 */
+  /** 押すたびに 1 回呼ぶ。付いていた印を返し、消す。 */
   take(): ListPick | null;
   /** 印を破棄する（地図のアンマウント時など）。 */
   clear(): void;
@@ -327,9 +295,7 @@ export function createListPickOnce(): ListPickOnce {
   };
 }
 
-/**
- * 候補の構成を決める状態が 2 つの時点で同一かどうかを判定する。参照の同一性で比較する（教訓 5.6）。
- */
+/** 候補の構成を決める状態が 2 つの時点で同一かどうかを判定する。参照の同一性で比較する。 */
 export function sameCandidateContext(
   a: CandidateRelevantState,
   b: CandidateRelevantState,
@@ -378,13 +344,9 @@ export function preferListPick(
   return hit;
 }
 
-// ---------------------------------------------------------------------------
-// 状態が変化したら一覧を閉じる
-// ---------------------------------------------------------------------------
-
 /**
- * 候補の一覧を閉じるかを決める状態。どれかが変わったら、一覧が古くなったとみなして閉じる（教訓 5.2 / 5.6）。選択は含めない。
- * 一覧を出すクリックが選択を変えるので、含めると、出た瞬間に閉じる。
+ * 候補の一覧を閉じるかを決める状態。どれかが変わったら、一覧が古くなったとみなして閉じる。
+ * 選択は含めない。一覧を出すクリックが選択を変えるので、含めると、出た瞬間に閉じる。
  */
 export interface CandidateRelevantState {
   readonly domain: unknown;
@@ -406,10 +368,7 @@ const RELEVANT_KEYS: readonly (keyof CandidateRelevantState)[] = [
   'camera',
 ];
 
-/**
- * ストアを購読し、候補の構成を決める状態が変わったら `onStale` を呼ぶ。
- * 戻り値は購読を解除する関数である。
- */
+/** 候補の構成を決める状態が変わったら `onStale` を呼ぶ。戻り値は購読の解除。 */
 export function watchCandidateStaleness<T extends CandidateRelevantState>(
   store: {
     readonly getState: () => T;
@@ -425,11 +384,6 @@ export function watchCandidateStaleness<T extends CandidateRelevantState>(
   });
 }
 
-// ---------------------------------------------------------------------------
-// クリック時だけ表示する（押下 → 移動 → 解放）
-// ---------------------------------------------------------------------------
-
-/** {@link createVertexCandidateGesture} の入力。 */
 export interface VertexCandidateGestureOptions {
   readonly store: VertexCandidateStore;
   /** 押下位置の候補（近い順）。座標と参照している全地物を含む。 */
@@ -444,10 +398,7 @@ export interface VertexCandidateGestureOptions {
  * ポインターと同じ ID の移動・解放・取り消しだけを受ける。保留の間に別のポインターが押されても、先のものを保つ。
  */
 export interface VertexCandidateGesture {
-  /**
-   * 押下を処理する。押すたびにまず一覧を閉じる（地図上の別箇所のクリックで必ず消去する）。
-   * 左ボタンのときだけ候補を保留する。
-   */
+  /** 押すたびに、まず一覧を閉じる。左ボタンのときだけ候補を保留する。 */
   press(point: ScreenPoint, leftButton: boolean, pointerId: number): void;
   move(point: ScreenPoint, pointerId: number): void;
   /** 解放を処理する。移動せずに離したときだけ、候補が 2 つ以上あれば一覧を表示する。 */
@@ -479,8 +430,8 @@ export function createVertexCandidateGesture(
       pending = null;
       dragged = false;
       if (!leftButton) return;
-      // 候補は押下した瞬間の状態で取得する。離すまでに選択状態が変わっても、押下時に見えていた
-      // 頂点の構成を表示する。
+      // 候補は押した瞬間の状態で求める。離すまでに選択が変わっても、押したときに見えていた頂点を
+      // 出す。
       const found = options.probe(point);
       pending = {
         at: point,
@@ -490,7 +441,7 @@ export function createVertexCandidateGesture(
     },
     move(point, pointerId) {
       if (pending === null || dragged || pending.pointerId !== pointerId) return;
-      // しきい値はディスパッチャのクリック／ドラッグ判定と共通のものを使う（教訓 5.30）。
+      // しきい値はディスパッチャのクリック／ドラッグ判定と共通のものを使う。
       if (exceedsDragThreshold(pending.at.x, pending.at.y, point.x, point.y)) dragged = true;
     },
     release(point, pointerId) {
@@ -502,7 +453,6 @@ export function createVertexCandidateGesture(
     },
     cancel(pointerId) {
       if (pointerId !== undefined) {
-        // pointercancel ではそのポインターの保留だけを破棄する。一覧は押下時にすでに閉じている。
         if (pending !== null && pending.pointerId === pointerId) {
           pending = null;
           dragged = false;

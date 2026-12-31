@@ -1,25 +1,8 @@
-// UI layer (U39): the load-time consistency auto-repair flow model (FR-106).
+// 読み込みのときの修復の、画面によらない部分。検査の報告を行に直し、選んだ直し方を持ち、
+// まとめて当てて、もう一度検査する。
 //
-// PURE & framework-free (受け入れ基準 7 / NFR 5.8 / 教訓 5.41): turns U14's
-// load-time consistency report into a view-model, tracks the user's per-
-// inconsistency repair choice, decides whether the selection is complete, and
-// applies the chosen repairs through U14 and re-validates the result ONCE at the end.
-// No React / Canvas / Electron here; the modal renders this and Vitest drives
-// every branch without a DOM.
-//
-// SINGLE SOURCE OF TRUTH (spec §C / 教訓 5.30):
-//   - the 7 inconsistency kinds, the per-kind repair OPTIONS, and the apply +
-//     re-validation logic are owned by U14 (`domain/persistence`). This module
-//     NEVER re-implements detection or repair; it builds the option list from
-//     U14's `repairOptionsFor(inc)` PER INCONSISTENCY, so the choices are derived
-//     dynamically per kind and never shared across kinds (過剰共有の戒め).
-//   - all 7 kinds are presentable: the option list comes straight from U14, so a
-//     kind is never silently dropped (省略しない, 受け入れ基準 3).
-//
-// 教訓 5.22 適用: repairs are applied to NEW project instances and re-validated by
-// U14 before the caller reflects them; the input project is never mutated and a
-// repair that does not resolve / introduces a new issue is reported (受け入れ基準 3
-// 末項「確定までドメイン現状態を破壊しない」).
+// 不整合を見つけること・直し方の一覧・直すことは、`domain/persistence` が持つ。直し方は、
+// 不整合ごとに `repairOptionsFor` から取る。渡されたプロジェクトは書き換えない。
 
 import { HIERARCHY_VIOLATION } from '../../domain/hierarchy/validate';
 import { RING_VIOLATION, type RingViolation } from '../../domain/ring-hierarchy';
@@ -37,7 +20,6 @@ import {
   KEEP_REPAIR_OPTIONS,
   FORBIDDEN_SHARED_VERTEX_DETAIL,
   NEVER_EXISTS_DETAIL,
-  UNSHARED_SEAM_DETAIL,
   REPAIR_OPTION,
   applyRepairWithReport,
   checkRepairConsistency,
@@ -60,45 +42,36 @@ import {
   REPAIR_OPTION_TEXT,
 } from './strings';
 
-// --- view-model: one row per inconsistency ----------------------------------
-
-/**
- * One inconsistency row for the modal (spec §C 一覧表示): the kind, the related
- * feature names/ids, the 作中時刻 / 時間範囲 (when scoped), a sub-cause detail, and
- * the per-kind repair OPTIONS to choose from (built from U14, never shared across
- * kinds). `index` is the stable key matching the report order so a choice targets
- * the right row.
- */
+/** 修復の画面の 1 行。`index` は報告の中の順番で、選んだ直し方をこの行に結び付ける。 */
 export interface RepairRow {
-  /** Stable index = position in the report's inconsistency list. */
+  /** 報告の中の順番。 */
   readonly index: number;
   readonly inconsistency: Inconsistency;
-  /** The repair options offered for THIS inconsistency's kind (U14, 動的). */
+  /** この不整合に選べる直し方。 */
   readonly options: readonly RepairOption[];
-  /** 選択肢の並びを変えた理由（1 行。無ければ省略）。板の行に出す。 */
+  /** 選択肢の並びを変えた理由（1 行。無ければ省略）。画面の行に出す。 */
   readonly note?: string;
   readonly slices?: readonly TimePoint[];
 }
 
 /**
- * 読み込んだプロジェクト（`context`）があれば、それを見て選択肢を並べる（2026-10-04、B39 の戻しの再検証のガード
- * B: 直轄領を作っても解けない・作らなくても解ける、子を持つ末端は「そのまま残す」が既定）。画面と適用処理は **
- * 同じ context で** 行を作ること（並びが異なると既定が食い違う）。
+ * 行を作るときに参照する、読み込んだプロジェクト。画面と修復処理は、同じ `context` で行を作ること。
+ * 違うと、既定の直し方が食い違う。
  */
 export interface RepairRowContext {
   readonly project: DomainProject;
   readonly calendar: Calendar;
-  /** 出直した板で、1 回目に選んだ方法（解消しなかった行の既定に戻さない。B79）。 */
+  /** 1 回目に選んだ方法。もう一度出すときに、解消しなかった行の既定に戻さないために使う。 */
   readonly tried?: readonly TriedRepair[] | undefined;
 }
 
-/** 1 回目の板で、ある不整合に選んだ方法。 */
+/** 1 回目の画面で、ある不整合に選んだ方法。 */
 export interface TriedRepair {
   readonly inconsistency: Inconsistency;
   readonly optionId: RepairOptionId;
 }
 
-/** 板の行と選んだ方法から、出直しの板へ渡す {@link TriedRepair} を作る。 */
+/** 画面の行と選んだ方法から、もう一度出す画面へ渡す {@link TriedRepair} を作る。 */
 export function triedRepairsFrom(rows: readonly RepairRow[], choices: RepairChoices): TriedRepair[] {
   const out: TriedRepair[] = [];
   for (const row of rows) {
@@ -108,12 +81,11 @@ export function triedRepairsFrom(rows: readonly RepairRow[], choices: RepairChoi
   return out;
 }
 
-/** Build the per-inconsistency rows from a U14 report (option lists from U14). */
+/** 報告から、行を作る。 */
 export function buildRepairRows(report: ConsistencyReport, context?: RepairRowContext): RepairRow[] {
   const grouped = context === undefined ? report.inconsistencies.map((inconsistency) => ({ inconsistency, slices: undefined })) : groupOverlapPeriods(report.inconsistencies, context.project, context.calendar);
   const rowOf = ({ inconsistency, slices }: (typeof grouped)[number], index: number, leafDefault: LeafDefault): RepairRow => {
     if (context === undefined) {
-      // 種別ごとに U14 から動的に取得 (過剰共有しない, 受け入れ基準 3).
       return { index, inconsistency, options: repairOptionsFor(inconsistency) };
     }
     const tried = (context.tried ?? [])
@@ -134,16 +106,16 @@ export function buildRepairRows(report: ConsistencyReport, context?: RepairRowCo
 }
 
 /**
- * 「下位領域を持つ末端」の行における地物ごとの既定値（直轄領を作る地物は含めない。B933）。記録の置き場の移動・系列の
- * 並べ直し・循環する所属の解除など、ほかの行の修復によって、直轄領を作れるかどうかも作る必要があるかどうかも変わる。
- * 開いたままの記録に1行だけ適用しても分からないため、全部の行を既定値のまま適用した結果を確認する。
+ * 「下位領域を持つ末端」の行の、地物ごとの既定（直轄領を作る地物は入れない）。直轄領を作れるか、
+ * 作る必要があるかは、ほかの行の直し方で変わる。だから、全部の行を既定のまま当てた結果で決める。
  */
 function leafDefaults(rows: readonly RepairRow[], context: RepairRowContext): ReadonlyMap<FeatureId | undefined, LeafDefault> {
   const { project, calendar } = context;
   const out = new Map<FeatureId | undefined, LeafDefault>();
   const leafRows = rows.filter((row) => isLeafWithChildren(row.inconsistency));
   const choices = new Map(defaultRepairChoices(rows));
-  // 1. 末端は残したまま、ほかの行だけを直す。それで解ける地物に直轄領を作ると、要らない地物が増える。
+  // 1. 末端の行を残したまま、ほかの行だけを直す。それで解ける地物に直轄領を作ると、要らない地物が
+  //    増える。
   if (leafRows.length < rows.length) {
     const others = new Map(choices);
     for (const row of leafRows) others.set(row.index, REPAIR_OPTION.KeepLeafWithChildren);
@@ -169,19 +141,14 @@ function leafDefaults(rows: readonly RepairRow[], context: RepairRowContext): Re
 }
 
 /**
- * A short Japanese summary line for one inconsistency (FR-115). Names the related
- * features; the kind-specific label lives in {@link INCONSISTENCY_LABELS}. Pure.
+ * 不整合 1 件の文。関係する地物を名前で呼び、内部の ID は出さない。
  *
- * **内部の ID（`f-5-4` など）は出さない**（増分 8D / N-22・N-18、設計書 §H.1 の U-1）。
+ * `namer`（{@link buildRepairNamer}）があれば、1 件ずつ名前で呼ぶ。名前が無ければ「名前のない
+ * 面（1500年に作成）」、同じ名前が並べば作成年を添える。歴史の行は「〈名前〉の歴史」と呼ぶ。
+ * 持ち主の居ない歴史は、中の地物の名前で呼ぶ。
  *
- * 増分 8D の手直し: 読み込んだプロジェクトから作った `namer`（{@link buildRepairNamer}）が
- * あれば、対象を **1 件ずつ名前で** 呼ぶ。名前が無ければ「名前のない面（1500年に作成）」。
- * 同じ名前の地物が並ぶときは作成年を添えて見分ける。歴史の行（時間の矛盾・重複した歴史）は
- * 「〈名前〉の歴史」、孤立した歴史は持ち主がどの年にも居ないので、中に入っている地物の名前で
- * 「持ち主の居ない歴史（中の地物: A、B ほか N 件）」と呼ぶ。
- * `namer` が無いとき（報告しか無い呼び出し）は名前の欄を使う。空の欄は「名前のない地物」、
- * ID が入っている欄は「名前の分からない地物」と数える（名前が無いとは言わない ―― 時間の矛盾・
- * 孤立した歴史・重複した歴史は、名前があっても欄に ID を入れてくるので、分からないだけ）。
+ * `namer` が無ければ、報告の名前の欄を使う。空なら「名前のない地物」、ID が入っていれば「名前の
+ * 分からない地物」と呼ぶ。名前があっても ID を入れてくる種類があるので、名前が無いとは言わない。
  */
 export function describeInconsistency(inc: Inconsistency, namer?: RepairNamer): string {
   const target = namer === undefined ? targetNamesFromReport(inc) : targetNamesFromProject(inc, namer);
@@ -225,9 +192,8 @@ function orphanHistoryLabel(ownerId: FeatureId, namer: RepairNamer): string {
 }
 
 /**
- * 報告の名前欄だけを使って呼ぶ（プロジェクトが手元にないとき）。**対象ごとに** 名前があるかを
- * 確認する。名前を重複なしで数えてから引き算すると、同じ名前の地物2件が「州、名前のない地物 1 件」
- * と表示されていた（GPT 指摘 7）。
+ * 報告の名前の欄だけで呼ぶ。対象ごとに名前があるかを見る。名前を数えてから引き算すると、
+ * 同じ名前の地物が 2 件あるときに数が合わない。
  */
 function targetNamesFromReport(inc: Inconsistency): string {
   const count = Math.max(inc.featureIds.length, inc.featureNames.length);
@@ -250,9 +216,8 @@ function targetNamesFromReport(inc: Inconsistency): string {
 }
 
 /**
- * 不整合の **詳細な理由**（`detail` は機械向けのコード）を画面表示用の文言に変換する（増分 8D /
- * N-22）。未知のコードは **表示しない**（`null`）。英語のコードをそのまま見せるより、種類の
- * 名前だけのほうが読みやすいため。
+ * 不整合の細かい理由（`detail` の符号）を、画面の文に直す。知らない符号なら `null`（そのまま
+ * 見せない）。
  */
 export function describeInconsistencyDetail(inc: Inconsistency): string | null {
   const detail = inc.detail;
@@ -270,9 +235,8 @@ export function describeInconsistencyDetail(inc: Inconsistency): string | null {
   return null;
 }
 
-/** `detail` の符号 → 画面の言葉（固定の符号だけ。数を含むものは上の関数が組み立てる）。 */
+/** `detail` の符号 → 画面の文。数を含むものは、上の関数が組み立てる。 */
 const DETAIL_TEXT: Readonly<Record<string, string>> = {
-  'top-level-mismatch': REPAIR_DETAIL_TEXT.topLevelMismatch,
   cycle: REPAIR_DETAIL_TEXT.cycle,
   'dangling-parent': REPAIR_DETAIL_TEXT.danglingParent,
   [HIERARCHY_DETAIL_POINT_LINE_PARENT]: REPAIR_DETAIL_TEXT.pointLineParent,
@@ -289,22 +253,16 @@ const DETAIL_TEXT: Readonly<Record<string, string>> = {
   [FORBIDDEN_SHARED_VERTEX_DETAIL.PointLine]: REPAIR_DETAIL_TEXT.pointLineSharedVertex,
   [FORBIDDEN_SHARED_VERTEX_DETAIL.PointPoint]: REPAIR_DETAIL_TEXT.pointPointSharedVertex,
   'record-outside-own-series': REPAIR_DETAIL_TEXT.recordOutsideOwnSeries,
-  [UNSHARED_SEAM_DETAIL.SameCoordinate]: REPAIR_DETAIL_TEXT.sameCoordinateDifferentVertex,
-  [UNSHARED_SEAM_DETAIL.TJunction]: REPAIR_DETAIL_TEXT.tJunction,
 };
 
-/**
- * 修復方法の **画面の文**（増分 8D / N-22）。ふだんは U14 の文言（`option.label`）をそのまま使い、対象の名前や
- * 件数を含める方法だけを画面側で組み立てる。
- */
+/** 直し方の文。ふつうは `option.label` を使い、名前や件数を入れるものだけを、ここで組み立てる。 */
 export function repairOptionText(
   option: RepairOption,
   inc?: Inconsistency,
   namer?: RepairNamer,
 ): string {
-  // 孤立した歴史を「捨てる」選択肢では、中に何件の地物の記録があるかを表示する（本体の取り込み）。
-  // 持ち主がいないだけで中身は存在するため、件数を見せないと「空のものを片付ける」と誤解される
-  // 恐れがある。
+  // 持ち主のいない歴史を削除する修復案には、中に含まれる地物の記録の件数を含める。件数がないと、空
+  // データを削除するように見えてしまうため。
   if (option.id === REPAIR_OPTION.DropOrphanHistory && inc !== undefined && namer !== undefined) {
     const members = inc.featureIds.reduce(
       (sum, id) => sum + (namer.historyMembers(id)?.length ?? 0),
@@ -312,7 +270,7 @@ export function repairOptionText(
     );
     return REPAIR_OPTION_TEXT.dropOrphanHistoryWithCount(members);
   }
-  // B91: 除外するのは重なりの行で先に示した地物。選択する前に、実際の対象と全期間を明示する。
+  // 除外するのは重なりの行で先に示した地物。選択する前に、実際の対象と全期間を明示する。
   if (option.id === REPAIR_OPTION.DropOverlappingFeature && inc !== undefined && namer !== undefined) {
     const target = overlapDropTarget(inc.featureIds);
     if (target !== undefined) {
@@ -326,13 +284,9 @@ export function repairOptionText(
   return option.label;
 }
 
-/** 件数つきの方法の文（{@link repairOptionText}）。 */
-export { REPAIR_OPTION_TEXT };
-
 /**
- * どの行も **最初の方法を選んだ状態**から始める（増分 8D / 設計書 §E.1 の V14 の手順 (b)）。
- * 修復方法の並びは「おすすめ順で、先頭が既定」（U14 の `repairOptionsFor`）。方法が 1 つしか無い
- * 行はラジオボタンを表示しないため、ここで選んでおかないと［修復して読み込む］が押せない。
+ * どの行も、最初の直し方を選んだ状態から始める。直し方は、おすすめの順に並んでいる。1 つしか無い
+ * 行には選ぶ欄が出ないので、ここで選んでおかないと［修復して読み込む］を押せない。
  */
 export function defaultRepairChoices(rows: readonly RepairRow[]): RepairChoices {
   let choices = EMPTY_REPAIR_CHOICES;
@@ -343,7 +297,7 @@ export function defaultRepairChoices(rows: readonly RepairRow[]): RepairChoices 
   return choices;
 }
 
-/** Japanese label per inconsistency kind (FR-115; all 7 kinds, 省略しない). */
+/** 不整合の種類の名前。 */
 export const INCONSISTENCY_LABELS = {
   'missing-vertex-reference': INCONSISTENCY_LABEL_TEXT.missingVertexReference,
   'tree-topology': INCONSISTENCY_LABEL_TEXT.treeTopology,
@@ -363,21 +317,15 @@ export const INCONSISTENCY_LABELS = {
   'line-zero-length-edge': INCONSISTENCY_LABEL_TEXT.lineZeroLengthEdge,
 } as const satisfies Record<Inconsistency['kind'], string>;
 
-// --- user choices (per-inconsistency repair option) -------------------------
-
-/**
- * The user's in-flight choices: for each inconsistency index, the chosen repair
- * option id. An index ABSENT from the map is undecided (教訓 5.18: absence is
- * membership, not a falsy value). Transient; discarded on apply-success / abort.
- */
+/** 選んだ直し方。行の順番 → 直し方の id。無い行は、まだ選んでいない。 */
 export const CHOOSE_SUBTRACTION = 'choose-subtraction' as const;
 export type RepairChoice = RepairOptionId | SubtractChoice | typeof CHOOSE_SUBTRACTION;
 export type RepairChoices = ReadonlyMap<number, RepairChoice>;
 
-/** The empty choice set (the reset value, 教訓 5.2). */
+/** 何も選んでいない状態。 */
 export const EMPTY_REPAIR_CHOICES: RepairChoices = new Map();
 
-/** Set / change the chosen option for one inconsistency; returns a NEW map. */
+/** 1 行の直し方を選ぶ。新しい表を返す。 */
 export function setRepairChoice(
   choices: RepairChoices,
   index: number,
@@ -388,11 +336,7 @@ export function setRepairChoice(
   return next;
 }
 
-/**
- * Whether EVERY inconsistency has a chosen option (受け入れ基準 3: 各不整合に対し
- * 選択). An EMPTY report is trivially complete (教訓 5.18: 空レポートは正当値 — no
- * choice needed). Decided by count, never by a falsy short-circuit.
- */
+/** 全部の行で直し方を選んだか。行が無ければ真。 */
 export function allChoicesMade(rows: readonly RepairRow[], choices: RepairChoices): boolean {
   for (const row of rows) {
     if (!choices.has(row.index)) return false;
@@ -400,29 +344,24 @@ export function allChoicesMade(rows: readonly RepairRow[], choices: RepairChoice
   return true;
 }
 
-// --- applying the chosen repairs (U14 re-validated) -------------------------
-
-/** Why a repair-apply pass did not finish with a fully-consistent project. */
+/** 直した結果。 */
 export const REPAIR_OUTCOME = {
-  /** Every chosen repair applied AND the project is now fully consistent. */
+  /** 全部直り、不整合が無くなった。 */
   Applied: 'applied',
-  /** Not every inconsistency has a chosen option yet (caller must collect more). */
+  /** まだ選んでいない行がある。 */
   Incomplete: 'incomplete',
-  /** A chosen repair did not resolve its issue / left the project inconsistent. */
+  /** 直したが、不整合が残っている。 */
   Unresolved: 'unresolved',
 } as const;
 
-/** Result of applying the chosen repairs (discriminated; 教訓 5.26 戻り値で扱う). */
+/** 直した結果の中身。 */
 export type RepairApplyResult =
   | {
       readonly outcome: typeof REPAIR_OUTCOME.Applied;
       readonly project: DomainProject;
-      /** 記録を修復した行の数（「そのまま残す」と、先の行の修復で解消しており適用しなかった行は数えない。B470）。 */
+      /** 直した行の数。「そのまま残す」の行と、先の行で解消して当てなかった行は数えない。 */
       readonly repairedRows: number;
-      /**
-       * 修復で捨てた記録の件数（「各地物に自分の年表を作って残す」で、同じ年に自分の年表の
-       * 記録と食い違っていた孤立した歴史の記録）。0 なら何も捨てていない。
-       */
+      /** 修復で捨てた記録の件数。0 なら、何も捨てていない。 */
       readonly discardedRecords: number;
       /** 「そのまま残す」を選び、修復の後も残っている不整合（前の回の分も含む）。無ければ省略可。 */
       readonly kept?: readonly Inconsistency[];
@@ -430,9 +369,9 @@ export type RepairApplyResult =
   | { readonly outcome: typeof REPAIR_OUTCOME.Incomplete }
   | {
       readonly outcome: typeof REPAIR_OUTCOME.Unresolved;
-      /** The project after the partial repairs (a new instance; not yet reflected). */
+      /** 途中まで直したプロジェクト。まだ反映していない。 */
       readonly project: DomainProject;
-      /** The remaining report so the modal can re-present the still-broken rows. */
+      /** 残っている不整合。画面にもう一度出す。 */
       readonly remaining: ConsistencyReport;
       readonly subtractionRejected?: SubtractRejection | 'new-inconsistency';
       /** ここまでに直し終えた行の数。まだ残っている行は、やり直しで数える。 */
@@ -444,9 +383,9 @@ export type RepairApplyResult =
     };
 
 /**
- * 同じ不整合（種類・内訳・対象の地物が同じ。年は問わない）かどうかを判定する。「そのまま残す」を
- * 選んだ行の持ち越しと、再表示した画面での前回の方法との突き合わせに使う。形状の規則違反は先頭の id
- * で、重なりなどは組（id の集合）で判定する。
+ * 同じ不整合か（種類・内訳・対象の地物が同じ。年は見ない）。「そのまま残す」の持ち越しと、
+ * もう一度出した画面での、前の方法との照合に使う。輪の形の違反は先頭の id で、重なりなどは
+ * id の組で比べる。
  */
 function sameIssueAnyYear(kept: Inconsistency, inc: Inconsistency): boolean {
   if (kept.kind !== inc.kind || kept.detail !== inc.detail) return false;
@@ -468,20 +407,19 @@ function sameRingViolation(a: RingViolation, b: RingViolation): boolean {
 }
 
 /**
- * 置き場の行（B58）で揃えた後も、行 `inc` が検出されているかを判定する（進め役の仮決定 21）。同じ不整合かどうかは
- * 基本は {@link sameIssueAnyYear} で判定するが、修復の対象が変わらない内訳・写しの並びでは区別しない（B444）。年は
- * 問わない。揃えると記録の年が動くことがあるため、年まで比べると、まだ残っている行を解消したと誤判定する。対象の
- * 地物を持たない行は同一かどうか判別できないため、残っているとみなす（従来どおり適用する）。重複した歴史の行は、置き
- * 場・年ごとの行より先に適用されて再検査を通らないため、専用の再照合は置かない。
+ * 記録をそろえ直した後の検査でも、行 `inc` が見つかるか。{@link sameIssueAnyYear} で比べ、
+ * 直す対象が変わらない内訳の違いは見ない。
+ *
+ * 年は比べない。そろえると記録の年が動くことがあり、まだ残っている行を、解消したと間違える。
+ * 対象の地物が無い行は、残っているとみなす。
  */
 export function stillDetected(inc: Inconsistency, detected: readonly Inconsistency[]): boolean {
   if (inc.featureIds.length === 0) return true;
   return detected.some((r) => {
     if (inc.kind !== r.kind) return false;
     switch (inc.kind) {
-      // 欠けた点の並びや最初の違反の説明が変わっても、同じ対象の問題が一部でも残っているなら
-      // 適用する。元の問題がすべて解消し、別の問題だけがあるならもう一度確認する（地物を不要に
-      // 除外しない）。表示文字列は分解しない。
+      // 欠けた頂点の並びや、最初の違反の説明が変わっても、同じ対象の問題が残っていれば当てる。元の
+      // 問題が無くなり、別の問題だけがあるなら、もう一度確認する。
       case INCONSISTENCY.MissingVertexReference:
         if (inc.missingVertexIds === undefined || r.missingVertexIds === undefined) return sameIssueAnyYear(inc, r);
         return inc.featureIds.length === 1 && r.featureIds.length === 1
@@ -496,8 +434,7 @@ export function stillDetected(inc: Inconsistency, detected: readonly Inconsisten
         // 持ち主は先頭。後続の写しの数・並びは、その系列を直す方法の対象ではない。
         return inc.featureIds[0] === r.featureIds[0];
       case INCONSISTENCY.VertexCoordinateDivergence:
-        // 頂点の食い違いは頂点番号で同一性が決まる。引用する地物の写しが整理
-        // されても同じ頂点は残り得る。別の頂点の問題では代用しない。
+        // 頂点の座標の食い違いは、頂点の番号で比べる。
         if (inc.detail?.startsWith('vertex:') === true) return inc.detail === r.detail;
         return sameIssueAnyYear(inc, r);
       default:
@@ -525,38 +462,25 @@ function duplicateKeys(inconsistencies: readonly Inconsistency[], calendar: Cale
 }
 
 /**
- * Apply the user's chosen repairs to a NEW project instance and re-validate via
- * U14 (受け入れ基準 3 / 教訓 5.22). Each chosen option is applied in report order
- * through U14's `applyRepairWithReport` (pure — the input project is never mutated),
- * and the FINAL report decides success.
+ * 選んだ直し方を、報告の順に当て、最後にもう一度検査する。渡されたプロジェクトは書き換えない。
  *
- * **置き場の行で解けた行には、続けてその行の直し方を当てない**（B58。進め役の仮決定 21）。「下位領域ごとの歴史の
- * 錨へ移す」で中身が変わったら、そこで 1 回だけ全体を検査し直し、まだ当てていない行のうち、もう検出されない行は
- * 飛ばす（例: 揃えると同じ下位領域が 2 か所に居なくなるので、「同じ地物が複数あります。」の行の「最上位に変更」は
- * 当てない。当てると州が全部の年で国から外れる）。検査は報告の順で、置き場の行は年ごとの行（階層の重複など）より
- * 前、孤立した歴史の行より後に並ぶ（`checkConsistency`）。孤立した歴史の行で選んだ直し方は、揃える前に当たる。
- * 歴史を変える修復で地物 id の重複が解けることもある。重複の行を当てる前にだけ、最新の歴史に対する
- * 階層の検査を用意する。置き場の検査も、同じ歴史に対して行ったものなら使い回す。
- * 置き場より前の修復（孤立した歴史の取り込み・重複した歴史の除外など）で解けた年ごとの行も同じで、
- * 年ごとの行に入る直前に最大1回だけ全体を検査し直して、解けた行（頂点欠けなど重複・重なり以外も含む）には当てない。
- * どの年にも存在しない記録の行は年を持たず、年ごとの行より前に並ぶので、その組に入る直前にも最大1回検査し直す（B610）。
+ * 先の行の直し方で解消した行には、続けて当てない。例えば、記録を自分の歴史へ移すと、「同じ地物が
+ * 複数あります」も解消する。そこへ「最上位に変更」を当てると、国から外れてしまう。解消したかは、
+ * 次のときに検査し直して決める。
+ * - 記録を自分の歴史へ移す行で、中身が変わった後
+ * - どの年にも存在しない記録の行と、年ごとの行に入る直前（歴史が変わっていれば、それぞれ
+ *   1 回だけ）
+ * - 重複した地物の行の前（所属の検査だけ）
  *
- * **全体の整合検査は最後に 1 回だけ回す**（置き場の行で揃えたときと、どの年にも存在しない記録の行・年ごとの行に入る直前に歴史が変わっていたときに、上の検査し直しが最大で各1回加わる）（増分 7 の手直し 2 回目 /
- * バグ狩り 2-2）。1 行ごとに全体の整合検査を前後 2 回ずつ回すと、実データの 76 行で 99.5 秒かかり、画面が
- * 止まる。受け入れの判断は最後の検査だけで決まる。Returns:
- *   - Applied   when all chosen AND the final re-check is clean,
- *   - Incomplete when a row has no chosen option (the caller collects more),
- *   - Unresolved when repairs ran but the project is still inconsistent (the
- *     caller re-presents `remaining`).
+ * 全体の検査は、1 行ごとには行わない。実データの 76 行で 100 秒近くかかる。
  *
- * The caller reflects the returned project into the domain ONLY on `Applied`
- * (spec §C: 修復後データが妥当である結果を受けてからドメインへ反映する).
+ * 返すもの:
+ * - `Applied`: 全部選んであり、最後の検査で不整合が無い。このときだけ反映する。
+ * - `Incomplete`: まだ選んでいない行がある。
+ * - `Unresolved`: 不整合が残っている（`remaining`）。
  *
- * **「そのまま残す」を選んだ行は、残ったままでよい**（2026-10-04、B39 の再検証 3-1）。
- * 子を持つ末端の行で `KeepLeafWithChildren` を選ぶと、その地物の同じ種類の不整合は最後の
- * 検査に残っていても受け入れる（ほかの行が全部解ければ `Applied`）。前の回で残すと決めた
- * 行は `previouslyKept` で渡す（やり直しの板で聞き直さない）。残した行のうち、最後の検査にも
- * 残っているものを `kept` で返し、呼び手が読み込みのあとに件数を知らせる。
+ * 「そのまま残す」を選んだ行は、残っていてもよい。もう一度出した画面では聞き直さないよう、
+ * `previouslyKept` で渡す。最後の検査にも残っているものは、`kept` で返す。
  */
 export function applyChosenRepairs(
   project: DomainProject,
@@ -577,10 +501,7 @@ export function applyChosenRepairs(
   /** 先の修復で解けた行を見分けるための検査し直し（まだなら null。仮決定 21）。 */
   let recheck: ConsistencyReport | null = null;
   let recheckHistories: DomainProject['histories'] | undefined;
-  /**
-   * どの年にも存在しない記録の行と、年ごとの行を処理する直前の再検査は、それぞれ最大1回とする（同じ組の行どうしで
-   * 解消した行には適用する）。
-   */
+  /** 検査し直すのは、それぞれ 1 回まで。 */
   let neverExistsRecheckDone = false;
   let timeRowRecheckDone = false;
   const recheckIfChanged = (): void => {
@@ -636,8 +557,7 @@ export function applyChosenRepairs(
     readonly histories: DomainProject['histories'];
     readonly keys: ReadonlySet<string>;
   } = { histories: project.histories, keys: new Set() };
-  // 時点は現在の歴史の錨からではなく、利用者が選んだ元の行から取得する。変更がない修復では
-  // 構築しない。
+  // 年は、今の錨からでなく、利用者が選んだ元の行から取る。変更の無い修復では作らない。
   let originalTimes: ReadonlyMap<Normalized, TimePoint> | undefined;
   const sampleTimes = (): ReadonlyMap<Normalized, TimePoint> =>
     originalTimes ??= new Map(rows.flatMap(({ inconsistency }) => {
@@ -646,23 +566,22 @@ export function applyChosenRepairs(
     }));
   for (const row of rows) {
     const optionId = choices.get(row.index);
-    // allChoicesMade guarantees presence; the guard keeps the type total.
+    // ここには来ない（型のための確かめ）。
     if (optionId === undefined || optionId === CHOOSE_SUBTRACTION) return { outcome: REPAIR_OUTCOME.Incomplete };
     if (typeof optionId !== 'string') {
       requests.push({ inconsistency: row.inconsistency, choice: optionId });
       continue;
     }
     const overlapDrop = optionId === REPAIR_OPTION.DropOverlappingFeature && isSpatialOverlap(row.inconsistency);
-    // 年ごとの行に入る直前に 1 回だけ行う。置き場より前の修復（孤立した歴史の取り込み・重複した歴史の
-    // 除外など）で歴史が変わっていたら全体を検査し直し、解消された年ごとの行（重複・重なり以外も含む）には
-    // 修復方法を適用しない。置き場の行で検査済みの歴史なら追加しない（B58。仮決定 21 の一般化）。
+    // 年ごとの行に入る直前に、1 回だけ。先の行で歴史が変わっていたら検査し直し、解消した行には
+    // 当てない。もう検査した歴史なら、し直さない。
     if (row.inconsistency.atTime !== undefined && !isDuplicateFeature(row.inconsistency) && !overlapDrop && !timeRowRecheckDone) {
       timeRowRecheckDone = true;
       recheckIfChanged();
     }
-    // どの年にも存在しない記録の行（年を持たない）を処理する直前にも1回再検査する。時間の矛盾の修復などで
-    // 存在するようになった直轄領を除外しないためである（B610）。この組の修復方法は「そのまま残す」と直轄領の
-    // 除外だけで、ほかの記録を存在させることはないため、行ごとには再検査しない。
+    // どの年にも存在しない記録の行の直前にも、1 回だけ検査し直す。先の行で存在するようになった
+    // 直轄領を消さないため。この行の直し方は、ほかの記録を存在させることが無いので、
+    // 行ごとには要らない。
     if (isNeverExisting(row.inconsistency) && !neverExistsRecheckDone) {
       neverExistsRecheckDone = true;
       recheckIfChanged();
@@ -737,14 +656,10 @@ export function applyChosenRepairs(
       ? checked
       : { ok: stillOpen.length === 0, inconsistencies: stillOpen };
 
-  // The project is acceptable ONLY if the FINAL re-check is fully consistent
-  // (教訓 5.18: emptiness decided by the report's flag/length, not a short-circuit) —
-  // 「そのまま残す」を選んだ行の分は除いて数える。
+  // 最後の検査で不整合が無いときだけ受け入れる。「そのまま残す」の行は除いて数える。
   if (lastRemaining.ok && lastRemaining.inconsistencies.length === 0) {
-    // ほかの行の修復で解消したものは、残した記録に数えない（B610）。共有頂点でつながっていない境界は、この
-    // 検査では報告されない通知のみの行であるため、照合せずに残す。
-    const stillKept = kept.filter((k) =>
-      k.kind === INCONSISTENCY.UnsharedSeam || checked.inconsistencies.some((inc) => coveredBy(k, inc)));
+    // ほかの行の修復で解消したものは、残した記録に数えない。
+    const stillKept = kept.filter((k) => checked.inconsistencies.some((inc) => coveredBy(k, inc)));
     return { outcome: REPAIR_OUTCOME.Applied, project: current, repairedRows: repaired.length, discardedRecords, kept: stillKept };
   }
   return {

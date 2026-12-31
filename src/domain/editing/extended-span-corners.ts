@@ -1,19 +1,15 @@
-// 存続期間の編集で延びた期間（B673）と錨編集で形を写す期間（B841）で、隣と同じ位置の角を探す。
+// 存続期間の編集で延びた期間と、錨編集で形を写す期間で、隣と同じ位置の角を同じ頂点にする。
 //
-// 共有頂点は「同じ頂点 id を 2 つの地物が引くこと」である（技術方針 §6.14）。頂点の id は年で変わることがある。
-// 分割・穴あけは、後の年の歴史の錨に出てくる頂点を使い回さず新しい id にし（`vertex-reuse.ts`）、付け替えは、
-// ほかの地物の歴史の錨が増えないかぎり確定の年とそれより新しい年にだけ入れる（`shape-neutral-vertex.ts` の
-// `renameVertexAtSamePoint`）。だから、確定の年をまたいで歴史の錨の効く期間を延ばすと、延びた期間では、同じ角を
-// 隣が古い id で、延ばした地物が新しい id で（終了年を延ばしたときは逆に）引き、境の角が同じ座標の別々の頂点になる。
+// 頂点の番号は年で変わることがある（分割・穴あけは、より新しい年の錨に出てくる番号を使い
+// 回さない）。そのため、錨の期間を延ばすと、同じ角を隣が古い番号で、延ばした地物が新しい番号で
+// 引くことになる。
 //
-// ここでは、延びた期間に同じ座標で id が違う角の組を見つけ、古い側の id を新しい側の id へ、その座標でその id を引く
-// 全部の年の歴史の錨で付け替える（歴史の錨は増やさない。分割の付け替えと同じ部品）。結果は、先に存続期間を延ばして
-// から分割したときと同じ記録になる（要件定義書 §4.7 の原則 3）。延ばした地物の番号だけを替える方法は採らない:
-// 延ばした歴史の錨は延びる前の期間にも効いていて、そこでは今の id で隣と共有しているので、期間ごとに id を変えるには
-// 歴史の錨を 2 本に分けることになる（原則 1）。
+// そこで、延びた期間の、同じ座標で番号が違う角の組について、古いほうの番号を新しいほうへ、
+// その座標でその番号を引く全部の年の錨で付け替える（`renameVertexAtSamePoint`）。先に延ばしてから
+// 分割したときと同じ記録になる（要件定義書 §4.7 の原則 3）。延ばした地物の番号だけを替える案は
+// 採らない。延びる前の期間では今の番号で隣と共有しているので、錨を 2 本に分けることになる。
 //
-// 付け替えるのは面情報だけ（面情報と線情報は頂点を共有しない。FR-30）。頂点は足さないので、隣の辺の途中に角が乗る形
-// （T 字）は変わらない。純粋。
+// 付け替えるのは面だけ。頂点は足さない。
 
 import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import { FEATURE_KIND, isAreaFeature } from '../feature';
@@ -35,9 +31,9 @@ interface CornerSlice {
   readonly start: TimePoint;
   readonly end: TimePoint | null;
   /**
-   * 延長された向き。`older` は開始をより古い年へ動かした分（この歴史の錨の id は、この期間の隣の id より
-   * 新しい）。`newer` は終了をより新しい年へ延ばした分（この歴史の錨の id のほうが古い）。`copy` は錨の
-   * 編集で形をコピーする期間（`entry` はコピー元。{@link copiedCornerTargets}）。
+   * 延びた向き。`older` は開始をより古い年へ動かした分（この錨の番号のほうが新しい）。
+   * `newer` は終了をより新しい年へ延ばした分（この錨の番号のほうが古い）。`copy` は、
+   * 錨編集で形を写す期間（`entry` は写し元）。
    */
   readonly side: 'older' | 'newer' | 'copy';
 }
@@ -53,9 +49,8 @@ const earlier = (a: TimePoint, b: TimePoint, calendar: Calendar): TimePoint => (
 const later = (a: TimePoint, b: TimePoint, calendar: Calendar): TimePoint => (compareTime(a, b, calendar) >= 0 ? a : b);
 
 /**
- * 編集の前後で同じ歴史の錨（id で照合する）の有効な期間を比較し、延長された部分を返す。編集で新しく作成された
- * 歴史の錨と、編集前に無かった履歴は対象外とする（その形は編集で作成されたものであり、ここで揃える
- * 「以前からあった角」ではないため）。
+ * 編集の前後で同じ番号の錨の期間を比べ、延びた部分を返す。編集で新しくできた錨と履歴は
+ * 対象にしない。
  */
 function grownSlices(
   before: readonly FeatureHistory[],
@@ -86,7 +81,7 @@ function grownSlices(
   return out;
 }
 
-/** 歴史の錨の面情報が引く角を、座標の鍵（{@link samePointKey}）ごとに集める。 */
+/** 錨の面が引く角を、座標（{@link samePointKey}）ごとに集める。 */
 function cornersOf(entry: AnchorEntry): Map<string, Map<VertexId, Vertex>> {
   const out = new Map<string, Map<VertexId, Vertex>>();
   const { features, vertices } = entry.anchor.snapshot;
@@ -107,7 +102,8 @@ function cornersOf(entry: AnchorEntry): Map<string, Map<VertexId, Vertex>> {
 }
 
 /**
- * 指定期間に隣と同じ座標にある角の組。錨編集では、すでに共有している角を別の番号に替えないよう、同じ番号も集める。
+ * 期間の中で、隣と同じ座標にある角の組。錨編集では、すでに共有している角を別の番号に替えないよう、
+ * 同じ番号の組も集める。
  */
 function pairsIn(slice: CornerSlice, after: readonly FeatureHistory[], calendar: Calendar): CornerPair[] {
   const own = cornersOf(slice.entry);
@@ -205,13 +201,13 @@ function livesOf(before: readonly FeatureHistory[], ids: ReadonlySet<VertexId>, 
 }
 
 /**
- * 付け替えてよい組だけを残す。組でつながる id のまとまりごとに決める。
+ * 付け替えてよい組だけを残す。組でつながる番号のまとまりごとに決める。次のまとまりは付け
+ * 替えない。
  *
- * - **編集の前に、同じ年に 2 つとも引かれていた id は、1 つにしない**。延ばす前から同じ座標で別々だった頂点
- *   （共有を解除した角。FR-33）は、利用者が分けたものか、前からある食い違い（B324）で、延ばしたことでできた
- *   ものではない。付け替えは全部の年の歴史の錨に及ぶので、延ばす前の期間の角まで 1 つにしてしまう。
- * - **どれかの id が、編集の前の記録で 2 つ以上の座標にあるまとまりは、付け替えない**。年によって動く頂点を
- *   別の頂点と 1 つにすると、動いた後の年の記録が、どちらの動きに付いて行くのかを決められない。
+ * - 編集の前に、同じ年に 2 つとも引かれていた番号。共有を解除した角など、前から別々だった
+ *   頂点で、延ばしたせいでできたものではない。
+ * - どれかの番号が、編集の前の記録で 2 つ以上の座標にあるもの。動いた後の年に、どちらの動きに
+ *   付いて行くかを決められない。
  */
 function weldable(pairs: readonly CornerPair[], before: readonly FeatureHistory[], calendar: Calendar): CornerPair[] {
   const ids = new Set<VertexId>(pairs.flatMap((p) => [p.from, p.to.id]));
@@ -245,8 +241,8 @@ function weldable(pairs: readonly CornerPair[], before: readonly FeatureHistory[
 }
 
 /**
- * 2 つの面情報が、位置 `key` の角を別々の頂点で参照している年があるかを判定する。頂点の番号が年によって
- * 変わっていても判定できる。
+ * 2 つの面が、位置 `key` の角を別々の頂点で引く年があるか。番号が年で変わっていても
+ * 見分けられる。
  */
 function drawnApart(
   a: FeatureHistory,
@@ -267,16 +263,16 @@ function drawnApart(
 }
 
 /**
- * 錨編集で、`source` の形を地物 `featureId` の `start` から `end` までに写すとき、隣の面情報と同じ頂点にする角（写し元の
- * 頂点 id → 隣の頂点）。付け替えるのは写す形だけで、写し元と隣の歴史の錨には書かない。
+ * 錨編集で、`source` の形を `featureId` の `start` から `end` までに写すとき、隣と同じ頂点にする
+ * 角（写し元の頂点 → 隣の頂点）。付け替えるのは写す形だけ。
  *
- * 写し元の頂点は、ほかの年では別の位置にあってよい（形を直した年には、同じ id の頂点が動いている）。次の角は返さない。
- * - 期間のどこかで、隣がもう写し元の頂点を引いている角と、隣の頂点が 2 つ以上ある角。1 つを選ぶと、ほかとの共有が切れる。
- * - 写し元が、隣の頂点を別の位置で引いている角。1 つの輪が同じ頂点を 2 度引く（FR-32）。
- * - 期間の途中で隣の頂点が動く角・呼び名が替わる角。写した形も動かすかは決まっていない。
- * - 今の記録で、同じ年に同じ位置で別々に引かれている角。共有を解除した角（FR-33）を 1 つに戻さない。頂点の番号は年で
- *   替わるので、写し元と隣の番号の組だけでなく、この地物とその隣が、その位置で別々の頂点を引く年があるかでも見る
- *   （{@link drawnApart}）。
+ * 写し元の頂点は、ほかの年では別の位置にあってよい。次の角は返さない。
+ * - 期間のどこかで、隣がもう写し元の頂点を引いている角と、隣の頂点が 2 つ以上ある角。
+ *   1 つを選ぶと、ほかとの共有が切れる。
+ * - 写し元が、隣の頂点を別の位置で引いている角。1 つの輪が同じ頂点を 2 度引く。
+ * - 期間の途中で、隣の頂点が動くか番号が替わる角。写した形も動かすかは決まっていない。
+ * - 今の記録で、同じ年に同じ位置で別々に引かれている角（{@link drawnApart}）。共有を解除した角を
+ *   1 つに戻さない。
  */
 export function copiedCornerTargets(
   histories: readonly FeatureHistory[],
@@ -287,7 +283,7 @@ export function copiedCornerTargets(
   end: TimePoint | null,
   calendar: Calendar,
 ): ReadonlyMap<VertexId, Vertex> {
-  // 1 つの位置に写し元の頂点が 2 つある（輪どうしが触れる）と 2 組になるので、位置ごとに 1 組だけのものを残す。
+  // 1 つの位置に写し元の頂点が 2 つあると 2 組になるので、1 組だけの位置を残す。
   const byPlace = new Map<string, CornerPair | null>();
   for (const pair of pairsIn({ featureId, entry: source, start, end, side: 'copy' }, histories, calendar)) {
     const key = samePointKey(pair.to.coordinate);
@@ -324,17 +320,13 @@ export function copiedCornerTargets(
 }
 
 /**
- * **存続期間の編集で延びた期間の角を、隣の面情報と同じ頂点にする**。`before` は編集の前の履歴、`after` は編集を
- * 当てた後の履歴、`marks` は吸着したことの記録。
+ * 存続期間の編集で延びた期間の角を、隣と同じ頂点にする。`before` は編集の前、`after` は後の
+ * 履歴、`marks` は吸着の記録。
  *
- * 延びた期間（{@link grownSlices}）ごとに、同じ座標で id の違う角の組を集め（{@link pairsIn}）、付け替えてよい組
- * （{@link weldable}）を、古い年の順に 1 組ずつ付け替える（`renameVertexAtSamePoint`。その座標でその id を引く全部の
- * 年の歴史の錨へ入れ、歴史の錨は増やさない）。付け替える向きは「古い側の id → 新しい側の id」: 開始を古い年へ
- * 動かした分では隣の id を延ばした地物の id へ、終了を新しい年へ延ばした分では延ばした地物の id を隣の id へ。
- * 吸着したことの記録の頂点の名前も、年ごとの呼び名に揃える（`renameInSnapMarks`）。
- *
- * 部品が書かなかった組（同じ輪が 2 つの id を両方引く・付け替え先を別の座標で持つ年がある）は、そのまま残る。
- * 何も付け替えなければ、渡された `after` と `marks` をそのまま返す。
+ * 付け替えは、古いほうの番号から新しいほうへ、古い年の順に 1 組ずつ行う。開始を動かした分では
+ * 隣の番号を、終了を延ばした分では延ばした地物の番号を替える。吸着の記録の番号もそろえる
+ * （`renameInSnapMarks`）。付け替えられない組（同じ輪が両方を引く・付け替え先を別の座標で持つ
+ * 年がある）はそのまま残る。何も替えなければ `after` と `marks` をそのまま返す。
  */
 export function shareCornersInExtendedSpans(
   before: readonly FeatureHistory[],
@@ -358,7 +350,8 @@ export function shareCornersInExtendedSpans(
   const pairs = weldable(found, before, calendar).sort((p, q) => compareTime(p.at, q.at, calendar));
   let histories = after;
   let snapMarks = marks;
-  // 隣が入れ替わると、同じ角について A→B、A→C が並ぶ。実際に付け替えた番号を両側でたどり、次は B→C にする。
+  // 隣が入れ替わると、同じ角に A→B と A→C が並ぶ。付け替えた番号を両側でたどり、次は
+  // B→C にする。
   const replaced = new Map<VertexId, Vertex>();
   const current = (id: VertexId): Vertex | undefined => {
     let body = replaced.get(id);

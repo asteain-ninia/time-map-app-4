@@ -22,26 +22,11 @@ import type { AddSnapshot } from '../../domain/add/index';
 import type { DomainProject } from '../../domain/persistence/index';
 import { timePointYear } from '../../domain/time/time-point';
 
-import { clearLiveLookupCache } from '../live-lookup';
 import { allFeaturesBoundsAt, featureBoundsAt } from './feature-bounds';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { project } from '../fixtures-project';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const T = timePointYear(1000);
-
-function emptyProject(): DomainProject {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 function addFeature(
   root: DomainProject,
@@ -94,9 +79,8 @@ function squareLeaf(
 
 describe('featureBoundsAt (HB5-3)', () => {
   it('returns the bbox of a leaf shape at the time', () => {
-    clearLiveLookupCache();
     const leaf = squareLeaf('leaf', 3, 5, 2); // corners (3,5)..(5,7)
-    const root = addFeature(emptyProject(), leaf.feature, leaf.vertices);
+    const root = addFeature(project([]), leaf.feature, leaf.vertices);
     const bounds = featureBoundsAt(root, T, leaf.feature.id);
     expect(bounds).not.toBeNull();
     expect(bounds!.minLon).toBeCloseTo(3, 9);
@@ -106,7 +90,6 @@ describe('featureBoundsAt (HB5-3)', () => {
   });
 
   it('returns a zero-span bbox for a point feature (its vertex)', () => {
-    clearLiveLookupCache();
     const v = createVertex(asVertexId('pv'), { lon: 12, lat: -3 });
     const point = createPointFeature(
       asFeatureId('pt'),
@@ -114,13 +97,12 @@ describe('featureBoundsAt (HB5-3)', () => {
       color,
       v.id,
     );
-    const root = addFeature(emptyProject(), point, [v]);
+    const root = addFeature(project([]), point, [v]);
     const bounds = featureBoundsAt(root, T, point.id);
     expect(bounds).toEqual({ minLon: 12, maxLon: 12, minLat: -3, maxLat: -3 });
   });
 
   it('returns the bbox over a line feature vertices', () => {
-    clearLiveLookupCache();
     const v0 = createVertex(asVertexId('lv0'), { lon: -4, lat: 1 });
     const v1 = createVertex(asVertexId('lv1'), { lon: 6, lat: 9 });
     const line = createLineFeature(
@@ -129,20 +111,18 @@ describe('featureBoundsAt (HB5-3)', () => {
       color,
       [v0.id, v1.id],
     );
-    const root = addFeature(emptyProject(), line, [v0, v1]);
+    const root = addFeature(project([]), line, [v0, v1]);
     const bounds = featureBoundsAt(root, T, line.id);
     expect(bounds).toEqual({ minLon: -4, maxLon: 6, minLat: 1, maxLat: 9 });
   });
 
   it('returns null for a feature absent at the time', () => {
-    clearLiveLookupCache();
     const leaf = squareLeaf('leaf');
-    const root = addFeature(emptyProject(), leaf.feature, leaf.vertices);
+    const root = addFeature(project([]), leaf.feature, leaf.vertices);
     expect(featureBoundsAt(root, T, asFeatureId('nope'))).toBeNull();
   });
 
   it('frames an antimeridian-straddling leaf the SHORT way (continuous lon span < 180)', () => {
-    clearLiveLookupCache();
     // A square whose east edge is stored folded to -175 (= 185). leafShapeAt aligns it
     // to a continuous run so the bbox is the short (~10°) way, not a ~350° band.
     const vertices = [
@@ -158,7 +138,7 @@ describe('featureBoundsAt (HB5-3)', () => {
       color,
       createShape([ring]),
     );
-    const root = addFeature(emptyProject(), feature, vertices);
+    const root = addFeature(project([]), feature, vertices);
     const bounds = featureBoundsAt(root, T, feature.id);
     expect(bounds).not.toBeNull();
     const span = bounds!.maxLon - bounds!.minLon;
@@ -170,7 +150,6 @@ describe('featureBoundsAt (HB5-3)', () => {
   });
 
   it('returns the child-union bbox for an aggregate parent', () => {
-    clearLiveLookupCache();
     const a = squareLeaf('ca', 0, 0, 2); // [0,2]×[0,2]
     const b = squareLeaf('cb', 2, 0, 2); // [2,4]×[0,2]
     const childA: LeafFeature = { ...a.feature, parentId: asFeatureId('agg') };
@@ -180,7 +159,7 @@ describe('featureBoundsAt (HB5-3)', () => {
       createBasicAttributes('agg', 1000, 1100),
       color,
     );
-    let root = addFeature(emptyProject(), childA, a.vertices);
+    let root = addFeature(project([]), childA, a.vertices);
     root = addFeature(root, childB, b.vertices);
     root = addFeature(root, aggregate, []);
     const bounds = featureBoundsAt(root, T, aggregate.id);
@@ -193,13 +172,12 @@ describe('featureBoundsAt (HB5-3)', () => {
   });
 
   it('returns null for a childless aggregate (empty derived shape)', () => {
-    clearLiveLookupCache();
     const aggregate = createAggregateFeature(
       asFeatureId('agg-empty'),
       createBasicAttributes('empty', 1000, 1100),
       color,
     );
-    const root = addFeature(emptyProject(), aggregate, []);
+    const root = addFeature(project([]), aggregate, []);
     expect(featureBoundsAt(root, T, aggregate.id)).toBeNull();
   });
 });
@@ -212,15 +190,13 @@ describe('featureBoundsAt (HB5-3)', () => {
 // (単一真実源 — no second bbox derivation).
 describe('allFeaturesBoundsAt (全体表示)', () => {
   it('returns null for a project with no features at the time', () => {
-    clearLiveLookupCache();
-    expect(allFeaturesBoundsAt(emptyProject(), T)).toBeNull();
+    expect(allFeaturesBoundsAt(project([]), T)).toBeNull();
   });
 
   it('unions the extents of every feature effective at the time', () => {
-    clearLiveLookupCache();
     const a = squareLeaf('fa', 0, 0, 2); // [0,2]×[0,2]
     const b = squareLeaf('fb', 10, 4, 2); // [10,12]×[4,6]
-    let root = addFeature(emptyProject(), a.feature, a.vertices);
+    let root = addFeature(project([]), a.feature, a.vertices);
     root = addFeature(root, b.feature, b.vertices);
     const bounds = allFeaturesBoundsAt(root, T);
     expect(bounds).not.toBeNull();
@@ -231,14 +207,13 @@ describe('allFeaturesBoundsAt (全体表示)', () => {
   });
 
   it('ignores features NOT effective at the time', () => {
-    clearLiveLookupCache();
     const now = squareLeaf('now', 0, 0, 2); // [0,2]×[0,2], anchored at T
     const later = squareLeaf('later', 50, 50, 2);
     const laterFeature: LeafFeature = {
       ...later.feature,
       attributes: createBasicAttributes('later', 2000, 2100),
     };
-    let root = addFeature(emptyProject(), now.feature, now.vertices);
+    let root = addFeature(project([]), now.feature, now.vertices);
     // Anchored only at year 2000 — it has no state at T, so it must not contribute.
     root = addFeatureAtTime(root, laterFeature, later.vertices, timePointYear(2000));
     const bounds = allFeaturesBoundsAt(root, T);
@@ -249,7 +224,6 @@ describe('allFeaturesBoundsAt (全体表示)', () => {
   });
 
   it('covers point and line features too (not only areas)', () => {
-    clearLiveLookupCache();
     const v = createVertex(asVertexId('apv'), { lon: -20, lat: -8 });
     const point = createPointFeature(
       asFeatureId('apt'),
@@ -258,7 +232,7 @@ describe('allFeaturesBoundsAt (全体表示)', () => {
       v.id,
     );
     const leaf = squareLeaf('al', 0, 0, 2);
-    let root = addFeature(emptyProject(), leaf.feature, leaf.vertices);
+    let root = addFeature(project([]), leaf.feature, leaf.vertices);
     root = addFeature(root, point, [v]);
     const bounds = allFeaturesBoundsAt(root, T);
     expect(bounds).not.toBeNull();
@@ -269,7 +243,6 @@ describe('allFeaturesBoundsAt (全体表示)', () => {
   });
 
   it('an aggregate adds nothing beyond its children (no double counting)', () => {
-    clearLiveLookupCache();
     const a = squareLeaf('ga', 0, 0, 2);
     const b = squareLeaf('gb', 2, 0, 2);
     const childA: LeafFeature = { ...a.feature, parentId: asFeatureId('gagg') };
@@ -279,7 +252,7 @@ describe('allFeaturesBoundsAt (全体表示)', () => {
       createBasicAttributes('gagg', 1000, 1100),
       color,
     );
-    let root = addFeature(emptyProject(), childA, a.vertices);
+    let root = addFeature(project([]), childA, a.vertices);
     root = addFeature(root, childB, b.vertices);
     root = addFeature(root, aggregate, []);
     const bounds = allFeaturesBoundsAt(root, T);
@@ -298,10 +271,9 @@ describe('allFeaturesBoundsAt (全体表示)', () => {
   // the seam, and a box carrying whole +360k turns (an infinite-scroll click never
   // folds longitude — U03) produces a span WIDER than the world.
   it('unions two features across the antimeridian the SHORT way', () => {
-    clearLiveLookupCache();
     const east = squareLeaf('sa', 176, 0, 2); // [176,178]
     const west = squareLeaf('sb', -179, 0, 2); // [-179,-177]
-    let root = addFeature(emptyProject(), east.feature, east.vertices);
+    let root = addFeature(project([]), east.feature, east.vertices);
     root = addFeature(root, west.feature, west.vertices);
     const bounds = allFeaturesBoundsAt(root, T);
     expect(bounds).not.toBeNull();
@@ -314,12 +286,11 @@ describe('allFeaturesBoundsAt (全体表示)', () => {
   });
 
   it('unions a +360-turn replica onto the SAME branch as its neighbour', () => {
-    clearLiveLookupCache();
     // Drawn while scrolling east: the stored longitude carries one whole turn, yet
     // the renderer paints it at exactly the same place as the lon≈10 square.
     const home = squareLeaf('ta', 10, 0, 2); // [10,12]
     const turned = squareLeaf('tb', 370, 0, 2); // [370,372] == [10,12] on screen
-    let root = addFeature(emptyProject(), home.feature, home.vertices);
+    let root = addFeature(project([]), home.feature, home.vertices);
     root = addFeature(root, turned.feature, turned.vertices);
     const bounds = allFeaturesBoundsAt(root, T);
     expect(bounds).not.toBeNull();
@@ -330,9 +301,8 @@ describe('allFeaturesBoundsAt (全体表示)', () => {
   });
 
   it('never returns a longitude span WIDER than the world', () => {
-    clearLiveLookupCache();
     // Features every 45° all the way round, some stored with +360k turns.
-    let root = emptyProject();
+    let root = project([]);
     for (let i = 0; i < 8; i += 1) {
       const lon = i * 45 + (i % 2 === 0 ? 720 : 0);
       const leaf = squareLeaf(`w${i}`, lon, 0, 2);
@@ -349,10 +319,9 @@ describe('allFeaturesBoundsAt (全体表示)', () => {
   // 個別非表示 is never painted, so including its extent would zoom out onto empty
   // space (「絞り込みで1地物だけ表示中なのに全体表示すると全世界へ引く」).
   it('skips features the caller reports as NOT visible', () => {
-    clearLiveLookupCache();
     const near = squareLeaf('va', 0, 0, 2); // [0,2]×[0,2]
     const far = squareLeaf('vb', 100, 40, 2); // [100,102]×[40,42]
-    let root = addFeature(emptyProject(), near.feature, near.vertices);
+    let root = addFeature(project([]), near.feature, near.vertices);
     root = addFeature(root, far.feature, far.vertices);
     const bounds = allFeaturesBoundsAt(root, T, {
       isVisible: (id) => id !== far.feature.id,
@@ -365,9 +334,8 @@ describe('allFeaturesBoundsAt (全体表示)', () => {
   });
 
   it('returns null when NOTHING is visible under the filter', () => {
-    clearLiveLookupCache();
     const leaf = squareLeaf('vc', 0, 0, 2);
-    const root = addFeature(emptyProject(), leaf.feature, leaf.vertices);
+    const root = addFeature(project([]), leaf.feature, leaf.vertices);
     expect(allFeaturesBoundsAt(root, T, { isVisible: () => false })).toBeNull();
   });
 });
@@ -411,29 +379,26 @@ describe('日付変更線をまたぐ線情報の範囲（B653）', () => {
   ] as const;
 
   it('線の範囲は短いほうでつないだ 20 度の幅になり、世界を一周しない', () => {
-    clearLiveLookupCache();
     const line = lineOf('sl', SEAM_LINE);
-    const root = addFeature(emptyProject(), line.feature, line.vertices);
+    const root = addFeature(project([]), line.feature, line.vertices);
     const bounds = featureBoundsAt(root, T, line.feature.id);
     expect(bounds).toEqual({ minLon: 175, maxLon: 195, minLat: 20, maxLat: 25 });
   });
 
   it('逆向きに保存した線も同じ幅になる', () => {
-    clearLiveLookupCache();
     const line = lineOf('sl', [...SEAM_LINE].reverse());
-    const root = addFeature(emptyProject(), line.feature, line.vertices);
+    const root = addFeature(project([]), line.feature, line.vertices);
     const bounds = featureBoundsAt(root, T, line.feature.id);
     expect(bounds).toEqual({ minLon: -185, maxLon: -165, minLat: 20, maxLat: 25 });
   });
 
   it('日付変更線をまたがない線の範囲は保存された値のまま', () => {
-    clearLiveLookupCache();
     const line = lineOf('wl', [
       [155, 20],
       [165, 20],
       [175, 25],
     ]);
-    const root = addFeature(emptyProject(), line.feature, line.vertices);
+    const root = addFeature(project([]), line.feature, line.vertices);
     expect(featureBoundsAt(root, T, line.feature.id)).toEqual({ minLon: 155, maxLon: 175, minLat: 20, maxLat: 25 });
   });
 
@@ -447,7 +412,6 @@ describe('日付変更線をまたぐ線情報の範囲（B653）', () => {
     ['west', 'seam', 'leaf'],
   ] as const;
   it.each(ORDERS)('全体の範囲は、またぐ面・またぐ線・またがない線を合わせても 40 度になる（%s・%s・%s の順）', (...order) => {
-    clearLiveLookupCache();
     const parts = {
       leaf: seamLeaf('s'),
       seam: lineOf('sl', SEAM_LINE),
@@ -457,7 +421,7 @@ describe('日付変更線をまたぐ線情報の範囲（B653）', () => {
         [175, 25],
       ]),
     };
-    let root = emptyProject();
+    let root = project([]);
     for (const key of order) root = addFeature(root, parts[key].feature, parts[key].vertices);
     const bounds = allFeaturesBoundsAt(root, T);
     expect(bounds).not.toBeNull();
@@ -468,10 +432,9 @@ describe('日付変更線をまたぐ線情報の範囲（B653）', () => {
   });
 
   it('全体の範囲は、またぐ線と離れた面を合わせても短いほうで合わせる', () => {
-    clearLiveLookupCache();
     const line = lineOf('sl', SEAM_LINE);
     const far = squareLeaf('far', -150, 0, 2); // [-150,-148]
-    let root = addFeature(emptyProject(), line.feature, line.vertices);
+    let root = addFeature(project([]), line.feature, line.vertices);
     root = addFeature(root, far.feature, far.vertices);
     const bounds = allFeaturesBoundsAt(root, T);
     // 175〜212（＝ -148）の 37 度。

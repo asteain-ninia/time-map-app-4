@@ -238,4 +238,43 @@ describe('introducedLongEdgeStartIndexes: 世界を一周する輪の、並び�
     const back = (points: typeof west | typeof moved) => run(...[...points].reverse());
     expect(introducedLongEdgeStartIndexes(back(west), back(moved), true, circling)).toEqual([0]);
   });
+
+  describe('動かしてから削った輪（B1078）', () => {
+    // 0 度・-120 度・120 度の角を東へ 40 度動かして番号が変わり、切り口の角が入った形。
+    const previousIdOf = new Map([['m0', 'a0'], ['m1', 'a1'], ['m2', 'a2']]);
+    const hints = { ...circling, previousIdOf, movedLonDeg: 40 };
+    const cut = (span: number) => [
+      ['m0', 40, 60], ['c0', 90, 60], ['c1', 160 - span, 60], ['m2', 160, 60], ['c2', -140, 60], ['m1', -80, 60], ['c3', -20, 60],
+    ] as const;
+
+    it.each([[1, ['m0', 'm1', 'm2']], [1, ['m0', 'm2']], [1, ['m0']], [-1, ['m0', 'm1', 'm2']], [-1, ['m0', 'm2']], [-1, ['m0']]] as const)(
+      '描いた向きの符号が %i で、元の角が %j だけ残る輪に、長い辺を見つけない',
+      (direction, kept) => {
+        const before = direction > 0 ? west : [...west].reverse();
+        // 残らない角は、同じ位置の切り口の角に替わる。
+        const after = cut(60).map(([id, lon, lat]) => [(kept as readonly string[]).includes(id) || id.startsWith('c') ? id : `n${id}`, lon, lat] as const);
+        for (const points of [after, [...after].reverse()]) {
+          expect(introducedLongEdgeStartIndexes(run(...before), run(...points), true, hints)).toEqual([]);
+        }
+      },
+    );
+
+    it.each([[179, 0], [180, 1], [185, 1]])('並びが逆になった後に、追従で %i 度になった辺を数える（%i 本）', (span, count) => {
+      // 切り口の角が無く、動かした角だけが離れる形。160 度の角から西の角までを測る。
+      const after = [['m0', 160 - span, 60], ['m2', 160, 60], ['c2', -140, 60], ['m1', -80, 60]] as const;
+      for (const before of [west, [...west].reverse()]) {
+        for (const points of [after, [...after].reverse()]) {
+          expect(introducedLongEdgeStartIndexes(run(...before), run(...points), true, hints)).toHaveLength(count);
+        }
+      }
+    });
+  });
+
+  it('向かい合う 2 点を動かして一周の向きが逆に読める輪も、並びが同じなら長い辺を返す', () => {
+    // 90 度の辺が 190 度と -10 度になる。短いほうでつなぐと、反対回りの輪に見える。
+    const before = run(['a', 0, 60], ['b', 90, 60], ['c', 180, 60], ['d', 270, 60]);
+    const after = run(['a', 0, 60], ['m-b', 190, 60], ['c', 180, 60], ['m-d', 370, 60]);
+    const previousIdOf = new Map([['m-b', 'b'], ['m-d', 'd']]);
+    expect(introducedLongEdgeStartIndexes(before, after, true, { ...circling, previousIdOf, movedLonDeg: 100 })).toEqual([0, 2]);
+  });
 });

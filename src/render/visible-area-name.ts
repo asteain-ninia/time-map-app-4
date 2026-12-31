@@ -1,5 +1,5 @@
-// B907: 地物の名前が画面の端から出るときだけ、見えている土地に置き直す。
-// 名前の計算・キャッシュと、カメラによる一時的な位置を分ける。土地を書き換えず、重い集合演算も行わない。
+// 地物の名前が画面の端から出るときだけ、見えている土地に置き直す。名前の計算・キャッシュと、
+// カメラによる一時的な位置を分ける。土地を書き換えず、重い集合演算も行わない。
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../domain/geometry/types';
 import { operandArea, type WorldArea } from '../domain/world-ring/world-ring';
@@ -27,7 +27,7 @@ export function nameFitsView(at: WorldPoint, box: NameBox, view: WorldRect, zoom
 }
 
 const ringBounds = new WeakMap<GeoRing, WorldRect>();
-function boundsOf(ring: GeoRing): WorldRect {
+export function boundsOf(ring: GeoRing): WorldRect {
   const known = ringBounds.get(ring);
   if (known !== undefined) return known;
   let minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
@@ -42,9 +42,9 @@ function boundsOf(ring: GeoRing): WorldRect {
   return result;
 }
 
-/** 外周の外接矩形すら画面に掛からなければ、名前を置く土地も無い。
- * 面名が画面に届く余白を含めて地物を選ぶため、実際には土地が画面外の候補も来る。
- * この場合は名前を元の位置に描く経路だけ残し、土地の探索は行わない。
+/**
+ * 外周の範囲も画面に掛からなければ、名前を置く土地は無い。地物は、名前が届く分だけ広く選ぶので、
+ * 画面の外の土地も来る。そのときは探さず、元の位置に描く。
  */
 export function mayHaveVisibleNameLand(shape: GeoMultiPolygon, view: WorldRect): boolean {
   return shape.some(piece => {
@@ -56,11 +56,11 @@ export function mayHaveVisibleNameLand(shape: GeoMultiPolygon, view: WorldRect):
   });
 }
 
-/** カメラ付近の緯度帯に掛かる辺だけを、輪ごとに 1 組覚える。
- * 文字の大きさを変えて同じ画面で何度も探索しても、帯の外へ出ている大きな海岸線を走査し直さない。
- * すべての経度の辺を残す（緯線と輪の交点の偶奇判定に必要）。少し広めに取るので小さいパンでも使える。
- * 輪を変更すると参照が変わる。WeakMap は各辺の両端の参照をたかだか 1 組ずつ持つだけで、
- * 過去のカメラ位置の分は持たない。
+/**
+ * カメラの近くの緯度の帯に掛かる辺を、輪ごとに 1 組だけ覚える。字の大きさを変えて何度も
+ * 探しても、大きな海岸線を調べ直さない。帯は少し広く取るので、少し動かしても使える。
+ *
+ * 緯線との交点を数えて内外を決めるので、経度では絞らない。
  */
 interface EdgeBand {
   readonly south: number;
@@ -86,14 +86,12 @@ function bandEdges(ring: GeoRing, bottom: number, top: number): readonly WorldPo
   return ends;
 }
 
-/** 一周の輪の展開も、同じ画面で字の大きさを試すたびに作り直さない。経度は既に正規化済み。
- * 1 つの世界面に 1 組だけ。形の参照と展開の範囲の両方で有効性を確かめる。
- */
+/** 一周する輪を広げた形も、面ごとに 1 組だけ覚える。形の参照と、広げた範囲が同じなら使える。 */
 const expandedWorlds = new WeakMap<WorldArea, { readonly west: number; readonly east: number; readonly shape: GeoMultiPolygon }>();
-function ringsForView(world: WorldArea, west: number, east: number): GeoMultiPolygon {
+export function ringsForView(world: WorldArea, west: number, east: number): GeoMultiPolygon {
   const known = expandedWorlds.get(world);
   if (known !== undefined && known.west <= west && known.east >= east) return known.shape;
-  // 画面の端が展開を閉じる経線と一致しないよう、両側を少し広く頼む。小さいパンの分も含める。
+  // 画面の端が展開を閉じる経線と一致しないよう、両側を少し広く要求する。小さいパンの分も含める。
   const margin = Math.max(1, Math.min(10, (east - west) / 4));
   const from = west - margin;
   const to = east + margin;
@@ -102,8 +100,9 @@ function ringsForView(world: WorldArea, west: number, east: number): GeoMultiPol
   return shape;
 }
 
-/** 1 本の緯線での輪の内側、および字の高さの帯に掛かる辺の経度範囲を求める。
- * 辺が名前の長方形を横切る範囲を先に除くので、四隅だけの検査では見落とす凹みや穴も除かれる。
+/**
+ * 1 本の緯線の上で輪の内側になる経度の範囲と、字の高さの帯に掛かる辺の経度の範囲を求める。
+ * 辺が名前の長方形を横切る所を除くので、四隅だけを調べると見落とす凹みや穴も避けられる。
  */
 function scanRing(
   ring: GeoRing, y: number, box: NameBox, forbidden: Interval[], south: number, north: number,
@@ -174,22 +173,21 @@ function closestLon(
   return best;
 }
 
-/**
- * 画面内で名前の長方形を収める。まず元の位置から画面の端へ押し込んだ点を試す。この点が使える広い土地では
- * パンに対して連続に動く。穴や凹みがあるときだけ、見える土地の範囲の緯線を追加で調べる。
- * 探索する緯線は有限なので、細い入り江などで置ける点を全部列挙するものではない。土地の外へは置かない。
- *
- * 通常の片は座標をコピーせず、画面のほうを周の数だけずらす。一周する片は既存の展開を使い、
- * ふさぐ経線を画面の外に置く。穴も同じ周へ展開する（集合の差は取らない）。
- */
-export function visibleNameSeat(
-  preferred: WorldPoint,
-  pixelBox: NameBox,
-  view: WorldRect,
-  zoom: number,
-  shape: GeoMultiPolygon,
-  world?: WorldArea,
-): WorldPoint | undefined {
+/** 名前を動かす先を探す範囲。経度は、画面の中央に近い周へ `shift` だけずらしてある。 */
+export interface SeatSearch {
+  readonly shift: number;
+  /** 名前の広がり（度）。 */
+  readonly box: NameBox;
+  /** 画面の範囲。 */
+  readonly screen: WorldRect;
+  /** 画面のうち、同じ土地が 2 度出ないよう一周までに絞った範囲。緯度は世界の中に収める。 */
+  readonly window: WorldRect;
+  /** 名前を置きたい所。画面の中に名前の全体が入る。 */
+  readonly ref: WorldPoint;
+}
+
+/** 名前を動かす先を探す準備をする。名前が画面より大きければ `undefined`。 */
+export function seatSearch(preferred: WorldPoint, pixelBox: NameBox, view: WorldRect, zoom: number): SeatSearch | undefined {
   if (!(zoom > 0) || !Number.isFinite(zoom)) return undefined;
   const box: NameBox = {
     left: pixelBox.left / zoom, right: pixelBox.right / zoom,
@@ -205,8 +203,8 @@ export function visibleNameSeat(
   const shift = viewTurn * LONGITUDE_PERIOD;
   const screen = { ...view, minLon: view.minLon - shift, maxLon: view.maxLon - shift };
   const original = { lon: preferred.lon + turn * LONGITUDE_PERIOD - shift, lat: preferred.lat };
-  // 基準点が画面を出たばかりなら、その端にとどめる。さらに離れていくと少しずつ画面の中央へ寄せる。
-  // とくに経度が基準点の真裏を通るときも、最も近い周が変わるだけで画面の反対側へ飛ばない。
+  // 基準の点が画面を出たばかりなら、その端に置く。離れるほど、画面の中央へ寄せる。経度が基準の点の
+  // 真裏を通っても、画面の反対側へ飛ばない。
   const towardMiddle = (x: number, lo: number, hi: number): number => {
     if (lo >= hi) return (lo + hi) / 2;
     const edge = clamp(x, lo, hi);
@@ -224,6 +222,27 @@ export function visibleNameSeat(
   const south = Math.max(-90, view.minLat);
   const north = Math.min(90, view.maxLat);
   if (!(east - west >= box.right - box.left && north - south >= box.bottom - box.top)) return undefined;
+  return { shift, box, screen, window: { minLon: west, maxLon: east, minLat: south, maxLat: north }, ref };
+}
+
+/**
+ * 画面の中で、名前の長方形が土地に収まる所を探す。まず、元の位置から画面の端へ寄せた所を試す。
+ * 広い土地では、地図を動かしても滑らかに動く。収まらなければ、見えている緯線をいくつか調べる。
+ * 細い入り江などは見つけられないことがある。土地の外へは置かない。
+ *
+ * ふつうの片は、画面のほうを周の数だけずらして比べる。一周する片は、広げた形を使う。
+ */
+export function visibleNameSeat(
+  preferred: WorldPoint,
+  pixelBox: NameBox,
+  view: WorldRect,
+  zoom: number,
+  shape: GeoMultiPolygon,
+  world?: WorldArea,
+): WorldPoint | undefined {
+  const search = seatSearch(preferred, pixelBox, view, zoom);
+  if (search === undefined) return undefined;
+  const { shift, box, ref, window: { minLon: west, maxLon: east, minLat: south, maxLat: north } } = search;
   let best: WorldPoint | undefined;
   let distance = Infinity;
   const tryPiece = (piece: GeoPolygon, delta: number): void => {
@@ -278,36 +297,7 @@ export interface GlyphSeat {
   readonly box: NameBox;
 }
 
-/** 全体の矩形が収まらないとき、元の大きさの字を個別に検査して置ける点を試す。
- * 各字の回転後の箱が土地に収まることを調べるので、字と字の間の空白が穴に掛かってもよい。
- * 収まることが証明できない場合は通常の矩形探索に任せる。
- */
-export function visibleGlyphSeat(
-  preferred: WorldPoint, extent: NameBox, glyphs: readonly GlyphSeat[], view: WorldRect,
-  zoom: number, shape: GeoMultiPolygon, world?: WorldArea,
-): WorldPoint | undefined {
-  if (!(zoom > 0) || glyphs.length === 0 || glyphs.length > 64) return undefined;
-  const viewMid = (view.minLon + view.maxLon) / 2;
-  const shift = LONGITUDE_PERIOD * Math.round(viewMid / LONGITUDE_PERIOD);
-  const west = Math.max(view.minLon, viewMid - LONGITUDE_PERIOD / 2) - shift;
-  const east = Math.min(view.maxLon, viewMid + LONGITUDE_PERIOD / 2) - shift;
-  const left = west - extent.left / zoom, right = east - extent.right / zoom;
-  const bottom = Math.max(-90, view.minLat) + extent.bottom / zoom;
-  const top = Math.min(90, view.maxLat) + extent.top / zoom;
-  if (left > right || bottom > top) return undefined;
-  const mid = (left + right) / 2;
-  const baseLon = preferred.lon - shift;
-  const lon = baseLon + LONGITUDE_PERIOD * Math.round((mid - baseLon) / LONGITUDE_PERIOD);
-  const pushed = { lon: clamp(lon, left, right), lat: clamp(preferred.lat, bottom, top) };
-  const centre = { lon: mid, lat: (bottom + top) / 2 };
-  for (const at of [pushed, centre]) {
-    const shifted = { lon: at.lon + shift, lat: at.lat };
-    if (glyphSeatFitsAt(shifted, extent, glyphs, view, zoom, shape, world)) return shifted;
-  }
-  return undefined;
-}
-
-/** 直前の配置が、今の倍率でも画面内の同じ土地に収まるか。探索せず、その場所の各字箱だけを調べる。 */
+/** 直前の置き方が、今の倍率でも画面の中の同じ土地に収まるか。字ごとの箱だけを調べ、探し直さない。 */
 export function glyphSeatFitsAt(
   at: WorldPoint, extent: NameBox, glyphs: readonly GlyphSeat[], view: WorldRect,
   zoom: number, shape: GeoMultiPolygon, world?: WorldArea,

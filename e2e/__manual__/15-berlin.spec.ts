@@ -28,18 +28,14 @@
 //         頂点の輪（穴あけは穴の縁を共有頂点にする）、再統一の日は 1 つの面で穴が無い、壁は 1961 年 8 月 13 日から
 //         1990 年 6 月 12 日まで、データ整合性チェックの食い違いが 0。
 
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { expect } from '@playwright/test';
 
-import { readSourceText } from '../../src/test-support/read-source-text';
-import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
+import { FEATURE_KIND } from '../../src/domain/feature';
 import type { DomainProject } from '../../src/domain/persistence/index';
 import { RING_KIND } from '../../src/domain/ring';
 import { createGeoParams } from '../../src/domain/geo/geo-params';
 import { ringAreaKm2 } from '../../src/domain/geo/geodesy';
-import { shapeAreaKm2 } from '../../src/domain/world-ring/recorded-shape';
 import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { COMMAND_LABEL_TEXT } from '../../src/ui/shell/command-result-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
@@ -65,6 +61,7 @@ import {
 } from './sample';
 import { jumpDay, moveMapTo, saveAsFromMenu } from './steps';
 import { toTimePoint, whenText, type When } from './when';
+import { areaKm2, asLonLat, asWorld, featureNamed, insideRing, readSampleJson, ringsOf } from './shapes';
 
 const SAMPLE_ID = '15-berlin';
 const SAVED_FILE = '15-berlin-after.gimoza';
@@ -111,35 +108,15 @@ const PICK = {
 /** 打った点の位置のずれとして許す距離（度。押した位置が画面の 1 画素ほどずれる）。 */
 const CLICK_TOLERANCE_DEG = 0.005;
 
-const CLICKS = JSON.parse(
-  readSourceText(join(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..'), 'manual', 'samples', SAMPLE_ID, 'clicks.json')),
-) as { readonly points: LonLat[]; readonly areaKm2: number };
+const CLICKS = readSampleJson(SAMPLE_ID, 'clicks.json') as { readonly points: LonLat[]; readonly areaKm2: number };
 /** 穴あけの輪は 30 点まで。隣の点とは 300 m 以上離す。 */
 const RING = thinRing(CLICKS.points, { maxPoints: 30, minSpacingM: 300 });
-
-const asWorld = (p: LonLat): WorldPos => ({ lon: p[0], lat: p[1] });
-const asLonLat = (p: WorldPos): LonLat => [p.lon, p.lat];
 
 /**
  * 壁を地図上で押す地点（準備で、始まりのファイルの壁の頂点のうち、間引いた西ベルリンの輪郭から最も離れた
  * 点を選ぶ。輪郭の近くを押すと、面の方が選ばれる可能性がある）。
  */
 let wallPick: WorldPos | undefined;
-
-/** 面の輪（種類ごと）の座標。 */
-function ringsOf(project: DomainProject, at: When, feature: Feature, kind?: (typeof RING_KIND)[keyof typeof RING_KIND]): LonLat[][] {
-  if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
-  const store = verticesAt(project, toTimePoint(at)).byId;
-  return feature.shape.rings
-    .filter((r) => kind === undefined || r.kind === kind)
-    .map((r) =>
-      r.vertexIds.map((id): LonLat => {
-        const c = store.get(id)?.coordinate;
-        if (c === undefined) throw new Error(`頂点 ${String(id)} が無い`);
-        return [c.lon, c.lat];
-      }),
-    );
-}
 
 /** 線の頂点の座標。 */
 function lineOf(project: DomainProject, at: When, id: string): LonLat[] {
@@ -150,17 +127,6 @@ function lineOf(project: DomainProject, at: When, id: string): LonLat[] {
     const c = store.get(v)!.coordinate;
     return [c.lon, c.lat];
   });
-}
-
-/** 点が輪の内側か（偶奇の規則）。 */
-function insideRing(p: LonLat, ring: readonly LonLat[]): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-    const a = ring[i]!;
-    const b = ring[j]!;
-    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
-  }
-  return inside;
 }
 
 /** 面の内側か（領域の輪のどれかの内側で、穴の内側でない）。 */
@@ -175,15 +141,6 @@ function fitPxPerDeg(map: { width: number; height: number }, view: { spanLon: nu
   return Math.min(map.width / view.spanLon, map.height / view.spanLat);
 }
 
-/** 面の地球の上の面積（km²。アプリの面積の欄と同じ関数・同じ設定の楕円体）。 */
-function areaKm2(project: DomainProject, at: When, feature: Feature): number {
-  if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
-  const settings = project.uiSettings.project;
-  if (settings === undefined) throw new Error('設定が無い');
-  const store = verticesAt(project, toTimePoint(at)).byId;
-  return shapeAreaKm2(feature.shape, (id) => store.get(id)?.coordinate, createGeoParams(settings.equatorLengthKm, settings.flattening));
-}
-
 /** 経度・緯度の輪の地球の上の面積（km²。保存したファイルの設定の楕円体で、アプリと同じ関数）。 */
 function ringOnPlanetKm2(project: DomainProject, ring: readonly LonLat[]): number {
   const settings = project.uiSettings.project;
@@ -192,13 +149,6 @@ function ringOnPlanetKm2(project: DomainProject, ring: readonly LonLat[]): numbe
     ring.map((p) => ({ lon: p[0], lat: p[1] })),
     createGeoParams(settings.equatorLengthKm, settings.flattening),
   );
-}
-
-/** その年の、その名前の地物（1 つに決まること）。 */
-function byName(project: DomainProject, at: When, name: string): Feature {
-  const found = featuresAtTime(project, at).filter((f) => f.attributes.name === name);
-  expect(found, `${whenText(at)}の ${name}`).toHaveLength(1);
-  return found[0]!;
 }
 
 recordScenario(SAMPLE_ID, {
@@ -354,7 +304,7 @@ recordScenario(SAMPLE_ID, {
   verify: async (page, files) => {
     await expect(page.getByTestId('timeline-current')).toHaveText(whenText(REUNIFIED));
     const { report, saved } = readSavedSample(files, SAMPLE_ID);
-    const westBerlin = byName(saved, FOUNDED, WEST_BERLIN.name);
+    const westBerlin = featureNamed(saved, FOUNDED, WEST_BERLIN.name);
     const wb = String(westBerlin.id);
     // データ整合性チェックの食い違い 0 ほか（形の検査は、同じ座標に別の頂点があっても落とす）。
     expectSampleFileClean(report);
@@ -385,12 +335,12 @@ recordScenario(SAMPLE_ID, {
     // ザールの結合の日から再統一の前日まで: 面は連邦共和国（ザールを含む）・東ドイツ・西ベルリンの 3 つ。ザールは無い。
     for (const at of [SAAR_JOINS, timePointYearMonthDay(1990, 10, 2)]) {
       expect(leafNames(at), `${whenText(at)}の面`).toEqual([FRG_NAME, GDR_NAME, WEST_BERLIN.name].sort());
-      expect(insideFace(saved, at, String(byName(saved, at, FRG_NAME).id), PICK.saar), `${whenText(at)}の連邦共和国にザールが入る`).toBe(true);
+      expect(insideFace(saved, at, String(featureNamed(saved, at, FRG_NAME).id), PICK.saar), `${whenText(at)}の連邦共和国にザールが入る`).toBe(true);
     }
     expect(featuresAtTime(saved, SAAR_JOINS).map((f) => String(f.id))).not.toContain(SAAR);
     // 再統一の日: 面は「ドイツ連邦共和国」の 1 つだけで、穴が無い。種別は「連邦共和国」。
     expect(leafNames(REUNIFIED)).toEqual([FRG_NAME]);
-    const germany = byName(saved, REUNIFIED, FRG_NAME);
+    const germany = featureNamed(saved, REUNIFIED, FRG_NAME);
     expect(germany.kindLabel).toBe(FRG_KIND);
     expect(ringsOf(saved, REUNIFIED, germany, RING_KIND.Hole), '再統一の日の穴').toHaveLength(0);
     expect(topLevelIdsAtTime(saved, REUNIFIED)).toEqual([String(germany.id)]);
@@ -401,7 +351,7 @@ recordScenario(SAMPLE_ID, {
     expect(featuresAtTime(saved, WALL_DEMOLISHED).map((f) => String(f.id))).not.toContain(WALL);
     // 面積（地球の上）: 再統一の前日の 3 つの和と再統一の日の 1 つは同じ。
     const dayBefore = timePointYearMonthDay(1990, 10, 2);
-    const sumBefore = [FRG_NAME, GDR_NAME, WEST_BERLIN.name].reduce((s, n) => s + areaKm2(saved, dayBefore, byName(saved, dayBefore, n)), 0);
+    const sumBefore = [FRG_NAME, GDR_NAME, WEST_BERLIN.name].reduce((s, n) => s + areaKm2(saved, dayBefore, featureNamed(saved, dayBefore, n)), 0);
     const area1990 = areaKm2(saved, REUNIFIED, germany);
     expect(Math.abs(area1990 - sumBefore) / sumBefore, '再統一の前日の和と再統一の日の面積').toBeLessThan(0.001);
     const wbArea = areaKm2(saved, FOUNDED, westBerlin);

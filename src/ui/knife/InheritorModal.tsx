@@ -1,25 +1,7 @@
-// U26 — the継承先選択モーダル (FR-93, HB3-5/19 n-way, 教訓 5.4 / 5.14).
+// 分けた面のうち、どれが元の地物を引き継ぐかを選ぶ画面。全部の面を図に描き、いちばん小さい面を枠で
+// 囲む。初めは、いちばん大きい面を選んである。選ばなかった面は、次に入れる名前と種別を共に使う。
 //
-// Shown after the split is validated (phase ChoosingInheritor). It is a CENTERED
-// modal that:
-//   - previews EVERY split piece (HB3-5/19: an open cut crossing the boundary 2k
-//     times yields k+1 pieces) with the小さい方 (面積比較) boxed (FR-93 小さい方
-//     プレビュー). The smallest piece is computed in the domain (`smallestPieceIndex`)
-//     and passed in as `smallestIndex` so the UI and geometry agree (教訓 5.30).
-//   - offers a継承先 button per piece with selection HIGHLIGHT (FR-93 ボタン選択時
-//     ハイライト) — seeded to the LARGEST piece (増分 8B の手直し: 元の地物は既定でいちばん
-//     大きい片に残る。赤い枠は FR-93 のとおり小さい方を囲んだまま). The k-1
-//     non-chosen pieces all share the ONE U23 default authored next (the domain
-//     assembler does this; the modal just picks WHICH piece inherits).
-//   - confirms via the確定 button (the完了トリガー the controller wires; 教訓 5.7).
-//
-// A 2-piece split renders exactly two buttons (knife-choose-0 / knife-choose-1),
-// visually identical to the prior 2-way modal — only driven by index, not 'a'/'b'.
-//
-// INPUT-LAYER DESIGN (教訓 5.14): a full-surface BACKDROP UNDER the dialog captures
-// pointer events so背面 (map / cut-line input) cannot be operated while the modal
-// is open; the dialog sits ABOVE it and its buttons receive input directly. Esc は
-// この画面だけを閉じて分断線へ戻る（［キャンセル］は分割をやめる）。
+// 後ろの地図は操作できない。Esc はこの画面だけを閉じて分断線へ戻り、［キャンセル］は分割をやめる。
 
 import { useEffect, useRef } from 'react';
 
@@ -32,44 +14,35 @@ import { IslandChoices, type IslandChoicesProps } from './IslandChoices';
 import { KNIFE_DIRECTION_LABEL, KNIFE_STRINGS } from './strings';
 
 export interface InheritorModalProps {
-  /** Every split piece's geometry, in `SplitResult.pieces` order (HB3-5/19 n-way). */
+  /** 分けた面（`SplitResult.pieces` の順）。 */
   readonly pieces: readonly GeoMultiPolygon[];
-  /** Which piece is the small方 (domain-computed; FR-93). It is boxed in the preview. */
+  /** いちばん小さい面の番号。 */
   readonly smallestIndex: number;
-  /** The currently-highlighted piece index (seeded to the LARGEST piece; 増分 8B の手直し). */
+  /** 選んでいる面の番号。 */
   readonly selectedIndex: number;
-  /** Highlight a継承先 piece by index (FR-93). */
+  /** 面を選ぶ。 */
   readonly onSelect: (index: number) => void;
-  /** Confirm the highlighted継承先 (教訓 5.7 完了トリガー). */
+  /** 決める。 */
   readonly onConfirm: () => void;
-  /** ［キャンセル］: 分割をやめてツールを終える (教訓 5.2). */
+  /** ［キャンセル］: 分割をやめてツールを終える. */
   readonly onCancel: () => void;
-  /** Escape: この画面だけを閉じ、引いた分断線へ戻る（設計書 §D.4 の 1 段）。 */
+  /** Escape。この画面だけを閉じて、分断線へ戻る。 */
   readonly onBack: () => void;
-  /**
-   * 各片の面積の表示文字列（素性欄と同じ丸め。V10 / N-09）。`pieces` と同じ並び。省略・null の片は
-   * 面積を表示しない（番号と方角だけで示す）。
-   */
+  /** 面積の文字（`pieces` と同じ順）。null なら、番号と方角だけで示す。 */
   readonly areas?: readonly (string | null)[] | undefined;
-  /**
-   * 切る前の地物の名前。渡すと「1（北・…）が「○○」として残り…」の 1 文を出す（V10 ①
-   * 「どちらが元の素性を引き継ぐか読める」）。
-   */
+  /** 分ける前の地物の名前。あれば、どの面が引き継ぐかを 1 文で言う。 */
   readonly targetName?: string | undefined;
   /** 飛び地などで 2 つにまとまったことの注記（V10 ④）。null なら出さない。 */
   readonly note?: string | null | undefined;
-  /**
-   * 分断線を延ばした先でも切れたことの注記（増分 8B の手直し / B69 の残り。ドメインの
-   * `cutsBeyondLine`）。null なら出さない。
-   */
+  /** 分断線を延ばした先でも切れたことの注記。null なら出さない。 */
   readonly beyondNote?: string | null | undefined;
   /** いまの行き先のままでは確定できない理由。無ければ null。 */
   readonly refusal?: string | null | undefined;
-  /** 行き先を変えられる飛び地（B69）。無ければ一覧を出さない。 */
+  /** 行き先を変えられる飛び地。無ければ一覧を出さない。 */
   readonly islands?: IslandChoicesProps | undefined;
 }
 
-/** Bounding box across all pieces (for a shared preview viewBox). */
+/** 全部の面が入る範囲。 */
 function boundsOf(...mps: readonly GeoMultiPolygon[]): {
   minX: number;
   minY: number;
@@ -97,16 +70,10 @@ function boundsOf(...mps: readonly GeoMultiPolygon[]): {
 }
 
 /**
- * Path data for EVERY ring (outer + holes), drawn with `fill-rule: evenodd` so a hole
- * is a real hole in the preview (V10 / N-09「プレビューが穴を描かない」の解消。旧版は
- * 外周だけを描いていたので、内陸の穴を持つ国の片が穴の無い形に見えた).
+ * 輪を全部描く。`fill-rule: evenodd` なので、穴は穴になる。
  *
- * HB4-1: emitted in the **-lat space** — the SAME space as `viewBox` and the
- * `knife-smaller-box` rect. Writing `+lat` here while the viewBox窓 is `-lat`
- * put every non-equator-straddling piece OUTSIDE the viewBox, so only the red
- * dashed box was drawn (「四角だけ出る」). -lat also makes SVG's y-down render
- * north-up directly, so NO CSS flip is applied on the <svg> (a flip on top of
- * -lat would be a double inversion = upside down).
+ * y は -lat で書く。`viewBox` と `knife-smaller-box` も同じ。SVG の y は下向きなので、
+ * これで北が上になる。CSS で反転すると、上下が逆になる。
  */
 function pathFor(mp: GeoMultiPolygon): string {
   const parts: string[] = [];
@@ -126,7 +93,7 @@ const PREVIEW_PX = 200;
 
 export function InheritorModal(props: InheritorModalProps): JSX.Element {
   const { pieces, smallestIndex, selectedIndex, onSelect, onConfirm, onCancel, onBack } = props;
-  // 番号・方角・札の位置は地図の下見（render の knife-batch）と同じ 1 本から取る（教訓 5.29）。
+  // 番号・方角・札の位置は、地図の予告と同じ関数から取る。
   const summaries = summarizePieces(pieces);
   const labels = summaries.map((s, i) =>
     KNIFE_STRINGS.pieceLabel(
@@ -138,20 +105,18 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
   const selectedLabel = labels[selectedIndex] ?? labels[0] ?? '';
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  // Esc goes back and Tab / Shift+Tab cycle inside the dialog (背面へ抜けない) — the
-  // shared trap (教訓 5.13 / 5.14).
+  // Esc で戻り、Tab は画面の中で回る。
   const onKeyDown = useModalKeydown(dialogRef, onBack);
   // 焦点が画面の外（body）へ落ちたままにしない（範囲8・止める指摘）。
   useKeepFocusInModal(dialogRef);
 
-  // Focus the dialog on mount so Esc / Tab are captured (教訓 5.14).
+  // 開いたら、画面にフォーカスを移す。
   useEffect(() => {
     dialogRef.current?.focus();
   }, []);
 
   const b = boundsOf(...pieces);
-  // SVG y grows downward; negate lat so north is up in the preview. EVERY child
-  // of the <svg> (paths + rect) must be emitted in this same -lat space (HB4-1).
+  // 北を上にするため、y は -lat にする。
   const viewBox = `${b.minX} ${-(b.minY + b.h)} ${b.w} ${b.h}`;
   const shownIsland = props.islands?.islands[props.islands.shownIsland ?? -1];
   const smallerMp = pieces[smallestIndex] ?? pieces[0] ?? [];
@@ -162,7 +127,6 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
 
   return (
     <div className="knife-modal-root" data-testid="knife-inheritor-modal-root">
-      {/* Backdrop captures input so背面 cannot be operated (教訓 5.14). */}
       <div
         className="knife-backdrop"
         data-testid="knife-backdrop"
@@ -183,7 +147,7 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
         ref={dialogRef}
         onKeyDown={onKeyDown}
       >
-        <header className="knife-dialog__header">
+        <header>
           <h2 className="knife-dialog__title">{KNIFE_STRINGS.inheritorTitle}</h2>
         </header>
 
@@ -191,35 +155,28 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
           {KNIFE_STRINGS.chooseHint}
         </p>
 
-        {/* The shared preview: ALL pieces drawn; the小さい方 boxed (FR-93). */}
+        {/* 図。 */}
         <svg
           className="knife-preview"
           data-testid="knife-preview"
           width={PREVIEW_PX}
           height={PREVIEW_PX}
           viewBox={viewBox}
-          // NO CSS scaleY(-1) here (HB4-1): the geometry is already emitted in
-          // -lat space, which makes SVG's y-down render north-up. A CSS flip on
-          // top of that would invert the preview upside down.
+          // 反転の CSS は付けない（理由は `pathFor`）。
         >
           {pieces.map((mp, i) => (
             <path
               key={i}
               data-testid={`knife-preview-${i}`}
               d={pathFor(mp)}
-              className={
-                'knife-preview__side' +
-                (selectedIndex === i ? ' knife-preview__side--selected' : '')
-              }
               fill={selectedIndex === i ? 'rgba(255,193,7,0.5)' : 'rgba(120,144,156,0.4)'}
               fillRule="evenodd"
               stroke="#37474f"
               strokeWidth={strokeWidth}
             />
           ))}
-          {/* 番号札（V10 / N-09）。地図の下見と同じ番号を、同じ位置（片の内側）に描く。
-              testid は `knife-preview-` で始めない ―― 既存の E2E が
-              `[data-testid^="knife-preview-"]` で片の path を数えている（T-1）。 */}
+          {/* 番号札。地図の予告と同じ番号を、同じ位置に描く。testid を `knife-preview-` で
+             始めない。E2E がその名前で面の数を数えている。 */}
           {summaries.map((s, i) => (
             <text
               key={`tag-${String(i)}`}
@@ -238,7 +195,7 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
               {s.number}
             </text>
           ))}
-          {/* 小さい方を囲うプレビューボックス (FR-93). */}
+          {/* いちばん小さい面の枠。 */}
           <rect
             data-testid="knife-smaller-box"
             x={sb.minX}
@@ -309,7 +266,6 @@ export function InheritorModal(props: InheritorModalProps): JSX.Element {
           )}
           <button
             type="button"
-            className="knife-dialog__cancel"
             data-testid="knife-modal-cancel"
             onClick={() => onCancel()}
           >

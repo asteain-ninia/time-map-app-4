@@ -1,27 +1,18 @@
-// 存続期間の編集が、**互いを上位領域にする記録**（所属の輪）を作らないかを見る（B346）。
+// 存続期間の編集が、互いを上位領域にする記録（所属の循環）を作らないかを調べる。作る編集は断る。
 //
-// **何が壊れていたか。** 歴史の錨を消す・開始年を動かす・終わりを外すと、別の年に書かれた記録がその年を覆う。その記録の
-// 所属（上位領域 P）は書かれた年のもので、覆うようになった年には P が編集した地物 F の下（下位領域、またはその下）に
-// 居ることがある。例: 2500 年に B を F の下へ、1500 年に F を B の下へ移す（1500 年の所属変更の引き継ぎは 2500 年の
-// F の記録で止まる。B222）。F の 2500 年の歴史の錨を消すと、1500 年の記録（F は B の下）が 2500 年より後も効き、2500 年の
-// B の記録（B は F の下）と合わせて輪になる。終わりを外す・後ろへ延ばした期間では、終わらせたときに最上位と
-// 読まれるようになった下位領域が元の所属へ戻る（`interval-edit.ts` の `coreEdit`）ので、戻る下位領域を通る輪もできる。所属変更の引き継ぎ
-// （`parent-carry.ts`）と結合の確定（B217）は同じ形を見て止める・断るが、存続期間の編集は見ていなかった。
+// 歴史の錨を消す・開始年を動かす・終わりを外すと、別の年に書かれた所属がその年を覆う。例: 2500 年に
+// B を F の下へ、1500 年に F を B の下へ移した後、F の 2500 年の歴史の錨を消すと、1500 年の「F は
+// B の下」が 2500 年より後にも効いて循環する。終わりを外したときに、元の所属へ戻る下位領域を通って
+// 循環することもある。
 //
-// **規則。** 輪になる編集は確定せずに断る（結合の置き場と同じ。所有者の答え B217「輪になる置き場への確定を断る」）。
-// 輪になる年だけ所属を外す案は採らない: 輪は利用者が書いた 2 つの所属（F は P の下・P は F の下）の食い違いで、どちらを
-// 外すかをアプリが決める根拠が無い。
+// 循環する年だけ所属を外すことはしない。利用者が書いた 2 つの所属の食い違いで、どちらを外すかを
+// アプリが決める根拠が無い。
 //
-// **どこを見るか。** 存続期間の編集が新しく作る所属は、F から上位領域への向き（F に効く記録が入れ替わった年・F が新しく
-// 居るようになった年）と、戻る下位領域から F への向き（F が新しく居るようになった年の中）だけで、どちらも F を通る。
-// ほかの地物の所属は書き換えない（上位領域が居ない年のために所属を外すこともない。B191 段階 4）。だから、編集の後の F の記録のうち **F の所属が編集の前と
-// 違う区間**について、その上位領域が F の下に居る年があるかを見れば足りる。所属が前と同じ区間は見ない: 輪を持ったまま
-// 開いたファイル（読み込みの検査は聞くだけ）で、輪と関係の無い編集まで断らない。居る区間を縮めるだけの編集（終わりを
-// 打つ・「この年で終了する」）は、所属の違う区間ができないので、ここでは断らない。
-//
-// 判定は所属変更の引き継ぎ・結合の確定と同じ `firstTimeUnder` の 1 本（教訓 §5.44）。純粋。
+// この編集で新しくできる所属は、どれも F を通る。だから、F の所属が編集の前と違う区間だけを、
+// その上位領域が F の下にあるかを調べればよい。同じ区間は調べない。循環を持ったまま開いた
+// ファイルで、関係の無い編集まで断らないため。
 
-import { effectiveEnd } from '../anchor-series';
+import { effectiveEnd, endTime } from '../anchor-series';
 import { visibleFeatureName } from '../feature';
 import { idToString } from '../ids';
 import { existenceIndexOf, type ExistenceIndex } from '../hierarchy/existence';
@@ -35,20 +26,20 @@ import { featureDisplayNameIn, featureRecordAtIn, recordInSeriesAt } from '../ed
 
 import { firstTimeUnder } from './parent-carry';
 
-/** {@link parentCycleByIntervalEdit} の答え。 */
+/** {@link parentCycleByIntervalEdit} の結果。 */
 export interface IntervalParentCycle {
   /** 輪になる最初の年。 */
   readonly at: TimePoint;
-  /** その年に編集した地物の上位領域で、同じ年に編集した地物の下に居る地物。 */
+  /** その年に編集した地物の上位領域で、同じ年に編集した地物の下にあるもの。 */
   readonly parentId: FeatureId;
   /** その年の `parentId` の表示名。 */
   readonly parentName: string;
 }
 
 /**
- * 存続期間の編集（`before` → `after`）で、編集した地物 `featureId` の **所属が編集の前と違う区間**に、その上位領域が
- * `featureId` の下（下位領域、またはさらにその下）にある年があれば、その最初の年と上位領域を返す。なければ null
- * （先頭の注記）。`featureId` は自身の系列を持つこと（存続期間の編集の前提）。
+ * 存続期間の編集前後で、地物 `featureId` の所属が違う区間に、その上位領域が `featureId` の配下
+ * （さらにその下も含む）にある年があれば、その最初の年と上位領域を返す。無ければ null。`featureId`
+ * は自身の系列を持つこと。
  */
 export function parentCycleByIntervalEdit(
   before: readonly FeatureHistory[],
@@ -58,16 +49,14 @@ export function parentCycleByIntervalEdit(
 ): IntervalParentCycle | null {
   const now = after.find((h) => h.featureId === featureId)?.series;
   if (now === undefined) return null;
-  // この地物を上位領域にする記録が 1 つもなければ、所属が循環することはない（下位領域を持ったことのない地物の編集は、
-  // ここで終わる）。
+  // この地物を上位領域に指す記録が 1 つも無ければ、循環しない。
   const claimed = after.some((h) =>
     h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.parentId === featureId)),
   );
   if (!claimed) return null;
   const was = before.find((h) => h.featureId === featureId)?.series;
-  // 編集前の系列で、有効な記録が入れ替わる年（記録の開始と終了）。この区間では、編集前の所属は
-  // 変わらない。
-  const cuts = (was?.entries ?? []).flatMap((e) => (e.end === null ? [e.start] : [e.start, e.end]));
+  // 編集の前の系列で、効いている記録が替わる年。この間は、編集の前の所属は変わらない。
+  const cuts = (was?.entries ?? []).flatMap((e) => (e.end === null ? [e.start] : [e.start, endTime(e.end)]));
   let index: ExistenceIndex | undefined;
   for (let i = 0; i < now.entries.length; i += 1) {
     const entry = now.entries[i]!;
@@ -86,10 +75,9 @@ export function parentCycleByIntervalEdit(
       // 編集の前もこの上位領域の下に居た区間は、編集が作った所属ではない。
       if (was !== undefined && recordInSeriesAt(was, featureId, from, calendar)?.feature.parentId === parentId) continue;
       index ??= existenceIndexOf(after, calendar);
-      const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, undefined, index);
+      const at = firstTimeUnder(after, parentId, featureId, from, times[k + 1] ?? end, calendar, index);
       if (at === null) continue;
-      // その年に存在して名前がなければ id を使い、その年に自身の記録がなければ（終了した上位領域を
-      // 指したままの記録など）所有者が付けた名前をほかの年の記録から引く（B432・仮決定 74）。
+      // 名前が無ければ id を使う。その年に記録が無ければ、ほかの年の記録から名前を引く。
       const parent = featureRecordAtIn(after, parentId, at, calendar);
       const parentName =
         (parent === undefined ? null : visibleFeatureName(parent)) ??

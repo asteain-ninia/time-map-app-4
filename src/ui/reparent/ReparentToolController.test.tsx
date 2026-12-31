@@ -1,25 +1,14 @@
 // U28 — CROSS-LAYER INTEGRATION test (bughunt3: reparent-dead-button 回帰防止).
 //
-// REGRESSION CONTEXT (bughunt3): the 所属変更 (reparent, edit.reparent) toolbar tool was
-// a DEAD button — it armed (aria-pressed toggled) but performed NO action. The whole
-// src/domain/affiliation core (buildAffiliationProposal / allowedParentCandidates /
-// isLegalNewParent / decision / command) was unit-tested but UNREACHABLE: NO UI consumed
-// it (教訓 5.7「ロジックがあっても UI から呼ばれず機能しない」). Selecting a child face then
-// clicking a different ancestor did nothing — the child's parentId never changed and no
-// reparent occurred. The fix wired the missing消費する ui コンシューマ —
-// {@link ReparentToolController} + {@link useReparentTool} + the LIVE U13 affiliation
-// binding (createLiveAffiliationBinding) + U44's applyAffiliationProposal — so 所属変更
-// actually repoints a feature's上位領域.
+// 所属変更の道具・束ね・確定の結線のどれかが切れると、押しても所属が変わらない（教訓 5.7）。
+// それを UI から最後まで通して見張る。
 //
 // THIS test mounts the REAL ReparentToolController over ONE session store wired to the
 // REAL createLiveAffiliationBinding (the production graph, no stub U13), drives the whole
 // reparent flow through the actual UI (pick target → pick new parent → 確定), and asserts
-// the committed project's effective feature gains the new parentId (the exact reparent the
-// dead button never produced). Runs in jsdom: the renderer transform + featureAtPoint are
-// faked so the test is deterministic; the WIRING + the domain pipeline under test are
-// production code.
-
-/// <reference types="@testing-library/jest-dom" />
+// the committed project's effective feature gains the new parentId. Runs in jsdom:
+// the renderer transform + featureAtPoint are faked so the test is deterministic; the
+// WIRING + the domain pipeline under test are production code.
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -27,10 +16,8 @@ import { useState } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
-import { createShape, createTerritoryRing } from '../../domain/ring';
-import { createVertex, type Vertex } from '../../domain/vertex';
+import { createAggregateFeature, type Feature } from '../../domain/feature';
+import { asFeatureId, type FeatureId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
@@ -40,11 +27,13 @@ import { EDIT_MODE } from '../state/session';
 import { OptionBar } from '../shell/OptionBar';
 import { OptionBarStore } from '../shell/option-bar';
 import { TOOL_ID } from '../shell/tools';
-import { AppShell } from '../shell';
+import { AppShellForTest } from '../shell/fixtures-app-shell';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featureShapesAt } from '../discovery/marked-shapes';
+import { rectLeaf } from '../fixtures-added-shapes';
+import { project as projectOf } from '../fixtures-project';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain/consistency/index';
 
@@ -62,56 +51,15 @@ import type { ScreenToWorld, FeatureAtPoint, ResolveShapes } from '../shell/tool
 import { REPARENT_STRINGS } from './strings';
 import { REPARENT_CHOICE, type ReparentChoice } from './ReparentOptionsDialog';
 import { REPARENT_TARGET_SOURCE, type ReparentTargetSource } from './useReparentTool';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
-/** An axis-aligned [ox,ox+w]×[0,2] leaf + its vertices. */
-function rectLeaf(
-  idRaw: string,
-  vPrefix: string,
-  ox: number,
-  w: number,
-): { feature: LeafFeature; vertices: Vertex[] } {
-  const corners = [
-    [ox, 0],
-    [ox + w, 0],
-    [ox + w, 2],
-    [ox, 2],
-  ];
-  const vertices = corners.map((c, i) =>
-    createVertex(asVertexId(`${vPrefix}-${i}`), { lon: c[0]!, lat: c[1]! }),
-  );
-  const ring = createTerritoryRing(asRingId(`r-${idRaw}`), vertices.map((v) => v.id));
-  const feature = createLeafFeature(
-    asFeatureId(idRaw),
-    createBasicAttributes(idRaw, 1000, 1000),
-    color,
-    createShape([ring]),
-  );
-  return { feature, vertices };
-}
 
 /** A project with TWO disjoint top-level leaves at year 1000 (both 親なし). */
 function twoTopLevelLeaves(): DomainRoot {
   const a = rectLeaf('leaf-a', 'va', 0, 2); // [0,2]×[0,2]
   const b = rectLeaf('leaf-b', 'vb', 4, 2); // [4,6]×[0,2] — disjoint from A
-  let project = applyAddProposal(emptyProject(), {
+  let project = applyAddProposal(projectOf([]), {
     featureId: a.feature.id,
     anchorTime: ANCHOR,
     snapshot: { feature: a.feature, vertices: a.vertices, sharedCandidateIds: new Map() },
@@ -315,7 +263,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(screen.getByTestId('reparent-guide').textContent).toBe(REPARENT_STRINGS.guidePickTarget);
     // Confirm is disabled until both a target and a new parent are chosen.
     expect(screen.getByTestId('reparent-confirm')).toBeDisabled();
-    h.unmount();
   });
 
   it('picking a target then a new parent then 所属変更を確定 repoints the parentId', () => {
@@ -328,9 +275,8 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     clickInput(1, 1);
     expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
     expect(screen.getByTestId('reparent-guide').textContent).toContain('新しい上位領域');
-    // **増分 7**: ［所属を変更］は対象さえ掴んでいれば押せる（押すと 3 択の板が開く）。
-    // 旧版は「新しい上位領域を地図でクリック済み」までを条件にしていたので、地図に
-    // 描かれていない集約地物を親にしたい人はここへ辿り着けなかった。
+    // ［所属を変更］は対象さえ掴んでいれば押せる（押すと 3 択の板が開く）。地図に描かれていない集約地物も
+    // 上位領域に選べるようにするためである。
     expect(screen.getByTestId('reparent-confirm')).not.toBeDisabled();
 
     // Second click = new parent (leaf-b) — 板の「既存から選ぶ」枝の初期値になる。
@@ -343,7 +289,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeUndefined(); // 確定までは非破壊
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBe(asFeatureId('leaf-b'));
-    h.unmount();
   });
 
   // B594: 3 つの段がそれぞれ次の操作を言う。文は、案内に必ず残る 160px（12px の全角で 13 字）に収める。
@@ -369,7 +314,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     // 選んだ上位領域だけを外すと、選ぶ段の案内へ戻る（Esc の 1 段目）。
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(guide()).toMatch(/上位領域をクリック/);
-    h.unmount();
   });
 
   it('右の欄から入ると、その地物 1 件だけが対象で、一覧の印は対象を奪わない（B385）', () => {
@@ -391,11 +335,10 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     // 確定するとツールは再選択状態へ戻り、残っている印がそのまま次の対象になる。印が残るのに、
     // 対象だけ空のままでは一覧とツールで食い違う。
     expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-b');
-    h.unmount();
   });
 
   it('印がある状態で右の欄から入り、Escape を 2 回押しても対象が印の地物へ替わらない', () => {
-    const h = mountReparent({
+    mountReparent({
       markedFeatureIds: [asFeatureId('leaf-b')],
       openOptionsRequest: { choice: REPARENT_CHOICE.Create, featureId: asFeatureId('leaf-a') },
     });
@@ -407,7 +350,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     // 2 回目: 対象を離す。印の leaf-b へ黙って替わってはいけない。
     act(() => fireEvent.keyDown(window, { key: 'Escape' }));
     expect(screen.getByTestId('reparent-target').textContent).toBe('');
-    h.unmount();
   });
 
   it('右の欄から入って対象を離した後、印を付け替えたら、対象は付け替えた後の印どおりになる', () => {
@@ -442,7 +384,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(h.committedSources).toEqual([REPARENT_TARGET_SOURCE.Marked]);
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeUndefined();
     expect(parentIdOf(effectiveById(h.store, 'leaf-b'))).toBeDefined();
-    h.unmount();
   });
 
   it('右欄から離れた後、印を空にして同じ印に戻しても、次の所属変更の対象になる', () => {
@@ -465,7 +406,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(h.committedSources).toEqual([REPARENT_TARGET_SOURCE.Marked]);
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeUndefined();
     expect(parentIdOf(effectiveById(h.store, 'leaf-b'))).toBeDefined();
-    h.unmount();
   });
 
   it('その年に存在しない集約地物も行き先の候補に出て、選んで確定すると、その年から存在する（問 2 の段 Q2-11a）', () => {
@@ -491,7 +431,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(screen.queryByTestId('reparent-options-dialog')).not.toBeInTheDocument();
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBe(asFeatureId('hollow'));
     expect(effectiveById(h.store, 'hollow')?.kind).toBe('aggregate');
-    h.unmount();
   });
 
   it('確定が断られたら 3 択の板は閉じず、理由を出し、入力（分け残しの名前）は残る（反証 2-12）', () => {
@@ -520,7 +459,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
       (screen.getByTestId('reparent-direct-domain-name') as HTMLInputElement).value,
     ).toBe('試しの本国');
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeUndefined();
-    h.unmount();
   });
 
   it('N-12: 同じ地物をもう一度押しても対象は外れず、そう言う（増分 7 の中身 10）', () => {
@@ -529,28 +467,10 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     clickInput(1, 1); // pick leaf-a
     expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
     clickInput(1, 1); // 同じ地物をもう一度
-    // **黙って外さない**。旧版はここで対象が消え、次のクリックが「新しい対象」として
-    // 読まれていた（N-05 と並ぶ「黙って消える」経路）。
+    // **黙って外さない**。外すと、次のクリックが「新しい対象」として読まれる。
     expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
+    expect(screen.getByTestId('reparent-parent').textContent).toBe(''); // 自分の親にもならない
     expect(screen.getByTestId('reparent-message').textContent).toContain('同じ地物が選択されました');
-    h.unmount();
-  });
-
-  it('picking sibling A then a different sibling B keeps BOTH (HB3-15(b) 後から選択が消えない)', () => {
-    // HB3-15(b): the symptom was that selecting one feature then a DIFFERENT one as the
-    // reparent target dropped the first. The root cause was the drawn-AGGREGATE hit-test
-    // resolving both siblings to the SAME parent id, so pick()'s same-id rule toggled the
-    // first back off. With per-leaf resolution the two clicks return DISTINCT ids, so the
-    // first stays as the target and the second becomes the new parent — both survive.
-    const h = mountReparent();
-    activateReparent(h.store);
-    clickInput(1, 1); // leaf-a → target
-    clickInput(5, 1); // leaf-b (a DISTINCT id) → new parent
-    expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
-    expect(screen.getByTestId('reparent-parent').textContent).toBe('leaf-b');
-    // Neither selection was dropped, so confirm is enabled (legal new parent).
-    expect(screen.getByTestId('reparent-confirm')).not.toBeDisabled();
-    h.unmount();
   });
 
   it('the picked target + new parent render in DISTINCT tool-specific colours (HB3-15(c))', () => {
@@ -577,18 +497,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
       expect(shapes[1]!.stroke).toBe(DEFAULT_REPARENT_PARENT_STYLE.stroke);
       expect(shapes[0]!.stroke).not.toBe(shapes[1]!.stroke);
     }
-    h.unmount();
-  });
-
-  it('choosing the target itself as its new parent keeps confirm disabled (循環/同一拒否)', () => {
-    const h = mountReparent();
-    activateReparent(h.store);
-    clickInput(1, 1); // target = leaf-a
-    // 同じ地物をもう一度押しても **自分の親にはならない**（対象のままで、上位領域は
-    // 選ばれない）。合法性の述語も自分自身を親にすることを拒む。
-    clickInput(1, 1);
-    expect(screen.getByTestId('reparent-parent').textContent).toBe('');
-    h.unmount();
   });
 
   it('最上位へ (detach / parentNone) button: enabled with a target alone, detaches a nested leaf (bughunt parentNone wiring)', () => {
@@ -607,8 +515,7 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
     expect(screen.getByTestId('reparent-confirm-none')).not.toBeDisabled();
 
-    // Click 最上位へ → **独立の枝で 3 択の板が開く**（増分 7 の中身 1。器は 1 つ）。
-    // 旧版は押した瞬間に確定していた。確定そのもの（parentNone）はこの経路でしか
+    // Click 最上位へ → 独立の枝で 3 択の板が開く。確定そのもの（parentNone）はこの経路でしか
     // 到達できないので、ここで UI から最後まで通す。
     fireEvent.click(screen.getByTestId('reparent-confirm-none'));
     expect(screen.getByTestId('reparent-detach-confirm')).toBeInTheDocument();
@@ -616,7 +523,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBe(asFeatureId('leaf-b'));
     fireEvent.click(screen.getByTestId('reparent-options-confirm'));
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeUndefined();
-    h.unmount();
   });
 
   // --- 最上位化の確認（増分 5 の手直し B4 / バグ狩り B-1 / E4）-----------------
@@ -637,7 +543,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(screen.queryByTestId('reparent-detach-confirm')).not.toBeInTheDocument();
     // 独立の枝が選ばれた状態で開く（押した部品と枝が 1 本の線でつながる）。
     expect(screen.getByTestId('reparent-parent-none')).toBeChecked();
-    h.unmount();
   });
 
   it('確認の［キャンセル］を押すと何も起きず、対象は掛んだまま', () => {
@@ -648,7 +553,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     fireEvent.click(screen.getByTestId('reparent-options-cancel'));
     expect(screen.queryByTestId('reparent-options-dialog')).not.toBeInTheDocument();
     expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
-    h.unmount();
   });
 
   it('板が開いているあいだは onModalChange(true) を報せる（鍵盤の持ち主が modal）', () => {
@@ -662,7 +566,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(modal[modal.length - 1]).toBe(true);
     fireEvent.click(screen.getByTestId('reparent-options-cancel'));
     expect(modal[modal.length - 1]).toBe(false);
-    h.unmount();
   });
 
   it('板が開いているあいだの Escape は板を閉じるだけ（階段の最上段）', () => {
@@ -674,7 +577,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(screen.queryByTestId('reparent-options-dialog')).not.toBeInTheDocument();
     // 選んだものはそのまま残る（板を閉じただけ）。
     expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
-    h.unmount();
   });
 
   it('the detach button is disabled until a target is picked', () => {
@@ -683,7 +585,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(screen.getByTestId('reparent-confirm-none')).toBeDisabled();
     clickInput(1, 1); // pick leaf-a
     expect(screen.getByTestId('reparent-confirm-none')).not.toBeDisabled();
-    h.unmount();
   });
 
   it('leaving the reparent tool discards the transient selection (教訓 5.2 全経路で破棄)', () => {
@@ -701,7 +602,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
       h.store.getState().setActiveTool(TOOL_ID.EditReparent);
     });
     expect(screen.getByTestId('reparent-target').textContent).toBe('');
-    h.unmount();
   });
 });
 
@@ -731,17 +631,6 @@ describe('ReparentToolController — キャンセルはツール選択も解除�
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditReparent));
     expect(screen.getByTestId('reparent-tool')).toBeInTheDocument();
     expect(screen.getByTestId('reparent-target').textContent).toBe('');
-    h.unmount();
-  });
-
-  it('キャンセルボタンも同じ経路 (単一の解除経路)', () => {
-    const h = mountReparent();
-    activateReparent(h.store);
-    clickInput(1, 1);
-    fireEvent.click(screen.getByTestId('reparent-cancel'));
-    expect(h.store.getState().activeTool).toBeNull();
-    expect(screen.queryByTestId('reparent-tool')).not.toBeInTheDocument();
-    h.unmount();
   });
 
   it('選択クリア (reparent-clear) はツールを解除しない (対象選択へ戻るだけ)', () => {
@@ -752,7 +641,6 @@ describe('ReparentToolController — キャンセルはツール選択も解除�
     expect(h.store.getState().activeTool).toBe(TOOL_ID.EditReparent);
     expect(screen.getByTestId('reparent-tool')).toBeInTheDocument();
     expect(screen.getByTestId('reparent-target').textContent).toBe('');
-    h.unmount();
   });
 });
 
@@ -794,12 +682,13 @@ describe('ReparentToolController bughunt-review: Ctrl+Z does NOT leak through th
     function Host(): JSX.Element {
       const [reparentDrawing, setReparentDrawing] = useState(false);
       return (
-        <AppShell
+        <AppShellForTest
           store={store}
           registry={registry}
           suspended={reparentDrawing}
           overlay={
             <ReparentToolController<DomainRoot>
+              onCommitted={() => {}}
               store={store}
               startProcess={live.startProcess}
               resolveFeatures={resolveFeatures}
@@ -876,12 +765,10 @@ describe('ReparentToolController — バグハント第11波 (#6): focus guard o
     expect(screen.getByTestId('reparent-target').textContent).toBe('leaf-a');
     expect(ev.defaultPrevented).toBe(false);
     input.remove();
-    h.unmount();
   });
 
-  // 増分 5 の手直し B1: Escape は道具を終了せず、1 回で 1 段だけ戻る（設計書 §D.4）。ここが
-  // 見ているのは「入力欄にフォーカスが無ければ道具の Escape が効く」ことなので、期待値を「対象が
-  // 外れる」へ差し替える。
+  // Escape は道具を終了せず、1 回で 1 段だけ戻る（設計書 §D.4）。入力欄にフォーカスが無ければ道具の
+  // Escape が効くことを見る。
   it('Escape from a NON-editable focus still steps the reparent ladder (no regression)', () => {
     const h = mountReparent();
     activateReparent(h.store);
@@ -895,7 +782,6 @@ describe('ReparentToolController — バグハント第11波 (#6): focus guard o
     expect(screen.getByTestId('reparent-target').textContent).toBe('');
     expect(h.store.getState().activeTool).toBe(TOOL_ID.EditReparent);
     button.remove();
-    h.unmount();
   });
 
   // 対象も選びかけも無い局面の Escape は、**道具が何もせず大域の階段へ譲る**。
@@ -908,7 +794,6 @@ describe('ReparentToolController — バグハント第11波 (#6): focus guard o
     });
     expect(ev.defaultPrevented).toBe(false);
     expect(h.store.getState().activeTool).toBe(TOOL_ID.EditReparent);
-    h.unmount();
   });
 
   // 選びかけの上位領域だけを外す 1 段目（対象は掛んだまま）。
@@ -926,7 +811,6 @@ describe('ReparentToolController — バグハント第11波 (#6): focus guard o
     act(() => fireEvent.keyDown(window, { key: 'Escape' }));
     expect(screen.getByTestId('reparent-target').textContent).toBe('');
     expect(h.store.getState().activeTool).toBe(TOOL_ID.EditReparent);
-    h.unmount();
   });
 
   // **元からの選択を巻き添えにしない**（GPT #8）。この道具は選択を昇格させていないので、
@@ -943,7 +827,6 @@ describe('ReparentToolController — バグハント第11波 (#6): focus guard o
 
     act(() => fireEvent.click(screen.getByTestId('reparent-cancel')));
     expect(h.store.getState().activeFeature).toBe(asFeatureId('leaf-b'));
-    h.unmount();
   });
 });
 
@@ -969,9 +852,7 @@ describe('ReparentToolController — オプションバーの対象欄（設計�
     expect(h.optionBar.get().target.name).toBeNull();
 
     clickInput(1, 1); // leaf-a を対象に選ぶ
-    // 増分 5 の手直し B3 / 設計書 §C.4: 段階表示「手順 2/3」と、移し先の表示「→ 親: ?」まで出す。
-    // 旧版は対象の名前しか出しておらず、**どこへ移そうとしているのかが画面のどこにも出ていなかった
-    // **。
+    // 段階表示「手順 2/3」と、移し先の表示「→ 親: ?」まで出す（設計書 §C.4）。
     expect(h.optionBar.get().target).toEqual({
       stage: REPARENT_STRINGS.stage(2),
       name: REPARENT_STRINGS.targetWithParent(
@@ -979,7 +860,6 @@ describe('ReparentToolController — オプションバーの対象欄（設計�
         REPARENT_STRINGS.parentUnset,
       ),
     });
-    h.unmount();
   });
 
   it('移し先を選ぶと、対象欄に「対象 → 親: 移し先」が出る', () => {
@@ -995,7 +875,6 @@ describe('ReparentToolController — オプションバーの対象欄（設計�
     );
     // 両方揃ったので次は確定（手順 3/3）。
     expect(h.optionBar.get().target.stage).toBe(REPARENT_STRINGS.stage(3));
-    h.unmount();
   });
 
   it('「選択を外す」で対象欄が空へ戻る', () => {
@@ -1008,7 +887,6 @@ describe('ReparentToolController — オプションバーの対象欄（設計�
     expect(h.optionBar.get().target.name).toBeNull();
     // 帯はまだこの道具のものなので、段階表示は「手順 1/3」へ戻る。
     expect(h.optionBar.get().target.stage).toBe(REPARENT_STRINGS.stage(1));
-    h.unmount();
   });
 
   it('道具を降りると対象欄が空へ戻る', () => {
@@ -1021,7 +899,6 @@ describe('ReparentToolController — オプションバーの対象欄（設計�
       h.store.getState().setActiveTool(null);
     });
     expect(h.optionBar.get().target.name).toBeNull();
-    h.unmount();
   });
 
   it('Escape で対象を離しても対象欄が空へ戻る（道具は持ったまま）', () => {
@@ -1033,7 +910,6 @@ describe('ReparentToolController — オプションバーの対象欄（設計�
     act(() => fireEvent.keyDown(window, { key: 'Escape' }));
     expect(h.optionBar.get().target.name).toBeNull();
     expect(h.optionBar.get().target.stage).toBe(REPARENT_STRINGS.stage(1));
-    h.unmount();
   });
 
   it('部品ごと外れても対象欄が空へ戻る（教訓 5.2 全経路で破棄）', () => {
@@ -1053,6 +929,5 @@ describe('ReparentToolController — オプションバーの対象欄（設計�
     activateReparent(h.store);
     clickInput(1, 1);
     expect(h.optionBar.hasOwner()).toBe(false);
-    h.unmount();
   });
 });

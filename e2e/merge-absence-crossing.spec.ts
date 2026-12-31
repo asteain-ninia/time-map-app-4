@@ -4,40 +4,29 @@
 // 選択を出す条件・予告・持ち越しは `src/ui/app-merge-absence-choice.test.tsx`、確定した記録は
 // `src/ui/merge/merge-absence-choice.test.tsx` が見る。
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { MERGE_OPTIONS_STRINGS } from '../src/ui/merge/strings';
 
 import { enterEditMode, jumpToYear, launchApp, loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 /** 国 k（州 a）と、連合 u。u の州は 1500 年に終わる e と、1800 年に始まる n。 */
 function writeProject(): string {
   const a = leafTile('a', -60, -20, 30, 40, 'k');
   const e = leafTile('e', -20, -20, 30, 40, 'u');
   const n = leafTile('n', 20, -20, 30, 40, 'u');
-  const path = test.info().outputPath('merge-absence.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({
-      ...buildEmptyProject(),
-      histories: [
-        history('k', [{ year: 1000, features: [aggregate('k')], vertices: [] }]),
-        history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
-        history('u', [{ year: 1000, features: [aggregate('u')], vertices: [] }]),
-        history('e', [{ year: 1000, end: 1500, features: [e.feature], vertices: e.vertices }]),
-        history('n', [{ year: 1800, features: [n.feature], vertices: n.vertices }]),
-      ],
-    }),
-    baseMapImage: new Uint8Array(),
-  }));
-  return path;
+  return writeProjectFile('merge-absence.gimoza', {
+    histories: [
+      history('k', [{ year: 1000, features: [aggregate('k')], vertices: [] }]),
+      history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }]),
+      history('u', [{ year: 1000, features: [aggregate('u')], vertices: [] }]),
+      history('e', [{ year: 1000, end: 1500, features: [e.feature], vertices: e.vertices }]),
+      history('n', [{ year: 1800, features: [n.feature], vertices: n.vertices }]),
+    ],
+  });
 }
 
 for (const choice of ['stop', 'carry'] as const) {

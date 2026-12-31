@@ -3,7 +3,6 @@
 // GIMOZA_Q102_EXPLORE=1 を指定すると追加のシードも実行する。
 import { act, cleanup, fireEvent, screen, waitFor as waitForDom } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
@@ -21,23 +20,17 @@ import { buildTmap } from '../shell/io/tmap';
 import type { SaveRequest, SaveResponse } from '../shell/ipc/contract';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { mountApp, withName, type AppBench, runLabeledMenuCommand, typeInto } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, featuresAt, leafAtPoint, recordedFeaturesAt } from './live-lookup';
 import { COMMAND_ID } from './shell/commands';
-import { MENU_ITEM_LABELS } from './shell/strings';
 import { EDIT_MODE } from './state/session';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
+import { TIME_CHANGE_SOURCE } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  }};
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.stores.length = 0; });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 vi.setConfig({ testTimeout: 60_000 });
 const waitFor = <T,>(check: () => T | Promise<T>): Promise<T> => waitForDom(check, { timeout: 5000 });
 
@@ -139,13 +132,6 @@ const row = (p: DomainProject,id: string) => p.histories.find(h => h.featureId =
 const entry = (manifest: Manifest,id: string,anchor: string) =>
   manifest.histories.find(h => h.featureId === id)?.entries.find(e => e.anchor.id === anchor);
 
-async function menu(app: AppBench,which: 'edit'|'file',command: keyof typeof MENU_ITEM_LABELS): Promise<void> {
-  await app.click('menu-'+which);
-  const item=screen.getAllByRole('menuitem').find(e=>e.textContent?.startsWith(MENU_ITEM_LABELS[command]));
-  expect(item,command).toBeDefined();
-  expect(item,command).not.toBeDisabled();
-  act(()=>{fireEvent.click(item!);}); await app.flush();
-}
 async function editingAt(app: AppBench, at: TimePoint, depth=4): Promise<void> {
   if(app.store.getState().mode===EDIT_MODE.View) await app.click('mode-view');
   if(app.text('app-active-tool')!=='edit.select') await app.click('tool-edit.select');
@@ -167,9 +153,6 @@ async function chooseAnchor(app: AppBench,id: string,anchor: string,point: Point
   await openDetails(app,'anchor-section','anchor-section-summary');
   if(screen.getByTestId('anchor-row-'+anchor).getAttribute('aria-selected')!=='true') await app.click('anchor-row-'+anchor);
   expect(screen.getByTestId('anchor-row-'+anchor)).toHaveAttribute('aria-selected','true');
-}
-async function input(app: AppBench,id: string,value: string): Promise<void> {
-  act(()=>{fireEvent.change(screen.getByTestId(id),{target:{value}});});await app.flush();
 }
 async function confirm(app: AppBench,id: string): Promise<void> {
   await waitFor(()=>expect(screen.getByTestId(id)).not.toBeDisabled());
@@ -224,16 +207,16 @@ async function operation(app: AppBench,op: Op,index:number): Promise<Outcome> {
       if(kind==='day'){
         const undo=app.text('app-can-undo');
         // FR-58: 同じ年の別の錨と同じ日には移せない。断られても入力を直して確定できる。
-        await input(app,'anchor-interval-start-'+anchor+'-month','7');
-        await input(app,'anchor-interval-start-'+anchor+'-day','15');
+        await typeInto(app,'anchor-interval-start-'+anchor+'-month','7');
+        await typeInto(app,'anchor-interval-start-'+anchor+'-day','15');
         await app.click('save-button');
         expect(app.text('save-message')).toContain('1200年7月15日');
         expect(root(app)).toBe(before);
         expect(app.text('app-can-undo')).toBe(undo);
         dateRefusals++;
         const day=op.pick%2===0?11:8;
-        await input(app,'anchor-interval-start-'+anchor+'-month','2');
-        await input(app,'anchor-interval-start-'+anchor+'-day',String(day));
+        await typeInto(app,'anchor-interval-start-'+anchor+'-month','2');
+        await typeInto(app,'anchor-interval-start-'+anchor+'-day',String(day));
         await confirm(app,'save-button');
         proof={id:'C',anchor,kind:'day',day};
       }else{
@@ -278,10 +261,10 @@ async function operation(app: AppBench,op: Op,index:number): Promise<Outcome> {
     const options=[...screen.getByTestId<HTMLSelectElement>('merge-parent-existing-pick').options];
     expect(options.some(o=>o.value==='J')).toBe(true);
     expect(options.some(o=>o.value==='JL')).toBe(false);
-    await input(app,'merge-parent-existing-pick','J');
+    await typeInto(app,'merge-parent-existing-pick','J');
     expect(app.has('merge-parent-absent-notice')).toBe(true);
     await app.click('merge-property-new');
-    await input(app,'merge-property-new-name','seam-'+index);
+    await typeInto(app,'merge-property-new-name','seam-'+index);
     await confirm(app,'merge-options-confirm');
   }else if(kind==='split'){
     region='multi';await editingAt(app,oct);
@@ -295,7 +278,7 @@ async function operation(app: AppBench,op: Op,index:number): Promise<Outcome> {
     if(app.has('knife-confirm-inheritor')){
       await app.click('knife-confirm-inheritor');
       await waitFor(()=>expect(app.has('add-name')||app.has('conflict-dialog')||root(app)!==before).toBe(true));
-      if(app.has('add-name')){await input(app,'add-name','hole-split-'+index);await confirm(app,'add-save');}
+      if(app.has('add-name')){await typeInto(app,'add-name','hole-split-'+index);await confirm(app,'add-save');}
     }
   }else if(kind==='shape'){
     region='multi';
@@ -398,12 +381,12 @@ const path='/tmp/q103.gimoza';
 async function roundTrip(app: AppBench,zip:{bytes?:Uint8Array;count:number},before: Manifest,after: Manifest): Promise<void> {
   await app.click('tool-edit.select');
   expect(record(root(app))).toEqual(after);
-  await menu(app,'edit',COMMAND_ID.EditUndo);
+  await runLabeledMenuCommand(app,'edit',COMMAND_ID.EditUndo);
   expect(record(root(app)),'undo').toEqual(before);
-  await menu(app,'edit',COMMAND_ID.EditRedo);
+  await runLabeledMenuCommand(app,'edit',COMMAND_ID.EditRedo);
   expect(record(root(app)),'redo').toEqual(after);
   const beforeSave=zip.count;
-  await menu(app,'file',COMMAND_ID.FileSave);
+  await runLabeledMenuCommand(app,'file',COMMAND_ID.FileSave);
   if(app.has('overwrite-confirm')) await app.click('overwrite-confirm');
   await waitFor(()=>expect(zip.count).toBeGreaterThan(beforeSave));
   await waitFor(()=>expect(app.store.getState().projectDirty).toBe(false));
@@ -412,7 +395,7 @@ async function roundTrip(app: AppBench,zip:{bytes?:Uint8Array;count:number},befo
   expect(loaded.manifest,'ZIP').toEqual(after);
   const old=root(app);
   app.api.next=async()=>loaded;
-  await menu(app,'file',COMMAND_ID.FileOpen);
+  await runLabeledMenuCommand(app,'file',COMMAND_ID.FileOpen);
   await waitFor(()=>expect(app.has('repair-dialog')||root(app)!==old).toBe(true));
   expect(app.has('repair-dialog')).toBe(false);
   expect(root(app)).not.toBe(old);
@@ -430,7 +413,7 @@ function related(region:Outcome['region'],id:string,known:Map<string,Outcome['re
 }
 async function runSequence(seed: number,ops: readonly Op[]){
   const base=fixture(), zip:{bytes?:Uint8Array;count:number}={count:0};
-  const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,base,({api})=>{
+  const app=await mountApp(latestStore,base,({api})=>{
     const save=async(request:SaveRequest):Promise<SaveResponse>=>{
       zip.bytes=buildTmap(request);zip.count++;
       return {ok:true,path};

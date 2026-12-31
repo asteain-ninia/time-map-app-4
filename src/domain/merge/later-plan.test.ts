@@ -3,7 +3,7 @@
 // 作り直さずに移る場合など）を固定する。
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo, withName } from '../attributes';
+import { createBasicAttributes, withName } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { aggregate, history } from '../deletion/fixtures';
 import { createLeafFeature, type Feature, type LeafFeature } from '../feature';
@@ -14,12 +14,11 @@ import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
 import { createVertex, type Vertex } from '../vertex';
 
-import { fid, makeIdPorts } from './fixtures';
+import { COLOR, fid, makeIdPorts } from './fixtures';
 import { movesWithParent, planMergeLater } from './later-anchors';
 import { planMergeLaterEvents } from './later-events';
 import { planMergeDirectDomain, previewMergeDirectDomain } from './result-direct-domain';
 
-const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const y = timePointYear;
 
 interface LeafOpts {
@@ -29,27 +28,8 @@ interface LeafOpts {
   name?: string;
 }
 
-function rect(
-  id: string,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  o: LeafOpts = {},
-): { feature: LeafFeature; vertices: Vertex[] } {
-  const pts: [number, number][] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-  const vertices = pts.map(([x, yy]) => createVertex(asVertexId(`v-${x}-${yy}`), createCoordinate(x, yy)));
-  const ring = createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id));
-  const attrs = o.name === undefined
-    ? createBasicAttributes(id, 0, 1)
-    : withName(createBasicAttributes(id, 0, 1), o.name);
-  const feature = createLeafFeature(asFeatureId(id), attrs, COLOR, createShape([ring]), {
-    ...(o.parent === undefined ? {} : { parentId: asFeatureId(o.parent) }),
-    ...(o.direct === true ? { directDomain: true as const } : {}),
-    ...(o.namedByUser === true ? { directDomainNamedByUser: true as const } : {}),
-  });
-  return { feature, vertices };
-}
+const rect = (id: string, x0: number, y0: number, x1: number, y1: number, o: LeafOpts = {}) =>
+  poly(id, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], o);
 
 function poly(
   id: string,
@@ -58,9 +38,11 @@ function poly(
 ): { feature: LeafFeature; vertices: Vertex[] } {
   const vertices = pts.map(([x, yy]) => createVertex(asVertexId(`v-${x}-${yy}`), createCoordinate(x, yy)));
   const ring = createTerritoryRing(asRingId(`r-${id}`), vertices.map((v) => v.id));
-  const feature = createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 1), COLOR, createShape([ring]), {
+  const attrs = createBasicAttributes(id, 0, 1);
+  const feature = createLeafFeature(asFeatureId(id), o.name === undefined ? attrs : withName(attrs, o.name), COLOR, createShape([ring]), {
     ...(o.parent === undefined ? {} : { parentId: asFeatureId(o.parent) }),
     ...(o.direct === true ? { directDomain: true as const } : {}),
+    ...(o.namedByUser === true ? { directDomainNamedByUser: true as const } : {}),
   });
   return { feature, vertices };
 }

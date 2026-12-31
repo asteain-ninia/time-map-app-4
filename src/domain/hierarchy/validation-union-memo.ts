@@ -1,6 +1,5 @@
-// B226: 集約地物の形の検査で、ある年から次の年へ変わらなかった和の組を持ち越す。和を求める順序や
-// 成功・拒否の扱いは変えない。描画のための和とは違い、枠に載せた入力をそのまま R2 の和に通した
-// 結果だけを保持する（空の面を除いたり、長い辺を細かく分けたりしない）。
+// 集約地物の形の検査で、ある年から次の年へ変わらなかった組の結果を持ち越す。描画のときと違い、
+// 空の面を除いたり、長い辺を刻んだりはしない。
 
 import { countValues, type GeoMultiPolygon } from '../geometry/types';
 import type { FeatureId } from '../ids';
@@ -28,7 +27,7 @@ export interface ValidationUnionMemo {
   readonly maxValues: number;
   readonly maxTrees: number;
   values: number;
-  /** 実際の和の代わりに、同じ入力の以前の成功を使った回数。 */
+  /** 前の結果を使った回数。 */
   hits: number;
 }
 
@@ -47,9 +46,8 @@ function forget(memo: ValidationUnionMemo, id: FeatureId): void {
 }
 
 /**
- * 呼び出し側がすべての面に対して決めた経度の枠、並び順、2 つずつの組み合わせをそのまま使う。同じ純粋な和の関数で、
- * 同じ段・同じ組の両入力について片・輪・点の数、順序、および全座標が一致するときだけ、以前成功した結果を返す。
- * 失敗した結果は保持しない。途中で拒否された和は、従来どおり全体を拒否する。
+ * 経度をそろえた面を、2 つずつ合わせる。同じ段・同じ組の入力が、数・順序・座標まで同じなら、
+ * 前の結果を返す。失敗した結果は覚えない。
  */
 export function mergePlacedAreasWithMemo(
   areas: readonly GeoMultiPolygon[],

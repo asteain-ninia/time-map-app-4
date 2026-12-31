@@ -1,7 +1,4 @@
-// UI layer (U32 / property panel): the anchor section (FR-84).
-//
-// 歴史の錨の一覧はリスト表示だけとする（FR-60）。
-// 地物の存在期間の確認は、画面下の時間軸が担う。
+// 右サイドバーの「歴史の錨」の節。
 
 import { useEffect, useRef } from 'react';
 
@@ -16,11 +13,11 @@ import type { AnchorDeleteDescription, AnchorIntervalEditIntent } from './contra
 import { PROPERTY_STRINGS } from './messages';
 
 export interface AnchorSectionProps {
-  /** 錨表に出す行（錨とその「前の錨」の組、B2）。 */
+  /** 一覧に出す行（歴史の錨と、その 1 つ前の組）。 */
   readonly rows: readonly AnchorRow[];
   /**
-   * 差分の文を作成する対象（増分 2 の中身 5）。集約地物の下位領域を選んでいるときは **その子のid**
-   * で、`series` は親のものになる（設計書 §C.6「集約地物の下位領域の錨」）。
+   * 差分の文を作る地物。集約地物の下位領域を選んでいるときは、その下位領域の id で、
+   * `series` は上位領域のものになる。
    */
   readonly featureIdForDiff: FeatureId;
   /** 既定で出す範囲（現在時刻の前後）を決めるための現在時刻。 */
@@ -28,28 +25,22 @@ export interface AnchorSectionProps {
   readonly calendar: Calendar;
   readonly selectedAnchorId: AnchorId | null;
   readonly onSelectAnchor: (entry: AnchorEntry) => void;
-  /**
-   * 選択中の歴史の錨の存続期間を編集するためのインターフェース。編集できるとき（ロックが
-   * 解除されていて、処理が接続されているとき）だけ渡す。
-   */
+  /** 存続期間の編集。編集できるときだけ渡す。 */
   readonly intervalEditing?: IntervalEditing;
-  /** 錨を消す前の板の中身を尋ねる口（一緒に終わる集約地物 B78、消した後のこの地物 1-3）。 */
+  /** 歴史の錨を消す前の確認に出す中身を求める。 */
   readonly describeAnchorDelete?: (
     intent: AnchorIntervalEditIntent,
     deletedStart: TimePoint,
   ) => AnchorDeleteDescription;
-  /** 「板が出ている」と名乗る口（司令塔の決定 (13)）。錨の削除の確認へ渡す。 */
+  /** 確認が出ていることを知らせる関数。歴史の錨の削除の確認へ渡す。 */
   readonly onModalChange?: (open: boolean) => void;
-  /** 上位領域の表示名を根から引く落とし先（バグ狩り #5）。 */
+  /** 上位領域の表示名を根から引く落とし先。 */
   readonly resolveParentName?: (featureId: FeatureId) => string | null;
-  /**
-   * 「この錨の開始年（終了年）の欄を開いてフォーカスを移す」ための通知（時刻レールの右クリックと、終了年の
-   * 文の横の［存続期間を編集］から送る）。番号が変わるたびにセクションを開き、下の錨一覧へそのまま渡す。
-   */
+  /** 開始年か終了年の欄を開いてフォーカスを移すための通知。番号が変わるたびにセクションを開き、下の一覧へ渡す。 */
   readonly openIntervalEditor?: IntervalEditorSignal | null;
 }
 
-/** 存続期間の欄を開く合図。`field` は焦点を置く欄、`n` は押されるたびに増える。 */
+/** 存続期間の欄を開く合図。`field` はフォーカスを移す欄、`n` は押されるたびに増える。 */
 export interface IntervalEditorSignal {
   readonly anchorId: AnchorId;
   readonly field: 'start' | 'end';
@@ -75,8 +66,7 @@ export function AnchorSection(props: AnchorSectionProps): JSX.Element {
   }, [signalN]);
 
   return (
-    /* 増分 2 の手直し D2 / 設計書 §C.6: 節は畳める。初期は折りたたみ。畳んだままでも
-       本数が読めるように、見出しに本数を添える（「▸ 歴史の錨 1 本」）。 */
+    /* 初めは畳んでおく。畳んだままでも本数が分かるよう、見出しに添える。 */
     <details className="anchor-section" data-testid="anchor-section" ref={detailsRef}>
       <summary data-testid="anchor-section-summary">
         {PROPERTY_STRINGS.anchorSectionTitle} {PROPERTY_STRINGS.anchorCount(rows.length)}

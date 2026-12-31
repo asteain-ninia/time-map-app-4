@@ -7,10 +7,10 @@ import { describe, expect, it } from 'vitest';
 import { storedCoordinate } from '../geo/seam';
 import type { GeoMultiPolygon } from '../geometry/index';
 import { coord, drawn, hole, leaf, store, territory } from '../ring-edit/fixtures';
+import { box, type Point } from './fixtures';
 import { createClosedKnifeLine, createOpenKnifeLine } from './knife-line';
 import { checkSplittable, executeSplit, SPLIT_CHECK_STATUS, SPLIT_REJECT } from './split-geometry';
 
-type Point = readonly [number, number];
 type Kind = 'open' | 'closed';
 interface Ring {
   readonly points: readonly Point[];
@@ -18,8 +18,6 @@ interface Ring {
   readonly holeOf?: number;
 }
 
-const box = (west: number, east: number, south: number, north: number): readonly Point[] =>
-  [[west, south], [east, south], [east, north], [west, north]];
 /** 経度 70 度以下ごとに頂点を持つ帯。 */
 const band = (west: number, width: number, south: number, north: number): readonly Point[] => {
   const n = Math.max(1, Math.ceil(width / 70));

@@ -1,16 +1,13 @@
 // 錨編集: 解散後の直轄領の所属、写した区間の外にある上位領域の錨を残す。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 import { createColorInfo } from '../src/domain/attributes';
 import { aggregate, fid, history, leafTile } from '../src/domain/deletion/fixtures';
 import type { Feature } from '../src/domain/feature';
-import { serialize } from '../src/domain/persistence';
-import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { enterEditMode, jumpToYear, launchApp, loadProject, openPropertySection } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 const color = createColorInfo(false, '#102030', '#405060', '#708090');
 function world(released: boolean) {
@@ -49,9 +46,7 @@ async function select(page: Page, id: string): Promise<void> {
 for (const released of [true, false]) {
   test(released ? 'B530: 解散の年はふつうの地物として所属を写せる' : 'B700: 後の錨から所属を写しても行き先の後の錨を残す', async () => {
     const project = world(released);
-    const path = test.info().outputPath('anchor-edit.gimoza');
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, buildTmap({ manifest: serialize(project), baseMapImage: new Uint8Array() }));
+    const path = writeProjectFile('anchor-edit.gimoza', project);
     const formerQ = project.histories.find(h => h.featureId === fid('q'))!.series.entries.find(e => e.start.year === 1500)!;
     const { app, page } = await launchApp();
     try {

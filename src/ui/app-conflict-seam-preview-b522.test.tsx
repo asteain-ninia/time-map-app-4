@@ -1,7 +1,6 @@
 // B522: 単一行の重なりの解決予告に渡された描画形と、確定後の実記録の形を比べる。
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { history, leafTile } from '../domain/deletion/fixtures';
 import { createCoordinate } from '../domain/coordinate';
 import { wrapLonDeg } from '../domain/geo/longitude';
@@ -14,17 +13,13 @@ import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { leafShapeAt } from './live-lookup';
 import { PREVIEW_COLORS, type ConflictPreview, type ConflictShapes, type PreviewOptions } from './conflict/preview';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
 interface Capture { conflict: Conflict; shapes: ConflictShapes; options: PreviewOptions; made: ConflictPreview }
-const harness = vi.hoisted(() => ({ stores: [] as unknown[], previews: [] as Capture[] }));
-vi.mock('./state/store', async importActual => {
-  const real = await importActual<typeof import('./state/store')>();
-  return { ...real, createSessionStore: (options: never) => {
-    const s: unknown = real.createSessionStore(options);
-    harness.stores.push(s); return s;
-  } };
-});
+const harness = vi.hoisted(() => ({ previews: [] as Capture[] }));
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.mock('./conflict/preview', async importActual => {
   const real = await importActual<typeof import('./conflict/preview')>();
   return { ...real, buildConflictPreview: (conflict: Conflict, shapes: ConflictShapes, options: PreviewOptions) => {
@@ -33,7 +28,7 @@ vi.mock('./conflict/preview', async importActual => {
     return made;
   } };
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); harness.stores.length = 0; harness.previews.length = 0; });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); harness.previews.length = 0; });
 type Tile = ReturnType<typeof leafTile>;
 const tile = (id:string,x:number,y:number,w:number,h:number,name:string):Tile=>{
   const t=leafTile(id,x,y,w,h);
@@ -78,7 +73,7 @@ function compareCells(a:GeoMultiPolygon,b:GeoMultiPolygon):{a:number;b:number;sy
   return {a:areaA,b:areaB,symmetric};
 }
 async function toConflict(c:Case):Promise<AppBench>{
-  const app=await mountApp(()=>harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,c.root());
+  const app=await mountApp(latestStore,c.root());
   if(c.points===undefined){
     expect(app.has('repair-dialog')).toBe(true);
     const options=Array.from(document.querySelectorAll('[data-testid$="-choose-subtraction"]'));

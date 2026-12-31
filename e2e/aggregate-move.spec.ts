@@ -24,6 +24,7 @@ import {
   projectStats,
   worldToClient,
   type WorldPos,
+  dragPointer,
 } from './helpers';
 
 const STATUS = 'statusbar-result';
@@ -68,10 +69,7 @@ async function pullBy(
 
 async function drag(page: Page, from: WorldPos, dLon: number, dLat: number): Promise<void> {
   const { at, to } = await pullBy(page, from, dLon, dLat);
-  await page.mouse.move(at.x, at.y);
-  await page.mouse.down();
-  await page.mouse.move(to.x, to.y, { steps: 6 });
-  await page.mouse.up();
+  await dragPointer(page, [at.x, at.y], [to.x, to.y], 6);
 }
 
 /** ［動かす］を構え、その点の面を選ぶ。 */

@@ -1,31 +1,20 @@
 // B589: 所属変更を確定したら、地物一覧で移した先の上位領域の行と、その祖先の行を開く。
 // 取り消し・やり直し・年の移動では、一覧の開閉を変更しない。実際の App で、画面と同じ入口から確かめる。
 
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { withParentId, type Feature } from '../domain/feature';
 import type { DomainProject } from '../domain/persistence/index';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -60,7 +49,7 @@ const WORLD: readonly History[] = [
 ];
 
 async function mount(): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [...WORLD],
   });
@@ -154,7 +143,7 @@ describe('B589: 所属変更の後、地物一覧で移した先の上位領域�
     const p = leafTile('p', 0, 0, 40, 40);
     const x = leafTile('x', -10, 0, 10, 40, undefined, [p]);
     const b = leafTile('b', 30, 10, 5, 5);
-    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+    const app = await mountApp(latestStore, {
       ...buildEmptyProject(),
       histories: [leaf(p, '面'), leaf(x, '甲', 'g'), group('g', '元の国'), leaf(b, '乙')],
     });

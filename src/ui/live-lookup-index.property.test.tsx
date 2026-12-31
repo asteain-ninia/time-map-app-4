@@ -25,6 +25,8 @@ import {
   setLeafIndexEnabledForTest,
 } from './live-lookup';
 import type { DomainRoot } from './consistency-context';
+import { withAdded } from './fixtures-added-shapes';
+import { project } from './fixtures-project';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../domain/consistency/index';
 import { timePointYear } from '../domain/time/time-point';
@@ -39,26 +41,10 @@ import {
 import { createShape, createTerritoryRing, createHoleRing, POLE_SIDE } from '../domain/ring';
 import { createVertex, type Vertex } from '../domain/vertex';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
-import type { AddSnapshot } from '../domain/add/index';
 import type { WorldCoordinate } from '../domain/coordinate';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const time = timePointYear(1000);
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** A leaf whose single territory ring is the given explicit `[lon, lat]` corners. */
 function polyLeaf(
@@ -113,18 +99,6 @@ function holedLeaf(
     createShape([outerRing, holeRing]),
   );
   return { feature, vertices: [...outerVerts, ...holeVerts] };
-}
-
-function commit(
-  root: DomainRoot,
-  f: { feature: LeafFeature; vertices: Vertex[] },
-): DomainRoot {
-  const snapshot: AddSnapshot = {
-    feature: f.feature,
-    vertices: f.vertices,
-    sharedCandidateIds: new Map(),
-  };
-  return applyAddProposal(root, createEditProposal(f.feature.id, time, snapshot));
 }
 
 // --- The fixture: a mix that lights up every leafAtPoint branch ---------------
@@ -220,8 +194,8 @@ const circling = {
 };
 
 let ROOT: DomainRoot = [overlapLow, overlapHigh, far, wrapLeaf, seamLeaf, holed, childA, childB, circling].reduce(
-  commit,
-  emptyProject(),
+  (root, f) => withAdded(root, f, time.year),
+  project([]),
 );
 // The (shapeless) aggregate parent so the children genuinely have a present parent.
 ROOT = applyAddProposal(

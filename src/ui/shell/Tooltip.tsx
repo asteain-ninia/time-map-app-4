@@ -1,25 +1,9 @@
-// UI layer (U20 / shell): the shared tooltip primitive (FR-112 / FR-115).
+// ボタンやメニューの項目の説明を出すツールチップ（FR-112）。
 //
-// A common操作ガイド tooltip for toolbar buttons and menu items. Japanese text
-// is supplied by the caller from the centralised strings module (strings.ts).
-// The tooltip surfaces on hover/focus via the native `title` and an aria
-// description, and renders an explicit bubble on hover so the guide text is
-// asserted in component tests (受け入れ基準 6).
-//
-// 吹き出しの置き方（設計書 §H.2。N-01 / N-02 の直し）:
-//
-//  - **クリックを飲み込まない**（N-01）。吹き出しはすぐ上のボタンの真上に出るので、
-//    `pointer-events` を指定しないと `elementFromPoint` が吹き出しを返し、真上のボタンが
-//    押せなくなる（「結合」にマウスを置くと真上の「所属変更」が押せない、メニューでも
-//    「保存」の吹き出しが「開く」を覆う）。CSS 側で `pointer-events: none` にしてある。
-//  - **所属する枠の `overflow` の外へ出す**（N-02）。ツールレールは
-//    `overflow-x: hidden`（HB-5 の幽霊横スクロールバー対策）なので、幅 119.2px の枠に
-//    144px の吹き出しを出すと右へ 30.8px 切れて操作ガイドが読めなかった。`position: fixed`
-//    にすると **祖先の `overflow` では切り取られない**（切り取るのは transform / filter /
-//    contain を持つ祖先だけで、シェルにはそれが無いことを確認済み）。座標は開いた瞬間に
-//    アンカーの矩形から計算し、窓の右端・上端からはみ出さないよう寄せる。
-//    レールの `overflow-x: hidden` は外さない — 外すと HB-5 が再発するうえ、
-//    `overflow-y: auto` と併存できず 800×600 で道具が隠れる。
+// - `pointer-events: none` にする。付けないと、上に出たツールチップが、その下のボタンのクリックを
+//   奪う。
+// - `position: fixed` で出す。ツールバーは `overflow-x: hidden` なので、中に置くと切れる。
+//   `transform`・`filter`・`contain` を持つ祖先を作ると、fixed でも切れる。
 
 import {
   cloneElement, useCallback, useId, useLayoutEffect, useRef, useState,
@@ -27,14 +11,12 @@ import {
 } from 'react';
 
 export interface TooltipProps {
-  /** The Japanese guide text (FR-115). */
   readonly text: string;
-  /** Focusable trigger; the guide describes this element, not its wrapper. */
+  /** フォーカスを受ける部品。説明はこの部品に付ける。 */
   readonly children: ReactElement<Pick<AriaAttributes, 'aria-describedby'>>;
   /**
-   * 表示位置。`above`（既定）はアンカーの上。`beside-menu` はメニューコンテナの外の横で、縦に並んだ
-   * 項目の文字を隠さない（上に出すと、すぐ上の項目を幅 432px の帯が覆っていた）。`beside-rail` は
-   * ツールレールの外の横で、同じ理由による（上に出すと、すぐ上のツールの文字を隠していた）。
+   * 出す位置。`above`（既定）は上。`beside-menu` と `beside-rail` は、メニューとツールバーの外の
+   * 横に出し、隣の項目の文字を隠さない。
    */
   readonly placement?: 'above' | 'beside-menu' | 'beside-rail';
 }
@@ -43,7 +25,7 @@ export interface TooltipProps {
 const VIEWPORT_MARGIN = 4;
 /** 吹き出しとアンカーの隙間（px）。 */
 const ANCHOR_GAP = 4;
-/** 横の余白に合わせて狭めるときの、いちばん狭い幅（px）。これより狭いと、縦に長くなって読みにくい。 */
+/** 幅を狭めるときの下限（px）。 */
 const MIN_NARROWED_WIDTH = 160;
 
 interface BubblePosition {
@@ -60,21 +42,16 @@ interface Box {
   readonly bottom: number;
 }
 
-/**
- * 横へ出すツールチップのアンカーコンテナの探し方。本番の目印（role と、`Toolbar.tsx` の `.toolbar`）
- * で探す。検査用の目印（`data-testid`）に頼ると、目印を変えたときにツールチップが黙って上に出る動作へ
- * 戻る。
- */
+/** 横へ出すときの基準になる枠。`data-testid` で探さない（変えたときに、黙って上に出る動きへ戻る）。 */
 const BESIDE_CONTAINER = {
   'beside-menu': '[role="menu"]',
   'beside-rail': '.toolbar',
 } as const;
 
 /**
- * メニューの項目（および道具レールの各道具）の吹き出しの位置を計算する。コンテナの右 → 左 → 下の順に、ウィンドウ
- * 内に収まる最初の場所へ配置する。いずれの場所もコンテナの外側なので、項目の文字を隠さない。下にも収まらない
- * 場合は、左右の広いほうの余白の幅まで縮める。それでも狭すぎる場合はウィンドウ内へ寄せる（コンテナに重なるが、
- * ウィンドウ外に切れて読めないよりよい）。
+ * メニューとツールバーのツールチップの位置。枠の外の右 → 左 → 下の順に、ウィンドウに収まる所へ
+ * 置く。どこにも収まらなければ、左右の広いほうの幅まで縮める。それでも狭ければウィンドウの中へ
+ * 寄せる（枠に重なる）。
  */
 export function bubbleBesideMenu(
   item: Box,
@@ -92,8 +69,7 @@ export function bubbleBesideMenu(
   const roomLeft = Math.floor(menu.left - ANCHOR_GAP - VIEWPORT_MARGIN);
   const room = Math.max(roomRight, roomLeft);
   if (menu.bottom + ANCHOR_GAP > maxTop && room >= MIN_NARROWED_WIDTH) {
-    // 狭めると行数が増える。増えた後の高さは、面積が同じになる見込みで 1 行ぶんの余裕を足して
-    // 見積もる。
+    // 狭めると行数が増えるので、面積が同じになる高さに 1 行分を足して見積もる。
     const height = Math.ceil((bubble.width * bubble.height) / room) + bubble.height;
     return {
       left: roomRight >= roomLeft ? right : VIEWPORT_MARGIN,
@@ -125,9 +101,7 @@ export function Tooltip(props: TooltipProps): JSX.Element {
     setPosition(null);
   }, []);
 
-  // 開いた直後に、アンカーの矩形と吹き出しの実寸から表示位置を決める。useLayoutEffect にするのは
-  // 「描いたあと・見える前」に配置したいため（描画後に動くとちらつく）。jsdom では矩形が全部 0
-  // なので位置は 0 になるが、動作に問題はない（表示の有無は `hidden`）。
+  // 描いた後、見える前に置くために useLayoutEffect を使う。
   useLayoutEffect(() => {
     if (!open) return;
     const anchor = anchorRef.current;

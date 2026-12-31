@@ -1,12 +1,12 @@
-// 「追う頂点が、その年より後ろのどの歴史の錨でも動かない」と早く言い切るための索引（B490）。
+// 「この頂点は、より新しいどの錨でも動かない」と早く言い切るための索引。
 //
-// 重なりの解決は、削る年ごとに、削った面が新しく引いた頂点の後の年の動きを集める（`vertex-track-follow.ts` の
-// `vertexTracksAfter`）。後の年に歴史の錨が n 本ある面では、年ごとに n 本の頂点表を引き直すので、n の 2 乗の手間に
-// なっていた。ほとんどの年では動きが無いので、無いと言い切れるときだけここで答え、動くかもしれないときは今までの
-// 集め方に任せる。
+// 重なりの解決は、削る年ごとに、面が新しく引いた頂点のより新しい年の動きを集める
+// （`vertexTracksAfter`）。錨が n 本ある面では n の 2 乗の手間になるので、動かないと言い
+// 切れるときだけここで答える。
 //
-// 削りは古い年から順に書き、その年より後ろの錨には触らないので、書いて配列が入れ替わっても、後ろの錨は同じ物のまま
-// 並ぶ。索引は最後の錨を鍵に持ち、後ろから数えた位置で引く。使う前に、後ろの錨が索引を作ったときと同じ物かを確かめる。
+// 削りは古い年から順に書き、より新しい錨には触らない。だから、書いて配列が入れ替わっても、
+// 後ろの錨は同じ物のまま並ぶ。索引は最後の錨をキーにして後ろから数えた位置で引き、使う前に、
+// 後ろの錨が索引を作ったときと同じ物かを確かめる。
 
 import { positionAfter, type AnchorEntry } from '../anchor-series';
 import type { WorldCoordinate } from '../coordinate';
@@ -18,10 +18,7 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { getVertex, type VertexStore } from '../vertex';
 
-/**
- * 1 つの頂点が最後に持つ錨の座標と、その錨の位置および異なる座標で持つ最後の錨の位置（どちらも末尾から数えた
- * 番号）。
- */
+/** 頂点を持つ最後の錨の座標と位置、違う座標で持つ最後の錨の位置。位置はどちらも末尾から数える。 */
 interface LastBody {
   readonly coordinate: WorldCoordinate;
   readonly held: number;
@@ -30,7 +27,7 @@ interface LastBody {
 
 interface IndexedSeries {
   readonly entries: readonly AnchorEntry[];
-  /** 索引を作るコスト（頂点の体の数）と、索引を作らずに走査したコスト。走査したコストが追い付いたら索引を作る。 */
+  /** 索引を作る手間（頂点の数）と、作らずに走査した手間。走査の手間が追い付いたら索引を作る。 */
   readonly cost: number;
   spent: number;
   bodies?: ReadonlyMap<VertexId, LastBody>;
@@ -67,18 +64,16 @@ function lastBodiesOf(entries: readonly AnchorEntry[]): ReadonlyMap<VertexId, La
   return out;
 }
 
-/**
- * 1 回の確定の計算の間だけ使う索引。参照した系列の配列を保持するため、計算が終わったら破棄する（元に戻す
- * 履歴には保持しない）。
- */
+/** 1 回の確定の計算の間だけ使う。系列の配列を持ち続けるので、計算が終わったら捨てる。 */
 export class LaterBodies {
   private readonly byLastEntry = new WeakMap<AnchorEntry, IndexedSeries>();
 
   constructor(private readonly calendar: Calendar) {}
 
   /**
-   * `targets`（頂点 id → 座標）のどれも、`anchorTime` より後ろに始まるどの錨でも違う座標で持たれていないと言い切れるか。
-   * 長い系列が 1 つも無ければ、索引を使う意味が無いので調べずに偽を返す（偽は「動くかもしれない」）。
+   * `targets`（頂点 → 座標）のどれも、`anchorTime` より後に始まる錨で違う座標を持たないと言い
+   * 切れるか。偽は「動くかもしれない」。長い系列が無ければ、索引を使う意味が無いので、
+   * 調べずに偽を返す。
    */
   allStayAfter(
     histories: readonly FeatureHistory[],

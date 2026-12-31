@@ -220,8 +220,8 @@ describe('世界の全部の面', () => {
 describe('一周の輪を持つ面を、確定した地図の入口から描く', () => {
   const camera: Camera = { centerLon: 0, centerLat: 0.013, zoom: 0.19 };
 
-  // 集約地物 N にまとまった下位領域 A と、下位領域を選んだときに枠だけで描く N は、別の経路で形を
-  // 求める。S は極まで塗る面で、選んだときに敷く白い線が、塗りの道筋（極の縁）へ回り込まないことを確かめる。
+  // 集約地物 N にまとまった下位領域 A と、下位領域を選んだときに枠だけで描く N は、別の経路で形を求める。S
+  // は極まで塗る面で、選んだときに敷く白い線が、塗りの輪郭（極の縁）へ回り込まないことを確かめる。
   it.each([
     [false, null, ['A', 'S']],
     [false, 'A', ['A', 'S']],
@@ -233,7 +233,9 @@ describe('一周の輪を持つ面を、確定した地図の入口から描く'
   ] as const)('海岸線の輪郭が描画まで届き、極と経度の端に線を引かない（集約地物 %s・選択 %s）', (aggregated, selected, circlingIds) => {
     const features = buildCommittedFeatures(world(aggregated), T, selected === null ? null : F(selected), DEFAULT_DISPLAY_CONTROL);
     expect(features.flatMap((f) => (f.kind === 'area' && f.world !== undefined ? [f.id] : [])).sort()).toEqual(circlingIds);
-    /** `scale` 倍の細かさの升目に描き、画素ごとに、輪郭の線があるか・選択中の面の輪郭の下に敷く白い線があるかを返す。 */
+    /**
+     * `scale` 倍の解像度の画像に描き、画素ごとに、輪郭の線があるか・選択中の面の輪郭の下に敷く白い線があるかを返す。
+     */
     const drawn = (scale: number) => {
       const viewport: Viewport = { widthCss: VIEWPORT.widthCss * scale, heightCss: VIEWPORT.heightCss * scale, devicePixelRatio: 1 };
       const scaled: Camera = { ...camera, zoom: camera.zoom * scale };
@@ -265,8 +267,9 @@ describe('一周の輪を持つ面を、確定した地図の入口から描く'
     }
     expect(stray).toEqual([]);
 
-    // 白い線は輪郭と同じ道筋に引く。幅が 5.5px あり、上の升目では海岸線から約 14 度まで広がるので、4 倍の細かさの升目で、
-    // 輪郭の線から 3 画素以内にだけあることを見る（同じ道筋なら、画素の中心どうしで 2.75 + 0.71 画素以内に収まる）。
+    // 白い線は輪郭と同じ経路に引く。幅が 5.5px あり、上の画像では海岸線から約 14 度まで広がるので、4 倍の解像度の
+    // 画像で、輪郭の線から 3 画素以内にだけあることを確認する（同じ経路なら、画素の中心どうしで 2.75 + 0.71
+    // 画素以内に収まる）。
     const fine = drawn(4);
     const { widthCss: w, heightCss: h } = fine.viewport;
     const apart: string[] = [];

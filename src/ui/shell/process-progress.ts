@@ -1,6 +1,4 @@
-// A cooperative runner over the same pure U13 steps used by synchronous callers.
-// A quick confirmation finishes in the same turn without ever publishing progress.
-// After the threshold, yield a paint + macrotask at safe step boundaries only.
+// 長い計算を、画面の描画に譲りながら進める。すぐ終わる計算は、進み具合を出さずにその場で終える。
 import type { ProcessProgress, ProcessResult } from '../../domain/consistency';
 import { defaultCommitScheduler, type CommitScheduler } from './useDeferredCommit';
 import { PROCESS_PROGRESS_STRINGS } from './strings';
@@ -9,13 +7,15 @@ export const PROGRESS_DELAY_MS = 120;
 const FRAME_BUDGET_MS = 16;
 
 /**
- * 進行状況を画面に表示しない計算の、1 区切りの時間。区切りごとの時間の目安は 10ms で、GC の停止などで 1 ステップが
- * 長くなる分の余裕を残してある。これより短くしても、10ms を超える区切りの回数は減らず、完了までのフレーム数だけが
- * 増える（`docs/現状.md` の B324 の残り）。
+ * 進み具合を出さない計算の、1 区切りの時間（ミリ秒）。区切りの目安の 10ms に、GC などで延びる
+ * 分の余裕を残した値。これより短くしても長い区切りは減らず、完了までのフレーム数だけが増える。
  */
 export const BACKGROUND_SLICE_MS = 6;
 
-/** 譲る間隔。省くと確定の計算の値（最初は {@link PROGRESS_DELAY_MS} 譲らずに走り、その後は 1 コマごと）。 */
+/**
+ * 譲る間隔。省くと確定の計算の値になる（最初の {@link PROGRESS_DELAY_MS} は譲らず、その後は 1
+ * コマごと）。
+ */
 export interface StepPace {
   /** 始めてから最初に譲るまでの時間。 */
   readonly firstMs: number;
@@ -24,10 +24,10 @@ export interface StepPace {
 }
 
 export interface ProgressRequest<S> {
-  /** Must cover the caller's lifetime, input and current project/time. */
+  /** 呼び出し側の部品が残っていて、入力・プロジェクト・年も変わっていないか。 */
   readonly isCurrent: () => boolean;
   readonly onProgress: (progress: ProcessProgress) => void;
-  /** undefined means the captured operation became stale; no result may be applied. */
+  /** undefined は、前提が変わって止めたことを示す。結果を使わない。 */
   readonly onFinished: (result: ProcessResult<S> | undefined) => void;
 }
 
@@ -41,7 +41,7 @@ export interface StepRunnerOptions<T, P = ProcessProgress> {
   readonly pace?: StepPace;
 }
 
-/** 確定の計算の列（`ProcessSteps<T>`）のほか、区切りで段を言わない列（`Generator<void, T, void>`）も同じ回し方で進める。 */
+/** 進み具合を返さない計算（`Generator<void, T, void>`）も同じように進める。 */
 export function runProcessSteps<T, P extends ProcessProgress | void = ProcessProgress>(
   steps: Generator<P, T, void>,
   options: StepRunnerOptions<T, P>,
@@ -55,8 +55,7 @@ export function runProcessSteps<T, P extends ProcessProgress | void = ProcessPro
   let visible = false;
   let lastStage: ProcessProgress['stage'] | undefined;
   let finished = false;
-  // A result and its delivery happen in ONE task: no asynchronous gap between
-  // the final freshness check and the user's normal atomic commit callback.
+  // 最後の確認と結果の受け渡しは、間を空けずに行う。
   const finish = (result: T | undefined): void => {
     if (finished) return;
     finished = true;
@@ -108,10 +107,11 @@ export function runProcessSteps<T, P extends ProcessProgress | void = ProcessPro
 }
 
 /**
- * 進行状況を画面に表示しない計算を、区切りごとに描画へ処理を譲りながら最後まで進める（ファイルを開いた後の通知の
- * 計算）。確定の計算と違い、最初の 1 ステップも画面を 1 フレーム描画させてから始め、どの区切りも
- * {@link BACKGROUND_SLICE_MS} で処理を譲るため、実行中も操作は止まらない。`isCurrent` が偽になったら次の区切りで
- * 停止し、`onFinished` には `undefined` を渡す。計算が投げた例外は `onError` に渡す（`isCurrent` が偽なら渡さない）。
+ * 進み具合を出さない計算を、区切りごとに描画へ譲りながら進める。最初の 1 歩も描画を待ってから
+ * 始める。
+ *
+ * `isCurrent` が偽になったら次の区切りで止まり、`onFinished` に `undefined` を渡す。例外は
+ * `onError` に渡す（`isCurrent` が偽なら渡さない）。
  */
 export function runBackgroundSteps<T>(
   steps: Generator<void, T, void>,
@@ -127,7 +127,7 @@ export function runBackgroundSteps<T>(
   });
 }
 
-// Numbers describe the CURRENT real slice/round, never a fabricated overall percent.
+// 数字は、いまの段の実際の値。全体の割合ではない。
 export function processProgressText(stage: ProcessProgress): string {
   const strings = PROCESS_PROGRESS_STRINGS;
   switch (stage.stage) {

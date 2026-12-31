@@ -1,29 +1,11 @@
-// U14 — serialize (domain state → plain manifest value) and deserialize
-// (plain manifest value → domain state), with a guaranteed round-trip identity.
-//
-// 教訓5.20 / 5.31: persistence keeps PLAIN data; on restore we rebuild fresh
-// domain instances recursively, and we NEVER re-mint ids — the stored id is
-// restored as-is (the domain id factories `asXxxId` merely re-attach the brand
-// to an already-valid string, with no runtime footprint). serialize and
-// deserialize are mirror images and are kept in ONE change unit with the schema
-// and the consistency checks (教訓5.31). Where the domain and persisted shapes are
-// the same (UI settings, base map), both directions share one copy
-// function; split it again if the shapes ever diverge.
-//
-// Branding note: the persisted layer holds plain strings; the domain layer holds
-// branded ids. deserialize re-attaches brands via the U03 `asXxxId` factories
-// (the single auditable place ids are minted/rehydrated). serialize strips them
-// via `idToString` (a no-op at runtime). No `as`-cast scatter.
-//
-// This is the domain-state shape this unit round-trips: a project is a set of
-// per-feature anchor SERIES (U09) plus settings and a base-map reference. Each
-// series' anchors hold full-state snapshots (features + vertex store, U03).
-//
-// Pure & framework-free.
+// プロジェクトと、保存する値（{@link Manifest}）との変換。保存して読み込むと、
+// 元と同じプロジェクトになる。id は付け直さない。どちらの向きも、新しいオブジェクトを作る。
 
 import { createAnchor, createAnchorSnapshot, type Anchor } from '../anchor';
 import {
   createAnchorEntry,
+  endMarked,
+  endsWithChildren,
   type AnchorEntry,
   type AnchorSeries,
 } from '../anchor-series';
@@ -64,9 +46,10 @@ import {
   type Ring,
   type Shape,
 } from '../ring';
-import type { TimePoint } from '../time/time-point';
+import type { TimePoint, TimeValue } from '../time/time-point';
 import type { SnapMark } from '../snap-mark';
 import type { FeatureOrigin } from '../feature-origin';
+import { pointAppearanceEqual, pointAppearanceFields } from '../point-appearance';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 import {
   SCHEMA_VERSION,
@@ -89,14 +72,7 @@ import {
   type PersistedVertex,
 } from './schema';
 
-// --- the in-memory domain project this unit round-trips ---------------------
-
-/**
- * Settings as held in the domain (project + app scopes, FR-109 / FR-110).
- *
- * 測地の値（赤道長・扁平率）はここに無い。置き場は {@link UiSettings} の `project` の 1 か所だけ
- * （現状.md の B326）。
- */
+/** プロジェクトとアプリの設定。赤道長と扁平率は {@link UiSettings} にある。 */
 export interface ProjectSettings {
   readonly calendarId: 'gregorian';
   readonly gridSpacingDeg: number;
@@ -105,20 +81,12 @@ export interface ProjectSettings {
 }
 
 /**
- * The PROJECT UI-settings surface as it round-trips through persistence (FR-109).
- * This is the plain, layering-safe SHAPE the domain persists; the UI's
- * `ProjectSettings` (ui/state/settings.ts) is assignable to/from it by structural
- * typing, so the UI bridge can write the live store slice here on save and hydrate
- * the store from it on load (二重真実源 を解消する単一の永続化先). Structurally
- * identical to {@link PersistedUiSettings}; re-exported under a domain name so callers
- * depend on the domain layer, not the Zod inference.
- *
- * アプリ全体設定（FR-110。旧 `app`）はここに入らない（バグ狩り 2026-11-08-3 の 1-3）。置き場は
- * アプリ側の設定ファイル（`shell/io/app-prefs.ts`）。
+ * 設定画面で変える、プロジェクトの設定。`ui/state/settings.ts` の `ProjectSettings` と同じ形。
+ * アプリ全体の設定は、アプリの設定ファイル（`shell/io/app-prefs.ts`）にある。
  */
 export type UiSettings = PersistedUiSettings;
 
-/** Base-map reference (source path/id + equirectangular meta). */
+/** 背景地図の参照と、画像を貼る範囲。 */
 export interface BaseMapReference {
   readonly source: string;
   readonly meta: {
@@ -129,7 +97,7 @@ export interface BaseMapReference {
   };
 }
 
-/** One feature's history: its stable id plus its anchor series (U09). */
+/** 地物 1 つの歴史。 */
 export interface FeatureHistory {
   readonly featureId: FeatureId;
   readonly series: AnchorSeries;
@@ -143,41 +111,28 @@ export interface SelectionRename {
   readonly to: VertexId;
 }
 
-/**
- * The complete in-memory domain project state this unit persists and restores.
- * It is the deserialize output and the serialize input — round-trip equality is
- * defined over this whole structure.
- */
+/** 保存するプロジェクトの全部。 */
 export interface DomainProject {
   readonly histories: readonly FeatureHistory[];
   readonly settings: ProjectSettings;
   readonly baseMap: BaseMapReference;
   /**
-   * The FULL UI project-settings surface (FR-109). The U16
-   * store is the live truth for these; on save the file-ops bridge copies the
-   * store slice in here so `serialize` persists it, and on load it hydrates the
-   * store from it. Carried as PLAIN data so the domain layer never imports UI types.
+   * 設定画面の設定。編集中の正しい値は画面側にあり、保存のときにここへ写し、読み込みのときに
+   * 画面側へ戻す。
    */
   readonly uiSettings: UiSettings;
-  /**
-   * 吸着の書き置き（B213。`domain/snap-mark.ts`）。年の昇順。吸着の確定が足し、後追いが読む。無ければ節そのものを
-   * 書かない（吸着し直していない）。
-   */
+  /** 吸着の記録（`domain/snap-mark.ts`）。古い順。無ければ書かない。 */
   readonly snapMarks?: readonly SnapMark[];
   /** 共有解除の選択用。吸着の後追い・形の付け替えには使わない。 */
   readonly selectionRenames?: readonly SelectionRename[];
-  /** 分割・穴あけ・合体（結合）でできた地物の元（`domain/feature-origin.ts`）。無ければ節そのものを書かない。 */
+  /** 分割・穴あけ・結合でできた地物の、元の地物（`domain/feature-origin.ts`）。無ければ書かない。 */
   readonly origins?: readonly FeatureOrigin[];
 }
 
-// ============================================================================
-// serialize: domain → plain manifest value
-// ============================================================================
-
-/** 書く値は読み込みの目盛り検査で変わらない値にする（B987）。
- *  通常の座標は 1 回で安定する。許容範囲内でも極端に大きな値では、倍精度の丸めで
- *  もう一度揃える必要がある。量子化は単調なので、変わった後は同じ向きへ進み、安定する。
- *  既に目盛り上にある値はそのまま返す。経度の表記も替えない。 */
+/**
+ * 読み込みの目盛りの検査を通る値に直す。普通の座標は 1 回で決まる。とても大きい値では、
+ * 丸めた結果をもう一度丸めると変わることがあるので、変わらなくなるまで繰り返す。
+ */
 function persistedScalar(value: number): number {
   let next = quantizeScalar(value);
   while (!Object.is(value, next)) {
@@ -203,19 +158,14 @@ function serializeColor(c: ColorInfo): PersistedColorInfo {
   return {
     autoColorEnabled: c.autoColorEnabled,
     fillColor: c.fillColor,
-    // Always written: the domain fields are always present (createColorInfo
-    // defaults them), so persistence carries 透過度（アルファ）+ 使用パレット as
-    // part of the anchor style state (FR-100 / U33 spec 行23-26 / AC1).
     fillOpacity: c.fillOpacity,
     selectedColor: c.selectedColor,
     selectedOpacity: c.selectedOpacity,
     borderColor: c.borderColor,
-    paletteTheme: c.paletteTheme,
   };
 }
 
 function serializeRing(ring: Ring): PersistedRing {
-  // exactOptionalPropertyTypes: only attach the optional keys when present.
   const circling = ring.circlingSide === undefined ? {} : { circlingSide: ring.circlingSide };
   const id = idToString(ring.id);
   const vertexIds = ring.vertexIds.map(idToString);
@@ -235,7 +185,7 @@ function serializeShape(shape: Shape): PersistedShape {
   return { rings: shape.rings.map(serializeRing) };
 }
 
-/** Serialize the common (kindLabel / detailDocument / referenceName) optionals onto a plain object. */
+/** 地物の種類によらない、省略できる欄。 */
 function serializeCommon(feature: Feature): {
   id: string;
   attributes: PersistedBasicAttributes;
@@ -244,22 +194,18 @@ function serializeCommon(feature: Feature): {
   detailDocument?: string;
   referenceName?: string;
 } {
-  // exactOptionalPropertyTypes: attach each optional key only when present — an
-  // absent optional is OMITTED from the manifest, never written as `undefined`.
+  // 値の無い欄は、欄ごと書かない。
   return {
     id: idToString(feature.id),
     attributes: serializeAttributes(feature.attributes),
     color: serializeColor(feature.color),
     ...(feature.kindLabel !== undefined ? { kindLabel: feature.kindLabel } : {}),
-    // 作業メモ・参照名 (FR-98): written verbatim when present. The domain never carries ''
-    // (constructors / withXxx normalize it to absent), so serialize has no
-    // normalization of its own — one canonical empty form everywhere.
     ...(feature.detailDocument !== undefined ? { detailDocument: feature.detailDocument } : {}),
     ...(feature.referenceName !== undefined ? { referenceName: feature.referenceName } : {}),
   };
 }
 
-/** 面情報の共通の欄（{@link serializeCommon} と、上位領域・印）。印は、立っているときだけ書く。 */
+/** 面情報の、省略できる欄。印は、付いているときだけ書く。 */
 function serializeAreaCommon(feature: AreaFeature): ReturnType<typeof serializeCommon> & {
   parentId?: string;
   directDomain?: true;
@@ -280,7 +226,7 @@ function serializeAreaCommon(feature: AreaFeature): ReturnType<typeof serializeC
 function serializeFeature(feature: Feature): PersistedFeature {
   switch (feature.kind) {
     case 'point':
-      return { kind: 'point', ...serializeCommon(feature), vertexId: idToString(feature.vertexId) };
+      return { kind: 'point', ...serializeCommon(feature), vertexId: idToString(feature.vertexId), ...pointAppearanceFields(feature) };
     case 'line':
       return { kind: 'line', ...serializeCommon(feature), vertexIds: feature.vertexIds.map(idToString) };
     case 'leaf':
@@ -290,7 +236,7 @@ function serializeFeature(feature: Feature): PersistedFeature {
   }
 }
 
-function serializeTimePoint(tp: TimePoint): PersistedTimePoint {
+function serializeTimePoint(tp: TimeValue): PersistedTimePoint {
   switch (tp.granularity) {
     case 'year':
       return { granularity: 'year', year: tp.year };
@@ -324,6 +270,7 @@ function serializeEntry(entry: AnchorEntry): PersistedAnchorEntry {
     anchor: serializeAnchor(entry.anchor),
     start: serializeTimePoint(entry.start),
     end: entry.end === null ? null : serializeTimePoint(entry.end),
+    ...(endsWithChildren(entry.end) ? { endsWithChildren: true as const } : {}),
   };
 }
 
@@ -347,23 +294,14 @@ function serializeSettings(settings: ProjectSettings): PersistedSettings {
   };
 }
 
-/**
- * Copy the UI settings surface into fresh objects (and a fresh palette array), so
- * neither the manifest nor the restored project aliases the other side's value
- * (教訓 5.20 新規インスタンス). The domain and persisted shapes are the same type
- * ({@link UiSettings}), so save and load share this one copy.
- */
+/** 設定を写す。元の値と、オブジェクトを共有しない。 */
 function cloneUiSettings(ui: UiSettings): UiSettings {
   return {
     project: { ...ui.project, customPalette: [...ui.project.customPalette] },
   };
 }
 
-/**
- * Copy the base-map reference field by field (save and load share it: the domain
- * and persisted shapes are structurally the same). Named fields, not a spread, so
- * no stray key can leak into the manifest.
- */
+/** 背景地図の参照を写す。余分な欄が入らないよう、欄を 1 つずつ書く。 */
 function cloneBaseMap(baseMap: BaseMapReference): BaseMapReference {
   return {
     source: baseMap.source,
@@ -376,12 +314,7 @@ function cloneBaseMap(baseMap: BaseMapReference): BaseMapReference {
   };
 }
 
-/**
- * Serialize a complete domain project to a plain manifest value (FR-103). The
- * result is a JSON-safe object carrying the current `version`; it is exactly the
- * shape {@link Manifest} (and the schema) describes, so feeding it back through
- * the parse boundary validates and `deserialize` restores the original state.
- */
+/** プロジェクトを、保存する値に直す。 */
 export function serialize(project: DomainProject): Manifest {
   const base = {
     version: SCHEMA_VERSION,
@@ -417,10 +350,6 @@ function serializeSnapMark(m: SnapMark): PersistedSnapMark {
   };
 }
 
-// ============================================================================
-// deserialize: plain manifest value → domain (fresh instances, ids preserved)
-// ============================================================================
-
 function deserializeCoordinate(c: PersistedCoordinate): WorldCoordinate {
   return createCoordinate(c.lon, c.lat);
 }
@@ -434,14 +363,11 @@ function deserializeAttributes(a: PersistedBasicAttributes): BasicAttributes {
 }
 
 function deserializeColor(c: PersistedColorInfo): ColorInfo {
-  // paletteTheme だけは無いことがある（実データの生成器が書かない。schema.ts）。
-  // `undefined` を渡せば createColorInfo が既定のテーマにする（FR-109、教訓 5.30）。
   return createColorInfo(
     c.autoColorEnabled,
     c.fillColor,
     c.selectedColor,
     c.borderColor,
-    c.paletteTheme,
     c.fillOpacity,
     c.selectedOpacity,
   );
@@ -468,12 +394,7 @@ function deserializeShape(shape: PersistedShape): Shape {
   return createShape(shape.rings.map(deserializeRing));
 }
 
-/**
- * Rebuild the optional (kindLabel / detailDocument / referenceName) common fields for a feature.
- *
- * 作業メモ・参照名 (FR-98) は domain constructors へそのまま渡す。shared buildCommon が hand-crafted '' を ABSENT
- * (canonical empty form) へ揃えるので、present-'' vs absent can never diverge in featuresEqual.
- */
+/** 地物の種類によらない、省略できる欄を読む。空の文字列は、地物を作る関数が「無し」に直す。 */
 function deserializeOptional(feature: PersistedFeature): OptionalCommonFields {
   return {
     ...(feature.kindLabel !== undefined ? { kindLabel: feature.kindLabel } : {}),
@@ -482,10 +403,7 @@ function deserializeOptional(feature: PersistedFeature): OptionalCommonFields {
   };
 }
 
-/**
- * 面情報の任意の欄。置けない組み合わせの印は domain constructors が落とす（集約地物の直轄領の印、直轄領でない記録の
- * 名前・色の印、上位領域のある記録の「利用者が最上位にした」印）。
- */
+/** 面情報の、省略できる欄を読む。組み合わせの正しくない印は、地物を作る関数が落とす。 */
 function deserializeAreaOptional(feature: Extract<PersistedFeature, { kind: 'leaf' | 'aggregate' }>): OptionalAreaFields {
   return {
     ...deserializeOptional(feature),
@@ -503,7 +421,11 @@ function deserializeFeature(feature: PersistedFeature): Feature {
   const color = deserializeColor(feature.color);
   switch (feature.kind) {
     case 'point':
-      return createPointFeature(id, attributes, color, asVertexId(feature.vertexId), deserializeOptional(feature));
+      return createPointFeature(id, attributes, color, asVertexId(feature.vertexId), {
+        ...deserializeOptional(feature),
+        ...(feature.pointIcon === undefined ? {} : { pointIcon: feature.pointIcon }),
+        ...(feature.pointSize === undefined ? {} : { pointSize: feature.pointSize }),
+      });
     case 'line':
       return createLineFeature(id, attributes, color, feature.vertexIds.map(asVertexId), deserializeOptional(feature));
     case 'leaf':
@@ -532,14 +454,12 @@ function deserializeEntry(entry: PersistedAnchorEntry): AnchorEntry {
   return createAnchorEntry(
     deserializeAnchor(entry.anchor),
     toTimePoint(entry.start),
-    entry.end === null ? null : toTimePoint(entry.end),
+    entry.end === null ? null : endMarked(toTimePoint(entry.end), entry.endsWithChildren === true),
   );
 }
 
 function deserializeHistory(history: PersistedFeatureHistory): FeatureHistory {
-  // Restore the entries exactly as stored (ids preserved, 教訓5.20). We do NOT
-  // re-normalize here: the series was valid when saved, and re-ordering on load
-  // would let read & write disagree. Consistency / repair is the SEPARATE stage.
+  // 並べ直さず、保存されたとおりに戻す。誤りを直すのは修復の仕事である。
   return {
     featureId: asFeatureId(history.featureId),
     series: { entries: history.entries.map(deserializeEntry) },
@@ -555,12 +475,7 @@ function deserializeSettings(settings: PersistedSettings): ProjectSettings {
   };
 }
 
-/**
- * Deserialize a validated manifest into a fresh domain project (教訓5.20: new
- * instances rebuilt recursively, stored ids restored, never re-minted). The
- * input MUST already have passed the parse boundary (it is a typed Manifest), so
- * this function never re-validates structure — that is the boundary's job.
- */
+/** 確かめた後の値から、プロジェクトを作る。形の検査はしない。 */
 export function deserialize(manifest: Manifest): DomainProject {
   const base = {
     histories: manifest.histories.map(deserializeHistory),
@@ -596,24 +511,14 @@ function deserializeSnapMark(m: PersistedSnapMark): SnapMark {
 }
 
 /**
- * Public reconstruction entry: turn an ALREADY-VALIDATED {@link Manifest} (the
- * `parseManifest` Ok payload, or a U15 load result that main has Zod-validated)
- * into a fresh {@link DomainProject}. This is the sanctioned way for a UI bridge
- * to obtain the domain project from a load result WITHOUT importing the raw
- * `deserialize` (which the lint boundary forbids outside this module, R8): the
- * input here is a typed `Manifest`, so the Zod boundary has already run and this
- * is a pure reconstruction, not a re-validation hole. Identical behaviour to
- * {@link deserialize}; exposed under a name the boundary rule allows.
+ * {@link deserialize} と同じ。ほかのフォルダからは、こちらを使う。`deserialize` を
+ * 直接読み込むことは、検査していない値を渡さないよう lint が禁じている。
  */
 export function manifestToProject(manifest: Manifest): DomainProject {
   return deserialize(manifest);
 }
 
-// ============================================================================
-// round-trip equality (for tests / callers; structural value equality)
-// ============================================================================
-
-function timePointsEqual(a: TimePoint, b: TimePoint): boolean {
+function timePointsEqual(a: TimeValue, b: TimeValue): boolean {
   if (a.granularity !== b.granularity) return false;
   if (a.year !== b.year) return false;
   if (a.granularity === 'year') return true;
@@ -624,7 +529,7 @@ function timePointsEqual(a: TimePoint, b: TimePoint): boolean {
   return a.day === (b as { day: number }).day;
 }
 
-function endsEqual(a: TimePoint | null, b: TimePoint | null): boolean {
+function endsEqual(a: TimeValue | null, b: TimeValue | null): boolean {
   if (a === null || b === null) return a === b;
   return timePointsEqual(a, b);
 }
@@ -656,9 +561,6 @@ export function featuresEqual(a: Feature, b: Feature): boolean {
   if (!colorInfoEqual(a.color, b.color)) return false;
   if (a.kindLabel !== b.kindLabel) return false;
   if (a.parentId !== b.parentId) return false;
-  // 作業メモ・参照名 (FR-98): without these the round-trip identity criterion (受け入れ
-  // 基準7) would be blind to a dropped/altered memo or name. '' never occurs (the
-  // domain normalizes it to absent), so strict === is the whole rule.
   if (a.detailDocument !== b.detailDocument) return false;
   if (a.referenceName !== b.referenceName) return false;
   // 分け残しの印も往復の同一性に入れる（落としても気づけない形にしない）。
@@ -669,7 +571,7 @@ export function featuresEqual(a: Feature, b: Feature): boolean {
   if (a.topLevelByUser !== b.topLevelByUser) return false;
   switch (a.kind) {
     case 'point':
-      return a.vertexId === (b as typeof a).vertexId;
+      return b.kind === 'point' && a.vertexId === b.vertexId && pointAppearanceEqual(a, b);
     case 'line':
       return sameStringList(a.vertexIds, (b as typeof a).vertexIds);
     case 'leaf':
@@ -708,7 +610,7 @@ export function snapshotsEqual(
 function entriesEqual(a: AnchorEntry, b: AnchorEntry): boolean {
   if (a.anchor.id !== b.anchor.id) return false;
   if (!timePointsEqual(a.start, b.start)) return false;
-  if (!endsEqual(a.end, b.end)) return false;
+  if (!endsEqual(a.end, b.end) || endsWithChildren(a.end) !== endsWithChildren(b.end)) return false;
   return snapshotsEqual(a.anchor.snapshot, b.anchor.snapshot);
 }
 
@@ -733,7 +635,7 @@ function settingsEqual(a: ProjectSettings, b: ProjectSettings): boolean {
   );
 }
 
-/** Structural equality of the full UI settings surface. */
+/** 設定画面の設定が同じか。 */
 function uiSettingsEqual(a: UiSettings, b: UiSettings): boolean {
   const pa = a.project;
   const pb = b.project;
@@ -744,8 +646,6 @@ function uiSettingsEqual(a: UiSettings, b: UiSettings): boolean {
     pa.flattening !== pb.flattening ||
     pa.timelineMinYear !== pb.timelineMinYear ||
     pa.timelineMaxYear !== pb.timelineMaxYear ||
-    // FR-13: compare the optional grid-visibility flag too (absent==absent equal),
-    // so projectsEqual is not blind to a gridVisible difference (sibling of gridOpacity).
     pa.gridVisible !== pb.gridVisible ||
     pa.gridSpacingDeg !== pb.gridSpacingDeg ||
     pa.gridColor !== pb.gridColor ||
@@ -753,14 +653,12 @@ function uiSettingsEqual(a: UiSettings, b: UiSettings): boolean {
     pa.baseMapId !== pb.baseMapId ||
     pa.areaLabelOccupancyThreshold !== pb.areaLabelOccupancyThreshold ||
     pa.newAreaAutoColorDefault !== pb.newAreaAutoColorDefault ||
-    pa.defaultPaletteTheme !== pb.defaultPaletteTheme ||
     pa.zoomMin !== pb.zoomMin ||
     pa.zoomMax !== pb.zoomMax
   ) {
     return false;
   }
   if (!sameStringList(pa.customPalette, pb.customPalette)) return false;
-  // アプリ全体設定（旧 `ui.app`）はプロジェクトの中身ではない（1-3。アプリ側の設定ファイルにある）。
   return true;
 }
 
@@ -774,12 +672,7 @@ function baseMapsEqual(a: BaseMapReference, b: BaseMapReference): boolean {
   );
 }
 
-/**
- * Structural value-equality of two domain projects, used to assert the round
- * trip serialize→deserialize is the identity (教訓5.31 受け入れ基準7). Compares
- * every persisted element (ids, coordinates, attributes, color, shape rings,
- * anchor entries with start/end, settings, base-map ref).
- */
+/** 2 つのプロジェクトの中身が、すべて同じか。 */
 export function projectsEqual(a: DomainProject, b: DomainProject): boolean {
   if (a.histories.length !== b.histories.length) return false;
   for (let i = 0; i < a.histories.length; i += 1) {

@@ -1,34 +1,20 @@
-// B39 — 面の中に下位領域を描いた確定の **後始末**（2026-11-03 の所有者の裁定:
-// 「直轄領を 1 つに保つ。2 つ目以降は既存の直轄領から削って作る」）。
+// 面の中に下位領域を描いた確定の後始末。追加の試しの確定（`createLiveAddBinding` の
+// `applyProposal`）が、足した直後の状態に当てる。重なりの検出も確定も、この後の状態を見る。
 //
-// 追加の確定の試し当て（`ui/consistency-binding.ts` の `createLiveAddBinding` の `applyProposal`）が、
-// 足した直後の状態にこれを当てる。重なりの検出も確定もこの後の状態を見るので、
-//   - 直轄領と新しい下位領域の重なりは、削ったあとなので板に出ない（検出から外す例外は要らない）。
-//   - 1 人目・2 人目・板を通った確定が同じ道を通る（入口が 1 つ）。
-//   - 整えられない年があって上位領域が末端のまま残り、その年から新しい面が重なりの解決で居なくなったときは、解決の
-//     後の記録に確定の直前でもう一度当てる（B930）。
-//   - 取り消しは追加と 1 回（追加の命令が後始末ごと状態を入れ替える）。
+// 1. 足した面の上位領域が直轄領なら、その上位領域（集約地物）へ付け替える。直轄領の下に
+//    直轄領ができるのを防ぐ。
+// 2. 上位領域がもう直轄領を持つ年は、直轄領から新しい面を削る。全部覆われた年からは、
+//    直轄領を無くす。
+// 3. 上位領域が、形を持ったまま下位領域を持つ年は、集約地物と直轄領に作り替える。読み込みの修復と
+//    同じ処理（`promotion/materialize-over-time.ts`）に任せる。所属変更の提案に通すと、
+//    属性の期間（描いた年だけ）で断られ、より新しい年の直轄領も正しく作れない。
 //
-// 過去の 2 回の直しが戻された理由と、それぞれをどこで塞いでいるか（`docs/現状.md` の B39）:
-//   - 1 回目（2026-09-07）: 2 人目の上位領域の既定が 1 人目で生まれた直轄領を指し、「直轄領 直轄領」の鎖が
-//     できた → 直轄領を上位領域の候補から外す（`add/parent-candidates.ts`）。候補を通らずに直轄領の下へ
-//     足された面も、ここで直轄領の上位領域の下へ付け替える。
-//   - 2 回目（2026-10-04）: 1 人目の集約化を所属変更の提案に通したので、属性の存在期間（［描いた年, 描いた年］）
-//     で黙って断られた／さかのぼって描くと後回しにして開き直しで子が消えた／親の後ろの記録の先で直轄領の
-//     終わりがずれた → 集約化は読み込みの修復と同じ 1 本（`promotion/materialize-over-time.ts`）に任せる。
-//     これは存在期間の属性を見ず、子の現れる年・居なくなる年で親の錨を割り、親の後ろの記録の上にも
-//     その年の形から直轄領を作る。後回しは無い。
+// 形が解けないか、面積が保てないなら作り替えない。その年をこの確定が新しく作るなら、確定の直前に
+// 断る（{@link refuseUnsettledParent}）。前からその形だった年だけなら、そのまま記録する。
+// 整えられずに残った年は、重なりの解決の後でもう一度当てる（{@link settleParentAfterResolution}）。
 //
-// 手順（純粋。何も変わらなければ `root` をそのまま返す）:
-//   1. 足した面の上位領域が直轄領なら、その上位領域（集約地物）へ付け替える。
-//   2. 上位領域が既に直轄領を持つ年は、直轄領から新しい面を削る（新しい面の居る年の、直轄領の全部の錨。
-//      覆い尽くされた年からは直轄領を無くす）。
-//   3. 上位領域が「形を持ったまま子を持つ」末端の年は、集約地物 ＋ 直轄領に作り替える（直轄領は 1 つの id を
-//      使い回す）。形が解けない・面積が保てないときは作り替えない。その年をこの確定が新しく作るなら、確定の直前に
-//      断る（`refuseUnsettledParent`）。確定の前からその形だった年だけなら、そのまま記録する。
-//   上位領域が居なくなる年も、足した面の所属は上位領域のまま書く。その年は読む側で最上位と読み
-//   （`hierarchy/effective-parent.ts`）、上位領域が戻る年からまたその下位領域と読む（B191。所有者の答え
-//   2026-12-10「上位領域が存在しない年は、読む側で最上位と読む。錨は増やさない」）。
+// 上位領域が存在しない年も、所属は上位領域のまま書く。その年は最上位と読む
+// （`hierarchy/effective-parent.ts`）。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, type AnchorEntry } from '../anchor-series';
@@ -91,7 +77,7 @@ function inside(t: TimePoint, intervals: readonly TimeInterval[], calendar: Cale
   );
 }
 
-/** 手順 1: 足した面の自分の記録で、上位領域 `from`（直轄領）を `to` へ付け替える。 */
+/** 手順 1。足した面の記録で、上位領域 `from`（直轄領）を `to` へ付け替える。 */
 function reparentOwnRecords(
   root: DomainProject,
   childId: FeatureId,
@@ -119,7 +105,7 @@ function reparentOwnRecords(
   return { ...root, histories };
 }
 
-/** 輪 1 つの形: 種類・親の輪・頂点の id と座標の並び（{@link childShapeChangeTimes} の比較の単位）。 */
+/** 輪 1 つの形。種類・親の輪・頂点の番号と座標の並び。 */
 interface RingSignature {
   readonly kind: string;
   readonly parentRingId: string | undefined;
@@ -128,11 +114,10 @@ interface RingSignature {
 }
 
 /**
- * `childId` 自身の系列で、**形（輪ごとの、種類・親の輪・引いている頂点の id と座標の並び）が前の錨と変わる**
- * 錨の始まりの年。最初の錨は存在する年の境目（`featurePresence`）で扱うため含めない。形の変わらない錨も
- * 含めない。輪の区切りも比べる（頂点の並びを平坦化して比べると、2 つの三角形が 1 つの六角形になる形を
- * 同じとみなしてしまう。2026-11-08 の GPT の審査）。形を持たない錨や体が欠けた錨は比べられないので、変化した
- * 年に数える。
+ * `childId` の系列で、形（輪ごとの種類・親の輪・頂点の番号と座標）が前の錨と変わる年。
+ * 最初の錨は含めない（存在する年の境目として扱う）。輪の区切りも比べる。平らに並べると、
+ * 2 つの三角形が 1 つの六角形になる変化を見落とす。形が無いか頂点が欠けた錨は、変わった年に
+ * 数える。
  */
 function childShapeChangeTimes(root: DomainProject, childId: FeatureId, calendar: Calendar): TimePoint[] {
   const history = root.histories.find((h) => h.featureId === childId);
@@ -203,9 +188,9 @@ interface CarveContext {
 }
 
 /**
- * 直轄領の錨 `entry` を、その開始年の新しい面で削る。`mintedEarlier` は前の錨の削りで採番した頂点で、最後に
- * 照合する（直轄領と新しい面の頂点が先。消えた点を辺へ戻す候補には入れず、辺の上に余計な点を足さない）。
- * `otherYears` は、直轄領がほかの年に持つ輪（前の錨を削った結果も含む）。
+ * 直轄領の錨 `entry` を、その年の新しい面で削る。`mintedEarlier` は、前の錨の削りで採番した
+ * 頂点。照合の最後に置き、消えた点を辺へ戻す候補には入れない。`otherYears` は、直轄領がほかの
+ * 年に持つ輪（前の錨を削った結果も含む）。
  */
 function carveEntry(
   context: CarveContext,
@@ -224,24 +209,21 @@ function carveEntry(
   // 直轄領の頂点は、この錨の自分の頂点を正とする（保存されるのはこちら）。
   const own = entry.anchor.snapshot.vertices;
   const ddStore = createVertexStore([...state.store.byId.values(), ...own.byId.values()]);
-  // 直轄領自身の頂点を先に、新しい面の頂点を後に並べる。削って新しく生まれる境の角は新しい面の
-  // 角そのものなので、座標の照合で新しい面の id に一致する（B192。1 人目の `buildDirectDomainForLeaf`
-  // と同じ規則。あとで新しい面の角を動かすと直轄領も一緒に動く）。
+  // 直轄領の頂点を先に、新しい面の頂点を後に並べる。新しくできる境の角は、新しい面の角と同じ
+  // 番号になり、後で一緒に動く（`buildDirectDomainForLeaf` と同じ）。
   const ddVertices: Vertex[] = [
     ...referencedVertexBodies(dd, ddStore),
     ...referencedVertexBodies(child, state.store),
   ];
   const reuse = [...ddVertices, ...mintedEarlier];
-  // この錨の輪が先。削りで新しくできた輪は、ほかの年の同じ輪の id を使う（B683）。
+  // この錨の輪が先。削りで新しくできた輪は、ほかの年の同じ輪の id を使う。
   const prior = ringsInOrder(priorRingsOf(dd.shape, ddStore.byId), ownRingsAround(otherYears, entry.start, calendar));
   const ddLand = landOfShape(dd.shape, ddStore);
   const childLand = landOfShape(child.shape, state.store);
   if (ddLand === undefined || childLand === undefined) return { kind: 'untouched' };
   if (!landsShareLand(ddLand, childLand)) return { kind: 'untouched' }; // 重ならない → この錨は触らない。
   const cut = subtractLand(ddLand, childLand, ddVertices.map((v) => v.coordinate));
-  // 削れない場合は、この錨を変更しない。重なりは残るが黙って消えることはない。確定時の重なり検出は追加した
-  // 面が有効な、より新しい年まで調べるため（`createLiveAddBinding` の B129 の検出）、残った年の「新しい面 ×
-  // 直轄領」が板に表示される。
+  // 削れなければ、この錨を変えない。重なりは残り、確定の重なりの検出がパネルに出す。
   if (cut.kind === 'rejected') return { kind: 'untouched' };
   if (cut.kind === 'empty') return { kind: 'covered' };
   const built = buildLandShape(cut.land, ports, reuse, prior, endsOf(dd.shape, ddStore.byId));
@@ -256,17 +238,14 @@ function carveEntry(
 }
 
 /**
- * 新しい面の形が変わる年 `shapeTimes` のうち、直轄領の系列 `original` を **割る必要のある年**: その年の新しい面で
- * 削った直轄領（座標と、その点で引く頂点 id）が、すぐ前の区間の削った結果と違う年。
+ * 新しい面の形が変わる年 `shapeTimes` のうち、直轄領の系列 `original` を分ける必要がある年。
+ * その年に削った直轄領の座標か頂点の番号が、1 つ古い区間の結果と違う年を選ぶ。
  *
- * 新しい面の形が変わっても、削った結果が同じ年では割らない（B208）。親の外へはみ出した面の、外の角だけが吸着先と
- * 一緒に動く年がこれに当たる（直轄領に掛かる部分は変わらない）。割ると、中身の同じ錨が直轄領の時間軸に増えた。
- * 比べる鍵は、直轄領を **作る** とき（`promote.ts` の `directDomainShapeKey`）と同じ 1 本
- * （`builtDirectDomainShapeKey`）で、座標だけでなく引く id も見る（新しい面の境の角の id だけが同じ座標で
- * 付け替わる年は割る。B205 と同じ）。
+ * 直轄領に掛からない角だけが動く年では分けない。分けると、中身の同じ錨が増える。比べ方は、
+ * 直轄領を作るときと同じ `builtDirectDomainShapeKey`。
  *
- * 試しに全部の年で割って片ごとに削り、前の片と結果が同じ年を落とす（続けて同じなら続けて落ちる）。直轄領の錨が
- * もともと始まる年と、新しい面の居る年の境目 `presenceBoundaries` は、ここでは決めない（どちらも必ず境目になる）。
+ * 試しに全部の年で分けて削り、結果が同じ年を落とす。直轄領の錨がもともと始まる年と
+ * `presenceBoundaries` は、必ず境目になるので、ここでは決めない。
  */
 function shapeTimesThatChangeCarve(
   context: CarveContext,
@@ -278,8 +257,8 @@ function shapeTimesThatChangeCarve(
   const { root, calendar } = context;
   const sameTime = (a: TimePoint, b: TimePoint): boolean => compare(a, b, calendar) === 0;
   const trial = splitHistoryAt(original, [...presenceBoundaries, ...shapeTimes], calendar).series.entries;
-  // 仮の採番も、本番と同じくプロジェクトの id と重複しないようにする（実際の id と同じ文字列を割り当てると、
-  // 照合とキーが壊れる）。仮に採番した頂点の id はキーに含めない（本番で採番し直す）。
+  // 仮の採番も、記録の番号と重ならないようにする。重なると、照合とキーが壊れる。仮の番号はキーに
+  // 入れない。
   const mint = deterministicMint(root);
   const ports: DirectDomainIdPorts = {
     nextVertexId: () => asVertexId(mint('v')),
@@ -303,10 +282,9 @@ function shapeTimesThatChangeCarve(
 }
 
 /**
- * 手順 2: `parentId` の直轄領（独自の系列を持つもの）から、`childId` が存在する年のすべての錨で `childId` を
- * 削る。錨を分割する年は、新しい面が存在する年の境目と、新しい面の形が変わる年（{@link childShapeChangeTimes}）
- * のうち削った結果が変わる年（{@link shapeTimesThatChangeCarve}）とする。削れない形（差分が解けない・面積が
- * 合わない）の錨は変更しない（重なりが残り、確定時の重なりの板に表示される）。`minted` は、削りで新しく採番した
+ * 手順 2。`parentId` の直轄領から、`childId` が存在する全部の年で `childId` を削る。
+ * 錨を分ける年は、新しい面が存在する年の境目と、削った結果が変わる
+ * 年（{@link shapeTimesThatChangeCarve}）。削れない錨は変えない。`minted` は、削りで採番した
  * 頂点。
  */
 function carveDirectDomains(
@@ -322,11 +300,8 @@ function carveDirectDomains(
     presenceBoundaries.push(iv.start);
     if (iv.end !== null) presenceBoundaries.push(iv.end);
   }
-  // 新しい面の形が変わる年でも分割する。より新しい年に動く頂点へ吸着して描画すると、追加の確定時に新しい面の錨がその
-  // 年で分割され、より新しい側の錨は移動先の座標を持つ（吸着先と一緒に動く。所有者の裁定 2026-11-08。B154）。存在する
-  // 年の境目だけで分割すると、直轄領はその年も描画した年の形のまま削られるため、動いて広がった部分が直轄領と重なり、
-  // 確定時の重なりの板に表示されていた。形の変わらない錨（名前の変更など）では分割しない（内容が同じ錨を増やさない。
-  // 審査の 3(b)）。形が変わっても、削った結果が変わらない年では分割しない（B208。直轄領ごとに下で決める）。
+  // 新しい面が、より新しい年に動く頂点へ吸着していると、その年から形が変わる。
+  // その年でも分けないと、動いて広がった部分が直轄領と重なる。
   const shapeTimes = childShapeChangeTimes(root, childId, calendar);
   const isOwnDirectDomain = (h: FeatureHistory): boolean =>
     h.series.entries.some((e) =>
@@ -344,8 +319,8 @@ function carveDirectDomains(
   let changed = false;
   const histories: FeatureHistory[] = [];
   /**
-   * 直轄領ごとの、削りで新しく採番した頂点と、削った結果参照しなくなった頂点（どちらも、新しい面の辺の途中に
-   * 乗るものはあとで新しい面にも追加する。`shareDirectDomainCrossings`）。
+   * 直轄領ごとの、削りで採番した頂点と、削った結果どこからも参照されなくなった頂点。どちらも、
+   * 新しい面の辺の途中に乗るものは、後で新しい面にも足す（`shareDirectDomainCrossings`）。
    */
   const mintedOf = new Map<FeatureId, readonly Vertex[]>();
   const releasedOf = new Map<FeatureId, Map<VertexId, Vertex>>();
@@ -356,8 +331,7 @@ function carveDirectDomains(
     }
     const ddId = original.featureId;
     const context: CarveContext = { root, parentId, childId, ddId, presence, calendar };
-    // 新しい面が存在する区間の境目と、削った結果が変わる年で、直轄領の錨を分割する（区間外の年は
-    // 変更しない）。
+    // 新しい面が存在する区間の外の年は変えない。
     const split = splitHistoryAt(
       original,
       [...presenceBoundaries, ...shapeTimesThatChangeCarve(context, original, presenceBoundaries, shapeTimes)],
@@ -365,14 +339,11 @@ function carveDirectDomains(
     );
     const entries = [...split.series.entries];
     const cuts: TimeInterval[] = [];
-    // 分割しただけでは変更ありとみなさない（新しい面が直轄領に重ならないとき、内容が同じ錨が 1 つ
-    // 増えていた。2026-11-08 の審査の 3(b)）。削った錨または削除した錨が 1 つ以上あるときだけ、分割した
-    // 系列を使う。
+    // 分けただけでは変更とみなさない。新しい面が直轄領に重ならないとき、中身の同じ錨が増える。
+    // 削るか消した錨があるときだけ、分けた系列を使う。
     let touched = false;
-    // 前の錨の削りで採番した頂点（直轄領の辺と新しい面の辺の交点など）。より新しい年の錨でも同じ座標に
-    // 交点ができるなら同じ id を使う。錨ごとに採番し直すと、同じ交点が年によって別の id になり、板の削りで
-    // 頂点を共有した下位領域（B198）はより古い年の id を参照したまま、より新しい年の直轄領との共有が
-    // 切れていた。
+    // 前の錨の削りで採番した頂点。より新しい錨でも同じ座標に交点ができるなら、同じ番号を使う。
+    // 錨ごとに採番すると、頂点を共有した下位領域が、より新しい年の直轄領と切れる。
     const mintedEarlier: Vertex[] = [];
     const ownRings: RingsAt[] = [...ownRingsOf(entries, ddId)];
     entries.forEach((entry, i) => {
@@ -426,14 +397,13 @@ function carveDirectDomains(
     mintedOf.set(ddId, mintedEarlier);
   }
   const domains = root.histories.filter(isOwnDirectDomain).map((h) => h.featureId);
-  // 直轄領を削らず、上位領域の外から境に接するだけの面とも、境の角を共有する（1 人目の直轄領の組み立てと同じ。B729）。
+  // 直轄領を削らず、上位領域の外から境に接するだけの面とも、境の角を共有する。
   const shareCorners = (from: DomainProject): DomainProject =>
     domains.reduce((project, ddId) => shareCornersOnBorder(project, ddId, childId, calendar), from);
   if (!changed) return { root: shareCorners(root), minted: [] };
-  // 削りで新しく採番した頂点（直轄領の辺と、はみ出した新しい面の辺の交点）を、新しい面の辺にも追加する（B324 の
-  // C-1。1 人目の直轄領を作る `materializeDirectDomainOverTime` と同じ処理）。削りで直轄領が参照しなくなった
-  // 頂点のうち、兄弟の下位領域がまだ参照していて新しい面の辺の途中に乗るもの（以前に入れた交点）も、新しい面に
-  // 追加する。
+  // 削りで採番した頂点を、新しい面の辺にも足す（`materializeDirectDomainOverTime` と同じ）。
+  // 直轄領が参照しなくなった頂点のうち、兄弟の下位領域がまだ参照していて、新しい面の辺の途中に
+  // 乗るものも足す。
   let carved: DomainProject = { ...root, histories };
   for (const [ddId, minted] of mintedOf) {
     carved = shareDirectDomainCrossings(carved, ddId, new Set(minted.map((v) => v.id)), calendar, {
@@ -445,20 +415,18 @@ function carveDirectDomains(
 }
 
 /**
- * `parentId` が **どこかの年で** 「形を持ったまま下位領域を持つ」末端地物のまま残っているか（後始末の手順 3
- * で形を解けず、または面積を保てずに作り替えなかった年があるか）を判定する。調べる年は、親が末端地物として
- * 載る錨の始まりと、親を上位領域にする地物の錨の始まり（作り替えに失敗したときは親の錨が子の境で
- * 割れていないため、子の始まりでも調べる）。確定後に状態行で「整えられなかった」と表示するかの判定に使う
- * （`ui/add-settle-note.ts`）。描いた年の親しか見ないと、描いた年には集約地物でもより新しい年に末端地物へ戻る
- * 錨がある形を見落とす（2026-11-08 の審査の 3(c)）。純粋関数。
+ * `parentId` が、どこかの年で、形を持ったまま下位領域を持つ末端地物のまま残っているか。確定した後に
+ * 「整えられなかった」と表示するかを決める（`ui/add-settle-note.ts`）。描いた年だけを見ると、より
+ * 新しい年に末端地物へ戻る錨を見落とす。調べる年は、親の錨が始まる年と、親を上位領域にする地物の
+ * 錨が始まる年。
  */
 export function parentLeftLeafWithChildren(root: DomainProject, parentId: FeatureId, calendar: Calendar): boolean {
   return leafWithChildrenTimes(root, parentId, calendar).length > 0;
 }
 
 /**
- * 記録 1 式についての {@link leafWithChildrenTimes} の結果。記録は書き換えずに新しい配列で置き換えるので、配列を
- * キーにできる。
+ * {@link leafWithChildrenTimes} の結果。記録は書き換えずに新しい配列で置き換わるので、
+ * 配列をキーにできる。
  */
 const leafYearsByHistories = new WeakMap<
   readonly FeatureHistory[],
@@ -466,8 +434,8 @@ const leafYearsByHistories = new WeakMap<
 >();
 
 /**
- * {@link parentLeftLeafWithChildren} が真になる年（対象の年のうち）。古い順で、重複はない。面の追加の確定では、整え
- * 直すか・却下するか・確定後に通知するかを同じ記録で判断するため、結果をキャッシュして 1 度だけ調べる。
+ * {@link parentLeftLeafWithChildren} が真になる年（古い順）。整え直すか・断るか・通知するかを
+ * 同じ記録で決めるので、結果を取っておく。
  */
 function leafWithChildrenTimes(root: DomainProject, parentId: FeatureId, calendar: Calendar): readonly TimePoint[] {
   let known = leafYearsByHistories.get(root.histories);
@@ -513,11 +481,12 @@ function isLeafWithChildrenAt(root: DomainProject, parentId: FeatureId, t: TimeP
 }
 
 /**
- * 面情報 `childId` を追加した確定後の記録 `after` に、上位領域が形を持ったまま下位領域を持つ末端地物として残る
- * 年ができたら、確定させない（例外を投げる）。開くときの整合性チェックが不整合と判定する形なので、確定の時点で
- * 拒否する（要件定義書の原則 10）。確定前の記録 `before` ですでにその形だった年（読み込みの修復で「そのまま
- * 残す」を選んだファイル）は、この確定が作った形ではないので拒否しない。重なりの解決で新しい面情報が
- * 存在しなくなる年は残らないため、解決後の記録で確認する。
+ * 面 `childId` を足した記録 `after` に、上位領域が形を持ったまま下位領域を持つ年が
+ * 新しくできていたら、例外にして確定を止める。開くときの整合性チェックが不整合とする形になるため
+ * （要件定義書の原則 10）。
+ *
+ * `before` でもうその形だった年では断らない。新しい面が重なりの解決で存在しなくなる
+ * 年もあるので、解決した後の記録で調べる。
  */
 export function refuseUnsettledParent(
   before: DomainProject,
@@ -540,7 +509,7 @@ export function refuseUnsettledParent(
     if (year === undefined) continue;
     const tried = tryMaterializeDirectDomainOverTime(after, parentId, calendar, { notBefore: year });
     const failure = tried.kind === 'failed' ? tried.failure : undefined;
-    // 作り替えは全部の年で行うか行わないかのどちらかなので、整っていない最初の年ではなく、
+    // 作り替えは、全部の年で行うか、行わないかのどちらか。整っていない最初の年でなく、
     // 計算できなかった年を示す。
     const failedAt = failure?.at ?? year;
     const parent = failure?.leaf ?? featureRecordAtIn(after.histories, parentId, year, calendar);
@@ -563,8 +532,11 @@ function reachesBothEnds(ring: Ring, byId: ReadonlyMap<VertexId, Vertex>): boole
   return Math.max(...cells) - Math.min(...cells) >= toCell(LONGITUDE_PERIOD);
 }
 
-/** 東西の端の両方に届く上位領域と、世界を一周する直轄領を持つ上位領域では、内側か境界に頂点を置いて土地を分ける追加で、
- * 描いた年の土地を広げない（FR-29）。交点が入る前の頂点で判定し、土地はほかの下位領域も含めて比べる。 */
+/**
+ * 東西の端の両方に届く上位領域と、世界を一周する直轄領を持つ上位領域で、内側か境に頂点を置いて
+ * 土地を分ける追加では、描いた年の土地を広げない。交点が入る前の頂点で決め、土地はほかの
+ * 下位領域も含めて比べる。
+ */
 function refuseParentExpansion(
   before: DomainProject,
   after: DomainProject,
@@ -592,8 +564,8 @@ function refuseParentExpansion(
 }
 
 /**
- * 面 `childId`（`root` に追加済み。`at` は追加した年）の確定後の後処理。上の手順 1〜4 を行う。点・
- * 線や、上位領域のない面には何もしない。
+ * 面 `childId` を足した後の後始末（ファイルの先頭の手順 1〜3）。`at` は足した年。点・線と、
+ * 上位領域の無い面では何もしない。
  */
 export function settleParentAfterAdd(
   root: DomainProject,
@@ -611,7 +583,7 @@ export function settleParentAfterAdd(
   if (parent === undefined) return root;
 
   let current = root;
-  // 1. 直轄領の下には入れ子を作らない（「直轄領 直轄領」の鎖。旧 B39 の 1 回目）。
+  // 手順 1。
   if (isDirectDomainLeaf(parent) && parent.parentId !== undefined) {
     const to = parent.parentId;
     current = reparentOwnRecords(current, childId, parentId, to);
@@ -624,8 +596,8 @@ export function settleParentAfterAdd(
 }
 
 /**
- * 重なりの解決を適用した後の記録 `root` で、追加した面 `childId` の上位領域が末端のまま残っている年があれば、もう
- * 一度後処理を行う。残っていなければ `root` をそのまま返す（B930）。
+ * 重なりを解決した後の記録で、面 `childId` の上位領域が末端地物のまま残る年があれば、
+ * もう一度後始末をする。無ければ `root` をそのまま返す。
  */
 export function settleParentAfterResolution(
   root: DomainProject,
@@ -640,9 +612,9 @@ export function settleParentAfterResolution(
 }
 
 /**
- * 解散の年の直轄領 `ownerId` の中に描いた面の後処理。その年の `ownerId` は通常の最上位の地物なので、通常の面の中に
- * 描いたときと同じく、`ownerId` を集約地物 ＋ 直轄領に作り替える。`ownerId` が再び直轄領の記録として存在する年
- * `stopsAt` からは、新しい面をその上位領域の下位領域にして、`ownerId` から差し引く（直轄領の中に描いたときと同じ）。
+ * 解散の年の直轄領 `ownerId` の中に描いた面の後始末。その年の `ownerId` は最上位の地物なので、
+ * 普通の面の中に描いたときと同じく、集約地物と直轄領に作り替える。`ownerId` が直轄領に戻る年
+ * `stopsAt` からは、新しい面をその上位領域の下位領域にして、`ownerId` から削る。
  */
 function settleInsideDissolved(
   root: DomainProject,
@@ -661,7 +633,7 @@ function settleInsideDissolved(
   return back === undefined ? settled : carveAndMaterialize(settled, childId, back, at, calendar);
 }
 
-/** {@link settleParentAfterAdd} の手順 2〜4。 */
+/** {@link settleParentAfterAdd} の手順 2・3。 */
 function carveAndMaterialize(
   root: DomainProject,
   childId: FeatureId,
@@ -669,14 +641,12 @@ function carveAndMaterialize(
   at: TimePoint,
   calendar: Calendar,
 ): DomainProject {
-  // 2. 既にある直轄領から削る。新しい面が覆い尽くす年の直轄領の記録は、ここで無くなる。手順 3 が、その記録に
-  // あった改名を見失わず、その記録の id を新しい輪・頂点に振らないように、削る前の系列と id を取っておく。
+  // 手順 2。全部覆われた年の直轄領の記録は、ここで無くなる。手順 3 でその改名を追跡でき、番号も使い
+  // 回さないように、削る前の系列と番号を保持しておく。
   const historiesBefore = root.histories;
   const idsBefore = collectRawIds(root);
   const carved = carveDirectDomains(root, parentId, childId, calendar);
-  // 3. 子を持つ末端の年を、集約地物 ＋ 直轄領に作り替える（直轄領は使い回す）。
-  // 上位領域が存在しない年も、新しい面の所属は上位領域のまま書く（その年は読む側で最上位と読む。B191。所有者の
-  // 答え 2026-12-10「錨は増やさない」）。
+  // 手順 3。上位領域が存在しない年も、所属は上位領域のまま書く。錨は増やさない。
   const settled = materializeDirectDomainOverTime(carved.root, parentId, calendar, {
     reuseExistingDirectDomain: true,
     avoidIds: idsBefore,

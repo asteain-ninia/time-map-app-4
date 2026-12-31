@@ -9,7 +9,7 @@ import { createAnchor } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { beginDrag, EDIT_TOOL, updateDrag } from '../../domain/editing/drag-session';
-import { confirmRelease, EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/edit-flow';
+import { prepareRelease, EDIT_REFUSAL, RELEASE_OUTCOME } from '../../domain/editing/edit-flow';
 import { coord, fid, territory, vid } from '../../domain/editing/fixtures';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../../domain/feature';
 import { asAnchorId } from '../../domain/ids';
@@ -23,7 +23,7 @@ import {
 } from './active-feature-handles';
 import { AGGREGATE_MOVE_BLOCK, aggregateMoveAt, aggregateMoveBlock } from './aggregate-move';
 import { buildEditSnapshot, buildMovingRings } from './edit-session-snapshot';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { project as projectOf } from '../fixtures-project';
 
 const DEFAULT_DISPLAY_CONTROL = {
   globalDepth: 0,
@@ -48,52 +48,42 @@ function project(): DomainProject {
   });
   const n = createLeafFeature(fid('隣'), ATTRS, COLOR, createShape([territory('rn', ['s', 'n1', 'n2'])]));
   const inside: readonly Feature[] = [country, a, b];
-  return {
-    histories: [
-      {
-        featureId: country.id,
-        series: {
-          entries: [
-            createAnchorEntry(
-              createAnchor(asAnchorId('a-国'), {
-                features: inside,
-                vertices: createVertexStore([
-                  body('a0', 0, 0),
-                  body('a1', 1, 0),
-                  body('ab', 1, 1),
-                  body('b1', 2, 0),
-                  body('s', 2, 1),
-                ]),
-              }),
-              T,
-            ),
-          ],
-        },
+  return projectOf([
+    {
+      featureId: country.id,
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-国'), {
+              features: inside,
+              vertices: createVertexStore([
+                body('a0', 0, 0),
+                body('a1', 1, 0),
+                body('ab', 1, 1),
+                body('b1', 2, 0),
+                body('s', 2, 1),
+              ]),
+            }),
+            T,
+          ),
+        ],
       },
-      {
-        featureId: n.id,
-        series: {
-          entries: [
-            createAnchorEntry(
-              createAnchor(asAnchorId('a-隣'), {
-                features: [n],
-                vertices: createVertexStore([body('s', 2, 1), body('n1', 3, 0), body('n2', 3, 1)]),
-              }),
-              T,
-            ),
-          ],
-        },
-      },
-    ],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
     },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+    {
+      featureId: n.id,
+      series: {
+        entries: [
+          createAnchorEntry(
+            createAnchor(asAnchorId('a-隣'), {
+              features: [n],
+              vertices: createVertexStore([body('s', 2, 1), body('n1', 3, 0), body('n2', 3, 1)]),
+            }),
+            T,
+          ),
+        ],
+      },
+    },
+  ]);
 }
 
 function session(dLon: number, dLat: number) {
@@ -150,17 +140,13 @@ describe('確定の材料', () => {
   it('不動の頂点から伸びる辺が半周以上になる引きは断る', () => {
     const root = project();
     const moving = session(200, 0);
-    const outcome = confirmRelease({
+    const { settled } = prepareRelease({
       session: moving,
       anchorTime: T,
       snapshot: buildEditSnapshot({ getRoot: () => root, getTime: () => T }, moving),
-      current: root,
       movingRings: buildMovingRings({ getRoot: () => root, getTime: () => T }, moving),
-      runProcess: () => {
-        throw new Error('断るので手続きへ進まない');
-      },
     });
-    expect(outcome).toEqual({ kind: RELEASE_OUTCOME.Refused, reason: EDIT_REFUSAL.LongDrag });
+    expect(settled).toEqual({ kind: RELEASE_OUTCOME.Refused, reason: EDIT_REFUSAL.LongDrag });
   });
 });
 

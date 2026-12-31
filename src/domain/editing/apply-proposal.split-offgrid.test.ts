@@ -12,11 +12,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
+import { createAnchorEntry, normalizeSeries } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createEditProposal } from '../consistency/types';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
-import { createLeafFeature, withLeafShape, type Feature, type LeafFeature } from '../feature';
+import { createLeafFeature, withLeafShape, type LeafFeature } from '../feature';
 import { quantizeCoordinate } from '../geometry/quantize';
 import { buildForest } from '../hierarchy/forest';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
@@ -33,10 +33,11 @@ import { RING_KIND, createShape, createTerritoryRing, withTerritoryRingVertexIds
 import { detectTerminalOverlaps } from '../spatial/overlap';
 import { extractTerminalShapes } from '../spatial/terminals';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { createVertex, createVertexStore, getVertex } from '../vertex';
 import { storedCoordinate } from '../geo/seam';
 import { applyEditProposal } from './apply-proposal';
 import { applySplitProposal } from './apply-carve-proposal';
+import { featuresAtYear, verticesAtYear } from './fixtures';
 import { computeHandles } from './handles';
 import { createGeoParams } from '../geo/geo-params';
 import { splitOnScreen } from '../../test-support/screen-proposals';
@@ -44,7 +45,7 @@ import { splitOnScreen } from '../../test-support/screen-proposals';
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const T = timePointYear(0);
 
 // 探索の E2E が描いた面（画面→世界の換算のままの座標。書き出した状態から写した）。
@@ -55,20 +56,13 @@ const CORNERS: readonly WorldCoordinate[] = [
   createCoordinate(-32.22818559556787, 29.813019390581708),
 ];
 
-function world(root: DomainProject): { features: Feature[]; store: VertexStore } {
-  const features: Feature[] = [];
-  const vertices: Vertex[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, T, CAL);
-    if (r.kind !== 'present') continue;
-    features.push(...r.entry.anchor.snapshot.features);
-    vertices.push(...r.entry.anchor.snapshot.vertices.byId.values());
-  }
-  return { features, store: createVertexStore(vertices) };
-}
+const world = (root: DomainProject) => ({
+  features: featuresAtYear(root, T.year),
+  store: createVertexStore(verticesAtYear(root, T.year)),
+});
 
-function split(corners: readonly WorldCoordinate[] = CORNERS.map(storedCoordinate)): { root: DomainProject; after: DomainProject; inheritorId: string } {
-  const vs = corners.map((c, i) => createVertex(asVertexId(`c${String(i)}`), c));
+function split(): { root: DomainProject; after: DomainProject; inheritorId: string } {
+  const vs = CORNERS.map((c, i) => createVertex(asVertexId(`c${String(i)}`), storedCoordinate(c)));
   const a = createLeafFeature(
     asFeatureId('A'),
     createBasicAttributes('A', 0, 3000),
@@ -163,7 +157,7 @@ describe('分ける — 目盛りの上の頂点を使い回しても片は重�
   });
 
   it('面の道具が保存する形（目盛りに揃えた角）の面を分けると、角の頂点は id ごと使い回される（B148）', () => {
-    const { after } = split(CORNERS.map(storedCoordinate));
+    const { after } = split();
     const w = world(after);
     const ids = new Set<string>();
     for (const f of w.features) {

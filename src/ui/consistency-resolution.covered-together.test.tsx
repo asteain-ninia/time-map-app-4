@@ -35,7 +35,7 @@ import type { DomainRoot } from './consistency-context';
 import { applyResolutionAt } from './consistency-resolution';
 import { featuresAt, verticesAt } from './live-lookup';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 
 /**
  * 四角の面 1 枚（角は西南・東南・東北・西北の順）。`share` に同じ点の頂点があれば、その頂点を使う。
@@ -367,7 +367,7 @@ describe('2 回目からの質問で答えた組が加わって、初めて全�
     const asked = process(root, answers.slice(0, 2));
     expect(asked.status).toBe(PROCESS_STATUS.ConflictsPending);
     if (asked.status !== PROCESS_STATUS.ConflictsPending) return;
-    expect(asked.unresolvedConflictIds).toEqual([rows[2]!.conflict.id]);
+    expect(asked.conflicts).toEqual([rows[2]!.conflict]);
     expect(boxAt(asked.trialState, 'x', 1500)).toEqual([20, 2, 25, 8]);
     // 3 つとも答えると確定し、X は存在しなくなる。
     const results = permutations(answers).map((order) => process(root, order));

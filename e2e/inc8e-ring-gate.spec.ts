@@ -14,24 +14,13 @@ import {
   armAddAreaTool,
   commitFace,
   enterEditMode,
+  confirmVertexDelete,
   launchApp,
   squareCorners,
   type ScreenPoint,
+  vertexHandlePositions,
+  dragPointer,
 } from './helpers';
-
-interface WorldPoint {
-  readonly lon: number;
-  readonly lat: number;
-}
-
-async function handlePositions(page: Page): Promise<readonly WorldPoint[]> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getVertexHandlePositions: () => WorldPoint[] };
-    }).__E2E__;
-    return e2e === undefined ? [] : e2e.getVertexHandlePositions();
-  });
-}
 
 const HALF = 120;
 
@@ -64,16 +53,6 @@ async function faceWithHoles(
   return { cx, cy };
 }
 
-/** 画面の (sx, sy) にある頂点を (tx, ty) へ、何度かに分けて引く（本物のドラッグ）。 */
-async function drag(page: Page, sx: number, sy: number, tx: number, ty: number): Promise<void> {
-  await page.mouse.move(sx, sy);
-  await page.mouse.down();
-  for (let i = 1; i <= 8; i += 1) {
-    await page.mouse.move(sx + ((tx - sx) * i) / 8, sy + ((ty - sy) * i) / 8);
-  }
-  await page.mouse.up();
-}
-
 test.describe('増分 8E — G-14: 穴の頂点の編集は確定前の検査を通る', () => {
   test('穴の頂点を隣の穴の中へ入れると、確定せず理由を出し、形は元のまま', async () => {
     const { app, page } = await launchApp();
@@ -91,18 +70,18 @@ test.describe('増分 8E — G-14: 穴の頂点の編集は確定前の検査を
           [20, 40],
         ],
       ]);
-      await expect.poll(async () => (await handlePositions(page)).length).toBe(11);
-      const before = await handlePositions(page);
+      await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(11);
+      const before = await vertexHandlePositions(page);
 
       // 左の穴の右上の頂点 (-40,-20) を、右の穴の内側 (50, 0) へ。
-      await drag(page, cx - 40, cy - 20, cx + 50, cy);
+      await dragPointer(page, [cx - 40, cy - 20], [cx + 50, cy], 8);
 
       // 壊れ方と、どの面のどの年の形かを言う（増分 8E の手直し。反証 2-2）。
       await expect(page.getByTestId('statusbar-result')).toContainText(
         '穴と穴が交わるため、変更を確定しませんでした（「穴のある面」の',
       );
       // 形は元のまま（記録されていない）。
-      await expect.poll(async () => handlePositions(page)).toEqual(before);
+      await expect.poll(async () => vertexHandlePositions(page)).toEqual(before);
     } finally {
       await app.close();
     }
@@ -128,21 +107,19 @@ test.describe('増分 8E — G-14: 穴の頂点の編集は確定前の検査を
           [0, -55],
         ],
       ]);
-      await expect.poll(async () => (await handlePositions(page)).length).toBe(11);
-      const before = await handlePositions(page);
+      await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(11);
+      const before = await vertexHandlePositions(page);
 
       await page.mouse.click(cx, cy - 10, { button: 'right' });
       await page.locator('[data-item-kind="deleteVertex"]').click();
-      await expect(page.getByTestId('vertex-delete-impact')).toBeVisible();
-      await page.getByTestId('vertex-delete-impact-confirm').click();
-      await expect(page.getByTestId('vertex-delete-impact')).toHaveCount(0);
+      await confirmVertexDelete(page);
 
       await expect(page.getByTestId('statusbar-result')).toContainText(
         'この頂点を削除すると穴と穴が交わるため、削除できません（「穴のある面」の',
       );
       // 形は元のまま（消えていない）。
       await page.waitForTimeout(300);
-      expect(await handlePositions(page)).toEqual(before);
+      expect(await vertexHandlePositions(page)).toEqual(before);
     } finally {
       await app.close();
     }
@@ -158,15 +135,15 @@ test.describe('増分 8E — G-14: 穴の頂点の編集は確定前の検査を
           [0, 30],
         ],
       ]);
-      await expect.poll(async () => (await handlePositions(page)).length).toBe(7);
-      const before = await handlePositions(page);
+      await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(7);
+      const before = await vertexHandlePositions(page);
       const outerEast = Math.max(...before.map((p) => p.lon));
 
       // 穴の右上の頂点 (30,-30) を、外周の右の外（中心から 1.6 倍）へ。
-      await drag(page, cx + 30, cy - 30, cx + HALF * 1.6, cy - 30);
+      await dragPointer(page, [cx + 30, cy - 30], [cx + HALF * 1.6, cy - 30], 8);
 
       await page.waitForTimeout(300);
-      const after = await handlePositions(page);
+      const after = await vertexHandlePositions(page);
       // どの頂点も外周の東端より外にはない。
       for (const p of after) expect(p.lon).toBeLessThanOrEqual(outerEast + 1e-6);
     } finally {

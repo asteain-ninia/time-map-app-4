@@ -37,7 +37,7 @@ export function groupOverlapPeriods(issues: readonly Inconsistency[], project: D
     }
     const key = pairKey(inc);
     const days = pairs.get(key) ?? new Map<number, Inconsistency>();
-    // 従来の除外対象（先に出た地物）・表示順を保つ。
+    // 先に出たものを残し、順番を保つ。
     if (!days.has(i)) days.set(i, inc);
     pairs.set(key, days);
   }

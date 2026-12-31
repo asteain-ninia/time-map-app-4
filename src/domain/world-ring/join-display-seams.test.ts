@@ -36,7 +36,7 @@ it('集合演算が成功を返しても、土地が違う答えを表示へ採�
 
 
 it('経線に辺の無い大多数の普通の面では、世界面を作らずに返す',()=>{
-  const spy=vi.spyOn(landOps,'worldAreaOfPlanar');
+  const spy=vi.spyOn(landOps,'joinableAreaOfPlanar');
   try {
     for(const land of [
       [[box(10,0,20,10)]],

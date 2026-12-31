@@ -1,15 +1,11 @@
-// 分割・穴あけ・結合で「座標の変わらない元の頂点の id を、新しい持ち主（新しい片・穴あけで新しくできた地物・
-// 結合の結果）が使い回してよいか」の判定（B136 の直しへの GPT の審査の指摘。3 回目の審査で安全側へ倒した）。
+// 分割・穴あけ・結合でできる地物が、座標の変わらない元の頂点の id を使い回してよいかを決める。
 //
-// 新しい持ち主は、確定の年に始まる錨で生まれる（分割・穴あけでは終わりを持たない。B77）。その持ち主が使い回した id が、確定の年より後ろに
-// 始まる錨（どの履歴でも。集約地物の錨に埋まった子も含む）に出てくると、後ろの年でその id の体が
-// 2 つ並ぶ、付け替えの合成でその錨の記録に触る、同じ座標の別の id を畳んだ先が後ろで動いている、
-// といった形で記録が崩れうる（GPT の審査 1〜3 回目）。審査のたびに新しい形が出たので、条件を
-// 「後ろの錨のどれかがその id を引いていれば、座標が同じでも使い回さない」に倒した（司令塔の判断）。
-// こうすれば、後ろの錨に関わる頂点は直す前（全部を新しい id にしていた形）と同じ扱いになり、
-// 使い回すのは後ろの錨に一度も出てこない頂点だけになる。分割・穴あけの確定は、作り直した id のうち、
-// 続く側の地物だけが引く（新しい持ち主が引かない）ものを元の id に戻す
-// （`editing/apply-carve-proposal.ts` の `keepOriginalVertexIds`。B368）。
+// 分割・穴あけでは、確定の年より新しい歴史の錨のどれかがその id を使っていれば、使い回さない。
+// 使い回すと、新しい年で同じ id の座標が 2 つになったり、付け替えがその記録にも及んだりする。
+// 採番し直した id のうち、元の地物だけが使うものは、確定のときに元の
+// id へ戻す（`editing/apply-carve-proposal.ts` の `keepOriginalVertexIds`）。
+//
+// 結合の決まりは違う（{@link createMergeVertexReuseCheck}）。
 
 import type { AnchorSeries } from './anchor-series';
 import type { WorldCoordinate } from './coordinate';
@@ -25,35 +21,38 @@ import type { SnapMark } from './snap-mark';
 import type { DomainProject } from './persistence/serialize';
 
 /**
- * 元の頂点（id と体）を新しい持ち主が使い回してよければ真。`alone` は、同じ座標に別の id の頂点が重なっていない
- * （使い回しても、ほかの id を統合しない）とき真（{@link createMergeVertexReuseCheck} だけが参照する）。
+ * 元の頂点を使い回してよければ真。`alone` は、同じ座標に別の id の頂点が無いとき
+ * 真（{@link createMergeVertexReuseCheck} だけが見る）。
  */
 export interface VertexReuseCheck {
   (vertex: Vertex, alone: boolean): boolean;
-  /** 分割・穴あけで、ほかの面や元の面のより新しい錨に残る頂点を調べる。値は、ほかの地物が引くか。 */
+  /** 分割・穴あけで、新しい年の歴史の錨に残る頂点を調べる。値は、ほかの地物が使うか。 */
   readonly retainedEnds?: (target: FeatureId, ids: ReadonlySet<VertexId>) => ReadonlyMap<VertexId, boolean>;
 }
 
 /** 後の錨を見ない判定（後の錨が無いと分かっている場面・テスト用）。 */
 export const REUSE_ALWAYS: (vertex: Vertex) => boolean = () => true;
 
-/** 分割・結合が形を組み立てるときの種（{@link seedFromGroups}）。 */
+/** 形を組み立てるときの、元の頂点の情報（{@link seedFromGroups}）。 */
 export interface VertexSeed {
-  /** 鍵 → 使い回す元の頂点（id と体をそのまま使う）。 */
+  /** キー → 使い回す元の頂点（id と体をそのまま使う）。 */
   readonly reuse: ReadonlyMap<string, Vertex>;
-  /** キー → その点にあった元の頂点の組（使い回さないものも含む）。新しい id の体の経度の表記を決める。 */
+  /**
+   * キー → その点にあった元の頂点（使い回さないものも含む）。採番した頂点の、経度の書き方を
+   * 決めるのに使う。
+   */
   readonly originals: ReadonlyMap<string, readonly Vertex[]>;
 }
 
-/** 元の頂点の無い種（片の輪の組み立て `buildPieceShape` を単体で試す場面）。 */
+/** 元の頂点が無い場合。`buildPieceShape` だけを試すテストで使う。 */
 export const EMPTY_VERTEX_SEED: VertexSeed = { reuse: new Map(), originals: new Map() };
 
 /**
- * 量子化した座標の鍵ごとに集めた古い頂点の組から、形を組み立てるときの種を作る。
- * 組の全部が使い回せるときだけ先の 1 つを使い回す（後のほうは旧→新の対応表で先のほうへ畳まれる）。
- * 1 つでも後ろの錨に出てくるなら使い回さない（組の全部が新しい id へ寄る。畳んだ先が後ろで動いて
- * いると、畳んだ元を引く後ろの錨の記録が壊れる ―― GPT の 3 回目の審査）。使い回さない組も `originals` に
- * 残し、新しい id の体を作るときに使う（{@link freshBodyCoordinate}）。分割と結合が同じ 1 本を使う。
+ * 座標のキーごとに集めた元の頂点から、形を組み立てるときの情報を作る。
+ *
+ * 同じ点の頂点が全部使い回せるときだけ、最初の 1 つを使い回す。1 つでも使い回せなければ、
+ * 全部を新しい id にする。まとめた先の頂点が新しい年に動いていると、ほかの頂点を使う記録が
+ * 壊れるためである。
  */
 export function seedFromGroups(
   byKey: ReadonlyMap<string, readonly Vertex[]>,
@@ -67,10 +66,8 @@ export function seedFromGroups(
 }
 
 /**
- * 種で使い回さない点（量子化した座標の鍵 `key`、連続の座標 `coord`）に新しい id を作るときの体の座標。
- * 元の頂点が同じ点にあれば、その経度の表記を保つ（B344。{@link storedCoordinateOnBranchOf}）。保存された
- * 経度 180 を -180 に書き換えると、後ろの錨への引き継ぎが元の記録と食い違う。元の頂点の無い点（切り口など）は
- * 普通に畳む（{@link storedCoordinate}）。
+ * 採番した頂点の座標。元の頂点が同じ点にあれば、その経度の書き方を保つ。180 を -180 に変えると、
+ * 新しい年への引き継ぎで、元の記録と食い違う。
  */
 export function freshBodyCoordinate(seed: VertexSeed, key: string, coord: WorldCoordinate): WorldCoordinate {
   const original = seed.originals.get(key)?.[0];
@@ -78,9 +75,8 @@ export function freshBodyCoordinate(seed: VertexSeed, key: string, coord: WorldC
 }
 
 /**
- * `anchorTime` より後ろに始まる錨を全履歴から集め、「その id を引く（体を持つか、地物が参照する）錨が
- * 1 つでもあれば使い回さない」判定を返す。集めるのは最初に呼ばれたときだけ（確定 1 回につき 1 回の
- * 走査）。純関数。
+ * `anchorTime` より新しい歴史の錨が 1 つでも使っていれば使い回さない、という判定を返す。
+ * 歴史の錨を集めるのは、最初に呼ばれたときだけ。
  */
 export function createVertexReuseCheck(
   histories: readonly { readonly series: AnchorSeries }[],
@@ -110,19 +106,18 @@ export function createVertexReuseCheck(
         }
       }
     }
-    // 変更記録を渡されたとき（分割・穴あけ）は、確定の年より新しい呼び名の変更
-    // （`trackedBefore: null`）の元の番号も使い回さない（先読み審査・止める指摘2）。新しい年の
-    // 歴史の錨に旧番号が無い（付け替え済み）ため上の走査では拾えず、新しい片が旧番号を使い回すと、
-    // その角だけ元の面の以降の動きに付いて行って片が崩れる。ただし、付け替え先の新しい番号を新しい
-    // 年の記録のどれも参照していないときは除く（止める指摘3）。同じ年に「動かす→吸着」した角は
-    // 変更記録が「旧→新（呼び名の変更）」「新→相手の角（吸着）」の 2 本になり、途中の新しい
-    // 番号はどの記録も参照していないためである。この場合、旧番号を使い回してこそ新しい片が吸着に
-    // 付いて行き、相手の角を共有し続ける。使い回さないと新しい番号の角が元の場所に取り残され、
-    // 共有が切れる。吸着の変更記録（`trackedBefore` 省略）は除く。新しい年に吸着した角は、新しい
-    // 片が元の番号を使い回してこそ吸着に付いて行き、相手の角を共有し続けるためである。結合には
-    // 渡さない（渡すと、結合の角へ後で吸着する形が壊れる）。付け替え先が記録に出てくるかは、上の
-    // 走査の結果だけで決める（ここで足した旧番号に当たって次の変更記録の判定が変わると、変更記録の
-    // 並び順で結果が変わる）。
+    // 変更記録があれば、確定の年より新しい年に付け替えた元の id（`trackedBefore: null`）も使い
+    // 回さない。新しい年の歴史の錨には付け替えた後の id しか無いので、上の走査では見つからない。
+    // 使い回すと、新しい片の角が、元の面の動きに付いて行く。
+    //
+    // 次の場合は使い回す。どちらも、使い回さないと、吸着した相手との共有が切れる。
+    //
+    // - 付け替えた先の id を、新しい年のどの記録も使っていない（同じ年に、動かしてから吸着した
+    //   角）。
+    // - 吸着の変更記録（`trackedBefore` が無い）。
+    //
+    // 付け替えた先を使っているかは、上の走査の結果だけで決める。ここで足した id も見ると、
+    // 変更記録の並び順で結果が変わる。結合には、変更記録を渡さない。
     const citedLater = new Set(out);
     for (const mark of snapMarks ?? []) {
       if (
@@ -143,10 +138,10 @@ export function createVertexReuseCheck(
 }
 
 /**
- * `anchorTime` より後ろで別の頂点へ吸着し、その後の年に元の頂点へ戻る角（国が終わっている間に吸着した直轄領の角。
- * {@link SnapMark.undoesSnap}）について、元の番号から戻る年への対応を返す。戻った年以降の記録が元の番号を
- * 参照していても、新しい片はその番号を使い回す（戻った先が片の角と同じ座標のときだけ）。使い回さないと、新しい片の
- * 角だけが吸着に付いて行かず、元の地物との間に細い土地が残る。
+ * `anchorTime` より後に別の頂点へ吸着し、その後の年に元の頂点へ戻る
+ * 角（{@link SnapMark.undoesSnap}）の、元の id から戻る年への対応。戻った先が片の角と同じ
+ * 座標なら、戻った後の記録が元の id を使っていても使い回す。使い回さないと、新しい片の角だけが
+ * 吸着に付いて行かず、元の地物との間に細い土地が残る。
  */
 function snapReturns(marks: readonly SnapMark[], anchorTime: TimePoint, calendar: Calendar): ReadonlyMap<VertexId, TimePoint> {
   const later = marks.filter((m) => compareTime(m.at, anchorTime, calendar) > 0);
@@ -161,17 +156,15 @@ function snapReturns(marks: readonly SnapMark[], anchorTime: TimePoint, calendar
 }
 
 /**
- * 結合の結果地物が元の頂点を使い回してよいかの判定。分割・穴あけの {@link createVertexReuseCheck} と違い、
- * **後ろの錨に出てくる id も、体がどの錨でも同じ座標なら使い回す**（B515）。頂点は不変で、動かした角は新しい id に
- * なる（技術方針 §6.13）ので、同じ id の体が後ろの年に 2 つ並ぶことは無い。結果地物は主体の後の年の動きに付いて行く
- * （原則 5）ので、分割のように id を分けて動きから切り離す必要も無い。作り直すと、結合した年から先の記録が
- * 主体と別の id になり、前の年に主体を動かしたときの引き継ぎ（`editing/vertex-carry-forward.ts`）が届かず、
- * 使い回した角だけが動いて輪郭が崩れる。
+ * 結合でできた地物が、元の頂点を使い回してよいかの判定。分割・穴あけと違い、新しい年の歴史の錨が
+ * 使う id も、座標が同じなら使い回す。結合でできた地物は、主体の新しい年の動きに付いて
+ * 行くためである。採番し直すと、古い年に主体を動かしたときの引き継ぎ
+ * （`editing/vertex-carry-forward.ts`）が届かず、輪郭が崩れる。
  *
- * 次の 2 つは作り直す。
- * - 後ろの錨が同じ id を別の座標で持つ（不変の例外。技術方針 §6.13）。使い回すと後ろの年で体が食い違う。
- * - 同じ座標に別の id の頂点が重なっていて（`alone` が偽）、どれかが後ろの錨に出てくる。別々に動きうる 2 つの角を
- *   片方の id へ畳むと、結果地物がその片方の動きだけに付いて行く（B513）。
+ * 次の 2 つは使い回さない。
+ *
+ * - 新しい年の歴史の錨が、同じ id を別の座標で持つ。
+ * - 同じ座標に別の id の頂点があり（`alone` が偽）、どれかを新しい年の歴史の錨が使う。
  */
 export function createMergeVertexReuseCheck(
   histories: readonly { readonly series: AnchorSeries }[],
@@ -189,10 +182,7 @@ export function createMergeVertexReuseCheck(
   };
 }
 
-/**
- * 画面で `at` に分割・穴あけをするときの判定。変更記録も確認する。画面のツールと検査の補助（`splitOnScreen` ほか）が
- * 使う。
- */
+/** 画面で、`at` に分割・穴あけをするときの判定。変更記録も見る。 */
 export function pieceReuseAt(root: DomainProject, at: TimePoint): VertexReuseCheck {
   const calendar = getCalendar(root.settings.calendarId);
   const reuse = createVertexReuseCheck(root.histories, at, calendar, root.snapMarks);
@@ -224,7 +214,7 @@ interface LaterBodies {
   readonly moving: ReadonlySet<VertexId>;
 }
 
-/** `anchorTime` より後ろに始まる錨の頂点表を 1 回だけ走査して、id ごとの体の座標を集める。 */
+/** `anchorTime` より新しい歴史の錨の頂点から、id ごとの座標を集める。 */
 function collectLaterBodies(
   histories: readonly { readonly series: AnchorSeries }[],
   anchorTime: TimePoint,

@@ -1,4 +1,4 @@
-// 背景地図の差し替え（FR-04）で、設定の画面のボタンと FileOpsController をつなぐ hook。
+// 背景地図の差し替えで、設定の画面のボタンと `FileOpsController` をつなぐ hook。
 
 import { useCallback, useRef } from 'react';
 import { BasemapStaging } from './basemap-staging';
@@ -9,14 +9,10 @@ export function useBasemapReplace(): {
   readonly registerBasemapReplace: BasemapReplaceHook;
   readonly handleRequestBasemapReplace: () => void;
 } {
-  // FR-04 ベースマップ差し替え結線 — the FileOpsController registers its replace RUNNER
-  // here (it owns the retained save bytes + the display push + the IPC api); the
-  // settings dialog's差し替えボタン invokes it through `onRequestBasemapReplace`. Held
-  // behind a ref so a registration does not re-render (the registerWindowClose
-  // pattern, 技術方針 2.3). Null until the controller registers / after unmount
-  // (教訓 5.2 全経路で破棄).
-  // 選んで設定の［保存］を待っている背景地図の画像と、背景地図の参照ごとのバイトの対応表
-  // （バグ狩り 2026-11-08-4 の 1-4）。FileOpsController と設定の確定が共有する 1 つ。
+  // 差し替えの処理は `FileOpsController` が登録する。登録で描き直さないよう、ref に置く。
+  //
+  // `basemapStagingRef` は、選んだ画像を設定の［保存］まで置いておく場所。`FileOpsController` と
+  // 設定の確定が共有する。
   const basemapStagingRef = useRef<BasemapStaging | null>(null);
   basemapStagingRef.current ??= new BasemapStaging();
   const basemapStaging = basemapStagingRef.current;
@@ -27,10 +23,7 @@ export function useBasemapReplace(): {
       basemapReplaceRef.current = null;
     };
   }, []);
-  // The stable request handler threaded to the settings dialog (via HelpToolsController).
-  // Always defined so the button is ENABLED in the live app — the runner registers on
-  // controller mount, before the user can open 設定 (FR-109 起動点). A silent no-op when
-  // no runner is registered (no U15 IPC bridge — honest degrade, never a crash).
+  // 設定の画面へ渡す。処理が登録されていなければ、何もしない。
   const handleRequestBasemapReplace = useCallback((): void => {
     void basemapReplaceRef.current?.();
   }, []);

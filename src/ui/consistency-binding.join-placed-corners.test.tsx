@@ -3,7 +3,7 @@
 //
 //   npx vitest run src/ui/consistency-binding.join-placed-corners.test.tsx
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency/index';
 import { buildSnapshot } from '../domain/editing/edit-flow';
@@ -20,6 +20,7 @@ import { F, Y, aggOf, calendar, hist, issues, leafOf, project, reopen, starts, v
 import { featuresAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 import { TOOL_ID } from './shell/tools';
+import { startAtOnce } from '../test-support/start-at-once';
 import { createRingEditBootstrap } from './tool-bootstraps';
 
 type Pt = readonly [string, number, number];
@@ -480,11 +481,13 @@ describe('動かしてできた境の途中に、隣が前から持つ頂点が�
     const ids = (ring: readonly Pt[]) => ring.map(([v]) => asVertexId(v));
     const added = kind === '穴' ? createHoleRing(asRingId('new'), ids(around), feature.shape.rings[0]!.id) : createTerritoryRing(asRingId('new'), ids(isle));
     let minted = 0;
-    const boot = createRingEditBootstrap(() => root, () => Y(1000), (prefix) => `${prefix}-new-${String((minted += 1))}`, () => true);
-    const outcome = boot.startProcess(buildSnapshot({
+    const boot = createRingEditBootstrap(() => root, () => Y(1000), (prefix) => `${prefix}-new-${String((minted += 1))}`, () => true, startAtOnce);
+    const finished = vi.fn<Parameters<typeof boot.startProcess>[2]>();
+    boot.startProcess(buildSnapshot({
       feature: withLeafShape(feature, createShape([...feature.shape.rings, added])), vertices: verts(kind === '穴' ? around : isle),
-    }), Y(1000), root);
-    if (outcome.kind !== 'processed' || outcome.result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(outcome));
+    }), Y(1000), finished);
+    const outcome = finished.mock.calls[0]![0];
+    if (outcome?.kind !== 'processed' || outcome.result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(outcome));
     expect(shapesAt(outcome.result.state, Y(1000)).get('T')![1]!.map((v) => v.id)).toContain('m');
     expect(outcome.result.state.histories[0]).toBe(root.histories[0]);
     sound(outcome.result.state);

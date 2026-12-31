@@ -1,9 +1,5 @@
-// 分割（`applySplitProposal`）と穴あけ（`applyDrillProposal`）の確定。どちらも `applyCarve` 1 本を通る（教訓 §5.44。
-// 違いは写しの詰め替えと、形を差し替える関数だけ）。継承する側の形の書き換え・新しい片の歴史・共有辺の切り口と角の
-// 付け替え・後の年に末端へ戻る上位領域の直轄領を扱う。
-//
-// 確定のファイルのうち、読み込むのは土台（`anchor-write.ts`）・頂点の後追い（`vertex-track-follow.ts`）・頂点の付け替え
-// （`vertex-remap-snap.ts`）・上位領域の後始末（`parent-settle.ts`）。純粋。
+// 分割と穴あけの確定。どちらも {@link applyCarve} を通り、違うのは提案の詰め替えと、形を差し替える
+// 関数だけ。
 
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import { applyPastEdit, resolveAt } from '../anchor-series';
@@ -83,13 +79,9 @@ import {
   materializeDestinationDirectDomain,
 } from './parent-settle';
 
-// --- split slice (U26 SplitEditProposal → inheritor update + new history) -------
-
 /**
- * 分割を確定する（FR-44 / FR-55 / FR-94）。継承先は同じ地物のまま、その年の形だけを変え、残りの片は、同じ年に始まる
- * 自分の歴史を持つ新しい地物になる。選び直しには、両方が入った `SplitEditProposal.touchedFeatureIds` を使う。
- *
- * 手順は穴あけと同じ {@link applyCarve}。その年に継承先が居なければ `root` をそのまま返す。純粋。
+ * 分割を確定する。元の地物を引き継ぐ側は、その年の形だけが変わる。残りの部分は、同じ年に始まる
+ * 新しい地物になる。その年に元の地物が存在しなければ `root` をそのまま返す。
  */
 export function applySplitProposal(
   root: DomainProject,
@@ -114,7 +106,7 @@ export function applySplitProposal(
   );
 }
 
-/** 元の地物が、いまと同じ形に戻る（か、存在しなくなる）時点。同じ形に戻る歴史の錨が無ければ null。 */
+/** 元の地物が、いまと同じ形に戻る（か、存在しなくなる）時点。無ければ null。 */
 function identicalLaterEnd(
   root: DomainProject,
   featureId: FeatureId,
@@ -142,14 +134,12 @@ function identicalLaterEnd(
     }
   }
   if (identicalStart === null) return null;
-  // 形同一の錨より前に元の地物が存在しなくなる年があれば、そこで終わる。終わりを付けた形も空の歴史の錨も同様に
-  // 扱う。対象は自身の履歴だけにする。ほかの履歴に残る古いコピーによって、不在期間が
-  // 埋まらないようにするためである。
+  // 同じ形の錨より前に元の地物が存在しなくなるなら、そこで終わる。見るのは自分の履歴だけ。
   const until = presentUntil(found.history, anchorTime, calendar);
   return until !== null && compareTime(until, identicalStart, calendar) < 0 ? until : identicalStart;
 }
 
-/** 時点 `at` から続けて存在する期間の終わり。終わりが無いか、その時点に存在しなければ null。 */
+/** `at` から続けて存在する期間の終わり。終わりが無いか、その時点に存在しなければ null。 */
 function presentUntil(history: FeatureHistory, at: TimePoint, calendar: Calendar): TimePoint | null {
   return featurePresence([history], history.featureId, calendar).find((iv) => insideAny(at, [iv], calendar))?.end ?? null;
 }
@@ -158,16 +148,16 @@ function presentUntil(history: FeatureHistory, at: TimePoint, calendar: Calendar
 export interface CarveEnd {
   readonly end: TimePoint;
   /**
-   * 終わる時点より古い年に、元の地物の別の記録があるか、元の地物が存在しない期間がある。その年からの重なりの
-   * 解決しだいで、もっと早く終わる。
+   * 終わる時点より古い年に、元の地物の別の記録か、存在しない期間がある。重なりの解決によっては、
+   * もっと古い年に終わる。
    */
   readonly mayEndEarlier: boolean;
 }
 
 /**
- * 分割・穴あけでできる地物が終わる時点。終わりを持たなければ null。解散した国の直轄領は、確定と同じく
- * ふつうの地物に戻した記録で調べ、直轄領に戻る年で区切る（{@link editDissolvedAt}）。直轄領だけの国は、国と直轄領の
- * 両方の記録で調べる（{@link carveTarget}）。
+ * 分割・穴あけでできる地物が終わる時点。終わらなければ null。解散した国の直轄領は、直轄領に戻る
+ * 年で区切る（{@link editDissolvedAt}）。直轄領だけの国は、国と直轄領の両方の記録で調べる
+ * （{@link carveTarget}）。
  */
 export function carveEndOf(
   root: DomainProject,
@@ -195,9 +185,8 @@ export function carveEndOf(
 }
 
 /**
- * 分割・穴あけを確定するための入力データ（{@link applyCarve}）。1 つの面情報の形を変更し（分割の継承先・穴をあけた
- * 元の地物）、同じ年に新しい地物を作る。2 つの形は 1 つの頂点表から組まれており（`piece-vertices.ts`）、境界線の
- * 頂点は両方が同じ id を参照する。
+ * 分割と穴あけを確定するための入力データ（{@link applyCarve}）。2 つの形は 1 つの頂点の表から
+ * 作られていて、境の頂点は同じ番号を参照する。
  */
 interface CarveSnapshot {
   /** 同じ地物のまま続く側（分割の継承先・穴をあけた元の地物）。 */
@@ -208,7 +197,7 @@ interface CarveSnapshot {
   readonly newFeatures: readonly LeafFeature[];
   /** 2 つの側の形が引く頂点の体の全部。 */
   readonly vertices: readonly Vertex[];
-  /** 旧→新の頂点の対応表（隣の面情報の参照を付け替える。FR-95）。 */
+  /** 元の番号から新しい番号への対応（隣の面の参照を付け替える）。 */
   readonly vertexRemap: VertexRemap;
   /** 元の辺の途中にできた頂点（その辺を共有する隣の面情報の辺にも入れる。FR-95）。 */
   readonly sharedEdgeCuts: readonly SplitSharedEdgeCut[];
@@ -219,12 +208,12 @@ interface CarveSnapshot {
 }
 
 /**
- * 分割・穴あけの確定（どちらも通る 1 本。教訓 §5.44）。続く側の地物は、自分の歴史の錨のその年の形だけを変え
- * （{@link reshapeInOwnHistory}）、新しくできる地物は同じ年に始まる自分の歴史を持つ。
+ * 分割と穴あけの確定。元の地物は自分の錨のその年の形だけを変え（{@link reshapeInOwnHistory}）、
+ * 新しい地物は同じ年に始まる自分の歴史を持つ。
  *
- * 切り口（隣と共有する辺の途中の頂点）は、その辺を引き、切り口が辺の上に乗る全部の年の歴史の錨へ、錨を挿さずに入れる
- * （B368）。id を作り直すのは、新しくできた地物が引く角のうち使い回せないものだけ（{@link keepOriginalVertexIds}）で、
- * その付け替えも同じように全部の年へ入れる。その年に続く側の地物が居なければ `root` をそのまま返す。純粋。
+ * 切り口は、その辺を引く全部の年の錨へ、錨を増やさずに入れる。番号を作り直すのは、新しい地物が
+ * 引く角のうち使い回せないものだけ（{@link keepOriginalVertexIds}）。元の地物がその年に
+ * 存在しなければ `root` をそのまま返す。
  */
 function applyCarve(
   root: DomainProject,
@@ -248,9 +237,9 @@ function applyCarve(
 }
 
 /**
- * 分割・穴あけの形を書き込む地物と、結果が止まる年。直轄領だけの国では、国か直轄領の新しい歴史の錨の年に、国の土地が
- * いまと同じなら、その年で新しい片が終わる（FR-44・45）。国が末端地物に戻る年は、国自身の形で比べる。それより古い年に
- * 国が存在しなくなるなら、そこで終わる。終了年だけなら片は続き、異なる土地との重なりは通常の競合解決に任せる。
+ * 形を書き込む地物と、結果が止まる年。直轄領だけの国では、国か直轄領の新しい錨の年に、国の土地が
+ * 現在と同じなら、その年で新しい部分が終わる。それより古い年に国が存在しなくなるなら、そこで
+ * 終わる。違う土地との重なりは、重なりの解決に任せる。
  */
 export function carveTarget(
   root: DomainProject,
@@ -284,11 +273,10 @@ function writeCarve(
   const vertices: readonly Vertex[] = snapshot.vertices;
   const vertexStore = createVertexStore(vertices);
 
-  // 0. 切り口を、その辺を引き、切り口が辺の上に乗る全部の歴史の錨へ、錨を挿さずに入れる（FR-95・B368。所有者の答え
-  // 「歴史の錨を増やさない」）。隣だけでなく、継承先の前後の錨にも入れる。隣の前の錨にだけ入れると、元の地物の辺の途中に
-  // 隣の頂点が乗る。分ける前の記録に当てるので、どの錨も元の id で辺を引いている。
-  // 前の年へ入れると、その年に新しい重なりや T 字ができる辺（`atAnchorOnly`。部品の `NOT_APPLIED.EarlierOverlap`・
-  // `NOT_APPLIED.EarlierTJunction`）は、手順 4・5 で、押した年（T）に錨を立てて入れる。
+  // 0. 切り口を、その辺を引く全部の錨へ、錨を増やさずに入れる。元の地物のほかの錨にも入れる
+  //    （隣にだけ入れると、元の地物の辺の途中に隣の頂点が乗る）。より古い年に入れると、
+  //    新しい重なりか、辺の途中に乗る頂点ができる辺（`atAnchorOnly`）は、手順 4・5 で、この年に錨を
+  //    立てて入れる。
   const mint = lazyMint(root, new Set(vertices.map((v) => idToString(v.id))));
   const { histories: seamed, atAnchorOnly, drawn } = insertSharedEdgeCutsOverTime(
     root.histories,
@@ -300,19 +288,16 @@ function writeCarve(
     mint,
   );
 
-  // 0b. **新しくできた地物も参照する角の付け替えを、同じ座標でその角を参照するすべての年の歴史の錨へ、新しい
-  // 歴史の錨を挿入せずに反映する**（B368 のS6）。吸着の記録も、年ごとの呼び名に揃える。より古い年へ入れられない組と、
-  // T だけを付け替えてもほかの地物の歴史の錨が増えない組（どちらも `remapAtAnchorOnly`）は、ここでは付け替えず、手順
-  // 3・5 の従来の方式で書き込む。
+  // 0b. 新しい地物も参照する角の付け替えを、同じ座標でその角を参照する全部の錨へ、錨を増やさずに
+  // 適用する。より古い年へ入れられない組と、この年だけを付け替えてもほかの地物の錨が増えない組
+  // （`remapAtAnchorOnly`）は、手順 3・5 で書く。
   const {
     histories: cornered,
     snapMarks,
     atAnchorOnly: remapAtAnchorOnly,
   } = renameCornersOverTime(seamed, root.snapMarks, snapshot, vertices, anchorTime, calendar);
 
-  // 1. Inheritor: update its shape at the anchor time (identity continues), in the
-  // inheritor's OWN history only ({@link reshapeInOwnHistory}). 継ぐ地物がその年に居なければ何も書かずに返す
-  // （確定は時刻の関門が断る）。
+  // 1. 元の地物の、その年の形を変える。存在しなければ何も書かない。
   const reshaped = reshapeInOwnHistory(
     cornered,
     snapshot.inheritorFeatureId,
@@ -324,16 +309,14 @@ function writeCarve(
   if (reshaped === undefined) return root;
   let histories: FeatureHistory[] = reshaped;
 
-  // 2. 新しくできる地物に、片ごとに自分の歴史を作る。k+1 個に分けると k 個できる（1 つの取り消し単位。HB3-5/19）。
-  // 新しくできた地物は、分けた年の錨を 1 本だけ持ち、終わりを持たない（B77。所有者の答え）。元の地物の終わりは写さない。
-  // 例外: 元の地物が、分ける前と幾何同一の形の錨を後の年に持つなら、その年には統一されていた記録なので、新しくできた
-  // 地物はその年で終わる（名前・色・所属だけが違う錨も形同一とみなす）。後の年の錨は書き換えず、競合の質問も出さない。
-  // その錨より前に元の地物が居なくなる年があれば、終わりはその年に合わせる。形の違う後の錨は、競合の質問で決める。
+  // 2. 新しい地物に、片ごとの歴史を作る。錨はこの年の 1 本だけで、終わりは無い。元の地物の終わりは
+  //    写さない。例外: 元の地物が、より新しい年に分割の前と同じ形の錨を持つなら、その年で終わる
+  //    （名前・色・所属だけが違う錨も同じ形とみなす）。それより前に元の地物が存在しなくなるなら、
+  //    その年で終わる。形の違う錨は、重なりの解決で決める。
   const later = identicalLaterEnd(root, snapshot.inheritorFeatureId, anchorTime, calendar);
   for (const nf of snapshot.newFeatures) {
-    // 新しい地物の頂点表には、その地物が参照する頂点だけを残す。すべてを入れると、参照していない頂点のコピーが残り、
-    // 後で元の地物や別の片の頂点を動かしたときに座標が食い違って、開いた際に `VertexCoordinateDivergence` になる。
-    // 境界線の頂点はこの地物も参照するため残る。
+    // 新しい地物が参照する頂点だけを残す。余分な写しが残ると、後で元の地物を動かしたときに座標が
+    // 食い違う。
     const newAnchor = anchorFor([nf], pruneVertexStore(vertexStore, [nf]), nf.id, anchorTime);
     const newHistory: FeatureHistory = {
       featureId: nf.id,
@@ -354,18 +337,14 @@ function writeCarve(
         : [...histories, newHistory];
   }
 
-  // 3. 共有頂点継続 (FR-95): 手順 0b で付け替えなかった組を、T に効いている全部の記録で付け替える
-  // （今までの書き方。T より前から続く記録には T の錨が立つ）。付け替えないと、新しい id を引く 2 つの地物と、元の id を
-  // 引く隣の共有が切れ、後で動かしたときに境が裂ける。
+  // 3. 手順 0b で付け替えなかった組を、T に効いている全部の記録で付け替える。しないと、
+  //    元の番号を引く隣との共有が切れる。
   histories = applyVertexRemapToHistories(histories, remapAtAnchorOnly, vertices, anchorTime, calendar);
 
-  // 4. 手順 0 で入れなかった辺（`atAnchorOnly`）の切り口を、T の時点で効いている隣の錨へ入れる（今までの書き方。
-  // 隣の T を覆う錨が T より前から効いていれば、T に錨が立つ）。
+  // 4. 手順 0 で入れなかった切り口（`atAnchorOnly`）を、T に効いている隣の錨へ入れる。
   histories = insertSeamsAtAnchor(histories, atAnchorOnly, snapshot, anchorTime, calendar, root.snapMarks);
 
-  // 5. 手順 3 の付け替えと手順 4 の切り口を、T より後ろの錨へも引き継ぐ。3・4 は T に効いている錨しか触らないので、隣が
-  // 後ろに錨を持つと、そこで共有が切れる。新しくできた地物は終わりを持たない（B77）ので、元の地物の終わりでも区切らず、
-  // 隣と継承先の後ろの錨の全部へ持ち込む（B278）。
+  // 5. 手順 3・4 を、T より後の錨へも引き継ぐ。しないと、隣がより新しい錨を持つ所で共有が切れる。
   histories = carrySplitIntoLaterAnchors(
     histories,
     snapshot,
@@ -377,7 +356,7 @@ function writeCarve(
     root.snapMarks,
   );
 
-  // 5b. 1〜2 点で世界を一周する輪の辺を割った点は、できた片のほかの辺にも乗ることがある（飛び地が同じ輪と隣り合う面）。
+  // 5b. 1〜2 点で世界を一周する輪の辺を割った点は、できた片のほかの辺にも乗ることがある。
   if (drawn !== undefined) {
     histories = shareSplitVertices(root.histories, histories, drawn, anchorTime, calendar, root.snapMarks, () => asVertexId(mint('v')));
   }
@@ -388,10 +367,9 @@ function writeCarve(
       ? withHistories(root, histories)
       : { ...withHistories(root, histories), snapMarks };
 
-  // 7. 上位領域が後の年に形を持つ末端へ戻る記録を持つなら、その記録を集約地物と直轄領に作り替える（FR-37）。新しくできた
-  // 地物は終わりを持たない（B77）ので、その年にも下位領域として居る。作り替えないと、形と下位領域の両方を持つ末端が残り、
-  // 開き直すと修復を聞かれる（B74）。所属変更・合体と同じ {@link materializeDestinationDirectDomain} を使う。直轄領は、
-  // 末端の形から新しくできた地物の分を引いた残りで、作れなければ確定を断る。
+  // 7. 上位領域が、より新しい年に形を持つ末端へ戻る記録を持つなら、集約地物と直轄領に作り替える。
+  //    新しい地物がその年にも下位領域として存在するので、しないと、形と下位領域の両方を持つ記録が
+  //    残る。作れなければ確定を断る。
   const parentIds = new Set<FeatureId>();
   for (const nf of snapshot.newFeatures) if (nf.parentId !== undefined) parentIds.add(nf.parentId);
   let settled: readonly FeatureHistory[] = renamed.histories;
@@ -412,13 +390,12 @@ function writeCarve(
 }
 
 /**
- * 新しくできた地物が引かない角は、元の頂点の id を使い続ける（B368）。確定の材料は、T より後ろの錨に出てくる元の頂点を
- * 新しい id に作り直す（`vertex-reuse.ts`）。これは、新しくできた地物が元の id を引き、後の年に同じ id が 2 つの座標を
- * 持つのを防ぐためで、続く側の地物だけが引く角では起きない。作り直したままにすると、隣と後の年の歴史の錨と吸着の記録を
- * 全部付け替えることになり、隣に歴史の錨が増える。
+ * 新しい地物が引かない角は、元の番号を使い続ける。作り直した番号のままにすると、隣と、
+ * より新しい年の錨と、吸着の記録を全部付け替えることになり、隣の錨が増える。
  *
- * 戻すのは、新しい id を新しくできた地物が引かず、その id へ寄る元の id が 1 つだけのもの。同じ座標の別の id を 1 つに
- * まとめる付け替えと、使い回した元の頂点へ寄せる付け替えは戻さない。新しい地物が引く角は、動きを辿れるように、作り直す前の頂点を返す。
+ * 戻すのは、新しい番号へ寄る元の番号が 1 つだけのもの。同じ座標の頂点を 1 つにまとめる付け
+ * 替えと、使い回した元の頂点へ寄せる付け替えは戻さない。新しい地物が引く角は、
+ * 動きをたどれるよう、作り直す前の頂点を返す。
  */
 function keepOriginalVertexIds(
   root: DomainProject,
@@ -458,12 +435,10 @@ function keepOriginalVertexIds(
 }
 
 /**
- * 分割・穴あけの角の付け替え（{@link applyCarve} の手順 0b）。組（元の id → 新しい id）ごとに、その角を同じ座標で引く
- * 全部の歴史の錨で付け替える（{@link renameVertexAtSamePoint}。錨は増えない）。後の年に角が動いていれば、その年の錨は
- * 元の id のまま残る。吸着の記録も年ごとの呼び名に揃える（`renameInSnapMarks`）ので、前の年にその角へ吸着した地物は、
- * 動く年から元の地物の側の角に付いて行く。
- *
- * 部品が書かなかった組は `atAnchorOnly` に返し、T と後の年だけを付け替える。純関数。
+ * 角の付け替えを、同じ座標でその角を参照する全部の錨に適用する（{@link renameVertexAtSamePoint}。
+ * 手順0b）。より新しい年に角が動いていれば、その年の錨は元の番号のまま残る。吸着の記録も年ごとの
+ * 番号にそろえるので、より古い年にその角へ吸着した地物は、動く年から元の地物の角に付いて行く。
+ * 書けなかった組は `atAnchorOnly` に返す。
  */
 function renameCornersOverTime(
   histories: readonly FeatureHistory[],
@@ -492,7 +467,7 @@ function renameCornersOverTime(
     everyFeature,
     snapshot.inheritorFeatureId,
   );
-  // 付け替え先が、使い回した元の頂点（分ける前の元の地物が引いていた頂点）か、作り直した id か。
+  // 付け替え先が、使い回した元の頂点か、作り直した番号か。
   const owner = findHistoryIn(histories, snapshot.inheritorFeatureId);
   const at = owner === undefined ? undefined : resolveAt(owner.history.series, anchorTime, calendar);
   const reused = at?.kind === 'present' ? at.entry.anchor.snapshot.vertices.byId : undefined;
@@ -511,20 +486,18 @@ function renameCornersOverTime(
 }
 
 /**
- * 全部の年へ入れられなかった付け替え（`remap`）と切り口（`atAnchorOnly`）を、T より後ろの錨へ引き継ぐ（歩き方は
- * {@link carryIntoLaterAnchors}）。各履歴の後ろの錨を古い順に見て、錨ごとに決める（B144・B145）。
+ * 全部の年へ入れられなかった付け替え（`remap`）と切り口（`atAnchorOnly`）を、T より後の錨へ
+ * 引き継ぐ。錨ごとに次を行う。
  *
- * - (a) 付け替え: 体の座標が、分けた結果の新しい体と同じ id だけを付け替える（{@link repointSnapshotWhereUnmoved}）。
- *   動いている錨で付け替えると、分けた年の座標のまま続く新しい地物と、同じ年に同じ id の体が食い違う。先の錨で元の座標に
- *   戻っていれば、また付け替える。
- * - (b) 切り口: その錨の辺の上に乗る隣の輪へ入れる。継承先には入れない。
- * - (c) 動いた角の新しい頂点: 後の年に角が動いていて付け替えられず、その新しい頂点が、元の id を端とする辺の途中に乗るなら、
- *   その辺へ入れる（B278）。手順 0b で付け替えた組でも、動いた錨だけは元の id のまま残るので、対象は `snapshot.vertexRemap`
- *   の全体から拾う。継承先にも入れるが、新しくできた地物には入れない。領土リングを新しく壊す錨では (c) だけを入れず
- *   （B383）、継承先の分だけが壊すなら、隣の分は残す。
- * - その頂点を引かない錨は、触らずに先へ進む（B144）。頂点表に関係する id が無い錨は、地物を歩かずに飛ばす。
+ * - (a) 付け替え: 座標が、分割した結果と同じ番号だけを付け替える
+ *   （{@link repointSnapshotWhereUnmoved}）。動いた錨で付け替えると、新しい地物と座標が
+ *   食い違う。
+ * - (b) 切り口: その錨の辺に乗る隣の輪へ入れる。元の地物には入れない。
+ * - (c) 動いた角の新しい頂点: 角が動いていて付け替えられず、新しい頂点が、元の番号を端とする辺の
+ *   途中に乗るなら入れる。元の地物にも入れるが、新しい地物には入れない。輪を壊す錨では入れない。
+ *   元の地物の分だけが壊すなら、隣の分は残す。
  *
- * 純関数。変化の無い履歴は同じ値を返す。
+ * 関係する番号が頂点の表に無い錨は飛ばす。
  */
 function carrySplitIntoLaterAnchors(
   histories: readonly FeatureHistory[],
@@ -552,8 +525,7 @@ function carrySplitIntoLaterAnchors(
     edgeFrom: cutEdgeOf(group, snapshot.vertexRemap, marks, anchorTime, calendar),
     seamIds: new Set(group.seams.map((s) => s.vertex.id)) as ReadonlySet<VertexId>,
   }));
-  // 頂点表にこのどれかが無い歴史の錨では、付け替えも切り口の追加も起きない（写しの頂点表は参照する id
-  // をすべて含む。§5.31）。
+  // 頂点の表にこのどれも無い錨では、何も起きない。
   const relevant = new Set<VertexId>(remappedOldIds(remap));
   for (const { from } of movedCorners) relevant.add(from);
   const mayHoldCutEdge = (store: VertexStore, start: TimePoint): boolean =>
@@ -564,25 +536,22 @@ function carrySplitIntoLaterAnchors(
 
   const rewrite = (snap: AnchorSnapshot, entry: { readonly start: TimePoint }): AnchorSnapshot | null => {
     if (!storeHoldsAny(snap.vertices, relevant) && !mayHoldCutEdge(snap.vertices, entry.start)) return null;
-    // (a) 付け替え。座標が同じ錨だけ（A5 の作法: 地物ごとに自分の id を 1 度だけ歩く）。
+    // (a) 付け替え。
     const repointed = repointSnapshotWhereUnmoved(snap, remap, newBodies, splitVertices, NO_FEATURES);
     let features: readonly Feature[] = repointed.features;
     let store: VertexStore = repointed.store;
     let touched = repointed.touched;
-    // B383: 切り口を入れる前のスナップショット。入れた結果が領土リングを新しく壊すなら、付け替え
-    // (a) は残して切り口 (b) だけをこの歴史の錨へ入れない。
+    // 切り口を入れる前の記録。輪を新しく壊すなら、(b) だけをやめてここへ戻す。
     const beforeSeams = createAnchorSnapshot(features, store);
-    // (b) 手順 0 で入れなかった辺の切り口（従来の方式）: 両端が連続して並び、切り口がその歴史の錨の辺の上に乗る隣の
-    // 輪へ入れる。継承先には入れない（従来と同じ。B278）。
+    // (b) 切り口。元の地物には入れない。
     for (const { group, edgeFrom, seamIds } of seamEdges) {
       const edge = edgeFrom(entry.start);
       const takes = features.some(
         (f) => f.id !== inheritorId && hasUncutEdge(f, edge, seamIds, SPLIT_SEAM_HOLDERS, store),
       );
-      if (!takes) continue; // この錨はこの辺を引かない（B144: 飛ばして先へ）。
+      if (!takes) continue;
       const before = store;
-      // 見つけた辺の両端で、その歴史の錨の辺の上に乗る切り口だけを選ぶ（後ろの歴史の錨では端が動いていることがある。
-      // B145）。1 つも乗らない輪には入れない。
+      // その錨の辺に乗る切り口だけを選ぶ。より新しい錨では端が動いていることがある。
       const pick = (a: VertexId, b: VertexId): readonly SeamInsertion[] =>
         seamsOnEdge(group.seams, before, a, b, edge);
       let inserted = false;
@@ -592,10 +561,9 @@ function carrySplitIntoLaterAnchors(
         if (out !== f) inserted = true;
         return out;
       });
-      // 辺は引いているが切り口が 1 つも乗らない錨（端が動いた。B145）は、この錨だけ入れない。
+      // 切り口が 1 つも乗らない錨には入れない。
       if (!inserted) continue;
-      // 頂点表へは、実際に使われた切り口の頂点データだけを追加する（使われなかった切り口の頂点
-      // データを参照されないまま残さない）。
+      // 使われた切り口だけを頂点の表に足す。
       const cited = new Set<VertexId>(next.flatMap((f) => referencedVertexIds(f)));
       features = next;
       store = createVertexStore([
@@ -604,15 +572,14 @@ function carrySplitIntoLaterAnchors(
       ]);
       touched = true;
     }
-    // B383 の守りは段階ごとに当てる。(b) が壊す錨では (a) だけを残し、その写しへ (c) を試す。
+    // (b) が壊す錨では (a) だけを残し、そこへ (c) を試す。
     let base = createAnchorSnapshot(features, store);
     let baseTouched = touched;
     if (touched && snapshotBreaksRingHierarchy(beforeSeams, base)) {
       base = beforeSeams;
       baseTouched = repointed.touched;
     }
-    // (c) 動いた角の新しい頂点を、隣の辺の途中へ入れる（B278 の残り）。継承先の分は段階を分ける。
-    // 制約に抵触したら継承先の分だけを見送り、隣の分は残す。
+    // (c) 動いた角の新しい頂点。元の地物の分は後に分け、壊すならそれだけをやめる。
     let result = base;
     let resultTouched = baseTouched;
     const withCorners = insertMovedCorners(base, movedCorners, excludedIds);
@@ -640,11 +607,10 @@ function carrySplitIntoLaterAnchors(
 }
 
 /**
- * 動いた角の新しい頂点を、隣の辺の途中に挿入する（B278。{@link carrySplitIntoLaterAnchors} の (c)）。対象は
- * `excludedIds` に無い面情報（`onlyId` があればその地物だけ）のうち、元の id を端点とする辺で、新しい頂点が途中に乗る
- * （{@link liesMidEdge}）ものである。元の id を端点とする辺に絞るため、近くを通るだけの無関係な辺は変わらない。その
- * 歴史の錨の頂点表が新しい id を別の座標で持つ組は挿入しない。同じ辺に乗る頂点は、まとめて 1 回で挿入する（1
- * つずつでは辺の両端が連続しなくなる）。1 つも挿入されなければ null を返す。純関数。
+ * 動いた角の新しい頂点を、元の番号を端とする辺の途中に入れる
+ * （{@link carrySplitIntoLaterAnchors} の (c)）。端で絞るので、近くを通るだけの辺は変わらない。
+ * 対象は `excludedIds` に無い面（`onlyId` があればその地物だけ）。その錨が新しい番号を別の座標で
+ * 持つ組は入れない。同じ辺の頂点は、まとめて 1 回で入れる。1 つも入らなければ null。
  */
 function insertMovedCorners(
   snap: AnchorSnapshot,
@@ -726,12 +692,11 @@ function insertMovedCorners(
   return createAnchorSnapshot(features, store);
 }
 
-/** {@link repointSnapshotWhereUnmoved} で、どの地物も飛ばさないときに渡す空の組。 */
 const NO_FEATURES: ReadonlySet<FeatureId> = new Set<FeatureId>();
 
 /**
- * 切り口のうち、頂点表 `store` での辺 a–b の途中に乗るものだけを返す（B145。より新しい年の歴史の錨で辺が縮むと、
- * 外側の切り口だけが外れるので、1 つずつ確かめる）。端の頂点の実体がなければ、確かめられないので空を返す。
+ * 辺 a–b の途中に乗る切り口だけを返す。より新しい錨で辺が縮むと、外側の切り口だけが外れるので、
+ * 1 つずつ調べる。端の頂点が無ければ空。
  */
 function seamsOnEdge(
   seams: readonly SeamInsertion[],
@@ -755,8 +720,8 @@ function carvedFaces(snapshot: CarveSnapshot, target: LeafFeature): readonly Sto
 }
 
 /**
- * できた側の頂点のうち、世界を一周する輪の辺を割った点でないもの。元の地物の角と、2 つ以上の側が参照する分断線の上の
- * 点および切り口である。割った点は 1 つの側だけが参照する。
+ * 新しくできた側の頂点のうち、世界を一周する輪の辺を割った点でないもの。割った点は 1 つの側だけが
+ * 参照する。
  */
 function drawnVertices(snapshot: CarveSnapshot, target: LeafFeature): ReadonlySet<VertexId> {
   const once = new Set<VertexId>();
@@ -768,22 +733,17 @@ function drawnVertices(snapshot: CarveSnapshot, target: LeafFeature): ReadonlySe
 }
 
 /**
- * 分割・穴あけの切り口を、全部の年の歴史の錨へ、錨を挿さずに入れる（FR-95・B368。{@link insertCollinearVertex}）。隣の
- * 前後の錨、継承先の前後の錨、T に居ない地物の記録も対象にする。切り口は辺の途中に一直線に乗るので、どの年の形も
- * 変わらない。
+ * 切り口を、その辺を引く全部の年の錨へ、錨を増やさずに入れる（{@link insertCollinearVertex}）。
+ * 切り口は辺の途中に一直線に乗るので、どの年の形も変わらない。
  *
- * - 辺ごとに、切り口をまとめて 1 回で入れる（{@link groupSharedEdgeCuts}。1 つずつでは、辺の両端が続かなくなる）。
- * - 辺の両端は、元の id と付け替えた後の id の組で渡す（{@link endpointVariants}。隣が付け替えた後の id で辺を引いている
- *   ことがある）。
- * - 元の地物のほかに、その辺を引く面情報がどの錨にも無ければ、何もしない。
- * - 面情報だけに入れる（面情報は面情報とだけ頂点を共有する。FR-30）。
- * - 切り口の id が同じ年に別の座標で記録にある錨には、入れられない。境がつながらないまま残り、データ整合性チェックが
- *   知らせる。
- * - 前の年へ入れると、その年に新しい重なりか T 字ができる辺は入れず、`atAnchorOnly` に返す。斜めの辺で目盛りに丸めた
- *   切り口がわずかに外へ出て、境を同じ頂点で共有しない隣と重なる形などである。呼び手は、押した年に錨を立てて入れる
- *   （{@link insertSeamsAtAnchor}・{@link carrySplitIntoLaterAnchors}）。
+ * - 切り口は、辺ごとにまとめて 1 回で入れる（{@link groupSharedEdgeCuts}）。
+ * - 辺の両端は、元の番号と付け替えた後の番号の組で渡す（{@link endpointVariants}）。
+ * - 元の地物のほかにその辺を引く面が無ければ、何もしない。
+ * - 切り口の番号が、同じ年に別の座標で記録にある錨には入れない。
+ * - より古い年に入れると新しい重なりなどができる辺は、入れずに `atAnchorOnly` に返す。
+ *   斜めの辺では、丸めた切り口がわずかに外へ出て、境を共有しない隣と重なることがある。
  *
- * 分ける前の記録（`root.histories`）へ当てる（{@link applyCarve} の手順 0）。純粋。
+ * 分割の前の記録に当てる（{@link applyCarve} の手順 0）。
  */
 function insertSharedEdgeCutsOverTime(
   histories: readonly FeatureHistory[],
@@ -796,7 +756,7 @@ function insertSharedEdgeCutsOverTime(
 ): {
   readonly histories: readonly FeatureHistory[];
   readonly atAnchorOnly: readonly SharedEdgeCutGroup[];
-  /** 切り口の乗る辺を 1〜2 点で世界を一周する輪が持つときの、{@link drawnVertices}。持たなければ undefined。 */
+  /** 切り口の乗る辺を 1〜2 点で世界を一周する輪が持つときの、{@link drawnVertices}。 */
   readonly drawn: ReadonlySet<VertexId> | undefined;
 } {
   if (snapshot.sharedEdgeCuts.length === 0) return { histories, atAnchorOnly: [], drawn: undefined };
@@ -811,9 +771,8 @@ function insertSharedEdgeCutsOverTime(
   let drawn = target !== undefined && groups.some(({ way }) => way !== undefined) ? drawnVertices(snapshot, target.feature) : undefined;
   const cutEdges = groups.map((group) => edgeOf(group)(anchorTime));
   const isCutEdge = (p: VertexId, q: VertexId): boolean => cutEdges.some(({ a, b }) => (a.has(p) && b.has(q)) || (a.has(q) && b.has(p)));
-  // 分割した点は、切り口の乗る辺とは両端が異なる辺を持つ面とも共有する（両端が同じ辺には、後続の処理で切り
-  // 口をまとめて入れる）。相手側へ先に入れる（元の地物のより古い年へ先に入れると、相手の辺の途中に乗る頂点が
-  // 新しくできてしまい、処理が拒否する）。
+  // 割った点は、両端が違う辺を持つ面とも共有する（両端が同じ辺には、後でまとめて入れる）。隣へ先に
+  // 入れる。元の地物のより古い年へ先に入れると、隣の辺の途中に乗る頂点が新しくできて拒否される。
   let result: readonly FeatureHistory[] = target === undefined || drawn === undefined
     ? histories
     : shareAlongBorders(histories, carvedFaces(snapshot, target.feature), drawn, anchorTime, calendar, marks, mintVertex, (p, q) => !isCutEdge(p, q));
@@ -821,8 +780,8 @@ function insertSharedEdgeCutsOverTime(
   const held = groups.filter((group) =>
     edgeHeldByAnother(histories, group.featureId, edgeOf(group), new Set(group.seams.map((s) => s.vertex.id))) ||
     (splitsShared && group.way?.long === true));
-  // 2 点の一周の輪では、短いほうの辺に切り口が入ると、長いほうの辺を割る点も必要になる。先に入れて、輪を正しく読み
-  // 取れる形に保つ。
+  // 2 点の一周の輪では、短いほうの辺に切り口が入ると、長いほうの辺を割る点も必要になる。先に
+  // 入れて、輪を妥当な形に保つ。
   const long = groups.filter((group) => group.way?.long === true && held.some(({ ringId }) => ringId === group.ringId));
   for (const cut of long.length === 0 ? held : [...long, ...held.filter((g) => !long.includes(g))]) {
     const group = long.includes(cut) ? withLongGapsSplit(cut, target!, result, anchorTime, calendar, mintVertex) : cut;
@@ -853,9 +812,8 @@ function insertSharedEdgeCutsOverTime(
 }
 
 /**
- * 1〜2 点で世界を一周する輪の長い辺の切り口に、切り口どうしの間（両端の角との間も含む）に残る半周以上の辺を分割する
- * 点を足す。できた片が 2 点の輪なら半周以上の辺のまま表現できるため、片には分割点が不要。同じ辺を持つ隣接面は 3
- * 点以上の輪になるため必要。
+ * 1〜2 点で世界を一周する輪の長い辺で、切り口どうしの間に半周以上の辺が残るなら、割る点を足す。
+ * 同じ辺を持つ隣は 3 点以上の輪になるので要る。できた片が 2 点の輪なら要らない。
  */
 function withLongGapsSplit(
   group: SharedEdgeCutGroup,
@@ -909,8 +867,8 @@ function heldByShortRing(histories: readonly FeatureHistory[], group: SharedEdge
 }
 
 /**
- * 2 点で世界を一周する輪も参照する辺へ、切り口を 1 つずつ入れる。1 つ目で輪が 3 点になり、もう 1 本の長い辺を
- * 割る（{@link insertVertexIntoAreaEdge}）。
+ * 2 点の一周の輪も参照する辺へ、切り口を 1 つずつ入れる。1 つ目で輪が 3 点になり、もう 1 本の長い
+ * 辺も割る（{@link insertVertexIntoAreaEdge}）。
  */
 function insertIntoShortRings(
   histories: readonly FeatureHistory[],
@@ -939,10 +897,7 @@ function insertIntoShortRings(
   return result;
 }
 
-/**
- * 地物 `owner` のほかの面情報が、どれかの履歴のどれかの歴史の錨で辺 a–b（まだ切り口の入っていない辺）を
- * 参照するかどうか。
- */
+/** 地物 `owner` のほかの面が、どれかの錨で辺 a–b を引いているか。 */
 function edgeHeldByAnother(
   histories: readonly FeatureHistory[],
   owner: FeatureId,
@@ -960,8 +915,8 @@ function edgeHeldByAnother(
 }
 
 /**
- * 手順 0 で入れなかった辺の切り口を、T に効いている隣の歴史の錨へ入れる（{@link insertSeamsIntoNeighbour}）。手順 3
- * で隣の端が付け替わっていることがあるため、両端は元の id と付け替えた後の id の組で探す。純粋関数。
+ * 手順 0 で入れなかった切り口を、T に効いている隣の錨へ入れる
+ * （{@link insertSeamsIntoNeighbour}）。
  */
 function insertSeamsAtAnchor(
   histories: readonly FeatureHistory[],
@@ -983,9 +938,8 @@ function insertSeamsAtAnchor(
         anchorTime,
         calendar,
       );
-      // ここは操作年に有効な歴史の錨への挿入であるため、B383 の制約は適用しない。挿入すれば境界が
-      // 揃って重なりは消え、穴のはみ出しは確定時の検証（B85）が拒否する。制約を適用すると重なりが
-      // 残り、競合解決の画面が先に表示されてしまう。
+      // 入れれば境がそろって重なりが消えるので、ここでは輪の検査をしない。穴のはみ出しは、確定時の
+      // 検査で拒否する。
       return candidate;
     });
   }
@@ -993,9 +947,8 @@ function insertSeamsAtAnchor(
 }
 
 /**
- * 共有辺 1 本の切り口をすべて、隣の履歴の同じ辺へ 1 回で入れる。ここでいう隣とは、切られた地物のほかに、両端の id を
- * 連続して参照する地物である。1 つずつ入れると、1 つ目で両端が連続しなくなり、2 つ目以降が入らない。その年に同じ辺が
- * 無ければ、履歴をそのまま返す。純粋関数。
+ * 1 本の辺の切り口をすべて、隣の同じ辺へ 1 回で入れる。1 つずつでは、1 つ目で両端が続かなくなる。
+ * その年に同じ辺がなければ、そのまま返す。
  */
 function insertSeamsIntoNeighbour(
   history: FeatureHistory,
@@ -1032,22 +985,18 @@ function insertSeamsIntoNeighbour(
   return { featureId: history.featureId, series: updatedSeries };
 }
 
-/** All seam nodes that land on ONE original shared edge of ONE target feature. */
+/** 1 つの地物の 1 本の辺に乗る、全部の切り口。 */
 interface SharedEdgeCutGroup {
   readonly featureId: FeatureId;
   readonly ringId: RingId;
   readonly edgeStartVertexId: VertexId;
   readonly edgeEndVertexId: VertexId;
-  /** 1〜2 点で世界を一周する輪の辺の、始まりから終わりへの進み方。両端だけで決まる辺では undefined。 */
+  /** 1〜2 点で世界を一周する輪の辺の進み方。両端だけで決まる辺では undefined。 */
   readonly way: EdgeWay | undefined;
   readonly seams: readonly SeamInsertion[];
 }
 
-/**
- * 共有辺の途中の切り口を、元の辺（対象の地物と、両端の頂点 id。向きは問わない）ごとにまとめる。同じ辺を 2 度切っても
- * 1 組になる。切り口の頂点は、丸めた座標をキーにして引く。辺に沿って並べるのは挿入時なので、ここでの順序は問わない。
- * 純粋関数。
- */
+/** 切り口を、元の辺（地物と両端の頂点。向きは問わない）ごとにまとめる。 */
 function groupSharedEdgeCuts(
   cuts: readonly SplitSharedEdgeCut[],
   splitVertices: readonly Vertex[],
@@ -1057,21 +1006,19 @@ function groupSharedEdgeCuts(
   const order: string[] = [];
   for (const cut of cuts) {
     const seam = findVertexAtCoordinate(splitVertices, cut.cutCoordinate);
-    // 切り口は分割の片の頂点から作るので、見つからなければ作り方の不具合である。そのまま無視すると、隣の辺に点が
-    // 入らず T 字のつなぎ目が残るため、例外を投げて止める。本番では `runGuarded` が「内部エラー」のメッセージに変え、
-    // 確定させない。
+    // 切り口は片の頂点から作るので、必ず見つかる。見つからないまま進むと、隣の辺に点が
+    // 入らないので、例外を投げて確定を止める。
     if (seam === undefined) {
       throw new Error(
         `U44: split shared-edge cut at (${String(cut.cutCoordinate.lon)}, ${String(cut.cutCoordinate.lat)}) has no piece vertex (FR-95; the neighbour edge would keep a T-junction)`,
       );
     }
-    // Order-independent edge key: the same physical edge yields the same key whether the
-    // geometry recorded it as (start,end) or (end,start).
+    // 向きによらない辺のキー。
     const lo = idToString(cut.edgeStartVertexId) <= idToString(cut.edgeEndVertexId)
       ? cut.edgeStartVertexId
       : cut.edgeEndVertexId;
     const hi = lo === cut.edgeStartVertexId ? cut.edgeEndVertexId : cut.edgeStartVertexId;
-    // 2 点の一周の輪は同じ両端の辺を 2 本持つ。半周以上の辺は、始まりから東へ進むかで分ける。
+    // 2 点の一周の輪は、同じ両端の辺を 2 本持つ。半周以上の辺は、始まりから東へ進むかで分ける。
     const way = wayOf(cut);
     const long = way?.long === true ? [String(way.eastward === (lo === cut.edgeStartVertexId))] : [];
     const key = stringTupleKey([idToString(cut.featureId), idToString(lo), idToString(hi), ...long]);
@@ -1088,7 +1035,7 @@ function groupSharedEdgeCuts(
       byKey.set(key, group);
       order.push(key);
     }
-    // Skip a duplicate seam node (same coordinate recorded twice for one edge).
+    // 同じ辺に同じ座標が 2 度あれば飛ばす。
     if (group.seams.some((s) => samePointAcrossSeam(s.coordinate, cut.cutCoordinate))) continue;
     group.seams.push({ vertex: seam, coordinate: cut.cutCoordinate });
   }
@@ -1097,15 +1044,15 @@ function groupSharedEdgeCuts(
     .filter((g): g is SharedEdgeCutGroup & { seams: SeamInsertion[] } => g !== undefined);
 }
 
-/** The original id plus its remap image (so a matcher catches both pre/post repoint). */
+/** 元の番号と、付け替えた後の番号の組。 */
 function endpointVariants(id: VertexId, remap: VertexRemap): ReadonlySet<VertexId> {
   const mapped = remap.get(id);
   return new Set(mapped === undefined ? [id] : [id, mapped]);
 }
 
 /**
- * 切り口の組が乗る辺。両端は、元の id と付け替えた後の id の組で渡す（同じ座標の別 id を 1 つにまとめる付け替えでは、
- * 隣が付け替えた後の id で辺を参照している）。ほかの年の歴史の錨は、その年の呼び名で探す（{@link edgeOverTime}）。
+ * 切り口の組が乗る辺。両端は、元の番号と付け替えた後の番号の組で渡す。ほかの年の錨は、
+ * その年の番号で探す（{@link edgeOverTime}）。
  */
 function cutEdgeOf(
   group: SharedEdgeCutGroup,
@@ -1122,13 +1069,10 @@ function cutEdgeOf(
   return edgeOverTime(marks, edge, anchorTime, calendar);
 }
 
-/**
- * 分割・穴あけの切り口を入れる対象。面情報だけ（分ける対象は面情報で、面情報は面情報とだけ頂点を共有する。FR-30。
- * 線情報がその辺を参照することは無い）。
- */
+/** 切り口は面だけに入れる。面は線と頂点を共有しない。 */
 const SPLIT_SEAM_HOLDERS: EdgeHolderOptions = { areasOnly: true };
 
-/** The split's minted vertex whose coordinate matches the seam (quantize-aligned). */
+/** 片の頂点のうち、座標が切り口と同じもの。 */
 function findVertexAtCoordinate(
   vertices: readonly Vertex[],
   coordinate: WorldCoordinate,
@@ -1136,7 +1080,7 @@ function findVertexAtCoordinate(
   return vertices.find((v) => samePointAcrossSeam(v.coordinate, coordinate));
 }
 
-/** Swap the inheritor's shape; throws if the inheritor is not a leaf (FR-44). */
+/** 元の地物の形を差し替える。面でなければ例外。 */
 function applyInheritorShape(feature: Feature, snapshot: SplitEditProposal): LeafFeature {
   if (feature.kind !== 'leaf') {
     throw new Error('U44: split inheritor must be a leaf feature (FR-44)');
@@ -1144,17 +1088,12 @@ function applyInheritorShape(feature: Feature, snapshot: SplitEditProposal): Lea
   return withLeafShape(feature, snapshot.inheritorShape);
 }
 
-// --- drill slice (U27 DrillEditProposal → holed original + new feature) ----------
-
 /**
- * 穴あけによる新地物生成を確定する（FR-45 / FR-94）。元の地物は、その年の形だけが穴のあいた形に変わり、くり抜いた範囲は、
- * 同じ年に始まる新しい地物になる。手順は分割と同じ {@link applyCarve} で、元の地物が分割の継承先に当たる。穴の縁の頂点は、
- * 元の地物の穴リングと新しい地物の領土リングが同じ id で引く（B281）。
+ * 穴あけを確定する。元の地物は、その年の形だけが穴のあいた形に変わる。くり抜いた範囲は、
+ * 同じ年に始まる新しい地物になる。穴の縁の頂点は両方が同じ番号で引く。
  *
- * 範囲が元の地物の中に収まっていれば、隣の面情報の記録は触らない。元の外周の角や辺に内側から接するときは、分割と同じに
- * 隣へも頂点を入れる（B317・B318・B368）。両方の錨の頂点表には、それぞれの地物が引く頂点だけを残す。
- *
- * その年に元の地物が居なければ `root` をそのまま返す。純粋。
+ * 元の外周の角や辺に内側から接するときは、分割と同じく隣へも頂点を入れる。その年に元の地物が
+ * 存在しなければ `root` をそのまま返す。
  */
 export function applyDrillProposal(
   root: DomainProject,
@@ -1179,7 +1118,7 @@ export function applyDrillProposal(
   );
 }
 
-/** Swap the original's shape to the holed shape; throws if it is not a leaf (FR-45). */
+/** 元の地物の形を、穴のあいた形に差し替える。面でなければ例外。 */
 function applyDrilledShape(feature: Feature, snapshot: DrillEditProposal): LeafFeature {
   if (feature.kind !== 'leaf') {
     throw new Error('U44: drill target must be a leaf feature (FR-45)');

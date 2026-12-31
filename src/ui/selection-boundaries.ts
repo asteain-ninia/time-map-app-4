@@ -1,4 +1,4 @@
-// B465: 選択だけの対応。形の引き継ぎには渡さない。プロジェクトの根と持ち主ごとに覚える。
+// 選択だけの対応。形の引き継ぎには渡さない。プロジェクトの根と持ち主ごとに覚える。
 import { effectiveEnd } from '../domain/anchor-series';
 import { referencedVertexIds, type Feature } from '../domain/feature';
 import type { FeatureId, VertexId } from '../domain/ids';
@@ -43,7 +43,7 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
   // 既存の規則と同じく、持ち主の列を加えた場合だけ時刻順に揃える。同じ日の順は元の列の順。
   if(ownerRenames.length>0)ordered.sort((a,b)=>a.day-b.day || a.order-b.order);
   const marks: TimedMark[] = ordered.map((mark,order)=>({...mark,order}));
-  // 未限定の呼び名だけの変更。旧来の両端の規則でも使う。
+  // 持ち主を限らない番号の変更だけ。両端だけで見る規則でも使う。
   const aliases: Links = new Map();
   const related: Links = new Map();
   const byDay = new Map<Normalized,TimedMark[]>();
@@ -108,8 +108,8 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
     return held;
   }
 
-  // 後年の吸着のキーが古い名のままのとき、共有解除の境から現在の境の直前まで、既に証明した表を逆の
-  // 推測なしにつなぐ。先に必要な表は古い順に作るため再帰の深さは増えない。
+  // より新しい年の吸着の記録が古い番号のままのとき、共有を解除した境界から現在の境界の直前まで、
+  // 作り終えた表をつなぐ。先に要る表は古い順に作るので、再帰は深くならない。
   let builtPrefix=0;
   function ensureBefore(day:Normalized):void{
     const list=boundaries(),end=positionByDay.get(day)!;
@@ -142,8 +142,8 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
   function atBoundary(day: Normalized): BoundaryTable {
     const cached = tables.get(day);
     if (cached !== undefined) return cached;
-    // 実際の記録と存在の境をすべて集めたので、直前の境の断面がこの境の直前の姿。
-    // 1日前を再計算せず、同じ断面を両隣の表で共有する。
+    // 記録と存在の境界を全部集めてあるので、直前の境界の状態が、この境界の直前の状態になる。両隣の
+    // 表で使い回す。
     const previous=boundaries()[positionByDay.get(day)!-1];
     const before = previous===undefined?NO_IDS:citationsAt(previous);
     const after = citationsAt(day);
@@ -151,8 +151,8 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
     for (const mark of byDay.get(day) ?? []) {
       link(directed,mark.from,mark.to);
       if (mark.trackedBefore !== undefined || before.has(mark.from) || !after.has(mark.to)) continue;
-      // 先に後年の吸着、後から古い年の共有解除: 吸着の鍵だけが解除前の番号。
-      // その持ち主が実際に引く解除後の番号が1つだけで、境で消えたときに限り接続する。
+      // より新しい年の吸着の後で、古い年の共有を解除すると、吸着のキーだけが解除前の番号になる。
+      // 持ち主が引く解除後の番号が 1 つだけで、それが境で消えたときに限ってつなぐ。
       const sources = new Set<VertexId>();
       let unresolved = false;
       for (const rename of earlierBySource.get(mark.from) ?? []) {
@@ -166,15 +166,15 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
         if (!after.has(source)) link(directed,source,mark.from);
       }
     }
-    // 開始を移した錨など、境と書き置きの時刻が合わない場合はここで推測しない。
-    // 確実な列を作れなければ両端の別名照合へ戻す。
+    // 境界と記録の時刻が合わない場合（開始を移した錨など）は、推測しない。確実な表を作れなければ、
+    // 両端の照合へ戻す。
     const table=buildBoundaryTable(before,after,directed);
     tables.set(day,table);
     return table;
   }
 
-  // 同じ番号が境の両側にあっても、ほかの角の出入りが説明できなければ、その番号が元の角へ
-  // 戻ったのかを証明できない。実際の引用と明示された対応だけで見る。
+  // 同じ番号が境界の両側にあっても、ほかの角の出入りを説明できなければ、元の角へ戻ったとは
+  // 言えない。実際の参照と、記録された対応だけで見る。
   function unexplained(day:Normalized):boolean{
     const table=atBoundary(day);
     for(const id of table.before)if(!table.after.has(id)&&!table.forward.has(id))return true;
@@ -219,8 +219,10 @@ export function createOwnerSelectionCorrespondence(root: DomainProject, owner: F
     return lastProof.ok;
   }
 
-  /** これまでの両端だけの規則。参照集合と書き置きの並び・逆引きは毎回作らない。
-   * 途中の1対1が証明できない場合は、途中までの答えでなく元の番号からここを引く。 */
+  /**
+   * 両端だけを見る規則。途中の 1 対 1 の対応を確かめられない場合は、途中までの答えではなく、
+   * 元の番号からここを引く。
+   */
   function endpoints(id: VertexId, from: Normalized, to: Normalized,
     before: ReadonlySet<VertexId>, after: ReadonlySet<VertexId>): VertexId | undefined {
     const forward=from<=to, low=Math.min(from,to), high=Math.max(from,to);

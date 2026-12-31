@@ -1,13 +1,9 @@
-// UI layer (U21 / timeline): press-and-hold repeat hook for step buttons.
-//
-// FR-68: 長押しで連続ステップ. The repeat timer is started on pointer-down and
-// MUST be cleared on pointer-up, pointer-leave, pointer-cancel, window blur, and unmount (教訓 5.2 / 5.8: 押
-// 下で立てた状態は全パスで解除, 残留させない). A single immediate invocation
-// fires on press so a plain click (押下→解放, no hold) still steps once.
+// 押し続けている間、送りを繰り返す。離す・領域外へ出る・中断・ウィンドウが非
+// アクティブになる・コンポーネントがアンマウントされる、のいずれかで止める。
 
 import { useCallback, useEffect, useRef, type PointerEvent } from 'react';
 
-/** Delay before auto-repeat begins, then the repeat interval (ms). */
+/** 繰り返しが始まるまでの時間と、間隔（ms）。 */
 export const LONG_PRESS_DELAY_MS = 350;
 export const LONG_PRESS_INTERVAL_MS = 120;
 
@@ -19,9 +15,8 @@ export interface LongPressHandlers {
 }
 
 /**
- * Returns pointer handlers that invoke `action` once immediately on press, then
- * repeatedly while held. All timers are torn down on release / leave / unmount.
- * `onHoldChange` は、押したとき（最初の `action` より前）に真、終わったときに偽で 1 回ずつ呼ぶ。
+ * 押したときに `action` を 1 回呼び、押している間は繰り返す。`onHoldChange` は、
+ * 押したとき（最初の `action` より前）に真、終わったときに偽で呼ぶ。
  */
 export function useLongPress(
   action: () => void,
@@ -57,7 +52,7 @@ export function useLongPress(
     stop();
     heldRef.current = true;
     onHoldChangeRef.current(true);
-    // Immediate single step (covers plain click without a hold).
+    // 押した時点で 1 回。
     actionRef.current();
     delayRef.current = setTimeout(() => {
       intervalRef.current = setInterval(() => {
@@ -66,8 +61,7 @@ export function useLongPress(
     }, LONG_PRESS_DELAY_MS);
   }, [stop]);
 
-  // Discard residual timers on unmount (教訓 5.2).
-  // 押したまま窓が裏へ回ると、離した知らせは届かない。そこでも止める。
+  // ウィンドウが裏へ回ると、離したことが届かないので、そこでも止める。
   useEffect(() => {
     window.addEventListener('blur', stop);
     return () => {

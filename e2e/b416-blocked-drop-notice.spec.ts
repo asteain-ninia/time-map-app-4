@@ -1,12 +1,9 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { basename, dirname } from 'node:path';
+import { basename } from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { FILE_DROP_STRINGS } from '../src/ui/file-ops/strings';
 import { commitOneFace, launchApp, projectStats, settleRender } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 const blockedDropNotice = FILE_DROP_STRINGS.blockedByDialog;
 
@@ -48,16 +45,10 @@ async function drop(page: Page, target: Locator, path?: string): Promise<void> {
 
 for (const kind of ['settings', 'unsaved'] as const) {
   test(`B416: ${kind} の板がある間のファイルのドロップだけを断って知らせる`, async () => {
-    const path = test.info().outputPath('dropped.gimoza');
-    mkdirSync(dirname(path), { recursive: true });
     const face = leafTile('dropped', -18, -18, 36, 36);
-    writeFileSync(path, buildTmap({
-      manifest: serialize({
-        ...buildEmptyProject(),
-        histories: [history('dropped', [{ year: 1000, features: [face.feature], vertices: face.vertices }])],
-      }),
-      baseMapImage: new Uint8Array(),
-    }));
+    const path = writeProjectFile('dropped.gimoza', {
+      histories: [history('dropped', [{ year: 1000, features: [face.feature], vertices: face.vertices }])],
+    });
 
     const { app, page } = await launchApp();
     try {

@@ -7,21 +7,14 @@ import { timePointYear } from '../domain/time/time-point';
 import { worldLandDeg2 } from '../domain/world-ring/world-land';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { face, idAt, landAt, oneYear } from './fixtures-world-circling';
 import { featureByIdAt, featuresAt } from './live-lookup';
 import { APP_STRINGS } from './shell/strings';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
-
-vi.setConfig({ testTimeout: 30_000 });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -32,7 +25,7 @@ describe('海岸の頂点だけを使って湾を埋める面の上位領域（B
   it('両岸の岬を飛ばして描き、最上位から国に選び直すと、岬だけが州になる', async () => {
     const country = face('C', { at: [[0, 0], [40, 0], [40, 40], [30, 40], [30, 30], [25, 20],
       [30, 10], [10, 10], [15, 20], [10, 30], [10, 40], [0, 40]] });
-    const app = await mountApp(() => harness.stores.at(-1) as never, { ...buildEmptyProject(), histories: [oneYear(country)] });
+    const app = await mountApp(latestStore, { ...buildEmptyProject(), histories: [oneYear(country)] });
     await app.moveTo(1000);
     await app.click('mode-view');
     await app.click('tool-add.area');
@@ -54,7 +47,7 @@ describe('海岸の頂点だけを使って湾を埋める面の上位領域（B
 
   it('初期値は最上位で、保存しても国は末端地物のまま変わらない', async () => {
     const country = face('C', { at: [[0, 0], [30, 0], [30, 30], [20, 30], [20, 10], [10, 10], [10, 30], [0, 30]] });
-    const app = await mountApp(() => harness.stores.at(-1) as never, { ...buildEmptyProject(), histories: [oneYear(country)] });
+    const app = await mountApp(latestStore, { ...buildEmptyProject(), histories: [oneYear(country)] });
     await app.moveTo(1000);
     await app.click('mode-view');
     await app.click('tool-add.area');

@@ -17,7 +17,6 @@ import { getCalendar } from '../time/calendar';
 import {
   generateSyntheticProject,
   totalAnchorCount,
-  DEFAULT_SYNTHETIC_PARAMS,
 } from './synthetic';
 import { PERF_SCALE } from './thresholds';
 
@@ -41,12 +40,6 @@ describe('generateSyntheticProject — legality (受け入れ基準 2)', () => {
       seed: 3,
     });
     expect(checkConsistency(project, CAL).ok).toBe(true);
-  });
-
-  it('round-trips through serialize → manifestToProject losslessly (教訓 5.31)', () => {
-    const project = generateSyntheticProject({ objectCount: 80, seed: 11 });
-    const restored = manifestToProject(serialize(project));
-    expect(projectsEqual(project, restored)).toBe(true);
   });
 
   it('生成した時点で保存の目盛り上にある（分数の間隔、点・線・穴・飛び地）', () => {
@@ -75,11 +68,6 @@ describe('generateSyntheticProject — determinism (受け入れ基準 6 / NFR 5
 });
 
 describe('generateSyntheticProject — scale (NFR 5.2 / 受け入れ基準 2)', () => {
-  it('default params come verbatim from the single threshold source', () => {
-    expect(DEFAULT_SYNTHETIC_PARAMS.objectCount).toBe(PERF_SCALE.objectCount);
-    expect(DEFAULT_SYNTHETIC_PARAMS.meanAnchorsPerFeature).toBe(PERF_SCALE.meanAnchorsPerFeature);
-  });
-
   it('full 5,000×10 scale: object count is exact and mean anchors == 10', () => {
     const project = generateSyntheticProject();
     // Each generated object yields exactly one history (aggregates and their

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createStateSwapCommand, defineCommandKind } from '../../domain/command/command';
+import { createStateSwapCommand } from '../../domain/command/command';
 import { createCommandResult } from '../../domain/command/result';
 import { DEFAULT_BASE_COLORS, DEFAULT_PALETTE, colorAtIndex, deriveSelectedColor } from '../../domain/coloring';
 import { createEditProposal } from '../../domain/consistency/types';
@@ -23,7 +23,7 @@ import { createVertex, createVertexStore } from '../../domain/vertex';
 
 import { featureByIdAt } from '../live-lookup';
 import { maybeComposeAutoRecolor } from './recolor-binding';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { project } from '../fixtures-project';
 
 const [BLUE, ORANGE, , RED] = DEFAULT_BASE_COLORS as readonly [string, string, string, string];
 const MANUAL = '#123456';
@@ -63,19 +63,10 @@ function hist(...spans: readonly Span[]): FeatureHistory {
   };
 }
 
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
 /** `root` に `added` の歴史を追加する確定を、`at` 年の自動配色まで通す。 */
 function add(root: DomainProject, at: number, ...added: readonly FeatureHistory[]) {
   const next: DomainProject = { ...root, histories: [...root.histories, ...added] };
-  const swap = createStateSwapCommand(defineCommandKind('test-add'), 'add', root, next, createCommandResult({ survived: [] }));
+  const swap = createStateSwapCommand('add', root, next, createCommandResult({ survived: [] }));
   const command = maybeComposeAutoRecolor(swap, root, timePointYear(at));
   return { command, after: command.execute(root).state };
 }
@@ -180,7 +171,7 @@ describe('その確定で作成された地物の、より新しい年の歴史�
     const p = hist([1000, 1500, leaf('P', X_RING, BLUE)], [1500, null, leaf('P', X_RING, BLUE)]);
     const q = hist([1000, 1500, leaf('Q', EAST_RING, BLUE)], [1500, null, leaf('Q', EAST_RING, BLUE)]);
     const after: DomainProject = { ...before, histories: [p, q] };
-    const swap = createStateSwapCommand(defineCommandKind('test-split'), 'split', before, after, createCommandResult({ survived: [] }));
+    const swap = createStateSwapCommand('split', before, after, createCommandResult({ survived: [] }));
     const command = maybeComposeAutoRecolor(swap, before, timePointYear(1000));
     const state = command.execute(before).state;
     expect([starts(state, 'Q'), fill(state, 'Q', 1000), fill(state, 'Q', 1500)]).toEqual([[1000, 1500], ORANGE, ORANGE]);
@@ -212,7 +203,7 @@ describe('その確定で作成された地物の、より新しい年の歴史�
       getCalendar('gregorian'),
     );
     expect(starts(added, 'O')).toEqual([2000, 3000]);
-    const swap = createStateSwapCommand(defineCommandKind('test-add'), 'add', before, added, createCommandResult({ survived: [] }));
+    const swap = createStateSwapCommand('add', before, added, createCommandResult({ survived: [] }));
     const state = maybeComposeAutoRecolor(swap, before, timePointYear(2000)).execute(before).state;
     expect([starts(state, 'O'), fill(state, 'O', 2000), fill(state, 'O', 3500)]).toEqual([[2000, 3000], ORANGE, ORANGE]);
     expect([starts(state, 'K'), fill(state, 'K', 2000), fill(state, 'K', 3500)]).toEqual([[0, 3000], BLUE, BLUE]);

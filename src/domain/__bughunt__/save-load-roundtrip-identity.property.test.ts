@@ -58,7 +58,7 @@ import {
   isAlternationValid,
 } from '../ring';
 import { createHistory, execute, redo, undo } from '../command/history';
-import { defineCommandKind, type Command } from '../command/command';
+import { type Command } from '../command/command';
 import { EMPTY_COMMAND_RESULT } from '../command/result';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -101,7 +101,7 @@ const BASEMAP: BaseMapReference = {
   meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
 };
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 0.5, 0.75);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 0.5, 0.75);
 
 // --- arbitraries built from REAL domain factories (R7) ----------------------
 
@@ -420,7 +420,6 @@ function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
         '#102030',
         '#405060',
         '#708090',
-        'default',
         cmd.opacity,
         0.75,
       );
@@ -801,15 +800,12 @@ describe('save-load-roundtrip-identity — extended surface (holes / aggregates 
 // that the saved manifest of the redone state equals that of the executed state.
 // ============================================================================
 
-const EDIT_KIND = defineCommandKind('bughunt/edit');
-
 /** A reversible command over a DomainProject that captures its prior state at
  * construction so `undo` restores it exactly — the U12 contract for an edit
  * command (pure, deterministic; undo data captured at execute time, 教訓5.20). */
 function reversibleEdit(prior: DomainProject, cmd: EditCmd): Command<DomainProject> {
   const after = applyCmd(prior, cmd);
   return {
-    kind: EDIT_KIND,
     label: `edit:${cmd.tag}`,
     execute() {
       return { state: after, result: EMPTY_COMMAND_RESULT };

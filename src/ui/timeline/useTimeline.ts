@@ -1,12 +1,4 @@
-// UI layer (U21 / timeline): the store-binding hook.
-//
-// Binds the timeline React components to the single-truth-source session store
-// (技術方針 2.5). EVERY time-change path (slider / numeric jump / step /
-// playback / event marker) funnels through `store.setCurrentTime`, which
-// re-validates time-dependent selection and notifies subscribers — the map
-// (U16) tracks the new current time via subscription, NOT via this hook
-// (spec: 本ユニットは現在時刻を更新し通知するのみ). This hook never reaches into
-// render/Canvas.
+// 時間軸の部品をストアにつなぐ。年の変更は、全部 `store.setCurrentTime` を通る。
 
 import { useCallback, useMemo } from 'react';
 import { useStore } from 'zustand';
@@ -27,35 +19,26 @@ import {
   isWithinRange,
 } from './time-display';
 
-/** The slice of timeline state + actions the components consume. */
+/** 時間軸の部品が使う値と操作。 */
 export interface TimelineBinding {
   readonly currentTime: TimePoint;
   readonly timelineMin: TimePoint;
   readonly timelineMax: TimePoint;
   readonly calendar: Calendar;
-  /** Commit a complete TimePoint from the direct-jump field. */
+  /** 年を動かす。 */
   readonly jumpToTime: (
     point: TimePoint,
     source?: TimeChangeSource,
     andThen?: () => void,
   ) => void;
   /**
-   * 時間軸の範囲の外なら断りの文、内なら null（2026-09-06、2 回目の手直し）。
-   *
-   * 直接ジャンプ欄は範囲外の年を受け取ると **黙って端へ丸めて**いた ―― 打った年と
-   * 行き先が違うのに、画面には何も出ない（`setCurrentTime` も `jumpToTime` も端へ
-   * 寄せる）。押す前に断る道を作るために、欄がこの述語を通す。
+   * 範囲の外なら断りの文、中なら null。`setCurrentTime` は黙って端へ寄せるので、動かす前にこれで
+   * 調べる。
    */
   readonly outOfRangeMessage: (point: TimePoint) => string | null;
 }
 
-/**
- * 時間軸の範囲の外なら断りの文、内なら null。年を動かす入口は、どれもこの 1 本で判定して同じ文を出す。
- *
- * **文言は `rail-strings.ts` の 1 か所から引く**（2026-09-07 の最終手直し）―― 旧版は
- * 「◯年は時間軸の範囲（…）の外です」という **もう 1 系統の文**を持っていて、年入力
- * （`RAIL_STRINGS.outOfRange`）とスライダー・錨ジャンプで断りの語が違っていた。
- */
+/** 範囲の外なら断りの文、中なら null。年を動かす所は、どれもこれを使う。 */
 export function outOfRangeMessageFor(
   point: TimePoint,
   timelineMin: TimePoint,
@@ -71,11 +54,7 @@ export function outOfRangeMessageFor(
       );
 }
 
-/**
- * Binds to the session store. The calendar id is read from project settings is
- * out of scope here; the timeline uses the gregorian calendar (initial 暦設定,
- * FR-67) via U02's factory — never hardcoding calendar constants.
- */
+/** 時間軸をストアにつなぐ。暦はグレゴリオ暦。 */
 export function useTimeline<S>(store: StoreApi<SessionStore<S>>): TimelineBinding {
   const currentTime = useStore(store, (s) => s.currentTime);
   const timelineMin = useStore(store, (s) => s.timelineMin);

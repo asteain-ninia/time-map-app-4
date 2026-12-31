@@ -1,15 +1,8 @@
-// UI layer (U32 / property panel): one modal detail panel (FR-99後段 / FR-98).
-//
-// A draggable, independently-closable floating panel showing ALL of a feature's
-// attributes (参照名 included) plus its 作業メモ (plain text — FR-98: no formatting, no images, no
-// in-document links; shown as React text, never as HTML). It reuses the shell's
-// DraggablePanel (drag handle + bring-to-front + close, 教訓 5.8 / 5.14): the
-// panel is an input-capturing front layer so a transparent backdrop never steals
-// the drag handle (教訓 5.14). Edit integration in detail mode is gated by the
-// same `editable` judgment as the sidebar (教訓 5.13) — here, view-only renders
-// the document read-only; the edit form lives in the sidebar panel.
+// 地物の詳細パネル。作業メモを含むすべての項目を読み取り専用で表示する。移動・前面への表示・閉じる
+// 操作は {@link DraggablePanel} が担当する。
 
-import type { Feature } from '../../domain/feature';
+import { FEATURE_KIND, type Feature } from '../../domain/feature';
+import { pointIconOf, pointSizeOf } from '../../domain/point-appearance';
 
 import { DraggablePanel } from '../shell/DraggablePanel';
 import type { Point } from '../shell/drag';
@@ -19,13 +12,14 @@ import { shownFeatureName, type DetailValues } from './derived-values';
 import { PROPERTY_STRINGS, PROPERTY_TEXT, featureKindJaLabel, formatAreaKm2, formatLengthKm } from './messages';
 import { OUTLINE_STRINGS } from './outline-strings';
 import { outlineText } from './outline-text';
+import { POINT_APPEARANCE_STRINGS } from './point-appearance-strings';
 
 export interface DetailPanelProps {
   readonly id: string;
   readonly feature: Feature;
-  /** The作業メモ (plain text) for the feature ('' when none). */
+  /** 作業メモ。無ければ空文字。 */
   readonly detailDocument: string;
-  /** 記録から計算した値（存続期間・上位領域・面積など。右サイドバーと同じ計算）。値の無い項目は行ごと出さない。 */
+  /** 記録から計算した値（存続期間・上位領域・面積など）。値の無い項目は行を出さない。 */
   readonly values?: DetailValues | undefined;
   readonly initialPosition: Point;
   readonly zIndex: number;
@@ -77,12 +71,11 @@ export function DetailPanel(props: DetailPanelProps): JSX.Element {
                 ? feature.kindLabel
                 : PROPERTY_TEXT.detailKindNone}
             </dd>
-            {/* FR-98 / FR-99: 参照名（外の資料を指す名前 1 件）。名前を出すだけで、開かない。 */}
             <dt>{PROPERTY_STRINGS.referenceNameLabel}</dt>
             <dd data-testid="detail-panel-reference-name">
               {feature.referenceName ?? PROPERTY_STRINGS.referenceNameNone}
             </dd>
-            {/* 存続期間は錨の並びが決める（右の欄の「続く」と同じ文）。飾りの開始年・終了年は出さない。 */}
+            {/* 存続期間は歴史の錨から求める。表示専用の開始年・終了年は出さない。 */}
             {values?.lifetimeLabel !== undefined && (
               <>
                 <dt>{PROPERTY_STRINGS.existenceLabel}</dt>
@@ -119,6 +112,14 @@ export function DetailPanel(props: DetailPanelProps): JSX.Element {
                 {values.originLines.map((line, i) => (
                   <dd key={i} data-testid="detail-panel-origin">{line}</dd>
                 ))}
+              </>
+            )}
+            {feature.kind === FEATURE_KIND.Point && (
+              <>
+                <dt>{POINT_APPEARANCE_STRINGS.pointIconLabel}</dt>
+                <dd data-testid="detail-panel-point-icon">{POINT_APPEARANCE_STRINGS.pointIcons[pointIconOf(feature)]}</dd>
+                <dt>{POINT_APPEARANCE_STRINGS.pointSizeLabel}</dt>
+                <dd data-testid="detail-panel-point-size">{POINT_APPEARANCE_STRINGS.pointSizes[pointSizeOf(feature)]}</dd>
               </>
             )}
             <dt>{PROPERTY_STRINGS.fillColorLabel}</dt>

@@ -23,7 +23,7 @@ import {
 } from '../../domain/selection';
 import { asFeatureId, asVertexId } from '../../domain/ids';
 import { EDIT_MODE, type EditMode } from '../state/session';
-import { DEFAULT_ZOOM_RANGE, type Camera, type ScreenPoint, type Viewport } from '../../render';
+import { DEFAULT_ZOOM_RANGE, screenToWorld, type Camera, type ScreenPoint, type Viewport } from '../../render';
 
 const VIEWPORT: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
 
@@ -89,7 +89,11 @@ class FakeCaptureTarget implements PointerCaptureTarget {
   }
 }
 
-function setup(mode: EditMode, hit: HitResult = EMPTY_HIT) {
+function setup(
+  mode: EditMode,
+  hit: HitResult = EMPTY_HIT,
+  overrides: Partial<ConstructorParameters<typeof PointerDispatcher>[0]> = {},
+) {
   const camera = new FakeCamera();
   const selection = new FakeSelection();
   const add = new FakeAdd();
@@ -101,6 +105,7 @@ function setup(mode: EditMode, hit: HitResult = EMPTY_HIT) {
     selection,
     add,
     contextMenu,
+    ...overrides,
   });
   return { camera, selection, add, contextMenu, dispatcher };
 }
@@ -388,13 +393,7 @@ describe('pan pointer-capture lifecycle (BUGHUNT2 — 全経路で capture を�
   });
 
   it('B119: 編集の開始が例外を投げたら、捕まえだけを残さない', () => {
-    const dispatcher = new PointerDispatcher({
-      getMode: () => EDIT_MODE.Edit,
-      camera: new FakeCamera(),
-      hitTester: { hitTest: () => EMPTY_HIT },
-      selection: new FakeSelection(),
-      add: new FakeAdd(),
-      contextMenu: new FakeContextMenu(),
+    const { dispatcher } = setup(EDIT_MODE.Edit, EMPTY_HIT, {
       editSession: {
         begin: () => {
           throw new Error('boom');
@@ -507,9 +506,14 @@ describe('wheel → U17 cursor-anchored zoom (受け入れ基準 2)', () => {
   it('scroll up zooms IN; the cursor world point stays under the cursor', () => {
     const { camera, dispatcher } = setup(EDIT_MODE.View);
     const before = camera.camera.zoom;
-    dispatcher.wheel({ x: 200, y: 150, deltaY: -100 });
+    const cursor = { x: 200, y: 150 }; // 画面の中央 (400, 300) から外す。
+    const world = screenToWorld(cursor, camera.camera, VIEWPORT);
+    dispatcher.wheel({ ...cursor, deltaY: -100 });
     expect(camera.writes.length).toBe(1);
     expect(camera.camera.zoom).toBeGreaterThan(before);
+    const after = screenToWorld(cursor, camera.camera, VIEWPORT);
+    expect(after.lon).toBeCloseTo(world.lon, 9);
+    expect(after.lat).toBeCloseTo(world.lat, 9);
   });
 
   it('scroll down zooms OUT', () => {
@@ -588,14 +592,7 @@ describe('wheel → U17 cursor-anchored zoom (受け入れ基準 2)', () => {
   // (a project-setting change / fit-world floor), and take precedence over the
   // static option, so the wheel never zooms past the effective range.
   it('getZoomRange clamps the wheel zoom against the LIVE range', () => {
-    const camera = new FakeCamera();
-    const dispatcher = new PointerDispatcher({
-      getMode: () => EDIT_MODE.View,
-      camera,
-      hitTester: { hitTest: () => EMPTY_HIT },
-      selection: new FakeSelection(),
-      add: new FakeAdd(),
-      contextMenu: new FakeContextMenu(),
+    const { camera, dispatcher } = setup(EDIT_MODE.View, EMPTY_HIT, {
       // A tight live max BELOW the start zoom (4): any zoom-in is clamped to 5,
       // proving the live range reached zoomStepAtCursor.
       getZoomRange: () => ({ minZoom: 1, maxZoom: 5 }),
@@ -607,14 +604,7 @@ describe('wheel → U17 cursor-anchored zoom (受け入れ基準 2)', () => {
   });
 
   it('getZoomRange (live) takes precedence over the static zoomRange option', () => {
-    const camera = new FakeCamera();
-    const dispatcher = new PointerDispatcher({
-      getMode: () => EDIT_MODE.View,
-      camera,
-      hitTester: { hitTest: () => EMPTY_HIT },
-      selection: new FakeSelection(),
-      add: new FakeAdd(),
-      contextMenu: new FakeContextMenu(),
+    const { camera, dispatcher } = setup(EDIT_MODE.View, EMPTY_HIT, {
       // The static range would allow zooming to 50, but the LIVE getter caps at 5.
       zoomRange: { minZoom: 1, maxZoom: 50 },
       getZoomRange: () => ({ minZoom: 1, maxZoom: 5 }),
@@ -725,19 +715,11 @@ describe('A8: pointerMove が 1 度も来ない押下でも、離した位置で
   });
 
   it('編集セッションの release にも、測り直した「ドラッグだったか」が渡る', () => {
-    // 掴んだ頂点を離すときの確定処理（U24 confirmRelease）は、wasDrag によって移動量 0 の操作を
+    // 掴んだ頂点を離すときの確定処理（U24 prepareRelease）は、wasDrag によって移動量 0 の操作を
     // 除外する（教訓 5.24）。ここが click のままだと、実際に動かした編集が「動いていない」と
     // 判定されて確定されない。
     const releases: { wasDrag: boolean }[] = [];
-    const camera = new FakeCamera();
-    const selection = new FakeSelection();
-    const dispatcher = new PointerDispatcher({
-      getMode: () => EDIT_MODE.Edit,
-      camera,
-      hitTester: { hitTest: () => vertexHit(asFeatureId('f1'), asVertexId('v1')) },
-      selection,
-      add: new FakeAdd(),
-      contextMenu: new FakeContextMenu(),
+    const { dispatcher } = setup(EDIT_MODE.Edit, vertexHit(asFeatureId('f1'), asVertexId('v1')), {
       editSession: {
         begin: () => true,
         update: () => undefined,
@@ -779,15 +761,9 @@ const VERTEX_LEFT_PAN = { fromEmpty: false, fromFeature: false };
 
 describe('「選択」「動かす」の道具の左ボタン（B114 / 裁定 2026-11-01。読むだけと同じ割り当て）', () => {
   function setupSelectTool(hit: HitResult, leftPan = SELECT_LEFT_PAN) {
-    const camera = new FakeCamera();
-    const selection = new FakeSelection();
     const begins: string[] = [];
-    const dispatcher = new PointerDispatcher({
-      getMode: () => EDIT_MODE.Edit,
+    const { camera, selection, dispatcher } = setup(EDIT_MODE.Edit, hit, {
       getLeftPan: () => leftPan,
-      camera,
-      hitTester: { hitTest: () => hit },
-      selection,
       editSession: {
         begin: (h) => {
           begins.push(h.kind);
@@ -797,8 +773,6 @@ describe('「選択」「動かす」の道具の左ボタン（B114 / 裁定 20
         release: () => {},
         cancel: () => {},
       },
-      add: new FakeAdd(),
-      contextMenu: new FakeContextMenu(),
     });
     return { camera, selection, begins, dispatcher };
   }
@@ -890,18 +864,8 @@ describe('「選択」「動かす」の道具の左ボタン（B114 / 裁定 20
 
 describe('左の押下の途中で板が開いたとき（B114 の検証の指摘）', () => {
   function setupBoard(mode: EditMode = EDIT_MODE.Edit) {
-    const camera = new FakeCamera();
-    const selection = new FakeSelection();
     const capture = new FakeCaptureTarget();
-    const dispatcher = new PointerDispatcher({
-      getMode: () => mode,
-      getLeftPan: () => SELECT_LEFT_PAN,
-      camera,
-      hitTester: { hitTest: () => EMPTY_HIT },
-      selection,
-      add: new FakeAdd(),
-      contextMenu: new FakeContextMenu(),
-    });
+    const { camera, selection, dispatcher } = setup(mode, EMPTY_HIT, { getLeftPan: () => SELECT_LEFT_PAN });
     return { camera, selection, capture, dispatcher };
   }
 
@@ -958,17 +922,7 @@ describe('左の押下の途中で板が開いたとき（B114 の検証の指�
   });
 
   it('「選択」で地物の上からの押下も畳む。離しても選択を解決しない（裁定 2026-11-01）', () => {
-    const selection = new FakeSelection();
-    const camera = new FakeCamera();
-    const dispatcher = new PointerDispatcher({
-      getMode: () => EDIT_MODE.Edit,
-      getLeftPan: () => SELECT_LEFT_PAN,
-      camera,
-      hitTester: { hitTest: () => featureBodyHit(asFeatureId('f1')) },
-      selection,
-      add: new FakeAdd(),
-      contextMenu: new FakeContextMenu(),
-    });
+    const { camera, selection, dispatcher } = setup(EDIT_MODE.Edit, featureBodyHit(asFeatureId('f1')), { getLeftPan: () => SELECT_LEFT_PAN });
     dispatcher.pointerDown(ptr(1, 100, 100, POINTER_BUTTON.Left));
     expect(dispatcher.foldPressedLeftPans()).toBe(true);
     dispatcher.pointerMove(ptr(1, 180, 140, POINTER_BUTTON.Left));
@@ -978,16 +932,7 @@ describe('左の押下の途中で板が開いたとき（B114 の検証の指�
   });
 
   it('「動かす」で地物の上からの押下は畳まない（板の覆いへ移った時点で別の経路が畳む）', () => {
-    const selection = new FakeSelection();
-    const dispatcher = new PointerDispatcher({
-      getMode: () => EDIT_MODE.Edit,
-      getLeftPan: () => MOVE_LEFT_PAN,
-      camera: new FakeCamera(),
-      hitTester: { hitTest: () => featureBodyHit(asFeatureId('f1')) },
-      selection,
-      add: new FakeAdd(),
-      contextMenu: new FakeContextMenu(),
-    });
+    const { dispatcher } = setup(EDIT_MODE.Edit, featureBodyHit(asFeatureId('f1')), { getLeftPan: () => MOVE_LEFT_PAN });
     dispatcher.pointerDown(ptr(1, 100, 100, POINTER_BUTTON.Left));
     expect(dispatcher.foldPressedLeftPans()).toBe(false);
     expect(dispatcher.activeCount).toBe(1);
@@ -1005,16 +950,9 @@ describe('左の押下の途中で板が開いたとき（B114 の検証の指�
   });
 });
 
-describe('掴んだ押下が生きているか（引いている最中の年の関門が読む）', () => {
+describe('掴んだ押下が生きているか（引いている最中の年移動を止める確認が参照する）', () => {
   function withEdit(mode: EditMode, begins: boolean) {
-    const selection = new FakeSelection();
-    const dispatcher = new PointerDispatcher({
-      getMode: () => mode,
-      camera: new FakeCamera(),
-      hitTester: { hitTest: () => EMPTY_HIT },
-      selection,
-      add: new FakeAdd(),
-      contextMenu: new FakeContextMenu(),
+    const { dispatcher } = setup(mode, EMPTY_HIT, {
       editSession: { begin: () => begins, update: () => {}, release: () => {}, cancel: () => {} },
     });
     return dispatcher;
@@ -1108,16 +1046,7 @@ describe('地図を動かしている最中のカメラの変更（B114 の検�
   ] as const;
 
   function setupPan(mode: EditMode) {
-    const camera = new FakeCamera();
-    const dispatcher = new PointerDispatcher({
-      getMode: () => mode,
-      getLeftPan: () => SELECT_LEFT_PAN,
-      camera,
-      hitTester: { hitTest: () => EMPTY_HIT },
-      selection: new FakeSelection(),
-      add: new FakeAdd(),
-      contextMenu: new FakeContextMenu(),
-    });
+    const { camera, dispatcher } = setup(mode, EMPTY_HIT, { getLeftPan: () => SELECT_LEFT_PAN });
     return { camera, dispatcher };
   }
 

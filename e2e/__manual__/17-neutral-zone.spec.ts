@@ -25,24 +25,18 @@
 //         2 つの面で、南の片はサウジアラビアの下、切り口を 2 つの面が共有し、協定の点のそばを通る、
 //         データ整合性チェックの食い違いが 0。
 
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { expect } from '@playwright/test';
 
-import { readSourceText } from '../../src/test-support/read-source-text';
-import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
+import { FEATURE_KIND } from '../../src/domain/feature';
 import { asFeatureId } from '../../src/domain/ids';
-import type { DomainProject } from '../../src/domain/persistence/index';
-import { createGeoParams } from '../../src/domain/geo/geo-params';
-import { shapeAreaKm2 } from '../../src/domain/world-ring/recorded-shape';
 import { timePointYearMonthDay } from '../../src/domain/time/time-point';
 import { REPARENT_STRINGS } from '../../src/ui/reparent/strings';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from '../../src/ui/shell/command-result-strings';
 import { PROPERTY_STRINGS } from '../../src/ui/property/messages';
 import { verticesAt } from '../../src/ui/live-lookup';
-import { segmentsCross, thinPath, type LonLat } from '../../manual/tools/thin';
-import { leaveViewMode, type WorldPos } from '../helpers';
+import { thinPath, type LonLat } from '../../manual/tools/thin';
+import { leaveViewMode } from '../helpers';
 import {
   confirmReparent,
   featureIdInLedger,
@@ -71,7 +65,18 @@ import {
   timeDigest,
 } from './sample';
 import { jumpDay, saveAsFromMenu } from './steps';
-import { toTimePoint, whenText, type When } from './when';
+import { toTimePoint, whenText } from './when';
+import {
+  areaKm2,
+  asLonLat,
+  asWorld,
+  crossedEdgeCount,
+  featureNamed,
+  insideRing,
+  nearestVertexM,
+  readSampleJson,
+  ringsOf,
+} from './shapes';
 
 const SAMPLE_ID = '17-neutral-zone';
 const SAVED_FILE = '17-neutral-zone-after.gimoza';
@@ -93,9 +98,7 @@ const VIEW_CENTER = { lon: 47.58, lat: 29.16 } as const;
 /** 打った点の位置のずれとして許す距離（度。押した位置が画面の 1 画素ほどずれる）。 */
 const CLICK_TOLERANCE_DEG = 0.01;
 
-const CLICKS = JSON.parse(
-  readSourceText(join(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..'), 'manual', 'samples', SAMPLE_ID, 'clicks.json')),
-) as {
+const CLICKS = readSampleJson(SAMPLE_ID, 'clicks.json') as {
   readonly points: LonLat[];
   readonly northHalfAt: LonLat;
   readonly southHalfAt: LonLat;
@@ -106,7 +109,6 @@ const CUT = thinPath(CLICKS.points, { maxPoints: 30, minSpacingM: 1000 });
 /** 分断線の入る線・出る線と、面の外周の頂点の間に置く距離（m）。 */
 const CUT_VERTEX_CLEARANCE_M = 100;
 
-const asWorld = (p: LonLat): WorldPos => ({ lon: p[0], lat: p[1] });
 /** 地図で押す所（どれも面の内側で、境や分断線から離れた所）。 */
 const PICK = {
   /** 中立地帯の南の片の内側（`clicks.json` の southHalfAt）。分割で面を選ぶのにも使う。 */
@@ -116,42 +118,6 @@ const PICK = {
   /** クウェートの内陸（クウェートの町の西）。 */
   kuwait: { lon: 47.55, lat: 29.3 },
 } as const;
-
-/** 面の輪（領域も穴も）の座標。 */
-function ringsOf(project: DomainProject, year: When, feature: Feature): LonLat[][] {
-  if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
-  const store = verticesAt(project, toTimePoint(year)).byId;
-  return feature.shape.rings.map((r) =>
-    r.vertexIds.map((id): LonLat => {
-      const c = store.get(id)?.coordinate;
-      if (c === undefined) throw new Error(`頂点 ${String(id)} が無い`);
-      return [c.lon, c.lat];
-    }),
-  );
-}
-
-/** 点が輪の内側か（偶奇の規則）。 */
-function insideRing(p: LonLat, ring: readonly LonLat[]): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-    const a = ring[i]!;
-    const b = ring[j]!;
-    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
-  }
-  return inside;
-}
-
-/** 点 q と線分 a-b の距離（m。緯度で経度を縮めた平らな座標）。 */
-function distanceToSegmentM(q: LonLat, a: LonLat, b: LonLat): number {
-  const k = (Math.PI / 180) * 6_371_008.8;
-  const c = Math.cos((q[1] * Math.PI) / 180);
-  const [ax, ay, bx, by, qx, qy] = [a[0] * k * c, a[1] * k, b[0] * k * c, b[1] * k, q[0] * k * c, q[1] * k];
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len2 = dx * dx + dy * dy;
-  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((qx - ax) * dx + (qy - ay) * dy) / len2));
-  return Math.hypot(qx - (ax + t * dx), qy - (ay + t * dy));
-}
 
 /** 点と折れ線の距離（度。経度と緯度の平らな座標）。 */
 function distanceToPathDeg(q: LonLat, path: readonly LonLat[]): number {
@@ -168,22 +134,6 @@ function distanceToPathDeg(q: LonLat, path: readonly LonLat[]): number {
   return best;
 }
 
-/** 面の地球の上の面積（km²。アプリの面積の欄と同じ関数・同じ設定の楕円体）。 */
-function areaKm2(project: DomainProject, year: When, feature: Feature): number {
-  if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
-  const settings = project.uiSettings.project;
-  if (settings === undefined) throw new Error('設定が無い');
-  const store = verticesAt(project, toTimePoint(year)).byId;
-  return shapeAreaKm2(feature.shape, (id) => store.get(id)?.coordinate, createGeoParams(settings.equatorLengthKm, settings.flattening));
-}
-
-/** その年の、その名前の地物（1 つに決まること）。 */
-function byName(project: DomainProject, year: When, name: string): Feature {
-  const found = featuresAtTime(project, year).filter((f) => f.attributes.name === name);
-  expect(found, `${whenText(year)}の ${name}`).toHaveLength(1);
-  return found[0]!;
-}
-
 recordScenario(SAMPLE_ID, {
   savedFileName: SAVED_FILE,
   prepare: async (page, files) => {
@@ -196,20 +146,18 @@ recordScenario(SAMPLE_ID, {
     expect(pts.length, '分断線の点の数').toBeLessThanOrEqual(30);
     expect(zone.some((r) => insideRing(pts[0]!, r)) || zone.some((r) => insideRing(pts[pts.length - 1]!, r)), '分断線の両端が面の外').toBe(false);
     for (let i = 0; i + 1 < pts.length; i += 1) {
-      const crossed = zone.reduce((n, r) => n + r.filter((p, j) => segmentsCross(pts[i]!, pts[i + 1]!, p, r[(j + 1) % r.length]!)).length, 0);
+      const crossed = crossedEdgeCount(pts[i]!, pts[i + 1]!, zone);
       const outer = i === 0 || i + 2 === pts.length;
       expect(crossed, `分断線の辺 ${String(i)} が中立地帯の外周を横切る数`).toBe(outer ? 1 : 0);
-      const touchesKuwait = kuwait.some((r) => r.some((p, j) => segmentsCross(pts[i]!, pts[i + 1]!, p, r[(j + 1) % r.length]!)));
-      expect(touchesKuwait, `分断線の辺 ${String(i)} がクウェートに触れない`).toBe(false);
+      expect(crossedEdgeCount(pts[i]!, pts[i + 1]!, kuwait), `分断線の辺 ${String(i)} がクウェートと交わる数`).toBe(0);
       if (outer) {
-        const nearest = Math.min(...zone.flat().map((q) => distanceToSegmentM(q, pts[i]!, pts[i + 1]!)));
+        const nearest = nearestVertexM(pts[i]!, pts[i + 1]!, zone);
         expect(nearest, `分断線の辺 ${String(i)} と外周の頂点の距離（m）`).toBeGreaterThan(CUT_VERTEX_CLEARANCE_M);
       }
     }
-    const pickPoint = (p: WorldPos): LonLat => [p.lon, p.lat];
-    expect(zone.some((r) => insideRing(pickPoint(PICK.zoneSouth), r)), '南の片を押す所が中立地帯の内側').toBe(true);
-    expect(zone.some((r) => insideRing(pickPoint(PICK.zoneNorth), r)), '北の片を押す所が中立地帯の内側').toBe(true);
-    expect(kuwait.some((r) => insideRing(pickPoint(PICK.kuwait), r)), 'クウェートを押す所がクウェートの内側').toBe(true);
+    expect(zone.some((r) => insideRing(asLonLat(PICK.zoneSouth), r)), '南の片を押す所が中立地帯の内側').toBe(true);
+    expect(zone.some((r) => insideRing(asLonLat(PICK.zoneNorth), r)), '北の片を押す所が中立地帯の内側').toBe(true);
+    expect(kuwait.some((r) => insideRing(asLonLat(PICK.kuwait), r)), 'クウェートを押す所がクウェートの内側').toBe(true);
     // クウェートと中立地帯の全体（東経 46.5〜48.6 度・北緯 28.2〜30.1 度に余白を足す）が地図に入る縮尺。
     const map = await page.getByTestId('map-input-layer').boundingBox();
     if (map === null) throw new Error('地図が無い');
@@ -325,9 +273,9 @@ recordScenario(SAMPLE_ID, {
     const leavesAfter = featuresAtTime(saved, SPLIT).filter((f) => f.kind === FEATURE_KIND.Leaf);
     expect(leavesAfter.map((f) => f.attributes.name).sort()).toEqual([KUWAIT_NAME, SOUTH.name].sort());
     expect(featuresAtTime(saved, SPLIT).map((f) => f.attributes.name)).not.toContain(ZONE_NAME);
-    const kuwaitAfterFeature = byName(saved, SPLIT, KUWAIT_NAME);
-    const south = byName(saved, SPLIT, SOUTH.name);
-    const saudi = byName(saved, SPLIT, SAUDI.name);
+    const kuwaitAfterFeature = featureNamed(saved, SPLIT, KUWAIT_NAME);
+    const south = featureNamed(saved, SPLIT, SOUTH.name);
+    const saudi = featureNamed(saved, SPLIT, SAUDI.name);
     expect(kuwaitAfterFeature.kindLabel).toBe(KUWAIT_KIND);
     // クウェートは最上位。南の片はサウジアラビアの下で、サウジアラビアは 1969 年 12 月 18 日からの集約地物（最上位）。
     expect(topLevelIdsAtTime(saved, SPLIT)).toEqual([String(kuwaitAfterFeature.id), String(saudi.id)].sort());
@@ -358,8 +306,8 @@ recordScenario(SAMPLE_ID, {
       seamDeviation = Math.max(seamDeviation, distanceToPathDeg(p, CLICKS.points));
     }
     expect(seamDeviation, '切り口と協定の線のずれ（度）').toBeLessThan(CLICK_TOLERANCE_DEG);
-    // 面積（地球上）: 1969 年の 2 つの和は 1969 年 12 月 18 日の 2 つの和と同じ。南の片と、クウェートが増えた分は、
-    // 生成器の担当が shapely で測った値（clicks.json の areaKm2Approx）とおおよそ一致する。
+    // 面積（地球上）: 1969 年の 2 つの和は 1969 年 12 月 18 日の 2 つの和と同じ。南側の部分と、クウェートが増えた
+    // 分は、生成器の担当が shapely で測った値（clicks.json の areaKm2Approx）とおおよそ一致する。
     const kuwaitBefore = areaKm2(saved, BEFORE, kuwaitBeforeFeature);
     const zoneBefore = areaKm2(saved, BEFORE, zoneBeforeFeature);
     const kuwaitAfter = areaKm2(saved, SPLIT, kuwaitAfterFeature);

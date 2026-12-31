@@ -1,20 +1,7 @@
-// UI layer（一覧の印 → 地図の対象色）: **印を付けた地物を地図に出すための形を解く**
-//（設計書 §D.5 / 反証 1-2）。
+// 印を付けた地物を、地図に色を付けるための形にする。
 //
-// **これが直すもの**: 対象色は面（末端）の形しか解いていなかったので、集約地物・点情報・
-// 線情報に印を付けても **地図には何も出なかった**。印は「いま何をまとめて直そうと
-// しているか」を見せるためのものなので、出ないと印を付けた実感が無い。
-//
-// 解き方は種別ごとに違う（設計書 §D.5 の「集約地物は子の外周で、点・線は自分の描画で」）:
-//   - 末端（面） … 自分の形をそのまま。形を持ったまま下位領域を持つ地物は、下位領域の形も
-//                  並べる（地図はその和を 1 つの面として描く）。
-//   - 集約地物   … **下位領域（末端まで）それぞれの形**を出す。集約地物は自分の形を
-//                  持たない（FR-35）ので、和を取り直すのではなく子の外周を並べる
-//                  ―― 和は 400 件規模で重く、見た目もほぼ同じである。
-//   - 点情報     … その頂点の位置。
-//   - 線情報     … 頂点の列（2 点以上）。隣の頂点どうしを短いほうでつないだ経度に直す。
-//
-// 純粋（framework-free）。描画の色や太さは持たない（`buildMarkedHighlight` の仕事）。
+// 集約地物は自分の形を持たないので、下の末端の形を並べる。和は重いので取らない。形を持ったまま
+// 下位領域を持つ地物は、下位領域の形も並べる。
 
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
 import { unwrapRing } from '../../domain/geo/seam';
@@ -37,10 +24,7 @@ export interface MarkedDrawInputs {
 
 const EMPTY: MarkedDrawInputs = { markedShapes: [], markedPoints: [], markedLines: [] };
 
-/**
- * 印を付けた地物を地図に表示するための形状を、種別ごとの処理で求める。存在しない地物はスキップする
- * （`undefined` は「出すものが無い」＝教訓 5.18）。
- */
+/** 存在しない地物は飛ばす。 */
 export function markedDrawInputs(
   root: DomainProject,
   time: TimePoint,
@@ -78,8 +62,7 @@ export function markedDrawInputs(
         const pts = feature.vertexIds
           .map((vid) => store.byId.get(vid)?.coordinate)
           .filter((c): c is { readonly lon: number; readonly lat: number } => c !== undefined);
-        // 保存された経度は -180〜180 度なので、日付変更線をまたぐ線は連続しない。地図の線と同じく、隣の頂点
-        // どうしを短いほうでつないだ経度で渡す（B653）。
+        // 日付変更線をまたぐ線がつながるように、隣の頂点どうしを短いほうでつないだ経度にする。
         if (pts.length >= 2) lines.push(unwrapRing(pts));
         break;
       }
@@ -89,7 +72,7 @@ export function markedDrawInputs(
   return { markedShapes: shapes, markedPoints: points, markedLines: lines };
 }
 
-/** 地物 1 件の、その年の面の形状（集約地物なら、その下の末端地物それぞれの形状。点・線・存在しない地物は空）。 */
+/** 地物 1 件の、その年の面の形。集約地物なら下の末端の形。点・線・存在しない地物は空。 */
 export function featureShapesAt(root: DomainProject, time: TimePoint, featureId: FeatureId): readonly TargetShape[] {
   return markedDrawInputs(root, time, [featureId]).markedShapes.filter((s): s is TargetShape => s !== undefined);
 }

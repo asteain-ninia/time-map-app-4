@@ -1,21 +1,11 @@
-// UI layer (settings): アプリ全体設定を、アプリ側の設定ファイル（userData の `app-prefs.json`）と
-// 店のあいだで行き来させる（バグ狩り 2026-11-08-3 の 1-3）。
+// アプリ全体設定を、設定ファイル（userData の `app-prefs.json`）とストアの間でやり取りする。
+// 読み書きはここだけで行う。
+// - 起動したら 1 度読み、ストアへ入れる（`SessionStoreActions.hydrateAppSettings`）。
+//   利用者の変更ではないので、書き戻さない。
+// - 利用者が変えたら、変えたものだけを書く。書けなければ理由を知らせ、ストアを設定ファイルの値へ
+//   戻す。
 //
-// **なぜ要るのか**: 設定の「アプリ全体設定」のタブ（吸着の距離・描画の頻度・頂点の印の上限・取り消しの
-// 上限・使い方の表示 2 つ）は、画面の説明では「どのプロジェクトでも共通」で、要件でも FR-110
-// 「アプリ全体に適用される設定」なのに、プロジェクトのファイル（`ui.app`）にしか入っていなかった。
-// だから新規・別のファイル・起動し直しで黙って既定へ戻り、変えただけでプロジェクトに未保存の印が
-// 付いた。置き場をアプリ側の設定ファイルへ移し、ここが唯一の読み書きの口になる:
-//   - 起動したら 1 度読み、店へ丸ごと入れる（{@link SessionStoreActions.hydrateAppSettings}。
-//     利用者の変更ではないので書き戻さない）。
-//   - 利用者が変えたら（店の `lastSettingsChange` がアプリ全体の鍵）、変えた鍵だけを書く（丸ごと書くと、読み終わる前の変更が、触っていない鍵のディスクの値を既定で消す）。
-//     書けなかったら理由を知らせ、店はディスクにある値へ戻す（書けなかった値を効かせない ――
-//     「保存とバックアップ」と同じ決まり。`docs/ui-redesign/README.md` の裁定一覧 B-3）。
-//
-// 初回起動のガイドの「今後表示しない」も同じ鍵（`showFirstRunGuide`）なので、ここを通る
-// （以前は `FirstRunGuide.tsx` が自分で読み書きしていた。§5.44 の写しを 1 つにした）。
-//
-// React も Electron も使わない（店と口だけ）。合成ルートが起動のときに 1 度呼ぶ。
+// 初回のガイドの「今後表示しない」（`showFirstRunGuide`）も、ここを通る。
 
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -25,7 +15,7 @@ import { SETTINGS_SCOPE, type AppSettingKey, type AppSettings } from '../state/s
 
 import { BACKUP_SETTINGS_STRINGS } from './strings';
 
-/** この口が使う `window.timeMapApi` の 2 つ（単体テストは偽物を渡す）。 */
+/** 使う 2 つの関数。 */
 export interface AppSettingsPrefsPort {
   readonly readAppPrefs: () => Promise<AppPrefs>;
   readonly writeAppPrefs: (patch: Partial<AppPrefs>) => Promise<AppPrefsWriteResult>;
@@ -45,7 +35,7 @@ export function appSettingsFromPrefs(prefs: AppPrefs): AppSettings {
   };
 }
 
-/** ストアのアプリ全体設定を、アプリ側の設定への部分更新データに変換する（自動保存の間隔・世代数には触らない）。 */
+/** アプリ全体設定を、設定ファイルの形にする。自動保存の間隔と世代の数は入れない。 */
 export function appPrefsPatchOf(settings: AppSettings): Pick<AppPrefs, AppSettingKey> {
   return {
     snapDistancePx: settings.snapDistancePx,
@@ -66,9 +56,9 @@ export interface AppSettingsSync {
 }
 
 /**
- * 読み書きを始める。返す関数で止める（止めたあとは書かない）。
+ * 読み書きを始める。返す関数で止める。
  *
- * @param onWriteFailed 書けなかったときに理由（日本語）を受け取る。合成ルートは状態行へ出す。
+ * @param onWriteFailed 書けなかったときに、理由を受け取る（状態行に出す）。
  */
 export function startAppSettingsSync<S>(
   store: StoreApi<SessionStore<S>>,
@@ -77,15 +67,13 @@ export function startAppSettingsSync<S>(
 ): AppSettingsSync {
   let alive = true;
   const initial = store.getState().appSettings;
-  // 読み終わる前に利用者が変えたキー（読み終えたら、このキーだけストアの値を残し、残りは読んだ
-  // 値にする）。
+  // 読み終わる前に利用者が変えたもの。読み終えても、これはストアの値を残す。
   const changedBeforeRead = new Set<AppSettingKey>();
   let read = false;
-  // 最後に確認できたディスク上の値。書き込みが例外で終わったとき（応答に値が無い）に、ここへ戻す。
+  // 設定ファイルにあると確かめた最後の値。書き込みが例外で終わったら、ここへ戻す。
   let onDisk: AppSettings | null = null;
-  // まだ書き込んでいない、利用者が変えたキー。**書くのは変えたキーだけ**。6 項目を丸ごと書くと、読み
-  // 終わる前の変更が、触っていないキー（「今後表示しない」など）をディスクの値からストアの既定値へ書き
-  // 戻して消してしまう。
+  // 利用者が変更した項目のうち、まだ書き込んでいないもの。すべて書き込むと、読み込み完了前の
+  // 変更によって、触っていない項目まで既定値で上書きされる。
   const pending = new Set<AppSettingKey>();
   // 書き込みは 1 本ずつ順に（主プロセスも順に並べるが、こちらでも追い越させない）。
   let tail: Promise<void> = Promise.resolve();
@@ -93,10 +81,8 @@ export function startAppSettingsSync<S>(
   let writeGeneration = 0;
 
   /**
-   * 書き込みに失敗した値は反映しない。書こうとしたキーのストアの値を、ディスク上の値へ戻す。ただし応答を
-   * 待つ間に利用者が同じキーをまた変えていた場合（ストアの値が書こうとした値と違う場合）は、その新しい
-   * 値を残す。続く書き込みがそれを書くためで、戻すと新しい値まで消し、続く書き込みもディスク上の値を
-   * 書いてしまう（GPT の審査）。
+   * 書き込めなかった項目を、設定ファイルの値へ戻す。ただし、書き込み待ちの間に利用者が再び
+   * 変更していたら、その値を残す。戻すと、続く書き込みで古い値を書いてしまう。
    */
   const restore = (keys: readonly AppSettingKey[], patch: Partial<AppPrefs>): void => {
     const current = store.getState().appSettings;
@@ -155,9 +141,8 @@ export function startAppSettingsSync<S>(
     });
   };
 
-  // 未保存確認が許可した直後に、前の応答待ちでまだ送っていないキーを主へ送る。主は受け取った順に
-  // 書くので、先の書き込みを追い越さない。応答の反映もこちらの列で順序を保つ。確認後にさらに
-  // 待って、新しい編集中の変更を見落とす時間は作らない。
+  // 終了してよいと決まった直後に、まだ送っていない分を送る。メインプロセスは受け取った順に書く。
+  // 待つと、その間の新しい変更を見落とす。
   const flushPendingWrites = (): void => {
     const batch = takePending();
     if (batch === null) return;
@@ -195,9 +180,8 @@ export function startAppSettingsSync<S>(
       if (alive) finishRead(appSettingsFromPrefs(prefs));
     })
     .catch(() => {
-      // メインプロセスの API は読めなければ既定値を返すので、ここへ来るのは API そのものが
-      // 壊れたときだけ。初期値に利用者の変更を重ねて動作させ、読み込み完了のフラグを立てる（ガイドが
-      // 永久に表示されない状態を防ぐ）。
+      // 読めないときは既定値が返るので、ここへ来るのは、呼び出しそのものが壊れたときだけ。
+      // 読み終えたことにして動かす。そうしないと、ガイドがずっと出ない。
       if (alive) finishRead(initial);
     });
 

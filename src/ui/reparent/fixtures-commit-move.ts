@@ -18,6 +18,9 @@ import { createLiveAffiliationBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { existingFeaturesAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
+/** 所属変更の提案が断られた。 */
+export class ProposalRefusedError extends Error {}
+
 /**
  * `at` の年に `targetIds` を `decision` の行き先へ移す確定処理を開始する。提案が拒否された場合は、その
  * 理由を例外として投げる。`carryAcrossAbsence` は、確認画面の「存在しない期間を越えて引き継ぐか」の選択
@@ -38,7 +41,7 @@ export function startMove(
     vertexStore: verticesAt(root, at),
     ...(carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence }),
   });
-  if (built.status !== 'proposal') throw new Error(`所属変更の提案が断られた: ${JSON.stringify(built)}`);
+  if (built.status !== 'proposal') throw new ProposalRefusedError(`所属変更の提案が断られた: ${JSON.stringify(built)}`);
   let minted = 0;
   return createLiveAffiliationBinding({
     getRoot: () => root as DomainRoot,

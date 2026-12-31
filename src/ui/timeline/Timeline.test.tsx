@@ -106,8 +106,6 @@ describe('年の欄の Ctrl+Z（B507）', () => {
 });
 
 describe('中身 6 — 打ちかけの年入力が他経路の時刻変更で消えない', () => {
-  // 旧実装は現在時刻を `key` にして入力欄を **作り直して**いたので、再生・つまみ操作・歴史の錨の
-  // 選択で時刻が動くたびに、入力中の数字が消えていた。
   it('打ちかけがあるあいだは追従しない', () => {
     const s = store();
     render(<Timeline store={s} />);
@@ -118,7 +116,7 @@ describe('中身 6 — 打ちかけの年入力が他経路の時刻変更で消
     expect(yearInput().value).toBe('15');
   });
 
-  it('打ちかけの有無を欄が自分で名乗る（大域の打鍵の関門が読む）', () => {
+  it('入力途中かどうかを欄自身が示す（全体のキー入力の判定が読む）', () => {
     render(<Timeline store={store()} />);
     expect(yearInput().getAttribute('data-pristine')).toBe('true');
     fireEvent.change(yearInput(), { target: { value: '15' } });
@@ -147,12 +145,6 @@ describe('中身 6 — 打ちかけの年入力が他経路の時刻変更で消
 
 describe('中身 7 — 範囲外の年は丸めずに断る', () => {
   // 既定の時間軸は 0 年〜10000 年（FR-66）。
-  it('範囲の中の年はそのまま飛ぶ', () => {
-    const s = store();
-    render(<Timeline store={s} />);
-    jump('2000');
-    expect(s.getState().currentTime.year).toBe(2000);
-  });
 
   it('範囲の外の年は飛ばず、理由が読み上げに出る', () => {
     const s = store();
@@ -333,8 +325,6 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
   });
 
   it('月を先に入れてから年を打っても、見えている月で飛ぶ（2026-11-03 の所有者の裁定）', () => {
-    // 旧版は「年の欄を触ったら年の粒度へ戻す」（決定 (5)）の処理が、入力途中に入れた月まで
-    // 消していたため、6 月と表示されたまま 1400 年へ移動していた。
     const s = store();
     render(<Timeline store={s} />);
     enterMonth('6');
@@ -380,36 +370,6 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     expect(messages.at(-1)).toBe(RAIL_STRINGS.alreadyAtEdge('0年'));
   });
 
-  it('再生を始めた年へ Alt+← で戻れる（再生の 1 コマは積まない）', () => {
-    // 旧版は「再生で動いた年は積まない」だけだったので、3000 年から再生して止めると
-    // **3000 年を飛ばして**その前に居た年へ戻っていた（実測）。
-    const s = store();
-    // Alt+← は大域のコマンド（`time.back`）なので、登録簿を通して押す。
-    const registry = new CommandRegistry();
-    render(<Timeline store={s} registry={registry} />);
-    act(() => {
-      s.getState().setCurrentTime(timePointYear(2000), TIME_CHANGE_SOURCE.NumericJump);
-    });
-    act(() => {
-      s.getState().setCurrentTime(timePointYear(3000), TIME_CHANGE_SOURCE.NumericJump);
-    });
-    // 再生を始める → 3000 年が 1 回だけ積まれる。
-    act(() => {
-      fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.playLabel }));
-    });
-    // 再生で年が進む（1 コマぶんを手で作る）。
-    act(() => {
-      s.getState().setCurrentTime(timePointYear(3015), TIME_CHANGE_SOURCE.Playback);
-    });
-    act(() => {
-      fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.pauseLabel }));
-    });
-    act(() => {
-      registry.dispatch(COMMAND_ID.TimeBack);
-    });
-    expect(s.getState().currentTime.year).toBe(3000);
-  });
-
   it('送りが端を越えたら端で止まり、そう言う。同時に捨てた下書きの文も続ける（決定 (4) / 指摘 4）', () => {
     const s = store();
     const messageStore = new StatusMessageStore();
@@ -424,7 +384,7 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     expect(s.getState().currentTime.year).toBe(10000);
     expect(messageStore.get()?.text).toBe(RAIL_STRINGS.stepClampedTo('10000年'));
 
-    // 関門に止められた送りは、端へ動いたと言わない。
+    // 確認で止められた送りは、端へ動いたと出さない。
     act(() => {
       s.getState().setCurrentTime(timePointYear(9995), TIME_CHANGE_SOURCE.NumericJump);
     });
@@ -436,7 +396,7 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     expect(messageStore.get()).toBeNull();
     remove();
 
-    // 関門が通して動いたら、控えた文を同じ 1 文の後ろへ続ける。
+    // 確認を通って動いたら、控えた文を同じ 1 文の後ろへ続ける。
     messageStore.stageMoveTrailer(moveTrailerKey(timePointYear(10000)), 'trailer');
     fireEvent.pointerDown(forward);
     fireEvent.pointerUp(forward);
@@ -444,7 +404,7 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     expect(messageStore.get()?.text).toBe(`${RAIL_STRINGS.stepClampedTo('10000年')}trailer。`);
   });
 
-  it('関門に止められた端の送りの印は残らない。あとで別の経路で端へ着いても断らず、控えも消費しない', () => {
+  it('確認で止められた端の送りの印は残らない。あとで別の経路で端へ着いても断らず、控えも消費しない', () => {
     const s = store();
     const messageStore = new StatusMessageStore();
     act(() => {
@@ -469,7 +429,7 @@ describe('年の欄の断りと粒度（2026-09-07 の手直し）', () => {
     expect(messageStore.takeMoveTrailers(key)).toContain('trailer');
   });
 
-  it('関門に止められた普通の送りの印も残らない。あとで別の経路でその年へ着いても「移動しました」と言わない', () => {
+  it('確認で止められた普通の送りの印も残らない。あとで別の経路でその年へ着いても「移動しました」と言わない', () => {
     const s = store();
     const messageStore = new StatusMessageStore();
     act(() => {

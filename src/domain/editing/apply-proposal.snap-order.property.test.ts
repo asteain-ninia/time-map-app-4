@@ -13,26 +13,23 @@
 //
 // 生成から外す形（どれも `fc.pre`。理由は各所の注釈）:
 //   - 先に足した側で吸着の確定そのものが断られる形（N が掴んだ頂点と吸着先を両方引く。FR-32）。
-//   - 吸着の持ち込みが後ろの錨の潰れで止まる形（後ろの錨の同じ線が、掴んだ頂点と吸着先を両方引く。確定の側の不具合）。
+//   - 吸着の持ち込みが後ろの錨の潰れで止まる形（後ろの錨の同じ線が、掴んだ頂点と吸着先を両方引く。FR-32）。
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { resolveAt } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createEditProposal } from '../consistency/types';
-import { createLineFeature, referencedVertexIds, type Feature } from '../feature';
+import { referencedVertexIds } from '../feature';
 import { asFeatureId, asVertexId, type VertexId } from '../ids';
-import { checkConsistency } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/index';
 import { timePointYear } from '../time/time-point';
-import { createVertex, getVertex, type Vertex } from '../vertex';
+import { createVertex, getVertex } from '../vertex';
 import { applyEditProposal } from './apply-proposal';
-import { applyAddProposal } from './apply-add-proposal';
 import type { FeatureSnapshot } from './edit-flow';
+import { add, issues, line, recordOf, type Corner, type Piece } from './fixtures-snap';
 
-const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const YEARS = [2000, 3000, 4000] as const;
 const OWNERS = ['L0', 'L1', 'L2', 'L3'] as const;
 /** 確定の列の中で後の年に足す線。 */
@@ -40,15 +37,6 @@ const LATER = ['G0', 'G1'] as const;
 const ALL_OWNERS: readonly string[] = [...OWNERS, ...LATER];
 const N_YEAR = 1000;
 
-interface Piece {
-  readonly feature: Feature;
-  readonly vertices: readonly Vertex[];
-}
-type Corner = readonly [id: string, lon: number, lat: number];
-const line = (name: string, list: readonly Corner[]): Piece => ({
-  feature: createLineFeature(asFeatureId(name), createBasicAttributes(name, 0, 9999), COLOR, list.map(([id]) => asVertexId(id))),
-  vertices: list.map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat })),
-});
 /** 線 Li の頂点（p は下、q は上）。どの頂点も別の座標。 */
 const ownerCorners = (i: number): readonly Corner[] => [
   [`p${String(i)}`, 10 * i, 0],
@@ -57,13 +45,6 @@ const ownerCorners = (i: number): readonly Corner[] => [
 const BASE_IDS: readonly Corner[] = OWNERS.flatMap((_, i) => ownerCorners(i));
 const laterLine = (i: number): Piece => line(LATER[i]!, ownerCorners(OWNERS.length + i));
 
-function add(root: DomainProject, year: number, piece: Piece): DomainProject {
-  return applyAddProposal(
-    root,
-    createEditProposal(piece.feature.id, timePointYear(year), { feature: piece.feature, vertices: piece.vertices, sharedCandidateIds: new Map() }),
-    CAL,
-  );
-}
 const baseProject = (): DomainProject =>
   OWNERS.reduce<DomainProject>((root, name, i) => add(root, 0, line(name, ownerCorners(i))), {
     histories: [],
@@ -203,30 +184,11 @@ function replaySteps(root: DomainProject, steps: readonly Step[]): DomainProject
   return state;
 }
 
-/** 記録の形（履歴ごとの錨の開始・終わり・id、地物が引く id の並び、頂点の体）。比べるための写し。 */
-function recordOf(root: DomainProject) {
-  return [...root.histories]
-    .sort((a, b) => String(a.featureId).localeCompare(String(b.featureId)))
-    .map((h) => ({
-      feature: String(h.featureId),
-      entries: h.series.entries.map((e) => ({
-        start: e.start.year,
-        end: e.end?.year ?? null,
-        anchor: String(e.anchor.id),
-        features: e.anchor.snapshot.features.map((f) => [String(f.id), ...referencedVertexIds(f).map(String)]),
-        vertices: [...e.anchor.snapshot.vertices.byId.values()]
-          .map((b) => `${String(b.id)}@${String(b.coordinate.lon)},${String(b.coordinate.lat)}`)
-          .sort(),
-      })),
-    }));
-}
-
 /**
  * どれかの吸着（吸着したことの記録）について、その年より後ろの錨で、同じ線が掴んだ頂点と吸着先を両方引いているか。
  *
- * 吸着の確定は、付け替えを後ろの錨へ持ち込むとき、その錨の同じ並びが吸着先も引いていると id の付け替えを止める
- * （FR-32）。ところが掴んだ頂点の座標は先に吸着先へ動かしてあるので、止まった錨には同じ座標の別の頂点が 2 つ並ぶ
- * （長さ 0 の辺）。後追いではなく確定の側の、基準 555edad4 からある不具合で、`docs/現状.md` に残す。
+ * 吸着の確定は、付け替えを後ろの歴史の錨へ持ち込むとき、その歴史の錨の同じ並びが吸着先も引いていると
+ * 引き継ぎを止める（FR-32）。その系列では、止まった歴史の錨から先は、掴んだ頂点の番号も座標も元のまま残る。
  */
 function carryStoppedByCollapse(root: DomainProject, pending?: Step): boolean {
   const pairs = (root.snapMarks ?? []).map((m) => ({ year: m.at.year, from: m.from, to: m.to }));
@@ -248,8 +210,8 @@ function carryStoppedByCollapse(root: DomainProject, pending?: Step): boolean {
 function expectSameRecord(first: DomainProject, last: DomainProject): void {
   // 読み込み時の検査で問題が検出されないことは、両方の順で確認する（食い違った記録どうしが一致しても
   // 通さない）。
-  expect(checkConsistency(last, CAL).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
-  expect(checkConsistency(first, CAL).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`)).toEqual([]);
+  expect(issues(last)).toEqual([]);
+  expect(issues(first)).toEqual([]);
   expect(recordOf(last)).toEqual(recordOf(first));
 }
 

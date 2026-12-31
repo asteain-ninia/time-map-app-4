@@ -1,32 +1,27 @@
-// 境の継ぎ目の検査: 隣り合う面情報どうし（線情報どうし）が境を共有頂点で持っていない形を見つける。
+// 隣り合う面情報どうし（線情報どうし）が、境を共有頂点で持っていない所を見つける。
 //
-// 共有頂点は「同じ頂点 id を 2 つの地物が引くこと」で表す（技術方針 §6.14）。次の 2 つの形は見た目には
-// 境を共有しているが、id では共有していないので、片方の境を動かすと裂ける。編集の道具は吸着で同じ id を
-// 引かせるが、外から作ったファイル・手で直したファイル・一部の確定（B198 の残り）は、この形を残しうる。
+// 共有頂点とは、2 つの地物が同じ頂点 id を使うことである（技術方針 §6.14）。次の 2 つの形は、
+// 見た目では境を共有しているが id が別なので、片方の境を動かすと裂ける。編集では作られにくいが、
+// 外で作ったファイルや手で直したファイル、一部の確定には残る。
 //
-// 1. **座標が同じで id が違う頂点**（`detail` = {@link UNSHARED_SEAM_DETAIL.SameCoordinate}）: 2 つの地物が
-//    同じ格子（1e-7 度）に頂点を持つのに、そこで同じ id を 1 つも引いていない。「同じ格子」は吸着の
-//    突き合わせと同じ鍵（`vertex-weld.ts` の `vertexCoordKey`。経度 ±180 の折り返しも含む）。
-//    組は面情報どうしと線情報どうしだけ（頂点を共有できる組。FR-30）。種類の違う組で座標が同じなのは
-//    食い違いではない。
-// 2. **T 字の継ぎ目**（`detail` = {@link UNSHARED_SEAM_DETAIL.TJunction}）: 面情報の頂点が、別の面情報の
-//    頂点と頂点の間（辺の途中）に乗っているのに、相手にはその位置に頂点が無い。「乗る」の判定は分けるの
-//    切り口・所属変更の断りと同じ 1 本（`knife/split-geometry.ts` の `liesMidEdge`。格子 2 つ分の幅。
-//    開発ガイド §5.44）。線情報は交わってよい（FR-29）ので見ない。
+// 1. **座標が同じで id が違う頂点**（{@link UNSHARED_SEAM_DETAIL.SameCoordinate}）: 2 つの地物が
+//    同じ座標に頂点を持つのに、そこで同じ id を使っていない。座標は `vertexCoordKey` で比べ、経度の
+//    +180 度と −180 度は同じとみなす。面情報どうしと線情報どうしだけを調べる。
+// 2. **T 字の継ぎ目**（{@link UNSHARED_SEAM_DETAIL.TJunction}）: 面情報の頂点が、別の面情報の辺の
+//    途中に乗っているのに、相手にはそこに頂点が無い。`knife/split-geometry.ts` の `liesMidEdge` で
+//    判定する。線情報は交わってよいので調べない。
 //
-// 極の線（緯度 ±90 度に沿う辺）は国境ではない（`world-ring/pole-corner.ts`）。極の線の途中の点は 1 で、極の線に沿う辺は 2 で
-// 数えない。
+// 極の線（緯度 ±90 度に沿う辺）は国境ではないので、その途中の点は 1 で、その辺は 2 で数えない
+// （`world-ring/pole-corner.ts`）。
 //
-// **どの年で見るか**: 全部の年。結果は 2 つの歴史の錨の組だけで決まる（頂点の座標はその錨の頂点表で引く）
-// ので、年ごとに地図を組み直さず、「同じ年に効いている錨の組」だけを 1 度ずつ調べる。効いている年は
-// 読み込みの検査と同じ時刻の切り方（`distinctAnchorTimes`）と同じ引き方（`resolveAt`）で決める。
-// 知らせでは直轄領が存在しない年を除く（B324）。記録の書き換えを検査する `tJunctionSlices` は、生の記録を引き続き見る。
+// 全部の年を調べる。結果は 2 つの歴史の錨の組だけで決まるので、同じ年に効いている組を 1 度ずつ
+// 調べればよい。直轄領が存在しない年と、上位領域と一緒に終わったままの年は除く。記録の書き換えを
+// 調べる {@link tJunctionSlices} は、存在するかどうかを見ずに、記録のまま調べる。
 //
-// **報告の単位**: 地物の組ごと・形ごとに 1 件（年と頂点の数によらない）。`atTime` は最初に見つかった年。
-// 直し方は「そのまま残す」だけ（所有者の答えが無いので、知らせるだけにしてある）。純粋。
+// 地物の組と形ごとに 1 件を返す。`atTime` は、最初に見つかった年。知らせるだけで、
+// 直し方は出さない。
 //
-// **区切り**: 検出は区切りながら進める形（{@link detectUnsharedSeamSteps}）が 1 本で、同期の口はそれを最後まで回す。
-// 開いた後の知らせは、区切りごとに画面へ譲りながら数える（`ui/file-ops/file-commands.ts`）。
+// 時間がかかるので、区切りながら進める版（{@link detectUnsharedSeamSteps}）がある。
 
 import type { AnchorEntry } from '../anchor-series';
 import { resolveAt } from '../anchor-series';
@@ -34,7 +29,7 @@ import { finishProcessSteps } from '../finish-steps';
 import type { WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, isDirectDomainLeaf, visibleFeatureName, type Feature } from '../feature';
 import { anchorLonToRef, normalizeCoordinate } from '../geo/seam';
-import { dissolvedIntervalsOf, existenceIndexOf, firstOwnerHistories } from '../hierarchy/existence';
+import { dissolvedIntervalsOf, endedWithParentIntervals, existenceIndexOf, firstOwnerHistories, hasEndWithChildren } from '../hierarchy/existence';
 import { intervalsTest } from '../time/normalized';
 import type { FeatureId, VertexId } from '../ids';
 import { idToString, stringTupleKey } from '../ids';
@@ -47,7 +42,7 @@ import { isPole, isPoleLineEdge, isPoleLineFill } from '../world-ring/pole-corne
 import { shortRingOutline } from '../editing/edge-way';
 import type { FeatureHistory } from './serialize';
 
-/** 境の継ぎ目の `detail`。修復の画面の文（`ui/file-ops/repair-flow.ts`）が同じ値で引く。 */
+/** 継ぎ目の形。文は `ui/file-ops/repair-flow.ts` が、この値で引く。 */
 export const UNSHARED_SEAM_DETAIL = {
   SameCoordinate: 'same-coordinate-different-vertex',
   TJunction: 't-junction',
@@ -55,7 +50,7 @@ export const UNSHARED_SEAM_DETAIL = {
 
 export type UnsharedSeamDetail = (typeof UNSHARED_SEAM_DETAIL)[keyof typeof UNSHARED_SEAM_DETAIL];
 
-/** 見つけた継ぎ目 1 件（地物の組と形ごと）。`consistency.ts` が報告の形に組み直す。 */
+/** 見つけた継ぎ目 1 件。 */
 export interface UnsharedSeamFinding {
   readonly detail: UnsharedSeamDetail;
   /** 組の 2 つの地物（id の順）。 */
@@ -69,7 +64,7 @@ export interface UnsharedSeamFinding {
 /** 区切りながら進める形。区切りでは何も渡さない（どこで止めても、続きは同じ答えになる）。 */
 type Steps<T> = Generator<void, T, void>;
 
-/** 区切りの間に進める仕事の数。頂点・辺・座標・年の 1 件を 1 と数える（1 件は 1 マイクロ秒より軽い）。 */
+/** 1 区切りで進める量。頂点・辺・座標・年の 1 件を 1 と数える。 */
 const WORK_PER_STEP = 1024;
 
 /** 進めた仕事を数えて、区切る所を言う。 */
@@ -94,16 +89,16 @@ interface Item {
   readonly slices: readonly number[];
   /** 引いている頂点（初めて使うときに輪を歩いて作る）。 */
   readonly cited: () => Cited;
-  /** {@link cited} の表を、区切りながら先に作る（頂点の多い地物でも 1 度に歩かない）。 */
+  /** {@link cited} の表を、区切りながら先に作る。 */
   readonly prepareCited: () => Steps<Cited>;
 }
 
 interface Cited {
-  /** 引いている頂点 id → その座標の鍵（体の無い頂点は入れない）。 */
+  /** 使っている頂点の id → 座標のキー（見つからない頂点は入れない）。 */
   readonly keyOf: ReadonlyMap<VertexId, string>;
   /** 引いている頂点 id（体の無い頂点も入れる）。 */
   readonly ids: ReadonlySet<VertexId>;
-  /** 引いている頂点の座標の鍵。 */
+  /** 使っている頂点の座標のキー。 */
   readonly keys: ReadonlySet<string>;
   /** 引いている頂点のうち、極の線の途中の点。 */
   readonly fills: ReadonlySet<VertexId>;
@@ -131,7 +126,7 @@ function* citedBy(feature: Feature, store: VertexStore, pace: Pace): Steps<Cited
   return { keyOf, ids, keys: new Set(keyOf.values()), fills };
 }
 
-/** 調べる所を絞る範囲（`editing/rewrite-breaks.ts` の `areaAround`）。 */
+/** 調べる所を絞る範囲。 */
 export interface SeamArea {
   readonly point: (c: WorldCoordinate) => boolean;
   readonly edge: (a: WorldCoordinate, b: WorldCoordinate) => boolean;
@@ -159,8 +154,8 @@ function vertexLists(feature: Feature): readonly (readonly VertexId[])[] {
 }
 
 /**
- * 輪（線）ごとの頂点の座標（体の無い頂点は undefined）。`shortRings` なら、1〜2 点で世界を一周する輪は、半周以上の辺を
- * 半周未満に割った点も並べる。
+ * 輪（線）ごとの頂点の座標。見つからない頂点は undefined。`shortRings` なら、1〜2 点で世界を
+ * 一周する輪の、半周以上の辺を分ける点も入れる。
  */
 function outlinesOf({ feature, store }: Item, shortRings: boolean): readonly { points: readonly (WorldCoordinate | undefined)[]; divided: boolean }[] {
   const whole = (ids: readonly VertexId[]) => ({ points: ids.map((id) => store.byId.get(id)?.coordinate), divided: false });
@@ -197,8 +192,10 @@ interface ParentSlices {
   readonly aggregate: Set<number>;
 }
 
-/** 直轄領の上位領域の、記録のある年と集約地物としての記録がある年。resolveAt の答えを再利用するので、
- * 始まりの並びが揃っていない記録でも地図の読み方と同じになる。 */
+/**
+ * 直轄領の上位領域に、記録のある年と、集約地物としての記録がある年。始まりの並びがそろっていない
+ * 記録でも地図と同じ解釈になるよう、`resolveAt` の結果を使う。
+ */
 function* collectParentSlices(
   slices: ReadonlyMap<AnchorEntry, readonly number[]>,
   parents: Map<FeatureId, ParentSlices>,
@@ -228,7 +225,9 @@ function* collectItems(
   const source = onlyExisting ? firstOwnerHistories(histories) : histories;
   const slices = yield* slicesByEntry(source, times, calendar, pace);
   const items: Item[] = [];
-  // 通常の末端地物・線情報は錨が効けば存在する。直轄領がなければ区間の索引も作らない。
+  const marked = onlyExisting && hasEndWithChildren(source) ? existenceIndexOf(source, calendar) : undefined;
+  // 普通の末端地物と線情報は、上位領域と一緒に終わっていなければ、記録のある年に存在する。
+  // 直轄領も、下位領域ごと終わる印も無ければ、区間の索引を作らない。
   const parents = new Map<FeatureId, ParentSlices>();
   for (const h of source) {
     for (const entry of h.series.entries) {
@@ -238,6 +237,12 @@ function* collectItems(
       for (const feature of entry.anchor.snapshot.features) {
         if (pace.spend()) yield;
         if (feature.kind !== FEATURE_KIND.Leaf && feature.kind !== FEATURE_KIND.Line) continue;
+        let standing = at;
+        if (marked !== undefined) {
+          const ended = intervalsTest(endedWithParentIntervals(marked, feature.id), calendar);
+          standing = at.filter((slice) => !ended(times[slice]!));
+          if (standing.length === 0) continue;
+        }
         const parent = feature.parentId;
         if (onlyExisting && isDirectDomainLeaf(feature) && parent !== undefined && parent !== feature.id && !parents.has(parent)) {
           parents.set(parent, { recorded: new Set(), aggregate: new Set() });
@@ -247,7 +252,7 @@ function* collectItems(
           feature,
           group: feature.kind === FEATURE_KIND.Leaf ? 'area' : 'line',
           store,
-          slices: at,
+          slices: standing,
           cited: () => (memo ??= finishProcessSteps(citedBy(feature, store, pace))),
           prepareCited: function* () {
             return (memo ??= yield* citedBy(feature, store, pace));
@@ -327,12 +332,9 @@ class FindingSink {
   }
 }
 
-// --- 1. 座標が同じで id が違う頂点 ------------------------------------------------
-
 function* detectSameCoordinate(items: readonly Item[], sink: FindingSink, pace: Pace): Steps<void> {
-  // 大半の座標は 1 件だけか、隣や別年も同じ頂点 id を参照している。同じ id しかない座標について
-  // 地物ごとの Map/Set を作っても結果は出ない。違う id がある箇所だけ従来と同じ並びで地物・id の
-  // 表へ展開する。
+  // ほとんどの座標は、頂点が 1 つか、どの頂点も同じ id である。違う id がある座標だけ、
+  // 地物ごとの表を作る。
   interface Reference { readonly item: Item; readonly id: VertexId }
   interface CoordinateRefs {
     readonly first: Reference;
@@ -381,12 +383,10 @@ function* detectSameCoordinate(items: readonly Item[], sink: FindingSink, pace: 
   }
 }
 
-// --- 2. T 字の継ぎ目 ----------------------------------------------------------------
-
 /** 辺を入れる升目の幅（度）。 */
 const CELL_DEG = 0.5;
 const CELLS_AROUND = Math.round(360 / CELL_DEG);
-/** 升目に入れるとき辺の外接の箱を広げる幅（`liesMidEdge` の幅 2 目盛りより広く取る）。 */
+/** 辺を升目に入れるとき、外接矩形を広げる幅。`liesMidEdge` が許す 2 目盛りより広く取る。 */
 const CELL_MARGIN_DEG = 1e-6;
 /** 長い辺や緯度が世界を外れた古い記録でも、升目を辺の外接矩形の大きさだけ作らない。 */
 const MAX_EDGE_CELLS = 4096;
@@ -394,31 +394,37 @@ const MAX_EDGE_CELLS = 4096;
 interface Edge {
   /** 升目の辺を元の順で読めるようにする番号（広い辺を別に置くときに使う）。 */
   readonly order: number;
-  /** この辺を引く錨の面情報（どれも同じ地物）。`near` を渡したときだけ 2 つ以上になる。 */
+  /** この辺を使う面情報の記録（どれも同じ地物）。`near` を渡したときだけ、2 つ以上になる。 */
   readonly items: Item[];
   readonly a: WorldCoordinate;
   readonly b: WorldCoordinate;
-  /** 端が、輪に無い割る点でありうるか（{@link outlinesOf} の `shortRings`）。 */
+  /** 端が、輪には無い、辺を分ける点でありうるか（{@link outlinesOf} の `shortRings`）。 */
   readonly divided: boolean;
-  /** 外接の箱（経度は a の周。CELL_MARGIN_DEG だけ広げてある）。`liesMidEdge` の前のふるい。 */
+  /**
+   * 外接矩形。経度は a の周で、CELL_MARGIN_DEG だけ広げてある。`liesMidEdge` の前に、
+   * これで絞る。
+   */
   readonly lonMin: number;
   readonly lonMax: number;
   readonly latMin: number;
   readonly latMax: number;
 }
 
-/** 升目の番号（経度は 1 周で折り返す）。緯度の行は 1 周の升目の数ずつずらして 1 つの数にする。 */
+/** 升目の番号。経度は 1 周で折り返す。 */
 function cellOf(cx: number, cy: number): number {
   return (cy + CELLS_AROUND) * CELLS_AROUND + (((cx % CELLS_AROUND) + CELLS_AROUND) % CELLS_AROUND);
 }
 
-/** `item` の頂点（座標の鍵 `key`）が、`others`（どれも同じ地物）の辺の途中に乗る。同じ年に効くかは見ていない。 */
+/**
+ * `item` の頂点（座標のキー `key`）が、`others`（どれも同じ地物）の辺の途中に乗る。
+ * 同じ年に効くかは、まだ見ていない。
+ */
 type OnTJunction = (item: Item, key: string, others: readonly Item[]) => void;
 
 /** 座標に振る番号の上限（2 つの番号を 1 つの数にまとめるため）。 */
 const MAX_SPOTS = 2 ** 26;
 
-/** 同じ座標には同じ番号を返す関数（文字列の鍵を頂点の数だけ作らない）。 */
+/** 同じ座標には同じ番号を返す関数（文字列のキーを頂点の数だけ作らずに済む）。 */
 function numberSpots(): (c: WorldCoordinate) => number {
   const byLon = new Map<number, Map<number, number>>();
   let count = 0;
@@ -431,7 +437,10 @@ function numberSpots(): (c: WorldCoordinate) => number {
   };
 }
 
-/** `near` に掛かる頂点を、同じ地物が同じ座標に持つ同じ番号ごとに 1 つにまとめる。`slices` は、持つ錨の年の全部。 */
+/**
+ * `near` に入る頂点を、地物・座標・id ごとに 1 つにまとめる。`slices` は、その頂点を持つ歴史の
+ * 錨の年の全部。
+ */
 function* heldSpots(
   areas: readonly Item[], near: SeamArea, spotOf: (c: WorldCoordinate) => number, pace: Pace,
 ): Steps<Iterable<{ readonly item: Item; readonly ids: readonly VertexId[] }>> {
@@ -461,16 +470,18 @@ function* heldSpots(
 }
 
 /**
- * `near` を渡すと、その範囲に掛かる頂点と辺だけを調べる。そのときは、同じ地物の歴史の錨が同じ座標に持つ辺と頂点を 1
- * つずつにまとめ、グリッドへの登録も頂点と辺の比較も 1 度で済ませる（歴史の錨の多い面情報は、動いていない辺と頂点を
- * 錨の数だけ持つ）。`found` に渡す `item` の年は、その頂点を持つ錨の全部の年になる。検出される組は同じだが、`found` を
- * 呼ぶ順序は変わる。順序によって結果が変わる呼び出し元（{@link detectUnsharedSeams}）は `near` を渡さない。
+ * T 字の継ぎ目を探す。`near` を渡すと、その範囲に入る頂点と辺だけを調べる。そのときは、
+ * 同じ地物の歴史の錨が同じ座標に持つ辺と頂点を 1 つずつにまとめて、同じ比較を繰り返さない。
+ * `found` に渡す `item` の年は、その頂点を持つ歴史の錨の全部の年になる。
+ *
+ * 見つかる組は同じだが、`found` を呼ぶ順は変わる。順で結果が変わる
+ * {@link detectUnsharedSeams} は、`near` を渡さない。
  */
 function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pace, near?: SeamArea, shortRings = false): Steps<void> {
   const areas = items.filter((i) => i.group === 'area');
-  // グリッドのセル → 面情報ごとの辺。歴史の錨の多い面情報は、同じセルに自分の辺を錨の数だけ持つ。自分の辺とは
-  // 比較しないため、面情報ごとに分けておき、まとめてスキップする（1 本ずつスキップすると、錨の数の 2 乗の
-  // 計算量になる）。
+  // 升目 → 面情報ごとの辺。面情報ごとに分けておくのは、自分の辺をまとめて飛ばすためである。
+  // 歴史の錨の多い面情報は、同じ升に自分の辺を歴史の錨の数だけ持つので、1 本ずつ飛ばすと時間が
+  // 歴史の錨の数の 2 乗になる。
   const grid = new Map<number, Map<FeatureId, Edge[]>>();
   const wide: { owner: FeatureId; edge: Edge; x0: number; x1: number; y0: number; y1: number }[] = [];
   let order = 0;
@@ -500,7 +511,7 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
             continue;
           }
         }
-        // 辺は短い側を通る（`liesMidEdge` と同じ）。経度は a の周へ寄せた b で範囲を取る。
+        // 辺は短いほうを通る。経度は a の周にそろえる。
         const bLon = anchorLonToRef(b.lon, a.lon);
         const edge: Edge = {
           order: order++,
@@ -520,8 +531,7 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
         const y1 = Math.floor(edge.latMax / CELL_DEG);
         const cappedX1 = Math.min(x1, x0 + CELLS_AROUND - 1);
         if ((cappedX1 - x0 + 1) * (y1 - y0 + 1) > MAX_EDGE_CELLS) {
-          // 元のグリッド範囲を保持するだけにする。頂点が属するセルを問い合わせたときに候補へ
-          // 含めるため、範囲がどんなに広くても境界の見逃しは無い。
+          // 広い辺は升目に入れず、範囲だけを覚える。頂点の升を調べるときに、候補に加える。
           wide.push({ owner: item.feature.id, edge, x0, x1: cappedX1, y0, y1 });
           continue;
         }
@@ -539,8 +549,7 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
       }
     }
   }
-  // 広い辺と通常のセルの辺を、元と同じ地物・辺の順序に戻す。広い辺が無い通常の入力では Map を作り
-  // 直さない。地物の組・最初の年が同じときの名前も変えない。
+  // 広い辺と升目の辺を、元の地物・辺の順に戻す。順が変わると、報告する地物の組と最初の年が変わる。
   const wideBuckets = wide.length === 0 ? undefined : new Map<number, ReadonlyMap<FeatureId, Edge[]> | undefined>();
   const bucketAt = (cx: number, cy: number): ReadonlyMap<FeatureId, Edge[]> | undefined => {
     const cell = cellOf(cx, cy);
@@ -578,8 +587,8 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
       let key: string | undefined;
       for (const [owner, edges] of bucket) {
         if (owner === item.feature.id) continue;
-        // 全域の検査では歴史の錨ごとの辺が連続している。相手がその点を参照しているかの判定は
-        // 辺によらないため、同じ錨の辺を 1 つずつ判定する必要はない。
+        // 全部を調べるときは、同じ歴史の錨の辺が続いて並ぶ。相手がその点を使っているかは
+        // 辺によらないので、同じ歴史の錨なら 1 度だけ調べる。
         let previousOther: Item | undefined;
         let eligible = false;
         for (const edge of edges) {
@@ -617,8 +626,8 @@ function* detectTJunctions(items: readonly Item[], found: OnTJunction, pace: Pac
 }
 
 /**
- * 境界の継ぎ目（座標が同じで id が違う頂点・T 字の継ぎ目）を、地物の組と形ごとに 1 件ずつ返す。`times`
- * は読み込み検査での時刻の区切り方（`distinctAnchorTimes`）。純粋関数。
+ * 境の継ぎ目を、地物の組と形ごとに 1 件ずつ返す。`times` は、調べる年の区切り
+ * （`distinctAnchorTimes`）。
  */
 export function detectUnsharedSeams(
   histories: readonly FeatureHistory[],
@@ -629,9 +638,9 @@ export function detectUnsharedSeams(
 }
 
 /**
- * {@link detectUnsharedSeams} を分割して進める版。1 回あたりの処理は {@link WORK_PER_STEP} 件までで、次の 2
- * つだけは分割せずに 1 度で済ませる: 極端に長い辺が掛かるセル 1 つ分の辺の並べ直しと、最後のソート。渡した記録は
- * 書き換えない。途中で記録が別のものに差し替わっても、最初に渡した記録を最後まで処理する。
+ * {@link detectUnsharedSeams} を、区切りながら進める版。1 回に進める量は
+ * {@link WORK_PER_STEP} までだが、広い辺がかかる升 1 つ分の並べ直しと、最後の並べ替えは、
+ * 1 度に行う。途中で編集されても、最初に渡した記録を最後まで調べる。
  */
 export function* detectUnsharedSeamSteps(
   histories: readonly FeatureHistory[],
@@ -654,12 +663,15 @@ export function* detectUnsharedSeamSteps(
 }
 
 /**
- * T 字の継ぎ目を、`times` の年ごと・頂点の位置ごとに区別して返す（位置と地物の組 → `times` の番号）。記録の書き換えの
- * 前後を比較し、新しくできた T 字を検出するために使う（前後で同じ `times` を渡す）。{@link detectUnsharedSeams} は地物の組ごとに
- * 最初の年の 1 件へまとめるため、別の年や辺の別位置に同じ組の T 字が既にあると増加分が見えない。位置は頂点 id
- * ではなく座標のキーで区別するため、id の付け替えは新しい T 字として数えない。`near` を渡すと、その範囲に掛かる頂点と
- * 辺だけを調べる（書き換えた箇所の近くにしか新しい T 字ができない場合に使う。範囲外の T 字は返らない）。`shortRings` なら、
- * 1〜2 点で世界を一周する輪の半周以上の辺に乗る頂点も返す。純粋関数。
+ * T 字の継ぎ目を、`times` の年ごと・頂点の位置ごとに分けて返す（位置と地物の組 →
+ * `times` の番号）。記録を書き換える前後を比べ、新しくできた T 字を見つけるために使う。
+ * 前後で同じ `times` を渡す。
+ *
+ * {@link detectUnsharedSeams} は地物の組ごとに 1 件へまとめるので、前から T 字のある組では、
+ * 増えた分が分からない。位置は座標で区別するので、id を付け替えただけでは新しい T 字と数えない。
+ *
+ * `near` を渡すと、その範囲だけを調べる。`shortRings` なら、1〜2 点で世界を一周する輪の、
+ * 半周以上の辺に乗る頂点も返す。
  */
 export function tJunctionSlices(
   histories: readonly FeatureHistory[],

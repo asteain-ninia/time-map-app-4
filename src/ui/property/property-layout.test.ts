@@ -24,7 +24,8 @@ import { readSourceText } from '../../test-support/read-source-text';
 
 // 改行は `readSourceText` が LF に揃える（CRLF のチェックアウトで規則の照合が外れないように）。
 const here = dirname(fileURLToPath(import.meta.url));
-const css = readSourceText(resolve(here, 'property.css'));
+// 注釈は除く。残すと、注釈の直後の宣言を `decl` が「無い」と読む。
+const css = readSourceText(resolve(here, 'property.css')).replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** セレクタが完全一致する最初の規則の本体を取り出す（shell-layout.test.ts と同じ作法）。 */
 function ruleBody(selector: string): string {
@@ -42,12 +43,7 @@ function decl(body: string, prop: string): string | undefined {
   return m === null ? undefined : (m[1] ?? '').trim().replace(/\s+/g, ' ');
 }
 
-// **2026-09-06（2 回目の手直し）: 重ねる作りをやめた。**
-//
-// 見出しを `sticky; top`、保存列を `sticky; bottom` にして中身の上に重ねる作りは、
-// 器が低いか固定部品が育つと **あいだの帯が痩せて、中身が押せなくなる**。実測（1280×800、
-// 錨のない 1500 年）で、器 198px・見出し 55px・保存列 103px・帯 **20px** となり、26px の
-// 名前欄がどのスクロール位置でもマウスで押せなかった（教訓 5.61 の再々発）。
+// 見出しと保存列を中身の上に重ねない理由は `property.css` の頭にある。
 //
 // いまは「見出し／本文／保存列」を **重ねずに縦へ並べ**、本文だけが残りを取ってスクロール
 // する。保存列がいくら育っても、育ったぶん本文が縮むだけで、中身は必ず本文の中に出る。

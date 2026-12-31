@@ -1,4 +1,4 @@
-// 引いている最中の年（`mount/input.ts` の関門と見張り）。止められずに年や書類が変わる経路のうち、
+// 引いている最中の年（`mount/input.ts` の移動を止める確認と監視）。止められずに年や書類が変わる経路のうち、
 // 実機では板が先に押下を畳むもの（設定の補正）も、生きた押下に当たる形で確かめる（教訓 5.41）。
 // 実機の通しは `e2e/drag-year.spec.ts`。
 
@@ -194,6 +194,15 @@ describe('引いている最中の年 — 地図の入力の層', () => {
       projectLoadNonce: store.getState().projectLoadNonce + 1,
     });
     expect(host.cancelled.mock.calls[0]?.[0]).toBe(DRAG_CANCEL_CAUSE.Project);
+  });
+
+  it('ドラッグ中にツールだけを替えたら（モードは編集のまま）、途中の編集を捨て、離しても確定しない', () => {
+    press();
+    store.getState().setActiveTool(TOOL_ID.EditKnife);
+    expect(store.getState().mode).toBe(EDIT_MODE.Edit);
+    expect(session.cancel).toHaveBeenCalledTimes(1);
+    release();
+    expect(session.release).not.toHaveBeenCalled();
   });
 
   it('板が開いたら、記録せずに取り消して言う', () => {
@@ -428,7 +437,7 @@ describe('引いている最中の年 — 地図の入力の層', () => {
     expect(host.pressBegan).not.toHaveBeenCalled();
   });
 
-  it('外したら関門は残らない', () => {
+  it('外したら年移動を止める確認は残らない', () => {
     press();
     input.dispose();
     move(1700);

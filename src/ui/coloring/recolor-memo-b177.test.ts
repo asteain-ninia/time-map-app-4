@@ -1,7 +1,7 @@
 // B177: 実際の構造変更の束ねと再配色を、全グラフを使う対照と同じ記録から通す。
 import { describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createHistory, execute, undo, redo, createStateSwapCommand, createCommandResult, defineCommandKind, type Command } from '../../domain/command/index';
+import { createHistory, execute, undo, redo, createStateSwapCommand, createCommandResult, type Command } from '../../domain/command/index';
 import { createEditProposal, PROCESS_STATUS, REJECTION_KIND, type ProcessResult, type Resolution } from '../../domain/consistency/index';
 import { DEFAULT_BASE_COLORS } from '../../domain/coloring';
 import { createCoordinate } from '../../domain/coordinate';
@@ -22,12 +22,12 @@ import { buildTmap } from '../../shell/io/tmap';
 import { applyToEnd } from '../../test-support/apply-to-end';
 import { createLiveAddBinding, createLiveKnifeBinding, createLiveMergeBinding, createLiveShapeEditBinding } from '../consistency-binding';
 import { tryCreateDeleteFeatureCommandForRoot } from '../delete-feature-command';
+import { project } from '../fixtures-project';
 import { clearLiveLookupCache, featuresAt, verticesAt } from '../live-lookup';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { maybeComposeAutoRecolor } from './recolor-binding';
 import { buildAdjacencyFromLeaves } from '../../domain/coloring/adjacency-from-features';
 import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 // 変更するのは再配色の隣接入力を取得する処理だけ。対照でも同じ実際の maybeComposeAutoRecolor が、
 // 対象色・新しくできた面・より新しい年の錨・パレット・コマンド結果の処理を行う。対照は毎回前後の全
@@ -82,14 +82,9 @@ function initial():Root{
   const cap=tile('polar-cap',[polar,point('pole2',-30,70),point('pole3',90,70)],'north');
   const rim=tile('polar-edge',[point('rim-left',-155,64),point('rim-right',-145,64),polar]);
   const all=[a,b,c,d,west,east,cap,rim];
-  return {
-    histories:all.map(t=>history(t.feature.id,years.map(year=>({
-      year,features:[{...t.feature,attributes:{...t.feature.attributes,name:t.feature.id+'@'+year}}],vertices:t.vertices,
-    })))),
-    settings:{calendarId:'gregorian',gridSpacingDeg:10,snapDistancePx:50,autoColorDefault:true},
-    baseMap:{source:'s',meta:{lonWest:-180,lonEast:180,latNorth:90,latSouth:-90}},
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return project(all.map(t=>history(t.feature.id,years.map(year=>({
+    year,features:[{...t.feature,attributes:{...t.feature.attributes,name:t.feature.id+'@'+year}}],vertices:t.vertices,
+  })))));
 }
 function idsFor(root:Root,step:string){
   let n=0;
@@ -241,7 +236,7 @@ describe('B177 実際の確定の列と自動配色',()=>{
   },60000);
   it('同じ根・年でも重なり解決のため読み替えた断面は末端の実際の輪で照合する',()=>{
     const root=initial(),at=y(1000);
-    const command=createStateSwapCommand(defineCommandKind('q101-outline'), 'outline',root,root,createCommandResult({survived:[]}));
+    const command=createStateSwapCommand('outline',root,root,createCommandResult({survived:[]}));
     // 重なり解決が読む形だけ替えるのと同じ口。記録の B 自身は変更しない。
     const detached=createShape([createTerritoryRing(asRingId('read-only-b'),['another1','another2','another3'].map(asVertexId))]);
     const outlines=(features:readonly Feature[]):readonly Feature[]=>features.map(feature=>
@@ -281,7 +276,7 @@ if(process.env.GIMOZA_Q101_BENCH==='1'){
       }
       const root=initial();return {...root,histories};
     }
-    const swap=(before:Root,after:Root):Command<Root>=>createStateSwapCommand(defineCommandKind('q101-bench'),
+    const swap=(before:Root,after:Root):Command<Root>=>createStateSwapCommand(
       'q101 benchmark',before,after,createCommandResult({survived:[]}));
     mode.bench=true;
     try{

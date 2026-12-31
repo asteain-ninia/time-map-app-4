@@ -1,15 +1,18 @@
 // B177: 連続の確定・取り消し・保存開き直しと、同じ番号の別の記録を実機で確かめる。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { createColorInfo } from '../src/domain/attributes';
 import { DEFAULT_BASE_COLORS } from '../src/domain/coloring';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS, STYLE_STRINGS } from '../src/ui/property/messages';
-import { enterEditMode, jumpToYear, launchApp, loadProject, openPropertySection } from './helpers';
+import {
+  enterEditMode,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  openPropertySection,
+  pressOnMap,
+} from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 const first=DEFAULT_BASE_COLORS[0]!,second=DEFAULT_BASE_COLORS[1]!;
 function writeWorld(adjacent:boolean):string {
@@ -20,10 +23,7 @@ function writeWorld(adjacent:boolean):string {
     year:1000,features:[{...tile.feature,color:createColorInfo(true,i===1?second:first,'#405060','#708090')}],
     vertices:tile.vertices,
   }]));
-  const path=test.info().outputPath(adjacent?'adjacent.gimoza':'apart.gimoza');
-  mkdirSync(dirname(path),{recursive:true});
-  writeFileSync(path,buildTmap({manifest:serialize({...buildEmptyProject(),histories}),baseMapImage:new Uint8Array()}));
-  return path;
+  return writeProjectFile(adjacent?'adjacent.gimoza':'apart.gimoza', { histories });
 }
 
 async function select(page:Page,id:string):Promise<void>{
@@ -50,11 +50,6 @@ async function pinB(page:Page):Promise<void>{
   await expect(page.getByTestId('save-button')).toBeDisabled();
   await expect(fillPicker(page)).toHaveValue(first);
 }
-async function key(page:Page,chord:string):Promise<void>{
-  await page.getByTestId('statusbar-result').click();
-  await expect(page.getByTestId('app-focus-owner')).toHaveText('map');
-  await page.keyboard.press(chord);
-}
 
 test('B177: 隣の手動色を確定する連続操作・Undo/Redo・同じIDの別地図で正しい色を保つ',async()=>{
   const adjacent=writeWorld(true),apart=writeWorld(false);
@@ -78,17 +73,17 @@ test('B177: 隣の手動色を確定する連続操作・Undo/Redo・同じIDの
     await readStyle(page,'A');
     await expect(fillPicker(page)).not.toHaveValue(first);
     const changed=await fillPicker(page).inputValue();
-    await key(page,'Control+z');
+    await pressOnMap(page,'Control+z');
     await expect(page.getByTestId('app-can-redo')).toHaveText('1');
     await readStyle(page,'A');
     await expect(fillPicker(page)).toHaveValue(first);
-    await key(page,'Control+y');
+    await pressOnMap(page,'Control+y');
     await expect(page.getByTestId('app-can-redo')).toHaveText('0');
     // 再実行が保存時の B の選択を戻す場合も、A 自身の色を読む。
     await readStyle(page,'A');
     await expect(fillPicker(page)).toHaveValue(changed);
 
-    await key(page,'Control+s');
+    await pressOnMap(page,'Control+s');
     await page.getByTestId('overwrite-confirm').click();
     await expect(page.getByTestId('app-identity-dirty')).toHaveCount(0);
     expect(await loadProject(page,adjacent)).toBe('loaded');

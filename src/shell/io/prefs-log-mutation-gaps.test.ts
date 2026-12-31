@@ -1,7 +1,9 @@
 // 設定ファイル（app-prefs.ts）と診断ログ（diagnostic-log.ts）へ、条件の反転と境界の等号を外す変更を
-// 52 件試し、既存のテストで検出されなかった箇所を固定する。検出されなかったうち、動作が
+// 52 件試し、既存のテストで検出されなかった箇所を固定する。検出されなかったもののうち、動作が
 // 変わらないもの（下限ちょうどを下限へ上げる、世代を 0 件残す、同じ日付の並び替え）はここでは
 // 扱わない。
+
+import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -151,7 +153,7 @@ describe('診断ログ 1 日ファイルの上限の境目', () => {
   }
 
   it('ファイルが上限ちょうどの大きさなら、もう 1 行も書かない', async () => {
-    const today = '/logs/diagnostic-2026-07-12.jsonl';
+    const today = join('/logs', 'diagnostic-2026-07-12.jsonl');
     const { fs, files } = fakeFs({ [today]: 'y'.repeat(500) });
     const env: DiagnosticLogEnv = {
       fs,

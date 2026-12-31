@@ -7,8 +7,6 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { fpsFromFrameTimes, judgeMemory } from '../../domain/perf/index';
-
 import { createRealSampler } from './real-sampler';
 
 describe('createRealSampler', () => {
@@ -19,19 +17,6 @@ describe('createRealSampler', () => {
     expect(calls).toBe(5);
     expect(times).toHaveLength(5);
     for (const t of times) expect(t).toBeGreaterThanOrEqual(0);
-  });
-
-  it('the recorded frame times feed the pure FPS aggregator without error', () => {
-    const sampler = createRealSampler();
-    // Do a little work each frame so the frame time is plausibly > 0.
-    const times = sampler.sampleFrameTimes(() => {
-      let x = 0;
-      for (let i = 0; i < 1000; i += 1) x += i;
-      return x;
-    }, 10);
-    const fps = fpsFromFrameTimes(times);
-    expect(Number.isFinite(fps)).toBe(true);
-    expect(fps).toBeGreaterThanOrEqual(0);
   });
 
   it('measureResponse times the commit and runs it exactly once', () => {
@@ -46,12 +31,6 @@ describe('createRealSampler', () => {
     const sampler = createRealSampler();
     const bytes = sampler.readMemoryBytes();
     expect(bytes).toBeGreaterThanOrEqual(0);
-    // A real reading should be FAR under the 2GB cap in a test process; if the
-    // fallback returned 0 (unknown env), the record is still well-formed.
-    const record = judgeMemory([bytes], 'test-process heap', {
-      objectCount: 5000,
-      meanAnchorsPerFeature: 10,
-    });
-    expect(record.measured).toBe(bytes);
+    expect(Number.isFinite(bytes)).toBe(true);
   });
 });

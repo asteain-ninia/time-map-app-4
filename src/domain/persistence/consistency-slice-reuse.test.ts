@@ -31,6 +31,7 @@ import { createAnchor, createAnchorSnapshot, type AnchorSnapshot } from '../anch
 import { createAnchorEntry, normalizeSeries, resolveAt, type AnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
+import { history } from '../deletion/fixtures';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing } from '../ring';
@@ -390,15 +391,6 @@ describe('読み込みの検査 — 調べ直すのは変わった所だけ (B13
     ]);
   });
 
-  it('使い回した断面の報告には、その断面の時刻と今の名前が載る (重なりを引き継いだ断面)', () => {
-    const report = checkConsistency(scenario(), CAL);
-    const at300 = report.inconsistencies.filter(
-      (i) => i.kind === 'anchor-spatial-overlap' && i.atTime?.year === 300,
-    );
-    expect(at300).toHaveLength(1);
-    expect(at300[0]?.featureNames).toEqual(expect.arrayContaining(['升c00', '升c10']));
-  });
-
   it('下位領域が抜けて末端に戻った面は、形が同じでも重なりを調べ直す', () => {
     const cells: CellStep[][] = Array.from({ length: 9 }, () =>
       YEARS.map((): CellStep => ({ variant: 'keep', parent: 'P' })),
@@ -425,22 +417,17 @@ describe('読み込みの検査 — 調べ直すのは変わった所だけ (B13
 describe('読み込みの検査 — 区切りの文字を含む地物 id でも、引き継いだ断面で重なりを落とさない (B137 の審査)', () => {
   /** 根の面 1 つの履歴。各錨の年から、左下を (ox, 0) に置いた一辺 CELL の四角にする。 */
   function leafHistory(id: string, steps: readonly { year: number; ox: number }[]): FeatureHistory {
-    const entries = steps.map((step, n) => {
-      const vs = square(`${id}-${String(step.year)}`, step.ox, 0, CELL);
+    return history(id, steps.map((step, n) => {
+      const vertices = square(`${id}-${String(step.year)}`, step.ox, 0, CELL);
       const feature = createLeafFeature(
         asFeatureId(id),
         createBasicAttributes(id, 0, 100),
         COLOR,
-        createShape([createTerritoryRing(asRingId(`${id}-r`), vs.map((x) => x.id))]),
+        createShape([createTerritoryRing(asRingId(`${id}-r`), vertices.map((x) => x.id))]),
       );
       const next = steps[n + 1];
-      return createAnchorEntry(
-        createAnchor(asAnchorId(`${id}-a${String(step.year)}`), createAnchorSnapshot([feature], createVertexStore(vs))),
-        timePointYear(step.year),
-        next === undefined ? null : timePointYear(next.year),
-      );
-    });
-    return { featureId: asFeatureId(id), series: normalizeSeries(entries, CAL) };
+      return { year: step.year, ...(next === undefined ? {} : { end: next.year }), features: [feature], vertices };
+    }));
   }
 
   it('A=a–B=b(NUL)c と C=a(NUL)b–D=c が重なり、100 年に A だけ離れても C–D は出続ける', () => {

@@ -9,23 +9,16 @@ import type { DomainProject } from '../domain/persistence';
 import { timePointYear } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { hist, project as projectOf } from './fixtures-vanish-shape';
 import { box, face, N, type RingSpec } from './fixtures-world-circling';
 import { featureByIdAt, featuresAt } from './live-lookup';
 import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
 import { APP_STRINGS } from './shell/strings';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
-
-vi.setConfig({ testTimeout: 30_000 });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -45,7 +38,7 @@ async function start(renamed = true): Promise<AppBench> {
       history('b', [{ year: 1000, ...plain('b', 60, 'ビー') }]),
     ],
   };
-  const app = await mountApp(() => harness.stores.at(-1) as never, project);
+  const app = await mountApp(latestStore, project);
   await app.moveTo(1150);
   await app.click('mode-view');
   await app.click('tool-edit.ring');
@@ -155,7 +148,7 @@ describe('下位領域を追加した国の直轄領でも、反映していな�
 
   /** 国は 1000 年からあり、1200 年に形が変わる。`state` を渡すと、1100 年に国の下位領域を描く。1100 年で止まる。 */
   async function open(older: Rings, newer: Rings, state?: readonly (readonly [number, number])[]): Promise<AppBench> {
-    const app = await mountApp(() => harness.stores.at(-1) as never, projectOf([
+    const app = await mountApp(latestStore, projectOf([
       hist('K', [{ year: 1000, end: 1200, ...land(older) }, { year: 1200, ...land(newer) }]),
     ]));
     await app.click('mode-view');
@@ -171,7 +164,6 @@ describe('下位領域を追加した国の直轄領でも、反映していな�
     act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '州' } }); });
     act(() => { fireEvent.change(screen.getByTestId('add-parent'), { target: { value: 'K' } }); });
     await app.click('add-save');
-    await app.flush();
   }
   /** 国の土地 `target` を押してから、`ring` にある穴・飛び地を削除する。 */
   async function remove(app: AppBench, target: readonly [number, number], ring: readonly [number, number]): Promise<void> {

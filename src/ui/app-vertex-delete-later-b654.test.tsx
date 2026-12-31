@@ -14,22 +14,16 @@ import { timePointYear } from '../domain/time/time-point';
 import { createVertex, getVertex, type Vertex } from '../domain/vertex';
 import { buildEmptyProject } from './file-ops/save-context';
 import { loadedResponse, mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
 import { APP_STRINGS } from './shell/strings';
 import { formatTimePoint } from './timeline/time-display';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
-vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(() => {
   cleanup();
@@ -46,7 +40,7 @@ function world(): DomainProject {
 }
 
 async function start(project: DomainProject = world()): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as never, project);
+  const app = await mountApp(latestStore, project);
   await app.moveTo(1000);
   await app.click('mode-view');
   return app;
@@ -295,7 +289,7 @@ describe('飛び地がなくなる頂点の削除は、より新しい年に描�
 
   it('1150 年に飛び地の 4 頂点をまとめて削除すると、写しのままの 1200 年からもなくなり、描き直した 1300 年から先は変わらない。保存して開き直しても同じで、元に戻す 1 回で戻る', async () => {
     const savedManifests: unknown[] = [];
-    const app = await mountApp(() => harness.stores.at(-1) as never, islandWorld(), (bench) => {
+    const app = await mountApp(latestStore, islandWorld(), (bench) => {
       const capture = async ({ manifest }: { readonly manifest: unknown }) => {
         savedManifests.push(manifest);
         return { ok: true as const, path: '/tmp/bench.gimoza' };

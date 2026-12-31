@@ -15,7 +15,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
-import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
+import { resolveAt } from '../../domain/anchor-series';
 import {
   CREATE_TERMINAL,
   parentCreateWithTerminal,
@@ -27,9 +27,9 @@ import { existenceIndexOf, existenceIntervals } from '../../domain/hierarchy/exi
 import { createBasicAttributes } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
-import { aggregate, anchorOf, eachInOwnSeries, fid, leafTile } from '../../domain/deletion/fixtures';
+import { aggregate, eachInOwnSeries, fid, leafTile } from '../../domain/deletion/fixtures';
 import { FEATURE_KIND, type Feature } from '../../domain/feature';
-import { asFeatureId, asRingId, asVertexId, type AnchorId, type ShapeToolIdPorts } from '../../domain/ids';
+import { asVertexId, type AnchorId } from '../../domain/ids';
 import {
   MERGE_STATUS,
   toMergeEditProposal,
@@ -37,9 +37,6 @@ import {
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import {
   checkConsistency,
-  manifestToProject,
-  parseManifest,
-  PARSE_OUTCOME,
   serialize,
   type DomainProject,
   type FeatureHistory,
@@ -50,12 +47,15 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 
 import { createLiveMergeBinding } from '../consistency-binding';
-import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
+import { withName } from '../fixtures-app-bench';
+import { mergeIdPorts } from '../fixtures-commit';
+import { builtInterval } from '../fixtures-interval-edit';
+import { project } from '../fixtures-project';
+import { histOfRows, reopen } from '../fixtures-records';
 import { featuresAt, verticesAt } from '../live-lookup';
-import { buildEndHereIntent, buildSetEndIntent, type AnchorIntervalEditIntent } from '../property/index';
+import { buildEndHereIntent, buildSetEndIntent } from '../property/index';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -65,31 +65,6 @@ const RESULT = 'RES1';
 
 /** 錨の並び `[始まり, 終わり（null は次の錨の手前まで）, 地物, 頂点]`。 */
 type Rec = readonly [number, number | null, readonly Feature[], readonly Vertex[]];
-
-function hist(id: string, records: readonly Rec[]): FeatureHistory {
-  return {
-    featureId: fid(id),
-    series: {
-      entries: records.map(([start, end, features, vertices]) =>
-        createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, features, vertices), Y(start), end === null ? null : Y(end)),
-      ),
-    },
-  };
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
-/** 名前だけを変えた写し（利用者がその年に書いた錨を作る）。 */
-function renamed(feature: Feature, name: string): Feature {
-  return { ...feature, attributes: { ...feature.attributes, name } };
-}
 
 /** 帯の縦の境 `x` 度の 2 頂点（下・上）。10 度角は左右の境の頂点をここから参照するので、隣と共有頂点でつながる。 */
 function seamAt(x: number): { vertices: Vertex[] } {
@@ -104,7 +79,7 @@ function seamAt(x: number): { vertices: Vertex[] } {
 /** 自分の歴史を持つ末端地物 `id`（10 度角。`x` 度から）。 */
 function leafHist(id: string, x: number, records: readonly (readonly [number, number | null])[], parentId?: string): FeatureHistory {
   const t = leafTile(id, x, 0, 10, 10, parentId, [seamAt(x), seamAt(x + 10)]);
-  return hist(
+  return histOfRows(
     id,
     records.map(([start, end]) => [start, end, [t.feature], t.vertices] as const),
   );
@@ -120,19 +95,13 @@ function ownAnchorAt(root: DomainProject, id: string, year: number): AnchorId {
   return r.entry.anchor.id;
 }
 
-function editInterval(root: DomainProject, intent: AnchorIntervalEditIntent): DomainProject {
-  const built = previewAnchorIntervalForRoot(root, intent);
-  if (!built.ok) throw new Error(`interval:${JSON.stringify(built.reason)}`);
-  return built.finalState;
-}
-
 /** 「この年で終了する」。 */
 const endHere = (root: DomainProject, id: string, year: number): DomainProject =>
-  editInterval(root, buildEndHereIntent(fid(id), ownAnchorAt(root, id, year), Y(year)));
+  builtInterval(root, buildEndHereIntent(fid(id), ownAnchorAt(root, id, year), Y(year)));
 
 /** 存続期間の欄で、`anchorYear` 年に効いている錨に終わりを入れる。 */
 const setEnd = (root: DomainProject, id: string, anchorYear: number, end: number): DomainProject =>
-  editInterval(root, buildSetEndIntent(fid(id), ownAnchorAt(root, id, anchorYear), Y(end)));
+  builtInterval(root, buildSetEndIntent(fid(id), ownAnchorAt(root, id, anchorYear), Y(end)));
 
 // --- 見る部品 ---------------------------------------------------------------------------------
 
@@ -188,12 +157,6 @@ function pic(root: DomainProject, year: number): string {
     .join(' ');
 }
 
-function reopen(root: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(`parse: ${parsed.outcome}`);
-  return manifestToProject(parsed.manifest);
-}
-
 const text = (root: DomainProject): string => JSON.stringify(serialize(root));
 
 // --- 合体（画面と同じ提案 → 本物の束ね） ----------------------------------------------------------
@@ -207,15 +170,6 @@ interface Done {
   readonly resultId: string;
 }
 
-function idPorts(): ShapeToolIdPorts {
-  let n = 0;
-  return {
-    nextFeatureId: () => asFeatureId(`RES${String((n += 1))}`),
-    nextVertexId: () => asVertexId(`mv-${String((n += 1))}`),
-    nextRingId: () => asRingId(`mr-${String((n += 1))}`),
-  };
-}
-
 interface MergeOptions {
   readonly decision?: ParentDecision;
 }
@@ -223,7 +177,7 @@ interface MergeOptions {
 /** `year` 年に `targetIds` を合体し、結果地物（`RES1`）を作って確定する（確定しなければ投げる）。 */
 function merge(root: DomainProject, year: number, targetIds: readonly string[], options: MergeOptions = {}): Done {
   const t = Y(year);
-  const ids = idPorts();
+  const ids = mergeIdPorts();
   const proposal = mergeOnScreen(root, t, {
     features: featuresAt(root, t),
     vertices: createVertexStore([...verticesAt(root, t).byId.values()]),
@@ -295,9 +249,9 @@ describe('末端地物どうしの合体: 結果地物は、結合の主体の�
   it('1400 年に名前を変えた後で 1800 年に終わらせた主体（錨が 2 本）も、最後の錨の終わりで数える', () => {
     const a = leafTile('A', 0, 0, 10, 10, undefined, [seamAt(0), seamAt(10)]);
     let root = project([
-      hist('A', [
+      histOfRows('A', [
         [0, null, [a.feature], a.vertices],
-        [1400, null, [renamed(a.feature, '後の A')], a.vertices],
+        [1400, null, [withName(a.feature, '後の A')], a.vertices],
       ]),
       leafHist('B', 10, [[0, 1500]]),
     ]);
@@ -311,9 +265,9 @@ describe('末端地物どうしの合体: 結果地物は、結合の主体の�
   it('A が 1350 年に一度終わり、結果地物が終わる前の 1400 年に戻る形: 結果地物は 1350 年に A の部分が外れて 1500 年に B と終わり、A は 1400 年から 1800 年まで戻る（重ならず、競合解決のダイアログは出ない）', () => {
     const a = leafTile('A', 0, 0, 10, 10, undefined, [seamAt(0), seamAt(10)]);
     let root = project([
-      hist('A', [
+      histOfRows('A', [
         [0, 1350, [a.feature], a.vertices],
-        [1400, null, [renamed(a.feature, '後の A')], a.vertices],
+        [1400, null, [withName(a.feature, '後の A')], a.vertices],
       ]),
       leafHist('B', 10, [[0, 1500]]),
     ]);
@@ -332,7 +286,7 @@ describe('時間的飛び地を持つ主体の合体（B77）', () => {
   const withEnclave = (): DomainProject => {
     const a = leafTile('A', 0, 0, 10, 10, undefined, [seamAt(0), seamAt(10)]);
     return project([
-      hist('A', [
+      histOfRows('A', [
         [0, 1500, [a.feature], a.vertices],
         [1700, null, [a.feature], a.vertices],
       ]),
@@ -361,9 +315,9 @@ describe('集約地物を含む合体: 結果地物の終わりと、上位領�
    */
   function twoCountries(nEnd: number | null, rEnd: number | null, under?: string): DomainProject {
     const hs: FeatureHistory[] = [
-      hist('N', [[0, null, [aggregate('N', under)], []]]),
+      histOfRows('N', [[0, null, [aggregate('N', under)], []]]),
       leafHist('P', 0, [[0, null]], 'N'),
-      hist('R', [[0, null, [aggregate('R', under)], []]]),
+      histOfRows('R', [[0, null, [aggregate('R', under)], []]]),
       leafHist('S', 10, [[0, null]], 'R'),
     ];
     let root = project(hs);
@@ -396,9 +350,9 @@ describe('集約地物を含む合体: 結果地物の終わりと、上位領�
 
   it('国 N の終わりを存続期間の欄で入れた形でも、州 P は 1500 年から最上位のまま（B77 の州 P）', () => {
     let root = project([
-      hist('N', [[0, null, [aggregate('N')], []]]),
+      histOfRows('N', [[0, null, [aggregate('N')], []]]),
       leafHist('P', 0, [[0, null]], 'N'),
-      hist('R', [[0, null, [aggregate('R')], []]]),
+      histOfRows('R', [[0, null, [aggregate('R')], []]]),
       leafHist('S', 10, [[0, null]], 'R'),
     ]);
     root = setEnd(root, 'N', 0, 1500);
@@ -417,10 +371,10 @@ describe('集約地物を含む合体: 結果地物の終わりと、上位領�
     // 州 Z は 1400 年まで最上位で、1400 年に N の下へ入る。N は 1500 年に終わり、P と Z はその年から最上位になる。
     const z = leafTile('Z', 0, 20, 10, 10);
     let root = project([
-      hist('N', [[0, null, [aggregate('N')], []], [1400, null, [aggregate('N')], []]]),
+      histOfRows('N', [[0, null, [aggregate('N')], []], [1400, null, [aggregate('N')], []]]),
       leafHist('P', 0, [[0, null]], 'N'),
-      hist('Z', [[0, null, [z.feature], z.vertices], [1400, null, [{ ...z.feature, parentId: fid('N') }], z.vertices]]),
-      hist('R', [[0, null, [aggregate('R')], []]]),
+      histOfRows('Z', [[0, null, [z.feature], z.vertices], [1400, null, [{ ...z.feature, parentId: fid('N') }], z.vertices]]),
+      histOfRows('R', [[0, null, [aggregate('R')], []]]),
       leafHist('S', 10, [[0, null]], 'R'),
     ]);
     root = endHere(root, 'N', 1500);
@@ -445,8 +399,8 @@ describe('集約地物を含む合体: 結果地物の終わりと、上位領�
     const root = project(
       eachInOwnSeries(
         [
-          hist('N', [[0, 1500, [aggregate('N'), p.feature], p.vertices]]),
-          hist('R', [[0, 1800, [aggregate('R'), s.feature], s.vertices]]),
+          histOfRows('N', [[0, 1500, [aggregate('N'), p.feature], p.vertices]]),
+          histOfRows('R', [[0, 1800, [aggregate('R'), s.feature], s.vertices]]),
         ],
         calendar,
       ),
@@ -461,7 +415,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、上位領�
 
   it('混在（国 N と郡 L）: L に終わりが無ければ結果地物も終わらない。N の州は N が終わった年から最上位で、L は結果地物の下に居続ける', () => {
     let root = project([
-      hist('N', [[0, null, [aggregate('N')], []]]),
+      histOfRows('N', [[0, null, [aggregate('N')], []]]),
       leafHist('P', 0, [[0, null]], 'N'),
       leafHist('L', 10, [[0, null]]),
     ]);
@@ -477,7 +431,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、上位領�
 
   it('混在（国 N と郡 L）で L が 1800 年に終わる: 結果地物は 1800 年で終わる', () => {
     let root = project([
-      hist('N', [[0, null, [aggregate('N')], []]]),
+      histOfRows('N', [[0, null, [aggregate('N')], []]]),
       leafHist('P', 0, [[0, null]], 'N'),
       leafHist('L', 10, [[0, null]]),
     ]);
@@ -490,7 +444,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、上位領�
 
   it('結果地物を連合 G の下に置く（G にはほかの下位領域 C が居る）: 結果地物が終わる年から G の下位領域でなくなり、G は続く', () => {
     let root = project([
-      hist('G', [[0, null, [aggregate('G')], []]]),
+      histOfRows('G', [[0, null, [aggregate('G')], []]]),
       leafHist('A', 0, [[0, null]], 'G'),
       leafHist('B', 10, [[0, null]], 'G'),
       leafHist('C', 20, [[0, null]], 'G'),
@@ -508,7 +462,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、上位領�
 
   it('結果地物を連合 G の下に置き、結果地物が G の最後の下位領域なら、G は結果地物と同じ年に消える（FR-35）', () => {
     let root = project([
-      hist('G', [[0, null, [aggregate('G')], []]]),
+      histOfRows('G', [[0, null, [aggregate('G')], []]]),
       leafHist('A', 0, [[0, null]], 'G'),
       leafHist('B', 10, [[0, null]], 'G'),
     ]);
@@ -526,13 +480,13 @@ describe('集約地物を含む合体: 結果地物の終わりと、上位領�
     // N は 1500 年に州 C を持って戻り、C は 1700 年に終わる。1800 年に R が N の下へ入る。
     const rAt = (year: number, parentId?: string): Rec => [year, null, [aggregate('R', parentId)], []];
     const root = project([
-      hist('N', [
+      histOfRows('N', [
         [0, 1200, [aggregate('N')], []],
         [1500, null, [aggregate('N')], []],
         [1700, null, [aggregate('N')], []],
         [1800, null, [aggregate('N')], []],
       ]),
-      hist('R', [rAt(0), rAt(1800, 'N')]),
+      histOfRows('R', [rAt(0), rAt(1800, 'N')]),
       leafHist('P', 0, [[0, 1200]], 'N'),
       leafHist('S', 10, [[0, null]], 'R'),
       leafHist('C', 40, [[1500, 1700]], 'N'),
@@ -547,12 +501,12 @@ describe('集約地物を含む合体: 結果地物の終わりと、上位領�
   it('国 N・R を連合 U の下で合体し、結果地物を U の下に置く: 結果地物が終わる年から U の下位領域でなくなる（U のほかの下位領域 V は続く）', () => {
     const v = leafTile('V', 40, 0, 10, 10, 'U');
     let root = project([
-      hist('U', [[0, null, [aggregate('U')], []]]),
-      hist('N', [[0, null, [aggregate('N', 'U')], []]]),
+      histOfRows('U', [[0, null, [aggregate('U')], []]]),
+      histOfRows('N', [[0, null, [aggregate('N', 'U')], []]]),
       leafHist('P', 0, [[0, null]], 'N'),
-      hist('R', [[0, null, [aggregate('R', 'U')], []]]),
+      histOfRows('R', [[0, null, [aggregate('R', 'U')], []]]),
       leafHist('S', 10, [[0, null]], 'R'),
-      hist('V', [[0, null, [v.feature], v.vertices]]),
+      histOfRows('V', [[0, null, [v.feature], v.vertices]]),
     ]);
     root = endHere(root, 'N', 1500);
     root = endHere(root, 'R', 1800);
@@ -577,7 +531,7 @@ describe('集約地物を含む合体: 結果地物の終わりと、上位領�
       let root = project([
         leafHist('A', 0, [[0, null]]),
         leafHist('B', 10, [[0, null]]),
-        hist('F', [[0, null, [aggregate('F')], []]]),
+        histOfRows('F', [[0, null, [aggregate('F')], []]]),
         leafHist('C', 40, [[0, null]], 'F'),
       ]);
       root = endHere(root, 'A', 1500);

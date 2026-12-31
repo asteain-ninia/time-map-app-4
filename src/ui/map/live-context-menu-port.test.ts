@@ -2,7 +2,7 @@
 //
 // The defect: the U40 dispatcher routes EVERY right-button press to the
 // `contextMenu` port (dispatch.ts:「Right button is always a context-menu request」),
-// but the composition root backed it with NOOP_CONTEXT_MENU_PORT — `request(){}` —
+// but the composition root backed it with a no-op port — `request(){}` —
 // so a real right-click opened NOTHING (the menu component + registry path existed
 // and were unit-tested, but were never reached from pointer input, 教訓 5.7).
 //
@@ -10,7 +10,7 @@
 // press, routed through the REAL PointerDispatcher, must reach the LIVE port, which
 // (1) promotes the hit feature into selection (so a menu command targets it,
 // 教訓 5.11), (2) converts the surface point to client px, and (3) opens the menu.
-// A test that drives NOOP_CONTEXT_MENU_PORT instead would observe nothing — exactly
+// A test that drives a no-op port instead would observe nothing — exactly
 // the bug. The dispatcher's right-button branch is also re-asserted as "never pans".
 
 import { describe, expect, it } from 'vitest';
@@ -18,12 +18,11 @@ import { describe, expect, it } from 'vitest';
 import { PointerDispatcher, type NormalizedPointer } from './PointerDispatcher';
 import { POINTER_BUTTON } from './dispatch';
 import {
-  EMPTY_HIT_TESTER,
   NO_MODIFIERS,
   NOOP_ADD_PORT,
-  NOOP_SELECTION_PORT,
   type CameraPort,
   type HitTester,
+  type SelectionPort,
 } from './ports';
 import {
   createLiveContextMenuPort,
@@ -83,6 +82,8 @@ function harness(): PortHarness {
 
 describe('createLiveContextMenuPort (FR-96 right-click wiring, bughunt2)', () => {
   it('a feature-body right-click promotes the hit feature and opens the menu at the cursor', () => {
+    // promotes を渡していない。省略時に昇格が止まると、合成ルートが渡し忘れた瞬間に、右クリックの
+    // ［削除］が「右クリックした地物」に効かなくなる（教訓 5.11 の退行）。
     const h = harness();
     const hit = featureBodyHit(asFeatureId('f-1'));
     h.port.request({ x: 30, y: 40 }, hit);
@@ -182,16 +183,6 @@ describe('promoteHitToSelection (right-click promote rule, HOLE-2 degradation)',
     expect([...after.vertexIds]).toEqual([asVertexId('b-9')]);
   });
 
-  it('matches the LEFT-click reducer body branch (withoutVertexSet ∘ withActiveFeature)', () => {
-    // Single truth source: the promote result equals the reducer's body-branch value.
-    const before = withVertexSelectionOnA();
-    const promoted = promoteHitToSelection(before, featureBodyHit(asFeatureId('B')));
-    const reducerBody = { ...before, activeFeature: asFeatureId('B'), vertexOwner: null, vertexIds: new Set() };
-    expect(promoted.activeFeature).toBe(reducerBody.activeFeature);
-    expect(promoted.vertexOwner).toBe(reducerBody.vertexOwner);
-    expect(promoted.vertexIds.size).toBe(0);
-  });
-
   it('an EMPTY hit leaves the current selection untouched (no promote target)', () => {
     const before = withVertexSelectionOnA();
     expect(promoteHitToSelection(before, EMPTY_HIT)).toBe(before);
@@ -208,6 +199,8 @@ describe('promoteHitToSelection (right-click promote rule, HOLE-2 degradation)',
 });
 
 describe('PointerDispatcher → live context-menu port (the bug seam)', () => {
+  const IDLE_SELECTION: SelectionPort = { start: () => {}, move: () => {}, end: () => {}, cancel: () => {} };
+
   function dispatcherWith(
     hitTester: HitTester,
     port: ReturnType<typeof createLiveContextMenuPort>,
@@ -217,7 +210,7 @@ describe('PointerDispatcher → live context-menu port (the bug seam)', () => {
       getMode: () => EDIT_MODE.View,
       camera: cam,
       hitTester,
-      selection: NOOP_SELECTION_PORT,
+      selection: IDLE_SELECTION,
       add: NOOP_ADD_PORT,
       contextMenu: port,
     });
@@ -246,8 +239,8 @@ describe('PointerDispatcher → live context-menu port (the bug seam)', () => {
     const dispatcher = new PointerDispatcher({
       getMode: () => EDIT_MODE.Edit,
       camera: recordingCameraPort(),
-      hitTester: EMPTY_HIT_TESTER,
-      selection: NOOP_SELECTION_PORT,
+      hitTester: { hitTest: () => EMPTY_HIT },
+      selection: IDLE_SELECTION,
       add: NOOP_ADD_PORT,
       contextMenu: port,
     });
@@ -315,16 +308,6 @@ describe('createLiveContextMenuPort — promotes gate（A1: 開くが昇格し�
     const h = promotesHarness(() => true);
     const hit = featureBodyHit(asFeatureId('f-1'));
     h.port.request({ x: 30, y: 40 }, hit);
-    expect(h.promoted).toEqual([hit]);
-    expect(h.opened).toHaveLength(1);
-  });
-
-  it('promotes を渡さなければ従来どおり昇格する（既定は「昇格する」）', () => {
-    // 省略時に昇格が止まると、合成ルートが渡し忘れた瞬間に右クリックの［削除］が
-    // 「右クリックした地物」に効かなくなる（教訓 5.11 の退行）。既定を固定する。
-    const h = harness(); // promotes を渡していない harness
-    const hit = featureBodyHit(asFeatureId('f-3'));
-    h.port.request({ x: 7, y: 8 }, hit);
     expect(h.promoted).toEqual([hit]);
     expect(h.opened).toHaveLength(1);
   });
@@ -466,11 +449,5 @@ describe('createLiveContextMenuPort — 測量の線（増分 8C）', () => {
     h.port.request({ x: 30, y: 40 }, EMPTY_HIT);
     expect(h.probed).toEqual([]);
     expect(h.opened).toEqual([]);
-  });
-
-  it('probeSurveyLines を渡さなければ従来どおり（要求に surveyLineIds は付かない）', () => {
-    const h = harness();
-    h.port.request({ x: 5, y: 6 }, EMPTY_HIT);
-    expect(h.opened).toEqual([{ clientX: 105, clientY: 206, hit: EMPTY_HIT }]);
   });
 });

@@ -19,14 +19,13 @@ import {
 import { createShape, createTerritoryRing } from '../ring';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { createIdGeneratorState } from '../id-generator';
-import { buildForest, descendantIds, type Forest } from '../hierarchy/forest';
+import { buildForest, descendantIds } from '../hierarchy/forest';
 import { standingInSlice } from '../hierarchy/existence';
 import { absentAggregates } from '../hierarchy/existence';
 import { validateHierarchy } from '../hierarchy/validate';
 
 import {
   AFFILIATION_REJECT,
-  allowedParentCandidates,
   isLegalNewParent,
 } from './candidates';
 import {
@@ -335,8 +334,6 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
     const forest = buildForest(features);
     // 上位領域 root は候補に含まれる。
     expect(isLegalNewParent(forest, fid('leaf'), fid('root')).ok).toBe(true);
-    const candidates = allowedParentCandidates(forest, fid('leaf')).map((c) => c.featureId);
-    expect(candidates).toContain(fid('root'));
   });
 
   it('飾りの開始年／終了年が重ならない候補でも、切り口に居れば受理する (B135 と同じ直し)', () => {
@@ -345,7 +342,6 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
     const features = [leaf('a', 'a', 3000, 3000), agg('b', 'b', 3400, 3400)];
     const forest = buildForest(features);
     expect(isLegalNewParent(forest, fid('a'), fid('b')).ok).toBe(true);
-    expect(allowedParentCandidates(forest, fid('a')).map((c) => c.featureId)).toContain(fid('b'));
     const r = buildAffiliationProposal(features, fid('a'), parentExisting(fid('b')), opts());
     const p = expectProposal(r);
     expect(parentOf(p.nextFeatures, 'a')).toBe(fid('b'));
@@ -382,8 +378,7 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
     const features = [leaf('a', 'a', 0, 100), leaf('self-child', 'sc', 0, 100, 'a'), agg('a')];
     // a の子 sc は候補から除外される。直接 buildAffiliationProposal でも拒否。
     const forest = buildForest([agg('a'), leaf('sc', 'sc', 0, 100, 'a')]);
-    const candidates = allowedParentCandidates(forest, fid('a')).map((c) => c.featureId);
-    expect(candidates).not.toContain(fid('sc')); // 子は候補外。
+    expect(isLegalNewParent(forest, fid('a'), fid('sc')).ok).toBe(false); // 子は候補外。
     void features;
     const r = buildAffiliationProposal(
       [agg('a'), leaf('sc', 'sc', 0, 100, 'a')],
@@ -399,67 +394,7 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
     const x = createAggregateFeature(fid('x'), ATTRS('x'), COLOR, { parentId: fid('y') });
     const y = createAggregateFeature(fid('y'), ATTRS('y'), COLOR, { parentId: fid('x') });
     const forest = buildForest([x, y]);
-    expect(() => allowedParentCandidates(forest, fid('x'))).not.toThrow();
-  });
-
-  // Regression (bughunt): a名称未設定の候補上位領域 (the add form's default — empty
-  // name) must not surface as a blank, sight-unselectable row in the所属変更候補
-  // list. The displayName falls back to the feature id (featureDisplayName), never ''.
-  it('名称未設定の候補上位領域に空でない表示名 (id フォールバック) を与える', () => {
-    const target = leaf('t', 'target', 0, 100);
-    const unnamedParent = leaf('p', '   ', 0, 100); // present-but-blank name
-    const forest = buildForest([target, unnamedParent]);
-    const cands = allowedParentCandidates(forest, fid('t'));
-    const p = cands.find((c) => c.featureId === fid('p'));
-    expect(p).toBeDefined();
-    expect(p?.displayName.trim().length).toBeGreaterThan(0);
-    expect(p?.displayName).toBe('p');
-  });
-
-  // Regression (bughunt3): allowedParentCandidates は候補ごとに isLegalNewParent を呼び、
-  // 旧実装は各呼び出しで対象の子孫を descendantIds で再走査していた (O(n) DFS × n 候補
-  // = O(n²); 5,000 地物で 2,500 万ステップ, ピッカー開閉と確定前再検証の度に UI を阻害)。
-  // 修正: 対象の子孫集合をループ前に 1 回だけ算出し Set で O(1) 判定に渡す。
-  //
-  // 本テストは「対象の子孫走査がループ全体で 1 回だけ」を機械的に固定する。descendantIds は
-  // directChildIds(forest, id) 経由で forest.childrenOf.get(id) を引く。対象 id への .get 回数を
-  // 数え、候補数 n に依存せず 1 回であることを検証する (O(n²) 退化への回帰ガード)。受け入れ基準 6。
-  it('一覧算出は対象の子孫を候補ごとに再走査しない (O(n²) 退化への回帰ガード, 基準6)', () => {
-    // 対象 t と、t の子孫でない兄弟候補を多数 (循環でない正常な森)。
-    const n = 200;
-    const target = agg('t', 't', 0, 100);
-    const siblings: Feature[] = [];
-    for (let i = 0; i < n; i += 1) siblings.push(agg(`s${i}`, `s${i}`, 0, 100));
-    const base = buildForest([target, ...siblings]);
-
-    // childrenOf.get の呼び出しを id 別に数える計測用ラッパ。森の派生結果は base と同一。
-    const getCounts = new Map<FeatureId, number>();
-    const countingChildrenOf: ReadonlyMap<FeatureId, readonly FeatureId[]> = {
-      get(id: FeatureId) {
-        getCounts.set(id, (getCounts.get(id) ?? 0) + 1);
-        return base.childrenOf.get(id);
-      },
-      has: (id: FeatureId) => base.childrenOf.has(id),
-      get size() {
-        return base.childrenOf.size;
-      },
-      forEach: base.childrenOf.forEach.bind(base.childrenOf),
-      entries: base.childrenOf.entries.bind(base.childrenOf),
-      keys: base.childrenOf.keys.bind(base.childrenOf),
-      values: base.childrenOf.values.bind(base.childrenOf),
-      [Symbol.iterator]: base.childrenOf[Symbol.iterator].bind(base.childrenOf),
-    } as ReadonlyMap<FeatureId, readonly FeatureId[]>;
-    const measured: Forest = { ...base, childrenOf: countingChildrenOf };
-
-    const candidates = allowedParentCandidates(measured, fid('t')).map((c) => c.featureId);
-
-    // 正しさ: 自身を除く全候補が合法 (子孫でなく存在期間も両立)。
-    expect(candidates).toHaveLength(n);
-    expect(candidates).not.toContain(fid('t'));
-
-    // 性能形状: 対象 t の子孫走査 (childrenOf.get('t')) はループ全体で 1 回のみ。
-    // 旧 O(n²) 実装では候補数 n 回 (= n+? ) 引かれていた。
-    expect(getCounts.get(fid('t'))).toBe(1);
+    expect(isLegalNewParent(forest, fid('x'), fid('y')).ok).toBe(false);
   });
 
   // Regression (bughunt3): 事前計算した子孫集合を渡す経路と、内部で算出する単発経路は
@@ -564,9 +499,6 @@ describe('新上位領域の種別制限: 点情報・線情報は親になれ�
     if (!pVerdict.ok) expect(pVerdict.reason).toBe(AFFILIATION_REJECT.ParentKind);
     expect(lnVerdict.ok).toBe(false);
     if (!lnVerdict.ok) expect(lnVerdict.reason).toBe(AFFILIATION_REJECT.ParentKind);
-    const candidates = allowedParentCandidates(forest, fid('C')).map((c) => c.featureId);
-    expect(candidates).not.toContain(fid('P'));
-    expect(candidates).not.toContain(fid('Ln'));
   });
 });
 
@@ -780,9 +712,6 @@ describe('受け入れ基準6: 結合との事前条件分離 (教訓5.27)', () 
     // 祖先 root, mid はいずれも合法候補 (結合なら祖先/子孫関係で拒否される相手)。
     expect(isLegalNewParent(forest, fid('leaf'), fid('root')).ok).toBe(true);
     expect(isLegalNewParent(forest, fid('leaf'), fid('mid')).ok).toBe(true);
-    const candidates = allowedParentCandidates(forest, fid('leaf')).map((c) => c.featureId);
-    expect(candidates).toContain(fid('root'));
-    expect(candidates).toContain(fid('mid'));
     // 一方、子孫 (循環になる側) は所属変更でも拒否される (固有条件は別実装で保持)。
     const features2 = [agg('p'), leaf('child', 'child', 0, 100, 'p')];
     const forest2 = buildForest(features2);
@@ -814,9 +743,10 @@ describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
     const a = createLeafFeature(fid('a'), ATTRS('a'), COLOR, createShape([createTerritoryRing(asRingId('ar'), [asVertexId('av')])]), { kindLabel: '国' });
     const b = agg('b');
     const aOther = createLeafFeature(fid('a'), ATTRS('a'), COLOR, createShape([createTerritoryRing(asRingId('ar'), [asVertexId('av')])]), { kindLabel: '州' });
-    const c1 = allowedParentCandidates(buildForest([a, b]), fid('a')).map((c) => c.featureId);
-    const c2 = allowedParentCandidates(buildForest([aOther, b]), fid('a')).map((c) => c.featureId);
-    expect(c1).toEqual(c2);
+    for (const [target, parent] of [['a', 'b'], ['b', 'a']] as const) {
+      expect(isLegalNewParent(buildForest([a, b]), fid(target), fid(parent)))
+        .toEqual(isLegalNewParent(buildForest([aOther, b]), fid(target), fid(parent)));
+    }
   });
 
   // --- fast-check: ランダム森に対する不変条件保存・偽陰性なし -----------------
@@ -892,7 +822,6 @@ interface RandomForest {
   readonly features: Feature[];
   readonly roots: FeatureId[];
   readonly leaves: FeatureId[];
-  readonly allIds: FeatureId[];
   /** 子を持つ最上位 → その最初の子。 */
   readonly childOf: ReadonlyMap<FeatureId, FeatureId>;
 }
@@ -923,8 +852,7 @@ function randomForestArb(): fc.Arbitrary<RandomForest> {
           }
         }
       });
-      const allIds = features.map((f) => f.id);
-      return { features, roots, leaves, allIds, childOf };
+      return { features, roots, leaves, childOf };
     });
 }
 

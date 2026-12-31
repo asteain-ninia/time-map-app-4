@@ -1,5 +1,4 @@
-// 確定を取り消しの履歴へ記録する入口（`state/useEditHistory.ts` の recordCommand・recordCommit と、`useToolHost.ts` の
-// recordAddCommit）の関数の型。組み立て（App.tsx）から分けた hook が、これらを受け取るときに使う。
+// 確定を取り消しの履歴へ記録する関数の型。App から分けた hook が受け取るときに使う。
 
 import type { Command } from '../domain/command/index';
 import type { ProcessResult } from '../domain/consistency/index';
@@ -17,18 +16,20 @@ export type RecordCommand = (
   preparedCommand?: Command<DomainRoot>,
 ) => boolean;
 
-/** {@link RecordCommit} の任意の入力。 */
 export interface RecordCommitOptions {
-  /** 命令がもう自動配色を含むか（真なら合わせ直さない）。 */
+  /** コマンドがすでに自動配色を含むか。真なら配色し直さない。 */
   readonly recolored?: boolean | undefined;
-  /** 合体（結合）の対象に選ばれて 1 つになった地物。どの年にも存在しなくなった集約地物の文で数えない。 */
+  /**
+   * 合体（結合）で 1 つになった対象の地物。「どの年にも存在しなくなった集約地物」の文で
+   * 数えない。
+   */
   readonly mergedAwayIds?: readonly FeatureId[] | undefined;
 }
 
 /**
- * 確定の手続きの結果を 1 手として記録し、画面下の結果欄に表示する。確定で上位領域がどの年にも存在しなくなったら、
- * その文（`goneAggregatesStatus`）を結果の後ろに続け、同じ文を返す（無ければ空文字）。結果の文を自分の文で
- * 上書きする呼び出し側は、返った文を後ろに続ける。
+ * 確定の結果を 1 回の取り消し単位として記録し、ステータスバーに表示する。上位領域がどの年にも
+ * 存在しなくなった場合は、そのメッセージを結果の後ろに追加し、同じメッセージを返す（該当しなければ
+ * 空文字）。結果メッセージを上書きする呼び出し側は、返されたメッセージを後ろに追加する。
  */
 export type RecordCommit = (
   result: ProcessResult<DomainRoot>,
@@ -38,8 +39,9 @@ export type RecordCommit = (
 ) => string;
 
 /**
- * 追加の確定を記録し、上位領域が末端のまま残ったときの注記 `parentNote` と、{@link RecordCommit} が返すメッセージ
- * `gone` を返す。選択を外すと深さで見えなくなるときの注記は `depthNote`。
+ * 追加の確定を記録する。`parentNote` は上位領域を整えられなかったときのメッセージ、`gone` は
+ * {@link RecordCommit} が返すメッセージ、`depthNote` は選択を外すと深さによって見えなくなるときの
+ * メッセージ。
  */
 export type RecordAddCommit = (
   result: ProcessResult<DomainRoot>,

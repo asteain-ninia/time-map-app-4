@@ -1,16 +1,4 @@
-// U41 — the session-only display-control state (FR-113, ui layer, pure types).
-//
-// 機能宣言: フィルター状態 (表示/非表示・透明度・強調) はセッション固有の表示状態として
-// 保持し、描画レイヤが購読して反映する。これはドメインの真実 (地物データ・保存対象スタイル)
-// を書き換えない (受け入れ基準1). FR-42 のグローバル階層深度集約表示とは別軸であり、
-// 本状態は「どの地物を・どの見え方で描くか」のみを表す。
-//
-// 適用 (技術方針 2.3 / NFR 5.1): この状態は Zustand セッションスライスとして公開する
-// 想定で、ここでは純粋な型と既定値・純粋な更新ヘルパーのみを定義する。React state には
-// 載せない (描画は購読のみで反映)。
-//
-// すべての更新ヘルパーはイミュータブル (新しい値を返す) で、副作用なく Vitest で検証可能
-// (NFR 5.8, 教訓 5.41).
+// 表示の設定の状態と、その更新（FR-113）。このセッションだけのもので、地物のデータは変えない。
 
 import type { FeatureId } from '../../domain/ids';
 
@@ -19,34 +7,17 @@ import {
   type FeatureKindAxis,
 } from './axes';
 
-/** The opacity range [0, 1]. 0 = fully transparent, 1 = fully opaque. */
 export const OPACITY_MIN = 0;
 export const OPACITY_MAX = 1;
 
-/**
- * The per-feature individual override. `null` (= absence in the map) means the
- * feature follows the kind + depth axes:
- *   - `hidden: true` force-hides regardless of kind/depth (個別非表示).
- *   - `hidden: false` is a no-op; visibility still needs kind/depth to pass.
- */
+/** 地物ごとの指定。`hidden: false` は何もしない（ほかの条件で隠れることはある）。 */
 export interface IndividualOverride {
-  /** Force this feature hidden irrespective of the kind/depth axes. */
   readonly hidden: boolean;
 }
 
 /**
- * The complete display-control filter state (FR-113). Session-only; never the
- * domain truth. Held whole in the store; the draw layer subscribes to it.
- *
- *   - `kindVisible`     : per-kind-axis visibility (点 / 線 / 面).
- *   - `depthThreshold`  : show features whose derived depth ≤ this value;
- *                         `null` ⇒ no depth filter (all depths pass this axis).
- *   - `individual`      : per-feature overrides (force-hide).
- *   - `opacity`         : the display opacity applied to passing features.
- *   - `emphasisActive`  : true when ANY emphasis is in effect (set/kind/札/depth);
- *                         when true, non-emphasized features are dimmed.
- *   - `emphasizedKinds` : kind-axes to emphasize (others dim).
- *   - `emphasizedDepth` : emphasize features at/above this depth, or `null`.
+ * 表示の設定の全体。`depthThreshold` は、深さがこの値以下の地物を出す（`null` なら深さで絞らない）。
+ * `emphasizedDepth` は強調する深さ。
  */
 export interface FilterState {
   readonly kindVisible: Readonly<Record<FeatureKindAxis, boolean>>;
@@ -56,19 +27,10 @@ export interface FilterState {
   readonly emphasizedKinds: ReadonlySet<FeatureKindAxis>;
   readonly emphasizedDepth: number | null;
   readonly emphasizedIds: ReadonlySet<FeatureId>;
-  // --- 種別（FR-40 の種別ラベル）ごとの 3 トグル（増分 4 / 設計書 §E.1 の V5(b)）---
-  //
-  // **点/線/面 の軸（上の `kindVisible` / `emphasizedKinds`）とは別物である。**
-  // あちらは「地物が点なのか線なのか面なのか」で、こちらは「島国・内陸国・州」の
-  // ような **利用者が付ける札**（§H.1 の用語表が「別物で、利用者が付け替えられない」
-  // と書き分けている）。実データ 775 件は全件に札が入っているので、V5 の「島国 335 件を
-  // 薄くする」はこちらの軸でしか成り立たない。
+  // 種別（「島国」「州」など利用者が付けるもの）ごとの 3 つの切り替え。点・線・面とは別。
   /** その札を持つ地物を隠す。 */
   readonly hiddenKindLabels: ReadonlySet<string>;
-  /**
-   * そのラベルを持つ地物を薄くする。**不透明度は 0.25 固定**（設計書 §E.1 の V5(b)）で、強調の
-   * 減衰と同じ値を使う（`DIM_OPACITY_FACTOR`）。数値入力は出さない。
-   */
+  /** その種別の地物を薄くする。不透明度は強調のときと同じ `DIM_OPACITY_FACTOR`。 */
   readonly dimmedKindLabels: ReadonlySet<string>;
   /** その札を持つ地物を目立たせる（ほかが淡くなる）。 */
   readonly emphasizedKindLabels: ReadonlySet<string>;
@@ -80,7 +42,6 @@ function allKindsVisible(): Record<FeatureKindAxis, boolean> {
   return out;
 }
 
-/** The default: everything visible, full opacity, no filter, no emphasis. */
 export const DEFAULT_FILTER_STATE: FilterState = {
   kindVisible: allKindsVisible(),
   depthThreshold: null,
@@ -94,11 +55,10 @@ export const DEFAULT_FILTER_STATE: FilterState = {
   emphasizedKindLabels: new Set(),
 };
 
-/** 種別（札）ごとの 3 つのトグル（設計書 §E.1 の V5(b)）。 */
 export const KIND_LABEL_TOGGLE = {
   /** 隠す。 */
   Hide: 'hide',
-  /** 薄くする（不透明度 0.25 固定・確定不要・もう一度押すと解除）。 */
+  /** 薄くする。 */
   Dim: 'dim',
   /** 目立たせる。 */
   Emphasize: 'emphasize',
@@ -108,13 +68,10 @@ export type KindLabelToggle =
   (typeof KIND_LABEL_TOGGLE)[keyof typeof KIND_LABEL_TOGGLE];
 
 /**
- * その種別（札）の 3 トグルのどれかを切り替える。変化が無ければ同じ参照を返す。
+ * 種別の切り替え。変化が無ければ同じ参照を返す。
  *
- * **［非表示］と［強調］は同時に入らない**（増分 4 の手直し B11）。両方入れると
- * 「隠しているのに目立たせている」という読めない状態になり、画面ではどちらも押された
- * 見た目のまま **隠すほうだけが効く**（`resolveFeatureDisplay` は可視性を先に見る）。
- * 押した側を採り、反対側を外す（教訓 5.5: 依存する状態は変化時に再検証する）。
- * ［薄く表示］は可視性を変えないので、どちらとも同居できる。
+ * 非表示と強調は同時に入れない（押した側を採り、反対側を外す）。両方入ると、
+ * 強調が効いていないのに押された見た目になる。
  */
 export function setKindLabelToggle(
   state: FilterState,
@@ -163,9 +120,6 @@ export function kindLabelToggleOn(
   }
 }
 
-// --- pure immutable updates (副作用なし, 教訓 5.41) --------------------------
-
-/** Toggle a kind-axis visibility (FR-113 種別単位の表示切替). */
 export function setKindVisible(
   state: FilterState,
   axis: FeatureKindAxis,
@@ -174,7 +128,7 @@ export function setKindVisible(
   return { ...state, kindVisible: { ...state.kindVisible, [axis]: visible } };
 }
 
-/** Set the depth threshold (FR-113 階層深度単位). `null` clears the depth axis. */
+/** `null` なら深さで絞らない。 */
 export function setDepthThreshold(
   state: FilterState,
   threshold: number | null,
@@ -182,12 +136,11 @@ export function setDepthThreshold(
   return { ...state, depthThreshold: threshold };
 }
 
-/** Set the display opacity (already validated/clamped by the caller). */
+/** 不透明度は、呼び出し側で範囲を確かめてから渡す。 */
 export function setOpacity(state: FilterState, opacity: number): FilterState {
   return { ...state, opacity };
 }
 
-/** Force-hide / unhide one feature (FR-113 個別地物単位). */
 export function setIndividualHidden(
   state: FilterState,
   featureId: FeatureId,
@@ -198,7 +151,6 @@ export function setIndividualHidden(
   return { ...state, individual: next };
 }
 
-/** Replace the explicitly-emphasized feature set (FR-113 地物集合の強調). */
 export function setEmphasizedIds(
   state: FilterState,
   ids: Iterable<FeatureId>,
@@ -206,7 +158,6 @@ export function setEmphasizedIds(
   return { ...state, emphasizedIds: new Set(ids) };
 }
 
-/** Replace the emphasized kind-axes (FR-113 種別の強調). */
 export function setEmphasizedKinds(
   state: FilterState,
   kinds: Iterable<FeatureKindAxis>,
@@ -214,17 +165,7 @@ export function setEmphasizedKinds(
   return { ...state, emphasizedKinds: new Set(kinds) };
 }
 
-/**
- * Emphasize / un-emphasize ONE feature (FR-113 Phase 2 — 右クリック「この地物を強調」/
- * 「強調を解除」). `emphasizedIds` is THE per-feature emphasis channel the operation UI
- * writes (keeping ONE per-feature channel is what lets {@link emphasisActive} and
- * {@link reconcileToLiveFeatures} stay the single truth for「強調中か」).
- *
- * Identity-stable: a no-op write (emphasizing an already-emphasized feature, or clearing a
- * feature that was never emphasized) returns the SAME reference so the display memos
- * (resolveFilteredDisplay / the Canvas redraw subscription) do not see a new generation
- * (教訓 5.29, the same discipline as {@link clearIndividualOverrides}).
- */
+/** 地物 1 件の強調を付け外しする。変化が無ければ同じ参照を返す。 */
 export function setFeatureEmphasized(
   state: FilterState,
   featureId: FeatureId,
@@ -237,11 +178,7 @@ export function setFeatureEmphasized(
   return { ...state, emphasizedIds: next };
 }
 
-/**
- * Emphasize / un-emphasize ONE kind axis (FR-113 Phase 2 — パネルの種別強調トグル). The
- * mirror of {@link setKindVisible} on the EMPHASIS axis: strictly orthogonal to visibility
- * (emphasizing 面 never changes `kindVisible[面]`). Identity-stable on a no-op write.
- */
+/** 点・線・面の強調を付け外しする。変化が無ければ同じ参照を返す。 */
 export function setKindEmphasized(
   state: FilterState,
   axis: FeatureKindAxis,
@@ -254,7 +191,7 @@ export function setKindEmphasized(
   return { ...state, emphasizedKinds: next };
 }
 
-/** Emphasize features at/above a depth, or `null` to clear depth emphasis. */
+/** `null` なら深さの強調をやめる。 */
 export function setEmphasizedDepth(
   state: FilterState,
   depth: number | null,
@@ -263,15 +200,8 @@ export function setEmphasizedDepth(
 }
 
 /**
- * Clear EVERY emphasis channel (set / kind / 札 / depth) — others stop
- * dimming. This is the panel's「強調をすべて解除」escape hatch: ONE action leaves the
- * dimmed-others mode no matter which channel got it there. It is the exact inverse of
- * {@link emphasisActive} — every channel that predicate counts is cleared here, so
- * `emphasisActive(clearEmphasis(s)) === false` for ANY state (no unreachable dimmed mode).
- * Visibility (`individual[].hidden`) / opacity / kind toggles are untouched (別軸).
- *
- * Identity-stable: returns the SAME reference when no emphasis is active, so pressing it
- * (or a defensive call) on an already-plain state never churns the display memos (教訓 5.29).
+ * 強調をすべて外す。{@link emphasisActive} が数えるものは全部ここで外すこと。残ると、
+ * ほかの地物が薄いまま戻せなくなる。変化が無ければ同じ参照を返す。
  */
 export function clearEmphasis(state: FilterState): FilterState {
   if (!emphasisActive(state)) return state;
@@ -285,23 +215,9 @@ export function clearEmphasis(state: FilterState): FilterState {
 }
 
 /**
- * Re-evaluate the per-feature parts of the filter state against the CURRENT set
- * of live feature ids (教訓 5.5/5.6 + 教訓 5.11): drop any emphasized-id and any
- * `individual` override whose feature no longer exists. This is the SAME
- * criterion {@link reevaluateResult} (search.ts) applies to search hits — derived
- * from the live母集合, not gated on which command changed it.
+ * 存在しない地物の指定を取り除く。変化が無ければ同じ参照を返す。
  *
- * WHY (finding bughunt3 — dangling emphasized ids): the kind/depth axes are
- * value-keyed and self-heal, but `emphasizedIds` and `individual` are keyed by
- * `FeatureId`. When a feature is deleted (edit op / undo / redo), nothing prunes
- * those id-keyed sets, so a deleted id lingers. The ID generator never recycles a
- * live id, but undo/redo REPLAYS a recorded id, so the exact id can return on a
- * later structure change; the stale emphasis would then re-attach to whatever
- * feature now carries that id (cross-domain display-state corruption). Every
- * structure-changing path must funnel through this one reconciliation so a removed
- * id can never dangle. Pure / immutable: returns the SAME reference when nothing
- * changed (no needless identity churn for the display memos, cf. store identity
- * stability), else a fresh pruned state.
+ * 残すと、取り消し・やり直しで同じ id が戻ったときに、古い強調が付く。
  */
 export function reconcileToLiveFeatures(
   state: FilterState,
@@ -329,11 +245,7 @@ export function reconcileToLiveFeatures(
   };
 }
 
-/**
- * Whether ANY emphasis is currently in effect. When true, the resolution dims
- * features that are not emphasized; when false, every passing feature renders at
- * the plain opacity (受け入れ基準1: 強調が無いときは減衰しない).
- */
+/** どれかの強調が効いているか。 */
 export function emphasisActive(state: FilterState): boolean {
   if (state.emphasizedIds.size > 0) return true;
   if (state.emphasizedKinds.size > 0) return true;
@@ -341,43 +253,23 @@ export function emphasisActive(state: FilterState): boolean {
   return state.emphasizedDepth !== null;
 }
 
-/**
- * Clear EVERY individual override (個別非表示 n 件を全て再表示 — the sidebar's
- * bulk "show all again" action). Returns the SAME reference when nothing is
- * overridden so an already-empty state does not churn the display memos
- * (identity stability, 教訓 5.29). Emphasis axes / opacity / kind toggles are
- * untouched — only the per-feature override map is emptied.
- */
+/** 個別の非表示をすべて外す。変化が無ければ同じ参照を返す。 */
 export function clearIndividualOverrides(state: FilterState): FilterState {
   if (state.individual.size === 0) return state;
   return { ...state, individual: new Map() };
 }
 
-/**
- * Whether the filter is INERT — i.e. {@link resolveFeatureDisplay} would return
- * `{ visible: true, opacity: OPACITY_MAX, emphasized: false }` for EVERY feature,
- * so the draw / hit / search母集合 are exactly what they are with no filter at all.
- *
- * This is the COMPLETE short-circuit gate (技術方針 NFR 5.5 / 教訓 5.30 過少共有の
- * 戒めの逆 — ここは「既定状態でゼロ overhead」を守る単一判定): the display pipeline
- * consults it ONCE per (resolution, filter) generation and, when inert, skips the
- * per-feature resolution AND the O(n) derived-depth pass entirely, so the default
- * FilterState (全表示・不透明度1.0・強調なし) never regresses the hot draw path.
- *
- * Inert iff: opacity is full AND no depth axis AND every kind visible AND no
- * emphasis AND no per-feature force-hide.
- */
+/** 何も絞っていないか。真なら、地物ごとの判定と深さの計算を丸ごと省ける。 */
 export function isFilterInert(state: FilterState): boolean {
   if (state.opacity !== OPACITY_MAX) return false;
   if (state.depthThreshold !== null) return false;
-  // 増分 4: 種別（札）ごとの 3 トグル。どれか 1 つでも入っていれば効いている。
+  // 種別（札）ごとの 3 トグル。どれか 1 つでも入っていれば効いている。
   if (state.hiddenKindLabels.size > 0) return false;
   if (state.dimmedKindLabels.size > 0) return false;
   for (const axis of ALL_FEATURE_KIND_AXES) {
     if (!state.kindVisible[axis]) return false;
   }
-  // `emphasisActive` covers every emphasis channel, so the loop below only has to check the
-  // VISIBILITY axis (個別非表示).
+  // 強調は上で確かめたので、残りは個別の非表示だけ。
   if (emphasisActive(state)) return false;
   for (const override of state.individual.values()) {
     if (override.hidden) return false;

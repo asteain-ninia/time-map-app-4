@@ -25,7 +25,7 @@ import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { propertyInherit } from '../../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
-import { checkConsistency, isParsed, manifestToProject, parseManifest, serialize, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { isParsed, manifestToProject, parseManifest, serialize, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -34,6 +34,8 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { createLiveAffiliationBinding, createLiveEditBinding, createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
+import { loadIssues } from '../fixtures-records';
 import { existingFeaturesAt, featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
 import { reparentCarryNotice } from './carry-notice';
@@ -41,7 +43,6 @@ import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog'
 import { REPARENT_STRINGS } from './strings';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -84,18 +85,13 @@ const ended = (root: DomainProject, id: string, year: number): DomainRoot => ({
       : h,
   ),
 });
-const START: DomainProject = {
-  histories: [
-    history(leaf('A', ['a0', 'a1', 'a2', 'a3'])),
-    history(leaf('X', ['a1', 'x1', 'x2', 'a2'])),
-    history(leaf('E', ['e0', 'e1', 'e2', 'e3'])),
-    history(leaf('Z', ['e1', 'z1', 'z2', 'e2'])),
-    history(leaf('W', ['w0', 'w1', 'w2', 'w3'])),
-  ],
-  settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  uiSettings: DEFAULT_UI_SETTINGS,
-};
+const START: DomainProject = project([
+  history(leaf('A', ['a0', 'a1', 'a2', 'a3'])),
+  history(leaf('X', ['a1', 'x1', 'x2', 'a2'])),
+  history(leaf('E', ['e0', 'e1', 'e2', 'e3'])),
+  history(leaf('Z', ['e1', 'z1', 'z2', 'e2'])),
+  history(leaf('W', ['w0', 'w1', 'w2', 'w3'])),
+]);
 
 let seq = 0;
 
@@ -141,15 +137,12 @@ function rename(root: DomainRoot, id: string, year: number, name: string): Domai
   return result.state;
 }
 
-const issues = (root: DomainProject): string[] =>
-  checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
-
 function reopen(root: DomainProject): DomainProject {
   expect(checkBeforeSave(root, calendar)).toEqual([]);
   const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))));
   if (!isParsed(parsed)) throw new Error(parsed.message);
   const reopened = manifestToProject(parsed.manifest);
-  expect(issues(reopened)).toEqual([]);
+  expect(loadIssues(reopened)).toEqual([]);
   return reopened;
 }
 
@@ -185,7 +178,7 @@ describe('国（集約地物）を渡すと、国が残ったまま行き先の�
     expect(tree(s, 1500)).toEqual(
       ['A 直轄領（直）→A', 'A＊→E', 'E 直轄領（直）→E', 'E＊→最上位', 'W→最上位', 'X→A', 'Z→最上位'].sort(),
     );
-    expect(issues(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
     expect(anchorsOf(s, 'A')).toEqual([0, 1000]);
     expect(anchorsOf(s, 'X')).toEqual([0]);
     expect(anchorsOf(s, idNamed(S0, 'A 直轄領', 0))).toEqual([0]);
@@ -194,7 +187,7 @@ describe('国（集約地物）を渡すと、国が残ったまま行き先の�
     expect(rows(renamed, 3000, '新A 直轄領', '新A', '帝国 直轄領')).toEqual(
       ['新A 直轄領（直）→新A', '新A＊→帝国', '帝国 直轄領（直）→帝国'].sort(),
     );
-    expect(issues(renamed)).toEqual([]);
+    expect(loadIssues(renamed)).toEqual([]);
   });
 
   it('集約地物 E の下へ、その後 A を最上位へ: A だけが動き、「利用者が最上位にした」印が付く', () => {
@@ -202,23 +195,23 @@ describe('国（集約地物）を渡すと、国が残ったまま行き先の�
     expect(rows(under, 1500, 'A', 'X', 'A 直轄領', 'Z', 'E')).toEqual(
       ['A 直轄領（直）→A', 'A＊→E', 'E＊→最上位', 'X→A', 'Z→E'].sort(),
     );
-    expect(issues(under)).toEqual([]);
+    expect(loadIssues(under)).toEqual([]);
     const top = move(under, ['A'], parentNone, 2000);
     expect(rows(top, 1500, 'A')).toEqual(['A＊→E']);
     expect(rows(top, 2500, 'A', 'X', 'A 直轄領')).toEqual(['A 直轄領（直）→A', 'A＊→最上位', 'X→A'].sort());
     expect(isTopLevelByUser(featuresAt(top, Y(2500)).find((f) => f.id === fid('A'))!)).toBe(true);
-    expect(issues(top)).toEqual([]);
+    expect(loadIssues(top)).toEqual([]);
   });
 
   it('A と W を、新しく作る上位領域「連邦」の下へ。続けて連邦ごと E の下へ', () => {
     const fed = move(S0, ['A', 'W'], parentCreate({ name: '連邦' }, parentNone), 500);
     expect(rows(fed, 800, 'A', 'W', 'X', '連邦')).toEqual(['A＊→連邦', 'W→連邦', 'X→A', '連邦＊→最上位'].sort());
-    expect(issues(fed)).toEqual([]);
+    expect(loadIssues(fed)).toEqual([]);
     const s = move(fed, [idNamed(fed, '連邦', 800)], parentExisting(fid('E')), 1000);
     expect(rows(s, 1500, 'A', 'W', 'X', '連邦', 'E')).toEqual(
       ['A＊→連邦', 'E＊→最上位', 'W→連邦', 'X→A', '連邦＊→E'].sort(),
     );
-    expect(issues(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
   });
 
   it('元の上位領域が A しか持たなければ、A を移した年から存在しない', () => {
@@ -226,13 +219,13 @@ describe('国（集約地物）を渡すと、国が残ったまま行き先の�
     const s = move(fed, ['A'], parentExisting(fid('E')), 1000);
     expect(rows(s, 800, '連合', 'A')).toEqual(['A＊→連合', '連合＊→最上位'].sort());
     expect(rows(s, 1500, '連合', 'A', 'X')).toEqual(['A＊→E', 'X→A']);
-    expect(issues(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
   });
 
   it('別の国の州も一緒に渡すと、A と州が並んで行き先の下に入る', () => {
     const s = move(S1, ['A', 'Z'], parentExisting(fid('W')), 1000);
     expect(rows(s, 1500, 'A', 'X', 'Z', 'E', 'W')).toEqual(['A＊→W', 'E→最上位', 'W＊→最上位', 'X→A', 'Z→W'].sort());
-    expect(issues(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
   });
 
   it('A の州も一緒に渡すと、州は A と一緒に移るので A の下のまま（順番を問わない）', () => {
@@ -240,7 +233,7 @@ describe('国（集約地物）を渡すと、国が残ったまま行き先の�
       const s = move(S0, ids, parentExisting(fid('W')), 1000);
       expect(rows(s, 1500, 'A', 'X', 'A 直轄領')).toEqual(['A 直轄領（直）→A', 'A＊→W', 'X→A'].sort());
       expect(anchorsOf(s, 'X')).toEqual([0]);
-      expect(issues(s)).toEqual([]);
+      expect(loadIssues(s)).toEqual([]);
     }
   });
 
@@ -259,7 +252,7 @@ describe('国を移した後の年: 州の出入りは記録どおりで、国�
     expect(rows(s, 1200, 'A', 'X', 'W', 'A 直轄領')).toEqual(['A 直轄領（直）→A', 'A＊→E', 'W→最上位', 'X→A'].sort());
     expect(rows(s, 1600, 'A', 'X', 'W', 'A 直轄領')).toEqual(['A→E', 'W→最上位', 'X→Z'].sort());
     expect(rows(s, 1800, 'A', 'X', 'W', 'A 直轄領')).toEqual(['A 直轄領（直）→A', 'A＊→E', 'W→A', 'X→Z'].sort());
-    expect(issues(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
   });
 
   it('1800 年に A を W の下へ移した記録があれば、1800 年からは W の下', () => {
@@ -267,7 +260,7 @@ describe('国を移した後の年: 州の出入りは記録どおりで、国�
     s = move(s, ['A'], parentExisting(fid('E')), 1500);
     expect(rows(s, 1600, 'A', 'X')).toEqual(['A＊→E', 'X→A']);
     expect(rows(s, 1900, 'A', 'X')).toEqual(['A＊→W', 'X→A']);
-    expect(issues(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
   });
 
   it('1500 年に A を移すと、1800 年の最上位の選択で止まると予告し、確定でもその選択を残す', () => {
@@ -332,7 +325,7 @@ describe('後の年に行き先が国の下へ入る記録があるとき', () =
     const s = move(before, ['A'], parentExisting(fid('E')), 1000);
     expect(rows(s, 1500, 'A', 'E', 'X')).toEqual(['A＊→E', 'E＊→最上位', 'X→A'].sort());
     expect(rows(s, 2500, '新A', 'E', 'X')).toEqual(['新A＊→最上位', 'E→新A', 'X→新A'].sort());
-    expect(issues(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
   });
 
   it('行き先が直接の下位領域になる年に国の歴史の錨が無くても、確定せずに年と名前を言う', () => {
@@ -369,7 +362,7 @@ describe('後の年に行き先が国の下へ入る記録があるとき', () =
     const before = grandchild(S1);
     const s = move(before, ['A'], parentCreate({ name: '連邦' }, parentNone), 1000);
     expect(rows(s, 2500, 'A', 'X', 'E')).toEqual(['A＊→連邦', 'E＊→X', 'X＊→A'].sort());
-    expect(issues(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
   });
 });
 
@@ -389,7 +382,7 @@ describe('すでに行き先の直下に居る地物は移さない', () => {
     expect(rows(s, 2000, 'A', 'W')).toEqual(['A＊→E', 'W→E']);
     expect(anchorsOf(s, 'A')).toEqual([0, 1000]);
     expect(anchorsOf(s, 'W')).toEqual([0, 1500]);
-    expect(issues(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
   });
 
   it('最上位へ: 利用者が最上位にした地物なら断り、印の無い最上位の地物なら印を付ける', () => {
@@ -439,7 +432,7 @@ describe('行き先が 1 枚の面で、国の土地を含んでいるとき', (
     );
     expect(rows(s, 1500, 'A', 'E', 'E 直轄領')).toEqual(['A＊→E', 'E 直轄領（直）→E', 'E＊→最上位'].sort());
     expect(rows(s, 3500, 'A', '新E', '新E 直轄領')).toEqual(['A＊→新E', '新E 直轄領（直）→新E', '新E＊→最上位'].sort());
-    expect(issues(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
   });
 });
 
@@ -470,7 +463,7 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
   it('末端地物と合体すると、残った末端地物は後の年に直轄領だけを持ち、消えた国を指す記録は残らない', () => {
     // 1500 年から A は W の下（W はその年から集約地物）。
     const { state, resultId } = mergeWithA(move(S0, ['A'], parentExisting(fid('W')), 1500), 'W', 1000);
-    expect(issues(state)).toEqual([]);
+    expect(loadIssues(state)).toEqual([]);
     const later = state.histories.find((h) => h.featureId === fid('W'))!.series.entries.at(-1)!;
     const w = later.anchor.snapshot.features.find((f) => f.id === fid('W'))!;
     expect(String(w.parentId)).toBe(resultId);
@@ -489,9 +482,9 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
     });
     before = move(before, ['A'], parentExisting(fid('E')), 1500);
     expect(rows(before, 1600, 'A', 'E')).toEqual(['A＊→E', 'E＊→最上位'].sort());
-    expect(issues(before)).toEqual([]);
+    expect(loadIssues(before)).toEqual([]);
     const { state } = mergeWithA(before, 'E', 1000);
-    expect(issues(state)).toEqual([]);
+    expect(loadIssues(state)).toEqual([]);
     expect(existenceIntervals(existenceIndexOf(state.histories, calendar), fid('E'))).toEqual([{ start: Y(0), end: Y(1000) }]);
   });
 
@@ -519,7 +512,7 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
     });
     root = move(root, ['W'], parentNone, 1700);
     const before = reopen(move(root, ['X'], parentExisting(fid('A')), 0));
-    expect(issues(before)).toEqual([]);
+    expect(loadIssues(before)).toEqual([]);
     expect(rows(before, 1300, 'R')).toEqual([]);
     expect(recordedFeaturesAt(before, Y(1300)).some((f) => f.id === fid(r))).toBe(false);
     expect(rows(before, 1500, 'A')).toEqual(['A＊→R']);
@@ -560,14 +553,14 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
     root = move(root, ['E'], parentExisting(fid(r)), 1600);
     root = move(root, ['Z'], parentNone, 1200);
     const before = reopen(move(root, ['X'], parentExisting(fid('A')), 0));
-    expect(issues(before)).toEqual([]);
+    expect(loadIssues(before)).toEqual([]);
     expect(rows(before, 1300, 'R')).toEqual([]);
     expect(recordedFeaturesAt(before, Y(1300)).some((f) => f.id === fid(r))).toBe(true);
     expect(rows(before, 1600, 'E')).toEqual(['E→R']);
 
     const { state, resultId } = mergeWithA(before, r, 1000);
     const after = reopen(state);
-    expect(issues(after)).toEqual([]);
+    expect(loadIssues(after)).toEqual([]);
     for (const year of [1000, 1300, 1600, 2000]) expect(featuresAt(after, Y(year)).some((f) => f.id === fid(r))).toBe(false);
     expect(featuresAt(after, Y(1600)).find((f) => f.id === fid('E'))?.parentId).toBe(fid(resultId));
     expect(featuresAt(after, Y(1500)).find((f) => f.id === fid('E'))?.parentId).toBeUndefined();
@@ -584,7 +577,7 @@ describe('国が後の年に別の地物の下へ入る記録があり、その�
     expect(rows(before, 1500, 'A')).toEqual(['A＊→R']);
 
     const { state } = mergeWithA(before, r, 0);
-    expect(issues(state)).toEqual([]);
+    expect(loadIssues(state)).toEqual([]);
     expect(state.histories.some((h) => h.featureId === fid(r))).toBe(false);
     reopen(state);
   });
@@ -601,11 +594,11 @@ describe('下位領域が途中で終わる国', () => {
       featureId: own.featureId,
       series: { entries: [...own.series.entries, ...historyOf([[2000, leaf('A', ['a0', 'a1', 'a2', 'a3'])]]).series.entries] },
     });
-    expect(issues(before)).toEqual([]);
+    expect(loadIssues(before)).toEqual([]);
     const s = move(before, ['A'], parentExisting(fid('E')), 1000);
     expect(rows(s, 1500, 'A', 'X')).toEqual(['A＊→E', 'X→A']);
     expect(rows(s, 2500, 'A', 'E')).toEqual(['A→E', 'E＊→最上位'].sort());
-    expect(issues(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
   });
 
   it('その年に存在しない集約地物 R の下へ移すと、R は国が存在する年だけ存在する', () => {

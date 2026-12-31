@@ -310,9 +310,8 @@ describe('diffSentence — 行に添える日本語', () => {
   });
 });
 
-// 増分 2 の手直し B1 — 比較する項目は「保存の対象」と同じ広さでなければならない（バグ狩り #1 /
-// GPT#3 / 設計 B4）。旧版は見た目・詳細文書・リング構成を見ていなかったので、それだけを直して作った
-// 錨が子の錨表から消え、行の表示内容も誤っていた。
+// 比べる項目は「保存の対象」と同じ広さにする。見た目・詳細文書・リング構成を見ないと、それだけを直して作った
+// 錨が子の錨表から消え、行の文も誤る。
 describe('changesBetween — 保存の対象を全部見る（B1）', () => {
   it('見た目だけを直した錨も変化として拾う', () => {
     const recolored = withColor(
@@ -327,12 +326,11 @@ describe('changesBetween — 保存の対象を全部見る（B1）', () => {
     expect(diffSentence(before, after, child, nameOf)).toBe(ANCHOR_DIFF_STRINGS.style);
   });
 
-  it('不透明度・パレット・自動配色の違いも見た目の変化である', () => {
+  it('不透明度・自動配色の違いも見た目の変化である', () => {
     const base = pointNamed('A');
     const cases = [
-      createColorInfo(true, '#111111', '#222222', '#333333', 'default', 0.5, 1),
-      createColorInfo(true, '#111111', '#222222', '#333333', 'default', 1, 0.5),
-      createColorInfo(true, '#111111', '#222222', '#333333', 'muted'),
+      createColorInfo(true, '#111111', '#222222', '#333333', 0.5, 1),
+      createColorInfo(true, '#111111', '#222222', '#333333', 1, 0.5),
       createColorInfo(false, '#111111', '#222222', '#333333'),
     ];
     for (const c of cases) {
@@ -383,7 +381,6 @@ describe('changesBetween — 保存の対象を全部見る（B1）', () => {
   });
 });
 
-// 増分 2 の手直し B4 — 親の名前は前後で別の口から引く（GPT#11）。
 describe('changesBetween — 親の名前は前後で別の口から引く（B4）', () => {
   it('旧親の名前は前の錨から、新親の名前は後の錨から引く', () => {
     const oldParent = asFeatureId('oldParent');
@@ -399,7 +396,6 @@ describe('changesBetween — 親の名前は前後で別の口から引く（B4�
   });
 });
 
-// 増分 2 の手直し B2 — 「前の錨」の決め方は 1 か所しかない。
 describe('anchorRowsOf — 前の錨を 1 か所で決める（B2）', () => {
   const entries: readonly AnchorEntry[] = [
     entryAt(0, [pointNamed('A')]),

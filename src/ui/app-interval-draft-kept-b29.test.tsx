@@ -3,32 +3,22 @@
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
-import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear } from '../domain/time/time-point';
 import type { LoadResponse } from '../shell/ipc/contract';
 import { pressHistoryKey, typeInto } from '../test-support/text-typing';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { mountApp, withName, type AppBench, historyKey } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './property/messages';
 import { APP_STRINGS } from './shell/strings';
-import type { SessionStore } from './state/store';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[], laneIndex: 0 }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      harness.stores.push(store);
-      return store;
-    },
-  };
-});
+const harness = vi.hoisted(() => ({ laneIndex: 0 }));
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 // jsdom の時間軸は幅を持たないので、右クリックがどの歴史の錨の印に当たったかだけを決める。
 vi.mock('./time/anchor-lane', async (importActual) => {
   const actual = await importActual<typeof import('./time/anchor-lane')>();
@@ -64,7 +54,7 @@ async function editing(
 ): Promise<AppBench> {
   const b = leafTile('b', 10, 0, 10, 10);
   const c = leafTile('c', 20, 0, 10, 10, undefined, [b]);
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [history('b', spans.map(({ name, ...span }) => (
       { ...span, features: [withName(b.feature, name)], vertices: b.vertices }))),
@@ -114,11 +104,6 @@ async function railDelete(app: AppBench, index: number): Promise<void> {
   await app.click('anchor-delete-impact-confirm');
 }
 
-async function press(app: AppBench, key: 'z' | 'y'): Promise<void> {
-  act(() => (document.activeElement as HTMLElement | null)?.blur());
-  await app.key(key, { ctrlKey: true, code: key === 'z' ? 'KeyZ' : 'KeyY' });
-}
-
 describe('編集対象は同じまま確定値だけが変わったら、入力した項目だけを残す', () => {
   const A_AND_B = [{ year: 100, name: 'A' }, { year: 1000, end: 1800, name: 'B' }] as const;
 
@@ -131,10 +116,10 @@ describe('編集対象は同じまま確定値だけが変わったら、入力�
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect([nameValue(), valueOf(`${start(0)}-year`), valueOf(`${end(0)}-year`)]).toEqual([NEW_NAME, '50', '1800']);
 
-    await press(app, 'z');
+    await historyKey(app, 'z');
     expect([nameValue(), valueOf(`${start(0)}-year`)]).toEqual([NEW_NAME, '50']);
     expect(app.has(`${end(0)}-open`)).toBe(true);
-    await press(app, 'y');
+    await historyKey(app, 'y');
     expect([nameValue(), valueOf(`${start(0)}-year`), valueOf(`${end(0)}-year`)]).toEqual([NEW_NAME, '50', '1800']);
 
     await app.click('save-button');
@@ -149,7 +134,7 @@ describe('編集対象は同じまま確定値だけが変わったら、入力�
     typeName();
     type(`${start(0)}-year`, '1500');
     expect(app.has(`${start(0)}-error`)).toBe(false);
-    await press(app, 'z');
+    await historyKey(app, 'z');
     const before = app.store.getState().domain;
     expect(spansOf(app)).toHaveLength(2);
     expect(app.text(`${start(0)}-error`)).toContain(PROPERTY_TEXT.intervalStartCrossesNewer('1000年'));
@@ -168,7 +153,7 @@ describe('編集対象は同じまま確定値だけが変わったら、入力�
     act(() => {
       fireEvent.change(kind(), { target: { value: '国' } });
     });
-    await press(app, 'z');
+    await historyKey(app, 'z');
     expect([nameValue(), kind().value]).toEqual(['A', '国']);
     await app.click('save-button');
     expect(nameAt(app, 100)).toBe('A');
@@ -185,7 +170,7 @@ describe('編集対象は同じまま確定値だけが変わったら、入力�
     typeInto(name, 'Ax');
     typeInto(name, 'A', 'deleteContentBackward');
     type(`${start(0)}-year`, '50');
-    await press(app, 'z');
+    await historyKey(app, 'z');
     expect(valueOf(`${start(0)}-year`)).toBe('50');
     act(() => name.focus());
     pressHistoryKey('z', name);
@@ -202,7 +187,7 @@ describe('編集対象は同じまま確定値だけが変わったら、入力�
     const name = screen.getByLabelText<HTMLInputElement>(PROPERTY_STRINGS.nameLabel);
     act(() => name.focus());
     typeInto(name, 'Ax');
-    await press(app, 'z');
+    await historyKey(app, 'z');
     expect(fill()).not.toBe(saved);
     expect(nameValue()).toBe('Ax');
     act(() => name.focus());
@@ -220,7 +205,7 @@ describe('編集対象は同じまま確定値だけが変わったら、入力�
     typeInto(field, '9001');
     act(() => name.focus());
     typeInto(name, 'Ax');
-    await press(app, 'z');
+    await historyKey(app, 'z');
     expect(spansOf(app)).toEqual(['1000〜1200']);
     act(() => field.focus());
     pressHistoryKey('z', field);
@@ -288,7 +273,7 @@ describe('編集している歴史の錨の途中に新しい歴史の錨がで�
     typeName();
     type(`anchor-interval-start-${id}-year`, '1070');
     type(`anchor-interval-end-${id}-year`, '1300');
-    await press(app, 'z');
+    await historyKey(app, 'z');
     expect(app.text('draft-discard-confirm')).toContain(
       lost(PROPERTY_STRINGS.intervalStartTitle, PROPERTY_STRINGS.intervalEndTitle),
     );
@@ -304,7 +289,7 @@ describe('元に戻す・やり直すで、見ている年の歴史の錨が前�
     type(`${start(0)}-year`, '50');
     type(`${end(0)}-year`, '1900');
     typeName();
-    await press(app, 'z');
+    await historyKey(app, 'z');
     expect(app.text('draft-discard-confirm')).toContain(
       PROPERTY_STRINGS.draftDiscardIntervalLost([PROPERTY_STRINGS.intervalStartTitle, PROPERTY_STRINGS.intervalEndTitle]));
     await app.click('draft-discard-confirm-cancel');
@@ -323,15 +308,15 @@ describe('元に戻す・やり直すで、見ている年の歴史の錨が前�
     const newer = String(app.store.getState().domain.histories[0]!.series.entries[1]!.anchor.id);
     type(`anchor-interval-start-${newer}-year`, '1100');
     await app.click('save-button');
-    await press(app, 'z');
-    await press(app, 'z');
+    await historyKey(app, 'z');
+    await historyKey(app, 'z');
     await app.moveTo(1150);
     act(() => app.store.getState().setActiveFeature(fid('b')));
     await app.flush();
-    await press(app, 'y');
+    await historyKey(app, 'y');
     await app.click(`${end(0)}-specify`);
     type(`${end(0)}-year`, '1400');
-    await press(app, 'y');
+    await historyKey(app, 'y');
     expect(spansOf(app)).toEqual(['1000〜', '1100〜']);
     expect(app.text('draft-discard-confirm')).toContain(
       PROPERTY_STRINGS.draftDiscardIntervalLost([PROPERTY_STRINGS.intervalEndTitle]));
@@ -348,7 +333,7 @@ describe('元に戻す・やり直すで、見ている年の歴史の錨が前�
     const name = (): HTMLInputElement => screen.getByLabelText<HTMLInputElement>(PROPERTY_STRINGS.nameLabel);
     act(() => name().focus());
     typeInto(name(), 'Bx');
-    await press(app, 'z');
+    await historyKey(app, 'z');
     await app.click('draft-discard-confirm-cancel');
     expect(nameValue()).toBe('Bx');
     act(() => name().focus());
@@ -472,8 +457,8 @@ describe('保存した後の存続期間の欄', () => {
       await app.click('save-button');
       expect(spansOf(app)).toEqual(expected);
       expect(nameAt(app, 1000)).toBe(NEW_NAME);
-      await press(app, 'z');
-      await press(app, 'z');
+      await historyKey(app, 'z');
+      await historyKey(app, 'z');
       expect(app.store.getState().domain).toBe(before);
       expect(spansOf(app)).toEqual(['1000〜1200']);
     });

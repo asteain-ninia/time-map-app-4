@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, resolveAt } from '../anchor-series';
+import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { parentCreate, parentExisting, parentNone } from '../affiliation/decision';
 import { aggregatesAbsentAfterMove } from '../affiliation/preview';
@@ -19,7 +19,7 @@ import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeatu
 import { createIdGeneratorState, nextRawId } from '../id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { checkConsistency } from '../persistence/consistency';
-import type { DomainProject, FeatureHistory } from '../persistence/serialize';
+import type { DomainProject } from '../persistence/serialize';
 import { collectRawIds, materializeDirectDomainOverTime } from '../promotion/materialize-over-time';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
@@ -27,7 +27,8 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { projectOf } from '../persistence/fixtures';
+import { featuresAtYear, history, square, verticesAtYear } from './fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -37,76 +38,14 @@ const NOW = 7;
 /** 新しい採番器が `NOW` の時刻で最初に出す地物の id（提案が新しい上位領域に付けようとする id）。 */
 const FIRST_MINTED = nextRawId('f', createIdGeneratorState(), () => NOW).value;
 
-function square(id: string, ox: number): { feature: LeafFeature; vertices: Vertex[] } {
-  const corners = [
-    [ox, 0],
-    [ox + 10, 0],
-    [ox + 10, 10],
-    [ox, 10],
-  ];
-  const vertices = corners.map((c, i) => createVertex(asVertexId(`${id}-v${i}`), { lon: c[0]!, lat: c[1]! }));
-  const ring = createTerritoryRing(asRingId(`${id}-r`), vertices.map((v) => v.id));
-  const feature = createLeafFeature(asFeatureId(id), createBasicAttributes(id, 0, 9999), color, createShape([ring]));
-  return { feature, vertices };
-}
-
-function history(
-  id: string,
-  features: readonly Feature[],
-  vertices: readonly Vertex[],
-  start: number,
-  end: number | null,
-): FeatureHistory {
-  return {
-    featureId: asFeatureId(id),
-    series: {
-      entries: [
-        createAnchorEntry(
-          createAnchor(asAnchorId(`${id}-anc`), createAnchorSnapshot(features, createVertexStore(vertices))),
-          timePointYear(start),
-          end === null ? null : timePointYear(end),
-        ),
-      ],
-    },
-  };
-}
-
 /** A は 3000 年から無期限。X は [100, 200) にだけ居て、id が採番の最初の候補と同じ。 */
 function project(): DomainProject {
   const a = square('A', 0);
   const x = square(FIRST_MINTED, 40);
-  return {
-    histories: [
-      history('A', [a.feature], a.vertices, 3000, null),
-      history(FIRST_MINTED, [x.feature], x.vertices, 100, 200),
-    ],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
-function featuresAtYear(root: DomainProject, year: number): Feature[] {
-  const out: Feature[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, timePointYear(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
-  }
-  return out;
-}
-
-function verticesAtYear(root: DomainProject, year: number): Vertex[] {
-  const out: Vertex[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, timePointYear(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
-  }
-  return out;
+  return projectOf([
+    history('A', [a.feature], a.vertices, 3000, null),
+    history(FIRST_MINTED, [x.feature], x.vertices, 100, 200),
+  ]);
 }
 
 describe('所属変更で新しく作る上位領域の id（B209）', () => {

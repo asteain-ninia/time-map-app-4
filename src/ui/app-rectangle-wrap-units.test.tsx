@@ -1,29 +1,17 @@
-import { cleanup, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async load => {
-  const actual = await load<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
-  captured.stores.length = 0;
 });
 
 it.each([
@@ -37,7 +25,7 @@ it.each([
     histories: [history('face', [{ year: 1000, features: [tile.feature], vertices: tile.vertices }])],
     uiSettings: { ...empty.uiSettings!, project: { ...empty.uiSettings.project, zoomMin: 2, zoomMax: 2 } },
   };
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(latestStore, project);
   await app.moveTo(1100);
   await app.click('mode-view');
   await app.click('tool-edit.vertex');

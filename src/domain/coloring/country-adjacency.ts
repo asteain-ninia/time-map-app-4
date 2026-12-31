@@ -1,5 +1,4 @@
-// B587: 土地を持つ末端の共有頂点から、国どうしと同じ国の下位領域どうしの隣接を読む。
-// 形の合併は不要。引用の逆引きと実効の上位領域という、従来の隣接判定の材料だけを使う。
+// 共有頂点から、国どうしの隣接と、同じ国の下位領域どうしの隣接を求める。
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature, type LeafFeature } from '../feature';
 import { effectiveParentId } from '../hierarchy/effective-parent';
 import type { FeatureId } from '../ids';
@@ -23,8 +22,8 @@ export function siblingColorId(leaf: LeafFeature, parent: FeatureId | undefined)
 }
 
 /**
- * ある断面の各土地が引用する頂点に、どの色が触れるか。最上位までたどる途中に輪があれば、国どうしの辺は作らない。
- * 下位の辺は従来どおり（同じ実効の上位領域）。直轄領を持つ途中の集約地物も、その色が下位の制約になる。
+ * ある年の各土地の頂点に、どの色が触れるかを返す。上位領域をたどる途中で循環していれば、国どうしの
+ * 辺は作らない。直轄領を持つ途中の集約地物も、その色が下位の制約になる。
  */
 function claimReader(features: readonly Feature[]): (leaf: LeafFeature) => readonly ColorClaim[] {
   const byId = new Map(features.map((f) => [f.id, f] as const));

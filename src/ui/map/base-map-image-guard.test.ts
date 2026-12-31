@@ -13,12 +13,8 @@ import { describe, expect, it } from 'vitest';
 import { MAX_IMAGE_DIMENSION_PX } from '../../domain/basemap/index';
 import { basemapAspectQuestion } from '../file-ops/basemap-aspect';
 
-import {
-  BASE_MAP_IMAGE_REJECTION,
-  MAX_BASE_MAP_IMAGE_BYTES,
-  MAX_BASE_MAP_IMAGE_PIXELS,
-  checkBaseMapImageBytes,
-} from './base-map-image-guard';
+import { BASE_MAP_IMAGE_REJECTION, checkBaseMapImageBytes } from './base-map-image-guard';
+import { MAX_BASE_MAP_IMAGE_BYTES, MAX_BASE_MAP_IMAGE_PIXELS } from '../../domain/basemap/format';
 
 function writeU32(b: Uint8Array, at: number, v: number): void {
   b[at] = (v >>> 24) & 0xff;
@@ -130,7 +126,7 @@ describe('checkBaseMapImageBytes (S7 decode-bomb guard)', () => {
     });
   });
 
-  it('第247 G2: 元画像の関門を通った10000×10000は補正後だけが上限外',()=>{
+  it('第247 G2: 元画像の読み込み時の検査を通った10000×10000は補正後だけが上限外',()=>{
     const original=checkBaseMapImageBytes(pngBytes(10000,10000));
     expect(original.ok).toBe(true);
     if(!original.ok) return;

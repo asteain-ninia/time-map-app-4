@@ -1,11 +1,10 @@
-// ［動かす］で集約地物をドラッグするときの計画を、地図側の処理へ渡す唯一の窓口である（所有者の裁定
-// 2026-11-01）。
+// ［動かす］で集約地物をドラッグするときの計画を、地図側の処理へ渡す唯一の窓口である。
 //
 // 分類処理そのものは中核の `planAggregateMove` が担う。このモジュールは、その年に存在する地物を
-// 渡すことと、計画のキャッシュだけを持つ。計画処理はすべての地物の参照を 1 回走査する（実データで約
-// 10 万件）。ドラッグ中は毎フレーム参照されるため、同じ地物の並びと同じ集約地物であれば再
-// 計算しない。`featuresAt` はルートと年の組が同じなら同じ配列を返すので、配列の同一性をキーにすれば
-// 古い計画を返すことはない（読み方は `live-lookup.ts` のキャッシュと同じである）。
+// 渡すことと、計画のキャッシュだけを持つ。計画処理はすべての地物の参照を 1 回走査する（実データで
+// 約10 万件）。ドラッグ中は毎フレーム参照されるため、同じ地物の並びと同じ集約地物であれば
+// 再計算しない。`featuresAt` はルートと年の組が同じなら同じ配列を返すので、配列の同一性を
+// キーにすれば古い計画を返すことはない（読み方は `live-lookup.ts` のキャッシュと同じである）。
 
 import type { EditProposal } from '../../domain/consistency/index';
 import { applyEditProposal, reportVertexAddCarry, reportVertexCarryForward } from '../../domain/editing/apply-proposal';
@@ -42,10 +41,7 @@ let memo: {
   readonly value: LiveAggregateMove | undefined;
 } | null = null;
 
-/**
- * `featureId` が `time` に存在する集約地物であれば、その移動計画を返す。
- * そうでなければ undefined を返す。
- */
+/** `featureId` が `time` に存在する集約地物なら、その移動の計画を返す。違えば undefined。 */
 export function aggregateMoveAt(
   root: DomainProject,
   time: TimePoint,
@@ -97,10 +93,8 @@ export function directAggregateMoveResult(plan: AggregateMovePlan): AggregateMov
 }
 
 /**
- * 集約地物を動かす提案を、重なりの解決を通さずに適用した試行用のルートである（確定の検査で重なりが
- * 検出された時点の形状）。{@link resolvedAggregateMoveResult} はこのルートと、
- * 解決を経て確定したルートを比較する。確定処理が試行用のルートを作るのと同じ関数
- * （`applyEditProposal`）を使う。
+ * 重なりを解決せずに、移動だけを適用した記録。{@link resolvedAggregateMoveResult} が、
+ * 解決した後の記録と比べる。
  */
 export function aggregateMoveTrial(
   before: DomainProject,
@@ -110,25 +104,16 @@ export function aggregateMoveTrial(
 }
 
 /**
- * 重なりの解決を通った確定の結果を、移動だけを適用した試行用のルート `moved`
- * （{@link aggregateMoveTrial}）と、解決後のルート `after` から集計する。
- * 頂点が移動するだけなら面の `shape` は同じオブジェクトのままであり、解決処理が削ると新しい `shape`
- * になる。押した年だけでなく、書き換わった後の年の歴史の錨も検査する。
- * 後の年にだけ重なる相手がいる場合、その年から削られることがあるためである。
+ * 重なりを解決した結果を、移動だけの記録 `moved`（{@link aggregateMoveTrial}）と解決後の記録
+ * `after` から数える。頂点が動くだけなら面の `shape` は同じオブジェクトのままで、
+ * 削られると新しくなる。新しい年の錨でも削られることがあるので、押した年だけでなく全部を見る。
  *
- * 比較対象は、ドラッグ前のルートではなく移動後の試行用のルートにする（GPT の審査の指摘）。
- * ドラッグ前のルートと比較すると、移動した頂点が削りによって偶然ドラッグ前の座標へ戻ったときに
- * （移動した角が削られて、ドラッグ前と同じ場所にある相手の角に揃う場合）、削られた形状を「同じ
- * 場所で頂点を付け替えただけ」と誤認し、削った件数から落としてしまう。
+ * 比べる相手はドラッグ前の記録ではない。動かした角が削られて元と同じ座標へ戻ると、
+ * 削られていないと見誤る。
  *
- * 優先した面の `shape` も新しくなる場合がある。削られた面の角が優先した面の辺の途中に乗ると、
- * 解決処理はその辺にも同じ頂点を入れて共有頂点にする（B198。
- * `consistency-resolution.ts` の `shareTrimmedCorners`）。
- * リングの数と元の頂点の並びが同じで、増えた頂点がすべて元の辺の途中に乗っているだけなら、
- * 形状は削られていないので件数に含めない（{@link onlyMidEdgeInsertions}）。
- * また、重なりの解決で削った面の角が相手の角に揃うと、その角を使っていたほかの面情報の頂点も、
- * 同じ座標にある相手の頂点へ付け替わる（所有者の答え 2026-12-10。`applyWeldSnap`）。
- * 元の頂点が同じ座標の別の頂点に替わっただけの場合も、元の頂点が残っているとみなす。
+ * 優先した面の `shape` も、削られた面の角が辺の途中に入ると新しくなる
+ * （`consistency-resolution.ts` の `shareTrimmedCorners`）。頂点が増えただけなら
+ * 削られていないので、数に入れない（{@link onlyMidEdgeInsertions}）。
  */
 export function resolvedAggregateMoveResult(
   moved: DomainProject,
@@ -173,16 +158,9 @@ export function resolvedAggregateMoveResult(
 }
 
 /**
- * `next` が `prior` のリングの辺の途中に頂点を入れただけの形状かどうかを判定する。
- * リングの数が同じで、リングごとに元の頂点が同じ順序ですべて残り、増えた頂点がどれも挟まれている
- * 元の 2 頂点を結ぶ辺の途中に乗っているかを調べる。判定には分割の切り口と同じ `liesMidEdge` を
- * 使う。削り処理は面積を減らすため、元の頂点を落とすか、元の辺から外れた角を作るか、
- * リングを追加するかのいずれかになり、この形にはならない。
- *
- * 元の頂点が、同じ座標（溶接と同じ量子化キー `vertexCoordKey`）にある別の頂点へ付け
- * 替わっただけなら、その頂点は残っているとみなす（重なりの解決での付け替え。`applyWeldSnap`）。
- * 座標は、元の頂点については移動だけを適用した試行用のルートのその年の頂点ストア `priorStore` で、
- * 新しい頂点については確定後のその年の頂点ストア `nextStore` で取得する。
+ * `next` が、`prior` の辺の途中に頂点を入れただけの形か。リングの数と元の頂点の並びが同じで、
+ * 増えた頂点がどれも元の辺の途中（`liesMidEdge`）にあるときに true。同じ座標の別の頂点に
+ * 替わっただけの頂点は、残っていると見なす（`applyWeldSnap`）。
  */
 function onlyMidEdgeInsertions(prior: Shape, next: Shape, priorStore: VertexStore, nextStore: VertexStore): boolean {
   if (prior.rings.length !== next.rings.length) return false;
@@ -199,8 +177,7 @@ function ringOnlyGainsMidEdge(
 ): boolean {
   if (prior.length === 0) return next.length === 0;
   const original = new Set(prior);
-  // 付け替わった元の頂点を特定する。`next` に含まれない元の頂点を座標キーで引けるようにする。
-  // 同じキーの元の頂点が 2 つ以上ある場合はどちらの付け替えか決められないため、参照対象にしない。
+  // 同じ座標に元の頂点が 2 つ以上あるときは、どちらの付け替えか決まらないので使わない。
   const kept = new Set(next);
   const missingByKey = new Map<string, VertexId | null>();
   for (const id of prior) {
@@ -279,7 +256,7 @@ export function carriedEditOf(
   };
 }
 
-/** 重なりの解決で元の輪郭に戻った錨を、移動・追加が反映された件数から外す（B689）。 */
+/** 重なりの解決で元の輪郭に戻った錨を、移動・追加が反映された件数から外す。 */
 export function resolvedVertexCarryForward(
   before: DomainProject,
   after: DomainProject,
@@ -299,11 +276,7 @@ export function resolvedVertexCarryForward(
   });
 }
 
-/**
- * 頂点や面を移動して確定したときに添える文言。直接の確定と重なりの解決を経た確定が同じ関数を
- * 通るため、表示内容が揃う。`carried` はより新しい年の記録へ引き継いだ本数であり、引き継ぎが
- * 無ければ null。
- */
+/** 移動の確定に添える文。`carried` は、より新しい年の記録へ引き継いだ件数（無ければ null）。 */
 export function editCommitNote(
   aggregate: AggregateMoveResult | null,
   carried: CarriedEdit | null,

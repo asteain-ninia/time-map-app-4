@@ -14,9 +14,8 @@
 // ⚠️ 正準ファイルはアプリで直接開かない（教訓 5.48）。必ず一時コピーを開く。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -25,31 +24,10 @@ import {
   launchAppWithProject,
   leaveViewMode,
   openDepthOptions,
+  activeFeature,
 } from '../helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
-
-interface Finding {
-  readonly tag: string;
-  readonly detail: string;
-}
-
-function makeRecorder(): {
-  record: (tag: string, detail: string) => void;
-  findings: Finding[];
-} {
-  const findings: Finding[] = [];
-  return {
-    record: (tag, detail) => {
-      findings.push({ tag, detail });
-    },
-    findings,
-  };
-}
+import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { makeRecorder } from './findings';
 
 /**
  * 1 段に並ぶ道具（レールの順）。「測る」は別の軸なので下で個別に掃く。
@@ -58,10 +36,6 @@ function makeRecorder(): {
  * 道具を足しても spec は古い顔ぶれのまま緑で通った。
  */
 const RAIL_TOOLS = ALL_TOOL_TESTIDS;
-
-async function activeFeature(page: Page): Promise<string> {
-  return ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
-}
 
 async function focusOwner(page: Page): Promise<string> {
   return ((await page.getByTestId('app-focus-owner').textContent()) ?? '').trim();

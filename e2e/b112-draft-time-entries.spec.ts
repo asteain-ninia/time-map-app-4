@@ -32,6 +32,7 @@ import {
   railView,
   requestYear,
   targetSelectedFace,
+  yearToLanePx,
 } from './helpers';
 import { createScratchDirs } from './scratch-dirs';
 
@@ -73,11 +74,6 @@ async function viewMenu(page: Page, command: string): Promise<void> {
 async function laneY(page: Page): Promise<{ x: number; y: number }> {
   const box = (await page.getByTestId('anchor-lane').boundingBox())!;
   return { x: box.x, y: box.y + box.height / 2 };
-}
-
-async function yearToLanePx(page: Page, year: number): Promise<number> {
-  const v = await railView(page);
-  return ((year - v.minYear) / (v.maxYear - v.minYear)) * v.pixelLength;
 }
 
 test.describe('B112 の入口 — 続きは年と一緒に走る', () => {

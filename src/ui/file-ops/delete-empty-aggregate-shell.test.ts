@@ -11,7 +11,7 @@ import { resolveAt } from '../../domain/anchor-series';
 import { parentNone } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { deleteFeatureFromHistories } from '../../domain/deletion/bundle';
-import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
+import { aggregate, anchorOf, fid, leafTile, rng } from '../../domain/deletion/fixtures';
 import {
   applyAffiliationProposal,
   toAffiliationEditProposal,
@@ -28,7 +28,7 @@ import {
   serialize,
   type DomainProject,
 } from '../../domain/persistence/index';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { projectOf } from '../../domain/persistence/fixtures';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../../domain/vertex';
@@ -53,28 +53,12 @@ function own(): DomainProject {
     featureId: fid(id),
     series: { entries: [{ anchor: anchorOf(`anchor-${id}`, fs, vs), start: y(1000), end: null }] },
   });
-  return {
-    histories: [
-      e('F', [aggregate('F')], []),
-      e('a', [a.feature], a.vertices),
-      e('b', [b.feature], b.vertices),
-      e('c', [c.feature], c.vertices),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
-function mulberry(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  return projectOf([
+    e('F', [aggregate('F')], []),
+    e('a', [a.feature], a.vertices),
+    e('b', [b.feature], b.vertices),
+    e('c', [c.feature], c.vertices),
+  ]);
 }
 
 function moveOut(p: DomainProject, id: string, year: number): DomainProject | null {
@@ -159,16 +143,11 @@ function noChildRows(p: DomainProject): Set<string> {
 function oldFile(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'F');
   const b = leafTile('b', 10, 0, 10, 10, 'F');
-  return {
-    histories: [
-      { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F', [aggregate('F')], []), start: y(1200), end: null }] } },
-      { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1200), end: y(1400) }] } },
-      { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: y(1200), end: null }] } },
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F', [aggregate('F')], []), start: y(1200), end: null }] } },
+    { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1200), end: y(1400) }] } },
+    { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: y(1200), end: null }] } },
+  ]);
 }
 
 describe('削除で子の居ない殻を残さない（B73）', () => {
@@ -195,7 +174,7 @@ describe('削除で子の居ない殻を残さない（B73）', () => {
     let wholeGone = 0;
     const shells: string[] = [];
     for (let seed = 1; seed <= 300; seed += 1) {
-      const rnd = mulberry(seed);
+      const rnd = rng(seed);
       let p = own();
       const log: string[] = [];
       const count = 1 + Math.floor(rnd() * 5);

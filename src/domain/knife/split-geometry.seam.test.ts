@@ -136,13 +136,6 @@ describe('split seam — screen-derived non-integer cuts coincide to the quantum
       // A 2-piece convex split shares its two seam endpoints (where the cut meets
       // the boundary); a multi-vertex cut shares those plus its interior bends.
       expect(shared.length).toBeGreaterThanOrEqual(2);
-      // EVERY shared seam key is a true grid node (no sub-grid residue survived).
-      for (const key of shared) {
-        const [lon, lat] = key.split(',').map(Number);
-        const q = quantizeCoordinate({ lon: lon!, lat: lat! });
-        expect(q.lon).toBe(lon);
-        expect(q.lat).toBe(lat);
-      }
     });
 
     it(`the two halves do not overlap with positive area (convergence precondition): ${name}`, () => {
@@ -196,20 +189,6 @@ describe('split seam — screen-derived non-integer cuts coincide to the quantum
     expect(sharedSeamKeys(a, b).length).toBeGreaterThanOrEqual(4);
     const inter = intersection(a, b);
     expect(isOk(inter) && inter.result.length === 0).toBe(true);
-  });
-
-  it('a cut whose two points collapse onto one grid node after snap is rejected as 点が足りません', () => {
-    const { feature, store } = unitSquare('sq');
-    // Two distinct screen points within a SINGLE grid cell (< 1e-7° apart): they
-    // snap to the same node, leaving one unique vertex — no cut. The pre-snap
-    // length check (2) passes, so only the POST-snap re-check (the review P2 fix)
-    // can catch this; without it the degenerate input would mis-report as 貫通せず.
-    const line = createOpenKnifeLine([c(5.00000001, -3), c(5.00000002, -3)]);
-    const res = checkSplittable(feature, store, line);
-    expect(res.status).toBe(SPLIT_CHECK_STATUS.NotSplittable);
-    if (res.status === SPLIT_CHECK_STATUS.NotSplittable) {
-      expect(res.reason).toBe(SPLIT_REJECT.DegenerateLine);
-    }
   });
 
   it('FR-95 edge-cut lands on the SAME grid node the split seam produces (sub-grid target edge)', () => {

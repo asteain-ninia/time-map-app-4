@@ -2,9 +2,8 @@
 // できた集約地物の下へ移っている（P を指したまま残る後の年の記録で下位領域が入ることもある。B191 の段階 2 から、合体
 // （結合）の確定は所属を外す歴史の錨を書かない）。
 //
-// B321 の直しのときは、延ばした期間の下位領域の居ない区間を切り、「P は 2500 年で終わり、3001 年から再び現れる」と
-// 言っていた（進め役の仮決定 17）。B74（所有者の答え 2026-12-10）で、延ばした期間の下位領域の居ない区間は、直前の
-// 年の下位領域を合わせた形の末端地物として続くようになった（終わって再び現れる形にはしない）。この形では、写す形の
+// 延ばした期間のうち下位領域の居ない区間は、直前の年の下位領域を合わせた形の末端地物として続く（B74。終わって
+// 再び現れる形にはしない）。この形では、写す形の
 // 元の A・B が、その期間に合体（結合）でできた集約地物の下にまだ居て、写すとそっくり重なるので、終わりを延ばさずに
 // 理由を言う（`interval-edit.ts` の `editFeatureInterval` と `aggregate-leaf-period.ts`。README の B-2 の仮決定 4 を
 // 終わりの側にも当てた進め役の決定 2026-12-11）。後の年に P の下へ入る記録があっても無くても同じ。
@@ -31,10 +30,10 @@ import { timePointYear } from '../domain/time/time-point';
 
 import { createLiveAffiliationBinding, createLiveMergeBinding } from './consistency-binding';
 import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
+import { project } from './fixtures-project';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 import { buildSetEndIntent, intervalRejectionMessage } from './property/index';
 import { mergeOnScreen } from '../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const Y = timePointYear;
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -51,12 +50,7 @@ function flat(): DomainProject {
       series: { entries: [createAnchorEntry(anchorOf(`anc-${id}-0`, [t.feature], t.vertices), Y(0), null)] },
     });
   });
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return project(histories);
 }
 
 let seq = 0;
@@ -137,9 +131,9 @@ function moveEnd(root: DomainProject, P: FeatureId, year: number | null) {
 const refusalOf = (built: ReturnType<typeof moveEnd>): string => (built.ok ? 'ok' : intervalRejectionMessage(built.reason));
 
 const REFUSAL =
-  '存続期間を変更できません: 延長した期間には下位領域が無いため、直前の年の下位領域を合わせた形の末端地物として扱いますが、' +
+  '存続期間を変更できません: 延長した期間には下位領域がないため、直前の年の下位領域を合わせた形の末端地物として扱いますが、' +
   'その期間には元の下位領域が別の上位領域の下や最上位に存在し、形が重なります。' +
-  '延長した期間もこの上位領域の下位領域とする場合は、所属変更で、その地物をこの上位領域の配下に戻してください。';
+  '延長した期間もこの上位領域の下位領域とする場合は、所属変更でその地物をこの上位領域の下位領域に戻してください。';
 
 describe('hunt8 の新 1 の形（B74 の後）: 合体（結合）で居なくなった上位領域の終わりを延ばすと、形の元の下位領域と重なるので断る', () => {
   it('後の年に P の下へ入る記録が無い形: 延ばした期間（2500 年から）に、A・B が合体（結合）でできた集約地物の下に居る', () => {

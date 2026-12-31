@@ -45,10 +45,10 @@ import { createDeleteFeatureCommandForRoot } from '../delete-feature-command';
 import { createProjectSettingsChangeCommand } from '../settings/settings-command';
 import { maybeComposeAutoRecolor } from './recolor-binding';
 
-type PaletteSelection = Pick<ProjectSettings, 'defaultPaletteTheme' | 'customPalette'>;
+type PaletteSelection = Pick<ProjectSettings, 'customPalette'>;
 
 const T = timePointYear(200);
-const OCEAN: PaletteSelection = { defaultPaletteTheme: 'ocean', customPalette: ['#112244', '#334466'] };
+const OCEAN: PaletteSelection = { customPalette: ['#112244', '#334466'] };
 
 const SETTINGS = {
   calendarId: 'gregorian' as const,
@@ -63,13 +63,13 @@ const BASEMAP = {
 
 function uiSettingsDefault(): UiSettings {
   return {
-    project: { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: 'default', customPalette: [] },
+    project: { ...DEFAULT_PROJECT_SETTINGS, customPalette: [] },
   };
 }
 
 function uiSettingsOcean(): UiSettings {
   return {
-    project: { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: 'ocean', customPalette: ['#112244', '#334466'] },
+    project: { ...DEFAULT_PROJECT_SETTINGS, customPalette: ['#112244', '#334466'] },
   };
 }
 
@@ -126,7 +126,7 @@ function makeFunnel(initialDomain: DomainProject) {
     readDomainProjectSettings: projectSettingsOfRoot,
     initial: {
       currentTime: T,
-      projectSettings: { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: 'default', customPalette: [] },
+      projectSettings: { ...DEFAULT_PROJECT_SETTINGS, customPalette: [] },
     },
   });
   let history: History<DomainProject> = createHistory(store.getState().domain);
@@ -180,9 +180,8 @@ describe('palette change → immediate auto-recolor as ONE undo unit (ユーザ�
     // The leaf recoloured to ocean palette index 0 (isolated → first base colour)…
     expect(fillOf(store.getState().domain, 'A')).toBe('#112244');
     // …the domain's uiSettings palette changed…
-    expect(store.getState().domain.uiSettings.project.defaultPaletteTheme).toBe('ocean');
+    expect(store.getState().domain.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
     // …and the store's projectSettings mirror moved in lock-step (dialog + save source).
-    expect(store.getState().projectSettings.defaultPaletteTheme).toBe('ocean');
     expect(store.getState().projectSettings.customPalette).toEqual(['#112244', '#334466']);
     expect(store.getState().projectDirty).toBe(true);
   });
@@ -190,19 +189,25 @@ describe('palette change → immediate auto-recolor as ONE undo unit (ユーザ�
   it('a SINGLE undo reverts BOTH the palette and the recoloured fill; redo re-applies both', () => {
     clearLiveLookupCache();
     const { store, commitPalette, undo, redo } = makeFunnel(rootWithLeaf(true));
+    // 開いた直後の中身を、保存済みの中身として覚えさせる（未保存の印の行き来を見るため）。
+    store.getState().reflectLoadedProject(store.getState().domain, {
+      projectSettings: store.getState().projectSettings,
+    });
     commitPalette(OCEAN);
     expect(fillOf(store.getState().domain, 'A')).toBe('#112244');
+    expect(store.getState().projectDirty).toBe(true);
 
     undo();
     // ONE Ctrl+Z: fill AND palette revert together (single composite undo unit).
     expect(fillOf(store.getState().domain, 'A')).toBe('#000000');
-    expect(store.getState().domain.uiSettings.project.defaultPaletteTheme).toBe('default');
-    expect(store.getState().projectSettings.defaultPaletteTheme).toBe('default'); // mirror symmetric
+    expect(store.getState().domain.uiSettings.project.customPalette).toEqual([]);
     expect(store.getState().projectSettings.customPalette).toEqual([]);
+    expect(store.getState().projectDirty).toBe(false); // 保存済みの中身へ戻った
 
     redo();
     expect(fillOf(store.getState().domain, 'A')).toBe('#112244');
-    expect(store.getState().projectSettings.defaultPaletteTheme).toBe('ocean');
+    expect(store.getState().projectSettings.customPalette).toEqual(['#112244', '#334466']);
+    expect(store.getState().projectDirty).toBe(true);
   });
 });
 
@@ -221,8 +226,8 @@ describe('all-manual project — palette changes but nothing recolours (722 実�
     expect(fillOf(store.getState().domain, 'A')).toBe('#000000');
     expect(featureByIdAt(store.getState().domain, T, asFeatureId('A'))!.color.autoColorEnabled).toBe(false);
     // …but the palette fields DID change (palette-only) and mirrored into the store.
-    expect(store.getState().domain.uiSettings.project.defaultPaletteTheme).toBe('ocean');
-    expect(store.getState().projectSettings.defaultPaletteTheme).toBe('ocean');
+    expect(store.getState().domain.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
+    expect(store.getState().projectSettings.customPalette).toEqual(['#112244', '#334466']);
   });
 });
 
@@ -243,7 +248,6 @@ describe('save round-trip — palette + recoloured fills persist (STUDY item 4)'
     const restored = manifestToProject(serialize(domainToSave));
 
     // Palette persisted…
-    expect(restored.uiSettings.project.defaultPaletteTheme).toBe('ocean');
     expect(restored.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
     // …and the recoloured fill persisted (colours are saved, not recomputed on load).
     expect(fillOf(restored, 'A')).toBe('#112244');
@@ -266,14 +270,12 @@ describe('F1 — a delete keeps the palette; the recolor stays ocean (not DEFAUL
       commitCommand(createDeleteFeatureCommandForRoot(store.getState().domain, asFeatureId('B'))),
     ).toBe(true);
 
-    // F1: the delete's finalState must KEEP uiSettings=ocean. Pre-fix it dropped them →
-    // paletteFromRoot(postRoot)=DEFAULT → the ocean→DEFAULT transition spuriously
-    // recoloured A to DEFAULT_BASE_COLORS[0]. Post-fix: palette unchanged, A stays ocean.
-    expect(store.getState().domain.uiSettings.project.defaultPaletteTheme).toBe('ocean');
+    // 削除しても uiSettings は残る。落ちると既定のパレットに変わったと読まれ、A が塗り直される。
+    expect(store.getState().domain.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
     expect(fillOf(store.getState().domain, 'A')).toBe('#112244'); // still ocean[0]
     expect(fillOf(store.getState().domain, 'A')).not.toBe(DEFAULT_BASE_COLORS[0]); // NOT default
     // The store mirror stayed ocean too.
-    expect(store.getState().projectSettings.defaultPaletteTheme).toBe('ocean');
+    expect(store.getState().projectSettings.customPalette).toEqual(['#112244', '#334466']);
   });
 });
 
@@ -285,11 +287,10 @@ describe('F2 — palette undo restores the OLD palette to store + save', () => {
     // Commit ocean: the leaf recolours to ocean[0] and the store mirror → ocean.
     expect(commitPalette(OCEAN)).toBe(true);
     expect(fillOf(store.getState().domain, 'A')).toBe('#112244');
-    expect(store.getState().projectSettings.defaultPaletteTheme).toBe('ocean');
+    expect(store.getState().projectSettings.customPalette).toEqual(['#112244', '#334466']);
 
     // Undo: 取り消しは元の根へ戻り、店はその設定を写し返す。
     undo();
-    expect(store.getState().projectSettings.defaultPaletteTheme).toBe('default');
     expect(store.getState().projectSettings.customPalette).toEqual([]);
     expect(fillOf(store.getState().domain, 'A')).toBe('#000000'); // colour reverted too
 
@@ -301,12 +302,11 @@ describe('F2 — palette undo restores the OLD palette to store + save', () => {
         uiSettings: toPersistedUiSettings(s.projectSettings),
       }),
     );
-    expect(restored.uiSettings.project.defaultPaletteTheme).toBe('default');
     expect(restored.uiSettings.project.customPalette).toEqual([]);
 
     // Redo re-applies ocean (palette + recolour + mirror).
     redo();
-    expect(store.getState().projectSettings.defaultPaletteTheme).toBe('ocean');
+    expect(store.getState().projectSettings.customPalette).toEqual(['#112244', '#334466']);
     expect(fillOf(store.getState().domain, 'A')).toBe('#112244');
   });
 });

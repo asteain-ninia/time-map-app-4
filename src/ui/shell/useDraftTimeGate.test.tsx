@@ -1,4 +1,4 @@
-// B112: 年の移動を止める関門の検査。追加の道具・輪郭・穴あけ・分ける が共有する 1 本。
+// B112: 年の移動を止める確認処理の検査。追加の道具・輪郭・穴あけ・分ける が共有する 1 本。
 //
 // 肝は「動いてから戻す」ではなく「動かさない」こと。止めた移動で選択が洗い直されない（教訓 5.71）。
 
@@ -14,7 +14,7 @@ import { useDraftTimeGate, type DraftTimeGateOptions } from './useDraftTimeGate'
 
 type TestStore = ReturnType<typeof createSessionStore<{ readonly tag: string }>>;
 
-/** どの地物も、どの年にも居ない（時刻が動けば選択は必ず外れる）。 */
+/** どの地物も、どの年にも居ない。 */
 const NOTHING_EXISTS: ExistenceResolver = {
   featureExistsAt: () => false,
   vertexExistsAt: () => false,
@@ -233,7 +233,7 @@ describe('useDraftTimeGate', () => {
     expect(onRangeClamped).not.toHaveBeenCalled();
   });
 
-  it('読み込みの補正は関門へ知らせない（世代の印で別に片付く）', () => {
+  it('読み込みの補正は確認処理へ知らせない（世代の印で別に片付く）', () => {
     const store = makeStore();
     const onRangeClamped = vi.fn();
     store.getState().setProjectTimelineRangeYears(0, 2000);
@@ -264,7 +264,7 @@ describe('useDraftTimeGate', () => {
     expect(onDiscardSilently).not.toHaveBeenCalled();
   });
 
-  it('同じ時刻への書き込みは動きではないので関門を通らない', () => {
+  it('同じ時刻への書き込みは移動ではないので確認を通らない', () => {
     const store = makeStore();
     const onAsk = vi.fn();
     render(<Harness store={store} {...options({ onAsk })} />);
@@ -274,7 +274,7 @@ describe('useDraftTimeGate', () => {
     expect(onAsk).not.toHaveBeenCalled();
   });
 
-  it('外れたら関門は働かない', () => {
+  it('外れたら確認処理は働かない', () => {
     const store = makeStore();
     const onAsk = vi.fn();
     const view = render(<Harness store={store} {...options({ onAsk })} />);

@@ -8,8 +8,6 @@
 //
 // 本物の `HandleCapNotice` と `SurveyOptionBar` を同じ帯に載せ、上限を小さくして確かめる。
 
-/// <reference types="@testing-library/jest-dom" />
-
 import { act, render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
@@ -19,12 +17,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { createLeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
-import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  singleAnchorHistory,
-} from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore } from '../../domain/vertex';
@@ -59,12 +52,7 @@ function ringProject(n: number): DomainProject {
     createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1'),
     createShape([createTerritoryRing(asRingId('ring-r'), vertices.map((v) => v.id))]),
   );
-  return {
-    histories: [singleAnchorHistory('ring', [feature], createVertexStore(vertices), 0)],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([singleAnchorHistory('ring', [feature], createVertexStore(vertices), 0)]);
 }
 
 /** 300 頂点の国を選び、上限 20 で、上限の知らせと測るの帯を同じ帯に載せる。 */
@@ -77,7 +65,7 @@ function mountBoth() {
       activeTool: TOOL_ID.EditVertex,
       activeFeature: ID,
       currentTime: T,
-      camera: { ...camera, panX: 0, panY: 0 },
+      camera: camera,
       appSettings: { ...DEFAULT_APP_SETTINGS, vertexMarkerCap: 20 },
     },
   });
@@ -85,7 +73,7 @@ function mountBoth() {
     readCamera: () => ({ camera, viewport: VIEWPORT }),
     writeCamera: (c: Camera) => {
       camera = c;
-      store.getState().setCamera({ ...c, panX: 0, panY: 0 });
+      store.getState().updateCamera(c);
     },
     effectiveZoomRange: () => ({ minZoom: 0.1, maxZoom: 1000 }),
   };

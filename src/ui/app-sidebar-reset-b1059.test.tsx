@@ -1,31 +1,19 @@
 // B1059: 表示の位置を戻す操作とアプリ全体設定への書き込みを実配線で確かめる。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
-import type { DomainProject } from '../domain/persistence/index';
 import { mergeAppPrefs } from '../shell/io/app-prefs';
 import { DEFAULT_APP_PREFS, type AppPrefs, type AppPrefsWriteResult } from '../shell/ipc/contract';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  captured.stores.length = 0;
 });
 
 it.each([false, true])('B1059: 仕切りを既定に戻す IPC と画面・記録が一致する（書込失敗=%s）', async (fail) => {
@@ -33,7 +21,7 @@ it.each([false, true])('B1059: 仕切りを既定に戻す IPC と画面・記�
   let disk: AppPrefs = initial;
   const writes: Partial<AppPrefs>[] = [];
   const app = await mountApp(
-    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+    latestStore,
     buildEmptyProject(),
     (bench) => {
       Object.assign(bench.api, {

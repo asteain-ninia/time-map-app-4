@@ -5,50 +5,34 @@
 
 import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
-import { eachInOwnSeries, history, leafTile } from '../domain/deletion/fixtures';
+import { history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
-import { getCalendar } from '../domain/time/calendar';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { STATUS_STRINGS } from './shell/strings';
 import { TOOL_ID } from './shell/tools';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
 
-const CAL = getCalendar('gregorian');
-
 function world(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);
   return {
     ...buildEmptyProject(),
-    histories: eachInOwnSeries(
-      [history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }])],
-      CAL,
-    ),
+    histories: [history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }])],
   };
 }
 
 const mount = (project: DomainProject): Promise<AppBench> =>
-  mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  mountApp(latestStore, project);
 
 const TOOL_KEYS = [
   ['n', TOOL_ID.EditVertex],

@@ -1,7 +1,7 @@
 // REGRESSION (bughunt: 追加(Add)/ナイフ(Knife)描画中は中ボタンパンとホイールズームが
 // 効かない).
 //
-// ROOT CAUSE the fix closes: while an add is in its DrawingフェーズんThe controller
+// ROOT CAUSE the fix closes: while an add is in its Drawing phase, the controller
 // mounts a full-surface input bridge ABOVE the map (教訓 5.14). It captured pointer
 // events to place vertices, but it only handled onPointerDown / onPointerMove — it
 // never forwarded the WHEEL or the MIDDLE-button pointer events to the live U40
@@ -32,7 +32,7 @@ import { timePointYearMonthDay } from '../../domain/time/time-point';
 
 import { createSessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
-import { AppShell } from '../shell';
+import { AppShellForTest } from '../shell/fixtures-app-shell';
 import type { MapCameraInput } from '../map/index';
 
 import { AddToolController, type AddDrawSink } from './AddToolController';
@@ -72,12 +72,12 @@ function mountWithCamera(): {
   let v = 0;
   let r = 0;
   render(
-    <AppShell
+    <AppShellForTest
       store={store}
       overlay={
         <AddToolController<S>
           store={store}
-          startProcess={() => {
+          startProcessWithProgress={() => {
             throw new Error('not used in this test');
           }}
           ids={{

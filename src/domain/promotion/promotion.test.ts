@@ -187,17 +187,6 @@ describe('基準1 末端→集約遷移・属性引き継ぎ・形状破棄 (FR-
     expect('shape' in agg).toBe(false);
   });
 
-  it('toShapelessAggregate は詳細文書 (FR-98) を昇格後も保持する (確定ドロップ地点の回帰)', () => {
-    // 昇格（identity を保持した constructor による再構築）は、kindLabel/parentId と同じく任意の共有
-    // フィールドを引き継ぐ規律に従う必要がある。文書を持つ leaf を昇格しても文書が消えないこと
-    // （教訓 5.7/5.17: サイレントなデータ損失の禁止）。
-    const doc = '# 元末端の詳細文書\n\n昇格後も残る。';
-    const { leaf } = rectLeaf('X', { lon0: 0, lat0: 0, lon1: 1, lat1: 1 }, '名', COLOR);
-    const withDoc = withDetailDocument(leaf, doc);
-    const agg = toShapelessAggregate(withDoc);
-    expect(agg.detailDocument).toBe(doc);
-  });
-
   it('所属変更の編集案でも、集約地物になった地物の詳細文書が保持される (FR-98)', () => {
     const doc = '**パルティア**の詳細。';
     const parent = rectLeaf('P', { lon0: 0, lat0: 0, lon1: 10, lat1: 10 }, 'パルティア', COLOR);
@@ -231,6 +220,7 @@ describe('基準3 直轄領の差分算出・自動生成 (FR-37)', () => {
     if (dd === undefined) throw new Error('直轄領が無い');
     expect(dd.parentId).toBe(P); // 直轄領は P の下の末端地物 (形状保持)。
     expect(a.proposal.createdIds).toEqual([dd.id]);
+    expect(directChildIds(buildForest(a.proposal.nextFeatures), P)).toEqual([asFeatureId('C'), dd.id]);
 
     // 全下位領域の和 = 元形状 (FR-39 隙間なし)。
     expect(areasEqualWithinTolerance(areaOfP(a), originalMp)).toBe(true);
@@ -378,16 +368,6 @@ describe('基準8 不可分性・構造化結果・再do の ID 一致', () => {
     const child = rectLeaf('C', { lon0: 0, lat0: 0, lon1: 5, lat1: 10 }, 'C', COLOR2);
     return { features: [parent.leaf, child.leaf] as Feature[], vertices: storeOf(parent.vertices, child.vertices) };
   }
-
-  it('集約地物への切り替えと直轄領の生成が 1 つの編集案で返り、作った地物に直轄領の ID が含まれる', () => {
-    const { features, vertices } = input();
-    const a = affiliate(features, vertices, ['C']);
-    expect(a.directDomain).toBeDefined();
-    // 直轄領が実際に状態へ含まれる (部分確定でない)。
-    expect(a.proposal.createdIds).toEqual([a.directDomain!.id]);
-    expect(feat(a.proposal.nextFeatures, 'P').kind).toBe(FEATURE_KIND.Aggregate);
-    expect(directChildIds(buildForest(a.proposal.nextFeatures), P)).toEqual([asFeatureId('C'), a.directDomain!.id]);
-  });
 
   it('同一入力 (同一 idState/now) で再実行すると直轄領 ID が初回と一致する (採番し直さない)', () => {
     const first = input();

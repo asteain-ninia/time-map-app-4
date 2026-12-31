@@ -4,30 +4,20 @@
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import type { AnchorEntry } from '../domain/anchor-series';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { mountApp, withName, type AppBench, moveToTime } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 import { formatTimePoint } from './timeline/time-display';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -78,25 +68,17 @@ function lastGrandchildEndsInJuly(): DomainProject {
   };
 }
 
-async function moveTo(app: AppBench, time: TimePoint): Promise<void> {
-  act(() => app.store.getState().setCurrentTime(time, TIME_CHANGE_SOURCE.NumericJump));
-  await app.flush();
-}
-
 const nameInput = (): HTMLInputElement => screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
 
 /** a を選び（`row` なら 1000 年の歴史の錨の行も押し）、`time` へ移って名前を打つ。 */
 async function typedAt(project: DomainProject, time: TimePoint, row = true): Promise<AppBench> {
-  const app = await mountApp(
-    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
-    project,
-  );
+  const app = await mountApp(latestStore, project);
   await app.moveTo(1000);
   await app.click('mode-view');
   act(() => app.store.getState().setActiveFeature(fid('a')));
   await app.flush();
   if (row) await app.click('anchor-row-anchor-a-0');
-  await moveTo(app, time);
+  await moveToTime(app, time);
   act(() => {
     fireEvent.change(nameInput(), { target: { value: TYPED } });
   });
@@ -109,7 +91,7 @@ describe('B538: 歴史の錨の行を選んだ後の、同じ年の中の移動'
     ['7 月 15 日から 7 月 1 日へ', JULY_15, JULY_1, '旧名'],
   ])('%s移ると、入力を捨てる前に聞く', async (_label, from, to, confirmed) => {
     const app = await typedAt(renamedInJuly(), from);
-    await moveTo(app, to);
+    await moveToTime(app, to);
     expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
     expect(nameInput()).toHaveValue(TYPED);
 
@@ -119,7 +101,7 @@ describe('B538: 歴史の錨の行を選んだ後の、同じ年の中の移動'
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
     expect(nameInput()).toHaveValue(TYPED);
 
-    await moveTo(app, to);
+    await moveToTime(app, to);
     await app.click('draft-discard-confirm-confirm');
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
     expect(nameInput()).toHaveValue(confirmed);
@@ -127,7 +109,7 @@ describe('B538: 歴史の錨の行を選んだ後の、同じ年の中の移動'
 
   it.each([true, false])('歴史の錨は同じでも、集約地物が存在しなくなる月日へ移るなら聞く（行を選ぶ: %s）', async (row) => {
     const app = await typedAt(lastGrandchildEndsInJuly(), JULY_1, row);
-    await moveTo(app, JULY_15);
+    await moveToTime(app, JULY_15);
     expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
     await app.click('draft-discard-confirm-cancel');
     expect(app.store.getState().currentTime).toEqual(JULY_1);
@@ -137,7 +119,7 @@ describe('B538: 歴史の錨の行を選んだ後の、同じ年の中の移動'
   it('効いている歴史の錨が替わらない移動では、聞かずに入力を残し、保存先は移った先の時点になる', async () => {
     const app = await typedAt(renamedInJuly(), JULY_1);
     expect(screen.getByTestId('save-button')).toHaveTextContent('1200年7月1日に錨を作成して保存');
-    await moveTo(app, timePointYear(1200));
+    await moveToTime(app, timePointYear(1200));
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
     expect(nameInput()).toHaveValue(TYPED);
     expect(screen.getByTestId('save-button')).toHaveTextContent('1200年に錨を作成して保存');
@@ -145,7 +127,7 @@ describe('B538: 歴史の錨の行を選んだ後の、同じ年の中の移動'
 
   it('年の頭へ戻ると効いている歴史の錨が替わるときは、聞く', async () => {
     const app = await typedAt(renamedInJuly(), timePointYearMonthDay(1200, 7, 20));
-    await moveTo(app, timePointYear(1200));
+    await moveToTime(app, timePointYear(1200));
     expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
     expect(nameInput()).toHaveValue(TYPED);
   });
@@ -168,7 +150,7 @@ describe('同じ歴史の錨の中で月日を動かしてから入力したと�
     const project = renamedInJuly();
     const a = leafTile('a', 0, 0, 10, 10);
     const b = leafTile('b', 10, 0, 10, 10, undefined, [a]);
-    const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+    const app = await mountApp(latestStore, {
       ...project,
       histories: [
         ...project.histories,
@@ -179,7 +161,7 @@ describe('同じ歴史の錨の中で月日を動かしてから入力したと�
     await app.click('mode-view');
     await app.click('feature-list-item-a');
     if (row) await app.click('anchor-row-anchor-a-0');
-    for (const stop of stops) await moveTo(app, stop);
+    for (const stop of stops) await moveToTime(app, stop);
     act(() => {
       fireEvent.change(nameInput(), { target: { value: TYPED } });
     });
@@ -209,7 +191,7 @@ describe('同じ歴史の錨の中で月日を動かしてから入力したと�
 
   it('入力を始めた後に同じ歴史の錨の中で動いても、入力を始めた時点へ戻る', async () => {
     const app = await typedAfter([FEBRUARY]);
-    await moveTo(app, timePointYearMonth(1100, 5));
+    await moveToTime(app, timePointYearMonth(1100, 5));
     expect(nameInput()).toHaveValue(TYPED);
     await app.click('feature-list-item-b');
     expect(app.text('draft-discard-confirm')).toContain('1100年2月');

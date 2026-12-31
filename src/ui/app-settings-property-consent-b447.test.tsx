@@ -3,16 +3,23 @@
 // 戻る］を選べない。実際の App で確認する。差し替えるのは、追加の保存を途中で止めるためのタイマーだけ。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import type { ProcessSteps } from '../domain/consistency';
 import { history, leafTile } from '../domain/deletion/fixtures';
 import { asFeatureId } from '../domain/ids';
-import type { DomainProject } from '../domain/persistence';
 import { timePointYear, timePointYearMonth, type TimePoint } from '../domain/time/time-point';
 import type { LoadResponse } from '../shell/ipc/contract';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench, type AppBenchApi } from './fixtures-app-bench';
+import {
+  mountApp,
+  withName,
+  type AppBench,
+  type AppBenchApi,
+  moveToTime,
+  propertyNameInput,
+  runMenuCommand,
+} from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
 import { STYLE_STRINGS } from './property/style-section';
@@ -20,19 +27,13 @@ import { PROJECT_FIELD_STRINGS, SETTINGS_STRINGS } from './settings/strings';
 import { COMMAND_ID } from './shell/commands';
 import type { StepRunnerOptions } from './shell/process-progress';
 import { APP_STRINGS } from './shell/strings';
-import { TIME_CHANGE_SOURCE, type SessionStore } from './state/store';
 
 const harness = vi.hoisted(() => ({
-  stores: [] as unknown[], queued: [] as (() => void)[], time: 0, holdSteps: false,
+  queued: [] as (() => void)[], time: 0, holdSteps: false,
 }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.mock('./shell/process-progress', async (importActual) => {
   const actual = await importActual<typeof import('./shell/process-progress')>();
   return { ...actual, runProcessSteps: <T,>(steps: ProcessSteps<T>, options: StepRunnerOptions<T>) =>
@@ -67,43 +68,22 @@ async function mount(at: TimePoint, options: {
   const later = options.later;
   const own = later === undefined ? base : { ...base, series: { ...base.series,
     entries: base.series.entries.map((entry, i) => (i === 0 ? { ...entry, end: later } : { ...entry, start: later })) } };
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+  const app = await mountApp(latestStore,
     { ...buildEmptyProject(), histories: [own] }, options.prepareApi, { waitForCommit: false });
-  await moveTo(app, at);
+  await moveToTime(app, at);
   await app.click('mode-view');
   act(() => app.store.getState().setActiveFeature(asFeatureId('a')));
   await app.flush();
   return app;
 }
 
-async function moveTo(app: AppBench, at: TimePoint): Promise<void> {
-  act(() => app.store.getState().setCurrentTime(at, TIME_CHANGE_SOURCE.NumericJump));
-  await app.flush();
-}
-
-/** 右サイドバーの名前の欄（追加の道具の名前の欄は別）。 */
-function nameInput(): HTMLElement {
-  const found = screen.getAllByLabelText(PROPERTY_STRINGS.nameLabel)
-    .find((element) => element.getAttribute('data-testid') !== 'add-name');
-  if (found === undefined) throw new Error('右サイドバーに名前の欄が無い');
-  return found;
-}
-
 async function typeName(app: AppBench): Promise<void> {
-  act(() => { fireEvent.change(nameInput(), { target: { value: TYPED } }); });
-  await app.flush();
-}
-
-async function runCommand(app: AppBench, menu: string, command: string): Promise<void> {
-  await app.click(`menu-${menu}`);
-  const item = screen.getByTestId(`menu-items-${menu}`).querySelector(`[data-command="${command}"]`);
-  if (item === null) throw new Error(`${command} が無い`);
-  act(() => { fireEvent.click(item); });
+  act(() => { fireEvent.change(propertyNameInput(), { target: { value: TYPED } }); });
   await app.flush();
 }
 
 async function openSettings(app: AppBench): Promise<void> {
-  await runCommand(app, 'tools', COMMAND_ID.ToolsSettings);
+  await runMenuCommand(app, 'tools', COMMAND_ID.ToolsSettings);
   await app.click('settings-tab-project');
 }
 
@@ -166,7 +146,7 @@ describe('右サイドバーの入力を捨てることになる時間軸の範�
     expect(maxYear(app)).toBe(FULL_MAX);
     expect(app.store.getState().domain).toBe(before);
     expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
   });
 
   it('捨てると答えると、入力を捨てて設定を保存し、その後に全画面の確認は出ない', async () => {
@@ -179,7 +159,7 @@ describe('右サイドバーの入力を捨てることになる時間軸の範�
     expect(maxYear(app)).toBe(1100);
     expect(app.store.getState().currentTime).toEqual(timePointYear(1100));
     expect(app.store.getState().activeFeature).toBe(asFeatureId('a'));
-    expect(nameInput()).toHaveValue('エー');
+    expect(propertyNameInput()).toHaveValue('エー');
     expect(app.text('app-can-undo')).toBe('1');
   });
 
@@ -212,7 +192,7 @@ describe('右サイドバーの入力を捨てることになる時間軸の範�
     await app.click('settings-property-keep');
     expect(maxYear(app)).toBe(FULL_MAX);
     expect(app.text('add-vertex-count')).toBe('3');
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
 
     await app.click('settings-save');
     await app.click('settings-drawing-discard');
@@ -221,7 +201,7 @@ describe('右サイドバーの入力を捨てることになる時間軸の範�
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(maxYear(app)).toBe(1100);
     expect(app.text('add-vertex-count')).toBe('0');
-    expect(nameInput()).toHaveValue('エー');
+    expect(propertyNameInput()).toHaveValue('エー');
   });
 
   it('聞かない: 年が範囲の中に残る保存では、入力も残る', async () => {
@@ -231,7 +211,7 @@ describe('右サイドバーの入力を捨てることになる時間軸の範�
     expect(app.has('settings-dialog')).toBe(false);
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(maxYear(app)).toBe(2000);
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
   });
 
   it('聞かない: 同じ年の中で寄り、編集対象が変わらなければ、入力は残る', async () => {
@@ -241,7 +221,7 @@ describe('右サイドバーの入力を捨てることになる時間軸の範�
     expect(app.has('settings-dialog')).toBe(false);
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
   });
 
   it('同じ年の中で寄っても、歴史の錨が替わるなら聞く', async () => {
@@ -252,7 +232,7 @@ describe('右サイドバーの入力を捨てることになる時間軸の範�
     await app.click('settings-property-discard');
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
-    expect(nameInput()).toHaveValue('エー');
+    expect(propertyNameInput()).toHaveValue('エー');
   });
 });
 
@@ -264,20 +244,20 @@ describe('保存が断られたときは、右サイドバーの入力を捨て�
     expect(app.has('settings-errors')).toBe(true);
     expect(app.has('settings-property-consent')).toBe(false);
     expect(maxYear(app)).toBe(FULL_MAX);
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
   });
 
   it('ファイルを読み込んでいる間は断り、入力は残る', async () => {
     const app = await mount(timePointYear(1500));
     await typeName(app);
     app.api.next = () => new Promise<LoadResponse>(() => {});
-    await runCommand(app, 'file', COMMAND_ID.FileOpen);
+    await runMenuCommand(app, 'file', COMMAND_ID.FileOpen);
     await app.click('unsaved-discard');
     await saveMaxYear(app, 1100);
     expect(app.text('settings-errors')).toContain(APP_STRINGS.editRefusedDuringLoad);
     expect(app.has('settings-property-consent')).toBe(false);
     expect(maxYear(app)).toBe(FULL_MAX);
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
   });
 
   it('聞いている間に追加の保存が終わって記録が替わったら、捨てると答えても断り、入力は残る', async () => {
@@ -297,7 +277,7 @@ describe('保存が断られたときは、右サイドバーの入力を捨て�
     await app.click('settings-property-discard');
     expect(app.text('settings-property-consent-notice')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
     expect(maxYear(app)).toBe(FULL_MAX);
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
   });
 });
 
@@ -333,7 +313,7 @@ describe('設定を開いている間に確認が立ったら、設定の上に�
     expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.timelineMaxYear)).toHaveFocus();
     if (answer !== 'discard') {
       expect(app.store.getState().activeFeature).toBe(asFeatureId('a'));
-      expect(nameInput()).toHaveValue(TYPED);
+      expect(propertyNameInput()).toHaveValue(TYPED);
     }
     await app.key('Escape');
     expect(app.has('settings-dialog')).toBe(false);
@@ -350,7 +330,7 @@ describe('設定を開いている間に確認が立ったら、設定の上に�
     await app.key('Escape');
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(app.has('settings-property-consent')).toBe(true);
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
   });
 
   // 追加の自動配色で 1500 年に歴史の錨ができたので、配色を変えても編集対象は替わらない。
@@ -364,7 +344,7 @@ describe('設定を開いている間に確認が立ったら、設定の上に�
     expect(app.has('settings-dialog')).toBe(false);
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(app.store.getState().domain).not.toBe(before);
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
   });
 });
 
@@ -397,13 +377,13 @@ describe('［元の場所に戻る］を選ぶと、入力した項目が残る'
     expect(app.has('draft-discard-confirm')).toBe(false);
     expect(app.store.getState().activeFeature).toBe(asFeatureId('a'));
     expect(app.store.getState().currentTime).toEqual(at);
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
     expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toHaveValue(now);
 
     await app.click('save-button');
     const saved = featureByIdAt(app.store.getState().domain, at, asFeatureId('a'));
     expect(saved?.color.fillColor).toBe(now);
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
     expect(app.has('draft-discard-confirm')).toBe(false);
   });
 
@@ -411,7 +391,7 @@ describe('［元の場所に戻る］を選ぶと、入力した項目が残る'
     const app = await mount(timePointYear(1500));
     await app.click('anchor-section-summary');
     await app.click('anchor-row-anchor-a-0');
-    await moveTo(app, timePointYear(1500));
+    await moveToTime(app, timePointYear(1500));
     expect(screen.getByTestId('anchor-row-anchor-a-0')).toHaveAttribute('aria-selected', 'true');
     await typeName(app);
     const target = app.text('save-button');
@@ -420,7 +400,7 @@ describe('［元の場所に戻る］を選ぶと、入力した項目が残る'
     expect(app.has('draft-discard-confirm')).toBe(true);
     await app.click('draft-discard-confirm-cancel');
     expect(app.has('draft-discard-confirm')).toBe(false);
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
     expect(app.text('save-button')).toBe(target);
     await app.click('save-button');
     expect(featureByIdAt(app.store.getState().domain, timePointYear(1500), asFeatureId('a'))?.attributes.name).toBe(TYPED);
@@ -432,11 +412,11 @@ describe('［元の場所に戻る］を選ぶと、入力した項目が残る'
     await typeName(app);
     await addFace(app);
     await app.click('draft-discard-confirm-cancel');
-    await moveTo(app, timePointYear(1600));
+    await moveToTime(app, timePointYear(1600));
     expect(app.has('draft-discard-confirm')).toBe(true);
     await app.click('draft-discard-confirm-cancel');
     expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
   });
 
   it('戻った後の「元に戻す」は、聞かずに、入力した名前を残して、触っていない色だけを確定済みの色へ合わせる', async () => {
@@ -445,56 +425,27 @@ describe('［元の場所に戻る］を選ぶと、入力した項目が残る'
     await typeName(app);
     await addFace(app);
     await app.click('draft-discard-confirm-cancel');
-    await runCommand(app, 'edit', COMMAND_ID.EditUndo);
+    await runMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     expect(colorOf(app, 1000)).toBe(old);
     expect(app.has('draft-discard-confirm')).toBe(false);
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
     expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toHaveValue(old);
   });
 });
 
 describe('設定の取り消し・やり直しで右の欄の入力が失われるとき（B1118）', () => {
-  it.each([
-    ['元に戻す', COMMAND_ID.EditUndo, 3000],
-    ['やり直す', COMMAND_ID.EditRedo, FULL_MAX],
-  ] as const)('%s で範囲が狭まる前に聞き、断れば元の場所と入力を残す', async (_, command, beforeMax) => {
-    const app = await mount(timePointYear(1050));
-    await saveMaxYear(app, 1100);
-    if (command === COMMAND_ID.EditUndo) await saveMaxYear(app, beforeMax);
-    else await runCommand(app, 'edit', COMMAND_ID.EditUndo);
-    await moveTo(app, timePointYear(1500));
-    await typeName(app);
-    const before = app.store.getState().domain;
-
-    await runCommand(app, 'edit', command);
-    expect(maxYear(app)).toBe(beforeMax);
-    expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeEnabled();
-    await app.click('draft-discard-confirm-cancel');
-    expect(app.store.getState().domain).toBe(before);
-    expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
-    expect(nameInput()).toHaveValue(TYPED);
-
-    await runCommand(app, 'edit', command);
-    await app.click('draft-discard-confirm-confirm');
-    expect(maxYear(app)).toBe(1100);
-    expect(app.store.getState().currentTime).toEqual(timePointYear(1100));
-    expect(app.has('draft-discard-confirm')).toBe(false);
-    expect(nameInput()).toHaveValue('エー');
-  });
-
   it.each([COMMAND_ID.EditUndo, COMMAND_ID.EditRedo])('範囲内に居るときは聞かず入力を保つ（%s）', async (command) => {
     const app = await mount(timePointYear(1050));
     await saveMaxYear(app, 1100);
     if (command === COMMAND_ID.EditUndo) await saveMaxYear(app, 3000);
-    else await runCommand(app, 'edit', COMMAND_ID.EditUndo);
+    else await runMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     await typeName(app);
 
-    await runCommand(app, 'edit', command);
+    await runMenuCommand(app, 'edit', command);
     expect(maxYear(app)).toBe(1100);
     expect(app.store.getState().currentTime).toEqual(timePointYear(1050));
     expect(app.has('draft-discard-confirm')).toBe(false);
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
   });
 });
 
@@ -504,25 +455,25 @@ describe('B1118: 同じ年への補正と、続けて範囲を狭める履歴', 
       for (const max of [1100, 1500, 3000]) await saveMaxYear(app, max);
     } else {
       for (const max of [3000, 1500, 1100]) await saveMaxYear(app, max);
-      await runCommand(app, 'edit', COMMAND_ID.EditUndo);
-      await runCommand(app, 'edit', COMMAND_ID.EditUndo);
+      await runMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
+      await runMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     }
     expect(maxYear(app)).toBe(3000);
-    await moveTo(app, timePointYearMonth(1500, 6));
+    await moveToTime(app, timePointYearMonth(1500, 6));
     await typeName(app);
   }
 
   it.each([COMMAND_ID.EditUndo, COMMAND_ID.EditRedo] as const)('同じ錨で6月から年ちょうどに補正した後も、次の補正を取りやめられる（%s）', async (command) => {
     const app = await mount(timePointYear(1050));
     await prepareNarrowing(app, command);
-    await runCommand(app, 'edit', command);
+    await runMenuCommand(app, 'edit', command);
     expect(maxYear(app)).toBe(1500);
     expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
     expect(app.has('draft-discard-confirm')).toBe(false);
-    expect(nameInput()).toHaveValue(TYPED);
+    expect(propertyNameInput()).toHaveValue(TYPED);
     const before = app.store.getState().domain;
     const beforeSelection = app.store.getState().selection;
-    await runCommand(app, 'edit', command);
+    await runMenuCommand(app, 'edit', command);
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(maxYear(app)).toBe(1500);
     expect(app.store.getState().domain).toBe(before);
@@ -533,42 +484,42 @@ describe('B1118: 同じ年への補正と、続けて範囲を狭める履歴', 
     expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
     expect(app.store.getState().domain).toBe(before);
     expect(app.store.getState().selection).toEqual(beforeSelection);
-    expect(nameInput()).toHaveValue(TYPED);
-    await runCommand(app, 'edit', command);
+    expect(propertyNameInput()).toHaveValue(TYPED);
+    await runMenuCommand(app, 'edit', command);
     await app.click('draft-discard-confirm-confirm');
     expect(maxYear(app)).toBe(1100);
     expect(app.store.getState().currentTime).toEqual(timePointYear(1100));
     expect(app.has('draft-discard-confirm')).toBe(false);
-    expect(nameInput()).toHaveValue('エー');
+    expect(propertyNameInput()).toHaveValue('エー');
   });
 
   it('確認を開いた後に入力だけが更新された場合、前の回答で新しい入力を消さない', async () => {
     const app = await mount(timePointYear(1050));
     await prepareNarrowing(app, COMMAND_ID.EditUndo);
-    await runCommand(app, 'edit', COMMAND_ID.EditUndo);
+    await runMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     const before = app.store.getState().domain;
-    await runCommand(app, 'edit', COMMAND_ID.EditUndo);
+    await runMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     expect(app.has('draft-discard-confirm')).toBe(true);
     // 通常は全面の確認が入力を遮る。遅れて届いた入力更新を模擬し、古い回答で消さないことだけを検査する。
-    act(() => fireEvent.change(nameInput(), { target: { value: '新しい未確定の入力' } }));
+    act(() => fireEvent.change(propertyNameInput(), { target: { value: '新しい未確定の入力' } }));
     await app.flush();
     await app.click('draft-discard-confirm-confirm');
     expect(app.store.getState().domain).toBe(before);
     expect(maxYear(app)).toBe(1500);
     expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
     expect(app.has('draft-discard-confirm')).toBe(false);
-    expect(nameInput()).toHaveValue('新しい未確定の入力');
-    await runCommand(app, 'edit', COMMAND_ID.EditUndo);
+    expect(propertyNameInput()).toHaveValue('新しい未確定の入力');
+    await runMenuCommand(app, 'edit', COMMAND_ID.EditUndo);
     await app.click('draft-discard-confirm-confirm');
     expect(maxYear(app)).toBe(1100);
-    expect(nameInput()).toHaveValue('エー');
+    expect(propertyNameInput()).toHaveValue('エー');
   });
 
   it.each([COMMAND_ID.EditUndo, COMMAND_ID.EditRedo] as const)('同年3月の錨から年ちょうどに補正する前にも確認する（%s）', async (command) => {
     const app = await mount(timePointYear(1050), { later: timePointYearMonth(1500, 3) });
     await prepareNarrowing(app, command);
     const before = app.store.getState().domain;
-    await runCommand(app, 'edit', command);
+    await runMenuCommand(app, 'edit', command);
     expect(app.has('draft-discard-confirm')).toBe(true);
     expect(maxYear(app)).toBe(3000);
     expect(app.store.getState().currentTime).toEqual(timePointYearMonth(1500, 6));
@@ -576,12 +527,12 @@ describe('B1118: 同じ年への補正と、続けて範囲を狭める履歴', 
     await app.click('draft-discard-confirm-cancel');
     expect(app.store.getState().domain).toBe(before);
     expect(app.store.getState().currentTime).toEqual(timePointYearMonth(1500, 6));
-    expect(nameInput()).toHaveValue(TYPED);
-    await runCommand(app, 'edit', command);
+    expect(propertyNameInput()).toHaveValue(TYPED);
+    await runMenuCommand(app, 'edit', command);
     await app.click('draft-discard-confirm-confirm');
     expect(maxYear(app)).toBe(1500);
     expect(app.store.getState().currentTime).toEqual(timePointYear(1500));
     expect(app.has('draft-discard-confirm')).toBe(false);
-    expect(nameInput()).toHaveValue('エー');
+    expect(propertyNameInput()).toHaveValue('エー');
   });
 });

@@ -1,14 +1,4 @@
-// Vertex value object + vertex store (tech policy R6).
-//
-// A vertex is an immutable value object holding its own ID and world
-// coordinate. Sharing between rings / lines is expressed purely by referencing
-// the same VertexId — never by embedding duplicate vertex instances (spec:
-// "頂点インスタンスをリング／線形へ直接埋め込む実装をしない"). The actual
-// vertex bodies live in a single VertexStore (VertexId -> Vertex), so a shared
-// vertex resolves to exactly one body and dragging it moves every referrer
-// (groundwork for shared-vertex linking in a later unit).
-//
-// Equality is by attribute value (ID and coordinate), per lesson 5.17.
+// 頂点と、頂点の表。輪や線は頂点を id で指し、同じ id を指すことで共有する。
 
 import { coordinatesEqual, type WorldCoordinate } from './coordinate';
 import type { VertexId } from './ids';
@@ -22,21 +12,17 @@ export function createVertex(id: VertexId, coordinate: WorldCoordinate): Vertex 
   return { id, coordinate };
 }
 
-/** Attribute-value equality: same ID and same coordinate. */
 export function verticesEqual(a: Vertex, b: Vertex): boolean {
   return a.id === b.id && coordinatesEqual(a.coordinate, b.coordinate);
 }
 
 /**
- * 取得した頂点の本体が同じか判定する（どちらも無い場合も同じとみなす）。**値で比べる**: 編集を続けている記録では
- * 動いていない頂点は同じオブジェクトだが、開き直した記録では歴史の錨ごとに別のオブジェクトになる。同一の
- * オブジェクトなら値を比較しない。
+ * 2 つの頂点が同じかどうかを判定する（どちらも無い場合も同じとみなす）。開き直した記録では、
+ * 歴史の錨ごとに別のオブジェクトになるため、値で比較する。
  */
 export function sameVertexBody(a: Vertex | undefined, b: Vertex | undefined): boolean {
   return a === b || (a !== undefined && b !== undefined && verticesEqual(a, b));
 }
-
-// --- withXxx (every attribute covered: id, coordinate) ----------------------
 
 export function withVertexCoordinate(
   vertex: Vertex,
@@ -45,11 +31,7 @@ export function withVertexCoordinate(
   return { id: vertex.id, coordinate };
 }
 
-// --- Vertex store -----------------------------------------------------------
-//
-// Immutable map from VertexId to Vertex. Read/write helpers return a new store
-// rather than mutating in place. Spatial-index integration and proximity snap
-// are explicitly out of scope for this unit; this is the minimal pure store.
+// 頂点の表。書き換える関数は、新しい表を返す。
 
 export interface VertexStore {
   readonly byId: ReadonlyMap<VertexId, Vertex>;
@@ -63,19 +45,14 @@ export function createVertexStore(vertices: readonly Vertex[] = []): VertexStore
   return { byId };
 }
 
-/**
- * Resolve a vertex by ID. Returns `undefined` if absent (the caller must
- * handle the missing case rather than assuming presence — consistent with the
- * `noUncheckedIndexedAccess` discipline for array access).
- */
 export function getVertex(store: VertexStore, id: VertexId): Vertex | undefined {
   return store.byId.get(id);
 }
 
 /**
- * 頂点の表 `store` と、頂点 id をキーにした表 `byId` の両方にある id ごとに、`visit(表の値, 頂点の体)` を
- * 呼ぶ。要素数が少ない方を走査する（同じ大きさなら頂点の表）ので、関係のない頂点を照会せずに済む。`visit` の
- * 中で `byId` から要素を削除してよい（削除した要素に対しては、まだ `visit` を呼んでいなければ呼ばない）。
+ * `store` と `byId` の両方にある id ごとに、`visit(表の値, 頂点)` を呼ぶ。要素数の少ないほうを
+ * 走査する。`visit` の中で `byId` から要素を削除してもよい（まだ処理していない要素を削除した
+ * 場合は、`visit` を呼ばない）。
  */
 export function forEachHeldVertex<T>(
   store: VertexStore,
@@ -99,7 +76,7 @@ export function hasVertex(store: VertexStore, id: VertexId): boolean {
   return store.byId.has(id);
 }
 
-/** Insert or replace a vertex, returning a new store. */
+/** 頂点を 1 つ足すか、置き換える。 */
 export function setVertex(store: VertexStore, vertex: Vertex): VertexStore {
   const byId = new Map(store.byId);
   byId.set(vertex.id, vertex);
@@ -107,16 +84,9 @@ export function setVertex(store: VertexStore, vertex: Vertex): VertexStore {
 }
 
 /**
- * Insert or replace MANY vertices in ONE pass, returning a new store (the input is
- * never mutated — 教訓 5.17). Copying the backing map ONCE is the whole point: a live
- * drag preview writes every moving vertex per frame (FR-80 複数頂点同時移動 / FR-88
- * 地物移動), and folding {@link setVertex} over the set re-copied the WHOLE store per
- * moved vertex — O(moved × store) per frame, i.e. ~10^7 entry copies for a 500-vertex
- * selection over the derle-scale store (99,314 頂点), far past the 60FPS budget. The
- * per-vertex helper stays for single writes; this is the bulk seam every fold used.
- *
- * Returns the store BY REFERENCE when `vertices` is empty (教訓 5.18: "nothing moved"
- * is a real value, and it must not allocate).
+ * 頂点をまとめて足すか、置き換える。表の複製は 1 回だけ。1 つずつ {@link setVertex} を呼ぶと、
+ * 毎回全部を複製するので、多くの頂点を動かすドラッグが遅くなる。`vertices` が空なら、
+ * 同じ表を返す。
  */
 export function setVertices(store: VertexStore, vertices: Iterable<Vertex>): VertexStore {
   let byId: Map<VertexId, Vertex> | undefined;

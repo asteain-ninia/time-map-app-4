@@ -1,6 +1,5 @@
-// 末端地物の形を 1 つに合わせる 1 本（FR-51 / FR-95 / 教訓 5.1）。合体（結合）した年の結果地物の形（`proposal.ts`）も、
-// それより新しい年の結果地物の形（`result-series.ts`）も、ここで作る。和・長い辺の検査・頂点の種・輪の組み立て・
-// 面積の検算が入る。純粋（id の採番は渡された口に任せる）。
+// 末端地物の形を 1 つに合わせる。合体した年の形（`proposal.ts`）も、より新しい年の
+// 形（`result-series.ts`）も、ここで作る。
 
 import { countLongEdgesInMultiPolygon } from '../geo/long-edge';
 import { alignMultiPolygon, referenceLonForMultiPolygon } from '../geo/index';
@@ -28,19 +27,22 @@ import { memoizeRecordUnion } from './record-union-memo';
 // 予告の仮番号や後ろの錨の扱いは確定と違いうる。座標だけから決まる和以外は毎回作る。
 const recordUnion = memoizeRecordUnion((areas, keepPoints) => periodicUnion(areas, keepPoints, 'record'));
 
-/** {@link uniteLeafShapes} の結果。作れなければ、止まった段。 */
+/** {@link uniteLeafShapes} の結果。作れなければ、どの段階で止まったか。 */
 export type LeafUnion =
   | {
       readonly kind: 'ok';
       readonly shape: Shape;
       /** `shape` が引く頂点。 */
       readonly vertices: readonly Vertex[];
-      /** 旧→新の頂点の対応（FR-95）。座標の変わらない頂点は id をそのまま使うので、普通は空。和で消えた頂点は入らない。 */
+      /**
+       * 元の頂点から新しい頂点への対応。座標の変わらない頂点は id を使い回すので、ふつうは空。
+       * 結合して消えた頂点は入らない。
+       */
       readonly remap: VertexRemap;
     }
   | { readonly kind: 'long-edge' | 'union-rejected' | 'hierarchy' };
 
-/** 末端地物群が引いている頂点（地物・輪の並びの順。同じ id は 1 度だけ。体の無い id は飛ばす）。 */
+/** 末端地物が使う頂点（地物と輪の順）。同じ id は 1 度だけ。頂点の表に無い id は飛ばす。 */
 function citedVertices(leaves: readonly LeafFeature[], store: VertexStore): ReadonlyMap<VertexId, Vertex> {
   const out = new Map<VertexId, Vertex>();
   for (const leaf of leaves) {
@@ -55,7 +57,7 @@ function citedVertices(leaves: readonly LeafFeature[], store: VertexStore): Read
   return out;
 }
 
-/** 末端地物群の形状を U06 の和で畳む。形の解けない地物があれば断る。 */
+/** 末端地物の形を合わせる。形を求められない地物があれば断る。 */
 function unionAreas(
   leaves: readonly LeafFeature[],
   store: VertexStore,
@@ -70,7 +72,7 @@ function unionAreas(
     areas.push(area);
   }
   const united = recordUnion(areas, keepPoints);
-  // 組み直した和は、交点の丸めで辺が動くことがある。隣が引いている境が動くなら、組み直さなかったのと同じに断る。
+  // 組み直した形では、交点の丸めで辺が動くことがある。隣の地物と共有する境が動くなら拒否する。
   if (united.kind === 'ok' && united.rebuilt === true && neighbours?.(leaves.map(({ id }) => id), areas, united.area) !== true) {
     return { kind: 'rejected' };
   }
@@ -78,11 +80,9 @@ function unionAreas(
 }
 
 /**
- * 末端地物群が引いている頂点を、量子化した座標の鍵 → 元の頂点（id と体）で引ける表にする
- * （B136。分割・穴あけの `buildExistingSeed` と同じ作法）。和の輪に同じ座標が出てきたら、新しい
- * id を採番せずにこの頂点をそのまま使う。先に出た id が勝つ。使い回すのは `reusable` が認める頂点だけ
- * （`vertex-reuse.ts`）。同じ座標の古い頂点の組は、全部が使い回せるときだけ先の 1 つを種にする（分割の
- * `seedFromGroups` と同じ規則）。
+ * 末端地物が使う頂点を、座標から引ける表にする。合わせた形に同じ座標があれば、新しい id を作らずに
+ * 使い回す。使い回すのは `reusable` が許可するものだけ。同じ座標の頂点がいくつもあるときは、全部が
+ * 使い回せるなら先のものを使う。
  */
 function buildExistingSeed(cited: ReadonlyMap<VertexId, Vertex>, reusable: VertexReuseCheck): VertexSeed {
   const byKey = new Map<string, Vertex[]>();
@@ -96,8 +96,8 @@ function buildExistingSeed(cited: ReadonlyMap<VertexId, Vertex>, reusable: Verte
 }
 
 /**
- * 旧→新の頂点の対応。輪が元の id のまま引いている頂点（`byCoord` の値にある id）は、自分の点に当たるので対応が要らない。
- * 普通はほとんどがこれなので、残りだけ座標の鍵を作って引く（B537）。
+ * 元の頂点から新しい頂点への対応。合わせた形がそのまま使う頂点には要らないので、残りだけを座標で
+ * 引く。
  */
 function remapOf(cited: ReadonlyMap<VertexId, Vertex>, byCoord: ReadonlyMap<string, VertexId>): VertexRemap {
   const kept = new Set(byCoord.values());
@@ -122,8 +122,8 @@ function sameRings(a: GeoMultiPolygon, b: GeoMultiPolygon): boolean {
 }
 
 /**
- * 組み立てた形を読み直した土地 `recorded` が、和の出力 `united` と同じ土地か。集合演算での比べ（{@link sameLandAcrossSeam}）は
- * 和そのものより重いので、同じ経度の枠へ揃えた形が点まで全く同じなら（普通はこうなる）、そこで済ませる（B537）。
+ * 組み立てた形 `recorded` が、集合演算の結果 `united` と同じ土地か。座標が全く同じならそこで
+ * 済ませ、違うときだけ、重い比較（{@link sameLandAcrossSeam}）を行う。
  */
 function readsBackAs(recorded: GeoMultiPolygon, united: GeoMultiPolygon): boolean {
   if (sameRings(recorded, united)) return true;
@@ -132,8 +132,8 @@ function readsBackAs(recorded: GeoMultiPolygon, united: GeoMultiPolygon): boolea
 }
 
 /**
- * 世界を一周する輪が関わる和（技術方針 §6.27）。輪の種類と極の側は計算の結果が決める。頂点の使い回しと、できた形の検算は
- * 平らな多角形の和と同じ。
+ * 世界を一周する輪が関わる形を合わせる。頂点の使い回しと、できた形の検査は、ふつうの多角形と
+ * 同じ。
  */
 function uniteAroundWorld(
   leaves: readonly LeafFeature[],
@@ -160,10 +160,12 @@ function uniteAroundWorld(
 }
 
 /**
- * 末端地物 `leaves`（同じ年の記録。頂点の体は `store`）を 1 つの形に合わせる。普通の輪だけの面は平らな多角形で合わせ、
- * それで書けないときだけ、合わせた形が世界を一周するかを見る。一周しなければ、平らな多角形の断りのまま。
+ * 末端地物 `leaves` を 1 つの形に合わせる。`leaves` は同じ年の記録で、頂点は `store` から引く。
+ * ふつうの多角形で合わせられないときだけ、世界を一周する形かを調べる。一周しなければ、
+ * 元の断りを返す。
  *
- * `neighbours` は、断られた和を組み直してよいかを、隣の地物との境で決める。渡さなければ組み直さずに断る。
+ * `neighbours` は、組み直した形を使ってよいかを、隣の地物との境で決める。省略すると、
+ * 組み直さずに断る。
  */
 export function uniteLeafShapes(
   leaves: readonly LeafFeature[],
@@ -191,25 +193,17 @@ function unitePlanar(
   const unioned = unionAreas(leaves, store, cited, neighbours);
   if (unioned.kind === 'unrepresentable') return { kind: 'long-edge' };
   if (unioned.kind !== 'ok') return { kind: 'union-rejected' };
-  // N-51 / 技術方針 §6.8: 1 辺で経度 180 度以上を渡る形は保存して読み直すと必ず別の形に
-  // なるので、頂点を採番する前にここで断る。和が一直線上の頂点を消してできた長い辺は
-  // `unionAreas` が元の頂点を挿し直して消す（B265）ので、ここに届くのは、挿し直しても
-  // 残る長い辺（格子の上でちょうど一直線ではない点を和が消した場合など）。`unioned.area` は
-  // `unionAreas` が 1 本の枝へ寄せた後の **連続経度** の値であり、代表値へ畳むのは
-  // buildPieceShape の中である。代表値の列に掛けると正常な日付変更線またぎ
-  // (179° → −179°) が 358° と出て誤爆するので、必ず畳む前のこの位置で見る。述語は
-  // `domain/geo/long-edge.ts` の 1 本だけを呼ぶ (教訓 5.29 単一真実源)。
-  // 経度をちょうど一周する形（−120〜240° など）も同じ理由で断る。どの辺も短いが、畳むと両端が同じ
-  // 座標になる（`vertex-weld.ts` の `ringRevisitsCoordinate`）。
-  // 断った和が世界を一周する形かは、呼び手（{@link uniteLeafShapes}）が見る。
-  // 戻す前は 360 度の長い辺として断られていた形である。
+  // 1 辺で経度 180 度以上を渡る形と、経度をちょうど一周する形は、保存して読み直すと別の
+  // 形になるので、ここで断る。
+  //
+  // 調べるのは、経度を -180〜180 度に直す前の連続した値。直した後に調べると、
+  // 日付変更線をまたぐだけの辺（179° → -179°）まで長い辺とみなされる。世界を一周する形かは、
+  // 呼び手の {@link uniteLeafShapes} が調べる。
   if (countLongEdgesInMultiPolygon(unioned.area) > 0 || ringRevisitsCoordinate(unioned.area)) {
     return { kind: 'long-edge' };
   }
-  // 座標の変わらない元の頂点は id と体をそのまま使う（B136。分割・穴あけと同じ作法。使い回せないものは
-  // `reusable` が除く）。輪は分割・穴あけと同じ 1 本で組む（§5.44）。
-  // 入れ子は和の出力のままの連続の座標で見て、寄せ直さない（B106。和の出力の輪はもともと 1 つの連続の枠に
-  // ある。輪を 1 本ずつ寄せ直すと、外周と穴が境の両側に分かれて穴が 1 周ずれる）。
+  // 輪の入れ子は、集合演算の結果の座標のまま調べる。輪ごとに経度をそろえ直すと、
+  // 外周と穴が日付変更線の両側に分かれて、穴が 1 周ずれる。
   const pool = createVertexPool();
   const built = buildPieceShape(unioned.area, ids, pool, buildExistingSeed(cited, reusable));
   const recordedArea = resolveLeafShape(built.shape, createVertexStore(pool.vertices));

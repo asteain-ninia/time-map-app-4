@@ -1,23 +1,8 @@
-// U25 — the ring-edit (穴 / 飛び地 の追加・削除) interaction hook (FR-22 / FR-24 /
-// FR-78 / FR-94, 教訓 5.2 / 5.7 / 5.11 / 5.22 / 5.26).
+// 穴と飛び地を、追加・削除するツールの状態を持つ hook。形の計算と検査は domain に任せ、
+// 確定までは記録を変えない。
 //
-// UI layer: holds the TRANSIENT ring-edit state (the pure {@link RingAddDraft} for
-// the add sub-mode + the add/delete sub-mode + a message) and DRIVES the whole
-// interaction by delegating every decision to the pure U25 domain transitions —
-// start → select target face → (add) place ≥3 vertices, the FIRST of which classifies
-// hole/enclave / undo → confirm ⇒ addRing → snapshot → confirmRingEdit(U24→U13); or
-// (delete) select target face → click a ring ⇒ deleteHoleRing / deleteTerritoryRing →
-// snapshot → confirmRingEdit. Target selection is its OWN click in BOTH sub-modes —
-// that split is what makes 飛び地追加 / 穴リング削除 reachable under the production
-// 穴透過 hit-test (see {@link UseRingEditToolActions.handleClick}). It NEVER re-implements ring geometry / hierarchy and never mutates
-// shared domain state before confirm (教訓 5.22 確定までの非破壊). The domain add /
-// delete commands + confirm path already existed and were unit-tested; this hook is
-// the消費する ui コンシューマ that makes them reachable from the UI (教訓 5.7).
-//
-// The single reset契約 ({@link resetDraft}) runs on every exit path (cancel / commit /
-// tool switch / mode switch / sub-mode switch / Escape) so the transient draft never
-// leaks (教訓 5.2). Every completion trigger (confirm add / confirm delete) is wired
-// here to real logic.
+// 追加でも削除でも、対象の面を選ぶクリックを、輪を描く・輪を選ぶクリックと分ける（理由は
+// {@link UseRingEditToolActions.handleClick}）。やめる経路は、どれも `discard` を通る。
 
 import { useCallback, useMemo, useState } from 'react';
 
@@ -94,29 +79,21 @@ import { RING_EDIT_STRINGS, RING_REJECT_MESSAGES } from './strings';
 
 import type { ResolveFeature, ResolveVertexStore, ResolveAnchorTime } from '../shell/tool-ports';
 
-// --- Layer-crossing ports (the contracts; 教訓 5.33 / 5.34) ------------------
-
-/** The current domain state the U13 pipeline validates against (host live-lookup). */
-export type ResolveCurrent<S> = () => S;
-
 /**
- * Drive U24's confirm → U13's fixed-order pipeline for the assembled snapshot. The
- * host injects the ports from the LIVE `createLiveEditBinding` (the SAME binding the
- * edit-session drag confirm uses — add/knife's U13 stub is bypassed, 教訓 5.7).
+ * 確定の手続きを始める。頂点のドラッグの確定と同じバインディングを使う。長い計算は画面に譲りながら
+ * 進むので、結果は後から届くことがある。取りやめたときと、計算中に前提が変わったときは
+ * `undefined` を渡す。
  */
 export type StartRingEditProcess<S> = (
   snapshot: FeatureSnapshot,
   anchorTime: TimePoint,
-  current: S,
-) => ReleaseOutcome<S>;
+  onFinished: (outcome: ReleaseOutcome<S> | undefined) => void,
+) => void;
 
-/**
- * 確認待ちのリング削除（N-05 / 増分 7 の中身 7）。**確定に必要なものだけ**を持つ。何を消すか（穴か
- * 外周か）、面ごと消えるか、確定へ渡す写し。
- */
+/** 確認を待っている、輪の削除。 */
 export interface PendingRingDelete {
   readonly ringKind: RingKind;
-  /** 世界を一周する海岸線の外側の海を削除するとき、無くなる海岸線の数。穴・飛び地・外周の削除では 0。 */
+  /** 海を消すときに無くなる、世界を一周する海岸線の数。ほかの削除では 0。 */
   readonly coastlines: number;
   /** 最後の外周か（真なら、この年からこの地物そのものが消える）。 */
   readonly lastTerritory: boolean;
@@ -124,7 +101,7 @@ export interface PendingRingDelete {
   readonly snapshot: FeatureSnapshot;
 }
 
-/** The add/delete sub-mode (対概念: リング追加 ↔ リング削除, 教訓 2.10 / 5.19). */
+/** 追加か削除か。 */
 export const RING_EDIT_SUBMODE = {
   Add: 'add',
   Delete: 'delete',
@@ -132,19 +109,18 @@ export const RING_EDIT_SUBMODE = {
 
 export type RingEditSubMode = (typeof RING_EDIT_SUBMODE)[keyof typeof RING_EDIT_SUBMODE];
 
-/** The transient flow the chrome reads (mirrors the draft + sub-mode + verdicts). */
+/** 今の段。 */
 export const RING_EDIT_FLOW = {
   Idle: 'idle',
-  /** Armed; awaiting a target-face click (no draft / no delete target yet). */
+  /** 面を選ぶのを待っている。 */
   SelectingTarget: 'selecting-target',
-  /** A target face is chosen and the add draft is running (add sub-mode). */
+  /** 面を選び、輪を描いている。 */
   Drafting: 'drafting',
-  /** A target face is chosen; awaiting a ring click to delete (delete sub-mode). */
+  /** 面を選び、消す輪を押すのを待っている。 */
   Deleting: 'deleting',
   /**
-   * 確定処理へ渡して、重なり解決パネルの応答を待っている状態（FR-62 / 教訓 5.95）。ここにある
-   * 頂点はもう「入力途中」ではない。行き先はパネルが決める。パネルが閉じると、ホストがツールを
-   * 再構成する。
+   * 重なりの解決を待っている。点の行き先は、解決の画面で決まる。閉じると、ホストがツールを
+   * 再開する。
    */
   ConflictPaused: 'conflict-paused',
 } as const;
@@ -155,32 +131,23 @@ export interface UseRingEditToolOptions<S> {
   readonly resolveFeature: ResolveFeature;
   readonly resolveStore: ResolveVertexStore;
   readonly anchorTime: ResolveAnchorTime;
-  readonly current: ResolveCurrent<S>;
   readonly ids: RingIdPorts;
-  /**
-   * The project grid spacing (FR-13) used when the grid-snap draft is on (FR-78).
-   * Same source the add tool reads (project settings via {@link coerceGridSpacing}),
-   * so an add-hole vertex snaps to the identical graticule an add-tool vertex would.
-   */
+  /** グリッドの間隔。［面を追加］と同じ設定。 */
   readonly gridSpacing: GridSpacingDeg;
   /**
-   * FR-31: 許容距離内にある既存の頂点（無ければ null）。供給元も候補の決まりも［面を追加］と同じ関数
-   * （`ui/add/snap-ports.ts` の `resolveProximity`。吸着の ON/OFF・許容 px・面情報の頂点だけを候補にする制御は
-   * 供給元が持つ）。渡さなければ吸着しない。`exclude` は候補から外す頂点（{@link snapCandidateAt}）。
+   * 近くにある既存の頂点。無ければ null。［面を追加］と同じ関数で、吸着のオン・オフと
+   * 距離もそちらが決める。渡さなければ吸着しない。`exclude` は候補から外す
+   * 頂点（{@link snapCandidateAt}）。
    */
   readonly resolveProximity?:
     | ((raw: WorldCoordinate, tool: AddToolKind, exclude?: ReadonlySet<VertexId>) => AddProximityCandidate | null)
     | undefined;
   readonly startProcess: StartRingEditProcess<S>;
-  /**
-   * Commit handler (教訓 5.11): host swaps state + re-resolves selection. `endsJoined` は、左右の端まで描いた輪を一周の輪郭に
-   * 書き直したか（B665）。
-   */
+  /** 確定した。`endsJoined` は、左右の端まで描いた輪を、一周の輪に書き直したか。 */
   readonly onCommitted: (result: ProcessResult<S>, snapshot: FeatureSnapshot, endsJoined: boolean) => void;
   /**
-   * Conflict handler (FR-62): host opens the conflict-resolution flow. `resume` は、重なりの
-   * 解決をやめたときにホストが呼ぶ関数（B491）。止まった状態の印だけを外すので、打った点（または
-   * 消す対象）はそのままで、確定を押す前の状態へ戻る。
+   * 重なりが見つかった。`resume` は、解決をやめたときに呼ぶ関数で、点を残したまま、
+   * 確定を押す前へ戻る。
    */
   readonly onConflicts?:
     | ((
@@ -191,54 +158,37 @@ export interface UseRingEditToolOptions<S> {
         endsJoined: boolean,
       ) => void)
     | undefined;
-  /**
-   * Promote the chosen target face into the host selection so it is highlighted while
-   * ring-editing (mirrors the knife/merge target promotion). Called ONLY after the
-   * LEAF gate passes.
-   */
+  /** 選んだ対象を、画面の選択にもする。末端の地物だと確かめた後にだけ呼ぶ。 */
   readonly onTargetSelected?: ((featureId: FeatureId) => void) | undefined;
-  /** Un-promote the target on an explicit cancel (mirrors the knife onCancelled). */
+  /** やめたときに、選択を元へ戻す。 */
   readonly onCancelled?: (() => void) | undefined;
 }
 
 export interface UseRingEditToolState {
   readonly flow: RingEditFlow;
   readonly subMode: RingEditSubMode;
-  /** The in-progress add draft (null when no face is chosen / in delete mode). */
+  /** 描いている輪。面を選ぶ前と、削除のときは null。 */
   readonly draft: RingAddDraft | null;
-  /** The chosen target face id (null while still選択中). */
+  /** 対象の面の id。選んでいなければ null。 */
   readonly targetId: FeatureId | null;
   /**
-   * The grid-snap toggle (FR-78). This — NOT `draft?.gridSnap` — is the state SOURCE
-   * the chrome's checkbox reflects: the toggle is meaningful before a target face is
-   * picked (no draft yet) and must survive draft discard/restart. `setGridSnap` keeps
-   * the live draft in sync with it, so the two can never disagree (単一の真実源).
+   * グリッドに吸着するか。チェックボックスはこの値を出す。`draft` の値は、これに合わせる。
    *
-   * CONTRACT — deliberately OUTSIDE the reset契約 (教訓 5.2): grid snap is a USER
-   * PREFERENCE, not transient interaction state. It carries no geometry, no target and
-   * no draft, so it cannot leak an in-progress operation into the next one, and it is
-   * permanently VISIBLE in the checkbox whenever the tool chrome is up — the failure
-   * mode 5.2 guards against (invisible残存 that silently changes the next operation's
-   * result) cannot occur. It therefore survives commit / cancel / sub-mode switch /
-   * tool switch, mirroring the add tool's "carry the current grid-snap preference
-   * forward" (useAddTool.start). Pinned by a test so this is a decision, not a drift.
+   * 利用者の好みなので、確定しても、やめても、ツールを切り替えても残す。
    */
   readonly gridSnap: boolean;
-  /** The per-state Japanese guide (FR-92). */
+  /** 段ごとの案内。 */
   readonly guide: string;
-  /** A rejection / info message kept until a meaningful event (教訓 5.12). null = none. */
+  /** 断られた理由や知らせ。無ければ null。 */
   readonly message: string | null;
   /**
-   * 描いている輪が穴・飛び地の制約（FR-25）に反している場合、そのメッセージ・確定を押したときの拒否メッセージ・
-   * 違反している辺。反していなければ null。
+   * 描いている輪が規則に反しているときの通知文・確定を押したときの拒否メッセージ・反している辺。
+   * 反していなければ null。
    */
   readonly draftBreak: { readonly text: string; readonly refusal: string; readonly edges: RingDraftBreak['edges'] } | null;
-  /** Whether the add draft can confirm（3 点以上。利用者が一周と決めた輪は 1 点から）. */
+  /** 確定できるか。3 点から。世界を一周する輪なら 1 点から。 */
   readonly canConfirm: boolean;
-  /**
-   * 確認待ちのリング削除（N-05 / 増分 7 の中身 7）。null なら確認は出ていない。
-   * コントローラがこれを見て影響ダイアログを出す。
-   */
+  /** 確認を待っている削除。無ければ null。 */
   readonly pendingDelete: PendingRingDelete | null;
 }
 
@@ -247,29 +197,22 @@ export interface UseRingEditToolActions {
   readonly confirmPendingDelete: () => void;
   /** 確認をやめた（何も起きない）。 */
   readonly cancelPendingDelete: () => void;
-  /** 起動: overlay on, awaiting a target-face click (教訓 5.7 start trigger). */
+  /** 始める。 */
   start(): void;
-  /** Run the reset契約 on an external tool / mode switch (教訓 5.2 (d)/(e)). */
+  /** ツールかモードが切り替わったので、途中の状態を捨てる。 */
   resetForSwitch(): void;
-  /** Toggle between the add / delete sub-modes; discards the current draft (教訓 5.2). */
+  /** 追加と削除を切り替える。描きかけの輪は捨てる。 */
   toggleSubMode(): void;
   /**
-   * A LEFT click. `featureIdAtPoint` is the controller's own hit-test result (the
-   * feature id under the click, or null), passed in so the hook stays free of any
-   * point→id geometry — mirrors the knife/merge split where the controller owns
-   * `featureAtPoint` and the hook drives the state machine (教訓 5.14 / 5.33).
+   * 左クリック。`featureIdAtPoint` は、その点にある地物。使うのは対象を選ぶ段だけで、
+   * 選んだ後は、選んだ面に対して点を打つか、輪を消す。飛び地は面の外に描き、穴の中は当たり
+   * 判定では面に当たらないため。
    *
-   * It is consulted ONLY while no target face is chosen (phase 1). Once a face IS
-   * chosen the id is ignored entirely and the click acts on that face — vertex
-   * placement in add (so a 飛び地 can be drawn clean OUTSIDE the face), ring
-   * containment in delete (so a HOLE's interior, which the 穴透過 hit-test reports as
-   * a miss, still picks that hole ring).
+   * `suppressSnap` が真なら、既存の頂点に吸着しない（`Ctrl` を押している間）。グリッドには
+   * 吸着する。
    *
-   * `suppressSnap` が真なら、既存の頂点への吸着をこのクリックだけ切る（`Ctrl` を押している間。［面を追加］と同じ）。
-   * グリッドへの吸着は切らない。
-   *
-   * `reachDeg` は、世界を一周した輪の最初の点へ戻ったとみなす近さ（度）。その中では、点を足さずに輪を閉じる。
-   * `poleReach` は、点を極と読む、地図の端からの近さ（度）。
+   * `reachDeg` は、一周した輪の最初の点に戻ったとみなす近さ（度）。その中では、点を足さずに輪を
+   * 閉じる。`poleReach` は、点を極とみなす、地図の端からの近さ（度）。
    */
   handleClick(
     point: WorldCoordinate,
@@ -278,51 +221,39 @@ export interface UseRingEditToolActions {
     reachDeg?: number,
     poleReach?: number,
   ): void;
-  /** Update the cursor-follow preview (add draft; high-frequency, render-sink direct). 吸着の予告も同じ位置で出し直す。 */
+  /** カーソルを追う点と辺、吸着の予告を出し直す。 */
   updatePreview(point: WorldCoordinate, suppressSnap?: boolean, reachDeg?: number, poleReach?: number): void;
-  /** 頂点が 1〜2 個の輪を、世界を一周する輪郭にする（FR-07）。できない形なら理由を出し、何も変えない。 */
+  /** 1〜2 点の輪を、世界を一周する輪にする。できなければ理由を出し、何も変えない。 */
   circleWorld(): void;
   /** 一周の輪郭の内側を、反対の極の側にする。 */
   flipCirclingSide(): void;
-  /** ポインタが地図を出た: カーソルを追う仮の頂点と辺・吸着の予告を消す（B338）。地図へ戻れば次の {@link updatePreview} がまた出す。 */
+  /** カーソルを追う点と辺、吸着の予告を消す。次の {@link updatePreview} でまた出る。 */
   clearPreview(): void;
   /** 吸着の予告だけを消す（吸着の設定を変えた瞬間に呼ぶ。切ったのに予告が残らないようにする）。 */
   clearPreviewSnap(): void;
-  /** 最後の頂点を取り消す (FR-78). Cancelled at 0 vertices → discard. */
+  /** 点を 1 つ戻す。点が無ければ、面を外す。 */
   undoLastVertex(): void;
-  /** Toggle the grid-snap draft (FR-78). */
+  /** グリッドへの吸着を切り替える。 */
   setGridSnap(gridSnap: boolean): void;
-  /** CONFIRM the drafted ring (add): addRing → snapshot → confirmRingEdit → switch. */
+  /** 描いた輪を確定する。 */
   confirm(): void;
   /**
-   * **Esc の階段 1 段目**（設計書 §D.4 / §D.4.1）: 打った頂点列だけを **まとめて**捨て、
-   * **対象の面は掴んだまま**輪郭の引き直しへ戻る。1 つずつ戻すのは `Ctrl+Z` と
-   * オプションバーの［1 つ戻す］（{@link UseRingEditToolActions.undoLastVertex}）の役目。
-   *
-   * 下書きが無い局面（面を選ぶ前・穴を消す側）では何もしない（冪等）。
+   * 点をすべて捨て、面はそのままにする（Escape の 1 段階目）。1 つずつ戻すのは
+   * {@link UseRingEditToolActions.undoLastVertex}。描いている輪が無ければ何もしない。
    */
   discardDraftVertices(): void;
-  /**
-   * **Esc の階段 2 段目**（設計書 §D.4）: 掴んでいる対象の面だけを離して面選びへ戻る。
-   * **道具は持ったまま**。選択への昇格を戻すのはコントローラの持ち場である
-   * （自分が昇格させたものだけを戻す）。
-   */
+  /** 面だけを外す（Escape の 1 段）。ツールは続ける。選択を戻すのは、呼び出し側が行う。 */
   releaseTarget(): void;
-  /** Cancel the whole operation; discard ALL transient state (Escape; 教訓 5.2). */
+  /** 全部やめる。 */
   cancel(): void;
 }
 
 export type UseRingEditTool = UseRingEditToolState & UseRingEditToolActions;
 
-// --- Ring hit-test (delete sub-mode) — UI-layer composition of U06 --------------
-//
-// FR-24 needs a RING id under a click, but `featureAtPoint` only yields a FEATURE id
-// and the domain exposes no ring-granular hit-test. This helper uses the SAME ring resolution and seam-aware containment as
-// auto-mode.ts (単一の真実源 §4). It returns the DEEPEST ring (most parent-links)
-// whose polygon strictly contains the point, so a click in a hole punched into an
-// enclave picks that hole, not the outer territory.
-
-/** The deepest ring whose polygon strictly contains `point`, or undefined for a miss. */
+/**
+ * その点を囲む輪のうち、いちばん内側のもの。無ければ undefined。飛び地の中の穴を押せば、
+ * 飛び地でなく穴を選ぶ。
+ */
 function ringAtPoint(shape: Shape, store: VertexStore, point: WorldCoordinate): Ring | undefined {
   let best: Ring | undefined;
   let bestDepth = -1;
@@ -337,20 +268,18 @@ function ringAtPoint(shape: Shape, store: VertexStore, point: WorldCoordinate): 
   return best;
 }
 
-/** `point` が、世界を一周する海岸線を持つ面の、海岸線の外側の海にあるか。海岸線の上は海に含めない。 */
+/** 世界を一周する海岸線の、外側の海にある点か。海岸線の上は含めない。 */
 function isInOuterSea(shape: Shape, store: VertexStore, point: WorldCoordinate): boolean {
   if (outerCoastlines(shape).length === 0) return false;
   const land = resolveWorldArea(shape, store);
   return land !== undefined && locateInWorldArea(point, land) === POINT_LOCATION.Outside;
 }
 
-// --- The hook ---------------------------------------------------------------
-
 function rejectMessage(reason: RingRejectKind): string {
   return RING_REJECT_MESSAGES[reason];
 }
 
-/** 描いている輪の違反の文。途中の知らせ（`text`）と、そのまま確定を押したときの断り（`refusal`）。 */
+/** 描いている輪の、知らせ（`text`）と、確定を押したときの断り（`refusal`）。 */
 function breakTexts({ kind, closingOnly }: RingDraftBreak, mode: RingAddDraft['mode']): { text: string; refusal: string } {
   const breaks = kind === null ? RING_BREAK.Other : ringBreakOf(kind, mode === RING_ADD_MODE.Hole);
   switch (breaks) {
@@ -377,7 +306,6 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     resolveFeature,
     resolveStore,
     anchorTime,
-    current,
     ids,
     gridSpacing,
     resolveProximity,
@@ -390,38 +318,28 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
 
   const [subMode, setSubMode] = useState<RingEditSubMode>(RING_EDIT_SUBMODE.Add);
   const [draft, setDraft] = useState<RingAddDraft | null>(null);
-  // In delete sub-mode there is no vertex draft, so the chosen target is tracked apart.
+  // 削除のときは描いている輪が無いので、対象は別に持つ。
   const [deleteTargetId, setDeleteTargetId] = useState<FeatureId | null>(null);
   const [armed, setArmed] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  /**
-   * **消す前に見せる確認**（N-05 / 設計書 §A.3。増分 7 の中身 7）。押した瞬間に消す
-   * のをやめ、何が消えるか（とくに「最後の外周を消すと面ごと消える」）を出してから
-   * 確定する。確定までドメインは 1 バイトも動かない（教訓 5.22）。
-   */
+  /** 消す前に確認する。確認が済むまで、記録は変えない。 */
   const [pendingDelete, setPendingDelete] = useState<PendingRingDelete | null>(null);
-  // Carries the grid-snap toggle across draft starts (mirrors startDraft's gridSnap arg).
+  // グリッドに吸着するか。輪を描き直しても残す。
   const [gridSnap, setGridSnapState] = useState(false);
-  // 確定の手続きへ渡して止まっているか（教訓 5.95）。{@link discard} が必ず下ろす（教訓 5.2）。
+  // 確定の手続きへ渡して止まっているか。{@link discard} が必ず下ろす。
   const [conflictPaused, setConflictPaused] = useState(false);
 
-  // The SINGLE reset契約 every exit path funnels through (教訓 5.2). Drops the draft,
-  // the delete target and the message together; `armed` (tool-active) is kept unless a
-  // full stop is requested by the caller (start / resetForSwitch set it explicitly).
-  // `gridSnap` is INTENTIONALLY not reset — it is a user preference, not transient
-  // interaction state (see UseRingEditToolState.gridSnap for the full contract).
+  // 途中の状態を全部捨てる。`gridSnap` は残す。
   const discard = useCallback(() => {
     setDraft(resetDraft());
     setDeleteTargetId(null);
     setMessage(null);
-    // 確認待ちの輪郭削除も破棄する（反証 3-1）。破棄し忘れると、ツールを切り替えて戻ったときに **
-    // 古い写しのまま**確認が残り、その写しで確定できてしまう（教訓 5.2: 出口はすべてこの 1 か所を
-    // 通る、の対象に含める）。
+    // 残すと、ツールを切り替えて戻ったときに、古い記録のまま確定できてしまう。
     setPendingDelete(null);
     setConflictPaused(false);
   }, []);
 
-  /** カーソルを追う辺と仮の頂点・吸着の予告を捨てる（置いた頂点は残す）。地図を出たとき（B338）と、競合で止めたとき。 */
+  /** カーソルを追う点と辺、吸着の予告を捨てる。 */
   const clearPreview = useCallback(() => {
     setDraft((d) => (d === null ? d : clearDraftPreview(d)));
   }, []);
@@ -447,11 +365,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     onCancelled?.();
   }, [discard, onCancelled]);
 
-  // --- Esc の階段（設計書 §D.4 / §D.4.1。増分 5 の手直し B1）--------------------
-  //
-  // **`cancel` との違い**: `cancel` は［キャンセル］ボタンを押されたときの経路で「この作業を
-  // やめる」という意思表示だから道具ごと降りてよい。下の 2 つは **Escape の経路**で、
-  // 1 回押すごとに 1 段だけ戻る（頂点列 → 対象の面 → あとは大域の階段へ譲る）。
+  // ここからの 2 つは Escape 用で、1 回に 1 段だけ戻る。［キャンセル］の `cancel` は、全部やめる。
 
   /** 1 段目: 打った頂点列だけをまとめて捨て、対象の面は掴んだままにする。 */
   const discardDraftVertices = useCallback(() => {
@@ -468,8 +382,6 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
 
   const toggleSubMode = useCallback(() => {
     setSubMode((m) => (m === RING_EDIT_SUBMODE.Add ? RING_EDIT_SUBMODE.Delete : RING_EDIT_SUBMODE.Add));
-    // A sub-mode switch is a transient-discard path (教訓 5.2): drop the in-progress
-    // add draft / delete target so nothing leaks across the two 対概念 modes.
     discard();
   }, [discard]);
 
@@ -478,8 +390,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     setDraft((d) => (d === null ? d : setGridSnap(d, next)));
   }, []);
 
-  // Resolve + LEAF-gate a clicked feature id into a live leaf + its store (educated by
-  // the SAME resolve ports the confirm uses so the hit and the edit agree, 教訓 5.29).
+  // 押した地物を、末端の面と頂点の表にする。
   const resolveTargetLeaf = useCallback(
     (featureId: FeatureId): LeafFeature | undefined => {
       const feature = resolveFeature(featureId);
@@ -489,57 +400,53 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     [resolveFeature],
   );
 
-  // --- Drive U24/U13 for an assembled snapshot (add + delete share this, 教訓 5.7) --
+  // 確定の手続きへ渡す。追加と削除の両方が使う。
   const runConfirm = useCallback(
     (snapshot: FeatureSnapshot, drawnShape: boolean, endsJoined: boolean) => {
-      const outcome = startProcess(snapshot, anchorTime(), current());
-      if (outcome.kind === RELEASE_OUTCOME.Refused) {
-        // **断られた理由を出す**（増分 3 の手直し 2 回目）。以前はここも `discard()` へ
-        // 落としていたので、確定の関門（世界の外・半周以上の辺）が働いても画面には
-        // 何も出ず、下書きだけが黙って消えた ―― 現状分析 C1 と同じ「無反応」である。
-        setMessage(
-          outcome.reason === EDIT_REFUSAL.LongDrag
-            ? RING_REJECT_MESSAGES['confirm-long-drag']
-            : RING_REJECT_MESSAGES['confirm-outside-world'],
-        );
-        return; // 下書きは残す（直して確定し直せる）。
-      }
-      if (outcome.kind !== RELEASE_OUTCOME.Processed) {
-        // NoOp: nothing changed (should not happen for add/delete which force changed);
-        // discard the transient state so the tool re-arms cleanly (教訓 5.2).
-        discard();
-        return;
-      }
-      switch (outcome.result.status) {
-        case PROCESS_STATUS.Committed:
-          onCommitted(outcome.result, snapshot, endsJoined);
+      startProcess(snapshot, anchorTime(), (outcome) => {
+        // 取りやめた。理由は計算を進める側が言う。描いた輪は残す。
+        if (outcome === undefined) return;
+        if (outcome.kind === RELEASE_OUTCOME.Refused) {
+          // 断られた理由を出し、描いた輪は残す。
+          setMessage(
+            outcome.reason === EDIT_REFUSAL.LongDrag
+              ? RING_REJECT_MESSAGES['confirm-long-drag']
+              : RING_REJECT_MESSAGES['confirm-outside-world'],
+          );
+          return; // 下書きは残す（直して確定し直せる）。
+        }
+        if (outcome.kind !== RELEASE_OUTCOME.Processed) {
+          // 何も変わらなかった。
           discard();
           return;
-        case PROCESS_STATUS.ConflictsPending:
-          // FR-62: 処理を停止する。下書きは破棄しない（パネルが閉じるまで、行き先は
-          // 決まっていない）。カーソルを追う辺と仮の頂点は次に置く点のプレビューなので消去する。
-          // 残したままにすると、確定ボタンへ向かったポインタが地図を出た位置までの辺が、パネルを
-          // 閉じるまで地図に残ってしまう。
-          clearPreview();
-          setMessage(null);
-          setConflictPaused(true);
-          onConflicts?.(outcome.result, outcome.proposal, drawnShape, () => setConflictPaused(false), endsJoined);
-          return;
-        case PROCESS_STATUS.Rejected:
-          setMessage(outcome.result.message);
-          return;
-      }
+        }
+        switch (outcome.result.status) {
+          case PROCESS_STATUS.Committed:
+            onCommitted(outcome.result, snapshot, endsJoined);
+            discard();
+            return;
+          case PROCESS_STATUS.ConflictsPending:
+            // 重なりの解決を待つ。描いた輪は捨てない。カーソルを追う辺は消す。残すと、
+            // ［確定］へ向かって地図を出た所までの辺が、解決の画面の間ずっと残る。
+            clearPreview();
+            setMessage(null);
+            setConflictPaused(true);
+            onConflicts?.(outcome.result, outcome.proposal, drawnShape, () => setConflictPaused(false), endsJoined);
+            return;
+          case PROCESS_STATUS.Rejected:
+            setMessage(outcome.result.message);
+            return;
+        }
+      });
     },
-    [startProcess, anchorTime, current, onCommitted, onConflicts, discard, clearPreview],
+    [startProcess, anchorTime, onCommitted, onConflicts, discard, clearPreview],
   );
 
   /**
-   * その位置で配置すると吸着する既存の頂点（無ければ null）。予告と配置が同じこの 1 本で引く（食い違わせない）。
+   * その位置で吸着する既存の頂点。無ければ null。予告とクリックの両方が使う。
    *
-   * **1 点目だけは、対象の面情報自身の頂点（外周・穴・飛び地のどれも。隣と共有している頂点も）を候補から外す。**
-   * 1 点目は、面の内側か外側かで穴か飛び地かを決める点である。自分の輪の上の頂点へ吸着すると、内側でも外側でもない点に
-   * なり、角の近くから配置し始めた穴が飛び地と判定されて確定できない。2 点目からは自分の頂点へも吸着する
-   * （穴が外周の頂点を共有する形など。確定できるかは輪の階層の検査が決める）。
+   * 1 点目だけは、対象の面自身の頂点を候補から外す。1 点目は、面の内側か外側かで、穴か飛び地かを
+   * 決める。自分の輪の上の点だと、角の近くから描き始めた穴が飛び地とみなされ、確定できない。
    */
   const snapCandidateAt = useCallback(
     (leaf: LeafFeature, point: WorldCoordinate, placedCount: number, suppressSnap: boolean): AddProximityCandidate | null => {
@@ -551,15 +458,13 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     [resolveProximity],
   );
 
-  // --- Add sub-mode: place a vertex / classify the first click (教訓 5.7) ----------
   const placeAddVertex = useCallback(
     (leaf: LeafFeature, pressed: WorldCoordinate, placed: RingAddDraft, suppressSnap: boolean, poleReach: number) => {
-      // 配置する座標は、［面を追加］と同じ優先順の 1 本（`resolveSnap`）で決める: 近くの既存の頂点（FR-31）→
-      // 地図の端と外の極 → グリッド（FR-78）→ クリックした座標。既存の頂点へ吸着した点は、確定するとその頂点を共有する（FR-30。B671）。
-      // The hook's `gridSnap` is the state SOURCE (setGridSnap keeps the draft's copy in sync).
+      // 点の位置は、近くの既存の頂点・地図の端と極・グリッド・押した所、の順に決める（［面を
+      // 追加］と同じ）。既存の頂点に吸着した点は、確定するとその頂点を共有する。
       const { point, near: proximity } = readOutlinePress(pressed, poleReach, (at) =>
         snapCandidateAt(leaf, at, placed.vertices.length, suppressSnap));
-      // 同じ輪が同じ頂点を 2 回引く形は作らない（FR-32。［面を追加］と同じ断り）。
+      // 同じ輪が同じ頂点を 2 回引く形は作らない（［面を追加］と同じ断り）。
       const reuse = proximity === null ? null : vertexReuse(placed, proximity.vertexId, proximity.coordinate);
       if (reuse === VERTEX_REUSE.SameTurn) {
         setMessage(ADD_STRINGS.snapAlreadyUsed);
@@ -576,10 +481,8 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
       setDraft((d) => {
         const base = d ?? startDraft(leaf.id, gridSnap);
         if (base.vertices.length === 0) {
-          // First click freezes the hole / enclave mode (FR-22): classify against the
-          // target face's shape at the current time (FR-57) via the SAME resolve store.
-          // Classification uses the SNAPPED coordinate so the hole/enclave verdict and the
-          // stored vertex agree (they must be one point, not raw-vs-snapped).
+          // 1 点目で、穴か飛び地かを決める。吸着した後の位置で決める。押した位置で決めると、
+          // 記録する点と食い違う。
           return placeFirstVertex(base, coordinate, ringPlacementAt(leaf.shape, resolveStore(), coordinate), share);
         }
         return placeVertex(base, coordinate, share);
@@ -589,7 +492,6 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     [gridSnap, gridSpacing, snapCandidateAt, resolveStore],
   );
 
-  // --- Delete sub-mode: click a ring → delete it → confirm (教訓 5.7) --------------
   const deleteRingAt = useCallback(
     (leaf: LeafFeature, point: WorldCoordinate) => {
       const store = resolveStore();
@@ -606,9 +508,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
             : deleteTerritoryRing(leaf, ring.id, store);
       switch (outcome.kind) {
         case RING_DELETE_OUTCOME.FeatureSurvives:
-          // **消す前に確認する**（N-05 / 設計書 §A.3。増分 7 の中身 7）。旧版は押した
-          // 瞬間に消えていた ―― 輪郭は形そのものなので、取り消せるとはいえ何が消えるかを
-          // 言わずに消すのは削除の作法から外れている。
+          // すぐには消さず、確認を出す。
           setPendingDelete({
             ringKind: ring?.kind === RING_KIND.Hole ? RING_KIND.Hole : RING_KIND.Territory,
             coastlines: ring === undefined ? outerCoastlines(leaf.shape).length : 0,
@@ -617,7 +517,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
           });
           return;
         case RING_DELETE_OUTCOME.FeatureDeleted:
-          // **最後の外周を消すと面ごと消える**（設計書 §A.3 が名指しした事前の文）。
+          // 最後の外周なら、面ごと消える。
           setPendingDelete({
             ringKind: RING_KIND.Territory,
             coastlines: 0,
@@ -641,14 +541,12 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     runConfirm(pending.snapshot, false, false);
   }, [pendingDelete, runConfirm]);
 
-  /** 確認をやめた ―― 何も起きない（教訓 5.22 確定までドメインを壊さない）。 */
+  /** 確認をやめた。 */
   const cancelPendingDelete = useCallback((): void => {
     setPendingDelete(null);
   }, []);
 
-  // Pick the target face from a click (the ONE target-acquisition path both sub-modes
-  // share). Returns the resolved leaf, or undefined after surfacing WHY it failed —
-  // never a silent no-op (教訓 5.12: 判断できる理由を必ず出す).
+  // 押した所の面を対象にする。できなければ、理由を出して undefined を返す。
   const acquireTarget = useCallback(
     (featureIdAtPoint: FeatureId | null): LeafFeature | undefined => {
       if (featureIdAtPoint === null) {
@@ -667,39 +565,25 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     [resolveTargetLeaf, onTargetSelected],
   );
 
-  // A LEFT click. TWO PHASES in BOTH sub-modes (到達可能性の要, FR-22 / FR-24):
+  // 左クリック。追加でも削除でも、1 回目で面を選び、2 回目からその面に点を打つか、輪を消す。
   //
-  //   phase 1 — TARGET: the click must hit a leaf face, so it is resolved through the
-  //     host hit-test. That hit-test is 穴透過 (`leafAtPoint`), i.e. it only ever
-  //     answers for the face's SOLID fill.
-  //   phase 2 — ACT: every later click acts on the CHOSEN face and is deliberately
-  //     hit-test INDEPENDENT — the hook already knows which face it edits, and the
-  //     geometry question ("solid or not", "which ring contains this") is answered by
-  //     the domain against that face's own rings.
-  //
-  // Collapsing the two phases into one click (the previous design) made half of FR-22 /
-  // FR-24 UNREACHABLE: a first click had to BOTH hit the face (穴透過 ⇒ inside the
-  // solid) AND land outside the solid to mean 飛び地 — mutually exclusive — and a
-  // delete click inside a hole void resolved to no face at all, so the hole ring could
-  // never be picked. Splitting them makes 穴 / 飛び地 / 穴削除 / 飛び地削除 all reachable
-  // with plain clicks, and matches the guide copy the tool already showed.
+  // 1 回にまとめてはいけない。当たり判定は穴を通り抜けるので、面の塗った所を押さないと面が
+  // 決まらない。まとめると、面の外から描く飛び地も、穴の中を押す穴の削除もできなくなる。
   const handleClick = useCallback(
     (point: WorldCoordinate, featureIdAtPoint: FeatureId | null, suppressSnap = false, reachDeg = 0, poleReach = 0) => {
       if (!armed || conflictPaused) return;
       if (subMode === RING_EDIT_SUBMODE.Add) {
         if (draft === null) {
-          // Phase 1: pick the face; NO vertex is placed by the selection click.
+          // 1 回目は面を選ぶだけで、点は打たない。
           const leaf = acquireTarget(featureIdAtPoint);
           if (leaf === undefined) return;
           setDraft(startDraft(leaf.id, gridSnap));
           return;
         }
-        // Phase 2: a ring vertex — anywhere. The FIRST one classifies 穴 / 飛び地 by
-        // geometry (classifyFirstClick over the target face's shape), so a click in a
-        // hole void or clean outside the face is an ENCLAVE instead of a dropped click.
+        // 2 回目からは、どこにでも点を打てる。
         const leaf = resolveTargetLeaf(draft.targetFeatureId);
         if (leaf === undefined) {
-          // The target vanished (time move / delete) — abandon the stale draft.
+          // 対象が無くなっていた。
           setMessage(RING_REJECT_MESSAGES['target-not-found']);
           discard();
           return;
@@ -715,7 +599,6 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         placeAddVertex(leaf, point, draft, suppressSnap, poleReach);
         return;
       }
-      // Delete sub-mode — the same two phases.
       const targetId = deleteTargetId;
       if (targetId === null) {
         const leaf = acquireTarget(featureIdAtPoint);
@@ -729,9 +612,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         setDeleteTargetId(null);
         return;
       }
-      // Phase 2: the ring under the click is decided by the face's OWN ring containment
-      // (ringAtPoint), never by the 穴透過 hit-test — that is what makes 穴リング削除
-      // reachable at all.
+      // 消す輪は、面の輪から探す。当たり判定は穴を通り抜けるので使えない。
       deleteRingAt(leaf, point);
     },
     [
@@ -752,16 +633,14 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
 
   const updatePreviewAction = useCallback(
     (pressed: WorldCoordinate, suppressSnap = false, reachDeg = 0, poleReach = 0) => {
-      // 停止している間は配置する点が無いため、プレビューを表示しない。頂点を配置する状態でなければ、
-      // 吸着先も取得しない。
+      // 解決を待つ間は、打つ点が無い。
       if (conflictPaused || draft === null) return;
       const first = firstPointWithin(draft.vertices, pressed, reachDeg);
       if (first !== null && !suppressSnap) {
         setDraft((d) => (d === null ? d : updatePreview(d, first)));
         return;
       }
-      // 吸着の予告は、クリックしたときと同じ供給元・同じ条件で取得する（予告と配置が食い
-      // 違わないようにする）。
+      // 予告は、クリックと同じ条件で引く。
       const leaf = resolveTargetLeaf(draft.targetFeatureId);
       const { point, near: proximity } = readOutlinePress(pressed, poleReach, (at) =>
         leaf === undefined ? null : snapCandidateAt(leaf, at, draft.vertices.length, suppressSnap));
@@ -799,8 +678,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     setMessage(null);
   }, []);
 
-  // 描いている輪の検証（FR-25、B894）。点・一周の決め方・対象の面のどれかが変わったときだけ再検証する。`draft` は
-  // ポインターを動かすたびに新しく生成されるため、メモ化のキーにしない。
+  // 描いている輪の検査。`draft` はポインターが動くたびに新しくなるので、メモ化のキーにしない。
   const drawing = conflictPaused ? null : draft;
   const drawnLeaf = drawing === null ? undefined : resolveTargetLeaf(drawing.targetFeatureId);
   const drawnStore = drawnLeaf === undefined ? undefined : resolveStore();
@@ -838,13 +716,10 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     runConfirm(snapshotForLeaf(result.feature, result.vertices, result.reusedVertices), true, result.endsJoined);
   }, [draft, draftBreak, conflictPaused, resolveTargetLeaf, resolveStore, ids, runConfirm]);
 
-  // --- Derived view -------------------------------------------------------
   const targetId: FeatureId | null =
     draft?.targetFeatureId ?? deleteTargetId ?? null;
 
-  // Both sub-modes report SelectingTarget until a face is chosen, so the flow the chrome
-  // (and an e2e probe) reads always states WHICH phase the click will run — 単一の真実源
-  // with the guide below.
+  // 面を選ぶまでは、追加でも削除でも同じ段にする。
   const flow: RingEditFlow = useMemo(() => {
     if (!armed) return RING_EDIT_FLOW.Idle;
     if (conflictPaused) return RING_EDIT_FLOW.ConflictPaused;
@@ -876,8 +751,7 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
     return RING_EDIT_STRINGS.guideDrawRingReady;
   }, [subMode, draft, deleteTargetId, seaDeletable]);
 
-  // 停止している間は確定できない。この値が false になるため、ホストがツールを再構成しても監視
-  // （`useDraftSwitchGuard`）は「捨てますか」を表示しない（教訓 5.95）。
+  // 待つ間は確定できない。偽にするので、ツールを始め直しても「捨てますか」は出ない。
   const canConfirm = !conflictPaused && draft !== null && canConfirmDraft(draft);
 
   return {

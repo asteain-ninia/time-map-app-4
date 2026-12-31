@@ -8,7 +8,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { RELEASE_OUTCOME } from '../../domain/editing';
 import { createLeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { EMPTY_SELECTION, vertexHit } from '../../domain/selection';
@@ -20,7 +20,7 @@ import { createEditSessionPort } from './edit-session-adapter';
 import { buildEditSnapshot } from './edit-session-snapshot';
 import { NO_MODIFIERS } from './ports';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 
 /** 経度 `border` で頂点 a・b を共有する 2 面 W・E（どちらも 0 年の錨だけ）。東の端は `east`。 */
 function loaded(border: number, east: number): DomainProject {
@@ -35,20 +35,15 @@ function loaded(border: number, east: number): DomainProject {
       createVertexStore(vs),
       0,
     );
-  return {
-    histories: [
-      one('W', [v('w0', border - 10, 0), a, b, v('w1', border - 10, 10)]),
-      one('E', [a, v('e0', east, 0), v('e1', east, 10), b]),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    one('W', [v('w0', border - 10, 0), a, b, v('w1', border - 10, 10)]),
+    one('E', [a, v('e0', east, 0), v('e1', east, 10), b]),
+  ]);
 }
 
-/** `year` 年に W の頂点 b を、同じ端の少し外れた所で押して (`toLon`, `toLat`) で離す（App と同じ配線。画素 = 度）。 */
-function dragB(initial: DomainProject, toLon: number, toLat: number, year = 1000): DomainProject {
-  const time = timePointYear(year);
+/** 1000 年に W の頂点 b を、同じ端の少し外れた所で押して (`toLon`, `toLat`) で離す（App と同じ配線。画素 = 度）。 */
+function dragB(initial: DomainProject, toLon: number, toLat: number): DomainProject {
+  const time = timePointYear(1000);
   let root = initial;
   let minted = 0;
   const binding = createLiveShapeEditBinding({ getRoot: () => root }, UI_COMMAND_LABEL.FeatureMove);
@@ -57,10 +52,9 @@ function dragB(initial: DomainProject, toLon: number, toLat: number, year = 1000
     screenToWorld: (p) => createCoordinate(p.x, p.y),
     ringIdForVertex: () => asRingId('W-r'),
     vertexSelection: () => EMPTY_SELECTION,
-    nextVertexId: () => asVertexId(`new-${String(year)}-${String((minted += 1))}`),
+    nextVertexId: () => asVertexId(`new-1000-${String((minted += 1))}`),
     anchorTime: () => time,
-    currentState: () => root,
-    ports: binding.ports,
+    startProcessFor: () => (proposal, onFinished) => onFinished(binding.startProcess(proposal)),
     buildSnapshot: (session) => buildEditSnapshot(ctx, session),
     onReleased: (outcome) => {
       if (outcome.kind === RELEASE_OUTCOME.NoOp) return;

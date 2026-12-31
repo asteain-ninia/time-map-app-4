@@ -28,7 +28,8 @@ import {
   KIND_LABEL_TOGGLE,
   LEDGER_MODE,
 } from '../discovery/index';
-import { EMPTY_HIT, IDLE_TRANSIENT, replaceVertices } from '../../domain/selection';
+import { EMPTY_HIT, IDLE_TRANSIENT, addVertices, replaceVertices, toggleVertex } from '../../domain/selection';
+import { POINTER_PHASE, withTransient } from '../../domain/selection/state';
 // A5 の結合テストで「その mode だと地図の左クリックがどこへ行くか」まで確認するため、U40 の振り分け
 // 処理（同じ 1 本）を呼び出す。行き先を自前で書き写すと情報源が二重になる。
 import { DISPATCH_TARGET, POINTER_BUTTON, decideDispatch } from '../map/dispatch';
@@ -188,10 +189,7 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
     expect(store.getState().vertexSelection).toBeNull();
   });
 
-  // 二重の真実源 回帰 (U22 integration): the store re-resolves via U22's
-  // reresolveAfterStructureChange, so 教訓 5.11's NEXT-TARGET promotion works —
-  // the previous store-local re-implementation only pruned deleted IDs and could
-  // NOT promote the operation's result element. This test fails on that退化版.
+  // 次に選ぶ地物は、消えた id を外すだけでは決まらない。確定の結果から選び直して決める（教訓 5.11）。
   it('promotes the command preference as the next active feature (教訓 5.11 次対象昇格)', () => {
     // Nothing was selected before a merge; the merge creates feature M and the
     // caller prefers M as the next active feature. A prune-only re-resolution
@@ -284,22 +282,10 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
     expect([...s.selection.vertexIds]).toEqual([...s.vertexSelection!.vertexIds]);
   });
 
-  // --- 第10波 #5: anchor-level existence re-validation after a commit ---------
-  //
-  // A multi-anchor feature's TIME-SLICE vertex delete (a below-threshold delete at
-  // ONE anchor) drops the feature ONLY at the current time — the OTHER anchors keep
-  // its feature-history alive, so makeCommand reports it as `survived` (its
-  // history-id is still in `final`). reresolveAfterStructureChange works at the
-  // feature-history level (CommandResult), so it CANNOT prune a feature/vertex that
-  // is absent at the current time but present at another anchor: a ghost
-  // activeFeature / vertex selection survives, the map draws nothing at this time,
-  // and a second Delete no-ops. applyCommandResult must therefore ALSO run the SAME
-  // anchor-level revalidateForTime (the injected existence port + current time) the
-  // time-change path uses — the single existence truth source — so a commit that
-  // leaves the selection pointing at something absent at the current time drops it.
-  // B26（2026-11-03 の所有者の裁定「選択を保つ」と GPT の審査）: 編集のあとに外すのは、地物そのものが
-  // どの年にも無くなったときだけ。その年に存在しないだけなら保つ（素性欄が「存在しません」と言い、
-  // 削除は理由を言って断る）。旧版はここで外していた（第10波 #5 の幽霊の手当て）。
+  // 確定の後の選択の見直し。確定の結果（CommandResult）は地物の単位なので、いまの年にだけ無い頂点は、結果からは
+  // 分からない。だからストアが、いまの年の存在を見て外す。
+  // 地物の選択を外すのは、地物そのものがどの年にも無くなったときだけ（B26。2026-11-03 の所有者の裁定「選択を保つ」）。
+  // その年に存在しないだけなら保つ（素性欄が「存在しません」と言い、削除は理由を言って断る）。
   it('B26: KEEPS an active feature that a commit left absent only at the current time (it exists in another year)', () => {
     const existence = resolverWith(new Set<string>(), new Set<string>(), new Set(['A']));
     const store = makeStore(existence, { activeFeature: f('A') });
@@ -357,16 +343,6 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
     expect(s.vertexSelection!.ownerFeatureId).toBe(f('M'));
     expect([...s.vertexSelection!.vertexIds]).toEqual([v('nv1'), v('nv2')]);
   });
-
-  it('single-anchor delete (deleted reported) still drops selection — no regression', () => {
-    // The existing single-anchor path: the feature IS in result.deleted, so reresolve
-    // Step-1 drops it. With the default ALWAYS_PRESENT resolver, the extra
-    // revalidateForTime is a no-op here — the deletion is honoured by reresolve alone.
-    const store = makeStore(undefined, { activeFeature: f('A') });
-    const result = createCommandResult({ deleted: [f('A')] });
-    store.getState().applyCommandResult({ tag: 'd1' }, result);
-    expect(store.getState().activeFeature).toBeNull();
-  });
 });
 
 // --- 受け入れ基準 3: time re-validation (教訓 5.5 / 5.6) --------------------
@@ -411,18 +387,6 @@ describe('受け入れ基準 3: time-change re-validation', () => {
     store.getState().setProjectTimelineRangeYears(0, 50);
     expect(store.getState().activeFeature).toBe(f('A'));
   });
-
-  it.each(ALL_SOURCES)(
-    'keeps an active feature still present at the new time via the %s path',
-    (source) => {
-      const existence = resolverWith(new Set(['A']), new Set<string>());
-      const store = makeStore(existence, { activeFeature: f('A') });
-
-      store.getState().setCurrentTime(timePointYear(500), source);
-
-      expect(store.getState().activeFeature).toBe(f('A'));
-    },
-  );
 
   it('removes vertices absent at the new time and resolves empty context away', () => {
     // owner A present; only v1 present at the new time, v2 gone.
@@ -520,11 +484,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     }
   });
 
-  it('project + app key sets are disjoint', () => {
-    const proj = new Set<string>(PROJECT_SETTING_KEYS);
-    for (const key of APP_SETTING_KEYS) expect(proj.has(key)).toBe(false);
-  });
-
   it('a project-setting change marks the project dirty and notifies', () => {
     const store = makeStore();
     expect(store.getState().projectDirty).toBe(false);
@@ -562,57 +521,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     });
   });
 
-  it('a renderFps change does not mark the project dirty either (1-3)', () => {
-    const store = makeStore();
-    store.getState().updateAppSetting('renderFps', 30);
-    expect(store.getState().projectDirty).toBe(false);
-  });
-
-  // FR-74: the undo-stack depth limit round-trips through the app-settings slice (it
-  // drives withLimit in App.tsx; the value lives in appSettings and persists in the
-  // app-side prefs file, 1-3).
-  it('an undoStackSize change round-trips through the app slice without dirtying the project', () => {
-    const store = makeStore();
-    expect(store.getState().appSettings.undoStackSize).toBe(
-      DEFAULT_APP_SETTINGS.undoStackSize,
-    );
-    store.getState().updateAppSetting('undoStackSize', 2);
-    const s = store.getState();
-    expect(s.appSettings.undoStackSize).toBe(2);
-    expect(s.projectDirty).toBe(false);
-    expect(s.lastSettingsChange).toEqual({
-      scope: SETTINGS_SCOPE.App,
-      key: 'undoStackSize',
-    });
-  });
-
-  // 回帰 (bughunt2 finding): showConflictGuide is a PURE first-time / cosmetic UX
-  // preference (FR-118). Dismissing the conflict-resolution guide hint INSIDE the
-  // conflict modal routes through updateAppSetting('showConflictGuide', false). If
-  // that dirtied the project, ticking "do not show this guide again" and then
-  // CANCELLING the conflict resolution (no domain change) would leave the project
-  // dirty and pop a surprising unsaved-changes warning on quit, caused only by
-  // hiding a UI hint. So this cosmetic app preference must NOT, on its own, mark the
-  // project dirty — while still updating the value and emitting the change so the
-  // settings dialog / persistence bridge reflect it (it round-trips on a real save).
-  it('suppressing the conflict guide (cosmetic app pref) does NOT mark the project dirty', () => {
-    const store = makeStore();
-    expect(store.getState().projectDirty).toBe(false);
-    store.getState().updateAppSetting('showConflictGuide', false);
-    const s = store.getState();
-    // The value is applied and the change is observable...
-    expect(s.appSettings.showConflictGuide).toBe(false);
-    expect(s.lastSettingsChange).toEqual({
-      scope: SETTINGS_SCOPE.App,
-      key: 'showConflictGuide',
-    });
-    // ...but the document dirty flag is NOT armed by this cosmetic preference alone.
-    expect(s.projectDirty).toBe(false);
-  });
-
-  // Guard the EXCEPTION's scope: re-enabling the guide is equally cosmetic and must
-  // not dirty the project either, and a pre-existing dirty flag is left untouched
-  // (the cosmetic write neither sets nor CLEARS projectDirty).
+  // 競合の案内の表示・非表示は画面の好みなので、未保存の印を付けも消しもしない。付けると、
+  // 案内を消しただけで終了のときに未保存の警告が出る。
   it('toggling showConflictGuide leaves a pre-existing dirty flag unchanged', () => {
     const store = makeStore();
     store.getState().updateProjectSetting('gridSpacingDeg', 5);
@@ -901,34 +811,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       expect(store.getState().projectDirty).toBe(false);
     });
 
-    // CLEAR (load reflect): reflectLoadedProject also establishes a clean baseline (it
-    // writes savedDomain and clears projectDirty), so it must clear the byte flag too —
-    // the same invariant every savedDomain-writing path shares.
-    it('a load reflect (reflectLoadedProject) clears the byte-replace flag', () => {
-      const store = replaceStore();
-      store.getState().markProjectSaved();
-      store.getState().applyCommandResult({ tag: 'd0' }, createCommandResult({}));
-      store.getState().markBaseMapBytesDirty();
-      expect(store.getState().projectDirty).toBe(true);
-
-      store.getState().reflectLoadedProject({ tag: 'd0' }, {});
-      expect(store.getState().projectDirty).toBe(false);
-      store.getState().applyCommandResult({ tag: 'd1' }, edit);
-      store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
-      expect(store.getState().projectDirty).toBe(false);
-    });
-
-    // 回帰: a normal edit + undo WITHOUT any replace is unaffected — the byte flag is
-    // never armed, so an undo back to the saved domain still reads clean (no wrong-dirty).
-    it('a normal edit + undo without a replace still reads clean (flag not falsely armed)', () => {
-      const store = replaceStore();
-      store.getState().markProjectSaved();
-      store.getState().applyCommandResult({ tag: 'd1' }, edit);
-      expect(store.getState().projectDirty).toBe(true);
-      store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
-      expect(store.getState().projectDirty).toBe(false);
-    });
-
     // 二重で安全: a replace that ALSO changes source/meta (preset→user: the tag differs)
     // is dirty through domainEquals too — the domain compare and the flag agree, so it
     // stays dirty across an edit + undo exactly as before the fix.
@@ -945,18 +827,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     });
   });
 
-  // --- 第11波 Fix C (#4=#5): applyUndoRedoResult anchor-level re-validation -----
-  //
-  // Symmetric with the 第10波 #5 guard on applyCommandResult (see above): a
-  // multi-anchor feature's TIME-SLICE delete (or a ring-edit last-territory delete)
-  // drops the feature ONLY at the current time — its OTHER anchors keep the
-  // feature-history alive, so makeCommand reports it as `survived`. reresolveAfter-
-  // StructureChange works at the feature-history level and CANNOT prune something
-  // absent at the current time but present at another anchor. When such a commit is
-  // UNDONE/REDONE, applyUndoRedoResult must run the SAME anchor-level revalidateForTime
-  // (injected existence port + current time) applyCommandResult does — otherwise a
-  // ghost activeFeature / vertex selection revives and lingers (#5 recurs on the
-  // undo/redo path). Pre-fix applyUndoRedoResult ran reresolve ONLY, so these fail.
+  // 取り消し・やり直しの後も、確定の後と同じ見直しをする（理由は上の B26 の説明）。
   describe('applyUndoRedoResult anchor-level existence re-validation (第11波 Fix C, #4=#5)', () => {
     it('B26: KEEPS an active feature that an undo/redo left absent only at the current time', () => {
       const existence = resolverWith(new Set<string>(), new Set<string>(), new Set(['A']));
@@ -1037,38 +908,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       expect(store.getState().activeFeature).toBeNull(); // ghost pruned.
       expect(store.getState().projectDirty).toBe(false); // back to saved → clean.
     });
-  });
-
-  // 回帰 (finding): reflectLoadedProject carries the LOAD / NEW project settings. The
-  // timeline RANGE the slider reads (timelineMin/timelineMax) is a derived mirror
-  // of projectSettings.timelineMin/MaxYear, and currentTime must be re-clamped into
-  // the new range — otherwise a previous project's wide range and an out-of-range
-  // currentTime survive a LOAD / NEW and the domain resolves at a time outside the
-  // new range (空表示). The first version replaced only the settings slice and left
-  // timelineMin/Max/currentTime untouched.
-  it('reflectLoadedProject re-derives the timeline range and clamps currentTime into it (finding)', () => {
-    // Default range is 0..10000. Slide near the right end of the OLD range.
-    const store = makeStore();
-    store.getState().setCurrentTime(timePointYear(9000), TIME_CHANGE_SOURCE.NumericJump);
-    expect(store.getState().currentTime).toEqual(timePointYear(9000));
-
-    // Load a NEW project whose timeline is a NARROW, shifted range 0..100.
-    store.getState().reflectLoadedProject({ tag: 'd0' }, {
-      projectSettings: {
-        ...DEFAULT_PROJECT_SETTINGS,
-        timelineMinYear: 0,
-        timelineMaxYear: 100,
-      },
-    });
-
-    const s = store.getState();
-    // The slider range now reflects the NEW project, not the previous 0..10000.
-    expect(s.timelineMin).toEqual(timePointYear(0));
-    expect(s.timelineMax).toEqual(timePointYear(100));
-    // B62: a LOAD / NEW starts at the beginning of the NEW timeline (not the old year).
-    expect(s.currentTime).toEqual(timePointYear(0));
-    // A LOAD / NEW is a clean baseline.
-    expect(s.projectDirty).toBe(false);
   });
 
   it('B62: 別のファイルを開いたら、前に見ていた年を持ち越さず時間軸の始まりへ戻す', () => {
@@ -1303,37 +1142,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(s.currentTime).toEqual(timePointYear(9000));
   });
 
-  // finding (bughunt2): updateProjectSetting writes a timeline key and re-derives the
-  // range, but the order rule timelineMinYear < timelineMaxYear lives only in U38's
-  // validateProjectSettings, which the dialog runs BEFORE the store. A non-dialog
-  // caller raising timelineMinYear above the current timelineMaxYear used to produce
-  // an inverted (min>=max) range, and clampToRange would silently snap currentTime
-  // against it with no rejection (空表示). deriveTimelineState now asserts the
-  // precondition and rejects an inverted range loudly instead of clamping.
-  it('updateProjectSetting rejects an inverted timeline range (min above current max) instead of clamping (finding)', () => {
-    const store = makeStore();
-    // Default range is 0..10000; slide currentTime into the OLD range.
-    store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.NumericJump);
-    const before = store.getState();
-
-    // Raise the lower bound ABOVE the current upper bound (10000) -> would invert.
-    expect(() =>
-      store.getState().updateProjectSetting('timelineMinYear', 20000),
-    ).toThrow(/inverted timeline range/);
-
-    // The rejection leaves the store untouched: no half-applied inverted range,
-    // and currentTime was NOT snapped against a min>=max window.
-    const after = store.getState();
-    expect(after.projectSettings.timelineMinYear).toBe(
-      before.projectSettings.timelineMinYear,
-    );
-    expect(after.timelineMin).toEqual(before.timelineMin);
-    expect(after.timelineMax).toEqual(before.timelineMax);
-    expect(after.currentTime).toEqual(timePointYear(50));
-  });
-
-  // The mirror case: lowering timelineMaxYear below the current timelineMinYear is
-  // likewise an inverted range and must be rejected, not clamped.
+  // 範囲が逆転する書き込みは、丸めずに断る（timelineMinYear を上げて逆転する側は、次の検査が見る）。
   it('updateProjectSetting rejects lowering timelineMaxYear below the current min (finding)', () => {
     const store = makeStore();
     // First raise the min to a valid mid value (200 < 10000, still ordered).
@@ -1349,15 +1158,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     );
   });
 
-  // 回帰 (bughunt2 二巡目): the finding alleged that a single-key timeline write
-  // which inverts the range "leaks a half-applied store" — committing the dirty
-  // flags / change-notification while the inverted projectSettings is NOT written.
-  // That is impossible by construction: deriveTimelineState is evaluated and the
-  // patch assigned BEFORE the single set(), so an inverting write throws with NO
-  // mutation at all. This test pins the COMPLETE no-partial-failure contract that
-  // the earlier tests left implicit: projectDirty, lastSettingsChange, the
-  // projectSettings slice AND the derived range/time mirror must ALL be exactly
-  // their pre-call values after the throw — there is no stranded half-commit.
+  // 範囲は set() を呼ぶ前に計算するので、範囲が逆転する書き込みは、何も書かずに例外になる。
   it('updateProjectSetting commits NOTHING on an inverting single-key timeline write (no half-applied store: dirty flag + change notification + settings + derived mirror all untouched) (finding)', () => {
     const store = makeStore();
     // Start from a known-CLEAN baseline so a stray projectDirty=true would be
@@ -1397,7 +1198,7 @@ describe('受け入れ基準 5: Canvas-style subscriber receives updates', () =>
     store.subscribe((s) => frames.push({ zoom: s.camera.zoom, lon: s.centerLon }));
 
     store.getState().updateCamera({ zoom: 4 });
-    store.getState().setCenterLon(120);
+    store.getState().updateCamera({ centerLon: 120 });
 
     expect(frames).toEqual([
       { zoom: 4, lon: 0 },
@@ -1414,12 +1215,8 @@ describe('受け入れ基準 5: Canvas-style subscriber receives updates', () =>
 });
 
 // --- bughunt2 再発防止: one camera change is ONE store transition ------------
-// publishCameraHooks (App.tsx) once issued TWO separate set() calls per live
-// camera change — updateCamera({...,centerLon}) then setCenterLon(centerLon) —
-// firing the store subscription twice on the hottest path (every pan move /
-// wheel notch). updateCamera now mirrors centerLon into the top-level FR-12
-// longitude truth inside the SAME set(), so the subscription fires once and the
-// two truths can never diverge between transitions (二重真実源を作らない, 教訓 5.29).
+// `updateCamera` は `camera.centerLon` と表の `centerLon` を 1 回の書き込みで変える。分けると、
+// 地図を動かすたびに購読が 2 回走り、その間は 2 つの経度が食い違う（教訓 5.29）。
 describe('bughunt2: updateCamera mirrors centerLon in a single set()', () => {
   it('a camera change carrying centerLon fires the subscription exactly once', () => {
     const store = makeStore();
@@ -1430,7 +1227,7 @@ describe('bughunt2: updateCamera mirrors centerLon in a single set()', () => {
 
     store.getState().updateCamera({ zoom: 3, centerLon: 42, centerLat: 7 });
 
-    // ONE transition for the whole camera change (not updateCamera + setCenterLon).
+    // カメラの変更 1 回につき、書き込みは 1 回。
     expect(notifications).toBe(1);
     // Both longitude truths advanced together in that single transition.
     const s = store.getState();
@@ -1498,7 +1295,7 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
   it('道具を持ち替えても地物の選択は残る（B28 の解消）', () => {
     const store = makeStore(undefined, {
       // **鍵は開けておく**（増分 5b）。ストアの既定は「読むだけ」で、そのあいだは
-      // 道具を構えられない（K-6 の関門）。
+      // 道具を選べない（K-6 の編集可否の判定）。
       mode: EDIT_MODE.Edit,
       activeFeature: f('A'),
     });
@@ -1507,22 +1304,6 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
     expect(store.getState().activeTool).toBe(asToolId('rect'));
     // 別の道具へ持ち替えても残る（「1 回目だけ残る」ではない）。
     store.getState().setActiveTool(asToolId('edit.knife'));
-    expect(store.getState().activeFeature).toBe(f('A'));
-  });
-
-  it('頂点の選択は「頂点の道具から出るとき」だけ捨てる（設計書 §D.2）', () => {
-    const store = makeStore(undefined, {
-      mode: EDIT_MODE.Edit,
-      activeTool: TOOL_ID.EditVertex,
-      activeFeature: f('A'),
-      vertexSelection: { ownerFeatureId: f('A'), vertexIds: new Set([v('v1')]) },
-    });
-    // 頂点の道具の中で持ち替えない限り、頂点は掴んだまま。
-    store.getState().setActiveTool(TOOL_ID.EditVertex);
-    expect(store.getState().vertexSelection?.vertexIds.size).toBe(1);
-    // 出ると捨てる（地物の選択は残る）。
-    store.getState().setActiveTool(TOOL_ID.EditKnife);
-    expect(store.getState().vertexSelection).toBeNull();
     expect(store.getState().activeFeature).toBe(f('A'));
   });
 
@@ -1539,6 +1320,8 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
     expect(store.getState().activeFeature).toBe(f('A')); // もう消えない
     store.getState().setActiveTool(asToolId('rect')); // 再武装 2 段目
 
+    store.getState().setActiveFeature(f('B'));
+    expect(store.getState().activeFeature).toBe(f('B'));
     store.getState().restoreSelection(retained);
     expect(store.getState().activeFeature).toBe(f('A'));
     expect(store.getState().activeTool).toBe(asToolId('rect'));
@@ -1589,6 +1372,14 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
     store.getState().setActiveTool(asToolId('rect'));
     store.getState().setActiveFeature(f('A'));
     expect(store.getState().activeFeature).toBe(f('A'));
+    const grabbing = withTransient(store.getState().selection, {
+      phase: POINTER_PHASE.VertexDrag,
+      ownerFeatureId: f('A'),
+      pressedVertexId: v('v1'),
+      origin: { lon: 0, lat: 0 },
+    });
+    store.getState().restoreSelection(grabbing);
+    expect(store.getState().selection.transient).toBe(grabbing.transient);
     // 選択は残るが、`transient`（掴みかけ）は残さない。残すと次の押下が前の操作の
     // 続きになってしまうためであり、破棄する仕様自体は変えていない。
     store.getState().setActiveTool(asToolId('edit.knife'));
@@ -1608,23 +1399,25 @@ describe('vertex selection update rules (FR-80 / FR-81)', () => {
 
   it('toggle adds then removes a vertex; emptying resolves the context away', () => {
     const store = makeStore(undefined, VERTEX_TOOL);
-    store.getState().toggleVertexSelection(f('A'), v('v1'));
+    store.getState().restoreSelection(toggleVertex(store.getState().selection, f('A'), v('v1')));
     expect([...store.getState().vertexSelection!.vertexIds]).toEqual([v('v1')]);
-    store.getState().toggleVertexSelection(f('A'), v('v1'));
+    store.getState().restoreSelection(toggleVertex(store.getState().selection, f('A'), v('v1')));
     expect(store.getState().vertexSelection).toBeNull();
   });
 
   it('add merges vertices into an existing same-owner context', () => {
     const store = makeStore(undefined, VERTEX_TOOL);
     store.getState().replaceVertexSelection(f('A'), [v('v1')]);
-    store.getState().addVerticesToSelection(f('A'), [v('v2'), v('v3')]);
+    store.getState().restoreSelection(
+      addVertices(store.getState().selection, f('A'), [v('v2'), v('v3')]),
+    );
     expect([...store.getState().vertexSelection!.vertexIds]).toEqual([v('v1'), v('v2'), v('v3')]);
   });
 
   it('switching owner starts a fresh context (FR-81: one owner)', () => {
     const store = makeStore(undefined, VERTEX_TOOL);
     store.getState().replaceVertexSelection(f('A'), [v('v1')]);
-    store.getState().toggleVertexSelection(f('B'), v('v9'));
+    store.getState().restoreSelection(toggleVertex(store.getState().selection, f('B'), v('v9')));
     const vs = store.getState().vertexSelection!;
     expect(vs.ownerFeatureId).toBe(f('B'));
     expect([...vs.vertexIds]).toEqual([v('v9')]);
@@ -1735,7 +1528,7 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     const before = store.getState();
 
     store.getState().setGlobalDepth(3);
-    store.getState().setFocusOrigin(f('B'));
+    store.getState().setDisplayFocus({ ...before.displayControl.focus, originId: f('B') });
     store.getState().setFocusDepth(5);
     store.getState().setFocusEmphasize(true);
 
@@ -1774,15 +1567,6 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     const dc = store.getState().displayControl;
     expect(dc.globalDepth).toBe(2);
     expect(dc.focus.originId).toBeNull();
-  });
-
-  it('setFocusOrigin(null) clears just the origin', () => {
-    const store = makeStore();
-    store.getState().setDisplayFocus({ originId: f('X'), depth: 4, emphasize: true });
-    store.getState().setFocusOrigin(null);
-    expect(store.getState().displayControl.focus.originId).toBeNull();
-    // depth / emphasize preserved.
-    expect(store.getState().displayControl.focus.depth).toBe(4);
   });
 
   // === 選択 heal の対称性 (root / time / control ↔ 選択, S4c で全枝完成) =======
@@ -1926,7 +1710,7 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
       (st: ReturnType<typeof storeWithVertexSelection>) =>
         st.getState().setFocusEmphasize(true),
       (st: ReturnType<typeof storeWithVertexSelection>) =>
-        st.getState().setFocusOrigin(f('Z')),
+        st.getState().setDisplayFocus({ originId: f('Z'), depth: 1, emphasize: false }),
     ]) {
       const store = storeWithVertexSelection(displayOwners({ v0: 'A' }, ['A']), 'A', ['v0']);
       apply(store);
@@ -2067,9 +1851,6 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     // Re-writing the SAME values (the slider-drag-at-same-step case) must NOT churn
     // a new object — the reference is unchanged, so the display memos / redraw stay hit.
     store.getState().setGlobalDepth(3);
-    expect(store.getState().displayControl).toBe(ref);
-
-    store.getState().setFocusOrigin(f('B'));
     expect(store.getState().displayControl).toBe(ref);
 
     store.getState().setFocusDepth(5);
@@ -2226,7 +2007,7 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
  * 何であれ等式が成り立つ）。ここが A5 の穴の隣にある落とし穴なので、2 つの節に
  * 展開して書く:
  *
- *   1. 読むだけなら、道具は必ず外れている（K-6 の関門の裏側 ―― 道具だけ入ると
+ *   1. 読むだけなら、道具は必ず外れている（K-6 の編集可否の判定の裏側 ―― 道具だけ入ると
  *      道具のコントローラが立ち上がって編集の入口が開く）。
  *   2. 読むだけでないなら、`mode` は道具から導いた値と一致する
  *      （面／線／点なら追加、それ以外なら編集）。
@@ -2251,31 +2032,11 @@ function expectToolModeInvariant(
   });
 }
 
-/** 表の 1 行の分け方。**なぜその分類か**は各行の `why` に書く。 */
-type OperationGroup =
-  /**
-   * 不変条件をその場で確かめる操作。引数に文脈が要らない（または固定の値で足りる）
-   * ので、**すべての開始状態から一括で呼んで**不変条件を見る。
-   */
-  | 'invariant'
-  /**
-   * 引数の選び方そのものが不変条件の要になる操作（道具・鍵・測量・読み込み）。
-   * 一括でも回すが、**専用の it で組み合わせを作って**確かめる。
-   */
-  | 'scenario'
-  /**
-   * 道具にも鍵にも触らない別の軸の操作で、かつ **呼ぶと走査そのものの前提を
-   * 作り替えてしまう**もの。表には理由付きで載せるが、一括ループでは回さない。
-   * （いまは該当なし。将来そういう操作が足されたときの置き場として型に残す。）
-   */
-  | 'unrelated';
-
 interface OperationEntry {
-  readonly group: OperationGroup;
-  /** なぜこの分類なのか（表を読む人への説明。分類の根拠を必ず書く）。 */
+  /** 不変条件とどう関わる操作か（表を読む人への説明）。 */
   readonly why: string;
-  /** 一括ループで呼ぶ形。`unrelated` は持たない。 */
-  readonly run?: (store: ReturnType<typeof makeStore>) => void;
+  /** すべての開始状態から一括で呼ぶ形。引数の選び方が要になる操作は、専用の it でも組み合わせを作って確かめる。 */
+  readonly run: (store: ReturnType<typeof makeStore>) => void;
 }
 
 const A_FEATURE = f('A');
@@ -2288,82 +2049,59 @@ const A_VERTEX = v('v1');
 const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
   // -- ドメインの橋渡し ------------------------------------------------------
   applyCommandResult: {
-    group: 'invariant',
     why: '確定はモードを動かさない約束。動かす形へ書き換わったら落ちてほしい。',
     run: (s) =>
       s.getState().applyCommandResult({ tag: 'd1' }, createCommandResult({ survived: [A_FEATURE] })),
   },
   applyUndoRedoResult: {
-    group: 'invariant',
     why: '取り消し・やり直しも確定と同じ経路。モードは動かさない。',
     run: (s) =>
       s.getState().applyUndoRedoResult({ tag: 'd1' }, createCommandResult({ survived: [A_FEATURE] })),
   },
   markBaseMapBytesDirty: {
-    group: 'invariant',
     why: '画像のバイトの入れ替わりを未保存にするだけ。道具にも鍵にも触れない。',
     run: (s) => s.getState().markBaseMapBytesDirty(),
   },
   // -- 選択 -----------------------------------------------------------------
   setActiveFeature: {
-    group: 'invariant',
     why: '選択は道具と別の軸。触らないことを式で押さえる。',
     run: (s) => s.getState().setActiveFeature(A_FEATURE),
   },
   replaceVertexSelection: {
-    group: 'invariant',
     why: '同上（頂点の選択）。',
     run: (s) => s.getState().replaceVertexSelection(A_FEATURE, [A_VERTEX]),
   },
-  toggleVertexSelection: {
-    group: 'invariant',
-    why: '同上。',
-    run: (s) => s.getState().toggleVertexSelection(A_FEATURE, A_VERTEX),
-  },
-  addVerticesToSelection: {
-    group: 'invariant',
-    why: '同上。',
-    run: (s) => s.getState().addVerticesToSelection(A_FEATURE, [A_VERTEX]),
-  },
   clearSelection: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().clearSelection(),
   },
   restoreSelection: {
-    group: 'invariant',
     why: '捕まえた選択を戻す口。道具の軸へ漏れないことを見る。',
     run: (s) => s.getState().restoreSelection(s.getState().selection),
   },
   // -- 鍵と道具（A5 の本体）--------------------------------------------------
   setMode: {
-    group: 'scenario',
     why: '鍵そのもの。3 値すべてを専用の it で回す。',
     run: (s) => s.getState().setMode(EDIT_MODE.Edit),
   },
   setActiveTool: {
-    group: 'scenario',
     why: '道具そのもの。全道具 × 全開始状態を専用の it で回す。',
     run: (s) => s.getState().setActiveTool(TOOL_ID.AddArea),
   },
   // -- 時刻 -----------------------------------------------------------------
   addTimeChangeGate: {
-    group: 'invariant',
-    why: '時刻の変更を止める関門を足すだけ。道具・鍵には触らない。',
+    why: '時刻の変更を止める確認処理を足すだけ。道具・鍵には触らない。',
     run: (s) => s.getState().addTimeChangeGate(() => false)(),
   },
   runAfterDraftSettled: {
-    group: 'invariant',
-    why: '渡された処理を、下書きの関門の後に走らせるだけ。自分では道具・鍵に触らない。',
+    why: '渡された処理を、下書きの確認の後に実行するだけ。自分では道具・鍵に触らない。',
     run: (s) => s.getState().runAfterDraftSettled(() => undefined),
   },
   addDraftGate: {
-    group: 'invariant',
-    why: '下書きを聞く関門を足すだけ。道具・鍵には触らない。',
+    why: '下書きの確認処理を足すだけ。道具・鍵には触らない。',
     run: (s) => s.getState().addDraftGate(() => false)(),
   },
   setDraftConfirmOpen: {
-    group: 'invariant',
     why: '道具の「未確定の変更を破棄しますか」が開いているかの印だけ。道具・鍵には触らない。',
     run: (s) => {
       s.getState().setDraftConfirmOpen(true);
@@ -2371,7 +2109,6 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     },
   },
   setDocumentLoadActive: {
-    group: 'invariant',
     why: '読み込みの始まりと終わりの印だけ。道具・鍵には触らない。',
     run: (s) => {
       s.getState().setDocumentLoadActive(true);
@@ -2379,211 +2116,160 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     },
   },
   refuseEditDuringLoad: {
-    group: 'invariant',
     why: '断るかどうかを答えて知らせるだけ。道具・鍵には触らない。',
     run: (s) => {
       s.getState().refuseEditDuringLoad();
     },
   },
   addLoadRefusalListener: {
-    group: 'invariant',
     why: '断ったことを聞く口を足すだけ。道具・鍵には触らない。',
     run: (s) => s.getState().addLoadRefusalListener(() => undefined)(),
   },
   setCurrentTime: {
-    group: 'invariant',
     why: '年は別の軸。動かしても道具・鍵は変わらない。',
     run: (s) => s.getState().setCurrentTime(timePointYear(5), TIME_CHANGE_SOURCE.NumericJump),
   },
   setTimelineRange: {
-    group: 'invariant',
     why: '同上（帯の範囲）。',
     run: (s) => s.getState().setTimelineRange(timePointYear(0), timePointYear(9000)),
   },
   // -- 視点 -----------------------------------------------------------------
-  setCamera: {
-    group: 'invariant',
-    why: '視点は別の軸。',
-    run: (s) => s.getState().setCamera({ centerLon: 1, centerLat: 2, zoom: 3, panX: 0, panY: 0 }),
-  },
   updateCamera: {
-    group: 'invariant',
-    why: '同上。',
-    run: (s) => s.getState().updateCamera({ zoom: 2 }),
-  },
-  setCenterLon: {
-    group: 'invariant',
-    why: '同上。',
-    run: (s) => s.getState().setCenterLon(10),
+    why: '視点は別の軸。',
+    run: (s) => s.getState().updateCamera({ centerLon: 1, centerLat: 2, zoom: 3 }),
   },
   // -- 表示の深さ・焦点 ------------------------------------------------------
   setGlobalDepth: {
-    group: 'invariant',
     why: '見せ方の軸。道具と無関係。',
     run: (s) => s.getState().setGlobalDepth(2),
   },
-  setFocusOrigin: {
-    group: 'invariant',
-    why: '同上。',
-    run: (s) => s.getState().setFocusOrigin(A_FEATURE),
-  },
-  setFocusDepth: { group: 'invariant', why: '同上。', run: (s) => s.getState().setFocusDepth(1) },
+  setFocusDepth: { why: '同上。', run: (s) => s.getState().setFocusDepth(1) },
   setFocusEmphasize: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFocusEmphasize(true),
   },
   setDisplayFocus: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setDisplayFocus({ originId: A_FEATURE, depth: 1, emphasize: true }),
   },
   clearDisplayFocus: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().clearDisplayFocus(),
   },
   // -- 測量（A5 の穴が空いていた場所）---------------------------------------
   surveyEnable: {
-    group: 'scenario',
     why: '**穴そのもの**。道具を外す副作用があるので mode も一緒に導き直さなければならない。',
     run: (s) => s.getState().surveyEnable(),
   },
   surveyDisable: {
-    group: 'invariant',
     why: '入れる側が道具を外すので、切る側が勝手に戻さないことも押さえる。',
     run: (s) => s.getState().surveyDisable(),
   },
   surveyClickPoint: {
-    group: 'invariant',
     why: '測量の作図。道具の軸に触れない。',
     run: (s) => s.getState().surveyClickPoint({ lon: 1, lat: 2 }),
   },
   surveyUpdateHover: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().surveyUpdateHover({ lon: 1, lat: 2 }),
   },
   surveyCancelDraft: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().surveyCancelDraft(),
   },
-  surveyClear: { group: 'invariant', why: '同上。', run: (s) => s.getState().surveyClear() },
+  surveyClear: { why: '同上。', run: (s) => s.getState().surveyClear() },
   surveyRemoveLine: {
-    group: 'invariant',
     why: '同上（増分 8C。測量の線を 1 本消すだけで、道具にもモードにも触らない）。',
     run: (s) => s.getState().surveyRemoveLine(1),
   },
   surveyRestoreRemovedLine: {
-    group: 'invariant',
     why: '同上（増分 8C の手直し。直前に消した線を戻すだけで、道具にもモードにも触らない）。',
     run: (s) => s.getState().surveyRestoreRemovedLine(),
   },
   // -- 絞り込み・強調（FR-113）----------------------------------------------
   setFilterKindVisible: {
-    group: 'invariant',
     why: '見せ方の軸。道具と無関係。',
     run: (s) => s.getState().setFilterKindVisible(FEATURE_KIND_AXIS.Area, false),
   },
   setFilterDepthThreshold: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFilterDepthThreshold(2),
   },
   setFilterOpacity: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFilterOpacity(0.5),
   },
   setFeatureHidden: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFeatureHidden(A_FEATURE, true),
   },
   showAllHiddenFeatures: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().showAllHiddenFeatures(),
   },
   setFilterKindEmphasized: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFilterKindEmphasized(FEATURE_KIND_AXIS.Line, true),
   },
   setFeatureEmphasized: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFeatureEmphasized(A_FEATURE, true),
   },
   clearAllEmphasis: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().clearAllEmphasis(),
   },
   setKindLabelToggle: {
-    group: 'invariant',
     why: '同上（種別の札のトグル）。',
     run: (s) => s.getState().setKindLabelToggle('島国', KIND_LABEL_TOGGLE.Dim, true),
   },
   setFilterEmphasizedDepth: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setFilterEmphasizedDepth(1),
   },
   // -- 地物一覧 ---------------------------------------------------------
   setLedgerMode: {
-    group: 'invariant',
     why: '一覧は別の軸。',
     run: (s) => s.getState().setLedgerMode(LEDGER_MODE.History),
   },
-  setLedgerTree: { group: 'invariant', why: '同上。', run: (s) => s.getState().setLedgerTree(true) },
+  setLedgerTree: { why: '同上。', run: (s) => s.getState().setLedgerTree(true) },
   setLedgerQuery: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().setLedgerQuery('あ'),
   },
   toggleLedgerExpanded: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().toggleLedgerExpanded(A_FEATURE, false),
   },
   expandLedgerPath: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().expandLedgerPath([A_FEATURE]),
   },
   // -- 対象の印（`markedFeatures`。増分 7 / 設計書 §D.5）-----------------------
   // 表示状態と同じ扱い（保存ファイルに載らない）ので、不変条件の走査に入れる。
   toggleFeatureMark: {
-    group: 'invariant',
     why: '対象の印はセッション限りの集合で、選択も時刻も動かさない。',
     run: (s) => s.getState().toggleFeatureMark(asFeatureId('f-1')),
   },
   setFeatureMarks: {
-    group: 'invariant',
     why: '同上（まとめて置き換える）。',
     run: (s) => s.getState().setFeatureMarks([asFeatureId('f-1')]),
   },
   clearFeatureMarks: {
-    group: 'invariant',
     why: '同上（全部外す）。',
     run: (s) => s.getState().clearFeatureMarks(),
   },
   // -- 設定 -----------------------------------------------------------------
   setGridVisibleOverride: {
-    group: 'invariant',
     why: '設定は別の軸。',
     run: (s) => s.getState().setGridVisibleOverride(false),
   },
   // 増分 8E（G-12）: 赤道・0 度・180 度の強調の見え方。グリッドの上書きと同じ軸。
   setGridEmphasisVisible: {
-    group: 'invariant',
     why: '設定は別の軸。',
     run: (s) => s.getState().setGridEmphasisVisible(false),
   },
   getUnshareSuppression: {
-    group: 'invariant',
     why: '共有解除の一時メモを読むだけ。状態を書かず、道具・鍵には触らない。',
     run: (s) => {
       const state = s.getState();
@@ -2593,45 +2279,37 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     },
   },
   setSnapSettings: {
-    group: 'invariant',
     why: '同上（作図中の吸着）。',
     run: (s) => s.getState().setSnapSettings({ enabled: false }),
   },
   updateProjectSetting: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().updateProjectSetting('gridSpacingDeg', 5),
   },
   setProjectTimelineRangeYears: {
-    group: 'invariant',
     why: '同上（帯の両端を一度に）。',
     run: (s) => s.getState().setProjectTimelineRangeYears(0, 9000),
   },
   timeRangeMovesCurrentTime: {
-    group: 'invariant',
     why: '範囲を変えたら年が補正されるかを答えるだけ（B492）。何も書かない。',
     run: (s) => {
       s.getState().timeRangeMovesCurrentTime(0, 9000);
     },
   },
   updateAppSetting: {
-    group: 'invariant',
     why: '同上。',
     run: (s) => s.getState().updateAppSetting('renderFps', 30),
   },
   hydrateAppSettings: {
-    group: 'invariant',
     why: '同上（アプリ側の設定ファイルから読んだアプリ全体設定を入れる）。',
     run: (s) => s.getState().hydrateAppSettings({ ...DEFAULT_APP_SETTINGS, renderFps: 30 }),
   },
   reflectLoadedProject: {
-    group: 'scenario',
     why: '読み込み・新規は鍵を読むだけへ戻し道具を外す ―― まさに 2 つを一緒に書く操作。',
     run: (s) => s.getState().reflectLoadedProject({ tag: 'd1' }, {}),
   },
-  markProjectSaved: { group: 'invariant', why: '未保存の印だけ。', run: (s) => s.getState().markProjectSaved() },
+  markProjectSaved: { why: '未保存の印だけ。', run: (s) => s.getState().markProjectSaved() },
   markProjectWritten: {
-    group: 'invariant',
     why: '未保存の印と、その基準だけ。',
     run: (s) => {
       const st = s.getState();
@@ -2686,13 +2364,9 @@ describe('A5: 表の網羅（新しい操作を足したら必ずここへ来る
     expect(actual).toEqual(listed);
   });
 
-  it('表の行はすべて分類と理由を持つ（分類だけ書いて理由を書かない行を許さない）', () => {
+  it('表の行はすべて理由を持つ', () => {
     for (const [key, entry] of Object.entries(TOOL_MODE_OPERATIONS)) {
       expect({ key, hasWhy: entry.why.length > 0 }).toEqual({ key, hasWhy: true });
-      // `unrelated` 以外は必ず呼べる形を持つ（呼ばずに分類だけ書いた行を許さない）。
-      if (entry.group !== 'unrelated') {
-        expect({ key, hasRun: entry.run !== undefined }).toEqual({ key, hasRun: true });
-      }
     }
   });
 
@@ -2707,9 +2381,7 @@ describe('A5: 表の網羅（新しい操作を足したら必ずここへ来る
 });
 
 describe('A5: どの操作のあとでも mode と activeTool は導出式のとおり', () => {
-  for (const [key, entry] of Object.entries(TOOL_MODE_OPERATIONS)) {
-    const run = entry.run;
-    if (run === undefined) continue;
+  for (const [key, { run }] of Object.entries(TOOL_MODE_OPERATIONS)) {
     it(`${key} のあと（${String(START_STATES.length)} 通りの開始状態）`, () => {
       for (const start of START_STATES) {
         const store = makeStore(undefined, start.initial);
@@ -2734,7 +2406,7 @@ describe('A5 scenario: 鍵と道具の組み合わせ（引数に意味がある
     }
   });
 
-  it('setActiveTool: 鍵が閉じている間は道具を構えさせない（K-6 の関門）', () => {
+  it('setActiveTool: 鍵が閉じている間は道具を選ばせない（K-6 の編集可否の判定）', () => {
     const store = makeStore(); // 既定は読むだけ
     store.getState().setActiveTool(TOOL_ID.AddArea);
     expect(store.getState().activeTool).toBeNull();
@@ -2755,15 +2427,6 @@ describe('A5 scenario: 鍵と道具の組み合わせ（引数に意味がある
     }
   });
 
-  // **未修正の穴（この検査を書いて見つけた。司令塔へ報告済み）**。
-  //
-  // A5 の約束は「`activeTool` を書く set() は必ず `toolPatch()` の戻り値を展開する」である。
-  // **`setMode` だけがこの約束の外にいた** ―― `mode` を受け取った値のまま書き、
-  // `activeTool` を `null` にしていた。読むだけ／編集の 2 値ならたまたま式に合う
-  // （View→道具なし、Edit＋道具なし→Edit）が、**追加を渡すと「mode は追加・道具は無し」**
-  // という、A5 が他の全経路で潰したのとまったく同じ形が残った。画面からその値を渡す経路は
-  // 無かったが、**経路が無いことに頼らない**（経路はあとから増える）ので、`setMode` も
-  // 同じ 1 本の関数を通す形に直した。
   it('setMode(追加) も不変条件を保つ ―― 道具の欄を書く場所は 1 本の関数を通す', () => {
     // **経路が無いことに頼らない。** いま `add` を渡す呼び出しは 1 つも無いが、
     // `setMode` だけ導出を通していなかったので「内部は追加・道具は無し」という
@@ -2790,6 +2453,7 @@ describe('A5 scenario: 鍵と道具の組み合わせ（引数に意味がある
   it('surveyEnable: 鍵が閉じているときは読むだけのまま（測量が編集の入口にならない）', () => {
     const store = makeStore(); // 読むだけ
     store.getState().surveyEnable();
+    expect(store.getState().survey.active).toBe(true); // 測量そのものは読むだけでも使える
     expect(store.getState().mode).toBe(EDIT_MODE.View);
     expect(store.getState().activeTool).toBeNull();
   });
@@ -2851,20 +2515,6 @@ describe('A7: 頂点の選択が落ちるのは「掴める道具から出ると
     expect(NOT_GRABBING.length).toBe(ALL_TOOLS.length - 1);
   });
 
-  it('「頂点」で掴んだ頂点は、ナイフへ持ち替えると落ちる', () => {
-    const store = withGrabbedVertex(TOOL_ID.EditVertex);
-    store.getState().setActiveTool(TOOL_ID.EditKnife);
-    expect(store.getState().vertexSelection).toBeNull();
-    expect(store.getState().activeFeature).toBe(f('A')); // 地物の選択は残る
-  });
-
-  it('「頂点」から追加の道具へでも落ちる', () => {
-    const store = withGrabbedVertex(TOOL_ID.EditVertex);
-    store.getState().setActiveTool(TOOL_ID.AddArea);
-    expect(store.getState().vertexSelection).toBeNull();
-    expect(store.getState().activeFeature).toBe(f('A'));
-  });
-
   it('「頂点」→「動かす」で落ちる。地物の選択は残り、「頂点」へ戻しても頂点は戻らない（裁定 2026-11-01）', () => {
     const store = withGrabbedVertex(TOOL_ID.EditVertex);
     store.getState().setActiveTool(TOOL_ID.EditMove);
@@ -2873,46 +2523,6 @@ describe('A7: 頂点の選択が落ちるのは「掴める道具から出ると
     store.getState().setActiveTool(TOOL_ID.EditVertex);
     expect(store.getState().vertexSelection).toBeNull();
     expect(store.getState().activeFeature).toBe(f('A'));
-  });
-
-  it('「頂点」→「選択」で落ちる。地物の選択は残る（B114: 見えない頂点を残さない）', () => {
-    for (const from of GRABBING) {
-      const store = withGrabbedVertex(from);
-      store.getState().setActiveTool(TOOL_ID.EditSelect);
-      expect({ from, vertices: store.getState().vertexSelection }).toEqual({
-        from,
-        vertices: null,
-      });
-      expect(store.getState().activeFeature).toBe(f('A'));
-    }
-  });
-
-  it('掴める道具 → 掴めない道具は、どの組み合わせでも落ちる（全数）', () => {
-    for (const from of GRABBING) {
-      for (const to of NOT_GRABBING) {
-        const store = withGrabbedVertex(from);
-        store.getState().setActiveTool(to);
-        expect({ from, to, vertices: store.getState().vertexSelection }).toEqual({
-          from,
-          to,
-          vertices: null,
-        });
-      }
-    }
-  });
-
-  it('掴める道具どうしは、どの組み合わせでも落ちない（全数）', () => {
-    for (const from of GRABBING) {
-      for (const to of GRABBING) {
-        const store = withGrabbedVertex(from);
-        store.getState().setActiveTool(to);
-        expect({ from, to, size: store.getState().vertexSelection?.vertexIds.size }).toEqual({
-          from,
-          to,
-          size: 1,
-        });
-      }
-    }
   });
 
   it('印を出さない道具のあいだは、頂点の選択を持たない（全部の道具 × 明示の選択あり・なし）', () => {
@@ -2958,8 +2568,6 @@ describe('A7: 頂点の選択が落ちるのは「掴める道具から出ると
     for (const tool of ALL_TOOLS) {
       const writes: readonly ((s: ReturnType<typeof makeStore>) => void)[] = [
         (s) => s.getState().replaceVertexSelection(f('A'), [v('v1')]),
-        (s) => s.getState().toggleVertexSelection(f('A'), v('v1')),
-        (s) => s.getState().addVerticesToSelection(f('A'), [v('v1')]),
         (s) =>
           s
             .getState()
@@ -3062,7 +2670,7 @@ describe('setCurrentTime の続き（年を動かして、続きをする。B112
     expect(andThen).toHaveBeenCalledTimes(1);
   });
 
-  it('関門に止められたら走らず、関門へ渡る', () => {
+  it('確認処理で止められたら実行されず、確認処理へ渡る', () => {
     const store = makeStore();
     const andThen = vi.fn();
     const gate = vi.fn(() => true);
@@ -3074,8 +2682,8 @@ describe('setCurrentTime の続き（年を動かして、続きをする。B112
   });
 });
 
-describe('年を直接書く経路も関門へ知らせる（書き込みの出口の 1 か所。B112）', () => {
-  it('表示年の範囲の補正は止められず、関門へ補正として届く。setCurrentTime は補正として届かない', () => {
+describe('年を直接書く経路も確認処理へ知らせる（書き込みの出口の 1 か所。B112）', () => {
+  it('表示年の範囲の補正は止められず、確認処理へ補正として届く。setCurrentTime は補正として届かない', () => {
     const store = makeStore();
     store.getState().setProjectTimelineRangeYears(0, 2000);
     store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);

@@ -6,13 +6,13 @@ import { FULL_WORLD_META, PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 
 import {
   BASEMAP_ASPECT_CHOICE,
-  BASEMAP_ASPECT_STRINGS,
   BasemapAspectPromptStore,
   aspectRatioLabel,
   basemapAspectQuestion,
   correctShiftAxis,
   type BasemapAspectChoice,
 } from './basemap-aspect';
+import { BASEMAP_ASPECT_STRINGS } from './strings';
 import {
   BASEMAP_REPLACE_OUTCOME,
   basemapReplaceResultText,
@@ -90,7 +90,7 @@ describe('BasemapAspectPromptStore', () => {
 
 // --- runBasemapReplace へのつなぎ ----------------------------------------------
 
-/** 300×200 の PNG と見なすための関門の差し替え（ヘッダの解析は既存の試験が見ている）。 */
+/** 300×200 の PNG と見なすための読み込み時の検査の差し替え（ヘッダの解析は既存の試験が見ている）。 */
 function portsFor(
   choice: BasemapAspectChoice,
   overrides: Partial<BasemapReplacePorts> = {},

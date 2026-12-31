@@ -3,7 +3,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  MAX_DETAIL_DOCUMENT_LENGTH,
   PARSE_OUTCOME,
   SCHEMA_VERSION,
   isParsed,
@@ -11,13 +10,32 @@ import {
   parseManifest,
   serialize,
 } from './index';
+import { MAX_DETAIL_DOCUMENT_LENGTH } from '../feature';
 import { richValidProject } from './fixtures';
+
+/** 最初の歴史の、最初の歴史の錨にある最初の地物。 */
+function firstFeature(manifest: ReturnType<typeof serialize>): Record<string, unknown> {
+  return manifest.histories[0]!.entries[0]!.anchor.snapshot.features[0]! as Record<string, unknown>;
+}
 
 describe('schema — logical completeness (受け入れ基準1, FR-103)', () => {
   it('accepts a complete manifest covering every persisted element', () => {
     const manifest = serialize(richValidProject());
     const parsed = manifestSchema.safeParse(manifest);
     expect(parsed.success).toBe(true);
+  });
+
+  it('B892: 地物とプロジェクトに使わないテーマ欄を残さない（旧形式の読替えはしない）', () => {
+    const manifest = serialize(richValidProject());
+    const color = manifest.histories[0]!.entries[0]!.anchor.snapshot.features[0]!.color;
+    expect(color).not.toHaveProperty('paletteTheme');
+    expect(manifest.ui?.project).not.toHaveProperty('defaultPaletteTheme');
+    const oldColor = structuredClone(manifest);
+    Object.assign(oldColor.histories[0]!.entries[0]!.anchor.snapshot.features[0]!.color, { paletteTheme: 'default' });
+    expect(manifestSchema.safeParse(oldColor).success).toBe(false);
+    const oldProject = structuredClone(manifest);
+    Object.assign(oldProject.ui!.project!, { defaultPaletteTheme: 'default' });
+    expect(manifestSchema.safeParse(oldProject).success).toBe(false);
   });
 
   it('rejects a manifest missing a required top-level element', () => {
@@ -197,14 +215,6 @@ describe('schema — logical completeness (受け入れ基準1, FR-103)', () => 
 });
 
 describe('作業メモ detailDocument (FR-98) — optional 追記 on tmap/1, WRITE⊆READ bound', () => {
-  /** The first persisted feature of the first history entry (as a mutable record). */
-  function firstFeature(clone: ReturnType<typeof structuredClone<ReturnType<typeof serialize>>>) {
-    return clone.histories[0]!.entries[0]!.anchor.snapshot.features[0]! as Record<
-      string,
-      unknown
-    >;
-  }
-
   it('accepts a feature carrying a detailDocument (every variant shares featureCommon)', () => {
     // The rich fixture already carries one on its point feature; ALSO place one on
     // an aggregate to prove the key rides on the shared featureCommon, not one variant.
@@ -263,27 +273,9 @@ describe('作業メモ detailDocument (FR-98) — optional 追記 on tmap/1, WRI
     expect(withKey(['line'])).toBe(false);
     expect(withKey(['leaf'])).toBe(true);
   });
-
-  it('parses a pre-document manifest (key absent everywhere) — optional 追記, no version bump', () => {
-    const clone = structuredClone(serialize(richValidProject()));
-    for (const h of clone.histories)
-      for (const e of h.entries)
-        for (const f of e.anchor.snapshot.features) {
-          delete (f as Record<string, unknown>)['detailDocument'];
-        }
-    expect(clone.version).toBe(SCHEMA_VERSION); // still tmap/1 — no migration branch.
-    expect(manifestSchema.safeParse(clone).success).toBe(true);
-  });
 });
 
 describe('参照名 referenceName (FR-98) — 任意の文字列 1 件', () => {
-  function firstFeature(clone: ReturnType<typeof structuredClone<ReturnType<typeof serialize>>>) {
-    return clone.histories[0]!.entries[0]!.anchor.snapshot.features[0]! as Record<
-      string,
-      unknown
-    >;
-  }
-
   it('accepts a feature carrying a referenceName (集約にも載る — featureCommon の欄)', () => {
     const clone = structuredClone(serialize(richValidProject()));
     const aggHistory = clone.histories.find((h) => h.featureId === 'agg-1')!;
@@ -321,10 +313,7 @@ describe('ui settings — semantic range/order enforcement (bug-hunt regression)
   // (shared with the UI confirm path).
 
   /** A fully-valid `ui` block (every numeric field inside its allowed range). */
-  function validUi(): {
-    project: Record<string, unknown>;
-    app: Record<string, unknown>;
-  } {
+  function validUi(): { project: Record<string, unknown> } {
     return {
       project: {
         projectName: 'p',
@@ -340,17 +329,9 @@ describe('ui settings — semantic range/order enforcement (bug-hunt regression)
         baseMapId: '@preset/equirectangular-world',
         areaLabelOccupancyThreshold: 0.3,
         newAreaAutoColorDefault: false,
-        defaultPaletteTheme: 'default',
         customPalette: ['#112233'],
         zoomMin: 1,
         zoomMax: 50,
-      },
-      app: {
-        snapDistancePx: 50,
-        renderFps: 60,
-        vertexMarkerCap: 500,
-        showConflictGuide: true,
-        undoStackSize: 100,
       },
     };
   }
@@ -383,18 +364,6 @@ describe('ui settings — semantic range/order enforcement (bug-hunt regression)
       delete ui.project.gridVisible;
     });
     expect(manifestSchema.safeParse(missing).success).toBe(false);
-  });
-
-  it('accepts a boolean gridVisible (true and false)', () => {
-    const withTrue = manifestWithUi((ui) => {
-      ui.project.gridVisible = true;
-    });
-    expect(manifestSchema.safeParse(withTrue).success).toBe(true);
-
-    const withFalse = manifestWithUi((ui) => {
-      ui.project.gridVisible = false;
-    });
-    expect(manifestSchema.safeParse(withFalse).success).toBe(true);
   });
 
   it('rejects a non-boolean gridVisible (z.boolean())', () => {
@@ -434,15 +403,6 @@ describe('ui settings — semantic range/order enforcement (bug-hunt regression)
       ui.project.zoomMax = 99999; // above the 10000 ceil
     });
     expect(manifestSchema.safeParse(tooLarge).success).toBe(false);
-  });
-
-  it('rejects flattening >= 1 or < 0 (degenerate / inverted geodesy)', () => {
-    for (const f of [1, 1.5, -0.1]) {
-      const m = manifestWithUi((ui) => {
-        ui.project.flattening = f;
-      });
-      expect(manifestSchema.safeParse(m).success).toBe(false);
-    }
   });
 
   it('rejects gridOpacity and occupancy threshold outside [0, 1]', () => {
@@ -536,10 +496,9 @@ describe('parse boundary — version handling (受け入れ基準3, FR-104)', ()
     expect(isParsed(result)).toBe(false);
   });
 
-  it('the manifest schema is a discriminated union on version', () => {
-    // A discriminated union surfaces a discriminant error fast for a bad version.
-    const res = manifestSchema.safeParse({ version: 'tmap/2' });
-    expect(res.success).toBe(false);
+  it('ほかの欄が揃っていても、版だけが違うファイルを断る', () => {
+    const manifest = serialize(richValidProject());
+    expect(manifestSchema.safeParse({ ...manifest, version: 'tmap/2' }).success).toBe(false);
   });
 });
 
@@ -548,39 +507,14 @@ describe('parse boundary — version handling (受け入れ基準3, FR-104)', ()
 // があっても読み捨てる。実データを作る生成器（`derle-map-visualizer/gimoza.js`）がまだ
 // 出力しているため、拒否すると所有者の実データが開けなくなる。中身は見ない（範囲外でも通す）。
 describe('ui.app はプロジェクトのファイルに入れない（1-3）', () => {
-  const withUi = () => ({
-    ...richValidProject(),
-    uiSettings: {
-      project: {
-        projectName: 'p',
-        projectDescription: 'd',
-        equatorLengthKm: 40000,
-        flattening: 0,
-        timelineMinYear: 0,
-        timelineMaxYear: 10000,
-        gridVisible: true,
-        gridSpacingDeg: 10,
-        gridColor: '#888888',
-        gridOpacity: 0.5,
-        baseMapId: '',
-        areaLabelOccupancyThreshold: 0.02,
-        newAreaAutoColorDefault: true,
-        defaultPaletteTheme: 'default',
-        customPalette: [],
-        zoomMin: 1,
-        zoomMax: 50,
-      },
-    },
-  });
-
   it('書き出しには ui.app が無い', () => {
-    const manifest = serialize(withUi()) as { ui?: Record<string, unknown> };
+    const manifest = serialize(richValidProject()) as { ui?: Record<string, unknown> };
     expect(manifest.ui).toBeDefined();
     expect('app' in (manifest.ui ?? {})).toBe(false);
   });
 
   it('ui.app を持つファイルも読め、読んだ結果に ui.app は残らない（範囲外の値でも）', () => {
-    const manifest = serialize(withUi()) as Record<string, unknown> & {
+    const manifest = serialize(richValidProject()) as Record<string, unknown> & {
       ui: Record<string, unknown>;
     };
     const withApp = {

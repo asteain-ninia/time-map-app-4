@@ -1,17 +1,17 @@
-// マニュアルの静的サイトを組み立てて確かめる（`npm run manual:site`）。
+// マニュアルの静的サイトを組み立てて検査する（`npm run manual:site`）。
 //
-// 順に:
-//   1. `manual/site` と `manual/samples/*/page.json` から `manual/dist/site` を組み立てる。動画と見本の
-//      ファイルを写し、手順の時刻を動画の記録（動画の横の `<名前>.json`）の操作の名前から引く（`build.ts`）
-//   2. ページに出てくる画面の名前（［ ］の中身）を、アプリの文言の表と突き合わせる（`names.ts`）
-//   3. `/time-map-app-4/` の下に配って、全部のリンクとスタイルシートの `url()`（フォント）が 200 で返るかを
-//      確かめる（`links.ts`）。外へのリンクは、見本のページの出典の URL だけを通す（取りには行かない）
+// 1. `manual/dist/site` を組み立てる（`build.ts`）。
+// 2. ページに出てくる画面の名前（［ ］の中身）を、アプリの文言の表と照らす（`names.ts`）。
+// 3. `/time-map-app-4/` の下に配って、全部のリンクが 200 で返るかを確かめる（`links.ts`）。
+//
 // 2 か 3 で 1 件でも見つかれば、終了コードを 1 にする。
 //
 // 引数:
-//   --sample-files <ディレクトリ>  見本の前後の .gimoza の置き場（既定 manual/out。生成器の書き出し先）
-// 動画とその記録の置き場は録画と同じ `MANUAL_VIDEO_DIR`（既定 manual/dist/videos）、操作の章の静止画は `MANUAL_STILL_DIR`
-// （既定 manual/dist/stills）。
+//
+//   --sample-files <ディレクトリ>  見本の前後の .gimoza の置き場（既定 manual/out）
+//
+// 動画と記録の置き場は `MANUAL_VIDEO_DIR`（既定 manual/dist/videos）、静止画は
+// `MANUAL_STILL_DIR`（既定 manual/dist/stills）。録画と同じ。
 
 import { execSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
@@ -34,7 +34,7 @@ function git(args: string): string {
   return execSync(`git ${args}`, { cwd: repoRoot, encoding: 'utf8' }).trim();
 }
 
-/** 手元の時計の日付（`toISOString` は UTC なので、夜 9 時より後は前の日になる）。 */
+/** この PC の時刻での日付。`toISOString` は UTC なので、前の日になることがある。 */
 function localDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }

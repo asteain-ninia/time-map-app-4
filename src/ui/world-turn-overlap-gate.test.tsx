@@ -1,4 +1,4 @@
-// 確定の関門: 世界を 1 周ずらした自分の写しと土地が重なる面を作らない（B664）。
+// 確定前の検査: 世界を 1 周ずらした自分の写しと土地が重なる面を作らない（B664）。
 // 平らな輪としては辺が交わらないので、輪の傷の数え方（`domain/geometry/ring-flaws.ts`）が写しとも比べる。
 
 import { act, renderHook } from '@testing-library/react';
@@ -7,7 +7,8 @@ import { ADD_TOOL_KIND, type AddSnapshot } from '../domain/add/index';
 import { PROCESS_STATUS, createEditProposal } from '../domain/consistency/index';
 import { FEATURE_KIND } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
-import { RING_COMMAND_STATUS, addEnclave } from '../domain/ring-edit/commands';
+import { RING_ADD_MODE } from '../domain/ring-edit/auto-mode';
+import { RING_COMMAND_STATUS, addRing } from '../domain/ring-edit/commands';
 import { snapshotForLeaf } from '../domain/ring-edit/confirm';
 import { ADD_PHASE, useAddTool, type UseAddToolOptions } from './add/useAddTool';
 import { createLiveAddBinding, createLiveShapeEditBinding } from './consistency-binding';
@@ -139,7 +140,7 @@ describe('頂点の削除・共有頂点の移動で、1 周先の自分と重�
 
 describe('追加で、1 周先の自分と重なる面は確定しない（B664）', () => {
   it('確定の手続きが断る（畳んだ座標で、東の端が西の端より東にある帯）', () => {
-    let root: DomainRoot = project([]);
+    const root: DomainRoot = project([]);
     let n = 0;
     const binding = createLiveAddBinding({
       getRoot: () => root,
@@ -156,7 +157,6 @@ describe('追加で、1 周先の自分と重なる面は確定しない（B664�
     if (refused.status === PROCESS_STATUS.Rejected) expect(refused.message).toContain(SELF_CROSS);
     const accepted = add(179.99999);
     expect(accepted.status).toBe(PROCESS_STATUS.Committed);
-    if (accepted.status === PROCESS_STATUS.Committed) root = accepted.state;
   });
 
   it('追加ツールは、形を確定するときに断り、作成中の形のまま留まる', () => {
@@ -166,7 +166,7 @@ describe('追加で、1 周先の自分と重なる面は確定しない（B664�
       gridSpacing: 10,
       ids: { nextFeatureId: () => asFeatureId('f1'), nextVertexId: () => asVertexId(`v${String((v += 1))}`) },
       nextRingId: () => asRingId('r1'),
-      startProcess: () => {
+      startProcessWithProgress: () => {
         throw new Error('確定の手続きまで進んではいけない');
       },
       onCommitted: () => {},
@@ -177,7 +177,7 @@ describe('追加で、1 周先の自分と重なる面は確定しない（B664�
     for (const [, lon, lat] of band(190)) act(() => result.current.placeAt({ lon, lat }));
     act(() => result.current.completeShape());
     expect(result.current.phase).toBe(ADD_PHASE.Drawing);
-    expect(result.current.message).toBe('面の輪郭が自己交差しています。交差しない形状にしてください。');
+    expect(result.current.message).toBe('面の輪郭が自分自身と交差しています。交差しない形にしてください。');
   });
 
   it('追加ツールは、東の端が西の端の手前で止まる帯なら素性の入力へ進む', () => {
@@ -187,7 +187,7 @@ describe('追加で、1 周先の自分と重なる面は確定しない（B664�
       gridSpacing: 10,
       ids: { nextFeatureId: () => asFeatureId('f1'), nextVertexId: () => asVertexId(`v${String((v += 1))}`) },
       nextRingId: () => asRingId('r1'),
-      startProcess: () => {
+      startProcessWithProgress: () => {
         throw new Error('この検査では呼ばない');
       },
       onCommitted: () => {},
@@ -209,7 +209,7 @@ describe('輪郭の編集で、1 周先の自分と重なる飛び地は確定�
     if (target === undefined || target.kind !== FEATURE_KIND.Leaf) throw new Error('面が無い');
     let n = 0;
     const ids = { nextVertexId: () => asVertexId(`e-v-${String((n += 1))}`), nextRingId: () => asRingId(`e-r-${String((n += 1))}`) };
-    const added = addEnclave(target, band(east).map(([, lon, lat]) => ({ lon, lat })), ids, verticesAt(root, Y(100)));
+    const added = addRing(target, RING_ADD_MODE.Enclave, band(east).map(([, lon, lat]) => ({ lon, lat })), verticesAt(root, Y(100)), ids);
     if (added.status !== RING_COMMAND_STATUS.Ok) throw new Error(`飛び地を組めない: ${JSON.stringify(added)}`);
     const binding = createLiveShapeEditBinding({ getRoot: () => root, ...ids }, UI_COMMAND_LABEL.RingAdd);
     return binding.startProcess(createEditProposal(F('S'), Y(100), snapshotForLeaf(added.feature, added.vertices)));

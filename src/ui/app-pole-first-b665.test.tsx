@@ -2,7 +2,7 @@
 // 最初の端と同じ頂点に吸着しても断らない。面の追加・飛び地・穴あけの範囲で、クリックから保存までを通す。
 //
 //   npx vitest run src/ui/app-pole-first-b665.test.tsx
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FEATURE_KIND, type LeafFeature } from '../domain/feature';
@@ -12,22 +12,15 @@ import { sameWorldLand, subtractWorldLand } from '../domain/world-ring/world-lan
 import { circlingRing, type WorldArea } from '../domain/world-ring/world-ring';
 import { ADD_STRINGS } from './add/strings';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { Y, issues, preSave, project, reopen } from './fixtures-vanish-shape';
 import { box, face, landAt, N, oneYear, S, type Face, type LonLat } from './fixtures-world-circling';
 import { featuresAt, verticesAt } from './live-lookup';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
-vi.setConfig({ testTimeout: 30_000 });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -49,7 +42,7 @@ const ORDERS = Object.entries(POLES).flatMap(([name, poles]) => {
 });
 
 const open = async (faces: readonly Face[]): Promise<AppBench> => {
-  const app = await mountApp(() => harness.stores.at(-1) as never, project(faces.map(oneYear)));
+  const app = await mountApp(latestStore, project(faces.map(oneYear)));
   await app.moveTo(1000);
   await app.click('mode-view');
   return app;

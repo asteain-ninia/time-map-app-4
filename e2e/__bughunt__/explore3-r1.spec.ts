@@ -42,21 +42,15 @@
 //   - playback: timeline-current monotone non-decreasing & finite while playing
 //   - save→load reachability + dirty flag (no native dialog fired)
 
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
-import { launchApp, returnToViewMode, listedFeatureCount, tryCommitSquareFace } from '../helpers';
+import { launchApp, returnToViewMode, listedFeatureCount, textOf, tryCommitSquareFace } from '../helpers';
 import { placeSquareScene, fitHalf, placeSquareGrid, readSceneBox } from './scene-layout';
 import { createExploration, showSidebarTab } from './explore-probes';
 
 import { commitExplorationFace } from './explore-add-flow';
 import { saveExplorationSplit } from './explore-history';
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
-mkdirSync(shotDir, { recursive: true });
 
 const {
   anomalies,
@@ -68,53 +62,14 @@ const {
   armEditTool,
   diagFeatureCount,
   diagUnsaved,
-} = createExploration();
-
-let shotN = 0;
-async function shot(page: Page, label: string): Promise<void> {
-  shotN += 1;
-  const n = String(shotN).padStart(2, '0');
-  const file = resolve(shotDir, `r3-1-${n}-${label}.png`);
-  try {
-    await page.screenshot({ path: file });
-  } catch (e) {
-    record('screenshot-fail', `${label}: ${String(e)}`);
-  }
-}
-
-// Drive ONE knife split through a vertical piercing cut centred at (kx,ky).
-// Returns 'split' if it reached & completed the inheritor flow, else a reason tag.
-async function knifeSplitVertical(
-  page: Page,
-  kx: number,
-  ky: number,
-  reach: number,
-  name: string,
-): Promise<'split' | 'no-confirm' | 'no-modal' | 'no-form' | 'no-commit'> {
-  // Select the target under the knife, then draw a vertical cut through it.
-  await page.mouse.click(kx, ky);
-  await page.waitForTimeout(70);
-  await page.mouse.click(kx, ky - reach); // above
-  await page.mouse.click(kx, ky + reach); // below → pierces
-  const cc = page.getByTestId('knife-confirm-cut');
-  if (!(await cc.isVisible().catch(() => false))) return 'no-confirm';
-  await cc.click();
-  await page.waitForTimeout(140);
-  const modal = page.getByTestId('knife-inheritor-modal-root');
-  if ((await modal.count()) === 0) return 'no-modal';
-  // n-way chooser (commit 01ed1d6): a vertical 2-point cut yields 2 pieces →
-  // knife-choose-0 / knife-choose-1 (index-based, not the old A/B testids). Assert
-  // the button is present so a stale testid can no longer空振り silently past the
-  // inheritor selection.
-  const choose0 = page.getByTestId('knife-choose-0');
-  await expect(choose0).toBeVisible();
-  await choose0.click();
-  await page.getByTestId('knife-confirm-inheritor').click().catch(() => undefined);
-  await page.waitForTimeout(120);
-  const form = page.getByTestId('add-property-form');
-  if (!(await form.isVisible().catch(() => false))) return 'no-form';
-  return (await saveExplorationSplit(page, name, record)) ? 'split' : 'no-commit';
-}
+  shot,
+  checkFileMenu,
+  checkParity,
+  knifeSplitVertical,
+  tryMerge,
+  probePlayback,
+  timeCamera,
+} = createExploration('r3-1');
 
 test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / large-count pan-zoom perf', () => {
   test('explore3-r1: deep forest, consecutive split then merge, timeline playback monotone, mass-feature perf', async () => {
@@ -137,8 +92,6 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       await showSidebarTab(page, 'features');
       const countBeforeNest = await listedFeatureCount(page);
       const b = await readSceneBox(inputLayer);
-      const cx = b.x + b.width / 2;
-      const cy = b.y + b.height / 2;
 
       // Root face (large, centred), then shrinking children each inside the prior.
       // 第7工程: the nest is placed from the LIVE box via the shared scene solver —
@@ -204,7 +157,6 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-deep-nest');
 
-      const countAfterNest = await listedFeatureCount(page);
 
       // =====================================================================
       // B. CONSECUTIVE KNIFE SPLITS → MERGE (合体).
@@ -310,7 +262,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
                   if (await saveExplorationSplit(page, 'split-half-2', record)) splitsDone += 1;
                 }
               } else {
-                const msg = ((await page.getByTestId('knife-message').textContent().catch(() => '')) ?? '').trim();
+                const msg = await textOf(page, 'knife-message');
                 record('knife-split-2', `second split did not open inheritor modal; message="${msg}"`);
               }
             } else {
@@ -323,141 +275,29 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       }
 
       await returnToViewMode(page);
-      await showSidebarTab(page, 'features');
-      const countAfterSplits = await listedFeatureCount(page);
-      const diagAfterSplits = await diagFeatureCount(page);
-      if (Number.isFinite(diagAfterSplits) && diagAfterSplits !== countAfterSplits) {
-        record('view-count-mismatch-splits', `feature-list=${countAfterSplits} diagnostics=${diagAfterSplits}`);
-      }
+      const countAfterSplits = await checkParity(page, 'splits');
       expect(countAfterSplits, 'knife-splits-count').toBe(countBeforeSplit + splitsDone);
 
       // --- MERGE (合体): re-combine two split siblings. Metamorphic: split∘merge
       //     drives the count back DOWN. -------------------------------------------
       if (splitsDone > 0 && (await armEditTool(page, 'merge'))) {
         await shot(page, 'merge-armed');
-        // The merge tool usually wants two clicks on adjacent siblings. Click two
-        // points that lie within the two pieces of the original split-base.
-        await page.mouse.click(sx - 55, sy + 30);
-        await page.waitForTimeout(70);
-        await page.mouse.click(sx + 55, sy + 30);
-        await page.waitForTimeout(120);
-        // U30 MergeOptionsDialog (FR-52): merge-confirm no longer re-uses the knife
-        // inheritor flow — selecting two siblings opens the parent/property options
-        // dialog (merge-options-dialog). The seeded defaults (親なし + inherit first)
-        // reproduce the prior hardcoded merge, so a plain 確定 (merge-options-confirm)
-        // runs the merge. This probe WANTS the merge to happen (it asserts the count
-        // drops), so we CONFIRM and wait for the dialog's input-blocking backdrop to
-        // detach — otherwise a stranded dialog swallows every later click.
-        const mDialog = page.getByTestId('merge-options-dialog');
-        if (await mDialog.isVisible().catch(() => false)) {
-          await shot(page, 'merge-options');
-          await page.getByTestId('merge-options-confirm').click().catch(() => undefined);
-          await mDialog
-            .waitFor({ state: 'detached', timeout: 6000 })
-            .catch(() => record('merge-options-stuck', 'merge-options dialog did not close after confirm'));
-          await page.waitForTimeout(120);
-          if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
-            await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-          }
-        } else {
-          // No options dialog appeared: the two clicks did not select a mergeable
-          // sibling pair. Record it (the merge path was not exercised) rather than
-          // silently pretending it merged.
-          const msg = ((await page.getByTestId('knife-message').textContent().catch(() => '')) ?? '').trim();
-          record('merge-no-options-dialog', `merge did not open merge-options-dialog${msg ? ` (message="${msg}")` : ''}`);
-        }
+        // 分けた右の半分と、左の半分の下の片。
+        const merged = await tryMerge(page, sx - 55, sy + 30, sx + 55, sy + 30);
+        expect(merged, '隣り合う 2 つの片を結合できる').toBe('merged');
         await shot(page, 'merged');
         await checkCamera(page, 'after-merge');
 
         await returnToViewMode(page);
-        await showSidebarTab(page, 'features');
-        const countAfterMerge = await listedFeatureCount(page);
-        const diagAfterMerge = await diagFeatureCount(page);
-        if (Number.isFinite(diagAfterMerge) && diagAfterMerge !== countAfterMerge) {
-          record('view-count-mismatch-merge', `feature-list=${countAfterMerge} diagnostics=${diagAfterMerge}`);
-        }
-        // Metamorphic: a successful merge of two siblings should REDUCE the count.
-        if (countAfterMerge >= countAfterSplits) {
-          record('merge-no-reduction', `merge did not reduce feature count: before=${countAfterSplits} after=${countAfterMerge} (merge may be a no-op / not wired)`);
-        } else {
-          record('merge-reduced', `merge reduced count ${countAfterSplits} -> ${countAfterMerge}`);
-        }
+        const countAfterMerge = await checkParity(page, 'merge');
+        expect(countAfterMerge, 'merge-count').toBe(countAfterSplits - 1);
       }
 
       // =====================================================================
       // C. LONG TIMELINE PLAYBACK — auto-advance several seconds, monotone gate.
       // =====================================================================
       await returnToViewMode(page);
-      const playback = page.getByTestId('timeline-playback');
-      if (await playback.isVisible().catch(() => false)) {
-        // Pick the fastest 再生速度 available so the run covers many years.
-        const speed = page.getByRole('combobox', { name: '再生速度' });
-        if (await speed.isVisible().catch(() => false)) {
-          const optLabels = await speed.locator('option').allTextContents().catch(() => []);
-          if (optLabels.length > 0) {
-            await speed.selectOption({ index: optLabels.length - 1 }).catch(() => undefined);
-          }
-        }
-        const toggle = page.getByRole('button', { name: /再生|一時停止/ }).first();
-        const cur = page.getByTestId('timeline-current');
-        const before = ((await cur.textContent().catch(() => '')) ?? '').trim();
-        if (/NaN|Infinity|undefined/.test(before)) record('timeline-current-malformed', `pre-play="${before}"`);
-
-        await toggle.click().catch(() => undefined); // ▶ play
-        await page.waitForTimeout(120);
-        const pressedDuringPlay = await toggle.getAttribute('aria-pressed').catch(() => null);
-        if (pressedDuringPlay !== 'true') {
-          record('playback-not-pressed', `play button aria-pressed=${pressedDuringPlay} after clicking 再生`);
-        }
-
-        // Sample timeline-current repeatedly during a multi-second auto-advance.
-        const samples: number[] = [];
-        const parseYear = (t: string): number => {
-          const m = t.match(/-?\d+/);
-          return m ? Number(m[0]) : Number.NaN;
-        };
-        for (let i = 0; i < 14; i += 1) {
-          await page.waitForTimeout(250);
-          const t = ((await cur.textContent().catch(() => '')) ?? '').trim();
-          if (/NaN|Infinity|undefined/.test(t)) {
-            record('timeline-current-malformed', `play sample ${i}="${t}"`);
-          }
-          const y = parseYear(t);
-          if (Number.isFinite(y)) samples.push(y);
-          if (i === 6) await shot(page, 'playback-mid');
-        }
-        await toggle.click().catch(() => undefined); // ⏸ pause
-        await page.waitForTimeout(150);
-        const pressedAfterPause = await toggle.getAttribute('aria-pressed').catch(() => null);
-        if (pressedAfterPause === 'true') {
-          record('playback-pause-stuck', 'pause click left play button still aria-pressed=true');
-        }
-        await shot(page, 'playback-paused');
-
-        // MONOTONE gate: auto-advance only moves time forward — samples must be
-        // non-decreasing (a backward jump while playing is a bug). Also require it
-        // actually MOVED at all (no advance over ~3.5s = playback dead).
-        let regressions = 0;
-        for (let i = 1; i < samples.length; i += 1) {
-          const prev = samples[i - 1];
-          const curY = samples[i];
-          if (prev !== undefined && curY !== undefined && curY < prev) regressions += 1;
-        }
-        if (regressions > 0) {
-          record('playback-non-monotone', `timeline-current regressed ${regressions}× during play: ${JSON.stringify(samples)}`);
-        }
-        if (samples.length >= 2) {
-          const first = samples[0];
-          const last = samples[samples.length - 1];
-          if (first !== undefined && last !== undefined && last === first) {
-            record('playback-no-advance', `timeline-current did not advance during ~3.5s play (stayed ${first})`);
-          }
-        }
-        const after = ((await cur.textContent().catch(() => '')) ?? '').trim();
-        if (/NaN|Infinity|undefined/.test(after)) record('timeline-current-malformed', `post-pause="${after}"`);
-      } else {
-        record('playback-control-missing', 'timeline-playback control not visible');
-      }
+      await probePlayback(page, 14);
       await checkCamera(page, 'after-playback');
 
       // =====================================================================
@@ -503,12 +343,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       record('grid-placed', `placed ${placed}/${COLS * ROWS} grid faces (${gridConflicts} conflicts)`);
 
       await returnToViewMode(page);
-      await showSidebarTab(page, 'features');
-      const countAfterGrid = await listedFeatureCount(page);
-      const diagAfterGrid = await diagFeatureCount(page);
-      if (Number.isFinite(diagAfterGrid) && diagAfterGrid !== countAfterGrid) {
-        record('view-count-mismatch-grid', `feature-list=${countAfterGrid} diagnostics=${diagAfterGrid}`);
-      }
+      const countAfterGrid = await checkParity(page, 'grid');
       if (countAfterGrid !== countBeforeGrid + placed) {
         record('grid-count', `expected ${countBeforeGrid}+${placed}=${countBeforeGrid + placed}, got ${countAfterGrid}`);
       }
@@ -516,55 +351,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
 
       // --- PERF: pan + zoom burst over the dense scene; time each leg. ----------
       await returnToViewMode(page);
-      const lbox = await inputLayer.boundingBox();
-      const wx = lbox ? lbox.x + lbox.width / 2 : cx;
-      const wy = lbox ? lbox.y + lbox.height / 2 : cy;
-
-      const timeLeg = async (label: string, fn: () => Promise<void>): Promise<void> => {
-        const t0 = Date.now();
-        await fn();
-        const dt = Date.now() - t0;
-        // Headless has no FPS meter; a single interaction leg taking >4s over this
-        // (small) scene is a jank proxy worth flagging.
-        if (dt > 4000) record('perf-slow-leg', `${label} took ${dt}ms with ${countAfterGrid} features`);
-        await checkCamera(page, `perf-${label}`);
-      };
-
-      await timeLeg('zoom-in', async () => {
-        for (let i = 0; i < 16; i += 1) {
-          await page.mouse.move(wx, wy);
-          await page.mouse.wheel(0, -120);
-          await page.waitForTimeout(8);
-        }
-      });
-      await shot(page, 'perf-zoomed-in');
-
-      await timeLeg('pan-burst', async () => {
-        const pan = async (dx: number, dy: number): Promise<void> => {
-          await page.mouse.move(wx, wy);
-          await page.mouse.down();
-          for (let s = 1; s <= 6; s += 1) {
-            await page.mouse.move(wx + (dx * s) / 6, wy + (dy * s) / 6);
-            await page.waitForTimeout(6);
-          }
-          await page.mouse.up();
-          await page.waitForTimeout(20);
-        };
-        await pan(500, 0);
-        await pan(-1000, 0);
-        await pan(0, 500);
-        await pan(0, -1000);
-      });
-      await shot(page, 'perf-panned');
-
-      await timeLeg('zoom-out', async () => {
-        for (let i = 0; i < 22; i += 1) {
-          await page.mouse.move(wx, wy);
-          await page.mouse.wheel(0, 120);
-          await page.waitForTimeout(8);
-        }
-      });
-      await shot(page, 'perf-zoomed-out');
+      await timeCamera(page, { featureCount: countAfterGrid, zoomIn: 16, reach: 500, zoomOut: 22 });
 
       // =====================================================================
       // SAVE→LOAD reachability + dirty flag (no native dialog fired).
@@ -572,37 +359,15 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       const unsavedNow = await diagUnsaved(page);
       if (unsavedNow !== 'あり') record('dirty-not-set', `after edits unsaved=${unsavedNow} (expected あり)`);
       await returnToViewMode(page);
-      await page.getByTestId('menu-file').click();
-      const fileItems = page.getByTestId('menu-items-file');
-      if (await fileItems.isVisible().catch(() => false)) {
-        for (const cmd of ['file.new', 'file.open', 'file.save', 'file.saveAs']) {
-          const it = fileItems.locator(`[data-command="${cmd}"]`);
-          if ((await it.count()) === 0) {
-            record('file-command-missing', `${cmd} not present in ファイル menu`);
-          } else if (!(await it.isEnabled().catch(() => false))) {
-            record('file-command-disabled', `${cmd} disabled (save should be reachable when dirty)`);
-          }
-        }
-        await page.getByTestId('menu-file').click().catch(() => undefined);
-      } else {
-        record('menu-not-open', 'ファイル menu did not open');
-      }
-      await fileItems.waitFor({ state: 'detached', timeout: 3000 }).catch(() => undefined);
-      await shot(page, 'file-menu');
+      await checkFileMenu(page);
 
       // Final parity + camera.
       await returnToViewMode(page);
-      await showSidebarTab(page, 'features');
-      const finalList = await listedFeatureCount(page);
-      const finalDiag = await diagFeatureCount(page);
-      if (Number.isFinite(finalDiag) && finalDiag !== finalList) {
-        record('view-count-mismatch-final', `feature-list=${finalList} diagnostics=${finalDiag}`);
-      }
+      await checkParity(page, 'final');
       await checkCamera(page, 'final');
       await activeFeature(page);
       await shot(page, 'final');
 
-      void countAfterNest;
       console.log(`BUGHUNT_SUMMARY: ${JSON.stringify(anomalies)}`);
       await expect(page.getByTestId('app-shell')).toBeVisible();
     } finally {

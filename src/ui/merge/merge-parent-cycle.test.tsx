@@ -21,9 +21,9 @@ import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../
 import {
   allowedMergeParentCandidates,
   MERGE_STATUS,
-  msgMergeParentCycle,
   toMergeEditProposal,
 } from '../../domain/merge/index';
+import { msgMergeParentCycle } from '../../domain/merge/messages';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { MSG_AFFILIATION_CYCLE } from '../../domain/affiliation/messages';
 import { checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
@@ -32,10 +32,10 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, timePointYearMonthDay } from '../../domain/time/time-point';
 import { type Vertex } from '../../domain/vertex';
 import { createLiveMergeBinding } from '../consistency-binding';
+import { project } from '../fixtures-project';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 import { formatTimePoint } from '../timeline/time-display';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -55,20 +55,6 @@ function own(id: string, records: readonly Record[]): FeatureHistory {
         );
       }),
     },
-  };
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -106,8 +92,7 @@ function world(dUnder: number, dParent: 'Y' | 'H', dLeaves?: number): DomainProj
   ]);
 }
 
-/** `year` 年に連合 A と連合 G を結合し、結果地物を `decision` に置く確定を、画面と同じ道で走らせる。 */
-/** 3200 年に連合 A と連合 G を結合する提案（`decision` に置く）。 */
+/** `year` 年に連合 A と連合 G を結合する提案（`decision` に置く）。 */
 function proposeAG(root: DomainProject, year: number, decision: ParentDecision, ids: ShapeToolIdPorts) {
   return mergeOnScreen(root, Y(year), {
     features: featuresAt(root, Y(year)),
@@ -122,6 +107,7 @@ function proposeAG(root: DomainProject, year: number, decision: ParentDecision, 
   });
 }
 
+/** `year` 年に連合 A と連合 G を結合し、結果地物を `decision` に置く確定を、画面と同じ道で走らせる。 */
 function mergeAG(root: DomainProject, year: number, decision: ParentDecision): ProcessResult<DomainProject> {
   let n = 0;
   const ids: ShapeToolIdPorts = {
@@ -186,7 +172,7 @@ describe('結合: 結果地物を置くと後の年に所属が輪になる上�
     expectCycleRefusal(result, 3400, 'agg-D');
     // 画面の文は用語集の語だけで言う（「輪」「循環参照」は使わない）。
     expect(result.status === PROCESS_STATUS.Rejected ? result.message : null).toBe(
-      '結合後の地物を「agg-D」の下位領域にすると、3400年に「agg-D」が結合後の地物の下位領域の下に入るため設定できません。別の上位領域を選んでください。',
+      '結合後の地物を「agg-D」の下位領域にすると、3400年に「agg-D」自身がその下位領域に含まれてしまうため、設定できません。別の上位領域を選んでください。',
     );
   });
 

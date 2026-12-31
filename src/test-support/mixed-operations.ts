@@ -12,7 +12,8 @@ import { createEditProposal, PROCESS_STATUS, REJECTION_KIND, type Conflict, type
 import { createCoordinate } from '../domain/coordinate';
 import { createLeafFeature, FEATURE_KIND, referencedVertexIds, withAttributes, withColor, withLeafShape, type LeafFeature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
-import { addHole, deleteHoleRing, RING_COMMAND_STATUS, RING_DELETE_OUTCOME } from '../domain/ring-edit/commands';
+import { RING_ADD_MODE } from '../domain/ring-edit/auto-mode';
+import { addRing, deleteHoleRing, RING_COMMAND_STATUS, RING_DELETE_OUTCOME } from '../domain/ring-edit/commands';
 import { snapshotForLeaf } from '../domain/ring-edit/confirm';
 import { createShape, createTerritoryRing, RING_KIND, withRingVertexIds } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
@@ -133,7 +134,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       if (drilled.status !== DRILL_STATUS.Drilled) return undefined;
       const planned = toDrillEditProposal(drilled.proposal, drilled.anchorTime);
       const binding = createLiveDrillBinding(ids);
-      return settle(binding.startProcess(planned), applyToEnd(binding, planned), [drilled.newFeatureId], step % 2 === 0);
+      return settle(binding.startProcess(planned), applyToEnd(binding, planned), [drilled.proposal.newFeature.id], step % 2 === 0);
     }
     case 'merge': {
       const mine = new Set(referencedVertexIds(feature));
@@ -205,7 +206,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
       const coordinates = ring.vertexIds.map(id => store.byId.get(id)!.coordinate);
       const x = Math.min(...coordinates.map(c => c.lon)) + 2;
       const lat = Math.min(...coordinates.map(c => c.lat)) + 2;
-      const hole = addHole(feature, [[x, lat], [x + 2, lat], [x + 2, lat + 2], [x, lat + 2]]
+      const hole = addRing(feature, RING_ADD_MODE.Hole, [[x, lat], [x + 2, lat], [x + 2, lat + 2], [x, lat + 2]]
         .map(([lon, phi]) => createCoordinate(lon!, phi!)), store, ids);
       return hole.status === RING_COMMAND_STATUS.Ok
         ? committed(edit.startProcess(proposal(snapshotForLeaf(hole.feature, hole.vertices)))) : undefined;

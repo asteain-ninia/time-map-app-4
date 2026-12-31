@@ -37,6 +37,7 @@ function drag(root: DomainProject, shift: number, grab: string, path: readonly X
   const feature = asFeatureId('A');
   let released: { status: string | undefined; reason: string | undefined; snap: string | undefined } | undefined;
   let last: XY | undefined;
+  const binding = createLiveShapeEditBinding({ getRoot: () => root }, UI_COMMAND_LABEL.FeatureMove);
   const port = createEditSessionPort<DomainProject>({
     screenToWorld: (p) => createCoordinate(p.x / ZOOM, -p.y / ZOOM),
     worldToScreen: (c) => ({ x: c.lon * ZOOM, y: -c.lat * ZOOM }),
@@ -49,8 +50,7 @@ function drag(root: DomainProject, shift: number, grab: string, path: readonly X
         : replaceVertices(withActiveFeature(EMPTY_SELECTION, feature), feature, new Set([grab, ...companions].map(asVertexId))),
     nextVertexId: () => asVertexId('new'),
     anchorTime: () => Y(0),
-    currentState: () => root,
-    ports: createLiveShapeEditBinding({ getRoot: () => root }, UI_COMMAND_LABEL.FeatureMove).ports,
+    startProcessFor: () => (proposal, onFinished) => onFinished(binding.startProcess(proposal)),
     buildSnapshot: (session) => buildEditSnapshot(ctx, session),
     movingRings: (session) => buildMovingRings(ctx, session),
     onReleased: (outcome, _tool, session) => {

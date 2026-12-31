@@ -54,7 +54,6 @@ describe('createAddHostPorts.setZoomRange re-clamps + reflects at once (FR-10 / 
   it('repaints and fires onCameraChange with the bounded zoom when the live zoom exceeds the new max', () => {
     stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const cameras: Camera[] = [];
     const ports = createAddHostPorts(mount, hostPortsOptions({
@@ -80,13 +79,11 @@ describe('createAddHostPorts.setZoomRange re-clamps + reflects at once (FR-10 / 
     expect(cameras[0]!.zoom).toBe(10);
 
     ports.dispose();
-    mount.remove();
   });
 
   it('does NOT repaint or notify for an in-range range update (no-op)', () => {
     stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const cameras: Camera[] = [];
     const ports = createAddHostPorts(mount, hostPortsOptions({
@@ -104,6 +101,5 @@ describe('createAddHostPorts.setZoomRange re-clamps + reflects at once (FR-10 / 
     expect(cameras).toHaveLength(0);
 
     ports.dispose();
-    mount.remove();
   });
 });

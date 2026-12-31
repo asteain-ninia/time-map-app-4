@@ -14,6 +14,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { DrawPrimitive } from '../../render/map-renderer';
 import { buildReparentHighlight } from '../../render/reaffiliation-batch';
+import { startAtOnce } from '../../test-support/start-at-once';
 import type { DomainRoot } from '../consistency-context';
 import { featureShapesAt } from '../discovery/marked-shapes';
 import { featuresAt } from '../live-lookup';
@@ -55,7 +56,7 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
   const announceResult = (): void => {};
   function Host(): JSX.Element {
     const { reparentBootstrap: b, onReparentCommitted } = useToolHost({
-      store, sharedMint: mint, recordCommit, calendar, announceResult, announceAfterResult: announceResult, readCamera,
+      store, sharedMint: mint, recordCommit, calendar, announceResult, announceAfterResult: announceResult, readCamera, startEditProcess: startAtOnce,
     });
     return (
       <>
@@ -117,7 +118,6 @@ const parentAt = (root: DomainRoot, id: string, year = 1500): FeatureId | undefi
   featuresAt(root, timePointYear(year)).find((f) => f.id === fid(id))?.parentId;
 
 afterEach(() => {
-  cleanup();
   vi.useRealTimers();
 });
 

@@ -31,16 +31,6 @@ describe('classifyFirstClick — hole vs enclave (FR-22)', () => {
     expect(classifyFirstClick(feature.shape, vertices, coord(10, 10))).toBe(RING_ADD_MODE.Hole);
   });
 
-  it('isPointInSolidFill agrees with classifyFirstClick (对概念 partition)', () => {
-    const { feature, vertices } = squareWithHoleLeaf();
-    for (const p of [coord(10, 10), coord(50, 50), coord(200, 0)]) {
-      const solid = isPointInSolidFill(feature.shape, vertices, p);
-      const mode = classifyFirstClick(feature.shape, vertices, p);
-      expect(mode === RING_ADD_MODE.Hole).toBe(solid);
-      expect(mode === RING_ADD_MODE.Enclave).toBe(!solid);
-    }
-  });
-
   it('empty shape (no territory) → always enclave (教訓 5.18 boundary)', () => {
     const { vertices } = squareLeaf();
     const empty = { rings: [] };

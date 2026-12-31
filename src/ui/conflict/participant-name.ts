@@ -1,19 +1,5 @@
-// UI layer (U35 / conflict): 重なり解決の画面に出す「地物の呼び名」（増分 8E / N-18）。
-//
-// **これが直すもの**: 重なりの行とラジオには、名前が空の面が **内部 ID**（`f-5-4 ／ f-b-a`）で
-// 出ていた（現状分析 N-18）。追加の板は名前を空のまま確定できるので、これが既定の見え方だった。
-// 内部 ID は利用者にとって何の手がかりにもならない（設計書 §H.1 の「内部語を出さない」）。
-//
-// 規則（設計書 §E.1 の V13 ③）: **名前があれば名前、空なら「名前のない面（1500年に作成）」**。
-// 「作成」はその地物が最初に記録された年（いちばん早い錨の開始）で、同じ画面に出る年と同じ
-// 書き方（`formatTimePoint`）を通す（教訓 5.30: 年の書き方は 1 か所）。
-//
-// **呼び名の規則はここ 1 か所**（`docs/実装済み.md` の B83。増分 8A〜8E の取り込みでまとめた）。
-// 増分 8D の修復ダイアログ（`src/ui/file-ops/repair-names.ts`）も、名前の取り出し・種類の語・
-// 「名前のない面（…年に作成）」の文をここから引く。8D と 8E が別々の worktree で同じ呼び方を
-// 作っていたので、取り込みのときに次の和でそろえた: 見えない文字を落とす（8E）・内部 ID と
-// 同じ名前は名前と見なさない（8D）・集約地物も「面」と呼ぶ（8D。地図の上では面に見える）・
-// 年は `formatTimePoint` / `formatYear` で書く（8E。紀元前も「紀元前300年」）。
+// 重なりの解決の画面に出す、地物の呼び名。名前があれば名前、無ければ「名前のない面（1500年に
+// 作成）」。内部の id は出さない。年は、その地物が最初に記録された年。
 
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
@@ -24,10 +10,7 @@ import type { FeatureHistory } from '../../domain/persistence/index';
 import { formatTimePoint } from '../timeline/time-display';
 import { PARTICIPANT_KIND_TEXT, PARTICIPANT_NAME_STRINGS } from './strings';
 
-/**
- * 名前が空のときに使う種別の語。**集約地物も「面」と呼ぶ**（地図の上では面に見える。設計書 §H.1 の
- * 例は「名前のない面（1500年に作成）」の 1 通り）。
- */
+/** 名前が無いときの種別の語。集約地物も、地図では面に見えるので「面」と呼ぶ。 */
 export const UNNAMED_KIND_WORD: Readonly<Record<FeatureKind, string>> = {
   [FEATURE_KIND.Point]: PARTICIPANT_KIND_TEXT.kindPoint,
   [FEATURE_KIND.Line]: PARTICIPANT_KIND_TEXT.kindLine,
@@ -38,16 +21,7 @@ export const UNNAMED_KIND_WORD: Readonly<Record<FeatureKind, string>> = {
 /** 種類の分からない地物（どこにも見つからない）を呼ぶ語。 */
 export const UNKNOWN_KIND_WORD = PARTICIPANT_KIND_TEXT.unknownKind;
 
-/** 画面に出す言葉（教訓 5.19: 文言は定数を経由する）。 */
-export { PARTICIPANT_NAME_STRINGS };
-
-/** 名前の取り出しは domain の 1 本（`visibleFeatureName`）をそのまま公開する。 */
-export { visibleFeatureName };
-
-/**
- * 呼び名を組み立てる関数。名前があれば名前（`withYear` なら作成年を添える）、無ければ「名前のない〇
- * （〇年に作成）」を返す。**内部 ID は決して返さない**（N-18・N-22）。
- */
+/** 呼び名を作る。`withYear` なら、名前があっても作成の年を添える。 */
 export function featureCallName(
   name: string | null,
   kindWord: string,
@@ -65,10 +39,8 @@ export function featureCallName(
 }
 
 /**
- * その地物が **最初に記録された時刻**（自分の歴史の錨のうち、その地物を載せたいちばん早い錨の開始）。
- *
- * 下位領域も自分の歴史の錨を持つ（開くときに揃える。B58）ので、自分の系列だけを見る。地物を載せて
- * いない錨（形を無くした年の中身の無い錨など）は数えない。見つからなければ undefined。
+ * その地物が最初に記録された時刻。その地物が含まれていない歴史の錨は数えない。見つからなければ
+ * undefined。
  */
 export function createdAtOf(
   histories: readonly FeatureHistory[],
@@ -83,12 +55,7 @@ export function createdAtOf(
   return earliest;
 }
 
-/**
- * 重なり解決の行・ラジオに出す呼び名。**内部 ID は決して返さない**（N-18）。
- *
- * 名前は `featureDisplayName` と同じく、見えない文字を落としてから空かどうかを見る
- * （見えない文字だけの名前を「名前あり」と読まない）。組み立ては {@link featureCallName}。
- */
+/** 重なりの解決の画面に出す呼び名。見えない文字だけの名前は、名前が無いとみなす。 */
 export function participantDisplayName(feature: Feature, createdAt: TimePoint | undefined): string {
   return featureCallName(
     visibleFeatureName(feature),

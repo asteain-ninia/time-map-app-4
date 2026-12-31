@@ -1,15 +1,14 @@
-// 見ている年からの色だけの書き換え（自動の配色。FR-100 / FR-101）。1 件を書く `rewriteFeatureColorAtTime` と、多数を
-// 全部の系列を 1 度だけ見て書く `rewriteFeatureColorsAtTime`。確定のファイルのうち、読み込むのは土台（`anchor-write.ts`）だけ。純粋。
+// 見ている年の歴史の錨の色だけを書き換える（自動配色。FR-100・FR-101）。純粋。
 //
-// 書くのは見ている年の歴史の錨だけ（`docs/技術方針.md` §6.9）。例外は、
-// 呼び手が `intoLaterAnchors` に挙げた地物（同じ確定が後の年の歴史の錨まで作った地物）で、後の年の歴史の錨のうち、
-// 見ている年の書き込む前の色と同じ色のものにも同じ色を書く。国の色を変えた区間では、利用者が色を直した印のない
-// 直轄領の色も揃える（B303・B587）。区間の外の色や名前を変えない。
+// ほかの年の歴史の錨は変えない。例外は、`intoLaterAnchors` に挙げた地物。同じ確定がより新しい年の
+// 歴史の錨まで作ったので、書く前の色と同じ色のものにも、同じ色を書く。
+//
+// 国の色を変えた期間では、利用者が色を直していない直轄領の色も揃える。
 
 import { createAnchorSnapshot, type Anchor } from '../anchor';
 import { applyPastEdit, effectiveEnd, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { intersectIntervals, insideAny, splitSeriesAtTimes, type TimeInterval } from '../affiliation/series-intervals';
-import { aggregateRecordIntervals, existenceIndexOf, existenceIntervals, type ExistenceIndex } from '../hierarchy/existence';
+import { aggregateRecordIntervals, existenceIndexOf, existenceIntervals, hasEndWithChildren, type ExistenceIndex } from '../hierarchy/existence';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -21,15 +20,9 @@ import { recordInSeriesAt } from './containing-history';
 import { anchorFor, snapshotOrEmpty } from './anchor-write';
 
 /**
- * Recolour `featureId` FROM `anchorTime` — the narrow, safe entry point the U33
- * auto-recolor binding uses (FR-100 / FR-101). Unlike the general snapshot rewrite
- * it takes only a `ColorInfo`, never a whole `Feature`, so a caller cannot inject a
- * foreign feature id (`after.id !== featureId`) or dangling vertex references: it
- * looks up the EXISTING feature effective at `anchorTime` inside its own history
- * snapshot and rewrites ONLY its colour, carrying no new vertices. A past-edit, so
- * anchors before `anchorTime` keep their colour (an in-place effective-entry swap
- * would retro-pollute earlier slots — FR-55). When the feature is not effective at
- * the time the histories are returned unchanged (a lossless no-op). Pure.
+ * `featureId` の色を、`anchorTime` から書き換える。受け取るのは色だけなので、ほかの地物や頂点を
+ * 持ち込むことは無い。より古い歴史の錨の色は変わらない。その年に存在しなければ、何も変えない。
+ * 純粋。
  */
 export function rewriteFeatureColorAtTime(
   histories: readonly FeatureHistory[],
@@ -42,26 +35,18 @@ export function rewriteFeatureColorAtTime(
   return rewriteFeatureColorsAtTime(histories, [{ featureId, color }], anchorTime, calendar, intoLaterAnchors);
 }
 
-/** {@link rewriteFeatureColorsAtTime} に渡す 1 件の色の書き込み。 */
+/** {@link rewriteFeatureColorsAtTime} に渡す、1 件の色。 */
 export interface FeatureColorWrite {
   readonly featureId: FeatureId;
   readonly color: ColorInfo;
 }
 
 /**
- * 色の書き込みを **並びの順に 1 件ずつ** {@link rewriteFeatureColorAtTime} した結果と同じものを、
- * 全系列を 1 度だけ見て組む（純粋）。自動の配色の塗り直しは数千件を一度に書くことがあり
- * （4 回目のバグ狩りの 1-2: 5,000 件で 1 件消すと 4,999 件を塗り直す）、1 件ずつ書くと
- * 書くたびに全系列から持ち主の系列を探し直し、全系列の配列を写し直していた（件数 × 系列数）。
+ * たくさんの色を、一度に書く。結果は、並びの順に 1 件ずつ {@link rewriteFeatureColorAtTime} で
+ * 書いたのと同じ。1 件ずつ書くと、書くたびに全部の系列を調べるので、数千件では遅い。
  *
- * **結果が 1 件ずつと同じである理由**: 色だけの書き込みは、`anchorTime` に効いている錨が
- * 載せている地物の id の集まりを変えない（既にある錨は中身の色だけを替え、無ければ効いている
- * 錨の地物を写した錨を差し込む）。だから
- * 「どの系列に書くか」（その年に地物を載せている、持ち主の歴史）は、先の書き込みの
- * 前でも後でも同じ系列になる。探すのは元の系列の並びで 1 度だけ行い、同じ系列への書き込みは
- * 並びの順に重ねる（後の書き込みは先の書き込みが作った錨を書き替える ―― 1 件ずつと同じ）。
- *
- * `intoLaterAnchors` の地物は、後の年の歴史の錨にも書く（先頭の注記）。
+ * 同じになるのは、色を書いても、どの系列に書くかが変わらないため。`intoLaterAnchors` の地物は、
+ * より新しい年の歴史の錨にも書く。純粋。
  */
 export function rewriteFeatureColorsAtTime(
   histories: readonly FeatureHistory[],
@@ -71,12 +56,12 @@ export function rewriteFeatureColorsAtTime(
   intoLaterAnchors: ReadonlySet<FeatureId> = NO_FEATURES,
 ): readonly FeatureHistory[] {
   if (writes.length === 0) return histories;
-  // 同じ国へ2回書くと、1回目の色が2回目に「後の錨へ引き継ぐ色」になる。親と直轄領を両方書く場合にも
-  // 前の書き込みの結果が後の書き込みに影響する。これらは順番どおりに処理する（通常の独立した色の計画は一括）。
+  // 同じ地物に 2 回書き込む場合や、上位領域とその直轄領の両方に書き込む場合は、前の書き込みが後の
+  // 書き込みに影響する。これらは順番に書き込む。
   if (writes.length > 1) {
     const ordered = orderedWrites(histories, writes);
     if (ordered.size > 0) {
-      // 波及する直轄領が同じ、または同じ id を複数回書くものだけを分離する。関係のない州は一括のまま。
+      // 順番に書くのは、影響し合うものだけ。ほかはまとめて書く。
       let sequential = rewriteFeatureColorsAtTime(histories, writes.filter((w) => !ordered.has(w.featureId)), anchorTime, calendar, intoLaterAnchors);
       for (const write of writes) if (ordered.has(write.featureId)) {
         sequential = rewriteFeatureColorsAtTime(sequential, [write], anchorTime, calendar, intoLaterAnchors);
@@ -87,7 +72,7 @@ export function rewriteFeatureColorsAtTime(
   const locate = createHistoryLocator(histories, anchorTime, calendar);
   const present = colorPresence(histories, calendar);
   let next: FeatureHistory[] | null = null;
-  // 国の色が変わる区間だけを控え、直轄領へ同じ色を渡す。末端だけの保存には追加の走査を行わない。
+  // 国の色が変わる期間だけを覚え、直轄領に同じ色を書く。
   const changedParents = new Map<FeatureId, ColorInfo>();
   for (const { featureId, color } of writes) {
     const index = locate(featureId);
@@ -95,7 +80,7 @@ export function rewriteFeatureColorsAtTime(
     const history = (next ?? histories)[index];
     if (history === undefined) continue;
     const own = recordInSeriesAt(history.series, featureId, anchorTime, calendar)?.feature;
-    // 記録があっても存在しない国・直轄領には色の錨を作らない。同じ色の書き直しもまったく変更しない。
+    // 記録があっても存在しない国と直轄領には、書かない。同じ色のときも、何も変えない。
     if (own === undefined || colorInfoEqual(own.color, color) || !present(own, anchorTime)) continue;
     const from = intoLaterAnchors.has(featureId) ? own.color : undefined;
     const atTime = recolorSeriesAt(history, featureId, color, anchorTime, calendar);
@@ -134,7 +119,7 @@ function orderedWrites(histories: readonly FeatureHistory[], writes: readonly Fe
     ids.add(featureId);
   }
   for (const h of histories) {
-    // 直轄領自身が書き込みに入らなくても、同じ直轄領の別の時期の親を両方書く場合は波及先が重なる。
+    // 同じ直轄領を持つ 2 つの上位領域に書くときも、書く先が重なる。
     const participating = [...directParentsOf(h)].filter((id) => ids.has(id));
     if (ids.has(h.featureId)) participating.push(h.featureId);
     if (participating.length > 1) for (const id of participating) ordered.add(id);
@@ -142,21 +127,23 @@ function orderedWrites(histories: readonly FeatureHistory[], writes: readonly Fe
   return ordered;
 }
 
-/** ふつうの地物は記録の年に存在する。存在の索引が必要なのは集約地物と直轄領だけ。 */
+/**
+ * 存在を調べる必要があるのは、集約地物と直轄領、上位領域と一緒に終わる地物がある記録だけ。
+ * ほかの地物は、記録の年に存在する。
+ */
 function colorPresence(histories: readonly FeatureHistory[], calendar: Calendar): (f: Feature, at: TimePoint) => boolean {
   let index: ExistenceIndex | undefined;
+  const endedWithParent = hasEndWithChildren(histories);
   return (f, at) => {
-    if (f.kind !== FEATURE_KIND.Aggregate && !isDirectDomainLeaf(f)) return true;
+    if (!endedWithParent && f.kind !== FEATURE_KIND.Aggregate && !isDirectDomainLeaf(f)) return true;
     index ??= existenceIndexOf(histories, calendar);
     return insideAny(at, existenceIntervals(index, f.id), calendar);
   };
 }
 
 /**
- * 親の色の今回の書き換えが届く区間だけ、利用者の色の印を持たない直轄領を揃える（B303・B587）。
- * `syncDirectDomainLooks` は所属・期間・属性の変更後に名前も含めて揃える処理。ここは既に確定した記録への
- * 自動配色なので、今回の書き込み範囲を基準にして既存の別の年の色や名前を巻き込まない。
- * 同じ直轄領の記録で親が途切れる間は前の色を保つ。存在しない年への色のためだけの錨は増やさない。
+ * 上位領域の色を書き換えた期間だけ、利用者が色を直していない直轄領を、同じ色に揃える。
+ * ほかの年の色と名前は変えない。`syncDirectDomainLooks` は名前も揃えるので、ここでは使わない。
  */
 function followParentRecolor(
   before: readonly FeatureHistory[], after: readonly FeatureHistory[], parents: ReadonlyMap<FeatureId, ColorInfo>,
@@ -202,8 +189,7 @@ function followParentRecolor(
       if (color === undefined || intervals === undefined || colorInfoEqual(own.color, color)) continue;
       const end = effectiveEnd(entries, i, calendar);
       for (const interval of intersectIntervals([{ start: entry.start, end }], intervals, calendar)) {
-        // 書くのは直轄領が実際に存在する区間だけ。親の記録が無い年は同じ錨の前の色を保ち、直轄領自身が
-        // 存在しないときは戻る年まで前の色を引き継ぐ（不在の年に復元用の色錨を作らない）。
+        // 書くのは、直轄領が存在する期間だけ。存在しない年のために、色だけの歴史の錨は作らない。
         const visible = existenceIntervals(readIndex(), history.featureId);
         const attached = intersectIntervals(visible, aggregateRecordsOf(own.parentId), calendar);
         for (const part of intersectIntervals([interval], attached, calendar)) {
@@ -239,9 +225,9 @@ function followParentRecolor(
 const NO_FEATURES: ReadonlySet<FeatureId> = new Set();
 
 /**
- * `anchorTime` より新しい年に始まる歴史の錨のうち、`featureId` の色が `from`（表示中の年の書き込み前の色）と
- * 同じものを `to` にする（純粋関数）。色が異なる錨は、手本の直轄領のより新しい年の色や、利用者が決めた色を
- * 写したものなので変更しない。`from` が無ければ何も変更しない。
+ * `anchorTime` より新しい歴史の錨のうち、`featureId` の色が `from`（書き込み前の色）と同じものを
+ * `to` にする。異なる色は、手本の直轄領の色か利用者が指定した色なので変更しない。`from` が無ければ
+ * 何も変えない。純粋関数。
  */
 function recolorLaterAnchors(
   series: AnchorSeries,
@@ -267,7 +253,10 @@ function recolorLaterAnchors(
   return changed ? { entries } : series;
 }
 
-/** `anchorTime` より後に始まる歴史の錨 `entry` に載る `featureId` の記録のうち、色が `from` と同じもの（{@link recolorLaterAnchors} が書く記録）。 */
+/**
+ * `anchorTime` より後に始まる歴史の錨 `entry` の `featureId` の記録で、色が `from` と同じもの。
+ * {@link recolorLaterAnchors} が書く。
+ */
 function laterRecordToRecolor(
   entry: AnchorEntry,
   featureId: FeatureId,
@@ -285,14 +274,13 @@ export interface ColorWriteSpan {
   readonly entry: AnchorEntry;
   /** 色を書く前の記録。 */
   readonly feature: Feature;
-  /** 書いた色が効く区間（最初の 1 つは `anchorTime` から、その歴史の錨の効く終わりまで）。 */
+  /** 書いた色が効く期間。最初の 1 つは、`anchorTime` から、その歴史の錨の終わりまで。 */
   readonly interval: TimeInterval;
 }
 
 /**
- * {@link rewriteFeatureColorsAtTime} が `featureIds` の色を書くとき、色が届く記録と、その色が効く区間（純粋）。地物ごとに、
- * `anchorTime` に効いている歴史の錨の記録（`anchorTime` から、その歴史の錨の効く終わりまで）と、`intoLaterAnchors` の地物なら
- * 同じ色の後の年の歴史の錨の記録。その年に記録の無い地物は入らない。自動配色が、色の効く期間の隣を調べるのに使う。
+ * {@link rewriteFeatureColorsAtTime} で書き込んだ色が反映される記録と、その期間を地物ごとに返す。
+ * 自動配色が隣接する地物を調べるのに使う。その年に記録の無い地物は含まれない。純粋関数。
  */
 export function colorWriteSpans(
   histories: readonly FeatureHistory[],
@@ -328,8 +316,8 @@ export function colorWriteSpans(
 }
 
 /**
- * `featureId` の歴史の位置を、系列の並びを 1 度だけ走査して参照できるようにする（純粋関数）。色だけの書き込みは既存の
- * 地物の色を変えるだけなので、`anchorTime` に地物が存在しなければ undefined。
+ * `featureId` の系列の位置を引く表。系列を調べるのは 1 度だけ。`anchorTime` に無ければ
+ * undefined。
  */
 function createHistoryLocator(
   histories: readonly FeatureHistory[],
@@ -344,7 +332,7 @@ function createHistoryLocator(
   };
 }
 
-/** 1 つの系列の中で、`featureId` の色を `anchorTime` から書き替えた系列（純粋）。 */
+/** 1 つの系列の、`featureId` の色を `anchorTime` から書き換えたもの。純粋。 */
 function recolorSeriesAt(
   history: FeatureHistory,
   featureId: FeatureId,
@@ -358,14 +346,12 @@ function recolorSeriesAt(
     (effective): Anchor => {
       const base = snapshotOrEmpty(effective);
       const target = base.features.find((f) => f.id === featureId);
-      // Recolour the EXISTING feature in place only; never append a foreign one
-      // (what makes the narrow signature safe — no id / geometry escape hatch).
+      // もうある地物の色だけを変え、新しい地物は足さない。
       const features =
         target === undefined
           ? base.features
           : base.features.map((f) => (f.id === featureId ? withColor(f, color) : f));
-      // Colour-only edit: the referenced vertices are unchanged, so reuse the base
-      // store pruned to exactly what the features cite (identical set; no orphan).
+      // 頂点は変わらないので、元の頂点を使う。
       const store = pruneVertexStore(base.vertices, features);
       return anchorFor(features, store, history.featureId, anchorTime);
     },

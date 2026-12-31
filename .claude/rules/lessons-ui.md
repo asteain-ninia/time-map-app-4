@@ -74,7 +74,7 @@ paths:
 
 ### 5.24 確定ハンドラには no-op ガードを入れる
 - 正しい道: blur/Enter のように値が変わらなくても発火する確定ハンドラを undo 履歴付きコマンドへ載せるときは、確定値が現在状態（baseline）と一致するなら実行しない。baseline はフォーム同期と同一ソースから導出する。
-- 誤った道の兆候: 何も変えていないのに undo の項目が増える（不要な undo エントリ）。空文字と未設定のように、比較の前に形を揃えていない（`detail-document.ts` は書き込み時と同じ空の形で比較する）。
+- 誤った道の兆候: 何も変えていないのに undo の項目が増える（不要な undo エントリ）。空文字と未設定のように、比較の前に形を揃えていない（`edit-intent.ts` の `isNoOpEdit` は、メモが無いことを空文字に直してから比較する）。
 - 確かめ方: `src/domain/command/history.test.ts`、`src/domain/__bughunt__/time-anchor-history-undo-redo.property.test.ts`、`e2e/anchor-edit-time.spec.ts`（値が同じなら保存ボタンが押せない）。
 
 ### 5.34 コンポーネント間データ受け渡しは契約を型で明示する
@@ -159,7 +159,7 @@ paths:
 - 誤った道の兆候: 上限幅を計算しただけで、幅の配分は `flex: 1 1 auto` に任せている（基準幅に比例して縮む。160px の見込みが実際には 189〜204px となり、設定欄が 36px 狭くなった）。いちばん右の「≫」が `overflow: hidden` の外へはみ出し、ウィンドウ幅 1024〜1200px で折りたたんだ中身を操作できない。
 - 確かめ方: 折りたたみが発生する状態にし（ツールを選択する・測量 ON）、複数のウィンドウ幅で区画と部品の矩形を突き合わせてはみ出し 0 件を確認する。親の `scrollWidth` だけでは足りない（実測: `overflow: hidden` でも右へはみ出す子は数える。設定欄 136px に幅 2000 の子を追加すると 2097。左へはみ出す子と、自分の中で切られて縮む子は数えない）。開くボタン自身もチェック対象に含める。`e2e/inc5-shell.spec.ts` の「手直し D3」、`e2e/inc6-rail.spec.ts` の `overflowingChildren`、`src/ui/shell/shell-layout.test.ts`、`src/ui/time/rail-fold.test.ts`。
 
-### 5.75 打鍵を止める関門は、打鍵ごとに書くと必ず 1 つ漏れる ―― 入口 1 か所で止める
+### 5.75 打鍵を止める判定は、打鍵ごとに書くと必ず 1 つ漏れる ―― 入口 1 か所で止める
 - 正しい道: 止める理由（ダイアログ・読み取り専用・入力欄のフォーカス）は状態の性質なので、判定関数を 1 つにして `keydown` の先頭で通す（`confirmBlocksToolKey(open, key)`。通すのは Escape だけ）。下書きの確認ダイアログを持つツール（add / knife / drill / ring-edit）は必ず通す。
 - 誤った道の兆候: ツールの `keydown` が Escape のときだけダイアログを確認している（ダイアログの中の `Ctrl+Z` で頂点が減り、`Enter` で形が確定し、［続ける］でも戻らない）。グローバルなイベント振り分けを止めただけで、ツールの window リスナーが受け取っており、ステータス行に「いま使えません」と表示しながら操作が有効になっている。
 - 確かめ方: 状態とキー（Ctrl+Z・Enter・Delete・Backspace）の全組み合わせを確認し、ステータス行の文と実際の結果を突き合わせる。`e2e/inc5-shell.spec.ts`（2207 行付近）、`src/ui/add/AddToolController.test.tsx`（1361 行付近）、`src/ui/shell/focus-guard.test.ts`、`src/ui/a11y/modal-registration.test.tsx`。
@@ -187,7 +187,7 @@ paths:
 ### 5.84 `flex-basis` は `min-width: auto` に負ける ―― 予算を嵌めたつもりで嵌まっていない
 - 正しい道: 固定幅を設定する区画には `min-width: 0` を併記し、TS 側の上限幅の定数と CSS の `flex-basis` が同じ値であることを全部（12 個あれば 12 個）契約テストで突き合わせる。
 - 誤った道の兆候: `flex: 0 0 76px` だけで固定できたことにする（「ステップ単位」が予算 76px に対して実寸 100.8px）。「予算どおりなら収まるはず」の窓幅で右端がはみ出す（5.74 の再発）。契約テストが一部だけを確認している（7 個だけ確認して残り 5 個がずれていた）。
-- 確かめ方: `src/ui/shell/shell-layout.test.ts`（519 行の 12 個の突き合わせ、541 行の `min-width: 0`）。
+- 確かめ方: `src/ui/shell/shell-layout.test.ts` の「まとまりの幅は `rail-fold.ts` の見積りと同じ数を嵌める」（12 個の突き合わせ）と「まとまりは中身の最小幅で押し広がらない」（`min-width: 0`）。
 
 ### 5.85 押した瞬間に走る同期の確定は、1 コマ描かせてからでないと進行表示が出ない
 - 正しい道: フラグを立てる → `requestAnimationFrame` で 1 フレーム描画する → `setTimeout` で実行する、の順にする（`src/ui/shell/useDeferredCommit.ts`）。二重実行を防ぐ判定は確定を実行する関数の入口 1 か所（5.29）に置き、フラグは `state` と `ref` の両方で保持する。
@@ -235,7 +235,7 @@ paths:
 - 確かめ方: `eslint.config.js` の `no-restricted-syntax`（エラー）と `src/ui/shell/ui-text-tables.test.ts`（ソース走査）。文字の範囲・表・除外の一覧は `scripts/ui-text-rule.mjs` の 1 か所だけに書く。用語集の「出さない語」は `FORBIDDEN_TERMS` に枠がある（いまは空）。
 
 ### 5.101 束ねの `.ports` をそのまま渡すと、重なりの検出は空のまま通る
-- 正しい道: 確定は束ねの `startProcess`（`bindPortsToProposal` が提案の年へ検出を結び直す）と `applyResolutionsWithProgressFor` を通す。前段の関門（`confirmRelease` の世界の外・半周の辺）を残すときは `runProcess` で渡す（`src/domain/editing/edit-flow.ts`、`src/ui/tool-bootstraps.ts` の `createRingEditBootstrap`、`src/ui/map/mount/hit-test.ts` の編集セッション）。検出の範囲を絞るなら、変わりうるものの単位で比べる（`src/ui/consistency-overlap-detector.ts` の `introducedOverlapsDetector`。形の変わった面は結果の状態から決める。§5.6 / §5.97）。
+- 正しい道: 確定は束ねの `startProcess` か `startProcessWithProgress`（どちらも `bindPortsToProposal` が提案の年へ検出を結び直す）と `applyResolutionsWithProgressFor` を通す。前段の検査（世界の外・半周の辺）は、提案を作る `prepareRelease` が行う（`src/domain/editing/edit-flow.ts`、`src/ui/tool-bootstraps.ts` の `createRingEditBootstrap`）。`src/ui/map/mount/hit-test.ts` の編集セッションは、道具ごとの `startProcessFor` で渡す。検出の範囲を絞るなら、変わりうるものの単位で比べる（`src/ui/consistency-overlap-detector.ts` の `introducedOverlapsDetector`。形の変わった面は結果の状態から決める。§5.6 / §5.97）。
 - 誤った道の兆候: `ports: binding.ports` を確定の入口へ渡す。束ねの `.ports` の `detectSpatial` は空を返す。単体テストも E2E テストも成功したまま、重なる形が記録される（輪郭の道具で 8E まで見逃し、閉じた B84 の根拠にもなった。頂点のドラッグ・面の移動も同じ形で見逃していた＝B98）。「重なりで止まったことが無い」を「止まらなくてよい」と解釈する。
 - 確かめ方: その確定で重なる形を実際に作り、パネルが出ることを E2E テストで確認する。`e2e/inc8e-ring-conflict.spec.ts`（輪郭の道具）、`e2e/inc8e-drag-conflict.spec.ts`（頂点のドラッグ・面の移動・共有頂点・穴と飛び地の頂点）。
 - 検査: 一部だけ。`src/ui` で `ports:` へ束ねの `.ports` をそのまま渡す形と展開して渡す形は、`src/test-support/test-lesson-b94.test.ts` の「§5.101」が失敗する。変数に受けてから渡す形は検出しないので、手動で確認する。

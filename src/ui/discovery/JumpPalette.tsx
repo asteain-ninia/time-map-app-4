@@ -1,13 +1,5 @@
-// 「検索して移動」（Ctrl+P。設計書 §C.2 の 26 / §I.2）。
-//
-// **全機能への保険の経路**。地物名・年・コマンドを 1 本の入力で探して飛ぶ。
-// 絞り込みの規則は `jump-palette.ts` に 5 つ固定してある（ここは器と結線だけ）。
-//
-// **C10 の罠を作り直さない**: 現状の「地物を検索」は年を属性の検索対象に入れているので、
-// 数字 1 文字でほぼ全件が一致する。ここは「数字だけなら年の候補しか出さない」を
-// 純関数の側で固定してあり、この器はその結果を並べるだけである。
-//
-// **母集団は一覧と同じ 1 本**（E-6 / N-41 の解消）。表示条件を通った地物だけが候補に出る。
+// 「検索して移動」（Ctrl+P）。地物名・年・コマンドを 1 つの欄で探す。絞り込みの規則は
+// `jump-palette.ts`。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
@@ -50,12 +42,9 @@ export interface JumpPaletteProps<S> {
   readonly onClose: () => void;
   /** 地物へ飛んだときに視点を合わせる（一覧の行と同じ 1 本）。 */
   readonly onFocusFeatureCamera?: (featureId: FeatureId) => void;
-  /** 年を移る口（B541）。省略すると店の `setCurrentTime` を直接呼ぶ。 */
+  /** 年を移る口。省略すると店の `setCurrentTime` を直接呼ぶ。 */
   readonly onMoveTime?: MoveTime;
-  /**
-   * 「ほかに n 件」を選んだときのコールバック（手直し C3）。入力した語を一覧の絞り込み欄へ入れて、
-   * その区画へフォーカスを移す。**DOM を名前で探さない**ための最小限のインターフェースである。
-   */
+  /** 「ほかに n 件」を選んだとき。入力した語を一覧の絞り込み欄へ入れてフォーカスを移す。 */
   readonly onShowInList?: (query: string) => void;
 }
 
@@ -77,7 +66,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
   const displayControl = useStore(store, (s) => s.displayControl);
   const mode = useStore(store, (s) => s.mode);
   const activeTool = useStore(store, (s) => s.activeTool);
-  // 時間軸の範囲（2026-09-06、2 回目の手直し）。範囲外の年は押せない候補にする。
+  // 時間軸の範囲。範囲外の年は押せない候補にする。
   const timelineMin = useStore(store, (s) => s.timelineMin);
   const timelineMax = useStore(store, (s) => s.timelineMax);
 
@@ -86,13 +75,13 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const ime = useImeComposition();
   const panelRef = useRef<HTMLDivElement | null>(null);
-  // 閉じたら開いた所へ焦点を戻す（バグ狩り 2026-11-08 の 3 回目 1-8）。
+  // 閉じたら開いた所へ焦点を戻す。
   const { publishOpener } = useRestoreFocusOnClose(open, panelRef);
-  /** 開くたびに 1 つ進む。コマンドの一覧を組み直す合図（手直し C1）。 */
+  /** 開くたびに 1 つ進む。コマンドの一覧を組み直す合図。 */
   const [openNonce, setOpenNonce] = useState(0);
 
-  // 開くたびに空から始める（教訓 5.2: 一時的 UI 状態は全経路で捨てる）。変換中に外側をクリックして
-  // 閉じると欄が消えて compositionend が来ないので、変換中のフラグもここで解除する。
+  // 開くたびに空から始める。変換中に閉じると compositionend が来ないので、変換中のフラグもここで
+  // 解除する。
   useEffect(() => {
     if (!open) return;
     setQuery('');
@@ -102,12 +91,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     inputRef.current?.focus();
   }, [open, ime]);
 
-  // **閉じる契機**（手直し C2 / K-5。表示 ▾ とまったく同じ作法）。
-  //
-  // 旧版は Escape を入力欄の onKeyDown でしか拾っていなかったので、**外を押して
-  // 焦点が body へ行くと Escape も効かず**、しかも開いているあいだは大域の鍵盤が
-  // すべて止まる（shortcutsSuspended）ので、閉じる手段が 1 つも無くなった。
-  // document を capture で聞けば、焦点がどこにあっても閉じられる。
+  // Escape は document で聞く。入力欄だけで聞くと、外を押してフォーカスが外れたときに閉じられない。
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: PointerEvent): void => {
@@ -118,7 +102,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     };
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
-      // 日本語変換を取り消す Escape は、閉じるではない（欄の onKeyDown と同じ 1 本）。
+      // 日本語変換を取り消す Escape では閉じない。
       if (ime.isComposingNative(e)) return;
       e.stopPropagation();
       e.preventDefault();
@@ -132,8 +116,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     };
   }, [open, onClose, ime]);
 
-  // ツール・モードが変わったら閉じる（K-5: 一時的 UI 状態は全経路で捨てる）。開いたままモードが
-  // 変わると、並んでいる候補の可否が予告なく変わってしまう。
+  // ツール・モードが変わったら閉じる。候補の可否が変わるため。
   const contextRef = useRef({ mode, activeTool });
   useEffect(() => {
     const prev = contextRef.current;
@@ -143,20 +126,14 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     onClose();
   }, [open, mode, activeTool, onClose]);
 
-  /**
-   * 候補の母集団。**一覧とまったく同じ 1 つの処理**（表示条件を通った地物だけ）で、同名の見分けも
-   * 台帳と同じ規則から作る（設計書 §C.2 の 26 の規則 3）。開いている間だけ組み立てる
-   * （閉じているのに毎フレーム組み立てない）。
-   */
+  /** 候補の地物。母集団と同名の見分けは一覧と同じで、開いている間だけ組み立てる。 */
   const features = useMemo(() => {
     if (!open) return [];
     const root = getRoot();
     const time = getTime();
     const all = featuresAt(root, time);
     const resolution = resolveDisplayFor(root, time, displayControl);
-    // **母集団は一覧とまったく同じ 1 本**（手直し B1 と同じ判断）。表示条件で隠れて
-    // いる地物も候補に出す ―― Ctrl+P は「全機能への保険の経路」なので、隠したものへ
-    // 辿り着けないと保険にならない。選べば「必ず描く」で地図にも出る（設計書 §D.6）。
+    // 表示条件で隠れている地物も候補に出す。
     const hiddenReasons = hiddenReasonsUnderFilter(resolution, filter, all);
     const dup = duplicateNamedIds(all);
     const points =
@@ -179,17 +156,11 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
   }, [open, getRoot, getTime, domain, currentTime, filter, displayControl]);
 
   /**
-   * 打てるコマンド（規則 4: > を先頭に付けたときだけ候補に出る）。
+   * 実行できるコマンド。
    *
-   * **開くたびに組み直す**（手直し C1）。registry は合成ルートが 1 回だけ作る
-   * オブジェクトで、中身（登録簿）はあとから effect で埋まる。[registry] を依存に
-   * すると **初回描画の空の登録簿が凍って**、> を打っても候補が永久に 0 件になる
-   * （教訓 5.5 の裏面: 参照が変わらない入れ物の、変わる中身に依存している）。
-   * 開閉とモードも依存に入れて、開くたびにいまの可否で数え直す。
-   *
-   * **可否は resolveCommandEnabled で見る**（K-6）。registry.isRunnable だけだと
-   * 権限の軸（読むだけ）を通らないので、削除や面を描くが読むだけの状態でも候補に
-   * 出て、しかも実行できてしまう。
+   * 開くたびに組み直す。registry の中身は後から effect で埋まるので、[registry] だけに依存すると
+   * 初回の空のまま止まる。可否は resolveCommandEnabled で見る。registry.isRunnable だけだと、
+   * 閲覧モードで実行できない削除なども候補に出る。
    */
   const commands = useMemo(
     () =>
@@ -201,7 +172,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
     [registry, mode, openNonce],
   );
 
-  const result = useMemo(
+  const candidates = useMemo(
     () =>
       jumpCandidates({
         query,
@@ -220,7 +191,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
   const activeCandidateRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     activeCandidateRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [open, result, active]);
+  }, [open, candidates, active]);
 
   const run = useCallback(
     (candidate: JumpCandidate | undefined): void => {
@@ -228,20 +199,17 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
       const s = store.getState();
       switch (candidate.kind) {
         case JUMP_CANDIDATE_KIND.Year:
-          // 範囲外の年は押せない候補なので、鍵盤の Enter でも動かさない（2026-09-06）。
+          // 範囲外の年は押せない候補なので、鍵盤の Enter でも動かさない。
           if (candidate.outOfTimeline) break;
           (onMoveTime ?? s.setCurrentTime)(timePointYear(candidate.year), TIME_CHANGE_SOURCE.NumericJump);
           break;
         case JUMP_CANDIDATE_KIND.Feature:
-          // 選択とカメラは **一覧の行とまったく同じ 1 本**を通す（教訓 5.29）。
           s.setActiveFeature(candidate.featureId);
           onFocusFeatureCamera?.(candidate.featureId);
           break;
         case JUMP_CANDIDATE_KIND.Command: {
           const id = candidate.commandId as CommandId;
-          // **権限の関門を必ず通す**（手直し C1 / K-6）。registry.dispatch を直接
-          // 呼ぶと「読むだけ」の軸を通らないので、読むだけの状態から削除が走る。
-          // メニューとショートカットが通しているのと同じ 1 本を通す。
+          // 可否をここでも確かめる。registry.dispatch を直接呼ぶと、閲覧モードから削除が走る。
           if (!resolveCommandEnabled(id, { runnable: registry.isRunnable(id), mode })) {
             // 断る理由は打鍵と同じ判定で分ける（対象が無いだけのときに「読むだけ」と言わない）。
             registry.reportRefusal(
@@ -256,7 +224,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
           break;
         }
         case JUMP_CANDIDATE_KIND.More:
-          // 「ほかに n 件」＝ 打った語で一覧を絞り込み、一覧へ焦点を移す（手直し C3）。
+          // 「ほかに n 件」＝ 打った語で一覧を絞り込み、一覧へ焦点を移す。
           onShowInList?.(candidate.query);
           break;
       }
@@ -267,8 +235,6 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
 
   if (!open) return null;
 
-  const candidates = result.candidates;
-
   return (
     <div
       className="jump-palette"
@@ -276,7 +242,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
       aria-label={JUMP_STRINGS.title}
       data-testid="jump-palette"
       ref={panelRef}
-      // 開いている間はショートカットキーを止めるので、Tab も後ろの画面へ出さない（B881）。
+      // 開いている間はショートカットキーを止めるので、Tab も後ろの画面へ出さない。
       onKeyDown={(e) => {
         if (panelRef.current !== null) wrapTabInside(e, panelRef.current);
       }}
@@ -295,13 +261,9 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
         }}
         {...ime.handlers}
         onKeyDown={(e) => {
-          // 日本語変換を確定する Enter・取り消す Escape は、跳ぶ・閉じるではない（素性欄と同じ 1 本）。
+          // 日本語変換の Enter・Escape では、移動も閉じるもしない。
           if (ime.isComposing(e)) return;
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
-          } else if (e.key === 'ArrowDown') {
+          if (e.key === 'ArrowDown') {
             e.preventDefault();
             setActive((v) => Math.min(v + 1, Math.max(candidates.length - 1, 0)));
           } else if (e.key === 'ArrowUp') {
@@ -340,8 +302,6 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
           ))}
         </ul>
       )}
-      {/* **閉じるボタンを置く**（手直し C2）。外を押しても Escape でも閉じるが、
-          閉じ方が分かる形が画面に 1 つも無いのは C9 の①（出口の無い状態）である。 */}
       <button
         type="button"
         className="jump-palette__close"
@@ -354,7 +314,7 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
   );
 }
 
-/** 候補の鍵（React の key と `data-testid` の末尾）。 */
+/** 候補の鍵。 */
 function candidateKey(c: JumpCandidate): string {
   switch (c.kind) {
     case JUMP_CANDIDATE_KIND.Year:

@@ -4,7 +4,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import type { VertexStore } from '../vertex';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
-import { resolveAt } from '../anchor-series';
+import { resolveAt, endTime } from '../anchor-series';
 import { compare, isWithin } from '../time/normalized';
 import { subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
 import { directDomainReading, existenceIndexOf, existenceIntervals, existingChildIntervals, existingSliceAt, type ExistenceIndex, type Slice } from './existence';
@@ -57,7 +57,10 @@ export function soleDirectDomainAt(
   return { domain, vertices, stopsAt: boundariesAfter(histories, [id, domain.id], time, calendar)[0]?.at ?? null };
 }
 
-/** 地物 `ids` の、`time` より新しい歴史の錨の始まりと終わり（古い順）。`starts` は、その年に始まる錨があるか。 */
+/**
+ * 地物 `ids` の、`time` より新しい歴史の錨の始まりと終わり（古い順）。`starts` は、
+ * その年に始まる歴史の錨があるか。
+ */
 function boundariesAfter(
   histories: readonly FeatureHistory[],
   ids: readonly FeatureId[],
@@ -66,7 +69,7 @@ function boundariesAfter(
 ): readonly { readonly at: TimePoint; readonly starts: boolean }[] {
   const all = ids.flatMap(id => histories.find(h => h.featureId === id)?.series.entries ?? []).flatMap(({ start, end }) => [
     { at: start, starts: true },
-    ...(end === null ? [] : [{ at: end, starts: false }]),
+    ...(end === null ? [] : [{ at: endTime(end), starts: false }]),
   ]);
   return all.filter(b => compare(b.at, time, calendar) > 0)
     .sort((a, b) => compare(a.at, b.at, calendar) || Number(b.starts) - Number(a.starts))
@@ -79,13 +82,17 @@ export interface LaterShape {
   /** 形を持つ記録。集約地物の年の国なら直轄領。 */
   readonly leaf: LeafFeature;
   readonly vertices: VertexStore;
-  /** 歴史の錨が始まる年か。偽なら、国の記録だけが終わる年（形の編集が止まる年。{@link soleDirectDomainAt} の `stopsAt`）。 */
+  /**
+   * 歴史の錨が始まる年か。偽なら、国の記録だけが終わる年（{@link soleDirectDomainAt} の
+   * `stopsAt`）。
+   */
   readonly anchored: boolean;
 }
 
 /**
- * 地物 `id` の、`time` より新しい年の形の記録（古い順）。`time` に直轄領だけの国なら、国と直轄領の両方の歴史の錨を見て、
- * 国が末端地物の年は国自身の形、ほかの年は直轄領の形を返す。最初の年は、形の編集が止まる年（`stopsAt`）と同じになる。
+ * 地物 `id` の、`time` より新しい年の形の記録（古い順）。`time` に直轄領だけの国なら、
+ * 国と直轄領の両方の歴史の錨を見て、国が末端地物の年は国の形、ほかの年は直轄領の形を返す。
+ * 最初の年は、形の編集が止まる年（`stopsAt`）と同じになる。
  */
 export function laterShapesOf(
   histories: readonly FeatureHistory[],
@@ -114,7 +121,7 @@ export function shapeOwnerAt(histories: readonly FeatureHistory[], id: FeatureId
   return soleDirectDomainAt(histories, id, time, calendar)?.domain.id ?? id;
 }
 
-// 同じ国と形からは同じ地物を返す。別の年の断面と参照で比べる箇所でも、編集と区別できる。
+// 同じ国と形からは同じ地物を返す。別の年のデータと参照で比べる箇所でも、編集と区別できる。
 const copies = new WeakMap<AggregateFeature, WeakMap<LeafFeature, LeafFeature>>();
 
 export function singleArea(country: AggregateFeature, domain: LeafFeature): LeafFeature {
@@ -143,7 +150,7 @@ function singleAreaReplacements(features: readonly Feature[]): ReadonlyMap<Featu
   return replacements;
 }
 
-/** 断面 `features` の地物 `feature` の、地図での姿。国と 1 枚の面で見せる直轄領なら国、ほかは `feature` のまま。 */
+/** 地物 `feature` の、地図での姿。国と 1 枚の面で見せる直轄領なら国、ほかは `feature` のまま。 */
 export function displayedAs(features: readonly Feature[], feature: Feature): Feature {
   if (!isDirectDomainLeaf(feature)) return feature;
   const country = features.find(f => f.id === feature.parentId);
@@ -153,8 +160,8 @@ export function displayedAs(features: readonly Feature[], feature: Feature): Fea
 }
 
 /**
- * 地物 `features` を、地図に出る形（直轄領だけの国は 1 枚の面）で返す。合体と所属変更は記録の形の地物を扱うので、対象に
- * できるかの判定と、名前・種類・一覧の表示にだけ使う。
+ * 地物 `features` を、地図に出る形で返す（直轄領だけの国は 1 枚の面）。結合と所属の変更は記録の
+ * 形の地物を扱うので、対象にできるかの判定と、名前・種類・一覧の表示にだけ使う。
  */
 export function displayedFeatures(features: readonly Feature[]): readonly Feature[] {
   const replacements = singleAreaReplacements(features);

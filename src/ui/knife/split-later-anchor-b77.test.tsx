@@ -18,7 +18,13 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '.
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
 import { executeSplit } from '../../domain/knife/split-geometry';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import {
+  CAL,
+  DEFAULT_BASEMAP,
+  DEFAULT_SETTINGS,
+  DEFAULT_UI_SETTINGS,
+  projectOf,
+} from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
@@ -30,7 +36,7 @@ import { featuresAt, verticesAt } from '../live-lookup';
 import { applyToEnd } from '../../test-support/apply-to-end';
 import { splitOnScreen } from '../../test-support/screen-proposals';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const vertex = (id: string, lon: number, lat: number): Vertex =>
   createVertex(asVertexId(id), createCoordinate(lon, lat));
 const leaf = (id: string, name: string, ids: readonly string[], parentId?: string): LeafFeature =>
@@ -92,29 +98,19 @@ const LATER: Record<string, readonly [LeafFeature, readonly Vertex[]]> = {
   ],
 };
 
-function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, splitYear = 1500, emptyAt?: number) {
-  const [later, laterVertices] = LATER[kind]!;
-  const root: DomainRoot = {
-    histories: [
-      history('P', [
-        [1000, leaf('P', 'P', RING), P_VERTICES, firstEnd],
-        ...(emptyAt === undefined ? [] : [[emptyAt, null, []] as const]),
-        [2000, later, laterVertices],
-      ]),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-  const at = timePointYear(splitYear);
-  const target = featuresAt(root, at).find((f) => f.id === asFeatureId('P'));
-  if (target?.kind !== FEATURE_KIND.Leaf) throw new Error('P が居ない');
+/** `target` を `year` 年に線で分割する、確定の手続きを始める。全部の角が `inherits` を満たす片を元の地物が継ぐ。 */
+function startSplit(
+  root: DomainRoot,
+  targetId: string,
+  year: number,
+  line: readonly (readonly [number, number])[],
+  inherits: (corner: { readonly lon: number; readonly lat: number }) => boolean,
+) {
+  const at = timePointYear(year);
+  const target = featuresAt(root, at).find((f) => f.id === asFeatureId(targetId));
+  if (target?.kind !== FEATURE_KIND.Leaf) throw new Error(`${targetId} が居ない`);
   const store = verticesAt(root, at);
-  const result = executeSplit(
-    target,
-    store,
-    createOpenKnifeLine([createCoordinate(-5, 10), createCoordinate(21, 10)]),
-  );
+  const result = executeSplit(target, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat))));
   if (result === undefined) throw new Error('分割できない');
   let n = 0;
   const ids = {
@@ -126,9 +122,7 @@ function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, split
     target,
     store: store.byId,
     result,
-    choice: createInheritanceChoiceAt(
-      (result.pieces).findIndex((piece) => piece.area.flat(2).every((q) => q.lat <= 10)),
-    ),
+    choice: createInheritanceChoiceAt(result.pieces.findIndex((piece) => piece.area.flat(2).every(inherits))),
     nonInherited: { attributes: createBasicAttributes('Q', 0, 9999), color: COLOR },
     ids,
   });
@@ -139,23 +133,38 @@ function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, split
     nextRingId: ids.nextRingId,
   });
   const first = binding.startProcess(edit);
-  let final = first;
-  if (first.status === PROCESS_STATUS.ConflictsPending) {
-    const priorityId: FeatureId = priority === 'P' ? asFeatureId('P') : proposal.newFeatures[0]!.id;
-    final = applyToEnd(binding, edit)(
-      first.conflicts.map((conflict) => ({
-        conflictId: conflict.id,
-        priorityFeatureId: priorityId,
-        adjustFeatureId:
-          conflict.a.featureId === priorityId ? conflict.b.featureId : conflict.a.featureId,
-      })),
-    );
-  }
+  const pieceId = proposal.newFeatures[0]!.id;
+  /** 重なりで止まっていれば、どれも `priorityId` を優先して最後まで進める。 */
+  const favoring = (priorityId: FeatureId) =>
+    first.status !== PROCESS_STATUS.ConflictsPending
+      ? first
+      : applyToEnd(binding, edit)(
+          first.conflicts.map((conflict) => ({
+            conflictId: conflict.id,
+            priorityFeatureId: priorityId,
+            adjustFeatureId:
+              conflict.a.featureId === priorityId ? conflict.b.featureId : conflict.a.featureId,
+          })),
+        );
+  return { first, pieceId, favoring };
+}
+
+function splitAt1500(kind: string, priority: 'P' | 'Q', firstEnd?: number, splitYear = 1500, emptyAt?: number) {
+  const [later, laterVertices] = LATER[kind]!;
+  const root: DomainRoot = projectOf([
+    history('P', [
+      [1000, leaf('P', 'P', RING), P_VERTICES, firstEnd],
+      ...(emptyAt === undefined ? [] : [[emptyAt, null, []] as const]),
+      [2000, later, laterVertices],
+    ]),
+  ]);
+  const { first, pieceId, favoring } = startSplit(root, 'P', splitYear, [[-5, 10], [21, 10]], (q) => q.lat <= 10);
+  const final = favoring(priority === 'P' ? asFeatureId('P') : pieceId);
   const present = (year: number): string[] =>
     final.status === PROCESS_STATUS.Committed
       ? featuresAt(final.state, timePointYear(year)).map((f) => String(f.id)).sort()
       : [];
-  return { first, final, pieceId: String(proposal.newFeatures[0]!.id), present };
+  return { first, final, pieceId: String(pieceId), present };
 }
 
 describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）', () => {
@@ -228,61 +237,18 @@ describe('B77: 後の年の錨がある分割（所有者の裁定 2026-12-22）
   function splitAt1500KeepingP(laterShapes: readonly (readonly [year: number, west: number, east: number])[]) {
     const later = (west: number, east: number) =>
       [vertex('p0', west, 0), vertex('p1', east, 0), vertex('p2', east, 20), vertex('p3', west, 20)];
-    const root: DomainRoot = {
-      histories: [
-        history('P', [
-          [1000, leaf('P', 'P', RING), P_VERTICES],
-          ...laterShapes.map(([year, west, east]) => [year, leaf('P', 'P', RING), later(west, east)] as const),
-        ]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
-    const at = timePointYear(1500);
-    const target = featuresAt(root, at).find((f) => f.id === asFeatureId('P'));
-    if (target?.kind !== FEATURE_KIND.Leaf) throw new Error('P が居ない');
-    const store = verticesAt(root, at);
-    const result = executeSplit(
-      target,
-      store,
-      createOpenKnifeLine([createCoordinate(10, -5), createCoordinate(10, 21)]),
-    );
-    if (result === undefined) throw new Error('分割できない');
-    let n = 0;
-    const ids = {
-      nextFeatureId: () => asFeatureId(`piece-${String((n += 1))}`),
-      nextVertexId: () => asVertexId(`cut-v-${String((n += 1))}`),
-      nextRingId: () => asRingId(`cut-r-${String((n += 1))}`),
-    };
-    const proposal = splitOnScreen(root, at, {
-      target,
-      store: store.byId,
-      result,
-      choice: createInheritanceChoiceAt(
-        (result.pieces).findIndex((piece) => piece.area.flat(2).every((q) => q.lon >= 10)),
-      ),
-      nonInherited: { attributes: createBasicAttributes('Q', 0, 9999), color: COLOR },
-      ids,
-    });
-    const edit = toEditProposal(proposal, at);
-    const binding = createLiveKnifeBinding({
-      getRoot: () => root,
-      nextVertexId: ids.nextVertexId,
-      nextRingId: ids.nextRingId,
-    });
-    const first = binding.startProcess(edit);
-    if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`重なりで止まらない: ${first.status}`);
-    const final = applyToEnd(binding, edit)(
-      first.conflicts.map((conflict) => ({
-        conflictId: conflict.id,
-        priorityFeatureId: asFeatureId('P'),
-        adjustFeatureId: proposal.newFeatures[0]!.id,
-      })),
-    );
+    const root: DomainRoot = projectOf([
+      history('P', [
+        [1000, leaf('P', 'P', RING), P_VERTICES],
+        ...laterShapes.map(([year, west, east]) => [year, leaf('P', 'P', RING), later(west, east)] as const),
+      ]),
+    ]);
+    const split = startSplit(root, 'P', 1500, [[10, -5], [10, 21]], (q) => q.lon >= 10);
+    if (split.first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`重なりで止まらない: ${split.first.status}`);
+    const final = split.favoring(asFeatureId('P'));
     if (final.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${final.status}`);
     const state = final.state;
-    const pieceId = String(proposal.newFeatures[0]!.id);
+    const pieceId = String(split.pieceId);
     const present = (year: number): string[] => featuresAt(state, timePointYear(year)).map((f) => String(f.id)).sort();
     const pieceLons = (year: number): number[] => {
       const piece = featuresAt(state, timePointYear(year)).find((f) => String(f.id) === pieceId);
@@ -350,18 +316,13 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
     featuresAt(root, timePointYear(year)).map((f) => String(f.id)).sort();
 
   it('重なりの期間が終わる年からは、元の形で戻る', () => {
-    const root: DomainRoot = {
-      histories: [
-        history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3']), A_VERTICES]]),
-        history('B', [
-          [1000, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES],
-          [2500, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES],
-        ]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3']), A_VERTICES]]),
+      history('B', [
+        [1000, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES],
+        [2500, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES],
+      ]),
+    ]);
     const result = resolve(root, 2000);
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -373,15 +334,10 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   });
 
   it('その年に生まれた面が全域を失うと、持ち主の居ない歴史を残さない', () => {
-    const root: DomainRoot = {
-      histories: [
-        history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3']), A_VERTICES]]),
-        history('B', [[1500, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES]]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3']), A_VERTICES]]),
+      history('B', [[1500, leaf('B', 'B', ['b0', 'b1', 'b2', 'b3']), B_VERTICES]]),
+    ]);
     const result = resolve(root, null);
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -419,16 +375,11 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   it('唯一の州が全域を失うと、どの年にも存在しない国を残さない（範囲3・止める指摘1）', () => {
     const aVertices = [vertex('a0', 0, 0), vertex('a1', 10, 0), vertex('a2', 10, 20), vertex('a3', 0, 20)];
     const nVertices = [vertex('n0', -1, -1), vertex('n1', 11, -1), vertex('n2', 11, 21), vertex('n3', -1, 21)];
-    const root: DomainRoot = {
-      histories: [
-        history('P', [[1000, aggregate('P'), []]]),
-        history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3'], 'P'), aVertices]]),
-        history('N', [[1000, leaf('N', 'N', ['n0', 'n1', 'n2', 'n3']), nVertices]]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('P', [[1000, aggregate('P'), []]]),
+      history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3'], 'P'), aVertices]]),
+      history('N', [[1000, leaf('N', 'N', ['n0', 'n1', 'n2', 'n3']), nVertices]]),
+    ]);
     const result = resolveAt(root, 1000, 'N', 'A');
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -441,16 +392,11 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   it('国が前の年から居る形でも、下位領域の無い錨を残さない（範囲3・止める指摘1）', () => {
     const aVertices = [vertex('a0', 0, 0), vertex('a1', 10, 0), vertex('a2', 10, 20), vertex('a3', 0, 20)];
     const nVertices = [vertex('n0', -1, -1), vertex('n1', 11, -1), vertex('n2', 11, 21), vertex('n3', -1, 21)];
-    const root: DomainRoot = {
-      histories: [
-        history('P', [[1000, aggregate('P'), []]]),
-        history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3'], 'P'), aVertices]]),
-        history('N', [[1500, leaf('N', 'N', ['n0', 'n1', 'n2', 'n3']), nVertices]]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('P', [[1000, aggregate('P'), []]]),
+      history('A', [[1000, leaf('A', 'A', ['a0', 'a1', 'a2', 'a3'], 'P'), aVertices]]),
+      history('N', [[1500, leaf('N', 'N', ['n0', 'n1', 'n2', 'n3']), nVertices]]),
+    ]);
     const result = resolveAt(root, 1500, 'N', 'A');
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -475,15 +421,10 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
     root.histories.find((h) => String(h.featureId) === id)?.series.entries.map((e) => e.start.year) ?? [];
 
   it('全部覆われた面は、残した側が縮む切れ目から、覆われていない所だけで戻る（B661）', () => {
-    const root: DomainRoot = {
-      histories: [
-        history('A', [[1000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)]]),
-        history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('A', [[1000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)]]),
+      history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
+    ]);
     const result = resolveAt(root, 1500, 'A', 'B', [2000]);
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -497,19 +438,14 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   });
 
   it('次の切れ目でもまだ全部覆われていれば、その次の切れ目まで存在しない（B661）', () => {
-    const root: DomainRoot = {
-      histories: [
-        history('A', [
-          [1000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)],
-          [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 18, 20)],
-          [2500, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)],
-        ]),
-        history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('A', [
+        [1000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)],
+        [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 18, 20)],
+        [2500, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)],
+      ]),
+      history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
+    ]);
     const result = resolveAt(root, 1500, 'A', 'B', [2000, 2500]);
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -524,15 +460,10 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   });
 
   it('前の年から居る面は、覆われる期間だけ存在しない（B661）', () => {
-    const root: DomainRoot = {
-      histories: [
-        history('A', [[1500, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)]]),
-        history('B', [[1000, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('A', [[1500, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 20, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 0, 0, 10, 20)]]),
+      history('B', [[1000, leaf('B', 'B', ringOf('b')), box('b', 5, 5, 15, 15)]]),
+    ]);
     const result = resolveAt(root, 1500, 'A', 'B', [2000]);
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -546,15 +477,10 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   });
 
   it('日付変更線をまたぐ面でも、残した側が縮む切れ目から戻る（B661）', () => {
-    const root: DomainRoot = {
-      histories: [
-        history('A', [[1000, leaf('A', 'A', ringOf('a')), box('a', 170, 0, -170, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 170, 0, -178, 20)]]),
-        history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 175, 5, -175, 15)]]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('A', [[1000, leaf('A', 'A', ringOf('a')), box('a', 170, 0, -170, 20)], [2000, leaf('A', 'A', ringOf('a')), box('a', 170, 0, -178, 20)]]),
+      history('B', [[1500, leaf('B', 'B', ringOf('b')), box('b', 175, 5, -175, 15)]]),
+    ]);
     const result = resolveAt(root, 1500, 'A', 'B', [2000]);
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -567,20 +493,15 @@ describe('B77: 優先されなかった側が全域を失う年（分割・穴�
   });
 
   it('ただ 1 つの下位領域が覆われる期間だけ上位領域も存在せず、下位領域と一緒に戻る（B661）', () => {
-    const root: DomainRoot = {
-      histories: [
-        history('P', [[1000, aggregate('P'), []]]),
-        history('C', [[1000, leaf('C', 'C', ringOf('c'), 'P'), box('c', 0, 0, 10, 20)]]),
-        history('N', [
-          [1500, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 11, 21)],
-          [1800, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 12, 21)],
-          [2000, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 5, 21)],
-        ]),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainRoot = projectOf([
+      history('P', [[1000, aggregate('P'), []]]),
+      history('C', [[1000, leaf('C', 'C', ringOf('c'), 'P'), box('c', 0, 0, 10, 20)]]),
+      history('N', [
+        [1500, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 11, 21)],
+        [1800, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 12, 21)],
+        [2000, leaf('N', 'N', ringOf('n')), box('n', -1, -1, 5, 21)],
+      ]),
+    ]);
     const result = resolveAt(root, 1500, 'N', 'C', [1800, 2000]);
     expect(result).toBeDefined();
     if (result === undefined) return;
@@ -617,50 +538,8 @@ describe('新しい年に吸着した角を持つ面を古い年で分割する�
       snapMarks: [{ at: timePointYear(2000), from: asVertexId('a3'), to: asVertexId('b1') }],
       uiSettings: DEFAULT_UI_SETTINGS,
     };
-    const at = timePointYear(1000);
-    const target = featuresAt(root, at).find((f) => f.id === asFeatureId('A'));
-    if (target?.kind !== FEATURE_KIND.Leaf) throw new Error('A が居ない');
-    const store = verticesAt(root, at);
-    const result = executeSplit(
-      target,
-      store,
-      createOpenKnifeLine([createCoordinate(5, -1), createCoordinate(5, 11)]),
-    );
-    if (result === undefined) throw new Error('分割できない');
-    let n = 0;
-    const ids = {
-      nextFeatureId: () => asFeatureId(`piece-${String((n += 1))}`),
-      nextVertexId: () => asVertexId(`cut-v-${String((n += 1))}`),
-      nextRingId: () => asRingId(`cut-r-${String((n += 1))}`),
-    };
-    const proposal = splitOnScreen(root, at, {
-      target,
-      store: store.byId,
-      result,
-      choice: createInheritanceChoiceAt(
-        (result.pieces).findIndex((piece) => piece.area.flat(2).every((q) => q.lon >= 5)),
-      ),
-      nonInherited: { attributes: createBasicAttributes('Q', 0, 9999), color: COLOR },
-      ids,
-    });
-    const edit = toEditProposal(proposal, at);
-    const binding = createLiveKnifeBinding({
-      getRoot: () => root,
-      nextVertexId: ids.nextVertexId,
-      nextRingId: ids.nextRingId,
-    });
-    const first = binding.startProcess(edit);
-    let final = first;
-    if (first.status === PROCESS_STATUS.ConflictsPending) {
-      final = applyToEnd(binding, edit)(
-        first.conflicts.map((conflict) => ({
-          conflictId: conflict.id,
-          priorityFeatureId: asFeatureId('A'),
-          adjustFeatureId:
-            conflict.a.featureId === asFeatureId('A') ? conflict.b.featureId : conflict.a.featureId,
-        })),
-      );
-    }
+    const split = startSplit(root, 'A', 1000, [[5, -1], [5, 11]], (q) => q.lon >= 5);
+    const final = split.favoring(asFeatureId('A'));
     expect(final.status).toBe(PROCESS_STATUS.Committed);
     if (final.status !== PROCESS_STATUS.Committed) throw new Error('確定していない');
     const cited = (id: string, year: number): string[] => {
@@ -673,7 +552,7 @@ describe('新しい年に吸着した角を持つ面を古い年で分割する�
         return `${String(vid)}@${round(coord?.lon)},${round(coord?.lat)}`;
       });
     };
-    const pieceId = String(proposal.newFeatures[0]!.id);
+    const pieceId = String(split.pieceId);
     // 元 A を優先して削られた新しい片は、2000 年に B の角 b1 を共有する三角形。
     const piece2000 = cited(pieceId, 2000);
     expect(piece2000).toHaveLength(3);

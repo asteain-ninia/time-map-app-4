@@ -3,7 +3,6 @@
 // 替えるのは時計と描画の予約だけ（`app-process-progress.test.tsx` と同じ）。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createBasicAttributes } from '../domain/attributes';
 import type { ProcessSteps } from '../domain/consistency';
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -12,19 +11,14 @@ import type { DomainProject } from '../domain/persistence';
 import { ADD_STRINGS, type SaveNavigationKind } from './add/strings';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, drainQueue } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import type { StepRunnerOptions } from './shell/process-progress';
-import type { SessionStore } from './state/store';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[], queued: [] as (() => void)[], time: 0 }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+const harness = vi.hoisted(() => ({ queued: [] as (() => void)[], time: 0 }));
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.mock('./shell/process-progress', async (importActual) => {
   const actual = await importActual<typeof import('./shell/process-progress')>();
   return { ...actual, runProcessSteps: <T,>(steps: ProcessSteps<T>, options: StepRunnerOptions<T>) =>
@@ -49,7 +43,7 @@ function projectWithA(): DomainProject {
 
 /** 書類を開き、1200 年で鍵を開ける。 */
 async function mount(project: DomainProject): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project, undefined, { waitForCommit: false });
+  const app = await mountApp(latestStore, project, undefined, { waitForCommit: false });
   await app.moveTo(1200);
   await app.click('mode-view');
   return app;
@@ -63,15 +57,6 @@ async function drawAndSave(app: AppBench): Promise<void> {
   fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新しい面' } });
   await app.click('add-save');
   expect(app.has('add-save-busy')).toBe(true);
-}
-
-/** 止めてある確定の手続きを最後まで進める。 */
-async function drain(app: AppBench): Promise<void> {
-  for (let pass = 0; harness.queued.length > 0 && pass < 200; pass += 1) {
-    act(() => harness.queued.shift()!());
-    await app.flush();
-  }
-  expect(harness.queued).toHaveLength(0);
 }
 
 /** 進み具合の間に頼む操作。`again` は、保存の後に同じ操作を頼み直したら通ることの確かめ。 */
@@ -113,7 +98,7 @@ describe('B489: 保存の進み具合の間に頼まれた操作を行わなか�
     await drawAndSave(app);
     await request.ask(app);
     expect(app.has('add-draft-discard-confirm')).toBe(true);
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('add-draft-discard-confirm')).toBe(false);
     expect(app.store.getState().domain.histories).toHaveLength(1);
     expect(request.performed(app)).toBe(false);
@@ -127,12 +112,12 @@ describe('B489: 保存の進み具合の間に頼まれた操作を行わなか�
     const app = await mount(projectWithA());
     await drawAndSave(app);
     await request.ask(app);
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(true);
     act(() => fireEvent.click(document.querySelector('[data-testid="conflict-dialog"] [data-testid^="policy-"]')!));
     await app.flush();
     await app.click('conflict-apply');
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(false);
     expect(app.store.getState().domain.histories).toHaveLength(2);
     expect(request.performed(app)).toBe(false);
@@ -144,7 +129,7 @@ describe('B489: 保存の進み具合の間に頼まれた操作を行わなか�
     const app = await mount(projectWithA());
     await drawAndSave(app);
     await request.ask(app);
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(true);
     await app.click('conflict-cancel');
     expect(app.has('conflict-dialog')).toBe(false);
@@ -160,7 +145,7 @@ describe('B489: 保存の進み具合の間に頼まれた操作を行わなか�
     await drawAndSave(app);
     await app.click('tool-edit.select');
     await app.click('add-draft-discard-no');
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(true);
     await app.click('conflict-cancel');
     expect(app.text('statusbar-result')).toBe(`${RESOLVED_STRINGS.cancelledBackToDrawing}×`);
@@ -171,7 +156,7 @@ describe('B489: 保存の進み具合の間に頼まれた操作を行わなか�
     await drawAndSave(app);
     await app.key('Escape');
     expect(app.has('add-draft-discard-confirm')).toBe(true);
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(true);
     await app.click('conflict-cancel');
     expect(app.text('statusbar-result')).toBe(`${RESOLVED_STRINGS.cancelledBackToDrawing}×`);

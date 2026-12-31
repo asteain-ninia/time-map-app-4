@@ -1,23 +1,20 @@
-// ドメイン層（U44 / 編集）: 動かした頂点の座標を、その頂点が次に本当に動く記録まで、後の年へ引き継ぐ。
+// 動かした頂点の座標を、その頂点が次に本当に動く記録の手前まで、より新しい年へ引き継ぐ。
 //
-// 歴史の錨は、その時点の全体の写しなので、T より後ろの錨は、T で動かす前の座標を持っている。隣り合う 2 国の角を 0 年で
-// 動かしても、片方が 1500 年に錨を持っていると、1500 年からは移動前の座標が効いて、国境が裂ける。
+// 歴史の錨はその年の全部を持つので、T より後の錨には、動かす前の座標が残っている。引き継がないと、
+// 隣の国が錨を持つ年から国境が裂ける。
 //
-// 決まり（所有者の裁定「保存は必ずいま見ている年に効く」から導いた。属性の引き継ぎ {@link ../editing/carry-forward} と
-// 同じ考え方）: T で頂点 V を動かしたら、同じ id を持つ全履歴の T より後ろの錨を順に見て、V が旧座標と同じ点である間は
-// 新座標に書き換え、最初に別の点を持つ錨で止める。記録された移動は書き換えない。
+// T で頂点を動かしたら、同じ番号を持つ全部の履歴の、T より後の錨を順に見る。元の座標と同じ点である
+// 間は新しい座標に書き換え、別の点を持つ最初の錨で止める。
 //
-// - 同じ点かは、量子化の目盛りで読む（{@link heldUnmoved}。B354）。同じ id の体は、年によって末尾の桁や経度の表記
-//   （180 と -180）だけが違うことがある。ビットで比べると、その錨だけ旧座標に残り、同じ年の座標が食い違う。
-// - 止まる年は、頂点ごとに全部の履歴で 1 つにする（{@link limitCarriesAcrossHistories}）。読み込みの検査は、同じ年の同じ
-//   id の座標が履歴の間で違うことを断る。錨にその頂点が無いことは「動いた」ではないので、飛ばして先へ進む。無い錨で打ち
-//   切ると、いったん参照を外して引き直した面だけに旧座標が残る。
-// - 旧座標に戻る記録があり、新座標を持ち続ける履歴がその年にも効いているなら、戻った年から引き継ぎを再開する。再開しないと、
-//   戻った年の錨だけが旧座標に残り、隣と食い違う。新座標を持ち続ける履歴が居なければ再開しない。戻る記録も、記録された
-//   移動だからである。
-// - T の時点に存在しない履歴も見る。1500 年から現れる隣の国の錨も、移動前の座標を持っている。
-//
-// 書き換えた錨が何本あっても、1 回の操作・1 つの取り消し単位である。純粋。時刻は U02 の `compare` で比べる（教訓 5.16）。
+// - 同じ点かは、目盛りで比べる（{@link heldUnmoved}）。年によって、末尾の桁や経度の表記（180 と
+//   -180）だけが違うことがある。
+// - 止まる年は、頂点ごとに、全部の履歴で 1 つにする（{@link limitCarriesAcrossHistories}）。
+//   履歴ごとに違うと、同じ年の座標が食い違う。
+// - 頂点が無い錨は「動いた」ではないので、飛ばして進む。ここで止めると、いったん参照を外して引き
+//   直した面だけに、元の座標が残る。
+// - 元の座標に戻る記録があり、新しい座標を持ち続ける履歴がその年にも効いているなら、戻った年から
+//   再開する。居なければ、戻る記録も記録された移動なので、再開しない。
+// - T に存在しない履歴も見る。より新しい年に現れる隣も、動かす前の座標を持っている。
 
 import { createAnchorSnapshot } from '../anchor';
 import { effectiveEnd, withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
@@ -32,47 +29,47 @@ import { createVertex, createVertexStore, forEachHeldVertex, getVertex, type Ver
 import { repointThroughRemap } from './vertex-repoint';
 import { collapsesOnRepoint } from './shape-neutral-vertex';
 
-/** 引き継ぎの材料 1 件。T の直前の座標（旧値）と同じ点を持つ錨だけを、移動後の頂点に書き換える（{@link heldUnmoved}）。 */
+/** 引き継ぐ頂点 1 つ。T の直前の座標と同じ点を持つ錨だけを、動かした後の頂点に書き換える。 */
 export interface MovedVertexCarry {
   readonly id: VertexId;
   readonly before: WorldCoordinate;
   readonly after: WorldCoordinate;
   /**
-   * どれかの履歴でこの頂点が実際に動く、最も早い年。この年から先の錨は書き換えない
-   * （{@link limitCarriesAcrossHistories} が決める）。無ければ履歴の中で動くまで進む。
+   * どれかの履歴で、この頂点が本当に動く最も早い年。この年からは書き換えない
+   * （{@link limitCarriesAcrossHistories} が決める）。無ければ、それぞれの履歴で動くまで進む。
    */
   readonly until?: TimePoint;
   /**
-   * 動いた区間が終わり、どの履歴でも旧座標（または頂点の無い記録）に戻る年。あればこの年から引き
-   * 継ぎを再開する（{@link limitCarriesAcrossHistories} が決める）。
+   * 動いていた期間が終わり、どの履歴でも元の座標（か、頂点の無い記録）に戻る年。あれば、
+   * ここから引き継ぎを再開する。
    */
   readonly resumeAt?: TimePoint;
   /**
-   * 動いた角に発行した、新しい番号の頂点。指定されていれば、より新しい年の歴史の錨では実体の座標を書き換えずに、
-   * 旧番号を参照する地物をすべてこの番号へ付け替え、参照する地物が残らなければ旧番号の実体を削除する。
-   * 指定されていなければ、旧番号の実体を `after` へ書き換える。
+   * 動いた角に付けた、新しい番号の頂点。これが指定されていれば、より新しい歴史の錨では座標を書き
+   * 換えずに、元の番号を参照する地物をすべてこの番号へ付け替える。参照する地物が残らなければ、元の
+   * 番号の頂点を削除する。指定されていなければ、元の番号の座標を `after` へ書き換える。
    */
   readonly repointTo?: Vertex;
   /**
-   * B459: 新規採番ではなく既存の吸着先へ付け替える。畳めない並びでは、この系列の引き継ぎも止める。
-   * 通常の移動で発行する repointTo とは別物。吸着の記録は finishSnap が 1 件だけ残す。
+   * 新しい番号ではなく、既存の吸着先へ付け替える。付け替えると輪が潰れる歴史の錨では、この系列の
+   * 引き継ぎも止める。吸着の記録は {@link finishSnap} が 1 件だけ残す。
    */
   readonly snapTo?: Vertex;
 }
 
 /**
- * 移動した頂点の一覧と、移動前の体の対応表から、引き継ぎの材料を作る。旧値が引けない頂点は、書き換えてよい根拠が無いので
- * 外す。記録の体が変わらない頂点も外す。
+ * 動いた頂点と、動く前の座標から、引き継ぐ頂点の一覧を作る。元の座標が分からない頂点と、
+ * 座標が変わらない頂点は外す。
  *
- * ここではビットまで比べる（{@link heldUnmoved} とは別の問い）。表記だけが変わる移動（経度 180 から -180 など）も材料に
- * して、後ろの錨の表記を揃える。外すと、同じ年の同じ id の表記が履歴によって割れる（B344）。
+ * ここでは、値がぴったり同じかで比べる。表記だけが変わる移動（180 から -180 など）も引き継いで、
+ * より新しい錨の表記をそろえる。
  */
 export function movedVertexCarries(
   movedVertices: readonly Vertex[],
   beforeBodies: ReadonlyMap<VertexId, WorldCoordinate>,
   movedVertexRenames?: ReadonlyMap<VertexId, VertexId>,
 ): readonly MovedVertexCarry[] {
-  // 付け替えでは `movedVertices` の体は新しい番号で、`beforeBodies` は旧番号で引く。材料の `id` は旧番号である。
+  // `movedVertices` は新しい番号、`beforeBodies` は元の番号で持つ。引き継ぐ頂点の `id` は元の番号。
   const oldIdOf = new Map<VertexId, VertexId>();
   if (movedVertexRenames !== undefined) {
     for (const [from, to] of movedVertexRenames) oldIdOf.set(to, from);
@@ -93,20 +90,17 @@ export function movedVertexCarries(
 }
 
 /**
- * 後ろの錨が持つ体 `held` が、移動前の体 `before` から動いていないか。止まる年を決める所と書き換える所が、同じこれを使う。
- * 別々に比べると、止まる年が履歴ごとに割れる。
- *
- * 比べ方は {@link samePointAcrossSeam}（経度を折り返し、量子化の目盛りで比べる）。データ整合性チェックが同じ座標と読む組
- * （`quantizedEqual`）は、必ず「動いていない」になる。
+ * 歴史の錨が持つ座標 `held` が、移動前の `before` と同じ点を指すかを判定する
+ * （{@link samePointAcrossSeam}）。引き継ぎを止める年を決める処理と書き換える処理の両方で使用する。
+ * 別々に比較すると、止まる年が履歴ごとに食い違う。
  */
 function heldUnmoved(held: WorldCoordinate, before: WorldCoordinate): boolean {
   return samePointAcrossSeam(held, before);
 }
 
 /**
- * 頂点ごとの止まる年を、すべての履歴を確認して決める。T より新しい年で、旧座標と別の点（{@link heldUnmoved}）を持つ
- * 最初の錨の年になる。履歴ごとに異なると、同じ年の同じ id の座標が食い違う（`VertexCoordinateDivergence`）。渡すのは
- * 編集前の履歴。
+ * すべての履歴を見て、頂点ごとに引き継ぎを止める年を決める。T より新しい年で、元の座標とは別の点を
+ * 持つ最初の歴史の錨の年になる。引数には編集前の履歴を渡す。
  */
 export function limitCarriesAcrossHistories(
   allSeries: readonly AnchorSeries[],
@@ -116,13 +110,14 @@ export function limitCarriesAcrossHistories(
 ): readonly MovedVertexCarry[] {
   if (carries.length === 0) return carries;
   const byId = new Map<VertexId, MovedVertexCarry>(carries.map((c) => [c.id, c]));
-  // 頂点ごとに、動いた区間（旧座標と別の点を持つ錨が有効な区間）と、旧座標を持つ錨が有効な区間を集める。後者は再開の
-  // 条件に使うので、確定の年に有効な錨も入れる。
+  // 頂点ごとに、動いていた期間と、元の座標を持つ歴史の錨の期間を集める。後者は引き継ぎを
+  // 再開するかを決めるのに使うため、T に適用される歴史の錨も含める。
   const movedSpans = new Map<VertexId, { start: TimePoint; end: TimePoint | null }[]>();
   const unmovedSpans = new Map<VertexId, { start: TimePoint; end: TimePoint | null }[]>();
   for (const series of allSeries) {
     series.entries.forEach((entry, i) => {
-      // 錨の頂点表と材料の小さいほうを回す（各系列 10 錨・材料 2,615 件で、回すだけで 1,800 万回になっていた）。
+      // 錨の頂点の表と、引き継ぐ頂点の一覧の、小さいほうを回す。頂点が何千もある移動では、
+      // 回すだけで時間がかかる。
       forEachHeldVertex(entry.anchor.snapshot.vertices, byId, (carry, held) => {
         const end = effectiveEnd(series.entries, i, calendar);
         if (heldUnmoved(held.coordinate, carry.before)) {
@@ -144,8 +139,8 @@ export function limitCarriesAcrossHistories(
     if (spans === undefined) return carry;
     spans.sort((a, b) => compare(a.start, b.start, calendar));
     const until = spans[0]!.start;
-    // 最初の動いた区間と、それに重なるか連続する区間を合わせた全体が終わる年が、再開の年。終わりが
-    // 無ければ再開しない。
+    // 最初の動いていた期間と、それに重なるか続く期間を合わせた、全体の終わりが再開の年。
+    // 終わりが無ければ再開しない。
     let resumeAt: TimePoint | null = spans[0]!.end;
     for (const span of spans.slice(1)) {
       if (resumeAt === null) break;
@@ -153,8 +148,8 @@ export function limitCarriesAcrossHistories(
       if (span.end === null || compare(span.end, resumeAt, calendar) > 0) resumeAt = span.end;
     }
     if (resumeAt === null) return { ...carry, until };
-    // 再開するのは、新座標を持ち続ける錨が再開の年にも有効なときだけ。旧座標を持ち、止まる年より前に始まり、再開の
-    // 年より後まで続く錨がそれに当たる（書き換えられて新座標を持つ）。無ければ、戻る記録をそのまま残す。
+    // 再開するのは、新しい座標を持ち続ける歴史の錨が、その年にも適用されるときだけである。止まる
+    // 年より前に始まり、再開の年より後まで続く歴史の錨が該当する。
     const keepsNewCoordinate = (unmovedSpans.get(carry.id) ?? []).some(
       (span) =>
         compare(span.start, until, calendar) < 0 &&
@@ -165,8 +160,8 @@ export function limitCarriesAcrossHistories(
 }
 
 /**
- * 引き継ぎの歩き方。{@link vertexCarryForwardTargets} と {@link applyVertexCarryForward} が使う（教訓 5.29）。`visit` には、
- * 書き換える錨と、その錨で書き換える頂点の一覧を渡す。
+ * 引き継ぎの歩き方。{@link vertexCarryForwardTargets} と {@link applyVertexCarryForward} が
+ * 使う。`visit` に、書き換える錨と頂点を渡す。
  */
 function walkVertexCarryForward(
   entries: readonly AnchorEntry[],
@@ -176,8 +171,8 @@ function walkVertexCarryForward(
   visit: (entry: AnchorEntry, applicable: readonly MovedVertexCarry[]) => void,
 ): void {
   if (carries.length === 0) return;
-  // 表は、より新しい年の錨がある系列でのみ作成する。すべての系列がここを通るため、頂点の多い面情報の移動では、
-  // 表の作成時間が確定の計算 1 区切りの長さをほぼ決める。
+  // 表は、より新しい歴史の錨がある系列でだけ作成する。頂点の多い面を移動する場合は、この表の作成に
+  // 時間がかかる。
   let carrying: Map<VertexId, MovedVertexCarry> | undefined;
 
   entries.forEach((entry, i) => {
@@ -188,22 +183,22 @@ function walkVertexCarryForward(
     // この錨が持っていない頂点は見ない。動いたわけではないので、後の錨へ進む。
     forEachHeldVertex(entry.anchor.snapshot.vertices, left, (carry, held) => {
       if (!heldUnmoved(held.coordinate, carry.before)) {
-        // ここでその頂点が実際に動いているので、この錨は書き換えない。旧座標に戻る年があれば再開するので、引き継ぎ
-        // 情報は残す。
+        // ここで実際に動いているため、この歴史の錨は書き換えない。元の座標に戻る年があれば引き
+        // 継ぎを再開するので、残しておく。
         if (carry.snapTo !== undefined || carry.resumeAt === undefined) left.delete(carry.id);
         return;
       }
       if (carry.snapTo !== undefined) {
         const { features } = entry.anchor.snapshot;
-        // 同じ輪・線が吸着先も引く錨で止める。付け替えられない旧番号の体は決して動かさない。
+        // 同じ輪・線が吸着先も引く錨で止める。
         if (features.some((f) => collapsesOnRepoint(f, carry.id, carry.snapTo!.id))) {
           left.delete(carry.id);
           return;
         }
         if (!features.some((f) => referencedVertexIds(f).includes(carry.id))) return;
       }
-      // ほかの履歴でこの頂点が動いている区間の錨は書き換えない。ただし、旧座標に戻る年まで有効な錨は書き換え、戻った
-      // 年から隣と座標を合わせる。区間の中では、もとから食い違っていた座標が変わるだけである。
+      // ほかの履歴でこの頂点が動いている期間の歴史の錨は書き換えない。ただし、元の座標に戻る年まで
+      // 適用される歴史の錨は書き換え、戻った年から隣と座標を合わせる。
       if (carry.until !== undefined && compare(entry.start, carry.until, calendar) >= 0) {
         if (carry.resumeAt === undefined) {
           left.delete(carry.id);
@@ -221,8 +216,8 @@ function walkVertexCarryForward(
 }
 
 /**
- * その移動が **書き換える先の錨** を古い順に返す（画面に「どこまで効いたか」を表示するための
- * 情報）。空なら「この移動はこの年より後ろに触らない」。
+ * 書き換える対象の歴史の錨を、古い順に返す（画面に、どこまで反映されるかを表示するために使う）。
+ * 空なら、より新しい年には影響しない。
  */
 export function vertexCarryForwardTargets(
   entries: readonly AnchorEntry[],
@@ -239,8 +234,8 @@ export function vertexCarryForwardTargets(
 }
 
 /**
- * 引き継ぎを適用した系列を返す。入力は変えず、書き換えが無ければ入力をそのまま返す（呼び出し側のメモを保つため）。
- * 書き換えるのは錨のコピーの中身だけで、開始・終わり・錨の id は変えない。
+ * 引き継ぎを適用した系列を返す。書き換えがなければ入力をそのまま返す。書き換えるのは歴史の錨の
+ * 内容だけで、期間と番号は変えない。
  */
 export function applyVertexCarryForward(
   series: AnchorSeries,
@@ -261,8 +256,8 @@ export function applyVertexCarryForward(
     const snapshot = entry.anchor.snapshot;
     const replacement = (c: MovedVertexCarry): Vertex | undefined => c.snapTo ?? c.repointTo;
     const plain = applicable.filter((c) => replacement(c) === undefined);
-    // 付け替え先の新しい番号の実体が、その歴史の錨に別の点で既にあれば、付け替えずに旧番号のまま残す（既存の実体を
-    // 上書きしない）。吸着では、より新しい年に吸着先の実体があれば、それを保って共有する。
+    // 新しい番号の頂点が、その歴史の錨に別の座標ですでに存在すれば、付け替えずに元の番号のまま
+    // 残す。吸着では、より新しい年の吸着先の座標を保って共有する。
     const repointing = applicable.filter((c) => {
       const target = replacement(c);
       if (target === undefined) return false;
@@ -283,9 +278,9 @@ export function applyVertexCarryForward(
 
     const bodies = new Map(snapshot.vertices.byId);
     for (const c of repointing) {
-      // 旧番号を参照する地物が残っていなければ、旧番号の頂点データだけを削除する（`pruneVertexStore` は、対象でない
-      // 頂点データまで削除する）。残っていれば頂点データも残し、検査で見つかるようにする。新しい番号の頂点データは、
-      // 付け替えた地物が参照する錨にだけ入れる。
+      // 元の番号を参照する地物が残っていなければ、元の番号の頂点だけを削除する（`pruneVertexStore`
+      // は、ほかの頂点まで削除する）。残っていれば頂点も残し、検査で検出されるようにする。新しい
+      // 番号の頂点は、付け替えた地物が参照する歴史の錨にだけ追加する。
       if (!cited.has(c.id)) bodies.delete(c.id);
       const target = replacement(c)!;
       if (cited.has(target.id) && !bodies.has(target.id)) {

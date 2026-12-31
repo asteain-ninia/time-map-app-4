@@ -21,9 +21,8 @@
 // 自動保存が混ざって読めない）。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -35,25 +34,14 @@ import {
   loadProject,
   projectStats,
 } from '../helpers';
+import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { unexpectedAnomalies } from './findings';
 
 /**
  * **保留して構わない既知の [異常]**（前方一致で突き合わせる）。空なら「異常はゼロで
  * なければならない」。ここへ載せるときは、現状.md の項目番号を必ず添える。
  */
 const KNOWN_ANOMALIES: readonly string[] = [];
-
-/** [異常] の行だけを取り出し、既知の一覧に無いものを返す。 */
-function unexpectedAnomalies(observations: readonly string[]): readonly string[] {
-  return observations
-    .filter((o) => o.startsWith('[異常]'))
-    .filter((o) => !KNOWN_ANOMALIES.some((known) => o.startsWith(known)));
-}
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
 
 /** 掃く年（実データの錨はすべて 0 年なので、全部が「新しく作る」側になる）。 */
 const YEARS = [1000, 2000, 3000] as const;
@@ -103,7 +91,6 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
     test.setTimeout(300_000);
     const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-inc2-explore-'));
     const workingCopy = join(workDir, REAL_DATA_FILE);
-    const saveTarget = join(workDir, 'explored.gimoza');
     copyFileSync(canonicalPath, workingCopy);
     const canonicalBefore = statSync(canonicalPath);
     const observations: string[] = [];
@@ -280,7 +267,6 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
       console.log(['--- 増分 2 探索の観察 ---', ...observations].join('\n'));
       await app.close();
       rmSync(workDir, { recursive: true, force: true });
-      rmSync(saveTarget, { force: true });
     }
 
     // 正準ファイルが 1 バイトも動いていないこと（開発ガイド §5.48）。
@@ -289,7 +275,7 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
     expect(canonicalAfter.mtimeMs).toBe(canonicalBefore.mtimeMs);
 
     // **[異常] が 1 行でもあれば落ちる**（G4 / GPT#13）。
-    expect(unexpectedAnomalies(observations)).toEqual([]);
+    expect(unexpectedAnomalies(observations, KNOWN_ANOMALIES)).toEqual([]);
   });
 
   test('合成データで年をまたいで刻んでも、錨表と存続期間と一覧が食い違わない', async () => {
@@ -348,6 +334,6 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
       await app.close();
     }
 
-    expect(unexpectedAnomalies(observations)).toEqual([]);
+    expect(unexpectedAnomalies(observations, KNOWN_ANOMALIES)).toEqual([]);
   });
 });

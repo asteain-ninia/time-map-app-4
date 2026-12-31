@@ -1,22 +1,11 @@
-// UI/session state layer: the thin Zustand store + domain bridge (U16).
+// 画面とセッションの状態を持つ Zustand のストア。いまの不変なルート状態（ドメイン）への参照も持つ。
+// Canvas はこのストアだけを購読し、React の描画を通らない。`zustand/vanilla` で作るので React に
+// 依存しない。
 //
-// This is the single truth source (技術方針 2.5): UI/session state AND a
-// reference to the current immutable domain state both live here. The Canvas
-// subscribes to this store ONLY and never rides the React render path
-// (技術方針 2.3 / 2.5). The store is built on `zustand/vanilla` so it is
-// framework-free — React binds to it separately via `useStore`, but the store
-// itself (and its `subscribe` bridge) needs no React (技術方針 2.5「React 外の
-// ドメインストアを subscribe でブリッジ」).
-//
-// What this store does NOT do (spec スコープ「やらないこと」):
-//   - It does not define or mutate the domain truth. Domain updates flow through
-//     U12 commands; this store receives the resulting NEW immutable state and a
-//     CommandResult, and re-resolves selection from that result (教訓 5.11).
-//   - It does not implement time resolution. Existence-at-time is INJECTED
-//     (existence.ts) and called opaquely (単一の真実源).
-//   - It does not hold temporary draft/preview state; it only provides the
-//     RESET entry point that every mode/tool/selection-clear path runs through
-//     so a later edit-tool unit can discard its drafts (教訓 5.2).
+// ここではしないこと:
+// - ドメインの変更。コマンドが作った新しいルート状態と結果を受け取り、選択を決め直すだけである。
+// - その年に存在するかの判定。外から渡された関数（existence.ts）を呼ぶ。
+// - 描きかけの保持。各ツールの側が持つ。
 
 import { createStore, type StoreApi } from 'zustand/vanilla';
 
@@ -28,13 +17,11 @@ import {
   type ExistenceAtTime,
   type NextTargetPreference,
   type SelectionState,
-  addVertices,
   replaceVertices,
   reresolveAfterStructureChange,
   revalidateForDisplay,
   revalidateForTimeMove,
   revalidateAfterEdit,
-  toggleVertex,
   withActiveFeature,
   selectActiveFeature,
   withoutVertexSet,
@@ -86,12 +73,10 @@ import {
   type LedgerMode,
   type LedgerState,
 } from '../discovery/ledger-state';
-// 内部の `mode` の導出式（設計書 §D.1）。**ツールの定義と同じ場所**に置いてある（ツールを
-// 足すときに必ず触るファイルなので、式の更新を忘れにくい）。barrel (`../shell/index`) ではなく
-// モジュールを直接読み込むのは、barrel が store を読むモジュールまで引き込み、
-// 循環参照になるためである。
+// `mode` の導出式。barrel（`../shell/index`）から読むと、ストアを読むモジュールまで引き込んで循環
+// 参照になる。
 import { modeForTool, toolShowsVertexHandles } from '../shell/tools';
-// 時刻を範囲に収める決まりは 1 か所（教訓 5.44）。barrel ではなく module を直に読む（上と同じ理由）。
+// 上と同じ理由で、モジュールを直接読む。
 import { clampToRange } from '../timeline/time-display';
 
 import type { ExistenceResolver } from './existence';
@@ -131,22 +116,12 @@ import {
   vertexSelectionContextOf,
 } from './session';
 
-// --- Time-change provenance (for回帰テスト, NOT for gating) ------------------
-
-/**
- * Identifies which path set the current time. This is recorded for
- * observability/回帰テスト ONLY. Re-validation is NEVER gated on it
- * (教訓 5.6: detect on the resulting state, not the input path). Every path
- * funnels through the same `setCurrentTime` and the same re-validation.
- */
+/** 年を動かした経路。選択の見直しは経路によらず同じなので、これで分けない。 */
 export const TIME_CHANGE_SOURCE = {
   NumericJump: 'numericJump',
   AnchorSync: 'anchorSync',
   Playback: 'playback',
-  /**
-   * 設定で表示年の範囲が変わり、現在の年が補正された。`setCurrentTime` を通らないため、**ゲートに
-   * 通知するだけで止められない**（ストアの書き込み処理の出口で 1 か所だけ呼ぶ。B112）。
-   */
+  /** 設定で表示年の範囲が変わり、現在の年が補正されたことを表す。確認処理には通知するだけで、変更は止められない。 */
   RangeClamp: 'rangeClamp',
 } as const;
 
@@ -154,32 +129,18 @@ export type TimeChangeSource =
   (typeof TIME_CHANGE_SOURCE)[keyof typeof TIME_CHANGE_SOURCE];
 
 /**
- * 利用者の操作で年を移動するための関数型（B541）。シグネチャは {@link SessionStore.setCurrentTime} と同じ。合成
- * ルートが渡す実体は時刻レールの 1 本（`Timeline` の `moveTimeRef`）で、移動したことを状態行に表示する。
- * 渡されていないコンポーネントはストアの `setCurrentTime` を直接呼ぶ。
+ * 利用者の操作で年を移動するための関数型。シグネチャは {@link SessionStore.setCurrentTime} と
+ * 同じ。合成ルートが渡す実体は時刻レールの 1 本（`Timeline` の `moveTimeRef`）で、移動したことを
+ * 状態行に表示する。渡されていないコンポーネントはストアの `setCurrentTime` を直接呼ぶ。
  */
 export type MoveTime = (time: TimePoint, source: TimeChangeSource, andThen?: () => void) => void;
 
-// --- Settings-change notification (FR-109 / FR-110, 教訓 5.35) ---------------
-
-/**
- * A settings change event delivered to subscribers. Carries the changed key and
- * its scope so a subscriber (map render vs. edit/draw behavior) reflects only
- * what it cares about, with no subscriber left holding a stale value
- * (教訓 5.35: notify ALL dependents of a shared-resource update).
- */
+/** 設定変更の通知。購読側は変わったキーと適用範囲を見て、自分に関係するものだけを反映する。 */
 export interface SettingsChange {
   readonly scope: SettingsScope;
   readonly key: ProjectSettingKey | AppSettingKey;
 }
 
-// --- Store state shape ------------------------------------------------------
-
-/**
- * The complete store value. Session state + the domain-state reference slot +
- * settings. Generic over the opaque domain-state root `S` (owned by U03/U12);
- * this store never reaches into it (spec 依存: ルート状態を不変に受け渡す).
- */
 /**
  * 時刻の変更を差し止める判定処理。真を返すと差し止める。`andThen` は移動の後続処理（一覧の行の
  * 選択など）で、差し止めたらこの処理側で預かる。`source` が `RangeClamp` のときは止められない（戻り
@@ -193,7 +154,7 @@ export type TimeChangeGate = (
 
 /** 破棄を承認したときだけ、捨てた内容を続きへ渡せる。 */
 /**
- * 承認だけを先に取る入口は、後の確認まで描きかけを保持する。approvedDiscard はその描きかけの
+ * 承認だけを先に取る処理は、後の確認まで描きかけを保持する。approvedDiscard はその描きかけの
  * 同一性を確認した呼び出し元が、最終確定時に一度だけ呼ぶ。
  */
 export type DraftContinuation = (discardedDraft?: string, approvedDiscard?: () => void) => void;
@@ -206,31 +167,16 @@ type DraftGateReason = 'select' | 'tool' | 'action' | 'lock';
 export type DraftGate = (proceed: DraftContinuation, retainTool: boolean, reason?: DraftGateReason, approvalOnly?: boolean) => boolean;
 
 export interface SessionStoreState<S> {
-  // -- domain state reference (the bridge slot; NOT a copy of the truth) ------
-  /**
-   * The current immutable domain state. Swapped wholesale by `applyCommand
-   * Result` / `applyUndoRedoResult` / `reflectLoadedProject`; subscribers observe the
-   * new value. This is a
-   * REFERENCE to the domain truth, never a duplicate of features/anchors
-   * (技術方針 2.5: ドメインの真実を Zustand に複製しない).
-   */
+  /** いまの不変なルート状態への参照。コマンドの確定・取り消し・読み込みで丸ごと入れ替わる。 */
   readonly domain: S;
 
-  // -- selection (FR-79 / FR-80 / FR-81) -------------------------------------
-  //
-  // The selection TRUTH is U22's `SelectionState` (domain/selection): the store
-  // holds it whole and mirrors the reducer / re-resolution output (技術方針 2.5,
-  // 教訓 5.29). It NEVER re-implements selection logic. `activeFeature` and
-  // `vertexSelection` are READ-ONLY mirrors derived from `selection` so existing
-  // subscribers (panels / Canvas) keep their shape without a parallel truth.
-  /** The single selection truth (U22). All selection mutation flows through it. */
+  /** 選択のただ 1 つの元。変更はすべてここを通る。 */
   readonly selection: SelectionState;
-  /** Derived mirror of `selection.activeFeature` (FR-79). Do not set directly. */
+  /** `selection.activeFeature` の写し。直接書かない。 */
   readonly activeFeature: ActiveFeature;
-  /** Derived mirror of `selection`'s vertex set/owner (FR-80/81). Do not set directly. */
+  /** `selection` の頂点と所有地物の写し。直接書かない。 */
   readonly vertexSelection: VertexSelectionContext | null;
 
-  // -- mode / tool (FR-75) ---------------------------------------------------
   readonly mode: EditMode;
   readonly activeTool: ToolId | null;
   /** 現在の道具の切り替えが、ツールバーで同じ道具を外した操作ならその道具。保存しない。 */
@@ -242,159 +188,98 @@ export interface SessionStoreState<S> {
   readonly toolResumed: boolean;
 
   /**
-   * グリッドを見せるかの **このセッションだけの上書き**（FR-13 / K-6）。
+   * グリッドの表示の、このセッションだけの上書き。`null` ならプロジェクト設定
+   * `gridVisible`に従う。
    *
-   * `null` = 上書きなし＝プロジェクト設定 `projectSettings.gridVisible` に従う。
-   * `true` / `false` = そのセッションのあいだだけ、設定より優先して見せる／隠す。
-   *
-   * **なぜ別の置き場が要るのか**: グリッドの表示は「見え方」なのに、保存する既定値は
-   * プロジェクト設定（＝`.gimoza` に書かれ、押すだけで未保存の印が立つ）である。
-   * 所有者の裁定「読むだけ＝選べる・読める・直せない」に従って上部バーのトグルを
-   * プロジェクト設定へ書かせないようにすると、**起動直後は常に読むだけなので、
-   * 開いて眺めるだけの人は一度もグリッドを消せなくなる**（裁定の「読める」の趣旨に反する）。
-   * そこで上部バーのトグルは **この上書きだけ** を書く: 保存ファイルに書かず、未保存の印も
-   * 立てない。保存される既定値を変えられるのは設定ダイアログだけで、そちらは従来どおり
-   * 権限の関門を通る（教訓 5.36 プロジェクト設定とアプリ全体設定の境界の、第 3 の区分＝
-   * 「セッション限りの見え方」）。
+   * 閲覧のみでもグリッドを消せるように、プロジェクト設定とは別に持つ。保存ファイルに書かず、
+   * 未保存にもしない。保存する既定値は設定のダイアログだけが変える。
    */
   readonly gridVisibleOverride: boolean | null;
   /**
-   * 緯経線グリッドの **赤道・0 度・180 度の強調** を見せるか（増分 8E / G-12。FR-13）。
-   *
-   * 既定は見せる（FR-13 の「強調表示する」）。表示の設定（「表示 ▾」）から外せる。
-   * `gridVisibleOverride` と同じ **セッション限りの見え方** で、保存ファイルに書かず、
-   * 未保存の印も立てない（読むだけでも切り替えられる。教訓 5.36 の第 3 の区分）。
+   * 赤道・0 度・180 度の強調を見せるか。`gridVisibleOverride` と同じく、保存せず、
+   * 未保存にもしない。
    */
   readonly gridEmphasisVisible: boolean;
 
   /**
-   * 作図中の吸着の設定（増分 3 / 設計書 §C.4 の「吸着 ▾」／§N-6）。
+   * 作図中の吸着の設定。保存せず、未保存にもしない。
    *
-   * **`appSettings.snapDistancePx`（FR-31 の 50px）とは別に持つ。** 理由は 2 つある。
-   *
-   *  1. **効く場面が違う**（教訓 5.30 過剰共有の戒め）。`snapDistancePx` が効くのは
-   *     「既にある頂点を掴んで引きずり、離した場所で共有にする」＝ 利用者が意図して
-   *     狙いを定める操作である。こちらが効くのは「新しい形を描くクリック 1 回ごと」で、
-   *     狙っていない場所まで巻き込まれる。実データで測ると、50px は地図の 52〜73% を
-   *     吸着で覆う（`scripts/measure-snap-tolerance.ts`）ので、同じ値では使えない。
-   *  2. **FR-31 の 50px は既定のまま残した**（2026-10-31 の裁定は地図上の度数の上限を足す形。
-   *     README の B102）。上限は両方の値に同じ `snapRadiusPx` で効く。
-   *
-   * **保存ファイルには書かない・未保存の印も立てない**（`gridVisibleOverride` と同じ
-   * 「セッション限りの見え方」。教訓 5.36）。設定ダイアログへ載せて永続化するかは
-   * 増分 8D（設定）で決める。
+   * 頂点を引きずって共有にするときの `appSettings.snapDistancePx`（50px）とは分ける。作図では
+   * クリックのたびに効くので、50px だと実データの地図の 52〜73% が吸着の範囲に入る
+   * （`scripts/measure-snap-tolerance.ts`）。
    */
   readonly snapSettings: SnapSettings;
 
-  // -- time (FR-64 / FR-66 / FR-70) ------------------------------------------
   readonly currentTime: TimePoint;
   readonly lastTimeChangeSource: TimeChangeSource | null;
   readonly timelineMin: TimePoint;
   readonly timelineMax: TimePoint;
 
-  // -- camera / longitude shift (FR-12) --------------------------------------
   readonly camera: Camera;
-  /** Current center longitude for the longitude shift (continuous scalar, FR-12). */
+  /** 表示の中心の経度。 */
   readonly centerLon: number;
 
-  // -- display control: hierarchy depth focus (FR-42 / FR-43, U34) -----------
-  /**
-   * The display-control slice (global depth N + individual focus M). A SEPARATE
-   * AXIS from mode/tool/selection (FR-42 非干渉): the mode/tool/selection setters
-   * NEVER write here, and these setters NEVER write mode/tool/selection, so a
-   * display change cannot disturb an in-progress edit and a mode switch cannot
-   * destroy the display state (受け入れ基準 2, 教訓 5.13).
-   */
+  /** 階層の深さとフォーカス。`mode`・ツール・選択とは独立で、互いのセッターが相手を書き換えない。 */
   readonly displayControl: DisplayControl;
 
-  // -- survey mode (U37 / FR-14 / FR-15 / FR-16) ------------------------------
   /**
-   * The survey 補助モード slice (U37): a SEPARATE axis from mode/tool/selection
-   * (specs/U37 §2.1 — never a fourth EDIT_MODE). The store holds ONE domain
-   * {@link SurveyState} and the actions below only call the pure domain
-   * transitions (単一真実源 — no survey logic re-implemented here). This slice is
-   * a NON-persisted temporary display (FR-15): it never reaches the `.gimoza`
-   * schema, never marks the project dirty, and is discarded wholesale on a
-   * LOAD / NEW (U37 §4.5).
+   * 測量の状態。`mode`・ツール・選択とは独立で、保存せず、未保存にもしない。読み込み・新規で
+   * 捨てる。
    */
   readonly survey: SurveyState;
 
-  // -- display-control filter (FR-113, U41) ----------------------------------
   /**
-   * The session-only display filter (種別 / 階層深度 / 個別非表示 / 不透明度 + 強調).
-   * A SEPARATE axis from mode/tool/selection AND from FR-42 displayControl: it only
-   * changes「どう見えるか」(which drawn features / at what opacity), NEVER the domain
-   * truth or the FR-42 aggregation. Like {@link survey} it is NON-persisted (never in
-   * the .gimoza schema), never marks the project dirty, and is discarded wholesale on a
-   * LOAD / NEW (受け入れ基準1, U41). The draw / hit-test / search母集合 all read the
-   * SINGLE verdict this slice feeds resolveFilteredDisplay (教訓 5.29). DEFAULT is inert
-   * (全表示・不透明度1.0・強調なし) so an untouched filter costs the render path nothing.
+   * 表示条件（種別・深さ・個別の非表示・不透明度・強調）。見え方だけを変える。保存せず、
+   * 未保存にもしない。読み込み・新規で捨てる。
    */
   readonly filter: FilterState;
 
-  // -- 地物一覧（台帳）のセッション状態 (増分 4 / 設計書 §C.5) ----------------
   /**
-   * 一覧の母集団・並べ方・絞り込み・展開。
-   *
-   * ここに置く理由は、一覧・検索して移動・所属変更の確定・地図の右クリックが同じ 1 つの状態を読み書きすることである。
-   * 一覧の React state に閉じ込めると真実源が割れる（教訓 5.29）。`filter` / `survey`
-   * と同じセッション限りの表示状態で、**保存形式には何も足さない**（K-9）。
-   * 読み込み・新規では捨てる（教訓 5.2）。
+   * 一覧の母集団・並べ方・絞り込み・展開。一覧、検索して移動、所属変更の確定、地図の右クリックが
+   * 同じ状態を読み書きするので、一覧の React state には置かない。保存せず、読み込み・新規で
+   * 捨てる。
    */
   readonly ledger: LedgerState;
   /**
-   * 取り消し／やり直しが起きた回数（増分 4 の手直し B5）。
+   * 取り消し／やり直しが起きた回数。
    *
-   * 確認の答えを待つ操作（`shell/deferred-intent.ts`）と共有解除の抑止が、待つ間に取り消しが起きたかを見る。
+   * 確認の答えを待つ操作（`shell/deferred-intent.ts`）と共有解除の抑止が、待つ間に取り消しが
+   * 起きたかを見る。
    */
   readonly undoRedoNonce: number;
   /**
-   * ファイルの読み込みが進行中かどうか（`docs/実装済み.md` の B120 の修正）。真の間は文書を変更する操作を
-   * 拒否する。反映処理の出口（{@link SessionStoreActions.reflectLoadedProject}）で同じ書き込みの中で偽に
-   * 戻るため、反映後に実行される処理は拒否されない。中断・失敗したときは `FileOpsController` が戻す。
+   * ファイルの読み込みが進行中か。真の間は文書を変更する操作を拒否する。反映（
+   * {@link SessionStoreActions.reflectLoadedProject}）と同じ書き込みで偽に戻る。
+   * 中断・失敗したときは `FileOpsController` が戻す。
    */
   readonly documentLoadActive: boolean;
   /**
-   * プロジェクトを読み込んだ／新規にした回数（増分 4 の手直し B10）。
-   *
-   * 一覧のセッション状態（絞り込み・展開）は読み込みで捨てるが、**スクロール位置は
-   * 画面側の状態**なので捨たない。前のプロジェクトの 3,000 行目を見ていたまま別の
-   * ファイルを開くと、行の途中から始まる。ここが動いたら一覧が先頭へ戻る。
+   * プロジェクトを読み込んだ、または新規作成した回数。変わったら一覧のスクロールを先頭へ戻す
+   * （スクロール位置は画面側が持つので、読み込みでは消えない）。
    */
   readonly projectLoadNonce: number;
 
-  // -- settings (FR-109 / FR-110) --------------------------------------------
   readonly projectSettings: ProjectSettings;
   readonly appSettings: AppSettings;
   /**
-   * アプリ全体設定をアプリ側の設定ファイルから読み終えたか（バグ狩り 2026-11-08-3 の 1-3）。読み終わるまでは既定値で
-   * 動く。初回起動のガイドは読み終わるまで出さない（「今後表示しない」を押した人に一瞬表示されないようにするため）。
-   * true に設定するのは {@link SessionStoreActions.hydrateAppSettings} だけ。
+   * アプリ全体設定をアプリ側の設定ファイルから読み終えたか。読み終わるまでは既定値で動く。
+   * 初回起動のガイドは読み終わるまで出さない（「今後表示しない」を押した人に
+   * 一瞬表示されないようにするため）。true に設定するのは
+   * {@link SessionStoreActions.hydrateAppSettings} だけ。
    */
   readonly appSettingsHydrated: boolean;
-  /**
-   * True when a PROJECT setting has changed since the last save (教訓 5.36: a
-   * project-setting change marks the project document dirty). App-setting
-   * changes do NOT set this — they persist at the app level.
-   */
+  /** 最後の保存からプロジェクトの内容が変わったか。アプリ全体設定の変更では立てない。 */
   readonly projectDirty: boolean;
-  /** The most recent settings change, for subscriber notification (教訓 5.35). */
+  /** 直前の設定の変更。 */
   readonly lastSettingsChange: SettingsChange | null;
 }
 
-// --- Actions ----------------------------------------------------------------
-
-/** The typed action surface (薄いセッター + 派生). */
 export interface SessionStoreActions<S> {
-  /** B421: 保存・購読の対象ではない、この編集セッションの共有解除メモ。 */
+  /** 保存・購読の対象ではない、この編集セッションの共有解除メモ。 */
   getUnshareSuppression(): ReturnType<typeof createUnshareSuppression>;
-  // bridge
   /**
-   * Replace the domain-state reference and re-resolve selection from the result
-   * via U22's {@link reresolveAfterStructureChange} (教訓 5.11). The optional
-   * `preference` promotes the operation's "next element to operate on" (the
-   * merged feature, a kept split half, …); only the command's owning unit knows
-   * it, so it is passed through rather than reinvented here.
+   * ルート状態を差し替え、結果から選択を決め直す。次に操作する対象（結合の結果など）が分かっている
+   * 場合は、呼び出し側が `preference` で渡す。
    */
   applyCommandResult(
     nextDomain: S,
@@ -402,14 +287,8 @@ export interface SessionStoreActions<S> {
     preference?: NextTargetPreference,
   ): void;
   /**
-   * Apply an UNDO / REDO step exactly like {@link applyCommandResult} (same domain
-   * swap + U22 selection re-resolution + display-focus re-resolution) EXCEPT the
-   * dirty flag is RECOMPUTED against the last SAVED baseline instead of being forced
-   * true (bughunt: 全 undo 後も dirty が残り保存済みでも未保存警告が出る). When the
-   * resulting domain is value-equal (injected `domainEquals`) to the saved baseline
-   * the project is clean (`projectDirty = false`); otherwise it is dirty. If the
-   * project was never saved (no baseline) it stays dirty. Every OTHER dirty-setting
-   * path is unchanged — a fresh edit still marks dirty through {@link applyCommandResult}.
+   * 取り消し・やり直しの 1 手を反映する。{@link applyCommandResult} との違いは、未保存かどうかを
+   * 保存済みの基準と比べて決め直すことだけである。一度も保存していなければ未保存のままにする。
    */
   applyUndoRedoResult(
     nextDomain: S,
@@ -417,82 +296,55 @@ export interface SessionStoreActions<S> {
     preference?: NextTargetPreference,
   ): void;
   /**
-   * 背景地図の画像のバイト列が、取り消し・やり直し・差し替えの確定で入れ替わったことを記録する（バグ
-   * 狩り 2026-11-08-4 の 1-4）。バイト列は領域の外にあり、領域の比較（source / meta だけ）には
-   * 反映されないため、未保存の可能性があるフラグを立てて未保存状態にする。フラグは実際の保存・読み
-   * 込み・新規だけが解除する（`matchesSaved` が真のとき、つまり保存済みの参照・バイト列へ戻ったときは
-   * 解除して計算し直す）。領域の参照には触らない。
+   * 背景地図の画像のバイト列が、差し替えの確定・取り消し・やり直しで入れ替わったことを記録する。
+   * バイト列はルート状態の外にあり、ルートの比較では分からない。`matchesSaved` が真（保存済みの
+   * 画像へ戻った）なら記録を消して、未保存かどうかを計算し直す。
    */
   markBaseMapBytesDirty(matchesSaved?: boolean): void;
 
-  // selection
   setActiveFeature(featureId: FeatureId | null): void;
-  /** FR-80 single click: replace the vertex-selection set. */
+  /** 頂点の選択を置き換える。 */
   replaceVertexSelection(ownerFeatureId: FeatureId, vertexIds: Iterable<VertexId>): void;
-  /** FR-80 shift+click: toggle one vertex in/out of the set. */
-  toggleVertexSelection(ownerFeatureId: FeatureId, vertexId: VertexId): void;
-  /** FR-80 drag rectangle: add a range of vertices to the set. */
-  addVerticesToSelection(ownerFeatureId: FeatureId, vertexIds: Iterable<VertexId>): void;
-  /** Clear all selection (active feature + vertex context). Runs the reset契約. */
+  /** 選択（地物と頂点）をすべて外す。 */
   clearSelection(): void;
   /**
-   * Restore a whole {@link SelectionState} verbatim (truth + derived mirrors).
-   * Used to retain the committed selection across a tool re-arm whose
-   * {@link setActiveTool} reset契約 would otherwise clear it (教訓 5.11 — a
-   * structure-change commit's selection must survive the post-commit re-arm).
-   * It re-applies U22's existing selection value; it re-implements no rule.
+   * 選択をそのまま戻す。確定後に同じツールへ戻すとき、{@link setActiveTool} で変わった選択を元へ
+   * 戻すのに使う。
    */
   restoreSelection(selection: SelectionState): void;
 
-  // mode / tool
   /**
-   * 鍵（読むだけ ⇄ 直せる）の開け閉め、および内部の `mode` の直接設定。
-   *
-   * **増分 5b 以降、画面からこれを呼ぶのは鍵 1 個だけである**（モードの 3 ボタンは
-   * 廃止した＝裁定 1）。道具を構えたときの `mode` は {@link setActiveTool} が
-   * 導出するので、呼び出し側が `setMode` を並べて呼ぶ必要はない。
+   * 編集ロックの切り替え。ツールを使うときの `mode` は {@link setActiveTool} が導くので、
+   * 画面はこれを並べて呼ばない。
    */
   setMode(mode: EditMode): void;
   /**
-   * Arm / clear the toolbar tool. By default it runs the reset契約 and CLEARS the
-   * selection (教訓 5.2 全経路で破棄) — a deliberate tool switch must not carry a
-   * stale selection context into the next operation.
+   * ツールを使い始める・外す。選択は持ち越す。
    *
-   * `preserveSelection` is the narrow exception for the post-conflict re-arm
-   * (App.reArmActiveTool, 教訓 5.11): the re-arm has to toggle the tool null→prev
-   * so the add / knife controllers funnel through resetForSwitch → start (discard
-   * the tool DRAFT) ACROSS a microtask boundary, but the committed selection a
-   * structure-change commit just promoted must SURVIVE that toggle. Passing the
-   * captured {@link SelectionState} pins `activeFeature` (and its derived mirrors)
-   * to that value in the SAME transition that changes `activeTool`, so no
-   * subscriber (Canvas redraw / property panel / sidebar) ever observes a
-   * transient empty-selection frame between the toggle steps. It re-applies U22's
-   * existing selection value; it re-implements no rule.
+   * `preserveSelection` を渡すと、ツールの切り替えと同じ書き込みでその選択にする。重なりの解決の
+   * 後にツールを一度外して戻すとき、途中で選択の空いた状態を購読側に見せないためである。
    */
   setActiveTool(tool: ToolId | null, preserveSelection?: SelectionState, source?: 'toolbar'): void;
 
-  // time (every path goes through setCurrentTime -> re-validation)
   /**
-   * `andThen` は「年を変更してから実行する」後続処理（教訓 5.71）。年の変更後（同じ年ならそのまま）
-   * に実行される。差し止め判定に止められた場合は実行されず、判定側で預かって［破棄する］の操作と
+   * `andThen` は「年を変更してから実行する」後続処理。年の変更後（同じ年ならそのまま）に
+   * 実行される。差し止め判定に止められた場合は実行されず、判定側で保持して［破棄する］の操作と
    * 同時に実行する。呼び出し側は**後続処理をこの関数の外に書かない**（年の変更だけ止まって
    * 後続処理だけが実行されてしまう）。
    */
   setCurrentTime(time: TimePoint, source: TimeChangeSource, andThen?: () => void): void;
   /**
-   * 時刻の変更を差し止める判定処理を追加する（`shell/useDraftTimeGate`。教訓 5.71 / 5.75）。
-   * 判定処理が真を返すと、その変更は無かったことになる（選択の洗い直しも実行されない）。同じ
-   * 時刻への書き込みも通る（移動ではないため、止めるのは預かっている移動の行き先を差し
-   * 替えるときだけ）。戻り値は解除用の関数。
+   * 年の変更を差し止める確認処理を追加する。真を返すと変更は無かったことになり、選択の
+   * 見直しもしない。同じ年への書き込みは止めない。戻り値は確認処理を解除する関数。
    */
   addTimeChangeGate(gate: TimeChangeGate): () => void;
   /**
-   * 「別の地物を選んで、ツールを切り替える」のように、ツールの切り替えと一緒にほかの状態も変更する処理を通す
-   * （B386）。確認が必要な下書きがあれば［破棄する］が選ばれてから、無ければその場で実行する。先に
-   * 変更してから戻す方式では、選択まで戻しきれない。
+   * 「別の地物を選んで、ツールを切り替える」のように、ツールの切り替えと一緒にほかの状態も
+   * 変更する処理を通す。確認が必要な下書きがあれば［破棄する］が選ばれてから、無ければその場で
+   * 実行する。先に変更してから戻す方式では、選択まで戻しきれない。
    */
   runAfterDraftSettled(proceed: DraftContinuation, retainTool?: boolean, reason?: DraftGateReason, approvalOnly?: boolean): void;
-  /** {@link runAfterDraftSettled} の関門を足す（`shell/useDraftGate`）。戻り値は取り外す関数。 */
+  /** {@link runAfterDraftSettled} の確認処理を足す（`shell/useDraftGate`）。戻り値は取り外す関数。 */
   addDraftGate(gate: DraftGate): () => void;
   /**
    * ツールの「描きかけを捨てますか」の確認が開いているか（更新するのは `shell/useDraftTimeGate`）。右
@@ -504,56 +356,39 @@ export interface SessionStoreActions<S> {
   /** 読み込みの始まりと終わりを知らせる（持ち主は `FileOpsController`）。 */
   setDocumentLoadActive(active: boolean): void;
   /**
-   * **書類を変える処理が必ず通る関門**。読み込みが動いていれば、断ったことを知らせて真を返す（呼ぶ側は
-   * 何もせずに帰る）。動いていなければ何もせず偽。店の中の書き込み口のほか、履歴を進める前に
-   * `App` の `recordCommand` も呼ぶ（履歴は店の外にあるので、店の中で断ると履歴だけ進む）。
+   * 文書を変える処理が必ず通る停止判定。読み込み中なら、断ったことを知らせて真を返す（呼ぶ側は
+   * 何もせず帰る）。履歴はストアの外にあるので、履歴を進める前に `recordCommand` も呼ぶ。
    */
   refuseEditDuringLoad(): boolean;
   /** 断ったことを聞く口を足す（状態行へ出す `App`）。戻り値は取り外す関数。 */
   addLoadRefusalListener(listener: () => void): () => void;
   setTimelineRange(min: TimePoint, max: TimePoint): void;
 
-  // camera / longitude
-  setCamera(camera: Camera): void;
   updateCamera(patch: Partial<Camera>): void;
-  setCenterLon(centerLon: number): void;
 
-  // display control (FR-42 / FR-43) — independent axis, no mode/selection writes
-  /** Set the global hierarchy-depth threshold N (FR-42). */
+  /** 表示する階層の深さ（全体）。 */
   setGlobalDepth(depth: number): void;
-  /**
-   * Set the individual focus origin (FR-43). Passing null clears the focus
-   * (deep-dive + emphasis revert to global N only). Other focus fields are kept.
-   */
-  setFocusOrigin(originId: FeatureId | null): void;
-  /** Set the per-focus depth threshold M (FR-43). */
+  /** フォーカスした地物の中の深さ。 */
   setFocusDepth(depth: number): void;
-  /** Toggle/replace the focus emphasis flag (FR-43 / FR-82). */
+  /** フォーカスした地物を強調するか。 */
   setFocusEmphasize(emphasize: boolean): void;
-  /** Replace the whole focus value (FR-43). */
+  /** フォーカスを丸ごと置き換える。 */
   setDisplayFocus(focus: DisplayFocus): void;
-  /** Clear the individual focus entirely (revert to global N only, 教訓 5.2). */
+  /** フォーカスを外す。 */
   clearDisplayFocus(): void;
 
-  // survey mode (U37 / FR-14 / FR-15 / FR-16) — thin wrappers over domain/survey
   /**
-   * Turn the survey 補助モード ON. In the SAME transition the active edit tool is
-   * cleared (activeTool: null) so the map is covered by at most ONE input bridge
-   * (入力軸の相互排他) — but the View/Add/Edit mode and the selection are NOT
-   * touched (survey is a separate axis, U37 §2.1). Confirmed lines survive a
-   * re-enable (FR-15).
+   * 測量を始める。地図を覆う入力の層を 1 つに保つため、同じ書き込みでツールを外す。
+   * 選択と確定した線は保つ。
    */
   surveyEnable(): void;
-  /**
-   * Turn the survey 補助モード OFF. Discards the in-progress DRAFT ONLY and KEEPS
-   * the confirmed lines (FR-15 — the named U37 §6 pitfall: 解除≠クリア).
-   */
+  /** 測量を終える。描きかけだけを捨て、確定した線は残す。 */
   surveyDisable(): void;
-  /** A confirming survey click (first = start, second = confirm a line). */
+  /** 測量のクリック。1 点目で始点、2 点目で線を確定する。 */
   surveyClickPoint(point: WorldCoordinate): void;
-  /** Update the live hover preview point (draft のみ; identity no-op otherwise). */
+  /** 測っている途中の線の終点を動かす。 */
   surveyUpdateHover(point: WorldCoordinate): void;
-  /** Cancel the in-progress draft (Escape / mode switch); lines + active kept. */
+  /** 測っている途中の線をやめる。確定した線は残す。 */
   surveyCancelDraft(): void;
   /**
    * 測量の結果（確定線＋下書き）を **全部一度に** 消す唯一の経路（［測量結果をクリア］）。
@@ -561,157 +396,100 @@ export interface SessionStoreActions<S> {
    */
   surveyClear(): void;
   /**
-   * 確定した線を 1 本だけ消す（増分 8C / 設計書 §E.1 V15。右クリック「この線を消す」）。
-   * 測っている途中の始点には触らない。無い id なら何もしない（同じ参照のまま）。
-   * 消した線は `survey.removed` に覚え、{@link surveyRestoreRemovedLine} で戻せる。
+   * 確定した線を 1 本だけ消す。測っている途中の始点には触らない。無い id なら何もしない（同じ
+   * 参照のまま）。消した線は `survey.removed` に記録し、{@link surveyRestoreRemovedLine} で戻せる。
    */
   surveyRemoveLine(lineId: number): void;
-  /**
-   * 直前に消した線を元の位置へ戻す（増分 8C の手直し。状態行の［戻す］と、消した直後の Ctrl+Z）。
-   * 記録が無ければ何もしない。戻したら `true`。
-   */
+  /** 直前に消した線を元の位置へ戻す。戻したら真。 */
   surveyRestoreRemovedLine(): boolean;
 
-  // display-control filter (FR-113, U41) — session-only, no projectDirty / domain touch
-  /** FR-113 種別軸: toggle a kind (点/線/面) on the display filter. */
   setFilterKindVisible(axis: FeatureKindAxis, visible: boolean): void;
-  /** FR-113 階層深度軸: show features whose derived depth ≤ threshold; null = axis off. */
   setFilterDepthThreshold(threshold: number | null): void;
-  /** FR-113 不透明度: the display opacity applied to passing features (already clamped). */
   setFilterOpacity(opacity: number): void;
-  /** FR-113 個別地物軸: force-hide / unhide ONE feature (右クリック「この地物を非表示」). */
+  /** 地物を 1 つ非表示にする・戻す。 */
   setFeatureHidden(featureId: FeatureId, hidden: boolean): void;
-  /** FR-113: clear EVERY 個別非表示 override (「個別非表示 n 件を全て再表示」). */
+  /** 個別の非表示をすべて解除する。 */
   showAllHiddenFeatures(): void;
-  /** FR-113 Phase 2 種別強調軸: emphasize / un-emphasize a kind (点/線/面) — others dim. */
   setFilterKindEmphasized(axis: FeatureKindAxis, emphasized: boolean): void;
-  /** FR-113 Phase 2 個別強調: 右クリック「この地物を強調」/「強調を解除」. */
   setFeatureEmphasized(featureId: FeatureId, emphasized: boolean): void;
-  /** FR-113 Phase 2: clear EVERY emphasis axis (「強調をすべて解除」— the escape hatch). */
+  /** 強調をすべて解除する。 */
   clearAllEmphasis(): void;
-  /**
-   * 種別（FR-40 の札。「島国」「州」など）ごとの 3 トグル（増分 4 / 設計書 §E.1 の
-   * V5(b)）。**確定は要らない**（押した瞬間に効く）し、**取り消しの対象にもしない**
-   * （データを変えない表示状態だから＝§D.7 の「捨てない」側）。
-   */
+  /** 種別の札（「島国」「州」など）ごとの 3 つの切り替え。 */
   setKindLabelToggle(kindLabel: string, toggle: KindLabelToggle, on: boolean): void;
-  /** FR-113 の深度強調（G-6 の `setEmphasizedDepth` の結線）。`null` で解除。 */
+  /** この深さまでを強調する。`null` で解除。 */
   setFilterEmphasizedDepth(depth: number | null): void;
 
-  // -- 地物一覧（台帳, 増分 4） ----------------------------------------------
-  /** 母集団の切替（現在時刻 / 通史）。 */
   setLedgerMode(mode: LedgerMode): void;
-  /** 木 / 平 の切替。 */
   setLedgerTree(tree: boolean): void;
-  /** 絞り込み語（「地物を検索」もここへ来る＝E-6）。 */
   setLedgerQuery(query: string): void;
   /**
-   * 展開を 1 件切り替える。**いま開いているか**は呼び出し側（画面の三角）が渡す。
-   * 絞り込み中は「一致した子の先祖を自動で開く」が効いているので、`expanded` の
-   * 有無だけでは開閉が決まらない（手直し B3）。
+   * 展開を 1 件切り替える。**いま開いているか**は呼び出し側（画面の三角）が渡す。絞り込み中は
+   * 「一致した子の先祖を自動で開く」が効いているので、`expanded` の有無だけでは開閉が決まらない。
    */
   toggleLedgerExpanded(featureId: FeatureId, expandedNow: boolean): void;
   /**
    * 指定の地物を展開する（Ctrl+P / 右クリックから 1 件を表示するとき）。**利用者が自分で
    * 展開したものとは別に記録する**（`LedgerState.revealed`）ので、絞り込み条件に合わない子項目は
-   * 表示されない（バグ狩り 1-6）。
+   * 表示されない。
    */
   expandLedgerPath(featureIds: Iterable<FeatureId>): void;
 
-  // -- 対象の印（`markedFeatures`, 増分 7 / 設計書 §D.5） ---------------------
-  /**
-   * 印を 1 件切り替える（一覧の升目・Ctrl+クリック・右クリック）。
-   * **選択（`activeFeature`）は動かさない** ―― 印は別概念である。
-   */
+  /** 印を 1 件切り替える。選択（`activeFeature`）は動かさない。 */
   toggleFeatureMark(featureId: FeatureId): void;
   /** 印を置き換える（「その全下位領域を対象にする」など、まとめて立てるとき）。 */
   setFeatureMarks(featureIds: Iterable<FeatureId>): void;
-  /** 印を全部外す。 */
   clearFeatureMarks(): void;
 
-  // settings
   updateProjectSetting<K extends ProjectSettingKey>(key: K, value: ProjectSettings[K]): void;
   /**
-   * グリッドの表示設定に対する **セッション限りの上書き**（FR-13 / K-6）。`null` で上書きを
-   * 解除する。保存ファイルには書かず、未保存フラグも立てない
-   * （{@link SessionState.gridVisibleOverride}）。
+   * グリッドの表示の、このセッションだけの上書き。`null` で外す
+   * （{@link SessionStoreState.gridVisibleOverride}）。
    */
   setGridVisibleOverride(next: boolean | null): void;
-  /**
-   * 赤道・0 度・180 度の強調を見せるか（増分 8E / G-12）。**保存ファイルに書かない**
-   * （{@link SessionState.gridEmphasisVisible}）。
-   */
   setGridEmphasisVisible(next: boolean): void;
-  /**
-   * 作図中の吸着の設定を部分更新する（増分 3 / 設計書 §C.4）。
-   * **`projectDirty` を立てない・保存ファイルに書かない**（{@link SessionState.snapSettings}）。
-   */
+  /** 作図中の吸着の設定を部分的に更新する。 */
   setSnapSettings(patch: Partial<SnapSettings>): void;
   /**
-   * Write BOTH timeline-range bounds (timelineMinYear + timelineMaxYear) in ONE
-   * transition (finding bughunt2). The per-key {@link updateProjectSetting} derives
-   * the timeline state after EACH single key change, so writing the two bounds
-   * sequentially passes through a transient inverted range
-   * ({newMin, oldMax}) whenever the whole window is shifted forward — and
-   * {@link deriveTimelineState} throws on an inverted range (precondition guard). A
-   * caller that has validated the WHOLE draft (min < max) must therefore fold both
-   * bounds into a single set() so no intermediate inversion is ever derived. This
-   * action does exactly that: it writes both keys, derives the range/time ONCE from
-   * the final (valid) pair, and emits a single timelineMaxYear change notification
-   * (the upper bound is the last-written key, matching the per-key order). The
-   * incoming pair MUST already satisfy min < max (validated by the confirm entry);
-   * deriveTimelineState asserts it.
+   * 表示年の範囲の両端を 1 回の書き込みで変える。1 つずつ書くと、範囲を丸ごと
+   * 後ろへずらしたときに途中で逆転し、{@link deriveTimelineState} が例外を投げる。最小 <
+   * 最大は呼ぶ側が確かめておく。
    */
   setProjectTimelineRangeYears(minYear: number, maxYear: number): void;
   /**
-   * 時間軸の範囲をこの 2 つの年にしたら、いまの年が範囲の外へ出て補正されるか（B492）。設定を確定する
-   * **前に**聞くための読み口で、何も書かない。補正そのもの（`deriveTimelineState`）と同じ計算を通す。
-   * 範囲として成り立たない値（最小 ≧ 最大、数でない）は偽 ―― 確定の検証が先に断る。
+   * 時間軸の範囲をこの 2 つの年にしたら、いまの年が範囲の外へ出て補正されるか。設定を確定する
+   * **前に**聞くための読み口で、何も書かない。補正そのもの（`deriveTimelineState`）と同じ計算を
+   * 通す。範囲として成り立たない値（最小 ≧ 最大、数でない）は偽 ―― 確定の検証が先に断る。
    */
   timeRangeMovesCurrentTime(minYear: number, maxYear: number): boolean;
   /**
-   * 利用者がアプリ全体設定を 1 つ変更する（設定パネル・ガイドの「今後表示しない」）。**
-   * プロジェクトは未保存にならない**（1-3。保存先はアプリ側の設定ファイルで、書き込みは
-   * `app-settings-sync` が行う）。`lastSettingsChange` を立てるので、書き込み処理はこれを見て書き
-   * 込む。
+   * アプリ全体設定を 1 つ変更する。プロジェクトは未保存にしない。`lastSettingsChange` を見て
+   * `app-settings-sync` が設定ファイルへ書く。
    */
   updateAppSetting<K extends AppSettingKey>(key: K, value: AppSettings[K]): void;
   /**
-   * アプリ側の設定ファイルから読み込んだ（または書き込めなかったのでディスクの値へ戻す）アプリ
-   * 全体設定を一括で反映する（1-3）。利用者の変更ではないので `lastSettingsChange` を立てず、書き
-   * 戻しも起きない。プロジェクトは未保存にならない。{@link SessionState.appSettingsHydrated} を
-   * 立てる。
+   * アプリの設定ファイルから読んだアプリ全体設定を反映する（書き込みに失敗して元へ戻すときも）。
+   * 利用者の変更ではないので `lastSettingsChange` を立てず、書き戻しも起きない。
    */
   hydrateAppSettings(settings: AppSettings): void;
   /**
-   * ATOMIC LOAD / NEW reflect (bughunt2 finding): swap the domain AND replace the UI
-   * settings in ONE transition that fully rolls back on failure. The timeline is derived
-   * FIRST (`deriveTimelineState` is the only throwing step: it rejects an inverted range),
-   * so if the incoming settings are invalid NOTHING is mutated; then the domain swap +
-   * session discard + whole-slice settings swap + derived range/time land in a SINGLE
-   * set(). Marks the project clean (a load / new is the save baseline, not an edit).
-   * Passing `undefined` for a settings slice leaves it at its current value.
+   * 読み込み・新規の反映。ルート状態・設定・時間軸の範囲と年を 1 回の書き込みで入れ替える。
+   * 範囲が不正なら例外を投げ、何も変えない。反映した内容が保存済みの基準になる。省いた設定は今の
+   * 値を保つ。
    */
   reflectLoadedProject(
     nextDomain: S,
     settings: {
       readonly projectSettings?: ProjectSettings;
-      /**
-       * 反映する内容が **どのファイルにも無い**（増分 8D の手直し: 世代から開いて修復した）。真なら
-       * clean の基準点を作らず、未保存（dirty）で始める。閉じるときに確認が出る。取り消し・やり
-       * 直しで元の状態へ戻しても clean にはならない（基準点が無いので）。
-       */
+      /** 反映する内容がどのファイルにも無い。真なら保存済みの基準を作らず、未保存で始める。 */
       readonly notOnDisk?: boolean;
     },
   ): void;
-  /** Clear the project-dirty flag (called after a save by the persistence unit). */
+  /** 保存できたので、今の内容を保存済みの基準にする。 */
   markProjectSaved(): void;
   /**
-   * 保存の書き込み完了時に、書き込み中に内容が変わっていた場合の処理（2026-11-08 の 3 回目のバグ
-   * 狩り 1-5 の審査）。**書き込んだ内容を未保存フラグの基準に更新し**、現在の内容と一致するかで
-   * フラグを判定し直す。保存の途中で取り消して書き込み前の内容へ戻すと、取り消し時点では基準（書き
-   * 込み前）と同じなのでフラグが消える。基準を更新しないと、ディスクは書き込んだ内容なのに未保存
-   * フラグが消えたまま残り、自動保存も止まる。
+   * 保存の書き込みが終わったが、書いている間に内容が変わっていたときの処理。書いた内容を
+   * 保存済みの基準にし、今の内容と比べて未保存かどうかを決め直す。基準を更新しないと、
+   * 書き込み前の内容へ取り消したときに、ディスクと違うのに未保存でなくなる。
    */
   markProjectWritten(written: {
     readonly domain: S;
@@ -721,14 +499,8 @@ export interface SessionStoreActions<S> {
 
 export type SessionStore<S> = SessionStoreState<S> & SessionStoreActions<S>;
 
-// --- Selection mirroring (技術方針 2.5: the store MIRRORS U22's truth) -------
-//
-// The store does NOT re-implement re-validation (教訓 5.5/5.6) or re-resolution
-// (教訓 5.11). Those rules live ONCE in U22 (domain/selection: revalidateForTime
-// / reresolveAfterStructureChange). The store keeps the whole `SelectionState`
-// and, on every change, re-derives the read-only mirrors subscribers consume.
-// A single helper builds the patch so `selection` and its mirrors are written
-// atomically and can never drift (二重の真実源 を作らない).
+// 選択の規則は `domain/selection` だけが持つ。ストアは `SelectionState` を丸ごと持ち、読み取り用の
+// 写しを下の関数で毎回一緒に作るので、食い違わない。
 
 interface SelectionPatch {
   readonly selection: SelectionState;
@@ -737,11 +509,8 @@ interface SelectionPatch {
 }
 
 /**
- * 道具を持ち替えたあとに残す選択（増分 5c / 設計書 §D.2 の遷移表）。
- *
- * **地物の選択とマークは保つ。** 掴んでいる最中の一時状態（`transient`）は必ず捨てる ――
- * これは教訓 5.2 が言う「一時的な UI 状態」そのもので、持ち越すと次の押下が前の掴みの続きになる。
- * 頂点の選択は、ここではなく {@link keepVertexRule} が持ち替え先の道具だけで決める。
+ * ツールを切り替えたあとに残す選択。地物の選択と印は保ち、掴んでいる途中の状態は捨てる。頂点の
+ * 選択を残すかは {@link keepVertexRule} が決める。
  */
 function selectionAcrossToolSwitch(selection: SelectionState): SelectionState {
   return selection.transient === IDLE_TRANSIENT
@@ -750,17 +519,8 @@ function selectionAcrossToolSwitch(selection: SelectionState): SelectionState {
 }
 
 /**
- * **印を出さない道具のあいだは、頂点の選択を持たない**（B114 / 教訓 5.111）。店へ書く
- * すべての `set()` の出口がこれを通るので、呼び出し側の経路に依らず成り立つ。
- *
- * 頂点は「その道具で掴んでいるもの」で、印が描かれていないのに選ばれていると、Delete が見えない
- * 頂点を消し、Escape の階段に外すだけの段が余分に残る。判定は印を描く・掴める条件と同じ 1 本の
- * 述語（`toolShowsVertexHandles`）を読み、「直前の道具が何だったか」は見ない（教訓 5.6）。
- * B114 の直後は `setActiveTool` の既定の経路でだけ捨てていて、選択を明示で渡す
- * `armEditTool`（素性欄の親のボタン・右クリックの「分ける」「所属」）を素通りしていた。
- *
- * 道具のコントローラは頂点の選択を読まない（対象は `activeFeature` と印）ので、「分ける」などで
- * 頂点が落ちても働きは変わらない。頂点の選択が無いときは差分をそのまま返し、参照を作り直さない。
+ * 頂点を表示しないツールの間は、頂点の選択を持たない。見えない頂点が選ばれていると、Deleteがそれを
+ * 消してしまう。ストアのすべての書き込み処理で適用するため、経路によらず成り立つ。
  */
 function keepVertexRule<T extends Partial<SelectionPatch> & { readonly activeTool?: ToolId | null }>(
   state: { readonly selection: SelectionState; readonly activeTool: ToolId | null },
@@ -774,19 +534,8 @@ function keepVertexRule<T extends Partial<SelectionPatch> & { readonly activeToo
 }
 
 /**
- * **`activeTool` を書くときの唯一の作り方**（増分 5 の手直し A5 / GPT #1・反証 ①）。
- *
- * 道具の欄と `mode` は **必ず一緒に**動く（`mode = 鍵が閉 ? 読むだけ : 面/線/点 ? 追加 :
- * 編集`）。ところが `activeTool` を書く場所は `setActiveTool` だけではなく、測量を
- * 始めるときにも「地図を覆う入力層を 1 枚に保つ」ために `activeTool: null` を書いていた。
- * そこだけ `mode` を書き忘れていたので、**面を描いている最中に測量を入り切りすると、
- * 画面は「選択」なのに内部は「追加」のまま**になった ―― 左クリックは追加の経路へ送られる
- * のに追加のコントローラは居らず、選ぶことも追加することもできなくなる。
- *
- * 導出を関数 1 本に閉じ込め、**`activeTool` を書く set() は必ずこの関数の戻り値を
- * 展開する**という規約にする（教訓 5.6: 経路ではなく結果状態で決める）。不変条件
- * 「`mode === modeForTool(mode === 読むだけ, activeTool)`」は `store.test.ts` が
- * 全部の操作のあとで確かめる。
+ * `activeTool` を書くときは必ずこれを使い、`mode` も一緒に導く。`mode` を書き忘れると、画面は
+ * 「選択」なのに内部は「追加」のままになり、選ぶことも追加することもできなくなる。
  */
 function toolPatch(
   state: { readonly mode: EditMode },
@@ -794,19 +543,15 @@ function toolPatch(
   toolbarOffTool: ToolId | null = null,
   resumed = false,
 ): Pick<SessionStoreState<unknown>, 'activeTool' | 'mode' | 'toolbarOffTool' | 'toolResumed'> {
-  // **鍵が閉じているあいだは道具を構えさせない。** 導出式が「読むだけ」を返すのは
-  // 「mode が開かない」ことしか保証しないので、`activeTool` だけが入ると道具の
-  // コントローラが立ち上がって編集の入口が開く（K-6 の抜け道）。
+  // 編集ロックがオンの間はツールを使わせない。`activeTool` だけが入ると編集の画面が開いてしまう。
   const locked = state.mode === EDIT_MODE.View;
   const next = locked ? null : tool;
   return { activeTool: next, mode: modeForTool(locked, next), toolbarOffTool, toolResumed: resumed && next !== null };
 }
 
 /**
- * **消した測量の線の覚えを捨てる差分**（増分 8C の手直し / 反証 #2）。地物の編集・取り消し／
- * やり直し・道具の持ち替え・鍵の切り替えで、「直前に消した線を戻す」を終わらせる ――
- * そのあとの Ctrl+Z は地物の取り消しに戻る。覚えが無ければ空の差分（`survey` の参照を変えず、
- * 測量の層を描き直させない）。
+ * 直前に消した測量の線の記録を捨てる差分。このあとの Ctrl+Z は地物の取り消しに戻る。
+ * 記録が無ければ空を返し、 `survey` の参照を変えない（測量の層を描き直さない）。
  */
 function forgetRemovedSurveyPatch(state: {
   readonly survey: SurveyState;
@@ -815,7 +560,6 @@ function forgetRemovedSurveyPatch(state: {
   return next === state.survey ? {} : { survey: next };
 }
 
-/** Build the atomic store patch (truth + derived mirrors) from a SelectionState. */
 function selectionPatch(selection: SelectionState): SelectionPatch {
   return {
     selection,
@@ -825,24 +569,9 @@ function selectionPatch(selection: SelectionState): SelectionPatch {
 }
 
 /**
- * The display-control for a LOAD / NEW: the global depth N is project-independent
- * UI state and is intentionally KEPT, while the per-feature focus M (which points at
- * a specific feature of the OLD project) is cleared to {@link NO_DISPLAY_FOCUS}
- * (FR-42 / FR-43, 教訓 5.13).
- *
- * IDENTITY STABILITY (bughunt3 finding: displayControl identity churn on load): the
- * display pipeline's shared memos (resolveDisplayFor / buildCommittedFeatures) and
- * the Canvas redraw subscription all key on `displayControl` IDENTITY, treating a
- * reference match as a value match (the slice is swapped wholesale, never mutated).
- * The depth/focus SETTERS already preserve the reference on a no-op write to honour
- * that invariant; the reset paths must do the SAME. When the current focus is ALREADY
- * cleared (the common case — a fresh load with no active focus, e.g. globalDepth=0
- * default), spreading `{ ...dc, focus: NO_DISPLAY_FOCUS }` would mint a value-EQUAL
- * but reference-NEW object, busting every memo on each load and forcing a redundant
- * pipeline re-run + redraw even though depth and geometry are unchanged. So we return
- * the EXISTING reference unchanged when focus is already none, and only allocate a new
- * object when a stale focus actually has to be cleared (教訓 5.29: 単一真実源 = 単一
- * COMPUTATION — an unchanged input must not look like a new generation).
+ * 読み込み・新規のときの表示の深さ。全体の深さは保ち、前のプロジェクトの地物を指す
+ * フォーカスだけを外す。外すものが無ければ同じ参照を返す（表示の計算の使い回しが参照で
+ * 判定するため）。
  */
 function clearedFocusControl(dc: DisplayControl): DisplayControl {
   if (
@@ -855,40 +584,17 @@ function clearedFocusControl(dc: DisplayControl): DisplayControl {
   return { ...dc, focus: NO_DISPLAY_FOCUS };
 }
 
-/**
- * Re-resolve the display-control's individual focus after a structure-changing
- * command (bughunt3): a merge / split / delete (including conflict resolution)
- * can REMOVE the very feature the focus origin points at. Selection is already
- * re-resolved against the {@link CommandResult} (deleted IDs dropped, 教訓 5.11)
- * — the focus origin is the ONE remaining per-feature reference that, without this,
- * would survive pointing at a deleted feature. We apply the SAME rule here: if the
- * command DELETED the current focus origin, clear the focus to {@link NO_DISPLAY_FOCUS}
- * (revert to global N, 教訓 5.2 stale を破棄). A focus whose origin survived (or no
- * active focus) is left untouched.
- *
- * IDENTITY STABILITY (same invariant as {@link clearedFocusControl}): when nothing
- * has to change — no focus, or the origin survived — we return the EXISTING
- * `displayControl` reference unchanged so the display memos / Canvas redraw, which
- * key on `displayControl` identity, are not busted by a value-equal-but-reference-new
- * object on every edit (教訓 5.29). Only an origin that was actually deleted allocates.
- */
+/** フォーカスした地物が確定で消えていたら、フォーカスを外す。変わらなければ同じ参照を返す。 */
 function focusControlAfterStructureChange(
   dc: DisplayControl,
   result: CommandResult,
 ): DisplayControl {
   if (dc.focus.originId === null) return dc;
   if (!result.deleted.has(dc.focus.originId)) return dc;
-  // The focused feature is gone — drop the per-feature focus, keep global depth N.
   return clearedFocusControl(dc);
 }
 
-/**
- * Adapt the store's injected {@link ExistenceResolver} to U22's
- * {@link revalidateForTime} existence port (教訓 5.34: the two layers meet at a
- * fixed contract, not by accident). The store still resolves NOTHING itself —
- * it just re-shapes the same injected predicates U22 calls with the time U22
- * passes in.
- */
+/** 注入された判定関数を、選択の見直しが受け取る形に合わせる。 */
 function existenceAtTime(
   existence: ExistenceResolver,
 ): ExistenceAtTime<TimePoint> {
@@ -910,22 +616,9 @@ function existenceAtTime(
 }
 
 /**
- * The store patch that re-derives ALL project-dependent time state from a set of
- * project settings: the slider's range mirror (timelineMin/Max), a currentTime
- * re-clamped into that range, and the selection re-validated for the clamped time.
- *
- * This is the SINGLE place the timeline RANGE is derived from
- * projectSettings.timelineMin/MaxYear, so there is no second truth source
- * (技術方針 2.5). PRECONDITION: the incoming range MUST already satisfy
- * timelineMinYear < timelineMaxYear (validated by validateProjectSettings on every
- * write path); this function asserts it and throws on an inverted range rather than
- * clamping currentTime against a min>=max window. It is run from BOTH paths that can change the effective timeline
- * range: a LOAD / NEW reflect ({@link SessionStoreActions.reflectLoadedProject}) AND a
- * live settings-dialog confirm ({@link SessionStoreActions.updateProjectSetting}
- * with a timeline key) — finding: pre-fix the dialog path wrote only
- * projectSettings, so the slider kept the OLD range and currentTime dangled
- * outside the new range until a reload. Both callers fold this patch into the SAME
- * set() as their own writes so settings and the derived range/time never drift.
+ * プロジェクト設定から、時間軸の範囲・範囲に収めた年・見直した選択を導く。範囲を
+ * 導くのはここだけである。呼び出し側は設定と同じ書き込みで反映する。最小 < 最大は呼び出し側が
+ * 確認しておく。逆転していたら例外を投げる。
  */
 interface TimelineDerivation extends SelectionPatch {
   readonly timelineMin: TimePoint;
@@ -939,25 +632,13 @@ function deriveTimelineState(
   selection: SelectionState,
   existence: ExistenceResolver,
   calendar: Calendar,
-  // 選択 heal の対称性 (S4c): the timeline re-derive can MOVE currentTime (the clamp),
-  // and a time move can change the display verdicts — so the same display
-  // re-validation the setCurrentTime funnel runs must run here too, against the
-  // CLAMPED time. Injected as a hook because this is a module-level pure function
-  // while the display port lives in the store factory closure; the caller passes the
-  // store's single revalidateDisplay bound to the live displayControl.
+  // 範囲の補正で年が動くと表示も変わるので、表示に合わせた選択の見直しもする。
   displayHeal: (sel: SelectionState, time: TimePoint) => SelectionState,
 ): TimelineDerivation {
   const timelineMin = timePointYear(effectiveProject.timelineMinYear);
   const timelineMax = timePointYear(effectiveProject.timelineMaxYear);
-  // PRECONDITION (finding): the range order rule timelineMinYear < timelineMaxYear
-  // lives in U38's validateProjectSettings, which BOTH writing paths run before they
-  // reach the store — the dialog/confirm entry validates the draft and the LOAD / NEW
-  // hydrate comes through the persistence validation boundary. This is the SINGLE
-  // place the range is derived (see above), so an inverted range here is a
-  // programming error from an unvalidated caller, not a user input to clamp: without
-  // this guard clampToRange would silently snap currentTime against a min>=max
-  // range (空表示 with no rejection). Reject it loudly so every (current and future)
-  // caller is forced to pre-validate rather than letting an inverted range leak in.
+  // 黙って丸めると、逆転した範囲の中で何も表示されなくなる。検証を忘れた呼び出し側に気づけるよう
+  // 止める。
   if (compareNormalized(
     normalize(timelineMin, calendar),
     normalize(timelineMax, calendar),
@@ -975,16 +656,13 @@ function deriveTimelineState(
     timelineMax,
     calendar,
   );
-  // 範囲の補正で年が動くのも **年の移動**なので、選んでいる地物は保つ（B26。setCurrentTime と同じ）。
+  // 範囲の補正で年が動いたときも、選んでいる地物は保つ。
   const revalidated = revalidateForTimeMove(
     selection,
     clampedTime,
     existenceAtTime(existence),
     currentTime,
   );
-  // Display re-validation at the CLAMPED time (選択 heal の対称性, S4c): existence
-  // pruning first (the anchor-level truth), then the display owner re-resolution —
-  // the same two-step order the setCurrentTime funnel uses.
   const healed = displayHeal(revalidated, clampedTime);
   return {
     timelineMin,
@@ -994,80 +672,39 @@ function deriveTimelineState(
   };
 }
 
-// --- Store factory ----------------------------------------------------------
-
 export interface CreateSessionStoreOptions<S> {
-  /** The initial immutable domain state (the truth root). */
   readonly initialDomain: S;
-  /** Injected time-existence predicates (单一真实源; defaults to always-present). */
+  /** その年に存在するかの判定。省くと、いつも存在するとみなす。 */
   readonly existence?: ExistenceResolver;
-  /** 取り消しを知らせる前に、戻す根の頂点の引用を同じ口で読む（B464）。 */
+  /** 取り消しを知らせる前に、戻す先のルート状態で頂点の参照を調べるための判定。 */
   readonly existenceForDomain?: (domain: S) => ExistenceResolver;
   /**
-   * Value-equality for the opaque domain root `S`, used ONLY to recompute the
-   * dirty flag after an undo / redo (bughunt: 全 undo 後も dirty が残る). The store
-   * never reaches into `S` (spec 依存: ルート状態を不変に受け渡す), so the composition
-   * root injects the domain's own equality (App.tsx wires `projectsEqual`). When an
-   * undo / redo lands back on a state that is value-equal to the last SAVED baseline
-   * the project is clean again — but commands rebuild the state via Immer, so the
-   * restored reference is value-equal-but-NEW; a bare `===` would always look dirty.
-   * Defaults to reference identity ({@link Object.is}) when not injected (tests with
-   * an opaque/primitive domain), which still clears dirty for a literal round-trip.
+   * ルート状態の値の比較。取り消し・やり直しの後に未保存かどうかを決めるのに使う。コマンドが作り
+   * 直したルートは、同じ値でも参照が違うため要る。省くと参照で比べる。
    */
   readonly domainEquals?: (a: S, b: S) => boolean;
   /**
-   * Injected display owner-lookup port (単一真実源; 選択 heal の対称性 — the
-   * display-axis sibling of `existence` for the time axis, 教訓 5.5/5.6). Used to
-   * re-validate the vertex selection whenever ANY display-resolution input changes:
-   * a displayControl setter (depth / focus), a time change (setCurrentTime / timeline
-   * re-derive) or a domain swap (applyCommandResult / applyUndoRedoResult — run AFTER
-   * the commit so the port sees the live post-commit root, S4c). The composition root
-   * wires it to resolveDisplayFor's `owners` map so「掴める」==「描画/ヒット対象」;
-   * U22's revalidateForDisplay then re-resolves each selected vertex per-owner (a
-   * shared vertex surviving through another drawn feature is KEPT with its owner
-   * rewritten — never a blanket clear). When OMITTED the display re-validation is
-   * skipped entirely (honest absence — pre-fix behaviour for opaque-domain tests).
+   * 今の表示で頂点を所有する地物を取得する関数。表示を変える入力（深さ・フォーカス・年・ルート
+   * 状態）が変わるたびに、頂点の選択を見直すのに使う。省くと見直さない。
    */
   readonly grabbability?: DisplayGrabbabilityResolver;
   /**
-   * The live set of ALL feature ids that currently EXIST in the project (across all
-   * time — the feature-history level, NOT effective-at-time). Injected so the store can
-   * prune the FR-113 display filter's per-feature parts (個別非表示 / 強調 id) after any
-   * structure-changing command via {@link reconcileToLiveFeatures} — the SAME
-   * "derive from the live母集合, not gated on the input path" discipline the selection
-   * heal uses (教訓 5.5/5.6). The store never reaches into the opaque domain `S` itself
-   * (spec 依存: ルート状態を不変に受け渡す), so the composition root supplies this thunk
-   * bound to the live root (mirror of {@link ExistenceResolver}). Read live per call —
-   * the reconcile runs AFTER the domain commit so it sees the just-committed feature set.
-   * When OMITTED the filter reconcile is SKIPPED (honest absence — framework-free tests
-   * that never delete a hidden/emphasized feature are unaffected).
+   * プロジェクトにある全部の地物の id（年によらない）。表示条件と一覧の展開から、
+   * 無くなった地物の id を消すのに使う。確定の後に呼ぶ。省くと消さない。
    */
   readonly liveFeatureIds?: () => ReadonlySet<FeatureId>;
   /**
-   * 内部構造を隠したルート状態に保存されている UI 設定から、プロジェクト設定全体を読み取る。
-   * コマンドがルート状態へ書き込んだプロジェクト設定の変更（設定パネルの［保存］＝バグ狩り
-   * 2026-11-08-3 の 1-4、パレット＝FR-109 の追記）を、ストアのプロジェクト設定へ反映するために
-   * 注入する（ストアは `S` の中身を直接参照しない。{@link domainEquals} と同じ設計）。
-   * `applyCommandResult` と `applyUndoRedoResult` の両方で適用するため、確定・取り消し・やり直しの
-   * 処理が対称になる（教訓 5.23）。時間軸の範囲が変わった場合は、範囲と表示年も再計算する。値が
-   * 同じなら何もしない（通常の編集ではメモリ割り当ても通知も増えない）。省略した場合は反映しない。
+   * ルート状態に入っているプロジェクト設定を読む。設定やパレットの変更はコマンドがルート状態へ
+   * 書くので、確定・取り消し・やり直しのたびにストアの設定へ写す。省くと写さない。
    */
   readonly readDomainProjectSettings?: (domain: S) => ProjectSettings;
-  /**
-   * Calendar used ONLY to clamp `currentTime` into the timeline range on a
-   * LOAD / NEW hydrate (the store does not resolve time itself). Defaults to the
-   * gregorian calendar (FR-67 initial 暦設定), matching the timeline hook.
-   */
+  /** 年を範囲に収めるときに使う暦。省くとグレゴリオ暦。 */
   readonly calendar?: Calendar;
   /**
-   * 真なら `initialDomain` と初期のプロジェクト設定を、保存済み（未保存フラグが付かない）の
-   * 基準にする（B195）。起動直後の空のプロジェクトは［新規］と同じ内容なので、編集を取り消して戻れば
-   * フラグが消えるべきである。しかし基準は読み込み・新規・保存でしか作られず、起動直後はどれも
-   * 通らないため、取り消してもフラグが残っていた。偽（既定）なら基準を作らず、一度も保存していない
-   * 扱いで始める。
+   * 真なら、起動直後の内容を保存済みの基準にする。編集を取り消して起動直後の内容へ戻ったときに、
+   * 未保存でなくなるようにするためである。偽なら、一度も保存していない扱いで始める。
    */
   readonly initialDomainIsSaved?: boolean;
-  /** Initial session overrides (mostly for tests). */
   readonly initial?: Partial<
     Pick<
       SessionStoreState<S>,
@@ -1086,45 +723,27 @@ export interface CreateSessionStoreOptions<S> {
   >;
 }
 
-/**
- * Build a vanilla (framework-free) session store. The returned `StoreApi` has
- * `getState` / `setState` / `subscribe` — the Canvas uses `subscribe` directly
- * (no React), React binds via `useStore(store, selector)` (技術方針 2.5).
- */
 export function createSessionStore<S>(
   options: CreateSessionStoreOptions<S>,
 ): StoreApi<SessionStore<S>> {
   const existence = options.existence ?? ALWAYS_PRESENT_RESOLVER;
-  // May be undefined: display re-validation is then SKIPPED everywhere (honest
-  // absence — no fabricated "always owned" truth; see the option doc).
   const grabbability = options.grabbability;
-  // May be undefined: the FR-113 filter reconcile is then SKIPPED (honest absence —
-  // the store never inspects the opaque domain to derive the live feature set itself).
   const liveFeatureIds = options.liveFeatureIds;
-  // May be undefined: the settings mirror is then SKIPPED (honest absence — the store
-  // never reaches into the opaque domain to read settings itself; 1-4 / FR-109 follow-up).
   const readDomainProjectSettings = options.readDomainProjectSettings;
   const calendar = options.calendar ?? getCalendar('gregorian');
-  // 時刻の変更を差し止める関門（`addTimeChangeGate`。B112）。
+  // 年の変更を差し止める確認処理。
   const timeChangeGates = new Set<TimeChangeGate>();
-  // 道具の持ち替えの前に下書きを聞く関門（`addDraftGate`。B386）。
+  // ツールを切り替える前に、描きかけをどうするか確かめる確認処理。
   const draftGates = new Set<DraftGate>();
   const unshareSuppression = createUnshareSuppression();
-  // 読み込みの間に書類を変える操作を断ったことを聞く口（`addLoadRefusalListener`。B120）。
+  // 読み込み中に操作を断ったことを聞く口。
   const loadRefusalListeners = new Set<() => void>();
-  // `setCurrentTime` が関門を通したあとの書き込み中（出口でもう一度知らせない）。
+  // `setCurrentTime` が確認処理を通したあとの書き込み中（出口でもう一度知らせないため）。
   let committingTimeMove = false;
   const domainEquals = options.domainEquals ?? Object.is;
   const init = options.initial ?? {};
 
-  // The SINGLE display re-validation entry (選択 heal の対称性, S4c): every branch
-  // whose change can alter the display resolution — displayControl setters, the
-  // setCurrentTime funnel, the timeline re-derive, and the post-commit tightening in
-  // applyCommandResult / applyUndoRedoResult — funnels through THIS one helper, so
-  // the rule cannot drift between branches (教訓 5.6 / 5.29). It defers entirely to
-  // U22's revalidateForDisplay over the injected port's owner lookup (lazy — the
-  // resolution runs only if a vertex is actually consulted); with no port injected
-  // it is the identity.
+  // 今の表示に合わせて頂点の選択を見直す。引き口が渡されていなければ何もしない。
   const revalidateDisplay = (
     selection: SelectionState,
     time: TimePoint,
@@ -1135,65 +754,24 @@ export function createSessionStore<S>(
       ? selection
       : revalidateForDisplay(selection, grabbability.displayOwnersAt(time, control, filter));
 
-  // The domain reference last established as the SAVED / CLEAN baseline (bughunt:
-  // 全 undo 後の dirty 解消). It is the ONE reference an undo / redo compares against
-  // to decide whether the project is back to its saved state. It is set by EVERY
-  // clean-baseline path (markProjectSaved on save, and the LOAD / NEW reflects which
-  // establish a fresh clean baseline, plus the startup project when
-  // `initialDomainIsSaved` — B195) and stays null until the first save / load /
-  // new — while null, an undo / redo can never be "clean" (a never-saved project is
-  // always treated dirty once edited). It lives as a closure variable (not store
-  // state) because it is internal bookkeeping no subscriber renders; the store keeps
-  // a single dirty TRUTH (projectDirty), and this only feeds its recomputation.
+  // 保存済みの基準になるルート状態。一度も保存していなければ `null` で、取り消しても
+  // 未保存のままになる。
   let savedDomain: S | null = null;
 
-  // The SETTINGS half of the saved / clean baseline (bughunt2: undo-dirty ignored
-  // settings). The persisted project file carries BOTH the domain and the ui
-  // settings slice (projectSettings。アプリ全体設定は 1-3 からファイルに入らない), so the
-  // clean/dirty truth must compare BOTH halves — not the domain alone. Without
-  // these, a project that is domain-clean but settings-dirty (a setting changed
-  // after the last save) was reported CLEAN after any unrelated undo / redo
-  // (applyUndoRedoResult compared only the domain), so the user could lose
-  // settings edits believing they were saved. Captured in lock-step with
-  // `savedDomain` on EVERY clean-baseline path; stay null until the first save /
-  // load / new, mirroring `savedDomain` (a never-saved project is always dirty).
+  // 保存済みの基準になるプロジェクト設定。`savedDomain` と必ず一緒に書く。設定を比べないと、
+  // 設定だけを変えたあとの取り消しで未保存でなくなってしまう。
   let savedProjectSettings: ProjectSettings | null = null;
 
-  // The BASE-MAP BYTES half of the saved / clean baseline (F2 確認レビュー 点4:
-  // byte-only 背景地図差し替えの dirty 取りこぼし). The base-map IMAGE BYTES live
-  // OUTSIDE the domain snapshot — App holds them (baseMapImageRef 表示 /
-  // loadedAssetsRef 保存) and the domain carries only baseMap.source/meta. So the
-  // injected `domainEquals` (App wires projectsEqual → baseMapsEqual) compares the base
-  // map by source/meta ONLY, never the bytes. A replace that KEEPS source/meta (an
-  // already-user project swapped for different bytes: basemap-replace stamps
-  // REPLACED_BASEMAP_SOURCE only for a preset/empty project, else preserves source/meta)
-  // changes ONLY the bytes — invisible to `domainEquals`. Without this flag, an
-  // undo / redo AFTER such a replace found the domain value-equal to the saved baseline
-  // and FALSELY cleared projectDirty (applyUndoRedoResult), so the unsaved byte
-  // replacement read as saved and was lost on close. The store therefore keeps this
-  // boolean: the base-map bytes MAY differ from the saved file since the last save. It
-  // is SET true by the ONLY in-session path that changes the bytes while leaving the
-  // domain value-equal ({@link SessionStoreActions.markBaseMapBytesDirty}, 背景地図の差し替えの
-  // 確定・取り消し・やり直しで `FileOpsController` が呼ぶ) and CLEARED false by
-  // EVERY clean-baseline path (a real save → markProjectSaved, and the LOAD / NEW
-  // reflects) — the SAME sites that (re)establish `savedDomain`, since a save persists
-  // the current bytes and a load/new installs a fresh bytes baseline. An undo / redo
-  // NEVER clears it (only a real save persists the bytes), so it survives the dirty
-  // RECOMPUTATION and is OR-ed into the clean check there. Like `savedDomain` it lives as
-  // a closure variable (internal bookkeeping no subscriber renders): projectDirty stays
-  // the single store-state dirty TRUTH the unsaved-changes guard reads — this only feeds
-  // its recomputation. It cannot be a bytes SNAPSHOT (the store never sees the external
-  // bytes), so it is a since-save-dirty boolean rather than a `savedDomain`-style value.
+  // 最後の保存から、背景地図の画像のバイト列が変わったか。バイト列はルート状態の外にあり、
+  // `domainEquals` では分からない。保存・読み込み・新規で解除する。取り消し・やり直しでは解除しない
+  // （保存するまでファイルと違う）。
   let baseMapBytesDirtySinceSave = false;
 
-  // 起動直後の空のプロジェクトを基準にする（B195。`initialDomainIsSaved`）。
   if (options.initialDomainIsSaved === true) {
     savedDomain = options.initialDomain;
     savedProjectSettings = init.projectSettings ?? DEFAULT_PROJECT_SETTINGS;
   }
 
-  // Build the initial selection TRUTH (U22 SelectionState) from the test/init
-  // overrides, then derive the mirrors from it — there is no second source.
   let initialSelection: SelectionState = EMPTY_SELECTION;
   if (init.activeFeature != null) {
     initialSelection = withActiveFeature(initialSelection, init.activeFeature);
@@ -1212,11 +790,10 @@ export function createSessionStore<S>(
   );
 
   return createStore<SessionStore<S>>((rawSet, get) => {
-    // **この店の書き込みはすべてここを通る**（頂点の選択の不変条件。{@link keepVertexRule}）。
+    // このストアの書き込みはすべてここを通る（{@link keepVertexRule}）。
     const set = (patch: Partial<SessionStore<S>>): void => {
-      // **`setCurrentTime` を通らずに年が動く書き込みも、関門へ知らせる**（B112）。表示年の範囲の
-      // 補正がこれに当たる。写しを作らないよう、経路ごとでなくこの出口の 1 か所で見る。読み込み・
-      // 新規は世代の印で別に片付く（`useDraftSwitchGuard`。教訓 5.96）。
+      // 表示年の範囲の補正など、`setCurrentTime` を通らずに年が動いたことも確認処理へ知らせる。
+      // 読み込み・新規は `useDraftSwitchGuard` が別に扱う。
       if (
         !committingTimeMove &&
         patch.currentTime !== undefined &&
@@ -1227,31 +804,19 @@ export function createSessionStore<S>(
       }
       rawSet(keepVertexRule(get(), patch));
     };
-    // True when the LIVE project settings still match the saved baseline.
-    // Reuses the settings diff helpers (structural, handle the customPalette array)
-    // so the no-op predicate the dialog uses and the dirty baseline agree (教訓 5.19
-    // 単一のキー一覧). A null baseline (never saved) is never settings-clean.
-    // アプリ全体設定は比べない（1-3。プロジェクトのファイルに入らない）。
-    // `projectOverride` lets a caller compare the POST-write projectSettings that a
-    // SAME-set() change (the FR-109 palette mirror below) is about to commit, rather
-    // than the pre-set live value — otherwise an undo back to the saved palette would
-    // read the still-live NEW palette and falsely report dirty (the applyUndoRedoResult
-    // ordering). Absent ⇒ the live value, the original behaviour.
+    // プロジェクト設定が保存済みの基準と同じか。同じ書き込みで設定も変えるときは、書いた後の値を
+    // `projectOverride` で渡す（今の値と比べると、保存した設定へ戻したのに未保存のまま残る）。
     const settingsMatchSaved = (projectOverride?: ProjectSettings): boolean =>
       savedProjectSettings !== null &&
       isProjectNoOp(savedProjectSettings, projectOverride ?? get().projectSettings);
 
-    // 命令がルートへ書いたプロジェクト設定（設定パネルの［保存］1-4・パレット FR-109 の追記）をストアへ
-    // 反映し直す。設定パネルの下書き・保存の上書き（toPersistedUiSettings）・時間軸が、記録と同じ設定を
-    // 読む（二重管理の解消）。変わっていなければ同じ参照を返す（注入が無い・値が同じ）ので、普通の
-    // 編集・取り消し・やり直しでは割り当ても通知も増えない。
+    // コマンドがルート状態へ書いたプロジェクト設定をストアへ写す。変わっていなければ同じ参照を返す。
     const mirrorProjectSettingsFromDomain = (current: ProjectSettings, nextDomain: S): ProjectSettings => {
       if (readDomainProjectSettings === undefined) return current;
       const fromDomain = readDomainProjectSettings(nextDomain);
       return isProjectNoOp(current, fromDomain) ? current : fromDomain;
     };
-    // 写し返しで時間軸の範囲が変わったら、範囲と表示年を計算し直す（`setProjectTimelineRangeYears`
-    // と同じ 1 か所の導出。年が丸まればストアの出口の関門が通知する＝B112）。変わらなければ空。
+    // 写した設定で時間軸の範囲が変わったら、範囲と年を計算し直す。
     const timelinePatchFor = (
       before: ProjectSettings,
       after: ProjectSettings,
@@ -1261,26 +826,9 @@ export function createSessionStore<S>(
         ? {}
         : deriveTimelineState(after, get().currentTime, selection, existence, calendar, timelineDisplayHeal);
 
-    // Commit a CHANGED display-control value AND heal the vertex selection against it
-    // in ONE set() (選択 heal の対称性: the display-axis sibling of setCurrentTime's
-    // revalidateForTime, 教訓 5.5/5.6). A depth/focus change can roll the vertex
-    // selection's OWNER up into an aggregate (or omit it), so its vertices vanish
-    // from the display owner lookup and the property panel would classify them as
-    // CONTEXT_KIND.Unknown「所有地物を特定できません」. We re-validate through the
-    // single revalidateDisplay funnel bound to the NEW control + the CURRENT time —
-    // the SAME resolveDisplayFor owners map the renderer draws / hit-test grabs
-    // (単一真実源, re-implementing no verdict logic). Folded into the SAME set() as
-    // the display-control write so display and selection never drift.
-    //
-    // ONLY the six pure display-control setters below route through here (never a
-    // NO-OP write — the callers return early on an unchanged value, preserving the
-    // displayControl reference for the display memos, bughunt3). revalidateForDisplay
-    // is idempotent (returns the SAME selection reference when nothing changes — the
-    // common case, and it does not even consult the resolver for an empty/active-only
-    // selection), so the selection mirrors are re-derived only on an actual change,
-    // and the transient is preserved (FR-42 非干渉 — a display change never aborts a
-    // gesture). A SHARED vertex surviving through another drawn owner is KEPT with
-    // vertexOwner rewritten (Codex [MED], see revalidateForDisplay).
+    // 表示の深さ・フォーカスを変え、同じ書き込みで頂点の選択を見直す。所有する地物が集約されて
+    // 描かれなくなると、右サイドバーが「所有地物を特定できません」になるためである。
+    // 値が変わったときだけ呼ぶ。
     const commitDisplayControl = (nextControl: DisplayControl): void => {
       const selection = get().selection;
       const healed = revalidateDisplay(selection, get().currentTime, nextControl, get().filter);
@@ -1290,59 +838,33 @@ export function createSessionStore<S>(
       });
     };
 
-    // The deriveTimelineState display-heal hook (S4c): display re-validation at the
-    // CLAMPED time under the CURRENT display control (unchanged on the settings /
-    // hydrate branches that re-derive the timeline). Defined once here so all four
-    // call sites pass the same funnel (教訓 5.6).
     const timelineDisplayHeal = (
       sel: SelectionState,
       t: TimePoint,
     ): SelectionState => revalidateDisplay(sel, t, get().displayControl, get().filter);
 
-    // The FR-113 filter reconcile funnel (教訓 5.5/5.6, mirror of the selection heal):
-    // after ANY structure-changing command commits, prune the display filter's per-feature
-    // parts (個別非表示 / 強調 id) against the LIVE feature母集合 so a deleted feature's id
-    // can never dangle (and — via undo/redo replaying a recorded id — re-attach to a
-    // DIFFERENT feature later, cross-domain display-state corruption; see
-    // reconcileToLiveFeatures). MUST run AFTER the domain commit so `liveFeatureIds()`
-    // reads the just-committed feature set (same ordering as the existence heal). Folded
-    // into its own set() ONLY when the filter actually changed (reconcileToLiveFeatures
-    // returns the SAME reference when nothing was pruned — the common case — so no spurious
-    // redraw / memo bust). Skipped entirely when no resolver is injected (honest absence).
+    // 無くなった地物の id を表示条件から消す。残すと、取り消しで同じ id が戻ったときに別の地物へ
+    // 効いてしまう。新しい地物の一覧を読むので、確定の後に呼ぶ。
     const reconcileFilterToLive = (): void => {
       if (liveFeatureIds === undefined) return;
       const live = liveFeatureIds();
       const cur = get().filter;
       const next = reconcileToLiveFeatures(cur, live);
       if (next !== cur) commitFilter(next);
-      // 増分 4: 一覧の展開集合も id をキーに持つので、同じ整理処理を通す（教訓 5.5 / 5.11）。
-      // 整理しないと、取り消しで同じ id が戻ったときに古い展開状態が別の地物へ付く。
+      // 一覧の展開集合も id をキーに持つので、同じ整理処理を通す。整理しないと、取り消しで同じ id
+      // が戻ったときに古い展開状態が別の地物へ付く。
       const curLedger = get().ledger;
       const nextLedger = reconcileLedgerToLive(curLedger, live);
       if (nextLedger !== curLedger) set({ ledger: nextLedger });
     };
 
-    // 表示条件を書き換える唯一の漏斗（すべての setter と reconcile がここを通る、教訓 5.6）。
-    //
-    // **表示条件を変えても選択は外さない**（2026-09-06、B55 の裁定。設計書 §D.6 規則①）。
-    //
-    // 旧版は「新しい表示条件で選択中の地物が隠れるなら、同じ遷移で選択を外す」をここで
-    // 行っていた（Codex F2）。だが §D.6 規則①は「**選んでいる地物と親までの道筋は、
-    // 表示条件に関わらず必ず描く**」である。必ず描くものを選択から外すのは自己矛盾で、
-    // 実際には「隠す」を押した瞬間に **素性欄が空になり、直前まで見ていた地物の情報を
-    // 失う**（隠してから名前を直す、という流れが成り立たない）。だから措置ごと撤去した。
-    // 隠れていること自体は、一覧の 🚫 印と、地図への「必ず描く」と、状態行の知らせが
-    // 伝える（黙って特別扱いしない）。
-    //
-    // **戻し方**（README B-2）: ここで `filterVisibility.isVisible` を見て、隠れたときに
-    // `withoutVertexSet(withActiveFeature(sel, null))` へ戻す。判定の口（`FilterVisibilityResolver`）
-    // も一緒に落としたので、戻すなら App.tsx の結線ごと復活させる。
+    // 表示条件の書き込みはすべてここを通る。選んでいる地物を隠しても選択は外さない（選択中の地物は
+    // 必ず描く。外すと、右サイドバーの情報が消える）。
     const commitFilter = (nextFilter: FilterState): void => {
       set({ filter: nextFilter });
     };
 
     return {
-    // -- initial state -------------------------------------------------------
     domain: options.initialDomain,
     getUnshareSuppression: () => unshareSuppression,
     selection: initialPatch.selection,
@@ -1353,9 +875,7 @@ export function createSessionStore<S>(
     toolbarOffTool: null,
     toolResumed: false,
     draftConfirmOpen: false,
-    // 起動直後は上書きなし（＝プロジェクト設定に従う）。
     gridVisibleOverride: null,
-    // 増分 8E（G-12）: 起動直後は FR-13 の既定どおり強調して描く。
     gridEmphasisVisible: true,
     snapSettings: DEFAULT_SNAP_SETTINGS,
     currentTime: init.currentTime ?? DEFAULT_TIMELINE_MIN,
@@ -1377,46 +897,24 @@ export function createSessionStore<S>(
     projectDirty: false,
     lastSettingsChange: null,
 
-    // -- bridge --------------------------------------------------------------
     applyCommandResult(nextDomain, result, preference) {
-      // 教訓 5.11: re-resolve via U22 — drop deleted IDs, promote the caller's
-      // next-target preference. The store does NOT re-implement this rule.
       const reresolved = reresolveAfterStructureChange(
         get().selection,
         result,
         preference,
       );
-      // The per-feature display focus is the ONE remaining reference to a specific
-      // feature that selection re-resolution does not cover; re-resolve it against
-      // the SAME result so a focus origin the command DELETED (e.g. a feature merged
-      // away by conflict resolution) does not dangle (bughunt3 — see
-      // focusControlAfterStructureChange). Identity is preserved when the origin
-      // survived, so an ordinary edit does not bust the display memos.
       const nextDisplayControl = focusControlAfterStructureChange(
         get().displayControl,
         result,
       );
-      // A domain edit marks the project dirty (spec §B dirty 単一基準 / 教訓 5.36):
-      // this is the SAME projectDirty a setting change sets, so the U39 unsaved
-      // guard sees BOTH edit kinds through one flag (no second truth source).
-      //
-      // COMMIT THE DOMAIN FIRST (第10波 #5): the injected existence resolver reads
-      // the LIVE committed root (App wires getRoot = () => store.getState().domain),
-      // so the anchor-level re-validation below must run AFTER `nextDomain` is in the
-      // store — otherwise it would resolve against the PRE-commit domain (where a
-      // just-deleted time-slice feature is still present) and prune nothing. This set
-      // reflects a fully-coherent post-commit state on its own (domain + focus +
-      // feature-history-level re-resolved selection); the anchor-level tightening
-      // below only ever REMOVES a ghost, never adds one.
-      // 命令が根へ書いたプロジェクト設定（設定の板の［保存］・パレット）を、同じ set() で店へ写し返す
-      // （1-4 / FR-109 の追記）。範囲が変われば時間軸も導き直す。設定に触らない命令では同じ参照のまま。
+      // 先にルート状態を書き込む。存在の判定は確定済みのルートを読むので、
+      // 下の見直しはその後でないと何も外せない。
       const curProjectSettings = get().projectSettings;
       const nextProjectSettings = mirrorProjectSettingsFromDomain(curProjectSettings, nextDomain);
       set({
         domain: nextDomain,
         projectDirty: true,
         displayControl: nextDisplayControl,
-        // 地物の編集をしたら、消した測量の線を戻す覚えは捨てる（増分 8C の手直し）。
         ...forgetRemovedSurveyPatch(get()),
         ...(nextProjectSettings !== curProjectSettings
           ? { projectSettings: nextProjectSettings }
@@ -1424,39 +922,18 @@ export function createSessionStore<S>(
         ...selectionPatch(reresolved),
         ...timelinePatchFor(curProjectSettings, nextProjectSettings, reresolved),
       });
-      // 第10波 #5: reresolveAfterStructureChange works at the FEATURE-HISTORY level
-      // (CommandResult survived/created/deleted). A multi-anchor feature's TIME-SLICE
-      // delete (a below-threshold delete at ONE anchor) drops the feature only at the
-      // CURRENT time, while its history survives via other anchors — so makeCommand
-      // reports it as `survived`, reresolve keeps it, and a ghost activeFeature /
-      // vertex selection lingers that draws nothing at this time and no-ops a second
-      // Delete (App ring-edit last-territory ghost, useToolHost.ts onRingEditCommitted, same
-      // failure). We heal it by ALSO running the SAME anchor-level revalidateForTime
-      // the time-change path uses (store setCurrentTime), against the injected
-      // existence port at the CURRENT time — the single existence truth源, re-
-      // implementing no time logic. Anything present at the current time (a normal
-      // add/split/merge/reparent/drill/drag/attribute promotion) is PRESERVED;
-      // anything the commit left absent at the current time drops out. We fold this
-      // into a SECOND set() ONLY when it actually changed the selection (the common
-      // case is a no-op — nothing absent — so no redundant notification / redraw and
-      // no二重の真実源: the selection mirrors and truth are re-derived together).
-      // B26: 見ている年に存在しないだけの選択は保つ。外すのは、どの年にも記録が無くなった地物と、
-      // 見ている年に存在しない頂点だけ（`revalidateAfterEdit`）。
-      // 見直す相手は、上の set() が入れた選択である。時間軸の範囲が変わって年が動いたときは、頂点の選択が
-      // 移った年の番号へ替わっているので、替わる前の `reresolved` から見直すと外れてしまう（B686）。
+      // 見ている年の頂点を見直す。上の決め直しは歴史全体で見るので、この年の歴史の錨からだけ消えた
+      // 頂点が残る。地物は、どの年にも記録が無くなったときだけ外す。
+      //
+      // 見直す相手は、上の書き込みが入れた選択である。範囲の補正で年が動くと頂点の番号も
+      // 替わっているので、替わる前の `reresolved` から見直すと外れてしまう。
       const committed = get().selection;
       const revalidated = revalidateAfterEdit(
         committed,
         get().currentTime,
         existenceAtTime(existence),
       );
-      // 選択 heal の対称性 (S4c, Codex [HIGH]): the domain swap can ALSO change the
-      // display resolution (e.g. an edit reparents the selection owner under an
-      // aggregate → Omit at the current depth while every id SURVIVES). Re-validate
-      // against the display owners over the LIVE (just-committed) root — the injected
-      // port reads the root through getRoot at call time, so running AFTER the first
-      // set() sees the post-commit root, the same ordering as the time tightening
-      // above (第10波 #5). The displayControl used is the one committed in that set().
+      // 確定で階層が変わると、所有する地物が描かれなくなることがある。表示に合わせてもう一度見直す。
       const healed = revalidateDisplay(
         revalidated,
         get().currentTime,
@@ -1466,30 +943,18 @@ export function createSessionStore<S>(
       if (healed !== committed) {
         set(selectionPatch(healed));
       }
-      // FR-113 (教訓 5.5/5.6): prune the display filter's per-feature ids against the
-      // just-committed live feature set — a deleted 個別非表示 / 強調 target must not dangle.
       reconcileFilterToLive();
       unshareSuppression.checkpoint(get(), nextDomain);
     },
 
     applyUndoRedoResult(nextDomain, result, preference) {
-      // Same reflect as applyCommandResult (U22 selection + display-focus re-resolution,
-      // 教訓 5.11 / bughunt3) — the ONLY difference is the dirty flag is recomputed
-      // against the saved baseline rather than forced true (bughunt: 全 undo 後も dirty
-      // が残る). When the restored domain is value-equal to the last SAVED reference the
-      // project is back to its saved state (clean); otherwise it is dirty. A project that
-      // was never saved (savedDomain === null) can never be clean here, so an undo that
-      // empties the stack on a never-saved project keeps it dirty (correct: there is no
-      // on-disk content to be "in sync" with).
       const previousSelection = get().selection;
       const owner = previousSelection.vertexOwner;
       const candidates = preference?.undoVertexRenameCandidates;
       const forwardRenames = preference?.vertexRenames;
       const hasRenames = candidates !== undefined || (forwardRenames?.size ?? 0) > 0;
-      // B464・B529: 元に戻した／やり直したルートで、表示中の年にその所有地物が参照している番号が
-      // 残るなら選択を保つ。残っていないときだけ、所有地物が参照している対応先が一つに決まれば選び
-      // 直す。別の年や地物だけが変わったときに、選択を付け替えてはいけない。候補のルートを読める
-      // 画面では domain と選択を同じ set で更新する。
+      // 戻した後も、見ている年の所有地物が参照している頂点なら選択を保つ。
+      // 参照が残っていないときだけ、対応する番号が 1 つに決まれば選び直す。
       const resolveSelection = (resolver?: ExistenceResolver): SelectionState => {
         if (owner === null || !hasRenames || resolver === undefined) {
           return reresolveAfterStructureChange(previousSelection, result, preference);
@@ -1507,7 +972,7 @@ export function createSessionStore<S>(
           ...preference,
           vertexRenames: renames,
         });
-        // 対応先が決まらなかった角も確定済みの根で外す（年の移動は行わない）。
+        // 対応先が決まらなかった頂点は外す。
         return revalidateForTimeMove(resolved, at, existenceAtTime(resolver));
       };
       const candidateExistence = owner !== null && hasRenames
@@ -1517,23 +982,8 @@ export function createSessionStore<S>(
         get().displayControl,
         result,
       );
-      // Clean requires BOTH halves of the persisted baseline to match: the
-      // restored domain value-equals the saved domain AND the live settings still
-      // match the saved settings (bughunt2). An undo / redo never touches the
-      // settings slice, so a project that was domain-clean but settings-dirty
-      // (a setting changed after the last save) MUST stay dirty here — comparing
-      // the domain alone falsely cleared it and silently discarded the settings
-      // edit from the unsaved-changes guard's view.
-      // A byte-only base-map replace since the last save (kept source/meta) is
-      // INVISIBLE to domainEquals (bytes live outside the domain), so it must be OR-ed
-      // in here: if the bytes diverge from the saved file the project is NOT clean, even
-      // when the domain and settings both value-match the baseline (F2 点4 — the
-      // previous hole). This recompute NEVER clears the flag (it only reads it); only a
-      // real save / LOAD / NEW clears it, so the byte divergence survives every
-      // undo / redo until the bytes are actually persisted.
-      // 戻した根のプロジェクト設定を店へ写し返す（applyCommandResult と対称。教訓 5.23）。`clean` は
-      // 写し返した後の値で比べる（前の値で比べると、保存した設定へ戻したのに未保存のまま残る）。
-      // 設定に触らない取り消し・やり直しでは同じ参照のまま。
+      // ルート状態・プロジェクト設定・背景地図のバイト列が、すべて保存済みと同じときだけ
+      // 未保存でなくする。設定は写した後の値で比べる。
       const curProjectSettings = get().projectSettings;
       const nextProjectSettings = mirrorProjectSettingsFromDomain(curProjectSettings, nextDomain);
       const clean =
@@ -1541,22 +991,12 @@ export function createSessionStore<S>(
         domainEquals(nextDomain, savedDomain) &&
         settingsMatchSaved(nextProjectSettings) &&
         !baseMapBytesDirtySinceSave;
-      // COMMIT THE DOMAIN FIRST (第11波 Fix C, #4=#5): symmetric with
-      // applyCommandResult (694-754). The injected existence resolver reads the LIVE
-      // committed root (App wires getRoot = () => store.getState().domain), so the
-      // anchor-level re-validation below must run AFTER `nextDomain` is in the store —
-      // otherwise it would resolve against the PRE-commit domain and prune nothing.
-      // This set reflects a fully-coherent post-commit state on its own (domain +
-      // recomputed dirty + focus + feature-history-level re-resolved selection); the
-      // anchor-level tightening below only ever REMOVES a ghost, never adds one, and
-      // never touches projectDirty.
+      // 先にルート状態を書き込む（`applyCommandResult` と同じ理由）。
       set({
         domain: nextDomain,
         projectDirty: !clean,
         displayControl: nextDisplayControl,
-        // 手直し B5: 「いま取り消し／やり直しが起きた」の印。一覧の追従だけが読む。
         undoRedoNonce: get().undoRedoNonce + 1,
-        // 地物の取り消し／やり直しも、消した測量の線を戻す覚えを捨てる（増分 8C の手直し）。
         ...forgetRemovedSurveyPatch(get()),
         ...(nextProjectSettings !== curProjectSettings
           ? { projectSettings: nextProjectSettings }
@@ -1564,24 +1004,8 @@ export function createSessionStore<S>(
         ...selectionPatch(next),
         ...timelinePatchFor(curProjectSettings, nextProjectSettings, next),
       });
-      // 第11波 Fix C (#4=#5): the sibling of the 第10波 #5 heal on applyCommandResult.
-      // reresolveAfterStructureChange works at the FEATURE-HISTORY level, so undoing /
-      // redoing a multi-anchor feature's TIME-SLICE delete (or a ring-edit last-
-      // territory delete) — reported by makeCommand as `survived` because other anchors
-      // keep the history alive — cannot prune a feature/vertex that is absent at the
-      // CURRENT time but present at another anchor: a ghost activeFeature / vertex
-      // selection revives and lingers (#5 recurring on the undo/redo path). We heal it
-      // with the SAME anchor-level revalidateForTime the time-change path uses, against
-      // the injected existence port at the CURRENT time — the single existence truth源,
-      // re-implementing no time logic. Anything present at the current time (a normal
-      // undo/redo whose target is still drawn) is PRESERVED; anything the restored
-      // domain leaves absent at the current time drops out. Folded into a SECOND set()
-      // ONLY when it actually changed the selection (revalidateForTime is idempotent —
-      // no pruning ⇒ same reference), so the common case does no redundant redraw and
-      // the dirty flag committed above is untouched.
-      // B26: 編集のあとと同じ見直し（関係のない取り消しで、存在しない年に保っている選択を外さない）。
-      // 抽象的な店の検査など、候補の根を読む口を持たない場合だけ、確定後に読む。
-      // それ以外は、上の set() が入れた選択から見直す（年が動いて番号が替わった頂点を外さない。B686）。
+      // `applyCommandResult` と同じ見直し。上で済ませていれば、書き込んだ選択から見直す（年が動いて
+      // 番号が替わった頂点を外さないため）。
       const committed = get().selection;
       const resolved = candidateExistence === undefined && owner !== null && hasRenames
         ? resolveSelection(existence) : committed;
@@ -1590,12 +1014,6 @@ export function createSessionStore<S>(
         get().currentTime,
         existenceAtTime(existence),
       );
-      // 選択 heal の対称性 (S4c, Codex [HIGH]): symmetric with applyCommandResult —
-      // an undo / redo can restore a domain whose hierarchy differs (the selection
-      // owner becomes / stops being an aggregate's child), changing the display
-      // resolution while every id survives. Runs AFTER the first set() so the
-      // injected port reads the post-commit root (第10波 #5 と同順序); never touches
-      // projectDirty (prune / owner-rewrite only).
       const healed = revalidateDisplay(
         revalidated,
         get().currentTime,
@@ -1605,16 +1023,13 @@ export function createSessionStore<S>(
       if (healed !== committed) {
         set(selectionPatch(healed));
       }
-      // FR-113 (教訓 5.5/5.6): symmetric with applyCommandResult — an undo / redo that
-      // drops a feature (or replays a recorded id) reconciles the filter's per-feature
-      // ids against the live母集合 so a stale 個別非表示 / 強調 id can never re-attach.
       reconcileFilterToLive();
       unshareSuppression.restoreForRoot(get(), nextDomain);
     },
 
     markBaseMapBytesDirty(matchesSaved = false) {
       if (matchesSaved) {
-        // 保存済みの参照・バイトへ戻った: 印を下ろし、ほかの基準で未保存かを計算し直す。
+        // 保存済みの画像へ戻ったので、未保存かどうかをほかの基準だけで決め直す。
         baseMapBytesDirtySinceSave = false;
         const clean =
           savedDomain !== null &&
@@ -1627,9 +1042,8 @@ export function createSessionStore<S>(
       if (!get().projectDirty) set({ projectDirty: true });
     },
 
-    // -- selection (every mutation flows through U22's truth + builders) ------
     setActiveFeature(featureId) {
-      // 第10波 #2・明示された次の操作対象への昇格と同じ扱い。別の所有者の頂点を Delete の対象に残さない。
+      // 別の地物の頂点を、Delete の対象に残さない。
       set(selectionPatch(selectActiveFeature(get().selection, featureId)));
     },
 
@@ -1641,16 +1055,6 @@ export function createSessionStore<S>(
       );
     },
 
-    toggleVertexSelection(ownerFeatureId, vertexId) {
-      set(selectionPatch(toggleVertex(get().selection, ownerFeatureId, vertexId)));
-    },
-
-    addVerticesToSelection(ownerFeatureId, vertexIds) {
-      set(
-        selectionPatch(addVertices(get().selection, ownerFeatureId, vertexIds)),
-      );
-    },
-
     clearSelection() {
       set(selectionPatch(EMPTY_SELECTION));
     },
@@ -1659,74 +1063,25 @@ export function createSessionStore<S>(
       set(selectionPatch(selection));
     },
 
-    // -- mode / tool (reset契約 on every path, 教訓 5.2) --------------------
     setMode(mode) {
-      // 道具は必ず外す（教訓 5.2 全経路で破棄）。
-      //
-      // **選択は「読むだけ ⇄ 直せる」では捨てない**（増分 4 の手直し B12）。
-      // 所有者の裁定は「読むだけでも選べる・読める・直せない」で、鍵を掛けても
-      // 選んでいるものは選んだままでなければならない。
-      // K-6 の関門は「編集経路を止める」ことで、選択を奪うことではない。
-      //
-      // 「直せる ⇄ 直せる」（追加 ⇄ 編集）では従来どおり捨てる ―― こちらは道具を
-      // 持ち替える操作で、道具の対象が持ち越されると打ちかけの文脈が混ざる。
-      //
-      // **`mode` も導出し直す**（増分 5 の手直し A5 の続き）。素直に受け取った値を
-      // そのまま書くと、`setMode('add')` で **「内部は追加なのに道具は無し」**という、
-      // A5 が他の全経路で潰したのと同じ形が残る（左クリックは追加の経路へ送られるのに
-      // 追加のコントローラは居ない）。いま `add` を渡す呼び出しは 1 つも無いが、
-      // **経路が無いことに頼らない** ―― 道具の欄を書く場所は 1 本の関数を通す。
-      // 追加は「面／線／点の道具を構えている」ことでしか成り立たないので、道具を外す
-      // この入口では必ず「読むだけ」か「編集」に落ちる。
+      // ツールは必ず外す。選択は、編集ロックの切り替えでは保ち、「追加」と「編集」の間では捨てる。
+      // `mode` は受け取った値をそのまま書かず、導き直す。ツールが無いのに「追加」になると、左
+      // クリックがどこにも届かなくなる。
       const cur = get().mode;
       const patch = toolPatch({ mode }, null);
       const acrossViewOnly = cur === EDIT_MODE.View || patch.mode === EDIT_MODE.View;
       set({
         ...patch,
-        // 鍵の開け閉めでも道具は外れる（見えなくなる頂点の選択は keepVertexRule が捨てる）。地物は残す。
         ...selectionPatch(
           acrossViewOnly ? selectionAcrossToolSwitch(get().selection) : EMPTY_SELECTION,
         ),
-        // 鍵の切り替え・道具を外すのも持ち替えなので、消した線の覚えを捨てる（増分 8C の手直し）。
         ...forgetRemovedSurveyPatch(get()),
       });
     },
 
     setActiveTool(tool, preserveSelection, source) {
-      // **増分 5c: 既定を反転した ―― 道具を持ち替えても選択は捨てない。**
-      //
-      // 旧版は「道具を替えたら選択を全消しする（教訓 5.2 全経路で破棄）」が既定で、
-      // 選択を持ち越すのは競合解決後の再武装だけの例外だった。これが `docs/現状.md`
-      // B28（道具を構えると選択が外れる）の正体で、実測では 1 回あたり 2.65 秒の
-      // 手戻りになっていた（現状分析 C5-3 / C9）―― 一覧で目的の地物を選んでから
-      // ナイフを構えると、構えた瞬間に対象が消えて選び直しになる。
-      //
-      // **読み替えの根拠**（設計書 §D.7 / 開発ガイド §5.2 への追記）: 教訓 5.2 が
-      // 捨てろと言っているのは **一時的な UI 状態**（描きかけの点列・確定待ちの案・
-      // プレビュー・ポップオーバー）である。**選択は一時的な UI 状態ではなく、
-      // 利用者の作業文脈そのもの**で、`activeFeature` は FR-79 が定義するアプリの
-      // 正式な状態でもある。捨てる契約そのものは変えていない ―― 捨てる対象の
-      // 線引きを直した。道具の下書きは従来どおり全経路で捨てる（各コントローラの
-      // `resetForSwitch`）。
-      //
-      // **頂点の選択だけは別**（設計書 §D.2 の表）。印を出さない道具へ移ると捨てる ――
-      // 選択を明示で渡されたときも同じで、{@link keepVertexRule} が出口で決める。
-      //
-      // **増分 5b: `mode` は道具から導出する**（設計書 §D.1 / 裁定 1）。画面から
-      // モードの 3 ボタンが消えたので、「いま追加モードか編集モードか」を決めるのは
-      // **どの道具を構えているか**だけになった。
-      //
-      //   mode = 鍵が閉じている ? view : （面／線／点）? add : edit
-      //
-      // 導出を **ストアの中** に置くのは、道具を構える経路が 1 つではないためである
-      // （ツールバー・右クリックからの起動・競合解決後の再武装・道具コントローラの
-      // 取り消し）。呼び出し側で `setMode` を並べて呼ぶ形にすると、どれか 1 つが
-      // 忘れられた瞬間に「面の道具を構えているのに mode が edit」という食い違いが
-      // 黙って生まれる（教訓 5.6: 起動条件は経路ではなく結果状態で判定する）。
-      //
-      // **鍵が閉じているあいだは mode を動かさない。** 読むだけの関門（K-6）は
-      // `canEdit(mode)` 1 本なので、ここで view から出してしまうと関門が開く。
-      // 導出と鍵の関門は {@link toolPatch} が 1 か所で持つ（測量の入口も同じ関数を通す）。
+      // ツールを切り替えても、地物の選択は捨てない。一覧で選んでから分割を始める、
+      // という順で使えるようにするためである。描きかけは各ツールが捨てる。
       const before = get();
       const toolbarOffTool = source === 'toolbar' && tool === null ? before.activeTool : null;
       const patch = toolPatch(before, tool, toolbarOffTool, preserveSelection !== undefined);
@@ -1735,49 +1090,27 @@ export function createSessionStore<S>(
         ...selectionPatch(
           preserveSelection ?? selectionAcrossToolSwitch(get().selection),
         ),
-        // 道具の持ち替えで、消した測量の線を戻す覚えを捨てる（増分 8C の手直し）。
         ...forgetRemovedSurveyPatch(get()),
       });
     },
 
-    // -- time (single re-validation funnel, 教訓 5.5 / 5.6) -----------------
     setCurrentTime(time, source, andThen) {
-      // 教訓 5.5/5.6: re-validate via U22 against the injected existence port.
-      // The store resolves no time itself; every path funnels through here.
-      //
-      // Finding (bughunt2): clamp the incoming time into the live timeline range
-      // BEFORE it is committed and BEFORE selection is re-validated, exactly as
-      // deriveTimelineState does on the LOAD / NEW + dialog paths (clampToRange).
-      // The store — not each caller — must enforce the [timelineMin, timelineMax]
-      // invariant: an out-of-range currentTime resolves the domain at a time with
-      // no committed features (空表示) while selection is revalidated at that same
-      // out-of-range time, so a stale selection would "survive but nothing draws".
-      // All shipped UI callers already clamp (useTimeline / bounded playback), so
-      // this is a no-op on every live path; it only closes the asymmetry for a
-      // future non-UI caller or a playback edge that overshoots a bound.
+      // 年は範囲に収めてから書き込み、同じ年で選択を見直す。範囲の外の年では何も描かれない。
       const { selection, timelineMin, timelineMax, currentTime } = get();
       const clamped = clampToRange(time, timelineMin, timelineMax, calendar);
-      // **打ちかけの下書きを守る関門**（B112）。洗い直しより前に見る ―― 差し止めた変更で
-      // 選択が外れると、あとから取り返せない。同じ年への要求も通す: 板のあいだの行き先の差し替えは、
-      // 元の年へ戻す要求も見ないと途中の年を覚えたままになる。動きとして止めるかは関門が決める。
+      // 選択の見直しより前に確認処理へ問い合わせる。先に選択が外れると、差し止めても元へ戻せない。同じ年への
+      // 要求も確認処理へ渡す（確認の途中で行き先を元の年へ戻す要求を、確認処理に伝えるため）。
       for (const gate of timeChangeGates) {
         if (gate(clamped, source, andThen)) return;
       }
-      // **年を動かしても、選んでいる地物は保つ**（B26。2026-11-03 の所有者の裁定）。その年に
-      // 存在しないことは素性欄が言い、存在する年へ戻ればそのまま選んだ状態で続く。その年に
-      // 存在しない頂点の選択だけは外す（描けず掴めない）。
+      // 選んでいる地物は、移った年に存在しなくても保つ。存在しない頂点の選択だけを外す。
       const next = revalidateForTimeMove(
         selection,
         clamped,
         existenceAtTime(existence),
         currentTime,
       );
-      // 選択 heal の対称性 (S4c, Codex [HIGH]): a TIME change also changes the display
-      // resolution — e.g. at the new time the selection owner becomes an aggregate's
-      // child (Omit at the current depth) while still EXISTING, so revalidateForTime
-      // keeps it but its vertices vanish from the display owners map (panel Unknown).
-      // Re-validate against the display owners at the CLAMPED time + current control,
-      // in the SAME set() (root unchanged on this branch, so pre-set is safe).
+      // 年が動くと、所有する地物が集約されて描かれなくなることがある。
       const healed = revalidateDisplay(next, clamped, get().displayControl, get().filter);
       committingTimeMove = true;
       try {
@@ -1838,21 +1171,9 @@ export function createSessionStore<S>(
       set({ timelineMin: min, timelineMax: max });
     },
 
-    // -- camera / longitude --------------------------------------------------
-    setCamera(camera) {
-      set({ camera });
-    },
-
     updateCamera(patch) {
-      // The top-level `centerLon` (FR-12 longitude shift) and `camera.centerLon`
-      // are the SAME longitude truth (App.tsx publishCameraHooks mirrors every
-      // live render-camera center into both). Keep them in lock-step inside the
-      // SINGLE set() so a live pan / wheel is ONE store transition — never a
-      // `updateCamera` set() immediately followed by a separate `setCenterLon`
-      // set(), which fired the subscription twice on the hottest path and could
-      // momentarily diverge the two truths between the two transitions (二重真実源を
-      // 作らない, 教訓 5.29). When the patch carries `centerLon` we mirror it; when it
-      // does not (e.g. a zoom-only update) the top-level `centerLon` is untouched.
+      // 表の `centerLon` と `camera.centerLon` は同じ値なので、1 回の書き込みで一緒に変える。
+      // 分けると、地図を動かすたびに購読が 2 回走る。
       const next: { camera: Camera; centerLon?: number } = {
         camera: { ...get().camera, ...patch },
       };
@@ -1860,44 +1181,12 @@ export function createSessionStore<S>(
       set(next);
     },
 
-    setCenterLon(centerLon) {
-      set({ centerLon });
-    },
-
-    // -- display control (FR-42 / FR-43): INDEPENDENT AXIS ------------------
-    // Every setter writes ONLY `displayControl`. It never touches mode / tool /
-    // selection / domain, so a depth or focus change cannot disturb an
-    // in-progress edit (FR-42 非干渉, 受け入れ基準 2). The reverse — mode/tool
-    // setters never write displayControl — is structurally true above.
-    //
-    // IDENTITY STABILITY (bughunt3 finding: displayControl object identity churn):
-    // every setter below is a NO-OP when the incoming value equals the current
-    // value — it returns WITHOUT calling set(), so the `displayControl` reference
-    // is preserved. The display pipeline's three shared memos (resolveDisplayFor,
-    // buildCommittedFeatures) AND the Canvas redraw subscription (App.tsx) all key
-    // on `displayControl` IDENTITY, treating a reference match as a value match
-    // (the slice is swapped wholesale, never mutated). A slider drag emits MANY
-    // events at the SAME integer depth (pointermove between steps); without this
-    // guard each repeated-value call spread a fresh-but-equal `displayControl`
-    // object, busting every memo and forcing a redundant pipeline run + redraw even
-    // though geometry was unchanged. Skipping the no-op write keeps a single
-    // identity for an unchanged depth/focus → cache HIT (教訓 5.29: 単一真実源 =
-    // 単一 COMPUTATION — an unchanged input must not look like a new generation).
-    // Each CHANGED write routes through commitDisplayControl, which folds in the
-    // vertex-selection heal (revalidateForDisplay) so a depth/focus change that hides
-    // the selection owner prunes the now-un-grabbable vertices in the SAME set()
-    // (選択 heal の対称性: display-axis sibling of setCurrentTime). A NO-OP write still
-    // returns early WITHOUT set(), preserving the displayControl reference (bughunt3).
+    // 値が変わらなければ書き込まない。表示の計算結果の再利用と再描画の要否を `displayControl` の
+    // 参照で判定するため、スライダーを動かす間、同じ深さで何度も描き直してしまう。
     setGlobalDepth(depth) {
       const dc = get().displayControl;
       if (dc.globalDepth === depth) return;
       commitDisplayControl({ ...dc, globalDepth: depth });
-    },
-
-    setFocusOrigin(originId) {
-      const dc = get().displayControl;
-      if (dc.focus.originId === originId) return;
-      commitDisplayControl({ ...dc, focus: { ...dc.focus, originId } });
     },
 
     setFocusDepth(depth) {
@@ -1914,8 +1203,6 @@ export function createSessionStore<S>(
 
     setDisplayFocus(focus) {
       const dc = get().displayControl;
-      // Value-equal replacement is a no-op: preserve the existing reference so the
-      // display memos / redraw do not see a new generation for an unchanged focus.
       if (
         dc.focus.originId === focus.originId &&
         dc.focus.depth === focus.depth &&
@@ -1927,9 +1214,6 @@ export function createSessionStore<S>(
     },
 
     clearDisplayFocus() {
-      // Revert focus to global-N-only; the global depth itself is untouched
-      // (教訓 5.2: discard the transient focus on the clear path). Already-cleared
-      // is a no-op so the reference is preserved (identity stability, above).
       const dc = get().displayControl;
       if (
         dc.focus.originId === NO_DISPLAY_FOCUS.originId &&
@@ -1941,25 +1225,8 @@ export function createSessionStore<S>(
       commitDisplayControl({ ...dc, focus: NO_DISPLAY_FOCUS });
     },
 
-    // -- survey mode (U37): thin calls into domain/survey transitions ---------
-    // Every action funnels the CURRENT slice through the pure domain transition
-    // and writes the result back (単一真実源 — the store re-implements NO survey
-    // rule). None of them touches projectDirty / domain / selection / mode: the
-    // slice is non-persisted UI display (FR-15) on its own axis (U37 §2.1).
-    // Identity-preserving no-op guard: a transition that returns the SAME state
-    // reference (hover with no draft, cancel while idle, …) does NOT call set(),
-    // so no subscriber (Canvas redraw) sees a spurious generation (教訓 5.29 —
-    // the same discipline as the display-control setters above).
+    // 規則は `domain/survey` にある。同じ参照が返ったら書き込まない（無駄に描き直さない）。
     surveyEnable() {
-      // activeTool is cleared in the SAME set() so the edit-tool bridge unmounts
-      // atomically with the survey bridge mounting (入力軸の相互排他 — at most one
-      // map-covering input layer). Unlike setActiveTool this does NOT clear the
-      // selection: survey is a viewing aid, not a tool switch (U37 §2.1).
-      // ただし道具は外れるので、見えなくなる頂点の選択だけは keepVertexRule が捨てる（B114）。
-      //
-      // **`mode` も一緒に書く**（増分 5 の手直し A5）。道具の欄を書くのに `mode` の
-      // 導出を書き忘れると、面を描いている最中に測量を入り切りしたとき「画面は選ぶ、
-      // 内部は追加」という食い違いが残る。{@link toolPatch} が 1 か所で両方を作る。
       set({
         survey: enableSurveyMode(get().survey),
         ...toolPatch(get(), null),
@@ -2011,17 +1278,7 @@ export function createSessionStore<S>(
       return true;
     },
 
-    // -- display-control filter (FR-113, U41): INDEPENDENT session axis ------
-    // Every setter writes ONLY `filter` (never domain / selection / projectDirty /
-    // displayControl), so a filter change cannot disturb an in-progress edit and is
-    // never a persisted / dirty-marking change (受け入れ基準1). Each defers to the pure
-    // filter-state.ts helper (単一真実源 — no filter logic re-implemented here). A NO-OP
-    // write returns WITHOUT set() so the `filter` reference is preserved — the display
-    // memos (resolveFilteredDisplay / buildCommittedFeatures) and the Canvas redraw
-    // subscription key on filter IDENTITY, so an unchanged value must not look like a
-    // new generation (教訓 5.29 — the SAME identity-stability discipline as the
-    // displayControl setters). The reconcile of the id-keyed parts on structure change
-    // lives in applyCommandResult / applyUndoRedoResult (reconcileFilterToLive).
+    // 値が変わらなければ書き込まない（`displayControl` と同じ理由）。
     setFilterKindVisible(axis, visible) {
       const cur = get().filter;
       if (cur.kindVisible[axis] === visible) return;
@@ -2037,34 +1294,22 @@ export function createSessionStore<S>(
     setFilterOpacity(opacity) {
       const cur = get().filter;
       if (cur.opacity === opacity) return;
-      // Opacity never changes visibility (visible is kind/depth/hidden/present, not opacity),
-      // so commitFilter's heal is a no-op here — routed through it only for the single funnel.
       commitFilter(setOpacity(cur, opacity));
     },
 
     setFeatureHidden(featureId, hidden) {
       const cur = get().filter;
-      // No-op guard: unhiding a feature with no override, or setting the same hidden
-      // state, preserves the reference (avoids a value-equal-but-new filter busting memos).
       const prev = cur.individual.get(featureId);
       if ((prev?.hidden ?? false) === hidden) return;
-      // 選んでいる地物を隠しても選択は外さない（B55。`commitFilter` の注記）。選んでいるあいだは描く。
       commitFilter(setIndividualHidden(cur, featureId, hidden));
     },
 
     showAllHiddenFeatures() {
       const cur = get().filter;
       const next = clearIndividualOverrides(cur);
-      if (next !== cur) commitFilter(next); // un-hiding only widens visibility → no heal
+      if (next !== cur) commitFilter(next);
     },
 
-    // -- FR-113 Phase 2 強調軸 -----------------------------------------------
-    // Emphasis NEVER changes `visible` (resolveFeatureDisplay dims non-emphasized features
-    // by DIM_OPACITY_FACTOR but keeps them visible / hit-testable / searchable), so the
-    // commitFilter heal is always a no-op here — the emphasis actions are routed through it
-    // anyway so there stays exactly ONE filter-write funnel (教訓 5.6, cf. setFilterOpacity).
-    // The pure helpers own the identity-stability guard (a no-op write returns the SAME
-    // state), so an unchanged value never bumps the filter reference (教訓 5.29).
     setFilterKindEmphasized(axis, emphasized) {
       const cur = get().filter;
       const next = setKindEmphasized(cur, axis, emphasized);
@@ -2086,8 +1331,6 @@ export function createSessionStore<S>(
     setKindLabelToggle(kindLabel, toggle, on) {
       const cur = get().filter;
       const next = setKindLabelToggle(cur, kindLabel, toggle, on);
-      // 「隠す」は可視性を変えるので、同じ set() で選択状態の補正まで実行する（commitFilter に
-      // 集約する。ほかの 2 つでは補正が空振りする）。
       if (next !== cur) commitFilter(next);
     },
 
@@ -2097,13 +1340,7 @@ export function createSessionStore<S>(
       commitFilter(setEmphasizedDepth(cur, depth));
     },
 
-    // -- 地物一覧（台帳, 増分 4）------------------------------------------------
-    //
-    // どれも `ledger` **だけ**を書く（ドメイン・選択・displayControl・filter には
-    // 触れない）。表示状態なので保存もしないし、汚さない。
-    // **変化が無ければ set() しない** ―― 一覧の memo と再描画の購読は参照の同一性で
-    // 判定するので、値の等しい新しい参照を作ると無駄な組み立てが走る（教訓 5.29、
-    // filter の各セッターと同じ規律）。
+    // 値が変わらなければ書き込まない（一覧の行の計算の使い回しが参照で判定するため）。
     setLedgerMode(mode) {
       const cur = get().ledger;
       if (cur.mode === mode) return;
@@ -2133,10 +1370,6 @@ export function createSessionStore<S>(
       if (next !== cur) set({ ledger: next });
     },
 
-    /**
-     * 対象の印（増分 7 / 設計書 §D.5）。**保存ファイルには載らない**ので未保存の印は
-     * 立てない ―― 展開状態と同じ「セッション限りの表示状態」である（K-9）。
-     */
     toggleFeatureMark(featureId) {
       const cur = get().ledger;
       set({ ledger: toggleLedgerMarkedRule(cur, featureId) });
@@ -2154,26 +1387,19 @@ export function createSessionStore<S>(
       if (next !== cur) set({ ledger: next });
     },
 
-    /**
-     * グリッドの見え方をこのセッションだけ上書きする（FR-13 / K-6）。
-     * **`projectDirty` を立てない・保存ファイルに書かない。** `null` で上書きを外し、
-     * プロジェクト設定の既定へ戻す。
-     */
     setGridVisibleOverride(next) {
       if (get().gridVisibleOverride === next) return;
       set({ gridVisibleOverride: next });
     },
 
-    /** 赤道・0 度・180 度の強調の見え方（増分 8E / G-12）。保存ファイルに書かない。 */
     setGridEmphasisVisible(next) {
       if (get().gridEmphasisVisible === next) return;
       set({ gridEmphasisVisible: next });
     },
 
     /**
-     * 作図中の吸着の設定（増分 3）。**`projectDirty` を立てない・保存ファイルに書き込まない。**
-     * 許容値は {@link clampSnapTolerancePx} で必ず有効な範囲へ収める（0 や NaN が入ると「吸着が
-     * 黙って死ぬ」形で現れ、原因が吸着の実装に見える）。
+     * 許容値は {@link clampSnapTolerancePx} で有効な範囲に収める。0 や NaN が入ると、吸着が黙って
+     * 効かなくなる。
      */
     setSnapSettings(patch) {
       const current = get().snapSettings;
@@ -2195,10 +1421,8 @@ export function createSessionStore<S>(
       set({ snapSettings: next });
     },
 
-    // -- settings (classify -> save context -> notify, 教訓 5.35 / 5.36) ----
     updateProjectSetting(key, value) {
       const scope = classifySettingKey(key);
-      // Defensive: the typed key already guarantees scope, asserted in tests.
       if (scope !== SETTINGS_SCOPE.Project) {
         throw new Error(`not a project setting: ${String(key)}`);
       }
@@ -2207,14 +1431,7 @@ export function createSessionStore<S>(
         ...get().projectSettings,
         [key]: value,
       };
-      // finding: a live settings-dialog confirm changes the timeline range through
-      // THIS path (not reflectLoadedProject). The slider reads the derived timelineMin/Max
-      // mirror and currentTime, so a timeline-key change must re-derive the range,
-      // re-clamp currentTime into it, and re-validate selection — otherwise the
-      // slider keeps the OLD range (and currentTime dangles outside the new one)
-      // until a reload. Non-timeline keys leave the time state untouched. Both the
-      // settings write and the derived range/time land in ONE set() so they can
-      // never drift (二重の真実源 を作らない, 単一の set()).
+      // 表示年の範囲が変わるときは、範囲・年・選択も同じ書き込みで導き直す。
       const timelineChanged =
         key === 'timelineMinYear' || key === 'timelineMaxYear';
       const timelinePatch = timelineChanged
@@ -2244,17 +1461,7 @@ export function createSessionStore<S>(
 
     setProjectTimelineRangeYears(minYear, maxYear) {
       if (get().refuseEditDuringLoad()) return;
-      // finding bughunt2: the settings-dialog confirm writes changed project keys
-      // one at a time, and the two timeline bounds are written in
-      // PROJECT_SETTING_KEYS order (timelineMinYear before timelineMaxYear). When
-      // the whole range is shifted FORWARD (e.g. [0,10000] -> [20000,30000]) the
-      // per-key path first commits {min:20000, max:10000(old)} — an inverted range —
-      // and deriveTimelineState THROWS on it (precondition), escaping the click
-      // handler with the other already-written keys partially applied. Folding both
-      // bounds into ONE set() (deriving the range/time ONCE from the final valid
-      // pair) removes the transient inversion entirely. Both keys land together so
-      // the projectSettings, the derived range mirror and currentTime never drift
-      // (二重の真実源 を作らない, 単一の set()).
+      // 両端を 1 回で書く理由は、型の側の説明にある。
       const nextProject: ProjectSettings = {
         ...get().projectSettings,
         timelineMinYear: minYear,
@@ -2268,9 +1475,7 @@ export function createSessionStore<S>(
         calendar,
         timelineDisplayHeal,
       );
-      // Emit the upper-bound key as the change notification: it matches the
-      // last-written key on the legacy per-key order, so subscribers keyed on
-      // timelineMaxYear still fire and the slider re-reads the new range.
+      // 知らせるキーは上端にする（購読側は `timelineMaxYear` を見る）。
       set({
         projectSettings: nextProject,
         projectDirty: true,
@@ -2287,17 +1492,13 @@ export function createSessionStore<S>(
       if (scope !== SETTINGS_SCOPE.App) {
         throw new Error(`not an app setting: ${String(key)}`);
       }
-      // FR-110: render FPS is clamped to [1, 60] at the single store boundary.
+      // 描画の FPS は 1〜60 に収める。
       const next: AppSettings = { ...get().appSettings, [key]: value };
       const clamped: AppSettings =
         key === 'renderFps'
           ? { ...next, renderFps: clampRenderFps(next.renderFps) }
           : next;
-      // バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定はプロジェクトのファイルに入らない（アプリ側の
-      // 設定ファイルにあり、`app-settings-sync` が `lastSettingsChange` を見て書く）。だから
-      // **プロジェクトを未保存にしない**し、読み込みの間も断らない（プロジェクトの中身を変えない）。
-      // 以前はファイルの `ui.app` に入っていたので、変えただけで未保存の印が付き、新規・別の
-      // ファイル・起動し直しで黙って変わった。
+      // プロジェクトを未保存にせず、読み込み中も断らない（プロジェクトの内容ではない）。
       set({
         appSettings: clamped,
         lastSettingsChange: { scope, key },
@@ -2312,110 +1513,55 @@ export function createSessionStore<S>(
     },
 
     reflectLoadedProject(nextDomain, settings) {
-      // ATOMIC reflect (bughunt2): derive the timeline BEFORE any mutation so the only
-      // step that can throw (deriveTimelineState on an inverted range) cannot leave
-      // the store half-applied. A two-call form (swap the domain, then the settings)
-      // would swap the domain first, so a throw there would strand the NEW
-      // domain alongside the OLD settings/range. Here, if the incoming settings are
-      // invalid we throw with NOTHING mutated — neither the store nor the saved baseline
-      // below; on success the domain swap, session discard, settings hydrate, and derived
-      // range/time all land in ONE set().
+      // 例外を投げうるのはこの計算だけなので、何かを書き換える前に済ませる。
       const effectiveProject =
         settings.projectSettings ?? get().projectSettings;
-      // 増分 8D の手直し: 内容がどのファイルにも無い（世代から開いて修復した）なら、clean の基準点を
-      // 作らない（savedDomain = null は「一度も保存していない」＝決して clean にならない）。
       const notOnDisk = settings.notOnDisk === true;
-      // The selection is cleared to EMPTY in this same set(), so derive the range against
-      // EMPTY_SELECTION (the post-reset selection) — the exact result of clearing the
-      // session first and deriving the range second.
-      //
-      // **開いたら時間軸の始まりから見る**（B62。2026-11-03 の所有者の裁定。設計書 §D.2 の
-      // 「プロジェクトを開き直す」の行の「既定へ」）。旧版は前のファイルで見ていた年を
-      // 持ち越していた（同じ範囲のファイルなら 1234 年のまま開いた）。新規も同じ入口を通る。
-      // 設定で範囲を変えたとき（下の 2 か所の呼び出し）は、今までどおりいまの年を丸める。
+      // 読み込み・新規では選択が空になるので、空の選択で計算する。年は時間軸の始まりにする。
       const timelinePatch = deriveTimelineState(
         effectiveProject,
         timePointYear(effectiveProject.timelineMinYear),
         EMPTY_SELECTION,
         existence,
         calendar,
-        // Selection is EMPTY on this branch, so the display heal is the identity —
-        // passed for signature symmetry (the single funnel, 教訓 5.6).
         timelineDisplayHeal,
       );
-      // A LOAD / NEW is a fresh CLEAN baseline (domain swap + session discard +
-      // settings reflect in one step); record the new domain AND the effective settings as
-      // the saved reference so an undo / redo back to it reads clean (bughunt 全 undo
-      // dirty + settings, bughunt2). The settings half must be the EFFECTIVE (post-
-      // swap) values — incoming slice or kept current — not the live store values that
-      // this same set() replaces. Written only AFTER the derive above succeeded: a reflect
-      // that throws must not leave the baseline pointing at the rejected project, or a later
-      // undo would decide 未保存 against content that never reached the screen.
+      // 計算が成功してから、保存済みの基準を入れ替える。先に書くと、断った内容が基準として残る。
       savedDomain = notOnDisk ? null : nextDomain;
       savedProjectSettings = effectiveProject;
-      // Clean baseline: a LOAD / NEW installs a fresh base-map bytes baseline — clear the
-      // byte-replace dirty flag (F2 点4; markProjectSaved does the same for a save).
       baseMapBytesDirtySinceSave = false;
       unshareSuppression.reset();
       set({
-        // -- new domain + discarded session state (教訓 5.2 全経路で破棄, 受け入れ基準 4 同時初期化).
-        // selection/tool/mode/focus from the OLD project cannot survive: a stale id
-        // selected against the NEW domain, or a stale focus origin, would otherwise
-        // dangle. Mode is reset to View so no half-armed editing mode straddles the swap. --
         domain: nextDomain,
         mode: EDIT_MODE.View,
         activeTool: null,
         toolbarOffTool: null,
         toolResumed: false,
-        // Identity-preserving focus clear (bughunt3): keep global depth N, preserve the
-        // displayControl reference when focus is already none so an atomic load with no
-        // active focus does not bust the display memos (see clearedFocusControl).
         displayControl: clearedFocusControl(get().displayControl),
-        // U37 §4.5: the survey slice (確定線 + draft + active) belongs to the OLD
-        // project's session — discard it wholesale.
         survey: initialSurveyState(),
-        // FR-113: reset the display filter to the inert DEFAULT (OLD-project session
-        // state, 受け入れ基準1, 教訓 5.2). DEFAULT_FILTER_STATE is a module const, so an
-        // already-default filter keeps its reference (no memo churn on a fresh load).
         filter: DEFAULT_FILTER_STATE,
-        // 増分 4: 一覧のセッション状態も同じ扱い（教訓 5.2）。
         ledger: DEFAULT_LEDGER_STATE,
-        // 手直し B10: 一覧のスクロール位置は画面側の状態なので、読み込みでは破棄されない。印を
-        // 更新して、先頭へ戻るよう一覧へ通知する。
+        // スクロール位置は画面側が持つので、一覧へ先頭に戻るよう知らせる。
         projectLoadNonce: get().projectLoadNonce + 1,
-        // -- whole-slice settings swap (教訓 5.36) --
         ...(settings.projectSettings !== undefined
           ? { projectSettings: settings.projectSettings }
           : {}),
-        // アプリ全体設定は読み込み・新規で変えない（1-3。プロジェクトに属さない）。
-        // -- clean baseline + derived range/time (both halves cleared dirty) --
         projectDirty: notOnDisk,
-        // 反映で読み込みは終わり。反映のあとに走る処理を断らない（B120）。
+        // 反映の後に走る処理を断らない。
         documentLoadActive: false,
         ...timelinePatch,
       });
     },
 
     markProjectSaved() {
-      // A successful save makes the LIVE domain the new clean baseline (bughunt 全 undo
-      // dirty): record it so a later undo / redo back to this state reads clean. The
-      // persistence guard (FileOpsController.markClean) only calls this when the live
-      // domain still matches what was written to disk, so get().domain here IS exactly
-      // the on-disk content (the saved reference, 単一基準). Capture the SETTINGS half
-      // too (the persisted file carries them): a setting changed after THIS save now
-      // makes the project read dirty even after an unrelated undo / redo (bughunt2).
-      //
-      // 保存済みの基準（領域・プロジェクト設定）を書く所は 4 つ:
-      //   - 起動直後（`initialDomainIsSaved`。B195）。背景地図のバイトの印は初期値の false のまま。
-      //   - 読み込み・新規（reflectLoadedProject）。バイトの印を下ろす。世代から開いて修復した
-      //     ときは領域の基準を作らない（null ＝ 一度も保存していない扱いで、未保存で始まる）。
-      //   - 保存（ここ）。いまの店の値を基準にし、バイトの印を下ろす。
-      //   - 書き込みの完了（markProjectWritten）。書いた値を基準にし、バイトの印は保つ（書いている
-      //     間に差し替えたかは店から見えない）。
+      // 保存済みの基準を書く所は 4 つある。
+      // - 起動直後（`initialDomainIsSaved`）
+      // - 読み込み・新規（`reflectLoadedProject`）。どのファイルにも無い内容なら基準を作らない。
+      // - 保存（ここ）。今の値を基準にする。
+      // - 書き込みの完了（`markProjectWritten`）。書いた値を基準にし、背景地図のバイト列の記録は
+      //   保つ。
       savedDomain = get().domain;
       savedProjectSettings = get().projectSettings;
-      // A save persists the current base-map bytes, so the bytes match the saved file —
-      // clear the byte-replace dirty flag (F2 点4).
       baseMapBytesDirtySinceSave = false;
       set({ projectDirty: false });
     },
@@ -2423,8 +1569,8 @@ export function createSessionStore<S>(
     markProjectWritten(written) {
       savedDomain = written.domain;
       savedProjectSettings = written.projectSettings;
-      // 背景地図のバイト列の変更フラグはここでは解除しない（書き込み中に差し替えられたかはストア
-      // 側からは分からない）。
+      // 背景地図のバイト列の記録は解除しない（書いている間に差し替えられたかは、ここからは
+      // 分からない）。
       const clean =
         domainEquals(get().domain, written.domain) &&
         settingsMatchSaved() &&

@@ -1,8 +1,7 @@
 // 上書き保存の確認と、保存の素性・結果の通知（設計書 §H.6 / §H.5、実装計画 増分 1 の中身 2・3）。
 //
-// V12 の合格条件は「①ファイル名が常に見える ②未保存の印がある ③最終保存時刻が見える」で、
-// **現状はすべて無し**だった。それでいて Ctrl+S は確認なく読み込み元を上書きしていた。
-// 調査中に実データの正準ファイルが上書きされた実績もある（開発ガイド §5.48）。
+// V12 の合格条件は「①ファイル名が常に見える ②未保存の印がある ③最終保存時刻が見える」。確認なしに上書き
+// すると、読み込んだ実データの正準ファイルを壊しうる（開発ガイド §5.48）。
 //
 // ここで固定するのは 2 つ。
 //   1. **初回の上書きだけ**、行き先の名前とフルパスを見せて聞く（毎回聞くと儀式になる）。
@@ -33,7 +32,7 @@ import { createSessionStore, type SessionStore } from '../state/store';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 import { StatusMessageStore } from '../shell/status-message';
 
-import { FileOpsController } from './FileOpsController';
+import { FileOpsController, type FileDropHandlers } from './FileOpsController';
 import { buildEmptyProject, type SaveStatus } from './save-context';
 import { OVERWRITE_STRINGS } from './strings';
 
@@ -191,6 +190,7 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
 
     expect(screen.queryByTestId('overwrite-dialog')).not.toBeInTheDocument();
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
+    expect(api.save).not.toHaveBeenCalled();
   });
 
   it('確認していない保存先へは、自動保存が 1 バイトも書かない（A4-a）', async () => {
@@ -241,9 +241,7 @@ describe('上書き保存の前に行き先を見せる（設計書 §H.6 / 開�
     });
     expect(api.save).toHaveBeenCalledTimes(1);
 
-    await act(async () => {
-      store.getState().updateProjectSetting('gridVisible', false);
-    });
+    await touch(store);
     await act(async () => {
       tick?.();
     });
@@ -399,9 +397,7 @@ describe('保存の素性と結果をホストへ上げる（V12 の ①②③�
   });
 
   it('書き込みに失敗したら理由が状態行に出る（OS の警告ボックスではなく）', async () => {
-    // A5: **以前はここが「キャンセル」で failure を期待していた**。利用者がネイティブの保存
-    // ダイアログを閉じただけで赤い「保存できませんでした」が表示されていたことになり、
-    // 検査そのものが誤った挙動を固定していた。失敗の検査は書き込み失敗で行う。
+    // 保存ダイアログを閉じただけ（キャンセル）は失敗ではないので、失敗の検査は書き込み失敗で行う（A5）。
     const statusMessages = new StatusMessageStore();
     const alertSpy = vi.spyOn(globalThis, 'alert').mockImplementation(() => {});
     const store = makeStore();
@@ -477,8 +473,7 @@ describe('保存の素性と結果をホストへ上げる（V12 の ①②③�
 
 describe('上書き確認は排他（A1 / A2）— 確認したファイルと書かれるファイルが入れ替わらない', () => {
   it('確認を出している間に 2 回目の 保存 を押しても、ダイアログは 1 枚のまま（約束を孤児にしない）', async () => {
-    // **以前は 2 枚目の確認が 1 枚目の resolve を上書きし、1 個目の Promise が
-    // 永久に解決しないまま残っていた**（単一スロットの pendingOverwrite）。
+    // 2 枚目の確認が 1 枚目の resolve を上書きすると、1 個目の Promise が永久に解決しない。
     const { registry, api } = await renderWithLoadedProject();
 
     await act(async () => {
@@ -500,7 +495,13 @@ describe('上書き確認は排他（A1 / A2）— 確認したファイルと�
   it('確認を出している間は 開く / ドラッグ＆ドロップ / 新規 が走らない（致命の根）', async () => {
     // 確認中に別のファイルを読み込めると、「A を上書きする」を押した時点で保存先は
     // B になっており、**画面で確認したのとは別のファイルを初回確認なしで上書きする**。
-    const { registry, api } = await renderWithLoadedProject();
+    let handlers: FileDropHandlers | null = null;
+    const { registry, api } = await renderWithLoadedProject({
+      registerDropTarget: (h) => {
+        handlers = h;
+        return () => {};
+      },
+    });
 
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileSave);
@@ -508,13 +509,23 @@ describe('上書き確認は排他（A1 / A2）— 確認したファイルと�
     expect(screen.getByTestId('overwrite-dialog')).toBeInTheDocument();
 
     const loadsBefore = (api.load as ReturnType<typeof vi.fn>).mock.calls.length;
-    await act(async () => {
-      registry.dispatch(COMMAND_ID.FileOpen);
-    });
-    await act(async () => {
-      registry.dispatch(COMMAND_ID.FileNew);
-    });
+    const drop = {
+      preventDefault: () => {},
+      dataTransfer: { files: [Object.assign(new File([], 'b.gimoza'), { path: '/tmp/b.gimoza' })] },
+    } as unknown as React.DragEvent;
+    for (const start of [
+      () => registry.dispatch(COMMAND_ID.FileOpen),
+      () => handlers!.onDrop(drop),
+      () => registry.dispatch(COMMAND_ID.FileNew),
+    ]) {
+      await act(async () => {
+        start();
+      });
+      // 走り出すと、変更があるので未保存の確認が出る。
+      expect(screen.queryByTestId('unsaved-modal-root')).not.toBeInTheDocument();
+    }
     expect((api.load as ReturnType<typeof vi.fn>).mock.calls.length).toBe(loadsBefore);
+    expect(api.loadDropped).not.toHaveBeenCalled();
     // 確認はまだ生きていて、答えれば保存できる。
     await act(async () => {
       fireEvent.click(screen.getByTestId('overwrite-confirm'));
@@ -566,10 +577,7 @@ describe('上書き確認は排他（A1 / A2）— 確認したファイルと�
 
 describe('未保存警告の「保存して続行」（A3）', () => {
   it('どのファイルへ書くのかを押す前に見せる', async () => {
-    const { store, registry } = await renderWithLoadedProject();
-    await act(async () => {
-      store.getState().updateProjectSetting('gridVisible', false);
-    });
+    const { registry } = await renderWithLoadedProject();
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileOpen);
     });
@@ -577,10 +585,7 @@ describe('未保存警告の「保存して続行」（A3）', () => {
   });
 
   it('「保存して続行」も上書き確認を通る（この枝だけが素通りしていた）', async () => {
-    const { store, registry, api } = await renderWithLoadedProject();
-    await act(async () => {
-      store.getState().updateProjectSetting('gridVisible', false);
-    });
+    const { registry, api } = await renderWithLoadedProject();
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileOpen);
     });
@@ -599,11 +604,8 @@ describe('未保存警告の「保存して続行」（A3）', () => {
   });
 
   it('上書き確認で「やめる」を押したら、続行もしない（未保存のまま読み込みへ進まない）', async () => {
-    const { store, registry, api } = await renderWithLoadedProject();
+    const { registry, api } = await renderWithLoadedProject();
     const loadsBefore = (api.load as ReturnType<typeof vi.fn>).mock.calls.length;
-    await act(async () => {
-      store.getState().updateProjectSetting('gridVisible', false);
-    });
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileOpen);
     });
@@ -625,20 +627,9 @@ describe('未保存警告を出す 6 経路すべてが同じ上書き確認を�
   // 経路ごとに別のゲートを書いていないことを、入口の違う 4 つで実際に確かめる
   // （× / Alt+F4 / OS シャットダウンは main から見ると同じ close 要求なので、
   // registerWindowClose の 1 本で 3 経路ぶんになる）。
-  async function dirtyLoaded(extra: Partial<ControllerProps> = {}): Promise<{
-    store: StoreApi<SessionStore<DomainProject>>;
-    registry: CommandRegistry;
-    api: TimeMapApi;
-  }> {
-    const made = await renderWithLoadedProject(extra);
-    await act(async () => {
-      made.store.getState().updateProjectSetting('gridVisible', false);
-    });
-    return made;
-  }
 
   it('開く', async () => {
-    const { registry, api } = await dirtyLoaded();
+    const { registry, api } = await renderWithLoadedProject();
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileOpen);
     });
@@ -650,7 +641,7 @@ describe('未保存警告を出す 6 経路すべてが同じ上書き確認を�
   });
 
   it('新規', async () => {
-    const { registry, api } = await dirtyLoaded();
+    const { registry, api } = await renderWithLoadedProject();
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileNew);
     });
@@ -662,7 +653,7 @@ describe('未保存警告を出す 6 経路すべてが同じ上書き確認を�
   });
 
   it('ドラッグ＆ドロップ', async () => {
-    const { registry, api } = await dirtyLoaded();
+    const { api } = await renderWithLoadedProject();
     // D&D はコントローラが公開しているハンドラを直接呼び出す（実ブラウザでは app-shell の root に
     // バインドされている。ここでは同じハンドラを呼ぶ）。
     const dropzone = screen.getByTestId('file-ops-dropzone');
@@ -676,12 +667,11 @@ describe('未保存警告を出す 6 経路すべてが同じ上書き確認を�
     });
     expect(screen.getByTestId('overwrite-dialog')).toBeInTheDocument();
     expect(api.save).not.toHaveBeenCalled();
-    void registry;
   });
 
   it('× / Alt+F4 / OS シャットダウン（main から見ると同じ close 要求）', async () => {
     let runGuard: (() => Promise<boolean>) | null = null;
-    const { api } = await dirtyLoaded({
+    const { api } = await renderWithLoadedProject({
       registerWindowClose: (run: () => Promise<boolean>) => {
         runGuard = run;
         return () => {};
@@ -710,9 +700,8 @@ describe('未保存警告を出す 6 経路すべてが同じ上書き確認を�
 
 describe('名前を付けて保存の「確認済み」判定は intent で決める（A7）', () => {
   it('既に保存先があるプロジェクトからの 名前を付けて保存 でも、以後は聞かれない', async () => {
-    // **以前は保存前の needsSaveAs で判定していた**ので、保存先が既にある
-    // プロジェクトからの「名前を付けて保存」は確認済みに載らず、利用者が
-    // ネイティブダイアログで行き先を選んだ直後の Ctrl+S でまた聞かれていた。
+    // 保存前の needsSaveAs で判定すると、保存先が既にあるプロジェクトからの「名前を付けて保存」は確認済みに
+    // 載らず、利用者がネイティブダイアログで行き先を選んだ直後の Ctrl+S でまた聞いてしまう。
     const { store, registry, api } = await renderWithLoadedProject(
       {},
       {

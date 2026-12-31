@@ -69,13 +69,11 @@ test.describe('HB3-14 — 属性編集（名前）を保存すると反映され
       // 編集モード clears the post-commit selection (教訓 5.2); re-select the face by a
       // REAL body click (the HB-15 path, now un-blocked) so the property panel binds to it.
       await enterEditMode(page);
-      const addLayer = page.getByTestId('add-input-layer');
-      // In 編集モード the add layer is gone; click the map centre where the face is.
+      // Click the map centre where the face is.
       const mapInput = page.getByTestId('map-input-layer');
       const mb = (await mapInput.boundingBox())!;
       await page.mouse.click(mb.x + mb.width / 2, mb.y + mb.height / 2);
       await expect(activeFeature).toHaveText(faceId);
-      void addLayer;
 
       // Select the (only) anchor so the edit has a target time (FR-59 — an attribute
       // edit is anchored; the save guard rejects with 「錨が選択されていません」 otherwise).
@@ -85,15 +83,15 @@ test.describe('HB3-14 — 属性編集（名前）を保存すると反映され
       await page.locator('[data-testid^="anchor-row-"]').first().click();
 
       // The basic-info form is now editable (edit mode + selected feature). Change the
-      // name and SAVE. HB3-14 regression: the save used to throw `editNotWired` and fail.
+      // name and SAVE. HB3-14: the save must reach the records.
       const basicInfo = page.getByTestId('basic-info');
       await expect(basicInfo).toBeVisible();
       const nameInput = basicInfo.getByLabel('名前');
       await expect(nameInput).toBeEnabled();
       await nameInput.fill('改名テスト国');
       await page.getByTestId('save-button').click();
-      // The save must NOT fail: no error save-message appears (the editNotWired stub
-      // or the no-anchor guard would surface one here).
+      // The save must NOT fail: no error save-message appears (the no-anchor guard would
+      // surface one here).
       await expect(page.getByTestId('save-message')).toHaveCount(0);
 
       // The edit PERSISTED: deselect, re-select the face, and the bound name input

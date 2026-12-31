@@ -73,9 +73,9 @@ function existsAt(histories: readonly FeatureHistory[], id: string, year: number
 
 /**
  * その年に `id` が存在すれば、その **実効の**親（最上位として扱われるなら null）。存在しなければ
- * undefined。B191 段階 4 以後は、上位領域が存在しない年も記録は指したままなので、生の `parentId`
- * ではなく「指す先がその年に存在するか」で判定する（存在しない年は最上位）。生の値そのものを見る
- * 検査は{@link rawParentAt} を使う。
+ * undefined。B191 段階 4 以後は、上位領域が存在しない年も記録は上位領域を指したままなので、生の
+ * `parentId` ではなく「指す先がその年に存在するか」で判定する（存在しない年は最上位）。生の
+ * 値そのものを見る検査は {@link rawParentAt} を使う。
  */
 function parentAt(histories: readonly FeatureHistory[], id: string, year: number): string | null | undefined {
   if (!existsAt(histories, id, year)) return undefined;

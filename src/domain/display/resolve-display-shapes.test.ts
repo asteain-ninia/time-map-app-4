@@ -14,14 +14,9 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
-import {
-  createAggregateFeature,
-  createLeafFeature,
-  type Feature,
-} from '../feature';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
+import { createLeafFeature } from '../feature';
+import { asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
 import { buildForest, type Forest } from '../hierarchy/forest';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
@@ -35,47 +30,7 @@ import {
   geometrySourceFor,
   resolveDisplayShapes,
 } from './resolve-display-shapes';
-
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
-const attrs = (name: string) => createBasicAttributes(name, 0, 1);
-const fid = (s: string): FeatureId => asFeatureId(s);
-
-// --- a forest whose aggregate union is DISJOINT (飛び地: two separate squares) -
-//
-// root(0) -> { sqA(1, leaf @ [0..1]²), sqB(1, leaf @ [10..11]²) }
-// root's 集約形状 = union(sqA, sqB) = TWO disjoint polygon pieces (教訓5.1).
-
-const VERTICES = [
-  // square A: (0,0)-(1,0)-(1,1)-(0,1)
-  createVertex(asVertexId('a0'), createCoordinate(0, 0)),
-  createVertex(asVertexId('a1'), createCoordinate(1, 0)),
-  createVertex(asVertexId('a2'), createCoordinate(1, 1)),
-  createVertex(asVertexId('a3'), createCoordinate(0, 1)),
-  // square B (far away, disjoint): (10,10)-(11,10)-(11,11)-(10,11)
-  createVertex(asVertexId('b0'), createCoordinate(10, 10)),
-  createVertex(asVertexId('b1'), createCoordinate(11, 10)),
-  createVertex(asVertexId('b2'), createCoordinate(11, 11)),
-  createVertex(asVertexId('b3'), createCoordinate(10, 11)),
-];
-
-function squareLeaf(id: string, vids: string[], parentId: string): Feature {
-  const ring = createTerritoryRing(asRingId(`r-${id}`), vids.map(asVertexId));
-  return createLeafFeature(fid(id), attrs(id), COLOR, createShape([ring]), {
-    parentId: fid(parentId),
-  });
-}
-
-function disjointForest(): Forest {
-  return buildForest([
-    createAggregateFeature(fid('root'), attrs('root'), COLOR),
-    squareLeaf('sqA', ['a0', 'a1', 'a2', 'a3'], 'root'),
-    squareLeaf('sqB', ['b0', 'b1', 'b2', 'b3'], 'root'),
-  ]);
-}
-
-function store(): VertexStore {
-  return createVertexStore(VERTICES);
-}
+import { COLOR, attrs, disjointForest, disjointStore, fid } from './fixtures';
 
 // =============================================================================
 // 1. The geometry source is EXACTLY U08's resolveFeatureArea of the U34 target
@@ -83,7 +38,7 @@ function store(): VertexStore {
 describe('resolveDisplayShapes — U34 roll-up target == U08 resolution source (教訓5.29)', () => {
   it('Aggregate geometry is resolveFeatureArea(rollUpTargetId), not re-derived', () => {
     const forest = disjointForest();
-    const vs = store();
+    const vs = disjointStore();
 
     // U34 side: N=0 rounds the whole forest to the root aggregate.
     const decisions = buildDisplayDecisions({ forest, globalThreshold: 0 });
@@ -121,7 +76,7 @@ describe('resolveDisplayShapes — U34 roll-up target == U08 resolution source (
 describe('resolveDisplayShapes — disjoint aggregate keeps every piece (教訓5.1)', () => {
   it('rounded root carries BOTH disjoint squares (pieces.length === 2)', () => {
     const forest = disjointForest();
-    const vs = store();
+    const vs = disjointStore();
     const decisions = buildDisplayDecisions({ forest, globalThreshold: 0 });
 
     const resolved = resolveDisplayShapes(forest, vs, decisions);
@@ -145,7 +100,7 @@ describe('resolveDisplayShapes — disjoint aggregate keeps every piece (教訓5
 describe('resolveDisplayShapes — Real decisions use the same single source', () => {
   it('a drawable leaf carries resolveFeatureArea(self), one piece each', () => {
     const forest = disjointForest();
-    const vs = store();
+    const vs = disjointStore();
     // N=1: root expands; sqA, sqB draw their own shapes.
     const decisions = buildDisplayDecisions({ forest, globalThreshold: 1 });
     const resolved = resolveDisplayShapes(forest, vs, decisions);
@@ -166,7 +121,7 @@ describe('resolveDisplayShapes — Real decisions use the same single source', (
 describe('resolveDisplayShapes — omission & failure handling', () => {
   it('Omitted decisions produce no drawable (受け入れ基準1)', () => {
     const forest = disjointForest();
-    const vs = store();
+    const vs = disjointStore();
     const decisions = buildDisplayDecisions({ forest, globalThreshold: 0 });
     const resolved = resolveDisplayShapes(forest, vs, decisions);
     // sqA / sqB are Omitted at N=0 → absent from shapes and failures.
@@ -273,7 +228,7 @@ describe('resolveDisplayShapes — seam-crossing area is unwrapped (HB-14 parity
     // 受け入れ基準: the disjoint forest (squares at [0..1]² and [10..11]²) has no
     // ring gap ≥ 180°, so unwrapping must leave its geometry byte-for-byte.
     const forest = disjointForest();
-    const vs = store();
+    const vs = disjointStore();
     const decisions = buildDisplayDecisions({ forest, globalThreshold: 0 });
     const resolved = resolveDisplayShapes(forest, vs, decisions);
     const root = resolved.shapes.find((s) => s.featureId === fid('root'))!;
@@ -289,7 +244,7 @@ describe('resolveDisplayShapes — seam-crossing area is unwrapped (HB-14 parity
 describe('resolveDisplayShapes — purity', () => {
   it('same input → equal output; inputs untouched', () => {
     const forest = disjointForest();
-    const vs = store();
+    const vs = disjointStore();
     const decisions = buildDisplayDecisions({ forest, globalThreshold: 0 });
     const first = resolveDisplayShapes(forest, vs, decisions);
     const second = resolveDisplayShapes(forest, vs, decisions);

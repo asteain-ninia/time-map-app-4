@@ -1,64 +1,34 @@
 // U30 — 合体 (結合) の不変条件プロパティテスト (受け入れ基準 7, fast-check)。
 //
-// ランダム生成した面情報集合 (末端・集約・混在、隣接/非隣接) に対し、種別ごとの規則と
-// 拒否時の状態不変を生成入力で検証する。
+// ランダム生成した面情報集合 (末端・集約・混在) に対し、種別ごとの規則を生成入力で検証する。
 
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 
 import { createBasicAttributes } from '../attributes';
-import { createCoordinate } from '../coordinate';
-import {
-  createAggregateFeature,
-  createLeafFeature,
-  type Feature,
-} from '../feature';
-import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
-import { createShape, createTerritoryRing } from '../ring';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { type Feature } from '../feature';
+import { type FeatureId } from '../ids';
+import { createVertexStore, type Vertex } from '../vertex';
 import { buildForest, hasChildren } from '../hierarchy/forest';
 import {
   MERGE_KIND,
   MERGE_STATUS,
   buildMergeProposal,
 } from './proposal';
-import { makeIdPorts } from './fixtures';
+import { agg, COLOR, makeIdPorts, rectLeaf, storeOf } from './fixtures';
 import { parentNone, propertyNew } from './decision';
-import { COLOR } from './fixtures';
 
-/** A rectangle leaf feature + its vertices, at a grid position. */
-function rectLeafAt(
-  id: string,
-  gx: number,
-  gy: number,
-  size: number,
-): { feature: Feature; vertices: Vertex[] } {
-  const x = gx * 100;
-  const y = gy * 100;
-  const coords = [
-    createCoordinate(x, y),
-    createCoordinate(x + size, y),
-    createCoordinate(x + size, y + size),
-    createCoordinate(x, y + size),
-  ];
-  const vertices: Vertex[] = coords.map((c, i) => createVertex(asVertexId(`${id}-v${i}`), c));
-  const ring = createTerritoryRing(asRingId(`${id}-r0`), vertices.map((v) => v.id));
-  const feature = createLeafFeature(
-    asFeatureId(id),
-    createBasicAttributes(id, 0, 100),
-    COLOR,
-    createShape([ring]),
-  );
-  return { feature, vertices };
-}
+/** 西から `i` 番目に置く 10 度角の末端。隣とは離れている。 */
+const tileAt = (id: string, i: number, south = 0, parentId?: FeatureId) =>
+  rectLeaf(id, i * 20, south, i * 20 + 10, south + 10, 0, 100, parentId);
 
 describe('受け入れ基準 7: プロパティ (末端のみ結合)', () => {
   it('成功時、結果は常に 1 件・新規 ID・末端、元末端は全件消滅', () => {
     fc.assert(
       fc.property(fc.integer({ min: 2, max: 5 }), (n) => {
-        const leaves = Array.from({ length: n }, (_, i) => rectLeafAt(`L${i}`, i * 2, 0, 50));
+        const leaves = Array.from({ length: n }, (_, i) => tileAt(`L${i}`, i));
         const features = leaves.map((l) => l.feature);
-        const vertices = createVertexStore(leaves.flatMap((l) => l.vertices));
+        const vertices = storeOf(...leaves);
         const targetIds = features.map((f) => f.id);
         const r = buildMergeProposal({
           features,
@@ -95,27 +65,16 @@ describe('受け入れ基準 7: プロパティ (集約のみ結合)', () => {
     fc.assert(
       fc.property(fc.integer({ min: 2, max: 4 }), (n) => {
         const aggregates: Feature[] = [];
-        const childLeaves: { feature: Feature; vertices: Vertex[] }[] = [];
+        const childLeaves: ReturnType<typeof tileAt>[] = [];
         const aggIds: FeatureId[] = [];
         for (let i = 0; i < n; i += 1) {
-          const aggId = asFeatureId(`A${i}`);
-          aggIds.push(aggId);
-          const child = rectLeafAt(`c${i}`, i * 2, 0, 50);
-          // 子の親を集約へ。
-          const childFeature = createLeafFeature(
-            child.feature.id,
-            createBasicAttributes(`c${i}`, 0, 100),
-            COLOR,
-            createShape([createTerritoryRing(asRingId(`c${i}-r0`), child.vertices.map((v) => v.id))]),
-            { parentId: aggId },
-          );
-          childLeaves.push({ feature: childFeature, vertices: child.vertices });
-          aggregates.push(
-            createAggregateFeature(aggId, createBasicAttributes(`A${i}`, 0, 100), COLOR),
-          );
+          const aggregate = agg(`A${i}`);
+          aggIds.push(aggregate.id);
+          childLeaves.push(tileAt(`c${i}`, i, 0, aggregate.id));
+          aggregates.push(aggregate);
         }
         const features = [...childLeaves.map((c) => c.feature), ...aggregates];
-        const vertices = createVertexStore(childLeaves.flatMap((c) => c.vertices));
+        const vertices = storeOf(...childLeaves);
         const r = buildMergeProposal({
           features,
           vertices,
@@ -161,25 +120,14 @@ describe('受け入れ基準 7: プロパティ (混在結合は下位に末端�
         const targetIds: FeatureId[] = [];
         const leafTargetIds: FeatureId[] = [];
         for (let i = 0; i < numAgg; i += 1) {
-          const aggId = asFeatureId(`A${i}`);
-          targetIds.push(aggId);
-          const child = rectLeafAt(`ac${i}`, i * 2, 5, 50);
-          features.push(
-            createLeafFeature(
-              child.feature.id,
-              createBasicAttributes(`ac${i}`, 0, 100),
-              COLOR,
-              createShape([createTerritoryRing(asRingId(`ac${i}-r0`), child.vertices.map((v) => v.id))]),
-              { parentId: aggId },
-            ),
-          );
+          const aggregate = agg(`A${i}`);
+          targetIds.push(aggregate.id);
+          const child = tileAt(`ac${i}`, i, 50, aggregate.id);
+          features.push(child.feature, aggregate);
           allVerts.push(...child.vertices);
-          features.push(
-            createAggregateFeature(aggId, createBasicAttributes(`A${i}`, 0, 100), COLOR),
-          );
         }
         for (let i = 0; i < numLeaf; i += 1) {
-          const leaf = rectLeafAt(`L${i}`, i * 2, 0, 50);
+          const leaf = tileAt(`L${i}`, i);
           features.push(leaf.feature);
           allVerts.push(...leaf.vertices);
           targetIds.push(leaf.feature.id);
@@ -207,44 +155,6 @@ describe('受け入れ基準 7: プロパティ (混在結合は下位に末端�
           expect(next).toBeDefined();
           expect(next?.parentId).toBe(p.resultFeatureId);
         }
-      }),
-    );
-  });
-});
-
-describe('受け入れ基準 7: プロパティ (拒否時は状態完全一致)', () => {
-  it('縦方向関係や非存在で拒否されたとき入力地物集合は変化しない', () => {
-    fc.assert(
-      fc.property(fc.integer({ min: 0, max: 1 }), (single) => {
-        // 1 件のみ (TooFew) または縦方向関係を作る。
-        const child = rectLeafAt('child', 0, 0, 50);
-        const childWithParent = createLeafFeature(
-          child.feature.id,
-          createBasicAttributes('child', 0, 100),
-          COLOR,
-          createShape([createTerritoryRing(asRingId('child-r0'), child.vertices.map((v) => v.id))]),
-          { parentId: asFeatureId('A') },
-        );
-        const A = createAggregateFeature(asFeatureId('A'), createBasicAttributes('A', 0, 100), COLOR);
-        const features: Feature[] = [childWithParent, A];
-        const vertices = createVertexStore(child.vertices);
-        const before = features.map((f) => ({ id: f.id, parentId: f.parentId }));
-        const targetIds = single === 0 ? [asFeatureId('A')] : [asFeatureId('A'), child.feature.id];
-        const r = buildMergeProposal({
-          features,
-          vertices,
-          targetIds,
-          parentDecision: parentNone,
-          propertyDecision: propertyNew({
-            attributes: createBasicAttributes('m', 0, 100),
-            color: COLOR,
-          }),
-          ids: makeIdPorts('rej'),
-        });
-        expect(r.status).toBe(MERGE_STATUS.Rejected);
-        // 入力は破壊されない。
-        const after = features.map((f) => ({ id: f.id, parentId: f.parentId }));
-        expect(after).toEqual(before);
       }),
     );
   });

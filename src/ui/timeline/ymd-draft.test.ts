@@ -96,12 +96,8 @@ describe('validation routes through U02', () => {
     if (r.ok) expect(r.point).toEqual(timePointYear(-44));
   });
 
-  // F3 (FR-70 Codex 敵対レビュー, MED — 共有コンポーネント契約の整合): a YEAR-ONLY draft
-  // must route through the SAME U02 validate the month/day paths already use. Before the
-  // fix parseYmdDraft returned `timePointYear(year)` for a year-only draft WITHOUT
-  // validating, so an out-of-range year (±100万年超) was reported ok — the timeline jump
-  // fired onConfirm with no range error (useTimeline then clamped) while the property
-  // 存続期間 field only got rejected later by U09, an inconsistent shared contract.
+  // F3 (FR-70): a YEAR-ONLY draft must route through the SAME U02 validate the month/day
+  // paths use, so an out-of-range year is rejected here and not later by the caller.
   it('rejects a year-only draft whose year exceeds +MAX_YEAR (F3: 年のみでも U02 検証)', () => {
     const r = parseYmdDraft(draft({ yearText: '1000001', monthSpecified: false }), cal);
     expect(r.ok).toBe(false);
@@ -138,10 +134,9 @@ describe('error messages are Japanese (FR-115)', () => {
   });
 });
 
-// --- 打った文字の読み方（2026-09-07 の手直し）--------------------------------
+// --- 打った文字の読み方 ------------------------------------------------------
 //
-// 時刻レールの年の欄を `type="number"` から `type="text"` へ変えたので、**読むのは
-// ここ 1 か所**になった。全角で打つ利用者と、桁区切りを打つ利用者を落とさない。
+// 年の欄の文字を読むのはここ 1 か所。全角で打つ利用者と、桁区切りを打つ利用者を落とさない。
 
 describe('全角の数字・桁区切り・空白を読む（欄が値ごと捨てない）', () => {
   it('全角の数字は半角として読む', () => {

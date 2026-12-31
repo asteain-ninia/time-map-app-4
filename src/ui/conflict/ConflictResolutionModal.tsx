@@ -1,27 +1,9 @@
-// UI layer (U35 / conflict): the conflict-resolution modal (FR-62 / FR-63 / 118).
+// 重なりの解決の画面。重なりの一覧と、どちらを残すかの選択、小さい地図、使い方を出す。
 //
-// Renders, over a U13 `ConflictsPendingResult`, the paused-confirmation banner,
-// the FULL conflict list with per-row policy choice + state, the minimap preview
-// for the focused conflict, the first-time guide, and apply/cancel — with the
-// overlapping input layers designed alongside the z-order (教訓 5.14).
-//
-// INPUT-LAYER DESIGN (教訓 5.14 / 受け入れ基準 9):
-//   - the BACKDROP is a full-surface layer UNDER the dialog that CAPTURES pointer
-//     events (so背面 map/toolbar/timeline cannot be operated while confirmation
-//     is paused) — it has `data-testid="conflict-backdrop"` and stops propagation;
-//   - the DIALOG sits ABOVE the backdrop; its interactive elements (row buttons,
-//     policy radios, the minimap, apply/cancel) receive input directly because no
-//     transparent decoration layer is placed over them — every overlay used for
-//     highlighting is `pointer-events: none` (the row highlight) so it never
-//     steals input;
-//   - FOCUS is trapped inside the dialog (Tab/Shift+Tab wrap; focus cannot reach
-//     背面). Esc cancels.
-//
-// State: the draft choices + apply/cancel live in `useConflictResolution`; the
-// guide-shown flag is an APP setting passed in (教訓 5.36). This component is
-// presentational over those (技術方針 2.3: business UI is React).
+// 背景の層がポインターの入力を全部受け、後ろの地図とツールを操作させない。画面はその上にあり、
+// フォーカスも外へ出ない。Esc でキャンセルする。選んだ内容は `useConflictResolution` が持つ。
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { keepFocusOnBackdropPress, useKeepFocusInModal, useModalKeydown } from '../a11y/index';
 import type { FeatureId } from '../../domain/ids';
@@ -54,44 +36,39 @@ import {
 } from './strings';
 
 /**
- * Resolve the two shapes for a conflict (host looks them up from state). The host
- * receives the INTERMEDIATE trial state the conflict was detected against (the
- * proposal applied + any difference adjustments) so the preview reads the current
- * trial geometry, never the committed/original root — after a resolution round
- * the preview reflects the trimmed shapes (the re-conflict stale-minimap fix).
- * `S` is the opaque domain state; the modal never inspects it.
+ * 重なり合う 2 つの形を取得する関数。`trialState` は、その重なりを検出した時点の途中の状態。元の
+ * ルートから取得すると、2 回目以降の重なりで、削られる前の形が表示される。
  */
 export type ConflictShapesLookup<S> = (conflict: Conflict, trialState: S) => ConflictShapes;
 
 export interface ConflictResolutionModalProps<S> {
-  /** The U13 process result that opened the modal (唯一の入力, 教訓 5.3). */
+  /** この画面を開いた、確定の結果。 */
   readonly pending: ConflictsPendingResult<S>;
   readonly initialDrafts?: ResolutionDrafts | undefined;
   readonly repair?: boolean | undefined;
-  /** The U13 apply-and-reevaluate adapter (一括適用, 受け入れ基準 5). */
+  /** 選んだ残し方をまとめて使い、もう一度調べる関数。 */
   readonly applyResolutionsWithProgress: ApplyResolutionsWithProgress<S>;
   readonly captureCurrent?: (() => () => boolean) | undefined;
-  /** Host lookup for the two terminal shapes of a conflict (for the preview). */
+  /** 小さい地図に出す 2 件の形を引く関数。 */
   readonly shapesFor: ConflictShapesLookup<S>;
-  /** Whether the first-time guide should be shown (APP setting, FR-118 / 教訓 5.36). */
+  /** 使い方を最初に出すか（アプリ全体の設定）。 */
   readonly showGuide: boolean;
-  /** Persist the guide-suppress choice into the APP setting (教訓 5.36). */
+  /** 使い方を次から出さない、と記録する。 */
   readonly onSuppressGuide?: (() => void) | undefined;
-  /** Called on cancel (host abandons the paused edit, no domain change). */
+  /** キャンセルした。止まっていた編集は記録しない。 */
   readonly onCancel?: (() => void) | undefined;
   /**
-   * 選んだ結果を記録する前に利用者へ表示する文（無ければ空）。ある場合はこの画面の上に確認を表示し、［適用］が
-   * 選ばれたときだけ `onCommitted` を呼ぶ（B576）。
+   * 記録する前に見せる文（無ければ空）。あれば、確認を重ねて出し、［適用］を押したときだけ
+   * `onCommitted` を呼ぶ。
    */
   readonly noticeBeforeCommit?: ((result: ProcessResult<S>) => readonly string[]) | undefined;
   /** 記録の前の確認が出ている間、キーボードの持ち主を登録する。 */
   readonly onNoticeModalChange?: ((open: boolean) => void) | undefined;
-  /** Called on commit (host closes the modal + records the single undo unit). `answered` は答えた全部の組。 */
+  /** 確定した。`answered` は、答えた全部の組。 */
   readonly onCommitted?: ((result: ProcessResult<S>, answered: readonly Conflict[]) => void) | undefined;
   /**
-   * 重なりの 2 件それぞれの、地図で塗られている色（増分 8E / V13 ③の色見本）。名前が空の面どうしは
-   * 呼び名が同じになりうるため、地図と同じ色で見分けられるようにする。渡されない呼び出し元（単体
-   * テストなど）や色を取得できない地物では色見本を表示しない。
+   * 地図で塗っている色。名前の無い面どうしは呼び名が同じになるので、色で見分けられるようにする。
+   * 無ければ、色見本を出さない。
    */
   readonly colorFor?:
     | ((conflict: Conflict, featureId: FeatureId, trialState: S) => string | undefined)
@@ -129,8 +106,7 @@ export function ConflictResolutionModal<S>(
   const { conflicts, trialState, drafts, listVM, phase, rejectionMessage, retrySuggestion, canApply, busy, progress } =
     resolution;
 
-  // The conflict whose preview is shown. Defaults to the first; follows the new
-  // list when再構成 swaps it out (教訓 5.5: 依存状態変化で再選択).
+  // 小さい地図に出す重なり。最初は先頭。一覧が入れ替わったら、選び直す。
   const [focusedId, setFocusedId] = useState<string | null>(
     conflicts[0]?.id ?? null,
   );
@@ -144,22 +120,21 @@ export function ConflictResolutionModal<S>(
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  // --- focus trap (受け入れ基準 9: フォーカスはモーダル内に留まる) --------------
-  // The trap (Esc + Tab wrap) is the shared a11y helper (教訓 5.13 単一の真実源).
   const cancel = useCallback(() => resolution.cancel(), [resolution]);
   const onKeyDown = useModalKeydown(dialogRef, cancel);
 
-  // 開いたときにモーダルへフォーカスを移し（Esc / Tab を最初から受け付ける）、使い方の［閉じる］
-  // など押したボタンが消えてフォーカスが body に落ちたときもモーダルへ戻す（バグ狩り 2026-11-08 の
-  // 2 回目 1-2）。
+  // 開いたときと、押したボタンが消えたときに、フォーカスを画面へ移す。
   useKeepFocusInModal(dialogRef);
 
   const focusedConflict = conflicts.find((c) => c.id === focusedId) ?? null;
+  const focusedShapes = useMemo(
+    () => focusedConflict === null ? null : shapesFor(focusedConflict, trialState),
+    [focusedConflict, trialState, shapesFor],
+  );
 
   return (
     <div className="conflict-modal-root" data-testid="conflict-modal-root">
-      {/* Backdrop: captures all pointer input so背面 cannot be operated while
-          confirmation is paused (教訓 5.14 / 受け入れ基準 9). */}
+      {/* 後ろの地図とツールを操作させない。 */}
       <div
         className="conflict-backdrop"
         data-testid="conflict-backdrop"
@@ -181,23 +156,21 @@ export function ConflictResolutionModal<S>(
         ref={dialogRef}
         onKeyDown={onKeyDown}
       >
-        {/* 見出しから本文までは縦に流れる領域。［適用］［キャンセル］の列は領域の外に置いて下端に
-            固定する（低い窓でも押せる。教訓 5.61 の縦 flex）。 */}
+        {/* 見出しから本文までが縦に流れる。［適用］［キャンセル］は外に置き、低いウィンドウでも
+           押せるようにする。 */}
         <div className="conflict-dialog__scroll" data-testid="conflict-dialog-scroll">
         <header className="conflict-dialog__header">
           <h2 className="conflict-dialog__title">{CONFLICT_STRINGS.title}</h2>
         </header>
 
-        {/* Paused-confirmation banner (FR-62). */}
         <p className="conflict-dialog__paused" data-testid="conflict-paused-banner">
           {props.repair === true ? CONFLICT_STRINGS.repairBanner : CONFLICT_STRINGS.pausedBanner}
         </p>
-        {/* 冒頭の文の言い換え（増分 8E / §H.1）。冒頭の文そのものは変えずに添える。 */}
+        {/* 冒頭の文の言い換え。冒頭の文そのものは変えずに添える。 */}
         <p className="conflict-dialog__paraphrase" data-testid="conflict-paraphrase">
           {CONFLICT_STRINGS.pausedBannerParaphrase}
         </p>
 
-        {/* First-time guide (FR-118)。器は共有の `GuidePanel`（増分 6）。 */}
         {guideOpen && (
           <GuidePanel
             content={GUIDE_STRINGS}
@@ -218,9 +191,7 @@ export function ConflictResolutionModal<S>(
           </button>
         )}
 
-        {/* Rejection banner (FR-115 / FR-117). Includes a retry affordance so the
-            Rejected phase is not a dead-end: the user can re-enter Resolving and
-            pick different policies without abandoning the paused edit (cancel). */}
+        {/* 確定を断られたときの文。選び直すボタンも付け、ここで行き止まりにしない。 */}
         {phase === MODAL_PHASE.Rejected && rejectionMessage !== null && (
           <div
             className="conflict-dialog__error"
@@ -238,7 +209,7 @@ export function ConflictResolutionModal<S>(
             </button>
             {retrySuggestion !== null && (
               <>
-                {/* 断られた後の次の手（B468）。どの行が変わるかを、置く前に言う。 */}
+                {/* 断られた後の次の手。どの行が変わるかを、置く前に言う。 */}
                 <p data-testid="conflict-retry-guide">
                   {retrySuggestion.drafts === null
                     ? ACTION_STRINGS.retryNone(2 ** conflicts.length)
@@ -262,7 +233,6 @@ export function ConflictResolutionModal<S>(
         )}
 
         <div className="conflict-dialog__body">
-          {/* Conflict list (FR-62: 全件). */}
           <section className="conflict-list" aria-label={CONFLICT_STRINGS.listHeading}>
             <div className="conflict-list__heading">
               <h3>{CONFLICT_STRINGS.listHeading}</h3>
@@ -301,9 +271,9 @@ export function ConflictResolutionModal<S>(
                     >
                       <span className="conflict-row__time">{row.timeLabel}</span>
                       <span className="conflict-row__features" data-testid="conflict-row-features">
-                        {/* 色見本（増分 8E / V13 ③）。地図で塗られている色で 2 件を見分ける。 */}
-                        {/* 1 組を 1 つの塊にして、折り返すのは「／」の所だけにする（B140）。
-                            塊の中で折れると、名前が語の途中（「デー／レ共和国…」）で切れる。 */}
+                        {/* 色見本。地図で塗られている色で 2 件を見分ける。 */}
+                        {/* 1 つの地物を 1 つの塊にし、「／」の所で折り返す。塊の中で折ると、
+                           名前が途中で切れる。 */}
                         <span className="conflict-participant">
                           <ParticipantSwatch color={colorA} />
                           <ParticipantTag tag={tagOf(conflict.a.featureId)} />
@@ -324,10 +294,10 @@ export function ConflictResolutionModal<S>(
                       </span>
                     </button>
 
-                    {/* Policy choice (FR-63): pick the priority feature. */}
+                    {/* どちらを残すか。 */}
                     <fieldset className="conflict-row__policy" disabled={busy}>
                       <legend>{POLICY_STRINGS.prompt}</legend>
-                      {/* 案が、利用者が自分で選んだ残し方から残す地物を変えた行（B468）。 */}
+                      {/* 案が、利用者が自分で選んだ残し方から残す地物を変えた行。 */}
                       {resolution.suggestedChanges.has(row.conflictId) && (
                         <p className="conflict-row__changed" data-testid="conflict-row-changed">
                           {CONFLICT_ROW_TEXT.changedFromOwnChoice}
@@ -352,22 +322,20 @@ export function ConflictResolutionModal<S>(
             </ul>
           </section>
 
-          {/* Minimap preview for the focused conflict (FR-62 / FR-63). */}
           <section className="conflict-preview" aria-label={PREVIEW_STRINGS.ariaLabel}>
-            {focusedConflict !== null ? (
+            {focusedConflict !== null && focusedShapes !== null ? (
               <>
                 <MinimapPreview
                   conflict={focusedConflict}
-                  shapes={shapesFor(focusedConflict, trialState)}
+                  shapes={focusedShapes}
                   priorityFeatureId={drafts.get(focusedConflict.id)}
                   tags={previewTagsFor(focusedConflict, colorFor, trialState)}
                   widthPx={PREVIEW_PX}
                   heightPx={PREVIEW_PX}
                   devicePixelRatio={props.devicePixelRatio}
                 />
-                {/* 凡例に色見本を付ける（増分 8E / N-17）。色はミニマップが塗るのと同じ
-                    `PREVIEW_COLORS` を読む（教訓 5.29: 色の真実源は 1 つ）。選ぶ前は両方の面を
-                    灰色で描くので、その間だけ灰色の行も出す。 */}
+                {/* 凡例。色は、小さい地図と同じ `PREVIEW_COLORS`。残す側を選ぶ前は両方を灰色で
+                   描くので、その間だけ灰色の行も出す。 */}
                 <ul className="conflict-preview__legend" data-testid="conflict-legend">
                   {drafts.get(focusedConflict.id) === undefined && (
                     <LegendItem role="neutral" color={PREVIEW_COLORS.neutral}>
@@ -448,10 +416,7 @@ function rowNameOf(conflict: Conflict): string {
   return ACTION_STRINGS.retryRowName(conflict.a.displayName, conflict.b.displayName);
 }
 
-/**
- * 色見本 1 個（増分 8E）。色が無ければ何も描かない（色の無い四角は「何か壊れている」に
- * 見えるので出さない）。読み上げには不要な飾りなので `aria-hidden`。
- */
+/** 色見本。色が無ければ何も出さない。 */
 function ParticipantSwatch(props: { readonly color: string | undefined }): JSX.Element | null {
   if (props.color === undefined) return null;
   return (
@@ -465,10 +430,7 @@ function ParticipantSwatch(props: { readonly color: string | undefined }): JSX.E
   );
 }
 
-/**
- * 番号札 1 つ（増分 8E の手直し。設計適合 S2-4）。2 つの色見本で見分けられないときだけ表示される。
- * 地図のプレビューにも同じ札が描かれるため、行・ラジオボタン・プレビューを札で対応づけられる。
- */
+/** 番号札。色見本で見分けられないときだけ出す。小さい地図にも同じ札を描く。 */
 function ParticipantTag(props: { readonly tag: string | undefined }): JSX.Element | null {
   if (props.tag === undefined) return null;
   return (
@@ -479,8 +441,8 @@ function ParticipantTag(props: { readonly tag: string | undefined }): JSX.Elemen
 }
 
 /**
- * その重なりの 2 件に番号札を付けるか、付けるなら各地物の札を返す関数。色見本を出す呼び出し元
- * （`colorFor` あり）で、2 つの色見本が同じか近いときだけ付ける（`swatchesIndistinguishable`）。
+ * 番号札を付けるかを決め、付けるなら札を返す関数を作る。2 つの色が同じか近いときだけ付ける
+ * （`swatchesIndistinguishable`）。
  */
 function participantTagsFor(
   conflict: Conflict,
@@ -529,11 +491,11 @@ function LegendItem(props: {
   );
 }
 
-/** The two priority radios for one conflict (優先＝選択側, 調整対象＝もう一方). */
+/** 1 つの重なりの、残す側を選ぶ 2 つのラジオボタン。 */
 function PolicyChoice(props: {
   readonly conflict: Conflict;
   readonly colorOf: (featureId: FeatureId) => string | undefined;
-  /** 番号札（見分けられないときだけ。増分 8E の手直し）。 */
+  /** 番号札。見分けられないときだけ。 */
   readonly tagOf: (featureId: FeatureId) => string | undefined;
   readonly priorityFeatureId: FeatureId | undefined;
   readonly onChoose: (priorityFeatureId: FeatureId) => void;

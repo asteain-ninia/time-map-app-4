@@ -1,40 +1,27 @@
 // 右サイドバーの「輪郭」の行（FR-07）。［一周の輪郭に変換］と［反対側にする］を App の画面から押し、確定・ほかの
 // 歴史の錨・隣の面・元に戻す・不整合の検査まで確認する。
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { fid } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, withLeafShape } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
-import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
+import { serialize, type DomainProject } from '../domain/persistence/index';
 import { createHoleRing, createShape, createTerritoryRing, POLE_SIDE, type Ring } from '../domain/ring';
-import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { ADD_STRINGS } from './add/strings';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, expectConsistent } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { aggOf, hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
 import { OUTLINE_STRINGS } from './property/outline-strings';
 import { OUTLINE_BUTTON, OUTLINE_EDIT } from './property/outline-text';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
-vi.setConfig({ testTimeout: 30_000 });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -68,7 +55,7 @@ function cap(others: Parameters<typeof project>[0] = []): DomainProject {
 }
 
 async function open(root: DomainProject, year = 1000, id = 'A'): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root);
+  const app = await mountApp(latestStore, root);
   await app.moveTo(year);
   await app.click('mode-view'); // 開いた直後は閲覧のみなので、編集モードにする。
   act(() => app.store.getState().setActiveFeature(fid(id)));
@@ -82,11 +69,6 @@ const ringsAt = (root: DomainProject, year: number): readonly Ring[] => {
   const feature = featureByIdAt(root, timePointYear(year), fid('A'));
   return feature?.kind === FEATURE_KIND.Leaf ? feature.shape.rings : [];
 };
-function expectClean(root: DomainProject): void {
-  const checked = checkConsistency(root, getCalendar('gregorian'));
-  expect(checked.inconsistencies).toEqual([]);
-  expect(checked.notices ?? []).toEqual([]);
-}
 
 describe('［一周の輪郭に変換］', () => {
   it('地図の端と極の行を外し、隣の面と共有する頂点を残す。隣の面と、元に戻した後の記録は変わらない', async () => {
@@ -106,7 +88,7 @@ describe('［一周の輪郭に変換］', () => {
     expect(entriesOf(after, 'B')).toBe(neighbour);
     expect(app.text('outline-value')).toBe(ADD_STRINGS.circlingState(POLE_SIDE.South));
     expect(app.has('outline-convert')).toBe(false);
-    expectClean(after);
+    expectConsistent(after);
 
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
     expect(saved(domainOf(app))).toBe(before);
@@ -123,7 +105,7 @@ describe('［一周の輪郭に変換］', () => {
     for (const i of [0, 2, 3]) expect(after[i]).toBe(before[i]);
     expect(ringsAt(domainOf(app), 1000)[0]!.circlingSide).toBe(POLE_SIDE.South);
     expect(app.text('statusbar-result')).toContain(OUTLINE_STRINGS.notInNewer('1500年', 2, OUTLINE_STRINGS.convert));
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 
   it('より新しい歴史の錨の形がもう変換できない形なら、変わっていないとは言わない', async () => {
@@ -142,7 +124,7 @@ describe('［一周の輪郭に変換］', () => {
     expect(entriesOf(domainOf(app), 'A')[1]).toBe(newer);
     expect(app.text('statusbar-result')).toContain(OUTLINE_STRINGS.converted('1000年'));
     expect(app.text('statusbar-result')).not.toContain('変わっていません');
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 
   it('歴史の錨の途中の年では、その年から先だけを変換する', async () => {
@@ -154,7 +136,7 @@ describe('［一周の輪郭に変換］', () => {
     expect(after[0]!.anchor).toBe(before[0]!.anchor);
     expect(after[2]).toBe(before[1]);
     expect([1100, 1300, 1600].map((year) => ringsAt(domainOf(app), year)[0]!.circlingSide)).toEqual([undefined, POLE_SIDE.South, undefined]);
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 
   it('普通の穴を持つ面も、穴を残して変換する', async () => {
@@ -174,7 +156,7 @@ describe('［一周の輪郭に変換］', () => {
     await app.click('outline-convert');
     expect(ringsAt(domainOf(app), 1000).map((r) => [r.vertexIds.length, r.circlingSide])).toEqual([[3, POLE_SIDE.South], [3, undefined]]);
     expect(app.has('outline-flip')).toBe(false);
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 
   it('変換した形を、より新しい歴史の錨へ［ほかの錨から項目を写す］で写せる', async () => {
@@ -188,7 +170,7 @@ describe('［一周の輪郭に変換］', () => {
     await app.click('anchor-edit-confirm');
     expect(app.text('statusbar-result')).toContain('写しました');
     expect(ringsAt(domainOf(app), 1500)).toEqual(ringsAt(domainOf(app), 1000));
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 
   it('右サイドバーに未確定の変更があれば、破棄してよいかを確認してから変換する', async () => {
@@ -227,7 +209,7 @@ it('直轄領だけが残った国の輪郭も、一周の輪郭に変換でき�
   await app.click('outline-convert');
   expect(ringsAt(domainOf(app), 1000)).toEqual([expect.objectContaining({ circlingSide: POLE_SIDE.South })]);
   expect(app.text('outline-value')).toBe(ADD_STRINGS.circlingState(POLE_SIDE.South));
-  expectClean(domainOf(app));
+  expectConsistent(domainOf(app));
 });
 
 describe('［反対側にする］', () => {
@@ -241,7 +223,7 @@ describe('［反対側にする］', () => {
     ]);
     expect(app.text('outline-value')).toBe(ADD_STRINGS.circlingState(POLE_SIDE.South));
     expect(app.text('statusbar-result')).toContain(OUTLINE_STRINGS.flipped('1000年', '南極側'));
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
     expect(saved(domainOf(app))).toBe(before);
   });
@@ -264,7 +246,7 @@ describe('［反対側にする］', () => {
     expect(entriesOf(domainOf(app), 'A')[1]).toBe(newer);
     expect(app.text('statusbar-result')).toContain(OUTLINE_STRINGS.flipped('1000年', '南極側'));
     expect(app.text('statusbar-result')).not.toContain('変わっていません');
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 
   it('直轄領だけが残った国でも入れ替え、直轄領のより新しい歴史の錨は変わっていないと言う', async () => {
@@ -282,7 +264,7 @@ describe('［反対側にする］', () => {
     expect(ringsAt(domainOf(app), 1000)[0]!.circlingSide).toBe(POLE_SIDE.South);
     expect(entriesOf(domainOf(app), 'D')[1]).toBe(newer);
     expect(app.text('statusbar-result')).toContain('変わっていません');
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 
   it.each([
@@ -306,7 +288,7 @@ describe('［反対側にする］', () => {
     const shown = featureByIdAt(domainOf(app), timePointYear(1500), fid(later === null ? 'D' : 'A'));
     expect(shown?.kind === FEATURE_KIND.Leaf && shown.shape.rings[0]!.circlingSide).toBe(POLE_SIDE.North);
     expect(app.text('statusbar-result')).toContain(OUTLINE_STRINGS.notInNewer('1500年', 1, OUTLINE_BUTTON[OUTLINE_EDIT.Flip]));
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 
   it('反対側にほかの面があれば、残す面を聞く。やめると変えず、残す面を選ぶと重なりを除いて入れ替える', async () => {
@@ -324,6 +306,6 @@ describe('［反対側にする］', () => {
     expect(ringsAt(domainOf(app), 1000).map((r) => [r.kind, r.circlingSide])).toEqual([['territory', POLE_SIDE.South], ['hole', undefined]]);
     const neighbour = featureByIdAt(domainOf(app), timePointYear(1000), fid('B'));
     expect(neighbour?.kind === FEATURE_KIND.Leaf && neighbour.shape.rings.map((r) => r.vertexIds)).toEqual([['b0', 'b1', 'b2']]);
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 });

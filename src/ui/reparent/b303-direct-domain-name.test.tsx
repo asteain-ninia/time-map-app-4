@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
-import { createAnchorEntry, resolveAt, withEntrySnapshot } from '../../domain/anchor-series';
+import { createAnchorEntry, withEntrySnapshot } from '../../domain/anchor-series';
 import { parentExisting } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createBasicAttributes, createColorInfo, withName, type ColorInfo } from '../../domain/attributes';
@@ -24,15 +24,7 @@ import {
 import { settleParentAfterAdd } from '../../domain/editing/settle-after-add';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
-import {
-  PARSE_OUTCOME,
-  checkConsistency,
-  manifestToProject,
-  parseManifest,
-  serialize,
-  type DomainProject,
-  type FeatureHistory,
-} from '../../domain/persistence/index';
+import type { DomainProject, FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -40,8 +32,10 @@ import { createVertex, createVertexStore, type Vertex } from '../../domain/verte
 import { createLiveAffiliationBinding, createLiveEditBinding } from '../consistency-binding';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import type { DomainRoot } from '../consistency-context';
+import { committed } from '../fixtures-commit';
+import { project } from '../fixtures-project';
+import { recordedFeaturesAt, loadIssues, reopen } from '../fixtures-records';
 import { ANCHOR_INTERVAL_OP } from '../property/contracts';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -82,44 +76,12 @@ function history(owner: string, entries: ReadonlyArray<{ readonly year: number; 
   };
 }
 
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
-function featuresAt(root: DomainProject, year: number): Feature[] {
-  const out: Feature[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
-  }
-  return out;
-}
-
-const issues = (root: DomainProject): string[] =>
-  checkConsistency(root, calendar).inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}`);
-
-function reopen(root: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error('開き直せない');
-  return manifestToProject(parsed.manifest);
-}
-
 const ddName = (root: DomainProject, year: number): string | undefined =>
-  featuresAt(root, year).find((f) => isDirectDomainLeaf(f) && f.parentId === P)?.attributes.name;
-
-function committed(result: ProcessResult<DomainRoot>): DomainRoot {
-  if (result.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${result.status}`);
-  return result.state;
-}
+  recordedFeaturesAt(root, year).find((f) => isDirectDomainLeaf(f) && f.parentId === P)?.attributes.name;
 
 /** 画面と同じ道で、`year` に C1 を P の下へ移す（`name` はダイアログで付けた直轄領の名前）。 */
 function reparent(root: DomainProject, year: number, name?: string): DomainRoot {
-  const r = buildAffiliationProposalForTargets(featuresAt(root, year), [C1], parentExisting(P), {
+  const r = buildAffiliationProposalForTargets(recordedFeaturesAt(root, year), [C1], parentExisting(P), {
     idState: createIdGeneratorState(0, 0),
     now: () => 1,
     vertexStore: createVertexStore(V),
@@ -131,7 +93,7 @@ function reparent(root: DomainProject, year: number, name?: string): DomainRoot 
 
 /** 右の欄で、`year` の地物 `id` の名前を `name` に変えて保存する。 */
 function renameAt(root: DomainRoot, id: FeatureId, year: number, name: string): ProcessResult<DomainRoot> {
-  const f = featuresAt(root, year).find((x) => x.id === id);
+  const f = recordedFeaturesAt(root, year).find((x) => x.id === id);
   if (f === undefined) throw new Error('居ない');
   return createLiveEditBinding({ getRoot: () => root }).startProcess(
     createEditProposal(id, Y(year), { feature: withAttributes(f, withName(f.attributes, name)), vertices: [] }),
@@ -139,7 +101,7 @@ function renameAt(root: DomainRoot, id: FeatureId, year: number, name: string): 
 }
 
 const ddIdOf = (root: DomainProject, year: number): FeatureId =>
-  featuresAt(root, year).find((f) => isDirectDomainLeaf(f) && f.parentId === P)!.id;
+  recordedFeaturesAt(root, year).find((f) => isDirectDomainLeaf(f) && f.parentId === P)!.id;
 
 const PLAIN = project([
   history('P', [{ year: 0, feature: leaf('P', 'P', ['p0', 'p1', 'p2', 'p3']) }]),
@@ -159,7 +121,7 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
     const s = reparent(RENAMED_LATER, 1000);
     expect(ddName(s, 2000)).toBe('P 直轄領');
     expect(ddName(s, 3600)).toBe('後の P 直轄領');
-    expect(issues(s)).toEqual([]);
+    expect(loadIssues(s)).toEqual([]);
     expect(ddName(reopen(s), 3600)).toBe('後の P 直轄領');
   });
 
@@ -175,7 +137,7 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
     const renamed = committed(result);
     expect(ddName(renamed, 2000)).toBe('P 直轄領');
     expect(ddName(renamed, 3600)).toBe('後の P 直轄領');
-    expect(issues(renamed)).toEqual([]);
+    expect(loadIssues(renamed)).toEqual([]);
     expect(ddName(reopen(renamed), 3600)).toBe('後の P 直轄領');
     if (result.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
     const undone = result.command.undo(renamed).state;
@@ -255,7 +217,7 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
         { year: 2000, feature: d(['p0', 'p1', 'c0', 'p2', 'p3']) },
       ]),
     ]);
-    expect(issues(root)).toEqual([]);
+    expect(loadIssues(root)).toEqual([]);
     const named = committed(renameAt(root, D, 0, '王領'));
     expect(ddName(named, 2500)).toBe('王領');
     const renamed = committed(renameAt(named, P, 3500, '後の P'));
@@ -275,7 +237,7 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
     if (!started.ok) throw new Error(JSON.stringify(started.reason));
     const after = committed(started.result);
     expect(ddName(after, 3600)).toBe('P 直轄領');
-    expect(issues(after)).toEqual([]);
+    expect(loadIssues(after)).toEqual([]);
   });
 
   it('直轄領の側の、名前を揃えるために割れた歴史の錨を削除しても、名前は上位領域の名前のまま（記録が変わらなければ断る）', () => {
@@ -321,10 +283,10 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
       own(D, [[0, dd(P)], [2000, dd(Q)]]),
     ]);
     const renamed = committed(renameAt(root, Q, 2500, '後の Q'));
-    expect(featuresAt(renamed, 2600).find((f) => f.id === D)?.attributes.name).toBe('後の Q 直轄領');
+    expect(recordedFeaturesAt(renamed, 2600).find((f) => f.id === D)?.attributes.name).toBe('後の Q 直轄領');
     // Q の下に居る記録は、改名の前の年も「Q 直轄領」になる（Q の直轄領として名前を揃える）。
-    expect(featuresAt(renamed, 2100).find((f) => f.id === D)?.attributes.name).toBe('Q 直轄領');
-    expect(featuresAt(renamed, 1000).find((f) => f.id === D)?.attributes.name).toBe('P 直轄領');
+    expect(recordedFeaturesAt(renamed, 2100).find((f) => f.id === D)?.attributes.name).toBe('Q 直轄領');
+    expect(recordedFeaturesAt(renamed, 1000).find((f) => f.id === D)?.attributes.name).toBe('P 直轄領');
   });
 
   it('ダイアログで既定の名前と同じ文字を入れたときは、付けなかったときと同じく上位領域の改名に付いて行く', () => {
@@ -359,9 +321,9 @@ describe('直轄領の色は、上位領域の色に付いて行く（所有者�
   const RED = createColorInfo(false, '#aa0000', '#bb0000', '#cc0000');
   const BLUE = createColorInfo(false, '#0000aa', '#0000bb', '#0000cc');
   const ddColor = (root: DomainProject, year: number): ColorInfo | undefined =>
-    featuresAt(root, year).find((f) => isDirectDomainLeaf(f) && f.parentId === P)?.color;
+    recordedFeaturesAt(root, year).find((f) => isDirectDomainLeaf(f) && f.parentId === P)?.color;
   function recolorAt(root: DomainRoot, id: FeatureId, year: number, color: ColorInfo): DomainRoot {
-    const f = featuresAt(root, year).find((x) => x.id === id)!;
+    const f = recordedFeaturesAt(root, year).find((x) => x.id === id)!;
     return committed(
       createLiveEditBinding({ getRoot: () => root }).startProcess(
         createEditProposal(id, Y(year), { feature: withColor(f, color), vertices: [] }),
@@ -374,7 +336,7 @@ describe('直轄領の色は、上位領域の色に付いて行く（所有者�
     const recolored = recolorAt(s0, P, 3500, RED);
     expect(ddColor(recolored, 2000)).toEqual(COLOR);
     expect(ddColor(recolored, 3600)).toEqual(RED);
-    expect(issues(recolored)).toEqual([]);
+    expect(loadIssues(recolored)).toEqual([]);
     expect(ddColor(reopen(recolored), 3600)).toEqual(RED);
   });
 
@@ -423,7 +385,7 @@ describe('直轄領の色は、上位領域の色に付いて行く（所有者�
     expect([ddColor(recolored, 2100), ddColor(recolored, 3600)]).toEqual([BLUE, RED]);
     const earlier = recolorAt(renamed, P, 1500, RED);
     expect([ddColor(earlier, 1200), ddColor(earlier, 1600), ddColor(earlier, 2100)]).toEqual([BLUE, RED, RED]);
-    expect(issues(recolored)).toEqual([]);
+    expect(loadIssues(recolored)).toEqual([]);
   });
 
   describe('自動配色を許可した直轄領の許可を外し、通常表示色を上位領域と同じ色に戻す（B539）', () => {

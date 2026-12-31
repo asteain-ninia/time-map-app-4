@@ -23,7 +23,7 @@ import {
   checkConsistency,
   detectUnsharedSeamInconsistencies,
 } from '../../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { CAL, projectOf } from '../../domain/persistence/fixtures';
 import {
   manifestToProject,
   parseManifest,
@@ -42,7 +42,7 @@ import { UI_COMMAND_LABEL } from '../shell/command-result';
 import { applyToEnd, type ApplyingBinding } from '../../test-support/apply-to-end';
 import { drillOnScreen } from '../../test-support/screen-proposals';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const Y = timePointYear;
 const NEW_NAME = '新しい地物';
 const c = createCoordinate;
@@ -111,13 +111,6 @@ function polygon(name: string, points: readonly (readonly [string, number, numbe
   );
   return { feature, vertices };
 }
-
-const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
-  histories,
-  settings: DEFAULT_SETTINGS,
-  baseMap: DEFAULT_BASEMAP,
-  uiSettings: DEFAULT_UI_SETTINGS,
-});
 
 /** 名前だけ変えた面（形と頂点は同じ）。 */
 const renamed = (face: Face, name: string): Face => ({
@@ -200,9 +193,9 @@ class Session {
     this.commit(
       createLiveDrillBinding(this.access),
       toDrillEditProposal(drilled.proposal, drilled.anchorTime),
-      [drilled.newFeatureId],
+      [drilled.proposal.newFeature.id],
     );
-    return String(drilled.newFeatureId);
+    return String(drilled.proposal.newFeature.id);
   }
   /** 「頂点」の道具で、`year` 年に `owner` の頂点 `vertex` を `to` へ動かす。 */
   moveVertex(year: number, owner: string, vertex: string, to: WorldCoordinate): void {
@@ -253,12 +246,12 @@ class Session {
       .flatMap((ring) => ring.points.map((p) => p.split('@')[0]!))
       .sort();
   }
-  /** 共有頂点でつながっていない境（地物の組と形）。 */
   /** 地物 `id` の歴史の錨の始まりの年。 */
   anchorStarts(id: string): number[] {
     const h = this.root.histories.find((x) => x.featureId === asFeatureId(id));
     return h === undefined ? [] : h.series.entries.map((e) => e.start.year);
   }
+  /** 共有頂点でつながっていない境（地物の組と形）。 */
   seams(): string[] {
     return detectUnsharedSeamInconsistencies(this.root.histories, CAL).map(
       (i) => `${String(i.detail)}:${i.featureIds.map(String).join(',')}`,
@@ -280,7 +273,7 @@ class Session {
 
 describe('穴あけの穴リングと、新しくできた地物の領土リングは、同じ頂点を引く（B281）', () => {
   it('面の中に四角の穴をあけると、穴の 4 つの角を、元の地物と新しくできた地物が同じ頂点で引く', () => {
-    const s = new Session(project([history([[0, tile('T', 0, 0, 40, 20)]])]));
+    const s = new Session(projectOf([history([[0, tile('T', 0, 0, 40, 20)]])]));
     const made = s.drill(2000, 'T', [c(10, 5), c(30, 5), c(30, 15), c(10, 15)]);
     expect(s.holeIds(2000, 'T')).toHaveLength(4);
     expect(s.territoryIds(2000, made)).toEqual(s.holeIds(2000, 'T'));
@@ -289,7 +282,7 @@ describe('穴あけの穴リングと、新しくできた地物の領土リン�
   });
 
   it('後の年に新しくできた地物の角を動かすと、元の地物の穴の角も一緒に動く（隙間も重なりもできない）', () => {
-    const s = new Session(project([history([[0, tile('T', 0, 0, 40, 20)]])]));
+    const s = new Session(projectOf([history([[0, tile('T', 0, 0, 40, 20)]])]));
     const made = s.drill(2000, 'T', [c(10, 5), c(30, 5), c(30, 15), c(10, 15)]);
     const corner = s.idAt(2000, made, 30, 15);
     expect(corner).toBeDefined();
@@ -309,7 +302,7 @@ describe('穴あけの穴リングと、新しくできた地物の領土リン�
   });
 
   it('格子に乗らない斜めの範囲でも、穴の頂点は全部、両方の地物が同じ頂点で引く（教訓 §5.94）', () => {
-    const s = new Session(project([history([[0, tile('T', 0, 0, 40, 20)]])]));
+    const s = new Session(projectOf([history([[0, tile('T', 0, 0, 40, 20)]])]));
     const made = s.drill(2000, 'T', [
       c(10.12345678, 5.76543219),
       c(29.33333333, 6.11111111),
@@ -329,7 +322,7 @@ describe('穴あけの穴リングと、新しくできた地物の領土リン�
     // そのため、形を少し変えて確認で決める経路にする（同一の形で終わる方は
     // `split-later-anchor-b77.test.tsx` で確認する）。
     const later = renamed(tile('T', 0, 0, 40, 20, { [cornerId(0, 0)]: c(-2, 0) }), '改名後の T');
-    const s = new Session(project([history([[0, t], [2500, later]])]));
+    const s = new Session(projectOf([history([[0, t], [2500, later]])]));
     const made = s.drill(2000, 'T', [c(10, 5), c(30, 5), c(30, 15), c(10, 15)]);
     // 2500 年からの T は穴の無い形に戻り、新しくできた地物と重なるので、競合解決のダイアログが出る。
     // 新しくできた地物を優先して解くので、2500 年の T が削られても穴の頂点は同じ id のまま。
@@ -345,7 +338,7 @@ describe('穴あけの穴リングと、新しくできた地物の領土リン�
 
 describe('穴が元の地物の外周の角・辺に接するときは、隣の面情報とも同じ頂点を引く（分割の切り口と同じ扱い。B281・B317・B318）', () => {
   it('穴の角を、隣と共有する外周の角に重ねると、新しくできた地物もその角を隣と同じ頂点で引く', () => {
-    const s = new Session(project([history([[0, tile('T', 0, 0, 20, 20)]]), history([[0, tile('E', 20, 0, 20, 20)]])]));
+    const s = new Session(projectOf([history([[0, tile('T', 0, 0, 20, 20)]]), history([[0, tile('E', 20, 0, 20, 20)]])]));
     const made = s.drill(2000, 'T', [c(20, 0), c(14, 8), c(10, 2)]);
     expect(s.idAt(2000, made, 20, 0)).toBe(cornerId(20, 0));
     expect(s.idAt(2000, 'T', 20, 0)).toBe(cornerId(20, 0));
@@ -361,7 +354,7 @@ describe('穴が元の地物の外周の角・辺に接するときは、隣の�
   });
 
   it('範囲の頂点が、隣と共有する辺の途中に乗ると、隣の辺にも同じ頂点が入る（B317）', () => {
-    const s = new Session(project([history([[0, tile('A', 0, 0, 10, 10)]]), history([[0, tile('B', 10, 0, 10, 10)]])]));
+    const s = new Session(projectOf([history([[0, tile('A', 0, 0, 10, 10)]]), history([[0, tile('B', 10, 0, 10, 10)]])]));
     const made = s.drill(1200, 'A', [c(4, 2), c(10, 2), c(7, 8)]);
     const onEdge = s.idAt(1200, made, 10, 2);
     expect(onEdge).toBeDefined();
@@ -385,7 +378,7 @@ describe('穴が元の地物の外周の角・辺に接するときは、隣の�
   });
 
   it('範囲の辺が、隣と共有する外周の辺に沿うと、その両端の頂点が隣の辺にも入る', () => {
-    const s = new Session(project([history([[0, tile('A', 0, 0, 10, 10)]]), history([[0, tile('S', 0, -10, 10, 10)]])]));
+    const s = new Session(projectOf([history([[0, tile('A', 0, 0, 10, 10)]]), history([[0, tile('S', 0, -10, 10, 10)]])]));
     const made = s.drill(1200, 'A', [c(2, 0), c(8, 0), c(5, 6)]);
     for (const x of [2, 8]) {
       const id = s.idAt(1200, made, x, 0);
@@ -404,7 +397,7 @@ describe('穴が元の地物の外周の角・辺に接するときは、隣の�
     // 確認できない。そのため、形を少し変えて確認で決める経路にする（南の辺は変えないので、穴の
     // 両端の共有を確認したい点はそのまま）。
     const later = renamed(tile('A', 0, 0, 10, 10, { [cornerId(0, 10)]: c(-2, 10) }), '改名後の A');
-    const s = new Session(project([history([[0, a], [2500, later]])]));
+    const s = new Session(projectOf([history([[0, a], [2500, later]])]));
     const made = s.drill(1200, 'A', [c(2, 0), c(8, 0), c(5, 6)]);
     expect(s.conflicted).toBe(true);
     for (const x of [2, 8]) {
@@ -446,7 +439,7 @@ describe('穴が元の地物の外周の角・辺に接するときは、隣の�
       const aLater = polygon('A', [['o', 9, 10], ['p', 15.9, 14.4], ['q', 14.25, 16.05]]);
       const b = polygon('B', [['p', 15.9, 14.4], ['far', 20, 20], ['q', 14.25, 16.05]]);
       const s = new Session(
-        project([
+        projectOf([
           history([[0, a], [2500, renamed(aLater, '改名後の A')]]),
           history([[0, b], [2500, renamed(b, '改名後の B')]]),
         ]),
@@ -469,7 +462,7 @@ describe('穴が元の地物の外周の角・辺に接するときは、隣の�
     // T と東隣の E は、3000 年に共有する角 (20,0) を (20,-2) へ動かした歴史の錨を持つ。
     const moved = { [cornerId(20, 0)]: c(20, -2) };
     const s = new Session(
-      project([
+      projectOf([
         history([[0, tile('T', 0, 0, 20, 20)], [3000, tile('T', 0, 0, 20, 20, moved)]]),
         history([[0, tile('E', 20, 0, 20, 20)], [3000, tile('E', 20, 0, 20, 20, moved)]]),
       ]),

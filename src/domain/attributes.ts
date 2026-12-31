@@ -1,14 +1,6 @@
-// Basic attributes and color info (FR-97).
-//
-// Both are immutable value objects with attribute-value equality and full
-// `withXxx` coverage (lesson 5.17). Plain shapes for direct mapping to/from
-// persisted data (lesson 5.20 / 5.31).
+// 地物の属性（名前・表示用の年）と色。
 
-/**
- * Year value. Stored as a plain integer; negative values denote BCE. The time
- * model (ordering, normalization, non-existence periods) is a separate unit;
- * here a year is just a scalar so attributes stay plain-mappable.
- */
+/** 年。負の値は紀元前。 */
 export type Year = number;
 
 export interface BasicAttributes {
@@ -26,19 +18,15 @@ export function createBasicAttributes(
 }
 
 /**
- * 表示用の終了年における「継続中」（バグ狩り 2026-11-08-5 の 1-3）。開始年・終了年は表示用の属性で、地物がいつ
- * 現れていつ消えるかは歴史の錨が決める（所有者の裁定 §N-5 の (A)）。画面で描いた面はこれまで「いま見ている年／
- * いま見ている年」で作られ、右の欄の「詳しい属性」だけが「500年 → 500年」と表示して「続く」（500年 → 継続中）
- * と食い違っていた。終了年のない地物を作る箇所（追加・分割した片・結合した面・新しい上位領域）にはこの値を
- * 入れ、画面はこの値を「継続中」として扱う。実データの生成器（derle-map-visualizer の gimoza.js）も同じ 9999 を
- * 出力する。
+ * 表示用の終了年の「継続中」。終了年の無い地物を作る所は、この値を入れる。実データを作る
+ * derle-map-visualizer の `gimoza.js` も、同じ 9999 を使う。表示用の年は、地物が存在する期間には
+ * 影響しない。
  */
 export const DECORATIVE_OPEN_END_YEAR: Year = 9999;
 
 /**
- * 複数の地物から作る地物（結合した面・新しい上位領域）の飾りの開始年・終了年 = 元の地物の包絡（最も
- * 早い開始年・最も遅い終了年）。元が 1 件も無ければ 0 年から継続中。結合ツール・結合の組み立て・
- * 所属変更の組み立てが同じ関数を使う（教訓 5.44: 同じ目的の実装を 3 つ持たない）。
+ * 複数の地物から作る地物（結合した面・新しい上位領域）の、表示用の開始年と終了年。元の地物の最も
+ * 早い開始年と、最も遅い終了年にする。元が無ければ、0 年から継続中。
  */
 export function envelopeOfPeriods(
   periods: readonly Pick<BasicAttributes, 'startYear' | 'endYear'>[],
@@ -54,7 +42,7 @@ export function envelopeOfPeriods(
   if (!Number.isFinite(start) || !Number.isFinite(end)) {
     return { startYear: 0, endYear: DECORATIVE_OPEN_END_YEAR };
   }
-  // 1 件でも「継続中」なら包絡も継続中（9999 より大きい具体的な年に負けて具体的な年に変わらない）。
+  // 1 つでも「継続中」なら「継続中」。9999 より大きい具体的な年にも負けない。
   return { startYear: start, endYear: open ? DECORATIVE_OPEN_END_YEAR : end };
 }
 
@@ -62,75 +50,31 @@ export function basicAttributesEqual(a: BasicAttributes, b: BasicAttributes): bo
   return a.name === b.name && a.startYear === b.startYear && a.endYear === b.endYear;
 }
 
-// withXxx (every attribute: name, startYear, endYear)
-
 export function withName(attrs: BasicAttributes, name: string): BasicAttributes {
   return { name, startYear: attrs.startYear, endYear: attrs.endYear };
 }
 
-// --- Color info (FR-97) -----------------------------------------------------
-
-/** A color token (e.g. '#rrggbb'). Kept as an opaque string at this layer. */
+/** 色（`#rrggbb` など）。 */
 export type Color = string;
 
-/**
- * The palette theme identifier carried as a persisted style attribute (FR-100 /
- * U33 AC1). It is the SAME value space as the coloring unit's `PaletteThemeId`
- * (src/domain/coloring/palette.ts) — declared here as a local alias rather than
- * imported so this foundational module stays free of a coloring import cycle
- * (coloring depends on attributes via style-permission). Single-source intent:
- * both names denote the resolved palette theme id, contract-fixed by U33 tests.
- */
-export type PaletteTheme = string;
-
-/** The default palette theme id (FR-109 既定パレットテーマ). Mirrors
- * coloring/palette.ts `DEFAULT_PALETTE_THEME`; kept here so a `ColorInfo` minted
- * without an explicit theme defaults to the same value the colorer expands. */
-export const DEFAULT_PALETTE_THEME_ID: PaletteTheme = 'default';
-
-/**
- * The default alpha (透過度) for a freshly-minted `ColorInfo` (U33 spec 行23-26 /
- * AC1・AC5): fully opaque. Single source of the "既定値" rule (教訓 5.30).
- * 保存ファイルには必ず透過度が書かれるので、読み込みはこの既定を使わない。
- */
+/** 透過度を省いたときの既定（不透明）。 */
 export const DEFAULT_OPACITY = 1;
 
-/**
- * The default fill alpha for a FRESHLY-ADDED feature (HB3-13: 新規地物の既定塗り透過度).
- * Distinct from {@link DEFAULT_OPACITY} (=1): that is the {@link createColorInfo} default
- * for a caller that names no alpha, whereas this is the value the add form
- * stamps onto a brand-new feature's `ColorInfo` so newly drawn 面 are slightly translucent
- * (やや透過) and overlapping features remain legible. 全地物一律 (HB3-13 確定). Single source
- * of the "new feature" alpha so the add form and the knife default reference one constant.
- */
+/** 新しく作る面の塗りの透過度。重なった面が見えるように、少し透かす。 */
 export const DEFAULT_NEW_FEATURE_FILL_OPACITY = 0.7;
 
-/** An alpha (透過度) value, constrained at the edit/clamp seams to [0,1]. */
 export type Opacity = number;
 
 export interface ColorInfo {
-  /** Whether automatic four-color assignment is allowed for this feature. */
+  /** 自動の塗り分けを許すか。 */
   readonly autoColorEnabled: boolean;
   readonly fillColor: Color;
-  /**
-   * 通常表示色の透過度（アルファ, 0..1）— part of the persisted style attribute
-   * (U33 spec 行23-26 「通常表示色（塗り色。透過度＝アルファを含む）」 / AC1・AC5).
-   * Anchor-saved so a透過 edit is part of the single anchor edit + undo unit.
-   */
+  /** 塗りの透過度（0〜1）。 */
   readonly fillOpacity: Opacity;
   readonly selectedColor: Color;
-  /**
-   * 選択表示色の透過度（アルファ, 0..1）— part of the persisted style attribute
-   * (U33 spec 行23-26 「選択表示色（透過度を含む）」 / AC1・AC5). Anchor-saved.
-   */
+  /** 選択表示色の透過度（0〜1）。 */
   readonly selectedOpacity: Opacity;
   readonly borderColor: Color;
-  /**
-   * 使用パレット（テーマ名）— the palette theme this面 is colored from (FR-100 /
-   * U33 AC1). Part of the persisted, anchor-saved style attribute so a palette
-   * change is part of the single anchor edit + undo unit (FR-59 / FR-73).
-   */
-  readonly paletteTheme: PaletteTheme;
 }
 
 export function createColorInfo(
@@ -138,7 +82,6 @@ export function createColorInfo(
   fillColor: Color,
   selectedColor: Color,
   borderColor: Color,
-  paletteTheme: PaletteTheme = DEFAULT_PALETTE_THEME_ID,
   fillOpacity: Opacity = DEFAULT_OPACITY,
   selectedOpacity: Opacity = DEFAULT_OPACITY,
 ): ColorInfo {
@@ -149,7 +92,6 @@ export function createColorInfo(
     selectedColor,
     selectedOpacity,
     borderColor,
-    paletteTheme,
   };
 }
 
@@ -160,15 +102,9 @@ export function colorInfoEqual(a: ColorInfo, b: ColorInfo): boolean {
     a.fillOpacity === b.fillOpacity &&
     a.selectedColor === b.selectedColor &&
     a.selectedOpacity === b.selectedOpacity &&
-    a.borderColor === b.borderColor &&
-    a.paletteTheme === b.paletteTheme
+    a.borderColor === b.borderColor
   );
 }
-
-// withXxx (every attribute: autoColorEnabled, fillColor, fillOpacity,
-// selectedColor, selectedOpacity, borderColor, paletteTheme). Each preserves
-// every OTHER field — including paletteTheme and both opacities — so no withXxx
-// can silently drop a style attribute (教訓 5.17 全網羅).
 
 export function withAutoColorEnabled(info: ColorInfo, autoColorEnabled: boolean): ColorInfo {
   return { ...info, autoColorEnabled };

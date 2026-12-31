@@ -8,7 +8,6 @@ import {
   type Command,
   type CommandOutcome,
   createCompositeCommand,
-  defineCommandKind,
 } from './command';
 import {
   canRedo,
@@ -29,8 +28,6 @@ function emptyState(): TestState {
   return { features: {} };
 }
 
-const ADD = defineCommandKind('test/add');
-
 function addFeatureCommand(id: FeatureId, name: string): Command<TestState> {
   const apply = (state: TestState): CommandOutcome<TestState> => ({
     state: produce(state, (draft) => {
@@ -44,7 +41,7 @@ function addFeatureCommand(id: FeatureId, name: string): Command<TestState> {
     }),
     result: createCommandResult({ deleted: [id] }),
   });
-  return { kind: ADD, label: name, execute: apply, undo: revert, redo: apply };
+  return { label: name, execute: apply, undo: revert, redo: apply };
 }
 
 describe('dual-stack predicates (受け入れ基準 2, FR-74)', () => {

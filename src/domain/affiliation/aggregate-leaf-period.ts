@@ -1,29 +1,27 @@
-// 集約地物の、下位領域の居ない区間を、隣の年の下位領域を合わせた形（外形）の末端地物にする（B74・B151）。
+// 集約地物の、下位領域の無い区間を、隣の年の下位領域を合わせた形の末端地物にする。
 //
-// 所有者の答え（2026-12-10。`docs/ui-redesign/README.md` の A の表の B74 の行）:
-//   - 集約地物の開始年を、下位領域ができた年より前へ動かした期間は、下位領域ができた最初の年の、下位領域を合わせた
-//     形を写した末端地物にする。下位領域は延ばさない。
-//   - 終了年を、下位領域が全部終わった年より後ろへ延ばした期間も同じく、最後の年の下位領域を合わせた形の末端地物
-//     として続く。
+// - 開始年を、下位領域ができた年より古い年へ動かした期間: 下位領域ができた最初の年の形。
+// - 終了年を、下位領域が全部終わった年より新しい年へ延ばした期間: 最後の年の形。
 //
-// 存続期間の編集（`interval-edit.ts` の `editFeatureInterval`）と、読み込みの修復の「末端地物にする」（B151。
-// B74-3 で `persistence/repair.ts` から呼ぶ）が通す 1 本（開発ガイド §5.44）。形の作り方を 2 つに分けない。
+// 存続期間の編集（`interval-edit.ts`）と、読み込みの修復（`persistence/repair.ts`）が、同じ
+// {@link makeAggregateLeafPeriod} を使う。
 //
-// 形の作り方:
-//   1. 写す年に存在する地物と頂点の表を作る。
-//   2. 下位領域の和を取る（`resolveFeatureArea`）。和は 1 つの連続の枠に揃え（`alignMultiPolygon`。§5.107・5.108）、
-//      集合演算が消した下位領域の角を辺へ戻し、経度 180 度以上の辺を刻む（`geo/long-edge.ts`）。世界を一周する輪が
-//      あれば、一周の輪を含む面の和を取る（`world-ring/feature-world-area.ts`）。
-//   3. 頂点と輪を作る（`buildLandShape`。使い回す頂点は渡さない ―― 時期が違うので下位領域と頂点を共有する
-//      理由が無く、食い違いの検査の種を増やさない）。組み立てた形を読み直して面積を確かめる（`shapeKeepsLand`）。
-//   4. 末端地物を組む。id・名前・種別ラベル・色・上位領域・作業メモ・参照名を全部写す（`commonOptionalOf`。§5.17）。
-//   5. 区間の境で系列を割り、区間の中の錨の集約地物を、その末端地物に置き換える（`splitSeriesAt`）。
+// 形は次の順に作る。
 //
-// 採番は呼ぶ側が渡す（{@link leafPeriodMint}。プロジェクトの id を避ける決定的な採番なので、予告と確定が同じ id に
-// なる）。純粋。
+// 1. 写す年に存在する地物と頂点の表を作る。
+// 2. 下位領域の和を取る（`resolveFeatureArea`）。経度の周をそろえ、集合演算が消した角を辺へ戻し、
+//    経度 180 度以上の辺を分ける。世界を一周する輪があれば `world-ring/feature-world-area.ts` を
+//    使う。
+// 3. 頂点と輪を作り（`buildLandShape`）、読み直した面積を確かめる（`shapeKeepsLand`）。
+//    時期の違う下位領域の頂点は使い回さない。和が下位領域の境で切れていれば、`buildLandShape` が
+//    つなぐ。
+// 4. 名前・種別ラベル・色・上位領域・作業メモ・参照名を全部写した末端地物を組み立てる。
+// 5. 区間の境で系列を分け、区間の中の集約地物を置き換える。
+//
+// 新しい id は呼び手が {@link leafPeriodMint} で作るので、予告と確定で同じになる。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, normalizeSeries, type AnchorEntry } from '../anchor-series';
+import { effectiveEnd, normalizeSeries, endTime, type AnchorEntry } from '../anchor-series';
 import { applyAutoColors } from '../coloring/style-permission';
 import type { WorldCoordinate } from '../coordinate';
 import {
@@ -69,8 +67,8 @@ export const LEAF_PERIOD_SOURCE = {
   /** 区間の終わりの年（下位領域ができた最初の年）の形。開始年を前へ動かした期間。 */
   Following: 'following',
   /**
-   * 区間の始まりの直前の年（下位領域が存在した最後の状態）の形。終了年をより新しい年へ延ばした期間
-   * （途中の空白期間も含む）。
+   * 区間の始まりの直前の、下位領域が最後に存在した状態の形。終了年を延ばした期間（途中の空白も
+   * 含む）に使う。
    */
   Preceding: 'preceding',
 } as const;
@@ -84,13 +82,16 @@ export interface LeafPeriod {
   /** どちら側の年から形を写したか。 */
   readonly source: LeafPeriodSource;
   /**
-   * 形を取得した年。`Following` なら区間の終わり（下位領域ができた最初の年）。`Preceding` なら区間の始まりより
-   * 古い年のうち、最も新しい記録の境目の年（そこから区間の始まりまで、どの地物の状態も変わらない）。
+   * 形を取った年。`Following` なら区間の終わり（下位領域ができた最初の年）。`Preceding` なら、
+   * 区間の始まりより古い、最も新しい記録の境目。そこから区間の始まりまで、どの地物も変わらない。
    */
   readonly shapeAt: TimePoint;
 }
 
-/** {@link makeAggregateLeafPeriod} が断る理由（`anchor-series.ts` の `RejectReason` の一部と同じ形）。 */
+/**
+ * {@link makeAggregateLeafPeriod} が断る理由。`anchor-series.ts` の `RejectReason` の一部と同じ
+ * 形。
+ */
 export type LeafPeriodRefusal =
   | { readonly code: 'leafPeriodShapeUnresolved' }
   | { readonly code: 'leafPeriodChildrenPresent' | 'leafPeriodFormerChildrenPresent'; readonly featureIds: readonly FeatureId[] };
@@ -100,10 +101,10 @@ export type AggregateLeafPeriodResult =
   | { readonly ok: false; readonly reason: LeafPeriodRefusal };
 
 /**
- * 末端地物の形（頂点・輪）に対する決定的な採番。`histories` のどこかにある id と `avoidIds` を避ける（時刻は 0 で
- * 固定。`promotion/materialize-over-time.ts` の `deterministicMint`）。同じ入力からは同じ id が生成されるため、
- * 実行前のプレビューと確定で同じ記録になる。1 回の編集で区間を 2 つ以上作るときは、id の衝突を避けるため同じ採番を
- * 使い回す。`avoidIds` は、記録には無いが避けるべき id（吸着情報が指す頂点。B213）。
+ * 末端地物の頂点と輪の id を作る関数。`histories` にある id と `avoidIds` を避け、同じ入力からは
+ * 同じ id を作るので、予告と確定が同じ記録になる。1 回の編集で区間を 2 つ以上作るときは、
+ * 重ならないように同じ関数を使い続ける。`avoidIds` は、記録には無いが避ける id（吸着の控えが指す
+ * 頂点）。
  */
 export function leafPeriodMint(
   histories: readonly FeatureHistory[],
@@ -112,7 +113,7 @@ export function leafPeriodMint(
   return deterministicMint({ histories }, avoidIds);
 }
 
-/** `t` より前で、いちばん遅い記録の境目（どれかの錨の始まりか、効く終わり）。無ければ null。 */
+/** `t` より古い、最も新しい記録の境目（どれかの歴史の錨の始まりか終わり）。無ければ null。 */
 function latestBoundaryBefore(
   histories: readonly FeatureHistory[],
   t: TimePoint,
@@ -132,10 +133,7 @@ function latestBoundaryBefore(
   return best;
 }
 
-/**
- * 集約地物 `id` の下位領域の和を、保存可能な形の土地として返す。解決できない・土地が無い・保存できない場合は
- * undefined を返す。
- */
+/** 集約地物 `id` の下位領域の和を、保存できる形の土地で返す。作れなければ undefined。 */
 function outlineOf(forest: Forest, store: VertexStore, id: FeatureId): Land | undefined {
   const area = resolveFeatureArea(forest, store, id);
   if (area.status !== 'ok') {
@@ -151,7 +149,7 @@ function outlineOf(forest: Forest, store: VertexStore, id: FeatureId): Land | un
   return { kind: 'planar', shape, area: netLonLatArea(aligned) };
 }
 
-/** 年 `shapeAt` の、集約地物 `aggId` の下位領域の和を写した末端地物の形。作れないなら undefined。 */
+/** 年 `shapeAt` の、集約地物 `aggId` の下位領域の和を写した形。作れなければ undefined。 */
 function childrenOutlineShape(
   forest: Forest,
   store: VertexStore,
@@ -166,9 +164,9 @@ function childrenOutlineShape(
 }
 
 /**
- * 輪が同じ種類で、同じ点を同じ向きに回るかを判定する（開始頂点は問わない）。片方だけにある点が、ほかの点を結ぶ辺の
- * 途中に乗っているだけなら、形は同じなので差異とみなさない（隣に面を描くと、アプリが辺の途中に頂点を
- * 足すことがある）。
+ * 2 つの輪が、同じ種類で、同じ点を同じ向きに回るか。始まる頂点は問わない。片方だけにある点が、
+ * ほかの点を結ぶ辺の途中に乗っているだけなら、同じとみなす。隣に面を描くと、アプリが辺の途中に
+ * 頂点を足すことがある。
  */
 function sameRing(a: RingPoints, b: RingPoints): boolean {
   const [p, q] = [withoutMidEdge(a, b), withoutMidEdge(b, a)];
@@ -176,7 +174,7 @@ function sameRing(a: RingPoints, b: RingPoints): boolean {
   return a.type === b.type && n === q.length &&
     q.some((_, offset) => p.every((point, i) => point.key === q[(i + offset) % n]!.key));
 }
-/** `ring` の点から、`other` に無く、`other` にもある両隣を結ぶ辺の途中に乗っている点を除いたもの。 */
+/** `ring` の点から、`other` に無く、`other` にある両隣を結ぶ辺の途中に乗っている点を除いたもの。 */
 function withoutMidEdge(ring: RingPoints, other: RingPoints): readonly RingPoint[] {
   const shared = new Set(other.points.map((p) => p.key));
   const { points } = ring;
@@ -212,9 +210,8 @@ const ringPointsOf = (shape: Shape, store: VertexStore): readonly RingPoints[] =
   }));
 
 /**
- * 地物 `aggId` の末端地物の記録 `entry` の形が、それより古い年に最後に存在した下位領域を合わせた形
- * （{@link makeAggregateLeafPeriod} が `Preceding` で写す形）と同じかを判定する。`entry` の始まりの年に下位領域が
- * 存在すれば偽。
+ * 地物 `aggId` の末端地物の記録 `entry` の形が、それより古い年に最後に存在した下位領域を合わせた
+ * 形（`Preceding` で写す形）と同じか。`entry` の始まりの年に下位領域が存在すれば偽。
  */
 export function copiesFormerChildren(
   histories: readonly FeatureHistory[],
@@ -225,7 +222,7 @@ export function copiesFormerChildren(
   const { snapshot } = entry.anchor;
   const self = snapshot.features.find((f) => f.id === aggId);
   if (self?.kind !== FEATURE_KIND.Leaf) return false;
-  // 下位領域が最後に居なくなった年。
+  // 下位領域が最後に無くなった年。
   let childless: TimePoint | null = null;
   for (const { interval } of existingChildIntervals(existenceIndexOf(histories, calendar), aggId)) {
     if (compare(interval.start, entry.start, calendar) > 0) continue;
@@ -249,19 +246,15 @@ export function copiesFormerChildren(
 }
 
 /**
- * 集約地物 `aggId`（自分の系列を持つ）の区間 `interval` を、`source` の側の年の下位領域を合わせた形の末端地物にする。
- * `interval` は下位領域の居ない区間であること（`interval-edit.ts` の `emptyAggregateIntervals` が返す区間の中）。
+ * 集約地物 `aggId` の、下位領域の無い区間 `interval` を、`source` の側の年の下位領域を合わせた
+ * 形の末端地物にする。書き換えるのは、この集約地物の、区間の中の歴史の錨だけ。
  *
- * 断るのは次の 2 つ。
- * - 写す形が作れない（写す年に、この集約地物か下位領域が居ない・和が解けない・保存できる形にならない）。
- * - 写す形の元になる下位領域（写す年の子孫）が、`interval` の中にすでに地物として居る（質問 b。README の B-2 の
- *   仮決定 4: 開始年を動かさずに理由を言う）。開始の側（`Following`）は `leafPeriodChildrenPresent`（後の下位領域が
- *   既に居る）、終わりの側（`Preceding`）は `leafPeriodFormerChildrenPresent`（元の下位領域がほかの上位領域の下や
- *   最上位としてまだ居る）。終わりの側も同じく断るのは、所有者の答え「終了年の側は始まりの側と同じにする」による
- *   進め役の決定（2026-12-11）。重なる下位領域ごとに競合解決プロセスを出す形（質問 b の (ア)）は採らない。
+ * 次のときは断る。
  *
- * 書き換えるのは、この集約地物自身の歴史の、区間の中の錨だけ（記録の置き場は自分の歴史の錨の 1 通り。B58。ほかの
- * 地物の記録は、この歴史の錨には載っていない）。区間の外の記録は変えない。純粋。
+ * - 写す形を作れない。写す年に集約地物か下位領域が存在しないときと、保存できる形にならないとき。
+ * - 写す年の下位領域が、`interval` の中にもう存在する。開始の側は `leafPeriodChildrenPresent`、
+ *   終わりの側は `leafPeriodFormerChildrenPresent`（ほかの上位領域の下か最上位で、
+ *   まだ存在する）。同じ土地に重なるため。
  */
 export function makeAggregateLeafPeriod(
   histories: readonly FeatureHistory[],
@@ -284,8 +277,7 @@ export function makeAggregateLeafPeriod(
   const descendants = descendantIds(forest, aggId);
   if (descendants.length === 0) return unresolved;
 
-  // 質問 b: 写す形の元になる下位領域が、区間内にすでに存在するなら断る（開始側・
-  // 終了側のどちらも）。
+  // 写す形の元の下位領域が、区間の中にもう存在するなら断る。
   const existence = existenceIndexOf(histories, calendar);
   const present = descendants.filter((id) => intersectIntervals(existenceIntervals(existence, id), [interval], calendar).length > 0);
   if (present.length > 0) {
@@ -293,7 +285,7 @@ export function makeAggregateLeafPeriod(
     return { ok: false, reason: { code, featureIds: present } };
   }
 
-  // 2・3. 下位領域の和を、保存できる連続の形にし、頂点と輪を作る（下位領域の頂点は使い回さない）。読み直した面積を確かめる。
+  // 2 と 3。下位領域の和を保存できる形にして、頂点と輪を作り、読み直した面積を確かめる。
   const built = childrenOutlineShape(forest, store, aggId, mint);
   if (built === undefined) return unresolved;
 
@@ -304,7 +296,7 @@ export function makeAggregateLeafPeriod(
   let series = splitSeriesAt(own.series, aggId, interval.start, calendar);
   if (interval.end !== null) series = splitSeriesAt(series, aggId, interval.end, calendar);
 
-  // 4. 末端地物（同じ id。全部の欄を写す）。区間の中の錨ごとに、その錨の集約地物の欄から組む。
+  // 4 と 5。区間の中の歴史の錨ごとに、その集約地物のプロパティから末端地物を組み立てる。
   let replaced = false;
   const entries = series.entries.map((entry): AnchorEntry => {
     if (!insideAny(entry.start, [interval], calendar)) return entry;
@@ -335,8 +327,9 @@ export function makeAggregateLeafPeriod(
 }
 
 /**
- * 採番だけを除いて写した形の記録を比べる。輪の並び・親の輪・極の側・角の並び・頂点の共有・座標が全部同じでなければ、
- * 写したままとは断定しない（経度 ±180 度の表記差は同じ点）。錨の削除の判定（`copiesFormerChildren`）とは違い、辺の途中の角を省く比較もしない。
+ * 写した形のままか。輪の並び・親の輪・極の側・角の並び・頂点の共有・座標の全部が同じでなければ
+ * 偽。id の違いと、経度 180 と -180 の違いだけは同じとみなす。歴史の錨の削除の
+ * 判定（{@link copiesFormerChildren}）と違い、辺の途中の角も省かない。
  */
 function exactCopiedShape(shape: Shape, store: VertexStore, built: BuiltDirectDomainShape): boolean {
   const rings = shape.rings;
@@ -369,10 +362,12 @@ function exactCopiedShape(shape: Shape, store: VertexStore, built: BuiltDirectDo
 }
 
 /**
- * B994（所有者 2026-12-30）: 終了年を消した末端地物が、国の終わりを延ばしたときの写しのままなら、下位領域を
- * 失った集約地物の記録に戻す。印は保存しない。直前の集約地物からの切れ目のない続きと、現在の下位領域から
- * 作り直した写しを照合する。自動配色の塗り色・選択色以外に違いがある、又は証拠がそろわないなら、解除された末端地物の記録を残す。
- * 開始側の延長・錨の削除・通常の面の終了年の解除は扱わない。より新しい別の記録も動かさない。
+ * 終了年を消した末端地物が、国の終わりを延ばしたときの写しのままなら、下位領域を失った集約地物の
+ * 記録に戻す。写しかどうかの印は保存しないので、途切れずに続くすぐ前の集約地物と、下位領域から
+ * 作り直した形に照らす。自動配色の塗り色と選択色のほかに違いがあれば、末端地物のまま残す。
+ *
+ * 開始の側を延ばしたもの、歴史の錨の削除、ふつうの面の終了年の解除は扱わない。より新しい別の
+ * 記録も変えない。
  */
 export function restoreUnchangedLeafExtension(
   before: readonly FeatureHistory[],
@@ -394,7 +389,8 @@ export function restoreUnchangedLeafExtension(
   if (cleared === undefined || cleared.anchor !== last.anchor || cleared.end !== null ||
     now.length !== entries.length || !endsBefore(effectiveEnd(entries, endIndex, calendar), effectiveEnd(now, endIndex, calendar), calendar)) return after;
 
-  // 直前の集約地物まで、途切れずに続く末端地物をひと続きとして読む。途中に別の内容があれば一部だけ戻さない。
+  // 直前の集約地物まで途切れずに続く末端地物を、ひと続きとして調べる。途中に違う内容があれば、
+  // 一部だけを戻すことはしない。
   let startIndex = endIndex;
   const selfOf = (entry: AnchorEntry): Feature | undefined => {
     const fs = entry.anchor.snapshot.features;
@@ -413,10 +409,10 @@ export function restoreUnchangedLeafExtension(
   if (prior === undefined || aggregate?.kind !== FEATURE_KIND.Aggregate || prior.anchor.snapshot.vertices.byId.size !== 0 ||
     now[startIndex - 1]?.anchor !== prior.anchor) return after;
   const start = entries[startIndex]!.start;
-  // 同じ［保存］の次の操作で欄を直す年も、すでに直した写しと同じく残す（開始をずらした別の操作には及ばない）。
+  // 同じ［保存］の次の操作でプロパティを直す年も、直した写しとして残す。
   if (pendingAttributeAt !== undefined &&
     insideAny(pendingAttributeAt, [{ start, end: effectiveEnd(now, endIndex, calendar) }], calendar)) return after;
-  const interval = { start, end: last.end };
+  const interval = { start, end: endTime(last.end) };
   const existence = existenceIndexOf(before, calendar);
   const children = existingChildIntervals(existence, featureId);
   if (!children.some(({ interval: child }) => child.end !== null && compare(child.end, start, calendar) === 0) ||
@@ -426,7 +422,8 @@ export function restoreUnchangedLeafExtension(
   const slice = existingSliceAt(before, shapeAt, calendar);
   const forest = buildForest(slice.features);
   if (forest.byId.get(featureId)?.kind !== FEATURE_KIND.Aggregate) return after;
-  // そもそも延長の写しを作る条件（元の下位領域も期間内に居ない）が満たされなければ、通常の末端地物として残す。
+  // 延長の写しを作る条件（元の下位領域がこの期間に存在しない）に合わなければ、
+  // ふつうの末端地物として残す。
   if (descendantIds(forest, featureId).some((id) =>
     intersectIntervals(existenceIntervals(existence, id), [interval], calendar).length > 0)) return after;
   const built = childrenOutlineShape(forest, sliceVertexStore(slice), featureId, leafPeriodMint(before));
@@ -438,15 +435,16 @@ export function restoreUnchangedLeafExtension(
     if (self?.kind !== FEATURE_KIND.Leaf || now[i]?.anchor !== entry.anchor) return after;
     const noShape: Shape = { rings: [] };
     const expected = createLeafFeature(featureId, aggregate.attributes, aggregate.color, noShape, commonOptionalOf(aggregate));
-    // B994: 自動配色による塗り色・選択色の差だけは、利用者が写しを直した証拠にならない。自動配色の許可、
-    // パレット・透明度・境界色と手動で選んだ色は引き続き厳密に見る。直轄領の色の印がある記録も含めて守る。
+    // 自動配色による塗り色と選択色の違いだけは、利用者が直したものとはみなさない。
+    // 自動配色の可否・パレット・透明度・境界の色・手動の色と、直轄領の色の印がある記録は、
+    // 違えば残す。
     const color = aggregate.color.autoColorEnabled && self.color.autoColorEnabled && self.directDomainColorByUser !== true
       ? applyAutoColors(self.color, aggregate.color.fillColor, aggregate.color.selectedColor)
       : self.color;
     if (JSON.stringify(canonicalFeature({ ...self, color, shape: noShape })) !== JSON.stringify(canonicalFeature(expected)) ||
       !exactCopiedShape(self.shape, entry.anchor.snapshot.vertices, built)) return after;
   }
-  // 形が一致したすべての錨を、同じ欄を持つ集約地物の写しに戻す。後段の同じ中身の錨を吸収する処理に任せる。
+  // 形の合った歴史の錨を全部、集約地物の写しに戻す。同じ中身の歴史の錨は、後の段で消える。
   const snapshot = prior.anchor.snapshot;
   const series = normalizeSeries(now.map((entry, i) => i < startIndex || i > endIndex ? entry : {
     ...entry,

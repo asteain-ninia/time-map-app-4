@@ -2,34 +2,28 @@
 // 右サイドバーの入力の有無・押した場所（地図・一覧）・選択しているツールによらない。実際の App で
 // 確認する。
 
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
-import type { DomainProject } from '../domain/persistence/index';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import {
+  mountApp,
+  withName,
+  type AppBench,
+  chooseContextMenu,
+  openLedgerRowMenu,
+} from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
 import { DRAFT_DISCARD_STRINGS } from './shell/strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -46,7 +40,7 @@ type Layer = keyof typeof DRAWINGS;
 async function drawing(layer: Layer, typed: boolean): Promise<AppBench> {
   const a = leafTile('a', 0, 0, 20, 20);
   const b = leafTile('b', 60, 0, 20, 20);
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [
       history('a', [{ year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices }]),
@@ -74,17 +68,9 @@ async function drawing(layer: Layer, typed: boolean): Promise<AppBench> {
 async function pressOnB(app: AppBench, layer: Layer, from: '地図' | '一覧', label: string): Promise<void> {
   if (from === '地図') await app.rightClick(`${layer}-input-layer`, 70, 10);
   else {
-    act(() => {
-      fireEvent.contextMenu(screen.getByTestId('ledger-row-b'));
-    });
-    await app.flush();
+    await openLedgerRowMenu(app, 'b');
   }
-  const item = screen.getAllByTestId('context-menu-item').find((el) => el.textContent === label);
-  if (item === undefined) throw new Error(`${label} の項目が無い`);
-  act(() => {
-    fireEvent.click(item);
-  });
-  await app.flush();
+  await chooseContextMenu(app, label);
 }
 
 const layers = Object.keys(DRAWINGS) as Layer[];

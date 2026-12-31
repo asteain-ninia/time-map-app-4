@@ -1,24 +1,12 @@
-// 描画層におけるベクター背景地図のラスタライズ（焼き付け）処理である。
-//
-// 検証済みのベクター背景地図（domain/basemap/vector）を、指定した世界座標の矩形ぶんだけ指定ピクセル
-// 寸法のキャンバスへ焼き付ける。結果は `CanvasImageSource` として既存のベースマップ描画経路
-// （`buildBaseMapPrimitive` → `drawBaseMap`）にそのまま渡せる。
-// そのため、日付変更線をまたぐ複製（FR-07）や当たり判定の対象外にする扱い（FR-06）も従来と
-// 同じになる。
-//
-// 実 Canvas ではなく最小限のインタフェース {@link VectorBakeTarget} に対して命令を出すだけなので、
-// モック用のコンテキストで単体検証できる（NFR 5.8 / 教訓 5.41）。
-// Path2D の生成はブラウザ依存のため、呼び出し側（ui）が用意した不透明なパス値を受け取る。
+// ベクターの背景地図を、世界座標の範囲を指定してキャンバスに描く。結果は、画像の背景地図と
+// 同じように描画器へ渡せる。`Path2D` はブラウザにしかないので、呼び出し側が作って渡す。
 
 import type { EquirectangularMeta } from '../domain/basemap/preset';
 import type { VectorBaseMap } from '../domain/basemap/vector';
 
 /**
- * 焼き付け先が満たすべき最小のインタフェース。Canvas 2D の部分集合である。
- *
- * 実 Canvas の `fillStyle` はグラデーションなども受け付ける union 型である。
- * ここでもその形に合わせ、書き込み側としては CSS 色文字列を代入できればよいという要求を表す。
- * これにより実 Canvas とテスト用の偽実装のどちらも代入できる。
+ * 描画先のキャンバスのうち、使う部分だけの型。実際の `fillStyle` は色の文字列以外も受け付けるので、
+ * それに合わせてある。
  */
 export interface VectorBakeTarget {
   /** 塗り色。CSS 色文字列。 */
@@ -42,8 +30,8 @@ export interface PreparedVectorBaseMap {
 }
 
 /**
- * ベクター背景地図の各パスを Path2D などの不透明な値へ 1 度だけ変換してまとめる。
- * ブラウザ環境での `createPath` は `(d) => new Path2D(d)` である。
+ * パスの文字列を、描ける形に 1 度だけ直しておく。ブラウザでは `createPath` に
+ * `(d) => new Path2D(d)` を渡す。
  */
 export function prepareVectorBaseMap(
   map: VectorBaseMap,
@@ -59,11 +47,8 @@ export function prepareVectorBaseMap(
 }
 
 /**
- * SVG ユーザー座標から焼き付け先ピクセル座標へのアフィン変換を求める。
- *
- * `viewBox` の矩形が世界座標の矩形（経度 −180..180、緯度 90..−90）に線形対応するという規約だけから
- * 導く。両者とも正距円筒図法のため、変換は拡大縮小と平行移動だけになる。
- * 幅 0 の矩形のようなつぶれた入力では恒等変換を返し、呼び出し側でエラーが起きないようにする。
+ * SVG の座標から、描く先の画素の座標への変換。`viewBox` の全体が、経度 −180〜180、緯度 90〜−90 に
+ * 当たる。幅が 0 の範囲なら、何も変えない変換を返す。
  */
 export function vectorBakeTransform(
   map: VectorBaseMap,
@@ -95,10 +80,7 @@ export function vectorBakeTransform(
   return { scaleX, scaleY, offsetX, offsetY };
 }
 
-/**
- * `rect` に正の幅で重なる周回の番号を返す。0 は経度 -180〜180 を表し、境界に接するだけの周回は
- * 含めない。
- */
+/** `rect` に掛かる周の番号。0 は経度 -180〜180。境に接するだけの周は入れない。 */
 function vectorBakeTurns(rect: EquirectangularMeta): number[] {
   if (!Number.isFinite(rect.lonWest) || !Number.isFinite(rect.lonEast)) return [0];
   const first = Math.floor((rect.lonWest - 180) / 360) + 1;
@@ -109,11 +91,9 @@ function vectorBakeTurns(rect: EquirectangularMeta): number[] {
 }
 
 /**
- * `rect` が覆う世界座標の矩形ぶんを、`widthPx × heightPx` の焼き付け先へ描画する。
+ * `rect` の範囲を、`widthPx × heightPx` に描く。海を塗ってから、周ごとに順番にパスを塗る。
  *
- * 手順は、まず背景（海）を全面に塗り、次に重なる周回ごとにレイヤー順でパスを塗る。
- * 画面外のパスはブラウザ側で除外されるため、拡大するほど処理が軽くなる。
- * 実測値は世界全体で 19.8ms、10 倍ズームで 5.6ms である。
+ * 画面の外のパスはブラウザが省くので、拡大するほど速い（世界全体で 19.8ms、10 倍で 5.6ms）。
  */
 export function bakeVectorBaseMap(
   target: VectorBakeTarget,
@@ -128,9 +108,8 @@ export function bakeVectorBaseMap(
   target.fillRect(0, 0, widthPx, heightPx);
 
   const t = vectorBakeTransform(prepared.map, rect, widthPx, heightPx);
-  // 元データは 1 周ぶんしか無いため、中心経度 180 の表示など矩形が日付変更線をまたぐ場合は、
-  // 重なる周回ごとにずらして塗る。描画側の日付変更線での複製は焼き付けた画像ごとずらすだけで、
-  // 画像の中の空白は埋まらないためである。
+  // 元のデータは 1 周分しかないので、`rect` が日付変更線をまたぐときは、周ごとにずらして塗る。
+  // 描画器の写しは画像ごとずらすだけで、画像の中の空白は埋まらない。
   const turnPx = t.scaleX * prepared.map.viewBox.width;
   for (const turn of vectorBakeTurns(rect)) {
     target.setTransform(t.scaleX, 0, 0, t.scaleY, t.offsetX + turn * turnPx, t.offsetY);

@@ -20,38 +20,13 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { FakeContext2D } from '../../render/fake-canvas';
 import { FULL_WORLD_META, PRESET_BASEMAP_ID } from '../../domain/basemap/index';
 
 import { BasemapStaging, displayedBaseMapInput } from '../file-ops/basemap-staging';
 
 import { createAddHostPorts } from './host-ports';
 import type { BaseMapInput } from './host-base-map';
-import { hostPortsOptions } from './fixtures';
-
-// jsdom has no real 2D context — stub getContext to a recording FakeContext2D and give the
-// canvas a measured box so the camera is a well-defined fit-all (800×600 → zoom 800/360).
-function stubCanvas(): FakeContext2D {
-  const ctx = new FakeContext2D();
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
-    () => ctx as unknown as CanvasRenderingContext2D,
-  );
-  vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockImplementation(
-    () =>
-      ({
-        x: 0,
-        y: 0,
-        left: 0,
-        top: 0,
-        right: 800,
-        bottom: 600,
-        width: 800,
-        height: 600,
-        toJSON: () => ({}),
-      }) as DOMRect,
-  );
-  return ctx;
-}
+import { hostPortsOptions, stubCanvas } from './fixtures';
 
 function writeU32(b: Uint8Array, at: number, v: number): void {
   b[at] = (v >>> 24) & 0xff;
@@ -102,7 +77,6 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
   it('a loaded USER project decodes its retained bytes ONCE (with the sniffed MIME) and paints the user image', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const userBytes = pngBytes();
     const USER_IMG = { marker: 'user' } as unknown as CanvasImageSource;
@@ -132,13 +106,11 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
     expect(decode).toHaveBeenCalledTimes(1);
 
     ports.dispose();
-    mount.remove();
   });
 
   it('a NEW / preset project draws the preset — the user-bytes decoder is never called', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const decode = vi.fn(async () => ({}) as unknown as CanvasImageSource);
     const loadPreset = vi.fn(async () => PRESET_IMG);
@@ -161,13 +133,11 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
     expect(placed.h).toBeCloseTo(180 * zoom, 5);
 
     ports.dispose();
-    mount.remove();
   });
 
   it('a user source with NO retained bytes resolves to the preset (loadable=false)', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const decode = vi.fn(async () => ({}) as unknown as CanvasImageSource);
     const loadPreset = vi.fn(async () => PRESET_IMG);
@@ -187,13 +157,11 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
     expect(ctx.drawnImages).toContain(PRESET_IMG);
 
     ports.dispose();
-    mount.remove();
   });
 
   it('bytes REJECTED by the guard (decode bomb) skip the decoder and DRAW the preset', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const decode = vi.fn(async () => ({}) as unknown as CanvasImageSource);
     const loadPreset = vi.fn(async () => PRESET_IMG);
@@ -217,13 +185,11 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
     expect(ctx.drawnImages).toContain(PRESET_IMG);
 
     ports.dispose();
-    mount.remove();
   });
 
   it('a decode FAILURE falls back and ACTUALLY draws the preset', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const decode = vi.fn(async () => null); // undecodable
     const loadPreset = vi.fn(async () => PRESET_IMG);
@@ -249,13 +215,11 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
     expect(() => ports.redraw()).not.toThrow();
 
     ports.dispose();
-    mount.remove();
   });
 
   it('switching the retained bytes (load A → load B) re-decodes with the NEW bytes', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const bytesA = pngBytes();
     const bytesB = pngBytes();
@@ -295,7 +259,6 @@ describe('createAddHostPorts base-map結線 (S7)', () => {
     expect(ctx.drawnImages[ctx.drawnImages.length - 1]).toBe(IMG_B);
 
     ports.dispose();
-    mount.remove();
   });
 });
 
@@ -303,7 +266,6 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
   it('latest wins: a STALE in-flight decode (A) resolving AFTER B was applied never paints A', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const bytesA = pngBytes();
     const bytesB = pngBytes();
@@ -334,13 +296,11 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
     expect(ctx.drawnImages[ctx.drawnImages.length - 1]).toBe(IMG_B);
 
     ports.dispose();
-    mount.remove();
   });
 
   it('Codex #2: user decode in flight → 新規 (preset already applied) → the stale user image never paints', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const bytesA = pngBytes();
     const IMG_A = { marker: 'A' } as unknown as CanvasImageSource;
@@ -378,13 +338,11 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
     expect(ctx.drawnImages[ctx.drawnImages.length - 1]).toBe(PRESET_IMG);
 
     ports.dispose();
-    mount.remove();
   });
 
   it('Codex #1: bytes forwarded BEFORE the domain reflect — the final paint uses the NEW meta, not the stale one', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const bytesB = pngBytes();
     const IMG_B = { marker: 'B' } as unknown as CanvasImageSource;
@@ -427,13 +385,11 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
     expect(last.w).toBeCloseTo(360 * zoom, 5);
 
     ports.dispose();
-    mount.remove();
   });
 
   it('a pathological getter (NEW bytes reference per read) stays BOUNDED — no self-sustaining decode loop', async () => {
     stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const decode = vi.fn(async () => null);
     const loadPreset = vi.fn(async () => PRESET_IMG);
@@ -464,7 +420,6 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
     expect(decode.mock.calls.length).toBeLessThanOrEqual(afterMount + 2);
 
     ports.dispose();
-    mount.remove();
   });
 
   // B180 の残り: 設定で選んだ画像は、置いてあるあいだだけ地図に出す。表示が参照するのは
@@ -472,7 +427,6 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
   it('B180: 選んで置いた画像を地図に出し、捨てたら元の画像へ戻る（元の画像は復号し直さない。選び直しは最後のものを出す）', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const committedBytes = pngBytes();
     const firstPick = pngBytes();
@@ -513,13 +467,11 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
 
     stop();
     ports.dispose();
-    mount.remove();
   });
 
   it('B180: ［保存］の移り目（置き場から取り出す → 確定済みが選んだものへ替わる）で、元の画像へ戻って描かない', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const committedBytes = pngBytes();
     const picked = pngBytes();
@@ -555,13 +507,11 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
 
     stop();
     ports.dispose();
-    mount.remove();
   });
 
   it('B180: 同梱の地図のプロジェクトでも、選んで置いた画像を地図に出す（参照ごと置いたものを読む）', async () => {
     const ctx = stubCanvas();
     const mount = document.createElement('div');
-    document.body.appendChild(mount);
 
     const picked = pngBytes();
     const PICKED_IMG = { marker: 'picked' } as unknown as CanvasImageSource;
@@ -589,6 +539,5 @@ describe('createAddHostPorts base-map races (S7 — Codex #1/#2/#4)', () => {
 
     stop();
     ports.dispose();
-    mount.remove();
   });
 });

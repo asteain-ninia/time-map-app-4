@@ -1,32 +1,27 @@
-// B605: ファイルの既定テーマが組み込みの選択肢に無くても、実際の値を表示し保存する。
+// B892: 使用パレット・既定テーマの欄を除き、カスタムの基準色は従来どおり扱う（旧 B605 の検査を置き換える）。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import type { DomainProject } from '../domain/persistence';
 import type { SaveRequest } from '../shell/ipc/contract';
+import { buildTmap } from '../shell/io/tmap';
+import { loadTmapBytes } from '../shell/io/load';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { PROJECT_FIELD_STRINGS } from './settings/strings';
-import type { SessionStore } from './state/store';
 
-const captured=vi.hoisted(()=>({stores:[] as unknown[]}));
-vi.mock('./state/store',async(importActual)=>{
-  const actual=await importActual<typeof import('./state/store')>();
-  return {...actual,createSessionStore:(options:never)=>{
-    const store:unknown=actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  }};
-});
-afterEach(()=>{cleanup();vi.restoreAllMocks();captured.stores.length=0;});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
-function project(theme:string):DomainProject {
+function project(colors:readonly string[]):DomainProject {
   const p=buildEmptyProject();
-  return {...p,uiSettings:{...p.uiSettings!,project:{...p.uiSettings.project,defaultPaletteTheme:theme,customPalette:['#112244','#334466']}}};
+  return {...p,uiSettings:{...p.uiSettings!,project:{...p.uiSettings.project,customPalette:[...colors]}}};
 }
-async function boot(theme:string) {
+async function boot(colors:readonly string[]=BASE) {
   const saved:SaveRequest[]=[];
-  const app=await mountApp(()=>captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,project(theme),bench=>{
+  const app=await mountApp(latestStore,project(colors),bench=>{
     const save=async(req:SaveRequest)=>{saved.push(req);return {ok:true as const,path:'/tmp/bench.gimoza'};};
     Object.assign(bench.api,{save,saveAs:save});
   });
@@ -38,93 +33,74 @@ async function settings(app:AppBench) {
   await app.flush();
   expect(app.has('settings-dialog')).toBe(true);
 }
-const select=()=>screen.getByLabelText(PROJECT_FIELD_STRINGS.defaultPaletteTheme) as HTMLSelectElement;
-const options=()=>Array.from(select().options).map(o=>o.value);
-function change(el:HTMLElement,value:string) {
-  act(()=>fireEvent.change(el,{target:{value}}));
-}
-function expectTheme(app:AppBench,theme:string) {
-  expect(app.store.getState().projectSettings.defaultPaletteTheme).toBe(theme);
-  expect(app.store.getState().domain.uiSettings.project.defaultPaletteTheme).toBe(theme);
-}
+const BASE = ['#112244', '#334466'];
+const projectSelects = () => screen.getByTestId('settings-project').querySelectorAll('select');
+const colorFields = () => Array.from(screen.getByTestId('settings-custom-palette').querySelectorAll<HTMLInputElement>('input[type=color]'));
+const expectColors = (app:AppBench, colors:readonly string[]) => {
+  expect(app.store.getState().projectSettings.customPalette).toEqual(colors);
+  expect(app.store.getState().domain.uiSettings.project.customPalette).toEqual(colors);
+};
 
-it.each(['ocean','海の色',''])('読み取りのみのファイルでも実際のテーマ %j を表示する',async theme=>{
-  const {app}=await boot(theme);
+it('閲覧のみでもテーマの欄が無く、基準色は順序どおり読める', async()=>{
+  const {app}=await boot();
   await settings(app);
-  expectTheme(app,theme);
-  expect(select()).toBeDisabled();
-  expect(select().value).toBe(theme);
-  expect(options()).toEqual(['default',theme]);
+  expect(projectSelects()).toHaveLength(1);
+  expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.gridSpacingDeg)).toBeInTheDocument();
+  expect(colorFields().map(c=>c.value)).toEqual(BASE);
+  for (const c of colorFields()) expect(c).toBeDisabled();
+  expect(screen.getByTestId('settings-palette-add')).toBeDisabled();
+  expect(screen.getByTestId('settings-palette-remove-0')).toBeDisabled();
+  expectColors(app,BASE);
 });
 
-it('他の欄だけを変えて保存したファイルでも、表示と記録のテーマを変えない',async()=>{
-  const {app,saved}=await boot('ocean');
+it('編集・取消・保存・取り消し・やり直し・別欄変更でも基準色を保つ', async()=>{
+  const {app,saved}=await boot();
   await app.click('mode-view');
+  const next=['#446688','#000000'];
+  for(const button of ['settings-cancel','settings-save']) {
+    await settings(app);
+    expect(projectSelects()).toHaveLength(1);
+    expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.gridSpacingDeg)).toBeInTheDocument();
+    expect(colorFields().map(c=>c.value)).toEqual(BASE);
+    expect(colorFields()[0]).toBeEnabled();
+    await app.click('settings-palette-remove-0');
+    act(()=>fireEvent.change(colorFields()[0]!,{target:{value:next[0]}}));
+    await app.click('settings-palette-add');
+    expect(colorFields().map(c=>c.value)).toEqual(next);
+    await app.click(button);
+    await waitFor(()=>expect(app.has('settings-dialog')).toBe(false));
+    expectColors(app,button==='settings-cancel'?BASE:next);
+  }
+  await app.key('z',{ctrlKey:true,code:'KeyZ'});
+  expectColors(app,BASE);
+  await app.key('y',{ctrlKey:true,code:'KeyY'});
+  expectColors(app,next);
   await settings(app);
-  expect(select()).toBeEnabled();
-  expect(select().value).toBe('ocean');
-  change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm),'12345');
+  act(()=>fireEvent.change(screen.getByLabelText(PROJECT_FIELD_STRINGS.equatorLengthKm),{target:{value:'12345'}}));
   await app.click('settings-save');
   await waitFor(()=>expect(app.has('settings-dialog')).toBe(false));
-  expectTheme(app,'ocean');
+  expectColors(app,next);
   expect(app.store.getState().projectSettings.equatorLengthKm).toBe(12345);
   await app.key('s',{ctrlKey:true,shiftKey:true,code:'KeyS'});
   await waitFor(()=>expect(saved).toHaveLength(1));
-  expect(saved[0]!.manifest.ui?.project?.defaultPaletteTheme).toBe('ocean');
-  await settings(app);
-  expect(select().value).toBe('ocean');
+  expect(saved[0]!.manifest.ui?.project?.customPalette).toEqual(next);
+  expect(saved[0]!.manifest.ui?.project).not.toHaveProperty('defaultPaletteTheme');
+  const reopened = loadTmapBytes('/tmp/b892.gimoza', buildTmap({ manifest: saved[0]!.manifest, baseMapImage: new Uint8Array() }));
+  expect(reopened.ok).toBe(true);
+  if (!reopened.ok) throw new Error('保存したファイルが読めない');
+  expect(reopened.manifest).toEqual(saved[0]!.manifest);
 });
 
-it('別の色の追加を取消・保存・Undoしても、テーマの表示と記録は維持される',async()=>{
-  const {app}=await boot('ocean');
+it('別のファイルを開けばその基準色に替わり、空のパレットを表示できる', async()=>{
+  const {app}=await boot();
   await app.click('mode-view');
-  for(const button of ['settings-cancel','settings-save']) {
-    await settings(app);
-    expect(select().value).toBe('ocean');
-    await app.click('settings-palette-add');
-    await app.click(button);
-    await waitFor(()=>expect(app.has('settings-dialog')).toBe(false));
-    expectTheme(app,'ocean');
-  }
-  await app.key('z',{ctrlKey:true,code:'KeyZ'});
-  expectTheme(app,'ocean');
-  expect(app.store.getState().projectSettings.customPalette).toEqual(['#112244','#334466']);
+  await app.open(project([]));
   await settings(app);
-  expect(select().value).toBe('ocean');
-});
-
-it('defaultへ変更する途中でも元のテーマに戻せ、次のdefaultのファイルに選択肢を持ち越さない',async()=>{
-  const {app}=await boot('ocean');
-  await app.click('mode-view');
-  await settings(app);
-  expect(options()).toEqual(['default','ocean']);
-  change(select(),'default');
-  expect(select().value).toBe('default');
-  expect(options()).toContain('ocean');
-  change(select(),'ocean');
-  expect(select().value).toBe('ocean');
+  expect(projectSelects()).toHaveLength(1);
+  expect(screen.getByLabelText(PROJECT_FIELD_STRINGS.gridSpacingDeg)).toBeInTheDocument();
+  expect(colorFields()).toHaveLength(0);
   await app.click('settings-cancel');
-  expectTheme(app,'ocean');
-  await app.open(project('default'));
+  await app.open(project(['#556677','#001122']));
   await settings(app);
-  expect(options()).toEqual(['default']);
-  expect(select().value).toBe('default');
-});
-
-it('明示的なテーマ変更は保存し、Undoで元のテーマと選択肢が戻る',async()=>{
-  const {app}=await boot('ocean');
-  await app.click('mode-view');
-  await settings(app);
-  change(select(),'default');
-  await app.click('settings-save');
-  await waitFor(()=>expect(app.has('settings-dialog')).toBe(false));
-  expectTheme(app,'default');
-  await settings(app);
-  expect(options()).toEqual(['default']);
-  await app.click('settings-cancel');
-  await app.key('z',{ctrlKey:true,code:'KeyZ'});
-  expectTheme(app,'ocean');
-  await settings(app);
-  expect(select().value).toBe('ocean');
-  expect(options()).toEqual(['default','ocean']);
+  expect(colorFields().map(c=>c.value)).toEqual(['#556677','#001122']);
 });

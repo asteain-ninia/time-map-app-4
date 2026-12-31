@@ -45,7 +45,7 @@ import { useState } from 'react';
 import { createSessionStore, type SessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
 import { TOOL_ID } from '../shell/tools';
-import { AppShell } from '../shell';
+import { AppShellForTest } from '../shell/fixtures-app-shell';
 import { CommandRegistry, COMMAND_ID } from '../shell/commands';
 
 import { OptionBar } from '../shell/OptionBar';
@@ -61,20 +61,15 @@ import {
 } from './AddToolController';
 import type { ScreenToWorld } from '../shell/tool-ports';
 
+import { finishAtOnce } from './fixtures';
 import { ADD_PHASE } from './useAddTool';
 import { runProcessSteps } from '../shell/process-progress';
 import type { ProcessSteps } from '../../domain/consistency';
-
-/** 保存を同期で走らせる（`useDeferredCommit` の既定は 1 コマ遅らせる。B39 の進行表示）。 */
-const SYNC_COMMIT = (run: () => void): void => {
-  run();
-};
 
 type S = { tag: string };
 const STATE: S = { tag: 'committed-state' };
 
 const noopCommand: Command<S> = {
-  kind: 'composite' as Command<S>['kind'],
   label: 'add',
   execute: () => ({ state: STATE, result: EMPTY_COMMAND_RESULT }),
   undo: () => ({ state: STATE, result: EMPTY_COMMAND_RESULT }),
@@ -91,10 +86,9 @@ const committed: ProcessResult<S> = {
 const screenToWorld: ScreenToWorld = (clientX, clientY) => ({ lon: clientX, lat: clientY });
 
 /**
- * The host commit handler (`onCommitted` is now REQUIRED — Codex SPECULATIVE 根治:
- * the controller no longer carries a store-writing default that bypassed the host
- * funnel). This test host replicates the minimal commit reflection the removed
- * default performed: replay the command for its CommandResult, swap in the
+ * The host commit handler. `onCommitted` is required: the controller never writes the store
+ * itself, so the host funnel cannot be bypassed. This test host does the minimal commit
+ * reflection: replay the command for its CommandResult, swap in the
  * committed state, promote the new feature.
  */
 function hostCommit(store: StoreApi<SessionStore<S>>) {
@@ -111,7 +105,6 @@ function hostCommit(store: StoreApi<SessionStore<S>>) {
 interface Harness {
   readonly store: StoreApi<SessionStore<S>>;
   readonly startProcess: ReturnType<typeof vi.fn>;
-  readonly drawSink: AddDrawSink;
   readonly drawCalls: { primitives: readonly unknown[] }[];
   readonly proposals: AddProposal[];
   /** 増分 3: 確定のたびにホストへ渡る「確定したものの素性」（共有した頂点の数）。 */
@@ -123,12 +116,13 @@ function mountApp(
   extra: {
     readonly onDraftDiscarded?: (count: number) => void;
     readonly onDraftLost?: (what: string) => void;
+    /** 作図中かどうかの報告を受ける口。 */
+    readonly onDrawingChange?: (drawing: boolean) => void;
     readonly onPendingNavigationLost?: AddToolControllerProps<S>['onPendingNavigationLost'];
     readonly onFocusSelection?: () => void;
     /** 確認の板の開閉を受ける口（増分 5 の手直し A3 / A4）。 */
     readonly onModalChange?: (open: boolean) => void;
-    /** 保存を遅らせる口（既定は同期）。 */
-    readonly commitScheduler?: (run: () => void) => void;
+    /** 記録の処理を始める関数（既定は、その場で終える）。 */
     readonly startProcessWithProgress?: AddToolControllerProps<S>['startProcessWithProgress'];
     /** 既存の頂点への吸着の当たり判定（既定は無し）。 */
     readonly resolveProximity?: AddToolControllerProps<S>['resolveProximity'];
@@ -168,16 +162,14 @@ function mountApp(
   const addDraft = new AddDraftStore();
 
   render(
-    <AppShell
+    <AppShellForTest
       store={store}
       optionBar={<OptionBar store={optionBar} />}
       sidebar={{ propertiesContent: <AddDraftForm store={addDraft} /> }}
       overlay={
         <AddToolController<S>
           store={store}
-          commitScheduler={extra.commitScheduler ?? SYNC_COMMIT}
-          startProcess={startProcess}
-          {...(extra.startProcessWithProgress === undefined ? {} : { startProcessWithProgress: extra.startProcessWithProgress })}
+          startProcessWithProgress={extra.startProcessWithProgress ?? finishAtOnce(startProcess)}
           ids={{
             nextFeatureId: () => asFeatureId(`f${++f}`),
             nextVertexId: () => asVertexId(`v${++v}`),
@@ -193,6 +185,7 @@ function mountApp(
           }}
           {...(extra.onDraftDiscarded ? { onDraftDiscarded: extra.onDraftDiscarded } : {})}
           {...(extra.onDraftLost ? { onDraftLost: extra.onDraftLost } : {})}
+          {...(extra.onDrawingChange ? { onDrawingChange: extra.onDrawingChange } : {})}
           {...(extra.onPendingNavigationLost ? { onPendingNavigationLost: extra.onPendingNavigationLost } : {})}
           {...(extra.onFocusSelection ? { onFocusSelection: extra.onFocusSelection } : {})}
           {...(extra.onModalChange ? { onModalChange: extra.onModalChange } : {})}
@@ -203,7 +196,7 @@ function mountApp(
     />,
   );
 
-  return { store, startProcess, drawSink, drawCalls, proposals, committedInfo };
+  return { store, startProcess, drawCalls, proposals, committedInfo };
 }
 
 /**
@@ -289,28 +282,6 @@ describe('U23 integration: toolbar → add flow → save (受け入れ基準 1 /
     expect(h.proposals[0]?.anchorTime).toEqual(timePointYearMonthDay(1500, 6, 20));
   });
 
-  it('B39: 保存は 1 コマ遅れて走り、その間［保存］は「保存しています…」で押せない（二重に走らない）', () => {
-    const queued: (() => void)[] = [];
-    const h = mountApp(undefined, { commitScheduler: (run) => queued.push(run) });
-    selectTool('tool-add.area');
-    clickMap(0, 0);
-    clickMap(4, 0);
-    clickMap(2, 3);
-    act(() => fireEvent.click(screen.getByTestId('add-complete')));
-    act(() => fireEvent.click(screen.getByTestId('add-save')));
-    // 押した直後: まだ走っていない。［保存］は文が変わって押せない。
-    expect(h.startProcess).not.toHaveBeenCalled();
-    expect(screen.getByTestId('add-save')).toBeDisabled();
-    expect(screen.getByTestId('add-save')).toHaveTextContent('保存しています…');
-    // もう一度押しても（打鍵など disabled を外せる経路を想定）2 回目は積まれない。
-    act(() => fireEvent.click(screen.getByTestId('add-save')));
-    expect(queued).toHaveLength(1);
-    // 1 コマ後に走る。
-    act(() => queued[0]!());
-    expect(h.startProcess).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('add-property-form')).not.toBeInTheDocument();
-  });
-
   it('HB3-21: the complete button names the POINT tool (「点を確定」, not 「線を確定」)', () => {
     mountApp();
     selectTool('tool-add.point');
@@ -319,7 +290,7 @@ describe('U23 integration: toolbar → add flow → save (受け入れ基準 1 /
     expect(screen.getByTestId('add-complete')).toHaveTextContent('点を確定');
   });
 
-  it('line: needs 2 vertices; <2 is rejected with a Japanese message, then completes', () => {
+  it('line: needs 2 vertices; <2 cannot be completed, then completes', () => {
     const h = mountApp();
     selectTool('tool-add.line');
     clickMap(0, 0);
@@ -363,22 +334,9 @@ describe('U23 integration: 全経路で破棄 (受け入れ基準 6, 教訓 5.2)
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
   });
 
-  it('save (commit) re-arms an empty session for the next add (受け入れ基準 6)', () => {
-    const h = mountApp();
-    selectTool('tool-add.point');
-    clickMap(1, 1);
-    act(() => fireEvent.click(screen.getByTestId('add-complete')));
-    act(() => fireEvent.click(screen.getByTestId('add-save')));
-    expect(h.startProcess).toHaveBeenCalledTimes(1);
-    // Committed → the prior session is discarded and a fresh empty one re-armed
-    // (the tool is still selected); the next add begins with zero vertices.
-    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
-  });
-
   it('tool switch (面 → 線): 確定できない量の打ちかけは、聞かずに捨てる', () => {
-    // **増分 5 の手直し A3 で契約が変わった**。確定できる点数まで打っていたら
-    // 「黙って捨てない」（＝1 度聞く）ようになったので、聞かずに捨てるのは
-    // **確定に届いていない量**のときだけになった（面は 3 点で確定できる）。
+    // 確定できる点数まで打っていたら 1 度聞く。聞かずに捨てるのは、確定に届いていない量のときだけである
+    // （面は 3 点で確定できる）。
     mountApp();
     selectTool('tool-add.area');
     clickMap(0, 0);
@@ -410,9 +368,7 @@ describe('U23 integration: 全経路で破棄 (受け入れ基準 6, 教訓 5.2)
   });
 
   it('道具を持ち替える（面 → 分ける）と作図の下書きは丸ごと捨てられる', () => {
-    // **増分 5b**: モードの 3 ボタンが消えたので、「追加モード → 編集モード」ではなく
-    // **道具の持ち替え**で同じことを見る（内部の mode は道具から導出されるので、
-    // 面 → 分ける は add → edit そのものである＝設計書 §D.1）。
+    // 内部の mode は道具から導出されるので、面 → 分ける は add → edit そのものである（設計書 §D.1）。
     mountApp();
     selectTool('tool-add.area');
     clickMap(0, 0);
@@ -563,15 +519,14 @@ describe('U23 bughunt3 (H2): Ctrl+Z does NOT double-fire while drawing', () => {
     function Host(): JSX.Element {
       const [addDrawing, setAddDrawing] = useState(false);
       return (
-        <AppShell
+        <AppShellForTest
           store={store}
           registry={registry}
           suspended={addDrawing}
           overlay={
             <AddToolController<S>
               store={store}
-              commitScheduler={SYNC_COMMIT}
-              startProcess={() => committed}
+              startProcessWithProgress={finishAtOnce(() => committed)}
               ids={{
                 nextFeatureId: () => asFeatureId(`f${++f}`),
                 nextVertexId: () => asVertexId(`v${++v}`),
@@ -883,40 +838,7 @@ describe('U23 手直し: 局面に応じた帯（C2 / C3）', () => {
 describe('U23 手直し D3: 保存のあとは待機に戻る（GPT #9）', () => {
   it('保存の直後は作図中ではない（大域の取り消しを占有しない）', () => {
     const drawing: boolean[] = [];
-    const store = createSessionStore<S>({
-      initialDomain: { tag: 'initial' },
-      initial: { mode: EDIT_MODE.Add, currentTime: timePointYearMonthDay(1500, 6, 20) },
-    });
-    const optionBar = new OptionBarStore();
-    const addDraft = new AddDraftStore();
-    let f = 0;
-    let v = 0;
-    let r = 0;
-    render(
-      <AppShell
-        store={store}
-        optionBar={<OptionBar store={optionBar} />}
-        sidebar={{ propertiesContent: <AddDraftForm store={addDraft} /> }}
-        overlay={
-          <AddToolController<S>
-            store={store}
-            commitScheduler={SYNC_COMMIT}
-            startProcess={() => committed}
-            ids={{
-              nextFeatureId: () => asFeatureId(`f${++f}`),
-              nextVertexId: () => asVertexId(`v${++v}`),
-            }}
-            nextRingId={() => asRingId(`r${++r}`)}
-            screenToWorld={screenToWorld}
-            drawSink={{ drawAdd: () => undefined }}
-            optionBar={optionBar}
-            addDraft={addDraft}
-            onDrawingChange={(d) => drawing.push(d)}
-            onCommitted={(result, id) => hostCommit(store)(result, id)}
-          />
-        }
-      />,
-    );
+    mountApp(undefined, { onDrawingChange: (d) => drawing.push(d) });
     selectTool('tool-add.point');
     clickMap(1, 1);
     act(() => fireEvent.click(screen.getByTestId('add-complete')));
@@ -943,43 +865,12 @@ describe('U23 手直し D9: カーソル移動は 1 フレームに 1 回へま�
   it('続けざまの移動でも、予告の解決は次の描画フレームで 1 回だけ走る', () => {
     installFrameStub();
     const resolved: number[] = [];
-    const store = createSessionStore<S>({
-      initialDomain: { tag: 'initial' },
-      initial: { mode: EDIT_MODE.Add, currentTime: timePointYearMonthDay(1500, 6, 20) },
+    mountApp(undefined, {
+      resolveProximity: (raw) => {
+        resolved.push(raw.lon);
+        return null;
+      },
     });
-    const optionBar = new OptionBarStore();
-    const addDraft = new AddDraftStore();
-    let f = 0;
-    let v = 0;
-    let r = 0;
-    render(
-      <AppShell
-        store={store}
-        optionBar={<OptionBar store={optionBar} />}
-        sidebar={{ propertiesContent: <AddDraftForm store={addDraft} /> }}
-        overlay={
-          <AddToolController<S>
-            store={store}
-            commitScheduler={SYNC_COMMIT}
-            startProcess={() => committed}
-            ids={{
-              nextFeatureId: () => asFeatureId(`f${++f}`),
-              nextVertexId: () => asVertexId(`v${++v}`),
-            }}
-            nextRingId={() => asRingId(`r${++r}`)}
-            screenToWorld={screenToWorld}
-            drawSink={{ drawAdd: () => undefined }}
-            optionBar={optionBar}
-            addDraft={addDraft}
-            resolveProximity={(raw) => {
-              resolved.push(raw.lon);
-              return null;
-            }}
-            onCommitted={(result, id) => hostCommit(store)(result, id)}
-          />
-        }
-      />,
-    );
     selectTool('tool-add.area');
     clickMap(0, 0); // 作図を始める（クリックの経路は間引かない）
     const before = resolved.length;
@@ -1232,9 +1123,8 @@ describe('U23 手直し D1: 打ちかけの下書きを黙って消さない', (
   });
 
   it('自分の Escape で出した板は、もう一度の Escape で「捨てる」（A2）', () => {
-    // **旧い契約はここを「このままにする」に固定していた**。それだと Escape を押す
-    // たびに板が開いては閉じるだけで、**いつまでも素の状態に戻れない**（§D.4 の
-    // 「連打すれば必ず素へ戻る」が破れる）。利用者自身が「やめる」と言ったために
+    // 2 回目の Escape を「このままにする」に当てると、Escape を押すたびに板が開いては閉じるだけで、いつまでも素の
+    // 状態に戻れない（§D.4 の「連打すれば必ず素へ戻る」が破れる）。利用者自身が「やめる」と言ったために
     // 出ている板なので、2 回目の Escape は「はい、捨てる」である。
     mountApp();
     selectTool('tool-add.area');
@@ -1263,46 +1153,12 @@ describe('U23 手直し D1: 打ちかけの下書きを黙って消さない', (
 
   it('道具を切り替えて打ちかけが消えるときは、捨てた数を報せる', () => {
     const discarded: number[] = [];
-    const store = createSessionStore<S>({
-      initialDomain: { tag: 'initial' },
-      initial: { mode: EDIT_MODE.Add, currentTime: timePointYearMonthDay(1500, 6, 20) },
-    });
-    const optionBar = new OptionBarStore();
-    const addDraft = new AddDraftStore();
-    let f = 0;
-    let v = 0;
-    let r = 0;
-    render(
-      <AppShell
-        store={store}
-        optionBar={<OptionBar store={optionBar} />}
-        sidebar={{ propertiesContent: <AddDraftForm store={addDraft} /> }}
-        overlay={
-          <AddToolController<S>
-            store={store}
-            commitScheduler={SYNC_COMMIT}
-            startProcess={() => committed}
-            ids={{
-              nextFeatureId: () => asFeatureId(`f${++f}`),
-              nextVertexId: () => asVertexId(`v${++v}`),
-            }}
-            nextRingId={() => asRingId(`r${++r}`)}
-            screenToWorld={screenToWorld}
-            drawSink={{ drawAdd: () => undefined }}
-            optionBar={optionBar}
-            addDraft={addDraft}
-            onDraftDiscarded={(n) => discarded.push(n)}
-            onCommitted={(result, id) => hostCommit(store)(result, id)}
-          />
-        }
-      />,
-    );
+    mountApp(undefined, { onDraftDiscarded: (n) => discarded.push(n) });
     selectTool('tool-add.area');
     clickMap(0, 0);
     clickMap(5, 0);
-    // **A3 で契約が変わった**: 確定できる点数（面は 3 点）まで打っていたら、道具を
-    // 持ち替えても黙って捨てず 1 度聞く。だから「聞かずに捨てて報せる」のは
-    // **確定に届いていない量**のときである。
+    // 確定できる点数（面は 3 点）まで打っていたら、道具を持ち替えても 1 度聞く。「聞かずに捨てて報せる」のは
+    // 確定に届いていない量のときである。
     selectTool('tool-add.point'); // 別の道具へ切り替える
     expect(discarded).toEqual([2]);
   });
@@ -1311,39 +1167,7 @@ describe('U23 手直し D1: 打ちかけの下書きを黙って消さない', (
 describe('U23 手直し: 置く動作は、予約されたカーソル移動より後に効かない', () => {
   it('断りの理由が、あとから走るカーソル移動に消されない（D9 と D1 の順序）', () => {
     installFrameStub();
-    const store = createSessionStore<S>({
-      initialDomain: { tag: 'initial' },
-      initial: { mode: EDIT_MODE.Add, currentTime: timePointYearMonthDay(1500, 6, 20) },
-    });
-    const optionBar = new OptionBarStore();
-    const addDraft = new AddDraftStore();
-    let f = 0;
-    let v = 0;
-    let r = 0;
-    render(
-      <AppShell
-        store={store}
-        optionBar={<OptionBar store={optionBar} />}
-        sidebar={{ propertiesContent: <AddDraftForm store={addDraft} /> }}
-        overlay={
-          <AddToolController<S>
-            store={store}
-            commitScheduler={SYNC_COMMIT}
-            startProcess={() => committed}
-            ids={{
-              nextFeatureId: () => asFeatureId(`f${++f}`),
-              nextVertexId: () => asVertexId(`v${++v}`),
-            }}
-            nextRingId={() => asRingId(`r${++r}`)}
-            screenToWorld={screenToWorld}
-            drawSink={{ drawAdd: () => undefined }}
-            optionBar={optionBar}
-            addDraft={addDraft}
-            onCommitted={(result, id) => hostCommit(store)(result, id)}
-          />
-        }
-      />,
-    );
+    mountApp();
     selectTool('tool-add.line');
     clickMap(0, 0);
     // カーソルを動かして 1 フレーム分を予約したまま、緯度の外を押して断らせる。
@@ -1369,27 +1193,6 @@ describe('U23 手直し: 置く動作は、予約されたカーソル移動よ�
 // いる。閾値は **確定できる点数** ―― それ以上なら聞き、それ未満なら報せて片付ける。
 
 describe('U23 手直し 2 回目 D1: 年が動いたときの下書き', () => {
-  it('確定できる点数まで打っていたら、年を動かす前に確認する（「続ける」で年も戻る）', () => {
-    const h = mountApp();
-    selectTool('tool-add.area');
-    clickMap(0, 0);
-    clickMap(5, 0);
-    clickMap(5, 5); // 3 点＝面は確定できる
-    act(() => {
-      h.store.getState().setCurrentTime(timePointYearMonthDay(1800, 1, 1), 'numericJump');
-    });
-    expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
-    expect(screen.getByTestId('add-draft-discard-confirm').textContent).toContain('表示中の年を変更する');
-    // 「続ける」＝下書きを残し、**年も元へ戻す**（打った頂点はいまの年のものだから）。
-    act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
-    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
-    expect(h.store.getState().currentTime.year).toBe(1500);
-    // **板は閉じたままである**（3 回目の手直し）。年を戻したこと自体を見張りが
-    // 「新しい年の変化」と読むと板が開き直し、年が 1500 ⇄ 1800 を往復して
-    // 「捨てる」以外に抜け道が無くなる（実測 r2d）。
-    expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
-  });
-
   it('同じ年の中で月や日だけが動いても確認する（B43。吸着した相手はその月に居ないかもしれない）', () => {
     const h = mountApp();
     selectTool('tool-add.area');
@@ -1448,8 +1251,10 @@ describe('U23 手直し 2 回目 D1: 年が動いたときの下書き', () => {
       act(() => {
         h.store.getState().setCurrentTime(timePointYearMonthDay(1800, 1, 1), 'numericJump');
       });
-      expect(screen.getByTestId('add-draft-discard-confirm')).toBeInTheDocument();
+      expect(screen.getByTestId('add-draft-discard-confirm').textContent).toContain('表示中の年を変更する');
       act(() => fireEvent.click(screen.getByTestId('add-draft-discard-no')));
+      // 下書きを残し、年も元へ戻す（打った頂点は元の年のもの）。年を戻したことを「新しい年の
+      // 変化」と読むと確認が開き直し、年が 1500 と 1800 を往復して「捨てる」以外に抜け道が無くなる。
       expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
       expect(h.store.getState().currentTime.year).toBe(1500);
     }
@@ -1779,18 +1584,9 @@ describe('U23 手直し A2: 素性を入力している局面でも Escape が�
     expect(presses).toBeLessThanOrEqual(5);
   });
 
-  it('自分の Escape で出した板は、Escape で捨てる（reason=escape だけの扱い）', () => {
-    mountApp();
-    drawCompletableFace();
-    pressEscape();
-    expect(confirmShown()).toBe(true);
-    pressEscape();
-    expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('0');
-  });
-
   it('年が動いて出た板は、従来どおり Escape ＝「このままにする」（年も戻る）', () => {
     // 外で起きたことを取り消すのが Escape の意味なので、こちらは「捨てる」にしない。自分の Escape
-    // で出した板（上の it）とは扱いが違う。同じにすると、どちらかが必ず壊れる（片方は永久に戻れない
+    // で出した板（A2 の検査）とは扱いが違う。同じにすると、どちらかが必ず壊れる（片方は永久に戻れない
     // ／片方は入力途中の内容が消える）。
     const h = mountApp();
     drawCompletableFace();
@@ -1831,12 +1627,10 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
   });
 
   it('板が出ているあいだ、道具の打鍵は Escape 以外どれも下書きに届かない', () => {
-    // **手直し 3 回目。** 旧版は Escape のときだけ板を見ていたので、板の中の `Ctrl+Z` が
-    // 頂点を 1 つ減らし（3→2）、`Enter` が形を確定して素性入力へ進んだ ―― しかも状態行は
-    // 「『元に戻す』はいま使えません。確認に答えてから、もう一度押してください。」と言う。
-    // 画面が嘘をつくうえ、［続ける］を選んでも減った点は戻らなかった。
+    // 板の裏で下書きが変わると、「いまは使えない。確認に答えてから」という状態行の文と食い違い、［続ける］を
+    // 選んでも減った点は戻らない。
     //
-    // **わざと壊すなら**: `confirmBlocksToolKey` の関門を keydown の入口から外す。
+    // **わざと壊すなら**: `confirmBlocksToolKey` の確認を keydown の入口から外す。
     mountApp();
     drawCompletableFace();
     act(() => fireEvent.click(screen.getByTestId('tool-edit.knife')));
@@ -1890,11 +1684,8 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
   });
 
   it('鍵を閉じようとしても、答えるまで「読むだけ」にならない（K-6 の抜け道を塞ぐ）', () => {
-    // **塞ぎ方が変わった**（増分 5 の手直し 2 回目）。旧版は **先に鍵が閉じてから**聞き、
-    // 「道具が外れているあいだ入力層を出さない」で抜け道を塞いでいた ―― つまり
-    // **「読むだけなのに下書きが生きている」状態が一瞬存在**し、そこから確認なしで
-    // view へ抜ける道が残っていた。いまは **答えるまで鍵を閉じない**（板を出す瞬間に
-    // 鍵を開き直す）ので、その状態そのものが作れない。板は背面を覆う本物のモーダル
+    // 答えるまで鍵を閉じない（板を出す瞬間に鍵を開き直す）。先に閉じると「読むだけなのに下書きが生きている」
+    // 状態ができ、そこから確認なしで view へ抜けられる。板は背面を覆う本物のモーダル
     // なので、地図クリックは板の裏へ届かない（実寸は E2E が見る＝教訓 5.49）。
     const h = mountApp();
     drawCompletableFace();

@@ -1,11 +1,7 @@
-// 確定の関門: この確定で **新しく生まれる** 共有頂点の座標の食い違いを探す（B131・B426）。
+// 確定で新しくできる、共有頂点の座標の食い違いを探す。
 //
-// 存続期間の編集では、存在する年を延ばすと、延ばした先の年に同じ頂点を別の座標で持つ地物と
-// 食い違うことがある（B131）。吸着でも、年の逆の順で確定すると、後の年に同じ id の体が
-// 別の座標で残ることがある（B426。B213 の「年の順の素直な形だけを守る」約束の外だが、
-// 開き直したときのデータ整合性チェックが言う記録は作らない）。判定は 1 本にして、
-// どちらの確定も同じ比べで断る。もとからある食い違いは断らない（直していないものを
-// 理由に、関係のない編集を断らない）。
+// 存続期間を延ばすと、延ばした年に、同じ頂点を別の座標で持つ地物と食い違うことがある。
+// より新しい年で吸着した後、古い年で吸着したときも同じ。もとからある食い違いでは、断らない。
 
 import { resolveAt } from '../domain/anchor-series';
 import type { Anchor } from '../domain/anchor';
@@ -20,19 +16,17 @@ import { quantizedEqual } from '../domain/geometry/index';
 import { idToString, type FeatureId, type VertexId } from '../domain/ids';
 import { distinctAnchorTimes } from '../domain/persistence/consistency';
 import type { FeatureHistory } from '../domain/persistence/index';
-import { existenceDiff, existingSliceAt } from '../domain/hierarchy/existence';
+import { endedWithParentTimes, existenceDiff, existingSliceAt } from '../domain/hierarchy/existence';
 import { buildForest, descendantIds, walkToRoot } from '../domain/hierarchy/forest';
 import { compare as compareTime, isWithin } from '../domain/time/normalized';
 import type { TimePoint } from '../domain/time/time-point';
 import { getVertex, type Vertex } from '../domain/vertex';
+import { returnedWithParentIntervals } from '../domain/affiliation/returned-corners';
 import type { TimeInterval } from '../domain/affiliation/series-intervals';
 import { type DomainRoot, calendar } from './consistency-context';
 import { displayedFeatureAt, existingFeaturesAt, featureByIdAt, liveExistenceIndex } from './live-lookup';
 
-/**
- * 確定が作った、共有頂点の座標の食い違い（確定で断る理由）。存続期間の編集（B131）と、
- * 吸着を年の逆の順で確定する形（B426）など、ほかの確定が同じ判定を使う。
- */
+/** 確定で新しくできた、共有頂点の座標の食い違い。 */
 export const VERTEX_DIVERGENCE_KIND = 'interval-vertex-divergence';
 export interface VertexDivergence {
   readonly kind: typeof VERTEX_DIVERGENCE_KIND;
@@ -40,9 +34,8 @@ export interface VertexDivergence {
   /** 利用者が編集した地物の名前。 */
   readonly featureName: string;
   /**
-   * 食い違う頂点を参照している地物が、編集した地物の子孫ならその名前（集約地物を延ばして、その
-   * 下位領域の頂点が食い違うケース。B131 の審査 5）。子孫でなければ `null`（同じ上位領域の
-   * 直轄領などは「下位領域」と呼ばず、相手として表示する。B419）。
+   * 食い違う頂点を持つ地物が、編集した地物の下位にあれば、その名前。集約地物を延ばして、
+   * 下位領域の頂点が食い違うときである。下位になければ `null`。
    */
   readonly partName: string | null;
   /** 同じ頂点を別の座標で持っている側の地物の名前。 */
@@ -61,7 +54,7 @@ function citingFeature(snapshot: AnchorSnapshotOf, id: VertexId): Feature | unde
   return snapshot.features.find((f) => referencedVertexIds(f).includes(id)) ?? snapshot.features[0];
 }
 
-/** `at` の断面で `feature` が `ancestorId` の子孫か（森の親のたどりを使う。輪があっても止まる）。 */
+/** `at` の年に、`feature` が `ancestorId` の下位にあるか。所属が輪になっていても止まる。 */
 function isDescendantAt(
   result: DomainRoot,
   at: TimePoint,
@@ -72,15 +65,12 @@ function isDescendantAt(
   const forest = buildForest(existingFeaturesAt(result, at));
   const walk = walkToRoot(forest, feature.id);
   if (!walk.cyclic) return walk.chain.includes(ancestorId);
-  // 輪があるとき `walkToRoot` の答えは輪の中身だけで、輪へ入るまでの道に居た
-  // 上位領域が入らない。その形だけ、子孫の一覧で確かめる。
+  // 所属が輪になっていると、`walkToRoot` は輪の中だけを返し、輪に入るまでの上位領域を返さない。
+  // 下位の一覧で確かめる。
   return walk.cycle.includes(ancestorId) || descendantIds(forest, ancestorId).includes(feature.id);
 }
 
-/**
- * `at` に適用されている `histories` の歴史の錨のうち、持ち主がその年に存在する（`existingOwners`）いずれか 2 つが、
- * `id` の頂点を別の座標で持っているかどうかを判定する。
- */
+/** `at` の年に、持ち主が存在する歴史の錨のどれか 2 つが、頂点 `id` を別の座標で持っているか。 */
 function divergesAt(
   histories: readonly FeatureHistory[],
   at: TimePoint,
@@ -101,9 +91,11 @@ function divergesAt(
 }
 
 /**
- * 次のいずれかに該当する系列を、結果側と確定済み側のそれぞれについて返す。(1) 書き換えた系列（結果側で
- * 確定済みとは別のオブジェクト）、(2) 持ち主が `alsoSeed` に含まれる系列、(3) それらのいずれかの歴史の錨と頂点
- * id を共有する系列。頂点の表は歴史の錨ごとに 1 度だけ参照する。
+ * 次のどれかに当たる系列を、確定の前と後のそれぞれで返す。
+ *
+ * - 書き換えた系列。
+ * - 持ち主が `alsoSeed` にある系列。
+ * - それらと、頂点の id を共有する系列。
  */
 function historiesSharingVertices(
   committed: DomainRoot,
@@ -153,37 +145,34 @@ function historiesSharingVertices(
 }
 
 /**
- * 確定済みの根では存在せず、結果の根では存在する区間を持つ、直轄領の記録の持ち主と、その区間（古い順）。直轄領の
- * 存在は上位領域の記録で決まるので、直轄領の錨が書き換わらなくても、編集で頂点が年の断面に出入りする（B410）。
- * 直轄領の印を外した記録も、前に直轄領だった持ち主として数える。直轄領の記録が無ければ、存在の索引を作らない。
+ * 確定の前には存在せず、後には存在する期間を持つ、直轄領などの持ち主と、その期間（古い順）。
+ *
+ * 直轄領が存在するかは、上位領域の記録で決まる。上位領域と一緒に終わった地物も、終わりが外れると
+ * 戻る。どちらも、自分の歴史の錨が変わらないまま存在し始める。前に直轄領だった持ち主も数える。
  */
-function domainExistenceGained(committed: DomainRoot, result: DomainRoot): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
+function existenceGained(committed: DomainRoot, result: DomainRoot): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
   const owners = new Set<FeatureId>();
   for (const root of [committed, result]) {
     for (const h of root.histories) {
       if (h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => isDirectDomainLeaf(f)))) owners.add(h.featureId);
     }
   }
+  for (const id of returnedWithParentIntervals(committed.histories, result.histories, calendar).keys()) owners.add(id);
   if (owners.size === 0) return new Map();
   const changes = existenceDiff(liveExistenceIndex(committed, calendar), liveExistenceIndex(result, calendar), owners);
   return new Map(changes.filter((c) => c.gained.length > 0).map((c) => [c.featureId, c.gained]));
 }
 
 /**
- * 結果の根で、`from` 以後の切れ目に **確定済みには無かった** 共有頂点の座標の食い違いを探す。読み込みの検査
- * （`detectVertexDivergence`）と同じく、その年に存在する地物の、その年に効いている錨どうしで同じ id の体を量子化して比べる。
- * 調べるのは、その年に効いている錨が確定済みと違う系列と、その年に存在し始める直轄領の頂点だけ（ほかの組は確定済みの
- * まま）。直轄領が `from` より前から存在し始めるなら、その年から調べる。
+ * `from` の年から後に、確定の前には無かった、共有頂点の座標の食い違いを探す。最初の
+ * 1 件で止める。`subjectId` は、利用者が編集した地物。
  *
- * 2 つの錨の組で座標の違う頂点の id は、年に依らないので 1 度だけ求めて覚える（切れ目の多くは遠くの地物の
- * 改名で、錨の組はほとんど変わらない）。確定済みにも同じ食い違いがあるかは年で変わるので、年ごとに見る
- * （B131 の審査 3。組ごと覚えて飛ばすと、前からの食い違いが終わった後の年の新しい食い違いを見落とす）。
- * 最初の 1 件で止める。`subjectId` は利用者が編集した地物（文はこの地物の名前で言う）。
- *
- * 見るのは、書き換えた系列と、その系列の錨と頂点 id を 1 つでも共有する系列だけ（B131 の GPT の審査 2）。
- * 食い違いは同じ id の体どうしでしか起きないので、ほかの系列は結果に響かない。年もこの系列たちの境目だけを
- * 見る（ほかの系列の境目では、この系列たちの効いている錨は変わらない）。全部の系列を全部の境目で引くと、
- * 関係の無い錨の数に対して二乗で増える。
+ * - 比べるのは、その年に存在する地物の歴史の錨どうし。座標は目盛りに丸める。
+ * - 見るのは、書き換えた系列と、それと頂点を共有する系列だけ。年も、これらの系列が変わる年だけを
+ *   見る。全部を見ると、関係のない歴史の錨の数の二乗で遅くなる。
+ * - 直轄領が `from` より前から存在し始めるなら、その年から調べる。
+ * - 座標の違う頂点は、歴史の錨の組ごとに 1 度だけ求める。確定の前にも同じ食い違いがあったかは、
+ *   年ごとに調べる。組ごとに覚えると、前からの食い違いが終わった後の、新しい食い違いを見落とす。
  */
 export function vertexDivergencesIntroduced(
   committed: DomainRoot,
@@ -192,8 +181,8 @@ export function vertexDivergencesIntroduced(
   subjectId: FeatureId,
 ): readonly VertexDivergence[] {
   const priorById = new Map(committed.histories.map((h) => [h.featureId, h]));
-  // 編集で存在し始める直轄領は、錨が書き換わらなくても比べの相手にし、存在し始める年から調べる（B410）。
-  const gained = domainExistenceGained(committed, result);
+  // 存在し始める直轄領と、上位領域と一緒に終わっていた地物は、歴史の錨が変わらなくても比べる。
+  const gained = existenceGained(committed, result);
   const relevant = historiesSharingVertices(committed, result, gained);
   if (relevant.result.length === 0) return [];
   let start = from;
@@ -202,7 +191,7 @@ export function vertexDivergencesIntroduced(
   }
   const gainsAt = (ownerId: FeatureId, at: TimePoint): boolean =>
     gained.get(ownerId)?.some((iv) => isWithin(at, iv.start, iv.end, calendar)) ?? false;
-  // 直轄領の錨が変わらなくても、上位領域が集約地物になる年から頂点が断面に出る（B410）。
+  // 直轄領の錨が変わらなくても、上位領域が集約地物になる年から頂点が断面に出る。
   const domainParents = new Set<FeatureId>();
   const scopedHistories = [...relevant.result, ...relevant.committed];
   for (const h of scopedHistories) for (const e of h.series.entries) {
@@ -215,8 +204,11 @@ export function vertexDivergencesIntroduced(
       (f) => f.kind === FEATURE_KIND.Aggregate && domainParents.has(f.id),
     )),
   );
-  // 編集の効く年 `from` は、前へずらしても必ず見る（境目でなくても、その年から効く錨が変わる）。
-  const times = [start, from, ...distinctAnchorTimes([...scopedHistories, ...extraBoundaries], calendar)]
+  // 上位領域と一緒に終わる年・戻る年には、記録の境目でなくても地物が現れる。
+  const endedTimes = [result, committed].flatMap(({ histories }) =>
+    endedWithParentTimes(histories, scopedHistories.map((h) => h.featureId), calendar));
+  // 編集が効く年 `from` は、調べ始める年を早めても、必ず見る。
+  const times = [start, from, ...endedTimes, ...distinctAnchorTimes([...scopedHistories, ...extraBoundaries], calendar)]
     .filter((t) => compareTime(t, start, calendar) >= 0)
     .sort((a, b) => compareTime(a, b, calendar))
     .filter((t, i, all) => i === 0 || compareTime(all[i - 1]!, t, calendar) !== 0);
@@ -261,9 +253,7 @@ export function vertexDivergencesIntroduced(
         if (other === mine) continue;
         const ids = differingIds(mine, other);
         if (ids.length === 0) continue;
-        // その年に存在する持ち主どうしだけを比較する（開くときの検査と同じ範囲。`existence.ts` の決まり 5）。存在する
-        // 持ち主の一覧は、頂点が異なる組が見つかった年にだけ作成する（通常の編集や記録上の食い違いがない年には
-        // 作成しない）。
+        // その年に存在する持ち主どうしだけを比べる。一覧は、食い違う組が見つかった年にだけ作る。
         existingResultOwners ??= existingOwnersOf(result);
         if (!existingResultOwners.has(current.ownerId) || !existingResultOwners.has(peer.ownerId)) continue;
         existingCommittedOwners ??= existingOwnersOf(committed);
@@ -280,9 +270,9 @@ export function vertexDivergencesIntroduced(
               : part !== undefined
                 ? featureDisplayName(part)
                 : idToString(subjectId);
-          // 「下位領域」と呼ぶのは、頂点を引いている地物が編集した地物の子孫で、相手が編集した
-          // 地物自身でないときだけ（B419）。相手が編集した地物自身の組（例: 同じ上位領域の直轄領と
-          // 食い違う形）では、頂点を引いている地物を相手として言い、編集した地物自身を相手にしない。
+          // 「下位領域」と呼ぶのは、頂点を持つ地物が編集した地物の下位にあり、相手が編集した
+          // 地物自身でないときだけ。相手が編集した地物自身なら、頂点を持つ地物のほうを相手として
+          // 扱う。
           const partIsDescendant =
             part !== undefined && part.id !== subjectId && isDescendantAt(result, at, part, subjectId);
           const swapPair =

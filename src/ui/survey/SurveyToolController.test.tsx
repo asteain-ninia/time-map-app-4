@@ -16,17 +16,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
+import { EMPTY_HIT } from '../../domain/selection';
 import type { DrawPrimitive } from '../../render/map-renderer';
-import {
-  EMPTY_HIT_TESTER,
-  NOOP_ADD_PORT,
-  NOOP_CONTEXT_MENU_PORT,
-  NOOP_MAP_CAMERA_INPUT,
-  NOOP_SELECTION_PORT,
-  POINTER_BUTTON,
-  PointerDispatcher,
-  type MapCameraInput,
-} from '../map/index';
+import { NOOP_MAP_CAMERA_INPUT, type MapCameraInput } from '../map/index';
+import { NOOP_ADD_PORT } from '../map/ports';
+import { POINTER_BUTTON } from '../map/dispatch';
+import { PointerDispatcher } from '../map/PointerDispatcher';
 import type { Camera, Viewport } from '../../render';
 import { createSessionStore, type SessionStore } from '../state/store';
 import { EDIT_MODE, asToolId, type EditMode } from '../state/session';
@@ -180,8 +175,7 @@ describe('SurveyToolController — click / drag discrimination (教訓 5.8)', ()
 
   // survey F1 (Codex HIGH) — a threshold-exceeded LEFT drag is DELEGATED to the
   // camera as a pan (mapCameraInput.beginPan, anchored at the PRESS point), exactly
-  // once, and the consumed press can never also confirm a click. Before the fix the
-  // gesture was a dead zone: the click was suppressed AND no pan ever started.
+  // once, and the consumed press can never also confirm a click.
   it('閾値超えの左ドラッグは beginPan へ 1 回だけ委譲され、クリック確定しない (F1)', () => {
     const h = mountSurvey();
     act(() => h.store.getState().surveyEnable());
@@ -327,10 +321,10 @@ describe('SurveyToolController — 単発ムーブのパン (Codex F2, real disp
           camera = c;
         },
       },
-      hitTester: EMPTY_HIT_TESTER,
-      selection: NOOP_SELECTION_PORT,
+      hitTester: { hitTest: () => EMPTY_HIT },
+      selection: { start: () => {}, move: () => {}, end: () => {}, cancel: () => {} },
       add: NOOP_ADD_PORT,
-      contextMenu: NOOP_CONTEXT_MENU_PORT,
+      contextMenu: { request: () => {} },
     });
     // The App's MapCameraInput wiring, with an identity client→surface transform
     // (the test has no real map rect): beginPan re-tags the sample as MIDDLE so the

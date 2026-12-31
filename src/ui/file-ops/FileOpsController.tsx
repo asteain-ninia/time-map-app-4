@@ -1,21 +1,13 @@
-// UI layer (U39): the React CONTROLLER that mounts the file-operation flows into
-// the live app (spec §A/B/C/D/E / 受け入れ基準 1-6). It is the bridge the review
-// flagged as missing on App.tsx: it
-//   - registers the ファイル menu commands (新規 / 開く / 保存 / 名前を付けて保存)
-//     on the U20 command registry, so menu + shortcut + D&D all dispatch them
-//     (教訓 5.6 同一ガード・同一フロー);
-//   - drives the U20 modal vessels: the 3-choice unsaved warning (FR-107) and the
-//     auto-repair UI (FR-106), each as a promise the flow awaits;
-//   - reflects a loaded / repaired project + its save context into the U16 store
-//     (確定後のみ, 教訓 5.22);
-//   - supplies the current zoom CLAMP range to U17 on every settings change
-//     (FR-10 / FR-109 即時反映) via the host's `setZoomRange`;
-//   - intervenes on the window-close request with the SAME quit guard (FR-107).
+// ファイル操作（新規・開く・保存・終了の確認・自動保存・背景地図の差し替え）を、画面につなぐ部品。
 //
-// All file I/O goes through U15's typed IPC (`window.timeMapApi`); the renderer
-// never touches `fs` (FR-02). The branch/flow logic lives in the pure modules
-// (unsaved-guard / load-flow / repair-flow / save-context); this controller only
-// supplies the live ports + React presentation (受け入れ基準 7).
+// - ファイルメニューのコマンドを登録する。メニュー・ショートカット・ドラッグ＆ドロップは、
+//   同じ流れを通る。
+// - 未保存の確認や修復などの画面を出し、答えを流れへ返す。
+// - 開いたプロジェクトを、確定した後でだけストアへ反映する。
+// - 設定が変わるたびに、地図の倍率の範囲を渡す。
+//
+// ファイルの読み書きは `window.timeMapApi` だけを使う。判断は
+// `unsaved-guard`・`load-flow`・`repair-flow`・`save-context` にある。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
@@ -82,7 +74,7 @@ import {
   type SaveStatus,
 } from './save-context';
 import { BasemapStaging } from './basemap-staging';
-// 増分 8E（G-10）: 背景地図の縦横比を聞く板と、その置き場・補正。
+// 背景地図の縦横比を聞く画面と、その置き場・補正。
 import {
   BasemapAspectPromptStore,
 } from './basemap-aspect';
@@ -107,194 +99,139 @@ import { useBackupListPrompt } from './useBackupListPrompt';
 import { useBasemapReplaceRegistration } from './useBasemapReplaceRegistration';
 import { useExternalFileLoadEntries } from './useExternalFileLoadEntries';
 
-/** Supply the camera clamp range to U17 (the renderer host). */
+/** 地図の倍率の範囲を、描画へ渡す。 */
 export type SupplyZoomRange = (range: ZoomRange) => void;
 
 /**
- * Register the quit-guard RUNNER with the host (FR-107 終了確認ガード). The host
- * stores the supplied `runGuard` and, on a window-close request, awaits it and
- * closes ONLY when it resolves true. Returns an optional cleanup the controller
- * calls on unmount to detach the runner.
+ * 終了の確認を、App に預ける。App は、ウィンドウを閉じる要求があれば `runGuard` を呼び、
+ * 真のときだけ閉じる。返り値は、登録を解除する後処理の関数。
  */
 export type WindowCloseHook = (
   runGuard: () => Promise<boolean>,
 ) => (() => void) | void;
 
 /**
- * The native drag-and-drop handlers (FR-105 D&D 読み込み). Exposed so the host
- * binds them onto a POINTER-ACTIVE element that actually receives drop events in a
- * real browser (Electron Chromium) — the U20 map area / app root. The controller's
- * own container sits in the front overlay (pointer-events:none, 教訓 5.14) so it
- * never steals click / pan from the map; it therefore CANNOT be the drop target in
- * a real DOM hit-test. The host binds these on a layer that does receive pointers,
- * and drop events bubbling up from the map input layer reach them.
+ * ドラッグ＆ドロップのイベントハンドラー。このコンポーネントはマウス操作を受け取らない層にあり、
+ * ドロップ先になれないため、App がマウス操作を受け取る要素へ付ける。
  */
 export interface FileDropHandlers {
-  /** dragover: must preventDefault so the element is a valid drop target. */
+  /** `preventDefault` しないと、落とす先として認められない。 */
   readonly onDragOver: (e: React.DragEvent) => void;
-  /** drop: extracts the dropped path and runs the SAME load flow as the menu (教訓 5.6). */
+  /** 落とされたファイルを、メニューの「開く」と同じ流れで読み込む。 */
   readonly onDrop: (e: React.DragEvent, blockingDialogOpen?: boolean) => void;
 }
 
-/**
- * Register the D&D handlers with the host (FR-105). The host binds the supplied
- * handlers onto a pointer-active element (the app root over the map area) so a real
- * browser drop reaches the load flow. Returns an optional cleanup run on unmount.
- */
+/** ドラッグ＆ドロップの受け口を App に預ける。返り値は、外すときの片付け。 */
 export type DropTargetHook = (handlers: FileDropHandlers) => (() => void) | void;
 
 /**
- * Register the FR-04 base-map REPLACE runner with the host (the settings dialog's
- * 差し替えボタン invokes it through the host). The host stores the supplied `run` and
- * calls it when the user requests a replacement; `run` picks an image via U15 IPC,
- * guards it, and on a valid pick swaps the store domain baseMap + retains the SAVE
- * bytes + pushes the DISPLAY bytes. Returns an optional cleanup run on unmount. This
- * mirrors {@link WindowCloseHook}: the controller owns the capability (it holds the
- * asset refs + the IPC api), the host holds the trigger.
+ * 背景地図の差し替えを App に預ける。設定の［差し替え］から呼ばれる。返り値は、
+ * 外すときの片付け。
  */
 export type BasemapReplaceHook = (run: () => Promise<void>) => (() => void) | void;
 
 export interface FileOpsControllerProps {
-  /** The U16 session store holding the DomainProject + UI settings. */
   readonly store: StoreApi<SessionStore<DomainProject>>;
-  /** Read-only identity of an active property draft for document replacement (not quit). */
+  /**
+   * 右サイドバーにある未確定の入力を読み取るインターフェース。文書を差し替えるときの確認に使う
+   * （終了時には使わない）。
+   */
   readonly addDraftStore?: Pick<AddDraftStore, 'readReplacementFields'>;
   readonly propertyDraftStatus?: Pick<PropertyDraftStatusStore, 'readReplacementDraft'>;
-  /** 一覧のその場編集の打ちかけ（所有者の決まり 2026-12-20）。確認の間は焦点外れの破棄も止める。 */
+  /**
+   * 一覧でその場編集している、未確定の入力。確認を出している間は、フォーカスが外れても
+   * 破棄しない。
+   */
   readonly ledgerDraftStatus?: Pick<
     LedgerDraftStatusStore, 'readReplacementDraft' | 'hold' | 'discardForReplacement'
   >;
-  /** 設定の画面で変えて［保存］していない値（B447）。終了の確認が数える。 */
+  /** 設定の画面で変えて［保存］していない値。終了の確認が数える。 */
   readonly settingsDraftStatus?: Pick<SettingsDraftStatusStore, 'readDraft'>;
-  /** The U20 command registry the ファイル menu / shortcuts dispatch through. */
   readonly registry: CommandRegistry;
-  /** U15 typed IPC. Defaults to `window.timeMapApi` (the only file-I/O path). */
+  /** ファイルの読み書きの口。省けば `window.timeMapApi`。 */
   readonly api?: TimeMapApi;
-  /** The active calendar for U14 consistency checks. */
   readonly calendar: Calendar;
-  /** Supply the camera clamp range to U17 (FR-10). No-op until the map mounts. */
+  /** 地図の倍率の範囲を渡す口。 */
   readonly supplyZoomRange?: SupplyZoomRange;
-  /**
-   * Register a window-close interceptor with the host (FR-107 終了確認ガード). The
-   * host calls the supplied `request()` and closes only when it resolves true.
-   */
+  /** ウィンドウを閉じる前の確認を預ける口。 */
   readonly registerWindowClose?: WindowCloseHook;
-  /**
-   * Register the D&D handlers with the host (FR-105). The host binds them onto a
-   * pointer-active element (the app root over the map area) so a real-browser drop
-   * actually reaches the load flow — the overlay container cannot (教訓 5.14).
-   */
+  /** ドラッグ＆ドロップの受け口を預ける口。 */
   readonly registerDropTarget?: DropTargetHook;
   /**
-   * Report whether a file-ops modal (FR-107 未保存警告 / FR-106 修復ダイアログ) is open
-   * (bughunt3 H1). The modal-open state lives HERE, not in App.tsx, so the host needs
-   * this lift to suspend the global shortcut dispatcher while the dialog owns the
-   * keyboard — otherwise Ctrl+Z / Delete leak THROUGH the warning to a domain op.
+   * ファイル操作の画面が出ているか。出ている間、App はショートカットを止める。止めないと、
+   * Ctrl+Z や Delete が確認の画面を通り抜ける。
    */
   readonly onModalOpenChange?: (open: boolean) => void;
   /**
-   * 「バックアップから開く」の世代一覧を表示している間、キーボード入力の制御権を持っていることを
-   * 通知するコールバック（増分 8D）。モーダルコンポーネント自身が `useModalRegistration` に渡す
-   * （司令塔の決定 (13)）。App は `toolModalChange('backup-list')` を渡す。
+   * 世代の一覧が出ている間、キー操作の持ち主を名乗る（App の
+   * `toolModalChange('backup-list')`）。
    */
   readonly onBackupListModalChange?: (open: boolean) => void;
   /**
-   * 背景地図の縦横比を確認するダイアログ（増分 8E / G-10）の表示中に、表示中であることを通知する
-   * コールバック。親コンポーネント（App）は、キーボード入力を制御するモーダルの一覧に名前で追加する
-   * （`toolModalChange('basemap-aspect')`）。
+   * 縦横比の確認が出ている間、キー操作の持ち主を名乗る（App の
+   * `toolModalChange('basemap-aspect')`）。
    */
   readonly onBasemapAspectModalChange?: (open: boolean) => void;
-  /**
-   * 保存前の確認ダイアログ（増分 7 の手直し 2 回目。台帳 #27）が表示されている間に、その状態を
-   * 通知するためのコールバック。親コンポーネント（App）は、キーボード入力の制御対象の集合に名前で追加する
-   * （`toolModalChange('pre-save')`）。本体への取り込み時に追加した。
-   */
+  /** 保存前の確認が出ている間、キー操作の持ち主を名乗る（App の `toolModalChange('pre-save')`）。 */
   readonly onPreSaveModalChange?: (open: boolean) => void;
   /**
-   * S7 出界図 結線 — forward the DISPLAYED project's base-map image bytes to the renderer
-   * host (App caches them and hands them to the map renderer's `baseMap` getter). Called
-   * on every COMMITTED 破壊的置換: a load that actually reached the domain pushes the
-   * file's `baseMapImage` bytes (the project map, feature-aligned) so the renderer paints
-   * it instead of the bundled preset; a 新規 pushes empty bytes so it reverts to the
-   * preset (FR-03). A load the user aborted at the FR-106 repair dialog pushes NOTHING —
-   * display and retained bytes are promoted together, after the domain commits (UC1), so
-   * the map never shows a project the store does not hold. The SAME reference
-   * `loadedAssetsRef` retains for save round-trip is forwarded (no divergent truth).
-   * Optional so the standalone controller test needs no renderer.
+   * 表示する背景地図の画像を渡す。開いたプロジェクトがストアに入った後でだけ呼ぶ。修復の画面で
+   * 中止したときは呼ばない。空なら、描画側が同梱の地図に戻す。
    */
   readonly onBaseMapImageChange?: (image: Uint8Array) => void;
   /**
-   * 読み込みを開始したとき（`active` が真。主プロセスへ依頼する直前で、未保存の確認の後）と、その 1 回が
-   * 終了したとき（偽。反映・中止・失敗のどれでも）に呼ぶ。引いている最中の押下を、反映まで待たずに取り
-   * 消すために使う（`docs/ui-redesign/README.md` の B-3）。
+   * 読み込みを始めたとき（真。未保存の確認の後、メインプロセスへ頼む直前）と、終わったとき（偽。
+   * 反映・中止・失敗のどれでも）に呼ぶ。始まったら、地図の上のドラッグを取り消すために使う。
    */
   readonly onLoadActivity?: (active: boolean) => void;
-  /**
-   * FR-04 — register the base-map REPLACE runner with the host (the settings dialog's
-   * 差し替えボタン triggers it). The controller owns the runner because it holds BOTH
-   * the retained SAVE bytes (loadedAssetsRef → 保存往復) and the DISPLAY push
-   * (onBaseMapImageChange → 即時再描画) AND the store domain — the three sinks a
-   * replacement must update together (単一真実源). Optional so the standalone controller
-   * test can omit it.
-   */
+  /** 背景地図の差し替えを預ける口。 */
   readonly registerBasemapReplace?: BasemapReplaceHook;
   /**
-   * 選択した背景地図を設定の［保存］まで保持する場所と、背景地図の参照ごとの画像バイト列の対応表
-   * （バグ狩り 2026-11-08-4 の 1-4）。App が保持し、設定の確定コマンドと共有する。省略時は
-   * 内部のものを使う（単体テスト用）。
+   * 選択した背景地図を、設定の［保存］が押されるまで一時保管するオブジェクト。App が保持し、設定の
+   * 確定処理と共有する。省略した場合は内部のものを使う（単体テスト用）。
    */
   readonly basemapStaging?: BasemapStaging;
-  /**
-   * 保存状態の情報（現在の保存先と、最後に保存できた時刻）をホストへ通知する（設計書 §H.6 /
-   * V12）。ここが唯一「どのファイルへ保存するのか」を知っている場所なのに、これまで外部へ通知する
-   * 仕組みが無かったため、ウィンドウタイトルにも状態行にもファイル名を表示できなかった。
-   * `onModalOpenChange` と同じ「上へ通知する」形にしてある。
-   */
+  /** 今の保存先と、最後に保存できた時刻を知らせる。タイトルと状態行に出す。 */
   readonly onSaveStatusChange?: (status: SaveStatus) => void;
-  /**
-   * 状態行の「直前の結果」枠（設計書 §H.5）。保存の成否をここに表示する。これまで成功はどこにも
-   * 表示されず、失敗だけが OS の警告ボックスに表示されていた（C6 / N-21）。
-   */
+  /** 状態行の「直前の結果」の枠。保存できたか、できなかったかを出す。 */
   readonly statusMessages?: StatusMessageStore;
-  /** 診断ログ（FR-117）。保存の途中の例外の、画面に出さない元の文を残す。 */
+  /** 診断ログ。保存の途中の例外の、画面に出さない元の文を残す。 */
   readonly logger?: DiagnosticLogger;
 }
 
-/** The pending unsaved-warning modal (a resolver the dialog feeds the choice to). */
+/** 未保存の確認と、答えを返す関数。 */
 interface PendingUnsaved {
   readonly replacement?: ReplacementPrompt;
   readonly resolve: (choice: UnsavedChoice) => void;
 }
 
-/** The pending overwrite confirmation (上書き先 + a resolver for the yes/no). */
+/** 上書きの確認。保存先と、答えを返す関数。 */
 interface PendingOverwrite {
   readonly savePath: string;
   readonly resolve: (confirmed: boolean) => void;
 }
 
-/** 保存の前の確認（年をまたぐ所属の食い違い）の板。 */
+/** 保存の前の確認（年をまたぐ所属の食い違い）の画面。 */
 interface PendingPreSave {
   readonly lines: readonly string[];
   readonly resolve: (confirmed: boolean) => void;
 }
 
-/** The pending repair modal (the report to present + a resolver for the choices). */
+/** 修復の画面。報告と、答えを返す関数。 */
 interface PendingRepair {
   readonly report: ConsistencyReport;
-  /** 対象を名前で呼ぶための引き先（増分 8D の手直し。読み込んだプロジェクトから作る）。 */
+  /** 対象を名前で呼ぶための引き先。 */
   readonly namer: RepairNamer;
   /** 選択肢を並べるために見るプロジェクト（読み込んだもの。適用と同じ並びにする）。 */
   readonly project: DomainProject;
-  /** 出直しの板で、1 回目に選んだ方法（解消しなかった行の既定に戻さない。B79）。 */
+  /** やり直しの画面で、1 回目に選んだ方法。解消しなかった行を、既定の方法に戻さない。 */
   readonly tried: readonly TriedRepair[] | undefined;
   readonly resolve: (choices: RepairChoices | null) => void;
 }
 
-/** Read the live U15 API, defaulting to the contextBridge-exposed global. */
 /**
- * 保存前の検査の文言に使う名前。名前を取得する共通の処理（`featureDisplayNameIn`）を使う。その年に
- * 存在し、名前が無ければ id を使い（仮決定 74）、その年に存在しなければ記録から取得する。名前を
- * 取得できないときは `undefined` を返し、文言側で id にフォールバックする。
+ * 保存前の検査の文に使う地物の名前。その年に存在し、名前が無ければ id。その年に存在しなければ、
+ * 記録から引く。どちらも無ければ `undefined`。
  */
 export function nameOfFeatureIn(
   project: DomainProject,
@@ -316,9 +253,8 @@ function liveApi(injected?: TimeMapApi): TimeMapApi | null {
 }
 
 /**
- * 保存する内容の入力データ（ドメイン・プロジェクト設定・背景地図のバイト列。アプリ全体設定は
- * ファイルに含まれない＝1-3）。保存の直前に `buildSaveRequest` がこれから manifest と資産を作る。
- * どれも変更のたびに丸ごと差し替わるので、参照がすべて同じなら保存する内容も同じ。
+ * 保存する中身の元（プロジェクト・プロジェクトの設定・背景地図の画像）。どれも変わるたびに丸ごと
+ * 差し替わるので、参照が全部同じなら、保存する中身も同じ。アプリ全体の設定はファイルに入らない。
  */
 interface WrittenSnapshot {
   readonly domain: DomainProject;
@@ -356,47 +292,34 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     addDraftStore, propertyDraftStatus, ledgerDraftStatus, settingsDraftStatus } = props;
   const api = useMemo(() => liveApi(props.api), [props.api]);
 
-  // The file-operation SAVE CONTEXT (spec §D): one value swapped wholesale on new
-  // / load / save. Held in a ref so the (async) ports always read the current
-  // value without riding a re-render (the dialogs are the only React-visible state).
+  // 保存先などの状態。新規・読み込み・保存のたびに丸ごと差し替わる。非同期の処理がいつも今の値を
+  // 読めるよう、ref に置く。
   //
-  // NOTE on dirty (spec §B 単一基準 / 教訓 5.30 過少共有の戒め): the SaveContext carries
-  // NO dirty flag. The single dirty source is the U16 store's `projectDirty`, which
-  // BOTH a domain edit (applyCommandResult) and a project-setting change
-  // (updateProjectSetting, e.g. ズーム制限) set, and `markProjectSaved()` clears.
-  // `isDirty()` reads ONLY that flag, so the unsaved guard observes setting changes
-  // and domain edits through one basis (受け入れ基準 2 全経路).
+  // 未保存かどうかはここに持たず、ストアの `projectDirty` だけで見る。
   const contextRef = useRef<SaveContext>(buildNewProjectContext());
 
-  // --- 保存の素性をホストへ上げる（設計書 §H.6 / V12）------------------------
-  //
-  // ここが唯一「どのファイルへ保存するのか」を知っている場所なのに、これまで外へ出す口が
-  // 無かったため、ウィンドウタイトルにも状態行にもファイル名が出せなかった。最後に保存できた
-  // 時刻は **セッションの事実** なので SaveContext には入れない（文書の属性ではない）。
-  // プロジェクトを開き直すと null に戻り、状態行は「未保存」を出す。
+  // 最後に保存できた時刻。文書でなく、起動中だけの事実なので、`SaveContext` には入れない。
+  // プロジェクトを開き直すと null に戻る。
   const savedAtMsRef = useRef<number | null>(null);
-  // 直前の自動保存が書けなかった理由（B201。SaveStatus.autoSaveFailure）。
+  // 直前の自動保存が書けなかった理由（{@link SaveStatus.autoSaveFailure}）。
   const autoSaveFailureRef = useRef<string | null>(null);
   const loggerRef = useRef(props.logger);
   loggerRef.current = props.logger;
   const onSaveStatusChangeRef = useRef(props.onSaveStatusChange);
   onSaveStatusChangeRef.current = props.onSaveStatusChange;
 
-  // このセッションで「上書きしてよい」と確認できた保存先。**確認は初回の 1 回だけ**にする
-  // （毎回確認すると形骸化し、読まずに押すようになる）。登録されるのは (a) 利用者が上書き確認で
-  // 「上書き保存する」を押した保存先（その保存をキャンセルしたら削除する。B608）、(b) 名前を付けて
-  // 保存で利用者自身が選んだ保存先（main のネイティブダイアログで確認済み）の 2 つだけ。**
-  // 自動保存では登録しない**。自動保存が先に実行されたために確認が一度も表示されない、という抜け
-  // 道を作らないため。宣言がここにあるのは publishSaveStatus が参照するため。
+  // 上書きしてよいと確認できた保存先。確認は、保存先ごとに初回だけ出す。毎回聞くと、
+  // 読まずに押すようになる。
+  //
+  // 入れるのは、確認で「上書き保存する」を押した保存先（その保存をやめたら外す）と、名前を付けて
+  // 保存で選んだ保存先だけ。自動保存では入れない。入れると、確認が 1 度も出ないまま上書きが続く。
   const overwriteConfirmedRef = useRef<Set<string>>(new Set());
 
-  // 最後にそのパスのファイルと一致していると確認できた内容（バグ狩り 2026-11-08-3 の 1-5 と、その GPT の
-  // 審査）。上書き保存で書き込みを省略するのは、**いま保存すれば書く中身がこれと同じ**ときだけにする。
-  // 未保存の印は保存対象すべてを反映していない（保存途中のキャンセルがある）ので、印だけを根拠に省略しない。
-  // 内容は入力データの参照（ドメイン・プロジェクト設定・背景地図のバイト列）で保持する。どれも変更のたびに
-  // 丸ごと差し替わるため、参照がすべて同じなら保存する内容も同じになる。参照が違えば内容が同じでも書き込む
-  // （安全側）。ファイルを開いた（修復なし）・保存に成功したタイミングで更新し、新規作成・世代からの復元・
-  // 修復して開いたタイミングで破棄する。
+  // そのパスのファイルと同じだと分かっている中身。上書き保存で書き込みを省くかを、これとの一致で
+  // 決める。保存の途中で取り消すことがあるので、未保存の印だけでは決めない。
+  //
+  // 参照で比べるので、中身が同じでも参照が違えば書き込む（安全な側）。修復せずに開いたときと、
+  // 保存できたときに更新し、新規・世代からの復元・修復して開いたときに捨てる。
   const lastWrittenRef = useRef<WrittenContent | null>(null);
 
   /** いまの保存先へ自動保存してよいか（A4-a: 確認前の宛先には 1 バイトも書かない）。 */
@@ -416,17 +339,15 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     });
   }, [autoSaveArmed]);
 
-  // 保存文脈の **世代番号**（A2 / A6）。新規・読み込み・保存のたびに 1 増える。上書き確認の前後で
-  // 保存文脈が差し替わったかどうかを、参照の同一性ではなく数値で判定できるようにする（純粋な判定
-  // decideSaveAfterConfirm に渡すため）。
+  // 保存先の状態の番号。新規・読み込み・保存のたびに増える。上書きの確認の前後で差し替わったかを
+  // 調べる（`decideSaveAfterConfirm`）。
   const contextGenRef = useRef(0);
 
-  // 開いている **文書** の番号（B197）。上の保存文脈の世代と違い、保存では増えず、文書が差し替わったとき
-  // （開く・ドラッグ＆ドロップ・世代から開く＝reflectProject、新規＝initialiseNewProject）だけ増える。
-  // 保存処理は要求時点のこの番号を保持し、書き込む前に一致しなければ中止する（bridge の performSave）。
+  // 開いている文書の番号。保存では増えず、開く・新規で文書が替わったときだけ増える。保存は頼まれた
+  // 時点の番号を持ち、書く前に違っていれば中止する（`bridge.ts` の `performSave`）。
   const documentGenRef = useRef(0);
 
-  // この部品が画面に載っているか。開いた後の計算（B324）は、部品が外れたら続けない。
+  // この部品が画面に載っているか。開いた後の計算は、部品が外れたら続けない。
   const mountedRef = useRef(false);
   useEffect(() => {
     mountedRef.current = true;
@@ -435,13 +356,11 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     };
   }, []);
 
-  // 状態行の「直前の結果」枠（設計書 §H.5）。保存の成否をここに表示する。これまで成功はどこにも
-  // 表示されず、失敗だけが OS の警告ボックスに表示されていた（C6 / N-21）。
   const statusMessagesRef = useRef(props.statusMessages);
   statusMessagesRef.current = props.statusMessages;
 
-  // 保存先が変わる唯一の経路（新規 / 読み込み / 保存）。ここを通過した際は必ずホストへ
-  // 通知するため、タイトルと状態行に古い保存先が表示されたままになることは構造的に起きない。
+  // 保存先が変わる所は、必ずここを通る。App へも必ず知らせるので、タイトルと状態行に古い保存先が
+  // 残らない。
   const applyContext = useCallback(
     (next: SaveContext) => {
       contextRef.current = next;
@@ -456,50 +375,39 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     publishSaveStatus();
   }, [publishSaveStatus]);
 
-  // BUG #6 (data-loss) fix — the loaded ASSET BYTES, retained between load and save.
-  //
-  // The base-map image bytes live ONLY on the IPC `LoadResponse`
-  // (they are NOT part of `DomainProject`, which carries just a `baseMap.source`
-  // reference). Previously `buildSaveRequest` shipped `new Uint8Array()` for
-  // them, so the FIRST save overwrote the on-disk `.gimoza` with a zero-byte base-map
-  // asset — permanently losing the loaded map image on round-trip. The renderer is
-  // the only place that holds these bytes after a load, so we retain them here and
-  // re-ship them on save until the live asset units rebind the base map. A new /
-  // empty project carries no assets (an empty image). The ref holds the
-  // assets of the COMMITTED project only: it is updated when a load reflects into the
-  // domain (promotePendingAssets, see the staging holder below) or when FR-04 replaces
-  // the base map, and reset on a new-project init, mirroring the save context's
-  // lifecycle (教訓 5.36 同時初期化).
-  /** The asset bytes belonging to one project (the save round-trip payload). */
+  /**
+   * 背景地図の画像。`DomainProject` は参照しか持たず、画像は読み込みの
+   * 応答（`LoadResponse`）でしか届かない。ここに持っておき、保存のときに書き込む。持たないと、
+   * 次の保存で画像が空になる。
+   *
+   * 入れるのは、確定したプロジェクトの画像だけ。
+   */
   interface LoadedAssets {
     readonly baseMapImage: Uint8Array;
   }
   const loadedAssetsRef = useRef<LoadedAssets>({
     baseMapImage: new Uint8Array(),
   });
-  // 未保存の印の基準になる背景地図（参照とバイト列。B180 ①）。ストアの基準（`savedDomain`）と同じ
-  // タイミングで更新する（新規作成・開いたとき〔修復していない・世代から戻していない〕・保存成功時）。
-  // `lastWrittenRef` は保存先ファイルの中身を表すため新規作成時には存在せず、差し替えを取り消して新規の
-  // 背景地図へ戻っても未保存の印が付いたままだった。起動直後の空のプロジェクトの背景地図（参照と空のバイト
-  // 列）も、新規作成時と同じく基準にする（B195。ストア側の基準は App が `initialDomainIsSaved` で作成する）。
+  // 未保存の印の基準になる背景地図（参照と画像）。ストアの基準（`savedDomain`）と同じときに
+  // 更新する。`lastWrittenRef` は新規のときに無いので、これとは別に持つ。起動直後の空の
+  // プロジェクトの背景地図も基準にする。
   const savedBaseMapRef = useRef<{ readonly ref: object; readonly bytes: Uint8Array } | null>({
     ref: store.getState().domain.baseMap,
     bytes: loadedAssetsRef.current.baseMapImage,
   });
-  // 開いたファイルの画像のバイト列。読めないことを知らせたら空にする（B897）。
+  // 開いたファイルの画像のバイト列。読めないことを知らせたら空にする。
   const openedBaseMapRef = useRef<Uint8Array | null>(null);
   const resetLoadedAssets = useCallback(() => {
     loadedAssetsRef.current = { baseMapImage: new Uint8Array() };
   }, []);
 
   /**
-   * **書く中身が、いまの保存先へ最後に書けた（開いた）中身と同じなら**（バグ狩り 2026-11-08-3 の 1-5）、
-   * いまの中身を保存済みの基準にして未保存の印を下ろし、真を返す（ファイルはいまの中身を持っている）。
-   * 比べるのは未保存の印ではなく `lastWrittenRef`（印は保存する中身の全部を見ていない ―― GPT の審査）。
-   * 中身が同じでも印が立っていることがあるので、ここで下ろす。
-   * 保存先が未確定（新規・世代から戻した）なら名前を付けて保存へ落ちるので、同じとは言わない。
-   * Ctrl+S を押したとき（書いている保存が無いとき）と、列に並んだ上書き保存の番が来たとき（bridge の
-   * performSave。B210 (1)）の 2 か所が呼ぶ。
+   * 書く中身が、今の保存先のファイルと同じなら、保存済みの基準にし直して未保存の印を消し、
+   * 真を返す。中身が同じでも、印が付いていることがある。保存先が未確定なら、名前を付けて
+   * 保存になるので偽。
+   *
+   * Ctrl+S を押したときと、待っていた上書き保存の番が来たとき（`bridge.ts` の `performSave`）に
+   * 呼ぶ。
    */
   const adoptUnchangedContent = useCallback((): boolean => {
     const last = lastWrittenRef.current;
@@ -510,7 +418,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       sameWrittenSnapshot(last.snapshot, currentSnapshot(store.getState(), loadedAssetsRef.current));
     if (unchanged) {
       store.getState().markProjectSaved();
-      // 画面とファイルの中身が同じなので、前の自動保存の失敗の知らせも消す（B201）。
+      // 画面とファイルの中身が同じなので、前の自動保存の失敗の知らせも消す。
       if (autoSaveFailureRef.current !== null) {
         autoSaveFailureRef.current = null;
         publishSaveStatus();
@@ -519,73 +427,41 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     return unchanged;
   }, [store, publishSaveStatus]);
 
-  // UC1 (data-loss) fix — the STAGING holder for a load's asset bytes.
+  // 読み込んだ画像を、確定するまで置いておく場所。
   //
-  // The capture seam (below) is the ONLY place the renderer ever sees the raw
-  // `LoadResponse.baseMapImage` (the load-adapter strips it, BUG #6),
-  // but that seam fires the moment the IPC read succeeds — LONG BEFORE the flow knows
-  // whether the file will actually become the live project. Between the two lie the
-  // FR-106 repair dialog, its retry, and the reject branches, EVERY one of which can end
-  // the load with the domain untouched. Writing `loadedAssetsRef` (the SAVE bytes) and
-  // pushing the DISPLAY bytes at the capture seam therefore left, on a repair 中止:
-  //   - the domain on the PREVIOUS project, but the retained assets on the NEW file, so
-  //     the next 保存 / 自動保存 wrote 旧 manifest + 新 asset into one `.gimoza` — a
-  //     corrupt, self-inconsistent file (the manifest's base-map references
-  //     no longer describe the embedded bytes);
-  //   - the displayed base map flipped to the file the user just refused to open.
-  // So the capture is now TWO-STAGE: the seam only STAGES the bytes here, and
-  // {@link promotePendingAssets} moves them into `loadedAssetsRef` + pushes the display
-  // ONLY from `reflectProject`, i.e. after the domain is committed (教訓 5.22 確定後のみ
-  // 反映). Every non-reflecting exit — 修復中止 / 二度目も Unresolved / reject / cancel /
-  // 例外 — discards the staged capture, leaving the previous project's assets AND display
-  // untouched (教訓 5.2 全経路で破棄). 保存 is deliberately NOT gated by the file-ops
-  // mutex, so a Ctrl+S while the repair dialog is open must read the committed assets too
-  // — staging (not overwriting) is what makes that read honest.
+  // 応答が届いた時点では、まだこのファイルが開くとは限らない（修復の画面で中止するなど）。
+  // ここで保存用・表示用に入れると、前のプロジェクトの記録と新しいファイルの画像が、次の保存で
+  // 1 つのファイルに混ざる。確定した後に {@link promotePendingAssets} が移し、開かなかったときは
+  // 捨てる。
   const pendingAssetsRef = useRef<LoadedAssets | null>(null);
 
-  // UC1 round-2 保存「宛先」の遅延昇格 — the STAGING holder for a load's commit TOKEN.
-  //
-  // main no longer promotes the save target on a successful read; it stages `{token,path}`
-  // and hands the token back on `LoadResponse.commitToken`. This ref stages that token IN
-  // LOCKSTEP with the asset bytes (same capture seam, same discard points), and it is
-  // committed back to main (`api.commitLoadedPath`) from the SAME commit point that
-  // promotes the assets — reflectProject, i.e. after the domain is confirmed. So a load
-  // aborted at the FR-106 repair dialog (or one that throws at reflect) never moves the
-  // save destination onto the file the user refused to open (the HIGH data-loss path:
-  // A を開く→不整合 B→修復中止→Ctrl+S が B.gimoza を A の内容で上書き破壊). `null` = nothing
-  // staged (a no-op to promote / discard), mirroring `pendingAssetsRef`.
+  // 保存先を確定するための印（`LoadResponse.commitToken`）を、確定するまで置いておく場所。
+  // 画像と同じときに入れ、同じときに捨てる。プロジェクトが確定した後にメインプロセスへ返す。
+  // 先に保存先を移すと、修復を中止した後の Ctrl+S が、開かなかったファイルを上書きする。
   const pendingLoadTokenRef = useRef<string | null>(null);
 
-  // 主プロセスへ送った保存先の確定（commitLoadedPath）の応答を待つ Promise（B206）。保存処理はこの
-  // 処理が完了してから保存先を決める。応答が「動かさなかった」ならレンダラー側は保存先を取り
-  // 下げるため、その前に開始した上書き保存が、主プロセスが参照したままの前のファイルへ新しい内容を書き
-  // 込まないようにする。
+  // メインプロセスへ送った、保存先の確定の応答。保存は、これを待ってから保存先を決める。
+  // 確定に失敗したら保存先を取り下げるので、待たないと、前のファイルへ書いてしまう。
   const loadCommitRef = useRef<Promise<void>>(Promise.resolve());
 
-  // 増分 8D — 「世代から開いた」印の一時保持。トークンと同じタイミングで保持し、同じタイミングで
-  // 破棄する。reflectProject はこれを見て **保存先を確定させない**保存コンテキストを作る。破棄し
-  // 忘れると、世代を開いて修復で中止したあとに普通のファイルを開いたとき「世代から復旧」と
-  // 表示されてしまう。
+  // 世代から開いたことの印。上の 2 つと同じときに入れ、同じときに捨てる。{@link reflectProject} が
+  // 見て、保存先を確定しない。捨て忘れると、次に開いた普通のファイルまで「世代から復旧」と出る。
   const pendingRestoredRef = useRef<RestoredFrom | null>(null);
 
-  // S7 出界図 結線 — the latest onBaseMapImageChange callback, held in a ref so the
-  // asset-capture wrapper (inside the `host` memo) and the new-project init (inside an
-  // effect) always call the CURRENT one without rebuilding those memos / re-running
-  // those effects on a prop-identity change (教訓 5.6 — read live). Refreshed every
-  // render so it never goes stale.
+  // 最新の `onBaseMapImageChange`。下の `host` や副作用を作り直さずに、いつも今のものを呼ぶため、
+  // ref に置く。
   const onBaseMapImageChangeRef = useRef(props.onBaseMapImageChange);
   onBaseMapImageChangeRef.current = props.onBaseMapImageChange;
 
-  // バグ狩り 2026-11-08-4 の 1-4 — 背景地図の差し替えの置き場とバイトの対応表。
+  // 背景地図の差し替えを置いておく場所。
   const ownStagingRef = useRef<BasemapStaging | null>(null);
   ownStagingRef.current ??= new BasemapStaging();
   const staging: BasemapStaging = props.basemapStaging ?? ownStagingRef.current;
   useEffect(() => {
-    // 設定の確定時に、差し替える前の背景地図の参照へ現在のバイトデータを結び付けるための取得関数。
+    // 設定を確定するときに、差し替える前の背景地図へ、今の画像を結び付けるための読み口。
     staging.bindCurrentBytes(() => loadedAssetsRef.current.baseMapImage);
-    // B897: 開いたファイルの画像が読み込めずに同梱の地図へ切り替わった場合、1 回だけ通知する。設定で選んだ画像は
-    // 選択時に拒否するため、ここでは通知しない。開く途中の描画からも呼ばれるため、修復などの通知が表示されたあとに
-    // 続けて表示する。
+    // 開いたファイルの画像が読めず、同梱の地図に替わったら、1 度だけ知らせる。設定で選んだ画像は
+    // 選んだときに断るので、ここでは知らせない。修復などの知らせの後ろに続けて出す。
     staging.bindUnusable((bytes) => {
       if (openedBaseMapRef.current !== bytes) return;
       openedBaseMapRef.current = null;
@@ -595,9 +471,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         statusMessagesRef.current?.noticeAfterKeepingAction(REPAIR_STRINGS.baseMapUnusable);
       });
     });
-    // ルートの背景地図の参照が変わったら（差し替えの確定・取り消し・やり直し）、その参照に結び付けた
-    // バイトデータへ保存用・表示用を合わせる。結び付けていない参照（読み込み・新規）は何もしない
-    // （そちらは読み込み処理の側で合わせる）。
+    // ストアの背景地図の参照が変わったら（差し替えの確定・取り消し・やり直し）、結び付けた画像を
+    // 保存用・表示用に入れる。結び付いていない参照（読み込み・新規）は、読み込みの側で入れるので
+    // 何もしない。
     let lastRef = store.getState().domain.baseMap;
     return store.subscribe((s) => {
       const ref = s.domain.baseMap;
@@ -607,8 +483,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       if (bytes === undefined || bytes === loadedAssetsRef.current.baseMapImage) return;
       loadedAssetsRef.current = { ...loadedAssetsRef.current, baseMapImage: bytes };
       onBaseMapImageChangeRef.current?.(bytes);
-      // 保存済み（新規作成・開いたとき・保存成功時）の基準と同じ参照・同じバイト列へ戻った場合は、未保存の印を
-      // 付けない（付いていれば消す）。
+      // 保存済みの基準と同じ参照・同じ画像へ戻ったら、未保存の印を付けない（付いていれば消す）。
       const saved = savedBaseMapRef.current;
       const matchesSaved = saved !== null && saved.ref === ref && saved.bytes === bytes;
       s.markBaseMapBytesDirty(matchesSaved);
@@ -616,40 +491,26 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   }, [store, staging]);
 
   /**
-   * UC1 — drop a STAGED (not yet committed) capture. Called on every load exit that did
-   * not reflect: 修復中止 / 二度目も Unresolved / reject / cancel / 例外 (the exclusive
-   * runner's `finally` makes this total for every load entry). A no-op when nothing is
-   * staged, so it is safe to call unconditionally (教訓 5.2 全経路で破棄).
+   * 確定しなかった読み込みの画像などを捨てる。読み込みの終わりに必ず呼ばれる。何も無ければ
+   * 何もしない。
    */
   const discardPendingAssets = useCallback(() => {
     pendingAssetsRef.current = null;
-    // UC1 round-2: the staged save-destination token is discarded together with the
-    // assets, so a non-reflecting load never commits its path either (同・全経路で破棄).
+    // 保存先を確定するための印も一緒に捨てる。
     pendingLoadTokenRef.current = null;
-    // 増分 8D: 「世代から開いた」印も同じ場所で捨てる。
+    // 「世代から開いた」印も同じ場所で捨てる。
     pendingRestoredRef.current = null;
   }, []);
 
   /**
-   * UC1 — PROMOTE the staged capture to the committed assets: the SAVE bytes
-   * (`loadedAssetsRef`, re-shipped by buildSaveRequest) and the DISPLAY push
-   * (`onBaseMapImageChange`, S7) move together, in ONE step, from the SAME staged
-   * reference (単一真実源 — no divergent bytes copy). This is the ONLY promotion site and
-   * it runs ONLY from `reflectProject` AFTER the store transition committed, so a load
-   * that never reaches the domain can never leave its bytes behind. Clearing the stage
-   * first makes a second reflect in the same flow a no-op rather than a re-push.
+   * 置いておいた画像を、保存用と表示用に入れる。プロジェクトがストアに入った後の
+   * `reflectProject` からだけ呼ぶ。
    */
   const promotePendingAssets = useCallback(() => {
     const staged = pendingAssetsRef.current;
     if (staged === null) {
-      // UC1 invariant (LOW#1): reflectProject runs ONLY from a committed load, and every
-      // load that reaches reflect first STAGED its capture at the capturingApi seam — so a
-      // null stage HERE is the mirror image of the leak this two-stage design prevents: a
-      // reflect that has no captured bytes to promote. It is NOT fatal (the domain is
-      // already committed; the display simply keeps the previous project's base map, which
-      // is the safe direction), so we deliberately do NOT throw. We surface a DEV-only
-      // warning so a future wiring regression — a reflect path that skipped the capture
-      // seam — is caught in development instead of silently dropping the display update.
+      // ここへ来るときは、画像が必ず置いてあるはず。無ければ配線の間違いなので、
+      // 開発中だけ警告する。プロジェクトはもう確定しているので、例外にはしない。
       if (import.meta.env.DEV) {
         console.warn(
           '[file-ops] promotePendingAssets: reflect committed but no staged capture; ' +
@@ -661,53 +522,25 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     pendingAssetsRef.current = null;
     loadedAssetsRef.current = staged;
     openedBaseMapRef.current = staged.baseMapImage;
-    // S7: display the loaded PROJECT base-map image (feature-aligned) instead of the
-    // preset. Forwards the SAME bytes reference retained above (no copy); the renderer
-    // host decodes it once and paints it under the grid. Empty bytes (a project saved
-    // without a base-map image) resolve to the preset in the host.
+    // 表示へも、同じ画像を渡す。空なら、描画側が同梱の地図を出す。
     onBaseMapImageChangeRef.current?.(staged.baseMapImage);
   }, []);
 
-  // The EXACT store snapshot that was serialized into the in-flight save request.
-  // A save serializes a snapshot at save START (buildSaveRequest); the IPC write is
-  // async. If the user changes ANYTHING that the save persisted DURING the wait, the
-  // store swaps in a new reference for that slice and re-arms projectDirty — but that
-  // change is NOT on disk. So onSaved must clear dirty ONLY when the live snapshot is
-  // still the exact one we wrote; otherwise the post-save state is genuinely unsaved
-  // and the flag must stay set (教訓 5.36 単一基準: 保存済み扱いはディスク内容と一致する時だけ).
-  //
-  // CRITICAL (the settings half of the lost-edit guard): the save request folds the
-  // store's projectSettings into the manifest's uiSettings, so a save persists BOTH
-  // references (domain + the project settings slice。アプリ全体設定はファイルに入らない＝
-  // バグ狩り 2026-11-08-3 の 1-3). Comparing the
-  // domain reference ALONE would clear dirty even when a mid-write setting change
-  // (e.g. zoomMax via updateProjectSetting) re-armed projectDirty without touching
-  // the domain — silently losing that setting (the very state this snapshot guards).
-  // The store swaps each slice WHOLESALE on every change (new object reference), so a
-  // per-slice identity compare detects a mid-write change to ANY persisted slice.
+  // 書いている保存の、中身の控え。書き込みは非同期なので、その間に利用者が変えた分はファイルに
+  // 無い。書き終わったときに参照が全部同じときだけ、未保存の印を消す。設定だけの変更も
+  // 見落とさないよう、プロジェクトと設定の両方を比べる。
   type SavedSnapshot = WrittenSnapshot;
   const savedSnapshotRef = useRef<SavedSnapshot | null>(null);
 
-  // MED (save/load レース) symmetric guard — the SaveContext captured at save START.
-  // buildSaveRequest snapshots it; onSaved applies the save's path/backupTarget update
-  // ONLY if the context is still that exact reference. If a load reflected DURING the
-  // async write it swapped in the loaded file's context (a new reference), and rolling
-  // that back onto this (older) save's path would desync the renderer from main — which
-  // already keeps the loaded destination via its own load-commit generation guard. This
-  // is the renderer half of the two-sided fix (main: loadCommitCounter; here: identity).
+  // 保存を始めたときの {@link SaveContext}。書いている間に別のファイルが開いたら、参照が変わる。
+  // そのときは、この保存の保存先を当てない。
   const saveStartContextRef = useRef<SaveContext | null>(null);
 
-  // Clear the single dirty source ONLY if NO change landed during the save's async
-  // write to ANY slice the save persisted (domain + projectSettings).
-  // The save path records the serialized snapshot in savedSnapshotRef; here we
-  // compare each slice by reference identity (the store swaps each whole slice on any
-  // change). If any differs, the on-disk content no longer matches the live state, so
-  // dirty must stay set (受け入れ基準 2 全経路: 設定だけの変更も取りこぼさない).
+  // 書いている間に何も変わっていなければ、未保存の印を消す。
   //
-  // 書いている間に中身が変わっていたら、**書けた中身を未保存の印の基準にし直す**（2026-11-08 の 3 回目の
-  // バグ狩り 1-5 の GPT の審査）。保存の途中で取り消して書く前の中身へ戻すと、取り消しの時点では古い基準と
-  // 同じなので印が消える。何もしないと、ディスクは書いた中身なのに印が無いまま残る。別の文書へ移った
-  // あと（`sameDocument` が偽）の完了は、いまの文書の基準に触らない。
+  // 変わっていたら、書けた中身を基準にし直す。しないと、取り消しで書く前の中身へ戻ったときに、
+  // ファイルとは違うのに印が消える。別の文書へ移っていたら（`sameDocument` が偽）、
+  // 今の文書の基準には触らない。
   const markClean = useCallback((sameDocument: boolean) => {
     const snapshot = savedSnapshotRef.current;
     if (snapshot === null || !sameDocument) return;
@@ -724,7 +557,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
 
   const [pendingUnsaved, setPendingUnsaved] = useState<PendingUnsaved | null>(null);
   const [pendingRepair, setPendingRepair] = useState<PendingRepair | null>(null);
-  // 修復の行は、修復を試しに当てて並べる（`buildRepairRows`）。この部品を描き直すたびに並べ直さない。
+  // 修復の行は、修復を試しに当てて作る（{@link buildRepairRows}）ので、描き直すたびには作り
+  // 直さない。
   const repairContext = useMemo(
     () => (pendingRepair === null ? undefined : { project: pendingRepair.project, calendar, tried: pendingRepair.tried }),
     [pendingRepair, calendar],
@@ -733,52 +567,32 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     useBackupListPrompt(api);
   const [pendingOverwrite, setPendingOverwrite] = useState<PendingOverwrite | null>(null);
   const [pendingPreSave, setPendingPreSave] = useState<PendingPreSave | null>(null);
-  // 保存前の確認ダイアログが応答を待っている間は、自動保存の実行をスキップする（統合ブランチの継ぎ
-  // 目の検証 1-1）。確認ダイアログを待つ手動保存は排他ロックを取得しないため、その間の自動保存は
-  // 保存キューの末尾に並び、利用者が［キャンセル］を選んだ直後に確認なしで書き込んでいた（状態行は
-  // 「やめました」のまま）。
+  // 保存前の確認が答えを待っている間は、自動保存をしない。すると、［キャンセル］を押した直後に、
+  // 待っていた自動保存が書いてしまう。
   const preSaveWaitingRef = useRef(false);
   const [repairUnresolved, setRepairUnresolved] = useState(false);
 
   /**
-   * 上書き確認を通してから保存する関数の保持先（A3）。`ports` から作成する関数を `host` が
-   * 参照するため、循環参照を避ける目的で ref を挟む。実体はレンダーごとに入れ替わるが、呼ばれるのは
-   * 常に非同期の実行時なので、常に最新の値で正しい（`onSaveStatusChangeRef` と同じ方針）。
+   * 上書きの確認を通してから保存する関数。`ports` から作り、`host` が使うので、循環しないよう
+   * ref を挟む。
    */
   const saveWithOverwriteConfirmRef = useRef<(() => Promise<SaveOutcome>) | null>(null);
 
-  // --- the live host capabilities (each is a dependency-unit API) -----------
   const host: FileOpsHost | null = useMemo(() => {
     if (api === null) return null;
-    // BUG #6 fix (capture half): wrap the U15 load calls so a successful load KEEPS its
-    // asset bytes before the load-adapter strips them (the adapter keeps only path +
-    // manifest). This is the only seam where the renderer sees the raw
-    // `LoadResponse.baseMapImage`; without keeping them here the bytes
-    // are gone by the time a save assembles its request.
-    //
-    // UC1 fix (the two-stage half): the seam only STAGES them. Success HERE means "the
-    // file was read", NOT "this project is now live" — the FR-106 repair dialog, its
-    // retry and the reject branches all still lie ahead and any of them can end the load
-    // with the domain unchanged. Committing the bytes at this point produced a `.gimoza`
-    // whose manifest (old project) and assets (new file) came from DIFFERENT projects on
-    // the next save. `promotePendingAssets` (called from reflectProject, 確定後) is the
-    // only writer of the committed assets + display; a failed / cancelled / repair-aborted
-    // load leaves both untouched. All other api members pass through unchanged.
+    // 読み込みの応答から画像を取り、置いておく。この先の変換（`load-adapter.ts`）が画像を
+    // 落とすので、画像が見えるのはここだけ。確定はまだしない（{@link promotePendingAssets}）。
     const captureAssets = (response: LoadResponse): LoadResponse => {
       if (response.ok) {
         pendingAssetsRef.current = {
           baseMapImage: response.baseMapImage,
         };
-        // UC1 round-2: stage the save-destination token beside the assets — both are
-        // promoted from reflectProject and discarded on every non-reflecting exit, so the
-        // destination moves iff the load reaches the domain. A response without a token
-        // (defensive / non-production) stages null → the commit is a safe no-op.
+        // 保存先を確定するための印も、一緒に置いておく。
         pendingLoadTokenRef.current = response.commitToken ?? null;
-        // 増分 8D: 世代から開いた読み込みだけが持つ印。普通の読み込みでは null に戻す。
+        // 世代から開いた読み込みだけが持つ印。普通の読み込みでは null に戻す。
         pendingRestoredRef.current = response.restoredFrom ?? null;
       } else {
-        // A transport failure ends this load here: nothing to promote (the runner's
-        // finally is the belt-and-braces discard for every other exit).
+        // 読み込めなかったので、置いておいたものを捨てる。
         discardPendingAssets();
       }
       return response;
@@ -793,43 +607,30 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         noteLoadStarted();
         return captureAssets(await api.loadDropped(droppedPath));
       },
-      // 増分 8D: 世代から開くのも同じ捕捉点を通す（資産・トークン・「世代から」の印を預ける）。
+      // 世代から開くのも同じ捕捉点を通す（資産・トークン・「世代から」の印を預ける）。
       openBackup: async (id: string) => {
         noteLoadStarted();
         return captureAssets(await api.openBackup(id));
       },
     };
     const buildSaveRequest = (): SaveRequest => {
-      // Capture the EXACT snapshot the lost-edit guard compares against: the LIVE
-      // store domain AND the project settings slice this save persists. onSaved can then
-      // tell whether ANY persisted slice changed during the async write by reference
-      // identity. We do NOT mutate any of them.
+      // この保存が書く中身の参照を控える。書き終わったときに比べる。
       const state = store.getState();
       const domain = state.domain;
       savedSnapshotRef.current = currentSnapshot(state, loadedAssetsRef.current);
-      // MED (save/load レース): snapshot the save context at START so onSaved can tell
-      // whether a load reflected (swapped the context reference) during the async write.
+      // この保存を始めたときの保存先の状態を控える。
       saveStartContextRef.current = contextRef.current;
-      // 二重真実源 fix: the user settings live in the U16 store, NOT in
-      // domain.settings, so serialize(domain) alone would drop every settings-panel
-      // change (zoom / timeline / grid / label / palette …). Fold the LIVE store
-      // settings into the domain as `uiSettings` for THIS save so they persist; the
-      // merge is a fresh object (the store domain reference is untouched, so the
-      // lost-edit guard's identity comparison still holds).
+      // 画面の設定はストアにあり、プロジェクトの中には無い。保存のときだけ入れる。
+      // 新しいオブジェクトを作るので、ストアの参照は変わらない。
       const domainToSave: DomainProject = {
         ...domain,
         uiSettings: toPersistedUiSettings(state.projectSettings),
       };
-      // BUG #6 fix: ship the RETAINED asset bytes (the base-map image captured on
-      // the last successful load), NOT zero bytes. Without this the first
-      // save wrote an empty base-map asset over the loaded one, permanently losing the
-      // map image on a load→save round-trip. A new/empty project retains empty assets,
-      // so this is a no-op there. The live asset units can later update the ref when
-      // the base map is rebound in the renderer; the save path already reaches U15.
+      // 持っている背景地図の画像を書き込む。
       const assets = loadedAssetsRef.current;
       return {
-        // The manifest is serialized from the current domain (U14 serialize). 地物が全部無くなった頂点の
-        // 書き置きは、ファイルにだけ書かない（B500。編集中の記録は、元に戻すのために持ち続ける）。
+        // 地物が全部無くなった頂点の付け替えの記録は、ファイルにだけ書かない。編集中は、
+        // 取り消しのために持ち続ける。
         manifest: serialize(pruneOrphanSnapMarks(domainToSave)),
         baseMapImage: assets.baseMapImage,
       };
@@ -841,11 +642,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       adoptUnchangedContent,
       documentGeneration: () => documentGenRef.current,
       loadCommitSettled: () => loadCommitRef.current,
-      // 保存直前の整合性チェック（司令塔の決定 (3)。増分 7 の手直し 2 回目で年を見るように
-      // 直した）。ストアの生のデータを確認し、「開き直すと地物が失われる形」が混ざっていれば理由の
-      // メッセージを返して保存を止める。**年をまたぐ食い違いだけなら止めずに板で聞く**（利用者を
-      // 行き止まりにしない）。自動保存は利用者に確認できないため、年をまたぐ食い違いはそのまま
-      // 保存する（この検査が入る前と同じ振る舞い。開いたときに修復するか確認される）。
+      // 保存の直前の検査。開き直すと地物が失われる形なら、理由を返して止める。
+      // 年をまたぐ食い違いだけなら、続けるかを聞く。自動保存では聞けないので、そのまま保存する
+      // （開いたときに修復を聞かれる）。
       preSaveGate: async (origin) => {
         const domain = store.getState().domain;
         const problems = checkBeforeSave(domain, calendar);
@@ -874,35 +673,18 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         return confirmed ? { kind: 'proceed' } : { kind: 'cancel' };
       },
       onSaved: (path: string, info) => {
-        // A6 世代ガード: この保存が始まったときの保存文脈と、現在の保存文脈が同じかどうか。異なれば
-        // 保存中に別のプロジェクトを開いたことになるため、**この保存の結果を現在の文書の表示に
-        // 反映してはいけない**（B を開いた直後に「B は今保存された」「保存しました（A）」と
-        // 表示され、B を保存済みと誤認したまま終了する事故が起きる）。
+        // 保存を始めたときと同じ文書か。違えば、この保存の結果を今の文書の表示に出さない。
         const sameDocument = contextRef.current === saveStartContextRef.current;
 
-        // 名前を付けて保存の **ネイティブダイアログを通ったか** で「確認済み」を判定する（A7）。
-        // 以前は保存前の needsSaveAs で判定していたため、既に保存先があるプロジェクトからの「名前を
-        // 付けて保存」が登録されず、直後の Ctrl+S で再び確認されていた。**自動保存では登録しない
-        // **。ネイティブダイアログを通っていない自動保存はここで真にならない。
+        // 名前を付けて保存の画面で選んだ保存先は、確認済みにする。自動保存では入れない。
         if (info.viaSaveAsDialog && info.origin === 'manual') {
           overwriteConfirmedRef.current.add(path);
         }
-        // Path / backupTarget update happens independently of dirty: a successful write
-        // establishes this file as the save target regardless of whether a later edit
-        // re-dirtied the document (finding 2 切り離し).
-        //
-        // MED (save/load レース) symmetric guard: apply it ONLY if a load did NOT reflect
-        // during this save's async write. buildSaveRequest snapshotted the context at save
-        // start; a load that committed in between swapped contextRef to the loaded file's
-        // context (a new reference). Rolling THAT back to this older save's path would
-        // desync the renderer from main, which already keeps the loaded destination via its
-        // own generation guard. A normal edit / settings change does NOT touch the context
-        // (only new / load / save do), so the common path still applies here.
+        // 書き込めたなら、その後の編集に関係なく、保存先を更新する。ただし、書いている間に別の
+        // ファイルが開いていたら、古い保存先へ戻さない。
         if (sameDocument) {
-          // 保存時刻は **同じ文書のときだけ** 更新する（A6）。古いファイルの保存完了によって、
-          // 新しく開いたファイルの「最終保存」が上書きされないようにする。
           savedAtMsRef.current = Date.now();
-          // 書けたので、前の自動保存の失敗の知らせは消す（B201）。
+          // 書けたので、前の自動保存の失敗の知らせは消す。
           autoSaveFailureRef.current = null;
           applyContext(contextAfterSave(contextRef.current, path));
           // 書けた中身を、このパスの中身として覚える（上書き保存で書くのを省く比べの相手）。
@@ -910,10 +692,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           lastWrittenRef.current = written === null ? null : { path, snapshot: written };
           if (written !== null) {
             savedBaseMapRef.current = { ref: written.domain.baseMap, bytes: written.baseMapImage };
-            // 書き込み中に背景地図の取り消しや差し替えが行われていたら、現在の画像はディスク上の
-            // 保存内容と異なるため、未保存の印を付け直す（同じなら消す）。領域の比較は source・meta
-            // のみを見るため、この処理がないと、書き込み中に前の画像へ戻した状態が保存済みと判定される
-            // （GPT の審査）。
+            // 書いている間に背景地図が替わっていたら、未保存の印を付け直す。プロジェクトの比較は
+            // 参照と範囲しか見ないので、画像の違いはここで見る。
             const live = store.getState();
             live.markBaseMapBytesDirty(
               live.domain.baseMap === written.domain.baseMap &&
@@ -921,31 +701,24 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
             );
           }
         }
-        // Clear dirty ONLY if no edit OR settings change landed during the async
-        // write (lost-edit guard): markClean compares the live domain AND both
-        // settings slices to the serialized snapshot.
+        // 書いている間に何も変わっていなければ、未保存の印を消す。
         markClean(sameDocument);
-        // 保存先が動かなかった経路（レース時のガード）でも時刻は動くので、ここでも知らせる。
-        // 自動保存の「待機中 → 動いた」も含め、素性の変化はすべてここから上がる。
+        // 保存先が変わらないときも、時刻は変わるので知らせる。
         publishSaveStatus();
-        // A4-c: **自動保存の成功は「直前の結果」を書き替えない**（設計書 §H.5 の
-        // 「自分から消えない」/ 教訓 5.12: 利用者が次の判断に使う文言を、利用者が
-        // 起こしていない操作で上書きしない）。更新するのは「最終保存」枠だけ。
-        // A6: 別の文書へ移ったあとの完了も、いまの文書の状態行には書かない。
+        // 自動保存の成功では「直前の結果」を書き替えない。利用者が読もうとしている文が、
+        // 勝手に消える。別の文書へ移った後の完了も出さない。
         if (info.origin === 'manual' && sameDocument) {
           const name = fileNameOf(path) ?? path;
           if (info.backupFailed) statusMessagesRef.current?.notice(OVERWRITE_STRINGS.savedWithoutBackup(name));
           else statusMessagesRef.current?.success(OVERWRITE_STRINGS.saved(name));
         }
       },
-      // The SINGLE dirty basis (spec §B): the store's projectDirty, set by BOTH
-      // domain edits and project-setting changes (e.g. ズーム制限, FR-109). Reading
-      // it here means「設定だけ変更→未保存警告」も 3 経路すべてで出る (受け入れ基準 2).
+      // 未保存かどうかは、ストアの `projectDirty` だけで見る。編集でも設定の変更でも付く。
       isDirty: () => store.getState().projectDirty,
       promptUnsaved: (replacement) =>
         new Promise<UnsavedChoice>((resolve) => {
-          // ダイアログがフォーカスを奪う前に止める。止めないと、一覧の入力欄からフォーカスが外れた
-          // 際に入力中の内容が破棄され、［キャンセル］でも戻らない（所有者の決まり 2026-12-20）。
+          // 確認の画面へフォーカスが移る前に止める。止めないと、一覧で入力中の内容が破棄され、
+          // ［キャンセル］でも戻らない。
           const releaseLedgerDraft = replacement?.ledger
             ? ledgerDraftStatus?.hold()
             : undefined;
@@ -965,11 +738,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         tried?: readonly TriedRepair[],
       ) =>
         new Promise<RepairChoices | null>((resolve) => {
-          // BUG #2: a retry-open (the first chosen repairs left the project
-          // inconsistent, REPAIR_OUTCOME.Unresolved) shows the『前回の修復では解消
-          // できなかった』banner; a fresh first-open clears it. Without this the live
-          // flow always passed unresolved={false}, so the banner (tested in isolation
-          // in RepairDialog.test.tsx) was unreachable through the real load path.
+          // 1 回目の修復で解消しなかったときは、その旨を画面に出す。
           setRepairUnresolved(isRetry);
           setPendingRepair({
             report,
@@ -984,113 +753,59 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           });
         }),
       reflectProject: (project: DomainProject, path: string, info?: ReflectInfo) => {
-        // 確定後のみ反映 (教訓 5.22): swap the domain, DISCARD the old project's
-        // selection / tool / mode / focus, and clear dirty — all in ONE store
-        // transition via reflectLoadedProject (受け入れ基準 4 同時初期化, 教訓 5.2 全経路で破棄).
-        // A stale selection or focus from the previous project would otherwise
-        // dangle against the new domain (finding 4).
-        // 二重真実源 fix (the load half): hydrate the U16 store settings from the
-        // loaded project's persisted UI settings so the panel / zoom clamp / label
-        // threshold reflect THIS project, and a previous project's settings do not
-        // linger (教訓 5.2 全経路で破棄, 教訓 5.36 同時初期化). The new-project path likewise
-        // hydrates buildEmptyProject's default uiSettings.
+        // プロジェクトと設定を一度に差し替え、前のプロジェクトの選択・ツール・フォーカスを捨てる
+        // （{@link reflectLoadedProject}）。途中で失敗したら、前のプロジェクトのまま残る。
         //
-        // ATOMIC reflect (bughunt2): the domain swap and the settings hydrate run in
-        // ONE store transition (reflectLoadedProject), not as two calls. The two-call
-        // form swapped the domain first, so if the settings hydrate threw on an inverted timeline range it stranded the NEW
-        // domain alongside the OLD settings/range; the fused action derives the
-        // timeline before mutating, so an invalid project rolls back fully and the
-        // store stays on the previous project.
-        // 増分 8D の手直し: 世代から開いて **修復した** 中身は、元のファイルにも世代にも無い。
-        // clean にすると、閉じたときに何も聞かれずに修復が失われるので、未保存で始める。
+        // 世代から開いて修復した中身は、どのファイルにも無い。保存済みにすると、閉じるときに
+        // 聞かれずに失われるので、未保存で始める。
         const notOnDisk = pendingRestoredRef.current !== null && info?.repaired === true;
         store.getState().reflectLoadedProject(project, {
           // アプリ全体設定は渡さない（読み込みで変えない。1-3）。
           projectSettings: projectSettingsOfRoot(project),
           ...(notOnDisk ? { notOnDisk: true } : {}),
         });
-        // 文書が差し替わった（B197）。前の文書のために頼まれていた保存は、もう書かない。
+        // 前の文書のために頼まれていた保存は、もう書かない。
         documentGenRef.current += 1;
-        // 一覧の打ちかけは、差し替えが確定したここで理由文なしに消す。
+        // 一覧で入力中の内容は、差し替えが確定したここで理由文なしに消す。
         ledgerDraftStatus?.discardForReplacement();
         // 開き直したら「このセッションではまだ保存していない」へ戻す（状態行は「未保存」）。
         savedAtMsRef.current = null;
         autoSaveFailureRef.current = null;
-        // 直前の結果もここで消える（設計書 §H.5 の消える条件③「プロジェクトを開き直したとき」）。
-        // 時間の経過や無関係な操作では消さない（教訓 5.12 / K-7）。
+        // プロジェクトを開き直したので、「直前の結果」を消す。
         statusMessagesRef.current?.clear();
-        // 増分 8D: 世代から開いた場合は **保存先を確定させない**（設計書 §E.1 の V14 の規則 ①②・
-        // §J.4 の #9 の ④）。`path` は世代そのもののパスなので、保存先にすると次の Ctrl+S で
-        // 世代が上書きされる。メインプロセス側も同じ規則で保存先を未確定へ戻す。
+        // 世代から開いたら、保存先を確定しない。世代のパスを保存先にすると、次の Ctrl+S で世代が
+        // 上書きされる。メインプロセスの側も同じ。
         const restoredFrom = pendingRestoredRef.current;
         pendingRestoredRef.current = null;
-        const metadata = { name: project.baseMap.source, description: '' };
         applyContext(
           restoredFrom === null
-            ? contextForLoadedFile({ path, metadata, baseMapId: project.baseMap.source })
-            : contextForRestoredBackup({
-                restoredFrom,
-                metadata,
-                baseMapId: project.baseMap.source,
-              }),
+            ? contextForLoadedFile({ path })
+            : contextForRestoredBackup({ restoredFrom }),
         );
-        // UC1: the domain is COMMITTED (reflectLoadedProject is atomic and would have
-        // thrown/rolled back otherwise), so — and only so — this file's asset bytes
-        // become the retained SAVE bytes and the DISPLAYED base map. Placed AFTER the
-        // store transition so an invalid project that rolls back keeps the previous
-        // project's assets AND display (教訓 5.22 確定後のみ反映).
+        // 画像は、プロジェクトがストアに入った後に入れる。先に入れると、前のプロジェクトのままで
+        // 画像だけ替わった地図を描いてしまう。
         //
-        // ORDER RATIONALE (LOW#2 — corrected): the display push in App
-        // (handleBaseMapImageChange) does a SYNCHRONOUS paint — it calls
-        // `rendererRef.current.redraw()` directly, NOT the U19 redraw-scheduler (rAF), so
-        // it is NOT "collapsed into one rAF frame" with the domain-swap redraw. What makes
-        // the new order correct is that the bytes are pushed AFTER the domain commit: that
-        // synchronous paint therefore sees a domain and base-map bytes that already agree,
-        // so the base-map host resolves the desired image key once. Pushing the bytes
-        // before/independent of the commit could paint an intermediate frame whose domain
-        // still names the OLD base map while the bytes are the NEW one — a wasted decode of
-        // a mismatched desiredKey. Confirmed-then-push removes that wasted intermediate.
-        //
-        // B180: 設定で選んで置いてある背景地図の画像は、替わる前のプロジェクトのために選んだもの。
-        // 設定を開いたまま別のファイルが反映されたら（落としたファイルの読み込みは設定を開いていても
-        // 届く）ここで捨てる。残すと、新しいプロジェクトの上に出たままになり、設定の［保存］で入る。
+        // 設定で選んで置いてある画像は、前のプロジェクトのもの。設定を開いたままでもファイルを
+        // 落として開けるので、ここで捨てる。
         staging.discard();
         promotePendingAssets();
-        // 修復していない通常のファイルであれば、現在の内容がそのファイルの内容と一致する（上書き保存の書き
-        // 込みを省略する際の比較対象）。修復した内容や世代から戻した内容は、そのパスのファイルと異なるため
-        // 記録しない（次回の保存では書き込む）。
+        // 修復していない普通のファイルなら、今の中身はそのファイルと同じ。修復した中身や世代の
+        // 中身は違うので、覚えない。
         lastWrittenRef.current =
           info?.repaired === true || restoredFrom !== null
             ? null
             : { path, snapshot: currentSnapshot(store.getState(), loadedAssetsRef.current) };
-        // 未保存の印の基準になる背景地図は、ストアの保存済みの基準と同じ条件で更新する（B180 ①）。内容がどの
-        // ファイルにもない（世代から開いて修復した）ときだけ基準を作らない（上の `notOnDisk` と同じ）。
-        // 世代から開いただけの場合や、通常のファイルを修復しただけの場合は、ストアは開いた内容を
-        // 基準にするため、ここも合わせる。
+        // 未保存の印の基準になる背景地図。ストアの基準と同じ条件で更新する。基準を作らないのは、
+        // 世代から開いて修復したときだけ（上の `notOnDisk`）。
         savedBaseMapRef.current =
           restoredFrom !== null && info?.repaired === true
             ? null
             : { ref: store.getState().domain.baseMap, bytes: loadedAssetsRef.current.baseMapImage };
-        // UC1 round-2: the domain is committed, so promote the SAVE DESTINATION too —
-        // echo the staged token back to main, which moves `currentPath` onto this file
-        // (the SAME commit point as the asset promotion).
+        // プロジェクトが確定したので、メインプロセスに保存先を確定してもらう。
+        // 読み込みは待たないが、保存はこの応答を待つ（`loadCommitRef`）。
         //
-        // ORDER: this commit is NOT awaited by the load flow, but every save awaits it
-        // (`loadCommitRef`, read by the bridge's performSave before it picks the destination —
-        // B206). So a 保存 pressed before main answers decides plain-save vs 名前を付けて保存 only
-        // after a failed commit has retracted the target below; it never plain-saves onto the
-        // file main still points at.
-        //
-        // HIGH-2 fail-safe (救済): the renderer has ALREADY adopted this file's path
-        // (contextForLoadedFile above), but if the commit itself FAILS at main (reject /
-        // throw — or main answers false because the token did not match, B206), main's
-        // `currentPath` never moved onto it — so a following plain 保存 would
-        // atomic-write THIS project's content to the PREVIOUS file's path (誤宛先=data-loss).
-        // On failure we therefore RETRACT the renderer's save target (savePath→null) so the
-        // next 保存 routes to 名前を付けて保存 (needsSaveAs=true) and main asks for a fresh
-        // destination — it can never silently target the wrong file. Guarded by context
-        // identity: retract ONLY if no later new/load/save swapped the context (that newer
-        // context established its own correct destination and must not be clobbered).
+        // 失敗したら、画面の側の保存先を取り下げる。取り下げないと、次の保存が、前のファイルへこの
+        // プロジェクトを書く。その間に別のファイルが開いていれば、取り下げない。
         const commitToken = pendingLoadTokenRef.current;
         pendingLoadTokenRef.current = null;
         if (commitToken !== null) {
@@ -1112,30 +827,24 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         loggerRef.current?.log(LOG_LEVEL.Error, OVERWRITE_STRINGS.logException, { cause: describeCause(error) });
       },
       notify: (message: string) => {
-        // FR-115: a Japanese notice. Surfaced through the host's alert hook; the
-        // shell's toast unit can replace this without touching the flow.
         if (typeof globalThis.alert === 'function') globalThis.alert(message);
       },
       // 修復の結果は、反映（状態行を消す）のあとで状態行に出す。
       reportRepairOutcome: (summary) => {
         statusMessagesRef.current?.notice(REPAIR_STRINGS.loaded(summary));
       },
-      // 開くときに下位領域の記録を移行した件数（B58）。修復の通知があれば、その後ろに続けて表示する（状態行は
-      // 上書きで置き換わるため、別々に表示すると先の通知が消える）。
+      // 開くときに記録を移した件数。修復の知らせがあれば、その後ろに続けて出す。
       reportOwnSeriesMoved: (count: number) => {
         statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.movedToOwnSeries(count));
       },
-      // B324: 記録を変更しない通知。反映後の状態行で他の通知に続けて表示する。集計が終わるのはファイルを開いた
-      // 後なので、その間に表示された別の結果（保存した・編集を確定した など）があれば、その文言やボタンを
-      // 消さずに後ろへ追記する。
+      // ファイルを開いた後で数え終わるので、その間に出た別の結果があれば、消さずに後ろへ足す。
       reportUnsharedSeams: (count: number) => {
         statusMessagesRef.current?.noticeAfterKeepingAction(REPAIR_STRINGS.unsharedSeams(count));
       },
-      // B324: 開いた記録を数える計算は、画面に出した後で、区切りごとに UI へ制御を返しながら進める。反映の直後に
-      // 呼ばれるので、文書の番号は現在開いている文書のもの。番号が進んだら（別のファイルを開いた・新規作成した）
-      // 次の区切りで中断し、結果を渡さない。編集・元に戻す・保存では番号が進まないので、開いた時点の記録を
-      // 最後まで数える。計算で発生した例外は握りつぶさず、想定外のエラーのハンドラー
-      // （`discovery/global-handlers.ts`）へ渡す。
+      // 開いた記録を数える計算を、画面に出した後で、区切りながら進める。別のファイルを開くか
+      // 新規にしたら（文書の番号が変わったら）、次の区切りでやめる。
+      // 編集・取り消し・保存ではやめず、開いた時点の記録を最後まで数える。例外は、想定外のエラーの
+      // 処理（`discovery/global-handlers.ts`）へ渡す。
       runAfterReflect: (steps, onFinished) => {
         const opened = documentGenRef.current;
         runBackgroundSteps(steps, {
@@ -1154,7 +863,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       reportLineZeroLengthEdges: (count: number) => {
         statusMessagesRef.current?.noticeAfter(REPAIR_STRINGS.lineZeroLengthEdges(count));
       },
-      // B660: 壊れた領土リングの件数とは分けて、どの地物のどの年の形かを言う。
+      // 壊れた領土リングの件数とは分けて、どの地物のどの年の形かを言う。
       reportWorldCirclingRings: (rings) => {
         statusMessagesRef.current?.noticeAfter(
           REPAIR_STRINGS.worldCirclingRings(
@@ -1162,9 +871,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
           ),
         );
       },
-      // A3: 未保存警告の「保存して続行」も上書き確認を通す。実体は下の runGuardedSave（ports から
-      // 作成するため循環参照を ref で避ける）。ここへ到達した時点で既に破壊的置換のラッチを
-      // 取得しているため、確認処理ではラッチを再取得しない。
+      // 未保存の確認の「保存して続行」も、上書きの確認を通す。もう排他の中にいるので、
+      // 確認では排他を取り直さない。
       saveWithOverwriteConfirm: () =>
         saveWithOverwriteConfirmRef.current?.() ?? Promise.resolve({ kind: SAVE_OUTCOME.Busy }),
       calendar,
@@ -1204,18 +912,9 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     [host, addDraftStore, propertyDraftStatus, ledgerDraftStatus, settingsDraftStatus, staging, store],
   );
 
-  // --- 上書き保存の前に行き先を見せる（設計書 §H.6 / 実装計画 増分 1 の中身 3）------
-  //
-  // **これまで Ctrl+S は確認なく読み込み元を上書きしていた**（V12）。実データの正準ファイルが
-  // 調査中に上書きされた実績があり（開発ガイド §5.48）、フル版と間引き版のように名前の似た
-  // ファイルを扱う運用では取り違えが起きる。**このセッションでその先へ初めて上書きするときだけ**
-  // 名前とフルパスを見せて聞く。保存先が決まっていない新規は従来どおり名前を付けて保存へ落ちる
-  // ので、ここでは聞かない（main のネイティブダイアログが聞く）。
   /**
-   * 保存の結果を状態行の 1 か所にまとめて表示する（A5）。**成功と失敗の唯一の常設の場所は状態行**
-   * なので、書き込み失敗を OS の警告ボックスにも表示する二重通知はやめた（設計書 §H.5）。
-   * 「やめました」は成功の色ではなく中立の色で表示する（緑で表示すると保存できたと誤認される）。
-   * 成功の文言は onSaved（ファイル名を把握している側）が表示する。
+   * 保存の結果を、状態行の 1 か所に出す。OS の警告は出さない。やめたときは、成功と間違えないよう
+   * 中立の色にする。成功の文は、ファイル名を知っている `onSaved` が出す。
    */
   const reportSaveOutcome = useCallback((outcome: SaveOutcome): void => {
     switch (outcome.kind) {
@@ -1257,17 +956,12 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   );
 
   /**
-   * 上書き確認 → 保存 の 1 本道（A1 / A2 / A3 / A5）。
+   * 上書きの確認を通してから保存する。
    *
-   * `takeLatch` は「確認の間、他の破壊的操作を止めるラッチを自分で取るか」。
-   *   - true  … 利用者が 保存 を実行した経路（メニュー / Ctrl+S）。**確認を出している
-   *             間は 開く・新規・ドラッグ＆ドロップ・もう一度の保存・自動保存を全部
-   *             止める**。増分 1 の検証で見つかった唯一の「致命」は、確認中に別の
-   *             ファイルを読み込んでから「上書きする」を押すと、確認した先ではない
-   *             ファイルへ書けてしまうことだった。ラッチが取れなければ **落とす**
-   *             （確認ダイアログを二重に開かない＝1 個目の約束が孤児にならない）。
-   *   - false … 未保存警告の「保存して続行」から呼ばれた経路。**すでに同じラッチの中に
-   *             居る**ので取り直さない（取ると自分自身で詰まる）。
+   * `takeLatch` は、確認の間、ほかのファイル操作を止めるか。
+   * - 真: 利用者が保存したとき。止めないと、確認の間に別のファイルが開き、確認していない
+   *   ファイルへ書いてしまう。止められなければ、この保存をやめる。
+   * - 偽: 未保存の確認の「保存して続行」から。もう排他の中にいるので、取り直すと自分で詰まる。
    */
   const runGuardedSave = useCallback(
     async (
@@ -1281,8 +975,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         const confirmed = options.takeLatch
           ? await runExclusive(() => promptOverwrite(savePath))
           : await promptOverwrite(savePath);
-        // 排他ロックを取得できなかったため処理をスキップした（別のファイル操作が進行中）。書き
-        // 込みも行わず、状態行にも表示しない。利用者は最初のダイアログを表示中である。
+        // 別のファイル操作が進んでいる。書かず、状態行にも出さない。
         if (confirmed === undefined) return { kind: SAVE_OUTCOME.Busy };
         const decision = decideSaveAfterConfirm({
           confirmed,
@@ -1304,12 +997,10 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
         // 「確認済み」が増えると自動保存が動き出せるようになるので、素性を上げ直す。
         publishSaveStatus();
       }
-      // 確認の間に読み込みが走って保存先が変わっている可能性があるので、needsSaveAs は
-      // **いまの** context から取り直す（確認前の値を使うと別のファイルへ書きうる）。
+      // 確認の間に保存先が変わったかもしれないので、今の状態から決め直す。
       const outcome = await saveCommand(ports, needsSaveAs(contextRef.current));
-      // 続けて表示された確認ダイアログでキャンセルした場合、上書きの確認も未確認に戻す（B608）。確認済みのまま
-      // 残すと、何も書き込んでいないのに自動保存が動作し、次のティックで確認せずに上書きしてしまう。前の保存で
-      // 確認済みの保存先は戻さない。
+      // 続く確認でやめたら、上書きの確認も取り消す。残すと、次の自動保存が、確認していない
+      // ファイルへ書く。前から確認済みの保存先は外さない。
       if (outcome.kind === SAVE_OUTCOME.Cancelled && newlyConfirmed !== null) {
         overwriteConfirmedRef.current.delete(newlyConfirmed);
         publishSaveStatus();
@@ -1320,85 +1011,60 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     [promptOverwrite, publishSaveStatus, reportSaveOutcome, runExclusive],
   );
 
-  // A3: 未保存警告の「保存して続行」が呼ぶ実体をここで設定する。レンダーごとに最新の関数へ入れ
-  // 替える（呼ばれるのは常に非同期の実行時なので、常に最新の値で正しい）。
+  // いつも最新の関数に入れ替える。
   saveWithOverwriteConfirmRef.current =
     ports === null ? null : () => runGuardedSave(ports, { takeLatch: false });
 
-  // --- register the ファイル menu commands on the U20 registry (教訓 5.6) -----
   useEffect(() => {
     if (ports === null) return undefined;
     const initialiseNewProject = (): void => {
-      // Atomic new-project init: empty domain + discarded session state + clean
-      // baseline + new save context (教訓 5.36 / 受け入れ基準 4: 同時初期化, 取り残さない,
-      // 教訓 5.2 全経路で破棄). reflectLoadedProject clears selection / tool / mode /
-      // focus so nothing from the previous project survives into the empty one
-      // (finding 4), AND resets the store settings to the new project's defaults so a
-      // 新規 after editing settings clears the panel back to defaults rather than
-      // carrying the previous project's settings (二重真実源 fix, the new-project
-      // half, 教訓 5.2 全経路で破棄). As with the load path,
-      // the domain swap and the settings hydrate run in ONE rollback-safe transition
-      // (bughunt2): the timeline is derived before any mutation.
+      // 空のプロジェクトにし、設定も既定へ戻し、選択・ツール・フォーカスを捨てる。
       const empty = buildEmptyProject();
       store.getState().reflectLoadedProject(empty, { projectSettings: projectSettingsOfRoot(empty) });
-      // 文書が差し替わった（B197。reflectProject と同じ）。
+      // 文書が替わった。
       documentGenRef.current += 1;
-      // 一覧の打ちかけは、差し替えが確定したここで理由文なしに消す。
+      // 一覧で入力中の内容は、差し替えが確定したここで理由文なしに消す。
       ledgerDraftStatus?.discardForReplacement();
       savedAtMsRef.current = null;
       autoSaveFailureRef.current = null;
       lastWrittenRef.current = null;
       statusMessagesRef.current?.clear();
       applyContext(buildNewProjectContext());
-      // 増分 8D の手直し: メインプロセスにも「新規にした」と伝える（保存先・世代から戻した元の
-      // ファイル・一覧の基準を破棄する）。これが無いと、新規の名前を付けて保存の既定値に前の
-      // ファイルの名前が表示され、一覧と世代の数も前のファイルのものになっていた。完了は待たない。
-      // 次の保存はこのあとに送られるため、メインプロセスは先にこの通知を受け取る（commitLoadedPath と
-      // 同じ）。
+      // メインプロセスにも、保存先や世代の一覧の基準を捨ててもらう。しないと、名前を付けて保存の
+      // 既定が前のファイルの名前になる。完了は待たない。次の保存は、必ずこの後に届く。
       if (api !== null) void api.forgetSaveTarget().catch(() => undefined);
-      // B180: 設定で選択して保持している背景地図の画像も、前のプロジェクトのものなので破棄する（読み込み時と
-      // 同じ）。
+      // 設定で選んで置いてある背景地図も捨てる。
       staging.discard();
-      // BUG #6 fix: a new project has NO loaded assets — drop any retained base-map
-      // bytes from a previously-loaded project so 新規 after a load does not
-      // write the old project's map image into the new file (教訓 5.2 全経路で破棄).
+      // 前のプロジェクトの背景地図の画像を捨てる。
       resetLoadedAssets();
-      // 新規の背景地図（参照と空のバイト）を未保存の印の基準にする（B180 ①）。
+      // 新規の背景地図（参照と空の画像）を、未保存の印の基準にする。
       savedBaseMapRef.current = {
         ref: store.getState().domain.baseMap,
         bytes: loadedAssetsRef.current.baseMapImage,
       };
-      // S7: a new project reverts the DISPLAY to the bundled preset (FR-03) — push empty
-      // bytes so the renderer host drops any previously-loaded project's map image
-      // (教訓 5.2 全経路で破棄, the display half of resetLoadedAssets).
+      // 表示も同梱の地図へ戻す。
       onBaseMapImageChangeRef.current?.(new Uint8Array());
     };
-    // 破壊的置換フロー（開く/新規）はラッチで相互排他にする（5th bughunt #1/#2）。モーダル中断中に
-    // 発火した 2 つ目は DROP する。保存/名前を付けて保存は bridge の saveChain がキューで
-    // 直列化するためラッチを掛けない（掛けると保存 B をドロップし、lost-edit guard の interleave
-    // 挙動を壊す）。
+    // 開く・新規は、同時に 1 つだけにする。確認の途中で来た 2 つ目は捨てる。保存は、`bridge.ts` が
+    // 順番に並べるので、止めない。
     registry.register(COMMAND_ID.FileNew, {
       run: () => void runExclusive(() => newProjectCommand(ports, initialiseNewProject)),
     });
     registry.register(COMMAND_ID.FileOpen, {
       run: () => void runExclusive(() => openCommand(ports)),
     });
-    // 増分 8D: バックアップから開く。一覧 → 行を選ぶ → 未保存の確認 → 開く を **1 つのラッチの
-    // 中で**実行する（開く・新規・D&D・自動保存のティックと競合しない）。
+    // 一覧・未保存の確認・読み込みを、1 つの排他の中で行う。
     registry.register(COMMAND_ID.FileOpenBackup, {
       run: () => void runExclusive(() => openBackupCommand(ports, promptBackupList)),
     });
-    // A1: 保存処理は **確認の間だけ** 排他ロックを取得する。確認が不要な保存（既に確認済みの保存先
-    // ／新規で名前を付けて保存へ移行する場合）は、これまでどおり排他ロックを取得せずに実行する。
-    // 保存処理どうしの直列化は bridge の saveChain が担当する（lost-edit ガード）。
+    // 保存は、確認の間だけ排他を取る。保存どうしの順番は `bridge.ts` が守る。
     registry.register(COMMAND_ID.FileSave, {
       run: () => {
-        // **書く中身がファイルと同じなら書かない**（バグ狩り 2026-11-08-3 の 1-5。比べは
-        // `adoptUnchangedContent`）。何も変えていない Ctrl+S でも毎回書き直し、世代の控えを 1 つ増やしていた
-        // （既定 10 個なので、前の作業の世代が押し出される）。上書きの確認も出さない。
-        // 保存がまだ走っている間はここで省かない（B202 (c)）: `lastWrittenRef` は書き終わるまで前の中身のままなので、
-        // 書いている最中に前の中身へ取り消して押すと、ディスクは書いている中身になるのに「変更はありません」と
-        // 言っていた。列に並べ、番が来たときに同じ比べをもう一度する（bridge の performSave。B210 (1)）。
+        // 書く中身がファイルと同じなら、書かない。書くと、世代が 1 つ増えて、古い世代が押し
+        // 出される。上書きの確認も出さない。
+        //
+        // 書いている保存があるときは、ここでは省かない。比べる中身がまだ前のもので、
+        // 答えが変わりうる。順番を待ち、番が来たときに比べる（`bridge.ts` の `performSave`）。
         if (!ports.savePending() && adoptUnchangedContent()) {
           statusMessagesRef.current?.notice(OVERWRITE_STRINGS.noChanges);
           return;
@@ -1430,49 +1096,24 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     adoptUnchangedContent,
   ]);
 
-  // dirty tracking lives in ONE place now (spec §B 単一基準): the U16 store's
-  // `projectDirty`, set by BOTH applyCommandResult (domain edits)
-  // AND updateProjectSetting (project settings, e.g. ズーム制限 FR-109). The guard's
-  // isDirty() reads that flag directly, so there is no second dirty source to drift
-  // (教訓 5.30 過少共有の戒め) and no per-path subscribe hook to keep in sync.
+  // 未保存かどうかは、ストアの `projectDirty` だけで見る。
 
-  // --- auto-save tick subscription (FR-108 / 受け入れ基準 3) ------------------
-  //
-  // BUG #5 (wiring-gap) fix: the FR-108 auto-save chain was complete on the main side
-  // (the scheduler ticks and `webContents.send(AutoSaveTick)` fires) and the preload
-  // exposed `onAutoSaveTick`, but NO renderer effect subscribed to it — so every tick
-  // fell into the void and auto-save silently never saved. Subscribe here and route
-  // the tick through the SAME save decision the menu uses (saveCommand with the live
-  // needsSaveAs, 教訓 5.6 同一フロー): a never-saved project auto-saves via 名前を付けて保存
-  // (main owns the dialog), an established one saves to its path. The subscription
-  // returns an Unsubscribe that detaches the listener on unmount / re-arm. ports being
-  // live guarantees the save chain (serialized, lost-edit-guarded) is in place.
+  // 自動保存の合図を受けて、手動と同じ流れで保存する。
   useEffect(() => {
     if (api === null || ports === null) return undefined;
-    // 5th bughunt #3: skip the tick while a 破壊的置換 flow (開く/新規/D&D/終了ガード) holds a
-    // 未保存警告 / 修復 dialog — otherwise the tick's 保存→名前を付けて保存 opens a native
-    // Save-As CONCURRENTLY with that dialog. The tick YIELDS to the latch (checks it) but
-    // does NOT take it: an auto-save must never block a user's 開く/新規. Save-vs-save
-    // ordering (incl. tick-vs-manual) is handled by the bridge's saveChain queue.
+    // 開く・新規・終了などの確認が出ている間は、自動保存をしない。自動保存のほうは排他を取らない
+    // （利用者の操作を止めないため）。
     return api.onAutoSaveTick(() => {
       if (opInFlightRef.current) return;
-      // 保存の前の確認の板が答えを待っている間は書かない（板の答えより先に並ばせない）。
+      // 保存の前の確認の画面が答えを待っている間は書かない（画面の答えより先に並ばせない）。
       if (preSaveWaitingRef.current) return;
-      // A4-a: **確認していない保存先には 1 バイトも書き込まない**。読み込んだファイルは、利用者が
-      // 一度も保存先を確認していなくても自動保存でディスクへ書き込まれていた（取り違えた正準
-      // ファイルが、確認ダイアログを表示する前に上書き済みになる）。保存先が未確定ならネイティブの
-      // 保存ダイアログを自動で開くのも同じ理由で止める（5 分ごとに作業が中断する）。書き
-      // 込まないことを伝えないと誤解のまま作業が進むため、状態行の「最終保存」枠に控えめに
-      // 表示しておく（publishSaveStatus の autoSaveArmed）。
+      // 確認していない保存先と、未確定の保存先には書かない。書かないことは、状態行の「最終保存」の
+      // 枠に出す（`publishSaveStatus` の `autoSaveArmed`）。
       if (!autoSaveArmed()) return;
-      // A4-b: 変更が無いなら書き込まない。dirty でなくても毎ティック書き込んでいたため、何も
-      // 編集していない日でもファイルの更新時刻とバックアップ世代が変わっていた。
+      // 変更が無ければ書かない。書くと、更新時刻と世代が毎回変わる。
       if (!store.getState().projectDirty) return;
-      // A4-c: 自動保存は「直前の結果」を書き替えない別の経路を通る（bridge の autoSave）。B201:
-      // 保存できなかったことは「最終保存」の枠へ表示する（結果を捨てると、ディスクがいっぱい・他の
-      // アプリが使用中・保存を止める不整合がある、のどれでも何も出ず、手動で保存するまで
-      // 気づけなかった）。保存できたときは onSaved が消去する。中断した（文書が変わった・保存の画面を
-      // 閉じた）ときは何も表示しない。
+      // 自動保存は「直前の結果」を書き替えない。保存できなかったときは「最終保存」の枠に出し、
+      // 保存できたら `onSaved` が消す。中止したときは何も出さない。
       const noteFailure = (detail: string): void => {
         autoSaveFailureRef.current = detail;
         publishSaveStatus();
@@ -1488,7 +1129,7 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     });
   }, [api, ports, store, autoSaveArmed, publishSaveStatus]);
 
-  // 増分 8E（G-10）: 縦横比を聞く板と差し替えの手続きをつなぐ置き場（React の外）。
+  // 縦横比を聞く画面と差し替えの手続きをつなぐ置き場（React の外）。
   const aspectPromptRef = useRef<BasemapAspectPromptStore | null>(null);
   aspectPromptRef.current ??= new BasemapAspectPromptStore();
   const aspectPrompt = aspectPromptRef.current;
@@ -1501,20 +1142,14 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
   const modalOpenRef = useRef(modalOpen);
   modalOpenRef.current = modalOpen;
 
-  // --- window-close interception with the SAME quit guard (FR-107) ----------
   useEffect(() => {
     if (ports === null || registerWindowClose === undefined) return undefined;
-    // Register the SAME guard the load / new paths use (教訓 5.6); the host awaits
-    // it on a close request and closes only when it resolves true.
-    // 5th bughunt #2: route the close guard through the SAME mutex. If a file op is
-    // mid-flight (a dialog is open), refuse the close (return false) rather than open a
-    // SECOND 未保存警告 over the first — which would orphan the first resolver. The user
-    // resolves the open dialog first, then the close request works.
-    // 断ったら理由を出す（B473）。黙ると、窓を閉じる操作が効かなかったようにしか見えない。縦横比を
-    // 聞く画面は自分の中に出し、ほかは状態行に出す。
+    // ほかのファイル操作の確認が出ている間は、閉じるのを断る。2 つ目の確認を重ねて出すと、
+    // 1 つ目の答えが行き場を失う。断ったら、理由を出す（縦横比の確認が出ていればその中に、
+    // ほかは状態行に）。
     const cleanup = registerWindowClose(async () => {
-      // 保存前の確認を待つ保存は排他ロックを取らない。先に確認しないと、保存の完了を待って、書き込めた直後に終了する
-      // （B609）。
+      // 保存前の確認を待つ保存は、排他を取らない。先に確かめないと、保存が終わるのを待ち、
+      // 書けた直後に終了する。
       if (preSaveWaitingRef.current) {
         statusMessagesRef.current?.failure(CLOSE_REFUSED_STRINGS.blockedByDialog);
         return false;
@@ -1536,7 +1171,6 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     api, store, props.registerBasemapReplace, runExclusive, aspectPrompt, staging, statusMessagesRef,
   );
 
-  // --- supply the camera clamp range to U17 on every settings change (FR-10) -
   useEffect(() => {
     if (supplyZoomRange === undefined) return undefined;
     const push = (s: SessionStore<DomainProject>): void => {
@@ -1551,10 +1185,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     api, ports, store, registerDropTarget, runExclusive, preSaveWaitingRef, statusMessagesRef,
   );
 
-  // bughunt3 (H1): mirror "a file-ops modal is open" up to the host so it suspends the
-  // global shortcut dispatcher while the 未保存警告 / 修復 dialog owns the keyboard. The
-  // pending* state here is the single truth; we only reflect it (no duplicate flag).
-  // Cleared on unmount so a torn-down controller never leaves the dispatcher suspended.
+  // ファイル操作の画面が出ているかを App へ知らせる。App は、その間ショートカットを止める。
+  // 外れるときは必ず偽に戻す。
   const onModalOpenChange = props.onModalOpenChange;
   useEffect(() => {
     if (onModalOpenChange === undefined) return undefined;
@@ -1562,12 +1194,8 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
     return () => onModalOpenChange(false);
   }, [modalOpen, onModalOpenChange]);
 
-  // The controller's container lives in the front overlay (pointer-events:none,
-  // 教訓 5.14) so it never steals click / pan from the map. The D&D drop target is
-  // NOT this element — the host binds the exposed handlers onto a pointer-active
-  // layer (see registerDropTarget). This container only hosts the modal vessels.
-  // It still carries the handlers + test id so the standalone controller test can
-  // exercise the real handler, but the live drop path is the host-bound one.
+  // この要素は画面を表示するだけで、マウス操作を受け取らない。ドラッグ＆ドロップは App が設定した
+  // 要素で受け取る（`registerDropTarget`）。ここにも設定してあるのは単体テストのため。
   return (
     <div
       className="file-ops-dropzone"
@@ -1575,25 +1203,21 @@ export function FileOpsController(props: FileOpsControllerProps): JSX.Element | 
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
-      {/* 増分 8E（G-10）: 背景地図の縦横比を聞く板（document.body へのポータル）。 */}
+      {/* 背景地図の縦横比を聞く画面（document.body へのポータル）。 */}
       <BasemapAspectDialog
         store={aspectPrompt}
         onModalChange={props.onBasemapAspectModalChange}
       />
-      {/* A1: 破壊的な判断を聞いている間は、背後のクリックを通さない層を敷く
-          （教訓 5.14「重なる UI は入力を受ける層も同時に設計する」）。ダイアログの
-          外を押しても何も起きない = 聞かれていることに答えるまで先へ進めない。
-          道具の帯やメニューを押してドメインを動かせてしまう抜け道もここで塞がる。 */}
+      {/* 確認を出している間は、背後のクリックを通さない層を敷く（教訓 §5.14）。 */}
       {modalOpen && (
         <div
           className="file-ops-backdrop"
           data-testid="file-ops-backdrop"
           aria-hidden="true"
           onPointerDown={keepFocusOnBackdropPress}
-          // 終了・入れ替えの確認と、続く上書き・保存前の確認（ダイアログは 1200）が出ている間は、
-          // 背後を覆う層も重なりの画面（1000）より上に表示する（1150）。そうしないと確認
-          // ダイアログの外で重なりの画面を操作できてしまう。修復・以前の保存の一覧だけのときは
-          // 従来どおり CSS の 900（ダイアログは 1000）。
+          // 終了・差し替えの確認と、続く上書き・保存前の確認（1200）が出ている間は、
+          // 背後を覆う層も、重なりの解決の画面（1000）より手前（1150）に置く。修復・世代の
+          // 一覧だけなら、CSS の 900 のまま（画面は 1000）。
           {...(pendingUnsaved !== null || pendingOverwrite !== null || pendingPreSave !== null
             ? { style: { zIndex: 1150 } }
             : {})}

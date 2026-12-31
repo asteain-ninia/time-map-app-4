@@ -13,16 +13,8 @@ import { describe, expect, it } from 'vitest';
 
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
-import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
 import { asRingId, asVertexId } from '../domain/ids';
-import {
-  checkConsistency,
-  manifestToProject,
-  parseManifest,
-  PARSE_OUTCOME,
-  serialize,
-  type DomainProject,
-} from '../domain/persistence/index';
+import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -30,6 +22,7 @@ import { timePointYear } from '../domain/time/time-point';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
 import { forecastDeleteForRoot } from './delete-forecast';
+import { existenceSpans, reopen } from './fixtures-records';
 import { project } from './fixtures-vanish-shape';
 import { featuresAt } from './live-lookup';
 import { buildEndHereIntent, buildSetEndIntent, endHereTargetOf } from './property/interval-edit';
@@ -84,13 +77,6 @@ function deleteAllYears(root: DomainProject, id: string) {
   return command;
 }
 
-/** `id` が存在する年の区間（「開始-終了」。終わりなしは終了が空）。 */
-function existsIn(root: DomainProject, id: string): string[] {
-  return existenceIntervals(existenceIndexOf(root.histories, calendar), fid(id)).map(
-    (iv) => `${String(iv.start.year)}-${iv.end === null ? '' : String(iv.end.year)}`,
-  );
-}
-
 /** その年の画面の姿（存在する地物の id と、画面で効いている上位領域）。 */
 function mapAt(root: DomainProject, year: number): string[] {
   const features = featuresAt(root, Y(year));
@@ -98,12 +84,6 @@ function mapAt(root: DomainProject, year: number): string[] {
   return features
     .map((f) => `${String(f.id)}<${f.parentId !== undefined && ids.has(f.parentId) ? String(f.parentId) : '-'}`)
     .sort();
-}
-
-function reopen(root: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(`parse: ${parsed.outcome}`);
-  return manifestToProject(parsed.manifest);
 }
 
 function expectSaves(root: DomainProject): void {
@@ -115,25 +95,25 @@ function expectSaves(root: DomainProject): void {
 describe('全部の年からの削除の後に、終わらせた州の終了年を消すと、連邦が戻る（段 Q2-10）', () => {
   it('州 a を 1400 年で終わらせ、州 b を全部の年から削除し、a の終了年を消すと、連邦 F は 1400 年からも存在する', () => {
     const ended = endHere(federation(), 'a', 1400);
-    expect(existsIn(ended, 'F')).toEqual(['1000-']);
+    expect(existenceSpans(ended, 'F')).toEqual(['1000-']);
 
     const command = deleteAllYears(ended, 'b');
     const deleted = command.execute(ended).state;
     // 削除した直後: F は a の居る年だけ存在し、1400 年からは X だけが残る。
-    expect(existsIn(deleted, 'F')).toEqual(['1000-1400']);
+    expect(existenceSpans(deleted, 'F')).toEqual(['1000-1400']);
     expect(mapAt(deleted, 1300)).toEqual(['F<-', 'X<-', 'a<F']);
     expect(mapAt(deleted, 1500)).toEqual(['X<-']);
     expectSaves(deleted);
 
     const restored = clearEnd(deleted, 'a');
-    expect(existsIn(restored, 'a')).toEqual(['1000-']);
-    expect(existsIn(restored, 'F')).toEqual(['1000-']);
+    expect(existenceSpans(restored, 'a')).toEqual(['1000-']);
+    expect(existenceSpans(restored, 'F')).toEqual(['1000-']);
     expect(mapAt(restored, 1500)).toEqual(['F<-', 'X<-', 'a<F']);
     expectSaves(restored);
 
     // 保存して開き直した記録からでも同じ。
     const reopened = clearEnd(reopen(deleted), 'a');
-    expect(existsIn(reopened, 'F')).toEqual(['1000-']);
+    expect(existenceSpans(reopened, 'F')).toEqual(['1000-']);
     expect(mapAt(reopened, 1500)).toEqual(['F<-', 'X<-', 'a<F']);
   });
 
@@ -151,8 +131,8 @@ describe('全部の年からの削除の後に、終わらせた州の終了年�
     const { cascade } = forecastDeleteForRoot(ended, fid('b'));
     expect(cascade).toEqual({ autoRemovedIds: [], partlyRemoved: [{ featureId: fid('F'), remains: 'older' }] });
     const deleted = deleteAllYears(ended, 'b').execute(ended).state;
-    expect(existsIn(ended, 'F')).toEqual(['1000-']);
-    expect(existsIn(deleted, 'F')).toEqual(['1000-1400']);
+    expect(existenceSpans(ended, 'F')).toEqual(['1000-']);
+    expect(existenceSpans(deleted, 'F')).toEqual(['1000-1400']);
   });
 
   it('連邦の上の連合 U も、記録を切らないので、a の終了年を消すと一緒に戻る', () => {
@@ -166,10 +146,10 @@ describe('全部の年からの削除の後に、終わらせた州の終了年�
     ]);
     const ended = endHere(root, 'a', 1400);
     const deleted = deleteAllYears(ended, 'b').execute(ended).state;
-    expect([existsIn(deleted, 'F'), existsIn(deleted, 'U')]).toEqual([['1000-1400'], ['1000-1400']]);
+    expect([existenceSpans(deleted, 'F'), existenceSpans(deleted, 'U')]).toEqual([['1000-1400'], ['1000-1400']]);
     expectSaves(deleted);
     const restored = clearEnd(deleted, 'a');
-    expect([existsIn(restored, 'F'), existsIn(restored, 'U')]).toEqual([['1000-'], ['1000-']]);
+    expect([existenceSpans(restored, 'F'), existenceSpans(restored, 'U')]).toEqual([['1000-'], ['1000-']]);
     expect(mapAt(restored, 1500)).toEqual(['F<U', 'U<-', 'a<F']);
     expectSaves(restored);
   });

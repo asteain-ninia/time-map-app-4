@@ -41,9 +41,6 @@
 //   - add-undo telescopes vertex count; line tool marks add-is-line
 //   - op∘逆op = identity (vertex move then undo: feature count unchanged)
 
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
 
 import { test, expect, type Page, type Locator } from '@playwright/test';
 
@@ -64,9 +61,6 @@ import { createExploration, showSidebarTab } from './explore-probes';
 
 import { commitExplorationFace } from './explore-add-flow';
 import { stepExplorationHistory, COMMAND_LABEL_TEXT } from './explore-history';
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
-mkdirSync(shotDir, { recursive: true });
 
 const {
   anomalies,
@@ -76,21 +70,11 @@ const {
   checkCamera,
   checkAnchorOrdering,
   armEditTool,
-  diagFeatureCount,
   diagUnsaved,
-} = createExploration();
-
-let shotN = 0;
-async function shot(page: Page, label: string): Promise<void> {
-  shotN += 1;
-  const n = String(shotN).padStart(2, '0');
-  const file = resolve(shotDir, `r2-3-${n}-${label}.png`);
-  try {
-    await page.screenshot({ path: file });
-  } catch (e) {
-    record('screenshot-fail', `${label}: ${String(e)}`);
-  }
-}
+  shot,
+  checkFileMenu,
+  checkParity,
+} = createExploration('r2-3');
 
 // Arm a given add-mode tool (point/line/area). Returns false if the tool button
 // was missing.
@@ -245,12 +229,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
       }
 
       await returnToViewMode(page);
-      await showSidebarTab(page, 'features');
-      const countAfterLine = await listedFeatureCount(page);
-      const diagAfterLine = await diagFeatureCount(page);
-      if (Number.isFinite(diagAfterLine) && diagAfterLine !== countAfterLine) {
-        record('view-count-mismatch-line', `feature-list=${countAfterLine} diagnostics=${diagAfterLine}`);
-      }
+      const countAfterLine = await checkParity(page, 'line');
       if (countAfterLine !== countBeforeLine + 1) {
         record('line-count', `expected line count ${countBeforeLine}->${countBeforeLine + 1}, got ${countAfterLine}`);
       }
@@ -293,12 +272,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         await shot(page, 'point-saved');
       }
       await returnToViewMode(page);
-      await showSidebarTab(page, 'features');
-      const countAfterPoint = await listedFeatureCount(page);
-      const diagAfterPoint = await diagFeatureCount(page);
-      if (Number.isFinite(diagAfterPoint) && diagAfterPoint !== countAfterPoint) {
-        record('view-count-mismatch-point', `feature-list=${countAfterPoint} diagnostics=${diagAfterPoint}`);
-      }
+      const countAfterPoint = await checkParity(page, 'point');
       if (countAfterPoint !== countBeforePoint + 1) {
         record('point-count', `expected point count ${countBeforePoint}->${countBeforePoint + 1}, got ${countAfterPoint}`);
       }
@@ -510,32 +484,11 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         record('dirty-not-set', `after edits unsaved=${unsavedNow} (expected あり)`);
       }
       await returnToViewMode(page);
-      await page.getByTestId('menu-file').click();
-      const fileItems = page.getByTestId('menu-items-file');
-      if (await fileItems.isVisible().catch(() => false)) {
-        for (const cmd of ['file.new', 'file.open', 'file.save', 'file.saveAs']) {
-          const it = fileItems.locator(`[data-command="${cmd}"]`);
-          if ((await it.count()) === 0) {
-            record('file-command-missing', `${cmd} not present in ファイル menu`);
-          } else if (!(await it.isEnabled().catch(() => false))) {
-            record('file-command-disabled', `${cmd} disabled (save should be reachable when dirty)`);
-          }
-        }
-        await page.getByTestId('menu-file').click().catch(() => undefined);
-      } else {
-        record('menu-not-open', 'ファイル menu did not open');
-      }
-      await fileItems.waitFor({ state: 'detached', timeout: 3000 }).catch(() => undefined);
-      await shot(page, 'file-menu');
+      await checkFileMenu(page);
 
       // Final parity + camera.
       await returnToViewMode(page);
-      await showSidebarTab(page, 'features');
-      const finalList = await listedFeatureCount(page);
-      const finalDiag = await diagFeatureCount(page);
-      if (Number.isFinite(finalDiag) && finalDiag !== finalList) {
-        record('view-count-mismatch-final', `feature-list=${finalList} diagnostics=${finalDiag}`);
-      }
+      await checkParity(page, 'final');
       await checkCamera(page, 'final');
       await activeFeature(page);
       await shot(page, 'final');

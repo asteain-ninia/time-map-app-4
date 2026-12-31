@@ -1,39 +1,17 @@
-// UI layer (U44 binding): 穴・飛び地の形を壊す編集を **確定の前に** 止める関門（増分 8E / G-14）。
+// 面や線の形を壊す編集を、確定の前に断る検査。
 //
-// **これが直すもの**（現状分析 §6.2 の G-14、§11-5 の申し送り）: 穴・飛び地の頂点の移動・
-// 追加・削除は `domain/editing/edit-ops` を直接呼ぶので、U07 の環の整合（包含・非交差・
-// 非重複）を確定前に通っていなかった。増分 8E の探針（実機の E2E）で確かめた結果:
-//   - 穴の頂点を **親の外周の外** へ引き出す → 通らない（ドラッグ中の拘束が外周の縁で止める）
-//   - 穴の頂点を **隣の穴の中** へ入れる → **通ってしまう**。穴どうしの辺が交わった形が
-//     「素性の変更を行いました」で記録された（ドラッグ中の拘束は外周しか見ていない）
-// 編集の束ね（`createLiveEditBinding`）の `checkConstraints` が空を返していたのが根で、
-// 確定の手続き（U13）の「編集制約の再検証」が素通りだった。ここがその中身である。
+// 壊れ方は、穴と飛び地の関係（はみ出す・交わる・重なる）と、輪そのものの形（自己交差・長さ
+// 0 の辺・面積の無い輪など）の 2 つ。ドラッグ中の制限だけでは防げない。
 //
-// 判定は輪郭の道具と **同じ 1 本**（`validateCandidate` → U07 `validateRingHierarchy`）を通す
-// （教訓 5.26 / 5.29: 実時間の判定と確定前の判定を同じ関数にする）。
+// この編集で新しくできた違反だけを断る。前から壊れていた形まで断ると、名前の変更も
+// 保存できなくなる。違反は 1 件ずつ、編集の前の同じ年の同じ面と比べる。「前に違反があったか」だけで
+// 見ると、別の新しい破損を見逃す。
 //
-// **新しく壊したものだけを止める。** 編集の前から整合していなかった形（古いデータ）は、
-// 名前を直しただけで保存できなくなると困るので止めない ―― 「この編集で壊れたか」を
-// 編集の前の同じ地物と比べて決める（所有者の裁定「削除以外でデータが勝手に消えるのは
-// 良くない」の裏側: 直していないものを理由に、関係のない編集を断らない）。
+// 「親の外へ出る」違反は、はみ出すものと完全に外のものを同じ組として読み、外へ出ていた穴を戻す
+// 途中は断らない。はみ出す → 完全に外 は悪化なので断る。
 //
-// 比べるのは **違反の集合** である（増分 8E の手直し。GPT 重 3）。最初の版は「編集の前に
-// 何か 1 つでも違反があったか」で見ていたので、もとから壊れていた面では、別の穴を隣の穴へ
-// 入れるような **新しい破損も素通し** していた。いまは違反 1 件ずつ（種類・環・相手の環）を
-// 編集の前と後で比べ、**後にだけある違反** があれば、面がもとから壊れていても断る。
-// もとからある違反だけが残っている（または減った）なら止めない。「親の外へ出る」違反は、
-// 交わる（はみ出す）と完全に外を同じ組の違反と読む（外へ出ていた穴を戻す途中は止めない）。
-// ただし、はみ出す → 完全に外 の悪化は新しい破損として断る（再手直し。再検証 2-1）。
-//
-// 断ったときの文は、**どの面のどの年の形が壊れるか** を添える（増分 8E の手直し。反証 2-2）。
-// 壊れるのは引いた面とは別の面（頂点を共有している隣の面の穴）や、画面に見えていない後ろの
-// 年（座標の引き継ぎ先）のことがあるので、それを言わないと利用者は何を直せばよいか分からない。
-// 呼び名と年の書き方は、関門が違反を見つけた時点の姿から作って記録に入れておく（文を組む
-// 側が地物を引き直さなくて済み、App の結線を変えずに済む）。
-//
-// **1 本の輪そのものの形**（自己交差と長さ 0 の辺と、面積の無い一直線の輪。FR-32 / B409）も同じ断り方で止める
-// （{@link ringShapeViolationsIntroduced}）。穴と飛び地の判定は輪が 2 つ以上の面しか見ないので別の関数に
-// した。実データには元から自己交差している輪があるので、こちらも「この編集で増えたか」で比べる。
+// 断りの文には、どの面のどの年の形が壊れるかを入れる。頂点を共有する隣の面や、画面に出ていないより
+// 新しい年の形のことがあるため。名前と年は、違反を見つけた時点の形から作っておく。
 
 import { resolveAt, type AnchorEntry } from '../domain/anchor-series';
 import type { RejectedResult } from '../domain/consistency/index';
@@ -73,10 +51,7 @@ import { isVertexDivergence } from './vertex-divergence-gate';
 /** 違反の印（確定の手続きの `detail` に入る。画面の文を選ぶのに使う）。 */
 export const RING_HIERARCHY_GATE_KIND = 'ring-hierarchy' as const;
 
-/**
- * 壊れ方の大まかな分類（メッセージの文言を選ぶのに使う）。U07 の違反の種類と、違反した環が穴か飛び
- * 地かによって決まる。
- */
+/** 壊れ方の分類。断りの文を選ぶのに使う。 */
 export const RING_BREAK = {
   /** 穴と穴が交わる・重なる。 */
   HolesCross: 'holes-cross',
@@ -93,14 +68,14 @@ export const RING_BREAK = {
   Reversed: 'reversed-ring',
   /** 1 本の輪に長さ 0 の辺ができる（FR-32）。 */
   ZeroLengthEdge: RING_FLAW_DETAIL.ZeroLengthEdge,
-  /** 1 本の輪の頂点が全部一直線に並んで、面積が無くなる（B409）。 */
+  /** 1 本の輪の頂点が全部一直線に並んで、面積が無くなる。 */
   NoArea: RING_FLAW_DETAIL.NoArea,
   LineZeroLengthEdge: 'line-zero-length-edge',
-  /** 経度の差が 180 度以上の辺ができる（技術方針 §6.8。保存や表示で反対回りの辺になる）。 */
+  /** 経度の差が 180 度以上の辺ができる（保存や表示で反対回りの辺になる）。 */
   LongEdge: 'long-edge',
-  /** 1 本の輪が同じ頂点を 2 回参照する（FR-32。B665）。 */
+  /** 1 本の輪が同じ頂点を 2 回参照する。 */
   VertexRevisit: 'vertex-revisit',
-  /** 世界を一周すると記録された輪が、点をつないでも一周しない（技術方針 §6.27）。 */
+  /** 世界を一周すると記録された輪が、点をつないでも一周しない。 */
   NotCircling: 'not-circling',
   /** 世界を一周する輪を持つ面との重なりを計算できない（`world-circling-gate.ts`）。 */
   CirclingOverlap: 'circling-overlap',
@@ -113,11 +88,10 @@ export const RING_BREAK = {
 } as const;
 export type RingBreak = (typeof RING_BREAK)[keyof typeof RING_BREAK];
 
-/** 断った編集の種類（文の動詞を選ぶ）。既定は「動かした」。 */
+/** 断った編集の種類（文の動詞を選ぶ）。印が無ければ「動かした」。 */
 export const EDIT_OPERATION = {
-  Move: 'move',
   DeleteVertex: 'delete-vertex',
-  /** 追加・分けるで新しい形を作る確定（吸着した頂点が後の年に吸着先と一緒に動いて壊れる形を断る）。 */
+  /** 追加や分割で新しい形を作る確定。吸着した頂点が、より新しい年に吸着先と動いて壊れる形を断る。 */
   Create: 'create',
   ResolveInterval: 'resolve-interval',
   /** 所属変更の確定（形は描かない。直轄領を組み立てた結果が壊れる形を断る）。 */
@@ -131,17 +105,17 @@ export interface RingHierarchyGateViolation {
   readonly featureId: FeatureId;
   readonly at: TimePoint;
   /**
-   * **この編集で新しく生まれた** 違反だけ（もとからあったものは入れない）。輪そのものの形の違反
-   * （{@link ringShapeViolationsIntroduced}）は U07 の違反ではないので空。
+   * この編集で新しくできた違反だけ。輪そのものの形の違反
+   * （{@link ringShapeViolationsIntroduced}）では空。
    */
   readonly violations: readonly RingViolation[];
   /** 1 件目の違反の壊れ方（文の言い方）。 */
   readonly breaks: RingBreak;
-  /** 壊れる面の呼び名（名前が空なら「名前のない面（1200年に作成）」。内部 ID は出さない）。 */
+  /** 壊れる面の呼び名（名前が空なら「名前のない面（1200年に作成）」）。 */
   readonly featureName: string;
   /** 壊れる年の書き方（「1500年」）。 */
   readonly atLabel: string;
-  /** 断った編集の種類（削除の経路が {@link tagRejectionOperation} で付ける）。 */
+  /** 断った編集の種類（{@link tagRejectionOperation} が付ける）。 */
   readonly operation?: EditOperation;
   /** 削除の経路で、消そうとした頂点の数。 */
   readonly vertexCount?: number;
@@ -168,23 +142,19 @@ const BREAK_PHRASE: Readonly<Record<RingBreak, string>> = {
   [RING_BREAK.PoleUnchanged]: RING_BREAK_PHRASE_TEXT.poleUnchanged,
 };
 
-/** 画面に出す文（何が起きたか → なぜか → 次に何をするか。設計書 §H.5）。 */
-export { RING_HIERARCHY_GATE_STRINGS };
-
 function isLeaf(feature: { readonly kind: string }): feature is LeafFeature {
   return feature.kind === FEATURE_KIND.Leaf;
 }
 
 /**
- * 環が 2 つ以上ある面だけが、環どうしの関係（包含・交差・重なり）を持つ。外周 1 つだけの面は
- * 調べても違反が出ないため、ここでスキップする（実データの大半はこれに該当し、確定のたびに全頂点を
- * 再取得するコストを避けられる）。
+ * 輪が 1 つだけの面には、輪どうしの関係が無い。実データの大半がこれなので、確定のたびに頂点を
+ * 集めずに済む。
  */
 function hasRingRelations(feature: LeafFeature): boolean {
   return feature.shape.rings.length >= 2;
 }
 
-/** 新しく壊れた面 1 つぶんの知らせ。呼び名は `named`（その年の姿）と、`histories` から引いた作成の年で作る。 */
+/** 新しく壊れた面 1 つ分の違反を作る。 */
 export function gateViolation(
   named: Feature, at: TimePoint, violations: readonly RingViolation[], breaks: RingBreak,
   histories: readonly FeatureHistory[], calendar: Calendar,
@@ -202,14 +172,13 @@ export function gateViolation(
 }
 
 /**
- * `before`（編集の前）から `after`（確定しようとしている姿）で **新しく壊れた面** を返す。
- * 空なら通す。
+ * `before` から `after` で、穴と飛び地の関係が新しく壊れた面を返す。空なら通す。
  *
- * 見るのは「参照が変わった系列の、参照が変わった錨」だけである（{@link changedAnchorEntries}）。
- * その錨に載っている面のうち環を 2 つ以上持つものを、その錨の年の姿で U07 に掛ける。壊れていたら、
- * 編集の前の同じ年の同じ面も掛け、**編集の前には無かった違反**（種類・環・相手の環の組）が 1 つでもあれば断る。
- * 編集の前からあった違反だけなら（古いデータ）止めない。分割の呼び手は `splitPieces` を渡し、
- * 分割片ではない隣の面を細分しただけなら同じ穴の違反の分類替えも止めない。
+ * 調べるのは、変わった歴史の錨（{@link changedAnchorEntries}）に載る、輪が 2 つ以上の面だけ。
+ * 壊れていたら、編集の前の同じ年の同じ面も調べ、前に無かった違反があれば返す。
+ *
+ * `splitPieces` は分割でできた片。それ以外の隣の面では、辺が細かく分かれて同じ違反の種類が
+ * 替わっただけなら返さない。
  */
 export function ringHierarchyViolationsIntroduced(
   before: DomainProject,
@@ -223,8 +192,8 @@ export function ringHierarchyViolationsIntroduced(
     );
     if (candidates.length === 0) continue;
     const at = entry.start;
-    // 頂点は系列をまたいで共有されうるので、その年に効いている頂点全体で引く
-    // （地図に描くのと同じ引き方。教訓 5.29）。表は、調べる面が引く分だけを組む。
+    // 頂点は系列をまたいで共有されるので、その年に有効なすべての地物から取得する。表は、調べる面が
+    // 参照する分だけを作る。
     const effective = new Map(existingFeaturesAt(after, at).map((f) => [f.id, f]));
     const checked = candidates.map((candidate) => {
       const live = effective.get(candidate.id);
@@ -267,15 +236,14 @@ function sameCoordinates(a: readonly WorldCoordinate[], b: readonly WorldCoordin
 }
 
 /**
- * 面の輪で、この編集で **自己交差・長さ 0 の辺・一直線（面積が無い）が増えたもの** の種類（無ければ undefined）。
+ * 自己交差・長さ 0 の辺・面積の無い一直線が増えた輪の、傷の種類（無ければ undefined）。
  *
- * 比べる単位は輪の id ごとの傷の数である（§5.97。「前に何か 1 つでも傷があったか」にしない）。もとから
- * 交差している輪でも、交差がさらに増えれば止める。交差が移っただけ・減っただけなら止めない（直している
- * 途中を断らない）。輪が分かれた・つながった・新しくできた・なくなったとき（id の顔ぶれが変わったとき）は、形の変わった
- * 輪の傷の合計を、編集の前の合計と比べる。重なりの解決・分割で分かれた輪は片方だけが元の id を持つので、輪ごとに
- * 比べると、もとからの交差がもう片方へ移っただけで断る（B682）。
+ * 輪の ID ごとの傷の数で比べる。前から交差している輪でも、増えれば断り、
+ * 移っただけ・減っただけなら断らない。輪が分かれる・つながる・増える・減るときは、形の変わった
+ * 輪の傷の合計で比べる。分かれた輪は片方だけが元の ID を持つので、輪ごとに比べると、
+ * 交差がもう片方へ移っただけで断ってしまう。
  *
- * 形の変わらない輪は測らない（座標を比べるだけ）。名前の変更や錨の新設では費用がほぼ無い。
+ * 形の変わらない輪は、座標を比べるだけで測らない。
  */
 function introducedRingFlaw(
   leaf: LeafFeature,
@@ -344,11 +312,8 @@ function collectRevisitedVertexIds(leaf: LeafFeature, into: Set<VertexId>): void
 }
 
 /**
- * この確定で、1 本の輪が同じ頂点を 2 回参照する形（FR-32）が新しくできたか（B665）。
- *
- * 編集の前のその年に、どれかの面の輪が 2 回参照していた頂点は数えない（もとからの記録を理由に、関係のない確定を
- * 断らない。記録が別の歴史の錨へ移っても、頂点の番号は変わらない）。ふつうの輪は 2 回参照する頂点を持たないので、
- * ふつうの確定では編集の前の地物を引かない。
+ * この確定で、1 本の輪が同じ頂点を 2 回参照する形が新しくできたか。編集の前のその年に、
+ * どれかの面で 2 回参照されていた頂点は数えない。
  */
 function vertexRevisitIntroduced(leaf: LeafFeature, before: DomainProject, at: TimePoint): boolean {
   const revisited = new Set<VertexId>();
@@ -361,11 +326,11 @@ function vertexRevisitIntroduced(leaf: LeafFeature, before: DomainProject, at: T
 }
 
 /**
- * `before` から `after` で、1 本の輪が同じ頂点を 2 回参照する形が新しくできた面を返す（B665）。所属変更の確定が使う。
+ * 1 本の輪が同じ頂点を 2 回参照する形が、新しくできた面を返す。所属変更の確定が使う。
  *
- * 所属変更は、輪の傷の検査（{@link ringShapeViolationsIntroduced}）を通さない。直轄領は新しい地物として生まれるので、
- * 元の面にもとからあった自己交差が、編集の前に無かった傷として数えられ、その面を上位領域にする所属変更が断られる。
- * この検査は頂点の番号で比べるので、もとからの形は数えない。
+ * 所属変更では {@link ringShapeViolationsIntroduced} を使わない。直轄領は新しい地物として
+ * 生まれるので、元の面に前からあった自己交差が、新しい傷として数えられてしまう。ここは頂点の
+ * 番号で比べるので、前からの形は数えない。
  */
 export function vertexRevisitViolationsIntroduced(
   before: DomainProject,
@@ -383,10 +348,7 @@ export function vertexRevisitViolationsIntroduced(
   return out;
 }
 
-/**
- * 編集の前の、その年のその面と、それを引く頂点。編集の前の自分の歴史の錨から引く（下位領域も自分の歴史の錨を
- * 持つ。開くときに揃える。B58）。編集の前に無かった面（分割で生まれた面など）は undefined。
- */
+/** 編集の前の、その年のその面と、面が引く頂点。編集の前に無かった面は undefined。 */
 function priorLeafAt(
   history: FeatureHistory | undefined,
   featureId: FeatureId,
@@ -402,8 +364,8 @@ function priorLeafAt(
 }
 
 /**
- * 期間を動かした直後の形が、同じ系列に保存されていた面そのままか。輪の編成と頂点の座標を両方確かめる。
- * 直轄領を削る・集約地物を末端にするなど、期間の編集自体で作った形は比較元にしない。
+ * 期間を動かした直後の形が、同じ系列に保存されていた面と同じか。輪の構成と頂点の座標を見る。
+ * 期間の編集自体で作った形（直轄領を削る・集約地物を末端にするなど）は、比べる元にしない。
  */
 function isCarriedShape(
   history: FeatureHistory | undefined,
@@ -470,8 +432,8 @@ function sameLineCoordinates(a: LineFeature, aStore: VertexStore, b: LineFeature
 }
 
 /**
- * 頂点の並びはそのままで番号だけが替わった線の、元の番号から新しい番号への対応（吸着と、動かした頂点の番号の付け替え）。
- * 同じ番号が別々の番号に替わったとき、元の番号も線に残っているときは、並びが変わったと読んで空を返す。
+ * 並びが同じまま番号だけが替わった線の、元の番号から新しい番号への対応。同じ番号が別々の番号に
+ * 替わったときと、元の番号も線に残っているときは、並びが変わったとみなして空を返す。
  */
 function renamedLineVertices(old: LineFeature, line: LineFeature): ReadonlyMap<VertexId, VertexId> {
   const renames = new Map<VertexId, VertexId>();
@@ -526,15 +488,16 @@ export function editedShapeViolationsIntroduced(
 }
 
 /**
- * `before` から `after` で、**1 本の輪の自己交差・長さ 0 の辺・一直線（面積が無い）が新しくできた面** を返す（FR-32 / B409）。
+ * `before` から `after` で、輪の自己交差・長さ 0 の辺・面積の無い一直線が新しくできた面を返す。
  *
- * 見る範囲は {@link ringHierarchyViolationsIntroduced} と同じ「参照が変わった系列の、参照が変わった錨」
- * （{@link changedAnchorEntries}）。
- * 外周 1 本の面も見る。頂点はその錨の写しから引く（読み込みの検査が、同じ年の同じ頂点の体が写しごとに
- * 違うことを断るので、地図と同じ座標になる）。年ごとに全部の頂点を集め直すと、後の年へ引き継いだ大きな
- * 編集で確定が重くなる。
- * `intervalTrial` は存続期間の競合を解消する直前の根。元の記録からそのまま移した形だけはそちらと比べる。
- * `splitPieces` は分割・穴あけ・結合でできた片。隣の面では、同じ辺の細分による交差の数え直しを除く。
+ * 調べる範囲は {@link ringHierarchyViolationsIntroduced} と同じだが、輪が 1 つの面も見る。
+ * 頂点はその錨の記録から引く。年ごとに全部の頂点を集め直すと、より新しい年へ引き継ぐ大きな編集で
+ * 確定が遅くなる。
+ *
+ * - `intervalTrial`: 存続期間の編集の重なりを解決する直前の根。元の記録からそのまま移した
+ *   形だけは、これと比べる。
+ * - `splitPieces`: 分割・穴あけ・結合でできた片。それ以外の隣の面では、同じ辺が細かく分かれて
+ *   増えた交差を除く。
  */
 export function ringShapeViolationsIntroduced(
   before: DomainProject,
@@ -566,8 +529,8 @@ function shapeViolationsIntroduced(
       }
       const prior = priorLeafAt(priorHistory, feature.id, at, calendar);
       let breaks = introducedRingFlaw(feature, vertices, prior);
-      // もとから自分に触れていた辺は、接点で二分するだけでも触れる辺の組が増える。
-      // 丸めで折れ曲がる場合や、端まで戻る場合は細分に当たらない。
+      // 前から自分に触れていた辺は、接点で 2 つに分けるだけでも、触れる辺の組が増える。
+      // 丸めで折れ曲がる場合や、端まで戻る場合は、これに当たらない。
       if (breaks === RING_BREAK.SelfCross && splitPieces !== undefined && !splitPieces.has(feature.id) &&
           prior !== undefined && sameOutline(prior.leaf, prior.store, feature, vertices, 'strictAddition')) {
         breaks = undefined;
@@ -590,8 +553,8 @@ function shapeViolationsIntroduced(
 }
 
 /**
- * 面情報の輪（閉じる）と線情報の列（閉じない）の、頂点の並び（`vertexIdLists`）に、前後で同じ並びを引く鍵を付ける。
- * 輪は id で、線は 1 本だけなので固定の鍵で引く。
+ * 面の輪（閉じる）と線（閉じない）の頂点の並びに、編集の前後で同じものを照合するためのキーを
+ * 付ける。輪は ID、線は固定のキー。
  */
 function vertexRunsOf(
   feature: Feature,
@@ -605,15 +568,13 @@ function vertexRunsOf(
 }
 
 /**
- * この確定で生まれた系列 `history`（追加した地物、分割・穴あけで新しくできた地物）の、より新しい年の歴史の錨 `entry` に、
- * 保存できない輪・線があるか。
+ * この確定で生まれた系列の、より新しい年の歴史の錨 `entry` に、保存できない輪か線があるか。
  *
- * 作った年の形は、形を組み立てる所で連続の経度の列を検査してある。より新しい年の歴史の錨は、吸着した頂点や使い回した
- * 元の頂点が吸着先と一緒に動いた形で、利用者が画面で見た並びが無い。そこで、保存されている座標を読み込みと同じに短いほうで
- * つないだ列を `longEdgeStartIndexes` に掛ける: 輪が世界を一周して閉じない形（片側の辺だけが 180 度以上になった形）
- * と、ちょうど 180 度の辺が当たる。1 つ古い歴史の錨の同じ輪にもあるものは数えない。
+ * 作った年の形は、組み立てるときに検査してある。より新しい年の形は、吸着した頂点が吸着先と動いた
+ * 結果で、利用者が見た並びが無い。そこで、保存された座標を読み込みと同じく短いほうでつなぎ、
+ * 180 度以上の辺を探す。1 つ古い歴史の錨の同じ輪にもあるものは数えない。
  *
- * `onlyKeys` を渡すと、その鍵の輪だけを測る（もとからある系列に、この確定で足した輪。{@link bornRingLongEdgeViolations}）。
+ * `onlyKeys` を渡すと、そのキーの輪だけを調べる（{@link bornRingLongEdgeViolations}）。
  */
 function bornRunUnstorable(
   history: FeatureHistory,
@@ -632,7 +593,8 @@ function bornRunUnstorable(
     return hasLongEdge(closed ? unwrapRingClosed(coordinates) : unwrapRing(coordinates), closed);
   };
   return vertexRunsOf(feature).some(({ key, ids, closed, circling }) => {
-    // 一周の輪は、閉じる辺が 1 周先へ渡るのが正しい形。一周しなくなった輪は {@link introducedRingFlaw} が見る。
+    // 一周の輪は、閉じる辺が 1 周先へ渡るのが正しい。一周しなくなった輪は
+    // {@link introducedRingFlaw} が見る。
     if (circling) return false;
     if (onlyKeys !== undefined && !onlyKeys.has(key)) return false;
     if (!unstorable(ids, entry.anchor.snapshot.vertices, closed)) return false;
@@ -642,12 +604,12 @@ function bornRunUnstorable(
 }
 
 /**
- * 地物 `featureId` に **この確定で足した輪**（編集の前の同じ年の記録に無い輪）が、より新しい年の歴史の錨で保存できない形に
- * なるなら、その年の違反を返す（B671。穴・飛び地の追加で、配置した点が既存の頂点へ吸着した確定）。
+ * 地物 `featureId` にこの確定で足した輪が、より新しい年に保存できない形になるなら、
+ * その年の違反を返す。
  *
- * 足した輪が参照する既存の頂点は、より新しい年に吸着先と同じ位置になる（追加した地物と同じ決まり）。吸着先がその年に
- * 遠くにあると、表示中の年には正しい輪の辺が経度の差 180 度以上になる。{@link longEdgeViolationsIntroduced} は、編集の前に
- * 無かった輪を比べる相手が無いので見ない。追加した地物と同じ測り方（{@link bornRunUnstorable}）を、足した輪にだけ当てる。
+ * 足した輪が吸着した頂点は、より新しい年に吸着先と動く。吸着先が遠くへ動くと、辺の経度の差が
+ * 180 度以上になる。{@link longEdgeViolationsIntroduced} は、前に無かった輪には比べる相手が
+ * 無いので見ない。
  */
 export function bornRingLongEdgeViolations(
   before: DomainProject,
@@ -658,7 +620,7 @@ export function bornRingLongEdgeViolations(
   const calendar = getCalendar(after.settings.calendarId);
   const out: RingHierarchyGateViolation[] = [];
   for (const { history, priorHistory, entry } of changedAnchorEntries(before, after)) {
-    // この確定で生まれた系列は {@link longEdgeViolationsIntroduced} が同じ測り方で見る。
+    // この確定で生まれた系列は {@link longEdgeViolationsIntroduced} が見る。
     if (priorHistory === undefined) continue;
     const feature = entry.anchor.snapshot.features.find((f) => f.id === featureId);
     if (feature === undefined) continue;
@@ -674,8 +636,8 @@ export function bornRingLongEdgeViolations(
 }
 
 /**
- * 両端が重なる輪を削ったとき、土地を検算した並びと、その時点の座標。その年に削っていなければ、より古い年に削った
- * もののうち、いちばん新しいもの（`carried`）を返す。
+ * 両端が重なる輪を削ったときに確かめた並びと、その時点の座標。その年に削っていなければ、
+ * より古い年に削ったもののうち最も新しいもの（`carried`）を返す。
  */
 export type JoinedRingAt = (id: FeatureId, at: TimePoint, ring: string) =>
   { readonly run: VertexRun<VertexId>; readonly carried: boolean } | undefined;
@@ -686,29 +648,28 @@ function spansWorld(coordinates: readonly WorldCoordinate[]): boolean {
   return quantizeScalar(Math.max(...lons) - Math.min(...lons)) >= LONGITUDE_PERIOD;
 }
 
-/** {@link longEdgeViolationsIntroduced} が、番号の変わった頂点と半周以上の移動を読むための手がかり。 */
+/** {@link longEdgeViolationsIntroduced} が、番号の変わった頂点と半周以上の移動を読むための情報。 */
 export type LongEdgeHints = IntroducedLongEdgeHints<VertexId> & {
   readonly joinedRingAt?: JoinedRingAt | undefined;
   /** 土地の側を入れ替えた面情報。極の線を反対の向きに進むので、前の並びとは比べない。 */
   readonly flipped?: FeatureId;
-  /** 分割・穴あけをした元の地物。東西の端が重なる輪は、切ると端どうしがつながり、前の経度の並びでは測れない。 */
+  /**
+   * 分割・穴あけをした元の地物。東西の端が重なる輪は、切ると端どうしがつながり、
+   * 前の経度の並びでは測れない。
+   */
   readonly carved?: FeatureId;
 };
 
 /**
- * `before`（編集の前）から `after`（確定しようとしている姿）で、**経度の差が 180 度以上の辺が新しくできた**
- * 面情報・線情報を返す（B625・B626。技術方針 §6.8）。空なら通す。
+ * `before` から `after` で、経度の差が 180 度以上の辺が新しくできた面と線を返す。空なら通す。
  *
- * 保存形式は隣り合う頂点を短いほうで結ぶので、180 度以上の辺は保存や表示で反対回りの辺になる。確定した後の
- * 座標だけを見てもその辺は短く見えるので、編集の前の同じ年の同じ輪と比べる（`introducedLongEdgeStartIndexes`。
- * 長さの判定は `geo/long-edge.ts` の 1 本）。
+ * 保存した形は隣り合う頂点を短いほうで結ぶので、180 度以上の辺は反対回りになる。確定した後の
+ * 座標だけでは短く見えるので、編集の前の同じ年の同じ輪と比べる
+ * （`introducedLongEdgeStartIndexes`）。
  *
- * 見る範囲はほかの関門と同じ「参照が変わった系列の、参照が変わった錨」（{@link changedAnchorEntries}）。確定の
- * 結果そのものを比べるので、掴んでいない隣の地物の辺（共有頂点の移動、境の途中の一直線上の頂点の削除）も、
- * より新しい年の歴史の錨へ引き継いだ形も、同じ 1 本で見る。どの錨へ引き継ぐかの決まりを、ここで持たない。
- * 編集の前に無かった輪（この確定で作った形）は比べる相手が無いので見ない。作る操作は、形を組む所で断る。この確定で
- * 生まれた系列（追加した地物、分割・穴あけで新しくできた地物）は、より新しい年の歴史の錨の形だけを別の測り方で見る
- * （{@link bornRunUnstorable}）。
+ * 調べるのは変わった歴史の錨（{@link changedAnchorEntries}）なので、共有頂点で動いた隣の辺や、
+ * より新しい年へ引き継いだ形も含む。編集の前に無かった輪は、形を組み立てるときに検査するので
+ * 見ない。この確定で生まれた系列は、より新しい年の形だけを {@link bornRunUnstorable} で見る。
  */
 export function longEdgeViolationsIntroduced(
   before: DomainProject,
@@ -745,14 +706,16 @@ export function longEdgeViolationsIntroduced(
         if (coordinates === undefined || oldCoordinates === undefined) return false;
         // 形の変わらない輪は測らない（名前の変更や、隣の輪だけが変わった錨）。
         if (sameCoordinates(coordinates, oldCoordinates)) return false;
-        // 土地の計算か利用者の変換で、世界を一周する輪が普通の輪に（またはその逆に）替わった。辺ごとの対応が無いので、結果だけを測る。
-        // 北極から南極まで届く面の土地の側を入れ替えた輪も同じ。
+        // 世界を一周する輪が普通の輪に（またはその逆に）替わると、辺ごとの対応が無いので、
+        // 結果だけを測る。北極から南極まで届く面の、土地の側を入れ替えた輪も同じ。
         if (oldRun.circling !== circling || hints.flipped === feature.id) return !circling && hasLongEdge(unwrapRingClosed(coordinates), true);
         if (hints.carved === feature.id && !circling && spansWorld(oldCoordinates)) return hasLongEdge(unwrapRingClosed(coordinates), true);
         const joined = hints.joinedRingAt?.(feature.id, at, key);
-        // その年に削っていない輪も、削った年の輪の頂点に付いて動いたものなら、元の輪の枠には載らない。
+        // その年に削っていない輪も、削った年の輪の頂点に付いて動いたものなら、
+        // 元の輪とは比べられない。
         if (joined !== undefined && !(joined.carried && keepsLongitudeFrame({ ids: oldIds, coordinates: oldCoordinates }, { ids, coordinates }, hints))) {
-          // 元の切れ目で 1 周離れていた点も、新しい輪の上では同じ周にある。つないだ辺と、その後の移動を分けて測る。
+          // 元の切れ目で 1 周離れていた点も、新しい輪の上では同じ周にある。つないだ辺と、
+          // その後の移動を分けて測る。
           return hasLongEdge(unwrapRingClosed(joined.run.coordinates), true) ||
             introducedLongEdgeStartIndexes(joined.run, { ids, coordinates }, true).length > 0;
         }
@@ -765,8 +728,8 @@ export function longEdgeViolationsIntroduced(
 }
 
 /**
- * 極に触れる角をそろえた後も、そろっていない輪が残っている面情報（技術方針 §6.27）。空なら通す。編集の前から同じ輪があった
- * ものは数えない。
+ * 極に触れる角をそろえた後も、そろっていない輪が残っている面。空なら通す。編集の前から同じ
+ * 輪があったものは数えない。
  */
 export function unalignedPoleViolations(before: DomainProject, after: DomainProject): RingHierarchyGateViolation[] {
   const calendar = getCalendar(after.settings.calendarId);
@@ -774,7 +737,10 @@ export function unalignedPoleViolations(before: DomainProject, after: DomainProj
     gateViolation(feature, at, [], BREAK_OF_POLE_PROBLEM[problem], after.histories, calendar));
 }
 
-/** 閉じない輪は、形の確定（`confirmShape`・`addRing`）と、辺の長さの検査が先に断る。ここでは種類を分けない。 */
+/**
+ * 閉じない輪は、形の確定（`confirmShape`・`addRing`）と辺の長さの検査が先に断るので、
+ * ここでは種類を分けない。
+ */
 const BREAK_OF_POLE_PROBLEM = {
   [POLE_CORNER_PROBLEM.PolesAdjacent]: RING_BREAK.PolesAdjacent,
   [POLE_CORNER_PROBLEM.NoArea]: RING_BREAK.NoArea,
@@ -788,12 +754,12 @@ function isSymmetric(kind: RingViolation['kind']): boolean {
 }
 
 /**
- * 違反 1 件の見分けの鍵（種類・環・相手の環）。対称な違反は 2 つの環を並べ替えて、
- * 「A が B と重なる」と「B が A と重なる」を同じ違反と読む。
+ * 違反 1 件のキー（種類・輪・相手の輪）。「A が B と重なる」と「B が A と重なる」は同じ
+ * キーにする。
  */
 export function violationKey(v: RingViolation): string {
-  // 環の id は任意の文字列を許すので、区切りでつなぐと別の組が同じ鍵になりうる（B308）。
-  // 相手の環が無い場合（null）と空文字の id も区別する。
+  // 輪の ID は任意の文字列なので、区切りでつなぐと別の組が同じキーになりうる。相手の輪が無い
+  // 場合と、空文字の ID も区別する。
   const related = v.relatedRingId === undefined ? null : String(v.relatedRingId);
   if (isSymmetric(v.kind) && related !== null) {
     const [x, y] = [String(v.ringId), related].sort();
@@ -803,11 +769,8 @@ export function violationKey(v: RingViolation): string {
 }
 
 /**
- * 「親の外へ出る」違反の 2 つの種類（**交わる**＝はみ出す／**完全に外**）を 1 つにまとめたもの
- * （増分 8E の再手直し。再検証 2-1）。U07 は同じ（子の環・親の環）の組でも、交わるなら
- * `*-crosses-parent`、完全に外なら `*-not-contained` と別の種類で記録する。種類までキーに含めていた
- * 以前の版は、外へ出ていた穴を 1 頂点ずつ戻す途中（完全に外 → はみ出す。**改善した状態**）を
- * 「後にだけある違反」と判定して拒否していた。
+ * 「親の外へ出る」違反の 2 つの種類（はみ出す・完全に外）を 1 つにまとめる表。種類まで比べると、
+ * 外へ出ていた穴を 1 頂点ずつ戻す途中（完全に外 → はみ出す）が新しい違反になってしまう。
  */
 const OUTSIDE_PARENT_KIND: Partial<Record<RingViolation['kind'], string>> = {
   [RING_VIOLATION.HoleCrossesParent]: 'hole-outside-parent',
@@ -816,15 +779,13 @@ const OUTSIDE_PARENT_KIND: Partial<Record<RingViolation['kind'], string>> = {
   [RING_VIOLATION.NestedTerritoryNotContained]: 'nested-territory-outside-parent',
 };
 
-/** 「完全に外」の種類（はみ出す → 完全に外 は **悪化** なので、引き続き新しい破損と読む）。 */
+/** 「完全に外」の種類。はみ出す → 完全に外 は悪化なので、新しい違反とする。 */
 const FULLY_OUTSIDE_KINDS: ReadonlySet<RingViolation['kind']> = new Set([
   RING_VIOLATION.HoleNotContained,
   RING_VIOLATION.NestedTerritoryNotContained,
 ]);
 
-/**
- * 違反 1 件のゆるい鍵: {@link violationKey} と同じだが、「親の外へ出る」の 2 種類を 1 つに寄せる。
- */
+/** {@link violationKey} と同じだが、「親の外へ出る」の 2 種類を 1 つにまとめる。 */
 export function looseViolationKey(v: RingViolation): string {
   const merged = OUTSIDE_PARENT_KIND[v.kind];
   return merged === undefined
@@ -839,11 +800,11 @@ export interface PriorViolationKeys {
 }
 
 /**
- * 編集の後の違反 1 件が **新しい破損** か。
- *   - 同じ組の「親の外へ出る」違反が前に無かった → 新しい
- *   - 前と同じ鍵 → 新しくない（もとからある）
- *   - 同じ組で種類だけ変わった: はみ出す → 完全に外（悪化）は新しい、完全に外 → はみ出す
- *     （戻している途中。良くなった）は新しくない
+ * 編集の後の違反が、新しくできたものか。
+ *
+ * - 前と同じキーがあれば、新しくない。
+ * - 「親の外へ出る」違反が同じ組で前にもあれば、はみ出す → 完全に外 だけを新しいとする。
+ * - ほかは新しい。
  */
 export function isNewViolation(v: RingViolation, prior: PriorViolationKeys): boolean {
   if (!prior.loose.has(looseViolationKey(v))) return true;
@@ -869,7 +830,10 @@ function breakOf(v: RingViolation, shape: Shape): RingBreak {
   return ringBreakOf(v.kind, shape.rings.find((r) => r.id === v.ringId)?.kind === RING_KIND.Hole);
 }
 
-/** 違反の種類の壊れ方。`hole` は、違反した環が穴か。穴・飛び地を描いている途中の知らせも使う。 */
+/**
+ * 違反の種類に対応する壊れ方。`hole` は、違反した輪が穴かどうかを示す。穴・飛び地を描いている途中の
+ * 通知にも使う。
+ */
 export function ringBreakOf(kind: RingViolation['kind'], hole: boolean): RingBreak {
   switch (kind) {
     case RING_VIOLATION.SiblingsOverlap:
@@ -893,7 +857,10 @@ function isGateViolation(v: unknown): v is RingHierarchyGateViolation {
   );
 }
 
-/** 編集する地物がその年に存在しないときの、時刻の断りの印（`consistency-binding.ts` の `checkTimeOverExisting`）。 */
+/**
+ * 編集する地物がその年に存在しないときの、断りの印（`consistency-binding.ts` の
+ * `checkTimeOverExisting`）。
+ */
 export const FEATURE_ABSENT_AT_TIME = 'featureNotEffectiveAtTime';
 
 interface FeatureAbsent {
@@ -907,8 +874,8 @@ function isFeatureAbsent(v: unknown): v is FeatureAbsent {
 }
 
 /**
- * 断られた結果に「どの編集だったか」を付けた写しを返す（削除の経路が使う。文の動詞を
- * 「動かした」から「消すと」へ替えるため）。この関門の違反でなければ元のまま返す。
+ * 断られた結果に、どの種類の編集だったかを付けた写しを返す。メッセージの表現を編集の種類に
+ * 合わせるため。この検査の違反でなければ、そのまま返す。
  */
 export function tagRejectionOperation(
   rejected: RejectedResult,
@@ -926,10 +893,9 @@ export function tagRejectionOperation(
 }
 
 /**
- * 重なりの解決の画面で適用が断られたときに出す文（B468）。この関門で断ったなら、壊れ方と面と年に続けて
- * 「残す地物の選び方を変えるか、キャンセルして形を直す」と言う。道具ごとの結び（「交わらない位置まで動かして
- * ください」など）は、選び方を変えれば確定できる場面で次の手を狭く言ってしまう。ほかの断りは
- * {@link editRejectionMessage} と同じ文。
+ * 重なりの解決で適用が断られたときのメッセージ。この検査で断ったなら「残す地物の選び方を変えるか、
+ * キャンセルして形を直す」と案内する。「交わらない位置まで動かしてください」などの文では、選び方を
+ * 変えれば確定できることが伝わらない。ほかの場合は {@link editRejectionMessage} と同じ。
  */
 export function resolutionRejectionMessage(rejected: RejectedResult): string {
   const first = Array.isArray(rejected.detail) ? rejected.detail.find(isGateViolation) : undefined;
@@ -943,8 +909,7 @@ export function resolutionRejectionMessage(rejected: RejectedResult): string {
 }
 
 /**
- * 編集が断られたときに状態行へ出す文。この関門で断ったなら、壊れ方と **どの面のどの年の
- * 形か** を添えた具体的な理由を、地物がその年に存在しないならその年を、そうでなければ確定の手続きの文をそのまま出す。
+ * 編集が断られたときに状態行へ出す文。この検査で断ったなら、壊れ方と、どの面のどの年の形かを示す。
  */
 export function editRejectionMessage(rejected: RejectedResult): string {
   const detail = rejected.detail;
@@ -958,7 +923,7 @@ export function editRejectionMessage(rejected: RejectedResult): string {
   if (!Array.isArray(detail)) return rejected.message;
   const first = detail.find(isGateViolation);
   if (first === undefined) {
-    // 共有頂点の座標の食い違いで断った形（B426）。どの地物のどの年かを言う。
+    // 共有頂点の座標の食い違いで断った形。どの地物のどの年かを言う。
     const divergence = detail.find(isVertexDivergence);
     if (divergence === undefined) return rejected.message;
     const year = formatTimePoint(divergence.at);

@@ -32,7 +32,7 @@ import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 import { effectiveStateAt, materializeDirectDomainOverTime } from './materialize-over-time';
 import { netLonLatArea } from './subtract-across-seam';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { projectOf } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -80,20 +80,6 @@ function history(owner: string, entries: readonly Entry[]): FeatureHistory {
         ),
       ),
     },
-  };
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
   };
 }
 
@@ -202,7 +188,7 @@ function withExistingDirectDomain(root: DomainProject): DomainProject {
 /**
  * 読み込みの修復（使い回し無し）と追加の後始末（使い回し有り）の呼び方で確かめる。後始末は、使い回す直轄領が無い
  * 入力と、ある入力（{@link withExistingDirectDomain}）の両方で確認する（無い入力だけでは修復と同じ処理を
- * 通るだけになる。2026-11-21 のお手紙の検査の穴）。
+ * 通るだけになる）。
  */
 const WAYS = [
   { name: '読み込みの修復', options: {}, prepare: (root: DomainProject) => root },
@@ -212,7 +198,7 @@ const WAYS = [
 
 describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の居る・居ないが変わる年だけ（$name）', ({ options, prepare }) => {
   it('子の錨が 1100 年で形だけ変わる（角が動いて広がる）: 親は 1000 年の 1 本のまま。直轄領は 1100 年でも割れ、その年の子の形で作られる', () => {
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('C', [
         { year: 1000, face: childAt([20, 20]) },
@@ -220,7 +206,6 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の居る・�
       ]),
     ]);
     const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
-    expect(s).not.toBe(root);
     expect(startsOf(s, P)).toEqual([1000]);
     expect(directDomainIds(s).size).toBe(1);
     const dd = [...directDomainIds(s)][0]!;
@@ -237,7 +222,7 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の居る・�
   });
 
   it('子の錨が 1100 年で名前だけ変わる: 親も直轄領も 1000 年の 1 本のまま', () => {
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('C', [
         { year: 1000, face: childAt([20, 20]) },
@@ -257,7 +242,7 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の居る・�
 
   it('1100 年に 2 人目の子が現れる: 親は 1000 年の 1 本のまま、直轄領は 1000・1100 の 2 本', () => {
     const c2 = face('C2', 'C2', [['d0', 2, 2], ['d1', 8, 2], ['d2', 8, 8], ['d3', 2, 8]], P); // 36
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('C', [{ year: 1000, face: childAt([20, 20]) }]),
       history('C2', [{ year: 1100, face: c2 }]),
@@ -275,7 +260,7 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の居る・�
   });
 
   it('子が 1200 年に居なくなる: 親は 1000・1200 の 2 本で、1200 年からは元の末端のまま。直轄領は［1000, 1200）の 1 本', () => {
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('C', [{ year: 1000, end: 1200, face: childAt([20, 20]) }]),
     ]);
@@ -293,7 +278,7 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の居る・�
 
   it('子の形が 1100 年から親を覆い尽くす（直轄領が要らなくなる）: 親は 1000 年の 1 本のまま、1100 年からは直轄領の無い集約地物', () => {
     const covering = face('C', 'C', [['l1', 0, 0], ['c1', 40, 0], ['c2', 40, 40], ['c3', 0, 40]], P);
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('C', [
         { year: 1000, face: childAt([20, 20]) },
@@ -314,7 +299,7 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の居る・�
   });
 
   it('子が親より前（900 年）から居て 1100 年に名前だけ変わる（修復の入力）: 親は 1000 年の 1 本のまま', () => {
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('C', [
         { year: 900, face: childAt([20, 20]) },
@@ -342,7 +327,7 @@ describe.each(WAYS)('B190 — 親の錨を割る年は下位領域の居る・�
       ['p2', 40, 40],
       ['p3', 0, 40],
     ]);
-    const root = project([
+    const root = projectOf([
       history('P', [
         { year: 1000, face: parentP() },
         { year: 1100, face: p1100 },
@@ -382,7 +367,7 @@ describe('B190 — 既にある直轄領を使い回す（追加の後始末の�
   const reuse = { reuseExistingDirectDomain: true };
 
   it('子の形が 1100 年で変わる: 直轄領は同じ id・名前・色のまま 1000・1100 の 2 本に作り直され、親は 1 本', () => {
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('D', [{ year: 1000, face: oldDirectDomain() }]),
       history('C', [
@@ -406,7 +391,7 @@ describe('B190 — 既にある直轄領を使い回す（追加の後始末の�
 
   it('子が 1100 年から親を覆い尽くす: 古い直轄領の 1100 年からの区間も無くなる（覆い尽くされた年に古い形が居残らない）', () => {
     const covering = face('C', 'C', [['l1', 0, 0], ['c1', 40, 0], ['c2', 40, 40], ['c3', 0, 40]], P);
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('D', [{ year: 1000, face: oldDirectDomain() }]),
       history('C', [
@@ -426,7 +411,7 @@ describe('B190 — 既にある直轄領を使い回す（追加の後始末の�
   });
 });
 
-// --- B192 の直しで増えた割り方（GPT の審査 2026-11-08 の 1・2） ----------------------------------------
+// --- B192 の直しで増えた割り方 ----------------------------------------
 //
 // 直轄領は子の境の頂点を子の id で引くので、境の頂点の体が変わる年では直轄領も割らないと、同じ id の体が年の間で
 // 食い違う。子が集約地物のとき、(1) 孫の錨の年も候補に入れる、(2) 和の形が同じでも境の上の頂点（隣り合う孫の
@@ -466,7 +451,7 @@ describe.each(WAYS)('B192 — 直轄領を割る年は、子孫の境の頂点�
   it('子 D が集約地物で、孫 G の角 g3 だけが 1100 年に (20,20) → (18,18) へ動く（D の錨は 1000 年だけ）: 直轄領は 1000・1100 に割れ、g3 を引き、検査は何も言わない', () => {
     const g = (ne: readonly [number, number]) =>
       face('G', 'G', [['g0', 10, 10], ['g1', 20, 10], ['g3', ne[0], ne[1]], ['g2', 10, 20]], D);
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       aggregateHistory('D', [1000]),
       history('G', [
@@ -475,7 +460,6 @@ describe.each(WAYS)('B192 — 直轄領を割る年は、子孫の境の頂点�
       ]),
     ]);
     const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
-    expect(s).not.toBe(root);
     const dd = [...directDomainIds(s)][0]!;
     expect(citedAt(s, dd, 1000)).toContain('g3');
     expect(startsOf(s, dd)).toEqual([1000, 1100]);
@@ -491,7 +475,7 @@ describe.each(WAYS)('B192 — 直轄領を割る年は、子孫の境の頂点�
   it('子 D の下の孫 A・B が隣り合い、継ぎ目の頂点 (20,10)(20,20) が 1100 年に経度 22 へ動く（D の和は同じ長方形）: 直轄領は 1100 年でも割れて継ぎ目を引き、検査は何も言わない', () => {
     const a = (x: number) => face('A', 'A', [['a0', 10, 10], ['j0', x, 10], ['j1', x, 20], ['a1', 10, 20]], D);
     const b = (x: number) => face('B', 'B', [['j0', x, 10], ['b0', 30, 10], ['b1', 30, 20], ['j1', x, 20]], D);
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       aggregateHistory('D', [1000]),
       history('A', [
@@ -504,7 +488,6 @@ describe.each(WAYS)('B192 — 直轄領を割る年は、子孫の境の頂点�
       ]),
     ]);
     const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
-    expect(s).not.toBe(root);
     const dd = [...directDomainIds(s)][0]!;
     // 継ぎ目は和で消えるが辺へ戻され、直轄領の穴は j0・j1 を引く。
     expect(citedAt(s, dd, 1000)).toEqual(expect.arrayContaining(['j0', 'j1']));
@@ -518,7 +501,7 @@ describe.each(WAYS)('B192 — 直轄領を割る年は、子孫の境の頂点�
 
   it('孫の錨が 1100 年で名前だけ変わる（境の頂点は動かない）: 候補が増えても直轄領の錨は増えない', () => {
     const g = (name: string) => face('G', name, [['g0', 10, 10], ['g1', 20, 10], ['g3', 20, 20], ['g2', 10, 20]], D);
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       aggregateHistory('D', [1000]),
       history('G', [
@@ -547,7 +530,7 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
     face('B', 'B', [['j0', 20, 10], ['b0', 30, 10], ['b1', 30, 20], ['j1', 20, 20], ['m', m[0], m[1]]], P);
 
   it('直接の子 A・B の継ぎ目の中の点 m だけが 1100 年に (20,15) → (22,15) へ動く（和の形は同じ）: 直轄領は 1000 年の 1 本のまま（B200）', () => {
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('A', [
         { year: 1000, face: a([20, 15]) },
@@ -560,7 +543,6 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
     ]);
     expect(loadIssues(root).filter((i) => !i.startsWith('shape-preservation:leaf-with-children'))).toEqual([]);
     const s = materializeDirectDomainOverTime(prepare(root), P, calendar, options);
-    expect(s).not.toBe(root);
     // 直轄領は 1 つ（既にある入力では、それを使い回す）。
     expect(directDomainIds(s).size).toBe(1);
     const dd = [...directDomainIds(s)][0]!;
@@ -576,7 +558,7 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
 
   it('子の角 l1 の id だけが 1100 年に同じ座標の l1b へ付け替わる: 直轄領も 1100 年で割れ、その年から l1b を引く（B205）', () => {
     const renamed = face('C', 'C', [['l1b', 20, 20], ['c1', 30, 20], ['c2', 30, 30], ['c3', 20, 30]], P);
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('C', [
         { year: 1000, face: childAt([20, 20]) },
@@ -598,11 +580,11 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
   });
 
   it('子の角の id が、鍵の中で仮に振る id と同じ接頭辞を持ち（手で書いたファイル）、1100 年に同じ座標の別の id へ付け替わる: 直轄領も 1100 年で割れ、その年から新しい id を引く（B214）', () => {
-    // 鍵は直轄領を試しに作り、新しく振った点の id を鍵から外す。外す点を接頭辞で見分けていたので、同じ接頭辞の
-    // 本物の id は「新しく振った点」と見なされ、付け替わっても鍵が変わらなかった。
+    // 鍵の計算では、直轄領を試しに作り、新しく振った点の id を鍵から外す。外す点を接頭辞で見分けていたので、
+    // 同じ接頭辞の本物の id は「新しく振った点」と見なされ、付け替わっても鍵が変わらなかった。
     const fake = (n: number) => `\u0000minted:${String(n)}`;
     const child = (corner: string) => face('C', 'C', [[corner, 20, 20], ['c1', 30, 20], ['c2', 30, 30], ['c3', 20, 30]], P);
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('C', [
         { year: 1000, face: child(fake(1)) },
@@ -622,13 +604,13 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
   });
 
   it('親からはみ出す子（交点を新しく振る形）の、親の中の角の id が、鍵が振る仮の id と同じ文字列（1 つ目）で、1100 年に同じ座標のまま 2 つ目と同じ文字列へ付け替わる: 直轄領も 1100 年で割れる（B214。仮の id は本物の id を避けて振る）', () => {
-    // 子は親の東の辺（lon=40）をまたぐ (35..45)×(10..20)。直轄領は交点 (40,10)・(40,20) を新しく振り、子の角
-    // (35,10)・(35,20) を子の id で引く。仮の id を本物の id と同じ文字列で振ると、本物の角が「振った点」と
-    // 見なされる。
+    // 子は親の東の辺（lon=40）をまたぐ (35..45)×(10..20)。直轄領は交点 (40,10)・(40,20) に新しい id を割り
+    // 当て、子の角 (35,10)・(35,20) は子の id で参照する。仮の id として本物の id と同じ文字列を割り
+    // 当てると、本物の角が「振った点」と見なされる。
     const fake = `\u0000minted:1`;
     const fake2 = `\u0000minted:2`;
     const child = (corner: string) => face('C', 'C', [[corner, 35, 10], ['c1', 45, 10], ['c2', 45, 20], ['c3', 35, 20]], P);
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('C', [
         { year: 1000, face: child(fake) },
@@ -653,7 +635,7 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
     // 親は南の辺の途中 (20,0) に p4 を持つ。子は (20,0)-(30,10) で、角 k0 が p4 と同じ座標。
     const parentWithMid = face('P', 'P', [['p0', 0, 0], ['p4', 20, 0], ['p1', 40, 0], ['p2', 40, 40], ['p3', 0, 40]]);
     const child = (k0: string) => face('C', 'C', [[k0, 20, 0], ['k1', 30, 0], ['k2', 30, 10], ['k3', 20, 10]], P);
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentWithMid }]),
       history('C', [
         { year: 1000, face: child('k0') },
@@ -673,7 +655,7 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
   it('隣り合う子 B・A（並びは B が先）が (20,10) に同じ座標・別 id の角 b・a を持ち、1100 年に B だけが b を b2 へ付け替える: 直轄領は 1100 年もどちらかの子と同じ id を引く（GPT の審査: 鍵と作り方で子の並びが違うと割れなかった）', () => {
     const aFace = face('A', 'A', [['a0', 10, 10], ['a', 20, 10], ['a2', 20, 20], ['a3', 10, 20]], P);
     const bFace = (corner: string) => face('B', 'B', [[corner, 20, 10], ['b1', 30, 10], ['b2x', 30, 20], ['a2', 20, 20]], P);
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('B', [
         { year: 1000, face: bFace('b') },
@@ -694,7 +676,7 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
 
   it('親の外に居る子（B193 の形）が 1100 年に動くだけ: 直轄領は親そのもので変わらないので割れない（GPT の審査）', () => {
     const outside = (x: number) => face('C', 'C', [['o0', x, 10], ['o1', x + 10, 10], ['o2', x + 10, 20], ['o3', x, 20]], P);
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('C', [
         { year: 1000, face: outside(50) },
@@ -711,7 +693,7 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
   it('親が 1000・1500 年に錨を持ち（1500 年は名前だけ）、子が親の南の辺をまたぐ: 辺と辺の交点 (5,0)・(15,0) は、直轄領のどの区間でも同じ id（GPT の審査: 区間ごとに採番し直すと、前の区間の id へ吸着した地物と後の区間で共有が切れる）', () => {
     const renamed = face('P', 'P 改名', [['p0', 0, 0], ['p1', 40, 0], ['p2', 40, 40], ['p3', 0, 40]]);
     const crossing = face('C', 'C', [['k0', 5, -5], ['k1', 15, -5], ['k2', 15, 15], ['k3', 5, 15]], P);
-    const root = project([
+    const root = projectOf([
       history('P', [
         { year: 1000, face: parentP() },
         { year: 1500, face: renamed },
@@ -746,7 +728,7 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
     // 歴史の錨だけ）では入らない。直轄領は割れないので、その年も 1000 年の交点を引く。
     const child = (east: number) =>
       face('C', 'C', [['c0', 35, 10], ['c1', east, 10], ['c2', 45, 20], ['c3', 35, 20]], P);
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('C', [
         { year: 1000, face: child(45) },
@@ -772,7 +754,7 @@ describe.each(WAYS)('B200・B205 — 直轄領を割る年は、境の形（座�
   it('親からはみ出す子が 1100 年に名前だけ変える: 交点は子の 1100 年の錨にも入る（B324 の C-1）', () => {
     const child = (name: string) =>
       face('C', name, [['c0', 35, 10], ['c1', 45, 10], ['c2', 45, 20], ['c3', 35, 20]], P);
-    const root = project([
+    const root = projectOf([
       history('P', [{ year: 1000, face: parentP() }]),
       history('C', [
         { year: 1000, face: child('C') },

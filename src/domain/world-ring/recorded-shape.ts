@@ -1,7 +1,6 @@
-// 記録された形（輪と頂点の番号）を、世界を一周する輪郭を含めて測る。面積・内外・輪の傷。
-//
-// 普通の輪だけの形は `hierarchy/resolve-shape.ts` の `resolveLeafShape` が平らな多角形へ直す。一周の輪を持つ形は
-// 平らな多角形では書けないので、そちらは断り、ここの関数が種類と極の側ごと読む（技術方針 §6.27）。
+// 記録した形の、面積・内外・輪の不備を調べる。世界を一周する輪は平らな多角形にできないので、
+// `hierarchy/resolve-shape.ts` の `resolveLeafShape` は受け付けない。ここの関数は、種類と極の側ごと
+// 読む（技術方針 §6.27）。
 
 import type { WorldCoordinate } from '../coordinate';
 import { ringAreaKm2 } from '../geo/geodesy';
@@ -39,8 +38,8 @@ function recordedRingAreaKm2(ring: Ring, resolve: VertexLookup, geoParams: GeoPa
 }
 
 /**
- * 輪の並びの合計の面積（km²）。領土の輪を足し、穴の輪を引く（符号は頂点の回る向きでなく輪の種別で決める）。
- * 穴が領土を上回るときも、差をそのまま返す。
+ * 輪の面積の合計（km²）。領土を足し、穴を引く。足すか引くかは輪の種類で決め、頂点の回る向きは
+ * 見ない。負になっても、そのまま返す。
  */
 export function polygonAreaKm2(rings: readonly Ring[], resolve: VertexLookup, geoParams: GeoParams): number {
   let territory = 0;
@@ -53,12 +52,15 @@ export function polygonAreaKm2(rings: readonly Ring[], resolve: VertexLookup, ge
   return territory - hole;
 }
 
-/** 形の合計の面積（km²）。{@link polygonAreaKm2} に任せる。 */
+/** 形の面積（km²）。 */
 export function shapeAreaKm2(shape: Shape, resolve: VertexLookup, geoParams: GeoParams): number {
   return polygonAreaKm2(shape.rings, resolve, geoParams);
 }
 
-/** 記録された形を、輪の種類と極の側を保ったまま計算用の面に直す。頂点または穴の親が取得できなければ undefined。 */
+/**
+ * 記録した形を、輪の種類と極の側を残したまま、計算用の面にする。頂点か穴の親が取得できなければ
+ * undefined。
+ */
 export function resolveWorldArea(shape: Shape, store: VertexStore): WorldArea | undefined {
   const pieces = leafShapePieces(shape);
   if (pieces === undefined) return undefined;
@@ -76,14 +78,14 @@ export function resolveWorldArea(shape: Shape, store: VertexStore): WorldArea | 
   return shapeCirclesWorld(shape) ? sharedArea(out) : out;
 }
 
-/** {@link sharedArea} が覚える面の数。1 回の確定で行き来する面（削る前と後、相手、その写し）が入る数にする。 */
+/** {@link sharedArea} が覚える数。1 回の確定で使う面（前と後、相手、その写し）が入る数。 */
 const SHARED_AREAS = 8;
 /** 最近読んだ、一周の輪を持つ面。新しい順。 */
 const recentAreas: WorldArea[] = [];
 
 /**
- * 直近に読んだ面と輪の種類・並び・座標がすべて同じなら、その面を返す。重なりの検出・削り・確定前の検査は、同じ
- * 記録をそれぞれ読み直す。面ごとのキャッシュ（展開・共通部分）をそれらの間で使い回せるようにする（B820）。
+ * 直近の面と中身が全部同じなら、そちらを返す。同じ記録を何度も読むので、面ごとに保存した計算結果を
+ * 使い回すため。
  */
 function sharedArea(area: WorldArea): WorldArea {
   const at = recentAreas.findIndex((known) => sameArea(known, area));
@@ -111,7 +113,7 @@ function sameRing(a: WorldRing, b: WorldRing): boolean {
   });
 }
 
-/** 記録の輪 `ring` を、その頂点の座標 `points` で {@link circlingFlaws} に掛ける。一周の輪でなければ undefined。 */
+/** 輪 `ring` を {@link circlingFlaws} で調べる。一周の輪でなければ undefined。 */
 export function circlingRingFlaws(ring: Ring, points: readonly WorldCoordinate[]): RingFlaws | undefined {
   return ring.circlingSide === undefined ? undefined : circlingFlaws(circlingRing(points, ring.circlingSide));
 }
@@ -119,8 +121,8 @@ export function circlingRingFlaws(ring: Ring, points: readonly WorldCoordinate[]
 /**
  * 一周の輪の傷の数。一周しなければ undefined。
  *
- * 1 周分だけを見ると、入り江が端の外へ出て隣の周の海岸線と交わる形を見落とす。続けて並べる周を 1 つ増やしたときに
- * 増えた交差を数えると、自分の周の中の交差と、隣の周との交差が 1 度ずつ入る。
+ * 1 周分だけでは、入り江が端の外へ出て、隣の周の海岸線と交わるのを見落とす。並べる周を
+ * 1 つ増やし、増えた交差の数を数える。
  */
 export function circlingFlaws(circling: CirclingRing): RingFlaws | undefined {
   if (!isReadableRing(circling)) return undefined;

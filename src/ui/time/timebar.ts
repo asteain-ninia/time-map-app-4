@@ -1,10 +1,4 @@
-// UI layer: 時刻レール（Timeline・AnchorLane）が使う、時刻と画素の写像の計算 (FR-60).
-//
-// All time↔screen math routes through U02 (domain/time): a view is a normalized
-// [min, max) window in WHOLE DAYS, mapped to screen pixels. Calendar constants /
-// normalization are NEVER re-implemented here — `normalize`/`denormalize` are the
-// single source (受け入れ基準 7). Pure + framework-free (NFR 5.8): inputs are
-// TimePoints + a Calendar + the pixel length; outputs are screen positions.
+// 時刻と画素の変換。暦の計算は domain/time の `normalize`・`denormalize` を使う。
 
 import type { Calendar } from '../../domain/time/calendar';
 import {
@@ -18,46 +12,30 @@ import {
 } from '../../domain/time/time-point';
 import { MAX_YEAR } from '../../domain/time/validate';
 
-/**
- * The time-bar view window: the normalized [min, max) range currently shown and
- * the pixel length of the axis. Zoom/scroll change `min`/`max`; the pixel length
- * comes from layout. Half-open like U09's intervals (start inclusive, end
- * exclusive).
- */
+/** 時間軸の表示範囲。始まりを含み、終わりを含まない。 */
 export interface TimeBarView {
-  /** The earliest time shown (top/left edge), in U02 normalized days. */
+  /** 左端（日数）。 */
   readonly min: Normalized;
-  /** The latest time shown (bottom/right edge), in U02 normalized days. */
+  /** 右端（日数）。 */
   readonly max: Normalized;
-  /** The axis length in screen pixels. */
+  /** 軸の長さ（px）。 */
   readonly pixelLength: number;
-  /** Only the full timeline’s final instant is also shown as an anchor on the right edge. */
+  /** 時間軸の終わりか。このときだけ、最後の日の歴史の錨も右端に出す。 */
   readonly includesTimelineEnd?: boolean;
 }
 
-/** Minimum span (days) a view may zoom IN to, so it never collapses to 0. */
+/** 拡大できる最小の幅（日）。 */
 export const MIN_VIEW_DAYS = 1;
-/** Wheel zoom factor per notch (>1 zooms out, <1 zooms in). */
+/** ホイール 1 目盛りの倍率。 */
 export const ZOOM_STEP = 1.2;
 /**
- * The normalized-day magnitude bound a transient view edge may reach, derived
- * from {@link MAX_YEAR} (単一真実源: the same bound `validate` enforces on every
- * persisted point). A persisted point spans at most `366 × MAX_YEAR` days from
- * the epoch (worst-case year length × the year bound), so every legitimate time
- * lies in `[-NORM_LIMIT, NORM_LIMIT]`.
- *
- * WHY the transient view must be clamped here — `denormalize` (normalized.ts)
- * walks year-by-year (O(|years|)), and `validate` only bounds PERSISTED points,
- * not a transient zoom window. Without this clamp, wheel zoom-out has no upper
- * limit: after ~100 notches the span exceeds many MAX_YEAR-days, the edge
- * denormalize walk balloons to millions of iterations, and the panel freezes for
- * seconds to minutes (第8波 LOW). Clamping the view into the SAME range that
- * validate guarantees keeps every denormalize call bounded.
+ * 表示範囲の端の上限（日数）。{@link MAX_YEAR} から決める。`denormalize` は 1 年ずつたどるので、
+ * 上限が無いと、縮小を続けたときに固まる。
  */
 export const NORM_LIMIT = 366 * MAX_YEAR;
-/** The widest span a view may zoom OUT to: the full `[-NORM_LIMIT, NORM_LIMIT]` range. */
+/** 縮小できる最大の幅。 */
 export const MAX_VIEW_DAYS = 2 * NORM_LIMIT;
-/** Build a view from min/max TimePoints + a pixel length (single U02 normalize). */
+/** 年の範囲と軸の長さから、表示範囲を作る。 */
 export function viewFromTimePoints(
   min: TimePoint,
   max: TimePoint,
@@ -71,17 +49,13 @@ export function viewFromTimePoints(
   };
 }
 
-/** The view's span in whole days (>= 0). */
+/** 表示範囲の幅（日）。 */
 export function viewSpanDays(view: TimeBarView): number {
   const span = (view.max as number) - (view.min as number);
   return span > 0 ? span : 0;
 }
 
-/**
- * Map a screen position (px from the min edge) back to a COMPLETE TimePoint via
- * U02 denormalize (FR-70: スカラー位置→完全値). The result is always a concrete
- * y/m/d point, never a fractional year.
- */
+/** 画素の位置を、年月日にする。 */
 export function pixelToTime(
   px: number,
   view: TimeBarView,
@@ -95,28 +69,21 @@ export function pixelToTime(
   return timePointYearMonthDay(c.year, c.month, c.day);
 }
 
-/** The TimePoint at the min edge (動的端時刻表示, FR-60). */
+/** 左端の時刻。 */
 export function viewMinTime(view: TimeBarView, calendar: Calendar): TimePoint {
   const c = denormalize(view.min, calendar);
   return timePointYearMonthDay(c.year, c.month, c.day);
 }
 
-/** The TimePoint at the max edge (動的端時刻表示, FR-60). */
+/** 右端の時刻。 */
 export function viewMaxTime(view: TimeBarView, calendar: Calendar): TimePoint {
   const c = denormalize(view.max, calendar);
   return timePointYearMonthDay(c.year, c.month, c.day);
 }
 
 /**
- * Apply a wheel zoom to the view, centered on a focus pixel (FR-60: ホイールで
- * ズーム). `notches` > 0 zooms OUT (span grows), < 0 zooms IN (span shrinks). The
- * focus time stays anchored at the focus pixel so zoom is centered consistently.
- * The span is floored at {@link MIN_VIEW_DAYS} and CAPPED at {@link MAX_VIEW_DAYS};
- * the edges are clamped into `[-NORM_LIMIT, NORM_LIMIT]`. That cap keeps the
- * transient view inside the SAME normalized range `validate` guarantees for
- * persisted points, so the per-year `denormalize` walk on the edges stays bounded
- * — otherwise unbounded zoom-out freezes the panel (第8波 LOW). Pure: returns a
- * new view. Within the range every zoom/pan is unaffected (the clamp is a no-op).
+ * `focusPx` を中心に、拡大・縮小する。`notches` が正なら縮小。幅は {@link MIN_VIEW_DAYS} から
+ * {@link MAX_VIEW_DAYS} まで、端は {@link NORM_LIMIT} まで。
  */
 export function zoomView(
   view: TimeBarView,
@@ -132,7 +99,7 @@ export function zoomView(
     Math.max(MIN_VIEW_DAYS, Math.round(span * factor)),
   );
 
-  // The normalized value under the focus pixel must stay under it after zoom.
+  // 中心の時刻は、拡大しても同じ位置に残す。
   const focusTime = pixelToTime(focusPx, view, calendar);
   const focusValue = normalize(focusTime, calendar) as number;
   const focusFraction =
@@ -140,10 +107,7 @@ export function zoomView(
       ? Math.min(1, Math.max(0, focusPx / view.pixelLength))
       : 0;
 
-  // Clamp the min edge so BOTH edges stay in [-NORM_LIMIT, NORM_LIMIT]: min is
-  // floored at -NORM_LIMIT and capped at NORM_LIMIT - newSpan (the highest min
-  // that keeps max ≤ NORM_LIMIT). newSpan ≤ MAX_VIEW_DAYS guarantees this window
-  // is non-empty. Within the range this leaves the centered result unchanged.
+  // 両端が範囲に収まるように、左端を寄せる。
   const rawMin = Math.round(focusValue - focusFraction * newSpan);
   const newMin = Math.min(NORM_LIMIT - newSpan, Math.max(-NORM_LIMIT, rawMin));
   const newMax = newMin + newSpan;

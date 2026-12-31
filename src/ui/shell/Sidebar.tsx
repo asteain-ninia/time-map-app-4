@@ -1,21 +1,7 @@
-// UI layer (U20 / shell): 右パネル（設計書 §B.1 / §E-1 / FR-111）。
+// 右サイドバー（FR-111）。地物一覧と選んだ地物の 2 区画を、上下に同時に出す。
 //
-// **増分 4 で排他タブをやめた。** 上下 2 区画（地物一覧 / 選んだ地物）を **同時に**出す。
-// 理由は C5「探す・見る・直すが 1 画面で閉じない」で、タブだと「一覧で探す → タブを
-// 切り替える → 直す → タブを戻す」を 220 回繰り返すことになる。FR-111 が求めている
-// 「2 区画」という数はそのまま守る（区画の数は変えず、**同時に見えるか**だけを変えた）。
-//
-// **見出しのボタンは残す**（`sidebar-tab-list` / `sidebar-tab-properties`）。役割は
-// 「タブを切り替える」から **「その区画へ寄せる」** に変わったが、T-1 の趣旨（testid は
-// 役割で維持する）に照らすと、利用者から見た役割は「その区画を見る」で変わっていない。
-// 22 本の E2E がこの 2 つを押して区画を出しているので、押したら寄せる形にしておけば
-// 意図も検査も生きたまま残る。**ただし `role="tab"` / `aria-selected` はやめた** ――
-// 2 つとも見えている状態で「選ばれているタブ」を名乗るのは嘘になるので、押されている
-// 状態は `aria-pressed`（トグルボタン）で表す。
-//
-// **仕切りは動かせる**。既定は上が 60% で、幅 1500px 以上の窓では「選んだ地物」に存続期間の行までが入る高さを
-// 先に取る（数字と理由は `shell.css` の `@media (min-width: 1500px)`）。
-// 動かした値は px で覚え、アプリを閉じても残す（アプリ側の設定ファイル。B979）。窓が低くて入らない間は CSS が縮める。
+// 見出しのボタンは、その区画へスクロールする。両方が見えているので `role="tab"` にはしない。
+// 仕切りの位置はアプリの設定に覚える。
 
 import {
   useCallback,
@@ -29,7 +15,6 @@ import {
 import { APP_STRINGS, SIDEBAR_SECTION_TITLES } from './strings';
 import { REVEAL_SCROLLER_ATTRIBUTE, type SidebarFocusSection, type SidebarFocusStore } from './sidebar-focus';
 
-/** The sidebar section keys, in display order (上 → 下). */
 export const SIDEBAR_SECTION = {
   List: 'list',
   Properties: 'properties',
@@ -37,41 +22,29 @@ export const SIDEBAR_SECTION = {
 
 export type SidebarSection = (typeof SIDEBAR_SECTION)[keyof typeof SIDEBAR_SECTION];
 
-// 上の区画（地物一覧）の既定の高さは **CSS で定義する**
-// （`.sidebar__panel[data-testid='sidebar-panel-list']` の `flex`）。ここに同じ数値の定数を
-// 置いていたが、呼び出し元が 1 つも無く、CSS を直しても古いまま残るため削除した（同じ寸法の定義元を
-// 2 つ持たない）。
-
-/**
- * 上段（地物一覧）がこれ以上小さくならない高さ（px）。
- *
- * **「行が 1 行は見える高さ」** ＝ 見出し 31 ＋ 余白 20 ＋ 一覧の見出し群 90 ＋ 行 28。
- * ここが 60px だったので、既定の 1280×800 では上段が 108px しか取れず、**一覧の行が
- * 1 行も区画の中に入っていなかった**。CSS 側の `min-height` と同じ値で、片方だけ
- * 動かすと仕切りの可動域と実際の見た目が食い違う。 */
+/** 上段の最小の高さ（px）。一覧の行が 1 行は見える高さで、CSS の `min-height` と同じ値。 */
 export const SIDEBAR_LIST_MIN_HEIGHT = 172;
 
 /**
- * 下段（選んだ地物）の下限の**上限**（px）。実際の下限は窓に追随する
- * （{@link propertiesMinHeight}）。
+ * 下段の下限の上限（px）。
  *
- * 下端に固定した保存列（36px）とその上の予告・断りの行が同時に見えていないと、保存列が
- * 節の見出しを覆って「押せるはずのものが押せない」になる（教訓 5.14）。ただし **300px を
- * 固定値で先に取ると上段が潰れる** ので、列が低いときは割合のほうが効く。 */
+ * 下端に固定した保存の行と、その上の知らせが同時に見える高さ。列が低いときは
+ * 割合（{@link propertiesMinHeight}）のほうが効く。
+ */
 export const SIDEBAR_PROPERTIES_MIN_HEIGHT = 300;
 
-/** 下段の下限が窓に追随するときの割合（列の高さの 55%）。CSS の `min(300px, 55%)` と同値。 */
+/** 下段の下限の、列の高さに対する割合。CSS の `min(300px, 55%)` と同じ。 */
 export const SIDEBAR_PROPERTIES_MIN_RATIO = 0.55;
 
-/** 仕切りの高さ（px、上下の枠線を含む）。CSS の `.sidebar__splitter` と同値。 */
+/** 仕切りの高さ（px、枠線を含む）。CSS の `.sidebar__splitter` と同じ。 */
 export const SIDEBAR_SPLITTER_HEIGHT = 6;
 
 /** 鍵盤で仕切りを動かす 1 回ぶん（px）。 */
 const SPLITTER_KEY_STEP = 16;
 
 /**
- * その列の高さでの、下段の実際の下限（px）。CSS の `min(300px, 55%)` と同じ規則を
- * ここでも使う ―― 仕切りの可動域と CSS がずれると、引き切った位置で見た目が跳ねる。
+ * 下段の下限（px）。CSS の `min(300px, 55%)` と同じ規則。ずれると、仕切りを引き切ったときに
+ * 表示が跳ねる。
  */
 export function propertiesMinHeight(total: number): number {
   return Math.min(SIDEBAR_PROPERTIES_MIN_HEIGHT, total * SIDEBAR_PROPERTIES_MIN_RATIO);
@@ -82,10 +55,7 @@ export interface SidebarProps {
   readonly listContent?: ReactNode;
   /** 下段（選んだ地物＝素性欄）の中身。 */
   readonly propertiesContent?: ReactNode;
-  /**
-   * 「どの区画に注目させるか」を管理するストア（結合点 #3）。右クリックの「プロパティを編集」と
-   * 追加の確定がここを呼ぶ。渡さなければ移動の要求は来ない（見出しを押して開く手段は残る）。
-   */
+  /** どの区画を見せるかの要求。右クリックの「プロパティを編集」などが使う。 */
   readonly focusStore?: SidebarFocusStore;
   /** 前に境界を動かして決めた上段の高さ（px）。動かしていなければ null。 */
   readonly listHeight?: number | null;
@@ -110,9 +80,9 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     initialSection = SIDEBAR_SECTION.Properties,
   } = props;
 
-  // 「いまどちらを見ればよいか」の印。**区画の表示/非表示ではない**（両方いつも見えている）。
+  // どちらの区画へ寄せたか。表示・非表示ではない。
   const [focused, setFocused] = useState<SidebarSection>(initialSection);
-  /** 仕切りで決めた上段の高さ（px）。窓が低い間は CSS がここから縮める。null なら既定の割合で決める。 */
+  /** 仕切りで決めた上段の高さ（px）。null なら既定の割合。 */
   const [topHeight, setTopHeight] = useState<number | null>(listHeight);
   // 設定ファイルを読み終えたときと、書けずに元の値へ戻ったときに合わせる。
   useEffect(() => {
@@ -122,32 +92,23 @@ export function Sidebar(props: SidebarProps): JSX.Element {
   const sectionsRef = useRef<HTMLDivElement | null>(null);
   const bodyRefs = useRef<Partial<Record<SidebarSection, HTMLDivElement | null>>>({});
 
-  /**
-   * その区画へスクロールする（設計書 §I.3）。**先頭までスクロールし、印を移す。**
-   * フォーカスそのものは区画の中身（素性欄の名前欄など）が持つため、ここでは触らない。中身を
-   * 知らないコンテナが中身のフォーカスを決めると、中身を差し替えたときに黙って壊れる。
-   */
+  /** その区画の先頭までスクロールする。フォーカスは区画の中身に任せる。 */
   const reveal = useCallback((section: SidebarFocusSection): void => {
     setFocused(section as SidebarSection);
     const body = bodyRefs.current[section as SidebarSection];
     if (body == null) return;
     body.scrollTop = 0;
-    // 中身が独自にスクロールするコンテナを持つ区画では、外側だけ戻しても先頭が見えない。どのコンテナかは中身側が
-    // 属性で示す（B657）。
+    // 内側が独自にスクロールする区画は、外側だけ戻しても先頭が見えない。対象は内側の要素が属性で
+    // 示す。
     for (const inner of body.querySelectorAll<HTMLElement>(`[${REVEAL_SCROLLER_ATTRIBUTE}]`)) inner.scrollTop = 0;
   }, []);
 
   useEffect(() => {
     if (focusStore === undefined) return;
-    return focusStore.subscribe((request) => {
-      reveal(request.section);
-    });
+    return focusStore.subscribe(reveal);
   }, [focusStore, reveal]);
 
-  // --- 仕切りのドラッグ -------------------------------------------------------
-  //
-  // ポインタを掴んだら `setPointerCapture` で最後まで受け取る（教訓 5.8: 押下 → 移動 →
-  // 解放を全パスで保証する。窓の外へ出ても解放が届く）。
+  // 仕切りのドラッグ。`setPointerCapture` で、窓の外で離しても受け取る。
   const dragRef = useRef<{
     readonly startY: number;
     readonly startHeight: number;
@@ -187,8 +148,9 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     (e: React.PointerEvent<HTMLDivElement>) => {
       const drag = dragRef.current;
       if (drag === null) return;
-      // 低いウィンドウでは決めた高さより縮めて表示している。元の位置のままか、下げようとして上限で止まったときは、
-      // 縮んだ高さを決めた高さとして覚えない。上げようとして下限で止まったときは、いちばん低い高さに決めたとみなす。
+      // 低いウィンドウでは、設定した高さより縮めて表示している。動かしていないときや、下げて上限で
+      // 止まったときは、縮んだ高さを記憶しない。上げて下限で止まったときは、いちばん低い高さに
+      // 設定したとみなす。
       const moved = e.clientY - drag.startY;
       const height = Math.round(clampTop(drag.startHeight + moved));
       drag.last = moved >= 0 && height === Math.round(drag.startHeight) ? null : height;
@@ -207,11 +169,7 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     }
   }, [onListHeightChange]);
 
-  // --- 仕切りの鍵盤操作と ARIA の現在値 ---------------------------------------
-  //
-  // `role="separator"` は「動かせる仕切り」を名乗るので、**動かす手段と現在値を
-  // 両方持たなければ嘘になる**（矢印で動かせない・支援技術に値が伝わらない）。
-  // 値は実測なので、列の高さと上段の高さを測って持つ。
+  // 仕切りのキーボード操作と、支援技術へ伝える現在値。値は実際に測る。
   const [measured, setMeasured] = useState<{ total: number; top: number }>({
     total: 0,
     top: 0,
@@ -240,7 +198,7 @@ export function Sidebar(props: SidebarProps): JSX.Element {
     measured.total - propertiesMinHeight(measured.total) - SIDEBAR_SPLITTER_HEIGHT,
   );
 
-  /** 固定した高さを外し、窓の高さに応じる既定の割合へ戻す（B1059）。 */
+  /** 固定した高さを外し、窓の高さに応じる既定の割合へ戻す。 */
   const resetSplitter = useCallback((): void => {
     dragRef.current = null;
     setTopHeight(null);
@@ -346,7 +304,7 @@ function ContiguousSection(props: {
       style={
         fixedHeight === undefined
           ? undefined
-          : // 窓が縮んで入らなくなったら、下限（CSS の `min-height`）まで縮む。固定にすると下段が枠の外へ出る。
+          : // 窓が縮んだら下限まで縮む。固定にすると、下段が枠の外へ出る。
             { flex: `0 1 ${String(fixedHeight)}px` }
       }
     >

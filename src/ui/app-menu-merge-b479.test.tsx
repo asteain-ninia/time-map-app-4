@@ -1,37 +1,25 @@
 // B479: 2 件以上を対象に加えてから、その 1 件を右クリックして［結合］を押すと、選んだ対象のまま結合へ進む。
 
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { MENU_ITEM_KIND, MENU_ITEM_LABEL } from '../domain/context-menu/items';
 import { history, leafTile } from '../domain/deletion/fixtures';
-import type { DomainProject } from '../domain/persistence/index';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, withName, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { mountApp, withName, type AppBench, openLedgerRowMenu } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
 async function mountThree(): Promise<AppBench> {
   const tiles = [leafTile('a', 0, 0, 10, 10), leafTile('b', 10, 0, 10, 10), leafTile('c', 40, 0, 10, 10)];
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: tiles.map((t) =>
       history(t.feature.id as unknown as string, [
@@ -44,10 +32,7 @@ async function mountThree(): Promise<AppBench> {
 }
 
 async function openMenuOn(app: AppBench, id: string): Promise<HTMLButtonElement> {
-  act(() => {
-    fireEvent.contextMenu(screen.getByTestId(`ledger-row-${id}`));
-  });
-  await app.flush();
+  await openLedgerRowMenu(app, id);
   const label = MENU_ITEM_LABEL[MENU_ITEM_KIND.Merge];
   const item = screen.getAllByTestId('context-menu-item').find((el) => el.textContent === label);
   if (item === undefined) throw new Error('結合の項目が無い');

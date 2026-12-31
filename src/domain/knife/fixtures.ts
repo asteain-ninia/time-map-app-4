@@ -8,14 +8,14 @@ import {
   type AggregateFeature,
   type LeafFeature,
 } from '../feature';
-import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../ids';
+import { pointInPolygon, POINT_LOCATION, type GeoMultiPolygon } from '../geometry/index';
+import { asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
+import { hole, leaf, store as storeOf, territory } from '../ring-edit/fixtures';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 export const ATTRS = createBasicAttributes('test', 0, 100);
 export const COLOR = createColorInfo(true, '#fff', '#0f0', '#000');
-
-export const fid = (s: string): FeatureId => asFeatureId(s);
 
 let counter = 0;
 export function freshIdPorts() {
@@ -44,6 +44,48 @@ export function squareLeaf(
   return { feature, store: createVertexStore(vertices) };
 }
 
+export type Point = readonly [lon: number, lat: number];
+/** 輪 1 本の点の並び。穴なら `holeOf` に外周の番号を渡す。 */
+export interface Outline {
+  readonly points: readonly Point[];
+  readonly holeOf?: number;
+}
+
+/** 経度と緯度の範囲で囲んだ四角。 */
+export const box = (west: number, east: number, south: number, north: number): readonly Point[] =>
+  [[west, south], [east, south], [east, north], [west, north]];
+
+/** 外周と穴を並べた末端地物。頂点の番号は `<輪の番号>-<点の番号>`、輪の番号は `r<輪の番号>`。 */
+export function country(...rings: readonly Outline[]): { feature: LeafFeature; vertices: VertexStore } {
+  const ids = rings.map(({ points }, i) => points.map((_, j) => `${i}-${j}`));
+  return {
+    vertices: storeOf(...rings.flatMap(({ points }, i) => points.map(([lon, lat], j) => [ids[i]![j]!, lon, lat] as const))),
+    feature: leaf('F', rings.map(({ holeOf }, i) =>
+      holeOf === undefined ? territory(`r${i}`, ids[i]!) : hole(`r${i}`, ids[i]!, `r${holeOf}`))),
+  };
+}
+
+/** 点を内側に含む片の番号（どれにも入らなければ -1）。 */
+export const pieceAt = (pieces: readonly GeoMultiPolygon[], p: WorldCoordinate): number =>
+  pieces.findIndex((mp) => mp.some((poly) => pointInPolygon(p, poly) === POINT_LOCATION.Inside));
+
+/** 平面の面積（度の 2 乗。穴を引く）。本体の面積の計算は使わず、検査の側で測る。 */
+export function planarArea(mp: GeoMultiPolygon): number {
+  let total = 0;
+  for (const poly of mp) {
+    poly.forEach((ring, ri) => {
+      let acc = 0;
+      for (let i = 0; i < ring.length; i += 1) {
+        const p = ring[i]!;
+        const q = ring[(i + 1) % ring.length]!;
+        acc += p.lon * q.lat - q.lon * p.lat;
+      }
+      total += (ri === 0 ? 1 : -1) * Math.abs(acc / 2);
+    });
+  }
+  return total;
+}
+
 /** A unit square [0,10]² leaf. */
 export function unitSquare(featureId = 'sq') {
   return squareLeaf(featureId, [
@@ -52,49 +94,6 @@ export function unitSquare(featureId = 'sq') {
     createCoordinate(10, 10),
     createCoordinate(0, 10),
   ]);
-}
-
-/** A square leaf with a central square hole (territory + hole). */
-export function squareWithHole(featureId = 'wh'): {
-  feature: LeafFeature;
-  store: VertexStore;
-} {
-  const outerIds = [
-    asVertexId(`${featureId}-o0`),
-    asVertexId(`${featureId}-o1`),
-    asVertexId(`${featureId}-o2`),
-    asVertexId(`${featureId}-o3`),
-  ];
-  const outerCoords = [
-    createCoordinate(0, 0),
-    createCoordinate(10, 0),
-    createCoordinate(10, 10),
-    createCoordinate(0, 10),
-  ];
-  const holeIds = [
-    asVertexId(`${featureId}-h0`),
-    asVertexId(`${featureId}-h1`),
-    asVertexId(`${featureId}-h2`),
-    asVertexId(`${featureId}-h3`),
-  ];
-  const holeCoords = [
-    createCoordinate(3, 3),
-    createCoordinate(7, 3),
-    createCoordinate(7, 7),
-    createCoordinate(3, 7),
-  ];
-  const vertices: Vertex[] = [];
-  outerIds.forEach((id, i) => vertices.push(createVertex(id, outerCoords[i]!)));
-  holeIds.forEach((id, i) => vertices.push(createVertex(id, holeCoords[i]!)));
-  const territory = createTerritoryRing(asRingId(`${featureId}-rt`), outerIds);
-  const hole = createHoleRing(asRingId(`${featureId}-rh`), holeIds, territory.id);
-  const feature = createLeafFeature(
-    asFeatureId(featureId),
-    ATTRS,
-    COLOR,
-    createShape([territory, hole]),
-  );
-  return { feature, store: createVertexStore(vertices) };
 }
 
 /**

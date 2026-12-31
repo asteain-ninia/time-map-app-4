@@ -1,7 +1,7 @@
-// B728 の純粋な差の計算。採番・記録の書き込みは呼び手が一件ずつ行う。
-// 一周する外周の内側に完全にある、互いに離れた普通の輪をまとめて引く。
-// 条件が証明できない面では、元の順で一件ずつ引く。純粋。
-import { finishProcessSteps } from '../finish-steps';
+// 世界を一周する外周から、互いに離れた輪をまとめて引く。1 つずつ引くより速い。番号を付けたり
+// 記録したりするのは、呼び出し側が 1 つずつ行う。
+//
+// まとめて引いてよいと確かめられない面では、答えを返さない。呼び出し側は 1 つずつ引く。
 import { ringHasNoArea, ringHasZeroLengthEdge, ringSelfIntersects } from '../geometry/predicates';
 import { storedCoordinate } from '../geo/seam';
 import { POLE_SIDE } from '../ring';
@@ -25,7 +25,7 @@ const MARGIN_CELLS = toCell(MARGIN);
 /** 近接の検査自体が重い輪は束ねない。結果の正しさを省略して高速化しない。 */
 const MAX_CLOSE_CANDIDATES = 250_000;
 
-/** 格子の点 p と線分 ab の距離が余裕幅以内か。距離の比較だけなので平方根も浮動小数の許容差も不要。 */
+/** 格子の点 p と線分 ab の距離が、余裕の幅以内か。比べるだけなので、整数で計算する。 */
 function pointNearEdge(a: GeoRing[number], b: GeoRing[number], p: GeoRing[number]): boolean {
   const dx = BigInt(b.lon - a.lon);
   const dy = BigInt(b.lat - a.lat);
@@ -41,10 +41,9 @@ function pointNearEdge(a: GeoRing[number], b: GeoRing[number], p: GeoRing[number
 }
 
 /**
- * 交差しない輪の辺どうしの最短距離は、少なくともどちらかの端点で取れる。端点と、それを自身の端点として
- * 持たない辺との距離が、すべて余裕幅より大きいことを確かめる。隣接辺の共通の端点だけを除くので、細い
- * くびれ・鋭く折り返す先も対象。丸め後の組み直しでは半目盛り近い点を辺に乗せることがあるため、相手間で
- * 使っている余裕幅（10目盛り）以内のものは逐次へ戻す。近接候補の列挙は短い方の座標範囲に絞る。
+ * 輪の辺どうしが、どこでも余裕の幅より離れているか。交わらない辺の最短の距離は、どちらかの端で
+ * 取れるので、頂点と、隣でない辺との距離を調べる。細いくびれや鋭い折り返しがあれば偽。
+ * 丸めた後の組み直しで、近い点が辺に乗ることがあるため。
  */
 function wellSeparatedRing(points: GeoRing): boolean {
   if (points.length > MAX_CLOSE_CANDIDATES) return false;
@@ -90,17 +89,6 @@ function wellSeparatedRing(points: GeoRing): boolean {
   return true;
 }
 
-function* sequential(subject: WorldArea, clips: readonly WorldArea[]): Generator<void, WorldSubtraction, void> {
-  let rest = subject;
-  for (const clip of clips) {
-    const result = yield* subtractWorldLandSteps(rest, clip);
-    if (result.kind !== 'ok') return result;
-    rest = result.area;
-    yield;
-  }
-  return rest.length === 0 ? { kind: 'empty' } : { kind: 'ok', area: rest };
-}
-
 /** 角が格子上で、継ぎ目・極を通らず、幅のある普通の輪。範囲は辺まで包含する。 */
 function interiorClip(area: WorldArea): Interior | undefined {
   const piece = area[0];
@@ -142,10 +130,11 @@ const sameKeys = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((key, i) => key === b[i]);
 
 /**
- * 一周する外周だけの土地から互いに離れた相手を引く候補。
- * どの相手も海岸線の緯度範囲より極の側にあり、相手同士の外接矩形も離れている場合だけ、経度順の小範囲を
- * 元の外周から独立に引く。各結果が外周そのまま、引く輪と同じ頂点を持つ穴だけであることも確認する。
- * 条件外の材料（継ぎ目・接触・穴・斜めの海岸線との交差など）は元の順の引き算。時間の上限は保証しない。
+ * 離れた相手をまとめて引く。使えるのは、どの相手も海岸線より極の側にあり、外接矩形も互いに
+ * 離れているとき。西から順に少しずつ、元の外周から別々に引く。
+ *
+ * 結果が、元の外周と、引いた輪と同じ頂点の穴だけであることも確かめる。
+ * 触れている・日付変更線をまたぐなど、ほかの形には答えない。
  */
 function* groupedInteriorSteps(
   subject: WorldArea,
@@ -179,7 +168,7 @@ function* groupedInteriorSteps(
     prepared.push(next);
     yield;
   }
-  // 経度順の範囲を少数ずつ引く。各範囲の穴は互いに離れているので、増え続ける穴を次の集合演算に渡さない。
+  // 西から順に少しずつ引く。穴は互いに離れているので、増えた穴を次の計算に渡さなくてよい。
   prepared.sort((a, b) => a.west - b.west || a.south - b.south);
   const holes: WorldRing[] = [];
   let canonicalOuter: WorldRing | undefined;
@@ -202,17 +191,6 @@ function* groupedInteriorSteps(
   return [{ outer: canonicalOuter ?? outer, holes }];
 }
 
-/** 束で証明できなければ既存の逐次計算を使う。 */
-export function* subtractWorldLandGroupedSteps(
-  subject: WorldArea,
-  clips: readonly WorldArea[],
-  maxClipsPerGroup: number,
-): Generator<void, WorldSubtraction, void> {
-  if (!Number.isSafeInteger(maxClipsPerGroup) || maxClipsPerGroup < 1) return { kind: 'rejected' };
-  const grouped = yield* groupedInteriorSteps(subject, clips, maxClipsPerGroup);
-  return grouped === undefined ? yield* sequential(subject, clips) : { kind: 'ok', area: grouped };
-}
-
 /** 始点・向き・実際の座標まで比較する。格子の鍵だけを比較して記録を変えてはいけない。 */
 function rawRingEquals(a: WorldRing, b: WorldRing): boolean {
   return a.kind === b.kind &&
@@ -233,9 +211,8 @@ export interface GroupedWorldCuts {
 }
 
 /**
- * 元の行順の途中結果を返す。離れた輪を西端、南端の順で並べる。同じ西端の輪は緯度方向に離れている。
- * 外周と穴の座標は実際の集合演算で得たもの。前の行の書き込みが頂点・輪の順を変えた場合は
- * 覚えを失効させ、以後は呼び手の元の差に戻る。年や別の解決の間で共有しない。
+ * 1 つずつ引いたときの、途中の結果を順に返す。穴は西の端、南の端の順に並べる。前の書き込みで頂点や
+ * 輪の順が変わったら、結果を破棄し、呼び出し側は 1 つずつ引く。ほかの年では使い回さない。
  */
 export function* prepareGroupedWorldCuts(
   subject: WorldArea,
@@ -246,8 +223,8 @@ export function* prepareGroupedWorldCuts(
   const outer = subject[0]?.outer;
   if (subject.length !== 1 || subject[0]!.holes.length !== 0 || outer?.kind !== WORLD_RING_KIND.Circling ||
       !isCalculable(subject)) return undefined;
-  // 順に経度を進む海岸線なら、各経線で境界はただ一つ。穴と海岸線の間に別の交差が隠れない。
-  // 戻る入り江や目盛り外の入力では、実際の引き算の答えが独立と断定しない。
+  // 海岸線が西から東へ順に進むなら、どの経線でも境は 1 つしか無く、穴と海岸線が交わることはない。
+  // 後戻りする入り江や、格子の外の座標があれば、処理しない。
   if (outer.points.some((p) => {
     const stored = storedCoordinate(p);
     return !Object.is(p.lon, stored.lon) || !Object.is(p.lat, stored.lat);
@@ -266,9 +243,8 @@ export function* prepareGroupedWorldCuts(
   const byKey = new Map(piece.holes.map((hole) => [JSON.stringify(ringKeys(hole)), hole]));
   const ordered = clips.map((clip) => byKey.get(JSON.stringify(ringKeys(clip[0]!.outer))));
   if (ordered.some((hole) => hole === undefined)) return undefined;
-  // 集合演算の走査線は経度、同じ経度なら緯度の順に辺を確定し、RingOut.factory はその順に輪を作る。
-  // 離れた矩形の穴は互いに接続する辺を持たない。同じ西端なら緯度の範囲自体が離れている。
-  // 分けて求めた穴の向き・始点は集合演算の答えをそのまま使い、順もここで実際に確かめる。
+  // 集合演算は、西から（同じ経度なら南から）順に輪を作る。離れた穴は互いに影響しないので、
+  // 別々に求めた穴をその順に並べれば同じ結果になる。順もここで確かめる。
   for (let i = 1; i < piece.holes.length; i += 1) {
     if (!(order(piece.holes[i - 1]!, piece.holes[i]!) < 0)) return undefined;
   }
@@ -291,10 +267,6 @@ export function* prepareGroupedWorldCuts(
   };
 }
 
-export const subtractWorldLandGrouped = (
-  subject: WorldArea, clips: readonly WorldArea[], maxClipsPerGroup: number,
-): WorldSubtraction => finishProcessSteps(subtractWorldLandGroupedSteps(subject, clips, maxClipsPerGroup));
-
 /** 読み出した土地をここで球の輪郭にそろえる。幾何の外の記録や採番には触れない。 */
 type CutLand = { readonly kind: 'world'; readonly shape: WorldArea } |
   { readonly kind: 'planar'; readonly shape: GeoMultiPolygon };
@@ -308,14 +280,13 @@ export interface GroupedLandCuts {
   readonly next: (subject: CutLand, clip: CutLand) => GroupedLandResult | undefined;
 }
 
-/** 相手が少ない年は今までの計算のまま。まとまりは一断面限りで、新しい年・やり直しに持ち越さない。 */
+/** 相手が少なければ、まとめない。 */
 export function* prepareGroupedLandCuts(
   subject: CutLand | undefined,
   clips: readonly (CutLand | undefined)[],
 ): Generator<void, GroupedLandCuts | undefined, void> {
   if (subject?.kind !== 'world' || clips.length < 8 || clips.some((clip) => clip === undefined)) return undefined;
-  // 長い海岸線では一度の集合演算に渡す相手を減らす。5860 点の計測で 8 枚より 6 枚の束の停止が短かった。
-  // 実際の停止時間は計算の形と機械の負荷によって変わり、上限は保証しない。
+  // 長い海岸線では、一度に引く数を減らす。1 回の計算が長いと、その間、画面が止まるため。
   const groupSize = (subject.shape[0]?.outer.points.length ?? 0) >= 2000 ? 6 : 8;
   const cache = yield* prepareGroupedWorldCuts(subject.shape, clips.map((clip) => asWorld(clip!)), groupSize);
   if (cache === undefined) return undefined;

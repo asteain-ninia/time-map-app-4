@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EDIT_MODE } from '../state/session';
 import { COMMAND_ID, CommandRegistry } from './commands';
-import { MENU_KEY } from './menu';
+import { MENU_KEY, STANDARD_MENUS } from './menu';
 import { MenuBar } from './MenuBar';
 import { TOOLTIPS } from './strings';
 
@@ -34,6 +34,14 @@ function setup(
 describe('MenuBar close契機 (UX一貫性)', () => {
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('定義にあるメニューのボタンを、全部その順に並べる', () => {
+    const { view } = setup();
+    const buttons = [...view.container.querySelectorAll('button[aria-expanded]')];
+    expect(buttons.map((b) => b.getAttribute('data-testid'))).toEqual(
+      STANDARD_MENUS.map((menu) => `menu-${menu.key}`),
+    );
   });
 
   it('toggles a menu open and closed via its button', () => {

@@ -1,10 +1,7 @@
-// 地物のうち、画面に入っている部分の長さと面積（FR-86 の「可視長」と「画面占有率」の分子）。
+// 地物のうち、画面に入っている部分の長さと面積。ラベルを出すかを決めるために使う。
 //
-// 純粋関数だけを置く。計算は世界座標（度）のまま行い、最後に倍率を掛ける。画面は、地物の経度に
-// 合わせてずらした世界座標の矩形として扱う。同じ土地が何周分も見えているときも 1 度しか数えないので、
-// 結果は地物の全体の長さ・面積を超えない。
-//
-// 毎フレーム、画面に掛かる地物の全部の頂点を通るので、配列を作らない。
+// 世界座標（度）で計算し、最後に倍率を掛ける。同じ土地が何周分も見えていても 1 度しか数えない。
+// 毎フレーム全部の頂点を通るので、配列を作らない。
 
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
@@ -24,9 +21,9 @@ const clamp = (value: number, min: number, max: number): number =>
   value < min ? min : value > max ? max : value;
 
 /**
- * `bounds` に収まる地物から見た画面の矩形ごとに `measure` を合計する。地図が東西に繰り返すので、画面が日付変更線を
- * またぐと矩形は 2 つになる。画面の幅が 1 周以上なら、どの経度も 1 度は見えているので、緯度だけで切った
- * 1 つにする。画面かカメラがまだ計測されていなければ 0 を返す。
+ * `bounds` の地物から見た画面の範囲ごとに、`measure` を足し合わせる。画面が日付変更線をまたぐと
+ * 範囲は 2 つになる。画面の幅が 1 周以上なら、緯度だけで切った 1 つにする。
+ * 画面をまだ測れていなければ 0。
  */
 function sumOverScreen(
   bounds: WorldRect,
@@ -52,14 +49,16 @@ function sumOverScreen(
   return total;
 }
 
-/** 線分 `a`〜`b` のうち、`rect` に入っている部分の割合（0〜1）。 */
-function shareInside(a: WorldPoint, b: WorldPoint, rect: WorldRect): number {
+/** 線分 `a`〜`b` のうち、`rect` に入っている部分の両端（`a` を 0、`b` を 1 とする割合）。 */
+export function spanInside(
+  a: WorldPoint, b: WorldPoint, rect: WorldRect,
+): { readonly from: number; readonly to: number } | undefined {
   let from = 0;
   let to = 1;
   const dLon = b.lon - a.lon;
   const dLat = b.lat - a.lat;
   if (dLon === 0) {
-    if (a.lon < rect.minLon || a.lon > rect.maxLon) return 0;
+    if (a.lon < rect.minLon || a.lon > rect.maxLon) return undefined;
   } else {
     const west = (rect.minLon - a.lon) / dLon;
     const east = (rect.maxLon - a.lon) / dLon;
@@ -67,14 +66,14 @@ function shareInside(a: WorldPoint, b: WorldPoint, rect: WorldRect): number {
     to = Math.min(to, Math.max(west, east));
   }
   if (dLat === 0) {
-    if (a.lat < rect.minLat || a.lat > rect.maxLat) return 0;
+    if (a.lat < rect.minLat || a.lat > rect.maxLat) return undefined;
   } else {
     const south = (rect.minLat - a.lat) / dLat;
     const north = (rect.maxLat - a.lat) / dLat;
     from = Math.max(from, Math.min(south, north));
     to = Math.min(to, Math.max(south, north));
   }
-  return Math.max(0, to - from);
+  return from <= to ? { from, to } : undefined;
 }
 
 /** 折れ線のうち、画面に入っている部分の長さ（CSS px）。`bounds` は `points` の外接矩形。 */
@@ -90,8 +89,8 @@ export function visibleLengthPx(
     for (let i = 1; i < points.length; i += 1) {
       const a = points[i - 1]!;
       const b = points[i]!;
-      const share = shareInside(a, b, screen);
-      if (share > 0) total += share * Math.hypot(b.lon - a.lon, b.lat - a.lat);
+      const span = spanInside(a, b, screen);
+      if (span !== undefined) total += (span.to - span.from) * Math.hypot(b.lon - a.lon, b.lat - a.lat);
     }
     return total;
   });
@@ -99,11 +98,11 @@ export function visibleLengthPx(
 }
 
 /**
- * リングの内側のうち、画面に入っている部分の面積（CSS px²）。`bounds` は `ring` の外接矩形。穴は引かない。
- * 頂点の向きに依存しない。
+ * 輪の内側のうち、画面に入っている部分の面積（CSS px²）。`bounds` は `ring` の範囲。
+ * 穴は引かない。頂点の向きは問わない。
  *
- * 辺ごとに、画面の下端からその辺までの帯の面積を、画面の中へ押し込めて足す。画面で切った多角形を作らずに、
- * 切った後の面積と同じ値になる（画面の外にある辺は、画面の縁に沿う辺として数えられる）。
+ * 画面で切った多角形は作らない。辺ごとに、画面の下端から辺までの面積を、画面の中に収めて足すと、
+ * 同じ値になる。
  */
 export function visibleRingAreaPx(
   ring: readonly WorldPoint[],

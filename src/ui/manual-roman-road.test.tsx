@@ -3,7 +3,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { FEATURE_KIND } from '../domain/feature';
 import { asFeatureId } from '../domain/ids';
 import { checkConsistency, manifestToProject, projectsEqual, serialize, type DomainProject } from '../domain/persistence/index';
@@ -12,19 +11,13 @@ import { timePointYear } from '../domain/time/time-point';
 import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';
 import { mountApp } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, verticesAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const samplePath = 'manual/out/25-roman-road.gimoza';
@@ -40,7 +33,7 @@ async function openSample() {
   const file = loadTmapBytes(samplePath, readFileSync(samplePath));
   if (!file.ok) throw new Error(file.reason);
   const original = manifestToProject(file.manifest);
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, original);
+  const app = await mountApp(latestStore, original);
   const hook = (window as unknown as { readonly __E2E__: { readonly screenToWorld: (x: number, y: number) => { readonly lon: number; readonly lat: number } } }).__E2E__;
   /** 録画に近い縮尺まで、`at` の上でホイールを回して寄る。 */
   const zoomTo = async (at: At, pxPerDeg: number) => {

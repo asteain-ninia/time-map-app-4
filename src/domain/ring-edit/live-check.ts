@@ -1,12 +1,13 @@
-// 描いている途中の穴・飛び地が、FR-25 の制約（穴は親の中に収まる・同じ親を持つ輪どうしは交わらない・飛び地は他の外周と
-// 重ならない）に反しているかを調べる（B894）。
+// 描いている途中の穴・飛び地が、FR-25 の制約（穴は親の中に収まる・同じ親を持つ輪どうしは
+// 交わらない・飛び地はほかの外周と重ならない）に反しているかを調べる。
 //
-// 閉じた形の答えは確定と同じ {@link addDraftedRing} で出す。だから、確定できる点数の形では、確定が制約を理由に断る形にだけ
-// 知らせが出る。
+// 閉じた形の答えは、確定と同じ {@link addDraftedRing} で出す。確定できる点数の形では、
+// 確定が断る形にだけ知らせが出る。
 //
-// どの線が反しているかは、置いた線 1 本ずつを、つぶれた輪として同じ {@link validateGeometry} に渡して調べる。線が親の外を
-// 通るか、ほかの輪の中を通るなら、この後どう点を置いても、その線を持つ輪は制約に反する。まだ閉じられない 1〜2 点の間は、
-// これが言えるときだけ知らせる。逆に、閉じる線だけが反している形は、点を追加すれば解消できるので、区別して返す。
+// どの線が反しているかは、置いた線を 1 本ずつ、つぶれた輪として {@link validateGeometry} に渡して
+// 調べる。線が親の外かほかの輪の中を通るなら、この後どう点を置いても制約に反する。まだ閉じられない
+// 1〜2 点の間は、これが言えるときだけ知らせる。閉じる線だけが反している形は、点を足せば直せるので、
+// 区別して返す。
 //
 // 極に置いた点につながる線は、ほかの点の並びで通り道が変わるので、線ごとには調べない。
 
@@ -69,7 +70,10 @@ function trialIds(feature: LeafFeature, store: VertexStore): RingIdPorts {
   };
 }
 
-/** 描いている途中の輪が FR-25 の制約に反しているなら、その内容。反していないか、まだ決まらなければ null。 */
+/**
+ * 描いている途中の輪が FR-25 の制約に反しているなら、その内容。反していないか、
+ * まだ決まらなければ null。
+ */
 export function ringDraftBreak(feature: LeafFeature, draft: RingAddDraft, store: VertexStore): RingDraftBreak | null {
   if (draft.mode === null || draft.vertices.length === 0) return null;
   const closed = canConfirm(draft) ? addDraftedRing(feature, draft, store, trialIds(feature, store)) : null;
@@ -95,10 +99,16 @@ export function ringDraftBreak(feature: LeafFeature, draft: RingAddDraft, store:
   };
 }
 
-/** 線を行って戻るだけの輪。一周の輪と比べる計算は 3 点に満たない輪を扱えないので、終わりの点を 2 度入れる。 */
+/**
+ * 線を行って戻るだけの輪。一周の輪と比べる計算は 3 点に満たない輪を扱えないので、終わりの点を
+ * 2 度入れる。
+ */
 const asFlatRing = ([a, b]: DraftEdge): readonly WorldCoordinate[] => [a, b, b];
 
-/** 線だけで判定できるか。長さ 0 の線と、どちら回りか決まらない半周以上の線、極につながる線は判定しない。 */
+/**
+ * 線だけで判定できるか。長さ 0 の線と、どちら回りか決まらない半周以上の線、極につながる線は
+ * 判定しない。
+ */
 function judgeable([a, b]: DraftEdge): boolean {
   return !isPole(a) && !isPole(b) && !hasLongEdge([a, b], false) && (a.lon !== b.lon || a.lat !== b.lat);
 }
@@ -109,7 +119,10 @@ interface TrialPath {
   readonly circlingSide?: PoleSide | undefined;
 }
 
-/** `paths` のそれぞれを、最初の点が `first` の穴（`hole` が偽なら飛び地）として足したときの違反。無ければ null。 */
+/**
+ * `paths` のそれぞれを、最初の点が `first` の穴（`hole` が偽なら飛び地）として足したときの違反。
+ * 無ければ null。
+ */
 function violationsOf(
   feature: LeafFeature,
   hole: boolean,

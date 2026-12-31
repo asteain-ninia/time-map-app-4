@@ -13,14 +13,13 @@ import { describe, expect, it } from 'vitest';
 import { createBasicAttributes } from '../attributes';
 import { featurePresence } from '../affiliation/series-intervals';
 import { aggregate, anchorOf, fid, leafTile } from '../deletion/fixtures';
-import { resolveAt } from '../anchor-series';
 import { withAttributes, type Feature } from '../feature';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import type { Vertex } from '../vertex';
 
 import { checkConsistency, detectRecordsOutsideOwnSeries, INCONSISTENCY, type Inconsistency } from './consistency';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from './fixtures';
+import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, projectOf } from './fixtures';
 import { PERSISTENCE_MESSAGES } from './messages';
 import {
   applyRepairWithReport,
@@ -29,7 +28,7 @@ import {
   repairOptionsFor,
   REPAIR_OPTION,
 } from './repair';
-import { repairAndRecheck } from './fixtures-repair';
+import { repairAndRecheck, presentAt } from './fixtures-repair';
 import type { DomainProject, FeatureHistory } from './serialize';
 
 const CAL = getCalendar('gregorian');
@@ -58,6 +57,25 @@ function nestedProject(): DomainProject {
   const z = leafTile('Z', 0, 500, 10, 10);
   histories.push({ featureId: fid('Z'), series: { entries: [entry('Z-1000', 1000, [z.feature], z.vertices)] } });
   return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
+}
+
+/** 同じ年に、c の記録が P の歴史の錨と c 自身の歴史の錨にあり、名前が食い違う。 */
+function conflictingProject(): DomainProject {
+  const p = leafTile('P', 100, 0, 10, 10);
+  const c = leafTile('c', 0, 0, 10, 10);
+  const other = withAttributes(c.feature, createBasicAttributes('別の名前', 0, 1));
+  return projectOf([
+    {
+      featureId: fid('P'),
+      series: {
+        entries: [
+          entry('P-100', 100, [p.feature], p.vertices),
+          entry('P-150', 150, [p.feature, other], [...p.vertices, ...c.vertices]),
+        ],
+      },
+    },
+    { featureId: fid('c'), series: { entries: [entry('c-100', 100, [c.feature], c.vertices)] } },
+  ]);
 }
 
 describe('記録の置き場の検出（B58）', () => {
@@ -136,26 +154,7 @@ describe('記録の置き場の修復（B58）', () => {
   });
 
   it('同じ年に食い違う記録を捨てた件数を、修復の報告に返す', () => {
-    const p = leafTile('P', 100, 0, 10, 10);
-    const c = leafTile('c', 0, 0, 10, 10);
-    const other = withAttributes(c.feature, createBasicAttributes('別の名前', 0, 1));
-    const project: DomainProject = {
-      histories: [
-        {
-          featureId: fid('P'),
-          series: {
-            entries: [
-              entry('P-100', 100, [p.feature], p.vertices),
-              entry('P-150', 150, [p.feature, other], [...p.vertices, ...c.vertices]),
-            ],
-          },
-        },
-        { featureId: fid('c'), series: { entries: [entry('c-100', 100, [c.feature], c.vertices)] } },
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const project = conflictingProject();
     const inc = detectRecordsOutsideOwnSeries(project.histories)[0]!;
     const done = applyRepairWithReport(project, inc, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
     expect(done.discardedRecords).toBe(1);
@@ -169,17 +168,6 @@ describe('記録の置き場の修復（B58）', () => {
     expect(applied.project).toBe(project);
   });
 });
-
-/** その年に `id` が載っている錨の、その地物（全部の系列から引く）。 */
-function recordAt(project: DomainProject, id: string, year: number): Feature | undefined {
-  for (const h of project.histories) {
-    const r = resolveAt(h.series, timePointYear(year), CAL);
-    if (r.kind !== 'present') continue;
-    const f = r.entry.anchor.snapshot.features.find((x) => x.id === fid(id));
-    if (f !== undefined) return f;
-  }
-  return undefined;
-}
 
 /**
  * c の自分の系列: 100〜150 年と、300 年からの c が載っていない錨（自分の系列を持たない g が載っている）。
@@ -225,9 +213,9 @@ describe('自分の系列の錨に、ほかの地物が載っている形（記�
     const inc = detectRecordsOutsideOwnSeries(project.histories).find((i) => i.featureIds[0] === fid('P'))!;
     const done = applyRepairWithReport(project, inc, REPAIR_OPTION.MoveRecordsToOwnSeries, CAL);
     expect(done.discardedRecords).toBe(0);
-    expect(recordAt(done.project, 'g', 350)).toBeDefined();
-    expect(recordAt(done.project, 'c', 175)).toBeDefined();
-    expect(recordAt(done.project, 'c', 350)).toBeDefined();
+    expect(presentAt(done.project, 'g', 350)).toBeDefined();
+    expect(presentAt(done.project, 'c', 175)).toBeDefined();
+    expect(presentAt(done.project, 'c', 350)).toBeDefined();
     expect(detectRecordsOutsideOwnSeries(done.project.histories)).toEqual([]);
   });
 
@@ -237,9 +225,9 @@ describe('自分の系列の錨に、ほかの地物が載っている形（記�
     expect(inc).toBeDefined();
     const done = applyRepairWithReport(project, inc, REPAIR_OPTION.MaterializeOrphanHistory, CAL);
     // g は消えない（以前と同じ）。c は 150〜300 年を自分の系列へ足し、300 年からの分は捨てたと数える。
-    expect(recordAt(done.project, 'g', 350)).toBeDefined();
-    expect(recordAt(done.project, 'c', 175)).toBeDefined();
-    expect(recordAt(done.project, 'c', 350)).toBeUndefined();
+    expect(presentAt(done.project, 'g', 350)).toBeDefined();
+    expect(presentAt(done.project, 'c', 175)).toBeDefined();
+    expect(presentAt(done.project, 'c', 350)).toBeUndefined();
     expect(done.discardedRecords).toBe(1);
   });
 });
@@ -307,26 +295,7 @@ describe('開くときに確かめずに当てる修復（autoRepairOnLoad）', 
   });
 
   it('同じ年に中身の違う記録があり、捨てる記録が出るなら当てない（修復のダイアログで聞く）', () => {
-    const p = leafTile('P', 100, 0, 10, 10);
-    const c = leafTile('c', 0, 0, 10, 10);
-    const other = withAttributes(c.feature, createBasicAttributes('別の名前', 0, 1));
-    const project: DomainProject = {
-      histories: [
-        {
-          featureId: fid('P'),
-          series: {
-            entries: [
-              entry('P-100', 100, [p.feature], p.vertices),
-              entry('P-150', 150, [p.feature, other], [...p.vertices, ...c.vertices]),
-            ],
-          },
-        },
-        { featureId: fid('c'), series: { entries: [entry('c-100', 100, [c.feature], c.vertices)] } },
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const project = conflictingProject();
     const done = autoRepairOnLoad(project, CAL);
     expect(done.project).toBe(project);
     expect(done.createdCount + done.mergedCount).toBe(0);

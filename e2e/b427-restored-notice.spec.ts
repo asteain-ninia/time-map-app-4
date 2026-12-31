@@ -1,15 +1,11 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { changeStart, setEnd } from '../src/domain/anchor-series';
 import { editFeatureInterval } from '../src/domain/affiliation/interval-edit';
 import { aggregate, fid, history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
 import { getCalendar } from '../src/domain/time/calendar';
 import { timePointYear as y } from '../src/domain/time/time-point';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { jumpToYear, launchApp, enterEditMode, loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 test('B427: 上位領域を延ばした後、下位領域が実際に戻る年を知らせる', async () => {
   const a = leafTile('a', 0, 0, 10, 10, 'n');
@@ -37,12 +33,7 @@ test('B427: 上位領域を延ばした後、下位領域が実際に戻る年�
     changeStart(s, base[3]!.series.entries[1]!.anchor.id, y(2500), calendar), calendar);
   if (!moved.ok) throw new Error(JSON.stringify(moved));
 
-  const path = test.info().outputPath('nested.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({ ...buildEmptyProject(), histories: moved.histories }),
-    baseMapImage: new Uint8Array(),
-  }));
+  const path = writeProjectFile('nested.gimoza', { histories: moved.histories });
   const { app, page } = await launchApp();
   page.setDefaultTimeout(5000);
   try {
@@ -55,6 +46,9 @@ test('B427: 上位領域を延ばした後、下位領域が実際に戻る年�
     await page.getByTestId('anchor-interval-summary-anchor-g-0').click();
     await page.getByTestId('anchor-interval-end-anchor-g-0-year').fill('2600');
     await page.getByTestId('save-button').click();
+    // 下位領域を持つ国の終了年を変えると、下位領域も終わらせるかを聞く。初めの「残す」のまま保存する。
+    await expect(page.getByTestId('interval-save-impact-choice-keep')).toBeChecked();
+    await page.getByTestId('interval-save-impact-confirm').click();
     const result = page.getByTestId('statusbar-result');
     await expect(result).toContainText('（leaf-x）が、1000年から');
     await expect(result).toContainText('（agg-n）が、2000年から', { timeout: 3500 });

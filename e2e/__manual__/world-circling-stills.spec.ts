@@ -31,11 +31,17 @@ import { REPLACED_BASEMAP_SOURCE } from '../../src/ui/file-ops/basemap-replace';
 import { buildEmptyProject } from '../../src/ui/file-ops/save-context';
 import { LONGITUDE_SHIFT_TEXT } from '../../src/ui/map/strings';
 import { OUTLINE_STRINGS } from '../../src/ui/property/outline-strings';
-import { enterEditMode, jumpToYear, launchApp, loadProject, worldToClient, armToolUnselected } from '../helpers';
+import {
+  enterEditMode,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  armToolUnselected,
+  type LonLat,
+  clickWorld,
+} from '../helpers';
 import { makeScenarioWorkDir, MANUAL_STILL_DIR } from './recorder';
 import { setListHeight } from './sample';
-
-type LonLat = readonly [number, number];
 
 const YEAR = 1000;
 
@@ -118,11 +124,6 @@ async function openWorld(page: Page, dir: string, countries: readonly Country[])
   await enterEditMode(page);
 }
 
-async function clickAt(page: Page, [lon, lat]: LonLat): Promise<void> {
-  const at = await worldToClient(page, { lon, lat });
-  await page.mouse.click(at.x, at.y);
-}
-
 async function still(page: Page, name: string): Promise<void> {
   await page.waitForTimeout(400);
   await page.screenshot({ path: join(MANUAL_STILL_DIR, `circling-${name}.png`) });
@@ -150,7 +151,7 @@ async function showOutlineRow(page: Page, value: string): Promise<void> {
 /** 国を選択する。 */
 async function select(page: Page, at: LonLat): Promise<void> {
   await page.getByTestId('tool-edit.select').click();
-  await clickAt(page, at);
+  await clickWorld(page, at);
   await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
 }
 
@@ -174,10 +175,10 @@ function scene(name: string, countries: readonly Country[], run: (page: Page) =>
 
 scene('海岸線をたどって描く', [], async (page) => {
   await page.getByTestId('tool-add.area').click();
-  for (const point of COAST.slice(0, 8)) await clickAt(page, point);
+  for (const point of COAST.slice(0, 8)) await clickWorld(page, point);
   await still(page, 'coast');
-  for (const point of COAST.slice(8)) await clickAt(page, point);
-  await clickAt(page, COAST[0]!);
+  for (const point of COAST.slice(8)) await clickWorld(page, point);
+  await clickWorld(page, COAST[0]!);
   await expect(page.getByTestId('option-bar-target')).toContainText(ADD_STRINGS.circlingState(POLE_SIDE.South));
   await still(page, 'closed');
   await page.getByTestId('add-complete').click();
@@ -189,7 +190,7 @@ scene('海岸線をたどって描く', [], async (page) => {
 
 scene('頂点 1 個で緯度の円にする', [], async (page) => {
   await page.getByTestId('tool-add.area').click();
-  await clickAt(page, [20, 70]);
+  await clickWorld(page, [20, 70]);
   await expect(page.getByTestId('add-circle-world')).toHaveText(ADD_STRINGS.circleWorld);
   await still(page, 'one');
   await page.getByTestId('add-circle-world').click();
@@ -199,9 +200,9 @@ scene('頂点 1 個で緯度の円にする', [], async (page) => {
 
 scene('極まで届く国境線を描く', [COUNTRY_A], async (page) => {
   await page.getByTestId('tool-add.area').click();
-  for (const point of COAST.slice(5, 8)) await clickAt(page, point);
+  for (const point of COAST.slice(5, 8)) await clickWorld(page, point);
   // 地図の下端のすぐ近くは、南極と読まれる。
-  await clickAt(page, [10, -89]);
+  await clickWorld(page, [10, -89]);
   await expect(page.getByTestId('add-vertex-count')).toHaveText('4');
   // 地図の外の余白へ離すと、カーソルを追う辺が極まで描かれる。右サイドバーへ離す。
   await page.mouse.move(1140, 480);
@@ -225,8 +226,8 @@ scene('極まで届く国境線を描く', [COUNTRY_A], async (page) => {
 
 scene('一周の穴をあける', [COUNTRY_A], async (page) => {
   await page.getByTestId('tool-edit.ring').click();
-  await clickAt(page, [0, -58]);
-  for (const point of INNER) await clickAt(page, point);
+  await clickWorld(page, [0, -58]);
+  for (const point of INNER) await clickWorld(page, point);
   await still(page, 'hole');
   await page.getByTestId('ring-edit-confirm').click();
   await select(page, [0, -58]);
@@ -237,7 +238,7 @@ scene('一周の穴をあける', [COUNTRY_A], async (page) => {
 scene('世界の全部を 1 つの国にする', [], async (page) => {
   await page.getByTestId('tool-add.area').click();
   for (const name of ['国 A', '国 B']) {
-    await clickAt(page, [20, 0]);
+    await clickWorld(page, [20, 0]);
     await page.getByTestId('add-circle-world').click();
     // 赤道では北極側が土地になる。国 B は南極側にする。
     if (name === '国 B') await page.getByTestId('option-bar').getByRole('button', { name: ADD_STRINGS.flipCirclingSide, exact: true }).click();
@@ -245,8 +246,8 @@ scene('世界の全部を 1 つの国にする', [], async (page) => {
     await saveNew(page, name);
   }
   await armToolUnselected(page, 'edit.merge');
-  await clickAt(page, [40, 50]);
-  await clickAt(page, [40, -50]);
+  await clickWorld(page, [40, 50]);
+  await clickWorld(page, [40, -50]);
   await page.getByTestId('merge-confirm').click();
   await page.getByTestId('merge-options-confirm').click();
   await expect(page.getByTestId('merge-options-dialog')).toHaveCount(0);
@@ -268,7 +269,7 @@ scene('昔の描き方の面を変換する', [{ id: 'A', name: '国 A', points:
 
 scene('州を追加する', [COUNTRY_A], async (page) => {
   await page.getByTestId('tool-add.area').click();
-  for (const point of [[-60, -52], [-20, -58], [0, -72], [-50, -74], [-80, -62]] as const) await clickAt(page, point);
+  for (const point of [[-60, -52], [-20, -58], [0, -72], [-50, -74], [-80, -62]] as const) await clickWorld(page, point);
   await page.getByTestId('add-complete').click();
   await expect(page.getByTestId('add-parent')).toHaveValue('A');
   await saveNew(page, '州 1');
@@ -282,7 +283,7 @@ scene('州を追加する', [COUNTRY_A], async (page) => {
 
 scene('重なりを解決する', [COUNTRY_A], async (page) => {
   await page.getByTestId('tool-add.area').click();
-  for (const point of [[82, -25], [118, -25], [120, -40], [80, -38]] as const) await clickAt(page, point);
+  for (const point of [[82, -25], [118, -25], [120, -40], [80, -38]] as const) await clickWorld(page, point);
   await page.getByTestId('add-complete').click();
   await page.getByTestId('add-name').fill('国 B');
   await page.getByTestId('add-save').click();
@@ -294,7 +295,7 @@ scene('重なりを解決する', [COUNTRY_A], async (page) => {
 
 scene('分断線で分割する', [COUNTRY_A], async (page) => {
   await page.getByTestId('tool-edit.knife').click();
-  await clickAt(page, [0, -65]);
-  for (const point of [[-90, -40], [-70, -70], [-20, -72], [0, -35]] as const) await clickAt(page, point);
+  await clickWorld(page, [0, -65]);
+  for (const point of [[-90, -40], [-70, -70], [-20, -72], [0, -35]] as const) await clickWorld(page, point);
   await still(page, 'cut');
 });

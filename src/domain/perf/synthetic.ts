@@ -1,21 +1,7 @@
-// U42 — deterministic synthetic-project generator (NFR 5.2 / 教訓 5.39).
+// 性能の測定に使う、大きいプロジェクトを作る。既定は 5,000 地物、歴史の錨は平均 10。
 //
-// Builds a FULLY VALID DomainProject at the NFR 5.2 scale (default 5,000 objects
-// × mean 10 anchors) for the measurement harness. 教訓 5.39 適用: every fixture is
-// produced by INSTANTIATING the real domain factories (createLeafFeature /
-// createAnchor / normalizeSeries / createVertexStore 等) — never hand-written
-// literals that "satisfy the type" — so a未参照 property欠落 cannot pass silently.
-//
-// Legality (受け入れ基準 2): the generated state must satisfy ALL invariants
-// (末端排他 / リング階層交互 / 錨列昇順非重複). To make 末端排他 hold BY CONSTRUCTION
-// (rather than by post-hoc rejection), leaves are placed on a non-overlapping
-// grid: each leaf occupies its own cell with margin, so no two leaf bodies touch.
-// The whole project can then be passed through the persistence consistency check
-// (checkConsistency) to PROVE legality (done in synthetic.test.ts).
-//
-// Deterministic: a fixed seed yields an identical project (no Math.random / clock),
-// so a measurement is reproducible (NFR 5.8 / 受け入れ基準 6). Scale/distribution
-// come from the single source `./thresholds` (開発ガイド §4).
+// 面どうしが重ならないよう、升目に 1 つずつ置く。本物の作成関数で作るので、
+// 正しいプロジェクトになる。同じ種からは、いつも同じものができる。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, type AnchorEntry } from '../anchor-series';
@@ -41,7 +27,7 @@ import { PERF_SCALE } from './thresholds';
 
 const CAL = getCalendar('gregorian');
 
-/** A small deterministic LCG (no Math.random) — reproducible synthetic data. */
+/** 種から決まる乱数。 */
 function makeRng(seed: number): () => number {
   let s = (seed >>> 0) || 1;
   return () => {
@@ -50,9 +36,9 @@ function makeRng(seed: number): () => number {
   };
 }
 
-const STYLE = createColorInfo(true, '#3366cc', '#00e5ff', '#1a3366', 'default', 0.6, 0.9);
+const STYLE = createColorInfo(true, '#3366cc', '#00e5ff', '#1a3366', 0.6, 0.9);
 
-/** Parameters for {@link generateSyntheticProject}; defaults = NFR 5.2 scale. */
+/** {@link generateSyntheticProject} の引数。 */
 export interface SyntheticParams {
   readonly objectCount: number;
   readonly meanAnchorsPerFeature: number;
@@ -62,7 +48,7 @@ export interface SyntheticParams {
   readonly seed: number;
 }
 
-/** The default params, taken verbatim from the single threshold source. */
+/** 既定の引数（`./thresholds`）。 */
 export const DEFAULT_SYNTHETIC_PARAMS: SyntheticParams = {
   objectCount: PERF_SCALE.objectCount,
   meanAnchorsPerFeature: PERF_SCALE.meanAnchorsPerFeature,
@@ -72,16 +58,12 @@ export const DEFAULT_SYNTHETIC_PARAMS: SyntheticParams = {
   seed: 1,
 };
 
-// --- grid layout: each body gets its own non-overlapping cell -----------------
-//
-// We place bodies on a square grid spanning the world ([-180,180) × [-90,90)).
-// Cell size is chosen from the count so cells fit the world; each body occupies
-// the inner part of its cell with a margin, guaranteeing 末端排他 by construction.
+// 世界を升目に分け、1 つの面を 1 つの升に、余白を付けて置く。
 
 interface Cell {
   readonly cx: number;
   readonly cy: number;
-  readonly half: number; // half-extent of the body inside the cell (with margin)
+  readonly half: number; // 面の幅の半分。
 }
 
 function gridCells(count: number): Cell[] {
@@ -89,8 +71,7 @@ function gridCells(count: number): Cell[] {
   const rows = Math.max(1, Math.ceil(count / cols));
   const cellW = 360 / cols;
   const cellH = 180 / rows;
-  // Body fits inside 60% of the cell, centred — leaves a 40% gutter so adjacent
-  // bodies never touch (strict 末端排他).
+  // 升の 6 割の大きさにして、隣の面と触れないようにする。
   const half = Math.min(cellW, cellH) * 0.3;
   const cells: Cell[] = [];
   for (let i = 0; i < count; i += 1) {
@@ -105,10 +86,9 @@ function gridCells(count: number): Cell[] {
   return cells;
 }
 
-/** Anchor count for feature index `i` so the mean is exactly `mean` (deterministic). */
+/** `i` 番目の地物の、歴史の錨の数。平均が `mean` になる。 */
 function anchorCountFor(i: number, mean: number): number {
-  // Vary within [mean-3, mean+3] in a fixed pattern; the symmetric spread keeps
-  // the average at `mean` over a full period of 7. Always >= 1.
+  // `mean` の前後 3 の範囲で、7 件ごとに平均が `mean` になるように変える。
   const spread = [0, 1, -1, 2, -2, 3, -3];
   const v = mean + spread[i % spread.length]!;
   return Math.max(1, v);
@@ -123,7 +103,7 @@ function squareRingVertices(prefix: string, cx: number, cy: number, half: number
   ];
 }
 
-/** Build one leaf feature (optionally with hole + enclave) inside a cell. */
+/** 升の中に面を 1 つ作る。穴と飛び地も付けられる。 */
 function buildLeaf(
   id: string,
   cell: Cell,
@@ -171,12 +151,7 @@ function buildLeaf(
   return { feature, vertices: verts };
 }
 
-/**
- * Build a multi-anchor history for a single feature whose snapshot is the given
- * features+vertices. The anchors share the same snapshot but have ascending,
- * non-overlapping start times (錨列昇順非重複 by construction). Each anchor starts
- * one year after the previous.
- */
+/** 同じ中身の歴史の錨を、時期を変えて並べる。 */
 function multiAnchorHistory(
   featureId: string,
   features: readonly Feature[],
@@ -189,7 +164,7 @@ function multiAnchorHistory(
       asAnchorId(`${featureId}-anc-${a}`),
       createAnchorSnapshot(features, vertices),
     );
-    // Ascending, strictly increasing starts; last anchor open-ended (end null).
+    // 最後の歴史の錨は、終了なしにする。
     entries.push(createAnchorEntry(anchor, timePointYear(a * 2), null));
   }
   return {
@@ -206,12 +181,8 @@ const SETTINGS: ProjectSettings = {
 };
 
 /**
- * Generate a deterministic, fully-valid synthetic project at the given scale
- * (default = NFR 5.2 五千 × 平均十錨). Feature kinds follow the distribution;
- * a fraction of leaves carry holes/enclaves; a fraction of leaves are grouped
- * under aggregate parents. Leaves are laid out on a non-overlapping grid so
- * 末端排他 holds by construction. The mean anchor count over all features equals
- * `meanAnchorsPerFeature`.
+ * 測定に使うプロジェクトを作る。種類の割合は `./thresholds` のとおりで、穴のある面・飛び地のある
+ * 面・集約地物も入る。
  */
 export function generateSyntheticProject(
   params: Partial<SyntheticParams> = {},
@@ -222,8 +193,7 @@ export function generateSyntheticProject(
 
   const histories: FeatureHistory[] = [];
 
-  // Decide kind per index from the distribution (deterministic rng).
-  // We track leaf ids so a later aggregate can adopt some as children.
+  // 後で集約地物の下位領域にする面を覚えておく。
   const leafIds: string[] = [];
   const leafCells = new Map<string, Cell>();
 
@@ -276,9 +246,8 @@ export function generateSyntheticProject(
       leafIds.push(id);
       leafCells.set(id, cell);
     } else {
-      // Aggregate: it groups up to 2 not-yet-parented leaves laid out in their
-      // OWN cells (so the aggregate's子 are spatially disjoint). If no free leaves
-      // exist yet, fall back to a small leaf so the count stays exact.
+      // まだ上位領域の無い面を 2 つまで、下位領域にする。無ければ、数を合わせるために末端地物を
+      // 作る。
       const id = `agg-${i}`;
       const freeChildren = leafIds.splice(0, Math.min(2, leafIds.length));
       if (freeChildren.length === 0) {
@@ -290,9 +259,8 @@ export function generateSyntheticProject(
         leafCells.set(id, cell);
         continue;
       }
-      // Rebuild the child leaves WITH the aggregate as parent, in their own cells. 歴史の錨には、
-      // その系列を所有する地物だけが含まれる（B58。技術方針 §6.15）ので、子は自分の系列を
-      // 持ったまま（歴史の錨の数も同じ）親を指す形に作り直す。
+      // 歴史の錨には、持ち主の地物だけを入れる（技術方針 §6.15）。下位領域は、自分の歴史の錨を
+      // 持ったまま上位領域を指す。
       for (const childId of freeChildren) {
         const childCell = leafCells.get(childId)!;
         const built = buildLeaf(childId, childCell, false, false);
@@ -323,7 +291,7 @@ export function generateSyntheticProject(
   };
 }
 
-/** Total anchor count across all histories (for mean verification in tests). */
+/** 歴史の錨の総数。 */
 export function totalAnchorCount(project: DomainProject): number {
   let total = 0;
   for (const h of project.histories) total += h.series.entries.length;

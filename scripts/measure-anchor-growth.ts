@@ -1,49 +1,32 @@
-// 「歴史の錨を増やすと保存ファイルがどれだけ膨らむか」の実測スクリプト。
+// 歴史の錨を増やすと、保存ファイルがどれだけ大きくなるかを測る。
 //
-// なぜこれを測るのか（設計書 §N-13 / 実装計画 増分 2 の受け入れ条件）:
-//   いまの保存形式は「錨 1 本ごとに、その履歴が持つ地物と頂点を丸ごと 1 部持つ」。
-//   `src/domain/persistence/schema.ts` の `anchorSnapshotSchema` が
-//   `features: Feature[]` と `vertices: Vertex[]` の 2 本を持ち、
-//   `src/domain/editing/anchor-write.ts` の `anchorFor(...)` が新しい錨のたびに
-//   その複製を作る。つまり錨を増やすほど保存ファイルが比例して膨らむ。
-//   UI 再設計は「いま見ている年に記録（錨）を作る」を主役にするので、
-//   錨の本数が増えることを目的にしている。両者が量で衝突するかどうかを
-//   見積りではなく実測で確かめるのが、このスクリプトの目的である。
+// 歴史の錨は 1 本ごとに、その系列の地物と頂点の写しを持つ。同じ年の編集は 1 本にまとまるので、
+// 増える本数は年の数で決まる。そこで、10 件を編集する 2 つの筋書きを測る。
 //
-// 測る筋書きは 2 つ。名前は「年」を基準にしている（錨は「年」に打たれ、
-// 同じ年への編集は同じ錨に上書きされるので、増える錨の本数は年の数で決まる）:
+// - 年が揃う: 10 件 × 同じ 5 年 = 50 回。
+// - 年がばらける: 10 件 × 別々の年 = 50 回。1 回の編集で 1 本増える。
 //
-//   筋書き 1「年が揃う」  : 10 件 × 同じ 5 年 ＝ 50 回の編集。
-//                          同じ年への編集は 1 本の錨にまとまるので、錨は 5 本しか増えない。
-//                          設計書 §N-13 の「10 州 × 5 年」の字面どおりの読み。
-//   筋書き 2「年がばらける」: 10 件 × それぞれ別の年 ＝ 50 とおりの年、50 回の編集。
-//                          1 編集 ＝ 1 錨 なので錨は 50 本増える。これが上限側の姿で、
-//                          設計書 §N-13 の「+15 MB」という見積りはこちらを仮定した数字である。
+// 測り方:
 //
-// 計測のやり方（外部審査の指摘を受けての改訂）:
-//   * どの時間も「捨て打ち 1 回」のあとに複数回測り、最小 / 中央値 / 最大を出す。
-//     1 回しか測らないと JIT の暖まり具合と実行順にそのまま引きずられるため。
-//   * 実行順による偏りを消すため、各ラウンドで 3 つの筋書きの計測順をシャッフルする
-//     （乱数の種は出力に書くので、同じ種を渡せば同じ順序を再現できる）。
-//   * 読み込みは cold（そのファイルをこのプロセスで初めて開く 1 回目）と
-//     warm（2 回目以降の中央値）を分けて出す。
-//   * 大きさは manifest（非圧縮の JSON）と .gimoza（ZIP 圧縮後の実ファイル）を
-//     厳密に別物として報告する。単位は 1024 基準なので MiB / KiB と書く。
+// - どの時間も、捨てる 1 回の後に何度か測り、最小・中央・最大を出す。測る順番は毎回乱数で変える。
+//   JIT の温まり具合と順番に引きずられないようにするため。
+// - 読み込みは、最初の 1 回（cold）と 2 回目以降の中央値（warm）を分ける。
+// - 大きさは、manifest（圧縮前の JSON）と .gimoza（圧縮後のファイル）を分ける。
 //
-// 実行方法（リポジトリ直下で。<出力先> は書き込んでよい作業用ディレクトリ）:
-//   npx esbuild scripts/measure-anchor-growth.ts --bundle --platform=node --format=esm --outfile="<出力先>/measure.mjs"
-//   node "<出力先>/measure.mjs" "<出力先>/derle-world-full-2026-08-16.gimoza"
+// 実行（リポジトリ直下で。<出力先> は書き込んでよいフォルダ）:
+//
+// - npx esbuild scripts/measure-anchor-growth.ts --bundle --platform=node --format=esm --outfile="<出力先>/measure.mjs"
+// - node "<出力先>/measure.mjs" "<出力先>/derle-world-full-2026-08-16.gimoza"
 //
 // 引数:
-//   第 1 引数（必須）: 計測対象の .gimoza。**実データそのものではなくコピーを渡すこと。**
-//   第 2 引数（任意）: 中間ファイルの書き出し先ディレクトリ（既定 = 第 1 引数のあるディレクトリ）。
-//   --repeats=N             保存・開き直しの計測回数（既定 4。捨て打ち 1 回は別）。
-//   --consistency-repeats=N 整合チェックの計測回数（既定 2。1 回が重いので既定を小さくしてある）。
-//   --seed=N                計測順シャッフルの乱数の種（既定は時刻から作る）。
-//   --skip-consistency      整合チェック（checkConsistency）の計測を省く。
 //
-// 安全策: 書き出し先が `derle-import` の下だと分かった時点で中止する（実データを汚さない）。
-// 読み取り専用の入力ファイルは一切書き換えない。
+// - 第 1 引数（必須）: 測る .gimoza。実データの正本ではなく、コピーを渡すこと。
+// - 第 2 引数: 中間ファイルの出力先（既定は、第 1 引数のあるフォルダ）。`derle-import` の下なら
+//   中止する。
+// - --repeats=N: 保存と開き直しを測る回数（既定 4）。
+// - --consistency-repeats=N: 整合チェックを測る回数（既定 2。1 回が重い）。
+// - --seed=N: 順番を変える乱数の種（既定は時刻から作る）。
+// - --skip-consistency: 整合チェックを測らない。
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -73,22 +56,18 @@ import { timePointYear, type TimePoint } from '../src/domain/time/time-point';
 import { buildTmap, readTmap } from '../src/shell/io/tmap';
 import { alignOpenedProject } from '../src/ui/file-ops/align-opened-project';
 
-// --- 設定値 -----------------------------------------------------------------
-
-/** 編集する子の件数（設計書 §N-13 の「10 州」）。 */
+/** 編集する子の件数。 */
 const CHILD_COUNT = 10;
-/** 筋書き「年が揃う」で錨を打つ年（設計書 §N-13 の「5 年」）。 */
+/** 筋書き「年が揃う」で編集する年。 */
 const ALIGNED_YEARS: readonly number[] = [1000, 2000, 3000, 4000, 5000];
 /** 探す集約地物の名前。見つからなければ子が最も多い集約地物を使う。 */
 const TARGET_AGGREGATE_NAME = 'デーレ共和国';
 
-/** 画面に出している概算の係数（src/ui/property/edit-plan.ts の現行値）との突き合わせ用。 */
+/** 画面に出している概算の係数（src/ui/property/edit-plan.ts）と比べるための値。 */
 const SHIPPED_BYTES_PER_VERTEX = 75;
 const SHIPPED_BYTES_PER_FEATURE = 728;
 
 const calendar = getCalendar('gregorian');
-
-// --- 小道具 -----------------------------------------------------------------
 
 /** 3 桁区切り。 */
 function num(n: number): string {
@@ -105,10 +84,7 @@ function dec(n: number, digits = 1): string {
   return tail === undefined ? withCommas : `${withCommas}.${tail}`;
 }
 
-/**
- * バイト数を読みやすく。**単位は 1024 基準なので MiB / KiB と書く**
- * （1000 基準の MB / KB と混ぜない。外部審査の指摘 12-3）。
- */
+/** バイト数を読みやすくする。単位は 1024 基準（MiB・KiB）。 */
 function bytes(n: number): string {
   const sign = n < 0 ? '-' : '';
   const abs = Math.abs(n);
@@ -162,13 +138,7 @@ function heading(title: string): void {
   console.log('');
 }
 
-// --- 統計（複数回の計測をまとめる） -----------------------------------------
-
-/**
- * 複数回計測した時間の集計。標本数が 4 程度なので p95 は事実上「最大値」になる。そのため報告は最小
- * / 中央 / 最大を主にし、p95 は参考値にとどめる（外部審査の指摘 12-2 の「中央値と p95、または最小/
- * 中央/最大」の後者を採る）。
- */
+/** 何度か測った時間の集計。回数が 4 ほどなので、p95 はほぼ最大値になる。参考にとどめる。 */
 interface Stats {
   readonly n: number;
   readonly min: number;
@@ -195,12 +165,9 @@ function span(s: Stats): string {
   return `${dec(s.min)} / ${dec(s.median)} / ${dec(s.max)}`;
 }
 
-// --- 計測順のシャッフル（実行順の偏りを消す） -------------------------------
-
 /**
- * シードを指定できる乱数（mulberry32）。同じシードなら同じ計測順を再現できる。単純な
- * 線形合同法だと、連続して取り出した 2 つ組に規則性が残り、3 つのシナリオを並べ替えると同じ順番が
- * 連続して出やすかったため採用している。
+ * シードを指定できる乱数（mulberry32）。単純な線形合同法は、続けて取り出した値に規則性があり、
+ * 3 つの筋書きの並べ替えで同じ順番が続きやすい。
  */
 function makeRng(seed: number): () => number {
   let state = seed >>> 0;
@@ -226,8 +193,6 @@ function shuffled<T>(items: readonly T[], rng: () => number): T[] {
   return out;
 }
 
-// --- 大きさと本数（1 回だけ数えれば足りるもの） -----------------------------
-
 /** manifest 全体に入っている錨の本数。 */
 function countAnchors(manifest: Manifest): number {
   let total = 0;
@@ -249,14 +214,8 @@ function countSnapshotContents(manifest: Manifest): { features: number; vertices
 }
 
 /**
- * 錨が打たれている「異なる時刻」の数。
- *
- * **整合チェック（checkConsistency）が実際に使う数え方と一致させてある**
- * （外部審査の指摘 12-4）。`src/domain/persistence/consistency.ts` の
- * `distinctAnchorTimes` は、各錨の **start と end の両方**を `normalize` した
- * 整数で重複除去している（end は「その状態が消える瞬間」なので、そこも点検の対象）。
- * 以前この関数は start の JSON 表現だけを数えていたので、整合チェックの実際の
- * 反復回数より小さい数を「1 年あたり ms」の分母に使ってしまっていた。
+ * 歴史の錨の始まりと終わりの、異なる時刻の数。整合チェックが実際に調べる数え
+ * 方（`src/domain/persistence/consistency.ts` の `distinctAnchorTimes`）に合わせる。
  */
 function countDistinctAnchorTimes(manifest: Manifest): number {
   const seen = new Set<number>();
@@ -299,8 +258,6 @@ function shapeOf(manifest: Manifest): Shape {
   };
 }
 
-// --- 1 回ぶんの計測（保存 / 開き直し / 整合チェック） ------------------------
-
 interface Assets {
   readonly baseMapImage: Uint8Array;
 }
@@ -319,11 +276,11 @@ interface SaveSample {
 interface OpenSample {
   /** ファイルからバイト列を読む。 */
   readonly readFileMs: number;
-  /** readTmap（ZIP 展開 + manifest の JSON.parse）。 */
+  /** `readTmap`（ZIP の展開と、JSON の読み取り）。 */
   readonly unzipMs: number;
-  /** parseManifest（Zod による検証）。 */
+  /** `parseManifest`（Zod による検証）。 */
   readonly validateMs: number;
-  /** manifestToProject（ドメインの組み立て直し）。 */
+  /** `manifestToProject`（記録の組み立て）。 */
   readonly rebuildMs: number;
   /** ここまでの合計 ＝ 本計測での「開き直し」。 */
   readonly totalMs: number;
@@ -382,8 +339,6 @@ function consistencyOnce(project: DomainProject): number {
   return performance.now() - c0;
 }
 
-// --- 筋書き 1 つぶんの箱 -----------------------------------------------------
-
 interface Scenario {
   /** 「基準（編集前）」「年が揃う」「年がばらける」。 */
   readonly label: string;
@@ -435,8 +390,6 @@ function feltOpenMs(s: Scenario): number {
   return open + (Number.isFinite(check) ? check : 0);
 }
 
-// --- 編集の再現（アプリと同じ経路） -----------------------------------------
-
 /** その時刻に有効なスナップショットから地物を 1 つ取り出す。 */
 function effectiveFeature(
   project: DomainProject,
@@ -451,9 +404,8 @@ function effectiveFeature(
 }
 
 /**
- * 「名前を変える」属性編集を 1 回行う。アプリと同じ経路（createEditProposal で編集案を作成し、
- * applyEditProposal で適用する）を通す。編集は地物自身の系列に記録される（`findHistoryIn` が
- * 参照する歴史）。
+ * 名前を変える編集を 1 回行う。アプリと同じ経路（`createEditProposal` と `applyEditProposal`）を
+ * 通す。
  */
 function renameOnce(
   project: DomainProject,
@@ -506,15 +458,13 @@ function findAggregate(project: DomainProject, name: string): FoundAggregate | u
   return candidates.sort((a, b) => b.childIds.length - a.childIds.length)[0];
 }
 
-// --- 1 錨あたりの係数（最小二乗） -------------------------------------------
-
 interface AnchorRow {
   readonly bytes: number;
   readonly features: number;
   readonly vertices: number;
 }
 
-/** manifest 内の全錨について「スナップショットの JSON バイト数・地物数・頂点数」を集める。 */
+/** manifest の全部の歴史の錨の、JSON のバイト数・地物の数・頂点の数。 */
 function anchorRows(manifest: Manifest): AnchorRow[] {
   const rows: AnchorRow[] = [];
   for (const history of manifest.histories) {
@@ -606,10 +556,7 @@ function leastSquares(rows: readonly AnchorRow[], withIntercept: boolean): Fit |
   return { coefficients, r2: ssTot === 0 ? 1 : 1 - ssRes / ssTot };
 }
 
-/**
- * 概算（係数で出した値）が実測に対して多めに出るか少なめに出るかを、
- * 全錨について比（概算 ÷ 実測）で見る（外部審査の指摘 12-6）。
- */
+/** 係数から出した概算が、実測より多いか少ないかを、歴史の錨ごとの比（概算 ÷ 実測）で見る。 */
 interface Bias {
   readonly medianRatio: number;
   readonly minRatio: number;
@@ -644,8 +591,6 @@ function biasWord(ratio: number): string {
   if (ratio < 0.98) return `少なめに出る（実測の ${dec(ratio, 2)} 倍）`;
   return `ほぼ一致（実測の ${dec(ratio, 2)} 倍）`;
 }
-
-// --- 本体 -------------------------------------------------------------------
 
 function intOption(args: readonly string[], name: string, fallback: number): number {
   const hit = args.find((a) => a.startsWith(`--${name}=`));
@@ -715,8 +660,8 @@ function main(): void {
   const baseManifest = serialize(baseProject);
   const baseShape = shapeOf(baseManifest);
 
-  // 集約地物の歴史の錨 1 本分の「manifest 上の実測バイト数」。保存されるのは manifest の
-  // 形式なので、ドメイン側のオブジェクトではなく manifest の該当エントリをそのまま計測する。
+  // 集約地物の歴史の錨 1 本分の、manifest でのバイト数。保存される形で測るため、
+  // ドメインのオブジェクトではなく manifest から取る。
   const ownerManifestHistory = baseManifest.histories.find(
     (h) => h.featureId === found.ownerHistoryFeatureId,
   );
@@ -759,10 +704,7 @@ function main(): void {
   console.log('「manifest 上の実測バイト数」＝ 圧縮していない JSON としての大きさ。');
   console.log('.gimoza は これを ZIP で圧縮したものなので、ファイルとしての増分はこれより小さい（後述 §8）。');
 
-  // --- 筋書きを 2 つ作る ---------------------------------------------------
-  //
-  // 途中経過（何回目の編集で何本の錨になったか）は表示する点でだけ数える。
-  // 毎回 serialize すると 50 回ぶんで数十秒かかるので、必要な点だけに絞ってある。
+  // 途中の大きさは、表に出す回だけで測る。毎回 serialize すると、50 回で数十秒かかる。
   const CHECKPOINTS: readonly number[] = [0, 1, 2, 10, 11, 20, 21, 30, 31, 40, 41, 50];
   interface Checkpoint {
     readonly done: number;
@@ -848,7 +790,6 @@ function main(): void {
     throw new Error('筋書きの組み立てに失敗しました。');
   }
 
-  // --- 保存: 捨て打ち 1 回 → 計測 repeats 回（毎ラウンド順序をシャッフル） ---
   const orders: string[] = [];
   for (const s of scenarios) {
     const warm = saveOnce(s.project, assets, s.path); // 捨て打ち。ここでファイルが出来る。
@@ -860,7 +801,6 @@ function main(): void {
     for (const s of order) s.saveSamples.push(saveOnce(s.project, assets, s.path));
   }
 
-  // --- 開き直し: cold（1 回目）→ warm（2 回目以降、順序シャッフル） ---
   for (const s of shuffled(scenarios, rng)) {
     const first = openOnce(s.path);
     s.coldOpen = first.sample;
@@ -872,7 +812,6 @@ function main(): void {
     for (const s of order) s.warmOpenSamples.push(openOnce(s.path).sample);
   }
 
-  // --- 整合チェック: 基準で捨て打ち 1 回 → 各筋書き consistencyRepeats 回 ---
   if (!skipConsistency) {
     if (base.reopened !== undefined) consistencyOnce(base.reopened); // 捨て打ち（JIT を暖める）
     for (let round = 0; round < consistencyRepeats; round += 1) {
@@ -884,8 +823,6 @@ function main(): void {
       }
     }
   }
-
-  // --- 出力 ---------------------------------------------------------------
 
   heading('2. 大きさ（manifest = 非圧縮 JSON、.gimoza = ZIP 圧縮後の実ファイル）');
   printTable(

@@ -1,7 +1,6 @@
 // FR-89: the hole of one territory can share a vertex with a hole/outer ring of another.
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { createLeafFeature } from '../../domain/feature';
@@ -24,17 +23,11 @@ import { buildEditSnapshot, ringIdForLeafVertex } from './edit-session-snapshot'
 import { NO_MODIFIERS } from './ports';
 import { createNeighboursQuery } from './slide-snap-neighbours';
 import { mountApp } from '../fixtures-app-bench';
-import type { SessionStore } from '../state/store';
+import { latestStore } from '../fixtures-store-capture';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('../state/store', async (importActual) => {
-  const actual = await importActual<typeof import('../state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('../state/store', async (load) =>
+  (await import('../fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const color = createColorInfo(true, '#102030', '#405060', '#708090');
@@ -96,7 +89,7 @@ function liveHarness(initial: DomainProject, margin = 0.1, snapDistance = 0) {
     ringIdForVertex: hit=>ringIdForLeafVertex(ctx,hit.featureId,hit.vertexId),
     vertexSelection: ()=>replaceVertices(EMPTY_SELECTION,asFeatureId('B'),new Set([shared.id])),
     anchorTime:()=>TIME,
-    currentState:()=>root, ports:binding.ports,
+    startProcessFor: () => (proposal, onFinished) => onFinished(binding.startProcess(proposal)),
     buildSnapshot:session=>buildEditSnapshot(ctx,session),
     onReleased: outcome=>{ if(outcome.kind===RELEASE_OUTCOME.Processed && outcome.result.status===PROCESS_STATUS.Committed){root=outcome.result.state; commits++;} },
     onPreview: p=>preview.push(p),
@@ -236,7 +229,7 @@ function movedSharedCoord(root: DomainProject, time: ReturnType<typeof timePoint
 }
 
 it('B173: Appを描いて共有頂点をドラッグ、合法な移動とUndo/Redoを確認する', async () => {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project());
+  const app = await mountApp(latestStore, project());
   expect(app.has('repair-dialog')).toBe(false);
   await app.moveTo(100);
   await app.click('mode-view');

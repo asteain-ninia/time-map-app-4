@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { createColorInfo } from '../attributes';
 import {
   colorValuesEditable,
-  paletteSelectable,
   autoColorToggleable,
   manualColorsOnDisable,
   applyAutoColors,
@@ -16,7 +15,6 @@ describe('style-permission: single color-edit gate (FR-102 / 教訓 5.13)', () =
   });
 
   it('palette selector and auto-color toggle are operable in both states', () => {
-    expect(paletteSelectable()).toBe(true);
     expect(autoColorToggleable()).toBe(true);
   });
 });

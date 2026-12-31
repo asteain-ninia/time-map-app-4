@@ -1,8 +1,7 @@
-// 確定に伴う上位領域の側の後始末。下位領域を全部失った上位領域を居ない区間だけ切る（重なりの解決だけ）・
-// 形を持つ末端の行き先を集約地物＋直轄領に作り替える・形を無くして居なくなった
-// 地物の上位領域を片付ける。
+// 確定に伴う、上位領域の後始末。下位領域をすべて失った上位領域の記録を切る（重なりの解決だけ）、
+// 移動先の末端地物を集約地物と直轄領に作り替える、形を無くした地物の上位領域を片付ける。
 //
-// 分割・穴あけ・合体（結合）・所属変更・通常編集の確定と、追加の後始末（`settle-after-add.ts`）が使う。確定のファイルのうち、読み込むのは土台（`anchor-write.ts`）だけ。純粋。
+// 分割・穴あけ・結合・所属変更・ふつうの編集・追加が使う。純粋。
 
 import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
@@ -20,16 +19,14 @@ import {
   splitHistoryAt,
   tryMaterializeDirectDomainOverTime,
 } from '../promotion/materialize-over-time';
-import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
+import { endedWithParentIntervals, existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import { featureRecordAtIn } from './containing-history';
 import { withHistories } from './anchor-write';
 
 /**
- * 下位領域をすべて失った上位領域を、計画（`affiliation/emptied-parents.ts`）どおり、存在しなくなる区間だけ自分の
- * 系列から切る（重なりの解決。`ui/consistency-resolution.ts` の `cutAdjustExistence`）。上位領域の歴史の錨には
- * 上位領域だけが載る（記録の置き場は 1 通り。B58）ので、ほかの地物の記録は一緒に切れない。区間の外の記録は、編集前の
- * 状態のまま残る。切った後に持ち主の載る歴史の錨が残らなければ（内容の無い歴史の錨だけが残る形も含む。
- * `ownerless-history.ts`、B270）系列ごと削除する。純粋関数。
+ * 下位領域をすべて失った上位領域の記録を、計画（`affiliation/emptied-parents.ts`）のとおり、
+ * 存在しなくなる期間だけ切る。重なりの解決で使う。期間の外の記録は変えない。何も残らなければ、
+ * 系列ごと消す。純粋。
  */
 export function cutEmptiedParents(
   histories: readonly FeatureHistory[],
@@ -56,14 +53,16 @@ export interface AbsentYearCut {
 }
 
 /**
- * 1 枚の面（末端地物）の記録を持つ `underId` を指す集約地物の記録のうち、その集約地物が存在しない年の分を切る計画。残すと、
- * 直轄領の作り替え（`tryMaterializeDirectDomainOverTime`）が記録で下位領域を数えるので、存在しない集約地物のために、その年の
- * 1 枚の面を集約地物 ＋ 直轄領に作り替えてしまう。
+ * `underId` の下の集約地物の記録のうち、その集約地物が存在しない年の分を切る計画。残すと、
+ * 直轄領の作り替えが、存在しない集約地物を下位領域と数え、1 枚の面を集約地物と直轄領に作り
+ * 替えてしまう。
  *
- * 切るのは、`underId` がその年に 1 枚の面のまま残る分だけ。直轄領でない下位領域がほかに存在する年は、`underId` はどのみち
- * 集約地物になるので、記録を残す（後で下位領域が戻れば、そこに存在する）。確定の前の記録 `before` でも存在せず、`underId` を
- * 指していた年の分も残す（この確定が触っていない記録）。前から存在しない年でも、この確定で `underId` の下へ移した分は切る。
- * 確定と、合体（結合）のダイアログの予告（`merge/moved-records.ts`）が使う。純粋。
+ * 次の年の分は切らない。
+ *
+ * - ほかに下位領域が存在する年。`underId` はどのみち集約地物になる。
+ * - 確定の前から存在せず、`underId` を指していた年。この確定が触っていない記録である。
+ *
+ * 確定と、結合のダイアログの予告（`merge/moved-records.ts`）が使う。純粋。
  */
 export function planAbsentYearCuts(
   before: readonly FeatureHistory[],
@@ -81,7 +80,9 @@ export function planAbsentYearCuts(
   }
   if (pointing.size === 0) return [];
   for (const [id, spans] of pointing) {
-    occupied.push(...intersectIntervals(mergeIntervals(spans, calendar), existenceIntervals(index, id), calendar));
+    // 上位領域と一緒に終わった年は、終わりを消せばまた存在するので、存在しない年に数えない。
+    const kept = [...existenceIntervals(index, id), ...endedWithParentIntervals(index, id)];
+    occupied.push(...intersectIntervals(mergeIntervals(spans, calendar), mergeIntervals(kept, calendar), calendar));
   }
   const leafYears = (index.spansOf.get(underId) ?? []).flatMap((s) => (s.kind === FEATURE_KIND.Leaf ? [s.interval] : []));
   const staysLeaf = subtractIntervals(mergeIntervals(leafYears, calendar), mergeIntervals(occupied, calendar), calendar);
@@ -98,7 +99,10 @@ export function planAbsentYearCuts(
   });
 }
 
-/** {@link planAbsentYearCuts} の計画どおりに記録を切る。切るものが無ければ `histories` を返す。純粋。 */
+/**
+ * {@link planAbsentYearCuts} の計画のとおりに記録を切る。切るものが無ければ `histories` を返す。
+ * 純粋。
+ */
 function cutAbsentYearsUnderLeaf(
   before: readonly FeatureHistory[],
   histories: readonly FeatureHistory[],
@@ -119,27 +123,27 @@ function cutAbsentYearsUnderLeaf(
 /** {@link materializeDestinationDirectDomain} の渡し方。 */
 interface DestinationDirectDomainOptions {
   /**
-   * 行き先が **確定の年に** 形状を持つ末端地物で、この確定で下位領域を得るか。真なら、確定の年をまたぐ行き先の
-   * 錨をその年で分割してから作り替え、確定の年に集約地物にならなければ提案と食い違うため例外を投げる。偽なら（確定の
-   * 年は集約地物）、確定の年より新しい年に末端地物へ戻る錨が無ければ何もしない。
+   * 移動先が、確定の年に末端地物で、この確定で下位領域を得るか。真なら、確定の年で歴史の錨を
+   * 分けてから作り替え、集約地物にならなければ例外を投げる。偽なら、より新しい年に末端地物へ戻る
+   * 歴史の錨だけを作り替える。
    */
   readonly promoted: boolean;
-  /** 採番で避ける id（編集の前の全部の id。`MaterializeOverTimeOptions.avoidIds`）。 */
+  /** 採番で避ける id（確定の前の全部の id）。 */
   readonly avoidIds: ReadonlySet<string>;
-  /** 作り替えられなかったときに表示するメッセージ内の操作名（コマンドの名前。所属変更・結合・分割・穴あけ）。 */
+  /** 作り替えられなかったときの文に出す、操作の名前。 */
   readonly operation: string;
   /**
-   * 分割・穴あけで新しくできた地物が、より新しい年にも下位領域として残るための作り替えか（断りの文面を切り
-   * 分けるために使う）。
+   * 分割・穴あけでできた地物が、より新しい年にも下位領域として残るための作り替えか。拒否時の
+   * メッセージを変える。
    */
   readonly newFeatureStays?: boolean;
-  /** 新しく作る直轄領の型（`MaterializeOverTimeOptions.directDomainTemplate`）。 */
+  /** 新しく作る直轄領の手本（`MaterializeOverTimeOptions.directDomainTemplate`）。 */
   readonly directDomainTemplate?: LeafFeature;
-  /** 新しく書く直轄領の区間の名前（`MaterializeOverTimeOptions.directDomainName`）。 */
+  /** 新しく書く直轄領の名前（`MaterializeOverTimeOptions.directDomainName`）。 */
   readonly directDomainName?: { readonly name: string; readonly from: TimePoint };
 }
 
-/** 地物 `featureId` が、`from` の年から後に始まる錨で、形を持つ末端として載っているか。 */
+/** 地物 `featureId` に、`from` の年から後に始まり、末端地物になっている歴史の錨があるか。 */
 export function revertsToLeafFrom(
   histories: readonly FeatureHistory[],
   featureId: FeatureId,
@@ -156,22 +160,18 @@ export function revertsToLeafFrom(
 }
 
 /**
- * **行き先の形を持つ末端を、下位領域を持つ錨で集約地物 ＋ 直轄領に作り替える**（FR-37）。読み込みの修復・追加の
- * 後始末と同じ `tryMaterializeDirectDomainOverTime` を通す。所属変更の確定（手順 3c と、後の年に末端へ戻る行き先）と、
- * 合体（結合）の確定（結果地物の置き場。B249・B250。所有者の答え 2026-12-10「所属変更フローと同じにする」）が通る
- * 1 本（教訓 §5.44）。
- * - 直轄領は、行き先が **編集の前から** 持っていたものがあれば使い回す（B219。所有者の裁定 2026-11-03「直轄領を 1 つに
- *   保つ」。`directDomainToReuse` を編集の前の記録 `root.histories` に当てる）。`moving` は、いま移す地物。それが別の
- *   上位領域の直轄領だった（印を持つ）とき、使い回す相手に選ぶと、移す地物の形を行き先の残りの形で書き換えてしまう。
- *   結合では結合の主体を渡す（結合で消える直轄領を使い回さない）。
- * - **作り替えるのは確定の年から後の錨だけ**（B359。所有者の原則「触っていない歴史の錨に影響を与えない」）。確定の年より
- *   古い年の行き先が、下位領域の記録を前から持っていても（読み込みで「そのまま残す」を選んだ形）、その年の記録は
- *   末端のまま書き換えない。形が解けるかも見ない。
- * - その年に存在しない集約地物のためには作り替えない。先に、その年の記録を切る（{@link cutAbsentYearsUnderLeaf}）。
- * - 作り替えられなければ（後の年の形が解けない・面積が保てない）、確定させない（形を持ったまま子を持つ末端を黙って
- *   確定しない）。どの年のどの地物の形かを持たせて投げ、画面の守りがその年と名前を入れた文の断りに変える
+ * 移動先の末端地物を、下位領域のある歴史の錨で、集約地物と直轄領に作り替える。所属変更と結合の
+ * 確定が使う。
+ *
+ * - 直轄領は、移動先が確定の前から持っていれば使い回す。`moving`（いま移す地物。結合では残る
+ *   地物）は使い回さない。使うと、その形を書き換えてしまう。
+ * - 作り替えるのは、確定の年から後の歴史の錨だけ。古い年に下位領域を持つ末端地物があっても、
+ *   触らない。
+ * - その年に存在しない集約地物のためには作り替えない。先に、その年の記録を切る。
+ * - 作り替えられなければ、どの年のどの地物かを持たせて投げる
  *   （`affiliation/direct-domain-refusal.ts`）。
- * 作り替えた記録を返す（切る記録も作り替える錨も無ければ `histories` のまま）。純粋。
+ *
+ * 変えるものが無ければ `histories` を返す。純粋。
  */
 export function materializeDestinationDirectDomain(
   root: DomainProject,
@@ -198,9 +198,8 @@ export function materializeDestinationDirectDomain(
   });
   if (result.kind === 'failed') {
     const { at, leaf, stage, contact } = result.failure;
-    // 作れなかった区間が確定の年に始まるなら、現在表示している年の形状についてのエラーである（確定の年に下位領域を
-    // 得るため、行き先の錨は確定の年で分割され、その区間の開始年が確定の年になる）。断りの文面で年を言い
-    // 分けられるように持たせる（B198 の (2)）。
+    // 作れなかった期間が確定の年に始まるなら、いま見ている年の形の問題である。拒否時のメッセージで
+    // 言い分ける。
     const atCommitYear = compareTime(at, anchorTime, calendar) === 0;
     throw new AffiliationDirectDomainError(
       destinationId,
@@ -225,16 +224,14 @@ export function materializeDestinationDirectDomain(
 }
 
 /**
- * **形を無くして居なくなった地物の、上位領域の後始末**（バグ狩り 6 回目の H2）。`parentId` は、形を無くした年に指していた
- * 上位領域。
+ * 形を無くして存在しなくなった地物の、上位領域の後始末。`parentId` は、形を無くした年に
+ * 指していた上位領域。
  *
- * 下位領域を全て失った上位領域の記録は切らない。その年に存在しないことは、読む側が決める（問 2 の段 Q2-8。
- * `hierarchy/existence.ts`）。形を無くした地物の内容の無い歴史の錨を削除する・開始年を後ろへ動かすと、上位領域も
- * その上も、記録のまま存在する。どの年にも存在しなくなった上位領域（その上も）だけ、記録ごと落とす
- * （`dropVacatedAggregates`。存続期間の編集・所属変更と同じ 1 本）。落とした上位領域を指す所属は、呼び手が
- * `scrubReferencesToVanished` で外す。
+ * 下位領域をすべて失った上位領域の記録は切らない。その年に存在しないことは、読む側が決める。
+ * どの年にも存在しなくなった上位領域と、その上だけを、記録ごと消す。消した上位領域を指す所属は、
+ * 呼び手が `scrubReferencesToVanished` で外す。
  *
- * `before` は確定の前の記録、`histories` は削除を当てた後の記録。純粋。
+ * `before` は確定の前の記録、`histories` は削除した後の記録。純粋。
  */
 export function settleParentsAfterVanish(
   before: readonly FeatureHistory[],

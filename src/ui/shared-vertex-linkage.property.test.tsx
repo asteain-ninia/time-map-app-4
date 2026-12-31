@@ -1,8 +1,8 @@
 // 共有頂点の性質テスト（ランダムな操作の列）。アプリが実際に通る入口だけを使う。
 //
-// - 頂点の移動・吸着: `applyEditProposal`（`FeatureSnapshot.sharePair` が吸着）と、編集の確定の関門
+// - 頂点の移動・吸着: `applyEditProposal`（`FeatureSnapshot.sharePair` が吸着）と、編集の確定前の検査
 //   （`ringHierarchyViolationsIntroduced`・`ringShapeViolationsIntroduced`。`consistency-binding.ts` の `editPorts`
-//   と同じ並び）。関門か確定が断った操作は記録しない。
+//   と同じ並び）。検査か確定で断られた操作は記録しない。
 // - 共有解除: `buildUnsharePlan` が作った形を、`runUnshare` と同じく 1 つずつ `applyEditProposal` で当てる。
 //
 // 操作のたびに、その年の記録の全部について次を確かめる。
@@ -26,6 +26,7 @@ import { createEditProposal } from '../domain/consistency/index';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
 import type { FeatureSnapshot } from '../domain/editing/edit-flow';
+import { ShareLandingCollapseError } from '../domain/editing/share-landing-refusal';
 import {
   createLeafFeature,
   createLineFeature,
@@ -40,9 +41,10 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, getVertex, type VertexStore } from '../domain/vertex';
 
-import { buildUnsharePlan, createIdGeneratorState } from './live-unshare';
+import { buildUnsharePlan } from './live-unshare';
+import { createIdGeneratorState } from '../domain/id-generator';
 import { ringHierarchyViolationsIntroduced, ringShapeViolationsIntroduced } from './ring-hierarchy-gate';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
+import { project } from './fixtures-project';
 
 const SEED = 3004;
 const NUM_RUNS = 150;
@@ -77,18 +79,13 @@ function line(id: string, points: readonly Pt[]) {
 }
 
 function baseProject(): DomainProject {
-  return {
-    histories: [
-      face('A', [['a0', 0, 0], ['s0', 10, 0], ['s1', 10, 10], ['a3', 0, 10]]),
-      face('B', [['s0', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['s1', 10, 10]]),
-      face('C', [['c0', 30, 0], ['c1', 40, 0], ['c2', 40, 10], ['c3', 30, 10]]),
-      line('L', [['l0', 0, 30], ['m', 10, 30], ['l2', 20, 30]]),
-      line('M', [['m', 10, 30], ['n1', 10, 40], ['n2', 10, 50]]),
-    ],
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return project([
+    face('A', [['a0', 0, 0], ['s0', 10, 0], ['s1', 10, 10], ['a3', 0, 10]]),
+    face('B', [['s0', 10, 0], ['b1', 20, 0], ['b2', 20, 10], ['s1', 10, 10]]),
+    face('C', [['c0', 30, 0], ['c1', 40, 0], ['c2', 40, 10], ['c3', 30, 10]]),
+    line('L', [['l0', 0, 30], ['m', 10, 30], ['l2', 20, 30]]),
+    line('M', [['m', 10, 30], ['n1', 10, 40], ['n2', 10, 50]]),
+  ]);
 }
 
 // ---------------------------------------------------------------------------
@@ -185,12 +182,14 @@ function checkInvariants(root: DomainProject, label: string): void {
 
 const REFUSED = Symbol('refused');
 
-/** 編集の確定（`editPorts` と同じ: 当てて、関門が断れば記録しない）。 */
+/** 編集の確定（`editPorts` と同じ: 当てて、検査で断られれば記録しない）。 */
 function commitEdit(root: DomainProject, featureId: FeatureId, snapshot: FeatureSnapshot): DomainProject | typeof REFUSED {
   let next: DomainProject;
   try {
     next = applyEditProposal(root, createEditProposal(featureId, T, snapshot), calendar);
-  } catch {
+  } catch (error) {
+    // 吸着で輪や線がつぶれるときの断りだけを受ける。
+    if (!(error instanceof ShareLandingCollapseError)) throw error;
     return REFUSED;
   }
   if (ringHierarchyViolationsIntroduced(root, next).length > 0) return REFUSED;
@@ -365,23 +364,28 @@ function applyOp(root: DomainProject, op: Op, label: string): DomainProject {
   return next;
 }
 
-describe('共有頂点の性質（今の作りの入口: 確定・関門・共有解除）', () => {
+describe('共有頂点の性質（今の作りの入口: 確定・検査・共有解除）', () => {
   it('元の記録が性質を満たす', () => {
     checkInvariants(baseProject(), 'base');
   });
 
   it('移動・吸着・共有解除のランダムな列で、操作のたびに性質が保たれる', () => {
+    const done: Record<Op['kind'], number> = { move: 0, moveBack: 0, noopMove: 0, snap: 0, unshare: 0 };
     fc.assert(
       fc.property(fc.array(opArb, { minLength: 1, maxLength: 12 }), (ops) => {
         let root = baseProject();
         ops.forEach((op, i) => {
           const label = `#${String(i)} ${JSON.stringify(op)}`;
-          root = applyOp(root, op, label);
+          const next = applyOp(root, op, label);
+          if (next !== root) done[op.kind] += 1;
+          root = next;
           checkInvariants(root, label);
         });
       }),
       { seed: SEED, numRuns: NUM_RUNS },
     );
+    // どの操作も、断られてばかりではない。
+    for (const [kind, count] of Object.entries(done)) expect(count, kind).toBeGreaterThan(50);
   });
 });
 

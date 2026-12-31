@@ -14,7 +14,7 @@ import type { StyleValues } from './style-section';
 const feature = createLeafFeature(
   asFeatureId('f-1'),
   createBasicAttributes('面', 0, 0),
-  createColorInfo(true, '#aa5500', '#ffcc00', '#000000', 'default', 0.7, 0.9),
+  createColorInfo(true, '#aa5500', '#ffcc00', '#000000', 0.7, 0.9),
   createShape([
     createTerritoryRing(asRingId('r'), [asVertexId('a'), asVertexId('b'), asVertexId('c')]),
   ]),
@@ -22,7 +22,6 @@ const feature = createLeafFeature(
 
 const onValues: StyleValues = {
   autoColorEnabled: true,
-  paletteTheme: 'default',
   fillColor: '#aa5500',
   fillOpacity: 0.7,
   selectedColor: '#ffcc00',
@@ -36,7 +35,6 @@ describe('styleOnAutoColorToggle（G-15）', () => {
     const next = styleOnAutoColorToggle(feature, drifted, { ...drifted, autoColorEnabled: false });
     expect(next).toEqual({
       autoColorEnabled: false,
-      paletteTheme: 'default',
       fillColor: '#aa5500',
       fillOpacity: 0.7,
       selectedColor: '#ffcc00',
@@ -44,24 +42,13 @@ describe('styleOnAutoColorToggle（G-15）', () => {
     });
   });
 
-  it('ON → OFF でも、利用者が選んだパレットはそのまま残す', () => {
-    const next = styleOnAutoColorToggle(feature, onValues, {
-      ...onValues,
-      autoColorEnabled: false,
-      paletteTheme: 'pastel',
-    });
-    expect(next.paletteTheme).toBe('pastel');
-  });
-
-  // 増分 8E の手直し（GPT 重 3）: 往復で打ち込んだ手動色・透過を失わない。
   it('保存済みが OFF の地物で、色を打ち → ON → OFF と往復しても、打ち込んだ色と透過が残る', () => {
     const manualFeature = {
       ...feature,
-      color: createColorInfo(false, '#112233', '#445566', '#000000', 'default', 0.5, 0.6),
+      color: createColorInfo(false, '#112233', '#445566', '#000000', 0.5, 0.6),
     };
     const typed: StyleValues = {
       autoColorEnabled: false,
-      paletteTheme: 'default',
       fillColor: '#abcdef',
       fillOpacity: 0.25,
       selectedColor: '#fedcba',

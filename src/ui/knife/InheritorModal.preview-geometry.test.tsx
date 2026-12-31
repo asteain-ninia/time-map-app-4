@@ -15,9 +15,7 @@
 // 書かれているので viewBox 内に正しく入り、描画される。
 // ⇒ 画面には「点線の赤い四角だけ」が残る = 報告そのもの。
 //
-// 既存の InheritorModal.test.tsx / knife-nway E2E が緑のままなのは、双方の
-// フィクスチャが lat 0 近傍(既定カメラの画面中央 = 赤道)にあり、区間がたまたま
-// 接する/重なる縮退ケースだったためである。
+// 赤道の近くの材料では、区間がたまたま接する/重なるので、この不具合は見えない。
 //
 // 修正: `pathFor` を -lat 空間へ一本化し、<svg> の CSS `scaleY(-1)` を除去した
 // (-lat 空間では SVG の y-down がそのまま「北が上」になるため、CSS 反転を残すと
@@ -26,26 +24,18 @@
 // 本テストは「プレビュー片の座標は viewBox の内側に入る」という描画の必要条件と、
 // 「北が上」という向きの不変条件を数値で固定する(jsdom は SVG をレイアウトしない
 // ので、d 属性・viewBox・style の関係を直接照合する)。
-//
-// 敵対レビュー fix-forward で以下を追加した(いずれもロック強度の穴):
-//   #1 CSS クラス経由の scaleY(-1) — 末尾の knife.css ソース不変条件で塞ぐ。
-//   #2 内包アサーションの符号非依存性 — 南半球の対称ケースで塞ぐ(pathFor と
-//      viewBox を「両方 +lat に戻す」= 南が上 の退行は、内包テストが全て緑のまま
-//      通ることを mutation で実測済み。捕まえるのは向きテストのみ)。
-//   #3 d 属性パーサが指数表記を誤読する — 数値パターンを拡張し専用ケースを追加。
 
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
 
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { readSourceText } from '../../test-support/read-source-text';
 
 import { InheritorModal } from './InheritorModal';
 
-afterEach(() => cleanup());
 
 /** 南半球に閉じた 1 片(北半球ケースの鏡像; 緯度帯 40〜27°S). */
 const SOUTHERN_PIECES: readonly GeoMultiPolygon[] = [
@@ -213,7 +203,7 @@ describe('HB4-1 — 継承先モーダルのプレビュー片が viewBox 内に
   });
 
   it('南半球でも北が上: 符号を +lat に戻す“修正”を検出する(対称ケース)', () => {
-    // 指摘 #2 への対応。viewBox も path も同じ boundsOf 由来なので、内包アサーション
+    // viewBox も path も同じ boundsOf 由来なので、内包アサーション
     // だけでは「pathFor と viewBox を両方 +lat に戻す」退行(= 南が上に描かれる)を
     // 検出できない。向きを固定するケースが北半球だけだったので鏡像を足す。
     // -lat 空間なら南半球の y は **正** になり、北端(lat -27)の y=27 が
@@ -235,7 +225,7 @@ describe('HB4-1 — 継承先モーダルのプレビュー片が viewBox 内に
   });
 
   it('指数表記(|lat| < 1e-6)の座標も取りこぼさずに読める', () => {
-    // 指摘 #3 への対応。`String(-1e-7)` は "-1e-7" なので、パーサが指数を受け付けないと y=-1 と
+    // `String(-1e-7)` は "-1e-7" なので、パーサが指数を受け付けないと y=-1 と
     // 誤読し、viewBox 窓 [-1.1e-6, -1e-7] の外だと誤判定する (= 幾何アサーションが誤った
     // 結果になる)。
     renderModal(TINY_LAT_PIECES);

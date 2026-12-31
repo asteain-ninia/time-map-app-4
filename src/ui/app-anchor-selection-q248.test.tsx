@@ -1,34 +1,23 @@
 // 第248 B1185・B1186: 一覧で選んだ歴史の錨と、作成/削除/取り消しで実際に編集する錨。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
-import type { DomainProject } from '../domain/persistence';
 import { timePointYear } from '../domain/time/time-point';
 import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, chooseContextMenu } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 async function setup(years: readonly number[]): Promise<AppBench> {
   const a = leafTile('a', 0, 0, 10, 10);
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [history('a', years.map(year => ({ year, features: [a.feature], vertices: a.vertices })))],
   });
@@ -58,9 +47,7 @@ describe('B1185: 作った歴史の錨を編集対象にする', () => {
     else if (way === 'keyboard') await app.key('k', {ctrlKey:true,code:'KeyK'});
     else if (way === 'ledger') {
       act(()=>fireEvent.contextMenu(screen.getByTestId('ledger-row-a')));
-      const item=screen.getAllByTestId('context-menu-item').find(e=>e.textContent===CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere)!;
-      act(()=>fireEvent.click(item));
-      await app.flush();
+      await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.createAnchorHere);
     } else {
       await app.moveTo(1300);
       selected(old);

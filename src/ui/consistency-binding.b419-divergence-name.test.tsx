@@ -5,21 +5,18 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchor } from '../domain/anchor';
-import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS } from '../domain/consistency/index';
-import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeature } from '../domain/feature';
+import { createAggregateFeature, createLeafFeature, type LeafFeature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
-import type { FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { timePointYear } from '../domain/time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
+import { createVertex, type Vertex } from '../domain/vertex';
 import { createLiveIntervalBinding } from './consistency-interval-binding';
-import type { DomainRoot } from './consistency-context';
+import { project } from './fixtures-project';
+import { hist } from './fixtures-records';
 import { buildChangeStartIntent } from './property/index';
 import { CONSISTENCY_BINDING_TEXT } from './strings';
-import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 type Corner = readonly [lon: number, lat: number];
@@ -42,33 +39,6 @@ const leaf = (id: string, vertexIds: readonly string[], parent?: string, directD
       ...(directDomain ? { directDomain: true as const } : {}),
     },
   );
-interface EntrySpec {
-  readonly year: number;
-  readonly end?: number;
-  readonly features: readonly Feature[];
-  readonly vertices: readonly Vertex[];
-}
-const history = (owner: string, entries: readonly EntrySpec[]): FeatureHistory => ({
-  featureId: asFeatureId(owner),
-  series: {
-    entries: entries.map((e) =>
-      createAnchorEntry(
-        createAnchor(asAnchorId(`a-${owner}-${String(e.year)}`), {
-          features: e.features,
-          vertices: createVertexStore(e.vertices),
-        }),
-        timePointYear(e.year),
-        e.end === undefined ? null : timePointYear(e.end),
-      ),
-    ),
-  },
-});
-const project = (histories: readonly FeatureHistory[]): DomainRoot => ({
-  histories,
-  settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  uiSettings: DEFAULT_UI_SETTINGS,
-});
 
 describe('食い違いの断りの文の呼び名（B419）', () => {
   it('同じ上位領域の直轄領と食い違うときは「下位領域」と呼ばず、相手として言う', () => {
@@ -78,7 +48,7 @@ describe('食い違いの断りの文の呼び名（B419）', () => {
     const D_IDS = ['d0', 'p', 'q', 'd3'];
     const S_IDS = ['p', 's1', 's2', 'q'];
     const root = project([
-      history('C', [
+      hist('C', [
         {
           year: 1000,
           features: [
@@ -88,7 +58,7 @@ describe('食い違いの断りの文の呼び名（B419）', () => {
           vertices: bodies('d', box(0, 10, 0, 10), D_IDS),
         },
       ]),
-      history('S', [
+      hist('S', [
         {
           year: 2000,
           features: [leaf('S', S_IDS, 'C')],
@@ -117,7 +87,7 @@ describe('食い違いの断りの文の呼び名（B419）', () => {
     const D_IDS = ['d0', 'p', 'q', 'd3'];
     const S_IDS = ['p', 's1', 's2', 'q'];
     const root = project([
-      history('C', [
+      hist('C', [
         {
           year: 1000,
           features: [
@@ -127,7 +97,7 @@ describe('食い違いの断りの文の呼び名（B419）', () => {
           vertices: bodies('d', box(0, 10, 0, 10), D_IDS),
         },
       ]),
-      history('S', [
+      hist('S', [
         {
           year: 2000,
           features: [leaf('S', S_IDS, 'C', false, '')],

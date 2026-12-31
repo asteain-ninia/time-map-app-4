@@ -1,26 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { createCoordinate } from '../coordinate';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { asFeatureId } from '../ids';
-import { detectTerminalOverlaps } from './overlap';
+import { compareWithProof, rect, ring, shape } from './fixtures';
 
-type Pt = readonly [number, number];
-const ring = (points: readonly Pt[]): GeoRing => points.map(([x, y]) => createCoordinate(x, y));
-const shape = (r: GeoRing): GeoMultiPolygon => [[r]];
-const rect = (x: number, y: number, w: number, h: number): GeoRing =>
-  ring([[x, y], [x+w, y], [x+w, y+h], [x, y+h]]);
 const outer = rect(0, 0, 10, 10);
 const hole = ring([[0, 0], [4, 1], [3, 2]]);
 const high = ring([[0, 0], [1, 4], [2, 3]]);
 const middle = ring([[0, 0], [4, 3], [3, 4]]);
-function compare(a: GeoMultiPolygon, b: GeoMultiPolygon) {
-  const terminals = [{ id: asFeatureId('a'), shape: a }, { id: asFeatureId('b'), shape: b }];
-  const stock = { count: 0 }, candidate = { count: 0 };
-  const expected = detectTerminalOverlaps(terminals, { counter: stock, seamTurns: [0] });
-  const actual = detectTerminalOverlaps(terminals, { counter: candidate, seamTurns: [0], proveDisjointBeforeKernel: true });
-  expect(actual).toEqual(expected);
-  return { actual, stock: stock.count, candidate: candidate.count };
-}
+const compare = (a: GeoMultiPolygon, b: GeoMultiPolygon) =>
+  compareWithProof([{ id: asFeatureId('a'), shape: a }, { id: asFeatureId('b'), shape: b }]);
 describe('B227: 正常な輪どうしの一点接触', () => {
   it('外周に一点で接する穴と同じ形の面は、輪の向きに依存せず積を省く', () => {
     for (const a of [outer, [...outer].reverse()]) for (const h of [hole, [...hole].reverse()]) {

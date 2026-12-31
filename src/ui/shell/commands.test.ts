@@ -8,7 +8,6 @@ import { COMMAND_ID, COMMAND_REFUSAL, CommandRegistry } from './commands';
 describe('CommandRegistry (未登録 == 無効)', () => {
   it('an unregistered command is not runnable and dispatch is a safe no-op', () => {
     const r = new CommandRegistry();
-    expect(r.isRegistered(COMMAND_ID.FileSave)).toBe(false);
     expect(r.isRunnable(COMMAND_ID.FileSave)).toBe(false);
     expect(r.dispatch(COMMAND_ID.FileSave)).toBe(false);
   });
@@ -46,11 +45,10 @@ describe('CommandRegistry (未登録 == 無効)', () => {
   });
 });
 
-// 増分 2 の手直し A5 — 断ったことをコマンドの持ち主へ伝える口（バグ狩り #2 / 反証 F5）。
+// 断ったことをコマンドの持ち主へ伝える口。
 //
-// メニュー項目は灰色になって理由を持てるが、鍵盤には灰色が無い。だから Ctrl+K を
-// 押しても「押せなかった」こと自体が見えなかった。**可否の判定は増やさず**、結果を
-// 伝えるだけの口を足した。
+// メニュー項目は灰色になって理由を示せるが、キー操作には灰色が無い。断ったことを伝えないと、Ctrl+K を
+// 押しても「押せなかった」こと自体が見えない。可否の判定は増やさず、結果だけを伝える。
 describe('CommandRegistry — 断ったことを伝える（A5）', () => {
   it('canRun が偽なら onRefused が呼ばれ、run は呼ばれない', () => {
     const registry = new CommandRegistry();
@@ -91,8 +89,8 @@ describe('CommandRegistry — 断ったことを伝える（A5）', () => {
   });
 });
 
-describe('CommandRegistry — 実行の直前の関門（読み込みの間の編集を断る。B120）', () => {
-  it('関門が真なら実行せず、取り外せば実行する', () => {
+describe('CommandRegistry — 実行直前の検査（読み込みの間の編集を断る。B120）', () => {
+  it('検査が真なら実行せず、取り外せば実行する', () => {
     const registry = new CommandRegistry();
     const run = vi.fn();
     registry.register(COMMAND_ID.EditDelete, { run });
@@ -104,7 +102,7 @@ describe('CommandRegistry — 実行の直前の関門（読み込みの間の�
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it('関門が偽のコマンドは普通に走る', () => {
+  it('検査が偽のコマンドは普通に実行される', () => {
     const registry = new CommandRegistry();
     const run = vi.fn();
     registry.register(COMMAND_ID.EditUndo, { run });

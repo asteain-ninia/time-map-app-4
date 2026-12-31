@@ -14,13 +14,9 @@ import { DEFAULT_ADD_STYLE, buildAddPrimitives } from './add-batch';
 
 const C = (lon: number, lat: number) => ({ lon, lat });
 
-function face3() {
-  let s = startSession(ADD_TOOL_KIND.Face);
-  s = placeVertex(s, C(0, 0));
-  s = placeVertex(s, C(2, 0));
-  s = placeVertex(s, C(1, 2));
-  return s;
-}
+const faceOf = (points: readonly (readonly [number, number])[]) =>
+  points.reduce((s, [lon, lat]) => placeVertex(s, C(lon, lat)), startSession(ADD_TOOL_KIND.Face));
+const face3 = () => faceOf([[0, 0], [2, 0], [1, 2]]);
 
 describe('buildAddPrimitives (FR-78 / 教訓 5.18)', () => {
   it('a null session yields an empty frame', () => {
@@ -46,9 +42,7 @@ describe('buildAddPrimitives (FR-78 / 教訓 5.18)', () => {
 
   it('a face closing line is TRANSLUCENT and only drawn once closable (≥3)', () => {
     // 2 vertices: not closable yet — no closing line.
-    let s = startSession(ADD_TOOL_KIND.Face);
-    s = placeVertex(s, C(0, 0));
-    s = placeVertex(s, C(2, 0));
+    const s = faceOf([[0, 0], [2, 0]]);
     const closingStroke = DEFAULT_ADD_STYLE.closingStroke;
     const before = buildAddPrimitives(s).filter(
       (p) => p.kind === 'line' && p.stroke === closingStroke,
@@ -102,16 +96,12 @@ describe('buildAddPrimitives — 描いている最中に見えるもの（増�
   });
 
   it('N-15: 2 頂点までは塗らない（まだ面ではない）', () => {
-    let s = startSession(ADD_TOOL_KIND.Face);
-    s = placeVertex(s, C(0, 0));
-    s = placeVertex(s, C(2, 0));
+    const s = faceOf([[0, 0], [2, 0]]);
     expect(buildAddPrimitives(s).filter((p) => p.kind === 'polygon')).toHaveLength(0);
   });
 
   it('N-15: カーソルの位置も塗りの輪郭に入る（いま確定したらこの形、が読める）', () => {
-    let s = startSession(ADD_TOOL_KIND.Face);
-    s = placeVertex(s, C(0, 0));
-    s = placeVertex(s, C(2, 0));
+    let s = faceOf([[0, 0], [2, 0]]);
     s = updatePreview(s, C(1, 2));
     const fills = buildAddPrimitives(s).filter((p) => p.kind === 'polygon');
     expect(fills).toHaveLength(1);
@@ -127,8 +117,7 @@ describe('buildAddPrimitives — 描いている最中に見えるもの（増�
   });
 
   it('吸着の予告: 共有相手が居るときだけ、置かれる場所に琥珀の輪が出る', () => {
-    let s = startSession(ADD_TOOL_KIND.Face);
-    s = placeVertex(s, C(0, 0));
+    let s = faceOf([[0, 0]]);
     // 押した場所は (5, 5) だが、置かれるのは吸着先の (4, 4)。輪は置かれる場所に描く。
     s = updatePreview(s, C(5, 5), {
       coordinate: C(4, 4),
@@ -145,8 +134,7 @@ describe('buildAddPrimitives — 描いている最中に見えるもの（増�
   });
 
   it('吸着の予告: 共有相手が居ない（グリッド吸着・素の座標）なら輪は出ない', () => {
-    let s = startSession(ADD_TOOL_KIND.Face);
-    s = placeVertex(s, C(0, 0));
+    let s = faceOf([[0, 0]]);
     s = updatePreview(s, C(5, 5), { coordinate: C(5, 5), sharedCandidateId: null });
     expect(buildAddPrimitives(s).filter((p) => p.kind === 'handle')).toHaveLength(0);
   });
@@ -172,10 +160,7 @@ describe('buildAddPrimitives — 描いている最中に見えるもの（増�
   });
 
   it('N-51: 面の閉じる辺が長いときも赤くなる（確定を断る相手と同じ列を見ている）', () => {
-    let s = startSession(ADD_TOOL_KIND.Face);
-    s = placeVertex(s, C(0, 0));
-    s = placeVertex(s, C(90, 5));
-    s = placeVertex(s, C(180, 10));
+    const s = faceOf([[0, 0], [90, 5], [180, 10]]);
     const red = buildAddPrimitives(s).filter(
       (p) => p.kind === 'line' && p.stroke === DEFAULT_ADD_STYLE.longEdgeStroke,
     );
@@ -186,9 +171,7 @@ describe('buildAddPrimitives — 描いている最中に見えるもの（増�
   });
 
   it('カーソルを追う辺と塗りは、最後の点から短いほうに描き、赤くしない（FR-07）', () => {
-    let s = startSession(ADD_TOOL_KIND.Face);
-    s = placeVertex(s, C(165, 0));
-    s = placeVertex(s, C(170, 0));
+    let s = faceOf([[165, 0], [170, 0]]);
     s = updatePreview(s, C(-170, 3));
     const prims = buildAddPrimitives(s);
     const at = { lon: 190, lat: 3 };
@@ -207,8 +190,6 @@ describe('buildAddPrimitives — 描いている最中に見えるもの（増�
 });
 
 describe('世界を一周する輪郭の仮表示（FR-07）', () => {
-  const faceOf = (points: readonly (readonly [number, number])[]) =>
-    points.reduce((s, [lon, lat]) => placeVertex(s, C(lon, lat)), startSession(ADD_TOOL_KIND.Face));
   const coast = [[-150, 62], [-90, 55], [-30, 66], [30, 50], [90, 64], [150, 58]] as const;
   const linesOf = (prims: ReturnType<typeof buildAddPrimitives>) =>
     prims.flatMap((p) => (p.kind === 'line' ? [p] : []));

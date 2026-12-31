@@ -1,15 +1,7 @@
-// UI layer (U21 / 時刻レール): 112px の 4 段（設計書 §C.7）。
+// 時間軸。上から、読み取り・歴史の帯・目盛り・操作のボタンの 4 段で、高さは 112px に固定する。
+// 変わると地図が動く。
 //
-// (a) 読み取り 24 ／ (b) 錨レーン 28 ／ (c) 目盛り＋再生ヘッド 22 ／ (d) 操作列 32。
-// 上下の余白 2+2 と枠線 1×2 を足して **112px 固定**。旧実装は 201.2px（窓の 25.1%）を
-// 占めていて、しかも情報（錨）の描画面積が 0px だった ―― 帯の 35% が「直接ジャンプ」の
-// 塊で、入力エラーが出ると帯が 200 → 220px に伸びて地図が動いた（現状分析 §1.3）。
-//
-// **すべての時刻の変更は `useTimeline` の 1 本（＝ store.setCurrentTime）を通る**
-// （技術方針 2.5 の単一真実源）。この部品は地図の描画状態を React に一切持たない。
-//
-// **編集の意味論には触れない**（増分 6 は読む側だけ）。編集時刻バッジは素性欄と
-// **同じ純粋関数**（`decideEditPlan`）から出しており、保存の経路には手を出していない。
+// 年の変更は、全部 `useTimeline` を通る。
 
 import {
   useCallback,
@@ -65,58 +57,38 @@ export interface TimelineProps<S> {
   readonly store: StoreApi<SessionStore<S>>;
   /** 目盛りラベルの目標本数。 */
   readonly targetTicks?: number;
-  /**
-   * コマンドの登録簿（時間のコマンドをここへ足す）。**メニューとキーボードショートカットは同じ id
-   * を通る**ので、登録しなければメニューは無効（灰色）のままになる（結合点 #10）。省略時は何も
-   * 登録しない。
-   */
+  /** コマンドの登録先。登録しないと、メニューの項目が押せない。省けば登録しない。 */
   readonly registry?: CommandRegistry;
   /** 断りの文の行き先（状態行の「直前の結果」枠）。 */
   readonly statusMessages?: StatusMessageStore;
   /** ポップオーバーの開閉を合成ルートへ報せる（鍵盤の持ち主の導出）。 */
   readonly onPopoverOpenChange?: (open: boolean) => void;
-  /**
-   * ドメインのルートを取得する関数（錨レーンが系列を取得するのに要る）。**合成ルートだけが型を
-   * 知っている**ので受け取る形にする。渡さなければレーンは空のまま。
-   */
+  /** プロジェクトを引く関数。歴史の帯に使う。無ければ帯は空。 */
   readonly getRoot?: () => DomainProject;
   /**
-   * ダイアログやメニュー（確認・作業ダイアログ・右クリックメニュー）が開いているか。**開いたら
-   * 再生を止める**（決定 (8)、2026-09-07）。これらがキーボード入力を受け取ると Space が届かず、裏で
-   * 年が進み続けると「何年に対して答えたのか」が変わってしまう。閉じても自動では再開しない。
+   * ダイアログかメニューが開いているか。開いたら再生を止める。後ろで年が進むと、
+   * 何年の話に答えたのか分からなくなる。閉じても、再生は始めない。
    */
   readonly modalOpen?: boolean;
-  /**
-   * 再生を止める関数の参照を保持する場所。停止したら true を返す。地図で頂点や面を掴んだ瞬間に呼び
-   * 出し元が呼ぶ（押した年に記録するので、ドラッグ中は年を進めない）。
-   */
+  /** 再生を止める関数の置き場。止めたら true。地図で頂点や面をつかんだときに呼ぶ。 */
   readonly stopPlaybackRef?: MutableRefObject<(() => boolean) | null>;
-  /**
-   * レールの外（Ctrl+P・右サイドバー・地物一覧）から年を移動する関数の参照先（ここへ入れる。B541）。レールの
-   * 移動と同じ処理経路を通り、移動したことを同じ文言で通知する。
-   */
+  /** ほかの所（Ctrl+P・右サイドバー・一覧）から年を動かす関数の置き場。 */
   readonly moveTimeRef?: MutableRefObject<MoveTime | null>;
-  /**
-   * レールの右クリックメニューの開閉を通知するコールバック（決定 (13)。開いているあいだキーボードの
-   * 占有者は `modal`）。合成ルートでは、ファイルのドロップを止めるダイアログとは分けて持つ。
-   */
+  /** 右クリックのメニューの開閉を伝える。 */
   readonly onMenuOpenChange?: (open: boolean) => void;
-  /** 右クリック「この錨を消す」: 素性欄の錨表と同じ影響の板を合成ルートが出す。 */
+  /** 右クリック「この年に歴史の錨を作成」。`move` は、作成を決めた後でその年へ移る関数。 */
   readonly onRequestCreateAnchor?: (featureId: FeatureId, at: TimePoint, move: (afterMove: () => void, discardedDraft?: string) => void) => void;
   readonly onRequestAnchorDelete?: (entry: AnchorEntry) => void;
   /** 右クリック「この錨の開始年を変える」: 素性欄の存続期間の欄を開いて焦点を置く。 */
   readonly onRequestAnchorStartEdit?: (entry: AnchorEntry) => void;
-  /** 右クリック「ほかの錨から項目を写す」: その錨の年へ移動してから、確認の画面を合成ルートが出す。 */
+  /** 「ほかの錨から項目を写す」。その歴史の錨の年へ移ってから、確認の画面を出す。 */
   readonly onRequestAnchorItemsEdit?: (entry: AnchorEntry) => void;
   /**
-   * 右クリック「○年に終わったことにする」（B66）: その錨の年で、素性欄のボタンと同じ「この年で
-   * 終了する」の処理（影響の確認ダイアログ・確定・取り消し 1 回）を合成ルートが実行する。
+   * 「○年に終わったことにする」。右サイドバーの「この年で終了する」と同じことを、その歴史の錨の
+   * 年で行う。
    */
   readonly onRequestEndAtAnchor?: (entry: AnchorEntry) => void;
-  /**
-   * 同じ項目を押せない理由（押せるなら null）。合成ルートが確定と同じ判定で出す。
-   * 渡さなければ押せる形で出し、押したときの可否は合成ルートの 1 か所が決める。
-   */
+  /** 同じ項目を押せない理由（押せるなら null）。無ければ、押せる形で出す。 */
   readonly endAtAnchorRefusal?: (entry: AnchorEntry) => string | null;
   /** 作成操作と同じ可否の判定。右クリックした年に地物が存在しない場合など。 */
   readonly createAnchorRefusalFor?: (featureId: FeatureId | null, at: TimePoint) => string | null;
@@ -143,8 +115,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     createAnchorRefusalFor,
   } = props;
   const t = useTimeline(store);
-  // 4 回目の 1-10: 再生が端で始められない・端で止まったときの理由を状態行に表示する（送りボタンの
-  // 「端の状態行」と同じ文言・同じ処理を使う）。`refuse` はこのあとで作るので参照で渡す。
+  // 再生が端で止まったときの理由を、状態行に出す。`refuse` は後で作るので、参照で渡す。
   const playbackEdgeNoticeRef = useRef<(notice: PlaybackEdgeNotice) => void>(() => {});
   const playback = usePlayback(store, t.calendar, 1, (notice) => {
     playbackEdgeNoticeRef.current(notice);
@@ -153,10 +124,10 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   const lane = useAnchorLane(store, rail.view, t.calendar, t.timelineMin, getRoot);
   const activeTool = useStore(store, (s) => s.activeTool);
   const mode = useStore(store, (s) => s.mode);
-  // プロジェクトを開き直した回数。**ポップオーバーの指紋と表示範囲の作り直しに使う**。
+  // プロジェクトを開き直した回数。開き直したら、ポップオーバーを閉じ、表示範囲を戻す。
   const projectLoadNonce = useStore(store, (s) => s.projectLoadNonce);
 
-  // 決定 (8): 板が開いたら再生を止める（閉じても自動では再開しない）。
+  // 板が開いたら再生を止める（閉じても自動では再開しない）。
   const pausePlayback = playback.pause;
   const wasPlayingRef = useRef(false);
   wasPlayingRef.current = playback.isPlaying;
@@ -180,8 +151,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   );
   const [focusYearSignal, setFocusYearSignal] = useState(0);
 
-  // **畳みは窓幅だけで決まる**（設計書 §B.4）。見張るのは窓そのもの ―― 下限のある器を
-  // 見張ると、一度畳んだあと幅が動かなくなって二度と戻らない（教訓 5.69）。
+  // ウィンドウの幅を見る。ボタンの並びの幅を見ると、一度畳んだ後に戻らなくなる。
   useEffect(() => {
     const onResize = (): void => {
       setFold(railFoldOf(window.innerWidth));
@@ -193,8 +163,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     };
   }, []);
 
-  // 軸のピクセル数。レーンのコンテナを測る（同じ内寸を目盛りの軸も使う ―― CSS の
-  // `--rail-unit-gutter` を両方の行が参照するので、構造上ずれない）。
+  // 軸の長さ（px）。歴史の帯の枠を測る。目盛りも同じ幅。
   const laneBoxRef = useRef<HTMLDivElement | null>(null);
   const { setPixelLength } = rail;
   useEffect(() => {
@@ -212,10 +181,9 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     };
   }, [setPixelLength]);
 
-  // 送りの単位（年・月・日）。**操作列と目盛りの矢印キーが同じ 1 つを読む**。
+  // 送りの単位。ボタンと矢印キーの両方が使う。
   const [stepUnit, setStepUnit] = useState<StepUnit>(STEP_UNIT.Year);
 
-  // --- 断りの文（状態行へ） --------------------------------------------------
   const refuse = useCallback(
     (message: string): void => {
       statusMessages?.failure(message);
@@ -231,14 +199,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     );
   };
 
-  /**
-   * **断りを引っ込める**（2026-09-07 の手直し）。
-   *
-   * 状態行は時間では消えない（教訓 5.12）ので、範囲外の断りを出したあとに **成功した
-   * 移動をしても断りが残り続け**、成功と失敗が見分けられなかった。教訓 5.12 が消してよいと
-   * 定める契機のうち **「成功した置換操作」**にあたるので、時刻が動いたら中立の結果へ
-   * 置き換える。
-   */
+  /** 移動できたら、前の断りの文を置き換える。状態行の文は時間では消えない。 */
   const succeeded = useCallback(
     (message: string): void => {
       statusMessages?.notice(message);
@@ -247,17 +208,10 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   );
 
   /**
-   * **「移動しました」は、実際に動いたと確かめてから言う**（2026-09-07 の最終手直し）。
+   * 「移動しました」は、本当に年が動いてから言う。下書きの確認が出ると、年は動かない。
    *
-   * 時刻の変更は **止められることがある** ―― 作図の下書きを持ったままレールで年を
-   * 動かすと、ストアの関門（`shell/useDraftTimeGate`）が「捨てますか」の板を出して
-   * **年を動かさない**（教訓 5.71）。旧版はストアへ書いた直後に言い切っていたので、板が
-   * 出ているあいだ状態行だけが「5000年へ移動しました」と言い、画面の年は 1500 のままだった。
-   *
-   * 確かめる相手は **ストアの現物**である。頼んだ時刻がストアにあれば動いた、無ければ黙る。
-   *
-   * 印は移動が通ったときにだけ置く（`jumpToTime` の続きに渡す。{@link moveAnnounced}）。先に置くと、
-   * 関門に止められた印が残り、あとで別の経路でその年へ着いたときに文が出て、控えの文まで消費される。
+   * 印は、移動が通ったときだけ置く（{@link moveAnnounced}）。先に置くと、止められた印が残り、
+   * 後で別の操作でその年に着いたときに文が出る。
    */
   const pendingMoveRef = useRef<{
     readonly point: TimePoint;
@@ -274,7 +228,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         );
         return;
       }
-      // 動くはずのときは **印だけ置く**。実際に動いたかは下の見張りが確かめる。
+      // 実際に動いたかは、下で確かめる。
       pendingMoveRef.current = {
         point,
         say: (trailers) => {
@@ -285,24 +239,21 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     [t.currentTime, t.calendar, succeeded, statusMessages],
   );
 
-  /**
-   * 頼んだ移動が **本当に効いたか**を見てから言う。
-   *
-   * 見るのは **ストアの現物**である。板に「捨てる」と答えられて年が動いたときは、印が
-   * 残っているのでここで言う。
-   */
+  /** 今の年を見て、頼んだ年になっていれば言う。 */
   useEffect(() => {
     const pending = pendingMoveRef.current;
     if (pending === null) return;
     pendingMoveRef.current = null;
     const live = store.getState().currentTime;
     if (compare(live, pending.point, t.calendar) !== 0) return;
-    // 移動と同時に起きたこと（居なくなった印を外した・その年に錨を作った・下書きを捨てた）は、
-    // 控えから取り出して **同じ 1 つの文**の後ろへ続ける（上書きして読めなくしない）。
+    // 移動と同時に起きたこと（選択を外した・下書きを捨てたなど）は、同じ文の後ろに続ける。
     pending.say(statusMessages?.takeMoveTrailers(moveTrailerKey(pending.point)) ?? '');
   }, [t.currentTime, t.calendar, store, statusMessages]);
 
-  /** 年を動かし、動いたら言う。`andThen` は移動の続き（止められたら走らず、［破棄する］で走る。B112）。 */
+  /**
+   * 年を動かし、動いたら言う。`andThen` は、動いた後の続き。確認で止まったら、［破棄する］で
+   * 動く。
+   */
   const moveAnnounced = useCallback(
     (point: TimePoint, andThen?: () => void, source?: TimeChangeSource): void => {
       t.jumpToTime(point, source, () => {
@@ -313,13 +264,13 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     [t, announceMove],
   );
 
-  // レールの外から年を移る口（B541）。
+  // レールの外から年を移る口。
   useEffect(() => {
     if (moveTimeRef === undefined) return;
     moveTimeRef.current = (time, source, andThen) => {
       // 時間軸の範囲の外の記録の行は、店と同じく端へ寄せる。言うのは実際に着く時点。
       const target = clampToRange(time, t.timelineMin, t.timelineMax, t.calendar);
-      // 記録の行を選んだだけで年が動かないときは、直前の結果の文を消さない（教訓 5.12）。
+      // 記録の行を選んだだけで年が動かないときは、直前の結果の文を消さない。
       if (source === TIME_CHANGE_SOURCE.AnchorSync && compare(store.getState().currentTime, target, t.calendar) === 0) {
         t.jumpToTime(target, source, andThen);
         return;
@@ -337,9 +288,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     };
   }, [moveTimeRef, moveAnnounced, statusMessages, store, t]);
 
-  // --- 時刻を動かす（すべて `useTimeline` の 1 本を通る） ---------------------
   const jumpTo = useCallback(
-    // `andThen` は移動の続き。下書きの板で止まったら走らず、［破棄する］で走る（B112）。
+    // `andThen` は移動の続き。下書きの板で止まったら走らず、［破棄する］で走る。
     (point: TimePoint, andThen?: () => void) => {
       const message = t.outOfRangeMessage(point);
       if (message !== null) {
@@ -351,37 +301,29 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     [t, refuse, moveAnnounced],
   );
 
-  // 帯を押した年・月の始めが窓の左側にあることがある。押した時期は変えず、移動が通ってから
-  // その時点を窓へ寄せる（B1058）。プロジェクト自体の端に届く場合だけ、端までで止める。
+  // 押した年や月の始めが画面の外なら、移った後に表示範囲を寄せる。
   const jumpToLaneTime = useCallback((point: TimePoint) => {
     const target = clampToRange(point, t.timelineMin, t.timelineMax, t.calendar);
     jumpTo(target, () => rail.revealTime(target));
   }, [jumpTo, rail.revealTime, t.timelineMin, t.timelineMax, t.calendar]);
 
   /**
-   * 送り。**端を越えるときは端まで動かして、そう言う**（決定 (4)、2026-09-07 の手直し）。
+   * 送り。端を越えるときは、端まで動かしてそう言う。打った年が範囲の外なら断るが、送りは「その
+   * 向きへ進む」操作なので。
    *
-   * 直接打った年は「その年へ行きたい」という明確な意図なので動かさずに断るが、送りは
-   * 「その向きへ進みたい」なので **端で止めるほうが素直**である。旧版は端を越えると
-   * 何も起きず、100 年送りが 9950 年で無反応になった（そこから 10000 年へ行く手が無い）。
-   *
-   * `amount` ぶんの送りは一度に計算する。途中の短い月では日を切り詰めず、着いた月だけで
-   * そろえる（暦の長さの計算は U02 の 1 本に任せる）。
+   * `amount` 分を一度に計算する。途中の短い月では日を切り詰めず、着いた月でだけ合わせる。
    */
   const step = useCallback(
     (unit: StepUnit, direction: StepDirection, amount: number) => {
       const next = stepTimePoint(t.currentTime, unit, direction, t.calendar, amount);
       if (t.outOfRangeMessage(next) !== null) {
         const edge = direction < 0 ? t.timelineMin : t.timelineMax;
-        // **すでに端に居るなら動かないし、動いたとも言わない**（2026-09-07 の最終
-        // 手直し）。旧版は端で押すたびに「端の 0 年へ移動しました」と言っていたが、
-        // 1 年も動いていないので画面が嘘をつく。
+        // もう端に居れば、動いたとは言わない。
         if (compare(t.currentTime, edge, t.calendar) === 0) {
           refuse(RAIL_STRINGS.alreadyAtEdge(formatTimePoint(edge)));
           return;
         }
-        // 下書きの確認ダイアログで止まったら、移動したとは通知しない（B112）。移動したら、端で
-        // 止まったことと捨てた下書きを 1 つの文で通知する（普通の送りと同じ監視処理が通知する）。
+        // 確認で止まったら、動いたとは言わない。
         t.jumpToTime(edge, undefined, () => {
           pendingMoveRef.current = {
             point: edge,
@@ -399,8 +341,6 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
 
   const jumpYear = useCallback(
     (point: TimePoint, onMoved: () => void): string | null => {
-      // 断りの文は `useTimeline` の 1 本（`RAIL_STRINGS.outOfRange`）から来る ――
-      // ここで組み立て直すと写しが 2 枚になる（教訓 5.44）。
       const message = t.outOfRangeMessage(point);
       if (message !== null) {
         refuse(message);
@@ -412,7 +352,6 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     [t, refuse, moveAnnounced],
   );
 
-  // --- 前後の錨へ（二分探索。対数時間） --------------------------------------
   const jumpAnchor = useCallback(
     (direction: -1 | 1) => {
       if (lane.featureId === null) {
@@ -430,7 +369,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       }
       const entry = lane.entries[index];
       if (entry === undefined) return;
-      // レールの見える範囲も移動の続き（下書きの板のあいだ視点を動かさない。B112）。
+      // 表示範囲を寄せるのも、移動の続き。確認の画面の間は動かさない。
       jumpTo(entry.start, () => {
         rail.revealTime(entry.start);
       });
@@ -438,7 +377,6 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     [lane, t, rail, jumpTo, refuse],
   );
 
-  // --- 直前にいた年へ戻る（Alt+←） -------------------------------------------
   const history = useYearHistory(store, t.calendar);
   useEffect(() => {
     if (!playback.isPlaying) return;
@@ -463,25 +401,20 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     }
     const message = t.outOfRangeMessage(previous);
     if (message !== null) {
-      // 範囲を狭めたので、もう行けない年。残すと Alt+← がここで止まり続けるので、履歴から外す。
+      // 範囲を狭めて行けなくなった年は、履歴から外す。残すと、Alt+← がここで止まり続ける。
       history.dropPrevious();
       refuse(message);
       return;
     }
-    // 履歴を減らすのも、レールの表示範囲を動かすのも移動の続き。下書きの確認画面で［続ける］を
-    // 選ばれた場合は、どちらも行わない（B112）。
+    // 履歴を減らすのと表示範囲を動かすのは、移動の続き。［続ける］を選んだら、どちらもしない。
     moveAnnounced(previous, () => {
       history.wentBack();
       rail.revealTime(previous);
     });
   }, [t, rail, refuse, moveAnnounced, history]);
 
-  // --- 鍵盤のコマンド（`commands.ts` と `menu.ts` の両方に足してある＝結合点 #10） ---
-  //
-  // **登録は 1 回だけにする。** 送りもジャンプも現在時刻に依存するので、素直に依存へ
-  // 入れると再生の 1 コマごとに 11 個のコマンドを登録し直すことになる。実体は ref 越しに
-  // 読み、登録する関数の同一性を保つ（教訓 5.5 の逆側 ―― 変化する値を掴んだまま
-  // 登録しっぱなしにしないための ref）。
+  // コマンドの登録は 1 回だけにする。中身は ref で読む。依存に入れると、再生の 1 コマごとに登録し
+  // 直す。
   const actionsRef = useRef({ step, jumpAnchor, goBack, toggle: playback.toggle });
   actionsRef.current = { step, jumpAnchor, goBack, toggle: playback.toggle };
 
@@ -528,7 +461,6 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     };
   }, [registry]);
 
-  // --- 編集時刻バッジ（中身 9。素性欄と同じ純粋関数から出す） ------------------
   const currentDay = useMemo(
     () => normalize(t.currentTime, t.calendar) as number,
     [t.currentTime, t.calendar],
@@ -541,8 +473,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     [lane.source, currentDay],
   );
   const editPlan = useMemo(() => {
-    // 存在しない理由（まだ存在しない・すでに終了している・歴史の錨はあるのに存在しない）を、見出しでも区別して
-    // 表示する（素性欄と同じ処理を使う）。
+    // 存在しない理由を、見出しでも言い分ける。
     const absence = absenceKindOf(existenceStatusAt(lane.existenceIndex, lane.featureId, t.currentTime));
     return decideEditPlan({
       currentTime: t.currentTime,
@@ -550,8 +481,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
       featurePresent: lane.featureId !== null && featurePresent,
       ...(absence === null ? {} : { featureAbsence: absence }),
       calendar: t.calendar,
-      // **素性欄と同じ材料を渡す**（2026-09-07 の手直し）。渡さないと同じ純粋関数から
-      // 出た文が画面の 2 か所で食い違う（片方だけ「約 306 KB 増えます」になる）。規模は見ている年で引く。
+      // 右サイドバーと同じものを渡す。渡さないと、同じはずの文が食い違う。
       snapshotSize: lane.snapshotSizeAt(t.currentTime),
       viewOnly: !canEdit(mode),
     });
@@ -566,18 +496,11 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     mode,
   ]);
 
-  // --- 観測口（中身 8） -------------------------------------------------------
-  //
-  // **観測は画面と同じ値を出す**（2026-09-07 の最終手直し）。地物を選んでいないときの
-  // バッジは年だけを出す（行き先を指す相手が画面に無いため）のに、観測だけが
-  // 「0年｜この年にはまだありません」を返していた ―― 観測が画面と違うものを言うと、
-  // 検査は通るのに画面は違う、が起こる（教訓 5.18 の趣旨）。
   const editTimeText =
     lane.featureId === null
       ? editPlan.badgeTime
       : `${editPlan.badgeTime}${EDIT_PLAN_STRINGS.badgeSeparator}${editPlan.badgeNote}`;
-  // **観測は 1 回だけ登録する**（毎レンダーで登録し直さない）。中身は ref 越しに読むので、
-  // 再生で時刻が動いてもここは走らない。
+  // テストが読む値は、1 回だけ登録し、中身は ref で読む。
   const observedRef = useRef({
     stats: lane.stats,
     marks: lane.markPositions,
@@ -587,7 +510,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     fold,
     editTime: editTimeText,
   });
-  /** 錨レーンが最後に描いた名前の札（観測 `getAnchorLaneLabels`。B124）。 */
+  /** 歴史の帯が最後に描いた名前（`getAnchorLaneLabels`）。 */
   const laneLabelsRef = useRef<readonly LaneLabel[]>([]);
   const recordLaneLabels = useCallback((labels: readonly LaneLabel[]) => {
     laneLabelsRef.current = labels;
@@ -625,13 +548,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     };
   }, []);
 
-  // --- ホイール（ズーム／Shift で横スクロール） -------------------------------
-  //
-  // **React の `onWheel` では `preventDefault()` が効かない**（2026-09-07 の手直し）。
-  // React 17 以降は wheel を root へ **passive で**張るので、`e.preventDefault()` は
-  // 無視され、コンソールに「Unable to preventDefault inside passive event listener」が
-  // 1 走行で 96 件出ていた（ページ全体のスクロールも止まらない）。地図側と同じく
-  // **自分で `{ passive: false }` で張る**。
+  // ホイールは自分で `{ passive: false }` で付ける。React の `onWheel` では `preventDefault()` が
+  // 効かない。
   const railWheelRef = useRef<HTMLDivElement | null>(null);
   const wheelStateRef = useRef({ scrollByPixels: rail.scrollByPixels, zoomAt: rail.zoomAt, pixelLength: rail.view.pixelLength });
   wheelStateRef.current = {
@@ -658,7 +576,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         if (delta !== 0) w.scrollByPixels((delta > 0 ? 1 : -1) * w.pixelLength * SCROLL_FRACTION);
         return;
       }
-      // 横だけのホイールでは拡大も縮小もしない（地図と同じ。`PointerDispatcher.wheel`）。
+      // 横だけのホイールでは、拡大も縮小もしない（地図と同じ）。
       if (e.deltaY === 0) return;
       w.zoomAt(e.deltaY > 0 ? WHEEL_NOTCHES : -WHEEL_NOTCHES, focusPx);
     };
@@ -668,24 +586,19 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     };
   }, []);
 
-  // --- 右クリック（設計書 §I.3。増分 7 の申し送り §10 の 1 つ目） ---------------
-  //
-  // 中身の操作はどれも **既存の経路を呼ぶだけ**（`rail-menu.ts` の注記）。可否と理由は
-  // 純粋な組み立て 1 か所で決める。
+  // 右クリックのメニュー。項目は、どれも前からある操作を呼ぶ（`rail-menu.ts`）。
   const [railMenu, setRailMenu] = useState<LaneContextRequest | null>(null);
   const closeRailMenu = useCallback(() => {
     setRailMenu(null);
   }, []);
-  // 閉じる条件は Escape と外側の押下（`RailContextMenu`）。選択・道具・プロジェクトが変わったときも
-  // 閉じる（束の吹き出しと同じ判定キーを使う）。
+  // 選択・ツール・プロジェクトが変わったときも閉じる。
   const railMenuKey = `${mode}|${String(activeTool)}|${String(projectLoadNonce)}|${String(lane.featureId)}`;
   useEffect(() => {
     setRailMenu(null);
   }, [railMenuKey]);
   const openRailMenu = useCallback(
     (request: LaneContextRequest) => {
-      // **板が鍵盤を持っているあいだは開かない**（地図の右クリックと同じ＝
-      // `suspendsContextMenu`）。
+      // ダイアログが出ている間は開かない。
       if (modalOpen) return;
       setRailMenu(request);
     },
@@ -693,9 +606,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   );
   const editable = canEdit(mode);
   /**
-   * 「○年に終わったことにする」を押せない理由（B66）。**開いた瞬間に 1 度だけ**計算する。合成
-   * ルートの判定は全履歴のドライラン（`planEnding`）なので、メニューを開いている間の再描画ごとに
-   * 実行しない。
+   * 「○年に終わったことにする」を押せない理由。全部の歴史を調べるので、開いたときに
+   * 1 回だけ計算する。
    */
   const railEndRefusal = useMemo(
     () =>
@@ -709,8 +621,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         kind: 'anchor',
         editable,
         soleAnchor: (lane.governingSeries?.entries.length ?? 0) <= 1,
-        // その錨の **時点** で終わらせる（B66 の裁定「その錨の年で地物を終わらせる」）。月日つきの
-        // 錨は月日まで表示する（束の吹き出しの行と同じ `formatTimePoint`）。
+        // その歴史の錨の時点で終わらせる。月日があれば月日まで出す。
         endLabel: formatTimePoint(endAtAnchorTime(railMenu.entry)),
         endRefusal: railEndRefusal,
       });
@@ -800,10 +711,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   const spanDays = viewSpanDays(rail.view);
   const currentTimeLabel = formatTimePoint(t.currentTime);
   /**
-   * 開いているポップオーバーを閉じる契機を識別するキー（共有コンテナの規約 4）。**プロジェクトを
-   * 含める**（2026-09-07 の手直し）。旧版は道具・モード・折りたたみ状態だけだったので、別の
-   * ファイルを開いても「年月日 ▾」が開いたままで、**前のプロジェクトの年が入った欄**が残った。
-   * 時刻は入れない（再生の 1 コマごとに閉じてしまうため。追認した判断）。
+   * 変わったらポップオーバーを閉じる文字列。プロジェクトも入れる。入れないと、別のファイルを
+   * 開いても、前の年が入った欄が残る。年は入れない。
    */
   const popoverCloseKey = `${mode}|${String(activeTool)}|${fold}|${String(projectLoadNonce)}|${String(lane.featureId)}`;
   const zoomFocusPx = rail.playheadOutside ? rail.view.pixelLength / 2 : rail.playheadPx;
@@ -817,15 +726,11 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     >
       {/* (a) 読み取り 24px */}
       <div className="rail__readout" data-testid="rail-readout">
-        {/* 表示範囲の左端。**年だけ**を出す（司令塔の追認、2026-09-07）―― 拡大すると
-            左端は年の途中になるが、全日付を出すと 88px の枠に収まらず読みにくい。 */}
+        {/* 表示範囲の左端。年だけを出す。日付まで出すと、枠に入らない。 */}
         <span className="rail__view-min" data-testid="rail-view-min">
           {formatYear(viewMinTime(rail.view, t.calendar).year)}
         </span>
-        {/* 編集時刻バッジ。**地物を選んでいないときは行き先を言わない**
-            （2026-09-07 の手直し）―― 旧版は誰も選んでいないのに
-            「この年にはまだありません」と出ており、**何が「まだ無い」のか指す相手が
-            画面に無かった**。選んでいないときは年だけを出す。 */}
+        {/* 今の年に編集すると、どこに記録されるか。地物を選んでいなければ、年だけを出す。 */}
         <span
           className="rail__badge"
           data-testid="rail-edit-time-badge"
@@ -857,21 +762,17 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         >
           {railSpanNote(spanDays, rail.view.pixelLength)}
         </span>
-        {/* 表示範囲の右端（B123、2026-11-03 の所有者の裁定）。左端と対になる形で **年だけ**を
-            出し、軸の右端（レーンの右端）の真上に右寄せで置く。観測の `getRailView().maxYear`
-            と同じ値（`viewMaxTime`）を読む。 */}
+        {/* 表示範囲の右端。左端と同じく年だけ。 */}
         <span className="rail__view-max" data-testid="rail-view-max">
           {formatYear(viewMaxTime(rail.view, t.calendar).year)}
         </span>
-        {/* 隠し観測（既存の `app-active-feature` と同じ方式）。 */}
+        {/* テストが読むための隠し要素。 */}
         <span data-testid="app-edit-time" hidden>
           {editTimeText}
         </span>
       </div>
 
-      {/* (b) 錨レーン 28px（窓が低いと 20px）。器はここで測る。
-          **ホイールはレーンの上でも効く**（§I.2 は「レールの上」と書いている）。
-          目盛りの行だけに付けると、印を見ながら拡大しようとして何も起きない。 */}
+      {/* 歴史の帯。ホイールは帯の上でも効かせる。 */}
       <div className="rail__lane-box" ref={laneBoxRef} data-rail-wheel="true">
         <AnchorLane
           source={lane.source}
@@ -919,7 +820,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         onArrowStep={(direction) => { step(stepUnit, direction, 1); }}
       />
 
-      {/* (d) 操作列 32px */}
+      {/* 操作のボタン。 */}
       <RailControls
         fold={fold}
         onStep={step}
@@ -931,9 +832,8 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
         currentTime={t.currentTime}
         calendar={t.calendar}
         onJumpTime={jumpYear}
-        /* **拡大の焦点は再生ヘッド**（2026-09-07 の手直し）。軸の中央を焦点にすると、
-           1200 年を見ているのに 1 押しで 2588〜7411 年になり、**現在年も印も視野の外**へ
-           出ていた（実測）。現在時刻が視野の外にいるときだけ中央を使う。 */
+        /* 今の年を中心に拡大する。軸の中央を中心にすると、今の年が画面の外へ出てしまう。
+           今の年が画面の外なら、中央を使う。 */
         onZoomIn={() => rail.zoomAt(-BUTTON_NOTCHES, zoomFocusPx)}
         onZoomOut={() => rail.zoomAt(BUTTON_NOTCHES, zoomFocusPx)}
         onZoomFit={rail.fitAll}

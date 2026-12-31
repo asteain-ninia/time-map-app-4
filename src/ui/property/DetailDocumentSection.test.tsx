@@ -1,36 +1,31 @@
 // 作業メモのセクションが「渡された下書きを映して、打鍵を親へ返すだけ」であることを固定する
 // （FR-98）。作業メモはプレーンテキストで、書式・画像・文書内リンクを解釈しない。
 //
-// **保存ボタンはここから無くなった**（増分 2 / N-46）。以前は素性欄の中に「押さないと保存
-// されない」場所が 2 つあり（基本情報の保存と、本文の別の保存）、しかも別々の取り消し
-// 単位だった。名前と本文を続けて直すと、戻すのに 2 手かかる。保存の対象は素性欄の下端の
-// **1 本の保存列**で確定するようにしたので、このセクションが持つのは入力欄だけである。
-//
-// したがって、ここから消えた責任は次のとおり（どれも押した先の PropertyPanel が持つ）。
-//   - 長すぎる下書きの拒否 …… `planDetailDocumentEdit`（判定の単一の置き場, 教訓 5.29）
+// 保存は素性欄の下端の 1 本の保存列でまとめて確定する（N-46）ので、このセクションが持つのは入力欄だけ
+// である。次の責任は PropertyPanel が持つ。
+//   - 長すぎる下書きの拒否
 //   - 何も変わっていない保存を出さない判定
 //   - 保存に失敗したときの言葉
-// このファイルは **それらをここでやらないこと** も明示的に固定する。消えた責任が黙って
-// 戻ってくると、保存の場所がまた 2 つに増えるからである。
+// このファイルは、それらをここでやらないことも固定する。ここに戻すと保存の場所と取り消しの単位が 2 つに
+// 分かれ、名前と本文を続けて直したときに、戻すのに 2 手かかる。
 
 /// <reference types="@testing-library/jest-dom" />
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import {
+  type Feature,
   MAX_DETAIL_DOCUMENT_LENGTH,
   createPointFeature,
   withDetailDocument,
-} from '../../domain/index';
-import type { Feature } from '../../domain/feature';
+} from '../../domain/feature';
 import { asFeatureId, asVertexId } from '../../domain/ids';
 
 import { DetailDocumentSection } from './DetailDocumentSection';
 import { PROPERTY_STRINGS } from './messages';
 
-afterEach(cleanup);
 
 const color = createColorInfo(true, '#111111', '#222222', '#333333');
 
@@ -49,7 +44,6 @@ interface RenderOptions {
   readonly editable?: boolean;
   /** 親が持っている下書き。省略時は確定済みの本文（＝パネルが種にするのと同じ値）。 */
   readonly draft?: string;
-  readonly onDraftChange?: (next: string) => void;
 }
 
 function renderSection(options: RenderOptions = {}): {
@@ -62,7 +56,7 @@ function renderSection(options: RenderOptions = {}): {
       feature={feature}
       editable={options.editable ?? true}
       draft={options.draft ?? feature.detailDocument ?? ''}
-      onDraftChange={options.onDraftChange ?? onDraftChange}
+      onDraftChange={onDraftChange}
     />,
   );
   return { onDraftChange };
@@ -139,8 +133,7 @@ describe('作業メモのセクションは保存の責任を持たない（N-46
       target: { value: tooLong },
     });
 
-    // キー入力はそのまま親へ渡る。上限の判定は planDetailDocumentEdit ひとつだけが持ち、押した
-    // 瞬間に保存列のメッセージとして表示される（二重に判定を書かない、教訓 5.29）。
+    // キー入力はそのまま親へ渡る。上限は、保存を押したときにパネルが調べる。
     expect(onDraftChange).toHaveBeenCalledWith(tooLong);
     expect(screen.queryByTestId('detail-doc-message')).toBeNull();
   });

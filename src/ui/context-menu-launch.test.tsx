@@ -1,13 +1,12 @@
-// fr96 — launchMenuItem (the item → flow launch seam) tests, esp. the Codex F1b
-// STALE EditProperties guard: the frozen menu model can outlive its target, and the
-// EditProperties branch is the ONE flow whose downstream (setActiveFeature) does not
-// re-validate — so THIS seam re-checks existence against the LIVE (root, time).
+// fr96 — launchMenuItem (the item → flow launch seam) tests, esp. the STALE target guard:
+// the frozen menu model can outlive its target, so opening properties and arming a tool
+// both re-check existence against the LIVE (root, time).
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
-import { createPointFeature } from '../domain/index';
+import { createPointFeature } from '../domain/feature';
 import { asFeatureId, asVertexId, type VertexId } from '../domain/ids';
 import { createVertex, createVertexStore } from '../domain/vertex';
 import {
@@ -21,12 +20,7 @@ import {
 } from '../domain/context-menu/index';
 import { timePointYear } from '../domain/time/time-point';
 import type { DomainProject } from '../domain/persistence/index';
-import {
-  singleAnchorHistory,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  DEFAULT_BASEMAP,
-} from '../domain/persistence/fixtures';
+import { singleAnchorHistory, projectOf } from '../domain/persistence/fixtures';
 
 import { launchMenuItem, type MenuLaunchPorts } from './context-menu-launch';
 import { clearLiveLookupCache } from './live-lookup';
@@ -38,15 +32,10 @@ const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 
 /** A root holding ONE point feature A at TIME (present), or an empty root. */
 function rootWithA(present: boolean): DomainProject {
-  if (!present) return { histories: [], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
+  if (!present) return projectOf([]);
   const v = createVertex(asVertexId('A-v'), createCoordinate(1, 2));
   const feature = createPointFeature(A, createBasicAttributes('城A', 0, 100), COLOR, v.id);
-  return {
-    histories: [singleAnchorHistory('A', [feature], createVertexStore([v]))],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([singleAnchorHistory('A', [feature], createVertexStore([v]))]);
 }
 
 /** A frozen model whose Feature target is A (leaf), with the full leaf item set. */
@@ -147,11 +136,28 @@ describe('launchMenuItem — flow routing (fr96)', () => {
     expect(ids).toEqual(vids);
   });
 
-  it('Split / 所属変更 / 結合(enabled 時) → the matching edit tool (単一の写像)', () => {
+  it('Split / 所属変更 → the matching edit tool (単一の写像)', () => {
     const { ports, calls } = makePorts(rootWithA(true));
     launchMenuItem(MENU_ITEM_KIND.Split, modelForA(), ports);
     launchMenuItem(MENU_ITEM_KIND.ChangeAffiliation, modelForA(), ports);
     expect(calls['armEditTool']).toEqual([[TOOL_ID.EditKnife, A], [TOOL_ID.EditReparent, A]]);
+  });
+
+  it('分割・所属変更・結合は、対象が居ればツールへ切り替え、メニューを開いている間に消えていれば何もしない', () => {
+    const base = modelForA();
+    const model: ContextMenuModel = {
+      ...base,
+      items: base.items.map((i) => (i.kind === MENU_ITEM_KIND.Merge ? enabledItem(MENU_ITEM_KIND.Merge) : i)),
+    };
+    const armed = (present: boolean): unknown[][] => {
+      const { ports, calls } = makePorts(rootWithA(present));
+      for (const item of [MENU_ITEM_KIND.Split, MENU_ITEM_KIND.ChangeAffiliation, MENU_ITEM_KIND.Merge]) {
+        launchMenuItem(item, model, ports);
+      }
+      return calls['armEditTool']!;
+    };
+    expect(armed(true)).toEqual([[TOOL_ID.EditKnife, A], [TOOL_ID.EditReparent, A], [TOOL_ID.EditMerge, A]]);
+    expect(armed(false)).toEqual([]);
   });
 
   it('Unshare → the live unshare launcher with the shared subset + owner', () => {

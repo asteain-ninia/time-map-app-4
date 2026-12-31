@@ -4,8 +4,7 @@
 // no App): the commit anchor time and roots are passed in.
 //
 // These fix the integration must-includes:
-//   (palette)   paletteFromRoot reads uiSettings.project (NOT root.settings)
-//               (critique HIGH).
+//   (palette)   paletteFromRoot reads uiSettings.project (NOT root.settings).
 //   (withColor) the port spreads {...root} so uiSettings/settings/baseMap survive a
 //               recolor write, writes from the anchor time (T-1 untouched), and is a
 //               safe no-op when the feature is not effective (not-found branch).
@@ -20,8 +19,6 @@ import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo, type ColorInfo } from '../../domain/attributes';
 import {
-  isCompositeCommand,
-  defineCommandKind,
   type Command,
 } from '../../domain/command/command';
 import { createCommandResult } from '../../domain/command/result';
@@ -71,9 +68,9 @@ const BASEMAP = {
   meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
 };
 
-function uiSettingsWith(theme: string, palette: string[]): UiSettings {
+function uiSettingsWith(palette: string[]): UiSettings {
   return {
-    project: { ...DEFAULT_PROJECT_SETTINGS, defaultPaletteTheme: theme, customPalette: palette },
+    project: { ...DEFAULT_PROJECT_SETTINGS, customPalette: palette },
   };
 }
 
@@ -107,19 +104,11 @@ function historyAt(feature: Feature, vids: string[], time: TimePoint = T): Featu
 /** A whole-state-swap structural command (mirrors the live makeCommand shape). */
 function swapCommand(baseline: DomainProject, finalState: DomainProject): Command<DomainProject> {
   const result = createCommandResult({ survived: [] });
-  const swapTo = (state: DomainProject): { state: DomainProject; result: typeof result } => {
-    void state;
-    return { state: finalState, result };
-  };
   return {
-    kind: defineCommandKind('test-swap'),
     label: 'swap',
-    execute: swapTo,
-    redo: swapTo,
-    undo: (state: DomainProject) => {
-      void state;
-      return { state: baseline, result };
-    },
+    execute: () => ({ state: finalState, result }),
+    redo: () => ({ state: finalState, result }),
+    undo: () => ({ state: baseline, result }),
   };
 }
 
@@ -132,26 +121,26 @@ beforeEach(() => {
 });
 
 // ---------------------------------------------------------------------------
-// paletteFromRoot — palette source (critique HIGH)
+// paletteFromRoot — palette source
 // ---------------------------------------------------------------------------
 
-describe('paletteFromRoot — reads uiSettings.project, not root.settings (critique HIGH)', () => {
+describe('paletteFromRoot — reads uiSettings.project, not root.settings', () => {
   it('the settings of a new project give DEFAULT_PALETTE', () => {
     const root = rootWith([]);
     expect(paletteFromRoot(root)).toEqual(DEFAULT_PALETTE);
   });
 
-  it('uses the uiSettings.project custom palette + theme when present', () => {
-    const root = rootWith([], uiSettingsWith('ocean', ['#112244', '#334466']));
+  it('uses the uiSettings.project custom palette when present', () => {
+    const root = rootWith([], uiSettingsWith(['#112244', '#334466']));
     const palette = paletteFromRoot(root);
-    expect(palette.theme).toBe('ocean');
+    expect(palette.theme).toBe(DEFAULT_PALETTE.theme);
     expect(palette.baseColors).toEqual(['#112244', '#334466']);
   });
 
   it('falls back to the default base colours when the custom palette is empty', () => {
-    const root = rootWith([], uiSettingsWith('ocean', []));
+    const root = rootWith([], uiSettingsWith([]));
     const palette = paletteFromRoot(root);
-    expect(palette.theme).toBe('ocean');
+    expect(palette.theme).toBe(DEFAULT_PALETTE.theme);
     expect(palette.baseColors).toEqual(DEFAULT_BASE_COLORS);
   });
 });
@@ -186,16 +175,15 @@ describe('domainRootColorPort — colorOf / autoColorEnabledById', () => {
   });
 });
 
-describe('domainRootColorPort.withColor — preserves the whole root (critique MED)', () => {
+describe('domainRootColorPort.withColor — preserves the whole root', () => {
   it('keeps uiSettings / settings / baseMap and actually writes the colour at T', () => {
-    const ui = uiSettingsWith('ocean', ['#112244']);
+    const ui = uiSettingsWith(['#112244']);
     const root = rootWith(
       [historyAt(leafFeature('A', ['a1', 'a2', 'a3'], color(true, '#000000')), ['a1', 'a2', 'a3'])],
       ui,
     );
     const next = domainRootColorPort(T, calendar).withColor(root, asFeatureId('A'), color(true, '#ff8800'));
-    // uiSettings survives (would be silently dropped by a { histories, settings,
-    // baseMap } literal — the precedent the critique warns about).
+    // 根を histories・settings・baseMap だけで組み直すと、uiSettings が黙って落ちる。
     expect(next.uiSettings).toBe(root.uiSettings);
     expect(next.settings).toBe(root.settings);
     expect(next.baseMap).toBe(root.baseMap);
@@ -204,7 +192,7 @@ describe('domainRootColorPort.withColor — preserves the whole root (critique M
   });
 
   it('is a lossless no-op when the feature is not effective at T (not-found branch)', () => {
-    const ui = uiSettingsWith('ocean', ['#112244']);
+    const ui = uiSettingsWith(['#112244']);
     const root = rootWith(
       [historyAt(leafFeature('A', ['a1', 'a2', 'a3'], color(true, '#000000')), ['a1', 'a2', 'a3'])],
       ui,
@@ -260,12 +248,13 @@ function adjacencyChangeRoots(autoA: boolean, autoB: boolean): {
 describe('maybeComposeAutoRecolor — composite on adjacency change (FR-94)', () => {
   it('wraps into a single composite and colours adjacent auto features distinctly', () => {
     const { baseline, finalState } = adjacencyChangeRoots(true, true);
-    const cmd = maybeComposeAutoRecolor(swapCommand(baseline, finalState), baseline, T);
-    expect(isCompositeCommand(cmd)).toBe(true);
+    const structural = swapCommand(baseline, finalState);
+    const cmd = maybeComposeAutoRecolor(structural, baseline, T);
+    expect(cmd).not.toBe(structural);
 
     const exec = cmd.execute(baseline);
     expect(fillOf(exec.state, 'A')).not.toBe(fillOf(exec.state, 'B')); // four-color 回避
-    expect(fillOf(exec.state, 'A')).not.toBe('#000000'); // changed from manual start
+    expect(fillOf(exec.state, 'A')).not.toBe('#000000'); // 自動配色で塗り直した
   });
 
   it('undo restores the baseline atomically; redo replays identical colours (教訓 5.20)', () => {
@@ -289,8 +278,9 @@ describe('maybeComposeAutoRecolor — composite on adjacency change (FR-94)', ()
 
   it('leaves a manual (auto=false) neighbour untouched (不干渉)', () => {
     const { baseline, finalState } = adjacencyChangeRoots(true, false); // A auto, B manual
-    const cmd = maybeComposeAutoRecolor(swapCommand(baseline, finalState), baseline, T);
-    expect(isCompositeCommand(cmd)).toBe(true); // A is a target
+    const structural = swapCommand(baseline, finalState);
+    const cmd = maybeComposeAutoRecolor(structural, baseline, T);
+    expect(cmd).not.toBe(structural); // A is a target
     const exec = cmd.execute(baseline);
     expect(fillOf(exec.state, 'A')).not.toBe('#000000'); // A recoloured
     expect(fillOf(exec.state, 'B')).toBe('#000000'); // B manual, unchanged
@@ -307,7 +297,7 @@ describe('maybeComposeAutoRecolor — short-circuit + trigger (教訓 5.6 / perf
       const cmd = maybeComposeAutoRecolor(structural, baseline, T);
       expect(spy).not.toHaveBeenCalled(); // perf gate: graph never built
       expect(cmd).toBe(structural); // returned unwrapped (reference identity)
-      expect(isCompositeCommand(cmd)).toBe(false);
+      expect(cmd).toBe(structural);
     } finally {
       spy.mockRestore();
     }
@@ -341,7 +331,6 @@ describe('maybeComposeAutoRecolor — short-circuit + trigger (教訓 5.6 / perf
     try {
       const cmd = maybeComposeAutoRecolor(structural, before, T);
       expect(cmd).toBe(structural);
-      expect(isCompositeCommand(cmd)).toBe(false);
       // B177: 隣り合いの入力が等しい確定では前グラフを組み直さない（2回→1回）。
       expect(spy).toHaveBeenCalledTimes(1);
     } finally {
@@ -355,9 +344,10 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
     const { baseline, finalState } = adjacencyChangeRoots(true, true);
     const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
     try {
-      const cmd = maybeComposeAutoRecolor(swapCommand(baseline, finalState), baseline, T);
+      const structural = swapCommand(baseline, finalState);
+      const cmd = maybeComposeAutoRecolor(structural, baseline, T);
       expect(spy).toHaveBeenCalledTimes(1);
-      expect(isCompositeCommand(cmd)).toBe(true);
+      expect(cmd).not.toBe(structural);
       const next = cmd.execute(baseline).state;
       expect(fillOf(next, 'A')).not.toBe(fillOf(next, 'B'));
       expect(cmd.undo(next).state).toBe(baseline);
@@ -387,10 +377,11 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
     const after = rootWith([historyAt(withParentId(a,asFeatureId('G')),['s1','a2','a3']),historyAt(b,['s1','b2','b3']),historyAt(c,['c1','c2','c3']),historyAt(parent(),[])]);
     const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
     try {
-      const cmd = maybeComposeAutoRecolor(swapCommand(baseline,after),baseline,T);
+      const structural = swapCommand(baseline,after);
+      const cmd = maybeComposeAutoRecolor(structural,baseline,T);
       // 従来の末端グラフの動きも調べるが、この国境は末端のグラフでは見えない。
       expect(spy).toHaveBeenCalled();
-      expect(isCompositeCommand(cmd)).toBe(true);
+      expect(cmd).not.toBe(structural);
       const next=cmd.execute(baseline).state;
       expect(fillOf(next,'G')).not.toBe(fillOf(next,'B'));
       expect(cmd.undo(next).state).toBe(baseline);
@@ -406,8 +397,9 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
       historyAt(leafFeature('A',['s1','a2','a'],color(true,DEFAULT_BASE_COLORS[0]!)),['s1','a2','a']),
       historyAt(leafFeature('B',['s1','s2','b'],color(false,DEFAULT_BASE_COLORS[0]!)),['s1','s2','b']),
     ]);
-    const cmd=maybeComposeAutoRecolor(swapCommand(before,after),before,T);
-    expect(isCompositeCommand(cmd)).toBe(true);
+    const structural = swapCommand(before,after);
+    const cmd=maybeComposeAutoRecolor(structural,before,T);
+    expect(cmd).not.toBe(structural);
     const next=cmd.execute(before).state;
     expect(fillOf(next,'A')).not.toBe(fillOf(next,'B'));
     expect(fillOf(next,'B')).toBe(DEFAULT_BASE_COLORS[0]);
@@ -450,9 +442,10 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
     ]);
     const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
     try {
-      const cmd = maybeComposeAutoRecolor(swapCommand(baseline, postRoot), baseline, T);
+      const structural = swapCommand(baseline, postRoot);
+      const cmd = maybeComposeAutoRecolor(structural, baseline, T);
       expect(spy).toHaveBeenCalledTimes(1); // 後グラフだけ
-      expect(isCompositeCommand(cmd)).toBe(true); // 節点が減れば発火は従来どおり
+      expect(cmd).not.toBe(structural); // 節点が減れば発火は従来どおり
     } finally {
       spy.mockRestore();
     }
@@ -460,19 +453,20 @@ describe('maybeComposeAutoRecolor — 前グラフの短絡（B177）', () => {
 
   it('パレット変更で発火が確定する確定では、辺が変わっても前グラフを組まない', () => {
     const { baseline, finalState } = adjacencyChangeRoots(true, true);
-    const withPalette = { ...finalState, uiSettings: uiSettingsWith('ocean', ['#111111', '#222222']) };
+    const withPalette = { ...finalState, uiSettings: uiSettingsWith(['#111111', '#222222']) };
     const spy = vi.spyOn(adjacencyModule, 'buildAdjacencyFromLeaves');
     try {
-      const cmd = maybeComposeAutoRecolor(swapCommand(baseline, withPalette), baseline, T);
+      const structural = swapCommand(baseline, withPalette);
+      const cmd = maybeComposeAutoRecolor(structural, baseline, T);
       expect(spy).toHaveBeenCalledTimes(1);
-      expect(isCompositeCommand(cmd)).toBe(true);
+      expect(cmd).not.toBe(structural);
     } finally {
       spy.mockRestore();
     }
   });
 });
 
-describe('maybeComposeAutoRecolor — FR-100 type changes fire (Codex HIGH #2)', () => {
+describe('maybeComposeAutoRecolor — FR-100 type changes fire', () => {
   const VIDS = ['a1', 'a2', 'a3'];
 
   it('recolors when a property edit turns auto-color OFF→ON with unchanged geometry (FR-100)', () => {
@@ -482,8 +476,9 @@ describe('maybeComposeAutoRecolor — FR-100 type changes fire (Codex HIGH #2)',
     const postRoot = rootWith([
       historyAt(leafFeature('A', VIDS, color(true, '#123456')), VIDS), // auto ON, same geometry
     ]);
-    const cmd = maybeComposeAutoRecolor(swapCommand(baseline, postRoot), baseline, T);
-    expect(isCompositeCommand(cmd)).toBe(true); // 即再配色 despite identical adjacency
+    const structural = swapCommand(baseline, postRoot);
+    const cmd = maybeComposeAutoRecolor(structural, baseline, T);
+    expect(cmd).not.toBe(structural); // 即再配色 despite identical adjacency
     const a = featureByIdAt(cmd.execute(baseline).state, T, asFeatureId('A'))!;
     expect(a.color.autoColorEnabled).toBe(true);
     expect(a.color.fillColor).toBe(DEFAULT_BASE_COLORS[0]); // isolated → palette[0]
@@ -492,14 +487,15 @@ describe('maybeComposeAutoRecolor — FR-100 type changes fire (Codex HIGH #2)',
   it('recolors when the palette changes while auto-color is ON (FR-109)', () => {
     const baseline = rootWith(
       [historyAt(leafFeature('A', VIDS, color(true, DEFAULT_BASE_COLORS[0]!)), VIDS)],
-      uiSettingsWith('default', []), // → DEFAULT palette
+      uiSettingsWith([]), // → DEFAULT palette
     );
     const postRoot = rootWith(
       [historyAt(leafFeature('A', VIDS, color(true, DEFAULT_BASE_COLORS[0]!)), VIDS)],
-      uiSettingsWith('ocean', ['#111111', '#222222']), // different base colours
+      uiSettingsWith(['#111111', '#222222']), // different base colours
     );
-    const cmd = maybeComposeAutoRecolor(swapCommand(baseline, postRoot), baseline, T);
-    expect(isCompositeCommand(cmd)).toBe(true); // palette change re-resolves the auto colour
+    const structural = swapCommand(baseline, postRoot);
+    const cmd = maybeComposeAutoRecolor(structural, baseline, T);
+    expect(cmd).not.toBe(structural); // palette change re-resolves the auto colour
     expect(fillOf(cmd.execute(baseline).state, 'A')).toBe('#111111'); // NEW palette index 0
   });
 
@@ -514,8 +510,9 @@ describe('maybeComposeAutoRecolor — FR-100 type changes fire (Codex HIGH #2)',
       historyAt(leafFeature('A', ['a1', 's1', 's2', 'a4'], color(true, '#000000')), ['a1', 's1', 's2', 'a4']),
       historyAt(leafFeature('B', ['s1', 'b2', 'b3', 's2'], color(false, DEFAULT_BASE_COLORS[0]!)), ['s1', 'b2', 'b3', 's2']),
     ]);
-    const cmd = maybeComposeAutoRecolor(swapCommand(baseline, postRoot), baseline, T);
-    expect(isCompositeCommand(cmd)).toBe(true);
+    const structural = swapCommand(baseline, postRoot);
+    const cmd = maybeComposeAutoRecolor(structural, baseline, T);
+    expect(cmd).not.toBe(structural);
     const exec = cmd.execute(baseline);
     expect(fillOf(exec.state, 'A')).not.toBe(DEFAULT_BASE_COLORS[0]); // avoids manual B's colour
     expect(fillOf(exec.state, 'B')).toBe(DEFAULT_BASE_COLORS[0]); // B manual, untouched
@@ -566,7 +563,7 @@ describe('domainRootColorPort.withColors — 1 件ずつ withColor を重ねた�
         { featureId: asFeatureId('D'), series: { entries: [eD] } },
         { featureId: asFeatureId('E'), series: { entries: [eE] } },
       ],
-      uiSettingsWith('ocean', ['#112244']),
+      uiSettingsWith(['#112244']),
     );
   }
 

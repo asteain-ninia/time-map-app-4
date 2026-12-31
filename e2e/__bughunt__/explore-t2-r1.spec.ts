@@ -59,10 +59,9 @@
 //   - reparent cycle: rejected (tree stays acyclic)
 //   - save: dirty flag transition coherent (no native dialog)
 
-import { mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 
+import { MSG_AFFILIATION_CYCLE } from '../../src/domain/affiliation/messages';
 import { test, expect, type Page } from '@playwright/test';
 
 import {
@@ -74,189 +73,37 @@ import {
   placeVertices,
   listedFeatureCount,
   tryCommitSquareFace,
+  textOf,
 } from '../helpers';
 import { SCENE_MARGIN, fitHalf, placeSquareScene, placeSquareGrid, readSceneBox, worldBand } from './scene-layout';
 import { commitExplorationFace } from './explore-add-flow';
-import { createExploration, type Anomaly } from './explore-probes';
+import { createExploration, showSidebarTab, shotDir } from './explore-probes';
 
 import { setExplorationDepth } from './explore-depth';
-import { saveExplorationSplit, commitExplorationReparent, stepExplorationHistory, COMMAND_LABEL_TEXT } from './explore-history';
-const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const shotDir = resolve(projectRoot, 'screenshots', '__bughunt__');
-mkdirSync(shotDir, { recursive: true });
+import { commitExplorationReparent, stepExplorationHistory, COMMAND_LABEL_TEXT } from './explore-history';
 
-const { anomalies, record, armEditTool, clearStuckModals } = createExploration();
-
-let shotN = 0;
-async function shot(page: Page, label: string): Promise<void> {
-  shotN += 1;
-  const n = String(shotN).padStart(2, '0');
-  const file = resolve(shotDir, `t2-1-${n}-${label}.png`);
-  try {
-    await page.screenshot({ path: file });
-  } catch (e) {
-    record('screenshot-fail', `${label}: ${String(e)}`);
-  }
-}
-
-function attachListeners(page: Page): void {
-  page.on('console', (msg) => {
-    const type = msg.type();
-    const text = msg.text();
-    if (text.startsWith('BUGHUNT')) return;
-    if (type === 'error') record('console.error', text);
-    else if (type === 'warning') {
-      if (/Warning:|React|Each child|deprecated|act\(/i.test(text)) record('react.warning', text);
-      else record('console.warning', text);
-    }
-  });
-  page.on('pageerror', (err) => record('pageerror', `${err.name}: ${err.message}`));
-  page.on('crash', () => record('page.crash', 'renderer crashed'));
-  void page.addInitScript(() => {
-    window.addEventListener('unhandledrejection', (ev) => {
-      console.error(`UNHANDLED_REJECTION: ${String((ev as PromiseRejectionEvent).reason)}`);
-    });
-  });
-}
-
-async function checkCamera(page: Page, where: string): Promise<void> {
-  const layer = page.getByTestId('map-input-layer');
-  for (const a of ['data-pan-x', 'data-pan-y', 'data-zoom']) {
-    const raw = await layer.getAttribute(a).catch(() => null);
-    if (raw === null) continue;
-    const v = Number(raw);
-    if (!Number.isFinite(v)) record('coord-nonfinite', `${where}: ${a}=${raw}`);
-  }
-  for (const id of ['app-active-vertex', 'app-active-vertex-owner']) {
-    const t = ((await page.getByTestId(id).textContent().catch(() => '')) ?? '').trim();
-    if (/NaN|Infinity/.test(t)) record('vertex-hook-malformed', `${where}: ${id}="${t}"`);
-  }
-}
+const {
+  anomalies,
+  record,
+  armEditTool,
+  clearStuckModals,
+  shot,
+  attachListeners,
+  clickMenuCommand,
+  diagFeatureCount,
+  diagUnsaved,
+  diagCurrentTime,
+  checkParity,
+  checkAnchorOrdering,
+  knifeSplitVertical,
+  checkCameraAndVertex: checkCamera,
+  checkFileMenu,
+} = createExploration('t2-1');
 
 async function activeFeature(page: Page): Promise<string> {
   const t = ((await page.getByTestId('app-active-feature').textContent().catch(() => '')) ?? '').trim();
   if (/NaN|undefined|null|Infinity/.test(t)) record('selection-malformed', `active-feature="${t}"`);
   return t;
-}
-
-async function showSidebarTab(page: Page, key: 'events' | 'features' | 'properties'): Promise<void> {
-  // HB6: 地物一覧 / 錨一覧 are unified into the「一覧」tab (現在時刻 / 通史 modes).
-  const tabKey = key === 'properties' ? 'properties' : 'list';
-  const tab = page.getByTestId(`sidebar-tab-${tabKey}`);
-  if (await tab.isVisible().catch(() => false)) await tab.click().catch(() => undefined);
-  if (key !== 'properties') {
-    const mode = page.getByTestId(key === 'features' ? 'list-mode-current' : 'list-mode-history');
-    if (await mode.isVisible().catch(() => false)) await mode.click().catch(() => undefined);
-  }
-}
-async function clickMenuCommand(page: Page, menu: string, commandId: string): Promise<boolean> {
-  await returnToViewMode(page);
-  await page.getByTestId(`menu-${menu}`).click();
-  const items = page.getByTestId(`menu-items-${menu}`);
-  if (!(await items.isVisible().catch(() => false))) {
-    record('menu-not-open', `menu-${menu} did not open`);
-    return false;
-  }
-  const item = items.locator(`[data-command="${commandId}"]`);
-  if (!(await item.isVisible().catch(() => false))) {
-    record('menu-item-missing', `${commandId} not visible in menu-${menu}`);
-    return false;
-  }
-  if (!(await item.isEnabled().catch(() => false))) {
-    record('menu-item-disabled', `${commandId} is disabled`);
-    await page.getByTestId(`menu-${menu}`).click().catch(() => undefined);
-    return false;
-  }
-  await item.click();
-  return true;
-}
-async function diagFeatureCount(page: Page): Promise<number> {
-  if (!(await clickMenuCommand(page, 'help', 'help.diagnostics'))) return Number.NaN;
-  await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
-  const raw = ((await page.getByTestId('diagnostics-feature-count').textContent()) ?? '').trim();
-  if (/NaN|Infinity|undefined/.test(raw)) record('diag-count-malformed', `feature-count="${raw}"`);
-  await page.getByTestId('diagnostics-panel-close').click().catch(() => undefined);
-  await page.keyboard.press('Escape').catch(() => undefined);
-  return Number(raw);
-}
-async function diagUnsaved(page: Page): Promise<string> {
-  if (!(await clickMenuCommand(page, 'help', 'help.diagnostics'))) return '?';
-  await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
-  const raw = ((await page.getByTestId('diagnostics-unsaved').textContent()) ?? '').trim();
-  await page.getByTestId('diagnostics-panel-close').click().catch(() => undefined);
-  await page.keyboard.press('Escape').catch(() => undefined);
-  return raw;
-}
-async function diagCurrentTime(page: Page): Promise<string> {
-  if (!(await clickMenuCommand(page, 'help', 'help.diagnostics'))) return '?';
-  await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
-  const raw = ((await page.getByTestId('diagnostics-current-time').textContent().catch(() => '')) ?? '').trim();
-  if (/NaN|Infinity|undefined/.test(raw)) record('diag-time-malformed', `current-time="${raw}"`);
-  await page.getByTestId('diagnostics-panel-close').click().catch(() => undefined);
-  await page.keyboard.press('Escape').catch(() => undefined);
-  return raw;
-}
-
-// list(@currentTime) vs diag(@currentTime) — both are evaluated at currentTime, so
-// they should agree when the view is on the same time. A mismatch is a真実源 desync.
-async function checkParity(page: Page, where: string): Promise<number> {
-  await returnToViewMode(page);
-  await showSidebarTab(page, 'features');
-  const list = await listedFeatureCount(page);
-  const diag = await diagFeatureCount(page);
-  if (Number.isFinite(diag) && diag !== list) {
-    record('view-count-mismatch', `${where}: feature-list=${list} diagnostics=${diag}`);
-  }
-  return list;
-}
-
-async function checkAnchorOrdering(page: Page, where: string): Promise<void> {
-  const rows = page.locator('[data-testid^="anchor-row-"]');
-  const n = await rows.count();
-  if (n === 0) return;
-  const starts: number[] = [];
-  for (let i = 0; i < n; i += 1) {
-    const txt = ((await rows.nth(i).textContent()) ?? '').trim();
-    if (/NaN|Infinity|undefined/.test(txt)) record('anchor-row-malformed', `${where}: row ${i} text="${txt}"`);
-    const m = txt.match(/-?\d+/);
-    if (m) starts.push(Number(m[0]));
-  }
-  for (let i = 1; i < starts.length; i += 1) {
-    const prev = starts[i - 1];
-    const cur = starts[i];
-    if (prev === undefined || cur === undefined) continue;
-    if (cur < prev) {
-      record('anchor-order-violation', `${where}: starts not ascending: ${prev} then ${cur}`);
-      break;
-    }
-  }
-}
-
-// Knife-split a feature centred at (kx,ky) with a vertical pierce.
-async function knifeSplitVertical(
-  page: Page,
-  kx: number,
-  ky: number,
-  reach: number,
-  name: string,
-): Promise<'split' | 'no-confirm' | 'no-modal' | 'no-form' | 'no-commit'> {
-  await page.mouse.click(kx, ky);
-  await page.waitForTimeout(70);
-  await page.mouse.click(kx, ky - reach);
-  await page.mouse.click(kx, ky + reach);
-  const cc = page.getByTestId('knife-confirm-cut');
-  if (!(await cc.isVisible().catch(() => false))) return 'no-confirm';
-  await cc.click();
-  await page.waitForTimeout(140);
-  if ((await page.getByTestId('knife-inheritor-modal-root').count()) === 0) return 'no-modal';
-  // n-way chooser (commit 01ed1d6): a vertical 2-point cut yields 2 pieces →
-  // knife-choose-0 / knife-choose-1 (index-based, not the old A/B testids).
-  await page.getByTestId('knife-choose-0').click().catch(() => undefined);
-  await page.getByTestId('knife-confirm-inheritor').click().catch(() => undefined);
-  await page.waitForTimeout(120);
-  const form = page.getByTestId('add-property-form');
-  if (!(await form.isVisible().catch(() => false))) return 'no-form';
-  return (await saveExplorationSplit(page, name, record)) ? 'split' : 'no-commit';
 }
 
 // U30 MergeOptionsDialog (FR-52): clicking merge-confirm no longer merges directly —
@@ -436,8 +283,8 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
           const committed = await commitExplorationReparent(page, record);
           expect(committed, 'reparent must actually commit before undo').toBe(true);
           const afterReparent = await checkParity(page, 'after-reparent');
-          // 受け手の末端地物は集約になり、元の土地が直轄領として1件増える。
-          expect(afterReparent, 'reparent-count-change including new direct domain').toBe(beforeReparent + 1);
+          // 受け手には直轄領が 1 件できる。渡した側は直轄領だけになって 1 枚の面に見えるので、1 件減る。
+          expect(afterReparent, 'reparent-count: receiver gains a direct domain, source becomes one face').toBe(beforeReparent);
           await shot(page, 'reparented');
           await stepExplorationHistory(page, 'undo', COMMAND_LABEL_TEXT.affiliation);
           expect(await checkParity(page, 'after-reparent-undo'), 'reparent-undo-count').toBe(beforeReparent);
@@ -452,41 +299,27 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       // =====================================================================
       const beforeCycle = await checkParity(page, 'before-cycle');
       if (reached >= 3 && (await armEditTool(page, 'reparent'))) {
+        // 最上位の国だけを描いて、外側の輪を対象に選ぶ。
         await setExplorationDepth(page, 0);
-        // Target = an OUTER nest ring (click near its edge, away from inner rings).
         const outerHalf = halves[0] ?? nestHalf;
         const outerEdgeX = nest.cx + Math.round((outerHalf + (halves[1] ?? outerHalf * 0.74)) / 2);
-        await page.mouse.click(outerEdgeX, nest.cy); // target = outer-ish ancestor
-        await page.waitForTimeout(90);
-        const tgt = ((await page.getByTestId('reparent-target').textContent().catch(() => '')) ?? '').trim();
-        // New parent = the DEEPEST ring centre (a descendant of the target).
+        await page.mouse.click(outerEdgeX, nest.cy);
+        await expect(page.getByTestId('reparent-target')).toHaveText(nestIds[0]!);
+        // いちばん深い国を描いてから、それを新しい上位領域に選ぶ。
+        await setExplorationDepth(page, DEPTH - 1);
         await page.mouse.click(nest.cx, nest.cy);
-        await page.waitForTimeout(120);
-        const par = ((await page.getByTestId('reparent-parent').textContent().catch(() => '')) ?? '').trim();
-        const msg = ((await page.getByTestId('reparent-message').textContent().catch(() => '')) ?? '').trim();
-        const confirm = page.getByTestId('reparent-confirm');
-        const enabled = (await confirm.isVisible().catch(() => false)) && (await confirm.isEnabled().catch(() => false));
-        record('cycle-probe-state', `target="${tgt}" descendant-as-parent="${par}" confirm-enabled=${enabled} message="${msg}"`);
-        // If target and parent resolved to an ancestor/descendant pair and confirm
-        // is ENABLED, firing it must NOT silently create a cycle. We fire and then
-        // gate parity (a cycle would typically desync list vs diag or throw).
-        if (enabled && tgt !== '' && par !== '' && tgt !== par) {
-          await confirm.click().catch(() => undefined);
-          // **増分 7**: ［所属を変更］は 3 択の板を開く。地図で拾った上位領域は
-          // 「既存から選ぶ」枝の初期値なので、そのまま確定すれば従来と同じ結果になる。
-          await confirmReparentDialogIfOpen(page);
-          await page.waitForTimeout(160);
-          const after = await checkParity(page, 'after-cycle-attempt');
-          if (after !== beforeCycle) {
-            record('cycle-count-change', `cycle attempt changed count ${beforeCycle} -> ${after}`);
-          }
-          record('cycle-attempt-fired', 'confirm was enabled for descendant-as-parent; fired and gated parity (potential cycle bug if no guard)');
-          await clearStuckModals(page, 'after-cycle');
-        } else {
-          record('cycle-rejected', `descendant-as-parent correctly not confirmable (enabled=${enabled})`);
-          await page.getByTestId('reparent-cancel').click().catch(() => undefined);
-        }
+        await expect(page.getByTestId('reparent-parent')).toHaveText(nestIds.at(-1)!);
+        await setExplorationDepth(page, 0);
+        await page.getByTestId('reparent-confirm').click();
+        const options = page.getByTestId('reparent-options-dialog');
+        await expect(options).toBeVisible();
+        await expect(page.getByTestId('reparent-options-ineligible')).toContainText(MSG_AFFILIATION_CYCLE);
+        await expect(page.getByTestId('reparent-options-confirm')).toBeDisabled();
         await shot(page, 'cycle-probe');
+        await page.getByTestId('reparent-options-cancel').click();
+        await expect(options).toHaveCount(0);
+        await page.getByTestId('reparent-cancel').click();
+        expect(await checkParity(page, 'after-cycle-attempt')).toBe(beforeCycle);
       }
 
       // =====================================================================
@@ -551,7 +384,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
             await stepExplorationHistory(page, 'redo', COMMAND_LABEL_TEXT.merge);
             expect(await checkParity(page, 'after-merge-redo'), 'merge-redo-count').toBe(afterMerge);
           } else {
-            const msg = ((await page.getByTestId('merge-message').textContent().catch(() => '')) ?? '').trim();
+            const msg = await textOf(page, 'merge-message');
             record('merge-not-confirmable', `merge-confirm not enabled; message="${msg}"`);
           }
         }
@@ -641,19 +474,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const unsavedNow = await diagUnsaved(page);
       if (unsavedNow !== 'あり') record('expected-dirty', `after edits unsaved="${unsavedNow}" (expected あり)`);
       await returnToViewMode(page);
-      await page.getByTestId('menu-file').click();
-      const fileItems = page.getByTestId('menu-items-file');
-      if (await fileItems.isVisible().catch(() => false)) {
-        for (const cmd of ['file.new', 'file.open', 'file.save', 'file.saveAs']) {
-          const it = fileItems.locator(`[data-command="${cmd}"]`);
-          if ((await it.count()) === 0) record('file-command-missing', `${cmd} not present in ファイル menu`);
-        }
-        await page.getByTestId('menu-file').click().catch(() => undefined);
-      } else {
-        record('menu-not-open', 'ファイル menu did not open');
-      }
-      await fileItems.waitFor({ state: 'detached', timeout: 3000 }).catch(() => undefined);
-      await shot(page, 'file-menu');
+      await checkFileMenu(page);
 
       const finalList = await checkParity(page, 'final');
       await checkCamera(page, 'final');
@@ -677,11 +498,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
     test.setTimeout(600_000);
     const { app, page } = await launchApp();
     attachListeners(page);
-    const isoAnoms: Anomaly[] = [];
-    const rec = (k: string, d: string): void => {
-      isoAnoms.push({ kind: k, detail: d });
-      console.log(`BUGHUNT:${k}: ${d}`);
-    };
+    const { anomalies: isoAnoms, record: rec } = createExploration('t2-1');
     try {
       await expect(page.getByTestId('app-shell')).toBeVisible();
       const inputLayer = page.getByTestId('map-input-layer');
@@ -841,7 +658,8 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
           if (enabled) {
             expect(await commitExplorationReparent(page, rec), 'iso reparent committed').toBe(true);
             const afterRp = await listCount();
-            expect(afterRp, 'iso reparent creates a direct domain').toBe(beforeRp + 1);
+            // 受け手に直轄領が 1 件でき、渡した側は 1 枚の面に見えるので 1 件減る。
+            expect(afterRp, 'iso reparent: receiver gains a direct domain, source becomes one face').toBe(beforeRp);
             await stepExplorationHistory(page, 'undo', COMMAND_LABEL_TEXT.affiliation);
             expect(await listedFeatureCount(page), 'iso-reparent-undo').toBe(beforeRp);
             expect(await r()).toBe('1');
@@ -870,11 +688,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
     test.setTimeout(300_000);
     const { app, page } = await launchApp();
     attachListeners(page);
-    const out: Anomaly[] = [];
-    const rec = (k: string, d: string): void => {
-      out.push({ kind: k, detail: d });
-      console.log(`BUGHUNT:${k}: ${d}`);
-    };
+    const { anomalies: out, record: rec } = createExploration('t2-1');
     try {
       await expect(page.getByTestId('app-shell')).toBeVisible();
       const inputLayer = page.getByTestId('map-input-layer');
@@ -939,11 +753,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
     test.setTimeout(300_000);
     const { app, page } = await launchApp();
     attachListeners(page);
-    const out: Anomaly[] = [];
-    const rec = (k: string, d: string): void => {
-      out.push({ kind: k, detail: d });
-      console.log(`BUGHUNT:${k}: ${d}`);
-    };
+    const { anomalies: out, record: rec } = createExploration('t2-1');
     try {
       await expect(page.getByTestId('app-shell')).toBeVisible();
       const inputLayer = page.getByTestId('map-input-layer');

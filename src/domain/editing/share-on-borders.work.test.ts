@@ -26,6 +26,7 @@ vi.mock('../feature', async (original) => {
 
 import { createCoordinate } from '../coordinate';
 import { fid, history, leafTile } from '../deletion/fixtures';
+import type { FeatureHistory } from '../persistence/serialize';
 import { withLeafShape, type LeafFeature } from '../feature';
 import { finishProcessSteps } from '../finish-steps';
 import { anchorLonToRef } from '../geo/seam';
@@ -34,7 +35,7 @@ import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
-import { newlyCited, shareResolvedCorners } from './connect-new-borders';
+import { followHoldersByYear, newlyCited, shareResolvedCorners } from './connect-new-borders';
 import { edgesNearSpots, existsDuring, shareOnBorders, sortedSpots } from './share-on-borders';
 
 const calendar = getCalendar('gregorian');
@@ -130,6 +131,36 @@ describe('角が別々の年に動く面を、隣の境に接して置く', () =
     expect(stepsOf(12, () => 1010)).toBe(2);
     expect(stepsOf(12, (i) => 1010 + 10 * (i >> 1))).toBe(12);
     expect(stepsOf(12, (i) => 1010 + 10 * i)).toBe(24);
+  });
+});
+
+describe('隣が前から持つ頂点を、歴史の錨の多い面に入れる', () => {
+  it('離れた地物の歴史の錨を、面の歴史の錨ごとに全部は読み直さない', () => {
+    const anchors = 200;
+    const face = leafTile('a', 0, 0, 10, 10);
+    const tile = (id: string, lon: number) => leafTile(id, lon, 2, 10, 4);
+    const entries = (t: ReturnType<typeof leafTile>) =>
+      Array.from({ length: anchors }, (_, i) => ({ year: 1000 + i, features: [t.feature], vertices: t.vertices }));
+    let reads = 0;
+    /** 歴史の錨の中身を読んだ回数を数える記録。 */
+    const counted = (source: FeatureHistory): FeatureHistory => ({
+      ...source,
+      series: {
+        entries: source.series.entries.map((entry) => ({
+          ...entry,
+          get anchor() {
+            reads += 1;
+            return entry.anchor;
+          },
+        })),
+      },
+    });
+    const a = history('a', entries(face));
+    const histories = [a, history('b', entries(tile('b', 10))), counted(history('far', entries(tile('far', 100))))];
+    const after = finishProcessSteps(followHoldersByYear([], histories, fid('a'), T, calendar, existsDuring(histories, calendar)));
+    expect(after[0]!.series.entries.every(({ anchor }) => (anchor.snapshot.features[0] as LeafFeature).shape.rings[0]!.vertexIds.length === 6)).toBe(true);
+    // 面の歴史の錨ごとに全部を読むと、200 × 200 回を超える。
+    expect(reads).toBeLessThan(anchors * 5);
   });
 });
 

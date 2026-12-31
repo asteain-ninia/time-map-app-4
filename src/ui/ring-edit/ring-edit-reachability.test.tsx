@@ -22,8 +22,6 @@
 //
 // Runs in jsdom over the REAL RingEditToolController (the production component graph).
 
-/// <reference types="@testing-library/jest-dom" />
-
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
@@ -61,6 +59,7 @@ import {
   RingEditToolController,
   type RingEditDrawSink,
 } from './RingEditToolController';
+import type { StartRingEditProcess } from './useRingEditTool';
 import type { FeatureAtPoint, ScreenToWorld } from '../shell/tool-ports';
 
 // --- Fixtures ---------------------------------------------------------------
@@ -69,7 +68,6 @@ type S = { tag: string };
 const NEXT_STATE: S = { tag: 'committed' };
 
 const noopCommand: Command<S> = {
-  kind: 'composite' as Command<S>['kind'],
   label: 'ring-edit',
   execute: () => ({ state: NEXT_STATE, result: EMPTY_COMMAND_RESULT }),
   undo: () => ({ state: NEXT_STATE, result: EMPTY_COMMAND_RESULT }),
@@ -146,7 +144,6 @@ const ids = () => ({
 interface Harness {
   readonly store: StoreApi<SessionStore<S>>;
   readonly startProcess: ReturnType<typeof vi.fn>;
-  readonly unmount: () => void;
 }
 
 const committedOutcome: ReleaseOutcome<S> = {
@@ -175,7 +172,7 @@ function mountRing(withEnclave = false, west = 0, turn = 0): Harness {
     initial: { mode: EDIT_MODE.Edit, activeTool: null },
   });
 
-  const startProcess = vi.fn((): ReleaseOutcome<S> => committedOutcome);
+  const startProcess = vi.fn<StartRingEditProcess<S>>((_snapshot, _at, onFinished) => onFinished(committedOutcome));
 
   const resolveFeature = (fid: typeof TARGET_ID): Feature | undefined =>
     fid === TARGET_ID ? feature : undefined;
@@ -193,10 +190,11 @@ function mountRing(withEnclave = false, west = 0, turn = 0): Harness {
   // **増分 5d: 確定の列はオプションバーの確定欄に出る**ので、帯も一緒に載せる
   // （検査の都合ではなく、実物がそうなっている）。
   const optionBar = new OptionBarStore();
-  const utils = render(
+  render(
     <>
       <OptionBar store={optionBar} />
       <RingEditToolController<S>
+        onCommitted={() => {}}
         optionBar={optionBar}
         store={store}
         startProcess={startProcess}
@@ -204,7 +202,6 @@ function mountRing(withEnclave = false, west = 0, turn = 0): Harness {
         resolveFeature={resolveFeature}
         resolveStore={resolveStore}
         anchorTime={() => ANCHOR}
-        current={() => store.getState().domain}
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
         drawSink={drawSink}
@@ -212,7 +209,7 @@ function mountRing(withEnclave = false, west = 0, turn = 0): Harness {
     </>,
   );
 
-  return { store, startProcess, unmount: utils.unmount };
+  return { store, startProcess };
 }
 
 function activateRing(store: StoreApi<SessionStore<S>>): void {
@@ -246,6 +243,7 @@ describe('ring-edit reachability — FR-22 穴 / 飛び地 追加 (生クリッ�
     activateRing(h.store);
 
     // 1st click: pick the target face (in the solid fill — the hit-test finds it).
+    expect(h.store.getState().activeFeature).toBeNull();
     clickInput(2, 2);
     expect(h.store.getState().activeFeature).toBe(TARGET_ID);
     // No vertex is placed by the target-selection click; the guide switches to drawing.
@@ -265,7 +263,8 @@ describe('ring-edit reachability — FR-22 穴 / 飛び地 追加 (生クリッ�
     const added = rings.filter((r) => r.id !== OUTER_RING_ID && r.id !== HOLE_RING_ID);
     expect(added).toHaveLength(1);
     expect(added[0]!.kind).toBe(RING_KIND.Hole);
-    h.unmount();
+    // 確定すると下書きの頂点は捨てられる（教訓 5.2）。
+    expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('0');
   });
 
   it('飛び地追加: 面をクリックで選択 → 面の外側に 3 点 → 確定で TERRITORY リングが追加される', () => {
@@ -287,7 +286,6 @@ describe('ring-edit reachability — FR-22 穴 / 飛び地 追加 (生クリッ�
     const added = rings.filter((r) => r.id !== OUTER_RING_ID && r.id !== HOLE_RING_ID);
     expect(added).toHaveLength(1);
     expect(added[0]!.kind).toBe(RING_KIND.Territory);
-    h.unmount();
   });
 
   it('穴の内側を最初の頂点にすると 飛び地 (TERRITORY) として分類される（穴の中の飛び地）', () => {
@@ -305,7 +303,6 @@ describe('ring-edit reachability — FR-22 穴 / 飛び地 追加 (生クリッ�
     );
     expect(added).toHaveLength(1);
     expect(added[0]!.kind).toBe(RING_KIND.Territory);
-    h.unmount();
   });
 });
 
@@ -328,7 +325,6 @@ describe('ring-edit reachability — FR-24 リング削除 (生クリックの�
     expect(h.startProcess).toHaveBeenCalledTimes(1);
     const rings = ringsOf(confirmedSnapshot(h));
     expect(rings.map((r) => r.id)).toEqual([OUTER_RING_ID]);
-    h.unmount();
   });
 
   it('飛び地削除: 面を選択 → 飛び地の内側クリックで TERRITORY リングだけが消える', () => {
@@ -344,18 +340,6 @@ describe('ring-edit reachability — FR-24 リング削除 (生クリックの�
     expect(h.startProcess).toHaveBeenCalledTimes(1);
     const rings = ringsOf(confirmedSnapshot(h));
     expect(rings.map((r) => r.id).sort()).toEqual([HOLE_RING_ID, OUTER_RING_ID].sort());
-    h.unmount();
-  });
-
-  it('リングに当たらないクリックは日本語メッセージを出す（無反応にしない）', () => {
-    const h = mountRing();
-    activateRing(h.store);
-    fireEvent.click(screen.getByTestId('ring-edit-submode'));
-    clickInput(2, 2); // target face
-    clickInput(100, 100); // nowhere near any ring of the chosen face
-    expect(h.startProcess).not.toHaveBeenCalled();
-    expect(screen.getByTestId('ring-edit-message').textContent).not.toBe('');
-    h.unmount();
   });
 
   it('対象の面に当たらない最初のクリックも日本語メッセージを出す（無反応にしない）', () => {
@@ -365,7 +349,6 @@ describe('ring-edit reachability — FR-24 リング削除 (生クリックの�
     clickInput(100, 100);
     expect(h.startProcess).not.toHaveBeenCalled();
     expect(screen.getByTestId('ring-edit-message').textContent).not.toBe('');
-    h.unmount();
   });
 });
 
@@ -389,25 +372,6 @@ describe('ring-edit reachability — キャンセルはツール選択も解除�
     expect(screen.getByTestId('ring-edit-tool')).toBeInTheDocument();
     clickInput(2, 2);
     expect(h.store.getState().activeFeature).toBe(TARGET_ID);
-    h.unmount();
-  });
-
-  // **増分 5 の手直し B1 で契約が変わった**（設計書 §D.4）。道具を降りるのは
-  // ［キャンセル］の押下だけで、Escape は 1 回で 1 段だけ戻る階段になった ―― 道具を降りるのは
-  // 階段のいちばん下で、そこは大域の `shell/escape-ladder.ts` の持ち場である。
-  it('Escape は対象を離すだけで、道具は保つ（道具を降りるのは大域の階段）', () => {
-    const h = mountRing();
-    activateRing(h.store);
-    clickInput(2, 2);
-    expect(h.store.getState().activeFeature).toBe(TARGET_ID);
-    act(() => {
-      fireEvent.keyDown(window, { key: 'Escape' });
-    });
-    // 対象は離れるが、道具は構えたまま（次の面をすぐに選べる）。
-    expect(h.store.getState().activeFeature).toBeNull();
-    expect(h.store.getState().activeTool).toBe(TOOL_ID.EditRing);
-    expect(screen.getByTestId('ring-edit-tool')).toBeInTheDocument();
-    h.unmount();
   });
 });
 
@@ -433,13 +397,13 @@ describe('ring-edit reachability — グリッドスナップの checked は dra
     clickInput(3.4, 0.6);
     clickInput(1.6, 3.4);
     fireEvent.click(screen.getByTestId('ring-edit-confirm'));
+    expect(h.startProcess).toHaveBeenCalledTimes(1);
     const snapshot = confirmedSnapshot(h);
     expect(snapshot.vertices.map((v) => v.coordinate)).toEqual([
       { lon: 1, lat: 1 },
       { lon: 3, lat: 1 },
       { lon: 2, lat: 3 },
     ]);
-    h.unmount();
   });
 });
 
@@ -455,7 +419,6 @@ describe('西経の面の穴編集は表示する経度の周によらない', (
     fireEvent.click(screen.getByTestId('ring-edit-confirm'));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
     expect(ringsOf(confirmedSnapshot(h)).filter((r) => r.kind === RING_KIND.Hole)).toHaveLength(2);
-    h.unmount();
   });
   it.each([0, 360, -360])('経度の移動 %i 度: 穴の削除・確認', (turn) => {
     const h = mountRing(false, -170, turn);
@@ -467,6 +430,5 @@ describe('西経の面の穴編集は表示する経度の周によらない', (
     fireEvent.click(screen.getByTestId('ring-delete-impact-confirm'));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
     expect(ringsOf(confirmedSnapshot(h)).map((r) => r.id)).toEqual([OUTER_RING_ID]);
-    h.unmount();
   });
 });

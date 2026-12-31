@@ -1,5 +1,5 @@
 // U22 selection reducer tests — input state → event → expected state (NFR 5.8).
-// Covers 受け入れ基準 1 (active feature 0/1 + Escape), 2 (replace/toggle/range),
+// Covers 受け入れ基準 1 (active feature 0/1), 2 (replace/toggle/range),
 // 3 (simultaneous move = one op + no-op guard), 8 (transient discard on all paths).
 
 import { describe, expect, it } from 'vitest';
@@ -9,81 +9,48 @@ import {
   edgeHit,
   featureBodyHit,
   vertexHit,
-  type HitResult,
 } from './contracts';
 import {
   EMPTY_RECTANGLE_RESOLVER,
-  SELECTION_EVENT,
   reduceSelection,
   type RectangleResolver,
-  type SelectionEvent,
 } from './reducer';
 import {
   EMPTY_SELECTION,
   POINTER_PHASE,
-  isInteracting,
+  IDLE_TRANSIENT,
   withActiveFeature,
   withVertexSet,
-  type SelectionState,
 } from './state';
-import { coord, fid, vid, vidSet } from './fixtures';
+import { coord, down, fid, up, vid, vidSet } from './fixtures';
 
-function down(
-  at: ReturnType<typeof coord>,
-  hit: HitResult,
-  shiftHeld = false,
-): SelectionEvent {
-  return { kind: SELECTION_EVENT.PointerDown, at, hit, shiftHeld };
-}
-
-function move(at: ReturnType<typeof coord>): SelectionEvent {
-  return { kind: SELECTION_EVENT.PointerMove, at };
-}
-
-function up(at: ReturnType<typeof coord>): SelectionEvent {
-  return { kind: SELECTION_EVENT.PointerUp, at };
-}
-
-const reduce = (s: SelectionState, e: SelectionEvent, opts = {}) =>
-  reduceSelection(s, e, opts);
-
-// --- 受け入れ基準 1: active feature 0/1 + Escape -----------------------------
+// --- 受け入れ基準 1: active feature 0/1 --------------------------------------
 
 describe('active feature (FR-79)', () => {
   it('a feature-body press makes it the sole active feature', () => {
-    const next = reduce(EMPTY_SELECTION, down(coord(1, 1), featureBodyHit(fid('A'))));
+    const next = reduceSelection(EMPTY_SELECTION, down(coord(1, 1), featureBodyHit(fid('A'))));
     expect(next.activeFeature).toBe(fid('A'));
   });
 
   it('pressing a different feature replaces the active feature (still 0/1)', () => {
-    const a = reduce(EMPTY_SELECTION, down(coord(1, 1), featureBodyHit(fid('A'))));
-    const b = reduce(a, down(coord(2, 2), featureBodyHit(fid('B'))));
+    const a = reduceSelection(EMPTY_SELECTION, down(coord(1, 1), featureBodyHit(fid('A'))));
+    const b = reduceSelection(a, down(coord(2, 2), featureBodyHit(fid('B'))));
     expect(b.activeFeature).toBe(fid('B'));
   });
 
   it('selecting a feature body clears any prior vertex selection', () => {
     const withVerts = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0'));
-    const next = reduce(withVerts, down(coord(1, 1), featureBodyHit(fid('A'))));
+    const next = reduceSelection(withVerts, down(coord(1, 1), featureBodyHit(fid('A'))));
     expect(next.vertexIds.size).toBe(0);
     expect(next.vertexOwner).toBeNull();
     expect(next.activeFeature).toBe(fid('A'));
   });
 
-  it('Escape clears active feature, vertex set, and transient (FR-79)', () => {
-    const dirty = withVertexSet(
-      withActiveFeature(EMPTY_SELECTION, fid('A')),
-      fid('A'),
-      vidSet('A-v0', 'A-v1'),
-    );
-    const next = reduce(dirty, { kind: SELECTION_EVENT.Escape });
-    expect(next).toEqual(EMPTY_SELECTION);
-  });
-
   it('a click on empty space clears the active feature', () => {
     const active = withActiveFeature(EMPTY_SELECTION, fid('A'));
-    const pressed = reduce(active, down(coord(5, 5), EMPTY_HIT));
+    const pressed = reduceSelection(active, down(coord(5, 5), EMPTY_HIT));
     // not moved: release on the same point clears (FR-79).
-    const released = reduce(pressed, up(coord(5, 5)));
+    const released = reduceSelection(pressed, up(coord(5, 5)));
     expect(released.activeFeature).toBeNull();
   });
 
@@ -96,11 +63,11 @@ describe('active feature (FR-79)', () => {
       fid('A'),
       vidSet('A-v0', 'A-v1'),
     );
-    const next = reduce(start, down(coord(1, 1), edgeHit(fid('A'), vid('A-v0'), vid('A-v1'))));
+    const next = reduceSelection(start, down(coord(1, 1), edgeHit(fid('A'), vid('A-v0'), vid('A-v1'))));
     expect(next.activeFeature).toBe(fid('A'));
     expect(next.vertexIds).toEqual(vidSet('A-v0', 'A-v1'));
     expect(next.vertexOwner).toBe(start.vertexOwner);
-    expect(isInteracting(next)).toBe(false); // no vertex/rectangle draft armed
+    expect(next.transient).toEqual(IDLE_TRANSIENT); // no vertex/rectangle draft armed
   });
 });
 
@@ -109,14 +76,14 @@ describe('active feature (FR-79)', () => {
 describe('vertex selection set (FR-80)', () => {
   it('plain click REPLACES the set with one vertex', () => {
     const start = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0', 'A-v1'));
-    const next = reduce(start, down(coord(0, 0), vertexHit(fid('A'), vid('A-v2'))));
+    const next = reduceSelection(start, down(coord(0, 0), vertexHit(fid('A'), vid('A-v2'))));
     expect(next.vertexIds).toEqual(vidSet('A-v2'));
     expect(next.vertexOwner).toBe(fid('A'));
   });
 
   it('shift+click ADDS an unselected vertex (toggle on)', () => {
     const start = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0'));
-    const next = reduce(
+    const next = reduceSelection(
       start,
       down(coord(0, 0), vertexHit(fid('A'), vid('A-v1')), true),
     );
@@ -125,7 +92,7 @@ describe('vertex selection set (FR-80)', () => {
 
   it('shift+click REMOVES a selected vertex (toggle off)', () => {
     const start = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0', 'A-v1'));
-    const next = reduce(
+    const next = reduceSelection(
       start,
       down(coord(0, 0), vertexHit(fid('A'), vid('A-v1')), true),
     );
@@ -134,7 +101,7 @@ describe('vertex selection set (FR-80)', () => {
 
   it('toggling the last vertex off clears the owner (教訓 5.18)', () => {
     const start = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0'));
-    const next = reduce(
+    const next = reduceSelection(
       start,
       down(coord(0, 0), vertexHit(fid('A'), vid('A-v0')), true),
     );
@@ -150,7 +117,6 @@ describe('vertex selection set (FR-80)', () => {
       }),
     };
     let r = reduceSelection(EMPTY_SELECTION, down(coord(0, 0), EMPTY_HIT));
-    r = reduceSelection(r, move(coord(10, 10)), { rectangle: resolver });
     r = reduceSelection(r, up(coord(10, 10)), { rectangle: resolver });
     expect(r.vertexIds).toEqual(vidSet('A-v0', 'A-v1', 'A-v2'));
     expect(r.vertexOwner).toBe(fid('A'));
@@ -165,7 +131,6 @@ describe('vertex selection set (FR-80)', () => {
     };
     const start = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0'));
     let r = reduceSelection(start, down(coord(0, 0), EMPTY_HIT, true));
-    r = reduceSelection(r, move(coord(10, 10)), { rectangle: resolver });
     r = reduceSelection(r, up(coord(10, 10)), { rectangle: resolver });
     expect(r.vertexIds).toEqual(vidSet('A-v0', 'A-v2'));
   });
@@ -175,9 +140,6 @@ describe('vertex selection set (FR-80)', () => {
       withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0')),
       down(coord(0, 0), EMPTY_HIT),
     );
-    r = reduceSelection(r, move(coord(10, 10)), {
-      rectangle: EMPTY_RECTANGLE_RESOLVER,
-    });
     r = reduceSelection(r, up(coord(10, 10)), {
       rectangle: EMPTY_RECTANGLE_RESOLVER,
     });
@@ -187,9 +149,6 @@ describe('vertex selection set (FR-80)', () => {
   it('an empty shift-rectangle leaves the existing set untouched', () => {
     const start = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0'));
     let r = reduceSelection(start, down(coord(0, 0), EMPTY_HIT, true));
-    r = reduceSelection(r, move(coord(10, 10)), {
-      rectangle: EMPTY_RECTANGLE_RESOLVER,
-    });
     r = reduceSelection(r, up(coord(10, 10)), {
       rectangle: EMPTY_RECTANGLE_RESOLVER,
     });
@@ -208,11 +167,10 @@ describe('simultaneous move (FR-80 / FR-94)', () => {
 
   it('dragging a selected vertex keeps the WHOLE set selected and clears the transient', () => {
     let r = reduceSelection(multi, down(coord(0, 0), vertexHit(fid('A'), vid('A-v0'))));
-    r = reduceSelection(r, move(coord(3, 4)));
     r = reduceSelection(r, up(coord(3, 4)));
     expect(r.vertexIds).toEqual(vidSet('A-v0', 'A-v1', 'A-v2'));
     expect(r.vertexOwner).toBe(fid('A'));
-    expect(isInteracting(r)).toBe(false);
+    expect(r.transient).toEqual(IDLE_TRANSIENT);
   });
 
   it('clicking (no move) an already-selected vertex REPLACES the set with it (受け入れ基準 2 / FR-80)', () => {
@@ -223,7 +181,7 @@ describe('simultaneous move (FR-80 / FR-94)', () => {
     r = reduceSelection(r, up(coord(2, 2))); // released on the same point.
     expect(r.vertexIds).toEqual(vidSet('A-v0'));
     expect(r.vertexOwner).toBe(fid('A'));
-    expect(isInteracting(r)).toBe(false); // transient discarded (教訓 5.2).
+    expect(r.transient).toEqual(IDLE_TRANSIENT); // transient discarded (教訓 5.2).
   });
 
   it('clicking (no move) a DIFFERENT already-selected vertex replaces with THAT one', () => {
@@ -237,47 +195,21 @@ describe('simultaneous move (FR-80 / FR-94)', () => {
 // --- 受け入れ基準 8: transient discard on every path (教訓 5.2) --------------
 
 describe('transient discard on all paths (教訓 5.2)', () => {
-  it('select → cancel (Escape) → re-operate leaves no residual transient', () => {
-    // Start a rectangle draft.
-    let r = reduceSelection(EMPTY_SELECTION, down(coord(0, 0), EMPTY_HIT));
-    r = reduceSelection(r, move(coord(5, 5)));
-    expect(isInteracting(r)).toBe(true);
-    // Cancel.
-    r = reduceSelection(r, { kind: SELECTION_EVENT.Escape });
-    expect(isInteracting(r)).toBe(false);
-    // Re-operate: a fresh feature click works cleanly.
-    r = reduceSelection(r, down(coord(1, 1), featureBodyHit(fid('A'))));
-    expect(r.activeFeature).toBe(fid('A'));
-    expect(isInteracting(r)).toBe(false);
-  });
-
   it('select → confirm (release) → re-operate leaves no residual transient', () => {
     const multi = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0', 'A-v1'));
     let r = reduceSelection(multi, down(coord(0, 0), vertexHit(fid('A'), vid('A-v0'))));
-    r = reduceSelection(r, move(coord(2, 2)));
     r = reduceSelection(r, up(coord(2, 2)));
-    expect(isInteracting(r)).toBe(false);
+    expect(r.transient).toEqual(IDLE_TRANSIENT);
     // Re-operate immediately: a new drag starts from a clean baseline.
     r = reduceSelection(r, down(coord(2, 2), vertexHit(fid('A'), vid('A-v0'))));
     r = reduceSelection(r, up(coord(2, 2)));
     expect(r.vertexIds).toEqual(vidSet('A-v0')); // zero vector from the new baseline = a click.
-    expect(isInteracting(r)).toBe(false);
-  });
-
-  it('Reset (tool/mode switch) discards transient AND selection', () => {
-    let r = reduceSelection(
-      withActiveFeature(EMPTY_SELECTION, fid('A')),
-      down(coord(0, 0), EMPTY_HIT),
-    );
-    r = reduceSelection(r, move(coord(5, 5)));
-    r = reduceSelection(r, { kind: SELECTION_EVENT.Reset });
-    expect(r).toEqual(EMPTY_SELECTION);
+    expect(r.transient).toEqual(IDLE_TRANSIENT);
   });
 
   it('a fresh press always starts from a clean transient (教訓 5.8)', () => {
     // Begin a rectangle but never release; then a new press elsewhere.
     let r = reduceSelection(EMPTY_SELECTION, down(coord(0, 0), EMPTY_HIT));
-    r = reduceSelection(r, move(coord(5, 5)));
     // New press on a vertex resets the draft.
     r = reduceSelection(
       withVertexSet(r, fid('A'), vidSet('A-v0')),
@@ -294,14 +226,8 @@ describe('press → move → release sequence (教訓 5.8)', () => {
     let r = reduceSelection(EMPTY_SELECTION, down(coord(0, 0), vertexHit(fid('A'), vid('A-v0'))));
     expect(r.vertexIds).toEqual(vidSet('A-v0')); // click committed on press.
     expect(r.transient.phase).toBe(POINTER_PHASE.VertexDrag); // armed.
-    r = reduceSelection(r, move(coord(5, 0)));
     r = reduceSelection(r, up(coord(5, 0)));
     expect(r.vertexIds).toEqual(vidSet('A-v0'));
-    expect(isInteracting(r)).toBe(false);
-  });
-
-  it('a move with no transient in progress is a no-op (hover ≠ selection)', () => {
-    const r = reduceSelection(EMPTY_SELECTION, move(coord(9, 9)));
-    expect(r).toEqual(EMPTY_SELECTION);
+    expect(r.transient).toEqual(IDLE_TRANSIENT);
   });
 });

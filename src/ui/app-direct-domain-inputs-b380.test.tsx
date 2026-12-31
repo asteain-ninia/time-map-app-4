@@ -5,7 +5,6 @@
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { createLeafFeature, FEATURE_KIND, type Feature } from '../domain/feature';
@@ -14,21 +13,12 @@ import { timePointYear } from '../domain/time/time-point';
 
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -86,7 +76,7 @@ function nestedWorld(): DomainProject {
 }
 
 async function opened(byUser: boolean, project = world(byUser)): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(latestStore, project);
   expect(app.has('repair-dialog')).toBe(false);
   await app.moveTo(1000);
   await app.click('mode-view');
@@ -94,7 +84,7 @@ async function opened(byUser: boolean, project = world(byUser)): Promise<AppBenc
   await app.flush();
   return app;
 }
-const LINE = '「国」は1000年から1200年まで末端地物に戻るため、直轄領「御料地」に設定した名前・種別は、その期間の分が削除されます';
+const LINE = '「国」は1000年から1200年まで末端地物に戻るため、直轄領「御料地」に設定した名前・種別は、その期間分が削除されます';
 const lookAt = (app: AppBench, year: number): readonly unknown[] => {
   const at = (id: string) => featureByIdAt(app.store.getState().domain, timePointYear(year), fid(id));
   return [at('P')?.kind, at('d')?.attributes.name];

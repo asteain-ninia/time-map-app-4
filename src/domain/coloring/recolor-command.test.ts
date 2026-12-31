@@ -8,8 +8,6 @@ import { describe, expect, it } from 'vitest';
 import {
   type Command,
   type CommandOutcome,
-  defineCommandKind,
-  isCompositeCommand,
 } from '../command/command';
 import { createCommandResult } from '../command/result';
 import {
@@ -76,8 +74,6 @@ function baselineState(): TestState {
   };
 }
 
-const STRUCT_KIND = defineCommandKind('test-structural');
-
 /** A fake structural command that just flips the structure marker. */
 function structuralCommand(): Command<TestState> {
   const apply = (s: TestState): CommandOutcome<TestState> => ({
@@ -88,7 +84,7 @@ function structuralCommand(): Command<TestState> {
     state: { ...s, structureTag: 'before' },
     result: createCommandResult({ survived: [A, B] }),
   });
-  return { kind: STRUCT_KIND, label: '構造変更', execute: apply, redo: apply, undo: revert };
+  return { label: '構造変更', execute: apply, redo: apply, undo: revert };
 }
 
 // A become-adjacent transition: before A,B isolated; after they share a boundary.
@@ -105,14 +101,15 @@ const unchanged: AdjacencyTransition = {
 
 describe('composeWithRecolor — single undo unit (FR-94 / AC6)', () => {
   it('wraps structure + recolor into one composite when adjacency changed', () => {
+    const structural = structuralCommand();
     const cmd = composeWithRecolor(
-      structuralCommand(),
+      structural,
       baselineState(),
       adjacent,
       samePalette,
       port,
     );
-    expect(isCompositeCommand(cmd)).toBe(true);
+    expect(cmd).not.toBe(structural);
   });
 
   it('execute applies BOTH structure and the recolor; undo reverts BOTH atomically', () => {
@@ -162,7 +159,7 @@ describe('composeWithRecolor — single undo unit (FR-94 / AC6)', () => {
     };
     const cmd = composeWithRecolor(withIdChanges, base, adjacent, samePalette, port);
     const exec = cmd.execute(base);
-    expect(isCompositeCommand(cmd)).toBe(true);
+    expect(cmd).not.toBe(withIdChanges);
     expect(cmd.label).toBe(structural.label);
     expect(exec.result.created).toEqual(new Set([created]));
     expect(exec.result.deleted).toEqual(new Set([deleted]));
@@ -189,15 +186,16 @@ describe('composeWithRecolor — single undo unit (FR-94 / AC6)', () => {
 
 describe('composeWithRecolor — result-state trigger (教訓 5.6 / 5.25)', () => {
   it('does NOT add a recolor unit when adjacency is unchanged', () => {
+    const structural = structuralCommand();
     const cmd = composeWithRecolor(
-      structuralCommand(),
+      structural,
       baselineState(),
       unchanged,
       samePalette,
       port,
     );
     // No adjacency change → returned structural command unwrapped (no composite).
-    expect(isCompositeCommand(cmd)).toBe(false);
+    expect(cmd).toBe(structural);
   });
 
   it('an unchanged-adjacency command leaves colors untouched on execute', () => {
@@ -216,9 +214,10 @@ describe('composeWithRecolor — result-state trigger (教訓 5.6 / 5.25)', () =
         ['B', false],
       ]),
     };
-    const cmd = composeWithRecolor(structuralCommand(), base, adjacent, samePalette, port);
+    const structural = structuralCommand();
+    const cmd = composeWithRecolor(structural, base, adjacent, samePalette, port);
     // Adjacency changed but nothing is colorable → single structural unit.
-    expect(isCompositeCommand(cmd)).toBe(false);
+    expect(cmd).toBe(structural);
   });
 
   // 塗り直すかどうかは、確定前後の隣接関係だけで決まる（どの操作による変更かは見ない。教訓 5.6）。境界の
@@ -258,8 +257,9 @@ describe('composeWithRecolor — result-state trigger (教訓 5.6 / 5.25)', () =
       ],
     ])('%s', (_name, transition) => {
       const base = threeFaces();
-      const cmd = composeWithRecolor(structuralCommand(), base, transition, samePalette, port);
-      expect(isCompositeCommand(cmd)).toBe(true);
+      const structural = structuralCommand();
+      const cmd = composeWithRecolor(structural, base, transition, samePalette, port);
+      expect(cmd).not.toBe(structural);
       // 取り消すと、色も構造も元に戻る（塗り直しだけが別の単位にならない）。
       const exec = cmd.execute(base);
       expect(exec.state.colors.get('A')!.fillColor).not.toBe('#000000');
@@ -326,7 +326,7 @@ describe('composeWithRecolor — FR-100 type changes fire despite unchanged adja
       },
       result: createCommandResult({ survived: [A] }),
     });
-    return { kind: STRUCT_KIND, label: 'auto ON', execute: apply, redo: apply, undo: revert };
+    return { label: 'auto ON', execute: apply, redo: apply, undo: revert };
   }
 
   it('recolors on auto-color OFF→ON even when adjacency is unchanged (FR-100 即再配色)', () => {
@@ -339,8 +339,9 @@ describe('composeWithRecolor — FR-100 type changes fire despite unchanged adja
       previous: buildAdjacencyGraph([A], []),
       current: buildAdjacencyGraph([A], []),
     };
-    const cmd = composeWithRecolor(enableAutoOnA(), base, single, samePalette, port);
-    expect(isCompositeCommand(cmd)).toBe(true); // OFF→ON fired a recolor
+    const structural = enableAutoOnA();
+    const cmd = composeWithRecolor(structural, base, single, samePalette, port);
+    expect(cmd).not.toBe(structural); // OFF→ON fired a recolor
     const exec = cmd.execute(base);
     expect(exec.state.colors.get('A')!.autoColorEnabled).toBe(true);
     expect(exec.state.colors.get('A')!.fillColor).toBe(DEFAULT_BASE_COLORS[0]); // now auto-coloured
@@ -350,8 +351,9 @@ describe('composeWithRecolor — FR-100 type changes fire despite unchanged adja
     const base = baselineState(); // A,B auto ON at #000000, isolated
     const otherPalette = createPalette('ocean', ['#111111', '#222222', '#333333']);
     const palettes: PaletteTransition = { previous: DEFAULT_PALETTE, current: otherPalette };
-    const cmd = composeWithRecolor(structuralCommand(), base, isolatedAB, palettes, port);
-    expect(isCompositeCommand(cmd)).toBe(true); // palette change fired a recolor
+    const structural = structuralCommand();
+    const cmd = composeWithRecolor(structural, base, isolatedAB, palettes, port);
+    expect(cmd).not.toBe(structural); // palette change fired a recolor
     const exec = cmd.execute(base);
     // A,B isolated → both index 0 in the NEW palette → its first colour.
     expect(exec.state.colors.get('A')!.fillColor).toBe('#111111');
@@ -360,8 +362,9 @@ describe('composeWithRecolor — FR-100 type changes fire despite unchanged adja
 
   it('does NOT recolor a pure time-move (adjacency, targets, palette, pins all equal)', () => {
     const base = baselineState();
-    const cmd = composeWithRecolor(structuralCommand(), base, isolatedAB, samePalette, port);
-    expect(isCompositeCommand(cmd)).toBe(false); // nothing relevant changed (教訓 5.25)
+    const structural = structuralCommand();
+    const cmd = composeWithRecolor(structural, base, isolatedAB, samePalette, port);
+    expect(cmd).toBe(structural); // nothing relevant changed (教訓 5.25)
   });
 });
 
@@ -402,7 +405,6 @@ describe('composeWithRecolor — 色がぶつかっていない面は塗り直�
   it('B を手で塗っても（B の新しい色はほかの面と同じでない）、A・C・D の色は変わらない', () => {
     const base = fourAuto();
     const paintB: Command<TestState> = {
-      kind: STRUCT_KIND,
       label: '手で塗る',
       execute: (s) => ({
         state: {
@@ -427,7 +429,6 @@ describe('composeWithRecolor — 色がぶつかっていない面は塗り直�
     const base = fourAuto();
     const sameAsC = DEFAULT_BASE_COLORS[2]!;
     const paintB: Command<TestState> = {
-      kind: STRUCT_KIND,
       label: '手で塗る',
       execute: (s) => ({
         state: {
@@ -449,7 +450,6 @@ describe('composeWithRecolor — 色がぶつかっていない面は塗り直�
   it('B を消しても（隣り合いが減るだけ）、残った面の色は変わらない', () => {
     const base = fourAuto();
     const remove: Command<TestState> = {
-      kind: STRUCT_KIND,
       label: '消す',
       execute: (s) => {
         const colors = new Map(s.colors);

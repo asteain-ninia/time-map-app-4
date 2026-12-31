@@ -1,20 +1,9 @@
-// U28 — useReparentTool 単体テスト (bughunt: 所属変更ツールの欠落配線 回帰防止).
-//
-// Locks the three confirmed bughunt fixes at the hook seam:
-//   A. parentNone (最上位化 / detach) had NO UI entry point — only parentExisting was
-//      reachable. confirmNone + canConfirmNone are the missing entry point. Asserts a
-//      target-only confirmNone builds a parentNone proposal (the target ends up 親なし).
-//   B. buildAffiliationProposal was called WITHOUT a vertexStore, so the post-reparent
-//      形状=和・隙間なし check (checkAggregateShapes via validateHierarchy) was silently
-//      skipped. Asserts a reparent whose shape cannot resolve is CAUGHT (Rejected).
-//   C. pick() captured a stale targetId in the Rejected / ConflictPaused state, so the
-//      first click after a rejection was mistreated as a NEW-PARENT pick. Asserts the
-//      post-rejection click is a FRESH TARGET pick.
+// useReparentTool（所属変更ツールのフック）の単体テスト。
 
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { parentCreate, parentNone } from '../../domain/affiliation/decision';
+import { parentCreate, parentExisting, parentNone } from '../../domain/affiliation/decision';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import {
@@ -34,8 +23,7 @@ import {
 } from '../../domain/consistency/index';
 import type { AffiliationSnapshot } from '../../domain/editing/apply-affiliation-proposal';
 
-import { PREVIEW_NEEDS_OVERLAP_RESOLUTION, needsOverlapResolution } from './preview-decision';
-import { REPARENT_FLOW, useReparentTool, type StartAffiliationProcess } from './useReparentTool';
+import { REPARENT_FLOW, isPausedTrial, useReparentTool, type StartAffiliationProcess } from './useReparentTool';
 
 const COLOR = createColorInfo(true, '#111', '#222', '#333');
 const ANCHOR = timePointYear(50);
@@ -99,12 +87,11 @@ const COMMITTED: Extract<ProcessResult<unknown>,{status: typeof PROCESS_STATUS.C
 
 /** 確定まで進んだ試しの結果の状態。重なりの解決で止まる試し・断られる試しは undefined。 */
 const trialState = (trial: ReturnType<ReturnType<typeof useReparentTool<unknown>>['previewTrialWith']>): unknown =>
-  trial === null || needsOverlapResolution(trial) ? undefined : trial.result.state;
+  trial === null || isPausedTrial(trial) ? undefined : trial.result.state;
 
 const CONFLICTS_PENDING: ProcessResult<unknown> = {
   status: PROCESS_STATUS.ConflictsPending,
   conflicts: [],
-  unresolvedConflictIds: [],
   trialState: {},
 };
 
@@ -124,6 +111,7 @@ function mount(opts: {
 }) {
   return renderHook(() =>
     useReparentTool<unknown>({
+      onCommitted: () => {},
       resolveFeatures: () => opts.features,
       resolveReservedIds: () => new Set([...opts.features.map((f) => f.id as string), ...(opts.idsInOtherYears ?? [])]),
       anchorTime: () => ANCHOR,
@@ -133,9 +121,8 @@ function mount(opts: {
   );
 }
 
-describe('useReparentTool — bughunt 欠落配線', () => {
-  // --- BUG A: parentNone (最上位化 / detach) UI entry point ------------------
-  describe('A. confirmNone (最上位化 / parentNone)', () => {
+describe('useReparentTool — 最上位化・形の検査・拒否後の選択', () => {
+  describe('A. 最上位化 (parentNone)', () => {
     it('canConfirmNone is true once a target is picked (no new parent needed)', () => {
       const child = squareLeaf('child', 0, 0, 'A'); // child of aggregate A
       const sib = squareLeaf('sib', 2, 0, 'A'); // keep A from being an empty aggregate
@@ -149,7 +136,7 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       expect(result.current.canConfirmNone).toBe(true); // target alone is enough
     });
 
-    it('confirmNone builds a parentNone proposal — the target is detached to 親なし', () => {
+    it('confirmWith(parentNone) builds a parentNone proposal — the target is detached to 親なし', () => {
       const child = squareLeaf('child', 0, 0, 'P');
       const sib = squareLeaf('sib', 2, 0, 'P'); // keep P alive after child detaches
       const probe = commitProbe(COMMITTED);
@@ -159,7 +146,7 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       });
       act(() => result.current.start());
       act(() => result.current.pick(fid('child')));
-      act(() => result.current.confirmNone());
+      act(() => { result.current.confirmWith(parentNone); });
 
       expect(probe.callCount()).toBe(1);
       const proposal = probe.lastProposal();
@@ -169,16 +156,15 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       expect(moved?.parentId).toBeUndefined();
     });
 
-    it('confirmNone with no target is a no-op (does not drive U13)', () => {
+    it('confirmWith(parentNone) with no target is a no-op (does not drive U13)', () => {
       const probe = commitProbe(COMMITTED);
       const { result } = mount({ features: [agg('P')], startProcess: probe.startProcess });
       act(() => result.current.start());
-      act(() => result.current.confirmNone());
+      act(() => { result.current.confirmWith(parentNone); });
       expect(probe.callCount()).toBe(0);
     });
   });
 
-  // --- BUG B: vertexStore threads the post-reparent 形状=和 check ------------
   describe('B. resolveStore threads the post-reparent 形状=和・隙間なし check', () => {
     // Mirror the domain test (affiliation.test.ts「形状解決不能 (頂点欠落)」): reparent leaf
     // `c` under aggregate `B`, but with an EMPTY vertexStore (c's vertices missing). The
@@ -199,7 +185,7 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       act(() => result.current.start());
       act(() => result.current.pick(fid('c'))); // target
       act(() => result.current.pick(fid('B'))); // new parent (aggregate)
-      act(() => result.current.confirm());
+      act(() => { result.current.confirmWith(parentExisting(fid('B'))); });
       // The 形状=和 check ran, failed to resolve, and rejected BEFORE U13.
       expect(result.current.flow).toBe(REPARENT_FLOW.Rejected);
       expect(result.current.message).not.toBeNull();
@@ -207,7 +193,6 @@ describe('useReparentTool — bughunt 欠落配線', () => {
     });
   });
 
-  // --- BUG C: post-rejection pick is a FRESH target pick --------------------
   describe('C. pick() after a rejection / paused conflict is a fresh target pick', () => {
     it('the first click after a Rejected confirm becomes the TARGET (not a new parent)', () => {
       // Two disjoint top-level leaves; the live binding stub rejects the first confirm so the
@@ -223,7 +208,7 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       act(() => result.current.start());
       act(() => result.current.pick(fid('A'))); // target = A
       act(() => result.current.pick(fid('B'))); // new parent = B
-      act(() => result.current.confirm()); // U13 stub rejects
+      act(() => { result.current.confirmWith(parentExisting(fid('B'))); }); // U13 stub rejects
       expect(result.current.flow).toBe(REPARENT_FLOW.Rejected);
       expect(result.current.targetId).toBe(fid('A')); // stale selection still held
 
@@ -243,7 +228,7 @@ describe('useReparentTool — bughunt 欠落配線', () => {
       act(() => result.current.start());
       act(() => result.current.pick(fid('A')));
       act(() => result.current.pick(fid('B')));
-      act(() => result.current.confirm());
+      act(() => { result.current.confirmWith(parentExisting(fid('B'))); });
       expect(result.current.flow).toBe(REPARENT_FLOW.Rejected);
       // Click A again after rejection: A becomes the fresh target (it is NOT toggled off via
       // the stale-target same-id rule, which was the bug).
@@ -368,12 +353,13 @@ describe('Q25: 構造試行の境界と確定',()=>{
     const probe=commitProbe(CONFLICTS_PENDING),root={},onConflicts=vi.fn();
     const features=[squareLeaf('child',0,0,'A').feature,agg('A'),squareLeaf('sib',2,0,'A').feature];
     const {result}=renderHook(()=>useReparentTool<unknown>({
+      onCommitted: () => {},
       resolveFeatures:()=>features,resolveReservedIds:()=>new Set(),resolveStore:placedStore,anchorTime:()=>ANCHOR,
       startProcess:probe.startProcess,readPreviewRoot:()=>root,onConflicts,
     }));
     act(()=>{result.current.start();result.current.pick(fid('child'));});
     const trial=result.current.previewTrialWith(parentNone);
-    expect(trial).toBe(PREVIEW_NEEDS_OVERLAP_RESOLUTION);
+    expect(trial?.result).toBe(CONFLICTS_PENDING);
     expect(probe.callCount()).toBe(1);
     act(()=>{expect(result.current.confirmWith(parentNone)).toBe(true);});
     expect(probe.callCount()).toBe(2);

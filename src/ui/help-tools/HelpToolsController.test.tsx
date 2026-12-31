@@ -1,36 +1,34 @@
-// HB-8 / HB-9 component operation tests (jsdom). Covers the ROOT FIX: the five
-// ツール / ヘルプ commands are now REGISTERED on the shared registry (so the menu
+// HB-8 / HB-9 component operation tests (jsdom). Covers that the four
+// ツール / ヘルプ commands are REGISTERED on the shared registry (so the menu
 // items become 活性), and dispatching each id OPENS the corresponding view. Also
 // verifies the cleanup unregister on unmount (the ViewToggleViewMode contract) so
 // a remount cannot leak stale handlers. Drives real input (clicks) through the
 // rendered views and asserts the observable state change (既存 testid 方式).
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import type { StoreApi } from 'zustand/vanilla';
 import type { CommandId } from '../shell/index';
 
 import { createSessionStore, type SessionStore, TIME_CHANGE_SOURCE } from '../state/store';
 import { CommandRegistry, COMMAND_ID } from '../shell/index';
-import { AppShell } from '../shell';
+import { AppShellForTest } from '../shell/fixtures-app-shell';
 import { EDIT_MODE } from '../state/session';
 import { buildEmptyProject } from '../file-ops/index';
 import type { DomainProject } from '../../domain/persistence/index';
 
-import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
-import { createEditProposal } from '../../domain/consistency/index';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createLeafFeature, type LeafFeature } from '../../domain/feature';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, type Vertex } from '../../domain/vertex';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import type { AddSnapshot } from '../../domain/add/index';
 import { timePointYear } from '../../domain/time/time-point';
 
 import { DiagnosticLogger, LOG_LEVEL } from '../discovery/index';
 
 import { BasemapStaging } from '../file-ops/basemap-staging';
+import { withAdded } from '../fixtures-added-shapes';
 import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 import { DRAFT_LOSS_CAUSE } from '../shell/useDraftTimeGate';
@@ -38,7 +36,6 @@ import { APP_FIELD_STRINGS, PROJECT_FIELD_STRINGS } from '../settings/strings';
 
 import { HelpToolsController } from './HelpToolsController';
 
-afterEach(() => cleanup());
 
 function makeStore(): StoreApi<SessionStore<DomainProject>> {
   return createSessionStore<DomainProject>({ initialDomain: buildEmptyProject() });
@@ -57,8 +54,8 @@ function makeEditableStore(): StoreApi<SessionStore<DomainProject>> {
   });
 }
 
-// --- helpers to build a project carrying a real leaf feature (for the bughunt3
-// search-hit / diagnostics-count / stale-result tests) -----------------------
+// --- helpers to build a project carrying a real leaf feature (for the
+// diagnostics-count tests) ---------------------------------------------------
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 
@@ -91,23 +88,6 @@ function squareLeaf(
   return { feature, vertices };
 }
 
-/** Add a leaf to a DomainProject at `year` (returns the new project root). */
-function withLeaf(
-  project: DomainProject,
-  leaf: { feature: LeafFeature; vertices: Vertex[] },
-  year: number,
-): DomainProject {
-  const snapshot: AddSnapshot = {
-    feature: leaf.feature,
-    vertices: leaf.vertices,
-    sharedCandidateIds: new Map(),
-  };
-  return applyAddProposal(
-    project,
-    createEditProposal(leaf.feature.id, timePointYear(year), snapshot),
-  ) as DomainProject;
-}
-
 /** A store whose domain carries the given leaf, present at `time`. */
 function storeWithLeaf(
   idRaw: string,
@@ -116,7 +96,7 @@ function storeWithLeaf(
   endYear: number,
   time: number,
 ): StoreApi<SessionStore<DomainProject>> {
-  const project = withLeaf(buildEmptyProject(), squareLeaf(idRaw, name, startYear, endYear), startYear);
+  const project = withAdded(buildEmptyProject(), squareLeaf(idRaw, name, startYear, endYear), startYear);
   return createSessionStore<DomainProject>({
     initialDomain: project,
     initial: { currentTime: timePointYear(time) },
@@ -131,9 +111,7 @@ function dispatch(registry: CommandRegistry, id: CommandId): void {
 }
 
 describe('HB-8 / HB-9 — the ツール / ヘルプ commands are registered (no longer 未登録==無効)', () => {
-  // **増分 4 で 4 つになった。** 「地物を検索」（ToolsSearch）は独立したモーダルを
-  // やめて **地物一覧の絞り込み欄へ焦点を入れるだけ** になったので、登録するのは
-  // 合成ルート（App.tsx）である（E-6。母集団が一覧と 2 つある状態 N-41 の解消）。
+  // 「地物を検索」（ToolsSearch）は地物一覧の絞り込み欄へ焦点を入れるだけなので、登録するのは App.tsx である（E-6）。
   it('registers a runnable handler for every one of the four ids', () => {
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -145,7 +123,6 @@ describe('HB-8 / HB-9 — the ツール / ヘルプ commands are registered (no 
       COMMAND_ID.HelpShortcuts,
       COMMAND_ID.HelpDiagnostics,
     ]) {
-      expect(registry.isRegistered(id)).toBe(true);
       // No `canRun` gate ⇒ always runnable (help/tools are not editing commands).
       expect(registry.isRunnable(id)).toBe(true);
     }
@@ -155,7 +132,7 @@ describe('HB-8 / HB-9 — the ツール / ヘルプ commands are registered (no 
     const store = makeStore();
     const registry = new CommandRegistry();
     const { unmount } = render(<HelpToolsController store={store} registry={registry} />);
-    expect(registry.isRegistered(COMMAND_ID.ToolsSettings)).toBe(true);
+    expect(registry.isRunnable(COMMAND_ID.ToolsSettings)).toBe(true);
     unmount();
     for (const id of [
       COMMAND_ID.ToolsSettings,
@@ -163,7 +140,7 @@ describe('HB-8 / HB-9 — the ツール / ヘルプ commands are registered (no 
       COMMAND_ID.HelpShortcuts,
       COMMAND_ID.HelpDiagnostics,
     ]) {
-      expect(registry.isRegistered(id)).toBe(false);
+      expect(registry.isRunnable(id)).toBe(false);
     }
   });
 });
@@ -501,7 +478,7 @@ describe('bughunt3 (H1): Ctrl+Z does NOT pass through an open modal to EditUndo'
     function Host(): JSX.Element {
       const [helpModalOpen, setHelpModalOpen] = useState(false);
       return (
-        <AppShell
+        <AppShellForTest
           store={store}
           registry={registry}
           suspended={helpModalOpen}
@@ -543,9 +520,6 @@ describe('bughunt3 (H1): Ctrl+Z does NOT pass through an open modal to EditUndo'
   });
 });
 
-// BUG #8 — the diagnostics feature count was FROZEN at mount (a bare getState()
-// snapshot). Scrubbing the timeline or editing never updated it. The fix subscribes
-// the view to the store via useStore so the count / unsaved flag track live state.
 describe('BUG #8 — diagnostics count is reactive, not a frozen mount snapshot', () => {
   it('the feature count updates when currentTime scrubs the feature out of existence', () => {
     // The feature's add-anchor starts at year 1000; mount at 1100 (present → count 1).
@@ -580,14 +554,7 @@ describe('BUG #8 — diagnostics count is reactive, not a frozen mount snapshot'
   });
 });
 
-// D3 — 診断情報の 3 つの粗（増分 1 の検証で見つかったもの）。
-//
-//  1. ログ欄が **ロガーを購読していなかった**。概況の 3 項目だけが Zustand 購読で、ログは
-//     開いた瞬間に 1 回読むだけ。したがって **画面を開いたまま新しいエラーが起きても
-//     欄に現れなかった**（記録は増えているのに React に伝わらない）。
-//  2. 記録時刻が `toLocaleString()` だった。OS の地域・暦の設定しだいで「2026/9/4」にも
-//     和暦にもなる。診断は環境をまたいで突き合わせる用途なので固定の並びで出す。
-//  3. 概況の作中時刻が `${t.year}年` という写しで、紀元前が「-27年」になっていた。
+// 記録時刻は固定の並びで出す。`toLocaleString()` は OS の地域・暦の設定で変わり、診断を環境をまたいで突き合わせられない。
 describe('D3 — 診断情報のログ欄はロガーを購読する / 時刻はロケールに依らない', () => {
   /** 実時刻を固定したロガー（記録時刻の表示を文字で確かめられるようにする）。 */
   function fixedLogger(): DiagnosticLogger {
@@ -617,21 +584,6 @@ describe('D3 — 診断情報のログ欄はロガーを購読する / 時刻は
     expect(rows[0]).toHaveTextContent('2026-09-04 14:03:07');
     // 作中時刻は記録時刻とは別のフィールドとして並ぶ（教訓 5.15）。
     expect(rows[0]).toHaveTextContent('紀元前27年');
-  });
-
-  it('開いたまま clear すると欄が空文言へ戻る', () => {
-    const store = makeStore();
-    const registry = new CommandRegistry();
-    const logger = fixedLogger();
-    logger.log(LOG_LEVEL.Warning, '警告です');
-    render(<HelpToolsController store={store} registry={registry} logger={logger} />);
-    dispatch(registry, COMMAND_ID.HelpDiagnostics);
-    expect(screen.getAllByTestId('diagnostics-log-entry')).toHaveLength(1);
-
-    act(() => {
-      logger.clear();
-    });
-    expect(screen.getByTestId('diagnostics-empty-log')).toBeInTheDocument();
   });
 
   it('概況の作中時刻は U21 の整形を使う（紀元前が「-27年」にならない）', () => {

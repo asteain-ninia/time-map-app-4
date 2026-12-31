@@ -22,19 +22,9 @@ import {
   drawFace,
   launchApp,
   openDepthOptions,
-  type ScreenPoint,
+  squareCorners,
 } from './helpers';
-
-/** The distinct-feature count drawn through the live U34 display pipeline (depth honoured). */
-async function readDrawnCount(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getDrawnFeatureCount: () => number };
-    }).__E2E__;
-    if (e2e === undefined) throw new Error('__E2E__ not ready');
-    return e2e.getDrawnFeatureCount();
-  });
-}
+import { drawnFeatureCount } from './map-observations';
 
 /**
  * 深さを 0 → 1 に上げる（オプションバーの「深さ ▾」を開いて操作する）。
@@ -77,14 +67,7 @@ test.describe('FR-42 — 階層深度スライダーで描画地物数が変化�
       const cy = a.y + a.height / 2;
 
       // PARENT face — a square on the LEFT half; committed first as a selectable parent.
-      const px0 = cx - 180;
-      const py0 = cy;
-      const parentCorners: ReadonlyArray<ScreenPoint> = [
-        [px0 - 60, py0 - 60],
-        [px0 + 60, py0 - 60],
-        [px0 + 60, py0 + 60],
-        [px0 - 60, py0 + 60],
-      ];
+      const parentCorners = squareCorners(cx - 180, cy, 60);
       await drawFace(page, parentCorners);
 
       // CHILD face — a DISJOINT square on the RIGHT half, parented to the parent. This
@@ -92,12 +75,7 @@ test.describe('FR-42 — 階層深度スライダーで描画地物数が変化�
       // original footprint (FR-37, disjoint difference). The 集約 now has 2 children.
       const ccx = cx + 100;
       const ccy = cy;
-      const childCorners: ReadonlyArray<ScreenPoint> = [
-        [ccx - 60, ccy - 60],
-        [ccx + 60, ccy - 60],
-        [ccx + 60, ccy + 60],
-        [ccx - 60, ccy + 60],
-      ];
+      const childCorners = squareCorners(ccx, ccy, 60);
       // 上位領域は唯一の実 option (index 0 = 親なし)。
       await commitFace(page, childCorners, { parentIndex: 1 });
 
@@ -109,13 +87,13 @@ test.describe('FR-42 — 階層深度スライダーで描画地物数が変化�
       await expect(page.getByTestId('app-active-feature')).toHaveText('');
 
       // N=0 (default): the top-level 集約 is rolled up; its children are omitted.
-      const beforeCount = await readDrawnCount(page);
+      const beforeCount = await drawnFeatureCount(page);
 
       // Operate the depth control: N 0 → 1.
       await raiseDepthToOne(page);
 
       // N=1: the 集約 expands into its children (直轄領 + child) → strictly more features.
-      const afterCount = await readDrawnCount(page);
+      const afterCount = await drawnFeatureCount(page);
       expect(afterCount).toBeGreaterThan(beforeCount);
     } finally {
       await app.close();

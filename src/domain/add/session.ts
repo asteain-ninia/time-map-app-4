@@ -1,24 +1,6 @@
-// U23 — the add-session state machine (FR-76 / FR-77 / FR-78, 教訓 5.2 / 5.7 /
-// 5.8 / 5.19).
+// 追加ツールで描いている途中の状態。どの関数も、渡された状態を変えずに新しい状態を返す。
 //
-// Pure, framework-free domain logic: the add interaction (start → click vertices
-// → confirm shape → property form → save / cancel) is an EXPLICIT state machine
-// so every transition AND every temporary-state discard path is testable in
-// plain Node without React / Canvas / Zustand (spec §実装方針「層分離」). The
-// owning UI unit (U23 ui) holds ONE instance of this state in its session store
-// and routes pointer / key events through these pure transitions; the
-// transitions return a NEW state (immutable, 教訓 5.17) and never mutate input.
-//
-// This module is the SINGLE source of truth for the in-progress add state (spec
-// §一時 UI 状態の単一の真実源): the current tool kind, the placed vertices, the
-// cursor-follow preview point, the grid-snap on/off draft, the (face-only)
-// parent selection. Generation happens at start ONLY; discarding happens through
-// the SINGLE `resetSession` helper that every exit path funnels through (開始・
-// 確定・キャンセル・ツール切替・モード切替 — 教訓 5.2 全経路で破棄).
-//
-// 教訓 5.18 (empty is a true value): "0 placed vertices" is the empty array `[]`
-// and "no parent selected" is an explicit discriminated value, never conflated
-// with a falsy short-circuit. Callers test `vertices.length` / the parent kind.
+// 始めるときは {@link startSession}、捨てるときは必ず {@link resetSession} を通す。
 
 import type { WorldCoordinate } from '../coordinate';
 import { placedShortWay } from '../geo/long-edge';
@@ -27,26 +9,16 @@ import type { PoleSide } from '../ring';
 import type { SpanSide } from '../world-ring/pole-span';
 import { pressesWithin, type FirstPress } from '../world-ring/circling-draft';
 
-// --- Add-tool kind (型・定数・ファクトリ経由; 教訓 5.19) ----------------------
-
-/**
- * The add-tool kind discriminant (FR-76). Branching on which shape is being
- * added always goes through this constant / the helpers below — never a bare
- * display string (教訓 5.19), so create / preview / confirm / save share one
- * value.
- */
+/** 追加する地物の種類。 */
 export const ADD_TOOL_KIND = {
-  /** Point feature: a single click confirms the shape (FR-18 / FR-76). */
   Point: 'point',
-  /** Line feature: 2+ clicks then an explicit complete (FR-19 / FR-76). */
   Line: 'line',
-  /** Face (leaf) feature: 3+ clicks then closing to the start (FR-20 / FR-76). */
   Face: 'face',
 } as const;
 
 export type AddToolKind = (typeof ADD_TOOL_KIND)[keyof typeof ADD_TOOL_KIND];
 
-/** The minimum placed-vertex count each tool needs before it can confirm. */
+/** 形を確定するのに要る点の数の下限。 */
 export function minVerticesFor(kind: AddToolKind): number {
   switch (kind) {
     case ADD_TOOL_KIND.Point:
@@ -58,47 +30,29 @@ export function minVerticesFor(kind: AddToolKind): number {
   }
 }
 
-// --- Parent selection (face only; FR-77 / FR-39, 教訓 5.18) ------------------
-
 /**
- * **その道具は上位領域を選ぶのか**（2026-09-06、2 回目の手直し）。
- *
- * 上位領域を聞くのは面だけである（FR-77 / FR-39）。ところが同じ規則が画面の 2 か所に
- * 別々に書かれていて、**片方だけが落ちていた** ―― 素性欄は面のときだけ上位領域の欄を
- * 出すのに（`AddPropertyForm` の `showParent`）、**既定の上位領域を決める側は道具を
- * 見ずに全部の道具で走って**いた。その結果、点を陸地の上に 1 つ打つだけで
- * 「その点が落ちた面」が黙って親になり、保存して開き直すと親の面が
- * **「末端なのに子を持つ」（形状保持規則の違反 `leaf-with-children`）** で修復ダイアログを
- * 出した（実データで再現。増分 4 の 2 回目の手直しの調査 8）。規則は 1 か所に置く
- * （教訓 5.13）。
+ * 上位領域を選べる種類か（面だけ）。入力欄を表示するかと、既定の上位領域を決めるかの両方で使う。
+ * 片方だけで種類を判定すると、点や線が面の下位領域になる。
  */
 export function parentSelectableFor(kind: AddToolKind): boolean {
   return kind === ADD_TOOL_KIND.Face;
 }
 
 /**
- * **設定の「新規面の自動配色の既定」がその道具に効くか**（B182）。自動配色の対象は
- * 面だけなので、線・点は設定を外しても「自動配色を許可」で生まれる。分割・穴あけの
- * 新しい片は面なので効く（上位領域を聞かない形でも、道具の種類で決める）。
+ * 設定の「新規面の自動配色の既定」が効く種類か。自動配色の対象は面だけなので、
+ * 点と線には効かない。
  */
 export function autoColorDefaultAppliesFor(kind: AddToolKind): boolean {
   return kind === ADD_TOOL_KIND.Face;
 }
 
-/**
- * The parent-selection draft for a face add (FR-77). Modeled as a discriminated
- * value so "no parent yet decided", "explicitly top-level (親なし)" and "a
- * chosen parent face" are three DISTINCT states (教訓 5.18): an unset selection
- * is NOT the same as the user explicitly choosing 親なし. The default before any
- * choice is `Unset`; the UI forces a choice or treats `Unset` as top-level at
- * save (documented at the proposal-assembly site).
- */
+/** 面の上位領域の選択。まだ選んでいないことと、最上位を選んだことを区別する。 */
 export const PARENT_SELECTION_KIND = {
-  /** No choice made yet (the initial draft state). */
+  /** まだ選んでいない。 */
   Unset: 'unset',
-  /** Explicit 親なし — record as top-level (最上位フラグ真, FR-39). */
+  /** 最上位を選んだ。 */
   TopLevel: 'top-level',
-  /** A chosen existing face as the new face's parent. */
+  /** 上位領域にする面を選んだ。 */
   Parent: 'parent',
 } as const;
 
@@ -110,14 +64,14 @@ export type ParentSelection =
 export const PARENT_UNSET: ParentSelection = { kind: PARENT_SELECTION_KIND.Unset };
 export const PARENT_TOP_LEVEL: ParentSelection = { kind: PARENT_SELECTION_KIND.TopLevel };
 
-/** Build a "chosen parent" selection (factory, never a bare literal — 教訓 5.19). */
+/** 選んだ面から、上位領域の選択を作る。 */
 export function parentSelection(parentId: FeatureId): ParentSelection {
   return { kind: PARENT_SELECTION_KIND.Parent, parentId };
 }
 
 /**
- * 選ばれている上位領域を、名前の欄の値の形で読む: 選んだ面の id、`null` は「最上位」、`undefined` は未選択。
- * {@link parentSelection} / {@link PARENT_TOP_LEVEL} / {@link PARENT_UNSET} の逆向き。
+ * 上位領域の選択を、入力欄の値の形に直す。選んだ面の id、最上位なら `null`、未選択なら
+ * `undefined`。
  */
 export function chosenParentOf(selection: ParentSelection): FeatureId | null | undefined {
   switch (selection.kind) {
@@ -130,52 +84,30 @@ export function chosenParentOf(selection: ParentSelection): FeatureId | null | u
   }
 }
 
-// --- A placed vertex (with optional shared-vertex candidate; FR-30〜33) ------
-
-/**
- * One vertex placed during the add. `coordinate` is the (possibly snapped) world
- * point. `sharedCandidateId` records, when the placement snapped onto an existing
- * vertex, that existing vertex's id so confirmation can mark this position a
- * shared-vertex candidate (FR-30〜33). The snap distance / candidate search is
- * delegated to U10/U24 (spec §やらないこと); this module only stores the result.
- */
+/** 置いた頂点 1 つ。`coordinate` は、吸着した後の座標。 */
 export interface PlacedVertex {
   readonly coordinate: WorldCoordinate;
-  /** The existing vertex this placement snapped onto, if any (FR-31 → FR-30共有). */
+  /** 吸着した既存の頂点を持つ地物。 */
   readonly sharedCandidateId?: FeatureId | null;
   /**
-   * 吸着先の **既存の頂点そのものの id**（FR-30〜33。増分 3 で足した）。
-   *
-   * **なぜ持ち主（`sharedCandidateId`）だけでは足りないのか**: このリポジトリで
-   * 「頂点を共有している」とは **2 つの地物が同じ `VertexId` を参照している**ことである
-   * （`editing/vertex-remap-snap.ts` の `applySharePair` / `editing/apply-proposal.ts` の `applyMovedVerticesToHistories`）。
-   * 持ち主の地物 id は「誰と共有することになるか」を言うだけで、**どの頂点か**を言わない
-   * ので、これだけでは新しい地物に同じ id を持たせられない。
-   *
-   * 増分 3 の着手時、実装計画は「配線だけで直る可能性がある」と書いていたが、現物では
-   * `AddSnapshot.sharedCandidateIds` を **誰も読んでいなかった**（構築するのはテストだけ）。
-   * つまり配線しても新しい地物は自前の新しい頂点を持つだけで、あとで隣の角を動かしても
-   * 追随しない。ここに既存の id を運び、`proposal.ts` がそれを **採番せずに使い回す**ことで
-   * 初めて「同じ角を共有する」が成立する。
+   * 吸着した既存の頂点の id。新しい地物にも同じ id を使わせて、頂点を共有する。持ち主の地物の
+   * id だけでは、どの頂点かが分からない。
    */
   readonly sharedVertexId?: VertexId | null;
   /**
-   * この頂点が接している（内側か境界上にある）末端地物のすべて。いずれにも接していなければ設定しない。FR-29 の判定
-   * （{@link terminalAroundAll}）に使う。隣り合う国の境界上の頂点は、両方の国に接している（B725）。1 つだけ
-   * 保持すると、もう片方の国の中に面を描けなくなり、国を作成した順と頂点を置く順で結果が変わる。
+   * この頂点が内側または境界上にある末端地物のすべて。無ければ設定しない。{@link terminalAroundAll}
+   * で使う。隣り合う国の境界上の頂点は、両方に触れている。1 つだけ保持すると、もう片方の国の中に
+   * 面を描けず、国を作った順や頂点を置く順で結果が変わる。
    */
   readonly touchingTerminalIds?: readonly FeatureId[];
   /**
-   * 吸着先の頂点の **保存されている座標**（実体の値）。{@link coordinate} はクリックした位置と同じ
-   * 周回へ寄せてあるので、日付変更線をまたいで描いていると 360 度ちょうど食い違う。共有頂点は 2
-   * つの地物が同じ id を参照する仕組みなので、**保存する座標は元の値でなければならない**（読み込み
-   * 時の整合性チェックが「同じ id なのに座標が違う」を検出する）。読み込み側はリングごとに座標を
-   * 連続へ戻すので、形は正しく復元される。
+   * 吸着した頂点の、保存されている座標。{@link coordinate} はクリックした位置と同じ周の経度に
+   * 直してあるので、日付変更線をまたぐと 360 度違うことがある。記録にはこちらを使う。
    */
   readonly sharedVertexCoordinate?: WorldCoordinate | null;
 }
 
-/** Build a placed vertex (factory; only attaches the optional fields when present). */
+/** 置いた頂点を作る。 */
 export function placedVertex(
   coordinate: WorldCoordinate,
   sharedCandidateId?: FeatureId | null,
@@ -183,8 +115,8 @@ export function placedVertex(
   touchingTerminalIds?: readonly FeatureId[] | null,
   sharedVertexCoordinate?: WorldCoordinate | null,
 ): PlacedVertex {
-  // 任意の項目は **1 つずつ独立に**付ける。まとめて分岐させると、片方だけ渡されて呼び
-  // 出されたときにもう片方が通知なく欠落する（「吸着したのに共有にならない」形で現れる）。
+  // 省略できる項目は、1 つずつ別々に付ける。まとめて分岐すると、片方だけ渡されたときに、もう片方が
+  // 気づかれないまま欠落する。
   let out: PlacedVertex = { coordinate };
   if (sharedCandidateId != null) out = { ...out, sharedCandidateId };
   if (sharedVertexId != null) out = { ...out, sharedVertexId };
@@ -194,11 +126,12 @@ export function placedVertex(
 }
 
 /**
- * 置いた頂点の全部と、次の点が、どれも内側か境界の上にある末端地物（FR-29 の但し書き）。`touching` は次の点が触れている
- * 末端地物で、2 つ以上が当てはまれば先頭のものを返す。頂点がまだ無ければ `touching` の先頭。無ければ undefined。
+ * 置いた頂点の全部と次の点が、どれも内側か境界の上にある末端地物。`touching` は次の点が
+ * 触れている末端地物で、当てはまるものが 2 つ以上あれば先頭を返す。頂点がまだ無ければ
+ * `touching` の先頭。
  *
- * 返る末端地物があれば、その中に入れ子の面を描いているとみなして、内側にも頂点を置ける。1 つでも外にある頂点があるのに
- * 内側へ置くのは、隣を描いていて誤って重ねる操作なので断る。
+ * 返る末端地物があれば、その中に面を描いているとみなし、内側にも頂点を置ける。
+ * 外にも頂点があるのに内側へ置くのは、隣の面を描いていて誤って重ねる操作なので、断る。
  */
 export function terminalAroundAll<T extends { readonly featureId: FeatureId }>(
   session: AddSession,
@@ -208,21 +141,10 @@ export function terminalAroundAll<T extends { readonly featureId: FeatureId }>(
     session.vertices.every((v) => v.touchingTerminalIds?.includes(featureId) === true));
 }
 
-// --- The whole add session --------------------------------------------------
-
 /**
- * The complete in-progress add state (spec §AddSession 相当). All transient
- * fields the spec enumerates live here as ONE value:
- *   - `tool`: the current add-tool kind (FR-76),
- *   - `vertices`: the placed vertices in click order (教訓 5.18 empty=[]) — point
- *     never exceeds 1,
- *   - `preview`: the cursor-follow preview point（吸着した後の、クリックすると点を置く位置）, null until the first hover,
- *   - `gridSnap`: the grid-snap on/off draft (FR-78),
- *   - `parent`: the face-only parent selection (FR-77); always {@link PARENT_UNSET}
- *     for point/line.
- *
- * The session is created ONLY by {@link startSession} and discarded ONLY by
- * {@link resetSession} (the single reset契約 every exit path runs — 教訓 5.2).
+ * 描いている途中の状態。`vertices` は置いた順で、点なら 1 つまで。`preview` は、
+ * 次にクリックすると点を置く位置で、カーソルが地図に乗るまでは null。`parent` は面のときだけ
+ * 使う。
  */
 export interface AddSession {
   readonly tool: AddToolKind;
@@ -231,48 +153,41 @@ export interface AddSession {
   readonly gridSnap: boolean;
   readonly parent: ParentSelection;
   /**
-   * 予告（増分 3 / 設計書 §E.1 の V2）: **いまカーソルが乗っている位置で確定したら
-   * どこへ置かれるか**。吸着が効いていれば吸着先の座標と、共有することになる既存頂点の
-   * 持ち主が入る。`preview` も同じ位置だが、頂点を共有することを琥珀の輪と文で知らせるために別に持つ。
-   *
-   * 決めるのは呼び出し側（U10/U24 の当たり判定 → `resolveSnap`）で、ここは結果を持つ
-   * だけである（この module は距離の判定を一切しない ―― spec §やらないこと）。
-   * 吸着していないカーソル移動では `sharedCandidateId` が null になる。
+   * いまのカーソルの位置でクリックしたときに置かれる座標と、共有する頂点の持ち主。
+   * 頂点を共有することを、地図の輪と文で知らせるために使う。何に吸着するかは、呼び出し側が
+   * 決める。
    */
   readonly previewSnap: PreviewSnap | null;
   /**
-   * 利用者が［一周の輪郭にする］で一周と指定したか。1〜2 点の輪の場合だけ参照する（3 点以上は置いた点の
-   * 並びで決まる。`circling-draft.ts` の `readCircling`）。
+   * 利用者が［一周の輪郭にする］を選んだか。1〜2 点の輪だけで参照する。3 点以上は、置いた点の並びで
+   * 決まる（`circling-draft.ts` の `readCircling`）。
    */
   readonly circledByUser: boolean;
   /** 利用者が［反対側にする］で選んだ土地の側。null なら近い極の側。一周の輪だけが読む。 */
   readonly circlingSide: PoleSide | null;
   /**
-   * 世界を一周した輪で、最初の点を押したこと（押した順）。押した位置が角になるかは、`circling-draft.ts` の
-   * `drawnVertices` が現在の `vertices` から決める。`vertices` には、置いた点だけを入れる。
+   * 世界を一周した輪で、最初の点を押した記録（押した順）。押した位置が角になるかは、
+   * `circling-draft.ts` の `drawnVertices` が現在の `vertices` から決める。`vertices` には、置いた
+   * 点だけを入れる。
    */
   readonly firstPresses: readonly FirstPress<PlacedVertex>[];
-  /** 利用者が［反対側にする］で選んだ土地の側。null なら狭いほう。両方の極に 1 度ずつ接する面の場合だけ参照する。 */
+  /**
+   * 利用者が［反対側にする］で選んだ土地の側。null なら狭いほう。両方の極に 1 度ずつ触れる面だけで
+   * 参照する。
+   */
   readonly spanSide: SpanSide | null;
 }
 
 /**
- * 予告 1 件。`coordinate` は確定したときに実際に置かれる座標（吸着後）、
- * `sharedCandidateId` は共有することになる既存頂点の持ち主（吸着していなければ null）。
+ * 次に置く点。`coordinate` は吸着した後の座標、`sharedCandidateId` は吸着した頂点を持つ地物で、
+ * 吸着していなければ null。
  */
 export interface PreviewSnap {
   readonly coordinate: WorldCoordinate;
   readonly sharedCandidateId: FeatureId | null;
 }
 
-/**
- * Start a fresh add session for `tool` (spec §セッション開始). Any prior session
- * is implicitly discarded because this returns a brand-new value — the caller
- * REPLACES its single session slot, which is the start-path discard (教訓 5.2 (a)).
- * `gridSnap` carries the current toggle preference (default off) into the new
- * session so a user's grid choice persists across tool starts; everything else
- * starts empty (no vertices, no preview, parent unset).
- */
+/** `tool` で描き始める。グリッド吸着の入り切りだけは、前の状態から引き継げる。 */
 export function startSession(tool: AddToolKind, gridSnap = false): AddSession {
   return {
     tool,
@@ -289,29 +204,17 @@ export function startSession(tool: AddToolKind, gridSnap = false): AddSession {
 }
 
 /**
- * The single reset契約 (spec §一時状態の全経路破棄, 教訓 5.2). Returns `null` —
- * the absence of a session — so EVERY discard path (キャンセル・確定後・ツール
- * 切替・モード切替) funnels through this one helper and the caller's session slot
- * becomes `null`. There is no "partial reset": discarding the session drops the
- * vertices, preview, parent selection and grid draft together.
+ * 描いている途中の状態を捨てる。取り消し・確定の後・ツールやモードの切り替えは、すべてここを
+ * 通る。
  */
 export function resetSession(): null {
   return null;
 }
 
-// --- Vertex placement (click) -----------------------------------------------
-
 /**
- * Place a vertex at `coordinate` (a confirming click; the input layer routes
- * drags to pan, 教訓 5.8). For a point tool the session holds AT MOST one vertex:
- * a second placement REPLACES the first (a point is a single position; clicking
- * again just relocates it before save). For line / face the vertex is appended in
- * click order. `sharedCandidateId` (optional) records a snap onto an existing
- * vertex (FR-30〜33). Placing also clears any stale preview at that position is
- * unnecessary — the preview is updated independently by {@link updatePreview}.
- *
- * 線・面の点は、直前の点から短いほうでつながる周へ置く（{@link placedShortWay}）。吸着先の体
- * （`sharedVertexCoordinate`）は保存されている座標のまま運ぶ。
+ * `coordinate` に頂点を置く。点のツールでは、前の点を置き換える。線と面では後ろに足し、
+ * 直前の点から短いほうでつながる周の経度に直す（{@link placedShortWay}）。
+ * `sharedVertexCoordinate` は、保存されている座標のまま持つ。
  */
 export function placeVertex(
   session: AddSession,
@@ -329,22 +232,15 @@ export function placeVertex(
     touchingTerminalIds,
     sharedVertexCoordinate,
   );
-  // プレビューは「まだ置かれていない点」の情報なので、点を置いた瞬間に破棄する（教訓 5.2:
-  // 一時状態は全経路で破棄する）。次のカーソル移動時に新しいプレビューを設定する。
+  // 次に置く点の情報なので、置いたら捨てる。次にカーソルが動いたときに作り直す。
   if (session.tool === ADD_TOOL_KIND.Point) {
-    // A point holds exactly one vertex; re-click relocates it.
+    // 点は 1 つだけ。もう一度クリックすると、位置を変える。
     return { ...session, vertices: [v], previewSnap: null };
   }
   return { ...session, vertices: [...session.vertices, v], previewSnap: null };
 }
 
-/**
- * Update the cursor-follow preview point (spec §カーソル追従プレビュー). High-
- * frequency; the owning unit keeps this in the Zustand session store so the
- * Canvas subscribes and the React render path is NOT taken (技術方針 2.3 / 2.5).
- * A point tool with a vertex already placed still updates preview (harmless) but
- * the render layer only previews an edge for line/face.
- */
+/** カーソルに付いて動く、次に置く点を更新する。カーソルが動くたびに呼ばれる。 */
 export function updatePreview(
   session: AddSession,
   coordinate: WorldCoordinate,
@@ -353,30 +249,17 @@ export function updatePreview(
   return { ...session, preview: coordinate, previewSnap };
 }
 
-/**
- * カーソルを追う点と吸着のプレビューをまとめて破棄する。形を確定した後は次の頂点を置かないため、
- * カーソルの位置へ伸びる辺・仮の頂点・琥珀の輪は不要になる。置いた頂点はそのまま残す
- * （保存するまで、確定した形として地図上に表示する）。
- */
+/** 次に置く点と吸着の情報を捨てる。形を確定した後は、もう点を置かないので使う。置いた頂点は残す。 */
 export function clearPreview(session: AddSession): AddSession {
   if (session.preview === null && session.previewSnap === null) return session;
   return { ...session, preview: null, previewSnap: null };
 }
 
-// --- Vertex undo (Ctrl+Z; FR-78, 取消が頂点 0 のときの振る舞い) --------------
-
-/**
- * The result of an undo at zero vertices (spec §注意点 取消が頂点 0 のとき).
- * Discriminated so the caller branches on a value (教訓 5.19): when there is at
- * least one vertex, `removed` removes the last one and returns the new session;
- * when there are none, `cancelled` signals the add flow itself is cancelled (the
- * defined behavior — an undo past the first vertex backs out of the add) so the
- * caller runs the reset契約.
- */
+/** 頂点を 1 つ取り消した結果。頂点が無いときに取り消すと、追加そのものをやめる。 */
 export const UNDO_RESULT = {
-  /** A vertex was removed; `session` is the updated state. */
+  /** 頂点を 1 つ取り消した。 */
   Removed: 'removed',
-  /** No vertex remained; the add flow is cancelled (run resetSession). */
+  /** 取り消す頂点が無いので、追加をやめる。呼び出し側は {@link resetSession} を呼ぶ。 */
   Cancelled: 'cancelled',
 } as const;
 
@@ -384,14 +267,7 @@ export type UndoResult =
   | { readonly kind: typeof UNDO_RESULT.Removed; readonly session: AddSession }
   | { readonly kind: typeof UNDO_RESULT.Cancelled };
 
-/**
- * Undo the last placement (FR-78 頂点 1 つずつの取消). Valid only while ≥1
- * vertex is placed; removing the last vertex leaves the session at 0 vertices
- * (ready to re-place). An undo with 0 vertices does NOT silently no-op: it is the
- * defined "back out of the add" path (spec §注意点) and returns `Cancelled` so
- * the caller discards the session (教訓 5.2). Decided by length, never a falsy
- * check (教訓 5.18).
- */
+/** 最後に置いた頂点を取り消す。頂点が無ければ `Cancelled` を返す。 */
 export function undoVertex(session: AddSession): UndoResult {
   if (session.vertices.length === 0) {
     return { kind: UNDO_RESULT.Cancelled };
@@ -403,21 +279,12 @@ export function undoVertex(session: AddSession): UndoResult {
   return { kind: UNDO_RESULT.Removed, session: { ...session, vertices, firstPresses, ...circling } };
 }
 
-// --- Grid-snap toggle (FR-78) -----------------------------------------------
-
-/** Toggle the grid-snap draft on/off (FR-78). */
+/** グリッド吸着を入り切りする。 */
 export function setGridSnap(session: AddSession, gridSnap: boolean): AddSession {
   return { ...session, gridSnap };
 }
 
-// --- Parent selection (face only; FR-77) ------------------------------------
-
-/**
- * Set the parent selection draft (FR-77). For point/line this is a no-op-shaped
- * setter the UI never calls (the panel only shows for a face); it still writes
- * the value so a test can assert face-only usage. Choosing 親なし uses
- * {@link PARENT_TOP_LEVEL}; choosing a parent uses {@link parentSelection}.
- */
+/** 上位領域の選択を変える。面のときだけ使う。 */
 export function setParentSelection(
   session: AddSession,
   parent: ParentSelection,
@@ -426,13 +293,8 @@ export function setParentSelection(
 }
 
 /**
- * Re-validate the parent selection against a fresh candidate set (教訓 5.5). When
- * the timeline time changes the face's covering candidates change, so a
- * previously-chosen parent may no longer be eligible. If the chosen parent's id
- * is not in `eligibleParentIds`, the selection is cleared back to
- * {@link PARENT_UNSET} so the UI re-prompts (it never silently keeps an
- * ineligible parent). 親なし / unset are unaffected. Membership is decided by the
- * set, never a falsy short-circuit (教訓 5.18).
+ * 上位領域の候補が変わったときに、選んだ面がまだ候補にあるかを確かめる。無ければ未選択に戻し、
+ * 画面で選び直してもらう。
  */
 export function revalidateParent(
   session: AddSession,
@@ -447,14 +309,7 @@ export function revalidateParent(
   return { ...session, parent: PARENT_UNSET };
 }
 
-// --- Closing readiness (face; FR-76) ----------------------------------------
-
-/**
- * Whether the current session has enough vertices to confirm its shape (FR-76):
- * point ≥1, line ≥2, face ≥3 (一周と決めた面は ≥1). Used to gate the complete / close trigger AND to
- * decide whether the render layer should draw the face closing line (which only
- * makes sense once a ring is closable). Decided by length (教訓 5.18).
- */
+/** 形を確定できる数の頂点があるか。点は 1、線は 2、面は 3 以上（一周の輪郭は 1 以上）。 */
 export function canConfirm(session: AddSession): boolean {
   return session.vertices.length >= (session.circledByUser ? 1 : minVerticesFor(session.tool));
 }

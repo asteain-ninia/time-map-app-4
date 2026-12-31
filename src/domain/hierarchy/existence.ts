@@ -1,39 +1,45 @@
-// その年に存在する地物を、記録から読み取る（問 2。所有者の答え 2026-12-11「下位領域が全部終わったことによる
-// 上位領域の自動の消滅は、記録せず、表示のたびに読み取る」）。
+// その年に存在する地物を、記録から読み取る。上位領域が下位領域を失って存在しなくなることは、
+// 記録せず、そのつど読み取る。
 //
-// **記録の断面**は、その年に効いている歴史の錨に載っている地物の列（系列の並びの順）。**存在する地物**は、
-// 記録の断面から次の決まりで読み取る。
-//   1. 点情報・線情報・末端地物（直轄領の印の無いもの）は、記録があれば存在する。
-//   2. 集約地物は、記録があり、その年に記録がこの地物を指す下位領域のうち数えられるものが 1 つでもあれば存在する。
-//      末端地物（直轄領も）の下位領域は、記録があれば数える。集約地物の下位領域は、それ自身が存在すれば数える。
-//   3. 直轄領（印のある末端地物）は、記録があれば、指す上位領域の記録で次のように読む。直轄領は 2 で記録として数え、
-//      3 は上位領域の記録の有無と種類だけを見るので、循環しない。
-//      (a) 上位領域の記録がその年に集約地物としてある: 直轄領として存在する。
-//      (b) 上位領域の記録がその年に末端地物: 存在しない。
-//      (c) 上位領域の記録がその年に無く、直前の記録が集約地物で終わっている（**解散**の年）: 直轄領の印と所属を外した、
-//          ふつうの最上位の地物として存在する。記録は書き換えないので、上位領域の終わりを外せば直轄領に戻る。
-//          上位領域が後の年に戻れば、その年からまた (a) で読む。直前の記録が末端地物でも、その終わりの年ちょうどから
-//          直轄領の記録が始まるなら同じに読む（下位領域ができた年ちょうどに上位領域を終わらせた形。集約地物の記録は
-//          1 日も残らない。所有者の答え 2026-12-26、B674）。
-//      (d) それ以外（上位領域がまだ始まっていない年など）: 存在しない。
-//   4. 所属が輪になった壊れた記録では、輪の中の集約地物どうしは互いを支えない（輪の外から数えられる下位領域が
-//      無ければ存在しない）。2 を満たす最小の集まりを取るので、たどる順に依らない。
-//   5. 持ち主の地物がその年に存在しない歴史の錨は、頂点もその年の世界に出さない（載っている地物が 1 つ以上あり、
-//      その全部が存在しない錨）。存在しない直轄領の古い頂点が、共有する頂点の体を上書きしないように。
+// **記録の断面**は、その年に効いている歴史の錨にある地物の列である。**存在する地物**は、
+// そこから次の決まりで読み取る。
 //
-// 年の断面を組む所は、ここの 2 本を通す。画面に出す断面（`ui/live-lookup.ts` の `featuresAt`・`verticesAt`）と、
-// データ整合性チェック・保存の前の確認の年ごとの検査（`persistence/consistency.ts`）は `existingSlice`、書く側が記録を
-// 引く断面（`promotion/materialize-over-time.ts` の `effectiveStateAt`）は `recordedSliceAt`（読み取った答えを記録へ
-// 書き戻さない。B191 の D8 と同じ）。書く側も、下位領域が居るか・その年に居るかを **数える** ときは、存在する地物で
-// 数える（`affiliation/emptied-parents.ts`・`interval-edit.ts`・`deletion/bundle.ts`）。記録で数えると、存在しない国の
-// 記録を下位領域に数えて、画面の断面から作った提案と食い違う。書き換える記録の範囲は記録で引く。
+// 1. 点情報・線情報・末端地物（直轄領を除く）は、記録があれば存在する。
+// 2. 集約地物は、下位領域のうち数えられるものが 1 つでもあれば存在する。
+//    末端地物の下位領域（直轄領も）は記録があれば数え、集約地物の下位領域は存在すれば数える。
+// 3. 直轄領は、上位領域の記録で決まる。上位領域が存在するかではなく、記録の有無と種類だけを
+//    見るので、2 と循環しない。
+//    (a) その年に集約地物の記録がある: 直轄領として存在する。
+//    (b) その年に末端地物の記録がある: 存在しない。
+//    (c) その年に記録が無く、直前の記録が集約地物で終わっている（**解散**の年）: 直轄領の印と所属を
+//    外した、最上位の地物として存在する。記録は書き換えないので、上位領域の終わりを外せば直轄領に
+//    戻る。直前の記録が末端地物でも、その終わりの年ちょうどから直轄領の記録が始まるなら、
+//    同じに読む（下位領域ができた年ちょうどに上位領域を終わらせた形）。
+//    (d) それ以外（上位領域がまだ始まっていない年など）: 存在しない。
+// 4. 所属が輪になった記録では、輪の中の集約地物どうしは互いを支えない。輪の外に数えられる下位領域が
+//    無ければ存在しない。
+// 5. 載っている地物が全部存在しない歴史の錨は、頂点も使わない。存在しない直轄領の古い頂点が、
+//    共有する頂点の座標を上書きしないようにするため。
+// 6. 下位領域ごと終わる印（`anchor-series.ts` の `AnchorEnd`）のある終わりの年 e からは、
+//    その地物を指していた記録のうち、e より古い年に始まる歴史の錨のものは存在しない。
+//    さらに下の下位領域も、同じ e で同じに読む。戻るのは、上位領域か自分に、e 以後に始まる歴史の
+//    錨がある年からである。自分だけが先に戻れば、上位領域が居ない間は 3 の (c) と同じに読む。
+//    1〜5 は、ここで存在しないと決まった記録を除いてから読む。一緒に終わっている間に自分の記録も
+//    終わるなら、次に自分の記録が始まる年まで終わったままとする。
 //
-// 区間の形（`existenceIntervals`）は断面の形と同じ決まりを、記録の区間の上で解く。どの年で引いても、断面の形と
-// 同じ答えになる（`existence.test.ts` の性質テスト）。純粋。
+// 画面に出す年の状態と、年ごとの検査は {@link existingSlice} を使う。記録を書く側は
+// {@link recordedSliceAt} を使い、読み取った結果を記録に書き戻さない。ただし、下位領域が居るか、
+// その年に居るかを **数える** ときは、書く側も存在する地物で数える。記録で数えると、存在しない国を
+// 下位領域に数えて、画面から作った編集案と食い違う。
+//
+// 区間で答える関数（{@link existenceIntervals} など）も同じ決まりで、どの年で見ても断面と同じ
+// 答えになる。
 
-import { effectiveEnd, resolveAt } from '../anchor-series';
+import { effectiveEnd, endsWithChildren, endTime, resolveAt, withEntryEnd, type AnchorEntry } from '../anchor-series';
 import {
   changedHistories,
+  endsBefore,
+  insideAny,
   intersectIntervals,
   mergeIntervals,
   overlapsAny,
@@ -44,11 +50,9 @@ import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, withVanishedPare
 import type { FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
-import { compare, isWithin } from '../time/normalized';
+import { compare, isWithin, normalize } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { createVertexStore, forEachHeldVertex, hasVertex, sameVertexBody, type Vertex, type VertexStore } from '../vertex';
-
-// --- 断面の形 -------------------------------------------------------------------
 
 /** 断面の 1 件: その年に効いている歴史の錨 1 つ。 */
 export interface SliceEntry {
@@ -60,23 +64,89 @@ export interface SliceEntry {
   readonly vertices: VertexStore;
 }
 
-/** その年に、上位領域 `parentId` が解散しているか（決まり 3 の (c)。{@link dissolvedIntervalsOf} の年か）。 */
+/** その年に、上位領域 `parentId` が解散しているか（決まり 3 の (c)）。 */
 export type IsDissolved = (parentId: FeatureId) => boolean;
 
-/** 年の断面。`entries` は系列の並びの順、`features` はその地物を順に並べたもの（同じ id の重複は除かない）。 */
+/** その年に、地物が上位領域と一緒に終わったままか（決まり 6）。 */
+export type IsEndedWithParent = (id: FeatureId) => boolean;
+
+/** 年の断面。`features` は `entries` の地物を順に並べたもの。同じ id の重複は除かない。 */
 export interface Slice {
   readonly entries: readonly SliceEntry[];
   readonly features: readonly Feature[];
   readonly isDissolved: IsDissolved;
+  /** 下位領域ごと終わる印がどの記録にも無ければ null。 */
+  readonly isEndedWithParent: IsEndedWithParent | null;
 }
 
 /**
- * 記録 `histories` の `at` の年の {@link IsDissolved}。その年の記録だけでは、上位領域が終わったのか、まだ始まって
- * いないのかが分からないので、記録の区間の索引から引く。索引は、上位領域の記録の無い直轄領があるときに初めて引く。
+ * `at` の年の {@link IsDissolved}。その年の記録だけでは、上位領域が終わったのか、
+ * まだ始まっていないのかが分からないので、記録の区間の索引から引く。索引は、要るときに初めて
+ * 作る。
  */
 export function isDissolvedAt(histories: readonly FeatureHistory[], at: TimePoint, calendar: Calendar): IsDissolved {
   return (parentId) =>
     dissolvedIntervalsOf(existenceIndexOf(histories, calendar), parentId).some((iv) => isWithin(at, iv.start, iv.end, calendar));
+}
+
+/** `at` の年の {@link IsEndedWithParent}。印がどの記録にも無ければ null で、索引も作らない。 */
+export function isEndedWithParentAt(
+  histories: readonly FeatureHistory[], at: TimePoint, calendar: Calendar,
+): IsEndedWithParent | null {
+  if (!hasEndWithChildren(histories)) return null;
+  return (id) => insideAny(at, endedWithParentIntervals(existenceIndexOf(histories, calendar), id), calendar);
+}
+
+/** 印を全部外した記録の覚え（記録の配列ごと）。 */
+const withoutEndMarks = new WeakMap<readonly FeatureHistory[], readonly FeatureHistory[]>();
+
+/**
+ * 地物 `id` が、どこかの年に存在するか。下位領域ごと終わる印だけのためにどの年にも存在しない
+ * 地物は、存在すると判定する。印を外せば戻るので、データの誤りとは扱わない。
+ */
+export function existsInSomeYear(histories: readonly FeatureHistory[], id: FeatureId, calendar: Calendar): boolean {
+  if (existenceIntervals(existenceIndexOf(histories, calendar), id).length > 0) return true;
+  const plain = withoutEndingChildren(histories);
+  return plain !== histories && existenceIntervals(existenceIndexOf(plain, calendar), id).length > 0;
+}
+
+/** 下位領域ごと終わる印を全部外した記録。印が無ければ `histories` をそのまま返す。 */
+export function withoutEndingChildren(histories: readonly FeatureHistory[]): readonly FeatureHistory[] {
+  if (!hasEndWithChildren(histories)) return histories;
+  let plain = withoutEndMarks.get(histories);
+  if (plain === undefined) {
+    plain = histories.map((h) => markedHistories.get(h) !== true ? h : {
+      ...h,
+      series: { entries: h.series.entries.map((e) => (e.end === null ? e : withEntryEnd(e, endTime(e.end)))) },
+    });
+    withoutEndMarks.set(histories, plain);
+  }
+  return plain;
+}
+
+/** 系列ごとの、下位領域ごと終わる印があるかの覚え。 */
+const markedHistories = new WeakMap<FeatureHistory, boolean>();
+
+const markedAnywhere = new WeakMap<readonly FeatureHistory[], boolean>();
+
+/**
+ * どこかの記録に、下位領域ごと終わる印があるか。地物ごとに呼ばれるので、同じ配列は
+ * 1 度だけ調べる。
+ */
+export function hasEndWithChildren(histories: readonly FeatureHistory[]): boolean {
+  const known = markedAnywhere.get(histories);
+  if (known !== undefined) return known;
+  let found = false;
+  for (const h of histories) {
+    let marked = markedHistories.get(h);
+    if (marked === undefined) {
+      marked = h.series.entries.some((entry) => endsWithChildren(entry.end));
+      markedHistories.set(h, marked);
+    }
+    found ||= marked;
+  }
+  markedAnywhere.set(histories, found);
+  return found;
 }
 
 /** 同じ地物の系列が重複するときは、読み込みの修復と同じく先の系列を使う。 */
@@ -90,7 +160,7 @@ export function firstOwnerHistories(histories: readonly FeatureHistory[]): reado
   return first.length === histories.length ? histories : first;
 }
 
-/** その年の記録の状態: その年に有効な歴史の錨に含まれる地物と頂点。書き込み側が記録を参照するときに使う。 */
+/** その年の記録の断面。 */
 export function recordedSliceAt(histories: readonly FeatureHistory[], at: TimePoint, calendar: Calendar): Slice {
   const entries: SliceEntry[] = [];
   const features: Feature[] = [];
@@ -101,17 +171,22 @@ export function recordedSliceAt(histories: readonly FeatureHistory[], at: TimePo
     entries.push({ ownerId: h.featureId, features: snap.features, vertices: snap.vertices });
     for (const f of snap.features) features.push(f);
   }
-  return { entries, features, isDissolved: isDissolvedAt(histories, at, calendar) };
+  return {
+    entries,
+    features,
+    isDissolved: isDissolvedAt(histories, at, calendar),
+    isEndedWithParent: isEndedWithParentAt(histories, at, calendar),
+  };
 }
 
-/** その年に存在する地物と、その歴史の錨の頂点（上の決まり 1〜5）。 */
+/** その年に存在する地物と、その歴史の錨の頂点（上の決まり 1〜6）。 */
 export function existingSliceAt(histories: readonly FeatureHistory[], at: TimePoint, calendar: Calendar): Slice {
   return existingSlice(recordedSliceAt(firstOwnerHistories(histories), at, calendar));
 }
 
-/** 記録の断面 `recorded` を、存在する地物の断面へ絞る。全部が記録のとおりに存在するなら `recorded` をそのまま返す。 */
+/** 記録の断面から、存在する地物だけを残す。全部が存在するなら `recorded` をそのまま返す。 */
 export function existingSlice(recorded: Slice): Slice {
-  const read = existenceReader(recorded.features, recorded.isDissolved);
+  const read = existenceReader(recorded.features, recorded.isDissolved, recorded.isEndedWithParent);
   if (read === null) return recorded;
   const entries: SliceEntry[] = [];
   const all: Feature[] = [];
@@ -127,12 +202,12 @@ export function existingSlice(recorded: Slice): Slice {
     // 載っている地物が全部存在しない錨は、頂点も出さない（決まり 5）。
     if (features.length > 0) entries.push({ ownerId: e.ownerId, features, vertices: e.vertices });
   }
-  return changed ? { entries, features: all, isDissolved: recorded.isDissolved } : recorded;
+  return changed ? { ...recorded, entries, features: all } : recorded;
 }
 
 /**
- * その時点の頂点表（各歴史の錨の頂点を系列の順に重ね、同じ id は後のものを優先する）。`only` を渡すと、その地物が
- * 参照する頂点だけの表を作る（それらの頂点については全体の表と同じ頂点データを参照し、ほかの頂点は含まれない）。
+ * その時点の頂点の表。同じ id の頂点は、並びの後ろの歴史の錨のものを使う。`only` を渡すと、
+ * その地物が使う頂点だけを入れる。
  */
 export function sliceVertexStore(slice: Slice, only?: Iterable<Feature>): VertexStore {
   const all: Vertex[] = [];
@@ -146,16 +221,15 @@ export function sliceVertexStore(slice: Slice, only?: Iterable<Feature>): Vertex
   return createVertexStore(all);
 }
 
-/** 使い回す索引が、いまの断面の頂点の数の何倍まで前の断面の頂点を抱えてよいか。超えたら作り直す。 */
+/** 使い回す索引が、いまの頂点の数の何倍まで古い頂点を抱えてよいか。超えたら作り直す。 */
 const VERTEX_INDEX_KEEP = 2;
 
 /**
- * 断面から、頂点を id で引く。答えは {@link sliceVertexStore} の表から同じ id を引いたものと同じ（系列の順で後勝ち）。
+ * 断面から頂点を id で引く。答えは {@link sliceVertexStore} と同じになる。
  *
- * 確定の途中では、歴史の錨が 1 つ替わるたびに新しい断面ができ、面 1 枚の頂点を読むために全部の頂点の表を組み直すと、
- * 頂点の多い地図では書くたびに時間が掛かる。「どの頂点の表がこの id を持つか」の索引を断面をまたいで使い回し、初めて見る
- * 頂点の表だけを足す。頂点の表は書き換わらず、索引は表そのもので引き、いまの断面に載っていない表は読み飛ばすので、
- * 前の断面の体は返らない。
+ * 確定の途中では、歴史の錨が 1 つ替わるたびに新しい断面ができる。そのたびに全部の頂点の表を
+ * 作ると重いので、「どの表がこの id を持つか」の索引を断面をまたいで使い回し、初めて見る表だけを
+ * 足す。いまの断面に無い表は読み飛ばすので、古い座標は返らない。
  */
 export function createSliceVertexReader(): {
   readonly read: (slice: Slice, ids: Iterable<VertexId>) => VertexStore;
@@ -208,12 +282,12 @@ export function createSliceVertexReader(): {
 }
 
 /**
- * 断面 `to` の地物のうち、引く頂点の体が断面 `from` と違うかもしれないもの（違わないものを入れることはあるが、違う
- * ものを漏らさない。体は値で比べる）。2 つの断面の同じ系列の順が違って決められなければ undefined（呼び手は全部を違うと読む）。
+ * 断面 `to` の地物のうち、使う頂点の座標が断面 `from` と違うかもしれないもの。違わないものが
+ * 入ることはあるが、違うものは漏らさない。歴史の錨の並びが 2 つの断面で違い、決められなければ
+ * undefined を返す（呼び出し側は、全部が違うとみなす）。
  *
- * 頂点の体は、その id を持つ錨のうち系列の順で最後のものから引く（{@link sliceVertexStore}）。両方の断面で系列の順が
- * 同じなら、どの系列の錨でも体が同じ（または、どちらの断面でも載っていない）id は、最後に持つ錨も体も同じになる。残りの
- * id を引きうるのは、その id を持つ錨に載っている地物と、自分の錨に無い頂点を引く地物だけ。
+ * 並びが同じなら、どの歴史の錨でも座標が同じ頂点は、引いた結果も同じになる。残りの頂点を
+ * 使いうるのは、その頂点を持つ歴史の錨の地物と、自分の歴史の錨に無い頂点を使う地物だけである。
  */
 export function featuresWithOtherVertices(from: Slice, to: Slice): ReadonlySet<Feature> | undefined {
   const order = new Map<FeatureId, number>();
@@ -255,7 +329,7 @@ export function featuresWithOtherVertices(from: Slice, to: Slice): ReadonlySet<F
   return out;
 }
 
-/** 引く頂点の体を全部自分の錨に持つと確かめた地物の覚え（どちらも書き換えない物なので、答えは変わらない）。 */
+/** 使う頂点を全部自分の歴史の錨に持つと、確かめた地物。 */
 const selfHeld = new WeakMap<VertexStore, WeakSet<Feature>>();
 
 function holdsOwnVertices(store: VertexStore, feature: Feature): boolean {
@@ -272,10 +346,7 @@ function parentOf(f: Feature): FeatureId | undefined {
   return f.parentId === f.id ? undefined : f.parentId;
 }
 
-/**
- * 解散の年の直轄領を変換したコピー（元の記録ごとに 1 つ。毎回コピーを作ると、同じ地物を「変わった」と判定する
- * 箇所がある）。
- */
+/** 解散の年の直轄領の写し。毎回作ると、同じ地物を「変わった」とみなす所がある。 */
 const releasedCopies = new WeakMap<Feature, Feature>();
 
 function releasedCopy(feature: Feature): Feature {
@@ -300,17 +371,31 @@ function readAll(features: readonly Feature[], read: ReadExisting): readonly Fea
 }
 
 /**
- * 記録の断面の地物の列 `recorded` のうち、その年に存在するもの（並びは保つ。解散の年の直轄領は、印と所属を外した写し）。
- * 全部が記録のとおりに存在するなら同じ配列を返す。同じ id の記録が 2 つあれば、記録ごとに決める（集約地物の記録は、
- * その id が数えられる下位領域を持つかで決める）。
+ * その時点の記録にある地物 `recorded` のうち、その年に存在するもの。並びは保つ。解散の年の
+ * 直轄領は、印と所属を外した写しにする。全部が存在するなら、同じ配列を返す。決まり 6 で存在しない
+ * 記録は、先に除いてから渡す。
  */
 export function existingFeatures(recorded: readonly Feature[], isDissolved: IsDissolved): readonly Feature[] {
-  const read = existenceReader(recorded, isDissolved);
+  const read = existenceReader(recorded, isDissolved, null);
   return read === null ? recorded : readAll(recorded, read);
 }
 
-/** 記録の断面 `recorded` の地物を 1 件ずつ読む {@link ReadExisting}（全部が記録のとおりに存在すると分かれば null）。 */
-function existenceReader(recorded: readonly Feature[], isDissolved: IsDissolved): ReadExisting | null {
+/**
+ * 記録の断面 `recorded` の地物を 1 件ずつ読む {@link ReadExisting}。全部が存在すると分かれば
+ * null。
+ */
+function existenceReader(
+  recorded: readonly Feature[],
+  isDissolved: IsDissolved,
+  isEndedWithParent: IsEndedWithParent | null,
+): ReadExisting | null {
+  if (isEndedWithParent !== null) {
+    const kept = recorded.filter((f) => !isEndedWithParent(f.id));
+    if (kept.length < recorded.length) {
+      const read = existenceReader(kept, isDissolved, null);
+      return (f) => (isEndedWithParent(f.id) ? undefined : read === null ? f : read(f));
+    }
+  }
   if (!recorded.some((f) => f.kind === FEATURE_KIND.Aggregate || isDirectDomainLeaf(f))) return null;
 
   const aggregateIds = new Set<FeatureId>();
@@ -326,7 +411,7 @@ function existenceReader(recorded: readonly Feature[], isDissolved: IsDissolved)
     return !recordedIds.has(p) && isDissolved(p) ? releasedCopy(f) : undefined;
   };
 
-  // 2 を満たす最小の集まり: 数えられる下位領域を持つ集約地物から始め、存在する地物を下位領域とする上位領域へ広げる。
+  // 数えられる下位領域を持つ集約地物から始め、上位領域へ広げる。
   const alive = new Set<FeatureId>();
   const queue: FeatureId[] = [];
   const parentsViaAggregate = new Map<FeatureId, FeatureId[]>();
@@ -356,13 +441,11 @@ function existenceReader(recorded: readonly Feature[], isDissolved: IsDissolved)
 }
 
 /**
- * その年の記録に含まれる地物の配列 `recorded` のうち、その年に存在しない集約地物（記録はあるが、数えられる
- * 下位領域がない。並び順は保つ）。地図・一覧には出ないが、所属変更と合体の行き先の候補には出す（所有者の答え
- * 2026-12-11「出す。選ぶと、移した年からその集約地物が存在する」）。同じ id の記録が 2 つあれば先にある方を返し、同じ
- * id の地物がその年に存在するなら（末端地物の記録と重なった壊れた記録）返さない。
+ * 記録はあるが、下位領域が無くてその年に存在しない集約地物。地図と一覧には出ないが、所属の変更と
+ * 結合の行き先の候補には出す。同じ id の地物がその年に存在するなら、入れない。
  */
 export function absentAggregates(recorded: readonly Feature[]): readonly Feature[] {
-  // 解散の年の直轄領は集約地物ではなく、上位領域の記録も無いので、どちらと読んでもここの答えは変わらない。
+  // 解散の年の直轄領は集約地物ではないので、どちらと読んでもここの答えは変わらない。
   const kept = existingFeatures(recorded, () => false);
   if (kept === recorded) return [];
   const taken = new Set<FeatureId>();
@@ -377,17 +460,13 @@ export function absentAggregates(recorded: readonly Feature[]): readonly Feature
 }
 
 /**
- * 単一時点のデータだけを確認する検査（`validateHierarchy`）へ渡す地物。`features` のうち、下位領域のない集約地物
- * （およびそれだけを下位領域に持つ上位領域）は、記録にはあるがその年に存在しないので除く。該当がなければ `features`
- * をそのまま返す。直轄領は除かない（提案が受け取る地物は画面に表示されているその時点のデータであり、存在しない
- * 直轄領は含まれていない）。
+ * 1 つの時点だけを見る検査（`validateHierarchy`）に渡す地物。`features` から、下位領域が無くて
+ * 存在しない集約地物を除く。無ければ `features` をそのまま返す。
  */
 export function standingInSlice(features: readonly Feature[]): readonly Feature[] {
   const absent = new Set<Feature>(absentAggregates(features));
   return absent.size === 0 ? features : features.filter((f) => !absent.has(f));
 }
-
-// --- 区間の形 -------------------------------------------------------------------
 
 /** 記録 1 つが効いている区間と、その記録の種類・所属。 */
 interface RecordSpan {
@@ -396,6 +475,8 @@ interface RecordSpan {
   readonly parentId: FeatureId | undefined;
   /** 直轄領の印があり、上位領域を指していれば、その上位領域。 */
   readonly directDomainOf: FeatureId | undefined;
+  /** 区間の終わりが、下位領域ごと終わる印のある終わりか。 */
+  readonly endsWithChildren: boolean;
 }
 
 interface PointingRecord {
@@ -410,6 +491,8 @@ export interface ExistenceIndex {
   readonly spansOf: ReadonlyMap<FeatureId, readonly RecordSpan[]>;
   /** 上位領域ごとの、その地物を指している記録。 */
   readonly pointingAt: ReadonlyMap<FeatureId, readonly PointingRecord[]>;
+  /** 下位領域ごと終わる印のある終わりを持つ地物。 */
+  readonly endingWithChildren: ReadonlySet<FeatureId>;
 }
 
 interface HistorySpans {
@@ -430,10 +513,12 @@ function historySpans(h: FeatureHistory, calendar: Calendar): HistorySpans {
     const end = effectiveEnd(entries, i, calendar);
     if (end !== null && compare(entry.start, end, calendar) >= 0) continue;
     const interval: TimeInterval = { start: entry.start, end };
+    // 印は、終わる系列の持ち主だけのもの（同じ歴史の錨に載るほかの地物は、時刻だけを共にする）。
+    const ending = endsWithChildren(entry.end) && end !== null && compare(entry.end!, end, calendar) === 0;
     for (const f of entry.anchor.snapshot.features) {
       const parentId = parentOf(f);
       const directDomainOf = isDirectDomainLeaf(f) ? parentId : undefined;
-      records.push({ featureId: f.id, span: { interval, kind: f.kind, parentId, directDomainOf } });
+      records.push({ featureId: f.id, span: { interval, kind: f.kind, parentId, directDomainOf, endsWithChildren: ending && f.id === h.featureId } });
     }
   }
   const made: HistorySpans = { calendar, records };
@@ -441,7 +526,7 @@ function historySpans(h: FeatureHistory, calendar: Calendar): HistorySpans {
   return made;
 }
 
-/** 各履歴の記録を、地物・種類・所属・直轄領の印ごとの有効な区間にまとめる（連続する歴史の錨は 1 つの区間になる）。 */
+/** 記録の区間を、地物・種類・所属・直轄領の印ごとにまとめる。続く歴史の錨は 1 つの区間にする。 */
 function recordedPresence(h: FeatureHistory, calendar: Calendar): ReadonlyMap<string, readonly TimeInterval[]> {
   const out = new Map<string, TimeInterval[]>();
   for (const { featureId, span } of historySpans(h, calendar).records) {
@@ -454,10 +539,12 @@ function recordedPresence(h: FeatureHistory, calendar: Calendar): ReadonlyMap<st
 }
 
 /**
- * 確定前の記録 `before` から確定後の記録 `after` への書き換えで、存在しなくなる地物がないと、入れ替わった履歴だけを
- * 見て判定できるか。以前からある履歴がすべて、同じ地物・種類・所属を同じ区間に持っていれば真（形の変更・歴史の錨の
- * 割り足し・地物の追加）。偽は「無くなったかもしれない」を意味し、索引を作って確認する。通常の移動の確定で、すべての
- * 履歴を走査せずに処理を終了するための判定。
+ * 記録を `before` から `after` に書き換えても存在しなくなる地物が無いと、変わった履歴だけを見て
+ * 言えるか。前からある履歴が、同じ地物・種類・所属を同じ区間に持っていれば真。偽なら、
+ * 索引を作って確かめる。
+ *
+ * 決まり 6 は歴史の錨の始まりの年も読むので、印がある間は、前からあった始まりが減ったときと、
+ * 印が変わったときも偽にする。
  */
 export function keepsRecordedPresence(
   before: readonly FeatureHistory[],
@@ -471,8 +558,7 @@ export function keepsRecordedPresence(
     if (side.has(h.featureId)) return false; // 同じ地物の系列が 2 つある記録は、索引で確かめる。
     side.set(h.featureId, h);
   }
-  // 元の履歴を残したまま同じ地物の履歴を追加した記録も同じ。以前の記録を参照するのは、追加された
-  // 履歴があるときだけ。
+  // 前からある履歴を残して、同じ地物の履歴を足したときも、存在する年は変わりうる。
   const added = new Set([...now.keys()].filter((id) => !was.has(id)));
   if (added.size > 0 && before.some((h) => added.has(h.featureId))) return false;
   const same = (a: TimePoint | null, b: TimePoint | null): boolean =>
@@ -480,6 +566,7 @@ export function keepsRecordedPresence(
   return [...was].every(([id, h]) => {
     const next = now.get(id);
     if (next === undefined) return false;
+    if (!keepsStartsAndMarks(h, next, calendar) && (hasEndWithChildren(before) || hasEndWithChildren(after))) return false;
     const kept = recordedPresence(next, calendar);
     const old = recordedPresence(h, calendar);
     return old.size === kept.size && [...old].every(([key, spans]) => {
@@ -490,15 +577,19 @@ export function keepsRecordedPresence(
   });
 }
 
-/**
- * 記録一式ごとの区間索引のキャッシュ。同じ記録で判定を繰り返す処理（所属の循環の判定の既定引数・
- * 存続期間の編集・引き継ぎの計画）が、すべての履歴の区間と参照先の記録の表を毎回作り
- * 直さないようにする。記録は書き換えずに新しい配列で置き換える決まりなので、配列の同一性を
- * キーにできる（記録の開始一覧のキャッシュと同じ方式）。索引の中身は参照側で書き換えない。
- */
+/** `next` が `h` の歴史の錨の始まりを全部持ち、下位領域ごと終わる印のある終わりが同じか。 */
+function keepsStartsAndMarks(h: FeatureHistory, next: FeatureHistory, calendar: Calendar): boolean {
+  const starts = new Set(next.series.entries.map((e) => normalize(e.start, calendar)));
+  const marks = (of: FeatureHistory): string => JSON.stringify(
+    historySpans(of, calendar).records.filter(({ span }) => span.endsWithChildren)
+      .map(({ featureId, span }) => [featureId, normalize(span.interval.end!, calendar)]));
+  return h.series.entries.every((e) => starts.has(normalize(e.start, calendar))) && marks(h) === marks(next);
+}
+
+/** 記録ごとの、区間の索引。記録は書き換えずに新しい配列に置き換えるので、配列をキーにできる。 */
 const indexByHistories = new WeakMap<readonly FeatureHistory[], Map<Calendar, ExistenceIndex>>();
-// 集約地物・直轄領、および別の系列にも記録がある地物は他の記録に左右される。そうでない地物に限り、
-// 同じ系列を使う別の索引でも区間の計算結果を使い回す。
+// ほかの記録に左右されない地物だけは、別の索引でも結果を使い回す。集約地物、直轄領、別の履歴にも
+// 記録がある地物は除く。
 const plainSourcesByIndex = new WeakMap<ExistenceIndex, ReadonlyMap<FeatureId, HistorySpans>>();
 const plainIntervalsBySource = new WeakMap<HistorySpans, readonly TimeInterval[]>();
 const plainOwnerBySource = new WeakMap<HistorySpans, boolean>();
@@ -512,7 +603,7 @@ function isPlainOwner(source: HistorySpans, owner: FeatureId): boolean {
   return plain;
 }
 
-/** 記録 `histories` の区間の索引（同じ地物の系列が重複すれば、断面と同じく先の系列を使う）。 */
+/** 記録 `histories` の区間の索引。同じ地物の履歴が重複していれば、先のものを使う。 */
 export function existenceIndexOf(histories: readonly FeatureHistory[], calendar: Calendar): ExistenceIndex {
   let byCalendar = indexByHistories.get(histories);
   if (byCalendar === undefined) {
@@ -523,6 +614,7 @@ export function existenceIndexOf(histories: readonly FeatureHistory[], calendar:
   if (known !== undefined) return known;
   const spansOf = new Map<FeatureId, RecordSpan[]>();
   const pointingAt = new Map<FeatureId, PointingRecord[]>();
+  const endingWithChildren = new Set<FeatureId>();
   const plainSources = new Map<FeatureId, HistorySpans>();
   for (const h of firstOwnerHistories(histories)) {
     const previous = spansByHistory.get(h);
@@ -538,13 +630,14 @@ export function existenceIndexOf(histories: readonly FeatureHistory[], calendar:
       const list = spansOf.get(featureId);
       if (list === undefined) spansOf.set(featureId, [span]);
       else list.push(span);
+      if (span.endsWithChildren) endingWithChildren.add(featureId);
       if (span.parentId === undefined) continue;
       const pointing = pointingAt.get(span.parentId);
       if (pointing === undefined) pointingAt.set(span.parentId, [{ childId: featureId, span }]);
       else pointing.push({ childId: featureId, span });
     }
   }
-  const index: ExistenceIndex = { calendar, spansOf, pointingAt };
+  const index: ExistenceIndex = { calendar, spansOf, pointingAt, endingWithChildren };
   if (plainSources.size > 0) plainSourcesByIndex.set(index, plainSources);
   byCalendar.set(calendar, index);
   return index;
@@ -567,6 +660,158 @@ function memoOf(index: ExistenceIndex): IntervalMemo {
   return memo;
 }
 
+/** 記録が途切れる区間。記録の終わりから、次の記録の始まりまで。 */
+function gapsAfter(recorded: readonly TimeInterval[]): readonly TimeInterval[] {
+  return recorded.flatMap(({ end }, i) => (end === null ? [] : [{ start: end, end: recorded[i + 1]?.start ?? null }]));
+}
+
+interface EndedWithParent {
+  /** 地物ごとの、上位領域と一緒に終わったままの区間。 */
+  readonly ended: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
+  /** 地物ごとの、下位領域も一緒に終わらせる区間（終わる年から、自分が戻る年まで）。 */
+  readonly ending: ReadonlyMap<FeatureId, readonly TimeInterval[]>;
+}
+
+const endedByIndex = new WeakMap<ExistenceIndex, EndedWithParent>();
+const NO_INTERVALS: readonly TimeInterval[] = [];
+
+/**
+ * 地物 `id` が、上位領域と一緒に終わったままの区間（決まり 6）。古い順で、重ならない。
+ * 自分の記録が途切れている年も、次に始まる年まで含む。
+ */
+export function endedWithParentIntervals(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
+  return endedWithParentOf(index)?.ended.get(id) ?? NO_INTERVALS;
+}
+
+/**
+ * 地物 `id` の歴史の錨を `at` で分けるときに、実際に分ける年。上位領域と一緒に終わったままの年
+ * なら、再び存在する年を返す（存在しなければ null）。終わったままの年で分けると、その年に始まる
+ * 歴史の錨ができ、その年から再び存在すると読まれる（決まり 6）。
+ */
+export function splitTimeOf(
+  histories: readonly FeatureHistory[], id: FeatureId, at: TimePoint, calendar: Calendar,
+): TimePoint | null {
+  if (!hasEndWithChildren(histories)) return at;
+  const within = endedWithParentIntervals(existenceIndexOf(histories, calendar), id).find((iv) => insideAny(at, [iv], calendar));
+  return within === undefined ? at : within.end;
+}
+
+/**
+ * 地物 `ids` が、上位領域と一緒に終わる年と戻る年。並べ替えない。自分の記録の境目ではない年に、
+ * 現れたり消えたりする。
+ */
+export function endedWithParentTimes(
+  histories: readonly FeatureHistory[], ids: Iterable<FeatureId>, calendar: Calendar,
+): readonly TimePoint[] {
+  if (!hasEndWithChildren(histories)) return [];
+  const index = existenceIndexOf(histories, calendar);
+  return [...ids].flatMap((id) =>
+    endedWithParentIntervals(index, id).flatMap(({ start, end }) => (end === null ? [start] : [start, end])));
+}
+
+/** 編集の前後で変わった、上位領域と一緒に終わったままの区間。 */
+export interface EndedWithParentChange {
+  readonly featureId: FeatureId;
+  /** 新しく終わったままになった区間と、終わったままでなくなった区間。 */
+  readonly ended: readonly TimeInterval[];
+  readonly returned: readonly TimeInterval[];
+}
+
+/** 編集の前後で、{@link endedWithParentIntervals} が変わった地物。 */
+export function endedWithParentDiff(
+  before: readonly FeatureHistory[], after: readonly FeatureHistory[], calendar: Calendar,
+): readonly EndedWithParentChange[] {
+  if (before === after || (!hasEndWithChildren(before) && !hasEndWithChildren(after))) return [];
+  const [was, now] = [existenceIndexOf(before, calendar), existenceIndexOf(after, calendar)];
+  return [...new Set([...was.spansOf.keys(), ...now.spansOf.keys()])].flatMap((featureId) => {
+    const [a, b] = [endedWithParentIntervals(was, featureId), endedWithParentIntervals(now, featureId)];
+    const ended = subtractIntervals(b, a, calendar);
+    const returned = subtractIntervals(a, b, calendar);
+    return ended.length + returned.length === 0 ? [] : [{ featureId, ended, returned }];
+  });
+}
+
+/** 地物 `id` が、下位領域も一緒に終わらせる区間（決まり 6）。終わる年から、自分が戻る年まで。 */
+export function endingChildrenIntervals(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
+  return endedWithParentOf(index)?.ending.get(id) ?? NO_INTERVALS;
+}
+
+/**
+ * 中身が同じで続く歴史の錨 `entry` を、1 つ古い `older` とまとめてよいかの判定。印がどの記録にも
+ * 無ければ undefined（いつでもまとめてよい）。
+ *
+ * 上位領域が下位領域ごと終わったままの年に始まる歴史の錨は、その年から戻るという記録である
+ * （決まり 6）。まとめると終わったままになる。ほかは、まとめてもどの地物の
+ * {@link EndedWithParent} も変わらないので、続けて何本まとめても同じ索引で答えられる。
+ */
+export function joinableAnchors(
+  histories: readonly FeatureHistory[], calendar: Calendar,
+): ((older: AnchorEntry, entry: AnchorEntry) => boolean) | undefined {
+  if (!hasEndWithChildren(histories)) return undefined;
+  return (older, entry) => !entry.anchor.snapshot.features.some((f) => {
+    const parentId = parentOf(f);
+    return parentId !== undefined && endingChildrenIntervals(existenceIndexOf(histories, calendar), parentId).some(({ start, end }) =>
+      compare(start, older.start, calendar) > 0 && compare(start, entry.start, calendar) <= 0 &&
+      (end === null || compare(end, entry.start, calendar) > 0));
+  });
+}
+
+function endedWithParentOf(index: ExistenceIndex): EndedWithParent | undefined {
+  if (index.endingWithChildren.size === 0) return undefined;
+  let read = endedByIndex.get(index);
+  if (read === undefined) endedByIndex.set(index, (read = collectEndedWithParent(index)));
+  return read;
+}
+
+/** 印のある終わりを古い順に見て、その年に指していた記録を下へたどる。 */
+function collectEndedWithParent(index: ExistenceIndex): EndedWithParent {
+  const { calendar } = index;
+  const recordedOf = (id: FeatureId): readonly TimeInterval[] =>
+    mergeIntervals((index.spansOf.get(id) ?? []).map((s) => s.interval), calendar);
+  const endings = [...index.endingWithChildren].flatMap((id) =>
+    gapsAfter(recordedOf(id)).filter((gap) => (index.spansOf.get(id) ?? []).some((s) =>
+      s.endsWithChildren && compare(s.interval.end!, gap.start, calendar) === 0)).map((gap) => ({ id, gap })));
+  endings.sort((a, b) => compare(a.gap.start, b.gap.start, calendar));
+
+  const ended = new Map<FeatureId, TimeInterval[]>();
+  const ending = new Map<FeatureId, TimeInterval[]>();
+  const push = (to: Map<FeatureId, TimeInterval[]>, id: FeatureId, interval: TimeInterval): void => {
+    const list = to.get(id);
+    if (list === undefined) to.set(id, [interval]);
+    else list.push(interval);
+  };
+  for (const { id: root, gap } of endings) {
+    // 自分も上位領域と一緒に先に終わっていれば、この年に終わるのではない。
+    if (insideAny(gap.start, ended.get(root) ?? [], calendar)) continue;
+    const at = gap.start;
+    const seen = new Set<FeatureId>([root]);
+    const queue: { readonly id: FeatureId; readonly until: TimePoint | null }[] = [{ id: root, until: gap.end }];
+    for (const { id, until } of queue) {
+      push(ending, id, { start: at, end: until });
+      for (const { childId, span } of index.pointingAt.get(id) ?? []) {
+        const { start, end } = span.interval;
+        if (seen.has(childId) || compare(start, at, calendar) >= 0 || !isWithin(at, start, end, calendar)) continue;
+        seen.add(childId);
+        let back = until;
+        if (end !== null && !endsBefore(until, end, calendar)) {
+          // 自分の記録もここで途切れるなら、次に始まる年まで。続くなら、次の歴史の錨で戻る。
+          const own = gapsAfter(recordedOf(childId)).find((g) => compare(g.start, end, calendar) === 0);
+          back = own === undefined ? end : own.end;
+        }
+        push(ended, childId, { start: at, end: back });
+        queue.push({ id: childId, until: back });
+      }
+    }
+  }
+  return { ended, ending };
+}
+
+/** 区間 `intervals` から、`id` が上位領域と一緒に終わったままの区間を除く。 */
+function withoutEnded(index: ExistenceIndex, id: FeatureId, intervals: readonly TimeInterval[]): readonly TimeInterval[] {
+  const ended = endedWithParentIntervals(index, id);
+  return ended.length === 0 ? intervals : subtractIntervals(intervals, ended, index.calendar);
+}
+
 /** 地物 `id` の記録が集約地物である区間（古い順・重ならない。存在するかは問わない）。 */
 export function aggregateRecordIntervals(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
   const out: TimeInterval[] = [];
@@ -575,24 +820,23 @@ export function aggregateRecordIntervals(index: ExistenceIndex, id: FeatureId): 
 }
 
 /**
- * 集約地物 `id` が解散している区間（決まり 3 の (c)）: 記録（種類によらない）が途切れている区間のうち、直前の記録が
- * 集約地物のものと、途切れの始まりの年ちょうどから `id` を指す直轄領の記録が始まるもの。記録がより新しい年に
- * 戻らなければ終了なし。直轄領の記録の始まりは、連続する歴史の錨を連結して判定する（途中で分割しても結果は
- * 変わらない）。
+ * 集約地物 `id` が解散している区間（決まり 3 の (c)）。直轄領の記録の始まりは、続く
+ * 歴史の錨をつないで見るので、途中で分割しても変わらない。上位領域と一緒に終わったままの年も、
+ * 同じように扱う（決まり 6）。
  */
 export function dissolvedIntervalsOf(index: ExistenceIndex, id: FeatureId): readonly TimeInterval[] {
   const { calendar } = index;
   const spans = index.spansOf.get(id) ?? [];
-  const recorded = mergeIntervals(spans.map((s) => s.interval), calendar);
-  return recorded.flatMap(({ end }, i): TimeInterval[] => {
-    if (end === null) return [];
-    const endsAsAggregate = spans.some((s) =>
-      s.kind === FEATURE_KIND.Aggregate && s.interval.end !== null && compare(s.interval.end, end, calendar) === 0);
-    return endsAsAggregate || directDomainStartsAt(index, id, end) ? [{ start: end, end: recorded[i + 1]?.start ?? null }] : [];
-  });
+  const dissolved = gapsAfter(mergeIntervals(spans.map((s) => s.interval), calendar)).filter(({ start: end }) =>
+    spans.some((s) =>
+      s.kind === FEATURE_KIND.Aggregate && s.interval.end !== null && compare(s.interval.end, end, calendar) === 0) ||
+    directDomainStartsAt(index, id, end));
+  const ended = endedWithParentIntervals(index, id);
+  if (ended.length === 0) return dissolved;
+  return mergeIntervals([...dissolved, ...intersectIntervals(aggregateRecordIntervals(index, id), ended, calendar)], calendar);
 }
 
-/** `parentId` を指す直轄領の記録（地物ごとに、続く歴史の錨をつないだもの）が、`at` ちょうどから始まるか。 */
+/** `parentId` を指す直轄領の記録が、`at` ちょうどから始まるか。 */
 function directDomainStartsAt(index: ExistenceIndex, parentId: FeatureId, at: TimePoint): boolean {
   const { calendar } = index;
   const own = (index.pointingAt.get(parentId) ?? []).filter(({ span }) => span.directDomainOf === parentId);
@@ -610,20 +854,26 @@ export interface DirectDomainReading {
   readonly attached: readonly TimeInterval[];
   /** (c) 上位領域が解散していて、ふつうの最上位の地物として存在する区間。 */
   readonly released: readonly TimeInterval[];
-  /** (b)・(d) 記録はあるが存在しない区間。 */
+  /**
+   * 記録はあるが存在しない区間（決まり 3 の (b)・(d)）。上位領域と一緒に終わったままの区間は
+   * 入れない。
+   */
   readonly absent: readonly TimeInterval[];
 }
 
-function readDirectDomainSpan(index: ExistenceIndex, interval: TimeInterval, parentId: FeatureId): DirectDomainReading {
+function readDirectDomainSpan(
+  index: ExistenceIndex, id: FeatureId, interval: TimeInterval, parentId: FeatureId,
+): DirectDomainReading {
   const { calendar } = index;
-  const attached = intersectIntervals([interval], aggregateRecordIntervals(index, parentId), calendar);
-  const released = intersectIntervals([interval], dissolvedIntervalsOf(index, parentId), calendar);
-  return { attached, released, absent: subtractIntervals([interval], [...attached, ...released], calendar) };
+  const standing = withoutEnded(index, id, [interval]);
+  const attached = intersectIntervals(standing, withoutEnded(index, parentId, aggregateRecordIntervals(index, parentId)), calendar);
+  const released = intersectIntervals(standing, dissolvedIntervalsOf(index, parentId), calendar);
+  return { attached, released, absent: subtractIntervals(standing, [...attached, ...released], calendar) };
 }
 
 /**
- * 地物 `id` の、直轄領の印がある記録の読み取り結果（古い順・重ならない）。`parentId` を渡すと、その上位領域を指す
- * 記録だけを対象にする。印のない記録と集約地物の記録は含まれない。
+ * 地物 `id` の、直轄領の印がある記録の読み取り結果。古い順で、重ならない。`parentId` を渡すと、
+ * その上位領域を指す記録だけを見る。
  */
 export function directDomainReading(index: ExistenceIndex, id: FeatureId, parentId?: FeatureId): DirectDomainReading {
   const attached: TimeInterval[] = [];
@@ -631,7 +881,7 @@ export function directDomainReading(index: ExistenceIndex, id: FeatureId, parent
   const absent: TimeInterval[] = [];
   for (const s of index.spansOf.get(id) ?? []) {
     if (s.directDomainOf === undefined || (parentId !== undefined && s.directDomainOf !== parentId)) continue;
-    const read = readDirectDomainSpan(index, s.interval, s.directDomainOf);
+    const read = readDirectDomainSpan(index, id, s.interval, s.directDomainOf);
     attached.push(...read.attached);
     released.push(...read.released);
     absent.push(...read.absent);
@@ -644,33 +894,33 @@ export function directDomainReading(index: ExistenceIndex, id: FeatureId, parent
   };
 }
 
-/** 集約地物の記録のほかで存在する区間（決まり 1・3。ほかの地物の存在を読まない）。 */
+/** 集約地物の記録のほかで存在する区間（決まり 1・3・6。下位領域の存在を読まない）。 */
 function plainExistence(index: ExistenceIndex, id: FeatureId): TimeInterval[] {
   const out: TimeInterval[] = [];
   for (const s of index.spansOf.get(id) ?? []) {
     if (s.kind === FEATURE_KIND.Aggregate) continue;
     if (s.directDomainOf === undefined) {
-      out.push(s.interval);
+      out.push(...withoutEnded(index, id, [s.interval]));
       continue;
     }
-    const { attached, released } = readDirectDomainSpan(index, s.interval, s.directDomainOf);
+    const { attached, released } = readDirectDomainSpan(index, id, s.interval, s.directDomainOf);
     out.push(...attached, ...released);
   }
   return out;
 }
 
-/** 決まり 2 の 1 段: 下位領域の存在を `existenceOf` で読み、`id` の存在する区間を出す。 */
+/** 決まり 2 の 1 段。下位領域の存在から、`id` の存在する区間を出す。 */
 function existenceStep(
   index: ExistenceIndex,
   id: FeatureId,
   existenceOf: (childId: FeatureId) => readonly TimeInterval[],
 ): readonly TimeInterval[] {
   const out = plainExistence(index, id);
-  const asAggregate = aggregateRecordIntervals(index, id);
+  const asAggregate = withoutEnded(index, id, aggregateRecordIntervals(index, id));
   if (asAggregate.length > 0) {
     const counted: TimeInterval[] = [];
     for (const { childId, span } of index.pointingAt.get(id) ?? []) {
-      if (span.kind !== FEATURE_KIND.Aggregate) counted.push(span.interval);
+      if (span.kind !== FEATURE_KIND.Aggregate) counted.push(...withoutEnded(index, childId, [span.interval]));
       else counted.push(...intersectIntervals([span.interval], existenceOf(childId), index.calendar));
     }
     out.push(...intersectIntervals(asAggregate, mergeIntervals(counted, index.calendar), index.calendar));
@@ -686,8 +936,8 @@ function sameIntervals(a: readonly TimeInterval[], b: readonly TimeInterval[], c
 }
 
 /**
- * 集約地物の記録を持つすべての地物を、決まり 2 を満たす最小の解まで繰り返し計算する（所属が年をまたいで
- * 循環する記録のとき。どの地物も存在しない状態から始め、変化しなくなるまで広げる）。
+ * すべての集約地物の区間を、変わらなくなるまで繰り返し求める。所属関係が年をまたいで循環する
+ * 記録のときに使う。どれも存在しない状態から始める。
  */
 function solveAll(index: ExistenceIndex, memo: IntervalMemo): void {
   const ids = [...index.spansOf.keys()].filter((id) => aggregateRecordIntervals(index, id).length > 0);
@@ -714,7 +964,7 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
   const known = memo.done.get(featureId);
   if (known !== undefined) return known;
   const source = plainSourcesByIndex.get(index)?.get(featureId);
-  if (source !== undefined) {
+  if (source !== undefined && endedWithParentIntervals(index, featureId).length === 0) {
     let plain = plainIntervalsBySource.get(source);
     if (plain === undefined) {
       plain = mergeIntervals(source.records.map(({ span }) => span.interval), index.calendar);
@@ -729,13 +979,12 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
     memo.done.set(featureId, plain);
     return plain;
   }
-  // 集約の記録が無ければ子をたどらない。新しい索引でも巡回の道具を作らずに済む。
+  // 集約地物の記録が無ければ、下位領域をたどらない。
   const spans = index.spansOf.get(featureId) ?? [];
   if (!spans.some(s => s.kind === FEATURE_KIND.Aggregate)) {
     const intervals = plainExistence(index, featureId);
-    // effectiveEnd は有効な次の始まりをそのまま返す。すべてが同じ境界のオブジェクトでつながるなら、
-    // 正の長さの区間の昇順と連続性が証明済みなので並べ直す必要がない。切れ目・別の表記・
-    // 重複系列などがある場合は、従来の暦による全体比較へ戻す。
+    // 全部の区間が同じ境目でつながっていれば、並べ直しは要らない。切れ目や重複があれば、
+    // 暦で比べて並べる。
     const first = intervals[0];
     const last = intervals[intervals.length - 1];
     const plain = first !== undefined && last !== undefined &&
@@ -745,8 +994,8 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
     memo.done.set(featureId, plain);
     return plain;
   }
-  // 下から順に計算する。循環を検出したら、途中の結果を破棄してすべてまとめて計算する（たどる順に
-  // 依存しない結果にする）。
+  // 下から順に求める。循環を見つけたら、途中の結果を捨てて全部をまとめて求める。たどる順で結果が
+  // 変わらないようにするため。
   const visiting = new Set<FeatureId>();
   let cycle = false;
   const visit = (id: FeatureId): readonly TimeInterval[] => {
@@ -769,8 +1018,8 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
 }
 
 /**
- * `at` の年に、記録上で上位領域として `parentId` を指している地物（記録の並び順。重複は除く）。その年に存在しない
- * 下位領域も含む。`parentId` の記録がその年に集約地物かは確認しない（呼び出し側が、集約地物の年に限って呼ぶ）。
+ * `at` の年に、記録上で `parentId` を上位領域として指している地物。その年に存在しないものも含む。
+ * `parentId` がその年に集約地物かは確かめない。
  */
 export function recordedChildrenAt(index: ExistenceIndex, parentId: FeatureId, at: TimePoint): readonly FeatureId[] {
   const out = new Set<FeatureId>();
@@ -780,7 +1029,7 @@ export function recordedChildrenAt(index: ExistenceIndex, parentId: FeatureId, a
   return [...out];
 }
 
-/** {@link recordedChildrenAt} の区間の形: `intervals` のどこかの年に、記録の上で `parentId` を上位領域に指している地物。 */
+/** `intervals` のどこかの年に、記録で `parentId` を上位領域に指している地物。 */
 export function recordedChildrenWithin(
   index: ExistenceIndex,
   parentId: FeatureId,
@@ -805,26 +1054,26 @@ export function existingChildIntervals(
 }
 
 /**
- * 地物 `childId` が、上位領域の下位領域として数えられる区間（決まり 2。集約地物でない記録は記録があれば、集約地物の
- * 記録はそれ自身が存在すれば数える。どの上位領域を指しているかは問わない）。所属変更の前の予告が、変更後の
- * 上位領域の存在を判定するのに使う（`affiliation/parent-carry.ts` の `upcomingParentAbsence`）。
+ * 地物 `childId` が、上位領域の下位領域として数えられる区間（決まり 2）。どの上位領域を
+ * 指しているかは問わない。
  */
 export function countedAsChildIntervals(index: ExistenceIndex, childId: FeatureId): readonly TimeInterval[] {
   const out: TimeInterval[] = [];
-  for (const s of index.spansOf.get(childId) ?? []) if (s.kind !== FEATURE_KIND.Aggregate) out.push(s.interval);
+  for (const s of index.spansOf.get(childId) ?? []) if (s.kind !== FEATURE_KIND.Aggregate) out.push(...withoutEnded(index, childId, [s.interval]));
   out.push(...intersectIntervals(aggregateRecordIntervals(index, childId), existenceIntervals(index, childId), index.calendar));
   return mergeIntervals(out, index.calendar);
 }
 
 /**
- * 記録があるのに存在しない理由。`no-children` は、集約地物の記録で、数えられる下位領域が 1 つも無い（決まり 2）。
- * `parent-not-aggregate` は、直轄領の記録で、上位領域の記録がその年に集約地物として無く、解散の年でもない（決まり 3 の (b)・(d)）。
+ * 記録があるのに存在しない理由。`no-children` は、集約地物に数えられる下位領域が無い（決まり
+ * 2）。`parent-not-aggregate` は、直轄領の上位領域が集約地物として記録されていない（決まり 3 の
+ * (b)・(d)）。
  */
 export type RecordedAbsenceCause = 'no-children' | 'parent-not-aggregate';
 
 /**
- * `at` の年に、地物 `featureId` の記録があるのに存在しない理由。存在する年と、記録のない年（開始前・終了後・記録の
- * 途切れ）は null。画面で「終了年で終わった」と「記録はあるが読み取りで存在しない」を区別して表示するのに使う。
+ * `at` の年に、地物 `featureId` の記録があるのに存在しない理由。存在する年、記録の無い年、
+ * 上位領域と一緒に終わったままの年は null。
  */
 export function recordedAbsenceCauseAt(
   index: ExistenceIndex,
@@ -832,7 +1081,7 @@ export function recordedAbsenceCauseAt(
   at: TimePoint,
 ): RecordedAbsenceCause | null {
   const calendar = index.calendar;
-  if (existenceIntervals(index, featureId).some((iv) => isWithin(at, iv.start, iv.end, calendar))) return null;
+  if (insideAny(at, [...existenceIntervals(index, featureId), ...endedWithParentIntervals(index, featureId)], calendar)) return null;
   for (const s of index.spansOf.get(featureId) ?? []) {
     if (!isWithin(at, s.interval.start, s.interval.end, calendar)) continue;
     if (s.kind === FEATURE_KIND.Aggregate) return 'no-children';
@@ -859,10 +1108,7 @@ export interface ExistenceChange {
   readonly whole: boolean;
 }
 
-/**
- * 地物 `ids` における、記録 `before` から `after` への存在の差分（変化した地物だけを返す）。操作前の予告と
- * 確定後の通知は、どちらもこの関数から算出する。
- */
+/** 記録を `before` から `after` に変えたときの、地物 `ids` の存在の違い。変わった地物だけを返す。 */
 export function existenceDiff(
   before: ExistenceIndex,
   after: ExistenceIndex,

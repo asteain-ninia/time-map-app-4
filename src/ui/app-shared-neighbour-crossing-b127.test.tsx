@@ -1,9 +1,8 @@
 // B127: 隣と共有する頂点を引いて、隣の輪郭が自己交差しても、重なりの解決を開く。解決後の形に交差が残れば拒否し、
 // 残らなければ確定する。App 全体を描画し、画面の操作から確認する（実機は `e2e/inc8e-drag-conflict.spec.ts`）。
 
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
 
 import { withAutoColorEnabled } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -11,25 +10,13 @@ import { serialize, type DomainProject } from '../domain/persistence/index';
 
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
-import type { SessionStore } from './state/store';
+import { latestStore } from './fixtures-store-capture';
 import { RING_BREAK_PHRASE_TEXT } from './strings';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
-// 画面を丸ごと描くので、PC が混んでいると 1 件が既定の 5 秒を超える。
-vi.setConfig({ testTimeout: 30_000 });
-afterEach(cleanup);
 
 const A = leafTile('a', -20, -10, 20, 20);
 const B = leafTile('b', 0, -10, 20, 20, undefined, [A]);
@@ -42,7 +29,7 @@ async function pullSharedCorner(to: readonly [number, number]): Promise<AppBench
       { year: 1000, features: [{ ...feature, color: withAutoColorEnabled(feature.color, false) }], vertices },
     ])),
   };
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(latestStore, project);
   await app.moveTo(1000);
   await app.click('mode-view');
   act(() => app.store.getState().setActiveFeature(fid('a')));

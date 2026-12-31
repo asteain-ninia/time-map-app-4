@@ -1,6 +1,8 @@
-// 作図ツールが仮の線や強調表示を地図に渡す出力先を、レンダラーの参照から生成する hook。
-// 地図のマウント前は参照が null であるため、どの出力先も何もしない。
-// `App.tsx` から 1 か所だけ呼ばれる。
+// 作図ツールが仮の線や強調を地図に渡す出力先を、レンダラーの参照から作る hook。地図のマウント前は
+// 何もしない。
+//
+// `drawKnife` の枠は、同時に使われないツール（分割・結合・所属変更・輪郭・穴あけ）が共有し、
+// `[]` を渡して消す。
 
 import { useMemo, type MutableRefObject } from 'react';
 import type { AddHostPorts } from '../add/host-ports';
@@ -40,12 +42,6 @@ export function useToolDrawSinks(rendererRef: MutableRefObject<AddHostPorts | nu
     }),
     [],
   );
-  // HB3-15(c): 合体（結合）および所属変更の対象強調用の出力先。
-  // レンダラーの単一のツールオーバーレイ枠（`drawKnife`）を共有する。
-  // 分割ツール・合体（結合）・所属変更は排他的なツールなので同時に使われることはなく、
-  // 未選択時やリセット時には `[]` を渡して強調表示を消去する（教訓 5.2 / 5.18）。
-  // いずれも ref 経由で最新のレンダラーを参照し、地図のマウント前は何もしない。
-  // これは `drawSink` や `knifeDrawSink` と同じ遅延バインドの形式である。
   const mergeDrawSink: MergeDrawSink = useMemo(
     () => ({
       drawHighlight(primitives: readonly DrawPrimitive[]): void {
@@ -62,10 +58,6 @@ export function useToolDrawSinks(rendererRef: MutableRefObject<AddHostPorts | nu
     }),
     [],
   );
-  // U25: リング編集の仮表示オーバーレイ用の出力先。同じツールオーバーレイ枠（`drawKnife`）を
-  // 共有する。リング編集・分割ツール・合体（結合）・所属変更は排他的なツールなので同時に
-  // 使われることはない。作成中の形がないときやリセット時には `[]` を渡してオーバーレイを消去する
-  // （教訓 5.2 / 5.18）。
   const ringEditDrawSink: RingEditDrawSink = useMemo(
     () => ({
       drawRingEdit(primitives: readonly DrawPrimitive[]): void {
@@ -74,10 +66,6 @@ export function useToolDrawSinks(rendererRef: MutableRefObject<AddHostPorts | nu
     }),
     [],
   );
-  // U27: 穴あけの仮領域オーバーレイ用の出力先。同じツールオーバーレイ枠（`drawKnife`）を共有する。
-  // 穴あけ・リング編集・分割ツール・合体（結合）・所属変更は排他的なツールなので同時に
-  // 使われることはない。領域が空のときやリセット時には `[]` を渡してオーバーレイを消去する（教訓
-  // 5.2 / 5.18）。
   const drillDrawSink: DrillDrawSink = useMemo(
     () => ({
       drawDrill(primitives: readonly DrawPrimitive[]): void {
@@ -86,12 +74,8 @@ export function useToolDrawSinks(rendererRef: MutableRefObject<AddHostPorts | nu
     }),
     [],
   );
-  // U37: 永続的な測量レイヤー用の出力先（FR-14 / FR-15）。
-  // 共有のツールオーバーレイ枠（`drawKnife`）は意図的に使用しない。
-  // 確定済みの測量線は、他ツールによるオーバーレイ更新や `[]` による消去の影響を受けず、
-  // 測量モード終了後も表示を維持する必要がある（FR-15）。
-  // レンダラーはこれらを専用枠（host-ports の `drawSurvey`）に保持し、編集ハンドルやツール
-  // オーバーレイの下に合成して描画する。
+  // 確定済みの測量線は、ほかのツールの更新や `[]` で消えてはならず、測量を終えても残る。そのため、
+  // 共有の `drawKnife` ではなく専用の枠 `drawSurvey` を使う。
   const surveyDrawSink: SurveyDrawSink = useMemo(
     () => ({
       drawSurvey(primitives: readonly DrawPrimitive[]): void {

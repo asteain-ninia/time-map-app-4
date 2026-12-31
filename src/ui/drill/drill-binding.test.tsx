@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 
 import { createLiveDrillBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
+import { addSnapshotOf } from '../fixtures-added-shapes';
+import { project } from '../fixtures-project';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { featuresAt } from '../live-lookup';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
@@ -19,25 +21,9 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
 import { createCoordinate } from '../../domain/coordinate';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import type { AddSnapshot } from '../../domain/add/index';
 import { drillOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
-
-function emptyProject(): DomainRoot {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** A solid [0,20]² territory leaf + its store. */
 function targetLeaf(): { feature: LeafFeature; vertices: Vertex[] } {
@@ -59,10 +45,6 @@ function targetLeaf(): { feature: LeafFeature; vertices: Vertex[] } {
   return { feature, vertices };
 }
 
-function addSnapshot(feature: LeafFeature, vertices: Vertex[]): AddSnapshot {
-  return { feature, vertices, sharedCandidateIds: new Map() };
-}
-
 let counter = 0;
 const ids = {
   nextFeatureId: () => asFeatureId(`nf-${counter++}`),
@@ -73,10 +55,10 @@ const ids = {
 describe('createLiveDrillBinding — a contained drill commits: new feature born + original holed', () => {
   it('drillRegion → toEditProposal → binding.startProcess commits, creating the new feature as ONE undo unit', () => {
     const target = targetLeaf();
-    const root: DomainRoot = applyAddProposal(emptyProject(), {
+    const root: DomainRoot = applyAddProposal(project([]), {
       featureId: target.feature.id,
       anchorTime: timePointYear(1000),
-      snapshot: addSnapshot(target.feature, target.vertices),
+      snapshot: addSnapshotOf(target.feature, target.vertices),
     });
     expect(root.histories).toHaveLength(1);
 
@@ -94,7 +76,7 @@ describe('createLiveDrillBinding — a contained drill commits: new feature born
     });
     expect(drilled.status).toBe('drilled');
     if (drilled.status !== 'drilled') return;
-    const newFeatureId = drilled.newFeatureId;
+    const newFeatureId = drilled.proposal.newFeature.id;
     expect(newFeatureId).not.toBe(target.feature.id);
 
     const binding = createLiveDrillBinding({

@@ -2,34 +2,23 @@
 // 確定・元に戻す・やり直し・不整合の検査まで確認する。
 import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { withAutoColorEnabled } from '../domain/attributes';
 import { fid } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, withLeafShape } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
-import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
+import { serialize, type DomainProject } from '../domain/persistence/index';
 import { createHoleRing, createShape, createTerritoryRing, POLE_SIDE, type Ring } from '../domain/ring';
-import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, expectConsistent } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { hist, leafOf, project, verts } from './fixtures-vanish-shape';
 import { featureByIdAt } from './live-lookup';
 import { RING_EDIT_STRINGS, RING_REJECT_MESSAGES } from './ring-edit/strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -51,7 +40,7 @@ function capRoot(hole: boolean, years: readonly number[] = [1000]): DomainProjec
 }
 
 async function open(root: DomainProject, year = 1000): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, root);
+  const app = await mountApp(latestStore, root);
   await app.moveTo(year);
   await app.click('mode-view'); // 開いた直後は閲覧のみなので、編集モードにする。
   await app.click('tool-edit.ring');
@@ -66,11 +55,6 @@ const ringsAt = (root: DomainProject, year = 1000): readonly Ring[] => {
   const feature = featureByIdAt(root, timePointYear(year), fid('A'));
   return feature?.kind === FEATURE_KIND.Leaf ? feature.shape.rings : [];
 };
-function expectClean(root: DomainProject): void {
-  const checked = checkConsistency(root, getCalendar('gregorian'));
-  expect(checked.inconsistencies).toEqual([]);
-  expect(checked.notices ?? []).toEqual([]);
-}
 async function expectUndoable(app: AppBench, start: DomainProject): Promise<void> {
   const after = saved(domainOf(app));
   await app.key('z', { ctrlKey: true, code: 'KeyZ' });
@@ -99,7 +83,7 @@ describe('一周の国に穴・飛び地を追加する', () => {
     await app.click('ring-edit-confirm');
     expect(ringsAt(domainOf(app))).toHaveLength(2);
     expect(ringsAt(domainOf(app))[1]).toMatchObject({ kind: 'hole', circlingSide: North });
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
     await expectUndoable(app, start);
   });
 
@@ -113,7 +97,7 @@ describe('一周の国に穴・飛び地を追加する', () => {
     expect(ringsAt(domainOf(app), 1500)).toHaveLength(1);
     expect(domainOf(app).histories[0]!.series.entries[1]!.anchor.snapshot).toEqual(newer!.anchor.snapshot);
     expect(app.text('statusbar-result')).toContain('1500年');
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 
   it('一周の穴の中に一周の飛び地、国の外に南極側の一周の飛び地を追加できる', async () => {
@@ -134,7 +118,7 @@ describe('一周の国に穴・飛び地を追加する', () => {
     await app.click('ring-edit-flip-circling-side');
     await app.click('ring-edit-confirm');
     expect(ringsAt(domainOf(app))).toHaveLength(4);
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 
   it('外周からはみ出す一周の穴と、ほかの穴と重なる穴は、普通の穴と同じ言い方で断る', async () => {
@@ -165,7 +149,7 @@ describe('一周の国に穴・飛び地を追加する', () => {
     expect(ringsAt(domainOf(app)).map((r) => [r.kind, r.circlingSide])).toEqual([
       ['territory', North], ['hole', undefined], ['territory', undefined],
     ]);
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 
   it('隣の面の頂点へ吸着した一周の飛び地は、その頂点を共有して確定する', async () => {
@@ -182,7 +166,7 @@ describe('一周の国に穴・飛び地を追加する', () => {
     const added = ringsAt(domainOf(app))[1]!;
     expect(added).toMatchObject({ kind: 'territory', circlingSide: POLE_SIDE.South });
     expect(added.vertexIds.slice(0, 2)).toEqual(['b0', 'b1']);
-    expectClean(domainOf(app));
+    expectConsistent(domainOf(app));
   });
 
   it('経度の同じ 2 点では一周の輪郭にせず、理由を出す', async () => {
@@ -203,5 +187,5 @@ it('一周の穴を削除すると、元の形に戻る', async () => {
   await tap(app, [[10, 50], [10, 80]]);
   await app.click('ring-delete-impact-confirm');
   expect(ringsAt(domainOf(app)).map((r) => r.id)).toEqual(['T']);
-  expectClean(domainOf(app));
+  expectConsistent(domainOf(app));
 });

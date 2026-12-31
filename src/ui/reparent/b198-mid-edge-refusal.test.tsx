@@ -10,8 +10,6 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchor } from '../../domain/anchor';
-import { createAnchorEntry, resolveAt } from '../../domain/anchor-series';
 import { parentExisting } from '../../domain/affiliation/decision';
 import { AffiliationDirectDomainError } from '../../domain/affiliation/direct-domain-refusal';
 import {
@@ -26,23 +24,25 @@ import { createBasicAttributes, createColorInfo } from '../../domain/attributes'
 import { PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../../domain/consistency/index';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
-import { createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
+import { createLeafFeature, type LeafFeature } from '../../domain/feature';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { MSG_MERGE_OPERATION_NAME } from '../../domain/merge/messages';
 import { quantizeCoordinate } from '../../domain/geometry/quantize';
 import { createIdGeneratorState } from '../../domain/id-generator';
-import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
+import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { buildForest } from '../../domain/hierarchy/forest';
-import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
+import { checkConsistency, type DomainProject } from '../../domain/persistence/index';
 import { findMidEdgeContact } from '../../domain/promotion/mid-edge-contact';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
-import { createLiveAffiliationBinding, createLiveMergeBinding, rejectionOfThrow } from '../consistency-binding';
+import { createLiveAffiliationBinding, createLiveMergeBinding } from '../consistency-binding';
+import { project } from '../fixtures-project';
+import { histOfFaces, recordedFeaturesAt, recordedVerticesAt } from '../fixtures-records';
+import { rejectionOfThrow } from '../rejection-of-throw';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
@@ -103,61 +103,12 @@ function tShape(t1: number, shared: boolean, tag: string, gap = GAP): { kingdom:
   return { kingdom, province };
 }
 
-function history(owner: string, entries: ReadonlyArray<{ readonly year: number; readonly face: Face }>): FeatureHistory {
-  return {
-    featureId: asFeatureId(owner),
-    series: {
-      entries: entries.map((e) =>
-        createAnchorEntry(
-          createAnchor(asAnchorId(`a-${owner}-${String(e.year)}`), {
-            features: [e.face.feature],
-            vertices: createVertexStore(e.face.vertices),
-          }),
-          Y(e.year),
-        ),
-      ),
-    },
-  };
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
-function featuresAt(root: DomainProject, year: number): Feature[] {
-  const out: Feature[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.features);
-  }
-  return out;
-}
-
-function verticesAt(root: DomainProject, year: number): Vertex[] {
-  const out: Vertex[] = [];
-  for (const h of root.histories) {
-    const r = resolveAt(h.series, Y(year), calendar);
-    if (r.kind === 'present') out.push(...r.entry.anchor.snapshot.vertices.byId.values());
-  }
-  return out;
-}
-
 /** 画面と同じ道で、`year` に東州を王国の下位領域にする所属変更。提案で断られたら、その断りの文。 */
 function reparent(root: DomainProject, year: number): ProcessResult<DomainProject> | { readonly proposalRefused: string } {
-  const r = buildAffiliationProposalForTargets(featuresAt(root, year), [PROVINCE], parentExisting(KINGDOM), {
+  const r = buildAffiliationProposalForTargets(recordedFeaturesAt(root, year), [PROVINCE], parentExisting(KINGDOM), {
     idState: createIdGeneratorState(0, 0),
     now: () => 1,
-    vertexStore: createVertexStore(verticesAt(root, year)),
+    vertexStore: createVertexStore(recordedVerticesAt(root, year)),
   });
   if (r.status !== 'proposal') return { proposalRefused: r.message };
   let n = 0;
@@ -192,8 +143,8 @@ function mergeUnderKingdom(root: DomainProject, year: number, targetIds: readonl
     nextRingId: () => asRingId(`mr-${String((n += 1))}`),
   };
   const merge = mergeOnScreen(root, Y(year), {
-    features: featuresAt(root, year),
-    vertices: createVertexStore(verticesAt(root, year)),
+    features: recordedFeaturesAt(root, year),
+    vertices: createVertexStore(recordedVerticesAt(root, year)),
     targetIds: targetIds.map((id) => asFeatureId(id)),
     parentDecision: parentExisting(KINGDOM),
     propertyDecision: { kind: PROPERTY_DECISION.Inherit, sourceId: asFeatureId(targetIds[0]!) },
@@ -216,13 +167,13 @@ describe('頂点が相手の辺の上の点を目盛りへ丸めただけの所�
   it('斜めの辺に沿ったどの位置でも確定し、不整合も、辺の途中に乗ったままの頂点も残らない', () => {
     for (const t of POSITIONS) {
       const { kingdom, province } = tShape(t, false, '', NO_GAP);
-      const result = reparent(project([history('K', [{ year: 1000, face: kingdom }]), history('C1', [{ year: 1000, face: province }])]), 1000);
+      const result = reparent(project([histOfFaces('K', [{ year: 1000, face: kingdom }]), histOfFaces('C1', [{ year: 1000, face: province }])]), 1000);
       expect(refusalOf(result)).toBeNull();
       if ('proposalRefused' in result || result.status !== PROCESS_STATUS.Committed) continue;
       expect(checkConsistency(result.state, calendar).inconsistencies).toEqual([]);
-      const features = featuresAt(result.state, 1000);
+      const features = recordedFeaturesAt(result.state, 1000);
       const direct = features.find((f): f is LeafFeature => f.kind === 'leaf' && f.id !== PROVINCE)!;
-      expect(findMidEdgeContact(direct, buildForest(features), [PROVINCE], createVertexStore(verticesAt(result.state, 1000)))).toBeUndefined();
+      expect(findMidEdgeContact(direct, buildForest(features), [PROVINCE], createVertexStore(recordedVerticesAt(result.state, 1000)))).toBeUndefined();
     }
   });
 });
@@ -233,7 +184,7 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
     const stages = new Set<string>();
     for (const t of POSITIONS) {
       const { kingdom, province } = tShape(t, false, '');
-      const result = reparent(project([history('K', [{ year: 1000, face: kingdom }]), history('C1', [{ year: 1000, face: province }])]), 1000);
+      const result = reparent(project([histOfFaces('K', [{ year: 1000, face: kingdom }]), histOfFaces('C1', [{ year: 1000, face: province }])]), 1000);
       const refusal = refusalOf(result);
       if (refusal === null) {
         // 直轄領を作れた位置は確定する。確定した状態に不整合が無いことを固定する。
@@ -255,7 +206,7 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
     // 文の言う直し方: 王国のその位置に頂点を足し、東州の頂点と共有頂点にする。
     for (const t of POSITIONS) {
       const { kingdom, province } = tShape(t, true, '');
-      const root = project([history('K', [{ year: 1000, face: kingdom }]), history('C1', [{ year: 1000, face: province }])]);
+      const root = project([histOfFaces('K', [{ year: 1000, face: kingdom }]), histOfFaces('C1', [{ year: 1000, face: province }])]);
       expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
       const result = reparent(root, 1000);
       expect(refusalOf(result)).toBeNull();
@@ -273,8 +224,8 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
     const rootWith = (later: { kingdom: Face; province: Face }): DomainProject => {
       const e = early();
       return project([
-        history('K', [{ year: 0, face: e.kingdom }, { year: 3600, face: later.kingdom }]),
-        history('C1', [{ year: 0, face: e.province }, { year: 3600, face: later.province }]),
+        histOfFaces('K', [{ year: 0, face: e.kingdom }, { year: 3600, face: later.kingdom }]),
+        histOfFaces('C1', [{ year: 0, face: e.province }, { year: 3600, face: later.province }]),
       ]);
     };
     const refusals: string[] = [];
@@ -298,7 +249,7 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
     const stages = new Set<string>();
     for (const t of POSITIONS) {
       const { kingdom, province } = tShape(t, false, '');
-      const result = reparent(project([history('K', [{ year: 0, face: kingdom }]), history('C1', [{ year: 0, face: province }])]), 1000);
+      const result = reparent(project([histOfFaces('K', [{ year: 0, face: kingdom }]), histOfFaces('C1', [{ year: 0, face: province }])]), 1000);
       const refusal = refusalOf(result);
       if (refusal === null) continue;
       refusals.push(refusal);
@@ -322,9 +273,9 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
         [String(c2.id), c2.coordinate],
       ]);
       const root = project([
-        history('K', [{ year: 0, face: kingdom }]),
-        history('C1', [{ year: 0, face: province }]),
-        history('C2', [{ year: 0, face: neighbour }]),
+        histOfFaces('K', [{ year: 0, face: kingdom }]),
+        histOfFaces('C1', [{ year: 0, face: province }]),
+        histOfFaces('C2', [{ year: 0, face: neighbour }]),
       ]);
       const refusal = mergeUnderKingdom(root, 1000, ['C1', 'C2']);
       if (refusal !== null) tRefusals.push(refusal);
@@ -339,9 +290,9 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
     const east = face('C1', '東州', [['e0', q(40, 0)], ['e1', q(50, 0)], ['e2', q(50, 10)], ['e3', q(40, 10)]]);
     const east2 = face('C2', '隣州', [['e1', q(50, 0)], ['f1', q(60, 0)], ['f2', q(60, 10)], ['e2', q(50, 10)]]);
     const root = project([
-      history('K', [{ year: 0, face: { feature: broken.feature, vertices: broken.vertices.slice(0, 3) } }]),
-      history('C1', [{ year: 0, face: east }]),
-      history('C2', [{ year: 0, face: east2 }]),
+      histOfFaces('K', [{ year: 0, face: { feature: broken.feature, vertices: broken.vertices.slice(0, 3) } }]),
+      histOfFaces('C1', [{ year: 0, face: east }]),
+      histOfFaces('C2', [{ year: 0, face: east2 }]),
     ]);
     const moved = reparent(root, 1000);
     expect(refusalStageOf(moved)).toBe('proposal');
@@ -351,12 +302,12 @@ describe('B198 — 頂点が相手の辺の途中に乗る形のまま所属変�
     // 同じ壊れた記録が 3600 年にだけあれば、1000 年の結合は 3600 年を言う。
     const sound = face('K', '王国', [['k0', q(0, 0)], ['k1', q(30, 0)], ['k2', q(30, 30)], ['k3', q(0, 30)]]);
     const later = project([
-      history('K', [
+      histOfFaces('K', [
         { year: 0, face: sound },
         { year: 3600, face: { feature: broken.feature, vertices: broken.vertices.slice(0, 3) } },
       ]),
-      history('C1', [{ year: 0, face: east }]),
-      history('C2', [{ year: 0, face: east2 }]),
+      histOfFaces('C1', [{ year: 0, face: east }]),
+      histOfFaces('C2', [{ year: 0, face: east2 }]),
     ]);
     expect(mergeUnderKingdom(later, 1000, ['C1', 'C2'])).toBe(msgAffiliationLaterDirectDomain('3600年', '王国', MSG_MERGE_OPERATION_NAME));
   });

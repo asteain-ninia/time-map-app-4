@@ -3,7 +3,6 @@
 // 名前の欄が開いたときに入れ直す。実際の App と確定の手続きで確認する（差し替えるのは時計と描画の予約だけ）。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createBasicAttributes } from '../domain/attributes';
 import type { ProcessSteps } from '../domain/consistency';
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -12,20 +11,15 @@ import type { DomainProject } from '../domain/persistence';
 import { ADD_STRINGS } from './add/strings';
 import { RESOLVED_STRINGS } from './conflict/strings';
 import { buildEmptyProject } from './file-ops/save-context';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, drainQueue } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import type { StepRunnerOptions } from './shell/process-progress';
 import { readProjectDrawing } from './shell/project-drawing';
-import type { SessionStore } from './state/store';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[], queued: [] as (() => void)[], time: 0 }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    harness.stores.push(store);
-    return store;
-  } };
-});
+const harness = vi.hoisted(() => ({ queued: [] as (() => void)[], time: 0 }));
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.mock('./shell/process-progress', async (importActual) => {
   const actual = await importActual<typeof import('./shell/process-progress')>();
   return { ...actual, runProcessSteps: <T,>(steps: ProcessSteps<T>, options: StepRunnerOptions<T>) =>
@@ -51,21 +45,13 @@ function project(): DomainProject {
   ] };
 }
 
-async function drain(app: AppBench): Promise<void> {
-  for (let pass = 0; harness.queued.length > 0 && pass < 200; pass += 1) {
-    act(() => harness.queued.shift()!());
-    await app.flush();
-  }
-  expect(harness.queued).toHaveLength(0);
-}
-
 const phase = (): string | null => screen.queryByTestId('add-tool')?.getAttribute('data-phase') ?? null;
 const vertexCount = (): string | null => screen.queryByTestId('add-vertex-count')?.textContent ?? null;
 const field = (testId: string): string => (screen.getByTestId(testId) as HTMLInputElement | HTMLSelectElement).value;
 
 /** A国に重なる面を描き、名前・種別・上位領域を入れて［保存］し、重なりの解決の画面が出る所まで進める。 */
 async function toConflictDialog(during?: (app: AppBench) => Promise<void>): Promise<AppBench> {
-  const app = await mountApp(() => harness.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project(), undefined, { waitForCommit: false });
+  const app = await mountApp(latestStore, project(), undefined, { waitForCommit: false });
   await app.moveTo(1200);
   await app.click('mode-view');
   await app.click('tool-add.area');
@@ -78,7 +64,7 @@ async function toConflictDialog(during?: (app: AppBench) => Promise<void>): Prom
   });
   await app.click('add-save');
   if (during !== undefined) await during(app);
-  await drain(app);
+  await drainQueue(app, harness.queued);
   expect(app.has('conflict-dialog')).toBe(true);
   return app;
 }
@@ -175,12 +161,12 @@ describe('B491: 重なりの解決の画面を閉じたら、点を打ってい�
     await app.click('conflict-cancel');
     await app.click('add-complete');
     await app.click('add-save');
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(true);
     act(() => fireEvent.click(document.querySelector('[data-testid="conflict-dialog"] [data-testid^="policy-"]')!));
     await app.flush();
     await app.click('conflict-apply');
-    await drain(app);
+    await drainQueue(app, harness.queued);
     expect(app.has('conflict-dialog')).toBe(false);
     const after = app.store.getState().domain;
     // 新しい面の記録が入る（B国を上位領域に選んだので、B国の直轄領の記録も一緒に増える）。

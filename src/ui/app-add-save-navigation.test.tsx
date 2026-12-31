@@ -1,24 +1,17 @@
 // B446: 実際のAppとU13の段を使い、待ち時間だけ検査が決める。状態行の配線まで見る。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import type { ProcessSteps } from '../domain/consistency';
-import type { DomainProject } from '../domain/persistence';
 import { ADD_STRINGS } from './add/strings';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import type { StepRunnerOptions } from './shell/process-progress';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[], queued: [] as (()=>void)[] }));
-vi.mock('./state/store', async importActual => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
+const captured = vi.hoisted(() => ({ queued: [] as (()=>void)[] }));
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 vi.mock('./shell/process-progress', async importActual => {
   const actual = await importActual<typeof import('./shell/process-progress')>();
   return { ...actual, runProcessSteps: <T,>(steps: ProcessSteps<T>, options: StepRunnerOptions<T>) => {
@@ -32,7 +25,7 @@ vi.mock('./shell/process-progress', async importActual => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.queued.length=0; });
 
 it.each(['tool','time'] as const)('B446: Appの保存成功と%sの未実行が状態行で区別される', async kind => {
-  const app=await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,buildEmptyProject(), undefined, { waitForCommit: false });
+  const app=await mountApp(latestStore,buildEmptyProject(), undefined, { waitForCommit: false });
   await app.moveTo(1500);
   await app.click('mode-view');
   await app.click('tool-add.point');

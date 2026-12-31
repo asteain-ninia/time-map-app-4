@@ -1,14 +1,8 @@
-// U14 type-level test (受け入れ基準2): the z.infer-derived persisted types are
-// structurally compatible with the values the domain factories produce (via the
-// serializer), and validation logic + type are NOT declared twice (the types are
-// derived from the schema, proven by importing them only from `./schema`).
-//
-// This file is checked by `tsc` (typecheck), not run by Vitest. A compile error
-// here is the failure signal. No runtime assertions.
+// 保存する値の型が、地物を作る関数の値と合うことを確かめる。実行はせず、`tsc` の誤りで分かる。
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
-import { createPointFeature } from '../feature';
+import { createLineFeature, createPointFeature, type LineFeature } from '../feature';
 import { asFeatureId, asVertexId } from '../ids';
 import type {
   PersistedBasicAttributes,
@@ -20,12 +14,10 @@ import type {
 import { serialize } from './serialize';
 import { richValidProject } from './fixtures';
 
-// A domain coordinate serializes to exactly the persisted coordinate shape.
 const coord = createCoordinate(10, 20);
 const pCoord: PersistedCoordinate = { lon: coord.lon, lat: coord.lat };
 void pCoord;
 
-// Domain attributes / color map field-for-field onto the persisted types.
 const attrs = createBasicAttributes('x', -100, 100);
 const pAttrs: PersistedBasicAttributes = {
   name: attrs.name,
@@ -45,7 +37,6 @@ const pColor: PersistedColorInfo = {
 };
 void pColor;
 
-// A serialized point feature is assignable to the discriminated PersistedFeature.
 const point = createPointFeature(
   asFeatureId('f'),
   attrs,
@@ -54,8 +45,6 @@ const point = createPointFeature(
 );
 void point;
 
-// FR-98: a domain feature carrying a 詳細文書 maps onto the schema-derived
-// PersistedFeature (the optional key is declared once, in the schema).
 const documented = createPointFeature(asFeatureId('g'), attrs, color, asVertexId('v'), {
   detailDocument: '# 文書',
 });
@@ -71,8 +60,6 @@ const pDocumented: PersistedFeature = {
 };
 void pDocumented;
 
-// The serializer's output is exactly the schema-derived Manifest; pulling out a
-// persisted feature / vertex from it must type-check against the derived types.
 const manifest = serialize(richValidProject());
 const firstHistory = manifest.histories[0];
 if (firstHistory !== undefined) {
@@ -84,3 +71,16 @@ if (firstHistory !== undefined) {
     void v;
   }
 }
+
+// 点だけの欄は、線と面には書けない。
+const withAppearance: PersistedFeature = {
+  ...pDocumented, pointIcon: 'star', pointSize: 'large',
+};
+void withAppearance;
+const line = createLineFeature(asFeatureId('line'), attrs, color, [asVertexId('v'), asVertexId('w')]);
+// @ts-expect-error B890: points alone have icons.
+const impossibleLine: LineFeature = { ...line, pointIcon: 'circle' };
+void impossibleLine;
+// @ts-expect-error B890: the persisted line cannot hold the point's size.
+const impossiblePersistedLine: PersistedFeature = { kind: 'line', id: 'line', attributes: pAttrs, color: pColor, vertexIds: ['v', 'w'], pointSize: 'medium' };
+void impossiblePersistedLine;

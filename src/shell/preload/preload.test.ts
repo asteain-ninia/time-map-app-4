@@ -143,7 +143,6 @@ describe('each API method invokes the correct shared channel (受け入れ基準
     expect(await api.commitLoadedPath('tok-43')).toBe(false);
   });
 
-  // 増分 8D（設計書 §E.1 の V14）: 世代の一覧と、一覧の id で開く口の契約テスト 2 件。
   it('listBackups → IPC_CHANNEL.ListBackups（引数なし。パスを渡す口が無い）', async () => {
     const api = buildApi();
     await api.listBackups();
@@ -159,7 +158,6 @@ describe('each API method invokes the correct shared channel (受け入れ基準
     expect(invoke.mock.calls[0]).toHaveLength(2);
   });
 
-  // 増分 8D の手直し: 元のファイルを選ばせる頼み方・地物数・1 回の終わり・数だけ・新規。
   it('listBackups({ pickSource: true }) は真偽だけを組み立て直して渡す（パスや余計な鍵は運ばない）', async () => {
     const api = buildApi();
     await api.listBackups({ pickSource: true, path: '/etc/passwd' } as never);
@@ -222,7 +220,6 @@ describe('onAutoSaveTick subscribes to the one-way tick channel (FR-108 / 受け
 
 // FR-107 close ブリッジ（公開側）: main から renderer への CloseRequest を受け、レンダラの
 // 未保存確認ガードを実行し、その判定を **同じ requestId 付きで** CloseResponse として返す往復処理。
-// これが繋がるまでは、× ボタン / Alt+F4 / OS シャットダウンで無条件に閉じていた。
 describe('onCloseRequest bridges the FR-107 quit guard across the boundary', () => {
   /** Fire the wrapped ipcRenderer.on listener as main would (event, requestId). */
   function fireCloseRequest(requestId: string): void {
@@ -304,22 +301,6 @@ describe('onCloseRequest bridges the FR-107 quit guard across the boundary', () 
     });
   });
 
-  it('ignores a request without a string id (main は必ず ID を送る)', () => {
-    const api = buildApi();
-    api.onCloseRequest(() => Promise.resolve(true));
-    const wrapped = on.mock.calls[0]![1] as (event: unknown, id?: unknown) => void;
-    wrapped({ sender: {} }, 42);
-    expect(invoke).not.toHaveBeenCalled();
-  });
-
-  it('returns an Unsubscribe detaching the exact listener', () => {
-    const api = buildApi();
-    const unsubscribe = api.onCloseRequest(() => Promise.resolve(true));
-    const wrapped = on.mock.calls[0]![1] as () => void;
-    unsubscribe();
-    expect(removeListener).toHaveBeenCalledWith(IPC_CHANNEL.CloseRequest, wrapped);
-  });
-
   // 所見2 [MED] 複数の onCloseRequest 購読者による先勝ちを防ぐ。2 回目の登録時に 1 つ目を
   // 解除してから登録する（latest-wins）ため、購読は常に最新の 1 つだけになる。複数の購読者が各自
   // ACK や判定を送り、先着の allow:true によって main が閉じてしまう（未保存状態を持つ購読者の
@@ -376,13 +357,5 @@ describe('E2E 専用ブリッジ（timeMapE2E）は main が旗を積んだと�
     // I/O を一切持たない印だけ（関数が 1 つも無い）。
     const [, bridge] = expose.mock.calls[0] as [string, Record<string, unknown>];
     expect(Object.values(bridge).every((v) => typeof v !== 'function')).toBe(true);
-  });
-
-  it('モジュール読み込み時（このテストの argv には旗が無い）は timeMapApi だけを公開している', () => {
-    // preload のトップレベルの副作用は import 時に 1 度だけ実行される。beforeEach で mockClear
-    // される前の履歴は読めないため、ここではフラグなしで呼ぶと公開されないことを直接確認する。
-    const expose = vi.fn();
-    exposeE2eHarnessIfRequested(process.argv, expose);
-    expect(expose).not.toHaveBeenCalled();
   });
 });

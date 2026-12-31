@@ -8,8 +8,8 @@
 // この速さは、見落としを作らないことと引き換えであってはならない。ここで固定するのは:
 //   1. 形が変わった断面の不整合は、今までどおりその断面で検出される。
 //   2. 属性だけ違う錨 (改名) を途中に挟んでも、その先で形が変わったら検出される。
-//   3. 使い回した断面の報告に、古い時刻や古い名前が残らない。
-//   4. 改名しても報告の中身 (時刻と名前を除く) は変わらない。
+//   3. 改名しても報告の中身 (時刻と名前を除く) は変わらない。
+// 使い回した断面の報告に古い時刻や古い名前が残らないことは、consistency.b227-clean-scope.test.ts が見る。
 //
 // 鍵を「常に同じ」に壊すと 1・2 は赤くなる (開発ガイド §5.49 の故意破壊で確認済み)。
 
@@ -19,6 +19,7 @@ import { INCONSISTENCY, checkConsistency, type DomainProject, type FeatureHistor
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, squareLeaf } from './fixtures';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries } from '../anchor-series';
+import { history } from '../deletion/fixtures';
 import { asAnchorId, asFeatureId } from '../ids';
 import { timePointYear } from '../time/time-point';
 import { createVertexStore } from '../vertex';
@@ -37,20 +38,11 @@ interface Step {
  * 決まるため、配置が同じで名前だけ違う錨は「形がまったく同じ錨」になる。
  */
 function squareHistory(featureId: string, steps: readonly Step[]): FeatureHistory {
-  const entries = steps.map((step, i) => {
-    const square = squareLeaf(featureId, step.name, step.ox, step.oy);
-    const anchor = createAnchor(
-      asAnchorId(`${featureId}-anc-${String(i)}`),
-      createAnchorSnapshot([square.feature], createVertexStore(square.vertices)),
-    );
+  return history(featureId, steps.map((step, i) => {
+    const { feature, vertices } = squareLeaf(featureId, step.name, step.ox, step.oy);
     const next = steps[i + 1];
-    return createAnchorEntry(
-      anchor,
-      timePointYear(step.fromYear),
-      next === undefined ? null : timePointYear(next.fromYear),
-    );
-  });
-  return { featureId: asFeatureId(featureId), series: normalizeSeries(entries, CAL) };
+    return { year: step.fromYear, ...(next === undefined ? {} : { end: next.fromYear }), features: [feature], vertices };
+  }));
 }
 
 function project(histories: readonly FeatureHistory[]): DomainProject {
@@ -156,31 +148,6 @@ describe('整合性チェック — 形が変わった断面の不整合は使�
     const moved = overlapsAtYear(report.inconsistencies, 200);
     expect(moved).toHaveLength(1);
     expect(moved[0]?.featureNames).toEqual(expect.arrayContaining(['A国', 'B王国']));
-  });
-
-  it('使い回した断面の報告には、その断面の時刻と今の名前が載る', () => {
-    // 最初から重なったまま、100 年で改名だけする。100 年の時点は 0 年と形が同じなので幾何計算の
-    // 結果を使い回すが、報告は 100 年・新しい名前で組み立て直す必要がある。
-    const report = checkConsistency(
-      project([
-        squareHistory('leaf-a', [STILL_A]),
-        squareHistory('leaf-b', [
-          { fromYear: 0, name: 'B国', ...ON_TOP },
-          { fromYear: 100, name: 'B王国', ...ON_TOP },
-        ]),
-      ]),
-      CAL,
-    );
-
-    const at0 = overlapsAtYear(report.inconsistencies, 0);
-    const at100 = overlapsAtYear(report.inconsistencies, 100);
-    expect(at0).toHaveLength(1);
-    expect(at100).toHaveLength(1);
-    expect(at0[0]?.featureNames).toEqual(expect.arrayContaining(['A国', 'B国']));
-    // 使い回した側に古い名前 (B国) や古い時刻 (0 年) が残っていないこと。
-    expect(at100[0]?.featureNames).toEqual(expect.arrayContaining(['A国', 'B王国']));
-    expect(at100[0]?.featureNames).not.toContain('B国');
-    expect(at100[0]?.atTime?.year).toBe(100);
   });
 
   it('改名を挟んでも、報告の中身は時刻と名前のほかは変わらない', () => {

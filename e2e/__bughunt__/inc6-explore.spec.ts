@@ -14,9 +14,8 @@
 // ⚠️ 正準ファイルはアプリで直接開かない（教訓 5.48）。必ず一時コピーを開く。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -31,12 +30,8 @@ import {
   railMarkPositions,
   railView,
 } from '../helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { makeRecorder } from './findings';
 
 /**
  * 集約地物の下位領域。最後のセクションで順に処理する。ファイル内では上位領域の歴史の錨の中に
@@ -46,11 +41,6 @@ const canonicalPath = join(dataDir, REAL_DATA_FILE);
 const CHILD_NAME = 'アアウェン州';
 /** そこへ足す 5 つの錨の年（0 年の既存の錨と合わせて 6 本になる）。 */
 const ANCHOR_YEARS = [1200, 1400, 1600, 1800, 2000] as const;
-
-interface Finding {
-  readonly tag: string;
-  readonly detail: string;
-}
 
 async function selectByName(page: Page, name: string): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
@@ -122,10 +112,7 @@ test.describe('増分 6 の探索 — 実データのコピーでレールから
 
   test('1 地物に 5 つの錨を作り、印・ズーム・束・再生・端を掃く', async () => {
     test.setTimeout(300_000);
-    const findings: Finding[] = [];
-    const record = (tag: string, detail: string): void => {
-      findings.push({ tag, detail });
-    };
+    const { record, findings } = makeRecorder();
 
     const canonicalBefore = statSync(canonicalPath);
     const workDir = mkdtempSync(join(tmpdir(), 'tmap-inc6-explore-'));
@@ -318,10 +305,7 @@ test.describe('増分 6 の探索 — 実データのコピーでレールから
     // 実データでは束に届かない（上の注記）ので、**届く形を作って走査する**（2026-09-07 の手直し。
     // GPT の指摘: 到達しないことを異常から外したままだと、束の経路は 1 度も実行されていないのに
     // 成功扱いになる）。
-    const findings: Finding[] = [];
-    const record = (tag: string, detail: string): void => {
-      findings.push({ tag, detail });
-    };
+    const { record, findings } = makeRecorder();
     const { app, page } = await launchApp();
     try {
       await loadSyntheticAnchors(page, 12, { asAggregateChild: false, withinOneYear: 12 });

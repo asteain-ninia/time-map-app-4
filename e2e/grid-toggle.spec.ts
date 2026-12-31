@@ -19,6 +19,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
 import { launchApp } from './helpers';
+import { waitForE2EHook } from './map-observations';
 
 /** The last-drawn-frame label-primitive count off the live __E2E__ render hook. */
 async function labelCount(page: Page): Promise<number> {
@@ -30,15 +31,6 @@ async function labelCount(page: Page): Promise<number> {
     ).__E2E__;
     return e2e === undefined ? -1 : e2e.getPrimitiveCounts().label;
   });
-}
-
-/** Wait for the renderer's __E2E__ observation hook to exist (map mounted). */
-async function waitForE2EHook(page: Page): Promise<void> {
-  await expect
-    .poll(async () =>
-      page.evaluate(() => typeof (window as unknown as { __E2E__?: unknown }).__E2E__),
-    )
-    .toBe('object');
 }
 
 test.describe('FR-13 — グリッド ON/OFF 切替 結線', () => {
@@ -80,7 +72,7 @@ test.describe('FR-13 / K-6 — 読むだけでもグリッドは切り替えら�
   test('「読むだけ」のまま押せて、未保存にならず、帯の寸法も動かない（K-3）', async () => {
     // 一度は「実体がプロジェクト設定の書き換えだから読むだけでは押させない」としたが、
     // **起動直後は常に読むだけ**なので、開いて眺めるだけの人が一度もグリッドを消せなく
-    // なった。直し方は関門をゆるめることではなく置き場を分けることで、このトグルは
+    // なった。直し方は編集可否の判定をゆるめることではなく置き場を分けることで、このトグルは
     // セッション限りの上書きだけを書く（保存ファイルにも未保存の印にも触らない）。
     const { app, page } = await launchApp();
     try {

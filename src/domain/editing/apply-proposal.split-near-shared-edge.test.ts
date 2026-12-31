@@ -11,22 +11,21 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
+import { resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { createLeafFeature, type Feature, type LeafFeature } from '../feature';
 import { createGeoParams } from '../geo/geo-params';
 import { quantizeCoordinate } from '../geometry/quantize';
 import { buildForest } from '../hierarchy/forest';
-import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
+import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { freshIdPorts } from '../knife/fixtures';
 import { createClosedKnifeLine, createOpenKnifeLine } from '../knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
 import { executeSplit, largestPieceIndex, type SplitResult } from '../knife/split-geometry';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { checkConsistency } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../persistence/fixtures';
 import { checkBeforeSave } from '../persistence/pre-save';
 import { manifestToProject, serialize, type DomainProject, type FeatureHistory } from '../persistence/serialize';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
@@ -38,7 +37,7 @@ import { applySplitProposal } from './apply-carve-proposal';
 import { splitOnScreen } from '../../test-support/screen-proposals';
 
 const GEO = createGeoParams(40075, 0);
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const T = timePointYear(0);
 /** 量子化の目盛り 1 つ（度）。 */
 const STEP = 1e-7;
@@ -117,21 +116,8 @@ function westLeaf(form: WestForm): { feature: LeafFeature; vertices: readonly Ve
   };
 }
 
-function history(feature: LeafFeature, vertices: readonly Vertex[]): FeatureHistory {
-  return {
-    featureId: feature.id,
-    series: normalizeSeries(
-      [
-        createAnchorEntry(
-          createAnchor(asAnchorId(`${String(feature.id)}-0`), createAnchorSnapshot([feature], createVertexStore(vertices))),
-          T,
-          null,
-        ),
-      ],
-      CAL,
-    ),
-  };
-}
+const history = (feature: LeafFeature, vertices: readonly Vertex[]): FeatureHistory =>
+  singleAnchorHistory(feature.id, [feature], createVertexStore(vertices));
 
 function twoFaces(form: WestForm): DomainProject {
   const west = westLeaf(form);

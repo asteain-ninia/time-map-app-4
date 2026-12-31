@@ -1,18 +1,16 @@
-// UI 層（地図）: ドラッグ中のエッジ滑りと吸着に渡す、近くの地物の検索（`neighboursAt`。受け入れ基準6 / 12、HB3-20）。
+// 頂点のドラッグ中に、辺に沿って滑らせる処理と吸着に渡す、近くの地物を探す
+// （{@link SlideSnapNeighbours}）。
 //
-// いまの歴上点の確定済みの形から、1 フレームぶんの {@link SlideSnapNeighbours} を作る。
-// - edges: 近くのほかの末端地物の境界の辺。`constrainSlide` の衝突判定に使う（FR-28）。
-// - candidates: それらの末端地物のポリゴン。t=0 や端点での内外判定に使う（FR-28 / FR-89）。
-// - snapCandidates: 近くのほかの地物の頂点。`decideSnap` の吸着の判定に使う（FR-31）。
-// - containment: 引いている頂点が穴か飛び地のものなら、その頂点が留まるべき親の領土（FR-89）。
+// - `edges`: 近くのほかの末端地物の辺。壁になる。
+// - `candidates`: それらの末端地物の多角形。内側か外側かを調べる。
+// - `snapCandidates`: 近くのほかの地物の頂点。吸着の候補。
+// - `containment`: 穴か飛び地の頂点なら、出てはいけない上位の輪。
 //
-// 障害物にするのは、このフレームで動かない形だけである（HB4-2）。頂点は ID で共有されるので（FR-30）、引いている
-// 地物を除くだけでは足りない。同じ頂点を使う隣の地物の辺も一緒に動き、それを壁にすると、頂点が自分の境界線に
-// 沿って滑る。だから頂点の ID ごとに除く。座標では見ない。同じ座標の別の頂点は動かないので壁のままにする必要が
-// あり（FR-28）、日付変更線をまたぐと座標が ±360° ずれることもある。隣の地物の動かない辺は、壁として残す。
+// 壁にするのは、いま動かない辺だけ。共有頂点につながる隣の辺も一緒に動くので、頂点の id で見分けて
+// 除く。残すと、頂点が自分の境に沿って滑ってしまう。座標では見分けない。同じ座標の別の頂点は
+// 動かないので、壁のままにする必要がある。
 //
-// 候補は U10 の RBush で絞り、フレームごとに全地物を走査しない（教訓 5.3 / 5.4）。形は、当たり判定・描画・
-// スナップショットと同じ関数で解決する（教訓 5.29）。React・ストア・レンダラーは読み込まない。
+// 候補は索引で絞り、全部の地物は調べない。
 
 import {
   EDIT_TOOL,
@@ -48,31 +46,26 @@ import { featuresAt, verticesAt } from '../live-lookup';
 import { continuousCorners } from '../../domain/world-ring/pole-corner';
 import { circlingWalls, type WallVertexIds } from './circling-walls';
 
-/** 近傍クエリが参照する実行中のドメインコンテキストである。フレームごとに最新の状態を読む。 */
+/** 近くの形を探すときに読む、いまの記録と年。描画のたびに読み直す。 */
 export interface NeighboursContext {
-  /** 現在の確定済みドメインルートである。単一真実源として扱う（技術方針 2.3）。 */
+  /** いまの確定済みの記録。 */
   readonly getRoot: () => DomainProject;
-  /** 形状を解決する現在の歴上点である（FR-57）。 */
+  /** 形を調べる歴上点。 */
   readonly getTime: () => TimePoint;
   /**
-   * 吸着距離を、いまのズームで世界座標に直した値。画面上は吸着距離の内側にある頂点を漏らさないよう、検索矩形を
-   * 広げるためだけに使う。吸着するかどうかは `decideSnap` が画面座標で決める（FR-31）。有限でない値や負の値なら
-   * 広げない。
+   * 吸着の許容範囲を、いまの拡大率で度に直したもの。探す矩形を広げるためだけに使う。吸着するかは
+   * `decideSnap` が画面の座標で決める。有限でないか負なら、広げない。
    */
   readonly snapWorldMargin: () => number;
 }
 
-/**
- * いまのフレームで一緒に動く頂点の ID（HB4-2）。これらの頂点につながる辺は、`constrainSlide` の障害物にしない。
- * 座標ではなく ID で見る理由は、ファイルの先頭にある。
- */
+/** 一緒に動く頂点の id。つながる辺は、壁にしない。 */
 type MovingVertexIds = ReadonlySet<string>;
 
 /**
- * 辺に頂点を足すドラッグで、押した辺の両端の頂点 ID の組（B71）。足す頂点の ID はまだどのリングにも無いので、
- * {@link MovingVertexIds} では隣と共有する辺を障害物から外せない。確定時には、この辺を持つすべてのリングに同じ
- * 頂点が入る（`applyEditProposal` の `edgeInsert`）。そのため、両端がちょうどこの組の辺だけを動く辺として
- * 扱う。両端の ID を {@link MovingVertexIds} に加えると、その先の辺まで障害物でなくなるので、そうしない。
+ * 辺に頂点を足すドラッグで、押した辺の両端の頂点の id。足す頂点はまだどの輪にも無いので、
+ * {@link MovingVertexIds} では、隣と共有する辺を壁から外せない。両端がこの組の辺だけを、
+ * 動く辺とする。両端を {@link MovingVertexIds} に入れると、その先の辺まで壁でなくなる。
  */
 interface EdgeAddPair {
   readonly startVertexId: VertexId;
@@ -93,7 +86,7 @@ function isEdgeAddSharedEdge(
   );
 }
 
-/** ポリゴン片のどれかのリングが、頂点を足す辺を持つか（B71）。持つ片は、ドラッグで形が変わる。 */
+/** ポリゴン片のどれかのリングが、頂点を足す辺を持つか。持つ片は、ドラッグで形が変わる。 */
 function pieceHasEdgeAddSharedEdge(
   polygonVertexIds: readonly WallVertexIds[] | undefined,
   pair: EdgeAddPair | undefined,
@@ -111,10 +104,9 @@ function pieceHasEdgeAddSharedEdge(
 const NO_MOVING_VERTICES: MovingVertexIds = new Set<string>();
 
 /**
- * 1 つのリングから、エッジ滑りの判定に使う境界の辺を返す。動く頂点につながる辺は除く（HB4-2）。`vertexIds` は
- * `ring` と同じ並び。無ければ、どの辺が動くか分からないので全部残す。
- *
- * `edgeKey` には元のリングの添字を使う。辺を除いても番号を振り直さないので、フレームをまたいでも同じ辺を指す。
+ * 1 つの輪の、壁になる辺。動く頂点につながる辺は除く。`vertexIds` は `ring` と同じ並び。
+ * 無ければ、全部残す。`edgeKey` には元の番号を使い、除いても振り直さない。フレームをまたいでも
+ * 同じ辺を指すためである。
  */
 function ringEdges(
   featureId: string,
@@ -133,17 +125,16 @@ function ringEdges(
     const b = ring[j]!;
     const aId = vertexIds?.[i];
     const bId = vertexIds?.[j];
-    // 一周の面を極までふさぐ辺は、本物の境ではないので壁にしない（`circling-walls.ts`）。
+    // 世界を一周する面を極までふさぐ辺は、本物の境ではないので、壁にしない（`circling-walls.ts`）。
     if (vertexIds !== undefined && (aId === undefined || bId === undefined)) continue;
     // ドラッグ操作と一緒に動く辺は、このフレームでは障害物ではない。
     if ((aId !== undefined && moving.has(aId)) || (bId !== undefined && moving.has(bId))) {
       continue;
     }
-    // B71: 追加する頂点が入る共有辺は隣接する地物でも変形するため、障害物として扱わない。隣接する
-    // 辺は障害物のまま残す。
+    // 足す頂点が入る共有辺は、隣でも形が変わるので、壁にしない。その両隣の辺は、壁のまま残す。
     if (isEdgeAddSharedEdge(aId, bId, edgeAddPair)) continue;
-    // 出力する辺に頂点の ID を入れない。`constrainSlide` は、渡された辺を全部障害物として扱う。ID があると、
-    // 動く辺かどうかを下の層で見分けられると誤解される。除くのは、この関数の役目である。
+    // 返す辺に、頂点の id は入れない。`constrainSlide` は、渡された辺をすべて壁とする。
+    // 動く辺を除くのは、この関数の役目である。
     edges.push({ featureId, edgeKey: `${ringTag}:${i}`, a, b });
   }
   return edges;
@@ -167,10 +158,8 @@ function polygonEdges(
 }
 
 /**
- * 末端地物のポリゴン片と、それに対応する頂点 ID を返す。形を持たないか、解決できなければ `undefined`（教訓 5.18）。
- *
- * 頂点 ID は、`resolveLeafShape` と同じ {@link leafShapePieces} から取る。だから `vertexIds[p][r][i]` は、必ず
- * `polygons[p][r][i]` の頂点になる（教訓 5.29）。
+ * 末端地物の多角形と、同じ並びの頂点の id。形を求められなければ `undefined`。
+ * `vertexIds[p][r][i]` は、`polygons[p][r][i]` の頂点になる。
  */
 function resolveTerminalGeometry(
   feature: Feature,
@@ -179,7 +168,7 @@ function resolveTerminalGeometry(
   if (feature.kind !== FEATURE_KIND.Leaf) return undefined;
   const pieces = leafShapePieces(feature.shape);
   if (pieces === undefined) return undefined;
-  // `resolveLeafShape` は使わない。使うと、すべての末端地物で `leafShapePieces` が 2 回走る。
+  // `resolveLeafShape` は使わない。使うと、`leafShapePieces` が 2 回走る。
   const circling = shapeCirclesWorld(feature.shape) ? circlingWalls(feature, store) : undefined;
   const polygons = circling?.polygons ?? resolveShapePieces(pieces, store);
   if (polygons === undefined) return undefined;
@@ -193,25 +182,20 @@ function resolveTerminalGeometry(
   return { polygons, vertexIds, ownedVertexIds };
 }
 
-/**
- * このフレームで動く頂点の位置（FR-80）。プレビューや確定と同じ `moveDraggedVertexSet` で作るので、拘束の計算に使う形が、
- * 描く形や確定する形と一致する（教訓 5.29/5.30）。
- */
+/** 動く頂点の、いまの位置。確定と同じ `moveDraggedVertexSet` で作る。 */
 type MovingPositions = ReadonlyMap<string, WorldCoordinate>;
 
 /**
- * 動く頂点を、このフレームの位置に置き換えたポリゴンを返す（HB4-2、FR-80）。引いている頂点が留まるべき親の領域
- * （{@link ParentContainment}）を作るのに使う。親のリングが動く頂点を持つときは、確定済みの輪郭ではなく、動いた
- * 後の輪郭が壁になる。
+ * 動く頂点を、いまの位置に置き換えた多角形。穴や飛び地の頂点が、出てはいけない上位の
+ * 輪（{@link ParentContainment}）に使う。
  *
- * - 位置は頂点ごとに {@link MovingPositions} から取る。まとめて主頂点の位置へ置くと、親のリングに動く頂点が 2 つ
- *   以上あるとき（穴と領土の頂点を一緒に選んだときなど）に輪郭がつぶれ、頂点が動かなくなるか、親の外へ出る（FR-89）。
- * - 主頂点の位置は、座標の格子に丸めてから渡す。`constrainSlide` は判定する点を格子に丸めるので、丸めていないと、
- *   「境界上」が「内側」や「外側」と判定される。
- * - 置き換える点は、元の座標に最も近い周回の経度で表す。日付変更線の反対側に保存された輪郭が裂けない（R3）。
+ * - 頂点ごとに {@link MovingPositions} の位置を使う。全部を主な頂点の位置に置くと、
+ *   上位の輪に動く頂点が 2 つ以上あるとき、輪郭がつぶれる。
+ * - 主な頂点の位置は、座標の目盛りに丸めてから渡す。`constrainSlide` は丸めた点で調べるので、
+ *   丸めないと「境界の上」が「内側」や「外側」になる。
+ * - 経度は、元の座標に最も近い周に合わせる。日付変更線の反対側で、輪郭が裂けないようにする。
  *
- * {@link CandidateTerminal} には使わない（理由は {@link createNeighboursQuery} の中）。動く頂点が無ければ、
- * 入力をそのまま返す。
+ * {@link CandidateTerminal} には使わない。動く頂点が無ければ、そのまま返す。
  */
 function previewPolygon(
   polygon: GeoPolygon,
@@ -248,11 +232,8 @@ function previewPolygon(
 }
 
 /**
- * このフレームで動くすべての頂点の位置を返す。主頂点は `previewOnGrid` に置き、一緒に動く頂点は、確定済みの位置を
- * 同じ量だけ動かす（FR-80）。計算はプレビューや確定と同じ `moveDraggedVertexSet`（教訓 5.29/5.30）。
- *
- * 辺に頂点を足すときは、予約した ID だけを返す。どのリングにもまだ無いので、置き換えは起きない。地物全体の移動では
- * 空を返す。
+ * 動くすべての頂点の位置。主な頂点は `previewOnGrid` に置き、一緒に動く頂点は同じ量だけ動かす。辺に
+ * 頂点を足すときは、予約した id だけを含める。地物全体の移動では空になる。
  */
 function movingPositionsFor(
   session: DragSession,
@@ -270,7 +251,7 @@ function movingPositionsFor(
 
 const EMPTY_MOVING_POSITIONS: MovingPositions = new Map<string, WorldCoordinate>();
 
-/** `p` を、`ref` に最も近い周回（±360°）の経度で表す。1 フレームの移動は小さいので、最も近い周回が正しい（R3）。 */
+/** `p` の経度を、`ref` に最も近い周（±360 度）に直す。 */
 function alignedToBranch(p: WorldCoordinate, ref: WorldCoordinate): WorldCoordinate {
   const k = Math.round((ref.lon - p.lon) / LONGITUDE_PERIOD);
   return k === 0 ? p : { lon: p.lon + k * LONGITUDE_PERIOD, lat: p.lat };
@@ -301,11 +282,9 @@ function featureSnapCandidates(feature: Feature, store: VertexStore): SnapCandid
     }
     return out;
   }
-  // 集約地物は独自の形状や頂点を持たない。領域は下位領域から算出され、下位領域は別の地物として
-  // 個別に処理される。
+  // 集約地物は、自分の形も頂点も持たない。下位領域は、別の地物として扱う。
   if (feature.kind !== FEATURE_KIND.Leaf) return out;
-  // Leaf: every ring vertex (territory + hole + enclave). De-dup by id so a vertex
-  // shared between rings is offered once.
+  // すべての輪の頂点。輪どうしで共有する頂点は、1 度だけ入れる。
   const seen = new Set<string>();
   for (const ring of feature.shape.rings) {
     for (const vid of ring.vertexIds) {
@@ -325,11 +304,10 @@ interface GrabbedVertex {
 }
 
 /**
- * 引いている頂点が留まるべき親の領域 {@link ParentContainment} を作る（受け入れ基準6 第4項、FR-89）。穴の頂点は、
- * 穴を開けた領土の内側に、飛び地の頂点は、その穴の内側に留める。
+ * 穴か飛び地の頂点が、出てはいけない範囲。穴の頂点は領土の内側、飛び地の頂点はその穴の内側に
+ * 留める。
  *
- * ポリゴンは親のリングの外周だけで作り、親が持つほかの穴は抜かない。必要なのは、越えてはならない直近の境界だけで
- * ある。滑ったときの強調表示に使う辺も返す。
+ * 使うのは、上位の輪の外周だけ。ほかの穴は抜かない。
  */
 function containmentFor(
   feature: LeafFeature,
@@ -341,14 +319,14 @@ function containmentFor(
   edgeAddPair?: EdgeAddPair,
 ): ParentContainment {
   const parentRingId = parent.id;
-  // 親のリングも動く頂点を持つことがある（穴が領土と接しているときや、一緒に動く頂点が親にあるとき）。そのときは
-  // 親の境界も動くので、つながる辺を障害物から外し、輪郭は動いた後の形を使う（HB4-2）。
+  // 上位の輪も、動く頂点を持つことがある。そのときは、つながる辺を壁から外し、動いた後の輪郭を
+  // 使う。
   const parentIds: readonly (readonly VertexId[])[] = [parent.vertexIds];
   let polygon = previewPolygon([parentRing], parentIds, movingPositions);
-  // 動かない辺は、元の ID と座標の並びから取る。下で足す頂点を入れた後の並びを使うと、ほかの辺の添字が変わる。
+  // 動かない辺は、頂点を足す前の並びから取る。足した後の並びでは、ほかの辺の番号が変わる。
   const edges = ringEdges(feature.id, `parent:${parentRingId}`, polygon[0]!, parent.vertexIds, moving, edgeAddPair);
-  // B71: 親リングが追加対象の辺の両端を連続して参照している場合、確定時には親リングにも同じ頂点が
-  // 入る。親の輪郭へ作成中の点を差し込み、その辺は障害物から外す（下の `ringEdges`）。
+  // 上位の輪が、押した辺を持っていれば、確定のときにその輪にも同じ頂点が入る。輪郭に追加中の点を
+  // 含め、その辺は壁から外す。
   if (edgeAddPair !== undefined) {
     const at = movingPositions.get(edgeAddPair.newVertexId);
     const ids = parent.vertexIds;
@@ -358,11 +336,11 @@ function containmentFor(
       polygon = [[...ring.slice(0, i + 1), alignedToBranch(at, ring[i]!), ...ring.slice(i + 1)]];
     }
   }
-  // 複数頂点をまとめて動かすときに、移動量ごとの親の領域を作るためのデータ（N725-9）。試している
-  // 移動量のぶんだけ動く頂点を動かし、その形に対して内外を判定する。移動量のすべてを適用した `polygon` で
-  // 判定すると、親の中に収まっている頂点まで外と判定することがある。`polygon` は、主頂点の最初の
-  // `constrainSlide` に使う。親の輪が極に触れるときは、どちらの形も、確定時と同じく極の頂点を隣の頂点の真上へ
-  // 移してから判定する。
+  // 複数の頂点を一緒に動かすとき、移動の量ごとの範囲を作る材料。全部を動かした `polygon` で
+  // 調べると、収まっている頂点まで外と判定することがある。`polygon` は、主な頂点の最初の
+  // `constrainSlide` に使う。
+  //
+  // 上位の輪が極に触れるときは、確定と同じように、極の頂点を隣の真上へ動かしてから調べる。
   const committedRing = parentRing;
   const movingMask = parent.vertexIds.map((vid) => moving.has(vid));
   const regionAtScaledDelta = (offset: { lon: number; lat: number }): GeoPolygon => [
@@ -370,7 +348,8 @@ function containmentFor(
       movingMask[i] === true ? { lon: c.lon + offset.lon, lat: c.lat + offset.lat } : c,
     )),
   ];
-  // つかんだ頂点が `p` にあるときの親の形。つかんだ頂点そのものは、端数を出さないように `p` を置く。
+  // つかんだ頂点が `p` にあるときの、上位の輪の形。つかんだ頂点には、端数が出ないように `p`
+  // をそのまま置く。
   const regionWithVertexAt = (p: WorldCoordinate): GeoPolygon => [
     continuousCorners(committedRing.map((c, i) => {
       if (movingMask[i] !== true) return c;
@@ -387,31 +366,28 @@ function containmentFor(
   };
 }
 
-/** リングの頂点 ID を、閉じた座標の列に変える。見つからない頂点があれば undefined。 */
+/** 輪の頂点の id を、閉じた座標の列に直す。見つからない頂点があれば undefined。 */
 function ringCoordinates(ring: Ring, store: VertexStore): GeoRing | undefined {
   const coords: WorldCoordinate[] = [];
   for (const vid of ring.vertexIds) {
     const v = getVertex(store, vid);
-    if (v === undefined) return undefined; // 一部の頂点だけ欠けたリングは作らない（教訓 5.1）。
+    if (v === undefined) return undefined; // 一部の頂点だけ欠けたリングは作らない。
     coords.push(v.coordinate);
   }
   return coords;
 }
 
 /**
- * 索引に入れる末端地物 1 件。引いている地物も含めて全部入れ、検索した後で除く。そうすると、どの地物を引いても同じ
- * 索引を使い回せる。
+ * 索引に入れる末端地物。動かしている地物も入れ、探した後で除く。どの地物を動かしても、
+ * 同じ索引を使える。
  */
 interface NearTerminal {
   readonly featureId: string;
-  /** 片ごとに経度を連続した値に直したポリゴン（{@link continuousPolygons}）。 */
+  /** 経度を連続した値に直した多角形（{@link continuousPolygons}）。 */
   readonly polygons: readonly GeoPolygon[];
   /** {@link polygons} に対応する、片ごとの外接矩形。 */
   readonly pieceBoxes: readonly BBox[];
-  /**
-   * `vertexIds[p][r][i]` は、`polygons[p][r][i]` にある頂点の ID。動く境界と動かない境界を見分けるために持つ
-   * （HB4-2）。
-   */
+  /** `vertexIds[p][r][i]` は、`polygons[p][r][i]` の頂点の id。 */
   readonly vertexIds: readonly (readonly WallVertexIds[])[];
   /** この地物のリングが使う頂点の ID。ドラッグで形が変わるかを速く調べるために持つ。 */
   readonly ownedVertexIds: ReadonlySet<string>;
@@ -430,7 +406,7 @@ interface ParentGeometry {
   readonly otherTurns: Map<number, GeoRing>;
 }
 
-/** 問い合わせのうち (root, time) から決まり、ドラッグ中の各フレームで変化しない部分。 */
+/** (root, time) だけで決まり、ドラッグ中は変わらない材料。 */
 interface NeighboursBuild {
   readonly store: VertexStore;
   readonly features: readonly Feature[];
@@ -438,18 +414,18 @@ interface NeighboursBuild {
   readonly entries: readonly IndexEntry<NearTerminal>[];
   /** `entries` 全体の経度の範囲。索引を何周分検索するかを決める。 */
   readonly lonExtent: { readonly min: number; readonly max: number };
-  /** 頂点 ID ごとの、親のリングの拘束（B173）。 */
+  /** 頂点 ID ごとの、親のリングの拘束。 */
   readonly containedRings: ReadonlyMap<VertexId, readonly ContainedRingOwner[]>;
   /** 遅延計算される確定済みの親リングの形状。寿命は (root, time) と同じである。 */
   readonly parentGeometry: Map<LeafFeature, Map<RingId, ParentGeometry | undefined>>;
 }
 
 /**
- * 解決した片ごとに、経度を連続した値に直す（B543）。日付変更線を挟んで 180 と -150 のように並んだままだと、地図を
- * 逆向きに 330 度横切る帯として扱われ、遠くの頂点のドラッグまで止まる。
+ * 多角形の経度を、連続した値に直す。日付変更線をはさんで 180 と -150 のように並んだままだと、
+ * 地図を 330 度横切る面とみなされ、遠くの頂点のドラッグまで止まる。
  *
- * 幅が 180 度未満の地物は、保存された値のままで連続しているので変えない。直した頂点は座標の格子に丸め、±360 で
- * 生じた端数を厳密な内外判定に渡さない（教訓 5.45）。頂点の並びは変わらない。
+ * 幅が 180 度未満なら、そのままで連続している。直した頂点は座標の目盛りに丸め、360 度を足した
+ * 端数を残さない。頂点の並びは変わらない。
  */
 function continuousPolygons(polygons: readonly GeoPolygon[]): readonly GeoPolygon[] {
   const box = multiPolygonBBox(polygons);
@@ -459,10 +435,7 @@ function continuousPolygons(polygons: readonly GeoPolygon[]): readonly GeoPolygo
   );
 }
 
-/**
- * (root, time) から {@link NeighboursBuild} を作る。`featuresAt` と `verticesAt` が読む入力はこの 2 つだけなので、
- * キャッシュのキーもこの 2 つでよい。
- */
+/** (root, time) から {@link NeighboursBuild} を作る。 */
 function buildNeighbours(root: DomainProject, time: TimePoint): NeighboursBuild {
   const store = verticesAt(root, time);
   const features = featuresAt(root, time);
@@ -504,19 +477,16 @@ function buildNeighbours(root: DomainProject, time: TimePoint): NeighboursBuild 
 }
 
 /**
- * 線情報や点情報の頂点か。これらの頂点を引くときは、面情報の境界で止めない。
- *
- * 線情報と点情報は面情報と重なってよく（FR-29）、面情報と頂点を共有しない（FR-30）ので、動かしても面情報の形は
- * 変わらない。止めると、面情報の上に描いた線情報や点情報は、始点がすでに面の中にあるので、まったく動かなくなる。
- * 持ち主の地物が分からないときは、面情報として止める。
+ * 線情報か点情報の頂点か。面情報と重なってよいので、面の境で止めない。止めると、面の上に描いた
+ * 線情報や点情報が動かせない。どの地物か分からなければ、面情報として止める。
  */
 function draggedLineOrPoint(draggedFeature: Feature | undefined): boolean {
   return draggedFeature?.kind === FEATURE_KIND.Line || draggedFeature?.kind === FEATURE_KIND.Point;
 }
 
 /**
- * {@link buildNeighbours} の結果を 1 件だけ持つキャッシュ。1 回のドラッグ中は root と time が変わらないので、同じ
- * 結果を使い回す。どちらかが変われば作り直す。
+ * {@link buildNeighbours} の結果を 1 件だけ覚える。1 回のドラッグ中は、root も
+ * time も変わらない。
  */
 function createNeighboursBuildMemo(): (root: DomainProject, time: TimePoint) => NeighboursBuild {
   let cachedRoot: DomainProject | undefined;
@@ -539,39 +509,28 @@ function createNeighboursBuildMemo(): (root: DomainProject, time: TimePoint) => 
   };
 }
 
-// --- 一緒に動く頂点の障害物（N725-9） ---
+// 一緒に動く頂点の壁。すべての頂点が FR-28 と FR-89 を守る必要があるので、頂点ごとに渡す。
+// 計算の量は、次のように抑える。
 //
-// FR-80 では N 個の頂点を同じ量だけ動かし、すべての頂点が FR-28 と FR-89 を満たす必要がある。そのため、一緒に動く
-// 頂点にもそれぞれの障害物を渡す。計算量は次のように抑える。
+// - 通る範囲は、どの頂点も同じ形なので、全部をまとめた矩形で 1 回だけ索引を探す。
+// - 頂点が散らばっていると、まとめた矩形が広くなりすぎる。面積の比が {@link UNION_AREA_SLACK} を
+//   超えたら、頂点ごとに探す。頂点が多くても、壁を調べるのはやめない。
+// - 形は面の片ごとに 1 回だけ作り、すべての頂点で使い回す。
 //
-// - (A) 索引の検索は、頂点の数によらず一定の回数にする。通る範囲の外接矩形は平行移動の関係にあるので、全部をまとめた
-//   矩形で周回ごとに 1 回ずつ検索する。
-// - (B) 選んだ頂点が散らばっていると、まとめた矩形が広くなりすぎる。面積の比が {@link UNION_AREA_SLACK} を超えたら
-//   頂点ごとに検索する。頂点が多いことを理由に、拘束をやめることはしない。
-//   未計測: 頂点ごとに検索した後の割り当ては、N ×（近くの片の数）に比例する。密集した選択では `lowerBoundByMinY` で
-//   ほぼ線形に収まるが、多数の密集地に散らばった選択の上限は測っていない。
-// - (C) 形は（片, 頂点）ごとでなく、片ごとに 1 回だけ作り、すべての頂点で使い回す。頂点ごとの仕事は、外接矩形の交差を
-//   見ることだけになる。
-// - (D) 日付変更線（R3）: 形は、各頂点と同じ周回の座標にして渡す。
+// 多くの所に散らばった選択で、どこまで遅くなるかは測っていない。
 
-/**
- * 頂点ごとの検索に切り替える、面積の比（まとめた矩形 / 各頂点の矩形の合計）。密集した選択では矩形が重なって合計が
- * 大きくなるので、余裕を持たせている。
- */
+/** 頂点ごとに探すほうへ切り替える面積の比（まとめた矩形 ÷ 頂点ごとの矩形の合計）。 */
 const UNION_AREA_SLACK = 16;
 
 /**
- * 動く頂点がこのフレームで通りうる範囲を、すべて含む外接矩形を返す。
+ * 動く頂点が通りうる範囲を、すべて含む矩形。
  *
- * `constrainSlide` は接線方向に滑らせて向きを変えるので、`from → from + rawDelta` の線分を囲むだけでは足りない。ただし
- * 接線方向の移動は射影なので、滑った後の位置が押した点から離れる距離は、目標の点までの距離を超えない
- * （`|slid − start| ≤ |target − start| = reach`）。だから、その頂点の押した点 `from + (start − primaryFrom)` を中心とする
- * 半径 `reach` の円と `from` を囲み、座標の丸めのぶん `pad` を足す。
+ * `constrainSlide` は辺に沿って向きを変えるので、まっすぐな線を囲むだけでは足りない。ただし、
+ * 押した点からの距離は `reach` を超えない。だから、押した点を中心とする半径 `reach` の円と
+ * `from` を囲み、丸めの分 `pad` を足す。
  *
- * `reach` には、`start → preview` の、経度を折り返さない距離を渡す。`constrainSlide` は経度を折り返さず、日付変更線を
- * またぐと長いほうを通るので、折り返した距離では範囲が足りない。
- *
- * 吸着の余白では広げない。速いドラッグでは足りず、遅いドラッグでは広すぎる。
+ * `reach` には、経度を折り返さない距離を渡す。`constrainSlide` は経度を折り返さないので、
+ * 折り返した距離では足りない。
  */
 function reachBox(
   from: WorldCoordinate,
@@ -593,14 +552,14 @@ function reachBox(
   );
 }
 
-/** つかんだ頂点が、押した点か記録されている位置（`origin`）から `preview` までに通りうる範囲を返す。 */
+/** つかんだ頂点が、押した点か記録の位置（`origin`）から `preview` までに通りうる範囲。 */
 function sweptBox(start: WorldCoordinate, origin: WorldCoordinate | undefined, preview: WorldCoordinate): BBox {
   const from = (p: WorldCoordinate): BBox =>
     reachBox(p, 0, 0, Math.hypot(preview.lon - p.lon, preview.lat - p.lat), REACH_BOX_PAD);
   return origin === undefined ? from(start) : unionBox([from(start), from(origin)])!;
 }
 
-/** {@link reachBox} に足す余白。拘束は座標を 1e-7 の格子に丸めるので、その数マスぶんを取る。 */
+/** {@link reachBox} に足す余白。座標の目盛り（1e-7 度）の数個分。 */
 const REACH_BOX_PAD = 1e-6;
 
 function unionBox(boxes: readonly BBox[]): BBox | undefined {
@@ -623,7 +582,7 @@ function boxArea(b: BBox): number {
   return Math.max(0, b.maxX - b.minX) * Math.max(0, b.maxY - b.minY);
 }
 
-/** `b` を経度方向だけに平行移動する。緯度に周期性はない（FR-05）。 */
+/** `b` を経度方向だけに平行移動する。緯度に周期性はない。 */
 function shiftBox(b: BBox, dx: number): BBox {
   return { minX: b.minX + dx, minY: b.minY, maxX: b.maxX + dx, maxY: b.maxY };
 }
@@ -633,14 +592,11 @@ interface NearPiece {
   readonly featureId: string;
   readonly bbox: BBox;
   readonly edges: readonly BoundaryEdge[];
-  /** この片がドラッグで形を変えるときは undefined（内外判定をしない。HB4-2）。 */
+  /** この片の形がドラッグで変わるときは undefined。内側か外側かを調べない。 */
   readonly candidate: CandidateTerminal | undefined;
 }
 
-/**
- * `bbox.minY` の昇順に並んだポリゴン片から、`threshold` 以上になる最初の添字を二分探索で返す。頂点ごとに近くの
- * ポリゴン片をすべて走査しないために使う。
- */
+/** `bbox.minY` の順に並んだ片から、`threshold` 以上になる最初の番号を二分探索で返す。 */
 function lowerBoundByMinY(pieces: readonly NearPiece[], threshold: number): number {
   let lo = 0;
   let hi = pieces.length;
@@ -652,10 +608,7 @@ function lowerBoundByMinY(pieces: readonly NearPiece[], threshold: number): numb
   return lo;
 }
 
-/**
- * `dx`（360 度の倍数）だけ経度をずらす。±360 の加算で生じる端数は座標の格子に丸めて除く
- * （教訓 5.45）。
- */
+/** 経度を `dx`（360 度の倍数）だけずらす。端数は、座標の目盛りに丸めて除く。 */
 function translateCoordinate(c: WorldCoordinate, dx: number): WorldCoordinate {
   return dx === 0 ? c : quantizeCoordinate({ lon: c.lon + dx, lat: c.lat });
 }
@@ -672,9 +625,8 @@ interface PlacedPiece {
 const placedPieces = new WeakMap<GeoPolygon, Map<number, PlacedPiece>>();
 
 /**
- * `dx`（360 度の倍数）だけずらしたポリゴン片と、その辺を返す。長い距離のドラッグでは途中の
- * 面をすべて拾うため、フレームごとに作り直さず、ポリゴン片ごとに使い回す。索引を作り直すと、
- * ポリゴン片と一緒に破棄される。
+ * `dx`（360 度の倍数）だけずらした片と、その辺。長いドラッグでは多くの面を拾うので、作り直さずに
+ * 使い回す。
  */
 function placedPiece(near: NearTerminal, p: number, dx: number): PlacedPiece {
   const source = near.polygons[p]!;
@@ -690,17 +642,17 @@ function placedPiece(near: NearTerminal, p: number, dx: number): PlacedPiece {
 }
 
 /**
- * 1 つの頂点を引いている間、アダプターが動くたびに呼ぶ検索関数 `neighboursAt(preview, session)` を作る。
+ * 頂点を動かすたびに呼ぶ関数 `neighboursAt(preview, session)` を作る。
  *
- * 始点から届く範囲（{@link sweptBox}）の末端地物を edges・candidates に、プレビューの点の周り（吸着の余白まで）の
- * 末端地物の頂点を snapCandidates に入れる。引いている地物自身は除く。引いている頂点が穴か飛び地のものなら、包含の
- * 拘束も入れる。
+ * 通りうる範囲（{@link sweptBox}）の末端地物を `edges` と `candidates` に、いまの点の周りの
+ * 頂点を `snapCandidates` に入れる。動かしている地物は除く。穴か飛び地の頂点なら、出てはいけない
+ * 範囲も入れる。
  */
 export function createNeighboursQuery(
   ctx: NeighboursContext,
 ): (preview: WorldCoordinate, session: DragSession) => SlideSnapNeighbours {
-  // 1 回のドラッグ中は (root, time) が変わらないので、そこから決まる部分（頂点・地物の一覧・索引）は使い回す。毎フレーム
-  // 作り直すと、5,000 件の規模で O(n) かかる。編集すると `root` の参照が変わるので、古い索引は使われない。
+  // 1 回のドラッグ中は、(root, time) で決まる材料を使い回す。毎フレーム作り直すと、件数に比例して
+  // 遅くなる。
   const memo = createNeighboursBuildMemo();
 
   return (preview, session): SlideSnapNeighbours => {
@@ -713,14 +665,11 @@ export function createNeighboursQuery(
     // 穴・飛び地の包含拘束に使うため、ドラッグ対象の地物自身を取得する。
     const draggedFeature = features.find((f) => f.id === draggedFeatureId);
 
-    // このフレームで動く頂点の ID（HB4-2）。共有頂点は、使うすべてのリングで同じ ID なので、1 つの ID で一緒に動く地物が
-    // 全部決まる（FR-30）。FR-80 で一緒に動く頂点も `movingVertexIdsOf` が加える。
+    // 一緒に動く頂点の id。共有頂点は、どの輪でも同じ id なので、これだけで一緒に動く地物が決まる。
     //
-    // 辺に頂点を足すときは、予約した ID がまだどのリングにも無いので、これでは何も除けない。隣と共有する辺は、下の
-    // `edgeAddPair` で障害物と内外判定から外す（B71）。
+    // 辺に足す頂点は、まだどの輪にも無い。隣と共有する辺は、下の `edgeAddPair` で壁から外す。
     const movingVertexIds: MovingVertexIds = movingVertexIdsOf(session);
-    // B71: 面情報の辺に頂点を追加するときだけ、両端の頂点 ID の組を保持する。
-    // 線情報や点情報は面情報を障害物にしない。
+    // 面情報の辺に頂点を足すときだけ持つ。
     const edgeAddPair: EdgeAddPair | undefined =
       session.target.tool === EDIT_TOOL.EdgeAdd && draggedFeature?.kind === FEATURE_KIND.Leaf
         ? {
@@ -729,15 +678,12 @@ export function createNeighboursQuery(
             newVertexId: session.target.newVertexId,
           }
         : undefined;
-    // 線情報や点情報の頂点を動かしても面情報の形は変わらないため、面情報の辺もポリゴンも障害
-    // 物にしない（1-1、FR-29）。
+    // 線情報と点情報の頂点を動かすときは、面情報を壁にしない。
     const freeOfAreas = draggedLineOrPoint(draggedFeature);
 
-    // 吸着の候補を探す矩形。プレビューの点を中心に、吸着の余白だけ広げる。
-    //
-    // 日付変更線の反対側に保存された隣の地物（プレビューが 179.5°、隣が -179.5° など）も拾えるよう、索引の地物と
-    // 重なりうる周回を全部検索し、地物ごとに重複を除く（R3）。カメラの経度は [-180, 180) に収めないので（FR-07）、
-    // プレビューが保存された座標から何周も離れることがある。
+    // 吸着の候補を探す矩形。日付変更線の反対側にある隣（179.5 度と -179.5 度など）も拾えるように、
+    // 重なりうる周をすべて探す。地図は何周も動かせるので、いまの点が、記録の座標から何周も
+    // 離れていることもある。
     const rawMargin = ctx.snapWorldMargin();
     const margin = Number.isFinite(rawMargin) && rawMargin > 0 ? rawMargin : 0;
     const queryBoxAt = (lon: number): BBox => ({
@@ -764,9 +710,8 @@ export function createNeighboursQuery(
         }
       }
     }
-    // 障害物は、始点から終点までに通りうる範囲の全部から拾う（B939）。終点の近くだけで拾うと、
-    // 途中にある面を飛び越える。始点は、押した点か、記録されている頂点の位置である（`origin`）。
-    // 吸着の候補は、終点の近くの面だけから採る（`nearFeatureIds`）。
+    // 壁は、始点から終点までに通りうる範囲から拾う。終点の近くだけでは、途中の面を飛び越える。
+    // 吸着の候補は、終点の近くだけから採る（`nearFeatureIds`）。
     const origin = dragOrigin(session, store);
     const sweep = freeOfAreas || session.draggedVertexId === undefined ? undefined : sweptBox(session.start, origin, preview);
     const sweptHits: IndexEntry<NearTerminal>[] = [];
@@ -780,17 +725,16 @@ export function createNeighboursQuery(
         }
       }
     }
-    // このドラッグが通る経度の範囲。`constrainSlide` は経度を折り返さないため、
-    // ポリゴン片はこの範囲と同じ周回に合わせて渡す（B543）。
+    // このドラッグが通る経度の範囲。`constrainSlide` は経度を折り返さないので、片はこの範囲と同じ
+    // 周に合わせて渡す。
     const spanMinX = Math.min(session.start.lon, preview.lon, sweep?.minX ?? Infinity) - margin;
     const spanMaxX = Math.max(session.start.lon, preview.lon, sweep?.maxX ?? -Infinity) + margin;
-    // 線情報や点情報をドラッグするときは、面情報は障害物にも吸着候補にもならない（1-1、
-    // FR-29 / FR-30）。
+    // 線情報と点情報のドラッグでは、面情報は壁にも吸着の候補にもならない。
     const nearFeatureIds = new Set(freeOfAreas ? [] : nearHits.map((hit) => hit.ref.featureId));
     for (const hit of freeOfAreas ? [] : [...nearHits, ...sweptHits]) {
       const near = hit.ref;
-      // 動く頂点を使う隣の地物は、一緒に形が変わる（FR-30）。その頂点につながる辺だけを除き、ほかの辺は
-      // 障害物として残す（FR-28）。
+      // 動く頂点を使う隣の地物は、一緒に形が変わる。その頂点につながる辺だけを除き、
+      // ほかの辺は壁のまま残す。
       const deforms = referencesAny(near.ownedVertexIds, movingVertexIds);
       const moving = deforms ? movingVertexIds : NO_MOVING_VERTICES;
       for (let p = 0; p < near.polygons.length; p += 1) {
@@ -802,8 +746,7 @@ export function createNeighboursQuery(
         const turns = wholeTurnsOver(pieceBox.minX, pieceBox.maxX, spanMinX, spanMaxX);
         if (turns.length === 0) {
           if (!isNear) continue;
-          // 範囲にかからないポリゴン片は、ドラッグ中の点に近い側の周回で渡す。
-          // 同じ地物に属する離れたポリゴン片が該当する。
+          // 範囲にかからない片（同じ地物の離れた片）は、いまの点に近い周で渡す。
           const center = (pieceBox.minX + pieceBox.maxX) / 2;
           turns.push(anchorLonToRef(center, preview.lon) - center);
         }
@@ -813,37 +756,30 @@ export function createNeighboursQuery(
           const walls = changes ? polygonEdges(near.featureId, p, piece.polygon, ids, moving, edgeAddPair) : piece.edges;
           for (const e of walls) edges.push(e);
         }
-        // 形が変わる片は、内外判定の候補に入れない（HB4-2）。地物ごとではなく片ごとに決めるので、動かない片の判定は
-        // 残る。次の理由で、どちらの輪郭も判定に使えない。
+        // 形が変わる片は、内側か外側かを調べる候補に入れない。前の輪郭は、動かし始めると古くなる。
+        // 動かした輪郭では、つかんだ頂点が輪郭の頂点なので、丸めで「内側」と判定され、
+        // 関係のない辺に沿って滑ることがある。
         //
-        // - 確定済みの輪郭は、ドラッグが始まると古くなる。
-        // - プレビューの輪郭では、引いている頂点が輪郭の頂点なので、答えは常に「境界上」になるはずだが、
-        //   `constrainSlide` は目標を座標の格子に丸めるので「内側」になることがあり、無関係な辺に沿って滑る。
-        //   また `constrainSlide` は押した位置の `start` も調べ、それが外側にあることを前提にしている。プレビューの輪郭が
-        //   `start` を含むと、頂点が動かない辺に貼り付くか、ドラッグが止まる。
-        //
-        // 候補から外しても漏れは無い。形が変わる隣の地物へ入るときは、必ず動かない辺を通り、その辺は `edges` にある。
-        // 残る候補は確定済みの形だけなので、`start` は必ずその外側にある（FR-28）。
+        // 外しても漏れは無い。形が変わる隣へ入るときは、必ず動かない辺を通り、その辺は
+        // `edges` にある。片ごとに決めるので、動かない片の判定は残る。
         if (changes) continue;
         for (const { polygon } of placed) candidates.push({ featureId: near.featureId, polygon });
       }
     }
 
-    // 候補は、ドラッグ中の点と同じ周回の座標で返す。`withinMargin` は日付変更線の向こう側の頂点も拾うが、
-    // `worldToScreen` は経度を折り返さない。そのため、保存された座標のままでは `decideSnap` 上で 1 周ぶん
-    // 離れてしまい、吸着が効かない。共有判定は頂点の ID で行うため、周回を合わせても相手は変わらない。
+    // 吸着の候補は、いまの点と同じ周の座標で返す。`decideSnap` は経度を折り返さないので、
+    // 日付変更線の向こうの頂点が、1 周離れて見えてしまう。
     const pushIfNear = (c: SnapCandidate): void => {
       if (!withinMargin(c.position, preview, margin)) return;
       snapCandidates.push({ vertexId: c.vertexId, position: alignedToBranch(c.position, preview) });
     };
-    // 吸着先は、引いている地物と同じ種類の地物の頂点だけにする（面情報どうし・線情報どうし。FR-30）。点情報は、どの地物
-    // とも共有しない。引いているのが点情報か、持ち主が分からなければ、候補は無い。
+    // 吸着先は、同じ種類の地物の頂点だけ。点情報か、どの地物か分からなければ、候補は無い。
     const snapKind =
       draggedFeature?.kind === FEATURE_KIND.Leaf || draggedFeature?.kind === FEATURE_KIND.Line
         ? draggedFeature.kind
         : null;
-    // 引いている頂点と同じリングや線情報の頂点には吸着しない（FR-32）。吸着すると、同じ頂点が 2 度並ぶ。共有頂点では、
-    // 隣の面情報のリングも調べる（B100）。候補の持ち主は近くの面情報なので、調べるのも近くの面情報だけでよい。
+    // 同じ輪や同じ線情報の頂点には吸着しない。吸着すると、同じ頂点が 2 度並ぶ。共有頂点では、
+    // 隣の輪も調べる。
     const ringMates = new Set<string>();
     const noteContainer = (ids: readonly VertexId[]): void => {
       if (session.draggedVertexId === undefined || !ids.includes(session.draggedVertexId)) return;
@@ -855,8 +791,7 @@ export function createNeighboursQuery(
         for (const ring of f.shape.rings) noteContainer(ring.vertexIds);
       }
     }
-    // 辺に追加する頂点はまだどのリングや線情報にも属していないため、追加先のリングまたは線情報に
-    // 含まれる全頂点を除外対象にする。
+    // 辺に足す頂点は、まだどの輪にも無いので、足す先の輪か線情報の頂点を、すべて除く。
     if (session.target.tool === EDIT_TOOL.EdgeAdd && draggedFeature !== undefined) {
       const addTo = session.target.ringId;
       if (draggedFeature.kind === FEATURE_KIND.Line) {
@@ -881,19 +816,16 @@ export function createNeighboursQuery(
       }
     }
 
-    // ドラッグ中の頂点が穴か飛び地のものなら、包含関係も確認する（FR-89）。`ringId` は、頂点の移動と頂点の
-    // 追加のときだけ存在する。
+    // 穴か飛び地の頂点なら、出てはいけない範囲も調べる。`ringId` があるのは、頂点の移動と
+    // 追加のときだけ。
     const ringId =
       'ringId' in session.target ? session.target.ringId : undefined;
     const draggedLeaf =
       draggedFeature !== undefined && draggedFeature.kind === FEATURE_KIND.Leaf
         ? draggedFeature
         : undefined;
-    // 親のリングに入れるプレビューの座標は、座標の格子に丸める。`constrainSlide` は目標を格子に丸めて判定するので、
-    // 丸めずに渡すと「境界上」が「外側」になり、頂点が押した位置から動かなくなる。
-    //
-    // 丸めは、必要になったときにだけ行う。`quantizeCoordinate` は有限でない座標で例外を投げるので、使わない経路では
-    // 呼ばない。
+    // 上位の輪に置く座標は、目盛りに丸める。丸めないと、「境界の上」が「外側」になり、頂点が
+    // 動かなくなる。`quantizeCoordinate` は有限でない座標で例外を投げるので、必要なときだけ丸める。
     let previewOnGridCache: WorldCoordinate | undefined;
     const previewOnGrid = (): WorldCoordinate =>
       (previewOnGridCache ??= quantizeCoordinate(preview));
@@ -903,8 +835,8 @@ export function createNeighboursQuery(
       return movingPositionsCache;
     };
 
-    // この頂点を共有して一緒に動くすべてのリングの、親を調べる（B173）。親は引く先の近くにあるとは限らないので、近くの
-    // 索引からは求められない。引いているリングを先頭に、重複しない親を並べる。
+    // この頂点を使うすべての輪の、上位の輪を調べる。近くにあるとは限らないので、
+    // 索引からは求められない。動かしている輪を先頭に、重複なく並べる。
     let byParent: Map<ParentGeometry, Map<number, ParentContainment>> | undefined;
     const grabbed: GrabbedVertex | undefined = edgeAddPair !== undefined || session.draggedVertexId === undefined || origin === undefined
       ? undefined : { id: session.draggedVertexId, from: origin };
@@ -913,12 +845,11 @@ export function createNeighboursQuery(
       if (cached === undefined) { cached = new Map(); parentGeometry.set(feature, cached); }
       if (!cached.has(parent.id)) {
         const raw = ringCoordinates(parent, store);
-        // 一周の親は、点をつないだだけでは閉じた領域にならない。ここでは止めず、外へ出たかどうかは確定時の
-        // チェックで判定する。
+        // 上位の輪が世界を一周するときは、点をつないでも閉じた範囲にならない。ここでは止めず、
+        // 確定のときに調べる。
         if (raw === undefined || raw.length < 3 || parent.circlingSide !== undefined) cached.set(parent.id, undefined);
         else {
-          // U05 は、確定済みのルートと時刻ごとに 1 回だけ、経度を連続した値に直した閉じたリングを
-          // 返す。
+          // 経度を連続した値に直した閉じた輪は、(root, time) ごとに 1 回だけ作る。
           const continuous = unwrapRingClosed(raw);
           cached.set(parent.id, { raw, continuous, center: ringLonExtentCenter(continuous), otherTurns: new Map() });
         }
@@ -931,7 +862,7 @@ export function createNeighboursQuery(
       if (frame === undefined) { frame = new Map(); byParent.set(geometry, frame); }
       let region = frame.get(turn);
       if (region === undefined) {
-        // 周回をずらした座標は、基準のほかに 2 つまでしか保持しない。カーソルが何周動いても増えない。
+        // 周をずらした座標は、元のほかに 2 つまで持つ。
         let loop = turn === 0 ? geometry.continuous : geometry.otherTurns.get(turn);
         if (loop === undefined) {
           loop = unwrapRingAnchored(geometry.raw, ref);
@@ -962,7 +893,7 @@ export function createNeighboursQuery(
     let containment: ParentContainment | undefined;
     let checkSharedParentSnap = false;
     if (draggedLeaf !== undefined && session.draggedVertexId !== undefined) {
-      // 足す頂点は、まだどのリングにも無い。確定で入るのは、同じ辺を持つリングだけである（B71）。
+      // 足す頂点は、まだどのリングにも無い。確定で入るのは、同じ辺を持つリングだけである。
       let owners = edgeAddPair === undefined ? parentOwnersOf(session.draggedVertexId) :
         parentOwnersOf(edgeAddPair.startVertexId).filter(({ ring }) =>
           ring.vertexIds.some((id, i) => isEdgeAddSharedEdge(id, ring.vertexIds[(i + 1) % ring.vertexIds.length], edgeAddPair)),
@@ -975,20 +906,19 @@ export function createNeighboursQuery(
         containment !== containmentForOwner(grabbedOwner, session.start.lon));
     }
 
-    // 一緒に動く頂点の障害物（FR-80 × FR-28/FR-89）。頂点が 1 つだけのドラッグでは作らない。
+    // 一緒に動く頂点の壁。頂点が 1 つだけなら作らない。
     const companionIds = session.companionVertexIds;
     const primaryId = session.draggedVertexId;
     let movingSet: SlideSnapNeighbours['movingSet'];
-    // 面情報に制約されない線情報・点情報の集合ドラッグでは、一緒に動く頂点に対しても面情報の障害
-    // 物を構築しない（1-1）。
+    // 線情報と点情報では、一緒に動く頂点にも、面情報の壁を作らない。
     if (!freeOfAreas && companionIds !== undefined && companionIds.size > 0 && primaryId !== undefined) {
       const primaryVertex = getVertex(store, primaryId);
       if (primaryVertex !== undefined) {
         const primaryFrom = primaryVertex.coordinate;
-        // 押した位置と、記録されている頂点の位置の差。エッジ滑りは押した位置を、移動量は記録された位置を基準にする。
-        // 周回の複製を押しても 360° の差にならないよう、経度は最短の向きで測る（R3）。
+        // 押した位置と、記録の位置の差。滑らせる処理は押した位置を、移動の量は記録の位置を
+        // 基準にする。360 度ずれた写しを押しても差が出ないように、経度は短いほうで測る。
         const pressOffset = rigidMoveDelta(primaryFrom, session.start);
-        // 押した位置から動きうる最大の距離。拘束と同じく格子に丸めた座標で、経度を折り返さずに測る（理由は
+        // 押した位置から動き得る最大の距離。目盛りに丸めた座標で、経度を折り返さずに測る（理由は
         // {@link reachBox}）。
         const gridPreview = previewOnGrid();
         const reach = Math.hypot(
@@ -999,15 +929,14 @@ export function createNeighboursQuery(
         const movers: { readonly id: string; readonly from: WorldCoordinate }[] = [];
         for (const id of companionIds) {
           const v = getVertex(store, id);
-          if (v === undefined) continue; // unresolved companion: it commits nothing either.
+          if (v === undefined) continue; // 無い頂点は、確定でも動かない。
           movers.push({ id: v.id as unknown as string, from: v.coordinate });
         }
 
         const boxOf = (from: WorldCoordinate): BBox =>
           reachBox(from, pressOffset.dLon, pressOffset.dLat, reach, REACH_BOX_PAD);
         const perVertexBoxes = movers.map((m) => boxOf(m.from));
-        // 主頂点も同じ移動ベクトルで動くため、その掃引範囲の外接矩形も和に含める。
-        // フェーズ 2b で、短縮した移動線分を主頂点自身の障害物に対して再検査するためである。
+        // 主な頂点の範囲も入れる。縮めた移動の量を、主な頂点の壁でもう一度調べるため。
         const allBoxes = [...perVertexBoxes, boxOf(primaryFrom)];
         const union = unionBox(allBoxes);
         const sumArea = allBoxes.reduce((acc, b) => acc + boxArea(b), 0);
@@ -1016,8 +945,7 @@ export function createNeighboursQuery(
             ? [union] // (A) 検索回数を定数回に抑える。
             : allBoxes; // (B) 頂点が散らばっているため頂点ごとに検索し、打ち切らない。
 
-        // 索引内の要素が、一緒に動く頂点のいずれかの範囲に重なりうる周回。後続の検索と振り分けで
-        // 使う。
+        // 索引の片が、一緒に動く頂点のどれかに重なりうる周。
         const setTurns =
           union === undefined ? [] : wholeTurnsOver(lonExtent.min, lonExtent.max, union.minX, union.maxX);
 
@@ -1051,9 +979,8 @@ export function createNeighboursQuery(
           }
         }
 
-        // 近くの片を緯度の順に並べ、各頂点が一部だけを走査するようにする。`maxPieceHeight` で、重なりうる片がどれだけ
-        // 手前から始まるかを抑える。並べないと「動く頂点の数 × 近くの片の数」かかり、海岸線のような細長い選択で
-        // 500 × 400 の規模だと、フレーム時間が 2 倍になる。
+        // 近くの片を緯度の順に並べ、頂点ごとに一部だけを調べる。`maxPieceHeight` で、
+        // どこから調べればよいかが決まる。並べないと「頂点の数 × 片の数」だけかかる。
         pieces.sort((a, b) => a.bbox.minY - b.bbox.minY);
         let maxPieceHeight = 0;
         for (const piece of pieces) {
@@ -1074,15 +1001,15 @@ export function createNeighboursQuery(
             const pb = piece.bbox;
             if (pb.minY > box.maxY) break; // minY 順なので、これ以降は重なりえない。
             if (pb.maxY < box.minY) continue;
-            // (D) この片が頂点の近くに来る周回を求め、その座標で形を渡す。`constrainSlide` は経度を折り返さないので、
-            //     360° 離れた形とは交差しない。世界の半周より広い片は、2 つの周回で近くに来ることがある。
+            // この片が頂点の近くに来る周を求め、その座標で渡す。世界の半周より広い片は、
+            // 2 つの周で近くに来ることがある。
             //
-            // ここは最も内側のループで、割り当ての負荷が比較そのものより大きいと実測した。{@link wholeTurnsOver} や
-            // `bboxesIntersect` は使わず、周回の一覧をループで回す。
+            // いちばん内側のループで、配列を作るほうが比べるより重い。だから
+            // {@link wholeTurnsOver} や `bboxesIntersect` は使わない。
             for (const dx of setTurns) {
               if (box.minX > pb.maxX + dx || box.maxX < pb.minX + dx) continue;
-              // `push(...piece.edges)` にしない。ポリゴン片が数千本の辺を持つことがあり、引数の配列の割り当てが最も
-              // 重い負荷になるうえ、引数の数の上限に達するおそれがある。
+              // `push(...piece.edges)` にしない。辺が数千本あると、引数の配列を作るのが重く、
+              // 引数の数の上限にも届きうる。
               if (dx === 0) {
                 for (const e of piece.edges) cEdges.push(e);
                 if (piece.candidate !== undefined) cCandidates.push(piece.candidate);
@@ -1132,7 +1059,7 @@ export function createNeighboursQuery(
   };
 }
 
-/** `moving` のどれかの ID が `owned` に含まれるか。小さいほうの集合を走査する。 */
+/** `moving` のどれかの id が `owned` にあるか。小さいほうの集合を調べる。 */
 function referencesAny(owned: ReadonlySet<string>, moving: MovingVertexIds): boolean {
   if (moving.size === 0 || owned.size === 0) return false;
   for (const id of moving) {
@@ -1141,10 +1068,7 @@ function referencesAny(owned: ReadonlySet<string>, moving: MovingVertexIds): boo
   return false;
 }
 
-/**
- * ポリゴン片（外周と穴）が、このフレームで動く頂点を使っているか。使っていれば形が変わるので、内外判定に使わない
- * （HB4-2）。
- */
+/** 面の片が、動く頂点を使っているか。使っていれば、内側か外側かを調べるのに使わない。 */
 function pieceReferencesMoving(
   polygonVertexIds: readonly WallVertexIds[] | undefined,
   moving: MovingVertexIds,
@@ -1159,8 +1083,8 @@ function pieceReferencesMoving(
 }
 
 /**
- * `p` が `centre` から `margin`（世界座標の単位、正方形で判定）以内にあれば true。経度は最短の向きで測る。
- * 179.5° と −179.5° の差は 1° である（R3）。吸着するかどうかは `decideSnap` が決める。
+ * `p` が `centre` から `margin`（度、正方形）以内か。経度は短いほうで測る。吸着するかは
+ * `decideSnap` が決める。
  */
 function withinMargin(p: WorldCoordinate, centre: WorldCoordinate, margin: number): boolean {
   return (

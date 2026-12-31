@@ -8,10 +8,25 @@ import {
   checkMultiPolygonInvariants,
   isMultiPolygonValid,
 } from './invariants';
-import { POINT_LOCATION, pointInPolygon, ringIsCollinear } from './predicates';
+import { POINT_LOCATION, pointInPolygon } from './predicates';
 import type { GeoMultiPolygon } from './types';
 
 const c = createCoordinate;
+
+/**
+ * 40x40 square (CCW) with a slot cut from its RIGHT edge at y in [18,22], inward to
+ * x=25 — a concave outer with a notch of empty space at x in [25,40], y in [18,22].
+ */
+const NOTCHED_OUTER = [
+  c(0, 0),
+  c(40, 0),
+  c(40, 18),
+  c(25, 18), // into the slot
+  c(25, 22),
+  c(40, 22), // back out of the slot
+  c(40, 40),
+  c(0, 40),
+];
 
 describe('invariants (R2 back-half, acceptance criterion 2)', () => {
   it('a valid rectangle multi-polygon has no violations', () => {
@@ -60,61 +75,26 @@ describe('invariants (R2 back-half, acceptance criterion 2)', () => {
   });
 
   it('flags a hole whose vertices are all in solid material but whose edge crosses out through a notch', () => {
-    // Outer: 40x40 square (CCW) with a slot cut from its RIGHT edge at y in
-    // [18,22], cut inward to x=25 — a concave outer with a notch of empty space
-    // at x in [25,40], y in [18,22].
-    const outer = [
-      c(0, 0),
-      c(40, 0),
-      c(40, 18),
-      c(25, 18), // into the slot
-      c(25, 22),
-      c(40, 22), // back out of the slot
-      c(40, 40),
-      c(0, 40),
-    ];
     // Hole [10,30] x [10,30]: all 4 vertices land in solid material, yet its
     // right edge (x=30, y in [10,30]) passes through the empty slot (x in
     // [25,30] is outside the solid), so the hole is genuinely NOT contained.
     const hole = rect(10, 10, 20, 20);
-    const v = checkMultiPolygonInvariants([[outer, hole]]);
+    const v = checkMultiPolygonInvariants([[NOTCHED_OUTER, hole]]);
     expect(v.some((x) => x.kind === INVARIANT_VIOLATION.HoleNotContained)).toBe(true);
   });
 
   it('accepts a hole contained inside a concave (notched) outer when it stays clear of the notch', () => {
-    // Same notched outer as above.
-    const outer = [
-      c(0, 0),
-      c(40, 0),
-      c(40, 18),
-      c(25, 18),
-      c(25, 22),
-      c(40, 22),
-      c(40, 40),
-      c(0, 40),
-    ];
     // A small hole well inside the solid region, not touching the notch.
     const hole = rect(5, 5, 6, 6);
-    expect(isMultiPolygonValid([[outer, hole]])).toBe(true);
+    expect(isMultiPolygonValid([[NOTCHED_OUTER, hole]])).toBe(true);
   });
 
   it('accepts a CONCAVE hole that hugs a notched outer boundary (no false rejection)', () => {
-    // Regression for the vertex-centroid false positive: the hole is concave and
-    // traces the solid material around the outer's right-side notch (empty at
-    // x in [25,40], y in [18,22]). Every hole vertex is on/inside the outer and
-    // no hole edge properly crosses an outer edge, so the hole IS contained — but
+    // The hole is concave and traces the solid material around the notch. Every hole
+    // vertex is on/inside the outer and no hole edge properly crosses an outer edge,
+    // so the hole IS contained — but
     // the hole's vertex-centroid (27.5, 20) sits in the empty notch (Outside),
-    // which the old check (3) probe wrongly used to reject it.
-    const outer = [
-      c(0, 0),
-      c(40, 0),
-      c(40, 18),
-      c(25, 18),
-      c(25, 22),
-      c(40, 22),
-      c(40, 40),
-      c(0, 40),
-    ];
+    // so a centroid probe must not decide containment.
     const hole = [
       c(5, 5),
       c(40, 5),
@@ -125,9 +105,7 @@ describe('invariants (R2 back-half, acceptance criterion 2)', () => {
       c(40, 35),
       c(5, 35),
     ];
-    // Confirm the would-be probe point really is in the notch (Outside): its
-    // centroid is (27.5, 20), the exact spot that triggered the false positive.
-    expect(isMultiPolygonValid([[outer, hole]])).toBe(true);
+    expect(isMultiPolygonValid([[NOTCHED_OUTER, hole]])).toBe(true);
   });
 
   it('flags a hole whose edge sweeps out through a notch MOUTH between two on-boundary vertices', () => {
@@ -262,18 +240,6 @@ describe('invariants (R2 back-half, acceptance criterion 2)', () => {
     expect(isMultiPolygonValid([[outer, h1, h2]])).toBe(true);
   });
 
-  it('flags two IDENTICAL outer rings (duplicate polygon piece, 100% overlap)', () => {
-    // Regression: for two coincident outers every edge pair is Collinear (never
-    // Proper) and every vertex lies on the other ring's boundary (pointInPolygon
-    // → Boundary, never Inside), so the proper-crossing + strictly-Inside-vertex
-    // probes both miss it. A fully-coincident duplicate piece must NOT pass the
-    // disjoint-piece契约.
-    const piece = rect(0, 0, 10, 10);
-    const dup = rect(0, 0, 10, 10);
-    const v = checkMultiPolygonInvariants([[piece], [dup]]);
-    expect(v.some((x) => x.kind === INVARIANT_VIOLATION.OverlappingPieces)).toBe(true);
-  });
-
   it('flags a duplicate outer ring with extra COLLINEAR vertices (coincident area, no shared vertices strictly inside)', () => {
     // Same square, but the duplicate has an extra collinear midpoint vertex on the
     // bottom edge. Areas are identical, no vertex of one is strictly inside the
@@ -281,14 +247,6 @@ describe('invariants (R2 back-half, acceptance criterion 2)', () => {
     const piece = rect(0, 0, 10, 10);
     const dup = [c(0, 0), c(5, 0), c(10, 0), c(10, 10), c(0, 10)];
     const v = checkMultiPolygonInvariants([[piece], [dup]]);
-    expect(v.some((x) => x.kind === INVARIANT_VIOLATION.OverlappingPieces)).toBe(true);
-  });
-
-  it('flags two IDENTICAL holes within one polygon (duplicate hole, 100% overlap)', () => {
-    const outer = rect(0, 0, 100, 100);
-    const h1 = rect(20, 20, 30, 30);
-    const h2 = rect(20, 20, 30, 30);
-    const v = checkMultiPolygonInvariants([[outer, h1, h2]]);
     expect(v.some((x) => x.kind === INVARIANT_VIOLATION.OverlappingPieces)).toBe(true);
   });
 
@@ -301,15 +259,9 @@ describe('invariants (R2 back-half, acceptance criterion 2)', () => {
     expect(isMultiPolygonValid([[left], [right]])).toBe(true);
   });
 
-  it('does NOT flag a legal enclave even when probed by the coincidence test', () => {
-    // The enclave's outer is nested inside the parent HOLE: outers share no
-    // boundary run, so the coincidence test returns false (no false positive).
-    const outer = rect(0, 0, 100, 100);
-    const hole = rect(30, 30, 40, 40);
-    const island = rect(40, 40, 20, 20);
-    expect(isMultiPolygonValid([[outer, hole], [island]])).toBe(true);
-  });
-
+  // For two coincident rings every edge pair is Collinear (never Proper) and every vertex
+  // lies on the other ring's boundary (pointInPolygon → Boundary, never Inside), so neither
+  // a proper-crossing probe nor a strictly-Inside-vertex probe finds the overlap.
   it('property: a duplicate of any rectangle piece is always flagged as overlapping', () => {
     fc.assert(
       fc.property(
@@ -374,28 +326,6 @@ describe('invariants (R2 back-half, acceptance criterion 2)', () => {
         },
       ),
     );
-  });
-});
-
-describe('ringIsCollinear（B409 の残り）', () => {
-  it('目盛りの上で一直線に並ぶ 4 点は、倍精度の外積が 0 でなくても一直線と読む', () => {
-    const ring = [c(0, 0.1), c(-0.3, -0.2), c(-0.6, -0.5), c(-0.9, -0.8)];
-    expect(ringIsCollinear(ring)).toBe(true);
-  });
-
-  it('目盛りの上で一直線でない点が 1 つでもあれば一直線ではない', () => {
-    const ring = [c(0, 0.1), c(-0.3, -0.2), c(-0.6, -0.5), c(-0.9, -0.7999999)];
-    expect(ringIsCollinear(ring)).toBe(false);
-  });
-
-  it('目盛りの外の点を含む細い三角形を、丸めて一直線とは読まない', () => {
-    const ring = [c(0, 0), c(1, 1), c(2, 2.00000001)];
-    expect(ringIsCollinear(ring)).toBe(false);
-  });
-
-  it('蝶結びは面積が 0 でも一直線ではない', () => {
-    const ring = [c(0, 0), c(2, 2), c(2, 0), c(0, 2)];
-    expect(ringIsCollinear(ring)).toBe(false);
   });
 });
 

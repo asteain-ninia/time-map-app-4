@@ -28,7 +28,7 @@ import { applyResolutionAt } from './consistency-resolution';
 import { featuresAt, recordedFeaturesAt, verticesAt } from './live-lookup';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 
 /** 角（経度・緯度・頂点の番号）。番号を省くと「地物の番号-角の順番」。同じ番号は共有頂点。 */
 type Corner = readonly [lon: number, lat: number, id?: string];
@@ -138,7 +138,7 @@ const cornersAt = (root: DomainRoot, id: string, year: number): string[] => {
   const feature = recordedFeaturesAt(root, timePointYear(year)).find((f) => String(f.id) === id);
   return feature === undefined ? [] : referencedVertexIds(feature).map(String);
 };
-/** 1500 年に、片方の頂点がもう片方の辺の途中に乗っている境（T 字）の組。 */
+/** 片方の頂点がもう片方の辺の途中に乗っている境（T 字）の組。 */
 const looseEdges = (root: DomainRoot): string[] =>
   detectUnsharedSeamInconsistencies(root.histories, CAL)
     .filter((i) => i.detail === 't-junction')

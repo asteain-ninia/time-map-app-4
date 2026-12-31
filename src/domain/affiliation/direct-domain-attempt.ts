@@ -1,10 +1,8 @@
-// 上位領域にする末端地物から直轄領を作り、作れないときは断りの種別と文を返す。
+// 上位領域にする末端地物から直轄領を作り、作れないときは断りの種類と文を返す。所属変更と結合の案が
+// 同じ {@link attemptDirectDomain} を使うので、同じ形なら、操作の名前のほかは同じ文で断る。
 //
-// 所属変更の提案（`affiliation/proposal.ts`）と結合の提案（`merge/proposal.ts`）が同じ 1 本を使う（B274）。同じ形なら、
-// どちらの操作でも同じ段で、同じ文で断る。文で変わるのは操作の名前だけである。
-//
-// ここで作れても、確定の作り替え（`editing/parent-settle.ts`）が断ることはある。確定は後の年の形も見て、検査も多い。
-// 純粋。
+// ここで作れても、確定（`editing/parent-settle.ts`）が断ることはある。確定は、より新しい年の形も
+// 調べる。
 
 import { featureDisplayName, type LeafFeature } from '../feature';
 import { directChildIds, type Forest } from '../hierarchy/forest';
@@ -32,15 +30,15 @@ type UnresolvedStage = Extract<DirectDomainForLeafResult, { readonly kind: 'unre
 export interface DirectDomainRefusal {
   readonly kind: 'refused';
   readonly reason:
-    /** 上位領域にする面か下位領域が、世界を一周する輪を持つ（技術方針 §6.27）。 */
+    /** 上位領域にする面か下位領域が、世界を一周する輪を持つ。 */
     | 'world-circling'
-    /** 残りを保存できる形に打ち直せない。確定すると面積が黙って変わる（B105）。 */
+    /** 残りを保存できる形に打ち直せない。確定すると面積が黙って変わる。 */
     | 'long-edge'
-    /** 残りの面積が合わない（B110）。 */
+    /** 残りの面積が合わない。 */
     | 'remainder-mismatch'
     /** 集合演算そのものが断った。 */
     | 'diff-failed'
-    /** 元の形・下位領域の和を解けない。直轄領なしで確定すると、元の形が失われる（教訓 5.26）。 */
+    /** 元の形・下位領域の和を解けない。直轄領なしで確定すると、元の形が失われる。 */
     | 'internal';
   readonly message: string;
   readonly detail: { readonly featureId: FeatureId; readonly stage: UnresolvedStage };
@@ -49,8 +47,8 @@ export interface DirectDomainRefusal {
 export type DirectDomainAttempt = Exclude<DirectDomainForLeafResult, { readonly kind: 'unresolved' }> | DirectDomainRefusal;
 
 /**
- * `leaf`（`forest` で下位領域を持つ末端地物）の直轄領を作成する。`operation` は拒否時のメッセージに
- * 含める操作名、`nameOverride` は直轄領に付ける名前。
+ * `forest` で下位領域を持つ末端地物 `leaf` の直轄領を作る。`operation` は拒否メッセージに入れる
+ * 操作の名前、`nameOverride` は直轄領に付ける名前。
  */
 export function attemptDirectDomain(
   leaf: LeafFeature,
@@ -72,9 +70,9 @@ export function attemptDirectDomain(
   });
   if (stage === 'world-circling') return refuse('world-circling', MSG_AFFILIATION_WORLD_CIRCLING);
   if (stage === 'long-edge') return refuse('long-edge', MSG_AFFILIATION_LONG_EDGE);
-  // 面情報の頂点が別の面情報の辺の途中に乗っている形（T 字）なら、その原因と直し方を示す（B198。目盛りへ丸めた
-  // 頂点が相手の辺から外れ、残りの面積が合わない）。元の形が解けないなど、T 字が原因でない段階では示さない。
-  // 拒否の種別は段階のままにする。
+  // 面の頂点が別の面の辺の途中に乗っていると、目盛りへ丸めた頂点が辺から外れ、残りの面積が
+  // 合わなくなる。そのときは、原因と直し方をメッセージにする。元の形を求められないなど、これが
+  // 原因でない段階では出さない。拒否の種類は変えない。
   const contact = stageMayComeFromMidEdge(stage) ? findMidEdgeContact(leaf, forest, childIds, store) : undefined;
   const message = (fallback: string): string =>
     contact === undefined

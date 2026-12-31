@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // B385: 作図の道具が面を対象にしたまま、一覧で別の地物に歴史の錨を作ったときの、道具の対象と結果の知らせ。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,25 +10,15 @@ import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { ADD_STRINGS } from './add/strings';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt } from './live-lookup';
 import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
 import { SENTENCE_END } from './shell/strings';
 
-const harness = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      harness.stores.push(store);
-      return store;
-    },
-  };
-});
-
-vi.setConfig({ testTimeout: 30_000 });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -48,7 +37,7 @@ async function start(tool?: string): Promise<AppBench> {
     ...buildEmptyProject(),
     histories: [history('a', [entry('a', 0, 'エー')]), history('b', [entry('b', 60, 'ビー')])],
   };
-  const app = await mountApp(() => harness.stores.at(-1) as never, project);
+  const app = await mountApp(latestStore, project);
   await app.moveTo(YEAR);
   await app.click('mode-view');
   if (tool !== undefined) await app.click(tool);

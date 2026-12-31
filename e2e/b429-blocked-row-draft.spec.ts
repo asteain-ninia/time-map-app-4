@@ -1,26 +1,23 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import {
-  committedVertices, enterEditMode, expectCoveredByDraftConfirm, jumpToYear, launchApp, loadProject, projectStats,
-  worldToClient,
+  committedVertices,
+  enterEditMode,
+  expectCoveredByDraftConfirm,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  projectStats,
+  clickWorld,
 } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 for (const scenario of ['deselect-knife-2', 'deselect-knife-1', 'delete-drill-3'] as const) {
   test(`B429: ${scenario} の右欄の確認を待つ間、別の行は押せず、下書きを残す`, async () => {
     const faces = [leafTile('a', 28, -10, 20, 20), leafTile('b', -20, -20, 40, 40)];
-    const path = test.info().outputPath('b429.gimoza');
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, buildTmap({
-      manifest: serialize({ ...buildEmptyProject(), histories: faces.map((face, i) =>
-        history(i === 0 ? 'a' : 'b', [{ year: 1000, features: [face.feature], vertices: face.vertices }])) }),
-      baseMapImage: new Uint8Array(),
-    }));
+    const path = writeProjectFile('b429.gimoza', { histories: faces.map((face, i) =>
+        history(i === 0 ? 'a' : 'b', [{ year: 1000, features: [face.feature], vertices: face.vertices }])) });
     const { app, page } = await launchApp();
     try {
       expect(await loadProject(page, path)).toBe('loaded');
@@ -30,13 +27,9 @@ for (const scenario of ['deselect-knife-2', 'deselect-knife-1', 'delete-drill-3'
       const tool = deletion ? 'drill' : 'knife';
       const size = deletion ? 3 : scenario === 'deselect-knife-2' ? 2 : 1;
       await page.getByTestId(`tool-edit.${tool}`).click();
-      const click = async (lon: number, lat: number) => {
-        const p = await worldToClient(page, { lon, lat });
-        await page.mouse.click(p.x, p.y);
-      };
-      await click(0, 0);
+      await clickWorld(page, [0, 0]);
       for (const [lon, lat] of [[-12, -10], [12, -10], [0, 10]].slice(0, size)) {
-        await click(lon!, lat!);
+        await clickWorld(page, [lon!, lat!]);
       }
       const count = page.getByTestId(deletion ? 'drill-vertex-count' : 'knife-point-count');
       const toolBoard = page.getByTestId(`${tool}-draft-discard-confirm`);

@@ -9,7 +9,6 @@ import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createLeafFeature } from '../feature';
 import { alignMultiPolygon } from '../geo/index';
-import type { GeoRing } from '../geometry/index';
 import { resolveLeafShape } from '../hierarchy/resolve-shape';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, RING_KIND } from '../ring';
@@ -18,24 +17,10 @@ import { timePointYear } from '../time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 import { DRILL_STATUS, drillRegion } from './drill';
 import { freshIdPorts } from './fixtures';
+import { netArea } from '../promotion/fixtures';
 
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const c = createCoordinate;
-
-function shoelace(ring: GeoRing): number {
-  let sum = 0;
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    sum += a.lon * b.lat - b.lon * a.lat;
-  });
-  return Math.abs(sum) / 2;
-}
-
-function netArea(mp: readonly (readonly GeoRing[])[]): number {
-  let total = 0;
-  for (const poly of mp) poly.forEach((r, i) => (total += i === 0 ? shoelace(r) : -shoelace(r)));
-  return total;
-}
 
 describe('assembleDrillProposal の輪の入れ子（B109）', () => {
   it('先頭の頂点が外周に接する穴を持つ面に穴をあけても、穴は穴のまま', () => {

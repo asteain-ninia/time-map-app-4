@@ -1,10 +1,8 @@
-// 点が 0 個の外周（世界の全部）の書き方を 1 通りにそろえる 1 本（技術方針 §6.27）。
+// 点が 0 個の外周（世界の全部）の書き方を、1 通りにそろえる（技術方針 §6.27）。同じ土地に
+// 2 つの書き方があると、選んで動かせる海岸線と輪の数え方が変わる。
 //
-// 同じ土地に 2 つの書き方があると、選んで動かせる海岸線と、輪の数え方が、書き方で変わる。点が 0 個の外周は、一周の線が
-// 1 本も無い土地だけに使い、一周の線がある土地では、その線を外周にする。集合演算の結果は初めからこの書き方なので、
-// ここを通すのは、輪を集合演算の外で足し引きした記録だけでよい。
-//
-// 純粋（I/O・時計・乱数なし）。
+// 点が 0 個の外周は、一周の線が 1 本も無い土地だけに使う。一周の線があれば、その線を外周にする。
+// 集合演算の結果は初めからこの書き方なので、集合演算の外で輪を足し引きした記録だけを通せばよい。
 
 import { createAnchorSnapshot } from '../anchor';
 import { withEntrySnapshot } from '../anchor-series';
@@ -28,9 +26,9 @@ import { southIsOuter } from '../world-ring/world-area-ops';
 import { circlingRing, isReadableRing, worldRingsOverlap, type CirclingRing } from '../world-ring/world-ring';
 
 /**
- * 点が 0 個の外周が一周の穴を持つとき、その穴の線を外周に入れ替えた形。ほかの穴は新しい外周に付け替え、入れ替えた穴の
- * 中の飛び地は最上位の領土にする。輪の id と頂点は変えない。すでに正しい形式の形と、穴が読めないか重なっていて土地が
- * 決まらない形は、同じ参照のまま返す。
+ * 点が 0 個の外周が一周の穴を持つとき、その穴の線を外周に入れ替えた形を返す。ほかの穴は新しい外周に
+ * 付け替え、入れ替えた穴の中の飛び地は最上位の領土にする。輪の番号と頂点は変えない。直す所が無い
+ * 場合や、穴が読み取れない・重なっている場合は、同じ参照のまま返す。
  */
 export function canonicalWholeWorld(shape: Shape, coordinateOf: (id: VertexId) => WorldCoordinate | undefined): Shape {
   const whole = shape.rings.find(isWholeWorldOutline);
@@ -61,7 +59,10 @@ export function canonicalWholeWorld(shape: Shape, coordinateOf: (id: VertexId) =
   }));
 }
 
-/** 記録の全部を {@link canonicalWholeWorld} に通す。直す所の無い歴史の錨・系列・プロジェクトは同じ参照のまま。 */
+/**
+ * 記録の全部を {@link canonicalWholeWorld} に通す。直す所の無い錨・系列・プロジェクトは、
+ * 同じ参照のまま返す。
+ */
 export function withCanonicalWholeWorld(project: DomainProject): DomainProject {
   let changed = false;
   const histories = project.histories.map((history) => {

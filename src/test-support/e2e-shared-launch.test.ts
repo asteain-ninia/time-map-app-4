@@ -24,7 +24,6 @@ interface FakeProcess extends EventEmitter {
 interface FakeApp extends EventEmitter {
   id: number;
   env: Record<string, string>;
-  args: readonly string[];
   mainState: { probe: Record<string, unknown> };
   processHandle: FakeProcess;
   /** 本物の close の動き。 */
@@ -115,7 +114,6 @@ function createFakeApp(options: { env: Record<string, string>; args: string[] })
   Object.assign(app, {
     id,
     env: options.env,
-    args: options.args,
     mainState: { probe: world.nextProbe() },
     processHandle: proc,
     closeBehavior: 'exit',
@@ -174,7 +172,7 @@ afterAll(() => {
 
 let logCounter = 0;
 
-async function loadModules(mode: 'shared' | 'survey' | undefined): Promise<void> {
+async function loadModules(mode: 'shared' | undefined): Promise<void> {
   vi.resetModules();
   logCounter += 1;
   logPath = join(sandbox, `log-${String(logCounter)}.jsonl`);

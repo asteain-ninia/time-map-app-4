@@ -18,6 +18,7 @@ import {
   leaveViewMode,
   loadProject,
   openPropertySection,
+  endField,
 } from './helpers';
 import { createScratchDirs } from './scratch-dirs';
 
@@ -28,11 +29,6 @@ const STATUS = 'statusbar-result';
 /** 検査が描く面の名前（画面の文言ではない）。 */
 const EXTENDED = '伸ばす面';
 const LATER = '後の面';
-
-/** 存続期間の終わりの欄の部品（錨 id は作られるので、前と後ろで合わせる）。 */
-function endField(panel: Locator, suffix: string): Locator {
-  return panel.locator(`[data-testid^="anchor-interval-end-"][data-testid$="-${suffix}"]`).first();
-}
 
 /** 一覧でその年の 1 件目を選び、素性欄の存続期間の欄を開く。 */
 async function openIntervalOfFirst(page: Page, panel: Locator): Promise<void> {

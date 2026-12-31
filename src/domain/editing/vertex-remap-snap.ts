@@ -1,9 +1,9 @@
-// 共有頂点の id の付け替え（古い id → 新しい id）を確定の年の錨と後の年の錨へ掛ける部品と、吸着の確定（「頂点」の
-// 道具の吸着を共有に変える `resolveShareLanding`・`applySharePair`・`repointAsSnap`・`finishSnap`、重なりの
-// ダイアログの溶接 `applyWeldSnap`）。
+// 共有頂点の番号の付け替えを、確定の年の錨とより新しい錨へ当てる。分割・穴あけ・結合・通常の編集の
+// 確定が使う。
 //
-// 分割・穴あけ・合体（結合）・通常編集の確定が使う。確定の土台（`anchor-write.ts`）と頂点の後追い
-// （`vertex-track-follow.ts`）を使う。純粋。
+// 吸着の確定もここにある。頂点ツールの吸着（{@link resolveShareLanding}・{@link applySharePair}・
+// {@link repointAsSnap}・{@link finishSnap}）と、重なりの解決で
+// 1 つにした頂点（{@link applyWeldSnap}）。
 
 import { createAnchorSnapshot, type Anchor, type AnchorSnapshot } from '../anchor';
 import { splitSeriesAtTimes } from '../affiliation/series-intervals';
@@ -41,7 +41,7 @@ import {
   followVertexTracksAcross,
 } from './vertex-track-follow';
 
-/** 対応表のうち、別の id へ付け替える旧 id（自分自身への対応は除く）。 */
+/** 付け替えの表のうち、別の番号へ替わる元の番号（自分自身への対応は除く）。 */
 export function remappedOldIds(remap: VertexRemap): VertexId[] {
   const out: VertexId[] = [];
   for (const [from, to] of remap) if (from !== to) out.push(from);
@@ -49,13 +49,11 @@ export function remappedOldIds(remap: VertexRemap): VertexId[] {
 }
 
 /**
- * 1 つの錨の中で、旧→新の対応表にある id のうち **その錨での頂点データの座標が新しい頂点データと
- * 同じもの** だけを新しい id へ付け替える（座標が違えば、記録された歴史でその頂点が動いているため、
- * 付け替えると同じ id の頂点データが年ごとに食い違う）。`skip` の地物は触らない。分割でのより新しい
- * 年の錨への引き継ぎ (a) と、結合でのより新しい年の錨への引き継ぎは同じ関数を使う（§5.44）。判定は
- * 錨ごとに行い、より古い年の錨で座標が違っていてもこの錨で同じなら付け替える（新しい id の頂点
- * データは確定年の 1 つの座標だけなので、食い違いは生まれない。B144 の審査の指摘 3）。何も付け
- * 替えなければ `touched` は偽で、入力の地物と頂点表をそのまま返す。純関数。
+ * 錨 1 つの中で、元の番号の座標が新しい番号の座標と同じものだけを付け替える。違えば、
+ * その年には頂点が動いているので、付け替えると座標が食い違う。`skip` の地物は触らない。
+ *
+ * 判定は錨ごとに行う。より古い錨で座標が違っても、この錨で同じなら付け替える。
+ * 何も付け替えなければ `touched` は偽で、入力をそのまま返す。
  */
 export function repointSnapshotWhereUnmoved(
   snap: AnchorSnapshot,
@@ -73,8 +71,7 @@ export function repointSnapshotWhereUnmoved(
       const oldBody = getVertex(snap.vertices, id);
       const newBody = newBodies.get(to);
       if (oldBody === undefined || newBody === undefined) continue;
-      // 同じ点かどうかは継ぎ目をまたいで判定する（180 と -180 は同じ点。B344。より新しい年に面情報を
-      // 動かして戻すと、より新しい年の錨の体は同じ点の別の表記になる）。
+      // 180 と -180 は同じ点とみなす。面を動かして戻すと、同じ点の別の表記になることがある。
       if (samePointAcrossSeam(oldBody.coordinate, newBody.coordinate)) local.set(id, to);
     }
   }
@@ -84,23 +81,12 @@ export function repointSnapshotWhereUnmoved(
 }
 
 /**
- * 共有頂点継続 transfer (FR-95): repoint EVERY history's anchor snapshot effective at
- * `anchorTime` through `remap` (old vertex id -> new vertex id), so neighbour features
- * that shared the split target's old boundary vertices follow the re-minted ids and
- * stay shared (FR-95: sharing is derived from references, so repointing every
- * citation is exactly carrying the sharing over). For each history that actually cites a
- * remapped old id at that time, a past-edit inserts/updates the anchor at `anchorTime`
- * with the repointed features and the split's vertex bodies merged in (so every new
- * id resolves to a body — no dangling references, 教訓5.31); orphaned old bodies that
- * nothing in that snapshot cites any more are pruned.
+ * `anchorTime` に効く全部の履歴の錨を、`remap`（元の番号 → 新しい番号）で付け替える。
+ * 元の番号を引いていた隣も新しい番号へ替わり、共有が続く。新しい番号の頂点を足し、
+ * どこからも引かれなくなった頂点は消す。引いていない履歴は、同じ参照のまま返す。
  *
- * Histories that cite no remapped id are returned untouched (referential identity
- * preserved), so applying an empty remap is a no-op and the common no-shared-boundary
- * split costs nothing. Pure.
- *
- * `repoints` は付け替える地物を選ぶ（既定は全部）。重なりの競合解決の付け替えは面情報だけを付け替える
- * （{@link applyWeldSnap}）。付け替えない地物が古い id を引き続けるなら、その体は写しに残る（剪定は写しの
- * 地物が引く id で決まる）。
+ * `repoints` は付け替える地物を選ぶ（既定は全部）。重なりの解決では面だけを付け替える
+ * （{@link applyWeldSnap}）。付け替えない地物が元の番号を引くなら、その頂点は残る。
  */
 export function applyVertexRemapToHistories(
   histories: readonly FeatureHistory[],
@@ -115,14 +101,8 @@ export function applyVertexRemapToHistories(
     const resolution = resolveAt(history.series, anchorTime, calendar);
     if (resolution.kind !== 'present') return history;
     const base = resolution.entry.anchor.snapshot;
-    // A5 perf: "does any feature in this snapshot cite a remapped OLD id" is the set
-    // intersection refs(f) ∩ keys(remap) ≠ ∅. Walk each feature's OWN vertex ids ONCE
-    // (referencedVertexIds — the single source of the「地物が参照する頂点 id」規則,
-    // 教訓 5.30) and test each against the remap Map in O(1). The prior form spread
-    // [...remap.keys()] into a fresh array PER FEATURE and scanned the feature's vertices
-    // once per old id (O(V)) — O(features × remap × V), which at the derle scale
-    // (remap≈10k re-minted union vertices × 722 histories) cost ~5.3 s per merge commit
-    // (実測: applyMergeProposal 5346ms→14.8ms without this step). Behaviour-identical.
+    // 地物の頂点を 1 度だけたどり、表と照合する。元の番号ごとに頂点を走査すると、大きな結合で
+    // 数秒かかる。
     const citesRemapped = base.features.some(
       (f) => repoints(f) && referencedVertexIds(f).some((vid) => remap.has(vid)),
     );
@@ -143,7 +123,7 @@ export function applyVertexRemapToHistories(
   });
 }
 
-/** 吸着の付け替えの組と、吸着先の確定済みの体（{@link ShareLanding} のうち付け替えに使う所）。 */
+/** {@link ShareLanding} のうち、付け替えに使う所（組と、吸着先の座標）。 */
 type SnapRepoint = Pick<ShareLanding, 'pair' | 'targetBody'>;
 
 /** まとめて付け替える組の 1 つ（{@link repointAllAsSnaps}）。 */
@@ -160,8 +140,9 @@ export function everyFeature(): boolean {
 }
 
 /**
- * 吸着先が時点 T より新しい年で動く・吸着し直される履歴の列（{@link vertexTracksAfter}）。`before` は **確定の前の**
- * ルートデータ（付け替えた錨は吸着した時の座標を持つため、確定後から取得すると意図しない座標になる）。
+ * 吸着先が、T より新しい年に動くか吸着し直される記録（{@link vertexTracksAfter}）。
+ * `before` は確定の前の根。付け替えた錨は吸着したときの座標を持つので、確定の後から取ると違う
+ * 座標になる。
  */
 export function snapTargetTracks(
   before: DomainProject,
@@ -180,11 +161,9 @@ export function snapTargetTracks(
 }
 
 /**
- * 吸着の付け替えの前半: T で有効な記録のうち `repoints` が選ぶ地物の掴んだ頂点を吸着先へ付け替え
- * （{@link applyVertexRemapToHistories}）、T より新しい年の歴史の錨にも反映する
- * （{@link carryShareIntoLaterAnchors}）。「頂点」の道具による吸着（{@link applyEditProposal}。掴んだ頂点が実際に
- * 動くため、T の歴史の錨が必要）が通る。重なりの競合解決の付け替え（{@link applyWeldSnap}）も、すべての年の歴史の錨へ
- * 付け替えられないときはこの処理を通る（開発ガイド §5.44）。
+ * 吸着の付け替えの前半。T に適用される記録のうち、`repoints` で指定した地物の、つかんだ頂点を
+ * 吸着先へ付け替え、より新しい錨にも適用する（{@link carryShareIntoLaterAnchors}）。頂点ツールの
+ * 吸着で使う。{@link applyWeldSnap} も、すべての年へ付け替えられないときに使う。
  */
 export function repointAsSnap(
   histories: readonly FeatureHistory[],
@@ -205,9 +184,9 @@ export function repointAsSnap(
 }
 
 /**
- * 複数の組 `pairs` を、1 組ずつ {@link repointAsSnap} と {@link finishSnap} に通したのと同じ記録にする。組の数だけ
- * 記録を複製し直さないよう、まとめて 1 度で書き込む。掴んだ頂点は組ごとに異なり、どの組の吸着先でもないこと。`tracks`
- * は {@link snapTargetTracks}。
+ * 複数の組を、1 組ずつ {@link repointAsSnap} と {@link finishSnap} に通したのと同じ記録にする。
+ * 記録を何度もコピーしないよう、まとめて処理する。つかんだ頂点は組ごとに異なり、どの組の
+ * 吸着先でもないこと。`tracks` は {@link snapTargetTracks}。
  */
 export function repointAllAsSnaps(
   root: DomainProject,
@@ -279,10 +258,11 @@ export function repointAllAsSnaps(
 }
 
 /**
- * 吸着の付け替えの後半: 付け替えた記録を、吸着先の T より新しい年の動きに追従させる
- * （{@link followVertexTracksAcross}。対象は `root` から変わった履歴）。`leaveMark` なら吸着マークを残す
- * （B213。所有者の回答 2026-11-22、案 A。より古い年に掴んだ頂点へ吸着した地物を後から追加したときも、後追い処理
- * {@link vertexTracksAfter} がこのマークを読んで同じ記録にする）。{@link repointAsSnap} と組で使う。
+ * 吸着の付け替えの後半。付け替えた記録（`root` から変わった履歴）を、吸着先のより新しい年の
+ * 動きに追わせる（{@link followVertexTracksAcross}）。
+ *
+ * `leaveMark` なら、吸着の記録を残す。より古い年に、つかんだ頂点へ吸着した地物を後から足しても、
+ * {@link vertexTracksAfter} がこの記録を読んで同じ結果になる。
  */
 export function finishSnap(
   root: DomainProject,
@@ -306,24 +286,23 @@ export function finishSnap(
 }
 
 /**
- * **重なりの競合解決で削った面情報の頂点 `pair.dragged`（d）が、同じ座標にある相手の頂点 `pair.target`（e）に
- * 置き換わったとき**、利用者が d を e へ吸着したのと同じ確定にする（所有者の答え 2026-12-10: 吸着と同じく、d を
- * 使っている全部の面情報を e に付け替える）。削った面の輪は書き換え済みの `after` を受け取り、d を引くほかの面情報
- * （隣の面、上位領域の直轄領）を e へ付け替え、e の後の年の動きに追わせ、書き置きを残す。線情報・点情報は付け替えない
- * （線情報と面情報は頂点を共有しない。FR-30）。
+ * 重なりの解決で、削った面の頂点 `pair.dragged` が、同じ座標の相手の頂点 `pair.target` に
+ * 替わったとき、利用者が吸着させたのと同じ確定にする。`after` では、削った面の輪はもう書き
+ * 換わっている。元の頂点を引くほかの面も付け替え、相手のより新しい年の動きに追わせ、吸着の記録を
+ * 残す。線と点は付け替えない。
  *
- * **付け替えは、d が e と同じ点にある全部の年の歴史の錨へ入れ、歴史の錨は増やさない**（B368 の S6。
- * {@link renameVertexAtSamePoint}。d の座標が違う年の錨は飛ばす）。前の年の d と e も 1 つの共有頂点になる。書き置きの
- * 頂点の名前も年ごとに揃える（`renameInSnapMarks`）。ただし、e が分割・穴あけの作り直した角で、後の年に元の地物の側の角
- * だけが動く（書き置きの `trackedBefore` に年がある）なら、分けた年から後の付け替えは前の年へ入れない。前の年の d も e にすると、
- * 前の年に d へ吸着した地物が、動かない側（d と一緒に残る）と動く側のどちらの角へ吸着したのか読めなくなる。このときと、部品が書かなかったとき（T だけの付け替えで歴史の錨が増えない・
- * 前の年へ付け替えられない）は、「頂点」の道具の吸着と同じ書き方にする（{@link repointAsSnap}。T に錨を立て、T より後ろの
- * 錨へは、d を持たない錨は飛ばし、d の座標が e と違う錨・付け替えると輪が潰れる錨で止めて持ち込む）。
+ * 付け替えは、2 つの頂点が同じ点にある全部の年の錨へ、錨を増やさずに入れる
+ * （{@link renameVertexAtSamePoint}）。
  *
- * `before` は削る前の根（e の後の年の動きの列を採る）。その年に e の体が無い、または同じ面情報の輪が d と e を
- * 両方引いている（付け替えると同じ頂点が 2 度並ぶ。FR-32）なら、付け替えず書き置きも残さず `after` を返す。
- * 「頂点」の道具の吸着はこの形を候補の側で外してから投げて断るが、ここには候補の絞りが無く、同じ輪が同じ座標の
- * 2 つの頂点を引く形は元から長さ 0 の辺か輪の自己接触なので、解決ごとは断らない。純粋。
+ * 次のときは、頂点ツールの吸着と同じ書き方（{@link repointAsSnap}）にする。
+ * - 相手が分割・穴あけで作り直した角で、より新しい年に、元の地物の側の角だけが動く。
+ *   より古い年まで付け替えると、その年に元の頂点へ吸着した地物が、どちらの角に付いて行くのか
+ *   分からなくなる。
+ * - {@link renameVertexAtSamePoint} が書かなかった。
+ *
+ * `before` は削る前の根。その年に相手の座標が無いか、同じ輪が両方を引いていれば、付け替えずに
+ * `after` を返す。同じ輪が同じ座標の 2 つの頂点を引く形は元からの傷なので、
+ * 解決ごと断ることはしない。
  */
 export function applyWeldSnap(
   before: DomainProject,
@@ -343,8 +322,7 @@ export function applyWeldSnap(
   if (targetBody === undefined) return after;
   const snap: SnapRepoint = { pair, targetBody };
   const tracks = snapTargetTracks(before, snap, anchorTime, calendar);
-  // T だけを付け替えるとほかの面情報の歴史の錨が増えるなら、d を同じ座標で参照するすべての年の歴史の錨で付け替える
-  // （B368）。
+  // T だけを付け替えると、ほかの面の錨が増えるなら、同じ座標を参照するすべての年の錨で付け替える。
   const sidesPart = (after.snapMarks ?? []).some(
     (m) =>
       m.from === pair.target &&
@@ -379,24 +357,23 @@ export function applyWeldSnap(
 /** 吸着で共有に変わる確定の、付け替えの組と行き先の体。 */
 interface ShareLanding {
   readonly pair: { readonly dragged: VertexId; readonly target: VertexId };
-  /** 吸着先の確定済みの体。全履歴でこの 1 つの座標に揃える（教訓 5.94）。 */
+  /** 吸着先の確定済みの体。全履歴でこの 1 つの座標に揃える。 */
   readonly targetBody: Vertex;
   /** 掴んだ頂点を吸着先の座標へ置き直した、提案の頂点の一覧。 */
   readonly movedVertices: readonly Vertex[];
   /**
-   * 掴んだ頂点が、確定前からその年の記録にある頂点か（辺に追加したばかりの頂点は、ほかの記録が
-   * 参照していないので偽）。真なら吸着マークを残す（B213）。
+   * つかんだ頂点が、確定の前からその年の記録にあるか。辺に足したばかりの頂点は、ほかの記録から
+   * 参照されていないので偽。真なら吸着の記録を残す。
    */
   readonly draggedExisted: boolean;
 }
 
 /**
- * 共有の組から、付け替えの行き先を決める。吸着先の体はその時刻の確定済みの写しから引く
- * （写しに無ければ提案の座標で作る）。組が無い・自分自身なら undefined。
+ * 共有の組から、付け替え先を決める。吸着先の座標は、その年の確定済みの記録から引く（無ければ
+ * 提案の座標）。組が無いか自分自身なら undefined。
  *
- * **同じ輪・線が掴んだ頂点と吸着先を両方引いているなら投げる**（FR-32）。付け替えると同じ頂点が
- * 2 度並び、長さ 0 の辺ができる。候補の側（`slide-snap-neighbours.ts`）で外してあるので
- * ふつうは来ない。投げれば束ねが確定を断る（教訓 5.94。壊れた輪を記録しない）。
+ * 同じ輪・線が 2 つの頂点を両方引いていれば例外にする。付け替えると同じ頂点が 2 度並ぶ。
+ * 候補の側で外してあるので、ふつうは来ない（教訓 §5.94）。
  */
 export function resolveShareLanding(
   root: DomainProject,
@@ -440,22 +417,16 @@ export function resolveShareLanding(
 }
 
 /**
- * 吸着の付け替えを **T より後ろの錨** へ引き継ぐ（B100。歩き方は分割と同じ
- * {@link carryIntoLaterAnchors}）。通常の移動を伴う吸着では `applyVertexCarryForward` が座標と番号を一体にして
- * 配る（B459）。ここは同じ点での付け替えや溶接で残った旧番号を扱う。残すと、見かけは重なったまま後の年で共有が切れている。
+ * 吸着の付け替えを、T より後の錨へ引き継ぐ。同じ点での付け替えで残った元の番号を扱う（座標が動く
+ * 吸着では、`applyVertexCarryForward` が座標と番号を一緒に配る）。残すと、見かけは重なったまま、
+ * より新しい年で共有が切れる。
  *
- * 歩き方は座標の引き継ぎ（`vertex-carry-forward.ts`）と揃える: 掴んだ頂点を持たない錨は「動いた」では
- * ないので触らず先へ進む。ここで打ち切ると、後の錨で引き直した面だけ同じ座標の別 id になり、見えないまま
- * 共有が切れる。打ち切る錨（記録された歴史を壊さない）: 座標が吸着先と違う（その年に本当に動いた。同じ点かは
- * 溶接と同じ量子化の鍵 `vertexCoordKey` で見る。日付変更線の手前で量子化すると 180 になる経度と -180 は同じ点）／
- * 同じ輪が吸着先も引いている（FR-32）。吸着先そのものが後の年に動くときは、ここでは止めない: 付け替えた
- * 先の体は吸着した時の座標のままにしておき、確定の最後の {@link followVertexTracksAcross} がその年から
- * 先を吸着先の動いた座標に揃える（所有者の裁定 2026-11-08: その年から先も一緒に動く）。
+ * - つかんだ頂点を持たない錨は、飛ばして進む。
+ * - 座標が吸着先と違う錨（その年に本当に動いた）と、同じ輪が吸着先も引いている錨で止める。
+ * - 吸着先がより新しい年に動くときは、止めない。最後に {@link followVertexTracksAcross} が、
+ *   動いた座標にそろえる。
  *
- * 付け替えるのは `repoints` が選ぶ地物だけで、潰れ（FR-32）もその地物だけで見る。打ち切る条件を通ったうえで、
- * 選ぶ地物が掴んだ頂点を引いていない錨は、書き換えずに先へ進む。
- *
- * 純関数。変化の無い履歴は同じ値を返す。
+ * 付け替えるのは `repoints` が選ぶ地物だけ。変わらない履歴は同じ値を返す。
  */
 function carryShareIntoLaterAnchors(
   histories: readonly FeatureHistory[],
@@ -466,7 +437,7 @@ function carryShareIntoLaterAnchors(
 ): FeatureHistory[] {
   const byDragged = new Map(snaps.map((snap) => [snap.pair.dragged, snap] as const));
   return histories.map((history) => {
-    /** この履歴で、もう先へ持ち込まない組の掴んだ頂点。 */
+    /** この履歴で、もう先へ引き継がない組の、つかんだ頂点。 */
     const stopped = new Set<VertexId>();
     const rewrite = (snapshot: AnchorSnapshot, { start }: AnchorEntry): AnchorSnapshot | null | typeof STOP_CARRYING => {
       const held = byDragged.size < snapshot.vertices.byId.size
@@ -501,31 +472,12 @@ function carryShareIntoLaterAnchors(
   });
 }
 
-// --- snap → share write-back (FR-31 / FR-32, U24 sharePair → U11) -----------
-
 /**
- * Apply a decided share pair (受け入れ基準12 / FR-31) to the just-edited anchor
- * snapshot: every shape reference to the dragged vertex id is repointed to the
- * target id across ALL features in the snapshot, so the two coincident vertices
- * collapse to ONE shared id (single-source-of-truth, R6 / shared-vertex.ts §4.2).
+ * 錨 1 つの中で、つかんだ頂点を引く地物を全部、吸着先の番号へ付け替える。同じ編集の中で
+ * 行うので、取り消しも一緒に戻る。
  *
- * WHY HERE (not only as a separate U11 host call): `applyEditProposal` is the
- * keystone that turns the indivisible proposal into project state, and U24's
- * `confirmRelease` already forwards the decided pair in the proposal. Without
- * repointing here the dragged vertex stays a DISTINCT id at the same coordinate
- * (the bug): a later move of the partner tears the boundary apart. Doing the
- * repoint at apply makes the share part of the SAME indivisible edit (FR-59 /
- * 教訓5.20) so it undoes/redoes as one unit.
- *
- * The target's coordinate is canonical (the candidate's body is discarded).
- * {@link resolveShareLanding} found that body;
- * this function stores it under the TARGET id when it is absent from this anchor's store
- * (the target lives in a sibling history), so the snapshot never holds a dangling
- * reference (no-dangling-refs, 教訓5.31), and prunes the now-orphaned dragged body.
- * This covers the edited anchor only; neighbours citing the dragged id are repointed by
- * the caller (B100).
- *
- * Pure — returns the new feature list + vertex store; never mutates the inputs.
+ * 座標は吸着先のものを使う（{@link resolveShareLanding}）。吸着先がこの錨に無ければ足し、
+ * どこからも引かれなくなった、つかんだ頂点は消す。ほかの錨の付け替えは、呼び出し側が行う。
  */
 export function applySharePair(
   features: readonly Feature[],
@@ -539,15 +491,14 @@ export function applySharePair(
   const repointed = features.map((f) => repointThroughRemap(f, remap));
   const stillReferencesDragged = repointed.some((f) => referencedVertexIds(f).includes(dragged));
 
-  // The target's confirmed body, when THIS anchor store does not hold it yet (single
-  // source of truth, R6): never the release position, which would fork the id's body.
+  // 吸着先がこの錨に無ければ、確定済みの座標で足す。離した位置を使うと、同じ番号の座標が食い違う。
   let store = vertices;
   if (getVertex(store, target) === undefined) {
     const byId = new Map(store.byId);
     byId.set(target, targetBody);
     store = { byId };
   }
-  // Prune the orphaned dragged body (it is no longer referenced after repointing).
+  // どこからも引かれなくなった、つかんだ頂点を消す。
   if (!stillReferencesDragged && getVertex(store, dragged) !== undefined) {
     const byId = new Map(store.byId);
     byId.delete(dragged);

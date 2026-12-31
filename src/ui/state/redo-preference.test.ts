@@ -1,8 +1,8 @@
 // 第6波 redo-drops-selection-preference: a redo must recover the selection
 // preference (次対象昇格) the original commit promoted. The registry remembers
 // the preference by command and hands it back for the command a redo re-applies,
-// so runRedo can forward it to applyUndoRedoResult (previously it passed none, so
-// the promoted feature was never re-selected after add→undo→redo).
+// so runRedo can forward it to applyUndoRedoResult and the promoted feature is
+// re-selected after add→undo→redo.
 
 import { describe, expect, it } from 'vitest';
 
@@ -12,7 +12,6 @@ import {
   createHistory,
   execute as historyExecute,
   undo as historyUndo,
-  defineCommandKind,
   createCommandResult,
 } from '../../domain/command/index';
 import { asFeatureId, asVertexId } from '../../domain/ids';
@@ -31,7 +30,6 @@ function makeCommand(createdId: string): Command<D> {
   const result = createCommandResult({ created: [f(createdId)] });
   const outcome: CommandOutcome<D> = { state: { tag: createdId }, result };
   return {
-    kind: defineCommandKind('test'),
     label: 'test',
     execute: () => outcome,
     undo: () => ({ state: { tag: 'd0' }, result }),

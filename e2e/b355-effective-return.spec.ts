@@ -1,12 +1,10 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
 import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { jumpToYear, launchApp, leaveViewMode, loadProject, projectStats } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 test('B355(5): 下位領域のない錨ではなく、地物が地図に戻る年を知らせる', async () => {
   const a = leafTile('a', 0, 0, 8, 8, 'n');
@@ -25,9 +23,7 @@ test('B355(5): 下位領域のない錨ではなく、地物が地図に戻る�
     ]),
     history('f', [{ year: 2000, features: [f.feature], vertices: f.vertices }]),
   ] };
-  const path = test.info().outputPath('project.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({ manifest: serialize(project), baseMapImage: new Uint8Array() }));
+  const path = writeProjectFile('project.gimoza', project);
   const { app, page } = await launchApp();
   page.setDefaultTimeout(4000);
   try {

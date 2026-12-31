@@ -1,8 +1,6 @@
-// 地図上のラベルが、配置位置からどこまで広がるかを求める。
-//
-// 日付変更線の複製を選択する処理（`canvas2d-renderer.ts`）と、表示領域外の地物を除外する処理
-// （`feature-layer.ts`）で使用する。配置位置が表示領域外であっても、ラベルの一部が表示領域内に入る
-// 場合がある。1 行は従来の上限値で見積もり、2 行は折り返したときに測った幅を使う。
+// 地図のラベルが、置いた所からどこまで広がるか。置いた所が画面の外でも、文字が画面に
+// 入ることがあるので、写しと地物を選ぶときに使う。1 行は上限で見積もり、2 行は折り返したときに
+// 測った幅を使う。
 
 import { LONGITUDE_PERIOD } from '../domain/geo/seam';
 
@@ -49,12 +47,13 @@ export function wrappedHeightBoundPx(text: string, fontPx: number): number {
   return text.length * fontPx > MAX_LABEL_WIDTH_PX ? (1 + LINE_PITCH) * fontPx : 0;
 }
 
+/** 文字の縁取りの線の太さ（CSS px）。 */
+export const labelHaloPx = (fontPx: number): number => Math.max(2, fontPx / 5);
+
 /** 縁取りが文字の外側へはみ出す分の余白（CSS px）。 */
 const HALO_ALLOWANCE_PX = 2;
 
-/**
- * ラベル幅の見積もり上限（CSS px）。全角 1 文字はフォントサイズと同じ幅で、半角文字はそれより狭い。
- */
+/** ラベルの幅の上限（CSS px）。全角 1 字を字の大きさと同じ幅とみる。 */
 export function labelWidthBoundPx(text: string, fontPx: number, wrapped?: WrappedLabel): number {
   return (wrapped?.widthPx ?? Math.min(MAX_LABEL_WIDTH_PX, text.length * fontPx)) + HALO_ALLOWANCE_PX;
 }
@@ -96,10 +95,11 @@ function rowsOf(label: CenteredLabel, measure: MeasureLabel): readonly { readonl
 }
 
 /**
- * 中心揃えの 2 つの名前が、倍率 `zoom`（1 度あたりの CSS px）の画面で重なるかを返す。
- * 同じ場所は経度が 360 度の倍数だけずれていても同じとみなす。幅は、描くときと同じ測り方 `measure` で求める。
- * 2 行の名前は行ごとに比べる（短い行の横の空きは、重なりに数えない）。
- * {@link labelWidthBoundPx} は上限なので、半角の名前では離れている名前まで重なっていると判定してしまう。
+ * まん中でそろえた 2 つの名前が、倍率 `zoom` の画面で重なるか。経度の 360 度の倍数の違いは
+ * 無視する。
+ *
+ * 幅は、描くときと同じ `measure` で測る。{@link labelWidthBoundPx} は上限なので、離れた半角の
+ * 名前まで重なると答えてしまう。2 行の名前は、行ごとに比べる。
  */
 export function centeredLabelsOverlap(a: CenteredLabel, b: CenteredLabel, zoom: number, measure: MeasureLabel): boolean {
   const lon = a.at.lon - b.at.lon;

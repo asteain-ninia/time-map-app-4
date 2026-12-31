@@ -1,17 +1,5 @@
-// UI layer (U35 / conflict): the PURE minimap-preview build (FR-62 / FR-63).
-//
-// Turns ONE conflict (the two terminal shapes at the conflict time + the U13
-// overlap geometry + the chosen priority) into a render-layer `DrawPrimitive[]`
-// for a small preview canvas, reusing U19's feature-drawing rules verbatim
-// (穴透過・飛び地独立・サイズ固定 — 教訓 5.29 / 5.30). NO ミニマップ-only fill rule
-// is invented here: every area goes through `buildFeaturePrimitives`, so a hole
-// stays透過 and a飛び地 stays本土同様 exactly as on the main map (受け入れ基準 3).
-//
-// This module is PURE (no Canvas, no React): it returns the primitive列 + the
-// fitted camera, so the build is Vitest-checkable as a draw-command list
-// (教訓 5.41). The actual Canvas paint is a thin委譲 in the React component.
-//
-// Import direction is ui → domain, ui → render (both inward, lint-enforced).
+// 重なりの小さい地図に描く内容を作る純粋関数。本体の地図と同じ `buildFeaturePrimitives` を
+// 使うので、穴と飛び地も同じように描かれる。描画命令とカメラを返し、描画するのは `MinimapPreview`。
 
 import type { FeatureId } from '../../domain/ids';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
@@ -44,22 +32,13 @@ import {
 } from '../../render/feature-layer';
 import type { WorldRect } from '../../render/visible-extent';
 
-// --- shapes input (the U13/host adapter, 教訓 5.33) -------------------------
-//
-// A `Conflict` carries the overlap geometry + participant ids/names. The two
-// participants' FULL shapes at the conflict time are looked up by the HOST (from
-// domain state via the same evaluation U19 uses) and handed to this module as a
-// typed value. Keeping this an explicit adapter input (not a re-derivation here)
-// honours 教訓 5.3 (操作対象は供給データに限定) and decouples U35 from how the host
-// evaluates feature shapes — the contract is the shared type below.
-
-/** The two terminal shapes that overlap, keyed by participant feature id. */
+/** 重なりの 2 件の形。呼び出し側が、重なりの年の状態から引いて渡す。 */
 export interface ConflictShapes {
   readonly aFeatureId: FeatureId;
   readonly aShape: GeoMultiPolygon;
   /**
-   * 世界を一周する輪を持つ面なら、その土地。描画と差分計算にはこちらを使い、`aShape` には輪を 1 周分だけ展開した
-   * 範囲が入る。
+   * 世界を一周する輪がある面なら、その土地。描画と計算はこちらを使う。`aShape` には、
+   * 1 周分に開いた範囲が入る。
    */
   readonly aWorld?: WorldArea;
   readonly bFeatureId: FeatureId;
@@ -75,24 +54,17 @@ interface PreviewFace {
 const worldFace = (world: WorldArea): PreviewFace => ({ shape: oneTurnRings(world), world });
 const worldOf = ({ shape, world }: PreviewFace): WorldArea => world ?? worldAreaOfPlanar(shape);
 
-// --- preview colour roles (描き分け, FR-63 / 教訓 5.30 過剰共有の戒め) --------
-//
-// The priority / remaining / overlap colouring is a conflict-resolution-SPECIFIC
-// concern (not a general feature style), so it lives HERE rather than being
-// folded into U19's general style — but it is expressed through U19's
-// `FeatureStyle` so the SAME draw path renders it (過少共有も避ける).
-
-/** Default preview colours. Distinct hues for the three roles. */
+/** 小さい地図の色。 */
 export const PREVIEW_COLORS = {
-  /** The priority (kept-whole) feature. */
+  /** 残す側。 */
   priority: '#2e7d32',
-  /** The adjusted feature's remaining area (after the overlap is removed). */
+  /** 削られる側の、残る所。 */
   remaining: '#1565c0',
-  /** The overlap area that will be trimmed away. */
+  /** 削られる所。 */
   overlap: '#c62828',
-  /** Outline colour shared by every preview area. */
+  /** 輪郭線。 */
   outline: '#333333',
-  /** Neutral fill for a feature before a priority is chosen. */
+  /** 残す側を選ぶ前の面。 */
   neutral: '#9e9e9e',
 } as const;
 
@@ -100,18 +72,10 @@ function styleOf(fill: string): FeatureStyle {
   return { fill, stroke: PREVIEW_COLORS.outline, selectedColor: fill };
 }
 
-// --- camera fit (局所カメラ変換: 競合周辺へフィット) -------------------------
-
-/** Inclusive padding fraction added around the fitted rect so shapes are not flush to the edge. */
+/** まわりに付ける余白の割合。 */
 export const PREVIEW_PADDING_FRACTION = 0.15;
 
-/**
- * Compute the camera that fits a world rectangle into a viewport with padding.
- * Pure (no renderer state). Whichever axis is the tighter constraint sets the
- * zoom so the rect never overflows (mirrors `fitWorldZoom`'s logic for an
- * arbitrary rect). A degenerate rect (zero span) falls back to a 1° window so a
- * point-like overlap still gets a sensible zoom rather than Infinity.
- */
+/** 範囲が収まるカメラを作る。大きさの無い範囲は、1° の幅とみなす。 */
 export function fitCameraToRect(rect: WorldRect, viewport: Viewport): Camera {
   const rawLonSpan = rect.maxLon - rect.minLon;
   const rawLatSpan = rect.maxLat - rect.minLat;
@@ -138,31 +102,22 @@ const continuousFace = (shape: GeoMultiPolygon, world: WorldArea | undefined): P
   world === undefined ? { shape: continuousPreviewShape(shape) } : { shape, world };
 
 /**
- * 通常の解決では連続した末端形状を渡すが、読み込み時の修復では記録された経度をそのまま渡す。
- * 描画側の片ごとの整列と同じ規則で、片ごとに連続化する。検出済みの共通部分は集合演算の
- * 連続座標なので再展開しない（長い辺から途中の一直線上の点が落ちている場合でも幅を変えない）。
+ * 修復のときは、記録された経度のまま渡ってくるので、片ごとにつながった経度に直す。
+ * 見つけた重なりは、もうつながった経度なので直さない。
  */
 function continuousPreviewShape(shape: GeoMultiPolygon): GeoMultiPolygon {
   return shape.map((piece) => alignMultiPolygon([piece])[0]!);
 }
 
-/**
- * The union bbox of the two shapes + the overlap, so the fit shows the whole
- * conflict neighbourhood. Returns a 1°-window fallback centred at (0,0) when
- * every input is empty (病的入力の安全性 — never NaN/Infinity downstream).
- */
+/** 2 件の形と重なりが全部入る範囲。どれも空なら、(0,0) のまわりの 1°。 */
 function facesBounds(faces: readonly PreviewFace[]): WorldRect {
   return coverWorldBounds(faces.flatMap(({ shape, world }) => (world === undefined ? boundsOfAreaParts(shape) : boundsOfWorldParts(world))))
     ?? { minLon: -0.5, minLat: -0.5, maxLon: 0.5, maxLat: 0.5 };
 }
 
-// --- remaining-area computation (差分の見える化, 教訓 5.1 全片を描く) ----------
-
 /**
- * 削る面から優先面を引いた残り。確定時と同じ、経度の周を扱う差分・面積検算・細片の救済を通す
- * （B522）。プレビューは地物の形しか受け取らないため、確定で使う共有頂点の来歴や、より新しい年の
- * 溶接までは再現しない。全域を失うときは空、差分計算が拒否されたときは従来どおり元の面を
- * 参考表示する。
+ * 削られる面の残り。確定時と同じ差分計算を使う。ただし、共有頂点の接続や、より新しい年への
+ * 反映までは再現しない。何も残らなければ空、計算できなければ元の面を返す。
  */
 export function remainingArea(
   adjustShape: GeoMultiPolygon,
@@ -176,7 +131,7 @@ export function remainingArea(
   return continuousPreviewShape(adjustShape);
 }
 
-/** 削る面 `adjust` の残り。一周の輪を持つ面が入る組は、確定と同じ計算（`world-ring/world-land.ts`）で引く。 */
+/** `adjust` の残り。一周の輪がある組は、確定と同じ `world-ring/world-land.ts` で引く。 */
 function remainingFace(adjust: PreviewFace, priority: PreviewFace): PreviewFace {
   if (adjust.world === undefined && priority.world === undefined) {
     return { shape: remainingArea(adjust.shape, priority.shape) };
@@ -186,40 +141,34 @@ function remainingFace(adjust: PreviewFace, priority: PreviewFace): PreviewFace 
   return cut.kind === 'ok' ? worldFace(cut.area) : adjust;
 }
 
-/** 重なりの土地。一周する輪を持つ面が含まれる組は、周の境目で切れない輪に直す（直せなければ検出した形のまま）。 */
+/** 重なりの土地。一周の輪がある組は、周の境目で切れない輪に直す。直せなければ、見つけた形のまま。 */
 function overlapFace(conflict: Conflict, a: PreviewFace, b: PreviewFace): PreviewFace {
   if (a.world === undefined && b.world === undefined) return { shape: conflict.overlap };
   const common = combineWorldAreas(BOOLEAN_OP.Intersection, worldOf(a), worldOf(b));
   return common.ok ? worldFace(common.area) : { shape: conflict.overlap };
 }
 
-// --- the preview build (the single entry point) -----------------------------
-
-/** A built preview: the fitted camera + the draw-command列 for the canvas. */
+/** 描画の命令とカメラ。 */
 export interface ConflictPreview {
   readonly camera: Camera;
   readonly primitives: readonly DrawPrimitive[];
 }
 
-/** Per-preview options (sizes/thresholds default to U19's恒常表示 values). */
+/** 大きさなど。省けば本体の地図と同じ。 */
 export interface PreviewOptions {
   readonly viewport: Viewport;
-  /** The chosen priority feature id, or undefined when none chosen yet. */
+  /** 残す側。まだなら undefined。 */
   readonly priorityFeatureId: FeatureId | undefined;
   readonly sizes?: ScreenSizes;
   readonly colors?: typeof PREVIEW_COLORS;
-  /**
-   * 2 件に添える番号札（増分 8E の手直し。設計適合 S2-4）。渡されたときだけ、a・b それぞれの
-   * **重なっていない部分** の中ほどに札を描く（行・ラジオの札と突き合わせるため）。
-   */
+  /** 2 件に付ける番号札。重なっていない所の中ほどに描く。 */
   readonly tags?: { readonly a: string; readonly b: string };
 }
 
-/** 番号札の字の大きさ（CSS px）と色。下見の小ささでも読め、どの塗りの上でも見える縁取り。 */
+/** 番号札の字の大きさ（CSS px）と色。どの塗りの上でも読めるよう、縁を付ける。 */
 export const PREVIEW_TAG_STYLE = { fontPx: 16, fill: '#000000', halo: '#ffffff' } as const;
 
-// Preview labels are off (a tiny minimap should not crowd with text); the build
-// still goes through U19 so the area FILL rules (穴透過・飛び地) are identical.
+// 小さいので、名前は描かない。
 const PREVIEW_THRESHOLDS: LabelThresholds = {
   pointMinZoom: Number.POSITIVE_INFINITY,
   lineMinVisibleLengthPx: Number.POSITIVE_INFINITY,
@@ -227,18 +176,11 @@ const PREVIEW_THRESHOLDS: LabelThresholds = {
 };
 
 /**
- * Build the minimap preview for ONE conflict (受け入れ基準 3). Reuses U19's
- * `buildFeaturePrimitives` for EVERY area so穴透過・飛び地独立 hold with the恒常
- * rule (no minimap-only fill). The描き分け is achieved purely by COLOUR role
- * (priority / remaining / overlap), never by changing ring structure (教訓 5.25 /
- * 5.29). Clipping/LOD are OFF so the tiny fitted view always shows the whole
- * neighbourhood. Pure: same inputs ⇒ same primitive列 + camera (教訓 5.41).
+ * 小さい地図に描く中身を作る。本体の地図と同じ描き方で、色だけを変える。小さいので、
+ * 画面の外の省略と間引きはしない。
  *
- * Layering of the three roles (back→front):
- *   - before a priority is chosen: both features in neutral, then the overlap on
- *     top so the user sees where they collide;
- *   - after a priority is chosen: the priority feature WHOLE, the adjusted
- *     feature's REMAINING area, then the overlap (削られる領域) on top.
+ * 残す側を選ぶ前は、両方の面を灰色で描く。選んだ後は、残す面の全体と、削られる面の残りを描く。
+ * 重なりは、いつもいちばん上。
  */
 export function buildConflictPreview(
   conflict: Conflict,
@@ -269,7 +211,6 @@ export function buildConflictPreview(
   let remainingB: PreviewFace | undefined;
 
   if (priorityFeatureId === undefined) {
-    // No choice yet: show both features neutral + the overlap highlighted.
     areas.push(area('a', aFace, colors.neutral));
     areas.push(area('b', bFace, colors.neutral));
     areas.push(area('overlap', overlap, colors.overlap));
@@ -279,8 +220,6 @@ export function buildConflictPreview(
     const remaining = keepA ? remainingFace(b, a) : remainingFace(a, b);
     if (keepA) remainingB = remaining;
     else remainingA = remaining;
-    // Priority drawn first (kept whole), then the adjusted-remaining, then the
-    // overlap (the削られる領域) on top so it reads as "this part is removed".
     areas.push(area('priority', priority, colors.priority));
     areas.push(area('remaining', remaining, colors.remaining));
     areas.push(area('overlap', overlap, colors.overlap));
@@ -326,8 +265,8 @@ function tagPoint({ shape, world }: PreviewFace): { readonly lon: number; readon
 }
 
 /**
- * 番号札 1 枚。配置位置は、その面の **重なっていない部分** のうち最も大きい片の中央（頂点の平均）。
- * 重なっていない部分が無い場合（相手の内側に完全に含まれている場合）は、面そのものの中央とする。
+ * 番号札。重なっていない部分のうち、いちばん大きい片の中央に置く。相手の面に完全に含まれている
+ * 場合は、その面の中央に置く。
  */
 function tagLabel(
   text: string,
@@ -346,7 +285,7 @@ function tagLabel(
   };
 }
 
-/** Build one evaluated area draw-item (label off; selected styling unused). */
+/** 面 1 つ分の描く中身。 */
 function area(id: string, { shape, world }: PreviewFace, fill: string): EvaluatedArea {
   return { kind: 'area', id, shape, ...(world === undefined ? {} : { world }), style: styleOf(fill), label: '', selected: false };
 }

@@ -8,13 +8,13 @@
 // **起動直後は常に読むだけ**なので、開いて眺めるだけの人がグリッドを一度も消せなく
 // なった（所有者の裁定「読むだけ＝選べる・**読める**・直せない」の「読める」を損ねる）。
 // 保存される既定値を変えられるのは設定ダイアログだけで、そちらは従来どおり編集の権限を
-// 要る（その関門は `ui/shell/view-only-gate.test.tsx` の表が受け持つ）。
+// 要る（その編集可否の判定は `ui/shell/view-only-gate.test.tsx` の表が受け持つ）。
 //
 // aria-pressed は **実効値**（上書きがあればそれ、無ければ設定）を映す。描画側
 // （`App.tsx` の gridVisible ゲッター）も同じ規則で読む（二重真実源を作らない）。
 
-import { afterEach, describe, expect, it } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 import { EDIT_MODE } from '../state/session';
 import { createSessionStore } from '../state/store';
@@ -25,8 +25,6 @@ import { GRID_TOGGLE_STRINGS } from './strings';
 interface TestDomain {
   readonly tag: string;
 }
-
-afterEach(() => cleanup());
 
 /** 既定のモードは「読むだけ」（View）。編集モードが要る検査だけ明示的に渡す。 */
 function makeStore(mode: (typeof EDIT_MODE)[keyof typeof EDIT_MODE] = EDIT_MODE.View) {

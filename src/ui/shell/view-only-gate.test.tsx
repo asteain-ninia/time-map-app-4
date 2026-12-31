@@ -24,12 +24,8 @@
 //   - 許可側: 「読むだけ」でも読むための部品は **使える**（禁止側を広げすぎて、
 //     読むことまで巻き添えにしていないかを同じ表で見る）
 //
-// **件数は検査しない**。以前ここには「経路の数が 10 のままである」という行があったが、これは
-// 経路が増えたときに落ちる検査ではなく「増やすと落ちる」検査で、表を育てる手続きそのものを
-// 妨げていた（循環的で、守るべき性質を何ひとつ表していない）。代わりに固定するのは「表が空
-// でないこと」だけ — `it.each([])` は 1 件も実行せずに緑になるので、そこだけは押さえる。
-
-/// <reference types="@testing-library/jest-dom" />
+// 経路の件数は検査しない。経路を増やすと落ちる検査になり、表を育てる妨げになる。代わりに、表が空でない
+// ことだけを固定する（`it.each([])` は 1 件も実行せずに通る）。
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { StoreApi } from 'zustand/vanilla';
@@ -62,13 +58,14 @@ import {
 
 import type { DomainProject } from '../../domain/persistence/index';
 
+import { JumpPalette } from '../discovery/JumpPalette';
 import { buildEmptyProject } from '../file-ops/index';
-import { HelpToolsController } from '../help-tools/index';
-import { DISPATCH_TARGET, HIT_KIND, POINTER_BUTTON, decideDispatch } from '../map/dispatch';
+import { HelpToolsController } from '../help-tools/HelpToolsController';
+import { DISPATCH_TARGET, POINTER_BUTTON, decideDispatch } from '../map/dispatch';
+import { HIT_KIND } from '../../domain/selection/contracts';
 import { GridToggleControl } from '../map/index';
 import { PROJECT_FIELD_STRINGS } from '../settings/index';
 import { PropertyPanel } from '../property/PropertyPanel';
-import { DELETE_BUTTON_LABEL } from '../property/DeleteFeatureButton';
 import { PROPERTY_STRINGS } from '../property/messages';
 import { existenceIndexOfSeries } from '../property/fixtures-existence-lookup';
 import type {
@@ -81,9 +78,10 @@ import type {
 import { EDIT_MODE, type EditMode } from '../state/session';
 import { createSessionStore, type SessionStore } from '../state/store';
 
-import { AppShell } from './AppShell';
-import { CommandRegistry, COMMAND_ID } from './commands';
+import { AppShellForTest } from './fixtures-app-shell';
+import { CommandRegistry, COMMAND_ID, type CommandId } from './commands';
 import { canEdit, resolveCommandEnabled } from './permissions';
+import { MENU_ITEM_LABELS } from './strings';
 import { TOOL_ID } from './tools';
 
 // --- 素性欄の道具立て（最小の 1 地物 + 錨 1 本） ----------------------------
@@ -188,6 +186,32 @@ function openSettingsDialog(
   return store;
 }
 
+/** 「検索して移動」を開いて `> コマンド名` を打ち、候補を押して走ったか。候補に出たのに走らなければ投げる。 */
+function runFromJumpPalette(mode: EditMode, id: CommandId): boolean {
+  const store = projectStore(mode);
+  const registry = new CommandRegistry();
+  const run = vi.fn();
+  registry.register(id, { run });
+  render(
+    <JumpPalette
+      store={store}
+      registry={registry}
+      getRoot={() => store.getState().domain}
+      getTime={() => store.getState().currentTime}
+      open
+      onClose={() => {}}
+    />,
+  );
+  fireEvent.change(screen.getByTestId('jump-palette-input'), {
+    target: { value: `>${MENU_ITEM_LABELS[id]}` },
+  });
+  const item = screen.queryByTestId(`jump-palette-item-${id}`);
+  if (item === null) return false;
+  fireEvent.click(item);
+  if (run.mock.calls.length === 0) throw new Error(`候補に出たのに走らない: ${id}`);
+  return true;
+}
+
 /** 右クリックの品揃えのうち「編集」に当たるもの（表示制御は View でも出る＝仕様）。 */
 const EDITING_MENU_ITEMS: ReadonlySet<string> = new Set<string>([
   MENU_ITEM_KIND.Delete,
@@ -218,7 +242,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     canChange: (mode) => {
       const registry = new CommandRegistry();
       registry.register(COMMAND_ID.EditDelete, { run: vi.fn() });
-      render(<AppShell store={sessionStore(mode)} registry={registry} />);
+      render(<AppShellForTest store={sessionStore(mode)} registry={registry} />);
       fireEvent.click(screen.getByTestId('menu-edit'));
       const item = screen
         .getByTestId('menu-items-edit')
@@ -229,12 +253,9 @@ const CHANGE_PATHS: readonly ChangePath[] = [
   {
     name: '② ツールバー（編集の道具を持つ）',
     canChange: (mode) => {
-      // **増分 5b で見方を変えた。** 旧版は「道具のボタンが 1 つでも出ているか」を
-      // 数えていたが、道具は 1 段になって **鍵が閉じていても並ぶ**（灰色で）。
-      // 出ているかどうかではなく **押して構えられるか** を見る ―― 「出るなら起きる」
-      // の逆で、「出ていても起きない」ことをここで固定する。
+      // ツールは編集ロックが掛かっていても灰色で並ぶので、出ているかどうかではなく、押して構えられるかを見る。
       const store = sessionStore(mode);
-      render(<AppShell store={store} />);
+      render(<AppShellForTest store={store} />);
       const knife = screen.getByTestId(`tool-${TOOL_ID.EditKnife}`) as HTMLButtonElement;
       if (knife.disabled) return false;
       fireEvent.click(knife);
@@ -247,7 +268,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
       const registry = new CommandRegistry();
       const run = vi.fn();
       registry.register(COMMAND_ID.EditUndo, { run });
-      render(<AppShell store={sessionStore(mode)} registry={registry} />);
+      render(<AppShellForTest store={sessionStore(mode)} registry={registry} />);
       fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
       return run.mock.calls.length > 0;
     },
@@ -263,7 +284,6 @@ const CHANGE_PATHS: readonly ChangePath[] = [
         activeFeature: fA,
         vertexIds: new Set(),
         vertexContext: EMPTY_CONTEXT,
-        hitVertexId: null,
         position: { x: 10, y: 10 },
         toolKind: MENU_TOOL_KIND.Select,
         canEdit: canEdit(mode),
@@ -295,11 +315,10 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     name: '⑥ 道具の確定（面の道具を構える）',
     editableMode: EDIT_MODE.Add,
     canChange: (mode) => {
-      // **増分 5b で見方を変えた**（②と同じ理由）。面の道具は鍵が閉じていても
-      // レールに並ぶので、「在るか」ではなく「構えられるか」を見る。構えられれば
-      // 内部の mode は add になる（設計書 §D.1 の導出式）。
+      // ②と同じ理由で、「在るか」ではなく「構えられるか」を見る。構えられれば内部の mode は add になる
+      // （設計書 §D.1 の導出式）。
       const store = sessionStore(mode);
-      render(<AppShell store={store} />);
+      render(<AppShellForTest store={store} />);
       const area = screen.getByTestId(`tool-${TOOL_ID.AddArea}`) as HTMLButtonElement;
       if (area.disabled) return false;
       fireEvent.click(area);
@@ -352,9 +371,8 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     },
   },
   {
-    // 作業メモに専用の保存ボタンがあった頃の名残ではない。増分 2 で保存の場所を素性欄の下端の 1
-    // 本にまとめた（N-46）ので、メモも **同じ保存列** から確定する。経路として別に残すのは、
-    // メモだけを直したときにも関門が効くことを確認するためである。
+    // 作業メモも同じ保存列から確定する。経路として別に残すのは、メモだけを直したときにも編集可否の判定が
+    // 効くことを確認するためである。
     name: '⑨ 作業メモの保存（素性欄の保存列から）',
     canChange: (mode) => {
       const intents: PropertyEditIntent[] = [];
@@ -375,7 +393,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
       const deleted: FeatureId[] = [];
       renderPanel(mode, { onDeleteFeature: (id) => deleted.push(id) });
       const button = within(screen.getByTestId('delete-feature')).getByRole('button', {
-        name: DELETE_BUTTON_LABEL,
+        name: PROPERTY_STRINGS.deleteAllYearsLabel,
       }) as HTMLButtonElement;
       if (button.disabled) return false;
       fireEvent.click(button);
@@ -430,22 +448,13 @@ const CHANGE_PATHS: readonly ChangePath[] = [
     },
   },
   {
-    // **この行と次の行もまだ純関数だけを見ている**（GPT #13。増分 5 の手直しでは
-    // 直していない）。「検索して移動」を実際に開いて `>` を打つ形へ寄せるのは、
-    // その部品の道具立てを作るところからになる。**次に「検索して移動」を触る増分で。**
-    //
-    // 増分 4 の手直し C1。「検索して移動」（Ctrl+P）の `>` はコマンドを直に
-    // `registry.dispatch` へ渡していたので、**権限の軸を素通り**していた
-    // （読むだけでも `>削除` `>面を描く` が走る）。可否も実行も
-    // `resolveCommandEnabled` の 1 本を通す形にしたので、ここで経路として固定する。
+    // `>` のコマンドは、読むだけでは候補に出さない（出た候補は、押せば走る）。
     name: '⑭ 検索して移動（Ctrl+P）の「> 削除」',
-    canChange: (mode) =>
-      resolveCommandEnabled(COMMAND_ID.EditDelete, { runnable: true, mode }),
+    canChange: (mode) => runFromJumpPalette(mode, COMMAND_ID.EditDelete),
   },
   {
     name: '⑮ 検索して移動（Ctrl+P）の「> 面を描く」',
-    canChange: (mode) =>
-      resolveCommandEnabled(COMMAND_ID.ToolsAddFace, { runnable: true, mode }),
+    canChange: (mode) => runFromJumpPalette(mode, COMMAND_ID.ToolsAddFace),
   },
   {
     // 増分 5 の手直し F3。**2 回目の手直しで「打ちかけの無い欄では大域の打鍵を通す」緩和
@@ -457,7 +466,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
       const registry = new CommandRegistry();
       const run = vi.fn();
       registry.register(COMMAND_ID.ListRename, { run });
-      render(<AppShell store={sessionStore(mode)} registry={registry} />);
+      render(<AppShellForTest store={sessionStore(mode)} registry={registry} />);
       fireEvent.keyDown(window, { key: 'F2' });
       return run.mock.calls.length > 0;
     },
@@ -488,7 +497,7 @@ const CHANGE_PATHS: readonly ChangePath[] = [
 // **上部バーのグリッド表示トグルは、この分かれ目の使い方を一度誤った例である。** 実体が
 // プロジェクト設定の書き換えだったので禁止側へ入れたが、**起動直後は常に読むだけ**なので
 // 「開いて眺めるだけの人が一度もグリッドを消せない」状態になった（裁定の「読める」を
-// 損ねる）。直し方は関門をゆるめることではなく **置き場を分ける**ことで、トグルは
+// 損ねる）。直し方は編集可否の判定をゆるめることではなく **置き場を分ける**ことで、トグルは
 // セッション限りの上書き（`gridVisibleOverride`）だけを書くようにした。だからいまは
 // 許可側にいる。保存ファイルへ書く経路（設定ダイアログのグリッド項目）は禁止側のまま。
 
@@ -520,14 +529,14 @@ function twoAnchorSeries(): AnchorSeries {
 
 const ALLOWED_PATHS: readonly AllowedPath[] = [
   {
-    // 増分 8C（設計書 §I.2 の `U` / §C.3「測るは読むだけでも使える」）。`U` は編集の関門に
+    // 増分 8C（設計書 §I.2 の `U` / §C.3「測るは読むだけでも使える」）。`U` は編集可否の判定に
     // 載せない。載せると、レールの「📏 測る」は押せるのにキー入力だけ効かない食い違いになる。
     name: '打鍵 U（測るを持つ／終える）',
     canUse: (mode) => {
       const registry = new CommandRegistry();
       const run = vi.fn();
       registry.register(COMMAND_ID.ToolsSurvey, { run });
-      render(<AppShell store={sessionStore(mode)} registry={registry} />);
+      render(<AppShellForTest store={sessionStore(mode)} registry={registry} />);
       fireEvent.keyDown(window, { key: 'u' });
       return (
         run.mock.calls.length === 1 &&
@@ -587,7 +596,6 @@ const ALLOWED_PATHS: readonly AllowedPath[] = [
         activeFeature: fA,
         vertexIds: new Set(),
         vertexContext: EMPTY_CONTEXT,
-        hitVertexId: null,
         position: { x: 10, y: 10 },
         toolKind: MENU_TOOL_KIND.Select,
         canEdit: canEdit(mode),

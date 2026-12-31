@@ -41,7 +41,7 @@ describe('段ごとの中身（±1 の送り・年入力・再生は最後まで
     expect(ids).toContain('playMin');
   });
 
-  it('1120px 未満で 100 年送りが落ち、「≫」が出る', () => {
+  it('1440px 未満で 100 年送りが落ち、「≫」が出る', () => {
     const full = railGroupsAt(RAIL_FOLD.Full).map((g) => g.id);
     const folded = railGroupsAt(RAIL_FOLD.NoHundred).map((g) => g.id);
     expect(full).toContain('step100');
@@ -49,7 +49,7 @@ describe('段ごとの中身（±1 の送り・年入力・再生は最後まで
     expect(folded).toContain('overflow');
   });
 
-  it('960px 未満で拡大の 3 ボタンが「拡大 ▾」1 個になり、ステップ単位と月日 ▾ が落ちる', () => {
+  it('1120px 未満で拡大の 3 ボタンが「拡大 ▾」1 個になり、ステップ単位と月日 ▾ が落ちる', () => {
     const ids = railGroupsAt(RAIL_FOLD.ZoomMenu).map((g) => g.id);
     expect(ids).toContain('zoomMenu');
     expect(ids).not.toContain('zoomFull');

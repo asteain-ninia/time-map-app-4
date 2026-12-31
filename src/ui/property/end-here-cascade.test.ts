@@ -29,9 +29,6 @@ import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import {
   autoRepairOnLoad,
   checkConsistency,
-  manifestToProject,
-  parseManifest,
-  PARSE_OUTCOME,
   serialize,
   type DomainProject,
   type FeatureHistory,
@@ -44,6 +41,8 @@ import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
 import { createLiveAffiliationBinding, createLiveMergeBinding } from '../consistency-binding';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
+import { project } from '../fixtures-project';
+import { reopen, anchorIdOf } from '../fixtures-records';
 import { existingFeaturesAt, featuresAt, verticesAt } from '../live-lookup';
 
 import { cascadedDoneStatus, cascadedImpactLines, cascadedImpactsFrom } from './end-here-impact';
@@ -51,21 +50,11 @@ import { buildChangeStartIntent, buildDeleteAnchorIntent, buildEndHereIntent, bu
 import { applyToEnd } from '../../test-support/apply-to-end';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 
 // --- 道具 ---------------------------------------------------------------------------
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 function own(id: string, records: ReadonlyArray<readonly [number, readonly Feature[], readonly Vertex[]]>): FeatureHistory {
   return {
@@ -94,12 +83,6 @@ function incons(root: DomainProject): string[] {
   return checkConsistency(root, calendar).inconsistencies.map(
     (i) => `${i.detail ?? ''}:${i.featureIds.map(String).join(',')}@${i.atTime == null ? '-' : String(i.atTime.year)}`,
   );
-}
-
-function reopen(root: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(`parse: ${parsed.outcome}`);
-  return manifestToProject(parsed.manifest);
 }
 
 const byId = (root: DomainProject, year: number): Map<string, Feature> =>
@@ -753,13 +736,6 @@ function existing(root: DomainProject, year: number): string[] {
   return [...byId(root, year)].map(([id, f]) => `${id}:${f.kind}<${String(parentAt(root, id, year))}`).sort();
 }
 
-/** `id` の自分の系列の、`year` 年に始まる錨の id。 */
-function anchorStartingAt(root: DomainProject, id: string, year: number) {
-  const entry = root.histories.find((h) => h.featureId === fid(id))?.series.entries.find((e) => e.start.year === year);
-  if (entry === undefined) throw new Error(`${id} に ${String(year)} 年に始まる錨が無い`);
-  return entry.anchor.id;
-}
-
 describe('B284 上位領域が終わった後の直轄領は最上位の地物として残り、終わりを外すと直轄領に戻る', () => {
   const YEARS = [1499, 1500, 1999, 2000, 2499, 2500, 3000, 4000];
 
@@ -768,7 +744,7 @@ describe('B284 上位領域が終わった後の直轄領は最上位の地物�
     const ended = endHere(s, 'B', 2000);
     expect([1999, 2000, 4000].map((year) => parentAt(ended.state, db, year))).toEqual(['B', null, null]);
 
-    const done = live(ended.state, buildSetEndIntent(fid('B'), anchorStartingAt(ended.state, 'B', 1500), null));
+    const done = live(ended.state, buildSetEndIntent(fid('B'), anchorIdOf(ended.state, 'B', 1500), null));
     expectSound(ended.state, done, YEARS);
     expect(parentAt(done.state, db, 2000)).toBe('B');
     expect(childrenAt(done.state, 'B', 2000)).toEqual(['A', db].sort());
@@ -779,7 +755,7 @@ describe('B284 上位領域が終わった後の直轄領は最上位の地物�
     const { s, db } = bWithDirectDomain();
     const ended = endHere(s, 'B', 2000);
 
-    const done = live(ended.state, buildSetEndIntent(fid('B'), anchorStartingAt(ended.state, 'B', 1500), Y(2500)));
+    const done = live(ended.state, buildSetEndIntent(fid('B'), anchorIdOf(ended.state, 'B', 1500), Y(2500)));
     expectSound(ended.state, done, YEARS);
     expect(parentAt(done.state, db, 2499)).toBe('B');
     expect(childrenAt(done.state, 'B', 2499)).toEqual(['A', db].sort());
@@ -795,7 +771,7 @@ describe('B284 上位領域が終わった後の直轄領は最上位の地物�
     expect(parentAt(ended.state, db, 2500)).toBeNull();
     expect(parentAt(ended.state, db, 3000)).toBe('C');
 
-    const done = live(ended.state, buildSetEndIntent(fid('B'), anchorStartingAt(ended.state, 'B', 1500), null));
+    const done = live(ended.state, buildSetEndIntent(fid('B'), anchorIdOf(ended.state, 'B', 1500), null));
     expectSound(ended.state, done, YEARS);
     for (const year of YEARS) expect(picture(done.state, year)).toBe(picture(s, year));
   });
@@ -804,7 +780,7 @@ describe('B284 上位領域が終わった後の直轄領は最上位の地物�
     const { s, db } = bWithDirectDomain();
     const ended = endHere(s, 'B', 2000);
     const moved = reparent(ended.state, 2000, ['A'], parentExisting(fid('C')));
-    const done = live(moved, buildSetEndIntent(fid('B'), anchorStartingAt(moved, 'B', 1500), null));
+    const done = live(moved, buildSetEndIntent(fid('B'), anchorIdOf(moved, 'B', 1500), null));
     expectSound(moved, done, YEARS);
     expect(byId(done.state, 2000).get('B')?.kind).toBe('leaf');
     expect(byId(done.state, 2000).has(db)).toBe(false);
@@ -816,7 +792,7 @@ describe('B284 上位領域が終わった後の直轄領は最上位の地物�
     const { s, db } = bWithDirectDomain();
     const domainEnded = endHere(s, db, 2000).state;
     const ended = endHere(domainEnded, 'B', 2000).state;
-    const done = live(ended, buildSetEndIntent(fid('B'), anchorStartingAt(ended, 'B', 1500), null));
+    const done = live(ended, buildSetEndIntent(fid('B'), anchorIdOf(ended, 'B', 1500), null));
     expectSound(ended, done, YEARS);
     expect(parentAt(ended, db, 2000)).toBeUndefined();
     for (const year of YEARS) expect(picture(done.state, year)).toBe(picture(s, year));
@@ -827,7 +803,7 @@ describe('B284 上位領域が終わった後の直轄領は最上位の地物�
     const domainEnded = endHere(s, db, 2500).state;
     const ended = endHere(domainEnded, 'B', 2000).state;
     expect([2000, 2499, 2500].map((year) => parentAt(ended, db, year))).toEqual([null, null, undefined]);
-    const done = live(ended, buildSetEndIntent(fid('B'), anchorStartingAt(ended, 'B', 1500), null));
+    const done = live(ended, buildSetEndIntent(fid('B'), anchorIdOf(ended, 'B', 1500), null));
     expectSound(ended, done, YEARS);
     expect(parentAt(done.state, db, 2499)).toBe('B');
     expect(parentAt(done.state, db, 2500)).toBeUndefined();
@@ -840,7 +816,7 @@ describe('B284 上位領域が終わった後の直轄領は最上位の地物�
       reparent(reparent(root, 2200, ['A'], parentExisting(fid('C'))), 2500, ['A'], parentExisting(fid('B')));
     const before = away(s);
     const ended = endHere(before, 'B', 2000).state;
-    const done = live(ended, buildSetEndIntent(fid('B'), anchorStartingAt(ended, 'B', 1500), null));
+    const done = live(ended, buildSetEndIntent(fid('B'), anchorIdOf(ended, 'B', 1500), null));
     expectSound(ended, done, YEARS);
     for (const year of [2000, 2199, 2200, 2300, 2499, 2500, 3000]) {
       const alone = year >= 2200 && year < 2500;
@@ -856,11 +832,11 @@ describe('B284 上位領域が終わった後の直轄領は最上位の地物�
     const db = idOf(s, 1500, (f) => f.kind === 'leaf' && f.directDomain === true);
     expect(parentAt(s, db, 2999)).toBe('B');
     expect(parentAt(s, db, 3000)).toBeUndefined();
-    const longer = live(s, buildSetEndIntent(fid('B'), anchorStartingAt(s, 'B', 1500), Y(4000)));
+    const longer = live(s, buildSetEndIntent(fid('B'), anchorIdOf(s, 'B', 1500), Y(4000)));
     expectSound(s, longer, [...YEARS, 3999]);
     expect(parentAt(longer.state, db, 3999)).toBe('B');
     expect(parentAt(longer.state, db, 4000)).toBeUndefined();
-    const shorter = live(longer.state, buildSetEndIntent(fid('B'), anchorStartingAt(longer.state, 'B', 1500), Y(2000)));
+    const shorter = live(longer.state, buildSetEndIntent(fid('B'), anchorIdOf(longer.state, 'B', 1500), Y(2000)));
     expect(parentAt(shorter.state, db, 1999)).toBe('B');
     expect([2000, 3999, 4000].map((year) => parentAt(shorter.state, db, year))).toEqual([null, null, undefined]);
   });
@@ -871,7 +847,7 @@ describe('B284 上位領域が終わった後の直轄領は最上位の地物�
     let root = endHere(s, 'B', 2000).state;
     expect(seriesOf(root)).toEqual(seriesOf(s));
     for (const end of [Y(2500), Y(1800), null]) {
-      root = live(root, buildSetEndIntent(fid('B'), anchorStartingAt(root, 'B', 1500), end)).state;
+      root = live(root, buildSetEndIntent(fid('B'), anchorIdOf(root, 'B', 1500), end)).state;
       expect(seriesOf(root)).toEqual(seriesOf(s));
     }
     for (const year of YEARS) expect(picture(root, year)).toBe(picture(s, year));
@@ -914,10 +890,10 @@ describe('B284 上位領域が終わった後の直轄領は最上位の地物�
     landKept(merge(ended, 1500, ['B', 'E'], parentNone));
   });
 
-  it('直轄領の終わりを B の終わりより新しい年にすると、B の居ない間は最上位の地物として続く。B の居る年より古い年には終わらせられない', () => {
+  it('直轄領の終わりを B の終わりより新しい年にすると、B の居ない間は最上位の地物として続く', () => {
     const { s, db } = bWithDirectDomain();
     const ended = endHere(s, 'B', 2000).state;
-    const done = live(ended, buildSetEndIntent(fid(db), anchorStartingAt(ended, db, 1500), Y(2500)));
+    const done = live(ended, buildSetEndIntent(fid(db), anchorIdOf(ended, db, 1500), Y(2500)));
     expectSound(ended, done, YEARS);
     expect([1999, 2000, 2499].map((year) => parentAt(done.state, db, year))).toEqual(['B', null, null]);
     expect(parentAt(done.state, db, 2500)).toBeUndefined();
@@ -936,7 +912,7 @@ describe('B284 上位領域が終わった後の直轄領は最上位の地物�
       nextVertexId: () => asVertexId(`iv${String((n += 1))}`),
       nextRingId: () => asRingId(`ir${String((n += 1))}`),
     });
-    const begun = binding.start(buildSetEndIntent(fid('B'), anchorStartingAt(placed, 'B', 1500), null));
+    const begun = binding.start(buildSetEndIntent(fid('B'), anchorIdOf(placed, 'B', 1500), null));
     if (!begun.ok) throw new Error(`断られた: ${JSON.stringify(begun.reason)}`);
     if (begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error(`競合で止まらなかった: ${begun.result.status}`);
     const conflicts = begun.result.conflicts;
@@ -1115,7 +1091,7 @@ describe('B191 終わらせる地物の下位領域により新しい年にな�
     expectNamed(s, done, 'B', [year, 2000]);
   });
 
-  it('A が 1500 年に B の下位領域として始まる形: 終わらせる年が A の開始より古くても言う', () => {
+  it('A が 1500 年に P の下位領域として始まる形: 終わらせる年が A の開始より古くても言う', () => {
     const a = leafTile('A', 10, 0, 10, 10, 'P');
     const c = leafTile('C', 0, 0, 10, 10, 'P', [a]);
     const s = project([

@@ -1,11 +1,9 @@
-// ファイルの書き込みに失敗したときの、画面に出す理由を決める（FR-115）。
-//
-// OS と Node のエラーの文は英語なので、画面に出さない。エラーコードから日本語の理由を選ぶ。
-// 元の文は診断ログにだけ残す（{@link errorText}）。
+// 書き込みに失敗したときに画面へ表示する理由。OS のエラーメッセージは英語なので、エラーコードから
+// 日本語の理由を選ぶ。元のメッセージは診断ログにだけ残す（{@link errorText}）。
 
 import { SHELL_IO_STRINGS } from './strings';
 
-/** エラーコードから日本語の理由を選ぶ。分からないコードと、コードの無いエラーでは undefined を返す。 */
+/** エラーのコードから日本語の理由を選ぶ。分からなければ undefined。 */
 export function knownWriteFailureReason(error: unknown): string | undefined {
   const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
   switch (code) {

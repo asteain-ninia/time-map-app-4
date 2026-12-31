@@ -1,26 +1,17 @@
-// U31 deletion — WHICH feature the "地物を削除" button acts on (FR-85).
-//
-// 教訓 5.3 / 5.4「操作対象は表示状態・現在の UI 文脈に限定する」: 削除対象は、プロパティの欄が
-// いま見せている地物（`ui/property/selection-display.ts` の `decideDisplay`。アクティブ地物が
-// 第一候補、なければ頂点選択コンテキストが Single のときその所有地物）。どちらも無ければ対象なし
-// (ボタン無効)。データソース先頭・固定既定には落とさない。
+// ［地物を削除］の対象。右サイドバーに表示している地物（`decideDisplay`）と同じで、選択中の地物、
+// 無ければ選択中の頂点を持つただ 1 つの地物。どちらも無ければ対象は無い。
 
 import type { FeatureId } from '../ids';
 
 export const DELETE_TARGET_KIND = {
-  /** The active feature is the target (FR-79 priority). */
+  /** 選んでいる地物。 */
   ActiveFeature: 'activeFeature',
-  /** No active feature; a single-owner vertex context is the target (FR-81). */
+  /** 選んでいる頂点を持つ、ただ 1 つの地物。 */
   ContextFeature: 'contextFeature',
-  /** No active feature and no single-owner context → nothing to delete. */
   None: 'none',
 } as const;
 
-/**
- * The resolved delete target. A discriminated union so the feature id is ONLY
- * readable when there is one (受け入れ基準 4: 対象ある時のみ有効); the `None`
- * branch carries no id so a caller cannot accidentally delete a default.
- */
+/** 削除の対象。無いとき（`None`）は id を持たない。 */
 export type DeleteTarget =
   | { readonly kind: typeof DELETE_TARGET_KIND.ActiveFeature; readonly featureId: FeatureId }
   | { readonly kind: typeof DELETE_TARGET_KIND.ContextFeature; readonly featureId: FeatureId }

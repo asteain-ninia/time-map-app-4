@@ -258,11 +258,9 @@ const rows: readonly Row[] = [
         originalFeatureId: a.feature.id,
         holedShape: a.feature.shape,
         newFeature: piece.feature,
-        inheritedParentId: undefined,
         vertices: [...a.vertices, ...piece.vertices],
         vertexRemap: new Map(),
         sharedEdgeCuts: [],
-        touchedFeatureIds: [a.feature.id, piece.feature.id],
       };
       return { after: applyDrillProposal(root, createEditProposal(a.feature.id, timePointYear(EDIT), snapshot), calendar), owner: 'a' };
     },

@@ -26,13 +26,13 @@ import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import { featureShapesAt } from '../discovery/marked-shapes';
+import { project } from '../fixtures-project';
 import { featuresAt, verticesAt } from '../live-lookup';
 
 import { reparentCarryNotice, reparentCycleNotice } from './carry-notice';
 import { REPARENT_CHOICE, ReparentOptionsDialog, type ReparentChoice } from './ReparentOptionsDialog';
 import { REPARENT_STRINGS } from './strings';
 import { useReparentTool } from './useReparentTool';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
@@ -54,20 +54,15 @@ function domainTile(id: string, x: number, parent: string): FeatureHistory {
   );
 }
 /** 国 A（州 P・州 Q・「A 直轄領」D）、連合 U（Z）、最上位の W。どれも 0 年から。 */
-const ROOT: DomainProject = {
-  histories: [
-    history(aggregate('A')),
-    tile('P', 0, 0, 'A'),
-    tile('Q', 20, 0, 'A'),
-    domainTile('D', 40, 'A'),
-    history(aggregate('U')),
-    tile('Z', 60, 0, 'U'),
-    tile('W', 80, 0),
-  ],
-  settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-  baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-  uiSettings: DEFAULT_UI_SETTINGS,
-};
+const ROOT: DomainProject = project([
+  history(aggregate('A')),
+  tile('P', 0, 0, 'A'),
+  tile('Q', 20, 0, 'A'),
+  domainTile('D', 40, 'A'),
+  history(aggregate('U')),
+  tile('Z', 60, 0, 'U'),
+  tile('W', 80, 0),
+]);
 
 /** ダイアログを通さずに確定する（材料を作る）。 */
 function moved(root: DomainProject, ids: readonly string[], decision: ParentDecision, year: number): DomainProject {

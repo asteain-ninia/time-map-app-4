@@ -1,8 +1,10 @@
-// B324 / B227: 実データは使わず、隣接する面の頂点の項目数を実データ近くまで増やす。実行: npx vite-node
-// scripts/measure-unshared-seam-notices.ts。1 つのプロセスでウォームアップ後、「修復の検査のみ」「通知を含む
-// 検査」「区切りながら数える通知」の順で交互に計測する。開くときに実行されるのは「修復の検査のみ」で、通知は
-// 開いた後に区切りながら数える（区切りごとの時間と合計を出力する）。実機や元の実データとの絶対時間比較ではない。
-// ファイルの読み書きもない。
+// 共有していない境を知らせる検査の時間を測る。隣り合う面の頂点の数を、実データ近くまで増やした
+// 材料を使う。ファイルの読み書きはしない。
+//
+// 「修復の検査だけ」「知らせを含む検査」「区切りながら数える知らせ」を、同じプロセスで交互に測る。
+// ファイルを開くときに動くのは「修復の検査だけ」で、知らせは開いた後に区切りながら数える。
+//
+// 実行: npx vite-node scripts/measure-unshared-seam-notices.ts
 import { createAnchor, createAnchorSnapshot } from '../src/domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../src/domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';
@@ -32,7 +34,7 @@ function build(count: number, anchors: number, segments: number): DomainProject 
       ...steps.map(t => ({ lon: x + 10 - 10 * t, lat: y + 5 })),
       ...steps.map(t => ({ lon: x, lat: y + 5 - 5 * t })),
     ].map(quantizeCoordinate);
-    // T字を1か所と、同じ座標を別idにする角を1か所だけ混ぜる。
+    // T 字の頂点を 1 か所と、同じ座標で id の違う頂点を 1 か所だけ混ぜる。
     if (i === 200) coords.splice(segments + 2, 1);
     const vertices = coords.map((c, j) =>
       createVertex(asVertexId(`${i === 300 && j === 0 ? 'separate' : 'v'}-${c.lon},${c.lat}`), c));
@@ -66,7 +68,7 @@ function summary(values: readonly number[]) {
   return { min: sorted[0], median: sorted[Math.floor(sorted.length / 2)], max: sorted.at(-1), values };
 }
 
-/** 開いた後と同じ区切り方（指定した時間を超えたら制御を譲る）で最後まで数え、区切りごとの時間を返す。 */
+/** 開いた後と同じように、決めた時間を超えるたびに区切って最後まで数え、区切りごとの時間を返す。 */
 function measureSlices(project: DomainProject): { slices: number[]; rows: unknown } {
   const steps = detectUnsharedSeamInconsistencySteps(project.histories, CAL);
   const slices: number[] = [];

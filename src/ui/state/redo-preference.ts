@@ -1,54 +1,25 @@
-// Redo-time selection-preference recovery (第6波 redo-drops-selection-preference).
-//
-// A committed edit promotes a "next target" selection preference (the created /
-// merged / reparented feature) through applyCommandResult (教訓 5.11 次対象昇格).
-// That preference is a UI-layer value the pure Command does NOT carry, so a plain
-// redo — which replays the Command back through applyUndoRedoResult — had no way
-// to recover it and dropped the promoted selection (metamorphic redo == execute
-// broke on the selection sub-state).
-//
-// The fix keeps the preference OUT of the pure command (単一の真実源: the command
-// stays domain-only) by remembering it in a WeakMap keyed by the Command at record
-// time and looking it back up for the exact Command a redo is about to re-apply.
-// A WeakMap is used so a command dropped from the history (redo stack cleared by a
-// new edit, or trimmed past the undo limit) is garbage-collected with its entry.
+// 確定時に選んだ次の対象を、コマンドごとに保持する。やり直しではコマンドだけが再生されるため、
+// 保持しておかないと選択が戻らない。コマンド本体には含めない（ドメインに画面の都合を持ち
+// 込まない）。WeakMap のため、履歴から外れたコマンドの分は一緒に消える。
 
 import type { Command, History } from '../../domain/command/index';
 import type { VertexId } from '../../domain/ids';
 import type { NextTargetPreference } from '../../domain/selection/index';
 
-/**
- * The selection preference a committed edit carried (App-level shape). It is a
- * subset of {@link NextTargetPreference}; the commit callbacks only ever promote
- * a single next-target feature (add / knife inheritor / merge result / reparent
- * target), never a vertex set.
- */
+/** 確定のときに選んだ次の対象。 */
 export type CommitPreference = NextTargetPreference;
 
-/**
- * A record→lookup registry mapping a committed {@link Command} to the selection
- * preference the commit promoted, so a later redo of that same command can
- * re-promote it. Backed by a WeakMap so entries vanish with the command.
- */
 export interface RedoPreferenceRegistry<S> {
-  /** Remember the preference a just-committed command promoted. */
   remember(command: Command<S>, preference: CommitPreference | undefined): void;
-  /**
-   * The preference for the command a redo of `history` will re-apply — i.e. the
-   * command on top of the redo stack (see history.redo). `undefined` when the
-   * redo stack is empty (nothing to redo) or the command carried no preference.
-   */
+  /** 次のやり直しで再生されるコマンドの分。無ければ `undefined`。 */
   preferenceForNextRedo(history: History<S>): CommitPreference | undefined;
   /**
-   * 取り消し時に渡す選択の付け替え情報。頂点の番号を新しく付け替える確定操作（頂点の移動・吸着）を
-   * 取り消すと、新しい番号のままでは頂点が存在しないため選択が外れ、同じ操作をやり直しても付け
-   * 替わった頂点だけ動かなくなる。そこで付け替えを逆向き（新しい番号→旧番号）にして渡し、選択を
-   * 旧番号で保つ。付け替えがない確定や、取り消す操作がないときは `undefined`。
+   * 次の取り消しに渡す、頂点の番号の逆向きの対応（新しい番号→元の番号）。渡さないと、
+   * 番号の替わった頂点の選択が外れる。番号が替わらない確定なら `undefined`。
    */
   preferenceForNextUndo(history: History<S>): CommitPreference | undefined;
 }
 
-/** Create a {@link RedoPreferenceRegistry} backed by a WeakMap. */
 export function createRedoPreferenceRegistry<S>(): RedoPreferenceRegistry<S> {
   const byCommand = new WeakMap<Command<S>, CommitPreference>();
   return {
@@ -56,13 +27,10 @@ export function createRedoPreferenceRegistry<S>(): RedoPreferenceRegistry<S> {
       if (preference !== undefined) byCommand.set(command, preference);
     },
     preferenceForNextRedo(history): CommitPreference | undefined {
-      // history.redo re-applies the LAST element of redoStack (its top); mirror
-      // that selection so we look up the preference for the exact same command.
       const command = history.redoStack[history.redoStack.length - 1];
       return command === undefined ? undefined : byCommand.get(command);
     },
     preferenceForNextUndo(history): CommitPreference | undefined {
-      // history.undo undoes the LAST element of undoStack (its top).
       const command = history.undoStack[history.undoStack.length - 1];
       const renames = command === undefined ? undefined : byCommand.get(command)?.vertexRenames;
       if (renames === undefined || renames.size === 0) return undefined;

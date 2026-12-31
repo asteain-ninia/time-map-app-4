@@ -13,20 +13,16 @@ import { timePointYear as y, timePointYearMonthDay as ymd, type TimePoint } from
 import { createVertex, type Vertex } from '../domain/vertex';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/messages';
 import { COMMAND_ID } from './shell/commands';
 import { MENU_ITEM_LABELS } from './shell/strings';
 
-const harness=vi.hoisted(()=>({stores:[] as unknown[]}));
-vi.mock('./state/store',async importActual=>{
- const actual=await importActual<typeof import('./state/store')>();
- return {...actual,createSessionStore:(options:never)=>{
-  const s=actual.createSessionStore(options);harness.stores.push(s);return s;
- }};
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
-vi.setConfig({testTimeout:30_000});
 const cal=getCalendar('gregorian');
 const color=createColorInfo(false,'#102030','#405060','#708090');
 const project=(histories:readonly FeatureHistory[]):DomainProject=>({...buildEmptyProject(),histories});
@@ -44,7 +40,7 @@ function expectOutside(before:DomainProject,after:DomainProject,times:readonly T
 }
 async function start(p:DomainProject,id:string,year=1300){
  clean(p);
- const app=await mountApp(()=>harness.stores.at(-1) as never,p);
+ const app=await mountApp(latestStore,p);
  expect(app.has('repair-dialog')).toBe(false);
  await app.moveTo(year);
  await app.click('mode-view');

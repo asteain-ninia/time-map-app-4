@@ -1,7 +1,6 @@
 // 保存の行き先 3 状態（設計書 §D.3 の表 / 実装計画 増分 2 の中身 2）を固定する。
 //
-// **これは本増分でいちばん危ない変更の安全装置である。** 編集時刻を「選んでいる錨の
-// 開始時刻」から「いま見ている年」へ移すと、上書きのつもりが新しい錨を増やす事故が
+// 編集は「いま見ている年」に効くので、上書きのつもりが新しい歴史の錨を増やす事故が
 // 起こりうる。裁定 §N-2 の (A) は「どちらになるかを押す前に必ず文字で見せる」ことを
 // 条件にしているので、その文字を決めるここを直接押さえる。
 
@@ -92,8 +91,7 @@ describe('hasAnchorStartingAt は U02 の比較を通す（粒度の違いで取
     expect(hasAnchorStartingAt(seriesAt([1200, 6, 1]), timePointYear(1200), cal)).toBe(false);
   });
 
-  // **二分探索に置き換えたので、線形の参照実装と突き合わせる**（2026-09-07 の手直し）。
-  // 速くするための書き換えは「答えが変わっていないか」で守る。系列の開始が厳密に
+  // 二分探索なので、線形の参照実装と答えが変わらないことを突き合わせる。系列の開始が厳密に
   // 増加する（U09 の INV-1）という前提が崩れた列は渡さない ―― 崩れた列での挙動を
   // 固定すると、不変条件のほうが後から嘘になる。
   it('線形に舐めた結果と、二分探索の結果が全部の年で一致する', () => {
@@ -280,7 +278,6 @@ describe('年ちょうどの時点から保存に渡す編集時刻は「年だ�
 describe('新しい錨で増える量の概算（設計書 §A.3 / §D.3）', () => {
   it('材料があるときだけ概算を添える（数字を捏造しない）', () => {
     const without = plan({ time: timePointYear(1200), series: seriesAt(0) });
-    expect(without.estimatedBytes).toBeNull();
     expect(without.badgeNote).not.toContain('ファイルが');
 
     const withSize = plan({
@@ -288,7 +285,6 @@ describe('新しい錨で増える量の概算（設計書 §A.3 / §D.3）', ()
       series: seriesAt(0),
       size: { featureCount: 61, vertexCount: 3067 },
     });
-    expect(withSize.estimatedBytes).not.toBeNull();
     expect(withSize.badgeNote).toContain('ファイルが');
   });
 
@@ -298,7 +294,7 @@ describe('新しい錨で増える量の概算（設計書 §A.3 / §D.3）', ()
       series: seriesAt(1200),
       size: { featureCount: 61, vertexCount: 3067 },
     });
-    expect(p.estimatedBytes).toBeNull();
+    expect(p.badgeNote).not.toContain('ファイルが');
   });
 
   it('デーレ共和国の実測（圧縮前で錨 1 本 = 約 270 KiB）と桁が合う', () => {
@@ -311,8 +307,8 @@ describe('新しい錨で増える量の概算（設計書 §A.3 / §D.3）', ()
   });
 
   it('画面に出すのは **保存ファイルの増分**（圧縮後）である', () => {
-    // 実測: 同じ錨 1 本で .gimoza は約 60.4 KiB しか増えない（ZIP 圧縮がよく効く）。旧版は圧縮前の
-    // 270 KiB を「ファイルが」と表現していたので 4 倍以上に見えていた。
+    // 実測: 同じ歴史の錨 1 本で .gimoza は約 60.4 KiB しか増えない。圧縮前の大きさ（270 KiB）を見せると、4 倍以上に
+    // 見えてしまう。
     const file = estimateAnchorFileBytes({ featureCount: 61, vertexCount: 3067 });
     expect(file).toBeGreaterThan(50_000);
     expect(file).toBeLessThan(75_000);

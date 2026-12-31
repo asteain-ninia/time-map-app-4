@@ -1,8 +1,9 @@
-// 確定で面情報に入った頂点と同じ位置を、より新しい年に隣が別の番号の頂点で持つなら、その年から隣の頂点を使う（要件定義書
-// §4.7 の原則 9）。頂点を動かして戻すと番号が替わるので、同じ角でも、年によって番号が違う記録がある。
+// 確定で面に入った頂点と同じ位置を、より新しい年に隣が別の番号で持つなら、その年から隣の頂点を使う
+// （要件定義書 §4.7 の原則 9）。頂点を動かして戻すと番号が替わるので、同じ角でも年によって番号が
+// 違うことがある。
 //
-// 番号を替えるのは、この確定でその位置に入った頂点だけ。前からその位置に別々にある頂点どうしは、つなぎ直さない（FR-33）。
-// 形は変わらない。純粋。
+// 替えるのは、この確定でその位置に入った頂点だけ。前から別々にある頂点どうしは、つなぎ直さない。
+// 形は変わらない。
 
 import { createAnchorSnapshot } from '../anchor';
 import type { TimeInterval } from '../affiliation/series-intervals';
@@ -26,12 +27,14 @@ import { repointThroughRemap } from './vertex-repoint';
 interface Renumbered { readonly from: TimePoint; readonly body: Vertex }
 
 /**
- * 頂点 `ids` のうち、`before` から `after` への確定で面情報に入ったものを、`at` より新しい年に同じ位置の頂点へ替える。
+ * 頂点 `ids` のうち、`before` から `after` への確定で面に入ったものを、`at` より新しい年に同じ
+ * 位置の頂点へ替える。
  *
- * 替えるのは、`before` からその頂点を持つ隣が居らず、同じ位置に別の番号の頂点が 1 つだけある年から。替える年で歴史の錨を
- * 分ける。替えた頂点が別の位置へ動く年からは元の番号に戻す。次の頂点には替えない。
- * - `at` の年に、または今の頂点を持つ隣が居る年に、別の頂点として同じ位置にあるもの（番号が替わったのではなく、別々の頂点）。
- * - 同じ輪が既に引いているもの（FR-32）。
+ * 替えるのは、`before` からその頂点を持つ隣が居らず、同じ位置に別の番号の頂点が 1 つだけある
+ * 年から。その年で錨を分け、替えた頂点が別の位置へ動く年からは元の番号に戻す。次の頂点には
+ * 替えない。
+ * - `at` の年か、今の頂点を持つ隣が居る年に、別の頂点として同じ位置にあるもの。
+ * - 同じ輪がもう引いているもの。
  */
 export function followRenumbered(
   before: readonly FeatureHistory[],
@@ -65,15 +68,18 @@ export function followRenumbered(
 /** 頂点と、その位置の鍵。同じ頂点が年によって別の位置にあるので、位置ごとに分けて調べる。 */
 const placeKey = ({ id, coordinate }: Vertex): string => `${id}|${samePointKey(coordinate)}`;
 
-/** この確定で頂点が入った面情報と、その期間。`was` は、同じ面情報が確定の前に、その位置に持っていた別の頂点。 */
+/**
+ * この確定で頂点が入った面と、その期間。`was` は、同じ面が確定の前にその位置に持っていた別の
+ * 頂点。
+ */
 interface Holder { readonly id: VertexId; readonly face: LeafFeature; readonly was: ReadonlySet<VertexId>; readonly spans: readonly TimeInterval[] }
 
 /** この確定で面情報に入った頂点と、その位置に入った最初の年と、入った面情報の全部。 */
 interface Entered { readonly body: Vertex; readonly since: TimePoint; readonly holders: readonly Holder[] }
 
 /**
- * この確定で入った頂点を、同じ位置の頂点 `to` に置き換えられない面情報か。以前から別々の頂点だった角（FR-33）と、同じ
- * 輪が既に参照している頂点（FR-32）が該当する。
+ * 頂点 `to` に替えられない面か。前から別々の頂点だった角と、同じ輪がすでに参照している頂点が
+ * 当てはまる。
  */
 const refuses = ({ id, face, was }: Holder, to: VertexId): boolean => (was.size > 0 && !was.has(to)) || collapsesOnRepoint(face, id, to);
 
@@ -85,7 +91,7 @@ interface Site {
   readonly entered: ReadonlyMap<VertexId, { readonly body: Vertex; readonly was: ReadonlySet<VertexId> }>;
 }
 
-/** 履歴 `history` の `at` の年からの歴史の錨で、`old` が同じ年に同じ位置に持たなかった、`ids` の頂点。 */
+/** `history` の `at` からの錨で、`old` が同じ年に同じ位置に持たなかった、`ids` の頂点。 */
 function enteredIn(history: FeatureHistory, old: FeatureHistory | undefined, ids: ReadonlySet<VertexId>, at: TimePoint, calendar: Calendar): Site[] {
   const { entries } = history.series;
   return entries.flatMap(({ start, anchor: { snapshot } }, e) => {
@@ -118,7 +124,10 @@ function enteredIn(history: FeatureHistory, old: FeatureHistory | undefined, ids
   });
 }
 
-/** `entered` の頂点と位置（{@link placeKey}）ごとの、番号が替わる年の並び（替わらないものは入らない）。 */
+/**
+ * `entered` の頂点と位置（{@link placeKey}）ごとの、番号が替わる年の並び。替わらないものは
+ * 入らない。
+ */
 function renumberedOver(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
@@ -158,14 +167,12 @@ function renumberedOver(
     const { id } = own;
     const spot = samePointKey(own.coordinate);
     const here = (p: Placement): boolean => samePointKey(p.body.coordinate) === spot;
-    // 置き換える前の頂点は、以前からその頂点を持つ隣だけを数える。この確定で入れた面情報は、
-    // すべてまとめて置き換わる。
+    // 前からその頂点を持つ隣だけを数える。この確定で入れた面は、全部まとめて替わる。
     const holders = [...(beside.get(spot) ?? [])].map((v) => ({
       id: v,
       list: ((v === id ? kept : placements).get(v) ?? []).filter((p) => p.faces.length > 0 && here(p)),
     }));
-    // 頂点が `at` の年より新しい年に初めて入ったなら（重なりの解決で `at` の年の角が削られたとき）、`at` の年の隣とは
-    // 別の頂点だったことはない。
+    // 頂点が `at` より新しい年に初めて入ったなら、`at` の年の隣と別の頂点だったことはない。
     const apart = new Set(holders.filter((x) => x.id !== id && compare(since, at, calendar) <= 0 && x.list.some((p) => covers(p, at))).map((x) => x.id));
     if (holders.every((x) => x.id === id || x.list.length === 0 || apart.has(x.id))) continue;
     const steps: Renumbered[] = [];
@@ -180,7 +187,8 @@ function renumberedOver(
       const only = held.length === 1 && !apart.has(held[0]!.id) ? held[0]! : undefined;
       const retained = stop !== null && compare(t, stop, calendar) >= 0 ? own : now;
       let next = only === undefined ? retained : only.id === id ? own : only.list.find((p) => covers(p, t))!.body;
-      // この確定で同じ頂点になった面は、全部一緒に替える。替えられない面が 1 つでもある年は、どれも替えない。
+      // この確定で同じ頂点になった面は、一緒に替える。替えられない面が 1 つでもある年は、
+      // どれも替えない。
       if (next.id !== id && entering.some((x) => x.spans.some((p) => covers(p, t)) && refuses(x, next.id))) {
         next = own;
         for (const x of held) if (x.id !== id) apart.add(x.id);
@@ -195,7 +203,7 @@ function renumberedOver(
   return out;
 }
 
-/** 履歴 `history` の歴史の錨 1 つの面情報 1 つ（`site`）の頂点の番号を替える。替わる年で歴史の錨を分ける。 */
+/** 錨 1 つの面 1 つ（`site`）の頂点の番号を替える。替わる年で錨を分ける。 */
 function rewritten(
   history: FeatureHistory,
   { start, end, face, entered }: Site,
@@ -213,7 +221,7 @@ function rewritten(
   const times = [start, ...sortUniqueTimes(changes, calendar)];
   const spans: { readonly from: TimePoint; readonly bodies: ReadonlyMap<VertexId, Vertex> }[] = [];
   for (const [i, t] of times.entries()) {
-    // 地物が存在しない年では替えず、歴史の錨も分けない。区間の途中から存在するなら、存在し始める年から替える。
+    // 存在しない年では替えず、錨も分けない。区間の途中から存在するなら、その年から替える。
     const from = exists(face, t, times[i + 1] ?? end)[0]?.start;
     if (spans.length === 0 && (from === undefined || before(start, from))) spans.push({ from: start, bodies: new Map() });
     if (from === undefined) continue;

@@ -38,12 +38,22 @@ import { expect } from '@playwright/test';
 // したときに **spec だけが古いまま緑で通る**（走らせている顔ぶれが減ったことに誰も
 // 気づけない）。`ALL_TOOLS` は `src/ui/shell/tools.ts` の並び順の単一の真実源である。
 import { ALL_TOOLS } from '../src/ui/shell/tools';
+import type { E2eHarnessActions, LoadProjectOutcome } from '../src/ui/e2e/harness';
+import type { LeafReport, LeafReportQuery } from '../src/ui/e2e/leaf-report';
+import type { ProjectStats } from '../src/ui/e2e/project-stats';
+import type {
+  AnchorLaneLabelSnapshot,
+  AnchorLaneStats,
+  RailViewSnapshot,
+} from '../src/ui/e2e/rail-observation';
+import { PROJECT_FIELD_STRINGS } from '../src/ui/settings/strings';
 import { launchKeyOf, launchMode, launchShared } from './shared-launch';
 import type { ControlMetrics, HeadingMetrics } from './control-metrics';
 
 // 見た目の点検の判定は `./control-metrics`（単体検査で確かめるため分けた）。spec はここから引く。
 export { controlProblems, MIN_CONTRAST } from './control-metrics';
-export type { ControlMetrics, HeadingMetrics } from './control-metrics';
+export type { ControlMetrics } from './control-metrics';
+export type { LoadProjectOutcome } from '../src/ui/e2e/harness';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -76,12 +86,6 @@ export interface LaunchedApp {
   readonly page: Page;
 }
 
-/**
- * Launch the built app (out/main/index.cjs via package `main`) under Playwright's
- * Electron driver. The window renders offscreen (E2E_TEST=1) so this runs with no
- * display. GPU/sandbox launch flags match the smoke runner so the headless CI box
- * boots deterministically. Returns once the renderer's first window is available.
- */
 /** {@link launchApp} の追加指定（既定は何も足さない）。 */
 export interface LaunchOptions {
   /**
@@ -117,6 +121,12 @@ function forgetSidebarSplit(): void {
   writeFileSync(path, JSON.stringify(prefs));
 }
 
+/**
+ * Launch the built app (out/main/index.cjs via package `main`) under Playwright's
+ * Electron driver. The window renders offscreen (E2E_TEST=1) so this runs with no
+ * display. GPU/sandbox launch flags match the smoke runner so the headless CI box
+ * boots deterministically. Returns once the renderer's first window is available.
+ */
 export async function launchApp(options: LaunchOptions = {}): Promise<LaunchedApp> {
   // 初回起動のガイド（FR-118 / 設計書 §H.3。増分 6）は **既定で表示される**。既定の設定で
   // 起動するたびに出るので、**launchApp の 1 か所で閉じる** ―― spec ごとに閉じる形にすると、次に
@@ -284,8 +294,8 @@ export async function dismissFirstRunGuide(page: Page): Promise<void> {
  *
  * **削除は 3 経路とも確認を通る**（増分 1 の手直し A8。所有者の裁定「消す前に何が起きるかを
  * 必ず見せる」）。Delete キー・右クリックの「削除」・素性欄のボタンのどれも、同じ
- * `DeleteConfirmDialog` を出してから消す。頂点の削除は別の操作なので確認は出ない
- * ——だからこの関数は「出ていたら押す」形にしてあり、頂点削除の後に呼んでも何もしない。
+ * `DeleteConfirmDialog` を出してから消す。頂点の削除の確認は別の画面なので、
+ * {@link confirmVertexDelete} で受ける。
  */
 export async function confirmDeleteIfAsked(page: Page): Promise<void> {
   // **増分 7**: 削除の確認は「影響の一覧」の板になった（設計書 §A.3 / 中身 6）。
@@ -301,6 +311,33 @@ export async function confirmDeleteIfAsked(page: Page): Promise<void> {
   if ((await confirm.count()) === 0) return;
   await confirm.first().click();
   await expect(confirm).toHaveCount(0);
+}
+
+/** 入力の途中を捨てるかを聞く板が出ていないことを、少し待ってから確かめる（遅れて開く板も拾う）。 */
+export async function expectNoBoard(page: Page): Promise<void> {
+  await page.waitForTimeout(400);
+  await expect(page.locator('[data-testid$="-draft-discard-confirm"]')).toHaveCount(0);
+}
+
+/** 入力欄から焦点を外し、地図に鍵盤が届く状態にして押す。 */
+export async function pressOnMap(page: Page, chord: string): Promise<void> {
+  await page.getByTestId('statusbar-result').click();
+  await expect(page.getByTestId('app-focus-owner')).toHaveText('map');
+  await page.keyboard.press(chord);
+}
+
+/** 描画の領域の大きさを変えて、レイアウトが落ち着くまで待つ。本物の窓は変えない（変えるのは `resizeWindow`）。 */
+export async function resizeViewport(page: Page, width: number, height: number): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(150);
+}
+
+/** 頂点の削除の確認が出るのを待って、確定する。 */
+export async function confirmVertexDelete(page: Page): Promise<void> {
+  const impact = page.getByTestId('vertex-delete-impact');
+  await expect(impact).toBeVisible();
+  await page.getByTestId('vertex-delete-impact-confirm').click();
+  await expect(impact).toHaveCount(0);
 }
 
 /**
@@ -319,6 +356,14 @@ export async function openDepthOptions(page: Page): Promise<void> {
     await button.click();
   }
   await expect(button).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** オプションバーの「表示 ▾」を開く。既に開いていれば何もしない。 */
+export async function openDisplayFilter(page: Page): Promise<void> {
+  if ((await page.getByTestId('option-display-panel').getAttribute('hidden')) !== null) {
+    await page.getByTestId('option-display-button').click();
+  }
+  await expect(page.getByTestId('display-filter')).toBeVisible();
 }
 
 /**
@@ -515,11 +560,28 @@ export async function addInputLayerBox(
 
 /** 中心 (cx, cy) と半径 half (px) の正方形の 4 隅 (左上から時計回り)。 */
 export function squareCorners(cx: number, cy: number, half: number): readonly ScreenPoint[] {
+  return rectCorners(cx, cy, half, half);
+}
+
+/** 正方形 a の右の 2 頂点から 2px ずらした点（吸着して共有頂点になる）と、同じ幅の右端からなる、右隣の面の 4 隅。 */
+export function snappedRightCorners(a: readonly ScreenPoint[]): readonly ScreenPoint[] {
+  const [[left], [right, top], [, bottom]] = a as readonly [ScreenPoint, ScreenPoint, ScreenPoint];
+  const width = right - left;
   return [
-    [cx - half, cy - half],
-    [cx + half, cy - half],
-    [cx + half, cy + half],
-    [cx - half, cy + half],
+    [right + 2, top + 2],
+    [right + width, top],
+    [right + width, bottom],
+    [right + 2, bottom - 2],
+  ];
+}
+
+/** 中心 (cx, cy)・半幅 hw・半高 hh (px) の長方形の 4 隅 (左上から時計回り)。 */
+export function rectCorners(cx: number, cy: number, hw: number, hh: number): readonly ScreenPoint[] {
+  return [
+    [cx - hw, cy - hh],
+    [cx + hw, cy - hh],
+    [cx + hw, cy + hh],
+    [cx - hw, cy + hh],
   ];
 }
 
@@ -825,22 +887,163 @@ export async function commitOneFace(page: Page): Promise<CommittedFace> {
 }
 
 // ---------------------------------------------------------------------------
+// 観測とこまごまとした操作
+// ---------------------------------------------------------------------------
+
+/** 部品の文字。部品が画面に無ければ、待たずに空文字を返す。 */
+export async function textOf(page: Page, testId: string): Promise<string> {
+  const target = page.getByTestId(testId);
+  if ((await target.count()) === 0) return '';
+  return ((await target.first().textContent()) ?? '').trim();
+}
+
+/** いま選ばれている頂点の id（無ければ空文字）。 */
+export async function activeVertex(page: Page): Promise<string> {
+  return ((await page.getByTestId('app-active-vertex').textContent()) ?? '').trim();
+}
+
+/** いま選ばれている地物の id（無ければ空文字）。 */
+export async function activeFeature(page: Page): Promise<string> {
+  return ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
+}
+
+/** 素性欄に出ている錨の行数（＝その地物に関わる錨の本数）。 */
+export async function anchorRowCount(page: Page): Promise<number> {
+  return page.locator('[data-testid^="anchor-row-"]').count();
+}
+
+/** 存続期間の終わりの欄の部品（錨 id は作られるので、前と後ろで合わせる）。 */
+export function endField(panel: Locator, suffix: string): Locator {
+  return panel.locator(`[data-testid^="anchor-interval-end-"][data-testid$="-${suffix}"]`).first();
+}
+
+export interface EdgeBox {
+  readonly top: number;
+  readonly bottom: number;
+  readonly left: number;
+  readonly right: number;
+}
+
+export function boxOf(locator: Locator): Promise<EdgeBox> {
+  return locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+  });
+}
+
+/** 要素の中央で、いちばん手前にあるのがその要素（かその中身）か。 */
+export function frontAtCenter(locator: Locator): Promise<boolean> {
+  return locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  });
+}
+
+/** アプリバーのメニューを開き、`commandId` の項目が押せることを確かめて押す。 */
+export async function clickMenuCommand(page: Page, menu: string, commandId: string): Promise<void> {
+  await page.getByTestId(`menu-${menu}`).click();
+  const item = page.getByTestId(`menu-items-${menu}`).locator(`[data-command="${commandId}"]`);
+  await expect(item).toBeVisible();
+  await expect(item).toBeEnabled();
+  await item.click();
+}
+
+/** ツール メニューから設定を開く。 */
+export async function openSettings(page: Page): Promise<void> {
+  await clickMenuCommand(page, 'tools', 'tools.settings');
+  await expect(page.getByTestId('settings-dialog')).toBeVisible();
+}
+
+/**
+ * 設定でプロジェクト名を変える（＝未保存の変更を作る）。面を描き足す形にすると、開いたファイルの面と
+ * 重なって重なり解決のダイアログが出ることがあるので、設定の名前で確実に未保存状態にする。開いた直後は
+ * 「読むだけ」なので先にロックを解除する。
+ */
+export async function renameProject(page: Page, name: string): Promise<void> {
+  await enterEditMode(page);
+  await openSettings(page);
+  await page.getByLabel(PROJECT_FIELD_STRINGS.projectName).fill(name);
+  await page.getByTestId('settings-save').click();
+  await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('app-identity-dirty')).toHaveCount(1);
+}
+
+/** 窓を閉じる（× / Alt+F4 と同じ経路）。 */
+export async function requestClose(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0]?.close();
+  });
+}
+
+/** 測量モードに入る（アプリバーの入口を押し、入力層が出るまで待つ）。 */
+export async function enableSurvey(page: Page): Promise<void> {
+  const toggle = page.getByTestId('survey-toggle');
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('survey-input-layer')).toBeVisible();
+}
+
+/** 画面の (sx, sy) から (tx, ty) へ、`steps` 回に分けて引く（本物のドラッグ）。 */
+export async function dragPointer(
+  page: Page,
+  [sx, sy]: ScreenPoint,
+  [tx, ty]: ScreenPoint,
+  steps: number,
+): Promise<void> {
+  await page.mouse.move(sx, sy);
+  await page.mouse.down();
+  await page.mouse.move(tx, ty, { steps });
+  await page.mouse.up();
+}
+
+/** 8 歩に分けて、1 歩ずつ待って引く。 */
+export async function drag8(page: Page, from: { x: number; y: number }, dx: number, dy: number): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i += 1) {
+    await page.mouse.move(from.x + (dx * i) / 8, from.y + (dy * i) / 8);
+    await page.waitForTimeout(40);
+  }
+  await page.mouse.up();
+}
+
+// ---------------------------------------------------------------------------
 // 時刻を動かす
 // ---------------------------------------------------------------------------
 
 /**
- * 現在時刻を指定の年へ飛ばす（直接ジャンプの入力欄経由）。
- *
- * **年だけを指定する**（月日は未指定のまま）ので、着地する現在時刻も年だけになる。
- * 増分 2 以降は「年ちょうどでないと保存できない」ので、ここで月日を補ってはいけない。
- * この手順は存続期間の spec に写しがあったものを helpers へ寄せたものである。
+ * `target` を、巻き取る器の中に **丸ごと入って前面に出る** 位置まで動かす。「前面に出ている」だけでは
+ * 足りない ―― 端に半分かかっていると、Playwright が押す直前に自分で「見えるところまで」動かし直し、
+ * こちらの位置決めが消える。
  */
-/**
- * 素性欄の畳んだ節を開く（増分 2 の手直し D2 / 設計書 §C.6）。
- *
- * 節（見た目・歴史の錨・詳細文書・詳しい属性）は **初期は折りたたみ** なので、中の
- * 部品を押す検査は先にここを通す。既に開いていれば何もしない（何度呼んでも同じ）。
- */
+async function bringToFront(target: Locator): Promise<void> {
+  await target.evaluate((el) => {
+    let container: HTMLElement | null = el.parentElement;
+    while (container !== null && container.scrollHeight <= container.clientHeight) {
+      container = container.parentElement;
+    }
+    if (container === null) {
+      el.scrollIntoView({ block: 'center' });
+      return;
+    }
+    const good = (): boolean => {
+      const box = container!.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      if (r.top < box.top || r.bottom > box.bottom) return false;
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return hit !== null && (hit === el || el.contains(hit));
+    };
+    const before = container.scrollTop;
+    const max = container.scrollHeight - container.clientHeight;
+    for (let t = 0; t <= max; t += 4) {
+      container.scrollTop = t;
+      if (good()) return;
+    }
+    container.scrollTop = before;
+  });
+}
+
 /**
  * 素性欄の中の部品を、**本文の器の中に丸ごと入って前面に出る位置まで動かしてから**押す。
  *
@@ -854,31 +1057,8 @@ export async function commitOneFace(page: Page): Promise<CommittedFace> {
  * ときは、その事実を理由にして落とす。
  */
 export async function clickClearOfStickyBars(target: Locator): Promise<void> {
-  const bringToFront = async (): Promise<void> => {
-    await target.evaluate((el) => {
-      let container: HTMLElement | null = el.parentElement;
-      while (container !== null && container.scrollHeight <= container.clientHeight) {
-        container = container.parentElement;
-      }
-      if (container === null) return;
-      const good = (): boolean => {
-        const box = container!.getBoundingClientRect();
-        const r = el.getBoundingClientRect();
-        if (r.top < box.top || r.bottom > box.bottom) return false;
-        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return hit !== null && (hit === el || el.contains(hit));
-      };
-      const before = container.scrollTop;
-      const max = container.scrollHeight - container.clientHeight;
-      for (let t = 0; t <= max; t += 4) {
-        container.scrollTop = t;
-        if (good()) return;
-      }
-      container.scrollTop = before;
-    });
-  };
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    await bringToFront();
+    await bringToFront(target);
     try {
       await target.click({ timeout: 3_000 });
       return;
@@ -886,10 +1066,16 @@ export async function clickClearOfStickyBars(target: Locator): Promise<void> {
       // 次の回で位置合わせからやり直す。
     }
   }
-  await bringToFront();
+  await bringToFront(target);
   await target.click();
 }
 
+/**
+ * 素性欄の畳んだ節を開く（増分 2 の手直し D2 / 設計書 §C.6）。
+ *
+ * 節（見た目・歴史の錨・詳細文書・詳しい属性）は **初期は折りたたみ** なので、中の
+ * 部品を押す検査は先にここを通す。既に開いていれば何もしない（何度呼んでも同じ）。
+ */
 export async function openPropertySection(page: Page, testId: string): Promise<void> {
   const section = page.getByTestId(testId);
   const open = await section.evaluate((el) => (el as HTMLDetailsElement).open);
@@ -906,38 +1092,9 @@ export async function openPropertySection(page: Page, testId: string): Promise<v
   // 同じ）。それでも押せないなら、その節は本当に届かない ―― そのときは Playwright の
   // 断りをそのまま出す（黙って `force` で押さない。押せないこと自体が不具合だからである）。
   const summary = section.locator('summary').first();
-  const bringToFront = async (): Promise<void> => {
-    await summary.evaluate((el) => {
-      let container: HTMLElement | null = el.parentElement;
-      while (container !== null && container.scrollHeight <= container.clientHeight) {
-        container = container.parentElement;
-      }
-      if (container === null) {
-        el.scrollIntoView({ block: 'center' });
-        return;
-      }
-      // **器の中に丸ごと入っていて、かつ前面に出ている**位置を探す。
-      // 「前面に出ている」だけでは足りない ―― 端に半分かかっていると、Playwright が
-      // 押す直前に自分で「見えるところまで」動かし直し、こちらの位置決めが消える。
-      const good = (): boolean => {
-        const box2 = container!.getBoundingClientRect();
-        const r = el.getBoundingClientRect();
-        if (r.top < box2.top || r.bottom > box2.bottom) return false;
-        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return hit !== null && (hit === el || el.contains(hit));
-      };
-      const before = container.scrollTop;
-      const max = container.scrollHeight - container.clientHeight;
-      for (let t = 0; t <= max; t += 4) {
-        container.scrollTop = t;
-        if (good()) return;
-      }
-      container.scrollTop = before;
-    });
-  };
   let clicked = false;
   for (let attempt = 0; attempt < 3 && !clicked; attempt += 1) {
-    await bringToFront();
+    await bringToFront(summary);
     try {
       await summary.click({ timeout: 3_000 });
       clicked = true;
@@ -1000,6 +1157,12 @@ export async function openPropertySection(page: Page, testId: string): Promise<v
   await expect(section).toHaveJSProperty('open', true);
 }
 
+/**
+ * 現在時刻を指定の年へ飛ばす（直接ジャンプの入力欄経由）。
+ *
+ * **年だけを指定する**（月日は未指定のまま）ので、着地する現在時刻も年だけになる。
+ * 増分 2 以降は「年ちょうどでないと保存できない」ので、ここで月日を補ってはいけない。
+ */
 export async function jumpToYear(page: Page, year: number): Promise<void> {
   await requestYear(page, year);
   await expect(page.getByTestId('timeline-current')).toHaveText(
@@ -1033,11 +1196,29 @@ export function jumpControls(page: Page): { readonly year: Locator; readonly go:
 // ---------------------------------------------------------------------------
 
 /**
- * `window.__E2E__.loadProject(path)` の結果 (src/ui/e2e/harness.ts と同じ定義)。
- * 'loaded' = ドメインが差し替わった / 'not-loaded' = 拒否・中止・失敗で現状維持 /
- * 'busy' = 別の file 操作が進行中で落とされた。
+ * 操作の口（`window.__E2E__`。E2E_TEST=1 のときだけ開く）が生えるのを待ってから呼ぶ。15 秒待っても
+ * 生えなければ、口の名前を言って落ちる。
  */
-export type LoadProjectOutcome = 'loaded' | 'not-loaded' | 'busy';
+async function callHarness<K extends keyof E2eHarnessActions>(
+  page: Page,
+  name: K,
+  ...args: Parameters<E2eHarnessActions[K]>
+): Promise<Awaited<ReturnType<E2eHarnessActions[K]>>> {
+  type Host = { __E2E__?: Record<string, ((...args: readonly unknown[]) => unknown) | undefined> };
+  try {
+    await page.waitForFunction(
+      (key) => typeof (globalThis as Host).__E2E__?.[key] === 'function',
+      name,
+      { timeout: 15_000 },
+    );
+  } catch (cause) {
+    throw new Error(`window.__E2E__.${name} が無い (E2E_TEST=1 で起動したか)`, { cause });
+  }
+  return page.evaluate(
+    ([key, values]) => (globalThis as Host).__E2E__![key]!(...values),
+    [name, args] as const,
+  ) as Promise<Awaited<ReturnType<E2eHarnessActions[K]>>>;
+}
 
 /**
  * 絶対パスの .gimoza を、メニューの「開く」と同じ流れ (未保存ガード → 読込 → 修復判定 →
@@ -1053,48 +1234,7 @@ export type LoadProjectOutcome = 'loaded' | 'not-loaded' | 'busy';
  * 一時ディレクトリへコピーしてから渡す (e2e/real-data.spec.ts の作法)。
  */
 export async function loadProject(page: Page, projectPath: string): Promise<LoadProjectOutcome> {
-  await page.waitForFunction(
-    () =>
-      typeof (globalThis as { __E2E__?: { loadProject?: unknown } }).__E2E__
-        ?.loadProject === 'function',
-    undefined,
-    { timeout: 15_000 },
-  );
-  return page.evaluate(async (p) => {
-    const harness = (
-      globalThis as {
-        __E2E__?: { loadProject?: (path: string) => Promise<LoadProjectOutcome> };
-      }
-    ).__E2E__;
-    if (harness?.loadProject === undefined) {
-      throw new Error('window.__E2E__.loadProject が無い (E2E_TEST=1 で起動したか)');
-    }
-    return harness.loadProject(p);
-  }, projectPath);
-}
-
-/** 同じ表示名を持つ地物のかたまり (helpers 側の写し — src/ui/e2e/project-stats.ts が正)。 */
-export interface DuplicateNameGroup {
-  readonly name: string;
-  readonly count: number;
-}
-
-/** いま開いているプロジェクトの規模 (src/ui/e2e/project-stats.ts の ProjectStats)。 */
-export interface ProjectStats {
-  readonly historyCount: number;
-  readonly anchorCount: number;
-  readonly featureCount: number;
-  readonly leafCount: number;
-  readonly aggregateCount: number;
-  readonly uniqueNameCount: number;
-  readonly duplicateNameGroups: readonly DuplicateNameGroup[];
-  readonly duplicateNamedFeatureCount: number;
-  readonly heaviestFeature: {
-    readonly id: string;
-    readonly name: string;
-    readonly vertexCount: number;
-    readonly ringCount: number;
-  } | null;
+  return callHarness(page, 'loadProject', projectPath);
 }
 
 /**
@@ -1102,49 +1242,7 @@ export interface ProjectStats {
  * 頂点数は画面に表示されないため、実データの規模を受け入れ条件にするにはこの関数が必要。
  */
 export async function projectStats(page: Page): Promise<ProjectStats> {
-  await page.waitForFunction(
-    () =>
-      typeof (globalThis as { __E2E__?: { getProjectStats?: unknown } }).__E2E__
-        ?.getProjectStats === 'function',
-    undefined,
-    { timeout: 15_000 },
-  );
-  return page.evaluate(() => {
-    const harness = (
-      globalThis as { __E2E__?: { getProjectStats?: () => ProjectStats } }
-    ).__E2E__;
-    if (harness?.getProjectStats === undefined) {
-      throw new Error('window.__E2E__.getProjectStats が無い (E2E_TEST=1 で起動したか)');
-    }
-    return harness.getProjectStats();
-  });
-}
-
-/** 末端地物の中身の問い合わせ (src/ui/e2e/leaf-report.ts の LeafReportQuery の写し)。 */
-export interface LeafReportQuery {
-  readonly ids?: readonly string[];
-  readonly names?: readonly string[];
-  readonly probes?: readonly { readonly lon: number; readonly lat: number }[];
-}
-
-/** 末端地物 1 件の中身 (src/ui/e2e/leaf-report.ts の LeafReportEntry の写し)。 */
-export interface LeafReportEntry {
-  readonly id: string;
-  readonly name: string;
-  readonly kindLabel: string | null;
-  readonly color: unknown;
-  readonly anchorStartYears: readonly number[] | null;
-  readonly areaKm2: number | null;
-  readonly polygonCount: number;
-  readonly ringCount: number;
-}
-
-/** src/ui/e2e/leaf-report.ts の LeafReport の写し。 */
-export interface LeafReport {
-  readonly entries: readonly LeafReportEntry[];
-  readonly totalAreaKm2: number;
-  readonly maxPairOverlapKm2: number;
-  readonly probeOwners: readonly (string | null)[];
+  return callHarness(page, 'getProjectStats');
 }
 
 /**
@@ -1152,24 +1250,7 @@ export interface LeafReport {
  * 増分 8B の手直し)。分割の検査が一覧の件数や板の文といった表示だけに頼らないための口。
  */
 export async function leafReport(page: Page, query: LeafReportQuery): Promise<LeafReport> {
-  await page.waitForFunction(
-    () =>
-      typeof (globalThis as { __E2E__?: { getLeafReport?: unknown } }).__E2E__
-        ?.getLeafReport === 'function',
-    undefined,
-    { timeout: 15_000 },
-  );
-  return page.evaluate((q) => {
-    const harness = (
-      globalThis as {
-        __E2E__?: { getLeafReport?: (query: LeafReportQuery) => LeafReport };
-      }
-    ).__E2E__;
-    if (harness?.getLeafReport === undefined) {
-      throw new Error('window.__E2E__.getLeafReport が無い (E2E_TEST=1 で起動したか)');
-    }
-    return harness.getLeafReport(q);
-  }, query);
+  return callHarness(page, 'getLeafReport', query);
 }
 
 /**
@@ -1250,26 +1331,8 @@ export async function confirmReparentDialogIfOpen(page: Page): Promise<boolean> 
  * `E2E_TEST=1` のときだけ公開される（本番環境には存在しない）。
  */
 export async function loadSyntheticProject(page: Page, count: number): Promise<void> {
-  await page.waitForFunction(
-    () =>
-      typeof (globalThis as { __E2E__?: { loadSyntheticProject?: unknown } })
-        .__E2E__?.loadSyntheticProject === 'function',
-    undefined,
-    { timeout: 15_000 },
-  );
-  await page.evaluate((n) => {
-    const harness = (
-      globalThis as {
-        __E2E__?: { loadSyntheticProject?: (count: number) => void };
-      }
-    ).__E2E__;
-    if (harness?.loadSyntheticProject === undefined) {
-      throw new Error('window.__E2E__.loadSyntheticProject が無い (E2E_TEST=1 で起動したか)');
-    }
-    harness.loadSyntheticProject(n);
-  }, count);
+  await callHarness(page, 'loadSyntheticProject', count);
 }
-
 
 /**
  * 1 段に並ぶツールの `data-testid`（レールの順）。**「測る」は別の軸**（`survey-toggle`）なので
@@ -1292,69 +1355,13 @@ export async function loadSyntheticAnchors(
     readonly withinOneYear?: number;
   },
 ): Promise<void> {
-  await page.waitForFunction(
-    () =>
-      typeof (globalThis as { __E2E__?: { loadSyntheticAnchors?: unknown } })
-        .__E2E__?.loadSyntheticAnchors === 'function',
-    undefined,
-    { timeout: 15_000 },
-  );
-  await page.evaluate(
-    ({ n, opts }) => {
-      const harness = (
-        globalThis as {
-          __E2E__?: {
-            loadSyntheticAnchors?: (
-              count: number,
-              options?: {
-                readonly asAggregateChild?: boolean;
-                readonly withinOneYear?: number;
-              },
-            ) => void;
-          };
-        }
-      ).__E2E__;
-      if (harness?.loadSyntheticAnchors === undefined) {
-        throw new Error('window.__E2E__.loadSyntheticAnchors が無い');
-      }
-      harness.loadSyntheticAnchors(n, opts);
-    },
-    { n: count, opts: options },
-  );
+  await callHarness(page, 'loadSyntheticAnchors', count, options);
 }
 
 /** 時刻レールの観測（`window.__E2E__.getAnchorLaneStats`）。 */
-export interface RailLaneStats {
-  readonly featureId: string;
-  readonly anchorCount: number;
-  readonly inView: number;
-  readonly width: number;
-  readonly markCount: number;
-  readonly denseCount: number;
-  readonly shapeCount: number;
-  readonly maxCount: number;
-  readonly lastAggregateMs: number;
-  readonly aggregateCount: number;
-  readonly sourceCount: number;
-  readonly lastSourceMs: number;
-  readonly lastHitTestMs: number;
-  readonly laneHeightPx: number;
-}
-
-/** 同じく表示範囲（`window.__E2E__.getRailView`）。 */
-export interface RailViewSnapshot {
-  readonly minYear: number;
-  readonly maxYear: number;
-  readonly spanDays: number;
-  readonly pixelLength: number;
-  readonly fold: string;
-  readonly currentYear: number;
-  readonly editTime: string;
-}
-
-export async function railLaneStats(page: Page): Promise<RailLaneStats> {
+export async function railLaneStats(page: Page): Promise<AnchorLaneStats> {
   return page.evaluate(() => {
-    const e2e = (globalThis as { __E2E__?: { getAnchorLaneStats?: () => RailLaneStats } })
+    const e2e = (globalThis as { __E2E__?: { getAnchorLaneStats?: () => AnchorLaneStats } })
       .__E2E__;
     if (e2e?.getAnchorLaneStats === undefined) {
       throw new Error('window.__E2E__.getAnchorLaneStats が無い');
@@ -1371,16 +1378,21 @@ export async function railView(page: Page): Promise<RailViewSnapshot> {
   });
 }
 
-/** 錨レーンに描いた名前の札（`window.__E2E__.getAnchorLaneLabels`。B124）。 */
-export interface RailLaneLabel {
-  readonly x: number;
-  readonly width: number;
-  readonly text: string;
+/** 見ている年。 */
+export async function currentYear(page: Page): Promise<number> {
+  return (await railView(page)).currentYear;
 }
 
-export async function railLaneLabels(page: Page): Promise<readonly RailLaneLabel[]> {
+/** 年 → 錨レーンの画素位置（表示範囲の線形写像。暦の端数は ±数 px に収まる）。 */
+export async function yearToLanePx(page: Page, year: number): Promise<number> {
+  const v = await railView(page);
+  return ((year - v.minYear) / (v.maxYear - v.minYear)) * v.pixelLength;
+}
+
+/** 錨レーンに描いた名前の札（`window.__E2E__.getAnchorLaneLabels`。B124）。 */
+export async function railLaneLabels(page: Page): Promise<readonly AnchorLaneLabelSnapshot[]> {
   return page.evaluate(() => {
-    const e2e = (globalThis as { __E2E__?: { getAnchorLaneLabels?: () => RailLaneLabel[] } })
+    const e2e = (globalThis as { __E2E__?: { getAnchorLaneLabels?: () => readonly AnchorLaneLabelSnapshot[] } })
       .__E2E__;
     if (e2e?.getAnchorLaneLabels === undefined) {
       throw new Error('window.__E2E__.getAnchorLaneLabels が無い');
@@ -1398,33 +1410,6 @@ export async function railMarkPositions(page: Page): Promise<readonly number[]> 
     }
     return e2e.getAnchorMarkPositions();
   });
-}
-
-/**
- * 起動直後のカメラで、地図セルの中の **世界（経度 ±180 / 緯度 ±90）が占める帯**。
- *
- * **なぜ要るか**（増分 1 の教訓を増分 6 で踏み直した）: 地図セルの縦横の比によって、
- * 世界は幅いっぱいにも高さいっぱいにもならない。**増分 6 で時刻レールが 89.2px 縮んだ
- * ぶん地図が縦に伸び、上下に「世界の外」の帯ができた** ―― セルの上端から 40px の点は
- * 北緯 90 度より上になり、そこへ頂点を置こうとした spec が「そこは世界の外です」で
- * 落ちた。**固定 px で置かず、この帯から解くこと。**
- *
- * ⚠️ **前提: カメラが起動直後のまま**（世界全体が収まる視点）。パン・ズーム・全体表示の
- * あとは別の帯になるので、そのときは `map-input-layer` の `data-zoom` / `data-pan-*` から
- * 実際の変換を読むこと。
- */
-export function worldBandIn(box: {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}): { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number } {
-  const perDeg = Math.min(box.width / 360, box.height / 180);
-  const halfW = (perDeg * 360) / 2;
-  const halfH = (perDeg * 180) / 2;
-  const xc = box.x + box.width / 2;
-  const yc = box.y + box.height / 2;
-  return { left: xc - halfW, right: xc + halfW, top: yc - halfH, bottom: yc + halfH };
 }
 
 /**
@@ -1453,49 +1438,12 @@ export async function loadSyntheticNested(
   years?: readonly number[],
   options?: { readonly leafParentFrom?: number },
 ): Promise<void> {
-  await page.waitForFunction(
-    () =>
-      typeof (globalThis as { __E2E__?: { loadSyntheticNested?: unknown } })
-        .__E2E__?.loadSyntheticNested === 'function',
-    undefined,
-    { timeout: 15_000 },
-  );
-  await page.evaluate(
-    ({ n, ys, opts }) => {
-      const harness = (
-        globalThis as {
-          __E2E__?: {
-            loadSyntheticNested?: (
-              count: number,
-              years?: readonly number[],
-              options?: { readonly leafParentFrom?: number },
-            ) => void;
-          };
-        }
-      ).__E2E__;
-      if (harness?.loadSyntheticNested === undefined) {
-        throw new Error('window.__E2E__.loadSyntheticNested が無い (E2E_TEST=1 で起動したか)');
-      }
-      harness.loadSyntheticNested(n, ys, opts);
-    },
-    { n: childCount, ys: years, opts: options },
-  );
+  await callHarness(page, 'loadSyntheticNested', childCount, years, options);
 }
 
 /** 集約地物を［動かす］で引く検査の合成データを載せる（`buildSyntheticAggregateMoveProject`）。 */
 export async function loadSyntheticAggregateMove(page: Page): Promise<void> {
-  await page.waitForFunction(
-    () =>
-      typeof (globalThis as { __E2E__?: { loadSyntheticAggregateMove?: unknown } })
-        .__E2E__?.loadSyntheticAggregateMove === 'function',
-    undefined,
-    { timeout: 15_000 },
-  );
-  await page.evaluate(() => {
-    (
-      globalThis as unknown as { __E2E__: { loadSyntheticAggregateMove: () => void } }
-    ).__E2E__.loadSyntheticAggregateMove();
-  });
+  await callHarness(page, 'loadSyntheticAggregateMove');
 }
 
 // ---------------------------------------------------------------------------
@@ -1654,6 +1602,14 @@ export async function expectKeptWithSharedCorners(
   }
 }
 
+/** 点の重心（経度と緯度の単純な平均）。 */
+export function centroidOf(points: readonly WorldPos[]): WorldPos {
+  return {
+    lon: points.reduce((s, p) => s + p.lon, 0) / points.length,
+    lat: points.reduce((s, p) => s + p.lat, 0) / points.length,
+  };
+}
+
 /** いま描いているカメラ（地図の入力層の `data-zoom` / `data-pan-x` / `data-pan-y`）。 */
 export async function liveCamera(
   page: Page,
@@ -1676,6 +1632,18 @@ export async function worldToClient(page: Page, world: WorldPos): Promise<{ x: n
   };
 }
 
+export type LonLat = readonly [lon: number, lat: number];
+
+/** 世界座標の点を地図の上でクリックする。 */
+export async function clickWorld(
+  page: Page,
+  [lon, lat]: LonLat,
+  button: 'left' | 'right' = 'left',
+): Promise<void> {
+  const at = await worldToClient(page, { lon, lat });
+  await page.mouse.click(at.x, at.y, { button });
+}
+
 /**
  * **頂点の候補一覧を出す**（K-2 の走査と中身の検査の入口）。合成地物 1 件（一辺 0.05° の
  * 小さな四角）を載せ、一覧から選んで視点を合わせる ―― ズームの上限でも四角は数 px なので、
@@ -1691,12 +1659,7 @@ export async function openVertexCandidatesOnTinySquare(
   await page.getByTestId('feature-list-item-syn-0000').click();
   await expect(page.getByTestId('app-active-feature')).toHaveText('syn-0000');
   await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(4);
-  const handles = await vertexHandlePositions(page);
-  const centre = {
-    lon: handles.reduce((s, h) => s + h.lon, 0) / handles.length,
-    lat: handles.reduce((s, h) => s + h.lat, 0) / handles.length,
-  };
-  const at = await worldToClient(page, centre);
+  const at = await worldToClient(page, centroidOf(await vertexHandlePositions(page)));
   await page.mouse.click(at.x, at.y);
   await expect(page.getByTestId('vertex-candidates')).toBeVisible();
   return at;

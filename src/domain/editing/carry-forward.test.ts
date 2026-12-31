@@ -46,7 +46,7 @@ function leaf(id: ReturnType<typeof asFeatureId>, name: string): Feature {
   return createLeafFeature(
     id,
     createBasicAttributes(name, 0, 0),
-    createColorInfo(false, '#111111', '#222222', '#333333', 'default', 1, 1),
+    createColorInfo(false, '#111111', '#222222', '#333333', 1, 1),
     createShape([
       createTerritoryRing(asRingId(`r-${String(id)}`), [
         asVertexId('v1'),
@@ -78,11 +78,10 @@ function seriesOf(...entries: AnchorEntry[]): AnchorSeries {
   return { entries };
 }
 
-function nameAt(series: AnchorSeries, year: number): string | undefined {
-  return series.entries
-    .find((e) => e.start.year === year)
-    ?.anchor.snapshot.features.find((f) => f.id === fid)?.attributes.name;
-}
+const featureAt = (series: AnchorSeries, year: number): Feature | undefined =>
+  series.entries.find((e) => e.start.year === year)?.anchor.snapshot.features.find((f) => f.id === fid);
+
+const nameAt = (series: AnchorSeries, year: number): string | undefined => featureAt(series, year)?.attributes.name;
 
 const carry = (before: Feature, after: Feature) => ({
   before: carriedAttributesOf(before),
@@ -110,7 +109,7 @@ describe('changedCarriedAttributes — 引き継ぐのは保存の対象だけ',
 
     const recolored = withColor(
       base,
-      createColorInfo(false, '#ff0000', '#222222', '#333333', 'default', 1, 1),
+      createColorInfo(false, '#ff0000', '#222222', '#333333', 1, 1),
     );
     expect(changedCarriedAttributes(carriedAttributesOf(base), carriedAttributesOf(recolored)))
       .toEqual(['fillColor']);
@@ -187,7 +186,7 @@ describe('本当の変更では止まる', () => {
     // 2500 年で名前だけ変わっている。見た目は 0 年のまま続く。
     const recolored = withColor(
       after,
-      createColorInfo(false, '#ff0000', '#222222', '#333333', 'default', 1, 1),
+      createColorInfo(false, '#ff0000', '#222222', '#333333', 1, 1),
     );
     const base = seriesOf(
       at(0, [before]),
@@ -199,10 +198,7 @@ describe('本当の変更では止まる', () => {
     // 名前は 2500 年で止まる。
     expect(nameAt(next, 2500)).toBe('別の名前');
     // 見た目は 3000 年まで引き継がれる。
-    const color3000 = next.entries
-      .find((e) => e.start.year === 3000)
-      ?.anchor.snapshot.features.find((f) => f.id === fid)?.color.fillColor;
-    expect(color3000).toBe('#ff0000');
+    expect(featureAt(next, 3000)?.color.fillColor).toBe('#ff0000');
   });
 
   it('その地物が居なくなった錨で止まる', () => {
@@ -225,12 +221,8 @@ describe('途切れの扱い（所有者裁定 2026-12-22 復活裁定 2=(ア)�
   const before = leaf(fid, '旧名');
   const after = withColor(
     leaf(fid, '新名'),
-    createColorInfo(false, '#ff0000', '#222222', '#333333', 'default', 1, 1),
+    createColorInfo(false, '#ff0000', '#222222', '#333333', 1, 1),
   );
-  const featureAt = (series: AnchorSeries, year: number): Feature | undefined =>
-    series.entries
-      .find((e) => e.start.year === year)
-      ?.anchor.snapshot.features.find((f) => f.id === fid);
 
   it('明示の終わりを挟んで再び現れる記録へも、名前と色が引き継がれる', () => {
     // 2000 年の錨は 2500 年で明示的に終わり、3000 年に同じ地物が再び現れる（途切れ）。
@@ -252,11 +244,6 @@ describe('途切れの扱い（所有者裁定 2026-12-22 復活裁定 2=(ア)�
 });
 
 describe('参照名の引き継ぎ（withCarried の参照名の分岐）', () => {
-  const featureAt = (series: AnchorSeries, year: number): Feature | undefined =>
-    series.entries
-      .find((e) => e.start.year === year)
-      ?.anchor.snapshot.features.find((f) => f.id === fid);
-
   it('参照名を付けると、前と同じ値の錨へ引き継がれ、別の値に変わっている錨で止まる', () => {
     const before = leaf(fid, '名');
     const after = withReferenceName(before, '出界百科: A');

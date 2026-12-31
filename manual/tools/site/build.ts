@@ -1,16 +1,17 @@
-// マニュアルの静的サイトを組み立てる（ファイルを読み書きする部分。外枠は `render.ts`）。
+// マニュアルの静的サイトを組み立てる。外枠は `render.ts`。
 //
 // 材料:
-//   - ページの元 `manual/site/`: `site.json`（ページの並び）・`samples.json`（見本の一覧）・
-//     `operations.json`（操作の章の節）・`pages/*.html`（本文の断片）・`style.css`・`site.js`
-//   - 見本ごとの入力 `manual/samples/<見本の id>/page.json`（無い見本は「準備中」）
-//   - 動画 `manual/dist/videos/<名前>.webm` と、その記録 `<名前>.json`（`npm run e2e:manual` が書く）。記録は
-//     手順の時刻を引くのに読むだけで、サイトへは写さない
-//   - 静止画 `manual/dist/stills/<名前>.png`（同じく `npm run e2e:manual` が書く）。操作の章の節の `still` と、
-//     `pages/*.html` の `<img src="stills/<名前>.png">` が名指しする
-//   - 見本の前後の .gimoza（既定は生成器が書く `manual/out/`）
-// 出すもの: `manual/dist/site/`（追跡しない）。隣の一時のフォルダで組み立て、最後まで通ったら前のサイトと
-// 入れ替える（途中で止まったときは、前のサイトがそのまま残る）。
+//
+// - `manual/site/`: `site.json`（ページの並び）・`samples.json`（見本の
+//   一覧）・`operations.json`（操作の章の節）・`pages/*.html`（本文）・`style.css`・`site.js`
+// - `manual/samples/<見本の id>/page.json`: 見本ごとの入力。無い見本は「準備中」になる。
+// - `manual/dist/videos/<名前>.webm` と、その記録 `<名前>.json`: `npm run e2e:manual` が書く。
+//   記録は手順の時刻を引くだけで、サイトへは写さない。
+// - `manual/dist/stills/<名前>.png`: 同じく `npm run e2e:manual` が書く静止画。
+// - 見本の前後の .gimoza（既定は `manual/out/`）
+//
+// 出力は `manual/dist/site/`（追跡しない）。隣の一時フォルダで組み立て、最後まで通ったら
+// 入れ替える。
 
 import {
   copyFileSync,
@@ -41,10 +42,6 @@ import {
   type NavPage,
 } from './render';
 
-// ---------------------------------------------------------------------------
-// ページの元の形
-// ---------------------------------------------------------------------------
-
 const SiteSchema = z.object({
   title: z.string().min(1),
   pages: z
@@ -61,18 +58,20 @@ const SiteSchema = z.object({
   sampleListPage: z.string(),
   /** 録画についてのページ（`pages` のどれか）。見本のページの動画の下から指す。 */
   recordingPage: z.string(),
-  /** 自分で試すときの合わせ方（`pages` のどれかと、その中の印。`intro.html#try`）。見本のページから指す。 */
+  /**
+   * 自分で試すときの設定の説明（`intro.html#try` のような、ページと印）。見本のページから
+   * リンクする。
+   */
   tryPage: z.string(),
-  /** 操作の章の節の並び（`manual/site/` の中のファイル）。ページの元の `{{operations}}` に差し込む。 */
+  /** 操作の章の節の並び（`manual/site/` の中のファイル）。`{{operations}}` に差し込む。 */
   operations: z.string().optional(),
   assets: z.array(z.string().regex(/^[a-z0-9-]+\.[a-z]+$/)),
 });
 
 /**
- * 操作の手順の 1 つ。動画の時刻は、操作ログ（録画スクリプト `e2e/__manual__/recorder.ts` が動画と同じ
- * フォルダに出力する `<動画の名前>.json`）の操作名で指定する。`label` がその操作名で、`nth` は同じ名前が
- * ログに 2 回以上あるときの何回目か（1 から）を表す。録り直すと、時刻は新しいログから取得し直される。ログに
- * 名前のない操作を指す手順だけは、`at` に動画の時刻（`m:ss`）を手で書く（録り直したら手で合わせる）。
+ * 操作の手順の 1 つ。動画の時刻は、記録（`<動画の名前>.json`）にある操作の名前
+ * `label` で引くので、録り直しても合う。同じ名前が 2 回以上あれば、`nth` で何回目か（1 から）を
+ * 書く。記録に無い操作だけ、`at` に時刻（`m:ss`）を手で書く。録り直したら手で直す。
  */
 const stepSchema = z.union([
   z.object({ label: z.string().min(1), nth: z.number().int().min(1).optional(), text: z.string().min(1) }).strict(),
@@ -80,7 +79,10 @@ const stepSchema = z.union([
 ]);
 type Step = z.infer<typeof stepSchema>;
 
-/** 動画の記録のうち、手順の時刻に使う分（全体の形は `e2e/__manual__/recorder.ts` の `RecordingLog`）。 */
+/**
+ * 動画の記録のうち、手順の時刻に使う分。全体の形は `e2e/__manual__/recorder.ts` の
+ * `RecordingLog`。
+ */
 const RecordingLogSchema = z.object({
   operations: z.array(z.object({ seconds: z.number().min(0), label: z.string().optional() })),
 });
@@ -95,10 +97,9 @@ export interface TimedStep {
 const DownloadSchema = z.object({ label: z.string().min(1), file: z.string().min(1) });
 
 /**
- * 操作の章の節（`manual/site/operations.json`）。文はプレーンテキストで書く（HTML は書けない）。動画のある
- * 節は手順に動画の時刻を書く。動画を録れない節（OS のウィンドウを使う操作）は、`noVideo` に理由を書き、
- * 実際の画面の静止画（`still`。`manual/dist/stills/` のもの）を添えられる。`downloads` は、章の全部の節で
- * 使う練習用のファイル（ページの元の `{{operations-downloads}}` に差し込む）。
+ * 操作の章の節（`manual/site/operations.json`）。HTML は書けない。動画を録れない節（OS の
+ * ウィンドウを使う操作）は、`noVideo` に理由を書き、静止画（`still`）を添えられる。
+ * `downloads` は、章の全部の節で使う練習用のファイル（`{{operations-downloads}}` に差し込む）。
  */
 export const OperationsSchema = z.object({
   sections: z
@@ -118,7 +119,7 @@ export const OperationsSchema = z.object({
           noVideo: z.string().min(1).optional(),
           /** 操作の手順（時刻の指し方は `stepSchema`）。動画のある節だけに書く。 */
           steps: z.array(stepSchema).optional(),
-          /** 本物の画面の静止画（`manual/dist/stills/<file>`）。 */
+          /** 画面の静止画（`manual/dist/stills/<file>`）。 */
           still: z.object({ file: z.string().regex(/^[a-z0-9-]+\.png$/), caption: z.string().min(1) }).optional(),
           /** 気をつけること（段落ごと）。 */
           notes: z.array(z.string().min(1)).optional(),
@@ -156,7 +157,7 @@ const SampleListSchema = z.object({
     .min(1),
 });
 
-/** 見本 1 本ぶんの入力（`manual/samples/<id>/page.json`）。文は素の文字で書く（HTML は書けない）。 */
+/** 見本 1 つの入力（`manual/samples/<id>/page.json`）。HTML は書けない。 */
 export const SamplePageSchema = z.object({
   title: z.string().min(1),
   /** 何年の出来事か（`1993`・`1867〜1959` など）。 */
@@ -174,8 +175,8 @@ export const SamplePageSchema = z.object({
   /** ダウンロードが無いときに、その理由として出す文。 */
   downloadsNote: z.string().optional(),
   /**
-   * 出典。`url` は外部リンクにする。外部リンクを置くのはここだけで、リンク検査（`links.ts`）はここに書いた URL
-   * 以外は許可しない。`text` の中に書いた URL はそのまま文字列として表示される。
+   * 出典。`url` は外へのリンクになる。リンクの検査（`links.ts`）は、ここに書いた
+   * URL だけを通す。`text` の中の URL は、文字のまま出る。
    */
   sources: z
     .array(
@@ -188,14 +189,8 @@ export const SamplePageSchema = z.object({
 });
 export type SamplePage = z.infer<typeof SamplePageSchema>;
 
-// ---------------------------------------------------------------------------
-// 組み立て
-// ---------------------------------------------------------------------------
-
 export interface BuildInput {
-  /** `manual/site` */
   readonly siteDir: string;
-  /** `manual/samples` */
   readonly samplesDir: string;
   /** 動画と、その記録（`<名前>.json`）の置き場（`manual/dist/videos`）。 */
   readonly videoDir: string;
@@ -203,7 +198,7 @@ export interface BuildInput {
   readonly stillDir: string;
   /** 見本の前後の .gimoza の置き場（既定は `manual/out`）。 */
   readonly sampleFilesDir: string;
-  /** 書き出し先（`manual/dist/site`）。組み立てが最後まで通ったときだけ、中身を入れ替える。 */
+  /** 書き出し先（`manual/dist/site`）。最後まで組み立てられたときだけ入れ替える。 */
   readonly outDir: string;
   readonly stamp: BuildStamp;
 }
@@ -215,11 +210,11 @@ export interface BuildResult {
   readonly pages: ReadonlyMap<string, string>;
   /** 見本の数（番号のある見本のうち、できたもの / 一覧の全部）。 */
   readonly samples: { readonly ready: number; readonly total: number };
-  /** 出典の URL（置いたページ → URL）。サイトの外へのリンクは、ここにある物だけを置く。 */
+  /** ページごとの、出典の URL。サイトの外へのリンクは、これだけを置く。 */
   readonly externalLinks: ReadonlyMap<string, readonly string[]>;
   /**
-   * 手順の数と、そのうち時刻を手で書いた（`at`）手順の数（見本・節ごと）。手で書いた時刻は、録り直しても
-   * 操作ログから取得し直されない。
+   * 手順の数と、そのうち時刻を手で書いたもの（`at`）の数（見本・節ごと）。手で書いた時刻は、
+   * 録り直しても変わらない。
    */
   readonly steps: { readonly total: number; readonly handTimed: ReadonlyMap<string, number> };
 }
@@ -237,7 +232,7 @@ export function pageStills(source: string): string[] {
   return extractRefs(source).flatMap(({ value }) => (value.startsWith('stills/') ? [value.slice('stills/'.length)] : []));
 }
 
-/** 一覧の 1 項目に当たる見本の置き場の名前（`01` なら `01-` で始まる置き場）。無ければ null。 */
+/** 見本の番号から、フォルダの名前を引く（`01` なら `01-` で始まるもの）。無ければ null。 */
 export function findSampleDir(samplesDir: string, id: string): string | null {
   if (!existsSync(samplesDir)) return null;
   const hits = readdirSync(samplesDir).filter(
@@ -253,9 +248,9 @@ function paragraphs(texts: readonly string[]): string {
 }
 
 /**
- * 手順の時刻を決める。`label` の手順は、操作ログ（`logPath`）でその名前の操作を開始した時刻（秒は切り捨てる）。
- * `at` の手順は、書いてある時刻。名前がログにない・何回目かを特定できない・前の手順より前の時刻になるときは、
- * 自動調整せずエラーで止める（録り直しで操作の並びが変わったのに、ページが古いままのとき）。
+ * 手順の時刻を決める。`label` の手順は、記録（`logPath`）でその操作が始まった時刻（秒は
+ * 切り捨て）、`at` の手順は書いてある時刻。名前が無い・何回目か決まらない・前の手順より
+ * 早いときは、ページが古いままなので例外にする。
  */
 function timeSteps(steps: readonly Step[], logPath: string, where: string): TimedStep[] {
   let operations: z.infer<typeof RecordingLogSchema>['operations'] | null = null;
@@ -304,7 +299,10 @@ export function screenNamesIn(texts: readonly string[]): string[] {
   return out;
 }
 
-/** 動画の枠（見本のページと操作の章で同じ物）。`src` と `recordingHref` は、置くページからの相対。 */
+/**
+ * 動画の枠。見本のページと操作の章で同じもの。`src` と `recordingHref` は、置くページからの
+ * 相対パス。
+ */
 export function renderVideoFigure(src: string, recordingHref: string): string {
   return `<figure class="video-box">
 <video controls preload="metadata" width="1280" height="800" src="${escapeHtml(src)}"></video>
@@ -312,7 +310,10 @@ export function renderVideoFigure(src: string, recordingHref: string): string {
 </figure>`;
 }
 
-/** 操作の手順の並び。時刻のボタンを押すと、同じ節の動画（無ければページの最初の動画）をその時刻へ移す（`site.js`）。 */
+/**
+ * 操作の手順の並び。時刻のボタンを押すと、同じ節の動画（無ければページの最初の動画）がその時刻へ
+ * 移る（`site.js`）。
+ */
 export function renderStepList(steps: readonly TimedStep[]): string {
   const items = steps
     .map(
@@ -324,8 +325,8 @@ export function renderStepList(steps: readonly TimedStep[]): string {
 }
 
 /**
- * 操作の章の本文（`{{operations}}` に差し込む。目次と節）。動画と静止画のリンクはサイトのルートページからの相対
- * パス。`steps` は、動画のある節の、時刻が決まった手順（節の id → 手順）。
+ * 操作の章の目次と節（`{{operations}}` に差し込む）。リンクは、サイトのルートからの相対パス。
+ * `steps` は、節の id から、時刻の決まった手順を引く表。
  */
 export function renderOperations(
   ops: Operations,
@@ -359,7 +360,7 @@ function renderDownloads(downloads: readonly { label: string; href: string }[]):
   return `<ul>\n${downloads.map((d) => `<li><a href="${escapeHtml(d.href)}" download>${escapeHtml(d.label)}</a></li>`).join('\n')}\n</ul>`;
 }
 
-/** 見本 1 本のページの本文。動画とファイルとほかのページのリンクはこのページ（`samples/<id>.html`）からの相対。 */
+/** 見本 1 つのページの本文。リンクは、このページ（`samples/<id>.html`）からの相対パス。 */
 export function renderSampleBody(
   page: SamplePage,
   steps: readonly TimedStep[],
@@ -461,9 +462,9 @@ function writeInto(outDir: string, rel: string, text: string, written: string[])
 }
 
 /**
- * サイトをビルドして `input.outDir` に置く。ビルドは隣の一時フォルダ（`<outDir>.building-…`）で行い、最後まで
- * 通ったときだけ、前のサイトと入れ替える。入力（動画・記録・静止画・見本のファイル・ページの元）が足りない・形式が
- * 違うなどで途中で止まったときは、前のサイトに触らない（一時フォルダだけを消す）。
+ * サイトを組み立てて `input.outDir` に置く。隣の一時フォルダ（`<outDir>.building-…`）で
+ * 組み立て、最後まで通ったら前のサイトと入れ替える。途中で止まったときは、一時フォルダだけを
+ * 消し、前のサイトは変えない。
  */
 export function buildSite(input: BuildInput): BuildResult {
   mkdirSync(dirname(input.outDir), { recursive: true });
@@ -502,8 +503,8 @@ function renameSiteDir(from: string, to: string): void {
 }
 
 /**
- * `to` を `from` の中身に入れ替える（`from` はなくなる）。前の `to` は、新しいものを配置できてから
- * 消す。配置できなければ前の `to` を戻す。
+ * `to` を `from` に入れ替える（`from` は無くなる）。前の `to` は、新しいものを置けてから消し、
+ * 置けなければ戻す。
  */
 function replaceDir(from: string, to: string): void {
   if (!existsSync(to)) {
@@ -550,7 +551,7 @@ function buildInto(input: BuildInput, outDir: string): BuildResult {
     if (byHand > 0) handTimed.set(where, byHand);
     return timeSteps(steps, join(input.videoDir, `${video}.json`), where);
   };
-  // GitHub Pages の Jekyll に通させない（`_` で始まる名前を落とさない・そのまま配る）。
+  // GitHub Pages の Jekyll を通さない。通すと、`_` で始まる名前のファイルが配られない。
   writeInto(outDir, '.nojekyll', '', written);
   for (const asset of site.assets) copyInto(outDir, asset, join(input.siteDir, asset), written);
 
@@ -586,7 +587,7 @@ function buildInto(input: BuildInput, outDir: string): BuildResult {
       return { label: d.label, rel };
     });
 
-  // 操作の章: 節の動画と静止画を写し、本文を `{{operations}}` に差し込む（ページはサイトの根に置く）。
+  // 操作の章。節の動画と静止画を写し、本文を差し込む。
   if (site.operations !== undefined) {
     const ops = readJson(join(input.siteDir, site.operations), OperationsSchema);
     const sectionSteps = new Map<string, readonly TimedStep[]>();

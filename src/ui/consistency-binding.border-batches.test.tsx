@@ -28,9 +28,8 @@ function setup(moving: boolean) {
   const a = rec('A', 50, west);
   const others = Array.from({ length: count - (moving ? 2 : 1) }, (_, i) => {
     const id = 'other-' + String(i);
-    const x = 30 + (i % 50) * 2;
-    const y = Math.floor(i / 50) * 2;
-    return hist(id, [rec(id, 50, [[id + 'l', x, y], [id + 'r', x + 1, y], [id + 't', x, y + 1]])]);
+    const x = 30 + i * 2;
+    return hist(id, [rec(id, 50, [[id + 'l', x, 0], [id + 'r', x + 1, 0], [id + 't', x, 1]])]);
   });
   const root = project([
     ...(moving ? [hist('A', [a])] : []),

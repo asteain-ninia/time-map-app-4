@@ -5,7 +5,7 @@
 // カメラと画面の座標（押した位置 = 経度・緯度）だけ。
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { fid } from '../../domain/deletion/fixtures';
@@ -15,6 +15,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { DrawPrimitive } from '../../render/map-renderer';
 import { buildMergeHighlight } from '../../render/reaffiliation-batch';
+import { startAtOnce } from '../../test-support/start-at-once';
 import type { DomainRoot } from '../consistency-context';
 import { FEATURE_KIND_AXIS } from '../discovery/axes';
 import { featureShapesAt } from '../discovery/marked-shapes';
@@ -60,7 +61,7 @@ function mount(options: { readonly marked?: readonly string[]; readonly centerLo
   const announceResult = (): void => {};
   function Host(): JSX.Element {
     const { mergeBootstrap: b, onMergeCommitted } = useToolHost({
-      store, sharedMint: mint, recordCommit, calendar, announceResult, announceAfterResult: announceResult, readCamera,
+      store, sharedMint: mint, recordCommit, calendar, announceResult, announceAfterResult: announceResult, readCamera, startEditProcess: startAtOnce,
     });
     return (
       <>
@@ -142,8 +143,6 @@ function layout(root: DomainRoot, year = 1500): readonly string[] {
     .map((f) => `${label(String(f.id))}${f.parentId === undefined ? '' : `<${label(String(f.parentId))}`}`)
     .sort();
 }
-
-afterEach(cleanup);
 
 describe('深さ 0: 国の土地を押すと、国が選ばれる', () => {
   it('2 つの国を押して確定すると、国どうしの結合になり、州は結合後の国の下に入る', () => {

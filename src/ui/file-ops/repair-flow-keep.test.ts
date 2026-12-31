@@ -41,7 +41,7 @@ import {
   type RepairChoices,
 } from './repair-flow';
 import { featuresAt, verticesAt } from '../live-lookup';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { project as projectOf } from '../fixtures-project';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -73,17 +73,7 @@ function leafHistory(id: string, x0: number, x1: number, year: number, parentId?
 
 describe('修復の板の「そのまま残す」', () => {
   it('子を持つ末端の行で選ぶと、記録を変えずに Applied（残した行を kept で返す）', () => {
-    const project: DomainProject = {
-      histories: [leafHistory('P', 0, 100, 0), leafHistory('C', 10, 30, 0, asFeatureId('P'))],
-      settings: {
-        calendarId: 'gregorian',
-        gridSpacingDeg: 10,
-        snapDistancePx: 50,
-        autoColorDefault: true,
-      },
-      baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const project: DomainProject = projectOf([leafHistory('P', 0, 100, 0), leafHistory('C', 10, 30, 0, asFeatureId('P'))]);
     const rows = buildRepairRows(checkConsistency(project, CAL));
     expect(rows).toHaveLength(1);
     const choices = setRepairChoice(EMPTY_REPAIR_CHOICES, rows[0]!.index, REPAIR_OPTION.KeepLeafWithChildren);
@@ -152,24 +142,14 @@ function heavy3Project(): DomainProject {
   const p500 = rect('P', 0, 0, 80, 100, ['p0', 'e1', 'e2', 'p3']);
   const q = rect('Q', 80, 0, 100, 100, ['e1', 'q1', 'q2', 'e2']);
   const c = rect('C', 10, 10, 30, 30, ['c0', 'c1', 'c2', 'c3'], 'P');
-  return {
-    histories: [
-      seriesHistory('P', [
-        { year: 0, features: [p0.feature], vertices: p0.vertices },
-        { year: 500, features: [p500.feature], vertices: p500.vertices },
-      ]),
-      seriesHistory('C', [{ year: 100, features: [c.feature], vertices: c.vertices, end: 300 }]),
-      seriesHistory('Q', [{ year: 500, features: [q.feature], vertices: q.vertices }]),
-    ],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    seriesHistory('P', [
+      { year: 0, features: [p0.feature], vertices: p0.vertices },
+      { year: 500, features: [p500.feature], vertices: p500.vertices },
+    ]),
+    seriesHistory('C', [{ year: 100, features: [c.feature], vertices: c.vertices, end: 300 }]),
+    seriesHistory('Q', [{ year: 500, features: [q.feature], vertices: q.vertices }]),
+  ]);
 }
 
 describe('勧められるまま押して記録が消えない（ガード）', () => {
@@ -288,9 +268,8 @@ describe('勧められるまま押して記録が消えない（ガード）', (
   });
 });
 
-// 「子が途中で終わる」形を、ダイアログの流れ（行・既定・適用）で開く（2026-11-08。B39 の
-// 修正でアプリの操作ではこの形のファイルを作れなくなったため、実アプリの E2E `b39-nest-flat` の 3 本目を
-// 外した。代わりに同じ検証をダイアログの流れの関数で固定する。審査 review-b39 の指摘 3）。
+// 「子が途中で終わる」形を、ダイアログの流れ（行・既定・適用）で開く。アプリの操作ではこの形のファイルを
+// 作れないので（B39）、ここで固定する。
 describe('子が途中で終わる形（1000 年に親・1100 年に子・1200 年に子が終わる）', () => {
   const oldFile = (): DomainProject => ({
     ...heavy3Project(),

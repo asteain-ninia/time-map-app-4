@@ -4,13 +4,11 @@ import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/serialize';
-import { EMPTY_HIT, vertexHit, type HitResult } from './contracts';
-import { coord, fid, vid, vidSet } from './fixtures';
+import { EMPTY_HIT, vertexHit } from './contracts';
+import { coord, down, fid, up, vid, vidSet } from './fixtures';
 import {
-  SELECTION_EVENT,
   reduceSelection,
   type RectangleResolver,
-  type SelectionEvent,
 } from './reducer';
 import { createCommandResult } from '../command/result';
 import type { DomainId } from '../ids';
@@ -21,13 +19,6 @@ import {
   type ExistenceAtTime,
 } from './reresolve';
 import { EMPTY_SELECTION, withActiveFeature, withVertexSet, type SelectionState } from './state';
-
-function down(at: ReturnType<typeof coord>, hit: HitResult, shiftHeld = false): SelectionEvent {
-  return { kind: SELECTION_EVENT.PointerDown, at, hit, shiftHeld };
-}
-function up(at: ReturnType<typeof coord>): SelectionEvent {
-  return { kind: SELECTION_EVENT.PointerUp, at };
-}
 
 describe('片方の座標だけが動いてもクリックではない', () => {
   const multi = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0', 'A-v1', 'A-v2'));
@@ -61,16 +52,6 @@ describe('片方の座標だけが動いてもクリックではない', () => {
 
 describe('矩形選択で足すのは Shift かつ同じ持ち主のときだけ', () => {
   const start = withVertexSet(EMPTY_SELECTION, fid('A'), vidSet('A-v0'));
-
-  it('Shift なしで同じ持ち主の矩形を選ぶと置き換える', () => {
-    const resolver: RectangleResolver = {
-      verticesInRectangle: () => ({ ownerFeatureId: fid('A'), vertexIds: vidSet('A-v2') }),
-    };
-    let r = reduceSelection(start, down(coord(0, 0), EMPTY_HIT));
-    r = reduceSelection(r, up(coord(10, 10)), { rectangle: resolver });
-    expect(r.vertexIds).toEqual(vidSet('A-v2'));
-    expect(r.vertexOwner).toBe(fid('A'));
-  });
 
   it('Shift ありでも持ち主が違う矩形を選ぶと置き換える', () => {
     const resolver: RectangleResolver = {

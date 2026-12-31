@@ -1,25 +1,16 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { STYLE_STRINGS } from '../src/ui/property/style-section';
 import { enterEditMode, jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 for (const route of ['exact', 'middle'] as const) test(`B400: パレット保存と素性の打ちかけ (${route})`, async () => {
   const at = route === 'middle' ? 1150 : 1000;
   const face = leafTile('b', -20, -20, 40, 40);
-  const path = test.info().outputPath('palette.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({
-    manifest: serialize({ ...buildEmptyProject(), histories: [
+  const path = writeProjectFile('palette.gimoza', { histories: [
       history('b', [{ year: 1000, features: [face.feature], vertices: face.vertices }]),
-    ] }),
-    baseMapImage: new Uint8Array(),
-  }));
+    ] });
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');

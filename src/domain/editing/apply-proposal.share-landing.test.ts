@@ -22,26 +22,12 @@ import { createVertex, getVertex, type Vertex } from '../vertex';
 import { applyEditProposal } from './apply-proposal';
 import { applyAddProposal } from './apply-add-proposal';
 import type { FeatureSnapshot } from './edit-flow';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { emptyProject } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const T = timePointYear(1000);
 const LATER = timePointYear(1500);
-
-function emptyProject(): DomainProject {
-  return {
-    histories: [],
-    settings: {
-      calendarId: 'gregorian',
-      gridSpacingDeg: 10,
-      snapDistancePx: 50,
-      autoColorDefault: true,
-    },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 type Corner = readonly [id: string, lon: number, lat: number];
 
@@ -75,7 +61,6 @@ function add(
   });
 }
 
-// A（左）と B（右）は右辺 s・t を共有する。D は上の方の小さな面で、その角 d が吸着先。
 /** `piece` の履歴に、LATER の錨を足す（頂点 `moved` はその年に本当に動いた）。 */
 function anchorLater(
   root: DomainProject,
@@ -86,6 +71,7 @@ function anchorLater(
   return applyEditProposal(root, createEditProposal(piece.feature.id, LATER, snapshot), calendar);
 }
 
+// A（左）と B（右）は右辺 s・t を共有する。D は上の方の小さな面で、その角 d が吸着先。
 const A = leaf('A', [['a0', 0, 10], ['s', 10, 10], ['t', 10, 0], ['a3', 0, 0]]);
 const B = leaf('B', [['s', 10, 10], ['b1', 20, 10], ['b2', 20, 0], ['t', 10, 0]]);
 const D = leaf('D', [['d', 13, 22], ['d1', 15, 22], ['d2', 15, 20], ['d3', 13, 20]]);

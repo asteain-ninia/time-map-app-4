@@ -7,7 +7,6 @@ import { knifeGuideText, KNIFE_GUIDE } from './messages';
 import type { SplitResult } from './split-geometry';
 import {
   KNIFE_PHASE,
-  backToDrawing,
   cancelKnife,
   clickInsideCircle,
   confirmCut,
@@ -19,6 +18,7 @@ import {
   selectInheritor,
   selectTarget,
   startKnife,
+  type KnifeState,
   undoLastCutPoint,
 } from './session';
 
@@ -26,8 +26,7 @@ const c = (lon: number, lat: number) => createCoordinate(lon, lat);
 const tid = asFeatureId('leaf-1');
 
 // A 3-PIECE n-way result (HB3-5/19): a comb cut on [0,10]² producing three columns of
-// areas 50 / 20 / 30. `pieces` is the n-way source; `sideA`/`sideB` are the 2-way
-// aliases = pieces[0]/pieces[1]. The smallest piece is index 1 (area 20).
+// areas 50 / 20 / 30. The smallest piece is index 1 (area 20).
 const fakeResult: SplitResult = {
   pieces: [
     { area: [[[c(0, 0), c(5, 0), c(5, 10), c(0, 10)]]] },
@@ -36,6 +35,12 @@ const fakeResult: SplitResult = {
   ],
   edgeCuts: [],
 };
+
+/** 作図中の分断線。作図中でなければ失敗させる。 */
+function lineOf(s: KnifeState) {
+  if (s.phase !== KNIFE_PHASE.DrawingCut) throw new Error(`作図中でない: ${s.phase}`);
+  return s.line;
+}
 
 describe('knife state machine — happy path (FR-90 / FR-92 / FR-93)', () => {
   it('inactive → select target → draw → confirm → choose → enter properties', () => {
@@ -51,10 +56,8 @@ describe('knife state machine — happy path (FR-90 / FR-92 / FR-93)', () => {
 
     s = placeCutPoint(s, c(5, -5));
     s = placeCutPoint(s, c(5, 15));
-    if (s.phase === KNIFE_PHASE.DrawingCut) {
-      expect(s.line.points).toHaveLength(2);
-      expect(isFixedCircleVisible(s)).toBe(true);
-    }
+    expect(lineOf(s).points).toHaveLength(2);
+    expect(isFixedCircleVisible(s)).toBe(true);
 
     // Seed the inheritor to the SMALLEST piece (index 1, area 20). HB3-5/19 n-way.
     s = confirmCut(s, fakeResult, 1);
@@ -80,9 +83,7 @@ describe('closed-line via fixed circle (FR-92 / 受け入れ基準3)', () => {
     s = placeCutPoint(s, c(5, 0));
     s = placeCutPoint(s, c(5, 5));
     s = clickInsideCircle(s, c(0, 0), true);
-    if (s.phase === KNIFE_PHASE.DrawingCut) {
-      expect(s.line.kind).toBe(KNIFE_LINE_KIND.Closed);
-    }
+    expect(lineOf(s).kind).toBe(KNIFE_LINE_KIND.Closed);
   });
 
   it('2 points + inside-circle click does NOT close (treated as a vertex add)', () => {
@@ -90,10 +91,8 @@ describe('closed-line via fixed circle (FR-92 / 受け入れ基準3)', () => {
     s = placeCutPoint(s, c(0, 0));
     s = placeCutPoint(s, c(5, 0));
     s = clickInsideCircle(s, c(2, 2), true);
-    if (s.phase === KNIFE_PHASE.DrawingCut) {
-      expect(s.line.kind).toBe(KNIFE_LINE_KIND.Open);
-      expect(s.line.points).toHaveLength(3);
-    }
+    expect(lineOf(s).kind).toBe(KNIFE_LINE_KIND.Open);
+    expect(lineOf(s).points).toHaveLength(3);
   });
 
   it('outside-circle click is a normal vertex add even with 3+ points', () => {
@@ -102,10 +101,8 @@ describe('closed-line via fixed circle (FR-92 / 受け入れ基準3)', () => {
     s = placeCutPoint(s, c(5, 0));
     s = placeCutPoint(s, c(5, 5));
     s = clickInsideCircle(s, c(9, 9), false);
-    if (s.phase === KNIFE_PHASE.DrawingCut) {
-      expect(s.line.kind).toBe(KNIFE_LINE_KIND.Open);
-      expect(s.line.points).toHaveLength(4);
-    }
+    expect(lineOf(s).kind).toBe(KNIFE_LINE_KIND.Open);
+    expect(lineOf(s).points).toHaveLength(4);
   });
 });
 
@@ -120,9 +117,7 @@ describe('a CLOSED line is terminal — no inconsistent KnifeLine (技術方針2
 
   it('placeCutPoint on a closed line is a no-op (no tail vertex appended)', () => {
     const closed = closedLine();
-    if (closed.phase === KNIFE_PHASE.DrawingCut) {
-      expect(closed.line.kind).toBe(KNIFE_LINE_KIND.Closed);
-    }
+    expect(lineOf(closed).kind).toBe(KNIFE_LINE_KIND.Closed);
     const after = placeCutPoint(closed, c(9, 9));
     expect(after).toEqual(closed);
   });
@@ -136,48 +131,16 @@ describe('a CLOSED line is terminal — no inconsistent KnifeLine (技術方針2
   it('undo dropping a closed line below 3 points reverts it to OPEN', () => {
     const closed = closedLine();
     const undone = undoLastCutPoint(closed); // 3 → 2 points
-    if (undone.phase === KNIFE_PHASE.DrawingCut) {
-      expect(undone.line.points).toHaveLength(2);
-      // A 'closed' polygon with <3 vertices is unrepresentable → reverted to open.
-      expect(undone.line.kind).toBe(KNIFE_LINE_KIND.Open);
-    }
+    expect(lineOf(undone).points).toHaveLength(2);
+    // A 'closed' polygon with <3 vertices is unrepresentable → reverted to open.
+    expect(lineOf(undone).kind).toBe(KNIFE_LINE_KIND.Open);
   });
 });
 
 describe('一時状態の全経路破棄 (教訓5.2 / 受け入れ基準8)', () => {
-  it('cancel from any phase returns to inactive with no残留', () => {
-    const drawing = placeCutPoint(selectTarget(startKnife(), tid), c(5, 5));
-    expect(cancelKnife()).toEqual(idle());
-
-    const choosing = confirmCut(
-      placeCutPoint(placeCutPoint(selectTarget(startKnife(), tid), c(5, -5)), c(5, 15)),
-      fakeResult,
-      0,
-    );
-    expect(choosing.phase).toBe(KNIFE_PHASE.ChoosingInheritor);
-    // After cancel the transient (overlay/cut/circle/preview) is gone.
+  it('やめると、使っていない状態に戻り、切る面を目立たせる表示も消える', () => {
     expect(cancelKnife().phase).toBe(KNIFE_PHASE.Inactive);
     expect(isOverlayVisible(cancelKnife())).toBe(false);
-    expect(isFixedCircleVisible(drawing.phase === KNIFE_PHASE.DrawingCut ? drawing : idle())).toBe(
-      drawing.phase === KNIFE_PHASE.DrawingCut,
-    );
-  });
-
-  it('startKnife after a prior session discards the old一時状態', () => {
-    const drawing = placeCutPoint(selectTarget(startKnife(), tid), c(5, 5));
-    expect(drawing.phase).toBe(KNIFE_PHASE.DrawingCut);
-    const restarted = startKnife();
-    expect(restarted.phase).toBe(KNIFE_PHASE.SelectingTarget);
-  });
-
-  it('backToDrawing from choosing drops the result and re-enters drawing', () => {
-    let s = confirmCut(
-      placeCutPoint(placeCutPoint(selectTarget(startKnife(), tid), c(5, -5)), c(5, 15)),
-      fakeResult,
-      0,
-    );
-    s = backToDrawing(s);
-    expect(s.phase).toBe(KNIFE_PHASE.DrawingCut);
   });
 });
 

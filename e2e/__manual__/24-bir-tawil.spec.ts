@@ -22,13 +22,9 @@
 
 import { expect } from '@playwright/test';
 
-import { FEATURE_KIND, type Feature } from '../../src/domain/feature';
-import { createGeoParams } from '../../src/domain/geo/geo-params';
+import { FEATURE_KIND } from '../../src/domain/feature';
 import { asFeatureId } from '../../src/domain/ids';
-import type { DomainProject } from '../../src/domain/persistence/index';
 import { timePointYearMonth, timePointYearMonthDay } from '../../src/domain/time/time-point';
-import { shapeAreaKm2 } from '../../src/domain/world-ring/recorded-shape';
-import { verticesAt } from '../../src/ui/live-lookup';
 import { EDIT_PLAN_STRINGS } from '../../src/ui/property/edit-plan-strings';
 import { REPARENT_STRINGS } from '../../src/ui/reparent/strings';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from '../../src/ui/shell/command-result-strings';
@@ -60,7 +56,8 @@ import {
   timeDigest,
 } from './sample';
 import { jumpDay, jumpMonth, saveAsFromMenu } from './steps';
-import { toTimePoint, whenText, type When } from './when';
+import { whenText, type When } from './when';
+import { areaKm2 } from './shapes';
 
 const SAMPLE_ID = '24-bir-tawil';
 const SAVED_FILE = '24-bir-tawil-after.gimoza';
@@ -127,15 +124,6 @@ async function moveUnder(ctx: ScenarioContext, id: string, name: string, parentI
   });
   await confirmReparent(ctx, [REPARENT_STRINGS.previewInto(1, parentName)], { label: `下見を読んで確定（${name}・${whenText(at)}）` });
   await expectMoved(ctx, id);
-}
-
-/** その歴上点のその面の面積（km²。アプリの面積の欄と同じ関数・同じ設定）。 */
-function areaKm2(project: DomainProject, at: When, feature: Feature): number {
-  if (feature.kind !== FEATURE_KIND.Leaf) throw new Error(`${String(feature.id)} が面ではない`);
-  const settings = project.uiSettings.project;
-  if (settings === undefined) throw new Error('設定が無い');
-  const store = verticesAt(project, toTimePoint(at)).byId;
-  return shapeAreaKm2(feature.shape, (id) => store.get(id)?.coordinate, createGeoParams(settings.equatorLengthKm, settings.flattening));
 }
 
 recordScenario(SAMPLE_ID, {

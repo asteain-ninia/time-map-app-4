@@ -146,6 +146,8 @@ export interface MergeProposal {
    * `AffiliationProposal.carryAcrossAbsence` と同じ値。無ければ含める）。
    */
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
+  /** 下位領域ごと終わる予定の主体の下位領域を、予定どおり終わらせるか（B730。結合のダイアログの選択。無ければ残す）。 */
+  readonly endWithChildren?: boolean;
 }
 
 export interface MergeRejected {
@@ -294,6 +296,8 @@ export interface BuildMergeProposalInput {
   readonly directDomainNameOverride?: string;
   /** 再び存在する主体の扱い（{@link MergeProposal.carryAcrossAbsence}）。 */
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
+  /** 主体と一緒に終わる予定の下位領域の扱い（{@link MergeProposal.endWithChildren}）。 */
+  readonly endWithChildren?: boolean;
 }
 
 /**
@@ -400,6 +404,7 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
       ...(nameOverride === '' ? {} : { directDomainNameOverride: nameOverride }),
       ...(propertyDecision.kind === PROPERTY_DECISION.Inherit ? { propertySourceId: propertyDecision.sourceId } : {}),
       ...(input.carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence: input.carryAcrossAbsence }),
+      ...(input.endWithChildren === undefined ? {} : { endWithChildren: input.endWithChildren }),
     },
   };
 }

@@ -1,7 +1,5 @@
-// 世界を一周する分断線の読み方。閉じた分断線が世界を一周するかは、面の追加と同じ 1 本（`readCirclingDraft`）で決め、
-// 半周以上の辺には同じ規則で点を足す（技術方針 §6.27）。確定・仮の線・案内の文が同じ答えを使う。
-//
-// 純粋（I/O・時計・乱数なし）。
+// 世界を一周する分断線の解釈。面の追加と同じ `readCirclingDraft` で決め、半周以上の辺には点を足す
+// （技術方針 §6.27）。確定処理・地図上の仮の線・案内の文が、同じ結果を使う。
 
 import type { WorldCoordinate } from '../coordinate';
 import { placedShortWay } from '../geo/long-edge';
@@ -12,8 +10,9 @@ import { circlingCoast, type CirclingRing } from '../world-ring/world-ring';
 import { KNIFE_LINE_KIND, MIN_POINTS_TO_CLOSE, type KnifeLine } from './knife-line';
 
 /**
- * 世界を一周する分断線の輪。内側は北側にする。一周しない線は null。1〜2 点で閉じた線は、利用者が一周として指定した
- * 線である。点の間は短いほうでつなぐ。日付変更線で経度が折り返しただけの線を、一周と判定しないためである。
+ * 世界を一周する分断線の輪。内側は北側。一周しない線は null。1〜2 点で閉じた線は、利用者が一周と
+ * 指定した線である。点の間は短いほうでつなぐので、日付変更線で経度が折り返しただけの線は、
+ * 一周とみなさない。
  */
 export function circlingCut({ kind, points }: KnifeLine): CirclingRing | null {
   if (kind !== KNIFE_LINE_KIND.Closed) return null;

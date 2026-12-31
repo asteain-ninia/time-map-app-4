@@ -1,7 +1,6 @@
 // B521: 実際の結合・穴あけの確定後、一覧から飛び地のある面へ寄る。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
 import { checkConsistency, type DomainProject } from '../domain/persistence';
 import { getCalendar } from '../domain/time/calendar';
@@ -9,21 +8,15 @@ import { timePointYear } from '../domain/time/time-point';
 import { wrapLonDeg } from '../domain/geo/longitude';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { hist, leafOf, verts } from './fixtures-vanish-shape';
 import { featuresAt } from './live-lookup';
 import { LONGITUDE_SHIFT_TEXT } from './map/strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
-afterEach(() => { cleanup(); captured.stores.length = 0; vi.restoreAllMocks(); });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const Y = timePointYear(1200);
 const WAIT = { interval: 10, timeout: 3000 };
 
@@ -36,8 +29,7 @@ function world(shift: number): DomainProject {
   }) };
 }
 async function start(shift: number): Promise<AppBench> {
-  Element.prototype.scrollIntoView = () => {};
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, world(shift));
+  const app = await mountApp(latestStore, world(shift));
   await app.moveTo(1200);
   await app.click('mode-view');
   act(() => fireEvent.click(screen.getByRole('button', { name: shift === 0 ? LONGITUDE_SHIFT_TEXT.presetPacific : LONGITUDE_SHIFT_TEXT.presetPrimeMeridian })));
@@ -115,10 +107,9 @@ describe('B521: 複数の外周を持つ地物へ寄る', () => {
     expect(checkConsistency(after,getCalendar('gregorian')).inconsistencies).toEqual([]);
   });
   it('集約地物を一覧から選んでも、全体表示と同じ日付変更線側に寄る', async () => {
-    Element.prototype.scrollIntoView = () => {};
     const a=leafTile('a',170,-20,8,40,'p');
     const b=leafTile('b',-178,-20,8,40,'p');
-    const app=await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+    const app=await mountApp(latestStore, {
       ...buildEmptyProject(), histories: [
         history('a',[{year:1000,features:[a.feature],vertices:a.vertices}]),
         history('b',[{year:1000,features:[b.feature],vertices:b.vertices}]),

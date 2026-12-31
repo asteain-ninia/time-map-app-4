@@ -1,10 +1,10 @@
-// 日付変更線で切っただけの土地の境をつなぎ直す（B328）。記録は書き換えず、描画・当たり判定にだけ使う面。
+// 日付変更線で切れた土地をつなぐ。描画と当たり判定だけに使い、記録は変えない。
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
 import { planarRingSignedAreaX2 } from '../geo/planar-area';
 import { LONGITUDE_PERIOD } from '../geo/seam';
 import { normalizedWorldArea } from './world-area-ops';
-import { sameWorldLand, worldAreaOfPlanar } from './world-land';
-import { circlingCoast, developedRing, isReadableRing, WORLD_RING_KIND, type WorldArea, type WorldPiece, type WorldRing } from './world-ring';
+import { joinableAreaOfPlanar, sameWorldLand, widerThanTurn } from './world-land';
+import { circlingCoast, developedRing, isReadableRing, WORLD_RING_KIND, type WorldArea, type WorldPiece } from './world-ring';
 
 interface SeamSide {
   readonly south: number;
@@ -52,13 +52,13 @@ function append(ring: GeoRing, landOnLeft: boolean, closed: boolean, piece: numb
 }
 
 /**
- * 同じ土地の東西の端が正の長さで接するときだけ、接する片の組を世界の集合演算で一つにつなぐ。
- * 別の地物の輪や、離れている飛び地には触らない。形が読めないか、元の土地と同じことを確認できなければ元のまま。
+ * 東西の端が長さを持って接する面を、1 つにつなぐ。離れた飛び地は変更しない。読み取れないか、同じ
+ * 領域になると確認できなければ、そのままにする。
  */
 export function joinDisplaySeams(area: GeoMultiPolygon): WorldArea | undefined {
-  // ほとんどの普通の地物は日付変更線に辺を持たない。世界面を作る前の必要条件は seamSides と同じ。
+  // ほとんどの地物は、日付変更線に辺を持たない。
   if (!area.some((piece) => piece.some(hasSeamEdge))) return undefined;
-  return joinWorldDisplaySeams(worldAreaOfPlanar(area));
+  return joinWorldDisplaySeams(joinableAreaOfPlanar(area));
 }
 
 /** 一周の輪を持つ面の普通の飛び地にも同じ決まりを使う。 */
@@ -114,16 +114,4 @@ export function joinWorldDisplaySeams(original: WorldArea): WorldArea | undefine
     changed = true;
   }
   return changed ? joined.flat() : undefined;
-}
-
-/** 一周より長く巻く普通の輪では、表示の位置合わせが穴を別の周へ寄せることがある。元の片ならその問題を増やさない。 */
-function widerThanTurn(ring: WorldRing): boolean {
-  if (ring.kind === WORLD_RING_KIND.Circling) return false;
-  if (!isReadableRing(ring)) return true;
-  let west = Infinity, east = -Infinity;
-  for (const { lon } of developedRing(ring)) {
-    west = Math.min(west, lon);
-    east = Math.max(east, lon);
-  }
-  return east - west > LONGITUDE_PERIOD;
 }

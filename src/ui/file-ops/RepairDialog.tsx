@@ -1,26 +1,11 @@
-// UI layer (U39): the load-time consistency AUTO-REPAIR DIALOG BODY (FR-106 / §C).
+// 読み込んだファイルの不整合を直す画面。不整合ごとに 1 行を出し、直し方を選ばせる。
+// 全部選ぶと［修復して読み込む］を押せる。［読み込みを中止］は null を返す。
 //
-// This is the renderable React component the spec §C requires: the per-
-// inconsistency repair-option selection UI mounted on U20's DraggablePanel modal
-// vessel (spec §依存 U20). It RENDERS `buildRepairRows(report)` — one row per
-// detected inconsistency with its kind label, related feature names, 作中時刻 /
-// 時間範囲, sub-cause detail, and the per-kind repair OPTIONS (built dynamically
-// from U14 per inconsistency, never shared across kinds, 過剰共有の戒め). The user
-// picks an option per row via `setRepairChoice`; 「修復して読み込む」is enabled only
-// when `allChoicesMade` is true; it resolves the collected {@link RepairChoices}
-// back to `promptRepair`. 「読み込みを中止」resolves null (修復せず中止).
+// - 直し方が 1 つしか無い行は、選ばせずに「こう直します: …」と出す。
+// - どの行も、最初（おすすめ）の直し方を選んだ状態で始める。
+// - 内部の ID や項目名は、画面に出さない。
 //
-// The dialog owns NO repair logic — detection / options / apply + re-validation
-// all live in U14; this is presentation over the pure flow model (受け入れ基準 7).
-//
-// 増分 8D（N-22 / 設計書 §E.1 の V14 の手順 (b)）で次のように整理した:
-//   - 各行に冒頭の長い説明文を繰り返さない（以前は行ごとの fieldset の見出しに冒頭の
-//     説明文をそのまま入れていた）。
-//   - **直し方が 1 つしか無い行はラジオを出さず「こう直します: …」と書くだけ**。何種類が
-//     1 つきりかは決め打ちせず、U14 が返した方法の数で決める（U14 の側で増減しても崩れない）。
-//   - どの行も最初（おすすめ）の方法を選んだ状態から始める ―― 読んで［修復して読み込む］を
-//     押すだけで済む（手順 (b) の 6.6 秒）。
-//   - 内部の ID（`f-5-4`）・項目名（`parentId`）・機械向けの符号は画面に出さない。
+// 見つけることと直すことは、`checkConsistency` などの側が行う。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -50,38 +35,31 @@ import { repairTargetLabel, type RepairNamer } from './repair-names';
 import { conflictShapesFor, initialRepairPriority, repairConflict, type SubtractRejection } from './repair-overlap-subtract';
 import { ConflictResolutionModal } from '../conflict/ConflictResolutionModal';
 import { PROCESS_STATUS, REJECTION_KIND } from '../../domain/consistency/index';
-import { createCommandResult, createStateSwapCommand, defineCommandKind } from '../../domain/command/index';
+import { createCommandResult, createStateSwapCommand } from '../../domain/command/index';
 import type { FeatureId } from '../../domain/ids';
 import { REPAIR_DIALOG_TEXT, REPAIR_STRINGS } from './strings';
 
 export interface RepairDialogProps {
-  /** The U14 consistency report to present (non-empty when this dialog is shown). */
+  /** 不整合の報告（空ではない）。 */
   readonly report: ConsistencyReport;
-  /**
-   * Resolve the user's decision: the per-inconsistency choices to apply, or null
-   * to abort the load (読み込みを中止). Wired to `FileCommandPorts.promptRepair`.
-   */
+  /** 選んだ直し方を返す。null なら読み込みを中止する。 */
   readonly onResolve: (choices: RepairChoices | null) => void;
-  /**
-   * Optional notice shown above the list when a previous repair attempt did not
-   * resolve everything (受け入れ基準 3 末項: re-present the still-broken rows).
-   */
+  /** 1 回目の修復で解消しなかったときに、その旨を一覧の上に出す。 */
   readonly unresolved?: boolean;
-  /** Front-most z-index from U20's z-order model (FR-112 前面化). */
   readonly zIndex?: number;
   /**
-   * 対象の地物を名前で呼ぶための参照先（増分 8D の手直し / 設計書 §H.1）。読み込んだ
-   * プロジェクトから作る（{@link buildRepairNamer}）。無ければ報告の名前の欄だけを使う。
+   * 地物を名前で呼ぶための参照先（{@link buildRepairNamer}）。無ければ、報告の名前の欄だけを
+   * 使う。
    */
   readonly namer?: RepairNamer | undefined;
   /**
-   * 選択肢を並べるために参照する、読み込んだプロジェクト（2026-10-04、ガード B）。読み込み処理が
-   * 適用に使う行と **同じ context** で並べる。無ければ報告だけで並べる。
+   * 選択肢を並べるために参照する、読み込み済みのプロジェクト。修正時に使う行と同じものを渡す。
+   * 無ければ、報告だけで並べる。
    */
   readonly context?: RepairRowContext | undefined;
 }
 
-/** Render one inconsistency's 作中時刻 / 時間範囲, when time-scoped (FR-106 一覧項目). */
+/** 不整合の歴史上の時点か期間。無ければ null。 */
 function timeScopeOf(inc: Inconsistency, halfOpen = false): string | null {
   if (inc.atTime !== undefined) {
     return `${REPAIR_STRINGS.fieldTime}: ${formatTimePoint(inc.atTime)}`;
@@ -97,10 +75,8 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
   const { report, onResolve, unresolved, zIndex, namer, context } = props;
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  // The rows are derived ONCE from the report (the option lists come from U14 per
-  // inconsistency, 動的・種別ごと, 過剰共有しない).
   const rows = useMemo(() => buildRepairRows(report, context), [report, context]);
-  // どの行も最初（おすすめ）の方法を選んだ状態から始める（増分 8D）。
+  // どの行も最初（おすすめ）の方法を選んだ状態から始める。
   const [choices, setChoices] = useState<RepairChoices>(() => defaultRepairChoices(rows));
 
   const complete = allChoicesMade(rows, choices);
@@ -118,9 +94,7 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
     setChoices((prev) => setRepairChoice(prev, index, optionId));
   }, []);
 
-  // Esc / 中止 resolve null (修復せず読み込まない): the safe default keeps current
-  // state. Esc + Tab wrap come from the shared trap (教訓 5.13); focus the dialog on
-  // mount so the keyboard drives it from the start.
+  // Esc は読み込みの中止。
   const abort = useCallback(() => onResolve(null), [onResolve]);
   const onKeyDown = useModalKeydown(rootRef, abort);
 
@@ -136,7 +110,7 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
     }
     return <ConflictResolutionModal
       repair
-      pending={{ status: PROCESS_STATUS.ConflictsPending, conflicts, trialState: context.project, unresolvedConflictIds: conflicts.filter(c => !drafts.has(c.id)).map(c => c.id) }}
+      pending={{ status: PROCESS_STATUS.ConflictsPending, conflicts, trialState: context.project }}
       initialDrafts={drafts}
       showGuide={false}
       shapesFor={conflictShapesFor}
@@ -156,7 +130,7 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
         }
         selectedChoices.current = next;
         request.onFinished({ status: PROCESS_STATUS.Committed, state: tested.project,
-          command: createStateSwapCommand(defineCommandKind('repair-overlap-preview'), REPAIR_DIALOG_TEXT.subtract, context.project, tested.project, createCommandResult({})) });
+          command: createStateSwapCommand(REPAIR_DIALOG_TEXT.subtract, context.project, tested.project, createCommandResult({})) });
       }}
       onCommitted={() => { if (selectedChoices.current !== null) onResolve(selectedChoices.current); }}
     />;
@@ -209,8 +183,7 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
                     </p>
                   )}
 
-                  {/* The per-kind options come from U14 for THIS inconsistency
-                      (動的・種別ごと, 過剰共有しない). 1 つしか無ければ選ばせない（N-22）。 */}
+                  {/* 直し方が 1 つなら選ばせない。 */}
                   {single !== undefined ? (
                     <p
                       className="repair-row__fix"

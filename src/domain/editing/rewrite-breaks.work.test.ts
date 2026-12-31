@@ -24,7 +24,7 @@ vi.mock('../persistence/consistency-seams', async (load) => {
   return { ...actual, tJunctionSlices: vi.fn(actual.tJunctionSlices) };
 });
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const v = (id: string, lon: number, lat: number): Vertex => vertex.createVertex(asVertexId(id), createCoordinate(lon, lat));
 const years = [0,300,600,900,1200,1500,2500,3000,3500,4000];
 function wovenPair(index: number, n: number) {
@@ -130,16 +130,33 @@ describe('B1215: 4,000角×10錨の境界・調査回数',()=>{
   });
 });
 
+function make(id: string, vertices: readonly Vertex[]): FeatureHistory {
+  const owner = asFeatureId(id);
+  const f = createLeafFeature(owner, createBasicAttributes(id, 0, 9999), COLOR,
+    createShape([createTerritoryRing(asRingId('r-'+id), vertices.map(p=>p.id))]));
+  return { featureId: owner, series: { entries: [createAnchorEntry(
+    createAnchor(asAnchorId('a-'+id), createAnchorSnapshot([f], vertex.createVertexStore(vertices))),
+    timePointYear(0),
+  )] } };
+}
+
+it('書き換えた後に重なりが無ければ、書き換え前の重なりは調べない', () => {
+  const a = [v('a0',0,0),v('a1',10,0),v('a2',10,10),v('a3',0,10)];
+  const neighbor = make('N',[v('n0',12.00005,4),v('n1',14,4),v('n2',14,6),v('n3',12.00005,6)]);
+  const overlaps = vi.spyOn(overlap,'detectTerminalOverlaps');
+  try {
+    expect(rewrite.newBreakWithin([make('A',a),neighbor],[make('A',[a[0]!,a[1]!,v('m',12,5),a[2]!,a[3]!]),neighbor],{
+      spans:[{start:timePointYear(0),end:null,bent:true}],
+      changed:new Set([asFeatureId('A')]),
+      region:{minLon:10,maxLon:12,minLat:0,maxLat:10},
+    },CAL)).toBe(rewrite.REWRITE_BREAK.None);
+    expect(overlaps).toHaveBeenCalledTimes(1);
+  } finally {
+    overlaps.mockRestore();
+  }
+});
+
 it('B1215: 重なりを言い切れない局面では前後の重なり検査を実際に呼ぶ', () => {
-  const make = (id: string, vertices: readonly Vertex[]): FeatureHistory => {
-    const owner = asFeatureId(id);
-    const f = createLeafFeature(owner, createBasicAttributes(id, 0, 9999), COLOR,
-      createShape([createTerritoryRing(asRingId('r-'+id), vertices.map(p=>p.id))]));
-    return { featureId: owner, series: { entries: [createAnchorEntry(
-      createAnchor(asAnchorId('a-'+id), createAnchorSnapshot([f], vertex.createVertexStore(vertices))),
-      timePointYear(0),
-    )] } };
-  };
   const a = [v('a0',0,0),v('a1',10,0),v('a2',10,10),v('a3',0,10)];
   const before = make('A',a);
   const changed = make('A',[a[0]!,a[1]!,v('m',12,5),a[2]!,a[3]!]);

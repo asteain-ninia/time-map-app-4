@@ -168,12 +168,6 @@ describe('FR-82: LinePrimitive.dashPx (点線アウトライン)', () => {
     expect(surface.ctx.setLineDashes).toEqual([]);
   });
 
-  it('dashPx is in force for that line stroke', () => {
-    const { r, surface } = makeRenderer({ centerLon: 0, centerLat: 0, zoom: 4 });
-    r.drawBatch({ primitives: [seg([6, 4])] });
-    expect(surface.ctx.strokeDashes[0]).toEqual([6, 4]);
-  });
-
   it('the dash is RESTORED afterwards: a later solid line in the SAME frame is solid', () => {
     const { r, surface } = makeRenderer({ centerLon: 0, centerLat: 0, zoom: 4 });
     r.drawBatch({ primitives: [seg([6, 4]), seg()] });
@@ -603,27 +597,23 @@ describe('empty batch (教訓 5.18)', () => {
 const wheelZoom = (r: Canvas2DMapRenderer, cursor: { x: number; y: number }, factor: number): Camera =>
   zoomStepAtCursor(r.getCamera(), r.getViewport(), cursor, factor, r.effectiveZoomRange());
 
-describe('wheel zoom range honors the fit-all floor (Codex medium #6)', () => {
+/** 全体表示の倍率が 1 未満になる小さい画面の描画役。カメラは渡さない（全体表示から始まる）。 */
+const smallRenderer = (): Canvas2DMapRenderer =>
+  new Canvas2DMapRenderer(new FakeCanvasSurface(), { viewport: { widthCss: 300, heightCss: 100, devicePixelRatio: 1 } });
+
+describe('wheel zoom range honors the fit-all floor', () => {
   it('a first zoom-OUT from a sub-1 fit zoom does NOT clamp UP (no inversion)', () => {
-    // Small/short viewport: fitWorldZoom = min(300/360, 100/180) = 100/180 ≈ 0.556,
-    // which is BELOW the configured min (1). The OLD clamp (min 1) would push a
-    // first zoom-OUT UP to 1 — i.e. zoom IN, an inversion. The effective floor is now
-    // the fit zoom, so zoom-out from the fit-zoomed initial state stays AT the floor
-    // (it cannot go below fit-all), and crucially never jumps up to 1.
-    const small: Viewport = { widthCss: 300, heightCss: 100, devicePixelRatio: 1 };
-    const surface = new FakeCanvasSurface();
-    const r = new Canvas2DMapRenderer(surface, { viewport: small });
+    // fitWorldZoom = min(300/360, 100/180) ≈ 0.556, below the configured min (1). The effective
+    // floor is the fit zoom, so a zoom-out from the initial state never jumps up to 1.
+    const r = smallRenderer();
     const before = r.getCamera().zoom;
     expect(before).toBeLessThan(1); // fit zoom is sub-1 for this viewport
     const next = wheelZoom(r, { x: 150, y: 50 }, 1 / 1.1); // zoom out
     expect(next.zoom).toBeLessThanOrEqual(before); // never inverts to a zoom-IN
-    expect(next.zoom).toBeLessThan(1);
   });
 
   it('a zoom-IN from a sub-1 fit zoom still increases (toward the configured max)', () => {
-    const small: Viewport = { widthCss: 300, heightCss: 100, devicePixelRatio: 1 };
-    const surface = new FakeCanvasSurface();
-    const r = new Canvas2DMapRenderer(surface, { viewport: small });
+    const r = smallRenderer();
     const before = r.getCamera().zoom;
     const next = wheelZoom(r, { x: 150, y: 50 }, 1.1); // zoom in
     expect(next.zoom).toBeGreaterThan(before);
@@ -639,12 +629,7 @@ describe('wheel zoom range honors the fit-all floor (Codex medium #6)', () => {
 });
 
 describe('setZoomRange re-clamps the LIVE camera (FR-10 / FR-109 即時反映 — bughunt regression)', () => {
-  // ROOT CAUSE the fix closes: setZoomRange only stored `this.zoomRange` and never
-  // re-clamped the current camera. So after zooming to 50× then lowering the max to
-  // 10× in settings, the renderer kept drawing at 50× until the NEXT wheel notch
-  // finally clamped it — a settings change that did not take effect at once
-  // (FR-10 / FR-109 即時反映 違反). setZoomRange now re-clamps the live camera zoom
-  // into the new effective range so the very next paint shows the bounded zoom.
+  // 収め直す理由は `setZoomRange` の注釈にある。
   it('lowers the current zoom to the new max when the live zoom exceeds it', () => {
     const { r } = makeRenderer({ centerLon: 0, centerLat: 0, zoom: 50 });
     r.setZoomRange({ minZoom: 1, maxZoom: 10 });
@@ -663,8 +648,6 @@ describe('setZoomRange re-clamps the LIVE camera (FR-10 / FR-109 即時反映 �
     const big: Viewport = { widthCss: 1800, heightCss: 900, devicePixelRatio: 1 };
     const { r } = makeRenderer({ centerLon: 0, centerLat: 0, zoom: 2 }, big);
     r.setZoomRange({ minZoom: 5, maxZoom: 50 });
-    // fit = min(1800/360, 900/180) = 5 ≥ configured min (5), so the effective floor IS
-    // the configured min — the live zoom (2) is re-clamped up to it.
     expect(r.effectiveZoomRange().minZoom).toBe(5);
     expect(r.getCamera().zoom).toBe(5);
   });
@@ -698,19 +681,9 @@ describe('setZoomRange re-clamps the LIVE camera (FR-10 / FR-109 即時反映 �
 });
 
 describe('setViewport re-clamps the LIVE camera into the new fit floor (第7波 setviewport-reclamp)', () => {
-  // ROOT CAUSE the fix closes: setViewport only stored the viewport + re-sized the
-  // backing buffer and never re-clamped the camera. On a SMALL viewport whose fit-all
-  // zoom is sub-1, the effective floor drops to that sub-1 fit, so a max zoom-out parks
-  // the camera BELOW the configured min (1). Enlarging the window raises the fit ABOVE
-  // the configured min, so the effective floor snaps back UP to the configured min (1)
-  // while the camera is still parked below it — stranded BELOW effectiveZoomRange().
-  // minZoom. The next wheel zoom-OUT then clamps UP to that floor — i.e. zooms IN, an
-  // inversion. setViewport now re-clamps the live camera zoom into the new effective
-  // range so the camera never sits below the floor.
+  // 収め直す理由は `setViewport` の注釈にある。
   it('raises a stranded sub-floor zoom up to the enlarged viewport fit floor', () => {
-    const small: Viewport = { widthCss: 300, heightCss: 100, devicePixelRatio: 1 };
-    const surface = new FakeCanvasSurface();
-    const r = new Canvas2DMapRenderer(surface, { viewport: small });
+    const r = smallRenderer();
     // Fit-zoomed initial camera sits AT the sub-1 fit floor of the small viewport.
     const stranded = r.getCamera().zoom;
     expect(stranded).toBeLessThan(1);
@@ -721,14 +694,11 @@ describe('setViewport re-clamps the LIVE camera into the new fit floor (第7波 
     // is below it, so the camera is re-clamped up to the floor — never left below it.
     const floor = r.effectiveZoomRange().minZoom;
     expect(floor).toBe(1);
-    expect(r.getCamera().zoom).toBeGreaterThanOrEqual(floor);
     expect(r.getCamera().zoom).toBe(floor);
   });
 
   it('a first zoom-OUT after the resize does NOT invert (increase) the zoom', () => {
-    const small: Viewport = { widthCss: 300, heightCss: 100, devicePixelRatio: 1 };
-    const surface = new FakeCanvasSurface();
-    const r = new Canvas2DMapRenderer(surface, { viewport: small });
+    const r = smallRenderer();
     const big: Viewport = { widthCss: 1800, heightCss: 900, devicePixelRatio: 1 };
     r.setViewport(big);
     const afterResize = r.getCamera().zoom;
@@ -830,5 +800,37 @@ describe('constructor', () => {
       getContext: () => null,
     };
     expect(() => new Canvas2DMapRenderer(badSurface)).toThrow(/2D context/);
+  });
+});
+
+describe('B1291: 周回した印や太い線の端が画面に掛かるとき', () => {
+  it.each([-1,0,1])('%i 周目も点・頂点・辺・選択輪・線の幅を描く', turn => {
+    const view = {widthCss:480,heightCss:360,devicePixelRatio:1};
+    const zoom=4,camera={centerLon:360*turn,centerLat:0,zoom};
+    for (const side of [-1,1]) {
+      const left = side < 0, edge=left?0:view.widthCss;
+      const at=(outside:number, lat=0)=>({lon:side*(view.widthCss/2+outside)/zoom,lat});
+      const {r,surface}=makeRenderer(camera,view);
+      r.drawBatch({primitives:[
+        {kind:'point',at:at(4),radiusPx:5,fill:'red'},
+        {kind:'handle',at:at(6),handleKind:'vertex',radiusPx:6,fill:'red',stroke:'black',strokeWidthPx:2},
+        {kind:'handle',at:at(4),handleKind:'edge',radiusPx:4,fill:'blue',stroke:'black',strokeWidthPx:2},
+        {kind:'handle',at:at(9),handleKind:'vertex',radiusPx:5,fill:'red',stroke:'black',strokeWidthPx:2,
+          ring:{radiusPx:10,widthPx:2,stroke:'green'}},
+        {kind:'line',points:[at(2,-4),at(2,4)],widthPx:6,stroke:'orange'},
+      ]});
+      expect(surface.ctx.arcs.map(a=>[a.x,a.r])).toEqual([
+        [edge+side*4,5],[edge+side*6,6],[edge+side*9,5],[edge+side*9,10],
+      ]);
+      expect(surface.ctx.rects.map(a=>a.x)).toEqual([edge+side*4-4]);
+      expect(surface.ctx.moveTos.map(a=>a.x)).toContain(edge+side*2);
+      expect(surface.ctx.lineWidths).toContain(6);
+    }
+  });
+  it('既に画面にいる周を使い、反対側まで届かない印は余計に描かない', () => {
+    const {r,surface}=makeRenderer({centerLon:0,centerLat:0,zoom:2},{widthCss:700,heightCss:300,devicePixelRatio:1});
+    r.drawBatch({primitives:[{kind:'point',at:{lon:-174,lat:0},radiusPx:5,fill:'red'}]});
+    // 正面は x=2 にある。東の複製は x=722 なので増やさない。
+    expect(surface.ctx.arcs.map(a=>a.x)).toEqual([2]);
   });
 });

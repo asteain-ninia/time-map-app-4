@@ -5,12 +5,10 @@ import polygonClipping from '../geometry/polygon-clipping/polygon-clipping.js';
 import { asRingId, asVertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
 import { createVertex, type Vertex } from '../vertex';
+import { box, land } from './fixtures';
 import { isCalculable, sameWorldLand, shapeKeepsWorldLand } from './world-land';
 import { circlingRing, ordinaryRing, WHOLE_WORLD_RING, WORLD_RING_KIND, type WorldArea, type WorldRing } from './world-ring';
 
-const box = (west: number, south: number, east: number, north: number): WorldRing =>
-  ordinaryRing([[west, south], [east, south], [east, north], [west, north]].map(([lon, lat]) => createCoordinate(lon!, lat!)));
-const land = (outer: WorldRing, ...holes: WorldRing[]): WorldArea => [{ outer, holes }];
 const cap = (side: 'north' | 'south'): WorldRing => circlingRing(
   [-180, -90, 0, 90].map((lon) => createCoordinate(lon, 30)), side,
 );
@@ -93,9 +91,9 @@ describe('読み直した土地との厳密な一致', () => {
     ['点の数', land(ordinaryRing([createCoordinate(0, 0), createCoordinate(5, 0), ...box(0, 0, 10, 10).points.slice(1)])), land(box(0, 0, 10, 10))],
   ] as const)('%s が異なる同じ土地を既存の計算に任せる', (_, altered, original) => {
     const { rings, vertices } = record(altered);
-    const before = sameWorldLand(altered, original);
+    expect(sameWorldLand(altered, original)).toBe(true);
     const kernel = vi.spyOn(polygonClipping, 'difference');
-    expect(shapeKeepsWorldLand(createShape(rings), vertices, original)).toBe(before);
+    expect(shapeKeepsWorldLand(createShape(rings), vertices, original)).toBe(true);
     expect(kernel).toHaveBeenCalled();
   });
 

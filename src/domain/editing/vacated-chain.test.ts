@@ -14,7 +14,7 @@ import { asRingId, asVertexId } from '../ids';
 import { propertyInherit } from '../merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { neverExistingRecords } from '../persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { CAL, projectOf } from '../persistence/fixtures';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
 import { collectRawIds } from '../promotion/materialize-over-time';
 import { timePointYear } from '../time/time-point';
@@ -25,12 +25,6 @@ import { mergeOnScreen } from '../../test-support/screen-proposals';
 const Y = timePointYear;
 const t = (parent?: string) => leafTile('t', 0, 0, 8, 8, parent);
 const s = (parent?: string) => leafTile('s', 8, 0, 8, 8, parent, [t()]);
-const project = (histories: readonly FeatureHistory[]): DomainProject => ({
-  histories,
-  settings: DEFAULT_SETTINGS,
-  baseMap: DEFAULT_BASEMAP,
-  uiSettings: DEFAULT_UI_SETTINGS,
-});
 const leaf = (id: string, specs: readonly { year: number; end?: number; tile: ReturnType<typeof leafTile> }[]): FeatureHistory =>
   history(id, specs.map(({ year, end, tile }) => ({ year, ...(end === undefined ? {} : { end }), features: [tile.feature], vertices: tile.vertices })));
 const agg = (id: string, specs: readonly { year: number; end?: number; f: Feature }[]): FeatureHistory =>
@@ -82,7 +76,7 @@ function expectClean(root: DomainProject): void {
 describe('B496 消える上位領域の、そのまた上位領域', () => {
   // 連合 U は 2000 年から記録があるが、国 P がその下に入るのは 2500 年。P の下位領域は t だけ。
   const union = (extra: readonly FeatureHistory[] = []): DomainProject =>
-    project([
+    projectOf([
       agg('U', [{ year: 2000, f: aggregate('U') }, { year: 2500, f: aggregate('U') }]),
       agg('P', [{ year: 2000, f: aggregate('P') }, { year: 2500, f: aggregate('P', 'U') }]),
       leaf('t', [{ year: 2000, tile: t('P') }]),
@@ -121,7 +115,7 @@ describe('B496 消える上位領域の、そのまた上位領域', () => {
 
   // 国 N は 1500 年から記録があるが、t が入るのは 2200 年。N は 2000 年から連合 V の下。
   it.each([1, 2])('合体（結合）: 国と一緒に、その %s 段上の連合まで消える', (levels) => {
-    const root = project([
+    const root = projectOf([
       agg('N', [
         { year: 1500, f: aggregate('N') },
         { year: 2000, f: aggregate('N', 'V') },

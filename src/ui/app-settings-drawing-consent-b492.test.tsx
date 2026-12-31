@@ -3,26 +3,19 @@
 // 描きかけも残る。実際の App で確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 import { createBasicAttributes } from '../domain/attributes';
 import { history, leafTile } from '../domain/deletion/fixtures';
 import { withAttributes } from '../domain/feature';
 import type { DomainProject } from '../domain/persistence';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { PROJECT_FIELD_STRINGS, SETTINGS_STRINGS } from './settings/strings';
 import { DRAFT_DISCARD_STRINGS } from './shell/strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return { ...actual, createSessionStore: (options: never) => {
-    const store: unknown = actual.createSessionStore(options);
-    captured.stores.push(store);
-    return store;
-  } };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -36,7 +29,7 @@ async function mount(): Promise<AppBench> {
     history('A', [{ year: 1000, features: [withAttributes(tile.feature, createBasicAttributes('A国', 1000, 3000))],
       vertices: tile.vertices }]),
   ] };
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(latestStore, project);
   await app.moveTo(1500);
   await app.click('mode-view');
   return app;
@@ -210,7 +203,7 @@ describe('B492: 描きかけを捨てることになる設定の保存は、保�
   });
 });
 
-describe('第247 G1: 拒否される設定は描きかけを捨てる確認より先に断る',()=>{
+describe('拒否される設定は描きかけを捨てる確認より先に断る',()=>{
   it('年の範囲を狭めても別の入力が不正なら、描きかけを捨てる確認は出さない',async()=>{
     const app=await mount();
     await drawFacePoints(app,3);

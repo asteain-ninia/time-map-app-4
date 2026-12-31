@@ -8,7 +8,7 @@
 
 import { act, cleanup, renderHook } from '@testing-library/react';
 import fc from 'fast-check';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createHistory } from '../domain/command/index';
 import { checkConsistency, manifestToProject, projectsEqual, serialize } from '../domain/persistence/index';
@@ -28,7 +28,6 @@ import { EDIT_MODE } from './state/session';
 import { createSessionStore } from './state/store';
 import { useEditHistory, useUndoRedoCommands } from './state/useEditHistory';
 
-afterEach(cleanup);
 
 const YEARS = [1000, 1010, 1020, 1030] as const;
 type Step =

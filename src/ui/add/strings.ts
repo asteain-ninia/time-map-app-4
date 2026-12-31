@@ -1,9 +1,4 @@
-// U23 — add-tool Japanese UI strings (FR-115 / FR-117, 日本語のみ UI / NFR 5.7).
-//
-// All user-facing text for the add flow is collected here as constants (技術方針
-// §5.5: 文言を定数モジュールへ集約). The rejection mapping turns the domain's
-// machine-readable reject kinds into Japanese messages; a serious internal
-// inconsistency appends the「開発者へ報告してください」guidance (FR-117).
+// 追加ツールの文言。
 
 import {
   SHAPE_REJECT,
@@ -13,8 +8,8 @@ import { POLE_SIDE, type PoleSide } from '../../domain/ring';
 import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
 
 /**
- * 保存の進み具合の間に頼まれて、行わなかった操作の種類（B446・B489）。`other` は、持ち替え・
- * 年の移動・鍵のどれでもない頼み（測量を始める、右の欄の操作など）。
+ * 保存の間に頼まれて、行わなかった操作の種類。`other` は、ツールの切り替え・年の
+ * 移動・ロックのほか（測量、右サイドバーの操作など）。
  */
 export type SaveNavigationKind = 'tool' | 'time' | 'lock' | 'other';
 
@@ -24,57 +19,48 @@ export const poleSideName = (side: PoleSide): string => (side === POLE_SIDE.Nort
 export const ADD_STRINGS = {
   noParentLand: '描いた範囲に上位領域の土地がないため、追加できません。上位領域を選び直してください。',
   cropFailed: '上位領域との境界を計算できないため、追加できません。描く範囲を変更してください。',
-  // 確定欄（176px）のラベル。**設計書 §C.4 の語**に揃える（増分 3 の手直し C1）。
-  // 実測で［面を閉じて確定］＋［追加をキャンセル］は 176px からはみ出していた。
-  // 欄の名前が「確定」なので、ラベルに「確定」を繰り返さず、その道具で何が起きるかだけを言う。
+  // 確定欄は幅 176px なので、短くする。
   completeLine: '線を確定',
   completeFace: '閉じて確定',
   completePoint: '点を確定',
   cancel: 'キャンセル',
-  /** 保存が断られた画面から、点を打つ局面へ戻るボタン（B491）。分割・穴あけも同じ文を使う（B508）。 */
+  /** 保存が断られた画面から、点を打つ所へ戻るボタン。分割・穴あけも同じ文を使う。 */
   backToDrawing: '戻って編集',
   undoVertex: '1 つ戻す',
-  // property form
   formTitle: '新しい地物',
   fieldName: '名前',
-  // 欄名は素性欄（`ui/property/messages.ts`）と揃えて「種別」にする（増分 3 の手直し F2）。
-  // 同じ値（FR-40 の種別ラベル）を画面の 2 か所で違う名前で呼んでいた。
   fieldKindLabel: '種別',
   fieldKindLabelHint: '国・州・島 など',
-  // 用語集（要件定義書 §6）の語は「上位領域」「最上位」である。「親領域／親なし／上位領域なし」は使わない（B44）。
   fieldParent: '上位領域',
   parentNone: '最上位（上位領域を持たない）',
   /** その年に存在しない集約地物の候補への添え書き（所属変更と同じ言い方）。 */
   parentAbsentNote: (name: string, thisTime: string): string => `${name}（${thisTime}は存在しません）`,
-  /** B893: 子を追加すると存続期間も変わり得るので、追加前の記録についての表示とする。 */
-  parentEndNote: (name: string, end: string): string => `${name}（現在の記録では${end}で終了）`,
+  /** 子を追加すると存続期間も変わり得るので、追加前の記録についての表示とする。 */
+  parentEndNote: (name: string, end: string, withChildren: boolean): string =>
+    `${name}（現在の記録では${end}で${withChildren ? '下位領域も一緒に' : ''}終了）`,
   save: '保存',
-  /** 保存が走っている間の［保存］の文（B39 の直し。分割の「分割しています…」と同じ器）。 */
-  saving: '保存しています…',
-  /** 保存で捨てる確認が不要になり、待っていた操作は実行しなかった（B446・B489）。 */
+  /** 保存で捨てる確認が不要になり、待っていた操作は実行しなかった。 */
   saveNavigationNotApplied: (kind: SaveNavigationKind): string => {
     switch (kind) {
       case 'tool':
-        return '保存中のため、ツールの切り替えは行いませんでした。保存が終わってから、もう一度切り替えてください。';
+        return '保存中のため、ツールを切り替えませんでした。保存が終わってから、もう一度切り替えてください。';
       case 'time':
-        return '保存中のため、年の移動は行いませんでした。もう一度移動してください。';
+        return '保存中のため、年を移動しませんでした。もう一度移動してください。';
       case 'lock':
-        return '保存中のため、「閲覧のみ」への切り替えは行いませんでした。もう一度切り替えてください。';
+        return '保存中のため、「閲覧のみ」へ切り替えませんでした。もう一度切り替えてください。';
       case 'other':
-        return '保存中のため、操作は実行されませんでした。もう一度行ってください。';
+        return '保存中のため、操作を実行できませんでした。もう一度行ってください。';
     }
   },
-  // FR-62 の一時停止。「空間的な競合」は内部語なので、起きたことをそのまま言う。
+  // 重なりで止まったとき。「空間的な競合」は内部の語なので使わない。
   conflictPaused:
     '他の地物と重なっています。重なりの解決を行ってください。',
 
-  // --- 増分 3（吸着・拒否理由・N-51）。オプションバーの「次の一手」欄へ出す文 ---
-
-  /** 面を描いている間の案内（設計書 §C.4 の表）。窓の幅が 1280px でも 1 行に収まる長さにする（B779）。 */
+  /** 面を描いている間の案内。幅 1280px のウィンドウでも 1 行に収まる長さにする。 */
   nextStepFace: '点を追加するか、Enter キーで閉じて確定します',
   /** 面を描き始める前（頂点 0 個）の案内。 */
   nextStepFaceEmpty: '地図をクリックして頂点を配置します',
-  /** 面がまだ閉じられない（頂点 1〜2 個）ときの案内。`n` は足りない数。「一周の輪郭」は隣の［一周の輪郭にする］のこと。1 行に収まる長さにする。 */
+  /** 面をまだ閉じられないときの案内。`n` は足りない点の数。1 行に収まる長さにする。 */
   nextStepFaceMore: (n: number): string => `あと ${String(n)} 点か一周の輪郭で閉じる`,
   nextStepLine: 'Enter キーで確定します',
   /** 線がまだ確定できない（頂点 1 個）ときの案内。`n` は足りない数。 */
@@ -83,28 +69,28 @@ export const ADD_STRINGS = {
   nextStepPointEmpty: '地図をクリックして点を配置します',
   /** 点を置いた後の案内。 */
   nextStepPoint: '［点を確定］を押すか、Enter キーで確定します',
-  /** 道具名（オプションバーの 112px の区画）。 */
+  /** ツール名（オプションバーの 112px の区画）。 */
   toolNameFace: '▱ 面を描く',
   toolNameLine: '╱ 線を描く',
   toolNamePoint: '· 点を配置',
   /** 対象欄（240px）。`n` は打った頂点の数。 */
   targetVertices: (n: number): string => `頂点 ${n} 個（未確定）`,
-  /** 対象欄（240px）。土地の側を選べる輪郭のとき。`state` は {@link circlingState} か {@link poleSpanState} の文。 */
+  /**
+   * 土地の側を選べる輪郭のときの対象欄。`state` は {@link circlingState} か
+   * {@link poleSpanState} の文。
+   */
   targetLandSide: (n: number, state: string): string => `頂点 ${n} 個・${state}`,
-  /** 対象欄（240px）。形を確定したあと（素性を入力している局面）。 */
+  /** 対象欄（240px）。形を確定し、名前などを入力している間。 */
   targetVerticesConfirmed: (n: number): string => `頂点 ${n} 個（確定済み）`,
-  /** 素性を入力している局面の「次の一手」（設計 S3-4）。 */
+  /** 名前などを入力している間の案内。 */
   nextStepPropertyForm: '名前を入力して［保存］を押してください',
-  /** D1: 打ちかけが捨てられたことの報せ（状態行の「直前の結果」）。 */
+  /** 描いている途中の形を捨てたことの知らせ（ステータスバー）。 */
   draftDiscarded: DRAFT_DISCARD_STRINGS.discarded,
 
-  /** 設定欄に出す「何年の姿として記録されるか」（G-8 / W-2）。 */
+  /** 設定欄に出す、記録する年。 */
   recordYear: (year: string): string => `記録する年: ${year}`,
 
-  /**
-   * FR-29 の拒否（現状は `return current` の無反応 ＝ 現状分析 C1）。
-   * **他の面の内側には面の頂点を置けない**。名前が分かるときは名前を出す。
-   */
+  /** ほかの面の内側に点を置こうとした。 */
   insideTerminalRefused: (where: string): string =>
     `ここは${where}の内側です。面の頂点は他の面の内側に配置できません。外側をクリックするか、分割ツールを使用してください。`,
   insideTerminalRefusedUnnamed:
@@ -113,33 +99,24 @@ export const ADD_STRINGS = {
   /** 同じ頂点へ 2 回続けて吸着しようとしたとき（長さ 0 の辺を作らない）。 */
   snapAlreadyUsed: 'その頂点はすでに使用しています。別の場所をクリックしてください。',
 
-  /**
-   * 緯度 ±90 度の外（増分 3 の手直し A6。バグ狩り #3）。北極の上にも南極の下にも場所は無い。
-   * 状態行が同じ場所で座標を「—」と出しているのに、クリックだけ通っていた。
-   */
+  /** 地図の外（緯度 ±90 度の外）を押した。 */
   outsideWorldRefused:
     '世界の外には配置できません（北緯 90 度より上、南緯 90 度より下）。地図内をクリックしてください。',
 
-  /**
-   * 入れ子（親の中に子を描く）だと分かったときの案内。カーソルを乗せている間に
-   * 「次の一手」へ出して、**次の一手を予告する**（増分 3 の手直し B3）。
-   */
+  /** 面の中に下位領域を描くときの予告。 */
   insideTerminalNesting: (name: string): string =>
     `ここは「${name}」の内側です。すべての頂点を内側に配置すると、「${name}」内の領域になります。`,
   insideTerminalNestingUnnamed:
     'ここは既存の面の内側です。すべての頂点を内側に配置すると、その面内の領域になります。',
 
-  /**
-   * 面積が無い形（増分 3 の手直し D7。バグ狩り #11）。一直線に並んだ 3 点で
-   * 「自己交差しています」と案内されると、何を直せばよいのか分からない。
-   */
+  /** 面積の無い形。 */
   noAreaRefused: '面積がありません（3 点が一直線上にあります）。いずれか 1 点を移動してください。',
 
-  /** N-51: 1 辺で経度 180 度以上を渡る辺（技術方針 §6.8）。 */
+  /** 1 本の辺が、経度で 180 度以上にわたる。 */
   longEdgeRefused:
     'この辺は世界を半周以上するため、保存できません（1 辺で経度 180 度以上）。途中に頂点を配置してください。',
 
-  // --- 世界を一周する輪郭（FR-07） ---
+  // --- 世界を一周する輪郭 ---
   /** 点が 1〜2 個のとき、一周の輪郭と決めるボタン。 */
   circleWorld: '一周の輪郭にする',
   /** 土地になる側を入れ替えるボタン。一周の輪郭と、北極から南極まで届く面で使う。 */
@@ -148,7 +125,7 @@ export const ADD_STRINGS = {
   circlingState: (side: PoleSide): string => `一周（${poleSideName(side)}が土地）`,
   /** 北極から南極まで届く面と、土地になっている側。 */
   poleSpanState: (narrow: boolean): string => `両極まで（${narrow ? '狭い' : '広い'}ほうが土地）`,
-  /** 土地の側を選べる輪郭を描いている間の案内。隣に［反対側にする］が並ぶので、窓の幅が 1280px のとき使えるのは 160px である。 */
+  /** 土地の側を選べる輪郭を描いている間の案内。使える幅は 160px。 */
   nextStepLandSide: '土地の側を確認して確定',
   /** 極に頂点がある一周の輪郭。 */
   polePointRefused:
@@ -162,11 +139,10 @@ export const ADD_STRINGS = {
   sameLongitudeRefused:
     '2 つの頂点の経度が同じため、一周の輪郭にできません。どちらかを取り消すか、経度の違う場所に頂点を追加してください。',
 
-  /** 吸着したことの予告（設計書 §E.1 の V2「◯◯の頂点に合わせます」）。 */
+  /** 吸着の予告。 */
   snapPreview: (name: string): string => `「${name}」の頂点に合わせます`,
   snapPreviewUnnamed: '既存の頂点に合わせます',
 
-  // --- 吸着 ▾ ポップオーバー（設計書 §C.4） ---
   snapMenuLabel: '吸着',
   snapEnabled: '吸着する',
   snapVertex: '頂点',
@@ -179,22 +155,19 @@ export const ADD_STRINGS = {
 
   carveEndNotice: (end: string): string => `新しい地物は${end}で終了します。`,
   carveMayEndEarlier: 'より古い年で重なりが見つかったときは、その解決のしかたによって、もっと早く終了することがあります。',
-  /** G-8: 年代は「いま見ている年」を継ぐ。何年に記録されるかを押す前に見せる。 */
+  /** 年代は「いま見ている年」を継ぐ。何年に記録されるかを押す前に見せる。 */
   eraFromCurrent: (year: string): string => `年代: ${year}（表示中の年から存在する地物として記録します）`,
 } as const;
 
 /**
- * Map a {@link ShapeRejection} to a Japanese message (FR-115). The too-few-
- * vertices message names the required minimum so the user knows what to do.
- */
-/**
- * 吸着の予告の文（「次の一手」欄）。`name` は吸着先の頂点を持つ地物の名前で、引けなければ名前を言わない。
- * 地物の追加と、穴・飛び地の追加が同じ文を出す。
+ * 吸着の予告の文。`name` は吸着先の地物の名前で、分からなければ名前を出さない。穴・飛び地の
+ * 追加でも使う。
  */
 export function snapPreviewText(name: string | null): string {
   return name === null || name === '' ? ADD_STRINGS.snapPreviewUnnamed : ADD_STRINGS.snapPreview(name);
 }
 
+/** 形を断った理由の文。 */
 export function shapeRejectionMessage(rejection: ShapeRejection): string {
   switch (rejection.kind) {
     case SHAPE_REJECT.TooFewVertices: {
@@ -202,7 +175,7 @@ export function shapeRejectionMessage(rejection: ShapeRejection): string {
       return `頂点が足りません。確定には${required}個以上の頂点が必要です。`;
     }
     case SHAPE_REJECT.SelfIntersecting:
-      return '面の輪郭が自己交差しています。交差しない形状にしてください。';
+      return '面の輪郭が自分自身と交差しています。交差しない形にしてください。';
     case SHAPE_REJECT.NoArea:
       return ADD_STRINGS.noAreaRefused;
     case SHAPE_REJECT.RepeatedSharedLineVertex:
@@ -220,7 +193,7 @@ export function shapeRejectionMessage(rejection: ShapeRejection): string {
   }
 }
 
-/** 地物の呼び方（`snap-ports.ts` / `useAddTool.ts`）と、吸着の範囲の案内（`SnapOptions.tsx`）。 */
+/** 地物の呼び方と、吸着の範囲の案内。 */
 export const ADD_TEXT = {
   quotedName: (name: string): string => `「${name}」`,
   kindQuotedName: (kind: string, name: string): string => `${kind}「${name}」`,

@@ -13,7 +13,6 @@ import { RELEASE_OUTCOME, type FeatureSnapshot } from './edit-flow';
 import { featureVertexIds } from './move';
 import { createEditProposal, PROCESS_STATUS, type ConsistencyPorts } from '../consistency/types';
 import type { Command } from '../command/command';
-import { defineCommandKind } from '../command/command';
 import { createCommandResult } from '../command/result';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
@@ -21,14 +20,16 @@ import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../feature';
 import { createHoleRing, createShape, createTerritoryRing, RING_KIND } from '../ring';
+import { RING_ADD_MODE } from '../ring-edit/auto-mode';
 import {
   RING_COMMAND_STATUS,
   RING_DELETE_OUTCOME,
-  addHole,
+  addRing,
   deleteHoleRing,
   deleteTerritoryRing,
 } from '../ring-edit/commands';
-import { confirmRingEdit, snapshotForLeaf } from '../ring-edit/confirm';
+import { snapshotForLeaf } from '../ring-edit/confirm';
+import { confirmRingEdit } from '../../test-support/confirm-release';
 import { idPorts } from '../ring-edit/fixtures';
 import { createVertex, getVertex, type Vertex } from '../vertex';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
@@ -36,7 +37,7 @@ import { resolveAt } from '../anchor-series';
 import type { AddSnapshot } from '../add/proposal';
 import type { DomainProject } from '../persistence/serialize';
 import { checkVertexCoordinateInvariant } from '../vertex-coordinate-invariant';
-import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
+import { emptyProject } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -44,15 +45,6 @@ const SHARED: VertexId = asVertexId('hs');
 const RENAMED: VertexId = asVertexId('hs-moved');
 const SHARED_OLD = { lon: 30, lat: 10 };
 const SHARED_NEW = { lon: 32, lat: 8 };
-
-function emptyProject(): DomainProject {
-  return {
-    histories: [],
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 type Corner = readonly [id: string, lon: number, lat: number];
 const verticesOf = (list: readonly Corner[]): Vertex[] =>
@@ -156,8 +148,6 @@ function expectExistingVerticesUnchanged(before: DomainProject, after: DomainPro
   }
 }
 
-const RING_CMD_KIND = defineCommandKind('ring-edit:vertex-immutability-test');
-
 /** ring-edit の確定経路（confirmRingEdit）を通し、適用は本物の applyEditProposal。 */
 function confirmThroughRingEdit(
   project: DomainProject,
@@ -171,7 +161,6 @@ function confirmThroughRingEdit(
     detectSpatial: () => [],
     applyResolution: (state) => state,
     makeCommand: (baseline, finalState): Command<DomainProject> => ({
-      kind: RING_CMD_KIND,
       label: '穴・飛び地',
       execute: () => ({ state: finalState, result: createCommandResult({}) }),
       undo: () => ({ state: baseline, result: createCommandResult({}) }),
@@ -183,7 +172,6 @@ function confirmThroughRingEdit(
     anchorTime: timePointYear(year),
     current: project,
     ports,
-    changed: true,
   });
   if (outcome.kind !== RELEASE_OUTCOME.Processed) throw new Error('確定が処理されなかった');
   if (outcome.result.status !== PROCESS_STATUS.Committed) throw new Error('確定がコミットされなかった');
@@ -281,8 +269,9 @@ describe('ring-edit 頂点不変化', () => {
     const project = world();
     const base = featureAt(project, 'f-a', 1000);
     const store = snapshotAt(project, 'f-a', 1000).vertices;
-    const res = addHole(
+    const res = addRing(
       base,
+      RING_ADD_MODE.Hole,
       [createCoordinate(2, 32), createCoordinate(8, 32), createCoordinate(5, 38)],
       store,
       idPorts('new-hole'),

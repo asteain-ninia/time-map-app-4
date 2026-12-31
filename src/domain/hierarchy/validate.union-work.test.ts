@@ -7,12 +7,9 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate } from '../coordinate';
-import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
-import { asFeatureId, asRingId, asVertexId } from '../ids';
-import { createShape, createTerritoryRing } from '../ring';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { aggregate, leafTile } from '../deletion/fixtures';
+import type { Feature } from '../feature';
+import { createVertexStore, type Vertex } from '../vertex';
 
 import { buildForest } from './forest';
 import { checkAggregateShapes } from './validate';
@@ -30,36 +27,11 @@ vi.mock('../geometry/boolean-ops', async (importOriginal) => {
   };
 });
 
-const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
-
 /** 離れた正方形 `count` 個を下位領域に持つ集約地物 1 つ。 */
 function scattered(count: number): { features: Feature[]; vertices: Vertex[] } {
-  const features: Feature[] = [];
-  const vertices: Vertex[] = [];
-  for (let i = 0; i < count; i += 1) {
-    const lon = -170 + (i % 20) * 3;
-    const lat = -60 + Math.floor(i / 20) * 3;
-    const corners = [
-      createCoordinate(lon, lat),
-      createCoordinate(lon + 1, lat),
-      createCoordinate(lon + 1, lat + 1),
-      createCoordinate(lon, lat + 1),
-    ];
-    const own = corners.map((q, j) => createVertex(asVertexId(`v${String(i)}-${String(j)}`), q));
-    vertices.push(...own);
-    const id = asFeatureId(`leaf${String(i)}`);
-    features.push(
-      createLeafFeature(
-        id,
-        createBasicAttributes(`leaf${String(i)}`, 0, 0),
-        COLOR,
-        createShape([createTerritoryRing(asRingId(`r${String(i)}`), own.map((v) => v.id))]),
-        { parentId: asFeatureId('agg') },
-      ),
-    );
-  }
-  features.push(createAggregateFeature(asFeatureId('agg'), createBasicAttributes('agg', 0, 0), COLOR));
-  return { features, vertices };
+  const tiles = Array.from({ length: count }, (_, i) =>
+    leafTile(`leaf${String(i)}`, -170 + (i % 20) * 3, -60 + Math.floor(i / 20) * 3, 1, 1, 'agg'));
+  return { features: [...tiles.map((t) => t.feature), aggregate('agg')], vertices: tiles.flatMap((t) => t.vertices) };
 }
 
 describe('集約地物の形の検査が和へ渡す面の数', () => {

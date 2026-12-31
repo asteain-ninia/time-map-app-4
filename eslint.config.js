@@ -31,26 +31,23 @@ import {
   reactWheelRestrictedSyntax,
 } from './scripts/test-lesson-rules.mjs';
 
-// Layer dependency direction is fixed inward toward `domain`.
-//   domain  -> (no internal layer)
-//   render  -> domain
-//   ui      -> domain, render
-//   shell   -> domain
-// Violations are caught by import/no-restricted-paths below.
+// 層の依存の向き。違反は下の import/no-restricted-paths が止める。
+//
+// - domain: ほかの層を読まない。
+// - render: domain だけ。
+// - ui: domain と render。
+// - shell: domain だけ。
 const layerBoundaries = {
   rules: {
     'import/no-restricted-paths': [
       'error',
       {
         zones: [
-          // domain must not import any other internal layer.
           { target: './src/domain', from: './src/render' },
           { target: './src/domain', from: './src/ui' },
           { target: './src/domain', from: './src/shell' },
-          // render may only reach into domain.
           { target: './src/render', from: './src/ui' },
           { target: './src/render', from: './src/shell' },
-          // shell (Electron main/preload) must not import ui or render.
           { target: './src/shell', from: './src/ui' },
           { target: './src/shell', from: './src/render' },
         ],
@@ -59,9 +56,8 @@ const layerBoundaries = {
   },
 };
 
-// 本体から検査部品・計測専用の入口を読まない。
-// 読み込み先の解決されたパスで判定するため、相対パスの別表記や再エクスポートも逃さない。
-// 既存の層境界も引き続き適用する。
+// 本体から、検査の部品と計測専用の入口を読まない。読み込み先のパスを解決して決めるので、
+// 相対パスの別の書き方や再エクスポートも止まる。
 const productionImportBoundary = {
   files: ['src/**/*.{ts,tsx,js,mjs}'],
   ignores: [...TEST_ONLY_SOURCE_FILES, ...MEASUREMENT_ONLY_SOURCE_FILES],
@@ -82,16 +78,9 @@ const productionImportBoundary = {
   },
 };
 
-// R8 / U14 受け入れ基準8: external input (IPC / file read / external-map input)
-// MUST become a domain manifest only through the Zod parse BOUNDARY
-// (`parseManifest` in src/domain/persistence/boundary.ts). The deserializer
-// (`deserialize`) trusts its argument is an already-validated `Manifest`, so
-// calling it on raw `unknown` would smuggle unvalidated input into the domain.
-// We forbid every consumer OUTSIDE the persistence module from importing the
-// deserializer (or reaching into ./persistence/serialize directly); they must
-// route through the boundary's `parseManifest`. The persistence module's own
-// files are exempt (they implement the boundary + round-trip). This makes the
-// "must pass through Zod" rule structurally enforced, not a convention.
+// 外から来たデータは、必ず `parseManifest`（Zod の検査）を通して読む。`deserialize` は検査済みの
+// `Manifest` を受け取る前提なので、生の値を渡すと、検査していないデータが入る。そこで、
+// persistence の外からは `deserialize` も `./persistence/serialize` も読めないようにする。
 const persistenceBoundary = {
   files: ['src/**/*.{ts,tsx}'],
   ignores: ['src/domain/persistence/**'],
@@ -107,9 +96,8 @@ const persistenceBoundary = {
               'External input must pass through parseManifest (the Zod boundary), not deserialize directly (R8 / FR-104).',
           },
           {
-            // Belt-and-braces: even though the barrel no longer re-exports
-            // `deserialize`, forbid importing that name through the barrel so a
-            // future re-export cannot silently reopen the boundary hole (R8).
+            // index は今 `deserialize` を出していないが、また出しても通らないように、
+            // 名前でも止める。
             name: '@/domain/persistence',
             importNames: ['deserialize'],
             message:
@@ -124,9 +112,7 @@ const persistenceBoundary = {
               'Import parseManifest from persistence (the Zod boundary); deserialize must not be called on unvalidated input (R8).',
           },
           {
-            // Close the barrel loophole: a deserialize import via the barrel
-            // (e.g. `@/domain/persistence`, `…/persistence`, `…/persistence/index`)
-            // is rejected even if it is re-exported there (受け入れ基準8 / R8).
+            // index を通した読み込みも、どの書き方でも止める。
             group: [
               '**/persistence',
               '**/persistence/index',
@@ -142,9 +128,10 @@ const persistenceBoundary = {
   },
 };
 
-// 分割・穴あけ・合体の提案を束ねや確定まで通す検査は、画面と同じ頂点の判定を渡す `src/test-support/screen-proposals.ts`
-// を使う。提案の関数を直接呼ぶと、判定を渡し忘れても型では気付けず、画面では起きない番号の使い方を確かめてしまう。
-// 形だけを見る単体（domain の knife・drill・merge・geo・__bughunt__）は対象にしない。
+// 分割・穴あけ・結合の案を確定まで通す検査は、画面と同じ頂点の判定を渡す
+// `src/test-support/screen-proposals.ts` を使う。案の関数を直接呼ぶと、判定を渡し忘れても型では
+// 気付けず、画面では起きない番号の使い方を確かめてしまう。形だけを調べる単体（domain の
+// knife・drill・merge・geo・__bughunt__）は対象にしない。
 const screenProposals = {
   files: ['src/**/*.test.{ts,tsx}', 'src/**/fixtures*.{ts,tsx}', 'src/test-support/**/*.ts'],
   ignores: ['src/domain/{knife,drill,merge,geo,__bughunt__}/**', 'src/test-support/screen-proposals.ts'],
@@ -168,10 +155,11 @@ const screenProposals = {
 
 export default tseslint.config(
   {
-    // derle-import: デーレ界の実データ置き場と、その .gimoza を調べる補助(アプリコード外)。
-    // `_*`: 調査・検証のために一時的に置く使い捨てスクリプト(.gitignore 済み)。
-    //   これを除外していないと、調査のたびに lint が数百件赤くなって本物の指摘が埋もれる。
-    // manual/dist: マニュアルの書き出し（組み立てたサイトと動画）。元は manual/site と manual/tools にある。
+    // 対象にしないもの。
+    //
+    // - derle-import: デーレ界の実データと、それを調べる補助。
+    // - `_*`: 調べものの使い捨てのスクリプト。外さないと、本物の指摘が埋もれる。
+    // - manual/dist: マニュアルの書き出し。元は manual/site と manual/tools にある。
     ignores: ['out/**', 'dist/**', 'build/**', 'node_modules/**', 'derle-import/**', 'manual/dist/**', '_*'],
   },
   js.configs.recommended,
@@ -203,14 +191,15 @@ export default tseslint.config(
   persistenceBoundary,
   screenProposals,
   {
-    // 利用者に見える文字列は文言の表から引く（開発ガイド §5.99）。
-    // 文字の範囲・表のファイル・除外の一覧は scripts/ui-text-rule.mjs の 1 か所にだけ書き、
-    // 単体の走査（src/ui/shell/ui-text-tables.test.ts）も同じものを読む。
+    // 画面に出す文字列は、文言の表から引く。文字の範囲・表のファイル・除外の一覧は
+    // scripts/ui-text-rule.mjs にだけ書き、単体の検査（src/ui/shell/ui-text-tables.test.ts）も
+    // 同じものを読む。
     files: ['src/**/*.{ts,tsx}'],
     ignores: [...UI_TEXT_TABLE_FILES, ...UI_TEXT_EXEMPT_FILES],
     rules: {
-      // 入れ子と測り方（惑星の上と地図の座標の上の面積）の写しの禁止（§5.44）と React の onWheel の禁止（§5.81）と画像を読み込める CSS の欄の禁止（§5.126）も同じ規則の条件に足す。
-      // 規則は後の設定が丸ごと上書きする。
+      // ほかの `no-restricted-syntax` の条件（輪の入れ子と面積の写し・React の onWheel・画像を
+      // 読み込める CSS）も、ここに並べる。後の設定が丸ごと上書きするので、分けて書くと前の条件が
+      // 消える。
       'no-restricted-syntax': [
         'error',
         ...uiTextRestrictedSyntax(),
@@ -225,7 +214,7 @@ export default tseslint.config(
     },
   },
   {
-    // 入れ子を決める唯一の置き場（§5.44）。
+    // 入れ子を決める関数は、ここにだけ書く。
     files: [RING_NESTING_OWNER_FILE],
     rules: {
       'no-restricted-syntax': [
@@ -239,7 +228,7 @@ export default tseslint.config(
     },
   },
   {
-    // 輪が輪に収まるか・土地が重なるかを決める唯一の置き場（§5.44）。
+    // 輪が輪に収まるか・土地が重なるかを決める関数は、ここにだけ書く。
     files: [RING_RELATION_OWNER_FILE],
     rules: {
       'no-restricted-syntax': [
@@ -253,7 +242,7 @@ export default tseslint.config(
     },
   },
   {
-    // 面積・長さ・距離を測る唯一の置き場（§5.44）。
+    // 面積・長さ・距離を測る関数は、ここにだけ書く。
     files: [GEODESY_OWNER_FILE],
     rules: {
       'no-restricted-syntax': [
@@ -268,7 +257,7 @@ export default tseslint.config(
     },
   },
   {
-    // 記録された輪の面積の唯一の置き場（§5.44）。
+    // 記録された輪の面積を求める関数は、ここにだけ書く。
     files: [RECORDED_AREA_OWNER_FILE],
     rules: {
       'no-restricted-syntax': [
@@ -283,7 +272,7 @@ export default tseslint.config(
     },
   },
   {
-    // 地図の座標の上の輪の面積の唯一の置き場（§5.44）。
+    // 地図の座標の上で輪の面積を求める関数は、ここにだけ書く。
     files: [PLANAR_AREA_OWNER_FILE],
     rules: {
       'no-restricted-syntax': [
@@ -297,7 +286,7 @@ export default tseslint.config(
     },
   },
   {
-    // 錨が実際に効く終わりの唯一の置き場（§5.44）。
+    // 歴史の錨が実際に終わる年を求める関数は、ここにだけ書く。
     files: [EFFECTIVE_END_OWNER_FILE],
     rules: {
       'no-restricted-syntax': [
@@ -311,13 +300,13 @@ export default tseslint.config(
     },
   },
   {
-    files: ['*.config.{js,ts}', 'eslint.config.js'],
+    files: ['*.config.{js,ts}'],
     languageOptions: {
       globals: { ...globals.node },
     },
   },
   {
-    // Node-only maintenance scripts (e.g. the headless launch smoke test).
+    // Node で動かすスクリプト。
     files: ['scripts/**/*.{js,mjs}'],
     languageOptions: {
       ecmaVersion: 2022,
@@ -341,10 +330,7 @@ export default tseslint.config(
     },
   },
   {
-    // U43 E2E harness (Playwright for Electron). Runs in Node (the test runner)
-    // and evaluates snippets in the renderer (browser), so both global sets apply.
-    // These files are NOT part of the app layers, so the layer-boundary import
-    // rules above (scoped to src/**) do not constrain them.
+    // E2E。Node で動き、画面の中でもコードを動かすので、両方のグローバルを使う。
     files: ['e2e/**/*.ts'],
     languageOptions: {
       ecmaVersion: 2022,
@@ -353,8 +339,8 @@ export default tseslint.config(
     },
   },
   {
-    // 読み込むパッケージは package.json に直接書く（開発ガイド §5.40）。アプリの本体だけでなく、
-    // 検査・設定ファイル・スクリプト・E2E も見る。一覧は scripts/test-lesson-rules.mjs にある。
+    // 読み込むパッケージは package.json に直接書く。検査・設定ファイル・スクリプト・E2E も
+    // 対象にする。一覧は scripts/test-lesson-rules.mjs にある。
     files: ['**/*.{js,mjs,ts,tsx}'],
     plugins: {
       import: importPlugin,
@@ -381,7 +367,7 @@ export default tseslint.config(
     },
   },
   {
-    // テストはソースや CSS を生のまま読まない（開発ガイド §5.57）。
+    // テストはソースや CSS を生のまま読まない。
     files: [...RAW_TEXT_READ_FILES],
     ignores: [...RAW_TEXT_READ_EXEMPT_FILES],
     rules: {

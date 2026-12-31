@@ -8,7 +8,8 @@ export type Point = readonly [number, number];
 
 // --- 固定した種の乱数 ---------------------------------------------------------
 
-function mulberry32(seed: number): () => number {
+/** 0 以上 1 未満の数を返す。 */
+export function mulberry32(seed: number): () => number {
   let a = seed;
   return () => {
     a |= 0;

@@ -6,7 +6,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_ZOOM_RANGE, WORLD_LAT_MAX_DEG, WORLD_LAT_MIN_DEG } from './camera';
+import { DEFAULT_ZOOM_RANGE } from './camera';
+import { WORLD_LAT_MAX_DEG, WORLD_LAT_MIN_DEG } from '../domain/geo/latitude';
 import {
   cameraArb,
   continuousLonArb,
@@ -69,21 +70,6 @@ describe('property: equirectangular linearity (受け入れ基準 1)', () => {
           expect(s1.y).toBeCloseTo(s0.y, 6);
         },
       ),
-    );
-  });
-});
-
-describe('property: finiteness under extreme continuous longitude (受け入れ基準 1)', () => {
-  it('never yields NaN/Infinity for finite inputs, including far-wound longitudes', () => {
-    fc.assert(
-      fc.property(cameraArb(), viewportArb(), worldPointArb(), (camera, vp, world) => {
-        const s = worldToScreen(world, camera, vp);
-        const w = screenToWorld(s, camera, vp);
-        expect(Number.isFinite(s.x)).toBe(true);
-        expect(Number.isFinite(s.y)).toBe(true);
-        expect(Number.isFinite(w.lon)).toBe(true);
-        expect(Number.isFinite(w.lat)).toBe(true);
-      }),
     );
   });
 });

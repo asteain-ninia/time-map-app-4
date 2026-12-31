@@ -90,7 +90,7 @@ describe('B453: useToolKeydown',()=>{
     key(file,'Enter');
     expect(other).not.toHaveBeenCalled();
   });
-  it('自分の確認を毎回読み、他の板/メニュー/IME は関門ありなら落とす。nullとは別',()=>{
+  it('自分の確認を毎回読み、他のパネル/メニュー/IME は抑制条件ありなら無視する。nullとは別',()=>{
     let open=false;
     const escape=vi.fn(),other=vi.fn();
     const h=renderHook(({gated}:{gated:boolean})=>useToolKeydown({active:true,confirmOpen:gated?()=>open:null,

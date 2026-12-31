@@ -9,14 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore, getVertex } from '../../domain/vertex';
 import type { DomainProject } from '../../domain/persistence/index';
-import {
-  DEFAULT_BASEMAP,
-  DEFAULT_SETTINGS,
-  DEFAULT_UI_SETTINGS,
-  lineFeature,
-  squareLeaf,
-  singleAnchorHistory,
-} from '../../domain/persistence/fixtures';
+import { lineFeature, squareLeaf, singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
   EDIT_TOOL,
@@ -39,14 +32,9 @@ function ctxFor(root: DomainProject): EditSnapshotContext {
 describe('buildEditSnapshot — EDIT_TOOL.EdgeAdd (FR-87)', () => {
   it('adds a new vertex on a LINE edge, splicing the id between the endpoints', () => {
     const ln = lineFeature('ln-1', '街道'); // vertices ln-1-a (0,0) → ln-1-b (5,5)
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory('ln-1', [ln.feature], createVertexStore(ln.vertices), 0),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([
+      singleAnchorHistory('ln-1', [ln.feature], createVertexStore(ln.vertices), 0),
+    ]);
     const target: DragTarget = {
       tool: EDIT_TOOL.EdgeAdd,
       featureId: asFeatureId('ln-1'),
@@ -77,14 +65,9 @@ describe('buildEditSnapshot — EDIT_TOOL.EdgeAdd (FR-87)', () => {
 
   it('adds a new vertex on a LEAF ring edge, splicing between the ring endpoints', () => {
     const leaf = squareLeaf('leaf-1', 'A国', 0, 0, 10); // ring leaf-1-r, verts leaf-1-0..3
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([
+      singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0),
+    ]);
     const target: DragTarget = {
       tool: EDIT_TOOL.EdgeAdd,
       featureId: asFeatureId('leaf-1'),
@@ -117,12 +100,7 @@ describe('buildEditSnapshot — EDIT_TOOL.EdgeAdd (FR-87)', () => {
   it('adds a new vertex on a HOLE ring edge the same way, its body on the quantize grid (FR-87 / FR-89 / B148)', () => {
     // 穴の辺の追加も外周と同じ経路を通る（穴の輪だけ別の命令を持たない）。
     const { feature, vertices } = squareWithHoleLeaf(); // T0 (0..100)², hole H0 [h0..h3] (40..60)²
-    const root: DomainProject = {
-      histories: [singleAnchorHistory('F', [feature], vertices, 0)],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([singleAnchorHistory('F', [feature], vertices, 0)]);
     const target: DragTarget = {
       tool: EDIT_TOOL.EdgeAdd,
       featureId: asFeatureId('F'),
@@ -156,14 +134,9 @@ describe('buildEditSnapshot — EDIT_TOOL.EdgeAdd (FR-87)', () => {
 
   it('returns an EMPTY snapshot for a stale edge (endpoints not adjacent) — no half insert', () => {
     const ln = lineFeature('ln-1', '街道');
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory('ln-1', [ln.feature], createVertexStore(ln.vertices), 0),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([
+      singleAnchorHistory('ln-1', [ln.feature], createVertexStore(ln.vertices), 0),
+    ]);
     const target: DragTarget = {
       tool: EDIT_TOOL.EdgeAdd,
       featureId: asFeatureId('ln-1'),
@@ -182,14 +155,9 @@ describe('buildEditSnapshot — EDIT_TOOL.EdgeAdd (FR-87)', () => {
 
   it('returns an EMPTY snapshot when a leaf edge-add has no ringId (safe no-op)', () => {
     const leaf = squareLeaf('leaf-1', 'A国', 0, 0, 10);
-    const root: DomainProject = {
-      histories: [
-        singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([
+      singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0),
+    ]);
     const target: DragTarget = {
       tool: EDIT_TOOL.EdgeAdd,
       featureId: asFeatureId('leaf-1'),
@@ -210,12 +178,7 @@ describe('buildEditSnapshot — EDIT_TOOL.EdgeAdd (FR-87)', () => {
 describe('buildEditSnapshot — 移動で新しい番号へ付け替える（頂点不変化 塊1b）', () => {
   function leafRoot(): DomainProject {
     const leaf = squareLeaf('leaf-1', 'A国', 0, 0, 10); // leaf-1-0 (0,0) … leaf-1-3 (0,10)
-    return {
-      histories: [singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0)],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    return projectOf([singleAnchorHistory('leaf-1', [leaf.feature], createVertexStore(leaf.vertices), 0)]);
   }
 
   it('頂点の移動: 動いた主頂点と連れは新しい番号の体になり、対応が載る。地物の記録は旧番号のまま', () => {
@@ -343,31 +306,26 @@ describe('buildEditSnapshot — 集約地物の移動で新しい番号へ付け
   // 国（集約）の錨に州 A が居候し、州 B は自分の系列、隣は州 B と頂点 s を共有する。
   function aggregateRoot(): DomainProject {
     const country = createAggregateFeature(asFeatureId('国'), ATTRS, COLOR);
-    return {
-      histories: [
-        singleAnchorHistory(
-          '国',
-          [country, leaf('州A', '国', ['a0', 'a1', 'ab'])],
-          createVertexStore([body('a0', 0, 0), body('a1', 1, 0), body('ab', 1, 1)]),
-          0,
-        ),
-        singleAnchorHistory(
-          '州B',
-          [leaf('州B', '国', ['ab', 'b1', 's'])],
-          createVertexStore([body('ab', 1, 1), body('b1', 2, 0), body('s', 2, 1)]),
-          0,
-        ),
-        singleAnchorHistory(
-          '隣',
-          [leaf('隣', undefined, ['s', 'n1', 'n2'])],
-          createVertexStore([body('s', 2, 1), body('n1', 3, 0), body('n2', 3, 1)]),
-          0,
-        ),
-      ],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    return projectOf([
+      singleAnchorHistory(
+        '国',
+        [country, leaf('州A', '国', ['a0', 'a1', 'ab'])],
+        createVertexStore([body('a0', 0, 0), body('a1', 1, 0), body('ab', 1, 1)]),
+        0,
+      ),
+      singleAnchorHistory(
+        '州B',
+        [leaf('州B', '国', ['ab', 'b1', 's'])],
+        createVertexStore([body('ab', 1, 1), body('b1', 2, 0), body('s', 2, 1)]),
+        0,
+      ),
+      singleAnchorHistory(
+        '隣',
+        [leaf('隣', undefined, ['s', 'n1', 'n2'])],
+        createVertexStore([body('s', 2, 1), body('n1', 3, 0), body('n2', 3, 1)]),
+        0,
+      ),
+    ]);
   }
 
   it('計画で動く頂点だけが新しい番号の体になり、対応が載る。外と共有する頂点は運ばれない', () => {

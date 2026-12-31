@@ -21,6 +21,7 @@ import {
   worldToClient,
 } from './helpers';
 import { createScratchDirs } from './scratch-dirs';
+import { drawnShapes } from './map-observations';
 
 const scratch = createScratchDirs('gimoza-later-year-');
 test.afterEach(scratch.removeAll);
@@ -28,16 +29,6 @@ test.afterEach(scratch.removeAll);
 const STATUS = 'statusbar-result';
 /** 検査が描く面の名前（画面の文言ではない）。 */
 const OUTSIDE = '外';
-
-type DrawnShapes = Record<string, number[][][][]>;
-
-async function drawnShapesByFeature(page: Page): Promise<DrawnShapes> {
-  return page.evaluate(
-    () =>
-      (window as unknown as { __E2E__: { getDrawnFeatureShapes: () => DrawnShapes } }).__E2E__
-        .getDrawnFeatureShapes(),
-  );
-}
 
 async function dragBy(page: Page, x: number, y: number, dx: number): Promise<void> {
   await page.mouse.move(x, y);
@@ -67,7 +58,7 @@ test('1000 年の移動が 1500 年から現れる面に重なると板で止ま
     await page.getByTestId('tool-edit.move').click();
     await page.mouse.click(ax, cy);
     await expect(page.getByTestId('app-active-feature')).toHaveText(aId);
-    const before = await drawnShapesByFeature(page);
+    const before = await drawnShapes(page);
     const undo = await page.getByTestId('app-can-undo').textContent();
 
     // 外の面を半分覆う所まで引く。1000 年には相手が居ないが、1500 年に重なる。
@@ -86,7 +77,7 @@ test('1000 年の移動が 1500 年から現れる面に重なると板で止ま
     // やめれば何も残らない。
     await page.getByTestId('conflict-cancel').click();
     await expect(dialog).toHaveCount(0);
-    expect(await drawnShapesByFeature(page)).toEqual(before);
+    expect(await drawnShapes(page)).toEqual(before);
     await expect(page.getByTestId('app-can-undo')).toHaveText(undo ?? '');
 
     // 外の面を残す: 動く面は 1500 年から削られ、1000 年は動いた形のまま。
@@ -96,10 +87,10 @@ test('1000 年の移動が 1500 年から現れる面に重なると板で止ま
     await page.getByTestId('conflict-apply').click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId(STATUS)).toContainText('重なりを解消しました（1500年）');
-    const at1000 = await drawnShapesByFeature(page);
+    const at1000 = await drawnShapes(page);
     expect(at1000[aId]).not.toEqual(before[aId]);
     await jumpToYear(page, 1500);
-    const at1500 = await drawnShapesByFeature(page);
+    const at1500 = await drawnShapes(page);
     expect(at1500[aId]).not.toEqual(at1000[aId]);
     const xShape = at1500[xId];
 
@@ -108,7 +99,7 @@ test('1000 年の移動が 1500 年から現れる面に重なると板で止ま
     expect(await loadProject(page, target)).toBe('loaded');
     await expect(page.getByTestId('repair-dialog')).toHaveCount(0);
     await jumpToYear(page, 1500);
-    const reopened = await drawnShapesByFeature(page);
+    const reopened = await drawnShapes(page);
     expect(reopened[aId]).toEqual(at1500[aId]);
     expect(reopened[xId]).toEqual(xShape);
   } finally {

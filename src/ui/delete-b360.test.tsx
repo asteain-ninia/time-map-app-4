@@ -3,12 +3,13 @@ import { describe, expect, it } from 'vitest';
 
 import { aggregate, history, leafTile, fid } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, type Feature } from '../domain/feature';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
-import { checkConsistency, manifestToProject, parseManifest, PARSE_OUTCOME, serialize, type DomainProject } from '../domain/persistence/index';
+import { CAL, projectOf } from '../domain/persistence/fixtures';
+import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { timePointYear } from '../domain/time/time-point';
 import type { Vertex } from '../domain/vertex';
 import { createDeleteFeatureCommandForRoot } from './delete-feature-command';
+import { reopen } from './fixtures-records';
 import { featuresAt, recordedFeaturesAt } from './live-lookup';
 import { childIdsIn } from '../domain/hierarchy/fixtures-existence';
 
@@ -20,31 +21,21 @@ function world(extraLevel = false): DomainProject {
   const c = leafTile('c', 10, 0, 10, 10, 'S');
   const bU = leafTile('b', 0, 0, 10, 10, 'U', [c]);
   const bS = leafTile('b', 0, 0, 10, 10, 'S', [c]);
-  return {
-    settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
-    histories: [
-      oneHistory('b', [{ year: 1200, end: 1400, ...bU }, { year: 1400, ...bS }]),
-      oneHistory('c', [{ year: 1000, ...c }]),
-      oneHistory('S', [
-        { year: 1000, end: 1400, feature: aggregate('S', 'P') },
-        { year: 1400, feature: aggregate('S', 'P') },
-      ]),
-      oneHistory('P', [{ year: 1000, feature: aggregate('P', extraLevel ? 'R' : 'U') }]),
-      ...(extraLevel ? [oneHistory('R', [{ year: 1000, feature: aggregate('R', 'U') }])] : []),
-      oneHistory('U', [
-        { year: 1000, end: 1200, feature: aggregate('U') },
-        { year: 1200, end: 1400, feature: aggregate('U') },
-        { year: 1400, feature: aggregate('U') },
-      ]),
-    ],
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
-
-function reopen(root: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))));
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw Error('保存した材料が読めない');
-  return manifestToProject(parsed.manifest);
+  return projectOf([
+    oneHistory('b', [{ year: 1200, end: 1400, ...bU }, { year: 1400, ...bS }]),
+    oneHistory('c', [{ year: 1000, ...c }]),
+    oneHistory('S', [
+      { year: 1000, end: 1400, feature: aggregate('S', 'P') },
+      { year: 1400, feature: aggregate('S', 'P') },
+    ]),
+    oneHistory('P', [{ year: 1000, feature: aggregate('P', extraLevel ? 'R' : 'U') }]),
+    ...(extraLevel ? [oneHistory('R', [{ year: 1000, feature: aggregate('R', 'U') }])] : []),
+    oneHistory('U', [
+      { year: 1000, end: 1200, feature: aggregate('U') },
+      { year: 1200, end: 1400, feature: aggregate('U') },
+      { year: 1400, feature: aggregate('U') },
+    ]),
+  ]);
 }
 
 function children(root: DomainProject, id: string, year: number) {

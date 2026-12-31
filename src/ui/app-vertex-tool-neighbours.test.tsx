@@ -1,32 +1,21 @@
 // 「頂点」ツールで隣の面情報に関わる操作を、画面の配線を通して確かめる（FR-80・FR-28）。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { history, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence';
 import { FakeContext2D } from '../render/fake-canvas';
 import { buildEmptyProject } from './file-ops/save-context';
 import { clientOf, mountApp } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { SLIDE_HIGHLIGHT_STYLE } from './map/slide-highlight';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (load) => {
-  const actual = await load<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  captured.stores.length = 0;
 });
 
 type Tile = ReturnType<typeof leafTile>;
@@ -36,7 +25,7 @@ async function start(tiles: readonly Tile[]) {
     ...buildEmptyProject(),
     histories: tiles.map((t) => history(String(t.feature.id), [{ year: 1000, features: [t.feature], vertices: t.vertices }])),
   };
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project);
+  const app = await mountApp(latestStore, project);
   await app.moveTo(1100);
   await app.click('mode-view');
   return app;

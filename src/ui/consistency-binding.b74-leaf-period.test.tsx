@@ -3,31 +3,30 @@
 //   - 確定の手続きが、吸着の書き置きが指す頂点 id を、末端地物の頂点に振らないこと（`snap-mark.ts` の約束。B213）、
 //   - 末端地物にした区間（`leafPeriods`）を、画面の一番下の行のために返すこと、
 //   - 末端地物にした区間がほかの末端地物と重なれば競合解決プロセスで止まり、解決の削りがその区間の中だけに効き、
-//     取り消し 1 回で元に戻ること（B74-1 の審査が探針で確かめた形）。
+//     取り消し 1 回で元に戻ること。
 //
 //   npx vitest run src/ui/consistency-binding.b74-leaf-period.test.tsx
 
 import { describe, expect, it } from 'vitest';
 
-import { createAnchor } from '../domain/anchor';
-import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
+import { resolveAt } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import { FEATURE_KIND, createAggregateFeature, createLeafFeature, referencedVertexIds, type Feature } from '../domain/feature';
 import { existenceIndexOf, existenceIntervals } from '../domain/hierarchy/existence';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, idToString } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
-import { PARSE_OUTCOME, parseManifest } from '../domain/persistence/boundary';
 import { DEFAULT_UI_SETTINGS } from '../domain/persistence/fixtures';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
-import { manifestToProject, projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
+import { projectsEqual, type FeatureHistory } from '../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import type { SnapMark } from '../domain/snap-mark';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex } from '../domain/vertex';
+import { createVertex, getVertex, type Vertex } from '../domain/vertex';
 import { createLiveIntervalBinding, previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import type { DomainRoot } from './consistency-context';
+import { hist, reopen } from './fixtures-records';
 import { buildChangeStartIntent, buildDeleteAnchorIntent, buildSetEndIntent, intervalRejectionMessage } from './property/index';
 import { PROPERTY_STRINGS } from './property/messages';
 import { formatTimePoint } from './timeline/time-display';
@@ -54,27 +53,6 @@ const leaf = (id: string, vertexIds: readonly string[], parent?: string): Featur
     createShape([createTerritoryRing(asRingId(`r-${id}`), vertexIds.map(asVertexId))]),
     parent === undefined ? {} : { parentId: asFeatureId(parent) },
   );
-interface EntrySpec {
-  readonly year: number;
-  readonly end?: number;
-  readonly features: readonly Feature[];
-  readonly vertices: readonly Vertex[];
-}
-const history = (owner: string, entries: readonly EntrySpec[]): FeatureHistory => ({
-  featureId: asFeatureId(owner),
-  series: {
-    entries: entries.map((e) =>
-      createAnchorEntry(
-        createAnchor(asAnchorId(`a-${owner}-${String(e.year)}`), {
-          features: e.features,
-          vertices: createVertexStore(e.vertices),
-        }),
-        Y(e.year),
-        e.end === undefined ? null : Y(e.end),
-      ),
-    ),
-  },
-});
 const project = (histories: readonly FeatureHistory[], snapMarks?: readonly SnapMark[]): DomainRoot => ({
   histories,
   settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
@@ -84,11 +62,6 @@ const project = (histories: readonly FeatureHistory[], snapMarks?: readonly Snap
 });
 const loadIssues = (root: DomainRoot): readonly string[] =>
   checkConsistency(root, calendar).inconsistencies.map((i) => i.kind);
-function reopened(root: DomainRoot): DomainRoot {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return manifestToProject(parsed.manifest);
-}
 function bindingOf(root: DomainRoot) {
   let n = 0;
   return createLiveIntervalBinding({
@@ -132,7 +105,7 @@ function federation(extra: readonly FeatureHistory[] = [], snapMarks?: readonly 
   const bIds = ['p1', 'p4', 'p5', 'p2'];
   return project(
     [
-      history('F', [
+      hist('F', [
         {
           year: 0,
           features: [
@@ -141,8 +114,8 @@ function federation(extra: readonly FeatureHistory[] = [], snapMarks?: readonly 
           vertices: [],
         },
       ]),
-      history('a', [{ year: 0, features: [leaf('a', aIds, 'F')], vertices: bodies(aIds, box(0, 10, 0, 10)) }]),
-      history('b', [{ year: 0, features: [leaf('b', bIds, 'F')], vertices: bodies(bIds, box(10, 20, 0, 10)) }]),
+      hist('a', [{ year: 0, features: [leaf('a', aIds, 'F')], vertices: bodies(aIds, box(0, 10, 0, 10)) }]),
+      hist('b', [{ year: 0, features: [leaf('b', bIds, 'F')], vertices: bodies(bIds, box(10, 20, 0, 10)) }]),
       ...extra,
     ],
     snapMarks,
@@ -184,7 +157,7 @@ describe('確定の手続きは、末端地物にした区間を返す（画面�
     expect(featureAt(after, 'F', 50)?.kind).toBe(FEATURE_KIND.Aggregate);
     expect(lonExtentAt(after, 'F', -50)).toBe('0,20');
     expect(checkBeforeSave(after, calendar)).toEqual([]);
-    expect(loadIssues(reopened(after))).toEqual([]);
+    expect(loadIssues(reopen(after))).toEqual([]);
     expect(begun.result.command.undo(after).state).toBe(root);
   });
 });
@@ -194,7 +167,7 @@ describe('末端地物にした区間がほかの末端地物と重なると、�
   // F の末端地物（0〜20）と 15〜20 で重なる。
   const xIds = ['x0', 'x1', 'x2', 'x3'];
   const withX = (): DomainRoot =>
-    federation([history('x', [{ year: -500, end: 0, features: [leaf('x', xIds)], vertices: bodies(xIds, box(15, 25, 0, 10)) }])]);
+    federation([hist('x', [{ year: -500, end: 0, features: [leaf('x', xIds)], vertices: bodies(xIds, box(15, 25, 0, 10)) }])]);
 
   /**
    * ダイアログで `priority` を残し `adjust` を削って確定したルート。開き直しても検査で何も指摘されず、取り消し 1 回で
@@ -220,7 +193,7 @@ describe('末端地物にした区間がほかの末端地物と重なると、�
     if (done.status !== PROCESS_STATUS.Committed) throw new Error(`確定しない: ${done.status}`);
     expect(loadIssues(done.state)).toEqual([]);
     expect(checkBeforeSave(done.state, calendar)).toEqual([]);
-    expect(loadIssues(reopened(done.state))).toEqual([]);
+    expect(loadIssues(reopen(done.state))).toEqual([]);
     expect(projectsEqual(done.command.undo(done.state).state, root)).toBe(true);
     return { root, after: done.state };
   }
@@ -247,10 +220,9 @@ describe('末端地物にした区間がほかの末端地物と重なると、�
   });
 });
 
-describe('末端地物にした区間へ集約地物の歴史の錨を広げる編集は、確定の手続きが断り、理由の文で年を言う（B74 の直し残し 6-d）', () => {
+describe('末端地物にした区間へ集約地物の歴史の錨を広げる編集は、確定の手続きが断り、理由の文で年を言う（B74）', () => {
   // 最初の操作（開始年を -100 年へ動かす）で -100〜0 年が末端地物になった後、すぐ次の操作で、0 年からの
-  // 集約地物の歴史の錨の開始年を -50 年へ動かす。修正前は確定し、-50〜0 年が下位領域の無い
-  // 集約地物になっていた。
+  // 集約地物の歴史の錨の開始年を -50 年へ動かす。確定すると、-50〜0 年が下位領域の無い集約地物になる。
   it('集約地物の歴史の錨の開始を -50 年へ動かすと断り、記録は変わらない', () => {
     const first = bindingOf(federation()).start(moveFStartTo(-100));
     if (!first.ok || first.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
@@ -269,14 +241,14 @@ describe('末端地物にした区間へ集約地物の歴史の錨を広げる�
     );
     // 最初の一手の後の記録は、保存の前の確認も開き直しの検査も何も言わないまま。
     expect(checkBeforeSave(after1, calendar)).toEqual([]);
-    expect(loadIssues(reopened(after1))).toEqual([]);
+    expect(loadIssues(reopen(after1))).toEqual([]);
   });
   it('終わりの側: 末端地物にした区間（500 年から）の歴史の錨を消すと、確定し、500 年から存在しない（B259）', () => {
     // F（0 年からの集約地物）と a・b（0 年から 500 年まで F の下）。F の終わりを 900 年へ延ばすと 500 年から末端地物として続く。
     const aIds = ['p0', 'p1', 'p2', 'p3'];
     const bIds = ['p1', 'p4', 'p5', 'p2'];
     const root = project([
-      history('F', [
+      hist('F', [
         {
           year: 0,
           end: 500,
@@ -286,8 +258,8 @@ describe('末端地物にした区間へ集約地物の歴史の錨を広げる�
           vertices: [],
         },
       ]),
-      history('a', [{ year: 0, end: 500, features: [leaf('a', aIds, 'F')], vertices: bodies(aIds, box(0, 10, 0, 10)) }]),
-      history('b', [{ year: 0, end: 500, features: [leaf('b', bIds, 'F')], vertices: bodies(bIds, box(10, 20, 0, 10)) }]),
+      hist('a', [{ year: 0, end: 500, features: [leaf('a', aIds, 'F')], vertices: bodies(aIds, box(0, 10, 0, 10)) }]),
+      hist('b', [{ year: 0, end: 500, features: [leaf('b', bIds, 'F')], vertices: bodies(bIds, box(10, 20, 0, 10)) }]),
     ]);
     const first = bindingOf(root).start(buildSetEndIntent(asFeatureId('F'), asAnchorId('a-F-0'), Y(900)));
     if (!first.ok || first.result.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
@@ -304,14 +276,14 @@ describe('末端地物にした区間へ集約地物の歴史の錨を広げる�
     expect(featureAt(after2, 'F', 499)?.kind).toBe(FEATURE_KIND.Aggregate);
     expect(existenceIntervals(existenceIndexOf(after2.histories, calendar), asFeatureId('F'))).toEqual([{ start: Y(0), end: Y(500) }]);
     expect(checkBeforeSave(after2, calendar)).toEqual([]);
-    expect(loadIssues(reopened(after2))).toEqual([]);
+    expect(loadIssues(reopen(after2))).toEqual([]);
   });
 });
 
 it('V3: 終了を延ばすと、新しくできた末端地物の期間の中だけ競合を解く', () => {
   const ids = ['x0', 'x1', 'x2', 'x3'];
   const original = federation();
-  const x = history('x', [
+  const x = hist('x', [
     { year: 500, end: 900, features: [leaf('x', ids)], vertices: bodies(ids, box(15, 25, 0, 10)) },
   ]);
   const root = {
@@ -323,7 +295,7 @@ it('V3: 終了を延ばすと、新しくできた末端地物の期間の中だ
   };
   expect(loadIssues(root)).toEqual([]);
   const binding = bindingOf(root);
-  const before = reopened(root);
+  const before = reopen(root);
   const intent = buildSetEndIntent(asFeatureId('F'), asAnchorId('a-F-0'), Y(700));
   const begun = binding.start(intent);
   if (!begun.ok || begun.result.status !== PROCESS_STATUS.ConflictsPending) throw new Error('板が出ない');
@@ -337,7 +309,7 @@ it('V3: 終了を延ばすと、新しくできた末端地物の期間の中だ
     adjustFeatureId: asFeatureId('x'),
   }]);
   if (done.status !== PROCESS_STATUS.Committed) throw new Error('確定しない');
-  const after = reopened(done.state);
+  const after = reopen(done.state);
   expect(loadIssues(after)).toEqual([]);
   expect(checkBeforeSave(done.state, calendar)).toEqual([]);
   expect(featureAt(after, 'F', 499)?.kind).toBe(FEATURE_KIND.Aggregate);

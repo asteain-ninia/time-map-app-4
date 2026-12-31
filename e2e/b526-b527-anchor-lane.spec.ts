@@ -1,19 +1,12 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { anchorOf, fid, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../src/domain/time/time-point';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { enterEditMode, jumpToYear, launchApp, loadProject, railMarkPositions, railView } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 function material(times: readonly TimePoint[]): string {
   const face = leafTile('a', 0, 0, 10, 10);
-  const path = test.info().outputPath('lane.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({ manifest: serialize({
-    ...buildEmptyProject(),
+  return writeProjectFile('lane.gimoza', {
     histories: [{ featureId: fid('a'), series: {
       entries: times.map((start, i) => ({
         start, end: null,
@@ -21,8 +14,7 @@ function material(times: readonly TimePoint[]): string {
         anchor: anchorOf(`lane-${String(i)}`, [{ ...face.feature, attributes: { ...face.feature.attributes, name: `地物${String(i)}` } }], face.vertices),
       })),
     } }],
-  }), baseMapImage: new Uint8Array() }));
-  return path;
+  });
 }
 
 async function select(page: Page, path: string, year: number): Promise<void> {

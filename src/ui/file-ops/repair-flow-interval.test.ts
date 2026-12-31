@@ -15,21 +15,13 @@ import { describe, expect, it } from 'vitest';
 import { resolveAt } from '../../domain/anchor-series';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { FeatureId } from '../../domain/ids';
-import {
-  INCONSISTENCY,
-  PARSE_OUTCOME,
-  checkConsistency,
-  manifestToProject,
-  parseManifest,
-  serialize,
-  type DomainProject,
-} from '../../domain/persistence/index';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
-import type { FeatureHistory } from '../../domain/persistence/serialize';
+import { INCONSISTENCY, checkConsistency, type DomainProject } from '../../domain/persistence/index';
+import { projectOf } from '../../domain/persistence/fixtures';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { previewAnchorIntervalForRoot } from '../consistency-interval-binding';
+import { reopen } from '../fixtures-records';
 import { featuresAt } from '../live-lookup';
 import { buildChangeStartIntent } from '../property/index';
 
@@ -38,26 +30,15 @@ import { REPAIR_OUTCOME, applyChosenRepairs, buildRepairRows } from './repair-fl
 const CAL = getCalendar('gregorian');
 const y = timePointYear;
 
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return { histories, settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
-}
-
 /** 連邦 F（1200 年から）と、自分の系列を持つ州 a・b（1200 年から F の子）。 */
 function federation(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'F');
   const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
-  return project([
+  return projectOf([
     { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F-1200', [aggregate('F')], []), start: y(1200), end: null }] } },
     { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1200), end: null }] } },
     { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: y(1200), end: null }] } },
   ]);
-}
-
-/** 保存の形へ写して、読み込みの境界（parseManifest）を通して戻す。 */
-function reopen(p: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(p))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return manifestToProject(parsed.manifest);
 }
 
 /** 開き直して、各行の先頭（既定）の方法で修復する。 */
@@ -146,7 +127,7 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
 
   it('子の居ない区間を持つ集約地物は、その区間に存在しないだけなので、修復の板を出さずに開く（記録は触らない）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
-    const old = project([
+    const old = projectOf([
       {
         featureId: fid('F'),
         series: {
@@ -168,7 +149,7 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
   it('その年に存在しない上位領域を指す子は、食い違いと言わず、修復の板を出さずに開く（B191。その年は最上位と読む）', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
-    const old = project([
+    const old = projectOf([
       { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F-1200', [aggregate('F')], []), start: y(1200), end: null }] } },
       { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1100), end: null }] } },
       { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: y(1200), end: null }] } },
@@ -178,7 +159,7 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
   });
 
   it('一度も子を持たない集約地物は、既定の「そのまま残す」で記録を消さない（締め C）', () => {
-    const lonely = project([
+    const lonely = projectOf([
       { featureId: fid('L'), series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L')], []), start: y(1000), end: null }] } },
     ]);
     const done = reopenWithDefaults(lonely);
@@ -194,7 +175,7 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     const b = leafTile('b', 10, 0, 10, 10, 'F', [a]);
     const aTop = leafTile('a', 0, 0, 10, 10, undefined, [a, b]);
     const bTop = leafTile('b', 10, 0, 10, 10, undefined, [a, b, aTop]);
-    const old = project([
+    const old = projectOf([
       {
         featureId: fid('F'),
         series: {
@@ -221,7 +202,7 @@ describe('既定の修復で記録を全部の年から消さない（手直し 
     const a = leafTile('a', 0, 0, 10, 10, 'F');
     const c = leafTile('c', 20, 0, 10, 10);
     const c1500 = { ...c.feature, attributes: { ...c.feature.attributes, name: 'c-1500' } };
-    const old = project([
+    const old = projectOf([
       {
         featureId: fid('F'),
         series: {

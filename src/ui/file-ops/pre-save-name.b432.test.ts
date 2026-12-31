@@ -8,27 +8,18 @@ import { describe, expect, it } from 'vitest';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import type { Feature } from '../../domain/feature';
-import type { DomainProject, FeatureHistory } from '../../domain/persistence/serialize';
+import type { FeatureHistory } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 
 import { nameOfFeatureIn } from './FileOpsController';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
+import { project } from '../fixtures-project';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
 
 function nameless(feature: Feature): Feature {
   return { ...feature, attributes: { ...feature.attributes, name: '' } };
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
 }
 
 // D は 1000 年に名前なし、1500 年に「leaf-D」。E はどの年も名前なし。

@@ -11,10 +11,10 @@ import {
   runBasemapReplace,
   REPLACED_BASEMAP_SOURCE,
   BASEMAP_REPLACE_OUTCOME,
-  BASEMAP_REPLACE_REJECT_NOTICE,
   type BasemapReplacePorts,
 } from './basemap-replace';
-import { BASE_MAP_IMAGE_REJECTION, MAX_BASE_MAP_IMAGE_BYTES } from '../map/base-map-image-guard';
+import { BASE_MAP_IMAGE_REJECTION } from '../map/base-map-image-guard';
+import { MAX_BASE_MAP_IMAGE_BYTES } from '../../domain/basemap/format';
 import { BASEMAP_REPLACE_TEXT } from './strings';
 import { PRESET_BASEMAP_ID, FULL_WORLD_META } from '../../domain/basemap/index';
 import type { BaseMapReference } from '../../domain/persistence/index';
@@ -110,7 +110,7 @@ describe('runBasemapReplace — no-op / rejection paths', () => {
 
     expect(outcome.status).toBe(BASEMAP_REPLACE_OUTCOME.Rejected);
     expect(applied).toHaveLength(0); // the project asset is never touched
-    expect(notices).toEqual([BASEMAP_REPLACE_REJECT_NOTICE]); // FR-115 honest reason
+    expect(notices).toEqual([BASEMAP_REPLACE_TEXT.rejectNotice]); // FR-115 honest reason
   });
 
   it('B929: 断りの文の上限は、実際の上限と同じ', () => {
@@ -166,7 +166,7 @@ describe('runBasemapReplace — F4 async decode validation (header-valid but und
       expect(outcome.reason).toBe('undecodable');
     }
     expect(applyReplacement).not.toHaveBeenCalled(); // the asset is never touched
-    expect(notices).toEqual([BASEMAP_REPLACE_REJECT_NOTICE]); // FR-115 honest reason
+    expect(notices).toEqual([BASEMAP_REPLACE_TEXT.rejectNotice]); // FR-115 honest reason
   });
 
   it('applies when the decode probe PROVES the bytes decode (probe is awaited before apply)', async () => {

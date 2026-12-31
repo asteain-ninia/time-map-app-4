@@ -1,8 +1,8 @@
 // 辺の途中へ頂点を入れる 1 本（`insertSeamsIntoFeature`）と「辺を持つか」の 1 本（`hasUncutEdge`）の、選択肢ごとの動き。
 //
 // この 2 本は、分割・穴あけの切り口（面情報だけ・`pick`）、辺に足した頂点（印を引く輪・線は相手にしない）、形を変えない
-// 頂点の部品（どちらの選択肢も使わない）が共有する。前は 3 か所に写しがあり、選択肢にあたる違いが写しごとに埋まって
-// いた（教訓 §5.44）。ここでは、選択肢を落とすと答えが変わる入力を 1 つずつ固定する。
+// 頂点の部品（どちらの選択肢も使わない）が共有する（写しを作らない。教訓 §5.44）。選択肢を落とすと答えが変わる入力を
+// 1 つずつ固定する。
 
 import { describe, expect, it } from 'vitest';
 
@@ -27,7 +27,7 @@ import {
   type SeamInsertion,
 } from './shape-neutral-vertex';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const ATTRS = createBasicAttributes('国', 0, 100);
 const vid = (s: string): VertexId => asVertexId(s);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(vid(id), createCoordinate(lon, lat));

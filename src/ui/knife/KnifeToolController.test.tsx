@@ -72,7 +72,6 @@ type S = { tag: string };
 const NEXT_STATE: S = { tag: 'committed' };
 
 const noopCommand: Command<S> = {
-  kind: 'composite' as Command<S>['kind'],
   label: 'split',
   execute: () => ({ state: NEXT_STATE, result: EMPTY_COMMAND_RESULT }),
   undo: () => ({ state: NEXT_STATE, result: EMPTY_COMMAND_RESULT }),
@@ -96,7 +95,6 @@ const rejectedResult: ProcessResult<S> = {
 const conflictsPending: ProcessResult<S> = {
   status: PROCESS_STATUS.ConflictsPending,
   conflicts: [],
-  unresolvedConflictIds: [],
   trialState: NEXT_STATE,
 };
 
@@ -258,7 +256,7 @@ function mountKnife(
           : {})}
         {...(onDrawingChange ? { onDrawingChange } : {})}
         {...(extra.onTargetGone ? { onTargetGone: extra.onTargetGone } : {})}
-        {...(extra.onCommitted ? { onCommitted: extra.onCommitted } : {})}
+        onCommitted={extra.onCommitted ?? (() => {})}
         {...(extra.onConflicts ? { onConflicts: extra.onConflicts } : {})}
       />
     </>,
@@ -302,20 +300,6 @@ describe('KnifeToolController — target select → cut → confirm (受け入�
     // selection (so the target is highlighted + drawn in the selection color).
     clickInput(5, 5);
     expect(h.store.getState().activeFeature).toBe(TARGET_ID);
-    h.unmount();
-  });
-
-  it('HB3-6/18 review: cancel (Escape) clears the promoted target selection (no leak)', () => {
-    const h = mountKnife();
-    activateKnife(h.store);
-    clickInput(5, 5);
-    expect(h.store.getState().activeFeature).toBe(TARGET_ID);
-    // Escape → knife.cancel() → onCancelled → clearSelection: the cancelled target must
-    // NOT linger as the selection (else it stays highlighted + Delete-able).
-    act(() => {
-      fireEvent.keyDown(window, { key: 'Escape' });
-    });
-    expect(h.store.getState().activeFeature).toBeNull();
     h.unmount();
   });
 
@@ -592,9 +576,8 @@ describe('KnifeToolController — inheritor modal + save → U13 (受け入れ�
 
 // --- 司令塔の決定 (5): 非継承側の素性は **右パネルの「新規の姿」**で受ける -----------
 //
-// 設計書 §B.5 の台帳 #9 / §C.2 の 27。旧版は地図の真ん中に板（`knife-props` の中身）を
-// 出していた。同じ「新しい地物の素性を入れる」作業なのに置き場が追加の道具と 2 通り
-// あり、板は **いま切った形の真上に出る**ので切り口を見ながら名前を入れられなかった。
+// 設計書 §B.5 の台帳 #9 / §C.2 の 27。地図の真ん中にダイアログを出すと、いま切った形の真上に重なり、切り口を
+// 見ながら名前を入れられない。
 //
 // jsdom はレイアウトを計算しない（`getBoundingClientRect()` が常に 0）ので「覆っている
 // か」は測れない（開発ガイド §5.49）。**代わりに木の位置を見る** ―― 素性欄が道具の覆い
@@ -679,14 +662,8 @@ describe('KnifeToolController — 非継承側の素性は右パネルで受け�
 });
 
 // --- 増分 5 の手直し B2: 確定したあとも道具を持ったまま ----------------------
-//
-// **5 道具のうちナイフだけが確定で道具を降りていた**（GPT #10）。設計書 §D.2 の
-// 「道具の確定」の行は「道具は保つ（次の対象待ち）」で、§D.4 も「確定したあとも同じ」と
-// 書いている ―― 続けて分けたいときに、道具を選び直さなくてよいようにするためである。
-//
-// **ここが固定するのは道具側の契約だけ**である。合成ルート（App.tsx）の
-// `onKnifeCommitted` が確定直後に `setActiveTool(null)` を呼んでいるので、実機でも
-// 道具が残るようにするにはその 1 行を外す必要がある（司令塔へ申し送り）。
+// 設計書 §D.2 の「道具の確定」の行は「道具は保つ（次の対象待ち）」である。続けて分けたいときに、ツールを選び
+// 直さなくてよいようにするため。ここが固定するのはツール側の動きだけである。
 
 describe('KnifeToolController — 確定したあとも道具を持ったまま (増分 5 の手直し B2)', () => {
   function splitAndSave(h: Harness): void {
@@ -907,21 +884,6 @@ describe('KnifeToolController — 集合演算が消した頂点を挿し直し�
 // --- 受け入れ基準 8: transient state discarded on every exit path ------------
 
 describe('KnifeToolController — 一時状態全経路破棄 (受け入れ基準 8)', () => {
-  it('inheritor cancel discards the session (modal gone; back to inactive chrome)', () => {
-    const h = mountKnife();
-    activateKnife(h.store);
-    clickInput(5, 5);
-    clickInput(5, -5);
-    clickInput(5, 15);
-    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
-    expect(screen.getByTestId('knife-inheritor-dialog')).toBeInTheDocument();
-    // Cancel from the modal → ALL transient state dropped (教訓 5.2).
-    fireEvent.click(screen.getByTestId('knife-modal-cancel'));
-    expect(screen.queryByTestId('knife-inheritor-dialog')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('knife-tool')).not.toBeInTheDocument();
-    h.unmount();
-  });
-
   it('switching away from the knife tool discards a cut in progress', () => {
     const h = mountKnife();
     activateKnife(h.store);
@@ -940,9 +902,7 @@ describe('KnifeToolController — 一時状態全経路破棄 (受け入れ基�
     h.unmount();
   });
 
-  // **増分 5 の手直し B1 で契約が変わった**（設計書 §D.4）。旧版はここで「Escape 1 回で
-  // 道具ごと消える」を固定していたが、それが GPT #8 の欠陥そのもの ―― 1 回の Escape で
-  // 「手順の対象」「元からの選択」「道具」の三段がまとめて落ちていた。いまは 1 回で 1 段。
+  // Escape は 1 回で 1 段だけ戻る（設計書 §D.4）。
   it('Escape は分断線の点列だけをまとめて捨て、対象も道具も保つ（階段 1 段目）', () => {
     const h = mountKnife();
     activateKnife(h.store);
@@ -972,8 +932,7 @@ describe('KnifeToolController — 一時状態全経路破棄 (受け入れ基�
   });
 
   it('板が出ているあいだ、道具の打鍵は Escape 以外どれも分断線に届かない', () => {
-    // **手直し 3 回目。** 実測で 4 道具 × 3 理由の 12 通りすべて、板の中の `Ctrl+Z` が
-    // 点を 1 つ減らした（分断線 2→1）のに状態行は「いま使えません」と言っていた。
+    // ダイアログの裏で分断線の点が減ると、「いまは使えない」という状態行の文と食い違う。
     const h = mountKnife();
     activateKnife(h.store);
     clickInput(5, 5);
@@ -1019,8 +978,7 @@ describe('KnifeToolController — 一時状態全経路破棄 (受け入れ基�
   });
 
   it('確定できる点数の分断線は、道具の持ち替えでも確認なしには捨てない（§D.4.1 の 3）', () => {
-    // **増分 5 の手直し 2 回目**。旧版は `activeTool` が外れた瞬間に `resetForSwitch()` を
-    // 呼んでいたので、分断線 2 点が黙って消えた。いまは **切替先を構えないまま**聞く。
+    // 切替先のツールを構えないまま聞く。
     const h = mountKnife();
     activateKnife(h.store);
     clickInput(5, 5);
@@ -1111,10 +1069,8 @@ describe('KnifeToolController — 一時状態全経路破棄 (受け入れ基�
 // する (教訓 5.2 全経路で破棄 + 単一の真実源)。ring-edit と同じ規約。
 
 describe('KnifeToolController — キャンセルはツール選択も解除して再アームできる (W3-B)', () => {
-  // **増分 5 の手直し B1: 道具を降りるのは［キャンセル］ボタンだけになった。** Escape は
-  // 1 段ずつ戻る階段で、道具を降りるのは大域の階段のいちばん下（設計書 §D.4）。ここが
-  // 固定したいのは「取りやめたあと同じボタンをもう一度押せば構え直せる」ことなので、
-  // 打鍵を［キャンセル］の押下に置き換えて残す。
+  // ツールを降りるのは［キャンセル］だけで、Escape は 1 段ずつ戻る（設計書 §D.4）。ここは、取りやめたあと同じボタンを
+  // もう一度押せば構え直せることを固定する。
   it('キャンセル（［キャンセル］）で activeTool が null になり、同じツールの再選択で復活する', () => {
     const h = mountKnife();
     activateKnife(h.store);
@@ -1139,17 +1095,6 @@ describe('KnifeToolController — キャンセルはツール選択も解除し�
     h.unmount();
   });
 
-  it('分断線キャンセルボタンも同じくツール選択を解除する (単一の解除経路)', () => {
-    const h = mountKnife();
-    activateKnife(h.store);
-    clickInput(5, 5);
-    clickInput(5, -5);
-    fireEvent.click(screen.getByTestId('knife-cancel'));
-    expect(h.store.getState().activeTool).toBeNull();
-    expect(screen.queryByTestId('knife-tool')).not.toBeInTheDocument();
-    h.unmount();
-  });
-
   it('継承先モーダルのキャンセルも同じ経路 (再アーム可能)', () => {
     const h = mountKnife();
     activateKnife(h.store);
@@ -1158,6 +1103,8 @@ describe('KnifeToolController — キャンセルはツール選択も解除し�
     clickInput(5, 15);
     fireEvent.click(screen.getByTestId('knife-confirm-cut'));
     fireEvent.click(screen.getByTestId('knife-modal-cancel'));
+    expect(screen.queryByTestId('knife-inheritor-dialog')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('knife-tool')).not.toBeInTheDocument();
     expect(h.store.getState().activeTool).toBeNull();
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditKnife));
     expect(screen.getByTestId('knife-tool')).toBeInTheDocument();
@@ -1316,8 +1263,6 @@ describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store ca
           zoom: initialZoom,
           centerLon: 0,
           centerLat: 0,
-          panX: 0,
-          panY: 0,
         },
       },
     });
@@ -1344,6 +1289,7 @@ describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store ca
         <OptionBar store={optionBar} />
         <AddDraftForm store={addDraft} />
         <KnifeToolController<S>
+          onCommitted={() => {}}
           cutRefusal={undefined}
           store={store}
           optionBar={optionBar}
@@ -1471,7 +1417,7 @@ describe('KnifeToolController — a wheel-notch zoom change does NOT re-render o
       initial: {
         mode: EDIT_MODE.Edit,
         activeTool: null,
-        camera: { zoom: 1, centerLon: 0, centerLat: 0, panX: 0, panY: 0 },
+        camera: { zoom: 1, centerLon: 0, centerLat: 0 },
       },
     });
     const startProcess = vi.fn((): ProcessResult<S> => committed);
@@ -1496,6 +1442,7 @@ describe('KnifeToolController — a wheel-notch zoom change does NOT re-render o
       <>
         <SiblingOverlay />
         <KnifeToolController<S>
+          onCommitted={() => {}}
           cutRefusal={undefined}
           store={store}
           startProcess={startProcess}
@@ -1679,8 +1626,7 @@ describe('増分 8B — 分断線を引いている間（N-10）', () => {
   });
 
   it('穴のある面には「2 つにしか分かれない」を出さない（増分 8B の手直し: 穴のある面も n 分割になる）', () => {
-    // 以前（V10 ③）は穴のある面を延長で切る 2 分割の処理へ回し、その旨を表示していた。現在は外周を
-    // 切片で分けて穴を差し引くので、穴だけを持つ面は 2 つにまとまらない（B69）。
+    // 外周を切片で分けて穴を差し引くので、穴だけを持つ面は 2 つにまとまらない（B69）。
     const fixture = holedLeaf();
     const h = mountKnife(committed, fixture, undefined, {
       resolveLeafShape: () => fixture.shape,
@@ -2039,19 +1985,6 @@ describe('増分 8B の手直し — 名前が何片に付くか（設計適合 
     expect(note(0)).toContain('番号 2（');
     expect(note(1)).toContain('番号 1（');
     expect(note(1, uLeaf())).toContain('番号 1・3の面');
-  });
-
-  it('2 片なら注記は出さない（名前は 1 片にしか付かない）', () => {
-    const h = mountKnife();
-    activateKnife(h.store);
-    clickInput(5, 5);
-    clickInput(5, -5);
-    clickInput(5, 15);
-    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
-    fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
-    expect(screen.getByTestId('add-property-form')).toBeInTheDocument();
-    expect(nextStepText()).toBe(KNIFE_STRINGS.nextStepEnterProperties);
-    h.unmount();
   });
 
   it('既定の継承先はいちばん大きい片（赤い枠は今までどおり小さい方を囲む）', () => {

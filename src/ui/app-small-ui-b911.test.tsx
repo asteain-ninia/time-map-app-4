@@ -5,7 +5,6 @@
 
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { DIRECT_DOMAIN_INPUT } from '../domain/affiliation/direct-domain-inputs';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -16,24 +15,13 @@ import { DEFAULT_APP_PREFS } from '../shell/ipc/contract';
 
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { directDomainInputLines } from './property/direct-domain-inputs-impact';
 import { PROPERTY_STRINGS } from './property/messages';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
-
-vi.setConfig({ testTimeout: 30_000 });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 
 afterEach(() => {
   cleanup();
@@ -42,7 +30,7 @@ afterEach(() => {
 
 async function mount(project: DomainProject, select: string, year: number, guide = false): Promise<AppBench> {
   const app = await mountApp(
-    () => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>,
+    latestStore,
     project,
     (bench) => {
       if (guide) Object.assign(bench.api, { readAppPrefs: async () => ({ ...DEFAULT_APP_PREFS, showFirstRunGuide: true }) });
@@ -146,8 +134,7 @@ describe('B915: 一覧で名前を直している間は、最初の案内を出�
     const app = await mount(renamedArea(), 'a', 1000, true);
     await app.click('sidebar-tab-list');
     await app.key('F2');
-    const input = document.querySelector<HTMLInputElement>('[data-testid^="ledger-edit-name"], [data-testid^="ledger-name-input"]')
-      ?? (document.activeElement as HTMLInputElement);
+    const input = screen.getByTestId<HTMLInputElement>('ledger-name-input-a');
     expect(input.tagName).toBe('INPUT');
     // 地物を選んでいる間は、それだけで案内を出さない（B599）。ここでは欄だけが理由になる形を作る。
     act(() => app.store.getState().setActiveFeature(null));

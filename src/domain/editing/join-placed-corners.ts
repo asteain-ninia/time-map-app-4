@@ -1,8 +1,8 @@
-// 利用者が置いた頂点が、隣の面情報の角とちょうど同じ位置に来たら、吸着したのと同じ 1 つの共有頂点にする（要件定義書 §4.7 の
-// 原則 9）。面情報の追加と、頂点・面の移動・辺への頂点の追加・穴と飛び地の追加の、試し当てで通る。
+// 利用者が置いた頂点が、隣の面の角とちょうど同じ位置に来たら、吸着したのと同じ 1 つの共有頂点にする
+// （要件定義書 §4.7 の原則 9）。
 //
-// つなぐのは、その操作で新しくその位置に置いた頂点と、前からそこにある隣の頂点だけ。前から同じ位置に別々にある頂点どうしは
-// つながない（利用者が共有解除（FR-33）で分けた頂点を、勝手につなぎ直さない）。純粋。
+// つなぐのは、その操作で置いた頂点と、前からそこにある隣の頂点だけ。前から別々にある
+// 頂点どうしはつながない（共有解除で分けた頂点を、勝手につなぎ直さない）。
 
 import type { TimeInterval } from '../affiliation/series-intervals';
 import { effectiveEnd } from '../anchor-series';
@@ -10,6 +10,7 @@ import { FEATURE_KIND, referencedVertexIds, isAreaFeature } from '../feature';
 import { samePointKey } from '../geo/seam';
 import type { FeatureId, VertexId } from '../ids';
 import type { DomainProject } from '../persistence/serialize';
+import { LAT_MARGIN_DEG } from '../promotion/mid-edge-contact';
 import type { Calendar } from '../time/calendar';
 import { compare, intervalsOverlap, sortUniqueTimes } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
@@ -23,23 +24,23 @@ import { repointAllAsSnaps, snapTargetTracks, type JoinedPair } from './vertex-r
 import { vertexTracksAfter } from './vertex-track-follow';
 
 /**
- * `candidates` のうち、この確定で新しく置かれた頂点を、`at` の年に同じ位置にある隣の頂点へ付け替える。`at` の年から効く。
+ * `candidates` のうち、この確定で置いた頂点を、`at` の年に同じ位置にある隣の頂点へ付け替える。
+ * `at` の年から効く。
  *
  * 次の頂点はつながない。
- * - 同じ位置に、前からある別々の頂点が 2 つ以上あるもの（どれかを選ぶと、分けてある頂点の一方だけとつながる）。
- * - 重なりの解決で、同じ位置に前からあった別の頂点が、置いた頂点に替わっているもの（つなぐと、分けてある 2 つの頂点が 1 つになる）。
- * - 同じ位置に、置いた別々の頂点が 2 つ以上あるもの（一緒に動かした、分けてある頂点。どちらもつなぐと 1 つになる）。
- * - 同じ輪が両方を引いていて、付け替えると同じ頂点が 2 度並ぶもの（FR-32）。
- * - 置いた頂点か隣の頂点が別の位置へ動く年からの記録。利用者が吸着したなら一緒に動く。
- * - 確定の前の記録で、より新しい年に、置いた頂点と隣の頂点が同じ位置に別々にあるなら、その年からの歴史の錨。
- * - 線情報か点情報も引く頂点（面情報とは共有しない。FR-30）・極の点。
- * - 利用者が前からある頂点へ吸着させたもの。同じ位置の別の頂点へは付け替えない。
- * - それを引く面情報と隣の頂点を引く面情報が重なるもの（`overlaps` が真を返す）。重なりの解決が、削った面の角を残した面の
- *   角へ付け替える（所有者の答え 2026-12-10）ので、先につなぐと残る頂点が変わる。
+ * - 同じ位置に、前からある別々の頂点が 2 つ以上あるもの。
+ * - 重なりの解決で、同じ位置に前からあった別の頂点が、置いた頂点に替わっているもの。つなぐと、
+ *   分けてある 2 つの頂点が 1 つになる。
+ * - 同じ位置に、置いた別々の頂点が 2 つ以上あるもの。
+ * - 同じ輪が両方を引いていて、付け替えると同じ頂点が 2 度並ぶもの。
+ * - 置いた頂点か隣の頂点が、別の位置へ動く年からの記録。
+ * - 確定の前の記録で、より新しい年に、2 つの頂点が同じ位置に別々にあるなら、その年からの錨。
+ * - 線か点も引く頂点（面とは共有しない）と、極の点。
+ * - 利用者が既存の頂点へ吸着させたもの。
+ * - 引いている面どうしが重なるもの（`overlaps` が真）。重なりの解決が、削った面の角を残した面の
+ *   角へ付け替えるので、先につなぐと残る頂点が変わる。
  *
- * 隣は、`at` の年に存在する面情報だけを見る。記録だけがあって存在しない年の角とはつながない。
- *
- * 付け替えが無ければ `after` をそのまま返す。
+ * 隣は、`at` の年に存在する面だけを見る。付け替えが無ければ `after` をそのまま返す。
  */
 export function joinPlacedCorners(
   before: DomainProject,
@@ -52,33 +53,41 @@ export function joinPlacedCorners(
   const placed = newlyPlacedVertices(before.histories, after.histories, candidates, at, calendar);
   if (placed.size === 0) return after;
   const leaves = leavesAt(after.histories, at, calendar);
-  const exists = existsDuring(after.histories, calendar);
+  // 同じ位置の頂点を探すのは、置いた頂点の緯度の範囲だけにする。全部の頂点の位置を文字列にして比べると、頂点の多い
+  // 世界では、小さな穴 1 つの確定でもここが半分を占める。
+  const drawn: { readonly id: VertexId; readonly spot: string }[] = [];
+  let [south, north] = [Infinity, -Infinity];
+  for (const { feature, store } of leaves) {
+    for (const id of new Set(referencedVertexIds(feature))) {
+      const body = placed.has(id) ? getVertex(store, id) : undefined;
+      if (body === undefined || isPole(body.coordinate)) continue;
+      drawn.push({ id, spot: samePointKey(body.coordinate) });
+      south = Math.min(south, body.coordinate.lat - LAT_MARGIN_DEG);
+      north = Math.max(north, body.coordinate.lat + LAT_MARGIN_DEG);
+    }
+  }
+  const inBand = ({ coordinate: { lat } }: Vertex): boolean => lat >= south && lat <= north;
+  const drawnSpots = new Set(drawn.map(({ spot }) => spot));
+  /** 確定の前に、置いた頂点の位置にあった頂点。 */
   const stood = new Set<string>();
   for (const { feature, store } of leavesAt(before.histories, at, calendar)) {
     for (const id of referencedVertexIds(feature)) {
       const body = getVertex(store, id);
-      if (body !== undefined) stood.add(`${id}|${samePointKey(body.coordinate)}`);
-    }
-  }
-  const spotOf = new Map<VertexId, string>();
-  const holders = new Map<VertexId, FeatureId[]>();
-  for (const { feature, store } of leaves) {
-    for (const id of new Set(referencedVertexIds(feature))) {
-      holders.set(id, [...(holders.get(id) ?? []), feature.id]);
-      const body = placed.has(id) ? getVertex(store, id) : undefined;
-      if (body === undefined || isPole(body.coordinate)) continue;
+      if (body === undefined || !inBand(body)) continue;
       const spot = samePointKey(body.coordinate);
-      if (!stood.has(`${id}|${spot}`)) spotOf.set(id, spot);
+      if (drawnSpots.has(spot)) stood.add(`${id}|${spot}`);
     }
   }
+  const spotOf = new Map(drawn.flatMap(({ id, spot }) => (stood.has(`${id}|${spot}`) ? [] : [[id, spot] as const])));
   const spots = new Set(spotOf.values());
+  const exists = existsDuring(after.histories, calendar);
   /** 位置ごとの、前からそこにある隣の頂点。 */
   const standing = new Map<string, Map<VertexId, Vertex>>();
   for (const { feature, store } of leaves) {
     let seen: boolean | undefined;
     for (const id of referencedVertexIds(feature)) {
       const body = spotOf.has(id) ? undefined : getVertex(store, id);
-      if (body === undefined) continue;
+      if (body === undefined || !inBand(body)) continue;
       const spot = samePointKey(body.coordinate);
       if (!spots.has(spot)) continue;
       seen ??= exists(feature, at, null).some(({ start }) => compare(start, at, calendar) === 0);
@@ -86,6 +95,13 @@ export function joinPlacedCorners(
     }
   }
   if (standing.size === 0) return after;
+  const joinable = new Set([...spotOf.keys(), ...[...standing.values()].flatMap((here) => [...here.keys()])]);
+  const holders = new Map<VertexId, FeatureId[]>();
+  for (const { feature } of leaves) {
+    for (const id of new Set(referencedVertexIds(feature))) {
+      if (joinable.has(id)) holders.set(id, [...(holders.get(id) ?? []), feature.id]);
+    }
+  }
   const onOthers = new Set(after.histories.flatMap(({ series }) => series.entries.flatMap(({ anchor }) =>
     anchor.snapshot.features.flatMap((f) => (f.kind === FEATURE_KIND.Leaf ? [] : referencedVertexIds(f))))));
   const known = new Set(leavesAt(before.histories, at, calendar).flatMap(({ feature }) => referencedVertexIds(feature)));
@@ -126,10 +142,9 @@ export function joinPlacedCorners(
 }
 
 /**
- * 提案 `snapshot` を確定した記録 `committed` で、番号が替わった頂点の古い番号→新しい番号の対応。動かした頂点と
- * 吸着した頂点の対応（{@link vertexRenamesOfSnapshot}）に、確定の中で同じ位置の隣の頂点に置き換わった分
- * （{@link joinPlacedCorners} と重なりの解決）を加えたもの。UI で選択中の頂点の選択を維持するために参照する。変更が
- * 無ければ undefined。
+ * 提案 `snapshot` を確定した記録 `committed` での、元の番号 → 新しい番号。
+ * {@link vertexRenamesOfSnapshot} に、確定の中で同じ位置の隣の頂点に替わった分を加える。
+ * 画面の選択を保つために使う。変わらなければ undefined。
  */
 export function vertexRenamesOfCommit(
   snapshot: FeatureSnapshot,
@@ -175,7 +190,7 @@ function spansAtSpots(histories: DomainProject['histories'], spots: ReadonlyMap<
 }
 
 /**
- * 頂点の組ごとに、`at` より新しい歴史の錨のうち、置いた頂点と隣の頂点が同じ年に同じ位置へ別々に存在する最初の錨の年
+ * 頂点の組ごとに、`at` より新しい錨のうち、2 つの頂点が同じ年に同じ位置に別々にある、最初の錨の年
  * （置いた頂点の側）。
  */
 function apartYears(

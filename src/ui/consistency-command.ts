@@ -1,8 +1,7 @@
-// 確定の取り消し単位（U12）: 前後のルートから地物の増減と記録が変わった地物を数え、ルートを丸ごと
-// 入れ替える 1 つのコマンドにする。確定の結び付け処理（`consistency-binding.ts`）と全部の年の削除が
-// 使う。
+// 確定を取り消しの 1 回分にする。確定の前後の記録から、増えた・減った・変わった地物を数え、
+// 記録を丸ごと入れ替えるコマンドを作る。
 
-import { createStateSwapCommand, defineCommandKind, type Command } from '../domain/command/index';
+import { createStateSwapCommand, type Command } from '../domain/command/index';
 import { createCommandResult, type CommandResult } from '../domain/command/result';
 import type { DomainId, FeatureId } from '../domain/ids';
 import type { AnchorEntry } from '../domain/anchor-series';
@@ -10,16 +9,11 @@ import { referencedVertexIds } from '../domain/feature';
 import { getVertex } from '../domain/vertex';
 import { compare as compareTime } from '../domain/time/normalized';
 import { coordinatesEqual } from '../domain/coordinate';
-import type { TimePoint } from '../domain/time/time-point';
+import type { TimeValue } from '../domain/time/time-point';
 import { featuresEqual } from '../domain/persistence/serialize';
 import { type DomainRoot, calendar } from './consistency-context';
 
-const LIVE_COMMIT_KIND = defineCommandKind('u44-live-commit');
-
-/**
- * 確定経路ごとの `makeCommand` を作る。ポートの形（baseline / finalState / touched）は
- * U13 の契約なので変えず、label だけを束ねの側で固定する。
- */
+/** 操作名を決めて、`makeCommand` を作る。 */
 export function labelledMakeCommand(
   label: string,
 ): (baseline: DomainRoot, finalState: DomainRoot, touched: readonly FeatureId[]) => Command<DomainRoot> {
@@ -27,12 +21,10 @@ export function labelledMakeCommand(
 }
 
 /**
- * どこかの年の錨に居る地物の id（系列の持ち主と、錨に載っている地物）。
+ * どこかの年の歴史の錨にある地物の id。
  *
- * **地物の増減は地物の id で数える**（増分 7 の手直し 2 回目 / 設計適合 指摘 2）。旧版は系列の id の差で数えて
- * いたので、系列の数と地物の数がずれる形（下位領域の記録が上位領域の錨の中にあった頃の、所属変更で系列が 1 本
- * 増える形）で、取り消しのたびに選択が外れていた。母集合は `App` の `liveFeatureIds`（決定 (10)）と同じ
- * 「どこかの年に居る地物」。
+ * 地物の増減は、系列ではなく地物の id で数える。系列の数と地物の数は同じとは限らず、
+ * 系列で数えると、取り消すたびに選択が外れることがある。
  */
 function featureIdsInHistories(root: DomainRoot): Set<FeatureId> {
   const ids = new Set<FeatureId>();
@@ -45,11 +37,11 @@ function featureIdsInHistories(root: DomainRoot): Set<FeatureId> {
   return ids;
 }
 
-/** 前後で書き換わった錨から、記録が変わった地物だけを集める（B387）。 */
+/** 前後で書き換わった錨から、記録が変わった地物だけを集める。 */
 export function changedHistoryFeatureIds(baseline: DomainRoot, finalState: DomainRoot): Set<FeatureId> {
   const changed = new Set<FeatureId>();
   const priorById = new Map(baseline.histories.map((history) => [history.featureId, history]));
-  const timesEqual = (a: TimePoint | null, b: TimePoint | null): boolean =>
+  const timesEqual = (a: TimeValue | null, b: TimeValue | null): boolean =>
     a === b || (a !== null && b !== null && compareTime(a, b, calendar) === 0);
   const compareEntry = (owner: FeatureId, a: AnchorEntry | undefined, b: AnchorEntry | undefined): void => {
     if (a === b) return;
@@ -98,18 +90,10 @@ export function changedHistoryFeatureIds(baseline: DomainRoot, finalState: Domai
 }
 
 /**
- * U12 — wrap the net change (baseline → finalState) as ONE indivisible command
- * (single undo unit, FR-73 / FR-94). The orchestrator hands the baseline and
- * final state plus the touched feature ids; the command is a whole-state swap
- * (the domain root is immutable, so execute returns the captured final and undo
- * restores the captured baseline — a deterministic replay, 教訓 5.20).
+ * 確定の前後の違いを、1 つのコマンドにする。記録は書き換えないので、前と後の記録を
+ * 入れ替えるだけでよい。
  *
- * `label` は **確定経路ごとに違う**（{@link labelledMakeCommand}）。以前はこの関数を
- * 共有する 6 つの束ね（追加・素性の変更・分割・穴あけ・結合・所属変更）が揃って
- * `'edit'` を入れていたため、面を 1 つ追加しただけで状態行に「素性の変更を行いました」と
- * 出て、**何をしたのかが読み取れなかった**（実データで確認）。値は
- * `shell/command-result.ts` の {@link UI_COMMAND_LABEL} が唯一の定義箇所で、同じ
- * module の写像表が画面へ出す日本語を決める（教訓 5.51 出口 1 か所で写像する）。
+ * `label` は操作ごとに違う値にする。同じにすると、ステータスバーを見ても何をしたのか分からない。
  */
 function makeCommand(
   baseline: DomainRoot,
@@ -122,45 +106,34 @@ function makeCommand(
   const created = new Set<DomainId>();
   const survived = new Set<DomainId>();
   const deleted = new Set<DomainId>();
-  // 分割で生まれる非継承側など、提案にない増減も履歴の地物 id の差から拾う。
-  // 前後に残る地物では、記録が変わったもの（共有頂点の座標だけが変わる隣も含む）と、
-  // 明示された操作対象（提案の地物・記録が変わらない競合解決の参加者も含む）を数える。
+  // 分割でできた地物のように、案に無い増減も拾う。前後に残る地物では、記録が変わったもの
+  // （共有頂点の座標だけが変わった隣も含む）と、操作の対象を数える。
   for (const id of finalIds) {
     if (!baselineIds.has(id)) created.add(id);
   }
   for (const id of changedHistoryFeatureIds(baseline, finalState)) {
     if (baselineIds.has(id) && finalIds.has(id)) survived.add(id);
   }
-  // ring-edit deletion-ghost fix (整合レビュー): report ids that were in the baseline
-  // histories but are GONE from the final histories as `deleted`, symmetric to the
-  // created delta above. This shared command path is also the ring-edit confirm path,
-  // where a last-territory delete removes the leaf's history wholesale; without a
-  // `deleted` set reresolveAfterStructureChange Step 1 could not drop the removed leaf
-  // from the selection and it lingered as a ghost activeFeature (createDeleteFeature
-  // CommandForRoot already warned about exactly this omission). merge (N→1 folds the
-  // N targets away) / split / reparent see the SAME derivation: an id gone from the
-  // final histories is genuinely deleted, so reporting it is correct for every path —
-  // merge still promotes its resultFeatureId via the caller's `preference` (Step 2),
-  // which runs AFTER the deleted-prune (Step 1), so the merged result stays selected.
+  // 確定で無くなった地物も数える。数えないと、消えた地物が選択に残る。
   for (const id of baselineIds) {
     if (!finalIds.has(id)) deleted.add(id);
   }
   for (const id of touched) {
     if (!created.has(id) && !deleted.has(id) && finalIds.has(id)) survived.add(id);
   }
-  // The full touched set = every id that participated (created ∪ survived ∪ deleted).
+  // 関わった地物のすべて。
   const touchedSet: ReadonlySet<DomainId> = new Set<DomainId>([
     ...created,
     ...survived,
     ...deleted,
   ]);
-  // 取り消しは対称である（教訓 5.23）。作成されたものは消え、削除されたものは戻るため、選択状態を再評価する
-  // 際に消えた id を外し、戻った id を選び直せる（{@link createStateSwapCommand}）。
+  // 取り消しは、確定の逆にする。できた地物は消え、消えた地物は戻るので、選択を直すときに使う
+  // （{@link createStateSwapCommand}）。
   const forward: CommandResult = createCommandResult({
     created,
     survived,
     deleted,
     touched: touchedSet,
   });
-  return createStateSwapCommand(LIVE_COMMIT_KIND, label, baseline, finalState, forward);
+  return createStateSwapCommand(label, baseline, finalState, forward);
 }

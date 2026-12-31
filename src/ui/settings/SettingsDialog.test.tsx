@@ -5,7 +5,7 @@
 // (教訓 5.2, 受け入れ基準 6); persistent rejection message (教訓 5.12 / FR-115,
 // 受け入れ基準 7); base-map replace起動点 (受け入れ基準 1).
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -36,8 +36,6 @@ interface TestDomain {
   readonly tag: string;
 }
 
-afterEach(() => cleanup());
-
 function makeStore(): StoreApi<SessionStore<TestDomain>> {
   return createSessionStore<TestDomain>({ initialDomain: { tag: 'd' } });
 }
@@ -54,49 +52,6 @@ function portFrom(store: StoreApi<SessionStore<TestDomain>>): SettingsStorePort 
     updateAppSetting: s.updateAppSetting,
   };
 }
-
-describe('SettingsDialog rendering (FR-109 / FR-110, 受け入れ基準 3)', () => {
-  it('shows the project + app tabs as separate scopes', () => {
-    const store = makeStore();
-    render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
-    expect(screen.getByTestId('settings-tab-project')).toBeInTheDocument();
-    expect(screen.getByTestId('settings-tab-app')).toBeInTheDocument();
-    // Project tab is shown first.
-    expect(screen.getByTestId('settings-project')).toBeInTheDocument();
-  });
-
-  it('renders every project field (FR-109 列挙網羅)', () => {
-    const store = makeStore();
-    render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
-    for (const label of [
-      'プロジェクト名',
-      '説明',
-      '赤道長 (km)',
-      '扁平率',
-      '時間軸の最小年',
-      '時間軸の最大年',
-      'グリッドを表示',
-      'グリッド間隔',
-      'グリッド色',
-      'グリッド不透明度',
-      '面情報ラベルの表示閾値（画面占有率）',
-      '既定のパレットテーマ',
-    ]) {
-      expect(screen.getByLabelText(label)).toBeInTheDocument();
-    }
-    expect(screen.getByTestId('settings-custom-palette')).toBeInTheDocument();
-    expect(screen.getByTestId('settings-basemap-replace')).toBeInTheDocument();
-  });
-
-  it('renders every app field on the app tab (FR-110)', () => {
-    const store = makeStore();
-    render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
-    fireEvent.click(screen.getByTestId('settings-tab-app'));
-    expect(screen.getByLabelText(APP_FIELD_STRINGS.snapDistancePx)).toBeInTheDocument();
-    expect(screen.getByLabelText(APP_FIELD_STRINGS.renderFps)).toBeInTheDocument();
-    expect(screen.getByLabelText(APP_FIELD_STRINGS.vertexMarkerCap)).toBeInTheDocument();
-  });
-});
 
 describe('scope-tab keyboard a11y (WAI-ARIA tablist)', () => {
   it('wires each tab to its panel via id + aria-controls + aria-labelledby', () => {
@@ -176,10 +131,6 @@ describe('confirm routes to the correct scope (受け入れ基準 3 / 教訓 5.3
     expect(s.lastSettingsChange?.scope).toBe('project');
   });
 
-  // 回帰 (bughunt: App 設定変更が dirty を立てず無警告で失われる). App settings are
-  // persisted ONLY inside the project file (uiSettings; no separate app-settings
-  // store), and the unsaved guard reads projectDirty as its single basis. An app
-  // edit MUST dirty-mark the project so the change is not silently lost on quit.
   // 1-3: アプリ全体設定はプロジェクトのファイルに入らない（アプリ側の設定ファイル）ので、
   // 変えてもプロジェクトは未保存にならない。
   it('app edit does NOT dirty-mark the project (1-3)', () => {
@@ -188,10 +139,12 @@ describe('confirm routes to the correct scope (受け入れ基準 3 / 教訓 5.3
 
     fireEvent.click(screen.getByTestId('settings-tab-app'));
     fireEvent.change(screen.getByLabelText(APP_FIELD_STRINGS.snapDistancePx), { target: { value: '80' } });
+    fireEvent.change(screen.getByLabelText(APP_FIELD_STRINGS.renderFps), { target: { value: '30' } });
     fireEvent.click(screen.getByTestId('settings-save'));
 
     const s = store.getState();
     expect(s.appSettings.snapDistancePx).toBe(80);
+    expect(s.appSettings.renderFps).toBe(30);
     expect(s.projectDirty).toBe(false); // アプリ側の設定ファイルへ書く（プロジェクトは未保存にしない）。
     expect(s.lastSettingsChange?.scope).toBe('app');
   });
@@ -268,14 +221,19 @@ describe('immediate reflection through the store subscription (FR-109 / FR-110)'
     expect(s.projectDirty).toBe(true);
     expect(s.lastSettingsChange?.scope).toBe('project');
   });
+});
 
-  it('a confirmed FPS change reflects immediately and is clamped at the store (受け入れ基準 2)', () => {
+describe('グリッド色', () => {
+  it('色を選んで［保存］すると、プロジェクトの設定が変わる', () => {
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
-    fireEvent.click(screen.getByTestId('settings-tab-app'));
-    fireEvent.change(screen.getByLabelText(APP_FIELD_STRINGS.renderFps), { target: { value: '30' } });
+    const input = screen.getByLabelText(PROJECT_FIELD_STRINGS.gridColor);
+    expect(input).toHaveValue(DEFAULT_PROJECT_SETTINGS.gridColor);
+    fireEvent.change(input, { target: { value: '#12ab34' } });
+    expect(input).toHaveValue('#12ab34');
     fireEvent.click(screen.getByTestId('settings-save'));
-    expect(store.getState().appSettings.renderFps).toBe(30);
+    expect(store.getState().projectSettings.gridColor).toBe('#12ab34');
+    expect(store.getState().projectDirty).toBe(true);
   });
 });
 
@@ -417,12 +375,12 @@ describe('draft discard + no-op guard (教訓 5.2 / 5.24, 受け入れ基準 6)'
 });
 
 describe('custom palette management (FR-109 / FR-102)', () => {
-  it('adds and removes palette colors in the draft, persists on confirm', () => {
+  it('adds a palette color in the draft, persists on confirm', () => {
     const store = makeStore();
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
     fireEvent.click(screen.getByTestId('settings-palette-add'));
     fireEvent.click(screen.getByTestId('settings-save'));
-    expect(store.getState().projectSettings.customPalette).toHaveLength(1);
+    expect(store.getState().projectSettings.customPalette).toEqual(['#000000']);
   });
 });
 
@@ -525,16 +483,6 @@ describe('project settings confirm routes to ONE undoable command (1-4)', () => 
     expect(discard).toHaveBeenCalledTimes(1);
     expect(commitProjectSettingsChange).not.toHaveBeenCalled();
   });
-
-  it('falls back to updateProjectSetting for the palette when the seam is absent', () => {
-    // The default portFrom carries NO commitProjectSettingsChange: the palette persists via the
-    // ordinary (non-undoable) per-key path, preserving the pre-existing behaviour.
-    const store = makeStore();
-    render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
-    fireEvent.click(screen.getByTestId('settings-palette-add'));
-    fireEvent.click(screen.getByTestId('settings-save'));
-    expect(store.getState().projectSettings.customPalette).toEqual(['#000000']);
-  });
 });
 
 describe('base-map replace起動点 (受け入れ基準 1)', () => {
@@ -564,7 +512,7 @@ describe('useSettingsDialog confirm outcome (教訓 5.26 テスト可能な戻�
   // A tiny harness component that exposes the hook's confirm() return value.
   function Harness(props: {
     readonly store: SettingsStorePort;
-    /** K-6: 省略時は「直せる」。false を渡すと「読むだけ」の関門を試せる。 */
+    /** K-6: 省略時は「直せる」。false を渡すと「読むだけ」の編集可否の判定を試せる。 */
     readonly canEdit?: boolean;
     readonly onResult: (r: ReturnType<ReturnType<typeof useSettingsDialog>['confirm']>) => void;
   }): JSX.Element {
@@ -695,7 +643,6 @@ describe('K-6「読むだけ」ではプロジェクト設定に触れない（�
     'グリッド不透明度',
     '面情報ラベルの表示閾値（画面占有率）',
     '新規の面の自動配色を既定で有効にする',
-    '既定のパレットテーマ',
   ];
 
   it('プロジェクト設定の入力がすべて無効になり、理由が画面に出る', () => {

@@ -19,19 +19,14 @@
 // ⚠️ 正準ファイルはアプリで直接開かない（教訓 5.48）。必ず一時コピーを開く。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Page } from '@playwright/test';
 
 import { launchAppWithProject, leaveViewMode, openPropertySection, projectStats } from '../helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import type { Finding } from './findings';
 
 /** 集約地物の名前（実データで 60 州を束ねている側）。 */
 const AGGREGATE_NAME = 'デーレ共和国';
@@ -39,11 +34,6 @@ const AGGREGATE_NAME = 'デーレ共和国';
 const DIRECT_DOMAIN_SUFFIX = '直轄領';
 /** 組み替えに使う下位領域の件数（60 件全部を回すと 1 本の spec が長くなりすぎる）。 */
 const SAMPLE_SIZE = 5;
-
-interface Finding {
-  readonly tag: string;
-  readonly detail: string;
-}
 
 /** 一覧を平らにして名前で絞り込む（後始末はしない ―― 呼んだ側が続けて使う）。 */
 async function filterList(page: Page, needle: string): Promise<void> {

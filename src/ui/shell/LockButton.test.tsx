@@ -1,5 +1,4 @@
-// 鍵のボタン（設計書 §C.1 の 4 / §H.2）の単体テスト。増分 5 の手直し D1 で、
-// レールの一番上からアプリバーの 96px 枠へ引っ越した部品である。
+// 編集ロックのボタン（設計書 §C.1 の 4 / §H.2）の単体テスト。
 //
 // **寸法そのものはここでは測らない。** jsdom はレイアウトを計算せず矩形が常に 0 なので、
 // px を測ると中身が何であっても一致して「永久に緑」になる（開発ガイド §5.49）。
@@ -28,7 +27,7 @@ function makeStore(mode: EditMode = EDIT_MODE.View): StoreApi<SessionStore<S>> {
 describe('LockButton（鍵 1 個）', () => {
   it('状態で文字が入れ替わり、押されている印は「閉じている」ときに立つ', () => {
     const store = makeStore(EDIT_MODE.View);
-    render(<LockButton store={store} />);
+    render(<LockButton store={store} onSetLocked={(locked) => setShellLocked(store, locked)} />);
     const btn = screen.getByTestId('mode-view');
     expect(btn).toHaveTextContent(LOCK_LABELS.locked);
     expect(btn).toHaveAttribute('aria-pressed', 'true');
@@ -40,7 +39,7 @@ describe('LockButton（鍵 1 個）', () => {
 
   it('押すと読むだけ ⇄ 直せるを往復する（K-6 の唯一の判定点）', () => {
     const store = makeStore(EDIT_MODE.View);
-    render(<LockButton store={store} />);
+    render(<LockButton store={store} onSetLocked={(locked) => setShellLocked(store, locked)} />);
     const btn = screen.getByTestId('mode-view');
 
     fireEvent.click(btn);
@@ -57,7 +56,7 @@ describe('LockButton（鍵 1 個）', () => {
     const store = makeStore(EDIT_MODE.Edit);
     let resume: DraftContinuation | undefined;
     store.getState().addDraftGate((proceed) => { resume = proceed; return true; });
-    render(<LockButton store={store} />);
+    render(<LockButton store={store} onSetLocked={(locked) => setShellLocked(store, locked)} />);
     fireEvent.click(screen.getByTestId('mode-view'));
     expect(store.getState().mode).toBe(EDIT_MODE.Edit);
     expect(resume).toBeDefined();
@@ -96,12 +95,11 @@ describe('LockButton（鍵 1 個）', () => {
   );
 
   it('ツールチップを一切持たない（設計書 §H.2 / U-9 / HB-16）', () => {
-    render(<LockButton store={makeStore()} />);
+    render(<LockButton store={makeStore()} onSetLocked={() => {}} />);
     const btn = screen.getByTestId('mode-view');
     // 吹き出しの包みも…
     expect(btn.closest('.tooltip')).toBeNull();
-    // …ネイティブのツールチップ（`title`）も付けない。増分 5b の実装には `title` が残っていて、
-    // 設計書 §H.2 と食い違っていた（手直し D1 で外した）。
+    // …ネイティブのツールチップ（`title`）も付けない（設計書 §H.2）。
     expect(btn).not.toHaveAttribute('title');
   });
 });

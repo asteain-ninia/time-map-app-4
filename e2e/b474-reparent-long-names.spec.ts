@@ -2,29 +2,15 @@
 // スクロールバーが表示されていた。行き先の選び方ごとに、中身が画面の幅に収まることを実寸で確認する。B502:
 // 行の中で省略した候補の名前は、一覧の行と同じく `title` で全文を表示し、選ぶと予告の文にも全文が出る。
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
 import { aggregate, history, leafTile } from '../src/domain/deletion/fixtures';
 import type { Feature } from '../src/domain/feature';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 
 import { enterEditMode, jumpToYear, launchApp, loadProject } from './helpers';
-
-const NAMES = {
-  '日本語 40 字': '東方辺境諸侯領連合王国及び北部高原自治都市同盟共同統治地域特別行政管区第七番区画',
-  '区切りの無い英数字 80 字': 'Abcdefghij'.repeat(8),
-} as const;
-
-const SIZES = [
-  { width: 1280, height: 800 },
-  { width: 1024, height: 700 },
-  { width: 800, height: 600 },
-] as const;
+import { writeProjectFile } from './fixtures/project-file';
+import { LONG_NAMES, WINDOW_SIZES } from './fixtures/window-fit';
 
 /** 最上位の末端 f と、下位領域を 1 つずつ持つ集約地物 s・w。名前は全部長い。 */
 function writeProject(name: string): string {
@@ -35,25 +21,15 @@ function writeProject(name: string): string {
   const a = leafTile('a', -40, -20, 30, 40, 's');
   const e = leafTile('e', 10, -20, 30, 40, 'w');
   const f = leafTile('f', -10, -20, 10, 40);
-  const path = test.info().outputPath('long-names.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(
-    path,
-    buildTmap({
-      manifest: serialize({
-        ...buildEmptyProject(),
-        histories: [
-          history('s', [{ year: 1000, features: [named(aggregate('s'))], vertices: [] }]),
-          history('a', [{ year: 1000, features: [named(a.feature)], vertices: a.vertices }]),
-          history('w', [{ year: 1000, features: [named(aggregate('w'))], vertices: [] }]),
-          history('e', [{ year: 1000, features: [named(e.feature)], vertices: e.vertices }]),
-          history('f', [{ year: 1000, features: [named(f.feature)], vertices: f.vertices }]),
-        ],
-      }),
-      baseMapImage: new Uint8Array(),
-    }),
-  );
-  return path;
+  return writeProjectFile('long-names.gimoza', {
+    histories: [
+      history('s', [{ year: 1000, features: [named(aggregate('s'))], vertices: [] }]),
+      history('a', [{ year: 1000, features: [named(a.feature)], vertices: a.vertices }]),
+      history('w', [{ year: 1000, features: [named(aggregate('w'))], vertices: [] }]),
+      history('e', [{ year: 1000, features: [named(e.feature)], vertices: e.vertices }]),
+      history('f', [{ year: 1000, features: [named(f.feature)], vertices: f.vertices }]),
+    ],
+  });
 }
 
 /** 画面の横のはみ出し。候補の一覧の中で省略される名前は、切られて見えないので数えない。 */
@@ -70,7 +46,7 @@ async function sideways(page: Page): Promise<{ readonly hidden: number; readonly
   });
 }
 
-for (const [label, name] of Object.entries(NAMES)) {
+for (const [label, name] of Object.entries(LONG_NAMES)) {
   test(`B474: 長い名前（${label}）でも、所属を変える画面が横にはみ出さない`, async () => {
     test.setTimeout(120_000);
     const path = writeProject(name);
@@ -112,7 +88,7 @@ for (const [label, name] of Object.entries(NAMES)) {
       };
       for (const [choice, pick] of Object.entries(choices)) {
         await pick();
-        for (const size of SIZES) {
+        for (const size of WINDOW_SIZES) {
           await page.setViewportSize(size);
           expect(await sideways(page), `${choice} ${String(size.width)}x${String(size.height)}`).toEqual({
             hidden: 0,

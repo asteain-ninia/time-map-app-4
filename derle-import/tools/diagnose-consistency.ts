@@ -1,4 +1,5 @@
-// 生成 .gimoza の checkConsistency 不整合の詳細を出力する (vite-node で実行)。
+// 作った .gimoza を読み込みの検査に掛け、食い違いの詳細を出す。
+//
 //   npx vite-node derle-import/tools/diagnose-consistency.ts -- derle-world-full.gimoza
 
 import { readFileSync } from 'node:fs';

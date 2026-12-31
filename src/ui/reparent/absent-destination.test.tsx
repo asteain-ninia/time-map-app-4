@@ -34,12 +34,8 @@ import { absentAggregates, existenceIndexOf, existenceIntervals } from '../../do
 import { buildForest } from '../../domain/hierarchy/forest';
 import { checkHierarchyOverTime } from '../../domain/persistence/consistency';
 import {
-  PARSE_OUTCOME,
   checkConsistency,
-  manifestToProject,
-  parseManifest,
   projectsEqual,
-  serialize,
   type DomainProject,
   type FeatureHistory,
 } from '../../domain/persistence/index';
@@ -47,55 +43,35 @@ import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { collectRawIds } from '../../domain/promotion/materialize-over-time';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
-import type { Vertex } from '../../domain/vertex';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
+import { project } from '../fixtures-project';
+import { histOfSingles, reopen } from '../fixtures-records';
 import { featuresAt, recordedFeaturesAt, verticesAt } from '../live-lookup';
 
 import { reparentCarryNotice } from './carry-notice';
 import { REPARENT_FLOW, useReparentTool } from './useReparentTool';
 import { childIdsIn } from '../../domain/hierarchy/fixtures-existence';
-import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const Y = timePointYear;
-
-function own(id: string, records: ReadonlyArray<readonly [number, Feature, readonly Vertex[]]>): FeatureHistory {
-  return {
-    featureId: fid(id),
-    series: {
-      entries: records.map(([start, feature, vertices]) =>
-        createAnchorEntry(anchorOf(`anc-${id}-${String(start)}`, [feature], vertices), Y(start), null),
-      ),
-    },
-  };
-}
-
-function project(histories: readonly FeatureHistory[]): DomainProject {
-  return {
-    histories,
-    settings: { calendarId: 'gregorian', gridSpacingDeg: 10, snapDistancePx: 50, autoColorDefault: true },
-    baseMap: { source: 's', meta: { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 } },
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
-}
 
 /** 国 R の省 1〜3 が 1949 年に全部 P の下へ移った後も、R の記録が続いている形。P にはもとからの省 PA が居る。 */
 function republic(): DomainProject {
   const s = (n: number, parent: string) => leafTile(`S${String(n)}`, n * 10, 0, 10, 10, parent);
   const pa = leafTile('PA', 0, 20, 10, 10, 'P');
   return project([
-    own('R', [
+    histOfSingles('R', [
       [1900, aggregate('R'), []],
       [1949, aggregate('R'), []],
     ]),
-    own('P', [
+    histOfSingles('P', [
       [1900, aggregate('P'), []],
       [1949, aggregate('P'), []],
     ]),
-    own('PA', [[1900, pa.feature, pa.vertices]]),
+    histOfSingles('PA', [[1900, pa.feature, pa.vertices]]),
     ...[1, 2, 3].map((n) =>
-      own(`S${String(n)}`, [
+      histOfSingles(`S${String(n)}`, [
         [1900, s(n, 'R').feature, s(n, 'R').vertices],
         [1949, s(n, 'P').feature, s(n, 'P').vertices],
       ]),
@@ -107,10 +83,10 @@ function republic(): DomainProject {
 function nested(): DomainProject {
   const l = leafTile('L', 0, 0, 10, 10, 'P');
   return project([
-    own('P', [[1900, aggregate('P'), []]]),
-    own('B', [[1900, aggregate('B', 'P'), []]]),
-    own('A', [[1900, aggregate('A', 'B'), []]]),
-    own('L', [[1900, l.feature, l.vertices]]),
+    histOfSingles('P', [[1900, aggregate('P'), []]]),
+    histOfSingles('B', [[1900, aggregate('B', 'P'), []]]),
+    histOfSingles('A', [[1900, aggregate('A', 'B'), []]]),
+    histOfSingles('L', [[1900, l.feature, l.vertices]]),
   ]);
 }
 
@@ -133,25 +109,25 @@ function union(): DomainProject {
   });
   return project([
     until1500('F', f),
-    own('G', [[2500, g.feature, g.vertices]]),
+    histOfSingles('G', [[2500, g.feature, g.vertices]]),
     until1500('H', h),
-    own('J', [[2500, j.feature, j.vertices]]),
-    own('S', [[1000, s.feature, s.vertices]]),
-    own('S2', [[1000, s2.feature, s2.vertices]]),
-    own('A', [[1000, a.feature, a.vertices]]),
-    own('TT', [[1000, tt.feature, tt.vertices]]),
-    own('P', [[1000, aggregate('P'), []]]),
-    own('R', [
+    histOfSingles('J', [[2500, j.feature, j.vertices]]),
+    histOfSingles('S', [[1000, s.feature, s.vertices]]),
+    histOfSingles('S2', [[1000, s2.feature, s2.vertices]]),
+    histOfSingles('A', [[1000, a.feature, a.vertices]]),
+    histOfSingles('TT', [[1000, tt.feature, tt.vertices]]),
+    histOfSingles('P', [[1000, aggregate('P'), []]]),
+    histOfSingles('R', [
       [1000, aggregate('R', 'P'), []],
       [1500, aggregate('R', 'P'), []],
       [2500, aggregate('R', 'P'), []],
     ]),
-    own('Q', [
+    histOfSingles('Q', [
       [1000, aggregate('Q', 'P'), []],
       [1500, aggregate('Q', 'P'), []],
       [2500, aggregate('Q', 'P'), []],
     ]),
-    own('T', [[1000, aggregate('T'), []]]),
+    histOfSingles('T', [[1000, aggregate('T'), []]]),
   ]);
 }
 
@@ -176,13 +152,6 @@ function said(root: DomainProject): string[] {
   ].sort();
 }
 
-/** 保存 → 開き直し。 */
-function reopen(root: DomainProject): DomainProject {
-  const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
-  if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(parsed.outcome);
-  return manifestToProject(parsed.manifest);
-}
-
 /**
  * 確定後の記録 `next` について、3 つの検査の指摘が確定前 `before` より増えないこと、保存して開き直しても同じ
  * 記録であり開いたときの指摘も増えないこと（開き直したときに修復を求められる状態を作らない。問 19）。
@@ -202,6 +171,7 @@ function mountTool(initial: DomainProject, year: number) {
   const binding = createLiveAffiliationBinding({ getRoot: () => root });
   const hook = renderHook(() =>
     useReparentTool<DomainRoot>({
+      onCommitted: () => {},
       resolveFeatures: () => featuresAt(root, Y(year)),
       resolveRecordedFeatures: () => recordedFeaturesAt(root, Y(year)),
       resolveStore: () => verticesAt(root, Y(year)),
@@ -317,14 +287,14 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
   it('同じ連合 P の中で、国 N の最後の州を存在しない国の下へ移すと、N だけが存在しなくなり、P は行き先を下位領域に持って残る', () => {
     const l = leafTile('L', 0, 0, 10, 10, 'N');
     const root = project([
-      own('P', [
+      histOfSingles('P', [
         [1900, aggregate('P'), []],
         [1970, aggregate('P'), []],
       ]),
-      own('N', [[1900, aggregate('N', 'P'), []]]),
-      own('B', [[1900, aggregate('B', 'P'), []]]),
-      own('A', [[1900, aggregate('A', 'B'), []]]),
-      own('L', [[1900, l.feature, l.vertices]]),
+      histOfSingles('N', [[1900, aggregate('N', 'P'), []]]),
+      histOfSingles('B', [[1900, aggregate('B', 'P'), []]]),
+      histOfSingles('A', [[1900, aggregate('A', 'B'), []]]),
+      histOfSingles('L', [[1900, l.feature, l.vertices]]),
     ]);
     const tool = mountTool(root, 1950);
     act(() => tool.hook.result.current.start());
@@ -350,11 +320,11 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     // P（存在）＞ B（存在しない）＞ A・X（どちらも存在しない）。L を A へ移す。B の記録（子の並び [A, X]）はそのまま。
     const l = leafTile('L', 0, 0, 10, 10, 'P');
     const root = project([
-      own('P', [[1900, aggregate('P'), []]]),
-      own('B', [[1900, aggregate('B', 'P'), []]]),
-      own('A', [[1900, aggregate('A', 'B'), []]]),
-      own('X', [[1900, aggregate('X', 'B'), []]]),
-      own('L', [[1900, l.feature, l.vertices]]),
+      histOfSingles('P', [[1900, aggregate('P'), []]]),
+      histOfSingles('B', [[1900, aggregate('B', 'P'), []]]),
+      histOfSingles('A', [[1900, aggregate('A', 'B'), []]]),
+      histOfSingles('X', [[1900, aggregate('X', 'B'), []]]),
+      histOfSingles('L', [[1900, l.feature, l.vertices]]),
     ]);
     const historyOf = (r: DomainProject, id: string) => r.histories.find((h) => h.featureId === fid(id));
     const tool = mountTool(root, 1950);
@@ -377,10 +347,10 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
     const s = leafTile('S', 0, 0, 10, 10, 'P');
     const l = leafTile('L', 20, 0, 10, 10);
     const root = project([
-      own('R', [[1900, aggregate('R', 'P'), []]]),
-      own('P', [[1900, aggregate('P'), []]]),
-      own('S', [[1900, s.feature, s.vertices]]),
-      own('L', [[1900, l.feature, l.vertices]]),
+      histOfSingles('R', [[1900, aggregate('R', 'P'), []]]),
+      histOfSingles('P', [[1900, aggregate('P'), []]]),
+      histOfSingles('S', [[1900, s.feature, s.vertices]]),
+      histOfSingles('L', [[1900, l.feature, l.vertices]]),
     ]);
     const historyOf = (r: DomainProject, id: string) => r.histories.find((h) => h.featureId === fid(id));
     const tool = mountTool(root, 1950);
@@ -401,7 +371,7 @@ describe('所属変更: その年に存在しない集約地物を行き先に�
   it('選んでいない存在しない集約地物の記録は、確定で変わらない', () => {
     // R のほかに、下位領域の無い集約地物 Q が居る。省 3 を R へ移しても、Q の記録はそのまま。
     const base = republic();
-    const root = project([...base.histories, own('Q', [[1900, aggregate('Q'), []]])]);
+    const root = project([...base.histories, histOfSingles('Q', [[1900, aggregate('Q'), []]])]);
     const qBefore = root.histories.find((h) => h.featureId === fid('Q'));
     const tool = mountTool(root, 1955);
     act(() => tool.hook.result.current.start());

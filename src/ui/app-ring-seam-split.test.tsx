@@ -2,32 +2,22 @@
 // 分けて打っても、［180度中心］で続けて打ったときと同じ記録になる。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { FEATURE_KIND } from '../domain/feature';
-import { checkConsistency, type DomainProject } from '../domain/persistence/index';
+import { checkConsistency } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { getVertex } from '../domain/vertex';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import { LONGITUDE_SHIFT_TEXT } from './map/strings';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -41,7 +31,7 @@ const ENCLAVE: readonly Point[] = [[177, -3], [183, -3], [183, 3], [177, 3]];
 /** 170〜190 度の面に、穴と穴の中の飛び地を順に打って、輪ごとの種類と座標を返す。 */
 async function drawRings(preset: string, lonOnMap: (lon: number) => number): Promise<readonly unknown[]> {
   const a = leafTile('a', 170, -10, 20, 20);
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, {
+  const app = await mountApp(latestStore, {
     ...buildEmptyProject(),
     histories: [history('a', [{ year: 1000, features: [a.feature], vertices: a.vertices }])],
   });

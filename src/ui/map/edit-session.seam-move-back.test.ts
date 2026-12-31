@@ -27,7 +27,7 @@ import { executeSplit } from '../../domain/knife/split-geometry';
 import { propertyInherit } from '../../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
 import { checkConsistency } from '../../domain/persistence/consistency';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { CAL, singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { EMPTY_SELECTION, featureBodyHit } from '../../domain/selection';
@@ -43,7 +43,7 @@ import { NO_MODIFIERS } from './ports';
 import { applyToEnd } from '../../test-support/apply-to-end';
 import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const NO_NEIGHBOURS: SlideSnapNeighbours = { edges: [], candidates: [], snapCandidates: [] };
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 const leaf = (id: string, vs: readonly Vertex[]): LeafFeature =>
@@ -66,12 +66,7 @@ function loaded(): DomainProject {
   const e2 = v('e2', -170, 10);
   const ne2 = v('ne2', -170, 20);
   const one = (id: string, vs: readonly Vertex[]) => singleAnchorHistory(id, [leaf(id, vs)], createVertexStore(vs), 0);
-  return {
-    histories: [one('W', [w0, a, b, c]), one('E', [a, e1, e2, b]), one('N', [c, b, n2, n3]), one('NE', [b, e2, ne2, n2])],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([one('W', [w0, a, b, c]), one('E', [a, e1, e2, b]), one('N', [c, b, n2, n3]), one('NE', [b, e2, ne2, n2])]);
 }
 
 // 画面 → 世界（切りのよくない倍率。1 画素 ≒ 0.0269 度）。
@@ -92,8 +87,7 @@ function dragFace(initial: DomainProject, year: number, from: ScreenPoint, to: S
     // 画面では「地物移動」の道具で、選んでいる地物の面を掴んだときに真になる（`map/mount/hit-test.ts` の featureMoveAllowed）。
     featureMoveAllowed: () => true,
     anchorTime: () => time,
-    currentState: () => root,
-    ports: binding.ports,
+    startProcessFor: () => (proposal, onFinished) => onFinished(binding.startProcess(proposal)),
     buildSnapshot: (session) => buildEditSnapshot(ctx, session),
     onReleased: (outcome) => {
       outcomes.push(outcome.kind === RELEASE_OUTCOME.Processed ? outcome.result.status : outcome.kind);

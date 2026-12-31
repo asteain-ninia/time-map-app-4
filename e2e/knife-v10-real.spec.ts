@@ -23,9 +23,8 @@
 // 投入口（`__E2E__.loadProject`。`launchAppWithProject` が呼ぶ）で開く。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -37,12 +36,7 @@ import {
   listedFeatureCount,
   armToolUnselected,
 } from './helpers';
-
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', 'derle-import');
-const canonicalPath = join(dataDir, REAL_DATA_FILE);
+import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 
 /** 切る対象（3000 年）の外接矩形と、内側に必ず入る点（探針で求めた値）。 */
 interface Target {
@@ -207,7 +201,7 @@ async function drawCut(
 
   const t0 = Date.now();
   await page.getByTestId('knife-confirm-cut').click();
-  // 断られていない（以前は「分断線が自己交差しています」が出た）。
+  // 断られていない（以前は「分断線が自分自身と交わっています」が出た）。
   await expect(page.getByTestId('knife-inheritor-dialog')).toBeVisible({ timeout: 15_000 });
   const tCut = Date.now() - t0;
   await expect(page.getByTestId('knife-rejected')).toHaveCount(0);
@@ -275,7 +269,7 @@ async function splitAlruk(
   await page.getByTestId('knife-confirm-inheritor').click();
   // 名前が何片に付くかを、次の一手の先頭で言う（新しい片が 2 つ以上のとき）。
   await expect(page.getByTestId('option-bar-next-step')).toContainText(
-    `この名前と種別は ${String(pieceCount - 1)} 片すべてに適用されます`,
+    `この名前と種別は ${String(pieceCount - 1)} つすべてに適用されます`,
   );
   const newName = `${label}の新しい片`;
   const { tSave, busySeen } = await saveNewPieces(page, newName);
@@ -409,7 +403,7 @@ test.describe('増分 8B — V10 実データのアルラーク国を分割す�
       // 既定の継承先（いちばん大きい片）のまま確定する。
       await page.getByTestId('knife-confirm-inheritor').click();
       await expect(page.getByTestId('add-property-form')).toBeVisible();
-      await expect(page.getByTestId('option-bar-next-step')).not.toContainText('片すべてに適用されます');
+      await expect(page.getByTestId('option-bar-next-step')).not.toContainText('つすべてに適用されます');
       const newName = '湾の切れ端';
       await saveNewPieces(page, newName);
 

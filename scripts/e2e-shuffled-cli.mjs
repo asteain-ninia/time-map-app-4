@@ -1,11 +1,11 @@
-// Playwright の CLI を、ファイルの配り順だけ乱数で並べ替えて起動する。
+// Playwright の CLI を、ファイルの順番だけ乱数で並べ替えて起動する。入口は
+// scripts/e2e-shared.mjs の --seed。
 //
-// Playwright に順番を乱す設定は無い（`--shard` は分割するだけ）。Runner の 1 行を、読み込むときに
-// メモリの上で差し替える。node_modules のファイルは変えない。Playwright を更新して該当の行が
-// 無くなったら、黙って並べ替えずに走るのではなく、ここで止まる。
+// Playwright に順番を乱す設定は無いので、Runner の 1 行を、読み込むときにメモリの上で差し替える。
+// node_modules のファイルは変えない。Playwright の更新でその行が無くなったら、並べ替えずに
+// 走るのではなく、ここで止まる。
 //
 // 環境変数: E2E_SHUFFLE_SEED（シード）、E2E_PLAYWRIGHT_CLI（@playwright/test の cli.js）。
-// 入口は scripts/e2e-shared.mjs の --seed。
 
 import Module, { createRequire } from 'node:module';
 

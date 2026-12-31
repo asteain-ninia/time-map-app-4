@@ -1,29 +1,17 @@
-// Global Vitest setup: make every fast-check property test deterministic.
+// fast-check のシードを、すべてのテストで固定する。固定しないと、まれな入力で落ちる性質が、
+// 実行のたびに通ったり落ちたりする。ここで決めるので、テストごとに `seed` を渡す必要は無い。
+// 落ちたときは、縮めた反例を出す。
 //
-// Without a fixed seed, fast-check picks a fresh random seed on each run, so a
-// property that fails only on rare generated inputs (e.g. an antipodal-adjacent
-// vertex pair) is flaky: green on a lucky seed, red on an unlucky one. A test
-// suite that gates an acceptance check (`npm run test`) must be reproducible, so
-// we pin the seed here, in exactly one place, for the whole domain test suite.
-//
-// `fc.configureGlobal` applies to every `fc.assert` call in every test file, so
-// individual tests do not need to pass `{ seed }` themselves (single source of
-// truth for the test-determinism policy). We also keep the default run count and
-// enable verbose-on-failure so a future failure prints the shrunk counterexample
-// for diagnosis.
-//
-// Changing SEED deliberately re-rolls the explored input space (useful to widen
-// coverage during development); committing a fixed value keeps CI deterministic.
+// シードを変えると、別の入力を試せる。
 
 import fc from 'fast-check';
 
-/** Pinned fast-check seed for reproducible property runs across the whole suite. */
+/** 固定したシード。 */
 export const FAST_CHECK_SEED = 0x5eed_5eed;
 
 fc.configureGlobal({
-  // Each property starts from the same seed, so traversal is identical run-to-run.
-  // Determinism comes from the seed, not the run count, so we keep fast-check's
-  // default numRuns to avoid inflating suite runtime.
+  // 回数は既定のままにする。毎回同じ入力になるのはシードのためで、回数を増やしても時間が
+  // 延びるだけである。
   seed: FAST_CHECK_SEED,
   verbose: true,
 });

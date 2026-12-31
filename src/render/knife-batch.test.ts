@@ -13,7 +13,7 @@ import {
 import { asFeatureId } from '../domain/ids';
 
 import { buildKnifePrimitives, DEFAULT_KNIFE_STYLE } from './knife-batch';
-import type { DrawPrimitive, LinePrimitive, PointPrimitive } from './map-renderer';
+import type { DrawPrimitive, LinePrimitive } from './map-renderer';
 
 const TARGET: GeoMultiPolygon = [
   [
@@ -60,10 +60,7 @@ describe('buildKnifePrimitives — overlay + target emphasis (受け入れ基準
     // overlay polygon, then the target shape emphasis (FR-90 / FR-21 even-odd shape).
     expect(kinds(prims)).toContain('polygon');
     expect(kinds(prims)).toContain('shape');
-    const shape = prims.find((p) => p.kind === 'shape') as Extract<
-      DrawPrimitive,
-      { kind: 'shape' }
-    >;
+    const shape = prims.find((p) => p.kind === 'shape')!;
     expect(shape.fill).toBe(DEFAULT_KNIFE_STYLE.targetFill);
     expect(shape.stroke).toBe(DEFAULT_KNIFE_STYLE.targetStroke);
     expect(shape.strokeWidthPx).toBe(DEFAULT_KNIFE_STYLE.targetStrokeWidthPx);
@@ -86,9 +83,9 @@ describe('buildKnifePrimitives — cut line + fixed circle (受け入れ基準3 
       zoom: 10,
     });
     // The circle is a closed polyline; a single point also draws its marker.
-    const lines = prims.filter((p) => p.kind === 'line') as LinePrimitive[];
+    const lines = prims.filter((p) => p.kind === 'line');
     expect(lines.length).toBeGreaterThanOrEqual(1);
-    const markers = prims.filter((p) => p.kind === 'point') as PointPrimitive[];
+    const markers = prims.filter((p) => p.kind === 'point');
     expect(markers).toHaveLength(1);
   });
 
@@ -121,9 +118,7 @@ describe('buildKnifePrimitives — cut line + fixed circle (受け入れ基準3 
   });
 
   it('a CLOSED cut line draws its closing edge back to the first point', () => {
-    let state = selectTarget(startKnife(), asFeatureId('leaf'));
-    // Replace with a closed line of 4 points (simulating閉線確定 render input).
-    state = {
+    const state: KnifeState = {
       phase: KNIFE_PHASE.DrawingCut,
       targetId: asFeatureId('leaf'),
       line: createClosedKnifeLine([
@@ -134,7 +129,7 @@ describe('buildKnifePrimitives — cut line + fixed circle (受け入れ基準3 
       ]),
     };
     const prims = buildKnifePrimitives({ state, targetShape: TARGET, zoom: 10 });
-    const lines = prims.filter((p) => p.kind === 'line') as LinePrimitive[];
+    const lines = prims.filter((p) => p.kind === 'line');
     // The closing edge is a 2-point line from last (2,6) back to first (2,2).
     const closing = lines.find(
       (l) =>
@@ -246,20 +241,14 @@ describe('buildKnifePrimitives — 分割の下見（V10 / N-09: 片ごとの色
       targetShape: TARGET,
       zoom: 10,
     });
-    const shapes = prims.filter((p) => p.kind === 'shape') as Extract<
-      DrawPrimitive,
-      { kind: 'shape' }
-    >[];
+    const shapes = prims.filter((p) => p.kind === 'shape');
     expect(shapes).toHaveLength(2);
     // 選んでいる片（南＝添字 1）が継承先の色、もう片方は別の色。
     expect(shapes[1]!.fill).toBe(DEFAULT_KNIFE_STYLE.inheritFill);
     expect(shapes[0]!.fill).not.toBe(DEFAULT_KNIFE_STYLE.inheritFill);
     // 穴のリングが落ちていない（偶奇規則で穴として描かれる）。
     expect(shapes[0]!.pieces[0]).toHaveLength(2);
-    const tags = prims.filter((p) => p.kind === 'label') as Extract<
-      DrawPrimitive,
-      { kind: 'label' }
-    >[];
+    const tags = prims.filter((p) => p.kind === 'label');
     expect(tags.map((t) => t.text)).toEqual(['1', '2']);
     // 単色の対象強調は出さない（下見に置き換わる）。
     expect(shapes.some((s) => s.fill === DEFAULT_KNIFE_STYLE.targetFill)).toBe(
@@ -284,10 +273,7 @@ describe('buildKnifePrimitives — 分割の下見（V10 / N-09: 片ごとの色
     expect((prims[0] as Extract<DrawPrimitive, { kind: 'polygon' }>).fill).toBe(
       DEFAULT_KNIFE_STYLE.overlayFill,
     );
-    const shapes = prims.filter((p) => p.kind === 'shape') as Extract<
-      DrawPrimitive,
-      { kind: 'shape' }
-    >[];
+    const shapes = prims.filter((p) => p.kind === 'shape');
     expect(shapes[0]!.fill).toBe(DEFAULT_KNIFE_STYLE.inheritFill);
     expect(prims.filter((p) => p.kind === 'label')).toHaveLength(2);
   });

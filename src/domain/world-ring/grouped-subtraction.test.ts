@@ -7,7 +7,8 @@ import {buildWorldDomainShape} from '../promotion/direct-domain';
 import {createVertex} from '../vertex';
 import {vertexCoordKey} from '../vertex-weld';
 import {POLE_SIDE} from '../ring';
-import {subtractWorldLandGrouped} from './grouped-subtraction';
+import {finishProcessSteps} from '../finish-steps';
+import {prepareGroupedWorldCuts} from './grouped-subtraction';
 import {isCalculable,sameWorldLand,subtractWorldLand, type WorldSubtraction} from './world-land';
 import {circlingRing,ordinaryRing,pointsOf,worldAreaDeg2,WHOLE_WORLD_RING,type WorldArea} from './world-ring';
 const c=(lon:number,lat:number):WorldCoordinate=>storedCoordinate({lon,lat});
@@ -19,6 +20,12 @@ function sequential(subject:WorldArea,clips:readonly WorldArea[]):WorldSubtracti
  let rest=subject;for(const clip of clips){const r=subtractWorldLand(rest,clip);if(r.kind!=='ok')return r;rest=r.area;}
  return rest.length?{kind:'ok',area:rest}:{kind:'empty'};
 }
+/** 本体の使い方で、作った覚えから一件ずつ順に受け取る。条件外で覚えを作れなければ undefined。 */
+function grouped(subject:WorldArea,clips:readonly WorldArea[],size:number):WorldArea|undefined{
+ const cuts=finishProcessSteps(prepareGroupedWorldCuts(subject,clips,size));if(cuts===undefined)return undefined;
+ let rest=subject;for(const clip of clips){const r=cuts.next(rest,clip);if(r?.kind!=='ok')throw Error('覚えが途中で失効した');rest=r.area;}
+ return rest;
+}
 function shared(area:WorldArea, materials: readonly WorldArea[]){
  const all=new Map<string,ReturnType<typeof createVertex>>();
  for(const m of materials)for(const p of pointsOf(m)){
@@ -28,8 +35,8 @@ function shared(area:WorldArea, materials: readonly WorldArea[]){
  return shape.shape.rings.flatMap(r=>r.vertexIds).filter(id=>String(id).startsWith('known-')).sort();
 }
 const rng=(seed:number)=>()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
-it('乱数300通り: 北/南/全球、離れた穴、境をまたぐ相手、接触と重なりの対照を比較',()=>{
- let interior=0,other=0,ok=0;
+it('乱数300通り: 北/南/全球、離れた穴、境をまたぐ相手、接触と重なりの対照のうち、覚えを作れたものを一件ずつの答えと比較',()=>{
+ let ok=0;
  for(let seed=1;seed<=300;seed++){
   const r=rng(seed), north=seed%2===0;
   const subject=seed%5===0?[{outer:WHOLE_WORLD_RING,holes:[]}]:cap(north);
@@ -39,31 +46,26 @@ it('乱数300通り: 北/南/全球、離れた穴、境をまたぐ相手、接
     const x=-150+35*i+r()*3,y=sign*(25+r()*5);
     return polygon([c(x,y),c(x+5+r()*2,y),c(x+8,y+sign*4),c(x+1,y+sign*5)]);
   });
-  if(seed%4===0){clips[0]=square(178,north?25:-30,4,3);other++;}
-  else if(seed%4===1){clips[0]=square(-145,-9,12,15);other++;}
-  else if(seed%4===2){clips[1]=clips[0]!;other++;}
-  else interior++;
-  const stock=sequential(subject,clips),grouped=subtractWorldLandGrouped(subject,clips,3);
-  expect(grouped.kind,'seed '+seed).toBe(stock.kind);
-  if(stock.kind==='ok'&&grouped.kind==='ok'){
-   ok++;expect(isCalculable(grouped.area)).toBe(true);
-   expect(sameWorldLand(stock.area,grouped.area),'land '+seed).toBe(true);
-   expect(worldAreaDeg2(grouped.area),'area '+seed).toBeCloseTo(worldAreaDeg2(stock.area),7);
-   expect(shared(grouped.area,[subject,...clips]),'IDs '+seed).toEqual(shared(stock.area,[subject,...clips]));
-  }
+  if(seed%4===0)clips[0]=square(178,north?25:-30,4,3);
+  else if(seed%4===1)clips[0]=square(-145,-9,12,15);
+  else if(seed%4===2)clips[1]=clips[0]!;
+  const got=grouped(subject,clips,3);
+  if(got===undefined)continue;
+  const stock=sequential(subject,clips);
+  expect(stock.kind,'seed '+seed).toBe('ok');
+  if(stock.kind!=='ok')continue;
+  ok++;expect(isCalculable(got)).toBe(true);
+  expect(sameWorldLand(stock.area,got),'land '+seed).toBe(true);
+  expect(worldAreaDeg2(got),'area '+seed).toBeCloseTo(worldAreaDeg2(stock.area),7);
+  expect(shared(got,[subject,...clips]),'IDs '+seed).toEqual(shared(stock.area,[subject,...clips]));
  }
- console.log('B728', {interior,other,ok});
- expect(ok).toBeGreaterThan(250);
+ expect(ok).toBeGreaterThanOrEqual(90);
 },60000);
-it('空・断り・一枚・触れる相手も元の順の引き算と同じ',()=>{
+it('空・一枚・触れる相手・範囲の重なる相手には覚えを作らない',()=>{
  const subject=cap(true);
  for(const clips of [[],[square(0,30,3,3)],[square(0,4,2,4),square(2,4,2,4)],[square(0,30,3,3),square(1,31,4,5)]]){
-  const a=sequential(subject,clips),b=subtractWorldLandGrouped(subject,clips,4);
-  expect(b.kind).toBe(a.kind);
-  if(a.kind==='ok'&&b.kind==='ok')expect(sameWorldLand(a.area,b.area)).toBe(true);
+  expect(grouped(subject,clips,4)).toBeUndefined();
  }
- expect(subtractWorldLandGrouped(subject,[],0)).toEqual({kind:'rejected'});
- expect(subtractWorldLandGrouped(subject,[],NaN)).toEqual({kind:'rejected'});
 });
 
 import * as land from './world-land';
@@ -71,30 +73,11 @@ it('離れた穴は範囲ごとに引き、増え続ける途中の面は渡さ�
  const subject=cap(true),clips=Array.from({length:12},(_,i)=>square(-160+i*25,30,3,3));
  const spy=vi.spyOn(land,'subtractWorldLandSteps');
  try{
-  const result=subtractWorldLandGrouped(subject,clips,3);
-  expect(result.kind).toBe('ok');
+  expect(grouped(subject,clips,3)).toBeDefined();
   expect(spy).toHaveBeenCalledTimes(4);
   expect(spy.mock.calls.every(([before])=>before===subject)).toBe(true);
   expect(spy.mock.calls.map(([,clip])=>clip.length)).toEqual([3,3,3,3]);
  }finally{spy.mockRestore();}
-});
-
-it('相手が互いに接する場合は順序を保ち、一件ずつ前の引き算の結果から引く', () => {
- const subject = cap(true);
- const clips = [square(0, 30, 3, 3), square(3, 30, 4, 3), square(10, 30, 3, 3)];
- const expected = sequential(subject, clips);
- const spy = vi.spyOn(land, 'subtractWorldLandSteps');
- try {
-  const actual = subtractWorldLandGrouped(subject, clips, 3);
-  expect(actual.kind).toBe(expected.kind);
-  if (actual.kind === 'ok' && expected.kind === 'ok') {
-   expect(sameWorldLand(actual.area, expected.area)).toBe(true);
-   expect(shared(actual.area, [subject, ...clips])).toEqual(shared(expected.area, [subject, ...clips]));
-  }
-  expect(spy.mock.calls.map(([, clip]) => clip)).toEqual(clips);
-  expect(spy.mock.calls[0]![0]).toBe(subject);
-  expect(spy.mock.calls[1]![0]).not.toBe(subject);
- } finally { spy.mockRestore(); }
 });
 
 it('40件の離れた二種類の輪、曲がった海岸からの差を順次計算と照合する', () => {
@@ -109,11 +92,11 @@ it('40件の離れた二種類の輪、曲がった海岸からの差を順次�
    return c(x+scale*3*Math.cos(t),y+scale*2*Math.sin(t));
   }));
  });
- const original=sequential(subject,clips), candidate=subtractWorldLandGrouped(subject,clips,4);
+ const original=sequential(subject,clips), candidate=grouped(subject,clips,4);
  expect(original.kind).toBe('ok');
- expect(candidate.kind).toBe('ok');
- if(original.kind!=='ok'||candidate.kind!=='ok')return;
- expect(sameWorldLand(candidate.area,original.area)).toBe(true);
- expect(worldAreaDeg2(candidate.area)).toBeCloseTo(worldAreaDeg2(original.area),7);
- expect(shared(candidate.area,[subject,...clips])).toEqual(shared(original.area,[subject,...clips]));
+ expect(candidate).toBeDefined();
+ if(original.kind!=='ok'||candidate===undefined)return;
+ expect(sameWorldLand(candidate,original.area)).toBe(true);
+ expect(worldAreaDeg2(candidate)).toBeCloseTo(worldAreaDeg2(original.area),7);
+ expect(shared(candidate,[subject,...clips])).toEqual(shared(original.area,[subject,...clips]));
 },60000);

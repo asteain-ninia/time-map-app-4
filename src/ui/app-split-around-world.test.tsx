@@ -1,31 +1,19 @@
 // 世界を一周する分断線で国を北側と南側に分ける操作を、App の画面から確かめる。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { StoreApi } from 'zustand/vanilla';
 
 import { FEATURE_KIND } from '../domain/feature';
-import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
-import { getCalendar } from '../domain/time/calendar';
+import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear } from '../domain/time/time-point';
-import { mountApp, type AppBench } from './fixtures-app-bench';
+import { mountApp, type AppBench, expectKept } from './fixtures-app-bench';
+import { latestStore } from './fixtures-store-capture';
 import { project } from './fixtures-vanish-shape';
 import { box, circle, face, N, oneYear, type Face } from './fixtures-world-circling';
 import { featuresAt } from './live-lookup';
-import type { SessionStore } from './state/store';
 
-const captured = vi.hoisted(() => ({ stores: [] as unknown[] }));
-vi.mock('./state/store', async (importActual) => {
-  const actual = await importActual<typeof import('./state/store')>();
-  return {
-    ...actual,
-    createSessionStore: (options: never) => {
-      const store: unknown = actual.createSessionStore(options);
-      captured.stores.push(store);
-      return store;
-    },
-  };
-});
-vi.setConfig({ testTimeout: 30_000 });
+vi.mock('./state/store', async (load) =>
+  (await import('./fixtures-store-capture')).captureStores(await load()),
+);
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -42,7 +30,7 @@ const shapesOf = (app: AppBench): string[] =>
 
 /** 国を開き、［分割］で国 `at` を選ぶ。 */
 async function begin(f: Face, at: Point = [10, 70]): Promise<AppBench> {
-  const app = await mountApp(() => captured.stores.at(-1) as StoreApi<SessionStore<DomainProject>>, project([oneYear(f)]));
+  const app = await mountApp(latestStore, project([oneYear(f)]));
   await app.moveTo(1000);
   await app.click('mode-view');
   await app.click('tool-edit.knife');
@@ -61,22 +49,6 @@ async function finish(app: AppBench): Promise<void> {
   act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '新しい国' } }); });
   await app.click('add-save');
   await waitFor(() => expect(app.has('add-name')).toBe(false));
-}
-async function expectKept(app: AppBench, start: DomainProject): Promise<void> {
-  const checked = checkConsistency(domainOf(app), getCalendar('gregorian'));
-  expect(checked.inconsistencies).toEqual([]);
-  expect(checked.notices ?? []).toEqual([]);
-  const after = serialize(domainOf(app));
-  act(() => (document.activeElement as HTMLElement | null)?.blur());
-  await app.key('z', { ctrlKey: true, code: 'KeyZ' });
-  expect(serialize(domainOf(app))).toEqual(serialize(start));
-  await app.key('y', { ctrlKey: true, code: 'KeyY' });
-  expect(serialize(domainOf(app))).toEqual(after);
-  await app.click('tool-edit.select');
-  await app.open(domainOf(app));
-  await app.click('unsaved-discard');
-  expect(app.has('repair-dialog')).toBe(false);
-  expect(serialize(domainOf(app))).toEqual(after);
 }
 
 it.each([

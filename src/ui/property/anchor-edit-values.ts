@@ -4,6 +4,8 @@ import { usesAreaStyle } from '../../domain/coloring';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { ANCHOR_EDIT_ITEM, type AnchorEditItem, type AnchorEditRecord } from '../../domain/editing/anchor-edit';
 import { FEATURE_KIND, referencedVertexIds } from '../../domain/feature';
+import { pointIconOf, pointSizeOf } from '../../domain/point-appearance';
+import { POINT_APPEARANCE_STRINGS } from './point-appearance-strings';
 import type { GeoParams } from '../../domain/geo/geo-params';
 import { lineLengthKm, multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
 import { alignMultiPolygon } from '../../domain/geo/seam';
@@ -31,7 +33,7 @@ function textOr(value: string | undefined): string {
   return value === undefined || value.trim() === '' ? S.none : value;
 }
 
-/** 面情報の形の面積（km²）。右サイドバーと同じく、世界を一周する輪は記録された輪の種類ごとに測る（技術方針 §6.27）。 */
+/** 面情報の形の面積（km²）。世界を一周する輪は、記録された輪の種類ごとに測る。 */
 function leafAreaKm2(shape: Shape, store: VertexStore, geoParams: GeoParams): number | undefined {
   if (shapeCirclesWorld(shape)) {
     const area = shapeAreaKm2(shape, (id) => getVertex(store, id)?.coordinate, geoParams);
@@ -84,6 +86,10 @@ export function anchorEditValueText(record: AnchorEditRecord, item: AnchorEditIt
         ...(usesAreaStyle(feature.kind) ? [feature.color.autoColorEnabled ? S.autoColor : S.manualColor] : []),
         S.opacity(feature.color.fillOpacity.toLocaleString('ja-JP')),
       ].join(S.valueSeparator);
+    case ANCHOR_EDIT_ITEM.PointIcon:
+      return feature.kind === FEATURE_KIND.Point ? POINT_APPEARANCE_STRINGS.pointIcons[pointIconOf(feature)] : S.none;
+    case ANCHOR_EDIT_ITEM.PointSize:
+      return feature.kind === FEATURE_KIND.Point ? POINT_APPEARANCE_STRINGS.pointSizes[pointSizeOf(feature)] : S.none;
     case ANCHOR_EDIT_ITEM.Parent:
       return feature.parentId === undefined
         ? S.topLevel

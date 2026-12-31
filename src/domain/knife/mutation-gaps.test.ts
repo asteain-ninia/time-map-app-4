@@ -102,18 +102,6 @@ function ringCoords(proposal: SplitEditProposal, shape: SplitEditProposal['inher
 }
 
 describe('knife proposal — mutation gaps', () => {
-  it('inheritance choice factory retains the requested piece index', () => {
-    expect(createInheritanceChoiceAt(0)).toEqual({
-      inheritIndex: 0,
-    });
-    expect(createInheritanceChoiceAt(1)).toEqual({
-      inheritIndex: 1,
-    });
-    expect(createInheritanceChoiceAt(2)).toEqual({
-      inheritIndex: 2,
-    });
-  });
-
   it('an explicit choice selects the requested piece', () => {
     const { feature, store, result } = splitResult();
     const base = {
@@ -124,12 +112,12 @@ describe('knife proposal — mutation gaps', () => {
     };
     const byA = assembleSplitProposal({
       ...base,
-      choice: { inheritIndex: 0 },
+      choice: createInheritanceChoiceAt(0),
       ids: freshIdPorts(),
     });
     const byB = assembleSplitProposal({
       ...base,
-      choice: { inheritIndex: 1 },
+      choice: createInheritanceChoiceAt(1),
       ids: freshIdPorts(),
     });
     // The B inheritor is the piece that A leaves as the new feature, and vice versa.

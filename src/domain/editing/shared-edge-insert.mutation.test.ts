@@ -25,7 +25,7 @@ import {
   type StoredFace,
 } from './shared-edge-insert';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const vid = (s: string): VertexId => asVertexId(s);
 const v = (id: string, lon: number, lat: number): Vertex => createVertex(vid(id), createCoordinate(lon, lat));
 
@@ -495,18 +495,7 @@ describe('applyEdgeInsertToHistories: 入れる先の決め方', () => {
     ]);
     const aVerts1000 = [s1, s2, v('a2', 3, -4), v('a3', 0, -4)];
     const aVerts1500 = [v('p', -3, -1), v('q', 6, 2), v('a4', 6, -4), v('a5', -3, -4), s1, s2, v('h', 1.5, -2)];
-    const histories = [
-      {
-        featureId: asFeatureId('A'),
-        series: normalizeSeries(
-          [
-            createAnchorEntry(createAnchor(asAnchorId('A-1000'), createAnchorSnapshot([a1000], createVertexStore(aVerts1000))), timePointYear(1000), null),
-            createAnchorEntry(createAnchor(asAnchorId('A-1500'), createAnchorSnapshot([a1500], createVertexStore(aVerts1500))), timePointYear(1500), null),
-          ],
-          CAL,
-        ),
-      },
-    ];
+    const histories = [history('A', [{ year: 1000, vertices: aVerts1000 }, { year: 1500, vertices: aVerts1500, features: [a1500] }], a1000)];
     const insert = { startVertexId: vid('s1'), endVertexId: vid('s2'), vertexId: vid('m') };
     const at1300 = applyEdgeInsertToHistories(histories, insert, undefined, [m], timePointYear(1300), CAL);
     expect(ringsAt(at1300, 'A', 1300)).toEqual([['s1', 'm', 's2', 'a2', 'a3']]);

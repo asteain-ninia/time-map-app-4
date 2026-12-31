@@ -21,7 +21,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore } from '../../domain/vertex';
 import { timePointYear } from '../../domain/time/time-point';
 import type { DomainProject } from '../../domain/persistence/index';
-import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import { beginDrag, constrainSlide, EDIT_TOOL, type DragSession } from '../../domain/editing';
 
 import { createNeighboursQuery } from './slide-snap-neighbours';
@@ -61,19 +61,14 @@ function project(): DomainProject {
   const line = createLineFeature(asFeatureId('line-l'), createBasicAttributes('街道', 0, 100), COLOR, [l0.id, l1.id]);
   const lineM = createLineFeature(asFeatureId('line-m'), createBasicAttributes('川', 0, 100), COLOR, [m0.id, m1.id]);
   const point = createPointFeature(asFeatureId('point-p'), createBasicAttributes('都市', 0, 100), COLOR, p0.id);
-  return {
-    histories: [
-      singleAnchorHistory(
-        'leaf-a',
-        [a, b, line, lineM, point],
-        createVertexStore([a0, a1, a2, a3, b0, b1, b2, b3, l0, l1, p0, m0, m1]),
-        0,
-      ),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory(
+      'leaf-a',
+      [a, b, line, lineM, point],
+      createVertexStore([a0, a1, a2, a3, b0, b1, b2, b3, l0, l1, p0, m0, m1]),
+      0,
+    ),
+  ]);
 }
 
 /** edit-session-adapter.applyMove と同じ順で 1 コマぶんの滑りを計算する。 */

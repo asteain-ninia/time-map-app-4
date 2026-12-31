@@ -21,7 +21,7 @@ import { createLeafFeature, type Feature, type LeafFeature } from '../../domain/
 import { quantizeCoordinate } from '../../domain/geometry/quantize';
 import { buildForest } from '../../domain/hierarchy/forest';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../../domain/persistence/fixtures';
+import { CAL, singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { detectTerminalOverlaps } from '../../domain/spatial/overlap';
@@ -31,7 +31,7 @@ import { createVertex, createVertexStore, type Vertex, type VertexStore } from '
 
 import { buildEditSnapshot } from './edit-session-snapshot';
 
-const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 'default', 1, 1);
+const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const T = timePointYear(10);
 
 function onGrid(c: WorldCoordinate): boolean {
@@ -59,15 +59,10 @@ function leaf(id: string, vertices: readonly Vertex[]): LeafFeature {
 function twoPieces(): DomainProject {
   const p = leaf('P', [BOTTOM, P1, P2, TOP]);
   const q = leaf('Q', [Q0, BOTTOM, TOP, Q3]);
-  return {
-    histories: [
-      singleAnchorHistory('P', [p], createVertexStore([BOTTOM, P1, P2, TOP])),
-      singleAnchorHistory('Q', [q], createVertexStore([Q0, BOTTOM, TOP, Q3])),
-    ],
-    settings: DEFAULT_SETTINGS,
-    baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    singleAnchorHistory('P', [p], createVertexStore([BOTTOM, P1, P2, TOP])),
+    singleAnchorHistory('Q', [q], createVertexStore([Q0, BOTTOM, TOP, Q3])),
+  ]);
 }
 
 function world(root: DomainProject): { features: Feature[]; store: VertexStore } {
@@ -145,12 +140,7 @@ describe('頂点のドラッグ・面の移動（B148）', () => {
       createVertex(asVertexId('s2'), createCoordinate(1.0000001, 1.0000001)),
       createVertex(asVertexId('s3'), createCoordinate(1, 1.0000001)),
     ];
-    const root: DomainProject = {
-      histories: [singleAnchorHistory('S', [leaf('S', square)], createVertexStore(square))],
-      settings: DEFAULT_SETTINGS,
-      baseMap: DEFAULT_BASEMAP,
-      uiSettings: DEFAULT_UI_SETTINGS,
-    };
+    const root: DomainProject = projectOf([singleAnchorHistory('S', [leaf('S', square)], createVertexStore(square))]);
     for (const half of [0.00000005, 0.00000015, 0.12345675]) {
       const session = updateDrag(
         beginDrag({ tool: EDIT_TOOL.FeatureMove, featureId: asFeatureId('S') }, createCoordinate(0, 0)),

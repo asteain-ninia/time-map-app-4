@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import { asAnchorId } from '../../domain/ids';
-import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, squareLeaf } from '../../domain/persistence/fixtures';
+import { CAL, squareLeaf, projectOf } from '../../domain/persistence/fixtures';
 import { checkConsistency, REPAIR_OPTION, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
@@ -13,7 +13,7 @@ function history(id: string, x: number, ranges: readonly [number, number | null]
   return { featureId: feature.id, series: { entries: ranges.map(([start, end]) => createAnchorEntry(createAnchor(asAnchorId(`${id}-${String(start)}`), createAnchorSnapshot([feature], createVertexStore(vertices))), timePointYear(start), end === null ? null : timePointYear(end))) } };
 }
 function scene(): DomainProject {
-  return { histories: [history('A', 0, [[900, null]]), history('B', 5, [[1000, 1200], [1500, 1600]]), history('C', 30, [[1100, null]])], settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP, uiSettings: DEFAULT_UI_SETTINGS };
+  return projectOf([history('A', 0, [[900, null]]), history('B', 5, [[1000, 1200], [1500, 1600]]), history('C', 30, [[1100, null]])]);
 }
 it('同じ組の連続する期間を一行にし、再発は別の行にする', () => {
   const project = scene();
@@ -71,12 +71,11 @@ it('同じ期間に甲→乙→丙→甲の優先があるなら選び直す', (
   expect(area(root, 'A', 1100)).toBe(100);
 });
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { vi } from 'vitest';
 import { RepairDialog } from './RepairDialog';
 import { buildRepairNamer } from './repair-names';
 import type { RepairChoices } from './repair-flow';
-afterEach(cleanup);
 it('読み込み修復から既存の競合解決を開き、残す地物を選び、選んだ期間だけ直す', () => {
   const root = scene();
   const report = checkConsistency(root, CAL);
@@ -183,7 +182,7 @@ import { createShape, createTerritoryRing } from '../../domain/ring';
 import { detectTerminalOverlaps } from '../../domain/spatial/index';
 import { createVertex } from '../../domain/vertex';
 
-// 範囲6・止める1・2の材料。頂点を並べて面を作り、期間ごとに錨を置く。
+// 頂点を並べて面を作り、期間ごとに錨を置く。
 function polygonHistory(id: string, parts: readonly { coords: readonly (readonly [number, number])[]; range: readonly [number, number | null] }[]): FeatureHistory {
   const entries = parts.map((part, p) => {
     const vertices = part.coords.map(([lon, lat], i) => createVertex(asVertexId(`${id}-${String(p)}-v${String(i)}`), createCoordinate(lon, lat)));
@@ -196,14 +195,10 @@ function polygonHistory(id: string, parts: readonly { coords: readonly (readonly
   return { featureId: asFeatureId(id), series: { entries } };
 }
 function triangleScene(): DomainProject {
-  return {
-    histories: [
-      polygonHistory('A', [{ coords: [[0, 0], [10, 0], [5, 9]], range: [900, null] }]),
-      polygonHistory('B', [{ coords: [[4, -3], [12, 1], [7, 7]], range: [1000, 1200] }]),
-    ],
-    settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  return projectOf([
+    polygonHistory('A', [{ coords: [[0, 0], [10, 0], [5, 9]], range: [900, null] }]),
+    polygonHistory('B', [{ coords: [[4, -3], [12, 1], [7, 7]], range: [1000, 1200] }]),
+  ]);
 }
 it('三角形の重なりは、どちらを残しても差し引ける（丸めの細片と一直線上の頂点）', () => {
   const root = triangleScene();
@@ -247,14 +242,10 @@ it('関係ない地物の錨が期間の中にあっても、削る側の錨は�
 });
 it('優先側の形が期間の途中で変わる形は、まとめても追随する', () => {
   const square = (x: number): readonly (readonly [number, number])[] => [[x, 0], [x + 10, 0], [x + 10, 10], [x, 10]];
-  const root: DomainProject = {
-    histories: [
-      history('A', 0, [[900, null]]),
-      polygonHistory('B', [{ coords: square(5), range: [1000, 1100] }, { coords: square(7), range: [1100, 1200] }]),
-    ],
-    settings: DEFAULT_SETTINGS, baseMap: DEFAULT_BASEMAP,
-    uiSettings: DEFAULT_UI_SETTINGS,
-  };
+  const root: DomainProject = projectOf([
+    history('A', 0, [[900, null]]),
+    polygonHistory('B', [{ coords: square(5), range: [1000, 1100] }, { coords: square(7), range: [1100, 1200] }]),
+  ]);
   const rows = buildRepairRows(checkConsistency(root, CAL), { project: root, calendar: CAL });
   const result = subtractRepairPeriods(root, rows.map(r => ({ inconsistency: r.inconsistency, choice: { adjust: asFeatureId('A') } })), CAL);
   expect(result.kind).toBe('ok');

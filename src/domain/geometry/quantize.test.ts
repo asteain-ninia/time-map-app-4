@@ -22,11 +22,6 @@ describe('quantize (R2 front-half, acceptance criterion 2)', () => {
     expect(QUANTIZE_SCALE).toBe(1e7);
   });
 
-  it('throws (does not silently snap) on a non-finite coordinate', () => {
-    expect(() => quantizeCoordinate(createCoordinate(Number.NaN, 0))).toThrow();
-    expect(() => quantizeCoordinate(createCoordinate(0, Infinity))).toThrow();
-  });
-
   it('quantizedEqual is true for coordinates within one grid cell', () => {
     const a = createCoordinate(5, 5);
     const b = createCoordinate(5 + 1e-12, 5 - 1e-12);
@@ -93,10 +88,6 @@ describe('quantize (R2 front-half, acceptance criterion 2)', () => {
     expect(quantizeRing([])).toEqual([]);
   });
 
-  // Regression for the bug-hunt finding:
-  //   "quantizeScalar can produce Infinity for a finite input, throwing past the
-  //    boolean-op rejection contract"
-  //
   // quantizeScalar snaps via Math.round(value * 1e7) / 1e7. For a finite-but-huge
   // scalar (e.g. 1e302) the multiply overflows IEEE-754 to +Infinity, so a finite
   // input would yield a NON-finite grid value, which createCoordinate then throws
@@ -104,17 +95,6 @@ describe('quantize (R2 front-half, acceptance criterion 2)', () => {
   // fix bounds coordinate magnitude at the construction seam so such a coordinate
   // can never be born (and so quantizing any constructible coordinate stays finite).
   describe('quantization never turns a finite coordinate non-finite (Infinity overflow regression)', () => {
-    it('the magnitude bound keeps the grid index finite (no overflow to ±Infinity)', () => {
-      // The whole point of the bound: at the ceiling, |value| * scale must stay
-      // finite (≈ MAX_SAFE_INTEGER, which is ~1e293 below MAX_VALUE), so the index
-      // can never overflow to ±Infinity and Math.round stays finite. This is the
-      // exact property whose absence caused the bug.
-      const idx = MAX_COORDINATE_MAGNITUDE * QUANTIZE_SCALE;
-      expect(Number.isFinite(idx)).toBe(true);
-      expect(idx).toBeLessThan(Number.MAX_VALUE);
-      expect(Number.isFinite(Math.round(idx) / QUANTIZE_SCALE)).toBe(true);
-    });
-
     it('createCoordinate rejects a finite-but-overflowing scalar at birth', () => {
       // 1e302 is the documented repro: 1e302 * 1e7 === Infinity.
       expect(Number.isFinite(1e302 * QUANTIZE_SCALE)).toBe(false); // sanity

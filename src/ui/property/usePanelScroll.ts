@@ -1,27 +1,27 @@
-// 右サイドバーの「選んだ地物」の欄で、スクロールする場所を 1 つにし、入力中の欄を見える範囲に保つ（B585）。
+// 右サイドバーのプロパティで、スクロールする所を 1 つにし、入力中の欄を見える範囲に保つ。
 //
-// ふだんは本文（`.property-panel__body`）だけがスクロールし、見出しと保存の列はいつも見える。窓が低いか
-// 保存の列に案内が増えて、本文に 1 行分も残らないときは、見出しも本文と一緒にスクロールさせ、保存の列だけを
-// 残す。それでも 1 行分が残らなければ、欄の全体を外側の器でスクロールさせる。スクロールする所は、どの場合も
-// 1 つだけにする。2 つあると、スクロールバーが 2 本並ぶ。
+// - ふだんは、本文（`.property-panel__body`）だけがスクロールする。
+// - 本文に 1 行分も残らないときは、見出しも本文と一緒にスクロールする。
+// - それでも残らないときは、全体を外側でスクロールする。
 //
-// 高さの数字は CSS が持ち（本文の `min-height`、3 段のすき間）、ここは描かれた寸法を読むだけにする。
+// 2 つ以上をスクロールさせると、スクロールバーが 2 本並ぶ。高さの値は CSS が持ち、ここは描かれた
+// 寸法を読む。
 
 import { useEffect, useLayoutEffect, type RefObject } from 'react';
 
-/** この高さ（px）があれば、省略している 1 行の説明を折り返して全文を出す（`data-roomy`）。 */
+/** この高さ（px）があれば、1 行に省略している説明を折り返して全文を出す（`data-roomy`）。 */
 export const PANEL_ROOMY_HEIGHT = 360;
 
-/** 欄の縁（焦点の枠線）まで見せるための余白（px）。 */
+/** 欄の縁（フォーカスの枠線）まで見せるための余白（px）。 */
 const REVEAL_MARGIN = 3;
 
-/** スクロールする所。CSS（`property.css`）が `data-scroll` で読む。 */
+/** スクロールする所。`property.css` が `data-scroll` で読む。 */
 export const PANEL_SCROLL = {
   /** 本文だけ。 */
   Body: 'body',
   /** 見出しと本文。保存の列は動かない。 */
   Main: 'main',
-  /** 欄の全体（外側の器）。 */
+  /** パネルの全体（外側の要素）。 */
   Whole: 'whole',
 } as const;
 
@@ -43,8 +43,8 @@ export function panelScrollOf(heights: {
 }
 
 /**
- * 欄を見せるために、スクロール位置へ足す量（px）。見えていれば 0。位置は同じ基準で測ったもの。
- * 見える範囲より高い欄は、範囲を埋めるところまでで止める。
+ * 欄を見せるために、スクロール位置へ足す量（px）。見えていれば 0。見える範囲より高い欄では、
+ * 範囲を埋めた所で止める。
  */
 export function revealDelta(
   view: { readonly top: number; readonly bottom: number },
@@ -102,15 +102,15 @@ function applyScrollMode(root: HTMLElement, body: HTMLElement): void {
 }
 
 /**
- * @param bodyRef 本文。親（`.property-panel__main`）が見出しと本文を包む。
- * @param layoutKey 3 段の部品が入れ替わると変わる値。見張る部品を取り直す。
+ * `bodyRef` は本文で、その親（`.property-panel__main`）が見出しと本文を包む。`layoutKey` は、並ぶ
+ * 部品が替わると変わる値で、監視する要素を再取得するのに使う。
  */
 export function usePanelScroll(
   rootRef: RefObject<HTMLElement>,
   bodyRef: RefObject<HTMLElement>,
   layoutKey: string,
 ): void {
-  // 案内が増えたその描画のうちに決める（描いた後に決めると、1 コマだけスクロールバーが 2 本出る）。
+  // 描く前に決める。描いた後だと、一瞬スクロールバーが 2 本出る。
   useLayoutEffect(() => {
     if (rootRef.current !== null && bodyRef.current !== null) {
       applyScrollMode(rootRef.current, bodyRef.current);
@@ -136,7 +136,8 @@ export function usePanelScroll(
         ? null
         : new ResizeObserver(() => {
             revealFocusedField(root);
-            // 見張りの中で寸法を変えると、ブラウザーが「ResizeObserver loop」の誤りを出す。
+            // ResizeObserver の中で寸法を変えると、ブラウザーが「ResizeObserver loop」の誤りを
+            // 出す。
             cancelAnimationFrame(frame);
             frame = requestAnimationFrame(() => applyScrollMode(root, body));
           });

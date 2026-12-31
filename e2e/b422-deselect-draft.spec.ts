@@ -1,35 +1,30 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
-import { serialize } from '../src/domain/persistence/index';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
-import { committedVertices, enterEditMode, jumpToYear, launchApp, loadProject, projectStats, worldToClient } from './helpers';
+import {
+  committedVertices,
+  enterEditMode,
+  jumpToYear,
+  launchApp,
+  loadProject,
+  projectStats,
+  clickWorld,
+} from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 for (const size of [2, 1]) {
   test(`B422: 選択解除を取りやめたら右の入力と分断線の ${size} 点を残す`, async () => {
     const face = leafTile('b', -20, -20, 40, 40);
-    const path = test.info().outputPath('deselect.gimoza');
-    mkdirSync(dirname(path), {recursive:true});
-    writeFileSync(path,buildTmap({
-      manifest: serialize({...buildEmptyProject(), histories:[history('b',[{year:1000,features:[face.feature],vertices:face.vertices}])]}),
-      baseMapImage:new Uint8Array(),
-    }));
+    const path = writeProjectFile('deselect.gimoza', { histories:[history('b',[{year:1000,features:[face.feature],vertices:face.vertices}])] });
     const {app,page} = await launchApp();
     try {
       expect(await loadProject(page,path)).toBe('loaded');
       await jumpToYear(page,1150);
       await enterEditMode(page);
       await page.getByTestId('tool-edit.knife').click();
-      const click = async (lon:number,lat:number) => {
-        const p = await worldToClient(page,{lon,lat});
-        await page.mouse.click(p.x,p.y);
-      };
-      await click(0,0);
-      await click(-14,-10);
-      if (size===2) await click(14,10);
+      await clickWorld(page,[0,0]);
+      await clickWorld(page,[-14,-10]);
+      if (size===2) await clickWorld(page,[14,10]);
       const count=page.getByTestId('knife-point-count');
       await expect(count).toHaveText(String(size));
       const selected=page.getByTestId('app-active-feature');

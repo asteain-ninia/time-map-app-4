@@ -1,18 +1,14 @@
 // B643: 実際のZIPを開き、整数目盛りの斜辺上の自己接触を知らせる。
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';
 import { history } from '../src/domain/deletion/fixtures';
 import { createLeafFeature } from '../src/domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../src/domain/ids';
-import { serialize } from '../src/domain/persistence';
 import { createShape, createTerritoryRing } from '../src/domain/ring';
 import { createVertex } from '../src/domain/vertex';
-import { buildTmap } from '../src/shell/io/tmap';
-import { buildEmptyProject } from '../src/ui/file-ops/save-context';
 import { INCONSISTENCY_LABEL_TEXT, REPAIR_STRINGS } from '../src/ui/file-ops/strings';
 import { committedVertices, jumpToYear, launchApp, loadProject } from './helpers';
+import { writeProjectFile } from './fixtures/project-file';
 
 function fixture(name: string, contact: boolean) {
   const points = [
@@ -24,9 +20,7 @@ function fixture(name: string, contact: boolean) {
     createColorInfo(false, '#102030', '#405060', '#708090'),
     createShape([createTerritoryRing(asRingId('r'), vertices.map(v => v.id))]));
   const histories = [history('A', [{ year: 1000, features: [feature], vertices }])];
-  const path = test.info().outputPath(name + '.gimoza');
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, buildTmap({ manifest: serialize({ ...buildEmptyProject(), histories }), baseMapImage: new Uint8Array() }));
+  const path = writeProjectFile(name + '.gimoza', { histories });
   return { path, vertices };
 }
 

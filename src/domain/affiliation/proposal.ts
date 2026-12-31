@@ -1,24 +1,13 @@
-// U28 — 所属変更編集案の組み立て・確定 (FR-46〜FR-49 / FR-94, 教訓 5.6/5.21/5.22/5.25).
+// 所属変更の案を作る。
 //
-// 本 module は所属変更フローの中核ドメインロジック:
-//   1. 移す地物の決定 (FR-48, `moved-targets.ts`): 選んだ地物そのものを移す。集約地物も
-//      下位領域へ広げず、集約地物の所属だけを書き換える (下位領域は集約地物の下に残る)。
-//      複数対象には同一の新上位領域決定を一括適用する。
-//   2. 新上位領域の決定の実体化 (FR-46/47): `existing`/`none`/`create` を解釈し、
-//      `create` では新規集約地物を再帰的に生成して中間階層を後付け挿入する。生成 ID は
-//      id-generator から採番し、初回生成 ID をコマンド結果に記録する (redo で再採番
-//      しない＝教訓 5.20)。
-//   3. 確定前検証 (教訓 5.22/5.26): 循環・対象種別を {@link isLegalNewParent}
-//      と同一述語で検証し、違反すれば共有状態を一切変更せず拒否する。
-//   4. 親子張り替え (FR-35/41): 張り替えで下位領域を全て失った集約地物も、記録は
-//      変えない。その年に存在しないことは読む側が決める (問 2 の段 Q2-8。`hierarchy/existence.ts`)。
-//     解体はこの読み方で成立する。
-//   5. 確定後整合性 (FR-94, 教訓 5.22): 確定前に U08 の階層整合性検証を、次の状態の
-//      **その年に存在する地物** に再実行し、違反すれば確定せず状態を破棄して拒否する。
+// 1. 移す地物を決める（`moved-targets.ts`）。
+// 2. 新しい上位領域を作る。`create` なら集約地物を何段でも作る。
+// 3. 循環と地物の種類を調べる（{@link isLegalNewParent}）。
+// 4. 所属を書き換え、直轄領を作り、下位領域を得た末端地物を集約地物に直す。
+// 5. 書き換えた後の、その年に存在する地物で、階層を調べる。
 //
-// 飛び地化 (FR-49) は本 module で拒否しない: 陸続き判定を合否条件にしない。集約形状＝
-// 下位領域の和の算出 (複数独立リング) は U08→U06 に委譲され、本 module は「飛び地化
-// しても拒否しない」ことのみ保証する。
+// 断るときは、何も変えない。下位領域を全て失った集約地物の記録は消さず、存在しないことは読む側が
+// 決める。移した結果が飛び地になっても断らない。
 
 import { createBasicAttributes, createColorInfo, envelopeOfPeriods, type ColorInfo } from '../attributes';
 import {
@@ -65,10 +54,8 @@ import {
 } from './messages';
 import { MOVED_TARGET_DROP, planMovedTargets, type MovedTargetDrop } from './moved-targets';
 
-/** 新規上位領域 (集約地物) に与える既定の色情報。形状は持たない (FR-35)。 */
+/** 新しい上位領域の既定の色。 */
 const DEFAULT_AGGREGATE_COLOR: ColorInfo = createColorInfo(true, '#cccccc', '#ffaa00', '#666666');
-
-// --- フロー結果 (判別共用体; spec §成果物) ----------------------------------
 
 export const AFFILIATION_STATUS = {
   /** 確定済み: 次状態・変更 ID 集合・新規 ID・削除 ID を伴う。 */
@@ -77,39 +64,27 @@ export const AFFILIATION_STATUS = {
   Rejected: 'rejected',
 } as const;
 
-/**
- * 所属変更編集案 (不変値)。確定前検証を通った変更の完全な記述。U13 の固定順序
- * プロセス / 単一アンドゥ単位へ渡せるよう、適用後の地物集合と変更 ID 集合を持つ。
- */
+/** 検査を通った案。書き換えた後の地物の全部と、変わった地物の id を持つ。 */
 export interface AffiliationProposal {
   /** 移す地物（選んだ地物そのもの。集約地物なら、その下位領域は一緒に移るので載らない）。 */
   readonly targetIds: readonly FeatureId[];
   /** 適用後の面情報集合 (入力順を可能な限り保持、新規地物は末尾)。 */
   readonly nextFeatures: readonly Feature[];
-  /**
-   * FR-37 の直轄領自動生成で新設した直轄領（末端地物）が参照する新規頂点（無ければ空）。集約地物は
-   * 形状を持たない（FR-35）が、直轄領は形状を持つ末端地物なので新規頂点を受け渡す必要があり、U13
-   * apply（applyAffiliationProposal）がこれを直轄領の末端地物の履歴へ追加する。
-   */
+  /** 新しく作った直轄領が使う新しい頂点。無ければ空。確定が、直轄領の歴史の錨へ入れる。 */
   readonly newVertices: readonly Vertex[];
-  /** 生成した新規上位領域 (集約地物) + 直轄領 末端地物 の ID 集合 (初回生成 ID, 教訓 5.20)。 */
+  /** 新しく作った上位領域と直轄領の id。 */
   readonly createdIds: readonly FeatureId[];
-  /** 参照/親子が変更され存続する地物の ID 集合 (通知対象, 教訓 5.23)。 */
+  /** 所属などが変わって続く地物の id。 */
   readonly survivedTouchedIds: readonly FeatureId[];
   /** 次の id-generator 状態 (新規地物採番後)。呼び出し側が引き継ぐ。 */
   readonly idState: IdGeneratorState;
   /**
-   * 利用者が所属変更のダイアログで付けた直轄領の名前（{@link BuildProposalOptions.directDomainNameOverride}。空欄なら
-   * 無い）。確定時の再生成で新しく書く直轄領の区間のうち、確定の年以降のものに使う名前にする（B219）。行き先のほかの
-   * 年の直轄領を使い回すときも、確定の年は下位領域が覆い尽くして直轄領が不要でより新しい年に作成されるとき（この
-   * 提案は直轄領を作らない）も渡す（B219 の審査 2）。空欄と、既定名称と同じ名前を入力したときを区別するために、
-   * 直轄領の名前とは別に保持する。
+   * 利用者が付けた直轄領の名前。空欄なら未指定。確定時に、確定の年からの新しい直轄領に使う。より
+   * 新しい年にだけ直轄領ができるときも渡す。空欄と、既定の名前と同じ名前を入力したときを
+   * 区別するために、直轄領の名前とは別に持つ。
    */
   readonly directDomainNameOverride?: string;
-  /**
-   * 形だけ無い期間を越えて再び現れる記録へ所属を引き継ぐか（B389。板で選んだ値。
-   * 無ければ従来どおり越える）。
-   */
+  /** 形の無い期間の後に、また現れる記録へ所属を引き継ぐか。省略すると引き継ぐ。 */
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
 
@@ -117,13 +92,13 @@ export interface AffiliationRejected {
   readonly status: typeof AFFILIATION_STATUS.Rejected;
   readonly kind:
     | AffiliationRejectKind
-    /** 選んだ地物が、どれもすでに行き先の直下に居る。 */
+    /** 選んだ地物が、どれももう新しい上位領域のすぐ下にある。 */
     | 'already-there'
     | 'hierarchy'
     | 'internal'
     | DirectDomainRefusal['reason'];
   readonly message: string;
-  /** 機械可読詳細 (関与地物 ID 等)。 */
+  /** 機械が読む詳しい内容（関係する地物の id など）。 */
   readonly detail?: unknown;
 }
 
@@ -132,17 +107,18 @@ export type ProposalResult =
   | { readonly status: 'proposal'; readonly proposal: AffiliationProposal }
   | AffiliationRejected;
 
-/** 選択した地物が 1 件も残らなかったときの拒否メッセージ。すでに行き先に存在する地物があれば、その名前を表示する。 */
+/**
+ * 移す地物が 1 つも残らなかったときの拒否メッセージ。すでに新しい上位領域の下にあるものがあれば、
+ * その名前を表示する。
+ */
 function rejectNothingMoved(
   features: readonly Feature[],
   targetIds: readonly FeatureId[],
   dropped: readonly MovedTargetDrop[],
   decision: ParentDecision,
 ): AffiliationRejected {
-  // 名前を引く地物はどちらも `features` に含まれる。対象は `planMovedTargets` がその年の地物から
-  // 外したもの、行き先は実効の所属（`effectiveParentId`）がその年の状態に含まれることを
-  // 含むためである。記録から名前を引く必要は無く、空の名前になるケースは発生しない（B432 の審査で
-  // 確認）。
+  // 名前を引く地物は、どれも `features` に入っている。移さない地物はその年の地物から選んだもので、
+  // 上位領域は、その年に有効な所属が指すもの。
   const nameOf = (id: FeatureId): string => {
     const feature = features.find((f) => f.id === id);
     return feature === undefined ? '' : featureDisplayName(feature);
@@ -173,8 +149,6 @@ function reject(
     : { status: AFFILIATION_STATUS.Rejected, kind, message, detail };
 }
 
-// --- 新上位領域の決定の実体化 (FR-46/47, 教訓 5.20) --------------------------
-
 interface RealizedDecision {
   /** 対象に割り当てる親 ID。`none` の場合は undefined (最上位化)。 */
   readonly parentId: FeatureId | undefined;
@@ -190,15 +164,11 @@ type RealizeResult =
   | { readonly ok: false; readonly rejection: AffiliationRejected };
 
 /**
- * 決定 `decision` を実体化する。`create` は新規集約地物を生成し、その親を `above` の
- * 再帰実体化で決める (中間階層の後付け挿入＝再帰の段数, FR-47)。生成 ID は採番し
- * 既存 ID と衝突しないようにする (教訓 5.37)。
+ * 選んだ上位領域を実際に作る。`create` なら集約地物を作り、その上を `above` で決める。新しい
+ * id は、既にある id と重ならないようにする。
  *
- * 確定前検証 (基準 3 / FR-48): `create` の上位 (`above`) が既存最上位 (`existing`) の
- * 場合、生成した中間集約と既存上位の間にも循環・種別の検証を適用する。新規中間集約は
- * leaf-vs-newAgg 検証を素通りしうるため、生成集約 vs その親 (existing) の整合を再帰の
- * 各段でここで確定前に検証する (報告された blocking 修正)。存在期間は見ない: 既存上位は
- * 対象時刻の切り口に居るのでその時刻に存在し、飾りの年は読まない (B135 と同じ)。
+ * 作った集約地物と既にある上位領域の間でも、循環と種類を調べる。{@link isLegalNewParent} は移す
+ * 地物の側しか見ない。
  */
 function realizeDecision(
   decision: ParentDecision,
@@ -220,22 +190,17 @@ function realizeDecision(
       const newId = asFeatureId(gen.value);
       const taken: IdReservation = { has: (id) => id === gen.value || existing.has(id) };
 
-      // さらに上位 (above) を再帰実体化。生成された上位地物の親 ID を、この集約の
-      // 親として使う。
+      // さらに上を先に作り、その id をこの集約地物の上位領域にする。
       const aboveResult = realizeDecision(decision.above, taken, gen.state, now, start, end, byId);
       if (!aboveResult.ok) return aboveResult;
       const above = aboveResult.realized;
 
       const aggregate = buildNewAggregate(newId, decision.spec, above.parentId, start, end);
 
-      // 生成する集約地物と、その上位領域（`above`）の確定前整合（基準 3 / FR-48）。`above` が
-      // 既存地物（existing decision の解決先）で、かつ新規生成でない場合のみ、既存の上位領域との
-      // 整合を検証する。新規の集約地物同士（create→create）は存在期間の包絡が単調に広がるため
-      // 両立する。一方、既存の上位領域は存続期間が固定のため、「生成する集約地物＝対象の包絡」
-      // がその期間に収まるか（将来的に親領域＝下位領域の和を満たせるか）を検証しなければならない。
+      // 作る集約地物と、その上の既にある地物の関係を調べる。どちらも新しく作るものなら、
+      // 調べなくてよい。
       const aboveParentId = above.parentId;
       if (aboveParentId !== undefined && above.created.length === 0) {
-        // above は既存地物 (decision.above が `existing`)。生成集約とその既存親の整合。
         const existingParent = byId.get(aboveParentId);
         if (existingParent === undefined) {
           return rejectResult(
@@ -247,11 +212,9 @@ function realizeDecision(
             }),
           );
         }
-        // 種別制限（Codex fix 1）: 点情報・線情報は面積を持たないため新しい上位領域になれない
-        // （FR-35 集約=下位領域の和 / FR-37 直轄領=元形状−下位領域の和）。直接の `existing`
-        // 経路では isLegalNewParent が同じ述語で拒否するが、create→existing の「生成集約 vs
-        // 既存親」はそこを通らない。そのため、実体化の各段階で確定前にここでも拒否する（循環と同じ
-        // 扱い。さもないと点情報が下位領域を持ってしまい、FR-37 の形状解決で例外が投げられる）。
+        // 面積を持たない点情報・線情報は、上位領域になれない。`existing` は
+        // {@link isLegalNewParent} が拒否するが、`create` の上に置くときはそこを通らないので、
+        // ここでも拒否する。
         if (
           existingParent.kind === FEATURE_KIND.Point ||
           existingParent.kind === FEATURE_KIND.Line
@@ -276,7 +239,7 @@ function realizeDecision(
   }
 }
 
-/** `own`（あとから足しても見える）と `reserved` のどちらかにある id を「使用中」と答える見方。 */
+/** `own`（後から足しても見える）か `reserved` にある id を「使用中」と答える。 */
 function reservedWith(own: ReadonlySet<string>, reserved: IdReservation | undefined): IdReservation {
   return reserved === undefined ? own : { has: (id) => own.has(id) || reserved.has(id) };
 }
@@ -289,7 +252,7 @@ function rejectResult(rejection: AffiliationRejected): RealizeResult {
   return { ok: false, rejection };
 }
 
-/** 新規集約地物を生成する (形状なし, FR-35; 種別ラベルは表示専用, FR-40)。 */
+/** 新しい集約地物を作る。 */
 function buildNewAggregate(
   id: FeatureId,
   spec: NewAggregateSpec,
@@ -307,54 +270,31 @@ function buildNewAggregate(
   );
 }
 
-// --- 編集案の組み立て (公開する主関数 2) -------------------------------------
-
 export interface BuildProposalOptions {
-  /** 新規地物採番用の id-generator 状態 (省略時は 0 初期化相当を呼び出し側が用意)。 */
+  /** 新しい id を作る状態。 */
   readonly idState: IdGeneratorState;
-  /** 採番用の時刻ソース (注入, 教訓 5.15)。 */
+  /** 新しい id に使う時刻。 */
   readonly now: TimeSource;
   /**
-   * 採番で避ける id（プロジェクトの **すべての年** の地物・頂点・輪。`collectRawIds`）。`features`
-   * は確定の年の時点だけのデータなので、別の年にだけ存在する地物の id はここからしか分からない。
-   * 渡さないと、新しく作る上位領域がその地物と同じ id になってしまう可能性がある（その場合、
-   * 確定時に拒否される。B209）。
+   * 新しい id で避けるもの（全部の年の地物・頂点・輪）。`features` は確定の年の分だけなので、
+   * 渡さないと、別の年にだけ存在する地物と同じ id を作ることがある。
    */
   readonly reservedIds?: IdReservation;
-  /**
-   * 新規上位領域の存在期間 (省略時は対象群の存在期間の包絡を用いる)。集約は下位領域の
-   * 和なので、下位を包含できる存在期間が必要。
-   */
+  /** 新しい上位領域の期間。省略すると、移す地物の期間を全部含む期間にする。 */
   readonly newAggregateStart?: number;
   readonly newAggregateEnd?: number;
-  /**
-   * 確定の年の頂点ストア (基準 5 / FR-35)。直轄領の形を作るのと、確定後の {@link validateHierarchy} で
-   * 集約地物の形（下位領域の和）が作れるかを検査するのに使う
-   * （和の中の穴は隙間と数えない。所有者の答え 2026-12-11 の問 6）。
-   */
+  /** 確定の年の頂点の表。直轄領の形を作るのと、集約地物の形を作れるかの検査に使う。 */
   readonly vertexStore: VertexStore;
   /**
-   * 直轄領 (FR-37 の「分け残し」) の名前を、確定前に利用者が上書きした値 (G-4 / FR-37 must)。
-   *
-   * 省略・空文字なら既定名称「<元名> 直轄領」を使う。合成規則そのものは
-   * {@link directDomainName} が単一の真実源で、ここは **その override 引数を UI から
-   * ドメインの奥まで通すための口**である。
-   *
-   * 1 回の所属変更で直轄領が生まれる形状持ち末端は高々 1 件 (全対象に同一の新親を
-   * 与えるため) なので、名前は 1 つで足りる。
+   * 利用者が付けた直轄領の名前。空なら「<元の名前> 直轄領」にする（`directDomainName`）。
+   * 1 回の所属変更でできる直轄領は多くても 1 つなので、名前も 1 つでよい。
    */
   readonly directDomainNameOverride?: string;
-  /** 形だけ無い期間を越える引き継ぎの選択（B389）。板の選択を確定まで運ぶ口。 */
+  /** 形の無い期間の後へ引き継ぐかの、ダイアログの選択。 */
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
 
-/**
- * `(現在状態, 対象, 新上位領域決定, オプション) → 編集案 または 拒否`。
- * 確定前検証 (循環・対象種別) をここで通す。共有状態は破壊更新しない
- * (教訓 5.22): 検証用に新しい配列を組み、違反時は何も適用せず拒否を返す。
- *
- * 対象 1 件の {@link buildAffiliationProposalForTargets}。
- */
+/** 地物 1 つの {@link buildAffiliationProposalForTargets}。 */
 export function buildAffiliationProposal(
   features: readonly Feature[],
   targetId: FeatureId,
@@ -365,16 +305,9 @@ export function buildAffiliationProposal(
 }
 
 /**
- * 複数の対象 ID を受け取り、移す地物の全部へ同一の新上位領域決定を一括適用する (FR-48 / 基準 2)。
- *
- * 連邦化はこの経路で表現する: 相互に無関係な複数の最上位地物に共通の新規最上位
- * (create→NewTop) を割り当てると、全対象が新規最上位の下位領域になり、新規最上位が
- * 唯一のルートになる。`create` 決定では新規最上位を **1 度だけ生成**して全対象を
- * 再親付けする (各対象ごとに別の集約を作らない)。
- *
- * 移すのは選んだ地物そのもので、集約地物も下位領域へ広げない。その年に居ないもの・一緒に選んだ地物の下に居るもの・
- * すでに行き先の直下に居るもの・点情報と線情報などは {@link planMovedTargets} が外す。
- * 移す地物が 1 件も残らなければ、理由を付けて断る。
+ * 移す地物の全部に、同じ上位領域を適用した案を作る。`create` の集約地物は 1 度だけ作り、全部をその
+ * 下に置く（連邦化など）。移さない地物は {@link planMovedTargets} が外し、1 つも残らなければ理由を
+ * 付けて拒否する。
  */
 export function buildAffiliationProposalForTargets(
   features: readonly Feature[],
@@ -385,13 +318,13 @@ export function buildAffiliationProposalForTargets(
   const { movedIds, dropped } = planMovedTargets(features, targetIds, decision);
   if (movedIds.length === 0) return rejectNothingMoved(features, targetIds, dropped, decision);
 
-  // 既存 ID 集合 (採番衝突回避, 教訓 5.37)。確定の年の切り口と、ほかの年の id（`reservedIds`）。
+  // 新しい id で避けるもの。確定の年の地物と、ほかの年の id（`reservedIds`）。
   const existing = reservedWith(new Set<string>(features.map((f) => f.id)), options.reservedIds);
 
   // 新規上位領域の存在期間: 指定がなければ対象群の包絡を用いる。
   const period = aggregatePeriod(features, movedIds, options);
 
-  // 決定の実体化 (新規集約地物の生成)。既存地物 byId は create→existing の確定前期間検証に用いる。
+  // 新しい上位領域を作る。
   const byId = new Map<FeatureId, Feature>(features.map((f) => [f.id, f] as const));
   const realizeResult = realizeDecision(
     decision,
@@ -408,8 +341,7 @@ export function buildAffiliationProposalForTargets(
   // 実体化後の全地物集合 (新規地物を末尾に追加した検証用の作業集合)。
   const withCreated: Feature[] = [...features, ...realized.created];
 
-  // 確定前検証: 各対象について、新親 (realized.parentId) が合法か。
-  // `none` (parentId undefined = 最上位化) は循環の対象外 (常に合法)。
+  // 移す地物ごとに、新しい上位領域にできるかを調べる。最上位なら循環しない。
   const verifyForest = buildForest(withCreated);
   if (realized.parentId !== undefined) {
     const newParentId = realized.parentId;
@@ -424,49 +356,39 @@ export function buildAffiliationProposalForTargets(
     }
   }
 
-  // 親子関係の張り替え: 各対象の parentId を新しい上位領域に変更する。`none` は参照を外す
-  // （最上位化）。利用者が選んだ所属なので `withChosenParentId` を使う。`none` なら「利用者が
-  // 最上位にした」印（`topLevelByUser`）を付け、上位領域を選んだなら印を外す（B184 / 所有者の答え
-  // 2026-11-08）。この印は、終了させた上位領域の終了年を外したり延ばしたりしたときの復元判定と、より
-  // 新しい年の記録への引き継ぎ（`parent-carry.ts`）で参照する。
+  // 所属を書き換える。利用者が選んだ所属なので `withChosenParentId` を使う。最上位なら印
+  // （`topLevelByUser`）を付け、上位領域を選んだなら外す。より新しい記録への引き継ぎ
+  // （`parent-carry.ts`）は、この印を参照する。
   const reparented = withCreated.map((f) =>
     isAreaFeature(f) && movedIds.includes(f.id) ? withChosenParentId(f, realized.parentId) : f,
   );
 
-  // 所属の張り替えで下位領域をすべて失った集約地物は、ここでは削除しない（問 2 の段 Q2-8）。記録は
-  // 変わらず、その年に存在しないことは読み込み側で判定する。どの年にも存在しなくなった記録は、確定処理の
-  // 最後に削除する（`vacated-aggregates.ts` の `dropVacatedAggregates`）。
+  // 下位領域を全て失った集約地物は、ここでは消さない。どの年にも存在しなくなったものは、
+  // 確定の最後に消す（`dropVacatedAggregates`）。
 
-  // FR-37 の直轄領自動生成（教訓 5.7 デッドコード結線）。張り替えの結果、形状を持つ末端地物（leaf）
-  // が下位領域を得たら（直轄化／自治化）、その「元形状 − 子の和」を新しい末端地物「直轄領」として
-  // 生成し、下位領域として挿入する。これにより元の親領域が保存される。旧実装は末端地物から
-  // 集約地物への変換で無条件に toShapelessAggregate が形状を破棄していたため、元形状 − 子の和が
-  // 警告なしに地図から消えていた（実機データ損失級のバグ。checkAggregateShapes は元形状を
-  // 比較しないため検出できなかった）。
+  // 形を持つ末端地物が下位領域を得たら、元の形から下位領域を引いた残りを直轄領にして、下位領域に
+  // 足す。作らないと、残りの土地が気づかれないまま消える。{@link validateHierarchy} は元の形と
+  // 比べないので、これを検出できない。
   const dd = generateDirectDomains(reparented, realized.idState, options);
   if (dd.status === 'rejected') return dd.rejection;
 
-  // 末端→集約 transition (FR-35)。子を得た非集約地物を、形状を持たない集約地物へ変換する (直轄領を子に含めるので
-  // 派生集約=子の和=元形状∪子の和 が保たれ、元領域は直轄領として存続)。判別は結果状態 (子を持つか) で行う (教訓 5.6)。
+  // 下位領域を得た末端地物を、形を持たない集約地物に直す。元の土地は、直轄領として残る。
   const promoted = promoteParents(dd.features);
 
-  // 確定後の整合性の再検証 (U08; 基準 5 / FR-94, 教訓 5.22/5.26)。違反すれば確定せず拒否する。
-  // 形状=和の検査 (和が作れるか) まで行う (基準 5 中核要件)。直轄領が参照する新規頂点を元ストアへ
-  // 重ねた検証用ストアを渡す (そうしないと直轄領 leaf の形状が解決できず、生成したばかりの直轄領を ShapeUnresolved
-  // として弾いてしまう)。確定前の状態にない上位領域を指していた記録（その上位領域が存在しない年の記録）は、
-  // 確定前から書かれていた所属で、その年は読む側で最上位として扱う（B191）。所属変更はそのような所属を
-  // 作らないため、壊れた所属とは判定しない（判定すると、関係のない地物の所属変更までその年は拒否される）。どの
-  // 年にも存在しない上位領域は、読み込み時の検査と保存前の確認で検出する。
+  // 書き換えた後の階層を調べ、違反があれば断る。直轄領の新しい頂点も入れた表を渡す。
+  //
+  // 確定の前から、その年に存在しない上位領域を指す記録があれば、壊れた所属とはみなさない。
+  // みなすと、関係の無い地物の所属変更まで断ることになる。どの年にも存在しない上位領域は、
+  // 読み込みと保存の検査が見つける。
   const presentInSomeYear = new Set<FeatureId>();
   for (const f of features) if (f.parentId !== undefined && !byId.has(f.parentId)) presentInSomeYear.add(f.parentId);
   const validationStore = validationVertexStore(options.vertexStore, dd.newVertices);
-  // 直轄領のために採番した頂点（上位領域の辺と下位領域の辺の交点）は、確定時に下位領域の辺にも挿入する。検査も
-  // 挿入した状態で行う。挿入しないと、目盛りへ丸めた交点と下位領域のまっすぐな辺がわずかに重なり、和を
-  // 作れないことがある（B641）。
+  // 直轄領のために作った、上位領域と下位領域の辺の交点は、確定時に下位領域の辺にも入れる。検査も
+  // 交点を入れた形で行う。入れないと、丸めた交点と下位領域の辺がわずかに重なり、和を
+  // 作れないことがある。
   const crossings = dd.newVertices.filter((v) => !options.vertexStore.byId.has(v.id));
-  // 検査するのは、変更後の状態のその年に存在する地物。下位領域をすべて失った集約地物（とその上位領域）は、
-  // 記録には残るがその年には存在しないため、検査には渡さない（渡すと、下位領域の無い集約地物として
-  // 拒否される）。
+  // 調べるのは、その年に存在する地物だけ。下位領域を全て失った集約地物を渡すと、下位領域が
+  // 無いという理由で拒否される。
   const standing = standingInSlice(promoted.features);
   const inSlice =
     withCrossingsOnEdges(standing, crossings, validationStore);
@@ -476,8 +398,7 @@ export function buildAffiliationProposalForTargets(
   });
   if (!validation.ok) {
     const forest = buildForest(inSlice);
-    // 和を作れなかった地物。違反した地物の下にある上位領域のことがある（入れ子の上位領域も、下位が作れなければ
-    // 作れない）。
+    // 和を作れなかった地物。違反した地物の下にある上位領域のこともある。
     const rejectedUnions = validation.violations.map(({ kind, featureIds }) => {
       if (kind !== HIERARCHY_VIOLATION.ShapeUnresolved) return undefined;
       const area = resolveFeatureArea(forest, validationStore, featureIds[0]!);
@@ -492,7 +413,8 @@ export function buildAffiliationProposalForTargets(
     return reject('hierarchy', message, validation.violations);
   }
 
-  // 通知対象 (存続側): 張り替えた対象 + 下位領域を得て集約地物になった末端。新規生成 (直轄領・集約) は createdIds 側で通知する。
+  // 知らせる地物。移したものと、下位領域を得て集約地物になったもの。新しく作ったものは `createdIds`
+  // に入る。
   const survivedTouched = new Set<FeatureId>(movedIds);
   for (const id of promoted.promotedIds) survivedTouched.add(id);
 
@@ -513,15 +435,13 @@ export function buildAffiliationProposalForTargets(
   return { status: 'proposal', proposal };
 }
 
-// --- FR-37 直轄領自動生成 (教訓 5.7 / 5.29 単一真実源) -------------------------
-
 /** {@link generateDirectDomains} の結果。 */
 type DirectDomainsResult =
   | {
       readonly status: 'ok';
       /** 直轄領 leaf を末尾追加した地物集合。 */
       readonly features: readonly Feature[];
-      /** 直轄領が参照する新規頂点 (U13 apply が履歴へ載せる)。 */
+      /** 直轄領が使う新しい頂点。 */
       readonly newVertices: readonly Vertex[];
       /** 生成した直轄領 末端地物の ID (createdIds に加える)。 */
       readonly createdDomainIds: readonly FeatureId[];
@@ -531,18 +451,11 @@ type DirectDomainsResult =
   | { readonly status: 'rejected'; readonly rejection: AffiliationRejected };
 
 /**
- * 張り替え+sweep 後の状態で、下位領域を得た全ての末端地物について FR-37 直轄領を生成し、
- * 子として挿入する (単一真実源 attemptDirectDomain, 教訓 5.29)。親は次段の promoteParents が形状なし集約へ
- * 変換する。
+ * 下位領域を得た末端地物の全部に直轄領を作り、下位領域に足す。末端地物そのものは、後で
+ * {@link promoteParents} が集約地物に直す。
  *
- * 判定は結果状態 (教訓 5.6): kind が非集約かつ直接子を持つ末端を対象とする。所属変更の 1
- * コマンドで形状持ち末端が子を得るのは高々 1 件 (全対象に同一の新親を与えるため) だが、
- * 走査は N 件を安全に扱う。
- *
- * 退化ガード: 差分が空 (子が親を完全被覆) なら直轄領を作らない (元領域の損失なし)。
- * 形状解決不能 ('unresolved'): 直轄領を作れないと元形状が沈黙裡に失われる
- * (checkAggregateShapes は元形状を比較しない) ため、データ損失を防いで確定を拒否する
- * (教訓 5.26)。
+ * - 下位領域が全部を覆うなら、直轄領は作らない。
+ * - 形を求められなければ、元の土地が黙って消えるので断る。
  */
 function generateDirectDomains(
   features: readonly Feature[],
@@ -552,8 +465,7 @@ function generateDirectDomains(
   const store = options.vertexStore;
   const forest = buildForest(features);
 
-  // 採番衝突回避 (教訓 5.37): 既存 feature id + vertex id を予約集合に。
-  // ほかの年の id（`reservedIds`）も避ける（B209）。
+  // 新しい id で避けるもの。地物と頂点の id と、ほかの年の id（`reservedIds`）。
   const existing = new Set<string>(features.map((f) => f.id));
   for (const v of store.byId.keys()) existing.add(v);
   const taken = reservedWith(existing, options.reservedIds);
@@ -578,10 +490,8 @@ function generateDirectDomains(
     const childIds = directChildIds(forest, f.id);
     if (childIds.length === 0) continue; // 子なし末端は変換されない。
     if (f.kind !== FEATURE_KIND.Leaf) {
-      // 点情報・線情報が子を持つ状態は、候補述語 (ParentKind, isLegalNewParent /realizeDecision) が
-      // 確定前に拒否するため、ここには到達しない。破損入力への防御として、元の形状が無く直轄領を
-      // 生成できない場合（旧実装は resolveLeafShape で throw していた）は、throw させず拒否する
-      // （Codex fix 1 の防御処理）。
+      // 点情報・線情報が下位領域を持つ形は、前の検査で拒否するので、ここには来ない。壊れた
+      // 入力のときは、例外を投げずに拒否する。
       return {
         status: 'rejected',
         rejection: reject('internal', MSG_AFFILIATION_INTERNAL, {
@@ -590,8 +500,7 @@ function generateDirectDomains(
         }),
       };
     }
-    // 名前の上書き (G-4 / FR-37 must)。空文字は「指定なし」として既定名称へ倒す
-    // (合成規則は `directDomainName` の 1 か所, 教訓 5.29)。
+    // 空の名前は、指定なしとして既定の名前にする。
     const override = options.directDomainNameOverride;
     const result = attemptDirectDomain(
       f,
@@ -619,10 +528,7 @@ function generateDirectDomains(
   };
 }
 
-/**
- * U08 形状検証用の頂点ストア。元ストアに直轄領の新規頂点を重ねる。新規頂点が無ければ元
- * ストアをそのまま返す（割り当てなし）。
- */
+/** 検査に使う頂点の表。元の表に、直轄領の新しい頂点を足す。無ければ元の表をそのまま返す。 */
 function validationVertexStore(
   base: VertexStore,
   newVertices: readonly Vertex[],
@@ -632,14 +538,8 @@ function validationVertexStore(
 }
 
 /**
- * 末端地物から集約地物への変換 (FR-35, 教訓 5.6): 子を持つ末端地物を、形状を
- * 持たない集約地物へ変換する。U28 の親子関係の付け替えは parentId のみを更新するため、直轄化で
- * 既存の末端地物を新しい親に選ぶと、その末端地物は kind:'leaf' のまま子を持ってしまう。元の形状は
- * FR-37 直轄領（generateDirectDomains が本関数の前に生成し、子として挿入済み）として存続するため、
- * 形状を破棄しても領域は失われない。変換後は「派生集約 = 子の和 = 元形状∪子の和」となり、
- * checkAggregateShapes の前提（集約地物は形状なし）も満たす（子が親を完全に覆う退化ケースでは
- * 直轄領なしで、子の和 = 元形状）。変換した地物 ID を promotedIds で返し、通知対象（新しい親）に
- * 含める。
+ * 下位領域を持つ末端地物を、形を持たない集約地物に直す。直した地物の id を `promotedIds` で
+ * 返す。元の土地は、先に作った直轄領として残る。
  */
 function promoteParents(features: readonly Feature[]): {
   readonly features: readonly Feature[];
