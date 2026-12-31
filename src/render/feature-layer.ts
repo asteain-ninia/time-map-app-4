@@ -163,6 +163,8 @@ export interface EvaluatedArea {
   readonly selected: boolean;
   /** 選んだ地物と、その上位領域・下位領域にだけある。 */
   readonly selectionRole?: SelectionRole;
+  /** 選んだ地物までの所属の段数。選んだ地物の上位領域だけに持たせる。 */
+  readonly ancestorDistance?: number;
 }
 
 export type EvaluatedFeature = EvaluatedPoint | EvaluatedLine | EvaluatedArea;
@@ -1026,9 +1028,10 @@ export function buildFeaturePrimitivesWithVisible(
   const primitives: DrawPrimitive[] = [];
   const labels: NamePrimitive[] = [];
   const rolesOfNames = new Map<NamePrimitive, SelectionRole>();
+  const ancestorDistances = new Map<NamePrimitive, number>();
 
   // 地物を配列へ足し、ラベルは `labels` に溜める。
-  const emit = (prims: readonly DrawPrimitive[], role?: SelectionRole): void => {
+  const emit = (prims: readonly DrawPrimitive[], role?: SelectionRole, ancestorDistance?: number): void => {
     for (const p of prims) {
       if (p.kind !== 'label' && p.kind !== 'placedName') {
         primitives.push(p);
@@ -1036,11 +1039,12 @@ export function buildFeaturePrimitivesWithVisible(
       }
       labels.push(p);
       if (role !== undefined) rolesOfNames.set(p, role);
+      if (role === SELECTION_ROLE.Ancestor && ancestorDistance !== undefined) ancestorDistances.set(p, ancestorDistance);
     }
   };
 
   for (const f of visible) {
-    if (f.kind === 'area') emit(buildAreaPrimitives(f, opts), f.selectionRole);
+    if (f.kind === 'area') emit(buildAreaPrimitives(f, opts), f.selectionRole, f.ancestorDistance);
   }
   for (const f of visible) {
     if (f.kind === 'line') emit(buildLinePrimitives(f, opts));
@@ -1058,7 +1062,7 @@ export function buildFeaturePrimitivesWithVisible(
         assertNeverFeature(f);
     }
   }
-  for (const p of withoutCoveredNames(labels, rolesOfNames, opts.camera.zoom, opts.measureLabel ?? measureFixedLabel)) primitives.push(p);
+  for (const p of withoutCoveredNames(labels, rolesOfNames, ancestorDistances, opts.camera.zoom, opts.measureLabel ?? measureFixedLabel)) primitives.push(p);
 
   return {
     primitives,
@@ -1070,12 +1074,14 @@ export function buildFeaturePrimitivesWithVisible(
  * 重なる名前を取り除く。領土の輪ごとに見るので、重ならない飛び地の名前は残る。
  *
  * 下位領域の名前は、選んだ地物の名前と重なるときに取り除く。上位領域の名前は、ほかの面の名前と
- * 重なるときに取り除く。取り除いた名前や、消えていく途中の名前との重なりは数えない。
+ * 重なるときに取り除く。上位領域どうしでは選んだ地物に近い方を残す。
+ * 取り除いた名前や、消えていく途中の名前との重なりは数えない。
  * 点と線の名前とは比べない。
  */
 function withoutCoveredNames(
   labels: readonly NamePrimitive[],
   roles: ReadonlyMap<NamePrimitive, SelectionRole>,
+  ancestorDistances: ReadonlyMap<NamePrimitive, number>,
   zoom: number,
   measure: MeasureLabel,
 ): readonly NamePrimitive[] {
@@ -1089,9 +1095,32 @@ function withoutCoveredNames(
     (l) => roles.get(l) !== SELECTION_ROLE.Descendant || !selected.some((s) => overlaps(s, l)),
   );
   const others = kept.filter((l) => roles.get(l) !== SELECTION_ROLE.Ancestor && !leaving(l));
-  return kept.filter(
+  const uncovered = kept.filter(
     (l) => roles.get(l) !== SELECTION_ROLE.Ancestor || !others.some((o) => overlaps(o, l)),
   );
+  if (ancestorDistances.size < 2) return uncovered;
+  // 残った上位領域の名前を近い順に照合する。同じ地物の複数の飛び地や、既に消えた名前で
+  // 遠い上位領域を隠さない。実際の描画順は変えず、隠す名前だけを決める。
+  const ordered = uncovered.filter((l) => ancestorDistances.has(l))
+    .sort((a, b) => ancestorDistances.get(a)! - ancestorDistances.get(b)!);
+  const shown: NamePrimitive[] = [];
+  const hidden = new Set<NamePrimitive>();
+  let nearerCount = 0;
+  let distance: number | undefined;
+  for (const l of ordered) {
+    const nextDistance = ancestorDistances.get(l)!;
+    if (distance !== nextDistance) {
+      distance = nextDistance;
+      nearerCount = shown.length;
+    }
+    let covered = false;
+    for (let i = 0; i < nearerCount; i += 1) {
+      if (overlaps(shown[i]!, l)) { covered = true; break; }
+    }
+    if (covered) hidden.add(l);
+    else if (!leaving(l)) shown.push(l);
+  }
+  return uncovered.filter((l) => !hidden.has(l));
 }
 
 function assertNeverFeature(value: never): never {

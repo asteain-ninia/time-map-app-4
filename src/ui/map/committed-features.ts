@@ -328,11 +328,13 @@ export function computeCommittedFeatures(
       : [],
   );
   if (selectedId !== null) {
+    // 道筋は根から選んだ地物までの順。描画列の順番とは独立して近さを決める。
+    const depth = new Map([...path.ids].map((id, i) => [id, path.ids.size - 1 - i] as const));
     for (const [i, f] of out.entries()) {
       if (f.kind !== 'area') continue;
       const id = f.id as unknown as FeatureId;
       if (id === selectedId) out[i] = { ...f, selectionRole: SELECTION_ROLE.Selected };
-      else if (path.ids.has(id)) out[i] = { ...f, selectionRole: SELECTION_ROLE.Ancestor };
+      else if (path.ids.has(id)) out[i] = { ...f, selectionRole: SELECTION_ROLE.Ancestor, ancestorDistance: depth.get(id)! };
       else if (below.has(id)) out[i] = { ...f, selectionRole: SELECTION_ROLE.Descendant };
     }
   }

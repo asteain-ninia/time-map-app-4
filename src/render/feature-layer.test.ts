@@ -470,6 +470,22 @@ describe('B327: 選んだ地物の名前と重なる上位領域・下位領域�
     expect(names([under, { ...nation, label: '' }])).toEqual(['州']);
   });
 
+  it('B327: 見えている近い上位領域だけが、より遠い上位領域の名前を隠す', () => {
+    const ancestor=(name:string,lon:number,distance:number)=>area(name,{
+      shape:[[squareRing(lon,0,10)]],selectionRole:SELECTION_ROLE.Ancestor,ancestorDistance:distance,
+    });
+    const selected=area('州',{shape:[[squareRing(20,0,10)]],selected:true,selectionRole:SELECTION_ROLE.Selected});
+    const far=ancestor('甲',0,3), mid=ancestor('乙',1,2), near=ancestor('丙',2,1);
+    // 甲と乙、乙と丙は重なる。隠れた乙が甲まで消さない。
+    expect(names([far,mid,near,selected])).toEqual(['甲','丙','州']);
+    expect(names([near,mid,far,selected])).toEqual(['丙','甲','州']);
+    // 近い上位領域が選んだ地物に隠れた場合、重ならない遠い名前は残す。
+    const picked=area('州',{shape:[[squareRing(2,0,10)]],selected:true,selectionRole:SELECTION_ROLE.Selected});
+    expect(names([far,mid,picked])).toEqual(['甲','州']);
+    // 経度の書き方が1周違う名前も同じ場所にある。
+    expect(names([ancestor('甲',360,3),ancestor('丙',0,1),selected])).toEqual(['丙','州']);
+  });
+
   it('道筋に無い地物の名前は、重なっても消さない', () => {
     expect(names([area('隣', { selected: true }), state])).toEqual(['隣', '州']);
   });
@@ -1217,6 +1233,19 @@ describe('土地の形に合わせた面情報の名前', () => {
     expect(shown({ 国: placed(0, 4), 州: placed(1, 2), 隣: placed(15, 2) })).toEqual(['州', '隣']);
     expect(shown({ 国: placed(0, 4), 州: placed(15, 2), 隣: placed(1, 2) })).toEqual(['州', '隣']);
     expect(shown({ 国: placed(0, 4), 州: placed(15, 2), 隣: placed(-15, 2) })).toEqual(['国', '州', '隣']);
+  });
+
+  it('B327: 消える途中の近い上位領域の名前は、遠い上位領域の名前を隠さない', () => {
+    const union=land('連邦',{selectionRole:SELECTION_ROLE.Ancestor,ancestorDistance:2});
+    const nation=land('国',{selectionRole:SELECTION_ROLE.Ancestor,ancestorDistance:1});
+    const a={...placed(0,4),glyphs:[{text:'連',x:0,y:0,angle:0,mirrored:false}]};
+    const b=placed(0,4);
+    const show=(leaving:boolean)=>placedNames(buildFeaturePrimitives([nation,union],opts({
+      placeAreaName:f=>f.id==='国'?b:a,
+      shownAreaNames:(f,name)=>[{name,opacity:1,leaving:f.id==='国'&&leaving}],
+    }))).map(p=>p.uncapped);
+    expect(show(false)).toEqual([b]);
+    expect(show(true)).toEqual([b,a]);
   });
 
   it('選んだ上位領域の名前を残し、それと重なる下位領域の名前を出さない。消した名前は、その上の領域の名前を隠さない', () => {

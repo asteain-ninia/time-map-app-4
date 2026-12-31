@@ -37,6 +37,38 @@ const dense: GeoRing = [
 const hole = ring([[-4,-2],[4,-2],[4,2],[-4,2]]);
 const largeViewport = { widthCss: 8000, heightCss: 6000, devicePixelRatio: 1 };
 
+
+describe('B1079: 固定名の表示資格を現在の倍率・画面高で測る',()=>{
+  const thresholdOpts=(zoom:number,height:number,min:number)=>settings(zoom,{
+    viewport:{widthCss:200,heightCss:height,devicePixelRatio:1},
+    thresholds:{...DEFAULT_LABEL_THRESHOLDS,areaMinOccupancy:min},
+  });
+  it.each([false,true])('同じ輪の参照のまま倍率だけを変える（大きい倍率から %s）',reverse=>{
+    const r=ring([[-40,-20],[40,-20],[0,20]]); // 面積1600度²、外接矩形はその2倍。
+    const f=area([[r]]);
+    const low=thresholdOpts(1,200,0.05);
+    const high=thresholdOpts(1.25,200,0.05);
+    const seq=reverse?[high,low,high]:[low,high,low];
+    for(const o of seq){
+      const expected=1600*o.camera.zoom**2/(o.viewport.widthCss*o.viewport.heightCss);
+      expect(names(f,o)).toHaveLength(expected>=0.05?1:0);
+      expect(ringOccupancy(r,o.camera,o.viewport)).toBeCloseTo(expected,10);
+    }
+  });
+  it.each([false,true])('同じ輪の参照のまま画面高だけを変える（高い画面から %s）',reverse=>{
+    const r=ring([[-40,-20],[40,-20],[0,20]]);
+    const f=area([[r]]);
+    const low=thresholdOpts(1,200,0.033);
+    const high=thresholdOpts(1,300,0.033);
+    const seq=reverse?[high,low,high]:[low,high,low];
+    for(const o of seq){
+      const expected=1600/(o.viewport.widthCss*o.viewport.heightCss);
+      expect(names(f,o)).toHaveLength(expected>=0.033?1:0);
+      expect(ringOccupancy(r,o.camera,o.viewport)).toBeCloseTo(expected,10);
+    }
+  });
+});
+
 describe('B1079: 固定名は描画の倍率段と離す', () => {
   it.each(stages)('普通の輪、穴、密集した飛び地: 段 %s の両側で元の平均と字の大きさを保つ', (boundary) => {
     const island = dense.map(({ lon, lat }) => ({ lon: lon + 80, lat: lat + 20 }));

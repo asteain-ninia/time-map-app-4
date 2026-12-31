@@ -327,8 +327,13 @@ export function useUndoRedoCommands({
     });
     registry.register(COMMAND_ID.EditRedo, {
       run: runRedo,
-      onRefused: reportHistoryRefusal,
-      canRun: () => historyCanRedo(historyRef.current),
+      onRefused: (reason) => {
+        if (reason === COMMAND_REFUSAL.NotRunnable && hasToolPointUndo()) {
+          statusMessageStore.refusalKeepingAction(STATUS_STRINGS.redoWhileDrawing);
+        } else reportHistoryRefusal(reason);
+      },
+      canRun: () => !hasToolPointUndo() && historyCanRedo(historyRef.current),
+      unavailableHint: () => hasToolPointUndo() ? STATUS_STRINGS.redoWhileDrawing : undefined,
     });
     return () => {
       registry.unregister(COMMAND_ID.EditUndo);

@@ -250,12 +250,14 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
                 const enabled = resolveCommandEnabled(it.commandId, { runnable, mode });
                 const guide = TOOLTIPS[it.commandId] ?? it.label;
                 // 編集ロックを解除すれば使える項目だけに、その理由を出す。
-                const tip =
+                const unavailableHint = runnable ? undefined : registry.unavailableHintOf(it.commandId);
+                const tip = unavailableHint ?? (
                   runnable &&
                   isViewOnlyRefusal(it.commandId, mode) &&
                   it.commandId !== COMMAND_ID.ToolsSelect
                     ? SHELL_TEXT.viewOnlyHint(guide)
-                    : guide;
+                    : guide
+                );
                 return (
                   <li key={it.commandId} role="none">
                     <Tooltip text={tip} placement="beside-menu">
