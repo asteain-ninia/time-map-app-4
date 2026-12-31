@@ -87,6 +87,15 @@ describe('面の作図から一周の輪郭を決める', () => {
     expect(readCircling(circleWorld(face([[0, 0]])))?.ring.poleSide).toBe(POLE_SIDE.North);
   });
 
+  it('南北が同じ広さの斜めの一周は北側になり、南へ 1 目盛り寄せると南側になる', () => {
+    for (const lon of [0, 360, -360, 179.5]) {
+      const draw = (lat: number) => circleWorld(face([[lon, 80.1], [lon + 1, lat]]));
+      expect(confirmed(draw(-80.1)).circlingSide).toBe(POLE_SIDE.North);
+      expect(confirmed(draw(-80.1000001)).circlingSide).toBe(POLE_SIDE.South);
+      expect(confirmed(flipLandSide(draw(-80.1))).circlingSide).toBe(POLE_SIDE.South);
+    }
+  });
+
   it('選んだ側は、点を足しても変わらない。もう一度押すと戻る', () => {
     const flipped = flipLandSide(face(coast));
     expect(confirmed(flipped).circlingSide).toBe(POLE_SIDE.South);

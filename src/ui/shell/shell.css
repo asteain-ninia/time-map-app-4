@@ -2872,6 +2872,13 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   padding: 2px 4px;
   cursor: pointer;
   text-align: left;
+  /* 共有する相手の名前が入る行は枠より長いので、折り返す。 */
+  white-space: normal;
+}
+
+.vertex-candidates__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .vertex-candidates__list button:hover {

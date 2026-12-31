@@ -1042,6 +1042,16 @@ export function recordedChildrenWithin(
   return [...out];
 }
 
+/** `at` の直前まで、記録で `parentId` を上位領域に指している地物。それより古い年に指すのをやめたものは入らない。 */
+export function recordedChildrenUntil(index: ExistenceIndex, parentId: FeatureId, at: TimePoint): readonly FeatureId[] {
+  const out = new Set<FeatureId>();
+  for (const { childId, span } of index.pointingAt.get(parentId) ?? []) {
+    const { start, end } = span.interval;
+    if (compare(start, at, index.calendar) < 0 && (end === null || compare(end, at, index.calendar) >= 0)) out.add(childId);
+  }
+  return [...out];
+}
+
 /** その上位領域を指している間のうち、下位領域自身が存在する区間。 */
 export function existingChildIntervals(
   index: ExistenceIndex,
