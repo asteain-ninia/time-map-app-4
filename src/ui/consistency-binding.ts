@@ -20,7 +20,7 @@ import {
 import { withEntryEnd } from '../domain/anchor-series';
 import { finishProcessSteps } from '../domain/finish-steps';
 import { asVertexId, type FeatureId, type VertexId } from '../domain/ids';
-import { lazyMint } from '../domain/promotion/materialize-over-time';
+import { lazyMint, type GeneratedDirectDomainNamePeriod } from '../domain/promotion/materialize-over-time';
 import type { VertexRemap } from '../domain/shared-vertex';
 import { dissolvedStayAt, keptFrom, type CornerStay, type DissolvedStay } from '../domain/affiliation/dissolved-direct-domain';
 import { absorbAddedAnchors } from '../domain/affiliation/absorb-repeated-anchors';
@@ -1043,8 +1043,14 @@ export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
  * まだ存在しない上位領域を作ることもあるので、時点は暦の上で正しいかだけを調べる。
  */
 export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (access) => {
+  // 同期で試した案だけに、本体から名前を付ける区間を受け取る。状態や履歴コマンドには入れない。
+  const reports = new WeakMap<EditProposal<AffiliationSnapshot>, GeneratedDirectDomainNamePeriod[]>();
   const ports: ConsistencyPorts<DomainRoot, AffiliationSnapshot> = {
-    applyProposal: (current, proposal) => applyAffiliationProposal(current, proposal, calendar),
+    applyProposal: (current, proposal) => {
+      const report = reports.get(proposal);
+      return applyAffiliationProposal(current, proposal, calendar,
+        report === undefined ? undefined : (periods) => { for (const period of periods) report.push(period); });
+    },
     checkTime: checkTimeOver,
     checkConstraints,
     // 同じ頂点の重複だけを調べ、元の面の自己交差を新しい直轄領の傷に数えない。
@@ -1053,5 +1059,18 @@ export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (acces
     applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Affiliation),
   };
-  return assembleLiveBinding(access, ports, { affiliationRefusal: true });
+  const binding = assembleLiveBinding(access, ports, { affiliationRefusal: true });
+  return {
+    ...binding,
+    startProcess: (proposal) => {
+      const periods: GeneratedDirectDomainNamePeriod[] = [];
+      reports.set(proposal, periods);
+      try {
+        const result = binding.startProcess(proposal);
+        return result.status === PROCESS_STATUS.Committed ? { ...result, generatedDirectDomainNamePeriods: periods } : result;
+      } finally {
+        reports.delete(proposal);
+      }
+    },
+  };
 };
