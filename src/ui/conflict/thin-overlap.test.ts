@@ -7,8 +7,10 @@ import { createGeoParams } from '../../domain/geo/geo-params';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 
 import {
+  OVERLAP_VISIBILITY,
   THIN_OVERLAP_MAX_PX,
   buildThinFigure,
+  overlapVisibility,
   skippedVertices,
   thinOverlapPieces,
   thinOverlapView,
@@ -54,7 +56,17 @@ describe('細い重なりを測る', () => {
     expect(Math.abs(piece.along.y)).toBeCloseTo(Math.SQRT1_2, 6);
   });
 
-  it('小さい地図で 1px 以上の幅がある重なりは、細いとみなさない', () => {
+  it('見えない細さの上限は、輪郭線の幅の 2 倍（3px）', () => {
+    expect(THIN_OVERLAP_MAX_PX).toBe(3);
+    expect([0.99, 1, 2.99, 3].map(overlapVisibility)).toEqual([
+      OVERLAP_VISIBILITY.Subpixel,
+      OVERLAP_VISIBILITY.UnderOutline,
+      OVERLAP_VISIBILITY.UnderOutline,
+      OVERLAP_VISIBILITY.Visible,
+    ]);
+  });
+
+  it('小さい地図で輪郭線に隠れない幅がある重なりは、細いとみなさない', () => {
     const visible = (THIN_OVERLAP_MAX_PX / ZOOM) * 1.01;
     expect(thinOverlapPieces(sliver(visible), ZOOM)).toBeNull();
     expect(thinOverlapPieces(sliver(visible * 0.98), ZOOM)).not.toBeNull();
@@ -210,12 +222,23 @@ describe('細い重なりの説明に要る値', () => {
     expect(thinOverlapView(sliver(5e-5), country(5e-5), bay(), { zoom: ZOOM, figureWidthPx: 220 })!.widthMetres).toBeUndefined();
   });
 
-  it('本体の地図を上限まで拡大しても見えないかを、上限が渡ったときだけ返す', () => {
+  it('本体の地図を上限まで拡大したときの見え方を、上限が渡ったときだけ返す', () => {
     const at = (h: number, mapMaxZoom?: number) =>
-      thinOverlapView(sliver(h), country(h), bay(), { zoom: ZOOM, figureWidthPx: 220, mapMaxZoom })!.hiddenAtMaxZoom;
-    expect(at(5e-5, 5000)).toBe(true);
-    expect(at(1e-3, 5000)).toBe(false);
+      thinOverlapView(sliver(h), country(h), bay(), { zoom: ZOOM, figureWidthPx: 220, mapMaxZoom })!.atMaxZoom;
+    // 倍率の上限が 1 度あたり 5000px なら、0.00005 度は 0.25px、0.0004 度は 2px、0.001 度は 5px。
+    expect(at(5e-5, 5000)).toBe(OVERLAP_VISIBILITY.Subpixel);
+    expect(at(4e-4, 5000)).toBe(OVERLAP_VISIBILITY.UnderOutline);
+    expect(at(1e-3, 5000)).toBe(OVERLAP_VISIBILITY.Visible);
     expect(at(5e-5)).toBeUndefined();
+  });
+
+  it('小さい地図で 1px 以上あっても、輪郭線に隠れる幅なら説明を返し、そう分かるようにする', () => {
+    // 小さい地図の倍率は 1 度あたり約 5.64px。0.2 度は約 1.1px、0.4 度は約 2.3px、0.6 度は約 3.4px。
+    const on = (h: number) => thinOverlapView(sliver(h), country(h), bay(), { zoom: ZOOM, figureWidthPx: 220 })?.onMinimap;
+    expect(on(5e-5)).toBe(OVERLAP_VISIBILITY.Subpixel);
+    expect(on(0.2)).toBe(OVERLAP_VISIBILITY.UnderOutline);
+    expect(on(0.4)).toBe(OVERLAP_VISIBILITY.UnderOutline);
+    expect(on(0.6)).toBeUndefined();
   });
 
   it('頂点を飛ばしたのが描いている面のときだけ、飛ばした頂点を返す', () => {

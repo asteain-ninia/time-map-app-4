@@ -9,9 +9,30 @@ import { equirectangularDistanceKm } from '../../domain/geo/geodesy';
 import { wrapLonDeg } from '../../domain/geo/longitude';
 import { POINT_LOCATION, pointInPolygon } from '../../domain/geometry/predicates';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../../domain/geometry/types';
+import { DEFAULT_SCREEN_SIZES } from '../../render/feature-layer';
 
-/** 小さい地図で、これより細い重なりは見えないとみなす（CSS px）。 */
-export const THIN_OVERLAP_MAX_PX = 1;
+/**
+ * 小さい地図で、これより細い重なりは見えないとみなす（CSS px）。輪郭線の幅の 2 倍。重なりの
+ * 両側の輪郭線が内側へ半分ずつ掛かるので、これより細いと、重なりの色は輪郭線より細くしか
+ * 残らない（幅 2.3px の重なりで、かすかに見える程度）。
+ */
+export const THIN_OVERLAP_MAX_PX = 2 * DEFAULT_SCREEN_SIZES.strokeWidthPx;
+
+/** 地図での見え方。 */
+export const OVERLAP_VISIBILITY = {
+  /** 1 ピクセルに満たない。 */
+  Subpixel: 'subpixel',
+  /** 1 ピクセル以上あるが、輪郭線に隠れる。 */
+  UnderOutline: 'under-outline',
+  Visible: 'visible',
+} as const;
+export type OverlapVisibility = (typeof OVERLAP_VISIBILITY)[keyof typeof OVERLAP_VISIBILITY];
+
+/** 幅 `widthPx`（CSS px）の重なりの見え方。 */
+export function overlapVisibility(widthPx: number): OverlapVisibility {
+  if (widthPx < 1) return OVERLAP_VISIBILITY.Subpixel;
+  return widthPx < THIN_OVERLAP_MAX_PX ? OVERLAP_VISIBILITY.UnderOutline : OVERLAP_VISIBILITY.Visible;
+}
 
 interface Vec {
   readonly x: number;
@@ -431,8 +452,10 @@ export interface ThinOverlapView {
   readonly widthDeg: number;
   /** 同じ幅を、惑星の上の長さ（m）で。測地の設定が渡らなければ undefined。 */
   readonly widthMetres: number | undefined;
-  /** 本体の地図を上限まで拡大しても見えない細さか。上限が渡らなければ undefined。 */
-  readonly hiddenAtMaxZoom: boolean | undefined;
+  /** 小さい地図での見え方。1 ピクセルに満たないか、輪郭線に隠れるか。 */
+  readonly onMinimap: Exclude<OverlapVisibility, 'visible'>;
+  /** 本体の地図を倍率の上限まで拡大したときの見え方。上限が渡らなければ undefined。 */
+  readonly atMaxZoom: OverlapVisibility | undefined;
   /** いちばん幅の広い片の拡大図。 */
   readonly figure: ThinFigure;
   /** 描いている面が、相手の頂点を飛ばして結んでいるときだけ。飛ばした側と、飛ばした頂点の数。 */
@@ -484,10 +507,11 @@ export function thinOverlapView(
     pieces,
     widthDeg: widest.widthDeg,
     widthMetres: options.geoParams === undefined ? undefined : widthInMetres(widest, options.geoParams),
-    hiddenAtMaxZoom:
+    onMinimap: widest.widthDeg * options.zoom < 1 ? OVERLAP_VISIBILITY.Subpixel : OVERLAP_VISIBILITY.UnderOutline,
+    atMaxZoom:
       mapMaxZoom === undefined || !Number.isFinite(mapMaxZoom) || mapMaxZoom <= 0
         ? undefined
-        : widest.widthDeg * mapMaxZoom < THIN_OVERLAP_MAX_PX,
+        : overlapVisibility(widest.widthDeg * mapMaxZoom),
     figure: buildThinFigure(widest, overlap, a, b, {
       widthPx: options.figureWidthPx,
       ...(skipped === null ? {} : { skipped: skipped.vertices }),

@@ -101,7 +101,7 @@ describe('見えない細さの重なりの説明', () => {
     expect(screen.getByTestId('conflict-row-c1')).toContainElement(group);
     // 幅は、縮尺の表示と同じ出し方（1 km 未満は m）。緯度 0.00005 度は約 5.57 m。
     expect(screen.getByTestId('conflict-thin-notice')).toHaveTextContent(
-      THIN_OVERLAP_STRINGS.noticeWithWidth('5.57 m') + THIN_OVERLAP_STRINGS.hiddenAtMaxZoom,
+      THIN_OVERLAP_STRINGS.noticeSubpixel('5.57 m') + THIN_OVERLAP_STRINGS.atMaxZoomSubpixel,
     );
     const figure = within(group).getByRole('img', { name: THIN_OVERLAP_STRINGS.figureLabel });
     expect(figure).toHaveAttribute('width', '200');
@@ -143,14 +143,29 @@ describe('見えない細さの重なりの説明', () => {
 
   it('測地の設定が渡らなければ、幅の長さと、地図を拡大したときの見え方は言わない', () => {
     open([['c1', THIN]]);
-    expect(screen.getByTestId('conflict-thin-notice').textContent).toBe(THIN_OVERLAP_STRINGS.notice);
+    expect(screen.getByTestId('conflict-thin-notice').textContent).toBe(THIN_OVERLAP_STRINGS.noticeSubpixel(undefined));
+  });
+
+  it('小さい地図で 1px 以上あっても輪郭線に隠れる幅なら、1 ピクセルより細いとは言わない', () => {
+    // 0.2 度は、小さい地図で約 1.1px、倍率の上限（1 度あたり 50px）の地図で 10px。
+    const bump = 0.2;
+    const underOutline: Case = {
+      overlap: shape([[10, 10], [20, 10], [15, 10 + bump]]),
+      a: shape([[0, 0], [30, 0], [30, 30], [20, 30], [20, 10], [15, 10 + bump], [10, 10], [10, 30], [0, 30]]),
+      b: THIN.b,
+    };
+    open([['c1', underOutline]], { mapSettings: EARTH });
+    expect(screen.getByTestId('conflict-thin-notice').textContent).toBe(
+      THIN_OVERLAP_STRINGS.noticeUnderOutline('22.26 km') + THIN_OVERLAP_STRINGS.atMaxZoomVisible,
+    );
   });
 
   it('地図を拡大すれば見える太さなら、そう言う', () => {
     // 倍率の上限が 1 度あたり 1,000,000px なら、0.00005 度は 50px に見える。
     open([['c1', THIN]], { mapSettings: { ...EARTH, zoomMax: 1_000_000 } });
-    expect(screen.getByTestId('conflict-thin-notice')).toHaveTextContent(THIN_OVERLAP_STRINGS.visibleWhenZoomed);
-    expect(screen.getByTestId('conflict-thin-notice')).not.toHaveTextContent(THIN_OVERLAP_STRINGS.hiddenAtMaxZoom);
+    expect(screen.getByTestId('conflict-thin-notice').textContent).toBe(
+      THIN_OVERLAP_STRINGS.noticeSubpixel('5.57 m') + THIN_OVERLAP_STRINGS.atMaxZoomVisible,
+    );
   });
 
   it('描いている面が頂点を飛ばしたと分かるときだけ、飛ばした頂点の印と直し方を出す', () => {

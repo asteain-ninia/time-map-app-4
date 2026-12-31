@@ -82,15 +82,23 @@ export const PREVIEW_STRINGS = {
 export const THIN_OVERLAP_STRINGS = {
   /** 説明のまとまりの名前（読み上げ）。 */
   groupLabel: '細い重なりの説明',
-  /** 幅を長さで言えるとき。`width` は「5.57 m」の形。 */
-  noticeWithWidth: (width: string): string =>
-    `重なりの幅は約 ${width} で、ミニマップでは 1 ピクセルより細いため、位置を赤い印で示しています。`,
-  /** 幅を長さで言えないとき（測地の設定が渡らない）。 */
-  notice: 'この重なりは、ミニマップでは 1 ピクセルより細いため、位置を赤い印で示しています。',
-  /** 本体の地図を倍率の上限まで拡大しても見えない細さのとき、上の文の後ろに続ける。 */
-  hiddenAtMaxZoom: '地図を最大まで拡大しても、1 ピクセルより細いままです。',
-  /** 本体の地図を拡大すれば見える太さのとき。 */
-  visibleWhenZoomed: '地図を拡大すると見える太さです。',
+  /**
+   * 小さい地図で 1 ピクセルに満たないとき。`width` は「5.57 m」の形で、測地の設定が渡らなければ
+   * 無い。
+   */
+  noticeSubpixel: (width: string | undefined): string =>
+    width === undefined
+      ? 'この重なりは、ミニマップでは 1 ピクセルより細いため、位置を赤い印で示しています。'
+      : `重なりの幅は約 ${width} で、ミニマップでは 1 ピクセルより細いため、位置を赤い印で示しています。`,
+  /** 小さい地図で 1 ピクセル以上あるが、両側の輪郭線に隠れるとき。 */
+  noticeUnderOutline: (width: string | undefined): string =>
+    width === undefined
+      ? 'この重なりは、ミニマップでは輪郭線に隠れる細さのため、位置を赤い印で示しています。'
+      : `重なりの幅は約 ${width} で、ミニマップでは輪郭線に隠れる細さのため、位置を赤い印で示しています。`,
+  /** 本体の地図を倍率の上限まで拡大したときの見え方。上の文の後ろに続ける。 */
+  atMaxZoomSubpixel: '地図を最大まで拡大しても、1 ピクセルより細いままです。',
+  atMaxZoomUnderOutline: '地図を最大まで拡大しても、輪郭線に隠れる細さです。',
+  atMaxZoomVisible: '地図を拡大すると見える太さです。',
   /** 細い重なりが 2 か所以上あるとき。 */
   morePieces: (count: number): string =>
     `細い重なりは ${String(count)} か所あります。拡大図は、いちばん幅の広い 1 か所です。`,

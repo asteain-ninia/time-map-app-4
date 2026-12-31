@@ -44,10 +44,10 @@ function polygonFace(id: string, name: string, points: readonly LonLat[], fill: 
 const oneYear = (face: { feature: LeafFeature; vertices: Vertex[] }) =>
   history(String(face.feature.id), [{ year: 1000, features: [face.feature], vertices: face.vertices }]);
 
-/** 北へ開いた湾を持つ国。湾の底の海岸に、両隣を結ぶ線から少しだけ北へ出た頂点がある。 */
-function bayCountryFile(fill: string): string {
+/** 北へ開いた湾を持つ国。湾の底の海岸に、両隣を結ぶ線から `bump` 度だけ北へ出た頂点がある。 */
+function bayCountryFile(fill: string, bump = BUMP_DEG): string {
   const country = polygonFace('C', COUNTRY_NAME, [
-    [0, 0], [30, 0], [30, 30], [20, 30], [20, 10], [15, 10 + BUMP_DEG], [10, 10], [10, 30], [0, 30],
+    [0, 0], [30, 0], [30, 30], [20, 30], [20, 10], [15, 10 + bump], [10, 10], [10, 30], [0, 30],
   ], fill);
   return writeProjectFile('bay.gimoza', { histories: [oneYear(country)] });
 }
@@ -159,7 +159,9 @@ test.describe('重なりの解決の画面で、見えない細さの重なり�
         const note = page.locator('[data-testid^="conflict-thin-"][role="group"]');
         await expect(note).toBeVisible();
         // 幅は長さで言う（緯度 0.00005 度は、赤道 40,075 km の惑星で約 5.57 m）。
-        await expect(page.getByTestId('conflict-thin-notice')).toContainText('5.57 m');
+        await expect(page.getByTestId('conflict-thin-notice')).toHaveText(
+          THIN_OVERLAP_STRINGS.noticeSubpixel('5.57 m') + THIN_OVERLAP_STRINGS.atMaxZoomSubpixel,
+        );
         await expect(page.getByTestId('conflict-thin-stretched')).toBeVisible();
         await expect(page.getByRole('img', { name: THIN_OVERLAP_STRINGS.figureLabel })).toBeVisible();
         await expect(page.getByTestId('conflict-thin-skipped-vertex')).toHaveCount(1);
@@ -199,6 +201,27 @@ test.describe('重なりの解決の画面で、見えない細さの重なり�
     });
   }
 
+  test('小さい地図で 1px 以上あっても、輪郭線に隠れる幅の重なりには印と拡大図が出る @visual', async () => {
+    // 0.2 度は、小さい地図で約 1.1px。本体の地図では拡大すれば見える。
+    const path = bayCountryFile(FILLS[0].fill, 0.2);
+    const { app, page } = await launchApp();
+    try {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      expect(await loadProject(page, path)).toBe('loaded');
+      await jumpToYear(page, 1000);
+      await drawTopLevelFace(page, [[10, 10], [20, 10], [20, 30], [10, 30]], BAY_NAME);
+      await expect(page.getByTestId('conflict-thin-notice')).toHaveText(
+        THIN_OVERLAP_STRINGS.noticeUnderOutline('22.26 km') + THIN_OVERLAP_STRINGS.atMaxZoomVisible,
+      );
+      await expect(page.getByTestId('conflict-thin-figure')).toBeVisible();
+      await expectThinNoteLaidOut(page);
+      await page.getByTestId('conflict-dialog-scroll').evaluate((el) => { el.scrollTop = 0; });
+      await shoot(page, 'under-outline');
+    } finally {
+      await app.close();
+    }
+  });
+
   test('読み込みの修復でも、短くて細い重なりに印と拡大図が出る @visual', async () => {
     const path = shortOverlapFile();
     const { app, page } = await launchApp();
@@ -211,7 +234,9 @@ test.describe('重なりの解決の画面で、見えない細さの重なり�
       await expect(page.getByTestId('conflict-dialog')).toBeVisible();
       await closeGuideIfShown(page);
       // 緯度 0.00001 度は約 1.11 m。
-      await expect(page.getByTestId('conflict-thin-notice')).toContainText('1.11 m');
+      await expect(page.getByTestId('conflict-thin-notice')).toHaveText(
+        THIN_OVERLAP_STRINGS.noticeSubpixel('1.11 m') + THIN_OVERLAP_STRINGS.atMaxZoomSubpixel,
+      );
       await expect(page.getByTestId('conflict-thin-stretched')).toBeVisible();
       // 描き直しの案内は、追加ツールで描いている面にだけ出す。
       await expect(page.getByTestId('conflict-thin-skip-hint')).toHaveCount(0);

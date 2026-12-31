@@ -107,10 +107,13 @@ describe('細い重なりの説明に要る値を、小さい地図と同じ倍�
     expect(view(asFeatureId('other')).skipped).toBeUndefined();
   });
 
-  it('小さい地図で 1px 以上に見える幅なら、説明を返さない', () => {
-    // 倍率は 220 ÷ (30 × 1.3) で、1px は約 0.177 度。
-    expect(buildThinOverlapView(sliver(0.17), shapes(0.17), { viewport: VIEWPORT, figureWidthPx: 200 })).not.toBeNull();
-    expect(buildThinOverlapView(sliver(0.18), shapes(0.18), { viewport: VIEWPORT, figureWidthPx: 200 })).toBeNull();
-    expect(linesOf(buildConflictPreview(sliver(0.18), shapes(0.18), { viewport: VIEWPORT, priorityFeatureId: undefined }).primitives)).toEqual([]);
+  it('小さい地図で輪郭線に隠れない幅（3px 以上）なら、印も説明も付けない', () => {
+    // 倍率は 220 ÷ (30 × 1.3) で、3px は約 0.532 度。
+    const marks = (h: number) =>
+      linesOf(buildConflictPreview(sliver(h), shapes(h), { viewport: VIEWPORT, priorityFeatureId: undefined }).primitives);
+    expect(buildThinOverlapView(sliver(0.52), shapes(0.52), { viewport: VIEWPORT, figureWidthPx: 200 })).not.toBeNull();
+    expect(marks(0.52)).toHaveLength(2);
+    expect(buildThinOverlapView(sliver(0.54), shapes(0.54), { viewport: VIEWPORT, figureWidthPx: 200 })).toBeNull();
+    expect(marks(0.54)).toEqual([]);
   });
 });

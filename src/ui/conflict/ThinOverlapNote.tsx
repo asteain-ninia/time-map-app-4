@@ -9,7 +9,7 @@ import { groupIntegerDigits } from '../number-format';
 
 import { PREVIEW_COLORS } from './preview';
 import { THIN_OVERLAP_STRINGS } from './strings';
-import type { ThinFigure, ThinOverlapView } from './thin-overlap';
+import { OVERLAP_VISIBILITY, type ThinFigure, type ThinOverlapView } from './thin-overlap';
 
 /** 拡大図の色と大きさ。頂点の印は、どの塗りの上でも見えるよう、白と黒で描く。 */
 export const THIN_FIGURE_STYLE = {
@@ -35,6 +35,24 @@ export interface ThinOverlapNoteProps {
   readonly colors: readonly [string | undefined, string | undefined];
   /** 番号札。一覧で付けているときだけ。 */
   readonly tags: { readonly a: string; readonly b: string } | undefined;
+}
+
+/** 幅と、小さい地図・本体の地図での見え方を言う文。 */
+function noticeText(view: ThinOverlapView): string {
+  const S = THIN_OVERLAP_STRINGS;
+  const width = view.widthMetres === undefined ? undefined : formatDistance(view.widthMetres);
+  const onMinimap =
+    view.onMinimap === OVERLAP_VISIBILITY.Subpixel ? S.noticeSubpixel(width) : S.noticeUnderOutline(width);
+  switch (view.atMaxZoom) {
+    case undefined:
+      return onMinimap;
+    case OVERLAP_VISIBILITY.Subpixel:
+      return onMinimap + S.atMaxZoomSubpixel;
+    case OVERLAP_VISIBILITY.UnderOutline:
+      return onMinimap + S.atMaxZoomUnderOutline;
+    case OVERLAP_VISIBILITY.Visible:
+      return onMinimap + S.atMaxZoomVisible;
+  }
 }
 
 /** 倍率を、上 2 桁に丸めて 3 桁区切りにする（「60,000」）。 */
@@ -72,8 +90,7 @@ export function ThinOverlapNote(props: ThinOverlapNoteProps): JSX.Element {
 
       <div className="conflict-thin__text">
         <p className="conflict-thin__notice" data-testid="conflict-thin-notice">
-          {view.widthMetres === undefined ? S.notice : S.noticeWithWidth(formatDistance(view.widthMetres))}
-          {view.hiddenAtMaxZoom === undefined ? '' : view.hiddenAtMaxZoom ? S.hiddenAtMaxZoom : S.visibleWhenZoomed}
+          {noticeText(view)}
         </p>
         {view.pieces.length > 1 && (
           <p className="conflict-thin__notice" data-testid="conflict-thin-pieces">
