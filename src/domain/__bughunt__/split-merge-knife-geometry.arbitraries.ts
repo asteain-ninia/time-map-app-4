@@ -15,7 +15,7 @@
 //   - area preservation (split sides sum == whole filled area).
 //
 // Metamorphic relations:
-//   - executeSplit re-runs checkSplittable: their sides are identical (idempotent
+//   - prepareSplit(...).result re-runs checkSplittable: their sides are identical (idempotent
 //     re-validation, the "op == op" determinism contract),
 //   - smallestPieceIndex is consistent with the two side areas,
 //   - split then merge-back (op then inverse-op): union area == original area
@@ -43,7 +43,7 @@ import { createVertex, createVertexStore, type Vertex, type VertexStore } from '
 import { buildForest } from '../hierarchy/forest';
 import { isMultiPolygonValid, type GeoMultiPolygon, union, isOk } from '../geometry/index';
 import { createOpenKnifeLine } from '../knife/knife-line';
-import { SPLIT_CHECK_STATUS, checkSplittable, executeSplit, smallestPieceIndex, type SplitSide } from '../knife/split-geometry';
+import { SPLIT_CHECK_STATUS, checkSplittable, prepareSplit, smallestPieceIndex, type SplitSide } from '../knife/split-geometry';
 import { assembleSplitProposal, createInheritanceChoiceAt } from '../knife/proposal';
 import { MERGE_STATUS, buildMergeProposal } from '../merge/proposal';
 import { parentNone, parentCreate, parentExisting, propertyNew, propertyInherit } from '../merge/decision';
@@ -326,9 +326,9 @@ export function applySplit(world: World, cmd: { leafPick: number; frac: number }
     createCoordinate(cutX, bb.maxY + pad),
   ]);
 
-  // Metamorphic: checkSplittable == executeSplit (determinism).
+  // Metamorphic: checkSplittable == prepareSplit(...).result (determinism).
   const check = checkSplittable(leaf, world.store, line);
-  const exec = executeSplit(leaf, world.store, line);
+  const exec = prepareSplit(leaf, world.store, line).result;
   if (check.status !== SPLIT_CHECK_STATUS.Splittable) {
     expect(exec).toBeUndefined();
     return world; // not splittable here → no-op.
@@ -596,7 +596,7 @@ export function applySplitOriented(
   }
 
   const check = checkSplittable(leaf, world.store, line);
-  const exec = executeSplit(leaf, world.store, line);
+  const exec = prepareSplit(leaf, world.store, line).result;
   if (check.status !== SPLIT_CHECK_STATUS.Splittable) {
     expect(exec).toBeUndefined();
     return world;
@@ -909,7 +909,7 @@ export function forestSplit(world: ForestWorld, cmd: { leafPick: number; frac: n
     createCoordinate(cutX, bb.maxY + pad),
   ]);
   const check = checkSplittable(leaf, world.store, line);
-  const exec = executeSplit(leaf, world.store, line);
+  const exec = prepareSplit(leaf, world.store, line).result;
   if (check.status !== SPLIT_CHECK_STATUS.Splittable) {
     expect(exec).toBeUndefined();
     return world;
@@ -1234,7 +1234,7 @@ export function applySplitDiagonal(
   ]);
 
   const check = checkSplittable(leaf, world.store, line);
-  const exec = executeSplit(leaf, world.store, line);
+  const exec = prepareSplit(leaf, world.store, line).result;
   if (check.status !== SPLIT_CHECK_STATUS.Splittable) {
     expect(exec).toBeUndefined();
     return world;
@@ -1448,7 +1448,7 @@ export function selSplit(world: World, cmd: { leafPick: number; frac: number }):
     createCoordinate(cutX, bb.maxY + pad),
   ]);
   const check = checkSplittable(leaf, world.store, line);
-  const exec = executeSplit(leaf, world.store, line);
+  const exec = prepareSplit(leaf, world.store, line).result;
   if (check.status !== SPLIT_CHECK_STATUS.Splittable) {
     expect(exec).toBeUndefined();
     return { next: world, remap: new Map() };
@@ -1706,7 +1706,7 @@ export function seamApplySplit(world: World, cmd: SeamCmd): World {
   ]);
 
   const check = checkSplittable(leaf, world.store, line);
-  const exec = executeSplit(leaf, world.store, line);
+  const exec = prepareSplit(leaf, world.store, line).result;
   if (check.status !== SPLIT_CHECK_STATUS.Splittable) {
     expect(exec).toBeUndefined();
     return world;

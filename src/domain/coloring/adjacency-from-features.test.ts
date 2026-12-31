@@ -40,7 +40,7 @@ import { applySplitProposal } from '../editing/apply-carve-proposal';
 import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
-import { executeSplit } from '../knife/split-geometry';
+import { prepareSplit } from '../knife/split-geometry';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/index';
 import { asAnchorId } from '../ids';
@@ -253,7 +253,7 @@ describe('buildAdjacencyFromLeaves — split A|B|C non-cut neighbour (critique M
     const before = effectiveStateAt(root, T, calendar);
     const target = before.features.find((f) => f.id === fid('B'));
     if (target?.kind !== 'leaf') throw new Error('B は末端');
-    const result = executeSplit(target, before.store, createOpenKnifeLine([{ lon: 15, lat: 20 }, { lon: 15, lat: -10 }]));
+    const result = prepareSplit(target, before.store, createOpenKnifeLine([{ lon: 15, lat: 20 }, { lon: 15, lat: -10 }])).result;
     if (result === undefined) throw new Error('分けられない線');
     const proposal = splitOnScreen(root, T, {
       target,

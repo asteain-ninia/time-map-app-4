@@ -12,7 +12,7 @@ import { referencedVertexIds, type LeafFeature } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
-import { executeSplit } from '../domain/knife/split-geometry';
+import { prepareSplit } from '../domain/knife/split-geometry';
 import { checkConsistency, detectUnsharedSeamInconsistencies } from '../domain/persistence/consistency';
 import { createVertex, getVertex } from '../domain/vertex';
 import { applyToEnd } from '../test-support/apply-to-end';
@@ -111,7 +111,7 @@ describe('B732: 辺の一部が削られた、より新しい年の歴史の錨�
     ]);
     const store = verticesAt(root, Y(1000));
     const target = leafAt(root, 'A', 1000);
-    const result = executeSplit(target, store, createOpenKnifeLine([{ lon: -5, lat: 4 }, { lon: 15, lat: 4 }]))!;
+    const result = prepareSplit(target, store, createOpenKnifeLine([{ lon: -5, lat: 4 }, { lon: 15, lat: 4 }])).result!;
     const after = committed(createLiveKnifeBinding(access(root)).startProcess(toEditProposal(splitOnScreen(root, Y(1000), {
       target, store: store.byId, result, choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: createBasicAttributes('片', 0, 9999), color: createColorInfo(true, '#111111', '#222222', '#333333') },

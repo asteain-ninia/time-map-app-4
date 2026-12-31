@@ -20,7 +20,6 @@
 // faked so the test is deterministic and non-interactive; the WIRING under test is
 // the production component graph.
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi, type Mock } from 'vitest';

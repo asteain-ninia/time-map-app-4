@@ -48,7 +48,7 @@ import {
   SPLIT_CHECK_STATUS,
   SPLIT_REJECT,
   checkSplittable,
-  executeSplit,
+  prepareSplit,
 } from './split-geometry';
 import { createClosedKnifeLine, createOpenKnifeLine, type KnifeLine } from './knife-line';
 import {
@@ -80,7 +80,7 @@ function gridKeys(mp: GeoMultiPolygon): Set<string> {
  */
 function splitHalves(line: KnifeLine): { a: GeoMultiPolygon; b: GeoMultiPolygon } {
   const { feature, store } = unitSquare('sq');
-  const result = executeSplit(feature, store, line);
+  const result = prepareSplit(feature, store, line).result;
   expect(result).toBeDefined();
   if (!result) throw new Error('split did not produce a result');
   const split = assembleSplitProposal({
@@ -203,7 +203,7 @@ describe('split seam — screen-derived non-integer cuts coincide to the quantum
     ]);
     // Cut from outside-left, slanting up, exiting through the right edge mid-height.
     const line = createOpenKnifeLine([c(-2, 1.234567), c(12, 5.234567)]);
-    const result = executeSplit(feature, store, line);
+    const result = prepareSplit(feature, store, line).result;
     expect(result).toBeDefined();
     if (!result) return;
     // REQUIRED (not vacuous): this cut crosses the right edge mid-way, so at

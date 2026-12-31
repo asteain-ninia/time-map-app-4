@@ -15,7 +15,7 @@ import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 import { KNIFE_LINE_KIND, type KnifeLine } from './index';
-import { checkDirectSplit, checkSplittable, executeSplit, SPLIT_CHECK_STATUS, SPLIT_REJECT } from './split-geometry';
+import { checkDirectSplit, checkSplittable, prepareSplit, SPLIT_CHECK_STATUS, SPLIT_REJECT } from './split-geometry';
 
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
@@ -68,7 +68,7 @@ describe('幅の広い面の穴', () => {
 
   it('外周の先頭の頂点から 180 度より遠い穴が、切っても残る', () => {
     const { feature, store } = leaf(STRAIGHT, [box(220, 5, 230, 10)]);
-    const r = executeSplit(feature, store, lineAt(120));
+    const r = prepareSplit(feature, store, lineAt(120)).result;
     if (r === undefined) throw new Error('切れない');
     const areas = r.pieces!.map((p) => netArea(p.area)).sort((a, b) => a - b);
     // 西の片 120 × 20。東の片 120 × 20 − 穴 10 × 5。
@@ -155,7 +155,7 @@ it.each([0, 0.0000001])('B36: cut keeps original support and real small bend (δ
   const line: KnifeLine = { kind: KNIFE_LINE_KIND.Closed, points: box(71, -1, 170, 21) };
   const check = checkSplittable(feature, store, line);
   if (check.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(check.reason);
-  const result = executeSplit(feature, store, line)!;
+  const result = prepareSplit(feature, store, line).result!;
   const western = (sides: typeof result.pieces) => sides!.find((p) => p.area.flat(2).some((q) => q.lon === -160))!;
   const west = western(result.pieces);
   expect(west).toEqual(western(check.pieces));
@@ -178,7 +178,7 @@ it('B36: 薄い面では両方の境の点を、それぞれ正しい辺だけ�
   const knife: KnifeLine = { kind: KNIFE_LINE_KIND.Closed, points: box(71, -1, 170, 21) };
   const preview = checkSplittable(feature, store, knife);
   if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
-  const result = executeSplit(feature, store, knife)!;
+  const result = prepareSplit(feature, store, knife).result!;
   expect(result.pieces).toEqual(preview.pieces);
   const west = result.pieces!.find((p) => p.area.flat(2).some((q) => q.lon === -160))!;
   for (const lon of [-80, 0]) expect(west.area.flat(2).filter((p) => p.lon === lon)).toHaveLength(2);
@@ -193,7 +193,7 @@ it.each([
   const knife: KnifeLine = { kind: KNIFE_LINE_KIND.Closed, points };
   const preview = checkSplittable(feature, store, knife);
   if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
-  expect(executeSplit(feature, store, knife)?.pieces).toEqual(preview.pieces);
+  expect(prepareSplit(feature, store, knife).result?.pieces).toEqual(preview.pieces);
   const west = preview.pieces!.find((p) => p.area.flat(2).some((q) => q.lon === -160))!;
   for (const lon of [-80, 0]) expect(west.area.flat(2).filter((p) => p.lon === lon)).toHaveLength(2);
   if (holes.length > 0) expect(west.area[0]).toHaveLength(2);
@@ -208,7 +208,7 @@ it('B36: 飛び地と穴のどちらも落とさず、長い側の元頂点を�
   expect(areas).toHaveLength(3);
   expect(areas.find((poly) => poly.flat().some((q) => q.lon === -160))).toHaveLength(2);
   expect(areas.find((poly) => poly.flat().some((q) => q.lon === 90))).toEqual([box(90, 25, 95, 30)]);
-  expect(executeSplit(feature, store, knife)?.pieces).toEqual(preview.pieces);
+  expect(prepareSplit(feature, store, knife).result?.pieces).toEqual(preview.pieces);
 });
 
 it('B36: 斜めの外周と飛び地を開いた刃で分ける下見に、確定で使う元頂点が揃う', () => {
@@ -218,7 +218,7 @@ it('B36: 斜めの外周と飛び地を開いた刃で分ける下見に、確�
   const knife: KnifeLine = { kind: KNIFE_LINE_KIND.Open, points: [c(3.375, -5), c(3.375, 10)] };
   const preview = checkSplittable(feature, store, knife);
   if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
-  const result = executeSplit(feature, store, knife);
+  const result = prepareSplit(feature, store, knife).result;
   expect(result?.pieces).toEqual(preview.pieces);
   expect(preview.pieces?.flatMap((p) => p.area)).toHaveLength(3);
   expect(preview.pieces?.flatMap((p) => p.area.flat(2))).toEqual(expect.arrayContaining(outer));
@@ -243,5 +243,5 @@ it('B36: 穴を切る弦も、下見と確定の両方に元の穴の頂点を�
   const preview = checkSplittable(feature, store, knife);
   if (preview.status !== SPLIT_CHECK_STATUS.Splittable) throw new Error(preview.reason);
   expect(preview.pieces?.flatMap((piece) => piece.area.flat(2))).toHaveLength(30);
-  expect(executeSplit(feature, store, knife)?.pieces).toEqual(preview.pieces);
+  expect(prepareSplit(feature, store, knife).result?.pieces).toEqual(preview.pieces);
 });

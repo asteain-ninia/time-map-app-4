@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { parentExisting } from '../affiliation/decision';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { applyAffiliationProposal, toAffiliationEditProposal } from '../editing/apply-affiliation-proposal';
 import { settleParentAfterAdd } from '../editing/settle-after-add';
@@ -118,7 +118,7 @@ describe('国の角が、下位領域の辺の途中に乗る', () => {
   it('所属変更: 下位領域も国の角を引く', () => {
     const root = project(parent, area(A, [[1700, child]]));
     const { features, store } = effectiveStateAt(root, Y(1700), CAL);
-    const built = buildAffiliationProposal(features, A, parentExisting(P), {
+    const built = buildAffiliationProposalForTargets(features, [A], parentExisting(P), {
       idState: createIdGeneratorState(),
       now: () => 0,
       vertexStore: store,

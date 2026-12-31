@@ -20,7 +20,7 @@ import { createLeafFeature, type LeafFeature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
-import { executeSplit } from '../domain/knife/split-geometry';
+import { prepareSplit } from '../domain/knife/split-geometry';
 import {
   checkConsistency,
   detectUnsharedSeamInconsistencies,
@@ -132,7 +132,7 @@ class Session {
   split(when: When, owner: string, line: readonly WorldCoordinate[], inheritanceIndex = 0): void {
     const t = Y(when);
     const target = this.leafAt(when, owner);
-    const result = executeSplit(target, verticesAt(this.root, t), createOpenKnifeLine([...line]));
+    const result = prepareSplit(target, verticesAt(this.root, t), createOpenKnifeLine([...line])).result;
     if (result === undefined) throw new Error('分けられない線');
     const proposal = splitOnScreen(this.root, t, {
       target,

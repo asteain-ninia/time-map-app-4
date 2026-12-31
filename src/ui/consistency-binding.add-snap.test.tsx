@@ -26,7 +26,7 @@ import {
   createInheritanceChoiceAt,
   toEditProposal as splitToEdit,
 } from '../domain/knife/proposal';
-import { executeSplit } from '../domain/knife/split-geometry';
+import { prepareSplit } from '../domain/knife/split-geometry';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { serialize, projectsEqual } from '../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -361,7 +361,7 @@ describe('分けるの新しい片の角を共有する隣が、後の年に動�
     const split = splitOnScreen(root, timePointYear(1000), {
       target: A.feature,
       store: store.byId,
-      result: executeSplit(A.feature, store, createOpenKnifeLine([createCoordinate(4, -5), createCoordinate(4, 15)]))!,
+      result: prepareSplit(A.feature, store, createOpenKnifeLine([createCoordinate(4, -5), createCoordinate(4, 15)])).result!,
       choice: createInheritanceChoiceAt(1),
       nonInherited: { attributes: createBasicAttributes('片', 0, 9999), color: COLOR },
       ids: knifeIds(),
@@ -411,7 +411,7 @@ describe('分けるの新しい片の角を共有する隣が、後の年に動�
     const split = splitOnScreen(root, timePointYear(1000), {
       target: S.feature,
       store: store.byId,
-      result: executeSplit(S.feature, store, createOpenKnifeLine([createCoordinate(5, -11), createCoordinate(5, 1)]))!,
+      result: prepareSplit(S.feature, store, createOpenKnifeLine([createCoordinate(5, -11), createCoordinate(5, 1)])).result!,
       choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: createBasicAttributes('片', 0, 9999), color: COLOR },
       ids: knifeIds(),
@@ -499,7 +499,7 @@ describe('分割の後に、継承先や隣の面の角へ吸着した面が、�
   function splitSouth(root: DomainRoot): DomainRoot {
     const at = timePointYear(1200);
     const store = createVertexStore(P.vertices);
-    const result = executeSplit(P.feature, store, createOpenKnifeLine([createCoordinate(-5, 10), createCoordinate(21, 10)]));
+    const result = prepareSplit(P.feature, store, createOpenKnifeLine([createCoordinate(-5, 10), createCoordinate(21, 10)])).result;
     if (result === undefined) throw new Error('分けられない線');
     const south = (result.pieces).findIndex((piece) => piece.area.flat(2).every((point) => point.lat <= 10));
     expect(south).toBeGreaterThanOrEqual(0);

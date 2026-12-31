@@ -23,7 +23,7 @@ import { asFeatureId } from '../ids';
 import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
-import { executeSplit } from '../knife/split-geometry';
+import { prepareSplit } from '../knife/split-geometry';
 import { checkConsistency } from '../persistence/consistency';
 import { CAL } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/index';
@@ -44,11 +44,11 @@ function splitN(root: DomainProject, year: number, lon: number, inheritIndex = 0
   const feature = r.entry.anchor.snapshot.features[0]!;
   if (feature.kind !== FEATURE_KIND.Leaf) throw new Error('N が末端でない');
   const store = r.entry.anchor.snapshot.vertices;
-  const result = executeSplit(
+  const result = prepareSplit(
     feature,
     store,
     createOpenKnifeLine([createCoordinate(lon, -80), createCoordinate(lon, 80)]),
-  );
+  ).result;
   if (result === undefined) throw new Error('分けられない線');
   const proposal = splitOnScreen(root, t, {
     target: feature,

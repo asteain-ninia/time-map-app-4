@@ -4,7 +4,6 @@
 // ボタンで始める作業である。押したボタンと帯の中身が食い違わないこと ―― 測っている
 // あいだ帯が「✦ 選択」「地図か地物一覧から選ぶ」のままにならないこと ―― を固定する。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';

@@ -10,7 +10,7 @@ import {
   createClosedKnifeLine,
   createInheritanceChoiceAt,
   createOpenKnifeLine,
-  executeSplit,
+  prepareSplit,
   INITIAL_PLACES,
   SPLIT_CHECK_STATUS,
   toEditProposal,
@@ -46,7 +46,7 @@ export function beginSplit(root: DomainRoot, target: string, points: readonly Lo
   const proposal = splitOnScreen(root, Y(year), {
     target: feature,
     store: store.byId,
-    result: arrangeIslands(executeSplit(feature, store, line)!, inherit, places),
+    result: arrangeIslands(prepareSplit(feature, store, line).result!, inherit, places),
     choice: createInheritanceChoiceAt(inherit),
     nonInherited: { attributes: createBasicAttributes('新', 0, 9999), color: feature.color },
     ids,

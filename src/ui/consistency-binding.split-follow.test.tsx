@@ -15,7 +15,7 @@ import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../dom
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
-import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { CAL, projectOf } from '../domain/persistence/fixtures';
 import type { FeatureHistory } from '../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../domain/ring';
@@ -76,7 +76,7 @@ describe('分けるの新しい片は、使い回した元の頂点が後の年�
     if (a.kind !== 'present') throw new Error('A が居ない');
     const target = a.entry.anchor.snapshot.features[0] as LeafFeature;
     const store = a.entry.anchor.snapshot.vertices;
-    const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(6, -1), createCoordinate(6, 11)]));
+    const result = prepareSplit(target, store, createOpenKnifeLine([createCoordinate(6, -1), createCoordinate(6, 11)])).result;
     if (result === undefined) throw new Error('分けられない線');
     let n = 0;
     const proposal = splitOnScreen(root, year, {

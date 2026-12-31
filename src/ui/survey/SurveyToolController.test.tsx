@@ -10,7 +10,6 @@
 // surveyCancelDraft (draft only). Runs in jsdom over the REAL component graph
 // with a fake screen→world transform and draw sink.
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

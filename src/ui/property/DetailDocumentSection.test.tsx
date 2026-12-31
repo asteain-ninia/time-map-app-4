@@ -9,7 +9,6 @@
 // このファイルは、それらをここでやらないことも固定する。ここに戻すと保存の場所と取り消しの単位が 2 つに
 // 分かれ、名前と本文を続けて直したときに、戻すのに 2 手かかる。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';

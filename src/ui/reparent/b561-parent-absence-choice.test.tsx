@@ -4,7 +4,7 @@ import { fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { createAnchorEntry, resolveAt, type AnchorEntry } from '../../domain/anchor-series';
 import { parentExisting, type ParentDecision } from '../../domain/affiliation/decision';
 import { CARRY_ACROSS_ABSENCE } from '../../domain/affiliation/parent-carry';
-import { buildAffiliationProposal } from '../../domain/affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { applyAffiliationProposal, toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import type { Feature } from '../../domain/feature';
@@ -73,7 +73,7 @@ function mount(root: DomainProject) {
   const features = entries.flatMap((e) => e.anchor.snapshot.features);
   const confirmed = vi.fn((decision: ParentDecision, options: ReparentCommitOptions) => {
     expect(decision).toEqual(parentExisting(fid('P')));
-    const built = buildAffiliationProposal(features, fid('A'), decision, {
+    const built = buildAffiliationProposalForTargets(features, [fid('A')], decision, {
       idState: createIdGeneratorState(0, 0), now: () => 1,
       vertexStore: createVertexStore(entries.flatMap((e) => [...e.anchor.snapshot.vertices.byId.values()])),
       ...(options.carryAcrossAbsence === undefined ? {} : { carryAcrossAbsence: options.carryAcrossAbsence }),

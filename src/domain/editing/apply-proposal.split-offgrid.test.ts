@@ -22,7 +22,7 @@ import {
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../knife/proposal';
-import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../knife/split-geometry';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/index';
 import { RING_KIND, createShape, createTerritoryRing, withTerritoryRingVertexIds } from '../ring';
@@ -83,7 +83,7 @@ function split(): { root: DomainProject; after: DomainProject; inheritorId: stri
   // 通る、少し斜めの線）。切り口の辺の中点が目盛りのちょうど半分の位置に来る。
   const top = createCoordinate(-9.5626465 + 0.2 * 0.8599909, 29.8130194 + 0.2 * 44.7195291);
   const bottom = createCoordinate(-10.4226374 - 0.2 * 0.8599909, -14.9065097 - 0.2 * 44.7195291);
-  const result = executeSplit(a, world(root).store, createOpenKnifeLine([top, bottom]));
+  const result = prepareSplit(a, world(root).store, createOpenKnifeLine([top, bottom])).result;
   if (result === undefined) throw new Error('分けられない');
   const proposal = splitOnScreen(root, T, {
     target: a,

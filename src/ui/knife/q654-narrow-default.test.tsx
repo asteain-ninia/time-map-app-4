@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { largestPieceIndex, executeSplit } from '../../domain/knife/index';
+import { largestPieceIndex, prepareSplit } from '../../domain/knife/index';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { PROCESS_STATUS } from '../../domain/consistency';
 import { serialize } from '../../domain/persistence';
@@ -97,7 +97,7 @@ it.each(master)('既定の保存内容が master と一致する %s', (key,statu
   const line=[p(-170,10),p(tip,10),p(-170,15)];
   const f=polar?face('A',circle(-30,S),[],[west,east]):face('A',west,[],[east]);
   const root=project([oneYear(f)]);
-  const prepared=executeSplit(f.feature,verticesAt(root,Y(1000)),lineOf(line,true));
+  const prepared=prepareSplit(f.feature,verticesAt(root,Y(1000)),lineOf(line,true)).result;
   const inherit=prepared===undefined?1:largestPieceIndex(prepared,createGeoParams(40075,0));
   if(status!=='ok'){
     expect(()=>beginSplit(root,'A',line,{closed:true,inherit})).toThrow(status.replace(/^Error: /,''));

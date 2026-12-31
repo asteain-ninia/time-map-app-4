@@ -45,7 +45,7 @@ import { materializeDestinationDirectDomain } from './parent-settle';
 import { shareJoinedEnds } from './share-joined-ends';
 
 /**
- * 所属変更の確定に渡す中身。`buildAffiliationProposal` が、確定した後の地物と
+ * 所属変更の確定に渡す中身。`buildAffiliationProposalForTargets` が、確定した後の地物と
  * id の分け方を組み立ててある。
  *
  * 集約地物は形を持たないので、頂点は渡さない。`nextFeatures` の直轄領は、id・名前・色の手本に
@@ -100,7 +100,7 @@ export function toAffiliationEditProposal(
 ): EditProposal<AffiliationSnapshot> {
   const first = proposal.targetIds[0];
   if (first === undefined) {
-    // 対象が空の案は `buildAffiliationProposal` が断るので、ここには来ない。
+    // 対象が空の案は `buildAffiliationProposalForTargets` が断るので、ここには来ない。
     throw new Error('U44: affiliation proposal has no target');
   }
   return createEditProposal(first, anchorTime, toAffiliationSnapshot(proposal));

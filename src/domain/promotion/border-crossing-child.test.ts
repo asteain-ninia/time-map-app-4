@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { createAnchor } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { parentExisting } from '../affiliation/decision';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { applyAffiliationProposal, toAffiliationEditProposal } from '../editing/apply-affiliation-proposal';
 import { parentLeftLeafWithChildren, settleParentAfterAdd } from '../editing/settle-after-add';
@@ -105,7 +105,7 @@ const SHAPES: readonly (readonly [name: string, parent: Points, child: Points])[
 
 function affiliate(root: DomainProject): DomainProject {
   const { features, store } = effectiveStateAt(root, Y(1700), CAL);
-  const built = buildAffiliationProposal(features, Z, parentExisting(A), {
+  const built = buildAffiliationProposalForTargets(features, [Z], parentExisting(A), {
     idState: createIdGeneratorState(),
     now: () => 0,
     vertexStore: store,

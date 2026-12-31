@@ -21,7 +21,7 @@ import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type LeafFeature 
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { prepareSplit } from '../../domain/knife/split-geometry';
 import { checkConsistency } from '../../domain/persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/index';
@@ -150,11 +150,11 @@ class Session {
     const target = featuresAt(this.root, t).find((f) => f.id === asFeatureId(owner));
     if (target === undefined || target.kind !== FEATURE_KIND.Leaf) throw new Error(`${owner} が居ない`);
     const store = verticesAt(this.root, t);
-    const result = executeSplit(
+    const result = prepareSplit(
       target,
       store,
       createOpenKnifeLine([createCoordinate(lon, -80), createCoordinate(lon, 80)]),
-    );
+    ).result;
     if (result === undefined) throw new Error('分けられない線');
     const proposal = splitOnScreen(this.root, t, {
       target,

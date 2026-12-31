@@ -3,7 +3,6 @@
 // 構造（背面の覆い・`aria-modal`・フォーカス・Esc・名乗り）を確認する。背面を押せないことは E2E の
 // 走査で確認する。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

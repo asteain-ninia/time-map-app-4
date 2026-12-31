@@ -27,7 +27,7 @@ import {
 } from '../editing/apply-affiliation-proposal';
 import { deriveAnchorId } from '../anchor-id';
 import { editFeatureInterval } from '../affiliation/interval-edit';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { parentExisting } from '../affiliation/decision';
 import { emptyProject } from '../persistence/fixtures';
 import { effectiveStateAt } from './materialize-over-time';
@@ -75,7 +75,7 @@ const effectiveAt = (root: DomainProject, at: TimePoint) => effectiveStateAt(roo
 /** 所属変更で `childId` を形を持つ末端 `parentId` の下へ移す（直轄領が生まれる経路）。 */
 function reparentUnderLeaf(root: DomainProject, childId: FeatureId, parentId: FeatureId, at = T0): DomainProject {
   const eff = effectiveAt(root, at);
-  const built = buildAffiliationProposal(eff.features, childId, parentExisting(parentId), {
+  const built = buildAffiliationProposalForTargets(eff.features, [childId], parentExisting(parentId), {
     idState: createIdGeneratorState(),
     now: () => 1,
     vertexStore: eff.store,
@@ -150,7 +150,7 @@ describe('B39 の手直しのうち残したもの', () => {
     root = reparentUnderLeaf(root, asFeatureId('C1'), P);
     // 2 人目は集約地物 P の下へ（直轄領と重ならないよう、直轄領を使わない所属変更で）。
     const eff = effectiveAt(root, T0);
-    const built = buildAffiliationProposal(eff.features, asFeatureId('C2'), parentExisting(P), {
+    const built = buildAffiliationProposalForTargets(eff.features, [asFeatureId('C2')], parentExisting(P), {
       idState: createIdGeneratorState(),
       now: () => 2,
       vertexStore: eff.store,

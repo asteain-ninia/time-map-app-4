@@ -57,7 +57,8 @@ import { ErrorBoundary } from './discovery/index';
 import { useDiagnosticLogger } from './discovery/useDiagnosticLogger';
 import { DisplayOptionsSlot } from './discovery/DisplayOptions';
 import { JumpPalette } from './discovery/JumpPalette';
-import { LEDGER_COMMAND, LedgerCommandStore } from './discovery/ledger-commands';
+import { LedgerCommandStore } from './discovery/ledger-commands';
+import { useLedgerCommands } from './useLedgerCommands';
 import { LedgerFilterFocusStore } from './discovery/ledger-focus';
 import { LEDGER_STRINGS } from './discovery/strings';
 import type { DomainProject } from '../domain/persistence/index';
@@ -1725,29 +1726,9 @@ export function App(): JSX.Element {
     operationResultRef,
   });
 
-  // 「地物を検索」（Ctrl+F）は、地物一覧へ移り、絞り込みの欄にフォーカスを入れる。
-  useEffect(() => {
-    registry.register(COMMAND_ID.ToolsSearch, {
-      run: () => {
-        sidebarFocusStore.focus(SIDEBAR_SECTION.List);
-        ledgerFilterFocusStore.focus();
-      },
-    });
-    registry.register(COMMAND_ID.ToolsJump, { run: () => setJumpOpen(true) });
-    // 一覧の改名を、キーボードとメニューから始める。一覧のその場の編集と同じ経路を通す。
-    registry.register(COMMAND_ID.ListRename, {
-      run: () => {
-        ledgerCommandStore.send(LEDGER_COMMAND.Rename);
-      },
-      onRefused: reportViewOnlyRefusal,
-      canRun: () => store.getState().activeFeature !== null,
-    });
-    return () => {
-      registry.unregister(COMMAND_ID.ToolsSearch);
-      registry.unregister(COMMAND_ID.ToolsJump);
-      registry.unregister(COMMAND_ID.ListRename);
-    };
-  }, [registry, store, sidebarFocusStore, ledgerFilterFocusStore, ledgerCommandStore, reportViewOnlyRefusal]);
+  useLedgerCommands(
+    registry, store, sidebarFocusStore, ledgerFilterFocusStore, ledgerCommandStore, reportViewOnlyRefusal, setJumpOpen,
+  );
 
   const propertyDeleteFeature = commitFeatureDelete;
 

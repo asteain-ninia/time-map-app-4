@@ -446,7 +446,7 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
   it('a real assembled split of a seeded leaf commits (no seam-overlap conflict)', async () => {
     const { unitSquare, freshIdPorts, ATTRS, COLOR } = await import('../domain/knife/fixtures');
     const { createOpenKnifeLine } = await import('../domain/knife/knife-line');
-    const { executeSplit } = await import('../domain/knife/split-geometry');
+    const { prepareSplit } = await import('../domain/knife/split-geometry');
     const {
       createInheritanceChoiceAt,
       toEditProposal,
@@ -466,7 +466,7 @@ describe('createLiveKnifeBinding — a clean axis-aligned split commits without 
 
     // A clean vertical cut at x=4 (outside→outside) bisects the square.
     const line = createOpenKnifeLine([createCoordinate(4, -5), createCoordinate(4, 15)]);
-    const result = executeSplit(feature, store, line);
+    const result = prepareSplit(feature, store, line).result;
     expect(result).toBeDefined();
     if (!result) return;
     const split = splitOnScreen(root, timePointYear(1000), {

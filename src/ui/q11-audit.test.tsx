@@ -5,7 +5,7 @@ import { changeStart } from '../domain/anchor-series';
 import { editFeatureInterval } from '../domain/affiliation/interval-edit';
 import { applySplitProposal } from '../domain/editing/apply-carve-proposal';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
-import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
 import { freshIdPorts } from '../domain/knife/fixtures';
 import { createGeoParams } from '../domain/geo/geo-params';
@@ -294,7 +294,7 @@ describe('B463〜B465の原因と対照', () => {
     }),cal);
     const feature = featureByIdAt(root,y(1000),f('A')) as LeafFeature;
     const store = verticesAt(root,y(1000));
-    const cut = executeSplit(feature,store,createOpenKnifeLine([createCoordinate(-1,7),createCoordinate(11,7)]));
+    const cut = prepareSplit(feature,store,createOpenKnifeLine([createCoordinate(-1,7),createCoordinate(11,7)])).result;
     if (cut === undefined) throw new Error('分けられない');
     const proposal = splitOnScreen(root, y(1000), { target:feature,store:store.byId,result:cut,
       choice:createInheritanceChoiceAt(largestPieceIndex(cut,createGeoParams(40075,0))),
@@ -325,7 +325,7 @@ describe('B463〜B465の原因と対照', () => {
     }
     const feature = featureByIdAt(root,y(1000),f('A')) as LeafFeature;
     const store = verticesAt(root,y(1000));
-    const cut = executeSplit(feature,store,createOpenKnifeLine([createCoordinate(3,-1),createCoordinate(3,11)]));
+    const cut = prepareSplit(feature,store,createOpenKnifeLine([createCoordinate(3,-1),createCoordinate(3,11)])).result;
     if (cut === undefined) throw new Error('分けられない');
     for (const inheritIndex of [0,1]) {
       const proposal = splitOnScreen(root, y(1000), { target:feature,store:store.byId,result:cut,
@@ -539,7 +539,7 @@ describe('動かしてから同年の吸着を行った角の古い年での分�
     root = snap.state;
     const feature = featureByIdAt(root,y(1000),f('A')) as LeafFeature;
     const store = verticesAt(root,y(1000));
-    const cut = executeSplit(feature,store,createOpenKnifeLine([createCoordinate(-1,7),createCoordinate(11,7)]));
+    const cut = prepareSplit(feature,store,createOpenKnifeLine([createCoordinate(-1,7),createCoordinate(11,7)])).result;
     if (cut === undefined) throw new Error('分けられない');
     const proposal = splitOnScreen(root, y(1000), {
       target: feature, store: store.byId, result: cut,

@@ -14,7 +14,7 @@ import { toCellCoordinates } from '../domain/geometry/quantize';
 import { asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
-import { executeSplit } from '../domain/knife/split-geometry';
+import { prepareSplit } from '../domain/knife/split-geometry';
 import { checkConsistency } from '../domain/persistence/index';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { splitOnScreen } from '../test-support/screen-proposals';
@@ -57,7 +57,7 @@ function add(root: DomainRoot, id: string, year: number, ring: readonly Pt[], ke
 function splitLeaf(root: DomainRoot, id: string, year: number, line: readonly (readonly [number, number])[]): DomainRoot {
   const target = featuresAt(root, Y(year)).find((f) => f.id === F(id)) as LeafFeature;
   const store = verticesAt(root, Y(year));
-  const result = executeSplit(target, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat))))!;
+  const result = prepareSplit(target, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat)))).result!;
   const southernmost = (piece: (typeof result.pieces)[number]) => Math.min(...piece.area.flat(2).map(({ lat }) => lat));
   const keeps = southernmost(result.pieces[0]!) < southernmost(result.pieces[1]!) ? 0 : 1;
   let n = 0;

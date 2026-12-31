@@ -12,7 +12,7 @@ import {
   MSG_AFFILIATION_LONG_EDGE,
   MSG_AFFILIATION_REMAINDER_MISMATCH,
 } from '../affiliation/messages';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import type { GeoRing } from '../geometry/index';
 import { buildForest } from '../hierarchy/forest';
@@ -84,7 +84,7 @@ describe.each([
     fakes.reportNoLongEdges = reportNoLongEdges;
     const parent = outerRingLeaf('P', band());
     const child = outerRingLeaf('C', childRing);
-    const r = buildAffiliationProposal([parent.feature, child.feature], C, parentExisting(P), {
+    const r = buildAffiliationProposalForTargets([parent.feature, child.feature], [C], parentExisting(P), {
       idState: createIdGeneratorState(),
       now: () => 1000,
       vertexStore: createVertexStore([...parent.vertices, ...child.vertices]),

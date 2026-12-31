@@ -3,7 +3,6 @@
 // sliders; auto-color ON makes color values read-only (including the slider — no
 // back-door, 教訓 5.13); auto-color OFF releases them.
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

@@ -27,7 +27,7 @@ import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { areasEqualWithinTolerance } from '../hierarchy/fixtures-area-equality';
 import { HIERARCHY_VIOLATION, validateHierarchy } from '../hierarchy/validate';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
-import { buildAffiliationProposal, buildAffiliationProposalForTargets, type AffiliationProposal, type ProposalResult } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets, type AffiliationProposal, type ProposalResult } from '../affiliation/proposal';
 import { parentCreate, parentExisting, parentNone, type ParentDecision } from '../affiliation/decision';
 import { EMPTY_COMMAND_RESULT, createStateSwapCommand, type Command } from '../command/index';
 import { AFFILIATION_REJECT, isLegalNewParent } from '../affiliation/candidates';
@@ -336,21 +336,21 @@ export function applyAffCmd(
       const target = pick(allIds, cmd.targetWhich);
       const parent = pick(allIds, cmd.parentWhich);
       if (target === undefined || parent === undefined) return undefined;
-      result = buildAffiliationProposal(features, target, parentExisting(parent), opts);
+      result = buildAffiliationProposalForTargets(features, [target], parentExisting(parent), opts);
       break;
     }
     case 'none': {
       const target = pick(allIds, cmd.targetWhich);
       if (target === undefined) return undefined;
-      result = buildAffiliationProposal(features, target, parentNone, opts);
+      result = buildAffiliationProposalForTargets(features, [target], parentNone, opts);
       break;
     }
     case 'createNewTop': {
       const target = pick(allIds, cmd.targetWhich);
       if (target === undefined) return undefined;
-      result = buildAffiliationProposal(
+      result = buildAffiliationProposalForTargets(
         features,
-        target,
+        [target],
         parentCreate({ name: 'new-top' }, parentNone),
         opts,
       );
@@ -360,9 +360,9 @@ export function applyAffCmd(
       const target = pick(allIds, cmd.targetWhich);
       const top = pick(allIds, cmd.topWhich);
       if (target === undefined || top === undefined) return undefined;
-      result = buildAffiliationProposal(
+      result = buildAffiliationProposalForTargets(
         features,
-        target,
+        [target],
         parentCreate({ name: 'mid' }, parentExisting(top)),
         opts,
       );
@@ -376,7 +376,7 @@ export function applyAffCmd(
         { name: 'mid-low' },
         parentCreate({ name: 'mid-high' }, parentNone),
       );
-      result = buildAffiliationProposal(features, target, decision, opts);
+      result = buildAffiliationProposalForTargets(features, [target], decision, opts);
       break;
     }
     case 'federate': {
@@ -537,7 +537,7 @@ export function applyAffCmd2(
       { name: 'deep-low' },
       parentCreate({ name: 'deep-high' }, parentExisting(top)),
     );
-    const result = buildAffiliationProposal(features, target, decision, {
+    const result = buildAffiliationProposalForTargets(features, [target], decision, {
       idState,
       now: makeNow(st.idCounter * 100 + 1),
       vertexStore: st.store,
@@ -756,7 +756,7 @@ export const SEED5 = 35002;
 
 export interface MixedRootSpec {
   readonly deep: boolean; // true => grand→sub→leaves; false => agg→leaves.
-  readonly subCount: number;
+  readonly subCount: number; // sub-aggregates (deep) — ignored when flat.
   readonly leafCount: number;
   readonly start: number;
   readonly end: number;
@@ -1277,7 +1277,7 @@ export class StatefulSut6 {
       const verdict = isLegalNewParent(forest, target, cand);
 
       const idState = createIdGeneratorState(0, this.state.idCounter);
-      const result = buildAffiliationProposal(features, target, parentExisting(cand), {
+      const result = buildAffiliationProposalForTargets(features, [target], parentExisting(cand), {
         idState,
         now: makeNow(1),
         vertexStore: this.state.store,
@@ -1478,7 +1478,7 @@ export class CycleAttemptCmd6 implements SCmd6 {
     const d = descs[this.dWhich % descs.length]!;
 
     const idState = createIdGeneratorState(0, s.state.idCounter);
-    const result = buildAffiliationProposal(features, x.id, parentExisting(d), {
+    const result = buildAffiliationProposalForTargets(features, [x.id], parentExisting(d), {
       idState,
       now: makeNow(1),
       vertexStore: s.state.store,

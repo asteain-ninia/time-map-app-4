@@ -7,7 +7,7 @@ import { createAnchorEntry, resolveAt, type AnchorEntry } from '../anchor-series
 import { createBasicAttributes, createColorInfo, type ColorInfo } from '../attributes';
 import { parentExisting } from '../affiliation/decision';
 import { reusedDirectDomainName } from '../affiliation/preview';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -152,7 +152,7 @@ function settleAfterAdd(): DomainProject {
 /** `year` 年に最上位の X を P の下へ移す確定（直轄領に名前を付けるなら `override`）。 */
 function moveXUnderP(root: DomainProject, year: number, override?: string): DomainProject {
   const state = effectiveStateAt(root, Y(year), calendar);
-  const r = buildAffiliationProposal(state.features, X, parentExisting(P), {
+  const r = buildAffiliationProposalForTargets(state.features, [X], parentExisting(P), {
     idState: createIdGeneratorState(),
     now: () => 7,
     vertexStore: state.store,

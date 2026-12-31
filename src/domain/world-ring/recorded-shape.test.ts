@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { parentExisting } from '../affiliation/decision';
 import { MSG_AFFILIATION_WORLD_CIRCLING } from '../affiliation/messages';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { aggregate, history } from '../deletion/fixtures';
 import { checkDrillable, DRILL_REJECT } from '../drill/drill-geometry';
 import { deleteLeafVertex } from '../editing/edit-ops';
@@ -16,7 +16,7 @@ import { validateHierarchy } from '../hierarchy/validate';
 import { createIdGeneratorState } from '../id-generator';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { KNIFE_LINE_KIND } from '../knife/knife-line';
-import { checkSplittable, executeSplit, SPLIT_REJECT } from '../knife/split-geometry';
+import { checkSplittable, prepareSplit, SPLIT_REJECT } from '../knife/split-geometry';
 import { walkMergedLand } from '../merge/result-series';
 import { checkConsistency } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
@@ -167,7 +167,7 @@ describe('まだ計算できない所は断る', () => {
     const store = storeOf(north, isle);
     const split = checkSplittable(unreadable, store, line);
     expect('reason' in split && split.reason).toBe(SPLIT_REJECT.WorldCircling);
-    expect(executeSplit(unreadable, store, line)).toBeUndefined();
+    expect(prepareSplit(unreadable, store, line).result).toBeUndefined();
   });
 
   it('穴あけは、極へ向かう経線の決まらない輪があるときだけ断る', () => {
@@ -180,7 +180,7 @@ describe('まだ計算できない所は断る', () => {
   });
 
   const affiliate = (child: Face, parent: Face) =>
-    buildAffiliationProposal([child.feature, parent.feature], child.feature.id, parentExisting(parent.feature.id), {
+    buildAffiliationProposalForTargets([child.feature, parent.feature], [child.feature.id], parentExisting(parent.feature.id), {
       idState: createIdGeneratorState(0, 0), now: () => 1, vertexStore: storeOf(child, parent),
     });
 

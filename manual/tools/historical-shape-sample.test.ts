@@ -13,7 +13,7 @@ import { asFeatureId, asRingId, asVertexId } from '../../src/domain/ids';
 import { createOpenKnifeLine } from '../../src/domain/knife/knife-line';
 import { PIECE_DIRECTION, summarizePieces, type PieceDirection } from '../../src/domain/knife/piece-summary';
 import { assembleSplitProposal, createInheritanceChoiceAt, toEditProposal } from '../../src/domain/knife/proposal';
-import { executeSplit } from '../../src/domain/knife/split-geometry';
+import { prepareSplit } from '../../src/domain/knife/split-geometry';
 import { manifestToProject, serialize, type DomainProject } from '../../src/domain/persistence/index';
 import { getCalendar } from '../../src/domain/time/calendar';
 import { timePointYear } from '../../src/domain/time/time-point';
@@ -56,7 +56,7 @@ class Session {
   }
   split(id: string, at: number, line: readonly WorldCoordinate[], direction: PieceDirection) {
     const t = year(at), target = this.leaf(id, at), store = verticesAt(this.root, t);
-    const result = executeSplit(target, store, createOpenKnifeLine([...line]));
+    const result = prepareSplit(target, store, createOpenKnifeLine([...line])).result;
     if (result === undefined) throw new Error('分けられない線');
     const pieces = summarizePieces(result.pieces.map(p => p.area));
     const index = pieces.findIndex(p => p.direction === direction);

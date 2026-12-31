@@ -15,7 +15,6 @@
 // 残る作り（`hidden` 属性で隠すだけ）なので、ここでの取得と押下はそのまま通る。
 // 「閉じているときに下のクリックを奪わない」は DOM では測れないので E2E が見る（教訓 5.49）。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';

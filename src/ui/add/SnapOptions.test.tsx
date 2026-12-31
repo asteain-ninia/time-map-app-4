@@ -12,7 +12,6 @@
 // 店と同じ丸めを下の `Harness` に持たせてある。ここを省くと (a) の現象が起きないので、
 // 検査としては何も守らない緑になる。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { useState } from 'react';
 

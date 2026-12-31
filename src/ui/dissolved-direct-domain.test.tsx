@@ -38,7 +38,7 @@ import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
-import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { propertyInherit } from '../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/proposal';
 import { projectsEqual } from '../domain/persistence/serialize';
@@ -238,7 +238,7 @@ function committedKeeping<S>(root: DomainRoot, binding: LiveConsistencyBinding<S
 function split(root: DomainRoot, id: string, year: number, lon = 13, keeps: 'piece' | 'original' = 'piece'): DomainRoot {
   const target = leafAt(root, id, year);
   const store = verticesAt(root, Y(year));
-  const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(lon, -1), createCoordinate(lon, 11)]))!;
+  const result = prepareSplit(target, store, createOpenKnifeLine([createCoordinate(lon, -1), createCoordinate(lon, 11)])).result!;
   const proposal = splitOnScreen(root, Y(year), {
     target,
     store: store.byId,
@@ -1796,7 +1796,7 @@ describe('最上位の地物として残った直轄領への編集を、でた�
     const target = ownLeaf(root, year);
     if (target === undefined) return null;
     const store = verticesAt(root, Y(year));
-    const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(lon, -5), createCoordinate(lon, 20)]));
+    const result = prepareSplit(target, store, createOpenKnifeLine([createCoordinate(lon, -5), createCoordinate(lon, 20)])).result;
     if (result === null || result === undefined) return null;
     const proposal = splitOnScreen(root, Y(year), {
       target,

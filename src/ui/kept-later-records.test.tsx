@@ -12,7 +12,7 @@ import { createGeoParams } from '../domain/geo/geo-params';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
-import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { getVertex } from '../domain/vertex';
 import { createLiveKnifeBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
@@ -62,7 +62,7 @@ describe('直していない歴史の錨の値と形は変わらない（所有�
   it('分割した後で、分割より古い年の角を動かしても、切り口の端は元の場所に残る（B564）', () => {
     const root = project([hist('A', [{ year: 1000, features: [leafOf('A', ['a0', 'a1', 'a2', 'a3'])], vertices: verts([['a0', 70, 0], ['a1', 80, 0], ['a2', 80, 10], ['a3', 70, 10]]) }])]);
     const target = leafAt(root, 'A', 1300);
-    const result = executeSplit(target, verticesAt(root, Y(1300)), createOpenKnifeLine([createCoordinate(75, -1), createCoordinate(75, 11)]))!;
+    const result = prepareSplit(target, verticesAt(root, Y(1300)), createOpenKnifeLine([createCoordinate(75, -1), createCoordinate(75, 11)])).result!;
     const split = committed(createLiveKnifeBinding(accessOf(root)).startProcess(toSplitEditProposal(splitOnScreen(root, Y(1300), {
       target,
       store: verticesAt(root, Y(1300)).byId,

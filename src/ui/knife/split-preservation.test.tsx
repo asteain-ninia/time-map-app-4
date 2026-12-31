@@ -32,7 +32,7 @@ import {
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../../domain/knife/proposal';
-import { executeSplit, largestPieceIndex } from '../../domain/knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../../domain/knife/split-geometry';
 import { isParsed, parseManifest } from '../../domain/persistence/boundary';
 import { manifestToProject, serialize, type DomainProject } from '../../domain/persistence/serialize';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -256,7 +256,7 @@ describe('隣と共有辺を持つ分割の、確定後のデータ保全', () =
     const store = verticesAt(root0, MIDDLE);
     // 両腕と共有辺を横切る水平線（y=5）。終点 (15,5) は B の中（A の外）。
     const line = createOpenKnifeLine([c(-1, 5), c(15, 5)]);
-    const result = executeSplit(a, store, line);
+    const result = prepareSplit(a, store, line).result;
     expect(result).toBeDefined();
     if (result === undefined) return;
     expect(result.pieces).toHaveLength(3);

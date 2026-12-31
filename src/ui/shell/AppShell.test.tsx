@@ -1,7 +1,6 @@
 // U20 React component tests: layout placement, mode exclusivity, mode-driven
 // tools, view-only disabling, tooltips, shortcut wiring (受け入れ基準 1–11).
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

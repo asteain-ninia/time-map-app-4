@@ -10,7 +10,6 @@
 // `autoFocus` は 1 語なので、整理や書き換えのついでに黙って落ちやすい。落ちても画面は
 // 何ごともなく出るし、他のどの検査も緑のままなので、**気づけるのはここだけ**にしておく。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
