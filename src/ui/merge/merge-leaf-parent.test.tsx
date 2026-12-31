@@ -38,7 +38,7 @@ import {
 } from '../../domain/affiliation/messages';
 import { projectsEqual, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex, type Vertex } from '../../domain/vertex';

@@ -22,7 +22,8 @@ import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
 import { neverExistingRecords } from '../../domain/persistence/consistency';
 import { CAL, projectOf } from '../../domain/persistence/fixtures';
 import { checkConsistency, manifestToProject, PARSE_OUTCOME, parseManifest, projectsEqual, serialize, type DomainProject } from '../../domain/persistence/index';
-import { collectRawIds, effectiveStateAt } from '../../domain/promotion/materialize-over-time';
+import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
 

@@ -15,7 +15,7 @@ import { withName } from '../../domain/attributes';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { checkConsistency, manifestToProject, projectsEqual, serialize, type DomainProject } from '../../domain/persistence/index';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { getVertex } from '../../domain/vertex';

@@ -16,7 +16,7 @@ import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { neverExistingRecords } from '../persistence/consistency';
 import { CAL, projectOf } from '../persistence/fixtures';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
-import { collectRawIds } from '../promotion/materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import { timePointYear } from '../time/time-point';
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';

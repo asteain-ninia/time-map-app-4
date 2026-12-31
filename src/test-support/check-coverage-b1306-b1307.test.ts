@@ -1,10 +1,10 @@
 // 短い確認と型検査の入口が、静的 import の外にある検査も拾うこと。
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { sourceFiles } from './source-files';
 
 const root = resolve(import.meta.dirname, '../..');
 
@@ -64,16 +64,12 @@ describe('B1307: src/test-support の検査も型検査の入口に含まれる'
   const norm = (file: string): string => resolve(file).replaceAll('\\', '/');
   const roots = new Set(parsed.fileNames.map(norm));
   const support = join(root, 'src/test-support');
-  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    return entry.isDirectory() ? files(path) : /\.tsx?$/.test(entry.name) ? [path] : [];
-  });
 
   it('旧来の検査と、今ある補助・検査のすべてがルートに含まれる（下位の置き場も含む）', () => {
     expect(config.error).toBeUndefined();
     expect(parsed.errors).toEqual([]);
     expect(roots.has(norm(join(support, 'mixed-command-history.property.test.ts')))).toBe(true);
-    const all = files(support);
+    const all = sourceFiles(support);
     expect(all.length).toBeGreaterThan(10);
     expect(all.filter((file) => !roots.has(norm(file))).map((file) => file.slice(support.length + 1))).toEqual([]);
   });

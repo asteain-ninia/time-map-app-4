@@ -20,7 +20,8 @@ import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts, type VertexId
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
-import { collectRawIds, effectiveStateAt } from '../../domain/promotion/materialize-over-time';
+import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { createHoleRing, createShape, createTerritoryRing, withRingVertexIds, type PoleSide } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear, type TimePoint } from '../../domain/time/time-point';

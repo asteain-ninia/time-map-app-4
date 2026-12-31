@@ -23,7 +23,7 @@ import { leafTile } from '../domain/deletion/fixtures';
 import { existenceIntervals } from '../domain/hierarchy/existence';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type ShapeToolIdPorts } from '../domain/ids';
 import { propertyInherit } from '../domain/merge/index';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 
 import {
   createLiveAddBinding,

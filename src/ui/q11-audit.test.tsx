@@ -28,7 +28,7 @@ import { timePointYear } from '../domain/time/time-point';
 import { createHistory, execute, undo, redo, createStateSwapCommand, createCommandResult, type Command } from '../domain/command/index';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { checkVertexCoordinateInvariant } from '../domain/vertex-coordinate-invariant';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { projectsEqual, checkConsistency } from '../domain/persistence/index';
 import { type DomainRoot } from './consistency-context';
 import { createLiveShapeEditBinding, createVertexDeleteBinding, createLiveKnifeBinding } from './consistency-binding';

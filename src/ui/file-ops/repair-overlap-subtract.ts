@@ -3,7 +3,8 @@
 import { CONFLICT_KIND, orderByPriority, type Conflict } from '../../domain/consistency/index';
 import { asRingId, asVertexId, type FeatureId, type VertexId } from '../../domain/ids';
 import { createIdGeneratorState, nextRawId } from '../../domain/id-generator';
-import { collectRawIds, effectiveStateAt } from '../../domain/promotion/materialize-over-time';
+import { effectiveStateAt } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { detectTerminalOverlaps, terminalShapeOf, type OverlapPair, type TerminalShape } from '../../domain/spatial/index';
 import { distinctAnchorTimes } from '../../domain/persistence/consistency';
 import { referencedVertexBodies, referencedVertexIds, isDirectDomainLeaf, type Feature } from '../../domain/feature';

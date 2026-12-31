@@ -11,7 +11,7 @@ import { FEATURE_KIND } from '../domain/feature';
 import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId } from '../domain/ids';
 import { serialize } from '../domain/persistence/index';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { applyToEnd } from '../test-support/apply-to-end';
 import { createLiveAddBinding, createLiveAffiliationBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';

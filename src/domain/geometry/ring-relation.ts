@@ -329,6 +329,25 @@ export function cellRingStrictlyContains(outer: CellRing, inner: CellRing): bool
 }
 
 /**
+ * 輪ごとの親の番号を決める（無ければ undefined）。親は、種類（外周・穴）が違い、その輪を収める
+ * 輪のうち最小のもの。収まるかの判定は `contains` で渡す。
+ */
+export function parentsByContainment(
+  rings: readonly { readonly isOuter: boolean; readonly size: number }[],
+  contains: (outer: number, inner: number) => boolean,
+): (number | undefined)[] {
+  return rings.map((ring, i) => {
+    let best: number | undefined;
+    rings.forEach((candidate, k) => {
+      if (candidate.isOuter === ring.isOuter) return;
+      if (best !== undefined && candidate.size >= rings[best]!.size) return;
+      if (contains(k, i)) best = k;
+    });
+    return best;
+  });
+}
+
+/**
  * 2 つの面の土地が重なるか。辺や角で接するだけや、相手の穴をちょうど埋める形は、重ならない。
  * 輪どうしを比べるときは、穴の無い面として渡す。
  *

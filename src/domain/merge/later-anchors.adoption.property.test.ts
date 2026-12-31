@@ -58,7 +58,8 @@ import { recordsLeftWithoutExistence } from '../hierarchy/fixtures-existence';
 import { checkConsistency, NEVER_EXISTS_DETAIL } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-time';
+import { effectiveStateAt } from '../promotion/materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import { timePointYear } from '../time/time-point';
 import type { Vertex } from '../vertex';
 
