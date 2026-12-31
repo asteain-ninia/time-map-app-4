@@ -9,8 +9,9 @@ import { FEATURE_KIND, type LeafFeature } from '../domain/feature';
 import { projectsEqual, type DomainProject } from '../domain/persistence/index';
 import { getVertex } from '../domain/vertex';
 import { sameWorldLand, subtractWorldLand } from '../domain/world-ring/world-land';
-import { circlingRing, type WorldArea } from '../domain/world-ring/world-ring';
-import { ADD_STRINGS } from './add/strings';
+import { circlingRing, worldAreaDeg2, type WorldArea } from '../domain/world-ring/world-ring';
+import { SHAPE_REJECT } from '../domain/add/index';
+import { ADD_STRINGS, shapeRejectionMessage } from './add/strings';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { Y, issues, preSave, project, reopen } from './fixtures-vanish-shape';
@@ -69,6 +70,66 @@ async function save(app: AppBench): Promise<void> {
   act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '国' } }); });
   await app.click('add-save');
 }
+
+
+describe('両極に届く2本の海岸線で始点と同じ角を通る', () => {
+  const points: LonLat[] = [[0,-79],[19,-90],[-12.3071156,-86],[-47,-83.5556034],[0,-79],[0,-52],[-58.7551773,-2],[22,90],[10,-52]];
+  const neighbor=face('N',{ at:[[0,-79],[60,-80],[60,-70]] });
+  it.each([
+    { name: '正順', at: points, faces: [] },
+    { name: '逆順', at: [points[0]!,...points.slice(1).reverse()], faces: [] },
+    { name: '始点を共有する', at: points, faces: [neighbor] },
+    { name: '別の同位置点も通る', at: [...points.slice(0,-1),[0,-52] as LonLat], faces: [] },
+  ])('$name: 海岸線をつなぎ替えて確定せず、入力を残して断る', async ({at,faces}) => {
+    const app=await open(faces);
+    const before=root(app);
+    await app.click('tool-add.area');
+    for (const [lon,lat] of at) await app.tap('add-input-layer',lon,lat);
+    expect(app.text('add-vertex-count')).toBe('9');
+    await app.key('Enter',{code:'Enter'});
+    expect(app.has('add-name')).toBe(false);
+    expect(app.text('add-message')).toBe(shapeRejectionMessage({kind:SHAPE_REJECT.SelfIntersecting}));
+    expect(app.text('add-vertex-count')).toBe('9');
+    expect(projectsEqual(root(app),before)).toBe(true);
+  });
+  it('飛び地: 海岸線をつなぎ替えて追加せず、9点を残して断る', async () => {
+    const app=await open([face('A',box(40,0,50,10))]);
+    const before=root(app);
+    await app.click('tool-edit.ring');
+    await app.tap('ring-edit-input-layer',45,5);
+    for (const [lon,lat] of points) await app.tap('ring-edit-input-layer',lon,lat);
+    expect(app.text('ring-edit-vertex-count')).toBe('9');
+    await app.click('ring-edit-confirm');
+    expect(projectsEqual(root(app),before)).toBe(true);
+    expect(app.text('ring-edit-message')).toContain('輪郭が自分自身と交わる');
+    expect(app.text('ring-edit-vertex-count')).toBe('9');
+  });
+  it('穴あけ: 名前を入れてからも、海岸線をつなぎ替えて保存せず、9点を残す', async () => {
+    const app=await open([face('A',{at:[],side:N})]);
+    const before=root(app);
+    await app.click('tool-edit.drill');
+    await app.tap('drill-input-layer',45,5);
+    for (const [lon,lat] of points) await app.tap('drill-input-layer',lon,lat);
+    expect(app.text('drill-vertex-count')).toBe('9');
+    await app.click('drill-confirm');
+    // 穴あけは既存どおり、名前を入れた後の保存で形を拒否する。
+    await save(app);
+    expect(projectsEqual(root(app),before)).toBe(true);
+    expect(app.text('drill-rejected')).toContain('指定領域の輪郭が自分自身と交わっています');
+    expect(app.text('drill-vertex-count')).toBe('9');
+  });
+  it('初めから別の海岸線に同じ角を置かなければ、描いた形で確定し保存できる',async()=>{
+    const app=await open([]);
+    await app.click('tool-add.area');
+    for(const [lon,lat] of points.filter((_,i)=>i!==4))await app.tap('add-input-layer',lon,lat);
+    expect(app.text('add-vertex-count')).toBe('8');
+    await app.key('Enter',{code:'Enter'});
+    await save(app);
+    const land=landAt(root(app),String(leafOf(app,'国').id))!;
+    expect(worldAreaDeg2(land)).toBeCloseTo(9473.7990642,5);
+    expectSound(app);
+  });
+});
 
 describe('極を先に通る順で描いた、左右の端まで届く形（B665）', () => {
   it.each(ORDERS)('面: %s', async (_, points) => {
