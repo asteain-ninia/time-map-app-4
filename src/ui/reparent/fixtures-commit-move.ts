@@ -12,7 +12,7 @@ import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliatio
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import type { TimePoint } from '../../domain/time/time-point';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';

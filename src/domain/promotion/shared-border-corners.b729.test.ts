@@ -18,7 +18,8 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear as Y } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
 
-import { collectRawIds, effectiveStateAt, materializeDirectDomainOverTime } from './materialize-over-time';
+import { effectiveStateAt, materializeDirectDomainOverTime } from './materialize-over-time';
+import { collectRawIds } from '../project-ids';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');

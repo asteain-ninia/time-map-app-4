@@ -1,23 +1,22 @@
 // 形を変えない頂点挿入の処理（`insertCollinearVertex`）は、辺 a–b を途中の頂点で分けて参照する歴史の錨へも頂点を
 // 挿入する（B732）。分割・穴あけの切り口、重なりの解決で削った角、直轄領の交点が、この処理を通る。
 
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate } from '../coordinate';
 import { createLeafFeature, referencedVertexIds } from '../feature';
-import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
+import { asAnchorId, asFeatureId, asRingId } from '../ids';
 import { CAL } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear as Y } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertexStore, type Vertex } from '../vertex';
 import { insertCollinearVertex } from './shape-neutral-vertex';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 
 /** 面情報 1 つの記録。`[始まりの年, 輪, 輪のほかに頂点表が持つ頂点]` を古い順に書く。 */
 function hist(id: string, ...records: readonly (readonly [number, readonly Vertex[], (readonly Vertex[])?])[]): FeatureHistory {

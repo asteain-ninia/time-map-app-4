@@ -8,6 +8,7 @@
 //   - 経度 ±180 と目盛りの外の体（教訓 §5.107）。
 //   - 斜めの辺で、前の年へ入れても重なりの検出が新しい組を出さないか（§3.4）。
 
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
@@ -31,7 +32,6 @@ import { closeOverTime, dropCollinearVertex, insertCollinearVertex, LEFTOVER, NO
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const Y = timePointYear;
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 
 /** 面情報 `id`（名前 `name`）。`corners` の頂点を順に引く 1 本の領土リング。 */
 function leaf(id: string, corners: readonly Vertex[], name = id): Feature {

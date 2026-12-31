@@ -68,9 +68,7 @@ describe('parentCandidates (FR-77 / 教訓 5.3 / 5.18)', () => {
     expect(cands).toEqual([]);
   });
 
-  // Regression (bughunt): an UNNAMED face (the add form's default — empty name)
-  // must NOT produce a blank, sight-unselectable option label in the 親 dropdown.
-  // The displayName must fall back to a visible identifier (the feature id).
+  // 追加時の名前の初期値は空なので、名前だけでは候補を見分けられない。
   it('gives an unnamed face a non-blank display label (id fallback)', () => {
     const unnamed = createLeafFeature(
       asFeatureId('U'),

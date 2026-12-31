@@ -2,7 +2,7 @@
 
 import { useRef, useCallback } from 'react';
 import { type IdGeneratorState, createIdGeneratorState } from '../domain/id-generator';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import type { VertexId, FeatureId } from '../domain/ids';
 import { runUnshare } from './live-unshare';
 import type { ToolId } from './state/session';

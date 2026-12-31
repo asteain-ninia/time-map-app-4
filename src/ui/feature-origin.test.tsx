@@ -23,7 +23,7 @@ import {
 import { checkConsistency } from '../domain/persistence/consistency';
 import { PARSE_OUTCOME, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
 import { manifestToProject, projectsEqual, serialize } from '../domain/persistence/serialize';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { createVertexStore } from '../domain/vertex';
 import { loadTmapBytes } from '../shell/io/load';
 import { buildTmap } from '../shell/io/tmap';

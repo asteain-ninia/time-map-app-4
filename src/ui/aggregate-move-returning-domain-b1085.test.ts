@@ -20,7 +20,7 @@ import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from
 import { executeSplit } from '../domain/knife/split-geometry';
 import { projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { defaultDirectDomainName } from '../domain/promotion/direct-domain';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { compare } from '../domain/time/normalized';
 import { timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import { createVertex, getVertex } from '../domain/vertex';

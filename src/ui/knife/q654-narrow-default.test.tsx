@@ -57,7 +57,8 @@ const master = [
   ["160/true/-1/1", "ok", 1, "ee74cdebb34600f04ca748fe515b9ab126d1ca667fa36be65ce105a2e3250702"],
   ["160/true/1/-1", "ok", 1, "7c582b50cb2d8e048472528dad437d8e40947dde40b5091c4f5bc3ba8d66a858"],
   ["160/true/1/0", "ok", 1, "4074b9d26552593258d66c2e436f6b6fc6dde97b513687af36bf4815fd65688c"],
-  ["160/true/1/1", "ok", 1, "1db63781d9153aa248549b192d7f01674f2a23314ec632e1613c37cf016b8a70"],
+  // この行だけは、輪の辺が 2 つの輪郭の境を横切る所の頂点を、内側の片も持つ内容である（c1e962d2 では、外側の片だけが持っていた）。
+  ["160/true/1/1", "ok", 1, "5e9b53eeb9a7886de52f6b20b2489daa8c540cd618d0f3bf5e00d14df875d333"],
   ["160/true/3/-1", "ok", 1, "d75bd0cc903dc4afb0a38f64de7b9668258df4ada5bcb89e0a58028cf642d49b"],
   ["160/true/3/0", "ok", 1, "e5f70a66e152bdef69fc6f47f4d401447e682aeeeb516d201a9ef21508a4bac8"],
   ["160/true/3/1", "ok", 1, "1441e19f4cfe0fd145960d5779d0e77548af811639e43d31ffbf4611df1ea45a"],

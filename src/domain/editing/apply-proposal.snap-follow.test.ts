@@ -8,7 +8,7 @@ import { createLeafFeature, referencedVertexIds } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { manifestToProject, parseManifest, PARSE_OUTCOME, serialize } from '../persistence/index';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { collectRawIds } from '../promotion/materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../time/time-point';

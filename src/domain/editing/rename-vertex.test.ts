@@ -7,12 +7,12 @@
 //   - 前後の年に動く角・付け替え先が前の年に別の座標・同じ輪が両方を引く形・目盛りの外の体・経度 180 と -180。
 //   - 付け替えられない錨が T に効くなら、何も書かない（呼び手が今までの書き方に戻す）。
 
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate } from '../coordinate';
 import { history } from '../deletion/fixtures';
 import { createLeafFeature, FEATURE_KIND } from '../feature';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
@@ -22,12 +22,11 @@ import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { followsOverwrittenSnap, nameAfterMark, renameInSnapMarks, snapMarkApplies, type SnapMark, type TrackedName } from '../snap-mark';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
+import { createVertexStore, getVertex, type Vertex } from '../vertex';
 import { renameVertexAtSamePoint, type RenamedSpan } from './shape-neutral-vertex';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const Y = timePointYear;
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 const D = asVertexId('d');
 const E = v('e', 10, 10);
 

@@ -83,10 +83,11 @@ import {
   recordedChildrenWithin,
   type ExistenceIndex,
 } from '../hierarchy/existence';
-import { defaultDirectDomainName, type BuiltDirectDomainShape } from './direct-domain';
+import { buildLandShape, defaultDirectDomainName, type BuiltDirectDomainShape } from './direct-domain';
 import { shareDirectDomainCrossings } from './direct-domain-crossings';
 import { syncDirectDomainLooks } from './direct-domain-follow';
-import { directDomainToReuse, lazyMint, reusedDirectDomainRecordAt } from './materialize-over-time';
+import { directDomainToReuse, reusedDirectDomainRecordAt } from './materialize-over-time';
+import { lazyMint } from '../project-ids';
 import { ownRingsAround, ownRingsOf, priorRingsOf, ringsAt, ringsInOrder, type PriorRing, type RingsAt } from './ring-identity';
 import {
   belongsOnOutline,
@@ -101,7 +102,6 @@ import {
   type YearRecords,
 } from './year-fitted-shape';
 import {
-  buildLandShape,
   EMPTY_LAND,
   isEmptyLand,
   landOfShape,

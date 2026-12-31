@@ -337,13 +337,8 @@ export function useDraftSwitchGuard<S>(
     if (intent !== null && 'moveTime' in intent) {
       // 下書きだけを捨てて年を動かす。Escape の 1 段戻りは、名前の入力中だと対象まで外すので
       // 使わない。
-      const what = describeRef.current();
-      discardForTimeMoveRef.current();
-      heldChangeRef.current?.(false);
+      // 右欄の確認も済んだ時点で useDraftTimeGate が下書きを捨てる。
       intent.moveTime();
-      if (what !== '') {
-        lostRef.current?.(what, DRAFT_LOSS_CAUSE.TimeMoved, store.getState().currentTime);
-      }
       return;
     }
     const discardedDraft = intent !== null && 'switchTool' in intent ? describeRef.current() : undefined;

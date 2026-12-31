@@ -48,7 +48,7 @@ import {
   citationsDropped,
 } from './anchor-write';
 import { findHistoryIn } from './containing-history';
-import { lazyMint } from '../promotion/materialize-over-time';
+import { lazyMint } from '../project-ids';
 import { applyEdgeInsertToHistories } from './shared-edge-insert';
 import { followCitedVerticesAt, type VertexTrack } from './vertex-track-follow';
 import { withNeighbourVerticesOnSnappedEdges } from './apply-add-proposal';

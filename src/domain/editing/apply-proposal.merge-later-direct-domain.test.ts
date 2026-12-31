@@ -22,7 +22,8 @@ import { checkConsistency } from '../persistence/consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { checkBeforeSave } from '../persistence/pre-save';
-import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-time';
+import { effectiveStateAt } from '../promotion/materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { applyMergeProposal } from './apply-merge-proposal';
@@ -166,8 +167,7 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
   });
 
   it('合体した年に消える地物の直轄領だったものは、結果地物の下へ移って残る', () => {
-    // 1000 年に E を C の下へ移す（C は 1000 年から集約地物と直轄領）。1200 年に C と D を合体する。直轄領は結合した
-    // 年の下位領域なので、引き継ぎで結果地物を指し、手順 2c で切られない（修正前も修正後も通る確認）。
+    // 合体した年に C の下位領域である直轄領は、結果地物が引き継ぐ。
     const moved = reparent(base(), 1000, ['E'], 'C');
     const dd = directDomainAt(moved, 1200, 'C');
     expect(dd).toBeDefined();

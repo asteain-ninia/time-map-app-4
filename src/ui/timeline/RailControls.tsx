@@ -40,7 +40,7 @@ export interface RailControlsProps {
    * 年を移動する。拒否されたら理由を返す。`onMoved` は、年が変わったときだけ呼ばれる。下書きの
    * 確認で止まったら、［破棄する］で年が変わったときに呼ばれる。
    */
-  readonly onJumpTime: (point: TimePoint, onMoved: () => void) => string | null;
+  readonly onJumpTime: (point: TimePoint, onMoved: () => void, onNavigationKept: () => void) => string | null;
   /** 入れた文字が読めないときの文。欄の下に出す場所が無いので、状態行に出す。 */
   readonly onRefuse: (message: string) => void;
   readonly onZoomIn: () => void;

@@ -10,7 +10,7 @@ import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { createIdGeneratorState } from '../id-generator';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
-import { collectRawIds } from '../promotion/materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import { timePointYear } from '../time/time-point';
 import { applyAffiliationProposal, toAffiliationEditProposal } from './apply-affiliation-proposal';
 

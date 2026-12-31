@@ -58,6 +58,7 @@ export {
   differenceWithClipBoundary,
   differenceWithCollapsedTrimTriangle,
   intersection,
+  settledCut,
   settledDifference,
   settledIntersection,
   settledUnion,

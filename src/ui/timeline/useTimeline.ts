@@ -9,7 +9,7 @@ import type { TimePoint } from '../../domain/time/time-point';
 import {
   TIME_CHANGE_SOURCE,
   type SessionStore,
-  type TimeChangeSource,
+  type TimeChangeSource, type TimeMoveOptions,
 } from '../state/store';
 
 import { RAIL_STRINGS } from './rail-strings';
@@ -30,6 +30,7 @@ export interface TimelineBinding {
     point: TimePoint,
     source?: TimeChangeSource,
     andThen?: () => void,
+    options?: TimeMoveOptions,
   ) => void;
   /**
    * 範囲の外なら断りの文、中なら null。`setCurrentTime` は黙って端へ寄せるので、動かす前にこれで
@@ -67,9 +68,10 @@ export function useTimeline<S>(store: StoreApi<SessionStore<S>>): TimelineBindin
       point: TimePoint,
       source: TimeChangeSource = TIME_CHANGE_SOURCE.NumericJump,
       andThen?: () => void,
+      options?: TimeMoveOptions,
     ) => {
       const clamped = clampToRange(point, timelineMin, timelineMax, calendar);
-      store.getState().setCurrentTime(clamped, source, andThen);
+      store.getState().setCurrentTime(clamped, source, andThen, options);
     },
     [store, timelineMin, timelineMax, calendar],
   );

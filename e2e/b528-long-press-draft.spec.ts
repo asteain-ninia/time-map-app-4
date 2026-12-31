@@ -5,7 +5,7 @@ import { enterEditMode, jumpToYear, launchApp, loadProject, projectStats } from 
 import { writeProjectFile } from './fixtures/project-file';
 
 for (const answer of ['cancel', 'confirm'] as const) {
-  test(`B528: 年送りを長押ししても入力破棄の確認中は最初の移動先から進まない (${answer})`, async () => {
+  test(`B528: 年送りを長押ししても入力破棄の確認中は元の年に留まる (${answer})`, async () => {
     const face = leafTile('a', -20, -20, 40, 40);
     const path = writeProjectFile('long-press-draft.gimoza', {
       histories: [history('a', [{ year: 1000, features: [face.feature], vertices: face.vertices }])],
@@ -31,10 +31,10 @@ for (const answer of ['cancel', 'confirm'] as const) {
       await page.mouse.down();
       try {
         await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
-        await expect(current).toHaveText('1101年');
-        // 最初の移動で1101年になって確認が出る。繰り返しの開始350ms、間隔120msを複数回過ぎても進まない。
+        await expect(current).toHaveText('1100年');
+        // 最初の移動を頼むと確認が出るが、答えまでは1100年のまま。繰り返しの開始350ms、間隔120msを複数回過ぎても進まない。
         await page.waitForTimeout(1000);
-        await expect(current).toHaveText('1101年');
+        await expect(current).toHaveText('1100年');
         await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
       } finally {
         await page.mouse.up();

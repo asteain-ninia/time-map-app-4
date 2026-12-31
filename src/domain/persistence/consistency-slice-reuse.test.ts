@@ -1,3 +1,4 @@
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,13 +15,12 @@ import type { DomainProject, FeatureHistory } from './serialize';
 import { createAnchor, createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt, type AnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate } from '../coordinate';
 import { history } from '../deletion/fixtures';
 import { createAggregateFeature, createLeafFeature, type Feature } from '../feature';
-import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
+import { asAnchorId, asFeatureId, asRingId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertexStore, type Vertex } from '../vertex';
 
 /** 重い検査へ渡された「調べる範囲」を記録する (中身はそのまま本物を呼ぶ)。 */
 const calls = vi.hoisted(() => ({
@@ -102,7 +102,6 @@ interface World {
   readonly pUnderT: readonly boolean[];
 }
 
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 
 function square(prefix: string, ox: number, oy: number, size: number): Vertex[] {
   return [

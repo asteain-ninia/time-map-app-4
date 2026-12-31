@@ -1,12 +1,12 @@
 // B452: 報告の案内文は中核と画面で同じ値を使う。値の一致を確認するだけでは、同じ文を再び
 // 直書きしてもテストが通ってしまうため、文言表を含む実装の文字列も走査する。
-import { readdirSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { isUiTextExemptFile } from '../../scripts/ui-text-rule.mjs';
 import { readSourceText } from './read-source-text';
+import { sourceFiles } from './source-files';
 import { MSG_AFFILIATION_INTERNAL } from '../domain/affiliation/messages';
 import { MSG_INTERNAL_ERROR } from '../domain/consistency/messages';
 import { MSG_MERGE_INTERNAL } from '../domain/merge/messages';
@@ -17,14 +17,6 @@ import { buildUserMessage, ERROR_SEVERITY } from '../ui/discovery/errors';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const hint = 'お手数ですが開発者へ報告してください。';
 const internal = '内部処理で想定外の問題が発生しました。お手数ですが開発者へ報告してください。';
-
-function* sourceFiles(dir: string): Generator<string> {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) yield* sourceFiles(path);
-    else if (entry.isFile() && /\.tsx?$/.test(entry.name)) yield path;
-  }
-}
 
 describe('B452: 開発者へ報告の案内を一つの文言表から読む', () => {
   it('領域ごとの公開名・画面の案内・改行や空白は以前と同じ', () => {

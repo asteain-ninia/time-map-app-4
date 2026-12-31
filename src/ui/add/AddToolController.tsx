@@ -477,10 +477,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
     onAsk: (moveTime) => {
       setPendingDiscard({
         reason: DISCARD_REASON.Time,
-        proceed: () => {
-          moveTime();
-          if (activeKind !== null) add.start(activeKind);
-        },
+        proceed: moveTime,
       });
     },
     onDiscardSilently: () => {
@@ -488,7 +485,8 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
       cancelAction();
       return what;
     },
-    onMovedAfterDiscard: (what) => {
+    onMovedAfterDiscard: (what, asked) => {
+      if (asked && activeKind !== null) add.start(activeKind);
       if (what !== '') onDraftLost?.(what, DRAFT_LOSS_CAUSE.TimeMoved, store.getState().currentTime);
     },
     onRangeClamped: (time) => {
@@ -1048,6 +1046,11 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         const reason = pendingDiscard?.reason;
         const proceed = pendingDiscard?.proceed;
         setPendingDiscard(null);
+        if (reason === DISCARD_REASON.Time) {
+          // 年の移動と右欄の確認が終わってから useDraftTimeGate が下書きを捨てる。
+          proceed?.();
+          return;
+        }
         if (pendingDiscard?.approvalOnly && proceed !== undefined) {
           let consumed = false;
           proceed(undefined, () => {
@@ -1065,8 +1068,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
           return;
         }
         add.cancel();
-        const timeMoved = reason === DISCARD_REASON.Time;
-        if (shapeConfirmed && !timeMoved && what !== '') {
+        if (shapeConfirmed && what !== '') {
           // 名前などを入力している間は、頂点の数では言えないので、失うものの文で言う。
           onDraftLost?.(
             what,
@@ -1075,7 +1077,7 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
               : DRAFT_LOSS_CAUSE.ToolSwitched,
             store.getState().currentTime,
           );
-        } else if (lost > 0 && !timeMoved) onDraftDiscarded?.(lost);
+        } else if (lost > 0) onDraftDiscarded?.(lost);
         // 確認を表示している間に停止していた監視の基準を、現在の値に合わせる。合わせないと、切り
         // 替え先のツールが開始されない。
         prevKindRef.current = activeKind;
@@ -1085,10 +1087,6 @@ export function AddToolController<S>(props: AddToolControllerProps<S>): JSX.Elem
         if (proceed !== undefined) {
           if (reason === DISCARD_REASON.Select && activeKind !== null) add.start(activeKind);
           proceed(reason === DISCARD_REASON.Tool || reason === DISCARD_REASON.Action ? what : undefined);
-          // 年を動かしたときは、動いた後に知らせる。
-          if (timeMoved && what !== '') {
-            onDraftLost?.(what, DRAFT_LOSS_CAUSE.TimeMoved, store.getState().currentTime);
-          }
           return;
         }
         if (activeKind !== null) add.start(activeKind);

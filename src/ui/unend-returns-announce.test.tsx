@@ -25,7 +25,7 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids
 import { PROPERTY_DECISION } from '../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { timePointYear } from '../domain/time/time-point';
 
 import { createLiveAffiliationBinding, createLiveMergeBinding } from './consistency-binding';

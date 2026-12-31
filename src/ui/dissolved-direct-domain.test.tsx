@@ -43,7 +43,7 @@ import { propertyInherit } from '../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/proposal';
 import { projectsEqual } from '../domain/persistence/serialize';
 import { defaultDirectDomainName } from '../domain/promotion/direct-domain';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
 import { addRing, RING_ADD_MODE } from '../domain/ring-edit';
 import { createVertex, createVertexStore, getVertex } from '../domain/vertex';

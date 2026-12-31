@@ -430,6 +430,7 @@ export function usePropertyEditDispatch({
       },
       // 作れるかは `createAnchorRefusalFor` だけで決める。
       canRun: () => createAnchorRefusalFor(selectedPropertyTarget(store.getState())) === null,
+      unavailableHint: () => createAnchorRefusalFor(selectedPropertyTarget(store.getState())) ?? undefined,
       // キーボードから断られたときも、同じ理由をステータスバーに出す。
       onRefused: reportCreateAnchorRefusal,
     });

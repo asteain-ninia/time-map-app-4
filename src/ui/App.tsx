@@ -44,6 +44,7 @@ import { Timeline } from './timeline/Timeline';
 import { formatTimePoint } from './timeline/time-display';
 import { CommandRegistry } from './shell/commands';
 import { deferredIntentStillCurrent } from './shell/deferred-intent';
+import { navigationDraftGuard } from './property/navigation-draft-guard';
 import './shell/shell.css';
 import './property/property.css';
 import './file-ops/file-ops.css';
@@ -141,6 +142,7 @@ import {
   reappearsAfterSliceDelete,
   sliceDeleteEmptiedNotice,
   runEditDelete,
+  isVertexDeleteSelection,
   type EditDeleteSelection,
 } from './vertex-delete';
 import { createLiveExistenceResolver } from './live-existence';
@@ -205,6 +207,7 @@ import {
   type MenuItemKind,
 } from '../domain/context-menu/index';
 import { launchMenuItem } from './context-menu-launch';
+import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import { createDetailValuesReader } from './property/derived-values';
 import { projectSettingsOfRoot } from './file-ops/ui-settings-bridge';
@@ -382,7 +385,8 @@ export function App(): JSX.Element {
   // レールの外から年を移る口。実体は時刻レールが入れ、移ったことを状態行へ言う。
   const moveTimeRef = useRef<MoveTime | null>(null);
   const moveTime = useCallback<MoveTime>(
-    (time, source, andThen) => (moveTimeRef.current ?? store.getState().setCurrentTime)(time, source, andThen),
+    (time, source, andThen, options) =>
+      (moveTimeRef.current ?? store.getState().setCurrentTime)(time, source, andThen, options),
     [store],
   );
   // 読み込みを始めた瞬間に呼ぶ、地図の入力の口（地図が載っているあいだだけ入っている）。
@@ -910,6 +914,10 @@ export function App(): JSX.Element {
   const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
   propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
   const propertyDraftStatus = propertyDraftStatusRef.current;
+  useEffect(() => store.getState().setNavigationDraftGate(navigationDraftGuard(
+    store, propertyDraftStatus, calendar,
+    () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext),
+  )), [store, propertyDraftStatus, calendar, statusMessageStore]);
   // 地物一覧で編集中の下書き。文書を入れ替える前の確認の対象に入れるため、一覧とファイル操作で
   // 共有する。
   const ledgerDraftStatusRef = useRef<LedgerDraftStatusStore | null>(null);
@@ -1412,8 +1420,7 @@ export function App(): JSX.Element {
       if (store.getState().refuseEditDuringLoad()) return;
       // 年を動かしても選択は保つので、この年に存在しない地物を選んでいることがある。
       // そのときは理由を言って止める。頂点の選択は年を動かすと外れるので、頂点の削除は通す。
-      const noVertices = selection.vertexIds.size === 0 || selection.vertexOwner === null;
-      if (noVertices) {
+      if (!isVertexDeleteSelection(selection)) {
         const s = store.getState();
         const absent = absentSelectionAt(s.domain, selection.activeFeature, s.currentTime, calendar);
         if (absent !== null) {
@@ -1423,7 +1430,7 @@ export function App(): JSX.Element {
           return;
         }
       }
-      if (selection.vertexIds.size > 0 && selection.vertexOwner !== null) {
+      if (isVertexDeleteSelection(selection)) {
         const plan = buildVertexDeletePlan(
           { getRoot: () => store.getState().domain, getTime: () => store.getState().currentTime },
           { ownerFeatureId: selection.vertexOwner, vertexIds: selection.vertexIds },
@@ -1462,10 +1469,13 @@ export function App(): JSX.Element {
     };
     registry.register(COMMAND_ID.EditDelete, {
       run: deleteSelected,
+      guideHint: () => isVertexDeleteSelection(store.getState().selection)
+        ? CONTEXT_MENU_ITEM_MESSAGES.deleteVertex
+        : undefined,
       onRefused: reportViewOnlyRefusal,
       canRun: () => {
         const sel = store.getState().selection;
-        return (sel.vertexIds.size > 0 && sel.vertexOwner !== null) || sel.activeFeature !== null;
+        return isVertexDeleteSelection(sel) || sel.activeFeature !== null;
       },
     });
     return () => {
@@ -2004,6 +2014,7 @@ export function App(): JSX.Element {
     statusMessages: statusMessageStore,
     fitCameraToFeatureRef,
     focusCameraOnSelection,
+    toolDraftRef,
   });
 
   const sidebarListHeight = useStore(store, (s) => s.appSettings.sidebarListHeight);

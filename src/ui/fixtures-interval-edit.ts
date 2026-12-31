@@ -16,7 +16,7 @@ import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids
 import { checkConsistency, checkHierarchyOverTime } from '../domain/persistence/consistency';
 import { checkBeforeSave } from '../domain/persistence/pre-save';
 import { projectsEqual, type FeatureHistory } from '../domain/persistence/serialize';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { createShape, createTerritoryRing } from '../domain/ring';
 import { getCalendar } from '../domain/time/calendar';

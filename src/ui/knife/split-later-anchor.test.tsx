@@ -9,6 +9,7 @@
 // 西の角を動かした錨は形が違うので、1400 年の P と新しい地物が重なって競合解決のダイアログが出る。
 // 新しくできた地物を優先して解き、1450 年も共有が切れないことを見る。
 
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
@@ -25,7 +26,7 @@ import { CAL, projectOf } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
+import { createVertexStore, getVertex, type Vertex } from '../../domain/vertex';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { featuresAt, verticesAt } from '../live-lookup';
@@ -33,7 +34,6 @@ import { applyToEnd } from '../../test-support/apply-to-end';
 import { splitOnScreen } from '../../test-support/screen-proposals';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 const leaf = (id: string, name: string, ids: readonly string[]): LeafFeature =>
   createLeafFeature(
     asFeatureId(id),
