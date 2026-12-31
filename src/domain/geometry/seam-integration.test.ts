@@ -54,11 +54,11 @@ describe('seam integration (acceptance criterion 5)', () => {
     const bRep = [c(178, -10), c(-160, -10), c(-160, 10), c(178, 10)];
     const b = multiPolygonFromRing(unwrapRing(bRep));
     const result = ok(union(a, b));
-    expect(result.length).toBeGreaterThanOrEqual(1);
-    // Spans both originals on the continuous axis.
-    expect(result.some((poly) => pointInPolygon(c(175, 0), poly) === POINT_LOCATION.Inside)).toBe(
-      true,
-    );
+    expect(result).toHaveLength(1);
+    // 175 度は A だけ、195 度は B だけにある。両方とも同じ片に残る。
+    const joined = result[0]!;
+    expect(pointInPolygon(c(175, 0), joined)).toBe(POINT_LOCATION.Inside);
+    expect(pointInPolygon(c(195, 0), joined)).toBe(POINT_LOCATION.Inside);
   });
 
   it('point-in-polygon is correct on unwrapped seam coordinates', () => {

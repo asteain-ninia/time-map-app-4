@@ -199,8 +199,11 @@ describe('lineLengthKm', () => {
     expect(len).toBeCloseTo(20000, 6);
   });
   it('supports the great-circle measure', () => {
-    const len = lineLengthKm([c(0, 0), c(90, 0)], EARTH, DISTANCE_MEASURE.GreatCircle);
-    expect(len).toBeCloseTo(10000, 3);
+    const points = [c(0, 60), c(90, 60)];
+    // 緯線に沿う 90 度は 5,000 km。大円では 2 点の中心角 θ が cos θ = sin²60° = 3/4 を満たす。
+    expect(lineLengthKm(points, EARTH)).toBeCloseTo(5000, 6);
+    expect(lineLengthKm(points, EARTH, DISTANCE_MEASURE.GreatCircle))
+      .toBeCloseTo(R_EARTH * Math.acos(3 / 4), 6);
   });
 });
 

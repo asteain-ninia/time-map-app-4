@@ -47,7 +47,10 @@ function cameraArb(): fc.Arbitrary<Camera> {
 
 /** True iff ANY ±360° replica of `p` projects inside the viewport (renderer ground truth). */
 function worldPointOnScreen(p: WorldPoint, camera: Camera, viewport: Viewport): boolean {
-  for (let k = -4; k <= 4; k += 1) {
+  // 画面の中心を経度の両側から挟む 2 つの写しだけで足りる。それより遠い写しが
+  // 画面に入るなら、同じ緯度で中心に近い方も入る。画面の広さや元の周回数には依らない。
+  const left = Math.floor((camera.centerLon - p.lon) / LONGITUDE_PERIOD);
+  for (const k of [left, left + 1]) {
     const s = worldToScreen({ lon: p.lon + k * LONGITUDE_PERIOD, lat: p.lat }, camera, viewport);
     if (s.x >= 0 && s.x <= viewport.widthCss && s.y >= 0 && s.y <= viewport.heightCss) {
       return true;
@@ -148,6 +151,17 @@ describe('HB-14: selectVisibleFeatures keeps every on-screen feature (candidate 
     );
   });
 
+  it.each([-8, 8])('画面に入る写しが %i 周目だけの点も、頂点の照合とクリップの両方で拾う', (turn) => {
+    const viewport: Viewport = { widthCss: 100, heightCss: 80, devicePixelRatio: 1 };
+    const camera: Camera = { centerLon: turn * 180, centerLat: 8, zoom: 10 };
+    const f: EvaluatedPoint = {
+      kind: 'point', id: 'p', at: { lon: -turn * 180, lat: 8 },
+      style: STYLE, label: '', selected: false,
+    };
+    expect(worldPointOnScreen(f.at, camera, viewport)).toBe(true);
+    expect(selectVisibleFeatures([f], camera, viewport, DEFAULT_SCREEN_SIZES)).toEqual([f]);
+  });
+
   it('metamorphic: zooming IN at a feature-centred camera never removes that feature', () => {
     fc.assert(
       fc.property(
@@ -234,16 +248,11 @@ describe('HB-14: selectVisibleFeatures keeps every on-screen feature (candidate 
 // could keep a feature whose only intersecting replica is a k≠0 the renderer never
 // draws ("kept by clip but not painted"). The clip must collapse in lock-step.
 describe('M1: clip ⊇ draw holds at the MAX_WRAP_REPLICAS degenerate boundary', () => {
-  it('does not keep a feature whose only on-screen replica is a turn the renderer will not paint', () => {
-    // A pathological pan: centerLon enormous so the view span vs a turn-0 feature
-    // forces the renderer-side turn count past MAX_WRAP_REPLICAS → draw bails to [0].
-    const viewport: Viewport = { widthCss: 800, heightCss: 400, devicePixelRatio: 1 };
-    // Tiny zoom over an astronomically panned centre: the view covers a huge span.
-    const camera: Camera = { centerLon: 5e10, centerLat: 0, zoom: 1e-9 };
+  const viewport: Viewport = { widthCss: 800, heightCss: 400, devicePixelRatio: 1 };
+  const turn = 2_000_000_000;
+  const camera: Camera = { centerLon: turn * LONGITUDE_PERIOD, centerLat: 0, zoom: 1e-9 };
 
-    // A feature sitting near the origin (turn 0 content). Under the closed-form clip
-    // its k≠0 replica intersects the panned view; under the renderer it is only ever
-    // drawn at turn [0] (the collapse), which is off-screen.
+  it('does not keep a feature whose only on-screen replica is a turn the renderer will not paint', () => {
     const feature: EvaluatedPoint = {
       kind: 'point',
       id: 'p',
@@ -253,22 +262,15 @@ describe('M1: clip ⊇ draw holds at the MAX_WRAP_REPLICAS degenerate boundary',
       selected: false,
     };
 
-    const kept = selectVisibleFeatures([feature], camera, viewport, DEFAULT_SCREEN_SIZES);
-    // Whatever the clip decides, the renderer's turn set must paint it if kept.
-    const turns = wrapTurnsForLonSpan(0, 0, camera, viewport);
-    const paints = turns.some((t) => {
-      const s = worldToScreen({ lon: 0 + t * LONGITUDE_PERIOD, lat: 0 }, camera, viewport);
-      return s.x >= 0 && s.x <= viewport.widthCss && s.y >= 0 && s.y <= viewport.heightCss;
-    });
-    // Invariant: kept ⇒ painted. (Here both are false — the feature is off-screen at
-    // the only turn the renderer draws — so the clip must NOT keep it.)
-    if (kept.length > 0) expect(paints).toBe(true);
-    expect(kept.length === 0 || paints).toBe(true);
+    // 通常ならこの写しが画面中央に来る。しかし写しが多すぎると描画は元の位置だけになる。
+    const shifted = { lon: feature.at.lon + turn * LONGITUDE_PERIOD, lat: feature.at.lat };
+    expect(worldToScreen(shifted, camera, viewport)).toEqual({ x: 400, y: 200 });
+    expect(wrapTurnsForLonSpan(feature.at.lon, feature.at.lon, camera, viewport)).toEqual([0]);
+    expect(worldToScreen(feature.at, camera, viewport).x).toBeLessThan(0);
+    expect(selectVisibleFeatures([feature], camera, viewport, DEFAULT_SCREEN_SIZES)).toEqual([]);
   });
 
   it('still keeps a genuinely on-screen feature at the same pathological camera (no over-cull)', () => {
-    const viewport: Viewport = { widthCss: 800, heightCss: 400, devicePixelRatio: 1 };
-    const camera: Camera = { centerLon: 5e10, centerLat: 0, zoom: 1e-9 };
     // A feature whose turn-0 content actually sits at the panned centre is on screen.
     const feature: EvaluatedPoint = {
       kind: 'point',

@@ -3,9 +3,11 @@
 // 5,000-feature synthetic set deterministically, and that clipping / LOD change
 // the measured cost (primitive count / time) as required.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Camera, Viewport } from './camera';
+import { FakeContext2D } from './fake-canvas';
+import type { EvaluatedArea } from './feature-layer';
 import {
   generateSyntheticFeatures,
   measureFrame,
@@ -48,12 +50,48 @@ describe('受け入れ基準 5: LOD reduces per-frame cost when zoomed out', () 
     const cam: Camera = { centerLon: 0, centerLat: 0, zoom: 1.5 }; // zoomed out
     const report = runBenchmark(features, cam, VP, 2);
     expect(report.featureCount).toBe(2000);
-    // All four cells exist and report a finite time.
-    expect(Number.isFinite(report.clipOnLodOn.avgMs)).toBe(true);
-    expect(Number.isFinite(report.clipOffLodOff.avgMs)).toBe(true);
+    for (const [cell, clip, lod] of [
+      [report.clipOnLodOn, true, true],
+      [report.clipOnLodOff, true, false],
+      [report.clipOffLodOn, false, true],
+      [report.clipOffLodOff, false, false],
+    ] as const) {
+      expect([cell.clip, cell.lod]).toEqual([clip, lod]);
+      expect(Number.isFinite(cell.avgMs)).toBe(true);
+    }
     // The primitive counts are well-defined and clipping never increases them.
     expect(report.clipOnLodOn.primitiveCount).toBeLessThanOrEqual(
       report.clipOffLodOn.primitiveCount,
     );
+  });
+
+  it('LOD を有効にすると、同じ面を描いたまま線分が減る', () => {
+    // 南辺に近い頂点が続く面。幅 300px・倍率 1.5 では画面に同じ面の写しは入らない。
+    const area: EvaluatedArea = {
+      kind: 'area', id: 'a', label: '', selected: false,
+      style: { fill: '#ccc', stroke: '#333', selectedColor: '#fff' },
+      shape: [[[
+        { lon: -5, lat: -5 }, { lon: -4.75, lat: -5 }, { lon: -4.5, lat: -5 },
+        { lon: 5, lat: -5 }, { lon: 5, lat: 5 }, { lon: -5, lat: 5 },
+      ]]],
+    };
+    const camera: Camera = { centerLon: 0, centerLat: 0, zoom: 1.5 };
+    const lineTo = vi.spyOn(FakeContext2D.prototype, 'lineTo');
+    try {
+      const draw = (clip: boolean, lod: boolean): number => {
+        lineTo.mockClear();
+        const frame = measureFrame([area], camera, { ...VP, widthCss: 300 }, { clip, lod }, 1);
+        expect(frame.primitiveCount).toBe(1);
+        return lineTo.mock.calls.length;
+      };
+      for (const clip of [true, false]) {
+        const full = draw(clip, false);
+        const coarse = draw(clip, true);
+        expect(coarse).toBeGreaterThan(0);
+        expect(coarse).toBeLessThan(full);
+      }
+    } finally {
+      lineTo.mockRestore();
+    }
   });
 });

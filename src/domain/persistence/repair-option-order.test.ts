@@ -5,7 +5,9 @@
 // 選択肢を分ける細目の全組み合わせを試して、その並び順を固定する。
 import { describe, expect, it } from 'vitest';
 import { HIERARCHY_VIOLATION } from '../hierarchy/validate';
-import { INCONSISTENCY, SHAPE_DETAIL_LEAF_WITH_CHILDREN, type Inconsistency } from './consistency';
+import {
+  HIERARCHY_DETAIL_POINT_LINE_PARENT, INCONSISTENCY, NEVER_EXISTS_DETAIL, SHAPE_DETAIL_LEAF_WITH_CHILDREN, type Inconsistency,
+} from './consistency';
 import { REPAIR_OPTION, repairOptionsFor, type RepairOptionId } from './repair';
 
 const DROP_IDS: ReadonlySet<RepairOptionId> = new Set(
@@ -14,16 +16,18 @@ const DROP_IDS: ReadonlySet<RepairOptionId> = new Set(
     .map((key) => REPAIR_OPTION[key]),
 );
 
-const DETAILS: readonly (string | undefined)[] = [
-  undefined,
-  ...Object.values(HIERARCHY_VIOLATION),
-  SHAPE_DETAIL_LEAF_WITH_CHILDREN,
-];
+// 選択肢が細目によって分かれるのはこの 2 種類。その種類に属する細目だけを渡す。
+const DETAILS_BY_KIND: Partial<Record<Inconsistency['kind'], readonly string[]>> = {
+  [INCONSISTENCY.TreeTopology]: [
+    ...Object.values(HIERARCHY_VIOLATION), HIERARCHY_DETAIL_POINT_LINE_PARENT, NEVER_EXISTS_DETAIL.DirectDomain,
+  ],
+  [INCONSISTENCY.ShapePreservation]: ['leaf-empty-shape', SHAPE_DETAIL_LEAF_WITH_CHILDREN, NEVER_EXISTS_DETAIL.Aggregate],
+};
 
 function everyCase(): Inconsistency[] {
   const out: Inconsistency[] = [];
   for (const kind of Object.values(INCONSISTENCY)) {
-    for (const detail of DETAILS) {
+    for (const detail of DETAILS_BY_KIND[kind] ?? [undefined]) {
       out.push({
         kind,
         featureIds: [],
@@ -75,15 +79,22 @@ describe('修復の選択肢の並び', () => {
       if (options.length !== 1) continue;
       single += 1;
       const key = `${inc.kind}/${inc.detail ?? '(細目なし)'}`;
-      // 形状保持規則の違反のうち、子を持つ末端地物以外（形のない末端地物など）も形が
-      // 求められないため、捨てるだけにする。
+      // 形の無い末端地物は面として残せない。空の集約地物は「そのまま残す」ので、除外しない。
       const byNature =
         DROP_ONLY_BY_NATURE.has(inc.kind) ||
-        (inc.kind === INCONSISTENCY.ShapePreservation && inc.detail !== SHAPE_DETAIL_LEAF_WITH_CHILDREN);
+        (inc.kind === INCONSISTENCY.ShapePreservation && inc.detail === 'leaf-empty-shape');
       if (byNature) continue;
       expect(DROP_IDS.has(options[0]!.id), `${key} の唯一の方法が ${options[0]!.id}`).toBe(false);
     }
     expect(single).toBeGreaterThan(0);
+  });
+
+  it.each([
+    [INCONSISTENCY.ShapePreservation, NEVER_EXISTS_DETAIL.Aggregate, [REPAIR_OPTION.KeepEmptyAggregate]],
+    [INCONSISTENCY.TreeTopology, NEVER_EXISTS_DETAIL.DirectDomain, [REPAIR_OPTION.KeepDirectDomainWithoutParent, REPAIR_OPTION.DropTopologyFeature]],
+  ] as const)('%s/%s は記録を残す方法が既定で、直轄領だけに除外も出る', (kind, detail, expected) => {
+    const options = repairOptionsFor({ kind, detail, featureIds: [], featureNames: [] });
+    expect(options.map((o) => o.id)).toEqual(expected);
   });
 
   it('重なりの行は「そのまま残す」が先頭（既定）で、除外は最後', () => {

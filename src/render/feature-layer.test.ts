@@ -224,7 +224,8 @@ describe('受け入れ基準 3: aggregate derived shape (single resolution, 教�
   });
 
   it('uses the SAME shape for fill and label anchor (no divergence, 教訓 5.29)', () => {
-    const derived: GeoMultiPolygon = [[squareRing(0, 0, 20)]];
+    // 原点を挟んで離れた 2 片。どちらの四角も画面内に収まり、ラベルの寄せ直しは起きない。
+    const derived: GeoMultiPolygon = [[squareRing(-18, -8, 6)], [squareRing(16, 9, 6)]];
     const agg: EvaluatedArea = {
       kind: 'area',
       id: 'agg',
@@ -234,11 +235,11 @@ describe('受け入れ基準 3: aggregate derived shape (single resolution, 教�
       selected: false,
     };
     const prims = buildFeaturePrimitives([agg], opts());
-    const s = shapes(prims)[0]!;
-    const lbl = labels(prims)[0];
-    // The drawn outer ring and the label both come from the same `derived` shape.
-    expect(s.pieces[0]![0]!.length).toBe(4);
-    expect(lbl?.text).toBe('AGG');
+    expect(shapes(prims).map((s) => s.pieces)).toEqual([derived]);
+    expect(labels(prims).map(({ text, at }) => ({ text, at }))).toEqual([
+      { text: 'AGG', at: { lon: -18, lat: -8 } },
+      { text: 'AGG', at: { lon: 16, lat: 9 } },
+    ]);
   });
 
   it('HB3-26: an area label uses a readable fill + halo, not the polygon fill', () => {

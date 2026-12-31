@@ -81,12 +81,14 @@ describe('round-trip serialize→deserialize (受け入れ基準7)', () => {
     expect(restored.snapMarks).toEqual(marks);
     expect(projectsEqual(withMarks, restored)).toBe(true);
     expect(projectsEqual(withMarks, base)).toBe(false);
-    expect(projectsEqual(withMarks, { ...base, snapMarks: [marks[1], marks[0], marks[2]] })).toBe(false);
-
-    const unscoped = { at: marks[2].at, from: marks[2].from, to: marks[2].to };
-    expect(projectsEqual(withMarks, { ...base, snapMarks: [marks[0], marks[1], unscoped] })).toBe(false);
-    const { at, from, to } = marks[1];
-    expect(projectsEqual(withMarks, { ...base, snapMarks: [marks[0], { at, from, to }, marks[2]] })).toBe(false);
+    // 件数の違いで判定が終わらないよう、同じ 4 件のまま並びか 1 つの項目だけを変える。
+    const [plainMark, noPrior, tracked, undo] = marks;
+    const equalWith = (snapMarks: NonNullable<DomainProject['snapMarks']>) => projectsEqual(withMarks, { ...base, snapMarks });
+    expect(equalWith([noPrior, plainMark, tracked, undo])).toBe(false);
+    expect(equalWith([plainMark, noPrior, { at: tracked.at, from: tracked.from, to: tracked.to }, undo])).toBe(false);
+    expect(equalWith([plainMark, { at: noPrior.at, from: noPrior.from, to: noPrior.to }, tracked, undo])).toBe(false);
+    expect(equalWith([plainMark, noPrior, { ...tracked, trackedBefore: timePointYear(2499) }, undo])).toBe(false);
+    expect(equalWith([plainMark, noPrior, tracked, { at: undo.at, from: undo.from, to: undo.to }])).toBe(false);
 
     const plain: unknown = JSON.parse(JSON.stringify(serialize(base)));
     expect(Object.prototype.hasOwnProperty.call(plain, 'snapMarks')).toBe(false);
