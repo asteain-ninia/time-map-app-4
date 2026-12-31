@@ -188,7 +188,7 @@ test.describe('実データの集約地物を［動かす］で引く', () => {
       if (await page.getByTestId('conflict-guide').isVisible()) {
         await page.getByTestId('conflict-guide-close').click();
       }
-      const rows = page.getByTestId('conflict-rows').locator('li');
+      const rows = page.getByTestId('conflict-rows').locator('> li');
       const moved = namesUnder(workingCopy, federationId);
       // 名前で数えるので 60 より少ない（???州 が 10 件ある）。
       expect(moved.size).toBeGreaterThan(40);

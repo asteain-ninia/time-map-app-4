@@ -406,7 +406,7 @@ test.describe('［動かす］で集約地物を引く', () => {
       await drag(page, INSIDE_B, 26, 6);
       await expect(dialog).toBeVisible();
       // 全部覆われる片を作らない順で残す: 州 C → 隣の国 → 州 B。
-      const rows = page.getByTestId('conflict-rows').locator('li');
+      const rows = page.getByTestId('conflict-rows').locator('> li');
       for (let i = 0; i < (await rows.count()); i += 1) {
         const row = rows.nth(i);
         const names = (await row.getByTestId('conflict-row-features').textContent()) ?? '';
