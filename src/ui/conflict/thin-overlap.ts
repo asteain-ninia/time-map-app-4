@@ -6,7 +6,7 @@
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import type { GeoParams } from '../../domain/geo/geo-params';
 import { equirectangularDistanceKm } from '../../domain/geo/geodesy';
-import { wrapLonDeg } from '../../domain/geo/longitude';
+import { samePointKey } from '../../domain/geo/seam';
 import { POINT_LOCATION, pointInPolygon } from '../../domain/geometry/predicates';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../../domain/geometry/types';
 import { DEFAULT_SCREEN_SIZES } from '../../render/feature-layer';
@@ -149,9 +149,6 @@ export interface SkippedVertices {
   readonly vertices: readonly WorldCoordinate[];
 }
 
-/** 経度を [-180, 180) にそろえる。もう範囲にある値は、計算を通さない（末尾の桁を変えない）。 */
-const foldLon = (lon: number): number => (lon >= -180 && lon < 180 ? lon : wrapLonDeg(lon));
-
 interface Occurrence {
   readonly ring: GeoRing;
   readonly index: number;
@@ -159,19 +156,17 @@ interface Occurrence {
 
 /** `piece` の頂点ごとに、`shape` の輪のどこに同じ点があるか。 */
 function occurrencesIn(piece: GeoRing, shape: GeoMultiPolygon): Occurrence[][] {
-  const byLon = new Map<number, number[]>();
+  const byPoint = new Map<string, number[]>();
   piece.forEach((p, i) => {
-    const lon = foldLon(p.lon);
-    byLon.set(lon, [...(byLon.get(lon) ?? []), i]);
+    const key = samePointKey(p);
+    byPoint.set(key, [...(byPoint.get(key) ?? []), i]);
   });
   const found: Occurrence[][] = piece.map(() => []);
   for (const polygon of shape) {
     for (const ring of polygon) {
       for (let index = 0; index < ring.length; index += 1) {
         const q = ring[index]!;
-        const candidates = byLon.get(foldLon(q.lon));
-        if (candidates === undefined) continue;
-        for (const i of candidates) if (piece[i]!.lat === q.lat) found[i]!.push({ ring, index });
+        for (const i of byPoint.get(samePointKey(q)) ?? []) found[i]!.push({ ring, index });
       }
     }
   }
@@ -384,7 +379,7 @@ export function buildThinFigure(
     return placed;
   };
 
-  const skippedKeys = new Set((options.skipped ?? []).map((p) => `${String(foldLon(p.lon))},${String(p.lat)}`));
+  const skippedKeys = new Set((options.skipped ?? []).map(samePointKey));
   const dots = new Map<string, ThinFigureVertex>();
   let dotsOverflow = false;
   const pathsOf = (placed: readonly Placed[], collectDots: boolean): string => {
@@ -396,7 +391,7 @@ export function buildThinFigure(
           points.forEach((p, i) => {
             if (p.x < 0 || p.x > widthPx || p.y < 0 || p.y > heightPx) return;
             const source = ring[i]!;
-            const skipped = skippedKeys.has(`${String(foldLon(source.lon))},${String(source.lat)}`);
+            const skipped = skippedKeys.has(samePointKey(source));
             if (!skipped && dots.size >= FIGURE_MAX_VERTICES) {
               dotsOverflow = true;
               return;

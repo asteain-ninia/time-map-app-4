@@ -690,7 +690,7 @@ export function editRecordSteps(
       // 自動配色を無効にして保存するときは、無効にした時点で表示されていた色を残す。前の操作で塗り
       // 直された色に合わせると、その色が手動で設定した色になってしまう。
       const { fillColor, fillOpacity, selectedColor, selectedOpacity } = step.attributes;
-      const attributes = shown?.color.autoColorEnabled === true && !step.attributes.autoColorEnabled
+      const attributes = shown?.color.autoColorEnabled === true && step.attributes.autoColorEnabled === false
         ? { ...rebased, fillColor, fillOpacity, selectedColor, selectedOpacity }
         : rebased;
       state = applyEditProposal(

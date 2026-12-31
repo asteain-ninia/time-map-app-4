@@ -40,8 +40,8 @@ describe('点の見た目の下書き・錨の差分', () => {
     expect(COMMAND_LABEL_TEXT.editPointAppearance).toBe('点情報の見た目の変更');
   });
 
-  it('旧点の自動配色印が真でも、利用者の見た目変更は終了・削除前の喪失確認の対象になる', () => {
-    expect(feature.color.autoColorEnabled).toBe(true);
+  it('点の利用者の見た目変更は終了・削除前の喪失確認の対象になる', () => {
+    expect('autoColorEnabled' in feature.color).toBe(false);
     const baseline = entry(feature, 1000);
     for (const f of [
       withPointAppearance(feature, POINT_ICON.Triangle, POINT_SIZE.Medium),

@@ -132,10 +132,10 @@ export function DetailPanel(props: DetailPanelProps): JSX.Element {
               <>
                 <dt>{PROPERTY_STRINGS.borderColorLabel}</dt>
                 <dd>{feature.color.borderColor}</dd>
+                <dt>{PROPERTY_STRINGS.autoColorLabel}</dt>
+                <dd>{feature.color.autoColorEnabled ? PROPERTY_TEXT.detailYes : PROPERTY_TEXT.detailNo}</dd>
               </>
             )}
-            <dt>{PROPERTY_STRINGS.autoColorLabel}</dt>
-            <dd>{feature.color.autoColorEnabled ? PROPERTY_TEXT.detailYes : PROPERTY_TEXT.detailNo}</dd>
           </dl>
         </section>
 

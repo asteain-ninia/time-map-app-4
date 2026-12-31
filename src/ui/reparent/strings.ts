@@ -106,6 +106,11 @@ export const REPARENT_STRINGS = {
   /** 確定を試して、その年に直轄領ができないと分かったとき。 */
   affiliationRemainderNone: (ownerName: string, thisTime: string): string =>
     `${FEATURE_NAME_TEXT.quoted(ownerName)}は形を持たない集約地物に変更されます。${thisTime}には、残りの領域は生じません。`,
+  /** 名付ける新しい記録の期間。終わる時点の記録は対象外。 */
+  directDomainNamePeriod: (from: string, to: string | null, name: string): string =>
+    to === null ? `${from}以降、直轄領の名前を「${name}」にします。` : `${from}から${to}の直前まで、直轄領の名前を「${name}」にします。`,
+  directDomainNameNoPeriod: 'この変更では、直轄領の新しい名前が使われる年はありません。',
+  directDomainNamePeriodPending: '直轄領の名前を付ける期間は、重なりの解決後に決まります。',
   /** 直轄領の名前の欄の読み上げ名。 */
   directDomainNameLabel: '残りの領域の名前',
 
@@ -135,6 +140,8 @@ export const REPARENT_STRINGS = {
   /** 試した確定が、重なりの解決で止まるとき。 */
   previewRecordsNeedOverlapResolution:
     'この変更で、ほかの地物と重なる年があります。確定すると、重なりの解決に進みます。記録の差分は、残す地物を選択した後に決まります。',
+  /** 重なりの解決で終わる年を言い切れず、終了の予告を省くとき。 */
+  previewEndMayChangeWithOverlap: '残す地物の選び方によって、終わる年が変わることがあります。',
   /**
    * より新しい年の記録にも、新しい所属を入れることの予告。`names` は、移す地物ごとに範囲が
    * 違うときだけ渡す。
