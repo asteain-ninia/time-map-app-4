@@ -130,7 +130,7 @@ export type TimeChangeSource =
 
 /**
  * 利用者の操作で年を移動するための関数型。シグネチャは {@link SessionStore.setCurrentTime} と
- * 同じ。合成ルートが渡す実体は時刻レールの 1 本（`Timeline` の `moveTimeRef`）で、移動したことを
+ * 共通の先頭 3 引数。合成ルートが渡す実体は時刻レールの 1 本（`Timeline` の `moveTimeRef`）で、移動したことを
  * 状態行に表示する。渡されていないコンポーネントはストアの `setCurrentTime` を直接呼ぶ。
  */
 export type MoveTime = (time: TimePoint, source: TimeChangeSource, andThen?: () => void) => void;
@@ -139,6 +139,15 @@ export type MoveTime = (time: TimePoint, source: TimeChangeSource, andThen?: () 
 export interface SettingsChange {
   readonly scope: SettingsScope;
   readonly key: ProjectSettingKey | AppSettingKey;
+}
+
+export interface TimeMoveOptions {
+  /** 最後の承認を受け、年を動かす直前に実行する。 */
+  readonly beforeMove?: () => void;
+  /** 道具の破棄などの後始末。移動先の操作の続きとは別に保持する。 */
+  readonly afterMove?: () => void;
+  /** 右欄の確認で移動を取りやめたときの続き。道具の取りやめとは別。 */
+  readonly onNavigationKept?: () => void;
 }
 
 /**
@@ -150,7 +159,23 @@ export type TimeChangeGate = (
   time: TimePoint,
   source: TimeChangeSource,
   andThen?: () => void,
+  options?: TimeMoveOptions,
 ) => boolean;
+
+/** 年・選択を動かす前の最後の確認。道具の確認が済んでから呼ぶ。 */
+export type ReplaceNavigationTime = (
+  time: TimePoint, source: TimeChangeSource, andThen?: () => void, options?: TimeMoveOptions,
+) => void;
+
+export interface NavigationDraftGate {
+  readonly waiting: () => boolean;
+  /** 年の確認中なら、つまみを引き続けた先の年と続きを預かる。選択だけの確認なら何もしない。 */
+  readonly replaceTime: ReplaceNavigationTime;
+  readonly ask: (
+    time: TimePoint, selection: SelectionState, commit: () => void,
+    onKept?: () => void, replaceTime?: ReplaceNavigationTime,
+  ) => boolean;
+}
 
 /** 破棄を承認したときだけ、捨てた内容を続きへ渡せる。 */
 /**
@@ -332,12 +357,16 @@ export interface SessionStoreActions<S> {
    * 同時に実行する。呼び出し側は**後続処理をこの関数の外に書かない**（年の変更だけ止まって
    * 後続処理だけが実行されてしまう）。
    */
-  setCurrentTime(time: TimePoint, source: TimeChangeSource, andThen?: () => void): void;
+  setCurrentTime(time: TimePoint, source: TimeChangeSource, andThen?: () => void, options?: TimeMoveOptions): void;
   /**
    * 年の変更を差し止める確認処理を追加する。真を返すと変更は無かったことになり、選択の
    * 見直しもしない。同じ年への書き込みは止めない。戻り値は確認処理を解除する関数。
    */
   addTimeChangeGate(gate: TimeChangeGate): () => void;
+  /** 道具の確認の後で、動く前に右欄の入力を確認する。 */
+  setNavigationDraftGate(gate: NavigationDraftGate): () => void;
+  /** 地図の利用者入力による選択。確定後の選択の書き戻しとは区別する。 */
+  requestSelection(selection: SelectionState, andThen?: () => void): void;
   /**
    * 「別の地物を選んで、ツールを切り替える」のように、ツールの切り替えと一緒にほかの状態も
    * 変更する処理を通す。確認が必要な下書きがあれば［破棄する］が選ばれてから、無ければその場で
@@ -733,6 +762,7 @@ export function createSessionStore<S>(
   const calendar = options.calendar ?? getCalendar('gregorian');
   // 年の変更を差し止める確認処理。
   const timeChangeGates = new Set<TimeChangeGate>();
+  let navigationDraftGate: NavigationDraftGate | null = null;
   // ツールを切り替える前に、描きかけをどうするか確かめる確認処理。
   const draftGates = new Set<DraftGate>();
   const unshareSuppression = createUnshareSuppression();
@@ -1094,35 +1124,64 @@ export function createSessionStore<S>(
       });
     },
 
-    setCurrentTime(time, source, andThen) {
+    setCurrentTime(time, source, andThen, moveOptions) {
       // 年は範囲に収めてから書き込み、同じ年で選択を見直す。範囲の外の年では何も描かれない。
       const { selection, timelineMin, timelineMax, currentTime } = get();
       const clamped = clampToRange(time, timelineMin, timelineMax, calendar);
       // 選択の見直しより前に確認処理へ問い合わせる。先に選択が外れると、差し止めても元へ戻せない。同じ年への
       // 要求も確認処理へ渡す（確認の途中で行き先を元の年へ戻す要求を、確認処理に伝えるため）。
+      if (source !== TIME_CHANGE_SOURCE.RangeClamp && navigationDraftGate?.waiting()) {
+        navigationDraftGate.replaceTime(clamped, source, andThen, moveOptions);
+        return;
+      }
       for (const gate of timeChangeGates) {
-        if (gate(clamped, source, andThen)) return;
+        if (gate(clamped, source, andThen, moveOptions)) return;
       }
-      // 選んでいる地物は、移った年に存在しなくても保つ。存在しない頂点の選択だけを外す。
-      const next = revalidateForTimeMove(
-        selection,
-        clamped,
-        existenceAtTime(existence),
-        currentTime,
-      );
-      // 年が動くと、所有する地物が集約されて描かれなくなることがある。
-      const healed = revalidateDisplay(next, clamped, get().displayControl, get().filter);
-      committingTimeMove = true;
-      try {
-        set({
-          currentTime: clamped,
-          lastTimeChangeSource: source,
-          ...selectionPatch(healed),
-        });
-      } finally {
-        committingTimeMove = false;
-      }
-      andThen?.();
+      const selectionAt = (at: TimePoint): SelectionState => {
+        // 選んでいる地物は、移った年に存在しなくても保つ。存在しない頂点の選択だけを外す。
+        const next = revalidateForTimeMove(selection, at, existenceAtTime(existence), currentTime);
+        // 年が動くと、所有する地物が集約されて描かれなくなることがある。
+        return revalidateDisplay(next, at, get().displayControl, get().filter);
+      };
+      const healed = selectionAt(clamped);
+      // 最後の要求の行き先・続きを持つ。先に承認を得た道具の破棄・後始末は差し替えない。
+      let held = { time: clamped, source, andThen, onKept: moveOptions?.onNavigationKept };
+      const replace: ReplaceNavigationTime = (time, source, andThen, options) => {
+        held = { time, source, andThen, onKept: options?.onNavigationKept };
+      };
+      const commit = (): void => {
+        const finalSelection = held.time === clamped ? healed : selectionAt(held.time);
+        // 道具の中断は右欄の確認も済んだ時点で初めて実行する。
+        moveOptions?.beforeMove?.();
+        committingTimeMove = true;
+        try {
+          set({
+            currentTime: held.time,
+            lastTimeChangeSource: held.source,
+            ...selectionPatch(finalSelection),
+          });
+        } finally {
+          committingTimeMove = false;
+        }
+        held.andThen?.();
+        moveOptions?.afterMove?.();
+      };
+      if (source !== TIME_CHANGE_SOURCE.RangeClamp &&
+          navigationDraftGate?.ask(clamped, healed, commit, () => held.onKept?.(), replace)) return;
+      commit();
+    },
+
+    setNavigationDraftGate(gate) {
+      navigationDraftGate = gate;
+      return () => { if (navigationDraftGate === gate) navigationDraftGate = null; };
+    },
+
+    requestSelection(selection, andThen) {
+      const commit = (): void => {
+        set(selectionPatch(selection));
+        andThen?.();
+      };
+      if (!navigationDraftGate?.waiting() && !navigationDraftGate?.ask(get().currentTime, selection, commit)) commit();
     },
 
     addTimeChangeGate(gate) {

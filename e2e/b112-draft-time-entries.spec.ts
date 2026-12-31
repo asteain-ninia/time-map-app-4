@@ -18,6 +18,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { DRAFT_DISCARD_STRINGS, APP_STRINGS } from '../src/ui/shell/strings';
 import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
+import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 
 import {
   commitOneFace,
@@ -301,6 +302,58 @@ test.describe('B112 の入口 — レールを引き戻して離す（指摘 3�
       await app.close();
     }
   });
+});
+
+test.describe('B385 — 右サイドバーの確認を待つ時間軸の引き', () => {
+  for (const back of [false, true]) {
+    for (const discard of [false, true]) {
+      test(`最後の引き先だけへ移る（引き戻す=${String(back)}・破棄=${String(discard)}）`, async () => {
+        const { app, page } = await launchApp();
+        try {
+          await jumpToYear(page, 1500);
+          await commitOneFace(page);
+          await page.getByTestId('tool-edit.select').click();
+          const axis = (await page.getByTestId('rail-axis').boundingBox())!;
+          const y = axis.y + axis.height / 2;
+          const x = (fraction: number): number => axis.x + axis.width * fraction;
+          // 同じ実機の座標で、確認が無ければ着く年を先に確かめる。
+          await page.mouse.click(x(0.6), y);
+          const far = await page.getByTestId(YEAR).textContent();
+          await page.mouse.click(x(0.3), y);
+          const start = await page.getByTestId(YEAR).textContent();
+          expect(start).not.toBe(far);
+          await page.getByTestId('sidebar-tab-properties').click();
+          const name = page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel);
+          const originalName = await name.inputValue();
+          await name.fill('編集中の名');
+
+          await page.mouse.move(x(0.3), y);
+          await page.mouse.down();
+          try {
+            for (const f of [0.4, 0.5, 0.6]) await page.mouse.move(x(f), y);
+            await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
+            await expect(page.getByTestId(YEAR)).toHaveText(start ?? '');
+            if (back) await page.mouse.move(x(0.3), y);
+          } finally {
+            await page.mouse.up();
+          }
+          await expect(page.getByTestId(YEAR)).toHaveText(start ?? '');
+          await expect(name).toHaveValue('編集中の名');
+          await page.getByTestId(`draft-discard-confirm-${discard ? 'confirm' : 'cancel'}`).click();
+          if (discard && !back) {
+            // 確認で止まっている間は、つまみが年の位置へ寄らないので、押したときの年と 1 年ほど違う。
+            const yearOf = (text: string | null): number => Number((text ?? '').replace(/\D/g, ''));
+            await expect.poll(async () => Math.abs(yearOf(await page.getByTestId(YEAR).textContent()) - yearOf(far)))
+              .toBeLessThanOrEqual(2);
+          } else await expect(page.getByTestId(YEAR)).toHaveText(start ?? '');
+          await expect(name).toHaveValue(discard ? originalName : '編集中の名');
+          await expect(page.getByTestId('draft-discard-confirm')).toHaveCount(0);
+        } finally {
+          await app.close();
+        }
+      });
+    }
+  }
 });
 
 test.describe('B112 の入口 — 新規作成で手放したとは言わない（「構えている」条件）', () => {

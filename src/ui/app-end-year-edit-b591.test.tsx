@@ -176,7 +176,7 @@ describe.each([
     act(() => { fireEvent.change(name, { target: { value: '改名エー' } }); });
     await press(app);
     expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(app.store.getState().currentTime.year).toBe(1200);
+    expect(app.store.getState().currentTime.year).toBe(1100);
     return app;
   }
 
@@ -233,8 +233,12 @@ describe('ナイフの途中で名前も変えてから［存続期間を編集�
     await app.click('draft-discard-confirm-cancel');
     expect(app.store.getState().currentTime.year).toBe(1100);
     expect(sectionOpen()).toBe(false);
+    expect(app.text('knife-point-count')).toBe('2');
     await app.click('save-button');
     await app.moveTo(1300);
+    expect(app.has('knife-draft-discard-confirm')).toBe(true);
+    await app.click('knife-draft-discard-yes');
+    expect(app.store.getState().currentTime.year).toBe(1300);
     expect(sectionOpen()).toBe(false);
     act(() => { app.store.getState().setActiveFeature(fid('child')); });
     await app.flush();

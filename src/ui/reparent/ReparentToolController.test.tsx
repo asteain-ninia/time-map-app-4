@@ -578,13 +578,7 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
   });
 });
 
-// --- W3-AB fix-forward: キャンセル後の再アーム (knife / drill / ring-edit / merge と対称) --
-//
-// W3-B は knife / drill を ring-edit と同じ `setActiveTool(null)` に揃えたが reparent は
-// `onCancelled` フックすら持たず、cancel が `reset(Idle)` だけだった。コントローラは Idle で
-// `return null` なので、キャンセル後は activeTool が EditReparent のまま(toolbar は
-// aria-pressed=true)でセッションだけ消え、同じボタンをもう一度押すとストアの press-toggle が
-// tool→null を走らせて「何も起きない」。knife/drill で潰したのと同一の dead-button バグ。
+// ツールが選択されたままだと、同じボタンを押しても選択が解除されるだけになる。
 describe('ReparentToolController — キャンセルはツール選択も解除して再アームできる (W3-AB)', () => {
   it('キャンセル（［キャンセル］）で activeTool が null になり、同じツールの再選択で復活する', () => {
     const h = mountReparent();
@@ -598,7 +592,6 @@ describe('ReparentToolController — キャンセルはツール選択も解除�
     expect(screen.queryByTestId('reparent-tool')).not.toBeInTheDocument();
     expect(h.store.getState().activeTool).toBeNull();
 
-    // 実機 repro: the user pressed the SAME button again and nothing happened.
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditReparent));
     expect(screen.getByTestId('reparent-tool')).toBeInTheDocument();
     expect(screen.getByTestId('reparent-target').textContent).toBe('');
@@ -615,12 +608,7 @@ describe('ReparentToolController — キャンセルはツール選択も解除�
   });
 });
 
-// bughunt-review — the e63c8b9 global-shortcut suspension MISSED the reparent flow too.
-// While a reparent session owns the keyboard, a global window-level Ctrl+Z would fire
-// EditUndo straight through to a domain op. This block mounts the REAL production graph
-// (AppShell wiring useShortcuts + ReparentToolController) over ONE store, with the host
-// derivation (suspended = reparentDrawing) the App uses, plus a live EditUndo on the
-// SAME registry the shell dispatches — the exact production mechanism, no stand-in.
+// 所属変更中の Ctrl+Z が画面全体の取り消しに届くか確認するため、同じストアで両方を動かす。
 describe('ReparentToolController bughunt-review: Ctrl+Z does NOT leak through the reparent flow', () => {
   function mountWithGlobalUndo(): {
     store: StoreApi<SessionStore<DomainRoot>>;

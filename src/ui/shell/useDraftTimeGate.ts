@@ -14,7 +14,7 @@ import type { StoreApi } from 'zustand/vanilla';
 
 import { timePointKey } from '../../domain/anchor-id';
 import type { TimePoint } from '../../domain/time/time-point';
-import { TIME_CHANGE_SOURCE, type SessionStore, type TimeChangeSource } from '../state/store';
+import { TIME_CHANGE_SOURCE, type SessionStore, type TimeChangeSource, type TimeMoveOptions } from '../state/store';
 
 /** 下書きを聞かずに捨てた理由、または［破棄する］のあとの年の移動（状態行の言い方が変わる）。 */
 export const DRAFT_LOSS_CAUSE = {
@@ -54,7 +54,7 @@ export interface DraftTimeGateOptions<S> {
    */
   readonly onDiscardSilently: () => string;
   /** 下書きを捨てて年が動いたあとに呼ぶ（捨てたものを状態行へ。移動の知らせの後ろに続く）。 */
-  readonly onMovedAfterDiscard: (what: string) => void;
+  readonly onMovedAfterDiscard: (what: string, asked: boolean) => void;
   /** 設定の補正で年が動く。聞かずに下書きを捨て（板が開いていれば閉じ）、そう言う。 */
   readonly onRangeClamped: (time: TimePoint) => void;
 }
@@ -77,11 +77,12 @@ export function useDraftTimeGate<S>(options: DraftTimeGateOptions<S>): void {
     readonly time: TimePoint;
     readonly source: TimeChangeSource;
     readonly andThen: (() => void) | undefined;
+    readonly moveOptions: TimeMoveOptions | undefined;
   } | null>(null);
 
   useEffect(
     () =>
-      store.getState().addTimeChangeGate((time, source, andThen) => {
+      store.getState().addTimeChangeGate((time, source, andThen, moveOptions) => {
         const now = latest.current;
         if (source === TIME_CHANGE_SOURCE.RangeClamp) {
           if (now.hasDraft || now.isBoardOpen()) now.onRangeClamped(time);
@@ -89,20 +90,31 @@ export function useDraftTimeGate<S>(options: DraftTimeGateOptions<S>): void {
         }
         if (passingRef.current) return false;
         if (now.isBoardOpen()) {
-          heldRef.current = { time, source, andThen };
+          heldRef.current = { time, source, andThen, moveOptions };
           return true;
         }
         // 同じ年への書き込みは動きではない。板が無ければ聞かない。
         if (timePointKey(time) === timePointKey(store.getState().currentTime)) return false;
         if (!now.hasDraft) return false;
-        heldRef.current = { time, source, andThen };
+        heldRef.current = { time, source, andThen, moveOptions };
         const moveTime = (): void => {
           const held = heldRef.current;
           heldRef.current = null;
           if (held === null) return;
           passingRef.current = true;
           try {
-            store.getState().setCurrentTime(held.time, held.source, held.andThen);
+            let what = '';
+            store.getState().setCurrentTime(held.time, held.source, held.andThen, {
+              ...held.moveOptions,
+              beforeMove: () => {
+                held.moveOptions?.beforeMove?.();
+                what = now.onDiscardSilently();
+              },
+              afterMove: () => {
+                held.moveOptions?.afterMove?.();
+                now.onMovedAfterDiscard(what, now.asks);
+              },
+            });
           } finally {
             passingRef.current = false;
           }
@@ -111,9 +123,7 @@ export function useDraftTimeGate<S>(options: DraftTimeGateOptions<S>): void {
           now.onAsk(moveTime);
           return true;
         }
-        const what = now.onDiscardSilently();
         moveTime();
-        now.onMovedAfterDiscard(what);
         return true;
       }),
     [store],
