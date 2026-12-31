@@ -42,11 +42,11 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
   });
 
   it('renders the mapOverlay slot INSIDE the map area, not the full-shell overlay', () => {
-    // FR-12 regression lock (bughunt2): a map-anchored control (経度シフト) must
-    // render in the map cell so it cannot overlap / steal clicks from the
-    // surrounding chrome (toolbar / sidebar / timeline). Placing it in the
-    // full-shell .app-shell__overlay (inset:0) put it over the timeline, where it
-    // intercepted the 1年次へ進む button and broke the FR-01 / FR-02 e2e flows.
+    // FR-12: a map-anchored control (経度シフト) must render in the map cell so
+    // it cannot overlap / steal clicks from the surrounding chrome (toolbar /
+    // sidebar / timeline). Placing it in the full-shell .app-shell__overlay
+    // (inset:0) would put it over the timeline, where it would intercept the
+    // 1年次へ進む button and break the FR-01 / FR-02 e2e flows.
     render(
       <AppShellForTest
         store={makeStore()}
@@ -65,9 +65,8 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
   });
 
   it('renders the topBar slot as a flow row above the main area (not over the map)', () => {
-    // A2 (ユーザー要望「経度シフトを上部表示に」): the top bar is a NORMAL shell row, NOT a
-    // map overlay — so it can never sit over the map input layer / steal its clicks the
-    // way the old .map-area__overlay 経度シフト panel did (教訓 5.14 / HB-15 / 8d1ce75).
+    // The top bar is a NORMAL shell row, NOT a map overlay — so it can never
+    // sit over the map input layer / steal its clicks (教訓 5.14 / HB-15).
     render(<AppShellForTest store={makeStore()} topBar={<div data-testid="top-widget" />} />);
     const widget = screen.getByTestId('top-widget');
     expect(widget).toBeInTheDocument();
@@ -88,7 +87,7 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
 
   it('renders the optionBar slot as a flow row OUTSIDE the map cell (K-2 / K-4)', () => {
     // 設計書 §C.4 のオプションバー。topBar と同じく **通常フローのシェル行** で、地図セルの
-    // 中には入らない。中に入れると (a) 地図の入力層を覆ってクリックを奪う (K-2 の 3 度の事故)
+    // 中には入らない。中に入れると (a) 地図の入力層を覆ってクリックを奪い、
     // (b) onMapMount の querySelector が前提にする入れ子を崩して data-zoom / data-pan-x /
     // data-pan-y が **例外も警告も出さずに** 壊れる (T-3 / 結合点 #1)。
     render(<AppShellForTest store={makeStore()} optionBar={<div data-testid="option-widget" />} />);
@@ -125,7 +124,7 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
     expect(screen.getByTestId('toolbar')).not.toContainElement(lock);
   });
 
-  // 手直し D1: レールに並ぶのは **道具 12 個（ALL_TOOLS の 11 個 ＋ 測る）だけ**。
+  // レールに並ぶのは **道具 12 個（ALL_TOOLS の 11 個 ＋ 測る）だけ**。
   it('レールに並ぶボタンは道具 12 個だけ（鍵は混ざらない）', () => {
     render(<AppShellForTest store={makeStore()} />);
     const rail = screen.getByTestId('toolbar');
@@ -135,7 +134,7 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
     expect(rail.querySelector('[data-testid="mode-view"]')).toBeNull();
   });
 
-  // 手直し D4（設計書 §D.1 の「鍵盤の持ち主」）。メニューの開閉を呼び出し側へ通す口。
+  // 設計書 §D.1 の「鍵盤の持ち主」。メニューの開閉を呼び出し側へ通す口。
   it('メニューの開閉が onMenuOpenChange で外へ伝わる', () => {
     const onMenuOpenChange = vi.fn();
     render(<AppShellForTest store={makeStore()} onMenuOpenChange={onMenuOpenChange} />);
@@ -150,14 +149,12 @@ describe('AppShell layout (FR-111, 受け入れ基準 1)', () => {
   });
 });
 
-// **増分 5b でモードの 3 ボタンが鍵 1 個＋道具の 1 段になった**（裁定 1）。
-// FR-75 の「追加と編集は排他」は消えていない ―― 画面から段が消えただけで、内部の
-// `mode` は道具から導出される（設計書 §D.1）:
+// **モードは鍵 1 個＋道具の 1 段で表す**（裁定 1）。FR-75 の「追加と編集は排他」は、
+// 内部の `mode` を道具から導出して保つ（設計書 §D.1）:
 //
 //     mode = 鍵が閉じている ? 'view' : （面／線／点）? 'add' : 'edit'
 //
-// したがって旧テストの「追加を押すと編集が外れる」は「面の道具を持つと mode が add に
-// なり、「選択」の道具へ戻すと edit になる」に置き換わる。
+// したがって、面の道具を持つと mode が add になり、「選択」の道具へ戻すと edit になる。
 describe('道具から mode を導出する（FR-75 の排他は導出で保つ / 設計書 §D.1）', () => {
   it('面の道具を持つと mode が add になり、「選択」の道具へ戻すと edit になる', () => {
     const store = makeStore(EDIT_MODE.Edit);
@@ -214,7 +211,7 @@ describe('道具から mode を導出する（FR-75 の排他は導出で保つ 
 
 describe('view-only bulk disabling (教訓 5.13, 受け入れ基準 9)', () => {
   it('鍵を閉じると道具が全部押せなくなり、開けると全部押せる（教訓 5.13）', () => {
-    // **増分 5b**: 道具は 1 段になり、鍵が閉じていても **並んだまま灰色になる**
+    // 道具は 1 段で、鍵が閉じていても **並んだまま灰色になる**
     // （どこへ行ったか分からなくなるより、押せない理由が見えるほうがよい）。だから
     // 「出ているか」ではなく「押せるか」を見る。
     const store = makeStore(EDIT_MODE.View);
@@ -284,8 +281,8 @@ describe('tooltips (FR-112, 受け入れ基準 6)', () => {
     const wrapper = screen
       .getByTestId(`tool-${TOOL_ID.AddPoint}`)
       .closest('.tooltip') as HTMLElement;
-    // **文言そのものを直書きしない**（開発ガイド §5.64。増分 5 の手直し E2 で吹き出しを
-    // レールの語幹へ揃えたとき、直書きしていたこの 1 行だけが置き去りになって落ちた）。
+    // **文言そのものを直書きしない**（開発ガイド §5.64）。直書きすると、吹き出しの
+    // 文言を変えたときに、この検査だけが古い文言を見て落ちる。
     // 見たいのは「日本語の説明が出るか」であって「その日本語が何か」ではないので、
     // 画面と同じ定数から引く。
     const baseTip = TOOLTIPS[TOOL_ID.AddPoint];
@@ -322,12 +319,12 @@ describe('tooltips (FR-112, 受け入れ基準 6)', () => {
     }
   });
 
-  // HB-16 / 設計書 §H.2: 鍵のボタンには吹き出しを付けない（ホバー時の表示が押下を妨げていた）。
+  // HB-16 / 設計書 §H.2: 鍵のボタンには吹き出しを付けない（付けるとホバー時の表示が押下を妨げる）。
   // 道具のボタンには付ける。
   it('鍵を置く枠の中にも吹き出しの包みが無い', () => {
     render(<AppShellForTest store={makeStore(EDIT_MODE.Edit)} />);
-    // 枠そのものにも泡は無い（鍵はレールからアプリバーの 96px 枠へ移った＝手直し D1。
-    // testid `mode-view` は役割が同じなので据え置き＝T-1）。
+    // 枠そのものにも泡は無い（鍵はアプリバーの 96px 枠に置く。testid `mode-view` は
+    // 鍵の役割を表す＝T-1）。
     const frame = screen.getByTestId('app-shell-lock');
     expect(frame.querySelector('[role="tooltip"]')).toBeNull();
     expect(frame.querySelector('.tooltip')).toBeNull();
@@ -362,10 +359,10 @@ describe('shortcut wiring (FR-112, 受け入れ基準 7/9)', () => {
     expect(() => fireEvent.keyDown(window, { key: 's', ctrlKey: true })).not.toThrow();
   });
 
-  // bughunt3: AppShell THREADS a `suspended` flag into the global shortcut hook so
-  // the host can stand the dispatcher down while a modal owns the keyboard / a tool
-  // is mid-drawing. Without this, Ctrl+Z fired through open modals and double-fired
-  // during Add/Knife drawing.
+  // AppShell THREADS a `suspended` flag into the global shortcut hook so the
+  // host can stand the dispatcher down while a modal owns the keyboard / a tool
+  // is mid-drawing. Without this, Ctrl+Z would fire through open modals and
+  // double-fire during Add/Knife drawing.
   it('suspended=true stops the global shortcut dispatcher (modal / drawing)', () => {
     const store = makeStore(EDIT_MODE.Edit);
     const registry = new CommandRegistry();

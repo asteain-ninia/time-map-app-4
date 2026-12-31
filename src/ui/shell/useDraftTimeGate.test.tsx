@@ -68,7 +68,7 @@ describe('useDraftTimeGate', () => {
     act(() => onAsk.mock.calls[0]![0]());
     expect(store.getState().currentTime.year).toBe(1500);
     expect(store.getState().lastTimeChangeSource).toBe(TIME_CHANGE_SOURCE.Playback);
-    // 移動の先で存在しなくても選択は保つ（B26。2026-11-03 の所有者の裁定）。
+    // 移動の先で存在しなくても選択は保つ（B26。所有者の裁定）。
     expect(store.getState().activeFeature).toBe('A');
     expect(onAsk).toHaveBeenCalledTimes(1);
   });

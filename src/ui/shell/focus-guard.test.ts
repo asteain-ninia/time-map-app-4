@@ -1,4 +1,4 @@
-// U20 pure-logic tests: the keyboard focus-target guard (バグハント第10波 #1/#4).
+// U20 pure-logic tests: the keyboard focus-target guard.
 //
 // A window-level keydown dispatcher must STAND DOWN when a text-editing element
 // owns the focus — otherwise Delete/Backspace deletes the selected feature's
@@ -65,7 +65,7 @@ describe('isEditableTarget (focus guard for global shortcuts)', () => {
 
 // --- A4: 「文字を編集できるか」と「大域の打鍵を遮るか」は **別の問い** -----------
 //
-// 増分 5 の手直し A4 / 設計書 §D.4。つまみ（`input[type=range]`）は矢印・Home / End・
+// 設計書 §D.4。つまみ（`input[type=range]`）は矢印・Home / End・
 // PageUp / PageDown を **自分で使う**が、文字は打たない。だから
 // {@link isEditableTarget}（native の文字編集を邪魔しないための問い）では偽のまま、
 // {@link blocksGlobalShortcuts}（この control が鍵盤を使っているかの問い）では真に
@@ -97,7 +97,7 @@ const GUARD_TABLE: readonly GuardRow[] = [
     editable: true,
     blocks: true,
   },
-  // **ここが A4 の穴そのもの**: 文字は打たないが鍵盤は使う。2 つの答えが割れる唯一の行。
+  // **ここが 2 つの答えの割れる所**: 文字は打たないが鍵盤は使う。2 つの答えが割れる唯一の行。
   { name: 'input[type=range]（つまみ）', target: target({ tagName: 'INPUT', inputType: 'range' }), editable: false, blocks: true },
   { name: 'input[type=checkbox]', target: target({ tagName: 'INPUT', inputType: 'checkbox' }), editable: false, blocks: false },
   { name: 'button', target: target({ tagName: 'BUTTON' }), editable: false, blocks: false },
@@ -117,7 +117,7 @@ describe('blocksGlobalShortcuts vs isEditableTarget（A4: 2 つの別々の問�
 
   it('つまみだけが 2 つの答えを違えている（表の中で「別物」が 1 行だけ立つ）', () => {
     // 表を作り直したときに「両方とも真」へ揃えてしまうと（つまみを文字入力欄扱いにすると）、この
-    // テストが失敗する。A4 の要点は「同じにしない」ことなので、**違いが残っていること自体**を 1
+    // テストが失敗する。要点は「同じにしない」ことなので、**違いが残っていること自体**を 1
     // つの検査にしておく。
     const split = GUARD_TABLE.filter((r) => isEditableTarget(r.target) !== blocksGlobalShortcuts(r.target));
     expect(split.map((r) => r.name)).toEqual(['input[type=range]（つまみ）']);
@@ -151,7 +151,7 @@ describe('blocksGlobalShortcuts vs isEditableTarget（A4: 2 つの別々の問�
     ).toBe(true);
   });
 
-  // B404 の残り: 止めた理由を表示するのは、キー入力を自分では受け付けないつまみだけ。文字入力欄は
+  // B404: 止めた理由を表示するのは、キー入力を自分では受け付けないつまみだけ。文字入力欄は
   // 文字編集が受け付けているため何も表示しない。名乗りのある時間軸のつまみはそもそも遮らないため、
   // 拒否の対象にもならない。
   it('理由を言う対象は名乗りの無い range だけで、文字の欄と時間軸は対象外（B404 の残り）', () => {

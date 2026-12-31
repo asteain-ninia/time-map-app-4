@@ -110,7 +110,7 @@ describe('直前の結果（設計書 §H.5 / 教訓 5.12）', () => {
     expect(messageStore.get()).toBeNull();
   });
 
-  // 増分 8C の手直し（反証 #2）:「測量の線を消しました［戻す］」。
+  // 結果にボタンを添えられる（例:「測量の線を消しました［戻す］」）。
   it('結果にボタンが添えてあれば文の後ろに出し、押すとその操作を呼ぶ。外せば文だけ残る', () => {
     const { messageStore } = renderStatus();
     const run = vi.fn();
@@ -125,8 +125,8 @@ describe('直前の結果（設計書 §H.5 / 教訓 5.12）', () => {
     expect(screen.getByTestId('statusbar-result')).toHaveTextContent('測量の線を削除しました');
   });
 
-  // 増分 8C の再手直し（再検証 #3）: フォーカスが状態行に残ると、地図にフォーカスがあるときだけ効くキー
-  // 操作が効かない。
+  // フォーカスが状態行に残ると、地図にフォーカスがあるときだけ効くキー操作が
+  // 効かない。
   it('ボタンを押したら焦点を手放す（本文へ戻る）', () => {
     const { messageStore } = renderStatus();
     act(() => messageStore.set('測量の線を削除しました', 'success', { label: '戻す', run: () => undefined }));

@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// 見た目の統一（増分 8E 後半 / N-24・N-25・N-26・N-28）を CSS の宣言で固定する。
+// 見た目の統一（N-24・N-25・N-26・N-28）を CSS の宣言で固定する。
 //
 // jsdom はレイアウトも CSS の適用も持たないので、ここで見るのは **宣言があること**だけ（教訓 5.49 の 1 段目）。
 // 実寸は `e2e/inc8e-visual-unity.spec.ts` が見る（2 段目）。
 //
 // 守りたい形: ボタンと見出しの土台を `:where()` で 1 か所に置き、部品の側は違うところだけを書く。
-// 土台が無くなるとブラウザ既定の `1.6px outset` の系統が戻り、もう 1 色の青を書くと「押されている青」が
-// また 2 色になる。
+// 土台が無いとブラウザ既定の `1.6px outset` の系統になり、もう 1 色の青を書くと「押されている青」が
+// 2 色になる。
 
 import { readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -28,7 +28,7 @@ function cssFiles(dir: string): string[] {
   });
 }
 
-// 全ファイルから禁止された直値を探す 2 件は従来どおり、注釈を除いたテキスト全体を対象にする。
+// 全ファイルから禁止された直値を探す 2 件は、注釈を除いたテキスト全体を対象にする。
 const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '');
 const allCss = cssFiles(uiRoot).map((path) => {
   const source = readSourceText(path);

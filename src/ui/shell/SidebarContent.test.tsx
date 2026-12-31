@@ -1,10 +1,10 @@
-// U20 / shell — SidebarContent wiring tests (HB-3 regression).
+// U20 / shell — SidebarContent wiring tests (HB-3).
 //
-// HB-3: the sidebar slots were never wired in the composition root, so the
-// PropertyPanel / 地物一覧 / イベント一覧 never mounted. These tests assert the slots
-// build over the LIVE store + domain root: the property panel resolves the active
-// feature, the 地物一覧 lists committed features and promotes one through the SAME
-// store.setActiveFeature path, and the property panel then re-resolves to it.
+// The sidebar slots build over the LIVE store + domain root: the property
+// panel resolves the active feature, the 地物一覧 lists committed features and
+// promotes one through the SAME store.setActiveFeature path, and the property
+// panel then re-resolves to it. If the slots are not wired in the composition
+// root, the PropertyPanel / 地物一覧 / イベント一覧 do not mount at all.
 
 /// <reference types="@testing-library/jest-dom" />
 
@@ -12,7 +12,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-// FR-20 perf (bughunt #6): spy on the LIVE `featuresAt` lookup so a test can COUNT
+// FR-20 perf: spy on the LIVE `featuresAt` lookup so a test can COUNT
 // how many O(histories × anchors) scans the area resolver runs. The real
 // implementation is preserved (delegated to) — only the call count is observed.
 // `featureByIdAt` is ONE `featuresAt` scan inside live-lookup (an internal call the module
@@ -163,12 +163,12 @@ describe('SidebarContent — HB-3 wiring', () => {
     expect(within(list).getByText('織田領')).toBeInTheDocument();
   });
 
-  // 増分 4 の手直し B1 / 司令塔の決定 (2)。**隠しても行は消さない。**
+  // **隠しても行は消さない。**
   //
-  // 旧版は「非表示は一覧からも消える」を不変条件にしていたが、一覧は「探す」ための
-  // 場所なので、消えると **隠したこと自体を取り消せなくなる**（設計書 §C.5「設定も
-  // 解除もこの 1 か所」／ N-40 の再発）。いまは行に 🚫 が付き、同じボタンで戻せる。
-  // 描画・当たり判定の母集合は変わっていない（隠したものは地図には出ない）。
+  // 一覧は「探す」ための場所なので、非表示の行を消すと **隠したこと自体を
+  // 取り消せなくなる**（設計書 §C.5「設定も解除もこの 1 か所」／ N-40）。行には
+  // 🚫 が付き、同じボタンで戻せる。描画・当たり判定の母集合では、隠したものは
+  // 地図には出ない。
   it('個別非表示にしても行は残り、🚫 が付いて同じボタンで戻せる（決定 (2)）', () => {
     const a = squareLeaf('f-a', '織田領', 0, 0);
     const b = squareLeaf('f-b', '徳川領', 10, 0);
@@ -285,8 +285,8 @@ describe('SidebarContent — HB-3 wiring', () => {
   });
 
   it('通史の行は錨 1 本につき 1 行で、**年と名前の両方**を載せる（増分 2 / N-45）', () => {
-    // 以前は名前しか載せていなかったので、**どの年の記録なのかが読めなかった**
-    // （同じ名前の行が錨の数だけ並ぶ）。
+    // 名前だけを載せると **どの年の記録なのかが読めない**（同じ名前の行が錨の数だけ
+    // 並ぶ）。
     const a = squareLeaf('f-a', '織田領');
     const root = withAdded(projectOf([]), a, 1000);
     renderWith(root);
@@ -530,12 +530,13 @@ describe('SidebarContent — HB-3 wiring', () => {
     expect(filter).toHaveFocus();
   });
 
-  // Regression (BUGHUNT4): each event row must resolve its label from ITS OWN
-  // anchor's effective snapshot at that anchor time, not from the FIRST anchor for
-  // the whole feature. A rename committed at a NON-first anchor (a past-edit that
-  // inserts a later anchor with a new name) was invisible because every row reused
-  // the first anchor's label. The first anchor's row must keep the OLD name and the
-  // renamed anchor's row must show the NEW name (single source of truth, 教訓 5.29).
+  // Each event row must resolve its label from ITS OWN anchor's effective
+  // snapshot at that anchor time, not from the FIRST anchor for the whole
+  // feature. If every row reused the first anchor's label, a rename committed
+  // at a NON-first anchor (a past-edit that inserts a later anchor with a new
+  // name) would be invisible. The first anchor's row must keep the OLD name and
+  // the renamed anchor's row must show the NEW name (single source of truth,
+  // 教訓 5.29).
   it('resolves each event row label from its own anchor (a non-first rename shows on its row)', () => {
     const a = squareLeaf('f-a', '織田領');
     let root = withAdded(projectOf([]), a, 1000); // anchor 1 @1000: 織田領
@@ -548,8 +549,8 @@ describe('SidebarContent — HB-3 wiring', () => {
     const secondRow = screen.getByTestId('event-list-item-anchor:f-a@1100');
 
     // The OLD name shows on the first anchor's row; the NEW name on the second.
-    // (The bug rendered the first name '織田領' on BOTH rows.)
-    // 増分 2 で行に年が付いたので、名前は含まれるかどうかで見る。
+    // (Reusing the first anchor's label would render '織田領' on BOTH rows.)
+    // 行には年も載るので、名前は含まれるかどうかで見る。
     expect(firstRow).toHaveTextContent('織田領');
     expect(firstRow).not.toHaveTextContent('豊臣領');
     expect(firstRow).toHaveTextContent('1000年');
@@ -558,11 +559,11 @@ describe('SidebarContent — HB-3 wiring', () => {
     expect(secondRow).toHaveTextContent('1100年');
   });
 
-  // Regression (BUGHUNT R3): an unnamed feature is the DEFAULT (the add form
-  // commits an empty name), so its attributes.name is present-but-blank (''). A
-  // bare `name ?? id` never fires for '' and the イベント一覧 row rendered as a
-  // blank, illegible button. The row must defer to the domain fallback rule and
-  // show the feature id — matching the 地物一覧 — so every row is identifiable.
+  // An unnamed feature is the DEFAULT (the add form commits an empty name), so
+  // its attributes.name is present-but-blank (''). A bare `name ?? id` never
+  // fires for '', so using it would render the イベント一覧 row as a blank,
+  // illegible button. The row must defer to the domain fallback rule and show
+  // the feature id — matching the 地物一覧 — so every row is identifiable.
   it('falls back to the feature id when an event owner feature is unnamed', () => {
     const a = squareLeaf('f-5-4', ''); // unnamed (default) — present-but-blank name.
     const root = withAdded(projectOf([]), a, 1000);
@@ -639,8 +640,8 @@ describe('SidebarContent — HB5-3 錨起点の視点合わせ', () => {
     expect(store.getState().currentTime.year).toBe(1000);
   });
 
-  // A1 (ユーザー要望「地物一覧にも視点移動が欲しい」): a 地物一覧 row must ALSO focus the
-  // camera through the SAME onFocusFeatureCamera path 錨一覧 uses. The feature is effective
+  // A1: a 地物一覧 row must ALSO focus the camera through the SAME
+  // onFocusFeatureCamera path 錨一覧 uses. The feature is effective
   // NOW, so it selects + fits WITHOUT a time sync (unlike錨一覧, which snaps the time first).
   it('clicking a 地物一覧 row selects the feature AND focuses the camera, with no time sync (A1)', () => {
     const a = squareLeaf('f-a', '織田領'); // effective [1000,1100]
@@ -660,8 +661,8 @@ describe('SidebarContent — HB5-3 錨起点の視点合わせ', () => {
   });
 });
 
-// A1 一覧フィルタ (ユーザー要望「一覧に検索が欲しい」): the shared list core adds a name
-// partial-match filter with a live count, to BOTH the 地物一覧 and the 錨一覧 (共通コア). The
+// A1 一覧フィルタ: the shared list core adds a name partial-match filter with
+// a live count, to BOTH the 地物一覧 and the 錨一覧 (共通コア). The
 // filter folds width/case identically to the FR-99 search so the two agree (整合).
 describe('SidebarContent — A1 一覧フィルタ (検索)', () => {
   it('filters the 地物一覧 by name (partial match) and shows the 一致/全件 count', () => {
@@ -782,7 +783,7 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
     // Commit a STRUCTURAL edit: the SAME feature id, a LARGER 4×4 shape (new vertex
     // coordinates). This swaps the committed `domain` reference; the panel keys its
     // resolved feature to the id (教訓 5.2), so ONLY a live re-resolution reflects the
-    // new area. A stale memo (bughunt review 穴1) would keep the old 2×2 value.
+    // new area. A stale memo (穴1) would keep the old 2×2 value.
     const bigger = squareLeaf('f-a', '尾張国', 0, 0, 4); // same id, 4×4 square
     const nextRoot = applyEditProposal(
       store.getState().domain,
@@ -916,7 +917,7 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
     // A childless aggregate (or one whose only children are point / line) resolves via
     // resolveFeatureArea to status 'ok' + EMPTY_MULTI_POLYGON, so the km² kernel would
     // yield 0. The panel must show NO 面積 row (parity with the map, which draws nothing)
-    // rather than a fabricated '0.00 km²' — the honest-stub contract (bughunt review 集約穴).
+    // rather than a fabricated '0.00 km²' — the honest-stub contract (集約穴).
     const aggregate: AggregateFeature = createAggregateFeature(
       asFeatureId('agg-empty'),
       createBasicAttributes('空集約', 1000, 1100),
@@ -989,10 +990,10 @@ describe('SidebarContent — 面積 resolve is not recomputed per frame (FR-20 p
     // Now count the scans of a SINGLE fresh area resolution: scrub the time to a new
     // instant WITHIN the same anchor interval (1000..1100) with the SAME committed
     // domain. This re-renders the 地物一覧 (FeaturesSection, exactly ONE featuresAt scan),
-    // the property host (a fresh area resolve, exactly ONE scan — the bughunt #6 no-
+    // the property host (a fresh area resolve, exactly ONE scan — the no-
     // double-scan invariant this test protects), and the panel's `feature` memo, which is
-    // keyed to [featureLookup, targetFeatureId, currentTime]. That currentTime dep is the
-    // bughunt 第12波 #1 data-safety fix: a多錨 feature shows a DIFFERENT snapshot at each
+    // keyed to [featureLookup, targetFeatureId, currentTime]. That currentTime dep is
+    // required for data safety: a多錨 feature shows a DIFFERENT snapshot at each
     // anchor, so `feature` MUST re-resolve on a time move (via featureLookup.featureAt →
     // one more featuresAt scan) — otherwise a stale earlier-anchor snapshot is written
     // onto the current anchor on save. イベント一覧 subscribes only to `domain` (no scan).
@@ -1003,8 +1004,8 @@ describe('SidebarContent — 面積 resolve is not recomputed per frame (FR-20 p
     // pipeline run; under jsdom no renderer resolved it first, so the host's compute IS
     // the generation's single run.)
     // So the delta MUST be exactly: FeaturesSection(1) + area resolver(1) + feature
-    // re-resolve(1) + ownerLookup display resolution(1) = 4. The bughunt #6 regression
-    // this test guards (a DOUBLE scan inside the area resolver) would make the delta 5.
+    // re-resolve(1) + ownerLookup display resolution(1) = 4. A DOUBLE scan inside
+    // the area resolver would make the delta 5.
     featuresAtCalls.count = 0;
     act(() => {
       store.getState().setCurrentTime(timePointYear(1050), TIME_CHANGE_SOURCE.NumericJump);
@@ -1033,8 +1034,8 @@ describe('SidebarContent — 面積 resolve is not recomputed per frame (FR-20 p
   });
 });
 
-// B415: 名前の入力中、右の欄は非表示になっているだけである。その間に右の欄で「捨てる前に聞く」
-// 確認が開くと、非表示の要素の中で開いてボタンを押せなかった。確認は右の欄の外で画面全体を覆って
+// B415: 名前の入力中、右の欄は非表示になっているだけである。その間に「捨てる前に聞く」
+// 確認が右の欄の中で開くと、非表示の要素の中で開いてボタンを押せない。確認は右の欄の外で画面全体を覆って
 // 表示されるため、右の欄が非表示でも見えて押せる。選択解除の入口（askBeforeDeselect）から通して
 // 検証する。
 describe('SidebarContent — 名前の入力中に立った捨てる確認（B415）', () => {

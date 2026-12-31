@@ -74,7 +74,7 @@ describe('StatusMessageStore（設計書 §H.5）', () => {
   });
 });
 
-// 増分 8C の手直し（反証 #2）: 結果の文に添えるボタン（「測量の線を消しました［戻す］」）。
+// 結果の文に添えるボタン（「測量の線を消しました［戻す］」）。
 describe('StatusMessageStore — 同じ出来事の結果の後ろへ続ける（B215）', () => {
   it('何も出ていなければ、そのまま中立の結末として出す', () => {
     const store = new StatusMessageStore();

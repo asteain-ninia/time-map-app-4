@@ -207,7 +207,7 @@ describe('useDraftSwitchGuard — 一覧で別の地物を選んだ', () => {
 });
 
 describe('useDraftSwitchGuard — B406: 素性を入れている局面で道具を降りる', () => {
-  // 素性を入れている局面: 点数は 0 だが、持ち替え・鍵でも聞く（所有者裁定 2026-12-22）。
+  // 素性を入れている局面: 点数は 0 だが、持ち替え・鍵でも聞く（所有者裁定）。
   const ENTERING: Draft = {
     committable: true,
     count: 0,

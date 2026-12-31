@@ -1,11 +1,11 @@
-// U20 — useShortcuts suspension contract (bughunt3).
+// U20 — useShortcuts suspension contract.
 //
 // The global window-keydown shortcut dispatcher MUST stand down when something else
 // owns the keyboard (a modal is open, or an Add/Knife tool is mid-drawing). The hook
 // already has a `suspended` option; these tests lock that contract: while suspended
 // it dispatches NOTHING and never preventDefaults, and it re-arms the moment the flag
-// clears. This is the single mechanism that fixes BOTH H1 (undo through a modal) and
-// H2 (Ctrl+Z double-fire during drawing) — proven robust against listener order
+// clears. This single mechanism covers BOTH H1 (undo through a modal) and
+// H2 (Ctrl+Z double-fire during drawing). It is robust against listener order
 // because the global listener never runs at all while suspended (no reliance on
 // stopImmediatePropagation in a later-registered handler).
 
@@ -175,10 +175,10 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
     expect(del).not.toHaveBeenCalled();
   });
 
-  // --- 打ちかけの無い欄では、決めた少数の打鍵だけ通す（2026-09-06、2 回目の手直し）---
+  // --- 打ちかけの無い欄では、決めた少数の打鍵だけ通す ---
   //
-  // 素性欄の Enter で保存したあとも、焦点は名前欄に入ったままである。そこで Ctrl+Z を押しても
-  // 「焦点が入力欄にある」というだけで止まり、**押しても何も起きなかった**（実測）。
+  // 素性欄の Enter で保存したあとも、焦点は名前欄に入ったままである。そこで Ctrl+Z を
+  // 「焦点が入力欄にある」というだけで止めると、**押しても何も起きない**。
   it('打ちかけの無い欄（data-pristine="true"）では Ctrl+Z が大域へ通る', () => {
     const input = document.createElement('input');
     input.type = 'text';
@@ -250,8 +250,8 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
   });
 
   it('打ちかけがある欄（data-pristine="false"）では、いまも止める', () => {
-    // 入力した文字の取り消しが地物の取り消しとして扱われてしまうのが、この guard を作った理由
-    // （バグハント第 10 波 #4）である。名乗りが偽なら従来どおり止める。
+    // 名乗りが偽の欄で通すと、入力した文字の取り消しが地物の取り消しとして扱われてしまう。
+    // 名乗りが偽なら止める。
     const input = document.createElement('input');
     input.type = 'text';
     input.setAttribute('data-pristine', 'false');
@@ -277,7 +277,7 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
   });
 
   it('つまみ（range）に焦点があるあいだは大域の打鍵を通さない（増分 5 の手直し A4）', () => {
-    // 設計書 §D.4 で明記されていたのに実装から漏れていた（GPT #6）。つまみは矢印キー・Home / End
+    // 設計書 §D.4 のとおり、つまみは矢印キー・Home / End
     // を自分で使うコントロールであり、深さ・不透明度・経度シフトを操作しているつもりで背後の地物が
     // 消えるのは事故になる。**「文字を編集できるか」とは別の問い**なので、述語も別に用意してある
     // （`blocksGlobalShortcuts`）。
@@ -297,8 +297,8 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
     expect(document.activeElement).not.toBe(slider);
   });
 
-  // B404: 時間軸の目盛りの行を押すと焦点が range に残り、Ctrl+Z・Delete・年送りなどが通知なしで
-  // 効かなかった。時間軸のつまみだけ対象外であることを示して通す。
+  // B404: 時間軸の目盛りの行を押すと焦点が range に残る。時間軸のつまみだけ対象外であることを
+  // 示して通さないと、Ctrl+Z・Delete・年送りなどが通知なしで効かなくなる。
   it('大域の打鍵を通す名乗りのあるつまみ（時間軸）では Ctrl+Z・Delete が通る（B404）', () => {
     const slider = document.createElement('input');
     slider.type = 'range';
@@ -321,7 +321,7 @@ describe('useShortcuts focus guard (バグハント第10波 #1 Delete / #4 Ctrl+
   });
 });
 
-// --- 増分 3 の手直し D4（GPT #10）: 文字を打っている最中でも保存だけは通す -------
+// --- 文字を打っている最中でも保存だけは通す -------
 //
 // 焦点が名前欄にあるあいだ、シェルの割り振りは原則として何もしない（native の文字編集を
 // 邪魔しないため）。ところが **保存だけは例外**にしないと、「形を描く → 名前を打つ →
@@ -444,7 +444,7 @@ describe('止めている間の断り（B141）', () => {
   it('ほかの部品が既に受けた打鍵（defaultPrevented）は断らない（一覧の F2 で改名を始めたときなど）', () => {
     // 一覧の行は F2 を独自に処理して改名欄を開き、preventDefault だけを呼んで window まで
     // 伝播させる。拒否時の処理へ渡すと、改名欄が開いたのに「道具の作業中なので使えません」と
-    // 出ていた。
+    // 出てしまう。
     const refusal = mountRefusal();
     const row = document.createElement('div');
     row.tabIndex = 0;
@@ -455,7 +455,7 @@ describe('止めている間の断り（B141）', () => {
     row.focus();
     fireEvent.keyDown(row, { key: 'F2' });
     expect(refusal).not.toHaveBeenCalled();
-    // 受けていない打鍵は今までどおり断る。
+    // 受けていない打鍵は断る。
     fireEvent.keyDown(row, { key: 'Delete' });
     expect(refusal).toHaveBeenCalledWith(COMMAND_ID.EditDelete, expect.objectContaining({ key: expect.any(String) }));
   });
@@ -469,8 +469,8 @@ describe('止めている間の断り（B141）', () => {
   });
 });
 
-// B404 の残り: 時間軸以外のつまみに焦点がある間、割り当てのあるキー操作は無効になる仕様だが、その
-// 理由が表示されなかった。文字の入力欄と違い、つまみは Delete や Ctrl+Z を自分では処理しないため、
+// B404: 時間軸以外のつまみに焦点がある間、割り当てのあるキー操作は無効になる仕様であり、その
+// 理由を表示する。文字の入力欄と違い、つまみは Delete や Ctrl+Z を自分では処理しないため、
 // 何も表示されないと「押しても何も起きない」ように見えてしまう。
 describe('つまみに焦点がある間の断り（B404 の残り）', () => {
   afterEach(() => {

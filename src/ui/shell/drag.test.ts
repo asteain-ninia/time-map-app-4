@@ -79,7 +79,7 @@ describe('dragReducer (教訓 5.8: 全パスで開始・更新・終了)', () =>
   });
 });
 
-// バグ狩り 2026-11-08-4 の 1-9: 浮かぶパネルを窓の外まで引けて、見出しも閉じるボタンも掴めなくなった。
+// 浮かぶパネルを窓の外まで引けると、見出しも閉じるボタンも掴めなくなる。見出しの一部を窓の中に残す。
 describe('clampPanelPosition（見出しの一部を窓の中に残す。4 回目の 1-9）', () => {
   const viewport = { width: 1280, height: 800 };
   const panel = { width: 360, headerHeight: 28 };
