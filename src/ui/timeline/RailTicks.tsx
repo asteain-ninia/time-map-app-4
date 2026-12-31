@@ -51,10 +51,12 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
   const dragging = useRef(false);
   const [requested, setRequested] = useState<{ readonly from: number; readonly to: number } | null>(null);
   useEffect(() => {
+    let timer: number | undefined;
     const end = (): void => {
       if (!dragging.current) return;
       dragging.current = false;
-      setRequested(null);
+      // ブラウザは pointerup の後に、つまみの確定の change を出す。先に表示を戻すと、戻した値が最後の要求になる。
+      timer = window.setTimeout(() => { if (!dragging.current) setRequested(null); }, 0);
     };
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
@@ -63,6 +65,7 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
       window.removeEventListener('blur', end);
+      window.clearTimeout(timer);
     };
   }, []);
   const ticks: readonly RailTick[] = railTicks(view, calendar, targetTicks);

@@ -257,7 +257,16 @@ describe('B385: ［元の場所に戻る］で操作の直前へ戻る', () => {
       expect(app.store.getState().currentTime.year).toBe(1150);
       expect(app.has('draft-discard-confirm')).toBe(true);
     }
+    // Chromium は pointerup の後にも、つまみの現在値で確定の change を出す。
     act(() => { fireEvent.pointerUp(window); });
+    const released = slider.value;
+    expect(released).toBe(back ? origin : '0.315');
+    act(() => {
+      fireEvent.mouseUp(slider);
+      fireEvent.change(slider, { target: { value: released } });
+    });
+    // 確定の change の後は、確認中の年の位置へ表示が戻る。
+    await waitFor(() => expect(slider.value).toBe(origin));
     await app.click(discard ? 'draft-discard-confirm-confirm' : 'draft-discard-confirm-cancel');
     expect(app.store.getState().currentTime.year).toBe(discard && !back ? 3150 : 1150);
     expect(input()).toHaveValue(!discard ? '入力途中' : back ? 'エー' : 'エー新');
