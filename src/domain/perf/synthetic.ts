@@ -5,7 +5,7 @@
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, type AnchorEntry } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { storedCoordinate } from '../geo/seam';
 import {
   createAggregateFeature,
@@ -213,7 +213,7 @@ export function generateSyntheticProject(
       const feature = createPointFeature(
         asFeatureId(id),
         createBasicAttributes(id, 0, 3000),
-        STYLE,
+        pointLineColorOf(STYLE),
         v.id,
         { kindLabel: '都市' },
       );
@@ -231,7 +231,7 @@ export function generateSyntheticProject(
       const feature = createLineFeature(
         asFeatureId(id),
         createBasicAttributes(id, 0, 3000),
-        STYLE,
+        pointLineColorOf(STYLE),
         [a.id, b.id],
       );
       histories.push(multiAnchorHistory(id, [feature], createVertexStore([a, b]), anchors));

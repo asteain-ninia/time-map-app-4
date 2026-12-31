@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { history, leafTile } from '../../domain/deletion/fixtures';
 import { ANCHOR_EDIT_ITEM } from '../../domain/editing/anchor-edit';
 import { createLeafFeature, createPointFeature, type Feature } from '../../domain/feature';
@@ -26,7 +26,7 @@ function colorText(feature: Feature, vertices: readonly Vertex[]): string {
 
 describe('ほかの錨から写す表の「色」の値（B586）', () => {
   it('点情報には自動配色が効かないので、不透明度だけを言う', () => {
-    const point = createPointFeature(asFeatureId('p'), createBasicAttributes('港', 0, 0), COLOR, asVertexId('v'));
+    const point = createPointFeature(asFeatureId('p'), createBasicAttributes('港', 0, 0), pointLineColorOf(COLOR), asVertexId('v'));
     expect(colorText(point, [])).toBe('不透明度 0.7');
   });
 

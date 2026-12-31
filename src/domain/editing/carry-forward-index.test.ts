@@ -2,8 +2,8 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, type AnchorEntry } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createPointFeature, type Feature } from '../feature';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
+import { createAggregateFeature, createPointFeature, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asVertexId } from '../ids';
 import { POINT_ICON, POINT_SIZE, pointAppearanceFields } from '../point-appearance';
 import { getCalendar, type Calendar } from '../time/calendar';
@@ -17,12 +17,10 @@ const otherId = asFeatureId('other');
 const vid = asVertexId('v');
 const vertices = createVertexStore([createVertex(vid, { lon: 0, lat: 0 })]);
 const base = carriedAttributesOf(createPointFeature(fid, createBasicAttributes('A', 0, 0),
-  createColorInfo(false, '#111111', '#222222', '#333333'), vid));
+  pointLineColorOf(createColorInfo(false, '#111111', '#222222', '#333333')), vid));
 
 function point(id: typeof fid, a: CarriedAttributes, i = 0): Feature {
-  return createPointFeature(id, createBasicAttributes(a.name, i, i),
-    createColorInfo(a.autoColorEnabled, a.fillColor, a.selectedColor, a.borderColor,
-      a.fillOpacity, a.selectedOpacity), vid,
+  return createPointFeature(id, createBasicAttributes(a.name, i, i), pointLineColorOf(a), vid,
     { kindLabel: a.kindLabel, referenceName: a.referenceName, detailDocument: a.detailDocument, ...pointAppearanceFields(a) });
 }
 function entry(i: number, features: readonly Feature[], start: TimePoint = timePointYear(i), end: TimePoint | null = null): AnchorEntry {
@@ -127,7 +125,7 @@ describe('B59 attribute change boundaries', () => {
       name: 'B', kindLabel: '州', referenceName: '参照', detailDocument: 'memo',
       pointIcon: POINT_ICON.Star, pointSize: POINT_SIZE.Large,
       autoColorEnabled: !base.autoColorEnabled, fillColor: '#abcdef', fillOpacity: 0.5,
-      selectedColor: '#fedcba', selectedOpacity: 0.5, borderColor: '#123456',
+      selectedColor: '#fedcba', selectedOpacity: 0.5,
     };
     for (const key of Object.keys(base) as (keyof CarriedAttributes)[]) {
       const changed = { ...base, [key]: alternatives[key] };
@@ -138,6 +136,15 @@ describe('B59 attribute change boundaries', () => {
     }
     const entries = Array.from({ length: 160 }, (_, i) => entry(i, [point(fid, base, i)]));
     expect(clean(entries, timePointYear(0))).toBeNull();
+  });
+
+  it('面情報だけが持つ境界色の変化も見つける', () => {
+    const area = (borderColor: string, i: number): Feature => createAggregateFeature(fid, createBasicAttributes('A', i, i),
+      createColorInfo(false, '#111111', '#222222', borderColor));
+    const a = carriedAttributesOf(area('#333333', 0));
+    const entries = Array.from({ length: 160 }, (_, i) => entry(i, [area(i < 140 ? '#333333' : '#123456', i)]));
+    expect(clean(entries, timePointYear(0), a)).toBe(entries[140]);
+    expect(scan(entries, timePointYear(0), a)).toBe(entries[140]);
   });
 
   it('keeps the original early return if a later malformed time cannot be normalized', () => {
@@ -159,7 +166,7 @@ describe('B59 attribute change boundaries', () => {
     const attrs = fc.record({
       name: text, kindLabel: text, referenceName: text, detailDocument: text,
       autoColorEnabled: fc.boolean(), fillColor: color, fillOpacity: fc.constantFrom(0, .5, 1),
-      selectedColor: color, selectedOpacity: fc.constantFrom(0, .5, 1), borderColor: color,
+      selectedColor: color, selectedOpacity: fc.constantFrom(0, .5, 1),
       pointIcon: fc.constantFrom(...Object.values(POINT_ICON)), pointSize: fc.constantFrom(...Object.values(POINT_SIZE)),
     });
     const run = fc.record({ count: fc.integer({ min: 20, max: 80 }),

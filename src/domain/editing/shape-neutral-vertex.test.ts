@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { applyPastEdit, createAnchorEntry, resolveAt } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createLeafFeature, createLineFeature, FEATURE_KIND, type Feature } from '../feature';
 import { history } from '../deletion/fixtures';
@@ -294,7 +294,7 @@ describe('B368 S1 — 入れる: 錨を挿さず、同じ辺を持つ全部の�
   });
 
   it('takes が偽の地物（線情報）には入れない。省けば線情報の辺にも入る', () => {
-    const line = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 9999), COLOR, [asVertexId('s1'), asVertexId('s2')]);
+    const line = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 9999), pointLineColorOf(COLOR), [asVertexId('s1'), asVertexId('s2')]);
     const hs = [
       hist('E', [{ start: 0, feature: E, vertices: E_V }]),
       hist('L', [{ start: 0, feature: line, vertices: [v('s1', 10, 0), v('s2', 10, 10)] }]),

@@ -7,7 +7,7 @@ import { describe, it } from 'vitest';
 import { expect } from '../../test-support/fast-expect';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, changeStart, setEnd, normalizeSeries, resolveAt } from '../anchor-series';
-import { createBasicAttributes } from '../attributes';
+import { createBasicAttributes, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createLeafFeature, createPointFeature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
@@ -441,7 +441,7 @@ describe('bug hunt #3 / FR-106(a) cross-history missing-vertex masking (seed 360
     const bPoint = createPointFeature(
       asFeatureId('mvm-B'),
       createBasicAttributes('B', 0, 50),
-      COLOR,
+      pointLineColorOf(COLOR),
       bVertex.id,
       { kindLabel: '都市' },
     );

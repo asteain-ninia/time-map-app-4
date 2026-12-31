@@ -1,6 +1,6 @@
 // B521 — 片ごとの連続した経度範囲を、地球を一周する幅を含めて、円周の最小の窓に収める。
 import { describe, expect, it } from 'vitest';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createAggregateFeature, createLeafFeature, createLineFeature, createPointFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -29,11 +29,11 @@ function leaf(id:string, rings:readonly (readonly LonLat[])[], parent?:string):H
 }
 function line(id:string, coords:readonly LonLat[]):History {
  const vertices=coords.map(([lon,lat],i)=>createVertex(asVertexId(`${id}-${i}`),{lon:wrapLonDeg(lon),lat}));
- const feature=createLineFeature(asFeatureId(id),createBasicAttributes(id,1000,2000),color,vertices.map(v=>v.id));
+ const feature=createLineFeature(asFeatureId(id),createBasicAttributes(id,1000,2000),pointLineColorOf(color),vertices.map(v=>v.id));
  return history(id,[{year:1000,features:[feature],vertices}]);
 }
 function point(id:string, x:number,y=0):History {
- const v=createVertex(asVertexId(id+'v'),{lon:wrapLonDeg(x),lat:y});const feature=createPointFeature(asFeatureId(id),createBasicAttributes(id,1000,2000),color,v.id);
+ const v=createVertex(asVertexId(id+'v'),{lon:wrapLonDeg(x),lat:y});const feature=createPointFeature(asFeatureId(id),createBasicAttributes(id,1000,2000),pointLineColorOf(color),v.id);
  return history(id,[{year:1000,features:[feature],vertices:[v]}]);
 }
 const root=(...histories:History[]):DomainProject=>({...buildEmptyProject(),histories});

@@ -1,6 +1,6 @@
 // B177: 現行の全構築を独立の答えとして、前の断面を使う処理を照合する。
 import { describe, expect, it, vi } from 'vitest';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createAggregateFeature, createLeafFeature, createPointFeature, withAttributes, withLeafShape, withParentId, type Feature, type LeafFeature } from '../feature';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing, createHoleRing } from '../ring';
@@ -17,7 +17,7 @@ function leaf(id: string, ids: string[], parent?: string, circling?: 'north' | '
     parent === undefined ? {} : { parentId: f(parent) });
 }
 const group = (id: string) => createAggregateFeature(f(id), createBasicAttributes(id, 0, 0), color);
-const point = (id: string) => createPointFeature(f(id), createBasicAttributes(id, 0, 0), color, v('point-' + id));
+const point = (id: string) => createPointFeature(f(id), createBasicAttributes(id, 0, 0), pointLineColorOf(color), v('point-' + id));
 type Transition = ReturnType<ReturnType<typeof createLeafAdjacencyMemo>>;
 function compare(before: readonly Feature[], after: readonly Feature[], actual: Transition) {
   const a = buildAdjacencyFromLeaves(before), b = buildAdjacencyFromLeaves(after);

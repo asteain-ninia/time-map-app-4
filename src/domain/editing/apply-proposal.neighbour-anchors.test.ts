@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { eachInOwnSeries } from '../deletion/fixtures';
 import {
@@ -1371,7 +1371,7 @@ describe('分ける — 前の年へ入れると T 字ができる辺の切り�
     // 線情報と面情報は頂点を共有しない決まりなので、この形は壊れた記録でしか起きない。切り口の持ち込みは面情報だけを
     // 対象にする。
     const line = (id: string) =>
-      createLineFeature(asFeatureId(id), createBasicAttributes(id, 0, 3000), COLOR, [asVertexId('a0'), asVertexId('s1')]);
+      createLineFeature(asFeatureId(id), createBasicAttributes(id, 0, 3000), pointLineColorOf(COLOR), [asVertexId('a0'), asVertexId('s1')]);
     const lineV = [v('a0', 0, 0), v('s1', 10, 0)];
     const before = project([
       historyOver('A', [[0, [A], A_V]]),

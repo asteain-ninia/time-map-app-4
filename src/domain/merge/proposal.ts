@@ -201,7 +201,7 @@ function resolvePropertyDecision(
     return { ok: true, props: decision.properties };
   }
   const source = byId.get(decision.sourceId);
-  if (source === undefined) {
+  if (source === undefined || !isAreaFeature(source)) {
     return {
       ok: false,
       rejection: reject('inherit-source', MSG_MERGE_INHERIT_SOURCE, {

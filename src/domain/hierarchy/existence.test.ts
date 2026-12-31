@@ -8,7 +8,7 @@ import { resolveAt, type AnchorSeries, setEnd } from '../anchor-series';
 import { aggregatesGoneBetween, editFeatureInterval } from '../affiliation/interval-edit';
 import { type TimeInterval } from '../affiliation/series-intervals';
 import { settleVacatedAggregates } from '../affiliation/vacated-aggregates';
-import { createColorInfo, createBasicAttributes } from '../attributes';
+import { createColorInfo, createBasicAttributes, pointLineColorOf } from '../attributes';
 import { aggregate, anchorOf, fid, history, leafTile, randomHistories } from '../deletion/fixtures';
 import {
   createLeafFeature,
@@ -450,7 +450,7 @@ function recordOf(id: string, plan: RecordPlan): Feature {
   const attrs = createBasicAttributes(id, 0, 1);
   const tile = leafTile(id, 0, 0, 10, 10, parent);
   if (plan.kind === 'aggregate') return aggregate(id, parent);
-  if (plan.kind === 'point') return createPointFeature(fid(id), attrs, COLOR, asVertexId(`v-${id}`));
+  if (plan.kind === 'point') return createPointFeature(fid(id), attrs, pointLineColorOf(COLOR), asVertexId(`v-${id}`));
   if (plan.kind === 'directDomain' && tile.feature.kind === FEATURE_KIND.Leaf) {
     return createLeafFeature(fid(id), attrs, COLOR, tile.feature.shape, parentId === undefined ? { directDomain: true } : { parentId, directDomain: true });
   }
@@ -694,7 +694,7 @@ describe('断面どうしの差から、引く頂点の体が違うかもしれ�
   const store = (picks: readonly number[]) =>
     createVertexStore(picks.flatMap((side, i) => (side === 2 ? [] : [bodies[i]![side]!])));
   const lines = Array.from({ length: 8 }, (_, i) =>
-    createLineFeature(fid(`f${String(i)}`), createBasicAttributes('線', 0, 1), COLOR, [
+    createLineFeature(fid(`f${String(i)}`), createBasicAttributes('線', 0, 1), pointLineColorOf(COLOR), [
       asVertexId(`v${String(i % POOL)}`),
       asVertexId(`v${String((i * 2 + 1) % POOL)}`),
     ]),

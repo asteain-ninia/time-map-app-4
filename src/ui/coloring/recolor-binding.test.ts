@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
-import { createBasicAttributes, createColorInfo, type ColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, type ColorInfo, pointLineColorOf } from '../../domain/attributes';
 import {
   type Command,
 } from '../../domain/command/command';
@@ -161,7 +161,7 @@ describe('domainRootColorPort — colorOf / autoColorEnabledById', () => {
     const leafOn = historyAt(leafFeature('A', ['a1', 'a2', 'a3'], color(true, '#111111')), ['a1', 'a2', 'a3']);
     const leafOff = historyAt(leafFeature('B', ['b1', 'b2', 'b3'], color(false, '#222222')), ['b1', 'b2', 'b3']);
     const line = historyAt(
-      createLineFeature(asFeatureId('N'), createBasicAttributes('N', 0, 0), color(true, '#333333'), [
+      createLineFeature(asFeatureId('N'), createBasicAttributes('N', 0, 0), pointLineColorOf(color(true, '#333333')), [
         asVertexId('n1'),
         asVertexId('n2'),
       ]),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -26,11 +26,11 @@ function leaf(id: string): Feature {
 }
 
 function line(id: string): Feature {
-  return createLineFeature(asFeatureId(id), attrs, color, [asVertexId('a'), asVertexId('b')]);
+  return createLineFeature(asFeatureId(id), attrs, pointLineColorOf(color), [asVertexId('a'), asVertexId('b')]);
 }
 
 function point(id: string): Feature {
-  return createPointFeature(asFeatureId(id), attrs, color, asVertexId('p'));
+  return createPointFeature(asFeatureId(id), attrs, pointLineColorOf(color), asVertexId('p'));
 }
 
 describe('parentCandidates (FR-77 / 教訓 5.3 / 5.18)', () => {

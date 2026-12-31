@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry, resolveAt, setEnd } from '../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import type { Command } from '../domain/command/command';
 import {
@@ -1317,7 +1317,7 @@ describe('B324 の C-2 — 板で削られた面の角が、直轄領だけに�
         entries: [
           createAnchorEntry(
             createAnchor(asAnchorId('a-L-1000'), {
-              features: [createLineFeature(asFeatureId('L'), createBasicAttributes('L', 1000, 1000), COLOR, lineVertices.map((v) => v.id))],
+              features: [createLineFeature(asFeatureId('L'), createBasicAttributes('L', 1000, 1000), pointLineColorOf(COLOR), lineVertices.map((v) => v.id))],
               vertices: createVertexStore(lineVertices),
             }),
             Y(1000),

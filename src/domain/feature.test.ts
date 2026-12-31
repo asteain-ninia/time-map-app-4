@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { createBasicAttributes, createColorInfo } from './attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from './attributes';
 import { asFeatureId, asRingId, asVertexId } from './ids';
 import { createShape, createTerritoryRing } from './ring';
 import {
@@ -106,11 +106,11 @@ describe('featureDisplayName (name → id fallback, 教訓 5.30)', () => {
 
 describe('feature withXxx coverage', () => {
   it('variant-specific updates preserve variant and immutability', () => {
-    const point = createPointFeature(asFeatureId('p'), attrs, color, asVertexId('v1'));
+    const point = createPointFeature(asFeatureId('p'), attrs, pointLineColorOf(color), asVertexId('v1'));
     expect(withPointVertexId(point, asVertexId('v2')).vertexId).toBe('v2');
     expect(point.vertexId).toBe('v1');
 
-    const line = createLineFeature(asFeatureId('l'), attrs, color, [asVertexId('v1')]);
+    const line = createLineFeature(asFeatureId('l'), attrs, pointLineColorOf(color), [asVertexId('v1')]);
     expect(withLineVertexIds(line, [asVertexId('v1'), asVertexId('v2')]).vertexIds).toHaveLength(2);
 
     const leaf = createLeafFeature(asFeatureId('f'), attrs, color, createShape());
@@ -185,7 +185,7 @@ describe('detailDocument (FR-98) — 作業メモは kindLabel と同型の任�
       detailDocument: '',
     });
     expect('detailDocument' in f).toBe(false);
-    const g = createPointFeature(asFeatureId('g'), attrs, color, asVertexId('v'), {
+    const g = createPointFeature(asFeatureId('g'), attrs, pointLineColorOf(color), asVertexId('v'), {
       detailDocument: doc,
     });
     expect(g.detailDocument).toBe(doc);
@@ -204,7 +204,7 @@ describe('detailDocument (FR-98) — 作業メモは kindLabel と同型の任�
       atMax,
     );
     expect(f.detailDocument).toBe(atMax);
-    const g = createPointFeature(asFeatureId('g'), attrs, color, asVertexId('v'), {
+    const g = createPointFeature(asFeatureId('g'), attrs, pointLineColorOf(color), asVertexId('v'), {
       detailDocument: atMax,
     });
     expect(g.detailDocument).toBe(atMax);
@@ -223,7 +223,7 @@ describe('detailDocument (FR-98) — 作業メモは kindLabel と同型の任�
       withDetailDocument(createLeafFeature(asFeatureId('f'), attrs, color, createShape()), overMax),
     ).toThrow(RangeError);
     expect(() =>
-      createPointFeature(asFeatureId('g'), attrs, color, asVertexId('v'), {
+      createPointFeature(asFeatureId('g'), attrs, pointLineColorOf(color), asVertexId('v'), {
         detailDocument: overMax,
       }),
     ).toThrow(RangeError);
@@ -298,7 +298,7 @@ describe('referenceName (FR-98) — 参照名は 1 件の任意共有フィー�
   it("'' is normalized to absent at the constructor boundary too (buildCommon)", () => {
     expect(
       'referenceName' in
-        createPointFeature(asFeatureId('g'), attrs, color, asVertexId('v'), { referenceName: '' }),
+        createPointFeature(asFeatureId('g'), attrs, pointLineColorOf(color), asVertexId('v'), { referenceName: '' }),
     ).toBe(false);
     expect(normalizeReferenceName('')).toBeUndefined();
     expect(normalizeReferenceName(undefined)).toBeUndefined();
@@ -343,13 +343,13 @@ describe('referenceName (FR-98) — 参照名は 1 件の任意共有フィー�
 
 describe('referencedVertexIds — every id a feature cites', () => {
   it('point cites its single vertex, aggregate cites none', () => {
-    const point = createPointFeature(asFeatureId('p'), attrs, color, asVertexId('v'));
+    const point = createPointFeature(asFeatureId('p'), attrs, pointLineColorOf(color), asVertexId('v'));
     expect(referencedVertexIds(point)).toEqual([asVertexId('v')]);
     expect(referencedVertexIds(createAggregateFeature(asFeatureId('a'), attrs, color))).toEqual([]);
   });
 
   it('line cites its ordered path; leaf cites every ring vertex', () => {
-    const line = createLineFeature(asFeatureId('l'), attrs, color, [asVertexId('v0'), asVertexId('v1')]);
+    const line = createLineFeature(asFeatureId('l'), attrs, pointLineColorOf(color), [asVertexId('v0'), asVertexId('v1')]);
     expect(referencedVertexIds(line)).toEqual([asVertexId('v0'), asVertexId('v1')]);
     const ring = createTerritoryRing(asRingId('r'), [asVertexId('a'), asVertexId('b'), asVertexId('c')]);
     const leaf = createLeafFeature(asFeatureId('f'), attrs, color, createShape([ring]));
@@ -365,15 +365,15 @@ describe('pruneVertexStore — drop vertices no feature cites', () => {
       createVertex(asVertexId('orphan'), { lon: 9, lat: 9 }),
     ]);
     // Two features sharing vertex 'a' — the shared id must survive.
-    const p = createPointFeature(asFeatureId('p'), attrs, color, asVertexId('a'));
-    const line = createLineFeature(asFeatureId('l'), attrs, color, [asVertexId('a'), asVertexId('b')]);
+    const p = createPointFeature(asFeatureId('p'), attrs, pointLineColorOf(color), asVertexId('a'));
+    const line = createLineFeature(asFeatureId('l'), attrs, pointLineColorOf(color), [asVertexId('a'), asVertexId('b')]);
     const pruned = pruneVertexStore(store, [p, line]);
     expect([...pruned.byId.keys()].map(String).sort()).toEqual(['a', 'b']);
   });
 
   it('a cited id absent from the store is simply not added (no dangling body)', () => {
     const store = createVertexStore([createVertex(asVertexId('a'), { lon: 0, lat: 0 })]);
-    const line = createLineFeature(asFeatureId('l'), attrs, color, [asVertexId('a'), asVertexId('missing')]);
+    const line = createLineFeature(asFeatureId('l'), attrs, pointLineColorOf(color), [asVertexId('a'), asVertexId('missing')]);
     const pruned = pruneVertexStore(store, [line]);
     expect([...pruned.byId.keys()].map(String)).toEqual(['a']);
   });

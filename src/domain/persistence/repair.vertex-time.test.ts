@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, resolveAt, type AnchorEntry } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createLeafFeature, createPointFeature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
@@ -74,7 +74,7 @@ function pointEntry(
           createPointFeature(
             asFeatureId(featureId),
             createBasicAttributes(featureId, 0, 0),
-            COLOR,
+            pointLineColorOf(COLOR),
             asVertexId(cited[0]),
           ),
         ],

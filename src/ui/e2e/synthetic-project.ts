@@ -1,7 +1,7 @@
 // E2E の合成データ。大きなファイルをリポジトリに置かず、その場で作る。`registerE2eHarnessAction` で
 // 登録するので、本番では使えない。
 
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createAnchor } from '../../domain/anchor';
 import { createAnchorEntry } from '../../domain/anchor-series';
 import {
@@ -462,7 +462,7 @@ export function buildSyntheticAggregateMoveProject(base: DomainProject): DomainP
     );
 
   const townBody = v('town', -23, LAT + 15);
-  const town = createPointFeature(asFeatureId(ids.town), attrs('町'), color, townBody.id);
+  const town = createPointFeature(asFeatureId(ids.town), attrs('町'), pointLineColorOf(color), townBody.id);
   const sealedId = asFeatureId(ids.sealed);
   const sealedState = createLeafFeature(
     asFeatureId(ids.sealedState),

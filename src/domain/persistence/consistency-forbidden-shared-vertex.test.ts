@@ -18,7 +18,7 @@ import {
 } from './index';
 import { CAL, projectOf } from './fixtures';
 import { area, bodies, line, standing, type Corner } from './fixtures-shared-vertices';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { history } from '../deletion/fixtures';
 import { createPointFeature, type Feature } from '../feature';
 import { asFeatureId, asVertexId } from '../ids';
@@ -26,7 +26,7 @@ import { asFeatureId, asVertexId } from '../ids';
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
 
 const point = (id: string, name: string, corner: Corner): Feature =>
-  createPointFeature(asFeatureId(id), createBasicAttributes(name, 0, 9999), COLOR, asVertexId(corner[0]));
+  createPointFeature(asFeatureId(id), createBasicAttributes(name, 0, 9999), pointLineColorOf(COLOR), asVertexId(corner[0]));
 
 const SQUARE: readonly Corner[] = [
   ['a0', 0, 0],

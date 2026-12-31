@@ -14,6 +14,7 @@ import {
   colorInfoEqual,
   createBasicAttributes,
   createColorInfo,
+  pointLineColorOf,
   type BasicAttributes,
   type ColorInfo,
 } from '../attributes';
@@ -155,14 +156,7 @@ function serializeAttributes(a: BasicAttributes): PersistedBasicAttributes {
 }
 
 function serializeColor(c: ColorInfo): PersistedColorInfo {
-  return {
-    autoColorEnabled: c.autoColorEnabled,
-    fillColor: c.fillColor,
-    fillOpacity: c.fillOpacity,
-    selectedColor: c.selectedColor,
-    selectedOpacity: c.selectedOpacity,
-    borderColor: c.borderColor,
-  };
+  return { ...pointLineColorOf(c), borderColor: c.borderColor };
 }
 
 function serializeRing(ring: Ring): PersistedRing {
@@ -185,11 +179,11 @@ function serializeShape(shape: Shape): PersistedShape {
   return { rings: shape.rings.map(serializeRing) };
 }
 
-/** 地物の種類によらない、省略できる欄。 */
-function serializeCommon(feature: Feature): {
+/** 地物の種類によらない欄。`color` は、種類で境界色の有無が違うので呼び手が作る。 */
+function serializeCommon<C>(feature: Feature, color: C): {
   id: string;
   attributes: PersistedBasicAttributes;
-  color: PersistedColorInfo;
+  color: C;
   kindLabel?: string;
   detailDocument?: string;
   referenceName?: string;
@@ -198,7 +192,7 @@ function serializeCommon(feature: Feature): {
   return {
     id: idToString(feature.id),
     attributes: serializeAttributes(feature.attributes),
-    color: serializeColor(feature.color),
+    color,
     ...(feature.kindLabel !== undefined ? { kindLabel: feature.kindLabel } : {}),
     ...(feature.detailDocument !== undefined ? { detailDocument: feature.detailDocument } : {}),
     ...(feature.referenceName !== undefined ? { referenceName: feature.referenceName } : {}),
@@ -206,7 +200,7 @@ function serializeCommon(feature: Feature): {
 }
 
 /** 面情報の、省略できる欄。印は、付いているときだけ書く。 */
-function serializeAreaCommon(feature: AreaFeature): ReturnType<typeof serializeCommon> & {
+function serializeAreaCommon(feature: AreaFeature): ReturnType<typeof serializeCommon<PersistedColorInfo>> & {
   parentId?: string;
   directDomain?: true;
   directDomainNamedByUser?: true;
@@ -214,7 +208,7 @@ function serializeAreaCommon(feature: AreaFeature): ReturnType<typeof serializeC
   topLevelByUser?: true;
 } {
   return {
-    ...serializeCommon(feature),
+    ...serializeCommon(feature, serializeColor(feature.color)),
     ...(feature.parentId !== undefined ? { parentId: idToString(feature.parentId) } : {}),
     ...(feature.directDomain === true ? { directDomain: true as const } : {}),
     ...(feature.directDomainNamedByUser === true ? { directDomainNamedByUser: true as const } : {}),
@@ -226,9 +220,9 @@ function serializeAreaCommon(feature: AreaFeature): ReturnType<typeof serializeC
 function serializeFeature(feature: Feature): PersistedFeature {
   switch (feature.kind) {
     case 'point':
-      return { kind: 'point', ...serializeCommon(feature), vertexId: idToString(feature.vertexId), ...pointAppearanceFields(feature) };
+      return { kind: 'point', ...serializeCommon(feature, pointLineColorOf(feature.color)), vertexId: idToString(feature.vertexId), ...pointAppearanceFields(feature) };
     case 'line':
-      return { kind: 'line', ...serializeCommon(feature), vertexIds: feature.vertexIds.map(idToString) };
+      return { kind: 'line', ...serializeCommon(feature, pointLineColorOf(feature.color)), vertexIds: feature.vertexIds.map(idToString) };
     case 'leaf':
       return { kind: 'leaf', ...serializeAreaCommon(feature), shape: serializeShape(feature.shape) };
     case 'aggregate':
@@ -418,20 +412,19 @@ function deserializeAreaOptional(feature: Extract<PersistedFeature, { kind: 'lea
 function deserializeFeature(feature: PersistedFeature): Feature {
   const id = asFeatureId(feature.id);
   const attributes = deserializeAttributes(feature.attributes);
-  const color = deserializeColor(feature.color);
   switch (feature.kind) {
     case 'point':
-      return createPointFeature(id, attributes, color, asVertexId(feature.vertexId), {
+      return createPointFeature(id, attributes, pointLineColorOf(feature.color), asVertexId(feature.vertexId), {
         ...deserializeOptional(feature),
         ...(feature.pointIcon === undefined ? {} : { pointIcon: feature.pointIcon }),
         ...(feature.pointSize === undefined ? {} : { pointSize: feature.pointSize }),
       });
     case 'line':
-      return createLineFeature(id, attributes, color, feature.vertexIds.map(asVertexId), deserializeOptional(feature));
+      return createLineFeature(id, attributes, pointLineColorOf(feature.color), feature.vertexIds.map(asVertexId), deserializeOptional(feature));
     case 'leaf':
-      return createLeafFeature(id, attributes, color, deserializeShape(feature.shape), deserializeAreaOptional(feature));
+      return createLeafFeature(id, attributes, deserializeColor(feature.color), deserializeShape(feature.shape), deserializeAreaOptional(feature));
     case 'aggregate':
-      return createAggregateFeature(id, attributes, color, deserializeAreaOptional(feature));
+      return createAggregateFeature(id, attributes, deserializeColor(feature.color), deserializeAreaOptional(feature));
   }
 }
 

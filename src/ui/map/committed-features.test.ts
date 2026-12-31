@@ -24,7 +24,7 @@ import { createAggregateFeature, createLineFeature, withParentId } from '../../d
 import { createCoordinate } from '../../domain/coordinate';
 import { createVertex } from '../../domain/vertex';
 import { asVertexId } from '../../domain/ids';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { asAnchorId, asFeatureId } from '../../domain/ids';
 import type { Feature } from '../../domain/feature';
 import type { FeatureHistory } from '../../domain/persistence/serialize';
@@ -187,7 +187,7 @@ describe('buildCommittedFeatures', () => {
     const lf = createLineFeature(
       asFeatureId('seam-line'),
       createBasicAttributes('日付変更線', 0, 50),
-      createColorInfo(true, '#abcdef', '#fedcba', '#012345'),
+      pointLineColorOf(createColorInfo(true, '#abcdef', '#fedcba', '#012345')),
       [va.id, vb.id],
     );
     const root: DomainProject = projectOf([
@@ -214,7 +214,7 @@ describe('buildCommittedFeatures', () => {
     const lf = createLineFeature(
       asFeatureId('solo-line'),
       createBasicAttributes('一頂点線', 0, 50),
-      createColorInfo(true, '#abcdef', '#fedcba', '#012345'),
+      pointLineColorOf(createColorInfo(true, '#abcdef', '#fedcba', '#012345')),
       [v.id],
     );
     const root: DomainProject = projectOf([
@@ -233,7 +233,7 @@ describe('buildCommittedFeatures', () => {
     const lf = createLineFeature(
       asFeatureId('two-line'),
       createBasicAttributes('二頂点線', 0, 50),
-      createColorInfo(true, '#abcdef', '#fedcba', '#012345'),
+      pointLineColorOf(createColorInfo(true, '#abcdef', '#fedcba', '#012345')),
       [va.id, vb.id],
     );
     const root: DomainProject = projectOf([

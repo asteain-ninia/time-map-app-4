@@ -38,7 +38,7 @@ import { createCommandResult } from '../../domain/command/result';
 import { applyEditProposal } from '../../domain/editing/apply-proposal';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createEditProposal } from '../../domain/consistency/index';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -946,7 +946,7 @@ describe('SidebarContent — 線情報の長さ（FR-19）', () => {
     const ends = (lat: number) => [[0, 0], [0, lat]].map(([lon, at], i) =>
       createVertex(asVertexId(`road-${String(i)}`), { lon: lon!, lat: at! }));
     const road = createLineFeature(
-      asFeatureId('road'), createBasicAttributes('街道', 1000, 1100), color, ends(90).map((v) => v.id));
+      asFeatureId('road'), createBasicAttributes('街道', 1000, 1100), pointLineColorOf(color), ends(90).map((v) => v.id));
     const root = applyAddProposal(projectOf([]), createEditProposal(road.id, timePointYear(1000), {
       feature: road, vertices: ends(90), sharedCandidateIds: new Map(),
     }));

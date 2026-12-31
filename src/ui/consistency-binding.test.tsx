@@ -50,7 +50,7 @@ import {
 import type { SplitEditProposal } from '../domain/knife/index';
 import type { DrillEditProposal } from '../domain/drill/index';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { createLeafFeature, createLineFeature, referencedVertexIds, type LeafFeature, type LineFeature } from '../domain/feature';
 import { resolveAt } from '../domain/anchor-series';
 import { getCalendar } from '../domain/time/calendar';
@@ -2185,7 +2185,7 @@ describe('形を変える確定前の検査（FR-32。自己交差と長さ 0 �
 
   it('B483: 同じ線の2頂点を1つにする吸着には線の理由を返す', () => {
     const vs = [body('a', 0, 0), body('b', 5, 0), body('c', 8, 2)];
-    const line = createLineFeature(asFeatureId('line'), createBasicAttributes('国境線', 0, 9999), color, vs.map((v) => v.id));
+    const line = createLineFeature(asFeatureId('line'), createBasicAttributes('国境線', 0, 9999), pointLineColorOf(color), vs.map((v) => v.id));
     const root = projectOf([historyOf([line], vs)]);
     const result = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove).startProcess(
       createEditProposal(line.id, YEAR, {
@@ -2380,7 +2380,7 @@ describe('形を変える確定前の検査（FR-32。自己交差と長さ 0 �
     ['別の辺が直っても新しい長さ 0 の辺は断る', [0, 10, 10], 1, 0, PROCESS_STATUS.Rejected],
   ] as const)('B420: %s', (name, lons, movedIndex, to, status) => {
     const vertices = lons.map((lon, i) => body(`line-${i}`, lon, 0));
-    const line = createLineFeature(asFeatureId('line'), createBasicAttributes(name, 0, 9999), color,
+    const line = createLineFeature(asFeatureId('line'), createBasicAttributes(name, 0, 9999), pointLineColorOf(color),
       vertices.map((v) => v.id));
     const root = projectOf([historyOf([line], vertices)]);
     const moving = vertices[movedIndex]!;
@@ -2406,7 +2406,7 @@ describe('形を変える確定前の検査（FR-32。自己交差と長さ 0 �
     const d = body('d', 10, 0);
     const e = body('e', 0, 10);
     const line = (id: string, vertices: readonly Vertex[]) => createLineFeature(
-      asFeatureId(id), createBasicAttributes(id, 0, 9999), color, vertices.map((v) => v.id),
+      asFeatureId(id), createBasicAttributes(id, 0, 9999), pointLineColorOf(color), vertices.map((v) => v.id),
     );
     const west = line('west', repeated ? [a, a, b, d] : [a, b, d]);
     const north = line('north', [c, e]);
@@ -2440,7 +2440,7 @@ describe('形を変える確定前の検査（FR-32。自己交差と長さ 0 �
     const bodies = new Map([['a', [0, 0]], ['b', [2, 0]], ['d', [10, 0]]] as const);
     const vertices = [...bodies].map(([id, [lon, lat]]) => body(id, lon, lat));
     const line = createLineFeature(
-      asFeatureId('line'), createBasicAttributes('線', 0, 9999), color, ['a', 'a', 'b', 'd'].map(asVertexId),
+      asFeatureId('line'), createBasicAttributes('線', 0, 9999), pointLineColorOf(color), ['a', 'a', 'b', 'd'].map(asVertexId),
     );
     const root = projectOf([historyOf([line], vertices)]);
     const snapshot: FeatureSnapshot = {

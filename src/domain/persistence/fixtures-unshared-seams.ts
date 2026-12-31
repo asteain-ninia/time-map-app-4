@@ -1,6 +1,6 @@
 // 境の継ぎ目の検査（`consistency-seams.ts`）に渡す、乱数で作った材料。検査だけが使う。
 
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { history, leafTile, rng, type EntrySpec } from '../deletion/fixtures';
 import { createLeafFeature, createLineFeature, type Feature } from '../feature';
@@ -73,7 +73,7 @@ export function randomSeamHistories(seed: number, large = false): FeatureHistory
     });
     lineVertices.push(...vertices);
     const feature: Feature = createLineFeature(
-      asFeatureId(id), createBasicAttributes(`line-${id}`, 0, 1), COLOR, vertices.map((v) => v.id),
+      asFeatureId(id), createBasicAttributes(`line-${id}`, 0, 1), pointLineColorOf(COLOR), vertices.map((v) => v.id),
     );
     const year = int(12);
     histories.push(history(id, [{

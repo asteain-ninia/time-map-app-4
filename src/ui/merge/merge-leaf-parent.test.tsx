@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { CREATE_TERMINAL, parentCreateWithTerminal, parentExisting, type ParentDecision } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { PROCESS_STATUS, type ProcessResult } from '../../domain/consistency/index';
 import { aggregate, fid, leafTile } from '../../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
@@ -212,7 +212,7 @@ const p = leafTile('P', 40, 0, 20, 20);
 const tVertex = createVertex(asVertexId('v-T'), createCoordinate(45, 5));
 
 function base(): DomainProject {
-  const point = createPointFeature(fid('T'), createBasicAttributes('T', 0, 1), p.feature.color, tVertex.id);
+  const point = createPointFeature(fid('T'), createBasicAttributes('T', 0, 1), pointLineColorOf(p.feature.color), tVertex.id);
   return project([
     histOfRows('A', [[0, null, [a.feature], a.vertices]]),
     histOfRows('B', [[0, null, [b.feature], b.vertices]]),

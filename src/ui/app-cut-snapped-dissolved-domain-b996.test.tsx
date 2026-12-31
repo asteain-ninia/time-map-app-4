@@ -2,6 +2,7 @@
 // 描いても、描いた面との重なりを確認されず、分割でできた片は吸着先に追従する。直轄領でないふつうの面と同じ形になる
 // （B996）。
 
+import { withColor } from '../domain/feature';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -29,7 +30,7 @@ afterEach(() => {
 vi.setConfig({ testTimeout: 60_000 });
 
 /** 色は手動。自動配色だと、面を描いた年に D の色の歴史の錨ができ、片がその年で終わる（FR-44）。 */
-const named = (f: Feature, name: string): Feature => ({ ...withName(f, name), color: createColorInfo(false, '#102030', '#405060', '#708090') });
+const named = (f: Feature, name: string): Feature => withColor(withName(f, name), createColorInfo(false, '#102030', '#405060', '#708090'));
 
 /** H と D が隣り合い、離れて Z がある。`domain` なら、H と D は国 P（1000〜1700 年、1900 年に戻る）の州と直轄領。 */
 function world(domain: boolean): DomainProject {

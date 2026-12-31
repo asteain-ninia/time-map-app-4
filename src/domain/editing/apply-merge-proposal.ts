@@ -15,7 +15,7 @@ import { compare as compareTime } from '../time/normalized';
 import type { Calendar } from '../time/calendar';
 import type { TimePoint } from '../time/time-point';
 import { asFeatureId, asRingId, asVertexId, idToString, type FeatureId, type VertexId } from '../ids';
-import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, pruneVertexStore, withLeafShape, type Feature, type LeafFeature } from '../feature';
+import { FEATURE_KIND, featureDisplayName, isDirectDomainLeaf, pruneVertexStore, withLeafShape, type AreaFeature, type Feature, type LeafFeature } from '../feature';
 import { createVertexStore, getVertex, type Vertex } from '../vertex';
 import type { EditProposal } from '../consistency/types';
 import { MSG_MERGE_OPERATION_NAME } from '../merge/messages';
@@ -149,7 +149,7 @@ function planResultSeries(
 function planResultDirectDomain(
   root: DomainProject,
   snapshot: MergeProposal,
-  result: Feature,
+  result: AreaFeature,
   later: MergeLaterPlan,
   returns: SourceReturns | undefined,
   anchorTime: TimePoint,

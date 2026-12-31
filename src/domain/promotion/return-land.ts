@@ -49,6 +49,7 @@ import {
   isDirectDomainLeaf,
   pruneVertexStore,
   isAreaFeature,
+  type AreaFeature,
   type Feature,
   type LeafFeature,
 } from '../feature';
@@ -460,7 +461,7 @@ export interface AbsentDirectDomain {
   /** {@link id} を引いたか（記録を足したか）。 */
   readonly taken: () => boolean;
   /** `t` の年に足す記録。`parent` は、その年の上位領域の記録。 */
-  readonly featureAt: (parent: Feature, shape: Shape, t: TimePoint) => LeafFeature;
+  readonly featureAt: (parent: AreaFeature, shape: Shape, t: TimePoint) => LeafFeature;
 }
 
 /** 上位領域 `parentId` に足す直轄領。名前・色などは、使い回す直轄領か、その年の上位領域から取る。 */
@@ -638,7 +639,7 @@ function planSpan(
   );
   if (toLeaf) return leafOf(shared);
   const parent = recordedDomain === undefined ? recordAt(after, parentId, t, calendar)?.feature : undefined;
-  return { kind: 'widen', span, directDomainId: ownerId, shape: shared.shape, vertices: verticesOfShape(shared), ...(parent === undefined ? {} : { insertFeature: absentDirectDomain.featureAt(parent, shared.shape, t) }) };
+  return { kind: 'widen', span, directDomainId: ownerId, shape: shared.shape, vertices: verticesOfShape(shared), ...(parent === undefined || !isAreaFeature(parent) ? {} : { insertFeature: absentDirectDomain.featureAt(parent, shared.shape, t) }) };
 }
 
 /** `t` を含む、居なくなった続き（下位領域ごとの区間をつないだもの）の始まり。 */

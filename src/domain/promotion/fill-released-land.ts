@@ -20,7 +20,7 @@ import { collapseRecords } from '../affiliation/own-series';
 import { boundariesOf, changedHistoryIds, presenceOf, type TimeInterval } from '../affiliation/series-intervals';
 import { withAncestors } from '../affiliation/vacated-aggregates';
 import type { WorldCoordinate } from '../coordinate';
-import { FEATURE_KIND, isDirectDomainLeaf, type Feature, type LeafFeature } from '../feature';
+import { FEATURE_KIND, isAreaFeature, isDirectDomainLeaf, type Feature, type LeafFeature } from '../feature';
 import { restoreDroppedPoints } from '../geo/long-edge';
 import { alignMultiPolygon, LONGITUDE_PERIOD, referenceLonForMultiPolygon, unwrapRingClosed } from '../geo/seam';
 import { QUANTIZE_SCALE, quantizedEqual, toCell } from '../geometry/quantize';
@@ -399,7 +399,7 @@ function fillPlanner(context: FillContext, front: FrontSpan, absent: AbsentDirec
       directDomainId: directDomainId(),
       shape: filled.shape,
       vertices: verticesOfShape(filled),
-      ...(year.directDomain !== undefined || parent === undefined ? {} : { insertFeature: year.removed === undefined ? absent.featureAt(parent, filled.shape, t) : { ...year.removed, shape: filled.shape } }),
+      ...(year.directDomain !== undefined || parent === undefined || !isAreaFeature(parent) ? {} : { insertFeature: year.removed === undefined ? absent.featureAt(parent, filled.shape, t) : { ...year.removed, shape: filled.shape } }),
     };
   };
 }

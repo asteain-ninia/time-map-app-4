@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withAutoColorEnabled } from '../domain/attributes';
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
-import { createLeafFeature, FEATURE_KIND, type AreaFeature } from '../domain/feature';
+import { createLeafFeature, FEATURE_KIND, type AreaFeature, withColor } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency, neverExistingRecords } from '../domain/persistence/consistency';
 import { CAL } from '../domain/persistence/fixtures';
@@ -56,7 +56,7 @@ const project = (...histories: DomainProject['histories'][number][]): DomainProj
           ...e.anchor,
           snapshot: {
             ...e.anchor.snapshot,
-            features: e.anchor.snapshot.features.map((f) => ({ ...f, color: withAutoColorEnabled(f.color, false) })),
+            features: e.anchor.snapshot.features.map((f) => withColor(f, withAutoColorEnabled(f.color, false))),
           },
         },
       })),

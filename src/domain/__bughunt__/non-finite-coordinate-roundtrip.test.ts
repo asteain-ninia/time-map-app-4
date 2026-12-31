@@ -28,7 +28,7 @@ import { expect } from '../../test-support/fast-expect';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createPointFeature } from '../feature';
 import { asAnchorId, asFeatureId, asVertexId } from '../ids';
@@ -51,7 +51,7 @@ const COLOR = createColorInfo(true, '#1', '#2', '#3');
 
 function projectWithCoord(lon: number, lat: number): DomainProject {
   const v = createVertex(asVertexId('v'), createCoordinate(lon, lat));
-  const f = createPointFeature(asFeatureId('p'), createBasicAttributes('n', 0, 1), COLOR, v.id);
+  const f = createPointFeature(asFeatureId('p'), createBasicAttributes('n', 0, 1), pointLineColorOf(COLOR), v.id);
   const anchor = createAnchor(asAnchorId('a'), createAnchorSnapshot([f], createVertexStore([v])));
   return {
     histories: [

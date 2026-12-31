@@ -1,7 +1,7 @@
 // 地物の詳細パネル。作業メモを含むすべての項目を読み取り専用で表示する。移動・前面への表示・閉じる
 // 操作は {@link DraggablePanel} が担当する。
 
-import { FEATURE_KIND, type Feature } from '../../domain/feature';
+import { FEATURE_KIND, isAreaFeature, type Feature } from '../../domain/feature';
 import { pointIconOf, pointSizeOf } from '../../domain/point-appearance';
 
 import { DraggablePanel } from '../shell/DraggablePanel';
@@ -128,8 +128,12 @@ export function DetailPanel(props: DetailPanelProps): JSX.Element {
             <dd data-testid="detail-panel-selected-color">
               {colorText(feature.color.selectedColor, feature.color.selectedOpacity)}
             </dd>
-            <dt>{PROPERTY_STRINGS.borderColorLabel}</dt>
-            <dd>{feature.color.borderColor}</dd>
+            {isAreaFeature(feature) && (
+              <>
+                <dt>{PROPERTY_STRINGS.borderColorLabel}</dt>
+                <dd>{feature.color.borderColor}</dd>
+              </>
+            )}
             <dt>{PROPERTY_STRINGS.autoColorLabel}</dt>
             <dd>{feature.color.autoColorEnabled ? PROPERTY_TEXT.detailYes : PROPERTY_TEXT.detailNo}</dd>
           </dl>

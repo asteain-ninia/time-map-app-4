@@ -30,7 +30,7 @@ import {
 } from '../affiliation/series-intervals';
 import { effectiveEnd } from '../anchor-series';
 import { withName } from '../attributes';
-import { createLeafFeature, FEATURE_KIND, isDirectDomainLeaf, withColor, withLeafShape, type Feature, type LeafFeature } from '../feature';
+import { createLeafFeature, FEATURE_KIND, isDirectDomainLeaf, withColor, withLeafShape, type AreaFeature, type LeafFeature } from '../feature';
 import type { FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import type { PieceIdPorts } from '../piece-vertices';
@@ -97,7 +97,7 @@ export interface MergeDirectDomainInput {
   readonly directDomainTargets: readonly TargetRun[];
   /** プロパティの引き継ぎ元に選んだ主体（新しく入力したなら undefined）。 */
   readonly propertySourceId: FeatureId | undefined;
-  readonly result: Feature;
+  readonly result: AreaFeature;
   /** 合体した年。 */
   readonly at: TimePoint;
   readonly calendar: Calendar;
@@ -204,7 +204,7 @@ function modelRecords(
 function dressedAt(
   models: readonly DirectDomainRecord[],
   id: FeatureId,
-  result: Feature,
+  result: AreaFeature,
   t: TimePoint,
   shape: Shape,
   calendar: Calendar,

@@ -2111,7 +2111,7 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { createPointFeature } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asVertexId } from '../../domain/ids';
@@ -2126,7 +2126,7 @@ function brokenLoad(): LoadResponse {
   const point = createPointFeature(
     asFeatureId('pt-1'),
     createBasicAttributes('首都', 0, 50),
-    color,
+    pointLineColorOf(color),
     asVertexId('pt-v'),
     { kindLabel: '都市' },
   );
