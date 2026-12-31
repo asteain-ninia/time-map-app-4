@@ -215,8 +215,10 @@ export function confirmShape(session: AddSession): ConfirmResult {
     };
   }
 
-  const joined = session.tool === ADD_TOOL_KIND.Face && span === null
-    ? joinedOutline(ring, vertices, (v) => v.sharedVertexId != null, (p) => placedVertex(p))
+  // 両極まで届く面でも、広い側が一周分の幅を使うと、描き始めた経線の両側が土地になる。
+  // その場合だけ、狭い側を選んだ形と混ぜずに、いま確かめた形をつなぎ直す。
+  const joined = session.tool === ADD_TOOL_KIND.Face && (span === null || !span.narrow)
+    ? joinedOutline(ring, vertices, (v) => v.sharedVertexId != null, (p) => placedVertex(p), span !== null)
     : null;
   return {
     status: CONFIRM_STATUS.Ok,
