@@ -248,7 +248,7 @@ export function MenuBar(props: MenuBarProps): JSX.Element {
               {menu.items.map((it) => {
                 const runnable = registry.isRunnable(it.commandId);
                 const enabled = resolveCommandEnabled(it.commandId, { runnable, mode });
-                const guide = TOOLTIPS[it.commandId] ?? it.label;
+                const guide = registry.guideHintOf(it.commandId) ?? TOOLTIPS[it.commandId] ?? it.label;
                 // 編集ロックを解除すれば使える項目だけに、その理由を出す。
                 const unavailableHint = runnable ? undefined : registry.unavailableHintOf(it.commandId);
                 const tip = unavailableHint ?? (

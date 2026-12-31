@@ -42,6 +42,8 @@ import { featureByIdAt, featuresAt, leafShapeAt, verticesAt } from './live-looku
 import { anchorStartsAt } from './property/save-result';
 import { buildEndHereIntent, intervalRejectionMessage } from './property/interval-edit';
 import { PROPERTY_STRINGS } from './property/messages';
+import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
+import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
 import { COMMAND_ID } from './shell/commands';
 import { APP_STRINGS, DEFERRED_INTENT_CHANGED, DRAFT_DISCARD_STRINGS, MENU_ITEM_LABELS, SENTENCE_END, STATUS_STRINGS } from './shell/strings';
@@ -1703,6 +1705,116 @@ describe('B405 続き: 点を打っている間の編集メニューの「やり
     expect(serialize(app.store.getState().domain)).toEqual(before);
     await app.key('y',{ctrlKey:true,code:'KeyY'});
     expect(serialize(app.store.getState().domain)).toEqual(committed);
+  });
+});
+
+describe('B1313–B1315: 編集・表示メニューの入口差', () => {
+  async function menuItem(app: AppBench, menu: 'edit' | 'view', id: string): Promise<HTMLElement> {
+    await app.click(`menu-${menu}`);
+    const item = screen.getByTestId(`menu-items-${menu}`).querySelector<HTMLElement>(`[data-command="${id}"]`);
+    if (item === null) throw new Error('メニュー項目が無い');
+    return item;
+  }
+  const clickItem = async (app: AppBench, item: HTMLElement): Promise<void> => {
+    act(() => fireEvent.click(item));
+    await app.flush();
+  };
+
+  it.each(['point', 'area', 'line'] as const)('描画中の %s: F と表示メニューは同じ理由で止まり、取消後は移動できる', async (kind) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'a');
+    await app.click(`tool-add.${kind}`);
+    await app.tap('add-input-layer', 30, 15);
+    if (kind !== 'point') await app.tap('add-input-layer', 35, 15);
+    const count = kind === 'point' ? '1' : '2';
+    expect(app.text('add-vertex-count')).toBe(count);
+    expect(app.store.getState().activeFeature).toBe(fid('a'));
+    const camera = app.store.getState().camera;
+    const domain = app.store.getState().domain;
+    await app.key('f', { code: 'KeyF' });
+    const reason = APP_STRINGS.shortcutBusyTool(MENU_ITEM_LABELS[COMMAND_ID.ViewFitSelection]);
+    expect(app.text('statusbar-result')).toContain(reason);
+    expect(app.store.getState().camera).toEqual(camera);
+    act(() => screen.queryByTestId('statusbar-result-dismiss')?.click());
+    const menu = await menuItem(app, 'view', COMMAND_ID.ViewFitSelection);
+    expect(menu).toBeEnabled();
+    await clickItem(app, menu);
+    expect(app.store.getState().camera).toEqual(camera);
+    expect(app.text('statusbar-result')).toContain(reason);
+    expect(app.text('add-vertex-count')).toBe(count);
+    expect(app.store.getState().domain).toBe(domain);
+    // 点を戻し切れば、同じ対象への移動を再び実行できる。
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    if (kind !== 'point') await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(app.text('add-vertex-count')).toBe('0');
+    await clickItem(app, await menuItem(app, 'view', COMMAND_ID.ViewFitSelection));
+    expect(app.store.getState().camera).not.toEqual(camera);
+  });
+
+  it.each([
+    { tool: 'tool-edit.knife', layer: 'knife-input-layer', at: [[15,5],[16,11]], count: 'knife-point-count' },
+    { tool: 'tool-edit.drill', layer: 'drill-input-layer', at: [[15,5],[12,3]], count: 'drill-vertex-count' },
+    { tool: 'tool-edit.ring', layer: 'ring-edit-input-layer', at: [[45,35],[45,34]], count: 'ring-edit-vertex-count' },
+  ] as const)('$tool: 作図する別の道具でも視点と点が残る', async ({ tool, layer, at, count }) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150);
+    await app.click(tool);
+    for (const [lon, lat] of at) await app.tap(layer, lon, lat);
+    expect(app.text(count)).toBe('1');
+    const feature = app.store.getState().activeFeature;
+    expect(feature).not.toBeNull();
+    const camera = app.store.getState().camera;
+    const domain = app.store.getState().domain;
+    await app.key('f', { code: 'KeyF' });
+    const reason = APP_STRINGS.shortcutBusyTool(MENU_ITEM_LABELS[COMMAND_ID.ViewFitSelection]);
+    expect(app.text('statusbar-result')).toContain(reason);
+    expect(app.store.getState().camera).toEqual(camera);
+    act(() => screen.queryByTestId('statusbar-result-dismiss')?.click());
+    await clickItem(app, await menuItem(app, 'view', COMMAND_ID.ViewFitSelection));
+    expect(app.text('statusbar-result')).toContain(reason);
+    expect(app.store.getState().camera).toEqual(camera);
+    expect(app.store.getState().activeFeature).toBe(feature);
+    expect(app.store.getState().domain).toBe(domain);
+    expect(app.text(count)).toBe('1');
+  });
+
+  it('削除: 地物だけと頂点の選択で説明を切り替え、頂点削除の確認へ進む', async () => {
+    const app = await mount(quietWorld());
+    await startEditing(app, 1150, 'a');
+    let item = await menuItem(app, 'edit', COMMAND_ID.EditDelete);
+    expect(item).toHaveTextContent(MENU_ITEM_LABELS[COMMAND_ID.EditDelete]);
+    expect(item.closest('[title]')).toHaveAttribute('title', '選択中の地物を削除します');
+    await app.key('Escape');
+    await app.click('tool-edit.vertex');
+    await app.tap('map-input-layer', 0, 0);
+    expect(app.store.getState().selection.vertexOwner).toBe(fid('a'));
+    expect(app.store.getState().selection.vertexIds.size).toBe(1);
+    item = await menuItem(app, 'edit', COMMAND_ID.EditDelete);
+    expect(item).toHaveTextContent(MENU_ITEM_LABELS[COMMAND_ID.EditDelete]);
+    expect(item.closest('[title]')).toHaveAttribute('title', CONTEXT_MENU_ITEM_MESSAGES.deleteVertex);
+    expect(item).toBeEnabled();
+    await clickItem(app, item);
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(app.store.getState().selection.vertexIds.size).toBe(1);
+  });
+
+  it.each([
+    { selected: undefined, year: 1150, create: EDIT_PLAN_STRINGS.createAnchorHereNoTarget, copy: ANCHOR_EDIT_STRINGS.refusedNoTarget },
+    { selected: 'a', year: 1200, create: EDIT_PLAN_STRINGS.createAnchorHereDisabledReason('1200年'), copy: null },
+    { selected: 'b', year: 1150, create: null, copy: ANCHOR_EDIT_STRINGS.refusedSoleAnchor },
+    { selected: 'c', year: 1600, create: EDIT_PLAN_STRINGS.createAnchorHereAbsent('1600年'), copy: ANCHOR_EDIT_STRINGS.refusedNoAnchor('この年') },
+  ])('選択=$selected 年=$year: 錨の可否と理由が一致する', async ({ selected, year, create, copy }) => {
+    const app = await mount(quietWorld());
+    await startEditing(app, year, selected);
+    const first = await menuItem(app, 'edit', COMMAND_ID.EditCreateAnchorHere);
+    const second = screen.getByTestId('menu-items-edit').querySelector<HTMLElement>(`[data-command="${COMMAND_ID.EditAnchorItems}"]`)!;
+    for (const [item, reason] of [[first, create], [second, copy]] as const) {
+      if (reason === null) expect(item).toBeEnabled();
+      else {
+        expect(item).toBeDisabled();
+        expect(item.closest('[title]')).toHaveAttribute('title', reason);
+      }
+    }
   });
 });
 

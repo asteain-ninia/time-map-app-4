@@ -143,6 +143,7 @@ import {
   reappearsAfterSliceDelete,
   sliceDeleteEmptiedNotice,
   runEditDelete,
+  isVertexDeleteSelection,
   type EditDeleteSelection,
 } from './vertex-delete';
 import { createLiveExistenceResolver } from './live-existence';
@@ -207,6 +208,7 @@ import {
   type MenuItemKind,
 } from '../domain/context-menu/index';
 import { launchMenuItem } from './context-menu-launch';
+import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { maybeComposeAutoRecolor } from './coloring/recolor-binding';
 import { createDetailValuesReader } from './property/derived-values';
 import { projectSettingsOfRoot } from './file-ops/ui-settings-bridge';
@@ -1589,8 +1591,7 @@ export function App(): JSX.Element {
       if (store.getState().refuseEditDuringLoad()) return;
       // 年を動かしても選択は保つので、この年に存在しない地物を選んでいることがある。
       // そのときは理由を言って止める。頂点の選択は年を動かすと外れるので、頂点の削除は通す。
-      const noVertices = selection.vertexIds.size === 0 || selection.vertexOwner === null;
-      if (noVertices) {
+      if (!isVertexDeleteSelection(selection)) {
         const s = store.getState();
         const absent = absentSelectionAt(s.domain, selection.activeFeature, s.currentTime, calendar);
         if (absent !== null) {
@@ -1600,7 +1601,7 @@ export function App(): JSX.Element {
           return;
         }
       }
-      if (selection.vertexIds.size > 0 && selection.vertexOwner !== null) {
+      if (isVertexDeleteSelection(selection)) {
         const plan = buildVertexDeletePlan(
           { getRoot: () => store.getState().domain, getTime: () => store.getState().currentTime },
           { ownerFeatureId: selection.vertexOwner, vertexIds: selection.vertexIds },
@@ -1639,10 +1640,13 @@ export function App(): JSX.Element {
     };
     registry.register(COMMAND_ID.EditDelete, {
       run: deleteSelected,
+      guideHint: () => isVertexDeleteSelection(store.getState().selection)
+        ? CONTEXT_MENU_ITEM_MESSAGES.deleteVertex
+        : undefined,
       onRefused: reportViewOnlyRefusal,
       canRun: () => {
         const sel = store.getState().selection;
-        return (sel.vertexIds.size > 0 && sel.vertexOwner !== null) || sel.activeFeature !== null;
+        return isVertexDeleteSelection(sel) || sel.activeFeature !== null;
       },
     });
     return () => {
@@ -2181,6 +2185,7 @@ export function App(): JSX.Element {
     statusMessages: statusMessageStore,
     fitCameraToFeatureRef,
     focusCameraOnSelection,
+    toolDraftRef,
   });
 
   const sidebarListHeight = useStore(store, (s) => s.appSettings.sidebarListHeight);

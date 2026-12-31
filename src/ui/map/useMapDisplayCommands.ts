@@ -8,6 +8,7 @@ import type { DomainRoot } from '../consistency-context';
 import { featureByIdAt, featuresAt } from '../live-lookup';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import type { StatusMessageStore } from '../shell/status-message';
+import { APP_STRINGS, MENU_ITEM_LABELS } from '../shell/strings';
 import type { createSessionStore } from '../state/store';
 
 import { clampDepth, depthUpperLimit, maxDepthOf } from './depth-limit';
@@ -19,6 +20,8 @@ export interface MapDisplayCommandsDeps {
   readonly statusMessages: StatusMessageStore;
   readonly fitCameraToFeatureRef: MutableRefObject<((featureId: FeatureId) => boolean) | null>;
   readonly focusCameraOnSelection: () => void;
+  /** ショートカットを止める道具の作業状態と同じもの。メニューを開いても保持される。 */
+  readonly toolDraftRef: MutableRefObject<boolean>;
 }
 
 export function useMapDisplayCommands({
@@ -27,9 +30,15 @@ export function useMapDisplayCommands({
   statusMessages,
   fitCameraToFeatureRef,
   focusCameraOnSelection,
+  toolDraftRef,
 }: MapDisplayCommandsDeps): void {
   useEffect(() => {
     const fitSelection = (): void => {
+      // F キーと同じ作業状態・理由で、描きかけを残して視点だけを移動しない。
+      if (toolDraftRef.current) {
+        statusMessages.refusalKeepingAction(APP_STRINGS.shortcutBusyTool(MENU_ITEM_LABELS[COMMAND_ID.ViewFitSelection]));
+        return;
+      }
       const { activeFeature, domain, currentTime } = store.getState();
       if (activeFeature === null) {
         statusMessages.failure(VIEW_COMMAND_TEXT.fitNoSelection);
@@ -78,5 +87,5 @@ export function useMapDisplayCommands({
       registry.unregister(COMMAND_ID.ViewDepthDown);
       registry.unregister(COMMAND_ID.ViewDepthUp);
     };
-  }, [registry, store, statusMessages, fitCameraToFeatureRef, focusCameraOnSelection]);
+  }, [registry, store, statusMessages, fitCameraToFeatureRef, focusCameraOnSelection, toolDraftRef]);
 }
