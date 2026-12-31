@@ -3,6 +3,7 @@
 // 場合に入れない処理、領土リングを壊す歴史の錨へのガードを確認する。
 
 import { describe, expect, it } from 'vitest';
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
@@ -14,7 +15,7 @@ import { CAL } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createHoleRing, createShape, createTerritoryRing, POLE_SIDE, type Ring } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertexStore, type Vertex } from '../vertex';
 import {
   applyEdgeInsertToHistories,
   insertVertexIntoAreaEdge,
@@ -27,7 +28,6 @@ import {
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const vid = (s: string): VertexId => asVertexId(s);
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(vid(id), createCoordinate(lon, lat));
 
 const leaf = (id: string, rings: readonly Ring[]): Feature =>
   createLeafFeature(asFeatureId(id), createBasicAttributes(`${id}国`, 0, 100), COLOR, createShape(rings));
