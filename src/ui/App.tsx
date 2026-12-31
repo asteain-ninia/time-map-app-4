@@ -10,18 +10,17 @@ import { readAddDrawingSelectionBaseline, readProjectDrawing, usePausedChange, u
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingReplacedWhileWaiting, selectionDisplacesDrawing, type HeldDrawingTarget } from './shell/draft-selection';
 
-import { createSessionStore, TIME_CHANGE_SOURCE, type MoveTime, type SessionStore } from './state/store';
+import { createSessionStore, type MoveTime, type SessionStore } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
-import { TOOL_ID, TOOL_KEY_COMMANDS, isAddTool } from './shell/tools';
+import { TOOL_ID, isAddTool } from './shell/tools';
 import {
   APP_STRINGS,
   DRAFT_DISCARD_STRINGS,
-  SENTENCE_END,
   STATUS_STRINGS,
 } from './shell/strings';
 import { resolveGoverningSeries } from './time/governing-series';
 import { DRAFT_LOSS_CAUSE, type DraftLossCause } from './shell/useDraftTimeGate';
-import { DRAG_CANCEL_CAUSE, type DragYearHost } from './map/drag-year';
+import { useDragYearHost } from './map/useDragYearHost';
 import {
   AGGREGATE_MOVE_BLOCK,
   aggregateMoveAt,
@@ -34,7 +33,7 @@ import {
   type AggregateMoveBlock,
   type CarriedEdit,
 } from './map/aggregate-move';
-import { AppShell, SIDEBAR_SECTION, isEditingCommand } from './shell';
+import { AppShell, SIDEBAR_SECTION } from './shell';
 import { buildSidebarContent } from './shell/SidebarContent';
 import { DetailPanels } from './property';
 import { closePanel } from './property/detail-panels';
@@ -71,6 +70,7 @@ import {
 } from './file-ops/index';
 import { useBasemapReplace } from './file-ops/useBasemapReplace';
 import { useWindowCloseGuard } from './file-ops/useWindowCloseGuard';
+import { useDocumentLoadGuard } from './file-ops/useDocumentLoadGuard';
 import type { ZoomRange } from '../render/camera';
 
 import type { ScreenToWorld } from './shell/tool-ports';
@@ -105,7 +105,6 @@ import {
 import { useSurveyLineCommands } from './survey/useSurveyLineCommands';
 import './survey/survey.css';
 import { HelpToolsController } from './help-tools/HelpToolsController';
-import { buildMarkedHighlight } from '../render/reaffiliation-batch';
 import { ConflictResolutionModal } from './conflict/ConflictResolutionModal';
 import './conflict/conflict.css';
 import { participantFillColor } from './conflict/participant-color';
@@ -157,7 +156,7 @@ import {
   type StatusMessage,
 } from './shell/status-message';
 import { RESULT_STRINGS } from './shell/command-result';
-import { markedDrawInputs } from './discovery/marked-shapes';
+import { useMarkedHighlight } from './discovery/useMarkedHighlight';
 import { buildWindowTitle, fileNameOf } from './shell/status-format';
 import type { SaveStatus } from './file-ops/save-context';
 import { OptionBar } from './shell/OptionBar';
@@ -234,7 +233,6 @@ import {
 import type { TimePoint } from '../domain/time/time-point';
 import {
   createVertexDeleteBinding,
-  setConsistencyProcessGate,
   type LiveConsistencyBinding,
 } from './consistency-binding';
 import { tryCreateDeleteFeatureCommandForRoot, type DeleteFeatureCommand } from './delete-feature-command';
@@ -264,6 +262,7 @@ import { useEndHere } from './property/useEndHere';
 import { useContextMenuActions } from './useContextMenuActions';
 import { useEditHistory, useUndoRedoCommands } from './state/useEditHistory';
 import { createDraftVanishGuard } from './property/draft-vanish-guard';
+import { useToolCommands } from './shell/useToolCommands';
 import { useViewCommands } from './shell/useViewCommands';
 import { setShellLocked } from './shell/useShell';
 import { useFocusCamera } from './map/useFocusCamera';
@@ -380,9 +379,6 @@ export function App(): JSX.Element {
   const draftingToolsRef = useRef<readonly DraftingTool[]>([]);
   /** 確認の板が開いた瞬間に呼ぶ、地図の入力の口（地図が載っているあいだだけ入っている）。 */
   const boardOpenedRef = useRef<(() => void) | null>(null);
-  // ドラッグ中の年（`map/drag-year.ts`）。地図の入力の側が呼び、ここで再生と状態行につなぐ。
-  const dragYearHostRef = useRef<DragYearHost | null>(null);
-  const stopPlaybackRef = useRef<(() => boolean) | null>(null);
   // レールの外から年を移る口。実体は時刻レールが入れ、移ったことを状態行へ言う。
   const moveTimeRef = useRef<MoveTime | null>(null);
   const moveTime = useCallback<MoveTime>(
@@ -528,58 +524,10 @@ export function App(): JSX.Element {
       sync();
     };
   }, [store]);
-  // 引いている最中にファイルを開いた・新規にした（描画のあとで言う）。
-  const dragCancelledByLoadRef = useRef(false);
-  const loadStartNonceRef = useRef(0);
-  const onLoadActivity = useCallback(
-    (active: boolean): void => {
-      const nonce = store.getState().projectLoadNonce;
-      if (active) {
-        loadStartNonceRef.current = nonce;
-        loadStartedRef.current?.();
-        return;
-      }
-      // 中止か失敗なら反映は無いので、反映の後に出す文は要らない。
-      if (nonce !== loadStartNonceRef.current) return;
-      dragCancelledByLoadRef.current = false;
-      // もう断っていないので、断りの文を残さない。
-      if (statusMessageStore.get()?.text === APP_STRINGS.editRefusedDuringLoad) statusMessageStore.clear();
-    },
-    [store, statusMessageStore],
+  const { onLoadActivity, dragCancelledByLoadRef } = useDocumentLoadGuard(
+    store, registry, statusMessageStore, loadStartedRef,
   );
-  // 読み込み中に断った操作を状態行に出す。確定の経路には、記録の後で成功の文を出すものがあるので、
-  // 同じ処理が終わってから上書きする。
-  useEffect(
-    () =>
-      store.getState().addLoadRefusalListener(() => {
-        queueMicrotask(() => {
-          if (store.getState().documentLoadActive) {
-            statusMessageStore.notice(APP_STRINGS.editRefusedDuringLoad);
-          }
-        });
-      }),
-    [store, statusMessageStore],
-  );
-  useEffect(
-    () =>
-      registry.setDispatchGate((id) => isEditingCommand(id) && store.getState().refuseEditDuringLoad()),
-    [registry, store],
-  );
-  useEffect(
-    () =>
-      setConsistencyProcessGate(() =>
-        store.getState().refuseEditDuringLoad() ? APP_STRINGS.editRefusedDuringLoad : null,
-      ),
-    [store],
-  );
-  const dragLoadNonce = useStore(store, (s) => s.projectLoadNonce);
-  useEffect(() => {
-    if (!dragCancelledByLoadRef.current) return;
-    dragCancelledByLoadRef.current = false;
-    // 読み込みは状態行を消してから結果を出すので、いま出ている文は同じ読み込みのもの。
-    // 上書きせず後ろへ続ける。
-    statusMessageStore.noticeAfter(APP_STRINGS.dragCancelledByProject);
-  }, [dragLoadNonce, statusMessageStore]);
+  const { dragYearHostRef, stopPlaybackRef } = useDragYearHost(statusMessageStore, dragCancelledByLoadRef);
   // 下書きを捨てたときの文。続けて選択を解除したときは、同じ文の後ろへ続ける。
   const selectionDiscardNoticeRef = useRef<string | null>(null);
   // 終了や歴史の錨の作成で選択が変わると、次の描画で下書きの破棄の知らせが届く。それを確定の結果の
@@ -1045,70 +993,7 @@ export function App(): JSX.Element {
     surveyDrawSink,
   } = useToolDrawSinks(rendererRef);
 
-  /**
-   * チェックを付けた地物を地図で強調する。ツールを降りても消えないよう、ツールの層とは別の
-   * 枠（`drawMarked`）に描く。形は確定済みの描画と同じ `leafShapeAt` で求める。
-   */
-  // 根と年を App で購読すると、年を動かすたびに App 全体が描き直しになる。だから
-  // `store.subscribe` で変化を拾う。
-  useEffect(() => {
-    const paint = (): void => {
-      const s = store.getState();
-      rendererRef.current?.drawMarked(
-        buildMarkedHighlight(markedDrawInputs(s.domain, s.currentTime, s.ledger.marked)),
-      );
-    };
-    paint();
-    let lastDomain = store.getState().domain;
-    let lastTime = store.getState().currentTime;
-    return store.subscribe((s) => {
-      if (s.domain === lastDomain && s.currentTime === lastTime) return;
-      const timeMoved = s.currentTime !== lastTime;
-      lastDomain = s.domain;
-      lastTime = s.currentTime;
-      // その年に存在しない地物のチェックを外す。存在しない地物を数えると、表示の件数と、
-      // まとめて直せる件数が食い違う。外した件数は、移動の知らせに上書きされないよう後ろへ続ける
-      // 文として控え、移動の知らせを通らない再生などのために、ここでも出す。
-      if (timeMoved) statusMessageStore.clearMoveTrailers();
-      // 年が同じでも、終了や取り消しで地物が存在しなくなればチェックを外す。状態行には操作の結果が
-      // 出るので、件数では上書きしない。チェックはストアから読む。描画のときの値では、
-      // 別のファイルを開いた直後に前のファイルのチェックを書き戻す。
-      const marked = s.ledger.marked;
-      if (marked.size > 0) {
-        const alive = new Set(featuresAt(s.domain, s.currentTime).map((f) => f.id));
-        const kept = [...marked].filter((id) => alive.has(id));
-        const dropped = marked.size - kept.length;
-        if (dropped > 0) s.setFeatureMarks(kept);
-        if (dropped > 0 && timeMoved) {
-          const text = APP_STRINGS.markDroppedByTime(dropped);
-          noticeAfterRangeClamp(text, s.currentTime);
-          statusMessageStore.stageMoveTrailer(moveTrailerKey(s.currentTime), text);
-        }
-      }
-      // 選択中の地物がこの年に存在しなければ、移動の通知に続けて通知する。再生の 1 コマごとには
-      // 通知しない。
-      if (timeMoved && s.lastTimeChangeSource !== TIME_CHANGE_SOURCE.Playback) {
-        const absent = absentSelectionAt(s.domain, s.selection.activeFeature, s.currentTime, calendar);
-        if (absent !== null) {
-          statusMessageStore.stageMoveTrailer(
-            moveTrailerKey(s.currentTime),
-            absent.merged === undefined
-              ? APP_STRINGS.selectionAbsentAtYear(absent.name, formatTimePoint(s.currentTime))
-              : APP_STRINGS.selectionAbsentMerged(
-                  absent.merged.name,
-                  absent.merged.side,
-                  formatTimePoint(s.currentTime),
-                  formatTimePoint(absent.merged.at),
-                ),
-            // 続けて別の地物を選び直したら、もう当てはまらない。
-            () => store.getState().activeFeature === s.activeFeature,
-          );
-        }
-      }
-      paint();
-    });
-    // チェックが変わったときは React から、根か年が変わったときは購読から描き直す。
-  }, [store, markedFeatures, statusMessageStore, noticeAfterRangeClamp, calendar]);
+  useMarkedHighlight(store, markedFeatures, rendererRef, statusMessageStore, noticeAfterRangeClamp, calendar);
 
   // ツールの層へ渡すカメラ操作のインターフェース。ref を通して参照するため参照は固定で、地図の
   // マウント前は何もしない。
@@ -1194,63 +1079,6 @@ export function App(): JSX.Element {
     statusMessageStore.failure(editRejectionMessage(rejected));
   };
 
-  dragYearHostRef.current = {
-    pressBegan: () => {
-      if (stopPlaybackRef.current?.() === true) {
-        statusMessageStore.notice(APP_STRINGS.dragStoppedPlayback);
-      }
-    },
-    timeMoveRefused: (source) => {
-      // 引いている最中に再生を始めた（Space・ボタン）。最初の 1 コマで止める。
-      if (source === TIME_CHANGE_SOURCE.Playback && stopPlaybackRef.current?.() === true) {
-        statusMessageStore.notice(APP_STRINGS.dragStoppedPlayback);
-        return;
-      }
-      statusMessageStore.refusalKeepingAction(APP_STRINGS.dragHoldsTime);
-    },
-    cancelled: (cause, time) => {
-      // ストアへの書き込みの途中で呼ばれ、結果の文（「元に戻しました」など）はこの後に出る。
-      // 上書きされないよう、いまの処理が終わってから後ろへ続ける。
-      const sayAfterResult = (text: string): void => {
-        const before = statusMessageStore.get();
-        queueMicrotask(() => {
-          const now = statusMessageStore.get();
-          if (now === null || now === before) {
-            statusMessageStore.notice(text);
-            return;
-          }
-          const lead = now.text.endsWith(SENTENCE_END) ? now.text : `${now.text}${SENTENCE_END}`;
-          statusMessageStore.notice(`${lead}${text}`);
-        });
-      };
-      switch (cause) {
-        case DRAG_CANCEL_CAUSE.Time:
-          sayAfterResult(APP_STRINGS.dragCancelledByRange(formatTimePoint(time)));
-          return;
-        case DRAG_CANCEL_CAUSE.Project:
-          // 読み込みは反映の直後に状態行を消すので、描画の後で言う。
-          dragCancelledByLoadRef.current = true;
-          return;
-        case DRAG_CANCEL_CAUSE.LoadStarted:
-          // いま言い、反映まで進むと状態行が消えるので、もう一度言う。
-          statusMessageStore.notice(APP_STRINGS.dragCancelledByLoadStart);
-          dragCancelledByLoadRef.current = true;
-          return;
-        case DRAG_CANCEL_CAUSE.Document:
-          sayAfterResult(APP_STRINGS.dragCancelledByDocument);
-          return;
-        case DRAG_CANCEL_CAUSE.Board:
-          statusMessageStore.notice(APP_STRINGS.dragCancelledByBoard);
-          return;
-        case DRAG_CANCEL_CAUSE.WindowLeft:
-          statusMessageStore.notice(APP_STRINGS.dragCancelledByWindowLeft);
-          return;
-        case DRAG_CANCEL_CAUSE.LostRelease:
-          statusMessageStore.notice(APP_STRINGS.dragCancelledByLostRelease);
-          return;
-      }
-    },
-  };
   announceEdgeAddUnmovedRef.current = (ownerIsLine: boolean): void => {
     // 線の辺には「隣の地物の中へは引けない」の話が無い。
     statusMessageStore.failure(ownerIsLine ? APP_STRINGS.edgeAddNotPlacedLine : APP_STRINGS.edgeAddNotPlaced);
@@ -2275,39 +2103,7 @@ export function App(): JSX.Element {
     });
   }, [addDraftStore, focusPropertyTab]);
 
-  // ツールをキーボードで選ぶ（対応は `tools.ts` の `TOOL_KEY_COMMANDS`）。閲覧だけのときは
-  // `EDITING_COMMANDS` の判定で止め、理由を出す。同じツールをもう一度選んでも何もしない。
-  // 解除すると、描きかけの最中に同じキーを押して下書きを捨ててしまう。
-  useEffect(() => {
-    for (const c of TOOL_KEY_COMMANDS) {
-      registry.register(c.commandId, {
-        run: () => {
-          const s = store.getState();
-          if (s.activeTool === c.tool) return;
-          // モードはツールから決まる。先に `setMode` を呼ぶと、ツールが外れる。
-          s.setActiveTool(c.tool);
-        },
-        onRefused: reportViewOnlyRefusal,
-      });
-    }
-    return () => {
-      for (const c of TOOL_KEY_COMMANDS) registry.unregister(c.commandId);
-    };
-  }, [registry, store, reportViewOnlyRefusal]);
-
-  // `U` で測量を始める・終える。閲覧だけのときも使える。地図にフォーカスがあるときだけ効き、
-  // 押し続けても繰り返さない。
-  useEffect(() => {
-    registry.register(COMMAND_ID.ToolsSurvey, {
-      run: () => {
-        const s = store.getState();
-        if (s.survey.active) s.surveyDisable();
-        // 測量を始めるとツールが外れる。描きかけや入力があれば先に聞く。
-        else s.runAfterDraftSettled(() => store.getState().surveyEnable(), false, 'action');
-      },
-    });
-    return () => registry.unregister(COMMAND_ID.ToolsSurvey);
-  }, [registry, store]);
+  useToolCommands(registry, store, reportViewOnlyRefusal);
 
   return (
     // 描画中の例外を捕らえ、ログに残して代わりの画面を出す。React の外の例外は、上のグローバルな
