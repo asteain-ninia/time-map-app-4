@@ -157,10 +157,10 @@ describe('clampZoom (single clamp boundary — finite guarantee)', () => {
     // Before the fix `NaN < min` and `NaN > max` were both false, so clampZoom
     // returned NaN unchanged, which then propagated into a NaN camera center via
     // zoomAtCursor. The clamp must yield a FINITE bound instead.
-    // A non-finite target is resolved by its SIGN, not blindly to `min`: the old
-    // "always min" behaviour silently REVERSED an extreme wheel zoom-IN (whose
-    // factor overflowed `camera.zoom * factor` to +∞) into a full zoom-OUT
-    // (bughunt). +∞ is above every finite bound → upper; -∞ below every finite
+    // A non-finite target is resolved by its SIGN, not blindly to `min`: an
+    // "always min" behaviour would silently REVERSE an extreme wheel zoom-IN
+    // (whose factor overflowed `camera.zoom * factor` to +∞) into a full
+    // zoom-OUT. +∞ is above every finite bound → upper; -∞ below every finite
     // bound → lower; NaN is positionless → lower (conservative default).
     expect(clampZoom(Number.NaN, DEFAULT_ZOOM_RANGE)).toBe(DEFAULT_ZOOM_RANGE.minZoom);
     expect(clampZoom(Number.POSITIVE_INFINITY, DEFAULT_ZOOM_RANGE)).toBe(
@@ -379,7 +379,7 @@ describe('wrapTurnsForLonSpan (HB-14 — per-primitive turns for continuous long
   });
 
   it('returns [0] (does not hang) for a non-finite centerLon', () => {
-    // Regression: a non-finite center yields non-finite turn bounds and the enumeration
+    // A non-finite center yields non-finite turn bounds and the enumeration
     // loop would never terminate. The 1s timeout fails (rather than hangs the suite).
     for (const bad of [Infinity, -Infinity, NaN]) {
       const cam: Camera = { centerLon: bad, centerLat: 0, zoom: 10 };
@@ -388,7 +388,7 @@ describe('wrapTurnsForLonSpan (HB-14 — per-primitive turns for continuous long
   }, 1000);
 
   it('returns [0] (does not hang) for a finite but out-of-safe-integer-magnitude centerLon (REGRESSION)', () => {
-    // Bughunt: a finite ~1e20 centerLon makes the
+    // A finite ~1e20 centerLon makes the
     // turn bounds exceed safe-integer precision, where `t += 1` never advances. The
     // magnitude guard must bail to [0].
     const cam: Camera = { centerLon: 1e20, centerLat: 0, zoom: 10 };

@@ -175,7 +175,7 @@ describe('display pipeline: focus deep-dives only the vertical region (FR-43)', 
 
 // =============================================================================
 // 3. perf wiring: the precomputed depth map is reused, not re-walked per feature
-//    (bughunt3 regression — double O(n) depth traversal).
+//    (re-walking per feature would be a double O(n) depth traversal).
 // =============================================================================
 describe('display pipeline: a single O(n) depth pass feeds the whole call', () => {
   // Build a chain-shaped forest A -> B -> C -> ... of `n` features. This is the

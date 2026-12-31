@@ -1,6 +1,6 @@
-// HB3-9 regression: the edit-handles render layer (FR-87 / FR-17). Locks that a
-// resolved domain `EditHandles` set is turned into screen-fixed `HandlePrimitive`s — the
-// render接続 that was missing (computeHandles had NO render consumer, 診断 HB3-9).
+// HB3-9: the edit-handles render layer (FR-87 / FR-17). Locks that a
+// resolved domain `EditHandles` set is turned into screen-fixed `HandlePrimitive`s —
+// without this render接続, computeHandles would have no render consumer.
 
 import { describe, expect, it } from 'vitest';
 

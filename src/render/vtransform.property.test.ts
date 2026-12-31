@@ -93,7 +93,7 @@ describe('property: cursor-anchored zoom (受け入れ基準 2)', () => {
                 // The longitude axis is a continuous (unbounded) scalar, so the
                 // cursor-anchored invariant holds unconditionally on x.
                 expect(screenAfter.x).toBeCloseTo(cursor.x, 2);
-                // Latitude is now bounded to the world's [−90, 90] (bughunt2 clampLat):
+                // Latitude is bounded to the world's [−90, 90] (clampLat):
                 // at a small zoom the cursor can point at a world latitude beyond the
                 // pole, and keeping it under the cursor would require a center past ±90.
                 // The clamp deliberately wins there (a center past the pole scrolls the
