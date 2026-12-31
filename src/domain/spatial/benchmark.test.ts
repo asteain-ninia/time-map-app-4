@@ -1,7 +1,7 @@
 // U10 measurement harness — criterion 5 (NFR 5.2): exclusion detection on a
 // 5,000-terminal synthetic dataset runs in a realistic time, and the indexed
-// detector's geometric-predicate call count is dramatically lower than the naive
-// all-pairs reference. Run as a normal Vitest test so `npm run test` exercises
+// detector's candidate-visit and geometric-predicate call counts are dramatically
+// lower than the naive all-pairs reference. Run as a normal Vitest test so `npm run test` exercises
 // it; timings are recorded to the console (not asserted, since wall-clock varies
 // by machine — 教訓1.7: keep a measurable indicator, assert the structural win).
 
@@ -44,19 +44,24 @@ describe('criterion 5: 5,000-terminal scale measurement (NFR 5.2)', () => {
     const n = 5000;
     const terminals = syntheticTerminals(n);
     const counter: PredicateCounter = { count: 0 };
+    let candidateCount = 0;
 
     const start = performance.now();
-    detectTerminalOverlaps(terminals, { seamTurns: [0], counter });
+    detectTerminalOverlaps(terminals, {
+      seamTurns: [0], counter, onlyPair: () => { candidateCount += 1; return true; },
+    });
     const elapsedMs = performance.now() - start;
 
     const allPairs = (n * (n - 1)) / 2; // 12,497,500
-    // The structural win: candidate narrowing keeps predicate calls a tiny
-    // fraction of the all-pairs count (grid is sparse, so ~O(n)).
+    // 候補を絞らず全組の外接矩形を再検査しても積の回数は増えない。索引の後、再検査より前に
+    // 通る onlyPair で、実際に処理する組の数も測る（絞り込みを加えないよう常に true）。
+    expect(candidateCount).toBeGreaterThan(0);
+    expect(candidateCount, '索引から来た組の数').toBeLessThanOrEqual(n * 4);
     expect(counter.count).toBeLessThan(allPairs / 100);
 
     // Recorded, not asserted (machine-dependent). NFR 5.2 wants "realistic time".
     console.log(
-      `[U10 bench] n=${n} indexed: ${elapsedMs.toFixed(1)}ms, predicateCalls=${counter.count} (allPairs=${allPairs})`,
+      `[U10 bench] n=${n} indexed: ${elapsedMs.toFixed(1)}ms, candidateVisits=${candidateCount}, predicateCalls=${counter.count} (allPairs=${allPairs})`,
     );
   });
 
@@ -69,8 +74,11 @@ describe('criterion 5: 5,000-terminal scale measurement (NFR 5.2)', () => {
     const idxCounter: PredicateCounter = { count: 0 };
     const naiveCounter: PredicateCounter = { count: 0 };
 
+    let candidateCount = 0;
     const tIdx0 = performance.now();
-    const indexed = detectTerminalOverlaps(terminals, { seamTurns: [0], counter: idxCounter });
+    const indexed = detectTerminalOverlaps(terminals, {
+      seamTurns: [0], counter: idxCounter, onlyPair: () => { candidateCount += 1; return true; },
+    });
     const tIdx = performance.now() - tIdx0;
 
     const tNaive0 = performance.now();
@@ -85,9 +93,11 @@ describe('criterion 5: 5,000-terminal scale measurement (NFR 5.2)', () => {
     expect(idxCounter.count).toBeGreaterThan(0);
     // ...yet the indexed run calls the costly predicate far less than all-pairs.
     expect(idxCounter.count).toBeLessThan(naiveCounter.count);
+    expect(candidateCount).toBeGreaterThanOrEqual(idxCounter.count);
+    expect(candidateCount, '索引から来た組の数').toBeLessThanOrEqual(n * 4);
 
     console.log(
-      `[U10 bench] n=${n} indexed=${tIdx.toFixed(1)}ms/${idxCounter.count} calls vs naive=${tNaive.toFixed(1)}ms/${naiveCounter.count} calls`,
+      `[U10 bench] n=${n} indexed=${tIdx.toFixed(1)}ms/${candidateCount} candidates/${idxCounter.count} calls vs naive=${tNaive.toFixed(1)}ms/${naiveCounter.count} calls`,
     );
   });
 });
