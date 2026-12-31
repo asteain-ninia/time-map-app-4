@@ -1,7 +1,7 @@
 // 鍵盤の持ち主（`focusOwner`）の導出と、そこから決まる「何が通るか」（設計書 §D.1 / §D.4）。
 //
-// 旧実装は 11 項目を手で OR した 1 つの真偽値だったので、**足すたびに 3 か所を同時に
-// 直す必要があり、実際に穴が空いていた**（道具を選んだだけで Ctrl+Z・Delete・Escape・
+// 11 項目を手で OR した 1 つの真偽値にすると、**項目を足すたびに 3 か所を同時に
+// 直す必要があり、直し漏らすと穴が空く**（道具を選んだだけで Ctrl+Z・Delete・Escape・
 // 右クリックが全部止まる）。ここで固定するのは 2 つ:
 //   1. **順序**（いちばん前にあるものが持つ）。同時に開いていても迷わない。
 //   2. **持ち主ごとの可否の表**。特に「右クリックはダイアログのときだけ止まる」。
@@ -49,8 +49,8 @@ describe('鍵盤の持ち主の導出（設計書 §D.1）', () => {
   });
 
   it('いちばん前にあるものが持つ（同時に開いていても迷わない）', () => {
-    // 全部開いている → モーダル。旧版はここが手書きの OR なので、順序は
-    // 「たまたま先に書いた条件」で決まっていた。
+    // 全部開いている → モーダル。順序は明示した優先順位で決める（条件を書いた順に
+    // 依存させると、同時に開いたときに持ち主が読み取れなくなる）。
     const all = {
       modalOpen: true,
       popoverOpen: true,
@@ -88,24 +88,24 @@ describe('持ち主ごとに何が通るか（設計書 §D.4 の表）', () => 
     expect(suspendsShortcuts(FOCUS_OWNER.Popover)).toBe(true);
     expect(suspendsShortcuts(FOCUS_OWNER.ToolDrawing)).toBe(true);
     // 文字入力は `focus-guard` が担当する（ここで二重に止めると、入力途中の文字がない欄で Ctrl+Z を
-    // 通す増分 4 の緩和が効かなくなる）。
+    // 通す緩和が効かなくなる）。
     expect(suspendsShortcuts(FOCUS_OWNER.Text)).toBe(false);
     expect(suspendsShortcuts(FOCUS_OWNER.Map)).toBe(false);
     expect(suspendsShortcuts(FOCUS_OWNER.None)).toBe(false);
   });
 
   it('**右クリックはダイアログのときだけ止まる**（道具を持っていても開ける）', () => {
-    // 設計書 §I.3 の原則①。旧版はキーボード入力と同じ真偽値を使い回していたため、ツール選択中は右
-    // クリックが効かなかった。
+    // 設計書 §I.3 の原則①。キーボード入力と同じ真偽値を使い回すと、ツール選択中は右
+    // クリックが効かなくなる。
     for (const owner of ALL_OWNERS) {
       expect(suspendsContextMenu(owner), owner).toBe(owner === FOCUS_OWNER.Modal);
     }
   });
 
   it('断り文を出すのはダイアログ・板・道具の下書きのとき', () => {
-    // 増分 5 の手直し A4: ポップオーバーを足した。板を開いたまま Delete / Ctrl+S を
-    // 押すと止まるだけで理由が出ず、「押しても何も起きない」に見えていた。
-    // B141: 道具の下書きを足した。分けるの線を引いている最中の U が黙って止まっていた。
+    // ポップオーバーも断り文の対象にする。対象にしないと、板を開いたまま Delete / Ctrl+S を
+    // 押しても止まるだけで理由が出ず、「押しても何も起きない」に見える。
+    // B141: 道具の下書きも対象にする。しないと、分けるの線を引いている最中の U が黙って止まる。
     for (const owner of ALL_OWNERS) {
       expect(explainsRefusal(owner), owner).toBe(
         owner === FOCUS_OWNER.Modal ||
@@ -128,8 +128,8 @@ describe('持ち主ごとに何が通るか（設計書 §D.4 の表）', () => 
   it('B141 の手直し: 道具が受けるかは打鍵の組み合わせで決める（分けるは Ctrl+Z だけを受ける）', () => {
     const tool = FOCUS_OWNER.ToolDrawing;
     const knife = [DRAFTING_TOOL.Knife];
-    // やり直し（Ctrl+Y・Ctrl+Shift+Z）はどの道具も受けない（`isToolUndoKey`）。以前は Ctrl+Y が
-    // 黙って何も起きなかった。断る。
+    // やり直し（Ctrl+Y・Ctrl+Shift+Z）はどの道具も受けない（`isToolUndoKey`）。断らないと
+    // Ctrl+Y が黙って何も起きないように見える。断る。
     expect(shortcutRefusalOf(tool, COMMAND_ID.EditRedo, key('Z', true, true), knife)).toBe(SHORTCUT_REFUSAL.Tool);
     expect(shortcutRefusalOf(tool, COMMAND_ID.EditRedo, key('y', true), knife)).toBe(SHORTCUT_REFUSAL.Tool);
     // 測るは点を戻さないので、測っている最中の Ctrl+Z も断る。
@@ -177,7 +177,7 @@ describe('持ち主ごとに何が通るか（設計書 §D.4 の表）', () => 
 
   it('確定した直後は地図が持つ ＝ Ctrl+Z が必ず効く（設計書 §D.4）', () => {
     // 確定すると下書きは空になり、板も閉じる。**「道具を構えたまま」でも持ち主は
-    // 地図に戻る**のがこの設計の要点で、旧版は「道具を構えている」だけで降りていた。
+    // 地図に戻る**のがこの設計の要点で、「道具を構えている」だけで判定すると戻らない。
     const afterCommit = { ...NOTHING, toolDrawing: false };
     expect(deriveFocusOwner(afterCommit)).toBe(FOCUS_OWNER.Map);
     expect(suspendsShortcuts(deriveFocusOwner(afterCommit))).toBe(false);

@@ -4,12 +4,12 @@
 // **なぜ CSS を直接読むのか**: K-3 が守りたいのは「選択のたびに帯の寸法が動いて地図が上下に
 // ずれない」こと。ところが jsdom はレイアウトを持たず `getBoundingClientRect()` が常に
 // 0 を返すので、コンポーネントテストで px を測ると中身が何であっても一致し、**常に緑の
-// テスト**になる（設計書 §O の B-13 が指摘した失敗の型そのもの）。そこで
+// テスト**になる（設計書 §O の B-13 の失敗の型そのもの）。そこで
 // `add/add-input-layout.test.tsx` と同じ作法で、寸法ロジックの単一真実源である CSS の
 // 宣言そのものを読む。実寸での検査は E2E（`e2e/option-bar.spec.ts`）が担う。
 //
 // ここが赤くなるのは「固定幅の枠に入れて中身だけ差し替える」という守り方が崩れたときで、
-// 具体的には ①行の高さが可変になった ②`flex-wrap` が復活した ③区画が伸縮するように
+// 具体的には ①行の高さが可変になった ②`flex-wrap` が `wrap` になった ③区画が伸縮するように
 // なった ④`overflow: hidden` が外れて中身が枠を押し広げられるようになった、の 4 つ。
 
 import { fileURLToPath } from 'node:url';
@@ -59,7 +59,7 @@ describe('オプションバーの寸法契約（K-3, 設計書 §C.4 / §B.4）
   it('行は 40px 固定・折り返さない・はみ出さない', () => {
     const bar = ruleBody('.option-bar');
     expect(decl(bar, 'display')).toBe('flex');
-    // 高さが固定でないと、中身が増えた瞬間に地図の上端が下がる（§1.3 の事故）。
+    // 高さが固定でないと、中身が増えた瞬間に地図の上端が下がる（現状分析 §1.3）。
     // 値はシェルの変数 1 か所に置き、行そのものと帯の両方が読む。
     expect(decl(bar, 'height')).toBe('var(--shell-optionbar-h)');
     expect(decl(ruleBody('.app-shell'), '--shell-optionbar-h')).toBe('40px');
@@ -79,25 +79,23 @@ describe('オプションバーの寸法契約（K-3, 設計書 §C.4 / §B.4）
 
   it('伸縮するのは「次の一手」だけで、設定欄は縮まない（畳みの予算をそのまま嵌めるため）', () => {
     expect(decl(ruleBody('.option-bar__next'), 'flex')).toBe('1 1 auto');
-    // **設定欄は縮まない**（増分 5 の手直し 2 回目）。旧版の `0 1 auto` は「次の一手」と
-    // 基準幅に比例して縮み合うので、畳みの予算（「次の一手」に 160px を見込む）と実寸が
-    // ずれ、いちばん右の「≫」が欄の外へこぼれた。縮まない区画にしたうえで、予算を
-    // `max-width` として `OptionBar.tsx` が嵌める。ここが `0 1 auto` に戻ると再発する。
+    // **設定欄は縮まない**。`0 1 auto` にすると「次の一手」と基準幅に比例して縮み合うので、
+    // 畳みの予算（「次の一手」に 160px を見込む）と実寸がずれ、いちばん右の「≫」が欄の外へ
+    // こぼれる。縮まない区画にしたうえで、予算を `max-width` として `OptionBar.tsx` が嵌める。
     expect(decl(ruleBody('.option-bar__settings'), 'flex')).toBe('0 0 auto');
   });
 
   it('設定欄には下限がある（「次の一手」が長くても部品 2 個ぶんは読める）', () => {
-    // 実測で捕まえた潰れ: 「次の一手」に長い拒否理由を入れると、`flex: 0 1 auto` の
-    // 設定欄が縮む側に回り、72px → 35px まで潰れて「吸着 ▾」が読めなくなった。
-    // 共有規則の `min-width: 0`（次項）をこの規則で上書きして下限を切る。ここが 0 に
-    // 戻ると同じ潰れが再発する。縮む役は `min-width: 0` のままの「次の一手」が持つ。
+    // 「次の一手」に長い拒否理由を入れると、`flex: 0 1 auto` の設定欄が縮む側に回り、
+    // 72px → 35px まで潰れて「吸着 ▾」が読めなくなる。共有規則の `min-width: 0`（次項）を
+    // この規則で上書きして下限を切る。縮む役は `min-width: 0` のままの「次の一手」が持つ。
     //
-    // 下限は **いま実際に載っている 2 部品**（吸着 ▾ と［1 つ戻す］）が並ぶ幅で決める
-    // （増分 3 の手直し C1）。1 部品ぶん（72px）だと［1 つ戻す］が切り落とされた。
+    // 下限は **実際に載っている 2 部品**（吸着 ▾ と［1 つ戻す］）が並ぶ幅で決める。
+    // 1 部品ぶん（72px）だと［1 つ戻す］が切り落とされる。
     expect(decl(ruleBody('.option-bar__settings'), 'min-width')).toBe('136px');
     // 縮小するのは「次の一手」である。**0 でなければならない**（共有規則の `min-width: 0`
-    // をそのまま、または明示的に 0 で書く）。増分 4 の手直し E1 で、この枠は「文 ＋ ボタン」の flex
-    // になったので、下限 0 をこの規則にも明示している。
+    // をそのまま、または明示的に 0 で書く）。この枠は「文 ＋ ボタン」の flex なので、
+    // 下限 0 をこの規則にも明示している。
     expect(decl(ruleBody('.option-bar__next'), 'min-width') ?? '0').toBe('0');
   });
 
@@ -159,10 +157,10 @@ describe('状態行の寸法契約（K-3 と同じ規則, 設計書 §C.8）', (
 
 describe('シェルの行割り（オプションバーは地図セルの外のシェル行, K-4 / 結合点 #1）', () => {
   it('.app-shell は 5 行で、アプリバー・オプションバー・状態行の高さが固定（増分 5a）', () => {
-    // **窓幅を変えても地図セルの上端が動かない**ことの単一真実源。アプリバーが `auto`
-    // だった頃は、中身が増えるたびに 54 → 81.2 → 149.2px と段が増え、地図の上端が
-    // 最大 95px 飛んだ（現状分析 §1.3）。**増分 6 で時刻レールも固定（112px）にした** ――
-    // これで 5 行のうち可変なのはオプションバー行（渡さなければ潰れる）と主行だけになる。
+    // **窓幅を変えても地図セルの上端が動かない**ことの単一真実源。アプリバーを `auto` に
+    // すると、中身が増えるたびに 54 → 81.2 → 149.2px と段が増え、地図の上端が最大 95px
+    // 飛ぶ（現状分析 §1.3）。時刻レールも固定（112px）なので、5 行のうち可変なのは
+    // オプションバー行（渡さなければ潰れる）と主行だけになる。
     expect(decl(ruleBody('.app-shell'), 'grid-template-rows')).toBe(
       'var(--shell-appbar-h) auto minmax(0, 1fr) var(--shell-timeline-h) var(--shell-status-h)',
     );
@@ -205,8 +203,7 @@ describe('シェルの行割り（オプションバーは地図セルの外の�
 
   it('列は minmax(0, 1fr) — 行の中身が列幅（＝地図セルの幅）に効かない', () => {
     // `1fr` のままだと、折り返さない長い文字列を含む行が 1 行あるだけで列がウィンドウ幅を超えて
-    // 広がり、地図セルまで一緒に広がる（実測: 940px → 2,254px、上端 y も 121 → 72）。K-3 の
-    // 自動検査（e2e/option-bar.spec.ts）が実際にこれを検出した。
+    // 広がり、地図セルまで一緒に広がる（940px → 2,254px、上端 y も 121 → 72）。
     expect(decl(ruleBody('.app-shell'), 'grid-template-columns')).toBe('minmax(0, 1fr)');
     const optionRow = ruleBody('.app-shell__optionbar');
     expect(decl(optionRow, 'min-width')).toBe('0');
@@ -244,9 +241,9 @@ describe('シェルの行割り（オプションバーは地図セルの外の�
 
 describe('アプリバーの素性表示と主行の列（K-3 / B1 / B2）', () => {
   it('素性表示は固定幅（中身の長さで占有幅が変わらない）', () => {
-    // **未保存の印が付いた瞬間に地図が 34px 飛んだ**（窓幅 1340 / 1500 で実測）。
-    // 原因は素性表示が `flex: 0 0 auto` ＋ `max-width` で、実幅が中身で変わったこと。
-    // 中身が変わっても占有幅が動かない = 上部バーの折り返し段数が中身で変わらない。
+    // 素性表示を `flex: 0 0 auto` ＋ `max-width` にすると実幅が中身で変わり、**未保存の印が
+    // 付いた瞬間に地図が 34px 飛ぶ**（窓幅 1340 / 1500）。中身が変わっても占有幅が動かない
+    // = 上部バーの折り返し段数が中身で変わらない。
     const identity = ruleBody('.app-identity');
     expect(decl(identity, 'flex')).toBe('0 0 var(--shell-identity-w)');
     expect(decl(identity, 'width')).toBe('var(--shell-identity-w)');
@@ -266,9 +263,9 @@ describe('アプリバーの素性表示と主行の列（K-3 / B1 / B2）', () 
   });
 
   it('主行の中央列は minmax(0, 1fr)、両脇のセルに min-width の下限を書かない', () => {
-    // **「プロパティ」タブを押すと画面全体が 0.8px 左へずれて戻らなかった**（実測、
-    // devicePixelRatio 1.25）。列が `1fr` で、各セルに書かれた `min-width` のほうが
-    // 下限として効き、行の合計が窓幅 1280 → 1280.8px になっていた（開発ガイド §5.50）。
+    // 列を `1fr` にして各セルに `min-width` を書くと、そのほうが下限として効き、行の合計が
+    // 窓幅 1280 → 1280.8px になって、**「プロパティ」タブを押すと画面全体が 0.8px 左へずれて
+    // 戻らない**（devicePixelRatio 1.25、開発ガイド §5.50）。
     expect(decl(ruleBody('.app-shell__main'), 'grid-template-columns')).toBe(
       'var(--shell-toolbar-w) minmax(0, 1fr) var(--shell-sidebar-w)',
     );
@@ -281,7 +278,7 @@ describe('アプリバーの素性表示と主行の列（K-3 / B1 / B2）', () 
 describe('右パネルの上段は、中の器がスクロールする（教訓 5.61 / 5.62）', () => {
   it('上段（地物一覧）の器はスクロールしない', () => {
     // 一覧は内部に `.ledger__scroller` を持つ。外側にもう 1 つスクロール領域を作ると、行が
-    // 存在するのに表示領域の外に出てしまう（既定のウィンドウサイズで 1 行も見えなかった原因）。
+    // 存在するのに表示領域の外に出てしまう（既定のウィンドウサイズでは 1 行も見えなくなる）。
     expect(
       decl(ruleBody(".sidebar__panel[data-testid='sidebar-panel-list'] > .sidebar__panel-body"), 'overflow-y'),
     ).toBe('hidden');
@@ -325,7 +322,7 @@ describe('狭い窓での状態行（D2 — 最小窓で「直前の結果」が
 });
 
 // ---------------------------------------------------------------------------
-// 増分 5 の手直し D — シェルの寸法と畳み
+// シェルの寸法と畳み
 // ---------------------------------------------------------------------------
 
 describe('鍵はアプリバー右端の 96px 固定枠（手直し D1 / 設計書 §C.1 の 4）', () => {
@@ -373,12 +370,12 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     );
     const railW = px(decl(ruleBody('.app-shell'), '--shell-toolbar-w'), '--shell-toolbar-w');
     const textWidth = railW - 1 - railSide * 2 - btnSide * 2 - 2;
-    // 実測: 「◎ 穴・飛び地」は 75.3px（4px 余白では 70px しか無く 5px 切れた）。
+    // 「◎ 穴・飛び地」の文字幅は 75.3px で、4px 余白では 70px しか無く 5px 切れる。
     expect(textWidth).toBeGreaterThanOrEqual(77);
   });
 
   it('窓が低くて縦スクロール条（約 15px）が出る間は、レールを広げて名前が入る幅を残す', () => {
-    // 条を出す裁定（2026-11-08）。B476: 低い窓でも 690px なら収まり、689px 以下では送れる。
+    // 縦スクロール条は隠さず出す。B476: 低い窓でも 690px なら収まり、689px 以下では送れる。
     const block = mediaBlock('max-height: 689px');
     // 幅の変数は **.app-shell に** 置く（grid 列とオーバーレイの橋が読む）。別の規則へ移すと効かない。
     const railW = px(decl(ruleBody('.app-shell', block), '--shell-toolbar-w'), '低い窓の --shell-toolbar-w');
@@ -412,17 +409,17 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     const SCROLLBAR = 15;
     const textWidth = railW - 1 - railSide * 2 - btnSide * 2 - 2 - SCROLLBAR;
     expect(textWidth).toBeGreaterThanOrEqual(76); // 75.3px を切り上げた値
-    // 条を隠す宣言（2026-11-08 の前の手当て）は戻さない。
+    // 条を隠す宣言（`scrollbar-width`）は置かない。
     expect(decl(ruleBody('.app-shell__toolbar'), 'scrollbar-width')).toBeUndefined();
   });
 
   it('道具のボタンは padding と枠線を高さの内側に入れる（border-box）', () => {
-    // **これが手直し D2 の本体である。** `box-sizing` が既定（content-box）だと
-    // `min-height: 36px` は「中身だけで 36px」の意味になり、実物は 36 ＋ padding 8 ＋
-    // 枠線 2 ＝ 46px になる。12 個で 120px の差になり、既定の窓でもレールがあふれた。
+    // **ここが要点である。** `box-sizing` が既定（content-box）だと `min-height: 36px` は
+    // 「中身だけで 36px」の意味になり、実物は 36 ＋ padding 8 ＋ 枠線 2 ＝ 46px になる。
+    // 12 個で 120px の差になり、既定の窓でもレールがあふれる。
     const button = ruleBody('.toolbar button');
     expect(decl(button, 'box-sizing')).toBe('border-box');
-    // 設計書 §C.3 の既定（36px。B56 で暫定の 32px から戻した）。
+    // 設計書 §C.3 の既定（36px、B56）。
     expect(decl(button, 'min-height')).toBe('36px');
   });
 
@@ -588,13 +585,13 @@ describe('時刻レールの寸法契約（設計書 §C.7。増分 6）', () =>
 
   it('まとまりは中身の最小幅で押し広がらない（`min-width: 0`）', () => {
     // 既定の `min-width: auto` は「中身の最小幅」を下限にするので、`flex-basis` を
-    // 書いても中身が広ければそちらが勝つ。実際にステップ単位が 76px の予算に対して
-    // 100.8px を占めていた（教訓 5.74 の「嵌めたつもり」）。
+    // 書いても中身が広ければそちらが勝つ。ステップ単位は 76px の予算に対して 100.8px を
+    // 占める（教訓 5.74 の「嵌めたつもり」）。
     expect(decl(ruleBody('.rail__group'), 'min-width')).toBe('0');
   });
 
   it('再生ボタンは「再生」⇄「一時停止」で幅が変わらない', () => {
-    // 字数が違うので、幅を固定しないと押すだけで操作列の幅が 23.5px 動く（実測）。
+    // 字数が違うので、幅を固定しないと押すだけで操作列の幅が 23.5px 動く。
     const button = ruleBody('.timeline-playback__button');
     expect(px(decl(button, 'width'), '再生ボタンの width')).toBeGreaterThan(0);
   });
@@ -611,8 +608,8 @@ describe('時刻レールの寸法契約（設計書 §C.7。増分 6）', () =>
   });
 
   it('束の吹き出しも画面座標で置く（帯の `overflow: hidden` で切れない）', () => {
-    // `absolute` に戻すと、帯の子として上へ伸びたぶんが切り落とされ、**中の行が
-    // 押せなくなる**（実際に一度そうなった）。押せるのは中のボタンだけ（N-01）。
+    // `absolute` にすると、帯の子として上へ伸びたぶんが切り落とされ、**中の行が
+    // 押せなくなる**。押せるのは中のボタンだけ（N-01）。
     const bundle = ruleBody('.rail__bundle');
     expect(decl(bundle, 'position')).toBe('fixed');
     expect(decl(bundle, 'pointer-events')).toBe('none');
@@ -671,7 +668,7 @@ describe('初回起動のガイド（FR-118 / 設計書 §H.3。増分 6）', ()
   });
 
   it('上端はオプションバーの下で止まり、入り切らない手順だけを巻き取る（B598）', () => {
-    // 下端で留めるだけだと、800×600 の窓では題名が窓の上へ出て、アプリバーの編集ロックも覆った。
+    // 下端で留めるだけだと、800×600 の窓では題名が窓の上へ出て、アプリバーの編集ロックも覆う。
     // 高さの上限は、右サイドバーの列の高さ（窓からアプリバー・オプションバー・時間軸・ステータスバーを引いた残り）
     // から上下の 12px を引いた値。実寸は `e2e/b598-first-run-guide-fits.spec.ts` が測る。
     const box = ruleBody('.first-run-guide');
