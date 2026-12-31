@@ -7,6 +7,7 @@ import {
   ZOOM_LIMIT_CEIL as DOMAIN_ZOOM_LIMIT_CEIL,
   ZOOM_LIMIT_FLOOR as DOMAIN_ZOOM_LIMIT_FLOOR,
 } from '../../domain/persistence/settings-constraints';
+import type { UiProjectSettings } from '../../domain/persistence/schema';
 import { DEFAULT_APP_PREFS } from '../../shell/ipc/contract';
 import { type TimePoint, timePointYear } from '../../domain/time/time-point';
 
@@ -22,43 +23,8 @@ export const SETTINGS_SCOPE = {
 
 export type SettingsScope = (typeof SETTINGS_SCOPE)[keyof typeof SETTINGS_SCOPE];
 
-/** 色（16 進の文字列）。正しいかは、読み込むときに調べる。 */
-export type ColorHex = string;
-
-/** プロジェクトの設定。 */
-export interface ProjectSettings {
-  readonly projectName: string;
-  readonly projectDescription: string;
-  /** 赤道の長さ（km）。 */
-  readonly equatorLengthKm: number;
-  /** 扁平率。0 は完全な球。 */
-  readonly flattening: number;
-  /** 時間軸の範囲の始まり（年。この年を含む。負もある）。 */
-  readonly timelineMinYear: number;
-  /** 時間軸の範囲の終わり（年。この年を含む）。 */
-  readonly timelineMaxYear: number;
-  /** グリッドを出すか。 */
-  readonly gridVisible: boolean;
-  /** グリッドの間隔（度）。 */
-  readonly gridSpacingDeg: number;
-  readonly gridColor: ColorHex;
-  /** グリッドの不透明度（0〜1）。 */
-  readonly gridOpacity: number;
-  /** 背景地図の id。 */
-  readonly baseMapId: string;
-  /** 面の名前を出す、画面に占める割合の下限（0〜1）。 */
-  readonly areaLabelOccupancyThreshold: number;
-  /** 新しい面の自動配色を、既定で許すか。 */
-  readonly newAreaAutoColorDefault: boolean;
-  readonly customPalette: readonly ColorHex[];
-  /**
-   * 拡大率の下限。設定できる範囲は {@link ZOOM_LIMIT_FLOOR}〜{@link ZOOM_LIMIT_CEIL}で、いつも
-   * zoomMin ≤ zoomMax。
-   */
-  readonly zoomMin: number;
-  /** 拡大率の上限。 */
-  readonly zoomMax: number;
-}
+/** プロジェクトの設定。保存形式のスキーマで項目と型が決まる。 */
+export type ProjectSettings = UiProjectSettings;
 
 /** アプリ全体の設定。 */
 export interface AppSettings {

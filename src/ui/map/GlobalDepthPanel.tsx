@@ -48,7 +48,8 @@ export function GlobalDepthPanel(props: {
   // 選択中の地物に、いまの深さと強調を適用する（FR-43・FR-82）。
   const onApplyFocus = useCallback((): void => {
     const s = store.getState();
-    if (s.activeFeature === null) return;
+    if (s.activeFeature === null ||
+        resolveFocusTarget(s.activeFeature, featuresAt(s.domain, s.currentTime)).label === null) return;
     s.setDisplayFocus({
       originId: s.activeFeature,
       depth: s.displayControl.focus.depth,
@@ -78,6 +79,7 @@ export function GlobalDepthPanel(props: {
       onGlobalDepth={onGlobalDepth}
       activeFeatureLabel={focusTarget.label}
       activeFeatureAbsentAt={focusTarget.absent ? currentTime : null}
+      activeFeatureNonArea={focusTarget.nonArea === true}
       focusActive={displayControl.focus.originId !== null}
       focusDepth={displayControl.focus.depth}
       focusEmphasize={displayControl.focus.emphasize}

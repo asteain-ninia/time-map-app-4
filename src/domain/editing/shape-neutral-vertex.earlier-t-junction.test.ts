@@ -2,10 +2,10 @@
 // 形）ができるなら入れない、という判定。同じ 2 つの面情報の T 字が、別の年や辺の別の場所に前からあっても、新しく
 // 増えた T 字を見落とさない。
 
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate } from '../coordinate';
 import { history } from '../deletion/fixtures';
 import { createLeafFeature } from '../feature';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
@@ -13,12 +13,11 @@ import type { FeatureHistory } from '../persistence/serialize';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear as Y } from '../time/time-point';
-import { createVertex, type Vertex } from '../vertex';
+import { type Vertex } from '../vertex';
 import { insertCollinearVertex, NOT_APPLIED } from './shape-neutral-vertex';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 
 /** 面情報 `id` の履歴。記録は［始まり, 終わり（無ければ null）, 外周の頂点］。 */
 function hist(id: string, records: readonly (readonly [number, number | null, readonly Vertex[]])[]): FeatureHistory {

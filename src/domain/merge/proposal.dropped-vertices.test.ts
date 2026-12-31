@@ -5,20 +5,18 @@
 // T 字になり、後で N のその角を動かすと結果地物が付いて来ず隙間ができる。長い辺の有無によらず元の
 // 頂点を戻すので、結果地物も同じ角を同じ id で引く。
 
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes } from '../attributes';
-import { createCoordinate } from '../coordinate';
 import { createLeafFeature, type Feature, type LeafFeature } from '../feature';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
-import { createVertex, createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
+import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../vertex';
 import { parentNone, propertyNew } from './decision';
 import { COLOR, fid, makeIdPorts } from './fixtures';
 import { MERGE_STATUS, buildMergeProposal, type MergeProposal } from './proposal';
 
-const v = (id: string, lon: number, lat: number): Vertex =>
-  createVertex(asVertexId(id), createCoordinate(lon, lat));
 const leaf = (id: string, ids: readonly string[]): LeafFeature =>
   createLeafFeature(
     asFeatureId(id),

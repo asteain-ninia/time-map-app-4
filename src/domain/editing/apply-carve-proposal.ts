@@ -53,7 +53,7 @@ import { repointThroughRemap } from './vertex-repoint';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import { snapshotBreaksRingHierarchy } from './edge-insert-guards';
 import { renameInSnapMarks, type SnapMark } from '../snap-mark';
-import { collectRawIds, lazyMint } from '../promotion/materialize-over-time';
+import { collectRawIds, lazyMint } from '../project-ids';
 import { findHistoryIn } from './containing-history';
 import { featurePresence, insideAny, mergeIntervals } from '../affiliation/series-intervals';
 import {

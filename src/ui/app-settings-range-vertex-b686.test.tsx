@@ -1,6 +1,4 @@
-// B686: 時間軸の範囲が変わって表示中の年が動くときも、頂点の選択は、ふつうの年の移動と同じく同じ角へ引き継ぐ。
-// 設定の［保存］・元に戻す・やり直しのどれでも確かめる。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -17,7 +15,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -51,7 +48,6 @@ async function mountUnshared(): Promise<{ app: AppBench; before: VertexId; after
   const after = selected(app)[0]!;
   expect(after).not.toBe(before);
 
-  // ふつうの年の移動では、同じ角を選択したままになる。
   await app.moveTo(1100);
   expect(selected(app)).toEqual([before]);
   await app.moveTo(1200);

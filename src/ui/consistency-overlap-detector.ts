@@ -61,7 +61,7 @@ import { type DomainRoot, type DomainRootAccess, calendar } from './consistency-
 const UNKNOWN_FEATURE_WORD = CONSISTENCY_BINDING_TEXT.unknownFeatureWord;
 
 /**
- * `time` の地物の表示名。名前が無ければ「名前のない面（1500年に作成）」のように呼び、内部の
+ * `time` の地物の表示名。名前が無ければ「名前のない地物（1500年に作成）」のように呼び、内部の
  * id は出さない（`conflict/participant-name.ts`）。
  */
 function displayNamesAt(root: DomainRoot, time: TimePoint): (id: FeatureId) => string {

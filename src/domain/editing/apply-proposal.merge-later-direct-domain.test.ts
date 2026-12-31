@@ -1,15 +1,3 @@
-// 合体（結合）で消える地物が、合体した年より後の年に持つ直轄領（B345。バグ狩り 9 の新 2）。
-//
-// 2000 年に D を末端地物 C の下へ移す（C は 2000 年から集約地物になり、直轄領ができる）。その後、前の年 1200 に
-// D と C を合体する。直す前は、C は 1200 年で終わるのに C の直轄領が 2000 年から残り、
-// データ整合性チェックと保存の前の確認が「上位領域が存在しない直轄領」と言った。直轄領は結果地物と 2000 年に
-// 重なるので、競合解決のダイアログも出た。
-//
-// 決まり: 消える地物が居なくなる区間では、その地物の直轄領も一緒に無くす（「この年で終了する」と同じ
-// `cutDirectDomainWithin`）。区間の外（時間的飛び地を挟んで戻る年）の直轄領は残す。
-// 消える地物の下へ後の年に加わる、結ぶ対象でない下位領域は、その年から結果地物の下へ移る（所有者の答え 2026-12-11。
-// B262）。結果地物が末端地物なら、その年から集約地物と（結果地物の形から作る）直轄領になる。
-
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, resolveAt, withEntrySnapshot } from '../anchor-series';
@@ -34,7 +22,8 @@ import { checkConsistency } from '../persistence/consistency';
 import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { checkBeforeSave } from '../persistence/pre-save';
-import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-time';
+import { effectiveStateAt } from '../promotion/materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import { getCalendar } from '../time/calendar';
 import { timePointYear } from '../time/time-point';
 import { applyMergeProposal } from './apply-merge-proposal';
@@ -178,8 +167,7 @@ describe('合体で消える地物の後の年の直轄領（B345）', () => {
   });
 
   it('合体した年に消える地物の直轄領だったものは、結果地物の下へ移って残る', () => {
-    // 1000 年に E を C の下へ移す（C は 1000 年から集約地物と直轄領）。1200 年に C と D を合体する。直轄領は結合した
-    // 年の下位領域なので、引き継ぎで結果地物を指し、手順 2c で切られない（修正前も修正後も通る確認）。
+    // 合体した年に C の下位領域である直轄領は、結果地物が引き継ぐ。
     const moved = reparent(base(), 1000, ['E'], 'C');
     const dd = directDomainAt(moved, 1200, 'C');
     expect(dd).toBeDefined();

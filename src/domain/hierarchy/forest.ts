@@ -2,6 +2,7 @@
 
 import type { Feature } from '../feature';
 import type { FeatureId } from '../ids';
+import type { HistoriesHolder } from '../project-ids';
 
 import { effectiveParentId } from './effective-parent';
 
@@ -108,6 +109,30 @@ export function descendantIds(forest: Forest, id: FeatureId): FeatureId[] {
     for (let i = kids.length - 1; i >= 0; i -= 1) {
       const k = kids[i];
       if (k !== undefined && !visited.has(k)) stack.push(k);
+    }
+  }
+  return out;
+}
+
+/**
+ * どこかの年に `targetId` の子孫として記録されている地物の id。候補の年を拾うためのもので、
+ * その年に子孫かどうかは、呼ぶ側が年ごとに確かめる。
+ */
+export function descendantIdsEver(project: HistoriesHolder, targetId: FeatureId): ReadonlySet<FeatureId> {
+  const out = new Set<FeatureId>();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const history of project.histories) {
+      for (const entry of history.series.entries) {
+        for (const f of entry.anchor.snapshot.features) {
+          if (f.id === targetId || out.has(f.id) || f.parentId === undefined) continue;
+          if (f.parentId === targetId || out.has(f.parentId)) {
+            out.add(f.id);
+            grew = true;
+          }
+        }
+      }
     }
   }
   return out;

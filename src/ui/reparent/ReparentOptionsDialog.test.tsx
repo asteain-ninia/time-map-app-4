@@ -11,16 +11,6 @@ import { createIdGeneratorState } from '../../domain/id-generator';
 import { checkConsistency } from '../../domain/persistence/consistency';
 import { parentAbsenceNotice } from '../shell/parent-absence-notice';
 
-// U28 — 3 択の作業ダイアログの検査（増分 7 の中身 1・2・4・9・11）。
-//
-// ここで固定するのは 5 つ。
-//   1. **3 択がある**（既存から選ぶ／新しく作る／最上位へ）。
-//   2. **新しい親は台帳と同じツリーから選ぶ**（773 件の素のプルダウンをやめた）。
-//      選べない候補は理由つきで灰色になる。
-//   3. **分け残し（直轄領）の名前を確定前に上書きできる**（G-4 / FR-37 must）。
-//   4. **予告文**が件数と行き先を言う（V6・V7・V8）。
-//   5. **用語集の 7 操作名**が説明文に出る（N-31 / 設計書 §H.1）。
-
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -259,8 +249,7 @@ describe('ReparentOptionsDialog — 台帳と同じツリーから親を選ぶ�
   });
 
   it('地図で拾った初期値が使えない相手なら、理由の行を出して確定させない（探索 explore-t2-r1）', () => {
-    // ツリーの行は灰色で押せないが、地図で選択した上位領域は初期値としてダイアログへ入ってくる。
-    // 以前は理由の行が出ているのに［確定］が押せ、押すと拒否されてダイアログが閉じなかった。
+    // 一覧では選べない上位領域も、地図で選ぶと初期値になる。
     const h = mount({
       initialParentId: asFeatureId('agg'),
       eligibility: (id: FeatureId) => (id === asFeatureId('agg') ? '循環します' : null),
@@ -310,7 +299,7 @@ describe('ReparentOptionsDialog — 新しい上位領域を作る（G-3 / FR-47
   });
 });
 
-describe('ReparentOptionsDialog — 分け残し（直轄領）の名前（G-4 / FR-37 must）', () => {
+describe('ReparentOptionsDialog — 直轄領の名前（G-4 / FR-37 must）', () => {
   it('形を持つ面を親にすると、名前の欄が出て既定名称が下敷きに出る', () => {
     mount({ initialParentId: asFeatureId('lone') });
     const input = screen.getByTestId('reparent-direct-domain-name');
@@ -320,7 +309,7 @@ describe('ReparentOptionsDialog — 分け残し（直轄領）の名前（G-4 /
     );
   });
 
-  it('集約地物を親にすると、名前の欄そのものが出ない（分け残しが無いから）', () => {
+  it('集約地物を親にすると、名前の欄そのものが出ない（直轄領が無いから）', () => {
     mount({ initialParentId: asFeatureId('agg') });
     expect(screen.queryByTestId('reparent-direct-domain')).not.toBeInTheDocument();
   });
@@ -354,8 +343,6 @@ describe('ReparentOptionsDialog — 分け残し（直轄領）の名前（G-4 /
   });
 });
 
-// B219: 行き先がほかの年に持つ直轄領を確定時に再利用するとき、名前を空欄にするとその直轄領の名前になり、入力した
-// 名前はこの年からの改名になる（所有者の答え 2026-11-22）。
 describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B219）', () => {
   const reused = { reusedDirectDomainName: (id: FeatureId) => (id === asFeatureId('lone') ? '王領' : undefined) };
 
@@ -387,7 +374,7 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
     expect(screen.getByTestId('reparent-preview').textContent).not.toContain('直轄領になり');
   });
 
-  it('名前を打つと、分け残しができる場合の名前として予告し、確定へ渡す', () => {
+  it('名前を打つと、直轄領ができる場合の名前として予告し、確定へ渡す', () => {
     const h = mount({ initialParentId: asFeatureId('lone'), ...reused });
     fireEvent.change(screen.getByTestId('reparent-direct-domain-name'), { target: { value: '新王領' } });
     expect(screen.getByTestId('reparent-preview').textContent).toContain(
@@ -521,7 +508,7 @@ describe('ReparentOptionsDialog — 進行表示と断り（中身 9 / 拒否理
   });
 });
 
-describe('ReparentOptionsDialog — 親が後の年に居なくなる予告（B146）', () => {
+describe('ReparentOptionsDialog — 親がより新しい年に居なくなる予告（B146）', () => {
   it('選んだ上位領域について予告が返れば、予告文に出る。返らなければ出ない', () => {
     const notice = vi.fn((parentId: FeatureId) =>
       parentId === asFeatureId('agg') ? '上位領域「agg-agg」は1600年に終わるので、その年から最上位になります' : null,
@@ -650,7 +637,7 @@ describe('ReparentOptionsDialog — 後の記録への引き継ぎの予告（B1
   });
 });
 
-describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B229 の審査）', () => {
+describe('ReparentOptionsDialog — 自動で消える集約地物の予告', () => {
   /** 国 agg（州 a・b）、下位領域の無い集約地物 hollow、独立した面 lone。 */
   function worldWithHollow(): readonly Feature[] {
     return [...world(), aggregate('hollow')];
@@ -678,8 +665,7 @@ describe('ReparentOptionsDialog — 自動で消える集約地物の予告（B2
   });
 });
 
-// 問 2 の段 Q2-11a: 記録はあるが下位領域がなく、その年に存在しない集約地物も、行き先の候補に出す（所有者の答え
-// 2026-12-11「出す。地図に居ないことが分かる添え書きを付ける」）。
+// 記録だけが残る集約地物と、その年に存在する集約地物を区別する。
 describe('ReparentOptionsDialog — その年に存在しない集約地物を行き先に選ぶ（問 2）', () => {
   const existing = world();
   /**

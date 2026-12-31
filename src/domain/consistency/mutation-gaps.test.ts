@@ -1,6 +1,7 @@
 // 変異検査で見つけたテストの抜け漏れ: 解決の組の両側が競合の 2 地物であること、削りの進みの番号、1
 // つの年だけの行を渡された順に適用すること、区切りながら削る関数が最後の状態を返すこと。
 
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { describe, expect, it } from 'vitest';
 
 import { createCompositeCommand, type Command } from '../command/index';
@@ -69,9 +70,9 @@ function makePorts(
       }
       return [];
     },
-    applyResolution(state, c) {
+    applyResolutionSteps: immediateSteps((state, c) => {
       return { applied: [...state.applied, `trim:${c.id}`] };
-    },
+    }),
     makeCommand(): Command<State> {
       return createCompositeCommand<State>('整合性維持', []);
     },
@@ -80,6 +81,20 @@ function makePorts(
 }
 
 describe('解決の組は競合の2地物そのものでなければならない', () => {
+  it.each([
+    { name: '同じ地物を残す側と削る側に指定した場合', choice: resolution(conflict(FA, FB), FA, FA) },
+    { name: '両側が合っていても別の重なりの番号で指定した場合', choice: resolution(conflict(FA, FC), FA, FB) },
+  ])('$name、削らずに選び直す', ({ choice }) => {
+    const c = conflict(FA, FB);
+    const result = finishProcessSteps(
+      applyResolutionSteps(EMPTY_STATE, proposal(), [choice], makePorts([c])),
+    );
+    expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
+    if (result.status !== PROCESS_STATUS.ConflictsPending) return;
+    expect(result.conflicts).toEqual([c]);
+    expect(result.trialState.applied).toEqual(['proposal:a']);
+  });
+
   it('残す側だけが競合の地物で、削る側が別の地物なら未解決のまま', () => {
     const c = conflict(FA, FB);
     const result = finishProcessSteps(
@@ -144,12 +159,13 @@ describe('削りの進み', () => {
   });
 });
 
-describe('1つの年だけの行の順', () => {
-  it('残す側が別の行で削られる並びでも、渡された順に当てる', () => {
-    // c1 は B を残して A を削除し、c2 は C を残して B を削除する。より新しい年に形状が変わる
-    // 行がないため、順序は並べ替えず渡された順のまま適用する。
+describe('残す側が別の行で削られるときの順', () => {
+  it.each([
+    { name: '1 年分なら渡された順に削る', years: [1000], reorder: false },
+    { name: '2 年分の形があれば、B を削った形で A を削る', years: [1000, 1100], reorder: true },
+  ])('$name', ({ years, reorder }) => {
     const c1 = conflict(FA, FB, [1000]);
-    const c2 = conflict(FB, FC, [1000]);
+    const c2 = conflict(FB, FC, years);
     const result = finishProcessSteps(
       applyResolutionSteps(
         EMPTY_STATE,
@@ -160,6 +176,7 @@ describe('1つの年だけの行の順', () => {
     );
     expect(result.status).toBe(PROCESS_STATUS.Committed);
     if (result.status !== PROCESS_STATUS.Committed) return;
-    expect(result.state.applied).toEqual(['proposal:a', `trim:${c1.id}`, `trim:${c2.id}`]);
+    const order = reorder ? [c2, c1] : [c1, c2];
+    expect(result.state.applied).toEqual(['proposal:a', ...order.map((c) => `trim:${c.id}`)]);
   });
 });

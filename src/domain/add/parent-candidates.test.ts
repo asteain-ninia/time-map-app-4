@@ -42,7 +42,7 @@ describe('parentCandidates (FR-77 / 教訓 5.3 / 5.18)', () => {
     expect(cands[0]?.displayName).toBe('A');
   });
 
-  it('B39（裁定 2026-11-03）: 印のある分け残し（直轄領）は候補に出さない。名前が「直轄領」でも印が無ければ出す', () => {
+  it('B39: 印のある直轄領は候補に出さない。名前が「直轄領」でも印が無ければ出す', () => {
     const shape = createShape([
       createTerritoryRing(asRingId('r-dd'), [asVertexId('v1'), asVertexId('v2'), asVertexId('v3')]),
     ]);
@@ -68,9 +68,7 @@ describe('parentCandidates (FR-77 / 教訓 5.3 / 5.18)', () => {
     expect(cands).toEqual([]);
   });
 
-  // Regression (bughunt): an UNNAMED face (the add form's default — empty name)
-  // must NOT produce a blank, sight-unselectable option label in the 親 dropdown.
-  // The displayName must fall back to a visible identifier (the feature id).
+  // 追加時の名前の初期値は空なので、名前だけでは候補を見分けられない。
   it('gives an unnamed face a non-blank display label (id fallback)', () => {
     const unnamed = createLeafFeature(
       asFeatureId('U'),

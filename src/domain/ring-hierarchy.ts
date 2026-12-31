@@ -22,7 +22,7 @@ import {
 } from './geometry/index';
 import { ringCoordinates } from './geometry/ring-flaws';
 import type { RingContainment } from './geometry/ring-relation';
-import type { RingId } from './ids';
+import { stringTupleKey, type RingId } from './ids';
 import {
   createHoleRing,
   createShape,
@@ -431,6 +431,84 @@ export function validateRingHierarchy(
   const structural = validateAlternation(shape);
   const geometric = validateGeometry(shape, store);
   return result([...structural.violations, ...geometric.violations]);
+}
+
+/** 相手の環との関係が対称な（どちらの環の名で記録されてもよい）違反。 */
+function isSymmetric(kind: RingViolation['kind']): boolean {
+  return kind === RING_VIOLATION.SiblingsOverlap || kind === RING_VIOLATION.EnclavesOverlap;
+}
+
+/**
+ * 違反 1 件のキー（種類・輪・相手の輪）。「A が B と重なる」と「B が A と重なる」は同じ
+ * キーにする。
+ */
+export function violationKey(v: RingViolation): string {
+  // 輪の ID は任意の文字列なので、区切りでつなぐと別の組が同じキーになりうる。相手の輪が無い
+  // 場合と、空文字の ID も区別する。
+  const related = v.relatedRingId === undefined ? null : String(v.relatedRingId);
+  if (isSymmetric(v.kind) && related !== null) {
+    const [x, y] = [String(v.ringId), related].sort();
+    return stringTupleKey([v.kind, x!, y!]);
+  }
+  return stringTupleKey([v.kind, String(v.ringId), related]);
+}
+
+/**
+ * 「親の外へ出る」違反の 2 つの種類（はみ出す・完全に外）を 1 つにまとめる表。種類まで比べると、
+ * 外へ出ていた穴を 1 頂点ずつ戻す途中（完全に外 → はみ出す）が新しい違反になってしまう。
+ */
+const OUTSIDE_PARENT_KIND: Partial<Record<RingViolation['kind'], string>> = {
+  [RING_VIOLATION.HoleCrossesParent]: 'hole-outside-parent',
+  [RING_VIOLATION.HoleNotContained]: 'hole-outside-parent',
+  [RING_VIOLATION.NestedTerritoryCrossesParent]: 'nested-territory-outside-parent',
+  [RING_VIOLATION.NestedTerritoryNotContained]: 'nested-territory-outside-parent',
+};
+
+/** 「完全に外」の種類。はみ出す → 完全に外 は悪化なので、新しい違反とする。 */
+const FULLY_OUTSIDE_KINDS: ReadonlySet<RingViolation['kind']> = new Set([
+  RING_VIOLATION.HoleNotContained,
+  RING_VIOLATION.NestedTerritoryNotContained,
+]);
+
+/** {@link violationKey} と同じだが、「親の外へ出る」の 2 種類を 1 つにまとめる。 */
+export function looseViolationKey(v: RingViolation): string {
+  const merged = OUTSIDE_PARENT_KIND[v.kind];
+  return merged === undefined
+    ? violationKey(v)
+    : stringTupleKey([merged, String(v.ringId), v.relatedRingId === undefined ? null : String(v.relatedRingId)]);
+}
+
+/** 編集の前の違反の鍵（そのままの鍵と、ゆるい鍵）。 */
+export interface PriorViolationKeys {
+  readonly exact: ReadonlySet<string>;
+  readonly loose: ReadonlySet<string>;
+}
+
+/**
+ * 編集の後の違反が、新しくできたものか。
+ *
+ * - 前と同じキーがあれば、新しくない。
+ * - 「親の外へ出る」違反が同じ組で前にもあれば、はみ出す → 完全に外 だけを新しいとする。
+ * - ほかは新しい。
+ */
+export function isNewViolation(v: RingViolation, prior: PriorViolationKeys): boolean {
+  if (!prior.loose.has(looseViolationKey(v))) return true;
+  if (prior.exact.has(violationKey(v))) return false;
+  return FULLY_OUTSIDE_KINDS.has(v.kind);
+}
+
+/** 編集の前の輪が持っていた違反の鍵（無ければ空＝壊れていなかった）。 */
+export function violationKeysBefore(shape: Shape | undefined, store: VertexStore | undefined): PriorViolationKeys {
+  const prior = shape === undefined || store === undefined ? [] : validateRingHierarchy(shape, store).violations;
+  return {
+    exact: new Set(prior.map(violationKey)),
+    loose: new Set(prior.map(looseViolationKey)),
+  };
+}
+
+/** 編集前になかった違反だけを、元の検査の順序で返す。 */
+export function introducedRingViolations(violations: readonly RingViolation[], prior: PriorViolationKeys): RingViolation[] {
+  return violations.filter((v) => isNewViolation(v, prior));
 }
 
 /**

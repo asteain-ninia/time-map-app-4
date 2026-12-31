@@ -1,7 +1,4 @@
-// B774: 形を確定した後に、別のツールへ切り替える・Esc を押すなどで「未確定の変更を破棄しますか」が
-// 表示されたとき、破棄される内容（描いた形の頂点の数と、入力した名前）が表示される。実際の App で確認する。
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -15,11 +12,9 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
-/** 形を確定して、名前を入力する段まで進める手順。 */
 const SHAPES = {
   add: { tool: 'tool-add.area', grab: null, points: [[0, 40], [10, 40], [10, 50]], confirm: ['add-complete'], shape: '作成中の形（頂点 3 個）' },
   point: { tool: 'tool-add.point', grab: null, points: [[0, 40]], confirm: ['add-complete'], shape: '作成中の点' },
@@ -56,7 +51,6 @@ async function typeInto(app: AppBench, testId: string, value: string): Promise<v
   await app.flush();
 }
 
-/** 別のツールを押して、確認の本文を読む。 */
 async function bodyOf(app: AppBench, layer: string): Promise<string> {
   await app.click('tool-edit.merge');
   return app.text(`${layer}-draft-discard-confirm`);

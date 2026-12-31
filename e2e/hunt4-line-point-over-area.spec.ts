@@ -12,6 +12,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { APP_STRINGS } from '../src/ui/shell/strings';
 
 import {
+  activeFeature,
   addInputLayerBox,
   armVertexTool,
   commitOneFace,
@@ -35,7 +36,7 @@ async function addShape(page: Page, tool: 'tool-add.line' | 'tool-add.point', po
   await page.getByTestId('add-complete').click();
   await page.getByTestId('add-save').click();
   await expect(page.getByTestId('add-property-form')).toHaveCount(0);
-  const id = ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
+  const id = await activeFeature(page);
   expect(id).not.toBe('');
   return id;
 }

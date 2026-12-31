@@ -112,7 +112,7 @@ test.describe('キーボード: メニュー・板・一覧（バグ狩り 3 回
   });
 });
 
-test.describe('キーボード: GPT 審査の指摘（行のメニュー・跳ぶ欄の板・Enter で開いたメニュー）', () => {
+test.describe('キーボード: 行のメニュー・跳ぶ欄から開く板・Enter で開いたメニューの焦点', () => {
   test('Enter で開いたメニューに ↓ で入れる', async () => {
     const { app, page } = await launchApp();
     try {

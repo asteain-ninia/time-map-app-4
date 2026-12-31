@@ -273,7 +273,7 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
     createLiveSelectionPort(
       {
         getSelection: () => store.getState().selection,
-        restoreSelection: (sel) => store.getState().restoreSelection(sel),
+        restoreSelection: (sel) => store.getState().requestSelection(sel),
         tryToggleMarkedFeature: (id) => {
           const s = store.getState();
           // 選択の道具で直せるときだけ。頂点操作の修飾キーや閲覧時の選択を変えない。
@@ -318,6 +318,10 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
   const neighboursQuery = createNeighboursQuery({
     getRoot: () => store.getState().domain,
     getTime: () => store.getState().currentTime,
+    getSnapDisplay: () => {
+      const s = store.getState();
+      return { control: s.displayControl, filter: s.filter };
+    },
     // 探す範囲を広げる幅（度）。吸着するかは、`decideSnap` が px で決める。
     snapWorldMargin: () => {
       const { camera } = ports.readCamera();
@@ -590,11 +594,11 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
 
   const selectVertex = (featureId: FeatureId, vertexId: VertexId): void => {
     const s = store.getState();
-    s.restoreSelection(
+    s.requestSelection(
       replaceVertices(withActiveFeature(s.selection, featureId), featureId, new Set([vertexId])),
+      // 直後の左ドラッグ 1 回だけ、この頂点を最寄りの頂点より先に掴む。
+      () => listPick.arm({ featureId, vertexId, context: candidateContextOf() }),
     );
-    // 直後の左ドラッグ 1 回だけ、この頂点を最寄りの頂点より先に掴む。
-    listPick.arm({ featureId, vertexId, context: candidateContextOf() });
   };
 
   return {

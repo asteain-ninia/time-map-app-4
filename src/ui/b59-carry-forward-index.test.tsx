@@ -1,6 +1,4 @@
-// 実際の年送り・素性欄の結線で、予告関数の中だけ歴史の錨の読み込み回数を数える。時間の
-// 絶対値ではなく、ウォームアップ後の実際の読み込み回数を検査する。実際の Electron の時間ではない。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AnchorEntry } from '../domain/anchor-series';
 import { withEntrySnapshot } from '../domain/anchor-series';
@@ -42,7 +40,7 @@ vi.mock('../domain/editing/carry-forward', async (importActual) => {
   return { ...actual, nextDivergingEntry: next };
 });
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 it('B59: warm year steps read at most 40 historical entries in the save preview; an interval draft uses the old walk', async () => {
   const base = buildEmptyProject();

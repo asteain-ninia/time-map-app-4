@@ -1,7 +1,4 @@
-// B493: 追加の［保存］の進み具合が出ている間に出た「描きかけを捨てますか」が、保存が重なりで止まった後に
-// 重なりの画面の裏へ残らないこと、記録が済んだ後にも残らないことを、実際の App と確定の手続きで
-// 確認する。差し替えるのは時計と描画の予約だけ（`app-process-progress.test.tsx` と同じ）。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes } from '../domain/attributes';
 import type { ProcessSteps } from '../domain/consistency';
@@ -25,7 +22,6 @@ vi.mock('./shell/process-progress', async (importActual) => {
 });
 
 afterEach(() => {
-  cleanup();
   harness.queued.length = 0;
   vi.restoreAllMocks();
 });

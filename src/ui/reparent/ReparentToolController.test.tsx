@@ -1,14 +1,4 @@
-// U28 — CROSS-LAYER INTEGRATION test (bughunt3: reparent-dead-button 回帰防止).
-//
-// 所属変更の道具・束ね・確定の結線のどれかが切れると、押しても所属が変わらない（教訓 5.7）。
-// それを UI から最後まで通して見張る。
-//
-// THIS test mounts the REAL ReparentToolController over ONE session store wired to the
-// REAL createLiveAffiliationBinding (the production graph, no stub U13), drives the whole
-// reparent flow through the actual UI (pick target → pick new parent → 確定), and asserts
-// the committed project's effective feature gains the new parentId. Runs in jsdom:
-// the renderer transform + featureAtPoint are faked so the test is deterministic; the
-// WIRING + the domain pipeline under test are production code.
+// 所属変更のツールと確定処理の接続が切れると、ボタンを押しても所属が変わらない（教訓 5.7）。
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -20,7 +10,7 @@ import { createAggregateFeature, type Feature } from '../../domain/feature';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';
@@ -98,14 +88,9 @@ interface Harness {
   readonly unmount: () => void;
 }
 
-/**
- * 引数は全部任意。`onModalChange` を渡すと、最上位化の確認の板が開いた閉じたを
- * 控えられる（増分 5 の手直し B4 / A4）。
- */
 function mountReparent(
   options: {
     onModalChange?: (open: boolean) => void;
-    /** 一覧の印を対象として引き継ぐ経路（増分 7 の中身 2b / V8）。 */
     markedFeatureIds?: readonly FeatureId[];
     /** 確定の差し替え口（断られる局面を作る）。省略時は本物の束ね。 */
     startProcess?: (proposal: never) => ProcessResult<DomainRoot>;
@@ -135,10 +120,7 @@ function mountReparent(
 
   const resolveFeatures = () => featuresAt(store.getState().domain, store.getState().currentTime);
 
-  // The live vertex store at the anchor time — the SAME wiring App's reparent bootstrap
-  // binds (resolveStore → buildAffiliationProposal.vertexStore). Required for 直轄化 onto a
-  // LEAF parent: FR-37 直轄領自動生成 resolves the parent's 元形状 from it, and the store-less
-  // path now fail-closes (Codex fix 2) instead of silently discarding the parent's shape.
+  // 末端地物を親にするときは、直轄領を作るために親の元の形を頂点から復元する。
   const resolveStore = () => verticesAt(store.getState().domain, store.getState().currentTime);
 
   // A click inside [0,2]² → leaf-a; inside [4,6]×[0,2] → leaf-b; else miss. 本番の口（いま描かれている
@@ -178,13 +160,9 @@ function mountReparent(
     });
   };
 
-  // オプションバー（設計書 §C.4）。本番の合成ルートでは `ToolOptionBar` が持つ同じバーを渡す（この
-  // ツール自体は保持せず、対象欄だけを差し込む）。
   const optionBar = new OptionBarStore();
 
-  // **増分 5d: 確定の列はオプションバーの確定欄に出る**（地図の上には無い）。
-  // 帯そのものを一緒に載せないと確定ボタンが DOM に現れない ―― 検査の都合ではなく、
-  // **実物がそうなっている**ということである。
+  // 確定ボタンはツールバーにあるため、一緒に描画する。
   const element = (markedFeatureIds: readonly FeatureId[] | undefined): JSX.Element => (
     <>
       <OptionBar store={optionBar} />
@@ -203,9 +181,7 @@ function mountReparent(
         drawSink={drawSink}
         optionBar={optionBar}
         onCommitted={onCommitted}
-        // **確定を同期で走らせる**（増分 7 の中身 9）。本番は 1 コマ遅らせて進行表示を
-        // 出すが、検査は「何が起きるか」を見たいので待たせない（`useDeferredCommit` の
-        // `schedule` を差し替える口はそのためにある）。
+        // 確定直後の記録を読むため、描画の予約を待たずに実行する。
         commitScheduler={(run) => run()}
         {...(markedFeatureIds ? { markedFeatureIds } : {})}
         {...(options.openOptionsRequest
@@ -433,7 +409,7 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(effectiveById(h.store, 'hollow')?.kind).toBe('aggregate');
   });
 
-  it('確定が断られたら 3 択の板は閉じず、理由を出し、入力（分け残しの名前）は残る（反証 2-12）', () => {
+  it('確定が断られたら 3 択の板は閉じず、理由を出し、入力（直轄領の名前）は残る', () => {
     // 通常の操作では断られる状態に到達しない（使えない相手は灰色表示になり、初期値でも確定を
     // 止める）ので、E2E ではなくここで確定処理を差し替えてテストする。
     const h = mountReparent({
@@ -461,7 +437,7 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeUndefined();
   });
 
-  it('N-12: 同じ地物をもう一度押しても対象は外れず、そう言う（増分 7 の中身 10）', () => {
+  it('N-12: 同じ地物をもう一度押しても対象は外れず、そう言う', () => {
     const h = mountReparent();
     activateReparent(h.store);
     clickInput(1, 1); // pick leaf-a
@@ -525,8 +501,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(parentIdOf(effectiveById(h.store, 'leaf-a'))).toBeUndefined();
   });
 
-  // --- 最上位化の確認（増分 5 の手直し B4 / バグ狩り B-1 / E4）-----------------
-
   it('最上位へは押した瞬間には確定せず、何が起きるかを見せる板を出す', () => {
     const h = mountReparent();
     activateReparent(h.store);
@@ -534,7 +508,6 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
     expect(screen.queryByTestId('reparent-detach-confirm')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('reparent-confirm-none'));
-    // 器は 3 択の作業ダイアログ 1 つ（増分 7 の中身 1 / 設計書 §B.5）。
     const dialog = screen.getByTestId('reparent-options-dialog');
     expect(dialog).toHaveAttribute('role', 'dialog');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
@@ -605,16 +578,8 @@ describe('ReparentToolController — 所属変更 actually reparents (bughunt3 r
   });
 });
 
-// --- W3-AB fix-forward: キャンセル後の再アーム (knife / drill / ring-edit / merge と対称) --
-//
-// W3-B は knife / drill を ring-edit と同じ `setActiveTool(null)` に揃えたが reparent は
-// `onCancelled` フックすら持たず、cancel が `reset(Idle)` だけだった。コントローラは Idle で
-// `return null` なので、キャンセル後は activeTool が EditReparent のまま(toolbar は
-// aria-pressed=true)でセッションだけ消え、同じボタンをもう一度押すとストアの press-toggle が
-// tool→null を走らせて「何も起きない」。knife/drill で潰したのと同一の dead-button バグ。
+// ツールが選択されたままだと、同じボタンを押しても選択が解除されるだけになる。
 describe('ReparentToolController — キャンセルはツール選択も解除して再アームできる (W3-AB)', () => {
-  // **増分 5 の手直し B1: 道具を降りるのは［キャンセル］ボタンだけになった。** Escape は
-  // 1 回で 1 段戻る階段で、道具を降りるのは大域の階段のいちばん下（設計書 §D.4）。
   it('キャンセル（［キャンセル］）で activeTool が null になり、同じツールの再選択で復活する', () => {
     const h = mountReparent();
     activateReparent(h.store);
@@ -627,7 +592,6 @@ describe('ReparentToolController — キャンセルはツール選択も解除�
     expect(screen.queryByTestId('reparent-tool')).not.toBeInTheDocument();
     expect(h.store.getState().activeTool).toBeNull();
 
-    // 実機 repro: the user pressed the SAME button again and nothing happened.
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditReparent));
     expect(screen.getByTestId('reparent-tool')).toBeInTheDocument();
     expect(screen.getByTestId('reparent-target').textContent).toBe('');
@@ -644,12 +608,7 @@ describe('ReparentToolController — キャンセルはツール選択も解除�
   });
 });
 
-// bughunt-review — the e63c8b9 global-shortcut suspension MISSED the reparent flow too.
-// While a reparent session owns the keyboard, a global window-level Ctrl+Z would fire
-// EditUndo straight through to a domain op. This block mounts the REAL production graph
-// (AppShell wiring useShortcuts + ReparentToolController) over ONE store, with the host
-// derivation (suspended = reparentDrawing) the App uses, plus a live EditUndo on the
-// SAME registry the shell dispatches — the exact production mechanism, no stand-in.
+// 所属変更中の Ctrl+Z が画面全体の取り消しに届くか確認するため、同じストアで両方を動かす。
 describe('ReparentToolController bughunt-review: Ctrl+Z does NOT leak through the reparent flow', () => {
   function mountWithGlobalUndo(): {
     store: StoreApi<SessionStore<DomainRoot>>;
@@ -767,8 +726,6 @@ describe('ReparentToolController — バグハント第11波 (#6): focus guard o
     input.remove();
   });
 
-  // Escape は道具を終了せず、1 回で 1 段だけ戻る（設計書 §D.4）。入力欄にフォーカスが無ければ道具の
-  // Escape が効くことを見る。
   it('Escape from a NON-editable focus still steps the reparent ladder (no regression)', () => {
     const h = mountReparent();
     activateReparent(h.store);
@@ -813,8 +770,7 @@ describe('ReparentToolController — バグハント第11波 (#6): focus guard o
     expect(h.store.getState().activeTool).toBe(TOOL_ID.EditReparent);
   });
 
-  // **元からの選択を巻き添えにしない**（GPT #8）。この道具は選択を昇格させていないので、
-  // 道具の外で選んだ地物は階段のどの段でも消えてはいけない（旧版は clearSelection していた）。
+  // ツールが選択を変更していないので、外で選んだ地物は残る。
   it('道具の外で選んだ地物は、Escape でも［キャンセル］でも消えない', () => {
     const h = mountReparent();
     activateReparent(h.store);
@@ -830,13 +786,7 @@ describe('ReparentToolController — バグハント第11波 (#6): focus guard o
   });
 });
 
-// 実機の欠陥（増分 4）: 「所属」を構えると、地物を選んでもオプションバーの対象欄が
-// 「（未選択）」のままだった。この道具は自前の選択（`targetId`）を持ち、セッションの
-// `activeFeature` を書かないので、帯を持っている `ToolOptionBar` からは見えない。だから
-// **この道具が自分で対象欄へ押し込む**。ここで釘を打つのは 3 つ:
-//   1. 対象を選ぶと、その地物の名前と種類が対象欄に出る（`describeOptionBarTarget` の書式）;
-//   2. 選択を外すと空へ戻る;
-//   3. 道具を降りる・部品が外れる、どの経路でも空へ戻る（教訓 5.2 全経路で破棄）。
+// 所属変更は独自の選択を持つため、セッションの選択だけでは対象欄を更新できない。ツールを離れると対象欄を空にする（教訓 5.2 全経路で破棄）。
 describe('ReparentToolController — オプションバーの対象欄（設計書 §C.4）', () => {
   it('何も掴む前でも、選んだままの地物がその年に存在しなければ「存在しません」と言う（B158）', () => {
     const h = mountReparent();
@@ -852,7 +802,6 @@ describe('ReparentToolController — オプションバーの対象欄（設計�
     expect(h.optionBar.get().target.name).toBeNull();
 
     clickInput(1, 1); // leaf-a を対象に選ぶ
-    // 段階表示「手順 2/3」と、移し先の表示「→ 親: ?」まで出す（設計書 §C.4）。
     expect(h.optionBar.get().target).toEqual({
       stage: REPARENT_STRINGS.stage(2),
       name: REPARENT_STRINGS.targetWithParent(
@@ -863,8 +812,6 @@ describe('ReparentToolController — オプションバーの対象欄（設計�
   });
 
   it('移し先を選ぶと、対象欄に「対象 → 親: 移し先」が出る', () => {
-    // 設計書 §C.4 の「対象: 南ケナ州 → 親: ?」の形。**移し先まで見せる**のが目的で、
-    // 地図の色分け（HB3-15(c)）だけに任せない（増分 5 の手直し B3）。
     const h = mountReparent();
     activateReparent(h.store);
     clickInput(1, 1); // leaf-a = 対象
@@ -885,7 +832,6 @@ describe('ReparentToolController — オプションバーの対象欄（設計�
 
     fireEvent.click(screen.getByTestId('reparent-clear'));
     expect(h.optionBar.get().target.name).toBeNull();
-    // 帯はまだこの道具のものなので、段階表示は「手順 1/3」へ戻る。
     expect(h.optionBar.get().target.stage).toBe(REPARENT_STRINGS.stage(1));
   });
 

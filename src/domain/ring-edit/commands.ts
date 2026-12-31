@@ -32,7 +32,9 @@ import {
 import {
   childrenOf,
   deleteRingAndReorganize,
+  introducedRingViolations,
   validateRingHierarchy,
+  violationKeysBefore,
   type RingValidationResult,
 } from '../ring-hierarchy';
 import { getVertex, setVertices, type Vertex, type VertexStore } from '../vertex';
@@ -122,7 +124,7 @@ export function validateCandidate(shape: Shape, store: VertexStore): RingValidat
 }
 
 /**
- * 制約を満たすときだけ、形を地物に入れる。世界の全部の国に一周の穴を足した形は、
+ * 新しい制約違反がないときだけ、形を地物に入れる。世界の全部の国に一周の穴を足した形は、
  * その線を外周にした書き方に直してから確かめる（技術方針 §6.27）。
  */
 function commitIfValid(
@@ -135,7 +137,11 @@ function commitIfValid(
   const vertices = setVertices(store, added.vertices);
   const shape = canonicalWholeWorld(drawn, (id) => getVertex(vertices, id)?.coordinate);
   const validation = validateCandidate(shape, vertices);
-  if (!validation.valid) return reject(RING_REJECT.HierarchyInvalid, validation);
+  if (!validation.valid) {
+    const prior = violationKeysBefore(feature.shape, store);
+    const fresh = introducedRingViolations(validation.violations, prior);
+    if (fresh.length > 0) return reject(RING_REJECT.HierarchyInvalid, { valid: false, violations: fresh });
+  }
   return ok(withLeafShape(feature, shape), added, endsJoined);
 }
 

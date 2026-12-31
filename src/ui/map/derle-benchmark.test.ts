@@ -1,10 +1,10 @@
 // REAL-DATA hotspot benchmark for the derle world map (NFR 5.1 / 5.2 / 5.8).
 //
 // PURPOSE (次の最適化ユニットの対象決定材料): the間引かない実データ
-// `derle-world-full-2026-08-16.gimoza`（フル解像度）はアプリで実用速度が出ない、と
+// （フル解像度。`src/test-support/real-data-files.ts` の `REAL_DATA_FILE`）はアプリで実用速度が出ない、と
 // 報告された。どの層が支配的かを実測で確定するため、UI(React)を起動せず純 TS 層 +
-// fake-canvas でホットスポットを計測する。比較用に間引き版 `derle-world-2026-08-16.gimoza`
-// も同じ計測にかける。E2E と同じ 2026-08-16 版を読む（08-09 版は README の「検証」の注意どおり測らない）。
+// fake-canvas でホットスポットを計測する。比較用に間引き版（`REAL_DATA_SIMPLIFIED_FILE`）
+// も同じ計測にかける。E2E と同じ版を読む（08-09 版は README の「検証」の注意どおり測らない）。
 //
 // STYLE (既存ベンチ流儀の踏襲): feature-benchmark.test.ts / spatial/benchmark.test.ts と
 // 同じく、壁時計 60FPS を CI で ASSERT しない（マシン依存）。performance.now() で
@@ -84,6 +84,7 @@ import {
   clearDisplayResolutionCache,
 } from './display-resolution-cache';
 import { liveHitTestAt } from './live-hit-test';
+import { REAL_DATA_FILE, REAL_DATA_SIMPLIFIED_FILE } from '../../test-support/real-data-files';
 
 // ---------------------------------------------------------------------------
 // Fixtures / knobs
@@ -92,8 +93,8 @@ import { liveHitTestAt } from './live-hit-test';
 const TMAP_DIR = process.env.DERLE_TMAP_DIR;
 
 const CASES = [
-  { key: 'full', file: 'derle-world-full-2026-08-16.gimoza', note: 'full resolution' },
-  { key: 'simplified', file: 'derle-world-2026-08-16.gimoza', note: 'simplified (target 16,500 vertices)' },
+  { key: 'full', file: REAL_DATA_FILE, note: 'full resolution' },
+  { key: 'simplified', file: REAL_DATA_SIMPLIFIED_FILE, note: 'simplified (target 16,500 vertices)' },
 ] as const;
 
 /** The map surface the app measures at (matches the synthetic harness VP). */

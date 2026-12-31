@@ -128,6 +128,23 @@ describe('読み込みの検査: T 字の継ぎ目', () => {
     const root = projectOf([standing('N', area('N', '北国', north), north), standing('S', area('S', '南国', south), south)]);
     expect(seams(root)).toEqual([`${D.TJunction}:N,S:北国,南国:${Y(0)}`]);
   });
+
+  it('経度 -180 と書いた辺の途中に、経度 180 と書いた隣の頂点が乗る形も拾う', () => {
+    // 地図の東西の端で 2 つに分かれた島（実データの 2026-08-16 版にあった座標）。西の端の面の辺は北緯
+    // 69.88〜85.08 度、東の端の面の辺は北緯 70.13〜85.33 度で、端がずれているので、互いの頂点が 1 つずつ相手の
+    // 辺の途中に乗る。
+    const atWestEdge: readonly Corner[] = [
+      ['w0', -179.8727435, 69.9567914], ['w1', -180, 69.8765144], ['w2', -180, 85.0794174], ['w3', -179.8851511, 85.1307442],
+    ];
+    const atEastEdge: readonly Corner[] = [
+      ['e0', 179.8338591, 85.3705827], ['e1', 180, 85.3254467], ['e2', 180, 70.1310273], ['e3', 179.8340248, 70.0993452],
+    ];
+    const root = projectOf([
+      standing('W', area('W', '西の端の島', atWestEdge), atWestEdge),
+      standing('E', area('E', '東の端の島', atEastEdge), atEastEdge),
+    ]);
+    expect(seams(root)).toEqual([`${D.TJunction}:E,W:東の端の島,西の端の島:${Y(0)}`]);
+  });
 });
 
 describe('読み込みの検査: 継ぎ目を見る年', () => {

@@ -160,6 +160,7 @@ export function useAnchorEdit({
         if (featureId !== null && entry !== undefined) requestAnchorEdit(featureId, entry.anchor.id);
       },
       canRun: () => refusalFor() === null,
+      unavailableHint: () => refusalFor() ?? undefined,
       onRefused: (reason) =>
         statusMessageStore.failure(reason === COMMAND_REFUSAL.ViewOnly ? S.refusedViewOnly : (refusalFor() ?? S.refusedNoTarget)),
     });

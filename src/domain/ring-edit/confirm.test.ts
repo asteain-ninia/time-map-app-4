@@ -1,6 +1,7 @@
 // U25 — the confirm path into U13's single integrity pipeline (FR-57 / FR-59 /
 // FR-61〜63 / FR-73 / FR-94, 受け入れ基準 6 / 8).
 
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { describe, expect, it } from 'vitest';
 import { type Command } from '../command/command';
 import { createCommandResult } from '../command/result';
@@ -31,7 +32,7 @@ function passThroughPorts(): ConsistencyPorts<TestState, FeatureSnapshot> {
     checkTime: () => ({ ok: true }),
     checkConstraints: () => [],
     detectSpatial: () => [],
-    applyResolution: (state) => state,
+    applyResolutionSteps: immediateSteps((state) => { return state; }),
     makeCommand: (baseline, finalState): Command<TestState> => ({
       label: '穴・飛び地',
       execute: () => ({ state: finalState, result: createCommandResult({}) }),

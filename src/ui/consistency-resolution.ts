@@ -18,7 +18,7 @@ import { breaksRingHierarchy, vertexMovesFrom } from '../domain/editing/edge-ins
 import { cutSeries, splitSeriesAt, type TimeInterval } from '../domain/affiliation/series-intervals';
 import { planIntervalEmptiedParents } from '../domain/affiliation/emptied-parents';
 import { keepReleasedDirectDomains } from '../domain/affiliation/vacated-aggregates';
-import { cutEmptiedParents } from '../domain/editing/parent-settle';
+import { removeFullyEmptiedParents } from '../domain/editing/parent-settle';
 import { splitTimeOf } from '../domain/hierarchy/existence';
 import { withoutOwnerlessHistory } from '../domain/editing/ownerless-history';
 import { scrubReferencesToVanished } from '../domain/affiliation/vanished-references';
@@ -34,14 +34,13 @@ import { openDisc } from '../domain/geometry/open-disc';
 import { QUANTIZE_SCALE, toCell } from '../domain/geometry/quantize';
 import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '../domain/geometry/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
-import { enclosingDirectDomains } from '../domain/promotion/direct-domain';
+import { buildLandShape, enclosingDirectDomains } from '../domain/promotion/direct-domain';
 import { priorRingsOf } from '../domain/promotion/ring-identity';
 import { directDomainParentsIn } from '../domain/promotion/direct-domain-follow';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
-import { lazyMint } from '../domain/promotion/materialize-over-time';
+import { lazyMint } from '../domain/project-ids';
 import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import {
-  buildLandShape,
   landOfShape,
   measureLand,
   sameLand,
@@ -392,7 +391,7 @@ export function applyResolutionAt(
         const run = ownRunAt(state, adjustId, time, stop);
         if (run === undefined) return undefined;
         const until = nextSlice !== null && compareTime(time, nextSlice, calendar) < 0 ? earlierStop(run.until, nextSlice) : run.until;
-        return cutAdjustExistence(state, run.index, adjustId, [{ start: time, end: until }]);
+        return cutAdjustExistence(untrimmed ?? state, state, run.index, adjustId, [{ start: time, end: until }]);
       }
       if (subtracted.kind !== 'ok') return undefined;
       // 削った境界を、既にある頂点へ溶接する。候補は次の順に優先する。
@@ -494,7 +493,7 @@ export function applyResolutionAt(
     // 無ければ、調べなくてよい（付け替えについては `breaksTrimmedRings` が防ぐ）。
     const builtBodies = new Map(bodies.map((v) => [v.id, v.coordinate]));
     if (followed === written && zeroAreaRingKeys(trimmed, (id) => builtBodies.get(id)).size === 0) return snapped;
-    return dropNewlyZeroAreaRings(state, snapped, adjustId, time);
+    return dropNewlyZeroAreaRings(untrimmed ?? state, state, snapped, adjustId, time);
   };
   // 重なりが見つかった年ごとに削る。削りは次の錨まで効くので、先に、重なりの終わる
   // 年（`stopOf` のほうが早ければそちら）で削る面の系列を分ける。分けないと、もう重ならない年まで
@@ -569,7 +568,7 @@ export function applyResolutionAt(
         // 全部覆われた後の戻り方は、組ごとの削りに従う。
         if (covered === 'temporary') return undefined;
         if (covered) {
-          const cut = cutAdjustExistence(source, covered.index, adjustId, [{ start: time, end: covered.until }]);
+          const cut = cutAdjustExistence(untrimmed ?? source, source, covered.index, adjustId, [{ start: time, end: covered.until }]);
           if (cut !== undefined) {
             work = yield* settleCoveredBorders(source, cut, together, adjustId, covered.years);
             continue;
@@ -1291,6 +1290,7 @@ function weldedCorners(
  * 空になった上位領域の後始末まで行う。
  */
 function cutAdjustExistence(
+  untrimmed: DomainRoot,
   state: DomainRoot,
   index: number,
   adjustId: FeatureId,
@@ -1299,13 +1299,12 @@ function cutAdjustExistence(
   const found = state.histories[index];
   if (found === undefined || found.featureId !== adjustId) return undefined;
   const series = cutSeries(found.series, adjustId, lost, calendar);
-  // 唯一の下位領域が無くなると、下位領域の無い国の錨が残るので、上位領域も後始末する。計画は、
-  // 切る前の記録から立てる。
+  // 削った州の所属は、記録を切ると分からなくなる。
   const plans = planIntervalEmptiedParents(state.histories, adjustId, lost, calendar);
   let histories: readonly FeatureHistory[] = state.histories.map((h, i) =>
     i === index ? { featureId: adjustId, series } : h);
   histories = withoutOwnerlessHistory(histories, adjustId);
-  histories = cutEmptiedParents(histories, plans, calendar);
+  histories = removeFullyEmptiedParents(untrimmed.histories, histories, plans, calendar);
   // 上位領域がここで終わると、より新しい年に最上位の地物として存在していた直轄領が、存在しないと
   // 扱われる。確定の後始末（`settleVacatedAggregates`）がそれを通常の面として書き出すが、それでは
   // 遅い。この後に直轄領を削る行が何も削らず、残すと選んだ面と重なったまま確定するので、ここで先に
@@ -1371,6 +1370,7 @@ function zeroAreaRingKeys(
  * 1 つも残らなければ、その錨の区間を {@link cutAdjustExistence} で切る。
  */
 function dropNewlyZeroAreaRings(
+  untrimmed: DomainRoot,
   before: DomainRoot,
   after: DomainRoot,
   adjustId: FeatureId,
@@ -1431,7 +1431,7 @@ function dropNewlyZeroAreaRings(
         histories: after.histories.map((h, i) =>
           i === index ? { featureId: adjustId, series: { entries: rewritten } } : h),
       };
-  return lost.length === 0 ? state : cutAdjustExistence(state, index, adjustId, lost);
+  return lost.length === 0 ? state : cutAdjustExistence(untrimmed, state, index, adjustId, lost);
 }
 
 /**

@@ -1,7 +1,4 @@
-// B602・B603: 設定の画面で、世代の数を減らす確認の間と書き込みを待つ間に入力した値が黙って消えないこと、
-// 書き込めなかったアプリ全体設定の値が、開き直した設定の画面の欄に残らないこと。
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_APP_PREFS, type AppPrefs, type AppPrefsWriteResult } from '../shell/ipc/contract';
@@ -15,7 +12,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -24,7 +20,6 @@ const WRITE_FAILED = '書き込み失敗';
 interface Bench {
   readonly app: AppBench;
   readonly writes: Partial<AppPrefs>[];
-  /** いちばん古い、答えていない書き込みに答える。書き込めたときだけディスクの値が変わる。 */
   readonly answer: (ok: boolean) => Promise<void>;
 }
 
@@ -79,13 +74,11 @@ const generations = (): HTMLElement => screen.getByTestId('settings-backup-gener
 const fps = (): HTMLElement => screen.getByLabelText(APP_FIELD_STRINGS.renderFps);
 const snap = (): HTMLElement => screen.getByLabelText(APP_FIELD_STRINGS.snapDistancePx);
 
-/** 設定の画面の中で操作できる部品（全部のタブと、下のボタン）。 */
 const operable = (): Element[] =>
   Array.from(screen.getByTestId('settings-dialog').querySelectorAll('button, input, select, textarea')).filter(
     (el) => !el.matches(':disabled, fieldset:disabled *'),
   );
 
-/** 設定の画面を閉じる操作を全部試す。 */
 async function tryToClose(app: AppBench): Promise<void> {
   await app.click('settings-cancel');
   await app.click('settings-backdrop');
@@ -116,7 +109,6 @@ describe('B602: 世代の数を減らす確認の間は、設定のほかの操�
       // 設定の画面の枠の中に置くと、枠の中しか覆わない。
       expect(screen.getByTestId('settings-dialog')).not.toContainElement(confirm as HTMLElement);
 
-      // Esc は確認だけを閉じ、数を戻す。設定の画面は残り、また操作できる。
       await app.key('Escape');
       expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(generations()).toHaveValue(DEFAULT_APP_PREFS.backupGenerations);
@@ -151,8 +143,6 @@ describe('B602: 書き込みを待つ間は、設定の操作を受け付けな�
     });
     await app.flush();
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    // 確認が消えても操作は止まったまま。フォーカスが背面の画面へ移ると、Tab で背面の部品へ
-    // 進めてしまう。
     expect(screen.getByTestId('settings-dialog')).toContainElement(document.activeElement as HTMLElement);
     expect(writes).toEqual([expect.objectContaining({ backupGenerations: 3 })]);
     expect(operable()).toEqual([]);
@@ -168,7 +158,6 @@ describe('B602: 書き込みを待つ間は、設定の操作を受け付けな�
     type(interval(), '8');
     dropFocus();
     await app.click('settings-save');
-    // 待つ間の Tab は設定の画面から出ない（後ろの画面の部品へ進まない）。
     expect(screen.getByTestId('settings-dialog')).toHaveFocus();
     expect(fireEvent.keyDown(screen.getByTestId('settings-dialog'), { key: 'Tab' })).toBe(false);
     expect(screen.getByTestId('settings-dialog')).toHaveFocus();
@@ -184,7 +173,6 @@ describe('B602: 書き込みを待つ間は、設定の操作を受け付けな�
 });
 
 describe('B603: 書き込めなかったアプリ全体設定の値は、開き直した設定の画面の欄にも残らない', () => {
-  /** 描画更新頻度を 23 にして保存し、応答の前に設定を開き直す。 */
   async function reopenedWhileWriting(): Promise<Bench> {
     const bench = await mount();
     await openSettings(bench.app, 'settings-tab-app');

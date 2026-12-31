@@ -1,5 +1,3 @@
-// Domain layer (U09): unit + property tests for the anchor series (AC-1〜AC-9).
-
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 
@@ -39,8 +37,6 @@ import {
 import { createVertex, createVertexStore } from './vertex';
 
 const cal = getCalendar('gregorian');
-
-// --- helpers ----------------------------------------------------------------
 
 function entry(idSeed: number, startYear: number, endYear: number | null): AnchorEntry {
   return createAnchorEntry(
@@ -105,8 +101,6 @@ describe('resolveAt (AC-2, FR-54)', () => {
   });
 });
 
-// --- AC-1 / §4.4 invariants -------------------------------------------------
-
 describe('validateSeries (AC-1, §4.4)', () => {
   it('accepts an ascending, non-overlapping series with a gap (INV-4)', () => {
     const s = series(entry(1, 100, 120), entry(2, 200, null));
@@ -165,26 +159,17 @@ describe('setEnd (AC-3, FR-58, §4.5)', () => {
     if (!r.ok) expect(r.reason.code).toBe('endBeyondNextEnd');
   });
 
-  // --- bughunt2: setEnd must REJECT (not silently clamp) an end that reaches
-  // into the next anchor. Previously the guard only fired on `newEnd >
-  // nextFuture.end`, so a newEnd landing INSIDE the next anchor's [start,end)
-  // span passed the guard and was then silently shortened to `nextFuture.start`
-  // by normalizeSeries — the op returned ok:true storing a DIFFERENT end than
-  // requested (silent data loss / a lie).
   it('rejects an end that lands inside the next bounded anchor span (no silent clamp)', () => {
     const s = series(entry(1, 100, null), entry(2, 200, 250));
     // 220 is strictly between nextFuture.start (200) and nextFuture.end (250).
     const r = setEnd(s, s.entries[0]!.anchor.id, timePointYear(220), cal);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason.code).toBe('endBeyondNextEnd');
-    // The original series is untouched (no coerced 200 written behind ok:false).
     expect(s.entries[0]!.end).toBeNull();
   });
 
   it('rejects an end at/past the next OPEN-ended anchor start (no silent clamp)', () => {
     const s = series(entry(1, 100, null), entry(2, 200, null));
-    // Setting first end to 250 reaches past the second's start (200): the old
-    // behaviour clamped it to 200 and reported ok:true; now it is rejected.
     const r = setEnd(s, s.entries[0]!.anchor.id, timePointYear(250), cal);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason.code).toBe('endBeyondNextEnd');
@@ -218,14 +203,6 @@ describe('setEnd (AC-3, FR-58, §4.5)', () => {
     }
   });
 
-  // --- regression (bughunt2): setEnd must edit the FIRST occurrence of a
-  // duplicate AnchorId and keep that edit, not silently drop it in favour of the
-  // unedited later occurrence. A duplicate-id series (INV-6 violation) is only
-  // reachable from corrupt / legacy / hand-edited persistence loaded BEFORE the
-  // consistency repair runs, but on such a series setEnd must not lose the edit.
-  // Previously setEnd kept the edited entry at the FIRST occurrence's position
-  // and normalizeSeries' keep-last dedup then dropped it, retaining the UNEDITED
-  // later entry and reporting ok:true — the edit was silently lost.
   it('keeps the edited entry on a duplicate-AnchorId series (does not drop it)', () => {
     // Build a RAW series with two entries sharing one AnchorId — bypass the
     // series() helper, which normalizes (and would collapse the duplicate).
@@ -323,14 +300,10 @@ describe('changeStart (AC-3, FR-58)', () => {
   });
 
   it('rejects a move that would push the start at/past its own bounded end (no silent resurrection)', () => {
-    // [100,150) moved to start 200 must NOT become open-ended [200,inf): the
-    // feature was meant to stop existing at 150 (regression for the bounded→open
-    // clamp). The move is rejected; the bounded existence is preserved.
     const s = series(entry(1, 100, 150), entry(2, 300, null));
     const r = changeStart(s, s.entries[0]!.anchor.id, timePointYear(200), cal);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason.code).toBe('startNotBeforeEnd');
-    // The original series is untouched and the entry's end is still bounded.
     expect(s.entries[0]!.end).toEqual(timePointYear(150));
   });
 
@@ -353,19 +326,9 @@ describe('changeStart (AC-3, FR-58)', () => {
   });
 });
 
-// --- regression: invalid in-memory TimePoint must be rejected, not aliased --
-//
-// `normalize` assumes a validated point: its month loop only touches
-// `daysInMonth` for m < month, so month 13 NEVER throws and instead aliases
-// onto the next year's Jan 1 (timePointYearMonth(2024, 13) ≡ 2024-01-01 + a full
-// year ≡ 2025-01-01). The series ops dedup distinct starts by `compare`/
-// `normalize`, so before the fix an invalid 2024-13 start collided with a
-// genuine 2025-01 anchor and keep-last dedup silently dropped one anchor. The
-// persistence boundary already validates (timePointSchema.superRefine); these
-// guard the in-memory UI edit path the same way.
+// 月を検証せずに日数に直すと、2024 年 13 月と 2025 年 1 月が同じ開始日になり、歴史の錨が一つ消える。
 describe('invalid TimePoint rejection at the series-op boundary (no aliasing)', () => {
   it('changeStart rejects an out-of-range month instead of aliasing onto a real date', () => {
-    // Two genuine anchors; the second starts at 2025-01.
     const s = normalizeSeries(
       [
         createAnchorEntry(makeAnchor(1, '-a'), timePointYearMonth(2024, 1)),
@@ -375,8 +338,6 @@ describe('invalid TimePoint rejection at the series-op boundary (no aliasing)', 
     );
     expect(s.entries).toHaveLength(2);
 
-    // 2024-13 normalizes to the same integer as 2025-01: WITHOUT the guard this
-    // collides with anchor #2 and keep-last dedup drops one anchor.
     const r = changeStart(s, s.entries[0]!.anchor.id, timePointYearMonth(2024, 13), cal);
 
     expect(r.ok).toBe(false);
@@ -386,7 +347,6 @@ describe('invalid TimePoint rejection at the series-op boundary (no aliasing)', 
         expect(r.reason.error).toBe('month-out-of-range');
       }
     }
-    // The original series must be untouched: no anchor was lost or moved.
     expect(s.entries).toHaveLength(2);
     expect(s.entries[1]!.start).toEqual(timePointYearMonth(2025, 1));
   });
@@ -410,12 +370,7 @@ describe('invalid TimePoint rejection at the series-op boundary (no aliasing)', 
   });
 });
 
-// --- FR-70: mixed-granularity ordering routes through complete() at day resolution ---
-//
-// STUDY-path regression: every U09 comparison goes through compare() → normalize() →
-// complete() (unspecified month/day → 1月1日), so start/end carrying month/day are
-// ordered at DAY resolution — not year-only. These lock that a day-level violation is
-// caught and a day-level valid interval is accepted, and that granularities mix.
+// 月や日の指定がないときは 1 月、1 日として比較するため、年が同じでも順序が付く。
 describe('mixed-granularity ordering (FR-70)', () => {
   function seededYmd(startYmd: AnchorEntry): AnchorSeries {
     return normalizeSeries([startYmd], cal);
@@ -462,14 +417,11 @@ describe('mixed-granularity ordering (FR-70)', () => {
   });
 });
 
-// --- resolveAt correctness over a deep series -------------------------------
-
 describe('resolveAt deep-series correctness', () => {
   it('resolves the correct entry across a long ascending series', () => {
     const entries: AnchorEntry[] = [];
     for (let i = 0; i < 200; i++) entries.push(entry(i + 1, i * 10, null));
     const s = normalizeSeries(entries, cal);
-    // Spot-check several queries against the expected effective entry.
     expect(present(resolveAt(s, timePointYear(0), cal)).anchor.id).toBe(s.entries[0]!.anchor.id);
     expect(present(resolveAt(s, timePointYear(995), cal)).anchor.id).toBe(
       s.entries[99]!.anchor.id, // start 990, next 1000
@@ -481,19 +433,9 @@ describe('resolveAt deep-series correctness', () => {
   });
 });
 
-// --- regression: resolveAt on an UNSORTED (corrupt/legacy) series -----------
-//
-// resolveAt is reachable from the persistence / consistency path on a series
-// that has NOT been re-normalized on load (deserializeHistory restores entries
-// verbatim; consistency.checkTimeSlice resolves on that raw series). A corrupt,
-// hand-edited, or legacy file can present an UNSORTED series. resolveAt must
-// still return the entry with the GREATEST start <= time, not whatever a search
-// that assumes ascending starts happens to land on. We build the series object
-// DIRECTLY (bypassing normalizeSeries) to model exactly the unvalidated input
-// that deserialization can yield.
+// 読み込み時の整合性検査では、開始年の順に並べ替える前の記録を使う。
 describe('resolveAt on an unsorted series (corrupt/legacy persistence input)', () => {
   it('returns the greatest start <= time for the reported repro [100,0,200]@150', () => {
-    // The exact failing case: a naive binary search returns the start=0 entry.
     const unsorted: AnchorSeries = {
       entries: [entry(1, 100, null), entry(2, 0, null), entry(3, 200, null)],
     };
@@ -573,17 +515,7 @@ describe('createSeriesResolver は resolveAt と同じ錨を返す（B177）', (
   });
 });
 
-// --- regression (bughunt2): resolveAt / normalizeSeries duplicate-start parity
-//
-// consistency.checkTimeSlice resolves the effective snapshot on the RAW
-// (un-normalized) series via resolveAt, while a NormalizeSeries repair collapses
-// the series with normalizeSeries. If a corrupt / hand-edited / legacy series
-// carries DUPLICATE starts (an INV-1 TimeConflict, separately flagged), the two
-// MUST pick the SAME entry at the tie time — otherwise the snapshot inspected
-// during detection differs from the one that survives repair, surfacing a
-// spurious "new" overlap/topology inconsistency that blocks the TimeConflict
-// repair's re-check. normalizeSeries keeps the LAST entry for a
-// duplicate start; resolveAt must agree (LAST wins), not pick the FIRST.
+// 開始日が重なるとき、整合性検査と修復で選ぶ歴史の錨が異なると、修復で新たな重なりが生じ得る。
 describe('resolveAt vs normalizeSeries on duplicate starts (bughunt2 parity)', () => {
   it('resolveAt picks the LAST entry for a tie, matching normalizeSeries collapse', () => {
     // Two distinct anchors sharing start=100 (an INV-1 violation a raw/legacy
@@ -700,7 +632,6 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
       cal,
     );
     expect(next.entries).toHaveLength(3);
-    // The factory was handed the entry effective at 200 (the first anchor).
     expect(inherited!.kind).toBe('present');
     if (inherited!.kind === 'present') {
       expect(inherited!.entry.anchor.id).toBe(s.entries[0]!.anchor.id);
@@ -739,10 +670,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
     expect(futureAfter.anchor.snapshot).toBe(futureBefore.anchor.snapshot);
   });
 
-  // 反証 F4: 歴史の錨の ID は「地物 × 開始時刻」から決定的に導出される（anchor-id.ts の
-  // deriveAnchorId）。存続期間の編集で開始時刻を動かした錨は **元の年の id を持ったまま**残るため、
-  // その年に新しい錨を作ると id が衝突し、normalizeSeries の keep-last によって動かしたほうの錨が
-  // 暗黙に削除されていた。
+  // 歴史の錨の ID は開始時刻から決まるため、開始年を変えて元の年に作り直すと衝突しうる。
   it('挿入する錨の id が既存と衝突するときは採番し直す（既存の錨を消さない、INV-6）', () => {
     const moved = createAnchorEntry(makeAnchor(1, '-moved'), timePointYear(1500), null);
     const first = createAnchorEntry(makeAnchor(9, '-first'), timePointYear(0), null);
@@ -776,9 +704,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
     expect(run()).toBe(run());
   });
 
-  // bughunt#4: an anchor keeps its id when changeStart moves it, so a later insert
-  // whose (time-derived) id equals that moved anchor's id must NOT be collapsed by
-  // the INV-6 duplicate-id dedup — that silently deleted the moved anchor.
+  // 開始年を移しても歴史の錨の ID は変わらないため、元の年に追加すると ID が重なり得る。
   it('insert whose new id collides with an existing (moved) anchor keeps both anchors', () => {
     const original = series(entry(1, 100, null));
     const movedId = original.entries[0]!.anchor.id;
@@ -812,10 +738,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
     expect(again.entries.map((e) => e.anchor.id)).toEqual(next.entries.map((e) => e.anchor.id));
   });
 
-  // bughunt#4: inserting inside a BOUNDED interval must split it (§5.6 分割) — the
-  // new anchor inherits the effective anchor's end. Previously it was inserted
-  // open-ended, so normalization shortened the old anchor to the base time and the
-  // feature silently came back to life forever after its set end (FR-54).
+  // 期間の途中で分けるときは、追加した歴史の錨が終了年を引き継ぐ（§5.6 分割）。
   it('insert inside a bounded interval keeps the existing end (no resurrection)', () => {
     const s = series(entry(1, 0, 200));
     const next = applyPastEdit(s, timePointYear(100), () => makeAnchor(100, '-new'), cal);
@@ -979,8 +902,6 @@ describe('time routing (AC-7, FR-72)', () => {
   });
 });
 
-// B175（所有者の裁定 2026-11-08）: 終了時点のある歴史の錨を削除しても、地物の終了時点は残す。
-// 削除した錨の終了時点は 1 つ前の錨が引き継ぐ（直前の記録の状態が、同じ年まで続く）。
 describe('deleteAnchor — 消した錨の終わりは 1 つ前の錨が引き継ぐ（B175）', () => {
   it('0 年（終わりなし）と 2000 年（3000 年で終わる）の 2 本で、2000 年の錨を消すと 0 年の記録が 3000 年で終わる', () => {
     const s = series(entry(1, 0, null), entry(2, 2000, 3000));

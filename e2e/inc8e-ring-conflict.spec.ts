@@ -32,7 +32,7 @@ import {
   rectCorners,
   worldToClient,
 } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 import { drawnShapes } from './map-observations';
 import { face, closeGuideIfShown, keepFace, armRingOn, drawRingAndConfirm } from './conflict-steps';
 
@@ -408,7 +408,8 @@ test.describe('B97 — 実データのコピーで', () => {
       await armRingOn(page, ix, iy);
       const before = (await leafReport(page, { names: ['アルラーク国'] })).entries[0]!;
 
-      for (const [x, y] of rectCorners(ix, iy, 4, 3)) await page.mouse.click(x, y);
+      // 北西の海岸線の頂点へ吸着しないよう、南東へずらして打つ。
+      for (const [x, y] of rectCorners(ix + 8, iy + 6, 4, 3)) await page.mouse.click(x, y);
       const started = Date.now();
       await page.getByTestId('ring-edit-confirm').click();
       await expect(page.getByTestId('statusbar-result')).toContainText('穴・飛び地の追加を実行しました');

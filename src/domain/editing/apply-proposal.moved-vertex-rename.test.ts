@@ -1,8 +1,3 @@
-// 頂点不変化 塊1b: 動かした頂点には新しい番号を発行し、編集年の歴史の錨で旧番号を参照する
-// 地物をすべて付け替える。より新しい年の歴史の錨には付け替え方式の引き継ぎを適用する。後条件は
-// 不変条件検査（同じ番号の実体はどの歴史の錨でも同じ座標）で、食い違いが増えていないことを
-// 確認する。
-
 import { describe, expect, it, vi } from 'vitest';
 
 import { applyEditProposal, reportVertexCarryForward } from './apply-proposal';
@@ -184,10 +179,6 @@ describe('塊1b: 移動で新しい番号へ付け替える確定', () => {
   });
 });
 
-// より新しい年に動かした角へ、より古い年でつなぐ形（頂点審査の止める指摘1）。要件定義書「1000年に
-// 頂点を隣の面の角へ吸着してから3000年にその角を動かしても、逆の順でも、同じ記録になる」。移動の
-// 確定で新しい番号へ付け替えるため、より新しい年の移動が「同じ番号で座標が違う錨」として読めず、
-// より古い年でつないだ面が取り残されていた。
 describe('後の年に付け替えて動かした角へ、前の年でつないだ面が付いて行く', () => {
   type Corner = readonly [id: string, lon: number, lat: number];
   const face = (name: string, list: readonly Corner[]): { feature: LeafFeature; vertices: Vertex[] } => ({

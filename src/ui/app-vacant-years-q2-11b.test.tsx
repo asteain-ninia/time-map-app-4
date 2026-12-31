@@ -1,10 +1,4 @@
-// 問 2 の段 Q2-11b: 下位領域が全部終わった上位領域の、右サイドバーと時間軸の見せ方（所有者の答え 2026-12-11。
-// `docs/ui-redesign/README.md` の「欄は空のまま」の行）。
-//
-// 記録は手で組まず、App を丸ごと描いて画面の操作（［○年で終了する］と終了年の欄）で作る。上位領域の
-// 歴史の錨の本数・id は期待に書かない。
-
-import { act, cleanup, fireEvent, renderHook, screen } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -27,7 +21,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -62,7 +55,6 @@ async function select(app: AppBench, id: string): Promise<void> {
   await app.flush();
 }
 
-/** 1500 年で、州を順に［1500年で終了する］。 */
 async function endStates(app: AppBench, ids: readonly string[]): Promise<void> {
   await app.moveTo(1500);
   for (const id of ids) {
@@ -87,7 +79,6 @@ function railOf(app: AppBench) {
   };
 }
 
-/** 編集している歴史の錨の、終了の欄の部品。 */
 function endField(part: string): HTMLElement {
   const found = [...document.querySelectorAll<HTMLElement>('[data-testid^="anchor-interval-end-"]')].find((el) =>
     el.dataset['testid']?.endsWith(part),
@@ -125,7 +116,6 @@ describe('下位領域が全部終わった上位領域の見せ方（問 2 の�
     expect(rail.bands).toEqual([[day(1000), day(1500)]]);
     expect(rail.marks).toEqual(recorded.map((e) => normalize(e.start, calendar) as number));
 
-    // 存在しない年でも、終了年の欄は空のまま。
     await app.moveTo(1600);
     expect(app.text('end-here-state')).toBe(
       PROPERTY_STRINGS.derivedEndedState(PROPERTY_STRINGS.derivedAbsenceCause('no-children', false), '1500年'),

@@ -271,6 +271,11 @@ export interface EditDeleteSelection {
   readonly vertexIds: ReadonlySet<VertexId>;
 }
 
+/** 頂点の削除へ進む選択か。削除の入口・処理本体・メニューの説明が同じ判定を使う。 */
+export function isVertexDeleteSelection(selection: EditDeleteSelection): selection is EditDeleteSelection & { readonly vertexOwner: FeatureId } {
+  return selection.vertexIds.size > 0 && selection.vertexOwner !== null;
+}
+
 /**
  * 削除がより新しい年の錨にも効いた範囲。`from` は削除した年、`to` は書き換えた記録のうち最も古い
  * 始まりの年、`anchorCount` は書き換えた記録の数（全部の地物の合計）。
@@ -323,7 +328,7 @@ export function runEditDelete<S>(
   selection: EditDeleteSelection,
   ports: EditDeletePorts<S>,
 ): void {
-  if (selection.vertexIds.size > 0 && selection.vertexOwner !== null) {
+  if (isVertexDeleteSelection(selection)) {
     const plan = buildVertexDeletePlan(
       { getRoot: ports.getRoot, getTime: ports.getTime },
       { ownerFeatureId: selection.vertexOwner, vertexIds: selection.vertexIds },

@@ -368,10 +368,6 @@ describe('composeWithRecolor — FR-100 type changes fire despite unchanged adja
   });
 });
 
-// バグ狩り 2026-11-08-4 の 1-6: 自動配色の面が並ぶ状態で 1 つを手動で塗ったり削除したりすると、
-// 色がぶつかっていない面まで塗り直されていた（空いた色から順に詰め直していた）。FR-101「塗り直しは
-// 共有境界の成立・解消、分割、結合のときだけ」を守りつつ、塗り直すときも **ぶつかる面だけ**
-// 変更する。
 describe('composeWithRecolor — 色がぶつかっていない面は塗り直さない（4 回目の 1-6）', () => {
   const IDS = ['A', 'B', 'C', 'D'].map((k) => asFeatureId(k));
   const [a, b, c, d] = IDS as [FeatureId, FeatureId, FeatureId, FeatureId];
@@ -500,7 +496,7 @@ describe('composeWithRecolor — 色がぶつかっていない面は塗り直�
   });
 });
 
-describe('composeWithRecolor — まとめて書ける口はまとめて書く（4 回目のバグ狩りの 1-2）', () => {
+describe('composeWithRecolor — まとめて書ける口はまとめて書く', () => {
   /** 1 件ずつの口と、同じ書き方をまとめて行う口。呼ばれた数を数える。 */
   function countingBatchPort(): {
     readonly port: FeatureColorPort<TestState>;

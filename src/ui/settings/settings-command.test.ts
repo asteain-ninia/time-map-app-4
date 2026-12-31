@@ -1,11 +1,3 @@
-// バグ狩り 2026-11-08-3 の 1-4: プロジェクト名・時間軸の範囲を変えた直後の Ctrl+Z は、設定を戻さず、
-// その前の別の編集（地物の改名）を黙って戻した。プロジェクト設定の変更が取り消しの履歴に載って
-// いなかった（載っていたのはパレットだけ）。FR-73「すべての編集操作」と、パレットを 1 手で戻せる
-// ようにした所有者の裁定に揃えて、設定の板の［保存］1 回を取り消しの 1 手にする。
-//
-// state/useEditHistory.ts の確定の漏斗（recordCommand → 履歴 → 店の applyCommandResult / applyUndoRedoResult）を、
-// 店と履歴だけで組み直して確かめる（palette-recolor-integration.test.ts と同じ組み方）。
-
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -166,7 +158,6 @@ describe('プロジェクト設定の変更は取り消しの 1 手（1-4）', (
   });
 });
 
-// バグ狩り 2026-11-08-4 の 1-4: 背景地図の差し替えも設定の変更と同じ 1 つの命令に入れる。
 describe('背景地図の差し替えも取り消しの 1 手（4 回目の 1-4）', () => {
   const NEXT_MAP = {
     source: 'assets/basemap.img',

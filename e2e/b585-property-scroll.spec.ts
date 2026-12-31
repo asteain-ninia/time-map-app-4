@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   addInputLayerBox,
   armAddAreaTool,
-  clickClearOfStickyBars,
+  clickSidebarInFront,
   commitSquareFace,
   enterEditMode,
   jumpToYear,
@@ -86,8 +86,8 @@ test('B585: 終了年を入力して案内が増えても、入力中の欄と�
     await twoFacesAt1450(page);
     await openPropertySection(page, 'anchor-section');
     const panel = page.getByTestId('sidebar-panel-properties');
-    await clickClearOfStickyBars(panel.locator('[data-testid^="anchor-interval-summary-"]').first());
-    await clickClearOfStickyBars(
+    await clickSidebarInFront(panel.locator('[data-testid^="anchor-interval-summary-"]').first());
+    await clickSidebarInFront(
       panel.locator('[data-testid^="anchor-interval-end-"][data-testid$="-specify"]').first(),
     );
     const year = panel.locator('[data-testid^="anchor-interval-end-"][data-testid$="-year"]').first();

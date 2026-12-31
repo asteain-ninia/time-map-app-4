@@ -294,7 +294,7 @@ function breakTexts({ kind, closingOnly }: RingDraftBreak, mode: RingAddDraft['m
       };
     }
     default: {
-      // もとからある輪の違反だけが理由で、確定できない。
+      // 新しい入れ子の違反で、個別の文を持たないもの。
       const text = RING_REJECT_MESSAGES['hierarchy-invalid'];
       return { text, refusal: text };
     }

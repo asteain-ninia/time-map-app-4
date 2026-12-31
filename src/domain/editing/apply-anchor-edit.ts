@@ -41,7 +41,7 @@ import { createIdGeneratorState } from '../id-generator';
 import type { AnchorId, FeatureId, VertexId } from '../ids';
 import type { DomainProject } from '../persistence/serialize';
 import { directDomainParentsIn, markDirectDomainEdits, syncDirectDomainLooks } from '../promotion/direct-domain-follow';
-import { collectRawIds } from '../promotion/materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';

@@ -5,7 +5,7 @@ import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliatio
 import { PROCESS_STATUS } from '../../domain/consistency';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { B191_ABSENT_YEAR,B191_CHILD,B191_PARENT,B191_RETURNED_YEAR,b191Root } from '../../domain/hierarchy/fixtures-b191';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { createLiveAffiliationBinding } from '../consistency-binding';
 import { featuresAt,verticesAt } from '../live-lookup';
 import { aggregate,fid,history,leafTile } from '../../domain/deletion/fixtures';

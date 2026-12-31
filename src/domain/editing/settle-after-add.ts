@@ -41,20 +41,20 @@ import { buildForest } from '../hierarchy/forest';
 import { asRingId, asVertexId, idToString, type FeatureId, type VertexId } from '../ids';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
 import {
+  buildLandShape,
   builtDirectDomainShapeKey,
   type DirectDomainIdPorts,
 } from '../promotion/direct-domain';
 import {
-  collectRawIds,
-  deterministicMint,
   effectiveStateAt,
   materializeDirectDomainOverTime,
   splitHistoryAt,
   tryMaterializeDirectDomainOverTime,
 } from '../promotion/materialize-over-time';
+import { collectRawIds, deterministicMint } from '../project-ids';
 import { shareCornersOnBorder, shareDirectDomainCrossings } from '../promotion/direct-domain-crossings';
 import { ownRingsAround, ownRingsOf, priorRingsOf, ringsAt, ringsInOrder, type RingsAt } from '../promotion/ring-identity';
-import { buildLandShape, landOfShape, landsShareLand, shapeKeepsLand, subtractLand } from '../promotion/land';
+import { landOfShape, landsShareLand, shapeKeepsLand, subtractLand } from '../promotion/land';
 import { leafWorldAreas } from '../world-ring/feature-world-area';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { locateInWorldArea } from '../world-ring/world-ring';

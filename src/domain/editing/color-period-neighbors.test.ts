@@ -206,6 +206,24 @@ describe('colorPeriodNeighbors — 色が効く期間の隣', () => {
     ]);
   });
 
+  it('B1285: 連合の中の国どうしは、どちらも同じ連合に所属している期間だけ隣り合う', () => {
+    const histories = [
+      hist([1000, null, aggregate('U')]),
+      hist([1000, null, withParentId(aggregate('N1'), fid('U'))]),
+      // N2 は 1300 年に連合を抜け、1600 年に連合 W の中の国として戻る。W は 1700 年に U へ加わる。
+      hist([1000, null, withParentId(aggregate('N2'), fid('U'))], [1300, null, aggregate('N2')],
+        [1600, null, withParentId(aggregate('N2'), fid('W'))]),
+      hist([1600, null, aggregate('W')], [1700, null, withParentId(aggregate('W'), fid('U'))]),
+      hist([1000, null, leaf('A', X, '#111111', { parent: 'N1' })]),
+      hist([1000, null, leaf('B', EAST, '#222222', { parent: 'N2' })]),
+    ];
+    expect(summary(histories, 'N1', 1000)).toEqual([`N2:#000000:${days(1000, 1300)}`, 'W:#000000:∞']);
+    expect(summary(histories, 'U', 1000)).toEqual([`N2:#000000:${days(1300, 1600)}`, `W:#000000:${days(1600, 1700)}`]);
+    expect(summary(histories, 'W', 1600)).toEqual([`U:#000000:${days(1600, 1700)}`]);
+    expect(summary(histories, 'W', 1700)).toEqual(['N1:#000000:∞']);
+    expect(summary(histories, 'A', 1000)).toEqual([]);
+  });
+
 });
 
 describe('colorWriteSpans — 色の書き込みが届く記録', () => {
@@ -224,7 +242,7 @@ describe('colorWriteSpans — 色の書き込みが届く記録', () => {
 // --- 年ごとの断面のグラフとの突き合わせ ------------------------------------------
 
 const LEAVES = ['F0', 'F1', 'F2', 'F3'] as const;
-const PARENTS = ['P0', 'P1'] as const;
+const PARENTS = ['P0', 'P1', 'P2'] as const;
 const VERTICES = ['v0', 'v1', 'v2', 'v3', 'v4'] as const;
 const FILLS = ['#aa0000', '#00aa00'] as const;
 const HORIZON = 16;
@@ -234,7 +252,7 @@ interface EntryPlan {
   readonly length: number;
   readonly ended: boolean;
   readonly ring: readonly string[];
-  /** 0 = 所属なし、1・2 = P0・P1、3 = F0（末端地物を上位領域に指す記録）。 */
+  /** 末端地物では 0 = 所属なし、1・2 = P0・P1、3 = F0（末端地物を上位領域に指す記録）。集約地物では 1〜3 = P0〜P2（互いを指す輪もできる）。 */
   readonly parent: number;
   readonly directDomain: boolean;
   readonly fill: number;
@@ -289,7 +307,10 @@ function worldOf(plans: { readonly leaves: readonly (readonly EntryPlan[])[]; re
         directDomain: plan.directDomain && parent !== undefined,
       });
     }), plans.leaves[i]!)),
-    ...PARENTS.map((id, i) => marked(historyOf(plans.parents[i]!, () => aggregate(id)), plans.parents[i]!)),
+    ...PARENTS.map((id, i) => marked(historyOf(plans.parents[i]!, (plan) => {
+      const parent = [undefined, ...PARENTS][plan.parent];
+      return parent === undefined || parent === id ? aggregate(id) : withParentId(aggregate(id), fid(parent));
+    }), plans.parents[i]!)),
   ];
   return histories.filter((h): h is FeatureHistory => h !== undefined);
 }
@@ -382,12 +403,12 @@ describe('色が効く期間の隣は、年ごとの断面から作るグラフ�
 
 // B587: たくさんの改名錨を持つ州でも、親を各錨の数だけ引き直す 2 乗の経路に戻らない。
 // 時間ではなく区間の交差を数える。色の歴史の錨そのものはまとめない。
-it.each([true, false])('B587: 4国×20州×100錨、同じ土地・所属なら根と引用の区間の計算を増やさない（同じ形の物=%s）', (sameShape) => {
+it.each([[true, false], [false, false], [true, true]])('B587: 4国×20州×100錨、同じ土地・所属なら根と引用の区間の計算を増やさない（同じ形の物=%s、4国が連合の中=%s）', (sameShape, inUnion) => {
   const make = (anchorCount: number): FeatureHistory[] => {
-    const out: FeatureHistory[] = [];
+    const out: FeatureHistory[] = inUnion ? [hist([1000, null, aggregate('U')])] : [];
     for (let country = 0; country < 4; country += 1) {
       const parent = 'P'+String(country);
-      out.push(hist([1000, null, aggregate(parent)]));
+      out.push(hist([1000, null, inUnion ? withParentId(aggregate(parent), fid('U')) : aggregate(parent)]));
       for (let i = 0; i < 20; i += 1) {
         const id = parent+'-L'+String(i);
         const shared = i === 0 ? 'cross'+String(country-1) : i === 1 ? 'cross'+String(country) : id+'-a';

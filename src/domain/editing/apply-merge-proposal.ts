@@ -39,7 +39,7 @@ import { scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { firstTimeUnder } from '../affiliation/parent-carry';
 import { storeHoldsAny } from './shape-neutral-vertex';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { collectRawIds, deterministicMint } from '../promotion/materialize-over-time';
+import { collectRawIds, deterministicMint } from '../project-ids';
 import { ORIGIN_KIND, withOrigins } from '../feature-origin';
 import { syncDirectDomainLooks } from '../promotion/direct-domain-follow';
 import { featureDisplayNameIn, featureRecordAtIn } from './containing-history';

@@ -25,8 +25,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
-import { createKnifeBootstrap, createSharedIdMint } from './tool-bootstraps';
-import { leafShapeAt } from './live-lookup';
+import { createDrillBootstrap, createKnifeBootstrap, createRingEditBootstrap, createSharedIdMint } from './tool-bootstraps';
+import { featureByIdAt, leafShapeAt, leafTargetShapeAt } from './live-lookup';
 import { drawnAreaAt } from './map/live-hit-test';
 import { resolveDisplayFor } from './map/display-resolution-cache';
 import { isFeatureVisibleUnderFilter } from './map/filtered-display';
@@ -38,7 +38,8 @@ import { project } from './fixtures-project';
 
 import { KnifeToolController, type KnifeDrawSink } from './knife/index';
 import { KNIFE_STRINGS } from './knife/strings';
-import { projectedHeldDrawingLoss } from './useToolHost';
+import { projectedHeldDrawingLoss, toolTargetDrawnAt } from './useToolHost';
+import { startAtOnce } from '../test-support/start-at-once';
 import type { ScreenToWorld } from './shell/tool-ports';
 
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
@@ -552,4 +553,49 @@ describe('W3-A fix-forward: 取得済みターゲットは時刻 / FR-113 の変
     expect(ports.resolveFeature(parentId)).toBeDefined();
     expect(ports.resolveLeafShape(parentId)).toBeDefined();
   });
+});
+
+// B385: 終了を仮に当てたときの予告も、それぞれの監視用の入口と同じ対象を読む。
+it('確定後の予告は、普通の面・集約・不在・非表示・選択中の対象で監視と同じ', () => {
+  const { root, aggId, childAId, childBId } = trueAggregateRoot();
+  const store = createSessionStore<DomainRoot>({
+    initialDomain: root, initial: { mode: EDIT_MODE.Edit, activeTool: null, currentTime: TIME },
+  });
+  const getRoot = () => store.getState().domain;
+  const getTime = () => store.getState().currentTime;
+  const mint = createSharedIdMint(getRoot);
+  const drawn = (id: FeatureId) => toolTargetDrawnAt(store.getState(), id);
+  const knife = createKnifeBootstrap(getRoot, getTime, mint, drawn);
+  const ring = createRingEditBootstrap(getRoot, getTime, mint, drawn, startAtOnce);
+  const drill = createDrillBootstrap(getRoot, getTime, mint, drawn);
+  const tools = [
+    [TOOL_ID.EditKnife, knife.resolveLeafShape],
+    [TOOL_ID.EditRing, ring.resolveFeature],
+    [TOOL_ID.EditDrill, drill.resolveFeature],
+  ] as const;
+  const seen = { held: 0, lost: 0 };
+  for (const year of [900, 1000, 1100]) {
+    store.getState().setCurrentTime(timePointYear(year), 'numericJump');
+    for (const hidden of [false, true]) {
+      store.getState().setFeatureHidden(childAId, hidden);
+      for (const active of [null, childAId, childBId]) {
+        store.getState().setActiveFeature(active);
+        const state = store.getState();
+        for (const id of [aggId, childAId, childBId, asFeatureId('unknown')]) {
+          for (const [tool, monitor] of tools) {
+            // 共通化前の予告の式を独立に計算し、変わっていないことも確かめる。
+            const missing = tool === TOOL_ID.EditKnife
+              ? leafTargetShapeAt(state.domain, state.currentTime, id) === undefined
+              : featureByIdAt(state.domain, state.currentTime, id) === undefined;
+            const expected = missing || !drawn(id);
+            expect(projectedHeldDrawingLoss(state, { tool, id })).toBe(expected);
+            expect(monitor(id) === undefined).toBe(expected);
+            if (expected) seen.lost += 1; else seen.held += 1;
+          }
+        }
+      }
+    }
+  }
+  expect(seen.held).toBeGreaterThan(0);
+  expect(seen.lost + seen.held).toBe(216);
 });

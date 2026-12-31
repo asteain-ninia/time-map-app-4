@@ -1,16 +1,4 @@
-// 使い回す直轄領の新しい区間に入れる名前・色は、その区間の直前に効いていた直轄領の記録のもの。
-//
-// 直轄領を使い回すと（所有者の裁定 2026-11-03「直轄領を 1 つに保つ」）、作り替えた年の区間が既にある直轄領の
-// 系列へ足される。その区間の名前・色を「系列で最初に見つけた記録」から取っていたので、直轄領を 2000 年に改名・
-// 色の変更をしたあとで 2500 年から使い回す区間ができると、その区間が 1000 年の古い名前・色に戻った。
-//
-// 決まり: 保存した名前・色は後ろの記録へ引き継がれる（`carry-forward.ts`）。新しい区間も後ろの記録なので、
-// 区間の始まりの直前に効いていた記録から取る。前に記録が無い区間（直轄領より前の年）は、直後の記録から取る。
-//
-// 使い回す経路は 3 つ（追加の確定の後始末と、所属変更の「後の年に末端へ戻る行き先」と、所属変更の「確定の年に
-// 形を持つ末端の行き先」B219）。どれも同じ 1 本（`materializeDirectDomainOverTime`）なので、同じ入力から同じ名前・色に
-// なる。読み込みの修復は使い回さない
-// （毎回新しく作り、名前は元の面から作る）ので、ここには無い。
+// 直轄領を再利用すると、同じ地物に離れた区間ができる。改名した年によって引き継ぐ名前が異なる。
 
 import { describe, expect, it } from 'vitest';
 
@@ -32,10 +20,10 @@ import { createIdGeneratorState } from '../id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
 import {
-  collectRawIds,
   effectiveStateAt,
   materializeDirectDomainOverTime,
 } from '../promotion/materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';
@@ -293,8 +281,7 @@ describe('使い回す直轄領の新しい区間の名前・色', () => {
   });
 });
 
-// 追加の後始末では、作り替える前に、既にある直轄領から新しい面を削る。新しい面が直轄領を覆い尽くす年の
-// 記録は無くなるため、その記録にだけあった改名と id が、作り替えのときに見落とされる形（GPT の審査）。
+// 新しい面が直轄領を覆い尽くすと、その年の記録だけにあった名前と id が削るときに失われる。
 describe('追加の後始末で、新しい面が直轄領の改名の後の記録を覆い尽くす', () => {
   /**
    * 2000 年に P の南半分（D と同じ形）へ X を描く。D の 2000〜2500 年の記録は無くなり、2500 年から北半分に現れる。
@@ -364,7 +351,7 @@ describe('追加の後始末で、新しい面が直轄領の改名の後の記�
     expect(ringsAtYear(2500)).toEqual(['r-P']);
   });
 
-  it('直轄領が 2 つあり、削った後に使い回す相手が変わっても、選んだ直轄領の消えた記録の改名を引く（GPT の審査）', () => {
+  it('直轄領が 2 つあり、削った後に使い回す相手が変わっても、選んだ直轄領の消えた記録の改名を引く', () => {
     // 記録の並びで先の D1 は 2000〜2250 年だけ。D は 1000 年に古い名前、2250〜2500 年に改名した名前。2000 年に描く X
     // が D1 の全部と D の改名後の記録を覆い尽くすので、削った後に残る直轄領は D の 1000 年の記録だけ。
     const D1 = asFeatureId('D1');
@@ -404,8 +391,6 @@ describe('追加の後始末で、新しい面が直轄領の改名の後の記�
   });
 });
 
-// B219（所有者の答え 2026-11-22）: 所属変更の確定で、行き先が確定の年に形を持つ末端でも、行き先がほかの年に持っている
-// 直轄領を使い回す（裁定「直轄領を 1 つに保つ」2026-11-03）。所属変更の画面で付けた名前は、その年からの改名。
 describe('所属変更: 行き先が確定の年に形を持つ末端（B219）', () => {
   /**
    * 3000 年に最上位の X（3000 年に P の北半分の中に描いた面）を P の下へ移す。P は 1000〜2500 年に集約地物
@@ -445,7 +430,7 @@ describe('所属変更: 行き先が確定の年に形を持つ末端（B219）'
     expect(reparentAt3000(NEW_NAME).after).toEqual(reparentAt3000().after);
   });
 
-  it('同じ確定が後の年に作る D の区間（移した地物の形が変わる年）も、付けた名前になる', () => {
+  it('同じ確定がより新しい年に作る D の区間（移した地物の形が変わる年）も、付けた名前になる', () => {
     // X は 3500 年に P の北半分の中で広がる。D は 3500 年で割れる。
     const wide = rect('X', 'X', [10, 22, 35, 38], AUTO);
     const { after } = reparentAt3000('新王領', parentAndRenamedDirectDomain(), [
@@ -523,8 +508,7 @@ describe('所属変更: 行き先が確定の年に形を持つ末端（B219）'
   });
 });
 
-// B219 の審査（2 回目）で出た形。使い回す直轄領の選び方と、所属変更の画面で付けた名前の届け先。
-describe('使い回す直轄領の選び方と、付けた名前の届け先（B219 の審査）', () => {
+describe('使い回す直轄領の選び方と、付けた名前の届け先', () => {
   const Q = asFeatureId('Q');
   const aggregateQ = () =>
     createAggregateFeature(Q, createBasicAttributes('Q', 1000, 1000), AUTO);
@@ -554,9 +538,8 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
   const directDomainOfPAt = (root: DomainProject, year: number) =>
     effectiveStateAt(root, Y(year), calendar).features.find((f) => isDirectDomainLeaf(f) && f.parentId === P);
 
-  // 審査の指摘 1: D は 1000〜2500 年に P の直轄領、3500 年からは Q の子（どちらも D 自身の歴史の錨。直す前は、
-  // 3500 年からの記録が Q の歴史の錨の中に書かれた形で見つかった）。
-  describe('使い回す候補が、後の年にほかの上位領域の下に居る', () => {
+  // D 自身の歴史の錨で親が P から Q に替わるため、P の直轄領には再利用できない。
+  describe('使い回す候補が、より新しい年にほかの上位領域の下に居る', () => {
     function histories(xParent?: FeatureId, xStart = 3000): FeatureHistory[] {
       const [p, d] = parentAndRenamedDirectDomain();
       const movedD = rect('D', '移った領', [50, 0, 90, 20], AUTO, { parentId: Q });
@@ -589,7 +572,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
       expect(reusedDirectDomainName(histories(), P, [X], Y(3000), calendar)).toBeUndefined();
     });
 
-    it('所属変更の「後の年に末端へ戻る行き先」も D を使い回さない', () => {
+    it('所属変更の「より新しい年に末端へ戻る行き先」も D を使い回さない', () => {
       // 2200 年（P は集約地物）に X を P の下へ移す。P は 2500 年に形を持つ末端へ戻る。
       const root = projectOf(histories(undefined, 2000));
       const after = moveXUnderP(root, 2200);
@@ -601,8 +584,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
     });
   });
 
-  // 審査の指摘 2: 3000 年は X が P を覆い尽くして直轄領が要らず、3500 年に X が縮んで残りができる。
-  describe('確定の年に分け残しが無く、後の年にできる', () => {
+  describe('確定の年に直轄領が無く、より新しい年にできる', () => {
     const coverX = () => rect('X', 'X', [-5, -5, 45, 45], AUTO);
     const xHistory = (): FeatureHistory => ({
       featureId: X,
@@ -641,8 +623,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
     });
   });
 
-  // 審査の指摘 4: 記録の並びで先の D1 は P の直轄領だったあと Q の子へ移る（使い回せない）。次の D2 はどの年も
-  // P の直轄領のまま。
+  // 先に並ぶ D1 は Q の子にもなるため、P の直轄領として再利用できるのは D2 だけ。
   describe('記録の並びで先の候補が使い回せない', () => {
     const D1 = asFeatureId('D1');
     const D2 = asFeatureId('D2');
@@ -697,9 +678,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
     });
   });
 
-  // B219 の審査（3 回目）の指摘 1: 付けた名前は、この確定で新しく書いた直轄領の区間にだけ適用される。
-  // 編集前からあるより新しい年の歴史の錨（ここでは 3400 年に改名した「東王領」）は書き換えない。
-  it('確定の年に分け残しが無いとき、付けた名前は後の年の既にある錨の名前を書き換えない', () => {
+  it('確定の年に直轄領が無いとき、付けた名前はより新しい年の既にある錨の名前を書き換えない', () => {
     // P は 1000〜2500 年と 3400〜3600 年に集約地物（直轄領 D）、その間と 3600 年から形を持つ末端。D は 3400 年から
     // 「東王領」。X は 3000〜3400 年に P を覆い尽くし、3400 年から P の北半分の中へ縮む。
     const p = leafP();
@@ -746,9 +725,8 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   });
 
-  // 指摘 2: 新しく作る直轄領に付けた名前は、新しく書いた区間全部に付く。作り替えで区間ごとに作られる
-  // 既定名称（親の名前から作る）の違いを、記録した改名と見なさない。
-  it('新しく作る直轄領に付けた名前は、親が後の年に改名しても、新しく書いた区間全部に付く', () => {
+  // 親の名前から作る既定名は、区間ごとに違っても利用者による改名には当たらない。
+  it('新しく作る直轄領に付けた名前は、親がより新しい年に改名しても、新しく書いた区間全部に付く', () => {
     const p = leafP();
     const renamedP = createLeafFeature(P, createBasicAttributes('新P', 1000, 1000), AUTO, p.feature.shape);
     const cover = rect('X', 'X', [-5, -5, 45, 45], AUTO);
@@ -777,8 +755,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   });
 
-  // 指摘 3: 使い回す直轄領が作り替えの範囲の中で名前・色を変えていたら（読み込みで「そのまま残す」を選んだ、子を
-  // 持つ末端の下の直轄領）、作り直しても、その年からの名前・色を残す。
+  // 読み込みで「そのまま残す」を選ぶと、子を持つ末端地物の下に直轄領が残る。
   describe('使い回す直轄領が、作り替えの範囲の中の年に名前・色を変えている', () => {
     const D1 = asFeatureId('D1');
     const D2 = asFeatureId('D2');
@@ -849,7 +826,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先（B
       expect(fieldsOfD2At(after, 3600)).toEqual({ name: NEW_NAME, color: NEW_COLOR });
     });
 
-    it('所属変更で名前を付けても、D2 が後の年に記録していた改名から後はその名前（色も残る）', () => {
+    it('所属変更で名前を付けても、D2 がより新しい年に記録していた改名から後はその名前（色も残る）', () => {
       const after = reparentOverKept('新王領');
       expect(fieldsOfD2At(after, 3200)).toEqual({ name: '新王領', color: OLD_COLOR });
       expect(fieldsOfD2At(after, 3600)).toEqual({ name: NEW_NAME, color: NEW_COLOR });

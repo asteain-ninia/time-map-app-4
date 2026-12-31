@@ -47,22 +47,22 @@ test('B420: 線の隣り合う頂点が重なる移動は確定しない', async
   }
 });
 
-function legacyLine(id: string, points: readonly (readonly [number, number])[]) {
+function lineWithPoints(id: string, points: readonly (readonly [number, number])[]) {
   const vertices = points.map(([lon, lat], i) => createVertex(asVertexId(`${id}-${i}`), { lon, lat }));
   const template = leafTile('template', 0, 0, 10, 10).feature;
   const feature = createLineFeature(fid(id), { ...template.attributes, name: id }, pointLineColorOf(template.color), vertices.map((v) => v.id));
   return history(id, [{ year: 1000, features: [feature], vertices }]);
 }
 
-function writeLegacyLines(histories: ReturnType<typeof legacyLine>[]): string {
-  return writeProjectFile('legacy-collapsed-line.gimoza', { histories });
+function writeLines(histories: ReturnType<typeof lineWithPoints>[]): string {
+  return writeProjectFile('collapsed-line.gimoza', { histories });
 }
 
-// 以前の版で保存された線を普通に開く。入力で新しく辺をつぶして用意するのではない。
+// 現行形式で長さ 0 の辺を持つ材料を作り、吸着・削除・履歴・保存後の記録を確かめる。
 test('B420: 前から重なる線の端を同じ位置に吸着させ、別の線と共有できる', async () => {
-  const path = writeLegacyLines([
-    legacyLine('west', [[0, 0], [0, 0], [20, 0]]),
-    legacyLine('north', [[0, 0], [0, 20]]),
+  const path = writeLines([
+    lineWithPoints('west', [[0, 0], [0, 0], [20, 0]]),
+    lineWithPoints('north', [[0, 0], [0, 20]]),
   ]);
   const { app, page } = await launchApp();
   try {
@@ -94,7 +94,7 @@ test('B420: 前から重なる線の端を同じ位置に吸着させ、別の�
 });
 
 test('B420: 前から同じ点に並ぶ線の途中の頂点は削除できる', async () => {
-  const path = writeLegacyLines([legacyLine('line', [[0, 0], [10, 0], [10, 0], [10, 0], [20, 0]])]);
+  const path = writeLines([lineWithPoints('line', [[0, 0], [10, 0], [10, 0], [10, 0], [20, 0]])]);
   const { app, page } = await launchApp();
   try {
     expect(await loadProject(page, path)).toBe('loaded');
@@ -120,10 +120,10 @@ test('B420: 前から同じ点に並ぶ線の途中の頂点は削除できる',
   }
 });
 
-test('B420: 同じ頂点を二度引く古い線の端を別の線へ吸着できる', async () => {
-  const path = writeLegacyLines([
+test('B420: 同じ頂点を二度引く線の端を別の線へ吸着できる', async () => {
+  const path = writeLines([
     (() => {
-      const h = legacyLine('west', [[0, 0], [20, 0]]);
+      const h = lineWithPoints('west', [[0, 0], [20, 0]]);
       const entry = h.series.entries[0]!;
       const f = entry.anchor.snapshot.features[0]!;
       if (f.kind !== 'line') throw new Error('line');
@@ -131,7 +131,7 @@ test('B420: 同じ頂点を二度引く古い線の端を別の線へ吸着で�
         ...entry.anchor.snapshot, features: [{ ...f, vertexIds: [f.vertexIds[0]!, ...f.vertexIds] }],
       } } }] } };
     })(),
-    legacyLine('north', [[3, 0], [3, 20]]),
+    lineWithPoints('north', [[3, 0], [3, 20]]),
   ]);
   const { app, page } = await launchApp();
   try {

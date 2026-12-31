@@ -325,6 +325,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   );
 
   // 行を選ぶと、見ている年をその開始へ動かす。確認で年の移動が止まったら、印も動かさない。
+  // 確認は、印を移した後の姿で判定する。
   //
   // 時間軸の範囲の外の行では、年を動かさずに理由を言う。存続期間を編集できるときだけは印を移す。
   // 移さないと、範囲の外の歴史の錨の存続期間を直すことも、消すこともできない。
@@ -339,7 +340,7 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       };
       moveToAnchorRow(entry.start, mark, () => {
         if (intervalEditableRef.current) mark();
-      });
+      }, { anchorRowAfterMove: entry.anchor.id });
     },
     [moveToAnchorRow],
   );
@@ -525,8 +526,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       featureId: targetFeatureId,
       revision: replacementDraft,
       // 編集対象が替わらなければ、入力した項目は残る（`carryDraftOver`）。
-      wouldLose: (feature, series, time) =>
-        seed.key !== propertyEditorKey(targetFeatureId, feature, series, selectedAnchorId, time, calendar),
+      wouldLose: (feature, series, time, anchorRow) =>
+        seed.key !== propertyEditorKey(targetFeatureId, feature, series, anchorRow ?? selectedAnchorId, time, calendar),
       // 種の値へ戻すだけでよい。編集対象が動いた次の描画で、下の枝が今の姿へ作り直す。
       discard: () => {
         setDraft(seed.baseline);

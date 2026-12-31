@@ -19,7 +19,7 @@ import { UNKNOWN_KIND_WORD, UNNAMED_KIND_WORD, featureCallName } from '../confli
 export interface RepairTargetInfo {
   /** 名前。空・ID と同じ（＝実質名前が無い）なら null。 */
   readonly name: string | null;
-  /** 種類の呼び名（面・線・点。分からなければ「地物」）。 */
+  /** 呼び名に添える語（地物・線・点。分からなければ「地物」）。 */
   readonly kindLabel: string;
   /** 最初に現れた時刻。どの年にも居なければ null。 */
   readonly createdAt: TimePoint | null;
@@ -81,7 +81,7 @@ export function buildRepairNamer(project: DomainProject): RepairNamer {
 }
 
 /**
- * 地物の呼び名。名前が無ければ「名前のない面（1500年に作成）」。`withDate` なら、名前があっても
+ * 地物の呼び名。名前が無ければ「名前のない地物（1500年に作成）」。`withDate` なら、名前があっても
  * 作成年を添える（同じ名前を見分けるため）。
  */
 export function repairTargetLabel(info: RepairTargetInfo, withDate = false): string {

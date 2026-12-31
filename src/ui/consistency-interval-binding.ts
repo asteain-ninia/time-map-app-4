@@ -70,7 +70,7 @@ import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { sameRingOutlines } from '../domain/shape-record';
 import { createTerminalShapeCache } from '../domain/spatial/index';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import {
   FEATURE_KIND,
   isDirectDomainLeaf,
@@ -99,6 +99,7 @@ import {
   runStepped,
   checkTimeOver,
   bindPortsToProposal,
+  type UnboundConsistencyPorts,
   createAccumulatingApplyWithProgress,
 } from './consistency-binding';
 import type { ProgressRequest } from './shell/process-progress';
@@ -965,14 +966,13 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
     worldCirclingViolationsIntroduced(access.getRoot(), finalState).map((violation) => ({
       ...violation, operation: EDIT_OPERATION.ResolveInterval,
     }));
-  const portsFor = (proposal: EditProposal<IntervalSnapshot>): ConsistencyPorts<DomainRoot, IntervalSnapshot> => ({
+  const portsFor = (proposal: EditProposal<IntervalSnapshot>): UnboundConsistencyPorts<IntervalSnapshot> => ({
     applyProposal: (current, p) => editedFrom(current, p.snapshot).finalState,
     checkTime: checkTimeOver,
     checkConstraints: (resultState) =>
       vertexDivergencesIntroduced(access.getRoot(), resultState, proposal.anchorTime, proposal.featureId),
     detectSpatial: () => [],
     checkBeforeCommit: circlingViolations,
-    applyResolution: () => undefined,
     makeCommand: (baseline, finalState, touched) =>
       recordStepsCommand(
         baseline, editedFrom(baseline, proposal.snapshot), finalState, proposal.featureId,
@@ -1015,7 +1015,7 @@ export function createLiveIntervalBinding(access: DomainRootAccess): LiveInterva
       )?.end ?? null;
   };
   /** 重なりの解決の［適用］が確定に使う処理。 */
-  const resolvePortsFor = (proposal: EditProposal<IntervalSnapshot>): ConsistencyPorts<DomainRoot, IntervalSnapshot> => ({
+  const resolvePortsFor = (proposal: EditProposal<IntervalSnapshot>): UnboundConsistencyPorts<IntervalSnapshot> => ({
     ...portsFor(proposal),
     // 前の記録から引き継いだだけの形は、期間を動かした直後の形と比べる。編集で作った形は、
     // 編集の前と比べる。

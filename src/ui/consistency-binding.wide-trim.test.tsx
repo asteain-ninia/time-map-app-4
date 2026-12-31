@@ -1,9 +1,11 @@
 // 重なりの解決で面を削ったあとの形（B105 と同じ崩れ）。
 //
 // 削りは集合演算の結果を記録へ書くので、幅いっぱいの面では一直線上の点が消えて経度 180 度以上の
-// 1 本の辺になり、読み直すと別の形になる。実データの `area-188` の中に上位領域なしで面を描き、
-// 「子を優先」で適用すると、崩れた面が偽の重なりを 10 件出し、どちらを選んでも断られた。
+// 1 本の辺になり、読み直すと別の形になる。東の端が経度 179.99 度の幅いっぱいの面（実データの 2026-08-16 版の
+// 「ヴィオニア大陸付近の領域01」）の中に上位領域なしで面を描き、「子を優先」で適用すると、崩れた面が偽の
+// 重なりを 10 件出し、どちらを選んでも断られた。
 
+import { rectangleRing as box } from '../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
@@ -33,12 +35,6 @@ const T = timePointYear(1000);
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-const box = (w: number, s: number, e: number, n: number): GeoRing => [
-  c(w, s),
-  c(e, s),
-  c(e, n),
-  c(w, n),
-];
 
 const addSnapshot = (b: Built): AddSnapshot => ({
   feature: b.feature,

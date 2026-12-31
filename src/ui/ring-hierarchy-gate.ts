@@ -27,14 +27,14 @@ import { hasLongEdge, introducedLongEdgeStartIndexes, keepsLongitudeFrame, type 
 import { LONGITUDE_PERIOD, samePointAcrossSeam, unwrapRing, unwrapRingClosed } from '../domain/geo/seam';
 import { quantizeScalar } from '../domain/geometry/quantize';
 import { grownFlaw, NO_FLAWS, RING_FLAW_DETAIL, ringCoordinates, ringFlaws, type RingFlaws } from '../domain/geometry/ring-flaws';
-import { stringTupleKey, type FeatureId, type RingId, type VertexId } from '../domain/ids';
+import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import { existingSliceAt, sliceVertexStore } from '../domain/hierarchy/existence';
 import { displayedAs } from '../domain/hierarchy/sole-direct-domain';
 import type { DomainProject, FeatureHistory } from '../domain/persistence/index';
 import { isZeroLengthVertexEdge } from '../domain/shared-vertex';
 import { RING_KIND, type Ring, type Shape } from '../domain/ring';
 import { validateCandidate } from '../domain/ring-edit/index';
-import { RING_VIOLATION, type RingViolation } from '../domain/ring-hierarchy';
+import { introducedRingViolations, RING_VIOLATION, violationKey, violationKeysBefore, type RingViolation } from '../domain/ring-hierarchy';
 import { getCalendar, type Calendar } from '../domain/time/calendar';
 import type { TimePoint } from '../domain/time/time-point';
 import { getVertex, type VertexStore } from '../domain/vertex';
@@ -111,7 +111,7 @@ export interface RingHierarchyGateViolation {
   readonly violations: readonly RingViolation[];
   /** 1 件目の違反の壊れ方（文の言い方）。 */
   readonly breaks: RingBreak;
-  /** 壊れる面の呼び名（名前が空なら「名前のない面（1200年に作成）」）。 */
+  /** 壊れる面の呼び名（名前が空なら「名前のない地物（1200年に作成）」）。 */
   readonly featureName: string;
   /** 壊れる年の書き方（「1500年」）。 */
   readonly atLabel: string;
@@ -205,9 +205,9 @@ export function ringHierarchyViolationsIntroduced(
       if (result.valid) continue;
       const priorLeaf = existingFeatureByIdAt(before, at, candidate.id);
       const priorStore = priorLeaf !== undefined && isLeaf(priorLeaf) ? verticesAt(before, at) : undefined;
-      const prior = violationKeysBefore(priorLeaf, priorStore);
+      const prior = violationKeysBefore(priorLeaf !== undefined && isLeaf(priorLeaf) ? priorLeaf.shape : undefined, priorStore);
       // 分割の隣だけ。元の穴・外周の形を保つ辺の細分なら、同じ違反の分類が変わっただけ。
-      let fresh = result.violations.filter((v) => isNewViolation(v, prior));
+      let fresh = introducedRingViolations(result.violations, prior);
       if (splitPieces !== undefined && !splitPieces.has(candidate.id) && priorLeaf !== undefined &&
           isLeaf(priorLeaf) && priorStore !== undefined) {
         const samePairReclassified = (v: RingViolation): boolean =>
@@ -747,83 +747,6 @@ const BREAK_OF_POLE_PROBLEM = {
   [POLE_CORNER_PROBLEM.LongEdge]: RING_BREAK.LongEdge,
   [POLE_CORNER_PROBLEM.Unclosed]: RING_BREAK.Other,
 } as const;
-
-/** 相手の環との関係が対称な（どちらの環の名で記録されてもよい）違反。 */
-function isSymmetric(kind: RingViolation['kind']): boolean {
-  return kind === RING_VIOLATION.SiblingsOverlap || kind === RING_VIOLATION.EnclavesOverlap;
-}
-
-/**
- * 違反 1 件のキー（種類・輪・相手の輪）。「A が B と重なる」と「B が A と重なる」は同じ
- * キーにする。
- */
-export function violationKey(v: RingViolation): string {
-  // 輪の ID は任意の文字列なので、区切りでつなぐと別の組が同じキーになりうる。相手の輪が無い
-  // 場合と、空文字の ID も区別する。
-  const related = v.relatedRingId === undefined ? null : String(v.relatedRingId);
-  if (isSymmetric(v.kind) && related !== null) {
-    const [x, y] = [String(v.ringId), related].sort();
-    return stringTupleKey([v.kind, x!, y!]);
-  }
-  return stringTupleKey([v.kind, String(v.ringId), related]);
-}
-
-/**
- * 「親の外へ出る」違反の 2 つの種類（はみ出す・完全に外）を 1 つにまとめる表。種類まで比べると、
- * 外へ出ていた穴を 1 頂点ずつ戻す途中（完全に外 → はみ出す）が新しい違反になってしまう。
- */
-const OUTSIDE_PARENT_KIND: Partial<Record<RingViolation['kind'], string>> = {
-  [RING_VIOLATION.HoleCrossesParent]: 'hole-outside-parent',
-  [RING_VIOLATION.HoleNotContained]: 'hole-outside-parent',
-  [RING_VIOLATION.NestedTerritoryCrossesParent]: 'nested-territory-outside-parent',
-  [RING_VIOLATION.NestedTerritoryNotContained]: 'nested-territory-outside-parent',
-};
-
-/** 「完全に外」の種類。はみ出す → 完全に外 は悪化なので、新しい違反とする。 */
-const FULLY_OUTSIDE_KINDS: ReadonlySet<RingViolation['kind']> = new Set([
-  RING_VIOLATION.HoleNotContained,
-  RING_VIOLATION.NestedTerritoryNotContained,
-]);
-
-/** {@link violationKey} と同じだが、「親の外へ出る」の 2 種類を 1 つにまとめる。 */
-export function looseViolationKey(v: RingViolation): string {
-  const merged = OUTSIDE_PARENT_KIND[v.kind];
-  return merged === undefined
-    ? violationKey(v)
-    : stringTupleKey([merged, String(v.ringId), v.relatedRingId === undefined ? null : String(v.relatedRingId)]);
-}
-
-/** 編集の前の違反の鍵（そのままの鍵と、ゆるい鍵）。 */
-export interface PriorViolationKeys {
-  readonly exact: ReadonlySet<string>;
-  readonly loose: ReadonlySet<string>;
-}
-
-/**
- * 編集の後の違反が、新しくできたものか。
- *
- * - 前と同じキーがあれば、新しくない。
- * - 「親の外へ出る」違反が同じ組で前にもあれば、はみ出す → 完全に外 だけを新しいとする。
- * - ほかは新しい。
- */
-export function isNewViolation(v: RingViolation, prior: PriorViolationKeys): boolean {
-  if (!prior.loose.has(looseViolationKey(v))) return true;
-  if (prior.exact.has(violationKey(v))) return false;
-  return FULLY_OUTSIDE_KINDS.has(v.kind);
-}
-
-/** 編集の前の同じ年の同じ面が持っていた違反の鍵（無ければ空＝壊れていなかった）。 */
-function violationKeysBefore(
-  prior: Feature | undefined,
-  store: VertexStore | undefined,
-): PriorViolationKeys {
-  if (prior === undefined || !isLeaf(prior) || store === undefined) return { exact: new Set(), loose: new Set() };
-  const result = validateCandidate(prior.shape, store);
-  return {
-    exact: new Set(result.violations.map(violationKey)),
-    loose: new Set(result.violations.map(looseViolationKey)),
-  };
-}
 
 /** 違反 1 件の壊れ方（文の言い方）。違反した環が穴か飛び地かを形から引く。 */
 function breakOf(v: RingViolation, shape: Shape): RingBreak {

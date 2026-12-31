@@ -20,7 +20,8 @@ import {
 import { withEntryEnd } from '../domain/anchor-series';
 import { finishProcessSteps } from '../domain/finish-steps';
 import { asVertexId, type FeatureId, type VertexId } from '../domain/ids';
-import { lazyMint, type GeneratedDirectDomainNamePeriod } from '../domain/promotion/materialize-over-time';
+import type { GeneratedDirectDomainNamePeriod } from '../domain/promotion/materialize-over-time';
+import { lazyMint } from '../domain/project-ids';
 import type { VertexRemap } from '../domain/shared-vertex';
 import { dissolvedStayAt, keptFrom, type CornerStay, type DissolvedStay } from '../domain/affiliation/dissolved-direct-domain';
 import { absorbAddedAnchors } from '../domain/affiliation/absorb-repeated-anchors';
@@ -88,9 +89,12 @@ import { sameShapes } from './same-records';
 import { worldCirclingViolationsIntroduced } from './world-circling-gate';
 import { runProcessSteps, type ProgressRequest } from './shell/process-progress';
 
+/** 案に結び付く前の部品。重なりを削る口は bindPortsToProposal が加える。 */
+export type UnboundConsistencyPorts<Snapshot> = Omit<ConsistencyPorts<DomainRoot, Snapshot>, 'applyResolutionSteps'>;
+
 /** ツールごとの、確定の口。 */
 export interface LiveConsistencyBinding<Snapshot> {
-  readonly ports: ConsistencyPorts<DomainRoot, Snapshot>;
+  readonly ports: UnboundConsistencyPorts<Snapshot>;
   readonly startProcess: (proposal: EditProposal<Snapshot>) => ProcessResult<DomainRoot>;
   readonly startProcessWithProgress: (proposal: EditProposal<Snapshot>, request: ProgressRequest<DomainRoot>) => void;
   /**
@@ -220,7 +224,7 @@ function checkConstraints(resultState: DomainRoot): readonly unknown[] {
 
 /** 削り直しで共有を見送った頂点は、同じ確定の中でだけ、面ごとに覚えておく。 */
 type WithheldByFace = ReadonlyMap<FeatureId, ReadonlySet<VertexId>>;
-type ProposalPorts<Snapshot> = ConsistencyPorts<DomainRoot, Snapshot> & {
+type ProposalPorts<Snapshot> = UnboundConsistencyPorts<Snapshot> & {
   readonly connectBorders?: (before: DomainRoot, after: DomainRoot, withheld: WithheldByFace) => Generator<void, DomainRoot, void>;
   readonly checkConstraints: (state: DomainRoot, joinedRingAt?: LongEdgeHints['joinedRingAt']) => readonly unknown[];
 };
@@ -294,7 +298,6 @@ export function bindPortsToProposal<Snapshot>(
     },
     detectSpatial,
     ...(detectSpatial.steps === undefined ? {} : { detectSpatialSteps: detectSpatial.steps }),
-    applyResolution: (...args) => trimmed(trim(...args)),
     applyResolutionSteps: function* (...args) {
       return trimmed(yield* trim.steps(...args));
     },
@@ -502,7 +505,7 @@ function stopWhereEditedStays(stopsAt: TimePoint | null): StopOf | undefined {
  */
 function assembleLiveBinding<Snapshot>(
   access: DomainRootAccess,
-  ports: ConsistencyPorts<DomainRoot, Snapshot>,
+  ports: UnboundConsistencyPorts<Snapshot>,
   options: LiveBindingOptions<Snapshot> = {},
 ): LiveConsistencyBinding<Snapshot> {
   const basePortsFor = options.portsFor ?? (() => ports);
@@ -559,7 +562,7 @@ function assembleLiveBinding<Snapshot>(
 export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
   /** 国の土地で切り取った頂点を隣へ入れた直後の記録。案ごとに持つ（{@link withoutLostCorners}）。 */
   const cropShared = new WeakMap<EditProposal<AddSnapshot>, DomainRoot['histories']>();
-  const ports: ConsistencyPorts<DomainRoot, AddSnapshot> = {
+  const ports: UnboundConsistencyPorts<AddSnapshot> = {
     // 面の中に下位領域を描いたら、ここで上位領域を整える。重なりの検出も、確定も、取り消しも、
     // 整えた後の記録を見る。
     //
@@ -612,7 +615,6 @@ export const createLiveAddBinding: CreateLiveAddBinding = (access) => {
       const shape = editedShapeViolationsIntroduced(access.getRoot(), finalState);
       return shape.length > 0 ? shape : ringHierarchyViolationsIntroduced(access.getRoot(), finalState);
     },
-    applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Add),
   };
   // 足した面の重なりを、その面が効く後の年まで見る。形を変える編集と同じ検出。
@@ -665,7 +667,7 @@ function editPorts(
   longEdgeHints?: LongEdgeHints,
   /** 穴・飛び地を足した地物。足した輪が、既存の頂点に吸着しているときに渡す。 */
   ringAddedTo?: FeatureId,
-): ConsistencyPorts<DomainRoot, FeatureSnapshot> {
+): UnboundConsistencyPorts<FeatureSnapshot> {
   return {
     applyProposal: (current, proposal) => applyEditProposal(current, proposal, calendar),
     checkTime: checkTimeOverExisting,
@@ -698,7 +700,6 @@ function editPorts(
     // 多い。解決の画面の前に断ると、利用者は解決を選べない。
     checkBeforeCommit: (finalState) => editedShapeViolationsIntroduced(access.getRoot(), finalState),
     detectSpatial: () => [],
-    applyResolution: () => undefined,
     // 操作名は、呼び手が渡す。右サイドバーの保存は、上書きか新設かで、何が起きたかが違う。
     makeCommand: labelledMakeCommand(label ?? UI_COMMAND_LABEL.Edit),
   };
@@ -873,7 +874,7 @@ export const createLiveShapeEditBinding: CreateLiveShapeEditBinding = (access, l
  */
 export const createLiveAnchorEditBinding = (access: DomainRootAccess): LiveConsistencyBinding<AnchorEditSnapshot> => {
   const shape = editPorts(access, UI_COMMAND_LABEL.AnchorEdit);
-  const ports: ConsistencyPorts<DomainRoot, AnchorEditSnapshot> = {
+  const ports: UnboundConsistencyPorts<AnchorEditSnapshot> = {
     ...shape,
     applyProposal: (current, proposal) => applyAnchorEdit(current, proposal, calendar),
     checkTime: (current, proposal) => {
@@ -940,10 +941,10 @@ export const createVertexDeleteBinding = (
  */
 function carvePortsFor<Snapshot>(
   access: DomainRootAccess,
-  ports: ConsistencyPorts<DomainRoot, Snapshot>,
+  ports: UnboundConsistencyPorts<Snapshot>,
   pieceIdsOf: (proposal: EditProposal<Snapshot>) => Iterable<FeatureId>,
   remapOf?: (proposal: EditProposal<Snapshot>) => VertexRemap,
-): (proposal: EditProposal<Snapshot>) => ConsistencyPorts<DomainRoot, Snapshot> {
+): (proposal: EditProposal<Snapshot>) => UnboundConsistencyPorts<Snapshot> {
   return (proposal) => {
     const pieces = new Set<FeatureId>(pieceIdsOf(proposal));
     return {
@@ -981,12 +982,11 @@ function carveLongEdgeHints(remap: VertexRemap): LongEdgeHints {
 
 /** 分割の確定の口。 */
 export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
-  const ports: ConsistencyPorts<DomainRoot, SplitEditProposal> = {
+  const ports: UnboundConsistencyPorts<SplitEditProposal> = {
     applyProposal: (current, proposal) => applySplitProposal(current, proposal, calendar),
     checkTime: checkTimeOverExisting,
     checkConstraints,
     detectSpatial: () => [],
-    applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Split),
   };
   const portsFor = carvePortsFor(
@@ -1000,12 +1000,11 @@ export const createLiveKnifeBinding: CreateLiveKnifeBinding = (access) => {
 
 /** 穴あけの確定の口。案の代表は元の末端地物なので、その時点に存在しなければ断る。 */
 export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
-  const ports: ConsistencyPorts<DomainRoot, DrillEditProposal> = {
+  const ports: UnboundConsistencyPorts<DrillEditProposal> = {
     applyProposal: (current, proposal) => applyDrillProposal(current, proposal, calendar),
     checkTime: checkTimeOverExisting,
     checkConstraints,
     detectSpatial: () => [],
-    applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Drill),
   };
   const portsFor = carvePortsFor(
@@ -1022,13 +1021,12 @@ export const createLiveDrillBinding: CreateLiveDrillBinding = (access) => {
  * 調べてある。
  */
 export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
-  const ports: ConsistencyPorts<DomainRoot, MergeProposal> = {
+  const ports: UnboundConsistencyPorts<MergeProposal> = {
     applyProposal: (current, proposal) => applyMergeProposal(current, proposal, calendar),
     // 案の代表は、これから作る地物でまだ存在しない。そのため、時点が暦の上で正しいかだけを調べる。
     checkTime: checkTimeOver,
     checkConstraints,
     detectSpatial: () => [],
-    applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Merge),
   };
   // 結合にも、分割・穴あけと同じ検査を行う。重なりの解決で削ったり隣の頂点を付け替えたりした際に、
@@ -1045,7 +1043,7 @@ export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
 export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (access) => {
   // 同期で試した案だけに、本体から名前を付ける区間を受け取る。状態や履歴コマンドには入れない。
   const reports = new WeakMap<EditProposal<AffiliationSnapshot>, GeneratedDirectDomainNamePeriod[]>();
-  const ports: ConsistencyPorts<DomainRoot, AffiliationSnapshot> = {
+  const ports: UnboundConsistencyPorts<AffiliationSnapshot> = {
     applyProposal: (current, proposal) => {
       const report = reports.get(proposal);
       return applyAffiliationProposal(current, proposal, calendar,
@@ -1056,7 +1054,6 @@ export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (acces
     // 同じ頂点の重複だけを調べ、元の面の自己交差を新しい直轄領の傷に数えない。
     checkBeforeCommit: (finalState) => vertexRevisitViolationsIntroduced(access.getRoot(), finalState),
     detectSpatial: () => [],
-    applyResolution: () => undefined,
     makeCommand: labelledMakeCommand(UI_COMMAND_LABEL.Affiliation),
   };
   const binding = assembleLiveBinding(access, ports, { affiliationRefusal: true });

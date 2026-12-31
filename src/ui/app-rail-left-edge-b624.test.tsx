@@ -1,5 +1,4 @@
-// B624: 時間軸の右クリック「ここを表示範囲の左端にする」は、表示範囲を動かせないときは理由を添えて押せなくする。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
@@ -10,10 +9,9 @@ import { RAIL_STRINGS } from './timeline/rail-strings';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const view = () => readRailObservation()!.getRailView();
-/** 歴史の錨の並びの空いている所を右クリックして、「左端にする」の項目を返す。 */
 function openItem(px: number): HTMLButtonElement {
   act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX: px, clientY: 10 }); });
   return document.querySelector<HTMLButtonElement>('[data-rail-item="makeLeftEdge"]')!;
@@ -34,7 +32,6 @@ it('B624: 時間軸の全体を表示しているときは押せず、理由を�
   await app.flush();
   expect(view().minYear).toBeGreaterThan(before.minYear);
 
-  // 右端に着くまで送る。幅は変わらない。
   for (let i = 0; i < 30 && view().maxYear < 10000; i += 1) {
     const item = openItem(px);
     expect(item).toBeEnabled();

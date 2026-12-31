@@ -9,7 +9,7 @@ import { createGeoParams } from '../../domain/geo/geo-params';
 import { multiPolygonAreaKm2 } from '../../domain/geo/geodesy';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
-import { createShape, createTerritoryRing } from '../../domain/ring';
+import { createHoleRing, createShape, createTerritoryRing, POLE_SIDE } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertex } from '../../domain/vertex';
 import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
@@ -122,6 +122,88 @@ describe('leafReport — E2E が表示と独立に地物を読む口', () => {
     expect(r.entries.map((e) => e.id).sort()).toEqual(['a', 'b']);
     const inner = r.entries.find((e) => e.id === 'b');
     expect(r.maxPairOverlapKm2).toBeCloseTo(inner?.areaKm2 ?? -1, 3);
+  });
+
+  // 世界を一周する輪は平らな多角形に直せない。読めないまま返すと、面積は null、重なりは測らずに 0 になり、
+  // 面積や重なりを見る検査が何も見ずに通る。
+  it('世界を一周する輪を持つ面も、面積・片の数・点の持ち主・重なりを測る', () => {
+    // 南緯 70 度から南極までの土地に、経度 0〜2 度・南緯 80〜78 度の穴がある。
+    const coast = [-120, 0, 120].map((lon, i) => createVertex(asVertexId(`s-${String(i)}`), { lon, lat: -70 }));
+    const hole = (
+      [
+        [0, -80],
+        [2, -80],
+        [2, -78],
+        [0, -78],
+      ] as const
+    ).map(([lon, lat], i) => createVertex(asVertexId(`s-h${String(i)}`), { lon, lat }));
+    const outerId = asRingId('r-s');
+    const south = createLeafFeature(
+      asFeatureId('s'),
+      createBasicAttributes('南の土地', 0, 0),
+      color,
+      createShape([
+        createTerritoryRing(outerId, coast.map((v) => v.id), undefined, POLE_SIDE.South),
+        createHoleRing(asRingId('r-s-h'), hole.map((v) => v.id), outerId),
+      ]),
+    );
+    const at = timePointYear(1000);
+    let root = applyAddProposal(project(), {
+      featureId: south.id,
+      anchorTime: at,
+      snapshot: { feature: south, vertices: [...coast, ...hole], sharedCandidateIds: new Map() },
+    });
+    const square = (id: string, name: string, west: number, southLat: number): void => {
+      const vs = (
+        [
+          [west, southLat],
+          [west + 2, southLat],
+          [west + 2, southLat + 2],
+          [west, southLat + 2],
+        ] as const
+      ).map(([lon, lat], i) => createVertex(asVertexId(`${id}-${String(i)}`), { lon, lat }));
+      const feature = createLeafFeature(
+        asFeatureId(id),
+        createBasicAttributes(name, 0, 0),
+        color,
+        createShape([createTerritoryRing(asRingId(`r-${id}`), vs.map((v) => v.id))]),
+      );
+      root = applyAddProposal(root, {
+        featureId: feature.id,
+        anchorTime: at,
+        snapshot: { feature, vertices: vs, sharedCandidateIds: new Map() },
+      });
+    };
+    square('in-hole', '穴を埋める面', 0, -80);
+    square('on-land', '土地に重なる面', 60, -80);
+
+    const filled = leafReport(root, at, {
+      ids: ['s', 'in-hole'],
+      probes: [
+        { lon: 1, lat: -79 },
+        { lon: 100, lat: -85 },
+        { lon: 179.9, lat: -85 },
+        { lon: -179.9, lat: -85 },
+        { lon: 100, lat: -60 },
+      ],
+    });
+    const land = filled.entries.find((e) => e.id === 's')!;
+    const inHole = filled.entries.find((e) => e.id === 'in-hole')!;
+    expect(land.polygonCount).toBe(1);
+    expect(land.ringCount).toBe(2);
+    // 南緯 70 度より南の全部（球の帽子の広さ）から、穴の分を引いた広さ。
+    const radiusKm = DEFAULT_PROJECT_SETTINGS.equatorLengthKm / (2 * Math.PI);
+    const cap = 2 * Math.PI * radiusKm ** 2 * (1 - Math.sin((70 * Math.PI) / 180));
+    expect(land.areaKm2).not.toBeNull();
+    expect((land.areaKm2! + inHole.areaKm2!) / cap).toBeCloseTo(1, 6);
+    expect(filled.probeOwners).toEqual(['in-hole', 's', 's', 's', null]);
+    // 穴をちょうど埋める面とは重ならない。
+    expect(filled.maxPairOverlapKm2).toBe(0);
+
+    // 土地の上に置いた面は、その全部が重なる。
+    const overlapping = leafReport(root, at, { ids: ['s', 'on-land'] });
+    const onLand = overlapping.entries.find((e) => e.id === 'on-land')!;
+    expect(overlapping.maxPairOverlapKm2 / onLand.areaKm2!).toBeCloseTo(1, 6);
   });
 
   it('幅の広い面と継ぎ目にかかる面の重なりは、継ぎ目の両側を足して測る', () => {

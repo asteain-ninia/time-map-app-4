@@ -1,11 +1,3 @@
-/**
- * 存続期間の編集で記録が延びた年に上位領域が居なくても、所属は指したまま残す（B191 段階 4:
- * 上位領域が居ない年は読む側で最上位と読み、所属を外す歴史の錨は書かない。消した歴史の錨の年に
- * 歴史の錨を作り直さない・記録を 2 本に割らない）。
- *
- * 材料: 国 P は 0〜145 年（P の始まりを変える検査だけ 50 年から）。州 D は 0 年から、州 C は 130 年から P の下。C の記録は
- * 145 年より後も P を指したまま。
- */
 import { describe, expect, it } from 'vitest';
 
 import { changeStart, deleteAnchor, setEnd } from '../anchor-series';
@@ -84,16 +76,13 @@ describe('editFeatureInterval — 延びた年の、前から居ない上位領�
   });
 
   it('開始年を P の始まり（50 年）より前の 30 年へ動かしても、所属は指したままで錨は増えない', () => {
-    // B191 段階 4: 30〜50 年は P が存在しないので最上位として扱われるが、記録は P を指したまま 1
-    // 本である。以前は 30〜50 年だけ所属を外す歴史の錨を分割して書いていた。
+    // 30〜50 年は P が存在しないため、記録が P を指していても最上位になる。
     const before = material({ pStart: 50 });
     const after = edit(before, (series) => changeStart(series, anchorOfC(before, 130), y(30), calendar));
     expect(recordsOfC(after)).toEqual(['30〜:P']);
   });
 
   it('直轄領だけ終わりを外して P の終わった後へ延ばすと、記録は直轄領のまま、延ばした区間にふつうの地物として存在する', () => {
-    // 所有者の答え（2026-12-23「ア」）: 上位領域が終了した年からは、直轄領も通常の地物として残る。土地は消えない。
-    // 読み込み側でそのように解釈するため、記録は書き換えない（P の終わりを外せば直轄領に戻る）。
     const d = leafTile('D', 0, 0, 10, 10, 'P');
     const ddTile = leafTile('DD', 10, 0, 10, 10, 'P', [d]);
     if (ddTile.feature.kind !== 'leaf') throw new Error('leaf');

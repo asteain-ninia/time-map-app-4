@@ -12,10 +12,10 @@ import {
   recordedFeaturesAt,
   verticesAt,
   leafAtPoint,
-  leafTargetShapeAt,
 } from './live-lookup';
 import { drawnAreaAt, type DrawnAreaAtPointInput } from './map/live-hit-test';
 import { UI_COMMAND_LABEL } from './shell/command-result';
+import { createDrawnToolTargetReaders } from './shell/drawn-tool-target';
 import type {
   FeatureAtPoint,
   ResolveFeature,
@@ -35,7 +35,7 @@ import {
   type IdReservation,
 } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../domain/ids';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { PROCESS_STATUS, REJECTION_KIND, type EditProposal } from '../domain/consistency/index';
 import type { AddSnapshot } from '../domain/add/index';
 import { compare } from '../domain/time/normalized';
@@ -53,7 +53,7 @@ import type { StartAddProcessWithProgress } from './add/useAddTool';
 import type { StartEditProcess } from './EditProcessHost';
 import type { ApplyResolutionsWithProgress } from './conflict/useConflictResolution';
 import type { VertexStore } from '../domain/vertex';
-import type { Feature, LeafFeature } from '../domain/feature';
+import type { LeafFeature } from '../domain/feature';
 import type { FeatureId } from '../domain/ids';
 import type {
   StartSplitProcess,
@@ -230,10 +230,9 @@ export function createKnifeBootstrap(
 
   // 地物をいまのルート状態と年から取得する。選んだ後に非表示になった地物も返さないので、見えない
   // 地物は分割されない。
-  const resolveFeature: ResolveFeature = (featureId): Feature | undefined =>
-    isVisibleTarget(featureId)
-      ? featureByIdAt(getRoot(), getTime(), featureId)
-      : undefined;
+  // 対象の強調に使う形。クリックでの取得と同じ条件で取得するため、強調される形と分割される形が
+  // 一致する。選んだ後に非表示になれば `undefined` を返し、ツールは対象の選択へ戻る。
+  const { resolveFeature, resolveLeafShape } = createDrawnToolTargetReaders(getRoot, getTime, isVisibleTarget);
   const resolveStore: ResolveVertexStore = (): VertexStore => verticesAt(getRoot(), getTime());
   // より新しい錨に出てくる頂点は、新しい片に使い回さない。
   const reusableVertex = (): VertexReuseCheck => pieceReuseAt(getRoot(), getTime());
@@ -243,13 +242,6 @@ export function createKnifeBootstrap(
     const leafId = leafAtPoint(getRoot(), getTime(), point);
     return leafId !== null && isVisibleTarget(leafId) ? leafId : null;
   };
-  // 対象の強調に使う形。クリックでの取得と同じ条件で取得するため、強調される形と分割される形が
-  // 一致する。選んだ後に非表示になれば `undefined` を返し、ツールは対象の選択へ戻る。
-  const resolveLeafShape: ResolveLeafShape = (featureId) =>
-    isVisibleTarget(featureId)
-      ? leafTargetShapeAt(getRoot(), getTime(), featureId)
-      : undefined;
-
   const live = createLiveKnifeBinding({
     getRoot,
     nextVertexId: ids.nextVertexId,
@@ -307,10 +299,7 @@ export function createRingEditBootstrap(
   };
 
   // 地物をいまの根と年から引く。選んだ後に非表示になった地物も返さない。
-  const resolveFeature: ResolveFeature = (featureId): Feature | undefined =>
-    isVisibleTarget(featureId)
-      ? featureByIdAt(getRoot(), getTime(), featureId)
-      : undefined;
+  const { resolveFeature } = createDrawnToolTargetReaders(getRoot, getTime, isVisibleTarget);
   const resolveStore: ResolveVertexStore = (): VertexStore => verticesAt(getRoot(), getTime());
   // クリックした位置の末端地物を対象にする。非表示の地物は対象にしない。
   const featureAtPoint: FeatureAtPoint = (point): FeatureId | null => {
@@ -395,10 +384,7 @@ export function createDrillBootstrap(
   };
 
   // 地物をいまの根と年から引く。選んだ後に非表示になった地物も返さない。
-  const resolveFeature: ResolveFeature = (featureId): Feature | undefined =>
-    isVisibleTarget(featureId)
-      ? featureByIdAt(getRoot(), getTime(), featureId)
-      : undefined;
+  const { resolveFeature } = createDrawnToolTargetReaders(getRoot, getTime, isVisibleTarget);
   const resolveStore: ResolveVertexStore = (): VertexStore => verticesAt(getRoot(), getTime());
   // より新しい錨に出てくる頂点は、新しくできた地物に使い回さない。
   const reusableVertex = (): VertexReuseCheck => pieceReuseAt(getRoot(), getTime());

@@ -86,6 +86,8 @@ export interface CommandHandler {
   readonly run: () => void;
   /** いま実行できるか。省略すると、登録されていれば実行できる。 */
   readonly canRun?: () => boolean;
+  /** 選択の種類などで変わる、実際の操作の説明。メニューの吹き出しに使う。 */
+  readonly guideHint?: () => string | undefined;
   /** 項目を無効にした特別な理由。メニューの吹き出しに使う。 */
   readonly unavailableHint?: () => string | undefined;
   /**
@@ -127,6 +129,11 @@ export class CommandRegistry {
     const handler = this.handlers.get(id);
     if (handler === undefined) return false;
     return handler.canRun === undefined || handler.canRun();
+  }
+
+  /** 項目の現在の操作説明を取る。 */
+  guideHintOf(id: CommandId): string | undefined {
+    return this.handlers.get(id)?.guideHint?.();
   }
 
   /** 項目が使えない特別な理由を取る。 */

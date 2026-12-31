@@ -1,4 +1,4 @@
-// 色を書く期間に、同じ頂点を参照する土地を、その年に属する国の色と下位領域の色に結び付ける。
+// 色を書く期間に、同じ頂点を参照する土地を、その年の上位領域を最上位までたどった地物それぞれの色に結び付ける。
 // 年ごとに地物を集めず、歴史の錨・所属・存在の期間を重ねて求める。
 import { effectiveEnd, type AnchorEntry } from '../anchor-series';
 import { intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
@@ -161,7 +161,7 @@ function runsWithOtherCitations(materials: readonly HistoryMaterial[]): Readonly
   return shared;
 }
 
-/** 存続期間の中で、同じ国の色を指す重なりは、土地の枚数によらず一度だけ数える。 */
+/** 存続期間の中で、同じ地物の色を指す重なりは、土地の枚数によらず一度だけ数える。 */
 export function countryColorPeriodNeighbors(
   histories: readonly FeatureHistory[],
   ids: Iterable<FeatureId>,
@@ -204,7 +204,7 @@ export function countryColorPeriodNeighbors(
     : histories;
   const index = existenceIndexOf(compact, calendar);
   const present = (id: FeatureId) => existenceIntervals(index, id);
-  // 所属先だけが同じで続く区間は、葉の形が別の錨になっていても根をたどる上では同じ。
+  // 所属先だけが同じで続く区間は、葉の形が別の錨になっていても上位領域をたどる上では同じ。
   const parentMemo = new Map<FeatureId, readonly { parent: FeatureId | undefined; intervals: readonly TimeInterval[] }[]>();
   function parentRuns(id: FeatureId) {
     const known = parentMemo.get(id);
@@ -229,45 +229,50 @@ export function countryColorPeriodNeighbors(
     parentMemo.set(id, result);
     return result;
   }
-  // 地物がどの最上位の上位領域に属するかの期間。所属が無ければ、自分が最上位。輪になった所では、
-  // 国の色を隣としない。
-  const rootMemo = new Map<FeatureId, Map<string, readonly ClaimSpan[]>>();
+  // 地物から最上位まで上位領域をたどった地物それぞれの、色と、色を比べる上位領域と、その期間。
+  // 上位領域が存在しない期間は、その地物が最上位。輪になった所では、どの地物の色も隣としない。
+  const chainMemo = new Map<FeatureId, Map<string, readonly ClaimSpan[]>>();
   const reading = new Set<FeatureId>();
-  function rootClaims(id: FeatureId, wantedInterval: TimeInterval): readonly ClaimSpan[] {
+  function chainClaims(id: FeatureId, wantedInterval: TimeInterval): readonly ClaimSpan[] {
     // 所属が、年によって逆になることがある。先に期間を絞ってから上へたどり、
     // 輪と誤らないようにする。
     if (reading.has(id)) return [];
     const key = JSON.stringify([normalize(wantedInterval.start, calendar), wantedInterval.end === null ? null : normalize(wantedInterval.end, calendar)]);
-    const memo = rootMemo.get(id) ?? new Map<string, readonly ClaimSpan[]>();
+    const memo = chainMemo.get(id) ?? new Map<string, readonly ClaimSpan[]>();
     const known = memo.get(key);
     if (known !== undefined) return known;
     reading.add(id);
-    const out: ClaimSpan[] = [];
+    const spans = new Map<FeatureId, Map<FeatureId | undefined, TimeInterval[]>>();
+    const add = (claim: ClaimSpan): void => {
+      const layers = spans.get(claim.id) ?? new Map<FeatureId | undefined, TimeInterval[]>();
+      const list = layers.get(claim.layer) ?? [];
+      list.push(claim.interval);
+      layers.set(claim.layer, list);
+      spans.set(claim.id, layers);
+    };
     for (const { parent, intervals } of parentRuns(id)) {
       const live = intersectIntervals(intervals, [wantedInterval], calendar);
       if (live.length === 0) continue;
       const alone = parent === undefined ? live : subtractIntervals(live, present(parent), calendar);
-      for (const interval of alone) out.push({ id, layer: undefined, interval });
+      for (const interval of alone) add({ id, layer: undefined, interval });
       if (parent === undefined) continue;
-      for (const part of intersectIntervals(live, present(parent), calendar)) out.push(...rootClaims(parent, part));
+      for (const part of intersectIntervals(live, present(parent), calendar)) for (const upper of chainClaims(parent, part)) {
+        add(upper);
+        // 最上位まで届く期間だけ、この地物の色を上位領域の中の色として数える。
+        if (upper.layer === undefined) add({ id, layer: parent, interval: upper.interval });
+      }
     }
     reading.delete(id);
     const merged: ClaimSpan[] = [];
-    const byRoot = new Map<FeatureId, TimeInterval[]>();
-    for (const claim of out) {
-      const list = byRoot.get(claim.id) ?? [];
-      list.push(claim.interval);
-      byRoot.set(claim.id, list);
-    }
-    for (const [root, spans] of byRoot) for (const interval of mergeIntervals(spans, calendar)) {
-      merged.push({ id: root, layer: undefined, interval });
+    for (const [claimId, layers] of spans) for (const [layer, list] of layers) {
+      for (const interval of mergeIntervals(list, calendar)) merged.push({ id: claimId, layer, interval });
     }
     memo.set(key, merged);
-    rootMemo.set(id, memo);
+    chainMemo.set(id, memo);
     return merged;
   }
 
-  // 同じ国・同じ層・同じ期間の色は 1 つにまとめる。頂点を多く共有する土地で、同じ組を何度も
+  // 同じ地物・同じ上位領域・同じ期間の色は 1 つにまとめる。頂点を多く共有する土地で、同じ組を何度も
   // 比べないため。
   const unique = new Map<string, ClaimSpan>();
   const intern = (claim: ClaimSpan): ClaimSpan => {
@@ -299,7 +304,10 @@ export function countryColorPeriodNeighbors(
     const here = intersectIntervals([interval], scope, calendar);
     if (here.length === 0) continue;
     const claims: ClaimSpan[] = [];
-    for (const interval of here) claims.push(...rootClaims(feature.id, interval));
+    // 土地自身が上位領域の中で持つ色は、直轄領なら上位領域の色になるので、下で数える。
+    for (const interval of here) for (const claim of chainClaims(feature.id, interval)) {
+      if (claim.id !== feature.id || claim.layer === undefined) claims.push(claim);
+    }
     if (feature.parentId !== undefined) {
       const live = intersectIntervals(here, present(feature.id), calendar);
       const attached = intersectIntervals(live, present(feature.parentId), calendar);

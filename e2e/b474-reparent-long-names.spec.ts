@@ -72,7 +72,7 @@ for (const [label, name] of Object.entries(LONG_NAMES)) {
           await page.getByTestId('reparent-parent-existing-pick-item-w').click();
           await expect(page.getByTestId('reparent-preview')).toContainText(`${name}w`);
         },
-        '既存の末端地物（分け残しができる）': async () => {
+        '既存の末端地物（直轄領ができる）': async () => {
           await page.getByTestId('reparent-parent-existing-pick-item-f').click();
           await expect(page.getByTestId('reparent-direct-domain')).toBeVisible();
         },

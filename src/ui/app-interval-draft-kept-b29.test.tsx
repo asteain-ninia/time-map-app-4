@@ -1,7 +1,4 @@
-// B29: 右サイドバーに未確定の入力があるまま記録が変わっても、入力した内容を確認も通知もせずに破棄しない。
-// App 全体を描画して、時間軸の右クリック・頂点のツール・元に戻す操作から記録を変える。
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -31,7 +28,6 @@ vi.mock('./time/anchor-lane', async (importActual) => {
 });
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -85,7 +81,6 @@ const spansOf = (app: AppBench): readonly string[] =>
   app.store.getState().domain.histories.find((h) => h.featureId === fid('b'))!.series.entries
     .map((e) => `${String(e.start.year)}〜${String(e.end?.year ?? '')}`);
 
-/** 時間軸で `index` 番目の歴史の錨の印を右クリックして、消す確認まで進む。 */
 async function askRailDelete(app: AppBench, index: number): Promise<void> {
   harness.laneIndex = index;
   act(() => {
@@ -217,7 +212,6 @@ describe('編集対象は同じまま確定値だけが変わったら、入力�
 });
 
 describe('編集している歴史の錨の途中に新しい歴史の錨ができたとき', () => {
-  /** 1050 年で b の角を動かし、新しい歴史の錨を作る。 */
   async function dragCorner(app: AppBench): Promise<void> {
     await app.click('tool-edit.vertex');
     await app.drag([20, 10], [24, 14]);
@@ -402,7 +396,6 @@ describe('ファイルを読み込んでいる間の［保存］', () => {
 
     act(() => finish({ ok: false, reason: 'cancelled' }));
     await app.flush();
-    // まだ未確定なので、年を動かせば聞く。
     await app.moveTo(1150);
     expect(app.has('draft-discard-confirm')).toBe(true);
     await app.click('draft-discard-confirm-cancel');

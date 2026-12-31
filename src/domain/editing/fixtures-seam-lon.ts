@@ -3,10 +3,9 @@
 import { normalizeSeries, resolveAt } from '../anchor-series';
 import { parentNone } from '../affiliation/decision';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate } from '../coordinate';
 import { history as historyOf } from '../deletion/fixtures';
 import { createLeafFeature, referencedVertexIds, type LeafFeature } from '../feature';
-import { asFeatureId, asRingId, asVertexId } from '../ids';
+import { asFeatureId, asRingId } from '../ids';
 import { freshIdPorts } from '../knife/fixtures';
 import { propertyInherit } from '../merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
@@ -14,13 +13,14 @@ import { CAL, projectOf } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
+import { createVertexStore, getVertex, type Vertex } from '../vertex';
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { featuresAtYear, verticesAtYear } from './fixtures';
 
 export const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
-export const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
+export { v };
 
 const leaf = (id: string, vs: readonly Vertex[]): LeafFeature =>
   createLeafFeature(

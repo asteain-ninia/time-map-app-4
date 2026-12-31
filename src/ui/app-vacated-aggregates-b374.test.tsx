@@ -1,9 +1,4 @@
-// B374: 「この年で終了する」・歴史の錨の削除・右サイドバーの［保存］で、下位領域を全て失ってどの年にも
-// 存在しなくなった上位領域は、操作の前の確認で名前つきで表示し、確定時に記録も一緒に削除する。その上位領域の
-// 直轄領の記録のうち、存在しない年の分も一緒に削除し、確認で年を表示する。App 全体を描画して画面の操作から確かめ、
-// 同じ操作を確定の命令へ直接渡した結果とも比べる。
-
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { withAutoColorEnabled } from '../domain/attributes';
@@ -31,7 +26,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -94,7 +88,6 @@ function endingWorld(kind: 'aggregate' | 'leaf', extra: 'none' | 'above' | 'surv
   );
 }
 
-/** 上位領域 `parent` の記録が始まる前の年に、その直轄領の記録だけがある d（d はどの年にも存在しない）。 */
 function hiddenDomain(parent: string, start: number, end: number): DomainProject['histories'][number] {
   const d = leafTile('d', 40, 0, 8, 8);
   if (d.feature.kind !== FEATURE_KIND.Leaf) throw new Error('末端地物でない');
@@ -190,7 +183,6 @@ async function undoRedo(app: AppBench, before: DomainProject): Promise<void> {
   expect(serialize(rootOf(app))).toEqual(serialize(after));
 }
 
-/** 保存しても何も聞かれず、開き直しても修復を聞かれず、同じ記録になる。 */
 async function saveAndReopen({ app, saved }: Opened): Promise<void> {
   const after = rootOf(app);
   await app.key('s', { ctrlKey: true, code: 'KeyS' });
@@ -482,7 +474,6 @@ describe('右サイドバーの［保存］', () => {
     await undoRedo(app, before);
   });
 
-  // 上位領域が一部の年にだけ存在しなくなることも、押す前に知らせる（要件定義書 §4.7 原則 13「上位領域がなくなる」。B765）。
   it('国がほかの年に存在するなら、終了する年を確認で言い、やめれば入力が残る（原則 13）', async () => {
     const { app } = await opened(savingWorld(true), 1200, 'c');
     const before = rootOf(app);

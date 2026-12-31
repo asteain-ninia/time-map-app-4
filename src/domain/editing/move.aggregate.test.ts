@@ -1,8 +1,3 @@
-// ［動かす］で集約地物を引いたときの分類（所有者の裁定 2026-11-01）。動かす頂点と動かさない頂点を、
-// その年に居る地物だけから決める。
-//
-//   npx vitest run src/domain/editing/move.aggregate.test.ts
-
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';

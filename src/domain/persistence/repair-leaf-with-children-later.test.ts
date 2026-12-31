@@ -1,14 +1,3 @@
-// 子を持つ末端（leaf-with-children）の修復 — B39 前の期待と、再検証 3-1 の直し（2026-10-04）。
-//
-//   - B39 前の期待: 末端の中に子を 3 人描いた形は、開き直しの修復 1 回で 親 →［子1, 子2, 子3, 直轄領］
-//     の平らな形になり、何も消えない。
-//   - 再検証 3-1: 親の錨の **始まりの年より後** に子が現れる形（1000 年に親・1100 年に子）は、以前は
-//     修復が親の錨の始まりの年にしか子を探さず、何もせずに終わって読み込みが止まった。いまは子の
-//     現れる年で親の錨を割ってから見るので解ける。
-//   - 解けない形でも親を消さずに開けるよう、「そのまま残す」（記録を変えない）を選べる。
-//
-// 記録。
-
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
@@ -94,7 +83,7 @@ function repairAsRecommended(root: DomainProject): DomainProject {
   return current;
 }
 
-describe('子を持つ末端の修復 — B39 前の期待と、年を変えて子を描いた形（再検証 3-1）', () => {
+describe('子を持つ末端の修復 — 親と子を同じ年と異なる年に描いた形', () => {
   it('B39 前の期待: 末端の中に子を 3 人 → 子を持つ末端 → 修復 → 親 →［子1, 子2, 子3, 直轄領］で何も消えない', () => {
     const root = projectOf([
       historyAt(square('P', 0, 100), 0),
@@ -127,7 +116,7 @@ describe('子を持つ末端の修復 — B39 前の期待と、年を変えて�
     ]);
     const incs = checkConsistency(root, CAL).inconsistencies;
     expect(incs.map((i) => i.detail)).toEqual([SHAPE_DETAIL_LEAF_WITH_CHILDREN]);
-    // 勧められる修復（分け残しを作る）1 回で全部解ける。
+    // 勧められる修復（直轄領を作る）1 回で全部解ける。
     const repaired = applyRepair(root, incs[0]!, REPAIR_OPTION.MaterializeDirectDomain, CAL);
     expect(repaired).not.toBe(root);
     expect(checkConsistency(repaired, CAL).inconsistencies).toHaveLength(0);
@@ -143,7 +132,7 @@ describe('子を持つ末端の修復 — B39 前の期待と、年を変えて�
     expect(at1050.some(isDirectDomainLeaf)).toBe(false);
   });
 
-  it('子を持つ末端には「そのまま残す」を選べ（分け残しを作るの次、除外の前）、記録を何も変えない', () => {
+  it('子を持つ末端には「そのまま残す」を選ぶと、記録を何も変えない', () => {
     const root = projectOf([
       historyAt(square('P', 0, 100), 1000),
       historyAt(square('C', 10, 20, 'P'), 1100),
@@ -157,9 +146,7 @@ describe('子を持つ末端の修復 — B39 前の期待と、年を変えて�
     expect(applyRepair(root, inc, REPAIR_OPTION.KeepLeafWithChildren, CAL)).toBe(root);
   });
 
-  // --- 幾何の直し（2026-10-04、B39 の戻しの再検証 3-1・2-1 / B92）---------------------------
-
-  it('重 3 の形（0 年に親・100 年に子・300 年に子を終わらせる・500 年に親の東の帯を隣へ）が、分け残しを作る修復 1 回で穴も重なりも無く解ける', () => {
+  it('重 3 の形（0 年に親・100 年に子・300 年に子を終わらせる・500 年に親の東の帯を隣へ）が、直轄領を作る修復 1 回で穴も重なりも無く解ける', () => {
     const p0 = square('P', 0, 100);
     const e1 = createVertex(asVertexId('e1'), createCoordinate(80, 0));
     const e2 = createVertex(asVertexId('e2'), createCoordinate(80, 100));
@@ -202,7 +189,7 @@ describe('子を持つ末端の修復 — B39 前の期待と、年を変えて�
     const at200 = featuresAt(repaired, Y(200));
     expect(at200.find((f) => f.id === P)?.kind).toBe(FEATURE_KIND.Aggregate);
     expect(at200.filter(isDirectDomainLeaf)).toHaveLength(1);
-    // 300 年からは元の末端の親（同じもの）に戻り、分け残しは居ない（穴があかない）。
+    // 300 年からは元の末端の親（同じもの）に戻り、直轄領は居ない（穴があかない）。
     const at400 = featuresAt(repaired, Y(400));
     expect(at400.find((f) => f.id === P)).toEqual(p0.feature);
     expect(at400.some(isDirectDomainLeaf)).toBe(false);

@@ -25,6 +25,7 @@ import { leafWorldAreas } from '../world-ring/feature-world-area';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { subtractWorldLand } from '../world-ring/world-land';
 import {
+  buildLandShape,
   builtDirectDomainShapeKey,
   collectLeafShapeVertices,
   directDomainName,
@@ -32,7 +33,7 @@ import {
 import type { PriorRing } from './ring-identity';
 import { subtractAcrossSeam } from './subtract-across-seam';
 import { periodicUnion } from './periodic-union';
-import { anyLeafCircles, buildLandShape, landOfShape, sameLand, shapeKeepsLand, type Land } from './land';
+import { anyLeafCircles, landOfShape, sameLand, shapeKeepsLand, type Land } from './land';
 
 /** 直轄領に使う id の採番。 */
 export interface DirectDomainMintPorts {

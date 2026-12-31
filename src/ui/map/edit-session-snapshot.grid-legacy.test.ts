@@ -1,4 +1,5 @@
 // B148・B987: 目盛り上の頂点の移動と、計算途中の端数を保存に持ち込まないことを確かめる。
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../../domain/anchor';
@@ -14,14 +15,13 @@ import { singleAnchorHistory, projectOf } from '../../domain/persistence/fixture
 import type { DomainProject } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { timePointYear } from '../../domain/time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../../domain/vertex';
+import { createVertexStore } from '../../domain/vertex';
 
 import { buildEditSnapshot, buildMovingRings } from './edit-session-snapshot';
 
 const T = timePointYear(10);
 const ATTRS = createBasicAttributes('t', 0, 100);
 const COLOR = createColorInfo(true, '#111', '#222', '#333');
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 const ring = (id: string, ids: readonly string[]) => createShape([createTerritoryRing(asRingId(id), ids.map((x) => asVertexId(x)))]);
 const ctx = (root: DomainProject) => ({ getRoot: () => root, getTime: () => T });
 

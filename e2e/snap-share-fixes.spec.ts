@@ -33,7 +33,7 @@ import {
   snappedRightCorners,
 } from './helpers';
 
-test.describe('増分 3 の手直し — 実アプリで固定する', () => {
+test.describe('共有頂点の移動・所属・作図の確認と操作帯の配置', () => {
   test('A1: 隣が 1500 年から存在しても、0 年で動かした共有の角は 1500 年でも動いたまま', async () => {
     test.setTimeout(180_000);
     const { app, page } = await launchApp();

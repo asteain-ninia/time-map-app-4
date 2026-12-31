@@ -1,5 +1,4 @@
-// 世界を一周する分断線で国を北側と南側に分ける操作を、App の画面から確かめる。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { FEATURE_KIND } from '../domain/feature';
@@ -15,7 +14,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -23,12 +21,10 @@ type Point = readonly [number, number];
 const LAYER = 'knife-input-layer';
 const domainOf = (app: AppBench): DomainProject => app.store.getState().domain;
 const guide = (app: AppBench): string => app.text('option-bar-next-step');
-/** その年の面ごとの、外周と穴の、一周の側と頂点の数。 */
 const shapesOf = (app: AppBench): string[] =>
   featuresAt(domainOf(app), timePointYear(1000)).map((f) => (f.kind !== FEATURE_KIND.Leaf ? '集約' : f.shape.rings
     .map((r) => `${r.kind}${r.circlingSide ?? ''}${String(r.vertexIds.length)}`).join(' ')));
 
-/** 国を開き、［分割］で国 `at` を選ぶ。 */
 async function begin(f: Face, at: Point = [10, 70]): Promise<AppBench> {
   const app = await mountApp(latestStore, project([oneYear(f)]));
   await app.moveTo(1000);
@@ -40,7 +36,6 @@ async function begin(f: Face, at: Point = [10, 70]): Promise<AppBench> {
 const tap = async (app: AppBench, points: readonly Point[]): Promise<void> => {
   for (const [lon, lat] of points) await app.tap(LAYER, lon, lat);
 };
-/** 確定して、残す側を選ばずに進み、新しい国に名前を付けて保存する。 */
 async function finish(app: AppBench): Promise<void> {
   await app.click('knife-confirm-cut');
   await screen.findByTestId('knife-confirm-inheritor');
@@ -74,7 +69,6 @@ it.each([
   await app.click('knife-circle-world');
   expect(app.has('knife-circle-world')).toBe(false);
   expect(guide(app)).toContain('北側と南側');
-  // 一周した線には、点を足さない。
   await tap(app, [[-100, 30]]);
   await finish(app);
   expect(shapesOf(app).sort()).toEqual([`territorynorth${String(count)}`, `territorynorth3 holenorth${String(count)}`].sort());

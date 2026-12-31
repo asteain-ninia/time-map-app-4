@@ -24,7 +24,7 @@ import {
   listedFeatureCount,
   armToolUnselected,
 } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 
 /** 切る対象（3000 年）の外接矩形と、内側に必ず入る点（探針で求めた値）。 */
 interface Target {
@@ -317,7 +317,7 @@ async function withRealDataCopy(
   }
 }
 
-test.describe('増分 8B — V10 実データのアルラーク国を分割する', () => {
+test.describe('V10 実データのアルラーク国を分割する', () => {
   test.skip(
     !existsSync(canonicalPath),
     `実データが無い (${canonicalPath})。DERLE_TMAP_DIR で置き場を指定する`,

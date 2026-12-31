@@ -10,7 +10,7 @@ import {
   type GeoMultiPolygon,
   type GeoRing,
 } from '../geometry/index';
-import { RING_CONTAINMENT } from '../geometry/ring-relation';
+import { parentsByContainment, RING_CONTAINMENT } from '../geometry/ring-relation';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
 import { idToString, type FeatureId, type RingId, type VertexId } from '../ids';
 import {
@@ -32,6 +32,7 @@ import {
   type WorldArea,
   type WorldRing,
 } from '../world-ring/world-ring';
+import type { Land } from './land';
 import { keepRingIds, ringSizeX2, type PriorRing } from './ring-identity';
 
 /** 直轄領の既定の名前「<元名> 直轄領」。 */
@@ -149,25 +150,6 @@ export interface RawRing {
  */
 function ringContains(outer: GeoRing, inner: GeoRing): boolean {
   return ringStrictlyContains(outer, inner);
-}
-
-/**
- * 輪ごとの親の番号を決める（無ければ undefined）。親は、種類（外周・穴）が違い、その輪を収める
- * 輪のうち最小のもの。収まるかの判定は `contains` で渡す。
- */
-export function parentsByContainment(
-  rings: readonly { readonly isOuter: boolean; readonly size: number }[],
-  contains: (outer: number, inner: number) => boolean,
-): (number | undefined)[] {
-  return rings.map((ring, i) => {
-    let best: number | undefined;
-    rings.forEach((candidate, k) => {
-      if (candidate.isOuter === ring.isOuter) return;
-      if (best !== undefined && candidate.size >= rings[best]!.size) return;
-      if (contains(k, i)) best = k;
-    });
-    return best;
-  });
 }
 
 /**
@@ -295,6 +277,18 @@ export function buildWorldDomainShape(
 ): BuiltDirectDomainShape | undefined {
   return builtShape(ids, reuseVertices, ends, (vertexIdsOf) => nestWorldRings(difference, ids.nextRingId, vertexIdsOf, prior));
 }
+
+/** 計算した土地から、記録の形を組み立てる。 */
+export const buildLandShape = (
+  land: Land,
+  ids: DirectDomainIdPorts,
+  reuseVertices: readonly Vertex[],
+  prior: readonly PriorRing[] = [],
+  ends?: RingEnds,
+): BuiltDirectDomainShape | undefined =>
+  land.kind === 'planar'
+    ? buildDirectDomainShape(land.shape, ids, reuseVertices, prior, ends)
+    : buildWorldDomainShape(land.shape, ids, reuseVertices, prior, ends);
 
 /** 輪の点に頂点を当てながら `nest` で輪を組み、形と、その形が引く頂点を返す。 */
 function builtShape(

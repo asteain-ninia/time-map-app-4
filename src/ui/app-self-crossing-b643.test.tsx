@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { SHAPE_REJECT } from '../domain/add/shape-draft';
@@ -22,7 +22,7 @@ import { RING_BREAK_PHRASE_TEXT } from './strings';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 type Pt = readonly [number, number];
 const touching: readonly Pt[] = [

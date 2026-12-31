@@ -35,7 +35,7 @@ import { intervalsOverlap } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import { getVertex, type VertexStore } from '../vertex';
 
-import { lazyMint } from './materialize-over-time';
+import { lazyMint } from '../project-ids';
 import { midEdgeIndexOnRing } from './mid-edge-contact';
 
 /**

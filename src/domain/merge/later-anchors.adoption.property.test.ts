@@ -58,7 +58,8 @@ import { recordsLeftWithoutExistence } from '../hierarchy/fixtures-existence';
 import { checkConsistency, NEVER_EXISTS_DETAIL } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { collectRawIds, effectiveStateAt } from '../promotion/materialize-over-time';
+import { effectiveStateAt } from '../promotion/materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import { timePointYear } from '../time/time-point';
 import type { Vertex } from '../vertex';
 
@@ -721,6 +722,10 @@ describe('合体（結合）: 存在しない期間の後に再び存在する�
   // 47220: 続く末端地物 t1 が、100 年から国 R の下へ移り、150 年に終わる。R の分としては言わない。
   it.each([608672, 47220])('主体の終わりの予告が、確定した記録と同じ主体を言う（種 %i）', (seed) => {
     for (const carry of [CARRY_ACROSS_ABSENCE.Stop, CARRY_ACROSS_ABSENCE.Carry]) expect(violationsOf(seed, carry, true)).toEqual([]);
+  });
+
+  it('B559 州の予告を再現（種18）', () => {
+    expect(violationsOf(18, CARRY_ACROSS_ABSENCE.Stop, true)).toEqual([]);
   });
 
   it.each([CARRY_ACROSS_ABSENCE.Stop, CARRY_ACROSS_ABSENCE.Carry])('でたらめな操作の列の後の合体で、決まりから外れる所が無い（%s）', (carry) => {

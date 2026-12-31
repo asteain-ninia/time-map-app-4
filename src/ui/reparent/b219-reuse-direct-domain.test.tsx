@@ -1,10 +1,3 @@
-// B219: 所属変更で、行き先が確定の年に形を持つ末端でも、行き先がほかの年に持つ直轄領を使い回す（所有者の答え
-// 2026-11-22）。板で付けた名前は、その年からの改名。アプリと同じ所属変更の束ね（createLiveAffiliationBinding）を
-// 通し、取り消し 1 回で確定の前へ戻り、やり直しで同じ結果に戻ること、保存して開き直しても同じで、読み込みの検査が
-// 何も言わないことを固定する。
-//
-//   npx vitest run src/ui/reparent/b219-reuse-direct-domain.test.tsx
-
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
@@ -28,7 +21,7 @@ import {
   parseManifest,
   serialize,
 } from '../../domain/persistence/index';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
@@ -191,7 +184,7 @@ describe('B219: 所属変更で行き先のほかの年の直轄領を使い回�
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   });
 
-  it.each([{input:'新王領',expected:'新王領'},{input:'',expected:'王領'},{input:'P 直轄領',expected:'P 直轄領'}])('確定の年は X が P を覆い尽くして分け残しが無く、3500 年にできるときも、入力=$input が実際の D の差分と一致する（審査 2）', async ({input,expected}) => {
+  it.each([{input:'新王領',expected:'新王領'},{input:'',expected:'王領'},{input:'P 直轄領',expected:'P 直轄領'}])('確定の年は X が P を覆い尽くして直轄領が無く、3500 年にできるときも、入力=$input が実際の D の差分と一致する', async ({input,expected}) => {
     // X は 3000〜3500 年に P を覆い尽くし、3500 年から P の北半分の中へ縮む。
     const cover = rect('X', 'X', [-5, -5, 45, 45]);
     const small = rect('X', 'X', [20, 25, 30, 35]);

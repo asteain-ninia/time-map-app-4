@@ -1,6 +1,4 @@
-// B488: 面・線・点の追加で Enter を押しっぱなしにしても、名前を入れる段を通り越して保存しない。
-// 実際の App で、形を確定する Enter → 名前の欄へ焦点 → 繰り返しの Enter、の順をそのまま通す。
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { timePointYear } from '../domain/time/time-point';
 import { AddPropertyForm } from './add/AddPropertyForm';
@@ -13,7 +11,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

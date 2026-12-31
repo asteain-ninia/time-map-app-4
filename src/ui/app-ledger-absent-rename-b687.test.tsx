@@ -1,5 +1,4 @@
-// 第95 B687: いま存在しない地物を選択したまま改名を指図しても、入力を開始せず事実を知らせる。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
 import { timePointYear, timePointYearMonthDay } from '../domain/time/time-point';
@@ -15,7 +14,7 @@ import { formatThisTime } from './timeline/time-display';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 async function mount() {
   const a = leafTile('a', 0, 0, 10, 10);

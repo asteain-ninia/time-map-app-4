@@ -28,6 +28,8 @@ export interface GlobalDepthControlProps {
    * 表示する。
    */
   readonly activeFeatureAbsentAt?: TimePoint | null;
+  /** その年に存在する点情報・線情報を選んでいる。 */
+  readonly activeFeatureNonArea?: boolean;
   /** ストア上で個別フォーカスが現在有効かどうか（`originId !== null`）。 */
   readonly focusActive: boolean;
   /** 個別フォーカスの深度しきい値 M（FR-43）。 */
@@ -51,6 +53,7 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
     onGlobalDepth,
     activeFeatureLabel,
     activeFeatureAbsentAt = null,
+    activeFeatureNonArea = false,
     focusActive,
     focusDepth,
     focusEmphasize,
@@ -67,7 +70,18 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
   };
 
   // 条件を満たさないときも、消さずに無効にする。選択のたびに並びと幅が変わると、押す位置がずれる。
-  const canApplyFocus = activeFeatureLabel !== null;
+  const focusLabel = activeFeatureNonArea ? null : activeFeatureLabel;
+  const canApplyFocus = focusLabel !== null;
+  const unavailableLabel = activeFeatureNonArea
+    ? DISPLAY_CONTROL_STRINGS.focusNonAreaLabel
+    : activeFeatureAbsentAt !== null
+      ? DISPLAY_CONTROL_STRINGS.focusAbsentLabel(formatThisTime(activeFeatureAbsentAt))
+      : DISPLAY_CONTROL_STRINGS.focusNoTargetLabel;
+  const unavailableHint = activeFeatureNonArea
+    ? DISPLAY_CONTROL_STRINGS.focusNonAreaHint
+    : activeFeatureAbsentAt !== null
+      ? DISPLAY_CONTROL_STRINGS.focusAbsentHint(formatThisTime(activeFeatureAbsentAt))
+      : DISPLAY_CONTROL_STRINGS.focusNoTargetHint;
 
   return (
     <div className="global-depth" data-testid="global-depth">
@@ -118,21 +132,14 @@ export function GlobalDepthControl(props: GlobalDepthControlProps): JSX.Element 
           className="global-depth__focus-apply"
           data-testid="depth-focus-apply"
           disabled={!canApplyFocus}
-          title={
-            activeFeatureLabel ??
-            (activeFeatureAbsentAt !== null
-              ? DISPLAY_CONTROL_STRINGS.focusAbsentHint(formatThisTime(activeFeatureAbsentAt))
-              : DISPLAY_CONTROL_STRINGS.focusNoTargetHint)
-          }
+          title={focusLabel ?? unavailableHint}
           onClick={onApplyFocus}
         >
-          {activeFeatureLabel === null
-            ? activeFeatureAbsentAt !== null
-              ? DISPLAY_CONTROL_STRINGS.focusAbsentLabel(formatThisTime(activeFeatureAbsentAt))
-              : DISPLAY_CONTROL_STRINGS.focusNoTargetLabel
+          {focusLabel === null
+            ? unavailableLabel
             : focusActive
-              ? GLOBAL_DEPTH_TEXT.focusSwitchTo(activeFeatureLabel)
-              : GLOBAL_DEPTH_TEXT.focusDrill(activeFeatureLabel)}
+              ? GLOBAL_DEPTH_TEXT.focusSwitchTo(focusLabel)
+              : GLOBAL_DEPTH_TEXT.focusDrill(focusLabel)}
         </button>
 
         <label className="global-depth__focus-depth">

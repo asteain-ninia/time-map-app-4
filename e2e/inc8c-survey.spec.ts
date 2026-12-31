@@ -62,7 +62,7 @@ function surveyItems(page: Page) {
   return page.getByTestId('context-menu').locator('[data-survey-line-id]');
 }
 
-test.describe('増分 8C — 測量の線を 1 本だけ消す（V15）', () => {
+test.describe('測量の線を 1 本だけ消す（V15）', () => {
   test('V15: U → 2 点 → 読む（凡例・度分秒）→ 右クリック「この線を消す」で 2 本セットが消える／地図の高さは動かない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -271,7 +271,7 @@ async function screenMapping(page: Page) {
   };
 }
 
-test.describe('増分 8C の手直し — 線の上の右クリックの相手（反証 #1）', () => {
+test.describe('線の上の右クリックの相手（反証 #1）', () => {
   test('線から数 px の別の地物を右クリックしても、メニューに地物の項目は出ず、選択中の地物は消えない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -361,7 +361,7 @@ test.describe('増分 8C の手直し — 線の上の右クリックの相手�
   });
 });
 
-test.describe('増分 8C の手直し — 消した線を戻す（反証 #2）', () => {
+test.describe('消した線を戻す（反証 #2）', () => {
   test('線を消した直後の Ctrl+Z はその線を戻し、地物の編集は取り消さない。状態行の［戻す］でも戻せる', async () => {
     const { app, page } = await launchApp();
     try {
@@ -508,7 +508,7 @@ test.describe('増分 8C の手直し — 消した線を戻す（反証 #2）',
   });
 });
 
-test.describe('増分 8C の手直し — 細部（反証 #4、GPT #2・#4、設計適合 2-3）', () => {
+test.describe('測量の曲線・二重クリック・打鍵の焦点と凡例', () => {
   test('大円の線がまっすぐな線から離れた場所（北緯 60° で 150°→−150° の曲線の左端の複製）を右クリックしても消せる', async () => {
     const { app, page } = await launchApp();
     try {

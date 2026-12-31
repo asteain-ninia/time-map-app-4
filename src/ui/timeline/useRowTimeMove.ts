@@ -9,7 +9,7 @@ import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import type { StatusMessageStore } from '../shell/status-message';
-import { TIME_CHANGE_SOURCE, type MoveTime, type SessionStore } from '../state/store';
+import { TIME_CHANGE_SOURCE, type MoveTime, type SessionStore, type TimeMoveOptions } from '../state/store';
 
 import { RAIL_STRINGS } from './rail-strings';
 import { formatTimePoint } from './time-display';
@@ -22,18 +22,19 @@ import { outOfRangeMessageFor } from './useTimeline';
  *
  * 理由は状態行だけに出す。「次の一手」にも出すと、ほかの所で年を動かした後も残る。
  *
- * `moveTime` は、年を動かして、動いたと言う関数。省けば `setCurrentTime` を呼ぶ。
+ * `moveTime` は、年を動かして、動いたと言う関数。省けば `setCurrentTime` を呼ぶ。`options` は、
+ * 移動と一緒に選ぶもの（`TimeMoveOptions`）。
  */
 export function useRowTimeMove<S>(
   store: StoreApi<SessionStore<S>>,
   calendar: Calendar,
   statusMessages: StatusMessageStore | undefined,
   moveTime?: MoveTime,
-): (point: TimePoint, onArrived: () => void, onStayed?: () => void) => void {
+): (point: TimePoint, onArrived: () => void, onStayed?: () => void, options?: TimeMoveOptions) => void {
   // ここで出した断りの文。まだ出ていれば、移動できたときに置き換える。
   const refusedRef = useRef<string | null>(null);
   return useCallback(
-    (point, onArrived, onStayed) => {
+    (point, onArrived, onStayed, options) => {
       const s = store.getState();
       const message = outOfRangeMessageFor(point, s.timelineMin, s.timelineMax, calendar);
       if (message !== null) {
@@ -51,7 +52,7 @@ export function useRowTimeMove<S>(
         refusedRef.current = null;
         if (announced || refused === null || statusMessages?.get()?.text !== refused) return;
         statusMessages.notice(RAIL_STRINGS.movedTo(formatTimePoint(point)));
-      });
+      }, options);
     },
     [store, calendar, statusMessages, moveTime],
   );

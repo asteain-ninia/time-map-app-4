@@ -455,6 +455,9 @@ export const DISPLAY_CONTROL_STRINGS = {
   focusNoTargetLabel: '地物の選択が必要です',
   /** 押せない理由。 */
   focusNoTargetHint: '地物を選択すると、その上位領域と下位領域だけを別の深さで表示できます',
+  /** 点・線は階層に含まれない（FR-34・FR-43）。 */
+  focusNonAreaLabel: '面情報の選択が必要です',
+  focusNonAreaHint: '点情報・線情報には上位領域と下位領域がありません。面情報を選択すると、その上位領域と下位領域だけを別の深さで表示できます',
   /** 選んだ地物が、いま見ている年に存在しないとき（名前の代わりに言う。1-9）。 */
   focusAbsentLabel: (thisTime: string): string => `選択中の地物は${thisTime}に存在しません`,
   focusAbsentHint: (thisTime: string): string =>

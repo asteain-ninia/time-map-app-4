@@ -38,6 +38,20 @@ export async function handleCount(page: Page): Promise<number> {
   return (await primitiveCounts(page)).handle;
 }
 
+/**
+ * 選択地物の頂点だけの印の数。描画の口が無ければ -1（0 件の検査を空振りで通さない）。
+ * 表示条件の検査では読み取り関数がまだ無いときも -1、それ以外は関数が無いことを例外とする。
+ */
+export async function vertexPositionCount(page: Page, allowMissingMethod = false): Promise<number> {
+  return page.evaluate((optionalMethod) => {
+    const e2e = (window as unknown as {
+      __E2E__?: { getVertexHandlePositions?: () => readonly unknown[] };
+    }).__E2E__;
+    if (!e2e || (optionalMethod && !e2e.getVertexHandlePositions)) return -1;
+    return e2e.getVertexHandlePositions!().length;
+  }, allowMissingMethod);
+}
+
 /** id → 片 → 環 → [経度, 緯度]。 */
 export type DrawnShapes = Record<string, number[][][][]>;
 

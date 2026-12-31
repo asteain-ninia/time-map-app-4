@@ -21,6 +21,9 @@ import {
   type RingAddDraft,
 } from '../../domain/ring-edit/index';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
+import { validateRingHierarchy, RING_VIOLATION } from '../../domain/ring-hierarchy';
+import { projectsEqual } from '../../domain/persistence/index';
+import { featureByIdAt, verticesAt } from '../live-lookup';
 import { F, hist, leafOf, project, verts, Y } from '../fixtures-vanish-shape';
 import { RING_BREAK_PHRASE_TEXT } from '../strings';
 import { startAtOnce } from '../../test-support/start-at-once';
@@ -84,5 +87,60 @@ describe('描いている途中の知らせと、本物の確定の手続き', (
       { numRuns: 1500 },
     );
     expect(Math.min(...Object.values(seen)), JSON.stringify(seen)).toBeGreaterThan(5);
+  });
+});
+
+describe('B1155: 既存の穴の違反を残した編集を本物の確定へ渡す', () => {
+  const start = project([hist('A', [{
+    year: 1000,
+    features: [withLeafShape(leafOf('A', ['t0', 't1', 't2', 't3']), createShape([
+      createTerritoryRing(asRingId('T'), ids('t')),
+      createHoleRing(asRingId('H'), ids('h'), asRingId('T')),
+    ]))],
+    vertices: verts([...corners('t', 0, 20), ...corners('h', 18, 5)]),
+  }])]);
+  it.each([
+    { name: '離れた穴', points: [[1, 1], [3, 1], [1, 3]], refuse: false },
+    { name: '古い穴と重なる穴', points: [[17, 17], [19, 19], [17, 19]], refuse: true },
+  ])('$name の通知・確定・記録', ({ points, refuse }) => {
+    let minted = 0;
+    const at = Y(1200);
+    const boot = createRingEditBootstrap(() => start, () => at, (prefix) => `${prefix}-b1155-${String(++minted)}`, () => true, startAtOnce);
+    const leaf = boot.resolveFeature(F('A'));
+    if (leaf?.kind !== FEATURE_KIND.Leaf) throw new Error('A');
+    const store = boot.resolveStore();
+    const broken = validateRingHierarchy(leaf.shape, store);
+    expect(broken.violations).toEqual([{ kind: RING_VIOLATION.HoleCrossesParent, ringId: asRingId('H'), relatedRingId: asRingId('T') }]);
+    const draft = points.reduce<RingAddDraft>((d, [lon, lat], i) => {
+      const c = createCoordinate(lon!, lat!);
+      return i === 0 ? placeFirstVertex(d, c, ringPlacementAt(leaf.shape, store, c)) : placeVertex(d, c);
+    }, startDraft(leaf.id));
+    const notice = ringDraftBreak(leaf, draft, store);
+    const added = addDraftedRing(leaf, draft, store, boot.ids);
+    if (refuse) {
+      expect(notice?.kind).toBe(RING_VIOLATION.SiblingsOverlap);
+      expect(added.status).toBe(RING_COMMAND_STATUS.Rejected);
+      return;
+    }
+    expect(notice).toBeNull();
+    expect(added.status).toBe(RING_COMMAND_STATUS.Ok);
+    if (added.status !== RING_COMMAND_STATUS.Ok) throw new Error(added.reason);
+    const finished = vi.fn<Parameters<typeof boot.startProcess>[2]>();
+    boot.startProcess(snapshotForLeaf(added.feature, added.vertices, added.reusedVertices), at, finished);
+    const outcome = finished.mock.calls[0]![0];
+    if (outcome?.kind !== RELEASE_OUTCOME.Processed) throw new Error(outcome?.kind);
+    const result = outcome.result;
+    expect(result.status).toBe(PROCESS_STATUS.Committed);
+    if (result.status !== PROCESS_STATUS.Committed) throw new Error(result.status);
+    const early = featureByIdAt(result.state, Y(1000), F('A'));
+    const after = featureByIdAt(result.state, at, F('A'));
+    expect(early).toEqual(leaf);
+    if (after?.kind !== FEATURE_KIND.Leaf) throw new Error('A');
+    expect(after.shape.rings).toHaveLength(3);
+    expect(after.shape.rings.slice(0, 2)).toEqual(leaf.shape.rings);
+    expect(validateRingHierarchy(after.shape, verticesAt(result.state, at))).toEqual(broken);
+    const undone = result.command.undo(result.state).state;
+    expect(projectsEqual(undone, start)).toBe(true);
+    expect(projectsEqual(result.command.redo(undone).state, result.state)).toBe(true);
   });
 });

@@ -1,5 +1,4 @@
-// 重なりの解決で削った角を、残した面が同じ頂点で描くこと。App の保存・重なりの板・結合・頂点の移動を通して確かめる。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { referencedVertexIds } from '../domain/feature';
@@ -15,7 +14,7 @@ import { featureByIdAt, verticesAt } from './live-lookup';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 type Point = readonly [number, number];
 const root = (app: AppBench) => app.store.getState().domain;
@@ -31,7 +30,6 @@ function tile(id: string, points: readonly Point[]) {
 const open = (histories: DomainProject['histories']) =>
   mountApp(latestStore, { ...buildEmptyProject(), histories });
 
-/** 開いている重なりの板で、全部の行で `keep` を残して確定する。 */
 async function keepAll(app: AppBench, keep: string): Promise<void> {
   const before = root(app);
   await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
@@ -53,7 +51,6 @@ async function keepAll(app: AppBench, keep: string): Promise<void> {
   expect(app.has('conflict-dialog')).toBe(false);
 }
 
-/** 1150 年に終わる面 `B` の終わりを外して保存し、出た重なりを B を残して解決する。 */
 async function extendB(app: AppBench): Promise<void> {
   await app.moveTo(1100);
   await app.click('mode-view');
@@ -65,7 +62,6 @@ async function extendB(app: AppBench): Promise<void> {
   await keepAll(app, 'B');
 }
 
-/** その年の A と B が、どちらも引いている頂点の場所。 */
 function shared(app: AppBench, year: number): string[] {
   const [a, b] = ['A', 'B'].map((id) => {
     const feature = featureByIdAt(root(app), timePointYear(year), asFeatureId(id));

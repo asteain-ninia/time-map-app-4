@@ -1,5 +1,4 @@
-// B446: 実際のAppとU13の段を使い、待ち時間だけ検査が決める。状態行の配線まで見る。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { ProcessSteps } from '../domain/consistency';
 import { ADD_STRINGS } from './add/strings';
@@ -22,7 +21,7 @@ vi.mock('./shell/process-progress', async importActual => {
     });
   } };
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); captured.queued.length=0; });
+afterEach(() => { vi.restoreAllMocks(); captured.queued.length=0; });
 
 it.each(['tool','time'] as const)('B446: Appの保存成功と%sの未実行が状態行で区別される', async kind => {
   const app=await mountApp(latestStore,buildEmptyProject(), undefined, { waitForCommit: false });
