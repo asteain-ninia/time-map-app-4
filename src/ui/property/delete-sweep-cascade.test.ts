@@ -24,7 +24,7 @@ import { createBasicAttributes } from '../../domain/attributes';
 import { createEditProposal, PROCESS_STATUS } from '../../domain/consistency/index';
 import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
-import { FEATURE_KIND, withAttributes, type Feature } from '../../domain/feature';
+import { FEATURE_KIND, withAttributes, type Feature, isAreaFeature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../../domain/ids';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
@@ -165,7 +165,7 @@ function merge(root: DomainProject, year: number, targets: readonly string[]): D
     vertices: verticesAt(root, t),
     targetIds: targets.map(fid),
     parentDecision: parentNone,
-    propertyDecision: { kind: PROPERTY_DECISION.New, properties: { attributes: createBasicAttributes(`${p}R`, 0, 1), color: features[0]!.color } },
+    propertyDecision: { kind: PROPERTY_DECISION.New, properties: { attributes: createBasicAttributes(`${p}R`, 0, 1), color: features.filter(isAreaFeature)[0]!.color } },
     ids,
   });
   if (m.status !== MERGE_STATUS.Proposal) throw new Error(`合体の提案が断られた: ${JSON.stringify(m).slice(0, 300)}`);

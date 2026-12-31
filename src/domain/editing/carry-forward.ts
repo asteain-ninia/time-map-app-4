@@ -13,11 +13,12 @@
 
 import { createAnchorSnapshot, type AnchorSnapshot } from '../anchor';
 import { withEntrySnapshot, type AnchorEntry, type AnchorSeries } from '../anchor-series';
-import { createColorInfo, withName } from '../attributes';
+import { withName } from '../attributes';
 import {
   FEATURE_KIND,
+  isAreaFeature,
   withAttributes,
-  withColor,
+  withColorValues,
   withDetailDocument,
   withKindLabel,
   withPointAppearance,
@@ -44,7 +45,8 @@ export interface CarriedAttributes extends PointAppearance {
   readonly fillOpacity: number;
   readonly selectedColor: string;
   readonly selectedOpacity: number;
-  readonly borderColor: string;
+  /** 面情報だけが持つ。 */
+  readonly borderColor?: string;
 }
 
 /** 引き継ぐ属性の種類。 */
@@ -84,7 +86,7 @@ export function carriedAttributesOf(feature: Feature): CarriedAttributes {
     fillOpacity: feature.color.fillOpacity,
     selectedColor: feature.color.selectedColor,
     selectedOpacity: feature.color.selectedOpacity,
-    borderColor: feature.color.borderColor,
+    ...(isAreaFeature(feature) ? { borderColor: feature.color.borderColor } : {}),
     ...(feature.kind === FEATURE_KIND.Point ? { pointIcon: pointIconOf(feature), pointSize: pointSizeOf(feature) } : {}),
   };
 }
@@ -328,17 +330,14 @@ function withCarried(
   ];
   if (colorKeys.some((k) => set.has(k))) {
     const c = next.color;
-    next = withColor(
-      next,
-      createColorInfo(
-        set.has(CARRIED_ATTRIBUTE.AutoColorEnabled) ? after.autoColorEnabled : c.autoColorEnabled,
-        set.has(CARRIED_ATTRIBUTE.FillColor) ? after.fillColor : c.fillColor,
-        set.has(CARRIED_ATTRIBUTE.SelectedColor) ? after.selectedColor : c.selectedColor,
-        set.has(CARRIED_ATTRIBUTE.BorderColor) ? after.borderColor : c.borderColor,
-        set.has(CARRIED_ATTRIBUTE.FillOpacity) ? after.fillOpacity : c.fillOpacity,
-        set.has(CARRIED_ATTRIBUTE.SelectedOpacity) ? after.selectedOpacity : c.selectedOpacity,
-      ),
-    );
+    next = withColorValues(next, {
+      autoColorEnabled: set.has(CARRIED_ATTRIBUTE.AutoColorEnabled) ? after.autoColorEnabled : c.autoColorEnabled,
+      fillColor: set.has(CARRIED_ATTRIBUTE.FillColor) ? after.fillColor : c.fillColor,
+      fillOpacity: set.has(CARRIED_ATTRIBUTE.FillOpacity) ? after.fillOpacity : c.fillOpacity,
+      selectedColor: set.has(CARRIED_ATTRIBUTE.SelectedColor) ? after.selectedColor : c.selectedColor,
+      selectedOpacity: set.has(CARRIED_ATTRIBUTE.SelectedOpacity) ? after.selectedOpacity : c.selectedOpacity,
+      borderColor: set.has(CARRIED_ATTRIBUTE.BorderColor) ? after.borderColor : c.borderColor,
+    });
   }
   if (next.kind === FEATURE_KIND.Point && (set.has(CARRIED_ATTRIBUTE.PointIcon) || set.has(CARRIED_ATTRIBUTE.PointSize))) {
     next = withPointAppearance(

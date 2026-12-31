@@ -8,14 +8,13 @@ import {
   basicAttributesEqual,
   colorInfoEqual,
   createBasicAttributes,
-  createColorInfo,
 } from '../../domain/attributes';
 import {
   FEATURE_KIND,
   normalizeKindLabel,
   normalizeReferenceName,
   withAttributes,
-  withColor,
+  withColorValues,
   withDetailDocument,
   withKindLabel,
   withPointAppearance,
@@ -87,7 +86,7 @@ export function rebasePropertyValues(
     fillOpacity: pick('fillOpacity'),
     selectedColor: pick('selectedColor'),
     selectedOpacity: pick('selectedOpacity'),
-    borderColor: pick('borderColor'),
+    ...(to.borderColor === undefined ? {} : { borderColor: pick('borderColor') ?? to.borderColor }),
     ...(to.pointIcon === undefined ? {} : { pointIcon: pick('pointIcon') ?? to.pointIcon }),
     ...(to.pointSize === undefined ? {} : { pointSize: pick('pointSize') ?? to.pointSize }),
   };
@@ -114,17 +113,9 @@ export function isNoOpEdit(feature: Feature, next: PropertyEditValues): boolean 
     feature.attributes.startYear,
     feature.attributes.endYear,
   );
-  const nextColor = createColorInfo(
-    next.autoColorEnabled,
-    next.fillColor,
-    next.selectedColor,
-    next.borderColor,
-    next.fillOpacity,
-    next.selectedOpacity,
-  );
   return (
     basicAttributesEqual(feature.attributes, nextAttrs) &&
-    colorInfoEqual(feature.color, nextColor)
+    colorInfoEqual(feature.color, withColorValues(feature, next).color)
   );
 }
 
@@ -133,20 +124,13 @@ export function featureWithEditValues(feature: Feature, v: PropertyEditValues): 
   const edited = withReferenceName(
     withDetailDocument(
       withKindLabel(
-        withColor(
+        withColorValues(
           // 表示専用の開始年と終了年は、地物の値をそのまま持ち越す。
           withAttributes(
             feature,
             createBasicAttributes(v.name, feature.attributes.startYear, feature.attributes.endYear),
           ),
-          createColorInfo(
-            v.autoColorEnabled,
-            v.fillColor,
-            v.selectedColor,
-            v.borderColor,
-            v.fillOpacity,
-            v.selectedOpacity,
-          ),
+          v,
         ),
         v.kindLabel,
       ),

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createPointFeature, type Feature } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asVertexId, type FeatureId } from '../../domain/ids';
 import { ownerLookupFromMap } from '../../domain/selection';
@@ -40,7 +40,7 @@ const featureAt = (id: FeatureId): Feature | null =>
     ? createPointFeature(
         id,
         createBasicAttributes('国', 1100, 1900),
-        createColorInfo(true, '#111111', '#222222', '#333333'),
+        pointLineColorOf(createColorInfo(true, '#111111', '#222222', '#333333')),
         asVertexId(`${id}-v`),
       )
     : null;

@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry } from '../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import {
   PROCESS_STATUS,
   createEditProposal,
@@ -451,7 +451,7 @@ describe('競合解決で削った面情報の角を相手の角に揃えたら�
     feature: createLineFeature(
       asFeatureId(name),
       createBasicAttributes(name, 0, 9999),
-      COLOR,
+      pointLineColorOf(COLOR),
       list.map(([id]) => asVertexId(id)),
     ),
     vertices: list.map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat })),

@@ -3,7 +3,6 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { usesAreaStyle } from '../../domain/coloring';
 import {
   ANCHOR_EDIT_CELL,
   ANCHOR_EDIT_ITEM,
@@ -64,8 +63,7 @@ export function AnchorEditDialog({ table, context, impactLines, onConfirm, onCan
   const colors = SOURCES.flatMap((side) => sources[side]?.feature.color ?? []);
   const own = target.feature.color;
   const showSelected = colors.some((c) => c.selectedColor !== own.selectedColor || c.selectedOpacity !== own.selectedOpacity);
-  const area = usesAreaStyle(target.feature.kind);
-  const showBorder = area && colors.some((c) => c.borderColor !== own.borderColor);
+  const showBorder = colors.some((c) => c.borderColor !== own.borderColor);
   const figures = useMemo(() => anchorShapeFigures([target, sources.older, sources.newer]), [target, sources]);
   const startOf = (record: AnchorEditRecord | undefined): string | null =>
     record === undefined ? null : formatTimePoint(record.entry.start);

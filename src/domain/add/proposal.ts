@@ -2,6 +2,7 @@
 // 歴史の錨の始まりは、画面で見ている時点をそのまま使う。
 
 import { ADD_TOOL_KIND } from './session';
+import { pointLineColorOf } from '../attributes';
 import {
   createEditProposal,
   type EditProposal,
@@ -187,19 +188,20 @@ function buildFeature(
 ): Feature {
   // 上位領域を持つのは面情報だけ。
   const pointLineOptional = newFeatureOptional(undefined, properties.kindLabel);
+  const pointLineColor = pointLineColorOf(properties.color);
   switch (draft.kind) {
     case ADD_TOOL_KIND.Point: {
       const vid = vertexIds[0];
       if (vid === undefined) {
         throw new Error('U23: point proposal has no vertex (internal inconsistency)');
       }
-      return createPointFeature(featureId, properties.attributes, properties.color, vid, pointLineOptional);
+      return createPointFeature(featureId, properties.attributes, pointLineColor, vid, pointLineOptional);
     }
     case ADD_TOOL_KIND.Line:
       return createLineFeature(
         featureId,
         properties.attributes,
-        properties.color,
+        pointLineColor,
         vertexIds,
         pointLineOptional,
       );

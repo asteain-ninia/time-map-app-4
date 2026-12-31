@@ -37,7 +37,7 @@ describe('B949: 同じ大きさの名前の折り返し', () => {
     });
     const primitives = buildFeaturePrimitives([{
       kind: 'point', id: 'p', at: { lon, lat: 0 }, label: text, selected: false,
-      style: { fill: '#123', stroke: '#456', selectedColor: '#abc' },
+      style: { fill: '#123', selectedColor: '#abc' },
     }], {
       camera, viewport: VP, sizes: DEFAULT_SCREEN_SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS,
       measureLabel: r.measureLabel,

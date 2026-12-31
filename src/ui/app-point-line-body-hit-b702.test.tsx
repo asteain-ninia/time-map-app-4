@@ -2,7 +2,7 @@
 // の選択機能と閲覧専用の入口から、実際の地図入力を通して確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { fid, history } from '../domain/deletion/fixtures';
 import { createLineFeature, createPointFeature } from '../domain/feature';
 import { asVertexId } from '../domain/ids';
@@ -22,12 +22,12 @@ const COLOR = createColorInfo(false, '#102030', '#405060', '#708090');
 
 function fixture(reverse: boolean, seam: boolean): DomainProject {
   const v = createVertex(asVertexId('vp'), { lon: seam ? -180 : 15, lat: 0 });
-  const p = createPointFeature(fid('P'), createBasicAttributes('点', 0, 1), COLOR, v.id);
+  const p = createPointFeature(fid('P'), createBasicAttributes('点', 0, 1), pointLineColorOf(COLOR), v.id);
   const ends = [
     createVertex(asVertexId('va'), { lon: seam ? 170 : 0, lat: 0 }),
     createVertex(asVertexId('vb'), { lon: seam ? -170 : 30, lat: 0 }),
   ];
-  const l = createLineFeature(fid('L'), createBasicAttributes('線', 0, 1), COLOR, ends.map(e => e.id));
+  const l = createLineFeature(fid('L'), createBasicAttributes('線', 0, 1), pointLineColorOf(COLOR), ends.map(e => e.id));
   const records = [
     history('P', [{ year: 1000, features: [p], vertices: [v] }]),
     history('L', [{ year: 1000, features: [l], vertices: ends }]),

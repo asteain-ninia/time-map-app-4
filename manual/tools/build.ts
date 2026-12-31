@@ -19,7 +19,7 @@
 
 import { createAnchor, createAnchorSnapshot } from '../../src/domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../src/domain/anchor-series';
-import { createBasicAttributes, createColorInfo, DECORATIVE_OPEN_END_YEAR, DEFAULT_NEW_FEATURE_FILL_OPACITY, withFillOpacity, type ColorInfo } from '../../src/domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf, DECORATIVE_OPEN_END_YEAR, DEFAULT_NEW_FEATURE_FILL_OPACITY, withFillOpacity, type ColorInfo } from '../../src/domain/attributes';
 import { FULL_WORLD_META } from '../../src/domain/basemap/preset';
 import { buildAdjacencyFromLeaves } from '../../src/domain/coloring/adjacency-from-features';
 import { computeColorPlan } from '../../src/domain/coloring/auto-color';
@@ -32,6 +32,7 @@ import {
   createLineFeature,
   createPointFeature,
   FEATURE_KIND,
+  isAreaFeature,
   withDetailDocument,
   withKindLabel,
   type Feature,
@@ -108,7 +109,7 @@ const AGGREGATE_COLOR: ColorInfo = createColorInfo(true, '#cccccc', '#ffaa00', '
  */
 export const LINE_POINT_FILL_COLOR = '#ff00ff';
 export const LINE_POINT_SELECTED_COLOR = '#00e5ff';
-const LINE_POINT_COLOR: ColorInfo = createColorInfo(true, LINE_POINT_FILL_COLOR, LINE_POINT_SELECTED_COLOR, BORDER_COLOR);
+const LINE_POINT_COLOR = pointLineColorOf(createColorInfo(true, LINE_POINT_FILL_COLOR, LINE_POINT_SELECTED_COLOR, BORDER_COLOR));
 
 /** 組み立ての途中で起きたこと（断るほどではないが、報告に出すもの）。 */
 export interface BuildLog {
@@ -432,9 +433,9 @@ export function buildSampleProject(def: SampleDefinition, collections: Collectio
     const b = built.get(f.id)!;
     let feature = b.feature;
     const p = plan.get(feature.id);
-    if ((f.kind === 'area' || f.kind === 'aggregate') && f.colorIndex !== undefined) {
+    if ((f.kind === 'area' || f.kind === 'aggregate') && isAreaFeature(feature) && f.colorIndex !== undefined) {
       feature = { ...feature, color: areaColor(colorAtIndex(DEFAULT_PALETTE, f.colorIndex)) };
-    } else if (p !== undefined) {
+    } else if (p !== undefined && isAreaFeature(feature)) {
       feature = { ...feature, color: areaColor(p.fillColor, p.selectedColor) };
     }
     if (feature.kind === FEATURE_KIND.Aggregate) assertAggregateStartsWithChild(def, f, calendar);

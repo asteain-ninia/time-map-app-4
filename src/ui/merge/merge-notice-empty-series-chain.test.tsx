@@ -1,4 +1,5 @@
 // 同じ結合の操作列に、空の予告も現在年の和から作る版と、和を省く版を当てる。
+import { isAreaFeature } from '../../domain/feature';
 import { createHash } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 
@@ -88,7 +89,8 @@ function run(seed: number, full: boolean) {
       } else {
         const features = featuresAt(root, year);
         const store = verticesAt(root, year);
-        const first = features[Math.floor(next() * features.length)]!;
+        const areas = features.filter(isAreaFeature);
+        const first = areas[Math.floor(next() * areas.length)]!;
         const others = features.filter((f) => f.id !== first.id);
         const second = others[Math.floor(next() * others.length)];
         const targets = second === undefined || operation === 5 ? [first.id] : [first.id, second.id];

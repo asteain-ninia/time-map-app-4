@@ -80,7 +80,8 @@ export const basicAttributesSchema = z
 /** 透明度（0〜1）。 */
 const opacitySchema = z.number().min(0).max(1);
 
-export const colorInfoSchema = z
+/** 点情報と線情報の色。境界色があれば断る。 */
+const pointLineColorSchema = z
   .object({
     autoColorEnabled: z.boolean(),
     fillColor: z.string(),
@@ -89,9 +90,11 @@ export const colorInfoSchema = z
     selectedColor: z.string(),
     // 選択時の塗りの透明度。
     selectedOpacity: opacitySchema,
-    borderColor: z.string(),
   })
   .strict();
+
+/** 面情報の色。 */
+export const colorInfoSchema = pointLineColorSchema.extend({ borderColor: z.string() });
 
 // 輪。穴には、必ず親の輪がある。領土と穴が交互になっているかは `consistency.ts` が調べる。
 
@@ -178,7 +181,6 @@ export { MAX_DETAIL_DOCUMENT_LENGTH } from '../feature';
 const featureCommon = {
   id: idSchema,
   attributes: basicAttributesSchema,
-  color: colorInfoSchema,
   kindLabel: z.string().optional(),
   // 作業メモ。欄の名前は、詳細文書と呼んでいた頃のまま。
   detailDocument: z.string().max(MAX_DETAIL_DOCUMENT_LENGTH).optional(),
@@ -186,9 +188,13 @@ const featureCommon = {
   referenceName: z.string().optional(),
 };
 
-/** 面情報だけの欄。点情報と線情報にあれば断る。 */
+/** 点情報と線情報に共通の欄。 */
+const pointLineCommon = { ...featureCommon, color: pointLineColorSchema };
+
+/** 面情報の欄。`parentId` より下と境界色は、点情報と線情報にあれば断る。 */
 const areaCommon = {
   ...featureCommon,
+  color: colorInfoSchema,
   parentId: idSchema.optional(),
   // 直轄領の印。値は true だけで、印が無ければ欄ごと書かない。
   directDomain: z.literal(true).optional(),
@@ -205,7 +211,7 @@ const areaCommon = {
 export const pointFeatureSchema = z
   .object({
     kind: z.literal('point'),
-    ...featureCommon,
+    ...pointLineCommon,
     vertexId: idSchema,
     pointIcon: z.nativeEnum(POINT_ICON).optional(),
     pointSize: z.nativeEnum(POINT_SIZE).optional(),
@@ -215,7 +221,7 @@ export const pointFeatureSchema = z
 export const lineFeatureSchema = z
   .object({
     kind: z.literal('line'),
-    ...featureCommon,
+    ...pointLineCommon,
     vertexIds: z.array(idSchema),
   })
   .strict();

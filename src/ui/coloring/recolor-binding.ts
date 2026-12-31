@@ -3,7 +3,7 @@
 //
 // 年は、必ずコマンドの確定の年を引数で受ける。画面の今の年とは違うことがある。
 
-import { colorInfoEqual, type ColorInfo } from '../../domain/attributes';
+import { colorInfoEqual, type ColorInfo, type FeatureColorInfo } from '../../domain/attributes';
 import { changedHistoryIds } from '../../domain/affiliation/series-intervals';
 import type { Command } from '../../domain/command/command';
 import {
@@ -27,7 +27,7 @@ import {
   rewriteFeatureColorAtTime,
   rewriteFeatureColorsAtTime,
 } from '../../domain/editing/recolor-at-time';
-import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../../domain/feature';
+import { FEATURE_KIND, isAreaFeature, isDirectDomainLeaf, type Feature } from '../../domain/feature';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { existenceIntervals } from '../../domain/hierarchy/existence';
 import type { FeatureId } from '../../domain/ids';
@@ -45,6 +45,11 @@ export type DomainRoot = DomainProject;
 export function paletteFromRoot(root: DomainRoot): Palette {
   const project = root.uiSettings.project;
   return createPalette(DEFAULT_PALETTE_THEME, project.customPalette);
+}
+
+/** 塗り分ける地物（面情報）の色。地物が無ければ null。 */
+function areaColorOf(feature: Feature | undefined): ColorInfo | null {
+  return feature !== undefined && isAreaFeature(feature) ? feature.color : null;
 }
 
 /**
@@ -67,8 +72,7 @@ export function domainRootColorPort(
   const byIdOf = createFeatureByIdAt(time);
   return {
     colorOf(root: DomainRoot, id: FeatureId): ColorInfo | null {
-      const feature = byIdOf(root).get(id);
-      return feature === undefined ? null : feature.color;
+      return areaColorOf(byIdOf(root).get(id));
     },
     autoColorEnabledById(root: DomainRoot): ReadonlyMap<FeatureId, boolean> {
       const enabled = new Map<FeatureId, boolean>();
@@ -230,7 +234,7 @@ export function maybeComposeAutoRecolor(
       const before = new Map(displayedPrevious.map((f) => [f.id, f]));
       const after = new Map(displayedCurrent.map((f) => [f.id, f]));
       const legacyPort = {
-        colorOf: (root: DomainRoot, id: FeatureId) => (root === baseline ? before : after).get(id)?.color ?? null,
+        colorOf: (root: DomainRoot, id: FeatureId) => areaColorOf((root === baseline ? before : after).get(id)),
         autoColorEnabledById: (root: DomainRoot) => new Map([...(root === baseline ? before : after).values()]
           .filter((f) => f.kind === FEATURE_KIND.Leaf).map((f) => [f.id, f.color.autoColorEnabled] as const)),
       };
@@ -304,7 +308,7 @@ function facesShowingRecordedAutoColor(
   const turned = current.filter((f) => f.color.autoColorEnabled && manual.has(f.id));
   if (turned.length === 0) return new Set();
   // 直轄領の色は上位領域の記録から写すので、ほかの地物の記録も見る。
-  const recorded = new Set<ColorInfo>();
+  const recorded = new Set<FeatureColorInfo>();
   for (const { series } of baseline.histories) {
     for (const { anchor } of series.entries) for (const f of anchor.snapshot.features) recorded.add(f.color);
   }

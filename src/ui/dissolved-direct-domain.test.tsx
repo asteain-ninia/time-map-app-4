@@ -29,7 +29,7 @@ import { featuresWithDestination } from '../domain/affiliation/candidates';
 import { gainingParentId } from '../domain/affiliation/preview';
 import { aggregateMoveAt, resolvedVertexCarryForward } from './map/aggregate-move';
 import { toAffiliationEditProposal } from '../domain/editing/apply-affiliation-proposal';
-import { isDirectDomainLeaf, withAttributes, withLeafShape, type Feature, type LeafFeature } from '../domain/feature';
+import { isDirectDomainLeaf, withAttributes, withLeafShape, type Feature, type LeafFeature, withColor } from '../domain/feature';
 import { createGeoParams } from '../domain/geo/geo-params';
 import { EMPTY_MULTI_POLYGON, isOk, union, type GeoMultiPolygon } from '../domain/geometry';
 import { existenceIndexOf, existingSliceAt } from '../domain/hierarchy/existence';
@@ -593,7 +593,7 @@ describe('国が終わっている年に、最上位の地物として残った�
 
   it('国の戻る年を後から無くすとき、直轄領の新しい年に別の名前を付けてあれば、名前はその年の手前で止まる。色は続く', () => {
     const named = edit(world(true), 'D', 1950, (f) => withAttributes(f, withName(f.attributes, '別の名')));
-    const painted = edit(named, 'D', 1800, (f) => ({ ...rename(f), color: createColorInfo(false, '#aa0000', '#bb0000', '#cc0000') }));
+    const painted = edit(named, 'D', 1800, (f) => withColor(rename(f), createColorInfo(false, '#aa0000', '#bb0000', '#cc0000')));
     const done = deleteAnchor(painted, 'P', 1900);
     expect([1799, 1800, 1900, 1949, 1950, 3000].map((year) => at(done, 'D', year)?.attributes.name)).toEqual(['Pの名 直轄領', '旧領', '旧領', '旧領', '別の名', '別の名']);
     expect([1799, 1800, 1900, 1950, 3000].map((year) => at(done, 'D', year)?.color.autoColorEnabled)).toEqual([true, false, false, false, false]);

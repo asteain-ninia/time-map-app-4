@@ -19,7 +19,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-import { DECORATIVE_OPEN_END_YEAR, createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { DECORATIVE_OPEN_END_YEAR, createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createLeafFeature, createPointFeature, withKindLabel, type Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -351,7 +351,7 @@ describe('Enter は保存（設計書 §I.2）', () => {
 describe('詳しい属性の終了年（5 回目の 1-3）', () => {
   it('終了年が継続中の値なら「継続中」と出し、具体的な年ならその年を出す', () => {
     const open = withKindLabel(
-      createPointFeature(fA, createBasicAttributes('続く国', 500, DECORATIVE_OPEN_END_YEAR), color, vA1),
+      createPointFeature(fA, createBasicAttributes('続く国', 500, DECORATIVE_OPEN_END_YEAR), pointLineColorOf(color), vA1),
       '国',
     );
     render(<BasicInfoForm feature={open} editable values={valuesFromFeature(open)} onChange={vi.fn()} />);

@@ -20,9 +20,10 @@ import {
   type AnchorEntry,
   type AnchorSeries,
 } from '../anchor-series';
-import { colorInfoEqual, withName, withSelectedColor, type ColorInfo } from '../attributes';
+import { colorInfoEqual, withName, withSelectedColor, type ColorInfo, type FeatureColorInfo } from '../attributes';
 import { recordInSeriesAt } from '../editing/containing-history';
 import {
+  isAreaFeature,
   isDirectDomainLeaf,
   withAttributes,
   withColor,
@@ -47,7 +48,7 @@ export interface ParentLook {
 
 function lookInSeries(parent: AnchorSeries, parentId: FeatureId, at: TimePoint, calendar: Calendar): ParentLook | undefined {
   const f = recordInSeriesAt(parent, parentId, at, calendar)?.feature;
-  return f === undefined ? undefined : { name: f.attributes.name, color: f.color };
+  return f === undefined || !isAreaFeature(f) ? undefined : { name: f.attributes.name, color: f.color };
 }
 
 /** 上位領域 `parentId` の、年 `at` の名前と色。その年に存在しなければ undefined。 */
@@ -291,7 +292,7 @@ const NAME_ASPECT: MarkAspect = {
  * 選択表示色が同じなら、利用者が選んだ値ではない。保存の前から手動の色なら見分けられないので、
  * 利用者が直した値として扱う。
  */
-function colorWithoutAutoLeftover(own: ColorInfo, look: ColorInfo, before: ColorInfo | undefined): ColorInfo {
+function colorWithoutAutoLeftover(own: FeatureColorInfo, look: ColorInfo, before: FeatureColorInfo | undefined): FeatureColorInfo {
   return before?.autoColorEnabled === true && before.selectedColor === own.selectedColor
     ? withSelectedColor(own, look.selectedColor)
     : own;

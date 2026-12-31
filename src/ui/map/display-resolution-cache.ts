@@ -5,6 +5,8 @@
 
 import {
   FEATURE_KIND,
+  isAreaFeature,
+  type AreaFeature,
   isDrawableLineVertexCount,
   type Feature,
 } from '../../domain/feature';
@@ -31,9 +33,9 @@ export interface DisplayResolution {
   /** `time` に存在する全部の地物（`featuresAt`）。 */
   readonly features: readonly Feature[];
   /** `features` のうち面（末端地物と集約地物）。 */
-  readonly areaFeatures: readonly Feature[];
+  readonly areaFeatures: readonly AreaFeature[];
   /** `areaFeatures` を ID で引く表。選択に依らないので、描画のたびに作り直さず使い回す。 */
-  readonly areaFeaturesById: ReadonlyMap<FeatureId, Feature>;
+  readonly areaFeaturesById: ReadonlyMap<FeatureId, AreaFeature>;
   /** `time` の頂点の表（`verticesAt`）。 */
   readonly vertices: VertexStore;
   /** 面の階層（`buildForest`）。 */
@@ -77,10 +79,8 @@ let areaStructures = new WeakMap<readonly Feature[], AreaStructure>();
 function areaStructureFor(features: readonly Feature[]): AreaStructure {
   const known = areaStructures.get(features);
   if (known !== undefined) return known;
-  const areaFeatures = features.filter(
-    (f) => f.kind === FEATURE_KIND.Leaf || f.kind === FEATURE_KIND.Aggregate,
-  );
-  const areaFeaturesById = new Map<FeatureId, Feature>(areaFeatures.map((f) => [f.id, f]));
+  const areaFeatures = features.filter(isAreaFeature);
+  const areaFeaturesById = new Map<FeatureId, AreaFeature>(areaFeatures.map((f) => [f.id, f]));
   const value = { areaFeatures, areaFeaturesById, forest: buildForest(areaFeatures) };
   areaStructures.set(features, value);
   return value;

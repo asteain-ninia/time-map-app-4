@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { aggregate as agg, leafTile as leafFromRect } from '../deletion/fixtures';
 import {
@@ -309,7 +309,7 @@ describe('purity and non-relevance (regression)', () => {
   });
 
   it('result-state classification: a point feature with no children is a leaf role', () => {
-    const pt = createPointFeature(asFeatureId('p'), attrs('p'), COLOR, asVertexId('vp'));
+    const pt = createPointFeature(asFeatureId('p'), attrs('p'), pointLineColorOf(COLOR), asVertexId('vp'));
     const forest = buildForest([pt]);
     expect(hasChildren(forest, asFeatureId('p'))).toBe(false);
   });

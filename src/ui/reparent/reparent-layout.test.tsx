@@ -20,20 +20,43 @@ import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog'
 const here = dirname(fileURLToPath(import.meta.url));
 const css = readSourceText(resolve(here, 'reparent.css'));
 
-/** セレクタが完全一致する最初の規則の本体を取り出す（`shell-layout.test.ts` と同じ作法）。 */
-function ruleBody(selector: string): string {
-  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(?:^|[}/])\\s*${esc}\\s*\\{([^}]*)\\}`);
-  const m = re.exec(css);
-  if (m === null) throw new Error(`CSS rule not found: ${selector}`);
-  return m[1] ?? '';
+// CSS のコメントの中や、消された宣言を拾わないように CSSOM から規則を読む。
+// 実寸を計算する検査ではない。規則を読むための style は、その場で外す。
+function styleRules(source: string): readonly CSSStyleRule[] {
+  const style = document.createElement('style');
+  style.textContent = source;
+  document.head.append(style);
+  try {
+    if (style.sheet === null) throw new Error('CSS stylesheet not found');
+    return Array.from(style.sheet.cssRules).filter(
+      (rule): rule is CSSStyleRule => rule.type === CSSRule.STYLE_RULE,
+    );
+  } finally {
+    style.remove();
+  }
 }
 
-/** 規則本体から `prop: value;` を 1 つ読む（空白は正規化）。 */
-function decl(body: string, prop: string): string | undefined {
-  const re = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`);
-  const m = re.exec(body);
-  return m === null ? undefined : (m[1] ?? '').trim().replace(/\s+/g, ' ');
+const rules = styleRules(css);
+
+function ruleBody(selector: string): readonly CSSStyleDeclaration[] {
+  const bodies = rules.filter((rule) => rule.selectorText === selector).map((rule) => rule.style);
+  if (bodies.length === 0) throw new Error(`CSS rule not found: ${selector}`);
+  return bodies;
+}
+
+/** 同じセレクタの規則が複数あれば、後の宣言と !important を優先する。 */
+function decl(bodies: readonly CSSStyleDeclaration[], prop: string): string | undefined {
+  let value: string | undefined;
+  let important = false;
+  for (const body of bodies) {
+    const next = body.getPropertyValue(prop).trim().replace(/\s+/g, ' ');
+    const nextImportant = body.getPropertyPriority(prop) === 'important';
+    if (next !== '' && (!important || nextImportant)) {
+      value = next;
+      important = nextImportant;
+    }
+  }
+  return value;
 }
 
 describe('B592: 画面は「題／選ぶ部分／説明と断り／確定の列」を重ねずに縦へ並べる', () => {
@@ -46,7 +69,9 @@ describe('B592: 画面は「題／選ぶ部分／説明と断り／確定の列�
     expect(decl(body, 'flex')).toBe('1 1 auto');
     expect(decl(body, 'overflow-y')).toBe('auto');
     // 説明が長くても、選ぶ部分に操作する高さを残す（0 まで縮めない）。
-    expect(Number.parseFloat(decl(body, 'min-height') ?? '0')).toBeGreaterThanOrEqual(84);
+    const minHeight = decl(body, 'min-height') ?? '';
+    expect(minHeight).toMatch(/^\d+(?:\.\d+)?px$/);
+    expect(Number.parseFloat(minHeight)).toBeGreaterThanOrEqual(84);
   });
 
   it('題・説明・断り・進み具合・確定の列は縮まない', () => {

@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createVertex, createVertexStore } from '../vertex';
 import { createCoordinate } from '../coordinate';
 import {
@@ -447,8 +447,8 @@ describe('新上位領域の種別制限: 点情報・線情報は親になれ�
     const pv = createVertex(asVertexId('P-v'), createCoordinate(50, 50));
     const lv0 = createVertex(asVertexId('Ln-v0'), createCoordinate(70, 70));
     const lv1 = createVertex(asVertexId('Ln-v1'), createCoordinate(80, 80));
-    const point = createPointFeature(fid('P'), ATTRS('P'), COLOR, pv.id);
-    const line = createLineFeature(fid('Ln'), ATTRS('Ln'), COLOR, [lv0.id, lv1.id]);
+    const point = createPointFeature(fid('P'), ATTRS('P'), pointLineColorOf(COLOR), pv.id);
+    const line = createLineFeature(fid('Ln'), ATTRS('Ln'), pointLineColorOf(COLOR), [lv0.id, lv1.id]);
     const c = squareLeaf('C', 0, 0);
     return {
       features: [point, line, c.feature],
@@ -554,8 +554,8 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     const features = [
       leaf('A'),
       leaf('s'),
-      createPointFeature(fid('p'), ATTRS('p'), COLOR, asVertexId('vp')),
-      createLineFeature(fid('l'), ATTRS('l'), COLOR, [asVertexId('v1'), asVertexId('v2')]),
+      createPointFeature(fid('p'), ATTRS('p'), pointLineColorOf(COLOR), asVertexId('vp')),
+      createLineFeature(fid('l'), ATTRS('l'), pointLineColorOf(COLOR), [asVertexId('v1'), asVertexId('v2')]),
     ];
     const dropped = ['p', 'l'].map((id) => ({ featureId: fid(id), reason: MOVED_TARGET_DROP.NotArea }));
     for (const into of [parentExisting(fid('A')), parentNone]) {

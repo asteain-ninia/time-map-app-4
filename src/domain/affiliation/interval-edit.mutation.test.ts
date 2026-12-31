@@ -3,6 +3,7 @@
 // livePresence / visibleRestoredChildren / recordChangeFlags / planEnding の、区間の境目・空の入力・
 // 「変わらないものは同じ参照で返る」ことを固定する。
 
+import { pointLineColorOf } from '../attributes';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorEntry, resolveAt } from '../anchor-series';
@@ -254,7 +255,7 @@ describe('recordChangeFlags: 形のほかの中身だけを見る読み方の境
       createPointFeature(
         fid('X'),
         { ...base.feature.attributes, name },
-        base.feature.color,
+        pointLineColorOf(base.feature.color),
         asVertexId('v-X-0'),
       );
     const movedVertex = base.vertices.map((v, i) =>

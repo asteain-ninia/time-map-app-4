@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { createLineFeature, createPointFeature, FEATURE_KIND, type PointFeature } from '../domain/feature';
 import { asVertexId } from '../domain/ids';
@@ -29,12 +29,12 @@ const attrs = createBasicAttributes('点の名前', 0, 9999);
 const vertex = createVertex(asVertexId('p-v'), { lon: 4, lat: 5 });
 const pointHistory = (rows: readonly (readonly [number, PointAppearance])[]) =>
   history('p', rows.map(([year, appearance]) => ({
-    year, features: [createPointFeature(fid('p'), attrs, color, vertex.id, {
+    year, features: [createPointFeature(fid('p'), attrs, pointLineColorOf(color), vertex.id, {
       ...appearance, kindLabel: '城', referenceName: '資料', detailDocument: 'メモ',
     })], vertices: [vertex],
   })));
 const lineVertices = [createVertex(asVertexId('l-v1'), { lon: 20, lat: 5 }), createVertex(asVertexId('l-v2'), { lon: 23, lat: 8 })];
-const line = createLineFeature(fid('l'), createBasicAttributes('線', 0, 0), color, lineVertices.map(v => v.id));
+const line = createLineFeature(fid('l'), createBasicAttributes('線', 0, 0), pointLineColorOf(color), lineVertices.map(v => v.id));
 const area = leafTile('a', 30, 4, 4, 4);
 const project = (rows: Parameters<typeof pointHistory>[0]): DomainProject => ({
   ...buildEmptyProject(),
@@ -119,7 +119,7 @@ describe('点情報の見た目を右サイドバーで編集する', () => {
     expect(after.histories.slice(1)).toEqual(before.histories.slice(1));
     for (const entry of entries(after)) {
       expect(entry.anchor.snapshot.features[0]).toMatchObject({
-        attributes: attrs, color, vertexId: vertex.id, kindLabel: '城', referenceName: '資料', detailDocument: 'メモ',
+        attributes: attrs, color: pointLineColorOf(color), vertexId: vertex.id, kindLabel: '城', referenceName: '資料', detailDocument: 'メモ',
       });
       expect(entry.anchor.snapshot.vertices.byId.get(vertex.id)).toEqual(vertex);
     }
@@ -199,7 +199,7 @@ const overlapPoint = (reverse = false): DomainProject => {
     createVertex(asVertexId('tie-l0'), { lon: -15, lat: 5 }),
     createVertex(asVertexId('tie-l1'), { lon: 24, lat: 5 }),
   ];
-  const l = createLineFeature(fid('l'), createBasicAttributes('線', 0, 0), color, lv.map(v => v.id));
+  const l = createLineFeature(fid('l'), createBasicAttributes('線', 0, 0), pointLineColorOf(color), lv.map(v => v.id));
   const histories = [
     p.histories[0]!,
     history('l', [{ year: 1000, features: [l], vertices: lv }]),

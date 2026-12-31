@@ -16,7 +16,7 @@ import {
   createAnchorEntry,
   setEnd,
 } from '../../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import {
   createAggregateFeature,
@@ -110,7 +110,7 @@ function featureA(): LeafFeature {
 }
 
 function featureB(): Feature {
-  return createPointFeature(fB, createBasicAttributes('武田領', 1540, 1582), color, vB1);
+  return createPointFeature(fB, createBasicAttributes('武田領', 1540, 1582), pointLineColorOf(color), vB1);
 }
 
 function seriesFor(): AnchorSeries {
@@ -808,7 +808,7 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
   it('does NOT show the 面積 row when the port returns undefined (point/line — no area)', () => {
     // A point / line — or any feature the host resolves as arealess — yields undefined.
     renderPanel(makeStore({ active: true }), undefined, {
-      featureLookup: { featureAt: () => createPointFeature(fA, createBasicAttributes('港', 0, 0), color, vA1) },
+      featureLookup: { featureAt: () => createPointFeature(fA, createBasicAttributes('港', 0, 0), pointLineColorOf(color), vA1) },
       resolveAreaKm2: () => undefined,
     });
     expect(screen.getByTestId('basic-info')).toBeInTheDocument();
@@ -842,13 +842,13 @@ describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1
   const ALPHA = createPointFeature(
     fM,
     createBasicAttributes('Alpha', 100, 200),
-    createColorInfo(false, '#aa0000', '#aa1111', '#aa2222'),
+    pointLineColorOf(createColorInfo(false, '#aa0000', '#aa1111', '#aa2222')),
     vM,
   );
   const BETA = createPointFeature(
     fM,
     createBasicAttributes('Beta', 200, 300),
-    createColorInfo(false, '#00bb00', '#00bb11', '#00bb22'),
+    pointLineColorOf(createColorInfo(false, '#00bb00', '#00bb11', '#00bb22')),
     vM,
   );
 
@@ -945,7 +945,7 @@ describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1
     // Before the fix the draft/feature were frozen at Alpha, so these would be
     // Alpha's #aa* — overwriting Beta on save (the data-loss bug).
     expect(intent.attributes.fillColor).toBe('#00bb00');
-    expect(intent.attributes.borderColor).toBe('#00bb22');
+    expect(intent.attributes.selectedColor).toBe('#00bb11');
     expect(intent.featureId).toBe(fM);
   });
 
@@ -1028,7 +1028,7 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
   }
 
   function featureFF(): Feature {
-    return createPointFeature(fF, createBasicAttributes('継続テスト', 1000, 2000), color, vF);
+    return createPointFeature(fF, createBasicAttributes('継続テスト', 1000, 2000), pointLineColorOf(color), vF);
   }
 
   function makeLiveStore() {
@@ -1642,13 +1642,13 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
   const OLD = createPointFeature(
     fC,
     createBasicAttributes('旧名', 0, 0),
-    createColorInfo(false, '#111111', '#222222', '#333333'),
+    pointLineColorOf(createColorInfo(false, '#111111', '#222222', '#333333')),
     vC,
   );
   const RENAMED = createPointFeature(
     fC,
     createBasicAttributes('別の名前', 0, 0),
-    createColorInfo(false, '#111111', '#222222', '#333333'),
+    pointLineColorOf(createColorInfo(false, '#111111', '#222222', '#333333')),
     vC,
   );
 
@@ -1759,8 +1759,8 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
     // 理由に確認を省くと、「100 年に Beta を保存する」という意図が通知なく消える。
     const fZ = asFeatureId('Z');
     const vZ = asVertexId('Z-v');
-    const alpha = createPointFeature(fZ, createBasicAttributes('Alpha', 0, 0), color, vZ);
-    const beta = createPointFeature(fZ, createBasicAttributes('Beta', 0, 0), color, vZ);
+    const alpha = createPointFeature(fZ, createBasicAttributes('Alpha', 0, 0), pointLineColorOf(color), vZ);
+    const beta = createPointFeature(fZ, createBasicAttributes('Beta', 0, 0), pointLineColorOf(color), vZ);
     const store = createSessionStore<Record<string, never>>({
       initialDomain: {},
       initial: { mode: EDIT_MODE.Edit, activeFeature: fZ, currentTime: timePointYear(100) },
@@ -1823,7 +1823,7 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
     const nameless = createPointFeature(
       asFeatureId('N'),
       createBasicAttributes('', 0, 0),
-      color,
+      pointLineColorOf(color),
       asVertexId('N-v'),
     );
     const store = createSessionStore<Record<string, never>>({
@@ -1852,7 +1852,7 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
 describe('PropertyPanel — 「続く」行は穴を隠さない（B3）', () => {
   const fH = asFeatureId('H');
   const vH = asVertexId('H-v');
-  const featureH = createPointFeature(fH, createBasicAttributes('穴あき', 0, 0), color, vH);
+  const featureH = createPointFeature(fH, createBasicAttributes('穴あき', 0, 0), pointLineColorOf(color), vH);
 
   function holedSeries(): AnchorSeries {
     const snap = createAnchorSnapshot([featureH], createVertexStore([]));

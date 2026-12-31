@@ -1,7 +1,7 @@
 // B702: 点は線より上に描く。表示順と当たり判定を、同じ距離の場合に一致させる。
 // 頂点優先・より近い地物を選ぶ規則・同種の並び・非表示の扱いは変えない。
 import { describe, expect, it } from 'vitest';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { fid, history } from '../../domain/deletion/fixtures';
 import { createLineFeature, createPointFeature } from '../../domain/feature';
 import { asVertexId } from '../../domain/ids';
@@ -21,13 +21,13 @@ const VIEW: Viewport = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
 
 function point(id: string, [lon, lat]: Position) {
   const vertex = createVertex(asVertexId('v-' + id), { lon, lat });
-  const feature = createPointFeature(fid(id), createBasicAttributes(id, 0, 1), color, vertex.id);
+  const feature = createPointFeature(fid(id), createBasicAttributes(id, 0, 1), pointLineColorOf(color), vertex.id);
   return history(id, [{ year: 1000, features: [feature], vertices: [vertex] }]);
 }
 
 function line(id: string, places: readonly Position[]) {
   const vertices = places.map(([lon, lat], i) => createVertex(asVertexId('v-' + id + '-' + String(i)), { lon, lat }));
-  const feature = createLineFeature(fid(id), createBasicAttributes(id, 0, 1), color, vertices.map(v => v.id));
+  const feature = createLineFeature(fid(id), createBasicAttributes(id, 0, 1), pointLineColorOf(color), vertices.map(v => v.id));
   return history(id, [{ year: 1000, features: [feature], vertices }]);
 }
 

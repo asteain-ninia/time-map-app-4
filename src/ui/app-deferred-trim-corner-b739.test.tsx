@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fid, history } from '../domain/deletion/fixtures';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { createLineFeature, createPointFeature, referencedVertexIds } from '../domain/feature';
 import { asVertexId } from '../domain/ids';
 import { checkConsistency, serialize, type DomainProject } from '../domain/persistence';
@@ -37,8 +37,8 @@ function otherHistories(): DomainProject['histories'] {
   const a = createVertex(asVertexId('v-unrelated-line-a'), { lon: 31, lat: 6.75 });
   const b = createVertex(asVertexId('v-unrelated-line-b'), { lon: 45, lat: 6.75 });
   return [
-    history('point', [{ year: 1000, features: [createPointFeature(fid('point'), createBasicAttributes('点', 0, 1), c, p.id)], vertices: [p] }]),
-    history('line', [{ year: 1000, features: [createLineFeature(fid('line'), createBasicAttributes('線', 0, 1), c, [a.id, b.id])], vertices: [a, b] }]),
+    history('point', [{ year: 1000, features: [createPointFeature(fid('point'), createBasicAttributes('点', 0, 1), pointLineColorOf(c), p.id)], vertices: [p] }]),
+    history('line', [{ year: 1000, features: [createLineFeature(fid('line'), createBasicAttributes('線', 0, 1), pointLineColorOf(c), [a.id, b.id])], vertices: [a, b] }]),
   ];
 }
 

@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createPointFeature } from '../feature';
 import { b191Root } from '../hierarchy/fixtures-b191';
 import { asFeatureId, asVertexId, type FeatureId } from '../ids';
@@ -60,7 +60,7 @@ describe('「その年に存在しない上位領域」を緩めても、ほか�
 
   it('点情報を上位領域にしている', () => {
     const v = createVertex(asVertexId('pt'), { lon: 50, lat: 50 });
-    const point = createPointFeature(asFeatureId('L'), createBasicAttributes('L', 1000, 1000), COLOR, v.id);
+    const point = createPointFeature(asFeatureId('L'), createBasicAttributes('L', 1000, 1000), pointLineColorOf(COLOR), v.id);
     const c = square('C', 0, 0, { parentId: asFeatureId('L') });
     const p = project([history('L', [[1100, null, point, [v]]]), history('C', [[1100, null, c.feature, c.vertices]])]);
     expect(issues(p)).toContain('tree-topology:point-line-parent@1100:C');

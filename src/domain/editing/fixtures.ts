@@ -2,7 +2,7 @@
 // the tests read as "input state → operation → expected" (NFR 5.8). Kept tiny and
 // local to the editing unit's tests; not part of the public API.
 
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
   createLeafFeature,
@@ -35,11 +35,11 @@ export function store(...pairs: ReadonlyArray<[string, number, number]>): Vertex
 }
 
 export function point(id: string, vertexId: string): PointFeature {
-  return createPointFeature(fid(id), ATTRS, COLOR, vid(vertexId));
+  return createPointFeature(fid(id), ATTRS, pointLineColorOf(COLOR), vid(vertexId));
 }
 
 export function line(id: string, vertexIds: readonly string[]): LineFeature {
-  return createLineFeature(fid(id), ATTRS, COLOR, vertexIds.map(vid));
+  return createLineFeature(fid(id), ATTRS, pointLineColorOf(COLOR), vertexIds.map(vid));
 }
 
 export function territory(id: string, vertexIds: readonly string[], parent?: string): Ring {

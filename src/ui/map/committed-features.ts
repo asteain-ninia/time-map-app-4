@@ -8,10 +8,11 @@ import {
   FEATURE_KIND,
   isDrawableLineVertexCount,
   visibleFeatureName,
+  type AreaFeature,
   type Feature,
 } from '../../domain/feature';
 import { pointAppearanceFields } from '../../domain/point-appearance';
-import type { ColorInfo } from '../../domain/attributes';
+import type { ColorInfo, CommonColorInfo } from '../../domain/attributes';
 import { descendantIds } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -33,6 +34,7 @@ import type {
   EvaluatedLine,
   EvaluatedPoint,
   FeatureStyle,
+  PointLineStyle,
 } from '../../render/feature-layer';
 import { DEFAULT_FILTER_STATE, type FilterState } from '../discovery/index';
 
@@ -52,15 +54,16 @@ function withAlpha(color: string, opacity: number): string {
  * 地物の色を描画のスタイルへ直し、表示条件の不透明度（`filterOpacity`）を掛ける。
  * `withOpacity` は `rgba(…)` になった色には効かないので、文字列にする前に掛ける。
  */
-function styleOf(color: ColorInfo, filterOpacity = 1): FeatureStyle {
+function pointLineStyleOf(color: CommonColorInfo, filterOpacity: number): PointLineStyle {
   return {
     fill: withAlpha(color.fillColor, color.fillOpacity * filterOpacity),
-    stroke:
-      filterOpacity >= 1
-        ? color.borderColor
-        : withOpacity(color.borderColor, filterOpacity),
     selectedColor: withAlpha(color.selectedColor, color.selectedOpacity * filterOpacity),
   };
+}
+
+/** 面情報のスタイル。外周線には境界色を使う。 */
+function areaStyleOf(color: ColorInfo, filterOpacity = 1): FeatureStyle {
+  return { ...pointLineStyleOf(color, filterOpacity), stroke: withAlpha(color.borderColor, filterOpacity) };
 }
 
 /** 地物の表示ラベル。地物名（FR-40 / FR-86）または空文字列を返す。 */
@@ -74,7 +77,7 @@ function labelOf(feature: Feature): string {
  */
 function buildAreas(
   resolved: ResolvedDisplayShapes,
-  areaFeaturesById: ReadonlyMap<FeatureId, Feature>,
+  areaFeaturesById: ReadonlyMap<FeatureId, AreaFeature>,
   selectedId: FeatureId | null,
   filtered: FilteredDisplay | null,
   paintedWhenHidden: ReadonlySet<FeatureId>,
@@ -84,7 +87,7 @@ function buildAreas(
     const verdict = filtered === null ? undefined : filtered.displayById.get(shape.featureId);
     // 表示条件の不透明度。強調が効いているとき、ほかの地物の分はもう下げてある（visibility.ts）。
     const opacity = drawnOpacity(verdict);
-    const style = feature ? styleOf(feature.color, opacity) : FALLBACK_STYLE;
+    const style = feature ? areaStyleOf(feature.color, opacity) : FALLBACK_STYLE;
     const selected = shape.featureId === selectedId;
     return {
       style,
@@ -235,7 +238,7 @@ export function computeCommittedFeatures(
     const feature = areaFeaturesById.get(shape.featureId);
     out.push(
       toEvaluatedArea(shape, {
-        style: feature ? styleOf(feature.color) : FALLBACK_STYLE,
+        style: feature ? areaStyleOf(feature.color) : FALLBACK_STYLE,
         label: feature ? labelOf(feature) : '',
         selected: shape.featureId === selectedId,
       }),
@@ -266,7 +269,7 @@ export function computeCommittedFeatures(
     }
     // 選択色を使うのは、選んでいる地物だけ。
     const selected = feature.id === selectedId;
-    const style = styleOf(feature.color, filterOpacity);
+    const style = pointLineStyleOf(feature.color, filterOpacity);
     const label = labelOf(feature);
     switch (feature.kind) {
       case FEATURE_KIND.Point: {

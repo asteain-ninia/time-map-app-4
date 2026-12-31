@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, type AnchorSeries } from '../../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import {
   createAggregateFeature,
@@ -70,7 +70,7 @@ function sampleProject(): DomainProject {
   const point = createPointFeature(
     asFeatureId('point'),
     createBasicAttributes('灯台', 0, 9999),
-    color,
+    pointLineColorOf(color),
     asVertexId('v0'),
   );
 

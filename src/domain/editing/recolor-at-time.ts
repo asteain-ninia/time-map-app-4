@@ -14,7 +14,7 @@ import { compare } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 import type { FeatureId } from '../ids';
 import { FEATURE_KIND, isDirectDomainLeaf, pruneVertexStore, withColor, type Feature } from '../feature';
-import { colorInfoEqual, type ColorInfo } from '../attributes';
+import { colorInfoEqual, type ColorInfo, type FeatureColorInfo } from '../attributes';
 import type { FeatureHistory } from '../persistence/serialize';
 import { recordInSeriesAt } from './containing-history';
 import { anchorFor, snapshotOrEmpty } from './anchor-write';
@@ -232,7 +232,7 @@ const NO_FEATURES: ReadonlySet<FeatureId> = new Set();
 function recolorLaterAnchors(
   series: AnchorSeries,
   featureId: FeatureId,
-  from: ColorInfo | undefined,
+  from: FeatureColorInfo | undefined,
   to: ColorInfo,
   anchorTime: TimePoint,
   calendar: Calendar,
@@ -260,7 +260,7 @@ function recolorLaterAnchors(
 function laterRecordToRecolor(
   entry: AnchorEntry,
   featureId: FeatureId,
-  from: ColorInfo,
+  from: FeatureColorInfo,
   anchorTime: TimePoint,
   calendar: Calendar,
 ): Feature | undefined {

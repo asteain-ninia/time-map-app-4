@@ -1,7 +1,7 @@
 // B702: 同じ座標にある点情報の本体と線の端のうち、等距離では手前に描く点を選ぶ。実画面で線の
 // 外側から点のマークをクリックするため、ピクセルの端数によって線分の方が近くなることはない。
 import { test, expect } from '@playwright/test';
-import { createBasicAttributes, createColorInfo } from '../src/domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../src/domain/attributes';
 import { fid, history } from '../src/domain/deletion/fixtures';
 import { createLineFeature, createPointFeature } from '../src/domain/feature';
 import { asVertexId } from '../src/domain/ids';
@@ -15,8 +15,8 @@ for (const reverse of [false, true]) {
     const point = createVertex(asVertexId('point-v'), { lon: 0, lat: 0 });
     const a = createVertex(asVertexId('line-a'), { lon: 0, lat: 0 });
     const b = createVertex(asVertexId('line-b'), { lon: 30, lat: 0 });
-    const p = createPointFeature(fid('P'), createBasicAttributes('町', 0, 1), color, point.id);
-    const l = createLineFeature(fid('L'), createBasicAttributes('道', 0, 1), color, [a.id, b.id]);
+    const p = createPointFeature(fid('P'), createBasicAttributes('町', 0, 1), pointLineColorOf(color), point.id);
+    const l = createLineFeature(fid('L'), createBasicAttributes('道', 0, 1), pointLineColorOf(color), [a.id, b.id]);
     const histories = [
       history('P', [{ year: 1000, features: [p], vertices: [point] }]),
       history('L', [{ year: 1000, features: [l], vertices: [a, b] }]),

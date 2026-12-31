@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAggregateFeature, createLineFeature, createPointFeature, type Feature } from '../../domain/feature';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import { EDIT_TOOL, RELEASE_OUTCOME, beginDrag, updateDrag, type DragTarget } from '../../domain/editing';
@@ -33,8 +33,8 @@ function world(border: number): DomainRoot {
   return project([
     one('国', [createAggregateFeature(F('国'), attrs('国'), COLOR), leafOf('W', ['w0', 'a', 'b'], { parent: '国' })], 'w0', 'a', 'b'),
     one('X', [leafOf('X', ['t', 'x2', 'x1'])], 't', 'x2', 'x1'),
-    one('L', [createLineFeature(F('L'), attrs('L'), COLOR, ['l0', 'l1'].map(asVertexId))], 'l0', 'l1'),
-    one('P', [createPointFeature(F('P'), attrs('P'), COLOR, asVertexId('p'))], 'p'),
+    one('L', [createLineFeature(F('L'), attrs('L'), pointLineColorOf(COLOR), ['l0', 'l1'].map(asVertexId))], 'l0', 'l1'),
+    one('P', [createPointFeature(F('P'), attrs('P'), pointLineColorOf(COLOR), asVertexId('p'))], 'p'),
   ]);
 }
 

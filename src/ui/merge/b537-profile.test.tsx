@@ -7,7 +7,7 @@ import { createBasicAttributes } from '../../domain/attributes';
 import { PROCESS_STATUS } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
 import { fid, leafTile } from '../../domain/deletion/fixtures';
-import { createLeafFeature } from '../../domain/feature';
+import { createLeafFeature, isAreaFeature } from '../../domain/feature';
 import { quantizeScalar } from '../../domain/geometry/index';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { MERGE_STATUS, propertyNew, toMergeEditProposal } from '../../domain/merge/index';
@@ -64,7 +64,7 @@ function commit(root: DomainProject) {
   };
   const built = measured('提案', () => mergeOnScreen(root, at, {
     features, vertices: store, targetIds, parentDecision: parentNone,
-    propertyDecision: propertyNew({ attributes: createBasicAttributes('merged', 100, 100), color: features[0]!.color }),
+    propertyDecision: propertyNew({ attributes: createBasicAttributes('merged', 100, 100), color: features.filter(isAreaFeature)[0]!.color }),
     ids, 
   }));
   expect(built.status).toBe(MERGE_STATUS.Proposal);
