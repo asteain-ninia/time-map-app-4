@@ -102,12 +102,46 @@ describe('上位領域の開始年を動かして、上位領域がどの年に�
     ]),
     history('Q', [{ year: 1250, features: [aggregate('Q')], vertices: [] }]),
   ];
-  const anchorId = recordOf(before, 'P')!.series.entries[0]!.anchor.id;
-  const edit = () => {
-    const edited = editFeatureInterval(before, fid('P'), (series) => changeStart(series, anchorId, timePointYear(1800), CAL), CAL);
+  const edit = (world: readonly FeatureHistory[] = before) => {
+    const anchorId = recordOf(world, 'P')!.series.entries[0]!.anchor.id;
+    const edited = editFeatureInterval(world, fid('P'), (series) => changeStart(series, anchorId, timePointYear(1800), CAL), CAL);
     if (!edited.ok) throw new Error(edited.reason?.code ?? '対象が無い');
     return edited;
   };
+  /** P を連合 U の下に置く。`other` なら、U の下に別の国 R（州 r）も居る。 */
+  const underUnion = (other: boolean): readonly FeatureHistory[] => {
+    const r = leafTile('r', 60, 0, 8, 8, 'R');
+    return [
+      history('P', [{ year: 1000, features: [aggregate('P', 'U')], vertices: [] }]),
+      ...before.filter((h) => h.featureId !== fid('P')),
+      history('U', [{ year: 1000, features: [aggregate('U')], vertices: [] }]),
+      ...(other
+        ? [
+            history('R', [{ year: 1000, features: [aggregate('R', 'U')], vertices: [] }]),
+            history('r', [{ year: 1000, features: [r.feature], vertices: r.vertices }]),
+          ]
+        : []),
+    ];
+  };
+
+  it('P だけを持つ連合も、同じ確定でどの年にも存在しなくなるので、記録を一緒に消す', () => {
+    const world = underUnion(false);
+    expect(spans(world, 'U')).toEqual([[1000, 1300]]);
+    const { histories, cascaded } = edit(world);
+    expect([recordOf(histories, 'P'), recordOf(histories, 'U')]).toEqual([undefined, undefined]);
+    expect(recordOf(histories, 'd')?.series.entries.map((x) => [x.start.year, x.end?.year])).toEqual([[1250, undefined]]);
+    expect(cascaded.map((c) => [String(c.featureId), c.whole])).toEqual([['U', true]]);
+    expect(neverExistingRecords(histories, CAL)).toEqual([]);
+  });
+
+  it('連合にほかの国が残るなら、連合とその国の記録は変えない', () => {
+    const world = underUnion(true);
+    const { histories } = edit(world);
+    expect(recordOf(histories, 'P')).toBeUndefined();
+    for (const id of ['U', 'R', 'r', 'Q']) expect(recordOf(histories, id)).toBe(recordOf(world, id));
+    expect(spans(histories, 'U')).toEqual([[1000, null]]);
+    expect(neverExistingRecords(histories, CAL)).toEqual([]);
+  });
 
   it('P の記録と、地図に出ていない年の直轄領の記録を消し、Q の下へ移った後の記録と州の記録は変えない', () => {
     expect(spans(before, 'd')).toEqual([[1000, null]]);
