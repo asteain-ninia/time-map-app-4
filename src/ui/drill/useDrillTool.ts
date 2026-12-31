@@ -315,8 +315,8 @@ export function useDrillTool<S>(options: UseDrillToolOptions<S>): UseDrillTool {
       if (targetId !== null) {
         // 対象が無くなっていたら、やめる。
         if (resolveTargetLeaf(targetId) === undefined) {
-          setMessage(DRILL_STRINGS.targetGone);
           discard();
+          setMessage(DRILL_STRINGS.targetGone);
           return;
         }
         // 点の位置は［面を追加］と同じ順で決める。近くの既存の頂点、地図の端と極、グリッド、

@@ -59,6 +59,7 @@ import { DisplayOptionsSlot } from './discovery/DisplayOptions';
 import { JumpPalette } from './discovery/JumpPalette';
 import { LEDGER_COMMAND, LedgerCommandStore } from './discovery/ledger-commands';
 import { LedgerFilterFocusStore } from './discovery/ledger-focus';
+import { LEDGER_STRINGS } from './discovery/strings';
 import type { DomainProject } from '../domain/persistence/index';
 import { projectsEqual } from '../domain/persistence/index';
 import {
@@ -488,17 +489,23 @@ export function App(): JSX.Element {
     () =>
       store.subscribe((state, prev) => {
         if (prev.mode !== EDIT_MODE.View || state.mode === EDIT_MODE.View) return;
+        // B1304: 一覧の「編集ロックを解除」も、解除後は当てはまらない。
+        // 別の理由や結果を上書きしていた場合はそれを残す。
+        const ledgerLockRefusal = (text: string | null): boolean =>
+          text === LEDGER_STRINGS.editRefusedViewOnly || text === LEDGER_STRINGS.markReadOnly;
+        if (ledgerLockRefusal(optionBarStore.get().nextStep)) optionBarStore.setNextStep(null);
         const message = statusMessageStore.get();
         if (message === null) return;
         if (
           message.text === STATUS_STRINGS.viewOnlyRefusal ||
           message.text === STATUS_STRINGS.historyViewOnly ||
-          message.text === EDIT_PLAN_STRINGS.createAnchorHereViewOnly
+          message.text === EDIT_PLAN_STRINGS.createAnchorHereViewOnly ||
+          ledgerLockRefusal(message.text)
         ) {
           statusMessageStore.clear();
         }
       }),
-    [store, statusMessageStore],
+    [store, statusMessageStore, optionBarStore],
   );
   const reportViewOnlyRefusal = useCallback(
     (reason: CommandRefusal): void => {

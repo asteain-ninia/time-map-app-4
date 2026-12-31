@@ -849,7 +849,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         id: 'ledger-unlock',
         label: LEDGER_STRINGS.unlockLabel,
         onClick: () => {
-          store.getState().setMode(EDIT_MODE.Edit);
+          const state = store.getState();
+          // B1304: 別の入口ですでに解除されていれば、道具や選択を外さない。
+          if (state.mode === EDIT_MODE.View) state.setMode(EDIT_MODE.Edit);
         },
       },
     ],

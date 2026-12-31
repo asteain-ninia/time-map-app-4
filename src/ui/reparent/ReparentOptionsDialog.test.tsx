@@ -936,3 +936,44 @@ describe('B466: 試しの確定が新しい決定に追い付くまで', () => {
     expect(h.onConfirm).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('B1300: 現在選んでいる枝の行き先だけを検査する', () => {
+  it.each(['independent', 'create-top'] as const)('置き場が不適格になっても %s へ入れ替えて確定できる', (next) => {
+    const features = world();
+    const onConfirm = vi.fn();
+    const dialog = (invalid: boolean) => <ReparentOptionsDialog
+      at={timePointYear(1200)}
+      features={features}
+      plan={{ movedIds: [asFeatureId('a')], dropped: [] }}
+      initialChoice={REPARENT_CHOICE.Create}
+      initialParentId={null}
+      eligibility={(id) => invalid && id === asFeatureId('agg') ? '循環します' : null}
+      message={null}
+      committing={false}
+      onConfirm={onConfirm}
+      onCancel={() => {}}
+    />;
+    const { rerender } = render(dialog(false));
+    fireEvent.change(screen.getByTestId('reparent-parent-create-name'), { target: { value: '新設' } });
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
+    fireEvent.click(screen.getByTestId('reparent-create-terminal-pick-item-agg'));
+    const confirm = screen.getByTestId('reparent-options-confirm');
+    expect(confirm).toBeEnabled();
+    rerender(dialog(true));
+    expect(screen.getByTestId('reparent-options-ineligible')).toHaveTextContent('循環します');
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByTestId(next === 'independent' ? 'reparent-parent-none' : 'reparent-create-terminal-top'));
+    expect(screen.queryByTestId('reparent-options-ineligible')).toBeNull();
+    expect(confirm).toBeEnabled();
+    // 戻れば同じ不適格な置き場が選ばれており、確定できないことも確認する。
+    if (next === 'independent') fireEvent.click(screen.getByTestId('reparent-parent-create'));
+    else fireEvent.click(screen.getByTestId('reparent-create-terminal-under'));
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByTestId(next === 'independent' ? 'reparent-parent-none' : 'reparent-create-terminal-top'));
+    fireEvent.click(confirm);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onConfirm.mock.calls[0]?.[0]).toMatchObject(next === 'independent'
+      ? { kind: PARENT_DECISION.None }
+      : { kind: PARENT_DECISION.Create, spec: { name: '新設' }, above: { kind: PARENT_DECISION.None } });
+  });
+});
