@@ -1,4 +1,5 @@
 import { useRef, type MutableRefObject } from 'react';
+import type { TimePoint } from '../../domain/time/time-point';
 import type { StatusMessageStore } from '../shell/status-message';
 import { APP_STRINGS, SENTENCE_END } from '../shell/strings';
 import { TIME_CHANGE_SOURCE } from '../state/store';
@@ -8,6 +9,8 @@ import { DRAG_CANCEL_CAUSE, type DragYearHost } from './drag-year';
 export function useDragYearHost(
   statusMessageStore: StatusMessageStore,
   dragCancelledByLoadRef: MutableRefObject<boolean>,
+  // 設定の補正で年が動いた先。取り消しの文が年も言うので、言ったら null へ戻す。
+  rangeClampMovedToRef: MutableRefObject<TimePoint | null>,
 ): {
   readonly dragYearHostRef: MutableRefObject<DragYearHost | null>;
   readonly stopPlaybackRef: MutableRefObject<(() => boolean) | null>;
@@ -46,6 +49,7 @@ export function useDragYearHost(
       };
       switch (cause) {
         case DRAG_CANCEL_CAUSE.Time:
+          rangeClampMovedToRef.current = null;
           sayAfterResult(APP_STRINGS.dragCancelledByRange(formatTimePoint(time)));
           return;
         case DRAG_CANCEL_CAUSE.Project:

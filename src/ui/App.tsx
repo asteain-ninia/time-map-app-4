@@ -10,7 +10,7 @@ import { readAddDrawingSelectionBaseline, readProjectDrawing, usePausedChange, u
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
 import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingReplacedWhileWaiting, selectionDisplacesDrawing, type HeldDrawingTarget } from './shell/draft-selection';
 
-import { createSessionStore, type MoveTime, type SessionStore } from './state/store';
+import { createSessionStore, TIME_CHANGE_SOURCE, type MoveTime, type SessionStore } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
 import { TOOL_ID, isAddTool } from './shell/tools';
 import {
@@ -533,7 +533,20 @@ export function App(): JSX.Element {
   const { onLoadActivity, dragCancelledByLoadRef } = useDocumentLoadGuard(
     store, registry, statusMessageStore, loadStartedRef,
   );
-  const { dragYearHostRef, stopPlaybackRef } = useDragYearHost(statusMessageStore, dragCancelledByLoadRef);
+  // 設定の補正で年が動いた先。同じ補正をほかの文（捨てた下書き・取り消したドラッグ）が言ったら、重ねて
+  // 言わないよう null へ戻す。
+  const rangeClampMovedToRef = useRef<TimePoint | null>(null);
+  useEffect(
+    () =>
+      store.getState().addTimeChangeGate((time, source) => {
+        if (source === TIME_CHANGE_SOURCE.RangeClamp) rangeClampMovedToRef.current = time;
+        return false;
+      }),
+    [store],
+  );
+  const { dragYearHostRef, stopPlaybackRef } = useDragYearHost(
+    statusMessageStore, dragCancelledByLoadRef, rangeClampMovedToRef,
+  );
   // 下書きを捨てたときの文。続けて選択を解除したときは、同じ文の後ろへ続ける。
   const selectionDiscardNoticeRef = useRef<string | null>(null);
   // 終了や歴史の錨の作成で選択が変わると、次の描画で下書きの破棄の知らせが届く。それを確定の結果の
@@ -578,13 +591,23 @@ export function App(): JSX.Element {
   /**
    * 確定（設定の［保存］・取り消し・やり直し）を実行し、途中で年の補正の文が出ていたら、
    * 結果の文の後で出し直す。補正の文は処理の途中で出るので、そのままでは結果の文に上書きされる。
+   * 補正で年が動いたのに誰も言っていなければ、結果の文の後ろへ、動いた先の年を続ける。
    */
   const keepRangeClampNotice = useCallback(
     (commit: () => void): void => {
       const before = rangeClampNoticeRef.current;
+      rangeClampMovedToRef.current = null;
       commit();
       const clamp = rangeClampNoticeRef.current;
-      if (clamp !== null && clamp !== before) statusMessageStore.notice(clamp.text);
+      if (clamp !== null && clamp !== before) {
+        statusMessageStore.notice(clamp.text);
+        return;
+      }
+      const movedTo = rangeClampMovedToRef.current;
+      if (movedTo === null) return;
+      statusMessageStore.noticeAfter(APP_STRINGS.yearMovedByRange(formatTimePoint(movedTo)));
+      const said = statusMessageStore.get();
+      if (said !== null) rangeClampNoticeRef.current = { text: said.text, timeKey: moveTrailerKey(movedTo) };
     },
     [statusMessageStore],
   );
