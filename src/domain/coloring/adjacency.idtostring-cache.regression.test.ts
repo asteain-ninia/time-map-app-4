@@ -1,22 +1,23 @@
-// Regression (bughunt-t2): buildAdjacencyGraph re-derived each id's string form
-// via idToString on the HOT paths — twice per comparison in the node sort and in
-// every neighbour-list sort (an O(V·d·log d) wave of redundant calls), then again
-// once per node and once per edge inside computeAdjacencySignature. idToString was
-// being called O(V·d·log d) times for sorting PLUS O(V·d) more for the signature,
-// for the same handful of distinct ids.
+// buildAdjacencyGraph must not re-derive each id's string form via idToString
+// on the HOT paths: doing it twice per comparison in the node sort and in every
+// neighbour-list sort, then again once per node and once per edge inside
+// computeAdjacencySignature, would call idToString O(V·d·log d) times for
+// sorting PLUS O(V·d) more for the signature, for the same handful of distinct
+// ids.
 //
-// THE FIX resolves each node's string ONCE into a Map at the top of
-// buildAdjacencyGraph and reuses that cached string for every sort comparison and
-// for the signature, so each id is converted at most once per build.
+// Instead each node's string is resolved ONCE into a Map at the top of
+// buildAdjacencyGraph and that cached string is reused for every sort
+// comparison and for the signature, so each id is converted at most once per
+// build.
 //
 // These tests pin BOTH halves of the contract:
 //   1. NO REDUNDANT CONVERSION — idToString is called at most once per distinct
 //      node during a build (it must NOT scale with edge count or with the O(n log n)
-//      comparison count). A regression that reintroduces per-comparison idToString
-//      calls makes the count exceed the node count and fails here.
+//      comparison count). Per-comparison idToString calls would make the count
+//      exceed the node count and fail here.
 //   2. CORRECTNESS / DETERMINISM — the cached build produces byte-identical node
-//      order, neighbour order, and signature to a from-scratch reference, i.e. the
-//      optimization changed nothing observable.
+//      order, neighbour order, and signature to a from-scratch reference, i.e.
+//      the cache changes nothing observable.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

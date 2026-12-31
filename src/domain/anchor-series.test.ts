@@ -518,7 +518,7 @@ describe('createSeriesResolver は resolveAt と同じ錨を返す（B177）', (
 // 開始日が重なるとき、整合性検査と修復で選ぶ歴史の錨が異なると、修復で新たな重なりが生じ得る。
 describe('resolveAt vs normalizeSeries on duplicate starts (bughunt2 parity)', () => {
   it('resolveAt picks the LAST entry for a tie, matching normalizeSeries collapse', () => {
-    // Two distinct anchors sharing start=100 (an INV-1 violation a raw/legacy
+    // Two distinct anchors sharing start=100 (an INV-1 violation an unvalidated
     // series can carry). Build the series object DIRECTLY to bypass the
     // normalization that would collapse them — this is the unvalidated input the
     // consistency path resolves on.

@@ -247,12 +247,12 @@ describe('alternation: deletion repairs malformed input', () => {
       });
   }
 
-  // REGRESSION (bughunt seed=2001): a SELF-LOOPING ring (parentRingId === id)
-  // used to make deleteTerritory / deleteHole compute liftTarget === the ring
-  // being deleted, so any child lifted onto it became a dangling reference once
-  // the ring was dropped. The deleted ring is now excluded from the grandparent
-  // lookup, so children are demoted to top-level (territory) / re-targeted to
-  // undefined instead of pointing at the removed ring.
+  // A SELF-LOOPING ring (parentRingId === id) must not make deleteTerritory /
+  // deleteHole compute liftTarget === the ring being deleted: any child lifted
+  // onto it would become a dangling reference once the ring was dropped. The
+  // deleted ring is excluded from the grandparent lookup, so children are
+  // demoted to top-level (territory) / re-targeted to undefined instead of
+  // pointing at the removed ring.
   it('deleting a self-parent TERRITORY leaves no dangling child reference', () => {
     const vids = [asVertexId('m0-a'), asVertexId('m0-b'), asVertexId('m0-c')];
     const cids = [asVertexId('m1-a'), asVertexId('m1-b'), asVertexId('m1-c')];

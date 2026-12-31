@@ -99,7 +99,7 @@ describe('limit / oldest-eviction / redo clearing (受け入れ基準 2, FR-74)'
     expect(h.undoStack.map((c) => c.label)).toEqual(['n3', 'n4']);
   });
 
-  // FR-74 wiring lock (bughunt): the App composition root drives the configurable
+  // FR-74 wiring lock: the App composition root drives the configurable
   // undoStackSize setting into the live history via withLimit. This pins the exact
   // task scenario — re-bound to 2, push 3 commands, only 2 remain undoable — so the
   // setting→withLimit seam can never silently revert to the fixed 100 limit again.
