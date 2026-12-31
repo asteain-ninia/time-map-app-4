@@ -249,8 +249,7 @@ describe('ReparentOptionsDialog — 台帳と同じツリーから親を選ぶ�
   });
 
   it('地図で拾った初期値が使えない相手なら、理由の行を出して確定させない（探索 explore-t2-r1）', () => {
-    // ツリーの行は灰色で押せないが、地図で選択した上位領域は初期値としてダイアログへ入ってくる。
-    // 以前は理由の行が出ているのに［確定］が押せ、押すと拒否されてダイアログが閉じなかった。
+    // 一覧では選べない上位領域も、地図で選ぶと初期値になる。
     const h = mount({
       initialParentId: asFeatureId('agg'),
       eligibility: (id: FeatureId) => (id === asFeatureId('agg') ? '循環します' : null),

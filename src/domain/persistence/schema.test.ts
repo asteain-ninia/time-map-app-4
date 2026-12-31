@@ -98,13 +98,7 @@ describe('schema — logical completeness (受け入れ基準1, FR-103)', () => 
   });
 
   it('rejects an unbounded persisted year (precision-collapse / denormalize-hang defence)', () => {
-    // Regression (bug-hunt): yearSchema was z.number().int() with NO magnitude
-    // bound, so a crafted manifest could persist a huge year (e.g. 1e20) that
-    // passes the schema. Once normalized to a day-count it overflows
-    // Number.MAX_SAFE_INTEGER — distinct days in that year alias to the SAME
-    // value (breaking compare/duration exactness) and the year-by-year
-    // denormalize walk hangs (~1e20 iterations). The schema must reject it at
-    // the load boundary BEFORE it ever reaches normalize/denormalize.
+    // 年が大きすぎると、日数が安全な整数の範囲を超え、異なる日を区別できない。
     const manifest = serialize(richValidProject());
 
     const hugeStart = structuredClone(manifest) as unknown as {
@@ -142,8 +136,6 @@ describe('schema — logical completeness (受け入れ基準1, FR-103)', () => 
   it('settings.project.geo は読むときに捨てる（壊れた値でも開け、読んだ結果に残らない。B326）', () => {
     // 測地の値の置き場は `ui.project` の 1 か所だけで、`settings.project.geo` はアプリのどの計算も
     // 参照しない。実データの生成器がまだ出力するため、エラーにせず捨てる（`ui.app` と同じ扱い）。
-    // 中身は検査しない。以前はここで範囲を検査していたが、使わない値の検査でファイルが
-    // 開けなくなるだけだった。
     const manifest = serialize(richValidProject());
     expect('geo' in manifest.settings.project).toBe(false);
 
@@ -174,20 +166,10 @@ describe('schema — logical completeness (受け入れ基準1, FR-103)', () => 
   });
 
   it('rejects a snapshot with duplicate vertex ids (last-write-wins collapse defence)', () => {
-    // Regression (bug-hunt): anchorSnapshotSchema validated `vertices` as a plain
-    // array with NO uniqueness refinement. deserializeSnapshot feeds it to
-    // createVertexStore, which does `byId.set(v.id, v)` in a loop — two entries
-    // sharing an id but carrying DIFFERENT coordinates collapse last-write-wins,
-    // irreversibly dropping the first vertex's coordinate BEFORE any consistency
-    // check runs. The MissingVertexReference check cannot recover it (the surviving
-    // vertex still satisfies every reference), so a corrupt/legacy/hand-edited
-    // manifest loaded silently with a moved/dropped vertex and no inconsistency
-    // reported. The schema must reject the duplicate at the load boundary.
+    // 同じ ID の頂点は読み込み時に一つにまとまるため、座標が失われても参照の検査では分からない。
     const manifest = serialize(richValidProject());
     const clone = structuredClone(manifest);
 
-    // The leaf's snapshot owns its polygon vertices; pick its first vertex and
-    // append a SECOND entry with the SAME id but a different coordinate.
     const leafHistory = clone.histories.find((h) => h.featureId === 'leaf-a')!;
     const snapshot = leafHistory.entries[0]!.anchor.snapshot;
     const original = snapshot.vertices[0]!;
@@ -298,19 +280,7 @@ describe('参照名 referenceName (FR-98) — 任意の文字列 1 件', () => {
 });
 
 describe('ui settings — semantic range/order enforcement (bug-hunt regression)', () => {
-  // （アプリ全体設定の範囲は 1-3 からプロジェクトのファイルに入らないので、`shell/io/app-prefs.test.ts`
-  // が見る。）Regression (bug-hunt): uiProjectSettingsSchema / uiAppSettingsSchema validated
-  // every numeric setting as a bare finite number with NO range or ordering
-  // refinement. A crafted / corrupted manifest could therefore load with
-  // timelineMinYear > timelineMaxYear, renderFps = 0, zoomMin > zoomMax,
-  // flattening ≥ 1 (degenerate geodesy), gridOpacity outside [0,1],
-  // snapDistance < 0, etc. — values that pass structural validation (and the
-  // consistency layer does not cover settings) yet break timeline derivation /
-  // rendering / area math. The schema must reject them via superRefine at the load
-  // boundary. The range/order RULES are single-sourced in ./settings-constraints
-  // (shared with the UI confirm path).
-
-  /** A fully-valid `ui` block (every numeric field inside its allowed range). */
+  // 数値が有限でも、範囲や上下限の順序が正しいとは限らない。
   function validUi(): { project: Record<string, unknown> } {
     return {
       project: {
