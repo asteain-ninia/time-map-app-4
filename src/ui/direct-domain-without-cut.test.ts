@@ -1,10 +1,7 @@
-// 世界の全部を 1 枚の普通の輪で描いた国に州を入れたとき、描き始めた経線の切り口が、直轄領の輪郭に残らない。
+// 世界の全部を 1 枚の普通の輪で記録した国に州を入れたとき、描き始めた経線の切り口が、直轄領の輪郭に残らない。
 import { describe, expect, it } from 'vitest';
 
-import { ADD_TOOL_KIND, assembleAddProposal, CONFIRM_STATUS, confirmShape, PARENT_UNSET, placeVertex, startSession } from '../domain/add/index';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
-import { createCoordinate } from '../domain/coordinate';
 import { FEATURE_KIND, isDirectDomainLeaf, referencedVertexIds, type LeafFeature } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency } from '../domain/persistence/consistency';
@@ -32,22 +29,20 @@ function committed(result: ProcessResult<DomainRoot>): DomainRoot {
 }
 const folded = (lon: number): number => ((lon + 540) % 360) - 180;
 
-/** 経度 `west` から東へ 1 周、北極から南極までを追加ツールで描いた国 A。`east`・`westward` は、両端の途中の点の緯度。 */
+/**
+ * 経度 `west` から東へ 1 周、北極から南極までを普通の輪で記録した国 A（開いたファイルの形）。`east`・`westward` は、
+ * 両端の途中の点の緯度。
+ */
 function world(west: number, east: readonly number[] = [0], westward: readonly number[] = [10]): DomainRoot {
   const lons = [0, 120, 240, 360].map((lon) => west + lon);
   const points: LonLat[] = [
     ...lons.map((lon): LonLat => [lon, -90]), ...east.map((lat): LonLat => [west + 360, lat]),
     ...lons.reverse().map((lon): LonLat => [lon, 90]), ...westward.map((lat): LonLat => [west, lat]),
   ];
-  const drawn = confirmShape(points.reduce((s, [lon, lat]) => placeVertex(s, createCoordinate(lon, lat)), startSession(ADD_TOOL_KIND.Face)));
-  if (drawn.status !== CONFIRM_STATUS.Ok) throw new Error(drawn.rejection.kind);
-  const root = project([]);
-  return committed(createLiveAddBinding(access(root)).startProcess(assembleAddProposal({
-    draft: drawn.draft,
-    properties: { attributes: createBasicAttributes('A', 900, 900), color: createColorInfo(false, '#101010', '#202020', '#303030') },
-    parent: PARENT_UNSET, currentTime: Y(900),
-    ids: { nextFeatureId: () => F('A'), nextVertexId: () => asVertexId(next()) }, nextRingId: () => asRingId(next()),
-  })));
+  const vertices = verts(points.map(([lon, lat], i) => [`A${String(i)}`, folded(lon), lat] as const));
+  const root = project([hist('A', [{ year: 900, features: [leafOf('A', vertices.map((v) => String(v.id)))], vertices }])]);
+  expect(issues(root)).toEqual([]);
+  return root;
 }
 /** 1000 年に、A の下に州 `id` を追加する。 */
 function withState(root: DomainRoot, id: string, points: readonly LonLat[]): DomainRoot {
@@ -71,7 +66,7 @@ function expectWholeWorld(root: DomainRoot, before: DomainRoot): void {
 }
 const small = box(30, -4, 60, 3).at;
 
-describe.each([['経度 20 度', 20], ['経度 180 度の線', -180]])('%sから 1 周描いた国', (_, west) => {
+describe.each([['経度 20 度', 20], ['経度 180 度の線', -180]])('%sから 1 周の輪で記録した国', (_, west) => {
   const root = world(west);
 
   it('州を 1 つ描くと、直轄領の輪郭は州の境だけになる', () => {

@@ -45,6 +45,11 @@ export type ShapeDraft =
        * 無ければ空の配列。
        */
       readonly joinedHoles?: readonly DraftHole[];
+      /**
+       * 世界の全部を描いた面の、置いた点。輪郭には点が残らないので、描いた所の上位領域を探すために持つ。
+       * ほかの面では設定しない。
+       */
+      readonly wholeWorldFrom?: readonly PlacedVertex[];
     };
 
 /** 描いた面の穴 1 つ。`vertexCount` は点の数。 */
@@ -67,7 +72,9 @@ export function draftCoordinates(draft: ShapeDraft): readonly WorldCoordinate[] 
  * 線の上に載らなくなる。形を作るのと保存には、{@link draftCoordinates} を使う。
  */
 export function draftLookupCoordinates(draft: ShapeDraft): readonly WorldCoordinate[] {
-  const points = draft.vertices.map((v) => v.sharedVertexCoordinate ?? v.coordinate);
+  const lookup = (vertices: readonly PlacedVertex[]) => vertices.map((v) => v.sharedVertexCoordinate ?? v.coordinate);
+  if (draft.kind === ADD_TOOL_KIND.Face && draft.wholeWorldFrom !== undefined) return lookup(draft.wholeWorldFrom);
+  const points = lookup(draft.vertices);
   // 極まで描いて一周の輪郭に書き直した面は、置いた極の点が輪郭に無い。ここでは足す。
   return draft.kind === ADD_TOOL_KIND.Face && draft.circlingSide !== undefined &&
     draft.joinedHoles?.every((hole) => hole.circlingSide === undefined) === true
@@ -213,11 +220,11 @@ export function confirmShape(session: AddSession): ConfirmResult {
     : null;
   return {
     status: CONFIRM_STATUS.Ok,
-    draft: joined === null ? buildDraft(session.tool, vertices) : draftOfJoined(joined),
+    draft: joined === null ? buildDraft(session.tool, vertices) : draftOfJoined(joined, vertices),
   };
 }
 
-const draftOfJoined = ({ outer, holes }: JoinedOutline<PlacedVertex>): ShapeDraft => ({
+const draftOfJoined = ({ outer, holes }: JoinedOutline<PlacedVertex>, placed: readonly PlacedVertex[]): ShapeDraft => ({
   kind: ADD_TOOL_KIND.Face,
   vertices: [outer, ...holes].flatMap((ring) => ring.vertices),
   circlingSide: outer.circlingSide,
@@ -225,6 +232,7 @@ const draftOfJoined = ({ outer, holes }: JoinedOutline<PlacedVertex>): ShapeDraf
     vertexCount: vertices.length,
     ...(circlingSide === undefined ? {} : { circlingSide }),
   })),
+  ...(outer.vertices.length === 0 ? { wholeWorldFrom: placed } : {}),
 });
 
 function buildDraft(
