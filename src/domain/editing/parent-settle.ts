@@ -1,4 +1,4 @@
-// 確定に伴う、上位領域の後始末。下位領域をすべて失った上位領域の記録を切る（重なりの解決だけ）、
+// 確定に伴う、上位領域の後始末。どの年にも存在しなくなった上位領域を消す、
 // 移動先の末端地物を集約地物と直轄領に作り替える、形を無くした地物の上位領域を片付ける。
 //
 // 分割・穴あけ・結合・所属変更・ふつうの編集・追加が使う。純粋。
@@ -24,26 +24,28 @@ import { featureRecordAtIn } from './containing-history';
 import { withHistories } from './anchor-write';
 
 /**
- * 下位領域をすべて失った上位領域の記録を、計画（`affiliation/emptied-parents.ts`）のとおり、
- * 存在しなくなる期間だけ切る。重なりの解決で使う。期間の外の記録は変えない。何も残らなければ、
- * 系列ごと消す。純粋。
+ * 重なりの解決で全期間の下位領域を失った上位領域だけを消す。
+ * もともと下位領域の無い記録があれば、直轄領と一緒に確定時に片付ける。
  */
-export function cutEmptiedParents(
+export function removeFullyEmptiedParents(
+  untrimmed: readonly FeatureHistory[],
   histories: readonly FeatureHistory[],
   cuts: readonly EmptiedParentCut[],
   calendar: Calendar,
 ): readonly FeatureHistory[] {
-  let out = histories;
-  for (const { featureId: cutId, lost } of cuts) {
-    const index = out.findIndex((h) => h.featureId === cutId);
-    const own = index >= 0 ? out[index] : undefined;
-    if (own === undefined) continue;
-    const series = cutOwnedSeries(own.series, cutId, lost, calendar);
-    out = series === undefined
-      ? out.filter((_, i) => i !== index)
-      : out.map((h, i) => (i === index ? { featureId: cutId, series } : h));
+  if (cuts.length === 0) return histories;
+  const was = existenceIndexOf(untrimmed, calendar);
+  const now = existenceIndexOf(histories, calendar);
+  const removed = new Set<FeatureId>();
+  for (const { featureId } of cuts) {
+    if (existenceIntervals(now, featureId).length > 0) continue;
+    const own = histories.find((h) => h.featureId === featureId);
+    // 複数の州を順に削るときも、最初から下位領域の無かった年だけを区別する。
+    if (own && cutOwnedSeries(own.series, featureId, existenceIntervals(was, featureId), calendar) === undefined) {
+      removed.add(featureId);
+    }
   }
-  return out;
+  return removed.size === 0 ? histories : histories.filter((h) => !removed.has(h.featureId));
 }
 
 /** 集約地物 1 件の、記録を切る区間（{@link planAbsentYearCuts}）。 */
