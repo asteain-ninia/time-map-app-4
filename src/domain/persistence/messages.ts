@@ -1,17 +1,8 @@
-// 読み込み・保存・修復の、利用者に見せる文。読み込む側と輪にならないよう、このファイルは何も読み
-// 込まない。
+// 読み込み・保存・修復の、利用者に見せる文。読み込む側と輪にならないよう、独立した共通の文言表だけを読み込む。
 
-/**
- * 名前のない地物を文の中で呼ぶ語。画面の `ui/strings.ts` の `FEATURE_NAME_TEXT` と同じ語にする。
- * ここからは読み込めないので、別に持つ。
- */
-const UNNAMED_FEATURE = '名前のない地物';
-const UNNAMED_AGGREGATE = '名前のない集約地物';
+import { FEATURE_NAME_TEXT } from '../feature-name-strings';
 
-/** 地物の名前。空なら「名前のない地物」。 */
-function quoted(name: string): string {
-  return name.trim() === '' ? UNNAMED_FEATURE : `「${name}」`;
-}
+const { quoted, unnamedAggregate } = FEATURE_NAME_TEXT;
 
 export const PERSISTENCE_MESSAGES = {
   // --- 読み込みの入口（boundary.ts） ---
@@ -39,7 +30,7 @@ export const PERSISTENCE_MESSAGES = {
   preSaveLeafWithChildrenKept: (name: string, year: string): string =>
     `${quoted(name)}は、${year}に単独の面のまま下位領域を持っています → 次回開くときに、修復方法を確認します（直轄領を自動生成できない形のため、既定ではそのまま残します）`,
   preSaveNeverExistsAggregate: (name: string): string =>
-    `${name.trim() === '' ? UNNAMED_AGGREGATE : `集約地物「${name}」`}には、どの年にも下位領域がありません`,
+    `${name.trim() === '' ? unnamedAggregate : `集約地物「${name}」`}には、どの年にも下位領域がありません`,
   preSaveNeverExistsDirectDomain: (name: string, parentName: string): string =>
     `${quoted(name)}は${quoted(parentName)}の直轄領ですが、${quoted(parentName)}が下位領域を持つ年には、この直轄領の記録がありません`,
   preSaveNeverExistsAsk: ' → 次回開くときに、対処方法を確認します（既定ではそのまま残します）',

@@ -1,5 +1,7 @@
 // 重なりの解決の画面の文。
 
+export { PARTICIPANT_KIND_TEXT, PARTICIPANT_NAME_STRINGS } from '../../domain/feature-name-strings';
+
 export const CONFLICT_STRINGS = {
   title: '重なりの解決',
   /** 編集が止まっている理由。 */
@@ -181,27 +183,6 @@ export const REJECTION_TEXT = {
       ? `${untrimmableFact(kept, trimmed)}${trimmed}を残す側に選ぶか、キャンセルして形を修正してください。`
       : `${untrimmableFact(kept, trimmed)}ほかの行の選択も影響する場合があります。選び直すか、キャンセルして形を修正してください。`,
   untrimmableFact,
-} as const;
-
-/** 地物の呼び名。 */
-export const PARTICIPANT_NAME_STRINGS = {
-  /** 「名前のない面（1500年に作成）」。 */
-  unnamedWithYear: (kindWord: string, createdLabel: string): string =>
-    `名前のない${kindWord}（${createdLabel}に作成）`,
-  /** 作成の年が分からないとき（履歴に見つからない＝通常は起きない）。 */
-  unnamed: (kindWord: string): string => `名前のない${kindWord}`,
-  /** 同じ名前の地物を見分けるために作成の年を添える「州（900年に作成）」。 */
-  namedWithYear: (name: string, createdLabel: string): string => `${name}（${createdLabel}に作成）`,
-} as const;
-
-/** 名前の無い地物の種別の語（`participant-name.ts`）。 */
-export const PARTICIPANT_KIND_TEXT = {
-  kindPoint: '点',
-  kindLine: '線',
-  kindLeaf: '面',
-  kindAggregate: '面',
-  /** 種類の分からない地物（どこにも見つからない）を呼ぶ語。 */
-  unknownKind: '地物',
 } as const;
 
 /** 一覧の 1 行。 */

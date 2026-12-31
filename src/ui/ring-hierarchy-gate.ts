@@ -111,7 +111,7 @@ export interface RingHierarchyGateViolation {
   readonly violations: readonly RingViolation[];
   /** 1 件目の違反の壊れ方（文の言い方）。 */
   readonly breaks: RingBreak;
-  /** 壊れる面の呼び名（名前が空なら「名前のない面（1200年に作成）」）。 */
+  /** 壊れる面の呼び名（名前が空なら「名前のない地物（1200年に作成）」）。 */
   readonly featureName: string;
   /** 壊れる年の書き方（「1500年」）。 */
   readonly atLabel: string;
