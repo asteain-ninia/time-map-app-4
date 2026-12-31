@@ -8,7 +8,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createCommandResult } from '../../domain/command/result';
-import { asFeatureId, asVertexId, type FeatureId } from '../../domain/ids';
+import { asAnchorId, asFeatureId, asVertexId, type FeatureId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
 
 import type { ExistenceResolver } from './existence';
@@ -35,6 +35,9 @@ import { POINTER_PHASE, withTransient } from '../../domain/selection/state';
 import { DISPATCH_TARGET, POINTER_BUTTON, decideDispatch } from '../map/dispatch';
 import {
   TIME_CHANGE_SOURCE,
+  type NavigationDestination,
+  type NavigationDraftGate,
+  type ReplaceNavigationTime,
   type TimeChangeSource,
   createSessionStore,
 } from './store';
@@ -2689,6 +2692,73 @@ describe('setCurrentTime の続き（年を動かして、続きをする。B112
     expect(beforeMove).not.toHaveBeenCalled();
     expect(gate).toHaveBeenCalledTimes(1);
     expect(gate.mock.calls[0]).toEqual([timePointYear(500), TIME_CHANGE_SOURCE.NumericJump, andThen, { beforeMove }]);
+  });
+});
+
+describe('setCurrentTime と一緒に選ぶ地物（B1158）', () => {
+  /** 右サイドバーの確認の代わり。答えるまで `commit` を預かる。 */
+  function holdingGate() {
+    const asked: NavigationDestination[] = [];
+    let held: { commit: () => void; replace: ReplaceNavigationTime | undefined } | null = null;
+    const gate: NavigationDraftGate = {
+      waiting: () => held !== null,
+      replaceTime: (...args) => held?.replace?.(...args),
+      ask: (destination, commit, _onKept, replace) => {
+        asked.push(destination);
+        held = { commit, replace };
+        return true;
+      },
+    };
+    return { asked, gate, approve: () => { const h = held; held = null; h?.commit(); } };
+  }
+
+  it('年と選択を同じ書き込みで動かし、続きはその後に走る', () => {
+    const store = makeStore();
+    const seen: (readonly [number, FeatureId | null])[] = [];
+    store.subscribe((s) => seen.push([s.currentTime.year, s.activeFeature]));
+    const andThen = vi.fn(() => expect(store.getState().activeFeature).toBe(f('B')));
+    store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.AnchorSync, andThen, { selectAfterMove: f('B') });
+    expect(seen).toEqual([[500, f('B')]]);
+    expect(andThen).toHaveBeenCalledTimes(1);
+  });
+
+  it('確認には、選んだ後の選択と、右サイドバーが選ぶ歴史の錨の行が届く。答えるまで年も選択も動かない', () => {
+    const store = makeStore(undefined, { ...VERTEX_TOOL });
+    store.getState().replaceVertexSelection(f('A'), [v('v1')]);
+    const before = store.getState();
+    const { asked, gate, approve } = holdingGate();
+    store.getState().setNavigationDraftGate(gate);
+    store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.AnchorSync, undefined, {
+      selectAfterMove: f('B'), anchorRowAfterMove: asAnchorId('row'),
+    });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.time).toEqual(timePointYear(500));
+    expect(asked[0]!.selection.activeFeature).toBe(f('B'));
+    expect(asked[0]!.selection.vertexIds.size).toBe(0);
+    expect(asked[0]!.anchorRow).toBe(asAnchorId('row'));
+    expect(store.getState().currentTime).toEqual(before.currentTime);
+    expect(store.getState().selection).toBe(before.selection);
+    approve();
+    expect(store.getState().currentTime).toEqual(timePointYear(500));
+    expect(store.getState().activeFeature).toBe(f('B'));
+  });
+
+  it('確認の間に差し替えた要求は、その要求が選ぶ地物で動く', () => {
+    const store = makeStore();
+    store.getState().setActiveFeature(f('A'));
+    const { gate, approve } = holdingGate();
+    store.getState().setNavigationDraftGate(gate);
+    store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.AnchorSync, undefined, { selectAfterMove: f('B') });
+    store.getState().setCurrentTime(timePointYear(600), TIME_CHANGE_SOURCE.AnchorSync, undefined, { selectAfterMove: f('C') });
+    approve();
+    expect(store.getState().currentTime).toEqual(timePointYear(600));
+    expect(store.getState().activeFeature).toBe(f('C'));
+    // 選ぶ地物の無い要求に差し替えたら、選択は変えない。
+    store.getState().setCurrentTime(timePointYear(700), TIME_CHANGE_SOURCE.AnchorSync, undefined, { selectAfterMove: f('B') });
+    store.getState().setCurrentTime(timePointYear(800), TIME_CHANGE_SOURCE.NumericJump);
+    approve();
+    expect(store.getState().currentTime).toEqual(timePointYear(800));
+    expect(store.getState().activeFeature).toBe(f('C'));
   });
 });
 

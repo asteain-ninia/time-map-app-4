@@ -1,23 +1,22 @@
 // 変異検査で見つかった、未テストの分岐（`rewriteWithoutBreaks` の外し方と `insertIntoDividedEdges`
 // の一周の輪・開いた線・体の無い頂点）を固定する。
 
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
-import { createCoordinate } from '../coordinate';
 import { createLeafFeature, createLineFeature, referencedVertexIds, type Feature } from '../feature';
-import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
+import { asAnchorId, asFeatureId, asRingId } from '../ids';
 import { CAL } from '../persistence/fixtures';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createHoleRing, createShape, createTerritoryRing, POLE_SIDE } from '../ring';
 import { timePointYear as Y } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertexStore, type Vertex } from '../vertex';
 import { insertCollinearVertex, LEFTOVER } from './shape-neutral-vertex';
 
 const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), createCoordinate(lon, lat));
 
 interface Record {
   readonly start: number;

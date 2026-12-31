@@ -1,12 +1,12 @@
 // B383: 切り口がより新しい年の、外周に接する穴の辺にだけ入ると、目盛りに丸めた分だけ穴が
 // 外周からはみ出して領土リングの検査に違反する。壊れる歴史の錨には入れず、その年は T 字を残す。
 
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate } from '../coordinate';
 import { createLeafFeature, FEATURE_KIND } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -14,13 +14,11 @@ import { createHoleRing, createShape, createTerritoryRing } from '../ring';
 import { validateRingHierarchy } from '../ring-hierarchy';
 import { getCalendar } from '../time/calendar';
 import { timePointYear as Y } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertexStore, type Vertex } from '../vertex';
 import { insertCollinearVertex } from './shape-neutral-vertex';
 
 const CAL = getCalendar('gregorian');
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
-const v = (id: string, lon: number, lat: number): Vertex =>
-  createVertex(asVertexId(id), createCoordinate(lon, lat));
 
 const s1 = v('s1', 0, 0);
 const s2 = v('s2', 3, 1);
