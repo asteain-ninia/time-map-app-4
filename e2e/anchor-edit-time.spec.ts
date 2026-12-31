@@ -22,7 +22,7 @@ import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 
 import { RESULT_STRINGS } from '../src/ui/shell/command-result-strings';
 
-import { commitOneFace, enterEditMode, jumpToYear, launchApp, anchorRowCount } from './helpers';
+import { commitOneFace, enterEditMode, jumpToYear, requestYear, launchApp, anchorRowCount } from './helpers';
 
 /**
  * 鍵盤ショートカットを送る前にフォーカスを入力欄から外す（開発ガイド §5.54）。
@@ -282,9 +282,10 @@ test.describe('編集時刻は「いま見ている年」に効く', () => {
       const nameInput = page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel);
       await nameInput.fill('打ちかけの名前');
 
-      await jumpToYear(page, 1200);
+      await requestYear(page, 1200);
 
       await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
+      await expect(page.getByTestId('timeline-current')).toHaveText('0年');
       await expect(nameInput).toHaveValue('打ちかけの名前');
 
       // 「元の場所へ戻る」で打っていた年へ戻り、続きが打てる。

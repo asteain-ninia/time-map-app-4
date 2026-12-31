@@ -189,8 +189,11 @@ describe('年を移った知らせ（B541）', () => {
     const app = await openMovedTo1200('a');
     const name = document.querySelector(`[data-testid="property-panel"] [aria-label="${PROPERTY_STRINGS.nameLabel}"]`);
     type(name, '保存していない名前');
+    const before = result(app);
     await jumpByPalette(app, '1100');
-    expect(result(app)).toBe(RAIL_STRINGS.movedTo('1100年'));
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    expect(app.store.getState().currentTime.year).toBe(1200);
+    expect(result(app)).toBe(before);
     await app.click('draft-discard-confirm-cancel');
     expect(app.store.getState().currentTime.year).toBe(1200);
     expect(result(app)).toBe(RAIL_STRINGS.movedTo('1200年'));
