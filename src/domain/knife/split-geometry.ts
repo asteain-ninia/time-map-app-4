@@ -1098,20 +1098,34 @@ export function checkSplittable(
   return checkRebuiltSplit(target, store, line) ?? direct;
 }
 
+/** {@link throughCorners} が線を通す頂点。 */
+interface CornerBeside {
+  /** 頂点の座標。経度は線の周にそろえてある。 */
+  readonly at: WorldCoordinate;
+  /** 点と点の間のどこか（始点が 0、終点が 1）。 */
+  readonly t: number;
+  /** この頂点から 4 目盛り以内に置いた点ごとの、頂点と点の組のキー。 */
+  readonly placed: readonly string[];
+}
+
 /**
  * 分断線が、面の頂点から {@link RING_SPOT_TOLERANCE} 以内を横切るときは、
  * その頂点を通るようにする。交点は目盛りに丸めるので、前の切り口をなぞった線でも、前の頂点の
  * 1 目盛り隣に切り口ができる。すると、隣の境の辺の途中に点が乗ったり、2 つの片がわずかに
  * 重なったりする。面と隣の頂点は動かさない。
  *
- * 利用者が置いた点は動かさず、その点から 4 目盛り以内の頂点にも寄せない。面の辺に沿う線（辺の
- * 両端がどちらも近い）も、そのままにする。
+ * 利用者が置いた点は動かさない。置いた点から 4 目盛り以内の頂点には、線がその頂点から出る辺を
+ * 頂点から {@link RING_SPOT_TOLERANCE} 以内で横切るときだけ寄せる。そばを通るだけの線まで
+ * 寄せると、置いた点の両側で同じ頂点を通り、線が往復して分けられない。置いた点の両側で同じ頂点の
+ * そばを横切る線（角の先を 1〜2 目盛りだけ出入りする線）も、同じ理由でそのままにする。面の辺に
+ * 沿う線（辺の両端がどちらも近い）も、そのままにする。
  */
 function throughCorners(target: Feature, store: VertexStore, line: KnifeLine): KnifeLine {
   if (target.kind !== FEATURE_KIND.Leaf || circlingCut(line) !== null) return line;
   const rings = target.shape.rings.map(({ vertexIds }) => vertexIds.map((id) => getVertex(store, id)?.coordinate));
   const within = (d2: number): boolean => d2 <= RING_SPOT_TOLERANCE * RING_SPOT_TOLERANCE;
-  const cornersBetween = (a: WorldCoordinate, end: WorldCoordinate): WorldCoordinate[] => {
+  const apart2 = (p: WorldCoordinate, q: WorldCoordinate): number => (p.lon - q.lon) ** 2 + (p.lat - q.lat) ** 2;
+  const cornersBetween = (from: number, a: WorldCoordinate, end: WorldCoordinate): CornerBeside[] => {
     if (isPole(a) || isPole(end)) return [];
     const b = createCoordinate(anchorLonToRef(end.lon, a.lon), end.lat);
     const [low, high] = [Math.min(a.lat, b.lat) - RING_SPOT_TOLERANCE, Math.max(a.lat, b.lat) + RING_SPOT_TOLERANCE];
@@ -1121,16 +1135,31 @@ function throughCorners(target: Feature, store: VertexStore, line: KnifeLine): K
       const { d2, t } = pointSegmentDistance2(at, a, b);
       return within(d2) ? { at, t } : undefined;
     };
-    // 置いた点のそばの頂点に寄せると、線が置いた点との間を往復して、分けられないことがある。
-    const atEnd = (at: WorldCoordinate): boolean => [a, b].some((p) => within(((p.lon - at.lon) ** 2 + (p.lat - at.lat) ** 2) / 4));
-    return rings.flatMap((ring) => {
+    // 切る計算は、線の点を目盛りに丸めてから行う（{@link snapCutLine}）。
+    const [cutFrom, cutTo] = [quantizeCoordinate(a), quantizeCoordinate(b)];
+    const crossesBeside = (at: WorldCoordinate, others: readonly (WorldCoordinate | undefined)[]): boolean =>
+      others.some((other) => {
+        if (other === undefined) return false;
+        const hit = segmentsIntersect(cutFrom, cutTo, at, createCoordinate(anchorLonToRef(other.lon, at.lon), other.lat));
+        return hit.relation === SEGMENT_RELATION.Proper && hit.point !== undefined && within(apart2(hit.point, at));
+      });
+    return rings.flatMap((ring, r) => {
       const near = ring.map(beside);
-      return near.flatMap((it, i) =>
-        it === undefined || atEnd(it.at) || near.at(i - 1) !== undefined || near[(i + 1) % near.length] !== undefined ? [] : [it]);
-    }).sort((p, q) => p.t - q.t).map(({ at }) => at);
+      return near.flatMap((it, i): CornerBeside[] => {
+        const after = (i + 1) % near.length;
+        if (it === undefined || near.at(i - 1) !== undefined || near[after] !== undefined) return [];
+        const placed = [a, b].flatMap((p, k) => (within(apart2(p, it.at) / 4) ? [`${String(r)}/${String(i)}/${String((from + k) % line.points.length)}`] : []));
+        return placed.length > 0 && !crossesBeside(it.at, [ring.at(i - 1), ring[after]]) ? [] : [{ ...it, placed }];
+      });
+    }).sort((p, q) => p.t - q.t);
   };
   const next = line.kind === KNIFE_LINE_KIND.Closed ? [...line.points.slice(1), ...line.points.slice(0, 1)] : line.points.slice(1);
-  const points = line.points.flatMap((p, i) => (next[i] === undefined ? [p] : [p, ...cornersBetween(p, next[i])]));
+  const between = line.points.map((p, i) => (next[i] === undefined ? [] : cornersBetween(i, p, next[i])));
+  // 置いた点の両側で同じ頂点へ寄せると、線がその頂点と置いた点の間を往復する。
+  const uses = new Map<string, number>();
+  for (const key of between.flat().flatMap(({ placed }) => placed)) uses.set(key, (uses.get(key) ?? 0) + 1);
+  const points = line.points.flatMap((p, i) =>
+    [p, ...between[i]!.filter(({ placed }) => placed.every((key) => uses.get(key) === 1)).map(({ at }) => at)]);
   return points.length === line.points.length ? line : { ...line, points };
 }
 

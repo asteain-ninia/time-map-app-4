@@ -63,17 +63,14 @@ describe('切り口が隣の輪郭を壊す分割', () => {
   });
 
   it('重なりの解決へ進める分割は、断らない', () => {
-    const [a, b]: readonly LonLat[] = [[95.2382556, 43.5986707], [94.5522327, 43.1782]];
-    const [c, d]: readonly LonLat[] = [[94.7743221, 42.4329339], [95.8930549, 42.6445867]];
-    const root = project([
-      land('T', { p0: a!, p1: b!, p2: c!, p3: d! }),
-      land('C0', { p0: a!, p1: b!, c0: [94.7662067, 43.4473805] }),
-      land('C1', { p1: b!, p2: c!, c1: [94.525636, 42.914659] }),
-      land('C2', { p2: c!, p3: d!, c2: [95.0255843, 42.3997096] }),
-      land('C3', { p3: d!, p0: a!, c3: [95.7775622, 43.6219621] }),
-    ]);
-    const line: readonly LonLat[] =
-      [[94.7743222, 42.4329339], [95.893055, 42.6445866], [95.2382557, 43.5986707], [95.0821145, 43.5584023]];
+    // より新しい年に形の違う歴史の錨があるので、新しくできる地物が、その年の T と重なる。
+    const at = (year: number, p2: LonLat) => ({
+      year,
+      features: [leafOf('T', ['p0', 'p1', 'p2', 'p3'])],
+      vertices: verts([['p0', 0, 0], ['p1', 10, 0], ['p2', ...p2], ['p3', 0, 10]]),
+    });
+    const root = project([hist('T', [at(1000, [10, 10]), at(1500, [11, 11])])]);
+    const line: readonly LonLat[] = [[3, 3], [6, 3], [6, 6], [3, 6]];
     expect(trySplit(root, 'T', line, { closed: true }).status).toBe('conflicts-pending');
     expect(confirmCut(root, line)).toMatchObject({ flow: KNIFE_FLOW.ChoosingInheritor, message: null });
   });
@@ -120,9 +117,9 @@ describe('飛び地のある国の分断線の確定（B69）', () => {
   });
 
   describe('飛び地の切り口だけが隣の輪郭を壊す線（B937）', () => {
-    const neighbour = land('C', { b1, b2, c: [22.7090955, -1.3388479] });
-    const LINE: readonly LonLat[] =
-      [[24.5909123, -0.6150517], [22.9966593, 0.607139], [19.8081533, 3.0515208], [18.2139003, 4.273712], [1, 8], [1, -8]];
+    // 隣は b2 に 3 度の鋭い角を持つ。線は、その角から 5 目盛りほどの所で、隣と共有する辺を横切る。
+    const neighbour = land('C', { b1, b2, c: [22.2055684, -1.2297538] });
+    const LINE: readonly LonLat[] = [[24.595991, 0.328566], [15, 2], [1, 8], [1, -8]];
 
     it('行き先を選ぶ画面へ進み、分割するままなら確定の検査と同じ理由で断り、ほかの行き先にすれば進む', () => {
       const root = project([T, neighbour]);
