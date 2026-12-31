@@ -288,7 +288,7 @@ function expectGoodDirectDomain(dd: LeafFeature, store: VertexStore, k: Case): v
 
 describe('B90 直轄領の輪の階層（継ぎ目に接する・またぐ形）', () => {
   describe.each(CASES.map((k) => [k.name, k] as const))('%s', (_name, k) => {
-    it('所属変更（buildAffiliationProposal）', () => {
+    it('所属変更（buildAffiliationProposalForTargets）', () => {
       const parent = leafOf({ id: 'P', ...k.parent });
       const child = leafOf({ id: 'C', outer: boxRing(k.child) });
       const store = createVertexStore([...parent.vertices, ...child.vertices]);

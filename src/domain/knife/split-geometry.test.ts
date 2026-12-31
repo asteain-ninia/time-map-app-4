@@ -374,7 +374,7 @@ describe('checkSplittable — antimeridian seam alignment (R3; Codex seam-mismat
   });
 });
 
-describe('executeSplit — mid-edge ENDPOINT contact is a 共有辺途中切断点 (FR-95; Codex M1)', () => {
+describe('prepareSplit — mid-edge ENDPOINT contact is a 共有辺途中切断点 (FR-95; Codex M1)', () => {
   it('records a cut where a cut-line VERTEX lands partway along an existing edge', () => {
     const { feature, store } = unitSquare();
     // 分断線の折れ曲がりが下辺の途中に接するため、辺を共有する相手にも頂点が要る。
@@ -452,7 +452,7 @@ describe('closed-line split (受け入れ基準3 — interior vs exterior)', () 
   });
 });
 
-describe('executeSplit produces 共有辺途中切断点情報 (FR-95)', () => {
+describe('prepareSplit produces 共有辺途中切断点情報 (FR-95)', () => {
   it('records a mid-edge cut where the open line crosses an existing edge', () => {
     const { feature, store } = unitSquare();
     // Vertical cut at x=5 crosses the bottom edge (0,0)-(10,0) at (5,0) and the
@@ -484,7 +484,7 @@ describe('executeSplit produces 共有辺途中切断点情報 (FR-95)', () => {
   });
 });
 
-describe('executeSplit / smallestPieceIndex', () => {
+describe('prepareSplit / smallestPieceIndex', () => {
   it('re-validates and returns the same two sides (教訓5.26)', () => {
     const { feature, store } = unitSquare();
     const line = createOpenKnifeLine([c(3, -5), c(3, 15)]); // off-center → asymmetric

@@ -218,7 +218,7 @@ describe('分割 — 一直線上の元の頂点を片に戻す（継ぎ目の�
     expect(coords.some((p) => p.lon === 10 && p.lat === 5)).toBe(true);
   });
 
-  it('executeSplit は、どの片にも無い元の頂点を、それが乗る片の辺へ戻す', () => {
+  it('prepareSplit は、どの片にも無い元の頂点を、それが乗る片の辺へ戻す', () => {
     const store = createVertexStore(A_M_V);
     const result = prepareSplit(A_M, store, createOpenKnifeLine([c(5, -1), c(5, 11)])).result;
     if (result === undefined) throw new Error('分けられない線');

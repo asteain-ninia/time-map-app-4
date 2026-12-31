@@ -213,7 +213,7 @@ describe('split geometry invariants (fast-check, seed=1001)', () => {
 // ---------------------------------------------------------------------------
 
 describe('metamorphic: split determinism + smallestPieceIndex', () => {
-  it('executeSplit reproduces checkSplittable sides exactly; smallestPieceIndex is consistent', () => {
+  it('prepareSplit reproduces checkSplittable sides exactly; smallestPieceIndex is consistent', () => {
     fc.assert(
       fc.property(dim, dim, flags(), (w, h, f) => {
         const params = makeParams(w, h, f);
