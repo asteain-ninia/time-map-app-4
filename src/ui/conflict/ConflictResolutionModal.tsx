@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { keepFocusOnBackdropPress, useKeepFocusInModal, useModalKeydown } from '../a11y/index';
+import { createGeoParams } from '../../domain/geo/geo-params';
 import type { FeatureId } from '../../domain/ids';
 import type {
   Conflict,
@@ -18,12 +19,13 @@ import {
   MODAL_PHASE,
   useConflictResolution,
 } from './useConflictResolution';
-import { PREVIEW_COLORS, type ConflictShapes } from './preview';
+import { PREVIEW_COLORS, buildThinOverlapView, type ConflictShapes } from './preview';
 import { PARTICIPANT_TAGS, swatchesIndistinguishable } from './participant-color';
 import { GuidePanel } from '../shell/GuidePanel';
 import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { processProgressText } from '../shell/process-progress';
 import { MinimapPreview } from './MinimapPreview';
+import { ThinOverlapNote } from './ThinOverlapNote';
 import { ROW_STATE, type ResolutionDrafts } from './model';
 import {
   ACTION_STRINGS,
@@ -74,10 +76,30 @@ export interface ConflictResolutionModalProps<S> {
     | ((conflict: Conflict, featureId: FeatureId, trialState: S) => string | undefined)
     | undefined;
   readonly devicePixelRatio?: number | undefined;
+  /**
+   * 見えない細さの重なりの幅を長さで言い、本体の地図を上限まで拡大しても見えないかを言うための、
+   * プロジェクトの設定。無ければ、どちらも言わない。
+   */
+  readonly mapSettings?: ConflictMapSettings | undefined;
+  /**
+   * 追加ツールで描いている面。この面が相手の頂点を飛ばして結んだために細く重なっているときだけ、
+   * 描き直し方を案内する。
+   */
+  readonly drawnFeatureId?: FeatureId | undefined;
+}
+
+/** 重なりの幅の説明に使う、プロジェクトの設定の項目。 */
+export interface ConflictMapSettings {
+  readonly equatorLengthKm: number;
+  readonly flattening: number;
+  /** 本体の地図の倍率の上限（1 度あたりの CSS px）。 */
+  readonly zoomMax: number;
 }
 
 /** 下見の幅と高さ（CSS px）。 */
 const PREVIEW_PX = 220;
+/** 細い重なりの拡大図の幅（CSS px）。説明の枠の内側に収まる幅。 */
+const THIN_FIGURE_PX = 200;
 
 export function ConflictResolutionModal<S>(
   props: ConflictResolutionModalProps<S>,
@@ -130,6 +152,28 @@ export function ConflictResolutionModal<S>(
   const focusedShapes = useMemo(
     () => focusedConflict === null ? null : shapesFor(focusedConflict, trialState),
     [focusedConflict, trialState, shapesFor],
+  );
+  const focusedTags = focusedConflict === null ? undefined : previewTagsFor(focusedConflict, colorFor, trialState);
+  const hasFocusedTags = focusedTags !== undefined;
+  // 見えない細さの重なりなら、その説明。選んでいる 1 件だけを測る。
+  const { mapSettings, drawnFeatureId } = props;
+  const thinView = useMemo(
+    () =>
+      focusedConflict === null || focusedShapes === null
+        ? null
+        : buildThinOverlapView(focusedConflict, focusedShapes, {
+            viewport: { widthCss: PREVIEW_PX, heightCss: PREVIEW_PX, devicePixelRatio: 1 },
+            figureWidthPx: THIN_FIGURE_PX,
+            ...(mapSettings === undefined
+              ? {}
+              : {
+                  geoParams: createGeoParams(mapSettings.equatorLengthKm, mapSettings.flattening),
+                  mapMaxZoom: mapSettings.zoomMax,
+                }),
+            drawnFeatureId,
+            withTags: hasFocusedTags,
+          }),
+    [focusedConflict, focusedShapes, mapSettings, drawnFeatureId, hasFocusedTags],
   );
 
   return (
@@ -316,6 +360,16 @@ export function ConflictResolutionModal<S>(
                         {props.repair === true ? POLICY_STRINGS.adjustNoteRepair : POLICY_STRINGS.adjustNote}
                       </p>
                     </fieldset>
+                    {/* 小さい地図で見えない細さの重なりなら、場所と細さの説明。選んでいる行にだけ出す。 */}
+                    {isFocused && thinView !== null && (
+                      <ThinOverlapNote
+                        view={thinView}
+                        conflictId={row.conflictId}
+                        names={row.featureNames}
+                        colors={[colorA, colorB]}
+                        tags={focusedTags}
+                      />
+                    )}
                   </li>
                 );
               })}
@@ -329,7 +383,7 @@ export function ConflictResolutionModal<S>(
                   conflict={focusedConflict}
                   shapes={focusedShapes}
                   priorityFeatureId={drafts.get(focusedConflict.id)}
-                  tags={previewTagsFor(focusedConflict, colorFor, trialState)}
+                  tags={focusedTags}
                   widthPx={PREVIEW_PX}
                   heightPx={PREVIEW_PX}
                   devicePixelRatio={props.devicePixelRatio}
