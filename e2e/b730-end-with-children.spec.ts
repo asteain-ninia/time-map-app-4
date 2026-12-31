@@ -6,7 +6,7 @@ import type { AreaFeature } from '../src/domain/feature';
 import { getCalendar } from '../src/domain/time/calendar';
 import { timePointYear } from '../src/domain/time/time-point';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
-import { clickClearOfStickyBars, enterEditMode, jumpToYear, launchApp, loadProject, openPropertySection } from './helpers';
+import { clickSidebarInFront, enterEditMode, jumpToYear, launchApp, loadProject, openPropertySection } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
 const named = <F extends AreaFeature>(f: F, name: string): F => ({ ...f, attributes: { ...f.attributes, name } });
@@ -51,8 +51,8 @@ test('B730: 国を下位領域ごと終わらせ、後から選択を外して�
     await page.getByTestId('feature-list-item-N').click();
     await properties.click();
     await openPropertySection(page, 'anchor-section');
-    await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').first());
-    await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-end-children-"]'));
+    await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-summary-"]').first());
+    await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-end-children-"]'));
     await expect(page.getByTestId('interval-save-impact-choice-together')).toBeChecked();
     await page.getByTestId('interval-save-impact-choice-keep').click();
     await page.getByTestId('interval-save-impact-confirm').click();

@@ -1,9 +1,11 @@
 // 表示の設定で地物をまとめる種類（点・線・面）。
 
+import { FEATURE_KIND, type FeatureKind } from '../../domain/feature';
+
 /** 末端の面と集約地物は、どちらも「面」として扱う。 */
 export const FEATURE_KIND_AXIS = {
-  Point: 'point',
-  Line: 'line',
+  Point: FEATURE_KIND.Point,
+  Line: FEATURE_KIND.Line,
   Area: 'area',
 } as const;
 
@@ -16,17 +18,14 @@ export const ALL_FEATURE_KIND_AXES: readonly FeatureKindAxis[] = [
   FEATURE_KIND_AXIS.Area,
 ] as const;
 
-/** ドメインの `FEATURE_KIND` と同じ値。ずれは単体テストが止める。 */
-export type DomainFeatureKind = 'point' | 'line' | 'leaf' | 'aggregate';
-
-export function kindAxisOf(kind: DomainFeatureKind): FeatureKindAxis {
+export function kindAxisOf(kind: FeatureKind): FeatureKindAxis {
   switch (kind) {
-    case 'point':
+    case FEATURE_KIND.Point:
       return FEATURE_KIND_AXIS.Point;
-    case 'line':
+    case FEATURE_KIND.Line:
       return FEATURE_KIND_AXIS.Line;
-    case 'leaf':
-    case 'aggregate':
+    case FEATURE_KIND.Leaf:
+    case FEATURE_KIND.Aggregate:
       return FEATURE_KIND_AXIS.Area;
   }
 }

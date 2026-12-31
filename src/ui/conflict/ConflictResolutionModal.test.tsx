@@ -7,6 +7,7 @@
 
 /// <reference types="@testing-library/jest-dom" />
 
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -856,10 +857,10 @@ describe('一つの行だけを反転しても解けない重なり', () => {
       checkTime: () => ({ ok: true }),
       checkConstraints: () => [],
       detectSpatial: (state) => state.final ? [] : rows,
-      applyResolution: (state, c, r) => {
+      applyResolutionSteps: immediateSteps((state, c, r) => {
         if (c === rows[0]) return { prefix: r.priorityFeatureId };
         return state.prefix === FB ? { ...state, final: true } : undefined;
-      },
+      }),
       makeCommand: () => createCompositeCommand<State>('retry', []),
     };
     const initial = startProcess(root, proposal, ports);

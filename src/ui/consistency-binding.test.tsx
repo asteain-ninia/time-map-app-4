@@ -3,6 +3,7 @@
 //   - ルートは処理を始めた時に読む。確定したコマンドは、ルートを入れ替えて取り消しでも元に戻る
 //   - 全部の年からの削除・存続期間の編集のコマンドも、ここで組み立てて実行する
 
+import { immediateSteps } from '../test-support/immediate-steps';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -573,7 +574,7 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
       snapshot: snapshotForDeletedFeature(seed.feature.id),
       anchorTime: timePointYear(1000),
       current: root,
-      ports: binding.ports,
+      ports: { ...binding.ports, applyResolutionSteps: immediateSteps(() => { return undefined; }) },
     });
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Processed);
     if (outcome.kind !== RELEASE_OUTCOME.Processed) return;

@@ -1,8 +1,9 @@
 // 地物を描くか、どう見せるかの判定（FR-113）。描画・当たり判定・検索が同じ判定を使う。
 
+import type { FeatureKind } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
 
-import { kindAxisOf, type DomainFeatureKind } from './axes';
+import { kindAxisOf } from './axes';
 import {
   emphasisActive,
   type FilterState,
@@ -12,7 +13,7 @@ import {
 /** 判定に使う、地物ごとの属性。 */
 export interface FeatureDisplayMeta {
   readonly id: FeatureId;
-  readonly kind: DomainFeatureKind;
+  readonly kind: FeatureKind;
   /** 階層の深さ（最上位は 0）。面でなければ `null`。 */
   readonly depth: number | null;
   /** 種別（「島国」「州」など利用者が付けるもの）。点・線・面の `kind` とは別。無ければ空文字。 */
