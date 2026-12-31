@@ -10,7 +10,7 @@ import { asAnchorId, asRingId } from '../../domain/ids';
 import { COLOR, freshIdPorts, squareLeaf } from '../../domain/knife/fixtures';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { prepareSplit } from '../../domain/knife/split-geometry';
 import { checkConsistency, serialize } from '../../domain/persistence';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 import { validateCandidate } from '../../domain/ring-edit';
@@ -83,7 +83,7 @@ function splitAlong(history: History<DomainRoot>, line: readonly WorldCoordinate
   const target = featuresAt(root, SPLIT).find((f) => f.id === EAST);
   if (target?.kind !== 'leaf') throw new Error('東の面が無い');
   const store = verticesAt(root, SPLIT);
-  const result = executeSplit(target, store, createOpenKnifeLine(line));
+  const result = prepareSplit(target, store, createOpenKnifeLine(line)).result;
   if (result === undefined) throw new Error('分けられない線');
   const ids = freshIdPorts();
   const proposal = splitOnScreen(root, SPLIT, {

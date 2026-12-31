@@ -8,7 +8,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import { POINT_LOCATION } from '../../domain/geometry/index';
 import { placedShortWay } from '../../domain/geo/long-edge';
-import { checkSplittable, executeSplit, ISLAND_PLACE, KNIFE_PHASE, pieceAreasKm2, placesFor, SPLIT_CHECK_STATUS, SPLIT_REJECT } from '../../domain/knife/index';
+import { checkSplittable, prepareSplit, ISLAND_PLACE, KNIFE_PHASE, pieceAreasKm2, placesFor, SPLIT_CHECK_STATUS, SPLIT_REJECT } from '../../domain/knife/index';
 import { CIRCLING_SPLIT_TEXT, SPLIT_REJECT_TEXT } from '../../domain/knife/messages';
 import { splitRefusalText } from '../../domain/knife/refusal-text';
 import { sameWorldLand } from '../../domain/world-ring/world-land';
@@ -59,7 +59,7 @@ describe('一周する分断線で、北側と南側の 2 つに分かれる', (
       const got = outlines(kindsOf(root, 'A'));
       expect(got.sort()).toEqual(outlines(kinds).sort());
       // 残すほうに選んだ側が、元の面のままになる。0 番が北側、1 番が南側である。
-      const result = executeSplit(a.feature, verticesAt(before, Y(1000)), lineOf(line, true))!;
+      const result = prepareSplit(a.feature, verticesAt(before, Y(1000)), lineOf(line, true)).result!;
       expect(sameWorldLand(result.pieces![inherit]!.world!, landAt(root, 'A')!)).toBe(true);
     }
   });
@@ -217,7 +217,7 @@ describe('決まった種の乱数で作った面と、一周する分断線', (
       const lands = piecesAt(root, 'A').map((id) => worldAreaKm2(landAt(root, id)!, GEO));
       const store = verticesAt(before, Y(1000));
       const target = featureByIdAt(before, Y(1000), F('A'))!;
-      pieceAreasKm2(executeSplit(target, store, lineOf(line, true))!, GEO).forEach((km2, k) => expect(km2 / lands[k]!).toBeCloseTo(1, 6));
+      pieceAreasKm2(prepareSplit(target, store, lineOf(line, true)).result!, GEO).forEach((km2, k) => expect(km2 / lands[k]!).toBeCloseTo(1, 6));
       if (seas.length === 0 && faces.length === 1) {
         expect(sameWorldLand(landAt(root, 'A')!, [{ outer: circlingRing(points, N), holes: [] }])).toBe(true);
       }

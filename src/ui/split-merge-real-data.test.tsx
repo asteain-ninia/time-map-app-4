@@ -22,7 +22,7 @@ import {
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../domain/knife/proposal';
-import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { parentNone, propertyInherit } from '../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/proposal';
 import { isParsed, parseManifest } from '../domain/persistence/boundary';
@@ -147,14 +147,14 @@ describe.skipIf(!existsSync(canonicalPath))('実データ — 分ける・結ぶ
       maxLat = Math.max(maxLat, body.coordinate.lat);
     }
     const midLat = (minLat + maxLat) / 2;
-    const result = executeSplit(
+    const result = prepareSplit(
       alruk,
       w3000.store,
       createOpenKnifeLine([
         { lon: minLon - 1, lat: midLat },
         { lon: maxLon + 1, lat: midLat },
       ]),
-    );
+    ).result;
     if (result === undefined) throw new Error('分けられない');
     const splitProposal = splitOnScreen(root, timePointYear(3000), {
       target: alruk,

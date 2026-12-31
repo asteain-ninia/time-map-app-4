@@ -33,7 +33,7 @@ import {
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../knife/proposal';
-import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../knife/split-geometry';
 import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
@@ -578,7 +578,7 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
         const a = w.features.find((f) => f.id === asFeatureId('A'));
         if (a?.kind !== 'leaf') throw new Error('A が居ない');
         const store = createVertexStore(w.vertices);
-        const result = executeSplit(a, store, createOpenKnifeLine([c(cutX, -1), c(cutX, 11)]));
+        const result = prepareSplit(a, store, createOpenKnifeLine([c(cutX, -1), c(cutX, 11)])).result;
         if (result === undefined) return;
         const proposal = splitOnScreen(root, timePointYear(t), {
           target: a,

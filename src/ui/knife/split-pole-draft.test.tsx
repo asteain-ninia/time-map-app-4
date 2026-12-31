@@ -18,7 +18,7 @@ import { POINT_LOCATION } from '../../domain/geometry/predicates';
 import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
 import { shapeCirclesWorld } from '../../domain/ring';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { KNIFE_PHASE, type KnifeState, checkSplittable, confirmedArea, createClosedKnifeLine, createInheritanceChoiceAt, createOpenKnifeLine, executeSplit, largestPieceIndex, pieceAreasKm2, smallestPieceIndex, SPLIT_CHECK_STATUS, SPLIT_REJECT, toEditProposal } from '../../domain/knife/index';
+import { KNIFE_PHASE, type KnifeState, checkSplittable, confirmedArea, createClosedKnifeLine, createInheritanceChoiceAt, createOpenKnifeLine, prepareSplit, largestPieceIndex, pieceAreasKm2, smallestPieceIndex, SPLIT_CHECK_STATUS, SPLIT_REJECT, toEditProposal } from '../../domain/knife/index';
 import { combineWorldAreas } from '../../domain/world-ring/world-area-ops';
 import { sameWorldLand, worldAreaOfPlanar, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
 import { developedArea, locateInWorldArea, oneTurnRings, ordinaryRing, worldAreaDeg2, worldAreaKm2, type WorldArea } from '../../domain/world-ring/world-ring';
@@ -52,7 +52,7 @@ function split(root: DomainRoot, at: readonly LonLat[], closed: boolean): Domain
   const check = checkSplittable(target, store, line);
   if (check.status !== SPLIT_CHECK_STATUS.Splittable) return check.reason;
   const proposal = splitOnScreen(root, Y(1000), {
-    target, store: store.byId, result: executeSplit(target, store, line)!, choice: createInheritanceChoiceAt(0),
+    target, store: store.byId, result: prepareSplit(target, store, line).result!, choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: createBasicAttributes('新', 0, 9999), color: target.color }, ids,
   });
   const result = createLiveKnifeBinding({ getRoot: () => root, ...ids }).startProcess(toEditProposal(proposal, Y(1000)));
@@ -88,7 +88,7 @@ function draftOf(root: DomainRoot, at: readonly LonLat[], closed: boolean) {
 /** 残す面を選ぶ画面へ進んだときの、分割の結果と、地図に描く番号の位置。 */
 function choosing(root: DomainRoot, at: readonly LonLat[], closed: boolean) {
   const line = lineOf(at, closed);
-  const result = executeSplit(featureByIdAt(root, Y(1000), F('A'))!, verticesAt(root, Y(1000)), line)!;
+  const result = prepareSplit(featureByIdAt(root, Y(1000), F('A'))!, verticesAt(root, Y(1000)), line).result!;
   const labels = buildKnifePrimitives({
     state: { phase: KNIFE_PHASE.ChoosingInheritor, targetId: F('A'), line, result, shownIsland: null, selectedIndex: 0 }, targetShape: undefined, zoom: 1,
   }).flatMap((p) => (p.kind === 'label' ? [createCoordinate(p.at.lon, p.at.lat)] : []));
@@ -242,7 +242,7 @@ describe('仮の線と片の下見', () => {
       for (const at of [triangle, twice]) {
         const root = make();
         const target = featureByIdAt(root, Y(1000), F('A')) as LeafFeature;
-        const result = executeSplit(target, verticesAt(root, Y(1000)), lineOf(at, true))!;
+        const result = prepareSplit(target, verticesAt(root, Y(1000)), lineOf(at, true)).result!;
         const shown = buildKnifePrimitives({
           state: { phase: KNIFE_PHASE.ChoosingInheritor, targetId: F('A'), line: lineOf(at, true), result, shownIsland: null, selectedIndex: 0 },
           targetShape: undefined, zoom: 1,

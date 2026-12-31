@@ -11,7 +11,7 @@ import { FEATURE_KIND, isAreaFeature, referencedVertexIds, withAttributes, withL
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type ShapeToolIdPorts, type VertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
-import { executeSplit } from '../domain/knife/split-geometry';
+import { prepareSplit } from '../domain/knife/split-geometry';
 import { MERGE_STATUS, parentNone, propertyNew, toMergeEditProposal } from '../domain/merge/index';
 import { checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../domain/persistence/index';
 import { DEFAULT_UI_SETTINGS } from '../domain/persistence/default-ui-settings';
@@ -411,7 +411,7 @@ function split(root: Root, id: FeatureId, year: number, step: number, horizontal
   const line = createOpenKnifeLine(horizontal
     ? [createCoordinate(min, cutting), createCoordinate(max, cutting)]
     : [createCoordinate(cutting, min), createCoordinate(cutting, max)]);
-  const divided = executeSplit(target, store, line);
+  const divided = prepareSplit(target, store, line).result;
   if (divided === undefined) return undefined;
   const ids = idsFor(root, step);
   const proposal = splitOnScreen(root, y(year), {

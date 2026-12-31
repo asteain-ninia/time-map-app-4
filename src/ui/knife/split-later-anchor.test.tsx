@@ -22,7 +22,7 @@ import { createLeafFeature, FEATURE_KIND, referencedVertexIds, type LeafFeature 
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { prepareSplit } from '../../domain/knife/split-geometry';
 import { CAL, projectOf } from '../../domain/persistence/fixtures';
 import type { FeatureHistory } from '../../domain/persistence/index';
 import { createShape, createTerritoryRing } from '../../domain/ring';
@@ -87,7 +87,7 @@ function splitP(root: DomainRoot): { state: DomainRoot; piece: string; conflicte
   const target = featuresAt(root, t).find((f) => f.id === asFeatureId('P'));
   if (target === undefined || target.kind !== FEATURE_KIND.Leaf) throw new Error('P が居ない');
   const store = verticesAt(root, t);
-  const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(-5, 10), createCoordinate(21, 10)]));
+  const result = prepareSplit(target, store, createOpenKnifeLine([createCoordinate(-5, 10), createCoordinate(21, 10)])).result;
   if (result === undefined) throw new Error('分けられない線');
   let n = 0;
   const ids = {

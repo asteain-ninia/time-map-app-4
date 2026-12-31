@@ -36,7 +36,6 @@ import {
 } from './decision';
 import {
   AFFILIATION_STATUS,
-  buildAffiliationProposal,
   buildAffiliationProposalForTargets,
   type AffiliationProposal,
   type BuildProposalOptions,
@@ -119,7 +118,7 @@ function opts(extra: Partial<BuildProposalOptions> = {}): BuildProposalOptions {
 /** 提案の次の状態のうち、記録には在るがその年に存在しない集約地物（下位領域が居ない）。 */
 const absentIds = (features: readonly Feature[]): string[] => absentAggregates(features).map((f) => String(f.id));
 
-function expectProposal(r: ReturnType<typeof buildAffiliationProposal>): AffiliationProposal {
+function expectProposal(r: ReturnType<typeof buildAffiliationProposalForTargets>): AffiliationProposal {
   if (r.status !== 'proposal') {
     throw new Error(`expected proposal, got rejected: ${JSON.stringify(r)}`);
   }
@@ -136,7 +135,7 @@ describe('受け入れ基準1: 単一フローで全操作種別 (対応表)', (
   it('割譲: 末端を別の既存上位領域へ (existing)', () => {
     // P(親A) ← child, P2(親B) を別に用意。child を A から B へ割譲。
     const features = [agg('A'), agg('B'), leaf('child', 'child', 0, 100, 'A')];
-    const r = buildAffiliationProposal(features, fid('child'), parentExisting(fid('B')), opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('child')], parentExisting(fid('B')), opts());
     const p = expectProposal(r);
     expect(parentOf(p.nextFeatures, 'child')).toBe(fid('B'));
   });
@@ -144,7 +143,7 @@ describe('受け入れ基準1: 単一フローで全操作種別 (対応表)', (
   it('帰属: 最上位の地物を既存上位領域の下へ (existing, top→nested)', () => {
     const features = [agg('A'), leaf('top', 'top', 0, 100)];
     expect((features[1] as Feature).parentId).toBeUndefined();
-    const r = buildAffiliationProposal(features, fid('top'), parentExisting(fid('A')), opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('top')], parentExisting(fid('A')), opts());
     const p = expectProposal(r);
     const moved = p.nextFeatures.find((f) => f.id === fid('top')) as Feature;
     expect(moved.parentId).toBe(fid('A'));
@@ -153,7 +152,7 @@ describe('受け入れ基準1: 単一フローで全操作種別 (対応表)', (
 
   it('独立: 対象を親なし＝最上位へ (none)', () => {
     const features = [agg('A'), leaf('child', 'child', 0, 100, 'A'), leaf('sib', 'sib', 0, 100, 'A')];
-    const r = buildAffiliationProposal(features, fid('child'), parentNone, opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('child')], parentNone, opts());
     const p = expectProposal(r);
     const moved = p.nextFeatures.find((f) => f.id === fid('child')) as Feature;
     expect(moved.parentId).toBeUndefined();
@@ -163,14 +162,14 @@ describe('受け入れ基準1: 単一フローで全操作種別 (対応表)', (
   it('直轄化: 中間集約を抜かして対象の上位領域へ (existing=祖父)', () => {
     // root ⊃ mid ⊃ leaf。leaf を root へ直接 (mid を抜かす)。
     const features = [agg('root'), agg('mid', 'mid', 0, 100, 'root'), leaf('leaf', 'leaf', 0, 100, 'mid')];
-    const r = buildAffiliationProposal(features, fid('leaf'), parentExisting(fid('root')), opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('leaf')], parentExisting(fid('root')), opts());
     const p = expectProposal(r);
     expect(parentOf(p.nextFeatures, 'leaf')).toBe(fid('root'));
   });
 
   it('独立: 集約地物そのものを最上位へ（下位領域は集約地物の下のまま）', () => {
     const features = [agg('U'), agg('A', 'A', 0, 100, 'U'), leaf('c1', 'c1', 0, 100, 'A'), leaf('o', 'o', 0, 100, 'U')];
-    const p = expectProposal(buildAffiliationProposal(features, fid('A'), parentNone, opts()));
+    const p = expectProposal(buildAffiliationProposalForTargets(features, [fid('A')], parentNone, opts()));
     expect(parentOf(p.nextFeatures, 'A')).toBeUndefined();
     expect(parentOf(p.nextFeatures, 'c1')).toBe(fid('A'));
     expect(absentIds(p.nextFeatures)).toEqual([]);
@@ -217,7 +216,7 @@ describe('受け入れ基準2: 新規上位領域作成サブフロー (FR-47)',
       { name: '自治領', kindLabel: '州' },
       { kind: CREATE_TERMINAL.ExistingTop, topId: fid('root') },
     );
-    const r = buildAffiliationProposal(features, fid('leaf'), decision, opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('leaf')], decision, opts());
     const p = expectProposal(r);
     expect(p.createdIds.length).toBe(1);
     const mid = p.createdIds[0] as FeatureId;
@@ -244,7 +243,7 @@ describe('受け入れ基準2: 新規上位領域作成サブフロー (FR-47)',
       },
     };
     void decision;
-    const r = buildAffiliationProposal(features, fid('leaf'), twoLevels, opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('leaf')], twoLevels, opts());
     const p = expectProposal(r);
     expect(p.createdIds.length).toBe(2);
     // leaf の親 = L1、L1 の親 = L2、L2 は最上位。
@@ -307,7 +306,7 @@ describe('受け入れ基準2: 新規上位領域作成サブフロー (FR-47)',
 describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)', () => {
   it('対象自身を新上位領域に指定すると拒否され状態不変', () => {
     const features = [leaf('a', 'a', 0, 100)];
-    const r = buildAffiliationProposal(features, fid('a'), parentExisting(fid('a')), opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('a')], parentExisting(fid('a')), opts());
     expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
     if (r.status === AFFILIATION_STATUS.Rejected) {
       expect(r.kind).toBe(AFFILIATION_REJECT.SameFeature);
@@ -323,7 +322,7 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
       agg('c', 'c', 0, 100, 'b'),
       leaf('gc', 'gc', 0, 100, 'c'),
     ];
-    const r = buildAffiliationProposal(features, fid('b'), parentExisting(fid('gc')), opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('b')], parentExisting(fid('gc')), opts());
     expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
     if (r.status === AFFILIATION_STATUS.Rejected) expect(r.kind).toBe(AFFILIATION_REJECT.Cycle);
   });
@@ -341,7 +340,7 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
     const features = [leaf('a', 'a', 3000, 3000), agg('b', 'b', 3400, 3400)];
     const forest = buildForest(features);
     expect(isLegalNewParent(forest, fid('a'), fid('b')).ok).toBe(true);
-    const r = buildAffiliationProposal(features, fid('a'), parentExisting(fid('b')), opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('a')], parentExisting(fid('b')), opts());
     const p = expectProposal(r);
     expect(parentOf(p.nextFeatures, 'a')).toBe(fid('b'));
   });
@@ -354,7 +353,7 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
       { name: '自治領' },
       { kind: CREATE_TERMINAL.ExistingTop, topId: fid('root') },
     );
-    const r = buildAffiliationProposal(features, fid('leaf'), decision, opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('leaf')], decision, opts());
     const p = expectProposal(r);
     const mid = p.nextFeatures.find((f) => f.id === parentOf(p.nextFeatures, 'leaf'));
     expect(mid?.parentId).toBe(fid('root'));
@@ -366,7 +365,7 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
       { name: '自治領' },
       { kind: CREATE_TERMINAL.ExistingTop, topId: fid('root') },
     );
-    const r = buildAffiliationProposal(features, fid('leaf'), decision, opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('leaf')], decision, opts());
     const p = expectProposal(r);
     const mid = p.createdIds[0] as FeatureId;
     expect(parentOf(p.nextFeatures, 'leaf')).toBe(mid);
@@ -375,13 +374,13 @@ describe('受け入れ基準3: 循環参照防止・存在期間整合 (FR-48)',
 
   it('許可候補算出と確定前検証が同一述語 (UI を経由しない直接呼び出しでも拒否)', () => {
     const features = [leaf('a', 'a', 0, 100), leaf('self-child', 'sc', 0, 100, 'a'), agg('a')];
-    // a の子 sc は候補から除外される。直接 buildAffiliationProposal でも拒否。
+    // a の子 sc は候補から除外される。直接 buildAffiliationProposalForTargets でも拒否。
     const forest = buildForest([agg('a'), leaf('sc', 'sc', 0, 100, 'a')]);
     expect(isLegalNewParent(forest, fid('a'), fid('sc')).ok).toBe(false); // 子は候補外。
     void features;
-    const r = buildAffiliationProposal(
+    const r = buildAffiliationProposalForTargets(
       [agg('a'), leaf('sc', 'sc', 0, 100, 'a')],
-      fid('a'),
+      [fid('a')],
       parentExisting(fid('sc')),
       opts(),
     );
@@ -425,7 +424,7 @@ describe('受け入れ基準4: 飛び地化を許容 (FR-49)', () => {
     const far1 = leaf('far1', 'far1', 0, 100);
     const child = leaf('child', 'child', 0, 100);
     const parent = agg('P');
-    const r = buildAffiliationProposal([far1, child, parent], fid('child'), parentExisting(fid('P')), opts());
+    const r = buildAffiliationProposalForTargets([far1, child, parent], [fid('child')], parentExisting(fid('P')), opts());
     expect(r.status).toBe('proposal'); // 拒否されない。
   });
 });
@@ -457,7 +456,7 @@ describe('新上位領域の種別制限: 点情報・線情報は親になれ�
 
   it('反例そのまま: leaf C を点情報 P へ直轄化 → throw せず ParentKind で拒否', () => {
     const { features, store } = pointLineFixture();
-    const r = buildAffiliationProposal(features, fid('C'), parentExisting(fid('P')), opts({ vertexStore: store }));
+    const r = buildAffiliationProposalForTargets(features, [fid('C')], parentExisting(fid('P')), opts({ vertexStore: store }));
     expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
     if (r.status === AFFILIATION_STATUS.Rejected) {
       expect(r.kind).toBe(AFFILIATION_REJECT.ParentKind);
@@ -468,7 +467,7 @@ describe('新上位領域の種別制限: 点情報・線情報は親になれ�
 
   it('線情報 Ln へ直轄化も同様に ParentKind で拒否', () => {
     const { features, store } = pointLineFixture();
-    const r = buildAffiliationProposal(features, fid('C'), parentExisting(fid('Ln')), opts({ vertexStore: store }));
+    const r = buildAffiliationProposalForTargets(features, [fid('C')], parentExisting(fid('Ln')), opts({ vertexStore: store }));
     expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
     if (r.status === AFFILIATION_STATUS.Rejected) {
       expect(r.kind).toBe(AFFILIATION_REJECT.ParentKind);
@@ -477,9 +476,9 @@ describe('新上位領域の種別制限: 点情報・線情報は親になれ�
 
   it('自治化 create→existing(点情報) も拒否 (中間集約を点の下に挿入させない)', () => {
     const { features, store } = pointLineFixture();
-    const r = buildAffiliationProposal(
+    const r = buildAffiliationProposalForTargets(
       features,
-      fid('C'),
+      [fid('C')],
       parentCreate({ name: 'mid' }, parentExisting(fid('P'))),
       opts({ vertexStore: store }),
     );
@@ -506,7 +505,7 @@ describe('新上位領域の種別制限: 点情報・線情報は親になれ�
 describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ・整合性 (FR-48/FR-94)', () => {
   it('集約地物を選ぶと、集約地物そのものが移る（下位領域は集約地物の下のまま）', () => {
     const features = [agg('A'), agg('B'), leaf('c1', 'c1', 0, 100, 'A'), leaf('c2', 'c2', 0, 100, 'A')];
-    const p = expectProposal(buildAffiliationProposal(features, fid('A'), parentExisting(fid('B')), opts()));
+    const p = expectProposal(buildAffiliationProposalForTargets(features, [fid('A')], parentExisting(fid('B')), opts()));
     expect(p.targetIds).toEqual([fid('A')]);
     expect(parentOf(p.nextFeatures, 'A')).toBe(fid('B'));
     expect(parentOf(p.nextFeatures, 'c1')).toBe(fid('A'));
@@ -573,7 +572,7 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
       movedIds: [fid('A')],
       dropped: [],
     });
-    const r = buildAffiliationProposal(features, fid('A'), parentExisting(fid('F')), opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('A')], parentExisting(fid('F')), opts());
     expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
     if (r.status !== AFFILIATION_STATUS.Rejected) return;
     expect(r.kind).toBe('parent-missing');
@@ -592,7 +591,7 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
       { name: '連邦' },
       { kind: CREATE_TERMINAL.ExistingTop, topId: fid('F') },
     );
-    const r = buildAffiliationProposal(features, fid('A'), decision, opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('A')], decision, opts());
     expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
     if (r.status !== AFFILIATION_STATUS.Rejected) return;
     expect(r.kind).toBe(AFFILIATION_REJECT.ParentMissing);
@@ -602,7 +601,7 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
 
   it('B432: すでに行き先の直下に居る断りは、対象と行き先の名前をどちらも出す', () => {
     const features = [agg('F', '連邦'), leaf('A', 'A国', 0, 100, 'F')];
-    const r = buildAffiliationProposal(features, fid('A'), parentExisting(fid('F')), opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('A')], parentExisting(fid('F')), opts());
     expect(r.status).toBe(AFFILIATION_STATUS.Rejected);
     if (r.status !== AFFILIATION_STATUS.Rejected) return;
     expect(r.kind).toBe('already-there');
@@ -628,7 +627,7 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     // grand ⊃ A ⊃ c。c を親なしへ。A は下位領域が居ない → 存在しない。grand も、存在する下位領域が居ない → 存在しない。
     // どちらの記録も消さず、書き換えない。
     const features = [agg('grand'), agg('A', 'A', 0, 100, 'grand'), leaf('c', 'c', 0, 100, 'A')];
-    const r = buildAffiliationProposal(features, fid('c'), parentNone, opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('c')], parentNone, opts());
     const p = expectProposal(r);
     expect(absentIds(p.nextFeatures)).toEqual(['grand', 'A']);
     expect(p.nextFeatures.map((f) => f.id)).toEqual([fid('grand'), fid('A'), fid('c')]);
@@ -637,7 +636,7 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
 
   it('確定後の状態が U08 の全不変条件を満たす', () => {
     const features = [agg('A'), agg('B'), leaf('c', 'c', 0, 100, 'A')];
-    const r = buildAffiliationProposal(features, fid('c'), parentExisting(fid('B')), opts());
+    const r = buildAffiliationProposalForTargets(features, [fid('c')], parentExisting(fid('B')), opts());
     const p = expectProposal(r);
     expect(validateHierarchy(standingInSlice(p.nextFeatures)).ok).toBe(true);
   });
@@ -650,9 +649,9 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     const c = squareLeaf('c', 5, 5, 0, 100, 'A');
     const features = [agg('A'), agg('B'), c.feature];
     const store = createVertexStore(c.vertices);
-    const r = buildAffiliationProposal(
+    const r = buildAffiliationProposalForTargets(
       features,
-      fid('c'),
+      [fid('c')],
       parentExisting(fid('B')),
       opts({ vertexStore: store }),
     );
@@ -669,9 +668,9 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
     const features = [agg('A'), agg('B'), c.feature];
     const emptyStore = createVertexStore([]); // c の頂点が無い。
 
-    const withStore = buildAffiliationProposal(
+    const withStore = buildAffiliationProposalForTargets(
       features,
-      fid('c'),
+      [fid('c')],
       parentExisting(fid('B')),
       opts({ vertexStore: emptyStore }),
     );
@@ -684,7 +683,7 @@ describe('受け入れ基準5: 移す地物・複数対象・単一アンドゥ�
   it('拒否時は入力データを破壊しない (部分適用なし)', () => {
     const features = [leaf('a', 'a', 0, 50), leaf('b', 'b', 100, 200)];
     const snapshot = JSON.stringify(features);
-    buildAffiliationProposal(features, fid('a'), parentExisting(fid('b')), opts());
+    buildAffiliationProposalForTargets(features, [fid('a')], parentExisting(fid('b')), opts());
     expect(JSON.stringify(features)).toBe(snapshot);
   });
 });
@@ -733,8 +732,8 @@ describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
   it('同一入力に同一結果 (純粋性)', () => {
     const features = [agg('A'), agg('B'), leaf('c', 'c', 0, 100, 'A')];
     const o = (): BuildProposalOptions => opts({ now: () => 5 });
-    const r1 = expectProposal(buildAffiliationProposal(features, fid('c'), parentExisting(fid('B')), o()));
-    const r2 = expectProposal(buildAffiliationProposal(features, fid('c'), parentExisting(fid('B')), o()));
+    const r1 = expectProposal(buildAffiliationProposalForTargets(features, [fid('c')], parentExisting(fid('B')), o()));
+    const r2 = expectProposal(buildAffiliationProposalForTargets(features, [fid('c')], parentExisting(fid('B')), o()));
     expect(r1.nextFeatures.map((f) => f.id)).toEqual(r2.nextFeatures.map((f) => f.id));
   });
 
@@ -763,9 +762,9 @@ describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
         const target = features.find((f) => f.id === leafTarget) as Feature;
         const dest = forest.roots.find((rid) => rid !== target.parentId);
         if (dest === undefined) return;
-        const r = buildAffiliationProposal(
+        const r = buildAffiliationProposalForTargets(
           features,
-          leafTarget,
+          [leafTarget],
           parentExisting(dest),
           opts({ now: () => 1 }),
         );
@@ -785,9 +784,9 @@ describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
         //     「対象自身=親」は末端でしか成立しないため、末端 ID を対象に選ぶ。
         const leafId = forest.leaves[0];
         if (leafId === undefined) return;
-        const selfR = buildAffiliationProposal(
+        const selfR = buildAffiliationProposalForTargets(
           features,
-          leafId,
+          [leafId],
           parentExisting(leafId),
           opts({ now: () => 1 }),
         );
@@ -798,9 +797,9 @@ describe('受け入れ基準7: 純粋性・種別ラベル非関与', () => {
         const parentWithChild = forest.roots.find((rid) => forest.childOf.has(rid));
         if (parentWithChild !== undefined) {
           const child = forest.childOf.get(parentWithChild) as FeatureId;
-          const cycleR = buildAffiliationProposal(
+          const cycleR = buildAffiliationProposalForTargets(
             features,
-            parentWithChild,
+            [parentWithChild],
             parentExisting(child),
             opts({ now: () => 1 }),
           );
@@ -865,7 +864,7 @@ describe('所属変更の後の下位領域は、所属だけで決まる', () =
       leaf('child', 'child', 0, 100, 'A'),
     ];
     const p = expectProposal(
-      buildAffiliationProposal(features, fid('child'), parentExisting(fid('B')), opts()),
+      buildAffiliationProposalForTargets(features, [fid('child')], parentExisting(fid('B')), opts()),
     );
     expect(childIdsIn(p.nextFeatures, fid('A'))).toEqual([fid('keep')]);
     expect(childIdsIn(p.nextFeatures, fid('B'))).toEqual([fid('child')]);
@@ -882,7 +881,7 @@ describe('所属変更の後の下位領域は、所属だけで決まる', () =
       { name: '自治領' },
       { kind: CREATE_TERMINAL.ExistingTop, topId: fid('root') },
     );
-    const p = expectProposal(buildAffiliationProposal(features, fid('leaf'), decision, opts()));
+    const p = expectProposal(buildAffiliationProposalForTargets(features, [fid('leaf')], decision, opts()));
     const mid = p.createdIds[0] as FeatureId;
     expect(childIdsIn(p.nextFeatures, mid)).toEqual([fid('leaf')]);
     expect(childIdsIn(p.nextFeatures, fid('root'))).toEqual([mid]);
@@ -908,7 +907,7 @@ describe('所属変更の後の下位領域は、所属だけで決まる', () =
       leaf('child', 'child', 0, 100, 'A'),
     ];
     const p = expectProposal(
-      buildAffiliationProposal(features, fid('child'), parentExisting(fid('B')), opts()),
+      buildAffiliationProposalForTargets(features, [fid('child')], parentExisting(fid('B')), opts()),
     );
     const project: DomainProject = {
       histories: [singleAnchorHistory('snap', p.nextFeatures, createVertexStore([]))],

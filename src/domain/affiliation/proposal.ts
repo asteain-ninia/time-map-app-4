@@ -294,16 +294,6 @@ export interface BuildProposalOptions {
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
 }
 
-/** 地物 1 つの {@link buildAffiliationProposalForTargets}。 */
-export function buildAffiliationProposal(
-  features: readonly Feature[],
-  targetId: FeatureId,
-  decision: ParentDecision,
-  options: BuildProposalOptions,
-): ProposalResult {
-  return buildAffiliationProposalForTargets(features, [targetId], decision, options);
-}
-
 /**
  * 移す地物の全部に、同じ上位領域を適用した案を作る。`create` の集約地物は 1 度だけ作り、全部をその
  * 下に置く（連邦化など）。移さない地物は {@link planMovedTargets} が外し、1 つも残らなければ理由を

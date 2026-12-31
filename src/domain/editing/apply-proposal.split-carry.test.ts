@@ -16,7 +16,7 @@ import {
 import {
   SPLIT_CHECK_STATUS,
   checkSplittable,
-  executeSplit,
+  prepareSplit,
   largestPieceIndex,
 } from '../knife/split-geometry';
 import { CAL, projectOf } from '../persistence/fixtures';
@@ -173,7 +173,7 @@ function splitAt(
   line: readonly WorldCoordinate[],
 ) {
   const { feature, store } = placed(root, targetId, year);
-  const result = executeSplit(feature, store, createOpenKnifeLine([...line]));
+  const result = prepareSplit(feature, store, createOpenKnifeLine([...line])).result;
   if (result === undefined) throw new Error('分けられない線');
   const proposal = splitOnScreen(root, timePointYear(year), {
     target: feature,
@@ -220,7 +220,7 @@ describe('分割 — 一直線上の元の頂点を片に戻す（継ぎ目の�
 
   it('executeSplit は、どの片にも無い元の頂点を、それが乗る片の辺へ戻す', () => {
     const store = createVertexStore(A_M_V);
-    const result = executeSplit(A_M, store, createOpenKnifeLine([c(5, -1), c(5, 11)]));
+    const result = prepareSplit(A_M, store, createOpenKnifeLine([c(5, -1), c(5, 11)])).result;
     if (result === undefined) throw new Error('分けられない線');
     const right = (result.pieces).find((p) => p.area.flat(2).some((q) => q.lon === 10));
     const ring = right!.area[0]![0]!;

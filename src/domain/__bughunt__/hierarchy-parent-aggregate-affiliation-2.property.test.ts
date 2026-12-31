@@ -11,7 +11,7 @@ import { buildForest, directChildIds } from '../hierarchy/forest';
 import { derivedDepths } from '../hierarchy/depth';
 import { resolveFeatureArea } from '../hierarchy/resolve-shape';
 import { areasEqualWithinTolerance } from '../hierarchy/fixtures-area-equality';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { parentExisting } from '../affiliation/decision';
 import { AFFILIATION_REJECT, isLegalNewParent } from '../affiliation/candidates';
 import { createIdGeneratorState } from '../id-generator';
@@ -67,9 +67,9 @@ describe(`affiliation — picker ⇔ confirm single-source (seed=${SEED3})`, () 
           const verdict = isLegalNewParent(forest, target, cand);
 
           const idState = createIdGeneratorState(0, st.idCounter);
-          const result = buildAffiliationProposal(
+          const result = buildAffiliationProposalForTargets(
             st.features,
-            target,
+            [target],
             parentExisting(cand),
             { idState, now: makeNow(1), vertexStore: st.store },
           );
@@ -312,9 +312,9 @@ describe(`affiliation — committed parent was always a listed candidate (seed=$
         if (directChildIds(forest, target).length > 0) return;
 
         const idState = createIdGeneratorState(0, st.idCounter);
-        const result = buildAffiliationProposal(
+        const result = buildAffiliationProposalForTargets(
           st.features,
-          target,
+          [target],
           parentExisting(parent),
           { idState, now: makeNow(1), vertexStore: st.store },
         );
@@ -559,9 +559,9 @@ describe(`affiliation — cycle attempts are always rejected (seed=${SEED4})`, (
         const d = descs[dWhich % descs.length]!;
 
         const idState = createIdGeneratorState(0, st.idCounter);
-        const result = buildAffiliationProposal(
+        const result = buildAffiliationProposalForTargets(
           st.features,
-          x.id,
+          [x.id],
           parentExisting(d),
           { idState, now: makeNow(1), vertexStore: st.store },
         );

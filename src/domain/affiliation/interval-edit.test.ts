@@ -7,7 +7,7 @@ import {
   applyAffiliationProposal,
   toAffiliationEditProposal,
 } from '../editing/apply-affiliation-proposal';
-import { buildAffiliationProposal } from './proposal';
+import { buildAffiliationProposalForTargets } from './proposal';
 import { parentExisting, parentNone } from './decision';
 
 import { resolveAt, changeStart, deleteAnchor, hasGapAfter, setEnd, type AnchorSeries } from '../anchor-series';
@@ -1355,7 +1355,7 @@ it('B518: 集約地物の先頭の歴史の錨の開始年を動かしても、�
     const at = y(year);
     const state = effectiveStateAt({ histories: h }, at, calendar);
     const intent = parent === null ? parentNone : parentExisting(fid(parent));
-    const proposal = buildAffiliationProposal(state.features, fid(id), intent, {
+    const proposal = buildAffiliationProposalForTargets(state.features, [fid(id)], intent, {
       idState: createIdGeneratorState(), now: () => 1, vertexStore: state.store,
     });
     if (proposal.status !== 'proposal') throw new Error('affiliation rejected');

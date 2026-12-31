@@ -12,7 +12,7 @@ import { FEATURE_KIND, withColor, type LeafFeature } from '../../domain/feature'
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId as fid, asRingId, asVertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { prepareSplit } from '../../domain/knife/split-geometry';
 import { toEditProposal, createInheritanceChoiceAt } from '../../domain/knife/proposal';
 import { collectRawIds } from '../../domain/project-ids';
 import { serialize, type DomainProject } from '../../domain/persistence';
@@ -148,7 +148,7 @@ describe('B587: 実際の確定の国どうしの塗り分け', () => {
     const before = project([...countryP(), hist('Q', [[1000, tint(box('Q', 10, 20), 1)]])]);
     const target = featuresAt(before, at).find((f) => f.id === fid('Q')) as LeafFeature;
     const store = verticesAt(before, at);
-    const split = executeSplit(target, store, createOpenKnifeLine([{ lon: 20, lat: -5 }, { lon: 20, lat: 15 }]))!;
+    const split = prepareSplit(target, store, createOpenKnifeLine([{ lon: 20, lat: -5 }, { lon: 20, lat: 15 }])).result!;
     const inherit = split.pieces!.findIndex(({ area }) => area.flat(2).some((p) => p.lon > 20));
     const ids = idPorts();
     const proposal = splitOnScreen(before, at, { target, store: store.byId, result: split, choice: createInheritanceChoiceAt(inherit),

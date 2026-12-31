@@ -14,7 +14,7 @@ import { createVertex, createVertexStore, type Vertex, type VertexStore } from '
 import { buildForest, directChildIds } from '../hierarchy/forest';
 import { isMultiPolygonValid, type GeoMultiPolygon, union, isOk } from '../geometry/index';
 import { createClosedKnifeLine, createOpenKnifeLine } from '../knife/knife-line';
-import { SPLIT_CHECK_STATUS, checkSplittable, executeSplit, smallestPieceIndex } from '../knife/split-geometry';
+import { SPLIT_CHECK_STATUS, checkSplittable, prepareSplit, smallestPieceIndex } from '../knife/split-geometry';
 import { assembleSplitProposal, createInheritanceChoiceAt } from '../knife/proposal';
 import { MERGE_STATUS, buildMergeProposal } from '../merge/proposal';
 import { parentNone, parentCreate, parentExisting, propertyNew, propertyInherit } from '../merge/decision';
@@ -209,7 +209,7 @@ describe('split geometry invariants (fast-check, seed=1001)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 2. Metamorphic: executeSplit == checkSplittable (idempotent re-validation)
+// 2. Metamorphic: prepareSplit(...).result == checkSplittable (idempotent re-validation)
 // ---------------------------------------------------------------------------
 
 describe('metamorphic: split determinism + smallestPieceIndex', () => {
@@ -223,7 +223,7 @@ describe('metamorphic: split determinism + smallestPieceIndex', () => {
           createCoordinate(cutX, h + 5),
         ]);
         const check = checkSplittable(feature, store, line);
-        const exec = executeSplit(feature, store, line);
+        const exec = prepareSplit(feature, store, line).result;
         if (check.status !== SPLIT_CHECK_STATUS.Splittable) {
           expect(exec).toBeUndefined();
           return;
@@ -1582,7 +1582,7 @@ describe('seed=21003 — smallestPieceIndex-driven inheritance keeps the SMALLER
           createCoordinate(cutX, -5),
           createCoordinate(cutX, h + 5),
         ]);
-        const exec = executeSplit(feature, store, line);
+        const exec = prepareSplit(feature, store, line).result;
         if (exec === undefined) return;
 
         // The FR-93 preview hint — the real value the UI seeds the choice with.

@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { parentExisting } from '../affiliation/decision';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type LeafFeature } from '../feature';
@@ -99,9 +99,9 @@ function affiliate(
   child: BuiltLeaf,
 ): { dd: LeafFeature; store: VertexStore; childArea: GeoMultiPolygon } {
   const store = createVertexStore([...parent.vertices, ...child.vertices]);
-  const r = buildAffiliationProposal(
+  const r = buildAffiliationProposalForTargets(
     [parent.feature, child.feature],
-    child.feature.id,
+    [child.feature.id],
     parentExisting(parent.feature.id),
     { idState: createIdGeneratorState(), now: () => 1000, vertexStore: store },
   );

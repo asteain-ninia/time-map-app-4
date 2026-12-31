@@ -22,7 +22,7 @@ import {
   SPLIT_CHECK_STATUS,
   SPLIT_REJECT,
   checkSplittable,
-  executeSplit,
+  prepareSplit,
   splitsIntoManyPieces,
   type SplitCheckResult,
 } from './split-geometry';
@@ -63,7 +63,7 @@ describe('V10 ① 南北に分ける — 実データのアルラーク国を水
     expect(Math.abs(sum - ALRUK_AREA) / ALRUK_AREA).toBeLessThan(1e-6);
     // どの片も 1 枚の多角形（延長が別の場所を切った「飛び地付きの片」が混ざらない）。
     for (const p of pieces) expect(p.length).toBe(1);
-    expect(executeSplit(feature, store, line)).toBeDefined();
+    expect(prepareSplit(feature, store, line).result).toBeDefined();
   });
 });
 
@@ -76,7 +76,7 @@ describe('V10 ② 東西に分ける — 実データのアルラーク国を垂
     const sum = pieces.reduce((acc, p) => acc + planarArea(p), 0);
     expect(Math.abs(sum - ALRUK_AREA) / ALRUK_AREA).toBeLessThan(1e-6);
     for (const p of pieces) expect(p.length).toBe(1);
-    expect(executeSplit(feature, store, line)).toBeDefined();
+    expect(prepareSplit(feature, store, line).result).toBeDefined();
   });
 });
 

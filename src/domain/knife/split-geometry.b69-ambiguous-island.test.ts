@@ -4,7 +4,7 @@ import type { GeoPolygon } from '../geometry/types';
 import { QUANTIZE_SCALE, toCell } from '../geometry/quantize';
 import { coord, leaf, store, territory } from '../ring-edit/fixtures';
 import { createClosedKnifeLine } from './knife-line';
-import { executeSplit } from './split-geometry';
+import { prepareSplit } from './split-geometry';
 
 // 経度 0 度・緯度 1 度を原点とする目盛りの整数。島は半目盛り²の正の面積を持つ。
 // x−110y は島で 0〜1、隣の帯で 21〜22。刃の全頂点では 2 以上なので島には触れない。
@@ -25,7 +25,7 @@ function split(stripShift: number) {
     const { lon, lat } = at(cell);
     return [id(i, j), lon, lat];
   })));
-  return executeSplit(target, vertices, createClosedKnifeLine(CUT.map(at)));
+  return prepareSplit(target, vertices, createClosedKnifeLine(CUT.map(at))).result;
 }
 
 /** この材料の穴のない凸多角形を、頂点列の始点・向きによらず見分ける。 */

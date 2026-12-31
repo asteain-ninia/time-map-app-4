@@ -81,7 +81,6 @@ import {
   type VertexStore,
 } from '../vertex';
 import {
-  buildAffiliationProposal,
   buildAffiliationProposalForTargets,
   type AffiliationProposal,
   type ProposalResult,
@@ -1062,7 +1061,7 @@ describe(`U08 deep / multi-level forests (seed=${SEED2})`, () => {
 // Sections 1-5 drive a HAND-BUILT valid model: they never call the real U28
 // 所属変更 (affiliation) flow that actually re-parents features, generates new
 // intermediate aggregates, auto-prunes emptied aggregates, and re-syncs
-// direct children. THAT pipeline (buildAffiliationProposal / buildProposalForLeaves /
+// direct children. THAT pipeline (buildAffiliationProposalForTargets / buildProposalForLeaves /
 // sweepAndPruneAnchor) is where parent/aggregate/union
 // bugs would actually live. Here we:
 //   - build a random valid forest,
@@ -1231,20 +1230,20 @@ function applyAffCmd(
       const parent = pick(allIds, cmd.parentWhich);
       if (target === undefined || parent === undefined) return undefined;
       const decision: ParentDecision = parentExisting(parent);
-      result = buildAffiliationProposal(features, target, decision, opts);
+      result = buildAffiliationProposalForTargets(features, [target], decision, opts);
       break;
     }
     case 'none': {
       const target = pick(allIds, cmd.targetWhich);
       if (target === undefined) return undefined;
-      result = buildAffiliationProposal(features, target, parentNone, opts);
+      result = buildAffiliationProposalForTargets(features, [target], parentNone, opts);
       break;
     }
     case 'createNewTop': {
       const target = pick(allIds, cmd.targetWhich);
       if (target === undefined) return undefined;
       const decision: ParentDecision = parentCreate({ name: 'new-top' }, parentNone);
-      result = buildAffiliationProposal(features, target, decision, opts);
+      result = buildAffiliationProposalForTargets(features, [target], decision, opts);
       break;
     }
     case 'createUnderExisting': {
@@ -1252,7 +1251,7 @@ function applyAffCmd(
       const top = pick(allIds, cmd.parentWhich);
       if (target === undefined || top === undefined) return undefined;
       const decision: ParentDecision = parentCreate({ name: 'mid' }, parentExisting(top));
-      result = buildAffiliationProposal(features, target, decision, opts);
+      result = buildAffiliationProposalForTargets(features, [target], decision, opts);
       break;
     }
     case 'federate': {
@@ -1446,7 +1445,7 @@ describe(`U08 直轄化 → FR-37 直轄領自動生成 regression (seed=${SEED_
     expect(aggAreaBefore.status).toBe('ok');
     expect(leaf2FootprintBefore.status).toBe('ok');
 
-    const result = buildAffiliationProposal(features, leaf3, parentExisting(leaf2), {
+    const result = buildAffiliationProposalForTargets(features, [leaf3], parentExisting(leaf2), {
       idState: createIdGeneratorState(0, 1000),
       now: makeNow(1),
       vertexStore: vstore,
@@ -1504,9 +1503,9 @@ describe(`U08 直轄化 → FR-37 直轄領自動生成 regression (seed=${SEED_
     const aggAreaBefore = resolveFeatureArea(before, vstore, aggId);
     const leaf2FootprintBefore = resolveFeatureArea(before, vstore, leaf2);
 
-    const result = buildAffiliationProposal(
+    const result = buildAffiliationProposalForTargets(
       features,
-      leaf3,
+      [leaf3],
       parentCreate({ name: 'mid' }, parentExisting(leaf2)),
       {
         idState: createIdGeneratorState(0, 2000),

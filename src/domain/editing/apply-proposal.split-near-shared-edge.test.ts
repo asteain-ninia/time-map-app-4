@@ -22,7 +22,7 @@ import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { freshIdPorts } from '../knife/fixtures';
 import { createClosedKnifeLine, createOpenKnifeLine } from '../knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
-import { executeSplit, largestPieceIndex, type SplitResult } from '../knife/split-geometry';
+import { prepareSplit, largestPieceIndex, type SplitResult } from '../knife/split-geometry';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { checkConsistency } from '../persistence/consistency';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHistory } from '../persistence/fixtures';
@@ -155,7 +155,7 @@ function splitWest(
   if (west?.kind !== 'leaf') throw new Error('西の面が無い');
   const store = createVertexStore(w.vertices);
   const knife = options.closed === true ? createClosedKnifeLine([...line]) : createOpenKnifeLine([...line]);
-  const result = executeSplit(west, store, knife);
+  const result = prepareSplit(west, store, knife).result;
   if (result === undefined) throw new Error('分けられない線');
   const proposal = splitOnScreen(root, T, {
     target: west,

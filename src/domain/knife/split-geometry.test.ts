@@ -12,7 +12,7 @@ import {
   checkSplittable,
   collectOpenPieces,
   splitIntoChords,
-  executeSplit,
+  prepareSplit,
   largestPieceIndex,
   pieceAreasKm2,
   smallestPieceIndex,
@@ -378,7 +378,7 @@ describe('executeSplit — mid-edge ENDPOINT contact is a 共有辺途中切断�
   it('records a cut where a cut-line VERTEX lands partway along an existing edge', () => {
     const { feature, store } = unitSquare();
     // 分断線の折れ曲がりが下辺の途中に接するため、辺を共有する相手にも頂点が要る。
-    const result = executeSplit(feature, store, createOpenKnifeLine([c(3, 15), c(5, 0), c(7, 15)]));
+    const result = prepareSplit(feature, store, createOpenKnifeLine([c(3, 15), c(5, 0), c(7, 15)])).result;
     expect(result).toBeDefined();
     if (!result) return;
     const bottomCut = result.edgeCuts.find(
@@ -391,7 +391,7 @@ describe('executeSplit — mid-edge ENDPOINT contact is a 共有辺途中切断�
     const { feature, store } = unitSquare();
     // Diagonal through corner (0,0): the corner contact is an Endpoint AT an existing
     // vertex — no new node needed, so (0,0) must not appear as an edge cut.
-    const result = executeSplit(feature, store, createOpenKnifeLine([c(-5, -5), c(8, 15)]));
+    const result = prepareSplit(feature, store, createOpenKnifeLine([c(-5, -5), c(8, 15)])).result;
     expect(result).toBeDefined();
     if (!result) return;
     const cornerCut = result.edgeCuts.find(
@@ -404,7 +404,7 @@ describe('executeSplit — mid-edge ENDPOINT contact is a 共有辺途中切断�
     const { feature, store } = unitSquare();
     // 下辺との交点だけが丸めで既存の角と重なるように、分断線をわずかに傾ける。
     const line = createOpenKnifeLine([c(-1, -2), c(1, 2.0000001), c(6, 15)]);
-    const result = executeSplit(feature, store, line);
+    const result = prepareSplit(feature, store, line).result;
     expect(result).toBeDefined();
     if (!result) return;
     const cornerCut = result.edgeCuts.find(
@@ -458,7 +458,7 @@ describe('executeSplit produces 共有辺途中切断点情報 (FR-95)', () => {
     // Vertical cut at x=5 crosses the bottom edge (0,0)-(10,0) at (5,0) and the
     // top edge (10,10)-(0,10) at (5,10) — both mid-edge crossings.
     const line = createOpenKnifeLine([c(5, -5), c(5, 15)]);
-    const result = executeSplit(feature, store, line);
+    const result = prepareSplit(feature, store, line).result;
     expect(result).toBeDefined();
     if (result) {
       expect(result.edgeCuts.length).toBe(2);
@@ -474,11 +474,11 @@ describe('executeSplit produces 共有辺途中切断点情報 (FR-95)', () => {
 
   it('has no edge cuts for a closed cut line', () => {
     const { feature, store } = unitSquare();
-    const result = executeSplit(
+    const result = prepareSplit(
       feature,
       store,
       createClosedKnifeLine([c(3, 3), c(7, 3), c(7, 7), c(3, 7)]),
-    );
+    ).result;
     expect(result).toBeDefined();
     if (result) expect(result.edgeCuts.length).toBe(0);
   });
@@ -488,7 +488,7 @@ describe('executeSplit / smallestPieceIndex', () => {
   it('re-validates and returns the same two sides (教訓5.26)', () => {
     const { feature, store } = unitSquare();
     const line = createOpenKnifeLine([c(3, -5), c(3, 15)]); // off-center → asymmetric
-    const result = executeSplit(feature, store, line);
+    const result = prepareSplit(feature, store, line).result;
     expect(result).toBeDefined();
     if (result) {
       const smaller = smallestPieceIndex(result, KNIFE_TEST_GEO);
@@ -500,7 +500,7 @@ describe('executeSplit / smallestPieceIndex', () => {
 
   it('returns undefined for a non-splittable input', () => {
     const { feature, store } = unitSquare();
-    expect(executeSplit(feature, store, createOpenKnifeLine([c(-5, -5), c(15, -5)]))).toBeUndefined();
+    expect(prepareSplit(feature, store, createOpenKnifeLine([c(-5, -5), c(15, -5)])).result).toBeUndefined();
   });
 });
 
@@ -548,7 +548,7 @@ function splitProposalVertexIds(
   store: ReturnType<typeof squareLeaf>['store'],
   line: ReturnType<typeof createOpenKnifeLine>,
 ): ReadonlySet<string> {
-  const result = executeSplit(feature, store, line);
+  const result = prepareSplit(feature, store, line).result;
   if (result === undefined) throw new Error('切れない');
   const proposal = assembleSplitProposal({
     target: feature,
@@ -678,7 +678,7 @@ describe.each([0, 0.1, 0.3])(
   (flattening) => {
     it('既定の継承先と小さい方の枠が、板に出す面積の大小と同じ', () => {
       const { feature, store } = squareLeaf('k', [c(0, 0), c(10, 0), c(10, 80), c(0, 80)]);
-      const res = executeSplit(feature, store, createOpenKnifeLine([c(-5, 35), c(15, 35)]));
+      const res = prepareSplit(feature, store, createOpenKnifeLine([c(-5, 35), c(15, 35)])).result;
       expect(res).toBeDefined();
       const geo = createGeoParams(40075, flattening);
       const pieces = res!.pieces;
@@ -709,7 +709,7 @@ describe('B312: 同じ面積の片の既定は一直線上の頂点の位置で�
       c(collinearLon, 15),
       c(0, 15),
     ]);
-    const res = executeSplit(feature, store, createOpenKnifeLine([c(cutLon, -5), c(cutLon, 20)]));
+    const res = prepareSplit(feature, store, createOpenKnifeLine([c(cutLon, -5), c(cutLon, 20)])).result;
     expect(res).toBeDefined();
     return res!;
   };

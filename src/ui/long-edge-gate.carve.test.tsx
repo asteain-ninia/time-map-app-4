@@ -14,7 +14,7 @@ import { FEATURE_KIND } from '../domain/feature';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
-import { executeSplit } from '../domain/knife/split-geometry';
+import { prepareSplit } from '../domain/knife/split-geometry';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
 import { createLiveDrillBinding, createLiveKnifeBinding } from './consistency-binding';
@@ -76,7 +76,7 @@ function split(root: DomainRoot, owner: string, year: number, line: readonly At[
   const target = featuresAt(root, t).find((f) => f.id === F(owner));
   if (target === undefined || target.kind !== FEATURE_KIND.Leaf) throw new Error(`${owner} が居ない`);
   const store = verticesAt(root, t);
-  const result = executeSplit(target, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat))));
+  const result = prepareSplit(target, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat)))).result;
   if (result?.pieces === undefined) throw new Error('分けられない線');
   const holds = (piece: (typeof result.pieces)[number]): boolean =>
     piece.area.flat(2).some((q) => q.lon === bornHolds[0] && q.lat === bornHolds[1]);

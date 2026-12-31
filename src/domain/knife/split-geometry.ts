@@ -1819,18 +1819,6 @@ export function computeCirclingEdgeCuts(
   return cuts;
 }
 
-/**
- * 分割する。{@link checkSplittable} と同じ検査をもう一度行い、通れば片と切り口を返す。
- * 通らなければ undefined。
- */
-export function executeSplit(
-  target: Feature,
-  store: VertexStore,
-  line: KnifeLine,
-): SplitResult | undefined {
-  return prepareSplit(target, store, line).result;
-}
-
 /** 同じ同期処理の中で検査した幾何結果をそのまま使う。 */
 export function prepareSplit(target: Feature, store: VertexStore, line: KnifeLine):
   | { readonly check: Extract<SplitCheckResult, { status: typeof SPLIT_CHECK_STATUS.NotSplittable }>; readonly result: undefined }

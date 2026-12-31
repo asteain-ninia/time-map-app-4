@@ -6,7 +6,7 @@ import { withLeafShape } from '../feature';
 import { createShape, createTerritoryRing } from '../ring';
 import { createVertexStore } from '../vertex';
 import { createClosedKnifeLine, createOpenKnifeLine } from './knife-line';
-import { checkSplittable, executeSplit, SPLIT_CHECK_STATUS, type SplitSide } from './split-geometry';
+import { checkSplittable, prepareSplit, SPLIT_CHECK_STATUS, type SplitSide } from './split-geometry';
 import { squareLeaf } from './fixtures';
 
 const COAST = [[-55, 45], [-162, 30.8997], [-162, 60], [-55, 60]] as const;
@@ -35,12 +35,12 @@ const closed = (points: readonly (readonly [number, number])[]) => createClosedK
 
 const expectRefused = (t: ReturnType<typeof target>, line: ReturnType<typeof closed>) => {
   expect(checkSplittable(t.feature, t.store, line)).toMatchObject({ status: SPLIT_CHECK_STATUS.NotSplittable, reason: 'too-thin' });
-  expect(executeSplit(t.feature, t.store, line)).toBeUndefined();
+  expect(prepareSplit(t.feature, t.store, line).result).toBeUndefined();
 };
 function split(t: ReturnType<typeof target>, line: ReturnType<typeof closed>): readonly SplitSide[] {
   const check = checkSplittable(t.feature, t.store, line);
   expect(check.status).toBe(SPLIT_CHECK_STATUS.Splittable);
-  const result = executeSplit(t.feature, t.store, line);
+  const result = prepareSplit(t.feature, t.store, line).result;
   expect(result).toBeDefined();
   if (check.status !== SPLIT_CHECK_STATUS.Splittable || result === undefined) throw new Error('分割できない');
   expect(result.pieces).toEqual(check.pieces);
@@ -123,7 +123,7 @@ it('複数の外周を持つ面を開いた分断線で分ける従来の経路�
   };
   const line = createOpenKnifeLine([c(-1, -0.9999999), c(2, 2.0000001)]);
   expect(checkSplittable(t.feature, t.store, line).status).toBe(SPLIT_CHECK_STATUS.Splittable);
-  expect(executeSplit(t.feature, t.store, line)).toBeDefined();
+  expect(prepareSplit(t.feature, t.store, line).result).toBeDefined();
 });
 
 describe('世界を一周する分断線にも、同じ決まりを使う', () => {

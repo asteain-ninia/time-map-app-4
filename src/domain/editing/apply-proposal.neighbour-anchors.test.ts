@@ -20,7 +20,7 @@ import {
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../knife/proposal';
-import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../knife/split-geometry';
 import { parentNone, propertyNew } from '../merge/decision';
 import { makeIdPorts } from '../merge/fixtures';
 // 角の id を必ず作り直す条件を渡すので、画面と同じ判定を渡す `mergeOnScreen` は使わない（下の `mergeAt`）。
@@ -109,7 +109,7 @@ function splitAt(root: DomainProject, targetId: string, year: number, line: read
   const feature = world.features.find((f) => f.id === asFeatureId(targetId));
   if (feature?.kind !== 'leaf') throw new Error(`${targetId} が居ない`);
   const store = createVertexStore(world.vertices);
-  const result = executeSplit(feature, store, createOpenKnifeLine([...line]));
+  const result = prepareSplit(feature, store, createOpenKnifeLine([...line])).result;
   if (result === undefined) throw new Error('分けられない線');
   const proposal = splitOnScreen(root, timePointYear(year), {
     target: feature,

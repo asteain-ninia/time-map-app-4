@@ -10,7 +10,6 @@ import {
   computeCirclingEdgeCuts,
   confirmedArea,
   divideOnOneTurn,
-  executeSplit,
   largestPieceIndex,
   piecesKeepOutline,
   prepareSplit,
@@ -332,7 +331,7 @@ describe('切り口と輪郭の一致', () => {
   });
   it('日付変更線をまたぐ面の切り口は、180度の点として返る', () => {
     const { feature, vertices } = face([box(170, -170, 0, 10)]);
-    const result = executeSplit(feature, vertices, createOpenKnifeLine(drawn([[180, -1], [180, 11]])))!;
+    const result = prepareSplit(feature, vertices, createOpenKnifeLine(drawn([[180, -1], [180, 11]]))).result!;
     expect(
       result.edgeCuts.map(({ edgeStartIndex, coordinate }) => `${edgeStartIndex}:${coordinate.lon},${coordinate.lat}`).sort(),
     ).toEqual(['0:180,0', '2:180,10']);
@@ -364,7 +363,7 @@ describe('島と引き継ぎ先', () => {
   });
   it('延ばした先で切れたときは、その印が付く', () => {
     const { feature, vertices } = faceWithHole([box(20, 26, 0, 6), box(0, 12, -4, 10)], box(22, 24, 2, 4));
-    const result = executeSplit(feature, vertices, createOpenKnifeLine(drawn([[23, 3], [-1, 3]])))!;
+    const result = prepareSplit(feature, vertices, createOpenKnifeLine(drawn([[23, 3], [-1, 3]]))).result!;
     expect(result.cutsBeyondLine).toBe(true);
   });
 
@@ -376,7 +375,7 @@ describe('島と引き継ぎ先', () => {
 
   it('島の行き先を変えても、既定の引き継ぎ先は切った土地の大きさで決まる', () => {
     const { feature, vertices } = face([box(0, 10, 0, 10), box(20, 50, 0, 30)]);
-    const result = executeSplit(feature, vertices, createOpenKnifeLine(drawn([[3, -1], [3, 11]])))!;
+    const result = prepareSplit(feature, vertices, createOpenKnifeLine(drawn([[3, -1], [3, 11]]))).result!;
     const inherit = largestPieceIndex(result, createGeoParams(40075, 0));
     expect(inherit).toBe(1);
     const moved = arrangeIslands(result, inherit, new Map([[0, ISLAND_PLACE.New]]));
@@ -384,7 +383,7 @@ describe('島と引き継ぎ先', () => {
   });
   it('外周が1つの面でも、延ばした先で切れた印が付く', () => {
     const { feature, vertices } = faceWithHole([box(0, 12, -4, 10)], box(4, 6, 2, 4));
-    const result = executeSplit(feature, vertices, createOpenKnifeLine(drawn([[5, 3], [-1, 3]])))!;
+    const result = prepareSplit(feature, vertices, createOpenKnifeLine(drawn([[5, 3], [-1, 3]]))).result!;
     expect(result.cutsBeyondLine).toBe(true);
     expect(result.outlines).toBeUndefined();
   });

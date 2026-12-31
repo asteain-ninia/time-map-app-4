@@ -7,7 +7,7 @@ import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { parentExisting, parentNone } from '../affiliation/decision';
 import { parentAbsenceWithin, upcomingParentAbsence } from '../affiliation/parent-carry';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { MERGE_STATUS, toMergeEditProposal } from '../merge/proposal';
 import { propertyInherit } from '../merge/decision';
 import { createAggregateFeature } from '../feature';
@@ -104,7 +104,7 @@ describe('親が後の年に終わる相手への所属変更・結ぶ', () => {
   it('所属変更: 親が居る年は親の下、親が終わった年からは最上位になり、読み込みの検査が通る', () => {
     const root = project();
     const features = featuresAtYear(root, AT);
-    const r = buildAffiliationProposal(features, asFeatureId('A'), parentExisting(asFeatureId('P')), {
+    const r = buildAffiliationProposalForTargets(features, [asFeatureId('A')], parentExisting(asFeatureId('P')), {
       idState: createIdGeneratorState(0, 0),
       now: () => 1,
       vertexStore: createVertexStore(verticesAtYear(root, AT)),
@@ -157,7 +157,7 @@ describe('親が途切れて再び現れ、しかも親が祖父の下に居る'
   it('所属変更: 居ない区間だけ最上位、再び現れた年からは上位領域へ戻る。前からの下位領域 C と、祖父の下位領域は変わらない', () => {
     const root = projectWithNestedParent();
     const features = featuresAtYear(root, AT);
-    const r = buildAffiliationProposal(features, asFeatureId('A'), parentExisting(asFeatureId('P')), {
+    const r = buildAffiliationProposalForTargets(features, [asFeatureId('A')], parentExisting(asFeatureId('P')), {
       idState: createIdGeneratorState(0, 0),
       now: () => 1,
       vertexStore: createVertexStore(verticesAtYear(root, AT)),
@@ -458,7 +458,7 @@ describe('親が後の年に居なくなる予告は、移した後の親の存�
       .join(',');
 
   function moveAUnderP(root: DomainProject): DomainProject {
-    const r = buildAffiliationProposal(featuresAtYear(root, AT), asFeatureId('A'), parentExisting(asFeatureId('P')), {
+    const r = buildAffiliationProposalForTargets(featuresAtYear(root, AT), [asFeatureId('A')], parentExisting(asFeatureId('P')), {
       idState: createIdGeneratorState(0, 0),
       now: () => 1,
       vertexStore: createVertexStore(verticesAtYear(root, AT)),

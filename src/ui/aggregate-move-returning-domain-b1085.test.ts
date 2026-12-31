@@ -17,7 +17,7 @@ import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
-import { executeSplit } from '../domain/knife/split-geometry';
+import { prepareSplit } from '../domain/knife/split-geometry';
 import { projectsEqual, serialize, type FeatureHistory } from '../domain/persistence/serialize';
 import { defaultDirectDomainName } from '../domain/promotion/direct-domain';
 import { collectRawIds } from '../domain/project-ids';
@@ -450,7 +450,7 @@ function splitSource(root: DomainRoot): { state: DomainRoot; piece: string } {
   const target = at(root, 'D', t);
   if (target?.kind !== 'leaf') throw new Error('分割元がない');
   const store = verticesAt(root, t);
-  const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(8, -1), createCoordinate(8, 5)]));
+  const result = prepareSplit(target, store, createOpenKnifeLine([createCoordinate(8, -1), createCoordinate(8, 5)])).result;
   if (result === undefined) throw new Error('分割できない');
   const left = result.pieces.findIndex((p) => p.area.flat(2).some((v) => v.lon < 8));
   expect(left).toBeGreaterThanOrEqual(0);

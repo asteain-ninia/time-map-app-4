@@ -13,7 +13,7 @@ import { referencedVertexIds, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
   checkSplittable,
-  executeSplit,
+  prepareSplit,
   pieceAreasKm2,
   SPLIT_CHECK_STATUS,
   SPLIT_REJECT,
@@ -357,7 +357,7 @@ describe('世界を一周する輪郭を持つ面の分割', () => {
     const inherit = pieces.status === SPLIT_CHECK_STATUS.Splittable
       ? pieces.pieces!.findIndex(({ world }) => world!.some(({ outer }) => outer.kind === 'circling')) : -1;
     const store = createVertexStore(a.vertices);
-    const areas = pieceAreasKm2(executeSplit(a.feature, store, lineOf(line, closed))!, EARTH);
+    const areas = pieceAreasKm2(prepareSplit(a.feature, store, lineOf(line, closed)).result!, EARTH);
     const whole = shapeAreaKm2(a.feature.shape, (id) => getVertex(store, id)?.coordinate, EARTH);
     expect(areas.reduce((sum, km2) => sum + km2, 0) / whole).toBeCloseTo(1, 6);
     const root = split(before, 'A', line, { closed, inherit: Math.max(0, inherit) });

@@ -12,7 +12,7 @@ import { createGeoParams } from '../../domain/geo/geo-params';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
-import { executeSplit, largestPieceIndex } from '../../domain/knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../../domain/knife/split-geometry';
 import { detectUnsharedSeamInconsistencies } from '../../domain/persistence/consistency';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { createLiveDrillBinding, createLiveKnifeBinding } from '../consistency-binding';
@@ -75,7 +75,7 @@ describe('先頭の片から半周離れた片の切り口', () => {
     const root = world();
     const target = leafAt(root, '国');
     const store = verticesAt(root, AT);
-    const result = executeSplit(target, store, createOpenKnifeLine(line.map(([x, y]) => createCoordinate(x, y))))!;
+    const result = prepareSplit(target, store, createOpenKnifeLine(line.map(([x, y]) => createCoordinate(x, y)))).result!;
     const ids = idPorts();
     const choice = createInheritanceChoiceAt(largestPieceIndex(result, createGeoParams(40075, 0)));
     const split = splitOnScreen(root, AT, { target, store: store.byId, result, choice, nonInherited: NEW, ids });

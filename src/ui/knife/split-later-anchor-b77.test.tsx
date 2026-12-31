@@ -17,7 +17,7 @@ import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { prepareSplit } from '../../domain/knife/split-geometry';
 import {
   CAL,
   DEFAULT_BASEMAP,
@@ -110,7 +110,7 @@ function startSplit(
   const target = featuresAt(root, at).find((f) => f.id === asFeatureId(targetId));
   if (target?.kind !== FEATURE_KIND.Leaf) throw new Error(`${targetId} が居ない`);
   const store = verticesAt(root, at);
-  const result = executeSplit(target, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat))));
+  const result = prepareSplit(target, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat)))).result;
   if (result === undefined) throw new Error('分割できない');
   let n = 0;
   const ids = {
