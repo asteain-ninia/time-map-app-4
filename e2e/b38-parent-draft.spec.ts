@@ -42,7 +42,7 @@ for (const route of ['slider', 'direct', 'calendar'] as const) {
           const title = RAIL_STRINGS.jumpFieldTitle;
           const unset = pane.getByRole('button', { name: RAIL_STRINGS.jumpFieldMonthUnsetLabel(title) });
           if ((await unset.getAttribute('aria-pressed')) === 'true') await unset.click();
-          await pane.getByRole('spinbutton', { name: RAIL_STRINGS.jumpFieldMonthLabel(title) }).fill('12');
+          await pane.getByRole('textbox', { name: RAIL_STRINGS.jumpFieldMonthLabel(title) }).fill('12');
           await jumpControls(p).year.fill('1499');
           await p.keyboard.press('Escape');
           await jumpControls(p).go.click();

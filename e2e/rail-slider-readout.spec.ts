@@ -52,9 +52,9 @@ test('時間軸スライダーの読み上げ値は、いまの年と月日を�
     const pane = page.getByTestId('rail-ymd-panel');
     const title = RAIL_STRINGS.jumpFieldTitle;
     await pane.getByRole('button', { name: RAIL_STRINGS.jumpFieldMonthUnsetLabel(title) }).click();
-    await pane.getByRole('spinbutton', { name: RAIL_STRINGS.jumpFieldMonthLabel(title) }).fill('6');
+    await pane.getByRole('textbox', { name: RAIL_STRINGS.jumpFieldMonthLabel(title) }).fill('6');
     await pane.getByRole('button', { name: RAIL_STRINGS.jumpFieldDayUnsetLabel(title) }).click();
-    await pane.getByRole('spinbutton', { name: RAIL_STRINGS.jumpFieldDayLabel(title) }).fill('15');
+    await pane.getByRole('textbox', { name: RAIL_STRINGS.jumpFieldDayLabel(title) }).fill('15');
     await page.keyboard.press('Escape');
     await jumpControls(page).go.click();
     await page.getByTestId('rail-unit').getByRole('combobox').selectOption(STEP_UNIT.Day);

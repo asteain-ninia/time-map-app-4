@@ -12,7 +12,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { TimeInterval } from '../../domain/affiliation/series-intervals';
 import type { AnchorEntry } from '../../domain/anchor-series';
-import type { AnchorSnapshot } from '../../domain/anchor';
 import type { AnchorId, FeatureId } from '../../domain/ids';
 import { visibleFeatureName } from '../../domain/feature';
 import type { Calendar } from '../../domain/time/calendar';
@@ -129,10 +128,10 @@ export interface AnchorListProps {
   /** 削除の確認が開いているかを知らせる。知らせないと、確認の間に Ctrl+Z や Delete が背後で動く。 */
   readonly onModalChange?: (open: boolean) => void;
   /**
-   * 上位領域の名前を、いまの記録から引く。所属を変えた直後は、歴史の錨の写しに新しい上位領域が
+   * 上位領域の名前を、歴史の錨の時点の記録から引く。所属を変えた直後は、歴史の錨の写しに新しい上位領域が
    * 入っていないので、写しから引けないときに使う。
    */
-  readonly resolveParentName?: (featureId: FeatureId) => string | null;
+  readonly resolveParentName?: (featureId: FeatureId, at: TimePoint) => string | null;
   /** 開始年か終了年の欄を開いてフォーカスを移す合図（`AnchorSection`）。 */
   readonly openIntervalEditor?: IntervalEditorSignal | null;
 }
@@ -156,14 +155,8 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
   // 自動スクロールが割り込む。
   const scrollTopRef = useRef(0);
   scrollTopRef.current = scrollTop;
-  // 差分の文の覚え。行の並びが替わったら捨てる。上書きの保存では、同じ id のまま中身が変わる。
-  const diffCacheRef = useRef<{ rows: readonly AnchorRow[]; cache: Map<AnchorId, string> }>({
-    rows,
-    cache: new Map(),
-  });
-  if (diffCacheRef.current.rows !== rows) {
-    diffCacheRef.current = { rows, cache: new Map() };
-  }
+  // 差分の文は錨 ID を鍵にして、見えた行だけを覚える。子自身の行が同じでも親の名前は変わりうる。
+  const diffCache = useMemo(() => new Map<AnchorId, string>(), [rows, featureIdForDiff, resolveParentName]);
 
   const all = rows;
   const window_ = useMemo(
@@ -177,20 +170,20 @@ export function AnchorList(props: AnchorListProps): JSX.Element {
     (indexInDataset: number): string => {
       const row = dataset[indexInDataset];
       if (row === undefined) return '';
-      const cached = diffCacheRef.current.cache.get(row.entry.anchor.id);
+      const cached = diffCache.get(row.entry.anchor.id);
       if (cached !== undefined) return cached;
       // 上位領域の名前は、前と後で別の写しから引く。
       const sentence = diffSentence(row.previous, row.entry, featureIdForDiff, {
         before: (id) =>
           row.previous === null
             ? PROPERTY_STRINGS.unknownParentName
-            : parentNameIn(row.previous.anchor.snapshot, id, resolveParentName),
-        after: (id) => parentNameIn(row.entry.anchor.snapshot, id, resolveParentName),
+            : parentNameIn(row.previous, id, resolveParentName),
+        after: (id) => parentNameIn(row.entry, id, resolveParentName),
       });
-      diffCacheRef.current.cache.set(row.entry.anchor.id, sentence);
+      diffCache.set(row.entry.anchor.id, sentence);
       return sentence;
     },
-    [dataset, featureIdForDiff, resolveParentName],
+    [dataset, featureIdForDiff, resolveParentName, diffCache],
   );
 
   // 選んでいる歴史の錨が見えていないときだけ、その行を枠の真ん中へスクロールする。前後 12 本ずつの
@@ -552,17 +545,17 @@ export function anchorRowDomId(anchorId: AnchorId): string {
 }
 
 /**
- * 上位領域の名前を写しから引き、無ければいまの記録から引く。どちらにも無くても、内部の
+ * 上位領域の名前を写しから引き、無ければその時点の記録から引く。どちらにも無くても、内部の
  * id は出さない。
  */
 function parentNameIn(
-  snapshot: AnchorSnapshot,
+  entry: AnchorEntry,
   parentId: FeatureId,
-  fallback?: (featureId: FeatureId) => string | null,
+  fallback?: (featureId: FeatureId, at: TimePoint) => string | null,
 ): string {
-  const parent = featureInSnapshot(snapshot, parentId);
+  const parent = featureInSnapshot(entry.anchor.snapshot, parentId);
   if (parent !== null) return visibleFeatureName(parent) ?? PROPERTY_STRINGS.unnamedFeature;
-  const fromRoot = fallback?.(parentId);
+  const fromRoot = fallback?.(parentId, entry.start);
   return fromRoot === undefined || fromRoot === null || fromRoot === ''
     ? PROPERTY_STRINGS.unknownParentName
     : fromRoot;

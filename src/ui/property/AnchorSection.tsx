@@ -34,8 +34,8 @@ export interface AnchorSectionProps {
   ) => AnchorDeleteDescription;
   /** 確認が出ていることを知らせる関数。歴史の錨の削除の確認へ渡す。 */
   readonly onModalChange?: (open: boolean) => void;
-  /** 上位領域の表示名を根から引く落とし先。 */
-  readonly resolveParentName?: (featureId: FeatureId) => string | null;
+  /** 上位領域の表示名を錨の時点から引く。 */
+  readonly resolveParentName?: (featureId: FeatureId, at: TimePoint) => string | null;
   /** 開始年か終了年の欄を開いてフォーカスを移すための通知。番号が変わるたびにセクションを開き、下の一覧へ渡す。 */
   readonly openIntervalEditor?: IntervalEditorSignal | null;
 }

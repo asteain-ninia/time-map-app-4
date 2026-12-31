@@ -4,6 +4,8 @@
 
 import { FEATURE_KIND, featureDisplayName, type Feature } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
+import { shortestLonDeltaDeg, unwrapClosedLonSequence, unwrapLonSequence, wrapLonDeg } from '../../domain/geo/longitude';
+import { commonLonFrameForSpans } from '../../domain/geo/seam';
 import type { DomainProject } from '../../domain/persistence/index';
 import { getVertex, type VertexStore } from '../../domain/vertex';
 
@@ -68,6 +70,7 @@ export function duplicateNamedIds(features: readonly Feature[]): Set<FeatureId> 
  * 地物の代表点。線と面は頂点の平均、集約地物は子の代表点の平均（子が無ければ null）。
  *
  * 同名を見分ける目安なので、正確な重心ではない。測量には `domain/survey` を使う。
+ * 経度は同じ周へ揃えて平均する。線・輪は頂点のつながり、集約は点が覆わない最大の経度の隙間を使う。
  */
 export function representativePoints(
   features: readonly Feature[],
@@ -111,6 +114,7 @@ export function representativePoints(
       case FEATURE_KIND.Line:
         point = averageOf(
           feature.vertexIds.map((vid) => getVertex(vertices, vid)?.coordinate ?? null),
+          'line',
         );
         break;
       case FEATURE_KIND.Leaf: {
@@ -120,6 +124,7 @@ export function representativePoints(
             ? null
             : averageOf(
                 ring.vertexIds.map((vid) => getVertex(vertices, vid)?.coordinate ?? null),
+                'ring',
               );
         break;
       }
@@ -144,17 +149,35 @@ export function representativePoints(
 /** 平均（null は飛ばす。1 つも無ければ null）。 */
 function averageOf(
   points: readonly ({ readonly lon: number; readonly lat: number } | null)[],
+  ordered?: 'line' | 'ring',
 ): { lon: number; lat: number } | null {
   let lon = 0;
   let lat = 0;
-  let n = 0;
+  let west = Infinity;
+  let east = -Infinity;
+  const longitudes: number[] = [];
   for (const p of points) {
     if (p === null) continue;
     if (!Number.isFinite(p.lon) || !Number.isFinite(p.lat)) continue;
     lon += p.lon;
     lat += p.lat;
-    n += 1;
+    west = Math.min(west, p.lon);
+    east = Math.max(east, p.lon);
+    longitudes.push(p.lon);
   }
+  const n = longitudes.length;
   if (n === 0) return null;
-  return { lon: lon / n, lat: lat / n };
+  // すでに一つの半周に収まる場合は今までの平均をそのまま使う。
+  if (east - west > 180) {
+    if (ordered !== undefined) {
+      const continuous = ordered === 'line' ? unwrapLonSequence(longitudes) : unwrapClosedLonSequence(longitudes);
+      lon = continuous.reduce((sum, x) => sum + x, 0);
+    } else {
+      const { ref } = commonLonFrameForSpans(longitudes.map((x) => ({ minLon: x, maxLon: x })));
+      lon = longitudes.reduce((sum, x) => sum + ref + shortestLonDeltaDeg(ref, x), 0);
+    }
+  }
+  const mean = lon / n;
+  return { lon: mean >= -180 && mean < 180 ? mean : wrapLonDeg(mean), lat: lat / n };
+
 }

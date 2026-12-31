@@ -114,7 +114,7 @@ describe('下位領域が全部終わった上位領域の見せ方（問 2 の�
     await app.moveTo(1400);
     await select(app, 'N');
     expect(app.text('existence-value')).toBe('1000年 → 1500年');
-    expect(endField('-year')).toHaveValue(null);
+    expect(endField('-year')).toHaveValue('');
     expect(endField('-open')).toHaveTextContent(PROPERTY_STRINGS.openEndLabel);
 
     const recorded = app.store
@@ -130,7 +130,7 @@ describe('下位領域が全部終わった上位領域の見せ方（問 2 の�
     expect(app.text('end-here-state')).toBe(
       PROPERTY_STRINGS.derivedEndedState(PROPERTY_STRINGS.derivedAbsenceCause('no-children', false), '1500年'),
     );
-    expect(endField('-year')).toHaveValue(null);
+    expect(endField('-year')).toHaveValue('');
   });
 
   it('下位領域が 1 つ残っていれば、存続期間の行も帯も続く', async () => {
