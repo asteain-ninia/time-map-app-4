@@ -139,7 +139,7 @@ function makeStore(opts?: { active?: boolean; vertices?: boolean; mode?: 'view' 
 
 // NOTE: each call returns a FRESH feature/series object (id-equal but
 // reference-NEW), mirroring the real domain lookups. This is load-bearing for the
-// regression tests below: it proves the panel/form key their reset to the feature
+// tests below: it proves the panel/form key their reset to the feature
 // ID, not the value object, so a re-resolve of the SAME feature does not churn the
 // draft / message.
 const featureLookup: FeatureLookup = {
@@ -320,7 +320,7 @@ describe('PropertyPanel — context-feature anchor select (FR-84, 教訓 5.2 / 5
     // reference, re-rendering the panel with a new selection object naming the
     // SAME feature. Without ID-keyed memoization the resolved feature object would
     // be new every such render, wiping the draft. The draft-reseed key is 地物×錨
-    // (bughunt 第12波 #1), so churn that keeps the SAME feature AND the SAME
+    // so churn that keeps the SAME feature AND the SAME
     // explicitly-picked anchor must NOT re-seed. Pick anchor a2 first (an explicit
     // pick wins over time, so effectiveAnchorId stays a2), type an edit, then fire
     // a time change WITHIN that pick: the selection object churns but the edit
@@ -786,7 +786,7 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
     // The panel is keyed to the target ID, so a re-render that swaps the resolver
     // (the host does this on a 赤道長 change OR a structural edit — the domain
     // reference changes) MUST reflect the new value, proving the display is derived
-    // from the live port, not cached against the feature object (bughunt review 穴1).
+    // from the live port, not cached against the feature object.
     const store = makeStore({ active: true });
     const { rerender } = renderAreaPanel(store, () => AREA_KM2);
     expect(screen.getByTestId('area-value')).toHaveTextContent(formatAreaKm2(AREA_KM2));
@@ -825,7 +825,7 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
   });
 });
 
-// bughunt 第12波 #1 (HIGH — データ安全): a多錨 feature carries a DIFFERENT full-state
+// データ安全: a多錨 feature carries a DIFFERENT full-state
 // snapshot at each anchor. The production FeatureLookup resolves featuresAt(root, TIME),
 // a TIME-DEPENDENT snapshot, but the composition root memoizes the lookup WITHOUT
 // currentTime (stable reference). Keying the panel's `feature` memo only to
@@ -1241,8 +1241,8 @@ describe('増分 2 — 編集時刻バッジと保存ボタンの文言が行き
 
   it('④その年に地物が無い ⇒ 素性欄そのものが案内文になり、保存列は出ない', () => {
     // 実アプリでは時刻が動くと選択が外れるので、この状態は現在は到達しにくいが、「押せないなら
-    // 理由を必ず表示する」規則を素性欄側で固定しておく（増分 5 の裁定 3 で「読むだけでも選べる」
-    // になると到達しやすくなる）。
+    // 理由を必ず表示する」規則を素性欄側で固定しておく（「読むだけでも選べる」
+    // ようになると到達しやすくなる）。
     const store = makeStore({ active: true });
     renderPanel(store, undefined, { featureLookup: { featureAt: () => null } });
     // 地物が解決できないとパネルは案内文になる（現行の振る舞い）。

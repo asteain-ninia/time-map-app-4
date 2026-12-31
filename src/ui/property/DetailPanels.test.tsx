@@ -65,7 +65,7 @@ describe('DetailPanels — 複数同時 / 個別ドラッグ / 個別閉じ (FR-
   });
 
   it('種別 row shows the Japanese kind label, never the English enum 生値 (task (1))', () => {
-    // 実機報告「種別: aggregate って何?」— a 集約 feature must read「集約地物」, not "aggregate".
+    // A 集約 feature must read「集約地物」, not "aggregate".
     const aggId = asFeatureId('AGG');
     const aggLookup: FeatureLookup = {
       featureAt: (id) =>
