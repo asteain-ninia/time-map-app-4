@@ -44,17 +44,21 @@ const single = (tile: Tile, year: number): History =>
 
 /**
  * 国 N の記録の残り方。`empty` は `year` 年より前に空の歴史の錨がある形、`plain` は無い形、`domain` は空の歴史の錨に
- * 加えて、N が存在しない年に N の直轄領の記録がある形（N の記録を落とすと、その直轄領がふつうの面として現れる）。
+ * 加えて、N が存在しない年に N の直轄領の記録がある形（N の記録と一緒に、その直轄領の記録も消える）。`domain-only` は、
+ * 空の歴史の錨が無く、直轄領の記録だけがある形。重なりの解決では、N の記録を切る別の処理を通るので使わない
+ * （`docs/現状.md` の B381 の残り）。
  * `apart` は、`empty` の b をどの操作とも重ならない所へ離した形。
  */
-type Shell = 'empty' | 'plain' | 'domain' | 'apart';
+type Shell = 'empty' | 'plain' | 'domain' | 'domain-only' | 'apart';
+
+const withDomain = (shell: Shell): boolean => shell === 'domain' || shell === 'domain-only';
 
 /** 国 N と、`year` 年から N の下にいる b。前からどの年にも存在しない国 O と、離れた面 w も置く。 */
 function world(shell: Shell, year: number, near: Tile, others: readonly History[]): DomainProject {
   const b = shell === 'apart' ? leafTile('b', -60, -40, 2, 2) : near;
   const inN: Feature = { ...b.feature, parentId: fid('N') };
   const entries: EntrySpec[] = [
-    ...(shell === 'plain' ? [] : [{ year: 1050, features: [country('N')], vertices: [] }]),
+    ...(shell === 'plain' || shell === 'domain-only' ? [] : [{ year: 1050, features: [country('N')], vertices: [] }]),
     { year, features: [country('N')], vertices: [] },
   ];
   const d = leafTile('d', -60, 40, 5, 5);
@@ -67,7 +71,7 @@ function world(shell: Shell, year: number, near: Tile, others: readonly History[
     history('N', entries),
     history('O', [{ year: 900, features: [country('O')], vertices: [] }]),
     single(leafTile('w', 100, 0, 8, 8), 900),
-    ...(shell === 'domain' ? [history('d', [{ year: 1000, end: 1050, features: [domain], vertices: d.vertices }])] : []),
+    ...(withDomain(shell) ? [history('d', [{ year: 1000, end: 1050, features: [domain], vertices: d.vertices }])] : []),
   ];
   // 自動配色は、編集と関わりの無い地物の色も書き換える。記録をそのまま比べるために切っておく。
   return {
@@ -336,10 +340,10 @@ const never = (root: DomainProject): readonly string[] => neverExistingRecords(r
 
 const statusOf = (app: AppBench): string => app.text('statusbar-result');
 const whole = PROPERTY_STRINGS.endHereDoneCascadedWhole;
-const kept = PROPERTY_STRINGS.endHereDoneCascadedRecordKept;
+/** `domain` の形で、N の記録と一緒に消える直轄領の記録の年。 */
+const DOMAIN_YEARS = '1000年から1050年まで';
 /** ［適用］の後、記録する前の確認が言う文（B576）。 */
 const askWhole = PROPERTY_STRINGS.endHereImpactCascadedWhole;
-const askKept = PROPERTY_STRINGS.endHereImpactCascadedRecordKept;
 
 async function undoRedo(app: AppBench, before: DomainProject): Promise<void> {
   const after = rootOf(app);
@@ -377,21 +381,22 @@ describe('重なりの解決で、国 N の最後の下位領域 b が消える'
       const before = rootOf(app);
       const broken = checkConsistency(before, CAL).inconsistencies.length;
       await c.run(app);
-      expect(await resolveAgainst(app, 'b')).toEqual([shell === 'domain' ? askKept('国 N') : askWhole('国 N')]);
+      expect(await resolveAgainst(app, 'b')).toEqual([askWhole('国 N', withDomain(shell) ? DOMAIN_YEARS : undefined)]);
       const after = rootOf(app);
       expect(recordOf(after, 'b')).toBeUndefined();
-      expect(recordOf(after, 'N') !== undefined).toBe(shell === 'domain');
+      expect(recordOf(after, 'N')).toBeUndefined();
       expect(statusOf(app)).toMatch(/の重なりを解消しました（\d+年）。下位領域/);
       const operation = OPERATION[name];
       expect(statusOf(app).startsWith(operation === undefined
         ? '下位領域 1 件を移動しました。' : `${operation}を実行しました。`), statusOf(app)).toBe(true);
-      expect(statusOf(app)).toContain(shell === 'domain' ? kept('国 N') : whole('国 N'));
+      expect(statusOf(app)).toContain(whole('国 N', withDomain(shell)));
       expect(statusOf(app).split('国 N')).toHaveLength(2);
-      // 前からどの年にも存在しない国・関わりの無い面・隠れた直轄領には触らない。
-      expect(never(after)).toEqual(shell === 'domain' ? never(before).concat('N').sort() : never(before));
+      // 前からどの年にも存在しない国・関わりの無い面には触らない。N の直轄領の、存在しない年の記録は一緒に消える。
+      expect(never(after)).toEqual(never(before).filter((id) => id !== 'd'));
       expect(statusOf(app)).not.toContain('国 O');
-      for (const id of ['O', 'w', 'd']) expect(recordOf(after, id)).toBe(recordOf(before, id));
-      expect(checkConsistency(after, CAL).inconsistencies.length).toBeLessThanOrEqual(broken + (shell === 'domain' ? 1 : 0));
+      for (const id of ['O', 'w']) expect(recordOf(after, id)).toBe(recordOf(before, id));
+      expect(recordOf(after, 'd')).toBeUndefined();
+      expect(checkConsistency(after, CAL).inconsistencies.length).toBeLessThanOrEqual(broken);
       await undoRedo(app, before);
     },
   );
@@ -457,7 +462,7 @@ const LOSING: Record<string, ToolCase> = {
 
 describe('重なりの無い確定で、国 N が最後の下位領域 b を失う', () => {
   it.each(Object.entries(LOSING).flatMap(([name, c]) =>
-    (['empty', 'plain', 'domain'] as const).map((shell) => [name, shell, c] as const)))(
+    (['empty', 'plain', 'domain', 'domain-only'] as const).map((shell) => [name, shell, c] as const)))(
     '%s（%s）: 残った記録を片付け、無くなったことを 1 回だけ言う',
     async (_name, shell, c) => {
       const app = await mount(c.world(shell), c.at);
@@ -468,15 +473,16 @@ describe('重なりの無い確定で、国 N が最後の下位領域 b を失�
       await app.flush(); // 確かめのダイアログが閉じきるまで待つ（閉じる前の Ctrl+Z は効かない）。
       expect(app.has('conflict-dialog')).toBe(false);
       const after = rootOf(app);
-      expect(recordOf(after, 'N') !== undefined).toBe(shell === 'domain');
+      expect(recordOf(after, 'N')).toBeUndefined();
       expect(statusOf(app)).toMatch(/を実行しました。下位領域/);
-      expect(statusOf(app)).toContain(shell === 'domain' ? kept('国 N') : whole('国 N'));
+      expect(statusOf(app)).toContain(whole('国 N', withDomain(shell)));
       expect(statusOf(app).split('国 N')).toHaveLength(2);
-      expect(never(after)).toEqual(shell === 'domain' ? never(before).concat('N').sort() : never(before));
-      for (const id of ['O', 'w', 'd']) expect(recordOf(after, id)).toBe(recordOf(before, id));
+      expect(never(after)).toEqual(never(before).filter((id) => id !== 'd'));
+      for (const id of ['O', 'w']) expect(recordOf(after, id)).toBe(recordOf(before, id));
+      expect(recordOf(after, 'd')).toBeUndefined();
       // 所属変更・合体（結合）は自分でも片付けている。確定した記録にもう一度当てても変わらない。
       expect(settleVacatedAggregates(before.histories, after.histories, CAL)).toBe(after.histories);
-      expect(checkConsistency(after, CAL).inconsistencies.length).toBeLessThanOrEqual(broken + (shell === 'domain' ? 1 : 0));
+      expect(checkConsistency(after, CAL).inconsistencies.length).toBeLessThanOrEqual(broken);
       await undoRedo(app, before);
     },
   );

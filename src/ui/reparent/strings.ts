@@ -179,9 +179,12 @@ export const REPARENT_STRINGS = {
   /** 下位領域をすべて失って、その年から存在しなくなる集約地物。 */
   previewAutoRemoved: (names: string, thisTime: string): string =>
     `「${names}」は下位領域をすべて失うため、${thisTime}から存在しなくなります。`,
-  /** 下位領域を全て失って、どの年にも存在しなくなる集約地物。存続期間の編集の確認と同じ文。 */
-  previewNowhere: (names: string, recordRemoved: boolean): string =>
-    `${(recordRemoved ? PROPERTY_STRINGS.endHereImpactCascadedWhole : PROPERTY_STRINGS.endHereImpactCascadedRecordKept)(names)}。`,
+  /**
+   * 下位領域を全て失って、どの年にも存在しなくなる集約地物。存続期間の編集の確認と同じ文。
+   * `domainRanges` は、記録と一緒に消える直轄領の記録の年。
+   */
+  previewNowhere: (names: string, recordRemoved: boolean, domainRanges?: string): string =>
+    `${recordRemoved ? PROPERTY_STRINGS.endHereImpactCascadedWhole(names, domainRanges) : PROPERTY_STRINGS.endHereImpactCascadedRecordKept(names)}。`,
   /** より古い年には存在しなくなり、`year` 年から始まる集約地物。 */
   previewStartsLater: (names: string, lost: string, year: string, asLeaf: boolean): string =>
     `${PROPERTY_STRINGS.endHereImpactCascadedStartsLater(names, lost, year, asLeaf)}。`,

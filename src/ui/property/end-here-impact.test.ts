@@ -33,6 +33,33 @@ describe('一緒に終わる集約地物の文（B78: 終わらせる板と錨�
     ]);
   });
 
+  it('直轄領の記録も消えるものは、その年を言う。編集した地物自身は、理由を言わない', () => {
+    const years = [{ start: y(1000), end: y(1250) }];
+    expect(
+      cascadedImpactLines([
+        { name: '連邦 G', yearLabel: '1200年', whole: true, droppedDirectDomainYears: years },
+        { name: '甲国', yearLabel: '1000年', whole: true, droppedDirectDomainYears: years, self: true },
+        { name: '乙国', yearLabel: '1000年', whole: true, self: true },
+      ]),
+    ).toEqual([
+      '集約地物「連邦 G」は下位領域がすべてなくなるため、どの年にも存在しなくなり、記録と直轄領の記録（1000年から1250年まで）も同時に削除されます',
+      '集約地物「甲国」はどの年にも存在しなくなるため、記録と直轄領の記録（1000年から1250年まで）も削除されます',
+      '集約地物「乙国」はどの年にも存在しなくなるため、記録も削除されます',
+    ]);
+    expect(
+      cascadedDoneStatus([
+        { name: '連邦 G', yearLabel: '1200年', whole: true, droppedDirectDomainYears: years },
+        { name: '甲国', yearLabel: '1000年', whole: true, droppedDirectDomainYears: years, self: true },
+        { name: '甲国', yearLabel: '1400年', whole: true, droppedDirectDomainYears: years, self: true },
+        { name: '乙国', yearLabel: '1000年', whole: true, self: true },
+      ], calendar),
+    ).toBe(
+      '「甲国」はどの年にも存在しなくなったため、記録と直轄領の記録も削除しました。' +
+      '「乙国」はどの年にも存在しなくなったため、記録も削除しました。' +
+      '下位領域がすべてなくなった「連邦 G」は、どの年にも存在しなくなったため、記録と直轄領の記録も同時に削除しました。',
+    );
+  });
+
   it('後の年に下位領域が戻るので再び現れるものは、終わる行のすぐ後にその年を言う（バグ狩り hunt6 の F4）', () => {
     expect(
       cascadedImpactLines([

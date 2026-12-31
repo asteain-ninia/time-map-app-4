@@ -1,9 +1,9 @@
 // B374 の性質: 存続期間の編集（「この年で終了する」・開始年を動かす・終わりを打つ／外す・歴史の錨の削除）を、
 // 重なりの解決まで含めた確定の手続きでどう重ねても、確定のたびに次が成り立つ。
-//   1. この確定でどの年にも存在しなくなった集約地物の記録は残らない。残るのは、直轄領の記録に指されているものと、その上位領域だけ。
+//   1. この確定でどの年にも存在しなくなった集約地物の記録は残らない。直轄領の記録に指されていても残らない。
 //      前からどの年にも存在しない集約地物の記録は、それ自身を編集しないかぎり落とさない。
 //   2. 編集に関わらない地物は、存在する区間も、どの年の記録も変わらない。
-//   3. 保存前の整合の検査が、新しい不整合を言わない（1 で残した記録のほかは）。
+//   3. 保存前の整合の検査が、新しい不整合を言わない。
 //   4. 確認の文の材料（`cascaded`）の地物・終わる年・再び現れる年・「記録も落ちる」・「どの年にも存在しなくなる」が、確定の
 //      前後の存在の差と一致する。
 // 続けて、最後の記録に終了年を書いて消す・最初の記録の開始年を動かして戻すと、どの地物の存在する区間も元に戻り、編集した
@@ -29,7 +29,7 @@ import { getVertex } from '../domain/vertex';
 import { expect } from '../test-support/fast-expect';
 
 import { createLiveIntervalBinding } from './consistency-interval-binding';
-import { COUNTRIES, EPOCHS, LEAVES, OUTSIDERS, UNION, planArb, pointedByDomains, worldOf } from './fixtures-nested-world';
+import { COUNTRIES, EPOCHS, LEAVES, OUTSIDERS, UNION, planArb, worldOf } from './fixtures-nested-world';
 import { featureByIdAt, verticesAt } from './live-lookup';
 import {
   buildChangeStartIntent,
@@ -174,7 +174,7 @@ function mergedRecords(h: FeatureHistory): readonly string[] {
 
 describe('B374: 存続期間の編集を重ねても、どの年にも存在しない集約地物の記録を新しく作らない（性質）', () => {
   it('確定のたびに、空の記録・関わらない地物・保存前の検査・確認の材料が合っている', { timeout: 120_000 }, () => {
-    const counts = { committed: 0, resolved: 0, dropped: 0, droppedByResolution: 0, kept: 0, neighbours: 0, yields: 0, slicedConflicts: 0, told: 0 };
+    const counts = { committed: 0, resolved: 0, dropped: 0, droppedByResolution: 0, droppedWithDomain: 0, neighbours: 0, yields: 0, slicedConflicts: 0, told: 0 };
     /** 集約地物の記録が落ちた確定の回数（操作ごと）。 */
     const byOp = new Map<string, number>();
     fc.assert(
@@ -222,10 +222,7 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
           if (resolved) counts.resolved += 1;
 
           const was = emptyAggregates(before);
-          const pointed = pointedByDomains(after);
-          const kept = [...emptyAggregates(after)].filter((id) => !was.has(id));
-          expect(kept.filter((id) => !pointed.has(id))).toEqual([]);
-          counts.kept += kept.length;
+          expect([...emptyAggregates(after)].filter((id) => !was.has(id))).toEqual([]);
           for (const id of was) {
             if (id === intent.featureId) continue;
             expect(after.histories.some((h) => h.featureId === id)).toBe(true);
@@ -240,8 +237,8 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
             expect(existenceIntervals(afterIndex, h.featureId)).toEqual(existenceIntervals(beforeIndex, h.featureId));
           }
 
-          // 残した記録は、今までどおり指摘される。d は上位領域の記録の無い年にだけ書いた直轄領なので、数えない。
-          const excused = [...kept, fid('d')];
+          // d は上位領域の記録の無い年にだけ書いた直轄領なので、数えない。
+          const excused = [fid('d')];
           // 末端地物の編集なら、同じ国に属するほかの末端地物も、存在する区間と形が変わらない（所属は
           // 変わりうる）。
           if (LEAVES.some((id) => intent.featureId === fid(id))) {
@@ -281,6 +278,18 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
           // ので数えない。
           if (hasShell(before, plan.hidden) && !touched.has(fid(COUNTRIES[plan.hidden - 1]!)) && !touched.has(fid('d')) && existenceIntervals(beforeIndex, fid('d')).length === 0) {
             expect(existenceIntervals(afterIndex, fid('d'))).toEqual([]);
+          }
+          // 直轄領の記録に指されていた国の記録を消したら、その国を指す記録は残らない。
+          const domainParent = plan.hidden > 0 ? fid(COUNTRIES[plan.hidden - 1]!) : undefined;
+          if (domainParent !== undefined && !left.has(domainParent) && before.histories.some((h) => h.featureId === domainParent)) {
+            const pointing = after.histories.flatMap((h) => h.series.entries.flatMap((e) =>
+              e.anchor.snapshot.features.filter((f) => f.parentId === domainParent)));
+            expect(pointing).toEqual([]);
+            if (before.histories.some((h) => h.featureId === fid('d'))) counts.droppedWithDomain += 1;
+            // 片付けは地図を変えない。国の記録が消えても、直轄領が面として存在していた年はそのまま残る。
+            if (!touched.has(domainParent) && !touched.has(fid('d'))) {
+              expect(existenceIntervals(afterIndex, fid('d'))).toEqual(existenceIntervals(beforeIndex, fid('d')));
+            }
           }
           counts.dropped += dropped;
           if (resolved) counts.droppedByResolution += dropped;

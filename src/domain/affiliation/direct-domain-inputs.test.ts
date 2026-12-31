@@ -81,6 +81,28 @@ describe('lostDirectDomainInputs', () => {
     ]);
   });
 
+  it('国の記録が無くなって一緒に消える直轄領の記録は、確定の前に存在しなかった年の分も数える', () => {
+    const named: Marks = { directDomainNamedByUser: true, detailDocument: 'メモ' };
+    const moved = leafTile('d', 10, 0, 10, 10, 'Q', [state]);
+    const later = { year: 1250, features: [moved.feature], vertices: moved.vertices };
+    const q = history('Q', [{ year: 1250, features: [aggregate('Q')], vertices: [] }]);
+    // d は 950〜1000 年（P が集約地物になる前で、存在しない）と 1000〜1250 年に P の直轄領で、1250 年から Q の州。
+    const d = history('d', [
+      { year: 950, features: [domain(named)], vertices: rest.vertices },
+      { year: 1000, features: [domain(named)], vertices: rest.vertices },
+      later,
+    ]);
+    const before = [history('P', [{ year: 1000, features: [aggregate('P')], vertices: [] }]), d, q];
+    const after = [history('d', [later]), q];
+    expect(lostDirectDomainInputs(before, after, CAL).map(({ ownerId, intervals, ownerGone, inputs }) => ({
+      parent: String(ownerId), years: intervals?.map((iv) => [iv.start.year, iv.end?.year ?? null]), ownerGone, inputs,
+    }))).toEqual([{ parent: 'P', years: [[950, 1250]], ownerGone: true, inputs: ['name', 'detailDocument'] }]);
+    // 入力の無い記録と、記録が残っている直轄領は数えない。
+    const kept = history('d', [{ year: 950, features: [domain({})], vertices: rest.vertices }, later]);
+    expect(lost([before[0]!, kept, q], [history('d', [later]), q])).toEqual([]);
+    expect(lost(before, [d, q])).toEqual([]);
+  });
+
   it('国が集約地物のまま続く年は数えない', () => {
     const named: Marks = { directDomainNamedByUser: true };
     const before = world(1000, [[1000, named]]);
