@@ -523,21 +523,23 @@ describe('受け入れ基準 5 (U13 結合): 編集案の写像', () => {
 
 describe('受け入れ基準 6: domain 純粋性・拒否時の状態不変', () => {
   it('拒否時に入力 features / vertices を破壊しない', () => {
-    const a = rectLeaf('a', 0, 0, 10, 10, 0, 100);
-    const b = rectLeaf('b', 10, 0, 20, 10, 200, 300); // 非存在で拒否させる。
-    const features = featuresOf([a, b]);
-    const vertices = storeOf(a, b);
-    const snapshot = features.map((f) => f.id);
-    buildMergeProposal({
-      features,
-      vertices,
+    const a = rectLeaf('a', 0, 0, 10, 10);
+    // 結合の年の断面に b が無い。地物の表示用の存続年ではなく、断面の地物で判定する。
+    const input = { features: featuresOf([a]), vertices: storeOf(a) };
+    const before = structuredClone(input);
+    const result = buildMergeProposal({
+      ...input,
       targetIds: [fid('a'), fid('b')],
       parentDecision: parentNone,
       propertyDecision: propertyNew({ attributes: createBasicAttributes('m', 0, 100), color: COLOR }),
       ids: makeIdPorts(),
     });
-    expect(features.map((f) => f.id)).toEqual(snapshot);
-    expect(vertices.byId.size).toBe(8);
+    expect(result).toMatchObject({
+      status: MERGE_STATUS.Rejected,
+      kind: MERGE_REJECT.NotPresentAtTime,
+      detail: { featureIds: [fid('b')] },
+    });
+    expect(input).toEqual(before);
   });
 });
 
