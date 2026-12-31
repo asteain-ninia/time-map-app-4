@@ -1,24 +1,18 @@
-// Bug-hunt regression — focus: every successful edit/add/split silently DROPS
-// the project's uiSettings (editing/anchor-write.ts — withHistories rebuild).
+// Every successful edit/add/split must keep the project's uiSettings
+// (editing/anchor-write.ts — withHistories rebuild).
 //
-// THE BUG (high severity, area=editing/persistence):
-//   `withHistories(root, histories)` rebuilt the project as an explicit literal
-//   `{ histories, settings: root.settings, baseMap: root.baseMap }`, OMITTING the
-//   optional `DomainProject.uiSettings` field (serialize.ts). It is the sole
-//   constructor used by applyAddProposal, applySplitProposal AND applyEditProposal,
-//   so ANY committed edit/add/split on a loaded project that carries persisted UI
-//   settings (FR-109 / FR-110; wired by ui/file-ops save-context) permanently lost
-//   them on the next save — `serialize` only writes the `ui` block when
-//   `uiSettings` is present, so the data was gone for good.
+// `withHistories(root, histories)` is the sole constructor used by
+// applyAddProposal, applySplitProposal AND applyEditProposal. If it rebuilt the
+// project as an explicit literal `{ histories, settings, baseMap }`, it would
+// omit the optional `DomainProject.uiSettings` field (serialize.ts), so ANY
+// committed edit/add/split on a loaded project that carries persisted UI
+// settings (FR-109 / FR-110; wired by ui/file-ops save-context) would lose them
+// permanently on the next save — `serialize` only writes the `ui` block when
+// `uiSettings` is present.
 //
-//   repair.ts deliberately uses spread (`{ ...project, histories }`) for exactly
-//   this reason; apply-proposal did not.
-//
-// THE FIX: `withHistories` now spreads root (`{ ...root, histories }`), preserving
-// ALL of root's fields — including uiSettings — while replacing only `histories`.
-//
-// These tests would FAIL on the pre-fix code (uiSettings became undefined after
-// any apply, and the serialized manifest dropped its `ui` block). Run ONLY this file:
+// So `withHistories` spreads root (`{ ...root, histories }`, as repair.ts does),
+// preserving ALL of root's fields — including uiSettings — while replacing only
+// `histories`. Run ONLY this file:
 //   npx vitest run src/domain/__bughunt__/apply-proposal-preserves-ui-settings.property.test.ts
 
 import { describe, it } from 'vitest';

@@ -1380,8 +1380,7 @@ describe(`U08 real affiliation command drive (seed=${SEED4})`, () => {
 // — f-leaf-2's 元形状 − 子の和 (= its [0,10] strip) becomes a NEW 直轄領 末端地物
 // inserted as a child, THEN f-leaf-2 is converted to a shapeless aggregate. So the
 // top aggregate STILL spans [0,20]x[0,10] (nothing lost) and the invariant holds.
-// These tests assert 元形状 IS preserved (via the 直轄領), NOT discarded — the
-// diagnosis's correction of the two誤 regression tests that locked the lossy fix.
+// These tests assert 元形状 IS preserved (via the 直轄領), NOT discarded.
 // ===========================================================================
 
 const SEED_REPRO = 5004;
@@ -1483,7 +1482,7 @@ describe(`U08 直轄化 → FR-37 直轄領自動生成 regression (seed=${SEED_
       expect(areasEqualWithinTolerance(ddArea.area, leaf2FootprintBefore.area)).toBe(true);
     }
 
-    // THE data-loss regression guard: the top aggregate STILL spans [0,20]x[0,10]
+    // Data-loss guard: the top aggregate STILL spans [0,20]x[0,10]
     // (= 元形状 ∪ 子の和), i.e. exactly its pre-直轄化 area. NOTHING vanished.
     const aggAreaAfter = resolveFeatureArea(forest, merged, aggId);
     expect(aggAreaAfter.status).toBe('ok');
