@@ -17,7 +17,6 @@
 // Runs in jsdom: the renderer transform + draw sink are faked; the WIRING under test is
 // the production component graph.
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

@@ -11,7 +11,6 @@
 // jsdom はレイアウトを持たないので **寸法はここで測らない**（教訓 5.49）。112px の
 // 内訳は CSS の契約テスト（`shell/shell-layout.test.ts`）が、実寸は E2E が見る。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';

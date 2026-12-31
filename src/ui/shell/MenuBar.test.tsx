@@ -2,7 +2,6 @@
 // メニューも他オーバーレイ(設定/競合/ヘルプ)・コンテキストメニューと同じく Esc /
 // 外側クリックで閉じる, ContextMenu と同型の close契機). FR-111.
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

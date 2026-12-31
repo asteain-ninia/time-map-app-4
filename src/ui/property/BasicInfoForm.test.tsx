@@ -14,7 +14,6 @@
 // いつ消えるかを一切動かさない飾りの属性なので、畳んだ「詳しい属性」の中へ下ろした（裁定
 // §N-5 の (A)）。本物の存続期間は錨の並びから出す 1 行のほうである。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';

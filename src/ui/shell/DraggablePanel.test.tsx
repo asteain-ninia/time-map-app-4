@@ -1,7 +1,6 @@
 // U20 React component tests: draggable panel move + front-most (FR-112,
 // 受け入れ基準 5).
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

@@ -12,7 +12,6 @@
 //   3. the seeded defaults (親なし + inherit-first) still merge on a plain 確定;
 //   4. cancel returns to selecting without merging.
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';

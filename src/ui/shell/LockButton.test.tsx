@@ -5,7 +5,6 @@
 // 枠が 96px であることは CSS の宣言を読む契約テスト（`shell-layout.test.ts`）が、
 // 文字が切れずに収まることは E2E（`e2e/inc5-shell.spec.ts`）が受け持つ。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';

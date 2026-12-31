@@ -1,7 +1,6 @@
 // U32: PropertyPanel React operation tests (FR-83 / FR-84 / FR-97 / FR-99,
 // 受け入れ基準 1/2/3/5, 教訓 5.10 / 5.12 / 5.13 / 5.15 / 5.24).
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo, useState } from 'react';

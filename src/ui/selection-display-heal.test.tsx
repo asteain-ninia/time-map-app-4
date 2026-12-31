@@ -13,7 +13,6 @@
 // 見る範囲: ストアの `displayControl` は深さと注目だけである。種別の非表示・個別の非表示（`src/ui/discovery`）は
 // 別の仕組みで、`resolveDisplayFor` の `grabbable`・`owners` に入らないので、この Unknown を起こさない。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';

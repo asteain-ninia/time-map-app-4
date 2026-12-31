@@ -8,7 +8,6 @@
 // jsdom は canvas を描かないが、**空状態も束も DOM 側**にあるのでここで見られる
 // （寸法は測らない ―― 教訓 5.49）。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

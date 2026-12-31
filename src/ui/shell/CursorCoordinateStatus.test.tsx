@@ -7,7 +7,6 @@
 //   3. 更新は購読コンポーネントの中だけで起き、親 (シェル) を再レンダーしない
 //      (per-frame 負荷を増やさない = React 再レンダー爆発の抑止).
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
