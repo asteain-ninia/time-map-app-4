@@ -1,9 +1,4 @@
-// B761: 上位領域の歴史の錨を削除する・開始年や終了年を動かすと、下位領域が最上位になる年ができる。そのことを、操作の前の
-// 確認で言う（要件定義書 §4.7 原則 13）。App を丸ごと描いて画面の操作から確かめる。
-//
-//   npx vitest run src/ui/app-interval-promoted-children-b761.test.tsx
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -19,7 +14,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -53,7 +47,6 @@ const linesOf = (prefix: string): readonly (string | null)[] =>
   Array.from(screen.queryByTestId(`${prefix}-promoted`)?.querySelectorAll('li') ?? [], (e) => e.textContent);
 const line = (name: string, range: string): string =>
   `下位領域 1 件（${name}）は、${range}、この地物の下位領域から外れて最上位になります`;
-/** その年に存在する上位領域。最上位なら undefined。 */
 const parentOf = (app: AppBench, id: string, year: number) => {
   const root = app.store.getState().domain;
   const at = timePointYear(year);

@@ -1,7 +1,5 @@
 // @vitest-environment jsdom
-// B555・B655・B737: 右サイドバーに未確定の変更がある地物が、元に戻す・やり直す・結合・所属変更・面の追加・移動・頂点や
-// 外周の削除で表示中の年に存在しなくなるときは、記録を変える前に確認を出す。［元の場所に戻る］なら、記録・入力・履歴・ツールの対象のどれも変わらない。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -21,9 +19,7 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 
-
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -88,7 +84,6 @@ async function draftOn(app: AppBench, id: FeatureId): Promise<void> {
   await app.flush();
 }
 
-/** 確認が 1 枚だけ出て、［元の場所に戻る］を選べる。選ぶと、記録・入力・履歴・選択が変わらない。 */
 async function keepLeavesEverything(app: AppBench, owner: FeatureId, act_: () => Promise<void>): Promise<void> {
   const before = root(app);
   const undo = app.text('app-can-undo');
@@ -247,7 +242,6 @@ function triangleWorld(): DomainProject['histories'] {
 }
 
 describe('B737: 面の追加・移動・頂点の削除・外周の削除で、入力している地物が表示中の年に存在しなくなるとき', () => {
-  /** c（経度 20〜30）を全部覆う面を描き、重なりの解決で新しい面を残す。 */
   async function drawOver(app: AppBench): Promise<void> {
     await app.click('tool-add.area');
     for (const [lon, lat] of [[20, 0], [30, 0], [30, 10], [20, 10]] as const) await app.tap('add-input-layer', lon, lat);
@@ -268,7 +262,6 @@ describe('B737: 面の追加・移動・頂点の削除・外周の削除で、�
     expect(app.text('statusbar-result')).toContain('配置した頂点は残っています');
     await dropCommitsOnce(app, fid('c'), () => saveOver(app));
     expect(app.text('app-can-undo')).toBe('1');
-    // 描いた頂点を捨てるかどうかの確認が、続けて出ない。
     expect([...document.querySelectorAll('[role="alertdialog"]')]).toEqual([]);
   });
 
@@ -292,7 +285,6 @@ describe('B737: 面の追加・移動・頂点の削除・外周の削除で、�
     expect(app.text('statusbar-result')).toContain('配置した頂点は残っています');
     await app.click('draft-discard-confirm-cancel');
     expect(nameField()).toHaveValue(DRAFT);
-    // 止まったままにならず、もう一度保存して重なりの解決へ進める。
     await app.click('add-complete');
     await app.click('add-save');
     await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));

@@ -1,8 +1,5 @@
-// B226 の実際の削除影響一覧の入口を、同じルートで控えあり／なしにして比較する。通常は小さいデータで
-// 和集合の計算回数と結果を固定する。GIMOZA_B226_BENCH=1 で 5,000 面×10 錨も計測する。実行時間は
-// 環境に依存するため閾値に使わない。
 import { performance } from 'node:perf_hooks';
-import { act, cleanup } from '@testing-library/react';
+import { act } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
@@ -26,7 +23,7 @@ const work=vi.hoisted(()=>({unions:0,stock:false}));
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(()=>{cleanup();vi.restoreAllMocks();work.stock=false;});
+afterEach(()=>{vi.restoreAllMocks();work.stock=false;});
 vi.mock('../domain/geometry/boolean-ops',async(importActual)=>{
   const actual=await importActual<typeof import('../domain/geometry/boolean-ops')>();
   return {...actual,settledUnion:(a:GeoMultiPolygon,b:GeoMultiPolygon)=>{

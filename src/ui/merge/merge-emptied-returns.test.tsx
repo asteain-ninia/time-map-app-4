@@ -1,13 +1,4 @@
-// 合体（結合）で下位領域を全て失った上位領域と、下位領域が居なくなった結果地物は、記録を切らず、その年に存在しないと
-// 読む（問 2 の段 Q2-9c。所有者の答え 2026-12-11「自動の消滅は記録せず、表示のたびに読み取る」）。合体の後の編集で
-// 下位領域が居る年が増えれば、その年から存在する。
-//
-// 確定は画面と同じ道（提案 → 本物の束ね）を通す。最後の 1 本は、合体の道具・確認の画面・保存・開き直し・存続期間の欄まで
-// App を通す。
-//
-//   npx vitest run src/ui/merge/merge-emptied-returns.test.tsx
-
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { parentExisting, parentNone, type ParentDecision } from '../../domain/affiliation/decision';
@@ -47,7 +38,6 @@ vi.mock('../state/store', async (load) =>
   (await import('../fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -56,7 +46,6 @@ const Y = timePointYear;
 
 const project = (histories: DomainProject['histories']): DomainProject => ({ ...buildEmptyProject(), histories });
 
-/** `at` に `targetIds` を合体し、結果地物 R を `decision` の下に置いて確定した記録。 */
 function commitMerge(root: DomainProject, at: TimePoint, targetIds: readonly string[], decision: ParentDecision): DomainProject {
   let minted = 0;
   const next = (prefix: string): string => `${prefix}-${String((minted += 1))}`;
@@ -84,14 +73,12 @@ function commitMerge(root: DomainProject, at: TimePoint, targetIds: readonly str
   return result.state;
 }
 
-/** 地物 `id` の、終わりの書いてある最後の歴史の錨の終わりを消す。 */
 function clearEnd(root: DomainProject, id: string): DomainProject {
   const entry = root.histories.find((h) => h.featureId === fid(id))?.series.entries.filter((e) => e.end !== null).at(-1);
   if (entry === undefined) throw new Error(`${id} に終わりが無い`);
   return commitInterval(root, buildSetEndIntent(fid(id), entry.anchor.id, null));
 }
 
-/** その年に存在する地物の「id^読まれる上位領域」（並べ替え済み）。 */
 function standing(root: DomainProject, year: number): string[] {
   const features = featuresAt(root, Y(year));
   const ids = new Set(features.map((f) => f.id));
@@ -100,7 +87,6 @@ function standing(root: DomainProject, year: number): string[] {
     .sort();
 }
 
-/** データ整合性チェックも保存の前の確認も何も言わず、保存して開き直しても同じ。 */
 function expectClean(root: DomainProject): void {
   expect(checkConsistency(root, calendar).inconsistencies).toEqual([]);
   expect(checkBeforeSave(root, calendar)).toEqual([]);
@@ -127,7 +113,6 @@ function twoNations(): DomainProject {
   ]);
 }
 
-/** {@link twoNations} の州 a・b が 1400 年で終わり、1600 年に州 d が国 P の下に現れる。 */
 function nationsWithGap(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'P');
   const b = leafTile('b', 10, 0, 10, 10, 'Q', [a]);
@@ -193,7 +178,6 @@ describe('合体で、どの年にも存在しなくなった上位領域', () =
     const before = nationWithDormantDomain();
     expect(checkConsistency(before, calendar).inconsistencies).toEqual([]);
     expect(existenceSpans(before, 'd')).toEqual(['1200-']);
-    // 結合のダイアログは、Q の記録と一緒に消える直轄領の記録の年も表示する。
     expect(mergeEmptiedNotice(before.histories, featuresAt(before, Y(1100)), [fid('c'), fid('a')], undefined, Y(1100), calendar)).toEqual([
       REPARENT_STRINGS.previewNowhere('agg-Q', true, '1000年から1100年まで'),
     ]);
@@ -352,7 +336,6 @@ describe('合体の後に下位領域の居る年が増えると、上位領域�
     expect(existenceSpans(next, 'U')).toEqual(['1000-1200', '1500-']);
     expect(standing(next, 1500)).toEqual(['P^U', 'Q^-', 'R^Q', 'U^-', 'd^P']);
     expectClean(next);
-    // 州 d を移した歴史の錨を削除すると、合体した直後の地図に戻る。
     const moved = next.histories.find((h) => h.featureId === fid('d'))!.series.entries.find((e) => e.start.year === 1500)!;
     const back = commitInterval(next, buildDeleteAnchorIntent(fid('d'), moved.anchor.id));
     for (const year of [1000, 1150, 1199, 1200, 1500, 2000]) expect(standing(back, year)).toEqual(standing(merged, year));

@@ -1,5 +1,4 @@
-// 探索の場面配置だけを検査する。実 App のポインタ入口と既定の吸着を使う。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fitHalf, placeSquareGrid, placeSquareScene, worldBand, type SceneBox } from '../../e2e/__bughunt__/scene-layout';
 import { mountApp, type AppBench } from './fixtures-app-bench';
@@ -11,7 +10,7 @@ import { latestStore } from './fixtures-store-capture';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 async function open(world = project([])) {
   const app = await mountApp(latestStore, world);
   await app.moveTo(1150);
@@ -100,8 +99,7 @@ describe('探索の地図内の角', () => {
   it('横長の箱で日付変更線の外へ出た旧 grid は反対側の面に2点を断られる', async () => {
     const f = face('B', { at: [[145,55],[179.9,55],[179.9,76],[145,76]] });
     const app = await open(project([hist('B', [{year:1000,features:[f.feature],vertices:f.vertices}])]));
-    // 幅940×高さ416では世界の西端が x=54。旧 grid の左2隅は
-    // 日付変更線の向こうへ回り込む。経緯度を実Appの入口へ渡して再現。
+    // 幅 940、高さ 416 では世界の西端が x=54 になる。
     const b = { x:0, y:0, width:940, height:416, camera:{zoom:416/180,centerLon:0,centerLat:0} };
     const tapScene = async (cx:number,cy:number) => {
       const counts:string[] = [], messages:string[] = [];

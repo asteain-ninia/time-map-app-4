@@ -1,12 +1,3 @@
-// 分け残し（直轄領）を **名前でなくデータの印**で見分ける（所有者の裁定 2026-09-07）。
-//
-// 固定すること:
-//   1. 利用者が「○○ 直轄領」と名付けた普通の末端は、新しい上位領域にできる（名前に
-//      巻き込まれない）。
-//   2. FR-37 で生まれた分け残しには印が立ち、名前を変えても親にできない。
-//   3. 印は保存→読み込みを往復する（保存形式の欄 `directDomain`）。
-//   4. 分け残しが別の経路で集約へ変わったら印は落ちる（集約は分け残しではない）。
-
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo, withName } from '../attributes';
@@ -66,7 +57,7 @@ function square(
 }
 
 /**
- * 大きい末端 L の中へ小さい末端 S を入れる所属変更を行い、FR-37 で分け残しを発生させる。外に普通の
+ * 大きい末端 L の中へ小さい末端 S を入れる所属変更を行い、FR-37 で直轄領を発生させる。外に普通の
  * 末端 O（あとで「親にできるか」を試す相手）を置く。
  */
 function bornDirectDomain(): {
@@ -89,12 +80,12 @@ function bornDirectDomain(): {
     result.proposal.createdIds.includes(f.id),
   );
   const dd = created.find((f) => f.kind === 'leaf');
-  if (dd === undefined) throw new Error('分け残しが生まれていない');
+  if (dd === undefined) throw new Error('直轄領が生まれていない');
   return { features: result.proposal.nextFeatures, ddId: dd.id, outsiderId: O.feature.id };
 }
 
-describe('分け残し（直轄領）はデータの印で見分ける（所有者の裁定 2026-09-07）', () => {
-  it('FR-37 で生まれた分け残しには印が立ち、親の候補から外れる', () => {
+describe('直轄領はデータの印で見分ける', () => {
+  it('FR-37 で生まれた直轄領には印が立ち、親の候補から外れる', () => {
     const { features, ddId, outsiderId } = bornDirectDomain();
     const dd = features.find((f) => f.id === ddId)!;
     expect(dd.directDomain).toBe(true);
@@ -107,7 +98,7 @@ describe('分け残し（直轄領）はデータの印で見分ける（所有�
     });
   });
 
-  it('印のある分け残しは、名前を変えても親にできない', () => {
+  it('印のある直轄領は、名前を変えても親にできない', () => {
     const { features, ddId, outsiderId } = bornDirectDomain();
     const renamed = features.map((f) =>
       f.id === ddId ? withAttributes(f, withName(f.attributes, 'ただの土地')) : f,
@@ -140,7 +131,7 @@ describe('分け残し（直轄領）はデータの印で見分ける（所有�
     const { features, ddId } = bornDirectDomain();
     const dd = features.find((f) => f.id === ddId) as LeafFeature;
     const ddVertexIds = new Set(dd.shape.rings.flatMap((r) => r.vertexIds));
-    // 分け残しの頂点は所属変更の案が新しく作ったもの。ここでは往復だけを確認するので、形の頂点を
+    // 直轄領の頂点は所属変更の案が新しく作ったもの。ここでは往復だけを確認するので、形の頂点を
     // 合成で用意する（座標は何でもよい）。
     const vertices = [...ddVertexIds].map((vid, i) =>
       createVertex(vid, createCoordinate(i, i)),
@@ -165,7 +156,7 @@ describe('分け残し（直轄領）はデータの印で見分ける（所有�
     expect(projectsEqual(deserialize(parsed.manifest), project)).toBe(true);
   });
 
-  it('分け残しが集約へ変わったら印は落ちる（集約は分け残しではない）', () => {
+  it('直轄領が集約へ変わったら印は落ちる（集約は直轄領ではない）', () => {
     const { features, ddId } = bornDirectDomain();
     const dd = features.filter(isAreaFeature).find((f) => f.id === ddId)!;
     const asAggregate = toShapelessAggregate(dd);

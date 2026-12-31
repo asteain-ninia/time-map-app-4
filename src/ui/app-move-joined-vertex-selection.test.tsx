@@ -1,9 +1,4 @@
-// 選んだ頂点を、吸着せずに隣の角とちょうど同じ位置へドラッグして、隣の頂点に替わった後の選択（要件定義書 §4.7 の原則 9）。
-// 画面の操作で、そのまま確定したときと、重なりを解決してから確定したときを確かめる。
-//
-//   npx vitest run src/ui/app-move-joined-vertex-selection.test.tsx
-
-import { act, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { act, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -19,7 +14,7 @@ import { featureByIdAt, verticesAt } from './live-lookup';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const tile = (id: string, w: number, s: number, width: number, height: number) => {
   const { feature, vertices } = leafTile(id, w, s, width, height);
@@ -48,7 +43,6 @@ it.each([['そのまま確定する', false], ['重なりを解決して確定�
   act(() => app.store.getState().setSnapSettings({ enabled: false }));
   await app.flush();
   const before = cornerAt(app, 'a', 20, 20)!;
-  // 押してその場で離すと、頂点を選ぶ。
   await app.drag([20, 20], [20, 20]);
   expect(selected(app)).toEqual([before]);
   await app.drag([20, 20], [28, 20]);

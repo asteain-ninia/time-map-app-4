@@ -1,12 +1,3 @@
-// 読み込みの検査: 頂点を共有できない組（線情報と面情報、点情報とほかの地物、点情報どうし）が同じ頂点を
-// 使っている記録を拾う。
-//
-// 共有頂点を作れるのは面情報どうしと線情報どうしだけ（2026-12-10 の所有者の決定）。点情報はどの地物とも
-// 共有しない。編集の道具はこの組を作らないので、見つかるのは手で書いたファイルや壊れたファイルだけである。
-// 検査は報せるだけで、直し方は持たない。
-//
-//   npx vitest run src/domain/persistence/consistency-forbidden-shared-vertex.test.ts
-
 import { describe, expect, it } from 'vitest';
 
 import {

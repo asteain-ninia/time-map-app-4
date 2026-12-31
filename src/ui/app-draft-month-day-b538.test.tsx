@@ -1,8 +1,4 @@
-// B538: 歴史の錨の行を選んでいても、同じ年の中の月日の移動で有効になる記録が替わるなら、破棄する
-// 前に確認する。App 全体を描画して、歴史の錨の一覧・現在時点・右サイドバーを実際の画面と同じ接続で
-// 確認する。
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AnchorEntry } from '../domain/anchor-series';
@@ -20,7 +16,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -70,7 +65,6 @@ function lastGrandchildEndsInJuly(): DomainProject {
 
 const nameInput = (): HTMLInputElement => screen.getByLabelText(PROPERTY_STRINGS.nameLabel);
 
-/** a を選び（`row` なら 1000 年の歴史の錨の行も押し）、`time` へ移って名前を打つ。 */
 async function typedAt(project: DomainProject, time: TimePoint, row = true): Promise<AppBench> {
   const app = await mountApp(latestStore, project);
   await app.moveTo(1000);
@@ -95,7 +89,6 @@ describe('B538: 歴史の錨の行を選んだ後の、同じ年の中の移動'
     expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
     expect(nameInput()).toHaveValue(TYPED);
 
-    // 戻れば続きが打て、もう一度移って捨てれば移った先の名前になる。
     await app.click('draft-discard-confirm-cancel');
     expect(app.store.getState().currentTime).toEqual(from);
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
@@ -145,7 +138,6 @@ describe('B538: 歴史の錨の行を選んだ後の、同じ年の中の移動'
 describe('同じ歴史の錨の中で月日を動かしてから入力したときの、［元の場所に戻る］', () => {
   const FEBRUARY = timePointYearMonth(1100, 2);
 
-  /** a を 1100 年で選び、`stops` の順に移ってから名前を打つ。 */
   async function typedAfter(stops: readonly TimePoint[], row = false): Promise<AppBench> {
     const project = renamedInJuly();
     const a = leafTile('a', 0, 0, 10, 10);

@@ -1,6 +1,4 @@
-// B632: 保存に失敗したときの文に、「Error: …」や英字の内部の文を出さない。
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -19,7 +17,6 @@ let removeGate: (() => void) | null = null;
 afterEach(() => {
   removeGate?.();
   removeGate = null;
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -33,7 +30,6 @@ async function mountWithGate(gate: () => string | null): Promise<AppBench> {
   return app;
 }
 
-/** 地物一覧で改名する。 */
 async function renameInLedger(app: AppBench): Promise<void> {
   act(() => {
     fireEvent.doubleClick(screen.getByTestId('feature-list-item-a'));
@@ -47,7 +43,6 @@ async function renameInLedger(app: AppBench): Promise<void> {
   await app.flush();
 }
 
-/** 右サイドバーの名前の欄を変更して保存する。 */
 async function saveInPanel(app: AppBench): Promise<void> {
   fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), { target: { value: 'ビー' } });
   await app.click('save-button');

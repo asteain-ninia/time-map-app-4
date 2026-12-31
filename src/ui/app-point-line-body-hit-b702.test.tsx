@@ -1,6 +1,4 @@
-// B702: 手前に表示されている点の本体をクリックしても、記録順によっては奥の線が選択されていた。App
-// の選択機能と閲覧専用の入口から、実際の地図入力を通して確認する。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { fid, history } from '../domain/deletion/fixtures';
@@ -16,7 +14,7 @@ import { LONGITUDE_SHIFT_TEXT } from './map/strings';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const COLOR = createColorInfo(false, '#102030', '#405060', '#708090');
 
@@ -58,7 +56,6 @@ describe('B702: 地図の上に重ねて描いた点と線の選択', () => {
           await app.tap('map-input-layer', lon, 0);
           expect(app.text('app-active-feature')).toBe('P');
           expect(app.text('app-active-vertex')).toBe('');
-          // 隠すと同じ場所の線へ選択を通す。
           act(() => app.store.getState().setFeatureHidden(fid('P'), true)); await app.flush();
           await app.tap('map-input-layer', lon, 0);
           expect(app.text('app-active-feature')).toBe('L');

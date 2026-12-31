@@ -1,6 +1,4 @@
-// B473: ダイアログが応答を待っている間に窓を閉じようとして断られたら、理由を表示する。App の配線で
-// 確認する。
-import { act, cleanup, fireEvent } from '@testing-library/react';
+import { act, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TimeMapApi } from '../shell/ipc/contract';
 import { buildEmptyProject } from './file-ops/save-context';
@@ -14,7 +12,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -44,7 +41,6 @@ async function mount(api: Partial<TimeMapApi>): Promise<AppBench> {
   );
 }
 
-/** 設定の画面で［差し替え］を押した App。`openImage` は画像の選択の代わり。 */
 async function replaceBasemap(openImage: TimeMapApi['openImage']): Promise<AppBench> {
   const app = await mount({ openImage });
   await app.click('mode-view');
@@ -77,7 +73,6 @@ describe('B473: 窓を閉じる操作を断ったら理由を出す', () => {
     expect(app.text('basemap-aspect-close-refused')).toBe(BASEMAP_ASPECT_STRINGS.closeRefused);
     expect(app.has('basemap-aspect-dialog')).toBe(true);
 
-    // 答えてから開き直した画面には、前の理由を残さない。
     await app.click('basemap-aspect-cancel');
     await app.click('settings-basemap-replace');
     expect(app.has('basemap-aspect-dialog')).toBe(true);

@@ -1,7 +1,3 @@
-// 修復のダイアログで「そのまま残す」を選ぶと、子を持つ末端地物のまま（記録を変えずに）読み込める
-// （2026-10-04、B39 の再検証 3-1。分け残しを作る修復で解消できない形でも、親を消さずに開ける
-// 手段）。
-
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
@@ -85,10 +81,6 @@ describe('修復の板の「そのまま残す」', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// ガード（2026-10-04、B39 の戻しの再検証）: 勧められるまま押して記録が消えないこと
-// ---------------------------------------------------------------------------
-
 /** 系列を錨の並びから作る（各錨: 年・地物・頂点・書かれた終わり）。 */
 function seriesHistory(
   ownerId: string,
@@ -133,10 +125,7 @@ function rect(id: string, x0: number, y0: number, x1: number, y1: number, ids: r
   return { feature, vertices: vs };
 }
 
-/**
- * 再検証の重 3 の形: 0 年に親（100×100）を置き、100 年に親の中へ子を追加し、300 年で子を終了させ、
- * 500 年に親の東の帯（20×100）を手放して隣 Q に渡す。
- */
+// 子が終了してから親の東側を Q に渡すため、子がいた年といない年で親の形が異なる。
 function heavy3Project(): DomainProject {
   const p0 = rect('P', 0, 0, 100, 100, ['p0', 'p1', 'p2', 'p3']);
   const p500 = rect('P', 0, 0, 80, 100, ['p0', 'e1', 'e2', 'p3']);
@@ -153,7 +142,7 @@ function heavy3Project(): DomainProject {
 }
 
 describe('勧められるまま押して記録が消えない（ガード）', () => {
-  it('B93: 解ける形（重 3）は既定が「分け残しを作る」で理由を出さない。勧められるまま押して 1 枚で解け、誰も消えない', () => {
+  it('B93: 解ける形（重 3）は既定が直轄領の生成で理由を出さない。勧められるまま押して 1 枚で解け、誰も消えない', () => {
     const project = heavy3Project();
     const report = checkConsistency(project, CAL);
     const rows = buildRepairRows(report, { project, calendar: CAL });
@@ -171,7 +160,7 @@ describe('勧められるまま押して記録が消えない（ガード）', (
     expect(result.outcome).toBe(REPAIR_OUTCOME.Applied);
     if (result.outcome !== REPAIR_OUTCOME.Applied) return;
     expect(checkConsistency(result.project, CAL).inconsistencies).toEqual([]);
-    // 元の地物は 1 つも消えない（隣 Q も、500 年の親の記録も）。分け残しが 1 つ増えるだけ。
+    // 元の地物は 1 つも消えない（隣 Q も、500 年の親の記録も）。直轄領が 1 つ増えるだけ。
     const ids = new Set(result.project.histories.map((h) => String(h.featureId)));
     for (const id of ['P', 'Q', 'C']) expect(ids.has(id)).toBe(true);
     expect(result.project.histories).toHaveLength(project.histories.length + 1);
@@ -231,7 +220,7 @@ describe('勧められるまま押して記録が消えない（ガード）', (
     );
   });
 
-  it('同じ年に描いた子（居続ける）も、既定は「分け残しを作る」のまま', () => {
+  it('同じ年に描いた子（居続ける）も、既定は直轄領の生成のまま', () => {
     const p = rect('P', 0, 0, 100, 100, ['p0', 'p1', 'p2', 'p3']);
     const c = rect('C', 10, 10, 30, 30, ['c0', 'c1', 'c2', 'c3'], 'P');
     const project: DomainProject = {
@@ -292,7 +281,7 @@ describe('子が途中で終わる形（1000 年に親・1100 年に子・1200 �
     return netLonLatArea(alignMultiPolygon(r.area));
   };
 
-  it('既定は「分け残しを作る」で理由の 1 行は出ない。「そのまま残す」を選ぶと記録を変えずに開く', () => {
+  it('既定は直轄領の生成で理由の 1 行は出ない。「そのまま残す」を選ぶと記録を変えずに開く', () => {
     const project = oldFile();
     const rows = buildRepairRows(checkConsistency(project, CAL), { project, calendar: CAL });
     expect(rows).toHaveLength(1);

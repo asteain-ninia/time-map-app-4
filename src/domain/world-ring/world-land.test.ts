@@ -1,5 +1,3 @@
-// 世界を一周する輪が関わる土地の引き算・重なり・比較・辺の上の点の除去（技術方針 §6.27）。
-// 変異検査（2026-12-26）で生き残った分岐を、手計算で答えの分かる形で固定する。
 import { describe, expect, it } from 'vitest';
 
 import type { WorldCoordinate } from '../coordinate';

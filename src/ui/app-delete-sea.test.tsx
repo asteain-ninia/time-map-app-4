@@ -1,7 +1,4 @@
-// ［穴・飛び地］の削除で、世界を一周する海岸線の外側の海をクリックし、海を削除する（FR-24、技術方針 §6.27）。App の
-// 画面から、確認・重なりの解決・元に戻す・やり直す・保存して開き直すまで通し、削除した海だけが国の土地に加わることを
-// 確認する。
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { withAutoColorEnabled } from '../domain/attributes';
@@ -26,7 +23,6 @@ vi.mock('./state/store', async (load) =>
 );
 vi.setConfig({ testTimeout: 60_000 });
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -41,7 +37,6 @@ async function open(root: DomainProject, year = 1000): Promise<AppBench> {
   await app.click('mode-view');
   return app;
 }
-/** 面 `id` の輪の「種類・一周の側・頂点の数」。 */
 function ringsOf(app: AppBench, id = 'A', year = 1000): string | null {
   const f = featureByIdAt(domainOf(app), timePointYear(year), asFeatureId(id));
   return f?.kind !== FEATURE_KIND.Leaf ? null : f.shape.rings
@@ -49,7 +44,6 @@ function ringsOf(app: AppBench, id = 'A', year = 1000): string | null {
 }
 const areaOf = (app: AppBench, id = 'A', year = 1000): number => worldAreaDeg2(landAt(domainOf(app), id, year)!);
 
-/** 面の土地 `target` を選択してから、`at` をクリックする。 */
 async function pressRing(app: AppBench, target: Point, at: Point): Promise<void> {
   await app.click('tool-edit.ring');
   await app.click('ring-edit-submode');

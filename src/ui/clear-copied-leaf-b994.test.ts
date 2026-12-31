@@ -1,5 +1,3 @@
-// B994: 終了年を解除する操作を画面の確定バインディングに通す。保存形式の印は増やさず、
-// 現在の記録から復元した写しと全部一致する場合（自動配色の色の差は除く）に限って元の不在へ戻す。
 import { describe, expect, it } from 'vitest';
 
 import { createColorInfo } from '../domain/attributes';
@@ -231,7 +229,6 @@ describe('B994 終了年の解除', () => {
 
 });
 
-// #703 と B994 の組合せの裁定（2026-12-30）: 隣国の色との衝突を避けただけなら、写した期間を解除できる。
 function colorFixture(neighborAggregate: boolean, neighborAuto = false, pAuto = true, record: 'ongoing' | 'end' | 'tail' = 'ongoing'): DomainRoot {
   const first = DEFAULT_BASE_COLORS[0]!;
   const color = createColorInfo(pAuto, first, first, '#111111');

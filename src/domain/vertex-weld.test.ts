@@ -1,22 +1,3 @@
-// HB3-10 — the vertex WELD rule: which rebuilt boundary coordinates reuse an
-// EXISTING VertexId, and which mint a fresh one.
-//
-// These tests pin the two halves of the coordinate-identity key that the live
-// conflict-resolution write-back depends on (src/ui/consistency-resolution.ts), plus
-// the FR-32 same-ring participation guard. They are deliberately at THIS level
-// because the ±360° seam half of the key is NOT exercised end-to-end through the
-// resolution binding today — but NOT because a seam-crossing pair goes undetected:
-// U10 `spatial/overlap.ts` aligns candidates through `alignMultiPolygon` /
-// `worldWrapReplicas`, so a genuinely seam-crossing pair IS detected as an overlap
-// and IS presented to the user. The gap is one step downstream: `applyResolutionAt`
-// feeds `difference` the RAW stored representatives with no ±360° alignment, so a
-// seam-crossing resolution reaches a PRE-EXISTING convergence-failure dead-end
-// (reproducible without this patch; welding neither worsens nor improves it). The
-// key rule is nonetheless written to the same convention knife / merge / drill use
-// (whose boolean output IS anchored to a continuous frame and DOES emit e.g. 190°),
-// so that when this module becomes the single source those three share its behaviour
-// is already correct — and so a future seam fix in the binding cannot silently mis-weld.
-
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -207,7 +188,6 @@ describe('weldRingVertices — one Vertex per coordinate, bodies carried verbati
   });
 });
 
-// GPT-5.6 Sol レビュー #6 — 新規採番座標はグリッド上・非シームはバイト同一のまま。
 describe('weldRingVertices minted-body exactness (Sol review #6)', () => {
   it('a fractional non-seam coordinate is minted BYTE-IDENTICAL to its quantized value', () => {
     let n = 0;

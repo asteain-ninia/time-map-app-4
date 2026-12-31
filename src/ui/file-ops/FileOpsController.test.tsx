@@ -1,22 +1,10 @@
-// U39 integration test (jsdom): the FileOpsController BRIDGE (受け入れ基準 1-6).
-// Proves the file-ops flows are actually wired to the live ports: the ファイル
-// commands register on the U20 registry and reach U15's typed IPC; the FR-107
-// unsaved warning + FR-106 repair modals open and drive the flow; a loaded
-// project reflects into the U16 store; the FR-10 zoom clamp range is supplied to
-// U17; and the window-close quit guard is registered.
-
 import type React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { StoreApi } from 'zustand/vanilla';
 
-// BUG #2 (repair retry banner) needs a load whose FIRST chosen repair leaves the
-// project inconsistent so the SECOND repair dialog re-opens with the unresolved
-// banner. Crafting a domain project that provably fails to self-heal is brittle, so
-// we override ONLY repair-flow's apply step with a per-test outcome queue; the rest
-// of repair-flow (buildRepairRows / allChoicesMade / setRepairChoice / labels /
-// REPAIR_OUTCOME) stays REAL so the RepairDialog still renders real, pickable rows.
+// 再び修復を求める画面を見るため、最初の修復だけでは食い違いが残るようにする。
 const applyOutcomeQueue: unknown[] = [];
 vi.mock('./repair-flow', async (importActual) => {
   const actual = await importActual<typeof import('./repair-flow')>();
@@ -76,7 +64,6 @@ import { aggregate, anchorOf, fid, leafTile } from '../../domain/deletion/fixtur
 
 const CAL = getCalendar('gregorian');
 
-/** 地物 1 つ（最上位の末端地物）だけの企画。保存の前の検査に何も掛からない。 */
 function oneTileDomain(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);
   return {
@@ -98,16 +85,6 @@ function makeStore(): StoreApi<SessionStore<DomainProject>> {
   return createSessionStore<DomainProject>({ initialDomain: buildEmptyProject() });
 }
 
-/**
- * A stub TimeMapApi where each call's outcome is overridable per test.
- *
- * 既定の保存と確定は、主プロセスの保存先を本物と同じ規則で写す（横断レビュー 2026-11-21 の「検査が
- * 確かめていないもの」）: 読んだだけでは保存先は動かず、読み込みの印（commitToken）を確定したときに
- * 動く（世代から開いたものは未確定へ戻す）。名前を付けて保存は選んだ先へ動かす。上書き保存は主プロセスの
- * いまの保存先を返す（保存先が無ければ本物は保存の画面を出すので、選んだ先として既定のパスを返す）。
- * 上書き保存がいつも同じパスを返すと、開いたパスと保存後のパスの食い違いを見逃す。
- * 読み込みの口を上書きした検査でも、返した印は預かる（確定の既定が合わせられるように）。
- */
 function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
   const SAVE_AS_PATH = '/tmp/p.gimoza';
   let mainTarget: string | null = null;
@@ -131,13 +108,10 @@ function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
     loadDropped: vi.fn(async (): Promise<LoadResponse> => ({ ok: false, reason: 'cancelled' })),
     pathForDroppedFile: (file) => (file as { path?: string }).path ?? '',
     onAutoSaveTick: vi.fn(() => () => {}),
-    // 決定 (2): アプリ側の設定（初回ガイドの覚え書き）。ここでは使わないスタブ。
     readAppPrefs: vi.fn(async () => DEFAULT_APP_PREFS),
     writeAppPrefs: vi.fn(async () => ({ ok: true as const, prefs: DEFAULT_APP_PREFS })),
-    // 増分 8D: 世代の一覧と、一覧の id で開く口（既定は基準なし）。
     listBackups: vi.fn(async (): Promise<BackupListing> => ({ basis: 'none' })),
     openBackup: vi.fn(async (): Promise<LoadResponse> => ({ ok: false, reason: 'cancelled' })),
-    // 増分 8D の手直し: 地物数を後から埋める・1 回の終わり・数だけ・新規。
     countBackupFeatures: vi.fn(async (): Promise<number | null> => null),
     endBackupChoice: vi.fn(async () => {}),
     countBackups: vi.fn(async (): Promise<BackupCount> => ({ basis: 'none' })),
@@ -145,12 +119,9 @@ function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
       mainTarget = null;
       staged = null;
     }),
-    // FR-107 close ブリッジ購読（このコントローラは購読しない — App.tsx が host 側で
-    // 繋ぐ）。契約の全面を満たすためのスタブ。
     onCloseRequest: vi.fn(() => () => {}),
     appendLog: vi.fn(async () => {}),
     openImage: vi.fn(async (): Promise<OpenImageResponse> => ({ ok: false, reason: 'cancelled' })),
-    // UC1 round-2: the renderer commits a loaded file's token at the reflect commit point.
     commitLoadedPath: vi.fn(async (token: string) => {
       if (staged === null || staged.token !== token) return false;
       mainTarget = staged.restored ? null : staged.path;
@@ -168,7 +139,6 @@ function makeApi(overrides: Partial<TimeMapApi> = {}): TimeMapApi {
   };
 }
 
-/** 画像を選んだときの主プロセスの答え。 */
 function picked(bytes: Uint8Array): OpenImageResponse {
   return { ok: true, bytes };
 }
@@ -184,38 +154,27 @@ function validPng(): Uint8Array {
   return b;
 }
 
-/** A LoadResponse that succeeds, carrying a fresh empty-project manifest. */
 function okLoad(): LoadResponse {
   const manifest: Manifest = serialize(buildEmptyProject());
   return { ok: true, path: '/tmp/loaded.gimoza', manifest, baseMapImage: new Uint8Array() };
 }
 
 afterEach(() => {
-  cleanup();
   applyOutcomeQueue.length = 0;
   vi.clearAllMocks();
 });
 
-
-/** 設定を 1 つ切り替えて未保存の印を立てる（上書き保存が書く状態にする）。 */
 async function touch(store: StoreApi<SessionStore<DomainProject>>): Promise<void> {
   await act(async () => {
     store.getState().updateProjectSetting('gridVisible', !store.getState().projectSettings.gridVisible);
   });
 }
 
-/**
- * 保存を実行する。**上書き確認**（設計書 §H.6 / 実装計画 増分 1 の中身 3）が出たら「上書き
- * 保存する」を押して先へ進める。保存先が未確定の新規では確認は出ない（名前を付けて保存へ切り
- * 替わり、main のネイティブダイアログが表示される）。同じセッションで 2 回目以降の同じ先への
- * 保存でも出ない（確認は初回だけ）。
- */
+// 上書きの確認を待つ間は保存が終わらないので、表示されたら答える。
 async function dispatchSave(
   reg: CommandRegistry,
   edited?: StoreApi<SessionStore<DomainProject>>,
 ): Promise<void> {
-  // 変更のない上書き保存は実行しない（バグ狩り 2026-11-08-3 の 1-5）。保存内容を確認する
-  // テストでは、先に設定を 1 つ切り替えて未保存の印を付けてから押す。
   if (edited !== undefined) await touch(edited);
   await act(async () => {
     reg.dispatch(COMMAND_ID.FileSave);
@@ -232,7 +191,6 @@ describe('保存中の編集は dirty を失わない (finding 2: lost-edit guar
   it('an edit landing DURING the async save keeps projectDirty after onSaved', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
-    // A deferred saveAs we resolve manually, so we can edit mid-write.
     let resolveSave!: (r: SaveResponse) => void;
     const saveAs = vi.fn(
       () => new Promise<SaveResponse>((resolve) => { resolveSave = resolve; }),
@@ -240,32 +198,20 @@ describe('保存中の編集は dirty を失わない (finding 2: lost-edit guar
     const api = makeApi({ saveAs });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    // Mark dirty (a domain edit) so a save has something to clear.
     act(() => { store.getState().applyCommandResult(buildEmptyProject(), createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(true);
 
-    // Start the save (fresh project → Save As). It serializes the CURRENT domain.
     await dispatchSave(registry);
     await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(1));
 
-    // The user edits DURING the in-flight write: swap to a NEW domain reference.
     act(() => { store.getState().applyCommandResult(buildEmptyProject(), createCommandResult({})); });
 
-    // Now the IPC write completes.
     await act(async () => { resolveSave({ ok: true, path: '/tmp/p.gimoza' }); });
 
-    // The post-write state contains the mid-save edit, which is NOT on disk, so
-    // dirty MUST stay set — the edit is not silently marked saved.
     await waitFor(() => expect(store.getState().projectDirty).toBe(true));
   });
 
   it('a project-SETTING change landing DURING the async save keeps projectDirty (settings half of the lost-edit guard)', async () => {
-    // Regression for the lost-edit guard's SETTINGS hole: the save folds the store's
-    // projectSettings/appSettings into the manifest's uiSettings, so a mid-write
-    // setting change (e.g. zoomMax) is NOT on disk. markClean used to compare the
-    // domain reference ALONE, which is unchanged by updateProjectSetting, so it
-    // wrongly cleared dirty and silently dropped the new setting. Now markClean also
-    // compares both settings slices, so a settings-only mid-write change keeps dirty.
     const store = makeStore();
     const registry = new CommandRegistry();
     let resolveSave!: (r: SaveResponse) => void;
@@ -275,31 +221,20 @@ describe('保存中の編集は dirty を失わない (finding 2: lost-edit guar
     const api = makeApi({ saveAs });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    // Mark dirty via a project-SETTING change only (no domain edit) and start a save.
     act(() => { store.getState().updateProjectSetting('zoomMax', 20); });
     expect(store.getState().projectDirty).toBe(true);
     await dispatchSave(registry);
     await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(1));
 
-    // The user changes ANOTHER project setting DURING the in-flight write. This
-    // re-arms projectDirty but leaves the domain reference untouched.
     act(() => { store.getState().updateProjectSetting('zoomMax', 35); });
 
-    // The IPC write (carrying zoomMax=20) completes.
     await act(async () => { resolveSave({ ok: true, path: '/tmp/p.gimoza' }); });
 
-    // The mid-save setting (zoomMax=35) is NOT on disk, so dirty MUST stay set —
-    // the setting change is not silently marked saved.
     await waitFor(() => expect(store.getState().projectDirty).toBe(true));
     expect(store.getState().projectSettings.zoomMax).toBe(35);
   });
 
   it('saves are serialized: 保存A→設定変更→保存B→A完了 does not clear dirty against B (interleave guard)', async () => {
-    // Regression for the single-snapshot interleave hole: with overlapping saves, a
-    // second save's snapshot used to overwrite the first's, so the first save's
-    // completion marked the project clean against the WRONG snapshot. Serializing
-    // saves ensures save B does not even start until save A completes, so A's
-    // completion compares against A's own snapshot.
     const store = makeStore();
     const registry = new CommandRegistry();
     const resolvers: Array<(r: SaveResponse) => void> = [];
@@ -310,28 +245,20 @@ describe('保存中の編集は dirty を失わない (finding 2: lost-edit guar
     const api = makeApi({ save });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    // Give the project a save path (a successful saveAs) so subsequent saves use save().
     await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
 
-    // Dirty via a setting, start save A.
     act(() => { store.getState().updateProjectSetting('zoomMax', 20); });
     await dispatchSave(registry);
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
 
-    // Change a setting, then dispatch save B — but B must NOT start while A is still
-    // in flight (serialized): save() is still called only once.
     act(() => { store.getState().updateProjectSetting('zoomMax', 30); });
     await dispatchSave(registry);
     expect(save).toHaveBeenCalledTimes(1); // B is queued behind A, not started
 
-    // A completes. Its snapshot held zoomMax=20, but the live store is now zoomMax=30,
-    // so A's completion must NOT clear dirty.
     await act(async () => { resolvers[0]!({ ok: true, path: '/tmp/p.gimoza' }); });
     expect(store.getState().projectDirty).toBe(true);
 
-    // Now B actually starts (the chain advanced) and completes; its snapshot matches
-    // the live state (zoomMax=30, no further change), so dirty clears.
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     await act(async () => { resolvers[1]!({ ok: true, path: '/tmp/p.gimoza' }); });
     await waitFor(() => expect(store.getState().projectDirty).toBe(false));
@@ -348,25 +275,15 @@ describe('保存中の編集は dirty を失わない (finding 2: lost-edit guar
 
     await dispatchSave(registry);
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
-    // No edit during the (immediate) write ⇒ dirty cleared.
     await waitFor(() => expect(store.getState().projectDirty).toBe(false));
   });
 });
 
 describe('キュー済み保存の宛先は直列化「実行時」に再評価する (HIGH-1: dispatch 時固定の data-loss 回帰)', () => {
-  // The repro Codex flagged: a plain 保存 that queues behind an in-flight save fixed its
-  // save/saveAs decision AT DISPATCH. If the save target goes away while it waits, running it as a
-  // plain `save` atomic-writes to main's currentPath — a file the renderer no longer targets.
-  // The destination MUST be re-evaluated at serialized EXECUTION time.
-  //
-  // B197 / B202 のあと: 新規・開くで文書が差し替わる場合は、開く・新規が走っている保存を待ってから
-  // 差し替え（B202 (b)）、列の保存は頼まれた文書が変わっていればやめる（B197）。同じ文書のまま
-  // 保存先だけが外れるのは、読み込みの保存先の確定に失敗して取り下げた場合で、ここではその形を見る。
   it('保存先の確定の返事を待つ間に保存A・保存B → 確定が失敗して取り下げ → A は saveAs、B は A が決めた先へ', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
     const save = vi.fn(async () => ({ ok: true as const, path: '/tmp/saveas.gimoza' }));
-    // 保存A の書き込みは止めておく（書いている間に編集して、保存B に書く中身を持たせる。B210 (1)）。
     let releaseSaveAs!: (r: SaveResponse) => void;
     const saveAs = vi.fn(() => new Promise<SaveResponse>((resolve) => { releaseSaveAs = resolve; }));
     let rejectCommit!: (e: unknown) => void;
@@ -383,23 +300,16 @@ describe('キュー済み保存の宛先は直列化「実行時」に再評価�
     const api = makeApi({ save, saveAs, load, commitLoadedPath });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    // 1) A を開く。保存先の確定（commitLoadedPath）は返事を止めておく。
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(commitLoadedPath).toHaveBeenCalledWith('tok-a'));
 
-    // 2) 保存A・保存B を頼む。どちらも needsSaveAs=false で頼まれ、確定の返事を待つ。
     await dispatchSave(registry, store);
     await dispatchSave(registry, store);
     expect(save).not.toHaveBeenCalled();
     expect(saveAs).not.toHaveBeenCalled();
 
-    // 3) 確定が失敗する → 描画側は保存先を取り下げる（savePath=null）。文書は A のまま。
     await act(async () => { rejectCommit(new Error('commit failed')); await Promise.resolve(); });
 
-    // 4) 保存A は実行時に生の保存先（null）を読み直して、名前を付けて保存に切り替わる。保存B は、A が
-    // 決めた新しい保存先へ上書き保存する。前のファイル（主プロセスが指したまま）へ plain-save は
-    // 行われない。保存B は順番が来たときに中身を比較する（A と同じなら保存しない）ので、A の保存中に
-    // 内容を 1 つ変更する。
     await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(1));
     await touch(store);
     await act(async () => { releaseSaveAs({ ok: true, path: '/tmp/saveas.gimoza' }); });
@@ -432,14 +342,12 @@ describe('キュー済み保存の宛先は直列化「実行時」に再評価�
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     await dispatchSave(registry, store);
 
-    // 新規: 保存が走っている間は差し替えない（未保存の確認もまだ出さない）。
     await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
     expect(screen.queryByTestId('unsaved-dialog')).toBeNull();
     await act(async () => { saveResolvers[0]!({ ok: true, path: '/tmp/a.gimoza' }); });
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     await act(async () => { saveResolvers[1]!({ ok: true, path: '/tmp/a.gimoza' }); });
 
-    // 書き終わって未保存の印が下りたので、新規はそのまま進む。書いたのは 2 本とも A の中身。
     await waitFor(() => expect(store.getState().domain.histories).toHaveLength(0));
     expect(saveReqs.map((r) => r.manifest.histories.length)).toEqual([1, 1]);
     expect(api.saveAs).not.toHaveBeenCalled();
@@ -451,12 +359,6 @@ describe('読み込み: same flow, reflects into the U16 store (受け入れ基�
     const store = makeStore();
     const registry = new CommandRegistry();
     const api = makeApi({ load: vi.fn(async () => okLoad()) });
-    // A clean Open now reflects via the atomic whole-state swap reflectLoadedProject
-    // (finding 4 + bughunt2): it discards stale selection/tool/focus, hydrates the
-    // settings, AND clears dirty in one rollback-safe transition, rather than the
-    // bare domain swap (which left them dangling) or the earlier non-atomic
-    // two-call pair of swapping the domain and then the settings (which could strand a swapped domain
-    // alongside old settings if the hydrate threw).
     const reflect = vi.spyOn(store.getState(), 'reflectLoadedProject');
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
@@ -466,7 +368,6 @@ describe('読み込み: same flow, reflects into the U16 store (受け入れ基�
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
     // Empty-project manifest ⇒ empty consistency report ⇒ ReflectDirect (no modal).
     await waitFor(() => expect(reflect).toHaveBeenCalledTimes(1));
-    // A fresh load is a CLEAN baseline (reflectLoadedProject clears dirty).
     expect(store.getState().projectDirty).toBe(false);
     expect(screen.queryByTestId('unsaved-modal-root')).not.toBeInTheDocument();
     expect(screen.queryByTestId('repair-modal-root')).not.toBeInTheDocument();
@@ -489,13 +390,11 @@ describe('未保存警告ダイアログ (FR-107 / 受け入れ基準 2)', () =>
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileOpen);
     });
-    // dirty ⇒ the 3-choice warning appears (受け入れ基準 2).
     await waitFor(() => expect(screen.getByTestId('unsaved-modal-root')).toBeInTheDocument());
     expect(screen.getByTestId('unsaved-save')).toBeInTheDocument();
     expect(screen.getByTestId('unsaved-discard')).toBeInTheDocument();
     expect(screen.getByTestId('unsaved-cancel')).toBeInTheDocument();
 
-    // キャンセル aborts: the load is NOT performed (未保存データ保護).
     fireEvent.click(screen.getByTestId('unsaved-cancel'));
     await waitFor(() =>
       expect(screen.queryByTestId('unsaved-modal-root')).not.toBeInTheDocument(),
@@ -504,15 +403,11 @@ describe('未保存警告ダイアログ (FR-107 / 受け入れ基準 2)', () =>
   });
 
   it('a project-SETTING change alone arms the unsaved warning on Open (受け入れ基準 2 / 単一基準)', async () => {
-    // Regression for the split-truth dirty bug: a setting change (e.g. ズーム制限,
-    // FR-109) sets store.projectDirty but did NOT used to reach the guard's isDirty().
-    // Now the guard reads the SAME projectDirty, so a settings-only change warns.
     const store = makeStore();
     const registry = new CommandRegistry();
     const api = makeApi({ load: vi.fn(async () => okLoad()) });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    // Change ONLY a project setting — no domain edit. This marks projectDirty.
     act(() => {
       store.getState().updateProjectSetting('zoomMax', 25);
     });
@@ -521,7 +416,6 @@ describe('未保存警告ダイアログ (FR-107 / 受け入れ基準 2)', () =>
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileOpen);
     });
-    // dirty (settings-only) ⇒ the 3-choice warning appears, all 3 paths guarded.
     await waitFor(() => expect(screen.getByTestId('unsaved-modal-root')).toBeInTheDocument());
     expect(api.load).not.toHaveBeenCalled();
   });
@@ -549,8 +443,6 @@ describe('未保存警告ダイアログ (FR-107 / 受け入れ基準 2)', () =>
       store.getState().updateProjectSetting('zoomMax', 25);
     });
     expect(runGuard).not.toBeNull();
-    // The quit guard opens the warning on a settings-only dirty state (it does not
-    // close immediately) — proving the THIRD path observes the same single basis.
     let resolved: boolean | null = null;
     await act(async () => {
       void runGuard!().then((v) => {
@@ -559,7 +451,6 @@ describe('未保存警告ダイアログ (FR-107 / 受け入れ基準 2)', () =>
     });
     await waitFor(() => expect(screen.getByTestId('unsaved-modal-root')).toBeInTheDocument());
     expect(resolved).toBeNull(); // still awaiting the user's choice, not auto-closed
-    // キャンセル aborts the close.
     fireEvent.click(screen.getByTestId('unsaved-cancel'));
     await waitFor(() => expect(resolved).toBe(false));
   });
@@ -585,10 +476,6 @@ describe('未保存警告ダイアログ (FR-107 / 受け入れ基準 2)', () =>
 
 describe('ドラッグ＆ドロップ読み込み: same flow as the menu load (FR-105 / 教訓 5.6)', () => {
   it('exposes the drop handlers to the host (the real, pointer-active drop target)', async () => {
-    // The controller's overlay container is pointer-events:none and cannot be the
-    // real drop target in a browser hit-test; the host binds the EXPOSED handlers
-    // onto a pointer-active layer. This test drives that host-bound path — the same
-    // one App.tsx uses — instead of dispatching on the pointer-events:none element.
     const store = makeStore();
     const registry = new CommandRegistry();
     const loadDropped = vi.fn(async () => okLoad());
@@ -610,7 +497,6 @@ describe('ドラッグ＆ドロップ読み込み: same flow as the menu load (F
       />,
     );
 
-    // The host receives real handlers it can bind onto the app-shell root.
     expect(handlers).not.toBeNull();
     const dropEvent = {
       preventDefault: vi.fn(),
@@ -621,22 +507,18 @@ describe('ドラッグ＆ドロップ読み込み: same flow as the menu load (F
     await act(async () => {
       handlers!.onDrop(dropEvent as unknown as React.DragEvent);
     });
-    // The drop is a valid drop target (preventDefault) and routes through loadDropped.
     expect(dropEvent.preventDefault).toHaveBeenCalled();
     await waitFor(() => expect(loadDropped).toHaveBeenCalledWith('/abs/p.gimoza'));
-    // D&D goes through the SAME reflect path as the menu load (reflectLoadedProject).
     await waitFor(() => expect(reflect).toHaveBeenCalledTimes(1));
   });
 });
 
-/** 確認の画面の外（背後を覆う層）を押しても、フォーカスが画面 `rootTestId` の中に残る（Esc と Tab が届く。B955）。 */
 async function expectFocusStaysOnBackdropPress(rootTestId: string): Promise<void> {
   const root = screen.getByTestId(rootTestId);
   const button = within(root).getAllByRole('button').find((b) => !b.hasAttribute('disabled'))!;
   button.focus();
   await userEvent.click(screen.getByTestId('file-ops-backdrop'));
   expect(button).toHaveFocus();
-  // 既に画面の外にあれば、画面へ戻す。
   button.blur();
   await userEvent.click(screen.getByTestId('file-ops-backdrop'));
   expect(root.contains(document.activeElement)).toBe(true);
@@ -656,17 +538,13 @@ describe('自動修復オプション UI (FR-106 / 受け入れ基準 3)', () =>
     });
     await waitFor(() => expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument());
     await expectFocusStaysOnBackdropPress('repair-modal-root');
-    // 読み込みを中止 closes the modal without reflecting (修復せず中止).
     fireEvent.click(screen.getByTestId('repair-abort'));
     await waitFor(() =>
       expect(screen.queryByTestId('repair-modal-root')).not.toBeInTheDocument(),
     );
   });
 
-  /** Pick the first repair option in every row, then click 修復して読み込む. */
   async function chooseAllAndApply(): Promise<void> {
-    // 増分 8D: どの行も最初の方法が選ばれた状態で始まり、修正方法が 1 つしかない行には
-    // ラジオボタンが無い（N-22）。ラジオボタンがあれば押してもよい（同じ選択になる）。
     for (const radio of screen.queryAllByRole('radio')) {
       fireEvent.click(radio);
     }
@@ -676,25 +554,19 @@ describe('自動修復オプション UI (FR-106 / 受け入れ基準 3)', () =>
   }
 
   it('BUG #2: a first Unresolved re-opens the dialog WITH the unresolved banner (live flow)', async () => {
-    // The chosen repair leaves the project inconsistent (Unresolved). The banner — tested in
-    // isolation in RepairDialog.test.tsx — must be reachable through the live controller flow.
     const store = makeStore();
     const registry = new CommandRegistry();
     const api = makeApi({ load: vi.fn(async () => brokenLoad()) });
     applyOutcomeQueue.push(
-      // 1st apply → still broken: re-present with the banner.
       { outcome: REPAIR_OUTCOME.Unresolved, project: buildEmptyProject(), remaining: { ok: false, inconsistencies: [{ kind: 'shape-preservation', featureIds: [], featureNames: ['A'], detail: 'x' }] } },
     );
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
-    // First dialog: NO unresolved banner.
     await waitFor(() => expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument());
     expect(screen.queryByTestId('repair-unresolved')).not.toBeInTheDocument();
 
-    // Choose + apply → the first repair is Unresolved, so the dialog re-opens.
     await chooseAllAndApply();
-    // The retry dialog now shows the banner (BUG #2).
     await waitFor(() =>
       expect(screen.getByTestId('repair-unresolved')).toHaveTextContent(REPAIR_STRINGS.unresolved),
     );
@@ -719,10 +591,8 @@ describe('自動修復オプション UI (FR-106 / 受け入れ基準 3)', () =>
     await waitFor(() => expect(screen.getByTestId('repair-unresolved')).toBeInTheDocument());
     await chooseAllAndApply(); // 2nd apply ALSO Unresolved → explicit abort
 
-    // The flow surfaces the explicit failure notice and does NOT reflect a project.
     await waitFor(() => expect(alertSpy).toHaveBeenCalledWith(REPAIR_STRINGS.abortedUnresolved));
     expect(reflect).not.toHaveBeenCalled();
-    // The modal is closed (the load ended, not looping forever).
     await waitFor(() =>
       expect(screen.queryByTestId('repair-modal-root')).not.toBeInTheDocument(),
     );
@@ -744,7 +614,6 @@ describe('ズーム制限を U17 へ供給 (FR-10 / 受け入れ基準 5)', () =
         supplyZoomRange={supplyZoomRange}
       />,
     );
-    // Initial supply on mount (default 1×..50×).
     expect(supplyZoomRange).toHaveBeenCalledWith({ minZoom: 1, maxZoom: 50 });
 
     act(() => {
@@ -755,12 +624,6 @@ describe('ズーム制限を U17 へ供給 (FR-10 / 受け入れ基準 5)', () =
 });
 
 describe('プロジェクト設定の永続化 + ロード時反映 (二重真実源 回帰)', () => {
-  // Regression for the split-truth settings bug: the settings panel writes the U16
-  // store's projectSettings/appSettings, but the only thing persistence serialized
-  // was the narrow domain.settings — so (1) a settings change was DROPPED on save,
-  // and (2) a load never hydrated the store, leaving a previous project's settings
-  // lingering. The fix folds the live store settings into the saved manifest's `ui`
-  // block and hydrates the store from a loaded project's `ui` block.
 
   it('地物が全部無くなった頂点の吸着の書き置きは、ファイルに書かず、編集中の記録には残す（B500）', async () => {
     const store = makeStore();
@@ -793,8 +656,6 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
     const api = makeApi({ saveAs });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    // The user changes grid spacing, zoom limit and the area-label threshold via the
-    // panel (these write ONLY the store's projectSettings — not domain.settings).
     act(() => {
       store.getState().updateProjectSetting('gridSpacingDeg', 30);
       store.getState().updateProjectSetting('zoomMax', 25);
@@ -806,8 +667,6 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
     });
     await waitFor(() => expect(saveAs).toHaveBeenCalledTimes(1));
 
-    // The serialized manifest carries the user's settings in the `ui` block — NOT
-    // the defaults, and NOT just the narrow domain.settings subset.
     expect(savedManifest).not.toBeNull();
     expect(savedManifest!.ui?.project.gridSpacingDeg).toBe(30);
     expect(savedManifest!.ui?.project.zoomMax).toBe(25);
@@ -815,7 +674,6 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
   });
 
   it('saved settings ROUND-TRIP through a re-load into the store (load 反映)', async () => {
-    // First store: change settings and capture the saved manifest.
     const storeA = makeStore();
     const registryA = new CommandRegistry();
     let savedManifest: Manifest | null = null;
@@ -834,11 +692,8 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
     await waitFor(() => expect(savedManifest).not.toBeNull());
     cleanup();
 
-    // 1-3: アプリ全体設定（renderFps）はプロジェクトのファイルに入らない。
     expect(JSON.stringify(savedManifest)).not.toContain('renderFps');
 
-    // Second store (a fresh app): load the saved manifest. The store must hydrate
-    // to the SAVED project values, not the defaults (default zoomMax 50).
     const storeB = makeStore();
     const registryB = new CommandRegistry();
     expect(storeB.getState().projectSettings.zoomMax).toBe(50); // default before load
@@ -855,26 +710,19 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
 
     await act(async () => registryB.dispatch(COMMAND_ID.FileOpen));
     await waitFor(() => expect(storeB.getState().projectSettings.zoomMax).toBe(25));
-    // アプリ全体設定はファイルから来ない（この店の値＝既定のまま）。
     expect(storeB.getState().appSettings.renderFps).toBe(60);
-    // A fresh load is a CLEAN baseline (reflectLoadedProject clears dirty as it swaps).
     expect(storeB.getState().projectDirty).toBe(false);
   });
 
   it('loading another project REPLACES the previous project settings (持ち越し防止)', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
-    // The user first changes a setting in the CURRENT project (not yet relevant to
-    // disk — we just want a non-default live value the load must overwrite).
     act(() => {
       store.getState().updateProjectSetting('zoomMax', 9999);
-      // Treat it as already saved so Open proceeds without the unsaved warning —
-      // this test is about settings REPLACEMENT on load, not the dirty guard.
       store.getState().markProjectSaved();
     });
     expect(store.getState().projectSettings.zoomMax).toBe(9999);
 
-    // Build a loaded project whose persisted settings differ (zoomMax 12).
     const loaded = buildEmptyProject();
     const loadedWithUi: DomainProject = {
       ...loaded,
@@ -893,18 +741,12 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
     await act(async () => registry.dispatch(COMMAND_ID.FileOpen));
-    // The loaded project's setting REPLACES the previous one — it does not linger.
     await waitFor(() => expect(store.getState().projectSettings.zoomMax).toBe(12));
   });
 
   it('loading a project replaces EVERY setting, not only the ones that differ from the defaults (持ち越し防止)', async () => {
-    // Regression (bughunt): a previous project's edited zoom / grid / timeline settings
-    // must not leak into the freshly-loaded project (now via the atomic
-    // reflectLoadedProject).
     const store = makeStore();
     const registry = new CommandRegistry();
-    // The user edits several settings in the CURRENT project. Mark saved so Open
-    // proceeds without the unsaved warning (this test is about settings RESET, not dirty).
     act(() => {
       store.getState().updateProjectSetting('zoomMax', 9999);
       store.getState().updateProjectSetting('gridSpacingDeg', 1.5);
@@ -927,26 +769,19 @@ describe('プロジェクト設定の永続化 + ロード時反映 (二重真�
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
     await act(async () => registry.dispatch(COMMAND_ID.FileOpen));
-    // Every edited setting reverts to its default — the previous project's values
-    // do NOT linger across the load.
     await waitFor(() => expect(store.getState().projectSettings.zoomMax).toBe(DEFAULT_PROJECT_SETTINGS.zoomMax));
     const s = store.getState();
     expect(s.projectSettings.gridSpacingDeg).toBe(DEFAULT_PROJECT_SETTINGS.gridSpacingDeg);
     expect(s.projectSettings.timelineMinYear).toBe(DEFAULT_PROJECT_SETTINGS.timelineMinYear);
     expect(s.projectSettings.timelineMaxYear).toBe(DEFAULT_PROJECT_SETTINGS.timelineMaxYear);
-    // 1-3: アプリ全体設定は読み込みで変えない（前の値 15 のまま。どのプロジェクトでも共通）。
     expect(s.appSettings.renderFps).toBe(15);
-    // The derived timeline range mirror also reverts to the default range.
     expect(s.timelineMin).toEqual(timePointYear(DEFAULT_PROJECT_SETTINGS.timelineMinYear));
     expect(s.timelineMax).toEqual(timePointYear(DEFAULT_PROJECT_SETTINGS.timelineMaxYear));
-    // A fresh load is a CLEAN baseline.
     expect(s.projectDirty).toBe(false);
   });
 });
 
 describe('自動保存ティックの購読 (FR-108 / 受け入れ基準 3 — BUG #5)', () => {
-  // Regression for the wiring gap: main ticks AutoSaveTick and the preload exposes
-  // onAutoSaveTick, but no renderer effect subscribed — so auto-save never saved.
   it('subscribes to onAutoSaveTick on mount and detaches on unmount', () => {
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -956,17 +791,12 @@ describe('自動保存ティックの購読 (FR-108 / 受け入れ基準 3 — B
     const view = render(
       <FileOpsController store={store} registry={registry} api={api} calendar={CAL} />,
     );
-    // The controller actually subscribes.
     expect(onAutoSaveTick).toHaveBeenCalledTimes(1);
-    // Unmount detaches the listener via the returned Unsubscribe (no leak).
     view.unmount();
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 
   it('保存先が未確定なら、ティックはネイティブの保存ダイアログを勝手に開かない (A4-a)', async () => {
-    // **以前はここで「名前を付けて保存」が開いていた。** 5 分ごとに作業の手を止めて
-    // OS のファイル選択が飛び出す挙動で、しかも利用者が一度も行き先を確かめていない
-    // ファイルへ書きに行く。自動保存は「確認済みの保存先へ静かに書く」だけにする。
     const store = makeStore();
     const registry = new CommandRegistry();
     let fireTick: (() => void) | null = null;
@@ -992,17 +822,13 @@ describe('自動保存ティックの購読 (FR-108 / 受け入れ基準 3 — B
     const api = makeApi({ onAutoSaveTick: vi.fn((l: () => void) => { fireTick = l; return () => {}; }) });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    // Establish a save path (a successful Save As) so later saves use save(). 名前を付けて保存は
-    // ネイティブダイアログで利用者自身が保存先を選ぶので、その保存先は「確認済み」となり、
-    // 自動保存を開始できる (A7)。
     await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
 
-    // A4-b: 変更が無ければ書かない。ここで dirty を立てないとティックは空振りする。
+    // 変更がないと自動保存は書き込まない。
     await act(async () => { fireTick!(); });
     expect(api.save).not.toHaveBeenCalled();
 
-    // 何か変えてから、もう一度ティックを起こす。
     await act(async () => {
       store.getState().updateProjectSetting('gridVisible', false);
     });
@@ -1012,10 +838,7 @@ describe('自動保存ティックの購読 (FR-108 / 受け入れ基準 3 — B
   });
 });
 
-describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-08-3 の 1-5）', () => {
-  // 何も変えていない Ctrl+S でも毎回ファイルを書き直し、世代の控えを 1 つ増やしていた（既定 10 個なので、
-  // 手癖で 10 回押すと前の作業の世代が全部押し出される）。未保存の印が無いときの上書き保存は書き込まず、
-  // 状態行に「変更はありません」と表示する。名前を付けて保存は今までどおり書き込む。
+describe('変更の無い上書き保存は書かない', () => {
   async function renderLoaded(load: () => Promise<LoadResponse>, path = '/tmp/loaded.gimoza'): Promise<{
     store: StoreApi<SessionStore<DomainProject>>;
     registry: CommandRegistry;
@@ -1025,7 +848,6 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
     const store = makeStore();
     const registry = new CommandRegistry();
     const statusMessages = new StatusMessageStore();
-    // 書いた先は開いた先と同じ（上書きの確認は初回だけ）。
     const api = makeApi({
       load: vi.fn(load),
       save: vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path })),
@@ -1038,7 +860,6 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
     return { store, registry, api, statusMessages };
   }
 
-  /** 保存の列（非同期）が進み切るまで待つ（「書かなかった」を確かめる前に）。 */
   async function settle(): Promise<void> {
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
   }
@@ -1066,10 +887,7 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
     expect(api.save).toHaveBeenCalledTimes(1);
   });
 
-  it('保存の途中で取り消した: 書き終わったあとの保存は、いまの中身で書き直す（GPT の審査 1）', async () => {
-    // 保存済み A → 編集で B → 上書き保存を開始 → 書き込み完了前に取り消して A へ → 書き込み完了。
-    // ディスクは B、画面は A。以前は取り消しで未保存の印が消え、Ctrl+S を押しても「変更はありません」
-    // と表示され保存されなかった。
+  it('保存の途中で取り消した: 書き終わったあとの保存は、いまの中身で書き直す', async () => {
     const releases: ((r: SaveResponse) => void)[] = [];
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -1087,14 +905,11 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
     await act(async () => { store.getState().applyUndoRedoResult(a, createCommandResult({})); });
     await act(async () => { releases[0]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
-    // ディスク（B）と画面（A）が違うので、印が立つ。
     await waitFor(() => expect(store.getState().projectDirty).toBe(true));
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
   });
 
-  // B210 (1) の GPT の審査: 中身がファイルと同じでも未保存の印が付いていることがある。保存せず印だけを残すと、
-  // 未保存の確認の［保存して続行］で同じ確認が表示され続けた。
   it('中身が同じで印だけが立っているときの Ctrl+S: 書かずに「変更はありません」と言い、未保存の印を下ろす', async () => {
     const { store, registry, api, statusMessages } = await renderLoaded(async () => okLoad());
     await act(async () => { store.getState().markBaseMapBytesDirty(); });
@@ -1112,7 +927,6 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
     await act(async () => { fireEvent.click(screen.getByTestId('unsaved-save')); });
     const confirm = screen.queryByTestId('overwrite-confirm');
     if (confirm !== null) await act(async () => { fireEvent.click(confirm); });
-    // 新規になった（主プロセスへ「保存先なし」を伝えるのは新規の初期化だけ）。
     await waitFor(() => expect(api.forgetSaveTarget).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('unsaved-dialog')).toBeNull();
     expect(api.save).not.toHaveBeenCalled();
@@ -1132,7 +946,6 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
     await waitFor(() => expect(screen.queryByTestId('repair-modal-root')).not.toBeInTheDocument());
     await dispatchSave(registry);
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
-    // 書いたあとは、もう一度押しても書かない。
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     await settle();
     expect(api.save).toHaveBeenCalledTimes(1);
@@ -1141,9 +954,6 @@ describe('変更の無い上書き保存は書かない（バグ狩り 2026-11-0
 
 describe('file-ops エントリは相互排他: ダイアログ表示中の並行コマンドを握り潰さない (5th bughunt #1/#2/#3)', () => {
   it('#2 [data-loss]: 進行中の読み込み(transport await)中の2つ目の読み込みはドロップされる（並行 load の直列化）', async () => {
-    // A deferred load suspends the first op at `await ports.load()`. A second open must
-    // not fetch a second transport — the orphaned-promptUnsaved-resolver family shares
-    // this root: two overlapping load flows are never in flight at once.
     const store = makeStore();
     const registry = new CommandRegistry();
     let resolveLoad!: (r: LoadResponse) => void;
@@ -1155,11 +965,9 @@ describe('file-ops エントリは相互排他: ダイアログ表示中の並�
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
 
-    // Second open while the first transport is still pending — dropped.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     expect(load).toHaveBeenCalledTimes(1);
 
-    // The first (only) load settles normally and reflects exactly once.
     await act(async () => { resolveLoad(okLoad()); });
     await waitFor(() => expect(reflect).toHaveBeenCalledTimes(1));
   });
@@ -1176,7 +984,6 @@ describe('file-ops エントリは相互排他: ダイアログ表示中の並�
     });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    // 保存先が決まっていないと自動保存は常に休むので、先に決めておく。
     await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
     act(() => { store.getState().applyCommandResult(buildEmptyProject(), createCommandResult({})); });
@@ -1188,7 +995,6 @@ describe('file-ops エントリは相互排他: ダイアログ表示中の並�
     await act(async () => { fireTick!(); });
     expect(api.save).not.toHaveBeenCalled();
 
-    // Resolve the warning (キャンセル) → the load aborts, state preserved.
     fireEvent.click(screen.getByTestId('unsaved-cancel'));
     await waitFor(() =>
       expect(screen.queryByTestId('unsaved-modal-root')).not.toBeInTheDocument(),
@@ -1200,8 +1006,6 @@ describe('file-ops エントリは相互排他: ダイアログ表示中の並�
 });
 
 describe('baseMapImage を load→save で保持 (BUG #6 — 0バイト書き込み=地図画像消失の回帰)', () => {
-  // Regression for the data-loss bug: buildSaveRequest shipped new Uint8Array() for
-  // baseMapImage, so the first save overwrote the loaded map image with zero bytes.
   it('a loaded project re-saves the loaded base-map bytes, not zero bytes', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -1215,19 +1019,14 @@ describe('baseMapImage を load→save で保持 (BUG #6 — 0バイト書き込
     let savedReq: SaveRequest | null = null;
     const api = makeApi({
       load: vi.fn(async () => loaded),
-      // After a load the project has a path, but force Save As-free path by capturing
-      // whichever the save routes through; loaded files use save() (path set on reflect
-      // only via contextForLoadedFile). Capture both to be robust.
       save: vi.fn(async (req: SaveRequest) => { savedReq = req; return { ok: true as const, path: '/tmp/loaded.gimoza' }; }),
       saveAs: vi.fn(async (req: SaveRequest) => { savedReq = req; return { ok: true as const, path: '/tmp/loaded.gimoza' }; }),
     });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    // Load (captures the asset bytes in the renderer).
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
 
-    // Now save: the request must carry the LOADED bytes, not zero bytes.
     await dispatchSave(registry, store);
     await waitFor(() => expect(savedReq).not.toBeNull());
     expect(savedReq!.baseMapImage).toEqual(mapBytes);
@@ -1251,12 +1050,10 @@ describe('baseMapImage を load→save で保持 (BUG #6 — 0バイト書き込
     });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    // Load a project carrying map bytes, then start a NEW project (drops the assets).
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
     await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
 
-    // Saving the new project must NOT re-ship the previous project's map bytes.
     await dispatchSave(registry);
     await waitFor(() => expect(savedReq).not.toBeNull());
     expect(savedReq!.baseMapImage.length).toBe(0);
@@ -1267,7 +1064,6 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
   const BYTES_A = new Uint8Array([0xa1, 0xa2, 0xa3]);
   const BYTES_B = new Uint8Array([0xb1, 0xb2, 0xb3]);
 
-  /** A clean project A carrying its own asset bytes (the ESTABLISHED project). */
   function cleanLoadA(): LoadResponse {
     return {
       ok: true,
@@ -1280,7 +1076,6 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
   /** An INCONSISTENT project B carrying different asset bytes (the repair-gated load). */
   function brokenLoadB(): LoadResponse {
     const base = brokenLoad();
-    // brokenLoad is an ok transport by construction; the guard keeps the narrowing total.
     if (!base.ok) throw new Error('brokenLoad must be a successful transport');
     return {
       ok: true,
@@ -1290,10 +1085,6 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
     };
   }
 
-  /**
-   * Mount the controller with a queued `load` (A then B), capturing every save
-   * request and every DISPLAY push so both halves of the leak are observable.
-   */
   function mountWithQueue(responses: readonly LoadResponse[]): {
     store: StoreApi<SessionStore<DomainProject>>;
     registry: CommandRegistry;
@@ -1327,9 +1118,7 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
     return { store, registry, api, savedReqs, pushes };
   }
 
-  /** Pick the first repair option in every row, then click 修復して読み込む. */
   async function chooseAllAndApply(): Promise<void> {
-    // 増分 8D: 直し方が 1 つしか無い行にはラジオが無い（最初から選ばれている）。
     for (const radio of screen.queryAllByRole('radio')) fireEvent.click(radio);
     await act(async () => {
       fireEvent.click(screen.getByTestId('repair-apply'));
@@ -1339,12 +1128,10 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
   it('修復ダイアログを中止した読み込みは、保存 asset も表示も直前プロジェクトのまま (混在 .gimoza を作らない)', async () => {
     const { store, registry, api, savedReqs, pushes } = mountWithQueue([cleanLoadA(), brokenLoadB()]);
 
-    // 1) Load A (clean) — reflected, so its assets are the established ones.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
     expect(pushes).toEqual([BYTES_A]);
 
-    // 2) Load B (inconsistent) → the repair dialog opens, then the user 中止s it.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument());
     await act(async () => { fireEvent.click(screen.getByTestId('repair-abort')); });
@@ -1352,13 +1139,11 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
       expect(screen.queryByTestId('repair-modal-root')).not.toBeInTheDocument(),
     );
 
-    // 3) The next save must write A's manifest AND A's assets — never a mix.
     await dispatchSave(registry, store);
     await waitFor(() => expect(savedReqs).toHaveLength(1));
     expect(savedReqs[0]!.manifest.histories).toHaveLength(0); // still project A (domain never swapped)
     expect(savedReqs[0]!.baseMapImage).toEqual(BYTES_A);
 
-    // 4) …and the DISPLAY never flipped to B's base map (視覚バグの半面).
     expect(pushes).toEqual([BYTES_A]);
   });
 
@@ -1367,25 +1152,15 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
 
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
-    // A1: 上書き確認は **確認を出している間だけ** 排他ラッチを取得するので、修復ダイアログが
-    // 開いているところに確認を重ねて表示できない（表示すると 2 枚のダイアログが同時に開き、1 つ目の
-    // Promise が孤児になる）。ここでは A への上書き確認だけ先に済ませておき、修復ダイアログ中の
-    // Ctrl+S が **確認を挟まずに** 実行されるようにする。
     await dispatchSave(registry, store);
     await waitFor(() => expect(savedReqs).toHaveLength(1));
     savedReqs.length = 0;
 
-    // 変更のない上書き保存は実行しない（1-5）うえ、読み込みの途中は編集を受け付けないので、A を
-    // 変更してから B を開き、未保存の確認で「保存せずに続行」を選んで修復ダイアログまで進める（A は
-    // 未保存のまま）。
     await touch(store);
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await act(async () => { fireEvent.click(screen.getByTestId('unsaved-discard')); });
     await waitFor(() => expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument());
 
-    // 保存 is NOT gated by the file-ops mutex (確認が要らない保存はラッチを取らない),
-    // so a Ctrl+S while the repair dialog is open assembles a request RIGHT NOW — it
-    // must still describe project A entirely.
     await dispatchSave(registry);
     await waitFor(() => expect(savedReqs).toHaveLength(1));
     expect(savedReqs[0]!.manifest.histories).toHaveLength(0);
@@ -1469,7 +1244,6 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
       />,
     );
 
-    // Establish project A through the menu load, then DROP the inconsistent file B.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
     const dropEvent = {
@@ -1495,7 +1269,6 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
 
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
-    // The queue is empty now, so the 2nd Open resolves `cancelled`.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(2));
 
@@ -1505,12 +1278,7 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
     expect(pushes).toEqual([BYTES_A]);
   });
 
-  // --- LOW#3: three previously-unpinned interactions ------------------------
-
   it('LOW#3(a): loadDropped の成功経路は新 asset を保存に載せ、宛先トークンをコミットする', async () => {
-    // The D&D success path is the mirror of the menu load: a dropped file that reflects
-    // must (1) retain its bytes for the save round-trip AND (2) commit its save-destination
-    // token (UC1 round-2) so a following Ctrl+S targets THIS file.
     const store = makeStore();
     const registry = new CommandRegistry();
     const savedReqs: SaveRequest[] = [];
@@ -1546,7 +1314,6 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
     };
     await act(async () => { handlers!.onDrop(dropEvent as unknown as React.DragEvent); });
     await waitFor(() => expect(api.loadDropped).toHaveBeenCalledWith('/abs/d.gimoza'));
-    // Reflected ⇒ the dropped bytes are the DISPLAY + the destination token committed.
     await waitFor(() => expect(pushes).toEqual([BYTES_B]));
     expect(api.commitLoadedPath).toHaveBeenCalledWith('tok-drop');
 
@@ -1556,27 +1323,16 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
   });
 
   it('LOW#3(b): 修復ダイアログ表示中に発火した2度目の開くは B の staged capture を破棄しない (runExclusive 早期 return)', async () => {
-    // A dropped/menu 2nd open while the repair dialog owns the mutex early-returns from
-    // runExclusive BEFORE its finally — so it must NOT run discardPendingAssets and wipe
-    // the suspended load's staged capture. If it did, applying B's repair would find a
-    // null stage and promote NOTHING (B's assets lost, display not updated).
-    // 2 度目を通すと、確認の後ろで別の書類が反映され、遅れて届く修復の反映がそれを上書きする
-    // （データを失う。5th bughunt #1）。
     applyOutcomeQueue.push({ outcome: REPAIR_OUTCOME.Applied, project: buildEmptyProject() });
     const { registry, api, savedReqs, pushes } = mountWithQueue([cleanLoadA(), brokenLoadB()]);
 
-    // 1) A established.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
-    // 2) B inconsistent → repair dialog opens, B staged, mutex held.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument());
     expect(api.load).toHaveBeenCalledTimes(2);
-    // 3) A 2nd open WHILE the dialog is up → dropped by the mutex (no transport fetched,
-    //    and crucially no discard of B's stage — the early return skips the finally).
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     expect(api.load).toHaveBeenCalledTimes(2);
-    // 4) Apply B's repair → B's stage SURVIVED the dropped op, so B's assets promote.
     await chooseAllAndApply();
     await waitFor(() => expect(screen.queryByTestId('repair-modal-root')).not.toBeInTheDocument());
     expect(pushes).toEqual([BYTES_A, BYTES_B]);
@@ -1586,16 +1342,11 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
   });
 
   it('LOW#3(c): reflect が例外を投げた読み込みは stage を破棄し、次の保存へ持ち越さない (runExclusive finally)', async () => {
-    // If the store transition throws (bughunt2: an inverted timeline rolls back and the
-    // store stays on the previous project), promotePendingAssets is never reached, so the
-    // runExclusive finally must discard the staged capture — otherwise the failed load's
-    // bytes would leak into the NEXT save (混在 .gimoza) and its token could later commit.
     const store = makeStore();
     const registry = new CommandRegistry();
     const savedReqs: SaveRequest[] = [];
     const pushes: Uint8Array[] = [];
     const record = (req: SaveRequest): SaveResponse => { savedReqs.push(req); return { ok: true as const, path: '/tmp/a.gimoza' }; };
-    // Queue: A clean (establishes assets), then B whose reflect throws.
     const loadB: LoadResponse = {
       ok: true,
       path: '/tmp/b.gimoza',
@@ -1618,15 +1369,10 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
       />,
     );
 
-    // 1) A established.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
     expect(pushes).toEqual([BYTES_A]);
 
-    // 2) B: make the store transition throw. A `void runExclusive(...)` command swallows
-    //    the rejection in production (a global error handler nets it); here we swallow the
-    //    one expected unhandled rejection so it does not fail the run, then assert the
-    //    OBSERVABLE guarantee (stage discarded).
     const reflectSpy = vi
       .spyOn(store.getState(), 'reflectLoadedProject')
       .mockImplementation(() => { throw new Error('inverted timeline rolls back'); });
@@ -1643,8 +1389,6 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
       reflectSpy.mockRestore();
     }
 
-    // The reflect threw ⇒ B never promoted: display stayed on A, and a save carries A's
-    // assets, NOT B's (the failed load left no residue).
     expect(pushes).toEqual([BYTES_A]);
     await dispatchSave(registry, store);
     await waitFor(() => expect(savedReqs).toHaveLength(1));
@@ -1653,7 +1397,6 @@ describe('UC1: asset は「ドメイン確定後」にだけ昇格する (混在
 });
 
 describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛先を安全側へ倒す', () => {
-  /** A clean load that reflects directly, carrying a commit token to be echoed back. */
   function okLoadWithToken(token: string, path = '/tmp/b.gimoza'): LoadResponse {
     return {
       ok: true,
@@ -1665,11 +1408,6 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
   }
 
   it('commit が reject したら savePath を退避し、次の保存は saveAs へ落ちる（B の内容を A へ書かない）', async () => {
-    // The SPECULATIVE data-loss path: reflectProject has ALREADY adopted B's path in the
-    // renderer, but the commit that moves main's currentPath onto B FAILS. main still points
-    // at the previous file A, so a following plain 保存 would write B's content onto A. The
-    // fail-safe retracts the renderer's save target on the commit failure so the next 保存
-    // routes to 名前を付けて保存 instead — main asks for a fresh destination, never A.
     const store = makeStore();
     const registry = new CommandRegistry();
     let rejectCommit!: (e: unknown) => void;
@@ -1679,24 +1417,16 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
     const api = makeApi({ load: vi.fn(async () => okLoadWithToken('tok-b')), commitLoadedPath });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    // Load B (clean → reflects). The commit token is echoed back at the reflect commit point.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(commitLoadedPath).toHaveBeenCalledWith('tok-b'));
 
-    // The commit REJECTS at main — currentPath never moved onto B. The catch retracts the
-    // renderer's save target (synchronously applies the new context).
     await act(async () => { rejectCommit(new Error('commit failed')); await Promise.resolve(); });
 
-    // A following 保存 must route to 名前を付けて保存 (needsSaveAs=true), NOT a plain save to a
-    // stale target — so B's content can never be silently written to A.
     await dispatchSave(registry);
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
     expect(api.save).not.toHaveBeenCalled();
   });
 
-  // B206: 主プロセスが照合に合わず保存先を変更しなかった（false を返した）ときも、失敗と同じく取り下げる。
-  // 以前は例外のときしか取り下げなかったため、描画側だけが B を保存先とみなしてしまい、次の上書き保存では主
-  // プロセスが指したままの前のファイルに B の中身を書き込んでいた。
   it('commit が false を返したら（保存先を動かさなかった）savePath を退避し、次の保存は saveAs へ落ちる', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -1734,25 +1464,19 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
   it('非退行: commit が成功した通常経路は宛先を保持し、次の保存は plain save のまま', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
-    // Default commitLoadedPath mock resolves — the happy path.
     const api = makeApi({ load: vi.fn(async () => okLoadWithToken('tok-ok')) });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.commitLoadedPath).toHaveBeenCalledWith('tok-ok'));
-    // Let the (resolving) commit settle — no retraction must happen on success.
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
-    // The loaded file's path is retained, so 保存 stays a plain save to that path.
     await dispatchSave(registry, store);
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
     expect(api.saveAs).not.toHaveBeenCalled();
   });
 
   it('reject が後続の load による context 差し替え後に届いても、新しい宛先を巻き戻さない（identity ガード）', async () => {
-    // If a SECOND load establishes a new (correct) destination before the first load's commit
-    // rejects, the stale rejection must NOT retract that newer context's save target. The
-    // context-identity guard makes the retraction a no-op once the context has moved on.
     const store = makeStore();
     const registry = new CommandRegistry();
     let rejectFirst!: (e: unknown) => void;
@@ -1774,19 +1498,13 @@ describe('HIGH-2 fail-safe: commitLoadedPath の失敗を握り潰さず、宛�
     });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
 
-    // First load reflects; its commit is left pending.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(firstCommitSeen).toBe(true));
-    // Second load reflects and establishes the NEW correct destination (/tmp/second.gimoza),
-    // swapping the context reference. Its commit resolves.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(commitLoadedPath).toHaveBeenCalledWith('tok-second'));
 
-    // Now the FIRST load's commit rejects late — the context has already moved on, so the
-    // guard makes the retraction a no-op: the second file's destination is preserved.
     await act(async () => { rejectFirst(new Error('late failure')); await Promise.resolve(); });
 
-    // 保存 still targets the second (correct) file as a plain save — not saveAs.
     await dispatchSave(registry, store);
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
     expect(api.saveAs).not.toHaveBeenCalled();
@@ -1825,16 +1543,11 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
 
     await act(async () => { await run!(); });
 
-    // 選んだだけの状態: ストアの背景地図も未保存の印もバイトデータも変わらない。画像は置いてあり、地図には
-    // 置き場から表示する（B180）。
     expect(store.getState().domain.baseMap.source).toBe(PRESET_BASEMAP_ID);
     expect(store.getState().projectDirty).toBe(false);
     expect(onBaseMapImageChange).not.toHaveBeenCalled();
     expect(staging.has()).toBe(true);
 
-    // 設定の確定（App の commitProjectSettingsChange）と同じ手順: 仮置きしたデータを取り出し、差し
-    // 替え前の参照にも「いまのバイト」を結びつけ、新しい参照へ画像を結びつけてからルートを入れ
-    // 替える。
     const before = store.getState().domain;
     const staged = staging.take()!;
     expect(staged.source).toBe(REPLACED_BASEMAP_SOURCE);
@@ -1850,7 +1563,6 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     await waitFor(() => expect(savedReq).not.toBeNull());
     expect(savedReq!.baseMapImage).toBe(png);
 
-    // 取り消し（根が元の参照へ戻る）: 表示・保存のバイトも元へ戻る。
     act(() => { store.getState().applyCommandResult(before, createCommandResult({})); });
     expect(onBaseMapImageChange).toHaveBeenLastCalledWith(original);
   });
@@ -1875,21 +1587,17 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     const domainBefore = store.getState().domain;
 
     await act(async () => { await run!(); });
-    // 地図に表示されるのは仮置きしたデータ（表示用の読み取り処理が仮置き場を参照する）。ストア・
-    // 保存用・表示用のバイトは元のまま。
     expect(staging.peek()?.bytes).toBe(png);
     expect(staging.readCurrentBytes()).toBe(original);
     expect(store.getState().domain).toBe(domainBefore);
     expect(store.getState().projectDirty).toBe(false);
 
-    // 置いているあいだの上書き保存: 書くのは元の背景地図（選んだ画像は混ざらない）。
     await dispatchSave(registry);
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]!.baseMapImage).toBe(original);
     expect(saved[0]!.baseMapImage).not.toBe(png);
     expect(staging.peek()?.bytes).toBe(png);
 
-    // 捨てる（［キャンセル］・Esc・×）: 何も残らない。
     act(() => { staging.discard(); });
     expect(staging.peek()).toBeNull();
     expect(staging.readCurrentBytes()).toBe(original);
@@ -1898,9 +1606,6 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
     expect(onBaseMapImageChange).not.toHaveBeenCalled();
   });
 
-  // B180: 置いた画像は設定を開いている間、地図に表示される。設定を開いたまま別のプロジェクトへ切り
-  // 替わったら（ファイルのドロップ読み込み・新規作成）、置いた画像を破棄する。残っていると、前に選んだ
-  // 画像が別のプロジェクト上に表示されたままになり、設定の［保存］でそのプロジェクトに入ってしまう。
   describe('B180: 置いたまま別のプロジェクトへ替わったら、置いた画像を捨てる', () => {
     async function mountAndStage(apiOverrides: Parameters<typeof makeApi>[0] = {}): Promise<{
       registry: CommandRegistry;
@@ -1955,10 +1660,6 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
   });
 
   it('F1: a basemap replace is DROPPED while a load holds the file-ops mutex (repair dialog open)', async () => {
-    // The repro: an inconsistent Open suspends at the repair dialog, HOLDING the mutex.
-    // A registered replace runner firing now must be serialized behind it (dropped),
-    // never interleave — otherwise it overwrites the load's captured asset bytes and the
-    // final reflect leaves domain(B) but display/save bytes(R) (資産とドメインの取り違え).
     const store = makeStore();
     const registry = new CommandRegistry();
     const openImage = vi.fn(async () => picked(validPng()));
@@ -1970,23 +1671,16 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
         registerBasemapReplace={registerBasemapReplace} onBaseMapImageChange={vi.fn()} />,
     );
 
-    // Open an inconsistent project → repair dialog opens and the load flow suspends here.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument());
 
-    // Replace fires while the mutex is held → dropped: the picker never opens and the
-    // store base map is untouched (no asset/domain take behind the open dialog).
     await act(async () => { await run!(); });
     expect(openImage).not.toHaveBeenCalled();
     expect(store.getState().domain.baseMap.source).not.toBe(REPLACED_BASEMAP_SOURCE);
-    // The repair interaction is intact.
     expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument();
   });
 
   it('F1: a load is DROPPED while a basemap replace holds the mutex (never interleave)', async () => {
-    // The other direction: a replace suspended at its image picker HOLDS the mutex, so a
-    // concurrent Open is serialized behind it (no transport fetched) rather than running
-    // a load flow that races the in-flight replace.
     const store = makeStore();
     const registry = new CommandRegistry();
     let resolveImage!: (r: OpenImageResponse) => void;
@@ -2000,16 +1694,13 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
         registerBasemapReplace={registerBasemapReplace} onBaseMapImageChange={vi.fn()} />,
     );
 
-    // Start the replace; it suspends at the image picker, holding the mutex.
     let runPromise!: Promise<void>;
     await act(async () => { runPromise = run!(); await Promise.resolve(); });
     await waitFor(() => expect(openImage).toHaveBeenCalledTimes(1));
 
-    // A load dispatched now must be dropped (mutex held) — no transport fetched.
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     expect(load).not.toHaveBeenCalled();
 
-    // Finish the replace so the mutex releases (clean teardown).
     await act(async () => { resolveImage(picked(validPng())); await runPromise; });
     expect(store.getState().domain.baseMap.source).toBe(PRESET_BASEMAP_ID);
   });
@@ -2107,8 +1798,6 @@ describe('FR-04 base-map差し替え runner (registerBasemapReplace)', () => {
   });
 });
 
-// --- helpers ----------------------------------------------------------------
-
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
@@ -2120,7 +1809,6 @@ import { timePointYear } from '../../domain/time/time-point';
 import type { FeatureHistory } from '../../domain/persistence/index';
 import { DEFAULT_UI_SETTINGS } from '../../domain/persistence/fixtures';
 
-/** A LoadResponse whose manifest deserializes to a missing-vertex inconsistency. */
 function brokenLoad(): LoadResponse {
   const color = createColorInfo(true, '#102030', '#405060', '#708090');
   const point = createPointFeature(
@@ -2214,9 +1902,7 @@ describe('E2E 専用の投入口 window.__E2E__.loadProject（E2E_TEST=1 のと�
   });
 });
 
-// --- 増分 8D: バックアップから開く（設計書 §E.1 の V14・§J.4 の #9）-------------------
-
-describe('増分 8D: バックアップから開く — 世代は保存先にならない', () => {
+describe('バックアップから開く — 世代は保存先にならない', () => {
   const ENTRY: BackupEntry = {
     id: 'b-1',
     savedAtMs: Date.UTC(2026, 9, 3, 5, 3, 0),
@@ -2226,7 +1912,7 @@ describe('増分 8D: バックアップから開く — 世代は保存先にな
   };
   const LISTING: BackupListing = { basis: 'file', sourceName: 'w.gimoza', entries: [ENTRY] };
 
-  /** 世代から開いた読み込みの応答（path は世代そのもの）。 */
+  // 世代を開いたときは保存先が未定になる。
   function restoredLoad(): LoadResponse {
     return {
       ok: true,
@@ -2267,7 +1953,6 @@ describe('増分 8D: バックアップから開く — 世代は保存先にな
     await waitFor(() => expect(store.getState().domain).not.toBe(before));
     expect(screen.queryByTestId('unsaved-dialog')).toBeNull();
     expect(screen.queryByTestId('backup-dialog')).toBeNull();
-    // 確定の印は主プロセスへ返す（主プロセスの側が保存先を未確定へ戻す）。
     await waitFor(() => expect(api.commitLoadedPath).toHaveBeenCalledWith('tok-backup'));
   });
 
@@ -2302,9 +1987,7 @@ describe('増分 8D: バックアップから開く — 世代は保存先にな
     await dispatchSave(registry);
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
     expect(api.save).not.toHaveBeenCalled();
-    // 上書き確認は出ない（行き先を決めるのはネイティブの保存ダイアログ）。
     expect(screen.queryByTestId('overwrite-dialog')).toBeNull();
-    // 書けたら「世代から復旧」の印は消え、書いた先が保存先になる。
     await waitFor(() =>
       expect(onSaveStatusChange).toHaveBeenLastCalledWith(
         expect.objectContaining({ savePath: '/tmp/p.gimoza', restoredFrom: null }),
@@ -2325,7 +2008,6 @@ describe('増分 8D: バックアップから開く — 世代は保存先にな
     });
 
     await openFirstBackup(registry);
-    // 一覧は閉じ、未保存の確認（「開く」と同じ器）が出る。
     expect(await screen.findByTestId('unsaved-dialog')).toBeTruthy();
     expect(screen.queryByTestId('backup-dialog')).toBeNull();
     await expectFocusStaysOnBackdropPress('unsaved-modal-root');
@@ -2400,8 +2082,6 @@ describe('増分 8D: バックアップから開く — 世代は保存先にな
     expect(api.openBackup).not.toHaveBeenCalled();
   });
 
-  // --- 増分 8D の手直し ---------------------------------------------------------
-
   it('やめても開いても、最後に「1 回の終わり」を主プロセスへ伝える（一覧の世代を間引きの対象に戻す）', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -2464,7 +2144,6 @@ describe('増分 8D: バックアップから開く — 世代は保存先にな
     await act(async () => {
       registry.dispatch(COMMAND_ID.FileOpenBackup);
     });
-    // 一覧は数え終わるのを待たずに出る。
     expect((await screen.findByTestId('backup-row-features')).textContent).toBe('…');
     expect(api.countBackupFeatures).toHaveBeenCalledWith('b-2');
     await act(async () => {
@@ -2507,7 +2186,6 @@ describe('増分 8D: バックアップから開く — 世代は保存先にな
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
     await openFirstBackup(registry);
     await waitFor(() => expect(screen.getByTestId('repair-modal-root')).toBeInTheDocument());
-    // 対象の地物は名前で呼ばれる（「名前のない地物」と言わない）。
     expect(screen.getByTestId('repair-row-0')).toHaveTextContent('首都');
     await act(async () => {
       fireEvent.click(screen.getByTestId('repair-apply'));
@@ -2530,7 +2208,6 @@ describe('増分 8D: バックアップから開く — 世代は保存先にな
   });
 });
 
-/** 集約地物 agg が、どの年にも下位領域を持たない（止めずに聞く形）。 */
 function askingDomain(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);
   return {
@@ -2556,10 +2233,7 @@ function askingDomain(): DomainProject {
   };
 }
 
-// 統合ブランチの結合検証 1-1: 保存前の確認ダイアログ（台帳 #27）がユーザーの選択を待っている間に来た
-// 自動保存のティックは無視する。ダイアログを待つ手動保存は排他ロックを取らないため、以前はティックが
-// 保存キューの後ろに並び、利用者が［キャンセル］を選んだ直後に確認せずに書き込んでいた（状態行は
-// 「やめました」のまま）。
+// 手動保存の確認中には書き込みが始まっていないので、自動保存と重なる可能性がある。
 describe('保存の前の確認の板が出ている間の自動保存', () => {
   it('板で［キャンセル］を選んでも、板が出ている間に来たティックはあとから書かない', async () => {
     const store = makeStore();
@@ -2572,35 +2246,26 @@ describe('保存の前の確認の板が出ている間の自動保存', () => {
       }),
     });
     render(<FileOpsController store={store} registry={registry} api={api} calendar={CAL} />);
-    // 行き先を確かめる（名前を付けて保存）→ 自動保存が動き出せる状態にする。
     await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
 
-    // 保存の前に聞く食い違いのある企画にして（未保存になる）、手動で保存 → 板が出て待つ。
     await act(async () => { store.getState().applyCommandResult(askingDomain(), createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(true);
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
 
     await expectFocusStaysOnBackdropPress('pre-save-modal-root');
-    // 板が出ている間にティックが来る。
     await act(async () => { fireTick!(); });
-    // ［キャンセル］→ 手動の保存はやめる。並んだ自動保存が後から書いてはいけない。
     await act(async () => { fireEvent.click(screen.getByTestId('pre-save-cancel')); });
     await waitFor(() => expect(screen.queryByTestId('pre-save-dialog')).not.toBeInTheDocument());
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(api.save).not.toHaveBeenCalled();
 
-    // ダイアログが閉じた後のティックは、通常どおり保存する（自動保存は年をまたぐ食い違いを
-    // 確認しない）。
     await act(async () => { fireTick!(); });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
   });
 });
 
-// B608: 上書きの確認で［上書き保存する］を選んだ後、続けて出た保存前の確認でキャンセルしたら、上書きの確認も
-// 未確認の扱いに戻す。戻さないと、何も保存していないのに自動保存が動き出し、次のティックで確認せずに
-// 上書きしてしまう。
 describe('B608: 保存の前の確認でキャンセルした保存は、上書きの確認も済んでいない扱いに戻す', () => {
   async function openAndAskOverwrite(): Promise<{
     registry: CommandRegistry;
@@ -2696,8 +2361,6 @@ describe('B608: 保存の前の確認でキャンセルした保存は、上書�
   });
 });
 
-// B609: 保存前の確認を待つ保存処理は排他ロックを取らないため、ウィンドウを閉じる要求が拒否されずに
-// 保存完了を待ち、［このまま保存する］で保存できた直後にアプリが終了していた。
 describe('B609: 保存の前の確認が開いている間は、窓を閉じる要求を断る', () => {
   it.each([
     ['名前を付けて保存', COMMAND_ID.FileSaveAs, 'saveAs'],
@@ -2713,7 +2376,6 @@ describe('B609: 保存の前の確認が開いている間は、窓を閉じる�
       <FileOpsController store={store} registry={registry} api={api} calendar={CAL}
         statusMessages={statusMessages} registerWindowClose={registerWindowClose} />,
     );
-    // 行き先を決めておく（以後の上書き保存は上書きの確認を出さない）。
     await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
     await act(async () => { store.getState().applyCommandResult(askingDomain(), createCommandResult({})); });
@@ -2733,13 +2395,12 @@ describe('B609: 保存の前の確認が開いている間は、窓を閉じる�
     await act(async () => { await new Promise((res) => setTimeout(res, 20)); });
     expect(verdicts).toEqual([false]);
 
-    // 確認を閉じた後の要求は、いつもどおり通る。
     await act(async () => { void requestClose().then((v) => verdicts.push(v)); });
     expect(verdicts).toEqual([false, true]);
   });
 });
 
-describe('1-4 の GPT の審査: 保存済みの背景地図へ取り消すと未保存の印が消える', () => {
+describe('保存済みの背景地図へ取り消すと未保存の印が消える', () => {
   it('保存 → 差し替えを確定 → 取り消し で projectDirty が false に戻り、バイトも元へ戻る', async () => {
     const store = makeStore();
     const registry = new CommandRegistry();
@@ -2779,7 +2440,6 @@ describe('B180 ①: 一度も保存していない新規でも、差し替えを
     await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
     await waitFor(() => expect(store.getState().projectDirty).toBe(false));
 
-    // 設定の確定（App の commitProjectSettingsChange）と同じ手順で差し替える。
     const before = store.getState().domain;
     staging.remember(before.baseMap, staging.readCurrentBytes()!);
     const nextRef = { source: REPLACED_BASEMAP_SOURCE, meta: before.baseMap.meta };
@@ -2787,7 +2447,6 @@ describe('B180 ①: 一度も保存していない新規でも、差し替えを
     act(() => { store.getState().applyCommandResult({ ...before, baseMap: nextRef }, createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(true);
 
-    // 取り消し: 新規のときの参照・バイトへ戻ったので、保存していなくても未保存ではない。
     act(() => { store.getState().applyUndoRedoResult(before, createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(false);
   });
@@ -2837,11 +2496,7 @@ describe('B195: 起動直後の空のプロジェクト（［新規］を押し�
   });
 });
 
-describe('B180 ① の GPT の審査: 書いている間の取り消しと、世代から開いた中身', () => {
-  /**
-   * 設定の確定と同じ手順で、背景地図の参照とバイトデータを入れ替える（取り消し時の戻り先は呼び出し元が
-   * 保持する）。
-   */
+describe('B180: 書いている間の取り消しと、世代から開いた中身', () => {
   function replaceTo(
     store: StoreApi<SessionStore<DomainProject>>,
     staging: BasemapStaging,
@@ -2871,7 +2526,6 @@ describe('B180 ① の GPT の審査: 書いている間の取り消しと、世
     );
     await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
 
-    // A を差し替えて保存（名前を付けて保存。保存先が決まる）。
     const refA = { source: REPLACED_BASEMAP_SOURCE, meta: store.getState().domain.baseMap.meta };
     const bytesA = validPng();
     replaceTo(store, staging, refA, bytesA);
@@ -2879,17 +2533,14 @@ describe('B180 ① の GPT の審査: 書いている間の取り消しと、世
     await waitFor(() => expect(store.getState().projectDirty).toBe(false));
     const domainA = store.getState().domain;
 
-    // B（同じ source・meta、別のバイト）へ差し替えて保存を始める（書き込みは止めておく）。
     const refB = { source: refA.source, meta: refA.meta };
     const bytesB = validPng();
     replaceTo(store, staging, refB, bytesB);
     await dispatchSave(registry);
     await waitFor(() => expect(saveResolvers).toHaveLength(1));
 
-    // 書いている間に A へ取り消す。
     act(() => { store.getState().applyUndoRedoResult(domainA, createCommandResult({})); });
 
-    // B の書き込みが終わる: ディスクは B、表示と保持は A なので、未保存のまま。
     await act(async () => { saveResolvers[0]!({ ok: true, path: '/tmp/p.gimoza' }); });
     expect(store.getState().projectDirty).toBe(true);
   });
@@ -2926,12 +2577,6 @@ describe('B180 ① の GPT の審査: 書いている間の取り消しと、世
   });
 });
 
-// B197（横断レビュー 2026-11-21 の指摘 2）: 保存前の確認ダイアログを表示したまま別のファイルを地図へ
-// ドロップして開き、残ったダイアログで［このまま保存する］を押すと、新しく開いたファイルの内容が
-// 確認していないファイルへ書き込まれていた。ダイアログのオーバーレイは地図の上に重なっているが、ドロップ
-// 操作はオーバーレイから `#app-shell` のイベントハンドラまで伝播する（ここではコントローラ自身の
-// ハンドラが同じ役割を果たす）。B210（2026-11-22 の所有者の答え）: ダイアログの表示中にドロップされた
-// ファイルは開かない。回答した後も開かない。
 describe('B197 / B210: 保存の前の確認の板を出している間に落としたファイルは開かず、そのファイルへ書かない', () => {
   function loadOf(path: string, token: string): LoadResponse {
     return {
@@ -2949,10 +2594,6 @@ describe('B197 / B210: 保存の前の確認の板を出している間に落と
     });
   }
 
-  /**
-   * A を開いて一度保存し、年をまたぐ食い違いを作って Ctrl+S を押し、保存前の確認ダイアログを表示したまま B を
-   * ドロップする。
-   */
   async function dropWhilePreSave(): Promise<{
     store: StoreApi<SessionStore<DomainProject>>;
     api: TimeMapApi;
@@ -2974,20 +2615,16 @@ describe('B197 / B210: 保存の前の確認の板を出している間に落と
     render(
       <FileOpsController store={store} registry={registry} api={api} calendar={CAL} statusMessages={statusMessages} />,
     );
-    // 1) A を開き、一度上書きを確かめて保存する（以後 A への保存は確認を出さない）。
     await act(async () => { registry.dispatch(COMMAND_ID.FileOpen); });
     await waitFor(() => expect(api.load).toHaveBeenCalledTimes(1));
     await dispatchSave(registry, store);
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
 
-    // 2) 年をまたぐ食い違いを作って Ctrl+S → 上書きの確認は出ず、保存の前の確認の板が出る。
     await act(async () => { store.getState().applyCommandResult(askingDomain(), createCommandResult({})); });
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     await waitFor(() => expect(screen.getByTestId('pre-save-dialog')).toBeInTheDocument());
     expect(screen.queryByTestId('overwrite-confirm')).toBeNull();
 
-    // 3) ダイアログを表示したまま、オーバーレイの上に B をドロップする。ファイルは開かず、未保存の確認も出さず、
-    // 状態行には開かなかったことを表示する。
     statusMessages.clear();
     await act(async () => { dropOn(screen.getByTestId('file-ops-backdrop'), '/tmp/b.gimoza'); });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
@@ -3001,12 +2638,10 @@ describe('B197 / B210: 保存の前の確認の板を出している間に落と
   it('A の板 → B を落とす → 板で［このまま保存する］: A の中身を A へ書き、B は開かない', async () => {
     const { store, api, saveReqs } = await dropWhilePreSave();
 
-    // 4) 板で［このまま保存する］: 頼んだとおり A の中身（履歴 2 本）を A へ書く。
     await act(async () => { fireEvent.click(screen.getByTestId('pre-save-confirm')); });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
     expect(saveReqs[1]!.manifest.histories).toHaveLength(2);
 
-    // 5) 書けたので未保存ではない。落とした B は答えたあとも開かず、どこへも書かない。
     await waitFor(() => expect(store.getState().projectDirty).toBe(false));
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(api.loadDropped).not.toHaveBeenCalled();
@@ -3021,7 +2656,6 @@ describe('B197 / B210: 保存の前の確認の板を出している間に落と
     await waitFor(() => expect(screen.queryByTestId('pre-save-dialog')).toBeNull());
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(api.save).toHaveBeenCalledTimes(1);
-    // 未保存の確認も出さない（落とした B を開く流れそのものが無い）。
     expect(screen.queryByTestId('unsaved-dialog')).toBeNull();
     expect(api.loadDropped).not.toHaveBeenCalled();
     expect(store.getState().domain.histories).toHaveLength(2);
@@ -3041,7 +2675,6 @@ describe('B197 / B210: 保存の前の確認の板を出している間に落と
   });
 });
 
-// B202（横断レビュー 2026-11-21 の指摘 7）: 書いている間（0.4〜1 秒。B24 の実測）の編集の扱い。
 describe('B202: 書いている間の編集を、未保存の確認と「変更はありません」が取りこぼさない', () => {
   async function renderOpenedWithHeldSave(): Promise<{
     store: StoreApi<SessionStore<DomainProject>>;
@@ -3056,7 +2689,6 @@ describe('B202: 書いている間の編集を、未保存の確認と「変更�
     const releases: ((r: SaveResponse) => void)[] = [];
     const api = makeApi({
       load: vi.fn(async () => okLoad()),
-      // 書き込みは止めておき、検査が終わらせる。
       save: vi.fn(() => new Promise<SaveResponse>((resolve) => { releases.push(resolve); })),
     });
     render(
@@ -3079,12 +2711,10 @@ describe('B202: 書いている間の編集を、未保存の確認と「変更�
     const confirm = screen.queryByTestId('overwrite-confirm');
     if (confirm !== null) await act(async () => { fireEvent.click(confirm); });
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
-    // 書いている間に編集する（ディスクに入らない）。
     await touch(store);
     const edited = store.getState().projectSettings;
     await act(async () => { releases[0]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
     await settle();
-    // 新規にはならず（編集が残っている）、未保存の確認がもう一度出る。
     expect(store.getState().projectSettings).toBe(edited);
     expect(store.getState().projectDirty).toBe(true);
     expect(screen.getByTestId('unsaved-dialog')).toBeInTheDocument();
@@ -3096,16 +2726,13 @@ describe('B202: 書いている間の編集を、未保存の確認と「変更�
     await act(async () => { store.getState().applyCommandResult({ ...a }, createCommandResult({})); });
     await dispatchSave(registry);
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
-    // 書いている間に、保存前の中身（開いたときの中身）へ取り消す。印は下りる。
     await act(async () => { store.getState().applyUndoRedoResult(a, createCommandResult({})); });
     expect(store.getState().projectDirty).toBe(false);
     await act(async () => { registry.dispatch(COMMAND_ID.FileNew); });
     await settle();
-    // 書き終わるまでは新規にしない。
     expect(store.getState().domain).toBe(a);
     await act(async () => { releases[0]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
     await settle();
-    // ディスクは取り消した編集入り、画面は取り消したあと。未保存として聞く。
     expect(store.getState().domain).toBe(a);
     expect(screen.getByTestId('unsaved-dialog')).toBeInTheDocument();
   });
@@ -3120,14 +2747,11 @@ describe('B202: 書いている間の編集を、未保存の確認と「変更�
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     expect(statusMessages.get()?.text).not.toBe(OVERWRITE_STRINGS.noChanges);
     await act(async () => { releases[0]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
-    // 並んだ 2 本目が、いまの中身（取り消したあと）を書く。
     await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
     await act(async () => { releases[1]!({ ok: true, path: '/tmp/loaded.gimoza' }); });
     await waitFor(() => expect(store.getState().projectDirty).toBe(false));
   });
 
-  // B210 (1): キューに並んだ保存は、自分の番が来たときに内容を比較する。書き込み中の内容と同じなら
-  // 重複して書き込まない（以前はバックアップの世代を 1 つ無駄に使っていた）。
   it('(d) 書いている間に、何も変えずに Ctrl+S: 書き終わったあとで「変更はありません」と言い、もう 1 回は書かない', async () => {
     const { store, registry, api, statusMessages, releases } = await renderOpenedWithHeldSave();
     const a = store.getState().domain;
@@ -3156,10 +2780,6 @@ describe('B202: 書いている間の編集を、未保存の確認と「変更�
   });
 });
 
-// B201（横断レビュー 2026-11-21 の指摘 6）: 自動保存の失敗や拒否がどこにも表示されなかった
-// （ティックが結果を破棄していた）。ディスク容量不足・他のアプリがファイルを使用中・保存を止める
-// 種類の食い違いがある、といった場合でも「最終保存」の時刻が古いまま残り、手動で保存するまで
-// 気づけない。
 describe('B201: 自動保存が書けなかったことを「最終保存」の枠へ出す', () => {
   async function renderArmed(save: TimeMapApi['save']): Promise<{
     store: StoreApi<SessionStore<DomainProject>>;
@@ -3182,7 +2802,6 @@ describe('B201: 自動保存が書けなかったことを「最終保存」の�
       <FileOpsController store={store} registry={registry} api={api} calendar={CAL}
         statusMessages={statusMessages} onSaveStatusChange={(st) => seen.push(st)} />,
     );
-    // 名前を付けて保存で行き先を確かめる（自動保存が動き出せる）。
     await act(async () => { registry.dispatch(COMMAND_ID.FileSaveAs); });
     await waitFor(() => expect(api.saveAs).toHaveBeenCalledTimes(1));
     const fire = async (): Promise<void> => {
@@ -3236,7 +2855,6 @@ describe('B201: 自動保存が書けなかったことを「最終保存」の�
   it('保存を止める種類の食い違いで書かなかったときも出す', async () => {
     const save = vi.fn(async (): Promise<SaveResponse> => ({ ok: true, path: '/tmp/p.gimoza' }));
     const { store, seen, fire } = await renderArmed(save);
-    // どの年にも居ない親を指す地物（開き直すと失われる形）。保存の前の検査が止める。
     const orphan = leafTile('o', 0, 0, 10, 10, 'nobody');
     await act(async () => {
       store.getState().applyCommandResult({
@@ -3316,8 +2934,6 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     expect(statusMessages.get()?.text).toBe(REPAIR_STRINGS.movedToOwnSeries(2));
     expect(store.getState().projectDirty).toBe(false);
 
-    // 次の上書き保存: 「変更はありません」として省略せずに保存する（揃えた中身はファイルと異なる）。この
-    // セッションで初めて開いたファイルへ書き込むため、上書きの確認が表示される。
     await act(async () => { registry.dispatch(COMMAND_ID.FileSave); });
     expect(screen.queryAllByTestId('overwrite-confirm')).toHaveLength(1);
     await act(async () => { fireEvent.click(screen.getAllByTestId('overwrite-confirm')[0]!); });
@@ -3335,16 +2951,12 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     const again = await openWith(loadOf(lifted), []);
     expect(again.statusMessages.get()).toBeNull();
     expect(again.store.getState().domain.histories.map((h) => String(h.featureId))).toEqual(['P', 'a', 'b']);
-    // 揃える必要の無いファイルは、開いたままの Ctrl+S で書かない（今までどおり）。
     await act(async () => { again.registry.dispatch(COMMAND_ID.FileSave); });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(again.api.save).not.toHaveBeenCalled();
     expect(again.statusMessages.get()?.text).toBe(OVERWRITE_STRINGS.noChanges);
   });
 
-  // --- 開くときに揃えない 2 つの形（B58 の段階 2 の後半）: 置き場の検出が読み込みの検査に入ったので、
-  // 修復のダイアログに行として出て、直し方を選べる。
-  /** (a) c が自分の歴史の錨（100 年から）を持ち、P の 150 年の歴史の錨にも中身の違う c が書かれている。 */
   function conflictingRecordDomain(): DomainProject {
     const p = leafTile('P', 100, 0, 10, 10);
     const c = leafTile('c', 0, 0, 10, 10);
@@ -3366,7 +2978,6 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     };
   }
 
-  /** (b) 自分の歴史の錨を持たない a が、P の歴史の錨と、持ち主 O が存在しない歴史の錨の両方に記載されている。 */
   function orphanCarrierDomain(): DomainProject {
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const b = leafTile('b', 20, 0, 10, 10, 'P');
@@ -3410,8 +3021,6 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent(placementRowText);
     expect(rows[0]).toHaveTextContent(PERSISTENCE_MESSAGES.repairMoveRecordsToOwnSeries);
-    // 直し方は 1 つなので、選ぶ欄ではなく「こう直します」の 1 行で出る。
-    // 開く前は何も反映していない。
     expect(store.getState().domain.histories).toEqual([]);
     await act(async () => { fireEvent.click(screen.getByTestId('repair-apply')); });
     await waitFor(() => expect(screen.queryByTestId('repair-modal-root')).toBeNull());
@@ -3435,11 +3044,8 @@ describe('開くときに、上位領域の歴史の錨の中の下位領域の�
     expect(domain.histories.map((h) => String(h.featureId)).sort()).toEqual(['P', 'a', 'b']);
     expect(detectRecordsOutsideOwnSeries(domain.histories)).toEqual([]);
     expect(checkConsistency(domain, CAL).inconsistencies).toEqual([]);
-    // a は 100 年（P の歴史の錨から）と 200 年（持ち主の居ない歴史から）の 2 本を自分の歴史の錨に持つ。
     const a = domain.histories.find((h) => h.featureId === fid('a'))!;
     expect(a.series.entries.map((e) => e.start.year)).toEqual([100, 200]);
-    // 3 行目（「同じ地物が複数あります。」）は置き場の行で揃えると解消するため、その既定の対処（すべての年で
-    // 親参照を外して最上位にする）は適用しない。a は P の下位領域のままにする（進め役の仮決定 21）。
     expect(a.series.entries.map((e) => e.anchor.snapshot.features[0]!.parentId)).toEqual([fid('P'), fid('P')]);
   });
 

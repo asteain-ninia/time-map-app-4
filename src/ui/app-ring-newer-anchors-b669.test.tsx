@@ -1,5 +1,3 @@
-// B669: 穴・飛び地の追加・削除は、同じ地物のより新しい年の歴史の錨へ反映しない（所有者の裁定 2026-12-26）。反映して
-// いないことをステータスバーで知らせ、利用者は「ほかの錨から項目を写す」で反映できる。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withAutoColorEnabled } from '../domain/attributes';
@@ -21,7 +19,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -60,7 +57,6 @@ const rings = (app: AppBench, year: number): number => {
 };
 const NOTICE = APP_STRINGS.ringEditNotInNewer('1150年', '1300年', 1, ANCHOR_EDIT_STRINGS.openButton);
 
-/** 重なりの全部の行で `index` 番目の地物を残す側に選んで［適用］を押す。 */
 async function resolve(app: AppBench, index: number): Promise<void> {
   expect(app.has('conflict-dialog')).toBe(true);
   for (const row of document.querySelectorAll('[data-testid^="conflict-row-"][data-state]')) {
@@ -165,7 +161,6 @@ describe('下位領域を追加した国の直轄領でも、反映していな�
     act(() => { fireEvent.change(screen.getByTestId('add-parent'), { target: { value: 'K' } }); });
     await app.click('add-save');
   }
-  /** 国の土地 `target` を押してから、`ring` にある穴・飛び地を削除する。 */
   async function remove(app: AppBench, target: readonly [number, number], ring: readonly [number, number]): Promise<void> {
     await app.click('tool-edit.ring');
     await app.click('ring-edit-submode');
@@ -173,7 +168,6 @@ describe('下位領域を追加した国の直轄領でも、反映していな�
     await app.tap('ring-edit-input-layer', ...ring);
     if (app.has('ring-delete-impact-confirm')) await app.click('ring-delete-impact-confirm');
   }
-  /** その年の、国か直轄領の輪の数。 */
   const ringsAt = (app: AppBench, year: number): number[] =>
     featuresAt(app.store.getState().domain, timePointYear(year)).flatMap((f) =>
       f.kind === FEATURE_KIND.Leaf && (f.directDomain === true || f.id === fid('K')) ? [f.shape.rings.length] : []);

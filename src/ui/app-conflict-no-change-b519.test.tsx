@@ -1,7 +1,4 @@
-// B519: 重なりを解決した結果が元の記録と同じになる［適用］は、記録も「元に戻す」の履歴も増やさず、変更がなかった旨を
-// 表示して確定を押す前の状態へ戻る。右サイドバーの存続期間・追加・輪郭（穴・飛び地）・頂点の削除で確認する（どの
-// 操作の［適用］も同じ処理を通る）。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createCoordinate } from '../domain/coordinate';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -23,7 +20,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -49,11 +45,8 @@ const START = 'anchor-interval-start-anchor-b-0';
 interface Case {
   readonly world: DomainProject;
   readonly year: number;
-  /** 確定を押す手前まで。 */
   readonly prepare: (app: AppBench) => Promise<void>;
-  /** 確定を押す。戻った後にもう一度押せば、同じ重なりで止まる。 */
   readonly confirm: (app: AppBench) => Promise<void>;
-  /** 確定を押す前の姿（道具の局面・点の数・選んでいるもの・入力）。 */
   readonly draft: (app: AppBench) => unknown;
   readonly said: string;
 }
@@ -176,7 +169,6 @@ async function mount(project: DomainProject, year: number): Promise<AppBench> {
   return app;
 }
 
-/** 重なりの全部の行で、編集した地物（`edited`）か相手（`other`）を残す側に選んで［適用］を押す。 */
 async function resolve(app: AppBench, keep: 'edited' | 'other'): Promise<void> {
   expect(app.has('conflict-dialog')).toBe(true);
   for (const row of document.querySelectorAll('[data-testid^="conflict-row-"][data-state]')) {

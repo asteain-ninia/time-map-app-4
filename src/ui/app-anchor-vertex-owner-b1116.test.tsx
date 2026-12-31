@@ -1,5 +1,4 @@
-// 頂点だけを選んだとき、右サイドバーと各コマンドで錨の対象が一致する（B1116）。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { serialize } from '../domain/persistence';
@@ -15,7 +14,7 @@ import { MENU_ITEM_LABELS } from './shell/strings';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 async function start(year: number, twoAnchors = false) {
   const a = leafTile('a', 0, 0, 20, 20);

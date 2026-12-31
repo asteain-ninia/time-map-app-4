@@ -1,7 +1,4 @@
-// マニュアルの見本 26（リニア中央新幹線）のシナリオを、App を通して検証する。初期状態は見本の定義から組む（元データの
-// 層を使わない）。開始年を新しい年にも古い年にも動かし、歴史の錨が 1 件のまま、2 つの区間が名古屋の頂点を共有し
-// 続けることを確認する。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import maglev from '../../manual/samples/26-maglev/sample.json';
@@ -23,7 +20,7 @@ import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strin
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 type At = readonly [number, number];
 const [NAGOYA, NARA, OSAKA]: At[] = [[136.882492, 35.170776], [135.804718, 34.685001], [135.502228, 34.69389]];
@@ -35,12 +32,10 @@ const NAGOYA_OSAKA = '中央新幹線 名古屋〜大阪';
 const rootOf = (app: AppBench): DomainProject => app.store.getState().domain;
 const historyOf = (root: DomainProject, name: string) =>
   root.histories.filter((h) => h.series.entries.some((e) => e.anchor.snapshot.features.some((f) => f.attributes.name === name)));
-/** その名前の地物の歴史の錨（開始年・終了年・作業メモ）。 */
 const anchorsOf = (app: AppBench, name: string) => historyOf(rootOf(app), name).flatMap((h) =>
   h.series.entries.map((e) => [e.start.year, e.end?.year ?? null, e.anchor.snapshot.features[0]!.detailDocument ?? '']));
 const lineAt = (app: AppBench, year: number, name: string): LineFeature | undefined =>
   featuresAt(rootOf(app), timePointYear(year)).find((f): f is LineFeature => f.kind === FEATURE_KIND.Line && f.attributes.name === name);
-/** 2 つの区間がどちらも使う頂点の座標。 */
 function sharedPoints(app: AppBench, year: number): At[] {
   const [a, b] = [lineAt(app, year, TOKYO_NAGOYA)!, lineAt(app, year, NAGOYA_OSAKA)!];
   const byId = verticesAt(rootOf(app), timePointYear(year)).byId;
@@ -62,7 +57,6 @@ async function start(year: number) {
     await app.click('save-button');
     expect(app.has('save-message') ? app.text('save-message') : '').toBe('');
   };
-  /** 開始年を入力して保存する。 */
   const moveStart = async (to: number, label: string = EDIT_PLAN_STRINGS.saveLabelPlain): Promise<void> => {
     await type(startField(), String(to));
     await save(label);
@@ -74,7 +68,6 @@ async function start(year: number) {
   return { app, type, startField, appendMemo, save, moveStart, undo };
 }
 
-/** `at` の上でホイールを回して、1 度あたり `pxPerDeg` 画素まで寄る。 */
 async function zoomTo(app: AppBench, at: At, pxPerDeg: number): Promise<void> {
   const hook = (window as unknown as { readonly __E2E__: { readonly screenToWorld: (x: number, y: number) => { readonly lon: number; readonly lat: number } } }).__E2E__;
   const scale = () => 100 / (hook.screenToWorld(100, 0).lon - hook.screenToWorld(0, 0).lon);
@@ -94,7 +87,6 @@ it('見本 26: 予定が変わるたびに開始年を変更しても、歴史�
   await app.tap('map-input-layer', ...ON_NAGOYA_LINE);
   expect(app.text('app-active-feature')).toBe('chuo-nagoya');
 
-  // 2025 年 → 2027 年。保存すると、2025 年の地図から線が無くなる。
   let memo = maglev.features.find((f) => f.id === 'chuo-nagoya')!.memo!;
   await appendMemo('ア');
   await save(EDIT_PLAN_STRINGS.saveLabelOverwrite('2025年'));
@@ -102,11 +94,9 @@ it('見本 26: 予定が変わるたびに開始年を変更しても、歴史�
   memo += '\nア';
   expect(anchorsOf(app, TOKYO_NAGOYA)).toEqual([[2027, null, memo]]);
   expect([2025, 2026, 2027].map((y) => lineAt(app, y, TOKYO_NAGOYA) !== undefined)).toEqual([false, false, true]);
-  // 線が無い年でも選択は残り、2027 年へ移ると編集を続けられる。
   expect(app.text('app-active-feature')).toBe('chuo-nagoya');
   expect(app.has('property-absent')).toBe(true);
 
-  // 名古屋〜大阪を、品川〜名古屋の端の頂点から描く。
   await app.moveTo(2045);
   await app.key('Escape');
   await app.click('tool-add.line');
@@ -119,20 +109,17 @@ it('見本 26: 予定が変わるたびに開始年を変更しても、歴史�
   await app.click('tool-edit.select');
   expect(sharedPoints(app, 2045)).toEqual([NAGOYA]);
 
-  // 2045 年 → 2037 年（古い年へ）。2045 年は変更した後も線がある年なので、作業メモと一緒に保存できる。
   await type('detail-doc-textarea', 'イ');
   await moveStart(2037, EDIT_PLAN_STRINGS.saveLabelOverwrite('2045年'));
   expect(anchorsOf(app, NAGOYA_OSAKA)).toEqual([[2037, null, 'イ']]);
   expect([2036, 2037].map((y) => lineAt(app, y, NAGOYA_OSAKA) !== undefined)).toEqual([false, true]);
 
-  // 2027 年 → 2034 年 → 2035 年。
   await app.moveTo(2027);
   await app.key('Escape');
   await app.tap('map-input-layer', ...ON_NAGOYA_LINE);
   for (const [from, to] of [[2027, 2034], [2034, 2035]] as const) {
     await app.moveTo(from);
     await appendMemo(String(to));
-    // 最後の回は、録画と同じく種別も一緒に変更する。
     if (to === 2035) act(() => { fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.kindLabelLabel, { exact: true }), { target: { value: '未定' } }); });
     await app.flush();
     await save(EDIT_PLAN_STRINGS.saveLabelOverwrite(`${String(from)}年`));

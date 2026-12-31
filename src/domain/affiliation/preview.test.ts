@@ -1,9 +1,3 @@
-// U28 — 所属変更を確定する前の説明器の検査（増分 7 の中身 4）。
-//
-// ここで固定するのは 2 つ（移す地物の洗い直しは `affiliation.test.ts`）。
-//   1. 「子を得る既存の地物」（{@link gainingParentId}）を決定から先読みできること。
-//   2. 分け残し（直轄領）が生まれる見込みと既定名称（{@link previewDirectDomain}）。
-
 import { describe, expect, it } from 'vitest';
 
 import { aggregate, fid, leafTile } from '../deletion/fixtures';
@@ -49,7 +43,7 @@ describe('gainingParentId — 外から子を得る既存の地物', () => {
   });
 });
 
-describe('previewDirectDomain — 分け残し（直轄領）の見込みと既定名称（G-4 / FR-37）', () => {
+describe('previewDirectDomain — 直轄領の見込みと既定名称（G-4 / FR-37）', () => {
   it('形を持つ末端が子を得るときだけ出る', () => {
     const preview = previewDirectDomain(world(), parentExisting(fid('lone')));
     expect(preview).not.toBeNull();
@@ -59,7 +53,7 @@ describe('previewDirectDomain — 分け残し（直轄領）の見込みと既�
     expect(preview?.defaultName).toBe('leaf-lone 直轄領');
   });
 
-  it('集約地物が親のときは出ない（形を持たないので分け残しが無い）', () => {
+  it('集約地物が親のときは出ない（形を持たないので直轄領が無い）', () => {
     expect(previewDirectDomain(world(), parentExisting(fid('agg')))).toBeNull();
   });
 

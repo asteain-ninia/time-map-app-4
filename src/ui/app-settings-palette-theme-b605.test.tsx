@@ -1,5 +1,4 @@
-// B892: 使用パレット・既定テーマの欄を除き、カスタムの基準色は従来どおり扱う（旧 B605 の検査を置き換える）。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DomainProject } from '../domain/persistence';
 import type { SaveRequest } from '../shell/ipc/contract';
@@ -13,7 +12,7 @@ import { PROJECT_FIELD_STRINGS } from './settings/strings';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(()=>{cleanup();vi.restoreAllMocks();});
+afterEach(()=>{vi.restoreAllMocks();});
 
 function project(colors:readonly string[]):DomainProject {
   const p=buildEmptyProject();

@@ -1,5 +1,4 @@
-// B1206: 絞り込みの結果と文脈として表示する行を区別する（B162/B1120）。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
 import { serialize } from '../domain/persistence';
@@ -10,7 +9,7 @@ import { latestStore } from './fixtures-store-capture';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 const marks = (app: AppBench) => [...app.store.getState().ledger.marked].map(String).sort();
 async function setup(): Promise<AppBench> {
   const entries = ['a', 'b', 'c', 'x'].map((id, i) => {

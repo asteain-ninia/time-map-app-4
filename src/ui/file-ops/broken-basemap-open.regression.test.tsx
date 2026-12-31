@@ -1,7 +1,3 @@
-// B897: 開いたファイルのベースマップ画像が壊れていて同梱の地図に替わった場合、開いた際に 1 回だけ状態行で通知する。
-// 実際の App → ファイル操作 → 地図の描画 → 状態行を通す。復号（createImageBitmap）は jsdom に無いため、モックを
-// 使う。
-import { cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { PRESET_BASEMAP_ID } from '../../domain/basemap/index';
@@ -29,12 +25,10 @@ beforeEach(() => {
   vi.stubGlobal('createImageBitmap', decode);
 });
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-/** PNG の先頭（大きさの検査は通る）。中身は復号の偽物が決める。 */
 function pngHeader(): Uint8Array {
   const b = new Uint8Array(24);
   b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
@@ -44,7 +38,6 @@ function pngHeader(): Uint8Array {
 }
 const NOT_IMAGE = (): Uint8Array => new Uint8Array([1, 2, 3, 4]);
 
-/** 自分と交わる輪を 1 つ持つ面（開いたあとに「壊れた領土の輪郭」と知らせる形）。 */
 function brokenRingHistory(): DomainProject['histories'][number] {
   const vertices = [[40, 0], [60, 0], [60, 2], [60, 19], [60, 18], [60, 20], [40, 20]].map(([lon, lat], i) =>
     createVertex(asVertexId(`x${String(i)}`), { lon: lon!, lat: lat! }));
@@ -79,7 +72,6 @@ it.each(['画像ではない', '復号できない'] as const)('%s画像のフ�
   if (how === '復号できない') decode.mockRejectedValue(new Error('broken'));
   await openWith(app, project(), how === '画像ではない' ? NOT_IMAGE() : pngHeader());
   expect(notices(app)).toBe(1);
-  // 閉じたあとに地図を描き直しても、もう出ない。
   await app.click('statusbar-result-dismiss');
   await app.moveTo(1200);
   expect(notices(app)).toBe(0);

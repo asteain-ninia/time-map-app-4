@@ -1,7 +1,5 @@
 // @vitest-environment jsdom
-// B540: 画面の文が、月日の付いた時点と紀元前の年を正しく言う（追加・分割・穴あけの年代、頂点の移動を引き継いだ知らせ、
-// 全部の年から削除する確認）。月日の無い年の文は「1200年」のまま。
-import { act, cleanup, fireEvent } from '@testing-library/react';
+import { act, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
@@ -17,7 +15,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

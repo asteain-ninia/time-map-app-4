@@ -1,7 +1,3 @@
-// B490: 存続期間の編集（右サイドバーの［保存］・「この年で終了する」・歴史の錨の削除）の確定の計算は、長ければ
-// 分割して進む。結果があとから届いても、記録・画面に残る入力・メッセージは、分割せずに計算したときと同じになる。
-// 取りやめや拒否のときは、右サイドバーの未確定変更が残り、もう一度そのまま確定できる。重なりの解決で止まる経路は
-// `app-tools-conflict-cancel-b491.test.tsx` の「存続期間の編集」で確認する。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -38,9 +34,7 @@ vi.mock('./shell/process-progress', async (importActual) => {
       : options) };
 });
 
-
 afterEach(() => {
-  cleanup();
   harness.sliced = false;
   harness.queued.length = 0;
   vi.restoreAllMocks();
@@ -102,13 +96,11 @@ const type = (element: HTMLElement, value: string): void => {
 };
 const typeName = (value = '新しい名前'): void => type(screen.getByLabelText(PROPERTY_STRINGS.nameLabel), value);
 
-/** 終わりの年を入れる。 */
 async function typeEnd(app: AppBench, anchor: string, year: string): Promise<void> {
   if (!app.has(`anchor-interval-end-${anchor}-year`)) await app.click(`anchor-interval-end-${anchor}-specify`);
   type(screen.getByTestId(`anchor-interval-end-${anchor}-year`), year);
 }
 
-/** 時間軸の `index` 番目の歴史の錨の印を右クリックし、項目を選ぶ。 */
 async function railItem(app: AppBench, index: number, item: string): Promise<void> {
   const marks = readRailObservation()!.getAnchorMarkPositions();
   act(() => { fireEvent.contextMenu(screen.getByTestId('anchor-lane'), { clientX: marks[index]! }); });
@@ -119,11 +111,8 @@ async function railItem(app: AppBench, index: number, item: string): Promise<voi
 
 interface Case {
   readonly world: () => DomainProject;
-  /** 見ている年（既定は 1150 年）。 */
   readonly year?: number;
-  /** 右サイドバーへの入力。取りやめた後は残っているので、やり直すときは行わない。 */
   readonly input?: (app: AppBench) => Promise<void>;
-  /** 確定の計算を始める操作（確認に答えるまで）。 */
   readonly run: (app: AppBench) => Promise<void>;
 }
 
@@ -194,7 +183,6 @@ const REFUSALS: readonly (readonly [string, Case])[] = [
   }],
 ];
 
-/** 残った計算を最後まで回し、回した区切りの数を返す。 */
 async function drain(app: AppBench): Promise<number> {
   let slices = 0;
   for (; harness.queued.length > 0 && slices < 200; slices += 1) {
@@ -205,7 +193,6 @@ async function drain(app: AppBench): Promise<number> {
   return slices;
 }
 
-/** 右サイドバーに残っている入力の全部。 */
 const inputs = (): unknown[] =>
   [...screen.getByTestId('sidebar-panel-properties').querySelectorAll('input, textarea, select')]
     .map((el) => (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')
@@ -229,7 +216,6 @@ function outcome(app: AppBench): unknown {
   };
 }
 
-/** 入力してから確定の計算を始め、最初の区切りで返す。 */
 async function calculating(c: Case): Promise<{ readonly app: AppBench; readonly before: DomainProject; readonly typed: unknown[] }> {
   const app = await mount(c.world(), c.year);
   await c.input?.(app);
@@ -242,7 +228,6 @@ async function calculating(c: Case): Promise<{ readonly app: AppBench; readonly 
   return { app, before, typed };
 }
 
-/** 止まらずに計算したときの結果。 */
 async function whole(c: Case): Promise<unknown> {
   const app = await mount(c.world(), c.year);
   await c.input?.(app);
