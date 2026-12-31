@@ -38,7 +38,7 @@ async function selectFeatureByName(page: Page, name: string): Promise<void> {
   await page.getByTestId('sidebar-tab-properties').click();
 }
 
-test.describe('増分 2 — 実データのコピーで押す', () => {
+test.describe('実データのコピーで下位領域の改名と歴史の錨を編集する', () => {
   test.skip(
     !existsSync(canonicalPath),
     `実データが無い (${canonicalPath})。DERLE_TMAP_DIR で置き場を指定する`,

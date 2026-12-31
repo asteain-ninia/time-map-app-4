@@ -317,7 +317,7 @@ async function withRealDataCopy(
   }
 }
 
-test.describe('増分 8B — V10 実データのアルラーク国を分割する', () => {
+test.describe('V10 実データのアルラーク国を分割する', () => {
   test.skip(
     !existsSync(canonicalPath),
     `実データが無い (${canonicalPath})。DERLE_TMAP_DIR で置き場を指定する`,

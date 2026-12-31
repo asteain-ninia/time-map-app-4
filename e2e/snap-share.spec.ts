@@ -32,7 +32,7 @@ async function mapAreaRect(page: Page): Promise<{ x: number; y: number; w: numbe
   return { x: box!.x, y: box!.y, w: box!.width, h: box!.height };
 }
 
-test.describe('増分 3 — 隣り合う国が境界を共有して描ける（C1 / V2）', () => {
+test.describe('隣り合う国が境界を共有して描ける（C1 / V2）', () => {
   test('V2: A の頂点に吸着することが描いている最中に見え、A の角を動かすと B も追随する', async () => {
     test.setTimeout(180_000);
     const { app, page } = await launchApp();
@@ -183,7 +183,7 @@ test.describe('増分 3 — 隣り合う国が境界を共有して描ける（C
   });
 });
 
-test.describe('増分 3 — 帯の中身（K-2 / K-3）', () => {
+test.describe('作図中の操作帯と入力層（K-2 / K-3）', () => {
   test('K-2: 吸着 ▾ を開いていても、パネルの外を押すと地図の入力層に届く', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
