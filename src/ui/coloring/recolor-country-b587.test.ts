@@ -1,13 +1,13 @@
 // B587: 国の下位領域の共有頂点が、国どうしの自動配色にも効くことを、実際の確定口を通して見る。
 import { describe, expect, it } from 'vitest';
 
-import { parentNone, parentExisting } from '../../domain/affiliation/decision';
+import { parentCreate, parentExisting, parentNone } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
 import { createColorInfo, createBasicAttributes } from '../../domain/attributes';
 import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../../domain/consistency';
 import { aggregate } from '../../domain/deletion/fixtures';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
-import { withColor, type LeafFeature } from '../../domain/feature';
+import { FEATURE_KIND, withColor, type LeafFeature } from '../../domain/feature';
 import { createIdGeneratorState } from '../../domain/id-generator';
 import { asFeatureId as fid, asRingId, asVertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
@@ -21,7 +21,8 @@ import { createLiveIntervalBinding } from '../consistency-interval-binding';
 import { buildEndHereIntent } from '../property/interval-edit';
 import { buildSyntheticNestedProject, SYNTHETIC_NEST_PARENT_ID, SYNTHETIC_NEST_OUTSIDER_ID } from '../e2e/synthetic-project';
 import { existingFeatureByIdAt, existingFeaturesAt, featuresAt, verticesAt } from '../live-lookup';
-import { box, hist, project, problems, tryMerge, timeOf, recordAt, type Drawn } from '../merge/fixtures-merge-result-series';
+import { area, box, hist, project, problems, tryMerge, timeOf, recordAt, type Drawn } from '../merge/fixtures-merge-result-series';
+import { startMove } from '../reparent/fixtures-commit-move';
 import { maybeComposeAutoRecolor, paletteFromRoot } from './recolor-binding';
 
 const at = timeOf(1200);
@@ -36,7 +37,7 @@ const tint = (drawn: Drawn, i: number, auto = true, parent?: string, dd = false,
     ...(ownColor ? { directDomainColorByUser: true as const } : {}),
   },
 });
-const country = (id: string, i: number, auto = true): Drawn => ({ feature: withColor(aggregate(id), col(i, auto)), vertices: [] });
+const country = (id: string, i: number, auto = true, parent?: string): Drawn => ({ feature: withColor(aggregate(id, parent), col(i, auto)), vertices: [] });
 const countryP = (auto = false) => [
   hist('P', [[1000, country('P', 0, auto)]]),
   hist('D', [[1000, tint(box('D', 0), 0, auto, 'P', true)]]),
@@ -154,6 +155,131 @@ describe('B587: 実際の確定の国どうしの塗り分け', () => {
     const born = existingFeaturesAt(after, at).find((f) => String(f.id).startsWith('New'))!;
     expect(born.color.fillColor).not.toBe(fill(after, 'P'));
     expect(fill(after, 'P')).toBe(palette[0]);
+  });
+});
+
+/** 全部の歴史の錨の色（地物・歴史の錨の始まりごと）。 */
+function recordedColors(root: DomainProject): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  for (const h of root.histories) for (const e of h.series.entries) for (const f of e.anchor.snapshot.features) {
+    out.set(`${f.id}@${String(e.start.year)}`, `${f.color.fillColor}/${f.color.selectedColor}/${String(f.color.autoColorEnabled)}`);
+  }
+  return out;
+}
+
+describe('B1285: 同じ上位領域の中の国どうしも塗り分ける', () => {
+  /** 上位領域 `parent` の中の国。直轄領 `id+'d'`（x から幅 10）と、その北の州 `id+'s'` を持つ。 */
+  const nation = (id: string, i: number, parent: string | undefined, x: number, auto = true) => [
+    hist(id, [[1000, country(id, i, auto, parent)]]),
+    hist(id + 'd', [[1000, tint(box(id + 'd', x), i, auto, id, true)]]),
+    hist(id + 's', [[1000, tint(box(id + 's', x, 10, 10), 2, true, id)]]),
+  ];
+  const union = (id: string, i: number, parent?: string) => hist(id, [[1000, country(id, i, true, parent)]]);
+
+  it.each([
+    ['連合の中', [union('U', 3)], 'U'],
+    ['連合の中の連合の中', [union('W', 4), union('U', 3, 'W')], 'U'],
+  ] as const)('%sの国に州を追加して隣の国と接したら、どちらかの国の色が変わり、直轄領が付いて行く', (_name, unions, parent) => {
+    const before = project([...unions, ...nation('N1', 0, parent, 0), ...nation('N2', 0, parent, 20)]);
+    const after = add(before, tint(box('Q', 10), 1, true, 'N2'));
+    expect(fill(after, 'N1')).not.toBe(fill(after, 'N2'));
+    expect(fill(after, 'N1d')).toBe(fill(after, 'N1'));
+    expect(fill(after, 'N2d')).toBe(fill(after, 'N2'));
+    for (const u of unions) expect(fill(after, String(u.featureId))).toBe(fill(before, String(u.featureId)));
+    for (const id of ['N1', 'N2', 'N1d', 'N2d']) expect(fill(after, id, 1199)).toBe(palette[0]);
+  });
+
+  it('所属変更で連合の中に新しい国を 2 つ作ると、違う色になる', () => {
+    const base = project([
+      union('U', 3),
+      hist('a', [[1000, tint(box('a', 0), 0, true, 'U')]]),
+      hist('b', [[1000, tint(box('b', 10), 1, true, 'U')]]),
+      hist('c', [[1000, tint(box('c', 20), 2, true, 'U')]]),
+    ]);
+    const above = parentExisting(fid('U'));
+    const first = accept(base, startMove(base, at, [fid('a')], parentCreate({ name: '東国' }, above)));
+    const second = accept(first, startMove(first, at, [fid('b')], parentCreate({ name: '西国' }, above)));
+    const created = existingFeaturesAt(second, at).filter((f) => f.kind === FEATURE_KIND.Aggregate && f.id !== fid('U'));
+    expect(created.map((f) => f.parentId)).toEqual([fid('U'), fid('U')]);
+    expect(created[0]!.color.fillColor).not.toBe(created[1]!.color.fillColor);
+    // 西国は、連合の中で接する州 c とも違う色になる。
+    const west = created.find((f) => f.attributes.name === '西国')!;
+    expect(west.color.fillColor).not.toBe(fill(second, 'c'));
+  });
+
+  it('上位領域が違う国どうしは、接していても比べない', () => {
+    const before = project([union('U1', 3), union('U2', 4), ...nation('N1', 0, 'U1', 0), ...nation('N2', 0, 'U2', 20)]);
+    const after = add(before, tint(box('Q', 10), 1, true, 'N2'));
+    const colors = recordedColors(after);
+    for (const [key, color] of recordedColors(before)) expect([key, colors.get(key)]).toEqual([key, color]);
+  });
+
+  it('連合の中で国と州が並ぶときも、追加した州が国と違う色になる', () => {
+    const before = project([union('U', 3), ...nation('N1', 0, 'U', 0)]);
+    const after = add(before, tint(box('S', 10), 0, true, 'U'));
+    expect(fill(after, 'S')).not.toBe(fill(after, 'N1'));
+    expect(fill(after, 'N1')).toBe(palette[0]);
+    expect(fill(after, 'N1d')).toBe(palette[0]);
+  });
+
+  it('連合の中の、直轄領だけの国の間に追加した州は、両側の国と違う色になる', () => {
+    const only = (id: string, x: number) => nation(id, 0, 'U', x).filter((h) => h.featureId !== fid(id + 's'));
+    const before = project([union('U', 3), ...only('N1', 0), ...only('N2', 20)]);
+    expect(featuresAt(before, at).some((f) => f.id === fid('N1d'))).toBe(false);
+    const after = add(before, tint(box('S', 10), 0, true, 'U'));
+    expect(fill(after, 'S')).not.toBe(palette[0]);
+    for (const id of ['N1', 'N1d', 'N2', 'N2d']) expect(fill(after, id)).toBe(palette[0]);
+  });
+
+  it('利用者が色を選んだ国は変えず、自動配色の国の色を変える。どちらも選んだ色なら変えない', () => {
+    const mixed = project([union('U', 3), ...nation('N1', 0, 'U', 0, false), ...nation('N2', 0, 'U', 20)]);
+    const changed = add(mixed, tint(box('Q', 10), 1, true, 'N2'));
+    expect(fill(changed, 'N1')).toBe(palette[0]);
+    expect(fill(changed, 'N1d')).toBe(palette[0]);
+    expect(fill(changed, 'N2')).not.toBe(palette[0]);
+    expect(fill(changed, 'N2d')).toBe(fill(changed, 'N2'));
+    const manual = project([union('U', 3), ...nation('N1', 0, 'U', 0, false), ...nation('N2', 0, 'U', 20, false)]);
+    const kept = add(manual, tint(box('Q', 10), 1, true, 'N2'));
+    for (const id of ['N1', 'N1d', 'N2', 'N2d']) expect(fill(kept, id)).toBe(palette[0]);
+  });
+
+  it('前から同じ色で並んでいる国は、関係の無い確定で塗り直さない', () => {
+    const before = project([
+      union('U', 3), ...nation('N1', 0, 'U', 0), ...nation('N2', 0, 'U', 10),
+      hist('Z', [[1000, tint(box('Z', 60), 0)]]),
+    ]);
+    const after = add(before, tint(box('Y', 70), 0));
+    expect(fill(after, 'Y')).not.toBe(fill(after, 'Z'));
+    const colors = recordedColors(after);
+    for (const [key, color] of recordedColors(before)) expect([key, colors.get(key)]).toEqual([key, color]);
+  });
+
+  it('日付変更線をまたいで接する国も塗り分ける', () => {
+    const east = area('N1d', [[['e170_0', 170, 0], ['m180_0', 180, 0], ['m180_10', 180, 10], ['e170_10', 170, 10]]]);
+    const west = area('Q', [[['m180_0', 180, 0], ['w170_0', -170, 0], ['w170_10', -170, 10], ['m180_10', 180, 10]]]);
+    const before = project([
+      union('U', 3),
+      hist('N1', [[1000, country('N1', 0, true, 'U')]]),
+      hist('N1d', [[1000, tint(east, 0, true, 'N1', true)]]),
+      hist('N1s', [[1000, tint(box('N1s', 160, 10, 10), 2, true, 'N1')]]),
+      ...nation('N2', 0, 'U', -150),
+    ]);
+    const after = add(before, tint(west, 1, true, 'N2'));
+    expect(fill(after, 'N1')).not.toBe(fill(after, 'N2'));
+  });
+
+  it('連合に後の年から加わる国の色も、追加した州の色が効く期間の隣として避ける', () => {
+    // N3 は 1300 年に連合 U へ加わる。それまでは最上位で、U の色とだけ比べる。
+    const before = project([
+      union('U', 3), ...nation('N1', 0, 'U', 0),
+      hist('N3', [[1000, country('N3', 1)], [1300, country('N3', 1, true, 'U')]]),
+      hist('N3d', [[1000, tint(box('N3d', 20), 1, true, 'N3', true)]]),
+      hist('N3s', [[1000, tint(box('N3s', 20, 10, 10), 2, true, 'N3')]]),
+    ]);
+    const after = add(before, tint(box('S', 10), 0, true, 'U'));
+    expect(fill(after, 'S')).not.toBe(fill(after, 'N1'));
+    expect(fill(after, 'S')).not.toBe(fill(after, 'N3', 1300));
+    expect(fill(after, 'N3', 1300)).toBe(palette[1]);
   });
 });
 
