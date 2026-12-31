@@ -26,7 +26,7 @@ export function navigationDraftGuard(
     replaceWaitingTime = undefined;
     return false;
   };
-  const ask: NavigationDraftGate['ask'] = (time, selection, commit, onKept, replaceTime) => {
+  const ask: NavigationDraftGate['ask'] = ({ time, selection, anchorRow }, commit, onKept, replaceTime) => {
     // 重なりの解決中は板が操作を覆う。先に頼まれた移動が後から届いた場合は、止めずに
     // 計算の古い結果を破棄する既存の監視（B490）へ届かせる。
     if (readPausedChange(store) !== null) return false;
@@ -38,7 +38,7 @@ export function navigationDraftGuard(
       const feature = featureByIdAt(before.domain, time, target) ?? null;
       const series = resolveGoverningSeries(before.domain, target, time, calendar)?.series ??
         before.domain.histories.find((h) => h.featureId === target)?.series ?? null;
-      if (!probe.wouldLose(feature, series, time)) return false;
+      if (!probe.wouldLose(feature, series, time, anchorRow)) return false;
     }
     const current = (): boolean => {
       const live = store.getState();

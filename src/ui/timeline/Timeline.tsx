@@ -268,12 +268,12 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   // レールの外から年を移る口。
   useEffect(() => {
     if (moveTimeRef === undefined) return;
-    moveTimeRef.current = (time, source, andThen) => {
+    moveTimeRef.current = (time, source, andThen, options) => {
       // 時間軸の範囲の外の記録の行は、店と同じく端へ寄せる。言うのは実際に着く時点。
       const target = clampToRange(time, t.timelineMin, t.timelineMax, t.calendar);
       // 記録の行を選んだだけで年が動かないときは、直前の結果の文を消さない。
       if (source === TIME_CHANGE_SOURCE.AnchorSync && compare(store.getState().currentTime, target, t.calendar) === 0) {
-        t.jumpToTime(target, source, andThen);
+        t.jumpToTime(target, source, andThen, options);
         return;
       }
       moveAnnounced(
@@ -282,6 +282,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
           ? andThen
           : () => statusMessages.runMoveContinuation(moveTrailerKey(target), andThen),
         source,
+        options,
       );
     };
     return () => {
