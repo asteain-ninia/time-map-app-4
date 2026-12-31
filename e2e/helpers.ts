@@ -917,6 +917,7 @@ export async function clickClearOfStickyBars(target: Locator): Promise<void> {
       await target.click({ timeout: 3_000 });
       return;
     } catch {
+      // 次の回で位置合わせからやり直す。
     }
   }
   await bringToFront(target);
@@ -942,6 +943,7 @@ export async function openPropertySection(page: Page, testId: string): Promise<v
       await summary.click({ timeout: 3_000 });
       clicked = true;
     } catch {
+      // 次の回で位置合わせからやり直す。
     }
   }
   if (!clicked) {
