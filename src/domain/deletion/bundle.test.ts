@@ -1,13 +1,4 @@
-// 「その時刻に効いている全系列の束」で掃除する削除の検査（所有者の裁定 2026-09-07「直す」）。
-//
-// 固定すること:
-//   1. 集約地物 P から外の集約地物 Q へ移した子は、P を全部の年から消しても Q の子のまま残る
-//      （以前は Q の錨に子が居ないので「下位領域を全部失った」と読まれ、Q ごと消えていた）。
-//   2. 連邦化で作った集約地物 F でも同じ形になる。
-//   3. 関係の無い地物を消しても、子が自分の系列を持つ集約地物は消えない。
-//   4. 消える親を指していた「自分の系列を持つ子」の parentId も同じ操作で外れる
-//      （教訓 5.21。以前は子の錨に親が居ないので掃除されず、保存前検査で止まった）。
-//   5. 子を本当に全部失った集約地物は、連鎖して消える（FR-35）。
+// 親と子が別々に歴史の錨を持つため、消える親への参照は子の記録でも調べる（教訓 5.21）。
 
 import { describe, expect, it } from 'vitest';
 
@@ -199,12 +190,10 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
       history('U', [{ year: 1500, features: [aggregate('U')], vertices: [] }]),
       history('X', [{ year: 1500, features: [x.feature], vertices: x.vertices }]),
     ];
-    // 前提: U の居ない 1000 年には、直轄領 D は存在しない。
     expect(existsIn(histories, 'D')).toEqual([]);
     const after = deleteFeatureFromHistories(histories, fid('X'), calendar);
     expect(after?.histories).toEqual([]);
     expect([...(after?.deleted ?? [])].sort()).toEqual(['D', 'U', 'X']);
-    // 確認の画面には、連合の記録と一緒に消える直轄領の記録の年を出す。
     expect(cascadeOfDeleting(histories, fid('X'))).toEqual({
       autoRemovedIds: [fid('U')],
       droppedDirectDomains: [{ featureId: fid('U'), years: [{ start: timePointYear(1000), end: timePointYear(1400) }] }],
@@ -229,7 +218,6 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
     ];
     expect(deleteFeatureFromHistories(histories, fid('D'), calendar)?.histories).toEqual([]);
     expect(cascadeOfDeleting(histories, fid('D'))).toEqual({ autoRemovedIds: [fid('U')], droppedDirectDomains: [], partlyRemoved: [] });
-    // 国の記録より古い年にだけ記録のある、別の直轄領の記録は、一緒に消えるので数える。
     const withHidden = [...histories, history('E', [{ year: 900, end: 950, features: [e], vertices: other.vertices }])];
     expect(cascadeOfDeleting(withHidden, fid('D'))).toEqual({
       autoRemovedIds: [fid('U')],
@@ -246,24 +234,18 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
 
     const after = deleteOrThrow(moved, fid('P'));
 
-    // Q は消えていない（系列が残り、1200 年に集約として居る）。
     expect(after.histories.some((h) => h.featureId === fid('Q'))).toBe(true);
     const q = effectiveAt(after.histories, timePointYear(MOVE_YEAR)).features.find(
       (f) => f.id === fid('Q'),
     );
     expect(q?.kind).toBe('aggregate');
-    // 移した子の上位領域は Q のまま。
     expect(parentAt(after.histories, fid('a'), MOVE_YEAR)).toBe(fid('Q'));
     expect(parentAt(after.histories, fid('b'), MOVE_YEAR)).toBe(fid('Q'));
-    // P は全部の年から居ない。
     expect(after.histories.some((h) => h.featureId === fid('P'))).toBe(false);
-    // 残っていた子 c は最上位として生き残る（消える親を指したままにしない）。
     expect(parentAt(after.histories, fid('c'), 1000)).toBeUndefined();
     expect(parentAt(after.histories, fid('c'), MOVE_YEAR)).toBeUndefined();
-    // 1000 年（移す前）の a も、消えた P を指したままにしない。
     expect(parentAt(after.histories, fid('a'), 1000)).toBeUndefined();
 
-    // 読み込みの整合検査も保存前検査も通る。
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
     expect(checkBeforeSave(after, calendar)).toEqual([]);
   });
@@ -300,10 +282,8 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
   it('子を本当に全部失った集約地物は連鎖して消える（FR-35 はそのまま）', () => {
     const moved = moveAB(nestedRoot(), parentCreate({ name: '連邦' }, parentNone));
     const federationId = parentAt(moved.histories, fid('a'), MOVE_YEAR) as FeatureId;
-    // 連邦の子 a を消しても b が居るので連邦は残る。
     const afterA = deleteOrThrow(moved, fid('a'));
     expect(afterA.histories.some((h) => h.featureId === federationId)).toBe(true);
-    // b も消すと連邦は下位領域を全部失って消える。
     const afterB = deleteOrThrow(afterA, fid('b'));
     expect(afterB.histories.some((h) => h.featureId === federationId)).toBe(false);
   });
@@ -311,7 +291,6 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
   it('影響の一覧と判定も束で数える（行き先の集約地物を「自動で消える」と言わない）', () => {
     const moved = moveAB(nestedRoot(), parentExisting(fid('Q')));
     expect(cascadeOfDeleting(moved.histories, fid('P')).autoRemovedIds).not.toContain(fid('Q'));
-    // 束で見れば Q は子を持つので、「再編できない」の警告にもならない。
     expect(verdictOfDeleting(moved.histories, fid('P')).kind).toBe(DELETE_VERDICT.Allowed);
   });
 });
@@ -507,9 +486,7 @@ describe('B294: 年によって別の上位領域の唯一の下位領域であ�
 
     const after = deleteOrThrow(root, fid('T'));
 
-    // どの年にも下位領域の無い集約地物が残っていない（読み込みの整合検査が何も言わない）。
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
-    // P・Q が戻る年には、U の下位領域にも両方が戻っている。
     expect(childIdsIn(effectiveAt(after.histories, timePointYear(3500)).features, fid('U'))).toEqual([fid('P'), fid('Q')]);
   });
 });

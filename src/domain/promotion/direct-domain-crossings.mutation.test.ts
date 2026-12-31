@@ -77,6 +77,14 @@ describe('直轄領の辺がまっすぐ通る頂点 X が、下位領域 B の�
     expect(shared(domain(), child(), sibling, group(C, P)).b).not.toContain('X');
   });
 
+  it('重なる兄弟 A が使う X を見送っても、同じ辺の Y は B と共有する', () => {
+    const face = area(D, [[0, 0], [20, 0], [20, 10], [12, 10, 'X'], [8, 10, 'Y'], [0, 10]], P);
+    const sibling = area(A, [[12, 10, 'X'], [14, 13], [11, 13]], P);
+    const { b, d } = shared(face, child(), sibling);
+    expect(b).toEqual(['B0', 'Y', 'B1', 'B2', 'B3']);
+    expect(d).toContain('Y');
+  });
+
   it('X を引く兄弟 A が B と重ならないときは、B へ入れる', () => {
     // A は B の南にあり、X を角に持つが B とは辺で触れるだけ。
     const sibling = area(A, [[8, 2], [12, 2], [10, 10, 'X']], P);

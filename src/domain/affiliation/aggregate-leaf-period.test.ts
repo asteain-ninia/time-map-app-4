@@ -330,8 +330,7 @@ describe('B74-1 の 3〜5: 終わりを後ろへ延ばした期間（下位領�
     expect(result.restored.map((r) => String(r.featureId)).sort()).toEqual(['a', 'b']);
     expect(featureAt(result.histories, 'a', 1600)?.parentId).toBe(asFeatureId('agg'));
     expect(featureAt(result.histories, 'agg', 1600)?.kind).toBe(FEATURE_KIND.Aggregate);
-    // 写す形の年は 1700 年より前の最も遅い境目。B191 段階 4 以後は 1500 年で終わらせても子の錨が
-    // 分割されないので、境目は 1000 年になる（写す形そのものは下の輪郭の一致で固定する）。
+    // 1500 年で終了しても子の歴史の錨は分かれないため、1700 年より古い境目で最も新しいのは 1000 年。
     expect(periods(result.leafPeriods)).toEqual(['agg:1700-3500/preceding@1000']);
     expect(featureAt(result.histories, 'agg', 3000)?.kind).toBe(FEATURE_KIND.Leaf);
     expect(outlineAt(result.histories, 'agg', 3000)).toEqual(outlineAt(result.histories, 'agg', 1600));

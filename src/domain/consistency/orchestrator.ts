@@ -229,7 +229,7 @@ export function* applyResolutionSteps<S, Snapshot>(
   // 解決を、対象の重なりの id で引けるようにする。
   const byConflict = indexResolutions(resolutions);
 
-  if (!conflicts.every((c) => isResolvedBy(c, byConflict.get(c.id)))) return pending(conflicts, trialState);
+  if (!conflicts.every((c) => isResolvedBy(c, byConflict))) return pending(conflicts, trialState);
 
   let workState = trialState;
   const appliedResolutions: Resolution[] = [];
@@ -282,7 +282,7 @@ export function* applyResolutionSteps<S, Snapshot>(
     }
 
     // 残った重なりに解決が選ばれていれば、もう一度削る。無ければ、選んでもらう。
-    if (!residual.every((c) => isResolvedBy(c, byConflict.get(c.id)))) {
+    if (!residual.every((c) => isResolvedBy(c, byConflict))) {
       // 削った後の状態を渡す。重なりの図に、削る前の形を出さないため。
       return pending(residual, workState);
     }
@@ -334,9 +334,9 @@ function indexResolutions(
 }
 
 /** `resolution` が、この重なりの 2 つの地物についての解決か。 */
-function isResolvedBy(conflict: Conflict, resolution: Resolution | undefined): boolean {
+function isResolvedBy(conflict: Conflict, byConflict: ReadonlyMap<string, Resolution>): boolean {
+  const resolution = byConflict.get(conflict.id);
   if (resolution === undefined) return false;
-  if (resolution.conflictId !== conflict.id) return false;
   const ids = new Set<FeatureId>([conflict.a.featureId, conflict.b.featureId]);
   if (resolution.priorityFeatureId === resolution.adjustFeatureId) return false;
   return ids.has(resolution.priorityFeatureId) && ids.has(resolution.adjustFeatureId);
