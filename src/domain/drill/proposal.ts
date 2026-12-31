@@ -13,6 +13,7 @@ import {
 } from '../feature';
 import { createEditProposal, type EditProposal } from '../consistency/index';
 import { wrapLonDeg } from '../geo/longitude';
+import { samePointAcrossSeam } from '../geo/seam';
 import { QUANTIZE_SCALE } from '../geometry/quantize';
 import { toSplitSharedEdgeCut, type SplitSharedEdgeCut } from '../knife/proposal';
 import { priorRingsOf } from '../promotion/ring-identity';
@@ -215,6 +216,11 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
   for (const [key, vertices] of corners) if (newKeys.has(key)) for (const v of vertices) sharedOldIds.push(v.id);
   const vertexRemap = buildRemap(store.byId, sharedOldIds, [builtHoled.byCoord, builtNew.byCoord], pool.endRemap);
   const sharedEdgeCuts = geometry.edgeCuts.map((cut) => toSplitSharedEdgeCut(target.id, cut));
+  // 切り口は、隣の辺へ入れるときに、片の頂点から引く（`apply-carve-proposal.ts`）。細い形で 2 つの片の
+  // 切り口が食い違うと、片に組んだ後に残らない切り口ができる。
+  if (sharedEdgeCuts.some((cut) => !pool.vertices.some((v) => samePointAcrossSeam(v.coordinate, cut.cutCoordinate)))) {
+    return undefined;
+  }
   if (!holeEdgeIsShared(builtHoled, builtNew, groups, sharedEdgeCuts, pool.vertices, onWorld, () => outlineCrossesItself(target, store))) {
     return undefined;
   }
