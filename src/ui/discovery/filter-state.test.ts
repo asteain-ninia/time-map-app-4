@@ -12,8 +12,6 @@ import {
   reconcileToLiveFeatures,
   setDepthThreshold,
   setEmphasizedDepth,
-  setEmphasizedIds,
-  setEmphasizedKinds,
   setFeatureEmphasized,
   setIndividualHidden,
   setKindEmphasized,
@@ -67,13 +65,13 @@ describe('FilterState immutable updates (副作用なし, 教訓 5.41)', () => {
   });
 
   it('emphasisActive becomes true for any emphasis axis and clears together', () => {
-    expect(emphasisActive(setEmphasizedIds(DEFAULT_FILTER_STATE, [A]))).toBe(true);
+    expect(emphasisActive(setFeatureEmphasized(DEFAULT_FILTER_STATE, A, true))).toBe(true);
     expect(
-      emphasisActive(setEmphasizedKinds(DEFAULT_FILTER_STATE, [FEATURE_KIND_AXIS.Area])),
+      emphasisActive(setKindEmphasized(DEFAULT_FILTER_STATE, FEATURE_KIND_AXIS.Area, true)),
     ).toBe(true);
     expect(emphasisActive(setEmphasizedDepth(DEFAULT_FILTER_STATE, 2))).toBe(true);
 
-    const withEmphasis = setEmphasizedIds(DEFAULT_FILTER_STATE, [A]);
+    const withEmphasis = setFeatureEmphasized(DEFAULT_FILTER_STATE, A, true);
     expect(emphasisActive(clearEmphasis(withEmphasis))).toBe(false);
   });
 });
@@ -160,7 +158,7 @@ describe('FR-113 Phase 2 — emphasis 操作の純関数 (UI は委譲のみ)', 
 // `clearEmphasis` が全部消し、`isFilterInert` も効いていると判定する。
 describe('強調中の述語は単一', () => {
   const emphasized = [
-    setEmphasizedIds(DEFAULT_FILTER_STATE, [A]),
+    setFeatureEmphasized(DEFAULT_FILTER_STATE, A, true),
     setKindEmphasized(DEFAULT_FILTER_STATE, FEATURE_KIND_AXIS.Line, true),
     setKindLabelToggle(DEFAULT_FILTER_STATE, '州', KIND_LABEL_TOGGLE.Emphasize, true),
     setEmphasizedDepth(DEFAULT_FILTER_STATE, 1),
@@ -176,7 +174,7 @@ describe('強調中の述語は単一', () => {
   });
 
   it('clearEmphasis は個別非表示を残す', () => {
-    const s = setIndividualHidden(setEmphasizedIds(DEFAULT_FILTER_STATE, [A]), B, true);
+    const s = setIndividualHidden(setFeatureEmphasized(DEFAULT_FILTER_STATE, A, true), B, true);
     expect(clearEmphasis(s).individual.get(B)?.hidden).toBe(true);
   });
 });
@@ -184,7 +182,7 @@ describe('強調中の述語は単一', () => {
 describe('reconcileToLiveFeatures (finding bughunt3 — dangling emphasized/individual ids)', () => {
   it('drops an emphasized id once its feature is deleted (no dangling emphasis)', () => {
     // 1) emphasize A and B, 2) A is deleted -> only B is live.
-    const emphasized = setEmphasizedIds(DEFAULT_FILTER_STATE, [A, B]);
+    const emphasized = setFeatureEmphasized(setFeatureEmphasized(DEFAULT_FILTER_STATE, A, true), B, true);
     const live = new Set([B]);
 
     const reconciled = reconcileToLiveFeatures(emphasized, live);
@@ -207,7 +205,7 @@ describe('reconcileToLiveFeatures (finding bughunt3 — dangling emphasized/indi
   });
 
   it('is a no-op (same reference) when every id is still live', () => {
-    const state = setIndividualHidden(setEmphasizedIds(DEFAULT_FILTER_STATE, [A]), B, true);
+    const state = setIndividualHidden(setFeatureEmphasized(DEFAULT_FILTER_STATE, A, true), B, true);
     const reconciled = reconcileToLiveFeatures(state, new Set([A, B]));
     // No identity churn for the display memos when nothing changed.
     expect(reconciled).toBe(state);

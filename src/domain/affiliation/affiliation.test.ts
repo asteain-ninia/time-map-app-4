@@ -13,7 +13,6 @@ import {
   createLeafFeature,
   createLineFeature,
   createPointFeature,
-  isTopLevel,
   type Feature, type AggregateFeature, type LeafFeature,
 } from '../feature';
 import { createShape, createTerritoryRing } from '../ring';
@@ -144,12 +143,12 @@ describe('受け入れ基準1: 単一フローで全操作種別 (対応表)', (
 
   it('帰属: 最上位の地物を既存上位領域の下へ (existing, top→nested)', () => {
     const features = [agg('A'), leaf('top', 'top', 0, 100)];
-    expect(isTopLevel(features[1] as Feature)).toBe(true);
+    expect((features[1] as Feature).parentId).toBeUndefined();
     const r = buildAffiliationProposal(features, fid('top'), parentExisting(fid('A')), opts());
     const p = expectProposal(r);
     const moved = p.nextFeatures.find((f) => f.id === fid('top')) as Feature;
     expect(moved.parentId).toBe(fid('A'));
-    expect(isTopLevel(moved)).toBe(false);
+    expect(moved.parentId).toBeDefined();
   });
 
   it('独立: 対象を親なし＝最上位へ (none)', () => {
@@ -158,7 +157,7 @@ describe('受け入れ基準1: 単一フローで全操作種別 (対応表)', (
     const p = expectProposal(r);
     const moved = p.nextFeatures.find((f) => f.id === fid('child')) as Feature;
     expect(moved.parentId).toBeUndefined();
-    expect(isTopLevel(moved)).toBe(true);
+    expect('parentId' in moved).toBe(false);
   });
 
   it('直轄化: 中間集約を抜かして対象の上位領域へ (existing=祖父)', () => {
@@ -203,7 +202,7 @@ describe('受け入れ基準1: 単一フローで全操作種別 (対応表)', (
     expect(parentOf(p.nextFeatures, 's1')).toBe(fed);
     expect(parentOf(p.nextFeatures, 's2')).toBe(fed);
     // Fed が唯一のルート: nextFeatures の最上位が Fed ただ 1 件。
-    const roots = p.nextFeatures.filter((f) => isTopLevel(f)).map((f) => f.id);
+    const roots = p.nextFeatures.filter((f) => f.parentId === undefined).map((f) => f.id);
     expect(roots).toEqual([fed]);
   });
 });
@@ -254,7 +253,7 @@ describe('受け入れ基準2: 新規上位領域作成サブフロー (FR-47)',
     expect(l1).toBeDefined();
     expect(l2).toBeDefined();
     const l2Feature = p.nextFeatures.find((f) => f.id === l2) as Feature;
-    expect(isTopLevel(l2Feature)).toBe(true);
+    expect(l2Feature.parentId).toBeUndefined();
   });
 
   it('連邦化: 複数最上位に共通の新規最上位を割り当てると新規最上位が唯一のルート', () => {
@@ -278,7 +277,7 @@ describe('受け入れ基準2: 新規上位領域作成サブフロー (FR-47)',
     for (const s of ['s1', 's2', 's3']) {
       expect(parentOf(p.nextFeatures, s)).toBe(fed);
     }
-    const roots = p.nextFeatures.filter((f) => isTopLevel(f)).map((f) => f.id);
+    const roots = p.nextFeatures.filter((f) => f.parentId === undefined).map((f) => f.id);
     expect(roots).toEqual([fed]); // Fed が唯一のルート。
   });
 
@@ -298,7 +297,7 @@ describe('受け入れ基準2: 新規上位領域作成サブフロー (FR-47)',
     expect(parentOf(p.nextFeatures, 'c1')).toBe(fid('A'));
     expect(parentOf(p.nextFeatures, 'c2')).toBe(fid('A'));
     expect(absentIds(p.nextFeatures)).toEqual([]);
-    const roots = p.nextFeatures.filter((f) => isTopLevel(f)).map((f) => f.id);
+    const roots = p.nextFeatures.filter((f) => f.parentId === undefined).map((f) => f.id);
     expect(roots).toEqual([fed]);
   });
 });

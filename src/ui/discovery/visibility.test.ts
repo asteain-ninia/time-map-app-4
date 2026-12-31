@@ -7,7 +7,7 @@ import {
   DEFAULT_FILTER_STATE,
   setDepthThreshold,
   setEmphasizedDepth,
-  setEmphasizedIds,
+  setFeatureEmphasized,
   setKindEmphasized,
   setIndividualHidden,
   setKindVisible,
@@ -68,7 +68,7 @@ describe('resolveFeatureDisplay (受け入れ基準1, 単一の解決判定 教�
   });
 
   it('emphasis emphasises the set and dims the rest (減衰)', () => {
-    const state = setEmphasizedIds(DEFAULT_FILTER_STATE, [A]);
+    const state = setFeatureEmphasized(DEFAULT_FILTER_STATE, A, true);
     const emphasised = resolveFeatureDisplay(state, meta(A, 'point', null), true);
     const dimmed = resolveFeatureDisplay(state, meta(B, 'point', null), true);
     expect(emphasised.emphasized).toBe(true);
@@ -89,7 +89,7 @@ describe('resolveFeatureDisplay (受け入れ基準1, 単一の解決判定 教�
 // いる対象では、その項目を押しても見た目が変わらない (出す≠起きる)。その判定はここ一箇所。
 describe('isEmphasizedByOtherAxis — 個別集合を除いた強調チャネル (教訓 5.29 単一判定)', () => {
   it('個別集合だけの強調は「別軸」ではない (項目は有効のまま)', () => {
-    const state = setEmphasizedIds(DEFAULT_FILTER_STATE, [A]);
+    const state = setFeatureEmphasized(DEFAULT_FILTER_STATE, A, true);
     expect(isEmphasizedByOtherAxis(state, meta(A, 'point', null))).toBe(false);
     // ただし解決全体としては強調されている.
     expect(resolveFeatureDisplay(state, meta(A, 'point', null), true).emphasized).toBe(true);
@@ -109,7 +109,7 @@ describe('isEmphasizedByOtherAxis — 個別集合を除いた強調チャネル
 
   it('強調判定は「個別集合 ∪ 別軸」— 二つの述語が同じ真実を分割している', () => {
     const state = setKindEmphasized(
-      setEmphasizedIds(DEFAULT_FILTER_STATE, [B]),
+      setFeatureEmphasized(DEFAULT_FILTER_STATE, B, true),
       FEATURE_KIND_AXIS.Area,
       true,
     );

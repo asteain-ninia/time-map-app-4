@@ -5,7 +5,6 @@ import {
   commonOptionalOf,
   createAggregateFeature,
   createLeafFeature,
-  isTopLevel,
   isTopLevelByUser,
   toShapelessAggregate,
   withChosenParentId,
@@ -31,11 +30,11 @@ describe('利用者が最上位にした印（topLevelByUser）', () => {
     expect(withParent.parentId).toBe(P);
 
     const chosen = withChosenParentId(withParent, undefined);
-    expect(isTopLevel(chosen)).toBe(true);
+    expect(chosen.parentId).toBeUndefined();
     expect(isTopLevelByUser(chosen)).toBe(true);
 
     const bookkeeping = withParentId(withParent, undefined);
-    expect(isTopLevel(bookkeeping)).toBe(true);
+    expect(bookkeeping.parentId).toBeUndefined();
     expect(isTopLevelByUser(bookkeeping)).toBe(false);
     expect('topLevelByUser' in bookkeeping).toBe(false);
   });
@@ -108,7 +107,7 @@ describe('利用者が最上位にした印（topLevelByUser）', () => {
     expect(parsedOld.outcome).toBe(PARSE_OUTCOME.Ok);
     if (parsedOld.outcome !== PARSE_OUTCOME.Ok) return;
     const loadedOld = deserialize(parsedOld.manifest).histories[0]!.series.entries[0]!.anchor.snapshot.features[0]!;
-    expect(isTopLevel(loadedOld)).toBe(true);
+    expect(loadedOld.parentId).toBeUndefined();
     expect(isTopLevelByUser(loadedOld)).toBe(false);
     // 印なしの保存形は往復の同一性で印ありと区別される（落としても気づけない形にしない）。
     expect(projectsEqual(deserialize(parsedOld.manifest), project)).toBe(false);

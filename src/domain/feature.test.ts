@@ -11,7 +11,6 @@ import {
   createLineFeature,
   createPointFeature,
   featureDisplayName,
-  isTopLevel,
   normalizeDetailDocument,
   normalizeReferenceName,
   normalizeKindLabel,
@@ -59,7 +58,7 @@ describe('feature discriminated union', () => {
 describe('top-level <=> no parent (FR-34 / FR-39)', () => {
   it('a feature with no parent is top-level', () => {
     const f = createLeafFeature(asFeatureId('f'), attrs, color, createShape());
-    expect(isTopLevel(f)).toBe(true);
+    expect(f.parentId).toBeUndefined();
     expect('parentId' in f).toBe(false);
   });
 
@@ -67,15 +66,15 @@ describe('top-level <=> no parent (FR-34 / FR-39)', () => {
     const f = createLeafFeature(asFeatureId('f'), attrs, color, createShape(), {
       parentId: asFeatureId('p'),
     });
-    expect(isTopLevel(f)).toBe(false);
+    expect(f.parentId).toBe(asFeatureId('p'));
   });
 
   it('withParentId toggles top-level by adding/removing the single parent key', () => {
     const f = createLeafFeature(asFeatureId('f'), attrs, color, createShape());
     const child = withParentId(f, asFeatureId('p'));
-    expect(isTopLevel(child)).toBe(false);
+    expect(child.parentId).toBe(asFeatureId('p'));
     const back = withParentId(child, undefined);
-    expect(isTopLevel(back)).toBe(true);
+    expect(back.parentId).toBeUndefined();
     expect('parentId' in back).toBe(false);
   });
 });

@@ -151,20 +151,6 @@ export function setIndividualHidden(
   return { ...state, individual: next };
 }
 
-export function setEmphasizedIds(
-  state: FilterState,
-  ids: Iterable<FeatureId>,
-): FilterState {
-  return { ...state, emphasizedIds: new Set(ids) };
-}
-
-export function setEmphasizedKinds(
-  state: FilterState,
-  kinds: Iterable<FeatureKindAxis>,
-): FilterState {
-  return { ...state, emphasizedKinds: new Set(kinds) };
-}
-
 /** 地物 1 件の強調を付け外しする。変化が無ければ同じ参照を返す。 */
 export function setFeatureEmphasized(
   state: FilterState,
