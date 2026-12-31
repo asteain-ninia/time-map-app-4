@@ -4,6 +4,7 @@ import { useStore } from 'zustand';
 import type { AnchorSeries } from '../../domain/anchor-series';
 import { FEATURE_KIND } from '../../domain/feature';
 import type { FeatureId } from '../../domain/ids';
+import type { TimePoint } from '../../domain/time/time-point';
 import { ownerLookupFromMap } from '../../domain/selection';
 import { anchorRowsOf, type AnchorRow } from './anchor-diff';
 import { parentNameOf, shownFeatureName } from './derived-values';
@@ -134,15 +135,18 @@ export function usePropertyReadModel<S>(props: Pick<PropertyPanelProps<S>,
   }, [feature, featureLookup, currentTime, domain]);
 
   /**
-   * 一覧の差分の文で、歴史の錨の写しから上位領域の名前を引けないときに使う。所属を変えた直後は、
+   * 一覧の差分の文で、歴史の錨の写しから上位領域の名前を引けないとき、その錨の時点を指定して記録から引く。所属を変えた直後は、
    * 写しに新しい上位領域が入っていない。
    */
   const resolveParentName = useCallback(
-    (featureId: FeatureId): string | null => {
-      const f = featureLookup.featureAt(featureId);
+    (featureId: FeatureId, at: TimePoint): string | null => {
+      const f = featureLookup.featureAtTime === undefined
+        ? featureLookup.featureAt(featureId)
+        : featureLookup.featureAtTime(featureId, at);
       return f === null ? null : shownFeatureName(f);
     },
-    [featureLookup],
+    // 親だけの改名でも、子の錨の差分文の覚えを更新する。
+    [featureLookup, domain],
   );
 
   return {

@@ -132,7 +132,7 @@ const CASES: Readonly<Record<string, FieldCase>> = {
       const title = RAIL_STRINGS.jumpFieldTitle;
       const pane = page.getByTestId('rail-ymd-panel');
       await pane.getByRole('button', { name: RAIL_STRINGS.jumpFieldMonthUnsetLabel(title) }).click();
-      return pane.getByRole('spinbutton', { name: RAIL_STRINGS.jumpFieldMonthLabel(title) });
+      return pane.getByRole('textbox', { name: RAIL_STRINGS.jumpFieldMonthLabel(title) });
     },
     text: '7',
   },

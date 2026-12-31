@@ -35,7 +35,8 @@ export function RailYmdMenu(props: RailYmdMenuProps): JSX.Element {
             <label className="rail__ymd-field">
               <span>{RAIL_STRINGS.ymdMonthCaption}</span>
               <input
-                type="number"
+                type="text"
+                inputMode="numeric"
                 aria-label={RAIL_STRINGS.jumpFieldMonthLabel(RAIL_STRINGS.jumpFieldTitle)}
                 aria-invalid={errors.ymd?.field === 'month'}
                 value={draft.monthText}
@@ -62,7 +63,8 @@ export function RailYmdMenu(props: RailYmdMenuProps): JSX.Element {
             <label className="rail__ymd-field">
               <span>{RAIL_STRINGS.ymdDayCaption}</span>
               <input
-                type="number"
+                type="text"
+                inputMode="numeric"
                 aria-label={RAIL_STRINGS.jumpFieldDayLabel(RAIL_STRINGS.jumpFieldTitle)}
                 aria-invalid={errors.ymd?.field === 'day'}
                 value={draft.dayText}

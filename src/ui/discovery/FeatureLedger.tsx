@@ -1291,7 +1291,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         ref={scrollerRef}
         tabIndex={0}
         role="tree"
-        aria-label={LEDGER_STRINGS.filterAria}
+        aria-label={LEDGER_STRINGS.listAria}
         aria-activedescendant={activeRow && ledgerRowId(activeRow.featureId)}
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         onKeyDown={(e) => {

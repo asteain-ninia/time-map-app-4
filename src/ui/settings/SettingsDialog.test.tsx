@@ -1252,3 +1252,31 @@ describe('B215: プロジェクトが替わったときの下書きの作り直�
     expect(report).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('B1299: 保存できなかった理由は、次の適用の結果に合わせる',()=>{
+  it.each(['5','0'])('失敗のあと %s を適用すると、古い書き込みの断りは残らない',async(draft)=>{
+    const message='テスト用の書き込み拒否';
+    const port: BackupSettingsPort = {
+      readAppPrefs:async()=>DEFAULT_APP_PREFS,
+      countBackups:async()=>({basis:'none'}),
+      writeAppPrefs:vi.fn(async (): Promise<AppPrefsWriteResult> => ({ok:false,prefs:DEFAULT_APP_PREFS,message})),
+    };
+    const store=makeStore();
+    render(<SettingsDialog store={portFrom(store)} canEdit onClose={()=>{}} backupPort={port}/>);
+    fireEvent.click(screen.getByTestId('settings-tab-backup'));
+    const interval=screen.getByTestId('settings-backup-interval');
+    await waitFor(()=>expect(interval).toHaveValue(5));
+    fireEvent.change(interval,{target:{value:'10'}});
+    fireEvent.click(screen.getByTestId('settings-backup-apply'));
+    expect(await screen.findByTestId('settings-backup-write-error')).toHaveTextContent(message);
+    fireEvent.change(interval,{target:{value:draft}});
+    fireEvent.click(screen.getByTestId('settings-backup-apply'));
+    await waitFor(()=>expect(screen.queryByTestId('settings-backup-write-error')).not.toBeInTheDocument());
+    if (draft === '0') {
+      expect(screen.getByTestId('settings-backup-interval-error')).toHaveTextContent(BACKUP_SETTINGS_STRINGS.intervalInvalid);
+    } else {
+      expect(screen.queryByTestId('settings-backup-interval-error')).not.toBeInTheDocument();
+    }
+    expect(port.writeAppPrefs).toHaveBeenCalledTimes(1);
+  });
+});

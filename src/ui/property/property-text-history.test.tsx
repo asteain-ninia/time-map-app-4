@@ -159,7 +159,7 @@ describe('右サイドバーの名前の欄の文字の履歴', () => {
       const feature = featureAt(id);
       return feature === null ? null : { ...feature, kindLabel: '王国' };
     });
-    expect(start).toHaveValue(1050);
+    expect(start).toHaveValue('1050');
     expect(pressHistoryKey('z', name())).toEqual(BLOCKED);
     expect(name()).toHaveValue('国');
   });

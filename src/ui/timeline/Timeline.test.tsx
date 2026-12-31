@@ -656,8 +656,8 @@ describe('B1125（第245 D3）: 年だけ書き直したときの月日の見え
     '%i年%i月%i日から年だけ変えたとき、数字は残して月日を未指定として表示する',
     (year, month, day, nextYear) => {
       const { s, monthInput, dayInput, monthToggle, dayToggle } = openFromDay(year, month, day, nextYear);
-      expect(monthInput).toHaveValue(month);
-      expect(dayInput).toHaveValue(day);
+      expect(monthInput).toHaveValue(String(month));
+      expect(dayInput).toHaveValue(String(day));
       expect(monthToggle).toHaveTextContent(RAIL_STRINGS.ymdUnspecified);
       expect(dayToggle).toHaveTextContent(RAIL_STRINGS.ymdUnspecified);
       expect(monthInput).toBeDisabled();
@@ -672,10 +672,10 @@ describe('B1125（第245 D3）: 年だけ書き直したときの月日の見え
     const { s, monthInput, dayInput, monthToggle, dayToggle } = openFromDay(1200, 6, 15, '1400');
     fireEvent.click(monthToggle);
     expect(monthInput).toBeEnabled();
-    expect(monthInput).toHaveValue(6);
+    expect(monthInput).toHaveValue('6');
     expect(dayInput).toBeDisabled();
     expect(dayToggle).toHaveTextContent(RAIL_STRINGS.ymdUnspecified);
-    expect(dayInput).toHaveValue(15);
+    expect(dayInput).toHaveValue('15');
     fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.jumpLabel }));
     expect(s.getState().currentTime).toEqual({ granularity: 'yearMonth', year: 1400, month: 6 });
   });
@@ -697,4 +697,19 @@ describe('B1125（第245 D3）: 年だけ書き直したときの月日の見え
     fireEvent.click(screen.getByRole('button', { name: RAIL_STRINGS.jumpLabel }));
     expect(s.getState().currentTime).toEqual(timePointYearMonthDay(1400, 6, 15));
   });
+});
+
+it('B1297: レールの「月日」で全角の月と日を共通の読み方へ渡す',()=>{
+  const s=store();
+  act(()=>s.getState().setCurrentTime(timePointYearMonthDay(1200,1,1),TIME_CHANGE_SOURCE.NumericJump));
+  render(<Timeline store={s}/>);
+  fireEvent.click(screen.getByTestId('rail-ymd-button'));
+  const month=screen.getByLabelText(RAIL_STRINGS.jumpFieldMonthLabel(RAIL_STRINGS.jumpFieldTitle)) as HTMLInputElement;
+  const day=screen.getByLabelText(RAIL_STRINGS.jumpFieldDayLabel(RAIL_STRINGS.jumpFieldTitle)) as HTMLInputElement;
+  fireEvent.change(month,{target:{value:'２'}});
+  fireEvent.change(day,{target:{value:'２９'}});
+  expect(month.value).toBe('２');
+  expect(day.value).toBe('２９');
+  fireEvent.click(screen.getByRole('button',{name:RAIL_STRINGS.jumpLabel}));
+  expect(s.getState().currentTime).toEqual(timePointYearMonthDay(1200,2,29));
 });

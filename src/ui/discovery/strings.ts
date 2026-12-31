@@ -98,6 +98,8 @@ export const LEDGER_STRINGS = {
   /** 絞り込み欄。 */
   filterPlaceholder: '名前・種別で絞り込み',
   filterAria: '地物一覧を名前・種別で絞り込み',
+  /** 絞り込み欄とは別に、地物の行をたどる一覧の読み上げ名。 */
+  listAria: '地物一覧',
   /** 件数（絞り込みなし）。 */
   countAll: (total: number): string => `${String(total)}件`,
   /** 件数（絞り込み中）。 */
