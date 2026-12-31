@@ -11,7 +11,7 @@ import {
   assembleSplitProposal,
   createInheritanceChoiceAt,
 } from './proposal';
-import { executeSplit } from './split-geometry';
+import { prepareSplit } from './split-geometry';
 import { ATTRS, COLOR, freshIdPorts, squareLeaf } from './fixtures';
 
 const c = (lon: number, lat: number) => createCoordinate(lon, lat);
@@ -20,7 +20,7 @@ const c = (lon: number, lat: number) => createCoordinate(lon, lat);
 function splitAtDateLine() {
   const { feature, store } = squareLeaf('seam', [c(170, 0), c(-170, 0), c(-170, 10), c(170, 10)]);
   // 線も保存の経度（-180 度）で渡す。面に合わせた連続の経度へは、分割の側が直す。
-  const result = executeSplit(feature, store, createOpenKnifeLine([c(-180, -5), c(-180, 15)]));
+  const result = prepareSplit(feature, store, createOpenKnifeLine([c(-180, -5), c(-180, 15)])).result;
   if (!result) throw new Error('expected splittable seam leaf');
   const proposal = assembleSplitProposal({
     target: feature,

@@ -23,7 +23,7 @@ import {
   createInheritanceChoiceAt,
   toEditProposal,
 } from '../../domain/knife/proposal';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { prepareSplit } from '../../domain/knife/split-geometry';
 import { MERGE_STATUS } from '../../domain/merge/proposal';
 import { validateMergePreconditions } from '../../domain/merge/precondition';
 import { allowedMergeParentCandidates } from '../../domain/merge/candidates';
@@ -55,7 +55,7 @@ function splitAtCutYear(): { root: DomainRoot; inheritorId: FeatureId; pieceId: 
   });
 
   const line = createOpenKnifeLine([createCoordinate(4, -5), createCoordinate(4, 15)]);
-  const result = executeSplit(feature, store, line);
+  const result = prepareSplit(feature, store, line).result;
   if (result === undefined) throw new Error('分割できる線のはず');
   const split = splitOnScreen(root, timePointYear(CUT_YEAR), {
     target: feature,

@@ -10,7 +10,7 @@ import { ATTRS, COLOR, country, freshIdPorts, squareLeaf, type Point } from './f
 import { createClosedKnifeLine, createOpenKnifeLine } from './knife-line';
 import {
   checkSplittable,
-  executeSplit,
+  prepareSplit,
   SPLIT_CHECK_STATUS,
   type SplitCheckResult,
 } from './split-geometry';
@@ -48,7 +48,7 @@ function split(ring: readonly Point[], line: ReturnType<typeof closedCut>): Spli
 describe('東の端と西の端が同じ位置で重なる面の分割（B665）', () => {
   it('閉じた分断線でくり抜くと、一周の外周が残り、両側の面積が元の面に合う', () => {
     const { feature, store } = squareLeaf('A', coords(SEAM_TO_SEAM));
-    const result = executeSplit(feature, store, closedCut(INNER_SQUARE));
+    const result = prepareSplit(feature, store, closedCut(INNER_SQUARE)).result;
     expect(result?.pieces.map(({ world }) => world && worldAreaDeg2(world)).sort()).toEqual([1, 7199]);
     expect(result?.pieces.some(({ world }) => world?.some(({ outer }) => outer.kind === 'circling'))).toBe(true);
   });
@@ -57,7 +57,7 @@ describe('東の端と西の端が同じ位置で重なる面の分割（B665）
     const { feature, store } = squareLeaf('A', coords([
       [-180, -80], [-90, -70], [0, -70], [90, -70], [180, -80], [90, -89], [0, -89], [-90, -89],
     ]));
-    const result = executeSplit(feature, store, closedCut(INNER_SQUARE))!;
+    const result = prepareSplit(feature, store, closedCut(INNER_SQUARE)).result!;
     const { inheritorShape, newFeatures, vertexRemap, vertices } = assembleSplitProposal({
       target: feature, store: store.byId, result, choice: createInheritanceChoiceAt(0),
       nonInherited: { attributes: ATTRS, color: COLOR }, ids: freshIdPorts(), reusable: () => reuse,
@@ -74,7 +74,7 @@ describe('東の端と西の端が同じ位置で重なる面の分割（B665）
 
   it('1 点を指定して一周させた分断線で南北に分けられる', () => {
     const { feature, store } = squareLeaf('A', coords(SEAM_TO_SEAM));
-    const result = executeSplit(feature, store, closedCut([[0, -78]]));
+    const result = prepareSplit(feature, store, closedCut([[0, -78]])).result;
     expect(result?.pieces.map(({ world }) => world && worldAreaDeg2(world))).toEqual([2880, 4320]);
   });
 

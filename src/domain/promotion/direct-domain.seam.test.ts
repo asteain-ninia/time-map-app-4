@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { parentExisting } from '../affiliation/decision';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { FEATURE_KIND, createLeafFeature, isDirectDomainLeaf, type LeafFeature } from '../feature';
@@ -288,11 +288,11 @@ function expectGoodDirectDomain(dd: LeafFeature, store: VertexStore, k: Case): v
 
 describe('B90 直轄領の輪の階層（継ぎ目に接する・またぐ形）', () => {
   describe.each(CASES.map((k) => [k.name, k] as const))('%s', (_name, k) => {
-    it('所属変更（buildAffiliationProposal）', () => {
+    it('所属変更（buildAffiliationProposalForTargets）', () => {
       const parent = leafOf({ id: 'P', ...k.parent });
       const child = leafOf({ id: 'C', outer: boxRing(k.child) });
       const store = createVertexStore([...parent.vertices, ...child.vertices]);
-      const r = buildAffiliationProposal([parent.feature, child.feature], C, parentExisting(P), {
+      const r = buildAffiliationProposalForTargets([parent.feature, child.feature], [C], parentExisting(P), {
         idState: createIdGeneratorState(),
         now: NOW,
         vertexStore: store,

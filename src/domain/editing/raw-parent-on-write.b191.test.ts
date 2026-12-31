@@ -25,7 +25,7 @@ import {
 import { freshIdPorts as knifeIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
-import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../knife/split-geometry';
 import { checkConsistency, type DomainProject } from '../persistence/index';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
 import { getCalendar } from '../time/calendar';
@@ -60,7 +60,7 @@ function childInAbsentYear() {
 /** 上位領域が存在しない年に、C を経度 15 度の縦の線で 2 つに分ける提案。 */
 function splitInAbsentYear() {
   const { c, store } = childInAbsentYear();
-  const result = executeSplit(c, store, createOpenKnifeLine([createCoordinate(15, 9), createCoordinate(15, 21)]));
+  const result = prepareSplit(c, store, createOpenKnifeLine([createCoordinate(15, 9), createCoordinate(15, 21)])).result;
   if (result === undefined) throw new Error('分けられない線');
   return splitOnScreen(b191Root(), ABSENT, {
     target: c,

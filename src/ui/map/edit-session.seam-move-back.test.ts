@@ -24,7 +24,7 @@ import { FEATURE_KIND, createLeafFeature, referencedVertexIds, type LeafFeature 
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { prepareSplit } from '../../domain/knife/split-geometry';
 import { propertyInherit } from '../../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/proposal';
 import { checkConsistency } from '../../domain/persistence/consistency';
@@ -157,7 +157,7 @@ function splitN(root: DomainProject): DomainProject {
   const target = featuresAt(root, t).find((f) => f.id === asFeatureId('N'));
   if (target === undefined || target.kind !== FEATURE_KIND.Leaf) throw new Error('N が居ない');
   const store = verticesAt(root, t);
-  const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(175.37, -80), createCoordinate(175.37, 80)]));
+  const result = prepareSplit(target, store, createOpenKnifeLine([createCoordinate(175.37, -80), createCoordinate(175.37, 80)])).result;
   if (result === undefined) throw new Error('分けられない線');
   let n = 0;
   const ids = {

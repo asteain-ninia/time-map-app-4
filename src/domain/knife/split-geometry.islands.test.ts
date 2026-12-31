@@ -9,7 +9,7 @@ import { quantizeScalar } from '../geometry/quantize';
 import { box as boxPoints, country, pieceAt, type Outline, type Point } from './fixtures';
 import type { SplitOutline } from './islands';
 import { createOpenKnifeLine } from './knife-line';
-import { checkSplittable, executeSplit, SPLIT_CHECK_STATUS, SPLIT_REJECT } from './split-geometry';
+import { checkSplittable, prepareSplit, SPLIT_CHECK_STATUS, SPLIT_REJECT } from './split-geometry';
 
 const box = (...edges: Parameters<typeof boxPoints>): Outline => ({ points: boxPoints(...edges) });
 const split = (rings: readonly Outline[], line: readonly Point[]) => {
@@ -17,7 +17,7 @@ const split = (rings: readonly Outline[], line: readonly Point[]) => {
   const knife = createOpenKnifeLine(drawn(line));
   const check = checkSplittable(feature, vertices, knife);
   if (check.status !== SPLIT_CHECK_STATUS.Splittable) return { reason: check.reason, areas: [], cuts: [], beyond: false };
-  const result = executeSplit(feature, vertices, knife)!;
+  const result = prepareSplit(feature, vertices, knife).result!;
   return {
     reason: undefined,
     areas: result.pieces!.map((p) => p.area),
@@ -144,7 +144,7 @@ describe('同じ大きさの土地では、西にあるほう、それも同じ�
   /** いつも切る土地と、行き先を変えられる島の、西の端の経度と南の端の緯度。 */
   const order = (rings: readonly Outline[], line: readonly Point[]) => {
     const { feature, vertices } = country(...rings);
-    const { fixed, islands } = executeSplit(feature, vertices, createOpenKnifeLine(drawn(line)))!.outlines!;
+    const { fixed, islands } = prepareSplit(feature, vertices, createOpenKnifeLine(drawn(line))).result!.outlines!;
     const corner = ({ whole }: SplitOutline): Point => {
       const points = whole.area.flat(2);
       return [quantizeScalar(wrapLonDeg(Math.min(...points.map(({ lon }) => lon)))), Math.min(...points.map(({ lat }) => lat))];
@@ -175,7 +175,7 @@ describe('同じ大きさの土地では、西にあるほう、それも同じ�
     const lands: readonly Outline[] = [{ points: [[0, 0], [10, 10], [10, 6]] }, { points: [[0, 0], [10, 0], [10, 4]] }];
     const mains = arrangements(lands).map((rings) => {
       const { feature, vertices } = country(...rings);
-      const { fixed } = executeSplit(feature, vertices, createOpenKnifeLine(drawn([[8, 20], [8, -10]])))!.outlines!;
+      const { fixed } = prepareSplit(feature, vertices, createOpenKnifeLine(drawn([[8, 20], [8, -10]]))).result!.outlines!;
       return Math.max(...fixed[0]!.whole.area.flat(2).map(({ lat }) => lat));
     });
     expect(new Set(mains).size).toBe(1);

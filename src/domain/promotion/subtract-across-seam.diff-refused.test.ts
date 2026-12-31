@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { parentExisting } from '../affiliation/decision';
 import { MSG_AFFILIATION_DIFF_FAILED } from '../affiliation/messages';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createIdGeneratorState } from '../id-generator';
 import { createVertexStore } from '../vertex';
 
@@ -34,9 +34,9 @@ describe('集合演算が断ったとき', () => {
   it('所属変更は「残りの形を計算できなかった」と言って断る（面積の文を使わない）', () => {
     const parent = leafOfOuterRings('P', [box(-10, -10, 10, 10)]);
     const child = leafOfOuterRings('C', [box(-2, -2, 2, 2)]);
-    const r = buildAffiliationProposal(
+    const r = buildAffiliationProposalForTargets(
       [parent.feature, child.feature],
-      child.feature.id,
+      [child.feature.id],
       parentExisting(parent.feature.id),
       {
         idState: createIdGeneratorState(),

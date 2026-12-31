@@ -17,7 +17,7 @@ import {
   createClosedKnifeLine,
   createInheritanceChoiceAt,
   createOpenKnifeLine,
-  executeSplit,
+  prepareSplit,
   toEditProposal as toSplitEdit,
 } from '../domain/knife/index';
 import { checkConsistency } from '../domain/persistence/consistency';
@@ -75,7 +75,7 @@ function split(root: DomainRoot, id: string, year: number, points: readonly LonL
   const proposal = splitOnScreen(root, Y(year), {
     target,
     store: store.byId,
-    result: executeSplit(target, store, (closed ? createClosedKnifeLine : createOpenKnifeLine)(at(points)))!,
+    result: prepareSplit(target, store, (closed ? createClosedKnifeLine : createOpenKnifeLine)(at(points))).result!,
     choice: createInheritanceChoiceAt(0),
     nonInherited: { attributes: createBasicAttributes(prefix, 0, 9999), color: target.color },
     ids,

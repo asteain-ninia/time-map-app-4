@@ -20,7 +20,7 @@ import { createOpenKnifeLine } from './knife-line';
 import {
   SPLIT_CHECK_STATUS,
   checkSplittable,
-  executeSplit,
+  prepareSplit,
   splitsIntoManyPieces,
   type SplitCheckResult,
 } from './split-geometry';
@@ -94,7 +94,7 @@ describe('B69 — 穴のある面でも、線は引いた所だけを切る', ()
     const big = pieces[pieceAt(pieces, c(15, 7))]!;
     expect(big[0]).toHaveLength(2);
     expectNoOverlap(pieces);
-    expect(executeSplit(feature, store, createOpenKnifeLine([c(-1, 20), c(12, 20)]))).toBeDefined();
+    expect(prepareSplit(feature, store, createOpenKnifeLine([c(-1, 20), c(12, 20)])).result).toBeDefined();
   });
 
   it('両腕を横切る線は 3 片（境界を 4 回横切る＝k+1 片の契約）で、穴は根元の片に残る', () => {
@@ -163,7 +163,7 @@ describe('B69 の残り — 線の端が穴の中にある線は、延ばした�
     expect(res.cutsBeyondLine).toBeUndefined();
     const pieces = piecesOf(res);
     expect(pieceAt(pieces, c(22, 5.5))).toBe(pieceAt(pieces, c(22, 4.5)));
-    expect(executeSplit(feature, store, line)?.cutsBeyondLine).toBeUndefined();
+    expect(prepareSplit(feature, store, line).result?.cutsBeyondLine).toBeUndefined();
   });
 
   it('線の端が穴の中にある線は、延長で穴の向こう側まで切るので立つ', () => {

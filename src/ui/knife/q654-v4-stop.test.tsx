@@ -5,7 +5,7 @@ import type { LeafFeature } from '../../domain/feature';
 import { createCoordinate } from '../../domain/coordinate';
 import { PROCESS_STATUS } from '../../domain/consistency';
 import { serialize } from '../../domain/persistence';
-import { executeSplit, ISLAND_PLACE } from '../../domain/knife/index';
+import { prepareSplit, ISLAND_PLACE } from '../../domain/knife/index';
 import { locateInWorldArea } from '../../domain/world-ring/world-ring';
 import { sameWorldLand, worldAreaOfPlanar, worldOverlapDeg2 } from '../../domain/world-ring/world-land';
 import { POINT_LOCATION } from '../../domain/geometry';
@@ -140,7 +140,7 @@ it.each([19.9999998,19.9999999])('STOP2: 近くの穴の切り口を共有辺に
   const f=face('A',box(0,0,20,20),[box(15,2,19.9999998,8)],[box(20,0,24,20)]);
   const root=project([oneYear(f)]);
   const line=cut(12,3,east,6);
-  const result=executeSplit(f.feature,verticesAt(root,Y(1000)),lineOf(line,true));
+  const result=prepareSplit(f.feature,verticesAt(root,Y(1000)),lineOf(line,true)).result;
   if(result?.outlines?.islands.length){
     const ix=result.outlines.islands.findIndex(({whole})=>whole.area.some(poly=>poly[0]!.some(p=>p.lon===24)));
     expect(ix).toBeGreaterThanOrEqual(0);
@@ -173,7 +173,7 @@ it.each([
 it('片端で触れるだけの島に本土の切り口を渡さない', () => {
   const island = { at: [[20,0],[24,0],[24,20],[20.0000002,20]] as const };
   const root = project([oneYear(face('A', box(0,0,20,20), [], [island]))]);
-  const result = executeSplit(featureByIdAt(root, Y(1000), F('A'))!, verticesAt(root,Y(1000)), lineOf(cut(10,-1,20,4),true))!;
+  const result = prepareSplit(featureByIdAt(root, Y(1000), F('A'))!, verticesAt(root,Y(1000)), lineOf(cut(10,-1,20,4),true)).result!;
   expect(result.outlines?.islands ?? []).toHaveLength(0);
   const after = commit(root,cut(10,-1,20,4));
   expect(savedHash(after)).toBe(master.point);
@@ -219,7 +219,7 @@ it.each([0, 160, -160])('共有辺・点接触・2目盛り離れた飛び地と
           oneYear(face('B', ring([[n, 0], [28, 0], [28, 20], [nt, 20]]))),
         ]);
         const line = cut(10 + shift, -1, 20 + shift, 4);
-        const result = executeSplit(featureByIdAt(root, Y(1000), F('A'))!, verticesAt(root, Y(1000)), lineOf(line, true))!;
+        const result = prepareSplit(featureByIdAt(root, Y(1000), F('A'))!, verticesAt(root, Y(1000)), lineOf(line, true)).result!;
         const ix = result.outlines?.islands.findIndex(({ whole }) =>
           whole.world !== undefined
             ? locateInWorldArea(createCoordinate(23.5 + shift, 15), whole.world) === POINT_LOCATION.Inside

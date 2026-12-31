@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { parentExisting } from '../affiliation/decision';
-import { buildAffiliationProposal } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createColorInfo } from '../attributes';
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import {
@@ -80,7 +80,7 @@ function readBack(dd: LeafFeature, store: VertexStore): GeoMultiPolygon {
 function affiliate(parent: BuiltLeaf, childRing: GeoRing) {
   const child = outerRingLeaf('C', childRing);
   const store = createVertexStore([...parent.vertices, ...child.vertices]);
-  const result = buildAffiliationProposal([parent.feature, child.feature], C, parentExisting(P), {
+  const result = buildAffiliationProposalForTargets([parent.feature, child.feature], [C], parentExisting(P), {
     idState: createIdGeneratorState(),
     now: NOW,
     vertexStore: store,

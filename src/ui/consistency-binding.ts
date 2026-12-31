@@ -1037,7 +1037,7 @@ export const createLiveMergeBinding: CreateLiveMergeBinding = (access) => {
 };
 
 /**
- * 所属変更の確定処理。所属の条件は、案を組み立てるとき（`buildAffiliationProposal`）に調べてある。
+ * 所属変更の確定処理。所属の条件は、案を組み立てるとき（`buildAffiliationProposalForTargets`）に調べてある。
  * まだ存在しない上位領域を作ることもあるので、時点は暦の上で正しいかだけを調べる。
  */
 export const createLiveAffiliationBinding: CreateLiveAffiliationBinding = (access) => {

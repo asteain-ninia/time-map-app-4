@@ -16,7 +16,7 @@ import { buildForest, directChildIds } from '../hierarchy/forest';
 import { isMultiPolygonValid, union, isOk } from '../geometry/index';
 import { quantizeCoordinate } from '../geometry/quantize';
 import { createOpenKnifeLine } from '../knife/knife-line';
-import { SPLIT_CHECK_STATUS, checkSplittable, executeSplit, smallestPieceIndex } from '../knife/split-geometry';
+import { SPLIT_CHECK_STATUS, checkSplittable, prepareSplit, smallestPieceIndex } from '../knife/split-geometry';
 import { assembleSplitProposal, createInheritanceChoiceAt } from '../knife/proposal';
 import { MERGE_STATUS, buildMergeProposal } from '../merge/proposal';
 import { parentNone, parentCreate, parentExisting, propertyNew } from '../merge/decision';
@@ -665,7 +665,7 @@ describe('seed=31003 — smallestPieceIndex-driven split then merge-back conserv
           createCoordinate(cutX, -5),
           createCoordinate(cutX, h + 5),
         ]);
-        const exec = executeSplit(feature, store, line);
+        const exec = prepareSplit(feature, store, line).result;
         if (exec === undefined) return; // not splittable here → vacuous.
 
         // FR-93: the UI seeds the inheritance side from the 小さい方 preview.
@@ -1295,8 +1295,8 @@ describe('seed=41001 — seam-straddling split: valid + finite + area-preserving
           const sum = sideArea(res.pieces[0]!) + sideArea(res.pieces[1]!);
           expect(Math.abs(sum - trueFilled) / trueFilled).toBeLessThan(1e-3);
 
-          // op == op: executeSplit reproduces checkSplittable's sides exactly.
-          const exec = executeSplit(feature, store, line);
+          // op == op: prepareSplit(...).result reproduces checkSplittable's sides exactly.
+          const exec = prepareSplit(feature, store, line).result;
           expect(exec).toBeDefined();
           if (exec === undefined) return;
           expect(JSON.stringify(exec.pieces[0]!.area)).toBe(JSON.stringify(res.pieces[0]!.area));
@@ -1355,7 +1355,7 @@ describe('seed=41001 — seam split-then-merge-back (op ∘ inverse-op recovers 
           const reArea = mpFilled41001(reunited.result);
           expect(Math.abs(reArea - trueFilled) / trueFilled).toBeLessThan(1e-3);
 
-          const exec = executeSplit(feature, store, line)!;
+          const exec = prepareSplit(feature, store, line).result!;
           const proposal = assembleSplitProposal({
             target: feature,
             store: store.byId,

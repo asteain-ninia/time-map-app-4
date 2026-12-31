@@ -11,7 +11,7 @@ import { asAnchorId, asFeatureId } from '../ids';
 import { freshIdPorts } from '../knife/fixtures';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
-import { executeSplit } from '../knife/split-geometry';
+import { prepareSplit } from '../knife/split-geometry';
 import { checkConsistency } from '../persistence/consistency';
 import { CAL, projectOf } from '../persistence/fixtures';
 import type { DomainProject } from '../persistence/index';
@@ -29,7 +29,7 @@ function split(root: DomainProject, target: string, year: number, line: readonly
   const feature = r.entry.anchor.snapshot.features.find((f) => f.id === asFeatureId(target))!;
   if (feature.kind !== FEATURE_KIND.Leaf) throw new Error('末端でない');
   const store = r.entry.anchor.snapshot.vertices;
-  const result = executeSplit(feature, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat))));
+  const result = prepareSplit(feature, store, createOpenKnifeLine(line.map(([lon, lat]) => createCoordinate(lon, lat)))).result;
   if (result === undefined) throw new Error('分けられない線');
   const proposal = splitOnScreen(root, t, {
     target: feature,

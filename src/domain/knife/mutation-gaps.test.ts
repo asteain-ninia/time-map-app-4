@@ -21,7 +21,7 @@ import {
   undoLastCutPoint,
   type KnifeState,
 } from './session';
-import { executeSplit, type SplitResult } from './split-geometry';
+import { prepareSplit, type SplitResult } from './split-geometry';
 import { ATTRS, COLOR, freshIdPorts, unitSquare } from './fixtures';
 
 const c = (lon: number, lat: number) => createCoordinate(lon, lat);
@@ -85,7 +85,7 @@ describe('knife session — mutation gaps', () => {
 
 function splitResult() {
   const { feature, store } = unitSquare('orig');
-  const result = executeSplit(feature, store, createOpenKnifeLine([c(4, -5), c(4, 15)]));
+  const result = prepareSplit(feature, store, createOpenKnifeLine([c(4, -5), c(4, 15)])).result;
   if (!result) throw new Error('expected splittable');
   return { feature, store, result };
 }

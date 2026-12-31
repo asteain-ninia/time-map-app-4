@@ -27,7 +27,7 @@ import { DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS, singleAnchorHis
 import { AFFILIATION_REJECT, isLegalNewParent } from './candidates';
 import { parentExisting } from './decision';
 import { MSG_AFFILIATION_DIRECT_DOMAIN } from './messages';
-import { buildAffiliationProposal } from './proposal';
+import { buildAffiliationProposalForTargets } from './proposal';
 
 const COLOR = createColorInfo(true, '#111', '#222', '#333');
 
@@ -69,9 +69,9 @@ function bornDirectDomain(): {
   const S = square('S', '小さい州', 10, 10, 10);
   const O = square('O', '外の国', 200, 0, 10);
   const store = createVertexStore([...L.vertices, ...S.vertices, ...O.vertices]);
-  const result = buildAffiliationProposal(
+  const result = buildAffiliationProposalForTargets(
     [L.feature, S.feature, O.feature],
-    S.feature.id,
+    [S.feature.id],
     parentExisting(L.feature.id),
     { idState: createIdGeneratorState(), now: () => 1, vertexStore: store },
   );

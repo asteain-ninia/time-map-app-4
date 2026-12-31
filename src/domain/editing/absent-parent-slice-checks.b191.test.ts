@@ -4,7 +4,7 @@ import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { parentCreate, parentExisting, parentNone } from '../affiliation/decision';
-import { buildAffiliationProposal, buildAffiliationProposalForTargets } from '../affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../affiliation/proposal';
 import { createAggregateFeature, type Feature } from '../feature';
 import { createIdGeneratorState } from '../id-generator';
 import { asAnchorId, asFeatureId } from '../ids';
@@ -55,7 +55,7 @@ function project(extraAnchor = true): DomainProject {
 /** 3500 年に A を、3600 年で終わる P の下へ移した後の根（画面の所属変更と同じ確定）。 */
 function movedUnderEndingParent(extraAnchor = true): DomainProject {
   const root = project(extraAnchor);
-  const r = buildAffiliationProposal(featuresAtYear(root, 3500), asFeatureId('A'), parentExisting(asFeatureId('P')), {
+  const r = buildAffiliationProposalForTargets(featuresAtYear(root, 3500), [asFeatureId('A')], parentExisting(asFeatureId('P')), {
     idState: createIdGeneratorState(0, 0),
     now: () => 1,
     vertexStore: createVertexStore(verticesAtYear(root, 3500)),

@@ -45,7 +45,7 @@ import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
-import { executeSplit, largestPieceIndex } from '../domain/knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../domain/knife/split-geometry';
 import { propertyInherit } from '../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/proposal';
 import { detectRecordsOutsideOwnSeries } from '../domain/persistence/consistency';
@@ -381,7 +381,7 @@ function applyOp(root: DomainProject, op: Op, ids: Minter): DomainProject | null
             const yy = box.minLat + (box.maxLat - box.minLat) * frac;
             return [createCoordinate(box.minLon - 1, yy), createCoordinate(box.maxLon + 1, yy)];
           })();
-      const result = executeSplit(target, store, createOpenKnifeLine(line));
+      const result = prepareSplit(target, store, createOpenKnifeLine(line)).result;
       if (result === undefined) return null;
       const proposal = splitOnScreen(root, at, {
         target,

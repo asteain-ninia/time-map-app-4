@@ -6,7 +6,7 @@
 //
 // 本テストは「穴あり大 leaf の下へ 小 leaf を直轄化」を FR-37 の正 (元形状 − 子の和 を直轄領
 // 末端地物として自動生成し親領域を保存) で end-to-end に検証する:
-//   1. 編集案 (buildAffiliationProposal) が直轄領を生成し、親を集約化し、新頂点を運ぶ。
+//   1. 編集案 (buildAffiliationProposalForTargets) が直轄領を生成し、親を集約化し、新頂点を運ぶ。
 //   2. U13 apply (toAffiliationEditProposal → applyAffiliationProposal) が直轄領 leaf の
 //      履歴に新頂点を載せ、適用後の DomainProject が checkConsistency (FR-106) で clean。
 //   3. 適用後の実効状態で親 (旧 holed leaf) の面積が元 holed 形状のまま保存される (損失なし)。
@@ -34,7 +34,7 @@ import {
   applyAffiliationProposal,
   toAffiliationEditProposal,
 } from '../editing/apply-affiliation-proposal';
-import { buildAffiliationProposal } from './proposal';
+import { buildAffiliationProposalForTargets } from './proposal';
 import { parentExisting } from './decision';
 import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
@@ -179,7 +179,7 @@ describe('FR-37 直轄領自動生成 — 穴あり大 leaf の下へ 小 leaf �
     expect(lAreaBefore.status).toBe('ok');
 
     // --- 1. 編集案: 直轄化 S under L ------------------------------------------
-    const result = buildAffiliationProposal(baseFeatures, sId, parentExisting(lId), {
+    const result = buildAffiliationProposalForTargets(baseFeatures, [sId], parentExisting(lId), {
       idState: createIdGeneratorState(),
       now: () => 1,
       vertexStore: baseStore,
@@ -262,7 +262,7 @@ describe('FR-37 直轄領自動生成 — 穴あり大 leaf の下へ 小 leaf �
     expect(multiPolygonArea(lAreaBefore.area)).toBeCloseTo(9600, 6);
     expect(multiPolygonArea(iAreaBefore.area)).toBeCloseTo(100, 6);
 
-    const result = buildAffiliationProposal(baseFeatures, iId, parentExisting(lId), {
+    const result = buildAffiliationProposalForTargets(baseFeatures, [iId], parentExisting(lId), {
       idState: createIdGeneratorState(),
       now: () => 1,
       vertexStore: baseStore,

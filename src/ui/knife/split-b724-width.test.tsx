@@ -9,7 +9,7 @@ import { toCell } from '../../domain/geometry/quantize';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createClosedKnifeLine } from '../../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../../domain/knife/proposal';
-import { executeSplit } from '../../domain/knife/split-geometry';
+import { prepareSplit } from '../../domain/knife/split-geometry';
 import { serialize } from '../../domain/persistence';
 import { createLiveKnifeBinding } from '../consistency-binding';
 import { expectSound, face, oneYear, N, type LonLat } from '../fixtures-world-circling';
@@ -37,7 +37,7 @@ describe.each([false, true])('B724 細い片の確定（一周の輪あり=%s）
       nextVertexId: () => asVertexId(`v-${String(++n)}`),
       nextRingId: () => asRingId(`r-${String(++n)}`),
     };
-    const result = executeSplit(a.feature, store, createClosedKnifeLine(points.map(([x, y]) => createCoordinate(x, y))))!;
+    const result = prepareSplit(a.feature, store, createClosedKnifeLine(points.map(([x, y]) => createCoordinate(x, y)))).result!;
     const proposal = splitOnScreen(root, at, {
       target: a.feature, store: store.byId, result, choice: createInheritanceChoiceAt(1),
       nonInherited: { attributes: createBasicAttributes('新', 0, 9999), color: a.feature.color }, ids,

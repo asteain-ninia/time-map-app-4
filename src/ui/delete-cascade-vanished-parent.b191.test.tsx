@@ -16,7 +16,7 @@ import { createIdGeneratorState } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../domain/knife/proposal';
-import { executeSplit } from '../domain/knife/split-geometry';
+import { prepareSplit } from '../domain/knife/split-geometry';
 import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { checkBeforeSave, isBlockingPreSaveProblem } from '../domain/persistence/pre-save';
 import { collectRawIds } from '../domain/project-ids';
@@ -40,7 +40,7 @@ function split(root: DomainProject, id: string, year: number, lon: number): { st
   const feature = featuresAt(root, t).find((f) => f.id === fid(id));
   if (feature === undefined || feature.kind !== FEATURE_KIND.Leaf) throw new Error(`not-leaf ${id}`);
   const store = verticesAt(root, t);
-  const result = executeSplit(feature, store, createOpenKnifeLine([createCoordinate(lon, -80), createCoordinate(lon, 80)]));
+  const result = prepareSplit(feature, store, createOpenKnifeLine([createCoordinate(lon, -80), createCoordinate(lon, 80)])).result;
   if (result === undefined) throw new Error('cannot-split');
   const p = `s${String((seq += 1))}`;
   let n = 0;

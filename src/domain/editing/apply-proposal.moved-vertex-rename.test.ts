@@ -27,7 +27,7 @@ import { toEditProposal as drillToEdit } from '../drill/proposal';
 import { createCoordinate } from '../coordinate';
 import { createOpenKnifeLine } from '../knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal } from '../knife/proposal';
-import { executeSplit, largestPieceIndex } from '../knife/split-geometry';
+import { prepareSplit, largestPieceIndex } from '../knife/split-geometry';
 import { freshIdPorts } from '../knife/fixtures';
 import { createGeoParams } from '../geo/geo-params';
 import { drillOnScreen, mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
@@ -568,7 +568,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
       const store = createVertexStore([...snapshotAt(merged, 'f-a', 1200).vertices.byId.values()]);
       const target = featureAt(merged, 'f-a', 1200);
       const line = createOpenKnifeLine([createCoordinate(-5, 15), createCoordinate(35, 15)]);
-      const result = executeSplit(target, store, line)!;
+      const result = prepareSplit(target, store, line).result!;
       const proposal = splitOnScreen(merged, timePointYear(1200), {
         target,
         store: store.byId,
@@ -850,11 +850,11 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     })();
     const snap = snapshotAt(movedWhole, 'f-a', 1500);
     const feat = featureAt(movedWhole, 'f-a', 1500);
-    const result = executeSplit(
+    const result = prepareSplit(
       feat,
       snap.vertices,
       createOpenKnifeLine([createCoordinate(-1, 15), createCoordinate(31, 15)]),
-    );
+    ).result;
     if (result === undefined) throw new Error('分けられない線');
     const proposal = splitOnScreen(movedWhole, timePointYear(1500), {
       target: feat,
@@ -902,7 +902,7 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     );
     const store = snapshotAt(moved, 'f-a', 2000).vertices;
     const target = featureAt(moved, 'f-a', 2000);
-    const result = executeSplit(target, store, createOpenKnifeLine([createCoordinate(5, -1), createCoordinate(5, 11)]));
+    const result = prepareSplit(target, store, createOpenKnifeLine([createCoordinate(5, -1), createCoordinate(5, 11)])).result;
     if (result === undefined) throw new Error('分けられない線');
     const proposal = splitOnScreen(moved, timePointYear(2000), {
       target,
@@ -947,11 +947,11 @@ describe('後の年に付け替えて動かした角へ、前の年でつない�
     );
     const snap = snapshotAt(movedWhole, 'f-a', 1500);
     const feat = featureAt(movedWhole, 'f-a', 1500);
-    const result = executeSplit(
+    const result = prepareSplit(
       feat,
       snap.vertices,
       createOpenKnifeLine([createCoordinate(5, -1), createCoordinate(5, 11)]),
-    );
+    ).result;
     if (result === undefined) throw new Error('分けられない線');
     const proposal = splitOnScreen(movedWhole, timePointYear(1500), {
       target: feat,

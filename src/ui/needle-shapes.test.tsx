@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { parentExisting, parentNone } from '../domain/affiliation/decision';
 import { msgAffiliationUnionRejected } from '../domain/affiliation/messages';
-import { buildAffiliationProposal } from '../domain/affiliation/proposal';
+import { buildAffiliationProposalForTargets } from '../domain/affiliation/proposal';
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { checkDrillable, DRILL_CHECK_STATUS, DRILL_REJECT } from '../domain/drill/drill-geometry';
@@ -134,9 +134,9 @@ describe('針のような面の所属変更', () => {
   };
   const affiliate = (face: readonly LonLat[], needle: readonly LonLat[]) => {
     const [p, n] = [idsOf(face, 'p'), idsOf(needle, 'n')];
-    return buildAffiliationProposal(
+    return buildAffiliationProposalForTargets(
       [aggOf('K'), leafOf('T', p, { parent: 'K', directDomain: false }), leafOf('N', n)],
-      F('N'),
+      [F('N')],
       parentExisting(F('K')),
       { idState: createIdGeneratorState(0, 0), now: () => 0, vertexStore: createVertexStore([...vertsOf(face, p), ...vertsOf(needle, n)]) },
     );
@@ -155,9 +155,9 @@ describe('針のような面の所属変更', () => {
   it.each([['上位が先', ['G', 'P']], ['下位が先', ['P', 'G']]] as const)('入れ子では、和を作れない上位領域の名前を言う（%s）', (_name, order) => {
     const [face, needle] = [idsOf(NO_UNION.face, 'p'), idsOf(NO_UNION.needle, 'n')];
     const aggregates = { G: aggOf('G'), P: aggOf('P', 'G') };
-    const result = buildAffiliationProposal(
+    const result = buildAffiliationProposalForTargets(
       [...order.map((id) => aggregates[id]), leafOf('T', face, { parent: 'P' }), leafOf('N', needle)],
-      F('N'),
+      [F('N')],
       parentExisting(F('P')),
       { idState: createIdGeneratorState(0, 0), now: () => 0,
         vertexStore: createVertexStore([...vertsOf(NO_UNION.face, face), ...vertsOf(NO_UNION.needle, needle)]) },

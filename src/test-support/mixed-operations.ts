@@ -21,7 +21,7 @@ import { storedCoordinate } from '../domain/geo/seam';
 import { createVertex } from '../domain/vertex';
 import { createOpenKnifeLine } from '../domain/knife/knife-line';
 import { createInheritanceChoiceAt, toEditProposal as toSplitEditProposal } from '../domain/knife/proposal';
-import { executeSplit } from '../domain/knife/split-geometry';
+import { prepareSplit } from '../domain/knife/split-geometry';
 import { DRILL_STATUS } from '../domain/drill/drill';
 import { toEditProposal as toDrillEditProposal } from '../domain/drill/proposal';
 import { MERGE_STATUS, propertyNew, toMergeEditProposal } from '../domain/merge/index';
@@ -118,7 +118,7 @@ export function prepare(root: DomainRoot, op: Op, step: number): Prepared | unde
         const line = createOpenKnifeLine(step % 2 === 0
           ? [createCoordinate(x, south - 1), createCoordinate(x, north + 1)]
           : [createCoordinate(west - 1, phi), createCoordinate(east + 1, phi)]);
-        const divided = executeSplit(feature, store, line);
+        const divided = prepareSplit(feature, store, line).result;
         if (divided === undefined) return undefined;
         const split = splitOnScreen(root, at, { target: feature, store: store.byId, result: divided,
           choice: createInheritanceChoiceAt(0), nonInherited: properties, ids });
