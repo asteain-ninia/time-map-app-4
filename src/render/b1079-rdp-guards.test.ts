@@ -70,6 +70,43 @@ function simplifyWithReadLimit(raw: GeoRing, tolerance: number) {
   return { kept, reads, limit };
 }
 
+
+describe('B1079: 間引きの端と作り直した区間',()=>{
+  it('4点目を残した後も、省いた点を新しい辺から測り直す',()=>{
+    // A-E の近くにすべての点が入るが、第三点Bと第四点Cを残すと、C-EからDは1度を越える。
+    const [a,b,c,d,e]=[
+      {lon:0,lat:0},{lon:-0.25,lat:-0.965},{lon:-0.83,lat:-0.15},
+      {lon:-0.09,lat:0.99},{lon:0.14,lat:0},
+    ] as const;
+    const ring=[a,b,c,d,e],tolerance=1;
+    expect(checkMultiPolygonInvariants([[ring]])).toEqual([]);
+    expect(Math.max(...ring.slice(1,-1).map(p=>segmentDistance(p,a,e)))).toBeLessThan(tolerance);
+    expect(segmentDistance(d,c,e)).toBeGreaterThan(tolerance);
+    for(const direction of [ring,[...ring].reverse()]){
+      const kept=simplifyRing(direction,tolerance);
+      expect(maximumSkippedDistance(direction,kept)).toBeLessThanOrEqual(tolerance+1e-10);
+      expect(kept).toContain(d);
+    }
+  });
+  it('始点と同じ座標の終点を明示した輪は、面積を消さないよう元の輪をそのまま返す',()=>{
+    const a={lon:0,lat:0},b={lon:0.1,lat:0},c={lon:0.1,lat:0.1},d={lon:0,lat:0.1};
+    const explicit=[a,b,c,d,{...a}],sameObject=[a,b,c,d,a];
+    expect(explicit.at(-1)).not.toBe(a);
+    expect(simplifyRing(explicit,1)).toBe(explicit);
+    expect(simplifyRing(sameObject,1)).toBe(sameObject);
+    const implicit=[a,b,c,d];
+    const kept=simplifyRing(implicit,1);
+    expect(kept).toHaveLength(3);
+    expect(maximumSkippedDistance(implicit,kept)).toBeLessThanOrEqual(1);
+  });
+  it('有限でも計算途中で桁があふれる、座標範囲外の輪は短くして失わない',()=>{
+    // 通常の座標生成では許されない大きさの構造型入力。距離計算で Inf/Inf になって候補を選べない。
+    const ring:GeoRing=[{lon:0,lat:0},{lon:1e200,lat:1},{lon:2e200,lat:2},{lon:3e200,lat:3}];
+    expect(ring.every(p=>Number.isFinite(p.lon)&&Number.isFinite(p.lat))).toBe(true);
+    expect(simplifyRing(ring,1)).toBe(ring);
+  });
+});
+
 describe('B1079: 線分の端と間引きの仕事量を守る', () => {
   it('4 万点ののこぎり形でも頂点を読み直す回数に上限を持つ', () => {
     const ring = sawtoothRing(40_000, 0.6);

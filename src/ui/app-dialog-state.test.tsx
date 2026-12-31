@@ -1613,6 +1613,98 @@ describe('B405: 点を打っている間の、編集メニューの「元に戻�
   });
 });
 
+
+describe('B405 続き: 点を打っている間の編集メニューの「やり直し」', () => {
+  async function seed(app: AppBench): Promise<ReturnType<typeof serialize>> {
+    await startEditing(app, 1150, 'a');
+    // 実際の履歴に入る錨の作成。取り消して、地図にやり直せる操作が1件ある状態にする。
+    const before = serialize(app.store.getState().domain);
+    await app.key('k', { ctrlKey: true, code: 'KeyK' });
+    const committed = serialize(app.store.getState().domain);
+    expect(committed).not.toEqual(before);
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(serialize(app.store.getState().domain)).toEqual(before);
+    expect(app.text('app-can-redo')).toBe('1');
+    return committed;
+  }
+  async function menuItem(app: AppBench, id: string): Promise<HTMLElement> {
+    await app.click('menu-edit');
+    const item = document.querySelector<HTMLElement>(`[data-command="${id}"]`);
+    if (item === null) throw new Error('編集メニューに項目が無い');
+    return item;
+  }
+  const cases = [
+    { name:'追加', tool:'tool-add.area', layer:'add-input-layer', at:[[30,15]], count:'add-vertex-count' },
+    { name:'分割', tool:'tool-edit.knife', layer:'knife-input-layer', at:[[15,5],[16,11]], count:'knife-point-count' },
+    { name:'穴あけ', tool:'tool-edit.drill', layer:'drill-input-layer', at:[[15,5],[12,3]], count:'drill-vertex-count' },
+    { name:'輪郭', tool:'tool-edit.ring', layer:'ring-edit-input-layer', at:[[45,35],[45,34]], count:'ring-edit-vertex-count' },
+  ] as const;
+  it.each(cases)('$name: メニューでもCtrl+Yでも確定履歴へ通さず、点が無くなればやり直せる', async ({tool,layer,at,count}) => {
+    const app=await mount(quietWorld());
+    const committed=await seed(app);
+    const before=serialize(app.store.getState().domain);
+    if (tool==='tool-edit.knife') {
+      act(()=>app.store.getState().setActiveFeature(null));
+      await app.flush();
+    }
+    await app.click(tool);
+    for(const [lon,lat] of at) await app.tap(layer,lon,lat);
+    expect(app.text(count)).toBe('1');
+    // 地図のキーボード経路はこれまでの通り止まる。
+    await app.key('y',{ctrlKey:true,code:'KeyY'});
+    expect(serialize(app.store.getState().domain)).toEqual(before);
+    expect(app.text(count)).toBe('1');
+    // 打ちかけのない入力欄からも、関係のない確定履歴へは通さない。
+    act(()=>screen.getByTestId('rail-year').querySelector('input')!.focus());
+    await app.key('y',{ctrlKey:true,code:'KeyY'});
+    expect(serialize(app.store.getState().domain)).toEqual(before);
+    expect(app.text(count)).toBe('1');
+    const item=await menuItem(app, COMMAND_ID.EditRedo);
+    act(()=>{fireEvent.click(item);});
+    await app.flush();
+    expect(serialize(app.store.getState().domain)).toEqual(before);
+    expect(item).toHaveAttribute('aria-disabled','true');
+    expect(item).toBeDisabled();
+    expect(item.closest('[title]')).toHaveAttribute('title', expect.stringContaining('点を入力している間'));
+    expect(app.text('app-can-redo')).toBe('1');
+    expect(app.text(count)).toBe('1');
+    await app.key('Escape');
+    // 点を戻すメニューは変更しない。
+    const undo=await menuItem(app, COMMAND_ID.EditUndo);
+    expect(undo).not.toBeDisabled();
+    act(()=>{fireEvent.click(undo);});
+    await app.flush();
+    expect(app.text(count)).toBe('0');
+    expect(serialize(app.store.getState().domain)).toEqual(before);
+    if (tool==='tool-edit.ring') {
+      // 輪郭で対象だけを持つ間のキーの所有は今回の点入力の裁定とは別。
+      // 点が無いメニューは既存どおり確定履歴へ譲る。
+      act(()=> (document.activeElement as HTMLElement | null)?.blur());
+      await app.key('y',{ctrlKey:true,code:'KeyY'});
+      expect(serialize(app.store.getState().domain)).toEqual(before);
+    }
+    const redo=await menuItem(app, COMMAND_ID.EditRedo);
+    expect(redo).not.toBeDisabled();
+    expect(redo.closest('[title]')?.getAttribute('title')).not.toContain('点を入力している間');
+    act(()=>{fireEvent.click(redo);});
+    await app.flush();
+    expect(serialize(app.store.getState().domain)).toEqual(committed);
+    expect(app.text('app-can-redo')).toBe('0');
+    // 点が無くなったときのキーボードの既存の持ち主も変えない。
+    act(()=> (document.activeElement as HTMLElement | null)?.blur());
+    if (tool==='tool-edit.ring') {
+      // 既存の輪郭の Ctrl+Z は、点がないときは先に対象を外す。
+      await app.key('z',{ctrlKey:true,code:'KeyZ'});
+      expect(serialize(app.store.getState().domain)).toEqual(committed);
+      expect(app.text('app-focus-owner')).toBe('map');
+    }
+    await app.key('z',{ctrlKey:true,code:'KeyZ'});
+    expect(serialize(app.store.getState().domain)).toEqual(before);
+    await app.key('y',{ctrlKey:true,code:'KeyY'});
+    expect(serialize(app.store.getState().domain)).toEqual(committed);
+  });
+});
+
 describe('道具が描きかけを持っているときの右クリック', () => {
 
   it('一覧の行: 選択を動かさず、「描きかけを捨てますか」も出さない。［キャンセル］の後も打鍵が効く', async () => {
