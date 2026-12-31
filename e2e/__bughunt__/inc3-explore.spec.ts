@@ -29,7 +29,7 @@ import {
   vertexHandlePositions,
   liveCamera,
 } from '../helpers';
-import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../../src/test-support/real-data-files';
 import { defaultDirectDomainName } from '../../src/domain/promotion/direct-domain';
 import { unexpectedAnomalies } from './findings';
 

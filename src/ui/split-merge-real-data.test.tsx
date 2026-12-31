@@ -8,8 +8,6 @@
 // 保存はしない（正準のファイルを書き換える経路を通らない）。無ければ飛ばす。
 
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -42,21 +40,17 @@ import { createVertexStore, getVertex, type Vertex, type VertexStore } from '../
 import { autoRepairOnLoad } from '../domain/persistence/repair';
 import { loadTmapBytes } from '../shell/io/load';
 import { createGeoParams } from '../domain/geo/geo-params';
+import { canonicalPath } from '../test-support/real-data-files';
 import { mergeOnScreen, splitOnScreen } from '../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'derle-import');
-const realPath = join(dataDir, REAL_DATA_FILE);
 const calendar = getCalendar('gregorian');
 
 /** アプリの「開く」と同じく、下位領域の記録を下位領域ごとの歴史の錨へ揃えてから使う（B58）。 */
 function load(): DomainProject {
-  const res = loadTmapBytes(realPath, new Uint8Array(readFileSync(realPath)));
+  const res = loadTmapBytes(canonicalPath, new Uint8Array(readFileSync(canonicalPath)));
   if (!res.ok) throw new Error(`load failed: ${res.reason}`);
   return autoRepairOnLoad(manifestToProject(res.manifest), calendar).project;
 }
@@ -133,7 +127,7 @@ function anchorCount(p: DomainProject): number {
   return p.histories.reduce((n, h) => n + h.series.entries.length, 0);
 }
 
-describe.skipIf(!existsSync(realPath))('実データ — 分ける・結ぶで増える錨は、形か顔ぶれの変わる地物の分だけ（B136）', () => {
+describe.skipIf(!existsSync(canonicalPath))('実データ — 分ける・結ぶで増える錨は、形か顔ぶれの変わる地物の分だけ（B136）', () => {
   it('3000 年にアルラーク国を水平線で分け、3200 年にエテ合議国とテレン合議国を結ぶ', () => {
     const root = load();
 

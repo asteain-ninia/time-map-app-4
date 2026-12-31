@@ -1,6 +1,6 @@
-// 歴史の錨の編集を、実データ（デーレ界 775 地物）のコピーで押す。
+// 歴史の錨の編集を、実データ（デーレ界 772 地物）のコピーで押す。
 //
-// 集約地物の下位領域（実データで 86 件 = 3 つの集約地物の下位領域ぜんぶ）は、ファイルの中では上位領域の歴史の錨の
+// 集約地物の下位領域（実データで 85 件 = 3 つの集約地物の下位領域ぜんぶ）は、ファイルの中では上位領域の歴史の錨の
 // 中に書かれている。開く流れがそれを下位領域ごとの歴史の錨へ揃える（B58）ので、開いた後はどの下位領域も自分の
 // 歴史の錨を持ち、編集もその下位領域の歴史に書かれる。合成データではこの「開くときに揃える」経路を通らないので、
 // 本物のファイルで押す。
@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { test, expect, type Page } from '@playwright/test';
 
 import { enterEditMode, jumpToYear, launchAppWithProject, projectStats, anchorRowCount } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 
 /** 集約地物「デーレ共和国」の下位領域。 */
 const CHILD_NAME = 'アアウェン州';

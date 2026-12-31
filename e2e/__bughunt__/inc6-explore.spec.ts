@@ -26,7 +26,7 @@ import {
   railMarkPositions,
   railView,
 } from '../helpers';
-import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../../src/test-support/real-data-files';
 import { makeRecorder } from './findings';
 
 /**
@@ -50,7 +50,7 @@ async function selectByName(page: Page, name: string): Promise<void> {
 }
 
 /**
- * **自分の履歴を持つ地物**を 1 つ選ぶ（開くときに揃えるので、実データの 775 件の全部がこれ。B58）。
+ * **自分の履歴を持つ地物**を 1 つ選ぶ（開くときに揃えるので、実データの 772 件の全部がこれ。B58）。
  * レーンに錨が出ることを観測で確かめる。返すのは選んだ行の文字。
  */
 async function selectFeatureWithOwnHistory(page: Page): Promise<string> {

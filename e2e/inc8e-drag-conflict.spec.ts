@@ -47,7 +47,7 @@ import {
   snappedRightCorners,
 } from './helpers';
 import { RING_BREAK_PHRASE_TEXT } from '../src/ui/strings';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 import { drawnShapes, handleCount, type DrawnShapes } from './map-observations';
 import { face, closeGuideIfShown, keepFace, armRingOn, drawRingAndConfirm } from './conflict-steps';
 

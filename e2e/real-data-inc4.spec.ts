@@ -4,7 +4,7 @@
 //     階層のみちでも区別できず、通し番号と座標まで出さないと足りない）
 //   - **台帳で深さ 1 の州を選ぶと、深さ 0 のままでも地図にその州が描かれ、状態行に文が出る**
 //     （設計書 §D.6 / C10）
-//   - 一覧が **階層ツリー** になっている（775 行のフラットではない ＝ C4 / R9）
+//   - 一覧が **階層ツリー** になっている（772 行のフラットではない ＝ C4 / R9）
 //
 // ⚠️ 正準ファイルはアプリで直接開かない（教訓 5.48）。必ず一時ディレクトリのコピーを開く。
 
@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { test, expect, type Page } from '@playwright/test';
 
 import { launchAppWithProject, listedFeatureCount } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 import { drawnFeatureFills } from './map-observations';
 
 /** 実データで表示名が完全に重複する「???州」の件数。 */
@@ -56,10 +56,10 @@ test.describe('実データ（デーレ界）の地物一覧・同名地物・�
     try {
       // 平（絞り込み結果を平らに見る）にして「???」で絞る。
       await page.getByTestId('list-shape-flat').click();
-      // 「???」だけだと 150 件当たる（「???島」など別の仮名も含むため）。
+      // 「???」だけだと 148 件当たる（「???島」など別の仮名も含むため）。
       await page.getByTestId('unified-list-filter').fill('???州');
       await expect(page.getByTestId('unified-list-count')).toHaveText(
-        `${String(QUESTION_STATE_COUNT)} / 775件`,
+        `${String(QUESTION_STATE_COUNT)} / 772件`,
       );
       expect(await listedFeatureCount(page)).toBe(QUESTION_STATE_COUNT);
 
@@ -77,15 +77,15 @@ test.describe('実データ（デーレ界）の地物一覧・同名地物・�
     }
   });
 
-  test('一覧が階層ツリーになっている（775 行のフラットではない）', async () => {
+  test('一覧が階層ツリーになっている（772 行のフラットではない）', async () => {
     test.setTimeout(180_000);
     const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-inc4-tree-'));
     const workingCopy = join(workDir, REAL_DATA_FILE);
     copyFileSync(canonicalPath, workingCopy);
     const { app, page } = await launchAppWithProject(workingCopy);
     try {
-      // 件数は 775 のまま（母集団は変わらない）。
-      await expect(page.getByTestId('unified-list-count')).toHaveText('775件');
+      // 件数は 772 のまま（母集団は変わらない）。
+      await expect(page.getByTestId('unified-list-count')).toHaveText('772件');
       // **DOM に載るのは窓に入るぶんだけ**（仮想スクロール）。
       const domRows = await page.locator('[data-testid^="ledger-row-"]').count();
       expect(domRows).toBeGreaterThan(0);

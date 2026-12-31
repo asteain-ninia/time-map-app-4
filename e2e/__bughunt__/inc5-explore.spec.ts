@@ -22,7 +22,7 @@ import {
   openDepthOptions,
   activeFeature,
 } from '../helpers';
-import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../../src/test-support/real-data-files';
 import { makeRecorder } from './findings';
 
 /**

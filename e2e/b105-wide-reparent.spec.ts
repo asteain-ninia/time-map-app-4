@@ -1,13 +1,14 @@
 // B105・B108 — 地図の幅いっぱいの面で、子を分けても形が崩れない。
 //
-// 実データのコピーの「ヴィオニア大陸付近の領域01」（`area-188`、経度 -180〜179.99、緯度 -90〜-59）で、
+// 実データのコピーの「ヴィオニア大陸付近の領域01」（`area-187`、経度 -180〜180、緯度 -90〜-59）で、
 // 実アプリの 面の中に描く → 保存 → 開き直す の経路を通す。面の中に描いた確定で親が集約地物と直轄領に
-// なる（B39）。
+// なる（B39）。この面は東西の端が経度 ±180 度で重なるので、子を引いた残りは世界を一周する輪になる。
 //
-// 直轄領の形が崩れると（面積が 3,985 → 約 387 平方度になる形）、崩れた面は子や隣の面と重なって見え、確定が重なりの板で
+// 直轄領の形が崩れると、崩れた面は子や隣の面と重なって見え、確定が重なりの板で
 // 止まる。だから選択の道具を押す前に、重なりの板が 0 枚であることを見る（板が出ていると押せずに待つだけになる）。
 //
-// 継ぎ目にかかる子と重なりの解決は B108 と B105 の続き（現状.md の履歴）。形の細かい検査は単体
+// 継ぎ目にかかる子と重なりの解決は B108 と B105 の続き（現状.md の履歴）。東の端が経度 180 度に届かない
+// 幅いっぱいの面（崩れると面積が 10 分の 1 ほどになる）と、形の細かい検査は単体
 // （`src/domain/promotion/direct-domain.long-edge.test.ts`、`direct-domain.seam-child.test.ts`、
 // `src/ui/consistency-binding.wide-trim.test.tsx`）が見る。
 
@@ -28,10 +29,10 @@ import {
   placeVertices,
   worldToClient,
 } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 import { saveOverCopy } from './save-reopen';
 
-const WIDE_ID = 'area-188';
+const WIDE_ID = 'area-187';
 const WIDE_NAME = 'ヴィオニア大陸付近の領域01';
 const CHILD_NAME = '幅いっぱいの面の子';
 const YEAR = 3000;
@@ -40,7 +41,7 @@ const CHILD = { west: -0.5, east: 0.5, south: -87.3, north: -86.7 };
 /** 陸の点（穴でも子でもない。南の辺の近く、子から遠い）。 */
 const ON_LAND = { lon: 100, lat: -88 };
 const IN_CHILD = { lon: 0, lat: -87 };
-/** 継ぎ目にかかる四角。親の東の端は 179.99 なので、179.99〜180 の細い隙間には親が無い。 */
+/** 継ぎ目にかかる四角。親は東西の端が経度 ±180 度で重なるので、四角の全部が親の上にある。 */
 const SEAM_CHILD = { west: 179.5, east: 180.5, south: -87.3, north: -86.7 };
 const SEAM_EAST = { lon: 179.8, lat: -87 };
 const SEAM_WEST = { lon: -179.8, lat: -87 };
@@ -198,7 +199,7 @@ test.describe('B105・B108 — 実データのコピーで', () => {
       // 面の中に描いて確定すると、親は集約地物と直轄領になる（B39）。継ぎ目の両側とも直轄領から
       // 差し引かれていなければ、子と直轄領が重なる（下の `maxPairOverlapKm2 === 0`）。その 0 が
       // 測定の見落とし（継ぎ目の反対側の半分を見ない）でないことは、直轄領が親から減った面積で
-      // 確かめる（下の 0.99）。
+      // 確かめる（下の 1）。
       await expectNoConflictBoard(
         page,
         '重なりの板が出た。継ぎ目の反対側の半分が直轄領から引かれていない（B108）',
@@ -217,9 +218,9 @@ test.describe('B105・B108 — 実データのコピーで', () => {
         }
         expect(after.maxPairOverlapKm2).toBe(0);
         expect(after.probeOwners).toEqual([child.id, child.id, domain.id]);
-        // 親の東の端は 179.99 なので、179.99〜180 の細い隙間の分（子の 1 %）だけ子は親の外にある。そのため、
-        // 直轄領が親から減った面積は子の 0.99。継ぎ目の片側しか差し引いていなければ 0.5 前後になる。
-        expect((before.areaKm2 - (domain.areaKm2 ?? 0)) / (child.areaKm2 ?? 1)).toBeCloseTo(0.99, 2);
+        // 子の全部が親の上にあるので、直轄領が親から減った面積は子と同じ。継ぎ目の片側しか差し引いて
+        // いなければ 0.5 前後になる。
+        expect((before.areaKm2 - (domain.areaKm2 ?? 0)) / (child.areaKm2 ?? 1)).toBeCloseTo(1, 2);
       };
       await assertKept();
 
