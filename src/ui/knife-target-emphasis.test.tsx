@@ -200,7 +200,7 @@ describe('W3-A ナイフ対象取得 — 集約表示でもクリック位置の
     // LEAF (FR-44: 集約地物は分割対象にならない → リーフへ解決する)。
     expect(ports.featureAtPoint({ lon: 2, lat: 2 })).toBe(childAId);
     expect(ports.featureAtPoint({ lon: 12, lat: 2 })).toBe(childBId);
-    // 旧実装は表示解決の集約体 id を返していた(= LEAF ゲートで必ず拒否 = 分割不能).
+    // 表示解決の集約体 id を返すと、LEAF ゲートで必ず拒否され分割できない。
     expect(ports.featureAtPoint({ lon: 2, lat: 2 })).not.toBe(aggId);
 
     // 強調形状は「取得した対象そのもの」の解決形状で、クリック点を内包する。
@@ -218,8 +218,8 @@ describe('W3-A ナイフ対象取得 — 集約表示でもクリック位置の
 
     const clickOnChild = { lon: 25, lat: 25 };
     expect(ports.featureAtPoint(clickOnChild)).toBe(childId);
-    // 旧実装: drawnAreaAt が丸め先の親 id を返し、leafShapeAt(親) = 直轄領 [0,10]² を
-    // 強調 = クリックした場所と別の場所が光る(hb4-1-b2-child-click.png の症状)。
+    // drawnAreaAt が丸め先の親 id を返すと、leafShapeAt(親) = 直轄領 [0,10]² を
+    // 強調することになり、クリックした場所と別の場所が光る。
     expect(ports.featureAtPoint(clickOnChild)).not.toBe(parentId);
     expect(contains(ports.resolveLeafShape(childId), clickOnChild)).toBe(true);
     expect(contains(ports.resolveLeafShape(parentId), clickOnChild)).toBe(false);
@@ -388,7 +388,7 @@ function lastEmphasis(h: Harness): DrawPrimitive[] {
 describe('W3-A ナイフ対象面強調 — 出所はツール自身のターゲット (単一真実源)', () => {
   it('対象未選択なら、ストアに別の選択が残っていても強調は出ない', () => {
     const h = mountKnifeOverHierarchy();
-    // A leftover selection from a previous operation (旧実装はこれを強調していた).
+    // A leftover selection from a previous operation (must not be emphasized).
     act(() => h.store.getState().setActiveFeature(asFeatureId('f-parent')));
     activateKnife(h.store);
     expect(screen.getByTestId('knife-guide').textContent).toContain('末端地物を選択');

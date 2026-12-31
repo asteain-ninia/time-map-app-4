@@ -457,7 +457,7 @@ describe('S4c 対称性完成: root/time 変更でも display 再検証 (Codex f
     // The resolver reads the LIVE committed domain (mirrors App wiring getRoot =
     // store.getState().domain): a subscription keeps it in lock-step, so the heal sees
     // `after` ONLY once the store actually committed it — proving the heal runs
-    // post-commit (第10波 #5 と同順序).
+    // post-commit (same order as the commit).
     let liveRoot: DomainProject = before;
     const store = createSessionStore<DomainProject>({
       initialDomain: before,
