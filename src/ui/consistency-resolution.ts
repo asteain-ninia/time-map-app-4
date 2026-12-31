@@ -319,6 +319,8 @@ export function applyResolutionAt(
   // 年単位で保持する。
   const joinedRings = new Map<string, Map<number, JoinedRing>>();
   const joinedOf = (id: FeatureId, ring: string) => joinedRings.get(stringTupleKey([id, ring]));
+  /** 重なりを 1 つも削っていない根。 */
+  let untrimmed: DomainRoot | undefined;
   const nextVertexId = access.nextVertexId;
   const nextRingId = access.nextRingId;
   const later = new LaterBodies(calendar);
@@ -452,8 +454,12 @@ export function applyResolutionAt(
     const histories = reshapeInOwnHistory(bordered.histories, adjustId, time, withShapeOf(trimmed), bodies, calendar);
     if (histories === undefined) return undefined;
     // 東西の端をつないだ断片は、元の輪の切れ目を通らない。全部引いて確かめた並びを、追従による
-    // 移動の比較の元にする。
-    const originals = new Map(original.shape.rings.map((ring) => [ring.id, ring]));
+    // 移動の比較の元にする。途中で一周の輪や 2 つの輪になってからつながることもあるので、直前の形で
+    // なく、どの重なりも削っていない形と比べる。
+    const start = untrimmed ?? state;
+    const raw = existingFeatureByIdAt(start, time, adjustId);
+    const originals = new Map(raw?.kind === 'leaf' ? raw.shape.rings.map((ring) => [ring.id, ring]) : []);
+    const rawStore = verticesOfAt(start, time, raw === undefined ? [] : [raw]);
     for (const ring of trimmed.shape.rings) {
       if (ring.circlingSide !== undefined) continue;
       const joined = joinedOf(adjustId, ring.id) ?? new Map<number, JoinedRing>();
@@ -462,7 +468,7 @@ export function applyResolutionAt(
       if (!joined.has(timeKeyOf(time))) {
         const old = originals.get(ring.id);
         if (old === undefined || old.circlingSide !== undefined) continue;
-        const before = { ids: old.vertexIds, coordinates: old.vertexIds.map((id) => getVertex(store, id)!.coordinate) };
+        const before = { ids: old.vertexIds, coordinates: old.vertexIds.map((id) => getVertex(rawStore, id)!.coordinate) };
         if (keepsLongitudeFrame(before, run)) continue;
       }
       joinedRings.set(stringTupleKey([adjustId, ring.id]), joined.set(timeKeyOf(time), { at: time, run }));
@@ -655,6 +661,7 @@ export function applyResolutionAt(
   ): TrimSteps {
     const id = resolution.adjustFeatureId;
     if (rows && handled.get(rows)?.has(id)) return state;
+    untrimmed ??= state;
     const group = rows && trimmedTogether(rows, id, anchorTime);
     const apply = function* (together?: TrimmedTogether): TrimSteps {
       const sliding = new Set<VertexId>();

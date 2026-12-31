@@ -21,13 +21,14 @@ import { circlingCourse, circlingRing, worldAreaDeg2, type WorldArea } from '../
 import { applyToEnd } from '../test-support/apply-to-end';
 
 import { buildConflictPreview, PREVIEW_COLORS } from './conflict/preview';
-import { createLiveAddBinding, createLiveEditBinding } from './consistency-binding';
+import { createLiveAddBinding, createLiveEditBinding, createLiveShapeEditBinding } from './consistency-binding';
 import type { DomainRoot } from './consistency-context';
 import { applyResolutionAt } from './consistency-resolution';
 import { buildRepairRows } from './file-ops/repair-flow';
 import { conflictShapesFor, subtractRepairPeriods } from './file-ops/repair-overlap-subtract';
 import { Y, aggOf, calendar, hist, issues, leafOf, preSave, project, reopen, verts } from './fixtures-vanish-shape';
 import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
+import { aggregateMoveAt } from './map/aggregate-move';
 import { longEdgeViolationsIntroduced, RING_BREAK } from './ring-hierarchy-gate';
 import { UI_COMMAND_LABEL } from './shell/command-result';
 
@@ -400,6 +401,91 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
       expect(sameWorldLand(landAt(saved, 'C', year)!, landOf(other))).toBe(true);
       if (grouped) expect(featureByIdAt(saved, Y(year), asFeatureId('P'))?.kind).toBe(FEATURE_KIND.Aggregate);
     }
+  });
+
+  describe('途中で一周の輪や 2 つの輪になってから、1 つの輪につながる（B1131）', () => {
+    const wide = band(20, 0);
+    const notch = face('B1', box(20, 15, 30, 25));
+    const slab = face('B2', box(-10, -5, 10, 25));
+
+    /** 国 P を南へ 30 度動かし、`order` の前にある面ほど残す。 */
+    const moveCountry = (root: DomainRoot, order: readonly string[]): DomainRoot => {
+      const country = featureByIdAt(root, Y(1000), asFeatureId('P'))!;
+      const store = verticesAt(root, Y(1000));
+      const renames = new Map([...aggregateMoveAt(root, Y(1000), country.id)!.plan.movingVertexIds].map((id) => [id, asVertexId(`m-${id}`)]));
+      const binding = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove);
+      const proposal = createEditProposal(country.id, Y(1000), {
+        feature: country, movedVertexRenames: renames,
+        vertices: [...renames].map(([id, moved]) => {
+          const { lon, lat } = getVertex(store, id)!.coordinate;
+          return { ...getVertex(store, id)!, id: moved, coordinate: { lon, lat: lat - 30 } };
+        }),
+      });
+      const first = binding.startProcess(proposal);
+      if (first.status !== PROCESS_STATUS.ConflictsPending) throw new Error(JSON.stringify(first).slice(0, 400));
+      const result = applyToEnd(binding, proposal)(first.conflicts.map(({ id, a, b }) => {
+        const [kept, cut] = order.indexOf(String(a.featureId)) < order.indexOf(String(b.featureId)) ? [a, b] : [b, a];
+        return { conflictId: id, priorityFeatureId: kept.featureId, adjustFeatureId: cut.featureId };
+      }));
+      if (result.status !== PROCESS_STATUS.Committed) throw new Error(JSON.stringify(result).slice(0, 400));
+      return result.state;
+    };
+
+    it.each([
+      ['切り欠きを先に', [notch, slab]],
+      ['南北を貫く四角を先に', [slab, notch]],
+    ] as const)('国を動かして 2 つの下位領域で別々に削っても確定する: %s', (_, children) => {
+      const placed = (f: Face) => ({
+        points: f.points.map(([id, lon, lat]) => [id, lon, lat + 30] as const), feature: { ...f.feature, parentId: asFeatureId('P') },
+      });
+      const low = band(18, 0);
+      const other = face('C', box(25, 20, 35, 25));
+      // C が切り欠きの角を削るので、帯は 2 つの下位領域で 1 つずつ削られる。
+      const root = project([
+        hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
+        hist('A', [wide, low].map((f, i) => ({ year: 1000 + 500 * i, features: [f.feature], vertices: verts(f.points) }))),
+        ...children.map((f) => oneYear(placed(f))),
+        oneYear(other),
+      ]);
+      expect(issues(root)).toEqual([]);
+      const after = moveCountry(root, ['C', 'B1', 'B2', 'A']);
+      expect(issues(after)).toEqual([]);
+      const saved = reopen(after);
+      expect(preSave(saved)).toEqual([]);
+      for (const [year, height, cut] of [[1000, 20, 10 * 5], [1500, 18, 10 * 3]] as const) {
+        const area = landAt(saved, 'A', year)!;
+        expect(area).toMatchObject([{ outer: { kind: 'ordinary' }, holes: [] }]);
+        expect(worldAreaDeg2(area)).toBeCloseTo(340 * height - cut, 6);
+        for (const id of ['B1', 'B2']) expect(worldOverlapDeg2(area, landAt(saved, id, year)!)).toBe(0);
+        expect(sameWorldLand(landAt(saved, 'B2', year)!, landOf(slab))).toBe(true);
+        expect(sameWorldLand(landAt(saved, 'C', year)!, landOf(other))).toBe(true);
+      }
+    });
+
+    it.each(['B1', 'B2'].flatMap((first) => [1000, 1200].flatMap((year) => [179, 180, 185].map((span) => [first, year, span] as const))),
+    )('%s から 1 つずつ削った輪の辺が %i 年に %i 度になる', (first, year, span) => {
+      const before = project([oneYear(wide)]);
+      const { first: pending } = begin(project([oneYear(notch), oneYear(slab)]), wide);
+      if (pending.status !== PROCESS_STATUS.ConflictsPending) throw new Error(pending.status);
+      const trim = applyResolutionAt(access(before), Y(1000));
+      const partnerOf = ({ a, b }: Conflict) => (a.featureId === wide.feature.id ? b.featureId : a.featureId);
+      const ordered = [...pending.conflicts].sort((c) => (String(partnerOf(c)) === first ? -1 : 1));
+      expect(ordered.map((c) => String(partnerOf(c)))[0]).toBe(first);
+      const trimmed = ordered.reduce((state, conflict) => trim(state, conflict, {
+        conflictId: conflict.id, priorityFeatureId: partnerOf(conflict), adjustFeatureId: wide.feature.id,
+      })!, pending.trialState);
+      const feature = featureByIdAt(trimmed, Y(1000), wide.feature.id)!;
+      const store = verticesAt(trimmed, Y(1000));
+      // 西経 90 度の角から西経 10 度の切り口へ向かう辺の、切り口の側だけが東へ動いた形。
+      const vertices = referencedVertexIds(feature).map((id) => {
+        const v = getVertex(store, id)!;
+        return v.coordinate.lon === -10 && v.coordinate.lat === 0 ? { ...v, coordinate: { lon: span - 90, lat: 0 } } : v;
+      });
+      expect(vertices.filter(({ coordinate }) => coordinate.lon === span - 90 && coordinate.lat === 0).length).toBeGreaterThan(0);
+      const followed = project([hist('A', [{ year, features: [feature], vertices }])]);
+      const violations = longEdgeViolationsIntroduced(before, followed, { joinedRingAt: trim.joinedRingAt });
+      expect(violations.map((v) => v.breaks)).toEqual(span < 180 ? [] : [RING_BREAK.LongEdge]);
+    });
   });
 
   it('帯の中央を南北に取り除くと、両端はそれぞれ元の頂点を使う', () => {
