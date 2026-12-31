@@ -8,9 +8,9 @@ import { useStore } from 'zustand';
 import { EditProcessHost, type StartEditProcess } from './EditProcessHost';
 import { readAddDrawingSelectionBaseline, readProjectDrawing, usePausedChange, useProjectDrawing } from './shell/project-drawing';
 import { ImpactConfirmDialog } from './shell/ImpactConfirmDialog';
-import { activeHeldDrawingTarget, deleteTargetsHeldDrawing, drawingReplacedWhileWaiting, selectionDisplacesDrawing, type HeldDrawingTarget } from './shell/draft-selection';
+import { activeHeldDrawingTarget, selectionDisplacesDrawing } from './shell/draft-selection';
 
-import { createSessionStore, TIME_CHANGE_SOURCE, type MoveTime, type SessionStore } from './state/store';
+import { createSessionStore, TIME_CHANGE_SOURCE, type MoveTime } from './state/store';
 import { EDIT_MODE, type ToolId } from './state/session';
 import { TOOL_ID, isAddTool } from './shell/tools';
 import {
@@ -137,14 +137,7 @@ import {
   featureByIdAt,
   featuresAt,
 } from './live-lookup';
-import {
-  buildVertexDeletePlan,
-  reappearsAfterSliceDelete,
-  sliceDeleteEmptiedNotice,
-  runEditDelete,
-  isVertexDeleteSelection,
-  type EditDeleteSelection,
-} from './vertex-delete';
+import { isVertexDeleteSelection, reappearsAfterSliceDelete, sliceDeleteEmptiedNotice } from './vertex-delete';
 import { createLiveExistenceResolver } from './live-existence';
 import { createLiveGrabbabilityResolver } from './live-grabbability';
 import type { ZoomDirection } from './map/keyboard-zoom';
@@ -157,7 +150,6 @@ import {
   stageDraftDiscardMoveTrailer,
   type StatusMessage,
 } from './shell/status-message';
-import { RESULT_STRINGS } from './shell/command-result';
 import { useMarkedHighlight } from './discovery/useMarkedHighlight';
 import { buildWindowTitle, fileNameOf } from './shell/status-format';
 import type { SaveStatus } from './file-ops/save-context';
@@ -189,12 +181,7 @@ import { VertexCandidateStore, type VertexSelectionView } from './map/vertex-can
 import { HandleCapNotice } from './map/HandleCapNotice';
 import './map/grid-toggle.css';
 import { buildForest, leafDescendantIds } from '../domain/hierarchy/forest';
-import { forecastDeleteForRoot } from './delete-forecast';
-import {
-  PROPERTY_STRINGS,
-  buildDeleteImpactView,
-  type DeleteImpactView,
-} from './property/index';
+import { PROPERTY_STRINGS } from './property/index';
 import { PropertyDraftStatusStore } from './property/draft-status';
 import { LedgerDraftStatusStore } from './discovery/ledger-draft-status';
 import { SettingsDraftStatusStore } from './settings/settings-draft-status';
@@ -224,7 +211,6 @@ import type { MountTransients } from './map/mount/shared';
 import {
   createSharedIdMint,
   createAddBootstrap,
-  absentSelectionAt,
 } from './tool-bootstraps';
 import { asRingId, asVertexId, idToString } from '../domain/ids';
 import { featureDisplayName } from '../domain/feature';
@@ -238,7 +224,7 @@ import {
   createVertexDeleteBinding,
   type LiveConsistencyBinding,
 } from './consistency-binding';
-import { tryCreateDeleteFeatureCommandForRoot, type DeleteFeatureCommand } from './delete-feature-command';
+import type { DeleteFeatureCommand } from './delete-feature-command';
 import { useBulkKindLabelCommands } from './useBulkKindLabelCommands';
 import type { FeatureId, RingId, VertexId } from '../domain/ids';
 import type { FeatureSnapshot as RingFeatureSnapshot } from '../domain/editing/index';
@@ -251,7 +237,7 @@ import { useToolDrawSinks } from './map/useToolDrawSinks';
 import { useDetailPanels } from './property/useDetailPanels';
 import { useToolPreviewNotices } from './useToolPreviewNotices';
 import { captureCurrentFor, type ConflictPending, editConflictPending, useConflictHandlers } from './useConflictHandlers';
-import { projectedHeldDrawingLoss, useToolHost } from './useToolHost';
+import { useToolHost } from './useToolHost';
 import {
   useAnchorIntervalDispatch,
   usePropertyEditDispatch,
@@ -270,28 +256,14 @@ import { useViewCommands } from './shell/useViewCommands';
 import { setShellLocked } from './shell/useShell';
 import { useFocusCamera } from './map/useFocusCamera';
 import { useMapDisplayCommands } from './map/useMapDisplayCommands';
-import {
-  AppConfirmDialogs,
-  type PendingFeatureDelete,
-  type PendingVertexDelete,
-} from './shell/AppConfirmDialogs';
+import { AppConfirmDialogs } from './shell/AppConfirmDialogs';
+import { useFeatureDelete, useDeleteFunnel, useDeleteRequest, useResolveDeleteImpact } from './useDeleteFlow';
 import { useKeyboardHolders, useKeyboardOwnership } from './shell/useKeyboardOwnership';
 import { ActiveFeatureMarker, SessionModeMarker } from './e2e/AppStateMarkers';
 
 // 文書のルート。保存と読み込みの対象と同じ {@link DomainProject}。追加・分割などのツールは型引数で
 // 受け取り、中身には触れない。
 type DomainRoot = DomainProject;
-
-function deleteWouldLoseHeldDrawing(
-  before: SessionStore<DomainRoot>,
-  featureId: FeatureId,
-  command: Command<DomainRoot>,
-  held: HeldDrawingTarget | null,
-  drawing: ReturnType<typeof readProjectDrawing>,
-): boolean {
-  return held !== null && deleteTargetsHeldDrawing(featureId, held, before.activeTool, drawing) &&
-    projectedHeldDrawingLoss({ ...before, domain: command.execute(before.domain).state }, held);
-}
 
 export function App(): JSX.Element {
   // ストアが選択の見直しなどで参照する、現在のルートへの参照。ストアを作成する時点ではストア自身を
@@ -1233,24 +1205,6 @@ export function App(): JSX.Element {
     [store, sharedMint],
   );
 
-  // 確認を待っている地物の削除。Delete キー・右クリック・右サイドバーのどの経路も、同じ
-  // `DeleteConfirmDialog` を通す。
-  const [pendingDelete, setPendingDelete] = useState<PendingFeatureDelete | null>(null);
-  /** 影響の集計は下で定義するので、ref で参照する。 */
-  const resolveDeleteImpactRef = useRef<((featureId: FeatureId) => DeleteImpactView) | null>(
-    null,
-  );
-
-  /** いまの年の地物の名前。存在しなければ null、名前が無ければ ID。 */
-  const featureNameOf = useCallback(
-    (featureId: FeatureId): string | null => {
-      const s = store.getState();
-      const feature = featureByIdAt(s.domain, s.currentTime, featureId);
-      return feature !== undefined ? featureDisplayName(feature) : null;
-    },
-    [store],
-  );
-
   /** この 2 つの入口だけ、確定で右サイドバーの入力を失うかを先に見る。 */
   const commitWithPropertyDraftCheck = useCallback((
     command: Command<DomainRoot> & Partial<Pick<DeleteFeatureCommand, 'allYearsDeleteTarget'>>,
@@ -1311,182 +1265,17 @@ export function App(): JSX.Element {
     commit();
   }, [store, propertyDraftStatus, calendar, statusMessageStore, recordCommand]);
 
-  /** 確認が済んだ削除を、1 回の取り消しの単位として記録する。対象がもう無ければ何もしない。 */
-  const commitFeatureDelete = useCallback(
-    (featureId: FeatureId): void => {
-      const before = store.getState();
-      if (before.refuseEditDuringLoad()) return;
-      const name = featureNameOf(featureId);
-      // 壊れた記録では構築が投げることがある。形を無くす確定と同じ断りを状態行に出す。
-      const built = tryCreateDeleteFeatureCommandForRoot(before.domain, featureId);
-      if (built.kind === 'absent') return;
-      if (built.kind === 'refused') {
-        statusMessageStore.failure(built.message);
-        return;
-      }
-      const command = built.command;
-      const proceed = (): void => {
-        commitWithPropertyDraftCheck(command, before.currentTime, () => {
-          statusMessageStore.success(RESULT_STRINGS.deleted(name));
-        });
-      };
-      // 削除する地物を対象にしているツールだけに聞く。承認後も下書きは確定まで残す。
-      if (deleteWouldLoseHeldDrawing(before, featureId, command, endHereDrawingTarget.current, readProjectDrawing(store))) {
-        before.runAfterDraftSettled(() => {
-          // コマンドは頼まれた時点の記録に対するもの。ツールの確認を待つ間に記録が変わっていたら
-          // 適用しない。
-          if (deferredIntentStillCurrent(before, store.getState(),
-            () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext), calendar)) proceed();
-        }, true, 'action', true);
-      } else proceed();
-    },
-    [store, calendar, commitWithPropertyDraftCheck, featureNameOf, statusMessageStore],
+  const {
+    pendingDelete, setPendingDelete, commitFeatureDelete, requestFeatureDelete, featureNameOf, resolveDeleteImpactRef,
+  } = useFeatureDelete(store, calendar, propertyDraftStatus, statusMessageStore, endHereDrawingTarget, commitWithPropertyDraftCheck);
+  // 重なりの解決は他の編集と共通の状態へ渡す。
+  const openDeleteConflict = useCallback((pending: ConflictPending) => setConflictState(pending), []);
+  const runDeleteFunnel = useDeleteFunnel(
+    store, recordCommit, askBeforeToolCommit, startEditProcess, vertexDeleteBinding,
+    openDeleteConflict, requestFeatureDelete, announceEditRejectionRef, announceResult,
   );
-
-  /**
-   * 確認を待っている頂点の削除。残りの頂点では形が成り立たなくなると、地物ごと消えるので確認を
-   * 出す。
-   */
-  const [pendingVertexDelete, setPendingVertexDelete] = useState<PendingVertexDelete | null>(null);
-
-  const runDeleteFunnel = useCallback(
-    (selection: EditDeleteSelection): void => {
-      runEditDelete<DomainRoot>(selection, {
-        getRoot: () => store.getState().domain,
-        getTime: () => store.getState().currentTime,
-        startProcess: (proposal, onFinished) => startEditProcess(vertexDeleteBinding, proposal, onFinished),
-        recordCommit: (result, preference) => {
-          const commit = () => { recordCommit(result, preference, store.getState().currentTime); };
-          // 形として成り立たず地物が居なくなる削除は、その地物に入力があれば記録の前に聞く。
-          if (!askBeforeToolCommit(result, commit)) commit();
-        },
-        openConflict: (result, proposal, preference, clearVertexOwner, carriedIn) => {
-          if (result.status !== PROCESS_STATUS.ConflictsPending) return;
-          setConflictState({
-            pending: result,
-            applyResolutionsWithProgress: vertexDeleteBinding.applyResolutionsWithProgressFor(proposal),
-            captureCurrent: captureCurrentFor(store),
-            pausedTool: false,
-            drawnShape: false,
-            // 止まった時点の年を控える。確定するときの年ではなく、提案と同じ年で配色し直すため。
-            anchorTime: store.getState().currentTime,
-            ...(preference !== undefined ? { preference } : {}),
-            // 頂点だけが消えて地物が残るときは、確定で選択を外す持ち主を控える。
-            ...(clearVertexOwner !== undefined ? { clearVertexOwner } : {}),
-            // より新しい年の記録にも効く削除は、確定の文の前に、どの年まで効いたかを添える。
-            resolvedNote: (after, done) => {
-              const carried = carriedIn?.(after);
-              return carried === undefined
-                ? done
-                : APP_STRINGS.vertexDeleteCarriedForwardSentence(
-                    formatTimePoint(carried.from),
-                    formatTimePoint(carried.to),
-                    carried.anchorCount,
-                  );
-            },
-          });
-        },
-        clearVertexSelection: (featureId) =>
-          store.getState().replaceVertexSelection(featureId, []),
-        deleteFeatureAllAnchors: (featureId) => {
-          // 確認を出す前に、対象があるかを確かめる。無ければ確認も出さない。
-          const built = tryCreateDeleteFeatureCommandForRoot(store.getState().domain, featureId);
-          if (built.kind === 'absent') return;
-          if (built.kind === 'refused') {
-            statusMessageStore.failure(built.message);
-            return;
-          }
-          const command = built.command;
-          const view = resolveDeleteImpactRef.current?.(featureId);
-          if (view === undefined) return;
-          const before = store.getState();
-          const drawing = readProjectDrawing(store);
-          const draft = propertyDraftStatus.readReplacementDraft();
-          const onChanged = () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext);
-          const held = endHereDrawingTarget.current;
-          const heldDrawing = deleteWouldLoseHeldDrawing(before, featureId, command, held, drawing);
-          setPendingDelete({ featureId, name: featureNameOf(featureId), view, approve: () => {
-            if (!heldDrawing) {
-              commitFeatureDelete(featureId);
-              return;
-            }
-            if (!deferredIntentStillCurrent(before, store.getState(), onChanged, calendar)) return;
-            if (drawingReplacedWhileWaiting(drawing, readProjectDrawing(store)) ||
-                propertyDraftStatus.readReplacementDraft() !== draft) {
-              onChanged();
-              return;
-            }
-            commitFeatureDelete(featureId);
-          } });
-        },
-        // 頂点の削除が穴・飛び地の検査で断られたら、理由を状態行へ出す。
-        onRejected: (rejected) => announceEditRejectionRef.current?.(rejected),
-        // より新しい年の錨にも効いた削除は、どの年まで効いたかを知らせる。
-        onCarriedForward: (carried) =>
-          announceResult(
-            APP_STRINGS.vertexDeleteCarriedForward(
-              formatTimePoint(carried.from),
-              formatTimePoint(carried.to),
-              carried.anchorCount,
-            ),
-          ),
-      });
-    },
-    [store, recordCommit, askBeforeToolCommit, startEditProcess, vertexDeleteBinding, featureNameOf, commitFeatureDelete, propertyDraftStatus, calendar, statusMessageStore, announceResult],
-  );
-
-  /**
-   * 削除の入口（Delete キー・編集メニュー・右クリック）。頂点を選んでいるときは確認を挟む。
-   * 地物だけのときは、`deleteFeatureAllAnchors` が影響の一覧を出すので、そのまま渡す。
-   */
-  const requestDelete = useCallback(
-    (selection: EditDeleteSelection): void => {
-      // 確認の板を出してから読み込みが終わると、新しい書類へ効く。板を出す前に断る。
-      if (store.getState().refuseEditDuringLoad()) return;
-      // 年を動かしても選択は保つので、この年に存在しない地物を選んでいることがある。
-      // そのときは理由を言って止める。頂点の選択は年を動かすと外れるので、頂点の削除は通す。
-      if (!isVertexDeleteSelection(selection)) {
-        const s = store.getState();
-        const absent = absentSelectionAt(s.domain, selection.activeFeature, s.currentTime, calendar);
-        if (absent !== null) {
-          statusMessageStore.failure(
-            APP_STRINGS.deleteRefusedAbsent(absent.name, formatTimePoint(s.currentTime)),
-          );
-          return;
-        }
-      }
-      if (isVertexDeleteSelection(selection)) {
-        const plan = buildVertexDeletePlan(
-          { getRoot: () => store.getState().domain, getTime: () => store.getState().currentTime },
-          { ownerFeatureId: selection.vertexOwner, vertexIds: selection.vertexIds },
-        );
-        if (plan === null) return;
-        if (plan.kind === 'refused') {
-          // 3 つ以上の面情報が集まる点は消さない（仮決定 28）。確認の板を出す前に理由を言う。
-          statusMessageStore.failure(plan.message);
-          return;
-        }
-        const s = store.getState();
-        setPendingVertexDelete({
-          selection,
-          at: s.currentTime,
-          wholeFeature: plan.kind === 'delete-feature',
-          shapeKept: plan.kind === 'survive' && plan.shapeKept,
-          reappearsAt:
-            plan.kind === 'delete-feature'
-              ? reappearsAfterSliceDelete(s.domain, plan.featureId, s.currentTime, calendar)
-              : null,
-          emptiedNotice:
-            plan.kind === 'delete-feature'
-              ? sliceDeleteEmptiedNotice(s.domain, plan.featureId, s.currentTime, calendar)
-              : [],
-        });
-        return;
-      }
-      runDeleteFunnel(selection);
-    },
-    [runDeleteFunnel, store, statusMessageStore, calendar],
-  );
+  const { pendingVertexDelete, setPendingVertexDelete, requestDelete } =
+    useDeleteRequest(store, calendar, statusMessageStore, runDeleteFunnel);
 
   useEffect(() => {
     const deleteSelected = (): void => {
@@ -1610,26 +1399,7 @@ export function App(): JSX.Element {
   } | null>(null);
   const reparentOpenNonceRef = useRef(0);
 
-  /**
-   * 「すべての年から削除」の前に見せる影響の一覧。確定と同じコマンドの結果から数える。
-   * 全部の錨を調べるので、押したときに 1 度だけ呼ぶ。
-   */
-  const resolveDeleteImpactFor = useCallback(
-    (featureId: FeatureId): DeleteImpactView => {
-      const s = store.getState();
-      return buildDeleteImpactView({
-        ...forecastDeleteForRoot(s.domain, featureId),
-        targetName: featureNameOf(featureId) ?? idToString(featureId),
-        nameOf: (id) => {
-          const feature = featureByIdAt(s.domain, s.currentTime, id);
-          return feature !== undefined ? featureDisplayName(feature) : recordedNameOf(id) ?? null;
-        },
-      });
-    },
-    [store, featureNameOf, recordedNameOf],
-  );
-  // 上の漏斗から呼べるようにする（宣言の順を入れ替えずに済ませる）。
-  resolveDeleteImpactRef.current = resolveDeleteImpactFor;
+  const resolveDeleteImpactFor = useResolveDeleteImpact(store, featureNameOf, recordedNameOf, resolveDeleteImpactRef);
 
   /** メニューや右サイドバーから選択やツールを変える前に、両方の確認を済ませる。 */
   const selectMenuFeature = useCallback((featureId: FeatureId, tool?: ToolId, reparentChoice: ReparentChoice | null = null): void => {

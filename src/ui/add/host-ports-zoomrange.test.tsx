@@ -1,15 +1,14 @@
-// REGRESSION (bughunt: ズーム上限/下限の設定変更が現在のカメラ zoom を再クランプしない).
+// A ズーム上限/下限 settings change re-clamps the current camera zoom at once.
 //
-// ROOT CAUSE the fix closes: a zoomMax/zoomMin settings change reached the host's
-// setZoomRange (supplyZoomRange → ports.setZoomRange), but the host only forwarded
-// it to the renderer, which merely stored the new range without re-clamping the LIVE
-// camera. So after zooming to 50× and lowering the max to 10× in settings, the map
-// kept rendering at 50× until the NEXT wheel notch finally clamped it — the settings
-// change did not take effect at once (FR-10 / FR-109 即時反映 違反), and the U16 store
-// zoom truth (mirrored via onCameraChange) stayed at the stale 50×.
+// A zoomMax/zoomMin settings change reaches the host's setZoomRange
+// (supplyZoomRange → ports.setZoomRange), and the host forwards it to the renderer,
+// which re-clamps the LIVE camera inside setZoomRange. Storing the new range without
+// re-clamping would leave the map rendering at 50× after zooming to 50× and lowering
+// the max to 10× in settings, until the NEXT wheel notch finally clamped it — the
+// settings change would not take effect at once (FR-10 / FR-109 即時反映), and the
+// U16 store zoom truth (mirrored via onCameraChange) would stay at the stale 50×.
 //
-// The fix: the renderer re-clamps its live camera inside setZoomRange, and the host
-// detects that re-clamp (getCamera diff) to RE-PAINT and fire onCameraChange — the
+// The host detects that re-clamp (getCamera diff) to RE-PAINT and fire onCameraChange — the
 // SAME single store-mirror path the wheel/pan use. This test drives the REAL
 // createAddHostPorts (with a stubbed 2D context, since jsdom has none) and asserts
 // that lowering the max below the live zoom both repaints AND notifies with the

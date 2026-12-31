@@ -167,7 +167,7 @@ describe('穴を斜めに横切る線の切り口は、片の頂点と同じ点�
         if (!nodes.has(keyOf(cut.coordinate))) missing.push(`${String(i)}: ${keyOf(cut.coordinate)}`);
       }
     }
-    // 線はどれも穴を 2 回横切る。直す前はこのうち 12 点が片の頂点から 1 格子ずれていた。
+    // 線はどれも穴を 2 回横切る。切り口が片の頂点から 1 格子ずれると、ここに残る。
     expect(holeCuts).toBe(80);
     expect(missing).toEqual([]);
   });
@@ -176,7 +176,7 @@ describe('穴を斜めに横切る線の切り口は、片の頂点と同じ点�
     const root0 = seededRoot();
     const sea = featuresAt(root0, BEFORE).find((f) => f.id === SEA) as LeafFeature;
     const store = verticesAt(root0, BEFORE);
-    // 直す前に切り口が 1 格子ずれた線（再検証の例: (6.4909483, 6.4999767) と (…484, …767)）。
+    // 切り口が 1 格子ずれやすい線（例: (6.4909483, 6.4999767) と (…484, …767)）。
     const line = createOpenKnifeLine([c(-1.0026, -1.1958), c(11.1514, 11.2862)]);
     const result = executeSplit(sea, store, line);
     expect(result).toBeDefined();
@@ -243,7 +243,7 @@ describe('片の頂点が無い切り口は黙って捨てずに断る', () => {
         nextRingId: () => asRingId(`nr-${String(n++)}`),
       },
     });
-    // 直す前の作り方で起きていた形を再現する: 切り口を 1 格子ずらす。
+    // 切り口が 1 格子ずれた形を作る: 切り口を 1 格子ずらす。
     const shifted = {
       ...split,
       sharedEdgeCuts: split.sharedEdgeCuts.map((cut) => ({

@@ -1,5 +1,5 @@
-// a11y unit test: the shared tablist arrow-key math (第5次バグハント MEDIUM /
-// a11y). Verifies previous/next stepping, end wrapping, and the null result for
+// a11y unit test: the shared tablist arrow-key math. Verifies previous/next
+// stepping, end wrapping, and the null result for
 // non-arrow keys (so the caller leaves them alone).
 
 import { describe, expect, it } from 'vitest';

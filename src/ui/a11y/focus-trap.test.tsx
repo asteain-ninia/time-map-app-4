@@ -1,5 +1,5 @@
-// a11y unit test (jsdom): the shared modal keydown helper (第5次バグハント
-// MEDIUM / a11y). Verifies Esc calls onClose and Tab / Shift+Tab wrap focus at the
+// a11y unit test (jsdom): the shared modal keydown helper. Verifies Esc calls
+// onClose and Tab / Shift+Tab wrap focus at the
 // ends of the dialog's focusable ring so it never escapes to the背面.
 
 import { useRef } from 'react';
@@ -84,9 +84,9 @@ describe('useModalKeydown (shared modal a11y)', () => {
     expect(document.activeElement).toBe(mid);
   });
 
-  // 回帰 (bughunt review #4): on mount the dialog ROOT (tabIndex=-1) holds focus, so it
-  // is NOT in the focusable ring. The wrap branches only fire on active===first/last, so
-  // the FIRST key being Shift+Tab used to fall through to the browser default and escape
+  // On mount the dialog ROOT (tabIndex=-1) holds focus, so it is NOT in the
+  // focusable ring. The wrap branches only fire on active===first/last, so if the
+  // FIRST key being Shift+Tab falls through to the browser default it escapes
   // to the背面. When focus is on the root, Tab must land on `first` and Shift+Tab on
   // `last` — both trapped inside the dialog.
   it('Shift+Tab from the focused root wraps to the last (no escape to背面)', () => {

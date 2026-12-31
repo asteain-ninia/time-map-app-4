@@ -1,5 +1,5 @@
 // 一覧のその場の名前・種別の欄（`FeatureLedger` の `InlineInput`）は、日本語変換を確定する Enter で
-// 保存せず、変換を取り消す Escape でやめない（検証の指摘 D1。素性欄の 3 欄と同じ守り）。
+// 保存せず、変換を取り消す Escape でやめない（素性欄の 3 欄と同じ守り）。
 //
 //   npx vitest run src/ui/discovery/InlineInput.test.tsx
 

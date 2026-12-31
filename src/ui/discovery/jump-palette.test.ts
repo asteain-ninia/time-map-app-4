@@ -175,7 +175,7 @@ describe('検索して移動 — 規則 5（12 件で打ち切る）', () => {
       outOfTimelineLabel: (y) => String(y),
       moreLabel: (n) => `ほかに ${String(n)} 件（Enter で一覧を表示）`,
     });
-    // **「ほかに n 件」は本物の候補である**（手直し C3）。12 件＋最終行の 13 件で、
+    // **「ほかに n 件」は本物の候補である**。12 件＋最終行の 13 件で、
     // 最終行は打った語を持っている（Enter で一覧の絞り込みへ渡すため）。
     expect(result).toHaveLength(JUMP_MAX_CANDIDATES + 1);
     const last = result[result.length - 1];

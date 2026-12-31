@@ -1,15 +1,14 @@
-// REGRESSION (bughunt: 追加(Add)/ナイフ(Knife)描画中は中ボタンパンとホイールズームが
-// 効かない).
+// 追加(Add)/ナイフ(Knife)描画中も中ボタンパンとホイールズームが効く。
 //
-// ROOT CAUSE the fix closes: while an add is in its Drawing phase, the controller
-// mounts a full-surface input bridge ABOVE the map (教訓 5.14). It captured pointer
-// events to place vertices, but it only handled onPointerDown / onPointerMove — it
-// never forwarded the WHEEL or the MIDDLE-button pointer events to the live U40
-// PointerDispatcher (whose DOM listeners are on the BACKGROUND map-input-layer, a
-// sibling the overlay shadows). So during drawing 中ボタンパン / ホイールズーム died,
-// even though the dispatcher's own unit tests (which call it directly, no overlay)
-// stayed green. The dispatcher is now reached THROUGH an injected `mapCameraInput`
-// port the bridge forwards the camera-only events to.
+// While an add is in its Drawing phase, the controller mounts a full-surface input
+// bridge ABOVE the map (教訓 5.14). The bridge captures pointer events to place
+// vertices, and it must also forward the WHEEL and the MIDDLE-button pointer events
+// to the live U40 PointerDispatcher (whose DOM listeners are on the BACKGROUND
+// map-input-layer, a sibling the overlay shadows). Handling only onPointerDown /
+// onPointerMove would kill 中ボタンパン / ホイールズーム during drawing, even though
+// the dispatcher's own unit tests (which call it directly, no overlay) stay green.
+// The dispatcher is reached THROUGH an injected `mapCameraInput` port the bridge
+// forwards the camera-only events to.
 //
 // This behavioural test mounts the REAL AddToolController with a SPY camera port,
 // enters the drawing phase through the production component graph, and asserts the

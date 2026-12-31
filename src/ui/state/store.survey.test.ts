@@ -238,7 +238,7 @@ describe('survey slice never touches the persisted truth (非保存 UI display)'
   });
 });
 
-// --- 増分 8C の手直し（反証 #2）: 消した線を戻す覚えと、それを捨てる契機 ----------------
+// --- 消した線を戻す覚えと、それを捨てる契機 ------------------------------------------
 
 describe('surveyRestoreRemovedLine — 直前に消した線を戻す（増分 8C の手直し）', () => {
   /** 線を 2 本測ってから 1 本目を消した状態。 */

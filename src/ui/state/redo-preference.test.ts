@@ -1,4 +1,4 @@
-// 第6波 redo-drops-selection-preference: a redo must recover the selection
+// A redo must recover the selection
 // preference (次対象昇格) the original commit promoted. The registry remembers
 // the preference by command and hands it back for the command a redo re-applies,
 // so runRedo can forward it to applyUndoRedoResult and the promoted feature is

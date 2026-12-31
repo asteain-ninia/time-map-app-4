@@ -1,7 +1,7 @@
 // U23 — CROSS-LAYER INTEGRATION test (受け入れ基準 1 / 6 / 7).
 //
 // The other U23 tests cover the domain core and the hook in isolation. THIS test
-// is the layer-crossing verification the lens flagged as missing: it mounts the
+// is the layer-crossing verification: it mounts the
 // REAL shell chrome (AppShell + Toolbar) together with the REAL AddToolController
 // over ONE session store, and drives the whole add flow through the actual UI —
 // toolbar tool selection, the map-input layer, the complete button, the property
@@ -11,7 +11,7 @@
 //     and SAVE triggers are wired and fire — 教訓 5.7);
 //   - 受け入れ基準 7: the property-form SAVE actually invokes the injected U13
 //     process-start adapter (a logic method existing but never called from the UI
-//     is caught here as a regression);
+//     is caught here);
 //   - 受け入れ基準 6: the transient session is discarded on EVERY exit path —
 //     cancel→re-start, save(commit)→re-start, tool switch, mode switch — and the
 //     provisional render batch is pushed to the render sink and cleared on discard
@@ -107,7 +107,7 @@ interface Harness {
   readonly startProcess: ReturnType<typeof vi.fn>;
   readonly drawCalls: { primitives: readonly unknown[] }[];
   readonly proposals: AddProposal[];
-  /** 増分 3: 確定のたびにホストへ渡る「確定したものの素性」（共有した頂点の数）。 */
+  /** 確定のたびにホストへ渡る「確定したものの素性」（共有した頂点の数）。 */
   readonly committedInfo: ({ readonly sharedVertexCount: number } | undefined)[];
 }
 
@@ -120,7 +120,7 @@ function mountApp(
     readonly onDrawingChange?: (drawing: boolean) => void;
     readonly onPendingNavigationLost?: AddToolControllerProps<S>['onPendingNavigationLost'];
     readonly onFocusSelection?: () => void;
-    /** 確認の板の開閉を受ける口（増分 5 の手直し A3 / A4）。 */
+    /** 確認の板の開閉を受ける口。 */
     readonly onModalChange?: (open: boolean) => void;
     /** 記録の処理を始める関数（既定は、その場で終える）。 */
     readonly startProcessWithProgress?: AddToolControllerProps<S>['startProcessWithProgress'];
@@ -156,8 +156,8 @@ function mountApp(
   let v = 0;
   let r = 0;
 
-  // 増分 3: 道具のバー（確定・やめる・1 つ戻す・吸着 ▾）は **オプションバー**へ、確定後の素性入力は
-  // **素性欄の位置**へ移動した。実アプリと同じコンテナを用意し、接続を含めてテストする。
+  // 道具のバー（確定・やめる・1 つ戻す・吸着 ▾）は **オプションバー**に、確定後の素性入力は
+  // **素性欄の位置**にある。実アプリと同じコンテナを用意し、接続を含めてテストする。
   const optionBar = new OptionBarStore();
   const addDraft = new AddDraftStore();
 
@@ -487,7 +487,7 @@ describe('U23 integration: U13 rejection surfaces a Japanese message (FR-115)', 
   });
 });
 
-// bughunt3 H2 — Ctrl+Z must NOT double-fire during add drawing. Mounts the REAL
+// Ctrl+Z must NOT double-fire during add drawing. Mounts the REAL
 // production graph (AppShell wiring useShortcuts + the AddToolController) over ONE
 // store, with the host derivation (suspended = addDrawing) the App uses, plus a live
 // EditUndo handler on the SAME registry the shell dispatches. The empirically-verified
@@ -570,12 +570,12 @@ describe('U23 bughunt3 (H2): Ctrl+Z does NOT double-fire while drawing', () => {
   });
 });
 
-// バグハント第11波 #3/#6 — the controller's OWN window keydown listener (Escape /
+// The controller's OWN window keydown listener (Escape /
 // Ctrl+Z, live while drawing) MUST honour the SAME focus guard the global dispatcher
 // does (教訓 5.13 single predicate). The timeline year field (YearMonthDayInput) and
 // sidebar inputs are live at all times even while the add tool draws; a Ctrl+Z / Escape
 // with a text input focused must edit the TEXT natively, NOT undo a draft vertex (#3)
-// or cancel the whole add (#6). A non-editable focus still cancels / undoes as before.
+// or cancel the whole add (#6). A non-editable focus still cancels / undoes.
 describe('U23 バグハント第11波 (#3/#6): focus guard on the drawing keydown listener', () => {
   function focusedInput(type = 'text'): HTMLInputElement {
     const input = document.createElement('input');
@@ -615,8 +615,8 @@ describe('U23 バグハント第11波 (#3/#6): focus guard on the drawing keydow
   it('点を打っている局面では、関係の無い欄の中の Escape を道具が受けない（B401）', () => {
     // 名前を入力する場面の Escape はツールが受け取る（A2。下の素性入力の節）。一方、点を
     // 配置している場面で右の欄や一覧の絞り込み欄に入って Escape を押したときは、その欄から抜ける
-    // 操作であり、描きかけを捨てる操作ではない。分割・穴あけは以前からそうなっていたが、追加だけが
-    // 受け取っていた（入力途中の内容がある欄では余計な確認が出て、ない欄では通知なしに消えた）。
+    // 操作であり、描きかけを捨てる操作ではない。分割・穴あけと同じく、追加も受け取らない
+    // （受け取ると、入力途中の内容がある欄では余計な確認が出て、ない欄では通知なしに消える）。
     mountApp();
     drawTwoVertices();
     for (const input of [focusedInputWith({ type: 'text' }), focusedInputWith({ type: 'text', pristine: true })]) {
@@ -664,7 +664,7 @@ describe('U23 バグハント第11波 (#3/#6): focus guard on the drawing keydow
   });
 });
 
-// --- 増分 3: オプションバーへの押し込みと「新規の姿」-------------------------
+// --- オプションバーへの押し込みと「新規の姿」--------------------------------
 
 describe('U23 integration: 道具の帯（設計書 §C.4 / 増分 3）', () => {
   it('道具を構えると、道具名・対象・次の一手・確定が帯に出る', () => {
@@ -793,7 +793,7 @@ describe('U23 integration: 確定したことを状態行へ伝える（増分 3
   });
 });
 
-// --- 増分 3 の手直し: 局面に応じた帯（C2 / C3）と、保存後の待機（D3）と、
+// --- 局面に応じた帯（C2 / C3）と、保存後の待機（D3）と、
 //     カーソル移動のまとめ（D9）----------------------------------------------
 
 describe('U23 手直し: 局面に応じた帯（C2 / C3）', () => {
@@ -1187,7 +1187,7 @@ describe('U23 手直し: 置く動作は、予約されたカーソル移動よ�
   });
 });
 
-// --- 2 回目の手直し D1: 年が動く / 一覧で選び直す（設計書 §D.2）------------------
+// --- D1: 年が動く / 一覧で選び直す（設計書 §D.2）-----------------------------
 //
 // どちらも作図の外側で起きる遷移で、打ちかけの下書きはその年・その選択のもとで打たれて
 // いる。閾値は **確定できる点数** ―― それ以上なら聞き、それ未満なら報せて片付ける。
@@ -1222,8 +1222,9 @@ describe('U23 手直し 2 回目 D1: 年が動いたときの下書き', () => {
   });
 
   it('**板に答えるまで年は動かない**（2026-09-07 の手直し。教訓 5.71）', () => {
-    // 旧版は年が変わったあとに確認していたので、板の後ろでは **もう新しい年の地図**が見えていた
-    // （「続ける」で戻るので、画面が一度誤った状態を表示してから訂正する形になっていた）。
+    // 年が変わったあとに確認すると、板の後ろでは **もう新しい年の地図**が見えてしまう
+    // （「続ける」で戻るので、画面が一度誤った状態を表示してから訂正する形になる）。
+    // だから板に答えるまで年は動かさない。
     const h = mountApp();
     selectTool('tool-add.area');
     clickMap(0, 0);
@@ -1410,16 +1411,16 @@ describe('U23 手直し 2 回目 D1: 一覧で別の地物を選んだときの�
 // A2 / A3: 素性入力の局面でも Escape が効く／道具の持ち替えと鍵で黙って捨てない
 // ============================================================================
 //
-// 増分 5 の手直し A2・A3（バグ狩り #3 / 設計書 §D.4・§D.7）。
+// A2・A3（設計書 §D.4・§D.7）。
 //
-// **A2**: Escape のリスナーは `Drawing` の局面にしか居なかった。形を確定して名前を
-// 打つ局面（`PropertyForm`）では **道具も大域も Escape を受けない** ―― 大域の側は
-// 焦点が入力欄にあると `focus-guard` が降りるからである。押しても何も起きないので、
-// §D.4 の「連打すれば必ず素の状態に戻る」が、いちばん抜けにくい局面で破れていた。
+// **A2**: Escape のリスナーは `Drawing` の局面だけでなく、形を確定して名前を打つ
+// 局面（`PropertyForm`）にも要る。大域の側は焦点が入力欄にあると `focus-guard` が
+// 降りるので、道具が受けないと **押しても何も起きない** ―― §D.4 の「連打すれば必ず
+// 素の状態に戻る」が、いちばん抜けにくい局面で破れる。
 //
-// **A3**: 道具を持ち替える・鍵を閉じる、のどちらでも、確定できる点数まで打った下書きが
-// **黙って消えていた**。年や一覧の選択と同じ扱い（＝作図の外側で起きた遷移なので 1 度
-// 聞く）にする。「このままにする」を選べば道具（と鍵）を元へ戻す。
+// **A3**: 道具を持ち替える・鍵を閉じる、のどちらでも、確定できる点数まで打った下書きを
+// **黙って消してはならない**。年や一覧の選択と同じ扱い（＝作図の外側で起きた遷移なので
+// 1 度聞く）にする。「このままにする」を選べば道具（と鍵）を元へ戻す。
 
 /** 面を 3 点まで打つ（＝確定できる量の打ちかけ）。 */
 function drawCompletableFace(): void {
@@ -1702,10 +1703,10 @@ describe('U23 手直し A3: 道具の持ち替えと鍵でも、黙って捨て�
   });
 
   it('編集の道具へ移った板の裏でも、下書きは生きていて入力層も残る', () => {
-    // **入力層を外すのは鍵を閉じたときだけ**である（実装したときに決めた。2026-09-06）。
+    // **入力層を外すのは鍵を閉じたときだけ**である。
     // 「道具を構えているか」で外すと、板が出ているあいだ `activeKind` が一時的に null に
-    // なるので **確認に答えるまで地図が死ぬ** ―― 実データの探索で、面の道具が押されて
-    // いるのに入力層がどこにも無い状態を踏んだ。板は `role="alertdialog"` の本物の
+    // なるので **確認に答えるまで地図が死ぬ**（面の道具が押されているのに入力層が
+    // どこにも無い状態になる）。板は `role="alertdialog"` の本物の
     // モーダルとして数えているので、打鍵は板のものである。
     mountApp();
     drawCompletableFace();

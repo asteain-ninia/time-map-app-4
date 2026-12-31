@@ -1,17 +1,17 @@
 // S7 出界図 結線 — the renderer host must display the LOADED PROJECT base map (the
 // feature-aligned user image) instead of the bundled preset, resolving preset-vs-user
 // through the domain's single `resolveDisplayedBasemap` decision and decoding the retained
-// bytes exactly ONCE per distinct byte array (二重デコード回避). This is the root fix for
-// the実機 report「海岸線と地物が南北にズレる」: the preset SVG normalized land to a
-// different height than the project image, so features drew shifted.
+// bytes exactly ONCE per distinct byte array (二重デコード回避). This keeps the
+// coastline and features aligned north-south: normalizing the preset SVG land to a
+// different height than the project image would draw features shifted.
 //
-// RACE COVERAGE (Codex review #1/#2/#4): the decode is async while the desired base map
+// RACE COVERAGE: the decode is async while the desired base map
 // can change mid-flight (load A → load B, load → 新規, and the bytes-forwarded-BEFORE-
 // domain-reflect window where the getter briefly pairs B's bytes with A's source/meta).
 // The host separates the decode cache (bytes → image) from the display-placement key
 // {kind, source, bytesId, meta} and re-checks the LIVE desired key when a decode resolves,
-// so a stale resolution can never pin a wrong meta (#1) or paint over a newer applied
-// map (#2). Deferred decode promises drive those races deterministically here.
+// so a stale resolution can never pin a wrong meta or paint over a newer applied
+// map. Deferred decode promises drive those races deterministically here.
 //
 // The decoder + preset loader are injected (jsdom has no real `createImageBitmap` and
 // never fires <img> load events); the FakeContext2D records WHICH image `drawImage`

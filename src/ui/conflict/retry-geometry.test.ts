@@ -1,4 +1,4 @@
-// U13 の順序依存を実際の差分・面積検算で反証する小さなテストデータ。地図ファイルの実装経路を
+// U13 の順序依存を実際の差分・面積検算で確かめる小さなテストデータ。地図ファイルの実装経路を
 // 再現したとは扱わない（頂点の溶接・履歴の確定はこのデータの対象外）。
 import { immediateSteps } from '../../test-support/immediate-steps';
 import { expect, it } from 'vitest';

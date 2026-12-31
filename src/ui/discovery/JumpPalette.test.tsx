@@ -1,5 +1,5 @@
 // 地物へ跳ぶ欄（`JumpPalette`）は、日本語変換を確定する Enter で跳ばず、変換を取り消す Escape で
-// 閉じない（検証の指摘 D1。素性欄の 3 欄と同じ守り）。
+// 閉じない（素性欄の 3 欄と同じ守り）。
 //
 //   npx vitest run src/ui/discovery/JumpPalette.test.tsx
 

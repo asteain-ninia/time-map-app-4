@@ -11,11 +11,10 @@ import {
   PROPERTY_STRINGS,
   anchorDeleteImpactView,
   buildDeleteAnchorIntent,
-  type DeleteImpactView,
 } from '../property/index';
 import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 import type { FeatureId } from '../../domain/ids';
-import type { TimePoint } from '../../domain/time/time-point';
+import type { PendingFeatureDelete, PendingVertexDelete } from '../useDeleteFlow';
 import type { EditDeleteSelection } from '../vertex-delete';
 import type { StatusMessageStore } from './status-message';
 import type { KeyboardHolders } from './useKeyboardOwnership';
@@ -23,38 +22,6 @@ import { AnchorEditDialog } from '../property/AnchorEditDialog';
 import type { AnchorEditHost } from '../property/useAnchorEdit';
 import type { EndHereHost } from '../property/useEndHere';
 import type { HostAnchorIntervalDispatch } from '../property/usePropertyEditing';
-
-/** ［削除］の確認を開いている間に App が持つもの（地物と、押した瞬間に数えた影響）。 */
-export interface PendingFeatureDelete {
-  readonly featureId: FeatureId;
-  readonly name: string | null;
-  /**
-   * 押したときに 1 度だけ算出した影響。描画のたびに計算すると、ダイアログを開いている間、すべての
-   * 歴史の錨を調べ続ける。
-   */
-  readonly view: DeleteImpactView;
-  readonly approve: () => void;
-}
-
-/** 頂点を消す前の確認を開いている間に App が持つもの。 */
-export interface PendingVertexDelete {
-  readonly selection: EditDeleteSelection;
-  /** 削除する時点（いま見ている時点）。 */
-  readonly at: TimePoint;
-  /**
-   * この削除で、地物そのものが無くなるか。頂点が足りなくなるときだけ真。押したときに
-   * `buildVertexDeletePlan` で調べる。
-   */
-  readonly wholeFeature: boolean;
-  readonly shapeKept: boolean;
-  /**
-   * 地物が無くなるとき、より新しい年の記録で再び存在する年。消すのは、次の歴史の錨の
-   * 手前までである。
-   */
-  readonly reappearsAt: TimePoint | null;
-  /** 地物そのものが消えるとき、下位領域を全て失って自動で消える上位領域の予告文。無ければ空。 */
-  readonly emptiedNotice: readonly string[];
-}
 
 export interface AppConfirmDialogsProps {
   readonly pendingDelete: PendingFeatureDelete | null;

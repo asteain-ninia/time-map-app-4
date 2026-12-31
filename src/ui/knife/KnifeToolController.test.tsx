@@ -84,7 +84,7 @@ const committed: ProcessResult<S> = {
   command: noopCommand,
 };
 
-/** A U13 outcome that REJECTS the split (増分 5 の手直し B3 の断りの経路)。 */
+/** A U13 outcome that REJECTS the split (the refusal path). */
 const rejectedResult: ProcessResult<S> = {
   status: PROCESS_STATUS.Rejected,
   kind: 'time-violation',
@@ -213,12 +213,12 @@ function mountKnife(
   const featureAtPoint: FeatureAtPoint = (p) =>
     p.lon >= 0 && p.lon <= 10 && p.lat >= 0 && p.lat <= 10 ? TARGET_ID : null;
 
-  // **増分 5d: 確定の列はオプションバーの確定欄に出る**（地図の上には無い）。
+  // **確定の列はオプションバーの確定欄に出る**（地図の上には無い）。
   // だから帯そのものを一緒に載せないと、［分断線を確定］が DOM に現れない ――
   // これは検査の都合ではなく、**実物がそうなっている**ということである。
   const optionBar = new OptionBarStore();
-  // **司令塔の決定 (5): 非継承側の素性入力は右パネルの「新規の姿」で受ける**（設計書
-  // §B.5 の台帳 #9 / §C.2 の 27）。地図の中央の板（`knife-props` の中身）は消したので、
+  // **非継承側の素性入力は右パネルの「新規の姿」で受ける**（設計書
+  // §B.5 の台帳 #9 / §C.2 の 27）。地図の中央の板（`knife-props` の中身）は無いので、
   // **`AddDraftForm` を一緒に載せないと `add-property-form` が DOM に現れない** ――
   // これは検査の都合ではなく、**実物がそうなっている**（合成ルート `App.tsx` は
   // `addDraftStore` を 1 つ持ち、道具と右パネルの両方へ渡している）。渡さない形で
@@ -242,8 +242,8 @@ function mountKnife(
         screenToWorld={screenToWorld}
         featureAtPoint={featureAtPoint}
         drawSink={drawSink}
-        // 確定処理を 1 フレーム遅らせるインターフェースには **同期の実装**を注入する（増分 7 の項目 9
-        // の作法）。実機では rAF → setTimeout で遅らせるが、このテストで確認するのは「確定が通るか」
+        // 確定処理を 1 フレーム遅らせるインターフェースには **同期の実装**を注入する。
+        // 実機では rAF → setTimeout で遅らせるが、このテストで確認するのは「確定が通るか」
         // なので同期的に実行する。
         commitScheduler={
           extra.commitScheduler ??
@@ -612,7 +612,7 @@ describe('KnifeToolController — inheritor modal + save → U13 (受け入れ�
   });
 });
 
-// --- 司令塔の決定 (5): 非継承側の素性は **右パネルの「新規の姿」**で受ける -----------
+// --- 非継承側の素性は **右パネルの「新規の姿」**で受ける --------------------------
 //
 // 設計書 §B.5 の台帳 #9 / §C.2 の 27。地図の真ん中にダイアログを出すと、いま切った形の真上に重なり、切り口を
 // 見ながら名前を入れられない。
@@ -699,7 +699,7 @@ describe('KnifeToolController — 非継承側の素性は右パネルで受け�
   });
 });
 
-// --- 増分 5 の手直し B2: 確定したあとも道具を持ったまま ----------------------
+// --- 確定したあとも道具を持ったまま ------------------------------------------
 // 設計書 §D.2 の「道具の確定」の行は「道具は保つ（次の対象待ち）」である。続けて分けたいときに、ツールを選び
 // 直さなくてよいようにするため。ここが固定するのはツール側の動きだけである。
 
@@ -762,7 +762,7 @@ describe('KnifeToolController — 確定したあとも道具を持ったまま 
   });
 });
 
-// --- 増分 5 の手直し B3: 断り・対象欄・段階表示はオプションバーへ ---------------
+// --- 断り・対象欄・段階表示はオプションバーへ --------------------------------
 
 describe('KnifeToolController — 断りと対象欄はオプションバーが出す (増分 5 の手直し B3)', () => {
   it('断られたら、地図には押せる板を出さず、帯の「次の一手」に理由と［キャンセル］が出る', () => {
@@ -775,8 +775,8 @@ describe('KnifeToolController — 断りと対象欄はオプションバーが�
     fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
     fireEvent.submit(screen.getByTestId('add-property-form'));
 
-    // 地図側は **hidden の観測ミラー**だけ（旧版はここに pointer-events: auto の要素があって、
-    // 断りの表示が出ている間、地図のクリックを奪っていた＝K-2）。
+    // 地図側は **hidden の観測ミラー**だけ（ここに pointer-events: auto の要素があると、
+    // 断りの表示が出ている間、地図のクリックを奪う＝K-2）。
     const mirror = screen.getByTestId('knife-rejected');
     expect(mirror).not.toBeVisible();
     // 押せる［キャンセル］は帯の確定欄にある（地図の上には無い）。
@@ -871,8 +871,8 @@ describe('KnifeToolController — 断りと対象欄はオプションバーが�
   it('対象欄は道具が自分で押し込む ―― 掴む前は空、掴んだら名前と「手順 n/4」が出る', () => {
     const h = mountKnife();
     activateKnife(h.store);
-    // **まだ 1 度も対象を押していないので空**（バグ狩り #6: 旧版は一覧で選んだ地物の
-    // 名前が出ていた）。段階表示は「手順 1/4」＝これから対象を選ぶ。
+    // **まだ 1 度も対象を押していないので空**（一覧で選んだ地物の名前を出すと、
+    // 掴んでいない対象を掴んだように見える）。段階表示は「手順 1/4」＝これから対象を選ぶ。
     expect(h.optionBar.get().target).toEqual({ stage: KNIFE_STRINGS.stage(1), name: null });
 
     clickInput(5, 5);
@@ -951,8 +951,8 @@ describe('KnifeToolController — 一時状態全経路破棄 (受け入れ基�
     act(() => {
       fireEvent.keyDown(window, { key: 'Escape' });
     });
-    // **分断線 2 点は「確定できる点数」なので 1 度だけ聞く**（設計書 §D.4.1 の 3。
-    // 増分 5 の手直し 2 回目で足した段）。板が出ているあいだ点列はまだ生きている。
+    // **分断線 2 点は「確定できる点数」なので 1 度だけ聞く**（設計書 §D.4.1 の 3）。
+    // 板が出ているあいだ点列はまだ生きている。
     expect(screen.getByTestId('knife-draft-discard-confirm')).toBeInTheDocument();
     expect(screen.getByTestId('knife-cut-count').textContent).toBe('2');
     // 利用者自身の Escape で表示されたダイアログなので、もう一度の Escape は「捨てる」＝先へ進む
@@ -1092,17 +1092,18 @@ describe('KnifeToolController — 一時状態全経路破棄 (受け入れ基�
     act(() => fireEvent.keyDown(window, { key: 'Escape' })); // 1 段目
     expect(h.store.getState().activeFeature).toBe(OTHER);
     act(() => fireEvent.keyDown(window, { key: 'Escape' })); // 2 段目
-    // 昇格させた id と一致しないので触らない（旧版は clearSelection でここが null になった）。
+    // 昇格させた id と一致しないので触らない（clearSelection すると、利用者が選び直した
+    // 地物まで消えてここが null になる）。
     expect(h.store.getState().activeFeature).toBe(OTHER);
     h.unmount();
   });
 });
 
-// --- W3-B: キャンセル後の再アーム (ring-edit 8950639 と対称) ---------------------
+// --- W3-B: キャンセル後の再アーム (ring-edit と対称) -----------------------------
 //
 // CANCEL = ツールから出る. 対象選択の解除だけでは toolbar の aria-pressed が true のまま
 // セッションだけ武装解除された状態が残り、同じボタンをもう一度押すとストアの press-toggle
-// (tool → null) が走って「何も起きない」= 別ツールを経由しないと復活できなかった。
+// (tool → null) が走って「何も起きない」ことになる（別ツールを経由しないと復活できない）。
 // `setActiveTool(null)` に一本化して toolbar の押下状態と session の armed を単一真実源に
 // する (教訓 5.2 全経路で破棄 + 単一の真実源)。ring-edit と同じ規約。
 
@@ -1123,8 +1124,8 @@ describe('KnifeToolController — キャンセルはツール選択も解除し�
     // The toolbar's aria-pressed mirrors `activeTool`; it must NOT stay pressed.
     expect(h.store.getState().activeTool).toBeNull();
 
-    // Re-selecting the SAME tool re-arms a fresh session (the 実機 repro: the user
-    // pressed the same button again and nothing happened).
+    // Re-selecting the SAME tool re-arms a fresh session: pressing the same button
+    // again must bring the tool back.
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditKnife));
     expect(screen.getByTestId('knife-tool')).toBeInTheDocument();
     clickInput(5, 5);
@@ -1149,12 +1150,12 @@ describe('KnifeToolController — キャンセルはツール選択も解除し�
     h.unmount();
   });
 
-  // W3-AB fix-forward (レビュー LOW): while the U35 conflict modal is open the MODAL owns
-  // Escape (its own useModalKeydown → onConflictCancel → the host's reArmActiveTool). The
-  // tool-side Escape listener stayed live through ConflictPaused, so an Escape that missed
-  // the dialog's React handler ran `knife.cancel()` → `setActiveTool(null)` UNDER the still
-  // open modal; the later reArmActiveTool then read `activeTool === null` and toggled
-  // null→null, so the tool never came back after the conflict was resolved.
+  // W3-AB: while the U35 conflict modal is open the MODAL owns Escape (its own
+  // useModalKeydown → onConflictCancel → the host's reArmActiveTool). If the tool-side
+  // Escape listener stayed live through ConflictPaused, an Escape that missed the
+  // dialog's React handler would run `knife.cancel()` → `setActiveTool(null)` UNDER the
+  // still open modal; the later reArmActiveTool would then read `activeTool === null`
+  // and toggle null→null, so the tool would never come back after the conflict.
   it('ConflictPaused 中の Escape はツールを解除しない (競合モーダルが Esc の持ち主)', () => {
     const h = mountKnife(conflictsPending);
     activateKnife(h.store);
@@ -1181,12 +1182,12 @@ describe('KnifeToolController — キャンセルはツール選択も解除し�
   });
 });
 
-// バグハント第11波 #3/#6 — the knife controller's OWN window keydown listener (Escape /
+// The knife controller's OWN window keydown listener (Escape /
 // Ctrl+Z, live while a session runs) MUST honour the SAME focus guard the global
 // dispatcher does (教訓 5.13 single predicate). The timeline year field / sidebar inputs
 // are live even while a cut is drawn; a Ctrl+Z / Escape with a text input focused must
 // edit the TEXT natively, NOT undo a cut point (#3) or cancel the knife (#6). A
-// non-editable focus still cancels / undoes as before.
+// non-editable focus still cancels / undoes.
 describe('KnifeToolController — バグハント第11波 (#3/#6): focus guard on the keydown listener', () => {
   function focusedInput(type = 'text'): HTMLInputElement {
     const input = document.createElement('input');
@@ -1255,7 +1256,7 @@ describe('KnifeToolController — バグハント第11波 (#3/#6): focus guard o
     // Ctrl+Z undoes one cut point (2 → 1).
     act(() => fireEvent.keyDown(button, { key: 'z', ctrlKey: true }));
     expect(screen.getByTestId('knife-cut-count').textContent).toBe('1');
-    // Escape は最初の段階として、残りの点列を一括で破棄する（道具は終了しない。増分 5 の手直し B1 /
+    // Escape は最初の段階として、残りの点列を一括で破棄する（道具は終了しない。
     // 設計書 §D.4.1「1 つずつ戻すのは Ctrl+Z、まとめて捨てるのは Escape」）。
     act(() => fireEvent.keyDown(button, { key: 'Escape' }));
     expect(screen.getByTestId('knife-tool')).toBeInTheDocument();
@@ -1265,29 +1266,29 @@ describe('KnifeToolController — バグハント第11波 (#3/#6): focus guard o
   });
 });
 
-// --- REGRESSION (bughunt: Knife の固定円半径/閉線判定が初期 zoom のまま stale) ----------
+// --- Knife の固定円半径/閉線判定は現在の zoom に追従する -------------------------
 //
-// ROOT BUG (bughunt): App.tsx passed `zoom={rendererRef.current?.zoom() ?? 1}` to
-// this controller — read ONCE at React render time. The App does not re-render on a
-// pan/wheel (the live draw path bypasses React, 技術方針 2.3), so after the user
-// zoomed, the固定円 world radius (circleRadiusPx / zoom) and the閉線スナップ判定 stayed
-// frozen at the first-render zoom and drifted from what the user sees.
+// The controller SUBSCRIBES to store.camera.zoom INTERNALLY (useStore over its own
+// `store` prop), so the zoom is not lifted to App and threaded down as a prop —
+// lifting it puts the zoom scalar on the App render path, re-rendering every overlay
+// sibling once per wheel notch. The live render camera is mirrored into store.camera
+// on EVERY change, so the internal subscription sees the true zoom, but a wheel notch
+// re-renders ONLY this controller.
 //
-// ROOT FIX (bughunt2): the controller SUBSCRIBES to store.camera.zoom INTERNALLY
-// (useStore over its own `store` prop), so the zoom is no longer lifted to App and
-// threaded down as a prop — lifting it put the zoom scalar on the App render path,
-// re-rendering every overlay sibling once per wheel notch. The live render camera is
-// still mirrored into store.camera on EVERY change, so the internal subscription sees
-// the true zoom, but a wheel notch now re-renders ONLY this controller.
+// Reading the zoom once at React render time instead (e.g. passing
+// `zoom={rendererRef.current?.zoom() ?? 1}` from App) freezes the固定円 world radius
+// (circleRadiusPx / zoom) and the閉線スナップ判定 at the first-render zoom, because
+// the App does not re-render on a pan/wheel (the live draw path bypasses React,
+// 技術方針 2.3) — after the user zooms, they drift from what the user sees.
 //
 // This test proves the固定円閉線判定 follows the LIVE store zoom: a fixed click distance
 // from the first point CLOSES at low zoom (large world radius) but is treated as a
 // 頂点追加 at high zoom (small world radius) — i.e. the same gesture changes verdict
 // purely because the store zoom changed, with NO re-mount.
 describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store camera zoom (回帰)', () => {
-  // bughunt2: the controller now SUBSCRIBES to store.camera.zoom INTERNALLY (the
-  // zoom scalar is no longer lifted to App / threaded as a prop — that put it on
-  // the App render path and re-rendered every overlay sibling per wheel notch). So
+  // The controller SUBSCRIBES to store.camera.zoom INTERNALLY (the zoom scalar is
+  // not lifted to App / threaded as a prop — that puts it on the App render path
+  // and re-renders every overlay sibling per wheel notch). So
   // the controller is rendered DIRECTLY here; a store camera change must re-render
   // it on its own and flip the固定円 verdict, with NO wrapper and NO re-mount.
   function mountZoomWired(initialZoom: number): Harness {
@@ -1319,7 +1320,7 @@ describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store ca
       p.lon >= 0 && p.lon <= 10 && p.lat >= 0 && p.lat <= 10 ? TARGET_ID : null;
 
     const optionBar = new OptionBarStore();
-    // 素性入力は右パネルの「新規の姿」で受け付ける（司令塔の決定 (5)）。この describe は固定円の
+    // 素性入力は右パネルの「新規の姿」で受け付ける。この describe は固定円の
     // 判定しか確認しないが、**実物と同じ構成にする**ために橋も一緒に組み込む。
     const addDraft = new AddDraftStore();
     const utils = render(
@@ -1429,24 +1430,22 @@ describe('KnifeToolController — 固定円閉線判定 tracks the LIVE store ca
   });
 });
 
-// --- REGRESSION (bughunt2: per-wheel-notch App re-render re-rendered ALL overlay
-// controllers) ----------------------------------------------------------------
+// --- A wheel-notch zoom change re-renders ONLY the knife controller -------------
 //
-// ROOT BUG: App lifted the zoom subscription (useStore(store, s => s.camera.zoom))
-// to its OWN body and threaded it to KnifeToolController as a `zoom` prop. Because
-// the render-camera mirror writes a NEW store.camera.zoom on every wheel notch, that
-// App-level subscription re-rendered App — and with it the ENTIRE overlay subtree
-// (AddTool / Knife / FileOps / HelpTools / conflict modal) — once per notch, a
-// partial regression of 技術方針 2.3 (the live draw path must bypass React).
-//
-// ROOT FIX: the zoom subscription moved INTO KnifeToolController (its only consumer).
-// A wheel notch now re-renders ONLY the knife controller, NOT its overlay siblings.
+// The zoom subscription lives INSIDE KnifeToolController (its only consumer).
+// A wheel notch re-renders ONLY the knife controller, NOT its overlay siblings.
+// Lifting the subscription (useStore(store, s => s.camera.zoom)) to App's OWN body
+// and threading it down as a `zoom` prop would re-render App — and with it the
+// ENTIRE overlay subtree (AddTool / Knife / FileOps / HelpTools / conflict modal) —
+// once per notch, because the render-camera mirror writes a NEW store.camera.zoom
+// on every wheel notch. That breaks 技術方針 2.3 (the live draw path must bypass
+// React).
 //
 // This test reproduces the App overlay shape: the knife controller mounted ALONGSIDE
 // a sibling overlay that does NOT read camera.zoom. A store zoom change must re-render
 // the knife controller (proven by the固定円 verdict tests above) WITHOUT re-rendering
-// the sibling. Before the fix the shared App parent re-rendered, so the sibling's
-// render count climbed per notch; after the fix it stays put.
+// the sibling; if the shared App parent re-rendered, the sibling's render count
+// would climb per notch.
 describe('KnifeToolController — a wheel-notch zoom change does NOT re-render overlay siblings (回帰 bughunt2)', () => {
   it('the zoom subscription is local to the knife controller (sibling render count is flat)', () => {
     const { feature, store: vstore } = targetLeaf();
@@ -1468,7 +1467,7 @@ describe('KnifeToolController — a wheel-notch zoom change does NOT re-render o
 
     // A sibling overlay that subscribes to the SAME store but NOT to camera.zoom
     // (it reads mode, like the real AddTool / FileOps / HelpTools controllers). Its
-    // render count is the regression probe: it must NOT climb on a zoom-only change.
+    // render count is the probe: it must NOT climb on a zoom-only change.
     let siblingRenders = 0;
     function SiblingOverlay(): JSX.Element {
       useStore(store, (s) => s.mode);
@@ -1505,14 +1504,14 @@ describe('KnifeToolController — a wheel-notch zoom change does NOT re-render o
       }
     });
 
-    // The sibling did NOT re-render on any of the zoom-only notches (the bug made it
-    // climb by 5 because the shared App parent re-rendered each time).
+    // The sibling did NOT re-render on any of the zoom-only notches (a shared App
+    // parent re-rendering each time would make it climb by 5).
     expect(siblingRenders).toBe(baseline);
     utils.unmount();
   });
 });
 
-// --- 増分 8B（V10）: 片の呼び名・閉じたことの表示・押せない理由・幕・進行表示 --------------
+// --- 片の呼び名・閉じたことの表示・押せない理由・幕・進行表示（V10）--------------
 
 /** [0,10]² の中央に [4,6]² の穴がある面（内陸の湖を持つ国のかわり）。 */
 function holedLeaf(): {
@@ -1771,7 +1770,7 @@ describe('増分 8B — 素性を入れている最終段階（N-13）と確定�
     clickInput(5, -5);
     clickInput(5, 15);
     fireEvent.click(screen.getByTestId('knife-confirm-cut'));
-    // 分断線の確定も同じ器を通る（増分 7 の結線）。ここで 1 コマ進める。
+    // 分断線の確定も同じ器を通る。ここで 1 コマ進める。
     act(() => queued.shift()?.());
     fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
 
@@ -1845,7 +1844,7 @@ describe('増分 8B — 飛び地のある面（V10 ④）', () => {
   });
 });
 
-// --- 増分 8B の手直し ----------------------------------------------------------------
+// --- 飛び地のある面・延ばした先で切れる面 ------------------------------------------
 
 /** 西 [0,4]×[0,10] と、飛び地の東 [6,10]×[0,10] を持つ面。 */
 function exclaveLeaf(): {

@@ -18,7 +18,7 @@
 //   (W6) NO T-JUNCTION (B198) — a trimmed corner that lies mid-edge on the priority is inserted into
 //        that edge with the SAME id, so the priority keeps its own four vertices and gains only
 //        vertices the trimmed feature also cites, and no trimmed vertex is left mid-edge.
-//   (W7) FULLY COVERED ADJUST (B77 ruling 2026-12-22) — when the priority covers the adjust
+//   (W7) FULLY COVERED ADJUST (B77 ruling) — when the priority covers the adjust
 //        rectangle entirely, the adjust feature is absent at that year (it was born that year, so
 //        no history remains); W4/W5 still hold. In every other generated case the trimmed feature
 //        is present and W1–W6 all hold.
