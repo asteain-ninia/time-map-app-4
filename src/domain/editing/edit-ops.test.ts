@@ -2,7 +2,7 @@
 // delete with thresholds (line<2 deletes line; ring<3 removes ring via U07; leaf
 // without territory deletes leaf). FR-88.
 
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 
 import { aggregate } from '../deletion/fixtures';
 import {
@@ -14,12 +14,26 @@ import {
   deleteVertex,
 } from './edit-ops';
 import { fid, hole, leaf, line, point, rid, territory, vid } from './fixtures';
-import { type LeafFeature, type LineFeature } from '../feature';
+import { FEATURE_KIND, type LeafFeature, type LineFeature } from '../feature';
 import { RING_KIND } from '../ring';
 
 // --- 受け入れ基準4: line edit + 2点未満削除 --------------------------------
 
 describe('line vertex add / delete (受け入れ基準4)', () => {
+  it('線の終点から始点へは辺がないので頂点を追加しない', () => {
+    const f = line('L', ['a', 'b', 'c']);
+    expect(addVertexToLine(f, vid('c'), vid('a'), vid('new'))).toBeUndefined();
+  });
+
+  it('辺を分けたら元の辺には追加できず、新しい辺には追加できる', () => {
+    const first = addVertexToLine(line('L', ['a', 'b']), vid('a'), vid('b'), vid('c'));
+    assert(first?.kind === 'feature' && first.feature.kind === FEATURE_KIND.Line);
+    expect(addVertexToLine(first.feature, vid('a'), vid('b'), vid('d'))).toBeUndefined();
+    expect(addVertexToLine(first.feature, vid('a'), vid('c'), vid('d'))).toMatchObject({
+      feature: { vertexIds: ['a', 'd', 'c', 'b'] },
+    });
+  });
+
   it('adds a new vertex on an edge handle between two vertices', () => {
     const f = line('L', ['a', 'b', 'c']);
     const r = addVertexToLine(f, vid('a'), vid('b'), vid('new'))!;
@@ -44,6 +58,12 @@ describe('line vertex add / delete (受け入れ基準4)', () => {
 // --- 受け入れ基準5: leaf edit + 3点未満削除・リング/面削除 -------------------
 
 describe('leaf vertex add / delete (受け入れ基準5)', () => {
+  it('指定したリングに辺がない場合と、リングがない場合は頂点を追加しない', () => {
+    const f = leaf('F', [territory('r0', ['a', 'b', 'c', 'd']), hole('r1', ['e', 'f', 'g'], 'r0')]);
+    expect(addVertexToLeafRing(f, rid('r1'), vid('a'), vid('b'), vid('new'))).toBeUndefined();
+    expect(addVertexToLeafRing(f, rid('r2'), vid('a'), vid('b'), vid('new'))).toBeUndefined();
+  });
+
   it('adds a vertex on a ring edge (closed ring, wrap edge supported)', () => {
     const f = leaf('F', [territory('r0', ['a', 'b', 'c'])]);
     const r = addVertexToLeafRing(f, rid('r0'), vid('c'), vid('a'), vid('new'))!; // closing edge

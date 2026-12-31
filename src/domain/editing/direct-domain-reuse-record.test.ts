@@ -725,8 +725,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先', (
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   });
 
-  // 指摘 2: 新しく作る直轄領に付けた名前は、新しく書いた区間全部に付く。作り替えで区間ごとに作られる
-  // 既定名称（親の名前から作る）の違いを、記録した改名と見なさない。
+  // 親の名前から作る既定名は、区間ごとに違っても利用者による改名には当たらない。
   it('新しく作る直轄領に付けた名前は、親がより新しい年に改名しても、新しく書いた区間全部に付く', () => {
     const p = leafP();
     const renamedP = createLeafFeature(P, createBasicAttributes('新P', 1000, 1000), AUTO, p.feature.shape);
@@ -756,8 +755,7 @@ describe('使い回す直轄領の選び方と、付けた名前の届け先', (
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);
   });
 
-  // 指摘 3: 使い回す直轄領が作り替えの範囲の中で名前・色を変えていたら（読み込みで「そのまま残す」を選んだ、子を
-  // 持つ末端の下の直轄領）、作り直しても、その年からの名前・色を残す。
+  // 読み込みで「そのまま残す」を選ぶと、子を持つ末端地物の下に直轄領が残る。
   describe('使い回す直轄領が、作り替えの範囲の中の年に名前・色を変えている', () => {
     const D1 = asFeatureId('D1');
     const D2 = asFeatureId('D2');
