@@ -3,10 +3,10 @@
 // 同名の地物は 3 段で見分ける。親の名前 → 階層のみち → 代表点の座標の順に、区別できるまで上げる。
 // 同名のまとまりごとに決めるので、親で区別できるものに座標は出ない。
 
+import { FEATURE_KIND, type FeatureKind } from '../../domain/feature';
 import { walkToRoot, type Forest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 
-import type { DomainFeatureKind } from './axes';
 import { FILTER_STRINGS, LEDGER_STRINGS } from './strings';
 import type { HiddenReason } from './visibility';
 import { LEDGER_MATCH, ledgerSearch, matchLedgerSearch } from './search';
@@ -17,7 +17,7 @@ export interface LedgerFeature {
   readonly id: FeatureId;
   /** 表示名。名前が空なら id。 */
   readonly name: string;
-  readonly kind: DomainFeatureKind;
+  readonly kind: FeatureKind;
   /** 種別ラベル（FR-40）。付いていなければ空文字。 */
   readonly kindLabel: string;
   /** 検索する作業メモ。選択用の一覧など、材料に無い場合は空扱い。 */
@@ -46,7 +46,7 @@ export interface LedgerRow {
   readonly qualifier: string | null;
   /** 種別ラベル（FR-40）。空文字なら列は空。 */
   readonly kindLabel: string;
-  readonly kind: DomainFeatureKind;
+  readonly kind: FeatureKind;
   readonly color: string;
   readonly anchorCount: number;
   readonly hidden: boolean;
@@ -398,9 +398,9 @@ export function buildQualifiers(
 
     // 点情報・線情報は上位領域を持たないので、種類の名前で見分ける。
     const parentNames = bucket.map((f) =>
-      f.kind === 'point'
+      f.kind === FEATURE_KIND.Point
         ? FILTER_STRINGS.kindPointLabel
-        : f.kind === 'line'
+        : f.kind === FEATURE_KIND.Line
           ? FILTER_STRINGS.kindLineLabel
           : f.parentId === null
             ? LEDGER_STRINGS.noParent

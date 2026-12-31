@@ -17,7 +17,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 
 import {
-  clickClearOfStickyBars,
+  clickSidebarInFront,
   enterEditMode,
   jumpToYear,
   launchApp,
@@ -60,7 +60,7 @@ async function federate(page: Page, indices: readonly number[] = [0, 1]): Promis
 async function changeStartOfSelected(page: Page, year: number): Promise<void> {
   await page.getByTestId('sidebar-tab-properties').click();
   await openPropertySection(page, 'anchor-section');
-  await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').first());
+  await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-summary-"]').first());
   await page.locator('[data-testid^="anchor-interval-start-"][data-testid$="-year"]').first().fill(String(year));
   await page.getByTestId('save-button').click();
 }

@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
 
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import {
-  clickClearOfStickyBars,
+  clickSidebarInFront,
   commitOneFace,
   enterEditMode,
   jumpToYear,
@@ -25,7 +25,7 @@ test('名前と存続期間を両方変えて［保存］→ 元に戻す 1 回�
     await page.getByTestId('sidebar-tab-properties').click();
     await openPropertySection(page, 'anchor-section');
     const panel = page.getByTestId('sidebar-panel-properties');
-    await clickClearOfStickyBars(panel.locator('[data-testid^="anchor-interval-summary-"]').first());
+    await clickSidebarInFront(panel.locator('[data-testid^="anchor-interval-summary-"]').first());
     const end = (part: string) =>
       panel.locator(`[data-testid^="anchor-interval-end-"][data-testid$="-${part}"]`).first();
     const name = page.getByLabel(PROPERTY_STRINGS.nameLabel, { exact: true });
@@ -33,7 +33,7 @@ test('名前と存続期間を両方変えて［保存］→ 元に戻す 1 回�
     const exists = page.getByTestId('existence-value');
 
     await name.fill('改名した面');
-    await clickClearOfStickyBars(end('specify'));
+    await clickSidebarInFront(end('specify'));
     await end('year').fill('1300');
     // 打っただけでは記録は変わらない。保存の列が、どう変わるかを言う。
     await expect(exists).not.toContainText('1300年');

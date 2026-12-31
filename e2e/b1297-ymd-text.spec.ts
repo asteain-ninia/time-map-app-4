@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { timePointYearMonthDay } from '../src/domain/time/time-point';
 import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
 import { formatTimePoint } from '../src/ui/timeline/time-display';
-import { clickClearOfStickyBars, commitOneFace, enterEditMode, jumpControls, jumpToYear, launchApp, openPropertySection } from './helpers';
+import { clickSidebarInFront, commitOneFace, enterEditMode, jumpControls, jumpToYear, launchApp, openPropertySection } from './helpers';
 
 test('B1297: 全角数字と桁区切りを、存続期間の保存と時間軸の移動に使える',async()=>{
   const {app,page}=await launchApp();
@@ -17,9 +17,9 @@ test('B1297: 全角数字と桁区切りを、存続期間の保存と時間軸�
     await page.getByTestId('sidebar-tab-properties').click();
     await openPropertySection(page,'anchor-section');
     const panel=page.getByTestId('sidebar-panel-properties');
-    await clickClearOfStickyBars(panel.locator('[data-testid^="anchor-interval-summary-"]').first());
+    await clickSidebarInFront(panel.locator('[data-testid^="anchor-interval-summary-"]').first());
     const end=(part:string)=>panel.locator(`[data-testid^="anchor-interval-end-"][data-testid$="-${part}"]`).first();
-    await clickClearOfStickyBars(end('specify'));
+    await clickSidebarInFront(end('specify'));
     await end('year').fill('１，３００');
     await expect(end('year')).toHaveValue('１，３００');
     await expect(page.getByTestId('save-effect-interval')).toContainText('1300年');

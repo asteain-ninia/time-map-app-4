@@ -9,7 +9,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   addInputLayerBox,
   armAddAreaTool,
-  clickClearOfStickyBars,
+  clickSidebarInFront,
   commitSquareFace,
   enterEditMode,
   jumpToYear,
@@ -61,7 +61,7 @@ test('終わりを外して後の年の面まで伸ばすと板で止まり、�
     await enterEditMode(page);
     await openIntervalOfFirst(page, panel);
     await expect(page.getByTestId('app-active-feature')).toHaveText(aId);
-    await clickClearOfStickyBars(endField(panel, 'specify'));
+    await clickSidebarInFront(endField(panel, 'specify'));
     await endField(panel, 'year').fill('1200');
     await page.getByTestId('save-button').click();
 
@@ -76,7 +76,7 @@ test('終わりを外して後の年の面まで伸ばすと板で止まり、�
     await openIntervalOfFirst(page, panel);
     await expect(page.getByTestId('app-active-feature')).toHaveText(aId);
     const undo = await page.getByTestId('app-can-undo').textContent();
-    await clickClearOfStickyBars(endField(panel, 'clear'));
+    await clickSidebarInFront(endField(panel, 'clear'));
     await page.getByTestId('save-button').click();
 
     const dialog = page.getByTestId('conflict-dialog');

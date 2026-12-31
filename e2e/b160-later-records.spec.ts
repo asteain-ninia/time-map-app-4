@@ -13,7 +13,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import {
   activeFeature,
-  clickClearOfStickyBars,
+  clickSidebarInFront,
   jumpToYear,
   launchApp,
   leaveViewMode,
@@ -41,7 +41,7 @@ type Destination =
 /** 右の欄の「○年に終わったことにする」。影響の板が出たら確定する。 */
 async function endHere(page: Page): Promise<void> {
   await page.getByTestId('sidebar-tab-properties').click();
-  await clickClearOfStickyBars(page.getByTestId('end-here'));
+  await clickSidebarInFront(page.getByTestId('end-here'));
   const impact = page.getByTestId('end-here-impact');
   if (await impact.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true).catch(() => false)) {
     await page.getByTestId('end-here-impact-confirm').click();
@@ -193,7 +193,7 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
       await selectRowTreeThenFlat(page, PERESSA.name, PERESSA.id);
       await page.getByTestId('sidebar-tab-properties').click();
       const anchorCount = (await projectStats(page)).anchorCount;
-      await clickClearOfStickyBars(page.getByTestId('create-anchor-here'));
+      await clickSidebarInFront(page.getByTestId('create-anchor-here'));
       await expect.poll(async () => (await projectStats(page)).anchorCount).toBeGreaterThan(anchorCount);
       await jumpToYear(page, 3200);
       await reparentMarked(page, [PERESSA], { kind: 'existing', id: DERE.id, name: DERE.name });

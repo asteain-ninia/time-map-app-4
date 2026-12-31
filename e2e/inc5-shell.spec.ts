@@ -13,7 +13,7 @@ import {
   ALL_TOOL_TESTIDS,
   DEFAULT_FACE_HALF,
   MAP_CELL_PARTS,
-  clickClearOfStickyBars,
+  clickSidebarInFront,
   enterEditMode,
   jumpToYear,
   loadSyntheticNested,
@@ -719,8 +719,8 @@ test.describe('確定の列はオプションバーへ（地図に押せる部�
         await page.getByTestId('feature-list-item-syn-nest-parent').click();
         await page.getByTestId('sidebar-tab-properties').click();
         await openPropertySection(page, 'anchor-section');
-        await clickClearOfStickyBars(page.getByTestId('anchor-interval-summary-syn-nest-a-1200'));
-        await clickClearOfStickyBars(page.getByTestId('anchor-interval-delete-syn-nest-a-1200'));
+        await clickSidebarInFront(page.getByTestId('anchor-interval-summary-syn-nest-a-1200'));
+        await clickSidebarInFront(page.getByTestId('anchor-interval-delete-syn-nest-a-1200'));
       },
       close: (page) => page.getByTestId('anchor-delete-impact-cancel').click(),
     },

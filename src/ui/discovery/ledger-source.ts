@@ -9,7 +9,6 @@ import { commonLonFrameForSpans } from '../../domain/geo/seam';
 import type { DomainProject } from '../../domain/persistence/index';
 import { getVertex, type VertexStore } from '../../domain/vertex';
 
-import type { DomainFeatureKind } from './axes';
 import type { LedgerFeature } from './ledger';
 import type { HiddenReason } from './visibility';
 
@@ -39,7 +38,7 @@ export function buildLedgerFeatures(input: {
     out.push({
       id: f.id,
       name: featureDisplayName(f),
-      kind: f.kind as DomainFeatureKind,
+      kind: f.kind,
       kindLabel: f.kindLabel ?? '',
       workingMemo: f.detailDocument ?? '',
       parentId: f.parentId ?? null,
