@@ -120,6 +120,26 @@ describe('世界の全部を 1 枚の面で描く', () => {
     await undoAndRedo(app, before);
   });
 
+  it.each([1, -1])('両極を結ぶ形を反対側にすると、経線から入り込む海の輪郭だけになる（%s）', async (sign) => {
+    const app = await open();
+    const before = root(app);
+    await app.click('tool-add.area');
+    const points: readonly LonLat[] = [[0,-60],[0,0],[0,60],[0,90],[0,50],[20,20],[20,-20],[0,-50],[0,-90]];
+    for (const [lon, lat] of points) await app.tap('add-input-layer', lon, sign * lat);
+    await app.click('add-flip-circling-side');
+    await app.click('add-complete');
+    act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '国 A' } }); });
+    await app.click('add-save');
+    const result = land(app);
+    expect(ringsOf(leafNamed(app))[0]).toEqual(['territory', 'north', 0]);
+    expect(result[0]!.holes).toHaveLength(1);
+    expect(worldLandDeg2(result)).toBeCloseTo(WORLD_DEG2 - 1400, 6);
+    expect(result[0]!.holes[0]!.points.filter((p) => Math.abs(p.lat) === 50).map((p) => p.lon)).toEqual([0, 0]);
+    expect(document.body.textContent).toContain(APP_STRINGS.addedEndsJoined);
+    expectSound(app);
+    await undoAndRedo(app, before);
+  });
+
   it('描いた国に州を追加すると、直轄領の輪郭は州の境だけになり、元に戻せる', async () => {
     const app = await open();
     await draw(app, world(20));

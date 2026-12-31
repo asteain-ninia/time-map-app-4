@@ -37,7 +37,7 @@ import {
   validateSeries,
   type AnchorSeries,
 } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { quantizeCoordinate } from '../geometry/quantize';
 import {
@@ -45,7 +45,7 @@ import {
   createLeafFeature,
   createLineFeature,
   createPointFeature,
-  withColor,
+  withColorValues,
   type Feature,
 } from '../feature';
 import { buildForest } from '../hierarchy/forest';
@@ -135,7 +135,7 @@ function pointFeature(id: string, lon: number, lat: number): { feature: Feature;
   const feature = createPointFeature(
     asFeatureId(id),
     createBasicAttributes(`点${id}`, 0, 50),
-    COLOR,
+    pointLineColorOf(COLOR),
     v.id,
     { kindLabel: '都市' },
   );
@@ -149,7 +149,7 @@ function lineFeature(id: string): { feature: Feature; vertices: Vertex[] } {
   const feature = createLineFeature(
     asFeatureId(id),
     createBasicAttributes(`線${id}`, -50, 0),
-    COLOR,
+    pointLineColorOf(COLOR),
     [a.id, b.id],
   );
   return { feature, vertices: [a, b] };
@@ -211,7 +211,7 @@ function projectArb(): fc.Arbitrary<DomainProject> {
         const lf = createLineFeature(
           asFeatureId(id),
           createBasicAttributes(`線${id}`, -50, 0),
-          COLOR,
+          pointLineColorOf(COLOR),
           shifted.map((v) => v.id),
         );
         return multiAnchorHistory(id, [lf], shifted, spec.years);
@@ -427,7 +427,7 @@ function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
         anchor: createAnchor(
           e.anchor.id,
           createAnchorSnapshot(
-            e.anchor.snapshot.features.map((f) => withColor(f, newColor)),
+            e.anchor.snapshot.features.map((f) => withColorValues(f, newColor)),
             e.anchor.snapshot.vertices,
           ),
         ),

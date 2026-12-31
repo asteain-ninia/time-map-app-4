@@ -34,7 +34,7 @@ for (const tool of ['knife', 'drill'] as const) {
         }
         if (mode === 'blurred') {
           // 入力欄の外をクリックしてフォーカスがどの欄にも無い状態でも、欄の中と同じく分割・
-          // 穴あけの前の編集を取り消す（所有者の答え「イ」）。
+          // 穴あけの前の編集を取り消す。
           await name.focus();
           await page.evaluate(() => {
             (document.activeElement as HTMLElement | null)?.blur();

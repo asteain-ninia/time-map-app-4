@@ -1,30 +1,11 @@
-// P1 回帰ロック — ウィンドウ・リサイズ後にクリック座標がズレない behavioural E2E.
-//
-// ROOT (Codex #1 / 教訓 5.7 二重管理ではなく結線漏れ): the renderer VIEWPORT (CSS
-// width/height + dpr) was set ONCE at mount in `createAddHostPorts` and never
-// re-synced. After a window / layout resize the screen↔world transform AND every
-// hit-test still resolved against the STALE mount-time box, so a click at a known
-// screen position mapped to the WRONG world point (add / select 両経路の同根). The
-// fix installs a ResizeObserver (+ a window `resize` listener for a dpr change)
-// that re-syncs `renderer.setViewport(...)` to the LIVE canvas box and repaints,
-// keeping the transform/hit-test matched to the live canvas (単一真実源).
-//
-// This spec LOCKS the挙動 end to end through the REAL built composite:
-//   1. commit one 面 (face) centred in the map (the live add導線);
-//   2. enter 編集モード and real-click the map CENTRE → the face is selected
-//      (baseline: the centre maps to the face under the original viewport);
-//   3. RESIZE the Electron window to a markedly different size;
-//   4. real-click the map's NEW CENTRE → the face is STILL selected. The camera
-//      centre is preserved across a viewport resize, so the face centre stays under
-//      the surface centre — but ONLY if the renderer viewport tracked the resize.
-//      With the stale-viewport bug the new centre resolves to a different world
-//      point and the face is NOT selected, so this reddens on a re-regression.
+// ウィンドウの大きさを変えたあとも、クリックした位置が正しい世界座標になることを確かめる。カメラの中心は大きさを
+// 変えても保たれるので、描画の表示領域が追随していれば、地図の新しい中心をクリックしても同じ面が選ばれる。追随して
+// いなければ別の世界座標になり、選ばれない。
 
 import { test, expect, type Page } from '@playwright/test';
 
 import { launchApp, commitOneFace, enterEditMode } from './helpers';
 
-/** Leave View → 編集モード (no edit tool armed, so map clicks are plain selection). */
 /** The current centre of the map input layer's on-screen box. */
 async function mapCentre(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
   const inputLayer = page.getByTestId('map-input-layer');
@@ -77,11 +58,9 @@ test.describe('P1 — ウィンドウ・リサイズ後もクリック座標が�
         .not.toBe(Math.round(before.width));
 
       // The resize must move the map centre by MORE than the face half-width (120px)
-      // on at least one axis, so the OLD centre no longer lies on the face. This is
-      // what makes the test a real discriminator: with the stale-viewport bug the
-      // hit-test still projects the face to the OLD centre, so clicking the NEW centre
-      // (>120px away) lands off the face and the selection misses; with the fix the
-      // face re-projects to the NEW centre and the click hits (再発防止 assertion).
+      // on at least one axis, so the OLD centre no longer lies on the face. If the renderer
+      // viewport did not follow the resize, the hit-test still projects the face to the OLD
+      // centre, so clicking the NEW centre (>120px away) lands off the face and misses.
       const after = await mapCentre(page);
       const movedX = Math.abs(after.x - before.x);
       const movedY = Math.abs(after.y - before.y);

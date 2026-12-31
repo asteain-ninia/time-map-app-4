@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, type AnchorSeries } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createLeafFeature, createLineFeature, createPointFeature, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
@@ -35,8 +35,8 @@ const entry = (year: number, feature: Feature, lon: number) =>
 
 describe('absorbRepeatedAnchors: 中身の比べ', () => {
   it.each([
-    ['点情報', createPointFeature(ID, ATTRIBUTES, COLOR, A)],
-    ['線情報', createLineFeature(ID, ATTRIBUTES, COLOR, [A, B])],
+    ['点情報', createPointFeature(ID, ATTRIBUTES, pointLineColorOf(COLOR), A)],
+    ['線情報', createLineFeature(ID, ATTRIBUTES, pointLineColorOf(COLOR), [A, B])],
   ])('%sは、頂点の座標が違う歴史の錨を残し、座標も同じ錨だけを消す', (_label, feature) => {
     const series: AnchorSeries = { entries: [entry(1000, feature, 0), entry(1500, feature, 0), entry(1800, feature, 5)] };
     const years = absorbRepeatedAnchors(series, ID, calendar, undefined).entries.map((e) => e.start.year);

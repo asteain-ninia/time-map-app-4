@@ -1,19 +1,5 @@
-// fr98 回帰ロック — 作業メモの編集UI behavioural E2E.
-//
-// THE POINT (FR-98 / 教訓 5.7): the sidebar PropertyPanel carries the 作業メモ
-// editor (プレーンテキストの入力欄), while the floating DetailPanel stays VIEW-ONLY and
-// reads the LIVE committed memo (detailDocumentOf, 現在時刻で都度解決). This spec proves
-// the whole loop in the REAL built app:
-//
-//   編集→保存 → the floating 詳細パネル shows the memo AS TYPED (書式を解釈しない);
-//   Ctrl+Z    → the commit is ONE undo unit — the memo reverts (view-only panel
-//               reflects the live truth);
-//   Ctrl+Y    → redo restores the same memo.
-//
-// **増分 2 で保存ボタンの場所が変わった**（N-46）。以前は本文に専用の保存
-// ボタンがあり、同じ画面に「押さないと保存されない」場所が 2 つあった。いまは
-// 名前・種別ラベル・見た目・作業メモを **素性欄の下端の保存列 1 本** で確定するので、
-// 取り消しも 1 手のままである（この spec の Ctrl+Z / Ctrl+Y がそれを見ている）。
+// 右サイドバーで編集した作業メモが、詳細パネルに入力したまま（書式を解釈せずに）表示され、取り消しとやり直しが
+// 1 手で効くことを確かめる。
 
 import { test, expect } from '@playwright/test';
 
@@ -36,7 +22,7 @@ test.describe('fr98 — 作業メモの編集（サイドバー編集面 + フ�
       // --- 編集→保存 (sidebar 編集面). ---
       const section = page.getByTestId('detail-document-section');
       await expect(section).toBeVisible();
-      // 節は初期は折りたたみ（増分 2 の手直し D2 / 設計書 §C.6）。開いてから中を見る。
+      // 節は初めは折りたたまれているので、開いてから中を見る。
       await openPropertySection(page, 'detail-document-section');
       // 編集できるときは、初めから入力欄が出る（プレーンテキスト）。
       const textarea = section.getByTestId('detail-doc-textarea');
@@ -64,11 +50,8 @@ test.describe('fr98 — 作業メモの編集（サイドバー編集面 + フ�
       const panelRef = panel.getByTestId('detail-panel-reference-name');
       await expect(panelRef).toHaveText('出界百科: 城');
 
-      // 追加の道具を外す: the armed add tool keeps an (empty) session past Idle, which
-      // SUSPENDS the global shortcuts (bughunt3 H2) — Ctrl+Z would be swallowed.
-      // **増分 5b**: モードのボタンは無くなったので、**「選択」道具へ戻す**。
-      // 内部の mode は add → edit になり（設計書 §D.1）、大域の EditUndo が通る。
-      // 浮いているパネルは選択に依らないので、この持ち替えでも残る。
+      // 追加のツールを選んだままだと全体のショートカットが止まり、Ctrl+Z が届かないので、「選択」へ戻す。詳細パネルは
+      // 選択に依らないので残る。
       await page.getByTestId('tool-edit.select').click();
 
       // --- Ctrl+Z: ONE undo unit — the committed memo reverts to absent. ---

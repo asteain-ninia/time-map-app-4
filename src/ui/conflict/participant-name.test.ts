@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -89,7 +89,7 @@ describe('participantDisplayName — 内部 ID を出さない（N-18）', () =>
     const line = createLineFeature(
       asFeatureId('l-1'),
       createBasicAttributes('', 0, 0),
-      color,
+      pointLineColorOf(color),
       [asVertexId('a'), asVertexId('b')],
     );
     expect(participantDisplayName(line, timePointYear(10))).toBe('名前のない線（10年に作成）');

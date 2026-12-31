@@ -1,29 +1,9 @@
-// 増分 4 の受け入れ条件を **実アプリ** で固定する（実装計画 §4 の「完了の定義」）。
+// 右サイドバーの一覧と名前の編集を、実アプリの画面だけで確かめる。
 //
-// 単体テストだけでは「実アプリで効いていない」を見逃す（増分 1〜3 の教訓）。ここで見るのは
-// 画面の実物だけで、内部の関数は 1 つも呼ばない。
+// 「見えている」は `toBeVisible()` ではなく、矩形の交差で数える。`toBeVisible()` は、祖先のスクロール範囲の外に
+// ある要素も真にする（教訓 5.62）。
 //
-// 固定するもの:
-//   1. 右パネルの **2 区画が同時に見える**（タブを押さずに一覧と素性欄が両方読める）
-//   2. **どの窓の大きさでも、一覧の行が区画の中に見えている**（2026-09-05 の手直し A1）
-//   3. **器をいちばん低くしても、名前欄が保存列の下に潜らない**（同 A2）
-//   4. **地物を選んでも区画の矩形が動かない**（K-3）
-//   5. **5,000 行の合成データで、台帳の DOM の行が 20 個以下**（仮想スクロール）＋
-//      **いちばん下まで送れる**（行の実高が 28px ちょうど＝同 A3）
-//   6. 行が [色][展開][名前][種別][錨の本数][👁] を運び、**隠しても行は消えない**（同 B1）
-//   7. **その場編集**（名前）
-//   8. **V3 の 3 手**（Ctrl+P → 打つ → Enter で一覧の行・素性欄が揃う。同 B2）
-//   9. **一覧の鍵盤**（矢印・Home/End・F2。窓の外の行にも届く。同 B8）
-//  10. **読むだけの断りに「次の一手」のボタンが添う**（同 E1 / K-6）
-//  11. **隠した地物を一覧から選ぶと地図に出る**（「必ず描く」。旧 BUG#3 の後継）
-//  12. **親欄の 3 ボタンが無効で、理由の文が出ている**
-//  13. **表示制御がオプションバーの「表示 ▾」から 1 クリックで開く**（C7）
-//
-// **`toBeVisible()` で「見えている」を測らない**（教訓 5.62）。祖先のスクロール範囲の外に
-// ある要素も真になるので、行の可視は **矩形の交差** で数える（`rowsInsidePanel`）。
-//
-// 実データ（「???州」10 件の見分け・深さ 1 の州を選ぶと描かれる）は
-// `real-data-inc4.spec.ts`。Ctrl+P の中身は `help-tools.spec.ts`。
+// 実データの検査は `real-data-inc4.spec.ts`、Ctrl+P の中身は `help-tools.spec.ts`。
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -37,11 +17,7 @@ import {
 } from './helpers';
 import { SYNTHETIC_LOAD_LIMIT_MS } from '../scripts/test-lesson-rules.mjs';
 
-/**
- * 現在の視点（ズームと平行移動）を 1 つの文字列として取得する（2026-09-06、2 回目の修正）。地図の
- * 入力層に `data-zoom` / `data-pan-x` / `data-pan-y` 属性が付いているので、「視点が動いたか」はこの
- * 文字列が変化したかどうかで判定する。
- */
+/** 現在の視点（ズームと平行移動）を 1 つの文字列で返す。 */
 async function readCamera(page: Page): Promise<string> {
   return page.evaluate(() => {
     const el = document.querySelector('[data-testid="map-input-layer"]');
@@ -53,11 +29,8 @@ async function readCamera(page: Page): Promise<string> {
 }
 
 /**
- * 視点が落ち着くまで待って、その値を返す（2026-09-06）。
- *
- * 固定の待ち時間で測ると、**6 本並列で回したときだけ間に合わずに揺らぐ**（1 本で走らせると
- * 通るのに全件ゲートで落ちる、という一番たちの悪い形になった）。同じ値が 2 回続いたら
- * 止まったとみなす。
+ * 視点が落ち着く（同じ値が 2 回続く）まで待って、その値を返す。固定の待ち時間では、並列で動かしたときだけ
+ * 間に合わないことがある。
  */
 async function settledCamera(page: Page): Promise<string> {
   let prev = await readCamera(page);
@@ -70,7 +43,6 @@ async function settledCamera(page: Page): Promise<string> {
   return prev;
 }
 
-/** 合成データを載せる手順が上限の時間で終わらなければ、そこで落とす。 */
 async function withinLoadLimit(load: () => Promise<void>): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<never>((_, reject) => {
@@ -89,19 +61,12 @@ async function withinLoadLimit(load: () => Promise<void>): Promise<void> {
   }
 }
 
-/** 台帳に **DOM として載っている** 行の数（仮想スクロールなので件数とは別物）。 */
+/** 一覧の行のうち、DOM に載っている数（仮想スクロールなので件数とは違う）。 */
 async function ledgerDomRows(page: Page): Promise<number> {
   return page.locator('[data-testid^="ledger-row-"]').count();
 }
 
-/**
- * 一覧の行が **区画の矩形の中に交差して見えている** 数。
- *
- * **`toBeVisible()` では測れない**（教訓 5.62）。Playwright の `toBeVisible` は
- * 「表示ボックスがあり、`visibility` が見えている」だけを見るので、**先祖のスクロール
- * 範囲の外にある要素も「見えている」と判定する**。増分 4 の実装では行が区画の
- * 23px 下から始まっていたのに、行の locator は全部 visible だった。
- */
+/** 一覧の行のうち、区画の矩形と交差して見えている数。 */
 async function rowsInsidePanel(page: Page): Promise<number> {
   return page.evaluate(() => {
     const panel = document.querySelector('[data-testid="sidebar-panel-list"]');
@@ -122,21 +87,17 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
   test('2 区画が同時に見える（タブを押さずに一覧と素性欄が両方読める）', async () => {
     const { app, page } = await launchApp();
     try {
-      // **どちらの区画にも hidden が付かない。** 排他タブなら片方は必ず隠れている。
       await expect(page.getByTestId('sidebar-panel-list')).toBeVisible();
       await expect(page.getByTestId('sidebar-panel-properties')).toBeVisible();
       await expect(page.getByTestId('unified-list')).toBeVisible();
       await expect(page.getByTestId('property-panel')).toBeVisible();
 
-      // 面を 1 つ描く → **タブを 1 度も押さずに**素性欄へ名前が出る（V3 の手数の芯）。
       await commitOneFace(page);
       await expect(
         page.getByTestId('sidebar-panel-properties').getByTestId('basic-info'),
       ).toBeVisible();
-      // 一覧も同時に見えたまま（探すのと直すのが 1 画面で閉じる＝C5）。
       await expect(page.getByTestId('unified-list')).toBeVisible();
 
-      // 仕切りが在って掴める。
       await expect(page.getByTestId('sidebar-splitter')).toBeVisible();
     } finally {
       await app.close();
@@ -148,11 +109,9 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     const { app, page } = await launchApp();
     try {
       await loadSyntheticProject(page, 30);
-      // ①起動直後（窓は既定のまま）。
       await expect(page.getByTestId('unified-list-count')).toHaveText('30件');
       expect(await rowsInsidePanel(page), '起動直後の窓で行が 1 行も区画に入っていない').toBeGreaterThan(0);
 
-      // ②③④ 既定の窓・最小の窓・広く使われている窓。
       for (const size of [
         { width: 1280, height: 800 },
         { width: 800, height: 600 },
@@ -176,7 +135,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     try {
       await loadSyntheticProject(page, 30);
       await enterEditMode(page);
-      // 仕切りを下いっぱいまで引く（＝素性欄をいちばん低くする）。
+      // 境界を下いっぱいまで下げて、下の区画をいちばん低くする。
       const splitter = page.getByTestId('sidebar-splitter');
       await splitter.focus();
       for (let i = 0; i < 40; i += 1) await splitter.press('ArrowDown');
@@ -187,7 +146,6 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
       await name.focus();
       await expect(name).toBeFocused();
 
-      // **保存列に隠れていない**（重なりが 0 で、素性欄の器の中に完全に入っている）。
       const overlap = await page.evaluate(() => {
         const input = document.querySelector('input[aria-label="名前"]');
         const bar = document.querySelector('[data-testid="property-save-bar"]');
@@ -200,7 +158,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
         const v = body.getBoundingClientRect();
         return {
           covered: Math.max(0, Math.min(i.bottom, b.bottom) - Math.max(i.top, b.top)),
-          // 器の中に入っている高さと、入りうる高さ（器が入力欄より低いこともある）。
+          // 枠の中に入っている高さと、入りうる高さ（枠が入力欄より低いこともある）。
           insideBody: Math.max(0, Math.min(i.bottom, v.bottom) - Math.max(i.top, v.top)),
           couldBeInside: Math.min(i.height, v.height),
         };
@@ -216,9 +174,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // K-3（増分 4 の手直し F4）: **選択しても区画のサイズが変わらない。** 下段の基準を中身に依らない
-  // `1 1 0` にしてあるのはこのためで、サイズが変わるとダブルクリックの 2 回目が仕切りに当たってその
-  // 場編集が開かない（実測で発生した）。ウィンドウの下限もあわせて確認する。
+  // 選択で区画の大きさが変わると、ダブルクリックの 2 回目が境界に当たって、その場の編集が開かない。
   test('K-3: 地物を選んでも、右パネルの 2 区画の矩形が動かない', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -247,7 +203,6 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // 隠した地物を一覧から選んでも地図に出ること（「必ず描く」）を、実アプリで固定する。
   test('隠した地物を一覧から選んでも、地図には出る（「必ず描く」が引き受けた）', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -261,18 +216,15 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
           return e2e.getDrawnFeatureCount();
         });
       const all = await drawn();
-      // 👁 で 1 件隠す → 描かれる数が減る（行は残る＝手直し B1）。
       await page.getByTestId('ledger-eye-syn-0000').click();
       await expect.poll(async () => drawn()).toBe(all - 1);
       await expect(page.getByTestId('ledger-row-syn-0000')).toHaveAttribute(
         'data-hidden',
         'true',
       );
-      // その行を選ぶと **また描かれる**（選んでいるあいだだけ）。
       await page.getByTestId('feature-list-item-syn-0000').click();
       await expect(page.getByTestId('app-active-feature')).toHaveText('syn-0000');
       await expect.poll(async () => drawn()).toBe(all);
-      // 表示 ▾ に「表示条件から外れています」と緩める導線が出る（手直し E1 / §D.6）。
       await page.getByTestId('option-display-button').click();
       await expect(page.getByTestId('display-hidden-notice')).toBeVisible();
       await page.getByTestId('display-relax-individual').click();
@@ -289,41 +241,32 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     test.setTimeout(180_000);
     const { app, page } = await launchApp();
     try {
-      // 読み込み操作そのものに時間上限を設ける（開発ガイド §5.60）。fixture の構造を崩すと計算量が
-      // 二乗になり、テスト全体のタイムアウトまで何のメッセージも出ないまま 3 分待つことになる。
+      // 合成データの構造を崩すと計算量が二乗になり、テスト全体のタイムアウトまで何も出ずに待つことになるので、
+      // 読み込みに時間の上限を設ける（教訓 5.60）。
       await withinLoadLimit(async () => {
         await loadSyntheticProject(page, 5000);
-        // 件数の真実源は表示（DOM の行数ではない）。
         await expect(page.getByTestId('unified-list-count')).toHaveText('5000件', {
           timeout: SYNTHETIC_LOAD_LIMIT_MS,
         });
       });
       expect(await listedFeatureCount(page)).toBe(5000);
 
-      // **DOM に載るのは窓に入るぶんだけ。**
       const rows = await ledgerDomRows(page);
       expect(rows).toBeGreaterThan(0);
       expect(rows).toBeLessThanOrEqual(20);
 
-      // スクロールしても DOM の行数は増えない（窓が動くだけ）。
       await page.getByTestId('ledger-scroller').evaluate((el) => {
         el.scrollTop = 28 * 2000;
       });
       await expect(page.getByTestId('ledger-row-syn-2000')).toHaveCount(1);
       expect(await ledgerDomRows(page)).toBeLessThanOrEqual(20);
-      // スクロールした先の行が出ている（空の窓ではない）。
       expect(await ledgerDomRows(page)).toBeGreaterThan(0);
 
-      // **いちばん下まで送れる。** 行の実高が 28px からずれていると（`content-box` の
-      // まま境界線を外へ足すと 28.8px になる）、5,000 行で 4,000px ぶん積み上がって
-      // **最後の行に届かない**。行の器の高さと仮想スクロールの前提を突き合わせる検査。
+      // 行の実際の高さが 28px からずれていると（28.8px など）、5,000 行で 4,000px ぶん積み上がり、最後の行に届かない。
       await page.getByTestId('ledger-scroller').evaluate((el) => {
         el.scrollTop = el.scrollHeight;
       });
       await expect(page.getByTestId('ledger-row-syn-4999')).toHaveCount(1);
-      // **`toBeVisible()` では測らない**（教訓 5.62 / 審査 T1）。同じファイルがその教訓を
-      // 掲げているのに、ここだけが「先祖のスクロール範囲の外でも真になる」判定を使って
-      // いた。末尾の行が **器と交差している**ことを矩形で見る。
       await expect.poll(() => page.evaluate(() => {
         const row = document.querySelector('[data-testid="ledger-row-syn-4999"]');
         const scroller = document.querySelector('[data-testid="ledger-scroller"]');
@@ -354,9 +297,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
       await expect(page.getByTestId(`ledger-anchors-${id}`)).toHaveText('1本');
       await expect(page.getByTestId(`ledger-eye-${id}`)).toBeVisible();
 
-      // **👁 を押しても行は消えない**（手直し B1 / 決定 (2)）。印が 🚫 に変わり、
-      // 同じボタンで戻せる ―― 消えると「隠したこと自体を取り消せない」ので、
-      // 一覧（＝探す場所）から隠す設定へ戻る道が無くなる。
+      // 隠しても行は残る。消えると、隠したことを一覧から取り消せない。
       await page.getByTestId(`ledger-eye-${id}`).click();
       await expect(page.getByTestId(`ledger-row-${id}`)).toHaveAttribute('data-hidden', 'true');
       await expect(page.getByTestId(`ledger-eye-${id}`)).toHaveText('🚫');
@@ -372,8 +313,8 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     try {
       await loadSyntheticProject(page, 10);
       await enterEditMode(page);
-      // **先頭の行を使う。** 仮想スクロールなので、窓の外の行を掴むと Playwright の
-      // 「見えるところまでスクロールする」と窓の作り直しが競って不安定になる。
+      // 先頭の行を使う。仮想スクロールなので、見えていない行を掴むと、Playwright の自動スクロールと行の作り直しが
+      // 競って不安定になる。
       const row = page.getByTestId('feature-list-item-syn-0000');
       await row.dblclick();
       const input = page.getByTestId('ledger-name-input-syn-0000');
@@ -381,7 +322,6 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
       await input.fill('その場で改名');
       await input.press('Enter');
       await expect(page.getByTestId('feature-list-item-syn-0000')).toContainText('その場で改名');
-      // 取り消しが 1 手で効く（＝`recordCommand` の 1 本を通っている）。
       await page.getByTestId('statusbar').click();
       await page.keyboard.press('Control+z');
       await expect(page.getByTestId('feature-list-item-syn-0000')).toContainText('合成地物0000');
@@ -390,9 +330,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // 増分 4 の手直し B2。V3 の 3 手（Ctrl+P → 打つ → Enter）で「一覧の行・地図・素性欄」の
-  // 3 つが揃うことを通しで見る。旧版は `expandLedgerPath` に呼び出し元が無かったので、
-  // **選ばれてはいるのに一覧に行が出ない**（畳んだ親の下にある子は見えないまま）だった。
+  // 選択だけでなく、折りたたまれた上位領域の下の行も一覧に出ることを通しで見る。
   test('V3 の 3 手: Ctrl+P で選ぶと、一覧に行が出て素性欄にも出る', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -402,7 +340,6 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
       await page.getByTestId('jump-palette-input').fill('合成地物0011');
       await page.keyboard.press('Enter');
 
-      // ①選ばれている ②一覧に行が出ている ③素性欄に出ている
       await expect(page.getByTestId('app-active-feature')).toHaveText('syn-0011');
       await expect(page.getByTestId('feature-list-item-syn-0011')).toHaveCount(1);
       expect(await rowsInsidePanel(page)).toBeGreaterThan(0);
@@ -414,14 +351,12 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // 増分 4 の手直し B8 / 設計書 §I.2。増分 2 の錨表と同じ作法で鍵盤から操れる。
   test('一覧を鍵盤で操れる（矢印・Home/End・Enter・F2）', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
     try {
       await loadSyntheticProject(page, 30);
       await enterEditMode(page);
-      // 行を 1 つ押してから鍵盤に移る（焦点は一覧の器が持つ）。
       await page.getByTestId('feature-list-item-syn-0000').click();
       await expect(page.getByTestId('app-active-feature')).toHaveText('syn-0000');
 
@@ -432,13 +367,12 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
       await page.keyboard.press('ArrowUp');
       await expect(page.getByTestId('app-active-feature')).toHaveText('syn-0001');
 
-      // **窓の外の行にも届く**（仮想スクロールなので End の行き先は DOM に無い）。
+      // 仮想スクロールなので、End の行き先の行は DOM に無い。
       await page.keyboard.press('End');
       await expect(page.getByTestId('app-active-feature')).toHaveText('syn-0029');
       await page.keyboard.press('Home');
       await expect(page.getByTestId('app-active-feature')).toHaveText('syn-0000');
 
-      // F2 でその場改名が開く。
       await page.keyboard.press('F2');
       await expect(page.getByTestId('ledger-name-input-syn-0000')).toBeVisible();
       await page.keyboard.press('Escape');
@@ -448,9 +382,6 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // 増分 4 の手直し B11 / K-6。読むだけでも **理由が表示される**（何も起きずに無視される
-  // 状態がいちばん分かりにくい）。理由には「次の一手」のボタンが添えられる（設計書 §H.5 / 手直し
-  // E1）。
   test('読むだけでその場編集を試すと、理由と「鍵を直せるにする」ボタンが出る', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -458,14 +389,13 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
       await loadSyntheticProject(page, 10);
       await expect(page.getByTestId('app-mode')).toHaveText('view');
       await page.getByTestId('feature-list-item-syn-0000').dblclick();
-      // 入力欄は開かない。理由が状態行と次の一手に出る。
       await expect(page.getByTestId('ledger-name-input-syn-0000')).toHaveCount(0);
       await expect(page.getByTestId('option-bar-next-step')).toContainText('閲覧のみ');
       const unlock = page.getByTestId('option-bar-next-action-ledger-unlock');
       await expect(unlock).toBeVisible();
       await unlock.click();
       await expect(page.getByTestId('app-mode')).toHaveText('edit');
-      // 鍵が開いたので、今度は入力欄が開く（検査が空振りしていない証）。
+      // 鍵が開けば入力欄が開く（検査が空振りしていないことの確認）。
       await page.getByTestId('feature-list-item-syn-0000').dblclick();
       await expect(page.getByTestId('ledger-name-input-syn-0000')).toBeVisible();
     } finally {
@@ -478,13 +408,11 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     try {
       await commitOneFace(page);
       await expect(page.getByTestId('parent-row')).toBeVisible();
-      // **増分 7 の中身 3b**: 3 つとも押せる。増分 4 のときは無効＋理由の文だった。
       for (const id of ['parent-pick', 'parent-create', 'parent-clear']) {
         await expect(page.getByTestId(id)).toBeEnabled();
       }
-      // 押せるようになったので、理由の文はもう出ない（出すと嘘になる）。
       await expect(page.getByTestId('parent-disabled-reason')).toHaveCount(0);
-      // 押した瞬間に所属変更の手順へ入る（保存ボタンでは上位領域を変えない）。
+      // 押した時に所属変更へ進む（保存ボタンでは上位領域を変えない）。
       await page.getByTestId('parent-create').click();
       await expect(page.getByTestId('reparent-options-dialog')).toBeVisible();
       await expect(page.getByTestId('reparent-parent-create')).toBeChecked();
@@ -497,17 +425,14 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     const { app, page } = await launchApp();
     try {
       await loadSyntheticProject(page, 10);
-      // 閉じているあいだ、パネルは **入力を奪わない**（教訓 5.56 の [hidden] 打ち消し）。
       await expect(page.getByTestId('option-display-panel')).toBeHidden();
       await page.getByTestId('option-display-button').click();
       await expect(page.getByTestId('display-filter')).toBeVisible();
 
-      // 種別（札）ごとの 3 トグルが出る（V5(b)）。
       await expect(page.getByTestId('display-filter-label-row-合成の州')).toBeVisible();
       await page.getByTestId('display-filter-label-hide-合成の州').click();
-      // **「隠す」でも一覧の行は消えない**（手直し B1 / 決定 (2)）。件数は 10 件のまま
-      // で、その札の 5 件に 🚫 が付く。行の 🚫 を押すとその札の［非表示］が外れる
-      // （設計書 §C.5「設定も解除もこの 1 か所」）。
+      // 隠しても一覧の行は消えず、件数は 10 件のまま。その種別の 5 件に 🚫 が付き、行の 🚫 を押すと種別の［非表示］が
+      // 外れる。
       await expect(page.getByTestId('unified-list-count')).toHaveText('10件');
       await expect(page.getByTestId('ledger-row-syn-0000')).toHaveAttribute(
         'data-hidden',
@@ -517,7 +442,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
         'data-hidden',
         'false',
       );
-      // ポップオーバーを閉じてから行を押す（開いたままだと帯が行を覆う）。
+      // 開いたままだとパネルが行を覆う。
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('option-display-panel')).toBeHidden();
       await page.getByTestId('ledger-eye-syn-0000').click();
@@ -530,18 +455,8 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // 2026-09-06、2 回目の手直し（1）。**保存列が育つ年でも、本文の中身は本文の中に出る。**
-  //
-  // 錨の無い年（1500 年）では保存列が「この年に錨だけ作るなら…」の説明文とボタン 2 つで
-  // 103px に育つ。旧版は見出しと保存列を中身の **上に重ねて**いたので、1280×800 の実測で
-  // あいだの帯が 20px しか残らず、26px の名前欄が **どのスクロール位置でもマウスで押せな
-  // かった**（1366×768 では帯 3px）。0 年では帯 58px で押せていたので、それまでの検査は
-  // 全部すり抜けていた（教訓 5.61 の再々発）。
-  //
-  // ここで見るのは 3 つ。①保存列がほんとうに育っていること（筋書きが本物であること）、
-  // ②名前欄が保存列とも見出しとも重なっていないこと、③名前欄の真ん中を `elementFromPoint`
-  // で突いて **自分が前面に出ていること**（＝マウスで押せる）。`force: true` では押さない
-  // ―― それではこの罠そのものを検査が通してしまう（教訓 5.61）。
+  // 歴史の錨が無い年では、保存列に説明文とボタン 2 つが加わって高くなる。本文がそのぶん狭くなっても、名前欄を
+  // マウスで押せることを、欄の真ん中の `elementFromPoint` で確かめる。`force: true` で押すと、覆われていても通る。
   test('錨の無い年で保存列が育っても、名前欄は本文の中に出て押せる（1280×800 / 1366×768 / 800×600）', async () => {
     test.setTimeout(180_000);
     const { app, page } = await launchApp();
@@ -551,7 +466,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
       await page.getByTestId('feature-list-item-syn-0000').click();
       await expect(page.getByTestId('property-panel')).toBeVisible();
 
-      // 合成データの錨は 0 年にしかない。1500 年へ移ると保存列が育つ。
+      // 合成データの歴史の錨は 0 年にしかない。
       await jumpToYear(page, 1500);
 
       for (const size of [
@@ -563,7 +478,6 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
         await page.setViewportSize(size);
         await page.waitForTimeout(300);
 
-        // 名前欄を本文の中へ送る（人がスクロールするのと同じこと）。
         await page.getByLabel('名前', { exact: true }).scrollIntoViewIfNeeded();
         await page.waitForTimeout(120);
 
@@ -592,8 +506,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
               hit === null
                 ? 'null'
                 : `${hit.tagName}#${hit.getAttribute('data-testid') ?? ''}.${String(hit.className)}`,
-            // 失敗したときに「何が前面に出ているか」まで表示できるようにする（覆っている要素が
-            // 分からないと、次に同じ問題に当たった人が調べ直すことになる）。
+            // 失敗したときに、何が前面に出ているかまで分かるようにする。
             stack: document
               .elementsFromPoint(i.left + i.width / 2, i.top + i.height / 2)
               .slice(0, 4)
@@ -606,25 +519,20 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
 
         expect(m, `${label}: 名前欄・保存列・見出し・本文のどれかが見つからない`).not.toBeNull();
         if (m === null) continue;
-        // ①筋書きが本物か（保存列が育っている）。
+        // 前提の確認（保存列が高くなっている）。
         expect(
           m.barHeight,
           `${label}: 保存列が育っていない（筋書きが再現できていない）`,
         ).toBeGreaterThan(90);
-        // ②重なっていない。**1px 未満は端数**（本文と保存列は上下に並ぶ兄弟要素で境界を
-        // 共有しているため、`scrollIntoView` で端に寄せると小数の丸めで 0.8px ほど
-        // 触れることがある）。旧版の不具合は「26px の欄が 103px の帯に丸ごと隠れる」なので、1px の
-        // 閾値でも十分に検出できる。
+        // 1px 未満は端数。本文と保存列は境界を共有しているので、`scrollIntoView` で端に寄せると、小数の丸めで 0.8px ほど
+        // 触れることがある。
         expect(m.coveredByBar, `${label}: 名前欄が保存列に覆われている`).toBeLessThan(1);
         expect(m.coveredByHead, `${label}: 名前欄が見出しに覆われている`).toBeLessThan(1);
-        // ③**本文には少なくとも 1 行分の高さがある。** 覆われていなくても、本文に割り当てられる
-        // 高さが 0 なら中身は 1px も表示されない（実測で発生。コンテナ 178px ＝ 見出し 55 ＋保存列
-        // 103 ＋ すき間 24 で本文 0px）。「覆われない」だけでは不十分。
+        // 覆われていなくても、本文の高さが 0 なら中身は 1px も見えない。
         expect(
           m.bodyHeight,
           `${label}: 本文の取り分が名前欄 1 つぶんに足りない`,
         ).toBeGreaterThanOrEqual(m.inputHeight);
-        // ④本文の中に丸ごと入っていて、真ん中を突くと自分が出る（＝押せる）。
         expect(
           m.insideBody,
           `${label}: 名前欄が本文の外にある（本文 ${String(Math.round(m.bodyHeight))}px）`,
@@ -645,11 +553,8 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // 2026-09-06、2 回目の手直し（2）。**入力欄の中では、一覧の器の鍵盤を働かせない。**
-  //
-  // 器の `onKeyDown` は中の入力欄から浮き上がる鍵も横取りしていたので、絞り込み欄で
-  // Home を押すと行頭へ戻らずに **焦点ごと一覧へ飛び**、その場編集では入力欄が閉じて
-  // 打ちかけが理由もなく消えた（実測）。
+  // 一覧の枠の `onKeyDown` は中の入力欄からのキーも受けるので、入力欄の Home などを横取りすると、焦点が一覧へ飛び、
+  // 編集中の文字が消える。
   test('一覧の中の入力欄で Home/End/矢印を押しても、焦点も打ちかけも奪われない', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -664,7 +569,6 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
         await expect(filter, `${key} で打ちかけが変わった`).toHaveValue('合成地物00');
       }
 
-      // その場編集の入力欄も同じ（F2 で開き、Home を押しても閉じない）。
       await filter.fill('');
       await enterEditMode(page);
       await page.getByTestId('feature-list-item-syn-0003').click();
@@ -683,10 +587,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // 2026-09-06、2 回目の手直し（3）。**名前欄に焦点が残ったままでも取り消せる。**
-  //
-  // 名前欄の Enter は保存するだけで、焦点は名前欄に残る。旧版はそこで Ctrl+Z を押しても「焦点が入力欄にある」というだけで
-  // 大域の門番が止め、**押しても何も起きなかった**。ここでは **焦点を外さずに**押す。
+  // 名前欄の Enter は保存するだけで、焦点は残る。焦点が入力欄にあるだけで Ctrl+Z を止めると、何も起きない。
   test('名前欄に焦点を残したまま Ctrl+Z が効く（Enter で保存した直後）', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -696,10 +597,9 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
       await page.getByTestId('feature-list-item-syn-0000').click();
       const name = page.getByLabel('名前', { exact: true });
       await name.fill('直した名前');
-      await name.press('Enter'); // 保存する（焦点は名前欄に残る）
+      await name.press('Enter'); // 焦点は名前欄に残る
       await expect(page.getByTestId('feature-list-item-syn-0000')).toContainText('直した名前');
 
-      // **焦点は入力欄のまま。** ここが検査の芯なので、押す前に確かめる。
       const focusedTag = await page.evaluate(() => document.activeElement?.tagName ?? '');
       expect(focusedTag, 'Enter で保存した直後に焦点が入力欄に無い').toBe('INPUT');
 
@@ -710,39 +610,24 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     }
   });
 
-  // 2026-09-06、2 回目の手直し（4）。**隠れた行を選んでも、視点を合わせて理由を言う。**
-  //
-  // 旧版は「表示条件を通っていなければ何もしない」と門を閉じていたので、隠れた行を選んでも
-  // 視点は動かず状態行も黙ったまま、地図には「必ず描く」で当人だけが描かれていた
-  // ―― 描いてあるのに、どこに描いたかを教えない。
+  // 隠れていても、選んだ地物は地図に描かれる。どこに描いたかが分かるように、視点も合わせる。
   test('隠した行を一覧から選ぶと、視点が合って状態行が理由を言う', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
     try {
       await loadSyntheticProject(page, 30);
-      // 離れた地物を選んで視点を動かしておく（次に選ぶものと違う場所にする）。
-      // **一覧は仮想スクロールなので、DOM に載っているのは窓に入る行だけ**である。
-      // 遠い通し番号の行を名前で掴もうとすると、行そのものが存在しない（実測で踏んだ）。
+      // 離れた地物を選んで視点を動かしておく。仮想スクロールなので、遠い番号の行は DOM に無くて掴めない。
       await page.getByTestId('feature-list-item-syn-0003').click();
       await expect(page.getByTestId('app-active-feature')).toHaveText('syn-0003');
-      // **視点が落ち着くまで待つ**（固定の待ち時間では、6 本並列で回したときに間に合わずに
-      // 揺らぐ ―― 実測で全件ゲートだけが落ちた）。同じ値が 2 回続いたら止まったとみなす。
       const before = await settledCamera(page);
 
-      // syn-0000 を個別に隠す（合成データは 3.5 度ごとに並ぶので、0003 とは離れている）。
-      //
-      // **隠せたことは「行の DOM」で確かめない**（2026-09-06、最終手直し。教訓 5.59/5.62）。
-      // 一覧は仮想スクロールなので、窓の外へ出た行は DOM から消える ―― しかも 👁 を押すと
-      // 状態行が 1 行増えて器がそのぶん縮むので、既定の窓（1280×800）では窓に入る行が
-      // 1 行ぶん減る。**窓に依らない観測**＝状態行の件数（「うち 1 件は非表示」）で見る。
+      // syn-0000 を隠す（合成データは 3.5 度ごとに並ぶので、0003 とは離れている）。隠せたことは状態行の件数で見る。
+      // 👁 を押すと状態行が 1 行増えて一覧が縮むので、行が DOM から外れることがある。
       await page.getByTestId('ledger-eye-syn-0000').click();
       await expect(page.getByTestId('ledger-footer')).toContainText('（うち 1 件は非表示）');
 
-      // **選ぶのは「検索して移動」から**（2026-09-06）。一覧は仮想スクロールなので、
-      // 隠した直後は行が組み直されて DOM から外れたり戻ったりする ―― 行を押しにいくと
-      // 「押そうとしたら要素が消えた」で落ちる（実測）。ここで見たいのは「隠れた地物を
-      // 選んだときに視点と状態行がどうなるか」なので、選び方は安定した経路を使う
-      // （どちらも `onFocusFeatureCamera` の同じ 1 本を通る）。
+      // 「検索して移動」から選ぶ。隠した直後は行が組み直されるので、行を押しにいくと、押す前に要素が消えることがある。
+      // どちらから選んでも `onFocusFeatureCamera` を通る。
       await page.keyboard.press('Control+p');
       await expect(page.getByTestId('jump-palette')).toBeVisible();
       await page.getByTestId('jump-palette-input').fill('合成地物0000');

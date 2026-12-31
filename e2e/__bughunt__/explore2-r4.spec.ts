@@ -1,49 +1,7 @@
-// BUGHUNT R2 (explore2-r4) — e2e exploration (discovery-only). Drives the REAL
-// built Electron composite "like a user". This round re-runs the SAME five
-// thematic surfaces explore2-r1 stressed (conflict-resolution flow / settings &
-// zoom-limit / save-load roundtrip / time-move + undo連打 / extreme zoom + pan)
-// but through DELIBERATELY DIFFERENT 導線 and gates so it exercises code paths the
-// r1 sequence did not:
-//
-//   1. CONFLICT-RESOLUTION — fire the U35 modal via a THREE-face overlap (two
-//      committed faces + a third intruding both), then exercise the CANCEL path
-//      first (gate: cancel discards the pending add, domain feature-count is
-//      UNCHANGED, modal closes), re-fire, exercise the guide reshow toggle, then
-//      RESOLVE every row and APPLY. Gates: remaining-count finite & monotone,
-//      apply disabled until resolved, no add-rejected, parity after apply.
-//   2. SETTINGS — tighten the FR-10 zoom clamp AND narrow the timeline year range
-//      via the PROJECT tab, plus poke the APP tab (snap distance). Also fire a
-//      DELIBERATELY INVALID clamp (min > max) and gate that settings-save REJECTS
-//      it with a settings-error (negative path), then apply a VALID clamp.
-//   3. SAVE→LOAD roundtrip (metamorphic save∘load=identity): the dirty flag must
-//      be clean at boot, flip to あり after edits, and the ファイル save/open/saveAs
-//      commands must be reachable through the SINGLE truth source. Native dialogs
-//      are NOT fired (headless).
-//   4. TIME-MOVE + UNDO 連打 — step time with the StepControls 前へ/次へ using the
-//      月 and 日 units (r1 used year arithmetic), reading timeline-current and the
-//      diagnostics current-time. Metamorphic: forward∘back = identity (timeline
-//      readout returns). Then commit a face and pound undo/redo via the live
-//      app-can-undo / app-can-redo markers, gating undo∘op=identity (feature count
-//      returns) and the markers flip coherently.
-//   5. EXTREME ZOOM + PAN — wheel to the zoom extreme then DRAG-PAN hard in all
-//      four directions; gate data-pan-x/y/zoom finite after every leg and the zoom
-//      stays within the live clamp.
-//
-// STRICT GATE: any console.error, React warning, unhandled rejection, or
-// NaN/Infinity in the live data-* hooks / readouts is recorded as a finding (the
-// test does NOT crash on them). Anomalies surface via console.log("BUGHUNT:...")
-// and a final BUGHUNT_SUMMARY JSON line. Each step screenshots into
-// screenshots/__bughunt__/r2-4-*.png.
-//
-// INVARIANTS gated after each op (recorded, not crashed):
-//   - 座標に NaN/Infinity 無し (data-pan-x/y, data-zoom on map-input-layer)
-//   - data-zoom always within the live effective clamp [zoomMin, zoomMax]
-//   - 選択が常に有効 (active-feature id has no NaN/undefined/null)
-//   - 階層森: 地物一覧 count == 診断情報 feature-count (single truth source)
-//   - 錨列の昇順・非重複 (anchor rows time-sorted, non-overlapping)
-//   - conflict: cancel discards (count unchanged) / remaining finite & monotone
-//   - settings: invalid clamp (min>max) REJECTED with an error; valid clamp applied
-//   - metamorphic: time forward∘back = identity / undo∘op = identity / save→load reachable
+// 不具合を探す探索。explore2-r1 と同じ 5 つの題材を、別の手順で通す。3 面の重なりで重なりの解決のダイアログを出し、
+// 取りやめてから解決する。設定で最小 > 最大のズームの範囲が断られてから、正しい範囲を入れる。未保存の印。月と日の
+// 単位での時刻の移動と、取り消しの連打。端まで拡大してからの四方への移動。異常は失敗にせず、記録して続ける
+// （explore-probes.ts）。
 
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -126,18 +84,10 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       const boot = await diagFields(page);
       if (boot.unsaved !== 'なし') record('boot-dirty', `boot unsaved=${boot.unsaved} (expected なし)`);
 
-      // =====================================================================
       // 1. CONFLICT — three-face overlap; CANCEL path then APPLY path.
-      // =====================================================================
-      // 第7工程: the overlap cluster is anchored from the LIVE box. The old anchor
-      // (map centre) put f2's bottom corners (cy+60+110) onto the map-anchored
-      // bottom-centre tool-controls strip, eating the clicks (add-vertex-drop →
-      // complete disabled). Anchor ≈0.42h keeps every cluster corner clear of the
-      // strip while preserving the exact overlap topology (offsets unchanged).
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ。**重なりの形（位相）は
-      // 保ったまま、クラスタ全体を「その箱で成り立つ大きさ」へ相似に縮める。** 中心も
-      // placeSquareScene に解かせるので、以後シェルの高さが動いても当て直さなくて済む。
-      // 200 は元のクラスタの最大到達距離（|オフセット| + half）。
+      // 重なる 3 面は、地図の大きさから置き場を決める（地図の中心に置くと、2 枚目の下の角が下の道具の帯に乗って
+      // クリックが落ちる）。重なり方は保ったまま、全体を地図に収まる大きさへ同じ比で縮める。200 は、縮める前の全体で
+      // 中心からいちばん遠い点までの距離（|オフセット| + half）。
       const CLUSTER_REACH = 200;
       const clusterScale = Math.min(
         1,
@@ -253,14 +203,10 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       await returnToViewMode(page);
       await checkParity(page, 'conflict');
 
-      // =====================================================================
       // 2. SETTINGS — invalid clamp REJECTED, then a valid clamp + APP tab poke.
-      // =====================================================================
       let clamp = { min: 0.1, max: 10000 };
-      // **鍵を開けてから設定を開く**（教訓 §5.100）。旧版は `clickMenuCommand`（鍵を閉じる）で
-      // 開いていたので、プロジェクト設定の欄は「読むだけ」で無効のまま。`fill` は黙って落ち、
-      // 何も変えない保存が閉じたことを「最小 > 最大を受け付けた」「範囲を狭めた」と記録し、
-      // その後の倍率を上限違反と数えていた（B88 の正体。2026-10-31）。
+      // 鍵を開けてから設定を開く（教訓 §5.100）。鍵を閉じたままだとプロジェクト設定の欄は無効で、`fill` は黙って落ち、
+      // 何も変えない保存が閉じたことを「最小 > 最大を受け付けた」「範囲を狭めた」と記録してしまう（B88）。
       await leaveViewMode(page);
       await page.getByTestId('menu-tools').click();
       const settingsItem = page
@@ -323,11 +269,10 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
           if ((await minYear.count()) > 0) await minYear.fill('-500').catch(() => undefined);
           if ((await maxYear.count()) > 0) await maxYear.fill('2500').catch(() => undefined);
 
-          // Poke the APP tab (snap distance) — a surface r1 never touched.
+          // Poke the APP tab (snap distance).
           const appTab = page.getByTestId('settings-tab-app');
           if (await appTab.isVisible().catch(() => false)) {
             await appTab.click().catch(() => undefined);
-            // 現在の欄は「スナップ」でなく文言表の吸着許容範囲。
             const snap = page.locator(`input[aria-label="${APP_FIELD_STRINGS.snapDistancePx}"]`).first();
             if ((await snap.count()) > 0) {
               await snap.fill('12').catch(() => undefined);
@@ -353,9 +298,7 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       }
       await shot(page, 'settings-closed');
 
-      // =====================================================================
       // 4. TIME-MOVE — 月/日 step units; forward∘back = identity (metamorphic).
-      // =====================================================================
       await returnToViewMode(page);
       const unitSelect = page.getByRole('combobox', { name: RAIL_STRINGS.unitAriaLabel });
       const cur = page.getByTestId('timeline-current');
@@ -383,15 +326,12 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
         }
       }
 
-      // =====================================================================
       //    UNDO 連打 — commit a face, pound undo/redo, gate undo∘op = identity.
-      // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeUndoOp = await listedFeatureCount(page);
-      // UI 再設計 増分 1: 地図セルが縦に縮み、固定の (cx-230, cy-170) では上の 2 隅が地図の外
-      // （アプリバー）へ出てクリックが外れていた。**領域から算出した左上のレーン**へ置き直す
-      // （かたまりとは重ならない ＝ 単独で確定できる、という位置関係はそのまま）。
+      // 左上の空きへ置く（固定の位置では上の 2 隅が地図の外へ出てクリックが外れる）。重なる 3 面とは重ならないので、
+      // 単独で確定できる。
       const undoHalf = fitHalf(b, 70, { avoidTopChrome: false, min: 40, name: 'r4-undo-face' });
       const undoFace = placeSquareScene(b, {
         fx: 0.2,
@@ -454,9 +394,7 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-undo-redo');
 
-      // =====================================================================
       // 5. EXTREME ZOOM + PAN — zoom to clamp, then drag-pan hard 4 directions.
-      // =====================================================================
       await returnToViewMode(page);
       const lbox = await inputLayer.boundingBox();
       const wx = lbox ? lbox.x + lbox.width / 2 : cx;
@@ -499,9 +437,7 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       await checkCamera(page, 'zoom-out-final', clamp);
       await shot(page, 'zoomed-out');
 
-      // =====================================================================
       // 3. SAVE→LOAD reachability + dirty flag (no native dialog fired).
-      // =====================================================================
       const dirtyNow = (await diagFields(page)).unsaved;
       if (dirtyNow !== 'あり') record('dirty-not-set', `after edits unsaved=${dirtyNow} (expected あり)`);
       await returnToViewMode(page);

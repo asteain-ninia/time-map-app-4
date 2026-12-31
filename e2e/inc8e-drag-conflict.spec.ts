@@ -69,7 +69,6 @@ async function selectWithTool(
   await expect(page.getByTestId('app-active-feature')).toHaveText(id);
 }
 
-/** 板で止まった: 形は元のまま、状態行はドラッグの確定（「素性の変更」）も解消も言っていない。 */
 /** 面 A の右の 2 頂点へ吸着させて（予告が出てから打つ）、共有頂点を持つ面 B を右隣に描く。返り値は B の id。 */
 async function drawSnappedRight(page: Page, aCorners: readonly ScreenPoint[]): Promise<string> {
   const [x, y] = aCorners[1]!;
@@ -519,7 +518,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       await dragPointer(page, [cx - 300, cy - 40], [cx - 280, cy - 20], 8);
       await expect.poll(async () => drawnShapes(page)).not.toEqual(before);
       await expect(dialog).toHaveCount(0);
-      // 確定の文は何をしたかを言う（B138。以前は「素性の変更を行いました」）。
+      // 確定の文は、何をしたかを言う。
       const result = page.getByTestId('statusbar-result');
       await expect(result).toContainText('頂点の移動を実行しました');
 

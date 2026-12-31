@@ -399,7 +399,7 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
             <input
               type="text"
               aria-label={PROPERTY_STRINGS.borderColorLabel}
-              value={draft.borderColor}
+              value={draft.borderColor ?? ''}
               disabled={!editable}
               onChange={(e) => onChange({ borderColor: e.target.value })}
             />

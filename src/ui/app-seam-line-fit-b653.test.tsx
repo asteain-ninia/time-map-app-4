@@ -4,7 +4,7 @@
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
 import { history, leafTile } from '../domain/deletion/fixtures';
 import { createLineFeature } from '../domain/feature';
@@ -30,7 +30,7 @@ function lineHistory(id: string, name: string, coords: readonly (readonly [numbe
   const feature = createLineFeature(
     asFeatureId(id),
     createBasicAttributes(name, 0, 1),
-    createColorInfo(true, '#102030', '#405060', '#708090'),
+    pointLineColorOf(createColorInfo(true, '#102030', '#405060', '#708090')),
     vertices.map((v) => v.id),
   );
   return history(id, [{ year: 1000, features: [feature], vertices }]);

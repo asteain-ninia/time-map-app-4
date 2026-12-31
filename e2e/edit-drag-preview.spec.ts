@@ -1,22 +1,8 @@
-// HB3-4 回帰ロック — 編集モードの頂点/地物ドラッグ中ライブプレビュー behavioural E2E.
+// 頂点や地物を引いている最中に、形と頂点の印がカーソルに付いて動くことを確かめる。引いている間の形は、確定する
+// までは仮のもので、描画がそれを使わなければ、離すまで押した位置に描かれ続け、離した瞬間に跳ぶ（教訓 5.7）。
 //
-// ROOT (診断 HB3-4 / 教訓 5.7「ロジックがあっても UI から呼ばれず機能しない」): the U24 drag
-// session held the moved geometry as a transient (a drag never mutates committed state),
-// but the adapter had NO `onPreview` and the render layer had no consumer — so the
-// committed feature + its handles kept drawing at the PRESS position for the WHOLE drag
-// and then JUMPED to the new place on release. The user dragged a vertex and saw nothing
-// move until they let go. The fix adds `onPreview(session)` to the edit-session adapter,
-// holds the live session in the composition root, and applies its preview to the
-// edit-handle + preview-outline positions every frame.
-//
-// This spec drives the REAL built composite with REAL pointer events — a genuine
-// mousedown → mousemove×N → mouseup vertex drag (NOT a synthetic shortcut, which could
-// not detect this bug: only観察ing the per-FRAME drawn handle position proves the geometry
-// follows the cursor DURING the drag and does not jump AFTER release). It observes the
-// ACTUAL RENDER via window.__E2E__ (live-preview flag + vertex-handle world positions).
-//
-// A re-regression (onPreview unwired, or the editHandles getter ignoring the session)
-// reddens here even while the adapter / handle unit tests stay green (classic 教訓 5.7).
+// 本物のポインタで、押す → 何回かに分けて動かす → 離す、を行い、コマごとに描かれた頂点の印の位置
+// （`window.__E2E__`）を読む。引いている間に動いていることと、離したあとに跳ばないことの両方を見る。
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -71,9 +57,7 @@ test.describe('HB3-4 — 編集モードでドラッグ中に頂点がカーソ�
 
       // 2) Enter 編集モード and REAL-click the body to select the face → handles draw.
       await enterEditMode(page);
-      // **増分 5c: 道具を持ち替えても選択は消えない**（`docs/現状.md` B28 の解消）。
-      // 旧版はここで「編集モードに入ると選択が破棄される」ことに寄りかかって
-      // 空を期待していた。選択を空にしたいなら **そう書く**（Escape）。
+      // 編集モードに入っても選択は残るので、Escape で外す。
       await page.keyboard.press('Escape');
       await expect(activeFeature).toHaveText('');
       // 頂点を掴むのは「頂点」の道具（B114）。

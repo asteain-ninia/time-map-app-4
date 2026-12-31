@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import {
   createAggregateFeature,
@@ -83,7 +83,7 @@ function hierProject(): DomainProject {
   const pt = pointFeature('pt-1', '首都', 50, 30); // effective 0..50
   const va = createVertex(asVertexId('ln-a'), createCoordinate(-30, -30));
   const vb = createVertex(asVertexId('ln-b'), createCoordinate(-25, -25));
-  const ln = createLineFeature(LN, createBasicAttributes('街道', 0, 1000), COLOR, [va.id, vb.id]);
+  const ln = createLineFeature(LN, createBasicAttributes('街道', 0, 1000), pointLineColorOf(COLOR), [va.id, vb.id]);
   return projectOf([
     aggHistory,
     singleAnchorHistory('pt-1', [pt.feature], createVertexStore([pt.vertex]), 0),

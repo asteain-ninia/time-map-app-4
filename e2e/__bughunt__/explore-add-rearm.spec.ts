@@ -28,7 +28,7 @@ test('探索：重なりを取りやめた面を次の面のために明示的�
     await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
     await expect(page.getByTestId('add-vertex-count')).toHaveText('4');
 
-    // 旧台本の最初の押下は故障ではなく、本物の板を開く。
+    // 描きかけがあるまま面の道具を押すと、破棄の確認が開く。
     const area = page.getByTestId('tool-add.area');
     await area.click();
     await expect(page.getByTestId('add-draft-discard-confirm')).toBeVisible();

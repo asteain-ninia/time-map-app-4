@@ -83,7 +83,7 @@ export async function commitExplorationFace(
     const target = await page.evaluate(({ x, y }) =>
       document.elementFromPoint(x, y)?.closest('[data-testid]')?.getAttribute('data-testid') ?? null, { x, y });
     await page.mouse.click(x, y);
-    // 次のポインタ移動の前に読む。拒否文は移動で消える（第66）。
+    // 次のポインタ移動の前に読む。拒否文は移動で消える。
     const after = Number((await vertexCount.textContent())?.trim());
     if (after !== before + 1) {
       const notice = (await page.getByTestId('option-bar-next-step').textContent())?.trim();

@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -122,13 +122,13 @@ describe('buildAdjacencyFromLeaves — shared-vertex co-citation (FR-101)', () =
     const point = createPointFeature(
       fid('P'),
       createBasicAttributes('P', 0, 0),
-      color,
+      pointLineColorOf(color),
       asVertexId('s1'), // same coordinate id as a leaf ring vertex
     );
     const line = createLineFeature(
       fid('N'),
       createBasicAttributes('N', 0, 0),
-      color,
+      pointLineColorOf(color),
       [asVertexId('s1'), asVertexId('s2')], // cites the leaf's vertices
     );
     const agg = createAggregateFeature(

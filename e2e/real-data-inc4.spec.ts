@@ -1,9 +1,9 @@
-// 増分 4 の受け入れ条件のうち、**実データでしか測れない**もの（実装計画 §4）。
+// 一覧と表示のうち、実データでしか測れないもの。
 //
 //   - 「???州」10 件が **画面上で区別できる**（全部デーレ共和国の子なので、〈親名〉でも
 //     階層のみちでも区別できず、通し番号と座標まで出さないと足りない）
 //   - **台帳で深さ 1 の州を選ぶと、深さ 0 のままでも地図にその州が描かれ、状態行に文が出る**
-//     （設計書 §D.6 / C10。旧: カメラは飛ぶのに地図には何も描かれなかった）
+//     （設計書 §D.6 / C10）
 //   - 一覧が **階層ツリー** になっている（775 行のフラットではない ＝ C4 / R9）
 //
 // ⚠️ 正準ファイルはアプリで直接開かない（教訓 5.48）。必ず一時ディレクトリのコピーを開く。
@@ -18,7 +18,7 @@ import { launchAppWithProject, listedFeatureCount } from './helpers';
 import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 import { drawnFeatureFills } from './map-observations';
 
-/** 実データで表示名が完全に重複する「???州」の件数（現状分析 §7.1）。 */
+/** 実データで表示名が完全に重複する「???州」の件数。 */
 const QUESTION_STATE_COUNT = 10;
 
 /**
@@ -64,7 +64,7 @@ test.describe('増分 4 — 実データ（デーレ界）', () => {
       expect(await listedFeatureCount(page)).toBe(QUESTION_STATE_COUNT);
 
       // **10 件それぞれが違う見分けを持つ。** 〈親名〉だけなら 10 行とも
-      // 「〈デーレ共和国〉」になり、区別できない（設計書 §O の GPT V4）。
+      // 「〈デーレ共和国〉」になり、区別できない。
       const qualifiers = await collectQualifiers(page);
       expect(qualifiers.size).toBe(QUESTION_STATE_COUNT);
       // 段が 3 段目（通し番号と座標）まで上がっている証: 方位の文字が入っている。
@@ -105,9 +105,7 @@ test.describe('増分 4 — 実データ（デーレ界）', () => {
           .then((xs) => xs.map((x) => x.trim()));
       expect((await names()).every((n) => n.includes('デーレ共和国'))).toBe(true);
 
-      // **絞り込み中でも親の三角で畳める**（増分 4 の手直し B3）。旧版は絞り込みが
-      // 自動で開いた親が常に勝っていたので、三角を押しても何も起きなかった
-      // （押しても何も起きないボタン ＝ C9 の②）。1 回目で畳み、
+      // 絞り込み中でも親の三角で畳める。1 回目で畳み、
       const expander = page.locator('[data-testid^="ledger-expand-"]').first();
       const shownBefore = (await names()).length;
       await expander.click();

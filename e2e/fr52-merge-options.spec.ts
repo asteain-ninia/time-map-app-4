@@ -1,17 +1,11 @@
-// FR-52 回帰ロック — behavioural + screenshot E2E: 結合結果の上位領域・属性継承元を選ぶ
-// ダイアログが実機で表示され、選んだプロパティで結合できる。
-//
-// THE POINT (FR-52 wiring-gap): the domain to choose a merge result's 上位領域 + プロパティ
-// inheritance source existed and was unit-tested, but the UI hardcoded parentNone +
-// inherit-first and NEVER opened a dialog — the user could not choose. This spec proves
-// the WHOLE flow end-to-end in the REAL built Electron app:
-//   - commit TWO non-overlapping top-level faces through the live add導線,
-//   - arm the merge (結合) tool, click both face bodies as merge targets,
-//   - press 結合を確定 → the FR-52 options dialog OPENS (merge-options-dialog),
-//   - choose 新規プロパティ入力 with a typed name (the propertyNew variant — formerly
-//     unreachable from the UI),
-//   - press 結合を実行 → the merge commits and the feature count DROPS (2 → 1),
-//   - screenshot the open dialog (the whole point of FR-52) to fr52-merge-options.png.
+// 結合の結果の上位領域と、属性の引き継ぎ元を選ぶダイアログ（FR-52）が実アプリで開き、選んだ内容で結合できることを
+// 確かめる。
+//   - 重ならない最上位の面を 2 つ作る。
+//   - 結合のツールを選び、2 つの面を対象にする。
+//   - ［結合を確定］でダイアログ（merge-options-dialog）が開く。
+//   - 「新規プロパティ入力」を選んで名前を入れる。
+//   - ［結合を実行］で確定し、地物の数が 2 → 1 に減る。
+//   - 開いたダイアログを fr52-merge-options.png に撮る。
 
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

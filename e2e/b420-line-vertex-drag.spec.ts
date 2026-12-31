@@ -1,4 +1,5 @@
 // FR-32: 実際に線を描き、頂点の道具で同じ線の隣の頂点まで引く。
+import { pointLineColorOf } from '../src/domain/attributes';
 import { readFileSync } from 'node:fs';
 
 import { test, expect } from '@playwright/test';
@@ -49,7 +50,7 @@ test('B420: 線の隣り合う頂点が重なる移動は確定しない', async
 function legacyLine(id: string, points: readonly (readonly [number, number])[]) {
   const vertices = points.map(([lon, lat], i) => createVertex(asVertexId(`${id}-${i}`), { lon, lat }));
   const template = leafTile('template', 0, 0, 10, 10).feature;
-  const feature = createLineFeature(fid(id), { ...template.attributes, name: id }, template.color, vertices.map((v) => v.id));
+  const feature = createLineFeature(fid(id), { ...template.attributes, name: id }, pointLineColorOf(template.color), vertices.map((v) => v.id));
   return history(id, [{ year: 1000, features: [feature], vertices }]);
 }
 

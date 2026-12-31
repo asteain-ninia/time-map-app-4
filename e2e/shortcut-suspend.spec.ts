@@ -1,22 +1,5 @@
-// bughunt3 回帰ロック — behavioural + screenshot E2E: the GLOBAL keyboard-shortcut
-// dispatcher must STAND DOWN when something else owns the keyboard.
-//
-// THE POINT (H1 / H2): the shell's window-level keydown listener (Ctrl+Z=EditUndo,
-// Delete=EditDelete, Ctrl+Y=EditRedo) used to fire UNCONDITIONALLY — so it (H1) undid
-// a domain op THROUGH an open modal and (H2) double-fired alongside an Add/Knife tool's
-// own Ctrl+Z while drawing. The fix threads a single `suspended = modalOpen ||
-// toolDrawing` flag into useShortcuts. This spec proves the WHOLE flow end-to-end in
-// the REAL built Electron app — driving real键盘 input and observing live behaviour:
-//
-//   H2 — In 追加モード with history non-empty (one committed face), place 2 vertices,
-//        press Ctrl+Z → ONLY the last vertex is removed (count 2 → 1) AND the previously
-//        committed face REMAINS (the global EditUndo never fired). Screenshot.
-//   H1 — Open the 設定 dialog (ツール menu), press Ctrl+Z → the committed face is STILL
-//        present (no undo THROUGH the modal). Screenshot.
-//
-// The add導線 / feature-list helpers mirror knife-nway.spec.ts (single真実源 of the
-// E2E pattern). The committed-feature survival is read off the same sidebar
-// feature-list the regression suite uses.
+// 全体のショートカットは、ほかがキーボードを受けているあいだは止まる。止まらないと、ダイアログ越しに編集が
+// 取り消され、作図中はツール自身の Ctrl+Z と二重に働く。
 
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -55,7 +38,7 @@ test.describe('bughunt3 — グローバルショートカットはモーダル�
 
       // --- 2. Re-enter 追加モード, place 2 vertices of a NEW (uncommitted) face. ---
       //
-      // **1 つ目の面の外側に置く**（増分 3 / FR-29）。`commitOneFace` は地図セルの中心に
+      // **1 つ目の面の外側に置く**（FR-29）。`commitOneFace` は地図セルの中心に
       // 半径 120px の正方形を置くので、その内側に頂点を打とうとすると「ここは〈名前〉の
       // 内側です」で断られ、頂点が 1 つも増えない（＝この spec の主題である Ctrl+Z の
       // 検査が始まらない）。
@@ -71,7 +54,7 @@ test.describe('bughunt3 — グローバルショートカットはモーダル�
 
       // --- 3. Ctrl+Z while drawing: ONLY the last vertex is removed (2 → 1). The
       // global EditUndo is suspended, so the previously committed face is NOT rolled
-      // back. (Before the fix this single Ctrl+Z removed a vertex AND undid the commit.)
+      // back.
       await page.keyboard.press('Control+z');
       await expect(page.getByTestId('add-vertex-count')).toHaveText('1');
       await page.screenshot({ path: resolve(shotDir, 'bughunt3-h2-add-undo.png') });
@@ -87,10 +70,8 @@ test.describe('bughunt3 — グローバルショートカットはモーダル�
   });
 
   test('B141: 作図中に道具が受けない打鍵（U）を押すと、黙らずに断りの文を出す', async () => {
-    // 分割の線を引いている最中に U を押しても、計測ツールに入らず、ステータスバーも変わらなかった。
-    // 無効化したキー入力の理由を表示する仕組みは、ダイアログとパネルのときにしか
-    // 渡されていなかった。どのツールでも同じ仕組みを通るので、ここでは追加ツールで確認する（単体
-    // テストは focus-owner.test.ts）。
+    // 線を引いている最中に U を押すと、計測ツールには入らず、ステータスバーが理由を言う。無効にしたキー入力の理由を
+    // 表示する仕組みはどのツールでも同じなので、ここでは追加ツールで確認する（単体テストは focus-owner.test.ts）。
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
     try {

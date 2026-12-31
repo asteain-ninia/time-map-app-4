@@ -20,7 +20,7 @@ import { startAtOnce } from '../test-support/start-at-once';
 import { runEditDelete } from './vertex-delete';
 import { PROCESS_STATUS } from '../domain/consistency/index';
 import type { Command } from '../domain/command/command';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { FEATURE_KIND, createLineFeature, type Feature } from '../domain/feature';
 import { asRingId, asVertexId, type VertexId } from '../domain/ids';
 import type { DragSession } from '../domain/editing/drag-session';
@@ -261,6 +261,6 @@ export const lineOf = (id: string, vertexIds: readonly string[]): Feature =>
   createLineFeature(
     F(id),
     createBasicAttributes(`${id}の名`, 0, 9999),
-    createColorInfo(true, '#111111', '#222222', '#333333'),
+    pointLineColorOf(createColorInfo(true, '#111111', '#222222', '#333333')),
     vertexIds.map(asVertexId),
   );

@@ -33,7 +33,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { type AnchorSeries, createAnchorEntry } from '../../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import {
   EMPTY_CONTEXT,
   ownerLookupFromMap,
@@ -92,7 +92,7 @@ const fA = asFeatureId('A');
 const vA1 = asVertexId('A-v1');
 
 function featureA(): Feature {
-  return createPointFeature(fA, createBasicAttributes('織田領', 1560, 1582), color, vA1);
+  return createPointFeature(fA, createBasicAttributes('織田領', 1560, 1582), pointLineColorOf(color), vA1);
 }
 
 function seriesFor(): AnchorSeries {

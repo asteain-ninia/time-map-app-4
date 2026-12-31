@@ -1,6 +1,6 @@
 // 共有頂点の検査に渡す材料。頂点の id を角ごとに指定して、共有する・しないを書き分ける。
 
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createLeafFeature, createLineFeature, type Feature } from '../feature';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
@@ -29,7 +29,7 @@ export const line = (id: string, name: string, corners: readonly Corner[]): Feat
   createLineFeature(
     asFeatureId(id),
     createBasicAttributes(name, 0, 9999),
-    COLOR,
+    pointLineColorOf(COLOR),
     corners.map(([v]) => asVertexId(v)),
   );
 

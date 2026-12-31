@@ -17,7 +17,7 @@ import {
   type AnchorEntry,
   type AnchorSeries,
 } from './anchor-series';
-import { createBasicAttributes, createColorInfo } from './attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from './attributes';
 import { createCoordinate } from './coordinate';
 import { createPointFeature } from './feature';
 import { asAnchorId, asFeatureId, asVertexId } from './ids';
@@ -32,7 +32,7 @@ export function makeSnapshot(seed: number) {
   const feature = createPointFeature(
     asFeatureId(`f-${seed}`),
     createBasicAttributes(`name-${seed}`, seed, seed + 1),
-    createColorInfo(true, '#102030', '#405060', '#708090'),
+    pointLineColorOf(createColorInfo(true, '#102030', '#405060', '#708090')),
     vid,
   );
   return createAnchorSnapshot([feature], createVertexStore([vertex]));

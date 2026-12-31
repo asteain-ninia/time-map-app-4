@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorSnapshot } from '../anchor';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import {
   createAggregateFeature,
@@ -45,7 +45,7 @@ const area = (id: string, ring: readonly string[], holes: readonly string[][] = 
     ]),
   );
 const line = (id: string, ids: readonly string[]): Feature =>
-  createLineFeature(asFeatureId(id), ATTRS, COLOR, ids.map(vid));
+  createLineFeature(asFeatureId(id), ATTRS, pointLineColorOf(COLOR), ids.map(vid));
 
 function idsOf(f: Feature): string[][] {
   if (f.kind === 'leaf') return f.shape.rings.map((r) => r.vertexIds.map(String));
@@ -77,7 +77,7 @@ describe('hasUncutEdge — 頂点を入れる先になる辺を持つか', () =>
   });
 
   it('点情報と集約地物は辺を持たない', () => {
-    expect(hasUncutEdge(createPointFeature(asFeatureId('P'), ATTRS, COLOR, vid('a')), EDGE, idSet('m1'))).toBe(false);
+    expect(hasUncutEdge(createPointFeature(asFeatureId('P'), ATTRS, pointLineColorOf(COLOR), vid('a')), EDGE, idSet('m1'))).toBe(false);
     expect(hasUncutEdge(createAggregateFeature(asFeatureId('G'), ATTRS, COLOR), EDGE, idSet('m1'))).toBe(false);
   });
 
@@ -130,7 +130,7 @@ describe('insertSeamsIntoFeature — 辺の途中へ頂点を入れる', () => {
     for (const f of [
       area('F', ['a', 'c', 'b', 'd']),
       line('L', ['b', 'c', 'a']),
-      createPointFeature(asFeatureId('P'), ATTRS, COLOR, vid('a')),
+      createPointFeature(asFeatureId('P'), ATTRS, pointLineColorOf(COLOR), vid('a')),
       createAggregateFeature(asFeatureId('G'), ATTRS, COLOR),
     ]) {
       expect(insertSeamsIntoFeature(f, EDGE, idSet('m1'), seams, STORE)).toBe(f);

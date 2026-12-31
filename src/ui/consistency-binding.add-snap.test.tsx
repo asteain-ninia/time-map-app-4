@@ -14,7 +14,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createAnchorEntry } from '../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { PROCESS_STATUS, REJECTION_KIND, createEditProposal, type ProcessResult, type ProcessProgress } from '../domain/consistency/index';
 import type { AddSnapshot } from '../domain/add/proposal';
 import type { FeatureSnapshot } from '../domain/editing/edit-flow';
@@ -183,7 +183,7 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
   });
 
   it('線の追加で、3000 年に動く川（線）の端へ吸着しても同じ（線情報どうしの共有）', () => {
-    const river = createLineFeature(asFeatureId('R'), createBasicAttributes('R', 0, 9999), COLOR, [
+    const river = createLineFeature(asFeatureId('R'), createBasicAttributes('R', 0, 9999), pointLineColorOf(COLOR), [
       asVertexId('r0'),
       asVertexId('r1'),
     ]);
@@ -198,7 +198,7 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
       ]),
     ]);
     expect(loadIssuesAfterReopen(root)).toEqual([]);
-    const L = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 9999), COLOR, [
+    const L = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 9999), pointLineColorOf(COLOR), [
       asVertexId('r1'),
       asVertexId('l1'),
     ]);
@@ -294,7 +294,7 @@ describe('追加の道具で吸着した頂点が、後の年に動く（B154）
         { year: 3000, features: [Kcorner.feature], vertices: Kcorner.vertices },
       ]),
     ]);
-    const L = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 9999), COLOR, [
+    const L = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 9999), pointLineColorOf(COLOR), [
       asVertexId('k1'),
       asVertexId('k2'),
     ]);

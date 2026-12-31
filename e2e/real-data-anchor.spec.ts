@@ -1,12 +1,9 @@
-// 増分 2 を **実データ（デーレ界 775 地物）のコピー** で押す。
+// 歴史の錨の編集を、実データ（デーレ界 775 地物）のコピーで押す。
 //
-// 合成した 1 地物では出ない条件が 2 つある。
-//   ① **集約地物の下位領域**（実データで 86 件 = 3 つの集約地物の下位領域ぜんぶ）は、ファイルの中では
-//      上位領域の歴史の錨の中に書かれている。開く流れがそれを下位領域ごとの歴史の錨へ揃える（B58）ので、
-//      開いた後はどの下位領域も自分の歴史の錨を持ち、編集もその下位領域の歴史に書かれる。合成データでは
-//      この「開くときに揃える」経路を通らないので、本物のファイルで押す。
-//   ② 実装計画 増分 2 の完了の定義がそのまま「1200 年でアアウェン州の名前を直す」と
-//      書いている。名指しの地物で押す。
+// 集約地物の下位領域（実データで 86 件 = 3 つの集約地物の下位領域ぜんぶ）は、ファイルの中では上位領域の歴史の錨の
+// 中に書かれている。開く流れがそれを下位領域ごとの歴史の錨へ揃える（B58）ので、開いた後はどの下位領域も自分の
+// 歴史の錨を持ち、編集もその下位領域の歴史に書かれる。合成データではこの「開くときに揃える」経路を通らないので、
+// 本物のファイルで押す。
 //
 // ⚠️ 正準ファイルはアプリで直接開かない（開発ガイド §5.48）。アプリは開いたファイルを
 // 保存先として昇格するので、一時ディレクトリのコピーを開く。最後に正準ファイルが 1 バイトも
@@ -21,7 +18,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { enterEditMode, jumpToYear, launchAppWithProject, projectStats, anchorRowCount } from './helpers';
 import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 
-/** 集約地物「デーレ共和国」の子。設計書 §A.3 / §C.6 が名指ししている地物。 */
+/** 集約地物「デーレ共和国」の下位領域。 */
 const CHILD_NAME = 'アアウェン州';
 const OWNER_NAME = 'デーレ共和国';
 
@@ -29,7 +26,7 @@ const OWNER_NAME = 'デーレ共和国';
 async function selectFeatureByName(page: Page, name: string): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
   await page.getByTestId('list-mode-current').click();
-  // **平（絞り込み結果を平らに見る）にしてから絞る**（増分 4）。木のままだと、
+  // 平（絞り込み結果を平らに見る）にしてから絞る。木のままだと、
   // 一致した子へ辿り着く道を残すために **先祖の行も出る** ので、先頭の行が
   // 「デーレ共和国」（親）になり、子を選んだつもりで親を選んでしまう。
   await page.getByTestId('list-shape-flat').click();
@@ -208,14 +205,14 @@ test.describe('増分 2 — 実データのコピーで押す', () => {
       await save.click();
       await expect(page.getByTestId('statusbar-result')).toContainText('名前の変更');
 
-      // ④ **2000 年でも 3000 年でも新しい名前**（後ろの錨へ引き継がれた証拠。旧版はここで旧名に戻っていた）。
+      // ④ 2000 年でも 3000 年でも新しい名前（より新しい年の歴史の錨へ引き継がれた証拠）。
       for (const year of [2000, 3000]) {
         await jumpToYear(page, year);
         await page.getByTestId('sidebar-tab-properties').click();
         await expect(nameInput).toHaveValue('北アアウェン州');
       }
 
-      // ⑤ 1000 年より前は元のまま。兄弟の歴史も壊れていない。
+      // ⑤ 1000 年より古い年は元のまま。兄弟の歴史も壊れていない。
       await jumpToYear(page, 0);
       await page.getByTestId('sidebar-tab-properties').click();
       await expect(nameInput).toHaveValue(CHILD_NAME);

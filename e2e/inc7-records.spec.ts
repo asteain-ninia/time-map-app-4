@@ -1,13 +1,13 @@
-// 増分 7 の手直し A —「記録の置き場」を実アプリで押す（司令塔の決定 (1)(2)(3)）。
+// 「記録の置き場」を実アプリで押す。
 //
 // **これが守るもの**: 地物の記録は自分の歴史の錨に置く（下位領域も。技術方針 §6.15）。**集約地物の下位領域で
 // なくなる操作**（別の親へ移す／最上位へ昇格／集約地物をすべての年から削除／集約地物をその年で終わらせる）でも、
 // 下位領域の記録は自分の歴史の錨に残り、集約地物と一緒に消えない。
 //
-// これを怠ると実データで何が起きたか（検証 5 本の一致した指摘）:
-//   ・デーレ共和国を消して保存し、開き直すと **60 州が丸ごと失われる**（バグ狩り #1）
-//   ・正統ノル王国を終わらせると **14 州が道連れに消える**（バグ狩り #2）
-//   ・別の親へ移した州まで、元の親を消すと巻き添えで消える（バグ狩り #3）
+// これを怠ると実データで起きること:
+//   ・デーレ共和国を消して保存し、開き直すと 60 州が丸ごと失われる
+//   ・正統ノル王国を終わらせると 14 州が道連れに消える
+//   ・別の親へ移した州まで、元の親を消すと巻き添えで消える
 //
 // **合成データで押す**（`loadSyntheticNested`）。実データそのものは本体の検査に置けない
 // （2MB のファイルを毎回読ませない／別の計算機に無い）が、形は同じ ―― 集約地物 1 件が
@@ -89,8 +89,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       await page.getByTestId('unified-list-filter').fill('合成州');
       expect(await listedFeatureCount(page)).toBe(CHILD_COUNT);
 
-      // 子は消えた親を指したままにならず、最上位になっている（裁定「子は最上位へ昇格」）。以前は
-      // 子の歴史の錨に親が存在せず、後処理が届かなかったため、消えた親を指したまま残っていた。
+      // 下位領域は、消えた上位領域を指したままにならず、最上位になる。
       await selectRow(page, childName(0), childId(0));
       await page.getByTestId('sidebar-tab-properties').click();
       await expect(page.getByTestId('parent-value')).toHaveText('最上位');
@@ -119,7 +118,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       const endHere = page.getByTestId('end-here');
       await expect(endHere).toBeEnabled();
       await endHere.click();
-      // **押す前に影響の板が出る**（決定 (2)）。子が居る集約地物なので、下位領域が
+      // 押す前に影響の板が出る。子が居る集約地物なので、下位領域が
       // この年から最上位になることを見せてから確定する。
       await expect(page.getByTestId('end-here-impact-promoted')).toContainText(
         `${String(CHILD_COUNT)} 件`,
@@ -165,9 +164,9 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       await selectRow(page, PARENT_NAME, PARENT_ID);
       await deleteAllYears(page);
 
-      // 移した 2 件も、残っていた 4 件も、1 件も失われていない。数は 6 州 ＋ 外の国 ＋ **分け残し
-      // （直轄領）1 件**である。形を持つ末端地物が子を持つと、FR-37 でその元形状が新しい末端地物へ
-      // 移る（ダイアログの予告にもそう表示されている）。
+      // 移した 2 件も、残っていた 4 件も、1 件も失われていない。数は 6 州 ＋ 外の国 ＋ 直轄領 1 件である。形を持つ
+      // 末端地物が子を持つと、FR-37 でその元の形が新しい末端地物（直轄領）へ移る（ダイアログの予告にもそう表示
+      // されている）。
       const after = await projectStats(page);
       expect(after.featureCount).toBe(CHILD_COUNT + 2);
       await page.getByTestId('sidebar-tab-list').click();
@@ -175,7 +174,7 @@ test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）
       expect(await listedFeatureCount(page)).toBe(CHILD_COUNT);
 
       // 移した子は一覧に居て、素性欄が開ける（記録は失われていない）。
-      // **上位領域は行き先の集約地物のまま**である（所有者の裁定 2026-09-07「直す」）。
+      // **上位領域は行き先の集約地物のまま**である。
       // 下位領域が居るかを歴史の錨 1 つずつで見ると、子が自分の歴史の錨を持つ行き先の
       // 集約地物を「下位領域を全部失った」と読み、ここが「上位領域なし」になる。
       await selectRow(page, childName(0), childId(0));

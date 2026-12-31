@@ -88,14 +88,18 @@ export const DEFAULT_LABEL_THRESHOLDS: LabelThresholds = {
 
 // 描く地物の入力。今の年に無い地物は入っていない。集約地物の形も、もう計算してある。
 
-/** 1 つの地物に対して解決済みの表示スタイル（色は FR-100/101 で決定済み）。 */
-export interface FeatureStyle {
-  /** 通常の塗り、点、および外周線の基本色。 */
+/** 点情報と線情報の、解決済みの色。 */
+export interface PointLineStyle {
+  /** 選択していないときの色（面情報では塗りの色）。 */
   readonly fill: string;
-  /** 面情報の外周線（境界）の色、および線情報の線の色と点情報の外周の線色。 */
-  readonly stroke: string;
   /** 選択時に代わりに使用する色。構造は変更しない。 */
   readonly selectedColor: string;
+}
+
+/** 面情報の、解決済みの色。 */
+export interface FeatureStyle extends PointLineStyle {
+  /** 面情報の外周線（境界）の色。 */
+  readonly stroke: string;
 }
 
 /** 選択した時間における評価済みの点情報。 */
@@ -103,7 +107,7 @@ export interface EvaluatedPoint extends PointAppearance {
   readonly kind: 'point';
   readonly id: string;
   readonly at: WorldPoint;
-  readonly style: FeatureStyle;
+  readonly style: PointLineStyle;
   /** ラベル文字列。空文字列のときは、しきい値を満たしてもラベルを描画しない。 */
   readonly label: string;
   readonly selected: boolean;
@@ -115,7 +119,7 @@ export interface EvaluatedLine {
   readonly id: string;
   /** 連続する経度の頂点。 */
   readonly points: readonly WorldPoint[];
-  readonly style: FeatureStyle;
+  readonly style: PointLineStyle;
   readonly label: string;
   readonly selected: boolean;
 }
@@ -481,7 +485,7 @@ export interface BuildOptions {
  * 地物を塗っている色。選んでいれば `selectedColor`、そうでなければ `fill`。E2E が見る色も、
  * ここから取る。
  */
-export function activeColor(style: FeatureStyle, selected: boolean): string {
+export function activeColor(style: PointLineStyle, selected: boolean): string {
   return selected ? style.selectedColor : style.fill;
 }
 

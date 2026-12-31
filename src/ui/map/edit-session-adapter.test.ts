@@ -31,7 +31,7 @@ import { createCommandResult, type Command } from '../../domain/command';
 import { timePointYear } from '../../domain/time/time-point';
 import { asFeatureId, asVertexId } from '../../domain/ids';
 import { createLineFeature } from '../../domain/feature';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { EDIT_MODE } from '../state/session';
 import type { Camera, ScreenPoint, Viewport } from '../../render';
@@ -111,7 +111,7 @@ class FakeSelection implements SelectionPort {
 const FEATURE = createLineFeature(
   asFeatureId('L'),
   createBasicAttributes('t', 0, 100),
-  createColorInfo(true, '#1', '#2', '#3'),
+  pointLineColorOf(createColorInfo(true, '#1', '#2', '#3')),
   [asVertexId('v0'), asVertexId('v1')],
 );
 

@@ -27,7 +27,7 @@ import { EDIT_TOOL_STRINGS, OPTION_BAR_STRINGS } from './strings';
 import { TOOL_ID } from './tools';
 import { createSessionStore } from '../state/store';
 import { EDIT_MODE, type ActiveFeature, type EditMode, type ToolId } from '../state/session';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createAggregateFeature, createLeafFeature, createPointFeature, type Feature } from '../../domain/feature';
 import { asFeatureId, asVertexId, type FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
@@ -58,7 +58,7 @@ const NORTH: Feature = createAggregateFeature(
 const TOWN: Feature = createPointFeature(
   asFeatureId('f-town'),
   createBasicAttributes('港町', 1000, 1100),
-  color,
+  pointLineColorOf(color),
   asVertexId('v-town'),
 );
 

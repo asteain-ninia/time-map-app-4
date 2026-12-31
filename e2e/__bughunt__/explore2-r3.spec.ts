@@ -1,45 +1,6 @@
-// BUGHUNT R2 (explore2-r3) — e2e exploration (discovery-only). Drives the REAL
-// built Electron composite "like a user" with an operation plan deliberately
-// DIFFERENT from explore2-r1 (conflict modal / settings-zoom-clamp / save-load /
-// undo連打 / extreme-zoom+pan) and explore2-r2 (knife split / parent-child / search
-// / time-edges / delete-undo). This round exercises the surfaces those rounds left
-// UNTOUCHED, to stress different invariants:
-//
-//   A. LINE-FEATURE ADD (tool-add.line, FR-75): draw a multi-vertex line, toggle
-//      grid-snap MID-DRAW, exercise add-undo (vertex pop) and gate the vertex count
-//      telescopes correctly (draw N -> undo k -> N-k), then commit. Gates: add-is-line
-//      marker is present for the line tool; feature count grows by exactly 1;
-//      coords stay finite throughout.
-//   B. POINT-FEATURE ADD (tool-add.point): single-click confirm; gate +1 feature,
-//      list==diagnostics parity (single truth source), selection valid.
-//   C. VERTEX EDIT / MOVE (tool-edit.vertex, tool-edit.move): select a face, arm the
-//      vertex tool, click a vertex (gate app-active-vertex + owner reflect a real
-//      selection, not NaN/empty), drag it, gate camera + anchor ordering finite and
-//      that the move does not corrupt the feature count. Then op∘逆op via Ctrl+Z.
-//   D. LONGITUDE SHIFT (FR-12): drag the 経度シフト slider right then left, click the
-//      ◀/▶ shift buttons, and toggle the 0度/180度 presets. Gate
-//      center-lon-readout never NaN/Infinity and camera hooks finite. Metamorphic:
-//      preset A -> preset B -> preset A returns the readout to its original value.
-//   E. CONTEXT MENU (FR-96): right-click on the map in View and Edit modes; gate the
-//      context-menu mounts (or cleanly no-ops) with no malformed items and dismisses.
-//   F. ANCHOR LIST on a live selection; gate no malformed anchor rows and
-//      list==diagnostics parity.
-//      Plus a save∘load reachability / dirty-flag check (native dialogs NOT fired).
-//
-// STRICT GATE: any console.error, React warning, unhandled rejection, or
-// NaN/Infinity in the live data-* hooks / readouts is recorded as a finding (the
-// test does NOT crash on them). Anomalies surface via console.log("BUGHUNT:...")
-// and a final BUGHUNT_SUMMARY JSON line. Each step screenshots into
-// screenshots/__bughunt__/r2-3-*.png.
-//
-// INVARIANTS gated after each op (recorded, not crashed):
-//   - 座標に NaN/Infinity 無し (data-pan-x/y, data-zoom on map-input-layer)
-//   - 選択が常に有効 (active-feature / active-vertex ids: no NaN/undefined/null)
-//   - 階層森: 地物一覧 count == 診断情報 feature-count (single truth source)
-//   - 錨列の昇順・非重複 (anchor-list rows time-sorted, non-overlapping)
-//   - center-lon-readout finite; preset A∘B∘A = identity (longitude metamorphic)
-//   - add-undo telescopes vertex count; line tool marks add-is-line
-//   - op∘逆op = identity (vertex move then undo: feature count unchanged)
+// 不具合を探す探索。線の追加（描いている途中でグリッドへの吸着を切り替え、頂点を取り消す）、点の追加、頂点の移動と
+// 取り消し、中心の経度の変更、右クリックのメニュー、歴史の錨の一覧を通す。異常は失敗にせず、記録して続ける
+// （explore-probes.ts）。
 
 
 import { test, expect, type Page, type Locator } from '@playwright/test';
@@ -91,7 +52,6 @@ async function armAddTool(page: Page, tool: 'point' | 'line' | 'area'): Promise<
   return true;
 }
 
-// Commit one square AREA face (used to set up edit/vertex targets).
 function parseReadoutDeg(text: string): number | null {
   // e.g. "中心経度: 170°E" -> +170, "170°W" -> -170
   const m = text.match(/(-?\d+(?:\.\d+)?)\s*°\s*([EW])?/);
@@ -115,13 +75,9 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
       const box = await inputLayer.boundingBox();
       expect(box).not.toBeNull();
       const b = box!;
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に約 74px 縮んだ（オプションバー
-      // 40px ＋ 状態行 22→28px ＋ アプリバーの折り返し）。中心から固定 px でクリック点を
-      // 作ると、面の下の 2 隅が地図に浮くツールの帯に乗って飲まれ、逃がしのクリックは
-      // 地図の外（アプリバー）へ出る。**この場面のクリック点をすべて箱から解く**。
-      //
-      // 位相は不変: 折れ線は面と同じ場所を通り、点は面から離れた空き地に置き、
-      // 右クリックは面の内側（中心とすこし内側）、逃がしは面の外側の空き地。
+      // クリックする点はすべて地図の大きさから決める（中心から固定の px で決めると、面の下の 2 隅が道具の帯に乗り、
+      // メニューを閉じるためのクリックは地図の外へ出る）。位置の関係は変えない: 折れ線は面と同じ場所を通り、点は面から
+      // 離れた空き地に置き、右クリックは面の内側、メニューを閉じるクリックは面の外側の空き地。
       const areaHalf = fitHalf(b, 150, { avoidTopChrome: true, min: 70, name: 'r3-area' });
       const areaScene = placeSquareScene(b, {
         fx: 0.5,
@@ -144,9 +100,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
       const unsaved0 = await diagUnsaved(page);
       if (unsaved0 !== 'なし') record('boot-dirty', `boot unsaved=${unsaved0} (expected なし)`);
 
-      // =====================================================================
       // A. LINE-FEATURE ADD — grid-snap mid-draw + add-undo telescoping.
-      // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeLine = await listedFeatureCount(page);
@@ -173,10 +127,8 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         await shot(page, 'line-drawn');
 
         // Toggle grid-snap MID-DRAW (must not drop or duplicate vertices).
-        //
-        // 増分 3: グリッドの切替は **オプションバーの「吸着 ▾」の中**へ移った。先に開かないと
-        // 押せない。`catch(() => undefined)` で握り潰していると「押せなくても緑」になり、
-        // 何も確かめていないのに確かめたつもりになる（教訓 5.49）ので、**押せたことを記録する**。
+        // グリッドの切り替えはオプションバーの「吸着 ▾」の中にあり、先に開かないと押せない。`catch(() => undefined)` で
+        // 握りつぶすと「押せなくても緑」になる（教訓 5.49）ので、押せたことを記録する。
         await page.getByTestId('option-snap-button').click();
         const snap = page.getByTestId('add-grid-snap');
         if ((await snap.count()) === 0) {
@@ -234,9 +186,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         record('line-count', `expected line count ${countBeforeLine}->${countBeforeLine + 1}, got ${countAfterLine}`);
       }
 
-      // =====================================================================
       // B. POINT-FEATURE ADD — single-click confirm.
-      // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforePoint = await listedFeatureCount(page);
@@ -277,9 +227,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         record('point-count', `expected point count ${countBeforePoint}->${countBeforePoint + 1}, got ${countAfterPoint}`);
       }
 
-      // =====================================================================
       // C. VERTEX EDIT / MOVE — make an area target, select a vertex, drag it.
-      // =====================================================================
       assertClickable(b, squareCorners(cx, cy, areaHalf), {
         avoidTopChrome: false,
         name: 'r3-area-corners',
@@ -347,9 +295,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
       await checkAnchorOrdering(page, 'after-vertex-move');
       await shot(page, 'vertex-undo-done');
 
-      // =====================================================================
       // D. LONGITUDE SHIFT — slider + buttons + preset round-trip (A∘B∘A).
-      // =====================================================================
       await returnToViewMode(page);
       const lon = page.getByTestId('longitude-shift');
       if (await lon.isVisible().catch(() => false)) {
@@ -414,9 +360,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         record('lon-control-missing', 'longitude-shift control not visible');
       }
 
-      // =====================================================================
       // E. CONTEXT MENU — right-click in View and Edit modes.
-      // =====================================================================
       await returnToViewMode(page);
       await page.mouse.click(cx + zig(40), cy + zig(40), { button: 'right' });
       await page.waitForTimeout(120);
@@ -460,9 +404,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
       }
       await checkCamera(page, 'after-context-edit');
 
-      // =====================================================================
       // F. ANCHOR LIST + save∘load reachability.
-      // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const fl3 = page.locator('[data-testid^="feature-list-item-"]');

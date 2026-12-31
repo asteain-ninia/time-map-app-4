@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AddSnapshot } from '../../domain/add/index';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createEditProposal } from '../../domain/consistency/index';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
 import { createLineFeature } from '../../domain/feature';
@@ -28,7 +28,7 @@ function projectWithLine(coords: readonly (readonly [number, number])[]) {
   const feature = createLineFeature(
     asFeatureId('line'),
     createBasicAttributes('line', 1000, 1100),
-    createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1'),
+    pointLineColorOf(createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1')),
     vertices.map((v) => v.id),
   );
   const snapshot: AddSnapshot = { feature, vertices, sharedCandidateIds: new Map() };

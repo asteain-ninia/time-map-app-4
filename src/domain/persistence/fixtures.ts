@@ -9,7 +9,7 @@ import fc from 'fast-check';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import {
   createAggregateFeature,
@@ -86,7 +86,7 @@ export function pointFeature(id: string, name: string, lon: number, lat: number)
   const feature = createPointFeature(
     asFeatureId(id),
     createBasicAttributes(name, 0, 50),
-    COLOR,
+    pointLineColorOf(COLOR),
     v.id,
     {
       kindLabel: '都市',
@@ -104,7 +104,7 @@ export function lineFeature(id: string, name: string) {
   const feature = createLineFeature(
     asFeatureId(id),
     createBasicAttributes(name, -50, 0),
-    COLOR,
+    pointLineColorOf(COLOR),
     [a.id, b.id],
   );
   return { feature, vertices: [a, b] };

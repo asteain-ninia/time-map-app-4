@@ -1,9 +1,5 @@
 // マニュアルの操作の章「保存」の録画（型は `ops-draw.spec.ts`。部品は `ops.ts`）。
 //
-// 録り直しは 2 行:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/ops-save.spec.ts
-//
 // 筋書き:
 //   準備（録画の外）: ops-base の写し（ops-base.gimoza）を開き、1950 年を表示し、地図を寄せる。
 //   録画: 鍵を開ける → 地図でチェコを選び、右の欄で種別を打ち替えて［1950年に錨を作って保存］（題の横に未保存の

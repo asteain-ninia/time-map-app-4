@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import {
   createAggregateFeature,
   createLineFeature,
@@ -94,7 +94,7 @@ describe('featureBoundsAt (HB5-3)', () => {
     const point = createPointFeature(
       asFeatureId('pt'),
       createBasicAttributes('pt', 1000, 1100),
-      color,
+      pointLineColorOf(color),
       v.id,
     );
     const root = addFeature(project([]), point, [v]);
@@ -108,7 +108,7 @@ describe('featureBoundsAt (HB5-3)', () => {
     const line = createLineFeature(
       asFeatureId('ln'),
       createBasicAttributes('ln', 1000, 1100),
-      color,
+      pointLineColorOf(color),
       [v0.id, v1.id],
     );
     const root = addFeature(project([]), line, [v0, v1]);
@@ -228,7 +228,7 @@ describe('allFeaturesBoundsAt (全体表示)', () => {
     const point = createPointFeature(
       asFeatureId('apt'),
       createBasicAttributes('apt', 1000, 1100),
-      color,
+      pointLineColorOf(color),
       v.id,
     );
     const leaf = squareLeaf('al', 0, 0, 2);
@@ -348,7 +348,7 @@ describe('日付変更線をまたぐ線情報の範囲（B653）', () => {
     const feature = createLineFeature(
       asFeatureId(idRaw),
       createBasicAttributes(idRaw, 1000, 1100),
-      color,
+      pointLineColorOf(color),
       vertices.map((v) => v.id),
     );
     return { feature, vertices };

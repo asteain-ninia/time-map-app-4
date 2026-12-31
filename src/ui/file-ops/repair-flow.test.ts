@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { createAggregateFeature, createPointFeature, type Feature } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asVertexId } from '../../domain/ids';
@@ -45,7 +45,7 @@ function projectWithMissingVertex(): DomainProject {
   const point = createPointFeature(
     asFeatureId('pt-1'),
     createBasicAttributes('首都', 0, 50),
-    COLOR,
+    pointLineColorOf(COLOR),
     asVertexId('pt-v'),
     { kindLabel: '都市' },
   );

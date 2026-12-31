@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createEditProposal } from '../consistency/types';
 import { createCoordinate } from '../coordinate';
 import {
@@ -165,7 +165,7 @@ describe('applyEditProposal — 辺に足した頂点を、その辺を共有す
 
   it('線の辺に足すと、その辺を引いている別の線にも入る（線どうしの共有。線は閉じる辺を持たない）', () => {
     const line = (id: string, ids: readonly string[]) =>
-      createLineFeature(asFeatureId(id), createBasicAttributes(id, 0, 100), COLOR, ids.map(vid));
+      createLineFeature(asFeatureId(id), createBasicAttributes(id, 0, 100), pointLineColorOf(COLOR), ids.map(vid));
     const x0 = v('x0', 10, -10);
     const root = project([
       singleAnchorHistory('L', [line('L', ['s1', 's2'])], createVertexStore([S1, S2]), 0),

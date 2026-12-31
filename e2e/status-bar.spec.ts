@@ -1,7 +1,7 @@
 // 状態行 5 枠・アプリバーの素性・ウィンドウタイトル・上書き保存の確認（設計書 §C.8 / §H.6）。
 //
 // V12 の合格条件 ①ファイル名が常に見える ②未保存の印がある ③最終保存時刻が見える を、
-// **実アプリで**固定する（④自動保存の設定は増分 8D なので、ここでは扱わない）。
+// **実アプリで**固定する（④自動保存の設定は `inc8d-recovery.spec.ts`）。
 //
 // 後半は実データのコピーを開いて、上書き保存の確認まで通す。⚠️ 正準ファイルは絶対に
 // アプリで開かない（開発ガイド §5.48）。必ず一時ディレクトリのコピーを開き、テストの
@@ -71,13 +71,8 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       const undo = page.getByTestId('statusbar-undo');
       await expect(undo).toHaveText(/^元に戻せます: [^a-z]+（Ctrl\+Z）$/);
 
-      // 履歴が空になるまで取り消すと「不可」へ戻る。面を 1 つ描いて保存する手順は
-      // 「面の確定」と「素性の保存」で 2 手ぶん積むので、1 回では空にならない。
-      //
-      // 先に編集モードへ移るのは、**追加ツールを構えたままだと大域の Ctrl+Z が止まる**
-      // から（作図中はツール自身の Ctrl+Z が頂点の取り消しを持つので、AppShell が
-      // 大域のディスパッチャを suspend する = bughunt3 H2）。ここで移らないと押しても
-      // 何も起きず、テストは「取り消せない」ではなく「キーが届かない」で赤くなる。
+      // 履歴が空になるまで取り消すと「不可」へ戻る。面を 1 つ描いて保存すると 2 手ぶん積むので、1 回では空にならない。
+      // 追加のツールを選んだままだと全体の Ctrl+Z が止まるので、先に編集モードへ移る。
       await enterEditMode(page);
       await expect(async () => {
         await page.keyboard.press('Control+z');
@@ -129,9 +124,8 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
   });
 
   test('名前を付けて保存すると、ファイル名・タイトル・最終保存時刻が揃って変わる（V12 ③・実データ不要）', async () => {
-    // **V12 ③「最終保存時刻が見える」は実データを開く spec でしか通っていなかった**（F2）。
-    // 実データが無い環境では丸ごと skip され、保存の成功経路が一度も走らない。ここでは
-    // 新規プロジェクトに 1 面だけ描いて、名前を付けて保存の経路で同じことを確かめる。
+    // V12 ③「最終保存時刻が見える」を、実データが無い環境でも通す（実データの検査は丸ごと skip され、保存の成功の
+    // 経路が一度も走らない）。新規プロジェクトに 1 面だけ描いて、名前を付けて保存の経路で確かめる。
     // 行き先は E2E 専用の脱出口（E2E_SAVE_AS_PATH）で渡す — Playwright は OS のネイティブ
     // ダイアログを操作できないため。
     const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-saveas-'));
@@ -139,8 +133,7 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
     const { app, page } = await launchApp({ extraEnv: { E2E_SAVE_AS_PATH: target } });
     try {
       await commitOneFace(page);
-      // **追加ツールを構えたままだと大域のショートカットが止まる**（作図中はツール自身が
-      // キーボードを持つ = bughunt3 H2）。Ctrl+S が届くように編集モードへ移る。
+      // 追加のツールを選んだままだと全体のショートカットが止まり、Ctrl+S が届かない。
       await enterEditMode(page);
       await expect(page.getByTestId('statusbar-last-saved')).toContainText('未保存');
       // 保存先が未確定のうちは自動保存も動けない（A4-a の静かな断り書き）。
@@ -167,7 +160,7 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       );
       expect(existsSync(target)).toBe(true);
 
-      // 2 回目の Ctrl+S も聞かない。何も変えていないので書かず、そう言う（バグ狩り 2026-11-08-3 の 1-5）。
+      // 2 回目の Ctrl+S も聞かない。何も変えていないので書かず、そう言う。
       await page.keyboard.press('Control+s');
       await expect(page.getByTestId('overwrite-dialog')).toHaveCount(0);
       await expect(page.getByTestId('statusbar-result')).toContainText(OVERWRITE_STRINGS.noChanges);
@@ -267,7 +260,7 @@ test.describe('実データのコピーを開いてから上書き保存する�
       await expect(page.getByTestId('overwrite-dialog')).toHaveCount(0);
       await expect(page.getByTestId('app-identity-dirty')).toHaveCount(0);
 
-      // --- 書いた後は、変更が無ければ書かない（バグ狩り 2026-11-08-3 の 1-5）。確認も出さない ---------
+      // --- 書いた後は、変更が無ければ書かない。確認も出さない ---------
       // 開いた直後は揃えた分がファイルと違うので見られない。書いた後の中身で確かめる。
       await expect(page.getByTestId('statusbar-result')).toContainText('保存しました');
       const savedOnce = statSync(workingCopy).mtimeMs;

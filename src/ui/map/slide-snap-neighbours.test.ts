@@ -18,7 +18,7 @@ import { createVertexStore } from '../../domain/vertex';
 import type { DomainProject } from '../../domain/persistence/index';
 import { squareLeaf, singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
-import { createBasicAttributes } from '../../domain/attributes';
+import { createBasicAttributes, pointLineColorOf } from '../../domain/attributes';
 import { createPointFeature } from '../../domain/feature';
 import { createVertex } from '../../domain/vertex';
 import { beginDrag, EDIT_TOOL, type DragSession } from '../../domain/editing/drag-session';
@@ -172,7 +172,7 @@ describe('createNeighboursQuery (HB3-20 slide/snap inputs)', () => {
     const city = createPointFeature(
       asFeatureId('pt-city'),
       createBasicAttributes('都市', 0, 0),
-      a.feature.color,
+      pointLineColorOf(a.feature.color),
       asVertexId('pt-city-v'),
     );
     const root: DomainProject = projectOf([

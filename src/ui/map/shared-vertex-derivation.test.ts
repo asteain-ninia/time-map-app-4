@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { createLeafFeature, createLineFeature, type Feature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
@@ -70,7 +70,7 @@ describe('sharedVertexIdsOf — ≥2 shape references ⇒ shared', () => {
     const line = createLineFeature(
       asFeatureId('L'),
       createBasicAttributes('L', 0, 100),
-      COLOR,
+      pointLineColorOf(COLOR),
       [a.id, b.id],
     );
     const shared = sharedVertexIdsOf(createVertexStore([a, b]), [line]);

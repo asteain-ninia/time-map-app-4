@@ -1,21 +1,13 @@
-// HB4-1 回帰ロック — behavioural + screenshot E2E: 継承先選択モーダル (FR-93) の
-// 分断プレビューが **赤道をまたがない地物でも** 描かれ、かつ **北が上** であること.
+// 継承先を選ぶ画面（FR-93）の分断の下見が、赤道をまたがない地物でも描かれ、北が上であることを確かめる（HB4-1）。
 //
-// 実機報告 (D56):「ナイフツール実行時、地物のプレビューが表示されない。四角だけ出る」。
-// 真因は InheritorModal の SVG 座標空間不一致 — viewBox と`knife-smaller-box` の <rect>
-// は -lat 空間、片の <path> だけが +lat 空間で書かれていた。両者の y 区間が重なるのは
-// `minLat ≤ 0 ≤ maxLat`、つまり **赤道をまたぐ地物だけ**。北半球に閉じた地物では片が
-// viewBox の外に落ちて 1px も描かれず、-lat 空間で正しく書かれた赤い点線の <rect> だけが
-// 残る = 「四角だけ出る」。
+// 下見の SVG は、viewBox・`knife-smaller-box` の <rect>・片の <path> を同じ -lat 空間で書く。片だけが +lat 空間だと、
+// y の区間が重なるのは `minLat ≤ 0 ≤ maxLat`（赤道をまたぐ地物）だけで、北半球に閉じた地物では片が viewBox の外に
+// 落ちて 1px も描かれず、赤い点線の <rect> だけが残る（「四角だけ出る」）。面を地図の中央（緯度 0）に作る検査では
+// 片が偶然 viewBox に収まるので、ここでは面を画面の中央より十分上に作り、緯度の帯が北半球に閉じていることを
+// 確かめてから縦に切り、画面の DOM（viewBox / path d）を数値で照合する。
 //
-// 既存 E2E (knife-nway) が緑のままだったのは、面を **地図セルの中央 = 緯度 0** に作る
-// フィクスチャ単一文化のせいで、片が偶然 viewBox に収まっていたため。本 spec はその盲点を
-// 塞ぐ: 面を画面中央より十分上に作り、緯度帯が北半球に閉じていることをログで裏取りしてから
-// 縦一直線に切断し、モーダルの実 DOM (viewBox / path d) を数値照合する。
-//
-// 向きの検証 (診断 §6 注意): -lat 空間に統一した以上、<svg> に CSS `scaleY(-1)` を
-// 掛けると二重反転で上下逆さになる。幾何アサーションだけでは上下逆さを検出できないので、
-// 「北端の SVG y < 南端の SVG y」と「CSS 反転が無いこと」の両方を固定する。
+// 向き: -lat 空間で書いているので、<svg> に CSS `scaleY(-1)` を掛けると二重に反転して上下が逆になる。図形の検査
+// だけでは上下の逆を見つけられないので、「北端の SVG y < 南端の SVG y」と「CSS の反転が無いこと」の両方を見る。
 
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -39,11 +31,8 @@ async function armKnife(page: Page): Promise<void> {
 }
 
 /**
- * Every numeric pair of an `M`/`L` command (the only ones `pathFor` emits).
- *
- * The number pattern MUST accept exponent notation: `pathFor` interpolates
- * `${-c.lat}` and JS renders |x| < 1e-6 as `-1e-7`, which a `-?[\d.]+` pattern
- * would read back as `-1` (レビュー指摘 #3).
+ * `M`/`L` の座標の組を全部取り出す（`pathFor` が出すのはこの 2 つだけ）。JS は絶対値が 1e-6 より小さい数を
+ * `-1e-7` のように書くので、指数の表記も受けないと `-1` と読み違える。
  */
 const NUM = String.raw`-?[\d.]+(?:[eE][-+]?\d+)?`;
 
@@ -59,14 +48,9 @@ function pathYs(d: string): number[] {
 }
 
 /**
- * Does a **computed** CSS transform flip the element vertically?
- *
- * `style.transform` only sees the inline attribute, so a `transform: scaleY(-1)`
- * added to `.knife-preview` in knife.css would sail straight through the guard
- * (レビュー指摘 #1). Chromium resolves the cascade into a matrix, so read the
- * computed value and inspect the vertical scale component: `matrix(a,b,c,d,e,f)`
- * → `d`; `matrix3d(...)` → index 5. Negative = flipped = double inversion on top
- * of the -lat geometry.
+ * 計算済みの CSS の transform が、要素を上下に反転しているか。`style.transform` はインラインの指定しか見えず、
+ * knife.css に足された反転を見逃すので、計算済みの行列の縦の倍率を見る（`matrix(a,b,c,d,e,f)` は d、
+ * `matrix3d(...)` は index 5）。
  */
 function isVerticallyFlipped(computedTransform: string): boolean {
   const t = computedTransform.trim();
@@ -92,7 +76,7 @@ test.describe('HB4-1 — 継承先モーダルの分断プレビュー(北半球
       await armAddAreaTool(page);
       const b = await addInputLayerBox(page);
       const cx = b.x + b.width / 2;
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ。固定 px（cy-200 / cy-70）だと
+      // 固定 px（cy-200 / cy-70）だと
       // 三角形の頂点が地図セルの外へ出て、切断の上端クリックがナイフのガイド帯（地図セル上端
       // +12..48）に当たって失敗する。座標は地図セルの高さから計算する。条件は 2 つ: ①面全体が赤道
       // （既定カメラでは地図セルの中央）より北 ②切断の端点（top-30 / bottom+30）がガイド帯と確定
@@ -174,16 +158,14 @@ test.describe('HB4-1 — 継承先モーダルの分断プレビュー(北半球
         expect(y).toBeGreaterThanOrEqual(vbY - eps);
         expect(y).toBeLessThanOrEqual(vbY + vbH + eps);
       }
-      // 小さい方ボックスも同じ空間(修正前はこれ「だけ」が残っていた)。
+      // 小さい方ボックスも同じ空間。
       expect(geom.rect.y).toBeGreaterThanOrEqual(vbY - eps);
       expect(geom.rect.y + geom.rect.h).toBeLessThanOrEqual(vbY + vbH + eps);
 
       // 北が上: 面は北半球に閉じている(lat > 0)ので -lat 空間の y はすべて負。
       // SVG は y-down なので、より北 (= より小さい y) が画面上側に来る。
       expect(Math.max(...ys)).toBeLessThan(0);
-      // CSS 反転が掛かっていたら二重反転で上下逆さになる(幾何だけでは検出不能)。インライン style
-      // だけでなく **合成後** の値を確認するので、knife.css 経由の
-      // `.knife-preview { transform: scaleY(-1) }` も検出できる(レビュー指摘 #1)。
+      // 図形の座標がすでに北を上にしているので、CSS でも反転すると上下が逆になる。
       expect(
         isVerticallyFlipped(geom.transform),
         `preview <svg> computed transform "${geom.transform}" flips y (二重反転)`,

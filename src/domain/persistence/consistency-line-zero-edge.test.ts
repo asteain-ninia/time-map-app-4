@@ -1,6 +1,6 @@
 // B420: 隣り合う頂点が同じ位置にある線情報を、修復の行に入れず、知らせだけの行で言う。
 import { expect, it } from 'vitest';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { history } from '../deletion/fixtures';
 import { createLineFeature } from '../feature';
 import { asFeatureId, asVertexId } from '../ids';
@@ -13,7 +13,7 @@ import { checkBeforeSave } from './pre-save';
 type Points = readonly (readonly [id: string, lon: number, lat: number])[];
 function record(year: number, points: Points) {
   const feature = createLineFeature(asFeatureId('L'), createBasicAttributes('航路', 0, 1),
-    createColorInfo(true, '#102030', '#405060', '#708090'), points.map(([id]) => asVertexId(id)));
+    pointLineColorOf(createColorInfo(true, '#102030', '#405060', '#708090')), points.map(([id]) => asVertexId(id)));
   const vertices = [...new Map(points.map(([id, lon, lat]) => [id, createVertex(asVertexId(id), { lon, lat })])).values()];
   return { year, features: [feature], vertices };
 }

@@ -1,6 +1,6 @@
 // 保存する値の型が、地物を作る関数の値と合うことを確かめる。実行はせず、`tsc` の誤りで分かる。
 
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createLineFeature, createPointFeature, type LineFeature } from '../feature';
 import { asFeatureId, asVertexId } from '../ids';
@@ -40,12 +40,19 @@ void pColor;
 const point = createPointFeature(
   asFeatureId('f'),
   attrs,
-  color,
+  pointLineColorOf(color),
   asVertexId('v'),
 );
 void point;
 
-const documented = createPointFeature(asFeatureId('g'), attrs, color, asVertexId('v'), {
+// 境界色は、点と線には書けない。
+// @ts-expect-error FR-97: 面の色は、境界色を持つので点に使えない。
+void createPointFeature(asFeatureId('f'), attrs, color, asVertexId('v'));
+// @ts-expect-error FR-97: 保存する点の色も、境界色を持てない。
+const impossiblePointColor: PersistedFeature = { kind: 'point', id: 'f', attributes: pAttrs, color: { ...pointLineColorOf(color), borderColor: '#222' }, vertexId: 'v' };
+void impossiblePointColor;
+
+const documented = createPointFeature(asFeatureId('g'), attrs, pointLineColorOf(color), asVertexId('v'), {
   detailDocument: '# 文書',
 });
 const pDocumented: PersistedFeature = {
@@ -77,7 +84,7 @@ const withAppearance: PersistedFeature = {
   ...pDocumented, pointIcon: 'star', pointSize: 'large',
 };
 void withAppearance;
-const line = createLineFeature(asFeatureId('line'), attrs, color, [asVertexId('v'), asVertexId('w')]);
+const line = createLineFeature(asFeatureId('line'), attrs, pointLineColorOf(color), [asVertexId('v'), asVertexId('w')]);
 // @ts-expect-error B890: points alone have icons.
 const impossibleLine: LineFeature = { ...line, pointIcon: 'circle' };
 void impossibleLine;

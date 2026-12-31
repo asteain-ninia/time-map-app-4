@@ -116,6 +116,41 @@ describe('commonLonFrame: 面の集まりに共通の経度の基準', () => {
 });
 
 describe('placeInLonFrame: 枠への載せ方', () => {
+  // 日付変更線をまたぐ穴つきの片と、離れた島を、1 つの面に入れる。
+  const islandAndHole: GeoMultiPolygon = [
+    [storedBox(170, 0, 200, 20), storedBox(176, 4, 194, 16)],
+    [storedBox(-60, 30, -50, 40)],
+  ];
+  const box = (west: number, south: number, east: number, north: number): WorldCoordinate[] =>
+    [c(west, south), c(east, south), c(east, north), c(west, north)];
+
+  const mainAt = (delta: number) => [
+    box(-190 + delta, 0, -160 + delta, 20),
+    box(-184 + delta, 4, -166 + delta, 16),
+  ];
+  const islandAt = (delta: number) => [box(-60 + delta, 30, -50 + delta, 40)];
+
+  it('一周しない枠では、穴も島も同じ面に全て残し、座標と頂点の順を保つ', () => {
+    const areas = [islandAndHole];
+    const frame = commonLonFrame(areas);
+    // -50〜170 の空白が最長、中央 60 の反対側 -120。
+    expect(frame).toEqual({ ref: -120, wraps: false });
+    expect(placeInLonFrame(areas, frame)).toEqual([[mainAt(0), islandAt(0)]]);
+  });
+
+  it('一周する枠では、穴の入った片も島も全て同じ周の写しを持つ', () => {
+    const areas = [islandAndHole, area(-180, 180, -90, -65)];
+    const frame = commonLonFrame(areas);
+    expect(frame).toEqual({ ref: 0, wraps: true });
+    const placed = placeInLonFrame(areas, frame);
+    expect(placed).toHaveLength(2);
+    // 元の面の 2 片×3 周。穴は外周と同じ量をずらし、別の面とは混ぜない。
+    expect(placed[0]).toHaveLength(6);
+    for (const delta of [-360, 0, 360]) {
+      expect(placed[0]).toContainEqual(mainAt(delta));
+      expect(placed[0]).toContainEqual(islandAt(delta));
+    }
+  });
   it('一周しない枠では、面ごとに 1 つずつ載せる', () => {
     const areas = [area(170, 200), area(-100, -80)];
     const placed = placeInLonFrame(areas, commonLonFrame(areas));

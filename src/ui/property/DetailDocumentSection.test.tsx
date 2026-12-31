@@ -14,7 +14,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import {
   type Feature,
   MAX_DETAIL_DOCUMENT_LENGTH,
@@ -33,7 +33,7 @@ function feat(id: string, doc?: string): Feature {
   const base = createPointFeature(
     asFeatureId(id),
     createBasicAttributes('城', 1, 2),
-    color,
+    pointLineColorOf(color),
     asVertexId(`${id}-v`),
   );
   return doc === undefined ? base : withDetailDocument(base, doc);

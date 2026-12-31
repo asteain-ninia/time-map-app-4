@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import { createAnchorEntry, type AnchorEntry } from '../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { createEditProposal, PROCESS_STATUS, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate } from '../domain/coordinate';
 import { ANCHOR_EDIT_CELL, ANCHOR_EDIT_ITEMS, anchorEditTable, type AnchorEditChoices } from '../domain/editing/anchor-edit';
@@ -242,9 +242,9 @@ describe('錨編集: 形', () => {
       createAnchor(asAnchorId(`t@${String(year)}`), createAnchorSnapshot([feature], createVertexStore(
         corners.map(([v, lon, lat]) => createVertex(asVertexId(v), createCoordinate(lon, lat)))))), y(year), null);
     const id = asFeatureId('t');
-    const pointAt = (year: number, v: string, lon: number) => at(year, createPointFeature(id, attrs, color, asVertexId(v)), [[v, lon, 0]]);
+    const pointAt = (year: number, v: string, lon: number) => at(year, createPointFeature(id, attrs, pointLineColorOf(color), asVertexId(v)), [[v, lon, 0]]);
     const lineAt = (year: number, v: string, lon: number) =>
-      at(year, createLineFeature(id, attrs, color, [asVertexId('o'), asVertexId(v)]), [['o', 0, 0], [v, lon, 0]]);
+      at(year, createLineFeature(id, attrs, pointLineColorOf(color), [asVertexId('o'), asVertexId(v)]), [['o', 0, 0], [v, lon, 0]]);
     for (const [make, expected] of [[pointAt, ['v1@5,0']], [lineAt, ['o@0,0', 'v1@5,0']]] as const) {
       const root = rootOf({ featureId: id, series: { entries: [make(1000, 'v1', 5), make(1300, 'v2', 8)] } });
       const table = anchorEditTable(root.histories[0]!.series, id, asAnchorId('t@1300'), { histories: root.histories, calendar })!;

@@ -65,7 +65,8 @@ export const DEFAULT_NEW_FEATURE_FILL_OPACITY = 0.7;
 
 export type Opacity = number;
 
-export interface ColorInfo {
+/** 地物の種類によらない色の欄。 */
+export interface CommonColorInfo {
   /** 自動の塗り分けを許すか。 */
   readonly autoColorEnabled: boolean;
   readonly fillColor: Color;
@@ -74,8 +75,19 @@ export interface ColorInfo {
   readonly selectedColor: Color;
   /** 選択表示色の透過度（0〜1）。 */
   readonly selectedOpacity: Opacity;
+}
+
+/** 面情報の色。 */
+export interface ColorInfo extends CommonColorInfo {
   readonly borderColor: Color;
 }
+
+/** 点情報と線情報の色。境界色を持たない（FR-97）ので、面情報の色をそのまま入れると型の誤りになる。 */
+export interface PointLineColorInfo extends CommonColorInfo {
+  readonly borderColor?: never;
+}
+
+export type FeatureColorInfo = ColorInfo | PointLineColorInfo;
 
 export function createColorInfo(
   autoColorEnabled: boolean,
@@ -95,7 +107,13 @@ export function createColorInfo(
   };
 }
 
-export function colorInfoEqual(a: ColorInfo, b: ColorInfo): boolean {
+/** 点情報と線情報に使う色。`color` に境界色があれば除く。 */
+export function pointLineColorOf(color: CommonColorInfo): PointLineColorInfo {
+  const { autoColorEnabled, fillColor, fillOpacity, selectedColor, selectedOpacity } = color;
+  return { autoColorEnabled, fillColor, fillOpacity, selectedColor, selectedOpacity };
+}
+
+export function colorInfoEqual(a: FeatureColorInfo, b: FeatureColorInfo): boolean {
   return (
     a.autoColorEnabled === b.autoColorEnabled &&
     a.fillColor === b.fillColor &&
@@ -106,7 +124,7 @@ export function colorInfoEqual(a: ColorInfo, b: ColorInfo): boolean {
   );
 }
 
-export function withAutoColorEnabled(info: ColorInfo, autoColorEnabled: boolean): ColorInfo {
+export function withAutoColorEnabled<C extends FeatureColorInfo>(info: C, autoColorEnabled: boolean): C {
   return { ...info, autoColorEnabled };
 }
 
@@ -118,7 +136,7 @@ export function withFillOpacity(info: ColorInfo, fillOpacity: Opacity): ColorInf
   return { ...info, fillOpacity };
 }
 
-export function withSelectedColor(info: ColorInfo, selectedColor: Color): ColorInfo {
+export function withSelectedColor<C extends FeatureColorInfo>(info: C, selectedColor: Color): C {
   return { ...info, selectedColor };
 }
 

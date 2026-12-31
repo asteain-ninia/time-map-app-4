@@ -43,7 +43,7 @@ import {
   MSG_MERGE_UNION_REJECTED,
 } from './messages';
 import { agg, fid, makeIdPorts, rectLeaf, storeOf, featuresOf, COLOR } from './fixtures';
-import { createBasicAttributes } from '../attributes';
+import { createBasicAttributes, pointLineColorOf } from '../attributes';
 import { childIdsIn } from '../hierarchy/fixtures-existence';
 
 function proposalOf(r: ReturnType<typeof buildMergeProposal>): MergeProposal {
@@ -326,8 +326,8 @@ describe('受け入れ基準 3: 事前条件 (開始前・確定前 同一述語
     const a = rectLeaf('a', 0, 0, 10, 10);
     const child = rectLeaf('child', 20, 0, 30, 10, 0, 100, fid('A'));
     const corner = (i: number): VertexId => child.vertices[i]!.id;
-    const point = createPointFeature(fid('p'), createBasicAttributes('p', 0, 100), COLOR, corner(0));
-    const line = createLineFeature(fid('l'), createBasicAttributes('l', 0, 100), COLOR, [corner(0), corner(1)]);
+    const point = createPointFeature(fid('p'), createBasicAttributes('p', 0, 100), pointLineColorOf(COLOR), corner(0));
+    const line = createLineFeature(fid('l'), createBasicAttributes('l', 0, 100), pointLineColorOf(COLOR), [corner(0), corner(1)]);
     const features = [...featuresOf([a, child], [agg('A')]), point, line];
     for (const other of [point.id, line.id]) {
       const r = buildMergeProposal({

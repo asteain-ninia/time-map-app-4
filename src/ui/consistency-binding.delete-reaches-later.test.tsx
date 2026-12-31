@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import { reportVertexDeleteCarry } from '../domain/editing/apply-proposal';
 import { buildSnapshot } from '../domain/editing/edit-flow';
@@ -45,7 +45,7 @@ const renamed = <F extends Feature>(f: F, name: string): F =>
   withAttributes(f, createBasicAttributes(name, f.attributes.startYear, f.attributes.endYear));
 
 const lineOf = (id: string, ids: readonly string[]): Feature =>
-  createLineFeature(asFeatureId(id), createBasicAttributes(`${id}の名`, 0, 9999), COLOR, ids.map(asVertexId));
+  createLineFeature(asFeatureId(id), createBasicAttributes(`${id}の名`, 0, 9999), pointLineColorOf(COLOR), ids.map(asVertexId));
 
 /** その年の地物 `id` の「名前 座標の並び（輪は / で区切る）」。居なければ「居ない」。 */
 function shapeAt(root: DomainRoot, id: string, year: number): string {

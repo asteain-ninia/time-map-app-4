@@ -172,6 +172,18 @@ describe('assembleAddProposal (FR-76 / FR-59 / 教訓 5.15)', () => {
 // したがって、吸着した頂点は **採番せずに既存の id を使い回さなければならない**。
 // 使い回さないと、あとで隣の角を動かしてももう一方は動かず、境界が裂ける。
 
+describe('追加した地物の色（FR-97）', () => {
+  it.each([
+    [ADD_TOOL_KIND.Point, [[1, 2]], false],
+    [ADD_TOOL_KIND.Line, [[0, 0], [1, 1]], false],
+    [ADD_TOOL_KIND.Face, [[0, 0], [2, 0], [1, 2]], true],
+  ] as const)('%s: 境界色を持つのは面情報だけ', (tool, coords, hasBorder) => {
+    const p = assembleAddProposal({ draft: draftOf(tool, coords), properties, parent: PARENT_UNSET, currentTime, ...makeIds() });
+    const { borderColor, ...common } = color;
+    expect(p.snapshot.feature.color).toEqual(hasBorder ? { ...common, borderColor } : common);
+  });
+});
+
 describe('assembleAddProposal — 吸着した頂点の共有（増分 3）', () => {
   it('吸着した頂点は既存の id をそのまま使う（新しく採番しない）', () => {
     const existing = asVertexId('v-existing');

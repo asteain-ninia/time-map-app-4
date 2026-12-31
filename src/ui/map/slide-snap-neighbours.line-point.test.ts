@@ -13,7 +13,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { createLeafFeature, createLineFeature, createPointFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
@@ -58,9 +58,9 @@ function project(): DomainProject {
     COLOR,
     createShape([createTerritoryRing(asRingId('leaf-b-r'), [b0.id, b1.id, b2.id, b3.id])]),
   );
-  const line = createLineFeature(asFeatureId('line-l'), createBasicAttributes('街道', 0, 100), COLOR, [l0.id, l1.id]);
-  const lineM = createLineFeature(asFeatureId('line-m'), createBasicAttributes('川', 0, 100), COLOR, [m0.id, m1.id]);
-  const point = createPointFeature(asFeatureId('point-p'), createBasicAttributes('都市', 0, 100), COLOR, p0.id);
+  const line = createLineFeature(asFeatureId('line-l'), createBasicAttributes('街道', 0, 100), pointLineColorOf(COLOR), [l0.id, l1.id]);
+  const lineM = createLineFeature(asFeatureId('line-m'), createBasicAttributes('川', 0, 100), pointLineColorOf(COLOR), [m0.id, m1.id]);
+  const point = createPointFeature(asFeatureId('point-p'), createBasicAttributes('都市', 0, 100), pointLineColorOf(COLOR), p0.id);
   return projectOf([
     singleAnchorHistory(
       'leaf-a',

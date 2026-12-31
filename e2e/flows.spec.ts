@@ -69,8 +69,7 @@ test.describe('ファイル操作 reachability + 入力層実発火', () => {
   test('鍵が閉じているあいだ、道具は 1 つ残らず押せない（教訓 5.13 の一括無効化）', async () => {
     const { app, page } = await launchApp();
     try {
-      // 起動時は「読むだけ」。**増分 5b でモードの 2 ボタンが鍵 1 個になった**ので、「編集への
-      // 入口が閉じている」は **道具が全部灰色である**ことで確認する。
+      // 起動時は「読むだけ」。編集への入口が閉じていることは、道具が全部灰色であることで確かめる。
       await expect(page.getByTestId('mode-view')).toHaveAttribute('aria-pressed', 'true');
       const tools = page.locator('[data-testid="toolbar-tools"] button[data-tool]');
       const count = await tools.count();

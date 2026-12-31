@@ -1,7 +1,7 @@
 // 「頂点を既存の頂点へ吸着させる」確定の検査（`apply-proposal.snap-*.test.ts`）が使う材料と、結果の読み方。
 
 import { resolveAt } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createEditProposal } from '../consistency/types';
 import { createLeafFeature, createLineFeature, referencedVertexIds, type Feature } from '../feature';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
@@ -33,7 +33,7 @@ export const line = (name: string, list: readonly Corner[]): Piece => ({
   feature: createLineFeature(
     asFeatureId(name),
     createBasicAttributes(name, 0, 9999),
-    COLOR,
+    pointLineColorOf(COLOR),
     list.map(([id]) => asVertexId(id)),
   ),
   vertices: list.map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat })),

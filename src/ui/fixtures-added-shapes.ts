@@ -1,7 +1,7 @@
 // 頂点から地物を作り、追加の確定と同じ書き込みで書類へ足す部品。頂点の番号は `接頭辞-添字`。
 
 import type { AddSnapshot } from '../domain/add/index';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { createEditProposal } from '../domain/consistency/types';
 import { applyAddProposal } from '../domain/editing/apply-add-proposal';
 import {
@@ -49,7 +49,7 @@ export function lineShape(
 ): { feature: Feature; vertices: Vertex[] } {
   const vertices = points.map(([lon, lat], i) => createVertex(asVertexId(`${vPrefix}-${String(i)}`), { lon, lat }));
   return {
-    feature: createLineFeature(asFeatureId(id), createBasicAttributes(id, 0, 0), color, vertices.map((v) => v.id)),
+    feature: createLineFeature(asFeatureId(id), createBasicAttributes(id, 0, 0), pointLineColorOf(color), vertices.map((v) => v.id)),
     vertices,
   };
 }
@@ -62,7 +62,7 @@ export function pointShape(
 ): { feature: Feature; vertices: Vertex[] } {
   const vertex = createVertex(asVertexId(vertexId), { lon, lat });
   return {
-    feature: createPointFeature(asFeatureId(id), createBasicAttributes(id, 0, 0), color, vertex.id),
+    feature: createPointFeature(asFeatureId(id), createBasicAttributes(id, 0, 0), pointLineColorOf(color), vertex.id),
     vertices: [vertex],
   };
 }

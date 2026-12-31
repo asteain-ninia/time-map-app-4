@@ -1,9 +1,9 @@
 // Q99: 錨編集を実際の画面から確定し、選んだ期間・記録・履歴・未保存入力を照合する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { aggregate, fid, history, leafTile, type EntrySpec } from '../domain/deletion/fixtures';
-import { createLeafFeature, createLineFeature, createPointFeature, referencedVertexIds, type Feature } from '../domain/feature';
+import { createLeafFeature, createLineFeature, createPointFeature, referencedVertexIds, type Feature, withColor } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { recordedSliceAt, sliceVertexStore } from '../domain/hierarchy/existence';
 import { checkConsistency, serialize, type DomainProject, type FeatureHistory } from '../domain/persistence';
@@ -79,7 +79,7 @@ function standard(id:string,kind:'point'|'line'|'face'|'hole'|'enclave',year:num
  const attr=createBasicAttributes(name,0,9999);
  if(kind==='point'||kind==='line'){
   const vertices=[createVertex(asVertexId(`${id}-${variant}-0`),{lon:5+variant*3,lat:5+variant}),...(kind==='line'?[createVertex(asVertexId(`${id}-${variant}-1`),{lon:15+variant*3,lat:9+variant})]:[])];
-  const feature=kind==='point'?createPointFeature(fid(id),attr,color,vertices[0]!.id):createLineFeature(fid(id),attr,color,vertices.map(v=>v.id));
+  const feature=kind==='point'?createPointFeature(fid(id),attr,pointLineColorOf(color),vertices[0]!.id):createLineFeature(fid(id),attr,pointLineColorOf(color),vertices.map(v=>v.id));
   return {year,features:[feature],vertices};
  }
  const tile=leafTile(id,0,0,20+variant*5,20+variant*5);
@@ -223,7 +223,7 @@ describe('Q99 anchor edits',()=>{
    const aOld=leafTile('a',0,0,20,20);
    const aSmall=leafTile('a',0,0,10,20);
    const b=leafTile('b',12,0,20,20);
-   const colored=(f:Feature,name:string)=>({...withName(f,name),color:auto?f.color:color});
+   const colored=(f:Feature,name:string)=>withColor(withName(f,name),auto?f.color:color);
    const p=project([
     history('a',[{year:1000,features:[colored(aOld.feature,'甲')],vertices:aOld.vertices},{year:1300,features:[colored(aSmall.feature,'乙')],vertices:aSmall.vertices},{year:1500,features:[colored(aSmall.feature,'丙')],vertices:aSmall.vertices}]),
     history('b',[{year:1300,features:[colored(b.feature,'隣')],vertices:b.vertices}]),
@@ -273,7 +273,7 @@ describe('Q99 anchor edits',()=>{
   const b0=createVertex(asVertexId('shared'),{lon:10,lat:10});
   const a2=createVertex(asVertexId('a2'),{lon:25,lat:0});
   const b2=createVertex(asVertexId('b2'),{lon:30,lat:10});
-  const ln=(id:string,v:Vertex,last:Vertex)=>createLineFeature(fid(id),createBasicAttributes(id,0,1),color,[v.id,last.id]);
+  const ln=(id:string,v:Vertex,last:Vertex)=>createLineFeature(fid(id),createBasicAttributes(id,0,1),pointLineColorOf(color),[v.id,last.id]);
   const p=project([
    history('a',[{year:1000,features:[ln('a',a0,a2)],vertices:[a0,a2]},{year:1300,features:[ln('a',a1,a2)],vertices:[a1,a2]},{year:1500,features:[ln('a',a1,a2)],vertices:[a1,a2]}]),
    history('b',[{year:1300,features:[ln('b',b0,b2)],vertices:[b0,b2]}]),
@@ -332,7 +332,7 @@ describe('Q99 anchor edits',()=>{
 
  it('copy a subset of metadata and manual colour; uncopied fields and shape remain',async()=>{
   const c=createColorInfo(false,'#112233','#445566','#778899');
-  const rec=(year:number,k:number)=>{const r=standard('a','face',year,k);return {...r,features:[{...r.features[0]!,kindLabel:k===0?'国':'州',referenceName:k===2?'資料':'前の参照',detailDocument:k===0?'昔のメモ':'現在のメモ',color:k===0?c:color}]};};
+  const rec=(year:number,k:number)=>{const r=standard('a','face',year,k);return {...r,features:[withColor({...r.features[0]!,kindLabel:k===0?'国':'州',referenceName:k===2?'資料':'前の参照',detailDocument:k===0?'昔のメモ':'現在のメモ'},k===0?c:color)]};};
   const app=await start(project([history('a',[rec(1000,0),rec(1300,1),rec(1500,2)])]),'a');
   const before=root(app);
   await open(app,'a',1);

@@ -4,7 +4,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
 import { createPointFeature } from '../domain/feature';
 import { asFeatureId, asVertexId, type VertexId } from '../domain/ids';
@@ -34,7 +34,7 @@ const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 function rootWithA(present: boolean): DomainProject {
   if (!present) return projectOf([]);
   const v = createVertex(asVertexId('A-v'), createCoordinate(1, 2));
-  const feature = createPointFeature(A, createBasicAttributes('城A', 0, 100), COLOR, v.id);
+  const feature = createPointFeature(A, createBasicAttributes('城A', 0, 100), pointLineColorOf(COLOR), v.id);
   return projectOf([singleAnchorHistory('A', [feature], createVertexStore([v]))]);
 }
 

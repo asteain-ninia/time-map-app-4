@@ -1,7 +1,7 @@
 // 第248 B1187〜B1189: 画面の入口と実際の処理の対象・拒否理由を照合する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createBasicAttributes } from '../domain/attributes';
+import { createBasicAttributes, pointLineColorOf } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -26,9 +26,9 @@ const a = leafTile('a', 0, 0, 10, 10, 'parent');
 const b = leafTile('b', 30, 0, 10, 10);
 const c = leafTile('c', 60, 0, 10, 10);
 const v = createVertex(asVertexId('v-p'), createCoordinate(80,5));
-const p = createPointFeature(fid('p'), createBasicAttributes('港',0,1), a.feature.color, v.id);
+const p = createPointFeature(fid('p'), createBasicAttributes('港',0,1), pointLineColorOf(a.feature.color), v.id);
 const lv=[createVertex(asVertexId('v-l-0'),createCoordinate(80,20)),createVertex(asVertexId('v-l-1'),createCoordinate(85,20))];
-const line=createLineFeature(fid('l'),createBasicAttributes('道',0,1),a.feature.color,lv.map(x=>x.id));
+const line=createLineFeature(fid('l'),createBasicAttributes('道',0,1),pointLineColorOf(a.feature.color),lv.map(x=>x.id));
 const histories = [
   history('a',[{year:1000,end:2000,features:[withName(a.feature,'エー')],vertices:a.vertices}]),
   history('parent',[{year:1000,features:[withName(aggregate('parent'),'親')],vertices:[]}]),

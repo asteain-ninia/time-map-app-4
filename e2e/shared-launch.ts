@@ -1,29 +1,24 @@
 // E2E の起動の使い回し（開発ガイド §1.12）。
 //
-// `launchApp` はふつう検査ごとに Electron を起動して閉じる。`E2E_LAUNCH_MODE` を指定すると
-// 次の動きになる（**既定は今までどおり**）:
+// `launchApp` はふつう検査ごとに Electron を起動して閉じる。`E2E_LAUNCH_MODE` を指定すると次の動きになる:
 //
-//   survey  起動し直すのは今までどおり。検査の終わりに本体の状態の控えを取り、起動直後との
-//           差を記録するだけ（「検査ごとの残すもの」の表を作る）。
+//   survey  起動はふつうと同じ。検査の終わりに本体の状態の控えを取り、起動直後との差を記録するだけ。
 //   shared  検査の終わりに控えを取り、起動直後と同じならアプリを閉じず、次の検査の開始時に
 //           画面を再読み込みして渡す。違えばその場で閉じて起動し直す。
 //
-// **見張りが毎回の真実**であり、残すものの表には頼らない。控えに入っていない状態は
-// 見逃すので、入れた項目と入れていない項目は `docs/開発ガイド.md` §1.12 に一覧してある。
+// 控えに入っていない状態は見逃す。入れた項目と入れていない項目は `docs/開発ガイド.md` §1.12 に一覧してある。
 //
 // 起動し直す条件:
 //   - 控えが起動直後と違う／控えを取れなかった
 //   - 検査が失敗した（Playwright が worker ごと捨てるので、アプリも一緒に消える）
-//   - 起動の引数や、子プロセスへ渡す環境変数が前と違う（`E2E_SAVE_AS_PATH` は起動時にしか
-//     読まれない。`extraEnv` だけでなく、親から受け継ぐ分も比べる）
+//   - 起動の引数や、子プロセスへ渡す環境変数が前と違う
 //   - 同じ検査の中で 2 回目の launchApp を呼んだ（閉じて開き直す検査）
-//   - 検査に `FRESH_LAUNCH` の印がある（起動や終了そのものを確かめる検査）
+//   - 検査に `FRESH_LAUNCH` の印がある
 //   - 前の検査が app.close() を呼ばずに終わった
 //
-// 同じ userData で本体を 2 つ動かさない（画面の保存領域を掴まれて、次の検査の控えが取れずに
-// 赤くなる）。閉じ忘れた本体も、閉じるのに失敗した本体も、**止めてから**次を起動し、事実を記録へ
-// 書く（`not-closed`、`close-failed`）。無関係な次の検査は赤にせず、`scripts/e2e-shared.mjs` が
-// 終わりの集計で赤にする。
+// 同じ userData で本体を 2 つ動かすと、画面の保存領域を掴まれて次の検査の控えが取れない。閉じ忘れた本体も、
+// 閉じるのに失敗した本体も、止めてから次を起動し、記録へ書く（`not-closed`、`close-failed`）。無関係な次の検査は
+// 赤にせず、`scripts/e2e-shared.mjs` が終わりの集計で赤にする。
 
 import { spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -36,8 +31,6 @@ import type { ElectronApplication, Page, TestInfo } from '@playwright/test';
  * 起動や終了そのものを確かめる検査に付ける印。
  *
  *     test.describe('…', { annotation: FRESH_LAUNCH }, () => { … });
- *
- * 印のない検査は見張りに任せる。
  */
 export const FRESH_LAUNCH = {
   type: 'fresh-launch',
@@ -51,9 +44,7 @@ export function launchMode(): LaunchMode {
   return raw === 'survey' || raw === 'shared' ? raw : 'fresh';
 }
 
-// ---------------------------------------------------------------------------
-// 控え（本体の状態を平らな「項目 → 文字列」にしたもの）
-// ---------------------------------------------------------------------------
+/** 本体の状態を平らな「項目 → 文字列」にしたもの。 */
 
 export type StateSnapshot = Readonly<Record<string, string>>;
 
@@ -61,8 +52,8 @@ export type StateSnapshot = Readonly<Record<string, string>>;
 const PROBE_KEY = '__E2E_MAIN_PROBE__';
 
 /**
- * userData の中で比較しない対象。多くは **Chromium が自動で書き込むもの**で、起動中ずっと変化する。
- * Web の保存領域（localStorage など）は、ファイルではなく画面側から読み取って比較する。
+ * userData の中で比べない対象。多くは Chromium が自動で書き込み、起動中ずっと変わる。Web の保存領域
+ * （localStorage など）は、ファイルではなく画面側から読んで比べる。
  */
 const CHROMIUM_OWNED = new Set([
   'blob_storage',
@@ -96,9 +87,7 @@ const CHROMIUM_OWNED = new Set([
   'Trust Tokens-journal',
   'VideoDecodeStats',
   'WebStorage',
-  // 診断ログ。起動のたびと再読み込みのたびに 1 行増え、起動し直しても消えない（ワーカーごとに同じ
-  // userData を使い続ける）。アプリは書き込むだけで読み込まないので、残っても次の検査には
-  // 影響しない。
+  // 診断ログ。起動と再読み込みのたびに増えるが、アプリは書くだけで読まないので、次の検査に影響しない。
   'logs',
 ]);
 
@@ -249,10 +238,7 @@ async function readRendererState(page: Page): Promise<Record<string, unknown>> {
   });
 }
 
-/**
- * 葉の値を文字列にする。**文字列だけ引用符で囲む**ので、null と文字列 "null"、1 と "1"、
- * 空の配列の印 `[]` と文字列 "[]" が同じにならない。
- */
+/** 葉の値を文字列にする。文字列だけ引用符で囲み、null と "null"、1 と "1"、空の配列の印 `[]` と "[]" を区別する。 */
 function encodeLeaf(value: unknown): string {
   return typeof value === 'string' ? JSON.stringify(value) : String(value);
 }
@@ -270,7 +256,7 @@ function flatten(prefix: string, value: unknown, out: Record<string, string>): v
   out[prefix] = encodeLeaf(value);
 }
 
-/** Playwright の側に残る状態を見張るための控え（検査が呼んだかどうかを印で覚える）。 */
+/** Playwright の側に残る状態の控え。 */
 interface DriverState {
   /** 検査が呼んだ、画面の再読み込みを生き延びる API の名前。 */
   readonly stickyCalls: Set<string>;
@@ -313,13 +299,9 @@ export function diffSnapshots(before: StateSnapshot, after: StateSnapshot): Reco
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// 記録
-// ---------------------------------------------------------------------------
-
 const LOG_PATH = process.env['E2E_LAUNCH_LOG'] ?? join(process.cwd(), 'test-results', 'shared-launch-log.jsonl');
 
-/** 同じ記録の置き場に前の実行の分が残っていても、集計が取り違えないための印。 */
+/** 記録の置き場に前の実行の分が残っていても、集計が取り違えないための印。 */
 const RUN_ID = process.env['E2E_LAUNCH_RUN'] ?? null;
 
 function log(record: Record<string, unknown>): void {
@@ -348,10 +330,6 @@ function testKey(info: TestInfo | null): string {
   return info === null ? '' : `${info.testId}#${String(info.retry)}`;
 }
 
-// ---------------------------------------------------------------------------
-// 使い回し
-// ---------------------------------------------------------------------------
-
 export interface LaunchedPair {
   readonly app: ElectronApplication;
   readonly page: Page;
@@ -360,9 +338,7 @@ export interface LaunchedPair {
 export interface LaunchPorts {
   /** Electron を起動して、殻が載るまで待つ（初回ガイドは畳まない）。 */
   readonly start: () => Promise<LaunchedPair>;
-  /** 殻が載るのを待つ（再読み込みのあと）。 */
   readonly waitForShell: (page: Page) => Promise<void>;
-  /** 初回ガイドの扱い（`keepFirstRunGuide` を見て畳む）。 */
   readonly settleFirstRun: (page: Page) => Promise<void>;
   readonly userDataDir: string;
   /** 起動の条件の違いを見分ける文字列（{@link launchKeyOf}）。 */
@@ -370,8 +346,8 @@ export interface LaunchPorts {
 }
 
 /**
- * 起動の条件を見分ける文字列。**子プロセスへ実際に渡す環境変数の全部**で作る。`extraEnv` だけだと、
- * 親の `process.env` を変えて起動する検査に、前の値で起動した本体が渡ってしまう。
+ * 起動の条件を見分ける文字列。子プロセスへ実際に渡す環境変数の全部で作る。`extraEnv` だけだと、親の
+ * `process.env` を変えて起動する検査に、前の値で起動した本体が渡る。
  */
 export function launchKeyOf(extraArgs: readonly string[], childEnv: Readonly<Record<string, string>>): string {
   const entries = Object.entries(childEnv).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -391,16 +367,14 @@ interface Slot {
   baseline: StateSnapshot;
   /** いま使っている検査（返却済みなら null）。 */
   ownerKey: string | null;
-  /** 最後に使った検査。 */
   lastOwnerKey: string;
-  /** 最後に使った検査の情報（閉じ忘れの記録と、その検査が失敗したかどうかの判定に使う）。 */
+  /** 閉じ忘れの記録と、その検査が失敗したかの判定に使う。 */
   lastOwnerInfo: TestInfo | null;
   uses: number;
   closed: boolean;
   /**
-   * 実行中の検査の最中にプロセスが終了したかどうか（検査自身で終了させた場合）。検査の終了後に
-   * プロセスが終了した分（ワーカーの終わりに Playwright が終了させた分）は false のままとなり、閉じ
-   * 忘れとして数える。
+   * 検査の最中にプロセスが終わったか（検査自身が終わらせた場合）。検査のあとに終わった分（ワーカーの終わりに
+   * Playwright が止めた分）は false のままで、閉じ忘れとして数える。
    */
   exitedDuringOwner: boolean;
 }
@@ -415,20 +389,20 @@ function hasExited(proc: ChildProcess): boolean {
   return proc.exitCode !== null || proc.signalCode !== null;
 }
 
-/** その検査が失敗したか。失敗で途中で抜けた検査の `app.close()` は、呼ばれなくて当然である。 */
+/** その検査が失敗したか。途中で抜けた検査では、`app.close()` が呼ばれなくて当然である。 */
 function ownerFailed(info: TestInfo | null): boolean {
   if (info === null) return false;
   return info.errors.length > 0 || (info.status !== 'passed' && info.status !== 'skipped' && info.status !== undefined);
 }
 
 /**
- * ワーカーの終わりに、残っている本体を止める。Playwright も止めるが、その前に helpers.ts の
- * 後始末が userData を消しに行くと、掴まれていて消せずに一時フォルダが残る。この登録は
- * helpers.ts より先に走る（このファイルを先に読み込むので）。
+ * ワーカーの終わりに、残っている本体を止める。Playwright も止めるが、その前に helpers.ts の後始末が userData を
+ * 消しに行くと、掴まれていて一時フォルダが残る。このファイルは先に読み込まれるので、この登録は helpers.ts より
+ * 先に走る。
  *
- * 最後の検査の閉じ忘れは次の起動で見つけられないので、ここで記録する。ここへ来る前に Playwright が
- * 本体を止めていることが多いので、動いているかどうかでは判定しない。失敗した検査の分は集計で
- * 数えない（検査はすでに赤で、やり直しで緑になった実行を赤に変えてしまう）。
+ * 最後の検査の閉じ忘れは次の起動で見つけられないので、ここで記録する。先に Playwright が本体を止めていることが
+ * 多いので、動いているかどうかでは判定しない。失敗した検査の分は集計で数えない（数えると、やり直しで緑に
+ * なった実行が赤に変わる）。
  */
 export function stopAllAtExit(): void {
   for (const slot of live) {
@@ -464,7 +438,7 @@ function watchStickyCalls(target: object, label: string, names: readonly string[
   }
 }
 
-/** 押しっぱなしを覚える。`page.keyboard` と `page.mouse` は同じ物が続くので検査をまたいで残る。 */
+/** 押しっぱなしを覚える。`page.keyboard` と `page.mouse` の状態は検査をまたいで残る。 */
 function watchPressed(page: Page, driver: DriverState): void {
   const wrap = (target: object, down: string, up: string, nameOf: (args: unknown[]) => string): void => {
     const record = target as Record<string, unknown>;
@@ -535,7 +509,6 @@ function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> 
 
 /** 本物の `close` を待つ上限。実データを開いた本体でも、ふつうは数秒で終わる。 */
 const CLOSE_LIMIT_MS = 20_000;
-/** `close` のあと、または強制終了のあとに、プロセスの終わりを待つ上限。 */
 const EXIT_LIMIT_MS = 10_000;
 
 function waitForExit(proc: ChildProcess, ms: number): Promise<boolean> {
@@ -553,10 +526,7 @@ function waitForExit(proc: ChildProcess, ms: number): Promise<boolean> {
   });
 }
 
-/**
- * 子プロセスごと止める。Windows では本体だけ止めるとプロセスツリーをたどれなくなるので、先に
- * プロセスツリーごと止める。
- */
+/** 子プロセスを止める。Windows では本体だけ止めるとプロセスツリーをたどれなくなるので、先にツリーごと止める。 */
 function forceKill(proc: ChildProcess): void {
   if (process.platform === 'win32' && proc.pid !== undefined) {
     spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
@@ -565,12 +535,11 @@ function forceKill(proc: ChildProcess): void {
 }
 
 /**
- * 本体を確実に止める。本物の `close` が失敗しても、返ってこなくても、プロセスが残っても、
- * 強制的に止めて `close-failed` を記録する。`close` の失敗の文面を返す（無ければ null）。
+ * 本体を確実に止める。本物の `close` が失敗しても、返ってこなくても、プロセスが残っても、強制的に止めて
+ * `close-failed` を記録する。`close` の失敗の文面を返す（無ければ null）。
  *
- * **強制しても止められなければ例外を投げる。** 同じ userData で次を起動すると、前の本体が掴んだ
- * 保存領域のせいで別の赤になり、原因が読めなくなる。投げれば Playwright がワーカーごと捨てて、
- * 次のワーカーは別の userData で始まる。
+ * 強制しても止められなければ例外を投げる。同じ userData で次を起動すると別の赤になって原因が読めなくなるが、
+ * 投げれば Playwright がワーカーごと捨てて、次のワーカーは別の userData で始まる。
  */
 async function stopSlot(slot: Slot, requestedBy: TestInfo | null): Promise<string | null> {
   if (slot.closed) return null;
@@ -612,9 +581,8 @@ async function stopSlot(slot: Slot, requestedBy: TestInfo | null): Promise<strin
 }
 
 /**
- * 直前のテストが閉じずに終了したアプリ本体を停止する。停止したら true を返す（次は再起動する）。
- * 同じテストがまだ使用しているものには触らない。テストが自分で停止した本体は閉じ忘れとして
- * 数えない。
+ * 直前の検査が閉じずに終わった本体を止める。止めたら true を返す（次は起動し直す）。同じ検査がまだ使って
+ * いるものには触らない。
  */
 async function stopForgotten(key: string, info: TestInfo | null): Promise<boolean> {
   let found = false;
@@ -756,7 +724,7 @@ async function checkIn(slot: Slot, ports: LaunchPorts): Promise<void> {
     console.log(`[起動の使い回し] 起動し直す: ${testLabel(info)} が残した: ${leftKeys.slice(0, 6).join(', ')}`);
   }
   const closeError = await stopSlot(slot, info);
-  // 検査自身の `app.close()` なので、失敗は今までどおりその検査へ返す。
+  // 検査自身の `app.close()` なので、失敗はその検査へ返す。
   if (closeError !== null) throw new Error(closeError);
 }
 
@@ -839,7 +807,6 @@ export async function launchShared(ports: LaunchPorts): Promise<LaunchedPair> {
 
   // 抱えていたものは閉じる（同じ検査がまだ使っているものには触らない）。
   if (held !== null && (held.ownerKey === null || (previous === held && reason?.startsWith('再読み込み') === true))) {
-    // 終了の失敗は stopSlot が止めて記録する。ここでは次の起動へ進む。
     await stopSlot(held, info);
   }
 

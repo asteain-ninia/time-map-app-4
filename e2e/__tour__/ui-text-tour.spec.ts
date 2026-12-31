@@ -71,8 +71,7 @@ const TOUR_SIZE = ((): { width: number; height: number } | null => {
 
 /**
  * ウィンドウサイズを、地図の座標を取得する前に決めて起動する。起動後に面を描いてからウィンドウを
- * 縮めると、描画時の座標が地図の外になり、右クリックが地図へ届かない（C01・C04 が 800×600 で
- * 作成できなかった原因）。
+ * 縮めると、描画時の座標が地図の外になり、右クリックが地図へ届かない。
  */
 async function launchSized(open: () => Promise<LaunchedApp>): Promise<LaunchedApp> {
   const launched = await open();
@@ -355,7 +354,7 @@ test.describe('画面の文言の巡回（project: tour）', () => {
       });
       // 削除の影響の板は右クリックの「すべての年から削除」から表示する（実データの素性欄からは、
       // 選んだ地物によって削除ボタンがウィンドウの外に出たり無効になったりして、場面が
-      // 安定しなかった）
+      // 安定しない）
       await scene(page, 'C04-delete-impact', '削除の確認の板（右クリックから）', async () => {
         await page.mouse.click(cx, cy, { button: 'right' });
         await page.getByTestId('context-menu').locator('[data-item-kind="delete"]').click();

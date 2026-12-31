@@ -1,20 +1,8 @@
-// 地物の削除は **3 経路とも同じ確認を通る**（増分 1 の手直し A8 / 増分 7 の中身 6）。
+// 地物の削除は、3 つの経路（素性欄のボタン・Delete キー・右クリックの「削除」）とも同じ確認を通る。確認は、消す前に
+// 影響を見せる（`delete-impact`。一緒に消える歴史の錨と頂点、最上位へ移る下位領域、自動で消える集約地物）。
 //
-// **増分 7 で確認の中身が育った。** 「よろしいですか」だけの板から、**消す前に影響を
-// 見せる板**（`delete-impact`）へ差し替わっている ―― 一緒に消える記録（錨）と頂点、
-// 最上位へ移る下位領域、自動で消える集約地物が文で出る（設計書 §A.3）。
-// **3 経路とも同じ器**であることは変わらない（そこがこの spec の見どころである）。
-//
-// **これまで確認があったのは素性欄の「地物を削除」ボタンだけだった。** Delete キーと
-// 右クリックの「削除」は同じ「地物の全錨削除」を **確認なしで即座に** 実行し、しかも
-// 画面には何も出なかった（消えたことに気づかないまま作業が進む）。所有者の裁定は
-// 「消す前に何が起きるかを必ず見せる」なので、どの入口からでも同じ `DeleteConfirmDialog`
-// を出してから消す。
-//
-// **なぜ E2E なのか**: 3 経路のうち 2 経路（Delete キー・右クリック）は、部品ではなく
-// **App の削除漏斗**を通る。部品テストでは「漏斗が確認を挟んでいること」を確かめられない
-// （実際、増分 1 の単体テストは素性欄のボタンの中のダイアログしか見ていなかったので、
-// 残る 2 経路が素通りしていることに気づけなかった）。ここは実アプリで押す。
+// Delete キーと右クリックは、部品ではなく App の削除の経路を通る。部品のテストでは、その経路が確認を挟んでいることを
+// 確かめられないので、実アプリで押す。
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -30,7 +18,7 @@ import {
   activeFeature,
 } from './helpers';
 
-/** 影響ダイアログ（増分 7）。器は地物・錨・輪郭・頂点の削除で 1 つである。 */
+/** 影響のダイアログ。地物・歴史の錨・輪郭・頂点の削除で同じものを使う。 */
 const IMPACT = 'delete-impact';
 
 /** 確認に出る「対象: ◯◯」を確かめられるよう、**名前つき**で面を 1 つ作る。 */
@@ -58,15 +46,15 @@ test.describe('A8 — 地物の削除は 3 経路とも同じ確認を通る', (
       await page.mouse.click(cx, cy);
       await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
 
-      // --- 確認なしで消えない（これが増分 1 で抜けていた） -------------------
+      // --- 確認なしで消えない ---
       await page.keyboard.press('Delete');
       const dialog = page.getByTestId(IMPACT);
       await expect(dialog).toBeVisible();
       // 何を消すのかが分からない確認は確認の体をなさない。名前が見出しまで届く。
       await expect(page.getByTestId(`${IMPACT}-title`)).toContainText(FACE_NAME);
-      // **増分 7**: 何が一緒に消えるかも出る（設計書 §A.3 の「一緒に消えるもの」）。
+      // 何が一緒に消えるかも出る。
       await expect(page.getByTestId(`${IMPACT}-gone`)).toContainText('歴史の錨');
-      // 頂点は記録とは別のグループで表示する（司令塔の決定 (5)）。この地物だけが使っていた頂点は
+      // 頂点は記録とは別のグループで表示する。この地物だけが使っていた頂点は
       // 表からも消えるので、そのとおりに表示する（B40）。
       await expect(page.getByTestId(`${IMPACT}-vertices`)).toContainText('同時に削除されます');
 
@@ -100,7 +88,7 @@ test.describe('A8 — 地物の削除は 3 経路とも同じ確認を通る', (
       await page.mouse.click(cx, cy, { button: 'right' });
       const deleteItem = page
         .getByTestId('context-menu-item')
-        // 右クリックの文言は素性欄と揃えた（増分 7 の手直し G の用語の統一）。
+        // 右クリックの文言は素性欄と同じ。
         .filter({ hasText: /^すべての年から削除$/ })
         .first();
       await expect(deleteItem).toBeVisible();
@@ -126,8 +114,7 @@ test.describe('A8 — 地物の削除は 3 経路とも同じ確認を通る', (
       await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
 
       await page.getByTestId('sidebar-tab-properties').click();
-      // **増分 7**: すべての年から削除ほうは畳んだ節「取り返しのつかないこと」の中にある
-      // （目立つ位置に立つのは「この年で終了する」）。
+      // 「すべての年から削除」は、畳んだ節「取り返しのつかないこと」の中にある。
       await openPropertySection(page, 'danger-zone');
       await page.getByTestId('delete-feature').getByRole('button').click();
       await expect(page.getByTestId(IMPACT)).toBeVisible();

@@ -1,9 +1,8 @@
-// B112 の検査の補い（2026-11-01 の検証の指摘 2〜5）。
+// B112 の検査の補い。
 //
 // 年を動かす入口は、続きを `setCurrentTime` の第 3 引数で渡す（教訓 5.71）。続きを外へ書き戻しても
-// b112-draft-time の検査は緑のままだった入口を、ここで 1 つずつ押さえる。どの検査も、下書きの板で
-// ［続ける］と答えたら続きが走らないこと、［破棄する］で走ることを見る。戻して赤くなるかは実際に試した
-// （結果は `docs/実装済み.md`）。
+// b112-draft-time の検査が緑のままになる入口を、ここで 1 つずつ押さえる。どの検査も、下書きの板で
+// ［続ける］と答えたら続きが走らないこと、［破棄する］で走ることを見る。
 //
 //   goBack        ［続ける］で履歴が減ると、行き先が 1700→1600→1500 でなく 1700→1500→0 になる。
 //   jumpAnchor    ［続ける］でレールの見える範囲が動く。
@@ -208,7 +207,7 @@ test.describe('B112 の入口 — 続きは年と一緒に走る', () => {
       await page.getByTestId(DROP).click();
       await expect(page.getByTestId(YEAR)).not.toHaveText('1500年');
       await expect.poll(async () => (await projectStats(page)).anchorCount).toBe(stats.anchorCount + 1);
-      // 文がつながらない（指摘 5）: 「…記録を行いました。描きかけの頂点 3 個を捨てました。」
+      // 文がつながらない: 「…記録を行いました。描きかけの頂点 3 個を捨てました。」
       const text = (await page.getByTestId(STATUS).textContent()) ?? '';
       expect(text).toContain(RAIL_STRINGS.movedTo(''));
       expect(text).toContain(`。${DRAFT_DISCARD_STRINGS.trailer(DRAFT_DISCARD_STRINGS.discarded(3))}`);
