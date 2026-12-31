@@ -58,7 +58,7 @@ describe('edit-intent (教訓 5.24 / 5.15)', () => {
     expect(valuesFromFeature(area).autoColorEnabled).toBe(true);
     expect(v).toEqual({
       name: '織田領',
-      // 種別ラベル・参照名・作業メモも **保存の対象** である（増分 2 / 設計書 §C.6 /
+      // 種別ラベル・参照名・作業メモも **保存の対象** である（設計書 §C.6 /
       // FR-98）。付いていない状態は **空文字** で表す（ドメイン側では absent）。
       // 唯一の空の形にしておかないと、no-op 判定が undefined と '' で食い違う。
       kindLabel: '',
