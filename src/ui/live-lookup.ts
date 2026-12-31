@@ -26,7 +26,8 @@ import {
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asSingleAreas, displayedAs } from '../domain/hierarchy/sole-direct-domain';
 import { alignMultiPolygon, LONGITUDE_PERIOD } from '../domain/geo/seam';
-import { pointInPolygon, POINT_LOCATION } from '../domain/geometry/predicates';
+import { POINT_LOCATION } from '../domain/geometry/predicates';
+import { locateInPlanarDisplay } from './planar-display-location';
 import type { WorldCoordinate } from '../domain/coordinate';
 import type { GeoMultiPolygon } from '../domain/geometry/types';
 import { multiPolygonBBox, type BBox } from '../domain/spatial/bbox';
@@ -263,12 +264,10 @@ function leafBodyLocation(
     return at === POINT_LOCATION.Inside ? 'inside' : at === POINT_LOCATION.Boundary ? 'boundary' : null;
   }
   let boundary = false;
-  for (const polygon of body.shape) {
-    for (const p of probes) {
-      const at = pointInPolygon(p, polygon);
-      if (at === POINT_LOCATION.Inside) return 'inside'; // 内側が最優先。
-      if (at === POINT_LOCATION.Boundary) boundary = true;
-    }
+  for (const p of probes) {
+    const at = locateInPlanarDisplay(p, body.shape);
+    if (at === POINT_LOCATION.Inside) return 'inside'; // 内側が最優先。
+    if (at === POINT_LOCATION.Boundary) boundary = true;
   }
   return boundary ? 'boundary' : null;
 }

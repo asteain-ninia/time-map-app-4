@@ -43,7 +43,8 @@ import {
 import type { ScreenPoint } from '../../render';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import type { ResolvedDisplayShape } from '../../domain/display';
-import { pointInPolygon, POINT_LOCATION } from '../../domain/geometry/predicates';
+import { POINT_LOCATION } from '../../domain/geometry/predicates';
+import { locateInPlanarDisplay } from '../planar-display-location';
 import type { DisplayControlInput } from '../../render/display-pipeline';
 import { DEFAULT_FILTER_STATE, type FilterState } from '../discovery/index';
 import {
@@ -323,9 +324,7 @@ function areaContainsPoint(
   const offsets = span === undefined ? [0] : drawnLonOffsets(span.min, span.max, wrap);
   return offsets.some((off) => {
     const probe: WorldCoordinate = { lon: worldPoint.lon - off, lat: worldPoint.lat };
-    return area.shape.some(
-      (polygon) => pointInPolygon(probe, polygon) === POINT_LOCATION.Inside,
-    );
+    return locateInPlanarDisplay(probe, area.shape, wrap?.camera.zoom) === POINT_LOCATION.Inside;
   });
 }
 
