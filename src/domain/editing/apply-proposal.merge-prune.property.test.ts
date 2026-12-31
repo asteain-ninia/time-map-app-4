@@ -1,16 +1,15 @@
-// A5 / 実機報告「結合後の .gimoza が 3.5× 肥大 + 操作が重い」の回帰ロック。
+// 結合の確定で、新しい歴史の錨の頂点の置き場に参照されない頂点を残さないことの検査。
 //
-// ROOT CAUSE (剪定欠落): applyMergeProposal の 3 経路 (step1 removeFeatureAtTime /
-// step2 rewriteFeatureSnapshotAtTime / step4 applyVertexRemapToHistories→remapVertexStore)
-// が、新しいアンカースナップショットの頂点ストアを referencedVertexIds へ剪定せず、結合の
-// 全頂点プール (末端のみ結合では ~95k) を丸ごと焼き込んでいた。結果、参照 3 頂点の leaf が
-// 95,517 頂点を保持する等のオーファン肥大が生じ、保存ファイルが 25× に膨れ、以後の全操作の
-// コピー/シリアライズを重くしていた (かつ第7波の偽 VertexCoordinateDivergence 温床)。
+// `applyMergeProposal` の 3 経路（`removeFeatureAtTime` / `rewriteFeatureSnapshotAtTime` /
+// `applyVertexRemapToHistories`→`remapVertexStore`）は、新しい歴史の錨の頂点を
+// `referencedVertexIds` で参照されるものだけに絞る。絞らないと結合の全頂点（末端のみの
+// 結合では約 95k）が丸ごと入り、参照する頂点が 3 つだけの末端地物が 95,517 頂点を
+// 保持するような肥大が起きる。
 //
-// INVARIANT (単一真実源 波7/10/11・教訓 5.30): 全アンカースナップショットで
-//   snapshot.vertices の格納 id 集合 == その features が referencedVertexIds で参照する id 集合
-// が成り立つ (オーファンなし かつ dangling なし)。結合の全パターン (末端のみ / 集約のみ /
-// 混在 / 集約子の畳み込み / 共有頂点 NEIGHBOUR の張り替え) でこれをロックする。
+// 守る形: 全ての歴史の錨で、格納された頂点 id の集合と、地物が `referencedVertexIds` で
+// 参照する id の集合が一致する（参照されない頂点も、参照先の無い参照も無い）。結合の
+// 全パターン（末端のみ / 集約のみ / 混在 / 集約地物の下位領域の畳み込み / 共有頂点
+// NEIGHBOUR の張り替え）で確かめる。
 
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { vertexAt as v } from '../../test-support/geometry-inputs';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
@@ -31,7 +30,7 @@ import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { createVertexStore, getVertex, type Vertex } from '../vertex';
+import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
 import { createVertexReuseCheck } from '../vertex-reuse';
 import { applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
@@ -43,6 +42,7 @@ const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
+const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), c(lon, lat));
 
 const leaf = (id: string, ids: readonly string[], parentId?: FeatureId): LeafFeature =>
   createLeafFeature(
@@ -884,8 +884,7 @@ describe('結ぶ — 参照の無い中間の錨を挟んでも付け替えを�
       (id) => !['a0', 's1', 's2', 'a3', 'b1', 'b2', 'b3'].includes(id) && ringIdsAt(after, 'L', 500).includes(id),
     );
     expect(newA3).toBeDefined();
-    // 900 年の L も結合した国と同じ id で (0,10) を参照する（直す前は 700 年の歴史の錨で付け替えるものが無く引き
-    // 継ぎが止まった）。
+    // 900 年の L も結合した国と同じ id で (0,10) を参照する。
     expect(ringIdsAt(after, 'L', 900)).toContain(newA3!);
     // 別の座標へ動いた 1000 年は記録の id のまま（付け替えは実体が同じ点にある頂点にだけ適用する。技術方針 §
     // 6.13）。

@@ -515,7 +515,7 @@ describe('applySplitProposal', () => {
     return { inheritor, newSideFeature, next };
   }
 
-  // --- 新地物履歴に継承地物の非共有頂点の孤児コピーが焼き込まれない（data整合・第11波 HIGH）--
+  // --- 新地物履歴に継承地物の非共有頂点の孤児コピーが焼き込まれない ----------------
   //
   // 分割の新地物アンカーは、分割プール全体の vertexStore（継承地物の未変更・非共有な境界
   // 頂点、n-way では他新地物の私的頂点まで含む）をそのまま焼くと、新地物が cite しない孤児
@@ -655,10 +655,8 @@ describe('applyMergeProposal', () => {
     //   A = square [0,0]-[10,10], B = square [10,10]-[20,20] touch ONLY at corner
     //   (10,10), citing it by the SAME VertexId 'sc' (a real shared corner). A third
     //   leaf C = square [10,10]-[20,0] ALSO cites 'sc' at (10,10) but is NOT a merge
-    //   target. 座標の変わらない頂点は元の id と体のまま結果地物が引く（B136。以前は和の境目を
-    //   全部新しい id に作り直し、C を新しい id へ付け替えるために C の履歴へ錨を立てていた。
-    //   形の変わらない隣に「頂点の id だけ違う錨」が並ぶ）。いまは remap が空で、C の履歴は
-    //   同じ値のまま。C の参照が宙に浮かないこと（元の不具合）は引き続き確かめる。
+    //   target. 座標の変わらない頂点は元の id と体のまま結果地物が引く。remap が空で、C の履歴は
+    //   同じ値のまま。C の参照が宙に浮かないことを確かめる。
     const sc = asVertexId('sc'); // corner (10,10), shared by A, B and the neighbour C.
     const va0 = createVertex(asVertexId('a-v0'), { lon: 0, lat: 0 });
     const va1 = createVertex(asVertexId('a-v1'), { lon: 10, lat: 0 });
@@ -914,13 +912,11 @@ describe('applyMergeProposal', () => {
   });
 });
 
-// --- 増分 2 の手直し: 保存の意味論 -------------------------------------------
+// --- 保存の意味論 ----------------------------------------------------------
 
 describe('applyEditProposal — 保存した属性を前へ引き継ぐ（A1 / 反証 F1）', () => {
   // 子のより新しい年に歴史の錨があると、その錨には直す前の **旧名** が書かれている。引き継ぎが無いと「1000
-  // 年で改名 → 2000 年で旧名に戻る」が起きる（直す前は、下位領域が上位領域の錨の中に書かれていて、
-  // 兄弟地物を直すたびに作られる上位領域の錨がこの形になっていた。いまは記録の置き場が 1 通り（B58）で、
-  // データも子ごとの歴史の錨に写す）。
+  // 年で改名 → 2000 年で旧名に戻る」が起きる。
   function aggregateProject(): {
     root: DomainProject;
     childA: ReturnType<typeof asFeatureId>;
@@ -1055,7 +1051,7 @@ describe('applyEditProposal — 錨 ID の衝突で錨が黙って消えない�
     root = { ...root, histories: [{ featureId: named.id, series: moved.series }] };
     expect(root.histories[0]!.series.entries.map((e) => e.start.year)).toEqual([0, 1500, 2000]);
 
-    // もう一度 1000 年で保存する（増分 2 以降は素性欄からこれができる）。
+    // もう一度 1000 年で保存する。
     save(1000, 'もう一度 1000 年');
 
     expect(root.histories[0]!.series.entries.map((e) => e.start.year)).toEqual([0, 1000, 1500, 2000]);

@@ -1915,7 +1915,7 @@ describe('B229: 存在しなくなる上位領域の数え方', () => {
     expect(parentAt(next, 'P', 3399)).toBe('D');
     expect(parentAt(next, 'P', 3400)).toBe('absent');
     expect(parentAt(next, 'A', 3499)).toBe('absent');
-    // 戻った年にも、新しい所属のまま（直す前は最上位へ戻っていた）。
+    // 戻った年にも、新しい所属のまま。
     expect(parentAt(next, 'P', 3500)).toBe('D');
     expect(childIdsAt(next, 'D', 3500)).toEqual(['D1', 'P', 'R']);
     expect(parentAt(next, 'A', 3500)).toBe('P');
