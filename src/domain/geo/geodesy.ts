@@ -451,11 +451,23 @@ export function ringAreaKm2(
   vertices: readonly WorldCoordinate[],
   geoParams: GeoParams,
 ): number {
+  return areaAtLongitudes(vertices, unwrapLonSequence(vertices.map((v) => v.lon)), geoParams);
+}
+
+/** 連続した経度の輪は、半周以上の辺もそのまま測る。 */
+export function developedRingAreaKm2(vertices: readonly WorldCoordinate[], geoParams: GeoParams): number {
+  return areaAtLongitudes(vertices, vertices.map((v) => v.lon), geoParams);
+}
+
+function areaAtLongitudes(
+  vertices: readonly WorldCoordinate[],
+  lons: readonly number[],
+  geoParams: GeoParams,
+): number {
   if (vertices.length < 3) {
     return 0;
   }
   const body = deriveBody(geoParams);
-  const lons = unwrapLonSequence(vertices.map((v) => v.lon));
   const refLat = (vertices[0]?.lat ?? 0) * DEG_TO_RAD;
   const zone = zoneAreaFunction(body, refLat);
   const n = vertices.length;

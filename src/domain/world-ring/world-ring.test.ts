@@ -170,6 +170,18 @@ describe('2. 面積', () => {
     expect((worldAreaKm2(cap, sphere) + worldAreaKm2(rest, sphere)) / (4 * Math.PI * a * a)).toBeCloseTo(1, 12);
   });
 
+  it('2 点の一周は、緯度を変えずに片方を東西へ動かしても面積が変わらない', () => {
+    // どの緯度でも、往きと帰りの経度の幅の和は同じ。
+    for (const planet of [sphere, createGeoParams(40000, 1 / 300)]) {
+      for (const side of ['north', 'south'] as const) {
+        const measure = (lon: number) =>
+          worldAreaKm2(land(circlingRing(points([0, 0], [lon, 12.0000003]), side)), planet);
+        expect(measure(180)).toBeCloseTo(measure(120), 5);
+        expect(measure(-180)).toBeCloseTo(measure(120), 5);
+      }
+    }
+  });
+
   it('入り江・一周の穴・極の角', () => {
     // 段だけの海岸線: 経度 0〜90 度は緯度 50 度、残りは 60 度。
     const step = land(circlingRing(points([0, 60], [0, 50], [90, 50], [90, 60], [-150, 60]), 'north'));
