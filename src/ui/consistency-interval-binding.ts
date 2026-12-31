@@ -810,22 +810,23 @@ function recordStepsCommand(
 export function intervalChangeOf(
   root: DomainRoot,
   intents: readonly IntervalBoundaryIntent[],
-): { readonly before: TimeInterval; readonly after: TimeInterval } | null {
+): { readonly before: TimeInterval; readonly after: TimeInterval; readonly series: AnchorSeries } | null {
   const [first] = intents;
   const edited = first === undefined ? null : editRecordSteps(root, intents);
   if (first === undefined || edited === null || !edited.ok) return null;
-  const spanIn = (state: DomainRoot, anchorId: AnchorId): TimeInterval | null => {
-    const entries = state.histories.find((h) => h.featureId === first.featureId)?.series.entries ?? [];
+  const spanIn = (series: AnchorSeries | undefined, anchorId: AnchorId): TimeInterval | null => {
+    const entries = series?.entries ?? [];
     const i = entries.findIndex((e) => e.anchor.id === anchorId);
     return i < 0 ? null : { start: entries[i]!.start, end: effectiveEnd(entries, i, calendar) };
   };
-  const before = spanIn(root, first.anchorId);
+  const before = spanIn(root.histories.find((h) => h.featureId === first.featureId)?.series, first.anchorId);
   // 動かした歴史の錨が残っていなければ、その期間を受け持つ歴史の錨を読む
   // （{@link stepOnAnchorAt}）。
   const probe = stepOnAnchorAt(edited.finalState, [...intents, first], intents.length);
-  const after = 'op' in probe ? spanIn(edited.finalState, probe.anchorId) : null;
-  if (before === null || after === null) return null;
-  return sameTimePoint(before.start, after.start) && sameTimePoint(before.end, after.end) ? null : { before, after };
+  const series = edited.finalState.histories.find((h) => h.featureId === first.featureId)?.series;
+  const after = 'op' in probe ? spanIn(series, probe.anchorId) : null;
+  if (before === null || after === null || series === undefined) return null;
+  return sameTimePoint(before.start, after.start) && sameTimePoint(before.end, after.end) ? null : { before, after, series };
 }
 
 /** 操作を順に確定した後の根（自動配色まで。記録はしない）。 */
