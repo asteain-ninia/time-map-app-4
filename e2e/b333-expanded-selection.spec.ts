@@ -31,7 +31,7 @@ test('B333: status distinguishes an expanded outline from a folded fill', async 
     expect((await drawnFeatureFills(page))[SYNTHETIC_NEST_PARENT_ID]).not.toBe(invisibleFill);
     await expect(dismiss).toHaveCount(0);
 
-    // 同じ深さで畳まれている子を選ぶと、従来どおり選んだ子を塗る。
+    // 同じ深さで畳まれている子を選ぶと、選んだ子を塗る。
     await filter.fill(syntheticNestChildName(0));
     await child.click();
     await expect(active).toHaveText(childId);
@@ -59,7 +59,7 @@ test('B333: status distinguishes an expanded outline from a folded fill', async 
     await expect.poll(async () => (await drawnFeatureFills(page))[SYNTHETIC_NEST_PARENT_ID]).toBeUndefined();
     expect((await drawnFeatureFills(page))[childId]).toBeDefined();
 
-    // 同じ深さでも子がすべて表示条件で隠れていれば、親は従来どおり塗る。
+    // 同じ深さでも子がすべて表示条件で隠れていれば、親を塗る。
     for (const i of [0, 1]) {
       await filter.fill(syntheticNestChildName(i));
       await page.getByTestId(`ledger-eye-syn-nest-child-${i}`).click();

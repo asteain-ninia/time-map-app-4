@@ -1,22 +1,6 @@
-// BUGHUNT R2 — e2e exploration (discovery-only). Drives the REAL built Electron
-// composite "like a user", complementing R1 with deeper / different operation
-// orderings: aggressive mode/tool cycling, nested face aggregation, edit-tool
-// interaction (vertex/move/reparent/merge clicks), time scrubbing to range edges,
-// repeated undo/redo metamorphic round-trips, pan+zoom interleaving, and file
-// command reachability. Each step screenshots into screenshots/__bughunt__/r2-*.png
-// and records console / data-* state.
-//
-// STRICT GATE: any console.error, React warning, unhandled rejection, or NaN /
-// Infinity observed in the live data-* hooks is captured as a finding (the test
-// does NOT crash on them — it records them so the human review sees every anomaly).
-//
-// INVARIANTS asserted after each op (recorded, not crashed):
-//   - 座標に NaN/Infinity 無し (data-pan-x/y, data-zoom on map-input-layer)
-//   - 選択が常に有効 (active-feature id, when present, has no NaN/undefined/null)
-//   - undo/redo markers track history availability; undo∘op / op∘逆op round-trips
-//   - 時間移動 forward∘back = identity (FR-68 step round-trip)
-// Assertions are intentionally lenient; anomalies surface via console.log
-// ("BUGHUNT:...") and a final BUGHUNT_SUMMARY JSON line the runner scrapes.
+// 不具合を探す探索。r1 と違う順で、鍵と道具の切り替えの繰り返し、3 段の入れ子、編集の道具でのクリック、時刻を範囲の
+// 端まで動かす操作、取り消しとやり直しの繰り返し、移動と拡大の交互を通す。異常は失敗にせず、記録して続ける
+// （explore-probes.ts）。
 
 
 import { test, expect, type Page } from '@playwright/test';
@@ -102,7 +86,7 @@ test.describe('BUGHUNT R2 — deeper user-like exploration of the live composite
       const cy = b.y + b.height / 2;
 
       // --- Aggressive lock/tool cycling (no crashes, mode marker tracks) --------
-      // 増分 5b: `mode` は道具から導かれる。鍵を開けただけなら edit、面／線／点の道具を
+      // `mode` は道具から導かれる。鍵を開けただけなら edit、面／線／点の道具を
       // 構えれば add、直す道具へ戻せばまた edit。往復するのは鍵と道具である。
       for (let i = 0; i < 2; i += 1) {
         await leaveViewMode(page);
@@ -286,13 +270,8 @@ test.describe('BUGHUNT R2 — deeper user-like exploration of the live composite
       await handleConflictModalIfPresent(page);
 
       // --- Knife split full live flow (fresh target) ----------------------------
-      // 第7工程: the split scene is placed from the LIVE box (ratio anchor) with the
-      // knife pierce endpoints solved clear of the bottom-centre tool-controls strip
-      // — the old fixed offset (cy+120, ±130) put the lower corners/cut end onto the
-      // map-anchored chrome / below the shorter map, and the corner clicks dropped.
-      // RIGHT lane (fx≈0.92): clear of the centre grand/parent/child cluster
-      // (…x≤cx+50+…≈640) AND the moved 'other' face (…x≤≈850), so the fresh target
-      // commits without a spurious spatial conflict.
+      // 分割する面は、いまの地図の大きさから置き場を決め、切り口の両端が下の道具の帯にかからないようにする。右端
+      // （fx≈0.92）に置くので、中央の 3 段の入れ子とも、動かした面とも重ならない。
       const splitScene = placeSquareScene(b, {
         fx: 0.92,
         fy: 0.5,
@@ -320,16 +299,12 @@ test.describe('BUGHUNT R2 — deeper user-like exploration of the live composite
           const confirm = page.getByTestId('knife-confirm-cut');
           if (await confirm.isVisible().catch(() => false)) {
             await confirm.click();
-            // n-way chooser (commit 01ed1d6): a 2-point cut yields 2 pieces →
-            // knife-choose-0 / knife-choose-1. Pick piece 0, confirm the inheritor,
-            // then author the shared U23 default via add-save so the modal (and its
-            // input-blocking backdrop) is guaranteed to close before the next step.
+            // 2 点の切り口は 2 片になる（knife-choose-0 / knife-choose-1）。片 0 を選んで継承先を確定し、add-save で
+            // 保存まで進めて、ダイアログと背面の覆いを次の手順の前に必ず閉じる。
             const choose0 = page.getByTestId('knife-choose-0');
-            // **分割の確定は 1 コマ描いてから走る**（増分 7 の F: 進行表示のため
-            // `useDeferredCommit` を結線した）。押した直後はまだ継承先の板が出ていないので、
-            // ここで「今見えるか」だけを見ると板を素通りし、あとから出た板の背面の覆い
-            // （`knife-backdrop`）が次の道具のボタンを塞ぐ。出るまで待つ（断られた・競合で
-            // 止まった場合は出ないので、時間切れでそのまま先へ進む）。
+            // 分割の確定は 1 コマ描いてから走る（進行表示のため）。押した直後はまだ継承先のダイアログが出ていないので、
+            // 「今見えるか」だけを見ると素通りし、あとから出たダイアログの背面の覆い（`knife-backdrop`）が次の道具の
+            // ボタンを塞ぐ。出るまで待つ（断られた・競合で止まった場合は出ないので、時間切れでそのまま先へ進む）。
             await choose0.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined);
             if (await choose0.isVisible().catch(() => false)) {
               await choose0.click();

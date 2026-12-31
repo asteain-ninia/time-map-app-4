@@ -1,21 +1,8 @@
 // マニュアルの見本 06「南極大陸と南極条約の適用範囲（1961 年の発効）」の録画（型は `01-czechoslovakia.spec.ts`）。
 //
-// 録り直しは 2 行（下絵や `manual/samples/06-antarctica/sample.json` を替えた後も同じ。始まりのファイルは
-// 録るたびに生成器で作り直す）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/06-antarctica.spec.ts
-// 見直し用の 2 秒おきの静止画も欲しければ、2 行目の前に `MANUAL_STILLS=1` を付ける。
-// 出力は `manual/dist/videos/06-antarctica.webm` と動画の記録 `06-antarctica.json`、前後のファイル
-// `manual/out/06-antarctica.gimoza` と `06-antarctica-after.gimoza`。サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 //
-// 筋書き（`manual/samples/06-antarctica/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを作って一時の置き場で開き、1960 年を表示し、地図を南極大陸に寄せる。
-//   録画: 1960 年の姿 → ［180度中心］→ ［0度中心］→ 1961 年 6 月 23 日（発効）へ → 鍵を開ける → ［▱ 面］で南緯 60 度に頂点を 1 つ置き、
-//         ［一周の輪郭にする］→ 確定・名前・保存 → 重なりの解決で南極大陸を残す → 一覧で 2 つを対象にし、
-//         ［⇄ 所属］で新しい上位領域「南極条約の適用範囲」を作る → 上位領域の作業メモに第 6 条の要点 → 深さ 1 →
-//         1960 年 6 月 23 日と 1961 年 6 月 23 日を行き来 → ファイル → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、適用範囲の下に 2 つの面があり、海の面の穴の縁が大陸の海岸線と同じ
-//         頂点を引くこと、1960 年の姿が始まりのファイルと同じこと、データ整合性チェックの食い違いが 0。
+// 筋書きは `manual/samples/06-antarctica/scenario.md`。
 //
 // 同じ操作の流れは `src/ui/manual-antarctic.test.tsx` が jsdom で通している。面積は読ませない（`sample.json` の notes）。
 
@@ -219,7 +206,6 @@ recordScenario(SAMPLE_ID, {
     // 1960 年の姿は始まりのファイルと同じ。
     expect(timeDigest(saved, BEFORE), `${whenText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, BEFORE));
   },
-  // 通った回だけ、前後のファイルを manual/out/06-antarctica.gimoza と 06-antarctica-after.gimoza に写す。
   publish: (files) => {
     publishSampleFiles(files, SAMPLE_ID);
   },

@@ -1,4 +1,4 @@
-// 単発低コスト改善 2件 の behavioural E2E（実機 composite 経由）:
+// 表示の小さな機能 2 つを、実アプリで確かめる:
 //
 //   (1) 表示 →「全体表示」(COMMAND_ID.ViewFitAll / Ctrl+Home): 任意の視点から、全地物が
 //       収まる視点へ一発で戻る。錨一覧のフィット計算 (cameraForBounds, padding 0.2,
@@ -156,12 +156,8 @@ test.describe('ステータスバーのカーソル座標', () => {
     }
   });
 
-  // Review fix: the readout piggy-backs on the map INPUT layer's pointermove, but a tool
-  // bridge (追加 / 切断 / 併合 / 測量) is a sibling overlay ABOVE that layer — so while a
-  // bridge is up the moves never reach the input layer AND entering the bridge fires the
-  // input layer's pointerleave. The readout therefore died in exactly the modes that need
-  // it most (測量 = FR-16 座標読み, 作図). The bridges already forward pointermove to the
-  // shared camera-input port, so the readout must ride that same forward.
+  // ツールの入力層（追加・分割・結合・測量）は、地図の入力層の上に重なる。ツールの入力層の上ではポインタの移動が
+  // 地図の入力層に届かないので、座標の表示は、ツールの入力層が転送する移動を使う。
   test('ツール入力ブリッジ（測量モード）の上でも座標が出る', async () => {
     const { app, page } = await launchApp();
     try {

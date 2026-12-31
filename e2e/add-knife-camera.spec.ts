@@ -1,19 +1,6 @@
-// 回帰ロック — behavioural E2E: 追加(Add)描画フェーズ中でも中ボタンパン と ホイールズーム
-// が実入力で効く (人間テスト発見バグ「追加/ナイフ描画中はパン/ズームが死ぬ」).
-//
-// ROOT CAUSE the fix closes: the add controller mounts a full-surface input bridge
-// ABOVE the map while drawing (教訓 5.14). It captured pointer events for vertex
-// placement but never forwarded the WHEEL / MIDDLE-button events to the U40
-// PointerDispatcher (whose DOM listeners sit on the BACKGROUND map-input-layer, a
-// sibling the overlay shadows), so during drawing 中ボタンパン / ホイールズーム died.
-// The dispatcher's own map-pan-zoom.spec only exercised VIEW mode (no overlay), so
-// the死角 shipped green.
-//
-// This spec drives REAL `mouse.wheel` and a REAL MIDDLE-button drag OVER THE ADD
-// BRIDGE (the overlay element, not the background layer) and asserts the live camera
-// observation hooks (data-zoom / data-pan-x/y on map-input-layer, mirrored from the
-// renderer camera on every pan/wheel) actually CHANGE — proving the bridge forwards
-// the camera-only events to the same live dispatcher.
+// 追加の作図中でも、中ボタンの移動とホイールの拡大が実入力で効くことを確かめる。作図中は、追加の入力層が地図の上を
+// 覆う（教訓 5.14）。この層がホイールと中ボタンを地図の側へ渡さなければ、カメラは動かない。入力層の上で実際に
+// ホイールを回し、中ボタンで引いて、カメラの観測値（map-input-layer の data-zoom / data-pan-x/y）が変わることを見る。
 
 import { test, expect } from '@playwright/test';
 
@@ -39,8 +26,7 @@ test.describe('回帰: 追加描画中も中ボタンパン/ホイールズー�
 
       const beforeZoom = Number(await inputLayer.getAttribute('data-zoom'));
 
-      // Scroll UP over the BRIDGE (the overlay element) = zoom IN. Before the fix
-      // the bridge ate this event and the camera never moved.
+      // Scroll UP over the BRIDGE (the overlay element) = zoom IN.
       await page.mouse.move(cx, cy);
       await page.mouse.wheel(0, -240);
 

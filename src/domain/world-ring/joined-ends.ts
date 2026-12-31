@@ -1,4 +1,4 @@
-// 地図の左右の端まで描いて、東西の端がつながる面を、一周の輪に書き直す（技術方針 §6.27）。
+// 東西の端がつながる面を、一周の輪に書き直す（技術方針 §6.27）。両極まで描いた広い側の輪も含む。
 //
 // 地図の左右の端は同じ場所なので、そのまま記録すると、同じ位置に違う番号の頂点が 2 つずつでき、
 // 地図の端に境が残る。集合演算に 1 度通すと、端の辺が消えて海岸線だけになる。極に届かない面は、
@@ -10,11 +10,14 @@
 
 import type { WorldCoordinate } from '../coordinate';
 import { LONGITUDE_PERIOD, samePointKey } from '../geo/seam';
-import { quantizeScalar } from '../geometry/quantize';
+import { orientationSign } from '../geometry/predicates';
+import { quantizeScalar, toCellCoordinates } from '../geometry/quantize';
 import type { PoleSide } from '../ring';
 import { oppositeSide } from './circling-draft';
 import { normalizedWorldArea } from './world-area-ops';
-import { hasRepeatedPoint, ordinaryRing, WORLD_RING_KIND, type WorldRing } from './world-ring';
+import { sameWorldLand } from './world-land';
+import { isPole } from './pole-corner';
+import { exactCellAreaX2, hasRepeatedPoint, ordinaryRing, pointsOf, WORLD_RING_KIND, type WorldArea, type WorldRing } from './world-ring';
 
 /** 書き直した輪 1 つ。`circlingSide` が無ければ普通の輪。 */
 export interface JoinedRing<P> {
@@ -31,21 +34,30 @@ export interface JoinedOutline<P> {
 /**
  * 連続した経度の輪 `ring` の東西の端が重なるなら、一周の輪に書き直した形を返す。重ならなければ
  * null。`vertices` は描いた点。同じ場所に 2 つあれば、`prefers` が真のほうを使う。`added` は、
- * 追加する点を作成する関数。
+ * 追加する点を作成する関数。両極を結ぶ面で広い側にしたときには、計算前後の土地の一致も確かめる。
  */
 export function joinedOutline<P extends { readonly coordinate: WorldCoordinate }>(
   ring: readonly WorldCoordinate[],
   vertices: readonly P[],
   prefers: (vertex: P) => boolean,
   added: (coordinate: WorldCoordinate) => P,
+  verifyLand = false,
 ): JoinedOutline<P> | null {
   const lons = ring.map(({ lon }) => lon);
   if (quantizeScalar(Math.max(...lons) - Math.min(...lons)) < LONGITUDE_PERIOD) return null;
-  const joined = normalizedWorldArea([{ outer: ordinaryRing(ring), holes: [] }]);
-  const [piece, ...others] = joined.ok ? joined.area : [];
+  const original = [{ outer: ordinaryRing(ring), holes: [] }];
+  const joined = normalizedWorldArea(original);
+  if (!joined.ok) return null;
+  const [piece, ...others] = joined.area;
   if (piece === undefined || others.length > 0) return null;
   const { outer, holes } = piece;
   if (outer.kind !== WORLD_RING_KIND.Circling || hasRepeatedPoint(piece)) return null;
+  // 両極の反対側へ広げて記録する場合は、つなぐ前の土地との一致をもう一度確かめる。
+  if (verifyLand && (
+    exactCellAreaX2(original) !== exactCellAreaX2(joined.area) ||
+    !keepsBendingPoints(ring, joined.area) ||
+    !sameWorldLand(original, joined.area)
+  )) return null;
 
   const drawn = new Map<string, P>();
   for (const vertex of vertices) {
@@ -61,6 +73,23 @@ export function joinedOutline<P extends { readonly coordinate: WorldCoordinate }
       ...(hole.kind === WORLD_RING_KIND.Circling ? { circlingSide: hole.poleSide } : {}),
     })),
   };
+}
+
+// 極の線は仮のもの。同じ場所を 2 回以上通る角も、継ぎ目に両側の土地があれば消える。
+// ほかの曲がる角が消えるなら、同じ土地とみなさず元の輪を残す。
+function keepsBendingPoints(ring: readonly WorldCoordinate[], area: WorldArea): boolean {
+  const cells = toCellCoordinates(ring);
+  const retained = new Set(pointsOf(area).map(samePointKey));
+  const keys = ring.map(samePointKey);
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const key of keys) {
+    if (seen.has(key)) repeated.add(key);
+    else seen.add(key);
+  }
+  return ring.every((p, i) => isPole(p) || repeated.has(keys[i]!) ||
+    orientationSign(cells[(i + cells.length - 1) % cells.length]!, cells[i]!, cells[(i + 1) % cells.length]!) === 0 ||
+    retained.has(keys[i]!));
 }
 
 /**

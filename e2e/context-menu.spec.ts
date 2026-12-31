@@ -1,20 +1,8 @@
-// fr96 回帰ロック — 右クリックコンテキストメニューの本結線 behavioural E2E.
+// 右クリックのメニューが、実アプリで最後までつながっていることを確かめる（FR-96）。
+//   1. 頂点を右クリック → メニューに「頂点を削除」が出て、押すとその頂点だけが消える（地物は残り、印は 4 → 3）。
+//   2. 地物の本体を右クリック → 末端地物の項目が出る。分割の点を打っている間の右クリックでもメニューは開く。
 //
-// THE POINT (FR-96 / 教訓 5.7): the U36 composition + dispatch and the MapContextMenu
-// render existed and were unit-tested, but until the App supplied composeFor/onSelectItem
-// a real right-click never reached them.
-// This spec proves the WHOLE flow in the REAL built Electron app:
-//
-//   1. 頂点右クリック → the dynamic menu offers「頂点を削除」→ clicking it deletes
-//      EXACTLY that vertex (the feature survives, its handle count drops 4→3, and the
-//      vertex selection clears while the feature stays active — the runEditDelete
-//      survive branch, 教訓 5.11).
-//   2. 地物本体右クリック → the dynamic leaf item set (削除/プロパティ編集/分割/所属
-//      変更/結合(グレー)) opens; then a KNIFE DRAFT owns the input and a right-click
-//      opens NOTHING and leaves the selection untouched (the 段階7 suspended gate =
-//      shortcutsSuspended OR-chain threaded into the live context-menu port).
-//
-// 追加/編集の導線は e2e/helpers.ts に一本化してある (単一真実源)。
+// 追加と編集の手順は e2e/helpers.ts にある。
 
 import { test, expect, type Page } from '@playwright/test';
 
@@ -62,8 +50,7 @@ test.describe('fr96 — 右クリックメニューの本結線（動的項目 +
       // 発火 → runEditDelete の頂点削除ファネル（survive: 地物は残り頂点だけ消える）。
       await deleteVertex.click();
       await expect(menu).toHaveCount(0);
-      // **増分 7 の中身 7（N-05）**: 頂点も **消す前に確認を通る**。地物・錨・輪郭の
-      // 削除と同じ器で、「残る頂点が足りなくなると地物ごと消える」を事前に文で出す。
+      // 頂点も、消す前に確認を通る（N-05）。
       await confirmVertexDelete(page);
       // 地物はアクティブのまま（preference 昇格）、頂点選択はクリア（HOLE-1 の掃除）。
       await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
@@ -110,17 +97,9 @@ test.describe('fr96 — 右クリックメニューの本結線（動的項目 +
         .getByTestId('app-active-feature')
         .textContent()) ?? '').trim();
 
-      // --- 3. ドラフト中の右クリック: **メニューは開く**（増分 5c で向きが変わった）。
-      //
-      // 旧版は「道具がドラフトを持っているあいだ右クリックは丸ごと落とす」を固定して
-      // いた。増分 5c で鍵盤の持ち主（`focusOwner`）を 1 値に畳んだとき、**右クリックを
-      // 止めるのはダイアログが持っているときだけ**に改めた（設計書 §D.4 の表 /
-      // §I.3 の原則①「いつでも開ける ―― 道具を持っている間も。中身が変わるだけ」）。
-      // 旧版は打鍵の門と同じ真偽値を使い回していたので、道具を構えているあいだ
-      // 右クリックが死んでいた。
-      //
-      // **ただしメニューが開いたら、こんどはメニューが鍵盤を持つ**ので、そこから先の
-      // 打鍵は止まる（下の「メニュー表示中の Ctrl+Z は不発」がそれを固定している）。
+      // --- 3. ドラフト中の右クリック: メニューは開く。右クリックを止めるのは、ダイアログが鍵盤を持っているときだけ
+      // （設計書 §D.4 の表 / §I.3 の原則①）。メニューが開いたら、こんどはメニューが鍵盤を持つので、そこから先の
+      // 打鍵は止まる（下の「メニュー表示中の Ctrl+Z は不発」）。
       await page.mouse.click(cx + 40, cy + 40, { button: 'right' });
       const draftMenu = page.getByTestId('context-menu');
       await expect(draftMenu).toBeVisible();
@@ -161,12 +140,7 @@ test.describe('fr96 — 右クリックメニューの本結線（動的項目 +
 
       // そのまま EditProperties を発火（positive path: live 存在検証を通過し、
       // 「選んだ地物」の区画へ寄せ + 対象選択）。
-      //
-      // **増分 4 で排他タブをやめた**ので、印は `aria-selected`（選ばれているタブ）では
-      // なく `aria-pressed`（押されているトグル）で表す。2 つの区画は同時に見えている
-      // ので「選ばれているタブ」を名乗るのは嘘になる。旧実装が
-      // `getElementById('sidebar-tab-properties').click()` に文字列で依存していた
-      // 経路（結合点 #3）は、`SidebarFocusStore` の口へ置き換えた。
+      // 2 つの区画は同時に見えているので、印は `aria-selected` ではなく `aria-pressed`（押されているトグル）で表す。
       await menu.locator('[data-item-kind="editProperties"]').click();
       await expect(menu).toHaveCount(0);
       await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);

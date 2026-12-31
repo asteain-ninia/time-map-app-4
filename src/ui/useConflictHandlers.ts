@@ -125,8 +125,10 @@ interface PausedConflict {
   readonly clearVertexOwner?: FeatureId;
   /** 追加なら、新しい地物の ID。確定したら、上位領域を整えられなかったかを確かめるのに使う。 */
   readonly addedFeatureId?: FeatureId;
-  /** 左右の端がつながる形を、一周の輪郭に書き直した追加なら、その地物。確定したら知らせる。 */
+  /** 面の端をつないで一周の輪郭に書き直した追加なら、その地物。確定したら知らせる。 */
   readonly endsJoinedIn?: FeatureId;
+  /** その追加で両極を結ぶ広い側の輪をつないだか。 */
+  readonly poleSpanJoined?: true;
   readonly croppedIn?: FeatureId;
   /** 追加・分割・穴あけ・結合で新しくできる地物。解決した後、どの年にも無ければ結果の文で言う。 */
   readonly createdIds?: readonly FeatureId[];
@@ -343,6 +345,7 @@ export function useConflictHandlers({
         // 板を通った確定も、追加の確定と同じ入口を通す。
         addedFeatureId: proposal.featureId,
         ...(proposal.snapshot.endsJoined === true ? { endsJoinedIn: proposal.featureId } : {}),
+        ...(proposal.snapshot.poleSpanJoined ? { poleSpanJoined: true } : {}),
         ...(proposal.snapshot.cropped === true ? { croppedIn: proposal.featureId } : {}),
         createdIds: [proposal.featureId],
         ...(unperformed !== undefined ? { unperformedRequest: unperformed } : {}),
@@ -561,7 +564,7 @@ export function useConflictHandlers({
       // 重なりの解決で形が無くなった追加（`neverCreatedText`）では言わない。
       if (result.status === PROCESS_STATUS.Committed && conflictState?.endsJoinedIn !== undefined &&
           featureByIdAt(result.state, conflictAt, conflictState.endsJoinedIn) !== undefined) {
-        statusMessageStoreRef.current?.noticeAfter(APP_STRINGS.addedEndsJoined);
+        statusMessageStoreRef.current?.noticeAfter(conflictState.poleSpanJoined ? APP_STRINGS.addedPoleSpanJoined : APP_STRINGS.addedEndsJoined);
       }
       if (result.status === PROCESS_STATUS.Committed && conflictState?.croppedIn !== undefined &&
           featureByIdAt(result.state, conflictAt, conflictState.croppedIn) !== undefined) {

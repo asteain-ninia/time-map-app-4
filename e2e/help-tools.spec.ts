@@ -1,12 +1,6 @@
-// HB-8 / HB-9 — behavioural regression: the ツール (設定 / 検索) と ヘルプ
-// (バージョン情報 / ショートカット一覧 / 診断情報) menu items are ACTIVE and a real
-// click OPENS the corresponding view. The human bug: every one of these items
-// rendered permanently grayed because no unit registered a handler (未登録==無効,
-// the HB-4 class of dead command). This spec drives the live built composite
-// through Playwright for Electron (the same launch contract as the rest of e2e/),
-// and asserts the STATE CHANGE — menu item enabled → real click → view visible —
-// using real input (click). It locks the regression: if any of the five handlers
-// stops being registered, its menu item grays out and this reddens.
+// ツール（設定・検索）とヘルプ（バージョン情報・ショートカット一覧・診断情報）のメニューの項目が有効で、押すと
+// それぞれの画面が開くことを確かめる。ハンドラが登録されていない項目は灰色になる（未登録＝無効）ので、登録が
+// 1 つでも外れるとここが赤くなる。
 
 import { RAIL_STRINGS } from '../src/ui/timeline/rail-strings';
 
@@ -67,9 +61,8 @@ test.describe('HB-8 / HB-9 — ツール / ヘルプ コマンドが活性で実
     }
   });
 
-  // 増分 4 / 設計書 §C.2 の 26: 検索して移動（Ctrl+P）。**数字だけなら年の候補だけ**を出す。現状の
-  // 検索は年を属性の検索対象に入れていたため、数字 1 文字でほぼ全件が一致した（C10）。同じ問題が
-  // 再発していないことを実アプリで確認する。
+  // 検索して移動（Ctrl+P）。数字だけなら年の候補だけを出す。年を属性の検索の対象に入れると、数字 1 文字でほぼ全件が
+  // 一致する（C10）。
   test('ツール → 検索して移動 に「1」と打つと年の候補だけが出る（C10 の罠を作らない）', async () => {
     const { app, page } = await launchApp();
     try {
@@ -95,9 +88,7 @@ test.describe('HB-8 / HB-9 — ツール / ヘルプ コマンドが活性で実
     }
   });
 
-  // 増分 4 の手直し C1〜C3。**地物がある状態で**中身まで確認する ―― 空のプロジェクトでは「候補が
-  // 0 件」と「候補が出ない不具合」の区別が付かない（`>` の候補が常に 0 件だった不具合は、
-  // まさにそれで見逃されていた）。
+  // 地物がある状態で中身まで確かめる。空のプロジェクトでは、「候補が 0 件」と「候補が出ない不具合」の区別が付かない。
   test('検索して移動: 地物名で飛べる / > でコマンドが出る / 外を押すと閉じる', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -114,7 +105,7 @@ test.describe('HB-8 / HB-9 — ツール / ヘルプ コマンドが活性で実
       await expect(palette).toHaveCount(0);
       await expect(page.getByTestId('app-active-feature')).toHaveText('syn-0007');
 
-      // ②`>` でコマンドが出る（旧: 初回描画の空の登録簿が凍って **常に 0 件**）。
+      // ②`>` でコマンドが出る。
       await page.keyboard.press('Control+p');
       await page.getByTestId('jump-palette-input').fill('>');
       await expect(palette.locator('[data-kind="command"]').first()).toBeVisible();
@@ -124,8 +115,7 @@ test.describe('HB-8 / HB-9 — ツール / ヘルプ コマンドが活性で実
         palette.locator('[data-testid="jump-palette-item-edit.delete"]'),
       ).toHaveCount(0);
 
-      // ③**外をクリックすると閉じる**（旧: フォーカスが body へ移って Escape も効かず、
-      // 開いているあいだはグローバルのキーボード操作も止まるので、閉じる手段が 1 つも無くなった）。
+      // ③外をクリックすると閉じる（閉じないと、フォーカスが body へ移って Escape も効かず、閉じる手段が無くなる）。
       await page.getByTestId('statusbar').click();
       await expect(palette).toHaveCount(0);
 
@@ -184,13 +174,9 @@ test.describe('HB-8 / HB-9 — ツール / ヘルプ コマンドが活性で実
     }
   });
 
-  // 2026-09-06、2 回目の手直し（6）。**時間軸の範囲外の年は押せない。**
-  //
-  // 旧版は「保存できる年」でありさえすれば普通の候補として出していた。既定の時間軸は
-  // 0〜10000 年（FR-66）なので、20000 と打つと「20000年 へ移動」が出て、押すと
-  // `setCurrentTime` が **黙って 10000 年へ丸めて**いた ―― 表示された行き先と実際の
-  // 行き先が違う。候補には残す（打った年が届いていることは見せる）が、押せなくして
-  // 文言で範囲を告げる。
+  // 時間軸の範囲の外の年は押せない。既定の時間軸は 0〜10000 年（FR-66）。範囲の外の年をふつうの候補として出すと、
+  // 押したときに `setCurrentTime` が黙って範囲の端へ丸め、表示された行き先と実際の行き先が違ってしまう。候補には
+  // 残す（打った年が届いていることは見せる）が、押せなくして文言で範囲を告げる。
   test('検索して移動: 時間軸の範囲外の年は「範囲外」と出て押せない', async () => {
     const { app, page } = await launchApp();
     try {

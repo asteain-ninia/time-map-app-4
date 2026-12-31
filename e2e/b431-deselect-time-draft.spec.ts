@@ -13,8 +13,7 @@ import {
 } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
-// 選択解除の確認は画面を覆うので、答えるまで時間軸を動かせない。年を動かしてから答える形は無くなり、
-// ［入力中の内容を破棄］は 1 回で効いて選択も外れる。
+// 選択解除の確認は画面を覆うので、答えるまで時間軸を動かせない。［入力中の内容を破棄］は 1 回で効いて選択も外れる。
 for (const response of ['return', 'discard', 'two-points'] as const) {
   test(`B431: 選択解除の確認の間は時間軸を動かせず、答えは 1 回で効く (${response})`, async () => {
     const face = leafTile('b', -20, -20, 40, 40);

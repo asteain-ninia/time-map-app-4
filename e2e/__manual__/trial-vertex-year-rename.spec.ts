@@ -44,7 +44,7 @@ recordScenario('trial-vertex-year-rename', {
     const corner = await ctx.mapPoint(WEST_CORNER);
     await ctx.drag(corner, { x: corner.x - 60, y: corner.y + 45 }, { ms: 2000 });
 
-    // 年を 1500 年へ（時刻レールの年の欄に打って［ジャンプ］）
+    // 年を 1500 年へ（時間軸の年の欄に打って［ジャンプ］）
     const jump = jumpControls(page);
     await ctx.type(jump.year, '1500');
     await ctx.click(jump.go);

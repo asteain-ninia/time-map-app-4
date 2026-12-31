@@ -1,4 +1,4 @@
-// 見た目の点検（増分 8E 後半）の測定値の形と判定。巡回（`__tour__`）と
+// 見た目の点検の測定値の形と判定。巡回（`__tour__`）と
 // `e2e/inc8e-visual-unity.spec.ts` が同じ判定を使い、測る側は `e2e/helpers.ts` の
 // `readControlMetrics`。判定だけを分けたのは、Playwright 抜きの単体検査
 // （`src/test-support/control-problems.test.ts`）で確かめるため。
@@ -51,7 +51,7 @@ export interface HeadingMetrics {
   margin: string;
 }
 
-/** 揃えた高さ（設計変数 24 / 28 / 32）と、道具のレール（36。B56 で 32 から戻した）・地図のズーム（40）。 */
+/** 揃えた高さ（設計変数 24 / 28 / 32）と、道具のレール（36。B56）・地図のズーム（40）。 */
 const ALLOWED_CONTROL_HEIGHTS = [24, 28, 32, 36, 40];
 
 /**

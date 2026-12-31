@@ -242,7 +242,9 @@ export function useToolHost({
       );
       // 上位領域を整えられなかったことを先に言い、輪郭を書き直したことを後ろに続ける。
       const sayNotes = (): void => {
-        if (result.status === PROCESS_STATUS.Committed && committed?.endsJoined === true) announceAfterResult(APP_STRINGS.addedEndsJoined);
+        if (result.status === PROCESS_STATUS.Committed && committed?.endsJoined === true) {
+          announceAfterResult(committed.poleSpanJoined ? APP_STRINGS.addedPoleSpanJoined : APP_STRINGS.addedEndsJoined);
+        }
         if (result.status === PROCESS_STATUS.Committed && committed?.cropped === true) announceAfterResult(APP_STRINGS.addedCropped);
         if (depthNote !== null) announceAfterResult(depthNote);
       };

@@ -1,9 +1,5 @@
 // マニュアルの操作の章「地物の削除」の録画（型は `ops-draw.spec.ts`。部品は `ops.ts`）。
 //
-// 録り直しは 2 行:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/ops-delete.spec.ts
-//
 // 筋書き:
 //   準備（録画の外）: ops-base を開き、1950 年を表示し、地図を寄せる。
 //   録画: 鍵を開ける → 地図でスロバキアを選ぶ → Delete キー → 何が消えるかの確認を読んで、削除を確かめる
@@ -21,7 +17,7 @@ import { whenText } from './when';
 
 /** スロバキアの内側（バンスカー・ビストリツァの辺り）。 */
 const IN_SLOVAKIA = { lon: 19.2, lat: 48.7 } as const;
-/** 前の年（削除はすべての年から削除ことを見せる）。 */
+/** 古い年（削除がすべての年から消すことを見せる）。 */
 const EARLIER = 1920;
 
 recordScenario('ops-delete', {

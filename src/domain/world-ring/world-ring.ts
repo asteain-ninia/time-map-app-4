@@ -13,11 +13,11 @@ import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { ringAreaKm2 } from '../geo/geodesy';
 import type { GeoParams } from '../geo/geo-params';
 import { subdivideLongEdges } from '../geo/long-edge';
-import { planarRingSignedAreaX2 } from '../geo/planar-area';
+import { cellRingSignedAreaX2, planarRingSignedAreaX2 } from '../geo/planar-area';
 import { anchorLonToRef, foldedCoordinate, LONGITUDE_PERIOD, ringLonExtentCenter, samePointKey, wholeTurnsOver } from '../geo/seam';
 import { difference, isOk } from '../geometry/boolean-ops';
 import { pointInCells, POINT_LOCATION, type PointLocation } from '../geometry/predicates';
-import { quantizeCoordinate, QUANTIZE_SCALE, toCell } from '../geometry/quantize';
+import { quantizeCoordinate, QUANTIZE_SCALE, toCell, toCellCoordinates } from '../geometry/quantize';
 import { landsOverlap, RING_CONTAINMENT, ringContainment, toCellRing, type CellRing, type RingContainment } from '../geometry/ring-relation';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../geometry/types';
 import { POLE_SIDE, type PoleSide, type Ring } from '../ring';
@@ -420,23 +420,45 @@ export function worldAreaLatRange(area: WorldArea): { readonly south: number; re
   return { south, north };
 }
 
-function sumRings(area: WorldArea, measure: (ring: GeoRing) => number): number {
-  let total = 0;
+/** 展開した外周を足し、直後にその穴を引く。同じ順を、度の面積と格子の厳密面積の両方で使う。 */
+function sumRings<T>(
+  area: WorldArea,
+  measure: (ring: GeoRing) => T,
+  zero: T,
+  accumulate: (total: T, value: T, hole: boolean) => T,
+): T {
+  let total = zero;
   for (const { outer, holes } of area) {
-    total += measure(developedRing(outer));
-    for (const hole of holes) total -= measure(developedRing(hole));
+    total = accumulate(total, measure(developedRing(outer)), false);
+    for (const hole of holes) total = accumulate(total, measure(developedRing(hole)), true);
   }
   return total;
 }
 
+const accumulateNumber = (total: number, value: number, hole: boolean): number =>
+  hole ? total - value : total + value;
+const accumulateBigInt = (total: bigint, value: bigint, hole: boolean): bigint =>
+  hole ? total - value : total + value;
+
 /** 地図の平面の上の面積（度の 2 乗）。一周の輪は、地図の上下の端までを内側に数える。 */
 export function worldAreaDeg2(area: WorldArea): number {
-  return sumRings(area, (ring) => Math.abs(planarRingSignedAreaX2(ring)) / 2);
+  return sumRings(area, (ring) => Math.abs(planarRingSignedAreaX2(ring)) / 2, 0, accumulateNumber);
+}
+
+/**
+ * 地図の格子の整数で数えた面積の 2 倍。座標を丸めた後の面積を、倍精度の端数なしで比べる。
+ * 普通の面と一周の面を同じように展開し、領土を足して穴を引く。
+ */
+export function exactCellAreaX2(area: WorldArea): bigint {
+  return sumRings(area, (ring) => {
+    const signed = cellRingSignedAreaX2(toCellCoordinates(ring));
+    return signed < 0n ? -signed : signed;
+  }, 0n, accumulateBigInt);
 }
 
 /** 惑星の上の面積（km²）。極の線の長い辺は、短いほうと間違えられないように分けてから渡す。 */
 export function worldAreaKm2(area: WorldArea, geoParams: GeoParams): number {
-  return sumRings(area, (ring) => ringAreaKm2(subdivideLongEdges([[ring]])[0]![0]!, geoParams));
+  return sumRings(area, (ring) => ringAreaKm2(subdivideLongEdges([[ring]])[0]![0]!, geoParams), 0, accumulateNumber);
 }
 
 interface WideCells {

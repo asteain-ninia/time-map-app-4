@@ -23,14 +23,13 @@ import {
   featureIntersectsViewport,
   selectVisibleFeatures,
   lineLabelVisible,
-  lodLevelForZoom,
+  lodToleranceForZoom,
   pointLabelVisible,
   ringOccupancy,
   shapeRect,
   pointsRect,
   simplifyRing,
   viewportWorldRect,
-  LOD_LEVEL,
   SELECTION_ROLE,
 } from './feature-layer';
 import type {
@@ -536,6 +535,29 @@ describe('受け入れ基準 4: area-ring occupancy, per ring (FR-86 リング�
     expect(labels(prims).length).toBe(1);
   });
 
+  it('a zero occupancy threshold accepts even a ring outside the viewport', () => {
+    const thresholds = { ...DEFAULT_LABEL_THRESHOLDS, areaMinOccupancy: 0 };
+    const far = squareRing(160, 70, 1);
+    expect(ringOccupancy(far, CAM, VP)).toBe(0);
+    expect(areaRingLabelVisible(far, CAM, VP, thresholds)).toBe(true);
+    expect(areaRingLabelVisible([], CAM, VP, thresholds)).toBe(true);
+  });
+
+  it('reads occupation again if the camera or viewport values change', () => {
+    const ring = squareRing(0, 0, 5);
+    const cached = ringOccupancy(ring, CAM, VP);
+    expect(ringOccupancy(ring, { ...CAM }, { ...VP })).toBe(cached);
+    expect(ringOccupancy(ring, { ...CAM, centerLon: 100 }, VP)).toBe(0);
+    expect(ringOccupancy(ring, CAM, VP)).toBe(cached);
+    expect(ringOccupancy(ring, CAM, { ...VP, widthCss: VP.widthCss * 2 })).toBeCloseTo(cached / 2);
+    const wide = { ...CAM, zoom: 1 };
+    const whole = ringOccupancy(ring, wide, VP);
+    expect(ringOccupancy(ring, { ...wide, centerLon: 175 }, VP)).toBe(whole);
+    expect(ringOccupancy(ring, { ...wide, centerLon: -545 }, VP)).toBe(whole);
+    expect(ringOccupancy(ring, { ...wide, centerLat: 500 }, VP)).toBe(0);
+    expect(ringOccupancy(ring, wide, VP)).toBe(whole);
+  });
+
   it('areaRingLabelVisible boundary uses occupancy threshold', () => {
     const ring = squareRing(0, 0, 10);
     const occ = ringOccupancy(ring, CAM, VP);
@@ -790,10 +812,128 @@ describe('受け入れ基準 5: LOD reduces vertex count but preserves topology'
     expect(simplified[simplified.length - 1]).toEqual(ring[ring.length - 1]);
   });
 
-  it('lodLevelForZoom: coarse when zoomed out, full when zoomed in', () => {
-    expect(lodLevelForZoom(1)).toBe(LOD_LEVEL.Coarse);
-    expect(lodLevelForZoom(10)).toBe(LOD_LEVEL.Medium);
-    expect(lodLevelForZoom(50)).toBe(LOD_LEVEL.Full);
+  it.each([1, 1.000001, 2, 2.000001, 4, 4.000001, 8, 8.000001, 16, 16.000001])(
+    'B1079: at zoom %s no part of the original ring is displaced by one CSS pixel',
+    (zoom) => {
+      // Dense protrusions near the north edge; rotate/reverse to exercise
+      // each possible anchor of the distance-based simplifier.
+      const base: GeoRing = [
+        { lon: 0, lat: 0 }, { lon: 10, lat: 0 }, { lon: 10, lat: 10 },
+        { lon: 9.9, lat: 10.2 }, { lon: 9.7, lat: 10 }, { lon: 9.5, lat: 10.15 },
+        { lon: 8.5, lat: 10.6 }, { lon: 8, lat: 10 }, { lon: 0, lat: 10 },
+      ];
+      function distanceToRing(point: GeoRing[number], ring: GeoRing): number {
+        return Math.min(...ring.map((a, i) => {
+          const b = ring[(i + 1) % ring.length]!;
+          const dx = b.lon - a.lon;
+          const dy = b.lat - a.lat;
+          const norm = dx * dx + dy * dy;
+          const t = norm === 0 ? 0 : Math.max(0, Math.min(1, ((point.lon - a.lon) * dx + (point.lat - a.lat) * dy) / norm));
+          return Math.hypot(point.lon - a.lon - t * dx, point.lat - a.lat - t * dy);
+        }));
+      }
+      for (const direction of [base, [...base].reverse()]) {
+        for (let offset = 0; offset < direction.length; offset += 1) {
+          const ring = direction.slice(offset).concat(direction.slice(0, offset));
+          const area: EvaluatedArea = { kind: 'area', id: 'a', shape: [[ring]], style: STYLE, label: '', selected: false };
+          const drawn = shapes(buildFeaturePrimitives([area], opts({ camera: { ...CAM, zoom } })))[0]!.pieces[0]![0]!;
+          for (const [from, to] of [[ring, drawn], [drawn, ring]] as const) {
+            for (let i = 0; i < from.length; i += 1) {
+              const a = from[i]!;
+              const b = from[(i + 1) % from.length]!;
+              for (const t of [0, 0.25, 0.5, 0.75]) {
+                const point = { lon: a.lon + t * (b.lon - a.lon), lat: a.lat + t * (b.lat - a.lat) };
+                expect(distanceToRing(point, to) * zoom).toBeLessThan(1);
+              }
+            }
+          }
+        }
+      }
+    },
+  );
+
+  it('B1079: fixed-size name does not jump when a perfectly straight edge loses vertices', () => {
+    const ring: GeoRing = [
+      ...Array.from({ length: 31 }, (_, i) => ({ lon: i - 15, lat: -10 })),
+      { lon: 15, lat: 10 }, { lon: -15, lat: 10 },
+    ];
+    const area: EvaluatedArea = { kind: 'area', id: 'a', shape: [[ring]], style: STYLE, label: 'COUNTRY', selected: false };
+    const at = (zoom: number) => {
+      const primitives = buildFeaturePrimitives([area], opts({ camera: { ...CAM, zoom } }));
+      return { label: labels(primitives)[0]!.at, vertices: shapes(primitives)[0]!.pieces[0]![0]!.length };
+    };
+    const below = at(16);
+    const above = at(16.000001);
+    expect(below.vertices).toBeLessThan(above.vertices);
+    // Read the original vertex average even though the paint can omit
+    // straight-edge vertices. Neither a legacy nor the current LOD sets the anchor.
+    expect(below.label).toEqual(above.label);
+    expect(below.label.lat).toBeCloseTo(-290 / 33);
+  });
+
+  it('B1079: an offscreen fixed name finds its seat on the original land, not the simplified border', () => {
+    function jag(x: number, y: number, w: number, h: number, n: number): GeoRing {
+      return [
+        ...Array.from({ length: n }, (_, i) => ({ lon: x + w * i / n, lat: y + (i % 2) * 0.3 })),
+        ...Array.from({ length: n }, (_, i) => ({ lon: x + w + (i % 2) * 0.2, lat: y + h * i / n })),
+        ...Array.from({ length: n }, (_, i) => ({ lon: x + w - w * i / n, lat: y + h + (i % 2) * 0.9 })),
+        ...Array.from({ length: n }, (_, i) => ({ lon: x - (i % 2) * 0.1, lat: y + h - h * i / n })),
+      ];
+    }
+    const w = 138.16579099278897;
+    const h = 71.8777757929638;
+    const x = -w / 2;
+    const y = -h / 2;
+    const outer = jag(x, y, w, h, 18);
+    const hole = jag(x + w * 0.2, y + h * 0.2, w * 0.33, h * 0.35, 11);
+    const area: EvaluatedArea = {
+      kind: 'area', id: 'a', shape: [[outer, hole]], style: STYLE, label: 'COUNTRY', selected: false,
+    };
+    const options = opts({
+      camera: { centerLon: -83.80303391515439, centerLat: 0, zoom: 2 },
+      viewport: { widthCss: 220, heightCss: 120, devicePixelRatio: 1 }, clip: false,
+    });
+    const primitives = buildFeaturePrimitives([area], options);
+    expect(labels(primitives)).toEqual(labels(buildFeaturePrimitives([area], { ...options, lod: false })));
+    const anchor = labels(primitives)[0]!.at;
+    expect(anchor.lon).toBeCloseTo(-55.28289549639449, 8);
+    expect(anchor.lat).toBeCloseTo(12.9, 8);
+  });
+
+  it('B1079: bounded simplification preserves all unchecked segments within tolerance', () => {
+    // Repeated alternating spikes create long, badly balanced subdivisions.
+    const ring: GeoRing = Array.from({ length: 4000 }, (_, i) => ({
+      lon: i / 100, lat: i % 2 === 0 ? 0 : 0.6,
+    }));
+    const tolerance = 0.1;
+    const kept = simplifyRing(ring, tolerance);
+    const index = new Map(ring.map((p, i) => [p, i]));
+    expect(kept[0]).toBe(ring[0]);
+    expect(kept.at(-1)).toBe(ring.at(-1));
+    expect(kept.length).toBeGreaterThan(3);
+    let maximum = 0;
+    for (let j = 1; j < kept.length; j += 1) {
+      const a = kept[j - 1]!;
+      const b = kept[j]!;
+      const dx = b.lon - a.lon;
+      const dy = b.lat - a.lat;
+      const norm = dx * dx + dy * dy;
+      for (let i = index.get(a)! + 1; i < index.get(b)!; i += 1) {
+        const p = ring[i]!;
+        const x = p.lon - a.lon;
+        const y = p.lat - a.lat;
+        const t = norm === 0 ? 0 : Math.max(0, Math.min(1, (x * dx + y * dy) / norm));
+        maximum = Math.max(maximum, Math.hypot(x - t * dx, y - t * dy));
+      }
+    }
+    expect(maximum).toBeLessThanOrEqual(tolerance);
+  });
+
+  it('B1079: the bounded cache ladder never exceeds half a CSS pixel', () => {
+    const samples = [0.1, 1, 1.000001, 2, 2.000001, 4, 4.000001, 8, 8.000001, 16, 16.000001, 50];
+    expect(samples.map(lodToleranceForZoom)).toEqual([0.5, 0.5, 0.25, 0.25, 0.125, 0.125, 0.0625, 0.0625, 0.03125, 0.03125, 0, 0]);
+    for (const zoom of samples) expect(lodToleranceForZoom(zoom) * zoom).toBeLessThanOrEqual(0.5);
+    for (const zoom of [0, -1, Infinity, NaN]) expect(lodToleranceForZoom(zoom)).toBe(0);
   });
 });
 
@@ -810,22 +950,24 @@ describe('受け入れ基準 5: LOD reduces vertex count but preserves topology'
 //      ringToWorldPoints(simplifyRing(ring, tol)) for every zoom bucket.
 describe('bughunt4 #4: ringToWorldPoints is memoized by (ring, LOD tol) without losing correctness', () => {
   // A reference oracle for the un-memoized result: map the (separately) simplified
-  // ring to {lon,lat}. Tolerance per zoom mirrors lodLevelForZoom → lodToleranceDeg.
+  // ring to {lon,lat}. Tolerance per zoom mirrors lodToleranceForZoom.
   function oracleRingPoints(ring: GeoRing, tol: number): { lon: number; lat: number }[] {
     return simplifyRing(ring, tol).map((c) => ({ lon: c.lon, lat: c.lat }));
   }
   function tolForZoom(zoom: number): number {
-    // Full=0, Medium=0.25, Coarse=2 — the same ladder buildAreaPrimitives uses.
-    if (zoom <= 2) return 2;
-    if (zoom <= 16) return 0.25;
+    if (zoom <= 1) return 0.5;
+    if (zoom <= 2) return 0.25;
+    if (zoom <= 4) return 0.125;
+    if (zoom <= 8) return 0.0625;
+    if (zoom <= 16) return 0.03125;
     return 0;
   }
   // A ring with enough vertices that Medium/Coarse tolerance actually drops some, so a
   // zoom-bucket change visibly changes the simplified vertex count (proves scoping).
   function denseRing(): GeoRing {
     const pts: GeoRing[number][] = [];
-    for (let i = 0; i <= 40; i += 1) {
-      const t = (i / 40) * Math.PI * 2;
+    for (let i = 0; i <= 400; i += 1) {
+      const t = (i / 400) * Math.PI * 2;
       pts.push({ lon: 6 + 5 * Math.cos(t), lat: -4 + 5 * Math.sin(t) });
     }
     return pts;
@@ -840,12 +982,14 @@ describe('bughunt4 #4: ringToWorldPoints is memoized by (ring, LOD tol) without 
   it('same GeoRing + same zoom bucket ⇒ SAME WorldPoint[] reference (cache hit)', () => {
     const ring = denseRing();
     const area = areaOf(ring);
-    // lod ON, zoom 10 (Medium bucket, tol 0.25). The SAME EvaluatedArea built twice
+    // lod ON, zoom 10 (zoom 8–16 bucket, tol 0.03125). The SAME EvaluatedArea built twice
     // must reuse the exact converted array (so lonSpanCache hits across frames).
     const camMed: Camera = { centerLon: 6, centerLat: -4, zoom: 10 };
     const first = piece0Ring0(buildFeaturePrimitives([area], opts({ camera: camMed })));
     const second = piece0Ring0(buildFeaturePrimitives([area], opts({ camera: camMed })));
     expect(second).toBe(first);
+    const sameBucket = piece0Ring0(buildFeaturePrimitives([area], opts({ camera: { ...camMed, zoom: 16 } })));
+    expect(sameBucket).toBe(first);
     // A NEW (structurally-equal) ring is a fresh reference ⇒ a different array (a real
     // edit recreates rings as new objects, naturally superseding the WeakMap entry).
     const clonedRing = ring.map((c) => ({ ...c }));
@@ -858,8 +1002,8 @@ describe('bughunt4 #4: ringToWorldPoints is memoized by (ring, LOD tol) without 
     const ring = denseRing();
     const area = areaOf(ring);
     const camFull: Camera = { centerLon: 6, centerLat: -4, zoom: 50 }; // Full, tol 0
-    const camMed: Camera = { centerLon: 6, centerLat: -4, zoom: 10 }; // Medium, tol 0.25
-    const camCoarse: Camera = { centerLon: 6, centerLat: -4, zoom: 1 }; // Coarse, tol 2
+    const camMed: Camera = { centerLon: 6, centerLat: -4, zoom: 10 }; // zoom 8–16, tol 0.03125
+    const camCoarse: Camera = { centerLon: 6, centerLat: -4, zoom: 1 }; // zoom ≤1, tol 0.5
     const full = piece0Ring0(buildFeaturePrimitives([area], opts({ camera: camFull })));
     const med = piece0Ring0(buildFeaturePrimitives([area], opts({ camera: camMed })));
     const coarse = piece0Ring0(buildFeaturePrimitives([area], opts({ camera: camCoarse })));

@@ -1,9 +1,7 @@
-// バグ狩り 2026-11-08 の 1-7: 一覧で絞り込んでも、スクロールの位置が前のまま残り、上の結果が
+// 一覧で絞り込んでも、スクロールの位置が前のまま残り、上の結果が
 // 隠れる。絞り込みの条件が変わったら一覧を先頭へ戻す。
 //
 // スクロールの位置は jsdom では測れない（教訓 5.49 / 5.62）ので実アプリで見る。
-//
-//   npm run build && npx playwright test e2e/ledger-filter-scroll.spec.ts
 
 import { expect, test } from '@playwright/test';
 

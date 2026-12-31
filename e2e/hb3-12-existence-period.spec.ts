@@ -1,23 +1,8 @@
-// HB3-12 回帰ロック — behavioural + screenshot E2E: 地物の存続期間編集.
-//
-// THE POINT (HB3-12, 教訓 5.7 配線漏れ): the U09 ops that move WHEN a feature appears /
-// disappears on the time axis (changeStart / setEnd) existed + were unit-tested, but
-// NOTHING called them — users could SEE existence bars but could NOT change when a
-// feature appears or disappears. This spec proves the WHOLE flow end-to-end in the REAL
-// built Electron app:
-//   - commit ONE face through the live add導線 (anchored at the default time, year 0, so
-//     it is present from year 0 onward),
-//   - confirm the 地物一覧 shows it at year 0 (present),
-//   - enter 編集モード, reselect the feature (a mode switch clears selection), open the
-//     property panel's per-anchor存続期間 editor, move the 開始年 to 5000 and 保存,
-//   - jump the time cursor to year 1000 (BEFORE the new start) → the feature is HIDDEN
-//     (the 地物一覧 — the SAME live-truth set the map draws — is now empty),
-//   - jump to year 6000 (AFTER the new start) → the feature is SHOWN again.
-// A screenshot of the hidden state lands at screenshots/hb3-12-existence-period.png.
-//
-// This drives the REAL property-dispatch → createLiveIntervalBinding → U09
-// changeStart → store swap path (NOT a unit fake): the existence interval genuinely
-// moved, recorded as one undo unit.
+// 地物の存続期間を編集できることを、実アプリで確かめる（HB3-12）。
+//   - 面を 1 つ作る（既定の 0 年から存在する）。地物一覧に 0 年で出る。
+//   - 編集モードで選び直し、素性欄の歴史の錨ごとの存続期間の欄で、開始年を 5000 にして保存する。
+//   - 1000 年（新しい開始より古い）へ移ると、地物は一覧から消える。6000 年へ移ると、また出る。
+// 隠れた状態の画像を screenshots/hb3-12-existence-period.png に撮る。
 
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -41,9 +26,8 @@ const shotDir = resolve(projectRoot, 'screenshots');
 mkdirSync(shotDir, { recursive: true });
 
 /**
- * Locate a control of the per-anchor 存続期間 開始 editor. FR-70 replaced the year-only
- * input with the SHARED YearMonthDayInput, which derives its control ids as
- * `anchor-interval-start-<anchorId>-<suffix>` (year / month / month-toggle / day /
+ * Locate a control of the per-anchor 存続期間 開始 editor. The SHARED YearMonthDayInput derives its
+ * control ids as `anchor-interval-start-<anchorId>-<suffix>` (year / month / month-toggle / day /
  * day-toggle). The anchor id is derived, so match by prefix + suffix.
  */
 function startField(panel: Locator, suffix: string): Locator {
@@ -54,7 +38,7 @@ function startField(panel: Locator, suffix: string): Locator {
 
 /**
  * Open the (collapsed) 存続期間 disclosure so its inputs become visible.
- * 増分 2 の手直し D2 から、その外側の「歴史の錨」の節も初期は折りたたみなので先に開く。
+ * その外側の「歴史の錨」の節も初めは折りたたまれているので、先に開く。
  */
 async function openIntervalEditor(page: Page, panel: Locator): Promise<void> {
   await openPropertySection(page, 'anchor-section');
@@ -85,7 +69,7 @@ test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動�
       await jumpToYear(page, 0);
       expect(await listedFeatureCount(page)).toBe(1);
 
-      // --- 2. Enter 編集モード, then RESELECT the feature (a mode switch clears selection). ---
+      // --- 2. Enter 編集モード, then RESELECT the feature. ---
       await enterEditMode(page);
       await page.getByTestId('sidebar-tab-list').click();
       const featureItem = page.locator('[data-testid^="feature-list-item-"]').first();

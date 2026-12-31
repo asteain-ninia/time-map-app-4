@@ -1,21 +1,12 @@
-// HB3-5/19 回帰ロック — behavioural + screenshot E2E: the ナイフ(分割) n-way 片チューザ.
+// 分割で、3 つ以上の片から引き継ぎ先を選べることを確かめる。開いた分断線が面の境界を 2k 回横切ると、k+1 片になる。
+//   - 面を 1 つ作る。
+//   - 分割のツールで、面の下の辺を 4 回横切る櫛形の線を描く（3 片になる）。
+//   - 確定すると、引き継ぎ先を選ぶ画面に 3 つ以上の選択肢（knife-choose-0 / -1 / -2）が出る。
+//   - 引き継ぎ先を選んで保存する。
+//   - 地物の数が 2 増える（1 → 3）ことを一覧で確かめ、3 片の見える地図を撮る。
 //
-// THE POINT (HB3-5/19): an OPEN knife cut that crosses the target face boundary 2k
-// times yields k+1 pieces (the domain migration, commit 8cc828c). This spec proves
-// the WHOLE flow end-to-end in the REAL built Electron app — NOT a unit fake:
-//   - commit ONE face through the live add導線,
-//   - arm the knife, draw a COMB / W cut that crosses the face's bottom edge FOUR
-//     times (down-up-down-up) so checkSplittable yields THREE pieces,
-//   - confirm the cut → the inheritor modal now shows ≥3 piece choices
-//     (knife-choose-0 / -1 / -2 — the n-way chooser, not the old 2-way A/B),
-//   - pick an inheritor + save,
-//   - ASSERT the feature count grew by 2 (1 → 3 features: k+1 = 3) via the sidebar
-//     feature-list, and screenshot the map showing the 3 pieces.
-//
-// The comb is the SAME topology the domain probe locks (split-geometry / __nway-probe
-// world coords [-1,5],[5,5],[5,-1],[8,-1],[8,5],[11,5] on a [0,10]² square) mapped
-// onto the committed face's on-screen box — the screen→world transform is affine, so
-// the crossing topology (and hence the 3-piece outcome) is preserved.
+// 櫛形は、[0,10]² の正方形に対する世界座標 [-1,5],[5,5],[5,-1],[8,-1],[8,5],[11,5] を、確定した面の画面の矩形へ
+// 写したもの。画面と世界の変換は一次式なので、横切り方（3 片になること）は変わらない。
 
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -138,8 +129,7 @@ test.describe('HB3-5/19 — ナイフの n-way 片チューザ: コーム切断�
 
       const modal = page.getByTestId('knife-inheritor-modal-root');
       await expect(modal).toBeVisible();
-      // THE n-way ASSERTION: a THIRD piece choice exists (knife-choose-2). The old
-      // 2-way modal only ever rendered knife-choose-a / -b.
+      // THE n-way ASSERTION: a THIRD piece choice exists (knife-choose-2).
       await expect(page.getByTestId('knife-choose-0')).toBeVisible();
       await expect(page.getByTestId('knife-choose-1')).toBeVisible();
       await expect(page.getByTestId('knife-choose-2')).toBeVisible();
@@ -151,9 +141,7 @@ test.describe('HB3-5/19 — ナイフの n-way 片チューザ: コーム切断�
       await page.getByTestId('knife-confirm-inheritor').click();
 
       // The non-inherited pieces share ONE U23 property default (re-uses AddPropertyForm).
-      // **入力は右パネルの「新規の姿」で受ける**（増分 5 の手直し / 司令塔の決定 (5)）。
-      // 地図の中央の板（`knife-props`）は消え、`hidden` の観測ミラーだけが残っている
-      // ので、待つのは **右パネルに出るフォーム**である。
+      // 入力は右パネルで受ける。地図の側の `knife-props` は見えない観測用なので、右パネルに出るフォームを待つ。
       await expect(page.getByTestId('add-property-form')).toBeVisible();
       await page.getByTestId('add-save').click();
 

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { asFeatureId, asVertexId } from '../ids';
 import { isOnQuantizeGrid } from '../geometry/quantize';
+import { drawnVertices } from './circling-draft';
+import { beforeNextPoint } from '../world-ring/circling-draft';
 
 import {
   ADD_TOOL_KIND,
@@ -24,6 +26,31 @@ function withVertices(tool: Parameters<typeof startSession>[0], coords: Readonly
   for (const [lon, lat] of coords) s = placeVertex(s, C(lon, lat));
   return s;
 }
+
+
+const crossCoasts: readonly (readonly [number,number])[] =
+  [[0,-79],[19,-90],[-12.3071156,-86],[-47,-83.5556034],[0,-79],[0,-52],[-58.7551773,-2],[22,90],[10,-52]];
+describe('両極に届く2本の海岸線が、始点と同じ所を通る場合', () => {
+  it.each([
+    { name: '正順', points: crossCoasts },
+    { name: '逆順', points: [crossCoasts[0]!,...crossCoasts.slice(1).reverse()] },
+    { name: '別の同位置点も通る', points: [...crossCoasts.slice(0,-1),[0,-52] as const] },
+  ])('$name: 反対の海岸線の角は、閉じただけの点として除かない', ({points}) => {
+    const session=withVertices(ADD_TOOL_KIND.Face,points);
+    expect(drawnVertices(session)).toEqual(session.vertices);
+    expect(beforeNextPoint(session.vertices)).toEqual(session.vertices.slice(0,-1));
+    const result=confirmShape(session);
+    expect(result.status).toBe(CONFIRM_STATUS.Rejected);
+    if(result.status===CONFIRM_STATUS.Rejected)expect(result.rejection.kind).toBe(SHAPE_REJECT.SelfIntersecting);
+  });
+  it('両極に届いても、同じ海岸線の始点を押して閉じた後は今までどおり',()=>{
+    const points=[[-20,0],[-20,-90],[20,0],[20,90],[-20,0],[-22,20]] as const;
+    const session=withVertices(ADD_TOOL_KIND.Face,points);
+    const drawn=drawnVertices(session);
+    expect(drawn.map(v=>v.coordinate)).toEqual(points.filter((_,i)=>i!==4).map(([lon,lat])=>({lon,lat})));
+    expect(confirmShape(session).status).toBe(CONFIRM_STATUS.Ok);
+  });
+});
 
 describe('confirmShape (FR-76 minimum vertices)', () => {
   it('point: 1 vertex confirms', () => {

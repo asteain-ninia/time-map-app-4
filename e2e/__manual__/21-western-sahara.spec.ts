@@ -1,24 +1,12 @@
 // マニュアルの見本 21「西サハラの停戦（1991 年 9 月 6 日）と、停戦が破れた日（2020 年 11 月 13 日）」の録画（手本は `01-czechoslovakia.spec.ts`）。
 //
-// 録り直しは 2 行（下絵や `manual/samples/21-western-sahara/sample.json` を替えた後も同じ。始まりのファイルは
-// 録るたびに生成器で作り直す）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/21-western-sahara.spec.ts
-// 見直し用の 2 秒おきの静止画も欲しければ、2 行目の前に `MANUAL_STILLS=1` を付ける。
-// 出力は `manual/dist/videos/21-western-sahara.webm` と動画の記録 `21-western-sahara.json`、前後のファイル
-// `manual/out/21-western-sahara.gimoza` と `21-western-sahara-after.gimoza`。サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 //
 // 係争地の書き方の型のうち、この見本が見せるのは 1 つ: 係争地そのもの（西サハラ）を上位領域にし、下を実効支配の区域で
 // 分ける。砂の壁は線情報で描かない。2 つの区域の境（共有頂点）がそのまま砂の壁で、停戦と停戦の破れは、2 つの区域の
 // 種別と作業メモに書く。
 //
-// 筋書き（`manual/samples/21-western-sahara/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを作って開き、1991 年 9 月 6 日を表示し、地図を西サハラに寄せる。鍵は閉じたまま。
-//   録画: 1991 年 9 月 6 日（停戦）の姿 → ［深さ ▾］で深さを 1 → 一覧で西サハラの下を開く → 地図で砂の壁の東を選び、名前・種別・上位領域・作業メモ
-//         → 砂の壁の西の作業メモ → 2020 年 11 月 13 日へ → 鍵を開ける → 一覧で 2 つの区域を順に選び、種別を変え、作業メモに
-//         書き足して［2020年11月13日に錨を作って保存］→ 1991 年 9 月 6 日へ戻り、種別が元のままであることを見せる → ファイル →
-//         名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、筋書きの「保存したファイルで確かめること」を確かめる。
+// 筋書きは `manual/samples/21-western-sahara/scenario.md`。
 
 import { expect } from '@playwright/test';
 
@@ -197,7 +185,6 @@ recordScenario(SAMPLE_ID, {
     expect(timeDigest(saved, CEASEFIRE), `${whenText(CEASEFIRE)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, CEASEFIRE));
     expect(vertexDigest(saved, BREAKDOWN), `${whenText(BREAKDOWN)}の頂点が始まりのファイルと同じ`).toBe(vertexDigest(pristine, BREAKDOWN));
   },
-  // 通った回だけ、前後のファイルを manual/out/21-western-sahara.gimoza と 21-western-sahara-after.gimoza に写す。
   publish: (files) => {
     publishSampleFiles(files, SAMPLE_ID);
   },

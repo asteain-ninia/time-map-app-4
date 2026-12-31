@@ -1,5 +1,5 @@
 // 打ち切りや強制終了で `%TEMP%` に残った `tmap-e2e-userdata-*` と、E2E が作る `gimoza-*` の作業用フォルダを、
-// 実行の始めに片付ける判断（`docs/現状.md` の B122 の直し）。`e2e/helpers.ts` の `process.on('exit')` は、
+// 実行の始めに片付ける判断（B122）。`e2e/helpers.ts` の `process.on('exit')` は、
 // 強制終了では走らず、Electron が掴んでいる間は消し残す。
 //
 // 判断は純粋な関数に置く（`src/test-support/e2e-stale-userdata.test.ts`）。消してよいのは次を全部満たす
