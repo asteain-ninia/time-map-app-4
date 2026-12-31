@@ -35,7 +35,7 @@ async function openInheritorModal(): Promise<AppBench> {
   return app;
 }
 
-it('引き継ぎ先の画面の［キャンセル］は、分割をやめたことと記録していないことを状態行に出す', async () => {
+it('引き継ぎ先の画面の［キャンセル］は、分割をやめて分断線を破棄したことを状態行に出す', async () => {
   const app = await openInheritorModal();
   const before = app.store.getState().domain;
   await app.click('knife-modal-cancel');
