@@ -4,7 +4,7 @@
 // 使う（`end-here-impact.ts`）。
 
 import {
-  childrenLeftTopLevel, directDomainsLeftTopLevel, type EndedWithParent,
+  childrenLeftTopLevel, childrenOfEndedParentsLeftTopLevel, directDomainsLeftTopLevel, type EndedWithParent,
 } from '../../domain/affiliation/children-left-top-level';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { idToString, type FeatureId } from '../../domain/ids';
@@ -15,6 +15,7 @@ import type { ImpactChoice, ImpactGroup } from '../shell/ImpactConfirmDialog';
 import { formatTimePoint } from '../timeline/time-display';
 
 import { summarizeNames } from './delete-impact';
+import { rangesText } from './direct-domain-inputs-impact';
 import { PROPERTY_STRINGS } from './messages';
 
 /** 最上位になる下位領域の文（区間が同じものを 1 文にまとめる。無ければ空）。 */
@@ -26,13 +27,37 @@ export function promotedChildrenLines(
 ): readonly string[] {
   const byRange = new Map<string, string[]>();
   for (const { featureId, intervals } of childrenLeftTopLevel(before.histories, after.histories, parentId, calendar)) {
-    const range = intervals
-      .map(({ start, end }) => PROPERTY_STRINGS.anchorDeleteRange(formatTimePoint(start), end === null ? null : formatTimePoint(end)))
-      .join(PROPERTY_STRINGS.existenceRunSeparator);
+    const range = rangesText(intervals);
     const name = featureDisplayNameIn(before.histories, featureId, intervals[0]!.start, calendar) ?? idToString(featureId);
     byRange.set(range, [...(byRange.get(range) ?? []), name]);
   }
-  return [...byRange].map(([range, names]) => PROPERTY_STRINGS.promotedChildren(names.length, summarizeNames(names), range));
+  return [
+    ...[...byRange].map(([range, names]) => PROPERTY_STRINGS.promotedChildren(names.length, summarizeNames(names), range)),
+    ...promotedDescendantLines(before, after.histories, parentId, calendar),
+  ];
+}
+
+/** 一緒に終了する上位領域と、その下で最上位になる地物を示す。 */
+export function promotedDescendantLines(
+  before: DomainRoot,
+  after: DomainRoot['histories'],
+  targetId: FeatureId,
+  calendar: Calendar,
+): readonly string[] {
+  const groups = new Map<string, { parent: string; range: string; names: string[] }>();
+  for (const { parentId, featureId, intervals } of childrenOfEndedParentsLeftTopLevel(before.histories, after, targetId, calendar)) {
+    for (const interval of intervals) {
+      const range = rangesText([interval]);
+      const key = JSON.stringify([parentId, range]);
+      const name = (id: FeatureId): string =>
+        featureDisplayNameIn(before.histories, id, interval.start, calendar) ?? idToString(id);
+      const group = groups.get(key) ?? { parent: name(parentId), range, names: [] };
+      group.names.push(name(featureId));
+      groups.set(key, group);
+    }
+  }
+  return [...groups.values()].map(({ parent, range, names }) =>
+    PROPERTY_STRINGS.promotedDescendants(parent, names.length, summarizeNames(names), range));
 }
 
 /** 上位領域が終わった後に、最上位の地物として残る直轄領の文。 */

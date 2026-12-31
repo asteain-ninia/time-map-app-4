@@ -32,6 +32,34 @@ export function childrenLeftTopLevel(
   const was = existenceIndexOf(before, calendar);
   const now = existenceIndexOf(after, calendar);
   const returned = new Map(endedWithParentDiff(before, after, calendar).map((c) => [c.featureId, c.returned]));
+  return leftTopLevelUnder(was, now, parentId, returned);
+}
+
+/** 一緒に終わる国が戻るより古い年に、州だけが最上位で存在することがある。 */
+export function childrenOfEndedParentsLeftTopLevel(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  targetId: FeatureId,
+  calendar: Calendar,
+): readonly (ChildLeftTopLevel & { readonly parentId: FeatureId })[] {
+  const changes = endedWithParentDiff(before, after, calendar);
+  if (changes.length === 0) return [];
+  const was = existenceIndexOf(before, calendar);
+  const now = existenceIndexOf(after, calendar);
+  const returned = new Map(changes.map((c) => [c.featureId, c.returned]));
+  return changes.flatMap(({ featureId: parentId, ended }) => {
+    if (parentId === targetId || ended.length === 0 || !was.pointingAt.has(parentId)) return [];
+    return leftTopLevelUnder(was, now, parentId, returned).map((child) => ({ parentId, ...child }));
+  });
+}
+
+function leftTopLevelUnder(
+  was: ExistenceIndex,
+  now: ExistenceIndex,
+  parentId: FeatureId,
+  returned: ReadonlyMap<FeatureId, readonly TimeInterval[]>,
+): readonly ChildLeftTopLevel[] {
+  const { calendar } = was;
   // 上位領域の存在する年が減らず、終わったままだった下位領域も戻らなければ、最上位になるものは
   // 無い。
   const gone = subtractIntervals(existenceIntervals(was, parentId), existenceIntervals(now, parentId), calendar);

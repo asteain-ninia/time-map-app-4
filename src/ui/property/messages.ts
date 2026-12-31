@@ -265,6 +265,8 @@ export const PROPERTY_STRINGS = {
    */
   promotedChildren: (count: number, names: string, range: string): string =>
     `下位領域 ${String(count)} 件（${names}）は、${range}、この地物の下位領域から外れて最上位になります`,
+  promotedDescendants: (parent: string, count: number, names: string, range: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(parent)}の下位領域 ${String(count)} 件（${names}）は、${range}、最上位の地物として存在します`,
   /**
    * 直轄領は、上位領域が終わった年から、ふつうの最上位の地物として残る。`returns` は、
    * 上位領域が戻って直轄領に戻る年。
