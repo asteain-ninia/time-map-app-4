@@ -11,6 +11,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
 import {
+  activeFeature,
   armVertexTool,
   clickClearOfStickyBars,
   commitOneFace,
@@ -122,7 +123,7 @@ test('1-8: 線を 2 点未満にする板は、後の年の錨で再び現れる
     await page.getByTestId('add-name').fill('後の錨の線');
     await page.getByTestId('add-save').click();
     await expect(page.getByTestId('add-property-form')).toHaveCount(0);
-    const lineId = ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
+    const lineId = await activeFeature(page);
     expect(lineId).not.toBe('');
     await page.getByTestId('tool-edit.select').click();
 

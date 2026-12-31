@@ -715,6 +715,29 @@ export async function commitSquareFaceRecording(
   }
 }
 
+/**
+ * 見た目の探索で面を保存し、選択の印を読む。古い visual A/B と同じく、入力欄の閉鎖や重なりの
+ * ダイアログを待たず、選択が空のままなら記録して続ける。厳密な確定を見張る手順とは混ぜない。
+ */
+export async function commitVisualFaceRecording(
+  page: Page,
+  record: RecordFinding,
+  corners: ReadonlyArray<ScreenPoint>,
+): Promise<string> {
+  await armAddAreaTool(page);
+  await placeVertices(page, corners);
+  const complete = page.getByTestId('add-complete');
+  await expect(complete).toBeEnabled();
+  await complete.click();
+  await page.getByTestId('add-save').click();
+  try {
+    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 8000 });
+  } catch {
+    record('add-no-selection', 'active-feature empty after add commit');
+  }
+  return activeFeature(page);
+}
+
 export interface CommittedFace {
   /** 確定した地物の id。 */
   readonly faceId: string;

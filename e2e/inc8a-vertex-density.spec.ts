@@ -31,6 +31,7 @@ import {
   worldToClient,
   type WorldPos,
   activeFeature,
+  activeVertex,
 } from './helpers';
 import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 import { primitiveCounts } from './map-observations';
@@ -71,7 +72,7 @@ async function grabTargetedVertex(
     await expect(page.getByTestId('app-active-vertex')).toHaveText(expectedId);
   } else {
     await expect(page.getByTestId('app-active-vertex')).toHaveText(/\S/);
-    expectedId = ((await page.getByTestId('app-active-vertex').textContent()) ?? '').trim();
+    expectedId = await activeVertex(page);
     const p = (await committedVertices(page, featureId)).get(expectedId);
     expect(p, 'クリックで選ばれた頂点が、選んでいる地物に無い').toBeDefined();
     expect(key(p!)).toBe(key(target));
@@ -413,7 +414,7 @@ test.describe('Escape・上限のズーム・一覧の止め方・行と地図�
       const [vx, vy] = corners[0]!;
       await page.mouse.click(vx, vy);
       await expect(page.getByTestId('app-active-vertex')).toHaveText(/\S/);
-      const selected = ((await page.getByTestId('app-active-vertex').textContent()) ?? '').trim();
+      const selected = await activeVertex(page);
       const featureId = await activeFeature(page);
       const before = await committedVertices(page, featureId);
       const handlesBefore = (await vertexHandlePositions(page)).map(key).sort();
@@ -567,7 +568,7 @@ test.describe('実データ（デーレ界）の密度で頂点を狙う（V9）
       const cy = map.y + map.height / 2;
       const list = page.getByTestId('vertex-candidates');
       const vertexNow = async (): Promise<string> =>
-        ((await page.getByTestId('app-active-vertex').textContent()) ?? '').trim();
+        await activeVertex(page);
       const rowsNow = async (): Promise<string[]> =>
         list.locator('[data-testid^="vertex-candidate-v"]').evaluateAll((els) =>
           els.map((e) => e.getAttribute('data-testid') ?? ''),

@@ -9,7 +9,7 @@ import { dirname, resolve } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 
 import { launchApp, enterEditMode, commitSquareFace, confirmDeleteIfAsked, activeFeature } from '../helpers';
-import { drawnFeatureCount } from '../map-observations';
+import { drawnFeatureCount, handleCount } from '../map-observations';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const shotDir = resolve(projectRoot, 'screenshots', '__visual__');
@@ -224,12 +224,7 @@ test.describe('V2 — 削除→Ctrl+Z 復活後の塗り色 (現HEAD)', () => {
       record('V-deleted', `active="${await activeFeature(page)}" drawn=${await drawnFeatureCount(page)}`);
       await page.keyboard.press('Control+z');
       await page.waitForTimeout(800);
-      const handles = await page.evaluate(() => {
-        const e2e = (window as unknown as {
-          __E2E__?: { getPrimitiveCounts: () => { handle: number } };
-        }).__E2E__;
-        return e2e === undefined ? -1 : e2e.getPrimitiveCounts().handle;
-      });
+      const handles = await handleCount(page);
       record('V-undo', `active="${await activeFeature(page)}" drawn=${await drawnFeatureCount(page)} handles=${handles}`);
       record('V-fill-undo', await sampleFill(page, cx, cy));
       record('V-panel', await panelText(page));

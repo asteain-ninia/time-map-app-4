@@ -14,6 +14,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { SYNTHETIC_NEST_PARENT_ID } from '../src/ui/e2e/synthetic-project';
 import { APP_STRINGS } from '../src/ui/shell/strings';
 import {
+  activeFeature,
   addInputLayerBox,
   armVertexTool,
   commitOneFace,
@@ -293,7 +294,7 @@ test.describe('裁定 2026-11-01: ［動かす］は地物だけを動かす', (
       await page.getByTestId('add-complete').click();
       await page.getByTestId('add-save').click();
       await expect(page.getByTestId('add-property-form')).toHaveCount(0);
-      const lineId = ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
+      const lineId = await activeFeature(page);
       expect(lineId).not.toBe('');
 
       await page.getByTestId('tool-add.point').click();
@@ -302,7 +303,7 @@ test.describe('裁定 2026-11-01: ［動かす］は地物だけを動かす', (
       await page.getByTestId('add-complete').click();
       await page.getByTestId('add-save').click();
       await expect(page.getByTestId('add-property-form')).toHaveCount(0);
-      const pointId = ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
+      const pointId = await activeFeature(page);
       expect(pointId).not.toBe('');
       expect(pointId).not.toBe(lineId);
 
