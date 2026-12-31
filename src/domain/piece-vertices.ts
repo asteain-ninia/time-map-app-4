@@ -3,21 +3,22 @@
 // 分割の切り口も、穴の縁も、2 つの地物が同じ線を使う。片ごとに採番すると、同じ点に別々の
 // id が付き、後で片方の頂点を動かしたときに、もう片方が付いて来ない。
 
-import { type WorldCoordinate } from './coordinate';
+import { createCoordinate, type WorldCoordinate } from './coordinate';
 import type { LeafFeature } from './feature';
 import { restoreDroppedPoints, subdivideLongEdges } from './geo/long-edge';
 import { intersection, isOk } from './geometry/index';
 import { toCell } from './geometry/quantize';
-import { resolveLeafShape } from './hierarchy/resolve-shape';
+import { leafShapePieces, resolveShapePieces } from './hierarchy/resolve-shape';
 import type { GeoMultiPolygon } from './geometry/types';
 import type { RingId, VertexId } from './ids';
+import type { EdgeCutPoint } from './knife/split-geometry';
 import { nestPolygonRings, nestWorldRings } from './promotion/direct-domain';
 import type { PriorRing } from './promotion/ring-identity';
-import { createShape, type Shape } from './ring';
+import { createShape, type Ring, type Shape } from './ring';
 import type { VertexRemap } from './shared-vertex';
 import { createVertex, type Vertex } from './vertex';
 import { freshBodyCoordinate, type VertexReuseCheck, type VertexSeed } from './vertex-reuse';
-import { alignMultiPolygon, LONGITUDE_PERIOD, referenceLonForMultiPolygon, storedCoordinateOnBranchOf } from './geo/seam';
+import { alignMultiPolygon, anchorLonToRef, LONGITUDE_PERIOD, referenceLonForMultiPolygon, storedCoordinateOnBranchOf } from './geo/seam';
 import { endsOf, selectRingEnd, type RingEnds, vertexCoordKey } from './vertex-weld';
 import { shapeKeepsWorldLand } from './world-ring/world-land';
 import { operandArea, pointsOf, type WorldArea } from './world-ring/world-ring';
@@ -56,7 +57,10 @@ export interface VertexPool {
   readonly endsOfOthers?: ReadonlySet<VertexId>;
   /** 一周につなぐとき、片端だけを共有する隣の番号を優先する。 */
   readonly sharedEnd?: ReadonlyMap<string, Vertex>;
-  /** 東西両方の頂点を残す場合に、片を元の輪と同じ経度の範囲に戻すための土地。 */
+  /**
+   * 東西両方の頂点を残す場合に、片を元の輪と同じ経度の範囲に戻すための土地。輪の辺の途中には、
+   * 片の切り口が入っている（{@link landWithCuts}）。
+   */
   readonly original?: GeoMultiPolygon;
   /** 採番したすべての頂点。 */
   readonly vertices: Vertex[];
@@ -67,14 +71,40 @@ export function createVertexPool(ends: RingEnds = new Map()): VertexPool {
 }
 
 /**
+ * 土地 `land` の辺の途中に、片の切り口 `cuts` を入れる。`rings` は `land` の輪（`leafShapePieces`。
+ * 並びは `land` と同じ）。
+ *
+ * 切り口は目盛りへ丸めてあり、元の辺からわずかに外れる。入れずに片をこの土地で切り直すと、
+ * ほぼ重なる 2 本の辺が途中で交わり、片に余分な頂点ができるか、切り口の位置がずれる。
+ */
+function landWithCuts(
+  rings: readonly (readonly Ring[])[],
+  land: GeoMultiPolygon,
+  cuts: readonly EdgeCutPoint[],
+): GeoMultiPolygon {
+  if (cuts.length === 0) return land;
+  return land.map((polygon, i) => polygon.map((ring, j) => {
+    const { id } = rings[i]![j]!;
+    return ring.flatMap((start, index) => {
+      const fromStart = ({ lon, lat }: WorldCoordinate): number => Math.hypot(lon - start.lon, lat - start.lat);
+      const along = cuts.filter((cut) => cut.ringId === id && cut.edgeStartIndex === index)
+        .map(({ coordinate }) => createCoordinate(anchorLonToRef(coordinate.lon, start.lon), coordinate.lat))
+        .sort((p, q) => fromStart(p) - fromStart(q));
+      return [start, ...along];
+    });
+  }));
+}
+
+/**
  * 世界を一周する面を切った切り口も、1 つの頂点にする。ただし、隣の面か、元の面の新しい年の
  * 歴史の錨が両端を使っているときは、元の輪の両端を残す。1 つにすると、付け替えた輪が同じ頂点を 2
- * 回通る。
+ * 回通る。`edgeCuts` は、片が元の辺の途中に持つ切り口。
  */
 export function createCarvePool(
   target: LeafFeature,
   store: ReadonlyMap<VertexId, Vertex>,
   onWorld: boolean,
+  edgeCuts: readonly EdgeCutPoint[],
   reusable?: VertexReuseCheck,
 ): VertexPool {
   const ends = endsOf(target.shape, store);
@@ -87,10 +117,12 @@ export function createCarvePool(
     sharedEnd.set(pieceCoordKey(vertex.coordinate), vertex);
   }
   if (sharedEnd.size === shared.size) return { ...createVertexPool(), sharedEnd };
-  const original = resolveLeafShape(target.shape, { byId: store });
+  const rings = leafShapePieces(target.shape);
+  const original = rings && resolveShapePieces(rings, { byId: store });
   if (!original) return createVertexPool();
   const endsOfOthers = new Set([...shared].flatMap(([id, others]) => (others ? [id] : [])));
-  return { ...createVertexPool(ends), endsOfOthers, original: alignMultiPolygon(original, referenceLonForMultiPolygon(original)) };
+  const cut = landWithCuts(rings, original, edgeCuts);
+  return { ...createVertexPool(ends), endsOfOthers, original: alignMultiPolygon(cut, referenceLonForMultiPolygon(original)) };
 }
 
 /**

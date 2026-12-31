@@ -197,7 +197,7 @@ export function assembleDrillProposal(input: AssembleDrillInput): DrillEditPropo
   const newKeys = new Set<string>(newPoints.map(pieceCoordKey));
   const corners = withSnappedVertices(groups, input.snappedVertexIds ?? [], store);
   const existing = buildDrillSeed(corners, newKeys, input.reusable ?? REUSE_ALWAYS);
-  const pool = createCarvePool(target, store.byId, onWorld, input.reusable);
+  const pool = createCarvePool(target, store.byId, onWorld, geometry.edgeCuts, input.reusable);
   const prior = priorRingsOf(target.shape, store.byId);
   const [builtHoled, builtNew] = 'world' in geometry
     ? [
