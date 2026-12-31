@@ -184,6 +184,18 @@ describe('世界の全部を描いた面の、上位領域の既定', () => {
     expect(await parentOf([face('くさび', { at: wedge })])).toBeUndefined();
   });
 
+  it('海のある世界の全部の国は入り、海を除いた土地だけを下位領域にし、元に戻せる', async () => {
+    const app = await open([face('全部', { at: [], side: N }, [box(60, 0, 90, 20)])]);
+    const [before, whole] = [root(app), landAt(root(app), '全部')!];
+    await draw(app, world(20));
+    expect(leafNamed(app).parentId).toBe('全部');
+    expect(ringsOf(leafNamed(app))).toEqual([...ONLY_WHOLE, ['hole', undefined, 4]]);
+    expect(sameWorldLand(land(app), whole)).toBe(true);
+    expect(document.body.textContent).toContain(APP_STRINGS.addedCropped);
+    expectSound(app);
+    await undoAndRedo(app, before);
+  });
+
   it('世界の全部の国は入る', async () => {
     expect(await parentOf([face('全部', { at: [], side: N })])).toBe('全部');
   });
