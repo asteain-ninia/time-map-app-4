@@ -1,16 +1,15 @@
-// REGRESSION (bughunt round-2: Camera pan/zoom and tool-overlay draws bypass the
-// FrameScheduler entirely — FR-110 FPS cap does not apply to the highest-frequency
-// interactions).
+// Camera pan/zoom and tool-overlay draws go through the FrameScheduler, so the
+// FR-110 FPS cap applies to the highest-frequency interactions.
 //
-// ROOT CAUSE the fix closes: the FrameScheduler coalescing/cap was wired ONLY around
-// App.tsx's store-subscription redraw path. host-ports' own high-frequency repaint
+// The FrameScheduler coalescing/cap must cover host-ports' own high-frequency repaint
 // methods — writeCamera (pan / wheel zoom), drawAdd / drawKnife (tool-draft moves) and
-// resyncViewport — called the synchronous full-frame recomposition (paintWith) on EVERY
-// input event, so pan/zoom/drawing repainted at raw input rate, defeating the configured
-// render FPS for exactly the interactions FR-110 is meant to cap and paying full per-event
-// recomposition (buildGrid + buildFeature + selectVisible).
+// resyncViewport — not only App.tsx's store-subscription redraw path. Calling the
+// synchronous full-frame recomposition (paintWith) on EVERY input event would repaint
+// pan/zoom/drawing at raw input rate, defeating the configured render FPS for exactly
+// the interactions FR-110 is meant to cap and paying full per-event recomposition
+// (buildGrid + buildFeature + selectVisible).
 //
-// The fix: host-ports exposes `setRedrawRequester`, and the composition root injects the
+// host-ports exposes `setRedrawRequester`, and the composition root injects the
 // SAME scheduler-backed requester it uses for store redraws. After injection, the host's
 // high-frequency paths stash the new camera/overlay/viewport SYNCHRONOUSLY (so readCamera /
 // hit-tests / onCameraChange stay live) but DEFER the composite to the requester. This
@@ -21,7 +20,8 @@
 //     the camera STATE — only the pixels);
 //   - tool-draft draws (drawAdd / drawKnife) coalesce the same way and the LAST overlay
 //     wins on the deferred frame (no lost update);
-//   - without an injected requester the host still paints synchronously (legacy callers).
+//   - without an injected requester the host still paints synchronously (callers that
+//     do not inject one).
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -157,8 +157,8 @@ describe('createAddHostPorts routes high-frequency repaints through the FrameSch
 
     const ports = createAddHostPorts(mount, hostPortsOptions());
     const fake = makeFakeScheduler();
-    // 1 FPS ⇒ 1000ms per-frame budget. This is the exact repro from the finding: set
-    // renderFps to 1, then pan — the pre-fix map redrew on every pointermove (uncapped).
+    // 1 FPS ⇒ 1000ms per-frame budget. With renderFps=1, panning must not redraw on
+    // every pointermove (uncapped).
     const scheduler = new FrameScheduler({
       draw: () => ports.redraw(),
       fps: 1,

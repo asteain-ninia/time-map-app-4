@@ -344,7 +344,7 @@ describe('grid snap + parent selection (FR-77 / FR-78)', () => {
   });
 });
 
-// --- 増分 3: 吸着（FR-31）と FR-29 の断り ------------------------------------
+// --- 吸着（FR-31）と FR-29 の断り --------------------------------------------
 
 describe('useAddTool — 吸着と FR-29 の断り（増分 3 / C1）', () => {
   const neighbour = asFeatureId('f-neighbour') as FeatureId;

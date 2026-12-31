@@ -1,4 +1,4 @@
-// U23 — LAYOUT regression for the add-tool map-input bridge (受け入れ基準 1 / 6 / 7,
+// U23 — LAYOUT contract for the add-tool map-input bridge (受け入れ基準 1 / 6 / 7,
 // 教訓 5.14 / 5.29).
 //
 // WHY THIS EXISTS: the integration test (AddToolController.test.tsx) drives the
@@ -8,17 +8,16 @@
 // coords against the CANVAS rect, so the bridge MUST share that rect or
 // "clicked here ≠ placed here" (教訓 5.29).
 //
-// THE CONTRACT (第6工程 map-anchored design): the add-tool scaffold is mounted
+// THE CONTRACT (map-anchored design): the add-tool scaffold is mounted
 // through AppShell's `mapOverlay` slot INSIDE the real map cell (.map-area__overlay,
 // inset:0 of .app-shell__map). The scaffold and its input bridge are `inset:0`, so
 // the bridge inherits the canvas box BY CONSTRUCTION.
 //
-// The PREVIOUS contract (a full-shell overlay grid that MIRRORED the shell's
-// rows/columns) was structurally broken and is deliberately LOCKED OUT here: the
-// mirror's empty `auto` rows collapse to 0, so the "map cell" spanned the whole
-// shell height — the transparent bridge covered the 上部バー band (stealing the
-// 階層深度 button clicks, depth-control e2e) and the timeline band (実測 y=0..800
-// vs map 32..569). This test now FAILS if anyone reintroduces a grid mirror on the
+// A full-shell overlay grid that MIRRORED the shell's rows/columns does not work:
+// the mirror's empty `auto` rows collapse to 0, so the "map cell" would span the
+// whole shell height — the transparent bridge would cover the 上部バー band
+// (stealing the 階層深度 button clicks) and the timeline band (実測 y=0..800
+// vs map 32..569). This test FAILS if anyone introduces a grid mirror on the
 // scaffold or drops the map-anchored inset contract.
 
 import { fileURLToPath } from 'node:url';

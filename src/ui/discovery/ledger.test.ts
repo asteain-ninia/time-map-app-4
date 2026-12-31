@@ -1,4 +1,4 @@
-// 地物一覧（台帳）の行の組み立て（増分 4 / 設計書 §C.5 / C4 / FR-111 = R9）。
+// 地物一覧（台帳）の行の組み立て（設計書 §C.5 / C4 / FR-111 = R9）。
 //
 // ここで固定するのは 5 つ:
 //   1. **階層のたたみ込み**（木・平・展開・絞り込みで先祖を残す）
@@ -142,7 +142,7 @@ describe('台帳の行 — 階層のたたみ込み', () => {
     // 絞り込みが無ければ、開いた親の子は全部見える。
     const plain = build(features, { revealed: new Set([id('p')]) });
     expect(plain.rows.map((r) => r.name)).toEqual(['共和国', 'ラクサ州', 'ルスタカ州', 'ルティア州', 'アアウェン州']);
-    // 自分で開いた親は従来どおり（当たらない子も出す）。
+    // 自分で開いた親はそのまま（当たらない子も出す）。
     const manual = build(features, { query: 'ルスタカ州', expanded: new Set([id('p')]) });
     expect(manual.rows).toHaveLength(5);
   });
