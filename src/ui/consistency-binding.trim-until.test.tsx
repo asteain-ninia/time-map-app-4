@@ -474,7 +474,7 @@ describe('板の 2 行をまとめて当てる: 残す側の面が別の行で�
     expect(spansAt(after, west, 1500)).toEqual(['0,5']);
     expect(spansAt(after, 'Z', 1500)).toEqual(['5,10']);
     expect(spansAt(after, east, 1500)).toEqual(['10,20']);
-    // 直す前は、西の面が「東の面に削られる前の Z」の形で削られ、10〜15 が空いた。
+    // 西の面を「東の面に削られる前の Z」の形で削ると、10〜15 が空く。
     const covered = [west, 'Z', east].flatMap((id) => spansAt(after, id, 3000)).map((s) => s.split(',').map(Number));
     covered.sort((a, b) => a[0]! - b[0]!);
     expect(covered[0]![0]).toBe(0);
