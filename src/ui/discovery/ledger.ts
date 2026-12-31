@@ -9,6 +9,8 @@ import type { FeatureId } from '../../domain/ids';
 import type { DomainFeatureKind } from './axes';
 import { FILTER_STRINGS, LEDGER_STRINGS } from './strings';
 import type { HiddenReason } from './visibility';
+import { LEDGER_MATCH, ledgerSearch, matchLedgerSearch } from './search';
+export { foldForFilter } from './search';
 
 /** 台帳の 1 行が要る、地物 1 件ぶんの材料。呼び出し側（ホスト）が組み立てる。 */
 export interface LedgerFeature {
@@ -18,6 +20,8 @@ export interface LedgerFeature {
   readonly kind: DomainFeatureKind;
   /** 種別ラベル（FR-40）。付いていなければ空文字。 */
   readonly kindLabel: string;
+  /** 検索する作業メモ。選択用の一覧など、材料に無い場合は空扱い。 */
+  readonly workingMemo?: string;
   /** 親（上位領域）。無ければ null。 */
   readonly parentId: FeatureId | null;
   /** 行頭の色ドット（塗り色）。 */
@@ -59,6 +63,8 @@ export interface LedgerRow {
   readonly keptForSelection: boolean;
   /** 行自身が絞り込み条件に一致するか。先祖として残る行と区別する。 */
   readonly matchesFilter: boolean;
+  /** 名前・種別ではなく作業メモだけが一致するか。 */
+  readonly memoMatch: boolean;
 }
 
 /** 行の高さ（px）。折り返さない。 */
@@ -167,11 +173,6 @@ export function revealSelectedRow(input: {
   return { revealedFor: activeFeature, scrollTop: next === scrollTop ? null : next };
 }
 
-/** 絞り込みの正規化（検索と同じ折りたたみ規則: NFKC ＋ 小文字化）。 */
-export function foldForFilter(s: string): string {
-  return s.normalize('NFKC').toLowerCase();
-}
-
 /** 座標を 1 桁の短い形にする（行が 28px なので 6 桁は入らない）。 */
 export function compactCoordinate(point: {
   readonly lon: number;
@@ -211,7 +212,7 @@ export interface LedgerBuildInput {
    * 出さない。
    */
   readonly revealed?: ReadonlySet<FeatureId>;
-  /** 絞り込み語（名前・種別ラベルの部分一致）。空なら絞らない。 */
+  /** 絞り込み語（名前・種別ラベル・作業メモの部分一致）。空なら絞らない。 */
   readonly query: string;
   /** 選択中の地物（無ければ null）。絞り込みに一致しなくても行を残す。 */
   readonly selected?: FeatureId | null;
@@ -248,19 +249,17 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
 
   const qualifiers = buildQualifiers(features, byId, forest);
 
-  const trimmed = query.trim();
-  const needle = trimmed === '' ? null : foldForFilter(trimmed);
+  const search = ledgerSearch(query);
+  const filtering = search.label !== '';
 
   const matched = new Set<FeatureId>();
+  const matchedMemo = new Set<FeatureId>();
   let selectionOutsideFilter = false;
   for (const f of features) {
-    if (needle === null) {
-      matched.add(f.id);
-      continue;
-    }
-    const hay = foldForFilter(`${f.name} ${f.kindLabel}`);
-    if (hay.includes(needle)) matched.add(f.id);
+    const match = matchLedgerSearch(search, f.name, f.kindLabel, f.workingMemo ?? '');
+    if (match !== LEDGER_MATCH.None) matched.add(f.id);
     else if (f.id === selected) selectionOutsideFilter = true;
+    if (match === LEDGER_MATCH.Memo) matchedMemo.add(f.id);
   }
 
   const totalCount = features.length;
@@ -278,7 +277,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
       autoExpanded.add(ancestor);
     }
   };
-  if (tree && needle !== null) {
+  if (tree && filtering) {
     for (const id of matched) keepAncestorsOf(id, () => undefined);
   }
   const keptForSelection = new Set<FeatureId>();
@@ -301,7 +300,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
       const f = byId.get(id);
       if (f === undefined || !keep.has(id)) continue;
       rows.push(
-        toRow(f, 0, forest, qualifiers, false, keptForSelection.has(id), matched.has(id)),
+        toRow(f, 0, forest, qualifiers, false, keptForSelection.has(id), matched.has(id), matchedMemo.has(id)),
       );
     }
     return { rows, totalCount, matchCount: matched.size, matchedIds: matched };
@@ -323,7 +322,7 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
     );
     const open = children.length > 0 && isExpanded(id);
     rows.push(
-      toRow(f, indent, forest, qualifiers, open, keptForSelection.has(id), matched.has(id)),
+      toRow(f, indent, forest, qualifiers, open, keptForSelection.has(id), matched.has(id), matchedMemo.has(id)),
     );
     if (!open) return;
     for (const child of children) walkDown(child, indent + 1, true);
@@ -358,6 +357,7 @@ function toRow(
   expanded: boolean,
   keptForSelection: boolean,
   matchesFilter: boolean,
+  memoMatch: boolean,
 ): LedgerRow {
   const children = forest.childrenOf.get(f.id) ?? [];
   return {
@@ -375,6 +375,7 @@ function toRow(
     expanded,
     keptForSelection,
     matchesFilter,
+    memoMatch,
   };
 }
 

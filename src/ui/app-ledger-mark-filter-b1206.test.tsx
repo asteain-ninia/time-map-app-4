@@ -48,11 +48,11 @@ describe('B1206: 一致した地物だけに一括チェックを付け外しす
     await app.click('ledger-mark-a'); checked('a', true); checked('b', false);
     await app.click('ledger-marks-all');
     expect(marks(app)).toEqual(['a', 'b', 'x']); checked('a', true); checked('b', true); checked('P', false);
-    expect(app.text('ledger-marked-count')).toBe(LEDGER_STRINGS.markedCount(3));
+    expect(app.text('ledger-marked-count')).toBe(LEDGER_STRINGS.markedCountFiltered(3, 1));
     expect(app.text('statusbar-result')).toContain(LEDGER_STRINGS.markAllVisibleDone(2));
     await app.click('ledger-marks-none');
     expect(marks(app)).toEqual(['x']); checked('a', false); checked('b', false); checked('P', false);
-    expect(app.text('ledger-marked-count')).toBe(LEDGER_STRINGS.markedCount(1));
+    expect(app.text('ledger-marked-count')).toBe(LEDGER_STRINGS.markedCountFiltered(1, 1));
     expect(app.text('statusbar-result')).toContain(LEDGER_STRINGS.markAllVisibleCleared(2));
     expect(serialize(app.store.getState().domain)).toEqual(before); expect(app.text('app-can-undo')).toBe('0');
   });
@@ -63,6 +63,7 @@ describe('B1206: 一致した地物だけに一括チェックを付け外しす
     expect(app.text('unified-list-count')).toBe(LEDGER_STRINGS.countFiltered(2, 5));
     expect(app.has('ledger-row-c')).toBe(true);
     checked('P', true); checked('c', true);
+    expect(app.text('ledger-marked-count')).toBe(LEDGER_STRINGS.markedCount(2));
     await app.click('ledger-marks-all'); expect(marks(app)).toEqual(['P','a','b','c']);
     checked('a', true); checked('b', true);
     expect(app.text('statusbar-result')).toContain(LEDGER_STRINGS.markAllVisibleDone(2));
@@ -82,6 +83,7 @@ describe('B1206: 一致した地物だけに一括チェックを付け外しす
     expect(app.has('ledger-row-a')).toBe(false); expect(app.has('ledger-row-b')).toBe(false);
     expect(app.text('unified-list-count')).toBe(LEDGER_STRINGS.countFiltered(2, 5));
     await app.click('ledger-marks-all'); expect(marks(app)).toEqual(['a','b','x']); checked('P', false);
+    expect(app.text('ledger-marked-count')).toBe(LEDGER_STRINGS.markedCountFiltered(3, 1));
     await app.click('ledger-expand-P'); checked('a', true); checked('b', true);
     await app.click('ledger-expand-P'); await app.click('ledger-marks-none'); expect(marks(app)).toEqual(['x']);
     await app.click('ledger-expand-P'); checked('a', false); checked('b', false);

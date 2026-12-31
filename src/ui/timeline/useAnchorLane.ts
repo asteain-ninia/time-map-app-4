@@ -28,6 +28,7 @@ import {
 } from '../time/anchor-lane';
 import { resolveGoverningSeries, snapshotSizeOf } from '../time/governing-series';
 import type { AnchorSnapshotSize } from '../property/edit-plan';
+import { selectedPropertyTarget } from '../property/live-selection-target';
 import type { TimeBarView } from '../time/timebar';
 
 export interface AnchorLaneBinding {
@@ -78,7 +79,15 @@ export function useAnchorLane<S>(
   /** プロジェクトを引く関数。無ければ、帯は空。 */
   getRoot?: () => DomainProject,
 ): AnchorLaneBinding {
-  const activeFeature = useStore(store, (s) => s.activeFeature);
+  const activeFeature = useStore(store, (s) => {
+    if (s.selection.activeFeature !== null || s.selection.vertexIds.size === 0 || getRoot === undefined) {
+      return s.selection.activeFeature;
+    }
+    return selectedPropertyTarget({
+      selection: s.selection, domain: getRoot(), currentTime: s.currentTime,
+      displayControl: s.displayControl, filter: s.filter,
+    });
+  });
   // 値は `getRoot()` から取る。ここは、変わったことに気づくために購読する。
   const generation = useStore(store, (s) => s.domain);
 

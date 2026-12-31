@@ -1082,6 +1082,16 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   color: #fff;
 }
 
+.ledger__memo-match {
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--c-text-muted);
+}
+
+.ledger__name[aria-pressed='true'] .ledger__memo-match {
+  color: #fff;
+}
+
 .ledger__outside {
   flex: 0 0 auto;
   font-size: 10px;
@@ -3624,7 +3634,9 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   flex: 0 0 auto;
 }
 .ledger__marks > span {
-  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .ledger__marks button {
   min-height: var(--control-h-sm);

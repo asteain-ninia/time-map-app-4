@@ -41,6 +41,7 @@ export function buildLedgerFeatures(input: {
       name: featureDisplayName(f),
       kind: f.kind as DomainFeatureKind,
       kindLabel: f.kindLabel ?? '',
+      workingMemo: f.detailDocument ?? '',
       parentId: f.parentId ?? null,
       color: f.color.fillColor,
       anchorCount: anchorCounts.get(f.id) ?? 0,

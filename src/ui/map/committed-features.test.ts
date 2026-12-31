@@ -35,14 +35,11 @@ import { SELECTION_ROLE } from '../../render/feature-layer';
 import {
   DEFAULT_FILTER_STATE,
   FEATURE_KIND_AXIS,
-  kindAxisOf,
-  searchFeatures,
   setEmphasizedIds,
   setEmphasizedKinds,
   setIndividualHidden,
   setKindVisible,
   setOpacity,
-  type SearchableFeature,
 } from '../discovery/index';
 import {
   buildCommittedFeatures,
@@ -53,7 +50,11 @@ import {
   clearDisplayResolutionCache,
   resolveDisplayFor,
 } from './display-resolution-cache';
-import { clearFilteredDisplayCache } from './filtered-display';
+import { clearFilteredDisplayCache, hiddenReasonsUnderFilter } from './filtered-display';
+import { buildForest } from '../../domain/hierarchy/forest';
+import { buildLedgerFeatures } from '../discovery/ledger-source';
+import { buildLedgerRows } from '../discovery/ledger';
+import { featuresAt } from '../live-lookup';
 
 // Default display control: global depth 0 (top-level rollup), no focus. A root
 // leaf with no children draws directly at N=0 (it IS its own top-level区).
@@ -662,27 +663,21 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
     expect(leaf?.style.fill).toBe('rgba(16, 32, 48, 0.25)');
   });
 
-  it('検索母集合: a hidden feature disappears from the search corpus (drawn set = corpus)', () => {
-    // The search corpus (HelpToolsController.buildSearchCorpus) is built from THIS drawn
-    // batch, so culling a feature here removes it from search too (単一母集合, 教訓 5.3).
+  it('地図で非表示でも、地物一覧の絞り込みには残り、非表示の印を持つ', () => {
     const root = project();
     const filter = setIndividualHidden(DEFAULT_FILTER_STATE, 'pt-1' as unknown as FeatureId, true);
-    // Mirror buildSearchCorpus: map the filtered drawn batch → SearchableFeature by id/name.
-    const corpus: SearchableFeature[] = buildCommittedFeatures(root, YEAR, null, DISPLAY, filter).map(
-      (d) => ({
-        id: d.id as unknown as FeatureId,
-        kind: d.kind === 'point' ? kindAxisOf('point') : d.kind === 'line' ? kindAxisOf('line') : kindAxisOf('leaf'),
-        name: d.label,
-        description: '',
-        attributes: [],
-      }),
-    );
-    // pt-1 (name「首都」) is hidden → not in the corpus → not a search hit.
-    expect(searchFeatures(corpus, '首都').hits).toHaveLength(0);
-    // The visible leaf「A国」is still found.
-    expect(searchFeatures(corpus, 'A国').hits.map((h) => h.featureId)).toContain(
-      'leaf-1' as unknown as FeatureId,
-    );
+    expect(buildCommittedFeatures(root, YEAR, null, DISPLAY, filter).map((d) => d.id)).not.toContain('pt-1');
+    const all = featuresAt(root, YEAR);
+    const features = buildLedgerFeatures({
+      features: all,
+      hiddenReasons: hiddenReasonsUnderFilter(resolveDisplayFor(root, YEAR, DISPLAY), filter, all),
+      anchorCounts: new Map(),
+      points: new Map(),
+    });
+    const rows = buildLedgerRows({ features, forest: buildForest(all), expanded: new Set(), query: '首都', tree: false }).rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ featureId: 'pt-1', hidden: true, matchesFilter: true });
+    expect(buildLedgerRows({ features, forest: buildForest(all), expanded: new Set(), query: 'A国', tree: false }).matchedIds).toContain('leaf-1');
   });
 
   // FR-113 Phase 2 強調の表示ルール: 「強調したものが目立ち、それ以外が淡くなる」は不透明度
