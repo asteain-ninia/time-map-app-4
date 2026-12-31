@@ -268,7 +268,7 @@ describe('createLiveAddBinding', () => {
 });
 
 describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
-  // 第7波 LOW (vertex-store-prune): the conflict-resolution trim (reshapeInOwnHistory) writes the trimmed adjust
+  // The conflict-resolution trim (reshapeInOwnHistory) writes the trimmed adjust
   // feature back carrying the difference's NEW vertices, merged over the effective
   // snapshot's store. The trim replaces the adjust ring with a smaller one, so its
   // FORMER ring vertices become unreferenced. Without pruning to what the new snapshot
@@ -365,10 +365,11 @@ describe('applyResolutionsWithProgressFor (U35 proposal-bound adapter)', () => {
   });
 
   it('ACCUMULATES policies across successive apply calls (re-競合 stopping property)', () => {
-    // Stopping-property regression: U13 re-runs the WHOLE pipeline from the live
+    // Stopping property: U13 re-runs the WHOLE pipeline from the live
     // baseline on every apply, so a SECOND apply that carries only the new round's
-    // policy used to forget the first round's choice — re-detecting the original
-    // conflict and oscillating forever. The proposal-bound adapter must remember
+    // policy would forget the first round's choice if it did not accumulate —
+    // re-detecting the original conflict and oscillating forever. The
+    // proposal-bound adapter must remember
     // each chosen policy by conflict id and pass the CUMULATIVE set every call.
     //
     // Seed two non-overlapping leaves f-a [0,2]² and f-b [10,12]²; then propose a
@@ -608,7 +609,7 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
     expect(reresolved.activeFeature).toBeNull();
   });
 
-  // NON-REGRESSION (敵対的検証): the SAME shared makeCommand runs for MERGE. A leaf-only
+  // The SAME shared makeCommand runs for MERGE. A leaf-only
   // N→1 merge folds the N targets away (they leave the histories) and mints a NEW result
   // feature. The new `deleted` set now reports the N targets — this MUST NOT break merge
   // selection: the merge commit promotes its resultFeatureId via the caller's preference
@@ -701,7 +702,7 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
 
     // With a merged-away target selected, reresolution (Step 1 prune + Step 2 promote)
     // lands the merged RESULT selected — the merge preference wins, no ghost, no
-    // regression from the new `deleted` set.
+    // breakage from the new `deleted` set.
     const selected = withActiveFeature(EMPTY_SELECTION, a.feature.id);
     const reresolved = reresolveAfterStructureChange(selected, forward, {
       featureId: resultFeatureId,
@@ -788,7 +789,7 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     }
   });
 
-  // 所有者の裁定 2026-09-07「直す」: 集約地物 P を削除しても、P から外の集約地物 Q へ移動した子 a
+  // 所有者の裁定「直す」: 集約地物 P を削除しても、P から外の集約地物 Q へ移動した子 a
   // の移動先 Q は削除されない（下位領域の有無を Q の歴史の錨だけで判定すると、Q まで
   // 削除してしまう）。取り消し処理は構築時のルートをそのまま戻す（全体差し替えのコマンド）。
   it('keeps the destination aggregate of a moved child alive, and undo restores the root identity', () => {
@@ -1074,7 +1075,7 @@ describe('存続期間の編集の組み立て (HB3-12 — 存続期間編集 ov
 });
 
 // ---------------------------------------------------------------------------
-// F1 regression (Codex HIGH): the UI-layer root reconstructions (consistency-resolution.ts /
+// F1: the UI-layer root reconstructions (consistency-resolution.ts /
 // delete-feature-command.ts) MUST preserve DomainProject.uiSettings (FR-109/110) —
 // the same class anchor-write.ts's withHistories already spreads for. Two
 // sites rebuilt the root as a `{ histories, settings, baseMap }` literal,
@@ -1109,7 +1110,7 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     );
     expect(first.status).toBe(PROCESS_STATUS.Committed);
     if (first.status === PROCESS_STATUS.Committed) root = first.state;
-    // The add preserved uiSettings (guarded by apply-proposal's own regression).
+    // The add preserved uiSettings (guarded by apply-proposal's own test).
     expect(root.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
 
     const b = squareLeaf('f-b', 'vb', 1, 1); // overlaps f-a → conflict + difference trim
@@ -1128,8 +1129,8 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
     ]);
     expect(committed.status).toBe(PROCESS_STATUS.Committed);
     if (committed.status !== PROCESS_STATUS.Committed) return;
-    // THE FIX: the difference write-back must carry uiSettings through (was dropped by
-    // the `{ histories, settings, baseMap }` literal). Red on the pre-fix code.
+    // The difference write-back must carry uiSettings through (dropping it via
+    // the `{ histories, settings, baseMap }` literal would lose the palette).
     const finalState = committed.command.execute(root).state;
     expect(finalState.uiSettings).toBeDefined();
     expect(finalState.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
@@ -1150,7 +1151,7 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
 
     const cmd = createDeleteFeatureCommandForRoot(root, a.feature.id);
     expect(cmd).not.toBeNull();
-    // THE FIX: the whole-state-swap finalState must not drop uiSettings. Red on pre-fix.
+    // The whole-state-swap finalState must not drop uiSettings.
     const out = cmd!.execute(root);
     expect(out.state.uiSettings).toBeDefined();
     expect(out.state.uiSettings.project.customPalette).toEqual(['#112244', '#334466']);
