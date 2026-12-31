@@ -1665,7 +1665,7 @@ describe('B405 続き: 点を打っている間の編集メニューの「やり
     expect(serialize(app.store.getState().domain)).toEqual(before);
     expect(item).toHaveAttribute('aria-disabled','true');
     expect(item).toBeDisabled();
-    expect(item.closest('[title]')).toHaveAttribute('title', expect.stringContaining('点を入力している間'));
+    expect(item.closest('[title]')).toHaveAttribute('title', expect.stringContaining(STATUS_STRINGS.redoWhileDrawing));
     expect(app.text('app-can-redo')).toBe('1');
     expect(app.text(count)).toBe('1');
     await app.key('Escape');
@@ -1685,7 +1685,7 @@ describe('B405 続き: 点を打っている間の編集メニューの「やり
     }
     const redo=await menuItem(app, COMMAND_ID.EditRedo);
     expect(redo).not.toBeDisabled();
-    expect(redo.closest('[title]')?.getAttribute('title')).not.toContain('点を入力している間');
+    expect(redo.closest('[title]')?.getAttribute('title')).not.toContain(STATUS_STRINGS.redoWhileDrawing);
     act(()=>{fireEvent.click(redo);});
     await app.flush();
     expect(serialize(app.store.getState().domain)).toEqual(committed);

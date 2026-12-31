@@ -24,7 +24,7 @@ export const APP_STRINGS = {
   /** 左右の端まで描いた面を、一周の輪郭に書き直したこと。追加の結果の文の後ろに続ける。 */
   addedEndsJoined: '地図の左右の端がつながるため、一周の輪郭にしました',
   /** 両極まで描いて反対側の広い土地をつないだときの、確定後の知らせ。 */
-  addedPoleSpanJoined: '両極を結ぶ広い側の土地をつなぎ、一周の輪郭にしました',
+  addedPoleSpanJoined: '両極を結ぶ線の両側がつながるため、一周の輪郭にしました',
   addedCropped: '上位領域の土地だけを下位領域にしました。',
   /** 選択を外すと、いまの深さでは見えなくなる下位領域。 */
   addedHiddenByDepth: (depth: number): string =>
@@ -285,7 +285,7 @@ export const STATUS_STRINGS = {
   /** 読むだけでも、戻す物・やり直す物が無ければ鍵の案内はしない。 */
   undoNothing: '元に戻せる操作はありません。',
   redoNothing: 'やり直せる操作はありません。',
-  redoWhileDrawing: '点を入力している間はやり直せません。ツールの操作を確定するか、中止してください。',
+  redoWhileDrawing: '点を置いている間はやり直せません。操作を確定するか、中止してください。',
   /** 測量の線の［戻す］が見えている間のやり直し。［戻す］と取り違えないよう分けて言う。 */
   redoViewOnlyWithSurveyRestore:
     'やり直すには編集ロックを解除してください。測量の線だけは、横の［戻す］で戻せます。',
