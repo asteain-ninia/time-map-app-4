@@ -33,7 +33,7 @@ import {
   FEATURE_KIND_AXIS,
   isFilterInert,
   setDepthThreshold,
-  setEmphasizedKinds,
+  setKindEmphasized,
   setIndividualHidden,
   setKindVisible,
   setOpacity,
@@ -166,7 +166,7 @@ describe('resolveFilteredDisplay — 不透明度 (opacity)', () => {
 
 describe('resolveFilteredDisplay — 強調 pass-through (dim others)', () => {
   it('emphasized kind keeps full opacity; others dim by DIM_OPACITY_FACTOR', () => {
-    const filter = setEmphasizedKinds(DEFAULT_FILTER_STATE, [FEATURE_KIND_AXIS.Point]);
+    const filter = setKindEmphasized(DEFAULT_FILTER_STATE, FEATURE_KIND_AXIS.Point, true);
     const fd = computeFilteredDisplay(resolutionAt(N1), filter)!;
     const pt = fd.displayById.get(PT)!;
     expect(pt.emphasized).toBe(true);

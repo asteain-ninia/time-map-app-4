@@ -11,8 +11,6 @@ export {
   setDepthThreshold,
   setOpacity,
   setIndividualHidden,
-  setEmphasizedIds,
-  setEmphasizedKinds,
   setEmphasizedDepth,
   KIND_LABEL_TOGGLE,
   type KindLabelToggle,

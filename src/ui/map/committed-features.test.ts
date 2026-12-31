@@ -36,8 +36,8 @@ import { NAME_LAYOUT, type PlacedName } from '../../render/name-placement';
 import {
   DEFAULT_FILTER_STATE,
   FEATURE_KIND_AXIS,
-  setEmphasizedIds,
-  setEmphasizedKinds,
+  setFeatureEmphasized,
+  setKindEmphasized,
   setIndividualHidden,
   setKindVisible,
   setOpacity,
@@ -720,7 +720,7 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
   // 瞬間に全ての面が選択色になり「今どれが選択中か」が分からなくなる (FR-82 と衝突)。
   it('FR-113 強調は他を淡くするだけで、強調地物を選択色に塗り替えない (FR-82 と混同しない)', () => {
     const root = project();
-    const filter = setEmphasizedIds(DEFAULT_FILTER_STATE, ['leaf-1' as unknown as FeatureId]);
+    const filter = setFeatureEmphasized(DEFAULT_FILTER_STATE, 'leaf-1' as unknown as FeatureId, true);
     const drawn = buildCommittedFeatures(root, YEAR, null, DISPLAY, filter);
     const leaf = drawn.find((f) => f.id === 'leaf-1');
     const pt = drawn.find((f) => f.id === 'pt-1');
@@ -736,7 +736,7 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
   it('種別強調で全ての面が選択色になったりしない — 選択中の地物だけが選択色 (退行ロック)', () => {
     const root = project();
     // 面を種別強調 ON + 点を選択中: 選択色を持つのは選択中の点だけ.
-    const filter = setEmphasizedKinds(DEFAULT_FILTER_STATE, [FEATURE_KIND_AXIS.Area]);
+    const filter = setKindEmphasized(DEFAULT_FILTER_STATE, FEATURE_KIND_AXIS.Area, true);
     const drawn = buildCommittedFeatures(
       root,
       YEAR,
