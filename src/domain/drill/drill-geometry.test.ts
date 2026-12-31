@@ -1,5 +1,3 @@
-// U27 — drill geometry tests (受け入れ基準 1 / 5 / 6 / 7 / 8 / 10).
-
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
@@ -430,9 +428,7 @@ describe('checkDrillable — 集合演算が消した一直線上の頂点を挿
   });
 
   it('格子の上でちょうど 180 度になる辺は、浮動小数の差が 180 をわずかに下回っても長い辺として断る', () => {
-    // 経度 80〜430°（緯度 0〜10°）の面。上下の辺の 170・260・350° に途中の頂点がある（保存は畳んだ値）。
-    // 範囲の最後の点は集合演算で 269.9° に丸まり、閉じる辺 89.9°→269.9° は格子の上でちょうど 180 度になる。
-    // ところが 269.9 − 89.9 は 179.99999999999997 なので、度の差で比べると通ってしまっていた（GPT の審査）。
+    // 格子ではちょうど 180 度だが、269.9 − 89.9 は 179.99999999999997 になる。
     const { feature, store } = squareLeaf('turn', [
       createCoordinate(80, 0),
       createCoordinate(170, 0),

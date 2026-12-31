@@ -1,5 +1,3 @@
-// B671: ［穴・飛び地］で配置する頂点は、近くにある面情報の頂点へ吸着し、確定すると同じ頂点を共有する（要件定義書
-// 原則 9・FR-30〜32。［面を追加］と同じ吸着・同じ共有）。App のツールを画面の入口から操作して確かめる。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,7 +24,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -68,14 +65,12 @@ async function open(root: DomainProject, year: number, savedManifests?: unknown[
   return app;
 }
 
-/** ［穴・飛び地］で、`face` の位置の面を選び、`points` を順に配置する（確定はしない）。 */
 async function drawRing(app: AppBench, face: Point, points: readonly Point[]): Promise<void> {
   if (!app.has('ring-edit-input-layer')) await app.click('tool-edit.ring');
   await app.tap('ring-edit-input-layer', face[0], face[1]);
   for (const [lon, lat] of points) await app.tap('ring-edit-input-layer', lon, lat);
 }
 
-/** 地図の上の道具の入力層を、キーを押したまま地理座標でクリックする。 */
 async function tapHolding(lon: number, lat: number, init: { readonly ctrlKey: boolean }): Promise<void> {
   const hook = (window as unknown as {
     readonly __E2E__: { readonly screenToWorld: (x: number, y: number) => { readonly lon: number; readonly lat: number } };
@@ -96,7 +91,6 @@ async function tapHolding(lon: number, lat: number, init: { readonly ctrlKey: bo
   });
 }
 
-/** その年の面の輪を「種類・頂点の番号・座標」で読む。 */
 function ringsOf(root: DomainProject, id: string, year: number): readonly (readonly [string, readonly string[], readonly string[]])[] {
   const at = timePointYear(year);
   const feature = featureByIdAt(root, at, fid(id));
@@ -139,17 +133,14 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     // (60,0) と (60,10) は隣 c の頂点そのもの。
     expect(rings[1]![1][1]).toBe('v-c-0');
     expect(rings[1]![1][2]).toBe('v-c-3');
-    // 隣の記録は触らない（歴史の錨も増えない）。
     expect(historyOf(after, 'c')).toEqual(historyOf(start, 'c'));
     expect(historyOf(after, 'c')!.series.entries).toHaveLength(1);
-    // 確定の前の年は変わらない。
     expect(ringsOf(after, 'a', 1100)).toHaveLength(1);
     const checked = checkConsistency(after, CAL);
     expect(checked.inconsistencies).toEqual([]);
     expect(checked.notices ?? []).toEqual([]);
     expect(app.text('statusbar-result')).toContain(APP_STRINGS.ringAddedWithSharedVertices(2));
 
-    // 元に戻す・やり直し。
     const committed = saved(after);
     await app.key('z', { ctrlKey: true, code: 'KeyZ' });
     expect(saved(domainOf(app))).toBe(saved(start));
@@ -175,7 +166,6 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     await drawRing(app, [5, 5], [[51, 1]]);
     await app.hover('ring-edit-input-layer', 59, 1);
     expect(app.text('option-bar-next-step')).toBe(ADD_STRINGS.snapPreview('leaf-c'));
-    // カーソルを動かさずに Ctrl を押すと案内が消え、離すと戻る。
     act(() => {
       fireEvent.keyDown(window, { key: 'Control', ctrlKey: true });
     });
@@ -184,7 +174,6 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
       fireEvent.keyUp(window, { key: 'Control', ctrlKey: false });
     });
     expect(app.text('option-bar-next-step')).toBe(ADD_STRINGS.snapPreview('leaf-c'));
-    // 「吸着」の設定で頂点の吸着を切ると、その場で案内が消える。
     await app.click('option-snap-button');
     await app.click('snap-vertex');
     expect(app.text('option-bar-next-step')).not.toBe(ADD_STRINGS.snapPreview('leaf-c'));
@@ -218,7 +207,6 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     await app.tap('ring-edit-input-layer', 61, -1);
     expect(app.text('ring-edit-vertex-count')).toBe('2');
     expect(app.text('ring-edit-message')).toBe(ADD_STRINGS.snapAlreadyUsed);
-    // ［1 つ戻す］で吸着した頂点を戻せば、同じ頂点へ配置し直せる。
     await app.click('ring-edit-undo');
     await app.tap('ring-edit-input-layer', 61, -1);
     expect(app.text('ring-edit-vertex-count')).toBe('2');
@@ -357,7 +345,6 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     expect(ringsOf(after, 'a', 1200)[1]![1][1]).toBe('v-c-0');
     expectConsistent(after);
 
-    // 保存して開き直す。保存の前の確認も、開くときの修復の確認も出ない。
     await app.key('s', { ctrlKey: true, code: 'KeyS' });
     await waitFor(() => expect(app.has('overwrite-confirm') || app.has('pre-save-confirm') || savedManifests.length === 1).toBe(true));
     if (app.has('overwrite-confirm')) await app.click('overwrite-confirm');
@@ -383,7 +370,6 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     await drawRing(app, [5, 5], [[50, 14], [59, 1], [59, 9], [50, 26]]);
     await app.click('ring-edit-confirm');
     expect(app.has('conflict-dialog')).toBe(true);
-    // 1 つ目の選択肢（面 a を残す）を選んで適用する。
     act(() => {
       fireEvent.click(document.querySelector('[data-testid="conflict-dialog"] [data-testid^="policy-"]')!);
     });
@@ -392,8 +378,6 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     await waitFor(() => expect(app.has('conflict-dialog')).toBe(false));
     const after = domainOf(app);
     const rings = ringsOf(after, 'a', 1150);
-    // 残した面 a の飛び地には、削った面 b の新しい角が一直線上の頂点として入る（重なりの解決の決まり）。配置した 4 点と、
-    // 隣 c と共有する 2 つの頂点はそのまま。
     const placed = ['50,14', '60,0', '60,10', '50,26'];
     expect(rings[1]![2].filter((at) => placed.includes(at))).toEqual(placed);
     expect(rings[1]![1].slice(1, 3)).toEqual(['v-c-0', 'v-c-3']);
@@ -426,7 +410,6 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
         RING_HIERARCHY_GATE_STRINGS.where('leaf-a', '1200年'),
       ),
     );
-    // 配置した頂点は残る（修正して確定し直せる）。
     expect(app.text('ring-edit-vertex-count')).toBe('4');
   });
 
@@ -466,7 +449,6 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     it('自分の外周の頂点の近くから配置し始めた穴は、クリックした位置から始まり、確定できる', async () => {
       const app = await open(project(['a', [{ year: 1000, tile: leafTile('a', 0, 0, 60, 60) }]]), 1150);
       await drawRing(app, [30, 30], []);
-      // 1 点目の位置では、吸着の予告を表示しない。
       await app.hover('ring-edit-input-layer', 3, 3);
       expect(app.text('option-bar-next-step')).not.toBe(ADD_STRINGS.snapPreview('leaf-a'));
       await app.tap('ring-edit-input-layer', 3, 3);

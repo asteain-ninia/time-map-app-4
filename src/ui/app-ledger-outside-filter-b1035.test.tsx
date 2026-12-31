@@ -1,5 +1,4 @@
-// 第124キュー: 一覧の実配線と保存記録を、複数の操作を組み合わせて見比べる。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
@@ -12,12 +11,11 @@ import { latestStore } from './fixtures-store-capture';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const selected = (app: AppBench) => app.text('app-active-feature');
 const state = (app: AppBench) => app.store.getState().domain;
 const currentRows = () => screen.queryAllByTestId(/^ledger-row-/).map(e => e.dataset.testid!.slice(11)).sort();
-
 
 for (const reverse of [false,true]) it('B1035: 選択の親が絞り込み外でも印を表示し、年の改名で消す '+reverse,async()=>{
  const t=leafTile('east',0,0,12,10,'p'),w=leafTile('west',12,0,12,10,'p',[t]);

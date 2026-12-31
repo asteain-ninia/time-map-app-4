@@ -1,5 +1,4 @@
-// B589: 深さ 0 の追加結果を、選択を外した時点の描画判定と照合する。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -13,7 +12,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

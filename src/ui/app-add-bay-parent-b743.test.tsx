@@ -1,6 +1,4 @@
-// B743: 国の海岸の頂点だけを使って湾を埋める面を追加したとき、上位領域の初期値はその国にならない。
-// 地図でのクリックから保存までを通し、記録も確かめる。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fid } from '../domain/deletion/fixtures';
 import { timePointYear } from '../domain/time/time-point';
@@ -17,7 +15,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

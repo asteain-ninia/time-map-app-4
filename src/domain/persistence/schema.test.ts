@@ -1,5 +1,3 @@
-// U14 schema + parse-boundary tests (受け入れ基準 1 / 3 / 8 partial).
-
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -502,10 +500,6 @@ describe('parse boundary — version handling (受け入れ基準3, FR-104)', ()
   });
 });
 
-// バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定（`ui.app`）はプロジェクトのファイルに入れない
-// （アプリ側の設定ファイルへ移した）。書き出しは `ui.project` だけ。読み込み時に `ui.app`
-// があっても読み捨てる。実データを作る生成器（`derle-map-visualizer/gimoza.js`）がまだ
-// 出力しているため、拒否すると所有者の実データが開けなくなる。中身は見ない（範囲外でも通す）。
 describe('ui.app はプロジェクトのファイルに入れない（1-3）', () => {
   it('書き出しには ui.app が無い', () => {
     const manifest = serialize(richValidProject()) as { ui?: Record<string, unknown> };

@@ -1,6 +1,3 @@
-// 日付変更線をまたぐ形を、［0度中心］で地図の左右の端に分けて打っても、［180度中心］で続けて打ったときと、
-// プレビューも確定結果も同じになることを確認する。隣り合う 2 点は、常に短いほうでつなぐ。面・線の追加、輪郭
-// ツールの飛び地と穴、穴あけ、分割の開いた線と閉じた線を、App の画面操作を通して確認する。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,7 +23,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -65,7 +61,6 @@ const TOOL_STROKES: ReadonlySet<string> = new Set([
 ]);
 const TOOL_FILLS: ReadonlySet<string> = new Set([DEFAULT_ADD_STYLE.draftFill, DEFAULT_KNIFE_STYLE.closedFill]);
 
-/** 描いている途中の線と塗りの縁の、辺の一覧。 */
 function drawnEdges(primitives: readonly DrawPrimitive[]): readonly string[] {
   return primitives
     .flatMap((p) => {
@@ -116,10 +111,8 @@ const placedEdges = (points: readonly Point[]): readonly string[] =>
 
 interface Drawing {
   readonly layer: string;
-  /** 道具を構え、要るなら対象を選ぶ。 */
   readonly start: (app: AppBench, onMap: (lon: number) => number) => Promise<void>;
   readonly points: readonly Point[];
-  /** 打ち終えてからポインタを動かす先。 */
   readonly cursor: Point;
   readonly finish: (app: AppBench, onMap: (lon: number) => number) => Promise<void>;
 }
@@ -241,7 +234,6 @@ const knifeTool = (points: readonly Point[], closed: boolean): Drawing => ({
   },
 });
 
-/** 1 つの道具で描いて確定する。`undo` なら、途中で 1 点余計に打って［1 つ戻す］。 */
 async function draw(preset: string, onMap: (lon: number) => number, drawing: Drawing, undo?: Point) {
   const stopFrames = installTestFrames();
   try {
@@ -277,10 +269,8 @@ async function drawWithFrames(preset: string, onMap: (lon: number) => number, dr
       await app.hover(drawing.layer, onMap(lon), lat);
       const frame = drawnEdges(last!.primitives);
       if (drawing.layer === 'knife-input-layer') {
-        // 分断線は打った点どうしを描き、ホバー中は線を増やさない。
         expect(frame).toEqual(placedEdges(drawing.points.slice(0, i)));
       } else {
-        // カーソルを描く道具では古い絵を両方で比べて通らないようにする。
         expect(paintCount).toBeGreaterThan(beforeHover);
         if (drawing.layer === 'add-input-layer') {
           expect(frame).toContain(edgeText(drawing.points[i - 1]!, drawing.points[i]!));
@@ -303,7 +293,6 @@ async function drawWithFrames(preset: string, onMap: (lon: number) => number, dr
     const first = drawing.points[0]!;
     const closed = end[0] === first[0] && end[1] === first[1];
     if (closed) {
-      // 閉じた線とその囲みの塗りの両方が、打った辺を持つ。
       expect(finalFrame).toEqual([...cut, ...cut].sort());
     } else {
       expect(finalFrame).toEqual(cut);

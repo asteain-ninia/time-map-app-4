@@ -1,5 +1,4 @@
-// #787: 頂点だけを選んだ時間軸の右クリックは、帯の地物と同じ対象を使う。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -20,7 +19,7 @@ import { RAIL_STRINGS } from './timeline/rail-strings';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 type Route = 'feature' | 'vertex' | 'shared';
 const routes = ['feature', 'vertex', 'shared'] as const;
@@ -261,7 +260,6 @@ describe('時間軸の開始年編集', () => {
       expect(app.store.getState().selection).toEqual(selection);
       expect(nameInput().value).toBe('乙の未保存入力');
       expect(app.has('anchor-interval-start-anchor-b-0-year')).toBe(false);
-      // 取りやめた操作が後から復活しない。
       act(() => fireEvent.change(nameInput(), { target: { value: '乙新' } }));
       await app.flush();
       await app.moveTo(1000);

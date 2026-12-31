@@ -1,7 +1,3 @@
-// 国が終わった後に残った直轄領の角を、離れた面の角へ吸着してから、より古い年に分割する。後から角を共有する面を
-// 描いても、描いた面との重なりを確認されず、分割でできた片は吸着先に追従する。直轄領でないふつうの面と同じ形になる
-// （B996）。
-
 import { withColor } from '../domain/feature';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -24,7 +20,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 vi.setConfig({ testTimeout: 60_000 });
@@ -64,7 +59,6 @@ async function saveAs(app: AppBench, name: string): Promise<void> {
   await app.flush();
   await app.click('add-save');
 }
-/** 1800 年に、D の角 (60,30) を Z の角へ吸着する。 */
 async function snap(app: AppBench): Promise<void> {
   await open(app, 1800, 'tool-edit.vertex');
   act(() => { app.store.getState().setActiveFeature(featuresAt(root(app), Y(1800)).find((f) => String(f.id) === 'D')!.id); });
@@ -72,7 +66,6 @@ async function snap(app: AppBench): Promise<void> {
   await app.drag([60, 30], [66, 30]);
   expect(root(app).snapMarks ?? []).not.toHaveLength(0);
 }
-/** D を経度 51 で分割し、東の側を新しい地物「片」にする。 */
 async function splitOnMap(app: AppBench, year: number): Promise<void> {
   await open(app, year, 'tool-edit.knife');
   for (const [lon, lat] of [[45, 15], [51, 45], [51, -10]] as const) await app.tap('knife-input-layer', lon, lat);
@@ -84,8 +77,7 @@ async function splitOnMap(app: AppBench, year: number): Promise<void> {
 
 async function cut(app: AppBench, year: number): Promise<void> {
   await splitOnMap(app, year);
-  // 1800 年からの D の記録は分割する前の形なので、片との重なりを確認する（ふつうの面でも同じ）。片を
-  // 残す。
+  // 1800 年の D は分割していない形なので、片と重なる。
   expect(app.has('conflict-dialog')).toBe(true);
   const choice = [...document.querySelectorAll<HTMLInputElement>('[data-testid="conflict-dialog"] input[data-testid^="policy-"]')]
     .find((input) => input.closest('label')?.textContent?.includes('片'))!;
@@ -94,7 +86,6 @@ async function cut(app: AppBench, year: number): Promise<void> {
   await app.click('conflict-apply');
   expect(app.has('conflict-dialog')).toBe(false);
 }
-/** 1750 年に、片と角を共有する面 K を描く。 */
 async function drawK(app: AppBench): Promise<void> {
   await open(app, 1750, 'tool-add.area');
   for (const [lon, lat] of [[60, 0], [72, 0], [72, 24], [60, 30]] as const) await app.tap('add-input-layer', lon, lat);
@@ -138,7 +129,6 @@ it('最後の州が終了したら地図で国の頂点を動かし、国を分�
   expect(corners(root(app), 1200)).toEqual(corners(before, 1200));
   await splitOnMap(app, 1500);
   expect(corners(root(app), 1500).filter(x => /^(P|片) /.test(x))).toHaveLength(2);
-  // 同じ辺の上に切り口が加わる（FR-95）。古い年の四隅は動かない。
   expect(corners(root(app), 1200).find(x => x.startsWith('D '))).toBe('D (30,0) (30,30) (51,0) (60,0) (60,30)');
   expect(checkConsistency(root(app), getCalendar('gregorian')).inconsistencies).toEqual([]);
 });
@@ -157,7 +147,6 @@ it.each([1750, 1200])('1800 年に吸着した後、%i 年に分割し、角を�
     const done = root(app);
     expect(corners(done, 1750).filter((x) => /^(K|片) /.test(x))).toHaveLength(2);
     expect(checkConsistency(done, getCalendar('gregorian')).inconsistencies).toEqual([]);
-    // 片の角も K の角も、吸着先の (66,30) へ動く。
     for (const name of ['片', 'K']) expect(corners(done, 1850).find((x) => x.startsWith(`${name} `))).toContain('(66,30)');
     seen.push([1750, 1800, 1850].map((y) => corners(done, y)));
     cleanup();

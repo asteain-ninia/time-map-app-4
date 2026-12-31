@@ -1,5 +1,4 @@
-// B994: 実際の右欄で新しい錨に書く属性と終了年の解除を 1 回で保存する。入力がなければ元の不在へ戻す。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createColorInfo } from '../domain/attributes';
@@ -17,7 +16,7 @@ import { PROPERTY_STRINGS, STYLE_STRINGS } from './property/messages';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const id = asFeatureId('P');
 const color = createColorInfo(false, '#123456', '#234567', '#345678');

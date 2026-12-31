@@ -1,5 +1,4 @@
-// 第248 B1185・B1186: 一覧で選んだ歴史の錨と、作成/削除/取り消しで実際に編集する錨。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -13,7 +12,7 @@ import { PROPERTY_STRINGS } from './property/messages';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 async function setup(years: readonly number[]): Promise<AppBench> {
   const a = leafTile('a', 0, 0, 10, 10);

@@ -1,5 +1,4 @@
-// 世界一周・極・海を、Appの操作入口、保存ZIP、開き直しから照合する。
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withAutoColorEnabled } from '../domain/attributes';
 import { FEATURE_KIND, referencedVertexIds } from '../domain/feature';
@@ -22,7 +21,7 @@ import { featuresAt, verticesAt } from './live-lookup';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 vi.setConfig({ testTimeout: 60_000 });
 const root = (app: AppBench) => app.store.getState().domain;
 const stamp = (app: AppBench) => serialize(root(app));
@@ -250,7 +249,6 @@ describe('海の削除',()=>{
     expect(area(root(app),'A')).toBeCloseTo(WORLD-200,6);
     await app.click('tool-edit.select');
     await roundtrip(h,before);
-    // 保存から開いた書類の編集を再開し、残った湖を削除。
     await app.moveTo(1150);await app.click('mode-view');
     const old=stamp(app);
     await pressSea(app,[8,70],[45,72]);await app.click('ring-delete-impact-confirm');

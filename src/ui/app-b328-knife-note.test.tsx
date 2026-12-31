@@ -1,5 +1,5 @@
-// #700 B328：地図でつないだ表示の輪は一片でも、ナイフが切る記録の外周は二片。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+// 地図ではつながって見える輪も、分割に使う記録では外周が二つある。
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { timePointYear } from '../domain/time/time-point';
 import { mountApp } from './fixtures-app-bench';
@@ -13,7 +13,7 @@ import { leafTargetShapeAt, leafShapeAt } from './live-lookup';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(()=>{cleanup();vi.restoreAllMocks();});
+afterEach(()=>{vi.restoreAllMocks();});
 
 it('実App: 日付変更線でつないで描く二片の面にも、両片を切る前と継承先の板で二分割の案内が出る',async()=>{
   const f=face('A',box(160,0,180,20),[],[box(-180,0,-160,20)]);

@@ -1,6 +1,3 @@
-// B324: 本物の App → ファイル操作ブリッジ → 整合性チェック → 状態行を通す。通知だけで修復ダイアログを
-// 出さない。境界のカウントは時間がかかるため、開いた記録を画面に出した後で区切りながら実行する。ここでは区切り
-// 処理のスケジュールだけを手動で進められるように差し替える（計算・ホスト側の配線・状態行は本物）。
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { aggregate, history, leafTile } from '../../domain/deletion/fixtures';
@@ -25,7 +22,7 @@ vi.mock('../shell/process-progress', async(importActual)=>{
   };
   return {...actual,runBackgroundSteps};
 });
-afterEach(()=>{cleanup();vi.restoreAllMocks();harness.queued.length=0;harness.started=0;});
+afterEach(()=>{vi.restoreAllMocks();harness.queued.length=0;harness.started=0;});
 
 const noticeText='共有頂点でつながっていない境界';
 function fixture(withWarning:boolean,broken=false,year=0):DomainProject{
@@ -38,9 +35,7 @@ function fixture(withWarning:boolean,broken=false,year=0):DomainProject{
   return {...buildEmptyProject(),histories};
 }
 const mount=(p:DomainProject)=>mountApp(latestStore,p,undefined,{waitForCommit:false});
-/** 予約された区切りを 1 つ進める。 */
 const step=async(app:AppBench)=>{act(()=>{harness.queued.shift()?.();});await app.flush();};
-/** 予約された区切りを、無くなるまで進める。 */
 const drain=async(app:AppBench)=>{while(harness.queued.length>0) await step(app);};
 const occurrences=(app:AppBench)=>app.text('statusbar-result').split(noticeText).length-1;
 
@@ -48,11 +43,9 @@ it('知らせだけのファイルを開くと1回知らせ、記録はそのま
   const project=fixture(true);const app=await mount(project);
   await waitFor(()=>expect(app.store.getState().domain.histories).toEqual(project.histories));
   expect(app.has('repair-dialog')).toBe(false);
-  // 開いた時点では、まだ数え始めていない（最初の区切りが予約されているだけ）。
   expect(harness.queued).toHaveLength(1);
   expect(occurrences(app)).toBe(0);
   await step(app);
-  // 数えている途中も知らせない。
   expect(harness.queued).toHaveLength(1);
   expect(occurrences(app)).toBe(0);
   await drain(app);
@@ -95,7 +88,6 @@ it('修復を中止すれば開かず、通知もしない',async()=>{
 it('修復で境の片方を除外した場合、開いた記録にない境は知らせない',async()=>{
   const project=fixture(true);
   const b=leafTile('B',10,0,10,10);
-  // Aとの境にはB独自の2点があるまま、反対側の1点だけ体が欠けている。
   const damaged={...project,histories:[project.histories[0]!,history('B',[{
     year:0,features:[b.feature],vertices:b.vertices.filter((_,i)=>i!==1),
   }])]};
@@ -160,7 +152,6 @@ it.each(['編集した','編集して元に戻した'] as const)('数えてい�
   const app=await mount(opened);
   await step(app);
   expect(harness.queued).toHaveLength(1);
-  // B の、A と接していない角を引く。
   await app.moveTo(1150);
   await app.click('mode-view');
   act(()=>app.store.getState().setActiveFeature(asFeatureId('B')));
@@ -174,13 +165,11 @@ it.each(['編集した','編集して元に戻した'] as const)('数えてい�
     await app.key('z',{ctrlKey:true,code:'KeyZ'});
     expect(app.store.getState().domain).toBe(before);
   }
-  // 状態行の文字は、結果の文と、閉じるボタンの 1 文字。
   const shown=app.text('statusbar-result');
   const result=shown.slice(0,-1),close=shown.slice(-1);
   expect(result).not.toBe('');
   expect(occurrences(app)).toBe(0);
   await drain(app);
-  // 編集の結果の文を消さず、その後ろへ続ける。
   expect(app.text('statusbar-result')).toBe(`${result}${SENTENCE_END}${REPAIR_STRINGS.unsharedSeams(1)}${close}`);
   expect(harness.started).toBe(1);
 });
@@ -193,14 +182,11 @@ it('画面が外れたら、数えるのをやめる',async()=>{
   expect(app.has('repair-dialog')).toBe(false);
   await step(app);
   await step(app);
-  // まだ途中（続きが予約されている）。
   expect(harness.queued).toHaveLength(1);
   cleanup();
   harness.queued.shift()!();
-  // 続きを予約しない。
   expect(harness.queued).toHaveLength(0);
 });
-
 
 it.each([false, true])('B324: 不在の直轄領の境を数えず、実在する年だけ数える (%s)', async stays => {
   const d = leafTile('D', -50, 0, 10, 10, 'P');

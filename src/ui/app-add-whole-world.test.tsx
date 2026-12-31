@@ -1,6 +1,4 @@
-// 世界の全部を 1 枚の面で描くと、描き始めた経線によらず、縦の線の無い「世界の全部」の国になる。地図でのクリックから、
-// 保存・開き直し・その後の編集までを通す。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FEATURE_KIND, type LeafFeature } from '../domain/feature';
@@ -20,7 +18,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

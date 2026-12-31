@@ -1,5 +1,3 @@
-// B467: 日付変更線をまたぐ穴と穴の中の飛び地を、App の輪郭ツールで追加する。［0度中心］で地図の左右の端に
-// 分けて打っても、［180度中心］で続けて打ったときと同じ記録になる。
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,7 +17,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

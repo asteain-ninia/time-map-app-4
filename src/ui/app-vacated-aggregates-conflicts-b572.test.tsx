@@ -1,9 +1,4 @@
-// B572〜B575: 重なりの解決や重なりの無い確定で最後の下位領域が消え、上位領域がどの年にも存在しなくなったら、どの
-// 道具の確定でも残った空の記録を一緒に削除し、画面下の結果に表示する。削除すると他の地物に影響が出る記録は残し、
-// 残した旨を表示する。App 全体を描画し、画面の操作から確認する（存続期間の編集は
-// `app-vacated-aggregates-b374.test.tsx`）。
-
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregates';
@@ -30,7 +25,6 @@ vi.mock('./state/store', async (load) =>
 // 画面を丸ごと描くので、PC が混んでいると 1 件が既定の 5 秒を超える。
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -149,7 +143,6 @@ async function saveNew(app: AppBench): Promise<void> {
 
 interface ToolCase {
   readonly world: (shell: Shell) => DomainProject;
-  /** 操作する年。 */
   readonly at: number;
   readonly run: (app: AppBench) => Promise<void>;
 }
@@ -340,9 +333,7 @@ const never = (root: DomainProject): readonly string[] => neverExistingRecords(r
 
 const statusOf = (app: AppBench): string => app.text('statusbar-result');
 const whole = PROPERTY_STRINGS.endHereDoneCascadedWhole;
-/** `domain` の形で、N の記録と一緒に消える直轄領の記録の年。 */
 const DOMAIN_YEARS = '1000年から1050年まで';
-/** ［適用］の後、記録する前の確認が言う文（B576）。 */
 const askWhole = PROPERTY_STRINGS.endHereImpactCascadedWhole;
 
 async function undoRedo(app: AppBench, before: DomainProject): Promise<void> {
@@ -357,7 +348,6 @@ async function undoRedo(app: AppBench, before: DomainProject): Promise<void> {
 
 const ALL = Object.entries(TOOLS);
 
-/** 重なりを解決して確定したとき、解消の文の前に出る操作名（B85）。 */
 const OPERATION: Readonly<Record<string, string>> = {
   面の追加: '地物の追加',
   面の移動: '地物の移動',
@@ -422,7 +412,6 @@ const deleteVertices = (...ids: readonly string[]) => async (app: AppBench): Pro
 };
 const alone = beside(leafTile('b', 30, 0, 8, 8));
 
-/** 重なりの無い確定で、国 N の最後の下位領域 b が無くなる・N から離れる操作。 */
 const LOSING: Record<string, ToolCase> = {
   輪郭の削除: {
     world: alone,
@@ -553,7 +542,6 @@ describe('言い方と範囲', () => {
     expect(app.has('conflict-dialog')).toBe(true);
     expect(rootOf(app)).toBe(before);
     expect(app.text('app-can-undo')).toBe('0');
-    // 選んだ残し方は残っている。
     expect(document.querySelector('[data-testid="conflict-dialog"] input[data-testid$="-a"]')).toBeChecked();
     expect(screen.getByTestId('conflict-apply')).not.toBeDisabled();
     await choose('b');

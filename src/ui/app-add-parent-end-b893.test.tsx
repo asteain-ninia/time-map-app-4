@@ -1,6 +1,5 @@
-// B893 / FR-77（2026-12-30 裁定）: 上位領域を選ぶ欄の候補と、現在の記録での終了時点。
-// 歴史の錨の終了・飾りの終了年・地物の存在の終了を区別する。App の追加操作で確認する。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+// 歴史の錨の終わりと地物の終了を区別するため、飾りの終了年も用意する。
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
@@ -20,7 +19,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

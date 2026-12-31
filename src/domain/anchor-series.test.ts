@@ -1,5 +1,3 @@
-// Domain layer (U09): unit + property tests for the anchor series (AC-1〜AC-9).
-
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 
@@ -739,10 +737,7 @@ describe('applyPastEdit (AC-4, FR-55/FR-57)', () => {
     expect(futureAfter.anchor.snapshot).toBe(futureBefore.anchor.snapshot);
   });
 
-  // 反証 F4: 歴史の錨の ID は「地物 × 開始時刻」から決定的に導出される（anchor-id.ts の
-  // deriveAnchorId）。存続期間の編集で開始時刻を動かした錨は **元の年の id を持ったまま**残るため、
-  // その年に新しい錨を作ると id が衝突し、normalizeSeries の keep-last によって動かしたほうの錨が
-  // 暗黙に削除されていた。
+  // 歴史の錨の ID は開始時刻から決まるため、開始年を変えて元の年に作り直すと衝突しうる。
   it('挿入する錨の id が既存と衝突するときは採番し直す（既存の錨を消さない、INV-6）', () => {
     const moved = createAnchorEntry(makeAnchor(1, '-moved'), timePointYear(1500), null);
     const first = createAnchorEntry(makeAnchor(9, '-first'), timePointYear(0), null);
@@ -979,8 +974,6 @@ describe('time routing (AC-7, FR-72)', () => {
   });
 });
 
-// B175（所有者の裁定 2026-11-08）: 終了時点のある歴史の錨を削除しても、地物の終了時点は残す。
-// 削除した錨の終了時点は 1 つ前の錨が引き継ぐ（直前の記録の状態が、同じ年まで続く）。
 describe('deleteAnchor — 消した錨の終わりは 1 つ前の錨が引き継ぐ（B175）', () => {
   it('0 年（終わりなし）と 2000 年（3000 年で終わる）の 2 本で、2000 年の錨を消すと 0 年の記録が 3000 年で終わる', () => {
     const s = series(entry(1, 0, null), entry(2, 2000, 3000));
