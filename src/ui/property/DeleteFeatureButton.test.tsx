@@ -2,7 +2,6 @@
 // target exists; press → confirm dialog; confirm fires onConfirm exactly once;
 // cancel fires nothing.
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

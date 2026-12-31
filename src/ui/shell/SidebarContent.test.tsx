@@ -6,7 +6,6 @@
 // panel then re-resolves to it. If the slots are not wired in the composition
 // root, the PropertyPanel / 地物一覧 / イベント一覧 do not mount at all.
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

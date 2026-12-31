@@ -9,7 +9,6 @@
 // レイアウトを持たず `getBoundingClientRect()` が常に 0 を返すので、ここで px を測ると
 // 「常に緑のテスト」になる（設計書 §O の B-13）。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

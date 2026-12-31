@@ -14,7 +14,6 @@
 // 帯の **見た目** は `OptionBar.test.tsx` が持つので、ここは `OptionBarStore` の
 // 中身だけを見る（同じことを 2 か所で測らない）。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';

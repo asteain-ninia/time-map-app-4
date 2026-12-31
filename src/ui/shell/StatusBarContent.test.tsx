@@ -3,7 +3,6 @@
 // 固定するのは **5 枠が常にあること** と、**それぞれが何を出すか**である。
 // 寸法は shell.css の契約テスト（shell-layout.test.ts）が読む。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

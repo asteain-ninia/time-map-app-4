@@ -5,7 +5,6 @@
 // 一括適用), 再競合の再構成, 日本語拒否メッセージ, cancel が下書きを破棄, 初回
 // ガイドと抑制/再表示, そしてバックドロップの入力遮断 (教訓 5.14).
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { immediateSteps } from '../../test-support/immediate-steps';
 import { fireEvent, render, screen, within } from '@testing-library/react';

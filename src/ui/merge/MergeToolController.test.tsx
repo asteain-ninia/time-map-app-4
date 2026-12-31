@@ -10,7 +10,6 @@
 // test is deterministic;
 // the WIRING + the domain pipeline under test are production code.
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

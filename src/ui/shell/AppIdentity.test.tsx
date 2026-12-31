@@ -1,7 +1,6 @@
 // アプリバーの素性表示（設計書 §H.6）の描画テスト。V12 の合格条件である①ファイル名が常に見える②
 // 未保存の印があることを、本テストと status bar（③最終保存時刻）で分担して検証する。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';

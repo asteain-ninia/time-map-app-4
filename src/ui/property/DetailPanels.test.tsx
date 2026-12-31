@@ -1,7 +1,6 @@
 // U32: detail-panel drag / multiple / layering / plain-text 作業メモ tests (FR-99 /
 // FR-98, 受け入れ基準 3, 教訓 5.8 / 5.14).
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

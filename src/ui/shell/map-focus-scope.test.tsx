@@ -6,7 +6,6 @@
 //   - 押しっぱなし（`repeat`）の 2 打目以降は走らない（切り替えの偶奇で状態が変わらない）。
 //   - ほかの打鍵（Ctrl+Z など）は焦点の場所で止めない。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { fireEvent, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

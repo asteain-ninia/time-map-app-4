@@ -1,6 +1,5 @@
 // U32: 錨の欄（錨表）の検査（FR-84, 受け入れ基準 2 / 7）。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

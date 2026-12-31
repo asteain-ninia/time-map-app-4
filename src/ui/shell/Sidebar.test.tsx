@@ -8,7 +8,6 @@
 // **`role="tab"` / `aria-selected` は使わない。** 2 つとも見えている状態で「選ばれている
 // タブ」を名乗るのは嘘になるので、押されている状態はトグルボタンの `aria-pressed` で表す。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

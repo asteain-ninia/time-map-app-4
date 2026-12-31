@@ -1,6 +1,5 @@
 // 読み込んだ実データを誤って上書きしないよう、初回は保存先を確認する（開発ガイド §5.48）。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import type React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';

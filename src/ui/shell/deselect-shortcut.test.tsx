@@ -6,7 +6,6 @@
 //
 // 1 回で何を外すかの順番は escape-ladder.test.ts と、アプリ全体を動かす検査（app-*.test.tsx）が見る。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { fireEvent, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

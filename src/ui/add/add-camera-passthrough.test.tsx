@@ -21,7 +21,6 @@
 // Runs in jsdom: the camera port is a spy, while the WIRING under test is the real
 // component (the bridge's native wheel/pointer listeners), not a stand-in.
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';

@@ -13,7 +13,6 @@
 //   2. 終わりが決まっていない錨に、勝手な日付を作らないこと（F2）。
 // 保存の後に欄が直した後の値を映すことは PropertyPanel.test.tsx で見る（下書きは右サイドバーが持つ。B29）。
 
-/// <reference types="@testing-library/jest-dom" />
 
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
