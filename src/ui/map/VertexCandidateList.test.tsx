@@ -116,8 +116,16 @@ describe('頂点の候補一覧', () => {
     // 全部出ているときは「ほか N 件」も「もっと見る」も出さない。
     expect(screen.queryByTestId('vertex-candidates-more')).toBeNull();
     fireEvent.click(row);
-    expect(onPick).toHaveBeenCalledWith('A', 'v412');
+    expect(onPick).toHaveBeenCalledWith('A', 'v412', undefined);
     expect(store.get()).toBeNull();
+  });
+
+  it('Shift を押して出した一覧なら、押す前の選択を添えて選ぶ（B1514）', () => {
+    const { store, onPick } = setup();
+    const shiftBase = { vertexIds: new Set([asVertexId('v1')]), vertexOwner: asFeatureId('A') };
+    act(() => store.set({ ...STATE, shiftBase }));
+    fireEvent.click(screen.getByTestId('vertex-candidate-v412'));
+    expect(onPick).toHaveBeenCalledWith('A', 'v412', shiftBase);
   });
 
   it('21 件以上なら最初は 20 行と残りの件数。「もっと見る」で残りが出て、最後の 1 つも選べる', () => {
@@ -134,7 +142,7 @@ describe('頂点の候補一覧', () => {
     expect(screen.getAllByTestId(/^vertex-candidate-c\d+$/)).toHaveLength(n);
     expect(screen.queryByTestId('vertex-candidates-more')).toBeNull();
     fireEvent.click(screen.getByTestId(`vertex-candidate-c${String(n - 1)}`));
-    expect(onPick).toHaveBeenCalledWith('A', `c${String(n - 1)}`);
+    expect(onPick).toHaveBeenCalledWith('A', `c${String(n - 1)}`, undefined);
   });
 
   it('出し直した一覧は最初の 20 行に戻る', () => {

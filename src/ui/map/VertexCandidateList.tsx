@@ -8,7 +8,11 @@ import { useRef, useSyncExternalStore, useState, useLayoutEffect } from 'react';
 import type { FeatureId, VertexId } from '../../domain/ids';
 import { useDismissable } from '../shell/use-dismissable';
 
-import { VERTEX_CANDIDATE_MAX_ROWS, type VertexCandidateStore } from './vertex-candidates';
+import {
+  VERTEX_CANDIDATE_MAX_ROWS,
+  type VertexCandidateStore,
+  type VertexSelectionView,
+} from './vertex-candidates';
 import { VERTEX_CANDIDATE_STRINGS } from './strings';
 
 /** 一覧のサイズ。地図の端で内側へ寄せる計算に使い、CSS と同じ値に揃える。 */
@@ -22,8 +26,11 @@ const CLOSE_KEY = 'vertex-candidates';
 
 export interface VertexCandidateListProps {
   readonly store: VertexCandidateStore;
-  /** 候補を 1 つ選択したときに呼ばれ、その頂点を選択状態にする。 */
-  readonly onPick: (featureId: FeatureId, vertexId: VertexId) => void;
+  /**
+   * 候補を 1 つ選択したときに呼ばれ、その頂点を選択状態にする。`shiftBase` は、Shift を押して出した
+   * 一覧のときの、押す前の頂点の選択。
+   */
+  readonly onPick: (featureId: FeatureId, vertexId: VertexId, shiftBase?: VertexSelectionView) => void;
   /** 開閉の通知。閉じたときとアンマウントのときは、必ず false が届く。 */
   readonly onOpenChange?: (open: boolean) => void;
 }
@@ -107,7 +114,7 @@ export function VertexCandidateList(props: VertexCandidateListProps): JSX.Elemen
               onFocus={() => store.setHover(row.coordinate)}
               onBlur={() => store.setHover(null)}
               onClick={() => {
-                onPick(row.featureId, row.vertexId);
+                onPick(row.featureId, row.vertexId, state.shiftBase);
                 store.clear();
               }}
             >
