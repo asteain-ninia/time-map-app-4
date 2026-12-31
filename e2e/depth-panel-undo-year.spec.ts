@@ -66,7 +66,7 @@ for (const { title, years } of [
 }
 
 // B499: パネルの中の数値欄にフォーカスがあるとき。取り消す文字がその欄に無いと、ブラウザの入力取り消しが年の欄の値を
-// 戻していた。
+// 戻す。
 const FIELDS = {
   '深さの「ここから M 段」': {
     button: 'option-depth-button',

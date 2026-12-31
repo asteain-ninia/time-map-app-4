@@ -68,10 +68,7 @@ function attachListeners(page: Page): void {
 }
 
 async function featureListCount(page: Page): Promise<number> {
-  // HB6: the 一覧 defaults to 現在時刻 mode (= 旧地物一覧), so feature-list-item-* rows are
-  // in the DOM without a mode switch; the empty-state testid is now unified-list-empty.
-  // 増分 4: 台帳は仮想スクロールなので **行の DOM 数 != 件数**。件数の真実源は
-  // `unified-list-count` の表示で、共通ヘルパ 1 本に寄せてある（helpers.listedFeatureCount）。
+  // 一覧は仮想スクロールなので、行の DOM の数は件数と違う。件数は `unified-list-count` の表示から読む。
   return listedFeatureCount(page);
 }
 
@@ -130,9 +127,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       const cy = Math.round(b.y + b.height / 2);
       const half = 120; // 240x240 px square — vertices at corners, edge-midpoints ±120
 
-      // =====================================================================
       // 1) FR-20 面積表示 — commit a 面, open プロパティ tab, read the km² row.
-      // =====================================================================
       const faceId = await commitFace(page, cx, cy, half);
       record('face-committed', `faceId="${faceId}"`);
       await showPropertiesTab(page);
@@ -153,10 +148,8 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       }
       await shot(page, 'b-01-area-row');
 
-      // =====================================================================
       // 2) FR-87 エッジ頂点追加 — arm 頂点編集, select the face (handles draw),
       //    then drag the TOP edge-midpoint handle outward to insert a vertex.
-      // =====================================================================
       const armedVertex = await armEditTool(page, 'vertex');
       if (!armedVertex) record('vertex-tool-missing', 'could not arm 頂点編集 tool');
       // Selecting the face body (a plain click) promotes it as the active feature so
@@ -196,10 +189,8 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       if (!edgeAdded) record('edge-add-stuck', 'edge-midpoint drag did not add a vertex after 3 attempts');
       await shot(page, 'b-03-edge-added');
 
-      // =====================================================================
       // 3) FR-87/88 頂点削除 — click a vertex handle to SELECT it, then Delete.
       //    The chosen vertex should vanish, the face follow, the feature survive.
-      // =====================================================================
       // Re-select the face body so its handles are live, then click a corner vertex
       // (bottom-left, unchanged by the edge-add) to select THAT single vertex.
       await page.mouse.click(cx, cy);
@@ -231,9 +222,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       }
       await shot(page, 'b-05-vertex-deleted');
 
-      // =====================================================================
       // 4) 地物削除 との分岐 — NO vertex selected → Delete removes the whole 地物.
-      // =====================================================================
       const listBeforeFeatDelete = await featureListCount(page);
       // 面の中を押すと頂点の選択が外れ、Delete は地物の全体を消す。左下の頂点が無くなって中心が
       // 辺の上に来たので、残った側の中を押す。
@@ -269,9 +258,7 @@ test.describe('VISUAL-B — FR-20 面積 / FR-87 エッジ頂点追加 / FR-87-8
       }
       await shot(page, 'b-07-undo-restored');
 
-      // =====================================================================
       // 5) FR-96 右クリックコンテキストメニュー → 削除 (should delete the VERTEX).
-      // =====================================================================
       await armEditTool(page, 'vertex');
       // Left-click the body to make the restored face active (handles hittable).
       await page.mouse.click(...body);

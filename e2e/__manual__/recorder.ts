@@ -18,7 +18,7 @@
 // 置き場は `prepare` と `verify` に渡る。見本のファイルを作って開く準備と、保存したファイルの確かめは
 // `sample.ts` の部品を使う（手本は `01-czechoslovakia.spec.ts`）。
 //
-// 録り方（2026-12-10 に 3 通りを実測して選んだ。`docs/` には書いていない）:
+// 録り方:
 //   - Playwright の `page.screencast.start({ path, size })`（1.61 で確かめた）。中身は Chromium の画面の流し取り
 //     （CDP の `Page.startScreencast`）で、窓を出さない画面外描き（`E2E_TEST=1` の `offscreen`）のままコマが届く。
 //     届くのは画面が変わったときだけで、動いている間は 1 秒あたり 50 コマ前後。Playwright が 25 コマ/秒の
@@ -43,8 +43,8 @@
 // `ctx.click(物, { label: '1993 年へ' })` のように短い名前を付けられ、見本のページと操作の章の手順の時刻はここから取る
 // （サイトの組み立て `manual/tools/site/build.ts` が、ページの手順が指す名前の操作の時刻を引く。ページが指している
 // 名前を変える・消す・同じ名前の回数を変えると、組み立てが止まるので、ページの手順も一緒に直す）。
-// 操作の無い場面（姿を見せて待つ所）は `ctx.mark('名前')` で時刻に名前を付ける。2026-12-10 に、記録の
-// 時刻と動画のコマ（確認の板が閉じたコマ）を突き合わせ、0.3 秒の内で合うことを確かめた。
+// 操作の無い場面（姿を見せて待つ所）は `ctx.mark('名前')` で時刻に名前を付ける。記録の時刻は、動画のコマと
+// 0.3 秒の内で合う（確認の板が閉じたコマで突き合わせた）。
 
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -252,7 +252,7 @@ export interface RecordingLog {
 /**
  * 一時フォルダを作る親フォルダ。**利用者の名前を含まない場所**にする。保存の確認（［上書き保存の確認］）は保存先の
  * フルパスを画面に表示するので、OS の一時フォルダ（Windows では `C:\Users\<利用者>\AppData\Local\Temp`）の下だと、
- * 利用者のフォルダ名が動画に映る（2026-12-11 の操作の章の保存の録画で、短い名前 `ASTEAI~1` が映った）。既定は
+ * 利用者のフォルダ名が動画に映る（8.3 形式の短い名前でも映る）。既定は
  * Windows では `C:\gimoza-sample`、ほかでは OS の一時フォルダ（macOS は名前の無いランダムな場所、Linux は
  * `/tmp`）。`MANUAL_WORK_ROOT` で変更できる。
  */
@@ -447,7 +447,7 @@ async function scrollUntilVisible(
 async function glideTo(page: Page, to: Point, ms: number): Promise<void> {
   const from = pointerAt.get(page) ?? to;
   // 位置はステップ数ではなく経過時間で決める。1 ステップは「`mouse.move` の往復＋待ち」で、往復の
-  // 分だけステップ数で割る形だと指定の倍ほどに延びた（2026-12-10 の実測: 2 秒の指定で 4.4 秒）。
+  // 分だけステップ数で割る形だと指定の倍ほどに延びる（2 秒の指定で 4.4 秒）。
   const started = Date.now();
   for (;;) {
     const t = ms <= 0 ? 1 : Math.min(1, (Date.now() - started) / ms);
@@ -519,7 +519,7 @@ function contextFor(page: Page, log: (op: RecordedOperation['op'], label: string
 /**
  * Playwright が録画に使う同梱の ffmpeg（`npx playwright install ffmpeg` で入る。新しい依存ではない）の候補。置き
  * 場は Playwright の既定（`PLAYWRIGHT_BROWSERS_PATH` かユーザーごとの `ms-playwright`）で、新しいバージョン順。
- * バージョンによって対応するデコーダーが違う（2026-12-10 の実測: 1011 は VP8 を読めるが、1013 は VP9 だけで VP8 を
+ * バージョンによって対応するデコーダーが違う（1011 は VP8 を読めるが、1013 は VP9 だけで VP8 を
  * 読めない）ので、どれか 1 つに決め打ちせず、上から試す。
  */
 function bundledFfmpegCandidates(): string[] {

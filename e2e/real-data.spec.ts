@@ -1,7 +1,4 @@
-// 実データ (デーレ界) を読み込んで動くことを守る、最初の 1 本 (UI 再設計の下準備 P-4)。
-//
-// これまで E2E は全データを「UI で描いて」用意していて、実ファイルを読み込む spec が 1 本も
-// 無かった。E2E_TEST=1 のときだけ開く投入口
+// 実データ (デーレ界) を読み込んで動くことを確かめる。E2E_TEST=1 のときだけ開く投入口
 // (`window.__E2E__.loadProject`, helpers.launchAppWithProject) を通し、メニューの
 // 「開く」と同じ流れ (未保存ガード → 読込 → 修復判定 → reflect) で実ファイルを載せる。
 //
@@ -24,7 +21,6 @@ import { launchAppWithProject, projectStats } from './helpers';
 import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 
 // 2026-08-16 版の実データの規模。作り直したら更新する。
-// **以降の増分の受け入れ条件はこの数で書かれている** ので、ここが動いたら計画側も見直すこと。
 /** 地物の数 (id で畳んだ数)。 */
 const EXPECTED_FEATURE_COUNT = 775;
 /** 末端 772 / 集約 3。 */
@@ -85,7 +81,6 @@ test.describe('実データ (デーレ界) を E2E 専用の投入口で読み�
 
       // --- 規模の観測 (T-2 の隠し観測 getProjectStats) -----------------------
       // 画面から数えられないもの (錨の数・頂点数・表示名の重複) をここで固定する。
-      // 以降の増分の受け入れ条件は、この数を基準に実データで測る。
       const stats = await projectStats(page);
       expect(stats.featureCount).toBe(EXPECTED_FEATURE_COUNT);
       expect(stats.leafCount).toBe(EXPECTED_LEAF_COUNT);

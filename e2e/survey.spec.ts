@@ -65,9 +65,8 @@ test.describe('U37 — 測量モード結線 (FR-14 / FR-15 / FR-16)', () => {
       await expect(page.getByTestId('survey-line-count')).toHaveText('1');
 
       // BOTH coordinate forms for both endpoints (FR-16 度分秒+十進, default=両方).
-      // **増分 5a**: 座標と表示形式は「座標 ▾」ポップオーバーの中へ畳んだ（40px の帯に
-      // 度分秒と十進を 2 点ぶん並べると距離まで押し出されるため＝設計書 §C.4）。
-      // 距離はポップオーバーの外に残っているので、開くのは座標を読むときだけでよい。
+      // 座標と表示形式は「座標 ▾」ポップオーバーの中にある（設計書 §C.4）。距離はポップオーバーの外にあるので、
+      // 開くのは座標を読むときだけでよい。
       await openSurveyCoords(page);
       await expect(page.getByTestId('survey-start-dms')).toContainText('″');
       await expect(page.getByTestId('survey-start-decimal')).toContainText('°');
@@ -81,11 +80,7 @@ test.describe('U37 — 測量モード結線 (FR-14 / FR-15 / FR-16)', () => {
       // globe of the straight map line (B325), so the expectation goes through the
       // same domain function rather than a km-per-degree copy (§5.44).
       // (Expected is not derived from re-projected screen positions: the click-time
-      // transform is not re-observable afterwards. **増分 5a より前は「読み取りが
-      // 出るとアプリバーの段が増えて地図セルが縮み、カメラが再クランプされる」ことが
-      // 理由だった**が、いまは読み取りが高さ 40px 固定のオプションバーへ移ったので
-      // 地図は 1px も動かない ―― それでも画面座標から逆算しないのは、パン・ズームが
-      // 別経路で動きうるからである。)
+      // transform is not re-observable afterwards — パン・ズームが別経路で動きうる。)
       const start = parseDecimalCoord(
         await page.getByTestId('survey-start-decimal').textContent(),
       );
@@ -148,10 +143,9 @@ test.describe('U37 — 測量モード結線 (FR-14 / FR-15 / FR-16)', () => {
       await expect.poll(async () => (await primitiveCounts(page)).line).toBe(4);
 
       // ---- クリア erases EVERYTHING (the only line-emptying path, FR-15). The
-      // readout stays MOUNTED while survey is ON (第6工程 B2 fixed occupancy — it
+      // readout stays MOUNTED while survey is ON (fixed occupancy — it
       // mounts with the mode toggle, never mid-gesture) but honestly reads 未計測
       // (— placeholder): no fabricated value survives the clear.
-      // **増分 5a**: 読み取りの置き場はオプションバーの設定欄になった。
       await page.getByTestId('survey-clear').click();
       await expect(page.getByTestId('survey-line-count')).toHaveText('0');
       await expect.poll(async () => (await primitiveCounts(page)).line).toBe(0);

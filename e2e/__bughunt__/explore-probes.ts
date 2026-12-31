@@ -311,8 +311,7 @@ export function createExploration(shotPrefix: string) {
     await page.waitForTimeout(140);
     const modal = page.getByTestId('knife-inheritor-modal-root');
     if ((await modal.count()) === 0) return 'no-modal';
-    // n-way chooser (commit 01ed1d6): a vertical 2-point cut yields 2 pieces →
-    // knife-choose-0 / knife-choose-1 (index-based, not the old A/B testids).
+    // 縦の 2 点の切り口は 2 片になる（knife-choose-0 / knife-choose-1）。
     const choose0 = page.getByTestId('knife-choose-0');
     await expect(choose0).toBeVisible();
     await choose0.click();
@@ -347,14 +346,9 @@ export function createExploration(shotPrefix: string) {
     const vcText = ((await page.getByTestId('add-vertex-count').textContent()) ?? '').trim();
     if (vcText !== '4') record('add-vertex-drop', `expected 4 vertices, got ${vcText}`);
     const complete = page.getByTestId('add-complete');
-    // **点が落ちたときは確定できないのが正しい。**
-    //
-    // この fixture はわざと 3 枚の面を重ねるので、**FR-29（他の面の内側に頂点を置けない）**
-    // が角を 1 つ断ることがある ―― 断られたら 3 点しか無く、［完了］は押せない。
-    // 旧版はここを `expect(complete).toBeEnabled()` で **落として**いたが、それは
-    // 「アプリが正しく断った」ことを不具合として扱う形である（増分 5d で地図セルが縦に
-    // 83px 広がり、クラスタの相似縮小が要らなくなって重なりが濃くなったので表に出た）。
-    // 探索の作法どおり **観察として記録して先へ進む**（上の `add-vertex-drop`）。
+    // 点が落ちたときは、確定できないのが正しい。この場面はわざと 3 枚の面を重ねるので、他の面の内側に頂点を置けない
+    // 決まり（FR-29）が角を 1 つ断ることがある。断られたら 3 点しか無く、［完了］は押せない。失敗にせず、記録して
+    // 先へ進む（上の `add-vertex-drop`）。
     if (!(await complete.isEnabled().catch(() => false))) {
       record('add-complete-disabled', `vertices=${vcText} のため確定できない（FR-29 の断りか）`);
       await page.keyboard.press('Escape').catch(() => undefined);

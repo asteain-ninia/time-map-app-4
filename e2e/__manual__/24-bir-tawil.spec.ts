@@ -1,24 +1,11 @@
 // マニュアルの見本 24「ビル・タウィールとハラーイブ・トライアングル」の録画（手本は `23-hans-island.spec.ts`）。
 //
-// 録り直しは 2 行（下絵や `manual/samples/24-bir-tawil/sample.json` を替えた後も同じ。始まりのファイルは
-// 録るたびに生成器で作り直す）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/24-bir-tawil.spec.ts
-// 見直し用の 2 秒おきの静止画も欲しければ、2 行目の前に `MANUAL_STILLS=1` を付ける。
-// 出力は `manual/dist/videos/24-bir-tawil.webm` と動画の記録 `24-bir-tawil.json`、前後のファイル
-// `manual/out/24-bir-tawil.gimoza` と `24-bir-tawil-after.gimoza`。サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 // 検査は、2 つの土地の地球の上の面積を標準出力に書く（見本のページに書く数）。
 //
 // 線情報は使わない。国境は面情報の境だけで示し、2 つの土地の上位領域を年ごとに変えて、境の移り変わりを見せる。
 //
-// 筋書き（`manual/samples/24-bir-tawil/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを開き、1899 年を表示し、2 つの土地の周りに寄せ、鍵を開ける。表示の深さは 0。
-//   録画: 1899 年 1 月 19 日（協定）の姿 → 一覧でエジプトとスーダンの下を開く → 1902 年 11 月 4 日（行政上の境界の
-//         布告）へ、ビル・タウィールをエジプトの下へ、ハラーイブをスーダンの下へ → 1958 年 2 月へ、ハラーイブの
-//         種別を「係争地」にして作業メモに書き足す → ビル・タウィールを最上位へ移し、種別を「無主地」にして
-//         作業メモに書き足す → 1995 年 7 月へ、ハラーイブをエジプトの下へ → 4 つの歴上点を順に見比べる →
-//         ファイル → 名前を付けて保存。1958 年と 1995 年は出典で月までしか決められないため月までで書く。
-//   検査（録画の後）: 保存したファイルを読み直し、筋書きの「保存したファイルで確かめること」を見る。
+// 筋書きは `manual/samples/24-bir-tawil/scenario.md`。
 
 import { expect } from '@playwright/test';
 
@@ -297,7 +284,6 @@ recordScenario(SAMPLE_ID, {
     const km2 = (id: string) => areaKm2(saved, EXPELLED, featureAtTime(saved, EXPELLED, id)).toFixed(0);
     console.log(`[24-bir-tawil] 地球の上の面積: ハラーイブ ${km2(HALAIB)} km²、ビル・タウィール ${km2(BIR_TAWIL)} km²`);
   },
-  // 通った回だけ、前後のファイルを manual/out/24-bir-tawil.gimoza と 24-bir-tawil-after.gimoza に写す。
   publish: (files) => {
     publishSampleFiles(files, SAMPLE_ID);
   },

@@ -1,34 +1,20 @@
 // マニュアルの見本 14「ポーランドの分割（1772・1793・1795 年）とワルシャワ公国（1807 年）」の録画（手本は
 // `01-czechoslovakia.spec.ts`）。
 //
-// 録り直しは 2 行（下絵や `manual/samples/14-poland-partitions/sample.json`・`clicks.json` を替えた後も同じ。始まりの
-// ファイルは録るたびに生成器で作り直す）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/14-poland-partitions.spec.ts
-// 出力は `manual/dist/videos/14-poland-partitions.webm` と動画の記録 `14-poland-partitions.json`、前後のファイル
-// `manual/out/14-poland-partitions.gimoza` と `14-poland-partitions-after.gimoza`。サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 // 検査は、片ごとの面積の比（1771 年の面に対する比）を標準出力に書く（見本のページに書く数）。
 //
-// 分断線の点: `clicks.json` の 7 本の線（Cliopatria の後の年の行の境から、生成器の班が作った。各線は面の外の点で
+// 分断線の点: `clicks.json` の 7 本の線（Cliopatria の後の年の行の境から作った。各線は面の外の点で
 // 始まり、面の外の点で終わる）を、`manual/tools/thin.ts`（Douglas-Peucker。残すのは元の点だけ）で 30 点までに
 // 間引いて打つ。元の線は、面の外へ出る所で外周の頂点をちょうど通るが（生成器が外周の頂点を経て延ばした）、その頂点は
-// 外の点と内の点の間の一直線の上にあるので、間引くと落ちる（見本 09 で、隣と共有する頂点をちょうど押すと重なりの
-// 画面が出た。ここでは押さない）。準備で、1772 年の 3 本の線が 1771 年の面の外周を両端の辺で 1 回ずつ横切ることを
-// 確かめる（1793 年からの線は、前の年の分割の結果に当てるので、生成器の班が shapely で順に切って確かめた）。
+// 外の点と内の点の間の一直線の上にあるので、間引くと落ちる（隣と共有する頂点をちょうど押すと重なりの
+// 画面が出た。見本 09 の注釈）。準備で、1772 年の 3 本の線が 1771 年の面の外周を両端の辺で 1 回ずつ横切ることを
+// 確かめる（1793 年からの線は、前の年の分割の結果に当てるので、生成器の側で shapely で順に切って確かめてある）。
 //
 // 地図の［深さ］を 1 にする（見本 09 と同じ）。既定の 0 では、集約地物の下の面が上位領域の灰色の 1 つの面に見え、
 // 地図で押すと上位領域が選ばれる。
 //
-// 筋書き（`manual/samples/14-poland-partitions/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを開き、1771 年を表示し、共和国の全体が入る縮尺にする。地図の［深さ］を 1 に
-//         する。鍵を開ける。
-//   録画: 1771 年に地図で面を選び、名前・種別・上位領域を見せる → 1772 年へ、3 回分割し、3 片を所属変更の
-//         「新しい上位領域を作る」でプロイセン王国・ハプスブルク君主国・ロシア帝国の下へ → 1793 年へ、2 回分割し
-//         （ロシアの線では西の片を残す）、2 片を既存の上位領域へ → 1795 年へ、2 回分割し、残った面の名前と種別を
-//         書き換え、3 片を 3 国へ（共和国が自動で消える）→ 1807 年へ、プロイセンの第 2 次・第 3 次分割の片を結んで
-//         ワルシャワ公国にし、種別を入れる → 1771・1772・1793・1795・1807 年を見比べる → ファイル → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、集約地物と面の年ごとの姿・上位領域・錨、片の面積の比、
-//         1771 年は始まりのファイルと同じ、データ整合性チェックの食い違いが 0。
+// 筋書きは `manual/samples/14-poland-partitions/scenario.md`。
 
 
 import { expect, test } from '@playwright/test';
@@ -354,7 +340,6 @@ recordScenario(SAMPLE_ID, {
   verify: async (page, files) => {
     await expect(page.getByTestId('timeline-current')).toHaveText(whenText(WARSAW));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
-    // データ整合性チェックの食い違い 0 ほか。
     expectSampleFileClean(report);
     // 1771 年は始まりのファイルと同じ。
     expect(timeDigest(saved, START), `${whenText(START)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, START));

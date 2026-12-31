@@ -1,23 +1,19 @@
-// FR-107 close ブリッジ（終了確認ガード）の behavioural E2E — 実機 composite 経由.
+// 終了の確認（FR-107）を実アプリで確かめる。× / Alt+F4 / タスクバー / OS のシャットダウンは、未保存の確認を通して
+// から閉じる。実物の main プロセスで `win.close()` を発火させて見る:
+//   (1) 未保存があるとウィンドウは閉じず、レンダラに 3 択のダイアログが出る
+//   (2) キャンセルを選ぶとウィンドウは開いたまま
+//   (3) 「保存せずに終了」を選ぶと実際に閉じる
+//   (4) 未保存が無ければダイアログ無しで閉じる
+//   (5) ダイアログの表示中に close が再び来ても、2 枚目のダイアログは開かない
 //
-// 修正前は `createWindow` に `window.on('close')` が無く、× / Alt+F4 / タスクバー /
-// OS シャットダウンは **未保存確認を一切通さずに** ウィンドウを閉じていた（残 HIGH の
-// データ損失リスク）。ここでは実物の main プロセス上で `win.close()` を発火させ、
-//   (1) 未保存があるとウィンドウは閉じず、レンダラに 3 択ダイアログが出る,
-//   (2) キャンセルを選ぶとウィンドウは開いたまま（= 閉じない契約）,
-//   (3) 「保存せずに終了」を選ぶと実際に閉じる（ガードは通せんぼではない）,
-//   (4) 未保存が無ければダイアログ無しで閉じる,
-//   (5) ダイアログ表示中に close が再来しても 2 枚目のダイアログは開かない,
-// を実測で固定する。
-//
-// ⚠️ ハーネス制約（正直な限界）:
+// ⚠️ ハーネスの制約:
 //   - `win.close()` は「× ボタン / Alt+F4 / タスクバーの閉じる」と **同じ**
 //     `close` イベント経路（Electron が発火する window close）だが、OS 由来の
 //     シャットダウン（WM_QUERYENDSESSION）そのものは Playwright から発火できない。
 //     OS シャットダウンは同じ close イベントを通るのでコードパスは共有だが、
 //     「Windows がガードの preventDefault を尊重するか」は実機手動確認の領域。
 //   - `electronApp.close()` は main で `app.quit()` を評価してプロセス終了を待つ実装
-//     （playwright-core 実測）。未保存のままだとガードが quit を止めて teardown が
+//     。未保存のままだとガードが quit を止めて teardown が
 //     固まるため、合成ルートは **E2E_TEST の時だけ** quit 由来の close を素通しにする
 //     （src/shell/main/index.ts の before-quit）。したがってこの spec が検証するのは
 //     `window.close()` 経路（= × / Alt+F4 相当）であり、quit 経路の E2E ではない。
@@ -35,12 +31,10 @@ import { launchApp, commitOneFace, enterEditMode, loadSyntheticProject, requestC
 import { FRESH_LAUNCH } from './shared-launch';
 
 /**
- * 所見1 [HIGH] fail-OPEN の再現子: **開始したが commit しないナビゲーション**。
- * 元 document（App + 未保存編集）は生きているのに、旧実装の片方向 rendererLoaded ラッチは
- * did-finish-load を二度と受けず恒久 false のまま → close が確認を省略して閉じていた
- * （実機 probe: 編集 → loadURL(TEST-NET-1) → 300ms 後 stop() → close で 3 択なしに即クローズ）。
- * TEST-NET-1 (192.0.2.1, RFC 5737 の到達不能アドレス) への遷移は did-start-loading を
- * 即発火させるが、stop() で commit 前に中断するので現 document は破棄されず生き残る。
+ * 開始したが commit しないナビゲーションを起こす。元の document（App と未保存の編集）は生きているのに、読み込みの
+ * 完了だけを見て「レンダラは居ない」と判断すると、close が確認を省いて閉じてしまう。TEST-NET-1 (192.0.2.1,
+ * RFC 5737 の到達不能アドレス) への遷移は did-start-loading をすぐ発火させるが、stop() で commit の前に中断するので、
+ * いまの document は破棄されずに残る。
  */
 async function startAndAbortNavigation(app: ElectronApplication): Promise<void> {
   await app.evaluate(async ({ BrowserWindow }) => {
@@ -70,7 +64,7 @@ async function settle(app: ElectronApplication): Promise<void> {
 /**
  * The 3-choice unsaved warning (the SAME dialog 開く / 新規 use, 教訓 5.6).
  *
- * ⚠️ 実測知見: `unsaved-modal-root` は `DraggablePanel`(絶対配置) を包むだけの器なので
+ * ⚠️ `unsaved-modal-root` は `DraggablePanel`(絶対配置) を包むだけの器なので
  * 自身のボックスが 0×0 になり、Playwright の可視判定では **hidden** と出る（要素は
  * 存在する）。可視性の主張はパネル本体 `unsaved-dialog` に対して行う。
  */
@@ -134,7 +128,7 @@ test.describe('FR-107 終了確認ガード（close ブリッジ）', { annotati
 
       await requestClose(app);
 
-      // 修正前: ここでウィンドウが消える（ダイアログは出ない）= データ損失。
+      // ダイアログが出ずにウィンドウが消えれば、データを失う。
       await expect(unsavedDialog(page)).toBeVisible();
       expect(await liveWindows(app)).toBe(1);
 
@@ -203,16 +197,14 @@ test.describe('FR-107 終了確認ガード（close ブリッジ）', { annotati
       await commitOneFace(page); // 実編集 → projectDirty
       await expect(unsavedDialog(page)).toBeHidden();
 
-      // 開始したが commit しないナビゲーション（webContents.stop で中断）。旧実装ならこれで
-      // rendererLoaded が常に false のままになり、次の close で確認が省略されて閉じていた。
+      // 開始したが commit しないナビゲーション（webContents.stop で中断）。
       await startAndAbortNavigation(app);
       // 元 document（App）は生き残っている（中断ナビは現 document を破棄しない）。
       await expect(page.getByTestId('app-shell')).toBeVisible();
 
       await requestClose(app);
 
-      // 根治後: 生きている購読者が即 ACK を返すので、ロード状態に依存せず 3 択が出る。
-      // 旧実装ではここでウィンドウが消える（ダイアログ無し）= データ損失。
+      // 生きている購読者がすぐ ACK を返すので、読み込みの状態に依らず 3 択が出る。
       await expect(unsavedDialog(page)).toBeVisible();
       expect(await liveWindows(app)).toBe(1);
 

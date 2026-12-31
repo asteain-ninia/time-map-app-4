@@ -1,4 +1,4 @@
-// 背景地図の差し替えの E2E で使う小道具（増分 8E）。`inc8e-basemap-aspect.spec.ts` と、
+// 背景地図の差し替えの E2E で使う小道具。`inc8e-basemap-aspect.spec.ts` と、
 // 縦横比の板を K-2 の走査・打鍵の検査に載せる `inc5-shell.spec.ts`・`inc7-fix-ui.spec.ts` が使う。
 //
 // 画像の選択はネイティブのダイアログなので、main 側の `dialog.showOpenDialog` をテストの間だけ

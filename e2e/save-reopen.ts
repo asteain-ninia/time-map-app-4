@@ -34,7 +34,7 @@ export async function saveWithCtrlS(page: Page): Promise<void> {
 
 /**
  * 開いたコピーへ上書き保存する。読み込んだ先への初回の上書きでは確認ダイアログが出る（V12）。書き込む
- * 内容がファイルと同じなら、書き込まずに「変更はありません」と表示する（バグ狩り 2026-11-08-3 の 1-5）。
+ * 内容がファイルと同じなら、書き込まずに「変更はありません」と表示する。
  * そのため、開き直しただけの状態から実行するときは `expectUnchanged` でその文を待つ。
  */
 export async function saveOverCopy(page: Page, options: { expectUnchanged?: boolean } = {}): Promise<void> {

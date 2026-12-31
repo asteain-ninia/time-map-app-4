@@ -1,38 +1,6 @@
-// BUGHUNT R2 (explore2-r1) — e2e exploration (discovery-only). Drives the REAL
-// built Electron composite "like a user" with an operation plan deliberately
-// DIFFERENT from rounds R1-R4:
-//
-//   1. CONFLICT-RESOLUTION FLOW actually fired: commit two OVERLAPPING faces at the
-//      same time so the add真に pauses on the U35 conflict modal, then exercise the
-//      modal end-to-end (pick a policy radio, switch focus row, apply) and gate the
-//      remaining-count / apply-enable invariants. Also a cancel path on a second
-//      conflict to gate "cancel discards, no domain change".
-//   2. SETTINGS / ZOOM-LIMIT round-trip: open 設定 (tools.settings), tighten the
-//      FR-10 zoom clamp (zoomMin/zoomMax), save, then wheel-zoom past the new max/min
-//      and gate that the live data-zoom hook stays inside [min,max] (no NaN/Infinity).
-//   3. SAVE→LOAD round-trip (metamorphic save∘load=identity): reachability of the
-//      file commands + the dirty flag flips through the SINGLE truth source; native
-//      dialogs are NOT triggered (headless).
-//   4. TIME-MOVE + UNDO 連打 (rapid): step time with the live ◀/▶ controls and pound
-//      Ctrl+Z / Ctrl+Y, gating undo∘op=identity (feature count + selection return)
-//      and time forward∘back=identity.
-//   5. EXTREME ZOOM + PAN: wheel to the extremes then drag-pan in View mode, gating
-//      camera hooks for NaN/Infinity and clamp adherence after every notch.
-//
-// STRICT GATE: any console.error, React warning, unhandled rejection, or
-// NaN/Infinity in the live data-* hooks is recorded as a finding (the test does NOT
-// crash on them). Anomalies surface via console.log("BUGHUNT:...") and a final
-// BUGHUNT_SUMMARY JSON line. Each step screenshots into
-// screenshots/__bughunt__/r2-1-*.png.
-//
-// INVARIANTS gated after each op (recorded, not crashed):
-//   - 座標に NaN/Infinity 無し (data-pan-x/y, data-zoom on map-input-layer)
-//   - data-zoom always within the live effective clamp [zoomMin, zoomMax]
-//   - 選択が常に有効 (active-feature id has no NaN/undefined/null)
-//   - 階層森: 地物一覧 count == 診断情報 feature-count (single truth source)
-//   - 錨列の昇順・非重複 (anchor-list rows are time-sorted, non-overlapping)
-//   - undo∘op = identity / time forward∘back = identity / save∘load reachable
-//   - conflict modal: remaining count is finite & monotone toward 0 as rows resolve
+// 不具合を探す探索。重なる 2 面を同じ年に足して重なりの解決のダイアログを最後まで操作する、設定でズームの範囲を
+// 狭めて保存する、未保存の印、年の移動と取り消しの連打、端までの拡大・縮小と移動を通す。異常は失敗にせず、記録して
+// 続ける（explore-probes.ts）。
 
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -152,16 +120,12 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       const unsaved0 = await diagUnsaved(page);
       if (unsaved0 !== 'なし') record('boot-dirty', `boot unsaved=${unsaved0} (expected なし)`);
 
-      // =====================================================================
       // 1. CONFLICT-RESOLUTION FLOW — two OVERLAPPING faces at the same time.
-      // =====================================================================
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に約 74px 縮んだ（オプションバー
-      // 40px ＋ 状態行 22→28px ＋ アプリバーの折り返し）。中心から固定 px で四隅を決めると
-      // 2 枚目の下辺が地図に浮くツールの帯に乗ってクリックが飲まれるので、**2 枚を 1 つの
-      // かたまりとして扱い、中心を placeSquareScene に解かせる**。ずらし量 (70, 40) と
-      // half=110 の比はそのまま = 「half より小さくずらして食い込ませる」重なりの位相は不変。
+      // 2 枚の面を 1 つのまとまりとして扱い、中心を placeSquareScene で決める（中心から固定の px で四隅を決めると、
+      // 2 枚目の下辺が道具の帯に乗ってクリックが落ちる）。ずらす量 (70, 40) と half=110 の比は保つので、half より
+      // 小さくずらして食い込ませる重なり方は変わらない。
       //
-      // 設計時の座標（かたまりの中心を原点とする px）:
+      // 縮める前の座標（まとまりの中心を原点とする px）:
       //   1 枚目 (-35, -20) half 110 ／ 2 枚目 (+35, +20) half 110
       const CLUSTER_REACH = 145; // 中心からいちばん遠い角までの距離 (35 + 110)
       const clusterScale = Math.min(
@@ -235,9 +199,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       await returnToViewModeRecording(page, record);
       await checkParity(page, 'conflict');
 
-      // =====================================================================
       // 2. SETTINGS / ZOOM-LIMIT round-trip — tighten the FR-10 clamp.
-      // =====================================================================
       let clamp = { min: 0.1, max: 10000 };
       // 鍵を開けてから設定を開く。読むだけのままだと欄が無効で、入れたつもりの値が入らない（B115）。
       if (await clickMenuCommand(page, 'tools', 'tools.settings', { unlocked: true })) {
@@ -285,7 +247,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
               record('settings-rejected', `settings save rejected: ${JSON.stringify(errs)}`);
               await page.getByTestId('settings-cancel').click().catch(() => undefined);
             } else {
-              // 板が閉じただけでは保存できたとは言えない。開き直して、保存した値を読み返す。
+              // ダイアログが閉じただけでは保存できたとは言えない。開き直して、保存した値を読み返す。
               const saved = await readSavedZoomLimits(page);
               if (saved !== null && saved.min === TIGHT_MIN && saved.max === TIGHT_MAX) {
                 clamp = { min: TIGHT_MIN, max: TIGHT_MAX };
@@ -302,9 +264,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       }
       await shot(page, 'settings-closed');
 
-      // =====================================================================
       // 5. EXTREME ZOOM + PAN — wheel to the extremes, gate clamp every notch.
-      // =====================================================================
       await returnToViewModeRecording(page, record);
       const layerBox = await inputLayer.boundingBox();
       const wx = layerBox ? layerBox.x + layerBox.width / 2 : cx;
@@ -350,9 +310,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
         await shot(page, 'extreme-pan');
       }
 
-      // =====================================================================
       // 3. SAVE→LOAD reachability + dirty flag (metamorphic save∘load=identity).
-      // =====================================================================
       const unsavedBeforeSave = await diagUnsaved(page);
       if (unsavedBeforeSave !== 'あり') {
         record('dirty-not-set', `after edits unsaved=${unsavedBeforeSave} (expected あり)`);
@@ -360,9 +318,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       await returnToViewModeRecording(page, record);
       await checkFileMenu(page);
 
-      // =====================================================================
       // 4. TIME-MOVE + UNDO 連打 (rapid) — gate time + undo identity.
-      // =====================================================================
       await returnToViewModeRecording(page, record);
       const fwd = page.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(1, RAIL_STRINGS.unitYear) });
       const back = page.getByRole('button', { name: RAIL_STRINGS.stepBackLabel(1, RAIL_STRINGS.unitYear) });

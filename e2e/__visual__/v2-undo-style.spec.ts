@@ -1,11 +1,6 @@
-// V2 (discovery-only) — verify on the CURRENT HEAD build whether a 地物 restored by
-// Ctrl+Z after a 地物削除 is painted with the SELECTED style while the property panel
-// reports 未選択 (the old b-07 MEDIUM finding, 2026-07-03 build).
-//
-// Method: commit one square 面 through the LIVE add導線, then measure the ACTUAL
-// canvas pixel at the face centre in four states (selected / deselected / after
-// undo), alongside the live app-active-feature marker and the property-panel text.
-// Nothing in src/ is touched; screenshots + measured RGBA are the deliverable.
+// 地物を削除して Ctrl+Z で戻したとき、属性の欄が未選択と言っているのに、地物が選択中の塗りで描かれていないかを
+// 画素で測る（確かめるだけで、合否は決めない）。四角い面を 1 つ足し、選択中・選択を外した後・取り消した後の面の中の
+// 画素を、app-active-feature と属性の欄の文と並べて記録する。成果物は画像と測った RGBA。
 
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -160,7 +155,7 @@ test.describe('V2 — 削除→Ctrl+Z 復活後の塗り色 (現HEAD)', () => {
       record('C-fill', await sampleFill(page, cx, cy));
       await shot(page, 'v2-025-selected-edit');
       await page.keyboard.press('Delete');
-      // A8: 地物の削除は 3 経路とも確認を通る（Delete キーもその 1 つ）。
+      // 地物の削除は確認を通る（Delete キーも）。
       await confirmDeleteIfAsked(page);
       await page.waitForTimeout(500);
       if ((await page.getByTestId('conflict-modal-root').count()) > 0) {
@@ -204,8 +199,7 @@ test.describe('V2 — 削除→Ctrl+Z 復活後の塗り色 (現HEAD)', () => {
     }
   });
 
-  // Variant that mirrors the OLD b-06/b-07 導線 exactly: 頂点編集 armed when the
-  // feature is deleted, then Ctrl+Z in 編集モード.
+  // 頂点のツールを選んだまま地物を削除し、Ctrl+Z で戻す。
   test('variant: 頂点編集 armed at delete time (mirrors old b-07 導線)', async () => {
     test.setTimeout(300_000);
     const { app, page } = await launchApp();
@@ -227,7 +221,7 @@ test.describe('V2 — 削除→Ctrl+Z 復活後の塗り色 (現HEAD)', () => {
       record('V-selected', `active="${await activeFeature(page)}"`);
       record('V-fill-selected', await sampleFill(page, cx, cy));
       await page.keyboard.press('Delete');
-      // A8: 地物の削除は 3 経路とも確認を通る（Delete キーもその 1 つ）。
+      // 地物の削除は確認を通る（Delete キーも）。
       await confirmDeleteIfAsked(page);
       await page.waitForTimeout(500);
       record('V-deleted', `active="${await activeFeature(page)}" drawn=${await drawnFeatureCount(page)}`);

@@ -1,21 +1,8 @@
-// HB-15 回帰ロック — 編集モードのクリック選択 behavioural E2E.
-//
-// ROOT (教訓 5.7 合成ルートの結線漏れ): the screen→world math (HB-7) and the live
-// domain-lookup (live-lookup.ts) were correct, but App.tsx drove the map pointer
-// dispatcher with an always-empty hit tester / a no-op selection port, so an edit-mode click on a
-// vertex / feature resolved to nothing and could never select. HB-15 wires the LIVE
-// hit-test (box-corrected screen↔world + featuresAt/verticesAt/leafAtPoint, 頂点優先)
-// and the LIVE SelectionPort (vertex → replaceVertexSelection, body → setActiveFeature)
-// into the dispatcher.
-//
-// This spec LOCKS the挙動 end to end through the REAL built composite:
-//   1. commit one 面 (face) with four DISTINCT screen clicks (the HB-7 path), so its
-//      vertices live at known SCREEN positions under the live camera;
-//   2. enter 編集モード (no tool — plain selection), real-click ONE known vertex's
-//      screen position → assert app-active-vertex is non-empty (THAT vertex selected);
-//   3. real-click the face BODY centre → assert app-active-feature is the face.
-// A re-regression of the wiring (back to NOOP) reddens here even though the math
-// stays green (the classic 教訓 5.7 失敗: logic exists but the UI never calls it).
+// 編集モードで、クリックした頂点と地物が選ばれることを確かめる。画面と世界の座標の変換が正しくても、App が地図の
+// 入力へ本物の当たり判定と選択を渡していなければ、クリックは何も選ばない（教訓 5.7）。
+//   1. 4 回のクリックで面を 1 つ作る（頂点が画面の決まった位置にある）。
+//   2. 編集モードで 1 つの頂点の位置をクリック → その頂点が選ばれる（app-active-vertex）。
+//   3. 面の真ん中をクリック → その面が選ばれる（app-active-feature）。
 
 import { test, expect } from '@playwright/test';
 
@@ -78,15 +65,9 @@ test.describe('HB-15 — 編集モードで頂点/地物を実クリックして
     }
   });
 
-  // A2 / HB-15 回帰: the 経度シフト control was RELOCATED out of the map overlay to the
-  // 上部バー (menu-bar row, ユーザー要望「経度シフトを上部表示に。現状の表示は邪魔」). The
-  // original HB-15 bug — the bottom-left panel over the map (a `.map-area__overlay` child)
-  // swallowed body clicks so 編集モードで地物本体をクリックしても選択できなかった — is now
-  // IMPOSSIBLE BY CONSTRUCTION: the control no longer sits over the map input layer, so it
-  // cannot intercept map clicks (教訓 5.14 重なる UI は入力層も設計する — here the overlap is
-  // removed outright). This locks (a) the control is geometrically ABOVE the map area, and
-  // (b) a click at the map's FORMER panel spot (bottom-left) reaches the map and clears the
-  // selection — proving nothing intercepts there anymore.
+  // 経度シフトの操作は上の帯にあり、地図の上に重ならない。地図の上に重なる部品は、下の面へのクリックを受け取って
+  // しまう（教訓 5.14）。(a) 操作が地図より上にあること、(b) 地図の左下をクリックすると地図に届いて選択が外れる
+  // ことを見る。
   test('経度シフトは地図オーバーレイから撤去され地図クリックを奪わない (A2 / HB-15 回帰)', async () => {
     const { app, page } = await launchApp();
     try {
@@ -100,8 +81,7 @@ test.describe('HB-15 — 編集モードで頂点/地物を実クリックして
       expect(cBox.y + cBox.height).toBeLessThanOrEqual(mBox.y + 1);
 
       // (b) Behavioural: commit one face at the CENTRE, select it, then click the map's
-      // BOTTOM-LEFT (where the old panel sat). With no overlay there, the click reaches the
-      // empty map and CLEARS the selection (the HB-15 symptom would have blocked it).
+      // BOTTOM-LEFT. The click reaches the empty map and CLEARS the selection.
       const { faceId, cx, cy } = await commitOneFace(page);
       const activeFeature = page.getByTestId('app-active-feature');
 
@@ -110,8 +90,7 @@ test.describe('HB-15 — 編集モードで頂点/地物を実クリックして
       await page.mouse.click(cx, cy);
       await expect(activeFeature).toHaveText(faceId);
 
-      // Click the map's bottom-left (the old 経度シフト panel location; empty now). The
-      // click reaches the map and clears the selection — nothing intercepts there anymore.
+      // Click the map's bottom-left. The click reaches the map and clears the selection.
       await page.mouse.click(mBox.x + 40, mBox.y + mBox.height - 40);
       await expect(activeFeature).toHaveText('');
     } finally {

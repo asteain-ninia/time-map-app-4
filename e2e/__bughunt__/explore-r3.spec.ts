@@ -1,23 +1,6 @@
-// BUGHUNT R3 — e2e exploration (discovery-only). Drives the REAL built Electron
-// composite "like a user", complementing R1/R2 with CROSS-VIEW invariant checks
-// and settings-driven camera clamp stress:
-//   - 地物一覧 (feature-list) count vs 診断情報 (diagnostics feature-count): the two
-//     views derive from the SAME committed domain at the SAME time and must agree.
-//   - 診断情報 unsaved flag tracks the dirty source (clean at boot, あり after edit).
-//   - 設定 zoom-clamp round-trip: shrink the [min,max] zoom range, then wheel-zoom
-//     hard and verify the live data-zoom stays inside the clamp and finite.
-//   - 検索 (search) over committed features returns plausible hits / no-results.
-//   - 地物一覧 / イベント一覧 row click drives the SAME selection + time path the
-//     map does (selection re-resolves, time syncs, no NaN).
-//   - aggressive interleave: time-scrub + pan + zoom + undo/redo while gating every
-//     numeric data-* hook for NaN/Infinity after each step.
-//
-// STRICT GATE: any console.error, React warning, unhandled rejection, or
-// NaN/Infinity in the live data-* hooks is captured as a finding (the test does
-// NOT crash on them — it records them so the human review sees every anomaly).
-// Anomalies surface via console.log("BUGHUNT:...") and a final BUGHUNT_SUMMARY
-// JSON line the runner scrapes. Each step screenshots into
-// screenshots/__bughunt__/r3-*.png.
+// 不具合を探す探索。地物の一覧の件数と診断の件数の一致、未保存の印、設定でズームの範囲を狭めたあとの拡大と縮小、
+// 一覧の絞り込み、一覧の行のクリックによる選択と時刻の移動、時刻・移動・拡大・取り消しを混ぜた操作を通す。異常は
+// 失敗にせず、記録して続ける（explore-probes.ts）。
 
 
 import { test, expect, type Page } from '@playwright/test';
@@ -157,7 +140,7 @@ test.describe('BUGHUNT R3 — cross-view invariants + settings clamp + search', 
           record('search-false-hit', `nonsense query returned ${rowsForNonsense} rows`);
         }
         await shot(page, 'search-no-results');
-        // 空は「絞らない」であって誤りではない（検証の入口はもう当たらない）。
+        // 空は「絞らない」であって誤りではない。
         await filter.fill('');
         const countText = (await page.getByTestId('unified-list-count').textContent()) ?? '';
         if (/NaN|undefined|Infinity/.test(countText)) {
@@ -170,10 +153,8 @@ test.describe('BUGHUNT R3 — cross-view invariants + settings clamp + search', 
       // Shrink [min,max] to a narrow window, save, then wheel-zoom hard and assert
       // the live data-zoom stays inside the clamp and finite.
       //
-      // **編集モードへ移ってから開く**。ズーム上下限はプロジェクト設定（＝保存ファイルの
-      // 中身）なので、「読むだけ」では入力ごと無効になる（K-6 / 所有者の裁定「読むだけ＝
-      // 直せない」）。View のまま `fill()` すると、編集できるようになるのを待って
-      // タイムアウトする。設定を閉じたあとは直後の `returnToViewModeRecording(page, record)` が表示専用へ戻す。
+      // 鍵を開けてから開く。ズームの上下限はプロジェクト設定（保存ファイルの中身）なので、「読むだけ」では入力が無効に
+      // なり、`fill()` が編集できるようになるのを待ってタイムアウトする。
       await leaveViewMode(page);
       if (await clickMenuCommand(page, 'tools', 'tools.settings')) {
         await expect(page.getByTestId('settings-dialog')).toBeVisible();

@@ -1,24 +1,9 @@
 // マニュアルの見本 07「都市の名前の移り変わり（ビザンティオンとサンクトペテルブルク）」の録画
 // （型は `01-czechoslovakia.spec.ts`）。
 //
-// 録り直しは 2 行（下絵や `manual/samples/07-city-names/sample.json` を替えた後も同じ。始まりのファイルは
-// 録るたびに生成器で作り直す）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/07-city-names.spec.ts
-// 見直し用の 2 秒おきの静止画も欲しければ、2 行目の前に `MANUAL_STILLS=1` を付ける。
-// 出力は `manual/dist/videos/07-city-names.webm` と動画の記録 `07-city-names.json`、前後のファイル
-// `manual/out/07-city-names.gimoza` と `07-city-names-after.gimoza`。サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 //
-// 筋書き（`manual/samples/07-city-names/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを作って一時の置き場で開き、紀元前 667 年を表示し、地図を 2 つの都市が
-//         入る所に寄せる。時間軸の範囲（紀元前 700 年〜2000 年）は始まりのファイルの設定に入っていて、設定の画面で
-//         広げる手順は要らない。
-//   録画: 紀元前 667 年の姿 → 鍵を開ける → 年の早い順に、年へ移って点を選び、名前を書き換えて［N年に錨を作って
-//         保存］（330 コンスタンティノープル → 1914 ペトログラード → 1924 レニングラード → 1930 イスタンブール
-//         → 1991 サンクトペテルブルク）→ 1950 年で 2 つの点の名前と歴史の錨を見る → 選びを外す
-//         → ファイル → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、地物が 2 つのまま、錨の始まりの年と名前が筋書きのとおり、
-//         どの錨にも終わりが無い、点の位置が始まりのファイルと同じ、データ整合性チェックの食い違いが 0。
+// 筋書きは `manual/samples/07-city-names/scenario.md`。
 
 import { expect } from '@playwright/test';
 
@@ -144,7 +129,7 @@ recordScenario(SAMPLE_ID, {
     await jumpYear(ctx, REVIEW, { label: `${String(REVIEW)} 年へ` });
     await ctx.pause(2000);
     // 選んだ点の歴史の錨は、時間軸の上に印と名前で並ぶ（右の欄の「歴史の錨」は、1950 年のように錨の無い年では
-    // 保存の列が広くなって欄の中に収まらないので開かない。2026-12-10 のテスト録画で確認済み）。
+    // 保存の列が広くなって欄の中に収まらないので開かない）。
     for (const id of [BYZANTION, PETERSBURG]) {
       await selectPoint(ctx, id, `${id === BYZANTION ? 'イスタンブール' : 'レニングラード'}の点を選ぶ`);
       await expect(page.getByTestId('anchor-section-summary')).toHaveText(
@@ -163,7 +148,6 @@ recordScenario(SAMPLE_ID, {
   verify: async (page, files) => {
     await expect(page.getByTestId('timeline-current')).toHaveText(whenText(REVIEW));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
-    // データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査）。
     expectSampleFileClean(report);
     // 地物は 2 つのまま。
     expect(saved.histories.map((h) => String(h.featureId)).sort()).toEqual([BYZANTION, PETERSBURG].sort());
@@ -198,7 +182,6 @@ recordScenario(SAMPLE_ID, {
       expect(vertexDigest(saved, year), `${whenText(year)}の点の位置`).toBe(vertexDigest(pristine, year));
     }
   },
-  // 通った回だけ、前後のファイルを manual/out/07-city-names.gimoza と 07-city-names-after.gimoza に写す。
   publish: (files) => {
     publishSampleFiles(files, SAMPLE_ID);
   },

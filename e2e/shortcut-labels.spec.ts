@@ -1,16 +1,5 @@
-// HB-2 — behavioural regression E2E: menu accelerator labels resolve to the OS
-// idiom, NOT the neutral placeholder "Mod".
-//
-// The human bug was a Windows user seeing "Mod+S" in the ファイル menu because the
-// label formatter showed the lookup chord (chordOf → "mod+s") raw instead of
-// resolving `ctrlOrMeta` to the platform key. This spec drives the REAL built
-// Electron app (same launch contract as the rest of e2e/) and, by clicking the
-// menu open and reading the rendered accelerator, asserts that on this host the
-// label contains "Ctrl" and never "Mod" — the regression lock for HB-2.
-//
-// It uses REAL input (a click to open the menu) and asserts the resulting DOM
-// state, matching the 挙動E2E discipline (no controller back-door; the label is
-// what a user actually sees).
+// メニューのショートカットの表示が、OS の言い方（Windows では "Ctrl"）になり、置き換え前の "Mod" のまま出ない
+// ことを確かめる（HB-2: ファイル メニューに "Mod+S" と出る）。実際にメニューをクリックして開き、描かれた表示を読む。
 
 import { test, expect } from '@playwright/test';
 

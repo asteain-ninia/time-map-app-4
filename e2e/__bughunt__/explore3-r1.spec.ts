@@ -1,46 +1,5 @@
-// BUGHUNT R3 (explore3-r1) — e2e exploration (discovery-only). Drives the REAL
-// built Electron composite "like a user" through an operation plan deliberately
-// UNTOUCHED by explore-r1..r4 / explore2-r1..r4. Those rounds stressed conflict
-// modal / settings / save-load / undo連打 / zoom-pan / knife(single split) /
-// parent-child(single) / search / time-edges / line+point add / vertex move /
-// longitude / context-menu / anchor-mode. THIS round goes for DEPTH and SCALE:
-//
-//   A. DEEP NESTING — build a chain of nested faces parent→child→grandchild→…
-//      (each strictly inside the previous via the add-parent <select>), so the
-//      forest reaches a deep level. Gates: every child commits (no rejection),
-//      地物一覧 count == 診断 feature-count after each level (single truth source),
-//      no console.error / NaN, selection always valid.
-//   B. CONSECUTIVE KNIFE SPLITS → MERGE (合体) — take one face, split it twice in a
-//      row (split→split), then arm the MERGE tool (tool-edit.merge) and re-combine
-//      two siblings. Gates: split grows the count by 1 each time; merge SHRINKS it
-//      by 1; coords finite; metamorphic split∘merge moves the count back toward the
-//      pre-split value; the inheritor/merge flows never strand a stuck modal.
-//   C. LONG TIMELINE PLAYBACK — press ▶ (timeline-playback toggle), let auto-advance
-//      run for several seconds at a fast 再生速度, sampling timeline-current the
-//      whole time, then ⏸. Gates: timeline-current never NaN/Infinity during play;
-//      it is MONOTONE non-decreasing while playing (auto-advance only moves forward);
-//      pressing pause actually clears aria-pressed; play∘pause leaves a finite time.
-//   D. LARGE-FEATURE-COUNT PERF — commit a GRID of many small faces (≈24) at distinct
-//      offsets (no overlaps → no conflict modal), then PAN and ZOOM hard while the
-//      whole set is drawn. Gates: every add commits; count == diag after the batch;
-//      pan/zoom legs keep data-pan-x/y/zoom finite; we time the pan/zoom burst and
-//      record a perf observation if a single interaction leg is pathologically slow
-//      (cartoonish-jank proxy, since headless has no FPS meter).
-//
-// STRICT GATE: any console.error, React warning, unhandled rejection, or
-// NaN/Infinity in the live data-* hooks / readouts is recorded as a finding (the
-// test does NOT crash on them). Anomalies surface via console.log("BUGHUNT:...")
-// and a final BUGHUNT_SUMMARY JSON line. Each step screenshots into
-// screenshots/__bughunt__/r3-1-*.png (read back for visual anomaly判定).
-//
-// INVARIANTS gated after each op (recorded, not crashed):
-//   - 座標に NaN/Infinity 無し (data-pan-x/y, data-zoom on map-input-layer)
-//   - 選択が常に有効 (active-feature id: no NaN/undefined/null)
-//   - 階層森: 地物一覧 count == 診断 feature-count (single truth source) after each level
-//   - 錨列の昇順・非重複 (anchor rows time-sorted, non-overlapping)
-//   - knife split: +1 per cut; merge: -1; split∘merge moves count back (metamorphic)
-//   - playback: timeline-current monotone non-decreasing & finite while playing
-//   - save→load reachability + dirty flag (no native dialog fired)
+// 不具合を探す探索。深さと規模を見る。6 段の入れ子、同じ面を 2 回続けて分割してからの結合、長い再生、多数の小さい
+// 面を描いたままの移動と拡大（かかった時間も記録する）を通す。異常は失敗にせず、記録して続ける（explore-probes.ts）。
 
 
 import { test, expect } from '@playwright/test';
@@ -85,25 +44,17 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       const unsaved0 = await diagUnsaved(page);
       if (unsaved0 !== 'なし') record('boot-dirty', `boot unsaved=${unsaved0} (expected なし)`);
 
-      // =====================================================================
       // A. DEEP NESTING — chain of strictly-nested faces (forest depth).
-      // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeNest = await listedFeatureCount(page);
       const b = await readSceneBox(inputLayer);
 
       // Root face (large, centred), then shrinking children each inside the prior.
-      // 第7工程: the nest is placed from the LIVE box via the shared scene solver —
-      // the old centre anchor with half=220 dropped its bottom corners onto the
-      // map-anchored bottom-centre tool-controls strip (clicks eaten → nest-rejected
-      // at level 0). half=150 keeps the FULL depth-6 chain (L5 half ≈ 29px, corners
-      // still distinct); depth semantics unchanged.
+      // 入れ子は、地図の大きさから置き場を決める（中心に half=220 で置くと、下の角が下の道具の帯に乗ってクリックが
+      // 落ちる）。half=150 でも 6 段の全部が入り（いちばん内側の half は約 29px）、角は区別できる。
       const DEPTH = 6;
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ（オプションバー 40px ＋状態行 22→
-      // 28px ＋ アプリバーの折り返し）。**要求した大きさをそのまま使わず、その領域に収まる
-      // 最大値まで縮小する**。こうしておけば、以後シェルの高さが変わるたびにここの数値を修正せずに
-      // 済む（下限を割ったら fitHalf が失敗する）。
+      // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が失敗する）。
       const nestHalf = fitHalf(b, 150, {
         avoidTopChrome: false,
         min: 100,
@@ -158,31 +109,15 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       await checkAnchorOrdering(page, 'after-deep-nest');
 
 
-      // =====================================================================
       // B. CONSECUTIVE KNIFE SPLITS → MERGE (合体).
-      // =====================================================================
       // Fresh isolated face for the cuts/merge to operate on a clean target.
-      //
-      // ROOT-CAUSE FIX (R3 coverage gap): the base was previously placed at
-      // (cx-360, cy-220) with half=120, which drove its left corners out to cx-480 and
-      // its top to cy-340 — beyond the clear, hit-testable central map. Those corner
-      // clicks were swallowed by toolbar/sidebar chrome (or fell outside the input
-      // layer), so the face never committed; the subsequent knife-split-1/2 and
-      // 合体(merge) checks then had NO valid target and reported 'no-confirm'. That made
-      // split×2→merge LOOK exercised when it was not. We now place the base where the
-      // grid faces committed: horizontally CENTRED (cx) and just BELOW the centred deep
-      // nest (≈cx±220 / cy±220), with a small footprint, then CLAMP the footprint and
-      // the vertical pierce inside the input layer so every click lands on hittable
-      // canvas. (Per the recorded repro: "Re-place split-base at (cx, cy+offset) inside
-      // the unobstructed map.") Phase D's grid already tolerates any residual overlap —
-      // it cancels conflicts and only counts committed faces (gridConflicts).
-      // UI 再設計 増分 1: 地図セルが縦に縮んだので、要求した大きさをその箱で成り立つ
-      // 最大値まで落とす（下限を割ったら fitHalf が落ちる）。
+      // 分割する面のクリックが道具やサイドバーに落ちると、面が確定せず、あとの分割と結合が対象なしで素通りする。面と
+      // 縦の切り口が地図に収まるように、大きさを地図に収まる最大まで縮める（下限を割ったら fitHalf が落ちる）。
       const sHalf = fitHalf(b, 80, { avoidTopChrome: true, pierceExtra: 40, min: 50, name: 'r1-split' });
       // A pierce only needs to clear the face's edges; keep the reach modest so the
       // cut endpoints stay inside the layer.
       const sReach = sHalf + 40;
-      // 第7工程: RIGHT lane via the shared scene solver — clear of the centred nest
+      // RIGHT lane via the shared scene solver — clear of the centred nest
       // (x ≤ nest.cx+150+…) AND fully outside the bottom-centre tool-controls strip,
       // so the base's corners and the vertical pierce endpoints all land on canvas.
       const splitScene = placeSquareScene(b, {
@@ -197,9 +132,8 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       const sy = splitScene.cy;
       const baseRes = await tryCommitSquareFace(page, record, sx, sy, sHalf, { name: 'split-base' });
       if (baseRes === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
-      // GATE: the split-base MUST commit, else B never reaches knife/merge (the very
-      // gap this round was opened to close). Failing loudly here prevents a silent
-      // regression back into "split×2→merge skipped, mistaken for a pass".
+      // 分割する面が確定しなければ、あとの分割と結合は対象なしで素通りする。素通りを合格と見誤らないように、ここで
+      // 確かめる。
       if (baseRes !== 'committed') {
         record('split-base-not-committed', `split-base outcome=${baseRes} — knife/merge phase cannot run`);
       }
@@ -235,7 +169,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
           if (await armEditTool(page, 'knife')) {
             // Target the LEFT half (sx - 55) with a horizontal pierce. Clamp the
             // pierce endpoints inside the layer so the cut clicks land on canvas
-            // even when the base sits near the left edge (same root-fix discipline).
+            // even when the base sits near the left edge.
             const hx = sx - 55;
             const hReach = sHalf;
             const hLeft = Math.max(b.x + 4, hx - hReach);
@@ -249,10 +183,8 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
               await cc.click();
               await page.waitForTimeout(140);
               if ((await page.getByTestId('knife-inheritor-modal-root').count()) > 0) {
-                // n-way chooser (commit 01ed1d6): a horizontal 2-point cut yields 2
-                // pieces → knife-choose-0 / knife-choose-1 (index-based, not A/B). Pick
-                // piece 1 (the old "b" choice); assert it is present so a stale testid
-                // can no longer空振り silently past this second inheritor selection.
+                // A horizontal 2-point cut yields 2 pieces (knife-choose-0 / knife-choose-1). Pick piece 1;
+                // assert it is present first.
                 const choose1 = page.getByTestId('knife-choose-1');
                 await expect(choose1).toBeVisible();
                 await choose1.click();
@@ -293,27 +225,21 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
         expect(countAfterMerge, 'merge-count').toBe(countAfterSplits - 1);
       }
 
-      // =====================================================================
       // C. LONG TIMELINE PLAYBACK — auto-advance several seconds, monotone gate.
-      // =====================================================================
       await returnToViewMode(page);
       await probePlayback(page, 14);
       await checkCamera(page, 'after-playback');
 
-      // =====================================================================
       // D. LARGE-FEATURE-COUNT PERF — grid of small non-overlapping faces, then
       //    pan/zoom hard while all are drawn; time the interaction burst.
-      // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeGrid = await listedFeatureCount(page);
 
       // A 5×5 grid of small squares offset so none overlap (avoids the conflict
-      // modal). Step bigger than 2*half. 第7工程: the grid lives in the LEFT band —
-      // clear of the centred nest (x ≥ nest.cx−150−10), the right-lane split scene,
-      // AND above the bottom-centre controls strip — so all 25 cells' corner clicks
-      // land on canvas (the old lower-half anchor dropped whole rows onto the strip
-      // / below the shorter map). 25 cells preserved (perf 規模は不変).
+      // modal). Step bigger than 2*half. The grid lives in the LEFT band — clear of
+      // the centred nest (x ≥ nest.cx−150−10), the right-lane split scene, AND above
+      // the bottom-centre controls strip — so all 25 cells' corner clicks land on canvas.
       const HALF = 20;
       const STEP = 60;
       const COLS = 5;
@@ -353,9 +279,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       await returnToViewMode(page);
       await timeCamera(page, { featureCount: countAfterGrid, zoomIn: 16, reach: 500, zoomOut: 22 });
 
-      // =====================================================================
       // SAVE→LOAD reachability + dirty flag (no native dialog fired).
-      // =====================================================================
       const unsavedNow = await diagUnsaved(page);
       if (unsavedNow !== 'あり') record('dirty-not-set', `after edits unsaved=${unsavedNow} (expected あり)`);
       await returnToViewMode(page);

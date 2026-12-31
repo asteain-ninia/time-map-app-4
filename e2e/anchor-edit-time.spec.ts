@@ -1,19 +1,13 @@
-// 増分 2 — 「1500 年から国名が変わった」を記録できる（設計書 §D.3 / 裁定 §N-2 の (A)）。
+// 編集は、いま見ている年に効く。「1500 年から国名が変わった」を記録できることを、実アプリで確かめる。素性欄が現在
+// 時刻を読む・保存の行き先を決める・ドメインが歴史の錨を増やす、の 3 層をまたぐので、部品の単体テストでは「部品へ
+// 正しい値が渡らない」壊れ方を見つけられない（開発ガイド §5.49 / §5.46）。
 //
-// **これは実アプリでしか守れない受け入れ条件である。** 増分 1 の手直しで学んだとおり、
-// 部品の単体テストは「部品へ正しい値が渡らない」壊れ方では緑のままになる（開発ガイド
-// §5.49 / §5.46）。編集時刻の一本化は「素性欄が現在時刻を読む」「保存の行き先を決める」
-// 「ドメインが錨を増やす」の 3 層をまたぐので、実物で押す。
-//
-// ここで固定するのは実装計画 増分 2 の「完了の定義」のうち次の 6 つ。
-//   ① 見ていない年の錨が黙って書き換わらない。1200 年で直すと錨が 1 本 → 2 本になり、
-//      0 年へ戻すと元の名前が出る。
-//   ② 保存ボタンの文字が **押す前に** 行き先どおりに変わる（上書き／新設）。月日つきの時点なら、
-//      その日の歴史の錨になる。
+//   ① 見ていない年の歴史の錨が黙って書き換わらない。1200 年で直すと歴史の錨が 1 本 → 2 本になり、0 年へ戻すと
+//      元の名前が出る。
+//   ② 保存ボタンの文字が、押す前に行き先どおりに変わる（上書き／新設）。月日つきの時点なら、その日の歴史の錨になる。
 //   ③ 保存ボタンが初期表示に見えている（素性欄の下端に固定）。
-//   ④ スライダーで時刻を動かしても現在時刻に月日が付かず、**保存した .gimoza の錨の
-//      開始時刻が全部「年だけ」**である。
-//   ⑤ Ctrl+K が、値を変えていなくても錨を 1 本増やす。取り消しは 1 手。
+//   ④ スライダーで時刻を動かしても現在時刻に月日が付かず、保存した .gimoza の歴史の錨の開始時刻が全部「年だけ」。
+//   ⑤ Ctrl+K が、値を変えていなくても歴史の錨を 1 本増やす。取り消しは 1 手。
 //   ⑥ 打ちかけの名前は、時間を動かしただけでは黙って消えない（N-04）。
 
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -142,8 +136,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       const saveBox = await save.boundingBox();
       expect(panelBox).not.toBeNull();
       expect(saveBox).not.toBeNull();
-      // 上端より下・下端より上＝枠の中に収まって見えている（BH1-03 は offsetTop 755.8 に
-      // 対し表示高 362px で、まさにこれが成り立っていなかった）。
+      // 上端より下・下端より上＝枠の中に収まって見えている。
       expect(saveBox!.y).toBeGreaterThanOrEqual(panelBox!.y - 1);
       expect(saveBox!.y + saveBox!.height).toBeLessThanOrEqual(panelBox!.y + panelBox!.height + 1);
 
@@ -167,7 +160,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
     try {
       await faceSelectedInEditMode(page);
 
-      // **スライダーを 1 回触るだけで「5080年12月31日」になっていた**（設計書 §O の B-4）。
+      // スライダーで動かした時刻は年だけになる（月日が付くと「5080年12月31日」のようになる）。
       const slider = page.getByLabel(RAIL_STRINGS.sliderLabel);
       await slider.fill('0.5');
       await expect(page.getByTestId('timeline-current')).toHaveText(/^\d+年$/);
@@ -177,7 +170,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       // その年で保存する（錨が 1 本増える）。
       await showProperties(page);
       const nameInput = page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel);
-      // A6: 値を変えるまで押せない。名前を直してから可否を見る。
+      // 値を変えるまで押せない。名前を直してから可否を見る。
       await nameInput.fill('スライダーで移った年');
       await expect(page.getByTestId('save-button')).toBeEnabled();
       await page.getByTestId('save-button').click();
@@ -216,8 +209,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       await jumpToYear(page, 1500);
       await showProperties(page);
 
-      // **保存ボタンは押せない**（値が同じなので何も起きない、教訓 5.24）。旧版は押せる
-      // のに黙って何もしなかった（A6 / GPT#6）。いまは押せなくして、代わりの一手を出す。
+      // 保存ボタンは押せない（値が同じなので何も起きない、教訓 5.24）。代わりの一手が出る。
       await expect(page.getByTestId('save-button')).toBeDisabled();
       await expect(page.getByTestId('save-no-change-note')).toContainText('値が変更されていません');
       await expect(page.getByTestId('save-no-change-note')).toHaveAttribute('title', /1500年に錨を作成/);
@@ -259,8 +251,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
 
       // 直接ジャンプで月日まで指定する（レール由来ではないので月日が残る経路）。
       await page.getByLabel(RAIL_STRINGS.jumpFieldYearLabel(RAIL_STRINGS.jumpFieldTitle), { exact: true }).fill('1200');
-      // **月日は「月日 ▾」の中にある**（増分 6。時刻レールは 112px 固定なので、
-      // 月日の 4 部品は行に並べず畳んである）。
+      // 月日は「月日 ▾」の中にある。
       await page.getByTestId('rail-ymd-button').click();
       await expect(page.getByTestId('rail-ymd-panel')).toBeVisible();
       // 月を「未指定」から「指定」へ切り替えてから入れる（月日を勝手に補わない形なので
@@ -316,7 +307,7 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       await blurForShortcut(page);
       await expect(page.getByTestId('app-active-feature')).toHaveText(activeBefore ?? '');
       await page.keyboard.press('Control+k');
-      // 旧版は鍵盤経路だけ黙って終わっていた（右クリックと素性欄は理由を出していた）。
+      // 鍵盤の経路でも理由を出す。
       await expect(page.getByTestId('statusbar-result')).toContainText('すでに歴史の錨があります');
       await showProperties(page);
       expect(await anchorRowCount(page)).toBe(1);
@@ -356,13 +347,13 @@ test.describe('増分 2 — 編集時刻は「いま見ている年」に効く'
       await label.click();
       await expect(page.getByTestId('save-message')).toHaveCount(0);
 
-      // 2000 年・3000 年でも新しい名前（後ろの錨で巻き戻らない、反証 F1）。
+      // 2000 年・3000 年でも新しい名前（新しい年の歴史の錨で元へ戻らない）。
       for (const year of [2000, 3000]) {
         await jumpToYear(page, year);
         await showProperties(page);
         await expect(nameInput).toHaveValue('あたらしい国');
       }
-      // 0 年は元のまま（前へは effect しない）。
+      // 0 年は元のまま（古い年へは効かない）。
       await jumpToYear(page, 0);
       await showProperties(page);
       await expect(nameInput).not.toHaveValue('あたらしい国');

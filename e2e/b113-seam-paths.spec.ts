@@ -113,7 +113,7 @@ async function snapshotOf(page: Page, ids: readonly string[]): Promise<Snapshot>
  * 全部の頂点の経度が範囲内で、保存したファイルも範囲内で、開き直しても頂点と面積が同じ。
  *
  * `alreadySaved`: 直前に同じ中身を保存して開き直しただけで、そのあと何も変えていないとき。
- * 何も変えていない上書き保存は書かない決まり（バグ狩り 3 回目 1-5）なので、「保存しました」でなく
+ * 何も変えていない上書き保存は書かない決まりなので、「保存しました」でなく
  * 「変更はありません」が出る。ファイルは前の保存のものがそのまま残っている。
  */
 async function expectSavedAndReloaded(

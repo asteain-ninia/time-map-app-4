@@ -1,25 +1,16 @@
-// Electron 既定アプリケーションメニュー無効化の behavioural E2E（実機 composite 経由）.
-//
-// 既定メニューが生きている間、Chromium 側のロールがアプリより先に以下を所有していた:
-//   - Ctrl+R / Ctrl+Shift+R = リロード → **編集中プロジェクトが吹き飛ぶ**。未保存確認も
-//     出ないので、データ損失の直接原因。
-//   - Ctrl+W = ウィンドウ閉鎖 → 未保存確認を経ずに閉じる一経路。
-//     ⚠️ この spec が固定するのは「既定メニューがキーを所有していないこと」だけ。
-//     × / Alt+F4 / OS シャットダウン経路の未保存確認（FR-107 close ブリッジ）は
-//     e2e/close-guard.spec.ts が実測で固定する（別単位・別経路）。
-//   - Ctrl+0 / Ctrl+= / Ctrl+- = **ページ** ズーム → CSS px 尺度が変わり FR-16 の座標対応が壊れる。
+// Electron の既定のアプリケーションメニューを外してあることを、実アプリで確かめる。既定のメニューがあると、Chromium の
+// 側のロールがアプリより先に次のキーを受け取る:
+//   - Ctrl+R / Ctrl+Shift+R = リロード。未保存の確認も出ずに、編集中のプロジェクトが消える。
+//   - Ctrl+W = ウィンドウを閉じる。未保存の確認を通らない。× / Alt+F4 / OS のシャットダウンの経路の未保存の確認は
+//     e2e/close-guard.spec.ts が見る。
+//   - Ctrl+0 / Ctrl+= / Ctrl+- = ページのズーム。CSS px の尺度が変わり、座標の対応（FR-16）が壊れる。
 //   - Ctrl+Shift+I = DevTools。
-// さらに menu.ts が宣言済みの Ctrl+= / Ctrl+- は **ハンドラ未登録** だったため、
-// 「押すとページズームだけが動く」という最悪の組み合わせになっていた。
 //
-// ⚠️ 実測知見（この spec を書く過程で判明・重要）: Playwright の `keyboard.press` は CDP の
-// 合成キーイベントで、**offscreen/非フォーカスの E2E ウィンドウではネイティブ
-// アクセラレータ経路を発火しない**。つまり「Ctrl+R を押してリロードしないこと」は、
-// 修正の有無に関わらず緑になる（修正前ビルドで実測確認済み）。したがって既定メニュー除去の
-// **決定的な検証は #1 の「アプリケーションメニューそのものの状態」** であり、
-// キー入力レグ(#2)は「レンダラ側に reload/閉鎖/ページズームの導線を作ってしまう」退行を
-// 弾くためのガード（このハーネスでは赤にできない）と位置づける。
-// ハンドラ結線(#3) と クリップボード(#4) はレンダラ内で完結するので実測できる。
+// ⚠️ Playwright の `keyboard.press` は CDP の合成キーイベントで、画面外・非フォーカスの E2E のウィンドウでは
+// ネイティブのアクセラレータを発火しない。「Ctrl+R を押してもリロードしない」は、既定のメニューがあっても緑になる。
+// 既定のメニューが無いことを決めるのは #1（アプリケーションメニューそのものの状態）で、キー入力の #2 は「レンダラの
+// 側にリロード・閉鎖・ページのズームの導線を作ってしまう」退行を弾くだけである。ハンドラの結線（#3）とクリップボード
+// （#4）はレンダラの中で完結するので実測できる。
 
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test';
 
@@ -67,9 +58,8 @@ async function settle(app: ElectronApplication): Promise<void> {
 }
 
 test.describe('Electron 既定アプリケーションメニューの無効化', () => {
-  // #1 決定的な検証: 実行中アプリの Menu そのものを main 側で観測する。修正前は Electron 既定
-  // メニュー（File/Edit/View/Window/Help — reload・ページズーム・DevTools・Ctrl+W を含む）が
-  // 入っており、このテストは失敗する（実測確認済み）。
+  // #1 実行中のアプリの Menu そのものを main の側で読む。Electron の既定のメニュー（File/Edit/View/Window/Help。
+  // reload・ページのズーム・DevTools・Ctrl+W を含む）が入っていれば失敗する。
   test('起動後のアプリケーションメニューに reload / ページズーム / DevTools / 閉鎖 が存在しない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -156,8 +146,8 @@ test.describe('Electron 既定アプリケーションメニューの無効化',
     }
   });
 
-  // #3 決定的な検証: Ctrl+= / Ctrl+- のハンドラ結線。修正前は menu.ts に chord 宣言だけが
-  // あってハンドラが無く、押しても・メニュー行を押しても data-zoom は動かなかった。
+  // #3 Ctrl+= / Ctrl+- のハンドラの結線。chord の宣言だけがあってハンドラが無いと、押しても、メニューの行を
+  // 押しても、data-zoom は動かない。
   test('Ctrl+= / Ctrl+- は MAP ズームを変える（メニュー行と同一挙動）', async () => {
     const { app, page } = await launchApp();
     try {
@@ -178,7 +168,7 @@ test.describe('Electron 既定アプリケーションメニューの無効化',
       // メニューは '=' を '+' として表示する（Ctrl++）。ユーザーが素直にそれを打つと
       // shift が乗る（Playwright/US 配列では key='+'）。JIS 配列では '=' 自体が Shift+「-」
       // なので **shift 無しの Ctrl+= は原理的に発生し得ず**、この経路が拡大の唯一の導線。
-      // menu.ts の shift 別名が無いと未登録=無反応（unit で赤を実測）.
+      // menu.ts の shift 別名が無いと未登録=無反応.
       await page.keyboard.press('Control+Shift+=');
       await expect.poll(async () => mapZoom(page)).toBeGreaterThan(boot);
       expect(await mapZoom(page)).toBeCloseTo(zoomedIn, 6);
@@ -218,8 +208,7 @@ test.describe('Electron 既定アプリケーションメニューの無効化',
   test('入力欄で Ctrl+C / Ctrl+V / Ctrl+X が生きている（クリップボード退行なし）', async () => {
     const { app, page } = await launchApp();
     try {
-      // 起動直後から操作できる実際のテキスト入力欄: **地物一覧の絞り込み欄**。増分 4 で「地物を
-      // 検索」の独立モーダルをやめたので、ここを代表として使うようにした（E-6）。
+      // 起動直後から操作できるテキスト入力欄として、地物一覧の絞り込み欄を使う。
       const input = page.getByTestId('unified-list-filter');
       await expect(input).toBeVisible();
 

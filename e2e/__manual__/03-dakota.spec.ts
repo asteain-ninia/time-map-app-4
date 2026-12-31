@@ -1,25 +1,8 @@
 // マニュアルの見本 03「ダコタ準州の分割（1889 年）」の録画。型は見本 01（`01-czechoslovakia.spec.ts`）を写した。
 //
-// 録り直しは 2 行（下絵や `manual/samples/03-dakota/sample.json` を替えた後も同じ。始まりのファイルは
-// 録るたびに生成器で作り直す）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/03-dakota.spec.ts
-// 見直し用の 2 秒おきの静止画も欲しければ、2 行目の前に `MANUAL_STILLS=1` を付ける。
-// 出力は `manual/dist/videos/03-dakota.webm` と、動画の記録 `03-dakota.json`（録画したコミット・日時・
-// 操作ごとの時刻）、前後のファイル `manual/out/03-dakota.gimoza` と `03-dakota-after.gimoza`。
-// サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 //
-// 筋書き（`manual/samples/03-dakota/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを作って一時の置き場で開き、1888 年を表示し、地図をアメリカ合衆国
-//         （ダコタ準州とまわりの 3 州）に寄せ、鍵を開け、一覧を縮める。
-//   録画: ［深さ ▾］で深さを 1 にして 4 つの州を分けて見せる → 地図でダコタ準州を選び 1888 年の値を見せる
-//         → 年の欄と［月日 ▾］で 1889 年 11 月 2 日へ → ［✂ 分割］→ ダコタ準州 → モンタナの中とミネソタの中の 2 点 →
-//         ［分断線を確定］→ 板で南の片が引き継ぐのを見せて［引き継ぎ先を確定］→ 新しい北の片に
-//         名前「ノースダコタ」・種別「州」で［保存］→ ［✦ 選択］で南の片 → 名前「サウスダコタ」・種別「州」
-//         →［1889年11月2日の錨を上書き保存］→ 1888 年と 1889 年の 11 月 2 日を行き来 → ファイル → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、筋書きの「保存したファイルで確かめること」の 8 つ
-//         （食い違い 0・形の検査 0、地物 6 つ、元の地物の錨と値、ノースダコタ、合衆国の下位領域、
-//         切り口の頂点の共有と三つ角からの距離、北の片の面積の比、1888 年が始まりのファイルと同じ）。
+// 筋書きは `manual/samples/03-dakota/scenario.md`。
 
 import { expect, type Page } from '@playwright/test';
 
@@ -143,9 +126,6 @@ recordScenario(SAMPLE_ID, {
     const parentValue = page.getByTestId('parent-value');
     const saveButton = page.getByTestId('save-button');
     const row = (id: string) => page.getByTestId(`feature-list-item-${id}`);
-
-    // 操作の名前（`label`）は動画の記録（`03-dakota.json`）に残り、見本のページ
-    // （`manual/samples/03-dakota/page.json`）の手順の時刻はそこから取る。
 
     // 1. 1888 年の姿。深さ 0 では、アメリカ合衆国の下の 4 つが 1 つの灰色の面に見える。
     //    ［深さ ▾］の［＋］で深さを 1 にして、ダコタ準州とまわりの 3 州を分けて見せる。
@@ -330,7 +310,6 @@ recordScenario(SAMPLE_ID, {
     expect(historicalShapeProblems(pristine, saved, BEFORE), `${whenText(BEFORE)}の姿が始まりのファイルと同じ（共有境の細分のみ許す）`).toEqual([]);
     expect(ringsOf(featureAtTime(saved, BEFORE, DAKOTA))).toHaveLength(1);
   },
-  // 通った回だけ、前後のファイルを manual/out/03-dakota.gimoza と 03-dakota-after.gimoza に写す。
   publish: (files) => {
     publishSampleFiles(files, SAMPLE_ID);
   },

@@ -1,8 +1,6 @@
-// 増分 8E — G-10（FR-04）: 2:1 でない画像を背景地図に差し替えようとすると、補正の提案が出る。
+// G-10（FR-04）: 2:1 でない画像を背景地図に差し替えようとすると、補正の提案が出る。
 //
-// 地図は正距円筒（横が縦の 2 倍＝2:1）で描くので、2:1 でない画像をそのまま使うと引き伸ばされて
-// 歪む。これまでは黙って採用していた（現状分析 §6.2 の G-10）。完了の定義:
-// 「3:2 の画像を背景に差し替えようとすると補正の提案が出る」。
+// 地図は正距円筒（横が縦の 2 倍＝2:1）で描くので、2:1 でない画像をそのまま使うと引き伸ばされて歪む。
 //
 // 画像の選択はネイティブのダイアログなので、main 側の `dialog.showOpenDialog` をこの
 // テストの間だけ差し替えて、書き出した PNG を選ばせる（アプリのコードは変えない）。
@@ -56,7 +54,7 @@ test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
         'この画像の縦横比は 3:2 です。2:1 に補正しますか、このまま使用しますか。',
       );
       await expect(page.getByTestId('basemap-aspect-keep')).toBeVisible();
-      // 補正すると地図の上で絵がずれることを言う（増分 8E の手直し。反証 2-4）。
+      // 補正すると地図の上で絵がずれることを言う。
       await expect(page.getByTestId('basemap-aspect-shift')).toHaveText(
         '余白を追加するため、画像は横方向に縮んで見え、地図の端の地物と位置が合わなくなることがあります。',
       );
@@ -65,7 +63,7 @@ test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
       await expect(page.getByTestId('statusbar-result')).toContainText('2:1 に補正済み');
 
       // 保存したファイルの背景地図は 400×200（縦はそのまま、横に余白を足して 2:1）。
-      // 選んだ画像は設定の［保存］で差し替わる（バグ狩り 2026-11-08-4 の 1-4）。
+      // 選んだ画像は設定の［保存］で差し替わる。
       await page.getByTestId('settings-save').click();
       await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
       await page.keyboard.press('Control+s');
@@ -74,7 +72,7 @@ test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
       const image = first['assets/basemap.img'];
       expect(image).toBeDefined();
 
-      // **画像の中身** を見る（増分 8E の手直し。GPT 重 2）: 元の絵は横の真ん中（左右 50px ずつ
+      // 画像の中身を見る: 元の絵は横の真ん中（左右 50px ずつ
       // ずらした位置）にそのまま載り、左上の赤い印も向きも保たれ、足した余白は透明。
       const RED = [255, 0, 0, 255];
       const BLUE = [0x33, 0x66, 0xaa, 255];
@@ -99,7 +97,7 @@ test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
       expect(baseMapFirst).toBeDefined();
       expect(await loadProject(page, target)).toBe('loaded');
       rmSync(target);
-      // 開き直した直後は変更が無いので、上書き保存は書き込まない（バグ狩り 2026-11-08-3 の 1-5）。
+      // 開き直した直後は変更が無いので、上書き保存は書き込まない。
       // 名前を付けて保存で同じ保存先へ書き直す。
       await page.keyboard.press('Control+Shift+s');
       await expect.poll(() => existsSync(target), { timeout: 15_000 }).toBe(true);
