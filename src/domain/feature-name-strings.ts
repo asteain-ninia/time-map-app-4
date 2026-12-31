@@ -26,15 +26,10 @@ export const PARTICIPANT_KIND_TEXT = {
   unknownKind: '地物',
 } as const;
 
-const unnamedForKind = (kindWord: string): string =>
-  kindWord === PARTICIPANT_KIND_TEXT.kindPoint || kindWord === PARTICIPANT_KIND_TEXT.kindLine
-    ? `名前のない${kindWord}`
-    : FEATURE_NAME_TEXT.unnamedFeature;
-
 /** 重なり解決・読み込み修復で使う地物の呼び名。 */
 export const PARTICIPANT_NAME_STRINGS = {
   unnamedWithYear: (kindWord: string, createdLabel: string): string =>
-    `${unnamedForKind(kindWord)}（${createdLabel}に作成）`,
-  unnamed: unnamedForKind,
+    `名前のない${kindWord}（${createdLabel}に作成）`,
+  unnamed: (kindWord: string): string => `名前のない${kindWord}`,
   namedWithYear: (name: string, createdLabel: string): string => `${name}（${createdLabel}に作成）`,
 } as const;

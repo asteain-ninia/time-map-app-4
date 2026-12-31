@@ -23,7 +23,6 @@ import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
 
 import { createdAtOf, featureCallName, participantDisplayName } from './participant-name';
-import { PARTICIPANT_NAME_STRINGS } from './strings';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -108,10 +107,8 @@ describe('participantDisplayName — 内部 ID を出さない（N-18）', () =>
     expect(participantDisplayName(agg, undefined)).toBe('名前のない地物');
   });
 
-  it('種別不明、面という古い呼び方、名前のある同名の地物も共通の表を使う', () => {
+  it('種別不明、名前のある同名の地物も共通の表を使う', () => {
     expect(featureCallName(null, '地物', undefined)).toBe('名前のない地物');
-    expect(PARTICIPANT_NAME_STRINGS.unnamed('面')).toBe('名前のない地物');
-    expect(PARTICIPANT_NAME_STRINGS.unnamedWithYear('面', '1200年')).toBe('名前のない地物（1200年に作成）');
     expect(featureCallName('国', '地物', '1200年', true)).toBe('国（1200年に作成）');
   });
 
