@@ -14,7 +14,6 @@ import {
   ledgerWindow,
   type LedgerFeature,
 } from '../discovery/index';
-import type { DomainFeatureKind } from '../discovery/index';
 
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
 
@@ -68,7 +67,7 @@ export function ParentTreePicker(props: ParentTreePickerProps): JSX.Element {
       features.map((f) => ({
         id: f.id,
         name: featureDisplayName(f),
-        kind: f.kind as DomainFeatureKind,
+        kind: f.kind,
         kindLabel: f.kindLabel ?? '',
         parentId: f.parentId ?? null,
         color: f.color.fillColor,

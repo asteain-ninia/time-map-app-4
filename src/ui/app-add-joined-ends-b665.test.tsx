@@ -1,7 +1,4 @@
-// B665: 地図の左右の端まで描いた面は、一周の輪郭に書き直して記録し、そのことを知らせる。地図でのクリックから保存までを通す。
-//
-//   npx vitest run src/ui/app-add-joined-ends-b665.test.tsx
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FEATURE_KIND } from '../domain/feature';
@@ -20,7 +17,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

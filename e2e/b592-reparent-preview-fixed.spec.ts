@@ -1,9 +1,9 @@
 // B592: 所属変更の確認画面で、何が起きるかの説明が確定ボタンのすぐ上から動かないことを実際のサイズで確かめる。
-// 上位領域の一覧が出ていても、1366×768 のウィンドウではスクロールせずに説明を読める。800×600 でも確定ボタンと
-// 一覧の行を押せる。jsdom は寸法を測れないので、CSS の宣言の検査（`src/ui/reparent/reparent-layout.test.tsx`）
+// 上位領域の一覧が出ていても、1366×768 と 800×600 のウィンドウではスクロールせずに説明を読み、
+// 確定ボタンと一覧の行を押せる。jsdom は寸法を測れないので、CSS の宣言の検査（`src/ui/reparent/reparent-layout.test.tsx`）
 // とは別に実際のウィンドウで測る。
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 
@@ -33,7 +33,42 @@ function writeProject(): string {
 
 /** 巻き取る器の中で、要素の全体が見えている範囲にあるか。 */
 const wholeInside = (inner: EdgeBox, outer: EdgeBox): boolean =>
-  inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5;
+  inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5 &&
+  inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
+
+/** 説明欄自体に巻き取りがなく、全行と確定ボタンの四辺が画面内にあることを調べる。 */
+async function checkSummary(page: Page, dialog: Locator, preview: Locator): Promise<EdgeBox> {
+  const confirm = dialog.getByTestId('reparent-options-confirm');
+  // 試す処理が終わり、説明が揃ってから寸法を読む（短い計算中の説明だけで通さない）。
+  await expect(confirm).not.toHaveAttribute('aria-busy', 'true');
+  await expect(confirm).toBeEnabled();
+  const viewport = await page.evaluate(() => ({ top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth }));
+  const frame = await boxOf(dialog);
+  expect(wholeInside(frame, viewport)).toBe(true);
+  for (const el of [dialog, preview]) {
+    const scroll = await el.evaluate((node) => ({
+      x: node.scrollLeft, y: node.scrollTop,
+      overflowX: node.scrollWidth - node.clientWidth, overflowY: node.scrollHeight - node.clientHeight,
+    }));
+    expect(scroll.x).toBe(0);
+    expect(scroll.y).toBe(0);
+    expect(scroll.overflowX).toBeLessThanOrEqual(1);
+    expect(scroll.overflowY).toBeLessThanOrEqual(1);
+  }
+  const summary = await boxOf(preview);
+  expect(wholeInside(summary, frame)).toBe(true);
+  const lines = preview.locator('li');
+  expect(await lines.count()).toBeGreaterThan(0);
+  for (const line of await lines.all()) {
+    expect(wholeInside(await boxOf(line), summary)).toBe(true);
+    expect(await frontAtCenter(line)).toBe(true);
+  }
+  const button = await boxOf(confirm);
+  expect(wholeInside(button, frame)).toBe(true);
+  expect(summary.bottom).toBeLessThanOrEqual(button.top + 0.5);
+  expect(await frontAtCenter(confirm)).toBe(true);
+  return summary;
+}
 
 async function openDialogWithList(page: Page): Promise<void> {
   await page.getByTestId('feature-list-item-a').click();
@@ -60,24 +95,14 @@ test('B592: 1366×768 で上位領域の一覧が出ていても、説明は巻�
     const preview = page.getByTestId('reparent-preview');
     const footer = dialog.locator('.reparent-options-dialog__footer');
 
-    // 画面の全体も、説明の中も、巻き取りになっていない。
-    expect(await dialog.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
-    expect(await preview.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
-    expect(await dialog.evaluate((el) => el.scrollTop)).toBe(0);
-
-    // 説明は窓と画面の中にあり、最初の行も最後の行も手前に見えている。
-    const before = await boxOf(preview);
-    expect(wholeInside(before, await boxOf(dialog))).toBe(true);
-    expect(before.bottom).toBeLessThanOrEqual(768);
+    // 説明の全行と確定ボタンは、画面全体・説明欄のどちらも巻き取らずに見えている。
     await expect(preview).toContainText('国c');
-    expect(await frontAtCenter(preview.locator('li').first())).toBe(true);
-    expect(await frontAtCenter(preview.locator('li').last())).toBe(true);
+    const before = await checkSummary(page, dialog, preview);
 
     // 説明は確定の列のすぐ上にあり、重ならない。
     const foot = await boxOf(footer);
     expect(before.bottom).toBeLessThanOrEqual(foot.top + 0.5);
     expect(foot.top - before.bottom).toBeLessThanOrEqual(24);
-    expect(await frontAtCenter(page.getByTestId('reparent-options-confirm'))).toBe(true);
 
     // 選ぶ部分が収まらない構成（新しい上位領域を別の上位領域の下に作成する）にして、選ぶ部分だけが
     // スクロールすることを確かめる。収まっていると、下の「巻き取っても動かない」は何も確かめない。
@@ -87,6 +112,7 @@ test('B592: 1366×768 で上位領域の一覧が出ていても、説明は巻�
     await expect(page.getByTestId('reparent-create-terminal-pick-item-c')).toBeVisible();
     expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
     expect(await dialog.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    await expect(dialog.getByTestId('reparent-options-confirm')).not.toHaveAttribute('aria-busy', 'true');
     const fixedPreview = await boxOf(preview);
     const fixedFooter = await boxOf(footer);
     expect(wholeInside(fixedPreview, await boxOf(dialog))).toBe(true);
@@ -106,7 +132,7 @@ test('B592: 1366×768 で上位領域の一覧が出ていても、説明は巻�
   }
 });
 
-test('B592: 800×600 でも、説明の最初の行が見え、確定と上位領域の一覧の行を押せる', async () => {
+test('B592: 800×600 でも、説明を巻き取らずに読め、確定と上位領域の一覧の行を押せる', async () => {
   const path = writeProject();
   const { app, page } = await launchApp();
   try {
@@ -120,14 +146,11 @@ test('B592: 800×600 でも、説明の最初の行が見え、確定と上位�
     const body = page.getByTestId('reparent-options-body');
     const preview = page.getByTestId('reparent-preview');
 
-    // 画面は窓の中に収まり、説明と確定は巻き取らずに見えている。
-    const frame = await boxOf(dialog);
-    expect(frame.top).toBeGreaterThanOrEqual(0);
-    expect(frame.bottom).toBeLessThanOrEqual(600);
-    expect(await dialog.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
-    expect(wholeInside(await boxOf(preview), frame)).toBe(true);
-    expect(await frontAtCenter(preview.locator('li').first())).toBe(true);
-    expect(await frontAtCenter(page.getByTestId('reparent-options-confirm'))).toBe(true);
+    // 説明の最初の行だけでなく、全行と確定ボタンの全体が見えている。
+    await expect(preview).toContainText('国c');
+    const before = await checkSummary(page, dialog, preview);
+    const confirm = dialog.getByTestId('reparent-options-confirm');
+    const buttonBefore = await boxOf(confirm);
 
     // この大きさでは選ぶ部分が入り切らず、選ぶ部分だけが巻き取りになっている。
     expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
@@ -137,10 +160,11 @@ test('B592: 800×600 でも、説明の最初の行が見え、確定と上位�
     const row = page.getByTestId('reparent-parent-existing-pick-item-d');
     await row.scrollIntoViewIfNeeded();
     expect(await frontAtCenter(row)).toBe(true);
+    expect(await checkSummary(page, dialog, preview)).toEqual(before);
+    expect(await boxOf(confirm)).toEqual(buttonBefore);
     await row.click();
     await expect(preview).toContainText('国d');
-    await expect(page.getByTestId('reparent-options-confirm')).toBeEnabled();
-    expect(await frontAtCenter(page.getByTestId('reparent-options-confirm'))).toBe(true);
+    await checkSummary(page, dialog, preview);
 
     await page.getByTestId('reparent-options-cancel').click();
     await expect(dialog).toHaveCount(0);

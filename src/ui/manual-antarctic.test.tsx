@@ -1,7 +1,4 @@
-// マニュアルの見本 22 と 06 のシナリオを、App を通して検証する。22 は極まで届く分断線での分割、06 は南緯 60 度の円の
-// 面と、重なりの解決・所属変更を扱う。22 の初期状態は `manual/samples/22-antarctic-claims/sample.json` から組む（元
-// データの層を使わない見本なので、取得が不要）。06 の大陸は小さく作る。地図の縮尺と実マウスの操作は録画で検証する。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import claims from '../../manual/samples/22-antarctic-claims/sample.json';
@@ -21,7 +18,7 @@ import { TIME_CHANGE_SOURCE } from './state/store';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const open = (definition: unknown): Promise<AppBench> =>
   mountApp(latestStore, buildSampleProject(parseSampleDefinition(definition), {}).project);
@@ -35,7 +32,6 @@ async function saveNew(app: AppBench, name: string): Promise<void> {
   await app.click('add-save');
 }
 
-/** その歴上点の面の、名前 → 西の端と東の端（経度。整数に丸める）。 */
 function zones(root: DomainProject, at: TimePoint): Record<string, readonly [number, number]> {
   const byId = verticesAt(root, at).byId;
   return Object.fromEntries(featuresAt(root, at).flatMap((f) => {
@@ -61,7 +57,6 @@ it('見本 22: 1940 年と 1946 年に、主張の重なる所の区画を極ま
   await app.click('option-depth-button');
   await moveToDate(app, CHILE);
   await app.click('mode-view');
-  // 歴上点・分断線の経度・残す側の経度・新しい片の名前（録画と同じ順）。
   for (const [at, lon, keep, name] of [
     [CHILE, -90, -120, 'チリ'],
     [CHILE, -53, -40, '英国・チリ'],
@@ -102,7 +97,6 @@ it('見本 22: 1940 年と 1946 年に、主張の重なる所の区画を極ま
   expect(zones(rootOf(app), ARGENTINA)).toEqual({
     ...unchanged, [none]: [-150, -90], チリ: [-90, -80], '英国・チリ': [-80, -74], '3 か国': [-74, -53], '英国・アルゼンチン': [-53, -25], [britain]: [-25, -20],
   });
-  // 新しい片も、範囲の全体を表す上位領域の下に入る。
   const leaves = featuresAt(rootOf(app), ARGENTINA).filter((f) => f.kind === FEATURE_KIND.Leaf);
   expect(new Set(leaves.map((f) => String(f.parentId)))).toEqual(new Set(['antarctic-region']));
   expectClean(rootOf(app));

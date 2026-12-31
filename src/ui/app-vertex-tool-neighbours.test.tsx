@@ -1,5 +1,4 @@
-// 「頂点」ツールで隣の面情報に関わる操作を、画面の配線を通して確かめる（FR-80・FR-28）。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -14,7 +13,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

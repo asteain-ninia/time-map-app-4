@@ -1,5 +1,4 @@
-// B981: 時間軸の上のホイール。横だけに回したホイールで表示範囲を拡大せず、Shift を押しながらなら回した向きへ動く。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { readRailObservation } from './e2e/rail-observation';
 import { buildEmptyProject } from './file-ops/save-context';
@@ -9,7 +8,7 @@ import { latestStore } from './fixtures-store-capture';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const view = () => {
   const { minYear, maxYear, spanDays } = readRailObservation()!.getRailView();
@@ -32,7 +31,6 @@ it('B981: 横だけのホイールでは拡大せず、Shift を押しながら�
   await wheel({ deltaX: 0, deltaY: 0, shiftKey: true });
   expect(view()).toEqual(start);
 
-  // Shift を押しながら右へ回すと新しい年へ、左へ回すと古い年へ動く。縦に回したときと同じ量。
   await wheel({ deltaX: 100, deltaY: 0, shiftKey: true });
   const newer = view();
   expect(newer.minYear).toBeGreaterThan(start.minYear);

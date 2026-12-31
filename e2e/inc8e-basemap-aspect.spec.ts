@@ -37,7 +37,7 @@ function findKey(value: unknown, key: string): unknown {
   return undefined;
 }
 
-test.describe('増分 8E — G-10: 背景地図の縦横比', () => {
+test.describe('G-10: 背景地図の縦横比', () => {
   test('3:2 の画像に差し替えようとすると補正の提案が出て、補正すると 2:1 の画像で保存される', async () => {
     test.setTimeout(120_000);
     const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-basemap-aspect-'));

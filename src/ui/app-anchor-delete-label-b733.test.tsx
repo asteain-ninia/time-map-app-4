@@ -1,5 +1,4 @@
-// B733: 錨の削除は存続期間の保存ではない。実際の App の確定と履歴の文を固定する。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
@@ -12,7 +11,7 @@ import { COMMAND_ID } from './shell/commands';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const calendar = getCalendar('gregorian');
 const DELETE_DONE = '歴史の錨の削除を実行しました';

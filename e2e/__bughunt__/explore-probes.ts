@@ -12,6 +12,7 @@ import { expect, type Page } from '@playwright/test';
 
 import {
   armAddAreaTool,
+  activeFeature as readActiveFeature,
   armToolUnselected,
   commitSquareFaceRecording,
   leaveViewMode,
@@ -94,7 +95,7 @@ export function createExploration(shotPrefix: string) {
   }
 
   async function activeFeature(page: Page): Promise<string> {
-    const t = ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
+    const t = await readActiveFeature(page);
     if (/NaN|undefined|null|Infinity/.test(t)) {
       record('selection-malformed', `active-feature="${t}"`);
     }
@@ -175,8 +176,9 @@ export function createExploration(shotPrefix: string) {
     cy: number,
     half: number,
     parentIndex?: number,
+    closeConflictIfOpen: (page: Page) => Promise<unknown> = handleConflictModalIfPresent,
   ): Promise<string> {
-    await commitSquareFaceRecording(page, record, cx, cy, half, parentIndex, handleConflictModalIfPresent);
+    await commitSquareFaceRecording(page, record, cx, cy, half, parentIndex, closeConflictIfOpen);
     return activeFeature(page);
   }
 

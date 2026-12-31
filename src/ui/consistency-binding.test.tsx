@@ -3,6 +3,7 @@
 //   - ルートは処理を始めた時に読む。確定したコマンドは、ルートを入れ替えて取り消しでも元に戻る
 //   - 全部の年からの削除・存続期間の編集のコマンドも、ここで組み立てて実行する
 
+import { immediateSteps } from '../test-support/immediate-steps';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -146,7 +147,7 @@ describe('createLiveAddBinding', () => {
     }
   });
 
-  // 重なりの解決の画面は、名前の空の面にも代わりの呼び名（「名前のない面（1000年に作成）」）を出す。空のままだと
+  // 重なりの解決の画面は、名前の空の面にも代わりの呼び名（「名前のない地物（1000年に作成）」）を出す。空のままだと
   // 「優先: 」「／」だけになって区別がつかず、内部の id は利用者の手がかりにならない（設計書 §H.1）。2 件が同じ
   // 呼び名になりうるのは、画面の色見本（地図の塗りの色）で見分ける。
   it('conflict display names are never blank and never the internal id when the name is EMPTY (FR-62 / N-18)', () => {
@@ -175,8 +176,8 @@ describe('createLiveAddBinding', () => {
     expect(conflict.a.displayName.trim().length).toBeGreaterThan(0);
     expect(conflict.b.displayName.trim().length).toBeGreaterThan(0);
     expect([conflict.a.displayName, conflict.b.displayName]).toEqual([
-      '名前のない面（1000年に作成）',
-      '名前のない面（1000年に作成）',
+      '名前のない地物（1000年に作成）',
+      '名前のない地物（1000年に作成）',
     ]);
     expect(`${conflict.a.displayName}${conflict.b.displayName}`).not.toMatch(/f-[ab]/);
   });
@@ -573,7 +574,7 @@ describe('makeCommand — deleted set is filled from the history delta (ring-edi
       snapshot: snapshotForDeletedFeature(seed.feature.id),
       anchorTime: timePointYear(1000),
       current: root,
-      ports: binding.ports,
+      ports: { ...binding.ports, applyResolutionSteps: immediateSteps(() => { return undefined; }) },
     });
     expect(outcome.kind).toBe(RELEASE_OUTCOME.Processed);
     if (outcome.kind !== RELEASE_OUTCOME.Processed) return;

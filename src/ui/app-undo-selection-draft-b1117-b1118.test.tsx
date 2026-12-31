@@ -1,6 +1,4 @@
-// やり直しによる選択の昇格と、設定の取り消し・やり直しで右の欄が失われる場合。
-// 実際の App の操作を通し、ストアは観測だけに使う。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -16,7 +14,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

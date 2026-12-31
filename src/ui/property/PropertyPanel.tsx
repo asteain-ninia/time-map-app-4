@@ -250,7 +250,6 @@ const EMPTY_VALUES: PropertyEditValues = {
   kindLabel: '',
   referenceName: '',
   detailDocument: '',
-  autoColorEnabled: false,
   fillColor: '',
   fillOpacity: 1,
   selectedColor: '',
@@ -659,16 +658,6 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     };
   }, [feature, governing, editPlan.editTime, draft.values, calendar, dirty, existenceIndex]);
 
-  const saveEffect = useMemo(
-    () =>
-      saveEffectOf(
-        editPlan,
-        carryPreview.targets.map((e) => formatTimePoint(e.start)),
-        carryPreview.divergesAt === null ? null : formatTimePoint(carryPreview.divergesAt),
-      ),
-    [editPlan, carryPreview],
-  );
-
   // 値が同じだと保存しても何も起きないので、ボタンを押せなくし、代わりにできることを出す。
   const valuesChanged = feature !== null && !isNoOpEdit(feature, draft.values);
   const intervalReading = useMemo<IntervalReading>(
@@ -686,14 +675,35 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   );
   // 入力した年ではなく、保存した結果を表示する。連続する期間の途中の終わりを外しても、存在する
   // 期間は変わらないことがある。
-  const intervalEffect = useMemo(() => {
-    const change = intervalReading.intents.length === 0
+  const intervalChange = useMemo(
+    () => intervalReading.intents.length === 0
       ? null
-      : (anchorIntervalDispatch?.describeIntervalChange?.(intervalReading.intents) ?? null);
-    return change === null
-      ? null
-      : PROPERTY_STRINGS.saveIntervalEffect(existenceLabelOf([change.before]) ?? '', existenceLabelOf([change.after]) ?? '');
-  }, [intervalReading.intents, anchorIntervalDispatch]);
+      : (anchorIntervalDispatch?.describeIntervalChange?.(intervalReading.intents) ?? null),
+    [intervalReading.intents, anchorIntervalDispatch],
+  );
+  const intervalEffect = intervalChange === null
+    ? null
+    : PROPERTY_STRINGS.saveIntervalEffect(
+        existenceLabelOf([intervalChange.before]) ?? '', existenceLabelOf([intervalChange.after]) ?? '',
+      );
+  // 表示中の日に歴史の錨が無いときは、存続期間を変更してから名前などを書き込む。
+  const savePlan = useMemo(() => {
+    if (!valuesChanged || intervalChange === null || editPlan.kind !== EDIT_PLAN_KIND.NewAnchor) return editPlan;
+    return decideEditPlan({
+      currentTime, calendar, series: intervalChange.series, featurePresent: true,
+      snapshotSize: governing?.effectiveSize ?? null,
+      viewOnly: !canEdit(mode),
+    });
+  }, [valuesChanged, intervalChange, editPlan, currentTime, calendar, governing, mode]);
+  const saveEffect = useMemo(
+    () =>
+      saveEffectOf(
+        savePlan,
+        carryPreview.targets.map((e) => formatTimePoint(e.start)),
+        carryPreview.divergesAt === null ? null : formatTimePoint(carryPreview.divergesAt),
+      ),
+    [savePlan, carryPreview],
+  );
   // 存続期間だけの保存は見ている年に何も書かないので、地物の存在しない年でもできる。
   const intervalOnly = intervalReading.changed && !valuesChanged;
   const savable = editPlan.savable || intervalOnly;
@@ -1303,10 +1313,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
               <div
                 className="property-panel__badge"
                 data-testid="edit-time-badge"
-                data-plan={editPlan.kind}
+                data-plan={savePlan.kind}
               >
                 <span className="property-panel__badge-time" data-testid="edit-time-badge-time">
-                  {editPlan.badgeTime}
+                  {savePlan.badgeTime}
                 </span>
                 <span className="property-panel__badge-sep" aria-hidden="true">
                   {EDIT_PLAN_STRINGS.badgeSeparator}
@@ -1314,9 +1324,9 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
                 <span
                   className="property-panel__badge-note"
                   data-testid="edit-time-badge-note"
-                  title={editPlan.badgeNote}
+                  title={savePlan.badgeNote}
                 >
-                  {editPlan.badgeNote}
+                  {savePlan.badgeNote}
                 </span>
               </div>
             </div>

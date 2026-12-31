@@ -3,7 +3,8 @@
 // (min=max year, FPS 0/1/60/61, equator 0/negative, opacity bounds) are covered
 // (開発ガイド 1.9 境界網羅).
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import { uiProjectSettingsSchema } from '../../domain/persistence/schema';
 
 import {
   DEFAULT_APP_SETTINGS,
@@ -45,6 +46,15 @@ describe('defaults factory (受け入れ基準 4 / 5: 単一の真実源)', () =
     // spec value (U38.md 行37・68・114・166・194, FR-66).
     expect(DEFAULT_PROJECT_SETTINGS.timelineMinYear).toBe(0);
     expect(DEFAULT_PROJECT_SETTINGS.timelineMaxYear).toBe(10000);
+  });
+
+  it('プロジェクト設定の型と既定値は保存のスキーマを正とし、項目と色の配列を読み取り専用にする', () => {
+    const parsed = uiProjectSettingsSchema.parse(DEFAULT_PROJECT_SETTINGS);
+    expect(parsed).toEqual(DEFAULT_PROJECT_SETTINGS);
+    expect(Object.isFrozen(parsed)).toBe(false);
+    expect(Object.isFrozen(parsed.customPalette)).toBe(false);
+    expectTypeOf<Pick<ProjectSettings, 'projectName'>>().toEqualTypeOf<{ readonly projectName: string }>();
+    expectTypeOf<ProjectSettings['customPalette']>().toEqualTypeOf<readonly string[]>();
   });
 
   it('app defaults are snap 50px and 60 FPS (FR-110)', () => {

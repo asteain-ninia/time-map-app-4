@@ -1,7 +1,3 @@
-// 集約地物を［動かす］で引いた確定の、記録の置き場と後の年の引き継ぎ（所有者の裁定 2026-11-01）。
-//
-//   npx vitest run src/domain/editing/apply-proposal.aggregate-move.test.ts
-
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../anchor';
@@ -252,7 +248,7 @@ describe('集約地物を動かす確定', () => {
   });
 });
 
-describe('後の年の引き継ぎは、同じ頂点の座標を履歴の間で食い違わせない（GPT 審査の指摘）', () => {
+describe('新しい年の引き継ぎは、同じ頂点の座標を履歴の間で食い違わせない', () => {
   const divergence = (root: DomainProject) =>
     checkConsistency(root, calendar).inconsistencies.filter(
       (i) => i.kind === INCONSISTENCY.VertexCoordinateDivergence,

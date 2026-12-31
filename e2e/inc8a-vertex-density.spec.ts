@@ -31,8 +31,9 @@ import {
   worldToClient,
   type WorldPos,
   activeFeature,
+  activeVertex,
 } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 import { primitiveCounts } from './map-observations';
 
 const key = (p: WorldPos): string => `${p.lon.toFixed(9)},${p.lat.toFixed(9)}`;
@@ -71,7 +72,7 @@ async function grabTargetedVertex(
     await expect(page.getByTestId('app-active-vertex')).toHaveText(expectedId);
   } else {
     await expect(page.getByTestId('app-active-vertex')).toHaveText(/\S/);
-    expectedId = ((await page.getByTestId('app-active-vertex').textContent()) ?? '').trim();
+    expectedId = await activeVertex(page);
     const p = (await committedVertices(page, featureId)).get(expectedId);
     expect(p, 'クリックで選ばれた頂点が、選んでいる地物に無い').toBeDefined();
     expect(key(p!)).toBe(key(target));
@@ -150,7 +151,7 @@ async function setVertexMarkerCap(page: Page, cap: number): Promise<void> {
   await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
 }
 
-test.describe('増分 8A — 頂点の候補一覧・理由と［拡大］・矩形の枠・辺の中点', () => {
+test.describe('頂点の候補一覧・理由と［拡大］・矩形の枠・辺の中点', () => {
   test('候補一覧の行は「頂点 #…（座標）」で、選んだ頂点が次のドラッグで掴まれる', async () => {
     const { app, page } = await launchApp();
     try {
@@ -296,7 +297,7 @@ async function pickFromTinySquare(page: Page, pickIndex = 0) {
   return { featureId, x, others, committed, at };
 }
 
-test.describe('増分 8A の手直し — 一覧から選んだ頂点の優先は直後の左ドラッグ 1 回だけ（反証 重 3）', () => {
+test.describe('一覧から選んだ頂点の優先は直後の左ドラッグ 1 回だけ（反証 重 3）', () => {
   test('X を一覧で選んだまま、隣の Y の真上を右クリックして「頂点を削除」すると、消えるのは Y', async () => {
     const { app, page } = await launchApp();
     try {
@@ -403,7 +404,7 @@ test.describe('増分 8A の手直し — 一覧から選んだ頂点の優先�
   });
 });
 
-test.describe('増分 8A の手直し — Escape・上限のズーム・一覧の止め方・行と地図の結びつき', () => {
+test.describe('Escape・上限のズーム・一覧の止め方・行と地図の結びつき', () => {
   test('頂点のドラッグ中に Escape を押すと元の位置へ戻り、離しても何も確定しない（V9）', async () => {
     const { app, page } = await launchApp();
     try {
@@ -413,7 +414,7 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
       const [vx, vy] = corners[0]!;
       await page.mouse.click(vx, vy);
       await expect(page.getByTestId('app-active-vertex')).toHaveText(/\S/);
-      const selected = ((await page.getByTestId('app-active-vertex').textContent()) ?? '').trim();
+      const selected = await activeVertex(page);
       const featureId = await activeFeature(page);
       const before = await committedVertices(page, featureId);
       const handlesBefore = (await vertexHandlePositions(page)).map(key).sort();
@@ -523,7 +524,7 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
   });
 });
 
-test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を狙う（V9）', () => {
+test.describe('実データ（デーレ界）の密度で頂点を狙う（V9）', () => {
   test.skip(
     !existsSync(canonicalPath),
     `実データが無い (${canonicalPath})。DERLE_TMAP_DIR で置き場を指定する`,
@@ -567,7 +568,7 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
       const cy = map.y + map.height / 2;
       const list = page.getByTestId('vertex-candidates');
       const vertexNow = async (): Promise<string> =>
-        ((await page.getByTestId('app-active-vertex').textContent()) ?? '').trim();
+        await activeVertex(page);
       const rowsNow = async (): Promise<string[]> =>
         list.locator('[data-testid^="vertex-candidate-v"]').evaluateAll((els) =>
           els.map((e) => e.getAttribute('data-testid') ?? ''),
@@ -631,7 +632,7 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
     });
   });
 
-  test('バアカ（601 頂点）: 全体表示のまま、候補一覧から選んだ頂点を掴める', async () => {
+  test('バアカ（600 頂点）: 全体表示のまま、候補一覧から選んだ頂点を掴める', async () => {
     test.setTimeout(180_000);
     await withRealData(async (page) => {
       await armVertexTool(page);
@@ -647,14 +648,14 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
     });
   });
 
-  test('領域01（2,230 頂点）: 全体表示では理由と［拡大］が出て、［拡大］のあと狙った頂点を掴める', async () => {
+  test('領域01（2,231 頂点）: 全体表示では理由と［拡大］が出て、［拡大］のあと狙った頂点を掴める', async () => {
     test.setTimeout(180_000);
     await withRealData(async (page) => {
       await armVertexTool(page);
       await selectByName(page, 'ヴィオニア大陸付近の領域01');
       await page.getByTestId('map-fit-all').click();
       const next = page.getByTestId('option-bar-next-step');
-      await expect(next).toContainText('頂点が 2,230 あり、上限 2,000 のため頂点の印を表示していません。拡大すると表示されます。');
+      await expect(next).toContainText('頂点が 2,231 あり、上限 2,000 のため頂点の印を表示していません。拡大すると表示されます。');
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(0);
       await page.getByTestId('option-bar-next-action-handle-cap-zoom').click();
       await expect.poll(async () => (await vertexHandlePositions(page)).length, {

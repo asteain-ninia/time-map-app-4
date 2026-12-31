@@ -1,7 +1,4 @@
-// 設定で時間軸の範囲を狭めて、いま見ている年が範囲の外へ出るとき、右サイドバーに未確定の入力があれば、設定を
-// 保存する前に設定画面内で確認する（B492 と同じ方針）。保存した後では範囲も年も決まっていて、［元の場所に
-// 戻る］を選べない。実際の App で確認する。差し替えるのは、追加の保存を途中で止めるためのタイマーだけ。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ProcessSteps } from '../domain/consistency';
@@ -45,7 +42,6 @@ vi.mock('./shell/process-progress', async (importActual) => {
 });
 
 afterEach(() => {
-  cleanup();
   harness.queued.length = 0;
   harness.holdSteps = false;
   vi.restoreAllMocks();
@@ -54,7 +50,6 @@ afterEach(() => {
 const TYPED = '編集中';
 const FULL_MAX = 10000;
 
-/** 1000 年から在る面「エー」を選び、`at` の年で鍵を開ける。`later` は「エー」の 2 つ目の歴史の錨の年月。 */
 async function mount(at: TimePoint, options: {
   readonly later?: TimePoint;
   readonly prepareApi?: (bench: AppBenchApi) => void;
@@ -101,14 +96,12 @@ async function saveMaxYear(app: AppBench, year: number): Promise<void> {
 
 const maxYear = (app: AppBench): number => app.store.getState().projectSettings.timelineMaxYear;
 
-/** 面の道具で、「エー」から離れた所に 3 点打つ。 */
 async function drawFace(app: AppBench): Promise<void> {
   await app.click('tool-add.area');
   for (const [x, y] of [[-40, 40], [-20, 40], [-20, 55]] as const) await app.tap('add-input-layer', x, y);
   expect(app.text('add-vertex-count')).toBe('3');
 }
 
-/** 面を描いて名前を打ち、［保存］が進んでいる途中で止める。 */
 async function holdAddSave(app: AppBench): Promise<void> {
   await drawFace(app);
   await app.click('add-complete');
@@ -118,7 +111,6 @@ async function holdAddSave(app: AppBench): Promise<void> {
   expect(app.has('add-save-busy')).toBe(true);
 }
 
-/** 止めてある追加の保存を最後まで進める。 */
 async function finishAddSave(app: AppBench): Promise<void> {
   for (let pass = 0; harness.queued.length > 0 && pass < 200; pass += 1) {
     act(() => harness.queued.shift()!());
@@ -271,7 +263,6 @@ describe('保存が断られたときは、右サイドバーの入力を捨て�
     await app.click('settings-drawing-discard');
     expect(app.has('settings-property-consent')).toBe(true);
     await finishAddSave(app);
-    // 新しい面へ選択が移ったので、入力を捨てるかの確認が設定の上に出る。先に答える。
     expect(app.has('draft-discard-confirm')).toBe(true);
     await app.click('draft-discard-confirm-cancel');
     await app.click('settings-property-discard');
@@ -282,7 +273,6 @@ describe('保存が断られたときは、右サイドバーの入力を捨て�
 });
 
 describe('設定を開いている間に確認が立ったら、設定の上に出て先に答えてもらう', () => {
-  /** 追加の保存の途中で設定を開き、`meanwhile` のあと保存を終わらせて、確認を立てる。 */
   async function confirmOverSettings(meanwhile: (app: AppBench) => Promise<void> = async () => {}): Promise<AppBench> {
     const app = await mount(timePointYear(1500));
     await typeName(app);

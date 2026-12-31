@@ -1,5 +1,4 @@
-// B1205: 地図と一覧の対象チェックは選択と別のものである（設計書 D.2/D.5）。
-import { act,cleanup,fireEvent,screen } from '@testing-library/react';
+import { act,fireEvent,screen } from '@testing-library/react';
 import { afterEach,describe,it,expect,vi } from 'vitest';
 import { fid,history,leafTile } from '../domain/deletion/fixtures';
 import { serialize } from '../domain/persistence';
@@ -10,7 +9,7 @@ import { PROPERTY_STRINGS } from './property/messages';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(()=>{cleanup();vi.restoreAllMocks();});
+afterEach(()=>{vi.restoreAllMocks();});
 async function mount():Promise<AppBench>{
  const histories=['a','b','c'].map((id,i)=>{const t=leafTile(id,-40+i*30,0,14,14);return history(id,[{year:1000,features:[withName(t.feature,id.toUpperCase())],vertices:t.vertices}]);});
  const app=await mountApp(latestStore,{...buildEmptyProject(),histories});

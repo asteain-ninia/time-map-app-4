@@ -1,7 +1,4 @@
-// B654: 形が残る頂点の削除が、同じ地物のより新しい年の歴史の錨にも反映されることを、画面の操作から
-// 確かめる（右サイドバーの保存で改名し、地図で頂点を押して Delete キーで削除する）。決まりは技術方針
-// §6.22。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -24,9 +21,7 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 
-
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -46,7 +41,6 @@ async function start(project: DomainProject = world()): Promise<AppBench> {
   return app;
 }
 
-/** その年の地物 a の「名前 座標の並び」。 */
 function shapeAt(app: AppBench, year: number): string {
   const root = app.store.getState().domain;
   const f = featureByIdAt(root, timePointYear(year), fid('a'));
@@ -69,7 +63,6 @@ async function renameAt(app: AppBench, year: number, name: string): Promise<void
   await app.click('save-button');
 }
 
-/** 「頂点」のツールで、地図の頂点を押して選び、Delete キーで削除して確認を通す。 */
 async function deleteVertexAt(app: AppBench, year: number, lon: number, lat: number): Promise<void> {
   await app.moveTo(year);
   if (app.text('app-active-tool') !== 'edit.vertex') await app.click('tool-edit.vertex');
@@ -79,7 +72,6 @@ async function deleteVertexAt(app: AppBench, year: number, lon: number, lat: num
   await app.click('vertex-delete-impact-confirm');
 }
 
-/** 状態行に出る、より新しい年の記録にも反映した知らせ。 */
 const carriedNotice = (from: number, to: number, count: number): string =>
   APP_STRINGS.vertexDeleteCarriedForward(formatTimePoint(timePointYear(from)), formatTimePoint(timePointYear(to)), count);
 
@@ -99,7 +91,6 @@ describe('頂点の削除は、より新しい年の歴史の錨にも効く（B
     expect(shapeAt(app, 1100)).toBe('エー 0,0 20,0 0,20');
     expect(shapeAt(app, 1299)).toBe('エー 0,0 20,0 0,20');
     expect(shapeAt(app, 1300)).toBe('後の名 0,0 20,0 0,20');
-    // 頂点の移動と同じ形で、どの年まで反映したかを状態行に表示する。
     expect(app.text('statusbar-result')).toContain(carriedNotice(1100, 1300, 1));
 
     await undo(app);
@@ -140,7 +131,6 @@ describe('頂点の削除は、より新しい年の歴史の錨にも効く（B
     const app = await start();
     await deleteVertexAt(app, 1100, 20, 20);
     expect(shapeAt(app, 1100)).toBe('エー 0,0 20,0 0,20');
-    // 反映した年を言う文は出ない（結果の文は年を含まない）。
     expect(app.text('statusbar-result')).not.toBe('');
     expect(app.text('statusbar-result')).not.toContain(formatTimePoint(timePointYear(1100)));
   });
@@ -182,7 +172,6 @@ describe('頂点の削除は、より新しい年の歴史の錨にも効く（B
     await app.key('Delete', { code: 'Delete' });
     await app.click('vertex-delete-impact-confirm');
 
-    // 重なりの全部の行で、編集した a を残す側に選んで［適用］を押す。
     expect(app.has('conflict-dialog')).toBe(true);
     for (const row of document.querySelectorAll('[data-testid^="conflict-row-"][data-state]')) {
       act(() => { fireEvent.click(row.querySelectorAll('input[data-testid^="policy-"]')[0]!); });
@@ -279,7 +268,6 @@ describe('飛び地がなくなる頂点の削除は、より新しい年に描�
     };
   }
 
-  /** その年の飛び地の頂点の数（無ければ 0）。 */
   const islandSize = (root: DomainProject, year: number): number => {
     const f = featureByIdAt(root, timePointYear(year), fid('a'));
     return f?.kind === 'leaf' ? (f.shape.rings[1]?.vertexIds.length ?? 0) : -1;
@@ -320,7 +308,6 @@ describe('飛び地がなくなる頂点の削除は、より新しい年に描�
     expect(sizes(app)).toEqual([4, 0, 0, 5, 4]);
     expect(checkConsistency(after, getCalendar('gregorian')).inconsistencies).toEqual([]);
 
-    // 保存して開き直す。保存の前の確認も、開くときの修復の確認も出ない。
     act(() => (document.activeElement as HTMLElement | null)?.blur());
     await app.key('s', { ctrlKey: true, code: 'KeyS' });
     await waitFor(() => expect(app.has('overwrite-confirm') || app.has('pre-save-confirm') || savedManifests.length === 1).toBe(true));

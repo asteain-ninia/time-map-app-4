@@ -1,7 +1,4 @@
-// Q103: Q102 の入口の列を、月日・深い所属・時間の飛び地・穴と飛び地・180 度の面に広げる。jsdom の
-// 実際の App と実際の ZIP の読み書きを使う。canvas・OS・IPC はテスト環境で置き換える。
-// GIMOZA_Q102_EXPLORE=1 を指定すると追加のシードも実行する。
-import { act, cleanup, fireEvent, screen, waitFor as waitForDom } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor as waitForDom } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
@@ -30,7 +27,7 @@ import { TIME_CHANGE_SOURCE } from './state/store';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 vi.setConfig({ testTimeout: 60_000 });
 const waitFor = <T,>(check: () => T | Promise<T>): Promise<T> => waitForDom(check, { timeout: 5000 });
 
@@ -206,7 +203,6 @@ async function operation(app: AppBench,op: Op,index:number): Promise<Outcome> {
       await openDetails(app,'anchor-interval-'+anchor,'anchor-interval-summary-'+anchor);
       if(kind==='day'){
         const undo=app.text('app-can-undo');
-        // FR-58: 同じ年の別の錨と同じ日には移せない。断られても入力を直して確定できる。
         await typeInto(app,'anchor-interval-start-'+anchor+'-month','7');
         await typeInto(app,'anchor-interval-start-'+anchor+'-day','15');
         await app.click('save-button');
@@ -363,8 +359,6 @@ function verifyAnchorScope(before: Manifest,after: Manifest,p: Proof): number {
       if(p.kind==='day'&&h.featureId===p.id&&e===own.entries[i-1]&&e.end!==null){
         // FR-58: 既存の終了が移動先より後なら、直前の錨の終了を新しい開始に縮める。
         if(compare(e.end,original!.start,cal)===0||compare(e.end,expected.start,cal)>0){
-          // 続いている終了は書かなくても次の開始まで有効になる。FR-58 はその有効な終了を定め、原則
-          // 1/2により、明記したものと空欄のものが同じ有効な終了であれば区別しない。
           expect(actual?.end===null||actual?.end!==undefined&&compare(actual.end,expected.start,cal)===0, '直前の有効終わり').toBe(true);
           allowed.end=actual!.end;
         }

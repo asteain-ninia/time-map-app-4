@@ -591,7 +591,6 @@ describe('§5.44 その年の上位領域は effectiveParentId で読む（B191�
     expect(finds(`const { parentId: p } = f;`)).toBe(1);
     expect(finds(`features.map(({ id, parentId }) => [id, parentId]);`)).toBe(1);
     expect(finds(`if (a.parentId !== b.parentId) {}`)).toBe(2);
-    // 審査（B191 の段階 1）が挙げた、前は見逃していた書き方。
     expect(finds(`const { 'parentId': p } = f;`)).toBe(1);
     expect(finds(`const { ['parentId']: p } = f;`)).toBe(1);
     expect(finds(`let p; ({ parentId: p } = f);`)).toBe(1);

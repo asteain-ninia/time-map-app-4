@@ -19,7 +19,6 @@ const c = createCoordinate;
 const ring = (points: readonly (readonly [number, number])[]): GeoRing =>
   points.map(([lon, lat]) => c(lon, lat));
 
-// 変異検査（2026-12-27）で、既存の検査では落ちなかった変異を落とすための検査。
 describe('predicates mutation gaps', () => {
   it('a one-vertex ring reports its vertex as boundary', () => {
     expect(pointInPolygon(c(1, 1), [[c(1, 1)]])).toBe(POINT_LOCATION.Boundary);

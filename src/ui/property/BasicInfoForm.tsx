@@ -100,7 +100,7 @@ export interface BasicInfoFormProps {
 /** 下書きから、見た目の欄の値を取り出す。色も透明度も同じ下書きに入れ、［保存］1 回で確定する。 */
 function styleValuesFromDraft(draft: PropertyEditValues): StyleValues {
   return {
-    autoColorEnabled: draft.autoColorEnabled,
+    ...(draft.autoColorEnabled === undefined ? {} : { autoColorEnabled: draft.autoColorEnabled }),
     fillColor: draft.fillColor,
     fillOpacity: draft.fillOpacity,
     selectedColor: draft.selectedColor,
@@ -377,9 +377,9 @@ export function BasicInfoForm(props: BasicInfoFormProps): JSX.Element {
             raw,
             props.autoColorWentManual ?? false,
           );
-          if (!next.autoColorEnabled) props.onAutoColorWentManual?.();
+          if (areaStyle && next.autoColorEnabled === false) props.onAutoColorWentManual?.();
           onChange({
-            autoColorEnabled: next.autoColorEnabled,
+            ...(areaStyle && next.autoColorEnabled !== undefined ? { autoColorEnabled: next.autoColorEnabled } : {}),
             fillColor: next.fillColor,
             fillOpacity: next.fillOpacity,
             selectedColor: next.selectedColor,

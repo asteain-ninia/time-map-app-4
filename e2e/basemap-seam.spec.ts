@@ -2,7 +2,7 @@
 //
 // 焼き付ける矩形が継ぎ目をまたぐ（中心経度 180 の表示など）ときに、180 より東の帯が海の下地のままにならない
 // （なると、陸の上の同じ面が、赤線の西で緑がかり、東で紫がかって見える）。実データの
-// `area-188`（経度 -180〜179.99、1 色）の上で、継ぎ目の両側の画素を比べる。
+// `area-187`（経度 -180〜180、1 色）の上で、継ぎ目の両側の画素を比べる。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,9 +12,9 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { samplePng } from './basemap-image-helpers';
 import { jumpToYear, launchApp, liveCamera, loadProject, worldToClient } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 
-/** 背景の絵も面も、継ぎ目の両側で同じ色の緯度（背景の陸 `#7fb86e` の上の `area-188`）。 */
+/** 背景の絵も面も、継ぎ目の両側で同じ色の緯度（背景の陸 `#7fb86e` の上の `area-187`）。 */
 const LAT = -84;
 
 /** 中心経度の前後 `offset` 度の画素の色（RGB）を返す。 */

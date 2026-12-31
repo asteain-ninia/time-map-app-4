@@ -2,6 +2,7 @@
 // 外れた所で押すと、その頂点は離した所へ動く。離した所が元の場所なら何も動いていないので、取り消しの 1 手も
 // 歴史の錨も作らない。どのドラッグ方法でも、日付変更線の上でも同じ。
 
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { describe, expect, it } from 'vitest';
 
 import { createAggregateFeature, createLineFeature, createPointFeature, type Feature } from '../../domain/feature';
@@ -66,7 +67,7 @@ function release(root: DomainRoot, target: DragTarget, start: WorldCoordinate, e
     anchorTime: Y(1000),
     snapshot: buildEditSnapshot(ctx, session),
     current: root,
-    ports: createLiveShapeEditBinding({ getRoot: () => root }, UI_COMMAND_LABEL.FeatureMove).ports,
+    ports: { ...createLiveShapeEditBinding({ getRoot: () => root }, UI_COMMAND_LABEL.FeatureMove).ports, applyResolutionSteps: immediateSteps(() => { return undefined; }) },
     movingRings: buildMovingRings(ctx, session),
   });
 }

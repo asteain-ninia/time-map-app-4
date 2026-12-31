@@ -1,8 +1,4 @@
-// B407 の残り: 閲覧専用のとき、Delete・F2・Shift+F が理由を表示せずに無視されないこと。元に戻す
-// （Ctrl+Z）・この年に歴史の錨を作成（Ctrl+K）は理由を表示していたが、この 3 つはコマンドの所有元が
-// 拒否時の通知先（onRefused）を公開していなかったため、何も表示されなかった。
-
-import { act, cleanup } from '@testing-library/react';
+import { act } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -18,7 +14,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

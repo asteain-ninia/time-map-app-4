@@ -11,8 +11,9 @@
 import { test, expect, type Page } from '@playwright/test';
 
 import {
+  activeFeature,
   armVertexTool,
-  clickClearOfStickyBars,
+  clickSidebarInFront,
   commitOneFace,
   committedVertices,
   enterAddMode,
@@ -52,8 +53,8 @@ test('1-3: 最初の錨を消す板は、次の錨の年から始まると言い
     await jumpToYear(page, 100);
     await page.getByTestId('sidebar-tab-properties').click();
     await openPropertySection(page, 'anchor-section');
-    await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').first());
-    await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-delete-"]:not([data-testid*="reason"])').first());
+    await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-summary-"]').first());
+    await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-delete-"]:not([data-testid*="reason"])').first());
     const gone = page.getByTestId('anchor-delete-impact-gone');
     await expect(gone).toContainText('最初の記録のため');
     await expect(gone).toContainText('2000年から始まり');
@@ -91,8 +92,8 @@ test('1-3: 2 本目の錨を消す板は、今までどおり 1 つ前の姿が�
 
     await page.getByTestId('sidebar-tab-properties').click();
     await openPropertySection(page, 'anchor-section');
-    await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-summary-"]').last());
-    await clickClearOfStickyBars(page.locator('[data-testid^="anchor-interval-delete-"]:not([data-testid*="reason"])').last());
+    await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-summary-"]').last());
+    await clickSidebarInFront(page.locator('[data-testid^="anchor-interval-delete-"]:not([data-testid*="reason"])').last());
     const gone = page.getByTestId('anchor-delete-impact-gone');
     await expect(gone).toContainText('1 つ前の記録の状態が継続します');
     await expect(gone).not.toContainText('最初の記録のため');
@@ -122,7 +123,7 @@ test('1-8: 線を 2 点未満にする板は、後の年の錨で再び現れる
     await page.getByTestId('add-name').fill('後の錨の線');
     await page.getByTestId('add-save').click();
     await expect(page.getByTestId('add-property-form')).toHaveCount(0);
-    const lineId = ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
+    const lineId = await activeFeature(page);
     expect(lineId).not.toBe('');
     await page.getByTestId('tool-edit.select').click();
 

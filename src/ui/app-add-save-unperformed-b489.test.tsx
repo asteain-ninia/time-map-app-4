@@ -1,7 +1,4 @@
-// B489（B446 の残り）: 追加の［保存］の進捗表示中に要求された操作を、保存が先に終わって実行しなかった場合、鍵・
-// 測量でも、保存が重なりの解決へ進んだ場合でも、一番下の行に表示する。実際の App と確定処理で確認する。差し
-// 替えるのは時計と描画の予約だけ（`app-process-progress.test.tsx` と同じ）。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes } from '../domain/attributes';
 import type { ProcessSteps } from '../domain/consistency';
@@ -27,7 +24,6 @@ vi.mock('./shell/process-progress', async (importActual) => {
 });
 
 afterEach(() => {
-  cleanup();
   harness.queued.length = 0;
   vi.restoreAllMocks();
 });

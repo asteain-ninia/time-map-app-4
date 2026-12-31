@@ -22,7 +22,7 @@ import {
   openDepthOptions,
   activeFeature,
 } from '../helpers';
-import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../../src/test-support/real-data-files';
 import { makeRecorder } from './findings';
 
 /**
@@ -63,7 +63,7 @@ async function scanMapGrid(page: Page): Promise<Set<string>> {
   return hits;
 }
 
-test.describe('増分 5 の探索 — 実データで全部の道具を順に持ち替える', () => {
+test.describe('探索: 実データで全部の道具を順に持ち替える', () => {
   test.skip(
     !existsSync(canonicalPath),
     `実データが無い (${canonicalPath})。DERLE_TMAP_DIR で置き場を指定する`,

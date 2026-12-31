@@ -1,5 +1,4 @@
-// B323とB324は同じ読み込み口で知らせ、修復の確認に混ぜない。
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { history, leafTile } from '../../domain/deletion/fixtures';
@@ -15,7 +14,7 @@ import { buildEmptyProject } from './save-context';
 vi.mock('../state/store', async (load) =>
   (await import('../fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 const mount = (p:DomainProject) => mountApp(latestStore, p);
 const brokenLabel = '壊れた領土の輪郭';
 const seamLabel = '共有頂点でつながっていない境界';

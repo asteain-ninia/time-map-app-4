@@ -1,6 +1,4 @@
-// B739: 先の削りで入れられなかった切り口が、後の削りで別番号になっていた。App の追加・頂点削除・
-// 重なりの画面・共有頂点の移動・ZIP の読み戻し・Undo/Redo を通して確認する。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fid, history } from '../domain/deletion/fixtures';
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
@@ -24,14 +22,13 @@ import { featureByIdAt, featuresAt, verticesAt } from './live-lookup';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 const CAL = getCalendar('gregorian');
 const root = (app: AppBench) => app.store.getState().domain;
 const rec = (app: AppBench) => serialize(root(app));
 type P = readonly [number, number];
 
 function otherHistories(): DomainProject['histories'] {
-  // 同座標の無関係な点と線も、同じ番号に寄せない（FR-30）。
   const c = createColorInfo(false, '#102030', '#405060', '#708090');
   const p = createVertex(asVertexId('v-unrelated-point'), { lon: 31, lat: 6.75 });
   const a = createVertex(asVertexId('v-unrelated-line-a'), { lon: 31, lat: 6.75 });
@@ -88,7 +85,6 @@ async function remove(app: AppBench, dd: string, child: string, year = 1200) {
   await app.key('Delete', { code: 'Delete' });
   if (app.has('vertex-delete-impact-confirm')) await app.click('vertex-delete-impact-confirm');
   await waitFor(() => expect(app.has('conflict-dialog') || root(app) !== before).toBe(true));
-  // 競合行の全てで州を優先する。元の入力と同じ確定入口を通す。
   for (let i = 0; i < 8 && app.has('conflict-dialog'); i++) {
     const radios = [...screen.getByTestId('conflict-dialog').querySelectorAll<HTMLInputElement>('input[type=radio][data-testid^="policy-"]')];
     const groups = new Map<string, HTMLInputElement[]>();

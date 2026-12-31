@@ -1,8 +1,4 @@
-// B665: 地図の左右の端まで描いた穴・飛び地は、一周の輪郭に書き直して記録し、そのことを知らせる。帯の形の穴は、一周の穴と、
-// その中の一周の飛び地になる。地図でのクリックから保存までを通す。
-//
-//   npx vitest run src/ui/app-ring-joined-ends-b665.test.tsx
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FEATURE_KIND } from '../domain/feature';
@@ -24,7 +20,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -50,7 +45,6 @@ async function open(faces: readonly Face[]): Promise<AppBench> {
   await app.click('mode-view');
   return app;
 }
-/** 国 A を `target` で選び、`points` を描いて確定する。 */
 async function drawRing(app: AppBench, target: LonLat, points: readonly LonLat[]): Promise<void> {
   await app.click('tool-edit.ring');
   for (const [lon, lat] of [target, ...points]) await app.tap('ring-edit-input-layer', lon, lat);
@@ -62,7 +56,6 @@ const ringsOf = (app: AppBench): readonly Ring[] => {
   if (found?.kind !== FEATURE_KIND.Leaf) throw new Error('A が面で無い');
   return found.shape.rings;
 };
-/** 足した輪。種類・極の側・親（足した輪は番号、もとの輪は id）・頂点の緯度と数。 */
 const addedTo = (app: AppBench, before: readonly Ring[]): string[] => {
   const added = ringsOf(app).filter((r) => !before.some((b) => b.id === r.id));
   return added.map((r) => {
@@ -187,7 +180,6 @@ describe('地図の左右の端まで描いた穴・飛び地（B665）', () => 
     expect(said()).toContain(APP_STRINGS.addedEndsJoined);
   });
 
-  /** Ctrl を押して（吸着を切って）クリックする。 */
   async function tapWithoutSnap(app: AppBench, [lon, lat]: LonLat): Promise<void> {
     const layer = screen.getByTestId('ring-edit-input-layer');
     const { screenToWorld } = (window as unknown as { __E2E__: { screenToWorld(x: number, y: number): { lon: number; lat: number } } }).__E2E__;

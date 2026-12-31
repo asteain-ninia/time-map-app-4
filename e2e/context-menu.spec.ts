@@ -4,19 +4,11 @@
 //
 // 追加と編集の手順は e2e/helpers.ts にある。
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 import { armVertexTool, commitOneFace, confirmVertexDelete, enterEditMode, launchApp } from './helpers';
 
-/** The live vertex-handle count of the ACTIVE feature (the __E2E__ render hook). */
-async function vertexHandleCount(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const hook = (window as unknown as {
-      __E2E__?: { getVertexHandlePositions(): readonly unknown[] };
-    }).__E2E__;
-    return hook ? hook.getVertexHandlePositions().length : -1;
-  });
-}
+import { vertexPositionCount } from './map-observations';
 
 test.describe('fr96 — 右クリックメニューの本結線（動的項目 + suspended ゲート）', () => {
   test('頂点右クリック →「頂点を削除」で頂点だけ消える（地物は残る）', async () => {
@@ -57,7 +49,7 @@ test.describe('fr96 — 右クリックメニューの本結線（動的項目 +
       await expect(page.getByTestId('app-active-vertex')).toHaveText('');
       // 描画観測: アクティブ地物の頂点ハンドルが 4 → 3（頂点が本当に消えた）。
       await expect
-        .poll(async () => vertexHandleCount(page), { timeout: 15_000 })
+        .poll(async () => vertexPositionCount(page), { timeout: 15_000 })
         .toBe(3);
     } finally {
       await app.close();

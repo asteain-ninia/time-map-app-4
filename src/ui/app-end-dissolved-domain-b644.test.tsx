@@ -1,7 +1,4 @@
-// 上位領域が終わった後に残った直轄領を、4 つの入口（右サイドバーのボタン・終了年の欄・地図の右クリック・時間軸の右クリック）から
-// 終了させても、同じ記録になる。直轄領に戻る年の手前までが終わり、戻る年からの直轄領は残る（要件定義書 原則 12。B644）。
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { aggregate, anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
@@ -20,7 +17,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

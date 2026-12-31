@@ -10,8 +10,6 @@
 // 保存はしない（正準のファイルを書き換える経路を通らない）。無ければ飛ばす。
 
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -34,20 +32,16 @@ import { timePointYear } from '../domain/time/time-point';
 import { createVertexStore, type Vertex } from '../domain/vertex';
 import { autoRepairOnLoad } from '../domain/persistence/repair';
 import { loadTmapBytes } from '../shell/io/load';
+import { canonicalPath } from '../test-support/real-data-files';
 
 import { previewAnchorIntervalForRoot } from './consistency-interval-binding';
 import { buildEndHereIntent } from './property/index';
 
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'derle-import');
-const realPath = join(dataDir, REAL_DATA_FILE);
 const calendar = getCalendar('gregorian');
 
 /** アプリの「開く」と同じく、下位領域の記録を下位領域ごとの歴史の錨へ揃えてから使う（B58）。 */
 function load(): DomainProject {
-  const res = loadTmapBytes(realPath, new Uint8Array(readFileSync(realPath)));
+  const res = loadTmapBytes(canonicalPath, new Uint8Array(readFileSync(canonicalPath)));
   if (!res.ok) throw new Error(`load failed: ${res.reason}`);
   return autoRepairOnLoad(manifestToProject(res.manifest), calendar).project;
 }
@@ -64,7 +58,7 @@ function at(p: DomainProject, year: number): { features: Feature[]; vertices: Ve
   return { features, vertices };
 }
 
-describe.skipIf(!existsSync(realPath))('実データ — 王国を終わらせても、1700 年に移した州の親はハルナ君主国のまま', () => {
+describe.skipIf(!existsSync(canonicalPath))('実データ — 王国を終わらせても、1700 年に移した州の親はハルナ君主国のまま', () => {
   it('領海01 を 1700 年にハルナ君主国へ → 王国を 1500 年で終わらせる', () => {
     const root = load();
     const w1700 = at(root, 1700);

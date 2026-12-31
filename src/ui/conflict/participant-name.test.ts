@@ -1,6 +1,6 @@
 // 増分 8E（N-18）: 重なり解決の呼び名は **内部 ID を決して出さない**。
 //
-// 名前があれば名前、空なら「名前のない面（1500年に作成）」。作成の年は、自分の歴史の錨のうち
+// 名前があれば名前、空なら「名前のない地物（1500年に作成）」。作成の年は、自分の歴史の錨のうち
 // その地物を載せたいちばん早い錨の開始。
 
 import { describe, expect, it } from 'vitest';
@@ -12,6 +12,7 @@ import {
   createAggregateFeature,
   createLeafFeature,
   createLineFeature,
+  createPointFeature,
   type Feature,
 } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../../domain/ids';
@@ -21,8 +22,7 @@ import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import { createVertexStore } from '../../domain/vertex';
 
-import { createdAtOf, participantDisplayName } from './participant-name';
-import { PARTICIPANT_NAME_STRINGS } from './strings';
+import { createdAtOf, featureCallName, participantDisplayName } from './participant-name';
 
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
@@ -61,27 +61,27 @@ describe('participantDisplayName — 内部 ID を出さない（N-18）', () =>
     );
   });
 
-  it('名前が空なら「名前のない面（1500年に作成）」で、id は含まない', () => {
+  it('名前が空なら「名前のない地物（1500年に作成）」で、id は含まない', () => {
     const label = participantDisplayName(leaf('f-5-4', ''), timePointYear(1500));
-    expect(label).toBe('名前のない面（1500年に作成）');
+    expect(label).toBe('名前のない地物（1500年に作成）');
     expect(label).not.toContain('f-5-4');
   });
 
   it('見えない文字だけの名前も「名前なし」と読む', () => {
     expect(participantDisplayName(leaf('f-1', '​ ​'), timePointYear(800))).toBe(
-      '名前のない面（800年に作成）',
+      '名前のない地物（800年に作成）',
     );
   });
 
   it('紀元前の年も同じ書き方で出す', () => {
     expect(participantDisplayName(leaf('f-1', ''), timePointYear(-300))).toBe(
-      '名前のない面（紀元前300年に作成）',
+      '名前のない地物（紀元前300年に作成）',
     );
   });
 
   it('作成の年が分からなければ年を添えない（id へは落とさない）', () => {
     expect(participantDisplayName(leaf('f-9', ''), undefined)).toBe(
-      PARTICIPANT_NAME_STRINGS.unnamed('面'),
+      '名前のない地物',
     );
   });
 
@@ -93,18 +93,28 @@ describe('participantDisplayName — 内部 ID を出さない（N-18）', () =>
       [asVertexId('a'), asVertexId('b')],
     );
     expect(participantDisplayName(line, timePointYear(10))).toBe('名前のない線（10年に作成）');
+    expect(participantDisplayName(line, undefined)).toBe('名前のない線');
+    const point = createPointFeature(asFeatureId('p-1'), createBasicAttributes('', 0, 0), pointLineColorOf(color), asVertexId('p'));
+    expect(participantDisplayName(point, timePointYear(10))).toBe('名前のない点（10年に作成）');
+    expect(participantDisplayName(point, undefined)).toBe('名前のない点');
     const agg = createAggregateFeature(
       asFeatureId('g-1'),
       createBasicAttributes('', 0, 0),
       color,
     );
-    // 集約地物も「面」と呼ぶ（取り込みで 8D の修復ダイアログの呼び方とそろえた。B83）。
-    expect(participantDisplayName(agg, timePointYear(10))).toBe('名前のない面（10年に作成）');
+    // 集約地物も「地物」と呼ぶ（取り込みで 8D の修復ダイアログの呼び方とそろえた。B83）。
+    expect(participantDisplayName(agg, timePointYear(10))).toBe('名前のない地物（10年に作成）');
+    expect(participantDisplayName(agg, undefined)).toBe('名前のない地物');
+  });
+
+  it('種別不明、名前のある同名の地物も共通の表を使う', () => {
+    expect(featureCallName(null, '地物', undefined)).toBe('名前のない地物');
+    expect(featureCallName('国', '地物', '1200年', true)).toBe('国（1200年に作成）');
   });
 
   it('名前の欄が内部 ID と同じなら名前と見なさない（取り込みで 8D の規則とそろえた）', () => {
     expect(participantDisplayName(leaf('f-7', 'f-7'), timePointYear(1500))).toBe(
-      '名前のない面（1500年に作成）',
+      '名前のない地物（1500年に作成）',
     );
   });
 });

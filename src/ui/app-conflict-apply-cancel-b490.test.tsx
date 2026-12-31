@@ -1,6 +1,4 @@
-// B490: 重なりの解決の［適用］の計算が進んでいる間も、［キャンセル］と Esc で取りやめられる。残った計算を最後まで
-// 実行しても、結果は記録に入らない。実際の App と確定の手続きで確認する（差し替えるのは時計と描画の予約だけ）。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes } from '../domain/attributes';
 import type { ProcessSteps } from '../domain/consistency';
@@ -26,7 +24,6 @@ vi.mock('./shell/process-progress', async (importActual) => {
 });
 
 afterEach(() => {
-  cleanup();
   harness.queued.length = 0;
   vi.restoreAllMocks();
 });
@@ -55,7 +52,6 @@ async function saveArea(lon: number): Promise<AppBench> {
   return app;
 }
 
-/** A国に重なる面を保存し、重なりの解決の画面が出る所まで進める。 */
 async function toConflictDialog(): Promise<AppBench> {
   const app = await saveArea(-20);
   await drainQueue(app, harness.queued);
@@ -68,7 +64,6 @@ const CLOSERS = [
   ['Esc', (app: AppBench) => app.key('Escape')],
 ] as const;
 
-/** 優先する側を選んで［適用］を押し、計算を 1 区切りだけ進めた所で返す。 */
 async function applyHalfway(app: AppBench): Promise<void> {
   act(() => fireEvent.click(document.querySelector('[data-testid="conflict-dialog"] [data-testid^="policy-"]')!));
   await app.flush();

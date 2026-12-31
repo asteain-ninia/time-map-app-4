@@ -1,10 +1,3 @@
-// 保存の直前の整合検査（司令塔の決定 (3)）の検査。
-//
-// 固定するのは 3 つ。
-//   1. 素直な企画は止めない（空配列は真値）。
-//   2. 「持ち主のない系列」「消えた親を指す parentId」を見つける。
-//   3. 文言に地物の名前が載り、取り消しで戻れることを伝える。
-
 import { describe, expect, it } from 'vitest';
 
 import { aggregate, fid, history, leafTile, type EntrySpec } from '../deletion/fixtures';
@@ -117,7 +110,6 @@ describe('preSaveConfirmLines — 次に開いたときの直し方を、実際�
     const [line] = preSaveConfirmLines(problems, () => '孤立した連邦', (at) => `${String(at.year)}年`);
     expect(line).toContain('対処方法を確認します');
     expect(line).not.toContain('無くします');
-    // 開き直しの既定は「そのまま残す」で、除外は選択肢に無い（所有者の裁定 2026-11-03）。
     expect(line).toContain('そのまま残します');
     expect(line).not.toContain('読み込みから外す');
   });

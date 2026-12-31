@@ -1,6 +1,3 @@
-// 世界を一周する輪郭（FR-07）を持つ国に、［穴・飛び地］で輪を追加・削除する。App のツールを画面の入口から操作し、
-// 確定・元に戻す・やり直し・不整合の検査まで確認する。
-import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { withAutoColorEnabled } from '../domain/attributes';
@@ -20,7 +17,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -76,7 +72,6 @@ describe('一周の国に穴・飛び地を追加する', () => {
     await tap(app, [[10, 50]]);
     expect(app.text('ring-edit-guide')).toBe(RING_EDIT_STRINGS.guideDrawRing);
     await tap(app, [[-150, 60], [-60, 55], [30, 62], [100, 58], [-150, 60]]);
-    // 最初の点へ戻る操作は、点を足さずに輪を閉じる。
     expect(app.text('ring-edit-vertex-count')).toBe('4');
     expect(app.text('ring-edit-guide')).toBe(RING_EDIT_STRINGS.guideDrawRingCircling(true, North));
     expect(app.has('ring-edit-flip-circling-side')).toBe(false);
@@ -132,7 +127,6 @@ describe('一周の国に穴・飛び地を追加する', () => {
       await app.click('tool-edit.ring');
       return message;
     };
-    // 普通の穴: 南の外周の外まで描く。
     expect(await confirmed([[10, 50], [10, 40], [20, 40], [15, 0]])).toBe(refusalOf['hole-leaves-outer']);
     // 一周の穴: 途中で外周の外へ出る形と、北緯 70 度の一周の穴を含む形。
     expect(await confirmed([[10, 50], [-120, 50], [0, 10], [120, 50]])).toBe(refusalOf['hole-leaves-outer']);

@@ -1,5 +1,4 @@
-// B689: 頂点・面の実際のドラッグと重なりの解決を通し、後の年の形と反映の知らせを比べる。
-import { act, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { act, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { FEATURE_KIND, withLeafShape } from '../domain/feature';
@@ -18,7 +17,7 @@ import { APP_STRINGS } from './shell/strings';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 function material(kind: 'vertex' | 'move', scenario: 'later' | 'stops' | 'direct' = 'later'): DomainProject {
   const a = leafTile('a', 0, 0, 20, 20);
@@ -67,7 +66,6 @@ async function resolve(app: AppBench, keep: string): Promise<void> {
   await app.click('conflict-apply');
   await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-dialog')).toBe(false));
 }
-
 
 const plane = (root: DomainProject, year: number) => coordinates(root, year).map((ring) =>
   ring.map(({ lon, lat }) => `${lon},${lat}`).sort());

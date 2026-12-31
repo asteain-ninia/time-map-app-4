@@ -1,8 +1,4 @@
-// B665: 世界を一周した線の最初の点を押した後に、続けて点を置く形。押した所が角になるかは、置いた点の並び全体で決まる。面の追加と、
-// 穴・飛び地の追加で、クリックから保存までを通し、描いた範囲と確定した土地が同じであることを確かめる。
-//
-//   npx vitest run src/ui/app-first-press-corner-b665.test.tsx
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { projectsEqual, type DomainProject } from '../domain/persistence/index';
@@ -18,14 +14,11 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
 interface Shape {
-  /** 世界を一周する線。左の端から右へ描く。この後に、最初の点を押す。 */
   readonly line: readonly LonLat[];
-  /** 最初の点を押した後に置く点。 */
   readonly more: readonly LonLat[];
   /** 描いた範囲の輪郭。経度は続いている。`circles` なら、南極までの一周の輪郭。 */
   readonly outline: readonly LonLat[];
