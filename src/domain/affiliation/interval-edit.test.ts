@@ -59,12 +59,7 @@ function existsAt(histories: readonly FeatureHistory[], id: string, year: number
   return insideAny(y(year), existenceIntervals(existenceIndexOf(histories, calendar), fid(id)), calendar);
 }
 
-/**
- * その年に `id` が存在すれば、その **実効の**親（最上位として扱われるなら null）。存在しなければ
- * undefined。B191 段階 4 以後は、上位領域が存在しない年も記録は上位領域を指したままなので、生の
- * `parentId` ではなく「指す先がその年に存在するか」で判定する（存在しない年は最上位）。生の
- * 値そのものを見る検査は {@link rawParentAt} を使う。
- */
+// 上位領域が存在しない年も parentId は残る。記録の値を調べるときは rawParentAt を使う。
 function parentAt(histories: readonly FeatureHistory[], id: string, year: number): string | null | undefined {
   if (!existsAt(histories, id, year)) return undefined;
   const raw = rawParentAt(histories, id, year);
@@ -83,11 +78,7 @@ function rawParentAt(histories: readonly FeatureHistory[], id: string, year: num
   return undefined;
 }
 
-/**
- * `id` の所属を `fromYear` 年から `parentId`（undefined なら最上位）に書き換えた材料。B191 段階 4
- * 以後は終わらせても子の記録に境目の歴史の錨が書かれないので、「終わらせた後に移した・
- * 最上位にした」形は、有効な記録をその年で分割して作る。`chosen` は利用者が最上位にした印つき。
- */
+// 上位領域の終了年に子の歴史の錨は増えないため、所属を変えた年で記録を分ける。
 function withParentFrom(
   histories: readonly FeatureHistory[],
   id: string,
@@ -677,8 +668,6 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
   });
 
   it('その間に別の上位領域へ移した子は戻さず、子の並びからも外す', () => {
-    // 終わらせた後、a を 1500 年から q の下へ移した形（段階 4 以後は終わらせた境目の歴史の錨が a の
-    // 記録に無いので、移した年で分割して作る）。
     const q = leafTile('qq', 50, 0, 10, 10);
     const moved = withParentFrom(endedNested(), 'a', 1500, fid('q'));
     const withQ: readonly FeatureHistory[] = aligned([
@@ -1336,10 +1325,7 @@ describe('editFeatureInterval — 集約地物が再び載る年に、直轄領�
       (s) => changeStart(s, anchorStartingAt(moved.histories, 'B', 3000), y(2500), calendar),
       calendar,
     );
-    // B191 段階 4 で意味が変わる: 以前は開始年を 3000 年へ動かしたときに A の所属を外していたので、
-    // 2500 年へ戻すと下位領域のない集約地物の期間ができ、末端地物にすると A と重なって
-    // 拒否されていた。現在は A が B を指したままなので、2500〜3000 年も A を含む
-    // 集約地物としてそのまま戻る。直轄領 D の記録は切っていないので、D も 2500 年から戻る。
+    // A と直轄領 D の所属の記録が残っているので、B の開始年を戻すと両方とも B の下位領域になる。
     if (!back.ok) throw new Error(JSON.stringify(back.reason));
     expect(parentAt(back.histories, 'A', 2600)).toBe('B');
     expect(childIdsAt(back.histories, 'B', 2600)).toEqual(['A', 'D']);
@@ -1552,8 +1538,7 @@ it('B396: 空の錨の存続期間を短くしても、下位領域の所属の�
 expect(deleted.histories.find((x) => x.featureId === fid('p'))!.series.entries.map((e) => e.start.year)).toEqual([1000]);
   expect(parentAt(deleted.histories, 't', 1600)).toBe('p');
   expect(allIssues(deleted.histories)).toEqual([]);
-  // 空の期間をまたいで終了させる場合: 所属の記録はどの年も指したまま残す（上位領域が存在しない年は
-  // 読み込み側で最上位と解釈する。B191 段階 4。終わりを外せば元の所属に戻る）。
+  // 上位領域が存在しない年も所属の記録が残るため、終了年を解除すると元の所属に戻る。
   const ended = endHereAt(base, 'p', 1200);
   if (!ended.ok) throw new Error(JSON.stringify(ended));
   expect(ended.lost.map((iv) => [iv.start.year, iv.end?.year ?? null])).toEqual([[1200, 1500]]);
