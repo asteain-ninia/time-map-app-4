@@ -2153,11 +2153,10 @@ export function App(): JSX.Element {
     setConflictState,
   });
   const requestRailAnchorItemsEdit = useCallback(
-    (entry: AnchorEntry): void => {
-      const featureId = store.getState().selection.activeFeature;
-      if (featureId !== null) requestAnchorEdit(featureId, entry.anchor.id);
+    (featureId: FeatureId, entry: AnchorEntry): void => {
+      requestAnchorEdit(featureId, entry.anchor.id);
     },
-    [store, requestAnchorEdit],
+    [requestAnchorEdit],
   );
 
   const {
@@ -2805,6 +2804,8 @@ export function App(): JSX.Element {
                 captureCurrent={conflictState.captureCurrent}
                 shapesFor={shapesFor}
                 colorFor={participantFillColor}
+                mapSettings={store.getState().projectSettings}
+                drawnFeatureId={conflictState.addedFeatureId}
                 showGuide={store.getState().appSettings.showConflictGuide}
                 onSuppressGuide={() =>
                   store.getState().updateAppSetting('showConflictGuide', false)

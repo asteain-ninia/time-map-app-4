@@ -10,7 +10,7 @@ import { closingEdgeCirclesWorld, longEdgeSplitPoints, longEdgeStartIndexes, pla
 import { LONGITUDE_PERIOD, samePointAcrossSeam, unwrapRing } from '../geo/seam';
 import { quantizeCoordinate } from '../geometry/quantize';
 import { POLE_SIDE, type PoleSide } from '../ring';
-import { alignedOrder, isPole } from './pole-corner';
+import { alignedOrder, isPole, poleChainsOf } from './pole-corner';
 import { circlingFlaws } from './recorded-shape';
 import { circlingRing, isReadableRing, worldAreaDeg2, type CirclingRing } from './world-ring';
 
@@ -209,6 +209,14 @@ function withoutPoleClosures<P extends Placed>(vertices: readonly P[]): readonly
     i >= 3 && i > pole && i < vertices.length - 1 && samePointAcrossSeam(vertices[i]!.coordinate, first);
   if (!vertices.some((_, i) => repeatsFirst(i))) return vertices;
   const points = vertices.map((v) => v.coordinate);
+  const cut = poleChainsOf(points);
+  // 両方の極に1度ずつ触れるとき、2本の海岸線で土地を囲む。反対の海岸線が始点と同じ場所を
+  // 通るのは閉じる操作ではない。その点を消すと海岸線を別の線につなぎ替えてしまう。
+  const firstCoast =
+    !('problem' in cut) && cut.runs.length === 2 &&
+    points[cut.runs[0]![0]!]!.lat !== points[cut.runs[1]![0]!]!.lat
+      ? new Set(cut.chains.find((chain) => chain.includes(0)))
+      : null;
   const order = alignedOrder(points);
   if (order === undefined) return vertices;
   const indices = order === 'aligned' ? points.map((_, i) => i) : order;
@@ -217,7 +225,8 @@ function withoutPoleClosures<P extends Placed>(vertices: readonly P[]): readonly
   // 極の点は増減し、並びの始まりも変わる。極でない点は元の番号で引ける。
   const closed = new Set<number>();
   indices.forEach((index, i) => {
-    if (typeof index === 'number' && repeatsFirst(index) && onSameTurn(ring[i]!, start)) closed.add(index);
+    if (typeof index === 'number' && repeatsFirst(index) &&
+      (firstCoast === null || firstCoast.has(index)) && onSameTurn(ring[i]!, start)) closed.add(index);
   });
   if (closed.size === 0) return vertices;
   return continueFrom([], vertices.filter((_, i) => !closed.has(i)));

@@ -35,13 +35,13 @@ test('B1206: 一致しない文脈の行を対象にせず、手で付けた印�
     await page.getByTestId('ledger-marks-all').click();
     await expect(mark('a')).toBeChecked(); await expect(mark('b')).toBeChecked();
     await expect(mark('P')).not.toBeChecked(); await expect(mark('c')).not.toBeChecked();
-    await expect(page.getByTestId('ledger-marked-count')).toHaveText(LEDGER_STRINGS.markedCount(3));
+    await expect(page.getByTestId('ledger-marked-count')).toHaveText(LEDGER_STRINGS.markedCountFiltered(3, 1));
     await expect(page.getByTestId('statusbar-result')).toContainText(LEDGER_STRINGS.markAllVisibleDone(2));
     await mark('c').click(); // 一致しない子の明示チェック
     await page.getByTestId('ledger-expand-P').click(); // 畳んでも一致集合は同じ
     await expect(mark('a')).toHaveCount(0);
     await page.getByTestId('ledger-marks-none').click();
-    await expect(page.getByTestId('ledger-marked-count')).toHaveText(LEDGER_STRINGS.markedCount(2));
+    await expect(page.getByTestId('ledger-marked-count')).toHaveText(LEDGER_STRINGS.markedCountFiltered(2, 2));
     await expect(page.getByTestId('statusbar-result')).toContainText(LEDGER_STRINGS.markAllVisibleCleared(2));
     await page.getByTestId('ledger-expand-P').click();
     await expect(mark('a')).not.toBeChecked(); await expect(mark('b')).not.toBeChecked();

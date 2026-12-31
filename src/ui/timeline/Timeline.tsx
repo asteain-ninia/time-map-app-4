@@ -19,6 +19,7 @@ import type { DomainProject } from '../../domain/persistence/index';
 import { compare, normalize } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import { publishRailObservation } from '../e2e/rail-observation';
+import type { AnchorStartEditOrigin } from '../property/anchor-start-edit';
 import { decideEditPlan, EDIT_PLAN_STRINGS } from '../property/edit-plan';
 import { absenceKindOf, existenceStatusAt } from '../property/existence-status';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
@@ -78,18 +79,18 @@ export interface TimelineProps<S> {
   readonly onMenuOpenChange?: (open: boolean) => void;
   /** 右クリック「この年に歴史の錨を作成」。`move` は、作成を決めた後でその年へ移る関数。 */
   readonly onRequestCreateAnchor?: (featureId: FeatureId, at: TimePoint, move: (afterMove: () => void, discardedDraft?: string) => void) => void;
-  readonly onRequestAnchorDelete?: (entry: AnchorEntry) => void;
+  readonly onRequestAnchorDelete?: (featureId: FeatureId, entry: AnchorEntry) => void;
   /** 右クリック「この錨の開始年を変える」: 素性欄の存続期間の欄を開いて焦点を置く。 */
-  readonly onRequestAnchorStartEdit?: (entry: AnchorEntry) => void;
+  readonly onRequestAnchorStartEdit?: (featureId: FeatureId, entry: AnchorEntry, origin: AnchorStartEditOrigin) => void;
   /** 「ほかの錨から項目を写す」。その歴史の錨の年へ移ってから、確認の画面を出す。 */
-  readonly onRequestAnchorItemsEdit?: (entry: AnchorEntry) => void;
+  readonly onRequestAnchorItemsEdit?: (featureId: FeatureId, entry: AnchorEntry) => void;
   /**
    * 「○年に終わったことにする」。右サイドバーの「この年で終了する」と同じことを、その歴史の錨の
    * 年で行う。
    */
-  readonly onRequestEndAtAnchor?: (entry: AnchorEntry) => void;
+  readonly onRequestEndAtAnchor?: (featureId: FeatureId, entry: AnchorEntry) => void;
   /** 同じ項目を押せない理由（押せるなら null）。無ければ、押せる形で出す。 */
-  readonly endAtAnchorRefusal?: (entry: AnchorEntry) => string | null;
+  readonly endAtAnchorRefusal?: (featureId: FeatureId, entry: AnchorEntry) => string | null;
   /** 作成操作と同じ可否の判定。右クリックした年に地物が存在しない場合など。 */
   readonly createAnchorRefusalFor?: (featureId: FeatureId | null, at: TimePoint) => string | null;
 }
@@ -587,7 +588,13 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   }, []);
 
   // 右クリックのメニュー。項目は、どれも前からある操作を呼ぶ（`rail-menu.ts`）。
-  const [railMenu, setRailMenu] = useState<LaneContextRequest | null>(null);
+  const [railMenuContext, setRailMenu] = useState<{
+    readonly request: LaneContextRequest;
+    readonly featureId: FeatureId | null;
+  } | null>(null);
+  // 選択が変わった描画でも、前の帯の錨を新しい地物に対して実行しない。
+  const railMenu = railMenuContext !== null && railMenuContext.featureId === lane.featureId
+    ? railMenuContext.request : null;
   const closeRailMenu = useCallback(() => {
     setRailMenu(null);
   }, []);
@@ -600,9 +607,9 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     (request: LaneContextRequest) => {
       // ダイアログが出ている間は開かない。
       if (modalOpen) return;
-      setRailMenu(request);
+      setRailMenu({ request, featureId: lane.featureId });
     },
-    [modalOpen],
+    [modalOpen, lane.featureId],
   );
   const editable = canEdit(mode);
   /**
@@ -611,8 +618,9 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
    */
   const railEndRefusal = useMemo(
     () =>
-      railMenu?.kind === 'anchor' ? (endAtAnchorRefusal?.(railMenu.entry) ?? null) : null,
-    [railMenu, endAtAnchorRefusal],
+      railMenu?.kind === 'anchor' && lane.featureId !== null
+        ? (endAtAnchorRefusal?.(lane.featureId, railMenu.entry) ?? null) : null,
+    [railMenu, lane.featureId, endAtAnchorRefusal],
   );
   const railMenuItems = useMemo(() => {
     if (railMenu === null) return [];
@@ -642,29 +650,33 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     (id: RailMenuItemId) => {
       const request = railMenu;
       if (request === null) return;
+      const featureId = lane.featureId;
       switch (id) {
         case RAIL_MENU_ITEM.JumpToAnchor:
           if (request.kind === 'anchor') jumpTo(request.entry.start);
           return;
         case RAIL_MENU_ITEM.ChangeAnchorStart:
-          if (request.kind === 'anchor') {
+          if (request.kind === 'anchor' && featureId !== null) {
+            const { selection, currentTime, projectLoadNonce } = store.getState();
+            const origin = { selection, time: currentTime, projectLoadNonce };
             jumpTo(request.entry.start, () => {
-              onRequestAnchorStartEdit?.(request.entry);
+              onRequestAnchorStartEdit?.(featureId, request.entry, origin);
             });
           }
           return;
         case RAIL_MENU_ITEM.EditAnchorItems:
-          if (request.kind === 'anchor') {
+          if (request.kind === 'anchor' && featureId !== null) {
+            // 移動先の年に頂点が無いこともある。移動前に帯が指していた地物と錨を渡す。
             jumpTo(request.entry.start, () => {
-              onRequestAnchorItemsEdit?.(request.entry);
+              onRequestAnchorItemsEdit?.(featureId, request.entry);
             });
           }
           return;
         case RAIL_MENU_ITEM.EndAtAnchor:
-          if (request.kind === 'anchor') onRequestEndAtAnchor?.(request.entry);
+          if (request.kind === 'anchor' && featureId !== null) onRequestEndAtAnchor?.(featureId, request.entry);
           return;
         case RAIL_MENU_ITEM.DeleteAnchor:
-          if (request.kind === 'anchor') onRequestAnchorDelete?.(request.entry);
+          if (request.kind === 'anchor' && featureId !== null) onRequestAnchorDelete?.(featureId, request.entry);
           return;
         case RAIL_MENU_ITEM.JumpHere:
           if (request.kind === 'empty') jumpTo(request.time);
@@ -697,6 +709,7 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
     [
       railMenu,
       jumpTo,
+      store,
       onRequestAnchorStartEdit,
       onRequestAnchorItemsEdit,
       onRequestAnchorDelete,

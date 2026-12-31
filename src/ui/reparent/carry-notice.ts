@@ -22,6 +22,7 @@ import type { FeatureHistory } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
+import { rangesText } from '../property/direct-domain-inputs-impact';
 import { formatThatTime, formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import { REPARENT_STRINGS, REPARENT_TEXT } from './strings';
@@ -159,12 +160,19 @@ export function nowhereLines(
   calendar: Calendar,
 ): readonly string[] {
   const nameOf = nameInYearOf(histories, features, calendar);
-  return [NOWHERE_RECORD.Removed, NOWHERE_RECORD.Kept].flatMap((record) => {
-    const names = plans.flatMap((p) => (p.nowhere === record ? [nameOf(p.featureId, p.lost[0]!.start)] : []));
+  const lines = [NOWHERE_RECORD.Removed, NOWHERE_RECORD.Kept].flatMap((record) => {
+    const names = plans.flatMap((p) =>
+      p.nowhere === record && p.droppedDirectDomainYears === undefined ? [nameOf(p.featureId, p.lost[0]!.start)] : []);
     return names.length === 0
       ? []
       : [REPARENT_STRINGS.previewNowhere([...new Set(names)].join(REPARENT_TEXT.nameSeparator), record === NOWHERE_RECORD.Removed)];
   });
+  // 直轄領の記録も消えるものは、年が違うので 1 つずつ言う。
+  const withDomains = plans.flatMap((p) =>
+    p.droppedDirectDomainYears === undefined
+      ? []
+      : [REPARENT_STRINGS.previewNowhere(nameOf(p.featureId, p.lost[0]!.start), true, rangesText(p.droppedDirectDomainYears))]);
+  return [...lines, ...withDomains];
 }
 
 /** より古い年には存在しなくなり、より新しい年から始まる集約地物の文。無ければ空。 */

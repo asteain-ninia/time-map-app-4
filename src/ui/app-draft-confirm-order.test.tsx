@@ -14,7 +14,7 @@ import { mountApp, withName, type AppBench, runMenuCommand, propertyNameInput } 
 import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
 import { COMMAND_ID } from './shell/commands';
-import { DRAFT_DISCARD_STRINGS } from './shell/strings';
+import { DRAFT_DISCARD_STRINGS, STATUS_STRINGS } from './shell/strings';
 
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
@@ -82,43 +82,100 @@ interface Drawing {
   readonly kept: (app: AppBench) => void;
 }
 
-const redoFromMenu = (app: AppBench) => runMenuCommand(app, 'edit', COMMAND_ID.EditRedo);
+const redoFromName = (app: AppBench) => app.key('y', { ctrlKey: true, code: 'KeyY' });
 const drawFace = async (app: AppBench) => {
   await app.click('tool-add.area');
   for (const [x, y] of [[-40, -40], [-20, -40], [-20, -25]] as const) await app.tap('add-input-layer', x, y);
 };
+const drawKnife = async (app: AppBench) => {
+  await app.click('tool-edit.knife');
+  for (const [x, y] of [[10, 25], [10, -5]] as const) await app.tap('knife-input-layer', x, y);
+};
+
+/** 点を置く操作を終え、名前の入力へ進んだ形から確定履歴のやり直しを呼ぶ。 */
+async function closeFace(app: AppBench, byEnter = false): Promise<void> {
+  if (byEnter) await app.key('Enter', { code: 'Enter' });
+  else await app.click('add-complete');
+  expect(phase()).toBe('propertyForm');
+  expect(screen.getByTestId('add-name')).toHaveValue('');
+  act(() => screen.getByTestId('add-name').focus());
+}
+function expectHeldFace(app: AppBench): void {
+  expect(phase()).toBe('propertyForm');
+  expect(screen.getByTestId('add-name')).toHaveValue('');
+  expect(app.text('add-vertex-count')).toBe('3');
+}
+
+describe('点を置く途中は編集メニューのやり直しを止める', () => {
+  it.each([
+    { name: '面の追加', draw: drawFace, count: 'add-vertex-count', points: '3' },
+    { name: '分割', draw: drawKnife, count: 'knife-point-count', points: '2' },
+  ])('$name: 押せない理由を示し、確認を出さずに点と右欄入力を残す', async ({ draw, count, points }) => {
+    const app = await withTypedName();
+    await draw(app);
+    const before = app.store.getState().domain;
+    const selection = app.store.getState().selection;
+    expect(app.text('app-can-redo')).toBe('1');
+    expect(app.text(count)).toBe(points);
+    await app.click('menu-edit');
+    const item = screen.getByTestId('menu-items-edit').querySelector<HTMLButtonElement>(
+      `[data-command="${COMMAND_ID.EditRedo}"]`,
+    )!;
+    expect(item).toBeDisabled();
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    // 文も、状態行の断りと同じものになっている。
+    expect(item.closest('[title]')).toHaveAttribute('title', expect.stringContaining(STATUS_STRINGS.redoWhileDrawing));
+    act(() => { fireEvent.click(item); });
+    await app.flush();
+    expect(modals()).toBe(0);
+    expect(app.has('draft-discard-confirm')).toBe(false);
+    expect(app.has('add-draft-discard-confirm')).toBe(false);
+    expect(app.has('knife-draft-discard-confirm')).toBe(false);
+    await app.key('Escape');
+    expect(modals()).toBe(0);
+    expect(app.text(count)).toBe(points);
+    expect(propertyNameInput()).toHaveValue(TYPED);
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().selection).toEqual(selection);
+    expect(app.text('app-can-redo')).toBe('1');
+  });
+});
 
 const DRAWINGS: Record<string, Drawing> = {
-  '面の点を打つ途中・メニューのやり直し': {
-    board: 'add-draft-discard',
-    draw: drawFace,
-    redo: redoFromMenu,
-    kept: (app) => {
-      expect(phase()).toBe('drawing');
-      expect(app.text('add-vertex-count')).toBe('3');
-    },
-  },
-  '面の空の名前の欄・Ctrl+Y': {
+  '面を Enter で閉じた空の名前の欄・Ctrl+Y': {
     board: 'add-draft-discard',
     draw: async (app) => {
       await drawFace(app);
-      await app.click('add-complete');
-      act(() => screen.getByTestId('add-name').focus());
+      await closeFace(app, true);
     },
-    redo: (app) => app.key('y', { ctrlKey: true, code: 'KeyY' }),
-    kept: (app) => {
-      expect(phase()).toBe('propertyForm');
-      expect(app.has('add-name')).toBe(true);
-    },
+    redo: redoFromName,
+    kept: expectHeldFace,
   },
-  '分割の線を引く途中・メニューのやり直し': {
+  '面を完了ボタンで閉じた空の名前の欄・Ctrl+Y': {
+    board: 'add-draft-discard',
+    draw: async (app) => {
+      await drawFace(app);
+      await closeFace(app);
+    },
+    redo: redoFromName,
+    kept: expectHeldFace,
+  },
+  '分割を確定して引き継ぐ面を選んだ空の名前の欄・Ctrl+Y': {
     board: 'knife-draft-discard',
     draw: async (app) => {
-      await app.click('tool-edit.knife');
-      for (const [x, y] of [[10, 25], [10, -5]] as const) await app.tap('knife-input-layer', x, y);
+      await drawKnife(app);
+      await app.click('knife-confirm-cut');
+      await screen.findByTestId('knife-confirm-inheritor');
+      await app.click('knife-confirm-inheritor');
+      expect(screen.getByTestId('knife-tool')).toHaveAttribute('data-flow', 'entering-properties');
+      expect(screen.getByTestId('add-name')).toHaveValue('');
+      act(() => screen.getByTestId('add-name').focus());
     },
-    redo: redoFromMenu,
-    kept: (app) => { expect(app.text('knife-point-count')).toBe('2'); },
+    redo: redoFromName,
+    kept: () => {
+      expect(screen.getByTestId('knife-tool')).toHaveAttribute('data-flow', 'entering-properties');
+      expect(screen.getByTestId('add-name')).toHaveValue('');
+    },
   },
 };
 
@@ -163,7 +220,8 @@ describe('やり直しで選択が動いたとき、道具の確認が先に 1 �
       document.querySelector<HTMLInputElement>('[data-testid^="anchor-interval-end-"][data-testid$="-year"]');
     const app = await withTypedName([-60]);
     await drawFace(app);
-    await redoFromMenu(app);
+    await closeFace(app);
+    await redoFromName(app);
     await app.click('add-draft-discard-no');
     expect(modals()).toBe(0);
     expect(propertyNameInput()).toHaveValue(TYPED);
@@ -174,7 +232,8 @@ describe('やり直しで選択が動いたとき、道具の確認が先に 1 �
     act(() => { fireEvent.change(endField()!, { target: { value: '1800' } }); });
     await again.flush();
     await drawFace(again);
-    await redoFromMenu(again);
+    await closeFace(again);
+    await redoFromName(again);
     await again.click('add-draft-discard-no');
     expect(again.text('draft-discard-confirm')).toContain(
       PROPERTY_STRINGS.draftDiscardIntervalLost([PROPERTY_STRINGS.intervalEndTitle]));
@@ -184,13 +243,14 @@ describe('やり直しで選択が動いたとき、道具の確認が先に 1 �
     expect(propertyNameInput()).toHaveValue(TYPED);
     expect(endField()).toBeDisabled();
     expect(endField()?.value).toBe('');
-    expect(again.text('add-vertex-count')).toBe('3');
+    expectHeldFace(again);
   });
 
   it('道具の確認の上に終了の確認が出ても、上から順に答えられ、点も入力も残る', async () => {
     const app = await withTypedName();
     await drawFace(app);
-    await redoFromMenu(app);
+    await closeFace(app);
+    await redoFromName(app);
     let closed: boolean | undefined;
     act(() => { void requestClose!().then((result) => { closed = result; }); });
     await app.flush();
@@ -199,7 +259,7 @@ describe('やり直しで選択が動いたとき、道具の確認が先に 1 �
     expect(closed).toBe(false);
     await app.click('add-draft-discard-no');
     expect(modals()).toBe(0);
-    expect(app.text('add-vertex-count')).toBe('3');
+    expectHeldFace(app);
     expect(propertyNameInput()).toHaveValue(TYPED);
   });
 });

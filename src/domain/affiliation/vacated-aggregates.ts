@@ -18,8 +18,15 @@ import type { FeatureHistory } from '../persistence/serialize';
 import type { Calendar } from '../time/calendar';
 import { compare } from '../time/normalized';
 
-import { directDomainYearsOf, releaseDirectDomainWithin } from './direct-domain-records';
-import { changedHistoryIds, intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from './series-intervals';
+import { cutDirectDomainWithin, directDomainIntervalsOf, releaseDirectDomainWithin } from './direct-domain-records';
+import {
+  changedHistoryIds,
+  featurePresence,
+  intersectIntervals,
+  mergeIntervals,
+  subtractIntervals,
+  type TimeInterval,
+} from './series-intervals';
 import { scrubReferencesToVanished } from './vanished-references';
 
 /** `ids` と、記録 `index` のどこかの年にその上にあった地物の全部。 */
@@ -150,18 +157,14 @@ export function dropVacatedDirectDomains(
  * - 上位領域に指しているのが、一緒に消えるものと、指している年には存在せずほかの年に
  *   存在するものだけなら、下位領域は無いとみなす。
  * - 同じ持ち主の系列が 2 本あるものと、別の系列に載る記録は、修復が扱うので変えない。
- * - 直轄領が指している国は、消すと存在しなかった直轄領がふつうの面として現れるときだけ残す。
- *   指している年の全部で、もうふつうの面として存在するなら（{@link staysPlainFace}）、
- *   消しても見え方は変わらない。
- * - `options.releaseDirectDomains` が真なら、直轄領が指していても消す。全部の年からの削除が
- *   使う。
+ * - 消す上位領域を指す直轄領の記録は、存在しない年の分を一緒に消す。上位領域が終わった後の年に
+ *   ふつうの面として存在する分は、印と所属を外して残す（{@link settleDirectDomainsOf}）。
  */
 export function dropVacatedAggregates(
   before: readonly FeatureHistory[],
   after: readonly FeatureHistory[],
   candidates: Iterable<FeatureId>,
   calendar: Calendar,
-  options: { readonly releaseDirectDomains?: boolean } = {},
 ): readonly FeatureHistory[] {
   const emptied = new Set(candidates);
   if (emptied.size === 0) return after;
@@ -197,16 +200,9 @@ export function dropVacatedAggregates(
       if (hollow.size === 0) return after;
     }
   }
-  const was = existenceIndexOf(before, calendar);
   const final = existenceIndexOf(after, calendar);
   const removed = new Set(
-    [...hollow]
-      .filter((id) => existenceIntervals(final, id).length === 0 && existsInSomeYear(before, id, calendar))
-      .filter(
-        (featureId) =>
-          options.releaseDirectDomains === true ||
-          [...(domainsOf.get(featureId) ?? [])].every((id) => staysPlainFace(was, final, id, featureId)),
-      ),
+    [...hollow].filter((id) => existenceIntervals(final, id).length === 0 && existsInSomeYear(before, id, calendar)),
   );
   const plain = existenceIndexOf(withoutEndingChildren(after), calendar);
   const remaining = new Set(after.map((history) => history.featureId).filter((id) => !removed.has(id)));
@@ -236,19 +232,63 @@ export function dropVacatedAggregates(
       changed = true;
     }
   }
-  return removed.size === 0 ? after : after.filter((history) => !removed.has(history.featureId));
+  if (removed.size === 0) return after;
+  const was = existenceIndexOf(before, calendar);
+  let out: readonly FeatureHistory[] = after.filter((history) => !removed.has(history.featureId));
+  for (const parentId of removed) {
+    for (const id of domainsOf.get(parentId) ?? []) out = settleDirectDomainsOf(was, final, out, id, parentId);
+  }
+  return out;
 }
 
 /**
- * 上位領域 `parentId` の記録を消し、直轄領 `id` の印と所属を外しても、`id` の存在する年が
- * 変わらないか。`parentId` を指す年の全部で、確定の後 `now` はふつうの面として、確定の前
- * `was` も直轄領かふつうの面として存在するときだけ真。
- *
- * 存在しない年があると、印を外したときに面が現れる。確定の前に存在しなかった年があると、
- * 参照の整理がその記録を切るので、面が消える。
+ * 上位領域 `parentId` の記録と一緒に消えた、直轄領の記録の年（古い順。重ならない）。確定の前の
+ * 索引 `was` で `parentId` の直轄領と記録されていた年のうち、確定の後 `after` にその地物の
+ * 記録が無い年。確定の前の確認と、結果の知らせに使う。`except` は、利用者が自分で消した
+ * 直轄領。その記録は、一緒に消えたものに数えない。
  */
-function staysPlainFace(was: ExistenceIndex, now: ExistenceIndex, id: FeatureId, parentId: FeatureId): boolean {
-  const { attached, released, absent } = directDomainReading(now, id, parentId);
-  if (attached.length + absent.length > 0) return false;
-  return subtractIntervals(released, directDomainYearsOf(was, parentId), now.calendar).length === 0;
+export function directDomainYearsDroppedWith(
+  was: ExistenceIndex,
+  after: readonly FeatureHistory[],
+  parentId: FeatureId,
+  except?: FeatureId,
+): readonly TimeInterval[] {
+  const { calendar } = was;
+  const marked = new Map<FeatureId, TimeInterval[]>();
+  for (const { childId, span } of was.pointingAt.get(parentId) ?? []) {
+    if (childId === except) continue;
+    if (span.directDomainOf === parentId) marked.set(childId, [...(marked.get(childId) ?? []), span.interval]);
+  }
+  return mergeIntervals(
+    [...marked].flatMap(([id, spans]) => subtractIntervals(mergeIntervals(spans, calendar), featurePresence(after, id, calendar), calendar)),
+    calendar,
+  );
+}
+
+/**
+ * 記録を消す上位領域 `parentId` の直轄領 `id` の記録を片付ける。上位領域が終わった後の面として
+ * 存在する年の記録は、印と所属を外してふつうの最上位の地物にする。残りは存在しない年の
+ * 記録なので消す。地物の載る歴史の錨が残らなければ、系列ごと消える。
+ *
+ * 面として存在する年は、`parentId` の記録がまだある `final` の読み方で決める。確定の前 `was` に
+ * 面として存在していた年も残す。確定が上位領域の記録を切ると、その年の直轄領は存在しないと
+ * 読まれるようになるが、前からふつうの面だった土地なので消さない
+ * （{@link keepReleasedDirectDomains} と同じ）。
+ */
+function settleDirectDomainsOf(
+  was: ExistenceIndex,
+  final: ExistenceIndex,
+  histories: readonly FeatureHistory[],
+  id: FeatureId,
+  parentId: FeatureId,
+): readonly FeatureHistory[] {
+  const { calendar } = final;
+  const marked = directDomainIntervalsOf(histories, id, parentId, calendar);
+  const faces = intersectIntervals(
+    marked,
+    mergeIntervals([...directDomainReading(final, id, parentId).released, ...directDomainReading(was, id, parentId).released], calendar),
+    calendar,
+  );
+  const kept = releaseDirectDomainWithin(histories, id, faces, calendar);
+  return cutDirectDomainWithin(kept, id, parentId, directDomainIntervalsOf(kept, id, parentId, calendar), calendar);
 }

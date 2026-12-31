@@ -129,7 +129,7 @@ describe('全部の年からの削除の後に、終わらせた州の終了年�
   it('削除の確認が言うこと（連邦は一部の年だけ存在しなくなる）は、確定の後の存在の差と同じ', () => {
     const ended = endHere(federation(), 'a', 1400);
     const { cascade } = forecastDeleteForRoot(ended, fid('b'));
-    expect(cascade).toEqual({ autoRemovedIds: [], partlyRemoved: [{ featureId: fid('F'), remains: 'older' }] });
+    expect(cascade).toEqual({ autoRemovedIds: [], droppedDirectDomains: [], partlyRemoved: [{ featureId: fid('F'), remains: 'older' }] });
     const deleted = deleteAllYears(ended, 'b').execute(ended).state;
     expect(existenceSpans(ended, 'F')).toEqual(['1000-']);
     expect(existenceSpans(deleted, 'F')).toEqual(['1000-1400']);

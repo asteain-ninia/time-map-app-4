@@ -5,7 +5,9 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 
 import { createCoordinate } from '../src/domain/coordinate';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
+import { ADD_STRINGS } from '../src/ui/add/strings';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
+import { STATUS_STRINGS } from '../src/ui/shell/strings';
 import { enterEditMode, jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
@@ -42,8 +44,8 @@ test.afterEach(async () => { await app.close(); });
 
 const click = (id: string) => page.getByTestId(id).click();
 const phase = () => page.getByTestId('add-tool');
-/** 右サイドバーの名前の欄（追加の道具の名前の欄が無いとき）。 */
-const nameInput = () => page.getByLabel(PROPERTY_STRINGS.nameLabel, { exact: true });
+/** 追加の名前欄が開いている間も、選んだ地物の入力欄は隠して保持される。 */
+const nameInput = () => page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel, { exact: true });
 const modals = () => page.locator('[aria-modal="true"]');
 
 async function tapAll(points: Points): Promise<void> {
@@ -53,8 +55,8 @@ async function tapAll(points: Points): Promise<void> {
   }
 }
 
-/** 面を 1 つ追加して元に戻し、「エー」の名前を打ち替えてから、別の面を 3 点打つ。 */
-async function typedNameAndThreePoints(): Promise<void> {
+/** 面を 1 つ追加して元に戻し、「エー」の名前を打ち替える（保存しない）。 */
+async function typedNameWithRedo(): Promise<void> {
   await click('tool-add.area');
   await tapAll([[-60, 60], [-48, 60], [-48, 72], [-60, 72]]);
   await click('add-complete');
@@ -66,8 +68,25 @@ async function typedNameAndThreePoints(): Promise<void> {
   await page.getByTestId('menu-items-edit').locator('[data-command="edit.undo"]').click();
   await tapAll([[10, 10]]);
   await nameInput().fill('打った名前');
+  await expect(page.getByTestId('app-can-redo')).toHaveText('1');
+}
+
+async function drawThreePoints(): Promise<void> {
   await click('tool-add.area');
   await tapAll([[60, -5], [72, -5], [72, 7]]);
+}
+
+async function typedNameAndThreePoints(): Promise<void> {
+  await typedNameWithRedo();
+  await drawThreePoints();
+}
+
+/** 点を置く段階ではやり直せないので、輪郭を閉じて空の名前欄から Ctrl+Y を押す。 */
+async function redoFromAddName(): Promise<void> {
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('add-name')).toBeFocused();
+  await expect(phase()).toHaveAttribute('data-phase', 'propertyForm');
+  await page.keyboard.press('Control+y');
 }
 
 async function toRejected(save: () => Promise<void> = () => click('add-save')): Promise<void> {
@@ -89,23 +108,52 @@ async function holdEnterOn(id: string): Promise<void> {
   await page.keyboard.up('Enter');
 }
 
-test('メニューの［やり直し］で出る確認は 1 枚で、［続ける］なら点も右サイドバーの名前も残る', async () => {
+test('空の名前の欄の Ctrl+Y で出る確認は 1 枚で、［続ける］なら点も右サイドバーの名前も残る', async () => {
   await typedNameAndThreePoints();
-  await click('menu-edit');
-  await page.getByTestId('menu-items-edit').locator('[data-command="edit.redo"]').click();
+  await redoFromAddName();
   await expect(page.getByTestId('add-draft-discard-confirm')).toBeVisible();
   await expect(modals()).toHaveCount(1);
   await click('add-draft-discard-no');
   await expect(modals()).toHaveCount(0);
+  await expect(phase()).toHaveAttribute('data-phase', 'propertyForm');
+  await expect(page.getByTestId('add-name')).toHaveValue('');
   await expect(page.getByTestId('add-vertex-count')).toHaveText('3');
+  await expect(page.getByTestId('option-bar-target')).toHaveText(ADD_STRINGS.targetVerticesConfirmed(3));
   await expect(nameInput()).toHaveValue('打った名前');
+});
+
+for (const { label, draw, count, points } of [
+  { label: '面の追加', draw: drawThreePoints, count: 'add-vertex-count', points: '3' },
+  { label: '分割', draw: async () => {
+    await click('tool-edit.knife');
+    await tapAll([[10, 25], [10, -5]]);
+  }, count: 'knife-point-count', points: '2' },
+] as const) test(`${label}: 点を置いている間はメニューの［やり直し］が押せず、確認も出ず両方の入力が残る`, async () => {
+  await typedNameWithRedo();
+  await draw();
+  await expect(page.getByTestId(count)).toHaveText(points);
+  await click('menu-edit');
+  const menu = page.getByTestId('menu-items-edit');
+  const redo = menu.locator('[data-command="edit.redo"]');
+  await expect(redo).toBeDisabled();
+  await expect(redo).toHaveAttribute('aria-disabled', 'true');
+  await expect(redo.locator('xpath=..')).toHaveAttribute('title', STATUS_STRINGS.redoWhileDrawing);
+  // 無効なボタンにも吹き出しで理由が出ることを、実際にマウスを乗せて見る。
+  await redo.hover();
+  await expect(menu.getByTestId('tooltip-bubble').filter({ hasText: STATUS_STRINGS.redoWhileDrawing })).toBeVisible();
+  // locator.click() は無効なボタンを待ち続ける。実マウスでその場所を押し、確認が出ないことを確かめる。
+  const box = (await redo.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(modals()).toHaveCount(0);
+  await expect(page.getByTestId(count)).toHaveText(points);
+  await expect(nameInput()).toHaveValue('打った名前');
+  await expect(page.getByTestId('app-active-feature')).toHaveText('a');
+  await expect(page.getByTestId('app-can-redo')).toHaveText('1');
 });
 
 test('空の名前の欄の Ctrl+Y でも確認は 1 枚ずつ出て、［破棄する］の後に右サイドバーの入力へ戻れる', async () => {
   await typedNameAndThreePoints();
-  await page.keyboard.press('Enter');
-  await expect(page.getByTestId('add-name')).toBeFocused();
-  await page.keyboard.press('Control+y');
+  await redoFromAddName();
   await expect(page.getByTestId('add-draft-discard-confirm')).toBeVisible();
   await expect(modals()).toHaveCount(1);
   await click('add-draft-discard-yes');

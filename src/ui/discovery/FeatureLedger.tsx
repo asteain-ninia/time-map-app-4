@@ -597,7 +597,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
         const label = LEDGER_STRINGS.historyRowLabel(formatTimePoint(entry.start), name);
         total += 1;
         // 通史の年付き見出しの検索は B983 の裁定どおり残す。メモはその錨の記録から読む。
-        const match = matchLedgerSearch(query, label, owner?.kindLabel ?? '', owner?.detailDocument ?? '');
+        const match = matchLedgerSearch(query, label, owner?.kindLabel ?? '', owner?.detailDocument ?? '', owner);
         if (match === LEDGER_MATCH.None) continue;
         const hidden = hiddenAt(entry.start).get(history.featureId) !== undefined;
         if (hidden) hiddenCount += 1;

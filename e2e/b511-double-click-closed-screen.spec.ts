@@ -492,11 +492,20 @@ test('B511: 作成中の形を破棄する確認の［破棄する］の 2 回�
   await drawSecondFaceAndUndo(cx + 220, cy);
   await typeName(faceId);
   await drawThreePoints(cx + 150, cy);
-  await menu('edit', 'edit.redo');
+  // 点を置く間のメニューの［やり直し］は無効。形を確定し、空の名前欄から Ctrl+Y で確認を出す。
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('add-name')).toBeFocused();
+  await page.keyboard.press('Control+y');
   await expect(page.getByTestId('add-draft-discard-confirm')).toBeVisible();
+  await expect(modals()).toHaveCount(1);
   const log = await doubleClick(page.getByTestId('add-draft-discard-yes'));
   expectOnlyFirstPress(log);
+  await expect(page.getByTestId('add-draft-discard-confirm')).toBeHidden();
   await expect(page.getByTestId('draft-discard-confirm')).toBeVisible();
+  await expect(modals()).toHaveCount(1);
+  await click('draft-discard-confirm-cancel');
+  await expect(modals()).toHaveCount(0);
+  await expect(page.getByTestId('basic-info').getByLabel(PROPERTY_STRINGS.nameLabel)).toHaveValue('入力中');
 });
 
 test('B511: 設定の画面の中で問いが入れ替わっても、［破棄する］の 2 回目は次の問いの答えにならない', async () => {

@@ -35,7 +35,8 @@ describe('discovery strings are Japanese (FR-115)', () => {
 
   it('作業メモと絞り込みで隠れた印の説明は日本語で意味が分かる', () => {
     expect(LEDGER_STRINGS.memoMatch).toMatch(JP);
-    expect(LEDGER_STRINGS.memoMatchTitle).toContain('作業メモ');
+    expect(LEDGER_STRINGS.filterAria).toBe('地物一覧の絞り込み（名前・種別・作業メモ）');
+    expect(LEDGER_STRINGS.memoMatchTitle).toBe('作業メモが絞り込み条件に一致しています。');
     expect(LEDGER_STRINGS.markedCountFiltered(3, 1)).toContain('1 件');
   });
 

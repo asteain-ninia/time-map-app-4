@@ -91,7 +91,7 @@ export const DIAGNOSTICS_STRINGS = {
 export const LEDGER_STRINGS = {
   /** 絞り込み欄。 */
   filterPlaceholder: '名前・種別・作業メモで絞り込み',
-  filterAria: '地物一覧を名前・種別・作業メモで絞り込み',
+  filterAria: '地物一覧の絞り込み（名前・種別・作業メモ）',
   /** 絞り込み欄とは別に、地物の行をたどる一覧の読み上げ名。 */
   listAria: '地物一覧',
   /** 件数（絞り込みなし）。 */
@@ -108,7 +108,7 @@ export const LEDGER_STRINGS = {
   /** 選択中で絞り込みに当たらない行。行の印・その説明・一覧の上の知らせ。 */
   outsideFilterMark: '外',
   memoMatch: '作業メモ一致',
-  memoMatchTitle: 'この行は作業メモの内容が絞り込み条件に一致しています。',
+  memoMatchTitle: '作業メモが絞り込み条件に一致しています。',
   outsideFilterTitle: '絞り込み条件に一致しません。',
   outsideFilterNote: '選択中の地物は絞り込み条件に一致しませんが、表示したままにしています。',
   /** 母集団の切り替え。 */

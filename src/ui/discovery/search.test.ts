@@ -31,4 +31,23 @@ describe('地物一覧の照合を 1 箇所にそろえる（B48/B53）', () => 
     expect(match('a'.repeat(257), 'ローマ', '都市', 'a'.repeat(257))).toBe(LEDGER_MATCH.Memo);
     expect(match('港', 'ローマ', '港', '')).toBe(LEDGER_MATCH.Label);
   });
+
+  it('不可視文字を検索語と名前・種別の両方から除く。名前一致を先に取る', () => {
+    expect(match('ロ\u200bーマ')).toBe(LEDGER_MATCH.Label);
+    expect(match('ローマ', 'ロ\u200bーマ')).toBe(LEDGER_MATCH.Label);
+    expect(match('都\u2060市')).toBe(LEDGER_MATCH.Label);
+    expect(match('都市', 'ローマ', '都\u200e市')).toBe(LEDGER_MATCH.Label);
+    expect(match('ロ\u200bーマ 都市')).toBe(LEDGER_MATCH.Label);
+    expect(match('ロ\u200bーマ  都市')).toBe(LEDGER_MATCH.None);
+  });
+
+  it('同じ材料に別のメモが入ったときは、前のメモとの一致を使い回さない', () => {
+    const source = {};
+    const from = (query: string, memo: string) => matchLedgerSearch(ledgerSearch(query), 'ローマ', '港', memo, source);
+    expect(from('古い記録', '古い記録')).toBe(LEDGER_MATCH.Memo);
+    expect(from('古い記録', '新しい記録')).toBe(LEDGER_MATCH.None);
+    expect(from('新しい記録', '新しい記録')).toBe(LEDGER_MATCH.Memo);
+    expect(from('新しい記録', '')).toBe(LEDGER_MATCH.None);
+    expect(from('新しい記録', '新しい記録')).toBe(LEDGER_MATCH.Memo);
+  });
 });

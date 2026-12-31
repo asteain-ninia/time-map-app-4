@@ -135,7 +135,7 @@ describe('全部の年の削除の確認は、確定と同じ数え方で言う�
 
   it('どこにも居ない地物では、一緒に消えるものは無い', () => {
     const forecast = forecastDeleteForRoot(parentOfParent(), F('居ない地物'));
-    expect(forecast.cascade).toEqual({ autoRemovedIds: [], partlyRemoved: [] });
+    expect(forecast.cascade).toEqual({ autoRemovedIds: [], droppedDirectDomains: [], partlyRemoved: [] });
   });
 
   it('命令の構築が断るとき（B295）は、投げずに、一緒に消えるものの群を出さない', () => {

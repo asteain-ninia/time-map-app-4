@@ -18,6 +18,7 @@ import { asFeatureId, type FeatureId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
 
 import { buildDeleteImpactView, summarizeNames } from './delete-impact';
+import { PROPERTY_STRINGS } from './messages';
 
 const NAMES: Readonly<Record<string, string>> = {
   a: 'アアウェン州',
@@ -42,7 +43,7 @@ function impactOf(over: Partial<DeletionImpact>): DeletionImpact {
 }
 
 function cascadeOf(over: Partial<DeletionCascade>): DeletionCascade {
-  return { autoRemovedIds: [], partlyRemoved: [], ...over };
+  return { autoRemovedIds: [], droppedDirectDomains: [], partlyRemoved: [], ...over };
 }
 
 /** 一緒に居なくなる集約地物が無く、命令を構築できた形を既定にして文を組む。 */
@@ -183,6 +184,25 @@ describe('buildDeleteImpactView — 影響の一覧の文（設計書 §A.3 の�
     const auto = view.groups.find((g) => g.testId === 'auto');
     expect(auto?.lines[0]).toContain('1 件');
     expect(auto?.lines[0]).toContain('デーレ共和国');
+  });
+
+  it('自動で消える地物と一緒に直轄領の記録も消えるなら、その年を出す', () => {
+    const view = viewOf({
+      impact: impactOf({}),
+      cascade: cascadeOf({
+        autoRemovedIds: [asFeatureId('agg')],
+        droppedDirectDomains: [{
+          featureId: asFeatureId('agg'),
+          years: [{ start: timePointYear(1000), end: timePointYear(1250) }, { start: timePointYear(1400), end: null }],
+        }],
+      }),
+      targetName: 'アアウェン州',
+      nameOf,
+    });
+    expect(view.groups.find((g) => g.testId === 'auto')?.lines).toEqual([
+      PROPERTY_STRINGS.impactAutoRemoved(1, 'デーレ共和国'),
+      PROPERTY_STRINGS.impactAutoRemovedDomainRecords('デーレ共和国', '1000年から1250年まで、1400年以降'),
+    ]);
   });
 
   it('一部の年からだけ消える集約地物は「自動で消える」と言わず、古い年の記録が残ると言う（手直し 3 回目 / 再検証 #3）', () => {

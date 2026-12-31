@@ -32,6 +32,15 @@ import {
 } from '../../render/feature-layer';
 import type { WorldRect } from '../../render/visible-extent';
 
+import {
+  type ThinOverlapOptions,
+  type ThinOverlapView,
+  type ThinPiece,
+  type ThinSide,
+  thinOverlapPieces,
+  thinOverlapView,
+} from './thin-overlap';
+
 /** 重なりの 2 件の形。呼び出し側が、重なりの年の状態から引いて渡す。 */
 export interface ConflictShapes {
   readonly aFeatureId: FeatureId;
@@ -189,13 +198,7 @@ export function buildConflictPreview(
 ): ConflictPreview {
   const colors = options.colors ?? PREVIEW_COLORS;
   const sizes = options.sizes ?? DEFAULT_SCREEN_SIZES;
-  const a: PreviewFace = { shape: shapes.aShape, world: shapes.aWorld };
-  const b: PreviewFace = { shape: shapes.bShape, world: shapes.bWorld };
-  const aFace = continuousFace(shapes.aShape, shapes.aWorld);
-  const bFace = continuousFace(shapes.bShape, shapes.bWorld);
-  const overlap = overlapFace(conflict, a, b);
-  const bounds = facesBounds([aFace, bFace, overlap]);
-  const camera = fitCameraToRect(bounds, options.viewport);
+  const { a, b, aFace, bFace, overlap, camera } = previewFrame(conflict, shapes, options.viewport);
   const buildOpts: BuildOptions = {
     camera,
     viewport: options.viewport,
@@ -225,13 +228,131 @@ export function buildConflictPreview(
     areas.push(area('overlap', overlap, colors.overlap));
   }
 
-  const primitives = buildFeaturePrimitives(areas, buildOpts);
+  const faces = buildFeaturePrimitives(areas, buildOpts);
+  const thin = thinPiecesOf(conflict, shapes, camera);
+  const primitives = thin === null ? faces : [...faces, ...thinMarks(thin, camera, colors.overlap)];
   if (options.tags === undefined) return { camera, primitives };
   const tagLabels: DrawPrimitive[] = [
     tagLabel(options.tags.a, remainingA ?? remainingFace(a, b), aFace),
     tagLabel(options.tags.b, remainingB ?? remainingFace(b, a), bFace),
   ].filter((p): p is DrawPrimitive => p !== undefined);
   return { camera, primitives: [...primitives, ...tagLabels] };
+}
+
+/** 小さい地図に描く 2 件の形と重なり、それが全部入るカメラ。 */
+interface PreviewFrame {
+  readonly a: PreviewFace;
+  readonly b: PreviewFace;
+  readonly aFace: PreviewFace;
+  readonly bFace: PreviewFace;
+  readonly overlap: PreviewFace;
+  readonly camera: Camera;
+}
+
+/**
+ * 直前に作った枠。小さい地図と細い重なりの説明が同じ形から続けて作るので、形ごとに 1 つ覚えて
+ * おく。経度をそろえて範囲を測るのに、頂点の数に比例する時間が掛かる。
+ */
+const lastFrames = new WeakMap<ConflictShapes, {
+  readonly conflict: Conflict;
+  readonly widthCss: number;
+  readonly heightCss: number;
+  readonly frame: PreviewFrame;
+}>();
+
+function previewFrame(conflict: Conflict, shapes: ConflictShapes, viewport: Viewport): PreviewFrame {
+  const last = lastFrames.get(shapes);
+  if (
+    last !== undefined && last.conflict === conflict &&
+    last.widthCss === viewport.widthCss && last.heightCss === viewport.heightCss
+  ) {
+    return last.frame;
+  }
+  const a: PreviewFace = { shape: shapes.aShape, world: shapes.aWorld };
+  const b: PreviewFace = { shape: shapes.bShape, world: shapes.bWorld };
+  const aFace = continuousFace(shapes.aShape, shapes.aWorld);
+  const bFace = continuousFace(shapes.bShape, shapes.bWorld);
+  const overlap = overlapFace(conflict, a, b);
+  const camera = fitCameraToRect(facesBounds([aFace, bFace, overlap]), viewport);
+  const frame: PreviewFrame = { a, b, aFace, bFace, overlap, camera };
+  lastFrames.set(shapes, { conflict, widthCss: viewport.widthCss, heightCss: viewport.heightCss, frame });
+  return frame;
+}
+
+/**
+ * 小さい地図で見えない細さの重なりなら、その片。世界を一周する輪がある組は、輪の種類ごとに
+ * 測り方が違うので扱わない。
+ */
+function thinPiecesOf(conflict: Conflict, shapes: ConflictShapes, camera: Camera): readonly ThinPiece[] | null {
+  if (shapes.aWorld !== undefined || shapes.bWorld !== undefined) return null;
+  return thinOverlapPieces(conflict.overlap, camera.zoom);
+}
+
+/** 細い重なりの印の大きさ（CSS px）。線は重なりの輪郭に沿わせ、短い重なりは輪でも囲む。 */
+export const THIN_MARK = {
+  lineWidthPx: 3,
+  haloWidthPx: 6,
+  halo: '#ffffff',
+  /** 重なりの長さがこれより短ければ、輪で囲む。 */
+  circleBelowPx: 28,
+  circleRadiusPx: 12,
+  circleWidthPx: 2,
+  circleHaloWidthPx: 4.5,
+  circleSegments: 32,
+} as const;
+
+/** 細い重なりの位置を示す印。白い縁の上に、重なりの色で描く。 */
+function thinMarks(pieces: readonly ThinPiece[], camera: Camera, stroke: string): DrawPrimitive[] {
+  const halos: DrawPrimitive[] = [];
+  const lines: DrawPrimitive[] = [];
+  for (const piece of pieces) {
+    const outline = [...piece.ring, piece.ring[0]!].map((p) => ({ lon: p.lon, lat: p.lat }));
+    halos.push({ kind: 'line', points: outline, widthPx: THIN_MARK.haloWidthPx, stroke: THIN_MARK.halo });
+    lines.push({ kind: 'line', points: outline, widthPx: THIN_MARK.lineWidthPx, stroke });
+    if (piece.lengthDeg * camera.zoom >= THIN_MARK.circleBelowPx) continue;
+    const radius = THIN_MARK.circleRadiusPx / camera.zoom;
+    const circle = Array.from({ length: THIN_MARK.circleSegments + 1 }, (_, i) => {
+      const angle = (2 * Math.PI * i) / THIN_MARK.circleSegments;
+      return { lon: piece.center.x + radius * Math.cos(angle), lat: piece.center.y + radius * Math.sin(angle) };
+    });
+    halos.push({ kind: 'line', points: circle, widthPx: THIN_MARK.circleHaloWidthPx, stroke: THIN_MARK.halo });
+    lines.push({ kind: 'line', points: circle, widthPx: THIN_MARK.circleWidthPx, stroke });
+  }
+  return [...halos, ...lines];
+}
+
+/** {@link buildThinOverlapView} に渡す値。 */
+export interface ThinViewOptions extends Omit<ThinOverlapOptions, 'zoom' | 'drawn'> {
+  /** 小さい地図の大きさ。印を付けるかどうかを、同じ倍率で決める。 */
+  readonly viewport: Viewport;
+  /** 追加ツールで描いている面。 */
+  readonly drawnFeatureId?: FeatureId | undefined;
+}
+
+/**
+ * 重なりが小さい地図で見えない細さなら、その説明に要る値（幅・拡大図・飛ばした頂点）を返す。
+ * 普通の太さなら null。{@link buildConflictPreview} が印を付ける条件と同じ。
+ */
+export function buildThinOverlapView(
+  conflict: Conflict,
+  shapes: ConflictShapes,
+  options: ThinViewOptions,
+): ThinOverlapView | null {
+  if (shapes.aWorld !== undefined || shapes.bWorld !== undefined) return null;
+  const { aFace, bFace, camera } = previewFrame(conflict, shapes, options.viewport);
+  const { drawnFeatureId } = options;
+  const drawn: ThinSide | undefined =
+    drawnFeatureId === undefined
+      ? undefined
+      : drawnFeatureId === shapes.aFeatureId ? 'a' : drawnFeatureId === shapes.bFeatureId ? 'b' : undefined;
+  return thinOverlapView(conflict.overlap, aFace.shape, bFace.shape, {
+    zoom: camera.zoom,
+    figureWidthPx: options.figureWidthPx,
+    geoParams: options.geoParams,
+    mapMaxZoom: options.mapMaxZoom,
+    drawn,
+    withTags: options.withTags,
+  });
 }
 
 /** いちばん大きい（外接矩形の広い）片の外周。片が無ければ undefined。 */

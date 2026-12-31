@@ -86,6 +86,8 @@ export interface CommandHandler {
   readonly run: () => void;
   /** いま実行できるか。省略すると、登録されていれば実行できる。 */
   readonly canRun?: () => boolean;
+  /** 項目を無効にした特別な理由。メニューの吹き出しに使う。 */
+  readonly unavailableHint?: () => string | undefined;
   /**
    * 実行を拒否したときに呼ばれる。ショートカットには無効状態の表示が無いため、理由を知らせるために
    * 使う。可否はここでは判断しない。
@@ -125,6 +127,11 @@ export class CommandRegistry {
     const handler = this.handlers.get(id);
     if (handler === undefined) return false;
     return handler.canRun === undefined || handler.canRun();
+  }
+
+  /** 項目が使えない特別な理由を取る。 */
+  unavailableHintOf(id: CommandId): string | undefined {
+    return this.handlers.get(id)?.unavailableHint?.();
   }
 
   /** 実行したら true。未登録や実行できないときは何もせず false。 */

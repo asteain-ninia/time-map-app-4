@@ -250,13 +250,13 @@ export function buildLedgerRows(input: LedgerBuildInput): LedgerBuildResult {
   const qualifiers = buildQualifiers(features, byId, forest);
 
   const search = ledgerSearch(query);
-  const filtering = search.label !== '';
+  const filtering = !search.empty;
 
   const matched = new Set<FeatureId>();
   const matchedMemo = new Set<FeatureId>();
   let selectionOutsideFilter = false;
   for (const f of features) {
-    const match = matchLedgerSearch(search, f.name, f.kindLabel, f.workingMemo ?? '');
+    const match = matchLedgerSearch(search, f.name, f.kindLabel, f.workingMemo ?? '', f);
     if (match !== LEDGER_MATCH.None) matched.add(f.id);
     else if (f.id === selected) selectionOutsideFilter = true;
     if (match === LEDGER_MATCH.Memo) matchedMemo.add(f.id);
