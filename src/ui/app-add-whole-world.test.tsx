@@ -105,6 +105,21 @@ describe('世界の全部を 1 枚の面で描く', () => {
     await undoAndRedo(app, before);
   });
 
+  it('極から入り江が入り込む面は、入り江だけが穴になり、縦の線が残らない', async () => {
+    const app = await open();
+    const before = root(app);
+    const [south, north] = [world(20, [[0, 0]], []).slice(0, 5), world(20, [], []).slice(4)];
+    await draw(app, [...south, north[0]!, north[1]!, [185, 90], [185, 0], [175, 0], [175, 90], ...north.slice(2), [20, 10]]);
+    const rings = ringsOf(leafNamed(app));
+    expect(rings[0]).toEqual(['territory', 'north', 0]);
+    expect(rings.slice(1).map(([kind, side]) => [kind, side])).toEqual([['hole', undefined]]);
+    expect(worldLandDeg2(land(app))).toBeCloseTo(WORLD_DEG2 - 10 * 90, 6);
+    const coast = land(app)[0]!.holes[0]!.points.filter(({ lat }) => Math.abs(lat) < 90);
+    expect(coast.map(({ lon }) => Math.abs(lon))).toEqual([175, 175]);
+    expectSound(app);
+    await undoAndRedo(app, before);
+  });
+
   it('描いた国に州を追加すると、直轄領の輪郭は州の境だけになり、元に戻せる', async () => {
     const app = await open();
     await draw(app, world(20));

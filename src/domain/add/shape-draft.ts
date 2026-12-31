@@ -46,10 +46,10 @@ export type ShapeDraft =
        */
       readonly joinedHoles?: readonly DraftHole[];
       /**
-       * 世界の全部を描いた面の、置いた点。輪郭には点が残らないので、描いた所の上位領域を探すために持つ。
+       * 外周の点が 0 個になる面の、置いた点。外周に点が残らないので、描いた所の上位領域を探すために持つ。
        * ほかの面では設定しない。
        */
-      readonly wholeWorldFrom?: readonly PlacedVertex[];
+      readonly emptyOuterFrom?: readonly PlacedVertex[];
     };
 
 /** 描いた面の穴 1 つ。`vertexCount` は点の数。 */
@@ -73,7 +73,7 @@ export function draftCoordinates(draft: ShapeDraft): readonly WorldCoordinate[] 
  */
 export function draftLookupCoordinates(draft: ShapeDraft): readonly WorldCoordinate[] {
   const lookup = (vertices: readonly PlacedVertex[]) => vertices.map((v) => v.sharedVertexCoordinate ?? v.coordinate);
-  if (draft.kind === ADD_TOOL_KIND.Face && draft.wholeWorldFrom !== undefined) return lookup(draft.wholeWorldFrom);
+  if (draft.kind === ADD_TOOL_KIND.Face && draft.emptyOuterFrom !== undefined) return lookup(draft.emptyOuterFrom);
   const points = lookup(draft.vertices);
   // 極まで描いて一周の輪郭に書き直した面は、置いた極の点が輪郭に無い。ここでは足す。
   return draft.kind === ADD_TOOL_KIND.Face && draft.circlingSide !== undefined &&
@@ -232,7 +232,7 @@ const draftOfJoined = ({ outer, holes }: JoinedOutline<PlacedVertex>, placed: re
     vertexCount: vertices.length,
     ...(circlingSide === undefined ? {} : { circlingSide }),
   })),
-  ...(outer.vertices.length === 0 ? { wholeWorldFrom: placed } : {}),
+  ...(outer.vertices.length === 0 ? { emptyOuterFrom: placed } : {}),
 });
 
 function buildDraft(
