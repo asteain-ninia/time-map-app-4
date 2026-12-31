@@ -170,7 +170,7 @@ describe('useReparentTool — 最上位化・形の検査・拒否後の選択',
     // `c` under aggregate `B`, but with an EMPTY vertexStore (c's vertices missing). The
     // 形状=和 check then fails to resolve c's shape (ShapeUnresolved) → 'hierarchy' reject.
     // This proves the hook actually wires resolveStore → buildAffiliation-
-    // Proposal's vertexStore (the bughunt wiring gap).
+    // Proposal's vertexStore.
     function shapeScenario(): { features: Feature[]; emptyStore: VertexStore } {
       const c = squareLeaf('c', 5, 5, 'A'); // c starts under A; we move it to B
       const features = [agg('A'), agg('B'), c.feature];
