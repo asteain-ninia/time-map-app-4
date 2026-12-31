@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { deriveSelectedColor } from '../../src/domain/coloring/color-math';
+import { manifestToProject, parseManifest, PARSE_OUTCOME, serialize } from '../../src/domain/persistence/index';
 
 import { buildSampleProject, LINE_POINT_FILL_COLOR, LINE_POINT_SELECTED_COLOR } from './build';
 import { ciede2000, ciede2000Lab, contrastRatio, type Lab } from './color-difference';
@@ -83,6 +84,27 @@ describe('線情報と点情報の色', () => {
     for (const id of ['p', 'l']) {
       expect(colorOf(id).fillColor).toBe(LINE_POINT_FILL_COLOR);
       expect(colorOf(id).selectedColor).toBe(LINE_POINT_SELECTED_COLOR);
+      expect('autoColorEnabled' in colorOf(id)).toBe(false);
     }
+  });
+
+  it.each(['08-japan-capitals','25-roman-road','26-maglev'])('%s: 既存の定義から点線の旧許可を持たない見本を作って開き直せる',sample=>{
+    const file=join(dirname(fileURLToPath(import.meta.url)),'..','samples',sample,'sample.json');
+    const d=parseSampleDefinition(JSON.parse(readFileSync(file,'utf8')));
+    expect(Object.keys(d.sources)).toHaveLength(0); // 外部の資料を必要としない見本。
+    const {project}=buildSampleProject(d,{});
+    const manifest=serialize(project);
+    const features=manifest.histories.flatMap(h=>h.entries.flatMap(e=>e.anchor.snapshot.features));
+    const pointLine=features.filter(f=>f.kind==='point'||f.kind==='line');
+    expect(pointLine.length).toBeGreaterThan(0);
+    for(const feature of pointLine) {
+      expect('autoColorEnabled' in feature.color).toBe(false);
+      expect(feature.color.fillColor).toBe(LINE_POINT_FILL_COLOR);
+      expect(feature.color.selectedColor).toBe(LINE_POINT_SELECTED_COLOR);
+    }
+    const parsed=parseManifest(manifest);
+    expect(parsed.outcome).toBe(PARSE_OUTCOME.Ok);
+    if(parsed.outcome!==PARSE_OUTCOME.Ok)throw new Error('生成した見本を開けない');
+    expect(serialize(manifestToProject(parsed.manifest))).toEqual(manifest);
   });
 });

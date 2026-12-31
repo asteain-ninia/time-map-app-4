@@ -80,21 +80,22 @@ export const basicAttributesSchema = z
 /** 透明度（0〜1）。 */
 const opacitySchema = z.number().min(0).max(1);
 
-/** 点情報と線情報の色。境界色があれば断る。 */
-const pointLineColorSchema = z
-  .object({
-    autoColorEnabled: z.boolean(),
-    fillColor: z.string(),
-    // 通常時の塗りの透明度。
-    fillOpacity: opacitySchema,
-    selectedColor: z.string(),
-    // 選択時の塗りの透明度。
-    selectedOpacity: opacitySchema,
-  })
-  .strict();
+const commonColorFields = {
+  fillColor: z.string(),
+  // 通常時の塗りの透明度。
+  fillOpacity: opacitySchema,
+  selectedColor: z.string(),
+  // 選択時の塗りの透明度。
+  selectedOpacity: opacitySchema,
+};
+
+/** 点情報と線情報の色。境界色や自動配色の許可があれば断る。 */
+const pointLineColorSchema = z.object(commonColorFields).strict();
 
 /** 面情報の色。 */
-export const colorInfoSchema = pointLineColorSchema.extend({ borderColor: z.string() });
+export const colorInfoSchema = z.object({
+  autoColorEnabled: z.boolean(), ...commonColorFields, borderColor: z.string(),
+}).strict();
 
 // 輪。穴には、必ず親の輪がある。領土と穴が交互になっているかは `consistency.ts` が調べる。
 

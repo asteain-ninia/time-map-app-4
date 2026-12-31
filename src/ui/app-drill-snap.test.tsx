@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { withAutoColorEnabled } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
-import { FEATURE_KIND, type Feature, withColor } from '../domain/feature';
+import { FEATURE_KIND, type LeafFeature, withColor } from '../domain/feature';
 import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -32,7 +32,7 @@ afterEach(() => {
 const LAYER = 'drill-input-layer';
 type Point = readonly [number, number];
 interface Tile {
-  readonly feature: Feature;
+  readonly feature: LeafFeature;
   readonly vertices: readonly Vertex[];
 }
 

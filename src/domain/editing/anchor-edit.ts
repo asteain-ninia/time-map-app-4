@@ -9,7 +9,7 @@
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { singleArea, soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import type { AnchorEntry, AnchorSeries } from '../anchor-series';
-import { colorInfoEqual, type BasicAttributes } from '../attributes';
+import { colorInfoEqual, pointLineColorOf, type BasicAttributes } from '../attributes';
 import { FEATURE_KIND, isAreaFeature, isDirectDomainLeaf, withVanishedParentDetached, type Feature } from '../feature';
 import { isDissolvedAt } from '../hierarchy/existence';
 import { pointIconOf, pointSizeOf } from '../point-appearance';
@@ -153,7 +153,9 @@ function sameValue(a: AnchorEditRecord, b: AnchorEditRecord, item: AnchorEditIte
     case ANCHOR_EDIT_ITEM.DetailDocument:
       return f.detailDocument === g.detailDocument;
     case ANCHOR_EDIT_ITEM.Color:
-      return colorInfoEqual(f.color, g.color);
+      // 種類が異なる記録では、両方が持つ色だけを写す。
+      return isAreaFeature(f) === isAreaFeature(g) ? colorInfoEqual(f.color, g.color)
+        : colorInfoEqual(pointLineColorOf(f.color), pointLineColorOf(g.color));
     case ANCHOR_EDIT_ITEM.PointIcon:
       return f.kind === FEATURE_KIND.Point && g.kind === FEATURE_KIND.Point && pointIconOf(f) === pointIconOf(g);
     case ANCHOR_EDIT_ITEM.PointSize:
