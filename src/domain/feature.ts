@@ -235,30 +235,30 @@ function buildAreaCommon(
   };
 }
 
+/** 利用者が入れた共通の任意の欄。所属や直轄領の印とは分けて渡す。 */
+export function commonUserOptionalOf(feature: OptionalCommonFields): OptionalCommonFields {
+  return {
+    ...(feature.kindLabel === undefined ? {} : { kindLabel: feature.kindLabel }),
+    ...(feature.detailDocument === undefined ? {} : { detailDocument: feature.detailDocument }),
+    ...(feature.referenceName === undefined ? {} : { referenceName: feature.referenceName }),
+  };
+}
+
 /**
  * 面が持つ任意の欄を、作り直すときに渡せる形で返す。同じ地物を作り直す所はここを通し、
  * 欄を落とさないようにする。新しい地物には使わない。
  */
 export function commonOptionalOf(feature: AreaFeature): OptionalAreaFields {
-  const out: {
-    kindLabel?: string;
-    parentId?: FeatureId;
-    detailDocument?: string;
-    referenceName?: string;
-    directDomain?: true;
-    directDomainNamedByUser?: true;
-    directDomainColorByUser?: true;
-    topLevelByUser?: true;
-  } = {};
-  if (feature.kindLabel !== undefined) out.kindLabel = feature.kindLabel;
-  if (feature.parentId !== undefined) out.parentId = feature.parentId;
-  if (feature.detailDocument !== undefined) out.detailDocument = feature.detailDocument;
-  if (feature.referenceName !== undefined) out.referenceName = feature.referenceName;
-  if (feature.directDomain === true) out.directDomain = true;
-  if (feature.directDomainNamedByUser === true) out.directDomainNamedByUser = true;
-  if (feature.directDomainColorByUser === true) out.directDomainColorByUser = true;
-  if (feature.topLevelByUser === true) out.topLevelByUser = true;
-  return out;
+  const { kindLabel, ...userFields } = commonUserOptionalOf(feature);
+  return {
+    ...(kindLabel === undefined ? {} : { kindLabel }),
+    ...(feature.parentId === undefined ? {} : { parentId: feature.parentId }),
+    ...userFields,
+    ...(feature.directDomain === true ? { directDomain: true as const } : {}),
+    ...(feature.directDomainNamedByUser === true ? { directDomainNamedByUser: true as const } : {}),
+    ...(feature.directDomainColorByUser === true ? { directDomainColorByUser: true as const } : {}),
+    ...(feature.topLevelByUser === true ? { topLevelByUser: true as const } : {}),
+  };
 }
 
 /**
