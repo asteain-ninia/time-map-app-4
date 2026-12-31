@@ -2,7 +2,7 @@
 // the spatial-index candidate narrowing it rides on (NFR 5.1 / 5.2). Each
 // `describe` maps to a numbered acceptance criterion in specs/U10.md.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
 
 import { createCoordinate } from '../coordinate';
@@ -12,6 +12,7 @@ import { checkMultiPolygonInvariants } from '../geometry/invariants';
 import { isSliverPolygon } from '../geometry/sliver';
 import type { GeoMultiPolygon, GeoPolygon, GeoRing } from '../geometry/types';
 import { netLonLatArea } from '../promotion/subtract-across-seam';
+import * as bbox from './bbox';
 import { square } from './fixtures';
 import {
   createOverlapRecall,
@@ -240,11 +241,25 @@ describe('criterion 3: candidate narrowing avoids O(n^2) and loses nothing', () 
       terminals.push(term(`F${i}`, square(i * 1000, 0, 1)));
     }
     const counter: PredicateCounter = { count: 0 };
-    const pairs = detectTerminalOverlaps(terminals, { ...NO_SEAM, counter });
-    expect(pairs).toHaveLength(0);
-    // Narrowing must keep predicate calls far below the all-pairs count n(n-1)/2:
-    // O(n)-ish for a sparse layout.
-    expect(counter.count).toBeLessThanOrEqual(n);
+    // 外接矩形の再検査でも離れた組を除けるので、積の回数だけでは索引が総当たりに置き換わっても分からない。
+    // 索引から来た組の検査回数も測る。onlyPair と再検査の両方を見ると、それぞれの処理順が変わってもよい。
+    let candidateCount = 0;
+    const bboxChecks = vi.spyOn(bbox, 'bboxesIntersect');
+    try {
+      const pairs = detectTerminalOverlaps(terminals, {
+        ...NO_SEAM,
+        counter,
+        onlyPair: () => { candidateCount += 1; return true; },
+      });
+      expect(pairs).toHaveLength(0);
+      // Narrowing must keep both candidate visits and predicate calls far below the all-pairs count n(n-1)/2:
+      // O(n)-ish for a sparse layout.
+      expect(candidateCount, '索引から来た組の数').toBeLessThanOrEqual(n);
+      expect(bboxChecks.mock.calls.length, '外接矩形の再検査の数').toBeLessThanOrEqual(n);
+      expect(counter.count).toBeLessThanOrEqual(n);
+    } finally {
+      bboxChecks.mockRestore();
+    }
   });
 
   // The indexed detector must match the naïve reference in OVERLAP GEOMETRY, not

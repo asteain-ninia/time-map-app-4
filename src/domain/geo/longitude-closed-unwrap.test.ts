@@ -224,6 +224,32 @@ describe('unwrapClosedLonSequence extreme-longitude fallback', () => {
     expect(unwrapClosedLonSequence(ringBelow)).toEqual(referenceClosed(ringBelow));
   });
 
+  // 2^31 の直前・値そのもの・直後の倍精度値（2 のべき乗なので左右で間隔が違う）。
+  // いずれも保存座標の範囲外。幅の差が 1e-6 度の近くにある輪では、累積差による速い探索と、
+  // 大きい値そのものの差を測る総当たりで、丸めにより選ぶ始点が変わりうる。
+  // その差を利用し、単に結果が一致する輪では見張れなかった切り替えの位置を確かめる。
+  it.each([
+    { offset: -(2 ** -22), exhaustive: false },
+    { offset: 0, exhaustive: false },
+    { offset: 2 ** -21, exhaustive: true },
+  ])('直近の閾値境界（差 $offset、総当たり $exhaustive）', ({ offset, exhaustive }) => {
+    const magnitude = CLOSED_UNWRAP_EXACT_SEARCH_THRESHOLD + offset;
+    // ±のどちらにも、約 120 度の 3 辺を持つ輪を用意する。
+    const negative = [-8 - offset, 111.9999989 - offset, -magnitude];
+    const positive = [248 + offset, 7.99999875 + offset, magnitude];
+    const cases = [
+      { ring: negative, fast: [negative[0]!, negative[1]!, 232 - offset] },
+      { ring: positive, fast: [positive[0]!, positive[1]! + 360, 488 + offset] },
+    ];
+    for (const { ring, fast } of cases) {
+      const exact = referenceClosed(ring);
+      // 速い探索を選べば小さい周に置かれ、総当たりは巨大な経度に置かれる。
+      // 両方が偶然同じ答えになる材料へ変わっていないことも確かめる。
+      expect(exact).not.toEqual(fast);
+      expect(unwrapClosedLonSequence(ring)).toEqual(exhaustive ? exact : fast);
+    }
+  });
+
   it('picks the minimal-span rotation for an extreme ring whose steps wind a full turn', () => {
     // Steps are +170, +170, +20 (total +360: the ring winds once around the pole
     // in longitude). Rotation spans are 340, 190, 190, so rotation 1 wins and the
