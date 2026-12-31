@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
+import { createVertexStore } from '../vertex';
 import { alignMultiPolygon } from '../geo/index';
 import type { GeoMultiPolygon } from '../geometry/index';
 import {
@@ -66,14 +67,25 @@ describe('checkSplittable — cut through existing vertices (FR-77 grid-snap; �
 });
 
 describe('checkSplittable — rejection cases (受け入れ基準4)', () => {
-  it('rejects an aggregate target (FR-44 / 教訓5.25)', () => {
+  it('B161: rejects an aggregate target (FR-44 / 教訓5.25)', () => {
     const { store } = unitSquare();
     const res = checkSplittable(aggregate(), store, createOpenKnifeLine([c(5, -5), c(5, 15)]));
     expect(res.status).toBe(SPLIT_CHECK_STATUS.NotSplittable);
     if (res.status === SPLIT_CHECK_STATUS.NotSplittable) {
       expect(res.reason).toBe(SPLIT_REJECT.NotTerminal);
       expect(res.message).toBe(SPLIT_REJECT_MESSAGE[SPLIT_REJECT.NotTerminal]);
+      expect(res.message).toBe('集約地物は分割できません。末端地物を選択してください。');
     }
+  });
+
+  it('B161: 頂点を解決できない面を分割するときも同じ文を返す', () => {
+    const { feature } = unitSquare();
+    const res = checkSplittable(feature, createVertexStore([]), createOpenKnifeLine([c(5, -5), c(5, 15)]));
+    expect(res).toEqual({
+      status: SPLIT_CHECK_STATUS.NotSplittable,
+      reason: SPLIT_REJECT.Unresolvable,
+      message: '対象面の形状を取得できませんでした。',
+    });
   });
 
   it('rejects a line that does not pierce the face (貫通せず)', () => {

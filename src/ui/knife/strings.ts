@@ -118,7 +118,5 @@ export const KNIFE_TARGET_GONE_MESSAGE =
 
 /** 分割のツールの断り（`useKnifeTool.ts`）。 */
 export const KNIFE_TOOL_TEXT = {
-  notTerminal: '集約地物は分割できません。末端地物を選択してください。',
-  shapeUnresolvable: '対象面の形状を取得できませんでした。',
   targetShapeChanged: '分割する面の形が変更されました。分断線を確認し、再度確定してください。',
 } as const;

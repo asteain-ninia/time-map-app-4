@@ -15,7 +15,6 @@ export const SHELL_MAIN_STRINGS = {
     '選択した世代は一覧に見つかりませんでした。「バックアップから開く」からもう一度選んでください。',
   backupGone:
     '選択した世代のファイルが見つかりませんでした（一覧を表示した後に削除または名前変更された可能性があります）。現在開いている内容はそのままです。',
-  fileTooLarge: (mb: number): string => `ファイルが大きすぎます（上限 ${mb} MB）。`,
 
   // 保存する中身の検査（ipc-handlers.ts の validateSaveRequest）。
   saveRequestInvalid: '保存要求の形式が不正です。',
