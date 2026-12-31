@@ -5,9 +5,10 @@ import { describe, expect, it } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../deletion/fixtures';
 import type { Feature } from '../feature';
+import { existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import type { FeatureHistory } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
-import { dropVacatedAggregates, dropVacatedDirectDomains, keepReleasedDirectDomains } from './vacated-aggregates';
+import { dropVacatedAggregates, dropVacatedDirectDomains, keepReleasedDirectDomains, settleVacatedAggregates } from './vacated-aggregates';
 
 const CAL = getCalendar('gregorian');
 type Row = readonly [year: number, feature: Feature | null, end?: number];
@@ -47,13 +48,19 @@ describe('dropVacatedAggregates', () => {
     expect(drop([before, gap], [after, gap])).toEqual(['x']);
   });
 
-  it('国を落とすと、確定の前に存在しなかった年の直轄領が消えるなら、国の記録を残す', () => {
+  it('確定の後に解散の年の面として存在する直轄領は、確定の前に存在しなかった年でも、国の記録を落として印の無い面として残す', () => {
     // 国の記録を前へ動かしたので、直轄領は確定の前には存在せず、確定の後には解散の年の面として存在する。
     const d = own('d', [1200, domain('A'), 1300]);
-    expect(drop(
-      [before, own('A', [1300, aggregate('A'), 1400]), d],
-      [after, own('A', [1100, aggregate('A'), 1200]), d],
-    )).toEqual(['A', 'd', 'x']);
+    const was = [before, own('A', [1300, aggregate('A'), 1400]), d];
+    const now = [after, own('A', [1100, aggregate('A'), 1200]), d];
+    const years = (histories: readonly FeatureHistory[]) =>
+      existenceIntervals(existenceIndexOf(histories, CAL), fid('d')).map((iv) => [iv.start.year, iv.end?.year]);
+    expect(years(now)).toEqual([[1200, 1300]]);
+    const settled = settleVacatedAggregates(was, now, CAL);
+    expect(ids(settled)).toEqual(['d', 'x']);
+    expect(years(settled)).toEqual([[1200, 1300]]);
+    expect(settled.find((h) => h.featureId === fid('d'))!.series.entries.map((e) => e.anchor.snapshot.features.map((f) => [f.directDomain, f.parentId])))
+      .toEqual([[[undefined, undefined]]]);
   });
 });
 

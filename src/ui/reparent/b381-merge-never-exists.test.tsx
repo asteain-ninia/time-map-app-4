@@ -293,7 +293,7 @@ describe('B381 結合の後始末はこれまでの形を守る', () => {
     expect(visible).toEqual(leafTile('Z', 100, 40, 5, 5).feature);
   });
 
-  it('国が存在しなかった年の直轄領の記録を、普通の面に変えてしまわない', () => {
+  it('国が存在しなかった年の直轄領の記録は、国の記録と一緒に消し、普通の面に変えてしまわない', () => {
     const { root, n } = prepare(false);
     const z = leafTile('Z', 100, 40, 5, 5);
     if (z.feature.kind !== FEATURE_KIND.Leaf) throw new Error('末端地物でない');
@@ -312,8 +312,8 @@ describe('B381 結合の後始末はこれまでの形を守る', () => {
     expect(checkConsistency(input, CAL).inconsistencies).toEqual([]);
     expect(existingSliceAt(input.histories, day(16), CAL).features.map((f) => f.id)).not.toContain(fid('Z'));
     const after = merge(input, false);
-    expect(after.histories.some((h) => h.featureId === n)).toBe(true);
-    expect(after.histories.find((h) => h.featureId === fid('Z'))).toBe(zHistory);
+    expectGone(after, n);
+    expect(after.histories.find((h) => h.featureId === fid('Z'))?.series.entries).toEqual([b]);
     expect(existingSliceAt(after.histories, day(16), CAL).features.map((f) => f.id)).not.toContain(fid('Z'));
     expect(existingSliceAt(after.histories, day(19), CAL).features.map((f) => f.id)).toContain(fid('Z'));
   });

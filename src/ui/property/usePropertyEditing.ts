@@ -29,7 +29,7 @@ import {
 } from './index';
 import { featureByIdAt, featuresAt, liveExistenceIndex } from '../live-lookup';
 import type { CascadedEnd } from '../../domain/affiliation/interval-edit';
-import { type FeatureId, asVertexId, asRingId, idToString } from '../../domain/ids';
+import { type AnchorId, type FeatureId, asVertexId, asRingId, idToString } from '../../domain/ids';
 import type { DomainRoot } from '../consistency-context';
 import {
   useCallback,
@@ -95,6 +95,10 @@ import type { StartEditProcess } from '../EditProcessHost';
  * 存続期間の編集で一緒に終わる、編集した地物 `featureId` 以外の集約地物。
  * どの年にも存在しなくなるかは、全部の操作と重なりの解決が済んだ記録 `after` で決める。
  * 途中の記録では、残っていたり消えていたりする。
+ *
+ * 編集した地物も、どの年にも存在しなくなって記録が消えるなら入れる。ほかの文は、記録が消える
+ * ことを言わない。`deleted` は、この編集で削除する歴史の錨。編集した地物の載る歴史の錨を全部
+ * 削除するなら、記録が消えるのは言うまでもないので、直轄領の記録も消えるときだけ入れる。
  */
 function cascadedOthers(
   root: DomainRoot,
@@ -102,13 +106,23 @@ function cascadedOthers(
   cascaded: readonly CascadedEnd[],
   featureId: FeatureId,
   calendar: Calendar,
+  deleted: readonly AnchorId[] = [],
 ): readonly CascadedEnd[] {
-  const gone = aggregatesGoneBetween(root.histories, after.histories, featureId, calendar);
+  const own = (root.histories.find((h) => h.featureId === featureId)?.series.entries ?? [])
+    .filter((e) => e.anchor.snapshot.features.some((f) => f.id === featureId));
+  const deletesAll = own.length > 0 && own.every((e) => deleted.includes(e.anchor.id));
+  const gone = aggregatesGoneBetween(root.histories, after.histories, null, calendar)
+    .filter((c) => c.featureId !== featureId || (c.whole && (!deletesAll || c.droppedDirectDomainYears.length > 0)));
   const goneIds = new Set(gone.map((c) => c.featureId));
   return [
     ...cascaded.filter((c) => c.featureId !== featureId && !c.existsNowhere && !goneIds.has(c.featureId)),
     ...gone,
   ];
+}
+
+/** 操作の列 `steps` が削除する歴史の錨。 */
+function deletedAnchorsOf(steps: readonly (ImmediateIntervalIntent | PropertySaveStep)[]): readonly AnchorId[] {
+  return steps.flatMap((s) => ('op' in s && s.op === ANCHOR_INTERVAL_OP.Delete ? [s.anchorId] : []));
 }
 
 /** {@link IntervalCommitHandlers} に、重なりの解決を通らずに記録したときの処理を足したもの。 */
@@ -762,8 +776,10 @@ export function useAnchorIntervalDispatch({
             restoredStatus,
             leafPeriods,
             others: cascadedImpactsFrom(
-              cascadedOthers(root, live, cascaded, featureId, calendar).filter((c) => !resolved || !c.existsNowhere),
+              cascadedOthers(root, live, cascaded, featureId, calendar, deletedAnchorsOf(steps))
+                .filter((c) => !resolved || !c.existsNowhere),
               nameAt,
+              featureId,
             ),
           },
           calendar,
@@ -794,6 +810,7 @@ export function useAnchorIntervalDispatch({
             drawnShape: false,
             anchorTime: recolorAt,
             preference: { featureId },
+            editedFeatureId: featureId,
             recolored,
             resolvedNote: (after, done) => {
               const input = savedInput(after);
@@ -926,14 +943,16 @@ export function useAnchorIntervalDispatch({
             ];
           }
           const { featureId } = steps[0]!;
-          const others = cascadedOthers(before.domain, applied.finalState, applied.cascaded, featureId, calendar);
+          const others = cascadedOthers(
+            before.domain, applied.finalState, applied.cascaded, featureId, calendar, deletedAnchorsOf(steps),
+          );
           const lost = lostDirectDomainInputs(before.domain.histories, applied.finalState.histories, calendar);
           return [
             promotedChildrenGroup(promotedLines ?? promotedChildrenLines(before.domain, applied.finalState, featureId, calendar)),
             {
               testId: 'cascaded',
               heading: PROPERTY_STRINGS.endHereImpactHeadingCascaded,
-              lines: [...endedLines, ...cascadedImpactLines(cascadedImpactsOf(before.domain, others, calendar))],
+              lines: [...endedLines, ...cascadedImpactLines(cascadedImpactsOf(before.domain, others, calendar, featureId))],
             },
             directDomainInputsGroup(directDomainInputLines(before.domain, lost, calendar)),
           ];
@@ -1042,7 +1061,12 @@ export function useAnchorIntervalDispatch({
           ? undefined
           : removedAnchorChangesText(root, intent.featureId, { previous: series.entries[index - 1]!, entry: series.entries[index]! }, calendar);
         return {
-          cascaded: cascadedImpactsOf(root, result.cascaded, calendar),
+          cascaded: cascadedImpactsOf(
+            root,
+            cascadedOthers(root, result.finalState, result.cascaded, intent.featureId, calendar, deletedAnchorsOf([intent])),
+            calendar,
+            intent.featureId,
+          ),
           ...(removedAnchorChanges === undefined ? {} : { removedAnchorChanges }),
           directDomainLines: directDomainInputLines(
             root, lostDirectDomainInputs(root.histories, result.finalState.histories, calendar), calendar,

@@ -10,6 +10,7 @@
 
 import { LEAF_PERIOD_SOURCE, type LeafPeriod } from '../../domain/affiliation/aggregate-leaf-period';
 import { aggregatesGoneBetween, type CascadedEnd } from '../../domain/affiliation/interval-edit';
+import type { TimeInterval } from '../../domain/affiliation/series-intervals';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { idToString, type FeatureId } from '../../domain/ids';
 import type { Calendar } from '../../domain/time/calendar';
@@ -20,7 +21,7 @@ import type { ImpactChoice, ImpactGroup } from '../shell/ImpactConfirmDialog';
 import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import { summarizeNames } from './delete-impact';
-import { directDomainInputsGroup } from './direct-domain-inputs-impact';
+import { directDomainInputsGroup, rangesText } from './direct-domain-inputs-impact';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
 /** 一緒に終わる集約地物 1 件。`whole` は、どの年にも存在しなくなり、記録も消えるもの。 */
@@ -28,6 +29,10 @@ export interface CascadedImpact {
   readonly name: string;
   readonly yearLabel: string;
   readonly whole?: boolean;
+  /** `whole` のとき、一緒に消える直轄領の記録の年。無ければ省く。 */
+  readonly droppedDirectDomainYears?: readonly TimeInterval[];
+  /** 編集した地物自身か。下位領域を失って消えるとは限らないので、理由を言わない文にする。 */
+  readonly self?: true;
   /** どの年にも存在しなくなるもの。`whole` でなければ、ほかの地物に影響が出るので記録は残る。 */
   readonly existsNowhere?: boolean;
   /**
@@ -44,15 +49,19 @@ export interface CascadedImpact {
 /**
  * 確定処理が返す、一緒に終了する集約地物（`CascadedEnd`）を、表示文を作るためのデータに変換する。
  * 確認画面でもステータスバーでも使う。`nameAt` はその年の名前を返し、取得できなければ空文字を返す。
+ * `selfId` は、編集した地物。
  */
 export function cascadedImpactsFrom(
   cascaded: readonly CascadedEnd[],
   nameAt: (featureId: FeatureId, at: TimePoint) => string,
+  selfId?: FeatureId,
 ): readonly CascadedImpact[] {
   return cascaded.map((c) => ({
     name: nameAt(c.featureId, c.at),
     yearLabel: formatTimePoint(c.at),
     whole: c.whole,
+    ...(c.featureId === selfId ? { self: true as const } : {}),
+    ...(c.droppedDirectDomainYears.length === 0 ? {} : { droppedDirectDomainYears: c.droppedDirectDomainYears }),
     existsNowhere: c.existsNowhere,
     ...(c.returnsAt === null ? {} : { returnsAt: c.returnsAt, returnsAsLeaf: c.returnsAsLeaf, startsLater: c.startsLater }),
   }));
@@ -66,10 +75,12 @@ export function cascadedImpactsOf(
   root: DomainRoot,
   cascaded: readonly CascadedEnd[],
   calendar: Calendar,
+  selfId?: FeatureId,
 ): readonly CascadedImpact[] {
   return cascadedImpactsFrom(
     cascaded,
     (featureId, at) => featureDisplayNameIn(root.histories, featureId, at, calendar) ?? idToString(featureId),
+    selfId,
   );
 }
 
@@ -82,7 +93,11 @@ export function cascadedImpactLines(cascaded: readonly CascadedImpact[]): readon
     ...new Set(
       cascaded.flatMap((c) =>
         c.whole === true
-          ? [PROPERTY_STRINGS.endHereImpactCascadedWhole(c.name)]
+          ? [
+              (c.self === true ? PROPERTY_STRINGS.endHereImpactSelfWhole : PROPERTY_STRINGS.endHereImpactCascadedWhole)(
+                c.name, c.droppedDirectDomainYears === undefined ? undefined : rangesText(c.droppedDirectDomainYears),
+              ),
+            ]
           : c.existsNowhere === true
             ? [PROPERTY_STRINGS.endHereImpactCascadedRecordKept(c.name)]
             : c.startsLater === true && c.returnsAt !== undefined
@@ -127,9 +142,13 @@ export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar
   const ends = namesBy(cascaded, (c) => (gone(c) || c.startsLater === true ? null : c.yearLabel), (c) => c.name).map(([year, names]) =>
     PROPERTY_STRINGS.endHereDoneCascaded(join(names), year),
   );
-  const whole = namesBy(cascaded, (c) => (c.whole === true ? '' : null), (c) => c.name).map(([, names]) =>
-    PROPERTY_STRINGS.endHereDoneCascadedWhole(join(names)),
-  );
+  const whole = namesBy(
+    cascaded, (c) => (c.whole === true && c.self !== true ? String(c.droppedDirectDomainYears !== undefined) : null), (c) => c.name,
+  ).map(([withDomains, names]) => PROPERTY_STRINGS.endHereDoneCascadedWhole(join(names), withDomains === String(true)));
+  const selfWhole = cascaded.flatMap((c) =>
+    c.whole === true && c.self === true && c.name !== ''
+      ? [PROPERTY_STRINGS.endHereDoneSelfWhole(c.name, c.droppedDirectDomainYears !== undefined)]
+      : []);
   const recordKept = namesBy(cascaded, (c) => (gone(c) && c.whole !== true ? '' : null), (c) => c.name).map(([, names]) =>
     PROPERTY_STRINGS.endHereDoneCascadedRecordKept(join(names)),
   );
@@ -156,29 +175,30 @@ export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar
         ? PROPERTY_STRINGS.endHereDoneCascadedReturnsAsLeaf(join(g.names), g.year)
         : PROPERTY_STRINGS.endHereDoneCascadedReturns(join(g.names), g.year),
   );
-  return [...ends, ...whole, ...recordKept, ...returns].join('');
+  return [...ends, ...new Set(selfWhole), ...whole, ...recordKept, ...returns].join('');
 }
 
 /**
  * 確定した後に、どの年にも存在しなくなった集約地物を示す文。無ければ空文字。確定の前後の記録を
  * 比べて求めるので、どのツールでも使える。`mergedAway` は、合体（結合）で 1 つになった地物。
- * 下位領域を失ったわけではないので除く。
+ * 下位領域を失ったわけではないので除く。`selfId` は、存続期間の編集で編集した地物。
  */
 export function goneAggregatesStatus(
   before: DomainRoot,
   after: DomainRoot,
   mergedAway: readonly FeatureId[],
   calendar: Calendar,
+  selfId?: FeatureId,
 ): string {
   const gone = aggregatesGoneBetween(before.histories, after.histories, null, calendar)
     .filter((c) => !mergedAway.includes(c.featureId));
-  return cascadedDoneStatus(cascadedImpactsOf(before, gone, calendar), calendar);
+  return cascadedDoneStatus(cascadedImpactsOf(before, gone, calendar, selfId), calendar);
 }
 
 /**
  * 重なりの解決を記録する前に表示する、どの年にも存在しなくなる集約地物の行。無ければ空。解決前の
- * `trial` ですでに存在しないものは、先の確認で表示しているため除く。`before` と `mergedAway` は
- * {@link goneAggregatesStatus} と同じ。
+ * `trial` ですでに存在しないものは、先の確認で表示しているため除く。`before`・`mergedAway`・
+ * `selfId` は {@link goneAggregatesStatus} と同じ。
  */
 export function goneByResolutionLines(
   before: DomainRoot,
@@ -186,12 +206,13 @@ export function goneByResolutionLines(
   after: DomainRoot,
   mergedAway: readonly FeatureId[],
   calendar: Calendar,
+  selfId?: FeatureId,
 ): readonly string[] {
   const gone = aggregatesGoneBetween(before.histories, after.histories, null, calendar)
     .filter((c) => !mergedAway.includes(c.featureId));
   if (gone.length === 0) return [];
   const already = new Set(aggregatesGoneBetween(before.histories, trial.histories, null, calendar).map((c) => c.featureId));
-  return cascadedImpactLines(cascadedImpactsOf(before, gone.filter((c) => !already.has(c.featureId)), calendar));
+  return cascadedImpactLines(cascadedImpactsOf(before, gone.filter((c) => !already.has(c.featureId)), calendar, selfId));
 }
 
 /**

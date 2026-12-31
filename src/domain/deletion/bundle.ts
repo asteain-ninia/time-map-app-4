@@ -221,8 +221,7 @@ function withoutEndedRecords(
  * 2. `targetId` の記録と、それを指す所属を消す（{@link withoutTarget}）。下位領域は自分の歴史の
  *    錨を持つので、一緒には消えず、最上位になる。
  * 3. どの年にも存在しなくなった上位領域を、その上も含めて、記録ごと消す
- *    （`dropVacatedAggregates`）。一部の年だけ下位領域を失うものは切らない。存在しない年の
- *    直轄領に指されている上位領域も消す（`releaseDirectDomains`）。
+ *    （`dropVacatedAggregates`）。一部の年だけ下位領域を失うものは切らない。
  * 4. 消した上位領域を指す所属を外す（`scrubReferencesToVanished`）。
  * 5. 上位領域と一緒に終わったままだった年の記録を切る（{@link withoutEndedRecords}）。切ると、
  *    さらに下の地物や上位領域にも影響するので、変わらなくなるまで 3 から繰り返す。毎回、
@@ -241,9 +240,9 @@ export function deleteFeatureFromHistories(
   let out = swept.histories;
   for (let settled = false; !settled;) {
     const cut = withoutEndedRecords(live, out, shortened, calendar);
-    const vacated = shortened.size === 0 ? cut : dropVacatedAggregates(
-      live, cut, withAncestors(existenceIndexOf(live, calendar), shortened), calendar, { releaseDirectDomains: true },
-    );
+    const vacated = shortened.size === 0
+      ? cut
+      : dropVacatedAggregates(live, cut, withAncestors(existenceIndexOf(live, calendar), shortened), calendar);
     const next = scrubReferencesToVanished(live, vacated, calendar);
     settled = next === out || !hasEndWithChildren(live);
     out = next;

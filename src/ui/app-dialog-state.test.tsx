@@ -13,7 +13,7 @@ import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/de
 import { FEATURE_KIND, createLeafFeature, createLineFeature, referencedVertexIds, withColor } from '../domain/feature';
 import { effectiveParentId } from '../domain/hierarchy/effective-parent';
 import { asAnchorId, asVertexId } from '../domain/ids';
-import { checkConsistency, NEVER_EXISTS_DETAIL, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
+import { checkConsistency, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
 import { createVertex } from '../domain/vertex';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { getCalendar } from '../domain/time/calendar';
@@ -3940,7 +3940,7 @@ describe('B58: 前の修復で解けた重なりから地物を消さない', ()
 });
 
 describe('B381: 所属変更で最後の州が去った国を開き直す', () => {
-  it.each(['none', 'earlier', 'later', 'earlier-leaf', 'unrelated-empty', 'earlier-domain', 'later-domain'] as const)('動かさない州: %s', async (support) => {
+  it.each(['none', 'earlier', 'later', 'earlier-leaf', 'unrelated-empty', 'earlier-domain', 'earlier-domain-only', 'later-domain'] as const)('動かさない州: %s', async (support) => {
     const t = leafTile('t',0,0,8,8,'p');
     const u = leafTile('u',20,0,8,8,'p');
     const q = leafTile('q',60,0,8,8);
@@ -3957,20 +3957,21 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     // 国が始まる前の年の直轄領の記録は存在しない。国が終わった後の年の記録は、最上位の地物として
     // 存在する。
     const domainShown = support === 'later-domain';
-    // 国の記録を残すのは、消すと存在しなかった直轄領が現れるときだけ。終わった後の年の記録だけが指す国は、消しても地図が変わらないので消す。
-    const keepsShell = support === 'earlier-domain';
-    const hiddenYear = support === 'earlier-domain' ? 950 : support === 'later-domain' ? 1350 : null;
+    // 直轄領の記録が指す国も消す。存在しなかった年の直轄領の記録は一緒に消し、終わった後の年の記録は印を外して残す。
+    const dropsDomainRecord = support === 'earlier-domain' || support === 'earlier-domain-only';
+    const hiddenYear = dropsDomainRecord ? 950 : support === 'later-domain' ? 1350 : null;
     const state: DomainProject = {
       ...buildEmptyProject(), histories: [
         history('p', [
           ...(support === 'earlier-leaf' ? [{ year: 900, features: [pastP.feature], vertices: pastP.vertices }] : []),
-          {year:1000, features:[aggregate('p')], vertices:[]},
+          // `earlier-domain-only` は、州が入る前の空の歴史の錨が無い形。
+          ...(support === 'earlier-domain-only' ? [] : [{year:1000, features:[aggregate('p')], vertices:[]}]),
           {year:1100, ...(support === 'later-domain' ? { end: 1300 } : {}), features:[aggregate('p')], vertices:[]},
           ...(support==='later'?[{year:1300, features:[aggregate('p')], vertices:[]}]:[]),
         ]),
         history('t', [{year:1100, ...(support === 'later-domain' ? { end: 1300 } : {}), features:[t.feature],vertices:t.vertices}]),
         history('q', [{year:hiddenYear === null ? 1000 : 900,features:[q.feature],vertices:q.vertices}]),
-        ...(support === 'earlier-domain' ? [history('d', [
+        ...(dropsDomainRecord ? [history('d', [
           { year: 900, end: 1000, features: [domain], vertices: d.vertices },
           { year: 1000, features: [ordinaryD], vertices: d.vertices },
         ])] : support === 'later-domain' ? [history('d', [
@@ -4010,7 +4011,7 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     const previouslyVisible = idsAtHiddenTime(before);
     if (hiddenYear !== null) {
       expect(previouslyVisible.includes(fid('d'))).toBe(domainShown);
-      if (support === 'earlier-domain') expect(previouslyVisible).toEqual([fid('q')]);
+      if (dropsDomainRecord) expect(previouslyVisible).toEqual([fid('q')]);
       expect(directBefore?.series.entries).toHaveLength(2);
     }
     const unrelated = before.histories.find((h) => h.featureId === fid('n'));
@@ -4045,12 +4046,12 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
         expect(pointsAtP(changed)).toBe(false);
         expect(featureByIdAt(changed, timePointYear(1350), fid('d'))).toEqual(featureByIdAt(before, timePointYear(1350), fid('d')));
       } else {
-        expect.soft(changed.histories.find((h) => h.featureId === fid('d'))).toEqual(directBefore);
+        expect.soft(changed.histories.find((h) => h.featureId === fid('d'))?.series.entries).toEqual([directBefore!.series.entries[1]]);
       }
       expect(featuresAt(changed, timePointYear(1200)).map((f) => f.id)).toContain(fid('d'));
     }
     const found = changed.histories.find((h) => h.featureId === fid('p'));
-    expect.soft(found !== undefined).toBe(support !== 'none' && !keepsUnrelated && !domainShown);
+    expect.soft(found !== undefined).toBe(support !== 'none' && !keepsUnrelated && !domainShown && !dropsDomainRecord);
     if (support === 'earlier' || support === 'later') {
       const year = support === 'earlier' ? 1050 : 1350;
       expect(featureByIdAt(changed, timePointYear(year), fid('u'))?.parentId).toBe(fid('p'));
@@ -4065,33 +4066,30 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     }
     await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileSave);
     // 既存の上書き・保存前の確認を通って、保存口が実際に受け取った記録を開き直す。
-    let askedAboutRetainedCountry = false;
+    let askedBeforeSave = false;
     for (let gate = 0; gate < 2 && capturedManifests.length === 0; gate += 1) {
       await waitFor(() => expect(
         app.has('pre-save-dialog') || app.has('overwrite-confirm') || capturedManifests.length > 0,
       ).toBe(true));
       if (app.has('overwrite-confirm')) await app.click('overwrite-confirm');
       else if (app.has('pre-save-dialog')) {
-        askedAboutRetainedCountry = true;
+        askedBeforeSave = true;
         await app.click('pre-save-confirm');
       }
     }
-    expect.soft(askedAboutRetainedCountry).toBe(keepsShell);
+    expect.soft(askedBeforeSave).toBe(false);
     await waitFor(() => expect(capturedManifests).toHaveLength(1));
     const manifest = capturedManifests[0]!;
     app.api.next = async () => ({ ...loadedResponse(changed), manifest });
     await app.key('o', { ctrlKey: true, code: 'KeyO' });
     await waitFor(() => expect(app.has('repair-dialog') || app.store.getState().domain !== changed).toBe(true));
-    expect.soft(app.has('repair-dialog')).toBe(keepsShell);
-    if (app.has('repair-dialog')) await app.click('repair-apply'); // 既定の「そのまま残す」。
+    expect.soft(app.has('repair-dialog')).toBe(false);
     await waitFor(() => expect(app.store.getState().domain).not.toBe(changed));
     const reopened = app.store.getState().domain;
     expect(checkConsistency(reopened, CAL).inconsistencies.map((issue) => ({
       featureIds: issue.featureIds, detail: issue.detail,
-    }))).toEqual(!keepsShell ? [] : [{
-      featureIds: [fid('p')], detail: NEVER_EXISTS_DETAIL.Aggregate,
-    }]);
-    expect.soft(reopened.histories.some((h) => h.featureId === fid('p'))).toBe(support !== 'none' && !domainShown);
+    }))).toEqual([]);
+    expect.soft(reopened.histories.some((h) => h.featureId === fid('p'))).toBe(support !== 'none' && !domainShown && !dropsDomainRecord);
     if (hiddenYear !== null) {
       expect(idsAtHiddenTime(reopened)).toEqual(idsAtHiddenTime(changed));
       expect.soft(idsAtHiddenTime(reopened).includes(fid('d'))).toBe(domainShown);

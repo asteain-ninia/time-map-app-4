@@ -4,6 +4,8 @@
 // 確定の手順をここに写さないので、手順が増えても結果がずれない。返すのは id と、存在し続ける
 // 年がどちら側かだけで、文は画面の側が作る。
 
+import type { TimeInterval } from '../affiliation/series-intervals';
+import { directDomainYearsDroppedWith } from '../affiliation/vacated-aggregates';
 import { FEATURE_KIND } from '../feature';
 import { existenceDiff, existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
@@ -32,6 +34,8 @@ export interface PartlyRemovedAggregate {
 export interface DeletionCascade {
   /** 下位領域を全て失い、どの年にも存在しなくなる集約地物。 */
   readonly autoRemovedIds: readonly FeatureId[];
+  /** 上の集約地物 `featureId` の記録と一緒に消える、直轄領の記録の年（古い順）。消えるものだけ。 */
+  readonly droppedDirectDomains: readonly { readonly featureId: FeatureId; readonly years: readonly TimeInterval[] }[];
   /** 一部の年だけ存在しなくなり、ほかの年には存在し続ける集約地物。 */
   readonly partlyRemoved: readonly PartlyRemovedAggregate[];
 }
@@ -59,7 +63,7 @@ export function deletionCascadeBetween(
       }
     }
   }
-  if (aggregateIds.size === 0) return { autoRemovedIds: [], partlyRemoved: [] };
+  if (aggregateIds.size === 0) return { autoRemovedIds: [], droppedDirectDomains: [], partlyRemoved: [] };
 
   const recordedAfter = new Set<FeatureId>();
   for (const h of after) {
@@ -69,18 +73,21 @@ export function deletionCascadeBetween(
       }
     }
   }
+  const beforeIndex = existenceIndexOf(before, calendar);
   const afterIndex = existenceIndexOf(after, calendar);
   const changes = new Map(
-    existenceDiff(existenceIndexOf(before, calendar), afterIndex, aggregateIds).map(
-      (change) => [change.featureId, change] as const,
-    ),
+    existenceDiff(beforeIndex, afterIndex, aggregateIds).map((change) => [change.featureId, change] as const),
   );
   const autoRemovedIds: FeatureId[] = [];
+  const droppedDirectDomains: { featureId: FeatureId; years: readonly TimeInterval[] }[] = [];
   const partlyRemoved: PartlyRemovedAggregate[] = [];
   for (const id of aggregateIds) {
     const change = changes.get(id);
     if (!recordedAfter.has(id) || change?.whole === true) {
       autoRemovedIds.push(id);
+      // 削除の対象が直轄領なら、その記録は利用者が消したもので、一緒に消えるものではない。
+      const years = recordedAfter.has(id) ? [] : directDomainYearsDroppedWith(beforeIndex, after, id, targetId);
+      if (years.length > 0) droppedDirectDomains.push({ featureId: id, years });
       continue;
     }
     const firstLost = change?.lost[0]?.interval;
@@ -98,5 +105,5 @@ export function deletionCascadeBetween(
       remains: olderOnly ? REMAINING_SIDE.Older : newerOnly ? REMAINING_SIDE.Newer : REMAINING_SIDE.Both,
     });
   }
-  return { autoRemovedIds, partlyRemoved };
+  return { autoRemovedIds, droppedDirectDomains, partlyRemoved };
 }

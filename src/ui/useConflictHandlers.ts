@@ -85,6 +85,8 @@ interface PausedConflict {
    * 数えない。
    */
   readonly mergedAwayIds?: readonly FeatureId[];
+  /** 存続期間の編集で編集した地物。どの年にも存在しなくなったときの文で、理由を言わない。 */
+  readonly editedFeatureId?: FeatureId;
   /**
    * 解決して確定したときに、解決の文の前に付ける文。省略すると `done`（「分割を
    * 実行しました。」など）を使う。
@@ -524,6 +526,7 @@ export function useConflictHandlers({
         gone = recordCommit(result, preference, conflictAt, {
           recolored: conflictState?.recolored,
           mergedAwayIds: conflictState?.mergedAwayIds,
+          editedFeatureId: conflictState?.editedFeatureId,
         });
       }
       // 取り消しの名前には、最後に答えた重なりの解決を出す。断られたときの履歴の先頭は別の
@@ -611,7 +614,7 @@ export function useConflictHandlers({
     const { domain } = store.getState();
     return goneByResolutionLines(
       domain, conflictState.pending.trialState, result.state, conflictState.mergedAwayIds ?? [],
-      getCalendar(domain.settings.calendarId),
+      getCalendar(domain.settings.calendarId), conflictState.editedFeatureId,
     );
   }, [conflictState, store]);
   return {
