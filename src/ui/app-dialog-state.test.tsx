@@ -44,7 +44,7 @@ import { buildEndHereIntent, intervalRejectionMessage } from './property/interva
 import { PROPERTY_STRINGS } from './property/messages';
 import { COMMAND_LABEL_TEXT, RESULT_STRINGS } from './shell/command-result-strings';
 import { COMMAND_ID } from './shell/commands';
-import { APP_STRINGS, DRAFT_DISCARD_STRINGS, MENU_ITEM_LABELS, SENTENCE_END, STATUS_STRINGS } from './shell/strings';
+import { APP_STRINGS, DEFERRED_INTENT_CHANGED, DRAFT_DISCARD_STRINGS, MENU_ITEM_LABELS, SENTENCE_END, STATUS_STRINGS } from './shell/strings';
 import { TOOL_ID } from './shell/tools';
 import { StatusMessageStore } from './shell/status-message';
 import { SURVEY_STRINGS } from './survey/strings';
@@ -3112,6 +3112,76 @@ it('捨てる確認の間に記録が変わったら、入力を残して断る'
   expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
   expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.draftDiscardChangedContext);
   expect(app.text('app-can-undo')).toBe('0');
+});
+
+describe('B385: 確認の途中で前提が変わったときの集約した関門', () => {
+  function preserveDraftAndReject(app: AppBench, before: DomainProject, change: "time" | "reload") {
+    expect(app.store.getState().domain).toBe(before);
+    expect(app.store.getState().activeFeature).toBe(fid('g'));
+    expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('編集中');
+    expect(app.text('statusbar-result')).toContain(DEFERRED_INTENT_CHANGED);
+    // 年の変化そのものから別の入力確認が開く場合は、ここではその出方を変えない。
+    if (change === 'reload') expect(app.has('draft-discard-confirm')).toBe(false);
+  }
+
+  for (const change of ['time', 'reload'] as const) {
+    it(`終了の道具確認を待つ間の変更は、右の欄へ進めない: ${change}`, async () => {
+      const app = await mount(quietWorld());
+      await startEditing(app, 1150, 'g');
+      await app.click('tool-add.area');
+      for (const [lon, lat] of [[76, -4], [70, 10], [90, 10]] as const) await app.tap('add-input-layer', lon, lat);
+      await draftName(app);
+      const before = app.store.getState().domain;
+      await openLedgerRowMenu(app, 'c');
+      await chooseContextMenu(app, CONTEXT_MENU_ITEM_MESSAGES.endHere);
+      expect(app.has('add-draft-discard-confirm')).toBe(true);
+      expect(app.has('draft-discard-confirm')).toBe(false);
+      act(() => {
+        if (change === 'time') app.store.setState({ currentTime: timePointYear(1160) });
+        else app.store.setState({ projectLoadNonce: app.store.getState().projectLoadNonce + 1 });
+        fireEvent.click(screen.getByTestId('add-draft-discard-yes'));
+      });
+      await app.flush();
+      preserveDraftAndReject(app, before, change);
+      expect(featureByIdAt(before, timePointYear(1150), fid('c'))).toBeDefined();
+      expect(featureByIdAt(app.store.getState().domain, timePointYear(1150), fid('c'))).toBeDefined();
+    });
+
+    it(`一覧の道具確認を待つ間の変更は、右の欄へ進めない: ${change}`, async () => {
+      const app = await mount(quietWorld());
+      await startEditing(app, 1150, 'g');
+      await app.click('tool-add.area');
+      for (const [lon, lat] of [[76, -4], [70, 10], [90, 10]] as const) await app.tap('add-input-layer', lon, lat);
+      await draftName(app);
+      const before = app.store.getState().domain;
+      await app.click('feature-list-item-b');
+      expect(app.has('add-draft-discard-confirm')).toBe(true);
+      expect(app.has('draft-discard-confirm')).toBe(false);
+      act(() => {
+        if (change === 'time') app.store.setState({ currentTime: timePointYear(1160) });
+        else app.store.setState({ projectLoadNonce: app.store.getState().projectLoadNonce + 1 });
+        fireEvent.click(screen.getByTestId('add-draft-discard-yes'));
+      });
+      await app.flush();
+      preserveDraftAndReject(app, before, change);
+    });
+
+    it(`一覧の右の欄の確認を待つ間の変更は、選択を変えない: ${change}`, async () => {
+      const app = await mount(quietWorld());
+      await startEditing(app, 1150, 'g');
+      await draftName(app);
+      const before = app.store.getState().domain;
+      await app.click('feature-list-item-b');
+      expect(app.has('draft-discard-confirm')).toBe(true);
+      act(() => {
+        if (change === 'time') app.store.setState({ currentTime: timePointYear(1160) });
+        else app.store.setState({ projectLoadNonce: app.store.getState().projectLoadNonce + 1 });
+        fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
+      });
+      await app.flush();
+      preserveDraftAndReject(app, before, change);
+    });
+  }
 });
 
 describe('B385: 右の欄と道具の両方に打ちかけがあるとき', () => {

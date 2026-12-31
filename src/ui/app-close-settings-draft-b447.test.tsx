@@ -1,6 +1,4 @@
-// B447: 設定の画面で変えて［保存］していない値も、終了の確認に数える。App の配線そのものを見る。
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_APP_PREFS } from '../shell/ipc/contract';
@@ -18,11 +16,9 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
-/** 設定の画面を開いた App。 */
 async function mountWithSettings(backupCount = 0): Promise<AppBench> {
   const app = await mountApp(
     latestStore,
@@ -127,7 +123,6 @@ describe('B447: 設定の画面で変えた値を終了の確認に数える', (
     await askClose(app);
     expect(app.has('unsaved-dialog')).toBe(true);
     await app.click('unsaved-cancel');
-    // 世代数をやめれば、残っている変更は無い。
     await app.click('backup-shrink-cancel');
     expect(app.has('settings-dialog')).toBe(true);
     expect((await askClose(app))()).toBe(true);

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aggregate, history, leafTile } from '../domain/deletion/fixtures';
 import { serialize } from '../domain/persistence';
@@ -9,7 +9,7 @@ import { latestStore } from './fixtures-store-capture';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 async function setup(): Promise<AppBench> {
   const a = leafTile('a', 0, 0, 10, 10, 'p');

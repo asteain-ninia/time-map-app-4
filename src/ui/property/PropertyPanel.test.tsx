@@ -511,6 +511,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     const describeIntervalChange = vi.fn(() => ({
       before: { start: timePointYear(1560), end: null },
       after: { start: timePointYear(1500), end: timePointYear(1520) },
+      series: seriesFor(),
     }));
     const spy = intervalSpy({ describeIntervalChange });
     renderPanelWithInterval(makeStore({ active: true }), spy.dispatch);

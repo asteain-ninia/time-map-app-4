@@ -18,6 +18,7 @@ import {
   directDomainToReuse,
   splitHistoryAt,
   tryMaterializeDirectDomainOverTime,
+  type GeneratedDirectDomainNamePeriod,
 } from '../promotion/materialize-over-time';
 import { endedWithParentIntervals, existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
 import { featureRecordAtIn } from './containing-history';
@@ -143,6 +144,8 @@ interface DestinationDirectDomainOptions {
   readonly directDomainTemplate?: LeafFeature;
   /** 新しく書く直轄領の名前（`MaterializeOverTimeOptions.directDomainName`）。 */
   readonly directDomainName?: { readonly name: string; readonly from: TimePoint };
+  /** 確定を試すときに、実際に名前を付ける区間を受け取る。記録には含めない。 */
+  readonly reportNamePeriods?: (periods: readonly GeneratedDirectDomainNamePeriod[]) => void;
 }
 
 /** 地物 `featureId` に、`from` の年から後に始まり、末端地物になっている歴史の錨があるか。 */
@@ -214,6 +217,7 @@ export function materializeDestinationDirectDomain(
       options.newFeatureStays === true,
     );
   }
+  if (result.kind === 'materialized') options.reportNamePeriods?.(result.namePeriods);
   if (!options.promoted) return result.kind === 'materialized' ? result.project.histories : current;
   if (
     result.kind !== 'materialized' ||

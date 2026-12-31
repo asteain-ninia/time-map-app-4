@@ -196,7 +196,7 @@ export const UNKNOWN_BACKUP_MSG =
  */
 export const BACKUP_GONE_MSG =
   SHELL_MAIN_STRINGS.backupGone;
-const FILE_TOO_LARGE_MSG = SHELL_MAIN_STRINGS.fileTooLarge(Math.floor(MAX_TMAP_BYTES / (1024 * 1024)));
+const FILE_TOO_LARGE_MSG = SHELL_IO_STRINGS.fileTooLarge(Math.floor(MAX_TMAP_BYTES / (1024 * 1024)));
 
 /**
  * 保存する中身を、書く前に調べる。読めないファイルを書くと、二度と開けない。

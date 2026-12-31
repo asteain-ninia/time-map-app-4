@@ -1,5 +1,6 @@
 // U13 の順序依存を実際の差分・面積検算で反証する小さなテストデータ。地図ファイルの実装経路を
 // 再現したとは扱わない（頂点の溶接・履歴の確定はこのデータの対象外）。
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { expect, it } from 'vitest';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 import {
@@ -59,13 +60,13 @@ it('両方向の差分が断られる行でも、先の行の選択を変える�
       return violations;
     },
     detectSpatial: detect,
-    applyResolution: (state, _, resolution) => {
+    applyResolutionSteps: immediateSteps((state, _, resolution) => {
       const subject = state.get(resolution.adjustFeatureId)!;
       const clip = state.get(resolution.priorityFeatureId)!;
       const cut = subtractAcrossSeam(subject, clip, subject.flat(2));
       if (cut.kind === 'rejected') return undefined;
       return new Map([...state, [resolution.adjustFeatureId, cut.kind === 'empty' ? [] : cut.shape]]);
-    },
+    }),
     makeCommand: () => createCompositeCommand<State>('retry', []),
   };
   expect(detect(root)).toEqual([]);

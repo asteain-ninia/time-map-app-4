@@ -1,7 +1,3 @@
-// ツールの描きかけと右サイドバーの入力が両方あるときの確認の順番と、保存が拒否された画面での
-// 描きかけの扱い。ツールの確認が先で、［続ける］なら点も入力も残る。［破棄する］の後に、まだ
-// 必要なときだけ右サイドバーの確認を出す。2 つの確認は重ならない。実際の App で確認する（差し
-// 替えるのは店の控えだけ）。
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,7 +17,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -40,7 +35,6 @@ async function mount(project: DomainProject): Promise<AppBench> {
   return app;
 }
 
-/** 離れた 2 つの面「エー」「ビー」。 */
 function twoFaces(): DomainProject {
   const a = leafTile('a', 0, 0, 20, 20);
   const b = leafTile('b', 60, 0, 20, 20);
@@ -62,7 +56,6 @@ async function addFace(app: AppBench, x: number): Promise<void> {
   await app.click('tool-edit.select');
 }
 
-/** 面を追加して最後の 1 つを元に戻し、「エー」の名前を打ち替える（保存しない）。 */
 async function withTypedName(faces: readonly number[] = [-60, 100]): Promise<AppBench> {
   const app = await mount(twoFaces());
   // 2 つ目の追加をやり直すと、周りの面の自動配色も変わる。
@@ -92,7 +85,6 @@ const drawKnife = async (app: AppBench) => {
   for (const [x, y] of [[10, 25], [10, -5]] as const) await app.tap('knife-input-layer', x, y);
 };
 
-/** 点を置く操作を終え、名前の入力へ進んだ形から確定履歴のやり直しを呼ぶ。 */
 async function closeFace(app: AppBench, byEnter = false): Promise<void> {
   if (byEnter) await app.key('Enter', { code: 'Enter' });
   else await app.click('add-complete');
@@ -123,7 +115,6 @@ describe('点を置く途中は編集メニューのやり直しを止める', (
     )!;
     expect(item).toBeDisabled();
     expect(item).toHaveAttribute('aria-disabled', 'true');
-    // 文も、状態行の断りと同じものになっている。
     expect(item.closest('[title]')).toHaveAttribute('title', expect.stringContaining(STATUS_STRINGS.redoWhileDrawing));
     act(() => { fireEvent.click(item); });
     await app.flush();
@@ -282,7 +273,6 @@ async function toRejected(): Promise<AppBench> {
   return app;
 }
 
-/** 断られた画面のまま、［戻って編集］で点と名前が戻る。 */
 async function expectStillHeld(app: AppBench): Promise<void> {
   expect(phase()).toBe('rejected');
   await app.click('add-rejected-back');

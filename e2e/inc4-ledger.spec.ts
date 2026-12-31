@@ -83,7 +83,7 @@ async function rowsInsidePanel(page: Page): Promise<number> {
   });
 }
 
-test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
+test.describe('右パネルの 2 区画・台帳', () => {
   test('2 区画が同時に見える（タブを押さずに一覧と素性欄が両方読める）', async () => {
     const { app, page } = await launchApp();
     try {
@@ -403,7 +403,7 @@ test.describe('増分 4 — 右パネルの 2 区画・台帳', () => {
     }
   });
 
-  test('親欄の 3 ボタンは押せ、押すと所属変更の板が開く（増分 7 で有効化した）', async () => {
+  test('親欄の 3 ボタンは押せ、押すと所属変更の板が開く', async () => {
     const { app, page } = await launchApp();
     try {
       await commitOneFace(page);

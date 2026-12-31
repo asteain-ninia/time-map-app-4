@@ -1,13 +1,9 @@
-// ［⊙ 穴あけ］で配置する頂点は、［面を追加］と同じ決まりで近くの面情報の頂点かグリッドへ吸着し、確定すると同じ頂点を
-// 共有する（FR-30〜32・FR-78）。App の道具を画面の入口から動かして確かめる。
-//
-//   npx vitest run src/ui/app-drill-snap.test.tsx
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { withAutoColorEnabled } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
-import { FEATURE_KIND, type Feature, withColor } from '../domain/feature';
+import { FEATURE_KIND, type LeafFeature, withColor } from '../domain/feature';
 import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -25,14 +21,13 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
 const LAYER = 'drill-input-layer';
 type Point = readonly [number, number];
 interface Tile {
-  readonly feature: Feature;
+  readonly feature: LeafFeature;
   readonly vertices: readonly Vertex[];
 }
 
@@ -58,12 +53,10 @@ async function open(root: DomainProject): Promise<AppBench> {
   await app.click('tool-edit.drill');
   return app;
 }
-/** `face` の位置の面を選び、`points` を順に配置する。 */
 async function draw(app: AppBench, face: Point, points: readonly Point[]): Promise<void> {
   await app.tap(LAYER, face[0], face[1]);
   for (const [lon, lat] of points) await app.tap(LAYER, lon, lat);
 }
-/** ［穴あけを確定］を押し、名前を入力して保存する。新しくできた地物の番号を返す。 */
 async function save(app: AppBench): Promise<string> {
   const start = domainOf(app);
   const before = new Set(start.histories.map((h) => String(h.featureId)));
@@ -87,7 +80,6 @@ async function save(app: AppBench): Promise<string> {
 const domainOf = (app: AppBench): DomainProject => app.store.getState().domain;
 const historyOf = (root: DomainProject, id: string) => root.histories.find((h) => h.featureId === fid(id))!;
 
-/** その年の面が引く頂点の、座標 → 番号。 */
 function cornersOf(root: DomainProject, id: string, year = 1150): Readonly<Record<string, string>> {
   const at = timePointYear(year);
   const feature = featureByIdAt(root, at, fid(id));
@@ -108,7 +100,6 @@ const control = (type: 'keyDown' | 'keyUp'): void => {
 const BORDER = [['s0', 40, 0], ['s1', 38, 10], ['s2', 34, 20], ['s3', 38, 30], ['s4', 40, 40]] as const;
 const A = tile('a', [['a0', 0, 0], ...BORDER, ['a1', 0, 40]]);
 const B = tile('b', [...[...BORDER].reverse(), ['b0', 70, 0], ['b1', 70, 40]]);
-/** 国境の 3 点の近くを順にたどり、a の中の 2 点で閉じる範囲。 */
 const TRACE: readonly Point[] = [[39, 11], [35, 19], [37, 31], [15, 32], [15, 9]];
 
 describe('［穴あけ］の頂点は既存の頂点へ吸着し、確定すると共有頂点になる', () => {

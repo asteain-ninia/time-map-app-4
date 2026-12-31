@@ -1,16 +1,4 @@
 import { existenceIndexOf, existenceIntervals, recordedSliceAt } from '../hierarchy/existence';
-// 存続期間の編集が所属の記録を一緒に動かすことの検査（増分 7 の手直し 2 回目）。
-//
-// 固定するのは次のとおり。
-//   1. 集約地物を終わらせると、直接の子はその年から最上位と読まれる（B191 段階 4: 記録の所属は
-//      指したまま残り、所属を外す錨は増えない。実効の所属で見る）。
-//   2. 子が後の年に別の親へ移っていたら、その所属は外さない（反証 #1 / GPT #2）。
-//   3. 集約地物が後の年の錨で再び現れるなら、子はその年から元の所属に戻る（殻を作らない）。
-//   4. 孫は最上位にしない（反証 #5）。
-//   5. 自分の系列を持つ子を終わらせると、親の子の並びからその年以後は外れる（バグ狩り §3 / D1）。
-//   6. 開始年を後ろへ動かした集約地物の、居なくなった年の子も最上位と読まれる（GPT #4 の例）。
-//   7. 終わりのある錨を割っても、後ろの片が終わりを越えて続かない。
-//   8. 押す前の板の数え上げ（`planEnding`）と確定は同じ結果になる。
 
 import { describe, expect, it } from 'vitest';
 import { effectiveStateAt } from '../promotion/materialize-over-time';
@@ -249,7 +237,7 @@ describe('editFeatureInterval — 集約地物を終わらせる（決定 (2) �
     expect(treeIssues(result.histories)).toEqual([]);
   });
 
-  it('途切れずに続いている後ろの錨は残り、その年から再び存在する（裁定 2026-12-27。B675）', () => {
+  it('途切れずに続いている新しい年の歴史の錨は残り、その年から再び存在する（B675）', () => {
     // 1000・1600 の 2 錨は途切れずに続いている（1000 の錨に終わりが無い）。
     const histories = nested([1000, 1600]);
     const plan = planEnding(histories, fid('agg'), y(1500), calendar);
@@ -626,11 +614,6 @@ describe('手直し 4 回目 — どの年にも子が居なくなる集約地�
   });
 });
 
-// --- バグ狩り 2026-11-08-5 の 1-1: 終わらせた集約地物の終わりを外す・後ろへ延ばすと、下位領域を戻す ---------
-//
-// 所有者の裁定（2026-11-08）: 終わらせたときに最上位と読まれるようになった下位領域は、延ばした期間に元の上位領域の下へ戻る。
-// その間に別の所へ移した下位領域は戻さない。延ばした期間の途中で下位領域が終わっていれば、居る間だけ戻す。
-
 function allIssues(histories: readonly FeatureHistory[]): string[] {
   const report = reportOf(histories);
   return report.inconsistencies
@@ -729,8 +712,7 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     const both = setEndAt(bEnded.histories, 'agg', 1000, 3000);
     if (!both.ok) throw new Error('rejected');
     expect(childIdsAt(both.histories, 'agg', 1600)).toEqual(['a', 'b']);
-    // 1700 年からは下位領域が 1 件も存在しないので、直前の年（1500 年からの姿）の和の形の末端地物として続く
-    // （B74。所有者の答え 2026-12-10。前は「下位領域を全て失った集約地物」としてそこで終わっていた）。
+    // 1700 年からは下位領域がないので、1500 年の下位領域の和を使う。
     expect(parentAt(both.histories, 'agg', 1700)).toBeNull();
     expect(childIdsAt(both.histories, 'agg', 1700)).toBeUndefined();
     expect(both.leafPeriods.map((p) => `${String(p.featureId)}@${String(p.interval.start.year)}/${p.source}`)).toEqual(['agg@1700/preceding']);
@@ -776,7 +758,7 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     expect(allIssues(result.histories)).toEqual([]);
   });
 
-  it('後の錨の開始を前の記録の終わりまで前へ動かしても、増えた区間で子の所属は変えない（GPT の審査 2）', () => {
+  it('新しい年の歴史の錨の開始を古い記録の終わりまで動かしても、増えた区間で子の所属は変えない', () => {
     // P は 1000〜1500 年に子 A、2000 年から子 B。B は 2000 年より前は最上位（自分の系列）。P の 2000 年の
     // 歴史の錨の開始年を 1500 年へ動かす。増えた 1500〜2000 年は前の終了年に接するが、延ばしたのではない。増えた
     // 区間は下位領域が存在しないので末端地物にする区間（B74）だが、形の元の B がそこに最上位として存在するため、
@@ -813,7 +795,7 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     expect(allIssues(moved.histories)).toEqual([]);
   });
 
-  it('延ばした期間の途中の空は末端地物にする。形の元の子が別の上位領域の下に居れば断る（途中の空。GPT の審査 1・B74）', () => {
+  it('延ばした期間の途中の空は末端地物にする。形の元の子が別の上位領域の下に居れば断る（B74）', () => {
     // P は 1000〜1500 年に子 A（1500 年から別の上位領域 Q へ）、2000 年から子 B。P の最初の錨の終わりを 2000 年へ延ばす。
     const a = leafTile('a', 0, 0, 10, 10, 'P');
     const b = leafTile('b', 10, 0, 10, 10, 'P', [a]);
@@ -841,10 +823,6 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
     const cleared = setEndAt(histories, 'P', 1000, null);
     expect(cleared.ok ? cleared.leafPeriods : cleared.reason).toEqual([]);
   });
-
-  // --- B184: 終わらせたあとで利用者が所属変更で「最上位へ」にした下位領域は戻さない（所有者の答え 2026-11-08「よくある」） ---
-  //
-  // 上位領域を終わらせても下位領域の記録は上位領域を指したままなので、記録で最上位になっている下位領域は戻らない。
 
   /** 終わらせたあとで、利用者が `id` を `fromYear` 以降の記録で「最上位へ」にした形（所属変更が書く印つきの記録）。 */
   function chosenTopFrom(histories: readonly FeatureHistory[], id: string, fromYear: number): readonly FeatureHistory[] {
@@ -908,7 +886,7 @@ describe('editFeatureInterval — 終わらせた集約地物の終わりを外�
   });
 });
 
-describe('B191 段階 4 — 上位領域が居ない年のために所属を外す錨を書かない（所有者の裁定 2026-12-22）', () => {
+describe('B191 段階 4 — 上位領域が居ない年のために所属を外す錨を書かない', () => {
   it('上位領域を終わらせても子の錨は増えず、所属は指したまま最上位と読まれる', () => {
     const before = nested();
     const result = endAt(before, 'agg', 1500);

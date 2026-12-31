@@ -1,8 +1,4 @@
-// B384・B409: 穴あけの範囲が細くつぶれているとき、「予期しないエラー」にせず、原因と次にできることを画面に出す。
-//
-//   npx vitest run src/ui/app-drill-thin-b384.test.tsx
-
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
@@ -20,7 +16,7 @@ import { latestStore } from './fixtures-store-capture';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 type Pt = readonly [number, number];
 

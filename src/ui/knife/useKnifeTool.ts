@@ -49,6 +49,7 @@ import {
   type SplitResult,
 } from '../../domain/knife/index';
 import { circlingCut } from '../../domain/knife/circling-cut';
+import { SPLIT_REJECT_TEXT } from '../../domain/knife/messages';
 import { circlingProblem } from '../../domain/world-ring/circling-draft';
 import { shapeRejectionMessage } from '../add/strings';
 
@@ -286,7 +287,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
       // 対象にできるのは末端の地物だけ。集約地物は、ここで断る。
       const feature = resolveFeature(featureId);
       if (feature === undefined || feature.kind !== FEATURE_KIND.Leaf) {
-        setMessage(KNIFE_TOOL_TEXT.notTerminal);
+        setMessage(SPLIT_REJECT_TEXT.notTerminal);
         return;
       }
       setMessage(null);
@@ -332,7 +333,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
       const feature = resolveFeature(s.targetId);
       const store = resolveStore();
       if (feature === undefined) {
-        setMessage(KNIFE_TOOL_TEXT.shapeUnresolvable);
+        setMessage(SPLIT_REJECT_TEXT.unresolvable);
         return s;
       }
       const { check, result } = prepareSplit(feature, store, s.line);
@@ -423,7 +424,7 @@ export function useKnifeTool<S>(options: UseKnifeToolOptions<S>): UseKnifeTool {
       const feature = resolveFeature(s.targetId);
       const store = resolveStore();
       if (feature === undefined || feature.kind !== FEATURE_KIND.Leaf) {
-        setMessage(KNIFE_TOOL_TEXT.shapeUnresolvable);
+        setMessage(SPLIT_REJECT_TEXT.unresolvable);
         return;
       }
       const leaf: LeafFeature = feature;

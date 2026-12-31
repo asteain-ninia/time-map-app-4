@@ -1,5 +1,6 @@
 import { PARENT_DECISION, type ParentDecision } from '../../domain/affiliation/decision';
 import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
+import type { TimeInterval } from '../../domain/affiliation/series-intervals';
 import type { FeatureId } from '../../domain/ids';
 import type { TimePoint } from '../../domain/time/time-point';
 
@@ -26,10 +27,18 @@ export function structuralKey(decision: ParentDecision, options: ReparentCommitO
   return JSON.stringify([structuralDecision(decision),options?.carryAcrossAbsence ?? null,options?.directDomainPreviewKey ?? null]);
 }
 
+/** 確定を試した後の記録にある直轄領の名前と、それが効く今回の区間。 */
+export interface DirectDomainNamePeriod extends TimeInterval {
+  readonly name: string;
+  readonly startsAtConfirmation: boolean;
+}
+
 /** 確定を試して分かった変化。 */
 export interface ReparentOutcome {
   /** 確定の年に直轄領を持つ上位領域。残りの領域が生じるかを、起きる前に言い切るのに使う。 */
   readonly directDomainOwners: ReadonlySet<FeatureId>;
+  /** 作り替える末端地物ごとの、今回指定する直轄領の名前が効く区間。 */
+  readonly directDomainNamePeriods: ReadonlyMap<FeatureId, readonly DirectDomainNamePeriod[]>;
   /**
    * 移す地物の記録のうち、確定するとより古い年の記録に統合されて無くなる記録の開始年。引き継ぐ
    * 年としては予告しない。

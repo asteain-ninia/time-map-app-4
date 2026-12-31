@@ -14,6 +14,7 @@ import { displayedFeatures } from '../../domain/hierarchy/sole-direct-domain';
 import type { FeatureId } from '../../domain/ids';
 import { createIdGeneratorState, type IdReservation } from '../../domain/id-generator';
 import { timePointKey } from '../../domain/anchor-id';
+import type { GeneratedDirectDomainNamePeriod } from '../../domain/promotion/materialize-over-time';
 import {
   AFFILIATION_STATUS,
   buildAffiliationProposalForTargets,
@@ -52,14 +53,19 @@ import { useCarriedWithTargets } from '../shell/useCarriedWithTargets';
  */
 export type ResolveReservedIds = () => IdReservation;
 
+interface AffiliationTrialDetails {
+  /** 本体が新しく名前を付ける区間。同期で確定を試した結果にだけ付く。 */
+  readonly generatedDirectDomainNamePeriods?: readonly GeneratedDirectDomainNamePeriod[];
+}
+
 /** 記録の処理を始める関数。 */
 export type StartAffiliationProcess<S> = (
   proposal: EditProposal<AffiliationSnapshot>,
-) => ProcessResult<S>;
+) => ProcessResult<S> & AffiliationTrialDetails;
 
 export interface ReparentPreviewTrial<S> {
   readonly proposal: EditProposal<AffiliationSnapshot>;
-  readonly result: CommittedResult<S>;
+  readonly result: CommittedResult<S> & AffiliationTrialDetails;
 }
 /** 重なりの解決で止まった試し。`result.trialState` は、どの地物も削る前の記録。 */
 export interface ReparentPausedTrial<S> {

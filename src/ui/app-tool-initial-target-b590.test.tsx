@@ -1,7 +1,3 @@
-// B590: 地物を選択してから［分割］［所属］［結合］を選ぶと、選択している地物がそのまま対象になる。［結合］では 1 つ目の
-// 対象になる。別の地物にするときは［選択を解除］を押す。分割できない集約地物などを選択しているときは、今までどおり
-// ツールの中で選択する。
-
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,7 +19,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -149,7 +144,6 @@ describe('B590: 選択している国が、そのまま対象になる', () => {
     act(() => { fireEvent.click(screen.getByTestId(button)); });
     await app.key(key);
     expect(app.has(`${slot}-input-layer`)).toBe(false);
-    // 編集に戻しただけでは、ツールも対象も入らない。
     await app.click('mode-view');
     expect(app.has(`${slot}-input-layer`)).toBe(false);
   });
@@ -221,7 +215,6 @@ describe('B590: 分割', () => {
     expect(app.has('knife-draft-discard-confirm')).toBe(true);
     await app.click('knife-draft-discard-no');
     expect(app.text('knife-point-count')).toContain('2');
-    // 続けた後の Esc は、今までどおり分断線だけを捨てる。
     await app.key('Escape');
     await app.click('knife-draft-discard-yes');
     expect(target(app)).toContain('エー');
@@ -270,7 +263,6 @@ describe('B590: 結合', () => {
     await app.tap('merge-input-layer', 30, 10);
     await app.tap('merge-input-layer', 30, 10);
     expect(targets()).toBe('エー（末端地物）');
-    // ［選択を解除］の後に選んだ国は、ほかの国と同じ扱いになる。
     await app.click('merge-clear');
     await app.tap('merge-input-layer', 10, 10);
     await app.tap('merge-input-layer', 10, 10);
@@ -290,7 +282,6 @@ describe('B590: 結合', () => {
     expect(targets()).toBe('エー（末端地物）');
     await app.click('ledger-mark-c');
     expect(targets()).toMatch(/^[ビシ]ー（末端地物） ほか 1 件$/);
-    // チェックを全部外せば、チェックから入れた対象は離す。
     await app.click('ledger-mark-b');
     await app.click('ledger-mark-c');
     expect(targets()).toBe('（未選択）');

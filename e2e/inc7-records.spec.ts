@@ -60,7 +60,7 @@ async function armReparent(page: Page): Promise<void> {
   await expect(tool).toHaveAttribute('aria-pressed', 'true');
 }
 
-test.describe('増分 7 の手直し A — 記録の置き場（決定 (1)(2)）', () => {
+test.describe('所属変更と歴史の錨の記録の置き場', () => {
   test('集約地物を全部の年から消しても、子は 1 件も失われず自分の歴史を持つ', async () => {
     const { app, page } = await launchApp();
     try {

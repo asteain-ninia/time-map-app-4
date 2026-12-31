@@ -5,8 +5,7 @@
 // （正準のファイルを書き換える経路を通らない）。無ければ飛ばす。
 
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -25,20 +24,16 @@ import type { TimePoint } from '../../domain/time/time-point';
 import type { VertexId } from '../../domain/ids';
 import type { Vertex } from '../../domain/vertex';
 import { loadTmapBytes } from '../../shell/io/load';
+import { canonicalPath, REAL_DATA_FILES, realDataDir } from '../../test-support/real-data-files';
 
 import { openCommand, type FileCommandPorts } from './file-commands';
 import type { LoadTransport } from './load-flow';
 import { UNSAVED_CHOICE } from './unsaved-guard';
 
-const REAL_DATA_FILE = 'derle-world-full-2026-08-16.gimoza';
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'derle-import');
-const realPath = join(dataDir, REAL_DATA_FILE);
 const calendar = getCalendar('gregorian');
 
 function transport(): LoadTransport {
-  const res = loadTmapBytes(realPath, new Uint8Array(readFileSync(realPath)));
+  const res = loadTmapBytes(canonicalPath, new Uint8Array(readFileSync(canonicalPath)));
   if (!res.ok) throw new Error(`load failed: ${res.reason}`);
   return { ok: true, path: '/tmp/real-copy.gimoza', parse: { outcome: PARSE_OUTCOME.Ok, manifest: res.manifest } };
 }
@@ -61,12 +56,13 @@ function visibleAt(histories: readonly FeatureHistory[], time: TimePoint): Map<s
   return out;
 }
 
-describe.skipIf(!existsSync(realPath))('実データを開く流れ — 下位領域の記録を下位領域ごとの歴史の錨へ揃える（B58）', () => {
-  it('修復のダイアログを出さずに揃え（689 → 775 本）、件数を 1 回言い、どの年の見え方も読み込みの検査も変わらない', async () => {
+describe.skipIf(!existsSync(canonicalPath))('実データを開く流れ — 下位領域の記録を下位領域ごとの歴史の錨へ揃える（B58）', () => {
+  it('修復のダイアログを出さずに揃え（687 → 772 本）、件数を 1 回言い、どの年の見え方も読み込みの検査も変わらない', async () => {
     const t = transport();
     if (!t.ok || t.parse.outcome !== PARSE_OUTCOME.Ok) throw new Error('parse');
     const before = manifestToProject(t.parse.manifest);
-    expect(before.histories).toHaveLength(689);
+    // ファイルの中は、最上位の地物の 687 本。上位領域 3 つの歴史の錨の中に、下位領域 85 件が書かれている。
+    expect(before.histories).toHaveLength(687);
     expect(detectRecordsOutsideOwnSeries(before.histories)).toHaveLength(3);
 
     const reflectProject = vi.fn();
@@ -102,10 +98,10 @@ describe.skipIf(!existsSync(realPath))('実データを開く流れ — 下位�
     expect(reflectProject).toHaveBeenCalledOnce();
     const [after, , info] = reflectProject.mock.calls[0] as unknown as [DomainProject, string, unknown];
     expect(info).toEqual({ repaired: true });
-    expect(after.histories).toHaveLength(775);
+    expect(after.histories).toHaveLength(772);
     expect(detectRecordsOutsideOwnSeries(after.histories)).toEqual([]);
     expect(reportOwnSeriesMoved).toHaveBeenCalledOnce();
-    expect(reportOwnSeriesMoved).toHaveBeenCalledWith(86);
+    expect(reportOwnSeriesMoved).toHaveBeenCalledWith(85);
 
     const times = new Map<string, TimePoint>();
     for (const tp of [...distinctAnchorTimes(before.histories, calendar), ...distinctAnchorTimes(after.histories, calendar)]) {
@@ -128,16 +124,9 @@ describe.skipIf(!existsSync(realPath))('実データを開く流れ — 下位�
 
 // 置き場の違反は読み込みの検査に含まれている（B58 の段階 2 の後半）。実データの 4 ファイルは開くときに確認なしで
 // 揃うため、置き場の行は修復のダイアログに表示されない。
-const REAL_DATA_FILES = [
-  'derle-world-full-2026-08-16.gimoza',
-  'derle-world-2026-08-16.gimoza',
-  'derle-world-full.gimoza',
-  'derle-world.gimoza',
-] as const;
-
 describe('実データの 4 ファイルは、開くときに揃い、置き場の行が出ない（B58）', () => {
   for (const file of REAL_DATA_FILES) {
-    const path = join(dataDir, file);
+    const path = join(realDataDir, file);
     it.skipIf(!existsSync(path))(`${file}`, () => {
       const res = loadTmapBytes(path, new Uint8Array(readFileSync(path)));
       if (!res.ok) throw new Error(`load failed: ${res.reason}`);

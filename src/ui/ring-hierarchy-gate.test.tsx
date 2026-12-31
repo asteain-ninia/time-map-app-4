@@ -14,7 +14,7 @@ import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex, createVertexStore, type Vertex } from '../domain/vertex';
 
-import { RING_VIOLATION, type RingViolation } from '../domain/ring-hierarchy';
+import { isNewViolation, looseViolationKey, RING_VIOLATION, violationKey, type RingViolation } from '../domain/ring-hierarchy';
 
 import { RING_BREAK_PHRASE_TEXT, RING_HIERARCHY_GATE_STRINGS } from './strings';
 
@@ -24,12 +24,9 @@ import {
   RING_HIERARCHY_GATE_KIND,
   editRejectionMessage,
   resolutionRejectionMessage,
-  isNewViolation,
-  looseViolationKey,
   ringHierarchyViolationsIntroduced,
   ringShapeViolationsIntroduced,
   tagRejectionOperation,
-  violationKey,
 } from './ring-hierarchy-gate';
 import { project as projectOf } from './fixtures-project';
 

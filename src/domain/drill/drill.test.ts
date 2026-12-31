@@ -1,5 +1,6 @@
 // U27 — drill command + proposal tests (受け入れ基準 1 / 2 / 3 / 4 / 7).
 
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
@@ -173,7 +174,7 @@ function makeSpyPorts(): {
       checkTime,
       checkConstraints: () => [],
       detectSpatial,
-      applyResolution: (s) => s,
+      applyResolutionSteps: immediateSteps((s) => { return s; }),
       makeCommand,
     },
     spies: { applyProposal, checkTime, detectSpatial, makeCommand },

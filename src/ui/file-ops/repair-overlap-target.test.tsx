@@ -32,7 +32,7 @@ function history(id: string, name: string, west: number, start: number): Feature
 it.each([
   { names: ['甲国', '乙国'], expected: '甲国' },
   { names: ['州', '州'], expected: '州（900年に作成）' },
-  { names: ['', '乙国'], expected: '名前のない面（900年に作成）' },
+  { names: ['', '乙国'], expected: '名前のない地物（900年に作成）' },
 ])('B91: 除外を選ぶ前に実際に除く地物と全期間を示す ($expected)', ({ names, expected }) => {
   const raw: DomainProject = projectOf([history('A', names[0]!, 0, 900), history('B', names[1]!, 5, 1000)]);
   const report = checkConsistency(raw, CAL);

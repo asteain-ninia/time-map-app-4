@@ -41,7 +41,7 @@ async function overflowingChildren(page: Page, containerTestId: string): Promise
   }, containerTestId);
 }
 
-test.describe('増分 6 — 時刻レールの寸法（設計書 §C.7 / §B.4）', () => {
+test.describe('時刻レールの寸法（設計書 §C.7 / §B.4）', () => {
   test('帯は 112px で、1280×800 の地図は 912×588px（設計書の完了の定義）', async () => {
     const { app, page } = await launchApp();
     try {
@@ -197,7 +197,7 @@ test.describe('増分 6 — 時刻レールの寸法（設計書 §C.7 / §B.4�
   });
 });
 
-test.describe('増分 6 — 観測口（中身 8）', () => {
+test.describe('時刻レールの観測口と現在の編集時刻', () => {
   test('`window.__E2E__` の 3 口と `app-edit-time` が生えている', async () => {
     const { app, page } = await launchApp();
     try {
@@ -221,7 +221,7 @@ test.describe('増分 6 — 観測口（中身 8）', () => {
   });
 });
 
-test.describe('増分 6 — V11（選んだ地物の変化年が軸から読める）', () => {
+test.describe('V11（選んだ地物の変化年が軸から読める）', () => {
   test('印の位置が錨の年と一致し、押すとその年へ 1 手で行ける', async () => {
     const { app, page } = await launchApp();
     try {
@@ -282,7 +282,7 @@ test.describe('増分 6 — V11（選んだ地物の変化年が軸から読め�
   });
 });
 
-test.describe('増分 6 — 規模（設計書 §F.2 の受け入れ条件）', () => {
+test.describe('時刻レールの 5 万錨での性能と再集計', () => {
   test('5 万錨で 再集計 16ms 以内・ヒットテスト 1ms 以内・図形数 ≤ 軸の画素数', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
@@ -344,7 +344,7 @@ test.describe('増分 6 — 規模（設計書 §F.2 の受け入れ条件）', 
   });
 });
 
-test.describe('増分 6 — 鍵盤と断り（中身 3・4・7）', () => {
+test.describe('時刻レールの打鍵・年送りと範囲外の断り', () => {
   test('`[` `]` で前後の錨へ飛び、端では止まって理由が出る', async () => {
     const { app, page } = await launchApp();
     try {
@@ -473,7 +473,7 @@ test.describe('増分 6 — 鍵盤と断り（中身 3・4・7）', () => {
   });
 });
 
-test.describe('増分 6 — 地図セルの中の 3 部品（設計書 §B.5 の台帳 #10〜#12）', () => {
+test.describe('地図セルの中の 3 部品（設計書 §B.5 の台帳 #10〜#12）', () => {
   test('ズーム・全体表示・縮尺バーが地図の中に出て、押せるのはボタンだけ', async () => {
     const { app, page } = await launchApp();
     try {
@@ -515,7 +515,7 @@ test.describe('増分 6 — 地図セルの中の 3 部品（設計書 §B.5 の
   });
 });
 
-test.describe('増分 6 — 初回起動のガイド（FR-118 / 設計書 §H.3）', () => {
+test.describe('初回起動のガイド（FR-118 / 設計書 §H.3）', () => {
   test('4 枚出て、閉じられて、地図の押下を奪わない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -676,7 +676,7 @@ test.describe('増分 6 — 初回起動のガイド（FR-118 / 設計書 §H.3�
 
 });
 
-test.describe('増分 6 — 逃げ道 2（束の吹き出し）と錨表の規模', () => {
+test.describe('重なる錨の束の吹き出しと錨表の規模', () => {
   test('同じ年に重なる錨は、押すと束の吹き出しが 100ms 以内に開く', async () => {
     const { app, page } = await launchApp();
     try {
@@ -726,7 +726,7 @@ test.describe('増分 6 — 逃げ道 2（束の吹き出し）と錨表の規�
     }
   });
 
-  test('5 万錨の錨表を開いても DOM の行は 25 行以下（増分 2 の仮想スクロールが効く）', async () => {
+  test('5 万錨の錨表を開いても仮想スクロールで DOM の行は 25 行以下', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();
     try {
@@ -747,7 +747,7 @@ test.describe('増分 6 — 逃げ道 2（束の吹き出し）と錨表の規�
   });
 });
 
-test.describe('増分 6 — 時刻を動かした 1 コマ（設計書 §F.2 の最後の受け入れ条件）', () => {
+test.describe('時刻を動かした 1 コマ（設計書 §F.2 の最後の受け入れ条件）', () => {
   test('5 万錨を選んだまま 1 年送ったときの 1 コマを実測し、人の待ち時間にならないことを見る', async () => {
     test.setTimeout(180_000);
     const { app, page } = await launchApp();
@@ -842,7 +842,7 @@ test.describe('増分 6 — 時刻を動かした 1 コマ（設計書 §F.2 の
 });
 
 
-test.describe('増分 6 の手直し — 地図の 3 部品・目盛り・読み取り', () => {
+test.describe('地図の 3 部品・目盛り・読み取り', () => {
   test('道具を構えていても地図のズーム 3 ボタンは押せる（決定 (3)）', async () => {
     // ツールの入力層は後ろの兄弟要素なので、重ね順を上げないとボタンを覆う。
     const { app, page } = await launchApp();

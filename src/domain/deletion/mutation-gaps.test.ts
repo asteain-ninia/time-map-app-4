@@ -1,6 +1,3 @@
-// 変異検査で見つけた、直接のテストで検証していなかった挙動（2026-12-25）。対象は impact.ts（単独で
-// 所有している頂点の数）。
-
 import { describe, expect, it } from 'vitest';
 
 import { getCalendar } from '../time/calendar';

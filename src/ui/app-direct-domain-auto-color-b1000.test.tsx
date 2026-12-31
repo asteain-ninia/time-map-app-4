@@ -1,9 +1,4 @@
-// B1000: 直轄領に自動配色が付けた色は、存続期間の編集と歴史の錨の作成・削除の前後で上位領域の色が同じ年なら、変えない。
-// App を丸ごと描いて、確定の後の自動配色も画面と同じ配線で通す。
-//
-//   npx vitest run src/ui/app-direct-domain-auto-color-b1000.test.tsx
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createColorInfo } from '../domain/attributes';
@@ -20,7 +15,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -70,7 +64,6 @@ async function editing(project: DomainProject, id: string, year: number): Promis
   return app;
 }
 
-/** 歴史の錨 `index` 番の開始年・終了年を入力して保存する。 */
 async function setYear(app: AppBench, side: 'start' | 'end', owner: string, index: number, year: number): Promise<void> {
   act(() => {
     fireEvent.change(screen.getByTestId(`anchor-interval-${side}-anchor-${owner}-${String(index)}-year`), { target: { value: String(year) } });
@@ -84,7 +77,6 @@ async function deleteAnchor(app: AppBench, id: string, index: number): Promise<v
   if (app.has('anchor-delete-impact')) await app.click('anchor-delete-impact-confirm');
 }
 
-/** 右サイドバーで通常表示色を変えて保存する。 */
 async function setFill(app: AppBench, fill: string): Promise<void> {
   act(() => {
     fireEvent.change(screen.getByLabelText(STYLE_STRINGS.fillColorLabel), { target: { value: fill } });
@@ -92,7 +84,6 @@ async function setFill(app: AppBench, fill: string): Promise<void> {
   await app.click('save-button');
 }
 
-/** 直轄領 D の記録の [年, 色, 名前]。 */
 const records = (project: DomainProject) =>
   project.histories.find((h) => h.featureId === fid('D'))!.series.entries.map((e) => {
     const f = e.anchor.snapshot.features[0]!;
@@ -229,7 +220,6 @@ describe('B1000/B587: 新しく存在する直轄領が国の色を使う期間�
     const after = app.store.getState().domain;
     expect(fillsOf(after,ids.P)).toEqual([[1000,RED],[1100,BLUE],[1200,GREEN]]);
     expect(fillsOf(after,ids.D)).toEqual([[1100,BLUE],[1200,PURPLE]]);
-    // 色の衝突を国の側だけで解いたので、もとの州・隣国に後の年まで続く色の錨は作らない。
     for (const id of [ids.H,ids.W]) expect(historyOf(after,id)).toBe(historyOf(before,id));
     expect(historyOf(after,ids.P)?.series.entries[2]).toBe(historyOf(before,ids.P)?.series.entries[1]);
     act(() => (document.activeElement as HTMLElement | null)?.blur());

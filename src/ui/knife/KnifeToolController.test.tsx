@@ -39,7 +39,7 @@ import { SPLIT_REJECT_TEXT } from '../../domain/knife/messages';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import type { Command } from '../../domain/command/command';
 import { EMPTY_COMMAND_RESULT } from '../../domain/command/result';
-import { createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
+import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import {
   createHoleRing,
@@ -288,6 +288,44 @@ describe('KnifeToolController — target select → cut → confirm (受け入�
     expect(screen.getByTestId('knife-guide').textContent).toContain('末端地物を選択');
     // The render sink received at least one batch (overlay drawn; FR-90).
     expect(h.drawSink.batches.length).toBeGreaterThan(0);
+    h.unmount();
+  });
+
+  it('B161: 集約地物を選んだ場合、断りの文は分割検査と同じ', () => {
+    const h = mountKnife(committed, {
+      feature: createAggregateFeature(TARGET_ID, ATTRS, COLOR),
+      store: createVertexStore([]),
+    });
+    activateKnife(h.store);
+    clickInput(5, 5);
+    expect(screen.getByTestId('knife-message').textContent).toBe('集約地物は分割できません。末端地物を選択してください。');
+    expect(screen.getByTestId('knife-message').textContent).toBe(SPLIT_REJECT_TEXT.notTerminal);
+    expect(h.startProcess).not.toHaveBeenCalled();
+    h.unmount();
+  });
+
+  it.each([false, true])('B161: 対象の解決ができなくなった場合の文（保存=%s）', (atSave) => {
+    const fixture = targetLeaf();
+    let gone = false;
+    const h = mountKnife(committed, fixture, undefined, {
+      resolveFeature: () => gone ? undefined : fixture.feature,
+    });
+    activateKnife(h.store);
+    clickInput(5, 5);
+    clickInput(5, -5);
+    clickInput(5, 15);
+    if (atSave) {
+      fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+      fireEvent.click(screen.getByTestId('knife-confirm-inheritor'));
+      gone = true;
+      fireEvent.submit(screen.getByTestId('add-property-form'));
+    } else {
+      gone = true;
+      fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    }
+    expect(screen.getByTestId('knife-message').textContent).toBe('対象面の形状を取得できませんでした。');
+    expect(screen.getByTestId('knife-message').textContent).toBe(SPLIT_REJECT_TEXT.unresolvable);
+    expect(h.startProcess).not.toHaveBeenCalled();
     h.unmount();
   });
 

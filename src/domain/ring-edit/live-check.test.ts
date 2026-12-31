@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { LeafFeature } from '../feature';
 import { createHoleRing, createTerritoryRing, POLE_SIDE } from '../ring';
-import { RING_VIOLATION } from '../ring-hierarchy';
-import type { VertexStore } from '../vertex';
+import { RING_VIOLATION, validateRingHierarchy } from '../ring-hierarchy';
+import { setVertices, type VertexStore } from '../vertex';
 import { RING_COMMAND_STATUS, RING_REJECT, ringPlacementAt } from './commands';
 import { canConfirm, circleRing, placeFirstVertex, placeVertex, readRingCircling, startDraft, type RingAddDraft } from './draft';
 import { coord, fid, hole, idPorts, leaf, rid, store, territory, vid } from './fixtures';
@@ -97,13 +97,90 @@ describe('ringDraftBreak', () => {
     });
   });
 
-  it('もとからある輪の違反だけが理由で確定できないときは、制約を名指ししない', () => {
-    const face: Face = {
-      feature: leaf('F', [territory('T', idsOf('t')), hole('H', idsOf('h'), 'T')]),
-      vertices: store(...square('t', 0, 0, 20), ...square('h', 18, 8, 5)),
-    };
-    expect(breakOf(face, [[1, 1], [3, 1]])).toBeNull();
-    expect(breakOf(face, [[1, 1], [3, 1], [1, 3]])).toEqual({ kind: null, closingOnly: true, edges: [] });
+  describe('B1155: 新しくできた違反だけを断る', () => {
+    const cases: readonly { name: string; face: Face; good: readonly Point[]; bad: readonly Point[]; badKind: string }[] = [
+      {
+        name: '親からはみ出す穴',
+        face: {
+          feature: leaf('F', [territory('T', idsOf('t')), hole('H', idsOf('h'), 'T')]),
+          vertices: store(...square('t', 0, 0, 20), ...square('h', 18, 8, 5)),
+        },
+        good: [[1, 1], [3, 1], [1, 3]],
+        bad: [[17, 9], [19, 9], [17, 14]],
+        badKind: RING_VIOLATION.SiblingsOverlap,
+      },
+      {
+        name: '日付変更線をまたぐ親からはみ出す穴',
+        face: {
+          feature: leaf('F', [territory('T', idsOf('t')), hole('H', idsOf('h'), 'T')]),
+          vertices: store(...square('t', 175, 0, 20), ...square('h', 193, 8, 5)),
+        },
+        good: [[176, 1], [178, 1], [176, 3]],
+        bad: [[192, 9], [194, 9], [192, 14]],
+        badKind: RING_VIOLATION.SiblingsOverlap,
+      },
+      {
+        name: '一周する親からはみ出す穴',
+        face: {
+          feature: leaf('F', [
+            createTerritoryRing(rid('T'), [vid('t')], undefined, POLE_SIDE.North),
+            hole('H', idsOf('h'), 'T'),
+          ]),
+          vertices: store(['t', 0, 40], ...square('h', 10, 38, 5)),
+        },
+        good: [[-20, 50], [-18, 50], [-20, 53]],
+        bad: [[9, 41], [12, 41], [9, 44]],
+        badKind: RING_VIOLATION.SiblingsOverlap,
+      },
+      {
+        name: '互いに重なる穴',
+        face: {
+          feature: leaf('F', [territory('T', idsOf('t')), hole('H', idsOf('h'), 'T'), hole('K', idsOf('k'), 'T')]),
+          vertices: store(...square('t', 0, 0, 20), ...square('h', 2, 2, 5), ...square('k', 5, 5, 5)),
+        },
+        good: [[13, 1], [15, 1], [13, 3]],
+        bad: [[11, 5], [9, 6], [11, 8]],
+        badKind: RING_VIOLATION.SiblingsOverlap,
+      },
+      {
+        name: '親の穴からはみ出す飛び地',
+        face: {
+          feature: leaf('F', [territory('T', idsOf('t')), hole('H', idsOf('h'), 'T'), territory('E', idsOf('e'), 'H')]),
+          vertices: store(...square('t', 0, 0, 20), ...square('h', 3, 3, 14), ...square('e', 15, 8, 4)),
+        },
+        good: [[5, 5], [7, 5], [5, 7]],
+        bad: [[14, 9], [16, 9], [14, 12]],
+        badKind: RING_VIOLATION.SiblingsOverlap,
+      },
+      {
+        name: '互いに重なる外周',
+        face: {
+          feature: leaf('F', [territory('T', idsOf('t')), territory('E', idsOf('e'))]),
+          vertices: store(...square('t', 0, 0, 20), ...square('e', 18, 8, 5)),
+        },
+        good: [[30, 1], [33, 1], [30, 3]],
+        bad: [[24, 9], [21, 9], [24, 14]],
+        badKind: RING_VIOLATION.EnclavesOverlap,
+      },
+    ];
+    it.each(cases)('$name が既にあっても、関係のない正しい輪を足せる', ({ face, good }) => {
+      const before = validateRingHierarchy(face.feature.shape, face.vertices);
+      expect(before.valid).toBe(false);
+      for (let n = 1; n <= good.length; n++) expect.soft(breakOf(face, good.slice(0, n))).toBeNull();
+      const committed = addDraftedRing(face.feature, draw(face, good), face.vertices, idPorts('new'));
+      expect(committed.status).toBe(RING_COMMAND_STATUS.Ok);
+      if (committed.status !== RING_COMMAND_STATUS.Ok) throw new Error(committed.reason);
+      expect(committed.feature.shape.rings).toHaveLength(face.feature.shape.rings.length + 1);
+      expect(committed.feature.shape.rings.slice(0, face.feature.shape.rings.length)).toEqual(face.feature.shape.rings);
+      expect(validateRingHierarchy(committed.feature.shape, setVertices(face.vertices, committed.vertices))).toEqual(before);
+    });
+    it.each(cases)('$name と重なる新しい輪は、描いている途中も確定も断る', ({ face, bad, badKind }) => {
+      expect(breakOf(face, bad)).toMatchObject({ kind: badKind });
+      const committed = addDraftedRing(face.feature, draw(face, bad), face.vertices, idPorts('new'));
+      expect(committed).toMatchObject({ status: RING_COMMAND_STATUS.Rejected, reason: RING_REJECT.HierarchyInvalid });
+      if (committed.status !== RING_COMMAND_STATUS.Rejected) throw new Error('確定した');
+      expect(committed.validation?.violations.some((v) => v.kind === badKind && (String(v.ringId).includes('new') || String(v.relatedRingId).includes('new')))).toBe(true);
+    });
   });
 
   it('一周の輪郭は、描いた線がそのまま閉じた形なので、閉じる前とは言わない', () => {

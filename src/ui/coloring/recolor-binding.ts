@@ -79,7 +79,7 @@ export function domainRootColorPort(
       const features = existingFeaturesAt(root, time);
       if (hasCountryRecords(features)) {
         const nodes = countryColorNodes(features);
-        for (const feature of features) if (nodes.has(feature.id)) enabled.set(feature.id, feature.color.autoColorEnabled);
+        for (const feature of features) if (isAreaFeature(feature) && nodes.has(feature.id)) enabled.set(feature.id, feature.color.autoColorEnabled);
       } else {
         for (const feature of features) if (feature.kind === FEATURE_KIND.Leaf) {
           enabled.set(feature.id, feature.color.autoColorEnabled);
@@ -137,7 +137,7 @@ function createFeatureByIdAt(time: TimePoint): (root: DomainRoot) => ReadonlyMap
 function hasAutoColorTargetAt(features: readonly Feature[]): boolean {
   if (hasCountryRecords(features)) {
     const nodes = countryColorNodes(features);
-    return features.some((f) => nodes.has(f.id) && f.color.autoColorEnabled);
+    return features.some((f) => isAreaFeature(f) && nodes.has(f.id) && f.color.autoColorEnabled);
   }
   return features.some((f) => f.kind === FEATURE_KIND.Leaf && f.color.autoColorEnabled);
 }
@@ -304,8 +304,8 @@ function facesShowingRecordedAutoColor(
   current: readonly Feature[],
 ): ReadonlySet<FeatureId> {
   const manual = new Set<FeatureId>();
-  for (const f of previous) if (!f.color.autoColorEnabled) manual.add(f.id);
-  const turned = current.filter((f) => f.color.autoColorEnabled && manual.has(f.id));
+  for (const f of previous) if (isAreaFeature(f) && !f.color.autoColorEnabled) manual.add(f.id);
+  const turned = current.filter((f) => isAreaFeature(f) && f.color.autoColorEnabled && manual.has(f.id));
   if (turned.length === 0) return new Set();
   // 直轄領の色は上位領域の記録から写すので、ほかの地物の記録も見る。
   const recorded = new Set<FeatureColorInfo>();

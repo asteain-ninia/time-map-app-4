@@ -1,6 +1,7 @@
 // 変異検査で見つけたテストの抜け漏れ: 解決の組の両側が競合の 2 地物であること、削りの進みの番号、1
 // つの年だけの行を渡された順に適用すること、区切りながら削る関数が最後の状態を返すこと。
 
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { describe, expect, it } from 'vitest';
 
 import { createCompositeCommand, type Command } from '../command/index';
@@ -69,9 +70,9 @@ function makePorts(
       }
       return [];
     },
-    applyResolution(state, c) {
+    applyResolutionSteps: immediateSteps((state, c) => {
       return { applied: [...state.applied, `trim:${c.id}`] };
-    },
+    }),
     makeCommand(): Command<State> {
       return createCompositeCommand<State>('整合性維持', []);
     },

@@ -29,7 +29,7 @@ import {
   vertexHandlePositions,
   liveCamera,
 } from '../helpers';
-import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../../src/test-support/real-data-files';
 import { defaultDirectDomainName } from '../../src/domain/promotion/direct-domain';
 import { unexpectedAnomalies } from './findings';
 
@@ -55,7 +55,7 @@ function toScreen(
   };
 }
 
-test.describe('増分 3 の探索 — 東西の地図端で分断された大陸を合体してみる', () => {
+test.describe('探索: 東西の地図端で分断された大陸を合体してみる', () => {
   test.skip(
     !existsSync(canonicalPath),
     `実データが無い (${canonicalPath})。DERLE_TMAP_DIR で置き場を指定する`,

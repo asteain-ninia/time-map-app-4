@@ -24,7 +24,7 @@ import {
   loadProject,
   projectStats,
 } from '../helpers';
-import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../../src/test-support/real-data-files';
 import { unexpectedAnomalies } from './findings';
 
 /**
@@ -69,7 +69,7 @@ async function listLabelOf(page: Page, name: string): Promise<string> {
   return text.trim();
 }
 
-test.describe('増分 2 の探索 — 実データのコピーで年をまたいで名前を刻む', () => {
+test.describe('探索: 実データのコピーで年をまたいで名前を刻む', () => {
   test.skip(
     !existsSync(canonicalPath),
     `実データが無い (${canonicalPath})。DERLE_TMAP_DIR で置き場を指定する`,
@@ -88,7 +88,7 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
       const before = await projectStats(page);
       await enterEditMode(page);
 
-      // デーレ共和国の下位領域（ファイル内では上位領域の歴史の錨の中に書かれた 86 件のうちの 3 件。ファイルを
+      // デーレ共和国の下位領域（ファイル内では上位領域の歴史の錨の中に書かれた 85 件のうちの 3 件。ファイルを
       // 開く処理で下位領域ごとの歴史の錨へ揃えるため、開いた後は自身の歴史の錨を持つ。B58）。
       const targets = ['アアウェン州', '南ケナ州', '北ケナ州'];
       const renamed = new Map<string, string>();

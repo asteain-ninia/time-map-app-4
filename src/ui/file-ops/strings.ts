@@ -293,7 +293,7 @@ export const REPAIR_FLOW_TEXT = {
   orphanMore: (rest: string): string => ` ほか ${rest} 件`,
   orphanWithMembers: (shown: string, more: string): string =>
     `持ち主のない歴史（中の地物: ${shown}${more}）`,
-  unnamedCount: (count: string): string => `名前のない地物 ${count} 件`,
+  unnamedCount: (count: string): string => `${FEATURE_NAME_TEXT.unnamedFeature} ${count} 件`,
   unknownCount: (count: string): string => `名称不明の地物 ${count} 件`,
   missingVertices: (count: string): string => `存在しない頂点を ${count} 個参照しています。`,
   vertexDiverges: '同じ頂点の座標が歴史によって異なります。',

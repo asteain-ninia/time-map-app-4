@@ -297,7 +297,6 @@ describe('(d) terminal exclusion / (g) anchor spatial overlap', () => {
   it('repair (drop one) removes the overlap', () => {
     const project = projectWithOverlap();
     const inc = find(checkConsistency(project, CAL), INCONSISTENCY.TerminalExclusion)!;
-    // 既定（先頭）は「そのまま残す」になった（2026-10-04、B91）。ここは除外の方法そのものを見る。
     expect(repairOptionsFor(inc).map((o) => o.id)).toContain(REPAIR_OPTION.DropOverlappingFeature);
     const applied = repairAndRecheck(project, inc, REPAIR_OPTION.DropOverlappingFeature, CAL);
     expect(applied.resolved).toBe(true);
@@ -306,7 +305,7 @@ describe('(d) terminal exclusion / (g) anchor spatial overlap', () => {
 
 // --- (e) 集約地物の下位領域の和の中の穴は隙間と数えない（問 6） ----------------------
 
-describe('(e) 下位領域の和の中の穴（所有者の答え 2026-12-11 の問 6）', () => {
+describe('(e) 下位領域の和の中の穴', () => {
   /**
    * A leaf whose single ring runs through `points` (counter-clockwise), parented to `parentId`. 点が `shareWith` の
    * 面の頂点と同じ座標なら、その頂点を使う（隣と共有頂点でつなぐ）。

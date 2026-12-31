@@ -19,7 +19,7 @@ import { STATUS_STRINGS } from '../src/ui/shell/strings';
 import { OVERWRITE_STRINGS, REPAIR_STRINGS } from '../src/ui/file-ops/strings';
 
 import { commitOneFace, enterEditMode, launchApp, launchAppWithProject, renameProject } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 
 test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.8 / §H.6）', () => {
   test('起動直後: 5 枠が全部あり、未保存の新規であることが読める', async () => {
@@ -195,10 +195,10 @@ test.describe('実データのコピーを開いてから上書き保存する�
       expect(await page.title()).toBe(`gimoza — デーレ界 — ${REAL_DATA_FILE}`);
 
       // 開くときに、上位領域の歴史の錨の中に書かれていた下位領域の記録を、下位領域ごとの歴史の錨へ移し、
-      // 件数を 1 回表示する（B58 の段階 2 の前半）。実データでは 86 件（単体テストの
+      // 件数を 1 回表示する（B58 の段階 2 の前半）。実データでは 85 件（単体テストの
       // src/ui/file-ops/load-own-series-real-data.test.ts が同じファイルでカウントする）。
       await expect(page.getByTestId('statusbar-result')).toContainText(
-        REPAIR_STRINGS.movedToOwnSeries(86),
+        REPAIR_STRINGS.movedToOwnSeries(85),
       );
       // 揃えても未保存の印は付けない（修復して開いたときと同じ決まり）。
       await expect(page.getByTestId('app-identity-dirty')).toHaveCount(0);

@@ -1,5 +1,4 @@
-// 実Appの錨レーン＋実際の地物系列で束と時間軸の上限を確認する。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
 import type { DomainProject } from '../domain/persistence/index';
@@ -15,7 +14,7 @@ import { TIME_CHANGE_SOURCE } from './state/store';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const july = timePointYearMonthDay(1200, 7, 1);
 const face = leafTile('a', 0, 0, 10, 10);

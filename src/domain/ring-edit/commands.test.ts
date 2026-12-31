@@ -1,5 +1,3 @@
-// U25 — ring-edit commands (FR-22〜FR-25 / FR-88 / FR-89, 受け入れ基準 1〜5).
-
 import { describe, expect, it } from 'vitest';
 import { RING_KIND, createHoleRing, createShape } from '../ring';
 import { featureVertexIds } from '../editing/move';
@@ -118,10 +116,7 @@ describe('addRing: 飛び地 (FR-22 飛び地作成 — 穴の対)', () => {
     expect(res.vertices).toHaveLength(3);
   });
 
-  // 敵対レビュー HIGH: the hole-parent lookup only inspects the FIRST vertex, so a ring
-  // whose remaining vertices escape the hole must still be stopped — by the shared U07
-  // gate, not by a second inside/outside rule here. Before the U07 containment mirror
-  // existed this confirmed OK and persisted a nested territory sticking out of its hole.
+  // 先頭の頂点だけでは、ほかの頂点が穴の外に出ていることを見分けられない。
   it('rejects an enclave whose first vertex is in a hole but whose body escapes it', () => {
     const { feature, vertices } = squareWithHoleLeaf();
     // (45,45) is inside H0 ([40,60]²); the other two are far outside it, overlapping

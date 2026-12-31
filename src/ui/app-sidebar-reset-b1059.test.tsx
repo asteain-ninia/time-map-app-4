@@ -1,5 +1,4 @@
-// B1059: 表示の位置を戻す操作とアプリ全体設定への書き込みを実配線で確かめる。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { mergeAppPrefs } from '../shell/io/app-prefs';
@@ -12,7 +11,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

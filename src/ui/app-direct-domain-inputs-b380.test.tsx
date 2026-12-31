@@ -1,9 +1,4 @@
-// B380: 州の開始年を動かす・歴史の錨を削除すると、国が 1 枚の面に戻る年ができる。その年の直轄領の記録に利用者が付けた
-// 名前・色などが無くなることを、操作の前の確認で言う。App を丸ごと描いて画面の操作から確かめる。
-//
-//   npx vitest run src/ui/app-direct-domain-inputs-b380.test.tsx
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -20,7 +15,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

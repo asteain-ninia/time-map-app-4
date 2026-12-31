@@ -1,5 +1,4 @@
-// B703: 壊れた由来の表を開いても、表示だけをまとめる。番号の異なる同名の地物はまとめない。
-import { cleanup, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ORIGIN_KIND, originEventsOf, type FeatureOrigin, type OriginKind } from '../domain/feature-origin';
@@ -19,7 +18,7 @@ import { originText } from './property/origin-text';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const CAL = getCalendar('gregorian');
 const source = (id: string, name = '控え') => ({ id: f(id), name });

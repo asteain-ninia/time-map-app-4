@@ -82,7 +82,7 @@ export interface ProjectSettings {
 }
 
 /**
- * 設定画面で変える、プロジェクトの設定。`ui/state/settings.ts` の `ProjectSettings` と同じ形。
+ * 設定画面で変えるプロジェクト設定の保存形式。スキーマから型を導く。
  * アプリ全体の設定は、アプリの設定ファイル（`shell/io/app-prefs.ts`）にある。
  */
 export type UiSettings = PersistedUiSettings;
@@ -156,7 +156,7 @@ function serializeAttributes(a: BasicAttributes): PersistedBasicAttributes {
 }
 
 function serializeColor(c: ColorInfo): PersistedColorInfo {
-  return { ...pointLineColorOf(c), borderColor: c.borderColor };
+  return { autoColorEnabled: c.autoColorEnabled, ...pointLineColorOf(c), borderColor: c.borderColor };
 }
 
 function serializeRing(ring: Ring): PersistedRing {

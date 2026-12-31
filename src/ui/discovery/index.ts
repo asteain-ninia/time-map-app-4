@@ -1,7 +1,6 @@
 export {
   FEATURE_KIND_AXIS,
   type FeatureKindAxis,
-  type DomainFeatureKind,
   kindAxisOf,
 } from './axes';
 

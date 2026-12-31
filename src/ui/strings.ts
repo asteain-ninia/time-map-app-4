@@ -1,6 +1,9 @@
 // src/ui 直下のファイルが使う、利用者向けの文の表。
 
 import { REPORT_HINT } from '../domain/internal-error-messages';
+import { FEATURE_NAME_TEXT } from '../domain/feature-name-strings';
+
+export { FEATURE_NAME_TEXT } from '../domain/feature-name-strings';
 
 export const RING_HIERARCHY_GATE_STRINGS = {
   /** 記録の中身が読めないとき（通常は起きない）の文。 */
@@ -75,23 +78,6 @@ export const RING_BREAK_PHRASE_TEXT = {
   circlingDirectDomain: '世界を一周する輪郭を持つ面情報が関わり、直轄領を計算できない',
   polesAdjacent: '北極の頂点と南極の頂点が隣り合い、極へ向かう経線が決まらない',
   poleUnchanged: '北極・南極の頂点の位置は隣の頂点の経度で決まる',
-} as const;
-
-/** 名前のない地物を文の中で呼ぶ語。 */
-const UNNAMED_FEATURE = '名前のない地物';
-
-/**
- * 地物の名前を文へ入れる形。名前があればカギ括弧で囲み、空（空白だけも含む）なら括弧を付けずに
- * 「名前のない地物」と呼ぶ。右サイドバーの見出し（`PROPERTY_STRINGS.unnamedFeature`）と同じ
- * 語にする。
- */
-export const FEATURE_NAME_TEXT = {
-  unnamedFeature: UNNAMED_FEATURE,
-  /** 集約地物と言い添える文で、名前が空のとき（「集約地物「北州」」の空の形）。 */
-  unnamedAggregate: '名前のない集約地物',
-  /** 「名前」か、名前が空なら `unnamed`（既定は「名前のない地物」）。 */
-  quoted: (name: string, unnamed: string = UNNAMED_FEATURE): string =>
-    name.trim() === '' ? unnamed : `「${name}」`,
 } as const;
 
 /** 「「B」と共有している頂点」。頂点を引いているのが下位領域 `part` なら、それも言う。 */

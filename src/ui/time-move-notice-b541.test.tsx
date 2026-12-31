@@ -1,7 +1,4 @@
-// @vitest-environment jsdom
-// B541: 利用者の操作で年を移ったら、どの入口からでも「○年へ移動しました。」を今の年で言う（前の移動の文が残らない）。
-// 移った先に選んだ地物が居なければ、続けて言う。
-import { act, cleanup, fireEvent } from '@testing-library/react';
+import { act, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -19,7 +16,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -39,7 +35,6 @@ function world(): DomainProject {
   ]);
 }
 
-/** `selected` を選び、下の年の欄で 1200 年へ移ったところまで進める。 */
 async function openMovedTo1200(selected?: string, root = world()): Promise<AppBench> {
   const app = await mountApp(latestStore, root);
   await app.moveTo(1150);
@@ -60,7 +55,6 @@ function type(el: Element | null, value: string): void {
   });
 }
 
-/** Ctrl+P で年を打って Enter。 */
 async function jumpByPalette(app: AppBench, year: string): Promise<void> {
   await app.key('p', { ctrlKey: true, code: 'KeyP' });
   const input = document.querySelector('[data-testid="jump-palette-input"]');

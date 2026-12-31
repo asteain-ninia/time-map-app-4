@@ -1,8 +1,8 @@
 // B90 — 経度 180 度に接する面の中に子を描いても、直轄領の湖（穴）が陸に変わらない。
 //
-// 実データのコピーの「？？？大湾の島01」（`area-544`、経度 123.98〜180、穴 3 つ）で、実アプリの
-// 描く → 保存 → 開き直すの経路を通す（直轄領は、面の中に描いた確定で作られる。B39）。直轄領の輪が全部領土に
-// なると、湖が陸に変わる。
+// 実データのコピーの「クラン島」の東の端の面（`area-769`、経度 123.98〜180、穴 3 つ。地図の西の端の面
+// `area-542` も同じ名前）で、実アプリの描く → 保存 → 開き直すの経路を通す（直轄領は、面の中に描いた確定で
+// 作られる。B39）。直轄領の輪が全部領土になると、湖が陸に変わる。
 //
 // 輪の階層と面積の細かい形は単体（`src/domain/promotion/direct-domain.seam.test.ts`）が見る。
 
@@ -23,20 +23,20 @@ import {
   placeVertices,
   worldToClient,
 } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 import { saveOverCopy } from './save-reopen';
 import { savedManifest } from './saved-manifest';
 
-const ISLAND_ID = 'area-544';
-const ISLAND_NAME = '？？？大湾の島01';
+const ISLAND_ID = 'area-769';
+const ISLAND_NAME = 'クラン島';
 const YEAR = 3000;
 /** 島の内側で、穴にも海岸にも当たらない四角（探針で確かめた場所）。 */
 const CHILD = { west: 151.5, east: 152.5, south: 74.2, north: 74.8 };
 /** もとの穴 3 つの、それぞれの中の点（各穴の頂点の平均）。 */
 const IN_LAKES = [
-  { lon: 158.7463, lat: 75.0633 },
-  { lon: 159.336, lat: 75.1572 },
-  { lon: 162.5636, lat: 77.6658 },
+  { lon: 158.7461, lat: 75.0633 },
+  { lon: 159.3359, lat: 75.1572 },
+  { lon: 162.5637, lat: 77.6658 },
 ];
 /** 陸の点（穴でも子でもない）。 */
 const ON_LAND = { lon: 150, lat: 74.5 };
@@ -141,7 +141,7 @@ test.describe('B90 — 実データのコピーで', () => {
       const domain = after.entries.find((e) => e.name === directDomainName);
       const child = after.entries.find((e) => e.name === '島の子');
       if (domain === undefined || child === undefined) {
-        throw new Error(`分け残しか子が無い: ${JSON.stringify(after.entries)}`);
+        throw new Error(`直轄領か子が無い: ${JSON.stringify(after.entries)}`);
       }
       // もとの外周 1 + もとの穴 3 + 子のぶんの穴 1。片は 1 つのまま。
       expect(domain.ringCount).toBe(5);

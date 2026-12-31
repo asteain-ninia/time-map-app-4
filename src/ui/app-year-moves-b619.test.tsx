@@ -1,6 +1,4 @@
-// 右サイドバーの歴史の錨の行と、時間軸の案内文を画面から確かめる（B619・B622）。
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -18,11 +16,9 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
-/** `year` 年に始まる「エー」だけの世界。 */
 function world(year: number): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10);
   return {
@@ -87,7 +83,6 @@ describe('B619 — 表示中の時点の歴史の錨の行を押す', () => {
     await pressAnchorRow(app);
     expect(app.store.getState().currentTime).toEqual(timePointYear(1200));
     expect(suppressed()).toEqual([from]);
-    // 年を移って戻っても残る（B506）。
     await app.moveTo(1300);
     await app.moveTo(1200);
     expect(suppressed()).toEqual([from]);

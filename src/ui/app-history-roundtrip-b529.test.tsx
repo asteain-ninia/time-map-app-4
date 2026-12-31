@@ -1,5 +1,4 @@
-// B529・Q96: 実際の画面で編集し、元に戻す／やり直す前後の保存記録・状態行・選択・一覧を照合する。
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { withAutoColorEnabled } from '../domain/attributes';
@@ -17,7 +16,7 @@ import { ANCHOR_EDIT_STRINGS } from './property/anchor-edit-strings';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const slice = (year: number, name: string, changed = false) => {
   const tile = leafTile('a', 0, 0, 40, 40);

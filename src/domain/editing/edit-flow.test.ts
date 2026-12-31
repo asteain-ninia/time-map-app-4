@@ -2,6 +2,7 @@
 // undo), the single confirm path through U13 (fixed pipeline), and snap→share-pair
 // decision at release (only a surviving candidate shares). 教訓5.7 / 5.24 / 5.26.
 
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -56,7 +57,7 @@ function recordingPorts(log: PortLog): ConsistencyPorts<FakeState, FeatureSnapsh
       log.detectSpatial += 1;
       return [];
     },
-    applyResolution: (state) => state,
+    applyResolutionSteps: immediateSteps((state) => { return state; }),
     makeCommand: () => {
       log.makeCommand += 1;
       return fakeCommand();

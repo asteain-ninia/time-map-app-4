@@ -6,18 +6,22 @@
 
 import { test, expect, type Page } from '@playwright/test';
 
+import { keepFace } from './conflict-steps';
 import { addInputLayerBox, armAddAreaTool, drawFace, jumpToYear, launchApp, rectCorners } from './helpers';
 
-async function openConflict(page: Page): Promise<void> {
+const KEEP_NAME = 'アルラーク国';
+
+async function openConflict(page: Page): Promise<string> {
   await jumpToYear(page, 1200);
   await armAddAreaTool(page);
   const b = await addInputLayerBox(page);
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
-  await drawFace(page, rectCorners(cx, cy, 150, 40), { name: 'アルラーク国' });
+  const keptId = await drawFace(page, rectCorners(cx, cy, 150, 40), { name: KEEP_NAME });
   await armAddAreaTool(page);
   await drawFace(page, rectCorners(cx, cy, 40, 140), { name: 'バアカ', waitForSelection: false });
   await expect(page.getByTestId('conflict-dialog')).toBeVisible();
+  return keptId;
 }
 
 /**
@@ -70,21 +74,41 @@ test.describe('重なりの板（バグ狩り 2026-11-08 の 2 回目 1-2・1-3�
       const { app, page } = await launchApp();
       try {
         await page.setViewportSize(size);
-        await openConflict(page);
+        const keptId = await openConflict(page);
         await expect(page.getByTestId('conflict-guide')).toBeVisible();
-        for (const id of ['conflict-apply', 'conflict-cancel']) {
-          const box = await page.getByTestId(id).boundingBox();
+        const dialog = page.getByTestId('conflict-dialog');
+        const apply = dialog.getByTestId('conflict-apply');
+        const checkBounds = async (id: string): Promise<{ x: number; y: number; width: number; height: number }> => {
+          const button = dialog.getByTestId(id);
+          await expect(button).toBeVisible();
+          const box = await button.boundingBox();
           expect(box, id).not.toBeNull();
           expect(box!.y + box!.height, `${id} の下端`).toBeLessThanOrEqual(size.height);
           expect(box!.y, `${id} の上端`).toBeGreaterThanOrEqual(0);
-        }
-        // 見えているだけでなく、実際にその位置で押せる。
-        const apply = await page.getByTestId('conflict-cancel').boundingBox();
-        const hit = await page.evaluate(
-          ([x, y]) => (document.elementFromPoint(x!, y!) as HTMLElement | null)?.closest('[data-testid]')?.getAttribute('data-testid') ?? '',
-          [apply!.x + apply!.width / 2, apply!.y + apply!.height / 2],
-        );
-        expect(hit).toBe('conflict-cancel');
+          expect(box!.x + box!.width, `${id} の右端`).toBeLessThanOrEqual(size.width);
+          expect(box!.x, `${id} の左端`).toBeGreaterThanOrEqual(0);
+          return box!;
+        };
+        const checkHit = async (id: string): Promise<void> => {
+          await expect(dialog.getByTestId(id)).toBeEnabled();
+          const box = await checkBounds(id);
+          const hit = await page.evaluate(
+            ([x, y]) => (document.elementFromPoint(x!, y!) as HTMLElement | null)?.closest('[data-testid]')?.getAttribute('data-testid') ?? '',
+            [box.x + box.width / 2, box.y + box.height / 2],
+          );
+          expect(hit, id).toBe(id);
+        };
+        await checkBounds('conflict-apply');
+        await expect(apply).toBeDisabled();
+        await checkHit('conflict-cancel');
+
+        // 残す側を決めれば適用も押せる。両方の中心で、実際にボタンまで押下が届くかを見る。
+        const rows = dialog.getByTestId('conflict-rows');
+        await keepFace(rows, KEEP_NAME);
+        await expect(rows.getByTestId(new RegExp('^policy-.*-' + keptId + '$'))).toBeChecked();
+        await expect(page.getByTestId('conflict-guide')).toBeVisible();
+        await checkHit('conflict-apply');
+        await checkHit('conflict-cancel');
       } finally {
         await app.close();
       }
