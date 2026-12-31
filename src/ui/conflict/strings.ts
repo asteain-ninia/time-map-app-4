@@ -84,22 +84,22 @@ export const THIN_OVERLAP_STRINGS = {
   groupLabel: '細い重なりの説明',
   /** 小さい地図で 1 ピクセルに満たないとき。`width` は「5.57 m」の形。 */
   noticeSubpixel: (width: string): string =>
-    `重なりの幅は約 ${width} で、ミニマップでは 1 ピクセルより細いため、位置を赤い印で示しています。`,
+    `重なりの幅は約 ${width} です。ミニマップでは 1 ピクセルより細いため、赤い印で位置を示しています。`,
   /** 小さい地図で 1 ピクセル以上あるが、両側の輪郭線に隠れるとき。 */
   noticeUnderOutline: (width: string): string =>
-    `重なりの幅は約 ${width} で、ミニマップでは輪郭線に隠れる細さのため、位置を赤い印で示しています。`,
+    `重なりの幅は約 ${width} です。ミニマップでは輪郭線に隠れてしまうため、赤い印で位置を示しています。`,
   /** 本体の地図を倍率の上限まで拡大したときの見え方。上の文の後ろに続ける。 */
   atMaxZoomSubpixel: '地図を最大まで拡大しても、1 ピクセルより細いままです。',
-  atMaxZoomUnderOutline: '地図を最大まで拡大しても、輪郭線に隠れる細さです。',
-  atMaxZoomVisible: '地図を拡大すると見える太さです。',
+  atMaxZoomUnderOutline: '地図を最大まで拡大しても、輪郭線に隠れてしまいます。',
+  atMaxZoomVisible: '地図を拡大すると見えます。',
   /** 細い重なりが 2 か所以上あるとき。 */
   morePieces: (count: number): string =>
-    `細い重なりは ${String(count)} か所あります。拡大図は、いちばん幅の広い 1 か所です。`,
+    `細い重なりは ${String(count)} か所あります。いちばん幅の広い 1 か所を拡大しています。`,
   /** 拡大図の名前（見出しと読み上げ）。 */
   figureLabel: '重なった部分の拡大図',
   /** 幅の向きだけを引き伸ばした図に添える。`times` は「60,000」の形。 */
   figureStretched: (times: string): string =>
-    `細すぎて見えないため、幅の方向だけを約 ${times} 倍に引き伸ばしています。`,
+    `細すぎて見えないため、幅方向だけ約 ${times} 倍に引き伸ばしています。`,
   legendOverlap: '重なり',
   legendVertex: '頂点',
   legendSkipped: '飛ばした頂点',
@@ -108,7 +108,7 @@ export const THIN_OVERLAP_STRINGS = {
    * `drawn` は描いている面、`other` は相手、`count` は飛ばした頂点の数。
    */
   skipHint: (drawn: string, other: string, count: number): string =>
-    `${drawn}の辺が、${other}の頂点を ${String(count)} 個飛ばして結んでいるため、その分だけ重なっています。重なりを作らないようにするには、キャンセルして、飛ばした頂点に吸着させて描き直してください。`,
+    `${drawn}の辺が${other}の頂点を ${String(count)} 個飛ばしているため、その分だけ重なっています。重なりを防ぐには、キャンセルして、飛ばした頂点に吸着させながら描き直してください。`,
 } as const;
 
 /** {@link ACTION_STRINGS.retryNext} が名前で言う行の数の上限。 */
