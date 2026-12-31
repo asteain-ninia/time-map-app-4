@@ -1,6 +1,7 @@
 // 丸めで差分が壊れる形は作りにくいため、集合演算の結果を差し替える（§5.41）。
 // 引く形を離して共通部分を空にすると、差分の面積が元の面積 100 と一致するかで判別できる。
 
+import { rectangleRing as box } from '../../test-support/geometry-inputs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
@@ -8,7 +9,6 @@ import {
   BOOLEAN_OP_STATUS,
   INVARIANT_VIOLATION,
   type GeoMultiPolygon,
-  type GeoRing,
 } from '../geometry/index';
 
 import { subtractAcrossSeam } from './subtract-across-seam';
@@ -21,12 +21,6 @@ type OpResult =
     };
 
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-const box = (w: number, s: number, e: number, n: number): GeoRing => [
-  c(w, s),
-  c(e, s),
-  c(e, n),
-  c(w, n),
-];
 const SUBJECT: GeoMultiPolygon = [[box(0, 0, 10, 10)]];
 const CLIP: GeoMultiPolygon = [[box(20, 0, 30, 10)]];
 const HALF: GeoMultiPolygon = [[box(0, 0, 5, 10)]];

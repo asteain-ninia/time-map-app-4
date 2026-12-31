@@ -2,6 +2,7 @@
 // 頂点に取ると面の東側を貫く線が面から外れる（どちらも `alignMultiPolygon` と揃える前の不具合）。
 // 期待される面積は手で組んだ形状から算出している。
 
+import { rectangleRing as box } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
@@ -18,12 +19,6 @@ import { checkDirectSplit, checkSplittable, executeSplit, SPLIT_CHECK_STATUS, SP
 
 const COLOR = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-const box = (w: number, s: number, e: number, n: number): GeoRing => [
-  c(w, s),
-  c(e, s),
-  c(e, n),
-  c(w, n),
-];
 
 function leaf(outer: GeoRing, holes: readonly GeoRing[] = [], exclaves: readonly GeoRing[] = []): { feature: LeafFeature; store: VertexStore } {
   const vertices: Vertex[] = [];

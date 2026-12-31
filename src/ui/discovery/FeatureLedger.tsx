@@ -20,7 +20,6 @@ import { idToString, type FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
 import { getCalendar } from '../../domain/time/calendar';
-import { compare } from '../../domain/time/normalized';
 import { selectActiveFeature } from '../../domain/selection';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import type { StatusMessageStore } from '../shell/status-message';
@@ -1356,20 +1355,16 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                         : {})}
                       onClick={() => {
                         if (row.hidden) return;
-                        // 年を先に動かし、選択と視点はその続きとして渡す。下書きの確認で年が
-                        // 止まったら、どちらも動かない。時間軸の範囲の外の年なら、年は動かさず
-                        // 選ぶだけにする。
-                        const sameTime = compare(store.getState().currentTime, row.start,
-                          getCalendar(getRoot().settings.calendarId)) === 0;
-                        const selectAfterApproval = (focus: boolean): void => {
-                          const live = store.getState();
-                          live.requestSelection(selectActiveFeature(live.selection, row.featureId),
-                            focus ? () => onFocusFeatureCamera?.(row.featureId) : undefined);
-                        };
+                        // 年と選択を一緒に動かし、視点はその続きとして渡す。確認で止まったら、どれも
+                        // 動かない。時間軸の範囲の外の年なら、年は動かさず選ぶだけにする。
                         moveToHistoryRow(
                           row.start,
-                          () => sameTime ? selectAfterApproval(true) : selectFeature(row.featureId),
-                          () => selectAfterApproval(false),
+                          () => onFocusFeatureCamera?.(row.featureId),
+                          () => {
+                            const live = store.getState();
+                            live.requestSelection(selectActiveFeature(live.selection, row.featureId));
+                          },
+                          { selectAfterMove: row.featureId },
                         );
                       }}
                     >

@@ -389,7 +389,8 @@ export function App(): JSX.Element {
   // レールの外から年を移る口。実体は時刻レールが入れ、移ったことを状態行へ言う。
   const moveTimeRef = useRef<MoveTime | null>(null);
   const moveTime = useCallback<MoveTime>(
-    (time, source, andThen) => (moveTimeRef.current ?? store.getState().setCurrentTime)(time, source, andThen),
+    (time, source, andThen, options) =>
+      (moveTimeRef.current ?? store.getState().setCurrentTime)(time, source, andThen, options),
     [store],
   );
   // 読み込みを始めた瞬間に呼ぶ、地図の入力の口（地図が載っているあいだだけ入っている）。

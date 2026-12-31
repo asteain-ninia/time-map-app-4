@@ -1083,8 +1083,7 @@ const cutHasLongEdge = (points: readonly WorldCoordinate[], kind: KnifeLineKind)
  * 面 `target` を線 `line` で分けられるかを調べ、分けられるなら片を返す。分けられなければ、
  * 理由と文を返す。末端地物でなければ、計算の前に断る。
  *
- * 線が面の角や辺のすぐそばを通ると、集合演算が失敗して片が作れないことがある。そのときは
- * {@link checkRebuiltSplit} でやり直す。
+ * 線は、面の頂点のすぐ横を横切る所で頂点へ寄せてから調べる（{@link throughCorners}）。
  */
 export function checkSplittable(
   target: Feature,
@@ -1092,6 +1091,23 @@ export function checkSplittable(
   drawn: KnifeLine,
 ): SplitCheckResult {
   const line = throughCorners(target, store, drawn);
+  const snapped = checkLine(target, store, line);
+  if (snapped.status === SPLIT_CHECK_STATUS.Splittable || snapped.reason !== SPLIT_REJECT.InvalidShape) return snapped;
+  // 頂点へ寄せたために閉じた線が自分と交わり、形を作れないことがある（面の辺に沿って角を通り過ぎた所に
+  // 置いた点から折り返す線）。描いたままの線で分けられるなら、寄せない。
+  if (!closedLineCrossesItself(line) || closedLineCrossesItself(drawn)) return snapped;
+  const asDrawn = checkLine(target, store, drawn);
+  return asDrawn.status === SPLIT_CHECK_STATUS.Splittable ? asDrawn : snapped;
+}
+
+const closedLineCrossesItself = (line: KnifeLine): boolean =>
+  line.kind === KNIFE_LINE_KIND.Closed && ringSelfIntersects(quantizeRing(unwrapRing([...line.points])));
+
+/**
+ * 線 `line` をそのまま使って、分けられるかを調べる。線が面の角や辺のすぐそばを通ると、集合演算が
+ * 失敗して片が作れないことがある。そのときは {@link checkRebuiltSplit} でやり直す。
+ */
+function checkLine(target: Feature, store: VertexStore, line: KnifeLine): SplitCheckResult {
   const direct = checkDirectSplit(target, store, line);
   if (direct.status === SPLIT_CHECK_STATUS.Splittable || direct.reason !== SPLIT_REJECT.InvalidShape) return direct;
   return checkRebuiltSplit(target, store, line) ?? direct;
