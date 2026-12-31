@@ -55,7 +55,7 @@ function latRange(pieces: number[][][][]): { min: number; max: number } {
   return { min: Math.min(...lats), max: Math.max(...lats) };
 }
 
-test.describe('増分 8E — 重なりを解消する（V13 の 7 手）', () => {
+test.describe('重なりを解消する（V13 の 7 手）', () => {
   test('7 手を 1 手ずつ通り、状態行の知らせが残り、Ctrl+Z 1 回で戻る', async () => {
     const { app, page } = await launchApp();
     try {

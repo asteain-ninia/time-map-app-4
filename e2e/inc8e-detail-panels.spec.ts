@@ -19,7 +19,7 @@ import {
   loadSyntheticNested,
 } from './helpers';
 
-test.describe('増分 8E — 結合点 #12: 詳細パネルが 3 つの契機で消える', () => {
+test.describe('結合点 #12: 詳細パネルが 3 つの契機で消える', () => {
   test('詳細パネルを開いた地物を削除すると、パネルが消える', async () => {
     const { app, page } = await launchApp();
     try {

@@ -190,9 +190,6 @@ test.describe('V2 — 削除→Ctrl+Z 復活後の塗り色 (現HEAD)', () => {
       record('H-fill', await sampleFill(page, cx, cy));
       await shot(page, 'v2-06-reselected-after-undo');
 
-      // ---- 7) also try the undo BUTTON path (menu 編集→元に戻す) -------------
-      record('G-note', 'redo/undo button path not driven (keyboard path measured above)');
-
       await expect(page.getByTestId('app-shell')).toBeVisible();
     } finally {
       await app.close();

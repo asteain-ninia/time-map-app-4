@@ -103,7 +103,7 @@ async function expectRestoredFrom(page: Page, sourceName: string): Promise<void>
   await expect(identity).toContainText('の世代から復旧・保存先は未確定）');
 }
 
-test.describe('増分 8D: 復旧と設定（V14・V12 の④）', () => {
+test.describe('自動保存からの復旧と設定（V14・V12 の④）', () => {
   test('V14 (a): 古い世代を選ぶとその中身が戻り、保存先は未確定。Ctrl+S は名前を付けて保存へ落ち、開き直しても中身は残る', { annotation: FRESH_LAUNCH }, async () => {
     const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-8d-restore-'));
     const original = join(workDir, 'original.gimoza');
@@ -190,7 +190,7 @@ test.describe('増分 8D: 復旧と設定（V14・V12 の④）', () => {
     }
   });
 
-  test('V14 (a) 手直し: 世代が上限まで溜まった状態で最古の行を選び、未保存の確認で「保存」しても、選んだ世代は消えずに開ける', async () => {
+  test('V14 (a): 世代が上限まで溜まった状態で最古の行を選び、未保存の確認で「保存」しても、選んだ世代は消えずに開ける', async () => {
     const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-8d-prune-'));
     const original = join(workDir, 'capped.gimoza');
     const { app, page } = await launchApp({ extraEnv: { E2E_SAVE_AS_PATH: original } });
@@ -224,7 +224,7 @@ test.describe('増分 8D: 復旧と設定（V14・V12 の④）', () => {
     }
   });
 
-  test('V14 (a) 手直し: 元のファイルが壊れて開けなくても、新しく起動したところから世代へ戻せる（新規のあとは元のファイルを選ばせる）', { annotation: FRESH_LAUNCH }, async () => {
+  test('V14 (a): 元のファイルが壊れて開けなくても、新しく起動したところから世代へ戻せる（新規のあとは元のファイルを選ばせる）', { annotation: FRESH_LAUNCH }, async () => {
     const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-8d-corrupt-'));
     const original = join(workDir, 'world.gimoza');
     const rescued = join(workDir, 'rescued.gimoza');
@@ -291,7 +291,7 @@ test.describe('増分 8D: 復旧と設定（V14・V12 の④）', () => {
     }
   });
 
-  test('V14 手直し: 世代のファイルを D&D でも「開く」でも、直接開いたら保存先にしない（世代は上書きしない）', { annotation: FRESH_LAUNCH }, async () => {
+  test('V14: 世代のファイルを D&D でも「開く」でも、直接開いたら保存先にしない（世代は上書きしない）', { annotation: FRESH_LAUNCH }, async () => {
     const workDir = mkdtempSync(join(tmpdir(), 'tmap-e2e-8d-bak-'));
     const original = join(workDir, 'direct.gimoza');
     const rescued = join(workDir, 'from-bak.gimoza');

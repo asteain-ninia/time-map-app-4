@@ -41,7 +41,7 @@ async function collectQualifiers(page: Page): Promise<Set<string>> {
   return seen;
 }
 
-test.describe('増分 4 — 実データ（デーレ界）', () => {
+test.describe('実データ（デーレ界）の地物一覧・同名地物・深さを越える選択', () => {
   test.skip(
     !existsSync(canonicalPath),
     `実データが無い (${canonicalPath})。DERLE_TMAP_DIR で置き場を指定する`,

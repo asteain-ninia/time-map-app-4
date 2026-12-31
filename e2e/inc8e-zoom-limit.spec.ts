@@ -20,7 +20,7 @@ async function pressUntilNote(page: Page, buttonTestId: string): Promise<number>
   throw new Error(`${buttonTestId} を 60 回押しても上下限の知らせが出なかった`);
 }
 
-test.describe('増分 8E — G-21: ズームの上下限を理由つきで断る', () => {
+test.describe('G-21: ズームの上下限を理由つきで断る', () => {
   test('上限で［＋］を押すと、脇と状態行に理由が出て、縮小すると脇の文は消える', async () => {
     const { app, page } = await launchApp();
     try {

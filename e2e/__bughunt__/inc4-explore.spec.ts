@@ -43,7 +43,7 @@ async function camera(page: Page): Promise<{ zoom: string; panX: string; panY: s
   };
 }
 
-test.describe('増分 4 の探索 — 実データで仮名を 30 件連続で直す', () => {
+test.describe('探索: 実データで仮名を 30 件連続で直す', () => {
   test.skip(
     !existsSync(canonicalPath),
     `実データが無い (${canonicalPath})。DERLE_TMAP_DIR で置き場を指定する`,
@@ -158,7 +158,7 @@ test.describe('増分 4 の探索 — 実データで仮名を 30 件連続で�
   });
 });
 
-test.describe('増分 4 の探索 — 5,000 行の合成データで固まらないか', () => {
+test.describe('探索: 5,000 行の合成データで固まらないか', () => {
   test('5,000 行を載せて、絞り込み・スクロールが動く', async () => {
     test.setTimeout(600_000);
     const { record, findings } = makeRecorder();

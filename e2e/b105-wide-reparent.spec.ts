@@ -151,7 +151,7 @@ test.describe('B105・B108 — 実データのコピーで', () => {
       await expect(page.getByTestId('add-property-form')).toHaveCount(0);
       await expectNoConflictBoard(
         page,
-        '重なりの板が出た。分け残しが崩れて、子や隣の面と重なって見えている（B105）',
+        '重なりの板が出た。直轄領が崩れて、子や隣の面と重なって見えている（B105）',
       );
       await page.getByTestId('tool-edit.select').click();
 
@@ -163,7 +163,7 @@ test.describe('B105・B108 — 実データのコピーで', () => {
         const domain = after.entries.find((e) => e.name === directDomainName);
         const child = after.entries.find((e) => e.name === CHILD_NAME);
         if (domain === undefined || child === undefined) {
-          throw new Error(`分け残しか子が無い: ${JSON.stringify(after.entries)}`);
+          throw new Error(`直轄領か子が無い: ${JSON.stringify(after.entries)}`);
         }
         // 面積が保存される（直轄領 ＋ 面の中の子 ＝ もとの面）。
         expect(((domain.areaKm2 ?? 0) + (child.areaKm2 ?? 0)) / before.areaKm2).toBeCloseTo(1, 4);
@@ -186,7 +186,7 @@ test.describe('B105・B108 — 実データのコピーで', () => {
     }
   });
 
-  test('継ぎ目にかかる子を面の中に描くと、両側とも分け残しから引かれて重なりの板が出ない', async () => {
+  test('継ぎ目にかかる子を面の中に描くと、両側とも直轄領から引かれて重なりの板が出ない', async () => {
     test.setTimeout(300_000);
     const { app, page } = await launchApp();
     try {
@@ -201,7 +201,7 @@ test.describe('B105・B108 — 実データのコピーで', () => {
       // 確かめる（下の 0.99）。
       await expectNoConflictBoard(
         page,
-        '重なりの板が出た。継ぎ目の反対側の半分が分け残しから引かれていない（B108）',
+        '重なりの板が出た。継ぎ目の反対側の半分が直轄領から引かれていない（B108）',
       );
       await page.getByTestId('tool-edit.select').click();
 
@@ -213,7 +213,7 @@ test.describe('B105・B108 — 実データのコピーで', () => {
         const domain = after.entries.find((e) => e.name === directDomainName);
         const child = after.entries.find((e) => e.name === CHILD_NAME);
         if (domain === undefined || child === undefined) {
-          throw new Error(`分け残しか子が無い: ${JSON.stringify(after.entries)}`);
+          throw new Error(`直轄領か子が無い: ${JSON.stringify(after.entries)}`);
         }
         expect(after.maxPairOverlapKm2).toBe(0);
         expect(after.probeOwners).toEqual([child.id, child.id, domain.id]);
@@ -233,7 +233,7 @@ test.describe('B105・B108 — 実データのコピーで', () => {
     }
   });
 
-  test('継ぎ目にかかる子を描いて保存し、開き直しても修復の板は出ない（B39。以前は開き直しの修復で分け残しを作っていた）', async () => {
+  test('継ぎ目にかかる子を描いて保存し、開き直しても修復の板は出ない（B39。以前は開き直しの修復で直轄領を作っていた）', async () => {
     test.setTimeout(300_000);
     const { app, page } = await launchApp();
     try {

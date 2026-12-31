@@ -95,7 +95,7 @@ async function shapeCount(page: Page): Promise<number> {
   });
 }
 
-test.describe('増分 7 — 所属変更の 3 択（V6 / V7 / 中身 1・2・4）', () => {
+test.describe('所属変更の 3 択（V6 / V7 / 中身 1・2・4）', () => {
   test('地図で対象を掴み、台帳と同じツリーから新しい上位領域を選んで確定できる', async () => {
     const { app, page } = await launchApp();
     try {
@@ -185,7 +185,7 @@ test.describe('増分 7 — 所属変更の 3 択（V6 / V7 / 中身 1・2・4�
   });
 });
 
-test.describe('増分 7 — 複数対象（V8 / 中身 2b）', () => {
+test.describe('所属変更の複数対象（V8）', () => {
   test('一覧で 3 件に印を付け、まとめて新しい上位領域の下に入れ、Ctrl+Z 1 回で戻る', async () => {
     const { app, page } = await launchApp();
     try {
@@ -245,7 +245,7 @@ test.describe('増分 7 — 複数対象（V8 / 中身 2b）', () => {
   });
 });
 
-test.describe('増分 7 — 削除の 2 経路（中身 5・6）', () => {
+test.describe('地物の削除の 2 経路', () => {
   test('「この年で終了する」は素性欄から 2 手で届く', async () => {
     const { app, page } = await launchApp();
     try {
@@ -305,7 +305,7 @@ test.describe('増分 7 — 削除の 2 経路（中身 5・6）', () => {
   });
 });
 
-test.describe('増分 7 — 種別ラベルを一括設定（中身 8）', () => {
+test.describe('種別ラベルを一括設定（中身 8）', () => {
   test('印を付けた 3 件へまとめて種別を付け、Ctrl+Z 1 回で戻る', async () => {
     const { app, page } = await launchApp();
     try {
@@ -339,7 +339,7 @@ test.describe('増分 7 — 種別ラベルを一括設定（中身 8）', () =>
   });
 });
 
-test.describe('増分 7 — 輪郭と穴あけを本体の検査に載せる', () => {
+test.describe('輪郭と穴あけを本体の検査に載せる', () => {
   test('輪郭: 穴を追加して、削除するときは確認が出る（N-05 / 中身 7）', async () => {
     const { app, page } = await launchApp();
     try {
@@ -406,7 +406,7 @@ test.describe('増分 7 — 輪郭と穴あけを本体の検査に載せる', (
   });
 });
 
-test.describe('増分 7 — 読むだけでは構造を変えられない（K-6）', () => {
+test.describe('読むだけでは構造を変えられない（K-6）', () => {
   test('鍵を閉じると、印の項目も削除の入口も出ない', async () => {
     const { app, page } = await launchApp();
     try {

@@ -141,7 +141,7 @@ test.describe('B90 — 実データのコピーで', () => {
       const domain = after.entries.find((e) => e.name === directDomainName);
       const child = after.entries.find((e) => e.name === '島の子');
       if (domain === undefined || child === undefined) {
-        throw new Error(`分け残しか子が無い: ${JSON.stringify(after.entries)}`);
+        throw new Error(`直轄領か子が無い: ${JSON.stringify(after.entries)}`);
       }
       // もとの外周 1 + もとの穴 3 + 子のぶんの穴 1。片は 1 つのまま。
       expect(domain.ringCount).toBe(5);

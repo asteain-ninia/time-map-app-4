@@ -69,7 +69,7 @@ async function listLabelOf(page: Page, name: string): Promise<string> {
   return text.trim();
 }
 
-test.describe('増分 2 の探索 — 実データのコピーで年をまたいで名前を刻む', () => {
+test.describe('探索: 実データのコピーで年をまたいで名前を刻む', () => {
   test.skip(
     !existsSync(canonicalPath),
     `実データが無い (${canonicalPath})。DERLE_TMAP_DIR で置き場を指定する`,

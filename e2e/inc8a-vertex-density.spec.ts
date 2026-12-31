@@ -150,7 +150,7 @@ async function setVertexMarkerCap(page: Page, cap: number): Promise<void> {
   await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
 }
 
-test.describe('増分 8A — 頂点の候補一覧・理由と［拡大］・矩形の枠・辺の中点', () => {
+test.describe('頂点の候補一覧・理由と［拡大］・矩形の枠・辺の中点', () => {
   test('候補一覧の行は「頂点 #…（座標）」で、選んだ頂点が次のドラッグで掴まれる', async () => {
     const { app, page } = await launchApp();
     try {
@@ -296,7 +296,7 @@ async function pickFromTinySquare(page: Page, pickIndex = 0) {
   return { featureId, x, others, committed, at };
 }
 
-test.describe('増分 8A の手直し — 一覧から選んだ頂点の優先は直後の左ドラッグ 1 回だけ（反証 重 3）', () => {
+test.describe('一覧から選んだ頂点の優先は直後の左ドラッグ 1 回だけ（反証 重 3）', () => {
   test('X を一覧で選んだまま、隣の Y の真上を右クリックして「頂点を削除」すると、消えるのは Y', async () => {
     const { app, page } = await launchApp();
     try {
@@ -403,7 +403,7 @@ test.describe('増分 8A の手直し — 一覧から選んだ頂点の優先�
   });
 });
 
-test.describe('増分 8A の手直し — Escape・上限のズーム・一覧の止め方・行と地図の結びつき', () => {
+test.describe('Escape・上限のズーム・一覧の止め方・行と地図の結びつき', () => {
   test('頂点のドラッグ中に Escape を押すと元の位置へ戻り、離しても何も確定しない（V9）', async () => {
     const { app, page } = await launchApp();
     try {
@@ -523,7 +523,7 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
   });
 });
 
-test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を狙う（V9）', () => {
+test.describe('実データ（デーレ界）の密度で頂点を狙う（V9）', () => {
   test.skip(
     !existsSync(canonicalPath),
     `実データが無い (${canonicalPath})。DERLE_TMAP_DIR で置き場を指定する`,

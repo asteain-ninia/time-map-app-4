@@ -87,7 +87,7 @@ async function overflowsHorizontally(page: Page, selector: string): Promise<numb
   }, selector);
 }
 
-test.describe('増分 5a — 固定行のシェル（地図セルは窓の大きさだけで動く）', () => {
+test.describe('固定行のシェル（地図セルは窓の大きさだけで動く）', () => {
   test('窓幅を 1600 → 1280 → 1024 → 800 と変えても、地図セルの上端 y が変わらない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -254,7 +254,7 @@ test.describe('増分 5a — 固定行のシェル（地図セルは窓の大き
   });
 });
 
-test.describe('増分 5b — 鍵と道具の 1 段', () => {
+test.describe('鍵と道具の 1 段', () => {
   test('道具を押すだけで面が描ける（「追加モードに入る」の 1 手が要らない）', async () => {
     const { app, page } = await launchApp();
     try {
@@ -336,7 +336,7 @@ test.describe('増分 5b — 鍵と道具の 1 段', () => {
   });
 });
 
-test.describe('増分 5c — 選択を捨てない・鍵盤の持ち主・Esc の階段', () => {
+test.describe('選択を捨てない・鍵盤の持ち主・Esc の階段', () => {
   test('道具を持ち替えても選択が空にならない（docs/現状.md B28 の解消）', async () => {
     const { app, page } = await launchApp();
     try {
@@ -498,7 +498,7 @@ function expectMapReachable(
   }
 }
 
-test.describe('増分 5d — 確定の列はオプションバーへ（地図に押せる部品を置かない）', () => {
+test.describe('確定の列はオプションバーへ（地図に押せる部品を置かない）', () => {
   test('手順のある道具の確定・やめる・1 つ戻すが、すべてオプションバーに出る（U-10 / E-2）', async () => {
     const { app, page } = await launchApp();
     try {
@@ -938,7 +938,7 @@ async function settleLayout(page: Page, testId: string): Promise<void> {
     .toBe(true);
 }
 
-test.describe('手直し D1 — 鍵はアプリバー右端の 96px 枠', () => {
+test.describe('鍵はアプリバー右端の 96px 枠', () => {
   test('鍵はアプリバーの中の 96px 枠に居て、2 状態とも文字が切れない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -982,7 +982,7 @@ test.describe('手直し D1 — 鍵はアプリバー右端の 96px 枠', () => 
   });
 });
 
-test.describe('手直し D2 — 左のレールは縦に収まり、文字も切れない', () => {
+test.describe('左のレールは縦に収まり、文字も切れない', () => {
   test('1280×800 でも 1366×768 でも、レールに縦スクロールバーが出ない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -1049,7 +1049,7 @@ test.describe('手直し D2 — 左のレールは縦に収まり、文字も切
   });
 });
 
-test.describe('手直し D3 — 設定欄の畳み「≫」', () => {
+test.describe('設定欄の畳み「≫」', () => {
   test('どの窓幅でも設定欄の部品は枠に収まり、「表示 ▾」に必ず手が届く', async () => {
     // `scrollWidth` には、左へはみ出す部品と、自分の中で切られて縮む部品が出ないので、部品ごとの矩形を枠と比べる
     // （教訓 5.74）。
@@ -1136,7 +1136,7 @@ test.describe('手直し D3 — 設定欄の畳み「≫」', () => {
 // Escape で 1 段ずつ戻る動きは、ツールのリスナーと全体のリスナーが 1 つのキー入力を分け合う結果である。単体テスト
 // ではツール側しか動かないので、ここで通して確かめる。
 
-test.describe('増分 5 の手直し B1 — Esc の階段は 1 回で 1 段だけ下りる', () => {
+test.describe('Esc の階段は 1 回で 1 段だけ下りる', () => {
   test('分ける: 点列 → 対象 → 地物 → 道具、の順に 1 段ずつ戻る', async () => {
     const { app, page } = await launchApp();
     try {
@@ -1226,7 +1226,7 @@ test.describe('増分 5 の手直し B1 — Esc の階段は 1 回で 1 段だ�
   });
 });
 
-test.describe('増分 5 の手直し B3 — 案内・断り・対象欄はオプションバーが出す', () => {
+test.describe('案内・断り・対象欄はオプションバーが出す', () => {
   test('所属変更: 案内の文は地図に描かれず、帯の「次の一手」に出る', async () => {
     // 案内の文はオプションバーに出す。地図の側にも出すと、同じ文が二重に見える。
     const { app, page } = await launchApp();
@@ -1275,7 +1275,7 @@ test.describe('増分 5 の手直し B3 — 案内・断り・対象欄はオプ
   });
 });
 
-test.describe('増分 5 の手直し B4 — 最上位へは、何が起きるかを見せてから確定する', () => {
+test.describe('最上位へは、何が起きるかを見せてから確定する', () => {
   test('［最上位へ（所属を外す）］は押した瞬間には確定せず、確認の板を出す', async () => {
     // ［最上位へ］は、「独立」が選ばれた状態でダイアログを開く。描いただけの面にはもともと所属が無いので、所属しなく
     // なるとは言わない（`reparent-detach-confirm` は所属のある地物のときだけ出る。inc7-structure が確かめる）。
@@ -1313,7 +1313,7 @@ test.describe('増分 5 の手直し B4 — 最上位へは、何が起きるか
 
 // 続けて分割できるように、確定してもツールは残り、次の対象を待つ。
 test(
-  '増分 5 の手直し B2 — 分けるを確定しても道具は残る',
+  '分けるを確定しても道具は残る',
   async () => {
     const { app, page } = await launchApp();
     try {
@@ -1341,7 +1341,7 @@ test(
 
 // 地図の中央にダイアログを出すと、いま切った／くり抜いた形を覆って、見ながら名前を入れられない。右サイドバーなら
 // 覆わない。要素が実際に見えているかは jsdom では測れないので、地図の中に見える `*-props` が無いことをここで見る。
-test.describe('司令塔の決定 (5) — 切った側・穴あけの新地物の素性は右パネルで入れる', () => {
+test.describe('切った側・穴あけの新地物の素性は右パネルで入れる', () => {
   test('分ける: 継承先を決めたあと、新しい地物の素性は右パネルで入れる', async () => {
     const { app, page } = await launchApp();
     try {
@@ -1432,7 +1432,7 @@ async function topmostTestIdOver(page: Page, testId: string): Promise<string> {
   return topmostTestIdAt(page, b.x + b.width / 2, b.y + b.height / 2);
 }
 
-test.describe('手直し 2 回目 (1) — 捨てる前の確認は本物のモーダル', () => {
+test.describe('捨てる前の確認は本物のモーダル', () => {
   test('確定できる下書き中にナイフへ持ち替えても、板をマウスで押せて、地図はナイフに届かない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -1519,7 +1519,7 @@ test.describe('手直し 2 回目 (1) — 捨てる前の確認は本物のモ�
   });
 });
 
-test.describe('手直し 2 回目 (2) — 右パネルの素性入力でも Escape が効く', () => {
+test.describe('右パネルの素性入力でも Escape が効く', () => {
   test('分ける: 空欄なら 1 回で対象を離し、打ちかけがあれば 1 度聞く', async () => {
     // 名前欄に焦点があるあいだも、Escape をツールが受ける。
     const { app, page } = await launchApp();
@@ -1619,7 +1619,7 @@ test.describe('手直し 2 回目 (2) — 右パネルの素性入力でも Esca
   });
 });
 
-test.describe('手直し 2 回目 (3) — 手順のある道具から降りても帯が踏み消されない', () => {
+test.describe('手順のある道具から降りても帯が踏み消されない', () => {
   test('5 道具 × 選択・頂点・動かす・測る の 20 通りで、対象欄と帯が残る', async () => {
     // ツールの後片付けは 1 コミット遅れて走るので、替えた先のツールが先に書いた対象名や帯を消しうる。
     const { app, page } = await launchApp();
@@ -1675,7 +1675,7 @@ test.describe('手直し 2 回目 (3) — 手順のある道具から降りて�
   });
 });
 
-test.describe('手直し 2 回目 (4) — 道具を構えても「≫」が設定欄からこぼれない', () => {
+test.describe('道具を構えても「≫」が設定欄からこぼれない', () => {
   test('面・分ける・測る を構えた 1024〜1280px で「≫」が設定欄の中に完全に見える', async () => {
     // 設定欄に割り当てる幅の計算が実際の幅とずれると、右端の「≫」が欄の外へ出て、`overflow: hidden` で見えないまま
     // 格子・深さに手が届かなくなる。
@@ -1719,7 +1719,7 @@ test.describe('手直し 2 回目 (4) — 道具を構えても「≫」が設�
   });
 });
 
-test.describe('手直し 2 回目 (5) — 対象を離しても元の選択は残り、確定できる点列は聞いてから捨てる', () => {
+test.describe('対象を離しても元の選択は残り、確定できる点列は聞いてから捨てる', () => {
   test('分ける・輪郭・穴あけ: 対象を離しても、道具の外で選んでいた地物は選ばれたまま', async () => {
     const { app, page } = await launchApp();
     try {
@@ -1858,7 +1858,7 @@ async function armWithCommittableDraft(
   return (await count.textContent()) ?? '';
 }
 
-test.describe('手直し 3 回目 (1) — 板が出ているあいだ、道具の打鍵は Escape だけが通る', () => {
+test.describe('板が出ているあいだ、道具の打鍵は Escape だけが通る', () => {
   test('4 道具 × 持ち替え・鍵 で、板の中の Ctrl+Z / Enter / Delete が下書きに届かない', async () => {
     // 確認が出ているあいだにツールがキーを受けると、Ctrl+Z で点が減り、［続ける］でも戻らない。
     const { app, page } = await launchApp();
@@ -1899,7 +1899,7 @@ test.describe('手直し 3 回目 (1) — 板が出ているあいだ、道具�
   });
 });
 
-test.describe('手直し 3 回目 (2) — ［続ける］の後も板の中も、帯は元の道具のもの', () => {
+test.describe('［続ける］の後も板の中も、帯は元の道具のもの', () => {
   test('分ける・輪郭・穴あけ × 選ぶ・鍵 で、対象欄・次の一手・確定欄が戻る', async () => {
     // 確認を出すときに元のツールへ戻しても、その間に帯の中身が書き換えられると、元のツールは自分の状態が変わって
     // いないので書き直さず、対象欄が「（未選択）」のまま残る。
@@ -1953,7 +1953,7 @@ test.describe('手直し 3 回目 (2) — ［続ける］の後も板の中も�
   });
 });
 
-test.describe('手直し 3 回目 (3)(4) — 素性入力の局面は、聞き方も文も道具で揃う', () => {
+test.describe('素性入力の局面は、聞き方も文も道具で揃う', () => {
   test('穴あけも素性入力中の持ち替えで聞く（ナイフと同じ。B406）', async () => {
     // 名前が空でも、ツールを替えると確定した形を失うので、破棄する前に確認する。
     const { app, page } = await launchApp();

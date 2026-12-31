@@ -100,7 +100,7 @@ async function anchorYearsInList(page: Page): Promise<number[]> {
     .filter((n) => Number.isFinite(n));
 }
 
-test.describe('増分 6 の探索 — 実データのコピーでレールから錨を辿る', () => {
+test.describe('探索: 実データのコピーでレールから錨を辿る', () => {
   test.skip(
     !existsSync(canonicalPath),
     `実データが無い (${canonicalPath})。DERLE_TMAP_DIR で置き場を指定する`,

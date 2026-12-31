@@ -25,7 +25,7 @@ async function emphasisRedPixels(page: Page): Promise<number> {
   });
 }
 
-test.describe('増分 8E — G-12: 緯経線グリッドの強調', () => {
+test.describe('G-12: 緯経線グリッドの強調', () => {
   test('「表示 ▾」から赤道・0度・180度の強調を外し、戻せる（保存ファイルに入らない）', async () => {
     const { app, page } = await launchApp();
     try {
