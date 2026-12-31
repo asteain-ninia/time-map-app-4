@@ -1,9 +1,7 @@
-// Regression (bughunt: App 設定の renderFps が描画/スケジューラに一切消費されない).
+// App 設定の renderFps が描画/スケジューラに消費されることの検査。
 //
-// The U19 FrameScheduler was complete but never instantiated by the composition
-// root — App.tsx called ports.redraw() synchronously on every store change, so the
-// renderFps app setting was validated/clamped/persisted yet had ZERO runtime effect
-// (FR-110 未適用). This test pins the結線 unit `createRedrawScheduler`:
+// `createRedrawScheduler` は redraw を FrameScheduler 経由にし、renderFps 設定を
+// 実際に効かせる（FR-110）。この検査はその結線を固定する:
 //   - it routes every redraw through the FrameScheduler (N requests collapse to ONE
 //     draw per frame, 受け入れ基準 5);
 //   - a renderFps change re-arms the per-frame budget so a live settings confirm
@@ -109,12 +107,12 @@ describe('createRedrawScheduler (FR-110 renderFps 結線)', () => {
   });
 
   it('setFps does NOT drop a pending throttled redraw (bughunt round-2 regression)', () => {
-    // Repro of the round-1 regression: a frame is already pending (time-slider drag /
+    // A frame is already pending (time-slider drag /
     // playback / pan-driven domain redraw in flight) at the instant a settings confirm
-    // changes ONLY renderFps. The old setFps disposed the scheduler — cancelling the
-    // pending rAF and clearing dirty — and App.tsx's content gate early-returned without
-    // re-requesting, so the in-flight frame was lost and the map showed a stale frame
-    // until the next unrelated store change. The carry-over must keep the draw alive.
+    // changes ONLY renderFps. If setFps disposed the scheduler — cancelling the
+    // pending rAF and clearing dirty — the in-flight frame would be lost and the map
+    // would show a stale frame until the next unrelated store change. The carry-over
+    // must keep the draw alive.
     const fake = makeFakeScheduler();
     let draws = 0;
     const rs = createRedrawScheduler({
@@ -261,8 +259,8 @@ describe('createRedrawScheduler (FR-110 renderFps 結線)', () => {
   });
 
   it('flush does NOT poison the cap budget when performance.now is unavailable (bughunt round-2: draw-hang)', () => {
-    // ROOT regression for the finding: the default `now` used by flush() previously fell
-    // back to Date.now() (epoch ~1.7e12) when performance.now was absent (headless/special
+    // The default `now` used by flush() must not fall back to Date.now()
+    // (epoch ~1.7e12) when performance.now is absent (headless/special
     // runners). flush() then seeded the FrameScheduler's lastDrawMs with that epoch value,
     // while onFrame compares it against small origin-relative rAF timestamps — so every
     // subsequent frame failed the cap gate (huge negative delta < minFrameMs) and was

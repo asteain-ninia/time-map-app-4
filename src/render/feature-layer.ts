@@ -563,7 +563,7 @@ export function areaRingLabelVisible(
   viewport: Viewport,
   thresholds: LabelThresholds,
 ): boolean {
-  // 占有率は 0 以上。しきい値が 0 なら面積を測らなくても従来と同じ判定になる。
+  // 占有率は 0 以上。しきい値が 0 なら面積を測らなくても判定できる。
   if (thresholds.areaMinOccupancy <= 0 && Number.isFinite(camera.zoom)) return true;
   // 縮小した地図では、名前を出さない小さな輪がほとんど。範囲の全体でも足りなければ、
   // 頂点を調べない。

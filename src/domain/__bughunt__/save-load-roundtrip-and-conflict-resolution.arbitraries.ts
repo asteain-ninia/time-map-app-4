@@ -1283,12 +1283,12 @@ export function corruptRingHierarchy(
 // auto-repair routines that Sections 2 & 4 never drove a single time:
 //
 //   (h) ShapePreservation / leaf-empty-shape   → DropShapeRoleFeature
-//   (i) ShapePreservation / aggregate-never-exists → KeepEmptyAggregate only (所有者の裁定 2026-11-03:
+//   (i) ShapePreservation / aggregate-never-exists → KeepEmptyAggregate only (所有者の裁定:
 //       どの年にも下位領域の無い集約地物は除外しない。修復で消えないので、繰り返しの修復はこの行だけを残して止まる)
 //   (j) TerminalExclusion + AnchorSpatialOverlap (one geometric overlap surfaces
 //       BOTH kinds, FR-106 d+g)                 → DropOverlappingFeature
 //
-// (集約地物の下位領域の和の中の穴は隙間と数えない（所有者の答え 2026-12-11 の問 6）ので、隙間の種類は無い。)
+// (集約地物の下位領域の和の中の穴は隙間と数えない（所有者の答えの問 6）ので、隙間の種類は無い。)
 //
 // Plus a NEW metamorphic law never asserted before:
 //   - REPAIR-ORDER INDEPENDENCE: a repair reaches the SAME consistent project whether driven

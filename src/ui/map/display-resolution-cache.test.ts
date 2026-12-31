@@ -1,4 +1,4 @@
-// bughunt2 回帰: the display-area resolution is a SINGLE COMPUTATION shared by the
+// The display-area resolution is a SINGLE COMPUTATION shared by the
 // draw path (committed-features) and the hit-test path (live-hit-test), not two/three
 // recomputations per interaction (教訓 5.29 単一真実源 = 単一 COMPUTATION).
 //
@@ -111,11 +111,11 @@ describe('display-resolution-cache (bughunt2: single shared computation)', () =>
     expect(second.resolved).toBe(first.resolved);
     expect(second.features).toBe(first.features);
     expect(second.vertices).toBe(first.vertices);
-    // bughunt3: the filtered area-feature list is reused, not re-derived per consumer.
+    // The filtered area-feature list is reused, not re-derived per consumer.
     expect(second.areaFeatures).toBe(first.areaFeatures);
   });
 
-  // bughunt3 回帰: the resolution EXPOSES the leaf/aggregate `areaFeatures` it already
+  // The resolution EXPOSES the leaf/aggregate `areaFeatures` it already
   // filtered to build the forest, so the draw path (committed-features `buildAreas`) can
   // reuse it instead of re-running the IDENTICAL O(n) leaf/aggregate scan over `features`
   // a second time per cache miss (every real state change).
@@ -136,7 +136,7 @@ describe('display-resolution-cache (bughunt2: single shared computation)', () =>
     expect(resolution.forest.byId.size).toBe(resolution.areaFeatures.length);
   });
 
-  // bughunt3 回帰 (Map allocation per selection toggle): the resolution ALSO exposes the
+  // The resolution ALSO exposes the
   // SELECTION-INDEPENDENT `areaFeaturesById` lookup the draw path needs to resolve each
   // resolved shape back to its source feature for style/label. Every selection toggle is a
   // draw-cache miss, so building the Map over ALL area features inside the draw path would
@@ -158,7 +158,7 @@ describe('display-resolution-cache (bughunt2: single shared computation)', () =>
     expect(second.areaFeaturesById).toBe(first.areaFeaturesById);
   });
 
-  // bughunt3 回帰 (O(n·v) owner-Map rebuild per pointer event): the resolution ALSO
+  // The resolution ALSO
   // exposes the SELECTION-INDEPENDENT `grabbable` set + `owners` (vertex → owning feature)
   // map the live hit-test's vertex-proximity step iterates. Rebuilding this Map on every
   // pointer event would cost 500,000 insertions per event for a map with 5000 leaves of
@@ -186,7 +186,7 @@ describe('display-resolution-cache (bughunt2: single shared computation)', () =>
     expect(second.owners).toBe(first.owners);
   });
 
-  // bughunt3 回帰 (the owner Map is NOT rebuilt on every pointerdown): two hit-tests on the
+  // Two hit-tests on the
   // SAME (root, time, displayControl) generation must share the ONE resolution bundle — the
   // owner Map among them — proving the O(n·v) build does not recur per pointer event. We
   // assert this through the shared memo's identity: both calls resolve to the same bundle, so

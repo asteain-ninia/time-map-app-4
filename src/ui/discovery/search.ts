@@ -1,4 +1,4 @@
-// 地物一覧の絞り込み。名前と種別を続けて検索する旧来の意味を保ち、作業メモだけの一致を区別する。
+// 地物一覧の絞り込み。名前と種別を続けて検索し、作業メモだけの一致を区別する。
 
 import { stripInvisible, stripInvisibleThenTrim } from '../../domain/text';
 import { toSearchableText } from './sanitize';
@@ -19,7 +19,7 @@ export function ledgerSearch(query: string): LedgerSearch {
   const trimmed = query.trim();
   return {
     empty: trimmed === '',
-    // 名前・種別は従来どおり、語の途中の空白を畳まない。不可視文字は双方から取り除く。
+    // 名前・種別は語の途中の空白を畳まない。不可視文字は双方から取り除く。
     label: foldForFilter(stripInvisibleThenTrim(trimmed)),
     memo: foldForFilter(toSearchableText(trimmed)),
   };
@@ -42,7 +42,7 @@ function searchableMemo(raw: string, source?: object): string {
 }
 
 /**
- * 名前・種別（通史だけは従来の年付き見出し）に当たれば今までの表示。作業メモだけに当たればその理由を出す。
+ * 名前・種別（通史だけは年付き見出し）に当たれば通常の表示。作業メモだけに当たればその理由を出す。
  * 年など他の記録の属性値を検索対象に足さない。
  */
 export function matchLedgerSearch(
