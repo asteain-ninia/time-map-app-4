@@ -1,6 +1,6 @@
 // U21: playback hook tests (FR-69).
 //
-// Locks the bughunt3 finding: changing the playback speed WHILE playing takes
+// Changing the playback speed WHILE playing takes
 // effect on the next tick WITHOUT a pause/play cycle (the running tick must read
 // the live speed through a ref, not a stale closure value).
 
