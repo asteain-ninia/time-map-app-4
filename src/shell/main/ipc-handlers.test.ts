@@ -9,7 +9,7 @@ import { serialize } from '../../domain/persistence/serialize';
 import { richValidProject } from '../../domain/persistence/fixtures';
 import { MAX_BASE_MAP_IMAGE_BYTES } from '../../domain/basemap/index';
 import { BASEMAP_ENTRY, MANIFEST_ENTRY } from '../io/entry-paths';
-import { buildTmap, readTmap } from '../io/tmap';
+import { buildTmap, MAX_TMAP_BYTES, readTmap } from '../io/tmap';
 import {
   DEFAULT_APP_PREFS,
   IPC_CHANNEL,
@@ -855,7 +855,7 @@ describe('保存する内容の JSON への変換（B24）', () => {
 });
 
 describe('読込のサイズ上限 (stat 事前拒否 / Codex MED「巨大ファイルで main 停止」)', () => {
-  it('上限超過の .gimoza は read 前に read-failed で拒否され readFile は呼ばれない', async () => {
+  it('B161: 上限超過の .gimoza は read 前に read-failed で拒否され readFile は呼ばれない', async () => {
     const { deps } = makeDeps({
       readFile: {
         readFile: vi.fn(async () => new Uint8Array()),
@@ -867,7 +867,9 @@ describe('読込のサイズ上限 (stat 事前拒否 / Codex MED「巨大ファ
     if (res.ok) return;
     expect(res.reason).toBe('read-failed');
     if (res.reason !== 'read-failed') return;
-    expect(res.message).toContain('大きすぎます');
+    const mb = Math.floor(MAX_TMAP_BYTES / (1024 * 1024));
+    expect(res.message).toBe(`ファイルが大きすぎます（上限 ${mb} MB）。`);
+    expect(res.message).toBe(SHELL_IO_STRINGS.fileTooLarge(mb));
     expect(deps.readFile.readFile).not.toHaveBeenCalled();
   });
 });
