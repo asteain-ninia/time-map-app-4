@@ -71,8 +71,9 @@ import { withReportHint } from '../strings';
 export interface AddCommittedInfo {
   /** 吸着して共有した、既存の頂点の数。 */
   readonly sharedVertexCount: number;
-  /** 左右の端がつながる面を、一周の輪郭に書き直したか。 */
+  /** 面の端をつないで一周の輪郭に書き直したか。 */
   readonly endsJoined: boolean;
+  readonly poleSpanJoined?: true;
   readonly cropped?: true;
 }
 
@@ -583,6 +584,7 @@ export function useAddTool<S>(options: UseAddToolOptions<S>): UseAddTool {
             onCommitted(result, proposal.featureId, {
               sharedVertexCount: proposal.snapshot.sharedCandidateIds.size,
               endsJoined: proposal.snapshot.endsJoined === true,
+              ...(proposal.snapshot.poleSpanJoined ? { poleSpanJoined: true } : {}),
               ...(proposal.snapshot.cropped ? { cropped: true } : {}),
             });
             discard();

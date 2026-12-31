@@ -13,6 +13,7 @@ import {
   locateInWorldArea,
   ordinaryRing,
   worldAreaDeg2,
+  exactCellAreaX2,
   worldAreaKm2,
   worldAreaLatRange,
   circlingLabelPoint,
@@ -313,5 +314,18 @@ describe('一周の輪の道のりの控え', () => {
     expect(circlingCourse(coast)).toBe(circlingCourse(coast));
     expect(Object.isFrozen(circlingCourse(coast))).toBe(true);
     expect(circlingCourse(WHOLE_WORLD_RING, 'north')).not.toEqual(circlingCourse(WHOLE_WORLD_RING, 'south'));
+  });
+});
+
+
+describe('exactCellAreaX2 — 世界の面の面積を格子の整数で比べる', () => {
+  it('世界全部、微小な穴、別の周へ移した普通の面の合計を正確に数える', () => {
+    const worldTwice = 12960000000000000000n;
+    const hole = ordinaryRing(points([0,0],[1e-7,0],[1e-7,1e-7],[0,1e-7]));
+    const island = ordinaryRing(points([359,10],[359.0000002,10],[359.0000002,10.0000001],[359,10.0000001]));
+    expect(exactCellAreaX2(land(WHOLE_WORLD_RING))).toBe(worldTwice);
+    expect(exactCellAreaX2(land(WHOLE_WORLD_RING, hole))).toBe(worldTwice - 2n);
+    expect(exactCellAreaX2(land(island))).toBe(4n);
+    expect(exactCellAreaX2([])).toBe(0n);
   });
 });

@@ -40,8 +40,10 @@ export interface AddSnapshot {
    * 使う。
    */
   readonly sharedCandidateIds: ReadonlyMap<VertexId, FeatureId>;
-  /** 左右の端がつながる面を、一周の輪郭に書き直したか。確定した後に知らせる。 */
+  /** 面の端をつないで一周の輪郭に書き直したか。確定した後に知らせる。 */
   readonly endsJoined?: true;
+  /** 両極を結ぶ広い側の輪をつないだ。確定後の知らせで区別する。 */
+  readonly poleSpanJoined?: true;
   /** 上位領域の土地だけに切り取ったことを確定後に知らせる。 */
   readonly cropped?: true;
 }
@@ -174,6 +176,7 @@ export function assembleAddProposal(input: AssembleProposalInput): AddProposal {
     vertices: geometry.vertices,
     sharedCandidateIds: geometry.sharedCandidateIds,
     ...(draft.kind === ADD_TOOL_KIND.Face && draft.joinedHoles !== undefined ? { endsJoined: true } : {}),
+    ...(draft.kind === ADD_TOOL_KIND.Face && draft.poleSpanJoined ? { poleSpanJoined: true } : {}),
   };
   return createEditProposal(featureId, currentTime, snapshot);
 }
