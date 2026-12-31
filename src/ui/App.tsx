@@ -1508,7 +1508,7 @@ export function App(): JSX.Element {
         statusMessageStore.failure(APP_STRINGS.markSubtreeEmpty);
         return;
       }
-      s.setFeatureMarks(leaves);
+      s.setFeatureMarks(new Set([...s.ledger.marked, ...leaves]));
       statusMessageStore.success(APP_STRINGS.markSubtreeDone(leaves.length));
     },
     [store, statusMessageStore],

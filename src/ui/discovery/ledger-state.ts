@@ -96,7 +96,7 @@ export function toggleMarked(state: LedgerState, featureId: FeatureId): LedgerSt
   return { ...state, marked };
 }
 
-/** 印を明示的に置き換える（右クリックの「その全下位領域を対象にする」など）。 */
+/** 指定した集合で印を明示的に置き換える。 */
 export function withMarked(
   state: LedgerState,
   featureIds: Iterable<FeatureId>,
