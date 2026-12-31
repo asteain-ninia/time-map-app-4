@@ -1,11 +1,11 @@
-// U29 — buildDirectDomainShape の包含再親付け (reparentByContainment) 回帰テスト。
+// U29 — buildDirectDomainShape の包含再親付け (reparentByContainment) のテスト。
 //
-// バグハント2回目 発見の固定化: ringContains が inner[0] の単一頂点プローブだった頃、
-// 量子化後に 穴/飛び地 の先頭頂点が候補リングの seam 境界線上に乗ると pointInPolygon が
-// Boundary (≠ Inside) を返し『包含なし』と誤判定 → reparentByContainment が穴/飛び地を
-// top-level territory へ誤昇格させ、直轄領形状の階層 (FR-24 領土→穴→領土→…) が崩れた。
-// 修正で ringContains は geometry の境界堅牢な ringStrictlyContains へ委譲 (単一の真実源,
-// knife/proposal.ts と同一)。このテストはまさにその seam 境界頂点ケースを実証する。
+// ringContains が inner[0] の単一頂点だけを見ると、量子化後に 穴/飛び地 の先頭頂点が
+// 候補リングの seam 境界線上に乗ったとき pointInPolygon が Boundary (≠ Inside) を返し
+// 『包含なし』と誤判定する。そうなると reparentByContainment が穴/飛び地を top-level
+// territory へ誤昇格させ、直轄領形状の階層 (FR-24 領土→穴→領土→…) が崩れる。
+// ringContains は geometry の境界堅牢な ringStrictlyContains へ委譲する (knife/proposal.ts
+// と同一の判定)。このテストはその seam 境界頂点ケースを実証する。
 
 import { describe, expect, it } from 'vitest';
 

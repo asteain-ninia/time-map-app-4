@@ -1,4 +1,4 @@
-// U08 階層検証の世界シーム整列テスト (audit root cause A の横展開).
+// U08 階層検証の世界シーム整列テスト.
 //
 // checkAggregateShapes は子の派生面積を unionAll で合体し、和が作れるかを見る。子は
 // resolveLeafShape の RAW representative 座標由来なので、シームをまたいで隣接する 2 子

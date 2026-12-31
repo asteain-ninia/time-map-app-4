@@ -122,7 +122,7 @@ describe('B373: 5,000 系列・50,001 錨の仕事量', () => {
       expect(cold.query.pointing).toBeLessThanOrEqual(aggregate.length);
       // 連続した末端の区間は並べ直さず、集約地物だけが連結を必要とする。
       expect(cold.query.merges).toBeLessThanOrEqual(3 * aggregate.length);
-      // 旧版で観測した54,898回に対して、集合の並べ替えの実装差の余裕を含め60,000回まで。
+      // 観測値54,898回に対して、集合の並べ替えの実装差の余裕を含め60,000回まで。
       expect(cold.query.comparisons).toBeLessThanOrEqual(60000);
 
       // 初めて再利用する系列の答えを、暖機した索引で用意する費用も別に守る。
@@ -130,7 +130,7 @@ describe('B373: 5,000 系列・50,001 錨の仕事量', () => {
       expect(firstReuse.build).toEqual({ ends: 0, comparisons: 0, merges: 0 });
       expect(firstReuse.query.ends).toBe(0);
       expect(firstReuse.query.merges).toBeLessThanOrEqual(plainCount + 3 * aggregate.length);
-      // 初回に系列単位の覚えを作る分は旧版で171,468回、2回目とは区別する。
+      // 初回に系列単位の覚えを作る分は観測値171,468回で、2回目とは区別する。
       expect(firstReuse.query.comparisons).toBeLessThanOrEqual(180000);
       expect(firstReuse.query.span).toBeLessThanOrEqual(3 * aggregate.length);
       expect(firstReuse.query.pointing).toBeLessThanOrEqual(aggregate.length);

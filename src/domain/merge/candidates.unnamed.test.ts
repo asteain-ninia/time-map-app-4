@@ -1,4 +1,4 @@
-// Regression (bughunt): the結合対象 / 引き継ぎ元 pickers must not show a blank,
+// 結合対象 / 引き継ぎ元 pickers must not show a blank,
 // sight-unselectable label for an UNNAMED face (the add form's default — empty
 // name). Both candidate builders share the domain's single display-name fallback
 // (featureDisplayName: name → id), so an unnamed face shows its id, never ''.
