@@ -164,9 +164,9 @@ test.describe('重なりを解消する（V13 の 7 手）', () => {
       const dialog = page.getByTestId('conflict-dialog');
       await expect(dialog).toBeVisible();
       const features = page.getByTestId('conflict-row-features').first();
-      // 番号札が付くときは名前の前に「①」「②」が入る。
+      // 呼び名が同じ 2 件なので、名前の前に番号札「①」「②」が入る。
       await expect(features).toHaveText(
-        /^①?名前のない地物（1200年に作成） ／ ②?名前のない地物（1200年に作成）$/,
+        /^①名前のない地物（1200年に作成） ／ ②名前のない地物（1200年に作成）$/,
       );
       expect(await dialog.innerText()).not.toMatch(/\bf-[0-9a-z]+-[0-9a-z]+\b/);
       // ラジオの名前も同じ呼び名で、内部 ID ではない。
@@ -180,18 +180,12 @@ test.describe('重なりを解消する（V13 の 7 手）', () => {
       await expect(swatches).toHaveCount(2);
       const colors = await swatches.evaluateAll((els) => els.map((el) => el.getAttribute('data-color')));
       for (const color of colors) expect(color).toMatch(/^#[0-9a-f]{6}$/i);
-      // 2 つの色見本が同じなら番号札（①②）が行・ラジオボタン・
-      // 地図のプレビューに付き、違えば付かない。どちらの場合でも 2 件を見分けられる。
+      // 呼び名が同じなので、色見本が違っても、番号札（①②）が行・ラジオボタン・地図のプレビューに付く。
       const tags = dialog.getByTestId('conflict-participant-tag');
       const preview = dialog.locator('.conflict-preview__canvas');
-      if (colors[0]!.toLowerCase() === colors[1]!.toLowerCase()) {
-        await expect(features.getByTestId('conflict-participant-tag')).toHaveText(['①', '②']);
-        await expect(tags).toHaveCount(4);
-        await expect(preview).toHaveAttribute('data-tags', '①②');
-      } else {
-        await expect(tags).toHaveCount(0);
-        await expect(preview).toHaveAttribute('data-tags', '');
-      }
+      await expect(features.getByTestId('conflict-participant-tag')).toHaveText(['①', '②']);
+      await expect(tags).toHaveCount(4);
+      await expect(preview).toHaveAttribute('data-tags', '①②');
       // ［キャンセル］でやめると、やめたことが状態行に表示される（「描きかけの頂点を捨てました」
       // とは表示しない。保存を押した時点でもう描きかけではない）。
       await page.getByTestId('conflict-cancel').click();

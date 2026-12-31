@@ -2,8 +2,8 @@
 // 色を添える。
 //
 // 離れていた同じ色の面を重ねたとき、手動で同じ色にしたとき、追加のツールで確定前の面は、
-// 2 つの色が同じになることがある。同じか近いとき（{@link swatchesIndistinguishable}）は、
-// 番号札も付ける。
+// 2 つの色が同じになることがある。同じか近いとき（{@link swatchesIndistinguishable}）と、
+// 2 件の名前が同じときは、番号札も付ける（{@link participantTags}）。
 //
 // 色は、解決の途中の状態（`trialState`）から、重なりの年で読む。
 
@@ -59,4 +59,28 @@ export function swatchesIndistinguishable(
   if (pa === undefined || pb === undefined) return true;
   const d = Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]);
   return d < SWATCH_NEAR_DISTANCE;
+}
+
+/** 重なりの 2 件に付ける番号札（重なりの a・b の順）。 */
+export interface ParticipantTags {
+  readonly a: string;
+  readonly b: string;
+}
+
+/**
+ * 重なりの 2 件に番号札を付けるかを決める。付けないなら undefined。一覧の行・残す地物を選ぶ欄・
+ * 小さい地図・細い重なりの図は、どれもここで決めた札を出す。
+ *
+ * 付けるのは、色見本か名前で 2 件を見分けられないとき。
+ *  - 画面に出る名前（`names`）が同じ。色見本が違っても、どちらの色がどちらかを名前で言えない。
+ *  - 色見本が同じか近い（{@link swatchesIndistinguishable}）。色見本を出さない画面
+ *    （`swatches` が undefined）では、色では判定しない。
+ */
+export function participantTags(
+  names: readonly [string, string],
+  swatches: readonly [string | undefined, string | undefined] | undefined,
+): ParticipantTags | undefined {
+  const sameName = names[0] === names[1];
+  const sameSwatch = swatches !== undefined && swatchesIndistinguishable(swatches[0], swatches[1]);
+  return sameName || sameSwatch ? { a: PARTICIPANT_TAGS[0], b: PARTICIPANT_TAGS[1] } : undefined;
 }
