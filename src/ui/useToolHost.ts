@@ -6,8 +6,9 @@ import { createSessionStore, type SessionStore } from './state/store';
 import { alwaysDrawnIds } from './map/always-drawn';
 import { resolveDisplayFor } from './map/display-resolution-cache';
 import { isFeatureVisibleUnderFilter } from './map/filtered-display';
-import { featureByIdAt, leafTargetShapeAt } from './live-lookup';
+import { featureByIdAt } from './live-lookup';
 import type { HeldDrawingTarget } from './shell/draft-selection';
+import { createDrawnToolTargetReaders } from './shell/drawn-tool-target';
 import { TOOL_ID } from './shell/tools';
 import type { Camera, Viewport } from '../render';
 import { FEATURE_KIND } from '../domain/feature';
@@ -61,10 +62,10 @@ export function projectedHeldDrawingLoss(
   state: Parameters<typeof toolTargetDrawnAt>[0],
   held: HeldDrawingTarget,
 ): boolean {
-  const targetMissing = held.tool === TOOL_ID.EditKnife
-    ? leafTargetShapeAt(state.domain, state.currentTime, held.id) == null
-    : featureByIdAt(state.domain, state.currentTime, held.id) === undefined;
-  return targetMissing || !toolTargetDrawnAt(state, held.id);
+  const { resolveFeature, resolveLeafShape } = createDrawnToolTargetReaders(
+    () => state.domain, () => state.currentTime, (id) => toolTargetDrawnAt(state, id),
+  );
+  return (held.tool === TOOL_ID.EditKnife ? resolveLeafShape(held.id) : resolveFeature(held.id)) === undefined;
 }
 
 export interface ToolHostDeps {
