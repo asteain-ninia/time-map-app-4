@@ -31,6 +31,7 @@ import {
 } from '../../domain/consistency/index';
 
 import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
+import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 import { ConflictResolutionModal } from './ConflictResolutionModal';
 import { FakeContext2D } from '../../render/fake-canvas';
 import type { ApplyResolutionsWithProgress } from './useConflictResolution';
@@ -102,6 +103,7 @@ function renderModal(
     }));
   const { unmount } = render(
     <ConflictResolutionModal<unknown>
+      mapSettings={DEFAULT_PROJECT_SETTINGS}
       pending={pendingOf(conflicts)}
       applyResolutionsWithProgress={applyResolutionsWithProgress}
       captureCurrent={opts.captureCurrent}
@@ -324,6 +326,7 @@ describe('再競合とエラー提示 (受け入れ基準 6)', () => {
     };
     render(
       <ConflictResolutionModal<unknown>
+        mapSettings={DEFAULT_PROJECT_SETTINGS}
         pending={{
           status: PROCESS_STATUS.ConflictsPending,
           conflicts: [conflict('c1', FA, FB)],
@@ -519,6 +522,7 @@ describe('確定後の onCommitted 再生成でも二重確定しない (回帰:
       applyResolutionsWithProgress: immediately(apply),
       shapesFor,
       showGuide: false as boolean,
+      mapSettings: DEFAULT_PROJECT_SETTINGS,
     };
 
     const { rerender } = render(
@@ -614,6 +618,7 @@ describe('色見本と冒頭の言い換え（N-17・V13）', () => {
   function renderWithColors(colors: Record<string, string>): void {
     render(
       <ConflictResolutionModal<unknown>
+        mapSettings={DEFAULT_PROJECT_SETTINGS}
         pending={pendingOf([conflict('c1', FA, FB)])}
         applyResolutionsWithProgress={vi.fn()}
         shapesFor={shapesFor}
@@ -678,6 +683,7 @@ describe('色見本と冒頭の言い換え（N-17・V13）', () => {
   it('色見本を出さない宿主（colorFor なし）では番号札も出さない', () => {
     render(
       <ConflictResolutionModal<unknown>
+        mapSettings={DEFAULT_PROJECT_SETTINGS}
         pending={pendingOf([conflict('c1', FA, FB)])}
         applyResolutionsWithProgress={vi.fn()}
         shapesFor={shapesFor}
@@ -1079,7 +1085,7 @@ describe('B1293/B1294: 下見の計算回数と実画素', () => {
     try {
       const shapes = vi.fn(shapesFor);
       const pending = pendingOf([conflict('c1', FA, FB), conflict('c2', FC, FD)]);
-      render(<ConflictResolutionModal pending={pending} shapesFor={shapes} showGuide={false}
+      render(<ConflictResolutionModal pending={pending} shapesFor={shapes} showGuide={false} mapSettings={DEFAULT_PROJECT_SETTINGS}
         applyResolutionsWithProgress={vi.fn()} />);
       const count = shapes.mock.calls.length, paints = ctx.clearRects;
       expect(count).toBeGreaterThan(0);
@@ -1111,7 +1117,7 @@ describe('B1293/B1294: 下見の計算回数と実画素', () => {
     try {
       Object.defineProperty(window,'devicePixelRatio',{configurable:true,value:2});
       const pending = pendingOf([conflict('explicit',FA,FB)]);
-      const result = render(<ConflictResolutionModal pending={pending} shapesFor={shapesFor}
+      const result = render(<ConflictResolutionModal pending={pending} shapesFor={shapesFor} mapSettings={DEFAULT_PROJECT_SETTINGS}
         showGuide={false} applyResolutionsWithProgress={vi.fn()} devicePixelRatio={1.5}/>);
       const canvas = screen.getByTestId('conflict-preview-explicit') as HTMLCanvasElement;
       expect([canvas.width,canvas.height]).toEqual([330,330]);
@@ -1119,7 +1125,7 @@ describe('B1293/B1294: 下見の計算回数と実画素', () => {
       expect(mockQueue).toHaveLength(0);
       fireEvent(window,new Event('resize'));
       expect(ctx.clearRects).toBe(paint);
-      result.rerender(<ConflictResolutionModal pending={pending} shapesFor={shapesFor}
+      result.rerender(<ConflictResolutionModal pending={pending} shapesFor={shapesFor} mapSettings={DEFAULT_PROJECT_SETTINGS}
         showGuide={false} applyResolutionsWithProgress={vi.fn()}/>);
       expect([canvas.width,canvas.height]).toEqual([440,440]);
       expect(mockQueue.at(-1)?.size).toBe(1);

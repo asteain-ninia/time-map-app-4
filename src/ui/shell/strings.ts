@@ -24,7 +24,7 @@ export const APP_STRINGS = {
   /** 左右の端まで描いた面を、一周の輪郭に書き直したこと。追加の結果の文の後ろに続ける。 */
   addedEndsJoined: '地図の左右の端がつながるため、一周の輪郭にしました',
   /** 両極まで描いて反対側の広い土地をつないだときの、確定後の知らせ。 */
-  addedPoleSpanJoined: '両極を結ぶ広い側の土地をつなぎ、一周の輪郭にしました',
+  addedPoleSpanJoined: '両極を結ぶ線の両側がつながるため、一周の輪郭にしました',
   addedCropped: '上位領域の土地だけを下位領域にしました。',
   /** 選択を外すと、いまの深さでは見えなくなる下位領域。 */
   addedHiddenByDepth: (depth: number): string =>

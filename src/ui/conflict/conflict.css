@@ -215,6 +215,86 @@
   border-radius: 2px;
 }
 
+/* 小さい地図で見えない細さの重なりの説明。選んでいる行の中に、図と文を横に並べる。行が狭ければ、
+   文は図の下へ回る。 */
+.conflict-thin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+  margin: 8px 0 0;
+  padding: 8px;
+  border: 1px solid var(--c-border);
+  border-radius: 4px;
+  background: var(--c-surface);
+  color: var(--c-text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.conflict-thin__figure {
+  flex: 0 0 auto;
+  max-width: 100%;
+  margin: 0;
+}
+
+.conflict-thin__caption {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.conflict-thin__stretched {
+  margin: 4px 0 0;
+  color: var(--c-text-muted);
+}
+
+/* 図は枠の中の幅に合わせて縮める（縦横の比は保つ）。 */
+.conflict-thin__svg {
+  display: block;
+  box-sizing: border-box;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--c-border);
+  border-radius: 4px;
+  background: var(--c-bg);
+}
+
+.conflict-thin__text {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.conflict-thin__notice {
+  margin: 0 0 6px;
+}
+
+.conflict-thin__legend {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.conflict-thin__legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0;
+}
+
+.conflict-thin__key {
+  flex: 0 0 auto;
+  margin: 0 4px 0 2px;
+}
+
+.conflict-thin__hint {
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  background: #e7f1ff;
+  border: 1px solid #b6d4fe;
+  border-radius: 4px;
+  color: #1f2733;
+}
+
 .conflict-dialog__footer {
   display: flex;
   justify-content: space-between;

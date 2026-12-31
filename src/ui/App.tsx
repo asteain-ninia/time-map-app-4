@@ -2805,6 +2805,8 @@ export function App(): JSX.Element {
                 captureCurrent={conflictState.captureCurrent}
                 shapesFor={shapesFor}
                 colorFor={participantFillColor}
+                mapSettings={store.getState().projectSettings}
+                drawnFeatureId={conflictState.addedFeatureId}
                 showGuide={store.getState().appSettings.showConflictGuide}
                 onSuppressGuide={() =>
                   store.getState().updateAppSetting('showConflictGuide', false)

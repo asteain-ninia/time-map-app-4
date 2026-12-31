@@ -114,6 +114,7 @@ export function RepairDialog(props: RepairDialogProps): JSX.Element {
       initialDrafts={drafts}
       showGuide={false}
       shapesFor={conflictShapesFor}
+      mapSettings={context.project.uiSettings.project}
       onCancel={() => setSubtracting(false)}
       applyResolutionsWithProgress={(resolutions, request) => {
         let next = choices;
