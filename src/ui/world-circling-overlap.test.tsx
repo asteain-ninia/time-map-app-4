@@ -415,7 +415,7 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
       const renames = new Map([...aggregateMoveAt(root, Y(1000), country.id)!.plan.movingVertexIds].map((id) => [id, asVertexId(`m-${id}`)]));
       const binding = createLiveShapeEditBinding(access(root), UI_COMMAND_LABEL.FeatureMove);
       const proposal = createEditProposal(country.id, Y(1000), {
-        feature: country, movedVertexRenames: renames,
+        feature: country, movedVertexRenames: renames, movedLonDeg: 0,
         vertices: [...renames].map(([id, moved]) => {
           const { lon, lat } = getVertex(store, id)!.coordinate;
           return { ...getVertex(store, id)!, id: moved, coordinate: { lon, lat: lat - 30 } };
@@ -432,19 +432,19 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
     };
 
     it.each([
-      ['切り欠きを先に', [notch, slab]],
-      ['南北を貫く四角を先に', [slab, notch]],
-    ] as const)('国を動かして 2 つの下位領域で別々に削っても確定する: %s', (_, children) => {
+      ['切り欠きを先に', 5],
+      ['南北を貫く四角を先に', 25],
+    ] as const)('国を動かして 2 つの下位領域で別々に削っても確定する: %s', (_, west) => {
       const placed = (f: Face) => ({
         points: f.points.map(([id, lon, lat]) => [id, lon, lat + 30] as const), feature: { ...f.feature, parentId: asFeatureId('P') },
       });
       const low = band(18, 0);
-      const other = face('C', box(25, 20, 35, 25));
-      // C が切り欠きの角を削るので、帯は 2 つの下位領域で 1 つずつ削られる。
+      // C が片方の下位領域の角を削るので、帯は 1 つずつ削られ、C に削られるほうが後になる。
+      const other = face('C', box(west, 20, west + 10, 25));
       const root = project([
         hist('P', [{ year: 1000, features: [aggOf('P')], vertices: [] }]),
         hist('A', [wide, low].map((f, i) => ({ year: 1000 + 500 * i, features: [f.feature], vertices: verts(f.points) }))),
-        ...children.map((f) => oneYear(placed(f))),
+        ...[notch, slab].map((f) => oneYear(placed(f))),
         oneYear(other),
       ]);
       expect(issues(root)).toEqual([]);
@@ -457,7 +457,6 @@ describe('東西の端が重なる普通の輪郭から重なりを取り除く�
         expect(area).toMatchObject([{ outer: { kind: 'ordinary' }, holes: [] }]);
         expect(worldAreaDeg2(area)).toBeCloseTo(340 * height - cut, 6);
         for (const id of ['B1', 'B2']) expect(worldOverlapDeg2(area, landAt(saved, id, year)!)).toBe(0);
-        expect(sameWorldLand(landAt(saved, 'B2', year)!, landOf(slab))).toBe(true);
         expect(sameWorldLand(landAt(saved, 'C', year)!, landOf(other))).toBe(true);
       }
     });
