@@ -377,7 +377,7 @@ describe('ReparentOptionsDialog — ほかの年の直轄領を使い回す（B2
     mount({
       at,
       initialParentId: asFeatureId('lone'),
-      recordPreview: () => ({ records: () => [], outcome: { directDomainOwners: new Set<FeatureId>(), removedRecords: new Map(), lines: [] } }),
+      recordPreview: () => ({ records: () => [], outcome: { directDomainOwners: new Set<FeatureId>(), directDomainNamePeriods: new Map(), removedRecords: new Map(), lines: [] } }),
     });
     await waitFor(() =>
       expect(screen.getByTestId('reparent-preview').textContent).toContain(

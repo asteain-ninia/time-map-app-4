@@ -12,6 +12,7 @@
 
 import { createBasicAttributes, envelopeOfPeriods, type ColorInfo } from '../attributes';
 import {
+  commonUserOptionalOf,
   createAggregateFeature,
   createLeafFeature,
   newFeatureOptional,
@@ -22,6 +23,7 @@ import {
   type Feature,
   type LeafFeature,
   type NewFeatureProperties,
+  type OptionalCommonFields,
 } from '../feature';
 import { buildForest, directChildIds, hasChildren, type Forest } from '../hierarchy/forest';
 import { asFeatureId, asRingId, asVertexId, type FeatureId, type ShapeToolIdPorts } from '../ids';
@@ -151,15 +153,21 @@ function reject(
     : { status: MERGE_STATUS.Rejected, kind, message, detail };
 }
 
+/** 結果地物に渡す利用者入力。所属は合体の別の決定で与える。 */
+type ResolvedMergeProperties = Pick<NewFeatureProperties, 'attributes' | 'color'> & {
+  readonly userOptional: OptionalCommonFields;
+};
+
 function resolvePropertyDecision(
   byId: ReadonlyMap<FeatureId, Feature>,
   targetIds: readonly FeatureId[],
   decision: PropertyDecision,
 ):
-  | { readonly ok: true; readonly props: NewFeatureProperties }
+  | { readonly ok: true; readonly props: ResolvedMergeProperties }
   | { readonly ok: false; readonly rejection: MergeRejected } {
   if (decision.kind === PROPERTY_DECISION.New) {
-    return { ok: true, props: decision.properties };
+    const { attributes, color, kindLabel } = decision.properties;
+    return { ok: true, props: { attributes, color, userOptional: newFeatureOptional(undefined, kindLabel) } };
   }
   const source = targetIds.includes(decision.sourceId) ? byId.get(decision.sourceId) : undefined;
   if (source === undefined || !isAreaFeature(source)) {
@@ -170,8 +178,10 @@ function resolvePropertyDecision(
       }),
     };
   }
-  // 地物は名前・年代・色・種別ラベルの欄を同じ形で持つので、そのまま渡せる。
-  return { ok: true, props: source };
+  // 新しい地物には利用者の入力だけを写し、所属や同一性に関わる印を運ばない。
+  return { ok: true, props: {
+    attributes: source.attributes, color: source.color, userOptional: commonUserOptionalOf(source),
+  } };
 }
 
 interface RealizedParent {
@@ -423,7 +433,7 @@ function assembleLeafOnly(
   forest: Forest,
   targetIds: readonly FeatureId[],
   resultFeatureId: FeatureId,
-  props: NewFeatureProperties,
+  props: ResolvedMergeProperties,
   realizedParent: RealizedParent,
   ids: ShapeToolIdPorts,
   reusable: VertexReuseCheck,
@@ -435,7 +445,7 @@ function assembleLeafOnly(
   const united = uniteLeafShapes(leaves, vertices, ids, reusable, neighbours);
   if (united.kind !== 'ok') return unionRejection(united.kind, targetIds, resultFeatureId);
 
-  const optional = newFeatureOptional(realizedParent.parentId, props.kindLabel);
+  const optional = { ...newFeatureOptional(realizedParent.parentId, undefined), ...props.userOptional };
   const resultLeaf = createLeafFeature(
     resultFeatureId,
     props.attributes,
@@ -475,7 +485,7 @@ function assembleAggregateResult(
   targetIds: readonly FeatureId[],
   mergeKind: typeof MERGE_KIND.AggregateOnly | typeof MERGE_KIND.Mixed,
   resultFeatureId: FeatureId,
-  props: NewFeatureProperties,
+  props: ResolvedMergeProperties,
   realizedParent: RealizedParent,
   reusable: VertexReuseCheck,
   neighbours: NeighbourBorders | undefined,
@@ -497,7 +507,7 @@ function assembleAggregateResult(
   const refusal = ownLandRefusalOf(forest, continuingSet, vertices, targetIds, resultFeatureId, reusable, neighbours);
   if (refusal !== undefined) return refusal;
 
-  const optional = newFeatureOptional(realizedParent.parentId, props.kindLabel);
+  const optional = { ...newFeatureOptional(realizedParent.parentId, undefined), ...props.userOptional };
   const resultAggregate = createAggregateFeature(
     resultFeatureId,
     props.attributes,
