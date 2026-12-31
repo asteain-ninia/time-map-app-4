@@ -70,9 +70,20 @@ export function bandWithMiddles(east: readonly number[], west: readonly number[]
   ], parent);
 }
 
-/** 南緯 70 度の海岸を、東側だけ、または東西の端を含めて全部共有する隣。 */
-export function coastNeighbour(both: boolean): Face {
-  const coast = seamToSeam(-90).vertices.slice(both ? 0 : 3, 5);
+/** 南緯 64〜84 度の帯。北の海岸線は、西経 90 度から経度 0 度へ斜めに上がり、東経 90 度へ斜めに下がる。 */
+export const slantedBand = (): Face => bandOf([
+  'tw -180 -64', 't1 -90 -64', 't2 0 -61', 't3 90 -64', 'te -180 -64', 'be -180 -84', 'b3 90 -84', 'b2 0 -84', 'b1 -90 -84', 'bw -180 -84',
+]);
+/** 斜めの海岸線をまたぐ範囲。切り口の緯度は目盛りに乗らず、海岸線の辺の両側へ丸まる。 */
+export const ACROSS_SLANT: readonly (readonly [string, readonly LonLat[]])[] = [
+  ['四角', [[-40, -70], [-20, -70], [-20, -55], [-40, -55]]],
+  ['細い三角', [[-80, -70], [-70, -70], [-30, -55]]],
+  ['広い三角', [[-80, -70], [-60, -70], [-40, -55]]],
+];
+
+/** `band` の北の海岸（先頭の 5 頂点）を、東側だけ、または東西の端を含めて全部共有する隣。 */
+export function coastNeighbour(both: boolean, band: Face = seamToSeam(-90)): Face {
+  const coast = band.vertices.slice(both ? 0 : 3, 5);
   const north = [...coast].reverse().map(({ id, coordinate }) => [`n${id}`, coordinate.lon, -55] as const);
   const vertices = [...coast, ...verts(north)];
   return { feature: leafOf('C', vertices.map(({ id }) => id)), vertices };

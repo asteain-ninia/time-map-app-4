@@ -141,7 +141,7 @@ export function assembleSplitProposal(input: AssembleSplitInput): SplitEditPropo
 
   // 全部の片で 1 つの頂点の表を使い、切り口の同じ座標が同じ id になるようにする。座標の変わらない
   // 元の頂点は、そのまま使う。新しい年の歴史の錨に出てくる頂点は除く。
-  const pool = createCarvePool(target, store, inheritSide.world !== undefined, input.reusable);
+  const pool = createCarvePool(target, store, inheritSide.world !== undefined, result.edgeCuts, input.reusable);
   const existing = buildExistingSeed(target, store, input.reusable ?? REUSE_ALWAYS);
   const build = ({ area, world }: SplitSide, prior?: ReturnType<typeof priorRingsOf>): BuiltPieceShape => {
     if (world === undefined) return buildPieceShape(area, ids, pool, existing, prior);
