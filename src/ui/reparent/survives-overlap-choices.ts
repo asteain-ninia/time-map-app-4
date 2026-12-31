@@ -2,12 +2,13 @@
 
 import { mergeIntervals, type TimeInterval } from '../../domain/affiliation/series-intervals';
 import type { Conflict } from '../../domain/consistency/index';
-import { buildForest, leafDescendantIds } from '../../domain/hierarchy/forest';
+import { FEATURE_KIND } from '../../domain/feature';
+import { buildForest, leafDescendantIds, walkToRoot } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import { distinctAnchorTimes } from '../../domain/persistence/consistency';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import type { Calendar } from '../../domain/time/calendar';
-import { compare, normalize } from '../../domain/time/normalized';
+import { compare, isWithin, normalize } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
 import { surelyKeepsLand } from '../consistency-resolution';
 import { existingFeaturesAt } from '../live-lookup';
@@ -21,6 +22,8 @@ export interface SurvivesOverlapChoices {
   readonly through: (id: FeatureId, start: TimePoint, end: TimePoint) => boolean;
   /** 試しで `start` 以降ずっと存在する地物が、どの選び方でも途中で存在しなくならないと言えるか。 */
   readonly gainedTail: (id: FeatureId, start: TimePoint) => boolean;
+  /** 移した地物自身かその下の末端地物に、残す側によって途中で土地を失い得るものがあるか。 */
+  readonly movedLeavesMayEnd: (ids: readonly FeatureId[], start: TimePoint) => boolean;
 }
 
 /**
@@ -67,8 +70,35 @@ export function survivesOverlapChoices(
     return overlapChanges = [...new Map(candidates.map(time => [normalize(time, calendar), time])).values()]
       .sort((a, b) => compare(a, b, calendar));
   };
+  const movedLeavesMayEnd = (ids: readonly FeatureId[], start: TimePoint): boolean => {
+    const targets = new Set(ids);
+    if (targets.size === 0 || conflicts.length === 0) return false;
+    for (const time of [start, ...timesWithOverlap().filter(t => compare(t, start, calendar) > 0)]) {
+      // 重なっている面だけを調べる。移さない外の面が削られることだけでは、この知らせを出さない。
+      const candidates = new Set<FeatureId>();
+      for (const conflict of conflicts) {
+        const active = conflict.time.kind === 'point'
+          ? compare(conflict.time.at, time, calendar) <= 0
+          : conflict.time.spans.some(span => isWithin(time, span.from, span.until, calendar));
+        if (active) {
+          candidates.add(conflict.a.featureId);
+          candidates.add(conflict.b.featureId);
+        }
+      }
+      if (candidates.size === 0) continue;
+      const forest = buildForest(existingFeaturesAt(state, time));
+      for (const id of candidates) {
+        if (forest.byId.get(id)?.kind !== FEATURE_KIND.Leaf) continue;
+        const ancestry = walkToRoot(forest, id);
+        const moved = targets.has(id) || (!ancestry.cyclic && ancestry.chain.some(ancestor => targets.has(ancestor)));
+        if (moved && !surelyKeepsLand(state, id, conflicts, time)) return true;
+      }
+    }
+    return false;
+  };
   return {
     at,
+    movedLeavesMayEnd,
     until: (id, end) => {
       const last = changesBefore(end).at(-1);
       return last !== undefined && at(id, last);

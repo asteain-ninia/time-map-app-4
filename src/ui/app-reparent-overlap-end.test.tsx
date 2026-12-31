@@ -94,17 +94,20 @@ const endLines = (lines: readonly string[]): string[] => lines.filter((line) => 
 
 describe('B1069: 重なりの解決に進む所属変更の確認に、終わる年を表示する', () => {
   it.each([
-    { label: '一部だけ重なる', others: [leaf('外', undefined, [[1600, OVER_EAST]])] },
+    { label: '一部だけ重なる', others: [leaf('外', undefined, [[1600, OVER_EAST]])], childMayEnd: false },
     { label: '重ならない下位領域がほかにある', others: [
       leaf('外', undefined, [[1600, OVER_ALL]]), leaf('乙州', 'k', [[1000, leafTile('y', 20, 0, 10, 10)]]),
-    ] },
-  ])('どちらを残しても移した国が移動先と同じ年に終わるなら、表示する: $label', async ({ others }) => {
+    ], childMayEnd: true },
+  ])('どちらを残しても移した国が移動先と同じ年に終わるなら、表示する: $label', async ({ others, childMayEnd }) => {
     for (const keep of ['x', 'o']) {
       const { app, lines } = await preview([...BASE, ...others], ['k']);
       expect(lines).toContain(REPARENT_STRINGS.previewRecordsNeedOverlapResolution);
       expect(endLines(lines)).toEqual([GOES_ON, ENDS]);
-      expectMayChange(lines, false);
-      expect((await resolveKeeping(app, keep))('k')).toEqual([[1000, 2000]]);
+      // 国の終わりは同じでも、その下の甲州だけが終わる年は変わり得る（第322）。
+      expectMayChange(lines, childMayEnd);
+      const periods = await resolveKeeping(app, keep);
+      expect(periods('k')).toEqual([[1000, 2000]]);
+      expect(periods('x')).toEqual([[1000, childMayEnd && keep === 'o' ? 1600 : 2000]]);
       cleanup();
     }
   });
@@ -113,8 +116,10 @@ describe('B1069: 重なりの解決に進む所属変更の確認に、終わる
     for (const [keep, periods] of [['x', [[1000, 2000]]], ['o', [[1000, from], [1700, 2000]]]] as const) {
       const { app, lines } = await preview([...BASE, leaf('外', undefined, [[from, OVER_ALL, 1700]])], ['k']);
       expect(endLines(lines)).toEqual([ENDS]);
-      expectMayChange(lines, false);
-      expect((await resolveKeeping(app, keep))('k')).toEqual(periods);
+      expectMayChange(lines, true);
+      const actual = await resolveKeeping(app, keep);
+      expect(actual('k')).toEqual(periods);
+      expect(actual('x')).toEqual(periods);
       cleanup();
     }
   });
@@ -272,12 +277,12 @@ describe('B1069: 移動先に終わる年がない場合', () => {
   const forever = [...BASE.filter((h) => h.featureId !== fid('p')), group('p', '国')];
 
   it.each([
-    { label: '全面を覆う相手を残すと終了する', others: [leaf('外', undefined, [[1600, OVER_ALL]])], end: 1600, warning: true },
-    { label: '一部だけ重なる', others: [leaf('外', undefined, [[1600, OVER_EAST]])], end: null, warning: false },
+    { label: '全面を覆う相手を残すと終了する', others: [leaf('外', undefined, [[1600, OVER_ALL]])], end: 1600, childEnd: 1600, warning: true },
+    { label: '一部だけ重なる', others: [leaf('外', undefined, [[1600, OVER_EAST]])], end: null, childEnd: null, warning: false },
     { label: 'ほかの州が残る', others: [
       leaf('外', undefined, [[1600, OVER_ALL]]), leaf('乙州', 'k', [[1000, leafTile('y', 20, 0, 10, 10)]]),
-    ], end: null, warning: false },
-  ])('$label', async ({ others, end, warning }) => {
+    ], end: null, childEnd: 1600, warning: true },
+  ])('$label', async ({ others, end, childEnd, warning }) => {
     for (const keep of ['x', 'o']) {
       const { app, lines } = await preview([...forever, ...others], ['k']);
       expect(lines).toContain(REPARENT_STRINGS.previewRecordsNeedOverlapResolution);
@@ -285,6 +290,7 @@ describe('B1069: 移動先に終わる年がない場合', () => {
       expectMayChange(lines, warning);
       const periods = await resolveKeeping(app, keep);
       expect(periods('k')).toEqual([[1000, keep === 'x' ? null : end]]);
+      expect(periods('x')).toEqual([[1000, keep === 'x' ? null : childEnd]]);
       expect(periods('p')).toEqual([[1000, null]]);
       cleanup();
     }
@@ -353,4 +359,68 @@ it('B1076: 残した面が移動先の国より新しい年に終わっても、
   const { app } = await preview([...BASE, leaf('外', undefined, [[1600, OVER_ALL, 2100]])], ['k']);
   const periods = await resolveKeeping(app, 'o');
   expect([periods('x'), periods('k'), periods('p')]).toEqual([[[1000, 1600]], [[1000, 1600]], [[1000, 2000]]]);
+});
+
+describe('第322: 移した末端地物の終わる年も知らせる（B1069）', () => {
+  const forever = [...BASE.filter((h) => h.featureId !== fid('p')), group('p', '国')];
+
+  it('移した甲州そのものが、残す側によって終わる年が異なる', async () => {
+    for (const keep of ['x', 'o']) {
+      const { app, lines } = await preview([...forever, leaf('外', undefined, [[1600, OVER_ALL]])], ['x']);
+      expect(lines).toContain(REPARENT_STRINGS.previewRecordsNeedOverlapResolution);
+      const periods = await resolveKeeping(app, keep);
+      expect(periods('x')).toEqual([[1000, keep === 'x' ? null : 1600]]);
+      expectMayChange(lines, true);
+      cleanup();
+    }
+  });
+
+  it('甲に乙州が残るなら甲の終わりは同じでも、甲州だけの終わる年が異なる', async () => {
+    for (const keep of ['x', 'o']) {
+      const { app, lines } = await preview([
+        ...forever, leaf('乙州', 'k', [[1000, leafTile('y', 20, 0, 10, 10)]]),
+        leaf('外', undefined, [[1600, OVER_ALL]]),
+      ], ['k']);
+      const periods = await resolveKeeping(app, keep);
+      expect(periods('k')).toEqual([[1000, null]]);
+      expect(periods('x')).toEqual([[1000, keep === 'x' ? null : 1600]]);
+      expect(periods('y')).toEqual([[1000, null]]);
+      expectMayChange(lines, true);
+      cleanup();
+    }
+  });
+
+  it('一緒に移す丁の終わりが1600年か1700年かに変わる', async () => {
+    const d = leaf('丁', undefined, [[1000, leafTile('d', 20, 0, 10, 10)], [1600, leafTile('d', 0, 0, 10, 10), 1700]]);
+    for (const keep of ['x', 'd']) {
+      const { app, lines } = await preview([...forever, d], ['x', 'd']);
+      const periods = await resolveKeeping(app, keep);
+      expect(periods('d')).toEqual([[1000, keep === 'x' ? 1600 : 1700]]);
+      expectMayChange(lines, true);
+      cleanup();
+    }
+  });
+
+  it('移した甲州と相手が一部だけ重なるなら、どちらを残しても終わらず知らせは出さない', async () => {
+    for (const keep of ['x', 'o']) {
+      const { app, lines } = await preview([...forever, leaf('外', undefined, [[1600, OVER_EAST]])], ['x']);
+      const periods = await resolveKeeping(app, keep);
+      expect(periods('x')).toEqual([[1000, null]]);
+      expectMayChange(lines, false);
+      cleanup();
+    }
+  });
+
+  it('移していない外の面だけが全部覆われるなら、甲州の終わりは変わらず知らせは出さない', async () => {
+    const inner = leafTile('o', 2, 2, 4, 4);
+    for (const keep of ['x', 'o']) {
+      const { app, lines } = await preview([...forever, leaf('外', undefined, [[1600, inner]])], ['x']);
+      const periods = await resolveKeeping(app, keep);
+      expect(periods('x')).toEqual([[1000, null]]);
+      expect(periods('o')).toEqual(keep === 'x' ? [] : [[1600, null]]);
+      expectMayChange(lines, false);
+      cleanup();
+    }
+  });
+
 });
