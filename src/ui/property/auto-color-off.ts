@@ -5,7 +5,7 @@
 // 有効に戻してまた切っただけで消える。
 
 import { manualColorsOnDisable } from '../../domain/coloring';
-import type { Feature } from '../../domain/feature';
+import { isAreaFeature, type Feature } from '../../domain/feature';
 
 import type { StyleValues } from './style-section';
 
@@ -23,8 +23,8 @@ export function styleOnAutoColorToggle(
   next: StyleValues,
   draftAlreadyManual = false,
 ): StyleValues {
-  if (!(current.autoColorEnabled && !next.autoColorEnabled)) return next;
-  if (!feature.color.autoColorEnabled || draftAlreadyManual) return next;
+  if (!(current.autoColorEnabled === true && next.autoColorEnabled === false)) return next;
+  if (!isAreaFeature(feature) || !feature.color.autoColorEnabled || draftAlreadyManual) return next;
   const kept = manualColorsOnDisable(feature.color);
   return {
     ...next,

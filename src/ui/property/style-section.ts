@@ -23,16 +23,17 @@ export interface StylePermissions {
 }
 
 /** 自動配色の有無から決める。`areaStyle` は `usesAreaStyle` の答え。 */
-export function resolveStylePermissions(autoColorEnabled: boolean, areaStyle: boolean): StylePermissions {
+export function resolveStylePermissions(autoColorEnabled: boolean | undefined, areaStyle: boolean): StylePermissions {
   return {
     autoColorShown: areaStyle,
-    colorValuesEditable: !areaStyle || colorValuesEditable(autoColorEnabled),
+    colorValuesEditable: !areaStyle || colorValuesEditable(autoColorEnabled === true),
     autoColorToggleable: autoColorToggleable(),
   };
 }
 
 export interface StyleValues extends PointAppearance {
-  readonly autoColorEnabled: boolean;
+  /** 面情報だけが持つ。 */
+  readonly autoColorEnabled?: boolean;
   readonly fillColor: string;
   readonly fillOpacity: number;
   readonly selectedColor: string;

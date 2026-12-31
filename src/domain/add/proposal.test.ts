@@ -73,6 +73,7 @@ describe('assembleAddProposal (FR-76 / FR-59 / 教訓 5.15)', () => {
     });
     expect(p.anchorTime).toEqual(currentTime);
     expect(p.snapshot.feature.kind).toBe(FEATURE_KIND.Point);
+    expect('autoColorEnabled' in p.snapshot.feature.color).toBe(false);
     expect(p.snapshot.vertices).toHaveLength(1);
     expect(p.featureId).toBe(p.snapshot.feature.id);
   });
@@ -102,6 +103,7 @@ describe('assembleAddProposal (FR-76 / FR-59 / 教訓 5.15)', () => {
       ids,
     });
     expect(p.snapshot.feature.kind).toBe(FEATURE_KIND.Line);
+    expect('autoColorEnabled' in p.snapshot.feature.color).toBe(false);
     expect(p.snapshot.vertices).toHaveLength(2);
   });
 
@@ -177,10 +179,10 @@ describe('追加した地物の色（FR-97）', () => {
     [ADD_TOOL_KIND.Point, [[1, 2]], false],
     [ADD_TOOL_KIND.Line, [[0, 0], [1, 1]], false],
     [ADD_TOOL_KIND.Face, [[0, 0], [2, 0], [1, 2]], true],
-  ] as const)('%s: 境界色を持つのは面情報だけ', (tool, coords, hasBorder) => {
+  ] as const)('%s: 境界色と自動配色の許可を持つのは面情報だけ', (tool, coords, hasBorder) => {
     const p = assembleAddProposal({ draft: draftOf(tool, coords), properties, parent: PARENT_UNSET, currentTime, ...makeIds() });
-    const { borderColor, ...common } = color;
-    expect(p.snapshot.feature.color).toEqual(hasBorder ? { ...common, borderColor } : common);
+    const { borderColor, autoColorEnabled, ...common } = color;
+    expect(p.snapshot.feature.color).toEqual(hasBorder ? { autoColorEnabled, ...common, borderColor } : common);
   });
 });
 

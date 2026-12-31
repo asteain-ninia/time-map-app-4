@@ -250,7 +250,6 @@ const EMPTY_VALUES: PropertyEditValues = {
   kindLabel: '',
   referenceName: '',
   detailDocument: '',
-  autoColorEnabled: false,
   fillColor: '',
   fillOpacity: 1,
   selectedColor: '',

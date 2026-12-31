@@ -1,5 +1,5 @@
 // B586: 点情報・線情報は通常表示色と選択表示色だけで描く。変更しても地図に反映されない境界色・自動配色は欄を
-// 出さず、反映される色は自動配色の許可が付いたままの地物でも編集できる。App を丸ごと描いて確かめる。
+// 出さず、通常表示色・選択表示色は編集でき、記録と詳細パネルにも無用な許可を残さない。App を丸ごと描いて確かめる。
 //
 //   npx vitest run src/ui/app-point-line-color-b586.test.tsx
 
@@ -10,6 +10,7 @@ import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../dom
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { createLineFeature, createPointFeature } from '../domain/feature';
 import { asVertexId } from '../domain/ids';
+import { serialize } from '../domain/persistence/index';
 import { timePointYear } from '../domain/time/time-point';
 import { createVertex } from '../domain/vertex';
 
@@ -64,10 +65,46 @@ describe('B586: 地図に反映されない色の項目は、編集できる状�
     const fill = screen.getByLabelText(STYLE_STRINGS.fillColorLabel);
     expect(fill).toBeEnabled();
     fireEvent.change(fill, { target: { value: '#ff0000' } });
+    const selected = screen.getByLabelText(STYLE_STRINGS.selectedColorLabel);
+    expect(selected).toBeEnabled();
+    fireEvent.change(selected, {target:{value:'#00ff00'}});
     await app.click('save-button');
     const { domain, displayControl } = app.store.getState();
     const drawn = buildCommittedFeatures(domain, timePointYear(1200), null, displayControl);
     expect(drawn.map((f) => f.style.fill)).toEqual(['#ff0000']);
+    expect(drawn.map((f) => f.style.selectedColor)).toEqual(['#00ff00']);
+    const records = domain.histories.flatMap(h=>h.series.entries.flatMap(e=>e.anchor.snapshot.features));
+    expect(records.some(f=>f.color.fillColor==='#ff0000' && f.color.selectedColor==='#00ff00')).toBe(true);
+    await app.click('open-detail-button');
+    const panel=screen.getByTestId('detail-panel-fill-color').closest('section')!;
+    expect(panel).toHaveTextContent('#ff0000');
+    expect(panel).toHaveTextContent('#00ff00');
+    expect.soft(panel).not.toHaveTextContent(PROPERTY_STRINGS.autoColorLabel);
+    expect.soft(records.every(f=> !('autoColorEnabled' in f.color))).toBe(true);
+    expect.soft(serialize(domain).histories.flatMap(h=>h.entries.flatMap(e=>e.anchor.snapshot.features))
+      .every(f=> !('autoColorEnabled' in f.color))).toBe(true);
+  });
+
+  it.each([
+    ['point', [[10, 10]]],
+    ['line', [[10,10],[30,10]]],
+  ] as const)('%s: 自動配色を既定で許可する設定でも、新しく作る地物に許可が付かない',async(kind,points)=>{
+    const app=await mountApp(latestStore,buildEmptyProject());
+    expect(app.store.getState().domain.settings.autoColorDefault).toBe(true);
+    await app.moveTo(1500);
+    await app.click('mode-view');
+    await app.click(`tool-add.${kind}`);
+    for(const [x,y] of points)await app.tap('add-input-layer',x,y);
+    await app.click('add-complete');
+    fireEvent.change(screen.getByTestId('add-name'),{target:{value:'新しい地物'}});
+    await app.click('add-save');
+    expect(app.has('add-property-form')).toBe(false);
+    const domain=app.store.getState().domain;
+    const features=domain.histories.flatMap(h=>h.series.entries.flatMap(e=>e.anchor.snapshot.features));
+    expect(features).toHaveLength(1);
+    expect(features[0]?.kind).toBe(kind);
+    expect(features[0]?.color).toEqual({fillColor:'#90caf9',fillOpacity:0.7,selectedColor:'#ffb300',selectedOpacity:1});
+    expect(serialize(domain).histories[0]?.entries[0]?.anchor.snapshot.features[0]?.color).toEqual(features[0]?.color);
   });
 
   it('面情報でも使用パレットの欄を外し、境界色と自動配色の欄を残す（B892）', async () => {

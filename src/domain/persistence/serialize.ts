@@ -156,7 +156,7 @@ function serializeAttributes(a: BasicAttributes): PersistedBasicAttributes {
 }
 
 function serializeColor(c: ColorInfo): PersistedColorInfo {
-  return { ...pointLineColorOf(c), borderColor: c.borderColor };
+  return { autoColorEnabled: c.autoColorEnabled, ...pointLineColorOf(c), borderColor: c.borderColor };
 }
 
 function serializeRing(ring: Ring): PersistedRing {
