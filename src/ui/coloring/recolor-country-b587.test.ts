@@ -14,7 +14,7 @@ import { asFeatureId as fid, asRingId, asVertexId } from '../../domain/ids';
 import { createOpenKnifeLine } from '../../domain/knife/knife-line';
 import { executeSplit } from '../../domain/knife/split-geometry';
 import { toEditProposal, createInheritanceChoiceAt } from '../../domain/knife/proposal';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { serialize, type DomainProject } from '../../domain/persistence';
 import { splitOnScreen } from '../../test-support/screen-proposals';
 import { createLiveAddBinding, createLiveAffiliationBinding, createLiveKnifeBinding } from '../consistency-binding';

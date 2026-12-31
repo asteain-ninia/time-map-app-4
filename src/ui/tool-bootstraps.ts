@@ -35,7 +35,7 @@ import {
   type IdReservation,
 } from '../domain/id-generator';
 import { asFeatureId, asRingId, asVertexId, type ShapeToolIdPorts } from '../domain/ids';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { PROCESS_STATUS, REJECTION_KIND, type EditProposal } from '../domain/consistency/index';
 import type { AddSnapshot } from '../domain/add/index';
 import { compare } from '../domain/time/normalized';

@@ -34,14 +34,13 @@ import { openDisc } from '../domain/geometry/open-disc';
 import { QUANTIZE_SCALE, toCell } from '../domain/geometry/quantize';
 import { locatePointInMultiPolygon, POINT_LOCATION, quantizeCoordinate } from '../domain/geometry/index';
 import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
-import { enclosingDirectDomains } from '../domain/promotion/direct-domain';
+import { buildLandShape, enclosingDirectDomains } from '../domain/promotion/direct-domain';
 import { priorRingsOf } from '../domain/promotion/ring-identity';
 import { directDomainParentsIn } from '../domain/promotion/direct-domain-follow';
 import { dropReleasedDirectDomainVertices } from '../domain/promotion/direct-domain-released';
-import { lazyMint } from '../domain/promotion/materialize-over-time';
+import { lazyMint } from '../domain/project-ids';
 import { midEdgeIndexOnRing } from '../domain/promotion/mid-edge-contact';
 import {
-  buildLandShape,
   landOfShape,
   measureLand,
   sameLand,

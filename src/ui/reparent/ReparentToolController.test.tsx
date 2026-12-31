@@ -10,7 +10,7 @@ import { createAggregateFeature, type Feature } from '../../domain/feature';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
 import { applyAddProposal } from '../../domain/editing/apply-add-proposal';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 
 import { createSessionStore, TIME_CHANGE_SOURCE, type SessionStore } from '../state/store';
 import { EDIT_MODE } from '../state/session';

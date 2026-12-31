@@ -20,10 +20,10 @@ import { createIdGeneratorState } from '../id-generator';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '../ids';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../persistence/index';
 import {
-  collectRawIds,
   effectiveStateAt,
   materializeDirectDomainOverTime,
 } from '../promotion/materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import { createShape, createTerritoryRing } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, type TimePoint } from '../time/time-point';

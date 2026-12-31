@@ -20,9 +20,8 @@ import { BOOLEAN_OP, difference, intersection, isOk, settledCut, settledDifferen
 import { insertBoundaryVertices } from '../geometry/insert-boundary-vertices';
 import { locatePointInMultiPolygon, POINT_LOCATION, segmentRelation, SEGMENT_RELATION, segmentsIntersect } from '../geometry/predicates';
 import { quantizeCoordinate, QUANTIZE_SCALE, toCell } from '../geometry/quantize';
-import { RING_CONTAINMENT } from '../geometry/ring-relation';
+import { parentsByContainment, RING_CONTAINMENT } from '../geometry/ring-relation';
 import type { GeoMultiPolygon, GeoRing } from '../geometry/types';
-import { parentsByContainment } from '../promotion/direct-domain';
 import { POLE_SIDE } from '../ring';
 import { alongMeridian, isPole, isPoleLineEdge } from './pole-corner';
 import {

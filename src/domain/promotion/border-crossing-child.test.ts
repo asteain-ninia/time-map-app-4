@@ -26,7 +26,8 @@ import { getCalendar } from '../time/calendar';
 import { timePointYear as Y } from '../time/time-point';
 import { createVertex, createVertexStore } from '../vertex';
 
-import { collectRawIds, effectiveStateAt, materializeDirectDomainOverTime } from './materialize-over-time';
+import { effectiveStateAt, materializeDirectDomainOverTime } from './materialize-over-time';
+import { collectRawIds } from '../project-ids';
 import { midEdgeIndexOnRing } from './mid-edge-contact';
 import { netLonLatArea } from './subtract-across-seam';
 

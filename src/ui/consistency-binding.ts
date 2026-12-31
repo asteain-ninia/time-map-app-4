@@ -20,7 +20,8 @@ import {
 import { withEntryEnd } from '../domain/anchor-series';
 import { finishProcessSteps } from '../domain/finish-steps';
 import { asVertexId, type FeatureId, type VertexId } from '../domain/ids';
-import { lazyMint, type GeneratedDirectDomainNamePeriod } from '../domain/promotion/materialize-over-time';
+import type { GeneratedDirectDomainNamePeriod } from '../domain/promotion/materialize-over-time';
+import { lazyMint } from '../domain/project-ids';
 import type { VertexRemap } from '../domain/shared-vertex';
 import { dissolvedStayAt, keptFrom, type CornerStay, type DissolvedStay } from '../domain/affiliation/dissolved-direct-domain';
 import { absorbAddedAnchors } from '../domain/affiliation/absorb-repeated-anchors';
