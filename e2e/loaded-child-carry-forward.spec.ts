@@ -4,7 +4,7 @@ import { timePointYear } from '../src/domain/time/time-point';
 import { REPAIR_STRINGS } from '../src/ui/file-ops/strings';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 import { formatYear } from '../src/ui/timeline/time-display';
-import { clickClearOfStickyBars, enterEditMode, jumpToYear, launchAppWithProject, projectStats } from './helpers';
+import { clickSidebarInFront, enterEditMode, jumpToYear, launchAppWithProject, projectStats } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
 test('読み込み時に独立した下位領域の名前を、後ろの本人の錨にだけ引き継ぐ', async () => {
@@ -59,7 +59,7 @@ test('読み込み時に独立した下位領域の名前を、後ろの本人�
       await expect(name).toHaveValue('leaf-a');
       await kind.fill(value);
       await expect(save).toContainText(`${year}年に錨を作成して保存`);
-      await clickClearOfStickyBars(save);
+      await clickSidebarInFront(save);
       const ownRow = rows.filter({ hasText: formatYear(year) });
       await expect(ownRow).toHaveCount(1);
       laterRows.push((await ownRow.getAttribute('data-testid'))!);
@@ -79,7 +79,7 @@ test('読み込み時に独立した下位領域の名前を、後ろの本人�
     await expect(save).toContainText('1000年に錨を作成して保存');
     await expect(save).toContainText('2000年');
     await expect(save).toContainText('3000年');
-    await clickClearOfStickyBars(save);
+    await clickSidebarInFront(save);
     await expect(rows).toHaveCount(4);
     for (const id of laterRows) await expect(page.getByTestId(id)).toHaveCount(1);
     expect((await projectStats(page)).anchorCount).toBe(before.anchorCount + 3);

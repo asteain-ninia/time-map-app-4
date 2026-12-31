@@ -12,14 +12,16 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 import {
-  clickClearOfStickyBars,
+  activeFeature,
+  clickSidebarInFront,
   jumpToYear,
   launchApp,
   leaveViewMode,
   loadProject,
   projectStats,
 } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
+import { revealRowTreeThenFlat, selectRowTreeThenFlat } from './ledger-steps';
 import { reopenWithoutBoards } from './save-reopen';
 
 const NOR = { id: 'agg-03', name: '正統ノル王国' };
@@ -36,32 +38,10 @@ type Destination =
   | { readonly kind: 'existing'; readonly id: string; readonly name: string }
   | { readonly kind: 'create'; readonly name: string };
 
-/**
- * 一覧を絞り込んで、対象の地物の行を表示する。ツリー表示のまま絞り込むと、前に選んだ地物の
- * 上位領域配下の行がすべて並び、目的の行が表示範囲の外に出ることがある。その場合は
- * フラット表示で探す（フラット表示には集約地物が出ないため、先にツリー表示で探す）。
- */
-async function revealRow(page: Page, row: Target): Promise<void> {
-  await page.getByTestId('sidebar-tab-list').click();
-  await page.getByTestId('list-shape-tree').click();
-  await page.getByTestId('unified-list-filter').fill(row.name);
-  const item = page.getByTestId(`feature-list-item-${row.id}`);
-  if (!(await item.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true).catch(() => false))) {
-    await page.getByTestId('list-shape-flat').click();
-  }
-  await expect(item).toBeVisible();
-}
-
-async function selectRow(page: Page, row: Target): Promise<void> {
-  await revealRow(page, row);
-  await page.getByTestId(`feature-list-item-${row.id}`).click();
-  await expect(page.getByTestId('app-active-feature')).toHaveText(row.id);
-}
-
 /** 右の欄の「○年に終わったことにする」。影響の板が出たら確定する。 */
 async function endHere(page: Page): Promise<void> {
   await page.getByTestId('sidebar-tab-properties').click();
-  await clickClearOfStickyBars(page.getByTestId('end-here'));
+  await clickSidebarInFront(page.getByTestId('end-here'));
   const impact = page.getByTestId('end-here-impact');
   if (await impact.waitFor({ state: 'visible', timeout: 5_000 }).then(() => true).catch(() => false)) {
     await page.getByTestId('end-here-impact-confirm').click();
@@ -72,7 +52,7 @@ async function endHere(page: Page): Promise<void> {
 /** 印を付けた地物の所属を変える。確定の前の板の文を返す。重なりの板が出たら失敗にする。 */
 async function reparentMarked(page: Page, targets: readonly Target[], to: Destination): Promise<string> {
   for (const t of targets) {
-    await revealRow(page, t);
+    await revealRowTreeThenFlat(page, t.name, t.id);
     await page.getByTestId(`ledger-mark-${t.id}`).check();
   }
   await page.getByTestId('unified-list-filter').fill('');
@@ -124,8 +104,8 @@ async function saveWithoutPreSave(page: Page): Promise<void> {
 /** その年の、その地物の上位領域の欄の文字（選んでいる地物が違うときだけ選び直す）。 */
 async function parentAt(page: Page, row: Target, year: number): Promise<string> {
   await jumpToYear(page, year);
-  if (((await page.getByTestId('app-active-feature').textContent()) ?? '').trim() !== row.id) {
-    await selectRow(page, row);
+  if ((await activeFeature(page)) !== row.id) {
+    await selectRowTreeThenFlat(page, row.name, row.id);
   }
   await page.getByTestId('sidebar-tab-properties').click();
   return ((await page.getByTestId('parent-value').textContent()) ?? '').trim();
@@ -165,10 +145,10 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
     try {
       await open(page);
       await jumpToYear(page, 3400);
-      await selectRow(page, NOR);
+      await selectRowTreeThenFlat(page, NOR.name, NOR.id);
       await endHere(page);
       await jumpToYear(page, 3200);
-      await selectRow(page, PERESSA);
+      await selectRowTreeThenFlat(page, PERESSA.name, PERESSA.id);
       const preview = await reparentMarked(page, [PERESSA], { kind: 'existing', id: DERE.id, name: DERE.name });
       // 上位領域を終了させても、下位領域の 3400 年の歴史の錨は増えない（B191）。実際の所属の結果を
       // 以下で確認する。より新しい年の歴史の錨があるケースは H6 で確かめる。
@@ -190,10 +170,10 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
     try {
       await open(page);
       await jumpToYear(page, 3400);
-      await selectRow(page, NOR);
+      await selectRowTreeThenFlat(page, NOR.name, NOR.id);
       await endHere(page);
       await jumpToYear(page, 3200);
-      await selectRow(page, ESSA);
+      await selectRowTreeThenFlat(page, ESSA.name, ESSA.id);
       await reparentMarked(page, [ESSA, GUSI], { kind: 'create', name: NEW_PROVINCE });
       expect(await parentAt(page, ESSA, 3400)).toBe(NEW_PROVINCE);
       expect(await parentAt(page, GUSI, 3400)).toBe(NEW_PROVINCE);
@@ -210,10 +190,10 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
     try {
       await open(page);
       await jumpToYear(page, 3500);
-      await selectRow(page, PERESSA);
+      await selectRowTreeThenFlat(page, PERESSA.name, PERESSA.id);
       await page.getByTestId('sidebar-tab-properties').click();
       const anchorCount = (await projectStats(page)).anchorCount;
-      await clickClearOfStickyBars(page.getByTestId('create-anchor-here'));
+      await clickSidebarInFront(page.getByTestId('create-anchor-here'));
       await expect.poll(async () => (await projectStats(page)).anchorCount).toBeGreaterThan(anchorCount);
       await jumpToYear(page, 3200);
       await reparentMarked(page, [PERESSA], { kind: 'existing', id: DERE.id, name: DERE.name });
@@ -231,7 +211,7 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
     try {
       await open(page);
       await jumpToYear(page, 3200);
-      await selectRow(page, NOR);
+      await selectRowTreeThenFlat(page, NOR.name, NOR.id);
       const preview = await reparentMarked(page, [NOR], { kind: 'existing', id: DERE.id, name: DERE.name });
       // 押す前の板が、王国 1 件が下位領域ごと移ると言い、王国が消えるとは言わない。
       expect(preview).toMatch(new RegExp(`1 件.*「${DERE.name}」`));
@@ -262,10 +242,10 @@ test.describe('B160 — 実データのコピーで、後の年の記録を持�
     try {
       await open(page);
       await jumpToYear(page, 3400);
-      await selectRow(page, NOR);
+      await selectRowTreeThenFlat(page, NOR.name, NOR.id);
       await endHere(page);
       await jumpToYear(page, 3200);
-      await selectRow(page, GAMI);
+      await selectRowTreeThenFlat(page, GAMI.name, GAMI.id);
       await reparentMarked(page, [PERESSA, GAMI], { kind: 'existing', id: RAV.id, name: RAV.name });
       expect(await parentAt(page, GAMI, 3400)).toBe(RAV.name);
 

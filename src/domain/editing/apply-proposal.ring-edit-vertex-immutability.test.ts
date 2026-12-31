@@ -5,6 +5,7 @@
 // 通る。これにより、共有相手とより新しい年の歴史の錨も新しい番号へ追従し、編集年より古い歴史の錨は
 // 旧番号のまま残る。
 
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { describe, expect, it } from 'vitest';
 
 import { applyEditProposal } from './apply-proposal';
@@ -159,7 +160,7 @@ function confirmThroughRingEdit(
     checkTime: () => ({ ok: true }),
     checkConstraints: () => [],
     detectSpatial: () => [],
-    applyResolution: (state) => state,
+    applyResolutionSteps: immediateSteps((state) => { return state; }),
     makeCommand: (baseline, finalState): Command<DomainProject> => ({
       label: '穴・飛び地',
       execute: () => ({ state: finalState, result: createCommandResult({}) }),

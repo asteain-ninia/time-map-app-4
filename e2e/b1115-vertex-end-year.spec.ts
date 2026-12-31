@@ -3,7 +3,7 @@
 import { test, expect } from '@playwright/test';
 import { fid, history, leafTile } from '../src/domain/deletion/fixtures';
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
-import { armVertexTool, clickClearOfStickyBars, enterEditMode, jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
+import { armVertexTool, clickSidebarInFront, enterEditMode, jumpToYear, launchApp, loadProject, worldToClient } from './helpers';
 import { writeProjectFile } from './fixtures/project-file';
 
 test('B1115: 頂点が次の錨に無くても終了年欄を開いて保存できる', async () => {
@@ -26,14 +26,14 @@ test('B1115: 頂点が次の錨に無くても終了年欄を開いて保存で�
     await expect(page.getByTestId('app-active-vertex-owner')).toHaveText('a');
     await page.getByTestId('sidebar-tab-properties').click();
     await expect(page.getByTestId('end-here-state')).toHaveText(PROPERTY_STRINGS.endHereFuture('1500年'));
-    await clickClearOfStickyBars(page.getByTestId('edit-end-year'));
+    await clickSidebarInFront(page.getByTestId('edit-end-year'));
     const field = page.getByTestId('anchor-interval-end-anchor-a-1-year');
     await expect(field).toBeVisible();
     await expect(field).toBeFocused();
     await expect(field).toHaveValue('1500');
     await expect(page.getByTestId('app-active-feature')).toHaveText('a');
     await field.fill('1600');
-    await clickClearOfStickyBars(page.getByTestId('save-button'));
+    await clickSidebarInFront(page.getByTestId('save-button'));
     await expect(page.getByTestId('end-here-state')).toHaveText(PROPERTY_STRINGS.endHereFuture('1600年'));
   } finally {
     await app.close();

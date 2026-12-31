@@ -10,14 +10,13 @@ import {
   leaveViewMode,
   enterEditMode,
   returnToViewModeRecording,
-  commitSquareFaceRecording,
   armToolUnselected,
 } from '../helpers';
 import { placeSquareScene } from './scene-layout';
 import { createExploration } from './explore-probes';
 
 
-const { anomalies, record, activeFeature, attachListeners, shot, checkCamera } = createExploration('r2');
+const { anomalies, record, activeFeature, attachListeners, shot, checkCamera, commitFace: commitRecordedFace } = createExploration('r2');
 
 async function modeOf(page: Page): Promise<string> {
   return ((await page.getByTestId('app-mode').textContent()) ?? '').trim();
@@ -31,8 +30,7 @@ async function commitFace(
   half: number,
   parentIndex?: number,
 ): Promise<string> {
-  await commitSquareFaceRecording(page, record, cx, cy, half, parentIndex, handleConflictModalIfPresent);
-  return activeFeature(page);
+  return commitRecordedFace(page, cx, cy, half, parentIndex, handleConflictModalIfPresent);
 }
 
 // If the conflict-resolution modal is open, audit its row + policy labels for the

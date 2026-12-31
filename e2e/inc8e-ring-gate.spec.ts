@@ -49,7 +49,7 @@ async function faceWithHoles(
   return { cx, cy };
 }
 
-test.describe('増分 8E — G-14: 穴の頂点の編集は確定前の検査を通る', () => {
+test.describe('G-14: 穴の頂点の編集は確定前の検査を通る', () => {
   test('穴の頂点を隣の穴の中へ入れると、確定せず理由を出し、形は元のまま', async () => {
     const { app, page } = await launchApp();
     try {

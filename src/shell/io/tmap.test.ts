@@ -186,13 +186,13 @@ describe('readTmap rejects corrupt / incomplete inputs (受け入れ基準5)', (
 
 // Codex 全体レビュー MED — サイズ上限 (container / zip-bomb) の回帰ロック。
 describe('readTmap size caps (Codex MED)', () => {
-  it('rejects a container larger than the cap without unzipping', () => {
-    const big = new Uint8Array(64);
-    const res = readTmap(big, { maxContainerBytes: 32 });
-    expect(res.ok).toBe(false);
-    if (res.ok) return;
-    expect(res.reason).toBe('too-large');
-    expect(res.message).toContain('大きすぎます');
+  it.each([
+    [32, 0],
+    [1.5 * 1024 * 1024, 1],
+  ])('B161: rejects a container larger than the cap %s bytes without unzipping', (cap, mb) => {
+    const big = new Uint8Array(cap + 1);
+    const res = readTmap(big, { maxContainerBytes: cap });
+    expect(res).toEqual({ ok: false, reason: 'too-large', message: `ファイルが大きすぎます（上限 ${mb} MB）。` });
   });
 
   it('rejects an entry whose EXPANDED size exceeds the cap (zip-bomb guard)', () => {

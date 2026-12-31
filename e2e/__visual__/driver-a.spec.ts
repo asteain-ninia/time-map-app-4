@@ -12,14 +12,13 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 
 import {
   armVertexTool,
-  armAddAreaTool,
   commitFace,
+  commitVisualFaceRecording,
   confirmRingDeleteIfAsked,
   enterEditMode,
   launchApp,
   listedFeatureCount,
   openDepthOptions,
-  placeVertices,
   committedVertices,
   worldToClient,
   armToolUnselected,
@@ -105,24 +104,6 @@ async function armEditTool(page: Page, tool: string): Promise<boolean> {
     else await btn.click();
   }
   return (await btn.getAttribute('aria-pressed')) === 'true';
-}
-
-async function commitFaceAt(
-  page: Page,
-  corners: ReadonlyArray<readonly [number, number]>,
-): Promise<string> {
-  await armAddAreaTool(page);
-  await placeVertices(page, corners);
-  const complete = page.getByTestId('add-complete');
-  await expect(complete).toBeEnabled();
-  await complete.click();
-  await page.getByTestId('add-save').click();
-  try {
-    await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/, { timeout: 8000 });
-  } catch {
-    record('add-no-selection', 'active-feature empty after add commit');
-  }
-  return activeFeature(page);
 }
 
 // 画面座標と世界座標の変換を、描画の逆変換から測る。
@@ -401,7 +382,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
       );
       assertClickable(box, faceCorners, { avoidTopChrome: true, name: 'ring-face-corners' });
 
-      const faceId = await commitFaceAt(page, faceCorners);
+      const faceId = await commitVisualFaceRecording(page, record, faceCorners);
       record('face-committed', `faceId="${faceId}"`);
 
       // solid は面の中で穴より上、holeIn は穴の真ん中、enclaveIn は面から離れた飛び地の真ん中。
@@ -620,7 +601,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
         name: 'drill-face',
       });
       const { cx, cy } = scene;
-      const faceId = await commitFaceAt(page, squareCorners(cx, cy, half));
+      const faceId = await commitVisualFaceRecording(page, record, squareCorners(cx, cy, half));
       record('drill-face-committed', `faceId="${faceId}"`);
 
       const listBefore = await featureListCount(page);
@@ -725,7 +706,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
         name: 'knife-face',
       });
       const { cx, cy, cutTopY, cutBottomY } = scene;
-      const faceId = await commitFaceAt(page, squareCorners(cx, cy, half));
+      const faceId = await commitVisualFaceRecording(page, record, squareCorners(cx, cy, half));
       record('knife-face-committed', `faceId="${faceId}"`);
       const listBefore = await featureListCount(page);
 
@@ -817,7 +798,7 @@ test.describe('VISUAL-A — FR-22 / FR-24 穴・飛び地', () => {
         name: 'zoom-face',
       });
       const { cx, cy } = scene;
-      const faceId = await commitFaceAt(page, squareCorners(cx, cy, half));
+      const faceId = await commitVisualFaceRecording(page, record, squareCorners(cx, cy, half));
       record('zoom-face-committed', `faceId="${faceId}"`);
 
       const armed = await armEditTool(page, 'vertex');

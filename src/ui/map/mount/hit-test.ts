@@ -318,6 +318,10 @@ export function createMountHitTest(options: MountHitTestOptions): MountHitTest {
   const neighboursQuery = createNeighboursQuery({
     getRoot: () => store.getState().domain,
     getTime: () => store.getState().currentTime,
+    getSnapDisplay: () => {
+      const s = store.getState();
+      return { control: s.displayControl, filter: s.filter };
+    },
     // 探す範囲を広げる幅（度）。吸着するかは、`decideSnap` が px で決める。
     snapWorldMargin: () => {
       const { camera } = ports.readCamera();

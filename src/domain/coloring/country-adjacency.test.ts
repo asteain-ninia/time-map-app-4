@@ -54,7 +54,7 @@ describe('B587: 土地の引用を国と同じ上位領域の色に結び付け�
     const changed = memo(before, after);
     expect(changed.previous).toBe(first);
     expect(changed.current.nodes).toContain(fid('D'));
-    expect(changed.current.nodes).not.toContain(fid('Inner'));
+    expect(changed.current.neighbors.get(fid('Inner'))).toEqual([]);
     expect(changed.current.neighbors.get(fid('D'))).toEqual([fid('L'), fid('M')]);
     expect(changed.current.neighbors.get(fid('P'))).toEqual([fid('Q')]);
   });
@@ -75,5 +75,45 @@ describe('B587: 土地の引用を国と同じ上位領域の色に結び付け�
     const b = leafTile('B', 10, 0, 10, 10, undefined, [a]);
     const world = [a.feature, b.feature, child('C', 50, undefined)];
     expect(buildCountryAdjacency(world).signature).toBe(buildAdjacencyFromLeaves(world).signature);
+  });
+});
+
+describe('B1285: 同じ上位領域の中で隣り合う集約地物も辺にする', () => {
+  // W > U > N1・N2、W > V > M。州 a（N1）と b（N2）、b と s（U の州）、a と x（M）が接する。
+  function nested() {
+    const a = leafTile('a', 0, 0, 10, 10, 'N1');
+    const b = leafTile('b', 10, 0, 10, 10, 'N2', [a]);
+    const s = leafTile('s', 20, 0, 10, 10, 'U', [b]);
+    const x = leafTile('x', -10, 0, 10, 10, 'M', [a]);
+    return [
+      aggregate('W'), aggregate('U', 'W'), aggregate('V', 'W'), aggregate('N1', 'U'), aggregate('N2', 'U'), aggregate('M', 'V'),
+      a.feature, b.feature, s.feature, x.feature,
+    ];
+  }
+
+  it('どの深さでも、同じ上位領域の中の集約地物・末端地物どうしが隣になる。上位領域が違えば比べない', () => {
+    const world = nested();
+    expect(edgesOf(world, 'N1')).toEqual([fid('N2')]);
+    expect(edgesOf(world, 'N2')).toEqual([fid('N1'), fid('s')]);
+    expect(edgesOf(world, 's')).toEqual([fid('N2')]);
+    // N1 と M は上位領域が違う。その上の U と V が、W の中で隣になる。
+    expect(edgesOf(world, 'M')).toEqual([]);
+    expect(edgesOf(world, 'U')).toEqual([fid('V')]);
+    expect(edgesOf(world, 'W')).toEqual([]);
+    expect([...countryColorNodes(world)].sort()).toEqual(['M', 'N1', 'N2', 'U', 'V', 'W', 'a', 'b', 's', 'x']);
+    expect(buildCountryAdjacency(world).signature).toBe(buildCountryAdjacency([...world].reverse()).signature);
+  });
+
+  it('上位領域がその年に存在しない集約地物は最上位として比べる', () => {
+    const world = nested().filter((f) => f.id !== fid('U'));
+    expect(edgesOf(world, 'N1')).toEqual([fid('N2'), fid('W')]);
+    expect(edgesOf(world, 'N2')).toEqual([fid('N1'), fid('s')]);
+  });
+
+  it('上位領域が輪になっていれば、土地自身の色だけを数える', () => {
+    const world = nested().map((f) => f.id === fid('W') ? withParentId(f, fid('U')) : f);
+    for (const id of ['N1', 'N2', 'U', 'V', 'W', 'M']) expect(edgesOf(world, id)).toEqual([]);
+    // s は U の中の色、接する b は N2 の中の色としてだけ数えるので、隣にならない。
+    expect(edgesOf(world, 's')).toEqual([]);
   });
 });

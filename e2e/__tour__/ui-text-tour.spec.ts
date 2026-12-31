@@ -49,7 +49,7 @@ import {
   clickMenuCommand,
   rectCorners,
 } from '../helpers';
-import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../../src/test-support/real-data-files';
 
 const OUT = resolve(process.env['UI_TEXT_TOUR_OUT'] ?? join(tmpdir(), 'gimoza-ui-text-tour'));
 const SCENE_DIR = join(OUT, 'scenes');

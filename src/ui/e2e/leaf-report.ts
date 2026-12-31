@@ -13,7 +13,12 @@ import { pointInPolygon, POINT_LOCATION, type GeoMultiPolygon } from '../../doma
 import { resolveLeafShape } from '../../domain/hierarchy/resolve-shape';
 import type { DomainProject } from '../../domain/persistence/serialize';
 import { commonPartsAcrossSeam } from '../../domain/promotion/subtract-across-seam';
+import type { Shape } from '../../domain/ring';
 import type { TimePoint } from '../../domain/time/time-point';
+import type { VertexStore } from '../../domain/vertex';
+import { resolveWorldArea } from '../../domain/world-ring/recorded-shape';
+import { isCalculable, worldAreaOfPlanar, worldOverlap } from '../../domain/world-ring/world-land';
+import { locateInWorldArea, worldAreaKm2, type WorldArea } from '../../domain/world-ring/world-ring';
 
 import { projectSettingsOfRoot } from '../file-ops/ui-settings-bridge';
 import { featuresAt, verticesAt } from '../live-lookup';
@@ -63,6 +68,33 @@ function insideAny(mp: GeoMultiPolygon, lon: number, lat: number): boolean {
   });
 }
 
+/**
+ * 測る形。世界を一周する輪を持つ面は平らな多角形に直せないので、計算用の面で持つ（読めないまま返すと、
+ * 面積や重なりを見る検査が何も見ずに通る）。
+ */
+type Measured =
+  | { readonly planar: GeoMultiPolygon; readonly world?: undefined }
+  | { readonly planar?: undefined; readonly world: WorldArea };
+
+function measuredShape(shape: Shape, store: VertexStore): Measured | undefined {
+  const planar = resolveLeafShape(shape, store);
+  if (planar !== undefined) return { planar };
+  const world = resolveWorldArea(shape, store);
+  return world !== undefined && isCalculable(world) ? { world } : undefined;
+}
+
+/** 2 つの形の共通部分。計算できなければ undefined。 */
+function commonParts(a: Measured, b: Measured): readonly GeoMultiPolygon[] | undefined {
+  if (a.planar !== undefined && b.planar !== undefined) {
+    // 2 つの面の経度をそろえてから重ねる。幅の広い面は、日付変更線の反対側でも重なるので、
+    // ±360 ずらしたものとも比べる。
+    const ref = referenceLonForMultiPolygon(a.planar);
+    return commonPartsAcrossSeam(alignMultiPolygon(a.planar, ref), alignMultiPolygon(b.planar, ref));
+  }
+  const overlap = worldOverlap(a.world ?? worldAreaOfPlanar(a.planar), b.world ?? worldAreaOfPlanar(b.planar));
+  return overlap === undefined ? undefined : [overlap];
+}
+
 /** 指定の時刻で、問い合わせに当たる末端地物を読む。読むだけで何も変えない。 */
 export function leafReport(
   project: DomainProject,
@@ -79,10 +111,10 @@ export function leafReport(
     (f): f is LeafFeature =>
       f.kind === FEATURE_KIND.Leaf && (ids.has(String(f.id)) || names.has(f.attributes.name)),
   );
-  const shapes = leaves.map((f) => resolveLeafShape(f.shape, store));
+  const shapes = leaves.map((f) => measuredShape(f.shape, store));
 
   const entries: LeafReportEntry[] = leaves.map((f, i) => {
-    const mp = shapes[i];
+    const measured = shapes[i];
     const history = project.histories.find((h) => h.featureId === f.id);
     return {
       id: String(f.id),
@@ -91,8 +123,13 @@ export function leafReport(
       color: f.color,
       anchorStartYears:
         history === undefined ? null : history.series.entries.map((e) => e.start.year),
-      areaKm2: mp === undefined ? null : multiPolygonAreaKm2(mp, geo),
-      polygonCount: mp?.length ?? 0,
+      areaKm2:
+        measured === undefined
+          ? null
+          : measured.planar !== undefined
+            ? multiPolygonAreaKm2(measured.planar, geo)
+            : worldAreaKm2(measured.world, geo),
+      polygonCount: (measured?.planar ?? measured?.world)?.length ?? 0,
       ringCount: f.shape.rings.length,
     };
   });
@@ -103,10 +140,7 @@ export function leafReport(
       const a = shapes[i];
       const b = shapes[j];
       if (a === undefined || b === undefined) continue;
-      // 2 つの面の経度をそろえてから重ねる。幅の広い面は、日付変更線の反対側でも重なるので、
-      // ±360 ずらしたものとも比べる。
-      const ref = referenceLonForMultiPolygon(a);
-      const parts = commonPartsAcrossSeam(alignMultiPolygon(a, ref), alignMultiPolygon(b, ref));
+      const parts = commonParts(a, b);
       if (parts === undefined) continue;
       const overlap = parts.reduce((sum, part) => sum + multiPolygonAreaKm2(part, geo), 0);
       maxPairOverlapKm2 = Math.max(maxPairOverlapKm2, overlap);
@@ -114,7 +148,13 @@ export function leafReport(
   }
 
   const probeOwners = (query.probes ?? []).map((p) => {
-    const k = shapes.findIndex((mp) => mp !== undefined && insideAny(mp, p.lon, p.lat));
+    const k = shapes.findIndex(
+      (m) =>
+        m !== undefined &&
+        (m.planar !== undefined
+          ? insideAny(m.planar, p.lon, p.lat)
+          : locateInWorldArea(createCoordinate(p.lon, p.lat), m.world) === POINT_LOCATION.Inside),
+    );
     return k < 0 ? null : entries[k]!.id;
   });
 

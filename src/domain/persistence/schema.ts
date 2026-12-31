@@ -438,8 +438,7 @@ export const settingsSchema = z
   })
   .strict();
 
-// 設定画面で変える、プロジェクトの設定。ここから UI の型は読み込めないので、型を別に定義する。
-// `ui/state/settings.ts` と項目をそろえておく。
+// 設定画面で変える、プロジェクトの設定。型もこのスキーマから作る。
 
 const colorHexSchema = z.string();
 
@@ -450,20 +449,32 @@ export const uiProjectSettingsSchema = z
   .object({
     projectName: z.string(),
     projectDescription: z.string(),
+    /** 赤道の長さ（km）。 */
     equatorLengthKm: finiteNumber,
+    /** 扁平率。0 は完全な球。 */
     flattening: finiteNumber,
+    /** 時間軸の範囲の始まり（年。この年を含む。負もある）。 */
     timelineMinYear: yearSchema,
+    /** 時間軸の範囲の終わり（年。この年を含む）。 */
     timelineMaxYear: yearSchema,
-    // グリッドを表示するか。
+    /** グリッドを表示するか。 */
     gridVisible: z.boolean(),
+    /** グリッドの間隔（度）。 */
     gridSpacingDeg: finiteNumber,
+    /** 色（16 進の文字列）。 */
     gridColor: colorHexSchema,
+    /** グリッドの不透明度（0〜1）。 */
     gridOpacity: finiteNumber,
+    /** 背景地図の id。 */
     baseMapId: z.string(),
+    /** 面の名前を出す、画面に占める割合の下限（0〜1）。 */
     areaLabelOccupancyThreshold: finiteNumber,
+    /** 新しい面の自動配色を、既定で許すか。 */
     newAreaAutoColorDefault: z.boolean(),
     customPalette: z.array(colorHexSchema),
+    /** 拡大率の下限。設定できる範囲は settings-constraints の ZOOM_LIMIT_FLOOR〜ZOOM_LIMIT_CEIL で、常に zoomMin ≤ zoomMax。 */
     zoomMin: finiteNumber,
+    /** 拡大率の上限。 */
     zoomMax: finiteNumber,
   })
   .strict()
@@ -532,6 +543,13 @@ export const uiProjectSettingsSchema = z
       });
     }
   });
+
+type ParsedUiProjectSettings = z.infer<typeof uiProjectSettingsSchema>;
+
+/** 設定画面で読むプロジェクト設定。配列も読み取り専用にし、実行時の値は凍結しない。 */
+export type UiProjectSettings = {
+  readonly [K in keyof ParsedUiProjectSettings]: Readonly<ParsedUiProjectSettings[K]>;
+};
 
 // 設定画面の設定。アプリ全体の設定はここに入れず、アプリの設定ファイル（`shell/io/app-prefs.ts`）に
 // 置く。プロジェクトに入れると、別のファイルを開いただけで変わる。

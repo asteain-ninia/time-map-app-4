@@ -31,7 +31,7 @@ import {
   projectStats,
   railLaneStats,
   railMarkPositions,
-  clickClearOfStickyBars,
+  clickSidebarInFront,
   openPreSaveBoard,
   type LaunchedApp,
   yearToLanePx,
@@ -224,8 +224,8 @@ const BOARD_CASES: readonly BoardCase[] = [
       await selectRow(page, PARENT_NAME, PARENT_ID);
       await page.getByTestId('sidebar-tab-properties').click();
       await openPropertySection(page, 'anchor-section');
-      await clickClearOfStickyBars(page.getByTestId('anchor-interval-summary-syn-nest-a-1200'));
-      await clickClearOfStickyBars(page.getByTestId('anchor-interval-delete-syn-nest-a-1200'));
+      await clickSidebarInFront(page.getByTestId('anchor-interval-summary-syn-nest-a-1200'));
+      await clickSidebarInFront(page.getByTestId('anchor-interval-delete-syn-nest-a-1200'));
     },
   },
   {

@@ -82,7 +82,7 @@ export interface AnchorIntervalEditDispatch {
    */
   describeIntervalChange?(
     intents: readonly IntervalBoundaryIntent[],
-  ): { readonly before: TimeInterval; readonly after: TimeInterval } | null;
+  ): { readonly before: TimeInterval; readonly after: TimeInterval; readonly series: AnchorSeries } | null;
 }
 
 /**

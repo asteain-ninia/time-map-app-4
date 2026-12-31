@@ -1,7 +1,7 @@
 // 表示の絞り込みと強調が、描画・当たり判定・一覧・メニューまで通っていることを実アプリで確かめる。描画の件数は
 // 地図と同じ処理を通る `window.__E2E__` の値で見るので、設定が描画まで届かなければ変わらない。
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 import {
   addInputLayerBox,
@@ -15,17 +15,7 @@ import {
   squareCorners,
   openDisplayFilter,
 } from './helpers';
-import { drawnFeatureCount, drawnFeatureFills, waitForE2EHook } from './map-observations';
-
-/** アクティブな地物の頂点の印の数（非表示か未選択なら 0）。 */
-async function readVertexHandleCount(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getVertexHandlePositions?: () => readonly unknown[] };
-    }).__E2E__;
-    return e2e?.getVertexHandlePositions ? e2e.getVertexHandlePositions().length : -1;
-  });
-}
+import { drawnFeatureCount, drawnFeatureFills, vertexPositionCount, waitForE2EHook } from './map-observations';
 
 test.describe('FR-113 — 表示制御フィルタの全結線', () => {
   test('面オフ→描画数減→オン復活 / 右クリック非表示→選択不可→全て再表示 / 不透明度', async () => {
@@ -68,7 +58,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       // 隠す前は「頂点」で印が出る（隠したあとと比べる）。
       await page.mouse.click(cx, cy);
       await page.getByTestId('tool-edit.vertex').click();
-      await expect.poll(async () => readVertexHandleCount(page)).toBeGreaterThan(0);
+      await expect.poll(async () => vertexPositionCount(page, true)).toBeGreaterThan(0);
       await page.getByTestId('tool-edit.select').click();
       await page.mouse.click(cx, cy, { button: 'right' });
       const menu = page.getByTestId('context-menu');
@@ -94,7 +84,7 @@ test.describe('FR-113 — 表示制御フィルタの全結線', () => {
       // ツールなので、選んでから確かめる。
       await page.getByTestId('tool-edit.vertex').click();
       await expect(page.getByTestId('tool-edit.vertex')).toHaveAttribute('aria-pressed', 'true');
-      await expect.poll(async () => readVertexHandleCount(page)).toBe(0);
+      await expect.poll(async () => vertexPositionCount(page, true)).toBe(0);
       await page.getByTestId('tool-edit.select').click();
 
       await page.mouse.click(cx + 300, cy); // 空き地を押す

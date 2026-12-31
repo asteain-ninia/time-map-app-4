@@ -48,7 +48,7 @@ async function faceSelectedInEditMode(page: Page): Promise<{ faceId: string; cx:
   return { faceId, cx, cy };
 }
 
-test.describe('増分 2 — 編集時刻は「いま見ている年」に効く', () => {
+test.describe('編集時刻は「いま見ている年」に効く', () => {
   test('1200 年で名前を直すと錨が 1 本 → 2 本になり、0 年へ戻すと元の名前が出る', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();

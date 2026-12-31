@@ -23,7 +23,7 @@
 | `derle-world-full.gimoza` | フル解像度。**正準データ** | しない |
 | `derle-world.gimoza` | 間引き版。ベンチ・軽量編集用 | しない |
 | `derle-world-full-2026-08-16.gimoza` / `derle-world-2026-08-16.gimoza` | 新しいパイプラインで作り直したもの。**上の 2 つは上書きしていない**（アプリで編集している可能性があるため）。中身を確かめて問題なければ差し替える | しない |
-| `derle-world-full-2026-12-29.gimoza` / `derle-world-2026-12-29.gimoza` | 正本出界図.af から作ったもの（フル版 / 間引き版 16500）。地物 772（2026-08-16 版は 775）。試験はまだ 2026-08-16 版を読む | しない |
+| `derle-world-full-2026-12-29.gimoza` / `derle-world-2026-12-29.gimoza` | 正本出界図.af から作ったもの（フル版 / 間引き版 16500）。地物 772（2026-08-16 版は 775）。実データの試験が読む版（名前は `src/test-support/real-data-files.ts`） | しない |
 | `compare-ids-2026-08-16-to-2026-12-29.json` | 2026-08-16 版の id から 2026-12-29 版の id への対応表。変わるものだけを載せる。値が `null` のものは、対応する面が無い | しない |
 | `world-rect.json` | SVG 内の世界矩形（座標変換の値。現在は visualizer が SVG から直読するため参照用） | する |
 | `borders.json` / `borders-states.json` | 旧パイプラインの中間データ（2026-08-09 の抽出結果。再生成には不要） | しない |
@@ -74,7 +74,7 @@ node derle-import/tools/rebuild.mjs --svg=<出力.svg> --out=<名前>.gimoza
 作らないため、集約 3 つに 1 件ずつ出る。アプリは開くときに自動でそろえる）:
 
 ```
-npx vite-node derle-import/tools/diagnose-consistency.ts derle-world-full-2026-08-16.gimoza
+npx vite-node derle-import/tools/diagnose-consistency.ts derle-world-full-2026-12-29.gimoza
 ```
 
 実データベンチ:
@@ -86,7 +86,7 @@ DERLE_TMAP_DIR=e:/WORKSPACE/time-map-app-4/derle-import npx vitest run src/ui/ma
 階層が正しく組めているかは次で確認する（フル版と間引き版で集約 3・子の数が一致すること）:
 
 ```
-node derle-import/tools/inspect-hierarchy.mjs derle-import/derle-world-full-2026-08-16.gimoza derle-import/derle-world-2026-08-16.gimoza
+node derle-import/tools/inspect-hierarchy.mjs derle-import/derle-world-full-2026-12-29.gimoza derle-import/derle-world-2026-12-29.gimoza
 ```
 
 このツールは「履歴の数」と「地物の数」を別々に出す。集約の子は親のスナップショットにも入るので、
