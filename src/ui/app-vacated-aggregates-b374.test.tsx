@@ -544,6 +544,7 @@ describe('上位領域と直轄領の記録を一緒に片付ける（所有者�
     await app.click('interval-save-impact-confirm');
     const after = rootOf(app);
     expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedWhole('国 P', true));
+    expect(app.text('statusbar-result').split('国 P')).toHaveLength(2);
     expect(hasRecord(after, 'P')).toBe(false);
     // 直轄領は、Q の下へ移った 1250 年からの記録だけが残る。州とほかの国の記録は変わらない。
     expect(recordOf(after, 'd')?.series.entries).toEqual([recordOf(before, 'd')!.series.entries[1]]);
@@ -554,6 +555,32 @@ describe('上位領域と直轄領の記録を一緒に片付ける（所有者�
     expect([1100, 1260, 1300].map((year) => featureByIdAt(after, y(year), fid('c'))?.parentId)).toEqual([undefined, undefined, fid('Q')]);
     expect(never(after)).toEqual([]);
     expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+    expect(checkBeforeSave(after, CAL)).toEqual([]);
+    await undoRedo(app, before);
+    await saveAndReopen(bench);
+  });
+});
+
+describe('すべての年からの削除', () => {
+  it('最後の下位領域を削除すると、国の記録と直轄領の存在しない年の記録も消えることを、確認で言う', async () => {
+    const bench = await opened(endingWorld('leaf', 'domain'), 1100, 'p');
+    const { app } = bench;
+    const before = rootOf(app);
+    act(() => { fireEvent.click(screen.getByTestId('delete-feature').querySelector('button')!); });
+    await app.flush();
+    expect(app.text('delete-impact-auto')).toContain(PROPERTY_STRINGS.impactAutoRemoved(1, '国 q'));
+    expect(app.text('delete-impact-auto')).toContain(PROPERTY_STRINGS.impactAutoRemovedDomainRecords('国 q', '1000年から1050年まで'));
+    await app.click('delete-impact-cancel');
+    expect(rootOf(app)).toBe(before);
+
+    act(() => { fireEvent.click(screen.getByTestId('delete-feature').querySelector('button')!); });
+    await app.flush();
+    await app.click('delete-impact-confirm');
+    await waitFor(() => expect(rootOf(app)).not.toBe(before));
+    const after = rootOf(app);
+    expect(['p', 'q', 'd'].map((id) => hasRecord(after, id))).toEqual([false, false, false]);
+    expect(recordOf(after, 'w')).toEqual(recordOf(before, 'w'));
+    expect(never(after)).toEqual([]);
     expect(checkBeforeSave(after, CAL)).toEqual([]);
     await undoRedo(app, before);
     await saveAndReopen(bench);
