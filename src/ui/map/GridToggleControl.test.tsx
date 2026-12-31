@@ -1,13 +1,13 @@
 // FR-13 グリッド ON/OFF — the 上部バー グリッド表示 toggle (component operation test, jsdom).
 //
-// **このトグルは保存ファイルに書かない**（2026-09-04 の再修正）。書くのは
+// **このトグルは保存ファイルに書かない**。書くのは
 // セッション限りの上書き `gridVisibleOverride` だけで、`projectSettings.gridVisible`
 // （＝`.gimoza` に入る既定値）は動かさず、未保存の印も立てない。
 //
-// 一度は「実体がプロジェクト設定の書き換えだから読むだけでは押させない」としたが、
-// **起動直後は常に読むだけ**なので、開いて眺めるだけの人がグリッドを一度も消せなく
-// なった（所有者の裁定「読むだけ＝選べる・**読める**・直せない」の「読める」を損ねる）。
-// 保存される既定値を変えられるのは設定ダイアログだけで、そちらは従来どおり編集の権限を
+// 「読むだけ」でも押せる。**起動直後は常に読むだけ**なので、ここで押させないと、
+// 開いて眺めるだけの人がグリッドを一度も消せなくなる（「読むだけ＝選べる・**読める**・
+// 直せない」の「読める」を損ねる）。
+// 保存される既定値を変えられるのは設定ダイアログだけで、そちらは編集の権限を
 // 要る（その編集可否の判定は `ui/shell/view-only-gate.test.tsx` の表が受け持つ）。
 //
 // aria-pressed は **実効値**（上書きがあればそれ、無ければ設定）を映す。描画側
@@ -56,7 +56,7 @@ describe('GridToggleControl (FR-13 上部バー グリッド表示トグル)', (
     expect(btn).toHaveAttribute('aria-pressed', 'false');
     // セッション限りの上書きだけが動く。
     expect(store.getState().gridVisibleOverride).toBe(false);
-    // 保存される既定値は動かない。未保存の印も立たない（ここが再修正の要点）。
+    // 保存される既定値は動かない。未保存の印も立たない。
     expect(store.getState().projectSettings.gridVisible).toBe(true);
     expect(store.getState().projectDirty).toBe(false);
 

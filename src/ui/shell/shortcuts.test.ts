@@ -219,7 +219,7 @@ describe('dispatchChord gating (受け入れ基準 7 / 9)', () => {
   });
 });
 
-// 増分 2 の手直し A5 — 鍵盤から断られたときも理由が出せること（バグ狩り #2 / 反証 F5）。
+// 鍵盤から断られたときも理由が出せること。
 describe('dispatchChord — 断った理由をコマンドの持ち主へ伝える', () => {
   const keymap = buildDefaultKeymap();
 

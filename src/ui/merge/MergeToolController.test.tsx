@@ -1,4 +1,4 @@
-// U30 — CROSS-LAYER INTEGRATION test (bughunt3: merge-no-reduction 回帰防止).
+// U30 — CROSS-LAYER INTEGRATION test (merge-no-reduction).
 //
 // 結合の道具・束ね・確定の結線のどれかが切れると、押しても地物の数が減らない（教訓 5.7）。
 // それを UI から最後まで通して見張る。
@@ -238,7 +238,7 @@ function mountMerge(
   // 渡す（このツールは自身で持たず、対象欄だけを追加する）。
   const optionBar = new OptionBarStore();
 
-  // **増分 5d: 確定の列はオプションバーの確定欄に出る**（地図の上には無い）。
+  // **確定の列はオプションバーの確定欄に出る**（地図の上には無い）。
   // 帯そのものを一緒に載せないと確定ボタンが DOM に現れない ―― 検査の都合ではなく、
   // **実物がそうなっている**ということである。
   const utils = render(
@@ -363,9 +363,9 @@ describe('MergeToolController — 結合 actually merges (bughunt3 merge-no-redu
 
 // --- B135: 存在の正本は錨。飾りの開始年／終了年で確定を止めず、止めるときは理由を言う ---
 //
-// 実機の欠陥（2026-11-01 の探索）: 3000 年に国を分けると新しい片の飾りの年は 3000 / 3000 に
-// なる。3200 年へ動いて片どうしを結ぼうとすると、対象数は 2 なのに［結合を確定］が押せず、
-// 案内も変わらなかった。前提の判定が錨ではなく飾りの年を読んでいた。ここの材料
+// 3000 年に国を分けると新しい片の飾りの年は 3000 / 3000 になる。3200 年へ動いて
+// 片どうしを結ぼうとしたとき、前提の判定が錨ではなく飾りの年を読むと、対象数は 2 なのに
+// ［結合を確定］が押せず、案内も変わらなくなる。ここの材料
 // （`rectLeaf`）は飾りの年が 1000 / 1000 で錨が 1000 年から続く ―― 片と同じ形である。
 
 /** 1000 年に始まる 2 面のうち、leaf-b だけ 1100 年で終わる（錨の終わり）。 */
@@ -512,7 +512,7 @@ describe('MergeToolController — キャンセルはツール選択も解除し�
     // The toolbar's aria-pressed mirrors `activeTool`; it must NOT stay pressed.
     expect(h.store.getState().activeTool).toBeNull();
 
-    // 実機 repro: the user pressed the SAME button again and nothing happened.
+    // Pressing the SAME button again must bring the tool back.
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditMerge));
     expect(screen.getByTestId('merge-tool')).toBeInTheDocument();
     expect(screen.getByTestId('merge-target-count').textContent).toBe('0');
@@ -589,7 +589,7 @@ describe('MergeToolController bughunt-review: Ctrl+Z does NOT leak through the m
 
     // Mirror the App.tsx host wiring: hold the merge-drawing flag, thread it as
     // `suspended` into AppShell, and feed the controller's onDrawingChange back into it.
-    // **増分 5d: 確定の列はオプションバーの確定欄に出る**ので、シェルの
+    // **確定の列はオプションバーの確定欄に出る**ので、シェルの
     // `optionBar` スロットへ帯を載せる（本番の合成ルートと同じ形）。
     const optionBar = new OptionBarStore();
     function Host(): JSX.Element {
@@ -652,7 +652,7 @@ describe('MergeToolController bughunt-review: Ctrl+Z does NOT leak through the m
   });
 });
 
-// バグハント第11波 #6 — the merge controller's OWN window keydown listener (Escape, live
+// The merge controller's OWN window keydown listener (Escape, live
 // while Selecting) MUST honour the SAME focus guard the global dispatcher does (教訓 5.13
 // single predicate). The timeline year field / sidebar inputs are live even while merge
 // targets are being picked; an Escape with a text input focused must edit the TEXT
@@ -687,7 +687,7 @@ describe('MergeToolController — バグハント第11波 (#6): focus guard on t
     input.remove();
   });
 
-  // 増分 5 の手直し B1: Escape は道具を終了せず、**対象を全部外す** ―― 結合ツールは対象の
+  // Escape は道具を終了せず、**対象を全部外す** ―― 結合ツールは対象の
   // 集合そのものが下書きなので、戻る段階は 1 段しか無い（設計書 §D.4）。
   it('Escape from a NON-editable focus still clears the merge targets (no regression)', () => {
     const h = mountMerge();
@@ -740,9 +740,9 @@ describe('MergeToolController — 和が消した頂点を挿し直し、横長�
 
 // --- オプションバーの対象欄 (設計書 §C.4) ------------------------------------
 //
-// 実機の欠陥（増分 4）: 「結ぶ」を構えると、地物を選んでもオプションバーの対象欄が
-// 「（未選択）」のままだった。この道具は自前の選択（`targetIds`）を持ち、セッションの
-// `activeFeature` を書かないので、帯を持っている `ToolOptionBar` からは見えない。だから
+// 「結ぶ」を構えたとき、オプションバーの対象欄は選んだ地物を映さなければならない。
+// この道具は自前の選択（`targetIds`）を持ち、セッションの `activeFeature` を書かないので、
+// 帯を持っている `ToolOptionBar` からは見えない。だから
 // **この道具が自分で対象欄へ押し込む**。結合は **複数** を相手にするので、何件選んだのかが
 // 読める文にする（1 件なら名前だけ、2 件以上なら「◯◯ ほか N 件」）。
 
@@ -788,7 +788,7 @@ describe('MergeToolController — オプションバーの対象欄（設計書 
     expect(h.optionBar.get().target.name).toBeNull();
 
     clickInput(1, 1); // leaf-a
-    // 段階表示は「手順 1/2」（増分 5 の手直し B3 / 設計書 §C.4）。「2 件中 1 件」と
+    // 段階表示は「手順 1/2」（設計書 §C.4）。「2 件中 1 件」と
     // 誤読されないよう「手順」の 2 文字を含む。
     expect(h.optionBar.get().target).toEqual({
       stage: MERGE_STRINGS.stage(1),
