@@ -647,7 +647,8 @@ const SETTLE_LIMIT = 16;
  * - ライブラリが例外を投げる → 重なる所の近くを原点にして、格子の整数で計算する。だめなら原点を
  *   変える。
  *
- * 分割と穴あけでは使わない。交点に新しい頂点ができ、もう片方の面と合わなくなる。
+ * 分割と穴あけでは、これだけを使わない。交点に新しい頂点ができ、もう片方の面と合わなくなる。
+ * 内側と外側を一緒に組み直す {@link settledCut} を使う。
  */
 export function settledIntersection(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   const direct = intersection(a, b);
@@ -655,9 +656,8 @@ export function settledIntersection(a: GeoMultiPolygon, b: GeoMultiPolygon): Boo
 }
 
 /**
- * 差（A − B）を、格子の整数で計算し直す。{@link difference} が拒否したか、面積が合わないときに、
- * 重なりを削る計算だけが使う。ライブラリが「何も引かない」結果を返すこともあるので、呼び出し側は
- * 面積を必ず確かめる。
+ * 差（A − B）を、格子の整数で計算し直す。{@link difference} が拒否したか、面積が合わないときに
+ * 使う。ライブラリが「何も引かない」結果を返すこともあるので、呼び出し側は面積を必ず確かめる。
  */
 export function settledDifference(a: GeoMultiPolygon, b: GeoMultiPolygon): BooleanOpResult {
   return settle(BOOLEAN_OP.Difference, a, b);

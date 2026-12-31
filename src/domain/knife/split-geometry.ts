@@ -1105,6 +1105,8 @@ interface CornerBeside {
   readonly t: number;
   /** この頂点から 4 目盛り以内に置いた点ごとの、頂点と点の組のキー。 */
   readonly placed: readonly string[];
+  /** 切り口が、置いた点そのものになるか。 */
+  readonly cutsAtPlaced: boolean;
 }
 
 /**
@@ -1116,8 +1118,9 @@ interface CornerBeside {
  * 利用者が置いた点は動かさない。置いた点から 4 目盛り以内の頂点には、線がその頂点から出る辺を
  * 頂点から {@link RING_SPOT_TOLERANCE} 以内で横切るときだけ寄せる。そばを通るだけの線まで
  * 寄せると、置いた点の両側で同じ頂点を通り、線が往復して分けられない。置いた点の両側で同じ頂点の
- * そばを横切る線（角の先を 1〜2 目盛りだけ出入りする線）も、同じ理由でそのままにする。面の辺に
- * 沿う線（辺の両端がどちらも近い）も、そのままにする。
+ * そばを横切る線（角の先を 1〜2 目盛りだけ出入りする線）も、同じ理由でそのままにする。丸めた
+ * 切り口が置いた点そのものになる線は、置いた点で切る。寄せると、置いた点が切り口の 1 目盛り隣の
+ * 頂点として残る。面の辺に沿う線（辺の両端がどちらも近い）も、そのままにする。
  */
 function throughCorners(target: Feature, store: VertexStore, line: KnifeLine): KnifeLine {
   if (target.kind !== FEATURE_KIND.Leaf || circlingCut(line) !== null) return line;
@@ -1136,11 +1139,13 @@ function throughCorners(target: Feature, store: VertexStore, line: KnifeLine): K
     };
     // 切る計算は、線の点を目盛りに丸めてから行う（{@link snapCutLine}）。
     const [cutFrom, cutTo] = [quantizeCoordinate(a), quantizeCoordinate(b)];
-    const crossesBeside = (at: WorldCoordinate, others: readonly (WorldCoordinate | undefined)[]): boolean =>
-      others.some((other) => {
-        if (other === undefined) return false;
+    /** 頂点 `at` から出る辺を、頂点から {@link RING_SPOT_TOLERANCE} 以内で横切る所の、丸めた切り口。 */
+    const cutsBeside = (at: WorldCoordinate, others: readonly (WorldCoordinate | undefined)[]): WorldCoordinate[] =>
+      others.flatMap((other) => {
+        if (other === undefined) return [];
         const hit = segmentsIntersect(cutFrom, cutTo, at, createCoordinate(anchorLonToRef(other.lon, at.lon), other.lat));
-        return hit.relation === SEGMENT_RELATION.Proper && hit.point !== undefined && within(apart2(hit.point, at));
+        return hit.relation === SEGMENT_RELATION.Proper && hit.point !== undefined && within(apart2(hit.point, at))
+          ? [quantizeCoordinate(hit.point)] : [];
       });
     return rings.flatMap((ring, r) => {
       const near = ring.map(beside);
@@ -1148,7 +1153,10 @@ function throughCorners(target: Feature, store: VertexStore, line: KnifeLine): K
         const after = (i + 1) % near.length;
         if (it === undefined || near.at(i - 1) !== undefined || near[after] !== undefined) return [];
         const placed = [a, b].flatMap((p, k) => (within(apart2(p, it.at) / 4) ? [`${String(r)}/${String(i)}/${String((from + k) % line.points.length)}`] : []));
-        return placed.length > 0 && !crossesBeside(it.at, [ring.at(i - 1), ring[after]]) ? [] : [{ ...it, placed }];
+        if (placed.length === 0) return [{ ...it, placed, cutsAtPlaced: false }];
+        const cuts = cutsBeside(it.at, [ring.at(i - 1), ring[after]]);
+        const cutsAtPlaced = cuts.every((cut) => coordinatesEqual(cut, cutFrom) || coordinatesEqual(cut, cutTo));
+        return cuts.length === 0 ? [] : [{ ...it, placed, cutsAtPlaced }];
       });
     }).sort((p, q) => p.t - q.t);
   };
@@ -1158,7 +1166,7 @@ function throughCorners(target: Feature, store: VertexStore, line: KnifeLine): K
   const uses = new Map<string, number>();
   for (const key of between.flat().flatMap(({ placed }) => placed)) uses.set(key, (uses.get(key) ?? 0) + 1);
   const points = line.points.flatMap((p, i) =>
-    [p, ...between[i]!.filter(({ placed }) => placed.every((key) => uses.get(key) === 1)).map(({ at }) => at)]);
+    [p, ...between[i]!.filter(({ placed, cutsAtPlaced }) => !cutsAtPlaced && placed.every((key) => uses.get(key) === 1)).map(({ at }) => at)]);
   return points.length === line.points.length ? line : { ...line, points };
 }
 

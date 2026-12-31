@@ -117,6 +117,16 @@ describe('頂点を通す線', () => {
     expect(below).not.toContain('5,5');
   });
 
+  it('丸めた切り口が置いた点そのものになる線は、頂点を通さず、置いた点で切る', () => {
+    // 置いた点は、角 (10,0) から 1 目盛りずつ入った面の中にある。そこから東へ出る線は、斜めの辺を置いた点の
+    // 0.3 目盛り隣で横切る。
+    const slanted: readonly Point[] = [[0, 0], [10, 0], [3, 10], [0, 10]];
+    const pieces = piecesOf(slanted, [[-1, 5], [9.9999999, 0.0000001], [11, 0.0000001]]);
+    const upper = pieces.find((piece) => piece.includes('0,10'))!;
+    expect(upper).toContain('9.9999999,1e-7');
+    expect(upper).not.toContain('10,0');
+  });
+
   it('置いた点の両側で同じ頂点のすぐ横を横切る線は、頂点を通さない', () => {
     // 置いた点は、へこみの中（面の外）にある。両側で寄せると、線が頂点と置いた点の間を往復する。
     const points = piecesThrough([5, 5.0000001]).flat();
