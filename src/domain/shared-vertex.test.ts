@@ -205,8 +205,8 @@ describe('reverse index', () => {
     );
   });
 
-  // バグハント3 回帰: referencesOf(state, vid) rebuilt buildReverseIndex() from scratch on
-  // every call. With a supplied index it must not scan the containers at all.
+  // referencesOf(state, vid) must not rebuild buildReverseIndex() from scratch
+  // on every call. With a supplied index it must not scan the containers at all.
   it('referencesOf with a supplied index does not scan the containers', () => {
     const base = baseline();
     const index = buildReverseIndex(base);

@@ -79,7 +79,7 @@ describe('sort-and-sweep enumeration is result-equivalent to the naive all-pairs
 
   it('sharesEdgeOnSameSide(sweep) === naive reference for random ring pairs', () => {
     const naive = (a: GeoRing, b: GeoRing): boolean => {
-      // Reference: the pre-sweep all-pairs Collinear scan (winding logic identical).
+      // Reference: the naive all-pairs Collinear scan (winding logic identical).
       const areaX2 = (r: GeoRing): number => {
         let acc = 0;
         for (let i = 0; i < r.length; i += 1) {
@@ -206,9 +206,9 @@ describe('性能スモーク — 10万頂点で固まらない (Codex MED 再発
     const violations = checkMultiPolygonInvariants([[ring as unknown as GeoRing]]);
     const elapsedMs = Date.now() - started;
     expect(violations).toEqual([]);
-    // The old all-pairs scan was ~5×10^9 pair visits here (minutes). The sweep
+    // An all-pairs scan would be ~5×10^9 pair visits here (minutes). The sweep
     // finishes in well under this bound on any dev machine; the generous limit
-    // keeps CI-noise flake out while still catching an O(n²) regression cold.
+    // keeps CI-noise flake out while still catching an O(n²) blow-up cold.
     expect(elapsedMs).toBeLessThan(30_000);
   });
 });

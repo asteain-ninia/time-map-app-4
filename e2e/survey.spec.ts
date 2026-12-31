@@ -8,8 +8,8 @@
 //   - 測量 ON → 2 clicks → BOTH distances (正距円筒 + 大円) and BOTH coordinate
 //     forms (度分秒 + 十進) are displayed (FR-14 / FR-16);
 //   - 測量 OFF keeps the confirmed line DRAWN (FR-15 — the named U37 §6 pitfall:
-//     解除はドラフトのみ破棄) — this is exactly the regression a shared
-//     tool-overlay slot would break silently (仕様書 §3);
+//     解除はドラフトのみ破棄) — a shared tool-overlay slot would break this
+//     silently (仕様書 §3);
 //   - Escape / a mode switch discard the DRAFT ONLY (確定線は残る);
 //   - クリア erases every line (the ONLY line-emptying path);
 //   - a world-seam pair (+179° ↔ −179°) measures the SHORT way round (~2°), not
@@ -215,7 +215,7 @@ test.describe('U37 — 測量モード結線 (FR-14 / FR-15 / FR-16)', () => {
       await expect(page.getByTestId('context-menu')).toHaveCount(0);
       await expect(page.getByTestId('survey-input-layer')).toBeVisible();
 
-      // NATIVE suppression (F2 regression lock): a contextmenu event dispatched at
+      // NATIVE suppression (F2): a contextmenu event dispatched at
       // the survey BRIDGE is default-prevented by its own handler (the real click's
       // contextmenu lands on the just-opened menu element, so the bridge handler is
       // asserted directly — dispatchEvent returns false iff preventDefault ran).

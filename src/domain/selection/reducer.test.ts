@@ -57,7 +57,7 @@ describe('active feature (FR-79)', () => {
   it('an edge-handle press leaves selection/active UNCHANGED (FR-87: EdgeAdd start, not a selection change)', () => {
     // The edge handle exists only for the already-active feature; pressing it begins
     // an add-a-vertex gesture (EDIT_TOOL.EdgeAdd, owned by U24), NOT a re-selection or
-    // clear (教訓 5.9). Contract-pins the reducer's HIT_KIND.Edge arm against regression.
+    // clear (教訓 5.9). Contract-pins the reducer's HIT_KIND.Edge arm.
     const start = withVertexSet(
       withActiveFeature(EMPTY_SELECTION, fid('A')),
       fid('A'),

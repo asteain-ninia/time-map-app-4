@@ -51,7 +51,7 @@ test('［表示］の板で、種別の行の名前とボタンが板の幅の�
     const panel = page.getByTestId('option-display-panel');
     await expect(page.getByTestId('display-filter')).toBeVisible();
     await expect(page.getByTestId(`display-filter-label-row-${LONG_KIND}`)).toBeVisible();
-    // 記録用の写真（直す前の赤の回でも撮れるよう、確かめより先に撮る）。
+    // 記録用の写真（失敗する回でも撮れるよう、確かめより先に撮る）。
     await page.screenshot({ path: resolve(shotDir, 'display-kind-rows-fit.png') });
 
     const measured = await panel.evaluate((el) => {

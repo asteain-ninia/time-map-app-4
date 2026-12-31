@@ -279,7 +279,7 @@ describe('validateGeometry (FR-25 / FR-21): enclave non-overlap', () => {
     // Two enclaves with the SAME square boundary. Every edge pair is Collinear and
     // every vertex lies on the other's boundary, so the proper-crossing and
     // strictly-Inside probes miss the overlap; the boundary-coincident-same-side
-    // check must catch this duplicate (第5次バグハント: false-negative fix).
+    // check must catch this duplicate (a false negative otherwise).
     const store = storeFrom({
       ...squareCoords('a', 0, 0, 40),
       ...squareCoords('b', 0, 0, 40), // identical square, different vertex ids
@@ -366,17 +366,17 @@ describe('validateGeometry (FR-25 / R3): seam-crossing rings (U05 unwrap)', () =
 });
 
 describe('validateGeometry (FR-25 / R3): seam-crossing pairs with MISMATCHED anchors', () => {
-  // Regression for the latent per-ring-unwrap bug: resolveRing unwraps each ring
-  // to its OWN first vertex, so two seam-crossing rings whose vertex lists START
-  // on opposite seam sides previously landed ~360° apart and were misjudged.
-  // The pair must be aligned into a shared world turn before comparison (alignRingTo).
+  // resolveRing unwraps each ring to its OWN first vertex, so two seam-crossing
+  // rings whose vertex lists START on opposite seam sides would land ~360°
+  // apart and be misjudged. The pair must be aligned into a shared world turn
+  // before comparison (alignRingTo).
 
   it('contains a seam-crossing hole whose vertex list starts on the OPPOSITE seam side', () => {
     // Parent spans lon 170..190 (crosses seam), listed starting at the +170 side.
     // Hole spans 175..185 (fully inside), but listed starting at the -185 (i.e.
     // -175 representative) side — the opposite seam side from the parent's first
     // vertex. Geometry is identical to the passing seam test; only the ORDER
-    // differs, which used to flip the result to a spurious HoleNotContained.
+    // differs, which must not flip the result to a spurious HoleNotContained.
     const store = storeFrom({
       t0: [170, 0],
       t1: [-170, 0], // 190°

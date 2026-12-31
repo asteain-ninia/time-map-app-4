@@ -93,7 +93,7 @@ test.describe('HB-3: 右サイドバーにプロパティ/地物/イベントパ
       const sidebar = page.getByTestId('sidebar');
       await expect(sidebar).toBeVisible();
       // Baseline-compare the empty sidebar region (tabs + guidance). A blank /
-      // unstyled sidebar (the HB-3 regression) would differ from this baseline.
+      // unstyled sidebar (HB-3) would differ from this baseline.
       await expect(sidebar).toHaveScreenshot('sidebar-empty.png', {
         maxDiffPixelRatio: 0.02,
       });

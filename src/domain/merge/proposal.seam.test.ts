@@ -126,7 +126,7 @@ describe('U30 結合 — 世界シーム整列', () => {
     const proposal = merge([a, b]);
     // Aligned union joins the seam-adjacent rectangles into a SINGLE territory.
     // Without alignment they land ~360° apart and the union yields two disjoint
-    // territory rings (the regression this fixes).
+    // territory rings.
     expect(territoryRingCount(proposal.nextFeatures, proposal.resultFeatureId)).toBe(1);
   });
 
