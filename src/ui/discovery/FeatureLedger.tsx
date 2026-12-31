@@ -20,6 +20,8 @@ import { idToString, type FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import type { TimePoint } from '../../domain/time/time-point';
 import { getCalendar } from '../../domain/time/calendar';
+import { compare } from '../../domain/time/normalized';
+import { selectActiveFeature } from '../../domain/selection';
 import { deferredIntentStillCurrent } from '../shell/deferred-intent';
 import type { StatusMessageStore } from '../shell/status-message';
 import { DEFERRED_INTENT_CHANGED, SIDEBAR_CONTENT_STRINGS } from '../shell/strings';
@@ -1357,10 +1359,17 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                         // 年を先に動かし、選択と視点はその続きとして渡す。下書きの確認で年が
                         // 止まったら、どちらも動かない。時間軸の範囲の外の年なら、年は動かさず
                         // 選ぶだけにする。
+                        const sameTime = compare(store.getState().currentTime, row.start,
+                          getCalendar(getRoot().settings.calendarId)) === 0;
+                        const selectAfterApproval = (focus: boolean): void => {
+                          const live = store.getState();
+                          live.requestSelection(selectActiveFeature(live.selection, row.featureId),
+                            focus ? () => onFocusFeatureCamera?.(row.featureId) : undefined);
+                        };
                         moveToHistoryRow(
                           row.start,
-                          () => selectFeature(row.featureId),
-                          () => store.getState().setActiveFeature(row.featureId),
+                          () => sameTime ? selectAfterApproval(true) : selectFeature(row.featureId),
+                          () => selectAfterApproval(false),
                         );
                       }}
                     >

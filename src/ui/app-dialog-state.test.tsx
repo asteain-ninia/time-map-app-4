@@ -1119,7 +1119,7 @@ describe('B583: 年の欄から年を移した後の打鍵', () => {
     expect(app.text('add-vertex-count')).toBe('2');
   });
 
-  // 右サイドバーの確認は、年が移ってから出る（［元の場所に戻る］は元の年へ移り直す）。
+  // 右サイドバーの確認は、年が動く前に出る。どちらの答えも年の入力欄へ焦点は戻さない。
   it.each([
     ['draft-discard-confirm-confirm', 1200],
     ['draft-discard-confirm-cancel', 1150],
@@ -1128,6 +1128,7 @@ describe('B583: 年の欄から年を移した後の打鍵', () => {
     await startEditing(app, 1150, 'a');
     await draftName(app);
     await enterYear(app, '1200');
+    expect(app.store.getState().currentTime.year).toBe(1150);
     await app.click(answer);
     expect(app.store.getState().currentTime.year).toBe(year);
     expect(yearField()).not.toHaveFocus();

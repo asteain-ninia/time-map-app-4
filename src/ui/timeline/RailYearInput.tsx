@@ -33,10 +33,9 @@ export function RailYearInput(props: RailYearInputProps): JSX.Element {
   }, [focusYearSignal]);
 
   const confirmYear = (): void => {
-    confirm(() => {
-      // 欄に残ると、続けて押したショートカットの文字が年の欄に入る。
-      yearRef.current?.blur();
-    });
+    // 正しい移動要求なら、確認が出る前に欄から離れる。板が閉じた後のキーも地図へ渡す。
+    // 読めない文字や範囲外なら、打ち直せるようにそのまま残す。
+    if (confirm(() => { yearRef.current?.blur(); })) yearRef.current?.blur();
   };
 
   return (

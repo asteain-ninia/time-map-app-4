@@ -24,7 +24,7 @@ import { decideEditPlan, EDIT_PLAN_STRINGS } from '../property/edit-plan';
 import { absenceKindOf, existenceStatusAt } from '../property/existence-status';
 import { COMMAND_ID, type CommandRegistry } from '../shell/commands';
 import { moveTrailerKey, stageDraftDiscardMoveTrailer, type StatusMessageStore } from '../shell/status-message';
-import { TIME_CHANGE_SOURCE, type MoveTime, type SessionStore, type TimeChangeSource } from '../state/store';
+import { TIME_CHANGE_SOURCE, type MoveTime, type SessionStore, type TimeChangeSource, type TimeMoveOptions } from '../state/store';
 import { nextAnchorIndex, previousAnchorIndex, type LaneLabel } from '../time/anchor-lane';
 import { railFoldOf, type RailFoldLevel } from '../time/rail-fold';
 import { viewMaxTime, viewMinTime, viewSpanDays } from '../time/timebar';
@@ -256,11 +256,11 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
    * 動く。
    */
   const moveAnnounced = useCallback(
-    (point: TimePoint, andThen?: () => void, source?: TimeChangeSource): void => {
+    (point: TimePoint, andThen?: () => void, source?: TimeChangeSource, options?: TimeMoveOptions): void => {
       t.jumpToTime(point, source, () => {
         andThen?.();
         announceMove(point);
-      });
+      }, options);
     },
     [t, announceMove],
   );
@@ -341,13 +341,13 @@ export function Timeline<S>(props: TimelineProps<S>): JSX.Element {
   );
 
   const jumpYear = useCallback(
-    (point: TimePoint, onMoved: () => void): string | null => {
+    (point: TimePoint, onMoved: () => void, onNavigationKept: () => void): string | null => {
       const message = t.outOfRangeMessage(point);
       if (message !== null) {
         refuse(message);
         return message;
       }
-      moveAnnounced(point, onMoved);
+      moveAnnounced(point, onMoved, TIME_CHANGE_SOURCE.NumericJump, { onNavigationKept });
       return null;
     },
     [t, refuse, moveAnnounced],

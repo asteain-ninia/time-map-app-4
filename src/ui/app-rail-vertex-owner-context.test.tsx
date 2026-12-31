@@ -245,8 +245,8 @@ describe('時間軸の開始年編集', () => {
     act(() => fireEvent.change(nameInput(), { target: { value: '乙の未保存入力' } }));
     await choose(app, await menu(app, 0, 'changeAnchorStart'));
     expect(app.has('draft-discard-confirm')).toBe(true);
-    expect(app.store.getState().currentTime.year).toBe(1000);
-    expect(app.store.getState().selection.activeFeature).toBeNull();
+    expect(app.store.getState().currentTime.year).toBe(1600);
+    expect(app.store.getState().selection).toEqual(selection);
     expect(app.has('anchor-interval-start-anchor-b-0-year')).toBe(false);
     expect(app.store.getState().domain).toBe(before);
     await app.click(discard ? 'draft-discard-confirm-confirm' : 'draft-discard-confirm-cancel');
@@ -289,7 +289,7 @@ describe('時間軸の開始年編集', () => {
     expect(newer.vertexOwner).toBe('c');
     await app.click('draft-discard-confirm-confirm');
     expect(app.store.getState().selection).toEqual(newer);
-    expect(app.store.getState().currentTime.year).toBe(1000);
+    expect(app.store.getState().currentTime.year).toBe(1600);
     expect(app.has('anchor-interval-start-anchor-b-0-year')).toBe(false);
     expect(app.text('statusbar-result')).toContain(DEFERRED_INTENT_CHANGED);
     expect(app.store.getState().domain).toBe(before);
