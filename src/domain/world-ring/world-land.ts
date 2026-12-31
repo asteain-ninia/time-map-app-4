@@ -9,18 +9,19 @@ import { finishProcessSteps } from '../finish-steps';
 import { gridInteriorParameter } from '../geo/grid-edge';
 import { anchorLonToRef, commonLonFrame, LONGITUDE_PERIOD } from '../geo/seam';
 import { BOOLEAN_OP, difference, intersection, isOk, settledDifference, settledIntersection } from '../geometry/boolean-ops';
-import { toCell } from '../geometry/quantize';
-import { EMPTY_MULTI_POLYGON, type GeoMultiPolygon } from '../geometry/types';
+import { QUANTIZE_SCALE, toCell } from '../geometry/quantize';
+import { EMPTY_MULTI_POLYGON, type GeoMultiPolygon, type GeoRing } from '../geometry/types';
 import { ringHasOneCellWidth } from '../knife/closed-split-width';
 import { areasMatchWithinRounding, isRoundingSliver, netLonLatArea } from '../promotion/subtract-across-seam';
 import type { Shape } from '../ring';
 import { createVertexStore, type Vertex } from '../vertex';
 import { vertexCoordKey } from '../vertex-weld';
 import { nearWindows } from './near-windows';
-import { isPole } from './pole-corner';
+import { isPole, isPoleLineEdge } from './pole-corner';
 import { resolveWorldArea } from './recorded-shape';
 import { combineWorldAreasSteps, normalizedWorldAreaSteps } from './world-area-ops';
 import {
+  circlingCourse,
   developedRing,
   hasRepeatedPoint,
   isReadableRing,
@@ -30,6 +31,7 @@ import {
   worldAreaDeg2,
   worldAreaLatRange,
   type WorldArea,
+  type WorldPiece,
   type WorldRing,
 } from './world-ring';
 
@@ -65,20 +67,143 @@ export function worldAreaOfPlanar(shape: GeoMultiPolygon): WorldArea {
 }
 const planarAreas = new WeakMap<GeoMultiPolygon, WorldArea>();
 
+/** 北極の点と南極の点が隣り合い、同じ経線の上にある辺か。 */
+const joinsPoles = (a: WorldCoordinate, b: WorldCoordinate): boolean =>
+  isPole(a) && isPole(b) && a.lat !== b.lat && a.lon === b.lon;
+const hasEdgeBetweenPoles = (ring: GeoRing): boolean => ring.some((a, i) => joinsPoles(a, ring[(i + 1) % ring.length]!));
+
+/**
+ * 平らな多角形の東西の端をつなぐときに使う、計算用の面。北極の点と南極の点が隣り合う辺には、
+ * 途中に点を 1 つ置く。経度の連続した多角形では経線が決まっているが、計算用の輪は、この辺の
+ * 経線を読めない（./pole-corner）。置いた点は元の面に無いので、記録する形には残さない。
+ */
+export function joinableAreaOfPlanar(shape: GeoMultiPolygon): WorldArea {
+  const area = worldAreaOfPlanar(shape);
+  if (!shape.some(([outer]) => hasEdgeBetweenPoles(outer!))) return area;
+  return area.map(({ outer: { points }, holes }) => ({
+    outer: ordinaryRing(points.flatMap((a, i) =>
+      joinsPoles(a, points[(i + 1) % points.length]!) ? [a, createCoordinate(a.lon, 0)] : [a])),
+    holes,
+  }));
+}
+
+/** `p` が、`a` から `b` へ同じ経線の上をまっすぐ進む途中の点か。 */
+const isMidMeridian = (a: WorldCoordinate, p: WorldCoordinate, b: WorldCoordinate): boolean =>
+  [a, b].every(({ lon }) => (toCell(lon) - toCell(p.lon)) % toCell(LONGITUDE_PERIOD) === 0)
+  && (a.lat - p.lat) * (b.lat - p.lat) < 0;
+
+/**
+ * {@link joinableAreaOfPlanar} が `shapes` に置いた点を、計算の結果 `area` から除く。元の面
+ * （`shapes` と `others`）が持つ点と、置いた点と同じ位置で輪郭が曲がる角は残す。除くと経線が
+ * 決まらない辺が残るなら undefined。
+ */
+export function withoutPlacedPoints(
+  area: WorldArea, shapes: readonly GeoMultiPolygon[], others: readonly WorldCoordinate[] = [],
+): WorldArea | undefined {
+  const edged = shapes.filter((shape) => joinableAreaOfPlanar(shape) !== worldAreaOfPlanar(shape));
+  if (edged.length === 0) return area;
+  const placed = new Set(edged.flatMap((shape) => ringsOf(joinableAreaOfPlanar(shape)).flatMap(({ points }) => points.map(vertexCoordKey))));
+  for (const p of [...shapes.flat(3), ...others]) placed.delete(vertexCoordKey(p));
+  const thinned = <R extends WorldRing>(ring: R): R => ({
+    ...ring,
+    points: ring.points.filter((p, i, all) => !placed.has(vertexCoordKey(p))
+      || !isMidMeridian(all[(i + all.length - 1) % all.length]!, p, all[(i + 1) % all.length]!)),
+  });
+  const out = area.map(({ outer, holes }) => ({ outer: thinned(outer), holes: holes.map(thinned) }));
+  if (ringsOf(out).some(({ points }) => hasEdgeBetweenPoles(points))) return undefined;
+  carryUnited(area, out);
+  return out;
+}
+
+const isCirclingArea = (area: WorldArea): boolean => area.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling);
+
+/** 東西の端をつないだ面。元の土地と過不足なく一致する場合だけ返す。 */
+function* endsJoinedSteps(shape: GeoMultiPolygon): Generator<void, WorldArea | undefined, void> {
+  const original = joinableAreaOfPlanar(shape);
+  const joined = yield* normalizedWorldAreaSteps(original);
+  if (!joined.ok || !sameWorldLand(original, joined.area)) return undefined;
+  return withoutPlacedPoints(joined.area, [shape]);
+}
+
 /** 普通の輪の両端をつなぎ、一周の輪郭になり、元の土地と過不足なく一致する場合だけ返す。 */
 export function* joinedWorldAreaSteps(shape: GeoMultiPolygon): Generator<void, WorldArea | undefined, void> {
   // 角を削った後は、同じ位置に頂点がなくても東西の辺の途中が重なることがある。
   if (!commonLonFrame([shape]).wraps) return undefined;
-  const original = worldAreaOfPlanar(shape);
-  const joined = yield* normalizedWorldAreaSteps(original);
-  if (!joined.ok || !joined.area.some(({ outer }) => outer.kind === WORLD_RING_KIND.Circling)) return undefined;
-  if (joined.area.some(({ outer, holes }) =>
-    hasRepeatedPoint({ outer, holes: holes.filter((hole) => hole.kind === WORLD_RING_KIND.Circling) }))) return undefined;
-  return sameWorldLand(original, joined.area) ? joined.area : undefined;
+  const joined = yield* endsJoinedSteps(shape);
+  return joined !== undefined && isCirclingArea(joined) && !joined.some(coastsTouch) ? joined : undefined;
 }
+
+/** 片の一周の海岸線どうしが、同じ点を通るか。 */
+const coastsTouch = ({ outer, holes }: WorldPiece): boolean =>
+  hasRepeatedPoint({ outer, holes: holes.filter((hole) => hole.kind === WORLD_RING_KIND.Circling) });
 
 export function joinedWorldArea(shape: GeoMultiPolygon): WorldArea | undefined {
   return finishProcessSteps(joinedWorldAreaSteps(shape));
+}
+
+/**
+ * 東西の端で切れた土地をつないで、切り口を除いた面。切り口が無いか、次のどれかなら undefined。
+ *   - つないだ土地が、元の土地と一致しない。
+ *   - 1 周より長く巻く普通の輪になる（{@link widerThanTurn}）。
+ *   - 一周の輪郭にならず、切り口の端が海岸線にある。両端の頂点の片方が無くなり、それを使う隣との
+ *     共有が切れるため。一周の輪郭では、`editing/share-joined-ends.ts` が隣をそろえる。
+ *
+ * {@link joinedWorldArea} と違い、海岸線どうしが 1 点で触れる帯もつなぐ。
+ */
+export function worldAreaWithoutCut(shape: GeoMultiPolygon): WorldArea | undefined {
+  // 片ごとに経度を寄せると一周しない土地でも、切り口の両側の片は 1 周離れている。
+  if (!spansTurn(shape) && !commonLonFrame([shape]).wraps) return undefined;
+  const joined = finishProcessSteps(endsJoinedSteps(shape));
+  if (joined === undefined || borderLength(joined) > borderLength(joinableAreaOfPlanar(shape)) - 1 / QUANTIZE_SCALE) return undefined;
+  if (isCirclingArea(joined)) return joined;
+  return joined.some(({ outer }) => widerThanTurn(outer)) || cutEndsOnCoast(shape, joined) ? undefined : joined;
+}
+
+/** 経度の幅が 1 周に届くか。 */
+function spansTurn(shape: GeoMultiPolygon): boolean {
+  let west = Infinity, east = -Infinity;
+  for (const [outer] of shape) for (const { lon } of outer!) {
+    west = Math.min(west, lon);
+    east = Math.max(east, lon);
+  }
+  return toCell(east) - toCell(west) >= toCell(LONGITUDE_PERIOD);
+}
+
+/** 土地の境の長さ（地図の平面の度）。極の線は数えない。 */
+function borderLength(area: WorldArea): number {
+  let total = 0;
+  for (const ring of ringsOf(area)) {
+    const points = ring.kind === WORLD_RING_KIND.Circling ? circlingCourse(ring)! : developedRing(ring);
+    points.forEach((p, i) => {
+      const q = points[i + 1] ?? (ring.kind === WORLD_RING_KIND.Circling ? p : points[0]!);
+      if (!isPoleLineEdge(p, q)) total += Math.hypot(q.lon - p.lon, q.lat - p.lat);
+    });
+  }
+  return total;
+}
+
+/** 元の輪の東西の両端にある同じ位置の頂点が、つないだ面の輪に残るか。 */
+function cutEndsOnCoast(shape: GeoMultiPolygon, joined: WorldArea): boolean {
+  const lons = new Map<string, number>();
+  const ends = new Set<string>();
+  for (const p of shape.flat(2)) {
+    const key = vertexCoordKey(p);
+    if (!isPole(p) && Math.abs((lons.get(key) ?? p.lon) - p.lon) > LONGITUDE_PERIOD / 2) ends.add(key);
+    lons.set(key, p.lon);
+  }
+  return ringsOf(joined).some(({ points }) => points.some((p) => ends.has(vertexCoordKey(p))));
+}
+
+/** 1 周より長く巻く普通の輪か、読めない輪か。穴が別の周へ移ることがあるので、つながない。 */
+export function widerThanTurn(ring: WorldRing): boolean {
+  if (ring.kind === WORLD_RING_KIND.Circling) return false;
+  if (!isReadableRing(ring)) return true;
+  let west = Infinity, east = -Infinity;
+  for (const { lon } of developedRing(ring)) {
+    west = Math.min(west, lon);
+    east = Math.max(east, lon);
+  }
+  return east - west > LONGITUDE_PERIOD;
 }
 
 /** 面の輪の長さの合計（地図の平面の度）。 */

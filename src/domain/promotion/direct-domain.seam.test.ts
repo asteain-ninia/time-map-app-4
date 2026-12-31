@@ -369,6 +369,40 @@ describe('B90 buildDirectDomainShape（組み立ての段だけ）', () => {
     expect(enclave?.parentRingId).toBe(hole?.id);
     expect(innerHole?.parentRingId).toBe(enclave?.id);
   });
+
+  describe('経度 20 度で切れた土地は、つないでから組み、切り口を輪郭に残さない', () => {
+    const along = (lats: readonly number[]): GeoRing => [20, 140, 260, 380].map((lon, i) => c(lon, lats[i]!));
+    const band = (south: readonly number[], north: readonly number[]): GeoRing => [...along(south), ...[...along(north)].reverse()];
+    const kindsOf = (area: Parameters<typeof buildDirectDomainShape>[0]) =>
+      buildDirectDomainShape(area, makePorts())!.shape.rings.map((r) => [r.kind, r.circlingSide, r.vertexIds.length]);
+    const lake = boxRing([70, -5, 90, 5]);
+    const flat = (lat: number): number[] => [lat, lat, lat, lat];
+
+    it.each([
+      ['海岸線が 2 本の帯', [[band(flat(-30), flat(30))]], [['territory', 'north', 3], ['hole', 'north', 3]]],
+      ['北と南の海岸線が 1 点で触れる帯', [[band([-30, 0, -30, -30], [30, 0, 30, 30])]], [['territory', 'north', 3], ['hole', 'north', 3]]],
+      ['南極まで', [[band(flat(-90), flat(-10))]], [['territory', 'south', 3]]],
+      ['北極から南極まで、湖が 1 つ', [[band(flat(-90), flat(90)), lake]], [['territory', 'north', 0], ['hole', undefined, 4]]],
+    ] as const)('%s', (_, area, rings) => {
+      expect(kindsOf(area)).toEqual(rings);
+    });
+
+    it('両端が 1 点で触れるだけの帯は、切り口が無いので、普通の輪のまま組む', () => {
+      expect(kindsOf([[band([0, -30, -30, 0], [0, 30, 30, 0]).filter((_, i) => i !== 4 && i !== 7)]]).map(([, side]) => side)).toEqual([undefined]);
+    });
+
+    it('つないでも一周せず、切り口の端が海岸線にある 2 片は、両端の頂点を残して 2 片のまま組む', () => {
+      expect(kindsOf([[boxRing([20, -30, 140, 30])], [boxRing([260, -30, 380, 30])]])).toEqual([
+        ['territory', undefined, 4], ['territory', undefined, 4],
+      ]);
+    });
+
+    it('つなぐと 1 周より長く巻く普通の輪になる 2 片は、2 片のまま組む', () => {
+      const lower = [c(0, -40), c(150, -20), c(300, 0), c(300, 10), c(150, -10), c(0, -30)];
+      const upper = [c(300, 0), c(420, 16), c(420, 26), c(300, 10)];
+      expect(kindsOf([[lower], [upper]])).toEqual([['territory', undefined, 6], ['territory', undefined, 4]]);
+    });
+  });
 });
 
 describe('B90 性質: 経度をずらしても、輪の階層と面積は変わらない', () => {

@@ -20,11 +20,12 @@ import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { combineWorldAreas, normalizedWorldArea } from '../world-ring/world-area-ops';
 import {
   isCalculable,
+  joinableAreaOfPlanar,
   sameWorldLand,
   shapeKeepsWorldLandSteps,
   subtractWorldLandSteps,
   withoutPassingPoints,
-  worldAreaOfPlanar,
+  withoutPlacedPoints,
   worldCommonDeg2,
   worldLandDeg2,
   worldLandWithinRoundingOf,
@@ -71,7 +72,15 @@ export const isEmptyLand = (land: Land): boolean =>
   land.kind === 'planar' ? isMultiPolygonEmpty(land.shape) : land.shape.length === 0;
 
 const worldOf = (land: Land): WorldArea =>
-  land.kind === 'world' ? land.shape : worldAreaOfPlanar(land.shape);
+  land.kind === 'world' ? land.shape : joinableAreaOfPlanar(land.shape);
+
+/** `lands` の計算の結果から、{@link worldOf} が置いた点を除いた土地。 */
+function landWithoutPlacedPoints(area: WorldArea, lands: readonly Land[]): LandResult {
+  const planar = lands.flatMap((land) => (land.kind === 'planar' ? [land.shape] : []));
+  const own = lands.flatMap((land) => (land.kind === 'world' ? land.shape : [])).flatMap(({ outer, holes }) => [outer, ...holes].flatMap(({ points }) => points));
+  const shape = withoutPlacedPoints(area, planar, own);
+  return shape === undefined ? REJECTED : { kind: 'ok', land: { kind: 'world', shape } };
+}
 
 /** 記録の形の土地。頂点が引けないか、一周の輪が読めなければ undefined。 */
 export function landOfShape(shape: Shape, store: VertexStore): Land | undefined {
@@ -144,7 +153,7 @@ export function* subtractLandSteps(
     return { kind: 'ok', land: { kind: 'planar', shape: cut.shape, area: cut.area } };
   }
   const cut = yield* subtractWorldLandSteps(worldOf(subject), worldOf(clip));
-  return cut.kind === 'ok' ? { kind: 'ok', land: { kind: 'world', shape: cut.area } } : cut;
+  return cut.kind === 'ok' ? landWithoutPlacedPoints(cut.area, [subject, clip]) : cut;
 }
 
 /**
@@ -171,7 +180,7 @@ export function mergeLand(
   const expected = worldAreaDeg2(own) + worldAreaDeg2(added.area) - overlap;
   const margin = worldPerimeter(own) + worldPerimeter(added.area);
   return areasMatchWithinRounding(worldAreaDeg2(merged.area), expected, margin)
-    ? { kind: 'ok', land: { kind: 'world', shape: withoutPassingPoints(merged.area, keepPoints) } }
+    ? landWithoutPlacedPoints(withoutPassingPoints(merged.area, keepPoints), [base, addition, ...(within === undefined ? [] : [within])])
     : REJECTED;
 }
 
