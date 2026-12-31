@@ -14,7 +14,7 @@ import { featurePresence, intersectIntervals, subtractIntervals } from '../affil
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
 import { scrubFeatureReferences, scrubReferencesToVanished } from '../affiliation/vanished-references';
 import { pruneVertexStore, referencedVertexIds, type Feature } from '../feature';
-import type { DomainId, FeatureId } from '../ids';
+import type { DomainId, FeatureId, VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import {
   endedWithParentIntervals,
@@ -114,27 +114,35 @@ function citesInStoreOrder(vertices: VertexStore, features: readonly Feature[]):
   return ids.next().done === true;
 }
 
+/** `vertices` の頂点を、`features` が全部使っているか。 */
+function usesEveryVertex(vertices: VertexStore, features: readonly Feature[]): boolean {
+  const used = new Set<VertexId>();
+  for (const feature of features) {
+    for (const id of referencedVertexIds(feature)) used.add(id);
+  }
+  for (const id of vertices.byId.keys()) if (!used.has(id)) return false;
+  return true;
+}
+
 /**
- * 歴史の錨の頂点の表を、地物が使うものだけにする。すでにそうなっていれば、元の歴史の錨をそのまま
- * 返す。
+ * `features` が使わない頂点を除いた表。除く頂点が無ければ、元の表をそのまま返す。
+ *
+ * 並びが使う順と違うだけの表は作り直さない。作り直すと、関係の無い地物を消しただけで、並びだけ違う
+ * 別の記録に替わる。
+ */
+function withoutUnusedVertices(vertices: VertexStore, features: readonly Feature[]): VertexStore {
+  // ほとんどの表はここで済み、使う頂点の集まりを作らない。
+  if (citesInStoreOrder(vertices, features)) return vertices;
+  return usesEveryVertex(vertices, features) ? vertices : pruneVertexStore(vertices, features);
+}
+
+/**
+ * 地物を変えない歴史の錨。使われない頂点が表にあれば除き、無ければ元の歴史の錨をそのまま返す。
  */
 function entryWithPrunedVertices(entry: AnchorEntry): AnchorEntry {
   const { features, vertices } = entry.anchor.snapshot;
-  // ほとんどの歴史の錨はここで済み、頂点の表を作り直さない。
-  if (citesInStoreOrder(vertices, features)) return entry;
-  const pruned = pruneVertexStore(vertices, features);
-  if (pruned.byId.size === vertices.byId.size) {
-    const kept = pruned.byId.keys();
-    let same = true;
-    for (const id of vertices.byId.keys()) {
-      if (kept.next().value !== id) {
-        same = false;
-        break;
-      }
-    }
-    if (same) return entry;
-  }
-  return withEntrySnapshot(entry, createAnchorSnapshot(features, pruned));
+  const kept = withoutUnusedVertices(vertices, features);
+  return kept === vertices ? entry : withEntrySnapshot(entry, createAnchorSnapshot(features, kept));
 }
 
 /** {@link withoutTarget} の結果。 */
@@ -150,7 +158,7 @@ interface TargetSweep {
  *
  * - 同じ地物の系列が 2 本ある記録では、2 本目からも消す。
  * - `targetId` が存在しない年の記録からも、所属を外す。
- * - 頂点の表は、残った地物が使うものだけにする。
+ * - 頂点の表は、残った地物が使うものだけにする。除く頂点が無い表は、並びも含めて元のまま残す。
  * - 地物の載る歴史の錨が 1 つも無い系列は消す。
  * - 何も変わらない系列は、同じオブジェクトを返す。存在の索引などが、替わった系列だけを
  *   調べるため。
@@ -182,7 +190,7 @@ function withoutTarget(histories: readonly FeatureHistory[], targetId: FeatureId
       const next =
         features === null
           ? entryWithPrunedVertices(entry)
-          : withEntrySnapshot(entry, createAnchorSnapshot(kept, pruneVertexStore(entry.anchor.snapshot.vertices, kept)));
+          : withEntrySnapshot(entry, createAnchorSnapshot(kept, withoutUnusedVertices(entry.anchor.snapshot.vertices, kept)));
       if (next !== entry) changed = true;
       return next;
     });

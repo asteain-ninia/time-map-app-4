@@ -70,6 +70,7 @@ import { EDIT_MODE } from '../state/session';
 import { useToolKeydown } from '../shell/useToolKeydown';
 import { DRAFTING_TOOL, undoesToolPoint, type ToolPointUndoChange } from '../shell/tool-keys';
 import type { OptionBarStore } from '../shell/option-bar';
+import type { StatusMessageStore } from '../shell/status-message';
 import { useToolBarChrome, useToolBarTarget } from '../shell/useToolBarChrome';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
 import { useAbsentTargetText, type DescribeAbsent } from '../shell/useAbsentTargetText';
@@ -153,6 +154,8 @@ export interface KnifeToolControllerProps<S> {
   readonly onModalChange?: ((open: boolean) => void) | undefined;
   /** 確定を少し遅らせ、先に「分割しています…」を出す。単体テストでは、すぐ動くものを渡す。 */
   readonly commitScheduler?: CommitScheduler | undefined;
+  /** 状態行の「直前の結果」。引き継ぎ先を選ぶ画面の［キャンセル］でやめたことを出す。 */
+  readonly statusMessages?: StatusMessageStore | undefined;
   /** 捨てた点の数を伝える（状態行に出す）。 */
   readonly onDraftDiscarded?: ((count: number) => void) | undefined;
   /** 年の移動・設定の補正・読み込みで捨てたものを報せる口。 */
@@ -655,6 +658,13 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const enteringTimeKey = timePointKey(enteringTime);
   const knifeSave = knife.save;
   const knifeCancel = knife.cancel;
+  // 引き継ぐ面を選ぶ画面の［キャンセル］は、分断線ごと分割をやめる。黙って閉じると、線が消えた
+  // 理由が画面から分からないので、やめたことを状態行に出す。
+  const statusMessages = props.statusMessages;
+  const cancelAtInheritor = useCallback((): void => {
+    knifeCancel();
+    statusMessages?.notice(KNIFE_STRINGS.cancelledAtInheritor);
+  }, [knifeCancel, statusMessages]);
   const knifeCarriedFields = knife.carriedFields;
   /** 時間がかかるのは［保存］なので、ここでも「分割しています…」を出し、2 回目を受けない。 */
   const knifeSaveDeferred = useDeferredCommit(
@@ -1027,6 +1037,7 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
       islands={islands}
       targetName={knifeTargetDisplayName}
       twoPiecesNote={twoPiecesNote}
+      onCancelAtInheritor={cancelAtInheritor}
       onMapPointerDown={onMapPointerDown}
       onMapWheel={onMapWheel}
       onMapCameraPointerDown={onMapCameraPointerDown}
@@ -1053,6 +1064,8 @@ interface KnifeToolChromeProps<S> {
   readonly targetName: string | undefined;
   /** 穴・飛び地で 2 つにまとまる注記（V10 ③④）。 */
   readonly twoPiecesNote: string | null;
+  /** 引き継ぐ面を選ぶ画面の［キャンセル］。 */
+  readonly onCancelAtInheritor: () => void;
   readonly onMapPointerDown: (e: { clientX: number; clientY: number; button?: number }) => void;
   /** ホイールを、地図の拡大へ渡す。 */
   readonly onMapWheel: (e: {
@@ -1136,7 +1149,7 @@ function KnifeToolChrome<S>(props: KnifeToolChromeProps<S>): JSX.Element | null 
           refusal={knife.message}
           onSelect={(index) => knife.selectInheritor(index)}
           onConfirm={() => knife.confirmInheritor()}
-          onCancel={() => knife.cancel()}
+          onCancel={props.onCancelAtInheritor}
           onBack={knife.backToCut}
         />
       )}

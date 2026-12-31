@@ -39,13 +39,13 @@ const WIDE = {
 };
 type Case = typeof THIN;
 
-function conflictOf(id: string, overlap: GeoMultiPolygon): Conflict {
+function conflictOf(id: string, overlap: GeoMultiPolygon, sameName?: string): Conflict {
   return {
     id,
     kind: 'terminal-overlap',
     time: { kind: 'point', at: timePointYear(1000) },
-    a: { featureId: COUNTRY, displayName: '湾のある国' },
-    b: { featureId: BAY, displayName: '湾を埋めた面' },
+    a: { featureId: COUNTRY, displayName: sameName ?? '湾のある国' },
+    b: { featureId: BAY, displayName: sameName ?? '湾を埋めた面' },
     overlap,
   };
 }
@@ -57,12 +57,13 @@ function open(
     drawnFeatureId?: FeatureId;
     colors?: Record<string, string>;
     repair?: boolean;
+    sameName?: string;
   } = {},
 ): void {
   const byId = new Map(rows);
   const pending: ConflictsPendingResult<unknown> = {
     status: PROCESS_STATUS.ConflictsPending,
-    conflicts: rows.map(([id, c]) => conflictOf(id, c.overlap)),
+    conflicts: rows.map(([id, c]) => conflictOf(id, c.overlap, props.sameName)),
     trialState: {},
   };
   const shapesFor = (c: Conflict): ConflictShapes => ({
@@ -123,6 +124,13 @@ describe('見えない細さの重なりの説明', () => {
     expect(screen.getAllByTestId('conflict-thin-tag').map((t) => t.textContent)).toEqual(['①', '②']);
     expect(screen.getByTestId('conflict-thin-legend')).toHaveTextContent('①湾のある国');
     expect(screen.getByTestId('conflict-thin-legend')).toHaveTextContent('②湾を埋めた面');
+  });
+
+  it('2 件の名前が同じなら、色が違っても、図と凡例に番号札を付ける（B1511）', () => {
+    open([['c1', THIN]], { colors: { country: '#f3e9c6', bay: '#27364d' }, sameName: '???州' });
+    expect(screen.getAllByTestId('conflict-thin-tag').map((t) => t.textContent)).toEqual(['①', '②']);
+    expect(screen.getByTestId('conflict-thin-legend')).toHaveTextContent('①???州');
+    expect(screen.getByTestId('conflict-thin-legend')).toHaveTextContent('②???州');
   });
 
   it('地図の塗り色が渡らないとき（読み込みの修復）は、決まった 2 色で塗り分ける', () => {
