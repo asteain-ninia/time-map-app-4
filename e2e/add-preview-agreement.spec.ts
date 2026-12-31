@@ -1,4 +1,4 @@
-// 第70: マウスを動かさないCtrl、確定拒否後の配置、格子へ寄せた座標を実Electronで検査。
+// マウスを動かさないCtrl、確定拒否後の配置、格子へ寄せた座標を実Electronで検査。
 import { expect, test, type Page } from '@playwright/test';
 import { ADD_STRINGS } from '../src/ui/add/strings';
 import { addInputLayerBox, armAddAreaTool, drawFace, launchApp, squareCorners, type ScreenPoint } from './helpers';

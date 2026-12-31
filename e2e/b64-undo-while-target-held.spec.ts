@@ -1,8 +1,8 @@
 // B64: 道具が対象だけを掴んでいて戻す点が無いとき、Ctrl+Z / Ctrl+Y は大域の取り消し・やり直しへ
-// 届く。点があるあいだは今までどおり道具が 1 つ戻し、大域へは届かない。
+// 届く。点があるあいだは道具が 1 つ戻し、大域へは届かない。
 //
-// **輪郭だけは違う**（2026-11-03 の所有者の裁定）: 面を掴んで頂点が無いときの Ctrl+Z は、掴んだ面を
-// 離して面の選び直しへ戻る（B64 の取り込みの前の動き）。大域へ届くのは面を離したあと。
+// **輪郭だけは違う**: 面を掴んで頂点が無いときの Ctrl+Z は、掴んだ面を離して面の選び直しへ戻る。大域へ届くのは
+// 面を離したあと。
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -46,7 +46,7 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
   // B10 との重なり: 枠が履歴の名前を言うのは、次の Ctrl+Z が本当にそれを戻すときだけ。
   for (const { label, tool, count, holdsTarget } of [
     { label: '分割', tool: 'tool-edit.knife', count: 'knife-point-count', holdsTarget: false },
-    // 輪郭では、面を選択しているあいだ、次の Ctrl+Z で選択を解除する（所有者の裁定）ため、名前を
+    // 輪郭では、面を選択しているあいだ、次の Ctrl+Z で選択を解除するため、名前を
     // 表示するのは解除したあとになる。
     { label: '穴・飛び地', tool: 'tool-edit.ring', count: 'ring-edit-vertex-count', holdsTarget: true },
     { label: '穴あけ', tool: 'tool-edit.drill', count: 'drill-vertex-count', holdsTarget: false },
@@ -214,7 +214,7 @@ test.describe('B64 — 対象だけを掴んでいるあいだの Ctrl+Z / Ctrl+
       await expect(tool).toHaveAttribute('data-flow', 'selecting-target');
       await expect(owner).toHaveText('map');
 
-      // 待機中は大域が受ける。掴み直したあとは従来の頂点取り消しと Escape を保つ。
+      // 待機中は大域が受ける。掴み直したあとは頂点の取り消しと Escape を保つ。
       await page.keyboard.press('Control+z');
       await expect(redo).toHaveText('1');
       await page.keyboard.press('Control+y');

@@ -2,8 +2,6 @@
 // F2 を押すと、その行までスクロールして入力欄が出る。
 //
 // ホイールで焦点が外れないこと、焦点を取った入力欄までスクロールすることは jsdom では分からないので、実アプリで見る。
-//
-//   npm run build && npx playwright test e2e/b687-ledger-edit-offscreen.spec.ts
 
 import { expect, test, type Page } from '@playwright/test';
 

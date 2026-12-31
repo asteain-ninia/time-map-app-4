@@ -1,22 +1,8 @@
 // マニュアルの見本 04「マリ連邦（1959〜1960 年）」の録画。型は `01-czechoslovakia.spec.ts` を写した。
 //
-// 録り直しは 2 行（下絵や `manual/samples/04-mali-federation/sample.json` を替えた後も同じ。始まりのファイルは
-// 録るたびに生成器で作り直す）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/04-mali-federation.spec.ts
-// 見直し用の 2 秒おきの静止画も欲しければ、2 行目の前に `MANUAL_STILLS=1` を付ける。
-// 出力は `manual/dist/videos/04-mali-federation.webm` と、動画の記録 `04-mali-federation.json`、前後のファイル
-// `manual/out/04-mali-federation.gimoza` と `04-mali-federation-after.gimoza`。サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 //
-// 筋書き（`manual/samples/04-mali-federation/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを作って開き、1958 年 11 月 25 日（2 国とも自治共和国になった後）を
-//         表示し、地図をフランス共同体に寄せる。鍵を開ける。
-//   録画: その日に一覧でセネガル共和国を選んで種別と上位領域を見せる → 1959 年 4 月 4 日に 2 国に印を付け、
-//         所属変更で新しい上位領域「マリ連邦」をフランス共同体の下に作る → 1960 年 8 月 20 日にセネガルを
-//         フランス共同体の下へ移して種別を「共和国」に → 1960 年 9 月 22 日にスーダン共和国を最上位へ移し
-//         （マリ連邦が自動で消える）、名前を「マリ共和国」・種別を「共和国」に
-//         → 1959 年 9 月 22 日と 1960 年 9 月 22 日を見比べる → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、歴上点ごとの所属・名前・種別と、形が変わっていないことを確かめる。
+// 筋書きは `manual/samples/04-mali-federation/scenario.md`。
 
 import { expect } from '@playwright/test';
 
@@ -217,7 +203,6 @@ recordScenario(SAMPLE_ID, {
   verify: async (page, files) => {
     await expect(page.getByTestId('timeline-current')).toHaveText(whenText(MALI_FROM));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
-    // データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査）。
     expectSampleFileClean(report);
     const at = (when: When, id: string) => featuresAtTime(saved, when).find((f) => String(f.id) === id);
     // 地物は 4 つ（始まりの 3 つ＋マリ連邦）。
@@ -263,7 +248,6 @@ recordScenario(SAMPLE_ID, {
       expect(shapeDigest(saved, when), `${whenText(when)}の形が始まりのファイルと同じ`).toBe(shapeDigest(pristine, START));
     }
   },
-  // 通った回だけ、前後のファイルを manual/out/04-mali-federation.gimoza と 04-mali-federation-after.gimoza に写す。
   publish: (files) => {
     publishSampleFiles(files, SAMPLE_ID);
   },

@@ -1,12 +1,6 @@
 // マニュアルの見本 25「アッピア街道の延伸」の録画（手本は `15-berlin.spec.ts`）。
 //
-// 録り直しは 2 行（下絵や `manual/samples/25-roman-road/sample.json` を替えた後も同じ。始まりのファイルは
-// 録るたびに生成器で作り直す）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/25-roman-road.spec.ts
-// 見直し用の 2 秒おきの静止画も欲しければ、2 行目の前に `MANUAL_STILLS=1` を付ける。
-// 出力は `manual/dist/videos/25-roman-road.webm` と動画の記録 `25-roman-road.json`、前後のファイル
-// `manual/out/25-roman-road.gimoza` と `25-roman-road-after.gimoza`。サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 // 検査は、年ごとの街道の長さを標準出力に書く（見本のページに書く数）。
 //
 // 延伸は 1 本の線情報に頂点を追加して記録する。線の端の先へ頂点を追加する操作は無いので、端の頂点を次の町へ

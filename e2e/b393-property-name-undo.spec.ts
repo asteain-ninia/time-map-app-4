@@ -102,7 +102,7 @@ for (const label of [PROPERTY_STRINGS.kindLabelLabel, PROPERTY_STRINGS.reference
       await field.press('Control+y');
       await expect(field).toHaveValue(saved);
       await expect(redo).toHaveText('0');
-      // 別の地物へ移った後、同じ欄でも未入力なら従来どおり地図を戻す。
+      // 別の地物へ移った後、同じ欄でも未入力なら地図を戻す。
       await page.mouse.click(a.cx, a.cy);
       await expect(active).toHaveText(a.faceId);
       await field.focus();

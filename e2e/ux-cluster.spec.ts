@@ -12,27 +12,12 @@ import { test, expect, type Page } from '@playwright/test';
 import { commitOneFace, launchApp } from './helpers';
 
 /**
- * Collapse the add drawing session that `commitOneFace` leaves armed, so the global
- * keyboard shortcuts are no longer suspended before we test Ctrl+Z / Ctrl+Y.
+ * `commitOneFace` のあとに残る、追加の空の作図を終える。保存のあと、追加のツールは新しい空の作図を始めるので、
+ * 全体のショートカットが止まったままになり、Ctrl+Z は追加のツールの「頂点を戻す」（頂点が無いので何もしない）に
+ * 取られて、全体の取り消しへ届かない。
  *
- * WHY: after a save the AddToolController re-arms the still-selected add tool with a
- * FRESH empty session (受け入れ基準 6「保存 → 再度追加開始」, AddToolController の
- * 再アーム effect). That session sits in the Drawing phase, so the controller reports
- * `onDrawingChange(true)` and the host raises `shortcutsSuspended` (shell/useKeyboardOwnership.ts: addDrawing
- * → shortcutsSuspended). While suspended the GLOBAL undo/redo dispatcher is off and the
- * add controller's OWN Ctrl+Z (vertex-undo) is the only handler — with zero vertices it
- * is a no-op, so Ctrl+Z never reaches EditUndo.
- *
- * FIX: switch to 編集モード. That drives the add controller's activeKind to null
- * (mode !== Add) → resetForSwitch → Idle → onDrawingChange(false), clearing the
- * suspension. **鍵は閉じない**: EditUndo/EditRedo are editing commands gated OFF in
- * view-only (permissions.canEdit === false), so the very Ctrl+Z/Ctrl+Y we are
- * exercising would be disabled there. 「選択」道具へ持ち替えれば、直せるまま（canEdit
- * true）作図の下書きだけが片付き、取り消しの履歴には触らない（履歴はモードに依らない）
- * ので、この検査の本題（Ctrl+Y / Ctrl+Shift+Z が redo を動かす）はそのまま残る。
- *
- * **増分 5b**: 旧版は「編集モードのボタンを押す」だった。モードのボタンは廃止され、
- * 内部の mode は道具から導出されるので、**「選択」を押す**のが同じ導線である。
+ * 「選択」のツールへ持ち替えると、作図だけが片付く。鍵は閉じない（読むだけでは取り消しとやり直しが無効になる）。
+ * 取り消しの履歴には触らない。
  */
 async function leaveAddSession(page: Page): Promise<void> {
   const selectTool = page.getByTestId('tool-edit.select');
@@ -75,7 +60,7 @@ test.describe('HB-5 — 不要なスクロールバーが出ない (live shell)'
       const timeline = page.getByTestId('timeline');
       await expect(timeline).toBeVisible();
       // The ticks track + marker track are absolutely positioned by %; a stray
-      // edge label used to push a horizontal scrollbar. overflow-x:hidden caps it.
+      // edge label would push a horizontal scrollbar. overflow-x:hidden caps it.
       const h = await timeline.evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(h).toBeLessThanOrEqual(1);
     } finally {
@@ -90,7 +75,7 @@ test.describe('HB-5 — 不要なスクロールバーが出ない (live shell)'
       const shell = page.getByTestId('app-shell');
       await expect(shell).toBeVisible();
 
-      // **画素の比較と並べて、機械検査も置く**（増分 5 の手直し D5）。
+      // 画素の比較と並べて、機械検査も置く。
       //
       // 画素の比較は `maxDiffPixelRatio: 0.02` を許すので、**幅 15px の縦スクロールバーが
       // 1 本増えても差分の割合が閾値に届かず、緑のまま通りうる**。しかも基準画像そのものが
@@ -108,8 +93,7 @@ test.describe('HB-5 — 不要なスクロールバーが出ない (live shell)'
         return {
           // 窓そのもの（HB-5 の本体。上の 2 本の検査と同じ不変条件を、画像の隣にも置く）。
           document: measure('html'),
-          // 左のツールバー（増分 5 の手直し D2。ツール 12 個が縦に収まっている。手直し前はここが
-          // 91px あふれ、基準画像にも縦スクロールバーが写っていた）。
+          // 左のツールバー（ツール 12 個が縦に収まっている）。
           rail: measure('.app-shell__toolbar'),
         };
       });

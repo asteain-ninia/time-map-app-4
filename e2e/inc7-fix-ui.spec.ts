@@ -1,10 +1,10 @@
-// 増分 7 の手直し（再開分・実装係 2）—— 画面の結線でしか確かめられないものを実アプリで押す。
+// 画面の結線でしか確かめられないものを実アプリで押す。
 //
-//   ① 決定 (2): 集約地物を「この年で終了する」前に、影響の板が出る（素性欄・右クリック）
-//   ② B64 / Fable #8: 所属変更の道具が対象を掴んだままでも、Ctrl+Z が黙らない
-//   ③ B の残り: 板が出ている間、Ctrl+Z / Ctrl+S / Delete / Enter が背後へ抜けない（5 枚）
-//   ④ C の残り: 複数対象の帯の名乗り「A ほか n 件」
-//   ⑤ 決定 (4) V6: 子を独立させると、その子のレーンに 1200 年の印が増える
+//   ① 集約地物を「この年で終了する」前に、影響の板が出る（素性欄・右クリック）
+//   ② B64: 所属変更の道具が対象を掴んだままでも、Ctrl+Z が黙らない
+//   ③ 板が出ている間、Ctrl+Z / Ctrl+S / Delete / Enter が背後へ抜けない
+//   ④ 複数対象の帯の名乗り「A ほか n 件」
+//   ⑤ V6: 子を独立させると、その子のレーンに 1200 年の印が増える
 //   ⑥ 時刻レールの右クリック（設計書 §I.3）
 //
 // 板の「登録」そのもの（名乗り漏れ）は `src/ui/a11y/modal-registration.test.tsx` が総当たりで
@@ -49,10 +49,6 @@ import {
 } from './ledger-steps';
 import { createScratchDirs } from './scratch-dirs';
 
-// ---------------------------------------------------------------------------
-// ① 決定 (2): 終わらせる前の影響の板
-// ---------------------------------------------------------------------------
-
 const scratch = createScratchDirs('tmap-e2e-board-keys-');
 
 test.describe('決定 (2) — 集約地物を終わらせる前に、下位領域が最上位になることを見せる', () => {
@@ -70,7 +66,7 @@ test.describe('決定 (2) — 集約地物を終わらせる前に、下位領�
       // 件数と「この年から」が出ている（名前は 2 件まで＋ほか n 件）。
       await expect(page.getByTestId('end-here-impact-promoted')).toContainText('3 件');
       await expect(page.getByTestId('end-here-impact-promoted')).toContainText(childName(0));
-      // 板は鍵盤の持ち主へ名乗っている（決定 (13)）。
+      // 板は鍵盤の持ち主へ名乗っている。
       await expect(page.getByTestId('app-focus-owner')).toHaveText('modal');
 
       // やめれば何も起きない（教訓 5.22）。
@@ -94,9 +90,8 @@ test.describe('決定 (2) — 集約地物を終わらせる前に、下位領�
   });
 
   test('別の親へ移した（自分の系列を持つ）子も数えて最上位にする — 連邦化した国を終わらせる形', async () => {
-    // 2026-10-03 に見つけた不具合: 確定処理は親の錨の中に書かれた子しか数えていなかったため、
-    // 移動された子は親が終わった後も消えた親を指し続け、ダイアログも「子 0 件」となって
-    // 表示されなかった。
+    // 移した子（自分の系列を持つ）も数える。数えないと、子は親が終わった後も消えた親を指し続け、ダイアログも
+    // 「子 0 件」となって表示されない。
     const { app, page } = await launchApp();
     try {
       await nested(page, 3, [1000], 1200);
@@ -147,10 +142,6 @@ test.describe('決定 (2) — 集約地物を終わらせる前に、下位領�
   });
 });
 
-// ---------------------------------------------------------------------------
-// ② B64: 所属変更の道具が対象を掴んだままの Ctrl+Z
-// ---------------------------------------------------------------------------
-
 test.describe('B64 — 所属変更の道具が対象を掴んでいても Ctrl+Z は黙らない', () => {
   test('印から対象を引き継いだまま別の地物を終わらせ、Ctrl+Z で戻る', async () => {
     const { app, page } = await launchApp();
@@ -169,8 +160,8 @@ test.describe('B64 — 所属変更の道具が対象を掴んでいても Ctrl+
       await page.getByTestId('sidebar-tab-properties').click();
       await page.getByTestId('end-here').click();
       await expect(page.getByTestId('app-can-undo')).toHaveText('1');
-      // 印から来た対象だけを持っているあいだ、ツールはキーボード入力の所有権を持たない（増分 7 の
-      // 手直し 2 回目 / 設計適合 指摘 1。印は一覧のものでツールの下書きではない）。
+      // 印から来た対象だけを持っているあいだ、ツールはキーボード入力の所有権を持たない（印は一覧のもので、
+      // ツールの下書きではない）。
       await expect(page.getByTestId('app-focus-owner')).toHaveText('map');
 
       // 道具が対象を掴んだまま Ctrl+Z。**黙らずに大域の取り消しが効く**。
@@ -188,10 +179,6 @@ test.describe('B64 — 所属変更の道具が対象を掴んでいても Ctrl+
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// ③ 板 × 打鍵: 背後へ抜けない
-// ---------------------------------------------------------------------------
 
 /** 出ていると数える板（どれか 1 枚だけが出ているはず）。 */
 const BOARD_IDS = [
@@ -279,7 +266,7 @@ const BOARD_CASES: readonly BoardCase[] = [
       await page.mouse.click(cx, cy - r / 2);
     },
   },
-  // 増分 8E の手直し（設計適合 S2-2）: 縦横比の板（台帳 #30）。設定の板の上に出る。
+  // 縦横比の板（台帳 #30）。設定の板の上に出る。
   {
     board: 'basemap-aspect-dialog',
     open: async (page, app) => {
@@ -287,7 +274,7 @@ const BOARD_CASES: readonly BoardCase[] = [
       await openSettingsAndReplace(page);
     },
   },
-  // 本体の取り込みで足した: 保存の前の確認の板（台帳 #27）。
+  // 保存の前の確認の板（台帳 #27）。
   {
     board: 'pre-save-dialog',
     open: (page) => openPreSaveBoard(page),
@@ -339,10 +326,6 @@ test.describe('B — 板が出ている間、Ctrl+Z / Ctrl+S / Delete / Enter �
   }
 });
 
-// ---------------------------------------------------------------------------
-// ④ C: 複数対象の帯の名乗り
-// ---------------------------------------------------------------------------
-
 test.describe('C — 複数対象のとき帯は「A ほか n 件」と名乗る', () => {
   test('印 3 件で所属の道具を構えると、帯の対象欄が 1 件目の名前と残りの件数を言う', async () => {
     const { app, page } = await launchApp();
@@ -358,10 +341,6 @@ test.describe('C — 複数対象のとき帯は「A ほか n 件」と名乗る
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// ⑤ 決定 (4) V6
-// ---------------------------------------------------------------------------
 
 test.describe('決定 (4) V6 — 子を独立させると、その子のレーンに 1200 年の印が増える', () => {
   test('親から選り分けた印 1 本（1000 年）→ 独立後は自分の系列で 2 本（1000・1200 年）', async () => {
@@ -384,8 +363,7 @@ test.describe('決定 (4) V6 — 子を独立させると、その子のレー�
       // 選び直して読む（確定後に選択が残る保証は無い）。
       await page.getByTestId('tool-edit.select').click();
       await selectRow(page, childName(0), childId(0));
-      // 独立後: **自分の系列**（保存先の修正で、親から分けた印は自分の系列へ移っている）に 1000
-      // 年と 1200 年の 2 本がある。1000 年の印の位置は変わらない。
+      // 独立後: 自分の系列に 1000 年と 1200 年の 2 本がある。1000 年の印の位置は変わらない。
       await expect.poll(async () => (await railLaneStats(page)).anchorCount).toBe(2);
       const after = await railMarkPositions(page);
       expect(after).toHaveLength(2);
@@ -399,10 +377,6 @@ test.describe('決定 (4) V6 — 子を独立させると、その子のレー�
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// ⑥ 時刻レールの右クリック
-// ---------------------------------------------------------------------------
 
 async function laneBox(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
   const box = await page.getByTestId('anchor-lane').boundingBox();
@@ -421,7 +395,7 @@ test.describe('時刻レールの右クリック（設計書 §I.3）', () => {
       const marks = await railMarkPositions(page);
       const y = box.y + box.height / 2;
 
-      // 1200 年の印を右クリック。**年は動かない**（旧版は右ボタンでも移動していた）。
+      // 1200 年の印を右クリック。年は動かない。
       await page.mouse.click(box.x + (marks[1] ?? 0), y, { button: 'right' });
       const menu = page.getByTestId('context-menu');
       await expect(menu).toHaveAttribute('data-rail-target', 'anchor');

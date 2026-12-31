@@ -31,8 +31,7 @@ async function filterLedger(page: Page, text: string): Promise<void> {
 
 /**
  * 一覧に 1 行を **表示する**。ツリー表示では集約地物の下位領域は折りたたまれていて DOM に
- * 存在しないため、名前で絞り込んで先祖を自動的に展開させる（増分 4 の「一致した子の先祖を自動で
- * 開く」）。
+ * 存在しないため、名前で絞り込んで先祖を自動的に展開させる。
  */
 export async function revealRow(page: Page, name: string, featureId: string): Promise<void> {
   await filterLedger(page, name);

@@ -40,11 +40,13 @@ export type ShapeDraft =
       readonly vertices: readonly PlacedVertex[]; // length ≥3（一周の輪郭は ≥1）
       readonly circlingSide?: PoleSide;
       /**
-       * 左右の端がつながる面を一周の輪郭に書き直したときの、外周の中の穴。`vertices` は、
+       * 面を一周の輪郭に書き直したときの、外周の中の穴。`vertices` は、
        * 外周の点の後ろに穴の点を並べたもの。書き直していなければ設定しない。書き直して穴が
        * 無ければ空の配列。
        */
       readonly joinedHoles?: readonly DraftHole[];
+      /** 両極を結ぶ広い側の輪をつないだ。確定後の知らせで区別する。 */
+      readonly poleSpanJoined?: true;
       /**
        * 外周の点が 0 個になる面の、置いた点。外周に点が残らないので、描いた所の上位領域を探すために持つ。
        * ほかの面では設定しない。
@@ -215,16 +217,18 @@ export function confirmShape(session: AddSession): ConfirmResult {
     };
   }
 
-  const joined = session.tool === ADD_TOOL_KIND.Face && span === null
-    ? joinedOutline(ring, vertices, (v) => v.sharedVertexId != null, (p) => placedVertex(p))
+  // 両極まで届く面でも、広い側が一周分の幅を使うと、描き始めた経線の両側が土地になる。
+  // その場合だけ、狭い側を選んだ形と混ぜずに、いま確かめた形をつなぎ直す。
+  const joined = session.tool === ADD_TOOL_KIND.Face && (span === null || !span.narrow)
+    ? joinedOutline(ring, vertices, (v) => v.sharedVertexId != null, (p) => placedVertex(p), span !== null)
     : null;
   return {
     status: CONFIRM_STATUS.Ok,
-    draft: joined === null ? buildDraft(session.tool, vertices) : draftOfJoined(joined, vertices),
+    draft: joined === null ? buildDraft(session.tool, vertices) : draftOfJoined(joined, vertices, span !== null),
   };
 }
 
-const draftOfJoined = ({ outer, holes }: JoinedOutline<PlacedVertex>, placed: readonly PlacedVertex[]): ShapeDraft => ({
+const draftOfJoined = ({ outer, holes }: JoinedOutline<PlacedVertex>, placed: readonly PlacedVertex[], poleSpanJoined: boolean): ShapeDraft => ({
   kind: ADD_TOOL_KIND.Face,
   vertices: [outer, ...holes].flatMap((ring) => ring.vertices),
   circlingSide: outer.circlingSide,
@@ -233,6 +237,7 @@ const draftOfJoined = ({ outer, holes }: JoinedOutline<PlacedVertex>, placed: re
     ...(circlingSide === undefined ? {} : { circlingSide }),
   })),
   ...(outer.vertices.length === 0 ? { emptyOuterFrom: placed } : {}),
+  ...(poleSpanJoined ? { poleSpanJoined: true } : {}),
 });
 
 function buildDraft(

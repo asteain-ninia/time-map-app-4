@@ -69,7 +69,6 @@ async function selectWithTool(
   await expect(page.getByTestId('app-active-feature')).toHaveText(id);
 }
 
-/** 板で止まった: 形は元のまま、状態行はドラッグの確定（「素性の変更」）も解消も言っていない。 */
 /** 面 A の右の 2 頂点へ吸着させて（予告が出てから打つ）、共有頂点を持つ面 B を右隣に描く。返り値は B の id。 */
 async function drawSnappedRight(page: Page, aCorners: readonly ScreenPoint[]): Promise<string> {
   const [x, y] = aCorners[1]!;

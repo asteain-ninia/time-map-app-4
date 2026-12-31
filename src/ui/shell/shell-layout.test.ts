@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // オプションバーと状態行の寸法契約（K-3 / 設計書 §B.4 / §C.8）を CSS の実物で固定する。
 //
 // **なぜ CSS を直接読むのか**: K-3 が守りたいのは「選択のたびに帯の寸法が動いて地図が上下に
@@ -17,6 +18,7 @@ import { dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { readSourceText } from '../../test-support/read-source-text';
+import { allStyleRules, decl, declarationNames, mediaRules, readCssRules, ruleBody as cssRuleBody, styleRules } from '../../test-support/css-rules';
 import { snapRadiusPx } from '../../domain/editing/snap';
 import { DEFAULT_FIT_PADDING_RATIO } from '../../render/fit';
 import { RAIL_GROUP_WIDTH } from '../time/rail-fold';
@@ -36,53 +38,15 @@ import { ALL_TOOLS, TOOL_GROUPS } from './tools';
 // 改行は `readSourceText` が LF に揃える。この作業ツリーは CRLF と LF が混ざり、しかも
 // その違いは git の差分に現れないので、揃えないと複数行セレクタの照合が環境次第で外れる。
 const here = dirname(fileURLToPath(import.meta.url));
-const shellCss = readSourceText(resolve(here, 'shell.css'));
+const shellCss = readCssRules(readSourceText(resolve(here, 'shell.css')));
 // 測量の帯の CSS は別ファイル（`ui/survey/survey.css`）にある。**折り返さないこと**はアプリバーの
 // 高さが変わらないための条件なので、配置先が別でもここで一緒に固定する。
-const surveyCss = readSourceText(resolve(here, '../survey/survey.css'));
+const surveyCss = readCssRules(readSourceText(resolve(here, '../survey/survey.css')));
 
-/**
- * セレクタ（またはセレクタ列の先頭）が完全一致する最初の規則の本体 `{ ... }` を取り出す。
- *
- * **直前が `}` かコメントの閉じ `/` か文字列先頭であることを要求する。** 行頭を許すと、
- * 複数セレクタを並べた規則の **最後の行**（`… ,\n.option-bar__commit {`）にも当たってしまい、
- * 別の規則の本体を読んで「宣言が無い」と誤判定する（実際に一度これで落とした）。
- */
-function ruleBody(selector: string, css: string = shellCss): string {
-  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(?:^|[}/])\\s*${esc}\\s*\\{([^}]*)\\}`);
-  const m = re.exec(css);
-  if (m === null) throw new Error(`CSS rule not found: ${selector}`);
-  return m[1] ?? '';
-}
-
-/**
- * `@media (<condition>) { ... }` の中身をそのまま返す。`ruleBody` の `[^}]*` は
- * 入れ子の `}` で止まってしまうので、こちらは括弧の対応を数えて切り出す。
- */
-function mediaBlock(condition: string): string {
-  const esc = condition.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`@media\\s*\\(\\s*${esc}\\s*\\)\\s*\\{`);
-  const m = re.exec(shellCss);
-  if (m === null) throw new Error(`@media rule not found: ${condition}`);
-  let depth = 1;
-  let i = m.index + m[0].length;
-  const start = i;
-  while (i < shellCss.length && depth > 0) {
-    const ch = shellCss[i];
-    if (ch === '{') depth += 1;
-    else if (ch === '}') depth -= 1;
-    i += 1;
-  }
-  return shellCss.slice(start, i - 1);
-}
-
-/** 規則本体から `prop: value;` を 1 つ読む（空白は正規化）。 */
-function decl(body: string, prop: string): string | undefined {
-  const re = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+?)\\s*(?:;|$)`, 'm');
-  const m = re.exec(body);
-  return m ? m[1]?.replace(/\s+/g, ' ').trim() : undefined;
-}
+const ruleBody = (selector: string, rules = shellCss) => cssRuleBody(rules, selector);
+const mediaBlock = (condition: string) => mediaRules(shellCss, condition);
+const selectors = (rules: readonly CSSRule[]): string =>
+  styleRules(rules).map((rule) => rule.selectorText).join('\n');
 
 /** `12px` のような宣言値を数にする（単位が px でなければ落とす）。 */
 function px(value: string | undefined, what: string): number {
@@ -226,15 +190,17 @@ describe('シェルの行割り（オプションバーは地図セルの外の�
   it('中心経度の畳みは窓幅だけで決まる（選択状態・道具・時刻に依存しない）', () => {
     // 設計書 §B.4 の畳み表。**どの段でも「読めて ◀▶ で動かせる」ことは残す。**
     const wide = mediaBlock('max-width: 1179px');
-    expect(wide).toContain(".longitude-shift input[type='range']");
-    expect(wide).toContain('.longitude-shift__presets');
+    expect(selectors(wide)).toContain(".longitude-shift input[type='range']");
+    expect(selectors(wide)).toContain('.longitude-shift__presets');
     const narrow = mediaBlock('max-width: 959px');
-    expect(narrow).toContain('.longitude-shift__absolute');
+    expect(selectors(narrow)).toContain('.longitude-shift__absolute');
+    expect(decl(ruleBody(".longitude-shift input[type='range'], .longitude-shift__presets", wide), 'display')).toBe('none');
+    expect(decl(ruleBody('.longitude-shift__absolute', narrow), 'display')).toBe('none');
     // 読み出しと ◀▶ はどの段でも落とさない。
-    expect(wide).not.toContain('.longitude-shift__readout');
-    expect(wide).not.toContain('.longitude-shift__buttons');
-    expect(narrow).not.toContain('.longitude-shift__readout');
-    expect(narrow).not.toContain('.longitude-shift__buttons');
+    expect(selectors(wide)).not.toContain('.longitude-shift__readout');
+    expect(selectors(wide)).not.toContain('.longitude-shift__buttons');
+    expect(selectors(narrow)).not.toContain('.longitude-shift__readout');
+    expect(selectors(narrow)).not.toContain('.longitude-shift__buttons');
   });
 
   it('列は minmax(0, 1fr) — 行の中身が列幅（＝地図セルの幅）に効かない', () => {
@@ -272,7 +238,7 @@ describe('シェルの行割り（オプションバーは地図セルの外の�
     expect(decl(ruleBody('.map-area'), 'position')).toBe('absolute');
     expect(decl(ruleBody('.map-area__canvas-mount'), 'inset')).toBe('0');
     expect(decl(ruleBody('.map-area__input'), 'inset')).toBe('0');
-    expect(shellCss).not.toMatch(/\.map-area[^{}]*\.option-bar/);
+    expect(allStyleRules(shellCss).some((rule) => 'selectorText' in rule && /\.map-area[^{}]*\.option-bar/.test(rule.selectorText))).toBe(false);
   });
 });
 
@@ -341,13 +307,17 @@ describe('狭い窓での状態行（D2 — 最小窓で「直前の結果」が
     // V12 の合格条件（開いているファイル・未保存の印・最終保存時刻が見える）は
     // 狭い窓でも守るので、`display: none` で消さずに幅を詰める。
     const media = mediaBlock('max-width: 1180px');
-    expect(media).toContain('.statusbar__frame--coords');
-    expect(media).toContain('.statusbar__frame--scale');
-    expect(media).toContain('.statusbar__frame--undo');
-    expect(media).toContain('.statusbar__frame--saved');
-    expect(media).not.toContain('display: none');
+    expect(selectors(media)).toContain('.statusbar__frame--coords');
+    expect(selectors(media)).toContain('.statusbar__frame--scale');
+    expect(selectors(media)).toContain('.statusbar__frame--undo');
+    expect(selectors(media)).toContain('.statusbar__frame--saved');
+    expect(styleRules(media).some((rule) => decl([rule.style], 'display') === 'none')).toBe(false);
     // 800px で収まる合計であること（余白 20 ＋ 隙間 32 ＋ 4 枠 ＋ 下限 200 ≦ 800）。
-    const widths = [...media.matchAll(/(?:flex:\s*0\s+0|min-width:)\s+(\d+)px/g)].map((m) => Number(m[1]));
+    const widths = styleRules(media).flatMap(({ style }) => {
+      const flex = /^0 0 (\d+)px$/.exec(decl([style], 'flex') ?? '');
+      const min = /^(\d+)px$/.exec(decl([style], 'min-width') ?? '');
+      return [flex, min].flatMap((match) => match === null ? [] : [Number(match[1])]);
+    });
     expect(widths).toHaveLength(4);
     const total = widths.reduce((a, b) => a + b, 0);
     expect(total + 200 + 32 + 20).toBeLessThanOrEqual(800);
@@ -418,9 +388,14 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
       '.toolbar button の padding（横）',
     );
     // 棒が出始める高さ（下の予算の検査と同じ計算）と、幅を広げる境界の突き合わせ。
-    const m = /@media\s*\(\s*max-height:\s*(\d+)px\s*\)\s*\{\s*\.app-shell\s*\{[^}]*--shell-toolbar-w/.exec(shellCss);
-    if (m === null) throw new Error('幅を広げる @media が見つからない');
-    const threshold = Number(m[1]);
+    const thresholds = shellCss.filter((rule): rule is CSSMediaRule => rule.type === CSSRule.MEDIA_RULE)
+      .flatMap((rule) => {
+        const m = /^\(max-height:\s*(\d+)px\)$/.exec(rule.conditionText);
+        const definesWidth = styleRules(Array.from(rule.cssRules)).some((nested) =>
+          nested.selectorText === '.app-shell' && decl([nested.style], '--shell-toolbar-w') !== undefined,
+        );
+        return m !== null && definesWidth ? [Number(m[1])] : [];
+      });
     const buttonH = px(
       decl(ruleBody('.toolbar button'), 'min-height'),
       '.toolbar button の min-height',
@@ -433,12 +408,12 @@ describe('左のレールは道具 12 個が縦に収まる（手直し D2 / 設
     const fitShort = 32 + 40 + 28 + 104 + content; // 690: レーンが縮んだ窓の下限側
     const fitTall = 32 + 40 + 28 + TIMELINE_H + content; // 698
     expect(fitTall).toBeLessThanOrEqual(700);
-    expect(threshold).toBe(fitShort - 1);
+    expect(new Set(thresholds)).toEqual(new Set([fitShort - 1]));
     const SCROLLBAR = 15;
     const textWidth = railW - 1 - railSide * 2 - btnSide * 2 - 2 - SCROLLBAR;
     expect(textWidth).toBeGreaterThanOrEqual(76); // 75.3px を切り上げた値
     // 条を隠す宣言（2026-11-08 の前の手当て）は戻さない。
-    expect(ruleBody('.app-shell__toolbar')).not.toContain('scrollbar-width');
+    expect(decl(ruleBody('.app-shell__toolbar'), 'scrollbar-width')).toBeUndefined();
   });
 
   it('道具のボタンは padding と枠線を高さの内側に入れる（border-box）', () => {
@@ -565,10 +540,10 @@ describe('時刻レールの寸法契約（設計書 §C.7。増分 6）', () =>
 
   it('窓が低いとレーンが 20px に縮む（**窓の大きさだけで決まる**＝ K-3）', () => {
     const block = mediaBlock('max-height: 699px');
-    expect(block).toContain('--rail-lane-h: 20px');
+    expect(decl(ruleBody('.app-shell', block), '--rail-lane-h')).toBe('20px');
     // 選択状態や道具に依存する分岐がここに紛れ込んでいないこと。
-    expect(block).not.toContain('active');
-    expect(block).not.toContain('selected');
+    expect(selectors(block)).not.toContain('active');
+    expect(selectors(block)).not.toContain('selected');
   });
 
   it('錨レーンと目盛りは同じ内寸を使う（印と目盛りがずれない）', () => {
@@ -732,7 +707,7 @@ describe('時刻レールの案内の文はレーンの 1 行に収まる（B140
     expect(decl(empty, 'overflow')).toBe('hidden');
     expect(decl(empty, 'text-overflow')).toBe('ellipsis');
     expect(decl(empty, 'white-space')).toBe('nowrap');
-    expect(empty).not.toMatch(/position:\s*absolute/);
+    expect(decl(empty, 'position')).not.toBe('absolute');
   });
 });
 
@@ -760,8 +735,9 @@ describe('幅の広い窓では、右サイドバーの幅と「選んだ地物�
   it('下の区画の既定の高さだけを変え、仕切りで決めた高さ（inline の flex）と可動域は変えない', () => {
     const list = ruleBody(".sidebar__panel[data-testid='sidebar-panel-list']", wide);
     expect(decl(list, 'flex')).toBe('0 1 max(281px, min(60%, 100% - 489px))');
-    expect(list).not.toMatch(/min-height|!important/);
-    expect(wide).not.toContain('sidebar-panel-properties');
+    expect(decl(list, 'min-height')).toBeUndefined();
+    expect(list.some((body) => declarationNames(body).some((name) => body.getPropertyPriority(name) === 'important'))).toBe(false);
+    expect(selectors(wide)).not.toContain('sidebar-panel-properties');
   });
 });
 
@@ -771,11 +747,11 @@ describe('右サイドバーの 2 区画と仕切りの寸法（B501）', () => 
     expect(decl(splitter, 'box-sizing')).toBe('border-box');
     expect(decl(splitter, 'height')).toBe(`${String(SIDEBAR_SPLITTER_HEIGHT)}px`);
     expect(decl(splitter, 'flex')).toBe(`0 0 ${String(SIDEBAR_SPLITTER_HEIGHT)}px`);
-    expect(ruleBody(".sidebar__panel[data-testid='sidebar-panel-list']")).toContain(
-      `min-height: ${String(SIDEBAR_LIST_MIN_HEIGHT)}px;`,
+    expect(decl(ruleBody(".sidebar__panel[data-testid='sidebar-panel-list']"), 'min-height')).toBe(
+      `${String(SIDEBAR_LIST_MIN_HEIGHT)}px`,
     );
-    expect(ruleBody(".sidebar__panel[data-testid='sidebar-panel-properties']")).toContain(
-      `min-height: min(${String(SIDEBAR_PROPERTIES_MIN_HEIGHT)}px, ${String(Math.round(SIDEBAR_PROPERTIES_MIN_RATIO * 100))}%);`,
+    expect(decl(ruleBody(".sidebar__panel[data-testid='sidebar-panel-properties']"), 'min-height')).toBe(
+      `min(${String(SIDEBAR_PROPERTIES_MIN_HEIGHT)}px, ${String(Math.round(SIDEBAR_PROPERTIES_MIN_RATIO * 100))}%)`,
     );
   });
 });

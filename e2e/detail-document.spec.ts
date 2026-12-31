@@ -22,7 +22,7 @@ test.describe('fr98 — 作業メモの編集（サイドバー編集面 + フ�
       // --- 編集→保存 (sidebar 編集面). ---
       const section = page.getByTestId('detail-document-section');
       await expect(section).toBeVisible();
-      // 節は初期は折りたたみ（増分 2 の手直し D2 / 設計書 §C.6）。開いてから中を見る。
+      // 節は初めは折りたたまれているので、開いてから中を見る。
       await openPropertySection(page, 'detail-document-section');
       // 編集できるときは、初めから入力欄が出る（プレーンテキスト）。
       const textarea = section.getByTestId('detail-doc-textarea');

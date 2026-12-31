@@ -1,17 +1,10 @@
-// A9 — 取り消し（Ctrl+Z）でドメインが戻ったら、素性欄も戻る。
+// 取り消し（Ctrl+Z）でドメインが戻ったら、素性欄も戻る。
 //
-// **これは実アプリでしか捕まらない欠陥だった。** 増分 1 の手直しで
-// `BasicInfoForm` の下書きの作り直しを「値の署名」に直し、単体テスト
-// （`BasicInfoForm.test.tsx`）も 3 本足したが、**実アプリでは効いていなかった**。
-// 原因は 1 つ上の層で、`PropertyPanel` の `feature` を作る memo の鍵にドメインが
-// 入っておらず、取り消しでドメインだけ差し替わっても `feature` が編集前の姿で
-// 凍っていたためである。部品には正しい値が渡らないので、部品のテストは
-// **壊れた実装のままでも緑になる**（開発ガイド §5.49 の型: 検査したつもりで
-// 何も守っていない）。だからここは実アプリで押す。
+// 素性欄の部品（`BasicInfoForm`）が正しくても、1 つ上の `PropertyPanel` がドメインの差し替えに気づかなければ、部品には
+// 編集前の姿が渡り続ける。部品のテストは緑のままなので、実アプリで押す（開発ガイド §5.49）。
 //
-// 症状（実データで再現）: 名前を変えて保存 → Ctrl+Z → 台帳の行は元の名前に戻るのに
-// 素性欄の名前欄は変更後のまま残り、そこで「保存」を押すと **取り消したはずの名前が
-// 復活する**。
+// 症状: 名前を変えて保存 → Ctrl+Z → 一覧の行は元の名前に戻るのに、素性欄の名前欄は変更後のまま残り、そこで「保存」を
+// 押すと、取り消したはずの名前が復活する。
 
 import { test, expect } from '@playwright/test';
 
@@ -31,9 +24,8 @@ test.describe('A9 — 取り消しで素性欄がドメインへ追従する', (
       await page.mouse.click(cx, cy);
       await expect(activeFeature).toHaveText(faceId);
 
-      // 属性の編集は歴史の錨に対して行う（FR-59）ので、歴史の錨を 1 つ選択しておく。素性欄の
-      // 歴史の錨の項目はリスト（表）だけになった（増分 2 の手直し E1）。表示切替は無い。この
-      // セクションは初期状態で折りたたまれているので、開いてから操作する（同 D2）。
+      // 属性の編集は歴史の錨に対して行う（FR-59）ので、歴史の錨を 1 つ選択しておく。このセクションは初期状態で
+      // 折りたたまれているので、開いてから操作する。
       await openPropertySection(page, 'anchor-section');
       await page.locator('[data-testid^="anchor-row-"]').first().click();
 
@@ -64,7 +56,7 @@ test.describe('A9 — 取り消しで素性欄がドメインへ追従する', (
       await page.getByTestId('sidebar-tab-list').click();
       await expect(page.getByTestId(`feature-list-item-${faceId}`)).toContainText(ORIGINAL);
 
-      // **素性欄も戻っている**（ここが凍っていた）。
+      // 素性欄も戻っている。
       await page.getByTestId('sidebar-tab-properties').click();
       const nameAfterUndo = page.getByTestId('basic-info').getByLabel('名前');
       await expect(nameAfterUndo).toHaveValue(ORIGINAL);
@@ -86,8 +78,7 @@ test.describe('A9 — 取り消しで素性欄がドメインへ追従する', (
 
 test.describe('D1 — 状態行の操作名は確定経路ごとに違う', () => {
   test('面を追加した手順を取り消すと「地物の追加」が操作名として出る', async () => {
-    // **共通の makeCommand が 6 経路すべてに 'edit' を入れていた**ので、追加も分割も
-    // 穴あけも結合も所属変更も、全部「素性の変更」と表示されていた。
+    // 操作の種類が全部 'edit' になると、追加も分割も穴あけも結合も所属変更も、全部「素性の変更」と表示される。
     //
     // 面を 1 つ描く手順は複数のコマンドを積む（面の確定と、フォームに入れた素性）ので、
     // 最後の 1 件だけを見ても経路の違いは分からない。**取り消しながら操作名を集めて**、

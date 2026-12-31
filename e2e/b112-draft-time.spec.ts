@@ -1,9 +1,9 @@
 // B112: 輪郭・穴あけ・分ける の打ちかけを持ったまま年を動かしたら、追加の道具と同じ 2 択になる。
 //
-// 直す前の実機（0 年に居ない面を 1500 年で掴んで 0 年へ移った）:
-//   輪郭 ― 板なし、3 点が残り、確定を押しても何も記録されず、状態行は「0年へ移動しました。」のまま。
-//   穴あけ ― 板なし、確定を押すと居ない面のまま素性入力へ進む。
-//   分ける ― 板なし、確定できる 2 点の分断線が黙って消える。
+// 板が出ないと、0 年に居ない面を 1500 年で掴んで 0 年へ移ったときに、次のようになる:
+//   輪郭 ― 3 点が残り、確定を押しても何も記録されず、状態行は「0年へ移動しました。」のまま。
+//   穴あけ ― 確定を押すと居ない面のまま素性入力へ進む。
+//   分ける ― 確定できる 2 点の分断線が黙って消える。
 
 import { join } from 'node:path';
 
@@ -141,7 +141,7 @@ for (const c of CASES) {
         await expect(page.getByTestId('timeline-current')).toHaveText('0年');
         await expect(page.getByTestId(c.root)).toHaveAttribute('data-flow', c.released);
         await expect(page.getByTestId(c.count)).toHaveText('0');
-        // 道具は面を手放すが、選択は保つ（B26。2026-11-03 の所有者の裁定）。
+        // 道具は面を手放すが、選択は保つ（B26）。
         await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
         await expect(page.getByTestId('app-active-tool')).toHaveText(c.tool);
         // 移動の知らせに上書きされず、捨てたことと手放したことが読める。
@@ -197,7 +197,7 @@ for (const c of CASES) {
         await page.mouse.click(axis.x + axis.width * 0.9, axis.y + axis.height / 2);
         await expectAskedThenKeep(page, c, faceId);
 
-        // 再生は板が開いた時点で止まり、閉じても勝手に再開しない（決定 (8)）。
+        // 再生は板が開いた時点で止まり、閉じても勝手に再開しない。
         const play = page.getByTestId('timeline-playback').getByRole('button').first();
         await play.click();
         await expect(page.getByTestId(`${c.prefix}-confirm`)).toBeVisible();

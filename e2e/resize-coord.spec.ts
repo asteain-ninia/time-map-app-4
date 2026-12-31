@@ -6,7 +6,6 @@ import { test, expect, type Page } from '@playwright/test';
 
 import { launchApp, commitOneFace, enterEditMode } from './helpers';
 
-/** Leave View → 編集モード (no edit tool armed, so map clicks are plain selection). */
 /** The current centre of the map input layer's on-screen box. */
 async function mapCentre(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
   const inputLayer = page.getByTestId('map-input-layer');
@@ -59,11 +58,9 @@ test.describe('P1 — ウィンドウ・リサイズ後もクリック座標が�
         .not.toBe(Math.round(before.width));
 
       // The resize must move the map centre by MORE than the face half-width (120px)
-      // on at least one axis, so the OLD centre no longer lies on the face. This is
-      // what makes the test a real discriminator: with the stale-viewport bug the
-      // hit-test still projects the face to the OLD centre, so clicking the NEW centre
-      // (>120px away) lands off the face and the selection misses; with the fix the
-      // face re-projects to the NEW centre and the click hits (再発防止 assertion).
+      // on at least one axis, so the OLD centre no longer lies on the face. If the renderer
+      // viewport did not follow the resize, the hit-test still projects the face to the OLD
+      // centre, so clicking the NEW centre (>120px away) lands off the face and misses.
       const after = await mapCentre(page);
       const movedX = Math.abs(after.x - before.x);
       const movedY = Math.abs(after.y - before.y);

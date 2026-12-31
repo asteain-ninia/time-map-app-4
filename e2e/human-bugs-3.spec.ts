@@ -1,9 +1,5 @@
-// HB3 回帰ロック — 人間手動テストで見つかった UI 相互作用バグの behavioural E2E.
-//
-// ユーザーのメタ批評（HUMAN-BUGS-3）: 自動テストは UI 相互作用層を十分駆動できておらず
-// 人間クラスのバグがすり抜けた。この spec は HB3 修正を REAL なモード/ツール操作 + 実クリック
-// で駆動し、結果を観測（DOM マーカー / ボタン状態 / __E2E__ 描画カウント）でアサートする
-// ＝「手動検証の自動化」。合成ショートカットでは捕れない結線退行をここで赤くする（教訓 5.7）。
+// 手で触って見つかった、画面の操作のつながりの不具合（HB3）を、実際のモード・ツールの操作とクリックで通す。結果は
+// DOM の印・ボタンの状態・`__E2E__` の描画の数で確かめる（教訓 5.7）。
 
 import { test, expect } from '@playwright/test';
 
@@ -29,7 +25,7 @@ test.describe('HB3-21 — 点追加の確定ボタンは「点を確定」', () 
       expect(box).not.toBeNull();
       const b = box!;
       await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
-      // Regression: the point tool fell into the line branch and showed 「線を確定」.
+      // The point tool must not fall into the line branch (「線を確定」).
       await expect(page.getByTestId('add-complete')).toHaveText('点を確定');
     } finally {
       await app.close();
@@ -66,8 +62,7 @@ test.describe('HB3-14 — 属性編集（名前）を保存すると反映され
       const faceId = ((await activeFeature.textContent()) ?? '').trim();
       expect(faceId.length).toBeGreaterThan(0);
 
-      // 編集モード clears the post-commit selection (教訓 5.2); re-select the face by a
-      // REAL body click (the HB-15 path, now un-blocked) so the property panel binds to it.
+      // Re-select the face by a REAL body click so the property panel binds to it.
       await enterEditMode(page);
       // Click the map centre where the face is.
       const mapInput = page.getByTestId('map-input-layer');
@@ -77,8 +72,7 @@ test.describe('HB3-14 — 属性編集（名前）を保存すると反映され
 
       // Select the (only) anchor so the edit has a target time (FR-59 — an attribute
       // edit is anchored; the save guard rejects with 「錨が選択されていません」 otherwise).
-      // 素性欄の錨の欄はリスト（表）だけになった（増分 2 の手直し E1）。切替は無い。
-      // 節は初期は折りたたみなので開いてから押す（同 D2）。
+      // 節は初めは折りたたまれているので、開いてから押す。
       await openPropertySection(page, 'anchor-section');
       await page.locator('[data-testid^="anchor-row-"]').first().click();
 
@@ -109,9 +103,8 @@ test.describe('HB3-14 — 属性編集（名前）を保存すると反映され
   test('錨を手動選択せず名前変更→保存できる（現在時刻の錨を自動採用）', async () => {
     const { app, page } = await launchApp();
     try {
-      // HB3-14 完成: a freshly-selected feature defaults its edit target to the anchor
-      // effective at the current time, so 属性編集→保存 works WITHOUT the user first
-      // hand-picking an anchor (the residual「保存が必ず失敗」friction).
+      // HB3-14: a freshly-selected feature defaults its edit target to the anchor effective at the
+      // current time, so 属性編集→保存 works WITHOUT the user first hand-picking an anchor.
       await commitOneFace(page);
       const activeFeature = page.getByTestId('app-active-feature');
       const faceId = ((await activeFeature.textContent()) ?? '').trim();
@@ -158,7 +151,7 @@ test.describe('HB3-6/18 — ナイフで面をクリックすると対象とし�
 
       // Click the face body → it becomes the knife TARGET. HB3-6/18: selecting a knife
       // target syncs store.setActiveFeature(target) so the target draws in the
-      // selection/highlight color (it used to NOT update the selection → no highlight).
+      // selection/highlight color.
       await page.mouse.click(cx, cy);
       await expect(activeFeature).toHaveText(faceId);
     } finally {
@@ -185,8 +178,7 @@ test.describe('メタモルフィック — 地物の削除∘取消は恒等（
       await page.mouse.click(ccx, ccy);
       await expect(activeFeature).toHaveText(faceId);
 
-      // Delete it: 折りたたまれたセクション「取り返しのつかないこと」→ ボタン → 影響の一覧 →
-      // 確定（FR-85 / 増分 7 の項目 5・6。目立つ位置に表示されるのは「この年で終了する」）。
+      // Delete it: 折りたたまれたセクション「取り返しのつかないこと」→ ボタン → 影響の一覧 → 確定（FR-85）。
       await page.getByTestId('sidebar-tab-properties').click();
       await openPropertySection(page, 'danger-zone');
       await page.getByTestId('delete-feature').getByRole('button').click();

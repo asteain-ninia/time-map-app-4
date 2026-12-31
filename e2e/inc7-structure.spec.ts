@@ -1,22 +1,15 @@
-// 増分 7「歴史の構造編集（所属変更・削除・拒否理由）」の受け入れを実アプリで押す。
-//
-// **なぜ本体（main）に置くのか**: 所属変更・輪郭・穴あけの 3 道具は、**振る舞いの検査が
-// 探索用（`__visual__` / `__bughunt__`）にしか無かった**（現状分析 §8.2 の読み取り 3）。
-// `npm run e2e` は探索用を走らせないので、この 3 つは **毎回の検査に載っていなかった**。
-// 増分 7 で構造編集を作り直すにあたり、回帰を捕まえる網をここへ張る。
-//
-// ここで見るのは jsdom では測れないものだけである（教訓 5.49）:
-//   ① 3 択の板が実アプリで開き、台帳と同じツリーから親を選んで確定できる（V6・V7）
+// 歴史の構造の編集（所属変更・削除・拒否の理由）を実アプリで押す。所属変更・輪郭・穴あけの 3 つの道具の振る舞いを、
+// 毎回の検査（`npm run e2e`）で見る。jsdom では測れないものだけを見る（教訓 5.49）:
+//   ① 3 択の板が実アプリで開き、一覧と同じツリーから上位領域を選んで確定できる（V6・V7）
 //   ② 一覧で複数に印を付け、まとめて新しい上位領域の下に入れ、Ctrl+Z 1 回で戻る（V8）
-//   ③ 印を付けた地物が **対象色**で地図に同時に描かれる（結合点 #4）
-//   ④ 素性欄の親欄の 3 ボタンが所属変更の手順へ入る（中身 3b）
-//   ⑤「この年で終了する」が既定の入口から 2 手（中身 5）
-//   ⑥ すべての年から削除前に、影響の一覧が出る（中身 6）
-//   ⑦ まとめて種別を付けたものが Ctrl+Z 1 回で戻る（中身 8）
-//   ⑧ 輪郭（穴を追加する・削除する）と穴あけが最後まで通る（3 道具の網）
+//   ③ 印を付けた地物が対象色で地図に同時に描かれる
+//   ④ 素性欄の親欄の 3 ボタンが所属変更の手順へ入る
+//   ⑤「この年で終了する」が既定の入口から 2 手
+//   ⑥ すべての年から削除する前に、影響の一覧が出る
+//   ⑦ まとめて種別を付けたものが Ctrl+Z 1 回で戻る
+//   ⑧ 輪郭（穴を追加する・削除する）と穴あけが最後まで通る
 //
-// **座標は「箱と世界の帯」から解く**（増分 1 の教訓を増分 6 で踏み直した）。固定 px で
-// 置くと、地図セルの寸法が変わった瞬間に「世界の外です」で落ちる。
+// 座標は、地図の箱と世界の範囲から決める。固定 px で置くと、地図の寸法が変わったときに「世界の外です」で落ちる。
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -49,7 +42,7 @@ interface Placed {
  *
  * **世界の帯から解く**（`worldBand`）―― 地図セルの縦横比で世界の占める矩形は変わる
  * ので、固定 px で置くと「そこは世界の外です」で落ちる。左右の端はさらに 1 個ぶん内側へ
- * 寄せる（日付変更線の向こう側が回り込んでいる帯を避ける＝増分 1 の教訓）。
+ * 寄せる（日付変更線の向こう側が回り込んでいる帯を避ける）。
  */
 async function placeFaces(page: Page, count: number, names: readonly string[]): Promise<Placed[]> {
   await enterEditMode(page);
@@ -116,24 +109,24 @@ test.describe('増分 7 — 所属変更の 3 択（V6 / V7 / 中身 1・2・4�
       await page.mouse.click(target!.cx, target!.cy);
       await expect(page.getByTestId('reparent-target')).toHaveText(target!.id);
 
-      // ［所属を変更］は **対象さえ掴んでいれば押せる**（増分 7 の中身 1）。
+      // ［所属を変更］は 対象さえ掴んでいれば押せる。
       const confirm = page.getByTestId('reparent-confirm');
       await expect(confirm).toBeEnabled();
       await confirm.click();
 
-      // 3 択の板が開く。用語集の 7 操作名が説明文に出ている（中身 11 / N-31）。
+      // 3 択の板が開く。用語集の 7 操作名が説明文に出ている（N-31）。
       const dialog = page.getByTestId('reparent-options-dialog');
       await expect(dialog).toBeVisible();
       await expect(page.getByTestId('reparent-options-parent')).toContainText('割譲');
       await expect(page.getByTestId('reparent-options-parent')).toContainText('連邦化');
       await expect(page.getByTestId('reparent-dismantle-note')).toContainText('解体');
 
-      // **773 件の素のプルダウンではなく、台帳と同じツリー**（中身 2）。
+      // 素のプルダウンではなく、一覧と同じツリーから選ぶ。
       const tree = page.getByTestId('reparent-parent-existing-pick-tree');
       await expect(tree).toBeVisible();
       await page.getByTestId(`reparent-parent-existing-pick-item-${destination!.id}`).click();
 
-      // **分け残し（直轄領）の名前を確定前に上書きできる**（中身 4 / G-4 / FR-37 must）。
+      // 直轄領の名前を確定前に上書きできる（FR-37）。
       const ddName = page.getByTestId('reparent-direct-domain-name');
       await expect(ddName).toBeVisible();
       await ddName.fill('行き先の本国');
@@ -145,7 +138,7 @@ test.describe('増分 7 — 所属変更の 3 択（V6 / V7 / 中身 1・2・4�
       await page.getByTestId('sidebar-tab-properties').click();
       await expect(page.getByTestId('parent-value')).toHaveText('行き先の面');
 
-      // 名前を上書きした分け残しが一覧に増えている（既定名称ではない）。
+      // 名前を上書きした直轄領が一覧に増えている（既定の名前ではない）。
       await page.getByTestId('sidebar-tab-list').click();
       await page.getByTestId('unified-list-filter').fill('行き先の本国');
       expect(await listedFeatureCount(page)).toBe(1);
@@ -168,7 +161,7 @@ test.describe('増分 7 — 所属変更の 3 択（V6 / V7 / 中身 1・2・4�
       await page.getByTestId('reparent-options-confirm').click();
       await expect(page.getByTestId('reparent-options-dialog')).toHaveCount(0);
 
-      // 素性欄の親欄の 3 ボタンは **押せる**（増分 4 では無効＋理由だった）。
+      // 素性欄の親欄の 3 ボタンは押せる。
       await page.getByTestId('sidebar-tab-properties').click();
       await expect(page.getByTestId('parent-pick')).toBeEnabled();
       await expect(page.getByTestId('parent-create')).toBeEnabled();
@@ -210,7 +203,7 @@ test.describe('増分 7 — 複数対象（V8 / 中身 2b）', () => {
       for (const f of faces) await markInLedger(page, f.id);
       await expect(page.getByTestId('ledger-marked-count')).toHaveText('対象 3 件');
 
-      // **3 件が対象色で同時に地図に描かれる**（結合点 #4）。
+      // 3 件が対象色で同時に地図に描かれる。
       await expect.poll(async () => (await shapeCount(page)) - withoutMarks).toBe(3);
 
       await armReparent(page);
@@ -398,7 +391,7 @@ test.describe('増分 7 — 輪郭と穴あけを本体の検査に載せる', (
       await page.mouse.click(face.cx, face.cy + r);
       await page.getByTestId('drill-confirm').click();
 
-      // 新しい地物の素性を右パネルで入れる（増分 5 で板をやめた形）。
+      // 新しい地物の素性を右パネルで入れる。
       await page.getByTestId('add-name').fill('くり抜いた島');
       await page.getByTestId('add-save').click();
 

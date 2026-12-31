@@ -11,7 +11,7 @@ import { sameWorldLand, worldLandDeg2 } from '../domain/world-ring/world-land';
 import { WHOLE_WORLD_RING, type WorldArea } from '../domain/world-ring/world-ring';
 import { mountApp, type AppBench } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
-import { issues, preSave, project, reopen, Y } from './fixtures-vanish-shape';
+import { hist, issues, preSave, project, reopen, Y } from './fixtures-vanish-shape';
 import { box, face, landAt, N, oneYear, type Face, type LonLat } from './fixtures-world-circling';
 import { featuresAt, verticesAt } from './live-lookup';
 import { APP_STRINGS } from './shell/strings';
@@ -116,6 +116,83 @@ describe('世界の全部を 1 枚の面で描く', () => {
     expect(worldLandDeg2(land(app))).toBeCloseTo(WORLD_DEG2 - 10 * 90, 6);
     const coast = land(app)[0]!.holes[0]!.points.filter(({ lat }) => Math.abs(lat) < 90);
     expect(coast.map(({ lon }) => Math.abs(lon))).toEqual([175, 175]);
+    expectSound(app);
+    await undoAndRedo(app, before);
+  });
+
+  it.each([1, -1])('両極を結ぶ形を反対側にすると、経線から入り込む海の輪郭だけになる（%s）', async (sign) => {
+    const app = await open();
+    const before = root(app);
+    await app.click('tool-add.area');
+    const points: readonly LonLat[] = [[0,-60],[0,0],[0,60],[0,90],[0,50],[20,20],[20,-20],[0,-50],[0,-90]];
+    for (const [lon, lat] of points) await app.tap('add-input-layer', lon, sign * lat);
+    await app.click('add-flip-circling-side');
+    await app.click('add-complete');
+    act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '国 A' } }); });
+    await app.click('add-save');
+    const result = land(app);
+    expect(ringsOf(leafNamed(app))[0]).toEqual(['territory', 'north', 0]);
+    expect(result[0]!.holes).toHaveLength(1);
+    expect(worldLandDeg2(result)).toBeCloseTo(WORLD_DEG2 - 1400, 6);
+    expect(result[0]!.holes[0]!.points.filter((p) => Math.abs(p.lat) === 50).map((p) => p.lon)).toEqual([0, 0]);
+    expect(document.body.textContent).toContain(APP_STRINGS.addedPoleSpanJoined);
+    expect(document.body.textContent).not.toContain(APP_STRINGS.addedEndsJoined);
+    expectSound(app);
+    await undoAndRedo(app, before);
+  });
+
+  it('同じ曲がった線を2度通る形を反対側にしても、人工の境を残さない', async () => {
+    const app = await open();
+    const before = root(app);
+    await app.click('tool-add.area');
+    const points: readonly LonLat[] = [[20,0],[0,-20],[5,-40],[0,-60],[0,-90],[0,-60],[5,-40],[0,-20],[0,20],[0,60],[0,90],[0,60],[0,20]];
+    for (const [lon, lat] of points) await app.tap('add-input-layer', lon, lat);
+    await app.click('add-flip-circling-side');
+    await app.click('add-complete');
+    act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '国 A' } }); });
+    await app.click('add-save');
+    expect(ringsOf(leafNamed(app))).toEqual([...ONLY_WHOLE, ['hole', undefined, 3]]);
+    expect(worldLandDeg2(land(app))).toBeCloseTo(64400, 6);
+    expect(document.body.textContent).toContain(APP_STRINGS.addedPoleSpanJoined);
+    expectSound(app);
+    await undoAndRedo(app, before);
+  });
+
+  it('曲がった人工の経線を消しても、隣と別の年に残る海の角の共有を変えない', async () => {
+    const neighbour = face('隣', {at: [[20,0],[14,2],[14,-2]]});
+    const later = face('隣', {at: [[20,0],[13,3],[13,-3]]});
+    const app = await mountApp(latestStore, project([hist('隣', [
+      { year: 1000, features: [{ ...neighbour.feature, color: { ...neighbour.feature.color, autoColorEnabled: false } }], vertices: neighbour.vertices },
+      { year: 1200, features: [{ ...later.feature, color: { ...later.feature.color, autoColorEnabled: false } }], vertices: later.vertices },
+    ])]));
+    await app.moveTo(1000); await app.click('mode-view'); await app.click('tool-add.area');
+    const before = root(app);
+    const beforeHistory = before.histories.find(h => String(h.featureId) === '隣');
+    const points: readonly LonLat[] = [[20,0],[0,-20],[5,-40],[0,-60],[0,-90],[0,-60],[5,-40],[0,-20],[0,20],[0,60],[0,90],[0,60],[0,20]];
+    for (const [lon, lat] of points) await app.tap('add-input-layer', lon, lat);
+    await app.click('add-flip-circling-side'); await app.click('add-complete');
+    act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '国 A' } }); });
+    await app.click('add-save');
+    expect(leafNamed(app).shape.rings[1]!.vertexIds.map(String)).toContain('v20/0');
+    expect(root(app).histories.find(h => String(h.featureId) === '隣')).toEqual(beforeHistory);
+    expect(worldLandDeg2(land(app))).toBeCloseTo(64400, 6);
+    expectSound(app);
+    await undoAndRedo(app, before);
+  });
+
+  it('重なりの解決で残った反対側の形も、両極の土地をつなぐ知らせを出す', async () => {
+    const app = await open([face('隣', box(50,-10,60,0))]);
+    const before = root(app);
+    await app.click('tool-add.area');
+    const points: readonly LonLat[] = [[0,-60],[0,0],[0,60],[0,90],[0,50],[20,20],[20,-20],[0,-50],[0,-90]];
+    for (const [lon, lat] of points) await app.tap('add-input-layer', lon, lat);
+    await app.click('add-flip-circling-side'); await app.click('add-complete');
+    act(() => { fireEvent.change(screen.getByTestId('add-name'), { target: { value: '国 A' } }); });
+    await app.click('add-save'); await resolveKeeping(app, '隣');
+    expect(document.body.textContent).toContain(APP_STRINGS.addedPoleSpanJoined);
+    expect(document.body.textContent).not.toContain(APP_STRINGS.addedEndsJoined);
+    expect(ringsOf(leafNamed(app))[0]).toEqual(['territory', 'north', 0]);
+    expect(worldLandDeg2(land(app))).toBeCloseTo(WORLD_DEG2 - 1400 - 100, 6);
     expectSound(app);
     await undoAndRedo(app, before);
   });

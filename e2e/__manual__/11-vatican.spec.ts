@@ -1,26 +1,13 @@
 // マニュアルの見本 11「バチカン市国の成立（1929 年）」の録画（手本は `01-czechoslovakia.spec.ts`）。
 //
-// 録り直しは 2 行（下絵や `manual/samples/11-vatican/sample.json`・`boundary.json` を替えた後も同じ）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/11-vatican.spec.ts
-// 出力は `manual/dist/videos/11-vatican.webm` と動画の記録 `11-vatican.json`、前後のファイル
-// `manual/out/11-vatican.gimoza` と `11-vatican-after.gimoza`。サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 // 検査は、打った境と OpenStreetMap の境のずれの最大と、地球の上の面積を標準出力に書く（見本のページに書く数）。
 //
 // 境の点: OpenStreetMap の関係 36989 の外周（`manual/samples/11-vatican/boundary.json`。256 点、版と利用条件は
 // `manual/元データ.md`）を、`manual/tools/thin.ts` で 30 点以下に間引いて打つ。Natural Earth のバチカンは 6 頂点の
 // 簡略な形なので使わない。
 //
-// 筋書き（`manual/samples/11-vatican/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを開き、1928 年を表示し、地図の真ん中をバチカンにする（既定の「最大ズーム
-//         倍率」50 倍のまま、イタリアの辺りが見える縮尺）。
-//   録画: 1928 年のローマ県 → 鍵を開ける → ツール → 設定で、最大ズーム倍率 10000・赤道長・扁平率を地球の値に
-//         → 1929 年へ → バチカンの上でホイールを回して上限まで寄る → 穴あけでローマ県を選び、境の点を打って確定
-//         → 名前と種別を入れて保存 → 所属を最上位へ → 面積を見せる → 測るで東西の幅 → 1933 年へ、1934 年へ進んで
-//         ローマ県が終わってもバチカン市国が続くのを見せる → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、バチカン市国が 1929 年から終わりなしで最上位、ローマ県は 1934 年に
-//         終わり、1929 年の錨にバチカン市国の外周と同じ頂点の穴（穴あけは穴の縁を共有頂点にする）、1934 年は
-//         バチカン市国だけ、設定の 3 つの値、1928 年は始まりのファイルと同じ、データ整合性チェックの食い違いが 0。
+// 筋書きは `manual/samples/11-vatican/scenario.md`。
 
 
 import { expect } from '@playwright/test';

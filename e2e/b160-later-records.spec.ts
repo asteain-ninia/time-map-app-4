@@ -1,10 +1,9 @@
-// B160 — 所属を変えても、その地物に後の年の記録があると、その年から黙って元の所属へ戻り、行き先の
-// 上位領域の下位領域の一覧と食い違っていた（2026-11-08 の 2 回目のバグ狩り 1-1）。
+// B160 — 所属を変えたら、その地物により新しい年の記録があっても、その年から黙って元の所属へ戻らない（戻ると、
+// 行き先の上位領域の下位領域の一覧と食い違う）。
 //
-// 実データのコピーで、バグ狩りの探針（`hunt1108b-h-cession`・`hunt1108b-h2-later`）の H1・H4・H6・H9 の
-// 手順を通す。直す前は、どの形も保存の前の確認が「一覧が食い違っています」を出し、開き直すと修復の板
-// （階層の不整合）が出た。ここでは保存の前の確認も修復の板も出ず、移した地物が後の年もそのまま
-// 行き先の下に居ることを見る。記録の細かい形は単体（`src/domain/editing/apply-proposal.later-records.test.ts`）。
+// 実データのコピーで、H1・H4・H6・H9 の手順を通す。保存の前の確認（「一覧が食い違っています」）も、開き直しの
+// 修復の板（階層の不整合）も出ず、移した地物がより新しい年もそのまま行き先の下に居ることを見る。記録の細かい形は
+// 単体（`src/domain/editing/apply-proposal.later-records.test.ts`）。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, type Stats } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -39,7 +38,7 @@ type Destination =
 
 /**
  * 一覧を絞り込んで、対象の地物の行を表示する。ツリー表示のまま絞り込むと、前に選んだ地物の
- * 上位領域配下の行がすべて並び、目的の行が表示範囲の外に出ることがある（バグ狩りの 1-6）。その場合は
+ * 上位領域配下の行がすべて並び、目的の行が表示範囲の外に出ることがある。その場合は
  * フラット表示で探す（フラット表示には集約地物が出ないため、先にツリー表示で探す）。
  */
 async function revealRow(page: Page, row: Target): Promise<void> {
@@ -102,7 +101,7 @@ async function reparentMarked(page: Page, targets: readonly Target[], to: Destin
   return preview;
 }
 
-/** 上書き保存する。**保存前の確認が出たら失敗にする**（修正前は「一覧が食い違っています」が表示された）。 */
+/** 上書き保存する。保存前の確認（「一覧が食い違っています」）が出たら失敗にする。 */
 async function saveWithoutPreSave(page: Page): Promise<void> {
   await page.getByTestId('statusbar').click();
   await page.keyboard.press('Control+s');

@@ -1,7 +1,6 @@
 // B117 / B118: 押している最中に板や測量が割り込む形の残りと、下書きと選択の小さな残り。
 //
-// どれも保存するデータは変わらないが、人の手の動きと画面が食い違う。直す前の実機の形は
-// `docs/実装済み.md` の B117・B118 に書く。
+// どれも保存するデータは変わらないが、人の手の動きと画面が食い違う形である（`docs/実装済み.md` の B117・B118）。
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -709,7 +708,7 @@ test.describe('B117 — 測量の左', () => {
       await page.mouse.up();
       expect((await liveCamera(page)).centerLon).not.toBe(panned.centerLon);
 
-      // 中ボタンは板の裏でも動く（今までの決まり）。
+      // 中ボタンは板の裏でも動く。
       await page.mouse.move(from.x, from.y);
       await page.mouse.down({ button: 'middle' });
       await page.keyboard.press('Delete');

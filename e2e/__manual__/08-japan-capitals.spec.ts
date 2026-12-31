@@ -1,20 +1,8 @@
 // マニュアルの見本 08「日本の都の移り変わり（藤原京から平安京まで）」の録画（手本は `01-czechoslovakia.spec.ts`）。
 //
-// 録り直しは 2 行（下絵や `manual/samples/08-japan-capitals/sample.json` を替えた後も同じ）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/08-japan-capitals.spec.ts
-// 出力は `manual/dist/videos/08-japan-capitals.webm` と動画の記録 `08-japan-capitals.json`、前後のファイル
-// `manual/out/08-japan-capitals.gimoza` と `08-japan-capitals-after.gimoza`。サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 //
-// 筋書き（`manual/samples/08-japan-capitals/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを開き、700 年を表示し、地図を奈良と京都の辺りに寄せる（定義の
-//         「最大ズーム倍率」は 1000 倍。既定の 50 倍では日本の全体より寄れない）。一覧の高さを縮める。
-//   録画: 700 年の姿 → 745 年へ → 鍵を開ける → 平城京を選んで［745年に錨を作る］→［歴史の錨］の 710 年の行を
-//         選び、［存続期間を編集］で終わりを 740 年にする → 742 年（平城京が無く恭仁京がある）→ 745 年（平城京が
-//         再び現れる）→ 784 年で平城京を終わらせる → 1869 年へ、地図を東京まで引いて見せ、点の道具で東京を置く
-//         → 平安京を 1869 年で終わらせる → 1868 年と行き来 → ファイル → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、平城京の錨が 710〜740 年と 745〜784 年、平安京が 794〜1869 年、
-//         東京が 1869 年から皇居の近く、ほかの 4 つは始まりのファイルと同じで、データ整合性チェックの食い違いが 0。
+// 筋書きは `manual/samples/08-japan-capitals/scenario.md`。
 
 import { expect, test } from '@playwright/test';
 
