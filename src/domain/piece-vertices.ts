@@ -71,6 +71,23 @@ export function createVertexPool(ends: RingEnds = new Map()): VertexPool {
 }
 
 /**
+ * 輪 `ringId` の `index` 番目の辺に乗る切り口を、辺の始点 `start` から近い順に並べる。経度は `refLon` の
+ * 周回へそろえる。
+ */
+export function cutsAlongEdge(
+  cuts: readonly EdgeCutPoint[],
+  ringId: RingId,
+  index: number,
+  start: WorldCoordinate,
+  refLon: number,
+): WorldCoordinate[] {
+  const fromStart = ({ lon, lat }: WorldCoordinate): number => Math.hypot(lon - start.lon, lat - start.lat);
+  return cuts.filter((cut) => cut.ringId === ringId && cut.edgeStartIndex === index)
+    .map(({ coordinate }) => createCoordinate(anchorLonToRef(coordinate.lon, refLon), coordinate.lat))
+    .sort((p, q) => fromStart(p) - fromStart(q));
+}
+
+/**
  * 土地 `land` の辺の途中に、片の切り口 `cuts` を入れる。`rings` は `land` の輪（`leafShapePieces`。
  * 並びは `land` と同じ）。
  *
@@ -85,13 +102,7 @@ function landWithCuts(
   if (cuts.length === 0) return land;
   return land.map((polygon, i) => polygon.map((ring, j) => {
     const { id } = rings[i]![j]!;
-    return ring.flatMap((start, index) => {
-      const fromStart = ({ lon, lat }: WorldCoordinate): number => Math.hypot(lon - start.lon, lat - start.lat);
-      const along = cuts.filter((cut) => cut.ringId === id && cut.edgeStartIndex === index)
-        .map(({ coordinate }) => createCoordinate(anchorLonToRef(coordinate.lon, start.lon), coordinate.lat))
-        .sort((p, q) => fromStart(p) - fromStart(q));
-      return [start, ...along];
-    });
+    return ring.flatMap((start, index) => [start, ...cutsAlongEdge(cuts, id, index, start, start.lon)]);
   }));
 }
 
