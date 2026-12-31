@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
@@ -30,7 +31,7 @@ import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
+import { createVertexStore, getVertex, type Vertex } from '../vertex';
 import { createVertexReuseCheck } from '../vertex-reuse';
 import { applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
@@ -42,7 +43,6 @@ const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(asVertexId(id), c(lon, lat));
 
 const leaf = (id: string, ids: readonly string[], parentId?: FeatureId): LeafFeature =>
   createLeafFeature(

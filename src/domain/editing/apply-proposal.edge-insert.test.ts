@@ -5,6 +5,7 @@
 // 並べ方は分割の「共有辺の途中を切る」（FR-95）と同じ 1 本（`shape-neutral-vertex.ts` の `spliceSeamsAfter`）。
 
 import { describe, expect, it } from 'vitest';
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
@@ -29,15 +30,13 @@ import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createHoleRing, createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
+import { createVertexStore, getVertex, type Vertex } from '../vertex';
 import { applyEditProposal } from './apply-proposal';
 import type { FeatureSnapshot } from './edit-flow';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const T0 = timePointYear(0);
 const vid = (s: string): VertexId => asVertexId(s);
-const v = (id: string, lon: number, lat: number): Vertex =>
-  createVertex(vid(id), createCoordinate(lon, lat));
 
 const leaf = (id: string, ringIds: readonly string[], holes: readonly string[][] = []): Feature =>
   createLeafFeature(
