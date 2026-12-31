@@ -4,18 +4,28 @@ import { describe, expect, it } from 'vitest';
 
 import type { Conflict } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
+import { createGeoParams } from '../../domain/geo/geo-params';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { asFeatureId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
 import { worldAreaOfPlanar } from '../../domain/world-ring/world-land';
 import type { Viewport } from '../../render/camera';
 import type { DrawPrimitive, LinePrimitive } from '../../render/map-renderer';
+import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 
 import { PREVIEW_COLORS, THIN_MARK, buildConflictPreview, buildThinOverlapView, type ConflictShapes } from './preview';
 
 const FA = asFeatureId('country');
 const FB = asFeatureId('bay');
 const VIEWPORT: Viewport = { widthCss: 220, heightCss: 220, devicePixelRatio: 1 };
+
+/** 説明を作るときの値。測地の設定と倍率の上限は、プロジェクトの既定。 */
+const THIN_VIEW = {
+  viewport: VIEWPORT,
+  figureWidthPx: 200,
+  geoParams: createGeoParams(DEFAULT_PROJECT_SETTINGS.equatorLengthKm, DEFAULT_PROJECT_SETTINGS.flattening),
+  mapMaxZoom: DEFAULT_PROJECT_SETTINGS.zoomMax,
+};
 
 type LonLat = readonly [number, number];
 const shape = (points: readonly LonLat[]): GeoMultiPolygon => [[points.map(([lon, lat]) => createCoordinate(lon, lat))]];
@@ -83,7 +93,7 @@ describe('小さい地図の、細い重なりの印', () => {
       const { primitives } = buildConflictPreview(wide, overlapping, { viewport: VIEWPORT, priorityFeatureId });
       expect(primitives.map((p) => p.kind)).toEqual(['shape', 'shape', 'shape']);
     }
-    expect(buildThinOverlapView(wide, overlapping, { viewport: VIEWPORT, figureWidthPx: 200 })).toBeNull();
+    expect(buildThinOverlapView(wide, overlapping, THIN_VIEW)).toBeNull();
   });
 
   it('世界を一周する輪がある組には、印も説明も付けない', () => {
@@ -91,14 +101,14 @@ describe('小さい地図の、細い重なりの印', () => {
     const circling: ConflictShapes = { ...base, aWorld: worldAreaOfPlanar(base.aShape) };
     const { primitives } = buildConflictPreview(sliver(5e-5), circling, { viewport: VIEWPORT, priorityFeatureId: undefined });
     expect(linesOf(primitives)).toEqual([]);
-    expect(buildThinOverlapView(sliver(5e-5), circling, { viewport: VIEWPORT, figureWidthPx: 200 })).toBeNull();
+    expect(buildThinOverlapView(sliver(5e-5), circling, THIN_VIEW)).toBeNull();
   });
 });
 
 describe('細い重なりの説明に要る値を、小さい地図と同じ倍率で作る', () => {
   it('印を付ける重なりには説明も返し、描いている面が頂点を飛ばした側のときだけ、飛ばした頂点を返す', () => {
     const view = (drawnFeatureId?: typeof FA) =>
-      buildThinOverlapView(sliver(5e-5), shapes(5e-5), { viewport: VIEWPORT, figureWidthPx: 200, drawnFeatureId })!;
+      buildThinOverlapView(sliver(5e-5), shapes(5e-5), { ...THIN_VIEW, drawnFeatureId })!;
     expect(view().widthDeg).toBeCloseTo(5e-5, 12);
     expect(view().figure.widthPx).toBe(200);
     expect(view().skipped).toBeUndefined();
@@ -111,9 +121,9 @@ describe('細い重なりの説明に要る値を、小さい地図と同じ倍�
     // 倍率は 220 ÷ (30 × 1.3) で、3px は約 0.532 度。
     const marks = (h: number) =>
       linesOf(buildConflictPreview(sliver(h), shapes(h), { viewport: VIEWPORT, priorityFeatureId: undefined }).primitives);
-    expect(buildThinOverlapView(sliver(0.52), shapes(0.52), { viewport: VIEWPORT, figureWidthPx: 200 })).not.toBeNull();
+    expect(buildThinOverlapView(sliver(0.52), shapes(0.52), THIN_VIEW)).not.toBeNull();
     expect(marks(0.52)).toHaveLength(2);
-    expect(buildThinOverlapView(sliver(0.54), shapes(0.54), { viewport: VIEWPORT, figureWidthPx: 200 })).toBeNull();
+    expect(buildThinOverlapView(sliver(0.54), shapes(0.54), THIN_VIEW)).toBeNull();
     expect(marks(0.54)).toEqual([]);
   });
 });

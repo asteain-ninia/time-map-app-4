@@ -78,9 +78,9 @@ export interface ConflictResolutionModalProps<S> {
   readonly devicePixelRatio?: number | undefined;
   /**
    * 見えない細さの重なりの幅を長さで言い、本体の地図を上限まで拡大しても見えないかを言うための、
-   * プロジェクトの設定。無ければ、どちらも言わない。
+   * プロジェクトの設定。
    */
-  readonly mapSettings?: ConflictMapSettings | undefined;
+  readonly mapSettings: ConflictMapSettings;
   /**
    * 追加ツールで描いている面。この面が相手の頂点を飛ばして結んだために細く重なっているときだけ、
    * 描き直し方を案内する。
@@ -164,12 +164,8 @@ export function ConflictResolutionModal<S>(
         : buildThinOverlapView(focusedConflict, focusedShapes, {
             viewport: { widthCss: PREVIEW_PX, heightCss: PREVIEW_PX, devicePixelRatio: 1 },
             figureWidthPx: THIN_FIGURE_PX,
-            ...(mapSettings === undefined
-              ? {}
-              : {
-                  geoParams: createGeoParams(mapSettings.equatorLengthKm, mapSettings.flattening),
-                  mapMaxZoom: mapSettings.zoomMax,
-                }),
+            geoParams: createGeoParams(mapSettings.equatorLengthKm, mapSettings.flattening),
+            mapMaxZoom: mapSettings.zoomMax,
             drawnFeatureId,
             withTags: hasFocusedTags,
           }),

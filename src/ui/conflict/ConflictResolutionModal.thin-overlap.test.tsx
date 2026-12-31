@@ -16,6 +16,8 @@ import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
 
+import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
+
 import { ConflictResolutionModal, type ConflictMapSettings } from './ConflictResolutionModal';
 import type { ConflictShapes } from './preview';
 import { PREVIEW_STRINGS, THIN_OVERLAP_STRINGS } from './strings';
@@ -24,7 +26,6 @@ afterEach(cleanup);
 
 const COUNTRY = asFeatureId('country');
 const BAY = asFeatureId('bay');
-const EARTH: ConflictMapSettings = { equatorLengthKm: 40075, flattening: 0, zoomMax: 50 };
 
 type LonLat = readonly [number, number];
 const shape = (points: readonly LonLat[]): GeoMultiPolygon => [[points.map(([lon, lat]) => createCoordinate(lon, lat))]];
@@ -85,7 +86,7 @@ function open(
       shapesFor={shapesFor}
       showGuide={false}
       repair={props.repair}
-      mapSettings={props.mapSettings}
+      mapSettings={props.mapSettings ?? DEFAULT_PROJECT_SETTINGS}
       drawnFeatureId={props.drawnFeatureId}
       {...(colors === undefined ? {} : { colorFor: (_c: Conflict, fid: FeatureId) => colors[String(fid)] })}
     />,
@@ -96,7 +97,7 @@ const note = (): HTMLElement | null => screen.queryByRole('group', { name: THIN_
 
 describe('見えない細さの重なりの説明', () => {
   it('細い重なりでは、幅の知らせと拡大図を、選んでいる行の中に出す', () => {
-    open([['c1', THIN]], { mapSettings: EARTH });
+    open([['c1', THIN]]);
     const group = note()!;
     expect(screen.getByTestId('conflict-row-c1')).toContainElement(group);
     // 幅は、縮尺の表示と同じ出し方（1 km 未満は m）。緯度 0.00005 度は約 5.57 m。
@@ -141,20 +142,15 @@ describe('見えない細さの重なりの説明', () => {
     expect(screen.queryByTestId('conflict-thin-skip-hint')).toBeNull();
   });
 
-  it('測地の設定が渡らなければ、幅の長さと、地図を拡大したときの見え方は言わない', () => {
-    open([['c1', THIN]]);
-    expect(screen.getByTestId('conflict-thin-notice').textContent).toBe(THIN_OVERLAP_STRINGS.noticeSubpixel(undefined));
-  });
-
   it('小さい地図で 1px 以上あっても輪郭線に隠れる幅なら、1 ピクセルより細いとは言わない', () => {
-    // 0.2 度は、小さい地図で約 1.1px、倍率の上限（1 度あたり 50px）の地図で 10px。
+    // 0.2 度は、小さい地図で約 1.1px、倍率の上限（既定は 1 度あたり 50px）の地図で 10px。
     const bump = 0.2;
     const underOutline: Case = {
       overlap: shape([[10, 10], [20, 10], [15, 10 + bump]]),
       a: shape([[0, 0], [30, 0], [30, 30], [20, 30], [20, 10], [15, 10 + bump], [10, 10], [10, 30], [0, 30]]),
       b: THIN.b,
     };
-    open([['c1', underOutline]], { mapSettings: EARTH });
+    open([['c1', underOutline]]);
     expect(screen.getByTestId('conflict-thin-notice').textContent).toBe(
       THIN_OVERLAP_STRINGS.noticeUnderOutline('22.26 km') + THIN_OVERLAP_STRINGS.atMaxZoomVisible,
     );
@@ -162,7 +158,7 @@ describe('見えない細さの重なりの説明', () => {
 
   it('地図を拡大すれば見える太さなら、そう言う', () => {
     // 倍率の上限が 1 度あたり 1,000,000px なら、0.00005 度は 50px に見える。
-    open([['c1', THIN]], { mapSettings: { ...EARTH, zoomMax: 1_000_000 } });
+    open([['c1', THIN]], { mapSettings: { ...DEFAULT_PROJECT_SETTINGS, zoomMax: 1_000_000 } });
     expect(screen.getByTestId('conflict-thin-notice').textContent).toBe(
       THIN_OVERLAP_STRINGS.noticeSubpixel('5.57 m') + THIN_OVERLAP_STRINGS.atMaxZoomVisible,
     );
@@ -192,14 +188,14 @@ describe('見えない細さの重なりの説明', () => {
   });
 
   it('普通の太さの重なりでは、説明を出さない', () => {
-    open([['c1', WIDE]], { mapSettings: EARTH, drawnFeatureId: BAY });
+    open([['c1', WIDE]], { drawnFeatureId: BAY });
     expect(note()).toBeNull();
     expect(document.querySelector('[data-testid^="conflict-thin"]')).toBeNull();
     expect(screen.getByTestId('conflict-legend')).toBeInTheDocument();
   });
 
   it('一覧で選んでいる重なりに合わせて、説明を出したり消したりする', () => {
-    open([['wide', WIDE], ['thin', THIN]], { mapSettings: EARTH });
+    open([['wide', WIDE], ['thin', THIN]]);
     expect(note()).toBeNull();
     fireEvent.click(screen.getByTestId('conflict-row-select-thin'));
     expect(screen.getByTestId('conflict-row-thin')).toContainElement(screen.getByTestId('conflict-thin-thin'));
@@ -208,7 +204,7 @@ describe('見えない細さの重なりの説明', () => {
   });
 
   it('残す側を選んでも、説明は残る', () => {
-    open([['c1', THIN]], { mapSettings: EARTH });
+    open([['c1', THIN]]);
     fireEvent.click(screen.getByTestId('policy-c1-country'));
     expect(note()).toBeInTheDocument();
     expect(screen.getByTestId('conflict-apply')).toBeEnabled();

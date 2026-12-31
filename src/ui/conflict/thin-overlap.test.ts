@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { createCoordinate } from '../../domain/coordinate';
 import { createGeoParams } from '../../domain/geo/geo-params';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
+import { DEFAULT_PROJECT_SETTINGS } from '../state/settings';
 
 import {
   OVERLAP_VISIBILITY,
@@ -21,6 +22,14 @@ const shape = (...rings: readonly LonLat[][]): GeoMultiPolygon => [rings.map((ri
 
 /** 幅 40 度の形が 220px に収まる小さい地図の倍率（1 度あたりの px）。 */
 const ZOOM = 220 / (30 * 1.3);
+
+/** 説明を作るときの値。測地の設定と倍率の上限は、プロジェクトの既定。 */
+const VIEW = {
+  zoom: ZOOM,
+  figureWidthPx: 220,
+  geoParams: createGeoParams(DEFAULT_PROJECT_SETTINGS.equatorLengthKm, DEFAULT_PROJECT_SETTINGS.flattening),
+  mapMaxZoom: DEFAULT_PROJECT_SETTINGS.zoomMax,
+};
 
 /** 北へ開いた湾を持つ国。湾の底の海岸に、両隣を結ぶ線から `h` 度だけ北へ出た頂点が 1 つある。 */
 const country = (h: number, east = 0): GeoMultiPolygon =>
@@ -165,7 +174,7 @@ describe('拡大図', () => {
     const land = shape([[0, 0], [30, 0], [30, 30], [20, 30], [20, 10], [10.002, 10], [10.001, 10.00001], [10, 10], [10, 30], [0, 30]]);
     const sea = shape([[10, 10], [10.002, 10], [20, 10], [20, 30], [10, 30]]);
     const overlap = shape([[10, 10], [10.002, 10], [10.001, 10.00001]]);
-    const view = thinOverlapView(overlap, land, sea, { zoom: ZOOM, figureWidthPx: 220, drawn: 'b' })!;
+    const view = thinOverlapView(overlap, land, sea, { ...VIEW, drawn: 'b' })!;
     expect(view.widthDeg).toBeCloseTo(1e-5, 12);
     expect(view.figure.stretch).toBeCloseTo(60, 0);
     expect(view.skipped).toEqual({ by: 'b', count: 1 });
@@ -176,7 +185,7 @@ describe('拡大図', () => {
     const land = shape([[0, 0], [30, 0], [30, 30], [0, 30]]);
     const other = shape([[29.99, 29.99], [40, 29.99], [40, 40], [29.99, 40]]);
     const overlap = shape([[29.99, 29.99], [30, 29.99], [30, 30], [29.99, 30]]);
-    const view = thinOverlapView(overlap, land, other, { zoom: ZOOM, figureWidthPx: 220 })!;
+    const view = thinOverlapView(overlap, land, other, VIEW)!;
     expect(view.figure.stretch).toBe(1);
     expect(view.figure.heightPx).toBe(220);
     expect(view.figure.overlapPath).not.toBe('');
@@ -213,28 +222,24 @@ describe('拡大図', () => {
 });
 
 describe('細い重なりの説明に要る値', () => {
-  const EARTH = createGeoParams(40075, 0);
-
   it('幅を惑星の上の長さで返す', () => {
-    const view = thinOverlapView(sliver(5e-5), country(5e-5), bay(), { zoom: ZOOM, figureWidthPx: 220, geoParams: EARTH })!;
-    // 緯度 1 度は 40075 km ÷ 360。
-    expect(view.widthMetres).toBeCloseTo((40075_000 / 360) * 5e-5, 3);
-    expect(thinOverlapView(sliver(5e-5), country(5e-5), bay(), { zoom: ZOOM, figureWidthPx: 220 })!.widthMetres).toBeUndefined();
+    const view = thinOverlapView(sliver(5e-5), country(5e-5), bay(), VIEW)!;
+    // 緯度 1 度は、赤道の長さ ÷ 360。
+    expect(view.widthMetres).toBeCloseTo(((DEFAULT_PROJECT_SETTINGS.equatorLengthKm * 1000) / 360) * 5e-5, 3);
   });
 
-  it('本体の地図を上限まで拡大したときの見え方を、上限が渡ったときだけ返す', () => {
-    const at = (h: number, mapMaxZoom?: number) =>
-      thinOverlapView(sliver(h), country(h), bay(), { zoom: ZOOM, figureWidthPx: 220, mapMaxZoom })!.atMaxZoom;
+  it('本体の地図を倍率の上限まで拡大したときの見え方を返す', () => {
+    const at = (h: number, mapMaxZoom: number) =>
+      thinOverlapView(sliver(h), country(h), bay(), { ...VIEW, mapMaxZoom })!.atMaxZoom;
     // 倍率の上限が 1 度あたり 5000px なら、0.00005 度は 0.25px、0.0004 度は 2px、0.001 度は 5px。
     expect(at(5e-5, 5000)).toBe(OVERLAP_VISIBILITY.Subpixel);
     expect(at(4e-4, 5000)).toBe(OVERLAP_VISIBILITY.UnderOutline);
     expect(at(1e-3, 5000)).toBe(OVERLAP_VISIBILITY.Visible);
-    expect(at(5e-5)).toBeUndefined();
   });
 
   it('小さい地図で 1px 以上あっても、輪郭線に隠れる幅なら説明を返し、そう分かるようにする', () => {
     // 小さい地図の倍率は 1 度あたり約 5.64px。0.2 度は約 1.1px、0.4 度は約 2.3px、0.6 度は約 3.4px。
-    const on = (h: number) => thinOverlapView(sliver(h), country(h), bay(), { zoom: ZOOM, figureWidthPx: 220 })?.onMinimap;
+    const on = (h: number) => thinOverlapView(sliver(h), country(h), bay(), VIEW)?.onMinimap;
     expect(on(5e-5)).toBe(OVERLAP_VISIBILITY.Subpixel);
     expect(on(0.2)).toBe(OVERLAP_VISIBILITY.UnderOutline);
     expect(on(0.4)).toBe(OVERLAP_VISIBILITY.UnderOutline);
@@ -243,7 +248,7 @@ describe('細い重なりの説明に要る値', () => {
 
   it('頂点を飛ばしたのが描いている面のときだけ、飛ばした頂点を返す', () => {
     const of = (drawn?: 'a' | 'b') =>
-      thinOverlapView(sliver(5e-5), country(5e-5), bay(), { zoom: ZOOM, figureWidthPx: 220, drawn })!;
+      thinOverlapView(sliver(5e-5), country(5e-5), bay(), { ...VIEW, drawn })!;
     expect(of('b').skipped).toEqual({ by: 'b', count: 1 });
     expect(of('b').figure.vertices.some((v) => v.skipped)).toBe(true);
     // 描いている面が国のほう（飛ばされた側）なら、描き直しても直らない。
@@ -256,7 +261,7 @@ describe('細い重なりの説明に要る値', () => {
     const overlap: GeoMultiPolygon = [...sliver(1e-5), ...sliver(5e-5, 40)];
     const a: GeoMultiPolygon = [...country(1e-5), ...country(5e-5, 40)];
     const b: GeoMultiPolygon = [...bay(), ...bay(40)];
-    const view = thinOverlapView(overlap, a, b, { zoom: ZOOM, figureWidthPx: 220, drawn: 'b' })!;
+    const view = thinOverlapView(overlap, a, b, { ...VIEW, drawn: 'b' })!;
     expect(view.pieces).toHaveLength(2);
     expect(view.widthDeg).toBeCloseTo(5e-5, 12);
     expect(view.skipped).toEqual({ by: 'b', count: 2 });
@@ -265,6 +270,6 @@ describe('細い重なりの説明に要る値', () => {
 
   it('普通の太さの重なりは null', () => {
     const overlap = shape([[10, 5], [20, 5], [20, 15], [10, 15]]);
-    expect(thinOverlapView(overlap, country(0), shape([[10, 5], [20, 5], [20, 15], [10, 15]]), { zoom: ZOOM, figureWidthPx: 220 })).toBeNull();
+    expect(thinOverlapView(overlap, country(0), shape([[10, 5], [20, 5], [20, 15], [10, 15]]), VIEW)).toBeNull();
   });
 });

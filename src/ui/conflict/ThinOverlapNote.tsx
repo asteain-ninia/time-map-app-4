@@ -40,12 +40,10 @@ export interface ThinOverlapNoteProps {
 /** 幅と、小さい地図・本体の地図での見え方を言う文。 */
 function noticeText(view: ThinOverlapView): string {
   const S = THIN_OVERLAP_STRINGS;
-  const width = view.widthMetres === undefined ? undefined : formatDistance(view.widthMetres);
+  const width = formatDistance(view.widthMetres);
   const onMinimap =
     view.onMinimap === OVERLAP_VISIBILITY.Subpixel ? S.noticeSubpixel(width) : S.noticeUnderOutline(width);
   switch (view.atMaxZoom) {
-    case undefined:
-      return onMinimap;
     case OVERLAP_VISIBILITY.Subpixel:
       return onMinimap + S.atMaxZoomSubpixel;
     case OVERLAP_VISIBILITY.UnderOutline:

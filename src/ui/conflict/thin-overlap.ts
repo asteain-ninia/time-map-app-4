@@ -450,12 +450,12 @@ export interface ThinOverlapView {
   readonly pieces: readonly ThinPiece[];
   /** いちばん幅の広い片の幅（度）。 */
   readonly widthDeg: number;
-  /** 同じ幅を、惑星の上の長さ（m）で。測地の設定が渡らなければ undefined。 */
-  readonly widthMetres: number | undefined;
+  /** 同じ幅を、惑星の上の長さ（m）で。 */
+  readonly widthMetres: number;
   /** 小さい地図での見え方。1 ピクセルに満たないか、輪郭線に隠れるか。 */
   readonly onMinimap: Exclude<OverlapVisibility, 'visible'>;
-  /** 本体の地図を倍率の上限まで拡大したときの見え方。上限が渡らなければ undefined。 */
-  readonly atMaxZoom: OverlapVisibility | undefined;
+  /** 本体の地図を倍率の上限まで拡大したときの見え方。 */
+  readonly atMaxZoom: OverlapVisibility;
   /** いちばん幅の広い片の拡大図。 */
   readonly figure: ThinFigure;
   /** 描いている面が、相手の頂点を飛ばして結んでいるときだけ。飛ばした側と、飛ばした頂点の数。 */
@@ -467,24 +467,23 @@ export interface ThinOverlapOptions {
   readonly zoom: number;
   /** 拡大図の幅（CSS px）。 */
   readonly figureWidthPx: number;
-  readonly geoParams?: GeoParams | undefined;
+  readonly geoParams: GeoParams;
   /** 本体の地図の倍率の上限（1 度あたりの CSS px）。 */
-  readonly mapMaxZoom?: number | undefined;
+  readonly mapMaxZoom: number;
   /** 追加ツールで描いている面の側。その面が頂点を飛ばしたときだけ、直し方を案内する。 */
   readonly drawn?: ThinSide | undefined;
   /** 拡大図に番号札を置くか。 */
   readonly withTags?: boolean | undefined;
 }
 
-/** 片の幅を、片の中ほどで幅の向きに測った地図の上の長さ（m）。測れなければ undefined。 */
-function widthInMetres(piece: ThinPiece, geoParams: GeoParams): number | undefined {
+/** 片の幅を、片の中ほどで幅の向きに測った地図の上の長さ（m）。 */
+function widthInMetres(piece: ThinPiece, geoParams: GeoParams): number {
   const { center, across, widthDeg } = piece;
   const lat = Math.max(-90, Math.min(90, center.y));
   const sign = Math.abs(lat + across.y * widthDeg) <= 90 ? 1 : -1;
   const from = createCoordinate(center.x, lat);
   const to = createCoordinate(center.x + sign * across.x * widthDeg, lat + sign * across.y * widthDeg);
-  const metres = equirectangularDistanceKm(from, to, geoParams) * 1000;
-  return Number.isFinite(metres) ? metres : undefined;
+  return equirectangularDistanceKm(from, to, geoParams) * 1000;
 }
 
 /**
@@ -502,16 +501,12 @@ export function thinOverlapView(
   const widest = pieces.reduce((best, piece) => (piece.widthDeg > best.widthDeg ? piece : best));
   const skip = options.drawn === undefined ? null : skippedVertices(overlap, a, b);
   const skipped = skip !== null && skip.by === options.drawn ? skip : null;
-  const { mapMaxZoom } = options;
   return {
     pieces,
     widthDeg: widest.widthDeg,
-    widthMetres: options.geoParams === undefined ? undefined : widthInMetres(widest, options.geoParams),
+    widthMetres: widthInMetres(widest, options.geoParams),
     onMinimap: widest.widthDeg * options.zoom < 1 ? OVERLAP_VISIBILITY.Subpixel : OVERLAP_VISIBILITY.UnderOutline,
-    atMaxZoom:
-      mapMaxZoom === undefined || !Number.isFinite(mapMaxZoom) || mapMaxZoom <= 0
-        ? undefined
-        : overlapVisibility(widest.widthDeg * mapMaxZoom),
+    atMaxZoom: overlapVisibility(widest.widthDeg * options.mapMaxZoom),
     figure: buildThinFigure(widest, overlap, a, b, {
       widthPx: options.figureWidthPx,
       ...(skipped === null ? {} : { skipped: skipped.vertices }),
