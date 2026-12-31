@@ -4,8 +4,7 @@
 // 実データは `derle-import/`（または `DERLE_TMAP_DIR`）にあるときだけ読む。**読むだけ**で保存はしない。無ければ飛ばす。
 
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -15,21 +14,11 @@ import { autoRepairOnLoad } from '../../domain/persistence/index';
 import { manifestToProject } from '../../domain/persistence/serialize';
 import { getCalendar } from '../../domain/time/calendar';
 import { loadTmapBytes } from '../../shell/io/load';
-
-const REAL_DATA_FILES = [
-  'derle-world-full-2026-08-16.gimoza',
-  'derle-world-2026-08-16.gimoza',
-  'derle-world-full.gimoza',
-  'derle-world.gimoza',
-] as const;
-
-const dataDir =
-  process.env['DERLE_TMAP_DIR'] ??
-  resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'derle-import');
+import { REAL_DATA_FILES, realDataDir } from '../../test-support/real-data-files';
 
 describe('実データの 4 ファイルは、どの年も存在する地物の断面が記録の断面と同じ（問 2）', () => {
   for (const file of REAL_DATA_FILES) {
-    const path = join(dataDir, file);
+    const path = join(realDataDir, file);
     it.skipIf(!existsSync(path))(file, () => {
       const res = loadTmapBytes(path, new Uint8Array(readFileSync(path)));
       if (!res.ok) throw new Error(`load failed: ${res.reason}`);

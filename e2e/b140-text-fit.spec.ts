@@ -29,7 +29,7 @@ import {
   type WorldPos,
   resizeWindow,
 } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 
 const SIZES = [
   [800, 600],

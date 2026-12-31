@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { test, expect, type Page } from '@playwright/test';
 
 import { launchAppWithProject, leaveViewMode, openPropertySection, projectStats } from '../helpers';
-import { canonicalPath, REAL_DATA_FILE } from '../real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../../src/test-support/real-data-files';
 import type { Finding } from './findings';
 
 /** 集約地物の名前（実データで 60 州を束ねている側）。 */

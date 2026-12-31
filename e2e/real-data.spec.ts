@@ -18,27 +18,31 @@ import { tmpdir } from 'node:os';
 import { test, expect } from '@playwright/test';
 
 import { launchAppWithProject, projectStats } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 
-// 2026-08-16 版の実データの規模。作り直したら更新する。
+// 2026-12-29 版の実データの規模。作り直したら更新する。
 /** 地物の数 (id で畳んだ数)。 */
-const EXPECTED_FEATURE_COUNT = 775;
-/** 末端 772 / 集約 3。 */
-const EXPECTED_LEAF_COUNT = 772;
+const EXPECTED_FEATURE_COUNT = 772;
+/** 末端 769 / 集約 3。 */
+const EXPECTED_LEAF_COUNT = 769;
 const EXPECTED_AGGREGATE_COUNT = 3;
 /**
- * 履歴 (歴史の錨の列) の数と、錨の総数。ファイルの中は 689 本で、集約地物 3 件の錨の中に下位領域 86 件が
- * 書かれている。開く処理がその 86 件を下位領域ごとの歴史の錨へ揃えるので (B58)、開いた後は 775 本。どれも錨 1
+ * 履歴 (歴史の錨の列) の数と、錨の総数。ファイルの中は 687 本で、集約地物 3 件の錨の中に下位領域 85 件が
+ * 書かれている。開く処理がその 85 件を下位領域ごとの歴史の錨へ揃えるので (B58)、開いた後は 772 本。どれも錨 1
  * 件で、すべて「0 年 → 継続中」。
  */
-const EXPECTED_HISTORY_COUNT = 775;
-const EXPECTED_ANCHOR_COUNT = 775;
-/** 表示名が完全に重複する地物: 「???州」10 件 + 「（奥サンテルラ不明国D）」2 件 = 12 件。 */
-const EXPECTED_DUPLICATE_NAMED_FEATURE_COUNT = 12;
-const EXPECTED_UNIQUE_NAME_COUNT = 765;
+const EXPECTED_HISTORY_COUNT = 772;
+const EXPECTED_ANCHOR_COUNT = 772;
+/**
+ * 表示名が完全に重複する地物: 「???州」10 件 + 「（奥サンテルラ不明国D）」2 件 + 「クラン島」2 件 = 14 件。
+ * 「クラン島」は、地図の東西の端で 2 つの面に分かれた 1 つの島。
+ */
+const EXPECTED_DUPLICATE_NAMED_FEATURE_COUNT = 14;
+/** 772 件から重複の 14 件を引き、重複する名前の 3 つを足す。 */
+const EXPECTED_UNIQUE_NAME_COUNT = 761;
 /** いちばん頂点の多い地物。ハンドル上限 2,000 を超えるので印が 1 つも出ない (V9)。 */
 const HEAVIEST_FEATURE_NAME = 'ヴィオニア大陸付近の領域01';
-const HEAVIEST_FEATURE_VERTEX_COUNT = 2230;
+const HEAVIEST_FEATURE_VERTEX_COUNT = 2231;
 
 test.describe('実データ (デーレ界) を E2E 専用の投入口で読み込む', () => {
   test.skip(
@@ -46,8 +50,8 @@ test.describe('実データ (デーレ界) を E2E 専用の投入口で読み�
     `実データが無い (${canonicalPath})。DERLE_TMAP_DIR で置き場を指定する`,
   );
 
-  test('一覧に 775 件の地物が載り、選ぶとプロパティが出る', async () => {
-    // 2 MB の ZIP を読んで 775 地物を reflect する分、既定の 60 秒では冷間起動と合わせて
+  test('一覧に 772 件の地物が載り、選ぶとプロパティが出る', async () => {
+    // 3 MB 弱の ZIP を読んで 772 地物を reflect する分、既定の 60 秒では冷間起動と合わせて
     // 苦しいことがある。
     test.setTimeout(120_000);
 
@@ -91,16 +95,17 @@ test.describe('実データ (デーレ界) を E2E 専用の投入口で読み�
       expect(stats.anchorCount).toBe(EXPECTED_ANCHOR_COUNT);
       expect(stats.historyCount).toBe(stats.featureCount);
 
-      // 表示名が完全に重複する 12 件。一覧の 1 行は名前しか運ばないので、この 12 件は
+      // 表示名が完全に重複する 14 件。一覧の 1 行は名前しか運ばないので、この 14 件は
       // **画面上で区別できない** (C4 の最も強い裏づけ)。
       expect(stats.uniqueNameCount).toBe(EXPECTED_UNIQUE_NAME_COUNT);
       expect(stats.duplicateNamedFeatureCount).toBe(EXPECTED_DUPLICATE_NAMED_FEATURE_COUNT);
       expect(stats.duplicateNameGroups).toEqual([
         { name: '???州', count: 10 },
         { name: '（奥サンテルラ不明国D）', count: 2 },
+        { name: 'クラン島', count: 2 },
       ]);
 
-      // 2,230 頂点の地物。
+      // 2,231 頂点の地物。
       expect(stats.heaviestFeature).not.toBeNull();
       expect(stats.heaviestFeature!.name).toBe(HEAVIEST_FEATURE_NAME);
       expect(stats.heaviestFeature!.vertexCount).toBe(HEAVIEST_FEATURE_VERTEX_COUNT);

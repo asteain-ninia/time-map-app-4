@@ -144,7 +144,7 @@ const WIDE_AND_NARROW: readonly PieceSpec[] = [
     ],
   },
 ];
-/** 実データの `area-188` と同じ、経度 -180〜179.99 の帯。面積 359.99 × 30 = 10,799.7。 */
+/** 東の端が経度 180 度に届かない、経度 -180〜179.99 の帯。面積 359.99 × 30 = 10,799.7。 */
 const WIDE_BAND: readonly PieceSpec[] = [{ outer: band(-180, -90, 179.99, -60) }];
 
 const CASES: readonly Case[] = [

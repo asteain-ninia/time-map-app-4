@@ -33,7 +33,7 @@ import {
   vertexHandlePositions,
   worldToClient,
 } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 
 /** アルラーク国の内側の点（`docs/実装済み.md` の B114 の実測）。 */
 const INSIDE_ALRUK = { lon: 96.6, lat: 57.37 };

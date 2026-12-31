@@ -32,7 +32,7 @@ import {
   type WorldPos,
   resizeWindow,
 } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 import { screenToWorld } from './map-observations';
 
 /** 設定の既定の吸着距離と、地図上の上限の度数（`src/domain/editing/snap.ts`）。わざと写す。 */

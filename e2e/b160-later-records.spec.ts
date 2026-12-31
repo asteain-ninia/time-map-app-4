@@ -20,7 +20,7 @@ import {
   loadProject,
   projectStats,
 } from './helpers';
-import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
+import { canonicalPath, REAL_DATA_FILE } from '../src/test-support/real-data-files';
 import { revealRowTreeThenFlat, selectRowTreeThenFlat } from './ledger-steps';
 import { reopenWithoutBoards } from './save-reopen';
 
