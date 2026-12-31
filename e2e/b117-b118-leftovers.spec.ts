@@ -709,7 +709,7 @@ test.describe('B117 — 測量の左', () => {
       await page.mouse.up();
       expect((await liveCamera(page)).centerLon).not.toBe(panned.centerLon);
 
-      // 中ボタンは板の裏でも動く（今までの決まり）。
+      // 中ボタンは板の裏でも動く。
       await page.mouse.move(from.x, from.y);
       await page.mouse.down({ button: 'middle' });
       await page.keyboard.press('Delete');

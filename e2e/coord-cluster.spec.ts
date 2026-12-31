@@ -1,26 +1,10 @@
-// HB-6 / HB-7 回帰ロック — 座標変換クラスタ behavioural E2E.
+// 画面と世界の座標の変換が、実際の入力から正しくつながっていることを確かめる。変換の式は単体テスト
+// （vtransform.test.ts）が見る。ここでは、式が正しくても UI が箱の位置を引いた座標で呼ばなければ壊れる所を見る
+// （教訓 5.7 / 5.29）:
+//   - HB-6: ホイールの拡大は、カーソルの下の世界の点を動かさない（中心を固定しない）。
+//   - HB-7: 追加で打った頂点は、カーソルの位置に置かれる（4 つの角が画面の中心へ潰れない）。
 //
-// HB-6 / HB-7 / HB-15 share ONE root: the screen↔world transform pair
-// (src/render/vtransform.ts) and the canvas bounding-box offset correction
-// (src/ui/add/host-ports.ts `screenToWorld`). The pure math is unit/property-
-// tested (vtransform.test.ts: screen→world→screen 恒等 + cursor invariant). This
-// spec locks the LIVE WIRING from real input so a re-regression in the composition
-// (not just the math) reddens — the classic失敗 is the math being right while the
-// UI never calls it with box-corrected coordinates (教訓 5.7 / 5.29):
-//   - HB-6: ホイールズームの中心がカーソルにならない (中心固定) → cursor-anchored zoom
-//           (zoomStepAtCursor): the world point under an OFF-CENTRE cursor stays
-//           under the cursor across a real wheel notch.
-//   - HB-7: 追加モードで頂点の追加位置がカーソルにならない → click(screen)→world写像が
-//           箱オフセット補正込みで正しい (host-ports `screenToWorld`): four DISTINCT
-//           off-centre corner clicks build a well-formed face (they do not collapse
-//           to the viewport centre, which is the bug's signature).
-//
-// NOTE on HB-15 (編集モードで頂点が選択できない): the root screen→world写像 is the
-// SAME one HB-7 exercises here, and it is correct. As of HB-15 the live map-CLICK
-// hit-test + selection ARE now wired in the composition root (App.tsx backs the map
-// pointer dispatcher with a real HitTester + SelectionPort over live-lookup), so the
-// end-to-end "click a vertex → it selects"導線 is locked in its OWN spec
-// (e2e/edit-select.spec.ts) — this cluster keeps its HB-6/HB-7 scope.
+// クリックで頂点を選ぶ所（HB-15）は e2e/edit-select.spec.ts が見る。
 
 import { test, expect } from '@playwright/test';
 

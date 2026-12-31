@@ -6,7 +6,6 @@ import { test, expect, type Page } from '@playwright/test';
 
 import { launchApp, commitOneFace, enterEditMode } from './helpers';
 
-/** Leave View → 編集モード (no edit tool armed, so map clicks are plain selection). */
 /** The current centre of the map input layer's on-screen box. */
 async function mapCentre(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
   const inputLayer = page.getByTestId('map-input-layer');

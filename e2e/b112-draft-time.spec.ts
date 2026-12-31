@@ -141,7 +141,7 @@ for (const c of CASES) {
         await expect(page.getByTestId('timeline-current')).toHaveText('0年');
         await expect(page.getByTestId(c.root)).toHaveAttribute('data-flow', c.released);
         await expect(page.getByTestId(c.count)).toHaveText('0');
-        // 道具は面を手放すが、選択は保つ（B26。2026-11-03 の所有者の裁定）。
+        // 道具は面を手放すが、選択は保つ（B26）。
         await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
         await expect(page.getByTestId('app-active-tool')).toHaveText(c.tool);
         // 移動の知らせに上書きされず、捨てたことと手放したことが読める。
@@ -197,7 +197,7 @@ for (const c of CASES) {
         await page.mouse.click(axis.x + axis.width * 0.9, axis.y + axis.height / 2);
         await expectAskedThenKeep(page, c, faceId);
 
-        // 再生は板が開いた時点で止まり、閉じても勝手に再開しない（決定 (8)）。
+        // 再生は板が開いた時点で止まり、閉じても勝手に再開しない。
         const play = page.getByTestId('timeline-playback').getByRole('button').first();
         await play.click();
         await expect(page.getByTestId(`${c.prefix}-confirm`)).toBeVisible();

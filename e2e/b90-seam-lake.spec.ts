@@ -1,9 +1,8 @@
-// B90 — 経度 180 度に接する面の中に子を描いても、分け残しの湖（穴）が陸に変わらない。
+// B90 — 経度 180 度に接する面の中に子を描いても、直轄領の湖（穴）が陸に変わらない。
 //
 // 実データのコピーの「？？？大湾の島01」（`area-544`、経度 123.98〜180、穴 3 つ）で、実アプリの
-// 描く → 保存 → 開き直すの経路を通す（2026-11-08 の B39 の直しから、分け残しは描いた確定で作られる。
-// それまでは開き直しの修復で作っていた）。直す前は、分け残しの輪が全部領土になり、修復の面積の検算で
-// 止まって板が閉じなかった。
+// 描く → 保存 → 開き直すの経路を通す（直轄領は、面の中に描いた確定で作られる。B39）。直す前は、直轄領の輪が
+// 全部領土になり、修復の面積の検算で止まって板が閉じなかった。
 //
 // 輪の階層と面積の細かい形は単体（`src/domain/promotion/direct-domain.seam.test.ts`）が見る。
 
@@ -46,7 +45,7 @@ interface SavedRing {
   readonly kind?: string;
 }
 
-/** 保存したファイルから、分け残しの輪の種類を数える。 */
+/** 保存したファイルから、直轄領の輪の種類を数える。 */
 function savedDirectDomainRingKinds(path: string): readonly string[] {
   const manifest = savedManifest(path);
   const kinds: string[] = [];
@@ -148,14 +147,14 @@ test.describe('B90 — 実データのコピーで', () => {
       expect(domain.ringCount).toBe(5);
       expect(domain.polygonCount).toBe(1);
       expect(after.maxPairOverlapKm2).toBe(0);
-      // 面積が保存される（分け残し ＋ 子 ＝ もとの島）。穴が陸に変わると増える。
+      // 面積が保存される（直轄領 ＋ 子 ＝ もとの島）。穴が陸に変わると増える。
       expect(before.areaKm2).not.toBeNull();
       expect(((domain.areaKm2 ?? 0) + (child.areaKm2 ?? 0)) / before.areaKm2!).toBeCloseTo(1, 4);
-      // 湖は分け残しの上ではなく、陸は分け残しの上。
+      // 湖は直轄領の上ではなく、陸は直轄領の上。
       expect(after.probeOwners).toEqual([null, null, null, domain.id]);
 
-      // 開き直した状態は保存したファイルと同じ（書き直す変更が無い。開き直しの修復で分け残しを作っていた
-      // 頃は、ここで修復のぶんが書かれた）。ファイルの輪の階層も同じで、次に開くときも板が出ない。
+      // 開き直した状態は保存したファイルと同じ（書き直す変更が無い）。ファイルの輪の階層も同じで、次に開くときも
+      // 板が出ない。
       await saveOverCopy(page, { expectUnchanged: true });
       const kinds = savedDirectDomainRingKinds(copy);
       expect(kinds.filter((k) => k === 'hole')).toHaveLength(4);

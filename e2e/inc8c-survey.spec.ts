@@ -1,4 +1,4 @@
-// 増分 8C「測量」（設計書 §E.1 V15 / 実装計画 8C の完了の定義）。
+// 測量（設計書 §E.1 の V15）。
 //
 // 実物（Electron ＋ 本物のレンダラ）を本物のポインタで動かし、DOM の観測と、描いた
 // プリミティブの数（`window.__E2E__` のフレームの観測。空のプロジェクトでは `line` は
@@ -8,7 +8,7 @@
 //   - 2 本の線が交差しているところを右クリックすると、項目が 2 つ出て選べる（どれか 1 つに
 //     勝手に決めない）。
 //   - 世界の東西端をまたぐ線を、地図の左端に見えている複製の上で右クリックしても消せる。
-//   - 測量の道具を持っても、測っても、地図の高さが変わらない（増分 5 で済んでいることの回帰）。
+//   - 測量の道具を持っても、測っても、地図の高さが変わらない。
 //
 // 項目は文言ではなく `data-survey-line-id` で掴む（開発ガイド §5.64: 言い換えで検査が
 // 置き去りにならないように）。「この線を消す」と左クリックの案内（B68）だけは
@@ -239,8 +239,6 @@ test.describe('増分 8C — 測量の線を 1 本だけ消す（V15）', () => 
   });
 });
 
-// --- 増分 8C の手直し（反証 #1・#2・#4、設計適合 2-3、GPT #2・#4）-------------------------
-
 /** 面を 2 つ左右に並べて確定する。2 つ目（B）を確定した直後なので B が選ばれている。 */
 async function twoFaces(page: Page) {
   const layer = page.getByTestId('map-input-layer');
@@ -310,7 +308,7 @@ test.describe('増分 8C の手直し — 線の上の右クリックの相手�
       expect(await listedFeatureCount(page)).toBe(2);
       expect(await activeFeature(page)).toBe(f.bId);
 
-      // 対照: 線から離れた A の上を右クリックすると、従来どおり A が選ばれて地物の項目が出る。
+      // 対照: 線から離れた A の上を右クリックすると、A が選ばれて地物の項目が出る。
       await page.mouse.click(f.aX, f.cy - 40, { button: 'right' });
       await expect(menu).toBeVisible();
       await expect.poll(async () => activeFeature(page)).toBe(f.aId);
@@ -402,7 +400,7 @@ test.describe('増分 8C の手直し — 消した線を戻す（反証 #2）',
     }
   });
 
-  // 増分 8C の再手直し（再検証 #1）: 始点を置いた途中で線を消すと、下書き中のため Ctrl+Z は
+  // 始点を置いた途中で線を消すと、下書き中のため Ctrl+Z は
   // 効かない。案内どおり Esc で下書きを終了したあとの Ctrl+Z は、関係のない地物の取り消しではなく
   // 線を復元する。
   test('始点を置いた途中で線を消す → Ctrl+Z は届かない → Esc → Ctrl+Z で線が戻り、地物は減らない', async () => {
@@ -443,7 +441,7 @@ test.describe('増分 8C の手直し — 消した線を戻す（反証 #2）',
     }
   });
 
-  // 増分 8C の再手直し（再検証 #2・#3）: U で計測を終了しても履歴は破棄しない。［戻す］を
+  // U で計測を終了しても履歴は破棄しない。［戻す］を
   // 押したあとはフォーカスがステータスバーに残らず、U がそのまま効く。
   test('線を消して U で測るを終えても Ctrl+Z で線が戻る／［戻す］のあとも U が効く', async () => {
     const { app, page } = await launchApp();
@@ -634,7 +632,7 @@ test.describe('増分 8C の手直し — 細部（反証 #4、GPT #2・#4、設
       for (const s of [eq, gc]) {
         expect(s.image).toContain('linear-gradient');
         expect(s.image).toContain(s.rgb);
-        // 見本の線の下の余白（B103 の余白の体系 4 / 6 / 8 / 10 / 12 / 16px に寄せた）。
+        // 見本の線の下の余白（B103 の余白の体系 4 / 6 / 8 / 10 / 12 / 16px）。
         expect(s.paddingBottom).toBe('4px');
         expect(s.width).toMatch(/^\d+(\.\d+)?px$/);
       }

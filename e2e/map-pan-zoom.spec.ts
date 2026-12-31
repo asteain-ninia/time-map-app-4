@@ -1,13 +1,6 @@
-// HB-1 回帰ロック — behavioural E2E: a real drag PANS the live camera and a real
-// wheel notch ZOOMS it (人間テスト発見バグ「パン/ホイールズームが効かない」).
-//
-// The earlier flows.spec only asserted that a press→move→release did not CRASH —
-// it never checked the camera actually moved, so the dead wiring (U40
-// PointerDispatcher never connected to the live U17 camera in App.tsx) shipped
-// green. This spec closes that死角: it reads the live observation hooks
-// (data-pan-x / data-pan-y / data-zoom, mirrored from the renderer camera on every
-// pan/wheel, 既存 app-active-feature マーカーと同方式) and asserts they CHANGE under
-// real `mouse.down → move → up` and `mouse.wheel` input.
+// 本物のドラッグで地図が動き、本物のホイールで拡大・縮小することを確かめる。押して動かして離しても落ちないことを
+// 見るだけでは、入力がカメラにつながっていなくても通る。カメラの観測値（map-input-layer の
+// data-pan-x / data-pan-y / data-zoom）が、`mouse.down → move → up` と `mouse.wheel` で変わることを見る。
 
 import { test, expect } from '@playwright/test';
 

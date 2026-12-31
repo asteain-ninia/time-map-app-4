@@ -1,18 +1,8 @@
-// HB-4 の回帰: **鍵**（読むだけ ⇄ 直せる）が本当に道具を使えるようにし、実 UI の経路で
-// 面を 1 つ置けること（コントローラ直叩きではない）。元の不具合は「起動すると保存以外の
-// ボタンが全部灰色で、直せる状態へ入る道が無い」―― 鍵にあたる導線がメニューで何もせず、
-// 道具は灰色のままだった。
+// HB-4: 鍵（読むだけ ⇄ 直せる）が道具を使えるようにし、実際の画面の操作で面を 1 つ置けることを確かめる（起動すると
+// 保存以外のボタンが全部灰色で、直せる状態へ入る道が無い、という不具合を見張る）。
 //
-// **語は鍵と道具に揃えてある**（増分 5 の手直し 2 回目）。「表示専用」「追加モード」
-// 「編集モード」という言い方は画面から無くなった（鍵 1 個＋道具 1 段になった）ので、
-// 説明にも残さない ―― 検査の説明だけが古い語のまま残ると、次に読む人が画面にまだ
-// そのボタンがあると読む（教訓 5.64 と同じ型）。内部の値（`app-mode` の
-// `view` / `edit` / `add`）は道具から導かれる観測なので、そちらの名前はそのまま使う。
-//
-// この spec はビルド済みの実アプリを Playwright for Electron で動かし（ほかの e2e と
-// 同じ `launchApp`）、**状態の変化**を実際の入力（クリック・マウス）と観測口
-// （`app-mode` / 道具ごとの `disabled` / `app-active-feature`）で見る。道具がまた
-// 灰色に戻るか、鍵が効かなくなれば、ここが赤くなる。
+// 内部の値（`app-mode` の `view` / `edit` / `add`）は道具から導かれる観測なので、その名前はそのまま使う。状態の変化を、
+// 実際の入力（クリック・マウス）と観測（`app-mode` / 道具ごとの `disabled` / `app-active-feature`）で見る。
 
 import { test, expect } from '@playwright/test';
 
@@ -33,17 +23,15 @@ test.describe('HB-4 — 鍵を「直せる」にすると道具が使えるよ�
   test('起動直後は道具が全部灰色で、鍵を開けると押せるようになり、実 UI で面を 1 つ置ける', async () => {
     const { app, page } = await launchApp();
     try {
-      // 1. 起動直後は **鍵が閉じている**（読むだけ）。鍵のボタンは押せて、押された姿で
-      //    出ている。**道具は 1 つ残らず灰色**である（教訓 5.13: 編集可否の判定は 1 本）。
-      //    **増分 5b**: モードの 2 ボタンは廃止され、鍵 1 個＋道具の 1 段になった。
-      //    「読むだけで編集の入口が閉じている」は **道具が全部灰色である**ことで見る。
+      // 1. 起動直後は鍵が閉じている（読むだけ）。鍵のボタンは押せて、押された姿で出ている。道具は 1 つ残らず灰色で
+      //    ある（教訓 5.13: 編集可否の判定は 1 本）。
       await expect(page.getByTestId('app-mode')).toHaveText('view');
       const viewToggle = page.getByTestId('mode-view');
       await expect(viewToggle).toBeEnabled();
       await expect(viewToggle).toHaveAttribute('aria-pressed', 'true');
       for (const tool of ALL_TOOL_TESTIDS) {
         // 失敗時のメッセージは **テストが落ちたときに読む**ものなので、「起きてはいけないことが
-        // 起きた」と書く（増分 5 の手直し F3。「押せない」と書くと、失敗時の画面で「押せないのが
+        // 起きた」と書く（「押せない」と書くと、失敗時の画面で「押せないのが
         // 正しいのに落ちた？」と読めてしまう）。
         await expect(
           page.getByTestId(tool),
@@ -62,7 +50,6 @@ test.describe('HB-4 — 鍵を「直せる」にすると道具が使えるよ�
       }
 
       // 3. 面の道具を構えると、内部の mode が add になる（設計書 §D.1 の導出式）。
-      //    **「先に入る場所を選んでから道具を選ぶ」の 2 手が 1 手になった**のがここ。
       const areaTool = page.getByTestId('tool-add.area');
       await areaTool.click();
       await expect(areaTool).toHaveAttribute('aria-pressed', 'true');
@@ -133,10 +120,7 @@ test.describe('HB-4 — 鍵を「直せる」にすると道具が使えるよ�
     const { app, page } = await launchApp();
     try {
       // No tooltip wrapper (data-testid="tooltip") or role="tooltip" bubble inside the mode group.
-      // **増分 5b**: この群に居るのは鍵 1 個だけになった（testid は据え置き＝T-1）。
-      // **増分 5 の手直し D1**: その鍵はレールからアプリバー右端の 96px 枠へ移った
-      // （司令塔の決定 (1)。設計書 §C.1-4）。役割は同じなので `mode-view` は据え置き、
-      // 器の testid だけが `toolbar-modes` → `app-shell-lock` に変わる。
+      // この群にあるのは鍵 1 個だけで、アプリバーの右端にある（設計書 §C.1-4）。
       const modeGroup = page.getByTestId('app-shell-lock');
       await expect(modeGroup).toBeVisible();
       await expect(modeGroup.getByTestId('tooltip')).toHaveCount(0);
@@ -162,20 +146,9 @@ test.describe('HB-4 — 鍵を「直せる」にすると道具が使えるよ�
 });
 
 test.describe('K-6 — 「読むだけ」では削除に手が届かない (N-03 の回帰)', () => {
-  // N-03 は「読むだけでも『地物を削除』だけが押せる」と報告されていたが、**実アプリ
-  // では今のところ届かない**。鍵を切り替えると store.setMode が選択を捨てる（結合点 #6）
-  // ので、素性欄に地物が出ず、削除ボタンがそもそも描かれないためである。
-  //
-  // 欠陥は部品の契約のほうに実在した: DeleteFeatureButton は権限の入力を持たず、
-  // PropertyPanel も権限を渡さずに onDeleteFeature を直接呼んでいた。つまり **「読むだけ」で
-  // 地物が選ばれたまま素性欄が出る状態になった瞬間に押せるようになる**。設計書 §D.2 ★★ は
-  // まさにそれ（鍵を閉めても選択を保つ）を予定しているので、いま塞いでおく。部品の契約は
-  // src/ui/shell/view-only-gate.test.tsx の表と DeleteFeatureButton.test.tsx が固定する。
-  //
-  // **2026-09-05（増分 4 の手直し B12）でここが「無効なボタンが出る」側になった。**
-  // 所有者の裁定「読むだけでも選べる・読める・直せない」に合わせて、鍵を閉めても
-  // 選択を保つようにしたので（`store.setMode`）、素性欄は地物を出したまま、値を変える
-  // 入力と削除ボタンだけが無効になる。上の注記が予告していた書き換えである。
+  // 「読むだけ」でも選択は残り、素性欄は地物を出したまま、値を変える入力と削除ボタンだけが無効になる（読むだけでも
+  // 選べる・読める・直せない）。部品の契約は src/ui/shell/view-only-gate.test.tsx の表と
+  // DeleteFeatureButton.test.tsx が見る。
   test('読むだけでも選択と素性欄は残り、削除ボタンは出るが押せない', async () => {
     const { app, page } = await launchApp();
     try {
@@ -184,9 +157,7 @@ test.describe('K-6 — 「読むだけ」では削除に手が届かない (N-03
       await page.mouse.click(cx, cy);
       await expect(page.getByTestId('app-active-feature')).toHaveText(faceId);
 
-      // **増分 7 の中身 5**: 削除の入口は 2 本になり、「すべての年から削除」ほうは
-      // 畳んだ節「取り返しのつかないこと」の中にある（目立つ位置に立つのは
-      // 「この年で終了する」）。節を開いてからボタンを見る。
+      // 「すべての年から削除」は、畳んだ節「取り返しのつかないこと」の中にある。節を開いてからボタンを見る。
       await page.getByTestId('sidebar-tab-properties').click();
       await openPropertySection(page, 'danger-zone');
       const deleteButton = page.getByTestId('delete-feature').getByRole('button');

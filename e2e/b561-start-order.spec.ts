@@ -1,4 +1,4 @@
-// 第93キュー B561: 1000年に離れた面2枚を下位・上位の関係にし、右欄で開始を前に動かす順序を交換する。
+// B561: 1000年に離れた面2枚を下位・上位の関係にし、右欄で開始を前に動かす順序を交換する。
 import { expect, test, type Page } from '@playwright/test';
 import { history, leafTile } from '../src/domain/deletion/fixtures';
 import { defaultDirectDomainName } from '../src/domain/promotion/direct-domain';

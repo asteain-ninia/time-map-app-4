@@ -194,7 +194,7 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       const bigRes = await commitExplorationFace(page, record, exCx, exCy, exHalf, { name: 'exclave-parent' });
       if (bigRes === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       const multiHoleOk = bigRes === 'committed';
-      // 1面目ができても親候補の末尾は親とは限らない（第71）。
+      // 1面目ができても親候補の末尾は親とは限らない。
       const exParentId = multiHoleOk ? await activeFeature(page) : '';
       if (multiHoleOk) expect(exParentId).not.toBe('');
       if (!multiHoleOk) record('exclave-parent-not-committed', `exclave-parent outcome=${bigRes}`);

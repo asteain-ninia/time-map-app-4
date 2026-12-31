@@ -1,4 +1,4 @@
-// ［頂点］［動かす］で引いている最中は年を動かさない（所有者の方針 2026-11-01。設計の記録は
+// ［頂点］［動かす］で引いている最中は年を動かさない（設計の記録は
 // `docs/ui-redesign/README.md` の B-3）。
 //
 // 直す前の実機（1500 年に面を作って引き始める）:
@@ -323,7 +323,7 @@ for (const tool of TOOLS) {
         expect(await committedVertices(page, faceId)).toEqual(before);
         await expect(page.getByTestId('app-can-undo')).toHaveText(undo ?? '');
         await expect(page.getByTestId(STATUS)).toContainText(APP_STRINGS.dragCancelledByProject);
-        // 開いたファイルは時間軸の始まりから表示する（B62、2026-11-03 の所有者の裁定）。面は 1500 年に
+        // 開いたファイルは時間軸の始まりから表示する（B62）。面は 1500 年に
         // 作ったので、その年へ移ってから、読み込んだデータの形が保存した形のままかを確認する。
         await jumpToYear(page, 1500);
         expect(await committedVertices(page, faceId)).toEqual(before);
@@ -689,7 +689,7 @@ test.describe('引いている最中の年 — 年移動の制限が要らない
   });
 });
 
-// ボタンを離した通知を取りこぼすケース（2026-11-01）。OS のウィンドウ切り替えは
+// ボタンを離した通知を取りこぼすケース。OS のウィンドウ切り替えは
 // オフスクリーンウィンドウでは再現できないため、実機で届くはずのイベント列を合成して地図の入力
 // レイヤーへ送る。実機の `blur`・`buttons` の値そのものはここでは確かめていない（`docs/現状.md` の
 // B121）。

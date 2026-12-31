@@ -46,9 +46,8 @@ const ALRUK: Target = {
 };
 
 /**
- * トランツィ湾（3000 年。島を穴に持つ湾＝外周 1 つと穴 4 つ）。増分 8B の手直し（B69）で「腕を 1
- * 本だけ横切る短い線が、引いていない別の腕まで切る」現象を実データで再現・固定するのに使う。内側の
- * 点は境界から 2.0° 離れている（調査用テスト `bay.probe.test.ts`）。
+ * トランツィ湾（3000 年。島を穴に持つ湾＝外周 1 つと穴 4 つ）。「腕を 1 本だけ横切る短い線が、引いていない別の腕まで
+ * 切る」現象（B69）を実データで確かめるのに使う。内側の点は境界から 2.0° 離れている。
  */
 const TRANZI: Target = {
   name: 'トランツィ湾',
@@ -262,7 +261,7 @@ async function splitAlruk(
   console.log(
     `KNIFE-V10 ${label}: pieces=${String(pieceCount)} confirmCut=${String(tCut)}ms save=${String(tSave)}ms busySeen=${String(busySeen)}`,
   );
-  // 中身 3: 保存の間に進行表示が出ていた（1 コマ描いてから走るので、必ず 1 度は出る）。
+  // 保存の間に進行表示が出ていた（1 コマ描いてから走るので、必ず 1 度は出る）。
   expect(busySeen).toBe(true);
 
   // 地物が（片の数 − 1）件増えた（一覧の表示）。
@@ -286,7 +285,7 @@ async function splitAlruk(
   expect(Math.abs(after.totalAreaKm2 - originalArea) / originalArea).toBeLessThan(1e-6);
   expect(after.maxPairOverlapKm2).toBeLessThan(originalArea * 1e-9);
 
-  // V10 の「取り消し」: Ctrl+Z 1 回で元の 1 地物に戻る（設計適合 1-6）。
+  // Ctrl+Z 1 回で元の 1 地物に戻る。
   await expect(page.getByTestId('app-focus-owner')).toHaveText('map');
   await page.keyboard.press('Control+z');
   await expect
@@ -354,10 +353,8 @@ test.describe('増分 8B — V10 実データのアルラーク国を分割す�
     );
   });
 
-  // 増分 8B の手直し（B69 / GPT 重 3・反証 2-1）: 穴のある湾で、腕を 1 本だけ横切る短い線が
-  // 引いていない別の腕まで切らないようにする。修正前は、線を遠い枠まで延ばした切り抜き領域で
-  // 切っていたため、同じ緯度にある東の腕まで上下 2 つに割れていた（調査用テスト `bay.probe.test.ts`
-  // で修正前と比較した）。
+  // 穴のある湾で、腕を 1 本だけ横切る短い線が、引いていない別の腕まで切らない（B69）。線を遠い枠まで延ばした
+  // 切り抜きの領域で切ると、同じ緯度にある東の腕まで上下 2 つに割れる。
   test('③ 穴のある湾の腕を 1 本だけ横切る線は、引いた所だけを切る（B69）', async () => {
     test.setTimeout(240_000);
     await withRealDataCopy('tmap-e2e-v10-bay-', async (page) => {

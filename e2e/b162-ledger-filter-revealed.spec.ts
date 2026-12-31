@@ -1,4 +1,4 @@
-// B162（バグ狩り 2026-11-08 の 2 回目 1-6）: 一覧で地物を 1 つ選んだあと絞り込みを変えると、選んだ地物を
+// B162: 一覧で地物を 1 つ選んだあと絞り込みを変えると、選んだ地物を
 // 見せるために開いた親の下に、絞り込みに当たらない兄弟が全部並んでいた。見せるために開いた親（`revealed`）は、
 // 利用者が三角を押して開いた親（`expanded`）と分け、絞り込み中は当たらない子を出さない。
 //
@@ -6,9 +6,7 @@
 // 一覧が親を開く（`FeatureLedger.tsx` の、選んだ地物が行に無いときに先祖を開く処理）ところは画面でしか通らない。
 // 合成プロジェクト（`loadSyntheticProject`）は平らなので、集約地物の下に州が並ぶ `loadSyntheticNested` を使う。
 //
-// 選んでいる地物の行は、絞り込みに当たらなくても残し、当たらないことを添える（所有者の答え 2026-12-11 の問 14）。
-//
-//   npm run build && npx playwright test e2e/b162-ledger-filter-revealed.spec.ts
+// 選んでいる地物の行は、絞り込みに当たらなくても残し、当たらないことを添える。
 
 import { expect, test, type Page } from '@playwright/test';
 
@@ -81,7 +79,7 @@ test('一覧で選んだあと絞り込みを変えても、見せるために�
     await expect(page.getByTestId('unified-list-selection-outside-filter')).toBeVisible();
     await expect(page.getByTestId('app-active-feature')).toHaveText(childId(0));
 
-    // 当たった州は、そのまま押して選べる（バグ狩りでは兄弟に埋もれて押せない場面があった）。
+    // 当たった州は、兄弟に埋もれずに、そのまま押して選べる。
     await page.getByTestId(`feature-list-item-${childId(1)}`).click();
     await expect(page.getByTestId('app-active-feature')).toHaveText(childId(1));
     // 選んだ相手が当たる地物に替わると、残していた 1 つ目の州は消える。

@@ -1,21 +1,10 @@
-// HB-14 回帰ロック — behavioural E2E: ズームインしても画面内の地物が消えない
-// (人間テスト発見バグ「拡大すると地物が消える」, v1/2/3 でも再発した古典).
+// 拡大しても、画面の中の地物が消えないことを確かめる（HB-14）。描く対象を絞る判定（画面の外を落とす・経度の周回）が
+// 間違うと、地物が画面の真ん中にあるのに候補から落ちて、地図が空になる。
 //
-// The classic failure mode is a culling / viewport-clip / period-aware-wrap
-// boundary bug: as the user zooms IN on a committed feature, a wrong clip decision
-// drops the feature from the candidate set and the map suddenly goes blank even
-// though the feature is dead-centre on screen. Earlier passes fixed the pure clip
-// math but never locked it from REAL input, so a re-regression could ship green.
-//
-// This spec drives the genuine 導線: commit ONE 面 through the live add flow, then
-// scroll the wheel UP repeatedly (real `mouse.wheel`) anchored at the feature
-// centre, and assert at EVERY zoom step that:
-//   1. the live camera actually zoomed IN (data-zoom strictly increases), and
-//   2. the committed feature still SURVIVES the clip — the
-//      `data-visible-feature-count` observation hook never falls to 0 while the
-//      feature is centred on screen (拡大すると地物が消える の不在をアサート).
-// The hook reflects EXACTLY the set the frame composed (selectVisibleFeatures, the
-// same selector buildFeaturePrimitives uses), so it cannot drift from the draw.
+// 面を 1 つ追加し、面の中心でホイールを上へ何度も回して、毎回次を見る:
+//   1. カメラが実際に拡大している（data-zoom が増える）
+//   2. 追加した地物が描く対象に残っている（`data-visible-feature-count` が 0 にならない）
+// この値は、そのコマで描く対象を選んだ結果そのもの（selectVisibleFeatures）なので、描画とずれない。
 
 import { test, expect } from '@playwright/test';
 
