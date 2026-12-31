@@ -2,7 +2,8 @@
 //
 // 地図の左右の端は同じ場所なので、そのまま記録すると、同じ位置に違う番号の頂点が 2 つずつでき、
 // 地図の端に境が残る。集合演算に 1 度通すと、端の辺が消えて海岸線だけになる。極に届かない面は、
-// 一周の外周と一周の穴になる。土地は変わらない。
+// 一周の外周と一周の穴になる。一周の線が残らない面（世界の全部と、海が普通の穴だけの面）は、
+// 点が 0 個の外周になる。土地は変わらない。
 //
 // 直すのは、両端が長さを持って重なる形だけ。端の手前で止めた面と、1 点で触れる面はそのまま。
 // 面の追加と、穴・飛び地の追加が使い、開いたファイルは直さない。
@@ -21,7 +22,7 @@ export interface JoinedRing<P> {
   readonly circlingSide?: PoleSide;
 }
 
-/** 書き直した輪郭。外周は、必ず一周の輪郭。 */
+/** 書き直した輪郭。外周は、必ず一周の輪郭。一周の線が残らない面では、点が 0 個になる。 */
 export interface JoinedOutline<P> {
   readonly outer: JoinedRing<P> & { readonly circlingSide: PoleSide };
   readonly holes: readonly JoinedRing<P>[];
@@ -44,8 +45,7 @@ export function joinedOutline<P extends { readonly coordinate: WorldCoordinate }
   const [piece, ...others] = joined.ok ? joined.area : [];
   if (piece === undefined || others.length > 0) return null;
   const { outer, holes } = piece;
-  if (outer.kind !== WORLD_RING_KIND.Circling || outer.points.length === 0) return null;
-  if (hasRepeatedPoint(piece)) return null;
+  if (outer.kind !== WORLD_RING_KIND.Circling || hasRepeatedPoint(piece)) return null;
 
   const drawn = new Map<string, P>();
   for (const vertex of vertices) {
