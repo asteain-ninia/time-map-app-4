@@ -146,8 +146,7 @@ test.describe('B105・B108 — 実データのコピーで', () => {
       });
       expect(beforeProbes.probeOwners).toEqual(Array<string>(5).fill(WIDE_ID));
 
-      // 面の中に描いて確定すると、親は集約地物 ＋ 分け残しになる（B39。以前はここで同じ親へ
-      // 所属変更して分け残しを作っていた。所属変更と同じ分け残しの作り方を、追加の確定でも通る）。
+      // 面の中に描いて確定すると、上位領域は集約地物 ＋ 分け残しになる。
       await drawBox(page, CHILD);
       await page.getByTestId('add-save').click();
       await expect(page.getByTestId('add-property-form')).toHaveCount(0);

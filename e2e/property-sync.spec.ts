@@ -69,10 +69,7 @@ test.describe('A9 — 取り消しで素性欄がドメインへ追従する', (
       const nameAfterUndo = page.getByTestId('basic-info').getByLabel('名前');
       await expect(nameAfterUndo).toHaveValue(ORIGINAL);
 
-      // --- もう一度「保存」を押そうとしても、取り消した名前は復活しない -------
-      // 下書きが戻っているので、これは値の変わらない保存になる。**増分 2 の手直し A6
-      // から、値が変わっていない保存は押せない**（旧版は押せて黙って何もしなかった）。
-      // 以前はここで RENAMED が書き戻されていた。
+      // 取り消した名前は復活しない。下書きが戻っているので値は変わっておらず、保存は押せない。
       await expect(page.getByTestId('save-button')).toBeDisabled();
       await expect(page.getByTestId('save-no-change-note')).toContainText('値が変更されていません');
       await expect(page.getByTestId('save-message')).toHaveCount(0);

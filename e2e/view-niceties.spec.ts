@@ -45,13 +45,6 @@ async function mapCentre(page: Page): Promise<{ x: number; y: number; w: number;
   return { x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width, h: b.height };
 }
 
-/**
- * Leave 追加モード for 編集モード, which DISARMS the add tool. This matters for the
- * accelerator leg: the global shortcut dispatcher deliberately STANDS DOWN while an
- * add / knife draft owns the keyboard (`shortcutsSuspended`, bughunt3 H1/H2), and the
- * add tool stays armed after a commit — so a user reaching for the overview chord does
- * it from a non-drafting mode, and so does this spec.
- */
 /** Move the camera FAR from wherever it is: several zoom-in notches plus a drag pan. */
 async function derangeCamera(page: Page): Promise<void> {
   const c = await mapCentre(page);

@@ -377,7 +377,7 @@ test.describe('B76 — 終わった地物を終わる前の年で改名しても
         await page.getByTestId('unified-list-filter').fill(name);
         return page.locator(`[data-testid="feature-list-item-${OUTSIDER_ID}"]`).count();
       };
-      // 1400 年は新しい名前で居る。2000 年には居ない（以前は改名した錨が終わりを持たず、生き返っていた）。
+      // 改名した歴史の錨が終わりを持たないと、2000 年に生き返る。
       expect(await listed(1400, NEW_NAME)).toBe(1);
       expect(await listed(2000, '外の国')).toBe(0);
 

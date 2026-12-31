@@ -39,11 +39,8 @@ async function armKnife(page: Page): Promise<void> {
 }
 
 /**
- * Every numeric pair of an `M`/`L` command (the only ones `pathFor` emits).
- *
- * The number pattern MUST accept exponent notation: `pathFor` interpolates
- * `${-c.lat}` and JS renders |x| < 1e-6 as `-1e-7`, which a `-?[\d.]+` pattern
- * would read back as `-1` (レビュー指摘 #3).
+ * `M`/`L` の座標の組を全部取り出す（`pathFor` が出すのはこの 2 つだけ）。JS は絶対値が 1e-6 より小さい数を
+ * `-1e-7` のように書くので、指数の表記も受けないと `-1` と読み違える。
  */
 const NUM = String.raw`-?[\d.]+(?:[eE][-+]?\d+)?`;
 
@@ -59,14 +56,9 @@ function pathYs(d: string): number[] {
 }
 
 /**
- * Does a **computed** CSS transform flip the element vertically?
- *
- * `style.transform` only sees the inline attribute, so a `transform: scaleY(-1)`
- * added to `.knife-preview` in knife.css would sail straight through the guard
- * (レビュー指摘 #1). Chromium resolves the cascade into a matrix, so read the
- * computed value and inspect the vertical scale component: `matrix(a,b,c,d,e,f)`
- * → `d`; `matrix3d(...)` → index 5. Negative = flipped = double inversion on top
- * of the -lat geometry.
+ * 計算済みの CSS の transform が、要素を上下に反転しているか。`style.transform` はインラインの指定しか見えず、
+ * knife.css に足された反転を見逃すので、計算済みの行列の縦の倍率を見る（`matrix(a,b,c,d,e,f)` は d、
+ * `matrix3d(...)` は index 5）。
  */
 function isVerticallyFlipped(computedTransform: string): boolean {
   const t = computedTransform.trim();
@@ -181,9 +173,7 @@ test.describe('HB4-1 — 継承先モーダルの分断プレビュー(北半球
       // 北が上: 面は北半球に閉じている(lat > 0)ので -lat 空間の y はすべて負。
       // SVG は y-down なので、より北 (= より小さい y) が画面上側に来る。
       expect(Math.max(...ys)).toBeLessThan(0);
-      // CSS 反転が掛かっていたら二重反転で上下逆さになる(幾何だけでは検出不能)。インライン style
-      // だけでなく **合成後** の値を確認するので、knife.css 経由の
-      // `.knife-preview { transform: scaleY(-1) }` も検出できる(レビュー指摘 #1)。
+      // 図形の座標がすでに北を上にしているので、CSS でも反転すると上下が逆になる。
       expect(
         isVerticallyFlipped(geom.transform),
         `preview <svg> computed transform "${geom.transform}" flips y (二重反転)`,

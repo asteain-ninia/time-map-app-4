@@ -285,8 +285,6 @@ test.describe('B112 — 共有の確認', () => {
   });
 });
 
-// --- 検証と審査の指摘（2026-11-01）----------------------------------------------
-
 const RING_CASE = CASES[0]!;
 const DRILL_CASE = CASES[1]!;
 const KNIFE_CASE = CASES[2]!;

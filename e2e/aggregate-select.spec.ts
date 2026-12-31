@@ -1,25 +1,5 @@
-// Codex #2 回帰ロック — 集約表示中はクリックで「見えている集約地物」を選ぶ behavioural E2E.
-//
-// ROOT (P1 描画と hit-test の不一致): the map draws AREAS through the U34 display
-// pipeline (committed-features → resolveDisplayControl), which at the default global
-// depth N=0 rolls a parent face up into its 集約形状 and OMITS the child faces. The
-// old hit-test ignored that — it tested the raw child leaf bodies / every child
-// vertex — so a click on the aggregate body selected a HIDDEN child and a click near
-// a hidden child's vertex selected an undrawn vertex (描画されていないものが選ばれる).
-//
-// The fix resolves the hit-test against the SAME display set the renderer draws
-// (displayControl honoured): a body click selects the AGGREGATE, and hidden child
-// vertices are not grabbable. This spec LOCKS that 挙動 end to end through the REAL
-// built composite with REAL mouse input:
-//   1. 追加モード → 面ツール で PARENT 面 (大きな四角) をコミット;
-//   2. 追加モード → 面ツール で CHILD 面 (親の内側の小さな四角) を、親を選んで コミット
-//      (FR-77 親面 — これで親は子を持つ=集約表示の対象);
-//   3. 編集モードで CHILD 面 の本体中央を実クリック → app-active-feature が PARENT
-//      (子ではなく、見えている集約地物が選ばれる);
-//   4. 子の頂点位置(画面の角)付近を実クリック → app-active-vertex は空のまま
-//      (非表示の子頂点は拾わない)、選択は PARENT 本体のまま。
-// 集約と hit-test を同一真実源にしていない実装に戻すと、本体クリックで子が選ばれたり
-// 子頂点が選ばれたりして、ここが赤くなる。
+// 集約表示中のクリックが、描かれている集約地物を選び、隠れている下位領域とその頂点を拾わないことを確かめる。
+// 当たり判定が描画と違う集合を見ると、描かれていないものが選ばれる。
 
 import { test, expect } from '@playwright/test';
 

@@ -1,22 +1,5 @@
-// bughunt3 回帰ロック — behavioural + screenshot E2E: the GLOBAL keyboard-shortcut
-// dispatcher must STAND DOWN when something else owns the keyboard.
-//
-// THE POINT (H1 / H2): the shell's window-level keydown listener (Ctrl+Z=EditUndo,
-// Delete=EditDelete, Ctrl+Y=EditRedo) used to fire UNCONDITIONALLY — so it (H1) undid
-// a domain op THROUGH an open modal and (H2) double-fired alongside an Add/Knife tool's
-// own Ctrl+Z while drawing. The fix threads a single `suspended = modalOpen ||
-// toolDrawing` flag into useShortcuts. This spec proves the WHOLE flow end-to-end in
-// the REAL built Electron app — driving real键盘 input and observing live behaviour:
-//
-//   H2 — In 追加モード with history non-empty (one committed face), place 2 vertices,
-//        press Ctrl+Z → ONLY the last vertex is removed (count 2 → 1) AND the previously
-//        committed face REMAINS (the global EditUndo never fired). Screenshot.
-//   H1 — Open the 設定 dialog (ツール menu), press Ctrl+Z → the committed face is STILL
-//        present (no undo THROUGH the modal). Screenshot.
-//
-// The add導線 / feature-list helpers mirror knife-nway.spec.ts (single真実源 of the
-// E2E pattern). The committed-feature survival is read off the same sidebar
-// feature-list the regression suite uses.
+// 全体のショートカットは、ほかがキーボードを受けているあいだは止まる。止まらないと、ダイアログ越しに編集が
+// 取り消され、作図中はツール自身の Ctrl+Z と二重に働く。
 
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

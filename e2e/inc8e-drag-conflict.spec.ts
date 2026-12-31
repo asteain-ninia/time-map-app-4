@@ -519,7 +519,7 @@ test.describe('B98 — 頂点のドラッグ・面の移動の確定は重なり
       await dragPointer(page, [cx - 300, cy - 40], [cx - 280, cy - 20], 8);
       await expect.poll(async () => drawnShapes(page)).not.toEqual(before);
       await expect(dialog).toHaveCount(0);
-      // 確定の文は何をしたかを言う（B138。以前は「素性の変更を行いました」）。
+      // 確定の文は、何をしたかを言う。
       const result = page.getByTestId('statusbar-result');
       await expect(result).toContainText('頂点の移動を実行しました');
 

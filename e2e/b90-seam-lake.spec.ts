@@ -128,9 +128,7 @@ test.describe('B90 — 実データのコピーで', () => {
 
       await saveOverCopy(page);
 
-      // 面の中に描いて確定したことで、島は集約地物 ＋ 分け残しになっている（B39、2026-11-08）。開き
-      // 直しても修復ダイアログは出ない（以前はここでダイアログが出て「直轄領を生成」を選んでいた。分け
-      // 残しの作り方は同じ 1 本）。
+      // 面の中に描いて確定したことで、島は集約地物 ＋ 分け残しになっているので、開き直しても修復ダイアログは出ない。
       const board = page.getByTestId('repair-dialog');
       expect(await loadProject(page, copy)).toBe('loaded');
       await expect(board).toHaveCount(0);
