@@ -14,6 +14,175 @@ import { drawnAreaAt } from './live-hit-test';
 
 const viewport = { widthCss: 65, heightCss: 65, devicePixelRatio: 1 };
 const time = Y(1000);
+
+/** CSS px 上で最大径 0.2px 以下の実在する小面。2点に縮む距離でも、塗れる三角形は残す。 */
+const tinyPentagon: GeoRing = [
+  {lon:-0.08,lat:-0.04},{lon:-0.01,lat:-0.09},{lon:0.10,lat:0},
+  {lon:-0.01,lat:0.09},{lon:-0.08,lat:0.04},
+];
+const tinySquare: GeoRing = [
+  {lon:-0.07,lat:-0.07},{lon:0.07,lat:-0.07},
+  {lon:0.07,lat:0.07},{lon:-0.07,lat:0.07},
+];
+const tinyTriangle: GeoRing = [
+  {lon:-0.09,lat:-0.02},{lon:0.08,lat:-0.03},{lon:0,lat:0.085},
+];
+const onMap=(ring:GeoRing,zoom:number,lat=0):GeoRing=>ring.map(p=>({lon:p.lon/zoom,lat:p.lat/zoom+lat}));
+const centerPixel=(viewport.heightCss>>1)*viewport.widthCss+(viewport.widthCss>>1);
+const shoelace=(ring:GeoRing):number=>{
+  const base=ring[0]!;
+  return Math.abs(ring.reduce((sum,p,i)=>{
+    const q=ring[(i+1)%ring.length]!;
+    return sum+(p.lon-base.lon)*(q.lat-base.lat)-(p.lat-base.lat)*(q.lon-base.lon);
+  },0))/2;
+};
+const asShape=(features:readonly EvaluatedArea[],camera:Camera,lod:boolean):PolygonShapePrimitive=>{
+  const shapes=buildFeaturePrimitives(features,opts(camera,lod)).filter((p):p is PolygonShapePrimitive=>p.kind==='shape');
+  expect(shapes).toHaveLength(1);
+  return shapes[0]!;
+};
+function checkedTinyTriangle(raw:GeoRing,drawn:GeoRing,zoom:number) {
+  expect(Math.max(...raw.flatMap(a=>raw.map(b=>Math.hypot(a.lon-b.lon,a.lat-b.lat)*zoom)))).toBeLessThanOrEqual(0.2000001);
+  expect(drawn).toHaveLength(3);
+  expect(new Set(drawn.map(p=>`${p.lon}/${p.lat}`)).size).toBe(3);
+  expect(drawn[0]).toEqual(raw[0]);
+  expect(drawn[2]).toEqual(raw.at(-1));
+  const first=raw[0]!,last=raw.at(-1)!;
+  const coordinate=(p:WorldPoint)=>[p.lon,p.lat] as const;
+  const dist=(p:WorldPoint)=>distanceToSegment(coordinate(p),coordinate(first),coordinate(last));
+  const offLine=raw.slice(1,-1).filter(p=>shoelace([first,p,last])>0);
+  expect(dist(drawn[1]!)).toBeCloseTo(Math.max(...offLine.map(dist)),9);
+  expect(shoelace(drawn)).toBeGreaterThan(0);
+  expect(shoelace(drawn)).toBeLessThanOrEqual(shoelace(raw)+1e-12);
+}
+describe('B1079 小さな輪を塗れる3点以上にする',()=>{
+  it.each([0.75,1,2,3,4,8,16])('倍率 %s: 直径0.2pxの島も最遠の第三点を残して塗る',zoom=>{
+    for(const [ring,center] of [
+      [tinyPentagon,{lon:0,lat:0}],
+      [tinySquare,{lon:-0.04,lat:0}],
+      [tinyTriangle,{lon:0,lat:0}],
+    ] as const){
+      const source=onMap(ring,zoom);
+      const features=areas([source]);
+      const camera={centerLon:center.lon/zoom,centerLat:center.lat/zoom,zoom};
+      const raw=asShape(features,camera,false).pieces[0]![0]!;
+      const drawn=asShape(features,camera,true).pieces[0]![0]!;
+      checkedTinyTriangle(raw,drawn,zoom);
+      const rawPixels=drawnPixels(features,camera,false),lodPixels=drawnPixels(features,camera,true);
+      expect(fillCount(rawPixels[centerPixel]!)).toBe(1);
+      expect(fillCount(lodPixels[centerPixel]!)).toBe(1);
+      // 画素中心が間引いた三角形の外へ来ても、元の島が丸ごと消えたのではなく輪郭が残る。
+      for(const y of [-0.04,0.04]){
+        const edgeCamera={...camera,centerLon:0.04/zoom,centerLat:y/zoom};
+        if(ring!==tinySquare)continue;
+        const edgeRaw=drawnPixels(features,edgeCamera,false),edgeLod=drawnPixels(features,edgeCamera,true);
+        expect(fillCount(edgeRaw[centerPixel]!)).toBe(1);
+        expect(edgeLod[centerPixel]!).toContain('|stroke:');
+      }
+    }
+  });
+  it('4000点の直径0.2pxの島は、画素中心の並びをずらしても輪郭ごと消えない',()=>{
+    const zoom=3;
+    const ring:GeoRing=Array.from({length:4000},(_,i)=>{
+      const t=2*Math.PI*i/4000;
+      return {lon:0.1*Math.cos(t)/zoom,lat:0.075*Math.sin(t)/zoom};
+    });
+    const features=areas([ring]), smallViewport={widthCss:5,heightCss:5,devicePixelRatio:1};
+    const camera={centerLon:0,centerLat:0,zoom};
+    const drawn=asShape(features,camera,true).pieces[0]![0]!;
+    expect(drawn.length).toBeGreaterThanOrEqual(3);
+    expect(drawn.length).toBeLessThanOrEqual(4);
+    expect(drawn[0]).toEqual(ring[0]);
+    expect(drawn.at(-1)).toEqual(ring.at(-1));
+    expect(shoelace(drawn)).toBeGreaterThan(0);
+    // この楕円では、隣り合う始終点と反対側の一点の三角形だけだと、面積の約0.05%しか残らない。
+    // 画面全体の面積下限ではなく、この退化に近い形の改善を検査する。
+    expect(shoelace(drawn)).toBeGreaterThan(shoelace(ring)/8);
+    const pixel=(centerLon:number,centerLat:number,lod:boolean):string=>{
+      const p=rendererPair(smallViewport);
+      const camera={centerLon,centerLat,zoom};
+      p.draw(camera,buildFeaturePrimitives(features,{...opts(camera,lod),viewport:smallViewport}));
+      expect(p.reused.cells).toEqual(p.plain.cells);
+      return p.plain.cells[12]!;
+    };
+    let sourceFills=0,keptFills=0;
+    for(const x of [-0.12,-0.08,-0.04,0,0.04,0.08,0.12]){
+      for(const y of [-0.12,-0.08,-0.04,0,0.04,0.08,0.12]){
+        const raw=pixel(x/zoom,y/zoom,false), lod=pixel(x/zoom,y/zoom,true);
+        if(fillCount(raw)>0){
+          sourceFills++;
+          if(fillCount(lod)>0)keptFills++;
+          expect(lod).not.toBe('');
+        }
+      }
+    }
+    expect(sourceFills).toBeGreaterThan(0);
+    // 塗りの画素中心は変わり得る。残った凸多角形の頂点の平均なら、正面積の塗りも読める。
+    const center=drawn.reduce((a,p)=>({lon:a.lon+p.lon/drawn.length,lat:a.lat+p.lat/drawn.length}),{lon:0,lat:0});
+    expect(fillCount(pixel(center.lon,center.lat,true))).toBe(1);
+    expect(keptFills).toBeLessThanOrEqual(sourceFills);
+  });
+  it('端の延長線上に最遠点があっても塗れる点を選ぶ',()=>{
+    const ring:GeoRing=[{lon:0,lat:0},{lon:-0.1,lat:0},{lon:0.01,lat:0.01},{lon:0.02,lat:0}];
+    const camera={centerLon:0.01/3,centerLat:0.003/3,zoom:3};
+    const source=onMap(ring,3), features=areas([source]);
+    const raw=asShape(features,camera,false).pieces[0]![0]!;
+    const drawn=asShape(features,camera,true).pieces[0]![0]!;
+    checkedTinyTriangle(raw,drawn,3);
+    expect(drawn[1]).toEqual(raw[2]);
+    expect(fillCount(drawnPixels(features,camera,false)[centerPixel]!)).toBe(1);
+    expect(fillCount(drawnPixels(features,camera,true)[centerPixel]!)).toBe(1);
+  });
+  it.each([1,-1])('極に触れる小さな普通の面 %s も輪郭を失わない',sign=>{
+    for(const zoom of [1,3,16]){
+      const centerLat=sign*(90-0.09/zoom);
+      const source=tinyPentagon.map(p=>[p.lon/zoom,centerLat+sign*p.lat/zoom] as const);
+      const root=project([oneYear(face('A',{at:source}))]);
+      expect(issues(root)).toEqual([]);
+      const features=buildCommittedFeatures(root,time,null,DEFAULT_DISPLAY_CONTROL).filter((f):f is EvaluatedArea=>f.kind==='area').map(f=>({...f,label:''}));
+      expect(features).toHaveLength(1);
+      const camera={centerLon:0,centerLat,zoom};
+      const raw=asShape(features,camera,false), drawn=asShape(features,camera,true);
+      const drawnRing=drawn.world?.rings[0]??drawn.pieces[0]![0]!;
+      expect(drawnRing.length).toBeGreaterThanOrEqual(3);
+      expect(shoelace(drawnRing)).toBeGreaterThan(0);
+      expect(fillCount(drawnPixels(features,camera,false)[centerPixel]!)).toBe(1);
+      expect(drawnPixels(features,camera,true)[centerPixel]!).toContain('|stroke:');
+      expect(directedGap(raw.world?.rings[0]??raw.pieces[0]![0]!,drawnRing,camera)).toBeLessThan(0.5);
+    }
+  });
+  it.each([1,-1])('極側 %s: 一周する土地とごく小さな飛び地でも描く輪は3点',sign=>{
+    for(const zoom of [1,3,16]){
+      const island=onMap(tinyPentagon,zoom);
+      const at=island.map(p=>[p.lon,p.lat] as const);
+      const cap={at:[[0,sign*60],[120,sign*60.004],[-120,sign*60.009]] as const,side:sign===1?'north' as const:'south' as const};
+      const f=face('A',cap,[],[{at}]);
+      const root=project([oneYear(f)]);
+      expect(issues(root)).toEqual([]);
+      const features=buildCommittedFeatures(root,time,null,DEFAULT_DISPLAY_CONTROL).filter((f):f is EvaluatedArea=>f.kind==='area').map(f=>({...f,label:''}));
+      expect(features).toHaveLength(1);
+      const camera={centerLon:0,centerLat:0,zoom};
+      const raw=asShape(features,camera,false);
+      const drawn=asShape(features,camera,true);
+      expect(raw.world).toBeDefined();
+      expect(drawn.world).toBeDefined();
+      const rawIsland=raw.world!.rings[0]!,drawnIsland=drawn.world!.rings[0]!;
+      checkedTinyTriangle(rawIsland,drawnIsland,zoom);
+      expect(fillCount(drawnPixels(features,camera,false)[centerPixel]!)).toBe(1);
+      // 遠い一周の土地ではなく、飛び地の塗りが残ること。
+      expect(fillCount(drawnPixels(features,camera,true)[centerPixel]!)).toBe(1);
+      const coast=drawn.world!.bands[0]!.coast;
+      expect(coast).toHaveLength(3);
+      const sourceCoast=raw.world!.bands[0]!.coast;
+      expect(coast[0]).toEqual(sourceCoast[0]);
+      expect(coast[2]).toEqual(sourceCoast.at(-1));
+      const bandCamera={...camera,centerLat:sign*75};
+      expect(fillCount(drawnPixels(features,bandCamera,false)[centerPixel]!)).toBe(1);
+      expect(fillCount(drawnPixels(features,bandCamera,true)[centerPixel]!)).toBe(1);
+    }
+  });
+});
+
 const styles = [{fill:'#844',stroke:'#111',selectedColor:'#844'}, {fill:'#448',stroke:'#111',selectedColor:'#448'}] as const;
 const rotate = <T,>(ring: readonly T[], start: number): readonly T[] => [...ring.slice(start), ...ring.slice(0, start)];
 

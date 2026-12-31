@@ -1,4 +1,4 @@
-// 地図の左右の端まで描いて、東西の端がつながる面を、一周の輪に書き直す（技術方針 §6.27）。
+// 東西の端がつながる面を、一周の輪に書き直す（技術方針 §6.27）。両極まで描いた広い側の輪も含む。
 //
 // 地図の左右の端は同じ場所なので、そのまま記録すると、同じ位置に違う番号の頂点が 2 つずつでき、
 // 地図の端に境が残る。集合演算に 1 度通すと、端の辺が消えて海岸線だけになる。極に届かない面は、
@@ -10,7 +10,6 @@
 
 import type { WorldCoordinate } from '../coordinate';
 import { LONGITUDE_PERIOD, samePointKey } from '../geo/seam';
-import { cellRingSignedAreaX2 } from '../geo/planar-area';
 import { orientationSign } from '../geometry/predicates';
 import { quantizeScalar, toCellCoordinates } from '../geometry/quantize';
 import type { PoleSide } from '../ring';
@@ -18,7 +17,7 @@ import { oppositeSide } from './circling-draft';
 import { normalizedWorldArea } from './world-area-ops';
 import { sameWorldLand } from './world-land';
 import { isPole } from './pole-corner';
-import { developedRing, hasRepeatedPoint, ordinaryRing, pointsOf, WORLD_RING_KIND, type WorldArea, type WorldRing } from './world-ring';
+import { exactCellAreaX2, hasRepeatedPoint, ordinaryRing, pointsOf, WORLD_RING_KIND, type WorldArea, type WorldRing } from './world-ring';
 
 /** 書き直した輪 1 つ。`circlingSide` が無ければ普通の輪。 */
 export interface JoinedRing<P> {
@@ -76,23 +75,21 @@ export function joinedOutline<P extends { readonly coordinate: WorldCoordinate }
   };
 }
 
-// 目盛り程度の海も実在する。丸めを許す土地の比較だけでは、細い部分が失われることがある。
-function exactCellAreaX2(area: WorldArea): bigint {
-  const absArea = (ring: WorldRing): bigint => {
-    const signed = cellRingSignedAreaX2(toCellCoordinates(developedRing(ring)));
-    return signed < 0n ? -signed : signed;
-  };
-  return area.reduce((total, { outer, holes }) =>
-    total + absArea(outer) - holes.reduce((sum, hole) => sum + absArea(hole), 0n), 0n);
-}
-
-// 極の線は仮のもの。極以外の曲がる角が消えるなら、同じ土地とみなさず元の輪を残す。
+// 極の線は仮のもの。同じ場所を 2 回以上通る角も、継ぎ目に両側の土地があれば消える。
+// ほかの曲がる角が消えるなら、同じ土地とみなさず元の輪を残す。
 function keepsBendingPoints(ring: readonly WorldCoordinate[], area: WorldArea): boolean {
   const cells = toCellCoordinates(ring);
   const retained = new Set(pointsOf(area).map(samePointKey));
-  return ring.every((p, i) => isPole(p) ||
+  const keys = ring.map(samePointKey);
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const key of keys) {
+    if (seen.has(key)) repeated.add(key);
+    else seen.add(key);
+  }
+  return ring.every((p, i) => isPole(p) || repeated.has(keys[i]!) ||
     orientationSign(cells[(i + cells.length - 1) % cells.length]!, cells[i]!, cells[(i + 1) % cells.length]!) === 0 ||
-    retained.has(samePointKey(p)));
+    retained.has(keys[i]!));
 }
 
 /**

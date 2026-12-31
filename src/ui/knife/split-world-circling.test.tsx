@@ -28,7 +28,7 @@ import { applyToEnd } from '../../test-support/apply-to-end';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, leafOf, project, reopen, starts, verts } from '../fixtures-vanish-shape';
 import {
-  ALONG_COAST, bandOf, bandWithMiddles, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, seamToSeamWithMiddles, type Face, type Kinds, type LonLat, type RingSpec,
+  ACROSS_SLANT, ALONG_COAST, bandOf, bandWithMiddles, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, seamToSeamWithMiddles, slantedBand, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { beginSplit, lineOf, split, trySplit } from './fixtures-split';
@@ -268,6 +268,26 @@ describe('普通の輪の両端が重なる面を、より新しい歴史の錨�
     expectSplit(before, 'A', [[-132, -50], [-127, -90]], { closed: false, inherit }, 1600);
     expectSplit(before, 'A', box(-125, -88, -105, -60).at, { closed: true, inherit }, 1600);
   });
+
+  it.each(ACROSS_SLANT.flatMap(([name, line]) => [0, 1].map((inherit) => [name, inherit, line] as const)))(
+    '両端の頂点を、より新しい歴史の錨か隣が使っていても、斜めの海岸線をまたぐ%sの輪で分けられる（引き継ぐ片 %i）', (_, inherit, line) => {
+      const a = slantedBand();
+      const alone = split(project([oneYear(a)]), 'A', line, { closed: true, inherit });
+      const root = expectSplit(project([hist('A', [at(1000, a), at(1600, a)])]), 'A', line, { closed: true, inherit }, 1600);
+      // 両端の頂点を使うものが無いときと、同じ土地に分かれる。
+      for (const id of ['A', 'NEW1']) expect(sameWorldLand(landAt(root, id, 1300)!, landAt(alone, id)!)).toBe(true);
+      // 隣は土地を変えず、海岸線の切り口を、両側の片と同じ頂点で持つ。
+      const shared = project([oneYear(a), oneYear(coastNeighbour(true, a))]);
+      const beside = reopen(split(shared, 'A', line, { closed: true, inherit }));
+      expectSound(beside, shared, 'A');
+      for (const id of ['A', 'NEW1']) expect(sameWorldLand(landAt(beside, id)!, landAt(alone, id)!)).toBe(true);
+      const idsOf = (r: DomainRoot, id: string) => referencedVertexIds(featureByIdAt(r, Y(1000), F(id))!);
+      const cuts = idsOf(beside, 'C').filter((id) => !idsOf(shared, 'C').includes(id));
+      expect(cuts).toHaveLength(2);
+      for (const id of ['A', 'NEW1']) expect(idsOf(beside, id)).toEqual(expect.arrayContaining(cuts));
+      // 片が足す頂点は、両側で持つ切り口 2 つと、線の角 2 つだけである。海岸線の途中に余分な頂点を持たない。
+      expect(idsOf(beside, 'A').length + idsOf(beside, 'NEW1').length).toBe(idsOf(shared, 'A').length + 8);
+    });
 
   it('同じ位置を 2 回通る輪で、番号を使い続ける頂点を付け替えない', () => {
     const south = ['be -180 -86', 'b3 90 -86', 'b2 0 -86', 'b1 -90 -86', 'bw -180 -86'];

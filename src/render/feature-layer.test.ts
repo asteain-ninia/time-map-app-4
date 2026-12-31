@@ -535,6 +535,29 @@ describe('受け入れ基準 4: area-ring occupancy, per ring (FR-86 リング�
     expect(labels(prims).length).toBe(1);
   });
 
+  it('a zero occupancy threshold accepts even a ring outside the viewport', () => {
+    const thresholds = { ...DEFAULT_LABEL_THRESHOLDS, areaMinOccupancy: 0 };
+    const far = squareRing(160, 70, 1);
+    expect(ringOccupancy(far, CAM, VP)).toBe(0);
+    expect(areaRingLabelVisible(far, CAM, VP, thresholds)).toBe(true);
+    expect(areaRingLabelVisible([], CAM, VP, thresholds)).toBe(true);
+  });
+
+  it('reads occupation again if the camera or viewport values change', () => {
+    const ring = squareRing(0, 0, 5);
+    const cached = ringOccupancy(ring, CAM, VP);
+    expect(ringOccupancy(ring, { ...CAM }, { ...VP })).toBe(cached);
+    expect(ringOccupancy(ring, { ...CAM, centerLon: 100 }, VP)).toBe(0);
+    expect(ringOccupancy(ring, CAM, VP)).toBe(cached);
+    expect(ringOccupancy(ring, CAM, { ...VP, widthCss: VP.widthCss * 2 })).toBeCloseTo(cached / 2);
+    const wide = { ...CAM, zoom: 1 };
+    const whole = ringOccupancy(ring, wide, VP);
+    expect(ringOccupancy(ring, { ...wide, centerLon: 175 }, VP)).toBe(whole);
+    expect(ringOccupancy(ring, { ...wide, centerLon: -545 }, VP)).toBe(whole);
+    expect(ringOccupancy(ring, { ...wide, centerLat: 500 }, VP)).toBe(0);
+    expect(ringOccupancy(ring, wide, VP)).toBe(whole);
+  });
+
   it('areaRingLabelVisible boundary uses occupancy threshold', () => {
     const ring = squareRing(0, 0, 10);
     const occ = ringOccupancy(ring, CAM, VP);
@@ -842,8 +865,8 @@ describe('受け入れ基準 5: LOD reduces vertex count but preserves topology'
     const below = at(16);
     const above = at(16.000001);
     expect(below.vertices).toBeLessThan(above.vertices);
-    // In the old radial simplification these one-degree vertices all remain.
-    // Preserve the old name anchor even though RDP can omit straight-edge vertices.
+    // Read the original vertex average even though the paint can omit
+    // straight-edge vertices. Neither a legacy nor the current LOD sets the anchor.
     expect(below.label).toEqual(above.label);
     expect(below.label.lat).toBeCloseTo(-290 / 33);
   });
@@ -866,10 +889,12 @@ describe('受け入れ基準 5: LOD reduces vertex count but preserves topology'
     const area: EvaluatedArea = {
       kind: 'area', id: 'a', shape: [[outer, hole]], style: STYLE, label: 'COUNTRY', selected: false,
     };
-    const primitives = buildFeaturePrimitives([area], opts({
+    const options = opts({
       camera: { centerLon: -83.80303391515439, centerLat: 0, zoom: 2 },
       viewport: { widthCss: 220, heightCss: 120, devicePixelRatio: 1 }, clip: false,
-    }));
+    });
+    const primitives = buildFeaturePrimitives([area], options);
+    expect(labels(primitives)).toEqual(labels(buildFeaturePrimitives([area], { ...options, lod: false })));
     const anchor = labels(primitives)[0]!.at;
     expect(anchor.lon).toBeCloseTo(-55.28289549639449, 8);
     expect(anchor.lat).toBeCloseTo(12.9, 8);

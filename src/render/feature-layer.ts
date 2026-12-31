@@ -5,7 +5,7 @@
 //   土地の形に合わせた面の名前だけは、地図と一緒に大きくなる。
 // - 面は、領土・穴・飛び地の輪を全部まとめて 1 つの描画要素にする。even-odd で塗るので、穴は透け、
 //   飛び地はつなぎの線なしに塗られる。
-// - 塗り・輪郭・ラベルの位置は、全部、渡された 1 つの形から決める。
+// - 塗り・輪郭は渡された形を表示倍率に応じて間引く。名前の位置・表示条件は間引く前の形で決める。
 // - 渡された値は書き換えない。名前の移動の履歴だけは、渡されたときに書き込む。
 
 import { pointIconOf, pointSizeOf, DEFAULT_POINT_ICON, DEFAULT_POINT_SIZE, type PointAppearance } from '../domain/point-appearance';
@@ -14,9 +14,11 @@ import { isDrawableLineVertexCount } from '../domain/feature';
 import type { GeoMultiPolygon, GeoRing } from '../domain/geometry/types';
 import {
   circlingLabelPoint,
+  developedRing,
   WORLD_RING_KIND,
   worldPieceOutline,
   type WorldArea,
+  type WorldPiece,
 } from '../domain/world-ring/world-ring';
 
 import type { Camera, Viewport } from './camera';
@@ -358,19 +360,33 @@ export function lodToleranceForZoom(zoom: number): number {
  * 0 なら、渡された輪をそのまま返す。
  */
 export function simplifyRing(ring: GeoRing, toleranceDeg: number): GeoRing {
-  if (toleranceDeg <= 0 || ring.length <= 3) return ring;
+  if (!Number.isFinite(toleranceDeg) || toleranceDeg <= 0 || ring.length <= 3) return ring;
+  if (ring.some(({ lon, lat }) => !Number.isFinite(lon) || !Number.isFinite(lat))) return ring;
   const tol2 = toleranceDeg * toleranceDeg;
+  const last = ring.length - 1;
+  // 通常の輪は終点を重ねて持たない。同じ座標で閉じた輪は、3 点にして面を失うことを避ける。
+  if (ring[0]!.lon === ring[last]!.lon && ring[0]!.lat === ring[last]!.lat) return ring;
   const keep = new Uint8Array(ring.length);
   keep[0] = 1;
-  keep[ring.length - 1] = 1;
-  const stack: [number, number][] = [[0, ring.length - 1]];
+  keep[last] = 1;
+  const stack: [number, number][] = [[0, last]];
   let budget = 16 * ring.length;
   while (stack.length > 0) {
     const [start, end] = stack.pop()!;
     if (end <= start + 1) continue;
     if (budget < end - start - 1) {
-      // 未検査の区間は元のままにして、二次時間の材料でも誤差を増やさない。
-      keep.fill(1, start + 1, end);
+      // 未検査の区間は、距離だけで一度通って間引く。省いた点は直前の残す点から tol 以内。
+      // 次の残す点までの最後の元の辺と、間引いた辺を同じ割合でたどれば、逆向きの距離も tol 以内。
+      let anchor = ring[start]!;
+      for (let i = start + 1; i < end; i += 1) {
+        const p = ring[i]!;
+        const dx = p.lon - anchor.lon;
+        const dy = p.lat - anchor.lat;
+        if (dx * dx + dy * dy >= tol2) {
+          keep[i] = 1;
+          anchor = p;
+        }
+      }
       continue;
     }
     budget -= end - start - 1;
@@ -379,8 +395,11 @@ export function simplifyRing(ring: GeoRing, toleranceDeg: number): GeoRing {
     const dx = b.lon - a.lon;
     const dy = b.lat - a.lat;
     const norm = dx * dx + dy * dy;
-    let max = tol2;
+    const whole = start === 0 && end === last;
+    let max = -1;
     let split = -1;
+    let offLineMax = -1;
+    let offLine = -1;
     for (let i = start + 1; i < end; i += 1) {
       const p = ring[i]!;
       const x = p.lon - a.lon;
@@ -393,64 +412,93 @@ export function simplifyRing(ring: GeoRing, toleranceDeg: number): GeoRing {
         max = d2;
         split = i;
       }
+      if (whole && x * dy !== y * dx && d2 > offLineMax) {
+        offLineMax = d2;
+        offLine = i;
+      }
     }
-    if (split >= 0) {
+    if (split >= 0 && (max > tol2 || whole)) {
+      // 全体が 1 本に収まっても、一番遠い元の点を残す。端の延長線上の点が一番遠い場合、
+      // 元の輪が一直線でなければ、面積を失わないよう線の外の点を選ぶ。
+      if (whole && offLine >= 0) {
+        const p = ring[split]!;
+        if ((p.lon - a.lon) * dy === (p.lat - a.lat) * dx) split = offLine;
+      }
+      // 始点・終点がほぼ同じ場所にあり、全体が tol 内の細かな輪では、3 点にしても
+      // ほとんど面積が無いことがある。端の距離が輪の大きさの 1/4 以下、3 点の面積が元の
+      // 面積の 1/8 未満なら、同じ向きで面積が最も大きくなる元の点をもう 1 点残す。
+      // 一度の走査だけで選び、普通の輪と、まっすぐな海岸線には行わない。
+      let fourth = -1;
+      if (whole && max <= tol2 && norm <= max / 16 && offLine >= 0) {
+        const p = ring[split]!;
+        const px = p.lon - a.lon;
+        const py = p.lat - a.lat;
+        const triangle = px * dy - py * dx;
+        let area = 0;
+        let previousX = 0;
+        let previousY = 0;
+        let minArea = triangle;
+        let maxArea = triangle;
+        let minAt = -1;
+        let maxAt = -1;
+        for (let i = start + 1; i < end; i += 1) {
+          const q = ring[i]!;
+          const x = q.lon - a.lon;
+          const y = q.lat - a.lat;
+          area += previousX * y - previousY * x;
+          previousX = x;
+          previousY = y;
+          if (i === split) continue;
+          const four = i < split
+            ? x * py - y * px + triangle
+            : px * y - py * x + x * dy - y * dx;
+          if (four > maxArea) { maxArea = four; maxAt = i; }
+          if (four < minArea) { minArea = four; minAt = i; }
+        }
+        area += previousX * dy - previousY * dx;
+        if (Math.abs(triangle) * 8 < Math.abs(area)) {
+          if (area > 0 && maxArea > Math.abs(triangle)) fourth = maxAt;
+          if (area < 0 && -minArea > Math.abs(triangle)) fourth = minAt;
+        }
+      }
       keep[split] = 1;
-      stack.push([start, split], [split, end]);
+      // 3 点または 4 点にするために選んだ点でも、各区間は通常の区間として検査する。
+      // 追加した辺に対して反対側の点が tol より遠くなることがあるので、点を足しただけで済ませない。
+      if (fourth < 0) stack.push([start, split], [split, end]);
+      else {
+        keep[fourth] = 1;
+        const first = Math.min(split, fourth);
+        const second = Math.max(split, fourth);
+        stack.push([start, first], [first, second], [second, end]);
+      }
     }
   }
   const kept = ring.filter((_, i) => keep[i] !== 0);
   return kept.length < 3 ? ring : kept;
 }
 
-// 既存の固定文字名の位置は、以前の距離間引きで残った頂点の平均で決まる。
-// 輪郭を別の方法で間引くと輪郭が同じでも平均が大きく移るので、その位置だけは従来の値を使う。
-function legacyNameTolerance(zoom: number, lod: boolean): number {
-  if (!lod || !Number.isFinite(zoom) || zoom <= 0) return 0;
-  if (zoom <= 2) return 2;
-  if (zoom <= 16) return 0.25;
-  return 0;
-}
-
-function legacyRadialRing(ring: GeoRing, toleranceDeg: number): GeoRing {
-  if (toleranceDeg <= 0 || ring.length <= 3) return ring;
-  const tol2 = toleranceDeg * toleranceDeg;
-  const first = ring[0]!;
-  const lastIndex = ring.length - 1;
-  const last = ring[lastIndex]!;
-  const kept: GeoRing[number][] = [first];
-  let anchor = first;
-  // 末尾は、ループの後で必ず足す。
-  for (let i = 1; i < lastIndex; i += 1) {
-    const c = ring[i]!;
-    const dlon = c.lon - anchor.lon;
-    const dlat = c.lat - anchor.lat;
-    if (dlon * dlon + dlat * dlat >= tol2) {
-      kept.push(c);
-      anchor = c;
-    }
-  }
-  kept.push(last);
-  // 元のリングが三角形以上であれば、元のリングを返して少なくとも三角形を維持する。
-  if (kept.length < 3 && ring.length >= 3) {
-    return ring;
-  }
-  return kept;
-}
-
-const fixedNameCentroidCache = new WeakMap<GeoRing, Map<number, WorldPoint>>();
-function fixedNameCentroid(ring: GeoRing, tolerance: number): WorldPoint {
-  let byTol = fixedNameCentroidCache.get(ring);
-  if (byTol === undefined) {
-    byTol = new Map();
-    fixedNameCentroidCache.set(ring, byTol);
-  }
-  let centroid = byTol.get(tolerance);
+// 固定文字名の元の位置。塗りの間引きの段を変えても、輪の頂点の平均は変えない。
+const fixedNameCentroidCache = new WeakMap<GeoRing, WorldPoint>();
+function fixedNameCentroid(ring: GeoRing): WorldPoint {
+  let centroid = fixedNameCentroidCache.get(ring);
   if (centroid === undefined) {
-    centroid = ringCentroid(legacyRadialRing(ring, tolerance));
-    byTol.set(tolerance, centroid);
+    centroid = ringCentroid(ring);
+    fixedNameCentroidCache.set(ring, centroid);
   }
   return centroid;
+}
+
+// 一周する片の名前は、元の土地の幅を測る。間引きの段とは別に、同じ片なら位置を使い回す。
+const worldNameAtCache = new WeakMap<WorldPiece, WorldPoint>();
+function fixedWorldNameAt(piece: WorldPiece): WorldPoint {
+  let at = worldNameAtCache.get(piece);
+  if (at === undefined) {
+    at = piece.outer.kind === WORLD_RING_KIND.Circling
+      ? circlingLabelPoint(piece)
+      : fixedNameCentroid(developedRing(piece.outer));
+    worldNameAtCache.set(piece, at);
+  }
+  return at;
 }
 
 /** 点のラベルを出すか。 */
@@ -469,6 +517,16 @@ export function lineLabelVisible(
   return bounds !== undefined && visibleLengthPx(points, bounds, camera, viewport) >= thresholds.lineMinVisibleLengthPx;
 }
 
+// 固定名の表示資格は元の輪で測る。同じ画面で再描画する間は、輪の面積を読み直さない。
+const ringOccupancyCache = new WeakMap<readonly WorldPoint[], {
+  readonly centerLon: number | undefined;
+  readonly centerLat: number;
+  readonly zoom: number;
+  readonly width: number;
+  readonly height: number;
+  readonly value: number;
+}>();
+
 /** 輪が画面を占める割合。見えている面積 ÷ 画面の面積。画面の面積が 0 以下なら 0。 */
 export function ringOccupancy(
   ring: readonly WorldPoint[],
@@ -478,7 +536,22 @@ export function ringOccupancy(
   const vpArea = viewport.widthCss * viewport.heightCss;
   const bounds = pointsRect(ring);
   if (!Number.isFinite(vpArea) || vpArea <= 0 || bounds === undefined) return 0;
-  return visibleRingAreaPx(ring, bounds, camera, viewport) / vpArea;
+  // 一周以上見える画面では visibleRingAreaPx が経度を切らずに測るので、水平方向の移動では同じ値になる。
+  const half = viewport.widthCss / 2 / camera.zoom;
+  const wholeLongitude = Number.isFinite(camera.zoom) && camera.zoom > 0 &&
+    (camera.centerLon + half) - (camera.centerLon - half) >= LONGITUDE_PERIOD;
+  const centerLon = wholeLongitude ? undefined : camera.centerLon;
+  const cached = ringOccupancyCache.get(ring);
+  if (cached !== undefined && cached.centerLon === centerLon && cached.centerLat === camera.centerLat &&
+    cached.zoom === camera.zoom && cached.width === viewport.widthCss && cached.height === viewport.heightCss) {
+    return cached.value;
+  }
+  const value = visibleRingAreaPx(ring, bounds, camera, viewport) / vpArea;
+  ringOccupancyCache.set(ring, {
+    centerLon, centerLat: camera.centerLat, zoom: camera.zoom,
+    width: viewport.widthCss, height: viewport.heightCss, value,
+  });
+  return value;
 }
 
 /** 面の輪のラベルを出すか。 */
@@ -488,6 +561,8 @@ export function areaRingLabelVisible(
   viewport: Viewport,
   thresholds: LabelThresholds,
 ): boolean {
+  // 占有率は 0 以上。しきい値が 0 なら面積を測らなくても従来と同じ判定になる。
+  if (thresholds.areaMinOccupancy <= 0 && Number.isFinite(camera.zoom)) return true;
   // 縮小した地図では、名前を出さない小さな輪がほとんど。範囲の全体でも足りなければ、
   // 頂点を調べない。
   const bounds = pointsRect(ring);
@@ -519,7 +594,7 @@ export interface BuildOptions {
   readonly thresholds: LabelThresholds;
   /** 画面の外の地物を省くか。既定は省く。省かないのは、時間を比べるときだけ。 */
   readonly clip?: boolean;
-  /** 倍率に合わせて頂点を間引くか。既定は間引く。 */
+  /** 塗り・輪郭の頂点を倍率に合わせて間引くか。名前には使わない。既定は間引く。 */
   readonly lod?: boolean;
   /**
    * 面の名前を土地の形に合わせて大きく描くときの配置。無ければ、領土の輪の中央に同じ大きさで描く。
@@ -708,10 +783,9 @@ function drawablePieces(shape: GeoMultiPolygon, toleranceDeg: number): WorldPoin
   return pieces;
 }
 
-/** 世界を一周する輪を持つ面の、描く形と名前の位置（片の順）。 */
+/** 世界を一周する輪を持つ面の描く形。 */
 interface WorldParts {
   readonly outline: WorldShapeOutline;
-  readonly labelAt: readonly WorldPoint[];
 }
 
 /** {@link worldParts} の控え。変わらない面には、同じ参照を返す。 */
@@ -721,7 +795,7 @@ const worldPartsCache = new WeakMap<WorldArea, Map<number, WorldParts>>();
  * 世界を一周する輪を持つ面を、間引いて描画用の形にする。塗りと枠線は同じ点を使う。海岸線は両端を
  * 残すので、周の境目は途切れない。極の線で切れた枠線は、間引かない。
  */
-function worldParts(area: WorldArea, toleranceDeg: number, nameTolerance = 0): WorldParts {
+function worldParts(area: WorldArea, toleranceDeg: number): WorldParts {
   let byTol = worldPartsCache.get(area);
   if (byTol === undefined) {
     byTol = new Map();
@@ -746,11 +820,6 @@ function worldParts(area: WorldArea, toleranceDeg: number, nameTolerance = 0): W
       rings: rings.map(({ drawn }) => drawn),
       lines: rings.flatMap(({ lines }) => lines),
     },
-    labelAt: area.map((piece, i) =>
-      piece.outer.kind === WORLD_RING_KIND.Circling
-        ? circlingLabelPoint(piece)
-        : fixedNameCentroid(outlines[i]!.rings[0]!.points, nameTolerance),
-    ),
   };
   byTol.set(toleranceDeg, parts);
   return parts;
@@ -773,8 +842,7 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
   // 一周する輪を持つ面の `pieces` は、範囲だけに使う。間引いて縮むと、画面の端の周を描き落とす。
   const pieces = drawablePieces(f.shape, f.world === undefined ? tol : 0);
   if (pieces.length === 0) return [];
-  const nameTolerance = legacyNameTolerance(opts.camera.zoom, useLod);
-  const world = f.world === undefined ? undefined : worldParts(f.world, tol, nameTolerance);
+  const world = f.world === undefined ? undefined : worldParts(f.world, tol);
 
   const color = activeColor(f.style, f.selected);
   // 強調された面にも付けると、どれを選んでいるのかが見分けられない。
@@ -807,12 +875,13 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
     }
   } else if (f.label !== '') {
     // 各片の先頭の輪が領土。飛び地も別の片なので、それぞれにラベルが付く。
-    const sourcePieces = f.shape.filter((piece) => piece.some((ring) => ring.length >= 3));
-    for (const [i, piece] of pieces.entries()) {
+    // 表示するか・どこに置くかは、塗りに使う輪ではなく元の片から決める。
+    for (const [i, piece] of f.shape.entries()) {
       const territory = piece[0];
       if (territory === undefined || territory.length < 3) continue;
       if (areaRingLabelVisible(territory, opts.camera, opts.viewport, opts.thresholds)) {
-        const preferred = world?.labelAt[i] ?? fixedNameCentroid(sourcePieces[i]![0]!, nameTolerance);
+        const worldPiece = f.world?.[i];
+        const preferred = worldPiece === undefined ? fixedNameCentroid(territory) : fixedWorldNameAt(worldPiece);
         const measured = (opts.measureLabel ?? measureFixedLabel)(f.label, opts.sizes.labelFontPx);
         const name = fixedName(f.label, opts, measured);
         const { zoom } = opts.camera;
@@ -821,11 +890,10 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
         const height = (name.wrapped?.heightPx ?? name.fontPx) / 2;
         const halo = labelHaloPx(name.fontPx);
         const box: NameBox = { left: -width - halo, right: width + halo, top: -height - halo, bottom: height + halo };
-        const worldPiece = f.world?.[i];
         const key = `fixed:${f.id}:${i}`;
         const previous = opts.nameRelocations?.last(key, f.label, f.shape, f.world);
         // 名前を移す先は描画用の間引いた輪ではなく、元の土地の上で探す。
-        const land = [sourcePieces[i]!];
+        const land = [piece];
         const landWorld = worldPiece === undefined ? undefined : [worldPiece];
         let at = preferred;
         if (!nameFitsView(preferred, box, view, zoom) && !fixedNameHalfVisible(preferred, measured, name.fontPx, view, zoom, previous === undefined ? 0.5 : 0.6)) {
