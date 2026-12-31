@@ -45,6 +45,7 @@ import { Timeline } from './timeline/Timeline';
 import { formatTimePoint } from './timeline/time-display';
 import { CommandRegistry } from './shell/commands';
 import { deferredIntentStillCurrent } from './shell/deferred-intent';
+import { navigationDraftGuard } from './property/navigation-draft-guard';
 import './shell/shell.css';
 import './property/property.css';
 import './file-ops/file-ops.css';
@@ -962,6 +963,10 @@ export function App(): JSX.Element {
   const propertyDraftStatusRef = useRef<PropertyDraftStatusStore | null>(null);
   propertyDraftStatusRef.current ??= new PropertyDraftStatusStore();
   const propertyDraftStatus = propertyDraftStatusRef.current;
+  useEffect(() => store.getState().setNavigationDraftGate(navigationDraftGuard(
+    store, propertyDraftStatus, calendar,
+    () => statusMessageStore.failure(PROPERTY_STRINGS.draftDiscardChangedContext),
+  )), [store, propertyDraftStatus, calendar, statusMessageStore]);
   // 地物一覧で編集中の下書き。文書を入れ替える前の確認の対象に入れるため、一覧とファイル操作で
   // 共有する。
   const ledgerDraftStatusRef = useRef<LedgerDraftStatusStore | null>(null);

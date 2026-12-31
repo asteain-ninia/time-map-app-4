@@ -2075,6 +2075,10 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '同上。',
     run: (s) => s.getState().clearSelection(),
   },
+  requestSelection: {
+    why: '利用者の選択を確認してから動かす口。道具・鍵には触らない。',
+    run: (s) => s.getState().requestSelection(s.getState().selection),
+  },
   restoreSelection: {
     why: '捕まえた選択を戻す口。道具の軸へ漏れないことを見る。',
     run: (s) => s.getState().restoreSelection(s.getState().selection),
@@ -2089,6 +2093,10 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     run: (s) => s.getState().setActiveTool(TOOL_ID.AddArea),
   },
   // -- 時刻 -----------------------------------------------------------------
+  setNavigationDraftGate: {
+    why: '年や選択の確認処理を取り付けて外すだけ。道具・鍵には触らない。',
+    run: (s) => s.getState().setNavigationDraftGate({ waiting: () => false, ask: () => false })(),
+  },
   addTimeChangeGate: {
     why: '時刻の変更を止める確認処理を足すだけ。道具・鍵には触らない。',
     run: (s) => s.getState().addTimeChangeGate(() => false)(),
@@ -2675,10 +2683,12 @@ describe('setCurrentTime の続き（年を動かして、続きをする。B112
     const andThen = vi.fn();
     const gate = vi.fn(() => true);
     store.getState().addTimeChangeGate(gate);
-    store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.NumericJump, andThen);
+    const beforeMove = vi.fn();
+    store.getState().setCurrentTime(timePointYear(500), TIME_CHANGE_SOURCE.NumericJump, andThen, { beforeMove });
     expect(andThen).not.toHaveBeenCalled();
+    expect(beforeMove).not.toHaveBeenCalled();
     expect(gate).toHaveBeenCalledTimes(1);
-    expect(gate.mock.calls[0]).toEqual([timePointYear(500), TIME_CHANGE_SOURCE.NumericJump, andThen]);
+    expect(gate.mock.calls[0]).toEqual([timePointYear(500), TIME_CHANGE_SOURCE.NumericJump, andThen, { beforeMove }]);
   });
 });
 

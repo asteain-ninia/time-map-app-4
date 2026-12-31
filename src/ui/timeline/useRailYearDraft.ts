@@ -24,7 +24,7 @@ export interface RailYearDraftOptions {
    * 年を移動する。拒否されたら理由を返す。`onMoved` は、年が変わったときだけ呼ばれる。下書きの
    * 確認で止まったら、［破棄する］で年が変わったときに呼ばれる。
    */
-  readonly onJumpTime: (point: TimePoint, onMoved: () => void) => string | null;
+  readonly onJumpTime: (point: TimePoint, onMoved: () => void, onNavigationKept: () => void) => string | null;
   /** 入れた文字が読めないときの文を、状態行に出す。 */
   readonly onRefuse: (message: string) => void;
   /** 読み込み・新規作成で動く世代の印。動いたら、年の欄の打ちかけを捨てる。 */
@@ -49,8 +49,8 @@ export interface RailYearDraft {
   /** 日本語変換の口。年・月・日の欄は、同時に 1 つしか変換できない。 */
   readonly composition: Pick<ImeComposition, 'handlers' | 'isComposing'>;
   readonly patch: (next: Partial<YmdDraft>, options?: { readonly ymd?: boolean }) => void;
-  /** 打ちかけの年月日へ移る。`onMoved` は年が動いたときだけ走る。 */
-  readonly confirm: (onMoved: () => void) => void;
+  /** 打ちかけの年月日へ移る。正しい要求なら真を返し、`onMoved` は年が動いたときだけ走る。 */
+  readonly confirm: (onMoved: () => void) => boolean;
 }
 
 export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
@@ -120,7 +120,7 @@ export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
       ? { field: typing.field, message: typing.message }
       : null;
 
-  const confirm = (onMoved: () => void): void => {
+  const confirm = (onMoved: () => void): boolean => {
     // 右サイドバーの存続期間の欄と同じ規則（`ymd-draft.ts`）で読む。
     const parsed = parseYmdDraft(draft, calendar);
     if (!parsed.ok) {
@@ -131,14 +131,19 @@ export function useRailYearDraft(options: RailYearDraftOptions): RailYearDraft {
           : ymdErrorMessage(parsed.error);
       setRefusal(message);
       onRefuse(message);
-      return;
+      return false;
     }
     const message = onJumpTime(parsed.point, () => {
       setDirty(false);
       setJumps((n) => n + 1);
       onMoved();
+    }, () => {
+      // 右欄の［元の場所に戻る］では入力を今の年へ合わせる。道具の［続ける］では打った年を残す。
+      setDirty(false);
+      setJumps((n) => n + 1);
     });
     setRefusal(message);
+    return message === null;
   };
 
   return {
