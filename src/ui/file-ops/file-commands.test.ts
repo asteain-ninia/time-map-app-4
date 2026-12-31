@@ -236,7 +236,7 @@ describe('repair retry flow (BUG #2 / BUG #5)', () => {
     );
     // The dialog opens TWICE: first-open isRetry=false, retry-open isRetry=true.
     expect(promptRepair).toHaveBeenCalledTimes(2);
-    // 増分 8D の手直し: 修復ダイアログが名前を引けるよう、修復前のプロジェクトも渡す。
+    // 修復ダイアログが名前を引けるよう、修復前のプロジェクトも渡す。
     expect(promptRepair).toHaveBeenNthCalledWith(1, BROKEN_REPORT, false, FAKE_PROJECT);
     // 出直しの板には、1 回目に選んだ方法も渡す（B79）。
     expect(promptRepair).toHaveBeenNthCalledWith(2, REMAINING_REPORT, true, FAKE_PROJECT, expect.any(Array));
@@ -591,7 +591,7 @@ describe('newProjectCommand / quitGuard (FR-107 / FR-03)', () => {
 });
 
 
-// --- 増分 8D: バックアップから開く（設計書 §E.1 の V14 の手順 (a)・§J.4 の #9）---------
+// --- バックアップから開く（設計書 §E.1 の V14 の手順 (a)・§J.4 の #9）--------------
 
 describe('openBackupCommand — 一覧 → 行を選ぶ → 未保存の確認 → 開く の順', () => {
   const ENTRY = {
@@ -630,7 +630,7 @@ describe('openBackupCommand — 一覧 → 行を選ぶ → 未保存の確認 �
       order.push(`choose:${listing.basis === 'file' ? listing.entries.length : 'none'}`);
       return Promise.resolve('b-1');
     });
-    // 増分 8D の手直し: キャンセルで終了しても、最後に「1 回の終わり」をメインプロセスへ通知する
+    // キャンセルで終了しても、最後に「1 回の終わり」をメインプロセスへ通知する
     // （一覧の世代を間引きの対象に戻す）。
     expect(order).toEqual(['list', 'choose:1', 'unsaved', 'end']);
     expect(openBackup).not.toHaveBeenCalled();

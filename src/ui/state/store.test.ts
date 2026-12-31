@@ -510,7 +510,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
 
   // アプリ全体設定はプロジェクトのファイルに含まれない（アプリ側の
   // 設定ファイルへ `app-settings-sync` が書き込む）。そのため変更してもプロジェクトは
-  // 未保存にならない（未保存の印を付けると、保存しても消えない印が残る）。書き手が参照する `lastSettingsChange` は立てる。
+  // 未保存にならない。書き手が参照する `lastSettingsChange` は立てる。
   it('an app-setting change does NOT mark the project dirty (1-3)', () => {
     const store = makeStore();
     expect(store.getState().projectDirty).toBe(false);

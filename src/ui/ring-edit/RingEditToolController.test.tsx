@@ -176,7 +176,7 @@ function mountRing(
   const featureAtPoint: FeatureAtPoint = (p) =>
     p.lon >= 0 && p.lon <= 20 && p.lat >= 0 && p.lat <= 20 ? TARGET_ID : null;
 
-  // **増分 5d: 確定の列はオプションバーの確定欄に出る**ので、帯も一緒に載せる
+  // **確定の列はオプションバーの確定欄に出る**ので、帯も一緒に載せる
   // （検査の都合ではなく、実物がそうなっている）。
   const optionBar = new OptionBarStore();
   const utils = render(
@@ -227,11 +227,11 @@ function selectTargetFace(): void {
   clickInput(2, 2);
 }
 
-// --- 増分 5 の手直し B3: 対象欄と段階表示は道具が自分で押し込む -----------------
+// --- B3: 対象欄と段階表示は道具が自分で押し込む ----------------------------------
 //
-// `shell/ToolOptionBar` の `TOOLS_WITH_OWN_TARGET` に輪郭が入った（バグ狩り #6）。
-// それまでは対象欄を `activeFeature` から作っていたので、**1 度も面を押していないのに
-// 一覧で選んだ地物の名前が出て**、次の一手の「編集する面を選んでください」と矛盾していた。
+// `shell/ToolOptionBar` の `TOOLS_WITH_OWN_TARGET` に輪郭が入っている。対象欄を
+// `activeFeature` から作ると、**1 度も面を押していないのに一覧で選んだ地物の名前が
+// 出て**、次の一手の「編集する面を選んでください」と矛盾する。
 
 describe('RingEditToolController — 対象欄は道具が押し込む (増分 5 の手直し B3)', () => {
   it('掴む前は空、掴んだら名前と「手順 n/2」が出る', () => {
@@ -255,7 +255,7 @@ describe('RingEditToolController — 対象欄は道具が押し込む (増分 5
     // 挟まないのは、同じモードへの `setMode` が選択を解除する仕様だからである（store.ts）。
     act(() => h.store.getState().setActiveFeature(TARGET_ID));
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditRing));
-    // 選択は残る（増分 5c の裁定）が、**道具の対象ではない**ので対象欄は空である。
+    // 選択は残る（裁定）が、**道具の対象ではない**ので対象欄は空である。
     expect(h.store.getState().activeFeature).toBe(TARGET_ID);
     expect(h.optionBar.get().target.name).toBeNull();
   });
@@ -642,7 +642,7 @@ describe('RingEditToolController — transient state discarded on every exit pat
   });
 });
 
-// バグハント第11波 #3/#6 — the ring-edit controller's OWN window keydown listener (Escape /
+// The ring-edit controller's OWN window keydown listener (Escape /
 // Ctrl+Z, live while a session runs) MUST honour the SAME focus guard the global dispatcher
 // does (教訓 5.13 single predicate). The timeline year field / sidebar inputs are live even
 // while a ring draft is drawn; a Ctrl+Z / Escape with a text input focused must edit the
@@ -764,7 +764,7 @@ describe('RingEditToolController — バグハント第11波 (#3/#6): focus guar
     act(() => fireEvent.keyDown(button, { key: 'z', ctrlKey: true }));
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('1');
     // Escape は階段の 1 段目 ―― 残りの頂点列をまとめて捨てる（道具は降りない。
-    // 増分 5 の手直し B1 / 設計書 §D.4.1）。
+    // B1 / 設計書 §D.4.1）。
     act(() => fireEvent.keyDown(button, { key: 'Escape' }));
     expect(screen.getByTestId('ring-edit-tool')).toBeInTheDocument();
     expect(screen.getByTestId('ring-edit-vertex-count').textContent).toBe('0');

@@ -77,7 +77,7 @@ const committed: ProcessResult<S> = {
   command: noopCommand,
 };
 
-/** A U13 outcome that REJECTS the drill (増分 5 の手直し B3 の断りの経路)。 */
+/** A U13 outcome that REJECTS the drill (B3 の断りの経路)。 */
 const rejectedResult: ProcessResult<S> = {
   status: PROCESS_STATUS.Rejected,
   kind: 'time-violation',
@@ -188,7 +188,7 @@ function mountDrill(
   const featureAtPoint: FeatureAtPoint = (p) =>
     p.lon >= 0 && p.lon <= 20 && p.lat >= 0 && p.lat <= 20 ? TARGET_ID : null;
 
-  // **増分 5d: 確定の列はオプションバーの確定欄に出る**ので、帯も一緒に載せる
+  // **確定の列はオプションバーの確定欄に出る**ので、帯も一緒に載せる
   // （検査の都合ではなく、実物がそうなっている）。
   const optionBar = new OptionBarStore();
   // **司令塔の決定 (5): 新地物の素性入力は右パネルの「新規の姿」で受ける**（設計書
@@ -537,7 +537,7 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
   });
 });
 
-// --- 増分 5 の手直し B3: 断り・対象欄・段階表示はオプションバーへ ---------------
+// --- B3: 断り・対象欄・段階表示はオプションバーへ --------------------------------
 
 describe('DrillToolController — 断りと対象欄はオプションバーが出す (増分 5 の手直し B3)', () => {
   it('断られたら、地図に押せないボタンを出さず、帯の「次の一手」に理由と［キャンセル］が出る', () => {
@@ -892,8 +892,7 @@ describe('DrillToolController — キャンセルはツール選択も解除し�
   // W3-AB fix-forward (レビュー LOW): while the U35 conflict modal is open the MODAL owns
   // Escape. The tool-side listener stayed live through ConflictPaused, so an Escape that
   // missed the dialog ran `drill.cancel()` → `setActiveTool(null)` UNDER the open modal and
-  // the host's later reArmActiveTool had `activeTool === null` — nothing to restore. Mirrors
-  // the knife regression.
+  // the host's later reArmActiveTool had `activeTool === null` — nothing to restore.
   it('ConflictPaused 中の Escape はツールを解除しない (競合モーダルが Esc の持ち主)', () => {
     const h = mountDrill(conflictsPending);
     activateDrill(h.store);
@@ -914,7 +913,7 @@ describe('DrillToolController — キャンセルはツール選択も解除し�
   });
 });
 
-// バグハント第11波 #3/#6 — the drill controller's OWN window keydown listener (Escape /
+// The drill controller's OWN window keydown listener (Escape /
 // Ctrl+Z, live while a session runs) MUST honour the SAME focus guard the global
 // dispatcher does (教訓 5.13 single predicate). The timeline year field / sidebar inputs
 // are live even while a drill region is drawn; a Ctrl+Z / Escape with a text input focused
@@ -986,7 +985,7 @@ describe('DrillToolController — バグハント第11波 (#3/#6): focus guard o
     act(() => fireEvent.keyDown(button, { key: 'z', ctrlKey: true }));
     expect(screen.getByTestId('drill-vertex-count').textContent).toBe('1');
     // Escape は階段の 1 段目 ―― 残りの頂点列をまとめて捨てる（道具は降りない。
-    // 増分 5 の手直し B1 / 設計書 §D.4.1）。
+    // B1 / 設計書 §D.4.1）。
     act(() => fireEvent.keyDown(button, { key: 'Escape' }));
     expect(screen.getByTestId('drill-tool')).toBeInTheDocument();
     expect(screen.getByTestId('drill-vertex-count').textContent).toBe('0');

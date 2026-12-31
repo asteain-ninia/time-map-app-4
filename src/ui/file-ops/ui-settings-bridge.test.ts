@@ -68,7 +68,7 @@ describe('ui-settings bridge — プロジェクト設定の全項目が保存�
   });
 });
 
-// バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定はプロジェクトのファイルに写さない。
+// アプリ全体設定はプロジェクトのファイルに写さない。
 describe('ui-settings bridge — アプリ全体設定は写さない（1-3）', () => {
   it('書き出す UiSettings は project だけ', () => {
     const persisted = toPersistedUiSettings(DEFAULT_PROJECT_SETTINGS);
