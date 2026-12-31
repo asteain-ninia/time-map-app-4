@@ -1,4 +1,4 @@
-// 集約地物を含む合体（結合）の結果地物の直轄領（`domain/merge/result-direct-domain.ts`。所有者の答え 2026-12-23・2026-12-24）。
+// 集約地物を含む合体（結合）の結果地物の直轄領（`domain/merge/result-direct-domain.ts`）。
 // どの年でも 1 つ以下で、主体の直轄領と、主体が 1 枚の面へ戻っている年の土地を合わせた形になる。州はそのまま結果地物の下へ移る。
 //
 //   npx vitest run src/ui/merge/merge-result-direct-domain.test.tsx

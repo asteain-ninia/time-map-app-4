@@ -691,7 +691,7 @@ describe('ReparentToolController bughunt-review: Ctrl+Z does NOT leak through th
   });
 });
 
-// バグハント第11波 #6 — the reparent controller's OWN window keydown listener (Escape, live
+// The reparent controller's OWN window keydown listener (Escape, live
 // while a session runs) MUST honour the SAME focus guard the global dispatcher does
 // (教訓 5.13 single predicate). The timeline year field / sidebar inputs are live even while
 // a reparent target is being picked; an Escape with a text input focused must edit the TEXT
