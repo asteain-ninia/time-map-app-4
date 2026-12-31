@@ -5,10 +5,10 @@
 // 1 つずつ固定する。
 
 import { describe, expect, it } from 'vitest';
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 
 import { createAnchorSnapshot } from '../anchor';
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
-import { createCoordinate } from '../coordinate';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -18,7 +18,7 @@ import {
 } from '../feature';
 import { asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing } from '../ring';
-import { createVertex, createVertexStore, getVertex, type Vertex } from '../vertex';
+import { createVertexStore, getVertex, type Vertex } from '../vertex';
 import {
   hasUncutEdge,
   insertSeamsIntoFeature,
@@ -30,7 +30,6 @@ import {
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const ATTRS = createBasicAttributes('国', 0, 100);
 const vid = (s: string): VertexId => asVertexId(s);
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(vid(id), createCoordinate(lon, lat));
 const idSet = (...ids: string[]): ReadonlySet<VertexId> => new Set(ids.map(vid));
 const seamOf = (vertex: Vertex): SeamInsertion => ({ vertex, coordinate: vertex.coordinate });
 
