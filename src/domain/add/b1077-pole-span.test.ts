@@ -144,3 +144,54 @@ it.each([true, false])('経度20度から1周し東端を360度へ引っ込め�
   expect(locateInWorldArea({lon:10,lat:0},land)).toBe(POINT_LOCATION.Outside);
   expect(locateInWorldArea({lon:30,lat:0},land)).toBe(POINT_LOCATION.Inside);
 });
+
+
+it('面積の検算だけが変化を見つける細い海は、元の輪のままにする', () => {
+  const points: readonly Pair[] = [[0,-80],[0,80],[0,90],[0,45],[3e-7,34],[1e-7,-13],[0,-15],[1e-7,-24],[0,-43],[0,-90]];
+  const wide = flipLandSide(session(points, 0, 1, false));
+  const draft = draftOf(wide);
+  expect(draft.circlingSide).toBeUndefined();
+  expect(draft.joinedHoles).toBeUndefined();
+  expect(worldLandDeg2(landOf(draft))).toBeCloseTo(64799.99998745, 9);
+});
+
+it.each([1, -1])('両側が土地で同じ場所を2回通る曲がった線は残さない（%s）', (sign) => {
+  const points: readonly Pair[] = [[20,0],[0,-20],[5,-40],[0,-60],[0,-90],[0,-60],[5,-40],[0,-20],[0,20],[0,60],[0,90],[0,60],[0,20]];
+  const placed = points.reduce((s, [lon, lat], i) => {
+    const p = { lon, lat: sign * lat };
+    return i === 0 || i === 2
+      ? placeVertex(s, p, asFeatureId('N'), asVertexId(i === 0 ? 'real-corner' : 'false-corner'), null, p)
+      : placeVertex(s, p);
+  }, startSession(ADD_TOOL_KIND.Face));
+  const wide = flipLandSide(placed);
+  const span = readPoleSpan(wide);
+  if (span === null || span === 'same-width') throw new Error('両極の輪ではない');
+  const original: WorldArea = [{ outer: ordinaryRing(continuousCorners(span.vertices.map(v => v.coordinate))), holes: [] }];
+  const draft = draftOf(wide);
+  expect(draft.circlingSide).toBe('north');
+  const saved = joinedFaceShape(draft)!;
+  const land = resolveWorldArea(saved.shape, saved.vertices)!;
+  expect(land[0]!.outer.points).toEqual([]);
+  expect(land[0]!.holes).toHaveLength(1);
+  expect(sameWorldLand(original, land)).toBe(true);
+  expect(worldLandDeg2(land)).toBeCloseTo(64400, 9);
+  expect(land[0]!.holes[0]!.points.map(samePointKey).sort()).toEqual(
+    [{lon:20,lat:0},{lon:0,lat:20 * sign},{lon:0,lat:-20 * sign}].map(samePointKey).sort(),
+  );
+  expect(saved.shape.rings[1]!.vertexIds).toContain(asVertexId('real-corner'));
+  expect(saved.shape.rings.flatMap(r => r.vertexIds)).not.toContain(asVertexId('false-corner'));
+  expect(locateInWorldArea({lon:5,lat: -40 * sign}, land)).toBe(POINT_LOCATION.Inside);
+});
+
+
+it('同じ場所から1目盛り外れた本物の海の角は、繰り返した角とみなさない', () => {
+  const points: readonly Pair[] = [[20,0],[0,-20],[5,-40],[0,-60],[0,-90],[0,-60],[5,-40],[0,-20],[0,20],[0,60],[0,90],[1e-7,60],[0,20]];
+  const placed = points.reduce((s, [lon, lat], i) => {
+    const p = { lon, lat };
+    return i === 11 ? placeVertex(s, p, asFeatureId('N'), asVertexId('unique-corner'), null, p) : placeVertex(s, p);
+  }, startSession(ADD_TOOL_KIND.Face));
+  const draft = draftOf(flipLandSide(placed));
+  expect(draft.circlingSide).toBeUndefined();
+  expect(draft.joinedHoles).toBeUndefined();
+  expect(draft.vertices.find(v => v.sharedVertexId === asVertexId('unique-corner'))?.sharedVertexCoordinate).toEqual({lon: 1e-7, lat: 60});
+});
