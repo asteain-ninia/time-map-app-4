@@ -213,6 +213,47 @@ for (const [width, height] of [
   });
 }
 
+test('B1154: 頂点を引くとき、非表示の相手へは吸着せず、再表示すると吸着する', async () => {
+  test.setTimeout(180_000);
+  const { app, page } = await launchApp();
+  try {
+    const pair = await setUpOverview(page);
+    const zoom = (await liveCamera(page)).zoom;
+    const gap = expectedRadius(zoom) - 2;
+    expect(gap).toBeGreaterThan(0);
+    const targetIds = new Set((await committedVertices(page, pair.dId)).keys());
+    const original = await committedVertices(page, pair.aId);
+    const sharedIds = async (): Promise<string[]> =>
+      [...(await committedVertices(page, pair.aId)).keys()].filter((id) => targetIds.has(id));
+
+    const row = page.getByTestId(`ledger-row-${pair.dId}`);
+    const eye = page.getByTestId(`ledger-eye-${pair.dId}`);
+    await eye.click();
+    await expect(row).toHaveAttribute('data-hidden', 'true');
+    await selectVertexTool(page, pair.aId, pair.inside);
+    const hidden = await dragToGap(page, pair, gap);
+    expect(hidden.heldHandles.some((h) => near(h, pair.target))).toBe(false);
+    expect(hidden.heldHandles.some((h) => near(h, hidden.cursor, 1 / zoom))).toBe(true);
+    await expect.poll(async () =>
+      [...(await committedVertices(page, pair.aId)).values()].some((v) => near(v, hidden.cursor, 1 / zoom)),
+    ).toBe(true);
+    expect(await sharedIds()).toHaveLength(0);
+    await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
+    await page.keyboard.press('Control+z');
+    await expect.poll(async () => committedVertices(page, pair.aId)).toEqual(original);
+
+    await eye.click();
+    await expect(row).not.toHaveAttribute('data-hidden', 'true');
+    await selectVertexTool(page, pair.aId, pair.inside);
+    const shown = await dragToGap(page, pair, gap);
+    expect(shown.heldHandles.some((h) => near(h, pair.target))).toBe(true);
+    await expect.poll(sharedIds).toHaveLength(1);
+    await expect(page.getByTestId('conflict-dialog')).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
 test('拡大した表示では小さな窓でも設定の 50px のまま効く', async () => {
   test.setTimeout(180_000);
   const { app, page } = await launchApp();

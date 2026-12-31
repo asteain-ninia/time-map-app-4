@@ -45,6 +45,10 @@ import { complete, completeEquals, type CompleteTimePoint } from '../../domain/t
 import { featuresAt, verticesAt } from '../live-lookup';
 import { continuousCorners } from '../../domain/world-ring/pole-corner';
 import { circlingWalls, type WallVertexIds } from './circling-walls';
+import type { DisplayControlInput } from '../../render/display-pipeline';
+import type { FilterState } from '../discovery/index';
+import { resolveDisplayFor } from './display-resolution-cache';
+import { vertexOwnersWithOmitted } from './filtered-display';
 
 /** 近くの形を探すときに読む、いまの記録と年。描画のたびに読み直す。 */
 export interface NeighboursContext {
@@ -52,6 +56,8 @@ export interface NeighboursContext {
   readonly getRoot: () => DomainProject;
   /** 形を調べる歴上点。 */
   readonly getTime: () => TimePoint;
+  /** 吸着だけに適用する表示条件。省略する呼び出しでは、全地物を候補にする。 */
+  readonly getSnapDisplay?: () => { readonly control: DisplayControlInput; readonly filter: FilterState };
   /**
    * 吸着の許容範囲を、いまの拡大率で度に直したもの。探す矩形を広げるためだけに使う。吸着するかは
    * `decideSnap` が画面の座標で決める。有限でないか負なら、広げない。
@@ -802,17 +808,19 @@ export function createNeighboursQuery(
         }
       }
     }
-    const pushSnapCandidates = (f: Feature): void => {
-      for (const c of featureSnapCandidates(f, store)) {
-        if (!ringMates.has(c.vertexId)) pushIfNear(c);
-      }
-    };
     if (snapKind !== null) {
+      // 作図と同じ頂点の表を使う。表示条件と深さが変わらなければ、描画・当たり判定の
+      // キャッシュから受け取る。隠れた面も、壁・重なりの判定と同じ輪を調べる相手には残す。
+      const display = ctx.getSnapDisplay?.();
+      const owners = display === undefined ? undefined
+        : vertexOwnersWithOmitted(resolveDisplayFor(root, time, display.control), display.filter);
       for (const f of features) {
         if (f.id === draggedFeatureId || f.kind !== snapKind) continue;
         // 面情報は近くの末端地物の頂点だけを使い、線情報は余白以内の全頂点を使う。
         if (f.kind === FEATURE_KIND.Leaf && !nearFeatureIds.has(f.id)) continue;
-        pushSnapCandidates(f);
+        for (const c of featureSnapCandidates(f, store)) {
+          if (!ringMates.has(c.vertexId) && (owners === undefined || owners.has(c.vertexId))) pushIfNear(c);
+        }
       }
     }
 
