@@ -8,6 +8,7 @@ import { NAME_LAYOUT, type PlacedName } from './name-placement';
 import { fixedNameHalfVisible } from './name-visibility';
 import { Canvas2DMapRenderer } from './canvas2d-renderer';
 import { FakeCanvasSurface } from './fake-canvas';
+import { NameRelocationSession } from './name-pan-seat';
 import { mayHaveVisibleNameLand, visibleNameSeat } from './visible-area-name';
 import { worldToScreen } from './vtransform';
 
@@ -181,4 +182,55 @@ it('画面外の余白だけにある面は名前を探索しないが、日付�
   expect(mayHaveVisibleNameLand(shape,{minLon:530,maxLon:540,minLat:2,maxLat:8})).toBe(true);
   expect(mayHaveVisibleNameLand(shape,{minLon:-174,maxLon:-170,minLat:2,maxLat:8})).toBe(false);
   expect(mayHaveVisibleNameLand(shape,{minLon:-181,maxLon:-179,minLat:11,maxLat:15})).toBe(false);
+});
+
+describe('動かした面情報の名前が、行き来しない', () => {
+  /** 上下の海岸が波打つ、横に長い国。元の位置は、見ている所の西にある。 */
+  const coast = Array.from({ length: 241 }, (_, i) => {
+    const lon = -60 + i / 2;
+    return [lon, 3 + 1.2 * Math.sin(lon * 1.7) + 0.8 * Math.sin(lon * 4.1)] as const;
+  });
+  const wavy = land([[ring([...coast, ...[...coast].reverse().map(([lon, lat]) => [lon, lat - 5 - Math.cos(lon * 2.3)] as const)])]]);
+  /** カメラを順に動かしたときの、名前の位置。1 コマごとに履歴を引き継ぐ。 */
+  const seats = (cameras: readonly (readonly [number, number, number])[]) => {
+    const nameRelocations = new NameRelocationSession();
+    return cameras.map(([centerLon, centerLat, zoom]) => {
+      nameRelocations.beginFrame();
+      const at = fixed(wavy, { ...opts(0, 0), camera: { centerLon, centerLat, zoom }, nameRelocations })[0]!.at;
+      nameRelocations.endFrame();
+      return at;
+    });
+  };
+
+  it('少しずつ縮小しても、3px より大きく動いてから 6 コマのうちに引き返さない', () => {
+    const zooms = Array.from({ length: 160 }, (_, i) => 60 / 1.01 ** i);
+    let moved = 0;
+    const back: string[] = [];
+    for (let lon = 15; lon <= 45; lon += 1.5) for (const lat of [-2, -1, 0, 1, 2]) {
+      const at = seats(zooms.map((zoom) => [lon, lat, zoom] as const));
+      const px = (i: number, j: number): number => Math.hypot(at[i]!.lon - at[j]!.lon, at[i]!.lat - at[j]!.lat) * zooms[j]!;
+      for (let i = 1; i < at.length; i += 1) {
+        const step = px(i - 1, i);
+        if (step > 0) moved += 1;
+        if (step <= 3) continue;
+        for (let j = i + 1; j <= i + 6 && j < at.length; j += 1) {
+          if (px(i - 1, j) < step / 2) { back.push(`中心 ${lon}, ${lat} の ${i} コマ目`); break; }
+        }
+      }
+    }
+    expect(back).toEqual([]);
+    expect(moved).toBeGreaterThan(100);
+  });
+
+  it('地図を動かして画面から出た名前は、画面の端に付けたままにせず、履歴の無いときと同じ所へ置き直す', () => {
+    const cameras = Array.from({ length: 120 }, (_, i) => [10 + i * 0.2, 0, 40] as const);
+    const at = seats(cameras);
+    let replaced = 0;
+    at.forEach((p, i) => {
+      if (i === 0 || p === at[i - 1]) return;
+      replaced += 1;
+      expect(p).toEqual(fixed(wavy, opts(cameras[i]![0], 0))[0]!.at);
+    });
+    expect(replaced).toBeGreaterThan(3);
+  });
 });
