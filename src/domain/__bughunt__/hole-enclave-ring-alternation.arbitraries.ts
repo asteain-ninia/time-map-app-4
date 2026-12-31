@@ -211,7 +211,7 @@ export function storeFinite(store: VertexStore): boolean {
 // ===========================================================================
 // 5. SECOND CAMPAIGN (seed=2002) — deeper invariants + metamorphic laws
 //
-// Focus per the bughunt brief: after every public operation the focal invariants
+// After every public operation the focal invariants
 // hold (ring alternation, non-self-intersection, valid containment, valid forest
 // = parent depth is child depth - 1, finite coordinates, selection-of-a-ring
 // stays valid) and the metamorphic laws (delete-absent = identity, determinism,
@@ -1037,7 +1037,7 @@ export function editCommand6Arb(): fc.Arbitrary<EditCommand6> {
 }
 
 // ===========================================================================
-// 11. SEVENTH CAMPAIGN (seed=22004) — NEW exploration (bughunt run #2).
+// 11. SEVENTH CAMPAIGN (seed=22004).
 //
 // Distinct from the prior six campaigns (seeds 2001/2002/2004/22001/22002/
 // 22003) in BOTH the seed and the operation set. Prior campaigns covered:
@@ -1217,7 +1217,7 @@ export function editCommand7Arb(): fc.Arbitrary<EditCommand7> {
 }
 
 // ===========================================================================
-// 12. EIGHTH CAMPAIGN (seed=32002) — NEW exploration (bughunt run #3).
+// 12. EIGHTH CAMPAIGN (seed=32002).
 //
 // Distinct from ALL seven prior campaigns (seeds 2001/2002/2004/22001/22002/
 // 22003/22004) in BOTH the seed AND the operation set / generators. The brief
@@ -1405,7 +1405,7 @@ export function editCommand8Arb(): fc.Arbitrary<EditCommand8> {
 }
 
 // ===========================================================================
-// 13. NINTH CAMPAIGN (seed=32003) — NEW exploration (bughunt run #3, focal seed).
+// 13. NINTH CAMPAIGN (seed=32003, focal seed).
 //
 // The brief for THIS run mandates a seed distinct from every prior campaign
 // (the 2xxx / 22xxx / 32002 ranges already used in this file, and the
@@ -1553,7 +1553,7 @@ export function editCommand9Arb(): fc.Arbitrary<EditCommand9> {
 }
 
 // ===========================================================================
-// 14. TENTH CAMPAIGN (seed=32004) — NEW exploration (bughunt run #3, focal seed).
+// 14. TENTH CAMPAIGN (seed=32004, focal seed).
 //
 // The brief for THIS run mandates a seed distinct from EVERY prior campaign in
 // this file (the 2xxx / 22xxx / 32002 / 32003 ranges) AND distinct from the
@@ -1678,7 +1678,7 @@ export function editCommand10Arb(): fc.Arbitrary<EditCommand10> {
 // ===========================================================================
 // CAMPAIGN 11 (seed=42001) — a fresh exploration disjoint from every earlier
 // seed in this file (2001/2002/2004, 22001-22004, 32002-32004) AND from the
-// past bughunt campaigns at 1000-6000 / 21000-26000 / 31000-36000. It adds NEW
+// campaigns at 1000-6000 / 21000-26000 / 31000-36000. It adds NEW
 // command kinds / generators not exercised before here:
 //
 //   (1) COMPOSITE affine "place" of a top-level band: rotate ∘ uniform-scale

@@ -47,7 +47,7 @@ export function RailTicks(props: RailTicksProps): JSX.Element {
 
   // 確認で年が止まっている間も、押したまま引くつまみの値は受け取る。
   // 現在の割合へ毎回書き戻すと、元の位置へ引き戻したときに同じ値だとみなされ、最後の変更が届かない。
-  // 年が実際に動けば従来どおり確定した割合を表示し、手を離したら打ちかけの割合を捨てる。
+  // 年が実際に動けば確定した割合を表示し、手を離したら打ちかけの割合を捨てる。
   const dragging = useRef(false);
   const [requested, setRequested] = useState<{ readonly from: number; readonly to: number } | null>(null);
   useEffect(() => {

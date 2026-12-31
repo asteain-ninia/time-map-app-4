@@ -212,12 +212,13 @@ describe('createNeighboursQuery (HB3-20 slide/snap inputs)', () => {
   });
 });
 
-// --- bughunt4 #3: per-drag (root, time) memo of the RBush + resolved features ---
+// --- Per-drag (root, time) memo of the RBush + resolved features ---
 //
 // The closure was called once per pointermove FRAME of a drag, and each call rebuilt
 // the U10 RBush + re-resolved every leaf's shape — O(n) per frame at the 5,000 規模,
 // even though the committed domain + time are STABLE across a single drag's frames.
-// The fix memoizes that (root, time)-derived build in the closure scope. These pin:
+// Memoizing that (root, time)-derived build in the closure scope avoids the rebuild.
+// These pin:
 //  (a) repeated calls with the SAME (root, time) build the index ONCE;
 //  (b) a changed root REFERENCE or a changed time VALUE rebuilds (never stale);
 //  (c) the query RESULTS are byte-for-byte the same as the un-memoized version.

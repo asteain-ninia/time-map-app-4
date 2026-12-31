@@ -110,7 +110,7 @@ export function aggregateOfTwoLeaves(): { features: Feature[]; vertices: Vertex[
 
 /**
  * 集約地物 `agg` が 3×3 のグリッド（10 度角 9 枚。周囲の 8 枚と中央の `center`）をすべて下位領域に持つ階層
- * データ。中央を削除すると、周囲の 8 枚が空き領域を囲む（空き領域は隙間と数えない。所有者の答え 2026-12-11 の問
+ * データ。中央を削除すると、周囲の 8 枚が空き領域を囲む（空き領域は隙間と数えない。所有者の答えの問
  * 6）。
  */
 export function aggregateRingWithCenter(): {
