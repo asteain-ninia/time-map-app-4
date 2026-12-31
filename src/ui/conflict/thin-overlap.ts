@@ -120,12 +120,14 @@ function measurePiece(ring: GeoRing): ThinPiece | null {
 
 /**
  * 重なりの片が全部、倍率 `zoom`（1 度あたりの CSS px）の地図で {@link THIN_OVERLAP_MAX_PX} より
- * 細いなら、その片を返す。1 つでも太い片があれば null（見えている重なりの見た目は変えない）。
+ * 細いなら、その片を返す。太い片か穴のある片が 1 つでもあれば null。穴があると外周の幅を
+ * 重なりそのものの幅として示せない。
  */
 export function thinOverlapPieces(overlap: GeoMultiPolygon, zoom: number): readonly ThinPiece[] | null {
   if (!Number.isFinite(zoom) || zoom <= 0) return null;
   const pieces: ThinPiece[] = [];
   for (const polygon of overlap) {
+    if (polygon.length > 1) return null;
     const outer = polygon[0];
     if (outer === undefined) continue;
     const piece = measurePiece(outer);
