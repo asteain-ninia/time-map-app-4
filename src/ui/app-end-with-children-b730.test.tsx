@@ -12,6 +12,7 @@ import { mountApp, withName, type AppBench } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { reopen } from './fixtures-vanish-shape';
 import { featureByIdAt, featuresAt } from './live-lookup';
+import { PROPERTY_STRINGS } from './property/messages';
 
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
@@ -148,6 +149,53 @@ describe('［○年で終了する］', () => {
     await endTogether(app);
     expect([1500, 1899, 1900].map((year) => idsAt(app, year).includes('a'))).toEqual([false, false, true]);
     expect([parentAt(app, 'a', 1900), parentAt(app, 'N', 1900)]).toEqual([fid('N'), fid('F')]);
+  });
+
+  it('国と一緒に終了した州が改名の年から最上位で戻ることを予告する（B1431）', async () => {
+    const app = await opened(world({ back: true, more: [history('b', [
+      { year: 1000, ...tile('b', '旧州', 80, 'N') },
+      { year: 1700, ...tile('b', '新州', 80, 'N') },
+    ])] }));
+    const before = root(app);
+    await app.click('end-here');
+    await app.click('end-here-impact-choice-together');
+    const lines = linesOf('end-here-impact-later-children');
+    await app.click('end-here-impact-confirm');
+    expect(idsAt(app, 1699)).not.toContain('b');
+    expect(idsAt(app, 1700)).toEqual(['M', 'b', 'c', 'm']);
+    expect(parentAt(app, 'b', 1900)).toBe(fid('N'));
+    await app.key('z', { ctrlKey: true });
+    expect(root(app)).toEqual(before);
+    expect(lines).toEqual([
+      PROPERTY_STRINGS.endHereImpactLaterChildren('1700年', 1, '新州'),
+      PROPERTY_STRINGS.endHereImpactLaterChildrenReturn(1, '1900年'),
+    ]);
+  });
+
+  it.each(['end-here', 'interval-save'])('%s で連合と一緒に終了した国より古い年に州が最上位で戻る期間を示す（B1432）', async (via) => {
+    const app = await opened(world({ federated: true, back: true, more: [history('b', [
+      { year: 1000, ...tile('b', '旧州', 80, 'N') },
+      { year: 1700, ...tile('b', '新州', 80, 'N') },
+    ])] }), via === 'end-here' ? 1500 : 1200, 'F');
+    const before = root(app);
+    if (via === 'end-here') {
+      await app.click('end-here');
+    } else {
+      await app.click('anchor-interval-end-anchor-F-0-specify');
+      typeEnd('anchor-F-0', '1500');
+      await app.click('save-button');
+    }
+    expect(linesOf(`${via}-impact-promoted`).join('')).not.toContain('新州');
+    await app.click(`${via}-impact-choice-together`);
+    const lines = linesOf(`${via}-impact-promoted`);
+    await app.click(`${via}-impact-confirm`);
+    expect(idsAt(app, 1699)).not.toContain('b');
+    expect(idsAt(app, 1700)).toEqual(['M', 'b', 'c', 'm']);
+    expect(idsAt(app, 1900)).toContain('N');
+    expect(parentAt(app, 'b', 1900)).toBe(fid('N'));
+    await app.key('z', { ctrlKey: true });
+    expect(root(app)).toEqual(before);
+    expect(lines).toContain(PROPERTY_STRINGS.promotedDescendants('国', 1, '新州', '1700年から1900年まで'));
   });
 
   it('連合を下位領域ごと終わらせると、国とその州も終わる', async () => {
