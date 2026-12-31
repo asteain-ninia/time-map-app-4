@@ -1,4 +1,4 @@
-// 重なりの解決の画面に出す、地物の呼び名。名前があれば名前、無ければ「名前のない面（1500年に
+// 重なりの解決の画面に出す、地物の呼び名。名前があれば名前、無ければ「名前のない地物（1500年に
 // 作成）」。内部の id は出さない。年は、その地物が最初に記録された年。
 
 import type { Calendar } from '../../domain/time/calendar';
@@ -10,7 +10,7 @@ import type { FeatureHistory } from '../../domain/persistence/index';
 import { formatTimePoint } from '../timeline/time-display';
 import { PARTICIPANT_KIND_TEXT, PARTICIPANT_NAME_STRINGS } from './strings';
 
-/** 名前が無いときの種別の語。集約地物も、地図では面に見えるので「面」と呼ぶ。 */
+/** 名前が無いときの種別の語。面と集約地物は「地物」と呼ぶ。 */
 export const UNNAMED_KIND_WORD: Readonly<Record<FeatureKind, string>> = {
   [FEATURE_KIND.Point]: PARTICIPANT_KIND_TEXT.kindPoint,
   [FEATURE_KIND.Line]: PARTICIPANT_KIND_TEXT.kindLine,

@@ -2,7 +2,7 @@
 //
 //   ① 重なりが起きる → 作業が止まり、重なり解決の板が出る
 //   ② 初回だけ番号つきのガイドが出る
-//   ③ 重なっている 2 件を見分ける（行に色見本と名前。名前が空なら「名前のない面（…年に作成）」）
+//   ③ 重なっている 2 件を見分ける（行に色見本と名前。名前が空なら「名前のない地物（…年に作成）」）
 //   ④ 残す側のラジオを押す
 //   ⑤ 地図の下見を見る（凡例に色見本。重なっていた部分がどちらに付くかが色で出る）
 //   ⑥ 適用する
@@ -157,7 +157,7 @@ test.describe('重なりを解消する（V13 の 7 手）', () => {
     }
   });
 
-  test('名前が空の面どうしでも内部 ID を出さず、「名前のない面（1200年に作成）」と色見本で見分ける', async () => {
+  test('名前が空の面どうしでも内部 ID を出さず、「名前のない地物（1200年に作成）」と色見本で見分ける', async () => {
     const { app, page } = await launchApp();
     try {
       await drawCross(page, ['', '']);
@@ -166,14 +166,14 @@ test.describe('重なりを解消する（V13 の 7 手）', () => {
       const features = page.getByTestId('conflict-row-features').first();
       // 番号札が付くときは名前の前に「①」「②」が入る。
       await expect(features).toHaveText(
-        /^①?名前のない面（1200年に作成） ／ ②?名前のない面（1200年に作成）$/,
+        /^①?名前のない地物（1200年に作成） ／ ②?名前のない地物（1200年に作成）$/,
       );
       expect(await dialog.innerText()).not.toMatch(/\bf-[0-9a-z]+-[0-9a-z]+\b/);
       // ラジオの名前も同じ呼び名で、内部 ID ではない。
       const radios = page.getByTestId('policy-choice-option');
       await expect(radios).toHaveCount(2);
       for (const label of await radios.allInnerTexts()) {
-        expect(label).toContain('名前のない面（1200年に作成）');
+        expect(label).toContain('名前のない地物（1200年に作成）');
       }
       // 色見本は 2 つ出ていて、どちらも色を持つ。
       const swatches = features.getByTestId('conflict-participant-swatch');
