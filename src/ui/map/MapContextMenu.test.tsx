@@ -148,7 +148,7 @@ describe('MapContextMenu — 組み立てた項目', () => {
     // The global shortcut dispatcher is a window BUBBLE keydown listener (useShortcuts:
     // Escape=EditDeselect). While the menu is open it must NOT see the Escape that
     // closes the menu — otherwise the same keypress deselects the feature the
-    // right-click just promoted (実機で検出: メニューが閉じず選択だけ消えた).
+    // right-click just promoted, and only the selection disappears.
     const bubbleSpy = vi.fn();
     window.addEventListener('keydown', bubbleSpy);
     try {
@@ -168,15 +168,15 @@ describe('MapContextMenu — 組み立てた項目', () => {
   it('a NO_MENU model still opens a menu with ONLY the view commands (item 5)', () => {
     renderAndOpen({ composeFor: () => NO_MENU, onSelectItem: vi.fn() });
     const menu = screen.getByTestId('context-menu');
-    // No domain edit items, but the view-axis command stays available (a view-only
-    // right-click can return to editing — matches the legacy always-a-menu behaviour).
+    // No domain edit items, but the view-axis command stays available, so a
+    // view-only right-click can return to editing.
     expect(menu.querySelector('[data-item-kind]')).toBeNull();
     expect(menu.querySelector(`[data-command="${COMMAND_ID.ViewToggleViewMode}"]`)).not.toBeNull();
   });
 
   it('**選んでいなくても「見る」側の項目が並ぶ**（増分 5 の手直し E3 / バグ狩り #20）', () => {
-    // 設計書 §I.3 の原則①「右クリックはいつでも開ける ―― 中身が変わるだけ」。旧版は何も
-    // 選んでいないとき・作図中の右クリックで **項目が 1 個しかないメニュー**が出ていた。地物に
+    // 設計書 §I.3 の原則①「右クリックはいつでも開ける ―― 中身が変わるだけ」。何も
+    // 選んでいないとき・作図中の右クリックでも、**項目が 1 個しかないメニュー**にはしない。地物に
     // 依存しない表示操作（全体表示・拡大・縮小）はどの状態でも意味があるので、常に並べる。可否は
     // メニューバーと同じ処理（`resolveCommandEnabled`）で判定する。
     renderAndOpen({ composeFor: () => NO_MENU, onSelectItem: vi.fn() });
@@ -225,7 +225,7 @@ describe('MapContextMenu — 閉じたあとの焦点', () => {
   });
 });
 
-// --- 増分 8C: 測量の線の「この線を消す」（設計書 §E.1 V15）----------------------
+// --- 測量の線の「この線を消す」（設計書 §E.1 V15）------------------------------
 
 describe('MapContextMenu — 測量の線の項目（増分 8C）', () => {
   const ITEMS = [
@@ -248,7 +248,7 @@ describe('MapContextMenu — 測量の線の項目（増分 8C）', () => {
     expect(menu.querySelectorAll('[data-testid="context-menu-item"]')[0]).toBe(surveyButtons[0]);
   });
 
-  // 増分 8C の手直し（反証 #1）: 線に当たった右クリックは地物を昇格しないので、地物の項目を組み
+  // 線に当たった右クリックは地物を昇格しないので、地物の項目を組み
   // 立てると **押していない、いま選んでいる別の地物** が対象になる。線の項目と見る側の
   // 項目だけにする。
   it('線に当たった要求では地物の項目を組まない（composeFor を呼ばず、見る側の項目は残る）', () => {
@@ -309,7 +309,7 @@ describe('MapContextMenu — 測量の線の項目（増分 8C）', () => {
   });
 });
 
-// 項目をダブルクリックすると、2 回目が閉じたあとの地図に届いて測量の始点が置かれた（反証 #4）。これを
+// 項目をダブルクリックしたとき、2 回目が閉じたあとの地図に届くと測量の始点が置かれてしまう。これを
 // 止めるのは `a11y/closed-screen-press.ts` の処理で、ここではメニューがその制御の対象になっていることを
 // 確認する。
 describe('MapContextMenu — 項目の二重クリックの 2 回目を地図へ落とさない', () => {

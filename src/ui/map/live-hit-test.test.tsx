@@ -165,14 +165,14 @@ describe('liveHitTestAt', () => {
     if (hit.kind === HIT_KIND.Vertex) expect(hit.featureId).toBe(p.feature.id);
   });
 
-  // --- bughunt: 前面に描かれた line をクリックしても背面の area が選ばれる -------------
+  // --- 前面に描かれた line は背面の area より先に選ばれる -------------------------
   //
   // The renderer paints AREAS first, then LINES, then POINTS (feature-layer
   // buildFeaturePrimitives `[...areas, ...lines, ...points, ...labels]`), so a line drawn
-  // over an area sits visually ON TOP of it. Before the fix the body hit-test probed the
-  // AREA body first and returned immediately, so a click on the middle of a line crossing
-  // the area selected the BACK area, not the FRONT line (『見えている＝掴める』違反: 描画順
-  // と hit-test 優先順位の不一致). The fix probes point / line bodies in REVERSE draw order
+  // over an area sits visually ON TOP of it. If the body hit-test probed the AREA body
+  // first and returned immediately, a click on the middle of a line crossing the area
+  // would select the BACK area, not the FRONT line (『見えている＝掴める』違反: 描画順と
+  // hit-test 優先順位の不一致). Point / line bodies are probed in REVERSE draw order
   // (before the area body), so the on-top feature is grabbed. Vertices still win over all.
   describe('body hit order = reverse draw order (line over area, point over area)', () => {
     it('clicking the middle of a LINE crossing an area selects the LINE, not the back area', () => {
@@ -214,14 +214,14 @@ describe('liveHitTestAt', () => {
     });
   });
 
-  // --- bughunt: 日付変更線を跨ぐ line の描画位置と hit-test を一致させる ----------
+  // --- 日付変更線を跨ぐ line の描画位置と hit-test を一致させる -------------------
   //
   // A line whose stored vertices straddle the antimeridian ([179, -179]) is DRAWN by
   // committed-features after U04 `unwrapLonSequence` → [179, 181] (a short ~2° run near
-  // the seam). The line body hit-test must project that SAME unwrapped geometry. Before
-  // the fix it projected the raw stored lon (-179), making the body a ~358° segment that
-  // crossed the screen centre: a click on the drawn seam segment missed, and a click far
-  // away (mid-screen) false-hit the line. These two assertions pin both halves.
+  // the seam). The line body hit-test projects that SAME unwrapped geometry: projecting
+  // the raw stored lon (-179) would make the body a ~358° segment crossing the screen
+  // centre, so a click on the drawn seam segment would miss and a click far away
+  // (mid-screen) would false-hit the line. These two assertions pin both halves.
   describe('antimeridian-straddling line (seam unwrap parity with the renderer)', () => {
     // Camera centred on the seam so the unwrapped run [179,181] sits on screen.
     const seamCamera = { centerLon: 180, centerLat: 0, zoom: 10 } as const;
@@ -252,8 +252,8 @@ describe('liveHitTestAt', () => {
       const root = withAdded(project([]), ln, 1000);
       // lon 175 is ~4° (40 px at zoom 10) from the drawn run [179,181] — well outside the
       // 8 px grab radius, and far from either drawn endpoint. With the WRONGLY-unwrapped
-      // ~358° body [179,-179] this point sits squarely ON the giant segment (a false hit,
-      // the bug's symptom). With the correctly drawn geometry it is empty space.
+      // ~358° body [179,-179] this point would sit squarely ON the giant segment (a false
+      // hit). With the drawn geometry it is empty space.
       const away = { lon: 175, lat: 0 };
       const hit = liveHitTestAt(
         { root, time, toScreen: seamToScreen, point: seamToScreen(away) },
@@ -452,7 +452,7 @@ describe('liveHitTestAt', () => {
     // 途中の集約地物を選んでいるときも同じである。今の深さで塗りつぶして描画している（深さ 0 は
     // 畳まれて自分の形で足す、深さ 1 は集約の形）ため、選んだ集約地物はいちばん上に描かれ、その中を
     // 押しても上の上位領域へ移らない。深さ 2 では下位領域が描かれていて、選んだ集約地物は
-    // 枠線だけになり当たり判定に入らない（B128。設計案 2026-11-08 §2.2 の案 A）ので、下の別の it
+    // 枠線だけになり当たり判定に入らない（B128。設計案 §2.2 の案 A）ので、下の別の it
     // で確認する。
     it.each([0, 1])('必ず描く: 深さ %i で途中の集約地物を選び、その中を押しても選んだまま', (depth) => {
       const { root, maliId } = threeLevel();
@@ -567,16 +567,16 @@ describe('liveHitTestAt', () => {
     });
   });
 
-  // --- bughunt: ±360°ラップ複製で表示される点/頂点/線/面が掴めない -----------------
+  // --- ±360°ラップ複製で表示される点/頂点/線/面も掴める --------------------------
   //
   // The renderer draws every primitive once per ±360° turn its continuous-longitude
   // span overlaps the viewport (canvas2d-renderer drawBatch → wrapTurnsForLonSpan). A
   // feature whose CANONICAL longitude is off-screen but whose wrap REPLICA is on-screen
-  // is therefore visible. Before the fix the hit-test projected ONLY the canonical
-  // longitude for vertex/point/line proximity (and probed the area body at a fixed ±1
-  // turn only), so a click on the visible replica resolved to nothing — 見えているのに
-  // 掴めない. With `wrap` carrying the frame's camera/viewport the hit-test enumerates
-  // the SAME turns the renderer drew (clip ⊇ draw ⊇ hit), so the replica is grabbable.
+  // is therefore visible. Projecting ONLY the canonical longitude for vertex/point/line
+  // proximity (and probing the area body at a fixed ±1 turn only) would make a click on
+  // the visible replica resolve to nothing — 見えているのに掴めない. With `wrap`
+  // carrying the frame's camera/viewport the hit-test enumerates the SAME turns the
+  // renderer drew (clip ⊇ draw ⊇ hit), so the replica is grabbable.
   //
   // Setup: camera centred a FULL world turn east (centerLon 360), so the on-screen lon
   // window is [350, 370]. A feature stored at canonical lon ~0–4 is OFF this window, but
@@ -652,7 +652,7 @@ describe('liveHitTestAt', () => {
 
     it('grabs a deep zoom-out replica AREA BODY at +720° (turns are span-derived, not fixed ±1)', () => {
       // Zoom far OUT so the viewport spans more than two world turns: the area body must
-      // be probed at the +2 turn, which the OLD fixed ±1 probe missed (lon=720 取りこぼし).
+      // be probed at the +2 turn; a fixed ±1 probe would miss it (lon=720 取りこぼし).
       // A WIDE square (160° across) so its replica centre is well clear of any corner
       // vertex in screen px — a genuine body hit, not a vertex hit. Width is kept
       // under 180° so the area's resolved ring is unambiguous: the display pipeline
@@ -714,13 +714,13 @@ describe('liveHitTestAt', () => {
     });
   });
 
-  // --- bughunt2: 病的ズームアウトでも hit-test は O(features × cursor-window) に収まる ---
+  // --- 病的ズームアウトでも hit-test は O(features × cursor-window) に収まる --------
   //
   // `wrapTurnsForLonSpan` is BOUNDED (MAX_WRAP_REPLICAS = 100_000) but at a pathological
   // full zoom-out (tiny zoom over a very wide covered span) it can still return TENS OF
-  // THOUSANDS of turns. The hit-test used to probe EVERY such replica for EVERY vertex /
-  // line-vertex / polygon-ring on every pointerdown — tens of millions of synchronous
-  // projections that jank the UI thread. The fix clamps the per-drawable turn enumeration
+  // THOUSANDS of turns. Probing EVERY such replica for EVERY vertex / line-vertex /
+  // polygon-ring on every pointerdown would mean tens of millions of synchronous
+  // projections that jank the UI thread. The per-drawable turn enumeration is clamped
   // to the few replicas whose footprint can reach the cursor (drawnLonOffsets TAIL-LATENCY
   // CLAMP), so the probe count is independent of how many turns the viewport spans — while
   // still resolving the SAME replica the renderer drew (clip ⊇ draw ⊇ hit unchanged).
@@ -736,7 +736,7 @@ describe('liveHitTestAt', () => {
       const tinyCamera: Camera = { centerLon: 3_600_000, centerLat: 0, zoom: 5e-5 };
       const tinyViewport: Viewport = { widthCss: 360, heightCss: 360, devicePixelRatio: 1 };
       // Sanity: the renderer's own turn enumeration for this point's span is enormous, so
-      // the OLD code would have done ~that many projections for this single vertex alone.
+      // probing every turn would mean ~that many projections for this single vertex alone.
       const drawnTurns = wrapTurnsForLonSpan(0, 0, tinyCamera, tinyViewport);
       expect(drawnTurns.length).toBeGreaterThan(10_000);
 
@@ -761,9 +761,9 @@ describe('liveHitTestAt', () => {
       if (hit.kind === HIT_KIND.Vertex) expect(hit.featureId).toBe(p.feature.id);
       // The probe count is BOUNDED by the cursor window, NOT the turn list: the cursor
       // window is ~1 + 2·(radius/zoom)/period turns wide (a small fraction of the span), so
-      // the projection count is a SMALL FRACTION of what the OLD full-turn probe did. The
-      // point is probed in two passes (vertex-owner step 1 + point-body step 2), so the OLD
-      // cost was ~2·drawnTurns.length; assert we are an order of magnitude below that.
+      // the projection count is a SMALL FRACTION of a full-turn probe. The point is
+      // probed in two passes (vertex-owner step 1 + point-body step 2), so probing every
+      // turn would cost ~2·drawnTurns.length; assert an order of magnitude below that.
       expect(projections).toBeLessThan(drawnTurns.length / 10);
     });
 
@@ -796,15 +796,15 @@ describe('liveHitTestAt', () => {
     });
   });
 
-  // --- bughunt: 一部の頂点が解決できない line は描画もヒットもされない ---------------
+  // --- 一部の頂点が解決できない line は描画もヒットもされない -----------------------
   //
   // committed-features draws a LINE all-or-nothing: if ANY of its vertexIds fails to
   // resolve in the live vertex store it sets resolvable=false and drops the WHOLE
-  // primitive (a line [v1, missing, v2] is NOT drawn). The hit-test must mirror that
-  // rule, but it used to diverge: vertexOwners claimed EVERY line vertexId (incl. the
-  // surviving v1/v2) and the body path built per-contiguous-run geometry skipping the
-  // gap — so an INVISIBLE, partially-corrupt line stayed selectable by clicking a
-  // surviving endpoint or segment (描画とヒットの不一致, clip ⊇ draw ⊇ hit 違反).
+  // primitive (a line [v1, missing, v2] is NOT drawn). The hit-test mirrors that rule:
+  // if vertexOwners claimed EVERY line vertexId (incl. the surviving v1/v2) and the body
+  // path built per-contiguous-run geometry skipping the gap, an INVISIBLE,
+  // partially-corrupt line would stay selectable by clicking a surviving endpoint or
+  // segment (描画とヒットの不一致, clip ⊇ draw ⊇ hit 違反).
   //
   // Repro: commit a 3-vertex line, then drop its MIDDLE vertex from the resolved store
   // (a partially-corrupt snapshot). The line is undrawn; neither its surviving
@@ -853,8 +853,8 @@ describe('liveHitTestAt', () => {
 
     it('does NOT select the line via a surviving ENDPOINT vertex', () => {
       const root = corruptLineRoot();
-      // Click right on the surviving (0,2) endpoint. If vertexOwners still claimed it
-      // this would be a vertex hit on the (invisible) line — the bug.
+      // Click right on the surviving (0,2) endpoint. If vertexOwners claimed it, this
+      // would be a vertex hit on the (invisible) line.
       const endpoint = { lon: 0, lat: 2 };
       const hit = liveHitTestAt(
         { root, time, toScreen, point: toScreen(endpoint) },
@@ -882,15 +882,15 @@ describe('liveHitTestAt', () => {
     });
   });
 
-  // --- bughunt: 1 頂点だけの line は描画されないのに頂点として掴める -------------------
+  // --- 1 頂点だけの line は描画されず、頂点としても掴めない -------------------------
   //
   // committed-features draws a line all-or-nothing AND only when it has ≥2 resolved
   // vertices (feature-layer.buildLinePrimitives needs points.length≥2). A degenerate
   // 1-vertex line (corrupt load / mid-edit transient) therefore renders to NOTHING.
-  // But the hit-test's lineFullyResolved used to return true for it (its single vertex
-  // resolves), so vertexOwners registered that invisible vertex as grabbable and a
-  // click near it selected the undrawn line (clip ⊇ draw ⊇ hit 違反). The fix shares
-  // the SINGLE domain predicate isDrawableLineVertexCount(≥2) with committed-features,
+  // If the hit-test's lineFullyResolved returned true for it (its single vertex
+  // resolves), vertexOwners would register that invisible vertex as grabbable and a
+  // click near it would select the undrawn line (clip ⊇ draw ⊇ hit 違反). The SINGLE
+  // domain predicate isDrawableLineVertexCount(≥2) is shared with committed-features,
   // so a sub-2-vertex line contributes NEITHER a grabbable vertex NOR a body.
   describe('degenerate 1-vertex line (renderer/hit-test minimum-vertex parity)', () => {
     /** A root holding one committed line with a SINGLE vertex at (2,2). */
@@ -903,8 +903,7 @@ describe('liveHitTestAt', () => {
 
     it('does NOT select the line via its single (invisible) VERTEX', () => {
       const root = soloLineRoot();
-      // Click right on the lone vertex. With the bug this returned a vertex hit on the
-      // undrawn line; the fix makes it empty (nothing drawn is grabbable here).
+      // Click right on the lone vertex: nothing is drawn there, so nothing is grabbable.
       const at = { lon: 2, lat: 2 };
       const hit = liveHitTestAt(
         { root, time, toScreen, point: toScreen(at) },
@@ -918,9 +917,9 @@ describe('liveHitTestAt', () => {
 describe('multiPolygonLonSpan memoization (bughunt3 #medium)', () => {
   // drawnAreaAtPoint calls multiPolygonLonSpan(area.shape) for EVERY area on EVERY
   // pointer event that reaches the area-body probe; the span is a triple-nested walk
-  // over every vertex. The fix caches it keyed by the IMMUTABLE shape array reference
-  // (the resolved shapes are shared across frames via the display-resolution memo). This
-  // regression pins BOTH halves of that contract, mirroring feature-layer's shapeRect:
+  // over every vertex. It is cached keyed by the IMMUTABLE shape array reference
+  // (the resolved shapes are shared across frames via the display-resolution memo). Both
+  // halves of that contract are pinned here, mirroring feature-layer's shapeRect:
   //  (1) CORRECTNESS — the span equals a fresh full computation, AND
   //  (2) REFERENCE-KEYED CACHE — the SAME array reference returns the IDENTICAL result
   //      object (cache hit, no re-walk), while a structurally-equal but DIFFERENT
@@ -1055,8 +1054,8 @@ describe('liveHitTestAt — active-feature edge-midpoint handles (FR-87)', () =>
 // selected a leaf sees its handles even when the leaf is aggregation-OMITTED (drawn as the
 // parent's 集約形状). But the hit-test's vertex step iterated ONLY the `owners` map, which
 // carries verdict-Real vertices — so an omitted active leaf's DRAWN vertex handle could NOT
-// be grabbed (描画 ⊋ ヒット). FR-87 already fixed this for EDGE midpoints by probing
-// computeHandles(activeFeature) directly; this extends the SAME pattern to VERTICES, so the
+// be grabbed (描画 ⊋ ヒット). EDGE midpoints are probed via
+// computeHandles(activeFeature) directly (FR-87); VERTICES follow the SAME pattern, so the
 // active feature's drawn vertices are grabbable at exactly the position they are drawn
 // (draw ⊇ hit). A NON-active omitted leaf's vertices stay ungrabbable (no over-grab).
 describe('liveHitTestAt — aggregation-omitted ACTIVE leaf vertex handles (active-leaf-handles-draw-hit)', () => {
@@ -1322,17 +1321,17 @@ describe('verticesInRectangle (FR-80 rubber-band)', () => {
     });
   });
 
-  // --- bughunt (敵対レビュー CONFIRMED): 矩形選択が ±360° ラップ複製を取りこぼす ------
+  // --- 矩形選択も ±360° ラップ複製を取りこぼさない ---------------------------------
   //
   // The renderer draws every vertex once per ±360° turn its longitude overlaps the view
   // (canvas2d-renderer → wrapTurnsForLonSpan), and the CLICK hit-test grabs any drawn
-  // replica (liveHitTestAt uses `drawnLonOffsets` per vertex). But `verticesInRectangle`
-  // compared the vertex's RAW canonical lon against the box's [lonMin, lonMax] — it never
-  // enumerated the ±360° replicas. So when the map is panned/wrapped so a vertex is VISIBLE
-  // (and click-grabbable) only as a +360° replica, a rubber-band drawn around that VISIBLE
-  // replica selected NOTHING — the rectangle-hit and click-hit parity broke (描画 ⊇ クリック
-  // ⊋ 矩形). The fix enumerates the SAME `drawnLonOffsets` the click path uses, so a replica
-  // inside the box counts (single truth source).
+  // replica (liveHitTestAt uses `drawnLonOffsets` per vertex). `verticesInRectangle`
+  // enumerates the ±360° replicas too: comparing only the vertex's RAW canonical lon
+  // against the box's [lonMin, lonMax] would mean that when the map is panned/wrapped so
+  // a vertex is VISIBLE (and click-grabbable) only as a +360° replica, a rubber-band
+  // drawn around that VISIBLE replica selects NOTHING — breaking rectangle-hit and
+  // click-hit parity (描画 ⊇ クリック ⊋ 矩形). Enumerating the SAME `drawnLonOffsets`
+  // the click path uses makes a replica inside the box count (single truth source).
   //
   // Setup mirrors the click wrap-parity block above: a camera centred one world turn east
   // (centerLon 360) so the on-screen window is lon ∈ [350, 370]; a leaf stored at canonical
@@ -1351,7 +1350,7 @@ describe('verticesInRectangle (FR-80 rubber-band)', () => {
       const root = withAdded(project([]), a, 1000);
       // Box drawn around the replica: continuous world lon [359, 365], lat [-1, 5]. It
       // encloses all four replica corners (lon 360/364, lat 0/4) yet no canonical vertex
-      // lon (0..4) lies in [359,365] — so the raw-lon compare finds nothing (the bug).
+      // lon (0..4) lies in [359,365] — a raw-lon compare alone would find nothing.
       const hit = verticesInRectangle(
         { root, time, wrap },
         { lon: 359, lat: -1 },
@@ -1561,11 +1560,11 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
     if (hit.kind === HIT_KIND.FeatureBody) expect(hit.featureId).toBe(a.feature.id);
   });
 
-  // **手直し B7（旧 `docs/現状.md` B47）/ 設計書 §D.6 の規則 1・3。**
+  // **B7 / 設計書 §D.6 の規則 1・3。**
   //
   // 「選択中の地物と親までの道筋は、表示条件・深さ・個別非表示のいずれに関わらず必ず描く」
-  // を入れたとき、**入れたのは描画列だけ**だった。当たり判定は表示条件の判定をそのまま
-  // 読んでいたので、**画面に見えているのに押しても掴めない**（親が代わりに選ばれる）。
+  // は描画列だけの規則では足りない。当たり判定が表示条件の判定をそのまま読むと、
+  // **画面に見えているのに押しても掴めない**（親が代わりに選ばれる）。
   // 見えているものは掴める、を当たり判定の側でも固定する。
   it('必ず描く: 隠れていても「選んでいる」地物は本体を掴める（手直し B7 / §D.6）', () => {
     const a = squareLeaf('f-a', 'va', 0, 0); // [0,4]×[0,4]
@@ -1621,10 +1620,10 @@ describe('liveHitTestAt — FR-113 display filter (hidden features are click-thr
 
 // --- B128: 選んでいる地物の上位領域は、押しても選ばれない ----------------------------
 //
-// 設計書 §D.6 の規則 1（選んでいる地物と上位領域までの道筋を必ず描く）は、深さで開いていて
-// 描かれていない上位領域を、下位領域を合わせた形で塗って描画列のいちばん上に重ねていた。
-// 当たり判定も同じ列を上から見るので、**横の地物を押しても上位領域が選ばれた**。
-// 直しの規則（設計案 2026-11-08 §2.2 の案 A）: 選んでいる地物の上位領域は、今の深さで描かれて
+// 設計書 §D.6 の規則 1（選んでいる地物と上位領域までの道筋を必ず描く）を塗りで示すと、
+// 深さで開いていて描かれていない上位領域が下位領域を合わせた形で描画列のいちばん上に
+// 重なり、当たり判定も同じ列を上から見るので、**横の地物を押しても上位領域が選ばれる**。
+// 規則（設計案 §2.2 の案 A）: 選んでいる地物の上位領域は、今の深さで描かれて
 // いないときは枠線だけで示し、押しても選ばれない。今の深さで描かれているものは選択によって
 // 覆われない。地図で押すと、いま描かれているもののうち、押した所にあるものが選ばれる。
 describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押しても選ばれない', () => {
@@ -1708,8 +1707,8 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
     expect(bodyAt(root, depth(1), a, IN_B)).toBe(b);
   });
 
-  // 不具合（マニュアルの見本 03 の録画）: 深さ 1 で下位領域を選ぶと、必ず描く道筋の上位領域が
-  // 選んだ面の上に重なり、選んだ面を押し直すと上位領域が選ばれた。当たり判定は描画と同じ重ね順
+  // 重ね順を誤ると、深さ 1 で下位領域を選んだとき、必ず描く道筋の上位領域が選んだ面の上に
+  // 重なり、選んだ面を押し直すと上位領域が選ばれる。当たり判定は描画と同じ重ね順
   // （設計書 §D.6 の規則 3）で判定する。
   it('深さ 1・A を選んでいる・A そのものを押す → A のまま', () => {
     const { root, a } = twoLevel();
@@ -1729,7 +1728,7 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
   it('深さ 0・A を（一覧から）選んでいる・B を押す → 集約地物、A を押す → A', () => {
     const { root, agg, a } = twoLevel();
     expect(bodyAt(root, depth(0), a, IN_B)).toBe(agg);
-    // 深さ 0 で畳まれている A は、選んでいるあいだ自分の形で塗って描くので掴める（手直し B7）。
+    // 深さ 0 で畳まれている A は、選んでいるあいだ自分の形で塗って描くので掴める（B7）。
     expect(bodyAt(root, depth(0), a, IN_A)).toBe(a);
   });
 
@@ -1759,10 +1758,10 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
     expect(bodyAt(root, depth(0), s1, IN_B)).toBe(fed);
   });
 
-  // 審査で見つかった組: 全体の深さ 2 で、王国（または S1）に「この地物の上下だけ見る」を深さ 0 で
-  // 当てると、連邦は上下だけ見るの深さ 0 で集約の形として描かれ、共和国は全体の深さ 2 で開いている。
-  // 共和国を（一覧から）選んで S2 を押すと、描かれている連邦を道筋として上へ積んでいたので、連邦の
-  // 塗りが S1・S2 を覆い、連邦が選ばれた。今の深さで描かれている上位領域は上へ積まない。
+  // 全体の深さ 2 で、王国（または S1）に「この地物の上下だけ見る」を深さ 0 で当てると、
+  // 連邦は上下だけ見るの深さ 0 で集約の形として描かれ、共和国は全体の深さ 2 で開いている。
+  // 共和国を（一覧から）選んで S2 を押すとき、描かれている連邦を道筋として上へ積むと、
+  // 連邦の塗りが S1・S2 を覆って連邦が選ばれる。今の深さで描かれている上位領域は上へ積まない。
   for (const emphasize of [false, true]) {
     for (const origin of ['nor', 's1'] as const) {
       it(`全体の深さ 2・${origin} に上下だけ見る深さ 0（強調 ${String(emphasize)}）・共和国を選んで S2 を押す → 連邦ではない`, () => {
@@ -1783,7 +1782,7 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
 
   // 深さ・「この地物の上下だけ見る」・選択状態を総当たりにして、規則を 2 つの式で確認する: (1) 選択時の
   // ヒット判定は、非選択時のヒット判定か、選んでいる地物そのものだけ。選んでいる地物そのものになるのは、
-  // 深さで畳まれていて塗って描いている（手直し B7）とき。(2) ヒット判定の結果は、描画リストで押した
+  // 深さで畳まれていて塗って描いている（B7）とき。(2) ヒット判定の結果は、描画リストで押した
   // 位置にある **塗った** 面のうちいちばん上のもの（枠線だけは当たらない）。
   it('総当たり: 選んでいても当たりは規則どおりで、描く列のいちばん上の塗った面と一致する', () => {
     const { root, fed, rep, nor, s1, s2 } = threeLevel();
@@ -1851,7 +1850,7 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
     }
   });
 
-  // 審査の低 1: 集約地物の下位領域が全部表示条件で隠れていると、選んだ集約地物は「開いている」
+  // 集約地物の下位領域が全部表示条件で隠れていると、選んだ集約地物は「開いている」
   // のではなく描かれる下位領域が無いので、自分の形で塗りつぶして描画し、クリックすれば当たり判定に
   // 入る。
   it('下位領域が全部表示条件で隠れている集約地物を選ぶと、塗って描き、押せば当たる', () => {
@@ -1870,12 +1869,12 @@ describe('liveHitTestAt — B128: 選んでいる地物の上位領域は押し�
 
 // --- A6: ハンドルが描かれていない局面では、頂点も辺中点も掴ませない ---------------
 //
-// 増分 5 の手直し A6 / GPT #2 / バグ狩り #15。ハンドルを描く条件は「鍵が開いていて、
-// 掴める道具（頂点・動かす）を構えている」ときだけ（`mount/render.ts` の
-// `editHandles`）。ところが当たり判定は同じ条件を見ておらず、**読むだけのときも頂点を
-// 最優先で返していた** ―― 見えていない頂点の近くを押すと地物ではなく頂点が選ばれ、
-// 辺中点では選択が変わらないことすらあった。しかも `app-active-vertex` が立つので
-// Escape の階段が「見えない頂点を外す」ぶんだけ 1 段増えていた。
+// A6: ハンドルを描く条件は「鍵が開いていて、掴める道具（頂点・動かす）を構えている」
+// ときだけである（`mount/render.ts` の `editHandles`）。当たり判定が同じ条件を見ないと、
+// **読むだけのときも頂点を最優先で返してしまう** ―― 見えていない頂点の近くを押すと
+// 地物ではなく頂点が選ばれ、辺中点では選択が変わらないことすらある。しかも
+// `app-active-vertex` が立つので、Escape の階段が「見えない頂点を外す」ぶんだけ
+// 1 段増える。
 //
 // `handlesDrawn: false` は「描かれていない」＝「掴めない」を 1 つの入力で言う。返るのは
 // **地物の本体だけ**である（何も返らない、ではない ―― 読むだけでも地物は選べる＝裁定 N-4）。
@@ -1939,7 +1938,7 @@ describe('liveHitTestAt — handlesDrawn（A6: 描かれていないハンドル
   });
 
   it('handlesDrawn:false でも点の地物は掴める（頂点ではなく本体として返る）', () => {
-    // 点は「頂点しか持たない地物」なので、頂点を返さなくする直しが行き過ぎると
+    // 点は「頂点しか持たない地物」なので、頂点を返さない範囲を広げ過ぎると
     // **点が丸ごと選べなくなる**。本体として返ることを固定する。
     const p = pointShape('f-p', 'vp', 3, 3);
     const root = withAdded(project([]), p, 1000);

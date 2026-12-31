@@ -1,8 +1,7 @@
-// HB4-2 (D56 ユーザー実機報告) — 頂点滑り(エッジ滑り FR-89 / FR-28)の誤作動:
-// 「ドラッグ中の頂点が動くことで一緒に動く線(= その頂点に接続する辺)に対して滑りが
-// 発生してしまう」。
+// HB4-2 (D56) — 頂点滑り(エッジ滑り FR-89 / FR-28)では、ドラッグ中の頂点が動くことで
+// 一緒に動く線(= その頂点に接続する辺)に対して滑りが発生してはならない。
 //
-// 期待仕様(D56):
+// 仕様(D56):
 //   - 衝突候補から「ドラッグ頂点に接続する辺」を除外する。
 //   - 共有頂点連動(FR-30)時は、連動して動く辺(共有頂点を引用する他地物の隣接辺)も
 //     同様に除外する。連動して動く地物の輪郭は「静止した障害物」ではないので、
@@ -162,9 +161,9 @@ describe('HB4-2: 頂点滑りは「ドラッグ頂点に接続して連動する
     const session = sharedVertexDrag();
     const { neighbours } = slideOneFrame(root, session, { lon: 13, lat: 7 });
 
-    // leaf-b は共有頂点 sv-top を参照しており、ドラッグに連動して変形する。修正方法は問わない
+    // leaf-b は共有頂点 sv-top を参照しており、ドラッグに連動して変形する。実装方法は問わない
     // （候補から外す、または preview 位置で組み直す、のどちらでもよい）が、「sv-top が (10,10)
-    // のまま」の古い輪郭が障害物として残っていてはならない。
+    // のまま」の輪郭が障害物として残っていてはならない。
     const stale = neighbours.candidates.filter((c) =>
       c.polygon.some((ring) =>
         ring.some((p) => Math.abs(p.lon - 10) < 1e-9 && Math.abs(p.lat - 10) < 1e-9),
@@ -178,8 +177,8 @@ describe('HB4-2: 頂点滑りは「ドラッグ頂点に接続して連動する
     const session = sharedVertexDrag();
     // sv-top を B の向こう側 (25,5) までドラッグする。B は連動して変形するが、B の右辺 b-br(20,0)→
     // b-tr(20,10) は共有頂点を含まないため動かず、実際の壁として残る。連動する地物を **edges からも
-    // ** 丸ごと除外する実装では、ここを通過してしまう（FR-28 の不具合）。fix-forward 後は candidate
-    // ポリゴンを提供しないが、動かない辺は edges に残る。内外判定を外しても壁は残る、という
+    // ** 丸ごと除外する実装では、ここを通過してしまう（FR-28 に反する）。連動する地物は
+    // candidate ポリゴンを提供しないが、動かない辺は edges に残る。内外判定を外しても壁は残る、という
     // 仕様をこのテストで保証する。
     const { slid } = slideOneFrame(root, session, { lon: 25, lat: 5 });
 
@@ -191,7 +190,7 @@ describe('HB4-2: 頂点滑りは「ドラッグ頂点に接続して連動する
 
 /**
  * A と B が同じ座標に **別 id の** 頂点を持つ（共有していない）プロジェクト。B は A のドラッグに
- * 連動しないため静止した障害物のままとなり、従来どおり辺に沿って滑る。
+ * 連動しないため静止した障害物のままとなり、辺に沿って滑る。
  */
 function coincidentButUnsharedProject(): DomainProject {
   const aBl = createVertex(asVertexId('a-bl'), createCoordinate(0, 0));
@@ -250,18 +249,18 @@ describe('HB4-2 回帰: id を共有しない隣接地物では従来どおり�
     );
     expect(incident.length).toBeGreaterThan(0);
 
-    // 候補ポリゴンも「古い輪郭」ではなく本来の輪郭のまま(B は動かない)。
+    // 候補ポリゴンも本来の輪郭のまま(B は動かない)。
     expect(neighbours.candidates).toHaveLength(1);
     expect(neighbours.candidates[0]!.featureId).toBe('leaf-b');
 
-    // よって B の内部 (13,7) へは入れず、滑って止まる = FR-28 の従来挙動。
+    // よって B の内部 (13,7) へは入れず、滑って止まる = FR-28 の挙動。
     expect(slid.collided).toBe(true);
     expect(slid.position).not.toEqual({ lon: 13, lat: 7 });
   });
 });
 
 /**
- * 単一地物の内部に、**外周リングと頂点を共有する** 穴リングを持つ構成(診断 H3)。
+ * 単一地物の内部に、**外周リングと頂点を共有する** 穴リングを持つ構成。
  * 穴頂点をドラッグするとき、共有された外周頂点も連動して動くので、その頂点に接続する
  * 親(外周)の辺を containment の壁にしてはならない。
  */
@@ -339,12 +338,12 @@ function multiPieceNeighbourProject(): DomainProject {
 }
 
 describe('HB4-2 fix-forward (敵対レビュー #1/#2/#3): 連動地物は内外判定の候補にしてはならない', () => {
-  // #1 — `neighboursAt` は screen→world 変換後の **丸めていない double** を受け取るが、
+  // `neighboursAt` は screen→world 変換後の **丸めていない double** を受け取るが、
   // `constrainSlide` は `quantizeCoordinate(target)` で 1e-7 のグリッドへ丸める。連動する地物の
   // 輪郭を丸める前の preview で組み直すと、候補ポリゴンの頂点（丸める前）と内外判定される点
   // （量子化後）が最大 5e-8 ずれる。その結果、pointInPolygon が Boundary ではなく Inside を返し、
-  // 誤った滑りが起きる。CORE テストの (13,7) はちょうどグリッド上に乗っているだけで、実機の
-  // 座標はまず乗らない。
+  // 誤った滑りが起きる。(13,7) のようにちょうどグリッド上に乗った座標ではこのずれは
+  // 現れないが、実際の座標はまず乗らない。
   it('サブグリッド摂動を掛けた target でも連動地物へは素通りする(グリッド上か否かに依存しない)', () => {
     const root = sharedEdgeProject();
     const deltas = [-4.9e-8, -3e-8, -1e-8, 0, 1e-8, 3e-8, 4.9e-8];
@@ -361,7 +360,7 @@ describe('HB4-2 fix-forward (敵対レビュー #1/#2/#3): 連動地物は内外
     expect(failures).toEqual([]);
   });
 
-  // #2 — 共有頂点を「隣接地物の外側」へ引くと、preview 位置で組み直した近傍輪郭が
+  // 共有頂点を「隣接地物の外側」へ引くと、preview 位置で組み直した近傍輪郭が
   // **前フレーム開始点(session.start)** を strictly inside に含みうる。constrainSlide の
   // 先頭 EXISTING CONTACT (t=0) 分岐がこれを既存接触と誤認し、残った静止辺(B の底辺)を
   // 滑走境界に選んで接線成分だけを許す = 空きスペースへ引いたのにクランプされる。
@@ -374,7 +373,7 @@ describe('HB4-2 fix-forward (敵対レビュー #1/#2/#3): 連動地物は内外
     expect(slid.boundaries).toEqual([]);
   });
 
-  // #3 — constrainSlide は「start は候補の外側」を前提に最終フォールバック `pos = start` を置いている（slide.ts の
+  // constrainSlide は「start は候補の外側」を前提に最終フォールバック `pos = start` を置いている（slide.ts の
   // constrainSlide 後段の最終フォールバック注記）。呼び出し側が渡す candidates がその前提を破ると、ドラッグ全体が
   // 押下点で固定されて動かなくなる。`session.start` は updateDrag で更新されない（押下点に固定）ため、1
   // フレームだけの乱れではなく操作終了までの固着になる。⇒ 近傍クエリの不変条件として「どの候補ポリゴンも start を
@@ -401,7 +400,7 @@ describe('HB4-2 fix-forward (敵対レビュー #1/#2/#3): 連動地物は内外
 
   // 「連動するから候補を出さない」という判定の単位は **地物** ではなく **ポリゴン片（piece）**
   // とする。多角形地物の一部の片だけが共有頂点を持つとき、共有していない片は静止した
-  // 障害物のままでなければならない（地物単位で除外すると FR-28 の不具合になる）。
+  // 障害物のままでなければならない（地物単位で除外すると FR-28 に反する）。
   it('多角形の近傍は片単位で判定する — 共有していない片は内外判定候補として残る', () => {
     const root = multiPieceNeighbourProject();
     const session = sharedVertexDrag();
@@ -417,12 +416,12 @@ describe('HB4-2 fix-forward (敵対レビュー #1/#2/#3): 連動地物は内外
       [16, 16],
       [12, 16],
     ]);
-    // その片へは侵入できない(従来どおり滑って止まる)。
+    // その片へは侵入できない(滑って止まる)。
     expect(slid.collided).toBe(true);
     expect(slid.position.lat).toBeLessThanOrEqual(12 + 1e-9);
   });
 
-  // #3 の結果: 一度クランプ経路に入ると `pos = start` が返り続け、頂点がカーソルに追従しなくなる。
+  // 一度クランプ経路に入ると `pos = start` が返り続け、頂点がカーソルに追従しなくなる。
   // start を押下点に固定したまま複数フレーム進め、動かなくならないことをテストで確認する。
   it('複数フレーム(start は押下点に固定)を通して頂点はカーソルに追従し続ける', () => {
     const root = sharedEdgeProject();
@@ -469,11 +468,11 @@ describe('HB4-2 (診断 H3): containment(親領域)も連動する自辺を壁�
     expect(
       containment!.edges.filter((e) => touchesDragged(e.a) || touchesDragged(e.b)),
     ).toEqual([]);
-    // 親の輪郭も「共有頂点が (0,20) のまま」の古い形で残っていないこと。
+    // 親の輪郭も「共有頂点が (0,20) のまま」の形で残っていないこと。
     expect(containment!.polygon.some((ring) => ring.some(touchesDragged))).toBe(false);
   });
 
-  // fix-forward #1（containment 経路）: 親の輪郭も **丸める前の preview** で組み直されていたため、
+  // containment 経路でも、親の輪郭を **丸める前の preview** で組み直すと、
   // constrainSlide が量子化した target との 5e-8 のずれで「親領域の外」と誤判定されうる。その場合
   // constrainWithinParent は接続辺を除外済みのため交差を見つけられず、largestSafePrefix が start
   // まで戻して **押下点で動かなくなる**。

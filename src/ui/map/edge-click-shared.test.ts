@@ -1,4 +1,4 @@
-// 増分 8A の手直し（反証 重 2 / GPT #5）: 辺の中点のクリックで頂点を足す経路を、App と同じ
+// 辺の中点のクリックで頂点を足す経路を、App と同じ
 // 組み方（実の U13 結線 `createLiveEditBinding` ＋ `buildEditSnapshot` ＋ `edgeAddMidpoint`）で
 // 確定から取り消し・やり直し・保存と読み直しまで **データ全体で** 見る。
 //

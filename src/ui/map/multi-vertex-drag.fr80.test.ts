@@ -1,23 +1,19 @@
 // FR-80 複数頂点同時移動 — the LIVE drag path (矩形/Shift で選んだ頂点集合を掴んで動かす).
 //
-// WHAT WAS MISSING (教訓 5.7「ロジックがあっても UI から呼ばれず機能しない」): the SELECTION
-// side of FR-80 (矩形 / Shift での頂点集合構築) existed, but the selection reducer never
-// moves vertices — a non-empty press never enters `live-selection-port`'s drag branch
-// (that gesture belongs to the U24 edit session), and the edit session's `targetFromHit`
-// only ever built a SINGLE-vertex `VertexMove` target. So selecting 3 頂点 and dragging one of them moved exactly one.
+// 選択側 (矩形 / Shift での頂点集合構築) は集合を作るだけで、頂点は動かさない。非空の
+// 押下は `live-selection-port` のドラッグ分岐には入らず、頂点を動かすジェスチャは U24
+// edit session が担う (教訓 5.7)。そこでは掴んだ頂点が主頂点 (PRIMARY)、選択集合の残りが
+// 同じセッションの `companionVertexIds` になる。よって 1 回のジェスチャ =
+// 1 スナップショット = 1 undo 単位 (FR-80「単一の編集操作として扱う」)。
 //
-// The live path now carries the whole set: the grabbed vertex is the PRIMARY and the rest
-// are `companionVertexIds` on the very same session, so ONE gesture = ONE snapshot = ONE
-// undo unit (FR-80「単一の編集操作として扱う」).
-//
-// SEMANTICS FIXED HERE (要件が規定しない部分の暫定決定 — see the ADR-style notes in
-// edit-session-adapter.applyMove and domain/selection/state.companionVertexIdsFor):
+// ここで固定する意味 (要件が規定しない部分の決定 — edit-session-adapter.applyMove と
+// domain/selection/state.companionVertexIdsFor の注記も参照):
 //   - 滑り (FR-28/89) / スナップ (FR-31) の対象は掴んだ主頂点のみ。随伴頂点は主頂点の
 //     実変位と同一ベクトルの剛体移動 (これが「選択セット全体を同一ベクトル」を守る唯一の解釈)。
 //   - 主頂点は自分の随伴頂点にスナップしない (選択が自分自身に潰れるのを防ぐ)。
 //   - 選択セットの所有地物は U22 上 `vertexOwner: FeatureId | null` で常に単一。よって
 //     「複数地物に跨る選択」は表現不能であり、掴んだ地物 ≠ 所有地物なら随伴なし。
-//   - HB4-2 SCOPE 遵守: 随伴集合はコミット済み頂点 id のみ (U22 選択は描画済み頂点しか
+//   - HB4-2: 随伴集合はコミット済み頂点 id のみ (U22 選択は描画済み頂点しか
 //     持たない)。edge-add の予約 id は VertexMove 以外なので混入しえない。
 
 import { describe, expect, it } from 'vitest';
@@ -404,7 +400,7 @@ describe('ライブ経路: 選択頂点を掴むと選択セット全体が同�
 });
 
 // ---------------------------------------------------------------------------
-// 5. HB4-2 の自辺除外が随伴頂点にも効く / FR-28 非退行
+// 5. HB4-2 の自辺除外が随伴頂点にも効く / FR-28
 // ---------------------------------------------------------------------------
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
@@ -521,7 +517,7 @@ describe('HB4-2 の「連動して動く辺は障害物でない」が随伴頂�
 
 
 // ---------------------------------------------------------------------------
-// 6. FR-80 fix-forward (レビュー指摘の実バグ) — 親リング containment / 剛体フレーム /
+// 6. FR-80 — 親リング containment / 剛体フレーム /
 //    プレビュー store のコピー計算量
 // ---------------------------------------------------------------------------
 
@@ -694,7 +690,7 @@ describe('previewVertexStore は選択頂点数によらずストアを 1 回だ
   });
 
   it('計算量ガード: 大きなストア × 多数の随伴頂点でも O(選択数 × 全頂点数) にならない', () => {
-    // 旧実装は setVertex を頂点ごとに呼び、そのたびに Map 全体を複製していた
+    // setVertex を頂点ごとに呼ぶと、そのたびに Map 全体を複製することになる
     // (500 × 20,000 = 1,000 万 entry / フレーム)。1 回複製なら 2 万 entry。
     const N = 20000;
     const M = 500;
@@ -735,7 +731,7 @@ describe('previewVertexStore は選択頂点数によらずストアを 1 回だ
     const elapsed = performance.now() - started;
     expect(getVertex(next, asVertexId('bulk-0'))!.coordinate).toEqual(createCoordinate(0, 1));
     expect(getVertex(next, asVertexId('bulk-500'))!.coordinate.lat).toBe(1);
-    // 1 回複製なら 1 桁 ms。旧 O(N×M) は秒オーダー。閾値は 10 倍以上の余裕をとる。
+    // 1 回複製なら 1 桁 ms。頂点ごとに複製する O(N×M) は秒オーダー。閾値は 10 倍以上の余裕をとる。
     expect(elapsed).toBeLessThan(300);
   });
 });

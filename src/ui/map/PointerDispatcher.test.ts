@@ -293,13 +293,13 @@ describe('全経路破棄 of transient state (受け入れ基準 6, 教訓 5.2)'
 });
 
 describe('pan pointer-capture lifecycle (BUGHUNT2 — 全経路で capture を解放)', () => {
-  // ROOT of BUGHUNT2: a middle-button pan started through the tool-overlay input
-  // bridge captures the pointer on the BRIDGE element. A mid-pan tool/mode switch
-  // aborts the pan transient (onModeChange → abortAll) but FORMERLY left the DOM
-  // capture in place — and the bridge element can UNMOUNT on that switch, so the
-  // trailing pointerup had no captured element to land on. The dispatcher now owns
-  // capture lifecycle: it captures on pan-start and RELEASES on every teardown path
-  // (release / cancel / mode-change abort) BEFORE the element can unmount.
+  // A middle-button pan started through the tool-overlay input bridge captures the
+  // pointer on the BRIDGE element. A mid-pan tool/mode switch aborts the pan
+  // transient (onModeChange → abortAll); if the DOM capture were left in place, the
+  // bridge element could UNMOUNT on that switch and the trailing pointerup would
+  // have no captured element to land on. The dispatcher owns the capture lifecycle:
+  // it captures on pan-start and RELEASES on every teardown path (release / cancel /
+  // mode-change abort) BEFORE the element can unmount.
 
   it('captures on pan-start and releases on pointerUp', () => {
     const { dispatcher } = setup(EDIT_MODE.View);
@@ -550,17 +550,17 @@ describe('wheel → U17 cursor-anchored zoom (受け入れ基準 2)', () => {
     expect(small.camera.camera.zoom).toBeLessThan(big.camera.camera.zoom);
   });
 
-  // Bughunt REGRESSION: a deltaMode=2 (page, ×800) event with a large deltaY is a
-  // zoom-IN gesture, but `WHEEL_ZOOM_FACTOR ** (-normalizedPx / NOTCH)` overflowed the
-  // factor to +Infinity → `camera.zoom * factor === +∞` → clampZoom (formerly)
-  // mapped +∞ to the LOWER bound, snapping the map to MINIMUM zoom — direction
-  // REVERSED. The fix saturates the per-event notch count so the factor stays
-  // finite, and clampZoom resolves +∞ to the UPPER bound. Either way the direction
-  // is honoured: an extreme zoom-IN must end at MAX zoom, never MIN.
+  // A deltaMode=2 (page, ×800) event with a large deltaY is a zoom-IN gesture, but
+  // `WHEEL_ZOOM_FACTOR ** (-normalizedPx / NOTCH)` can overflow the factor to
+  // +Infinity → `camera.zoom * factor === +∞`. If clampZoom mapped +∞ to the LOWER
+  // bound, the map would snap to MINIMUM zoom — direction REVERSED. The per-event
+  // notch count therefore saturates so the factor stays finite, and clampZoom
+  // resolves +∞ to the UPPER bound. Either way the direction is honoured: an
+  // extreme zoom-IN must end at MAX zoom, never MIN.
   it('an extreme deltaMode=page zoom-IN notch saturates to MAX zoom, not MIN (REGRESSION)', () => {
     const { camera, dispatcher } = setup(EDIT_MODE.View); // start zoom 4, range 1..50
     const before = camera.camera.zoom;
-    // The exact repro from the audit: deltaMode=2 (page), large negative deltaY.
+    // The extreme case: deltaMode=2 (page), large negative deltaY.
     dispatcher.wheel({ x: 200, y: 150, deltaY: -1000, deltaMode: 2 });
     expect(camera.writes.length).toBe(1);
     expect(Number.isFinite(camera.camera.zoom)).toBe(true);
@@ -588,7 +588,7 @@ describe('wheel → U17 cursor-anchored zoom (受け入れ基準 2)', () => {
     expect(line.camera.camera.zoom).toBeCloseTo(px.camera.camera.zoom, 5);
   });
 
-  // HB-1 / Codex finding #2: the LIVE getZoomRange clamp must reach the wheel path
+  // The LIVE getZoomRange clamp must reach the wheel path
   // (a project-setting change / fit-world floor), and take precedence over the
   // static option, so the wheel never zooms past the effective range.
   it('getZoomRange clamps the wheel zoom against the LIVE range', () => {
@@ -658,15 +658,15 @@ describe('PointerDispatcher.normalize', () => {
 
 // --- A8: クリックかドラッグかを、離した位置でもう一度測り直す --------------------
 //
-// 増分 5 の手直し A8 / GPT #12。それまで「動いたか」の判定は `pointerMove` が来たとき
-// にしか走っていなかったので、**移動の見本が 1 つも届かない（あるいは間引かれて最後の
-// 1 つが落ちた）まま、押した所と離れた所が離れている**押下が「クリック」になった。
-// 読むだけのときは、これがそのまま「離した場所の地物を選ぶ」になる ―― 地図を掴んで
-// 動かしたのに、指を離した先の地物が勝手に選ばれる。`dispatch.ts` が書いている契約
-// （押下から解放までの総移動量で決める）とも食い違っていた。
+// 「動いたか」の判定を `pointerMove` が来たときだけにすると、**移動の見本が 1 つも
+// 届かない（あるいは間引かれて最後の 1 つが落ちた）まま、押した所と離れた所が
+// 離れている**押下が「クリック」になってしまう。読むだけのときは、これがそのまま
+// 「離した場所の地物を選ぶ」になる ―― 地図を掴んで動かしたのに、指を離した先の地物が
+// 勝手に選ばれる。`dispatch.ts` が書いている契約（押下から解放までの総移動量で決める）
+// とも食い違う。離した位置でも測り直すことで、これを防ぐ。
 //
-// 判定は 1 方向にしか倒れない（クリック → ドラッグ）ので、近くで離したときは従来どおり
-// クリックのままである（下の回帰）。
+// 判定は 1 方向にしか倒れない（クリック → ドラッグ）ので、近くで離したときは
+// クリックのままである。
 
 describe('A8: pointerMove が 1 度も来ない押下でも、離した位置で測り直す', () => {
   /** しきい値（4px）より十分遠い。 */
@@ -701,7 +701,7 @@ describe('A8: pointerMove が 1 度も来ない押下でも、離した位置で
     const { selection, dispatcher } = setup(EDIT_MODE.Edit, hit);
     dispatcher.pointerDown(ptr(1, 100, 100, POINTER_BUTTON.Left));
     dispatcher.pointerUp(ptr(1, 100 + FAR.dx, 100 + FAR.dy, POINTER_BUTTON.Left));
-    // 旧版は 'end:click@140,100' だった。ドラッグを「クリック」と通知すると、U22 の「ドラッグなら
+    // ドラッグを「クリック」と通知すると、U22 の「ドラッグなら
     // 選択しない」規則をすり抜けて、離した先の頂点が選ばれてしまう。
     expect(selection.events).toEqual(['start:vertex', 'end:drag@140,100']);
   });

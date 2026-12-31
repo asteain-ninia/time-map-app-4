@@ -1,15 +1,16 @@
-// 回帰テスト: Canvas 再描画購読の WATCH 集合 (教訓 5.35 / 5.7 結線漏れ).
+// Canvas 再描画購読の WATCH 集合 (教訓 5.35 / 5.7).
 //
-// 現物バグ (敵対レビュー HIGH): 合成ルートの `editHandles` getter は
-// `selection.vertexIds` / `selection.transient` を読むのに、その getter を再評価させる
-// 唯一の store 購読が比較していたのは domain / currentTime / activeFeature / mode /
-// displayControl / filter / グリッド系だけだった。頂点選択は activeFeature を変えない
-// (reducer の HIT_KIND.Vertex 分岐は activeFeature を触らない) ので、地物が既に active
-// な状態で頂点をクリックしても watch 対象が全て不変 → 早期 return → requestRedraw() が
-// 呼ばれず、シアンの選択リングは「他の入力が動いた瞬間」まで出なかった。
+// 合成ルートの `editHandles` getter は `selection.vertexIds` /
+// `selection.transient` を読む。その getter を再評価させる store 購読が
+// domain / currentTime / activeFeature / mode / displayControl / filter /
+// グリッド系だけを比較すると、頂点選択の変化を取りこぼす。頂点選択は
+// activeFeature を変えない (reducer の HIT_KIND.Vertex 分岐は activeFeature を
+// 触らない) ので、地物が既に active な状態で頂点をクリックしても watch 対象が
+// 全て不変 → 早期 return → requestRedraw() が呼ばれず、シアンの選択リングが
+// 出ないことになる。
 //
-// 根治: 「どの状態が描画に効くか」を手書きの let 変数列ではなく **純粋関数** に集約し、
-// ここで固定する。getter が読む値は必ずこの WATCH に現れる、が不変条件。
+// したがって「どの状態が描画に効くか」を手書きの let 変数列ではなく **純粋関数** に
+// 集約し、ここで固定する。getter が読む値は必ずこの WATCH に現れる、が不変条件。
 
 import { describe, expect, it } from 'vitest';
 
@@ -65,7 +66,7 @@ describe('redrawWatch (Canvas 再描画の watch 集合)', () => {
   });
 
   it('【回帰】activeFeature が不変でも頂点選択が変われば再描画を要求する', () => {
-    // これがレビュー指摘そのもの: 地物 A が既に active な状態で A の頂点をクリック
+    // 要点: 地物 A が既に active な状態で A の頂点をクリック
     // → activeFeature / mode / displayControl / filter は全て不変。
     const before = baseState();
     const after = withVertices(before, ['leaf-1-0']);
@@ -156,7 +157,7 @@ describe('redrawWatch (Canvas 再描画の watch 集合)', () => {
   });
 });
 
-// 増分 8E（G-12）: 表示の設定で赤道・0 度・180 度の強調を外したら、描き直す。
+// G-12: 表示の設定で赤道・0 度・180 度の強調を外したら、描き直す。
 describe('redrawWatch — グリッドの強調（増分 8E / G-12）', () => {
   it('強調の見え方が変われば再描画を要求する', () => {
     const before = baseState();
