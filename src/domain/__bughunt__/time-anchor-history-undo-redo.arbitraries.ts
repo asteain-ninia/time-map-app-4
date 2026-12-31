@@ -863,13 +863,13 @@ export const mixedBoundedActionArb: fc.Arbitrary<MixedBoundedAction> = fc.oneof(
   mixedEditOpArb.map((op) => ({ t: 'edit' as const, op })),
   mixedEditOpArb.map((op) => ({ t: 'edit' as const, op })),
   fc.constant({ t: 'undo' as const }),
-  fc.constant({ t: 'undo' as const }),
+  fc.constant({ t: 'undo' as const }), // weight drain ops higher to churn stacks
   fc.constant({ t: 'redo' as const }),
   fc.constant({ t: 'redo' as const }),
   fc.record({ t: fc.constant('setLimit' as const), limit: fc.integer({ min: 1, max: 6 }) }),
 );
 
-// seed 34003: fc.commands による状態fulな駆動で、rich なスナップショットを
+// seed 34003: fc.commands による状態を持つコマンド列で、rich なスナップショットを
 // 小さい上限（1..3）の履歴に通し、参照モデルと突き合わせる。
 // fc.array の手回しと違い、依存し合うコマンド列を縮小できる。
 // 切り捨てで輪・子・親へのつながりが落ちれば、モデルとの食い違いと構造の検査の
@@ -1005,7 +1005,7 @@ export const richCommandsArb: fc.Arbitrary<Iterable<RichFcCommand>> = fc.command
       .array(editOpArb, { minLength: 1, maxLength: 4 })
       .map((ops): RichFcCommand => new RichCompositeCommand(ops)),
     fc.constant(new UndoCommand() as RichFcCommand),
-    fc.constant(new UndoCommand() as RichFcCommand),
+    fc.constant(new UndoCommand() as RichFcCommand), // weight undo to drain stacks
     fc.constant(new RedoCommand() as RichFcCommand),
     fc.constant(new RedoCommand() as RichFcCommand),
     fc
@@ -1016,7 +1016,7 @@ export const richCommandsArb: fc.Arbitrary<Iterable<RichFcCommand>> = fc.command
 );
 
 // seed 34004: fc.commands で、粒度の混ざった編集を小さい上限（1..3）の履歴に通し、
-// 参照モデルと突き合わせる。状態fulな駆動・粒度の混在・切り捨て・モデルの4つが
+// 参照モデルと突き合わせる。状態を持つコマンド列・粒度の混在・切り捨て・モデルの4つが
 // そろうのはここだけである。
 // 錨の開始以外への探査も、切り捨てのある履歴で毎回見る。
 // 終了を付けて外す往復と、削除後の再出現なしも、粒度の混ざった時刻で見る。
@@ -1147,7 +1147,7 @@ export const mixedCommandsArb: fc.Arbitrary<Iterable<MixedFcCommand>> = fc.comma
       .array(mixedEditOpArb, { minLength: 1, maxLength: 4 })
       .map((ops): MixedFcCommand => new MixedCompositeCommand(ops)),
     fc.constant(new MixedUndoCommand() as MixedFcCommand),
-    fc.constant(new MixedUndoCommand() as MixedFcCommand),
+    fc.constant(new MixedUndoCommand() as MixedFcCommand), // weight drain ops higher
     fc.constant(new MixedRedoCommand() as MixedFcCommand),
     fc.constant(new MixedRedoCommand() as MixedFcCommand),
     fc.integer({ min: 1, max: 4 }).map((n): MixedFcCommand => new MixedSetLimitCommand(n)),
@@ -1407,7 +1407,7 @@ export const richMixedCommandsArb: fc.Arbitrary<Iterable<RichMixedFcCommand>> = 
       .map((ops): RichMixedFcCommand => new RichMixedCompositeCommand(ops)),
     fc.constant(new CheckpointCommand() as RichMixedFcCommand),
     fc.constant(new RichMixedUndoCommand() as RichMixedFcCommand),
-    fc.constant(new RichMixedUndoCommand() as RichMixedFcCommand),
+    fc.constant(new RichMixedUndoCommand() as RichMixedFcCommand), // weight drains
     fc.constant(new RichMixedRedoCommand() as RichMixedFcCommand),
     fc.constant(new RichMixedRedoCommand() as RichMixedFcCommand),
     fc.integer({ min: 1, max: 4 }).map((n): RichMixedFcCommand => new RichMixedSetLimitCommand(n)),
