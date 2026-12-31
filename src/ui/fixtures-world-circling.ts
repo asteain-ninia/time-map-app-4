@@ -81,6 +81,19 @@ export const ACROSS_SLANT: readonly (readonly [string, readonly LonLat[]])[] = [
   ['広い三角', [[-80, -70], [-60, -70], [-40, -55]]],
 ];
 
+/**
+ * 東西の端が重なる帯と、辺が斜めの海岸線にほぼ重なる範囲。範囲の辺は海岸線と浅い角度で交わり、交点 `cut` は、
+ * 度のままの計算と格子の整数の計算とで 2 目盛り食い違う。
+ */
+export const ALMOST_ALONG_COAST = {
+  band: bandOf([
+    'tw -180 -70', 't1 -90 -64', 't2 0 -61', 't4 86.008113 -61.358471', 't5 155.108467 -69.236538', 'te -180 -70',
+    'be -180 -84', 'b3 90 -84', 'b2 0 -84', 'b1 -90 -84', 'bw -180 -84',
+  ]),
+  loop: [[110.8521726, -64.1909191], [125.4160525, -65.8513336], [139.9799324, -67.5117476], [125.4161, -66.9782764]],
+  cut: [130.0532666, -66.3800179],
+} as const satisfies { readonly band: Face; readonly loop: readonly LonLat[]; readonly cut: LonLat };
+
 /** `band` の北の海岸（先頭の 5 頂点）を、東側だけ、または東西の端を含めて全部共有する隣。 */
 export function coastNeighbour(both: boolean, band: Face = seamToSeam(-90)): Face {
   const coast = band.vertices.slice(both ? 0 : 3, 5);

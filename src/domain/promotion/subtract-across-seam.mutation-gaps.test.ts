@@ -1,11 +1,7 @@
-// 変異検査（2026-12-25）で生き残った、引き算の救済と組み直しの分岐の固定。
-//
-// 丸めで壊れた差の救済（B463）と共通部分の組み直し（B457）は、実データの形では
-// 狙って作りにくい。集合演算の出口を差し替えて「断られた差」「合わない差」を
-// 作り、どの条件で救済へ進み、どの条件で進まないかを固定する（§5.41）。
-// 面は 10×10（面積 100）、引く形は離れた所に置くので、共通部分は空、
-// 残りの面積が 100 のときだけ「面 = 差分 + 共通部分」が合う。
+// 丸めで差分が壊れる形は作りにくいため、集合演算の結果を差し替える（§5.41）。
+// 引く形を離して共通部分を空にすると、差分の面積が元の面積 100 と一致するかで判別できる。
 
+import { rectangleRing as box } from '../../test-support/geometry-inputs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
@@ -13,7 +9,6 @@ import {
   BOOLEAN_OP_STATUS,
   INVARIANT_VIOLATION,
   type GeoMultiPolygon,
-  type GeoRing,
 } from '../geometry/index';
 
 import { subtractAcrossSeam } from './subtract-across-seam';
@@ -26,12 +21,6 @@ type OpResult =
     };
 
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-const box = (w: number, s: number, e: number, n: number): GeoRing => [
-  c(w, s),
-  c(e, s),
-  c(e, n),
-  c(w, n),
-];
 const SUBJECT: GeoMultiPolygon = [[box(0, 0, 10, 10)]];
 const CLIP: GeoMultiPolygon = [[box(20, 0, 30, 10)]];
 const HALF: GeoMultiPolygon = [[box(0, 0, 5, 10)]];

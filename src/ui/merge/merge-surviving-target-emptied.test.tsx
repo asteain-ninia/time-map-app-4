@@ -28,7 +28,7 @@ import { checkConsistency, neverExistingRecords } from '../../domain/persistence
 import { CAL, projectOf } from '../../domain/persistence/fixtures';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
 import { manifestToProject, projectsEqual, serialize } from '../../domain/persistence/serialize';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { timePointYear } from '../../domain/time/time-point';
 import { createLiveAffiliationBinding, createLiveMergeBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';

@@ -31,7 +31,7 @@ import { MERGE_STATUS, toMergeEditProposal } from '../../domain/merge/index';
 import { PROPERTY_DECISION } from '../../domain/merge/decision';
 import { checkConsistency, type DomainProject, type FeatureHistory } from '../../domain/persistence/index';
 import { checkBeforeSave } from '../../domain/persistence/pre-save';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';

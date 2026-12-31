@@ -16,7 +16,7 @@ import { asRingId, asVertexId } from '../domain/ids';
 import { propertyInherit } from '../domain/merge/decision';
 import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
 import { checkConsistency } from '../domain/persistence/index';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { applyToEnd, type ApplyingBinding } from '../test-support/apply-to-end';
 import { settle } from '../test-support/mixed-operations';
 import { mergeOnScreen } from '../test-support/screen-proposals';

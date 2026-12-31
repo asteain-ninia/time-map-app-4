@@ -12,6 +12,7 @@ import { vertexCoordKey } from '../vertex-weld';
 import {
   combineWorldAreas,
   combineWorldAreasSteps,
+  cutWorldArea,
   divideWorldArea,
   normalizedWorldArea,
   WORLD_AREA_FAILURE,
@@ -671,6 +672,37 @@ describe('4. 分割', () => {
     const pieces = ok(divideWorldArea(holed, line([0, 20], [0, 90], [100, 20])));
     expect(kinds(pieces)).toEqual(['ordinary', 'ordinary']);
     expect(pieces.reduce((sum, piece) => sum + worldAreaDeg2([piece]), 0)).toBeCloseTo(worldAreaDeg2(holed), 4);
+  });
+});
+
+describe('内側と外側に分ける', () => {
+  // 範囲の辺が斜めの海岸線と浅い角度で交わる。交点は、度のままの計算と格子の整数の計算とで 2 目盛り食い違い、
+  // 度のままの計算は、差だけを断る。
+  const band = land(
+    circlingRing(points([155.108467, -69.236538], [86.008113, -61.358471], [0, -61], [-90, -64], [-180, -70]), 'south'),
+    circlingRing(points([-180, -84], [-90, -84], [0, -84], [90, -84]), 'south'),
+  );
+  const loop = land(ordinaryRing(points([110.8521726, -64.1909191], [125.4160525, -65.8513336], [139.9799324, -67.5117476], [125.4161, -66.9782764])));
+
+  it('片方だけを組み直さず、2 つの片が同じ切り口を同じ座標で持つ', () => {
+    const [inside, outside] = cutWorldArea(band, loop).map(ok);
+    const original = new Set(sorted([...all(band), ...all(loop)]));
+    const cuts = (area: WorldArea): string[] => sorted(all(area)).filter((key) => !original.has(key));
+    expect(cuts(inside!)).toHaveLength(2);
+    expect(cuts(outside!)).toEqual(cuts(inside!));
+    expect(worldAreaDeg2(inside!) + worldAreaDeg2(outside!)).toBeCloseTo(worldAreaDeg2(band), 5);
+  });
+
+  it('どちらも断られない形では、共通部分と差をそのまま返す', () => {
+    const other = land(box(-20, 30, 20, 80));
+    expect(cutWorldArea(cap, other)).toEqual([combineWorldAreas('intersection', cap, other), combineWorldAreas('difference', cap, other)]);
+  });
+
+  it('読めない輪は、両方とも断る', () => {
+    const unreadable = land(ordinaryRing(points([0, 0], [180, 0], [90, 10])));
+    expect(cutWorldArea(cap, unreadable)).toEqual([
+      { ok: false, reason: WORLD_AREA_FAILURE.Unreadable }, { ok: false, reason: WORLD_AREA_FAILURE.Unreadable },
+    ]);
   });
 });
 

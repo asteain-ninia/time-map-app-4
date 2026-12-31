@@ -1,3 +1,4 @@
+import { vertexAt as v } from '../test-support/geometry-inputs';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -5,7 +6,7 @@ import { createCoordinate } from './coordinate';
 import { normalizeCoordinate, samePointAcrossSeam } from './geo/seam';
 import { QUANTIZE_SCALE, quantizeCoordinate, quantizedEqual } from './geometry/quantize';
 import { asVertexId } from './ids';
-import { createVertex, type Vertex } from './vertex';
+import { type Vertex } from './vertex';
 import {
   buildWeldIndex,
   resolveWeld,
@@ -15,8 +16,6 @@ import {
   type WeldIndex,
 } from './vertex-weld';
 
-const v = (id: string, lon: number, lat: number): Vertex =>
-  createVertex(asVertexId(id), createCoordinate(lon, lat));
 
 /** A minting port that hands out r-1, r-2, … so assertions read positionally. */
 function minter(): () => ReturnType<typeof asVertexId> {

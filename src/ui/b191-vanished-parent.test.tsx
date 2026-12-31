@@ -27,7 +27,7 @@ import { MERGE_STATUS, toMergeEditProposal } from '../domain/merge/index';
 import { executeSplit } from '../domain/knife/split-geometry';
 import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { checkBeforeSave, isBlockingPreSaveProblem } from '../domain/persistence/pre-save';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
 

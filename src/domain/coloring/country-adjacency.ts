@@ -1,4 +1,4 @@
-// 共有頂点から、国どうしの隣接と、同じ国の下位領域どうしの隣接を求める。
+// 共有頂点から、同じ上位領域の中で隣り合う地物（集約地物を含む）と、最上位どうしの隣接を求める。
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature, type LeafFeature } from '../feature';
 import { effectiveParentId } from '../hierarchy/effective-parent';
 import type { FeatureId } from '../ids';
@@ -12,7 +12,7 @@ export function hasCountryRecords(features: readonly Feature[]): boolean {
 
 export interface ColorClaim {
   readonly id: FeatureId;
-  /** undefined は最上位の国どうし。それ以外は同じ上位領域の末端どうし。 */
+  /** 色を比べるのは、同じ上位領域の中の地物どうし。undefined は最上位どうし。 */
   readonly layer: FeatureId | undefined;
 }
 
@@ -22,54 +22,45 @@ export function siblingColorId(leaf: LeafFeature, parent: FeatureId | undefined)
 }
 
 /**
- * ある年の各土地の頂点に、どの色が触れるかを返す。上位領域をたどる途中で循環していれば、国どうしの
- * 辺は作らない。直轄領を持つ途中の集約地物も、その色が下位の制約になる。
+ * ある年の各土地の頂点に、どの色が触れるかを返す。土地から最上位まで上位領域をたどり、たどった地物
+ * それぞれの色を、その地物の上位領域の中の色として数える。直轄領を持つ集約地物の色は、下位領域の
+ * 制約にもなる。たどる途中で循環していれば、土地自身の色だけを数える。
  */
 function claimReader(features: readonly Feature[]): (leaf: LeafFeature) => readonly ColorClaim[] {
   const byId = new Map(features.map((f) => [f.id, f] as const));
-  const roots = new Map<FeatureId, FeatureId | null>();
-  function rootOf(leaf: Feature): FeatureId | null {
-    const seen = new Set<FeatureId>();
-    let current = leaf;
-    let root: FeatureId | null;
-    for (;;) {
-      const cached = roots.get(current.id);
-      if (cached !== undefined) { root = cached; break; }
-      if (seen.has(current.id)) { root = null; break; }
-      seen.add(current.id);
-      const p = effectiveParentId(current, byId);
-      if (p === undefined) { root = current.id; break; }
-      current = byId.get(p)!;
-    }
-    for (const id of seen) roots.set(id, root);
-    return root;
+  // 地物ごとの、そこから最上位までにたどる地物の色。循環していれば null。
+  const chains = new Map<FeatureId, readonly ColorClaim[] | null>();
+  function chainOf(feature: Feature): readonly ColorClaim[] | null {
+    const known = chains.get(feature.id);
+    if (known !== undefined) return known;
+    // たどっている途中でここへ戻れば、循環している。
+    chains.set(feature.id, null);
+    const parent = effectiveParentId(feature, byId);
+    const upper = parent === undefined ? [] : chainOf(byId.get(parent)!);
+    const chain = upper === null ? null : [{ id: feature.id, layer: parent }, ...upper];
+    chains.set(feature.id, chain);
+    return chain;
   }
   return (leaf) => {
     const parent = effectiveParentId(leaf, byId);
-    const root = rootOf(leaf);
-    const claims: ColorClaim[] = [];
-    if (root !== null) claims.push({ id: root, layer: undefined });
-    if (parent !== undefined) claims.push({ id: siblingColorId(leaf, parent), layer: parent });
-    return claims;
+    const own: ColorClaim = { id: siblingColorId(leaf, parent), layer: parent };
+    const upper = parent === undefined ? null : chainOf(byId.get(parent)!);
+    return upper === null ? [own] : [own, ...upper];
   };
 }
 
-/** 国と、独立した色の下位領域の ID。色の読み書き先をグラフの節点と揃える。 */
+/** 集約地物と、独立した色の末端地物の ID。色の読み書き先をグラフの節点と揃える。 */
 export function countryColorNodes(features: readonly Feature[]): ReadonlySet<FeatureId> {
   const present = new Set(features.map((f) => f.id));
   const out = new Set<FeatureId>();
   for (const f of features) {
-    const parent = effectiveParentId(f, present);
-    if (f.kind === FEATURE_KIND.Aggregate) {
-      if (parent === undefined) out.add(f.id);
-    } else if (f.kind === FEATURE_KIND.Leaf) {
-      out.add(siblingColorId(f, parent));
-    }
+    if (f.kind === FEATURE_KIND.Aggregate) out.add(f.id);
+    else if (f.kind === FEATURE_KIND.Leaf) out.add(siblingColorId(f, effectiveParentId(f, present)));
   }
   return out;
 }
 
-/** 頂点の逆引き 1 回で、最上位の国と下位領域の辺を導出する。 */
+/** 頂点の逆引き 1 回で、どの深さの辺も導出する。 */
 export function buildCountryAdjacency(features: readonly Feature[]): AdjacencyGraph {
   const claimsOf = claimReader(features);
   const claims = new Map<FeatureId, readonly ColorClaim[]>();

@@ -586,10 +586,12 @@ describe('言い方と範囲', () => {
         ]),
       ],
     }, move.at);
+    const before = rootOf(app);
     await move.run(app);
     expect(await resolveAgainst(app, 'b')).toBeNull();
-    expect(recordOf(rootOf(app), 'N')).toBeDefined();
+    expect(recordOf(rootOf(app), 'N')).toEqual(recordOf(before, 'N'));
     expect(statusOf(app)).not.toContain('国 N');
+    await undoRedo(app, before);
   });
 
   it('動かした国そのものが、重なりの解決で下位領域を全て失ったときも言う', async () => {

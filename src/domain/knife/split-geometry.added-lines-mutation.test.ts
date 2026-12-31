@@ -96,19 +96,41 @@ describe('頂点を通す線', () => {
     expect(points).toContain('4.9999997,5.0000003');
   });
 
-  it('置いた点が頂点のそばにあるときは寄せない', () => {
-    const result = checkSplittable(
-      feature,
-      vertices,
-      createOpenKnifeLine(drawn([[-1, 5.0000001], [4.9999997, 5.0000001], [11, 5.0000001]])),
-    );
+  /** 置いた点を 1 つ挟んだ横の線で分けた片ごとの、頂点の一覧。 */
+  const piecesThrough = (placed: Point): string[][] => {
+    const result = checkSplittable(feature, vertices, createOpenKnifeLine(drawn([[-1, placed[1]], placed, [11, placed[1]]])));
     expect(result.status).toBe(SPLIT_CHECK_STATUS.Splittable);
-    if (result.status !== SPLIT_CHECK_STATUS.Splittable) return;
-    const points = result.pieces.flatMap(({ area }) =>
-      area.flat(2).map(({ lon, lat }) => `${lon},${lat}`),
-    );
-    // 置いた点がそのまま残り、頂点へ寄せた形（5,5 だけが切り口）にはならない。
+    if (result.status !== SPLIT_CHECK_STATUS.Splittable) return [];
+    return result.pieces.map(({ area }) => area.flat(2).map(({ lon, lat }) => `${lon},${lat}`));
+  };
+
+  it('置いた点が頂点のそばにあっても、その先で頂点のすぐ横を横切る線は頂点を通し、置いた点は残す', () => {
+    const points = piecesThrough([4.9999997, 5.0000001]).flat();
     expect(points).toContain('4.9999997,5.0000001');
+    expect(points).not.toContain('4.9999999,5.0000001');
+    expect(points).not.toContain('5.0000001,5.0000001');
+  });
+
+  it('置いた点のそばの頂点は、線がそばを通るだけで辺を横切らなければ通さない', () => {
+    const below = piecesThrough([4.9999997, 4.9999999]).find((piece) => piece.includes('0,0'))!;
+    expect(below).toContain('4.9999997,4.9999999');
+    expect(below).not.toContain('5,5');
+  });
+
+  it('丸めた切り口が置いた点そのものになる線は、頂点を通さず、置いた点で切る', () => {
+    // 置いた点は、角 (10,0) から 1 目盛りずつ入った面の中にある。そこから東へ出る線は、斜めの辺を置いた点の
+    // 0.3 目盛り隣で横切る。
+    const slanted: readonly Point[] = [[0, 0], [10, 0], [3, 10], [0, 10]];
+    const pieces = piecesOf(slanted, [[-1, 5], [9.9999999, 0.0000001], [11, 0.0000001]]);
+    const upper = pieces.find((piece) => piece.includes('0,10'))!;
+    expect(upper).toContain('9.9999999,1e-7');
+    expect(upper).not.toContain('10,0');
+  });
+
+  it('置いた点の両側で同じ頂点のすぐ横を横切る線は、頂点を通さない', () => {
+    // 置いた点は、へこみの中（面の外）にある。両側で寄せると、線が頂点と置いた点の間を往復する。
+    const points = piecesThrough([5, 5.0000001]).flat();
+    expect(points).toContain('4.9999999,5.0000001');
     expect(points).toContain('5.0000001,5.0000001');
   });
 
@@ -210,6 +232,21 @@ describe('閉じた線で分ける', () => {
   it('面も線も空なら undefined', () => {
     const { feature, vertices } = face([]);
     expect(divideOnOneTurn(feature, vertices, drawn([]))).toBeUndefined();
+  });
+
+  it('線の辺が面の斜めの辺にほぼ重なっても、内側と外側が同じ切り口を同じ座標で持つ', () => {
+    // 交点は、度のままの計算と格子の整数の計算とで 2 目盛り食い違う。
+    const ring: readonly Point[] = [[86.008113, -61.358471], [86, -80], [155, -80], [155.108467, -69.236538]];
+    const { feature, vertices } = face([ring]);
+    const loop: readonly Point[] = [[110.8521726, -64.1909191], [125.4160525, -65.8513336], [139.9799324, -67.5117476], [125.4161, -66.9782764]];
+    const divided = divideOnOneTurn(feature, vertices, drawn(loop));
+    expect(divided).toBeDefined();
+    const original = new Set([...ring, ...loop].map(([lon, lat]) => `${lon},${lat}`));
+    const cuts = divided!.map((side) =>
+      side.flatMap(({ outer, holes }) => [outer, ...holes].flatMap((r) => r.points))
+        .map(({ lon, lat }) => `${lon},${lat}`).filter((key) => !original.has(key)).sort());
+    expect(cuts[0]).toHaveLength(2);
+    expect(cuts[1]).toEqual(cuts[0]);
   });
 });
 

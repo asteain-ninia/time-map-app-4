@@ -25,7 +25,7 @@ import { resolveLeafShape } from '../domain/hierarchy/resolve-shape';
 import { asRingId, asVertexId, type FeatureId } from '../domain/ids';
 import { detectUnsharedSeamInconsistencies } from '../domain/persistence/consistency';
 import { projectsEqual } from '../domain/persistence/serialize';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import { absorbRepeatedAnchors } from '../domain/affiliation/absorb-repeated-anchors';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';

@@ -8,12 +8,12 @@
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
 import { anchorLonToRef, LONGITUDE_PERIOD, wholeTurnsOver } from '../geo/seam';
-import { BOOLEAN_OP, isOk, settledIntersection } from '../geometry/boolean-ops';
+import { isOk, settledIntersection } from '../geometry/boolean-ops';
 import { POINT_LOCATION, SEGMENT_RELATION, segmentsIntersect } from '../geometry/predicates';
 import { quantizeCoordinate } from '../geometry/quantize';
 import type { GeoMultiPolygon } from '../geometry/types';
 import { areasMatchWithinRounding } from '../promotion/subtract-across-seam';
-import { combineWorldAreas, divideWorldArea, normalizedWorldArea, WORLD_AREA_FAILURE } from '../world-ring/world-area-ops';
+import { cutWorldArea, divideWorldArea, normalizedWorldArea, WORLD_AREA_FAILURE } from '../world-ring/world-area-ops';
 import { POLE_LAT } from '../world-ring/pole-corner';
 import { isCalculable, withoutPassingPoints, worldPerimeter } from '../world-ring/world-land';
 import {
@@ -184,13 +184,12 @@ function divideManyPieces(area: WorldArea, points: readonly WorldCoordinate[]): 
 
 /**
  * 面 `area` を、普通の閉じた線の内側と外側（この順）に分ける。どちらかに土地が無ければ `NotDivided`。穴あけ処理でも
- * 使う。差は組み直して求めることがあるので（`combineWorldAreas`）、内側と外側の広さの和が元の面の広さと合うかを
- * 確かめる。
+ * 使う。内側と外側は、切り口の座標がそろうように同じ計算で求める（`cutWorldArea`）。組み直して求めることがあるので、
+ * 内側と外側の広さの和が元の面の広さと合うかを確かめる。
  */
 export function divideByLoop(area: WorldArea, points: readonly WorldCoordinate[]): WorldSplit {
   const loop: WorldArea = [{ outer: ordinaryRing(points), holes: [] }];
-  const inside = combineWorldAreas(BOOLEAN_OP.Intersection, area, loop);
-  const outside = combineWorldAreas(BOOLEAN_OP.Difference, area, loop);
+  const [inside, outside] = cutWorldArea(area, loop);
   const whole = normalizedWorldArea(area);
   if (!inside.ok || !outside.ok || !whole.ok) return failed(WORLD_SPLIT_FAILURE.Calculation);
   // 線が自分と交わる点などから極へ延びる片は、土地の点が 1 つだけになり、極の角をそろえると幅が無くなる。

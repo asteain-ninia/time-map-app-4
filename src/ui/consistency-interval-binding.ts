@@ -70,7 +70,7 @@ import { featureByIdAt, featuresAt, liveExistenceIndex } from './live-lookup';
 import { UI_COMMAND_LABEL, type UiCommandLabel } from './shell/command-result';
 import { sameRingOutlines } from '../domain/shape-record';
 import { createTerminalShapeCache } from '../domain/spatial/index';
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 import {
   FEATURE_KIND,
   isDirectDomainLeaf,

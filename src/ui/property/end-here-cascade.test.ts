@@ -35,7 +35,7 @@ import {
 } from '../../domain/persistence/index';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import { deleteFeatureFromHistories } from '../../domain/deletion/bundle';
-import { collectRawIds } from '../../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../../domain/project-ids';
 import { getCalendar } from '../../domain/time/calendar';
 import { timePointYear } from '../../domain/time/time-point';
 import type { Vertex } from '../../domain/vertex';

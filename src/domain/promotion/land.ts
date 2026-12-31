@@ -3,7 +3,6 @@
 // 入力が全部平らな多角形なら、`subtract-across-seam.ts` で計算する。1 つでも一周の輪を持てば、
 // ほかも同じ形式に直して `world-ring/world-land.ts` で計算する。
 
-import type { RingEnds } from '../vertex-weld';
 import type { WorldCoordinate } from '../coordinate';
 import { finishProcessSteps } from '../finish-steps';
 import { FEATURE_KIND } from '../feature';
@@ -14,7 +13,7 @@ import type { Forest } from '../hierarchy/forest';
 import { resolveFeatureArea, resolveLeafShape, SHAPE_RESOLUTION_FAILURE } from '../hierarchy/resolve-shape';
 import type { FeatureId } from '../ids';
 import { shapeCirclesWorld, type Shape } from '../ring';
-import type { Vertex, VertexStore } from '../vertex';
+import type { VertexStore } from '../vertex';
 import { leafWorldAreas } from '../world-ring/feature-world-area';
 import { resolveWorldArea } from '../world-ring/recorded-shape';
 import { combineWorldAreas, normalizedWorldArea } from '../world-ring/world-area-ops';
@@ -33,13 +32,7 @@ import {
   worldPerimeter,
 } from '../world-ring/world-land';
 import { worldAreaDeg2, type WorldArea } from '../world-ring/world-ring';
-import {
-  buildDirectDomainShape,
-  buildWorldDomainShape,
-  type BuiltDirectDomainShape,
-  type DirectDomainIdPorts,
-} from './direct-domain';
-import type { PriorRing } from './ring-identity';
+import type { BuiltDirectDomainShape } from './direct-domain';
 import {
   areasMatchWithinRounding,
   commonPartsInFrameOf,
@@ -187,18 +180,6 @@ export function mergeLand(
 /** 2 つの土地が、座標の丸めの違いを除いて同じか。 */
 export const sameLand = (a: Land, b: Land): boolean =>
   a.kind === 'planar' && b.kind === 'planar' ? sameLandAcrossSeam(a.shape, b.shape) : sameWorldLand(worldOf(a), worldOf(b));
-
-/** 計算した土地から、記録の形を組み立てる。 */
-export const buildLandShape = (
-  land: Land,
-  ids: DirectDomainIdPorts,
-  reuseVertices: readonly Vertex[],
-  prior: readonly PriorRing[] = [],
-  ends?: RingEnds,
-): BuiltDirectDomainShape | undefined =>
-  land.kind === 'planar'
-    ? buildDirectDomainShape(land.shape, ids, reuseVertices, prior, ends)
-    : buildWorldDomainShape(land.shape, ids, reuseVertices, prior, ends);
 
 /** `subject` の土地が、座標の丸めでできる細い片を除いて `clip` の中にあるか。 */
 export const landWithin = (subject: Land, clip: Land): boolean =>

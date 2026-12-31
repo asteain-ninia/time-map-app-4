@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { collectRawIds } from '../domain/promotion/materialize-over-time';
+import { collectRawIds } from '../domain/project-ids';
 
 import { createSharedIdMint } from './tool-bootstraps';
 import { singleAnchorHistory, squareLeaf, projectOf } from '../domain/persistence/fixtures';
