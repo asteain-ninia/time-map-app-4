@@ -246,6 +246,30 @@ function previousIdIn<Id>(
 }
 
 /**
+ * 後の並びの `j` 番目の頂点の、前の並びでの添字。前に無ければ undefined。`renamed` は、
+ * 動かして番号の変わった頂点（{@link previousIdIn}）として見つかったか。
+ */
+function matchIn<Id>(
+  beforeIndex: ReadonlyMap<Id, number>, after: VertexRun<Id>, j: number, hints: IntroducedLongEdgeHints<Id>,
+): { readonly index: number; readonly renamed: boolean } | undefined {
+  const previousId = previousIdIn(after, j, hints);
+  const from = previousId === undefined ? undefined : beforeIndex.get(previousId);
+  const index = from ?? beforeIndex.get(after.ids[j]!);
+  return index === undefined ? undefined : { index, renamed: from !== undefined };
+}
+
+/**
+ * 輪の並びが前と逆か。`order` は、残った頂点の前の並びでの添字を、後の並びの順に並べたもの。
+ * 3 点以上残れば、その順で決まる。2 点以下では決まらないので undefined。
+ */
+function runsReversed(order: readonly number[]): boolean | undefined {
+  if (order.length < 3) return undefined;
+  // 1 周する間に、添字の下がる所は、同じ向きなら 1 か所、逆なら 1 か所を除く全部になる。
+  const drops = order.filter((at, k) => order[(k + 1) % order.length]! < at).length;
+  return drops === order.length - 1;
+}
+
+/**
  * 操作の前の並び `before` と後の並び `after` を比べ、この操作で新しく長くなった辺の、
  * 後の並びでの始点の添字を返す。
  *
@@ -270,18 +294,21 @@ export function introducedLongEdgeStartIndexes<Id>(
   const n = before.ids.length;
   const m = after.ids.length;
   if (n === 0 || m < 2) return [];
+  const beforeIndex = new Map<Id, number>();
+  before.ids.forEach((id, i) => beforeIndex.set(id, i));
+  const matches = after.ids.map((_, j) => matchIn(beforeIndex, after, j, hints));
   if (hints.circling === true) {
     if (Math.min(n, m) <= 2) return [];
     // 土地の計算は、一周の輪をいつも同じ向きに並べる。逆向きに描かれた輪を削ると並びが
-    // 逆になるので、そろえてから比べる。頂点の移動では並びは変わらない。
-    if (hints.movedLonDeg === undefined && turnCells(before.coordinates) * turnCells(after.coordinates) < 0) {
+    // 逆になるので、そろえてから比べる。一周の向きは、残った頂点の順で決まらないときだけ見る。
+    // 半周以上動いた頂点があると、並びが同じでも向きは逆に読めることがある。
+    const reversedRun = runsReversed(matches.flatMap((match) => (match === undefined ? [] : [match.index])));
+    if (reversedRun ?? turnCells(before.coordinates) * turnCells(after.coordinates) < 0) {
       const reversed = { ids: [...before.ids].reverse(), coordinates: [...before.coordinates].reverse() };
       return introducedLongEdgeStartIndexes(reversed, after, closed, hints);
     }
   }
 
-  const beforeIndex = new Map<Id, number>();
-  before.ids.forEach((id, i) => beforeIndex.set(id, i));
   const beforeLon = before.coordinates.map((c) => toCell(c.lon));
   // 前の並びをつないだ経度（枠）。`winding` は、1 周したときのずれ。ふつうは 0。
   const frame: number[] = [beforeLon[0]!];
@@ -294,20 +321,17 @@ export function introducedLongEdgeStartIndexes<Id>(
   const matched: number[] = [];
   const moved: number[] = [];
   const anchors: number[] = [];
-  after.ids.forEach((id, j) => {
-    const previousId = previousIdIn(after, j, hints);
-    const from = previousId === undefined ? undefined : beforeIndex.get(previousId);
-    const i = from ?? beforeIndex.get(id) ?? -1;
-    matched.push(i);
-    if (i < 0) {
+  matches.forEach((match, j) => {
+    matched.push(match?.index ?? -1);
+    if (match === undefined) {
       moved.push(0);
       return;
     }
     anchors.push(j);
-    let delta = shortWayCells(afterLon[j]! - beforeLon[i]!);
+    let delta = shortWayCells(afterLon[j]! - beforeLon[match.index]!);
     // 動かした量で周回を決めるのは、動いた頂点だけ。番号の変わった頂点は、経度が同じでも（緯度だけ
     // 動いた、ちょうど 1 周動いた）、動かした量から決める。
-    if (movedHint !== undefined && (from !== undefined || delta !== 0)) {
+    if (movedHint !== undefined && (match.renamed || delta !== 0)) {
       delta += TURN_CELLS * Math.round((movedHint - delta) / TURN_CELLS);
     }
     moved.push(delta);
