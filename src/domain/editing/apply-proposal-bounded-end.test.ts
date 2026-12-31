@@ -1,14 +1,13 @@
 // 過去の年の編集が、終わりのある錨の途中に新しい錨を挿しても、地物を終わりの先へ
-// 生き返らせないことの検査（増分 7 の手直し 2 回目 / `docs/現状.md` B76）。
+// 生き返らせないことの検査。
 //
 // 共通の入口 `applyPastEdit` は、挿す錨にその時点で効いている錨の **終わりを引き継ぐ**。
-// 以前は終わりを引き継がず、[0, 1000) の地物を 500 年で直すと [500, ∞) になって、1500 年にも
-// 居ることになっていた。確定の手順（`apply-proposal.ts` と、同じフォルダの `apply-*-proposal.ts`・その部品）で `applyPastEdit` を呼ぶ 8 か所を、それぞれ実際に
+// 確定の手順（`apply-proposal.ts` と、同じフォルダの `apply-*-proposal.ts`・その部品）で `applyPastEdit` を呼ぶ 8 か所を、それぞれ実際に
 // 通る公開の入口から 1 回ずつ通して確かめる（表で回す）。どの行も
 //   - 編集した年（500 年）に新しい錨ができる（入口が本当にその場所を通った）、
 //   - 終わりの手前（700 年）には居る、
 //   - 終わりの後（1500 年）にはその系列のどの地物も居ない（生き返らない）、
-// を見る。carry-forward（増分 2 の「次に本当に変わる錨まで前へ引き継ぐ」）との両立も 1 本見る。
+// を見る。carry-forward（次に本当に変わる錨まで前へ引き継ぐ）との両立も 1 本見る。
 
 import { describe, expect, it } from 'vitest';
 
@@ -323,7 +322,7 @@ describe('過去の年の編集は、終わりのある錨の途中に挿して�
     expect(history.series.entries.some((e) => e.start.year === EDIT)).toBe(true);
     // 終わりの手前には居る。
     expect(resolveAt(history.series, timePointYear(700), calendar).kind).toBe('present');
-    // 終わりの後には居ない（以前は 500 年の錨が終わりを持たず、ずっと居ることになっていた）。
+    // 終わりの後には居ない。
     expect(resolveAt(history.series, timePointYear(1500), calendar).kind).toBe('absent');
     expect(resolveAt(history.series, timePointYear(END), calendar).kind).toBe('absent');
   });
@@ -384,7 +383,7 @@ describe('過去の年の編集は、終わりのある錨の途中に挿して�
     expect(nameAt(400)).toBe('a');
     expect(nameAt(700)).toBe('新名');
     expect(nameAt(1100)).toBeUndefined();
-    // 次の区間の錨は「旧名の写し」なので、増分 2 の決定どおり新名へ引き継がれる（終わりの
+    // 次の区間の錨は「旧名の写し」なので、新名へ引き継がれる（終わりの
     // 引き継ぎとは独立に、次に本当に変わる錨まで前へ送る）。
     expect(nameAt(1500)).toBe('新名');
     expect(checkConsistency(after, calendar).inconsistencies).toEqual([]);

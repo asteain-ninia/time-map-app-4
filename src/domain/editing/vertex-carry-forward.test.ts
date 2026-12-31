@@ -1,10 +1,8 @@
-// 増分 3 の手直し A1（反証 #1 / GPT #1）— 動かした頂点の座標を「次に本当に動く記録」まで
-// 前へ引き継ぐ。
+// 動かした頂点の座標を「次に本当に動く記録」まで前へ引き継ぐ規則の検査。
 //
-// **捕まえる欠陥**: 0 年で隣り合う 2 国の角（同じ頂点 id）を動かしても、片方の国が 1500 年に
-// 錨を持っていると、その錨が持つ **移動前の座標** が 1500 年から効いてしまい、境界がまた
-// 裂ける。手直し前の `applyMovedVerticesToHistories` は「その時刻に存在しない履歴を読み飛ばす」
-// 形だったので、隣が 1500 年から現れる場合は 1 本も直せなかった。
+// 0 年で隣り合う 2 国の角（同じ頂点 id）を動かすと、片方の国が 1500 年に錨を持っていても、
+// その錨の移動前の座標が 1500 年から効いて境界が裂けることはない。隣が 1500 年から現れる
+// 場合も同じ。
 //
 // この 1 本だけ走らせる:
 //   npx vitest run src/domain/editing/vertex-carry-forward.test.ts
@@ -145,7 +143,7 @@ describe('A1: 年をまたいで共有した頂点が後の年で元に戻らな
     project = seedAdd(project, sharedTriangle('f-b', 'vb-1', 'vb-2', 5), 1500);
     expect(sharedCoordIn(project, 'f-b', 1500)).toEqual(OLD);
 
-    // 0 年で A の角を動かす。B は 0 年には存在しないので、手直し前は 1 本も直らなかった。
+    // 0 年で A の角を動かす。B は 0 年には存在しない。
     const moved = moveShared(project, 'f-a', 0, NEW);
 
     expect(sharedCoordIn(moved, 'f-a', 0)).toEqual(NEW);

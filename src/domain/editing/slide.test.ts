@@ -679,8 +679,8 @@ describe('constrainSlide — boundary identity for highlight (受け入れ基準
 
 describe('constrainSlide — 始点が候補の境界のほんの内側のとき（バグ狩り 2026-11-08 の 2 回目 1-7）', () => {
   // 隣と共有している辺に頂点を足すドラッグ。押した点は量子化の丸めで隣の面のわずかに内側と
-  // 判定される。以前は目的地が外でも「めり込む成分を落とす」処理が効き、離れる向きのドラッグまで
-  // 消えていた。
+  // 判定される。目的地が外なら「めり込む成分を落とす」処理は効かず、離れる向きのドラッグは
+  // 消えない。
   const JUST_INSIDE = coord(0.0000001, 2);
 
   it('隣から離れる向きなら、そのまま動ける', () => {
@@ -880,8 +880,7 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
     }));
     const start = coord(0, 0);
     const r = constrainSlide({ start, target: coord(180, 0), edges: triEdges, candidates: [{ featureId: 'V', polygon: tri }] });
-    // 入口の頂点 (1e-7,0) で止まり、それに隣接する辺に沿って外側を滑る（修正前は出口の辺 v:1 の上の
-    // (2e-7,0) で止まっていた）。
+    // 入口の頂点 (1e-7,0) で止まり、それに隣接する辺に沿って外側を滑る。
     expect(r.collided).toBe(true);
     expect(['v:0', 'v:2']).toContain(r.boundaries[0]?.edgeKey);
     expect(r.position).not.toEqual({ lon: 2e-7, lat: 0 });
@@ -931,9 +930,8 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
 
   it('2 周目の始点が角から格子の半分以内に来る短い引き: 角を外して辺に沿って面の内側を先の頂点まで進まない（GPT の審査の候補 2）', () => {
     // 座標は格子 h の倍数。最初の接触後の始点は角 V=(0,0) から約 0.28h の位置にある。端とみなす距離を格子の
-    // 半分にしていたときは V を除外し、V から面の内側へ入って辺 V→(129,1) のすぐ内側を進み、(129,1) で
-    // 止まっていた（確定する位置は境界の上だが、引いた頂点が隣の面の内側を格子 129 個分通っていた）。短い
-    // ドラッグでは端とみなす距離を比率のまま小さく保つ。現在は V から面の外側だけを通って先へ滑る。穴は、
+    // 半分にすると、V が除かれて面の内側へ入り、辺 V→(129,1) のすぐ内側を格子 129 個分通ってしまう。短い
+    // ドラッグでは端とみなす距離を比率のまま小さく保つので、V から面の外側だけを通って先へ滑る。穴は、
     // 最初の滑りの先を面の外にするために置いてある。
     const h = 1e-7;
     const rings: readonly (readonly [number, number])[][] = [
@@ -959,7 +957,7 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
 
 describe('constrainSlide — ほぼ平行な辺に沿って滑る引き（交点の分母が 0 に丸まる形）', () => {
   it('凹んだ角から辺 (2,1.3)→(0,4) に沿って滑っても例外にならず、面の内側へ入らない', () => {
-    // 2 周目の線分が辺 (2,1.3)→(0,4) とほぼ平行のまま交わる。直す前は交点が無限大になり、RangeError で止まった。
+    // 2 周目の線分が辺 (2,1.3)→(0,4) とほぼ平行のまま交わる。
     const ring = [coord(0, 0), coord(4, 0), coord(4, 4), coord(2, 1.3), coord(0, 4)];
     const poly: GeoPolygon = [ring];
     const polyEdges: BoundaryEdge[] = ring.map((a, i) => ({
