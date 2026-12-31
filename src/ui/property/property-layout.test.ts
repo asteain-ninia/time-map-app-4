@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // 素性欄の寸法契約を CSS の実物で固定する（実装計画 増分 2 の中身 1d・5 / 設計書 §C.6）。
 //
 // **なぜ CSS を直接読むのか**: jsdom はレイアウトを計算しないので、`getBoundingClientRect()`
@@ -21,27 +22,12 @@ import { describe, expect, it } from 'vitest';
 
 import { ANCHOR_ROW_HEIGHT } from './AnchorList';
 import { readSourceText } from '../../test-support/read-source-text';
+import { decl, readCssRules, ruleBody as cssRuleBody, allStyleRules } from '../../test-support/css-rules';
 
 // 改行は `readSourceText` が LF に揃える（CRLF のチェックアウトで規則の照合が外れないように）。
 const here = dirname(fileURLToPath(import.meta.url));
-// 注釈は除く。残すと、注釈の直後の宣言を `decl` が「無い」と読む。
-const css = readSourceText(resolve(here, 'property.css')).replace(/\/\*[\s\S]*?\*\//g, '');
-
-/** セレクタが完全一致する最初の規則の本体を取り出す（shell-layout.test.ts と同じ作法）。 */
-function ruleBody(selector: string): string {
-  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(`(?:^|[}/])\\s*${esc}\\s*\\{([^}]*)\\}`);
-  const m = re.exec(css);
-  if (m === null) throw new Error(`CSS rule not found: ${selector}`);
-  return m[1] ?? '';
-}
-
-/** 規則本体から `prop: value;` を 1 つ読む（空白は正規化）。 */
-function decl(body: string, prop: string): string | undefined {
-  const re = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`);
-  const m = re.exec(body);
-  return m === null ? undefined : (m[1] ?? '').trim().replace(/\s+/g, ' ');
-}
+const css = readCssRules(readSourceText(resolve(here, 'property.css')));
+const ruleBody = (selector: string) => cssRuleBody(css, selector);
 
 // 見出しと保存列を中身の上に重ねない理由は `property.css` の頭にある。
 //
@@ -87,7 +73,7 @@ describe('素性欄は「見出し／本文／保存列」の 3 段で、重な�
   it('中身の下の「遊び」は要らなくなった（重ねていないので）', () => {
     // 重ねて配置する構成のときは、保存列の下から中身を出すために `::after` で 96px の余白を
     // 入れていた。3 段にすると不要で、残すと本文の末尾に空白が残る。
-    expect(css).not.toContain('.property-panel::after');
+    expect(allStyleRules(css).some((rule) => 'selectorText' in rule && rule.selectorText.includes('.property-panel::after'))).toBe(false);
   });
 });
 

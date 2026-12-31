@@ -14,50 +14,15 @@ import type { Feature } from '../../domain/feature';
 import { asFeatureId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
 import { readSourceText } from '../../test-support/read-source-text';
+import { decl, readCssRules, ruleBody as cssRuleBody } from '../../test-support/css-rules';
 
 import { REPARENT_CHOICE, ReparentOptionsDialog } from './ReparentOptionsDialog';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const css = readSourceText(resolve(here, 'reparent.css'));
 
-// CSS のコメントの中や、消された宣言を拾わないように CSSOM から規則を読む。
-// 実寸を計算する検査ではない。規則を読むための style は、その場で外す。
-function styleRules(source: string): readonly CSSStyleRule[] {
-  const style = document.createElement('style');
-  style.textContent = source;
-  document.head.append(style);
-  try {
-    if (style.sheet === null) throw new Error('CSS stylesheet not found');
-    return Array.from(style.sheet.cssRules).filter(
-      (rule): rule is CSSStyleRule => rule.type === CSSRule.STYLE_RULE,
-    );
-  } finally {
-    style.remove();
-  }
-}
-
-const rules = styleRules(css);
-
-function ruleBody(selector: string): readonly CSSStyleDeclaration[] {
-  const bodies = rules.filter((rule) => rule.selectorText === selector).map((rule) => rule.style);
-  if (bodies.length === 0) throw new Error(`CSS rule not found: ${selector}`);
-  return bodies;
-}
-
-/** 同じセレクタの規則が複数あれば、後の宣言と !important を優先する。 */
-function decl(bodies: readonly CSSStyleDeclaration[], prop: string): string | undefined {
-  let value: string | undefined;
-  let important = false;
-  for (const body of bodies) {
-    const next = body.getPropertyValue(prop).trim().replace(/\s+/g, ' ');
-    const nextImportant = body.getPropertyPriority(prop) === 'important';
-    if (next !== '' && (!important || nextImportant)) {
-      value = next;
-      important = nextImportant;
-    }
-  }
-  return value;
-}
+const rules = readCssRules(css);
+const ruleBody = (selector: string) => cssRuleBody(rules, selector);
 
 describe('B592: 画面は「題／選ぶ部分／説明と断り／確定の列」を重ねずに縦へ並べる', () => {
   it('入れ物は縦の flex で、選ぶ部分だけが残りの高さを取って巻き取る', () => {
