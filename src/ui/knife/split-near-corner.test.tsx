@@ -92,4 +92,25 @@ describe('頂点のすぐ横を通る分断線', () => {
     expect(detectUnsharedSeamInconsistencies(after.histories, calendar)).toEqual([]);
     expect([issues(after), issues(reopen(after))]).toEqual([[], []]);
   });
+
+  // 閉じた分断線の 1 辺が面の辺に沿い、その先の置いた点が角を 3 目盛りだけ通り過ぎる。次の辺は、通り過ぎた角の
+  // すぐ横で輪郭を横切って面の中へ戻る。角へ寄せると、線が角と置いた点の間を往復して、自分と交わる。
+  it('面の辺に沿って角を通り過ぎた点から折り返す閉じた線は、角へ寄せずに分ける（B1162）', () => {
+    const corners: Corners = {
+      t0: [0.11000997917726636, 0.16063031433150174], t1: [9.990968564804643, 0.1639187932945788],
+      t2: [9.87660674257204, 10.06476795906201], t3: [-0.12109204679727555, 10.144345664232969],
+      n0: [16, 0], n1: [16, 10],
+    };
+    const before = project([land('T', ['t0', 't1', 't2', 't3'], corners), land('N', ['t1', 'n0', 'n1', 't2'], corners)]);
+    const loop: LonLat[] = [
+      [9.87660694257204, 10.06476805906201], [-0.12109234679727554, 10.144345664232969], [4.920542276126798, 8.317961927570868],
+    ];
+    const after = split(before, 'T', loop, { closed: true });
+    expect(areaOf(after, 'T')).toBeGreaterThan(100_000);
+    expect(areaOf(after, 'NEW1')).toBeGreaterThan(100_000);
+    expect(areaOf(after, 'T') + areaOf(after, 'NEW1')).toBeCloseTo(areaOf(before, 'T'), 1);
+    expect(areaOf(after, 'N')).toBeCloseTo(areaOf(before, 'N'), 1);
+    expect(detectUnsharedSeamInconsistencies(after.histories, calendar)).toEqual([]);
+    expect([issues(after), issues(reopen(after))]).toEqual([[], []]);
+  });
 });

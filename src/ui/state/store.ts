@@ -10,7 +10,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 
 import type { CommandResult } from '../../domain/command/result';
-import type { FeatureId, VertexId } from '../../domain/ids';
+import type { AnchorId, FeatureId, VertexId } from '../../domain/ids';
 import {
   EMPTY_SELECTION,
   IDLE_TRANSIENT,
@@ -130,10 +130,12 @@ export type TimeChangeSource =
 
 /**
  * 利用者の操作で年を移動するための関数型。シグネチャは {@link SessionStore.setCurrentTime} と
- * 共通の先頭 3 引数。合成ルートが渡す実体は時刻レールの 1 本（`Timeline` の `moveTimeRef`）で、移動したことを
+ * 同じ。合成ルートが渡す実体は時刻レールの 1 本（`Timeline` の `moveTimeRef`）で、移動したことを
  * 状態行に表示する。渡されていないコンポーネントはストアの `setCurrentTime` を直接呼ぶ。
  */
-export type MoveTime = (time: TimePoint, source: TimeChangeSource, andThen?: () => void) => void;
+export type MoveTime = (
+  time: TimePoint, source: TimeChangeSource, andThen?: () => void, options?: TimeMoveOptions,
+) => void;
 
 /** 設定変更の通知。購読側は変わったキーと適用範囲を見て、自分に関係するものだけを反映する。 */
 export interface SettingsChange {
@@ -148,6 +150,21 @@ export interface TimeMoveOptions {
   readonly afterMove?: () => void;
   /** 右欄の確認で移動を取りやめたときの続き。道具の取りやめとは別。 */
   readonly onNavigationKept?: () => void;
+  /**
+   * 移動と一緒に選ぶ地物。選択は年と同時に書く。続きで選ぶと、年だけなら入力を失わない移動で、
+   * 右サイドバーの確認より先に年が動く。
+   */
+  readonly selectAfterMove?: FeatureId;
+  /** 移動の続きで右サイドバーが選ぶ歴史の錨の行。右サイドバーの確認の判定にだけ使う。 */
+  readonly anchorRowAfterMove?: AnchorId;
+}
+
+/** 年・選択を動かした後の姿。右サイドバーの入力を失うかを、これで判定する。 */
+export interface NavigationDestination {
+  readonly time: TimePoint;
+  readonly selection: SelectionState;
+  /** 右サイドバーが選ぶ歴史の錨の行。無ければ、今の行のまま。 */
+  readonly anchorRow?: AnchorId | undefined;
 }
 
 /**
@@ -172,7 +189,7 @@ export interface NavigationDraftGate {
   /** 年の確認中なら、つまみを引き続けた先の年と続きを預かる。選択だけの確認なら何もしない。 */
   readonly replaceTime: ReplaceNavigationTime;
   readonly ask: (
-    time: TimePoint, selection: SelectionState, commit: () => void,
+    destination: NavigationDestination, commit: () => void,
     onKept?: () => void, replaceTime?: ReplaceNavigationTime,
   ) => boolean;
 }
@@ -1137,20 +1154,24 @@ export function createSessionStore<S>(
       for (const gate of timeChangeGates) {
         if (gate(clamped, source, andThen, moveOptions)) return;
       }
-      const selectionAt = (at: TimePoint): SelectionState => {
+      const selectionAt = (at: TimePoint, selectAfterMove: FeatureId | undefined): SelectionState => {
         // 選んでいる地物は、移った年に存在しなくても保つ。存在しない頂点の選択だけを外す。
         const next = revalidateForTimeMove(selection, at, existenceAtTime(existence), currentTime);
         // 年が動くと、所有する地物が集約されて描かれなくなることがある。
-        return revalidateDisplay(next, at, get().displayControl, get().filter);
+        const shown = revalidateDisplay(next, at, get().displayControl, get().filter);
+        return selectAfterMove === undefined ? shown : selectActiveFeature(shown, selectAfterMove);
       };
-      const healed = selectionAt(clamped);
+      const healed = selectionAt(clamped, moveOptions?.selectAfterMove);
       // 最後の要求の行き先・続きを持つ。先に承認を得た道具の破棄・後始末は差し替えない。
-      let held = { time: clamped, source, andThen, onKept: moveOptions?.onNavigationKept };
+      const requested = {
+        time: clamped, source, andThen, onKept: moveOptions?.onNavigationKept, selectAfterMove: moveOptions?.selectAfterMove,
+      };
+      let held = requested;
       const replace: ReplaceNavigationTime = (time, source, andThen, options) => {
-        held = { time, source, andThen, onKept: options?.onNavigationKept };
+        held = { time, source, andThen, onKept: options?.onNavigationKept, selectAfterMove: options?.selectAfterMove };
       };
       const commit = (): void => {
-        const finalSelection = held.time === clamped ? healed : selectionAt(held.time);
+        const finalSelection = held === requested ? healed : selectionAt(held.time, held.selectAfterMove);
         // 道具の中断は右欄の確認も済んだ時点で初めて実行する。
         moveOptions?.beforeMove?.();
         committingTimeMove = true;
@@ -1167,7 +1188,10 @@ export function createSessionStore<S>(
         moveOptions?.afterMove?.();
       };
       if (source !== TIME_CHANGE_SOURCE.RangeClamp &&
-          navigationDraftGate?.ask(clamped, healed, commit, () => held.onKept?.(), replace)) return;
+          navigationDraftGate?.ask(
+            { time: clamped, selection: healed, anchorRow: moveOptions?.anchorRowAfterMove },
+            commit, () => held.onKept?.(), replace,
+          )) return;
       commit();
     },
 
@@ -1181,7 +1205,7 @@ export function createSessionStore<S>(
         set(selectionPatch(selection));
         andThen?.();
       };
-      if (!navigationDraftGate?.waiting() && !navigationDraftGate?.ask(get().currentTime, selection, commit)) commit();
+      if (!navigationDraftGate?.waiting() && !navigationDraftGate?.ask({ time: get().currentTime, selection }, commit)) commit();
     },
 
     addTimeChangeGate(gate) {
