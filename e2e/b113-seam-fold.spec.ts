@@ -20,6 +20,7 @@ import {
   type ScreenPoint,
   type WorldPos,
 } from './helpers';
+import { drawnShapes } from './map-observations';
 
 /** 経度 west〜east、緯度 south〜north の四角形を描く。 */
 async function faceAt(
@@ -74,14 +75,7 @@ async function dragWorld(page: Page, from: WorldPos, to: WorldPos): Promise<void
 
 /** 描いた形（連続の経度へつないだもの）の経度の幅。継ぎ目で輪が割れると 300 度を超える。 */
 async function drawnLonWidth(page: Page, id: string): Promise<number> {
-  const shapes = await page.evaluate(
-    () =>
-      (
-        window as unknown as {
-          __E2E__: { getDrawnFeatureShapes: () => Record<string, number[][][][]> };
-        }
-      ).__E2E__.getDrawnFeatureShapes(),
-  );
+  const shapes = await drawnShapes(page);
   const lons = (shapes[id] ?? []).flat(2).map((p) => p[0]!);
   // 代表の窓で割れても、隣り合う点を最短の向きでつないで幅を測る。
   let cur = lons[0]!;

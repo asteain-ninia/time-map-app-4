@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
 
 import { PROPERTY_STRINGS } from '../src/ui/property/messages';
 
-import { commitOneFace, launchApp, openPropertySection } from './helpers';
+import { activeFeature, commitOneFace, launchApp, openPropertySection } from './helpers';
 
 test.describe('fr98 — 作業メモの編集（サイドバー編集面 + フローティング閲覧面）', () => {
   test('編集→保存→詳細パネルに反映→undo で戻る→redo で再適用', async () => {
@@ -16,7 +16,7 @@ test.describe('fr98 — 作業メモの編集（サイドバー編集面 + フ�
 
       // Commit ONE face; the property panel resolves it (edit mode via add commit).
       await commitOneFace(page);
-      const faceId = ((await page.getByTestId('app-active-feature').textContent()) ?? '').trim();
+      const faceId = await activeFeature(page);
       expect(faceId.length).toBeGreaterThan(0);
 
       // --- 編集→保存 (sidebar 編集面). ---

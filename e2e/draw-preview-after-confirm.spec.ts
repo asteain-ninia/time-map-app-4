@@ -15,14 +15,10 @@ import { test, expect, type Page } from '@playwright/test';
 
 import { addInputLayerBox, enterAddMode, launchApp, placeVertices, squareCorners } from './helpers';
 
-/** いま地図に描いている道具の重ね描きの数。 */
+import { primitiveCounts } from './map-observations';
+
 async function overlayCount(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const e2e = (window as unknown as {
-      __E2E__?: { getPrimitiveCounts: () => { preview: number } };
-    }).__E2E__;
-    return e2e === undefined ? -1 : e2e.getPrimitiveCounts().preview;
-  });
+  return (await primitiveCounts(page)).preview;
 }
 
 /** 地図の中から確定のボタンへ、地図の縁を通ってポインタを動かす（録画の道具と同じ動き）。 */

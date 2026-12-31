@@ -45,6 +45,27 @@ export async function selectRow(page: Page, name: string, featureId: string): Pr
   await expect(page.getByTestId('app-active-feature')).toHaveText(featureId);
 }
 
+/**
+ * ツリーを先に探す。絞り込んでも表示範囲に行が無ければ平らな一覧に切り替える（実データと
+ * 開始年の検査で使う）。集約地物はフラット一覧に無いので、最初からフラットにしない。
+ */
+export async function revealRowTreeThenFlat(page: Page, name: string, featureId: string): Promise<void> {
+  await page.getByTestId('sidebar-tab-list').click();
+  await page.getByTestId('list-shape-tree').click();
+  await page.getByTestId('unified-list-filter').fill(name);
+  const item = page.getByTestId(`feature-list-item-${featureId}`);
+  if (!(await item.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true).catch(() => false))) {
+    await page.getByTestId('list-shape-flat').click();
+  }
+  await expect(item).toBeVisible();
+}
+
+export async function selectRowTreeThenFlat(page: Page, name: string, featureId: string): Promise<void> {
+  await revealRowTreeThenFlat(page, name, featureId);
+  await page.getByTestId(`feature-list-item-${featureId}`).click();
+  await expect(page.getByTestId('app-active-feature')).toHaveText(featureId);
+}
+
 /** 名前で絞って最初の行を選ぶ（作った連邦のように id を知らない地物）。 */
 export async function selectByName(page: Page, name: string): Promise<void> {
   await filterLedger(page, name);
