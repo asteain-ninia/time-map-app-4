@@ -1,63 +1,7 @@
-// BUGHUNT R3 (explore3-r4) — e2e exploration (discovery-only). Drives the REAL
-// built Electron composite "like a user" through an operation plan deliberately
-// UNTOUCHED by explore-r1..r4 / explore2-r1..r4 / explore3-r1..r3.
-//
-// Prior rounds covered: conflict modal / settings / save-load reachability /
-// undo連打 / zoom-pan / single & double & triple knife split / single & deep
-// parent-child (depth ≤ 6) / search / time-edges / vertex move (single + nested) /
-// longitude / context-menu / anchor-mode / reparent (two-click + confirm-button) /
-// multi-hole exclave (vertex + knife) / split×3→merge / playback (~4-6s) / grids
-// (up to 8×5=40) / undo storm.
-//
-// THIS round (r3-4) pushes every dimension PAST what r3-1..r3-3 reached and adds
-// genuinely new导线 they never touched:
-//
-//   A. VERY DEEP NEST (DEPTH=8, deeper than r3-3's 6) — strictly-nested chain via
-//      the add-parent <select> (deepest option each level). Gates: every level
-//      commits; 地物一覧 count == 診断 feature-count (single truth source) per
-//      level; selection valid; coords finite; no console.error/NaN.
-//
-//   B. MULTI-HOLE EXCLAVE → REPARENT A HOLE OUT, THEN KNIFE THROUGH BOTH HOLES.
-//      A NEW combination: build a big parent with TWO inner faces (holes/飛び地),
-//      then 所属変更 ONE inner hole to a DIFFERENT ancestor (reparent a hole OUT of
-//      its container — r3-3 only reparented a deep-nest leaf, never an exclave
-//      hole), THEN knife-split the big parent that still contains the remaining
-//      hole. Gates: reparent is count-stable; coords finite; 地物一覧==診断 never
-//      desyncs; selection valid; live geometry validators raise no console.error
-//      (リング交互性 / 非自己交差 / 包含妥当); anchor rows ascending/non-overlap/NaN-free.
-//
-//   C. FIVE CONSECUTIVE KNIFE SPLITS (more than r3-2/r3-3's 3) → CHAINED MERGE (two
-//      merges in a row). Full metamorphic battery: +1 per cut; each merge -1;
-//      undo∘op ≈ identity (count back) and op∘逆op ≈ identity (redo restores).
-//
-//   D. EXTRA-LONG PLAYBACK (~10s, longer than r3-3's ~6s) with SPEED CYCLING mid-run
-//      + a STEP STORM driven through the REAL forward/back step BUTTONS (pointer
-//      events + aria-labels — r3-3 clicked the timeline-step CONTAINER, which is
-//      inert; this drives the actual buttons). Gates: timeline-current never
-//      NaN/Infinity & MONOTONE non-decreasing while playing; pause clears
-//      aria-pressed; stepping keeps current finite and forward>back is consistent;
-//      anchor rows on the selection ascending/non-overlapping/NaN-free.
-//
-//   E. LARGEST GRID (10×6=60, more than r3-3's 40) with INTERLEAVED pan/zoom DURING
-//      placement (a draw-while-camera-moving stress r3-1..r3-3 did not do), then a
-//      hard pan/zoom PERF burst over the densest scene, an UNDO STORM, and the
-//      save→load metamorphic reachability + dirty-flag probe.
-//
-// STRICT GATE: any console.error, React warning, unhandled rejection, or
-// NaN/Infinity in the live data-* hooks / readouts is recorded as a finding (the
-// test does NOT crash on them). Anomalies surface via console.log("BUGHUNT:...")
-// and a final BUGHUNT_SUMMARY JSON line. Each step screenshots into
-// screenshots/__bughunt__/r3-4-*.png (read back for visual anomaly判定).
-//
-// INVARIANTS gated after each op (recorded, not crashed):
-//   - 座標に NaN/Infinity 無し (data-pan-x/y, data-zoom on map-input-layer; active-vertex)
-//   - 選択が常に有効 (active-feature id: no NaN/undefined/null)
-//   - 階層森: 地物一覧 count == 診断 feature-count (single truth source) per step
-//   - 錨列の昇順・非重複 (anchor rows time-sorted, non-overlapping, NaN-free)
-//   - knife split: +1 per cut; merge: -1; undo∘op back; op∘逆op restore (metamorphic)
-//   - playback: timeline-current monotone non-decreasing & finite while playing
-//   - reparent: count-stable restructure (no feature created/destroyed)
-//   - save→load reachability + dirty flag (no native dialog fired)
+// 不具合を探す探索。8 段の入れ子。大きい面の内側に 2 つの面を置き、片方を別の上位領域へ所属変更してから、大きい面を
+// 分割する。同じ面を 5 回続けて分割してから、結合を 2 回続ける。約 10 秒の再生の途中で速度を変え、送りのボタンで
+// 時刻を何度も動かす。10×6 の格子を、置きながら移動と拡大を挟んで描き、移動と拡大、取り消しの連打を通す。異常は
+// 失敗にせず、記録して続ける（explore-probes.ts）。
 
 
 import { test, expect } from '@playwright/test';
@@ -124,16 +68,10 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       // =====================================================================
       const countBeforeNest = await checkParity(page, 'before-nest');
 
-      // 第7工程: the nest is placed from the LIVE box via the shared scene solver —
-      // the old centre anchor with half=250 dropped its bottom corners BELOW the
-      // shorter map (timeline band) and its upper phases degraded from level 0.
-      // half=150 keeps the FULL depth-8 chain (L7 half = 45px, corners distinct);
-      // depth semantics unchanged.
+      // 入れ子は、地図の大きさから置き場を決める（中心に half=250 で置くと、下の角が地図の下へ出る）。half=150 でも
+      // 8 段の全部が入り（いちばん内側の half は 45px）、角は区別できる。
       const DEPTH = 8;
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ（オプションバー 40px ＋状態行 22→
-      // 28px ＋ アプリバーの折り返し）。**要求した大きさをそのまま使わず、その領域に収まる
-      // 最大値まで縮小する**。こうしておけば、以後シェルの高さが変わるたびにここの数値を修正せずに
-      // 済む（下限を割ったら fitHalf が失敗する）。
+      // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が失敗する）。
       const nestHalf = fitHalf(b, 150, {
         avoidTopChrome: false,
         min: 100,
@@ -168,7 +106,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
         previousNestId = await activeFeature(page);
         await checkCamera(page, `nest-L${level}`);
         const list = await checkParity(page, `nest-L${level}`);
-        // 厳密な入れ子なら最初の面の後、各段で子と分け残しの直轄領が1件ずつ増える。
+        // 厳密な入れ子なら最初の面の後、各段で子と直轄領が 1 件ずつ増える。
         const expectedNestCount = countBeforeNest + 2 * level + 1;
         expect(list, 'nest-count including direct domains').toBe(expectedNestCount);
         half -= nestStep;
@@ -185,13 +123,10 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       // =====================================================================
       // B. MULTI-HOLE EXCLAVE → REPARENT ONE HOLE OUT, THEN KNIFE THE PARENT.
       // =====================================================================
-      // 第7工程: LEFT lane via the shared scene solver — clear of the centred nest
-      // (x ≤ nest.cx−150−10) and the bottom-centre controls strip. exHalf 170→130 so
-      // the lane fits BOTH the nest clearance and the in-box HORIZONTAL pierce
-      // (endpoints exCx±exReach asserted below); the phase semantics (2 holes,
-      // hole-reparent-out, split-with-hole) are unchanged.
-      // UI 再設計 増分 1: 地図セルが縦に縮んだので、要求した大きさをその箱で成り立つ
-      // 最大値まで落とす（下限を割ったら fitHalf が落ちる）。
+      // LEFT lane via the shared scene solver — clear of the centred nest (x ≤ nest.cx−150−10) and the
+      // bottom-centre controls strip. exHalf 130 fits BOTH the nest clearance and the in-box HORIZONTAL
+      // pierce (endpoints exCx±exReach asserted below).
+      // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が落ちる）。
       const exHalf = fitHalf(b, 130, { avoidTopChrome: true, pierceExtra: 30, min: 60, name: 'r4-exclave' });
       const exReach = exHalf + 30;
       const exScene = placeSquareScene(b, {
@@ -262,7 +197,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       // --- B1: REPARENT ONE HOLE OUT — select inner-1 (left hole) as target, then
       //     click a DIFFERENT ancestor (the deep-nest cluster centre) as new parent,
       //     and commit through the reparent-confirm BUTTON. This moves a飛び地 hole
-      //     OUT of its container — a structure mutation r3-3 never did with an exclave.
+      //     OUT of its container.
       if (leftInnerId !== '' && reachedDepth > 0 && (await armEditTool(page, 'reparent'))) {
         await setExplorationDepth(page, 1);
         await shot(page, 'reparent-armed');
@@ -316,8 +251,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
           await cc.click();
           await page.waitForTimeout(140);
           if ((await page.getByTestId('knife-inheritor-modal-root').count()) > 0) {
-            // n-way chooser (commit 01ed1d6): a horizontal 2-point cut yields 2
-            // pieces → knife-choose-0 / knife-choose-1 (index-based, not A/B).
+            // A horizontal 2-point cut yields 2 pieces (knife-choose-0 / knife-choose-1).
             await page.getByTestId('knife-choose-0').click().catch(() => undefined);
             await page.getByTestId('knife-confirm-inheritor').click().catch(() => undefined);
             await page.waitForTimeout(120);
@@ -344,11 +278,10 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       // =====================================================================
       // C. FIVE CONSECUTIVE KNIFE SPLITS → CHAINED MERGE (two merges).
       // =====================================================================
-      // UI 再設計 増分 1: 地図セルが縦に縮んだので、要求した大きさをその箱で成り立つ
-      // 最大値まで落とす（下限を割ったら fitHalf が落ちる）。
+      // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が落ちる）。
       const sHalf = fitHalf(b, 95, { avoidTopChrome: true, pierceExtra: 45, min: 55, name: 'r4-split' });
       const sReach = sHalf + 45;
-      // 第7工程: RIGHT lane via the shared scene solver — clear of the nest / exclave
+      // RIGHT lane via the shared scene solver — clear of the nest / exclave
       // and outside the bottom-centre controls strip; the five vertical pierce
       // columns (sx±44) stay right of the strip too.
       const splitScene = placeSquareScene(b, {

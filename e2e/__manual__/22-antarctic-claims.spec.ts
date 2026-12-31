@@ -1,23 +1,12 @@
 // マニュアルの見本 22「南極の重なる領有の主張（1939 年・1940 年・1946 年・1961 年）」の録画（手本は
 // `14-poland-partitions.spec.ts`）。
 //
-// 録り直しは 2 行（`manual/samples/22-antarctic-claims/sample.json` を替えた後も同じ。始まりのファイルは
-// 録るたびに生成器で作り直す）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/22-antarctic-claims.spec.ts
-// 見直し用の 2 秒おきの静止画も欲しければ、2 行目の前に `MANUAL_STILLS=1` を付ける。
-// 出力は `manual/dist/videos/22-antarctic-claims.webm` と動画の記録 `22-antarctic-claims.json`、前後のファイル
-// `manual/out/22-antarctic-claims.gimoza` と `22-antarctic-claims-after.gimoza`。サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 //
 // 係争地の書き方の型のうち、この見本が見せるのは 1 つ: 主張の範囲は重なるが面は重なれないので、範囲の全体を
 // 主張する国の組み合わせごとの区画に分け、全体を上位領域にする。主張が増えた年に区画を分割する。
 //
-// 筋書き（`manual/samples/22-antarctic-claims/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを作って開き、1939 年を表示する。地図は世界の全体、鍵は閉じたまま。
-//   録画: 深さ 0 で全体を選ぶ → 深さ 1 で 7 つの区画 → 主張の無い区画と英国の区画の種別・作業メモ → 鍵を開け、
-//         南極半島の側へ寄る → 1940 年に 2 回、1946 年に 2 回、極まで分割し、新しい区画に種別と作業メモ → 1961 年に
-//         全体の作業メモへ条約の文 → チリの主張を含む種別を強調 → 年を見比べる → ファイル → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、年ごとの区画の経度・種別・作業メモ・上位領域を確かめる。
+// 筋書きは `manual/samples/22-antarctic-claims/scenario.md`。
 //
 // 分断線は、南緯 60 度の北の点と、地図の下の端（南緯 90 度）より外の点の 2 つで引く。どちらも面の外なので、区画は
 // 経線に沿って極まで分かれる。同じ操作は `src/ui/manual-antarctic.test.tsx` が jsdom で通している。
@@ -299,7 +288,6 @@ recordScenario(SAMPLE_ID, {
     expect(featureAtTime(saved, TREATY, REGION).detailDocument).toBe(memo + TREATY_ADDITION);
     console.log(`[22-antarctic-claims] 区画の西の端と東の端（度）: ${measured.join('、')}`);
   },
-  // 通った回だけ、前後のファイルを manual/out/22-antarctic-claims.gimoza と 22-antarctic-claims-after.gimoza に写す。
   publish: (files) => {
     publishSampleFiles(files, SAMPLE_ID);
   },

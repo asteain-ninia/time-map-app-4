@@ -1,23 +1,13 @@
-// 増分 2 の探索的バグ狩り（実装計画 §0.3 / §2 末尾）。
+// 実データで編集の経路を通し、観察を集める探索。異常（[異常]）は記録して続け、最後に 1 行でもあれば落とす。観察
+// （[観察]）は落とさない。保留する既知の事象は、下の KNOWN_ANOMALIES に理由つきで載せる。
 //
-// **異常を見つけたら記録して続け、最後に落とす**（増分 2 の手直し G4 / GPT#13）。
-// 旧版は `[異常]` を標準出力へ流すだけで最後に検査していなかったので、回帰が起きても
-// 全緑になりえた（手で出力を読まない限り気づけない）。観察（[観察]）はそのまま残し、
-// **[異常] が 1 行でもあれば赤くする**。既知で保留する事象があるときは、下の
-// KNOWN_ANOMALIES に理由つきで載せ、突き合わせる（黙って無視しない）。
-//
-// ここは「壊れて
-// いないことを証明する」場所ではなく、**実データで新しい経路を掃いて観察を集める**
-// 場所である。集めた観察は完了報告へ写す。
-//
-// 掃く対象（増分 2 で新しく触れるようになった経路）:
+// 見るもの:
 //   ① 一覧・素性欄・錨表・存続期間の言うことが食い違わないか
 //   ② Ctrl+Z で正しく戻るか
 //   ③ 保存して開き直しても残るか
-//   ④ 集約地物の下位領域を触ったとき、親の錨がどう増えるか
+//   ④ 集約地物の下位領域を触ったとき、歴史の錨がどう増えるか
 //
-// ファイルがどれだけ増えるか（⑤）は `scripts/measure-anchor-growth.ts` が
-// ドメイン層で正確に測るので、ここでは扱わない（画面から測ると ZIP 圧縮と
+// ファイルがどれだけ増えるかは `scripts/measure-anchor-growth.ts` がドメイン層で測る（画面から測ると ZIP 圧縮と
 // 自動保存が混ざって読めない）。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
@@ -49,9 +39,7 @@ const YEARS = [1000, 2000, 3000] as const;
 /**
  * 入力欄からフォーカスを外す（大域のショートカットが入力欄に食われないように）。
  *
- * **地図をクリックしてはいけない。** 地図クリックはその場所の地物を選び直すので、
- * 「フォーカスを外すだけ」のつもりが選択まで変わる（この探索で実際に踏んだ: Ctrl+K が
- * 意図した子ではなく、地図の左上にあった別の地物に効いていた）。
+ * 地図をクリックしてはいけない。その場所の地物を選び直すので、フォーカスを外すだけのつもりが選択まで変わる。
  */
 async function blurInputs(page: Page): Promise<void> {
   await page.getByTestId('statusbar-result').click();
@@ -60,7 +48,7 @@ async function blurInputs(page: Page): Promise<void> {
 async function selectByName(page: Page, name: string): Promise<void> {
   await page.getByTestId('sidebar-tab-list').click();
   await page.getByTestId('list-mode-current').click();
-  // **平にしてから絞る**（増分 4）。木のままだと一致した子の先祖も出るので、先頭の行が
+  // 平らにしてから絞る。木のままだと一致した子の先祖も出るので、先頭の行が
   // 親になり、子を選んだつもりで親を選んでしまう。
   await page.getByTestId('list-shape-flat').click();
   await page.getByTestId('unified-list-filter').fill(name);
@@ -119,7 +107,7 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
 
           // ① 保存ボタンの文言と、実際に起きることが食い違わないか。
           //
-          // **数える相手を取り違えない**（増分 2 の手直し G4 で直した観察の誤り）。
+          // 数える相手を取り違えない。
           // 錨表の行はその下位領域自身の歴史の錨（開くときに揃えた。B58）。改名した年はその下位領域の
           // 変化の年になるので **行は 1 増える**。ボタンの文言が約束しているのは
           // **プロジェクト全体の錨が増えるかどうか**である。
@@ -233,8 +221,7 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
       await expect(page.getByTestId('statusbar-result')).toContainText('やり直しました');
 
       // ⑥ 保存して開き直しても残るか。
-      // **読み込んだファイルへの初めての上書きには確認が出る**（増分 1 の A3）。
-      // 探索の手順としてはこれが正しい振る舞いなので、出ていたら押して進む。
+      // 読み込んだファイルへの初めての上書きには確認が出る。出ていたら押して進む。
       await page.keyboard.press('Control+s');
       const overwrite = page.getByTestId('overwrite-confirm');
       if ((await overwrite.count()) > 0) {
@@ -274,7 +261,6 @@ test.describe('増分 2 の探索 — 実データのコピーで年をまたい
     expect(canonicalAfter.size).toBe(canonicalBefore.size);
     expect(canonicalAfter.mtimeMs).toBe(canonicalBefore.mtimeMs);
 
-    // **[異常] が 1 行でもあれば落ちる**（G4 / GPT#13）。
     expect(unexpectedAnomalies(observations, KNOWN_ANOMALIES)).toEqual([]);
   });
 

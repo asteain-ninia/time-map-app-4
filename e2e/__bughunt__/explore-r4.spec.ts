@@ -1,24 +1,5 @@
-// BUGHUNT R4 — e2e exploration (discovery-only). Drives the REAL built Electron
-// composite "like a user", complementing R1/R2/R3 with the operations those rounds
-// touched LEAST: the full ナイフ(分割) split flow (draw cut → confirm → inheritor →
-// non-inherited props → save), the 結合(merge) flow, anchor-series ordering via the
-// property panel, save/load reachability + dirty-flag metamorphic, and a deep
-// undo∘op / op∘逆op identity round-trip with cross-view parity re-checks.
-//
-// STRICT GATE: any console.error, React warning, unhandled rejection, or
-// NaN/Infinity in the live data-* hooks is captured as a finding. The test does
-// NOT crash on them — it records them so the human review sees every anomaly.
-// Anomalies surface via console.log("BUGHUNT:...") and a final BUGHUNT_SUMMARY
-// JSON line the runner scrapes. Each step screenshots into
-// screenshots/__bughunt__/r4-*.png.
-//
-// INVARIANTS gated after each op (recorded, not crashed):
-//   - 座標に NaN/Infinity 無し (data-pan-x/y, data-zoom on map-input-layer)
-//   - 選択が常に有効 (active-feature id has no NaN/undefined/null)
-//   - 錨列の昇順・非重複 (anchor-list rows are time-sorted, non-overlapping)
-//   - 階層森: 地物一覧 count == 診断情報 feature-count (single truth source)
-//   - undo∘op = identity / op∘逆op = identity (count + selection return)
-//   - save/load reachability without a native dialog blocking the headless run
+// 不具合を探す探索。分割の一連の手順（切り口を引く → 確定 → 継承先 → 継承しない側の属性 → 保存）、結合、歴史の錨の
+// 並び、未保存の印、取り消しとやり直しを通す。異常は失敗にせず、記録して続ける（explore-probes.ts）。
 
 
 import { test, expect, type Page } from '@playwright/test';
@@ -95,16 +76,11 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
       if (unsaved0 !== 'なし') record('boot-dirty', `boot unsaved=${unsaved0} (expected なし)`);
 
       // --- Build features: a large face to split, plus a sibling to merge ------
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に約 74px 縮んだ（オプションバー
-      // 40px ＋ 状態行 22→28px ＋ アプリバーの折り返し）。**中心から固定 px で四隅を決めるのを
-      // やめ、箱の寸法から解く**。この場面は 4 つの面（分割する大きい面・離れた兄弟・
-      // 結合する隣り合う 2 面）と分割の切り線から成る 1 つの「かたまり」なので、
-      //   ・かたまり全体を、その箱で成り立つ大きさへ **相似に** 縮め（重なり／離れ／
-      //     隣接という位相はそのまま）、
-      //   ・中心は placeSquareScene に解かせる
-      // という形にする。以後シェルの高さが動いても数値を当て直さなくて済む。
+      // この場面は 4 つの面（分割する大きい面・離れた兄弟・結合する隣り合う 2 面）と分割の切り線から成る。中心から
+      // 固定の px で四隅を決めず、地図の大きさから決める（シェルの高さが変わっても数値を当て直さなくて済む）。全体を
+      // 地図に収まる大きさへ同じ比で縮め（重なり・離れ・隣接の関係は変わらない）、中心は placeSquareScene で決める。
       //
-      // 設計時の座標（かたまりの中心を原点とする px。縦の到達距離 170 が効く）:
+      // 縮める前の座標（全体の中心を原点とする px。縦の到達距離 170 が効く）:
       //   大きい面 (-100, -60) half 110 ／ 兄弟 (170, -60) half 70
       //   隣り合う 2 面 y=+120 half 50、共有辺は x=+10
       const CLUSTER_REACH = 170; // 中心からいちばん遠いクリック点（下段の下辺）までの距離
@@ -225,17 +201,13 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
               if ((await page.getByTestId('knife-rejected').count()) > 0) {
                 const m = ((await page.getByTestId('knife-rejected').textContent()) ?? '').trim();
                 record('knife-rejected', `split rejected: ${m}`);
-                // **［キャンセル］はオプションバーの確定欄へ移った**（増分 5 の手直し B3）。
-                // 地図側に残っているのは `hidden` の観測ミラーだけなので、旧い
-                // `knife-rejected-dismiss` を押しても永久に空振りする。
+                // ［キャンセル］はオプションバーの確定欄にある。
                 await page.getByTestId('knife-cancel').click().catch(() => undefined);
               }
 
-              // Phase 3: inheritor modal (FR-93). Choose piece 0 + confirm. The n-way
-              // chooser (commit 01ed1d6) renders index-based buttons knife-choose-0 /
-              // knife-choose-1 (a 2-point vertical cut yields 2 pieces), not the old
-              // A/B testids. Assert the button is present so a stale testid can no
-              // longer空振り silently, then verify the selection took (aria-pressed).
+              // Phase 3: inheritor modal (FR-93). Choose piece 0 + confirm. A 2-point vertical cut yields
+              // 2 pieces (knife-choose-0 / knife-choose-1). Assert the button is present, then verify the
+              // selection took (aria-pressed).
               const inheritorRoot = page.getByTestId('knife-inheritor-modal-root');
               const inheritorConfirm = page.getByTestId('knife-confirm-inheritor');
               if (await inheritorRoot.isVisible().catch(() => false)) {

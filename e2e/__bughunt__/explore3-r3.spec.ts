@@ -1,65 +1,7 @@
-// BUGHUNT R3 (explore3-r3) — e2e exploration (discovery-only). Drives the REAL
-// built Electron composite "like a user" through an operation plan deliberately
-// UNTOUCHED by explore-r1..r4 / explore2-r1..r4 / explore3-r1 / explore3-r2.
-//
-// Prior rounds covered: conflict modal / settings / save-load reachability /
-// undo連打 / zoom-pan / single & double & triple knife split / single
-// parent-child / search / time-edges / vertex move (single) / longitude /
-// context-menu / anchor-mode AND (r3-1) deep-nest count-parity + split×2→merge +
-// playback monotone + grid perf AND (r3-2) reparent-by-2-clicks + nested vertex
-// drag + split×3→merge+undo + ~4s playback + 6×4 grid perf + undo storm.
-//
-// THIS round (r3-3) goes after the MULTI-HOLE EXCLAVE dimension + the explicit
-// reparent CONFIRM-BUTTON导线 + DEEPER nesting + a LONGER playback + a LARGER
-// grid that r3-1/r3-2 did not touch:
-//
-//   A. DEEP NEST → REPARENT via the EXPLICIT 確定 BUTTON (所属変更, edit.reparent).
-//      Build a deep parent→child→…→深 chain (DEPTH=6, deeper than r3-1/r3-2),
-//      then arm 所属変更, click the deepest face (target) + a different ancestor
-//      (new parent), and commit through the reparent-confirm BUTTON (r3-2 only
-//      clicked twice and relied on auto-commit; the confirm-button path was
-//      untouched). Gates: reparent-target / reparent-parent markers populate &
-//      stay finite; feature count remains stable for the already-normalised add-built nest with 地物一覧==診断 (single truth source); selection valid;
-//      no console.error/NaN; no stranded modal.
-//
-//   B. MULTI-HOLE EXCLAVE: one big parent face with TWO nested inner faces (two
-//      "holes"/飛び地 regions), then (B1) VERTEX-EDIT one inner ring, and (B2)
-//      KNIFE-SPLIT the big parent through BOTH inner regions. Gates: coords finite
-//      after every edit; selection retained; 地物一覧==診断 never desyncs; anchor
-//      rows ascending/non-overlapping/NaN-free; live geometry validators never
-//      raise console.error (non-自己交差 / 包含妥当 / リング交互性).
-//
-//   C. CONSECUTIVE KNIFE SPLITS (3 in a row) on an isolated face → MERGE, with the
-//      full metamorphic battery: undo∘op ≈ identity (count back -1) and
-//      op∘逆op ≈ identity (redo restores). Gates: +1 per cut; merge -1; undo
-//      reduces; redo restores; coords finite throughout.
-//
-//   D. LONG TIMELINE PLAYBACK (~6s) + manual STEP probing + ANCHOR ordering. Fast
-//      再生速度, ▶ for ~6s sampling timeline-current, ⏸, then drive timeline-step
-//      forward/back. Gates: current never NaN/Infinity & MONOTONE non-decreasing
-//      while playing; pause clears aria-pressed; stepping keeps current finite;
-//      anchor rows on the selection ascending/non-overlapping/NaN-free.
-//
-//   E. LARGE-COUNT (8×5=40) PAN/ZOOM/DRAW PERF + UNDO STORM + save→load metamorphic.
-//      Commit a dense grid of small non-overlapping faces, time a hard pan/zoom
-//      burst (jank proxy), fire an UNDO STORM, and confirm history + count + the
-//      active-vertex hooks stay finite. save→load reachability + dirty flag at end.
-//
-// STRICT GATE: any console.error, React warning, unhandled rejection, or
-// NaN/Infinity in the live data-* hooks / readouts is recorded as a finding (the
-// test does NOT crash on them). Anomalies surface via console.log("BUGHUNT:...")
-// and a final BUGHUNT_SUMMARY JSON line. Each step screenshots into
-// screenshots/__bughunt__/r3-3-*.png (read back for visual anomaly判定).
-//
-// INVARIANTS gated after each op (recorded, not crashed):
-//   - 座標に NaN/Infinity 無し (data-pan-x/y, data-zoom on map-input-layer; active-vertex)
-//   - 選択が常に有効 (active-feature id: no NaN/undefined/null)
-//   - 階層森: 地物一覧 count == 診断 feature-count (single truth source) per step
-//   - 錨列の昇順・非重複 (anchor rows time-sorted, non-overlapping, NaN-free)
-//   - knife split: +1 per cut; merge: -1; undo∘op back; op∘逆op restore (metamorphic)
-//   - playback: timeline-current monotone non-decreasing & finite while playing
-//   - reparent: count stable for this already-normalised nest
-//   - save→load reachability + dirty flag (no native dialog fired)
+// 不具合を探す探索。6 段の入れ子を作り、所属変更を確定のボタンで行う。大きい面の内側に 2 つの面を置き、内側の面の
+// 頂点を引いてから、大きい面を 2 つの面のあいだで分割する。同じ面を 3 回続けて分割してから取り消し・やり直し・結合。
+// 約 6 秒の再生と 1 段ずつの時刻の移動。8×5 の格子を描いたままの移動と拡大、取り消しの連打。異常は失敗にせず、
+// 記録して続ける（explore-probes.ts）。
 
 
 import { test, expect } from '@playwright/test';
@@ -124,14 +66,10 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       // =====================================================================
       const countBeforeNest = await checkParity(page, 'before-nest');
 
-      // 第7工程: the nest is placed from the LIVE box via the shared scene solver —
-      // half=230 only cleared the map-anchored bottom-centre controls strip by ~2px
-      // (razor-thin); half=150 keeps the FULL depth-6 chain with real clearance.
+      // 入れ子は、地図の大きさから置き場を決める。half=230 では下の道具の帯との隙間が約 2px しか無い。half=150 でも
+      // 6 段の全部が入る。
       const DEPTH = 6;
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ（オプションバー 40px ＋状態行 22→
-      // 28px ＋ アプリバーの折り返し）。**要求した大きさをそのまま使わず、その領域に収まる
-      // 最大値まで縮小する**。こうしておけば、以後シェルの高さが変わるたびにここの数値を修正せずに
-      // 済む（下限を割ったら fitHalf が失敗する）。
+      // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が失敗する）。
       const nestHalf = fitHalf(b, 150, {
         avoidTopChrome: false,
         min: 100,
@@ -168,7 +106,7 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
         nestHalves.push(half);
         await checkCamera(page, `nest-L${level}`);
         const list = await checkParity(page, `nest-L${level}`);
-        // 厳密な入れ子なら最初の面の後、各段で子と分け残しの直轄領が1件ずつ増える。
+        // 厳密な入れ子なら最初の面の後、各段で子と直轄領が 1 件ずつ増える。
         const expectedNestCount = countBeforeNest + 2 * level + 1;
         expect(list, 'nest-count including direct domains').toBe(expectedNestCount);
         half = Math.round(half * 0.72);
@@ -179,9 +117,8 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
 
       const countAfterNest = await checkParity(page, 'after-nest');
 
-      // --- REPARENT through the CONFIRM BUTTON (r3-2 only auto-committed via two
-      //     clicks; here we drive the explicit reparent-confirm导线 + assert the
-      //     hidden reparent-target / reparent-parent markers populate & are finite).
+      // --- REPARENT through the CONFIRM BUTTON: drive the explicit reparent-confirm and assert the
+      //     hidden reparent-target / reparent-parent markers populate & are finite.
       if (reachedDepth >= 3 && (await armEditTool(page, 'reparent'))) {
         await setExplorationDepth(page, reachedDepth - 1);
         await shot(page, 'reparent-armed');
@@ -238,14 +175,9 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       // B. MULTI-HOLE EXCLAVE: a big parent with TWO nested inner regions, then
       //    (B1) vertex-edit an inner ring and (B2) knife-split through the holes.
       // =====================================================================
-      // 第7工程: LEFT lane via the shared scene solver — clear of the centred nest
-      // and the bottom-centre controls strip, with the B2 vertical pierce endpoints
-      // solved onto hittable canvas (the old lower-band clamp saturated into the
-      // controls strip and the scene degraded softly). exHalf 170→130 keeps the
-      // phase semantics (2 holes, vertex-drag, split-through-holes) at a size the
-      // lane can actually host.
-      // UI 再設計 増分 1: 地図セルが縦に縮んだので、要求した大きさをその箱で成り立つ
-      // 最大値まで落とす（下限を割ったら fitHalf が落ちる）。
+      // LEFT lane via the shared scene solver — clear of the centred nest and the bottom-centre controls
+      // strip, with the B2 vertical pierce endpoints on hittable canvas.
+      // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が落ちる）。
       const exHalf = fitHalf(b, 130, { avoidTopChrome: true, pierceExtra: 30, min: 60, name: 'r3-exclave' });
       const exReach = exHalf + 30;
       const exScene = placeSquareScene(b, {
@@ -271,10 +203,9 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       // Two inner faces nested INSIDE the big parent (left & right "holes"/飛び地).
       let innerCommitted = 0;
       const innerIds: string[] = [];
-      // UI 再設計 増分 1: 親 (exHalf) が領域に合わせて小さくなったぶん、**内側の 2 面も同じ比で
-      // 縮める**。固定の ±70 / half=42 のままだと親 (今は half=93) からはみ出し、「親の内側の 2
-      // つの穴」という位置関係そのものが壊れる。
-      const innerScale = exHalf / 130; // 130 = この場面を設計したときの親の half
+      // 内側の 2 面も、親（exHalf）と同じ比で縮める。固定の ±70 / half=42 のままだと親からはみ出し、「親の内側の 2 つの
+      // 面」という位置の関係が壊れる。
+      const innerScale = exHalf / 130; // 130 = 縮める前の親の half
       const innerHalf = Math.round(42 * innerScale);
       const innerOff = Math.round(70 * innerScale);
       if (multiHoleOk) {
@@ -361,12 +292,10 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       // =====================================================================
       // C. CONSECUTIVE KNIFE SPLITS (3 in a row) → MERGE + UNDO/REDO metamorphic.
       // =====================================================================
-      // UI 再設計 増分 1: 地図セルが縦に縮んだので、要求した大きさをその箱で成り立つ
-      // 最大値まで落とす（下限を割ったら fitHalf が落ちる）。
+      // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が落ちる）。
       const sHalf = fitHalf(b, 70, { avoidTopChrome: true, pierceExtra: 40, min: 45, name: 'r3-split' });
       const sReach = sHalf + 40;
-      // 第7工程 (第6工程の TOP-RIGHT ピン留めを共有ソルバへ集約): RIGHT lane via the
-      // shared scene solver — clear of the centre nest and the left-lane exclave, and
+      // RIGHT lane via the shared scene solver — clear of the centre nest and the left-lane exclave, and
       // fully outside the bottom-centre controls strip; every vertical pierce column
       // (sx / sx−32 / sx−16) stays right of the strip too.
       const splitScene = placeSquareScene(b, {

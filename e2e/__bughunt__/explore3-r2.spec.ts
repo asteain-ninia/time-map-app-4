@@ -1,56 +1,6 @@
-// BUGHUNT R3 (explore3-r2) — e2e exploration (discovery-only). Drives the REAL
-// built Electron composite "like a user" through an operation plan deliberately
-// UNTOUCHED by explore-r1..r4 / explore2-r1..r4 / explore3-r1. Prior rounds
-// covered: conflict modal / settings / save-load reachability / undo連打 /
-// zoom-pan / single knife split / single parent-child / search / time-edges /
-// vertex+move single drag / longitude / context-menu / anchor-mode AND (r3-1)
-// deep-nest count-parity + split×2→merge + playback monotone + grid perf.
-//
-// THIS round (r3-2) goes after STRUCTURE MUTATION + EDIT-IN-PLACE + STRESS that
-// r3-1 did not touch:
-//
-//   A. DEEP NEST → REPARENT RESTRUCTURE (所属変更, edit.reparent). Build a deep
-//      parent→child→grandchild chain, then arm 所属変更 and try to move a deep
-//      descendant under a DIFFERENT ancestor. Gates: forest stays valid (地物一覧
-//      count == 診断 feature-count — single truth source — across the move),
-//      selection stays valid, NO console.error/NaN, the reparent导线 never strands
-//      a stuck modal. (派生集約=子の和 is checked via the diag count staying a
-//      consistent single source before/after; a structural restructure must not
-//      invent or drop features.)
-//   B. VERTEX EDIT ON A NESTED INNER RING (edit.vertex). Select an inner nested
-//      face and DRAG one of its vertices inward/outward. Gates: coords finite
-//      after the drag (data-pan/zoom + readouts), selection retained, the drag
-//      does not desync 地物一覧 vs 診断, no NaN in anchor rows. (non-自己交差 /
-//      包含妥当 are exercised by the live geometry validators — a violation would
-//      surface as add/edit-rejected or a console.error, which we gate.)
-//   C. CONTINUOUS KNIFE SPLITS (3 in a row) → MERGE CHAIN, with metamorphic
-//      undo∘op. Split one isolated face THREE times consecutively, screenshot
-//      each, then MERGE siblings back. Gates: each split grows count by 1; merge
-//      shrinks it; UNDO after the last split must flip can-redo to 1 and move the
-//      count back (undo∘op ≈ identity on count); coords finite throughout.
-//   D. LONG TIMELINE PLAYBACK + ANCHOR ORDERING. Fast 再生速度, ▶ for several
-//      seconds sampling timeline-current, ⏸. Gates: current never NaN/Infinity &
-//      MONOTONE non-decreasing while playing; pause clears aria-pressed; anchor
-//      rows on the selected feature stay ascending / non-overlapping / NaN-free.
-//   E. LARGE-COUNT PAN/ZOOM/DRAW PERF + UNDO STORM. Commit a grid of small
-//      non-overlapping faces, time a hard pan/zoom burst over the dense scene
-//      (jank proxy), then fire an UNDO STORM and confirm history + count behave
-//      and stay finite. Save→load reachability + dirty flag at the end.
-//
-// STRICT GATE: any console.error, React warning, unhandled rejection, or
-// NaN/Infinity in the live data-* hooks / readouts is recorded as a finding (the
-// test does NOT crash on them). Anomalies surface via console.log("BUGHUNT:...")
-// and a final BUGHUNT_SUMMARY JSON line. Each step screenshots into
-// screenshots/__bughunt__/r3-2-*.png (read back for visual anomaly判定).
-//
-// INVARIANTS gated after each op (recorded, not crashed):
-//   - 座標に NaN/Infinity 無し (data-pan-x/y, data-zoom on map-input-layer)
-//   - 選択が常に有効 (active-feature id: no NaN/undefined/null)
-//   - 階層森: 地物一覧 count == 診断 feature-count (single truth source) per step
-//   - 錨列の昇順・非重複 (anchor rows time-sorted, non-overlapping, NaN-free)
-//   - knife split: +1 per cut; merge: -1; undo∘op moves count back (metamorphic)
-//   - playback: timeline-current monotone non-decreasing & finite while playing
-//   - save→load reachability + dirty flag (no native dialog fired)
+// 不具合を探す探索。5 段の入れ子を作って所属変更の対象と上位領域を選ぶ（確定はしない）、入れ子の内側の面の頂点を
+// 引く、同じ面を 3 回続けて分割してから取り消し・やり直し・結合、長い再生、多数の小さい面を描いたままの移動と拡大、
+// 取り消しの連打を通す。異常は失敗にせず、記録して続ける（explore-probes.ts）。
 
 
 import { test, expect } from '@playwright/test';
@@ -103,16 +53,10 @@ test.describe('BUGHUNT R3-2 — deep-nest reparent / nested vertex-edit / split�
       // =====================================================================
       const countBeforeNest = await checkParity(page, 'before-nest');
 
-      // 第7工程: the nest is placed from the LIVE box via the shared scene solver —
-      // the old centre anchor with half=210 dropped its bottom corners onto the
-      // map-anchored bottom-centre tool-controls strip. half=150 keeps the FULL
-      // depth-5 chain (L4 half ≈ 36px); depth semantics unchanged. The reparent /
-      // vertex phases below are nest-relative and follow automatically.
+      // 入れ子は、地図の大きさから置き場を決める（中心に half=210 で置くと、下の角が下の道具の帯に乗る）。half=150 でも
+      // 5 段の全部が入る（いちばん内側の half は約 36px）。あとの所属変更と頂点の段は、入れ子の位置から決める。
       const DEPTH = 5;
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に縮んだ（オプションバー 40px ＋状態行 22→
-      // 28px ＋ アプリバーの折り返し）。**要求した大きさをそのまま使わず、その領域に収まる
-      // 最大値まで縮小する**。こうしておけば、以後シェルの高さが変わるたびにここの数値を修正せずに
-      // 済む（下限を割ったら fitHalf が失敗する）。
+      // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が失敗する）。
       const nestHalf = fitHalf(b, 150, {
         avoidTopChrome: false,
         min: 100,
@@ -184,7 +128,7 @@ test.describe('BUGHUNT R3-2 — deep-nest reparent / nested vertex-edit / split�
         const countAfterReparent = await checkParity(page, 'after-reparent');
         // This phase only PICKS target + parent (two clicks) and never presses
         // reparent-confirm, so no commit happens and the count must stay stable.
-        // NOTE (triage 2026-07-19): a COMMITTED reparent is NOT count-stable in
+        // NOTE: a COMMITTED reparent is NOT count-stable in
         // general — the affiliation commit normalises shaped-leaf-with-children
         // ancestors via FR-36/FR-37 (one 直轄領 per promoted ancestor, +(depth-1)
         // over an add-built nest). explore3-r3 drives the confirm button and
@@ -208,7 +152,7 @@ test.describe('BUGHUNT R3-2 — deep-nest reparent / nested vertex-edit / split�
         // faces are concentric; the deepest face corner sits near (cx±halfInner).
         // half currently holds the NEXT (un-committed) shrink; recompute the last
         // committed inner half from the depth reached.
-        let innerHalf = 150; // 第7工程: tracks the nest's new L0 half
+        let innerHalf = 150; // the nest's L0 half
         for (let i = 1; i < reachedDepth; i += 1) innerHalf = Math.round(innerHalf * 0.7);
         await page.mouse.click(ncx, ncy); // select the deepest face
         const vSelBefore = await activeFeature(page);
@@ -253,11 +197,10 @@ test.describe('BUGHUNT R3-2 — deep-nest reparent / nested vertex-edit / split�
       // =====================================================================
       // C. CONTINUOUS KNIFE SPLITS (3 in a row) → MERGE + UNDO metamorphic.
       // =====================================================================
-      // UI 再設計 増分 1: 地図セルが縦に縮んだので、要求した大きさをその箱で成り立つ
-      // 最大値まで落とす（下限を割ったら fitHalf が落ちる）。
+      // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が落ちる）。
       const sHalf = fitHalf(b, 78, { avoidTopChrome: true, pierceExtra: 40, min: 50, name: 'r2-split' });
       const sReach = sHalf + 40;
-      // 第7工程: RIGHT lane via the shared scene solver — clear of the centred nest
+      // RIGHT lane via the shared scene solver — clear of the centred nest
       // AND fully outside the bottom-centre tool-controls strip, so the base's
       // corners and every vertical pierce endpoint land on canvas.
       const splitScene = placeSquareScene(b, {
@@ -370,10 +313,9 @@ test.describe('BUGHUNT R3-2 — deep-nest reparent / nested vertex-edit / split�
       // =====================================================================
       const countBeforeGrid = await checkParity(page, 'before-grid');
 
-      // 第7工程: the grid lives in the TOP-LEFT band — clear of the centred nest, the
-      // right-lane split scene, and the bottom-centre controls strip — so every cell's
-      // corner clicks land on canvas. 24 cells preserved (perf 規模は不変); STEP/HALF
-      // shrink only the geometry (still non-overlapping: STEP > 2×HALF).
+      // The grid lives in the TOP-LEFT band — clear of the centred nest, the right-lane split scene,
+      // and the bottom-centre controls strip — so every cell's corner clicks land on canvas. 24 cells,
+      // non-overlapping (STEP > 2×HALF).
       const HALF = 18;
       const STEP = 50;
       const COLS = 6;

@@ -1,41 +1,5 @@
-// BUGHUNT R2 (explore2-r2) — e2e exploration (discovery-only). Drives the REAL
-// built Electron composite "like a user" with an operation plan deliberately
-// DIFFERENT from explore2-r1 (which covered conflict-modal / settings-zoom-clamp /
-// save-load / undo連打 / extreme-zoom+pan). This round exercises the surfaces that
-// round LEFT UNTOUCHED, to stress different invariants:
-//
-//   A. KNIFE / SPLIT FLOW (FR-90..94): commit one face, arm 編集→ナイフ, select it,
-//      draw a piercing cut, drive the 継承先選択 modal (toggle A/B, confirm), then
-//      fill the 非継承側プロパティ form and SAVE. Gates:
-//        - non-self-crossing / ring validity surfaces as no add-rejected and a clean
-//          split (count goes 1 -> 2);
-//        - 階層森: 地物一覧 count == 診断 feature-count after the split (single truth);
-//        - selection always valid; camera hooks finite throughout.
-//      Also a NON-PIERCING cut to gate the Japanese rejection ("貫く") path.
-//   B. PARENT/CHILD FOREST (FR-44): add a CHILD face with a parent chosen through the
-//      live add-parent <select>, gating that the child commits, the forest grows by
-//      exactly 1, and counts stay consistent (derived aggregation single-source).
-//   C. SEARCH PANEL (FR-113): open ツール→検索, run a query, gate results are not
-//      malformed (no NaN/Infinity), no-results / error paths behave, and that
-//      clicking a hit yields a valid selection.
-//   D. TIME EXTREMES + YMD round-trip: drag the timeline slider to both edges and
-//      gate timeline-current never goes NaN/Infinity; step unit forward∘back=identity.
-//   E. DELETE + UNDO metamorphic (op∘逆op=identity): select a face, 削除, then Ctrl+Z,
-//      gating the feature count returns to its pre-delete value and selection is valid.
-//
-// STRICT GATE: any console.error, React warning, unhandled rejection, or
-// NaN/Infinity in the live data-* hooks / readouts is recorded as a finding (the
-// test does NOT crash on them). Anomalies surface via console.log("BUGHUNT:...")
-// and a final BUGHUNT_SUMMARY JSON line. Each step screenshots into
-// screenshots/__bughunt__/r2-2-*.png.
-//
-// INVARIANTS gated after each op (recorded, not crashed):
-//   - 座標に NaN/Infinity 無し (data-pan-x/y, data-zoom on map-input-layer)
-//   - 選択が常に有効 (active-feature id has no NaN/undefined/null)
-//   - 階層森: 地物一覧 count == 診断情報 feature-count (single truth source)
-//   - 錨列の昇順・非重複 (anchor-list rows time-sorted, non-overlapping)
-//   - knife: split = 1->2, non-piercing rejected with 日本語 message, no add-rejected
-//   - metamorphic: delete∘undo = identity (count) / time fwd∘back = identity
+// 不具合を探す探索。分割（貫かない切り口が断られることも見る）、上位領域を選んで下位領域を足す、一覧の絞り込み、
+// 時間軸を両端まで動かす、削除と取り消しを通す。異常は失敗にせず、記録して続ける（explore-probes.ts）。
 
 
 import { test, expect, type Page, type Locator } from '@playwright/test';
@@ -98,14 +62,12 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       // =====================================================================
       // A. KNIFE / SPLIT FLOW — commit a face, split it cleanly, gate forest.
       // =====================================================================
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に約 74px 縮んだ（オプションバー
-      // 40px ＋ 状態行 22→28px ＋ アプリバーの折り返し）。中心から固定 px（half=150、
-      // 切り線 ±220/±230）で決めると、下の 2 隅と切り線の下端が地図に浮くツールの帯に
-      // 乗ってクリックが飲まれる。**要求した大きさをその箱で成り立つ最大値まで落とし、
-      // 中心も placeSquareScene に解かせる**（下限を割ったら fitHalf が落ちる）。
+      // 中心から固定の px（half=150、切り線 ±220/±230）で決めると、下の 2 隅と切り線の下端が道具の帯に乗って
+      // クリックが落ちる。大きさを地図に収まる最大まで縮め、中心も placeSquareScene で決める（下限を割ったら fitHalf が
+      // 落ちる）。
       //
-      // 位相は不変: 「貫かない切り線」は面の下辺より下、「貫く切り線」は上下の辺の外、
-      // 子の面は base と離れている（重ならない）。どれも half から導く。
+      // 位置の関係は変えない: 「貫かない切り線」は面の下辺より下、「貫く切り線」は上下の辺の外、子の面は base と
+      // 離れている（重ならない）。どれも half から導く。
       const baseHalf = fitHalf(b, 150, {
         avoidTopChrome: true, // ナイフを構えると上部にガイドが出る
         pierceExtra: 40,
@@ -123,8 +85,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       });
       const bcx = baseScene.cx;
       const bcy = baseScene.cy;
-      // 子の面は base の左上へ、重ならない距離だけ離す（元の -260/-160 と half=60 の
-      // 「離れている」関係を、縮んだ base に合わせて相似に保つ）。
+      // 子の面は base の左上へ、重ならない距離だけ離す（base と同じ比で縮める）。
       const childScale = baseHalf / 150;
       const childHalf = Math.round(60 * childScale);
       const childCx = bcx - Math.round(260 * childScale);
@@ -207,11 +168,8 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
             const modal = page.getByTestId('knife-inheritor-modal-root');
             if ((await modal.count()) > 0) {
               await shot(page, 'knife-inheritor-modal');
-              // Toggle piece 0 then 1 then 0 — gate aria-pressed exclusivity. The
-              // n-way chooser (commit 01ed1d6) renders index-based buttons
-              // knife-choose-0 / knife-choose-1 (a vertical 2-point cut → 2 pieces),
-              // not the old A/B testids. Assert both are present so a stale testid can
-              // no longer空振り silently past this exclusivity check.
+              // Toggle piece 0 then 1 then 0 — gate aria-pressed exclusivity. A vertical 2-point cut yields
+              // 2 pieces (knife-choose-0 / knife-choose-1). Assert both are present first.
               const a = page.getByTestId('knife-choose-0');
               const bSel = page.getByTestId('knife-choose-1');
               await expect(a).toBeVisible();
@@ -265,8 +223,8 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeChild = await listedFeatureCount(page);
-      // Add a small face offset away (avoid same-time overlap conflicts), choosing
-      // split の継承側の末端地物を上位に指定する。初めて子を持つので直轄領も増える。
+      // 重ならない位置に小さい面を足し、分割で元の地物を継いだ側の末端地物を上位に指定する。初めて子を持つので
+      // 直轄領も増える。
       const child = await commitExplorationFace(page, record, childCx, childCy, childHalf, { parentId: baseId, name: 'child-face' });
       await shot(page, 'child-face');
       if (child === 'conflict') {
@@ -283,7 +241,6 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       // C. SEARCH PANEL — open ツール→検索, run queries, gate hits/no-results.
       // =====================================================================
       if (await clickMenuCommand(page, 'tools', 'tools.search')) {
-        // 増分 4 / E-6: 「地物を検索」は **一覧の絞り込み欄** へ統合した。
         const input = page.getByTestId('unified-list-filter');
         await expect(input).toBeVisible();
         await shot(page, 'search-open');
@@ -305,7 +262,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
           record('search-no-result-state', 'filter ran but neither rows nor no-match shown');
         }
         await shot(page, 'search-results');
-        // 空白だけの語は「絞らない」であって誤りではない（検証の入口はもう当たらない）。
+        // 空白だけの語は「絞らない」であって誤りではない。
         await input.fill('   ');
         await page.waitForTimeout(120);
         const countText = (await page.getByTestId('unified-list-count').textContent()) ?? '';
@@ -375,7 +332,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
         await leaveViewMode(page);
         // Delete via keyboard (the live Delete accelerator).
         await page.keyboard.press('Delete');
-        // A8: 地物の削除は確認を通る（3 経路で 1 つの確認）。
+        // 地物の削除は確認を通る。
         await confirmDeleteIfAsked(page);
         await page.waitForTimeout(150);
         await returnToViewMode(page);

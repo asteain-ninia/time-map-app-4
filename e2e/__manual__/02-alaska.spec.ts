@@ -1,28 +1,9 @@
 // マニュアルの見本 02「アラスカ（1867 年の売却・1884 年の地区・1912 年の準州・1959 年の州）」の録画。
 // 型は見本 01（`01-czechoslovakia.spec.ts`）を写した。
 //
-// 録り直しは 2 行（下絵や `manual/samples/02-alaska/sample.json` を替えた後も同じ。始まりのファイルは
-// 録るたびに生成器で作り直す）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/02-alaska.spec.ts
-// 見直し用の 2 秒おきの静止画も欲しければ、2 行目の前に `MANUAL_STILLS=1` を付ける。
-// 出力は `manual/dist/videos/02-alaska.webm` と、動画の記録 `02-alaska.json`（録画したコミット・日時・
-// 操作ごとの時刻）、前後のファイル `manual/out/02-alaska.gimoza` と `02-alaska-after.gimoza`。
-// サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 //
-// 筋書き（`manual/samples/02-alaska/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを作って一時の置き場で開き、1866 年を表示し、鍵を開け、一覧を縮める。
-//         地図は開いたときのまま（中心経度 0 度で世界全体。アラスカは左の端、アリューシャン列島の西の島は右の端）。
-//   録画: ［180度中心］→ アラスカの上で拡大 → 地図でアラスカを選び 1866 年の値を見せる
-//         → 年の欄と［月日 ▾］で 1867 年 10 月 18 日（引き渡しの式）へ
-//         → 一覧で印 → ［⇄ 所属］→［所属変更を確定］→ 板でアメリカ合衆国を選んで［所属を変更］
-//         → ［✦ 選択］で地図のアラスカ → 名前「アラスカ」・種別「管区」→［1867年10月18日の錨を上書き保存］
-//         → 1884 年 5 月 17 日「地区」・1912 年 8 月 24 日「準州」・1959 年 1 月 3 日「州」を、
-//           月日まで指定して動かし［〜に錨を作って保存］
-//         → ファイル → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、アラスカの錨の始まりと値が筋書きのとおり、
-//         アメリカ合衆国の下位領域が引き渡しの前日はオレゴンだけ・1867 年 10 月 18 日からオレゴンとアラスカ、
-//         アラスカの形が始まりのファイルと同じ、1866 年の姿が始まりのファイルと同じ、データ整合性チェックの食い違い 0。
+// 筋書きは `manual/samples/02-alaska/scenario.md`。
 
 import { expect, type Page } from '@playwright/test';
 
@@ -129,9 +110,6 @@ recordScenario(SAMPLE_ID, {
     const saveButton = page.getByTestId('save-button');
     const readout = page.getByTestId('center-lon-readout');
 
-    // 操作の名前（`label`）は動画の記録（`02-alaska.json`）に残り、見本のページ
-    // （`manual/samples/02-alaska/page.json`）の手順の時刻はそこから取る。
-
     // 1. 中心経度 0 度では、アラスカが地図の左の端（本体）と右の端（アリューシャン列島の西の島）に分かれる。
     ctx.mark('中心経度 0 度の姿');
     await ctx.pause(2500);
@@ -217,7 +195,6 @@ recordScenario(SAMPLE_ID, {
   verify: async (page, files) => {
     await expect(page.getByTestId('timeline-current')).toHaveText(whenText(STATEHOOD));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
-    // データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査）。
     expectSampleFileClean(report);
     // 地物は 3 つのまま。
     expect(saved.histories.map((h) => String(h.featureId)).sort()).toEqual([ALASKA, OREGON, USA].sort());
@@ -253,7 +230,6 @@ recordScenario(SAMPLE_ID, {
     // 1866 年は元のまま（年の姿が始まりのファイルと同じ）。
     expect(timeDigest(saved, BEFORE), `${whenText(BEFORE)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, BEFORE));
   },
-  // 通った回だけ、前後のファイルを manual/out/02-alaska.gimoza と 02-alaska-after.gimoza に写す。
   publish: (files) => {
     publishSampleFiles(files, SAMPLE_ID);
   },

@@ -1,11 +1,6 @@
 // マニュアルの見本 17「サウジアラビアとクウェートの中立地帯の分割（1969 年 12 月 18 日）」の録画（手本は `01-czechoslovakia.spec.ts`）。
 //
-// 録り直しは 2 行（下絵や `manual/samples/17-neutral-zone/sample.json`・`clicks.json` を替えた後も同じ。始まりの
-// ファイルは録るたびに生成器で作り直す）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/17-neutral-zone.spec.ts
-// 出力は `manual/dist/videos/17-neutral-zone.webm` と動画の記録 `17-neutral-zone.json`、前後のファイル
-// `manual/out/17-neutral-zone.gimoza` と `17-neutral-zone-after.gimoza`。サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 // 検査は、分割の後の面積（地球の上）と、切り口と協定の点のずれを標準出力に書く（見本のページに書く数）。
 //
 // 分断線の点: `clicks.json` の 52 点（海の中の点・協定の点 G・D-1〜D-48・西の端・面の外の点）を、
@@ -14,16 +9,7 @@
 // ちょうど 1 本横切り、外周の頂点から 100 m 以上離れていること（見本 09 の注釈）と、間の線が外周と交わらない
 // こと、クウェートの面に触れないことを、始まりのファイルに照らして確かめる。
 //
-// 筋書き（`manual/samples/17-neutral-zone/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを開き、1969 年を表示し、クウェートと中立地帯が入る縮尺にする（定義の
-//         「最大ズーム倍率」は 1000 倍）。鍵を開ける。
-//   録画: 1969 年に地図で中立地帯を選び、名前・種別・上位領域を見せる → 1969 年 12 月 18 日へ、中立地帯を分割して南の片を
-//         「分割地帯の南半分」にする（北の片が中立地帯として残る）→ クウェートと北の片を結ぶ（クウェートの値を
-//         引き継ぐ）→ 南の片に印を付け、所属変更で新しい上位領域「サウジアラビア」を作って入れる → 1969 年と
-//         1969 年 12 月 18 日を見比べる → ファイル → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、1969 年は始まりのファイルと同じ、1969 年 12 月 18 日はクウェートと南の片の
-//         2 つの面で、南の片はサウジアラビアの下、切り口を 2 つの面が共有し、協定の点のそばを通る、
-//         データ整合性チェックの食い違いが 0。
+// 筋書きは `manual/samples/17-neutral-zone/scenario.md`。
 
 
 import { expect } from '@playwright/test';
@@ -253,7 +239,6 @@ recordScenario(SAMPLE_ID, {
   verify: async (page, files) => {
     await expect(page.getByTestId('timeline-current')).toHaveText(whenText(SPLIT));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
-    // データ整合性チェックの食い違い 0 ほか。
     expectSampleFileClean(report);
     // サンプルの二つの面は協定による境界の成立日から。前日は両方未収録。
     for (const id of [KUWAIT, ZONE]) {
@@ -307,7 +292,7 @@ recordScenario(SAMPLE_ID, {
     }
     expect(seamDeviation, '切り口と協定の線のずれ（度）').toBeLessThan(CLICK_TOLERANCE_DEG);
     // 面積（地球上）: 1969 年の 2 つの和は 1969 年 12 月 18 日の 2 つの和と同じ。南側の部分と、クウェートが増えた
-    // 分は、生成器の担当が shapely で測った値（clicks.json の areaKm2Approx）とおおよそ一致する。
+    // 分は、生成器の側で shapely で測った値（clicks.json の areaKm2Approx）とおおよそ一致する。
     const kuwaitBefore = areaKm2(saved, BEFORE, kuwaitBeforeFeature);
     const zoneBefore = areaKm2(saved, BEFORE, zoneBeforeFeature);
     const kuwaitAfter = areaKm2(saved, SPLIT, kuwaitAfterFeature);

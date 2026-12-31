@@ -1,23 +1,9 @@
 // マニュアルの見本 05「ニューファンドランド（1927 年・1934 年・1949 年・2001 年）」の録画。型は
 // `01-czechoslovakia.spec.ts` を写した。
 //
-// 録り直しは 2 行（下絵や `manual/samples/05-newfoundland/sample.json` を替えた後も同じ。始まりのファイルは
-// 録るたびに生成器で作り直す）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/05-newfoundland.spec.ts
-// 見直し用の 2 秒おきの静止画も欲しければ、2 行目の前に `MANUAL_STILLS=1` を付ける。
-// 出力は `manual/dist/videos/05-newfoundland.webm` と、動画の記録 `05-newfoundland.json`、前後のファイル
-// `manual/out/05-newfoundland.gimoza` と `05-newfoundland-after.gimoza`。サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 //
-// 筋書き（`manual/samples/05-newfoundland/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを作って開き、1927 年を表示し、地図をニューファンドランドに寄せてから
-//         ノバスコシアまで入るように 1 段引く。鍵を開ける。
-//   録画: 1927 年に地図でラブラドールを押し、島と一緒に 1 つの面が選ばれることと、名前・種別・上位領域を見せる
-//         → 1934 年 2 月 16 日に種別を「委員会統治」に → 1949 年 3 月 31 日に印を付け、所属変更でカナダの下へ
-//           （帰属）、種別を「州」に → 2001 年 12 月 6 日に名前を「ニューファンドランド・ラブラドール」に
-//         → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、錨の始まりと歴上点ごとの名前・種別・所属と、形が変わっていないことを
-//         確かめる。
+// 筋書きは `manual/samples/05-newfoundland/scenario.md`。
 
 import { expect } from '@playwright/test';
 
@@ -177,7 +163,6 @@ recordScenario(SAMPLE_ID, {
   verify: async (page, files) => {
     await expect(page.getByTestId('timeline-current')).toHaveText(whenText(RENAMED));
     const { report, saved, pristine } = readSavedSample(files, SAMPLE_ID);
-    // データ整合性チェックの食い違い 0（ほか、アプリが開くときと同じ順の検査）。
     expectSampleFileClean(report);
     // 地物は 3 つのまま。
     expect(saved.histories).toHaveLength(3);
@@ -210,7 +195,6 @@ recordScenario(SAMPLE_ID, {
       expect(shapeDigest(saved, at), `${whenText(at)}の形が始まりのファイルと同じ`).toBe(shapeDigest(pristine, Y1927));
     }
   },
-  // 通った回だけ、前後のファイルを manual/out/05-newfoundland.gimoza と 05-newfoundland-after.gimoza に写す。
   publish: (files) => {
     publishSampleFiles(files, SAMPLE_ID);
   },

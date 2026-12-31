@@ -1,18 +1,5 @@
-// BUGHUNT R1 — e2e exploration (discovery-only). Drives the REAL built Electron
-// composite "like a user": mode/tool switching, face add/edit/split/merge, time
-// move, undo/redo, pan/zoom, save/load reachability. Each step screenshots into
-// screenshots/__bughunt__/r1-*.png and records console / data-* state.
-//
-// STRICT GATE: any console.error, React warning, unhandled rejection, or NaN
-// observed in the live data-* hooks is captured as a finding (the test does NOT
-// crash on them — it records them so the human review sees every anomaly).
-//
-// INVARIANTS asserted after each op (recorded, not crashed):
-//   - 座標に NaN/Infinity 無し (data-pan-x/y, data-zoom)
-//   - 選択が常に有効 (active-feature id, when present, is a real committed id)
-//   - undo/redo markers track history availability
-// This spec is exploratory: it logs anomalies via console.log("BUGHUNT:...") so
-// the runner can scrape them; assertions are intentionally lenient.
+// 不具合を探す探索。鍵と道具の切り替え、面の追加・編集・分割・結合、時刻の移動、取り消しとやり直し、地図の移動と
+// 拡大を、画面の操作だけで通す。異常は失敗にせず、記録して続ける（explore-probes.ts）。
 
 
 import { test, expect } from '@playwright/test';
@@ -49,8 +36,7 @@ test.describe('BUGHUNT R1 — user-like exploration of the live composite', () =
       const cy = b.y + b.height / 2;
 
       // --- Lock / tool switching round-trip ---------------------------------------
-      // 増分 5b: 「追加モード」「編集モード」のボタンは無くなり、鍵 1 個＋道具の 1 段に
-      // なった。往復するのは **鍵**（閉じる ⇄ 開ける）と **道具**（描く ⇄ 直す）である。
+      // 往復するのは鍵（閉じる ⇄ 開ける）と道具（描く ⇄ 直す）。
       await leaveViewMode(page);
       await shot(page, 'tools-unlocked');
       for (const t of ['tool-add.point', 'tool-add.line', 'tool-add.area']) {
@@ -97,10 +83,6 @@ test.describe('BUGHUNT R1 — user-like exploration of the live composite', () =
       if (childId === parentId) {
         record('child-id-collide', `child id == parent id (${childId})`);
       }
-
-      // --- Diagnostics panel: feature count invariant ----------------------------
-      // Open via menu command would need the menubar; read the hook if present.
-      // (Best-effort; not all builds expose the menu in offscreen mode.)
 
       // --- Time move forward / backward (FR-68) ----------------------------------
       // Leave any armed tool first so the transient input overlay does not eat the
@@ -186,12 +168,8 @@ test.describe('BUGHUNT R1 — user-like exploration of the live composite', () =
       await checkCamera(page, 'after-redo');
 
       // --- Split (knife) a face: full live flow ----------------------------------
-      //
-      // **先に全体表示へ戻す**（増分 3 の手直し A6 で分かったこと）。上のパンでカメラが
-      // 南へ 90px ぶん動いており、そのままだと **地図セルの上のほうが緯度 90 度より北**に
-      // なる。北極の上には場所が無いので、追加の道具はそこへ打った頂点を断る
-      //（`docs/現状.md` の緯度の検査）。断られると頂点が 4 つそろわず、この先の分割が
-      // 始められない ―― 探索したいのは分割であってカメラではないので、視点を戻してから描く。
+      // 先に全体表示へ戻す。上の移動でカメラが南へ 90px ぶん動いており、そのままだと地図の上のほうが緯度 90 度より北に
+      // なる。そこへ打った頂点は断られる（`docs/現状.md` の緯度の検査）ので、頂点が 4 つそろわず、分割を始められない。
       await page.keyboard.press('Control+Home');
       await page.waitForTimeout(200);
 
@@ -215,16 +193,12 @@ test.describe('BUGHUNT R1 — user-like exploration of the live composite', () =
           const confirm = page.getByTestId('knife-confirm-cut');
           if (await confirm.isVisible().catch(() => false)) {
             await confirm.click();
-            // n-way chooser (commit 01ed1d6): a 2-point cut yields 2 pieces →
-            // knife-choose-0 / knife-choose-1. Pick piece 0, confirm the inheritor,
-            // then author the shared U23 default via add-save so the modal (and its
-            // input-blocking backdrop) is guaranteed to close before the next step.
+            // 2 点の切り口は 2 片になる（knife-choose-0 / knife-choose-1）。片 0 を選んで継承先を確定し、add-save で
+            // 保存まで進めて、ダイアログと背面の覆いを次の手順の前に必ず閉じる。
             const choose0 = page.getByTestId('knife-choose-0');
-            // **分割の確定は 1 コマ描いてから走る**（増分 7 の F: 進行表示のため
-            // `useDeferredCommit` を結線した）。押した直後はまだ継承先の板が出ていないので、
-            // ここで「今見えるか」だけを見ると板を素通りし、あとから出た板の背面の覆い
-            // （`knife-backdrop`）が次の道具のボタンを塞ぐ。出るまで待つ（断られた・競合で
-            // 止まった場合は出ないので、時間切れでそのまま先へ進む）。
+            // 分割の確定は 1 コマ描いてから走る（進行表示のため）。押した直後はまだ継承先のダイアログが出ていないので、
+            // 「今見えるか」だけを見ると素通りし、あとから出たダイアログの背面の覆い（`knife-backdrop`）が次の道具の
+            // ボタンを塞ぐ。出るまで待つ（断られた・競合で止まった場合は出ないので、時間切れでそのまま先へ進む）。
             await choose0.waitFor({ state: 'visible', timeout: 15_000 }).catch(() => undefined);
             if (await choose0.isVisible().catch(() => false)) {
               await choose0.click();
@@ -252,8 +226,7 @@ test.describe('BUGHUNT R1 — user-like exploration of the live composite', () =
       await activeFeature(page);
 
       // --- Merge tool reachability ----------------------------------------------
-      // 鍵を開けるだけでよい（冪等）。増分 5b で道具は 1 段に並んだままになったので、
-      // 押し直して表示専用へ戻り、道具が消えたように見える事故はもう起きない。
+      // 鍵を開けるだけでよい（冪等）。
       await leaveViewMode(page);
       const mergeBtn = page.getByTestId('tool-edit.merge');
       if (await mergeBtn.isVisible()) {

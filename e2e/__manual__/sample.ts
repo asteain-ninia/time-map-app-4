@@ -1,6 +1,6 @@
 // マニュアルの見本のファイルを扱う部品。**録画の外（`prepare` と `verify`）だけで使う**。
 //
-// 次の見本の班へ（手本は `01-czechoslovakia.spec.ts`）:
+// 使い方（手本は `01-czechoslovakia.spec.ts`）:
 //   - 準備: `openSample(page, files, { sampleId, year, frame })` 1 つで、見本の始まりのファイルを作り、
 //     一時の置き場へ写して開き、年を合わせ、地図をその地物に寄せる。始まりのファイルは**毎回作り直す**
 //     （`npm run manual:sample` と同じ生成器を `--out` で一時の置き場へ向ける）。`manual/out/` の古い

@@ -1,27 +1,13 @@
 // マニュアルの見本 23「ハンス島の係争（1999 年）と分割（2022 年）」の録画（手本は `01-czechoslovakia.spec.ts`）。
 //
-// 録り直しは 2 行（下絵や `manual/samples/23-hans-island/sample.json` を替えた後も同じ。始まりのファイルは
-// 録るたびに生成器で作り直す）:
-//   npm run build
-//   npm run e2e:manual -- e2e/__manual__/23-hans-island.spec.ts
-// 見直し用の 2 秒おきの静止画も欲しければ、2 行目の前に `MANUAL_STILLS=1` を付ける。
-// 出力は `manual/dist/videos/23-hans-island.webm` と動画の記録 `23-hans-island.json`、前後のファイル
-// `manual/out/23-hans-island.gimoza` と `23-hans-island-after.gimoza`。サイトは続けて `npm run manual:site`。
+// 録り直しの手順と出力の置き場は `01-czechoslovakia.spec.ts` と同じ（名前だけが違う）。
 // 検査は、島と西の片の地球の上の面積を標準出力に書く（見本のページに書く数）。
 //
 // 係争地の書き方の型のうち、この見本が見せるのは 2 つ:
 //   - どちらも治めていない係争地を、どの上位領域にも入れず、最上位に置く（1999〜2021 年）。
 //   - 決着を時間で書く（2022 年に分割し、片を所属変更で両側の下へ移し、種別から「係争地」を外す）。
 //
-// 筋書き（`manual/samples/23-hans-island/scenario.md`）:
-//   準備（録画の外）: 始まりのファイルを作って開き（定義の zoomMax で「最大ズーム倍率」は 10000）、1999 年を表示し、
-//         地図を島に寄せ、鍵を開ける。
-//   録画: 縮小して海峡を見せ、島まで寄り直す → 地図で島を選び、名前・種別・上位領域・作業メモ → 2022 年へ →
-//         ［✂ 分割］で島を選び、5 点で切って［分断線を確定］→ 東の片が引き継ぐのを見せて［引き継ぎ先を確定］→ 西の片の
-//         名前と種別を入れて［保存］→ 西の片に印を付け、［⇄ 所属］で所属変更、カナダの下へ → 東の片に印を付け、
-//         デンマーク王国の下へ → ［✦ 選択］で東の片の名前と種別を書き換えて保存 → 2021 年と 2022 年を見比べる
-//         → ファイル → 名前を付けて保存。
-//   検査（録画の後）: 保存したファイルを読み直し、筋書きの「保存したファイルで確かめること」の 7 つ。
+// 筋書きは `manual/samples/23-hans-island/scenario.md`。
 
 import { expect } from '@playwright/test';
 
@@ -342,7 +328,6 @@ recordScenario(SAMPLE_ID, {
       expect(timeDigest(saved, year), `${whenText(year)}の姿が始まりのファイルと同じ`).toBe(timeDigest(pristine, year));
     }
   },
-  // 通った回だけ、前後のファイルを manual/out/23-hans-island.gimoza と 23-hans-island-after.gimoza に写す。
   publish: (files) => {
     publishSampleFiles(files, SAMPLE_ID);
   },
