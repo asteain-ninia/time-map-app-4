@@ -14,7 +14,16 @@ import type { FeatureId, VertexId } from '../../domain/ids';
 import type { WorldCoordinate } from '../../domain/coordinate';
 import { buildReverseIndex, createSharedVertexState } from '../../domain/shared-vertex';
 import { getVertex } from '../../domain/vertex';
-import { HIT_KIND, vertexHit, type HitResult } from '../../domain/selection';
+import {
+  HIT_KIND,
+  replaceVertices,
+  toggleVertex,
+  vertexHit,
+  withVertexSet,
+  withoutVertexSet,
+  type HitResult,
+  type SelectionState,
+} from '../../domain/selection';
 import type { ScreenPoint } from '../../render';
 
 import { exceedsDragThreshold } from './dispatch';
@@ -46,6 +55,11 @@ export interface VertexCandidateState {
    * 見る」で展開する。同じ座標に多くの頂点があると拡大しても絞り込めないため、すべて選べるようにする。
    */
   readonly rows: readonly VertexCandidateRow[];
+  /**
+   * Shift を押しながら押して出した一覧なら、押す前の頂点の選択。一覧から選んだ頂点は、この選択に対して
+   * 足すか外す（{@link selectionAfterListPick}）。
+   */
+  readonly shiftBase?: VertexSelectionView;
 }
 
 export type VertexCandidateListener = (state: VertexCandidateState | null) => void;
@@ -234,6 +248,7 @@ export function buildCandidateState(
   found: readonly DescribedVertexCandidate[],
   activeFeature: FeatureId | null,
   nameOf: (featureId: FeatureId) => string,
+  shiftBase?: VertexSelectionView,
 ): VertexCandidateState | null {
   if (found.length < VERTEX_CANDIDATE_MIN) return null;
   // 地物名は地物ごとに 1 回だけ取得する。世界全体表示では数百行になり得るためである。
@@ -250,12 +265,34 @@ export function buildCandidateState(
     x: at.x,
     y: at.y,
     rows: found.map((c) => buildCandidateRow(c, activeFeature, cachedNameOf)),
+    ...(shiftBase === undefined ? {} : { shiftBase }),
   };
 }
 
 export interface VertexSelectionView {
   readonly vertexIds: ReadonlySet<VertexId>;
   readonly vertexOwner: FeatureId | null;
+}
+
+/**
+ * 一覧から頂点を選んだあとの選択。
+ *
+ * Shift を押して出した一覧（`shiftBase` がある）なら、押す前の選択に対して、選んだ頂点を足すか外す
+ * （FR-80）。押したときに最寄りの頂点へ効いた加除は残さない。残すと、一覧で別の頂点を選んでも最寄りの
+ * 頂点が選ばれたままになる。Shift 無しなら、選んだ頂点だけの選択にする。
+ */
+export function selectionAfterListPick(
+  selection: SelectionState,
+  featureId: FeatureId,
+  vertexId: VertexId,
+  shiftBase: VertexSelectionView | undefined,
+): SelectionState {
+  if (shiftBase === undefined) return replaceVertices(selection, featureId, new Set([vertexId]));
+  const before =
+    shiftBase.vertexOwner === null
+      ? withoutVertexSet(selection)
+      : withVertexSet(selection, shiftBase.vertexOwner, shiftBase.vertexIds);
+  return toggleVertex(before, featureId, vertexId);
 }
 
 /** 一覧から選んだ頂点の印（1 回限り有効）。 */
@@ -398,8 +435,11 @@ export interface VertexCandidateGestureOptions {
  * ポインターと同じ ID の移動・解放・取り消しだけを受ける。保留の間に別のポインターが押されても、先のものを保つ。
  */
 export interface VertexCandidateGesture {
-  /** 押すたびに、まず一覧を閉じる。左ボタンのときだけ候補を保留する。 */
-  press(point: ScreenPoint, leftButton: boolean, pointerId: number): void;
+  /**
+   * 押すたびに、まず一覧を閉じる。左ボタンのときだけ候補を保留する。`shiftBase` は、Shift を押しながら
+   * 押したときの、押す前の頂点の選択。
+   */
+  press(point: ScreenPoint, leftButton: boolean, pointerId: number, shiftBase?: VertexSelectionView): void;
   move(point: ScreenPoint, pointerId: number): void;
   /** 解放を処理する。移動せずに離したときだけ、候補が 2 つ以上あれば一覧を表示する。 */
   release(point: ScreenPoint, pointerId: number): void;
@@ -423,7 +463,7 @@ export function createVertexCandidateGesture(
   } | null = null;
   let dragged = false;
   return {
-    press(point, leftButton, pointerId) {
+    press(point, leftButton, pointerId, shiftBase) {
       store.clear();
       // 別のポインターの保留が有効な間は上書きしない。先に押したポインターを優先する。
       if (pending !== null && pending.pointerId !== pointerId) return;
@@ -436,7 +476,7 @@ export function createVertexCandidateGesture(
       pending = {
         at: point,
         pointerId,
-        state: buildCandidateState(point, found, options.activeFeature(), options.nameOf),
+        state: buildCandidateState(point, found, options.activeFeature(), options.nameOf, shiftBase),
       };
     },
     move(point, pointerId) {

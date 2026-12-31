@@ -185,7 +185,7 @@ import { startAppSettingsSync, type AppSettingsPrefsPort, type AppSettingsSync }
 import { DepthOptions } from './map/DepthOptions';
 import { MapViewControls } from './map/MapViewControls';
 import { VertexCandidateList } from './map/VertexCandidateList';
-import { VertexCandidateStore } from './map/vertex-candidates';
+import { VertexCandidateStore, type VertexSelectionView } from './map/vertex-candidates';
 import { HandleCapNotice } from './map/HandleCapNotice';
 import './map/grid-toggle.css';
 import { buildForest, leafDescendantIds } from '../domain/hierarchy/forest';
@@ -436,7 +436,9 @@ export function App(): JSX.Element {
   vertexCandidateStoreRef.current ??= new VertexCandidateStore();
   const vertexCandidateStore = vertexCandidateStoreRef.current;
   /** 候補一覧から選んだ頂点を選択にする（マウント後に結線される late-bound）。 */
-  const selectVertexRef = useRef<((featureId: FeatureId, vertexId: VertexId) => void) | null>(
+  const selectVertexRef = useRef<
+    ((featureId: FeatureId, vertexId: VertexId, shiftBase?: VertexSelectionView) => void) | null
+  >(
     null,
   );
 
@@ -2225,7 +2227,7 @@ export function App(): JSX.Element {
             {/* 同 #12。押した位置の掴める距離に頂点が 2 つ以上あるときだけ出る一時部品。 */}
             <VertexCandidateList
               store={vertexCandidateStore}
-              onPick={(featureId, vertexId) => selectVertexRef.current?.(featureId, vertexId)}
+              onPick={(featureId, vertexId, shiftBase) => selectVertexRef.current?.(featureId, vertexId, shiftBase)}
               onOpenChange={popoverOpenChange('vertex-candidates')}
             />
             {/* 頂点のハンドルが上限のせいで出ていないとき、理由と［拡大］をオプションバーに出す。 */}
