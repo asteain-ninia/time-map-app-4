@@ -10,11 +10,11 @@
 // （形を変えない頂点の部品。B368）。`vertexMovesFrom` は競合解決の削りが戻した頂点の判定（B310）に残る。
 
 import { describe, expect, it } from 'vitest';
+import { vertexAt as v } from '../../test-support/geometry-inputs';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
 import { createBasicAttributes, createColorInfo } from '../attributes';
-import { createCoordinate } from '../coordinate';
 import { createLeafFeature, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
 import { CAL, DEFAULT_BASEMAP, DEFAULT_SETTINGS, DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
@@ -22,14 +22,13 @@ import { checkConsistency, INCONSISTENCY } from '../persistence/consistency';
 import type { DomainProject, FeatureHistory } from '../persistence/index';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { createVertex, createVertexStore, type Vertex } from '../vertex';
+import { createVertexStore, type Vertex } from '../vertex';
 import { applyEdgeInsertToHistories, insertVertexIntoAreaEdge } from './shared-edge-insert';
 import { vertexMovesFrom } from './edge-insert-guards';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 const T0 = timePointYear(0);
 const vid = (s: string): VertexId => asVertexId(s);
-const v = (id: string, lon: number, lat: number): Vertex => createVertex(vid(id), createCoordinate(lon, lat));
 
 const leaf = (id: string, ringIds: readonly string[]): Feature =>
   createLeafFeature(

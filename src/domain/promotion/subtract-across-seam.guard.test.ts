@@ -18,7 +18,7 @@ vi.mock('../geo/index', async (importOriginal) => {
   const real = await importOriginal<typeof import('../geo/index')>();
   return {
     ...real,
-    // 複製しない（直す前と同じ）。
+    // 複製しない形に差し替える。
     replicateAcrossSeam: (clip: unknown) => clip,
   };
 });
