@@ -982,6 +982,8 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
 
   const commitEdit = useLatestHandler(
     (featureId: FeatureId, field: 'name' | 'kindLabel', value: string): void => {
+      // 読み込み中は確定を断るだけにし、入力中の内容と焦点を保つ。
+      if (store.getState().refuseEditDuringLoad()) return;
       const unchanged = value === editingRef.current?.initialValue;
       setEditing(null);
       if (!editable) {

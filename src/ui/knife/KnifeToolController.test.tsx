@@ -183,7 +183,7 @@ function mountKnife(
   const featureAtPoint: FeatureAtPoint = (p) =>
     p.lon >= 0 && p.lon <= 10 && p.lat >= 0 && p.lat <= 10 ? TARGET_ID : null;
 
-    // 確定欄はオプションバーに出るので、帯を一緒に載せないと［分断線を確定］が DOM に現れない。
+  // 確定欄はオプションバーに出るので、帯を一緒に載せないと［分断線を確定］が DOM に現れない。
   const optionBar = new OptionBarStore();
   // 非継承側の素性は右パネルで受ける（設計書 §B.5 台帳 #9 / §C.2 27）ので AddDraftForm も載せる。
   // 載せないと、実機には無い「入力の口が無い局面」を固定してしまう。
@@ -2191,7 +2191,7 @@ describe('飛び地の行き先（B69）', () => {
     expect(h.startProcess).toHaveBeenCalledTimes(1);
     const { snapshot } = h.startProcess.mock.calls[0]![0] as EditProposal<SplitEditProposal>;
     const cites = (rings: LeafFeature['shape']['rings'], id: string) => rings.some(({ vertexIds }) => vertexIds.includes(asVertexId(id)));
-    // 結合された島はmasterの側に残り、離れた島だけを移す。
+    // 結合された島と刃に触れる島は新しい地物の側に残り、離れた島も選んだとおり新しい地物へ移る。
     for (const id of ['iv-1-0','iv-2-1','iv-4-0']) {
       expect(cites(snapshot.inheritorShape.rings,id)).toBe(false);
       expect(cites(snapshot.newFeatures[0]!.shape.rings,id)).toBe(true);
