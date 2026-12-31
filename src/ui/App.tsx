@@ -2498,6 +2498,7 @@ export function App(): JSX.Element {
             <KnifeToolController<DomainRoot>
               store={store}
               optionBar={optionBarStore}
+              statusMessages={statusMessageStore}
               startProcess={knifeBootstrap.startProcess}
               carveEndNotice={carveEndNoticeOf}
               ids={knifeBootstrap.ids}
