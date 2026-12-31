@@ -10,7 +10,7 @@ import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, withEntrySnapshot } from '../../domain/anchor-series';
 import { parentExisting } from '../../domain/affiliation/decision';
 import { buildAffiliationProposalForTargets } from '../../domain/affiliation/proposal';
-import { createBasicAttributes, createColorInfo, withName, type ColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, withName, type ColorInfo, type FeatureColorInfo } from '../../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../../domain/consistency/index';
 import { toAffiliationEditProposal } from '../../domain/editing/apply-affiliation-proposal';
 import {
@@ -320,7 +320,7 @@ describe('B303: 直轄領の名前は、上位領域の後の年の改名に付�
 describe('直轄領の色は、上位領域の色に付いて行く（所有者の答え 2026-12-11）', () => {
   const RED = createColorInfo(false, '#aa0000', '#bb0000', '#cc0000');
   const BLUE = createColorInfo(false, '#0000aa', '#0000bb', '#0000cc');
-  const ddColor = (root: DomainProject, year: number): ColorInfo | undefined =>
+  const ddColor = (root: DomainProject, year: number): FeatureColorInfo | undefined =>
     recordedFeaturesAt(root, year).find((f) => isDirectDomainLeaf(f) && f.parentId === P)?.color;
   function recolorAt(root: DomainRoot, id: FeatureId, year: number, color: ColorInfo): DomainRoot {
     const f = recordedFeaturesAt(root, year).find((x) => x.id === id)!;

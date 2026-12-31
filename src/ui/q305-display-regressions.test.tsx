@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { createCommandResult } from '../domain/command/result';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { createLineFeature, withAttributes } from '../domain/feature';
@@ -71,7 +71,7 @@ describe('B1295 錨の差分に出す親の名前は、その錨の年のもの'
   });
 });
 
-const color = createColorInfo(true, '#102030', '#405060','#708090');
+const color = pointLineColorOf(createColorInfo(true, '#102030', '#405060','#708090'));
 const a = createVertex(asVertexId('a'), {lon: 179, lat:2});
 const b = createVertex(asVertexId('b'), {lon:-179,lat:4});
 const line = createLineFeature(fid('L'),createBasicAttributes('同名',0,1),color,[a.id,b.id]);

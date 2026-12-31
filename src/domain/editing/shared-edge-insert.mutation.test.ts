@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createLeafFeature, createLineFeature, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type VertexId } from '../ids';
@@ -74,7 +74,7 @@ const mintFrom = (prefix: string): (() => VertexId) => {
 describe('unmovingVerticesAt: 動かない頂点だけを、効いている年のものを先に集める', () => {
   it('年で動く頂点と線情報の頂点は入れず、同じ場所に居続ける頂点は入れる', () => {
     const a = simpleLeaf('A', ['a', 'b', 'c']);
-    const line = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 100), COLOR, [vid('z'), vid('y')]);
+    const line = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 100), pointLineColorOf(COLOR), [vid('z'), vid('y')]);
     const histories = [
       history(
         'A',
@@ -349,7 +349,7 @@ describe('applyEdgeInsertToHistories: 押した地物が一周の輪のときの
 
   it('一周の輪が辺を持たなければ、採番があっても普通の輪の長い辺は割らない', () => {
     const q = simpleLeaf('Q', ['a', 'b', 'q1', 'q0']);
-    const line = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 100), COLOR, [vid('a'), vid('b')]);
+    const line = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 100), pointLineColorOf(COLOR), [vid('a'), vid('b')]);
     const s = simpleLeaf('S', ['b', 'a'], true);
     const histories = [
       history('Q', [{ year: 0, vertices: [v('a', 0, 60), v('b', -170, 60), v('q1', -170, 40), v('q0', 0, 40)] }], q),
@@ -597,7 +597,7 @@ describe('shareSplitVertices: 変わった面の割った点だけを配る', ()
     const p0 = simpleLeaf('P', ['w', 't', 'e', 'ne', 'nw']);
     const p1 = simpleLeaf('P', ['w', 't', 's', 'e', 'ne', 'nw']);
     const b = simpleLeaf('B', ['w', 'sw', 'se', 'e']);
-    const line = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 100), COLOR, [vid('s'), vid('u')]);
+    const line = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 100), pointLineColorOf(COLOR), [vid('s'), vid('u')]);
     const pv = [v('w', -5, 5), v('t', -2.5, 5), v('e', 5, 5), v('ne', 5, 15), v('nw', -5, 15)];
     const before = [
       history('P', [{ year: 1000, vertices: pv }], p0),

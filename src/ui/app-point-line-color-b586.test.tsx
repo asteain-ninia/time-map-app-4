@@ -6,7 +6,7 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { createLineFeature, createPointFeature } from '../domain/feature';
 import { asVertexId } from '../domain/ids';
@@ -31,8 +31,8 @@ const V = [asVertexId('v0'), asVertexId('v1')] as const;
 const VERTICES = [createVertex(V[0], { lon: 0, lat: 0 }), createVertex(V[1], { lon: 5, lat: 5 })];
 const FACE = leafTile('x', 10, 10, 10, 10);
 const RECORDS = {
-  点情報: { feature: createPointFeature(fid('x'), createBasicAttributes('甲', 0, 0), COLOR, V[0]), vertices: VERTICES.slice(0, 1) },
-  線情報: { feature: createLineFeature(fid('x'), createBasicAttributes('甲', 0, 0), COLOR, V), vertices: VERTICES },
+  点情報: { feature: createPointFeature(fid('x'), createBasicAttributes('甲', 0, 0), pointLineColorOf(COLOR), V[0]), vertices: VERTICES.slice(0, 1) },
+  線情報: { feature: createLineFeature(fid('x'), createBasicAttributes('甲', 0, 0), pointLineColorOf(COLOR), V), vertices: VERTICES },
   面情報: { feature: withName(FACE.feature, '甲'), vertices: FACE.vertices },
 } as const;
 

@@ -10,7 +10,7 @@ import { settleVacatedAggregates } from '../domain/affiliation/vacated-aggregate
 import { withAutoColorEnabled } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
 import { aggregate, fid, history, leafTile, type EntrySpec } from '../domain/deletion/fixtures';
-import { createLeafFeature, FEATURE_KIND, withParentId, isAreaFeature, type Feature, type AggregateFeature } from '../domain/feature';
+import { createLeafFeature, FEATURE_KIND, withParentId, isAreaFeature, type Feature, type AggregateFeature, withColor } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency, neverExistingRecords } from '../domain/persistence/consistency';
 import { CAL } from '../domain/persistence/fixtures';
@@ -81,7 +81,7 @@ function world(shell: Shell, year: number, near: Tile, others: readonly History[
             ...e.anchor,
             snapshot: {
               ...e.anchor.snapshot,
-              features: e.anchor.snapshot.features.map((f) => ({ ...f, color: withAutoColorEnabled(f.color, false) })),
+              features: e.anchor.snapshot.features.map((f) => withColor(f, withAutoColorEnabled(f.color, false))),
             },
           },
         })),

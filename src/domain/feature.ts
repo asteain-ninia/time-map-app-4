@@ -8,7 +8,15 @@
 // - 頂点は id で指し、座標は持たない。
 
 import { assertNever } from './assert-never';
-import type { BasicAttributes, ColorInfo } from './attributes';
+import {
+  pointLineColorOf,
+  type BasicAttributes,
+  type Color,
+  type ColorInfo,
+  type CommonColorInfo,
+  type FeatureColorInfo,
+  type PointLineColorInfo,
+} from './attributes';
 import { idToString, type FeatureId, type VertexId } from './ids';
 import type { Shape } from './ring';
 import { pointAppearanceFields, type PointAppearance, type PointIcon, type PointSize } from './point-appearance';
@@ -28,7 +36,7 @@ export type FeatureKind = (typeof FEATURE_KIND)[keyof typeof FEATURE_KIND];
 export interface FeatureCommon {
   readonly id: FeatureId;
   readonly attributes: BasicAttributes;
-  readonly color: ColorInfo;
+  readonly color: FeatureColorInfo;
   /** 種別ラベル。表示だけに使う。 */
   readonly kindLabel?: string;
   /**
@@ -45,6 +53,7 @@ export interface FeatureCommon {
 
 /** 面（末端地物・集約地物）だけが持つ欄。 */
 export interface AreaCommon extends FeatureCommon {
+  readonly color: ColorInfo;
   /** 上位領域。無ければ最上位。 */
   readonly parentId?: FeatureId;
   /**
@@ -90,11 +99,13 @@ type NoPointFields = { readonly [K in keyof PointAppearance]?: never };
 
 export interface PointFeature extends FeatureCommon, NoAreaFields, PointAppearance {
   readonly kind: typeof FEATURE_KIND.Point;
+  readonly color: PointLineColorInfo;
   readonly vertexId: VertexId;
 }
 
 export interface LineFeature extends FeatureCommon, NoAreaFields, NoPointFields {
   readonly kind: typeof FEATURE_KIND.Line;
+  readonly color: PointLineColorInfo;
   readonly vertexIds: readonly VertexId[];
 }
 
@@ -188,12 +199,12 @@ function normalizeShortLabel(label: string | undefined): string | undefined {
   return trimmed.length === 0 ? undefined : trimmed;
 }
 
-function buildCommon(
+function buildCommon<C extends FeatureColorInfo>(
   id: FeatureId,
   attributes: BasicAttributes,
-  color: ColorInfo,
+  color: C,
   optional: OptionalCommonFields,
-): FeatureCommon {
+): FeatureCommon & { readonly color: C } {
   const kindLabel = normalizeKindLabel(optional.kindLabel);
   const detailDocument = normalizeDetailDocument(optional.detailDocument);
   const referenceName = normalizeReferenceName(optional.referenceName);
@@ -250,7 +261,10 @@ export function commonOptionalOf(feature: AreaFeature): OptionalAreaFields {
   return out;
 }
 
-/** 新しく作る地物の名前・年代・色・種別ラベル。上位領域は、ツールごとに決め方が違うので含めない。 */
+/**
+ * 新しく作る地物の名前・年代・色・種別ラベル。上位領域は、ツールごとに決め方が違うので含めない。
+ * 点情報と線情報を作るときは、色から境界色を除く。
+ */
 export interface NewFeatureProperties {
   readonly attributes: BasicAttributes;
   readonly color: ColorInfo;
@@ -315,7 +329,7 @@ function withDirectDomainUserMark<F extends Feature>(
 export function createPointFeature(
   id: FeatureId,
   attributes: BasicAttributes,
-  color: ColorInfo,
+  color: PointLineColorInfo,
   vertexId: VertexId,
   optional: OptionalPointFields = {},
 ): PointFeature {
@@ -325,7 +339,7 @@ export function createPointFeature(
 export function createLineFeature(
   id: FeatureId,
   attributes: BasicAttributes,
-  color: ColorInfo,
+  color: PointLineColorInfo,
   vertexIds: readonly VertexId[],
   optional: OptionalCommonFields = {},
 ): LineFeature {
@@ -482,8 +496,23 @@ export function withAttributes<F extends Feature>(
   return { ...feature, attributes };
 }
 
-export function withColor<F extends Feature>(feature: F, color: ColorInfo): F {
+/** 色を替える。種類の決まらない地物に面情報の色を入れるときは、{@link withColorValues} を使う。 */
+export function withColor<F extends Feature>(feature: F, color: F['color']): F {
   return { ...feature, color };
+}
+
+/**
+ * 入力欄などの値から、色を作り直す。境界色を使うのは面情報だけで、`values` に無ければ、いまの
+ * 境界色を残す。
+ */
+export function withColorValues(
+  feature: Feature,
+  values: CommonColorInfo & { readonly borderColor?: Color | undefined },
+): Feature {
+  const common = pointLineColorOf(values);
+  return isAreaFeature(feature)
+    ? withColor(feature, { ...common, borderColor: values.borderColor ?? feature.color.borderColor })
+    : withColor(feature, common);
 }
 
 export function withPointVertexId(feature: PointFeature, vertexId: VertexId): PointFeature {

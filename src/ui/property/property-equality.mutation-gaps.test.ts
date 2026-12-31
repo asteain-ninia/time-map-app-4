@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createAnchorSnapshot } from '../../domain/anchor';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import {
   createLeafFeature,
   createPointFeature,
@@ -67,7 +67,7 @@ describe('shapeChanged — 同じ骨組みは変化なし、骨組みだけの�
   });
 
   it('頂点の体が片方の錨にだけ無ければ変化、両方に無ければ変化なし', () => {
-    const point = createPointFeature(asFeatureId('p'), attrs, color, v1);
+    const point = createPointFeature(asFeatureId('p'), attrs, pointLineColorOf(color), v1);
     const withBody = createAnchorSnapshot(
       [],
       createVertexStore([createVertex(v1, { lon: 1, lat: 2 })]),

@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry, resolveAt } from '../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { PROCESS_STATUS, createEditProposal, type ProcessResult } from '../domain/consistency/index';
 import type { FeatureSnapshot } from '../domain/editing/edit-flow';
 import { createLineFeature, type Feature } from '../domain/feature';
@@ -34,7 +34,7 @@ const line = (name: string, list: readonly Corner[]) => ({
   feature: createLineFeature(
     asFeatureId(name),
     createBasicAttributes(name, 0, 9999),
-    COLOR,
+    pointLineColorOf(COLOR),
     list.map(([id]) => asVertexId(id)),
   ),
   vertices: list.map(([id, lon, lat]) => createVertex(asVertexId(id), { lon, lat })),

@@ -13,7 +13,7 @@ import { createCoordinate } from '../../domain/coordinate';
 import type { DomainProject } from '../../domain/persistence/index';
 import { pointFeature, squareLeaf, singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
 import { createLeafFeature, createLineFeature } from '../../domain/feature';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createShape, createTerritoryRing } from '../../domain/ring';
 import { unwrapLonSequence } from '../../domain/geo/longitude';
 import { unwrapRingClosed } from '../../domain/geo/seam';
@@ -399,7 +399,7 @@ describe('buildEditPreviewPrimitives (Fix C #4 — seam-crossing preview outline
     const line = createLineFeature(
       asFeatureId('seam-line'),
       createBasicAttributes('日付変更線', 0, 50),
-      createColorInfo(true, '#abcdef', '#fedcba', '#012345'),
+      pointLineColorOf(createColorInfo(true, '#abcdef', '#fedcba', '#012345')),
       [va.id, vb.id],
     );
     const store = createVertexStore([va, vb]);
@@ -421,7 +421,7 @@ describe('buildEditPreviewPrimitives (Fix C #4 — seam-crossing preview outline
     const line = createLineFeature(
       asFeatureId('plain-line'),
       createBasicAttributes('線', 0, 50),
-      createColorInfo(true, '#abcdef', '#fedcba', '#012345'),
+      pointLineColorOf(createColorInfo(true, '#abcdef', '#fedcba', '#012345')),
       [va.id, vb.id],
     );
     const store = createVertexStore([va, vb]);
@@ -937,7 +937,7 @@ describe('buildContextOutlinePrimitives (FR-82 輪郭トレースは preview と
     const line = createLineFeature(
       asFeatureId('ctx-line'),
       createBasicAttributes('線', 0, 50),
-      createColorInfo(true, '#abcdef', '#fedcba', '#012345'),
+      pointLineColorOf(createColorInfo(true, '#abcdef', '#fedcba', '#012345')),
       [va.id, vb.id],
     );
     const out = lines(buildContextOutlinePrimitives(line, createVertexStore([va, vb])));

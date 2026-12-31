@@ -7,7 +7,7 @@ import { createAnchorEntry } from '../domain/anchor-series';
 import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
 import { aggregate, anchorOf, fid, leafTile, rng } from '../domain/deletion/fixtures';
-import { createLeafFeature, type Feature } from '../domain/feature';
+import { createLeafFeature, type Feature, withColor } from '../domain/feature';
 import { asRingId, asVertexId } from '../domain/ids';
 import { checkConsistency, serialize, type DomainProject, type FeatureHistory, type Manifest } from '../domain/persistence';
 import { createHoleRing, createShape, createTerritoryRing } from '../domain/ring';
@@ -44,7 +44,7 @@ const oct = d(1200, 10, 20);
 const times = [y(1000), feb, jul, y(1400)];
 type Tile = { feature: Feature; vertices: readonly Vertex[] };
 type Point = readonly [number, number];
-const named = (feature: Feature, name: string): Feature => ({ ...withName(feature, name), color: manual });
+const named = (feature: Feature, name: string): Feature => withColor(withName(feature, name), manual);
 const tileOf = (id: string, tile: Tile, starts = times, end: TimePoint | null = null): FeatureHistory => ({
   featureId: fid(id),
   series: { entries: starts.map((start, i) => createAnchorEntry(

@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest';
 import { createStore } from 'zustand/vanilla';
 
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import {
   createAggregateFeature,
   createPointFeature,
@@ -37,7 +37,7 @@ const fA = asFeatureId('A');
 const fB = asFeatureId('B');
 
 function feat(id: FeatureId, name: string): Feature {
-  return createPointFeature(id, createBasicAttributes(name, 1, 2), color, asVertexId(`${id}-v`));
+  return createPointFeature(id, createBasicAttributes(name, 1, 2), pointLineColorOf(color), asVertexId(`${id}-v`));
 }
 
 const featureLookup: FeatureLookup = {
@@ -88,10 +88,10 @@ describe('DetailPanels — 複数同時 / 個別ドラッグ / 個別閉じ (FR-
   it('点の見た目を詳細にも表示し、線・面にはその欄を出さない', () => {
     const lineId = asFeatureId('line');
     const aggregateId = asFeatureId('aggregate');
-    const point = createPointFeature(fA, createBasicAttributes('A', 1, 2), color, asVertexId('point-v'), {
+    const point = createPointFeature(fA, createBasicAttributes('A', 1, 2), pointLineColorOf(color), asVertexId('point-v'), {
       pointIcon: 'double-circle', pointSize: 'large',
     });
-    const line = createLineFeature(lineId, point.attributes, color, [asVertexId('a'), asVertexId('b')]);
+    const line = createLineFeature(lineId, point.attributes, pointLineColorOf(color), [asVertexId('a'), asVertexId('b')]);
     const aggregate = createAggregateFeature(aggregateId, point.attributes, color);
     const features = [point, line, aggregate, feat(fB, 'B')];
     const state = features.reduce((s, f) => openPanel(s, f.id, { x: 40, y: 40 }), { panels: [] } as DetailPanelsState);
@@ -234,7 +234,7 @@ describe('DetailPanels — 存続期間と種別は右の欄と同じ真実源�
       const base = createPointFeature(
         faceId,
         createBasicAttributes('アルラーク国', 0, 9999),
-        color,
+        pointLineColorOf(color),
         asVertexId('F-v'),
       );
       return kindLabel === undefined ? base : { ...base, kindLabel };
@@ -279,7 +279,7 @@ describe('DetailPanels — 右サイドバーと同じ項目を出す（FR-99・
   const open = openPanel({ panels: [] }, fA, { x: 40, y: 40 });
   const show = (values: Partial<DetailValues>, opacity: readonly [number, number] = [0.7, 1]): void => {
     const shaded = createColorInfo(true, '#111111', '#222222', '#333333', ...opacity);
-    const feature = createPointFeature(fA, createBasicAttributes('城A', 1, 2), shaded, asVertexId('A-v'));
+    const feature = createPointFeature(fA, createBasicAttributes('城A', 1, 2), pointLineColorOf(shaded), asVertexId('A-v'));
     render(
       <DetailPanels
         state={open}
@@ -295,6 +295,17 @@ describe('DetailPanels — 右サイドバーと同じ項目を出す（FR-99・
     show({}, [0.7, 0.45]);
     expect(screen.getByTestId('detail-panel-fill-color')).toHaveTextContent('#111111（不透明度 0.7）');
     expect(screen.getByTestId('detail-panel-selected-color')).toHaveTextContent('#222222（不透明度 0.45）');
+  });
+
+  it.each([
+    ['点情報', createPointFeature(fA, createBasicAttributes('甲', 1, 2), pointLineColorOf(color), asVertexId('a')), false],
+    ['線情報', createLineFeature(fA, createBasicAttributes('甲', 1, 2), pointLineColorOf(color), [asVertexId('a'), asVertexId('b')]), false],
+    ['面情報', createAggregateFeature(fA, createBasicAttributes('甲', 1, 2), color), true],
+  ] as const)('%s: 境界色の行は、面情報にだけ出す（B586）', (_, feature, shown) => {
+    render(<DetailPanels state={open} featureLookup={{ featureAt: () => feature }} detailDocumentOf={() => ''}
+      onClose={() => {}} valuesOf={() => NO_VALUES} />);
+    expect(screen.queryByText(PROPERTY_STRINGS.borderColorLabel) !== null).toBe(shown);
+    expect(screen.getByTestId('detail-panel-selected-color')).toBeInTheDocument();
   });
 
   it('上位領域の名前を出し、最上位なら「最上位」と出す', () => {

@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { CONTEXT_MENU_ITEM_MESSAGES as LABEL } from '../domain/context-menu/item-messages';
 import { MENU_ITEM_KIND } from '../domain/context-menu/items';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -48,8 +48,8 @@ function material(): DomainProject {
   return { ...buildEmptyProject(), histories: [
     history('a', [{ year: 1000, features: [withName(a.feature, '甲国')], vertices: a.vertices }]),
     history('b', [{ year: 1000, end: 1400, features: [withName(b.feature, '乙国')], vertices: b.vertices }]),
-    history('p', [{ year: 1000, features: [createPointFeature(fid('p'), createBasicAttributes('町', 0, 1), color, p.id)], vertices: [p] }]),
-    history('l', [{ year: 1000, features: [createLineFeature(fid('l'), createBasicAttributes('道', 0, 1), color, l.map(v => v.id))], vertices: l }]),
+    history('p', [{ year: 1000, features: [createPointFeature(fid('p'), createBasicAttributes('町', 0, 1), pointLineColorOf(color), p.id)], vertices: [p] }]),
+    history('l', [{ year: 1000, features: [createLineFeature(fid('l'), createBasicAttributes('道', 0, 1), pointLineColorOf(color), l.map(v => v.id))], vertices: l }]),
   ] };
 }
 async function setup(edit = true, p = material()) {

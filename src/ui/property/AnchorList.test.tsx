@@ -25,7 +25,7 @@ import {
   type AnchorSeries,
   createAnchorEntry,
 } from '../../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createPointFeature } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asVertexId, type AnchorId } from '../../domain/ids';
 import { getCalendar } from '../../domain/time/calendar';
@@ -220,7 +220,7 @@ describe('存続期間の欄 — 年月日の粒度 (FR-70)', () => {
 /** その錨の時点でこの地物が「その名前で」居るスナップショット。 */
 function snapshotNamed(name: string): AnchorSnapshot {
   return createAnchorSnapshot(
-    [createPointFeature(fid, createBasicAttributes(name, 0, 9999), color, asVertexId('F-v'))],
+    [createPointFeature(fid, createBasicAttributes(name, 0, 9999), pointLineColorOf(color), asVertexId('F-v'))],
     createVertexStore([]),
   );
 }

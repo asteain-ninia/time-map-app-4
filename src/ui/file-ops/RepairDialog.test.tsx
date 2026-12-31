@@ -8,7 +8,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, normalizeSeries } from '../../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { createPointFeature } from '../../domain/feature';
 import { asAnchorId, asFeatureId, asVertexId } from '../../domain/ids';
@@ -46,7 +46,7 @@ function projectWithMissingVertex(): DomainProject {
   const point = createPointFeature(
     asFeatureId('pt-1'),
     createBasicAttributes('首都', 0, 50),
-    COLOR,
+    pointLineColorOf(COLOR),
     asVertexId('pt-v'),
     { kindLabel: '都市' },
   );
@@ -309,7 +309,7 @@ it.each([
   const at = (month: number, name: string): FeatureHistory => {
     const start = timePointYearMonthDay(1500, month, 7);
     const vertex = createVertex(asVertexId('p'), createCoordinate(0, 0));
-    const point = createPointFeature(pt, createBasicAttributes(name, 1500, 1500), COLOR, vertex.id);
+    const point = createPointFeature(pt, createBasicAttributes(name, 1500, 1500), pointLineColorOf(COLOR), vertex.id);
     const anchor = createAnchor(asAnchorId(`pt-${month}`), createAnchorSnapshot([point], createVertexStore([vertex])));
     return { featureId: pt, series: normalizeSeries([createAnchorEntry(anchor, start)], CAL) };
   };

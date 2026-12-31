@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createCoordinate, type WorldCoordinate } from '../../domain/coordinate';
 import {
   createLeafFeature,
@@ -193,7 +193,7 @@ describe('B113: 頂点のドラッグと面の移動の経度も [-180, 180) で
     const line = createLineFeature(
       asFeatureId('A'),
       createBasicAttributes('A', 0, 100),
-      COLOR,
+      pointLineColorOf(COLOR),
       [asVertexId('a'), asVertexId('b')],
     );
     const lineOut = stored(
@@ -206,7 +206,7 @@ describe('B113: 頂点のドラッグと面の移動の経度も [-180, 180) で
     const point = createPointFeature(
       asFeatureId('A'),
       createBasicAttributes('A', 0, 100),
-      COLOR,
+      pointLineColorOf(COLOR),
       asVertexId('p'),
     );
     const pointOut = stored(

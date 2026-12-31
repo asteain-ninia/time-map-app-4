@@ -21,7 +21,7 @@ import { getCalendar } from '../domain/time/calendar';
 import type { DomainProject } from '../domain/persistence/index';
 import { timePointYear, timePointYearMonthDay, type TimePoint } from '../domain/time/time-point';
 import { anchorOf, fid, leafTile } from '../domain/deletion/fixtures';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import {
   createLeafFeature,
   createLineFeature,
@@ -65,7 +65,7 @@ function vset(...ids: string[]): ReadonlySet<VertexId> {
 /** A point feature at (0,0). */
 function pointFixture(): { feature: Feature; vertices: Vertex[] } {
   const v = createVertex(asVertexId('pv'), { lon: 0, lat: 0 });
-  const feature = createPointFeature(asFeatureId('P'), createBasicAttributes('P', 0, 0), color, v.id);
+  const feature = createPointFeature(asFeatureId('P'), createBasicAttributes('P', 0, 0), pointLineColorOf(color), v.id);
   return { feature, vertices: [v] };
 }
 
@@ -77,7 +77,7 @@ function lineFixture(n: number): { feature: Feature; vertices: Vertex[] } {
   const feature = createLineFeature(
     asFeatureId('L'),
     createBasicAttributes('L', 0, 0),
-    color,
+    pointLineColorOf(color),
     vertices.map((v) => v.id),
   );
   return { feature, vertices };

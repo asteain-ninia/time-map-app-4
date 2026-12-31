@@ -53,10 +53,10 @@
 import fc from 'fast-check';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, changeStart, deleteAnchor, setEnd, applyPastEdit, normalizeSeries, validateSeries, type AnchorSeries, type AnchorEntry } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { quantizeCoordinate } from '../geometry/quantize';
-import { createAggregateFeature, createLeafFeature, createLineFeature, createPointFeature, withColor, withParentId, isAreaFeature, type Feature, type LeafFeature, type LineFeature } from '../feature';
+import { createAggregateFeature, createLeafFeature, createLineFeature, createPointFeature, withColorValues, withParentId, isAreaFeature, type Feature, type LeafFeature, type LineFeature } from '../feature';
 import { existingSliceAt, sliceVertexStore } from '../hierarchy/existence';
 import { eachInOwnSeries } from '../deletion/fixtures';
 import { validateHierarchy } from '../hierarchy/validate';
@@ -132,7 +132,7 @@ export function pointFeature(id: string, lon: number, lat: number): { feature: F
   const feature = createPointFeature(
     asFeatureId(id),
     createBasicAttributes(`点${id}`, 0, 50),
-    COLOR,
+    pointLineColorOf(COLOR),
     v.id,
     { kindLabel: '都市' },
   );
@@ -547,7 +547,7 @@ export function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
         anchor: createAnchor(
           e.anchor.id,
           createAnchorSnapshot(
-            e.anchor.snapshot.features.map((f) => withColor(f, newColor)),
+            e.anchor.snapshot.features.map((f) => withColorValues(f, newColor)),
             e.anchor.snapshot.vertices,
           ),
         ),
@@ -1033,7 +1033,7 @@ export function lineFeature(id: string, ox: number, oy: number): { feature: Feat
   const feature = createLineFeature(
     asFeatureId(id),
     createBasicAttributes(`線${id}`, 0, 80),
-    COLOR,
+    pointLineColorOf(COLOR),
     verts.map((v) => v.id),
   );
   return { feature, vertices: verts };

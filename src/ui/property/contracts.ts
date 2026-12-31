@@ -254,7 +254,8 @@ export interface PropertyEditValues extends PointAppearance {
   readonly selectedColor: string;
   /** 選択時の色の不透明度（0〜1）。 */
   readonly selectedOpacity: number;
-  readonly borderColor: string;
+  /** 境界色。面情報だけが持つ。 */
+  readonly borderColor?: string;
   /** 作業メモ。書式の無い文字。空文字は、メモが無いという意味。 */
   readonly detailDocument: string;
 }

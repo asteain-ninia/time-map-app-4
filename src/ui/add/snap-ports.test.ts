@@ -12,7 +12,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createLineFeature, createPointFeature, withParentId } from '../../domain/feature';
 import {
   B191_ABSENT_YEAR,
@@ -50,7 +50,7 @@ function commitPoint(
   const feature = createPointFeature(
     asFeatureId(idRaw),
     createBasicAttributes(idRaw, 0, 0),
-    color,
+    pointLineColorOf(color),
     v.id,
   );
   return withAdded(root, { feature, vertices: [v] }, time.year);
@@ -67,7 +67,7 @@ function commitLine(
   const feature = createLineFeature(
     asFeatureId(idRaw),
     createBasicAttributes(idRaw, 0, 0),
-    color,
+    pointLineColorOf(color),
     vertices.map((v) => v.id),
   );
   return withAdded(root, { feature, vertices }, time.year);

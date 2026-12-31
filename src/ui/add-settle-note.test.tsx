@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../domain/anchor';
 import { createAnchorEntry } from '../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -124,7 +124,7 @@ describe('addParentNotSettledNote — 上位領域を整えられなかったか
 
   it('上位領域の無い面・点 → null', () => {
     const top = box('C', 5, 15, 5, 15);
-    const point = createPointFeature(asFeatureId('Q'), createBasicAttributes('Q', 1000, 1000), COLOR, asVertexId('q0'));
+    const point = createPointFeature(asFeatureId('Q'), createBasicAttributes('Q', 1000, 1000), pointLineColorOf(COLOR), asVertexId('q0'));
     const state = project([
       { featureId: P, series: { entries: [entry('P', 1000, [parentLeaf.feature], parentLeaf.vertices)] } },
       { featureId: C, series: { entries: [entry('C', 1000, [top.feature], top.vertices)] } },

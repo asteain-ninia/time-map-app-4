@@ -1,7 +1,7 @@
 // B459: 確定年は合法でも、後年の錨に吸着元と吸着先の両方がある例。
 import { describe, expect, it } from 'vitest';
 import { resolveAt } from '../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { createEditProposal, PROCESS_STATUS } from '../domain/consistency';
 import { history } from '../domain/deletion/fixtures';
 import { applyEditProposal, reportVertexCarryForward } from '../domain/editing/apply-proposal';
@@ -29,7 +29,7 @@ function tile(id: string, corners: readonly Corner[], line = false) {
   const attr = createBasicAttributes(id, 0, 0);
   const ids = v.map((x) => x.id);
   const f = line
-    ? createLineFeature(asFeatureId(id), attr, color, ids)
+    ? createLineFeature(asFeatureId(id), attr, pointLineColorOf(color), ids)
     : createLeafFeature(asFeatureId(id), attr, color, createShape([createTerritoryRing(asRingId('r-' + id), ids)]));
   return { f, v };
 }

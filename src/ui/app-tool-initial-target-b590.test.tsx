@@ -5,7 +5,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createBasicAttributes } from '../domain/attributes';
+import { createBasicAttributes, pointLineColorOf } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
 import { createLineFeature, createPointFeature } from '../domain/feature';
@@ -37,8 +37,8 @@ const vp = createVertex(asVertexId('v-p'), createCoordinate(3, 3));
 const vl = [createVertex(asVertexId('v-l-0'), createCoordinate(3, 17)), createVertex(asVertexId('v-l-1'), createCoordinate(8, 17))];
 const COLOR = a.feature.color;
 /** 点情報 p と線情報 l は、どちらもエーの土地の中にある。 */
-const p = { feature: createPointFeature(fid('p'), createBasicAttributes('p', 0, 1), COLOR, vp.id), vertices: [vp] };
-const l = { feature: createLineFeature(fid('l'), createBasicAttributes('l', 0, 1), COLOR, vl.map((v) => v.id)), vertices: vl };
+const p = { feature: createPointFeature(fid('p'), createBasicAttributes('p', 0, 1), pointLineColorOf(COLOR), vp.id), vertices: [vp] };
+const l = { feature: createLineFeature(fid('l'), createBasicAttributes('l', 0, 1), pointLineColorOf(COLOR), vl.map((v) => v.id)), vertices: vl };
 
 const own = (id: string, name: string, t: { feature: Parameters<typeof withName>[0]; vertices: Parameters<typeof history>[1][number]['vertices'] }, end?: number) =>
   history(id, [{ year: 1000, ...(end === undefined ? {} : { end }), features: [withName(t.feature, name)], vertices: t.vertices }]);

@@ -21,7 +21,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../domain/anchor';
 import { createAnchorEntry, normalizeSeries, resolveAt } from '../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
 import { createEditProposal } from '../domain/consistency/index';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
 import { applyEditProposal } from '../domain/editing/apply-proposal';
@@ -75,7 +75,7 @@ function face(id: string, points: readonly Pt[]) {
 }
 
 function line(id: string, points: readonly Pt[]) {
-  return history(createLineFeature(asFeatureId(id), createBasicAttributes(id, 0, 0), color, points.map(([v]) => asVertexId(v))), points);
+  return history(createLineFeature(asFeatureId(id), createBasicAttributes(id, 0, 0), pointLineColorOf(color), points.map(([v]) => asVertexId(v))), points);
 }
 
 function baseProject(): DomainProject {

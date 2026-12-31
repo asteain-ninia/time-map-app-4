@@ -9,7 +9,7 @@ import {
   type EditProposal,
   type ProcessResult,
 } from '../../domain/consistency/index';
-import type { Feature } from '../../domain/feature';
+import { isAreaFeature, type AreaFeature } from '../../domain/feature';
 import { absentAggregates } from '../../domain/hierarchy/existence';
 import type { FeatureId, ShapeToolIdPorts } from '../../domain/ids';
 import type { CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
@@ -320,7 +320,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     (name: string): PropertyDecision => {
       const features = resolveFeatures();
       const byId = new Map(features.map((f) => [f.id, f] as const));
-      const chosen = targetIds.map((id) => byId.get(id)).filter((f): f is Feature => f !== undefined);
+      const chosen = targetIds.map((id) => byId.get(id)).filter((f): f is AreaFeature => f !== undefined && isAreaFeature(f));
       const { startYear, endYear } = envelopeOfPeriods(chosen.map((f) => f.attributes));
       const first = chosen[0];
       const color = first?.color ?? createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');

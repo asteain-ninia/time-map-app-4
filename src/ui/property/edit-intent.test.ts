@@ -2,13 +2,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
-import { createPointFeature, withKindLabel, withReferenceName } from '../../domain/feature';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
+import { createAggregateFeature, createPointFeature, withKindLabel, withReferenceName } from '../../domain/feature';
 import { asFeatureId, asVertexId } from '../../domain/ids';
 import { timePointYearMonthDay } from '../../domain/time/time-point';
 
 import {
   buildEditIntent,
+  featureWithEditValues,
   isNoOpEdit,
   propertyValuesEqual,
   sameTextValues,
@@ -20,13 +21,15 @@ const color = createColorInfo(true, '#111111', '#222222', '#333333');
 const feature = createPointFeature(
   asFeatureId('F'),
   createBasicAttributes('織田領', 1560, 1582),
-  color,
+  pointLineColorOf(color),
   asVertexId('v'),
 );
 
+const area = createAggregateFeature(asFeatureId('P'), createBasicAttributes('織田領', 1560, 1582), color);
+
 describe('edit-intent (教訓 5.24 / 5.15)', () => {
   it('rebasePropertyValues は、変えた項目だけを残し、ほかは新しい確定値に合わせる', () => {
-    const from = valuesFromFeature(feature);
+    const from = valuesFromFeature(area);
     const to = { ...from, name: '織田', fillColor: '#444444', borderColor: '#555555', kindLabel: '国' };
     const draft = { ...from, name: '入力中', fillOpacity: 0.5, borderColor: '#666666' };
     expect(rebasePropertyValues(draft, from, to)).toEqual({
@@ -65,7 +68,6 @@ describe('edit-intent (教訓 5.24 / 5.15)', () => {
       fillOpacity: 1,
       selectedColor: '#222222',
       selectedOpacity: 1,
-      borderColor: '#333333',
       // B890: 欠落したアイコンと大きさは既定値を右欄に反映する。
       pointIcon: 'circle',
       pointSize: 'medium',
@@ -99,6 +101,16 @@ describe('edit-intent (教訓 5.24 / 5.15)', () => {
   it('isNoOpEdit is false when a color field changed', () => {
     const changed = { ...valuesFromFeature(feature), fillColor: '#ffffff' };
     expect(isNoOpEdit(feature, changed)).toBe(false);
+  });
+
+  it('境界色を保存するのは面情報だけ（FR-97）', () => {
+    const border = { borderColor: '#abcdef' };
+    expect(valuesFromFeature(area).borderColor).toBe('#333333');
+    expect(isNoOpEdit(area, { ...valuesFromFeature(area), ...border })).toBe(false);
+    expect(featureWithEditValues(area, { ...valuesFromFeature(area), ...border }).color).toEqual({ ...color, ...border });
+    expect(isNoOpEdit(feature, { ...valuesFromFeature(feature), ...border })).toBe(true);
+    expect(featureWithEditValues(feature, { ...valuesFromFeature(feature), ...border, fillColor: '#444444' }).color)
+      .toEqual({ ...feature.color, fillColor: '#444444' });
   });
 
   it('isNoOpEdit is false when an opacity changed (U33 AC1・AC5: 透過度 is a saved style attribute)', () => {

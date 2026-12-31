@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { withAutoColorEnabled } from '../domain/attributes';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
-import { FEATURE_KIND, type Feature } from '../domain/feature';
+import { FEATURE_KIND, type Feature, withColor } from '../domain/feature';
 import { checkConsistency, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
 import { timePointYear } from '../domain/time/time-point';
@@ -46,7 +46,7 @@ const project = (years: readonly number[], ...tiles: readonly Tile[]): DomainPro
   histories: tiles.map(({ feature, vertices }) =>
     history(String(feature.id), years.map((year) => ({
       year,
-      features: [{ ...feature, color: withAutoColorEnabled(feature.color, false) }],
+      features: [withColor(feature, withAutoColorEnabled(feature.color, false))],
       vertices: [...vertices],
     })))),
 });

@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { resolveAt } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createEditProposal } from '../consistency/types';
 import { createLeafFeature, createLineFeature, referencedVertexIds, type LeafFeature } from '../feature';
 import { asFeatureId, asRingId, asVertexId } from '../ids';
@@ -220,7 +220,7 @@ describe('吸着で共有に変わる確定（B100）', () => {
 
   it('同じ線の別の頂点への吸着は、確定を断る（FR-32。同じ線の 2 頂点を共有にしない）', () => {
     const ids = ['l0', 'l1', 'l2'].map(asVertexId);
-    const line = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 0), color, ids);
+    const line = createLineFeature(asFeatureId('L'), createBasicAttributes('L', 0, 0), pointLineColorOf(color), ids);
     const root = applyAddProposal(emptyProject(), {
       featureId: line.id,
       anchorTime: T,

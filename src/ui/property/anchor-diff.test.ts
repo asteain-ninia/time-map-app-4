@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../../domain/anchor';
 import { createAnchorEntry, type AnchorEntry } from '../../domain/anchor-series';
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import {
   createAggregateFeature,
   createLeafFeature,
@@ -45,7 +45,7 @@ const v2 = asVertexId('v2');
 const v3 = asVertexId('v3');
 
 function pointNamed(name: string): Feature {
-  return createPointFeature(child, createBasicAttributes(name, 0, 9999), color, v1);
+  return createPointFeature(child, createBasicAttributes(name, 0, 9999), pointLineColorOf(color), v1);
 }
 
 /** {@link pointNamed} の面情報の形（上位領域を持てる）。 */
@@ -54,11 +54,11 @@ function areaNamed(name: string): LeafFeature {
 }
 
 function siblingFeature(): Feature {
-  return createPointFeature(sibling, createBasicAttributes('隣の州', 0, 9999), color, v2);
+  return createPointFeature(sibling, createBasicAttributes('隣の州', 0, 9999), pointLineColorOf(color), v2);
 }
 
 function parentFeature(): Feature {
-  return createPointFeature(parent, createBasicAttributes('デーレ共和国', 0, 9999), color, v3);
+  return createPointFeature(parent, createBasicAttributes('デーレ共和国', 0, 9999), pointLineColorOf(color), v3);
 }
 
 function entryAt(year: number, features: readonly Feature[], coords?: Record<string, number>) {

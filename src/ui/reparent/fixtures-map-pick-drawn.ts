@@ -1,7 +1,7 @@
 // 地図のクリックが、いま描かれている地物を選ぶこと（要件定義書の原則 11）の検査に使う世界。
 // 所属変更（`map-pick-drawn.test.tsx`）と結合（`../merge/map-pick-drawn.test.tsx`）が同じものを使う。
 
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
 import { aggregate, fid, history, leafTile, type EntrySpec } from '../../domain/deletion/fixtures';
 import { createLeafFeature, createLineFeature, createPointFeature, type Feature } from '../../domain/feature';
@@ -62,8 +62,8 @@ export function world(): DomainRoot {
     tile('S', 175, 'T'),
     tile('V', 110),
     tile('C', 130, 'V'),
-    own(createPointFeature(fid('town'), createBasicAttributes('都市', 0, 1), COLOR, town.id), [town]),
-    own(createLineFeature(fid('road'), createBasicAttributes('街道', 0, 1), COLOR, road.map((v) => v.id)), road),
+    own(createPointFeature(fid('town'), createBasicAttributes('都市', 0, 1), pointLineColorOf(COLOR), town.id), [town]),
+    own(createLineFeature(fid('road'), createBasicAttributes('街道', 0, 1), pointLineColorOf(COLOR), road.map((v) => v.id)), road),
   ] };
 }
 

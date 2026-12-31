@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { createLeafFeature, createLineFeature, referencedVertexIds, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
@@ -137,7 +137,7 @@ describe('分かれた辺への挿入と一周の輪・開いた線・体の無�
     // 1600 年の E は線 x(0,8)–y(5,8)–z(5,0)–w(0,0)。m は存在しない辺 w–x の上に乗る。隣の W は
     // 辺 w–x を引くが、辺 a–b を引く地物から見つけた分かれた辺ではないので入らない。
     const [x, y, z, w] = [v('x', 0, 8), v('y', 5, 8), v('z', 5, 0), v('w', 0, 0)];
-    const line = createLineFeature(asFeatureId('E'), createBasicAttributes('E', 0, 9999), COLOR,
+    const line = createLineFeature(asFeatureId('E'), createBasicAttributes('E', 0, 9999), pointLineColorOf(COLOR),
       [x, y, z, w].map((p) => p.id));
     const e = hist('E',
       { start: 1000, feature: leaf('E', [a, b, c, d]), bodies: [a, b, c, d] },

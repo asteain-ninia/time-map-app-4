@@ -10,7 +10,7 @@ type Pair = readonly [number, number];
 const VP = { widthCss: 800, heightCss: 600, devicePixelRatio: 1 };
 const line = (list: readonly Pair[], label = '大運河'): EvaluatedLine => ({
   kind: 'line', id: 'L', points: list.map(([lon, lat]) => ({ lon, lat })), label, selected: false,
-  style: { fill: '#ccccee', stroke: '#112233', selectedColor: '#00eeee' },
+  style: { fill: '#ccccee', selectedColor: '#00eeee' },
 });
 const opts = (centerLon: number, centerLat: number, zoom = 20, extra: Partial<BuildOptions> = {}): BuildOptions => ({
   camera: { centerLon, centerLat, zoom }, viewport: VP,

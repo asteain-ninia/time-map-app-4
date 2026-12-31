@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAnchor } from '../anchor';
 import { createAnchorEntry, type AnchorSeries } from '../anchor-series';
-import { createBasicAttributes, createColorInfo } from '../attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../attributes';
 import { createLeafFeature, createLineFeature, type Feature } from '../feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { createHoleRing, createShape, createTerritoryRing, type Ring } from '../ring';
@@ -28,7 +28,7 @@ const hole = (id: string, list: readonly string[]): Ring => createHoleRing(asRin
 const leaf = (rings: readonly Ring[], id = 'A'): Feature =>
   createLeafFeature(asFeatureId(id), createBasicAttributes(`${id}の名`, 0, 9999), COLOR, createShape(rings));
 const line = (list: readonly string[]): Feature =>
-  createLineFeature(A, createBasicAttributes('線', 0, 9999), COLOR, ids(list));
+  createLineFeature(A, createBasicAttributes('線', 0, 9999), pointLineColorOf(COLOR), ids(list));
 
 interface EntrySpec {
   readonly year: number;

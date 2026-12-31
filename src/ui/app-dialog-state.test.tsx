@@ -5,12 +5,12 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { withAutoColorEnabled } from '../domain/attributes';
+import { withAutoColorEnabled, pointLineColorOf } from '../domain/attributes';
 import { MSG_INTERNAL_ERROR } from '../domain/consistency/index';
 import { CONTEXT_MENU_ITEM_MESSAGES } from '../domain/context-menu/item-messages';
 import { planEnding } from '../domain/affiliation/interval-edit';
 import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/deletion/fixtures';
-import { FEATURE_KIND, createLeafFeature, createLineFeature, referencedVertexIds } from '../domain/feature';
+import { FEATURE_KIND, createLeafFeature, createLineFeature, referencedVertexIds, withColor } from '../domain/feature';
 import { effectiveParentId } from '../domain/hierarchy/effective-parent';
 import { asAnchorId, asVertexId } from '../domain/ids';
 import { checkConsistency, NEVER_EXISTS_DETAIL, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
@@ -142,7 +142,7 @@ describe('B420: 線情報の頂点を引く', () => {
   it('隣の頂点に重なる移動を確定せず、別の点への移動は確定する', async () => {
     const vertices = [0, 10, 20].map((lon, i) => createVertex(asVertexId(`line-${i}`), { lon, lat: 0 }));
     const template = leafTile('template', 0, 0, 10, 10).feature;
-    const line = createLineFeature(fid('line'), { ...template.attributes, name: '水路' }, template.color,
+    const line = createLineFeature(fid('line'), { ...template.attributes, name: '水路' }, pointLineColorOf(template.color),
       vertices.map((v) => v.id));
     const root = {
       ...buildEmptyProject(),
@@ -171,7 +171,7 @@ describe('B420: 線情報の頂点を引く', () => {
     const make = (id: string, points: readonly (readonly [number, number])[]) => {
       const vertices = points.map(([lon, lat], i) => createVertex(asVertexId(`${id}-${i}`), { lon, lat }));
       const template = leafTile('template', 0, 0, 10, 10).feature;
-      const feature = createLineFeature(fid(id), { ...template.attributes, name: id }, template.color,
+      const feature = createLineFeature(fid(id), { ...template.attributes, name: id }, pointLineColorOf(template.color),
         vertices.map((v) => v.id));
       return history(id, [{ year: 1000, features: [feature], vertices }]);
     };
@@ -200,7 +200,7 @@ describe('B420: 線情報の頂点を引く', () => {
   ] as const)('B420: 線の途中の頂点を消す: %s', async (_label, lons, allowed) => {
     const vertices = lons.map((lon, i) => createVertex(asVertexId(`line-${i}`), { lon, lat: 0 }));
     const template = leafTile('template', 0, 0, 10, 10).feature;
-    const line = createLineFeature(fid('line'), { ...template.attributes, name: '水路' }, template.color,
+    const line = createLineFeature(fid('line'), { ...template.attributes, name: '水路' }, pointLineColorOf(template.color),
       vertices.map((v) => v.id));
     const app = await mount({
       ...buildEmptyProject(),
@@ -1292,9 +1292,8 @@ describe('B400: ほかの入口で入力が失われる前に聞く', () => {
     const histories = root.histories.filter((h) => h.featureId === fid('a') || h.featureId === fid('c')).map((h) => ({
       ...h, series: { ...h.series, entries: h.series.entries.map((e) => ({
         ...e, anchor: { ...e.anchor, snapshot: { ...e.anchor.snapshot,
-          features: e.anchor.snapshot.features.map((f) => ({
-            ...f, color: createColorInfo(true, oldColor, deriveSelectedColor(oldColor), '#333333'),
-          })),
+          features: e.anchor.snapshot.features.map((f) =>
+            withColor(f, createColorInfo(true, oldColor, deriveSelectedColor(oldColor), '#333333'))),
         } },
       })) },
     }));
