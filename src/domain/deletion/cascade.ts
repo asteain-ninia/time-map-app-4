@@ -85,7 +85,8 @@ export function deletionCascadeBetween(
     const change = changes.get(id);
     if (!recordedAfter.has(id) || change?.whole === true) {
       autoRemovedIds.push(id);
-      const years = recordedAfter.has(id) ? [] : directDomainYearsDroppedWith(beforeIndex, after, id);
+      // 削除の対象が直轄領なら、その記録は利用者が消したもので、一緒に消えるものではない。
+      const years = recordedAfter.has(id) ? [] : directDomainYearsDroppedWith(beforeIndex, after, id, targetId);
       if (years.length > 0) droppedDirectDomains.push({ featureId: id, years });
       continue;
     }

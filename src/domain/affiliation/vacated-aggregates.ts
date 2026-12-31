@@ -244,16 +244,19 @@ export function dropVacatedAggregates(
 /**
  * 上位領域 `parentId` の記録と一緒に消えた、直轄領の記録の年（古い順。重ならない）。確定の前の
  * 索引 `was` で `parentId` の直轄領と記録されていた年のうち、確定の後 `after` にその地物の
- * 記録が無い年。確定の前の確認と、結果の知らせに使う。
+ * 記録が無い年。確定の前の確認と、結果の知らせに使う。`except` は、利用者が自分で消した
+ * 直轄領。その記録は、一緒に消えたものに数えない。
  */
 export function directDomainYearsDroppedWith(
   was: ExistenceIndex,
   after: readonly FeatureHistory[],
   parentId: FeatureId,
+  except?: FeatureId,
 ): readonly TimeInterval[] {
   const { calendar } = was;
   const marked = new Map<FeatureId, TimeInterval[]>();
   for (const { childId, span } of was.pointingAt.get(parentId) ?? []) {
+    if (childId === except) continue;
     if (span.directDomainOf === parentId) marked.set(childId, [...(marked.get(childId) ?? []), span.interval]);
   }
   return mergeIntervals(

@@ -212,6 +212,32 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
     });
   });
 
+  it('直轄領そのものを削除して国が無くなるとき、削除した直轄領の記録は「一緒に消える直轄領の記録」に数えない', () => {
+    const tile = leafTile('D', 0, 0, 10, 10, 'U');
+    if (tile.feature.kind !== FEATURE_KIND.Leaf) throw new Error('直轄領の形がない');
+    const d = createLeafFeature(tile.feature.id, tile.feature.attributes, tile.feature.color, tile.feature.shape, {
+      parentId: fid('U'), directDomain: true,
+    });
+    const other = leafTile('E', 20, 0, 10, 10, 'U');
+    if (other.feature.kind !== FEATURE_KIND.Leaf) throw new Error('直轄領の形がない');
+    const e = createLeafFeature(other.feature.id, other.feature.attributes, other.feature.color, other.feature.shape, {
+      parentId: fid('U'), directDomain: true,
+    });
+    const histories = [
+      history('D', [{ year: 1000, features: [d], vertices: tile.vertices }]),
+      history('U', [{ year: 1000, features: [aggregate('U')], vertices: [] }]),
+    ];
+    expect(deleteFeatureFromHistories(histories, fid('D'), calendar)?.histories).toEqual([]);
+    expect(cascadeOfDeleting(histories, fid('D'))).toEqual({ autoRemovedIds: [fid('U')], droppedDirectDomains: [], partlyRemoved: [] });
+    // 国の記録より古い年にだけ記録のある、別の直轄領の記録は、一緒に消えるので数える。
+    const withHidden = [...histories, history('E', [{ year: 900, end: 950, features: [e], vertices: other.vertices }])];
+    expect(cascadeOfDeleting(withHidden, fid('D'))).toEqual({
+      autoRemovedIds: [fid('U')],
+      droppedDirectDomains: [{ featureId: fid('U'), years: [{ start: timePointYear(900), end: timePointYear(950) }] }],
+      partlyRemoved: [],
+    });
+  });
+
   it('外の集約地物へ移した子は、元の集約地物を消しても行き先の子のまま残る', () => {
     const moved = moveAB(nestedRoot(), parentExisting(fid('Q')));
     // 前提: 移した子は自分の系列を持ち、Q の錨には居ない（Q は錨 1 枚だけ見ると空に見える形）。

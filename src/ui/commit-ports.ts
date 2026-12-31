@@ -24,6 +24,8 @@ export interface RecordCommitOptions {
    * 数えない。
    */
   readonly mergedAwayIds?: readonly FeatureId[] | undefined;
+  /** 存続期間の編集で編集した地物。どの年にも存在しなくなったときの文で、理由を言わない。 */
+  readonly editedFeatureId?: FeatureId | undefined;
 }
 
 /**

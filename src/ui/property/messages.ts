@@ -304,7 +304,13 @@ export const PROPERTY_STRINGS = {
   endHereImpactCascadedWhole: (name: string, domainRanges?: string): string =>
     domainRanges === undefined
       ? `${aggregateName(name)}は下位領域がすべてなくなるため、どの年にも存在しなくなり、記録も同時に削除されます`
-      : `${aggregateName(name)}は下位領域がすべてなくなるため、どの年にも存在しなくなり、記録も、直轄領の記録（${domainRanges}）も同時に削除されます`,
+      : `${aggregateName(name)}は下位領域がすべてなくなるため、どの年にも存在しなくなり、記録と直轄領の記録（${domainRanges}）も同時に削除されます`,
+  /**
+   * 編集した集約地物自身が、どの年にも存在しなくなり、記録も一緒に落ちるとき。下位領域が残って
+   * いることもあるので、理由は言わない。`domainRanges` は上と同じ。
+   */
+  endHereImpactSelfWhole: (name: string, domainRanges?: string): string =>
+    `${aggregateName(name)}はどの年にも存在しなくなり、記録${domainRanges === undefined ? '' : `と直轄領の記録（${domainRanges}）`}も同時に削除されます`,
   /** 記録を消すとほかの地物に影響が出るので、記録が残る集約地物。 */
   endHereImpactCascadedRecordKept: (name: string): string =>
     `${aggregateName(name)}は下位領域がすべてなくなるため、どの年にも存在しなくなります（削除するとほかの地物に影響するため、記録は残ります）`,
@@ -331,6 +337,9 @@ export const PROPERTY_STRINGS = {
   directDomainInputColor: '色',
   directDomainInputsLost: (parentName: string, name: string, range: string, inputs: string): string =>
     `${FEATURE_NAME_TEXT.quoted(parentName)}は${range}末端地物に戻るため、直轄領${FEATURE_NAME_TEXT.quoted(name)}に設定した${inputs}は、その期間分が削除されます`,
+  /** 上位領域がどの年にも存在しなくなり、直轄領の記録が一緒に無くなる区間の分。 */
+  directDomainInputsLostWithOwner: (parentName: string, name: string, range: string, inputs: string): string =>
+    `${FEATURE_NAME_TEXT.quoted(parentName)}がどの年にも存在しなくなるため、直轄領${FEATURE_NAME_TEXT.quoted(name)}に設定した${inputs}は、${range}の分が削除されます`,
   /** 直轄領がどの年にも存在しなくなり、記録ごと無くなるとき。 */
   directDomainInputsLostWhole: (name: string, inputs: string): string =>
     `直轄領${FEATURE_NAME_TEXT.quoted(name)}はどの年にも存在しなくなるため、設定した${inputs}も削除されます`,
@@ -405,7 +414,10 @@ export const PROPERTY_STRINGS = {
     `下位領域がなくなった「${names}」は、${lost}からは存在しなくなり、${year}から${asLeaf ? '末端地物として' : ''}始まります。`,
   /** ステータスバー: どの年にも存在しなくなり、記録も消えた集約地物。`withDomains` は、直轄領の記録も消えたもの。 */
   endHereDoneCascadedWhole: (names: string, withDomains = false): string =>
-    `下位領域がすべてなくなった「${names}」は、どの年にも存在しなくなったため、記録も${withDomains ? '、直轄領の記録も' : ''}同時に削除しました。`,
+    `下位領域がすべてなくなった「${names}」は、どの年にも存在しなくなったため、記録${withDomains ? 'と直轄領の記録' : ''}も同時に削除しました。`,
+  /** ステータスバー: 編集した集約地物自身がどの年にも存在しなくなり、記録も消えた。理由は言わない。 */
+  endHereDoneSelfWhole: (name: string, withDomains = false): string =>
+    `「${name}」は、どの年にも存在しなくなったため、記録${withDomains ? 'と直轄領の記録' : ''}も同時に削除しました。`,
   /** ステータスバー: どの年にも存在しなくなったが、記録は残った集約地物。 */
   endHereDoneCascadedRecordKept: (names: string): string =>
     `下位領域がすべてなくなった「${names}」は、どの年にも存在しなくなりました（削除するとほかの地物に影響するため、記録は残しました）。`,

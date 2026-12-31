@@ -34,7 +34,7 @@ export function directDomainInputLines(
   lost: readonly LostDirectDomainInputs[],
   calendar: Calendar,
 ): readonly string[] {
-  return lost.map(({ directDomain, ownerId, intervals, names = [], inputs }) => {
+  return lost.map(({ directDomain, ownerId, intervals, ownerGone, names = [], inputs }) => {
     const labels = inputs.map((input) => INPUT_LABEL[input]).join(PROPERTY_TEXT.nameSeparator);
     if (intervals === null) {
       return names.length > 1
@@ -43,7 +43,7 @@ export function directDomainInputLines(
           )
         : PROPERTY_STRINGS.directDomainInputsLostWhole(featureDisplayName(directDomain), labels);
     }
-    return PROPERTY_STRINGS.directDomainInputsLost(
+    return (ownerGone === true ? PROPERTY_STRINGS.directDomainInputsLostWithOwner : PROPERTY_STRINGS.directDomainInputsLost)(
       featureDisplayNameIn(before.histories, ownerId, intervals[0]!.start, calendar) ?? idToString(ownerId),
       featureDisplayName(directDomain),
       rangesText(intervals),
