@@ -407,7 +407,13 @@ describe('結合のダイアログの予告（確定と同じ計画から言う�
       hist('BD', [[0, direct(bd, 'B')]]),
     ]);
     expect(problems(root)).toEqual([]);
-    expect(linesOf(root).inheritedLines).toEqual(['300年: 結合後の地物の直轄領が「A」の形を引き継ぎます。']);
+    const after = commitMerge(root, 100, ['A', 'B']).state;
+    expect(childIdsAt(after, 'RES1', 299)).toContain('AS');
+    expect(childIdsAt(after, 'RES1', 300)).not.toContain('AS');
+    expect(recordAt(after, 'AS', 300)?.feature.parentId).toBeUndefined();
+    expect(linesOf(root).inheritedLines).toEqual([
+      '300年: 結合後の地物の直轄領が「A」の形を引き継ぎます。「AS」が最上位の地物になり、結合後の地物の下位領域から外れます。',
+    ]);
   });
 
   it('直轄領の形と同じ年に、主体の名前も変わるなら、形の変化のほかは引き継がないと言う', () => {

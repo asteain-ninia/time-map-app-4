@@ -28,13 +28,14 @@ export function summarizeNames(
   names: readonly string[],
   head = 2,
   total = names.length,
+  separator: string = PROPERTY_TEXT.nameSeparator,
 ): string {
   if (names.length === 0) return '';
   const shown = names.slice(0, head);
   const rest = total - shown.length;
   return rest === 0
-    ? shown.join(PROPERTY_TEXT.nameSeparator)
-    : PROPERTY_STRINGS.impactNamesWithRest(shown.join(PROPERTY_TEXT.nameSeparator), rest);
+    ? shown.join(separator)
+    : PROPERTY_STRINGS.impactNamesWithRest(shown.join(separator), rest);
 }
 
 /** 一部の年だけ存在しなくなる集約地物の行を、存在し続ける側ごとに並べる順と、その文。 */

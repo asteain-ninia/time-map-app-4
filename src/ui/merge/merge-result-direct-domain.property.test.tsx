@@ -161,8 +161,34 @@ function check(seed: number): void {
   const { features } = effectiveStateAt(root, timeOf(at), calendar);
   const nameOf = (id: string): string => featureDisplayName(features.find((f) => String(f.id) === id)!);
   const lineAt = (year: number, changes: readonly string[]): string => MERGE_OPTIONS_STRINGS.inheritedAt(`${String(year)}年`, changes);
+  const childLines = (year: number, children: readonly string[]): string[] => {
+    const groups = new Map<string, string[]>();
+    for (const child of children) {
+      const [kind, id, parent] = child.split(':') as [string, string, string | undefined];
+      const key = kind + (parent === undefined ? '' : `:${parent}`);
+      const group = groups.get(key);
+      if (group === undefined) groups.set(key, [id]);
+      else group.push(id);
+    }
+    const order = ['moved', 'topLevel', 'ended', 'added'];
+    const actualName = (id: string): string => {
+      const feature = existingSliceAt(root.histories, timeOf(year), calendar).features.find((f) => String(f.id) === id) ??
+        existingSliceAt(root.histories, timeOf(year - 1), calendar).features.find((f) => String(f.id) === id);
+      return feature === undefined ? nameOf(id) : featureDisplayName(feature);
+    };
+    return [...groups].sort(([a], [b]) => order.indexOf(a.split(':')[0]!) - order.indexOf(b.split(':')[0]!) || (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, ids]) => {
+        const [kind, parent] = key.split(':');
+        const names = ids.sort().slice(0, 2).map((id) => `「${actualName(id)}」`).join('') +
+          (ids.length > 2 ? ` ほか ${String(ids.length - 2)} 件` : '');
+        if (kind === 'moved') return `${names}が「${actualName(parent!)}」の下へ移り、結合後の地物の下位領域から外れます。`;
+        if (kind === 'topLevel') return `${names}が最上位の地物になり、結合後の地物の下位領域から外れます。`;
+        if (kind === 'ended') return `下位領域${names}が終了します。`;
+        return `${names}が結合後の地物の下位領域に加わります。`;
+      });
+  };
   const lines = [
-    ...recorded.events.map(({ year, changed, ended }) =>
+    ...recorded.events.map(({ year, changed, ended, children }) =>
       lineAt(year, [
         ...changed.map((c) =>
           c.endsWith('~')
@@ -170,6 +196,7 @@ function check(seed: number): void {
             : MERGE_OPTIONS_STRINGS.inheritedDirectDomainChange(nameOf(c)),
         ),
         ...ended.map((id) => MERGE_OPTIONS_STRINGS.inheritedPartEnds(nameOf(id))),
+        ...childLines(year, children),
       ]),
     ),
     ...(recorded.end === null ? [] : [lineAt(recorded.end, [MERGE_OPTIONS_STRINGS.inheritedResultEnds])]),
