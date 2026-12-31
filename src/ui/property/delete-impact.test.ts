@@ -69,6 +69,10 @@ describe('summarizeNames — 長い一覧を「A・B ほか n 件」に畳む', 
     expect(summarizeNames(['A', 'B', 'C', 'D'])).toBe('A・B ほか 2 件');
   });
 
+  it('引用符付きの名前を区切りなしに並べても省略件数の表記は共通', () => {
+    expect(summarizeNames(['「A」', '「B」', '「C」'], 2, 3, '')).toBe('「A」「B」 ほか 1 件');
+  });
+
   it('名前が先頭 2 件だけでも、残りの件数は全体の数から出す', () => {
     expect(summarizeNames(['A', 'B'], 2, 5)).toBe('A・B ほか 3 件');
   });
