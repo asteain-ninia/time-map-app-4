@@ -1,31 +1,14 @@
-// U30 — 合体 (結合) 編集案の組み立て・確定 (FR-50 / FR-51 / FR-52 / FR-94 / FR-95,
-// 教訓 5.1 / 5.6 / 5.11 / 5.20 / 5.21 / 5.22 / 5.25 / 5.26 / 5.27).
+// 合体（結合）の編集案を組み立てる。確定は `editing/apply-merge-proposal.ts` が行う。
 //
-// 本 module は結合フローの中核ドメインロジック:
-//   1. 種別判定と 3 分岐 (FR-51, 教訓 5.6 結果状態判定 / §4 単一の真実源): 結合対象の
-//      種別構成 (末端のみ / 集約のみ / 混在) を「下位領域を持つか」という結果状態で
-//      判定し、1 箇所に集約する。種別ラベル (表示専用 FR-40) では判定しない。
-//   2. 種別ごとの統合処理:
-//      - 末端のみ: 各末端の形状の論理和 (U06 委譲) を取り 1 末端を新規生成。非隣接は
-//        全片を採用して飛び地を持つ単一末端にする (教訓 5.1 全片採用)。
-//      - 集約のみ: 各集約の直接下位領域を平坦化統合し、それらを下位に持つ 1 集約を
-//        新規生成。下位の同一性は保ち上位参照だけ付け替える。元集約は同一性終了。元集約の
-//        直轄領を結果集約の 1 つにまとめるのは、後の年の記録も要るので確定がする
-//        (`result-direct-domain.ts`)。編集案には元の直轄領がそのまま並ぶ。
-//      - 混在: 集約の下位領域に末端を加えた 1 集約を新規生成。末端は同一性を保ち下位
-//        として継続。元集約は同一性終了。
-//   3. 共通フロー (FR-52): 上位領域決定 (U28 同型サブフロー再利用) とプロパティ決定を
-//      結果地物へ適用。
-//   4. 確定前検証 (教訓 5.26): precondition.ts の単一述語を確定前にも通す。
-//   5. 不可分の編集案 (FR-94, 教訓 5.11 / 5.20 / 5.21): 結果地物生成・元地物の同一性
-//      終了・下位付け替え・参照掃除を 1 編集案へ束ね、created/deleted/survived ID 集合を
-//      返す。新規 ID はコマンド結果に記録 (redo で再採番しない)。
-//   6. 共有頂点継続 (FR-95): 末端のみ結合で作り直した頂点について旧→新対応写像を作る。
-//      結合の確定 (`editing/apply-merge-proposal.ts`) が、隣の地物の引用をこの写像で付け替える。
+// 対象が下位領域を持つかどうかで、3 通りに分ける。種別ラベルは表示だけに使うもので、判定に使わない。
 //
-// 確定後の整合性維持 (時間整合性・空間競合・競合解決・単一アンドゥ確定) は U13 へ委譲
-// する (本 module は編集案を組むのみ)。共有状態は確定まで破壊更新しない (教訓 5.22):
-// 検証用の作業集合を組み、違反時は何も適用せず操作前状態相当の拒否を返す。
+// - 末端地物だけ: 形を合わせた末端地物を 1 つ作る。離れた土地は飛び地として残す。
+// - 集約地物だけ: 直接の下位領域を全部、新しい集約地物 1 つの下へ移す。元の集約地物は消える。
+//   直轄領は、案では元のまま並ぶ。1 つにまとめるには、より新しい年の記録も要るので、確定の処理が
+//   行う（`result-direct-domain.ts`）。
+// - 混在: 集約地物の下位領域と末端地物を、新しい集約地物 1 つの下へ移す。末端地物は消えない。
+//
+// 渡された地物と頂点は書き換えない。断るときは何も変えずに理由を返す。
 
 import { createBasicAttributes, envelopeOfPeriods, type ColorInfo } from '../attributes';
 import {
@@ -69,23 +52,15 @@ import {
   mergeRejectMessage,
 } from './messages';
 
-// --- 種別判定 (FR-51, 教訓 5.6 / §4 単一の真実源) ---------------------------
-
 export const MERGE_KIND = {
-  /** 全対象が末端地物 (下位領域なし)。 */
   LeafOnly: 'leaf-only',
-  /** 全対象が集約地物 (下位領域あり)。 */
   AggregateOnly: 'aggregate-only',
-  /** 末端と集約が混在。 */
   Mixed: 'mixed',
 } as const;
 
 export type MergeKind = (typeof MERGE_KIND)[keyof typeof MERGE_KIND];
 
-/**
- * 結合対象集合の種別構成を判定する単一関数 (3 分岐を 1 箇所に集約)。判定は結果状態
- * (下位領域を持つか) で行う (教訓 5.6)。`targetIds` は事前条件検証を通った対象集合。
- */
+/** 結合対象の種別の構成を、下位領域を持つかどうかで決める。 */
 export function classifyMerge(forest: Forest, targetIds: readonly FeatureId[]): MergeKind {
   let hasLeaf = false;
   let hasAggregate = false;
@@ -98,68 +73,55 @@ export function classifyMerge(forest: Forest, targetIds: readonly FeatureId[]): 
   return MERGE_KIND.LeafOnly;
 }
 
-// --- フロー結果 (判別共用体; spec §成果物) ----------------------------------
-
 export const MERGE_STATUS = {
   Proposal: 'proposal',
   Rejected: 'rejected',
 } as const;
 
-/**
- * 結合編集案 (不変値)。確定前検証を通った変更の完全な記述。U13 の固定順序プロセス /
- * 単一アンドゥ単位へ渡せるよう、適用後の地物集合・頂点ストア・変更 ID 集合・共有継続
- * 素材を持つ。
- */
+/** 合体（結合）の編集案。検証を通った変更の全部を持つ。 */
 export interface MergeProposal {
-  /** 種別 (末端のみ / 集約のみ / 混在)。 */
   readonly mergeKind: MergeKind;
-  /** 結合対象 (入力順)。 */
+  /** 結合対象。重複を除いた入力順。 */
   readonly targetIds: readonly FeatureId[];
-  /** 結果地物の ID (新規)。 */
+  /** 結果地物の新しい id。 */
   readonly resultFeatureId: FeatureId;
-  /** 適用後の面情報集合 (新規地物は末尾、同一性終了地物は除去済み)。 */
+  /** 合体した後の地物の全部。消える地物は除き、新しい地物は末尾に置く。 */
   readonly nextFeatures: readonly Feature[];
-  /** 適用後の頂点ストア (末端のみ結合で作り直した頂点を含む)。 */
+  /** 合体した後の地物が参照する頂点の全部。 */
   readonly nextVertices: VertexStore;
-  /** 生成した新規 ID 集合 (結果地物 + 新規上位領域; 初回生成 ID, 教訓 5.20)。 */
+  /** 結果地物と、新しく作る上位領域の id。やり直しで採番し直さないよう、ここに記録する。 */
   readonly createdIds: readonly FeatureId[];
-  /** 同一性を終了した (畳まれて消える) 地物の ID 集合 (FR-50)。 */
+  /** 結果地物に入って消える地物の id。 */
   readonly deletedIds: readonly FeatureId[];
   /**
-   * 所属が変わって存続する地物の ID 集合 (結果地物の下へ入る下位領域、教訓 5.23)。下位領域をすべて失った上位領域は、
-   * 記録が変わらないため含まない (削除もしない。その年に存在しないことは読み取り側が判定する。
-   * `hierarchy/existence.ts`)。
+   * 結果地物の下へ移って続く地物の id。下位領域を全部失う上位領域は、記録が変わらないので含まない。
+   * 削除もせず、その年に存在しないことは読む側が決める（`hierarchy/existence.ts`）。
    */
   readonly survivedTouchedIds: readonly FeatureId[];
-  /** 旧→新頂点対応写像 (FR-95) — 結合の確定が隣の引用の付け替えに使う。末端のみ結合で非空。 */
+  /** 作り直した頂点の古い id から新しい id への対応。確定が、隣の地物の参照を付け替えるのに使う。 */
   readonly vertexRemap: VertexRemap;
   /**
-   * 結果地物の配置先（形を持つ末端）を集約地物 ＋ 直轄領に作り替えるときの、直轄領の名前（ダイアログの欄で付けた
-   * 名前。B249。所有者の答え 2026-12-10。所属変更の `AffiliationProposal.directDomainNameOverride` と同じ）。無ければ
-   * 既定の名前。
+   * 結果地物の上位領域に選んだ末端地物を集約地物と直轄領に作り替えるときの、直轄領の名前。ダイアログで
+   * 付けたもので、無ければ既定の名前にする。
    */
   readonly directDomainNameOverride?: string;
-  /** プロパティの引き継ぎ元に選んだ結合対象（新しく入力したなら無い）。結果地物の直轄領の手本を選ぶのに使う（`result-direct-domain.ts`）。 */
+  /** プロパティを引き継ぐ結合対象。新しく入力したときは無い。結果地物の直轄領の手本を選ぶのにも使う。 */
   readonly propertySourceId?: FeatureId;
-  /**
-   * 形だけ無い期間を挟んで再び存在する主体を、その年からも結果地物に含めるか（B389・B558。結合のダイアログの選択。
-   * `AffiliationProposal.carryAcrossAbsence` と同じ値。無ければ含める）。
-   */
+  /** 形の無い期間を挟んでまた現れる主体を、その年からも結果地物に含めるか。無ければ含める。 */
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
-  /** 下位領域ごと終わる予定の主体の下位領域を、予定どおり終わらせるか（B730。結合のダイアログの選択。無ければ残す）。 */
+  /** 下位領域ごと終わる予定の主体の下位領域を、予定どおり終わらせるか。無ければ残す。 */
   readonly endWithChildren?: boolean;
 }
 
 export interface MergeRejected {
   readonly status: typeof MERGE_STATUS.Rejected;
   /**
-   * 機械可読な拒否種別。事前条件由来 ({@link MergeRejectKind}) に加え、組み立て段階で
-   * 起きうる拒否をここに並べる。`'long-edge'` は「1 辺で経度 180 度以上を渡る辺」ができた
-   * 場合 (N-51 / 技術方針 §6.8) — 保存形式が表現できない形なので確定させない。
-   * `'parent'` は結果地物の上位領域にできない地物を選んだ場合 (点情報・線情報・直轄領・結合対象の下位領域。
-   * 候補の一覧と同じ述語 `mergeParentVerdict`。B249) — `detail.reason` に所属変更の拒否種別を持つ。
-   * `'direct-domain'` は結果地物の上位領域に選んだ末端地物から直轄領を作れない場合 (B274) — 文は所属変更と同じで、
-   * `detail.reason` にその拒否種別を持つ。
+   * 断りの種類。合体の条件（{@link MergeRejectKind}）のほかに、組み立ての途中で起きるものがある。
+   *
+   * - `'long-edge'`: 1 本で経度 180 度以上を渡る辺か、経度をちょうど一周する輪ができた。保存形式で表せない。
+   * - `'parent'`: 結果地物の上位領域にできない地物を選んだ。`detail.reason` に所属変更の断りの種類を持つ。
+   * - `'direct-domain'`: 上位領域に選んだ末端地物から直轄領を作れない。文は所属変更と同じで、
+   *   `detail.reason` にその断りの種類を持つ。
    */
   readonly kind:
     | MergeRejectKind
@@ -171,7 +133,7 @@ export interface MergeRejected {
     | 'hierarchy'
     | 'internal';
   readonly message: string;
-  /** 機械可読詳細 (関与地物 ID 等)。 */
+  /** 関わる地物の id など。 */
   readonly detail?: unknown;
 }
 
@@ -188,8 +150,6 @@ function reject(
     ? { status: MERGE_STATUS.Rejected, kind, message }
     : { status: MERGE_STATUS.Rejected, kind, message, detail };
 }
-
-// --- プロパティ決定の実体化 (FR-52) -----------------------------------------
 
 function resolvePropertyDecision(
   byId: ReadonlyMap<FeatureId, Feature>,
@@ -210,24 +170,21 @@ function resolvePropertyDecision(
       }),
     };
   }
-  // 引き継ぐ地物そのものが名前・年代・色・種別ラベルを持つ（読むのはこの 3 つの欄だけ）。
+  // 地物は名前・年代・色・種別ラベルの欄を同じ形で持つので、そのまま渡せる。
   return { ok: true, props: source };
 }
 
-// --- 上位領域決定の実体化 (FR-52; U28 同型, 最小要件「新規 1 つ」) -----------
-
 interface RealizedParent {
-  /** 結果地物の親 ID (none なら undefined = 最上位化)。 */
+  /** 結果地物の上位領域。最上位なら undefined。 */
   readonly parentId: FeatureId | undefined;
-  /** 生成した新規上位領域 (末尾追加用)。 */
+  /** 新しく作った上位領域。 */
   readonly created: readonly Feature[];
   readonly createdIds: readonly FeatureId[];
 }
 
 /**
- * 結合の上位領域の決定で、**結果の地物を下位領域として得る既存の地物**（{@link realizeParent} が作る形と
- * 同じ。新しく作る上位領域なら、その配置先。最上位なら undefined）。自動で消える上位領域を数えるときに、
- * これは空にならない（ボタンを押す前の予告表示も同じ処理を使う）。
+ * 上位領域の決定で、下位領域が増える既存の地物。新しい上位領域を作るときは、その配置先を返す。最上位に
+ * 置くなら undefined。
  */
 export function mergeGainingParentId(decision: ParentDecision): FeatureId | undefined {
   switch (decision.kind) {
@@ -241,9 +198,8 @@ export function mergeGainingParentId(decision: ParentDecision): FeatureId | unde
 }
 
 /**
- * 上位領域の決定を実体化する。`create` は新規集約地物を 1 つ生成する (本ユニットの最小要件)。
- * 再帰的な多段の上位領域の生成は U28 のサブフローを利用する想定だが、本モジュールは単段生成までを
- * 担当し、生成した集約地物の上位領域は `above` が `none`/`existing` の場合のみ解決する。
+ * 上位領域の決定に従い、必要なら新しい集約地物を 1 つ作る。何段も重ねて作ることはできない。`above` も
+ * 新規作成のときは、作った集約地物を最上位に置く。
  */
 function realizeParent(
   decision: ParentDecision,
@@ -257,7 +213,6 @@ function realizeParent(
     case PARENT_DECISION.Existing:
       return { parentId: decision.parentId, created: [], createdIds: [] };
     case PARENT_DECISION.Create: {
-      // 単段の新規上位を生成。`above` が existing なら既存上位へ接続、none なら最上位。
       const aboveId = mergeGainingParentId(decision);
       const newId = ids.nextFeatureId();
       const attrs = createBasicAttributes(decision.spec.name, period.startYear, period.endYear);
@@ -272,38 +227,35 @@ function realizeParent(
   }
 }
 
-// --- 公開する主関数: 編集案の組み立て ---------------------------------------
-
 export interface BuildMergeProposalInput {
   readonly features: readonly Feature[];
   readonly vertices: VertexStore;
-  /**
-   * 結合対象。`features` はその時間に存在する地物だけを含むため、「対象時間に存在する」の
-   * 判定はそこに含まれるかどうかで行う (precondition.ts)。
-   */
+  /** 結合対象。`features` にはその年に存在する地物だけを渡し、そこに無い対象は断る。 */
   readonly targetIds: readonly FeatureId[];
   readonly parentDecision: ParentDecision;
   readonly propertyDecision: PropertyDecision;
   readonly ids: ShapeToolIdPorts;
   /**
-   * 元の頂点を結合後の地物が使い回してよいかの判定（`createMergeVertexReuseCheck`）。省略時は常に
-   * 使い回す（より新しい年の歴史の錨が無い場面・テスト用）。
+   * 元の頂点を結果地物が使い回してよいかの判定（`createMergeVertexReuseCheck`）。省略すると常に
+   * 使い回す。省略してよいのは、より新しい年の歴史の錨が無い場面とテストだけ。
    */
   readonly reusable?: VertexReuseCheck;
-  /** 断られた和を組み直してよいかを決める、隣の地物との境（`createNeighbourBorders`）。省略時は組み直さずに断る。 */
+  /**
+   * 隣の地物との境（`createNeighbourBorders`）。形を合わせられなかったときに、組み直してよいかを
+   * 決める。省略すると、組み直さずに断る。
+   */
   readonly neighbours?: NeighbourBorders;
-  /** 置き場の直轄領の名前（{@link MergeProposal.directDomainNameOverride}）。空文字は「指定なし」。 */
+  /** {@link MergeProposal.directDomainNameOverride}。空白だけなら、指定が無いのと同じ。 */
   readonly directDomainNameOverride?: string;
-  /** 再び存在する主体の扱い（{@link MergeProposal.carryAcrossAbsence}）。 */
+  /** {@link MergeProposal.carryAcrossAbsence}。 */
   readonly carryAcrossAbsence?: CarryAcrossAbsence;
-  /** 主体と一緒に終わる予定の下位領域の扱い（{@link MergeProposal.endWithChildren}）。 */
+  /** {@link MergeProposal.endWithChildren}。 */
   readonly endWithChildren?: boolean;
 }
 
 /**
- * 結合で **同一性を終える** 結合対象（提案の `deletedIds` と同じ数え方）。末端地物のみの結合なら全部、集約地物を
- * 含む結合なら下位領域を持つものが該当する（集約地物と混在する末端地物は結果地物の下位領域として続く）。結合
- * ダイアログにおける、より新しい年の歴史の錨の一覧（提案を作る前に数える）で使う。`features` は結合の年の地物。
+ * 合体で消える結合対象。編集案の `deletedIds` と同じ決め方で、編集案を作る前のダイアログの予告に
+ * 使う。`features` は合体する年の地物。
  */
 export function mergeEndingTargets(
   features: readonly Feature[],
@@ -316,17 +268,10 @@ export function mergeEndingTargets(
     : unique.filter((id) => hasChildren(forest, id));
 }
 
-/**
- * `(対象時間の切り口, 結合対象, 上位領域決定, プロパティ決定) → 編集案 または 拒否`。
- *
- * 確定前検証 (precondition.ts の単一述語) をここで通す (教訓 5.26)。共有状態は破壊更新
- * しない (教訓 5.22): 作業集合を組み、違反時は何も適用せず拒否を返す。種別 3 分岐は
- * classifyMerge で 1 箇所に集約する (§4 単一の真実源)。
- */
+/** 合体（結合）の編集案を組み立てる。できなければ断りの理由を返す。 */
 export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposalResult {
   const { features, vertices, targetIds, parentDecision, propertyDecision, ids } = input;
 
-  // 確定前事前条件検証 (開始前と同一述語, 教訓 5.26)。
   const verdict = validateMergePreconditions(features, targetIds);
   if (!verdict.ok) {
     return reject(verdict.reason, mergeRejectMessage(verdict.reason), {
@@ -339,9 +284,8 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
   const uniqueTargets = [...new Set(targetIds)];
   const mergeKind = classifyMerge(forest, uniqueTargets);
 
-  // 結果地物の上位領域の確定前検証（候補の一覧と同じ条件。教訓 5.26、B249）。ダイアログの候補に出ない地物
-  // （点情報・線情報・直轄領・結合対象の下位領域）を、ダイアログを通らない呼び出しでも上位領域にしない。新しく
-  // 作る上位領域を既存の地物の下に置くときは、その配置先を検証する。
+  // ダイアログの候補と同じ条件で調べる。ダイアログを通らない呼び出しでも、候補に出ない地物（点情報・
+  // 線情報・直轄領・結合対象の下位領域）を上位領域にしないためである。
   const gainingParentId = mergeGainingParentId(parentDecision);
   if (gainingParentId !== undefined) {
     const parentVerdict = mergeParentVerdict(forest, uniqueTargets, gainingParentId);
@@ -353,15 +297,11 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
     }
   }
 
-  // プロパティ実体化 (FR-52)。
   const propsResult = resolvePropertyDecision(byId, uniqueTargets, propertyDecision);
   if (!propsResult.ok) return propsResult.rejection;
   const props = propsResult.props;
 
-  // 結果地物の存在期間 (対象群の包絡; 新規上位領域の期間にも用いる)。
   const period = resultPeriodOf(byId, uniqueTargets);
-
-  // 上位領域実体化 (FR-52; U28 同型)。新規上位の色は集約既定色。
   const realizedParent = realizeParent(parentDecision, ids, period, props.color);
 
   const resultFeatureId = ids.nextFeatureId();
@@ -410,10 +350,8 @@ export function buildMergeProposal(input: BuildMergeProposalInput): MergeProposa
 }
 
 /**
- * 結果地物の上位領域に選んだ `parentId` が末端地物なら、直轄領を試しに作成し、作成できなければ拒否の結果を返す
- * （所属変更の提案と同じ処理。B274）。作成した直轄領は使用しない。編集案の上位領域は末端地物のままで、集約地物＋
- * 直轄領への作り替えは確定処理（`editing/apply-merge-proposal.ts` の手順 7c）が行う。採番した番号も破棄するため、呼び
- * 出し側の採番 `ids` は進めない。
+ * 上位領域に選んだ `parentId` が末端地物なら、直轄領を試しに作り、作れなければ断りを返す。作ったものは
+ * 使わない。案の上位領域は末端地物のままで、集約地物と直轄領への作り替えは確定の処理が行う。
  */
 function directDomainRefusalOf(proposal: MergeProposal, parentId: FeatureId): DirectDomainRefusal | undefined {
   const forest = buildForest(proposal.nextFeatures);
@@ -423,7 +361,7 @@ function directDomainRefusalOf(proposal: MergeProposal, parentId: FeatureId): Di
   return attempt.kind === 'refused' ? attempt : undefined;
 }
 
-/** 試しに作って捨てる形の番号。 */
+/** 試しに作って捨てる形の id。呼ぶ側の採番を進めないように、別に用意する。 */
 function trialIds(): ShapeToolIdPorts {
   let n = 0;
   const next = (): string => `direct-domain-trial-${String((n += 1))}`;
@@ -435,10 +373,9 @@ function trialIds(): ShapeToolIdPorts {
 }
 
 /**
- * 結果地物（集約地物）の直轄領 1 つにまとめる、合体した年の直轄領（消える主体の直轄領と、主体に選んだ別の国の直轄領）
- * を試しに合成し、作れなければ拒否理由を返す。合成した形は使わない。より新しい年の記録も必要なので、直轄領は
- * 確定処理で作る（`result-direct-domain.ts`）。提案は合体した年の地物しか持たないため、より新しい年の拒否理由も、
- * 確定処理とダイアログの予告で出す。
+ * 結果地物の下に並ぶ直轄領を試しに 1 つに合わせ、作れなければ断りを返す。合わせた形は使わない。
+ * 実際の直轄領は、より新しい年の記録も要るので確定の処理が作る（`result-direct-domain.ts`）。案は合体した
+ * 年の地物しか持たないので、より新しい年の断りも、確定の処理とダイアログの予告が出す。
  */
 function ownLandRefusalOf(
   forest: Forest,
@@ -455,7 +392,6 @@ function ownLandRefusalOf(
   return united.kind === 'ok' ? undefined : unionRejection(united.kind, targetIds, resultFeatureId);
 }
 
-/** 主体の形を合わせられない断り（末端地物どうしの合体と、結果地物の直轄領で同じ）。 */
 function unionRejection(
   kind: Exclude<LeafUnion['kind'], 'ok'>,
   targetIds: readonly FeatureId[],
@@ -471,7 +407,7 @@ function unionRejection(
   }
 }
 
-/** 結果地物 (および新規上位領域) の存在期間 = 対象群の包絡。 */
+/** 結果地物と新しい上位領域の存在期間。結合対象の全部を含む期間にする。 */
 function resultPeriodOf(
   byId: ReadonlyMap<FeatureId, Feature>,
   targetIds: readonly FeatureId[],
@@ -480,8 +416,6 @@ function resultPeriodOf(
     targetIds.map((id) => byId.get(id)).filter((f): f is Feature => f !== undefined).map((f) => f.attributes),
   );
 }
-
-// --- 末端のみ結合の組み立て (FR-51 / 教訓 5.1 / FR-95) -----------------------
 
 function assembleLeafOnly(
   features: readonly Feature[],
@@ -501,7 +435,6 @@ function assembleLeafOnly(
   const united = uniteLeafShapes(leaves, vertices, ids, reusable, neighbours);
   if (united.kind !== 'ok') return unionRejection(united.kind, targetIds, resultFeatureId);
 
-  // 結果末端地物の生成 (新規 ID; 形状=論理和; 飛び地は複数領土リングで表現)。
   const optional = newFeatureOptional(realizedParent.parentId, props.kindLabel);
   const resultLeaf = createLeafFeature(
     resultFeatureId,
@@ -511,18 +444,13 @@ function assembleLeafOnly(
     optional,
   );
 
-  // 同一性終了: 末端のみ結合では対象全件が消える (FR-50)。
   const deleted = new Set<FeatureId>(targetIds);
   const nextFeatures = removeFeatures(features, deleted)
     .concat(realizedParent.created)
     .concat(resultLeaf);
 
-  // 頂点ストア: 新規頂点を追加した後、結果の状態（nextFeatures）が実際に参照する頂点 id だけを
-  // 残すように不要な頂点を削除する。入力ストアには無関係な地物の固有頂点が含まれるため、
-  // 削除しないと結果履歴のスナップショットにそれらが混入し、後続の無関係な頂点移動が誤った
-  // VertexCoordinateDivergence を引き起こす（第7波 データ整合）。実際に共有される頂点（union 境界・
-  // 集約地物の下位境界）は結果地物が参照するため残り、無関係な頂点だけが削除される。対応付け先の
-  // 新頂点 body も結果の末端地物が参照するため保持される。
+  // 結果が参照する頂点だけを残す。関係の無い頂点が混ざると、その頂点が別の編集で動いたときに、
+  // 座標の食い違いになる。
   const nextVertices = pruneVertexStore(addVertices(vertices, united.vertices), nextFeatures);
 
   const createdIds = [...realizedParent.createdIds, resultFeatureId];
@@ -540,8 +468,6 @@ function assembleLeafOnly(
   return { status: MERGE_STATUS.Proposal, proposal };
 }
 
-// --- 集約のみ / 混在の組み立て (FR-51 / FR-35, 教訓 5.21 / 5.25) -------------
-
 function assembleAggregateResult(
   features: readonly Feature[],
   vertices: VertexStore,
@@ -554,18 +480,15 @@ function assembleAggregateResult(
   reusable: VertexReuseCheck,
   neighbours: NeighbourBorders | undefined,
 ): MergeProposalResult {
-  // 同一性を終了する側 = 対象のうち集約地物（下位領域を結果の集約地物へ移して消える）。同一性を
-  // 継続する側 = (a) 各集約地物の直接の下位領域、(b) 集約地物と混在する末端地物の対象。
+  // 集約地物は消え、その直接の下位領域が結果地物の下で続く。混在する末端地物も、消えずに続く。
   const deleted = new Set<FeatureId>();
-  const continuingChildren: FeatureId[] = []; // 結果集約の下位になる ID (順序保持)。
+  const continuingChildren: FeatureId[] = [];
 
   for (const id of targetIds) {
     if (hasChildren(forest, id)) {
-      // 集約: 直接下位領域を平坦化して継続子に加える。集約自身は同一性終了。
       deleted.add(id);
       for (const childId of directChildIds(forest, id)) continuingChildren.push(childId);
     } else {
-      // 末端 (混在のみ到達): 同一性を保ち下位として継続。
       continuingChildren.push(id);
     }
   }
@@ -574,7 +497,6 @@ function assembleAggregateResult(
   const refusal = ownLandRefusalOf(forest, continuingSet, vertices, targetIds, resultFeatureId, reusable, neighbours);
   if (refusal !== undefined) return refusal;
 
-  // 結果集約地物の生成 (形状属性なし, FR-35)。
   const optional = newFeatureOptional(realizedParent.parentId, props.kindLabel);
   const resultAggregate = createAggregateFeature(
     resultFeatureId,
@@ -583,7 +505,6 @@ function assembleAggregateResult(
     optional,
   );
 
-  // 親子張り替え (教訓 5.21 参照掃除): 継続子の parentId を結果集約へ。元集約は除去。
   const reparented = features.map((f) =>
     isAreaFeature(f) && continuingSet.has(f.id) ? withParentId(f, resultFeatureId) : f,
   );
@@ -597,9 +518,7 @@ function assembleAggregateResult(
     targetIds,
     resultFeatureId,
     nextFeatures,
-    // 集約地物の結合は頂点を作り直さないが、入力ストアには無関係な地物の固有頂点が含まれるため、
-    // 結果の状態（nextFeatures）が参照する頂点だけを残して結果履歴への混入を防ぐ（第7波 データ
-    // 整合）。継続する下位領域（集約地物の子にあたる末端地物）が参照する頂点は残る。
+    // 頂点は作り直さないが、結果が参照する頂点だけを残す（{@link assembleLeafOnly} と同じ理由）。
     nextVertices: pruneVertexStore(vertices, nextFeatures),
     createdIds,
     deletedIds: [...deleted],
@@ -609,14 +528,10 @@ function assembleAggregateResult(
   return { status: MERGE_STATUS.Proposal, proposal };
 }
 
-// --- 共通ヘルパ -------------------------------------------------------------
-
-/** 指定 ID 集合の地物を除去した新配列 (順序保持; 入力非破壊)。 */
 function removeFeatures(features: readonly Feature[], remove: ReadonlySet<FeatureId>): Feature[] {
   return features.filter((f) => !remove.has(f.id));
 }
 
-/** 新規頂点群を追加した新ストア (入力非破壊)。 */
 function addVertices(store: VertexStore, vertices: readonly Vertex[]): VertexStore {
   if (vertices.length === 0) return store;
   const byId = new Map(store.byId);
@@ -624,14 +539,7 @@ function addVertices(store: VertexStore, vertices: readonly Vertex[]): VertexSto
   return { byId };
 }
 
-// --- U13 連携 — MergeProposal → EditProposal<Snapshot> (FR-94, §2.1.5) -------
-
-/**
- * 編集案を U13 {@link EditProposal} の形式に変換する（FR-94 / §2.1.5）。歴史の錨を打つ地物は
- * 結果地物（新規生成された結合結果）。結合の全工程が不透明スナップショットに収まるため、U13
- * はこれを 1 つの不可分なアンドゥ単位として確定する。`anchorTime` は確定する時刻（呼び出し側が
- * 渡す）。
- */
+/** 編集案を、`anchorTime` の年に結果地物へ歴史の錨を打つ {@link EditProposal} にする。 */
 export function toMergeEditProposal(
   proposal: MergeProposal,
   anchorTime: TimePoint,
@@ -639,7 +547,6 @@ export function toMergeEditProposal(
   return createEditProposal(proposal.resultFeatureId, anchorTime, proposal);
 }
 
-// 採番ユーティリティ (テスト・呼び出し側の利便)。
 export { asFeatureId, asRingId, asVertexId };
 export { MERGE_REJECT };
 export type { MergeRejectKind };

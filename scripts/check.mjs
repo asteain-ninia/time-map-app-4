@@ -1,21 +1,9 @@
-// 普段用の短い確認（npm run check）。受け入れの全件ゲートの代わりにはならない。
+// 普段用の短い確認（npm run check）。最初の赤で止まる。
 //
-//   npm run check                いま手元で変えている分（未コミット＋未追跡）を見る
-//   npm run check -- --base=HEAD~3   そのコミットからの変更を見る
+//   npm run check                    いま手元で変えている分（未コミット＋未追跡）を見る
+//   npm run check -- --base=HEAD~3   そのコミットからの変更（手元の分も含む）を見る
 //
-// 順に走らせ、最初の赤で止まる:
-//   1. 型検査（増分。キャッシュは node_modules/.cache/tsc）
-//   2. lint（増分。キャッシュは node_modules/.cache/eslint）
-//   3. 単体: 変更が import 経由で届くテスト（vitest --changed）
-//   4. 単体: ソースや CSS を文字として読むテスト（TEXT_READING_TESTS。--changed では拾えない）
-//   5. E2E: src か e2e が変わっていれば build して launch.spec.ts と、変えた spec だけ
-//
-// 見逃す範囲（開発ガイド §1.12）:
-//   - E2E は変えた spec と起動の確認だけ。アプリ本体を変えても、そこを通る他の spec は走らない。
-//   - lint のキャッシュはファイルの中身と設定で判定する。別のファイルの変更で赤に変わる規則
-//     （import の解決先の消失など）は、触っていないファイルでは再検査されない。
-//   - --changed は静的な import をたどる。動的に組み立てたパスや実データは追えない。
-// だから受け入れでは全件のゲート（typecheck、lint、test、build、e2e、e2e:explore）を通す。
+// 見逃す範囲があるので、受け入れでは全件のゲートを通す（開発ガイド §1.12）。
 import { spawnSync } from 'node:child_process';
 
 /** ソースや CSS を文字として読むので、import をたどっても届かないテスト。実データを開くものは入れない。 */
@@ -64,9 +52,8 @@ function gitLines(command) {
 }
 
 /**
- * 比較元のコミットを 40 桁の ID にする。vitest は `--changed` の値が数値として解釈できると数値に
- * 変換してしまい（`586763e23` は指数表記として解釈される）、テストを 1 本も実行せずに成功として
- * 終了する。
+ * 比較元のコミットを 40 桁の ID にする。短い ID のまま渡すと、vitest は `586763e23` のような値を
+ * 指数表記の数値と読み、テストを 1 本も実行せずに成功として終わる。
  */
 function fullCommitId(ref) {
   // 枝の名前には、シェルが特別に読む字も使える。シェルを通さずに渡す。

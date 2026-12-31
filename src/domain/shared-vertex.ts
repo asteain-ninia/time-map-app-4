@@ -1,70 +1,38 @@
-// U11: shared-vertex system — value-object + ID-reference sharing, group
-// derivation (reverse index), the unshare command, the zero-length-edge judgement,
-// unshare auto-resharing suppression, and the vertex-remap / shared-edge-cut
-// shapes split and merge hand over. (FR-30 / FR-32 / FR-33 / FR-95)
+// 共有頂点。1 つの頂点の id を 2 か所以上の形が参照していることを「共有」と呼ぶ。
 //
-// 共有にする（吸着）・共有頂点の連動した移動・分割と合体での共有の引き継ぎ・共有辺の途中の切断は、
-// 編集の確定（`editing/` の `apply-proposal.ts`・`apply-carve-proposal.ts`・`apply-merge-proposal.ts`・`vertex-remap-snap.ts`）と頂点の付け替え（`editing/shape-neutral-vertex.ts`）が
-// プロジェクトの歴史の上で行う。ここに残るのは、その年の断面の上の導出と共有解除だけである。
+// 共有の組は保存せず、いつも {@link buildReverseIndex} で頂点の参照から導く。別に持つと、形の参照と
+// 食い違う。
 //
-// LAYER: pure `domain` logic. No React / Electron / Canvas / RBush /
-// polygon-clipping import. The unshare command consumes an already-chosen shape reference
-// (the right-click menu decides which one).
-//
-// SINGLE SOURCE OF TRUTH (技術方針 R6 / 開発ガイド §4): vertex coordinates live
-// in exactly one VertexStore; rings (面情報) and line paths (線情報) reference
-// vertices by ID only. "Sharing" === one VertexId referenced by ≥2 distinct
-// shape references. The shared-vertex group is NEVER a stored entity; it is
-// DERIVED at runtime from the reverse index, and every consumer (the shared-vertex
-// marker, the unshare menu and command, the four-colour adjacency) uses that one
-// derivation (ドリフト防止 / 教訓5.30 過少共有の戒め).
+// ここが扱うのは、ある年の断面の上の導出と共有解除だけである。吸着・共有頂点の連動した移動・
+// 分割と合体での共有の引き継ぎは、`editing/` の確定の処理がプロジェクトの歴史の上で行う。
 
 import { samePointAcrossSeam } from './geo/seam';
 import { nextRawId, type IdGeneratorState, type TimeSource } from './id-generator';
 import { asVertexId, stringTupleKey, type FeatureId, type VertexId } from './ids';
 import { createVertex, getVertex, setVertex, type VertexStore } from './vertex';
 
-// ---------------------------------------------------------------------------
-// Shape reference: which (feature, ring/path, position) cites a vertex.
-// ---------------------------------------------------------------------------
-//
-// A vertex's shape references are the (feature, ring-or-path, list position)
-// sites that hold its VertexId. Two distinct sites referencing one VertexId are
-// a share. The "container" identifies a single ring (by RingId) of a leaf
-// feature OR the path of a line feature.
-
-/** The container of a vertex citation: one ring of a leaf, or a line's path. */
+/** 頂点の列を持つもの。末端地物の輪 1 つか、線情報の線。 */
 export type ShapeContainer =
   | { readonly kind: 'ring'; readonly featureId: FeatureId; readonly ringId: string }
   | { readonly kind: 'line'; readonly featureId: FeatureId };
 
-/** A single citation of a vertex: a container plus the position in its ID list. */
+/** 頂点の参照 1 か所。 */
 export interface ShapeReference {
   readonly container: ShapeContainer;
-  /** Index into the container's ordered vertexId list. */
+  /** 輪か線の、頂点の列での位置。 */
   readonly position: number;
 }
 
-/** Stable string key identifying a container (for same-container detection). */
 export function containerKey(container: ShapeContainer): string {
   return container.kind === 'ring'
     ? stringTupleKey(['ring', container.featureId, container.ringId])
     : stringTupleKey(['line', container.featureId]);
 }
 
-// ---------------------------------------------------------------------------
-// State the commands operate on.
-// ---------------------------------------------------------------------------
-//
-// This unit does not own the full app state (U03 does). It operates on the two
-// pieces it needs as a single immutable value: the vertex store (the one
-// coordinate source) and the container vertexId lists (the form references).
-// Each container is keyed by containerKey -> ordered VertexId list. Commands
-// return a new SharedVertexState; the input is never mutated (教訓5.17/5.22).
-
+/** ある年の断面の頂点と、それを参照する輪と線。ここの関数は渡された値を書き換えず、新しい値を返す。 */
 export interface SharedVertexState {
   readonly vertices: VertexStore;
-  /** containerKey -> the container descriptor + its ordered vertexId list. */
+  /** キーは {@link containerKey}。 */
   readonly containers: ReadonlyMap<string, ContainerEntry>;
 }
 
@@ -95,15 +63,9 @@ function withVertices(state: SharedVertexState, vertices: VertexStore): SharedVe
   return { vertices, containers: state.containers };
 }
 
-// ---------------------------------------------------------------------------
-// Reverse index + group derivation (THE single derivation; §4.1).
-// ---------------------------------------------------------------------------
-
 /**
- * Build the reverse index: VertexId -> every ShapeReference citing it. This is
- * the single derivation every consumer of "which shapes cite this vertex" uses.
- * Order of references follows container iteration then position
- * (deterministic). `onlyVertices` limits the keys collected, never the containers or the order of references.
+ * 頂点の id から、それを参照する所の全部を引く索引を作る。参照は、輪と線を渡した順、その中の
+ * 位置の順に並ぶ。`onlyVertices` は集める頂点だけを絞り、参照の順は変えない。
  */
 export function buildReverseIndex(
   state: SharedVertexState,
@@ -113,7 +75,7 @@ export function buildReverseIndex(
   for (const entry of state.containers.values()) {
     for (let position = 0; position < entry.vertexIds.length; position += 1) {
       const vid = entry.vertexIds[position];
-      if (vid === undefined || (onlyVertices !== undefined && !onlyVertices.has(vid))) continue; // noUncheckedIndexedAccess discipline
+      if (vid === undefined || (onlyVertices !== undefined && !onlyVertices.has(vid))) continue;
       const ref: ShapeReference = { container: entry.container, position };
       const list = index.get(vid);
       if (list === undefined) index.set(vid, [ref]);
@@ -124,14 +86,9 @@ export function buildReverseIndex(
 }
 
 /**
- * All shape references citing a vertex id (empty when the id is unreferenced).
- *
- * Each call builds the full reverse index (O(C·L) over all containers). When a
- * caller needs the references of MANY vertices of one state (e.g. a batch
- * unshare), build the index ONCE with `buildReverseIndex`
- * and pass it via `index` so the scan is not repeated per vertex (バグハント3:
- * referencesOf を頂点ごとに呼ぶと全コンテナを毎回走査する性能退行を回避).
- * Passing an index built from a DIFFERENT state is the caller's responsibility.
+ * 頂点を参照する所の全部。`index` を省くと、呼ぶたびに全部の輪と線を走査する。同じ `state` の
+ * 多くの頂点を調べるときは、{@link buildReverseIndex} の結果を 1 回だけ作って渡す。別の `state` から
+ * 作った索引を渡してはいけない。
  */
 export function referencesOf(
   state: SharedVertexState,
@@ -141,10 +98,6 @@ export function referencesOf(
   return (index ?? buildReverseIndex(state)).get(vertexId) ?? [];
 }
 
-// ---------------------------------------------------------------------------
-// The zero-length-edge judgement (FR-32).
-// ---------------------------------------------------------------------------
-
 /** 同じ id または経度の継ぎ目と量子化を考慮して同じ点なら、辺の長さは 0。 */
 export function isZeroLengthVertexEdge(store: VertexStore, a: VertexId, b: VertexId): boolean {
   if (a === b) return true;
@@ -153,23 +106,19 @@ export function isZeroLengthVertexEdge(store: VertexStore, a: VertexId, b: Verte
   return va !== undefined && vb !== undefined && samePointAcrossSeam(va.coordinate, vb.coordinate);
 }
 
-// ---------------------------------------------------------------------------
-// Command result type (§4.8 / 教訓5.23 — symmetric touched set).
-// ---------------------------------------------------------------------------
-
 export const SHARED_VERTEX_OUTCOME = {
   Applied: 'applied',
   Rejected: 'rejected',
 } as const;
 
 export const REJECT_REASON = {
-  /** A referenced vertex / container is absent — malformed input. */
+  /** 指定の頂点か、それを参照する所が無い。 */
   NotFound: 'not-found',
 } as const;
 
 export type RejectReasonKind = (typeof REJECT_REASON)[keyof typeof REJECT_REASON];
 
-/** What a command touched, for symmetric execute/undo/redo notification. */
+/** 操作で変わった頂点と地物。 */
 export interface SharedVertexChange {
   readonly touchedVertexIds: ReadonlySet<VertexId>;
   readonly touchedFeatureIds: ReadonlySet<FeatureId>;
@@ -197,10 +146,6 @@ function featureIdOf(container: ShapeContainer): FeatureId {
   return container.featureId;
 }
 
-// ---------------------------------------------------------------------------
-// Helper: rewrite a vertex id in a container's list (immutable).
-// ---------------------------------------------------------------------------
-
 function replaceIdInContainer(
   entry: ContainerEntry,
   position: number,
@@ -211,36 +156,26 @@ function replaceIdInContainer(
   return { container: entry.container, vertexIds: next };
 }
 
-// ---------------------------------------------------------------------------
-// §4.6 Unshare command.
-// ---------------------------------------------------------------------------
-//
-// Split off ONE shape reference of a shared vertex into a fresh same-coordinate
-// vertex (new id). Remaining references keep the original; once the original is
-// cited only once it is a normal vertex by derivation. The newly minted id is
-// returned (recorded for redo, never re-minted; 教訓5.20). Coordinate source is
-// the original vertex (same coordinate), so the shape itself does not change.
-
 export interface UnshareOptions {
   /**
-   * Additional raw ids to EXCLUDE when minting the new vertex id. The mint already skips
-   * ids present in this state's vertex store, but that store is only the CURRENT slice a
-   * caller built — ids elsewhere in the project/history are NOT visible to it. A caller
-   * that mints against a live project MUST pass the project-wide raw id set here so a
-   * fresh id can never collide with an id effective at another time (教訓 5.37 重複チェック).
-   * Membership-tested only; never mutated.
+   * 新しい頂点に付けない id。`state` にはその年の断面の頂点しか無いので、プロジェクトに対して使う
+   * ときは、プロジェクト全体の id を渡す。渡さないと、ほかの年の id と重なることがある。
    */
   readonly reservedIds?: ReadonlySet<string>;
 }
 
 export interface UnshareResult {
   readonly result: SharedVertexResult;
-  /** The freshly minted vertex id (only meaningful when applied). */
+  /** 新しく作った頂点の id。断られたときは無い。 */
   readonly newVertexId?: VertexId;
-  /** The advanced id-generator state (for the caller to thread forward). */
+  /** 次の採番に渡す状態。 */
   readonly idState: IdGeneratorState;
 }
 
+/**
+ * 共有頂点の参照 1 か所を、同じ座標の新しい頂点に替える（共有解除）。ほかの参照は元の頂点のまま
+ * 残る。座標が同じなので、形は変わらない。
+ */
 export function unshareReference(
   state: SharedVertexState,
   vertexId: VertexId,
@@ -268,8 +203,6 @@ export function unshareReference(
     };
   }
 
-  // Mint a new id (skip ids already used as vertex ids AND any caller-supplied
-  // project-wide reservation — the state's store is only the current slice, 教訓 5.37).
   const existing = new Set<string>();
   for (const id of state.vertices.byId.keys()) existing.add(id);
   if (options.reservedIds !== undefined) {
@@ -300,20 +233,9 @@ export function unshareReference(
   };
 }
 
-// ---------------------------------------------------------------------------
-// §4.6.3 Auto-resharing suppression (judged purely; session holds the flag).
-// ---------------------------------------------------------------------------
-//
-// After an unshare, the involved vertex must not immediately re-snap into a
-// share until it has once moved beyond the snap distance. The flag itself lives
-// in session state (not domain truth); this unit provides only the pure threshold rule:
-// whether suppression should lift given this distance.
-
 /**
- * Should suppression lift? It lifts once the vertex has moved strictly beyond
- * the snap distance (一度スナップ距離外へ離れたら解除). Distance and snap
- * distance are supplied by the caller (this unit does not compute screen-space
- * distance — that is U24's, §2.2).
+ * 共有解除した頂点を、また吸着できるようにしてよいか。解除した直後に元の相手へ吸着し直さないよう、
+ * 吸着の距離の外へ一度離れるまで抑える。2 つの距離は同じ単位で渡す。
  */
 export function shouldLiftSuppression(
   movedDistance: number,
@@ -322,14 +244,5 @@ export function shouldLiftSuppression(
   return movedDistance > snapDistance;
 }
 
-// ---------------------------------------------------------------------------
-// §4.7 Continuity (split / merge / shared-edge cut): the shapes they hand over.
-// ---------------------------------------------------------------------------
-//
-// The transfer itself runs on the project's histories (`editing/apply-carve-proposal.ts`,
-// `editing/apply-merge-proposal.ts`, `editing/vertex-remap-snap.ts`
-// and `editing/shape-neutral-vertex.ts` repoint every citation through the remap and
-// insert the cut vertex into the partner's edge, FR-95).
-
-/** A mapping from an old vertex id to its successor (after split/merge). */
+/** 分割・合体などで頂点の id を替えるときの、古い id から新しい id への対応。 */
 export type VertexRemap = ReadonlyMap<VertexId, VertexId>;
