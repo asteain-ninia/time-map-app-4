@@ -45,13 +45,13 @@ export function promotedDescendantLines(
   calendar: Calendar,
 ): readonly string[] {
   const groups = new Map<string, { parent: string; range: string; names: string[] }>();
-  for (const { parentId, featureId, intervals } of childrenOfEndedParentsLeftTopLevel(before.histories, after, targetId, calendar)) {
+  for (const { endedParentId, featureId, intervals } of childrenOfEndedParentsLeftTopLevel(before.histories, after, targetId, calendar)) {
     for (const interval of intervals) {
       const range = rangesText([interval]);
-      const key = JSON.stringify([parentId, range]);
+      const key = JSON.stringify([endedParentId, range]);
       const name = (id: FeatureId): string =>
         featureDisplayNameIn(before.histories, id, interval.start, calendar) ?? idToString(id);
-      const group = groups.get(key) ?? { parent: name(parentId), range, names: [] };
+      const group = groups.get(key) ?? { parent: name(endedParentId), range, names: [] };
       group.names.push(name(featureId));
       groups.set(key, group);
     }

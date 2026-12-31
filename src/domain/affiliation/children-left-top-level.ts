@@ -41,7 +41,7 @@ export function childrenOfEndedParentsLeftTopLevel(
   after: readonly FeatureHistory[],
   targetId: FeatureId,
   calendar: Calendar,
-): readonly (ChildLeftTopLevel & { readonly parentId: FeatureId })[] {
+): readonly (ChildLeftTopLevel & { readonly endedParentId: FeatureId })[] {
   const changes = endedWithParentDiff(before, after, calendar);
   if (changes.length === 0) return [];
   const was = existenceIndexOf(before, calendar);
@@ -49,7 +49,7 @@ export function childrenOfEndedParentsLeftTopLevel(
   const returned = new Map(changes.map((c) => [c.featureId, c.returned]));
   return changes.flatMap(({ featureId: parentId, ended }) => {
     if (parentId === targetId || ended.length === 0 || !was.pointingAt.has(parentId)) return [];
-    return leftTopLevelUnder(was, now, parentId, returned).map((child) => ({ parentId, ...child }));
+    return leftTopLevelUnder(was, now, parentId, returned).map((child) => ({ endedParentId: parentId, ...child }));
   });
 }
 
