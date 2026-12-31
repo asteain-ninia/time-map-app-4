@@ -7,6 +7,7 @@ import { effectiveEnd } from '../../domain/anchor-series';
 import { featureDisplayNameIn, latestRecordedNames } from '../../domain/editing/containing-history';
 import { FEATURE_KIND, isDirectDomainLeaf } from '../../domain/feature';
 import {
+  directDomainReading,
   existenceDiff,
   existenceIndexOf,
   existenceIntervals,
@@ -125,9 +126,8 @@ function namePeriods(
   for (const [id, { ownerId, intervals }] of groups) {
     const history = histories.get(id);
     if (history === undefined) continue;
-    const parent = mergeIntervals((now.spansOf.get(ownerId) ?? [])
-      .filter(span => span.kind === FEATURE_KIND.Aggregate).map(span => span.interval), calendar);
-    const actual = intersectIntervals(existenceIntervals(now, id), parent, calendar);
+    // 記録上の所属だけでなく、その国の直轄領として存在する区間を索引から読む。
+    const actual = directDomainReading(now, id, ownerId).attached;
     const named = intersectIntervals(mergeIntervals(intervals, calendar), actual, calendar);
     const periods = byOwner.get(ownerId) ?? [];
     byOwner.set(ownerId, periods);
@@ -136,7 +136,7 @@ function namePeriods(
     const entries = history.series.entries;
     for (const [i, entry] of entries.entries()) {
       const record = entry.anchor.snapshot.features.find(f => f.id === id);
-      if (record === undefined || !isDirectDomainLeaf(record) || record.parentId !== ownerId) continue;
+      if (record === undefined || !isDirectDomainLeaf(record)) continue;
       const end = effectiveEnd(entries, i, calendar);
       if (end !== null && compare(entry.start, end, calendar) >= 0) continue;
       while (cursor < named.length) {

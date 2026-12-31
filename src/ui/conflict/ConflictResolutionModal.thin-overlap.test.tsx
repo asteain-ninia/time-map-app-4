@@ -12,6 +12,7 @@ import {
   type ConflictsPendingResult,
 } from '../../domain/consistency/index';
 import { createCoordinate } from '../../domain/coordinate';
+import { intersection } from '../../domain/geometry/boolean-ops';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { asFeatureId, type FeatureId } from '../../domain/ids';
 import { timePointYear } from '../../domain/time/time-point';
@@ -192,6 +193,27 @@ describe('見えない細さの重なりの説明', () => {
     expect(note()).toBeNull();
     expect(document.querySelector('[data-testid^="conflict-thin"]')).toBeNull();
     expect(screen.getByTestId('conflict-legend')).toBeInTheDocument();
+  });
+
+  it('外周の幅が細くても穴のある重なりは、説明を出さずに今までどおり残す側を選べる', () => {
+    const aOuter = shape([[0, 0], [30, 0], [30, 0.01], [0, 0.01]]);
+    const aHole = shape([[10, 0.004], [10, 0.006], [20, 0.006], [20, 0.004]]);
+    const a: GeoMultiPolygon = [[aOuter[0]![0]!, aHole[0]![0]!]];
+    const b = shape([[9.9999, 0.0039], [20.0001, 0.0039], [20.0001, 0.0061], [9.9999, 0.0061]]);
+    const result = intersection(a, b);
+    expect(result.status).toBe('ok');
+    if (result.status !== 'ok') throw new Error('重なりの計算が成立しない');
+    expect(result.result).toHaveLength(1);
+    expect(result.result[0]).toHaveLength(2);
+    open([['c1', { a, b, overlap: result.result }]]);
+    expect(note()).toBeNull();
+    expect(screen.getByTestId('conflict-legend')).toBeInTheDocument();
+    expect(screen.getByText(PREVIEW_STRINGS.chooseFirst)).toBeInTheDocument();
+    for (const id of ['policy-c1-country', 'policy-c1-bay']) {
+      fireEvent.click(screen.getByTestId(id));
+      expect(note()).toBeNull();
+      expect(screen.getByTestId('conflict-apply')).toBeEnabled();
+    }
   });
 
   it('一覧で選んでいる重なりに合わせて、説明を出したり消したりする', () => {
