@@ -887,6 +887,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
 
   const startEdit = useLatestHandler(
     (featureId: FeatureId, field: 'name' | 'kindLabel'): void => {
+      if (store.getState().refuseEditDuringLoad()) return;
       if (!editable) {
         onRefusal?.(LEDGER_STRINGS.editRefusedViewOnly, unlockAction());
         return;

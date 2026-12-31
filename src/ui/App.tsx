@@ -1358,6 +1358,7 @@ export function App(): JSX.Element {
    */
   const reparentMarked = useCallback(
     (featureIds: ReadonlySet<FeatureId>): void => {
+      if (store.getState().refuseEditDuringLoad()) return;
       store.getState().setFeatureMarks(featureIds);
       armEditTool(TOOL_ID.EditReparent);
     },
