@@ -29,8 +29,7 @@ import {
   quantizeMultiPolygon,
   quantizeRing,
   ringSelfIntersects,
-  settledDifference,
-  settledIntersection,
+  settledCut,
   union,
   locatePointInMultiPolygon,
   POINT_LOCATION,
@@ -1211,8 +1210,7 @@ export function divideOnOneTurn(target: LeafFeature, store: VertexStore, points:
   const loop = multiPolygonFromRing(line);
   const span = multiPolygonBBox([...face, ...loop]);
   if (span === undefined || span.maxX - span.minX >= 360) return undefined;
-  const inside = settledIntersection(face, loop);
-  const outside = settledDifference(face, loop);
+  const [inside, outside] = settledCut(face, loop);
   if (!isOk(inside) || !isOk(outside)) return undefined;
   const corners = [face, loop, inside.result, outside.result].flat(3);
   const pieces = [inside, outside].map(({ result }) => worldAreaOfPlanar(restoreDroppedPoints(result, corners))) as [WorldArea, WorldArea];

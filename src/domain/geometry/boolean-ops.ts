@@ -980,6 +980,16 @@ export function cutWithBoundary(
   ];
 }
 
+/**
+ * 面を、閉じた形の内側と外側（この順）に、格子の整数で分ける。共通部分を度のままで、差を格子の
+ * 整数で求めると、ほぼ平行な辺の交点が 1〜2 目盛り食い違い、2 つの片が同じ切り口を別の座標で持つ。
+ */
+export function settledCut(
+  subject: GeoMultiPolygon, clip: GeoMultiPolygon,
+): readonly [BooleanOpResult, BooleanOpResult] {
+  return [settle(BOOLEAN_OP.Intersection, subject, clip), settle(BOOLEAN_OP.Difference, subject, clip)];
+}
+
 /** 穴の無い輪 1 つを、面の形にする。 */
 export function multiPolygonFromRing(ring: GeoRing): GeoMultiPolygon {
   return [[ring]];

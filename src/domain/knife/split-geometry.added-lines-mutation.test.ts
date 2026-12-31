@@ -223,6 +223,21 @@ describe('閉じた線で分ける', () => {
     const { feature, vertices } = face([]);
     expect(divideOnOneTurn(feature, vertices, drawn([]))).toBeUndefined();
   });
+
+  it('線の辺が面の斜めの辺にほぼ重なっても、内側と外側が同じ切り口を同じ座標で持つ', () => {
+    // 交点は、度のままの計算と格子の整数の計算とで 2 目盛り食い違う。
+    const ring: readonly Point[] = [[86.008113, -61.358471], [86, -80], [155, -80], [155.108467, -69.236538]];
+    const { feature, vertices } = face([ring]);
+    const loop: readonly Point[] = [[110.8521726, -64.1909191], [125.4160525, -65.8513336], [139.9799324, -67.5117476], [125.4161, -66.9782764]];
+    const divided = divideOnOneTurn(feature, vertices, drawn(loop));
+    expect(divided).toBeDefined();
+    const original = new Set([...ring, ...loop].map(([lon, lat]) => `${lon},${lat}`));
+    const cuts = divided!.map((side) =>
+      side.flatMap(({ outer, holes }) => [outer, ...holes].flatMap((r) => r.points))
+        .map(({ lon, lat }) => `${lon},${lat}`).filter((key) => !original.has(key)).sort());
+    expect(cuts[0]).toHaveLength(2);
+    expect(cuts[1]).toEqual(cuts[0]);
+  });
 });
 
 describe('切り口と輪郭の一致', () => {
