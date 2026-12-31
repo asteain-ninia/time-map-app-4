@@ -20,7 +20,7 @@ import { createLiveDrillBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, leafOf, project, reopen, starts, verts } from '../fixtures-vanish-shape';
 import {
-  ALONG_COAST, bandWithMiddles, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, seamToSeamWithMiddles, type Face, type Kinds, type LonLat, type RingSpec,
+  ACROSS_SLANT, ALONG_COAST, bandOf, bandWithMiddles, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, seamToSeamWithMiddles, slantedBand, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, verticesAt } from '../live-lookup';
 import { createDrillBootstrap, createSharedIdMint } from '../tool-bootstraps';
@@ -116,6 +116,41 @@ describe('普通の輪の両端が重なる面の穴あけ（B665）', () => {
       expect(new Set(later).size).toBe(later.length);
       expect(sameWorldLand(landAt(root, 'A', 1600)!, landAt(before, 'A', 1600)!)).toBe(true);
     }
+  });
+
+  it.each(ACROSS_SLANT)('両端の頂点を、より新しい歴史の錨か隣が使っていても、斜めの海岸線をまたぐ%sをくり抜ける（B1056）', (_, region) => {
+    const a = slantedBand();
+    const alone = reopen(drill(project([oneYear(a)]), 'A', region));
+    const later = project([hist('A', [1000, 1600].map((year) => ({ year, features: [a.feature], vertices: a.vertices })))]);
+    const shared = project([oneYear(a), oneYear(coastNeighbour(true, a))]);
+    for (const [before, year] of [[later, 1300], [shared, 1000]] as const) {
+      const root = reopen(drill(before, 'A', region, year));
+      expect(issues(root)).toEqual([]);
+      // 両端の頂点を使うものが無いときと、同じ土地に分かれる。
+      for (const id of ['A', 'NEW1']) expect(sameWorldLand(landAt(root, id, year)!, landAt(alone, id)!)).toBe(true);
+    }
+    const kept = reopen(drill(later, 'A', region, 1300));
+    const ids = referencedVertexIds(featureByIdAt(kept, Y(1600), F('A'))!);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(sameWorldLand(landAt(kept, 'A', 1600)!, landAt(later, 'A', 1600)!)).toBe(true);
+    // 隣は土地を変えず、海岸線の切り口を、両側の片と同じ頂点で持つ。
+    const root = reopen(drill(shared, 'A', region));
+    expectSound(root, shared, 'A');
+    const idsOf = (r: DomainRoot, id: string) => referencedVertexIds(featureByIdAt(r, Y(1000), F(id))!);
+    const cuts = idsOf(root, 'C').filter((id) => !idsOf(shared, 'C').includes(id));
+    expect(cuts).toHaveLength(2);
+    for (const id of ['A', 'NEW1']) expect(idsOf(root, id)).toEqual(expect.arrayContaining(cuts));
+  });
+
+  it('両端の頂点をより新しい歴史の錨が使っていても、海岸線にほぼ重なる辺を持つ範囲は、細すぎると答える（B1056）', () => {
+    // 範囲の辺が海岸線と浅い角度で交わり、2 つの片で切り口が 2 目盛り食い違う。
+    const a = bandOf([
+      'tw -180 -70', 't1 -90 -64', 't2 0 -61', 't4 86.008113 -61.358471', 't5 155.108467 -69.236538', 'te -180 -70',
+      'be -180 -84', 'b3 90 -84', 'b2 0 -84', 'b1 -90 -84', 'bw -180 -84',
+    ]);
+    const before = project([hist('A', [1000, 1600].map((year) => ({ year, features: [a.feature], vertices: a.vertices })))]);
+    const region: readonly LonLat[] = [[110.8521726, -64.1909191], [125.4160525, -65.8513336], [139.9799324, -67.5117476], [125.4161, -66.9782764]];
+    expect(tryDrill(before, 'A', region, 1300)).toEqual({ reason: DRILL_REJECT.TooThin });
   });
 
   it('東西の端の辺が途中だけ重なる帯を、北から南まで切り抜ける', () => {

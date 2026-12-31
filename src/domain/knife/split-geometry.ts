@@ -16,7 +16,7 @@ import {
   wholeTurnsOver,
 } from '../geo/index';
 import { countLongEdgesInMultiPolygon, hasLongEdge, restoreDroppedPoints, restoreDroppedPointsAcross } from '../geo/long-edge';
-import { buildWorldPieceShape, createVertexPool } from '../piece-vertices';
+import { buildWorldPieceShape, createVertexPool, cutsAlongEdge } from '../piece-vertices';
 import { EMPTY_VERTEX_SEED } from '../vertex-reuse';
 import {
   checkMultiPolygonInvariants,
@@ -1711,10 +1711,7 @@ export function piecesKeepOutline(target: LeafFeature, store: VertexStore, piece
     corners.forEach((start, index) => {
       const next = corners[(index + 1) % corners.length]!;
       const end = createCoordinate(anchorLonToRef(next.lon, start.lon), next.lat);
-      const along = cuts
-        .filter(({ ringId, edgeStartIndex }) => ringId === id && edgeStartIndex === index)
-        .map(({ coordinate }) => createCoordinate(anchorLonToRef(coordinate.lon, (start.lon + end.lon) / 2), coordinate.lat))
-        .sort((p, q) => Math.hypot(p.lon - start.lon, p.lat - start.lat) - Math.hypot(q.lon - start.lon, q.lat - start.lat));
+      const along = cutsAlongEdge(cuts, id, index, start, (start.lon + end.lon) / 2);
       strayed ||= along.some((p) => !roundedFromLine(p, start, end));
       const chain = [start, ...along, end];
       chain.slice(1).forEach((to, i) => outline.add(edgeKeyOf(chain[i]!, to, toCell(to.lon) - toCell(chain[i]!.lon))));

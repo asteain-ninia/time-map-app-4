@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // 見た目の統一（増分 8E 後半 / N-24・N-25・N-26・N-28）を CSS の宣言で固定する。
 //
 // jsdom はレイアウトも CSS の適用も持たないので、ここで見るのは **宣言があること**だけ（教訓 5.49 の 1 段目）。
@@ -14,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { readSourceText } from '../../test-support/read-source-text';
+import { allStyleRules, decl, declarationNames, readCssRules, ruleBody as cssRuleBody, styleRules } from '../../test-support/css-rules';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const uiRoot = resolve(here, '..');
@@ -26,35 +28,30 @@ function cssFiles(dir: string): string[] {
   });
 }
 
+// 全ファイルから禁止された直値を探す 2 件は従来どおり、注釈を除いたテキスト全体を対象にする。
 const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, '');
-const shellCss = stripComments(readSourceText(resolve(here, 'shell.css')));
-const allCss = cssFiles(uiRoot).map((path) => ({
-  path,
-  css: stripComments(readSourceText(path)),
-}));
+const allCss = cssFiles(uiRoot).map((path) => {
+  const source = readSourceText(path);
+  return { path, css: stripComments(source), rules: readCssRules(source) };
+});
 
-/** セレクタが完全一致する規則の本体。無ければ落とす。 */
-function ruleBody(selector: string, css: string = shellCss): string {
-  const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const m = new RegExp(`(?:^|[}])\\s*${esc}\\s*\\{([^}]*)\\}`).exec(css);
-  if (m === null) throw new Error(`CSS の規則が見つからない: ${selector}`);
-  return m[1] ?? '';
+function cssIn(filename: string): readonly CSSRule[] {
+  const entry = allCss.find(({ path }) => path.endsWith(filename));
+  if (entry === undefined) throw new Error(`CSS file not found: ${filename}`);
+  return entry.rules;
 }
+const shellCss = cssIn('shell.css');
+const ruleBody = (selector: string, rules = shellCss) => cssRuleBody(rules, selector);
 
-function decl(body: string, name: string): string | undefined {
-  return new RegExp(`(?:^|[;\\s])${name}\\s*:\\s*([^;]+);`).exec(body)?.[1]?.trim();
-}
-
-/** 全部の CSS の規則（@media の中の規則も拾う）。 */
-function allRules(): { readonly path: string; readonly selector: string; readonly body: string }[] {
-  return allCss.flatMap(({ path, css }) =>
-    Array.from(css.matchAll(/([^{}]+)\{([^{}]*)\}/g)).map((m) => ({
-      path,
-      selector: (m[1] ?? '').trim(),
-      body: m[2] ?? '',
-    })),
-  );
-}
+/** 全部の CSS の宣言（@media の中の規則も拾う）。 */
+const rulesWithPaths = allCss.flatMap(({ path, rules }) =>
+  allStyleRules(rules).map((rule) => ({
+    path,
+    selector: 'selectorText' in rule ? rule.selectorText : rule.keyText,
+    body: [rule.style],
+  })),
+);
+const allRules = () => rulesWithPaths;
 
 describe('設計変数', () => {
   it('高さは 3 段、文字は 4 段で 1 か所に置く', () => {
@@ -71,7 +68,7 @@ describe('設計変数', () => {
 
 describe('バックアップの一覧の行の高さ', () => {
   it('見出しと同じ 32px の変数を使い、行の規則で上書きしない', () => {
-    const css = stripComments(readSourceText(resolve(uiRoot, 'file-ops', 'file-ops.css')));
+    const css = cssIn('file-ops.css');
     expect(decl(ruleBody('.backup-dialog__head,\n.backup-row', css), 'min-height')).toBe(
       'var(--control-h-lg)',
     );
@@ -105,9 +102,15 @@ describe('ボタンの土台（N-24 / N-26 / N-28）', () => {
   });
 
   it('板の確定の列は折り返してよい（文字ではなくボタンごと次の行へ送る）', () => {
-    const m = /:where\(\s*([^)]*)\)\s*\{\s*flex-wrap:\s*wrap;\s*\}/.exec(shellCss);
-    expect(m, '確定の列の flex-wrap の規則').not.toBeNull();
-    const list = (m?.[1] ?? '').split(',').map((s) => s.trim());
+    const group = styleRules(shellCss).find((rule) =>
+      /^:where\([^)]*\)$/.test(rule.selectorText) &&
+      rule.selectorText.includes('.unsaved-dialog__choices') &&
+      declarationNames(rule.style).length === 1,
+    );
+    expect(group, '確定の列の flex-wrap の規則').toBeDefined();
+    const selector = group?.selectorText ?? '';
+    expect(decl(ruleBody(selector), 'flex-wrap')).toBe('wrap');
+    const list = (selector.slice(7, -1)).split(',').map((part) => part.trim());
     expect(list).toEqual(
       expect.arrayContaining([
         '.unsaved-dialog__choices',
@@ -141,10 +144,11 @@ describe('無効の見え方（土台の 1 か所）', () => {
   });
 
   it('無効な入力欄も同じ組で、Chromium の select の 0.7 を消す', () => {
-    const rule = allRules().find(({ selector }) => selector.startsWith('html :is(input'));
+    const rule = styleRules(shellCss).find(({ selectorText }) => selectorText.startsWith('html :is(input'));
     expect(rule, '入力欄の無効の規則').toBeDefined();
-    expect(decl(rule?.body ?? '', 'color')).toBe('var(--c-disabled-text)');
-    expect(decl(rule?.body ?? '', 'opacity')).toBe('1');
+    const body = ruleBody(rule?.selectorText ?? '');
+    expect(decl(body, 'color')).toBe('var(--c-disabled-text)');
+    expect(decl(body, 'opacity')).toBe('1');
   });
 });
 
@@ -191,7 +195,7 @@ describe('右クリックメニュー', () => {
 
 describe('板の確定の列（教訓 5.61 の形）', () => {
   it('設定とヘルプの板は本文だけがスクロールする', () => {
-    const css = allCss.find(({ path }) => path.endsWith('help-tools.css'))?.css ?? '';
+    const css = cssIn('help-tools.css');
     for (const name of ['help-dialog', 'settings-dialog']) {
       const box = ruleBody(`.${name}`, css);
       expect(decl(box, 'display'), name).toBe('flex');
@@ -206,7 +210,7 @@ describe('板の確定の列（教訓 5.61 の形）', () => {
 
 describe('押せる高さ', () => {
   it('所属の候補の行は行の高さいっぱいを押せる', () => {
-    const css = allCss.find(({ path }) => path.endsWith('reparent.css'))?.css ?? '';
+    const css = cssIn('reparent.css');
     expect(decl(ruleBody('.parent-tree__pick', css), 'align-self')).toBe('stretch');
     expect(decl(ruleBody('.parent-tree__expand', css), 'align-self')).toBe('stretch');
   });
@@ -218,15 +222,17 @@ describe('押せる高さ', () => {
 });
 
 describe('B474: 所属変更の長い名前が板の幅を広げない', () => {
-  const css = allCss.find(({ path }) => path.endsWith('reparent.css'))?.css ?? '';
+  const css = cssIn('reparent.css');
 
   it('板の外寸を制限し、空白のない長い文も折り返す', () => {
     // 幅と折り返しは、確認やダイアログに共通の規則（`shell.css` の `--dialog-w`）が持つ。ここで別の幅を書かない。
     expect(decl(ruleBody('.reparent-options-dialog', css), 'width')).toBeUndefined();
-    const shared = allRules().find(({ body }) => decl(body, 'width') === 'var(--dialog-w)');
-    expect(shared?.selector).toContain('.reparent-options-dialog');
-    expect(decl(shared?.body ?? '', 'max-width')).toBe('92vw');
-    expect(decl(shared?.body ?? '', 'overflow-wrap')).toBe('anywhere');
+    const shared = styleRules(shellCss).find((rule) => decl([rule.style], 'width') === 'var(--dialog-w)');
+    expect(shared?.selectorText).toContain('.reparent-options-dialog');
+    const body = ruleBody(shared?.selectorText ?? '');
+    expect(decl(body, 'width')).toBe('var(--dialog-w)');
+    expect(decl(body, 'max-width')).toBe('92vw');
+    expect(decl(body, 'overflow-wrap')).toBe('anywhere');
     for (const name of ['section', 'terminal']) {
       expect(decl(ruleBody(`.reparent-options-dialog__${name}`, css), 'min-inline-size')).toBe('0');
     }
@@ -247,7 +253,7 @@ describe('灰色の直値（B103）', () => {
   it('文字・枠・地の灰色は変数から引く', () => {
     const offenders = allRules()
       .filter(({ selector }) => selector !== ':root')
-      .filter(({ body }) => GREYS.test(body))
+      .filter(({ body }) => body.some((style) => GREYS.test(style.cssText)))
       .map(({ path, selector }) => `${path}: ${selector}`);
     expect(offenders).toEqual([]);
   });
@@ -255,7 +261,7 @@ describe('灰色の直値（B103）', () => {
   it('板の地は白の直値で書かない', () => {
     const offenders = allRules()
       .filter(({ selector }) => /-dialog$/.test(selector) || selector === '.draggable-panel')
-      .filter(({ body }) => /background:\s*#/i.test(body))
+      .filter(({ body }) => (decl(body, 'background') ?? '').startsWith('#'))
       .map(({ path, selector }) => `${path}: ${selector}`);
     expect(offenders).toEqual([]);
   });
@@ -293,9 +299,12 @@ describe('余白の体系（N-26）', () => {
   it('余白の宣言は体系の値か変数だけを使う', () => {
     const offenders: string[] = [];
     for (const { path, selector, body } of allRules()) {
-      for (const m of body.matchAll(/(?:^|[;\s])((?:padding|margin|gap|row-gap|column-gap)(?:-[a-z]+)?)\s*:\s*([^;]+);/g)) {
-        for (const px of (m[2] ?? '').matchAll(/(-?)(\d+(?:\.\d+)?)px/g)) {
-          if (!SCALE.has(px[2] ?? '')) offenders.push(`${path}: ${selector} ${m[1] ?? ''} ${m[2] ?? ''}`);
+      for (const style of body) {
+        for (const name of declarationNames(style).filter((n) => /^(?:padding|margin|gap|row-gap|column-gap)(?:-[a-z]+)?$/.test(n))) {
+          const value = style.getPropertyValue(name);
+          for (const px of value.matchAll(/(-?)(\d+(?:\.\d+)?)px/g)) {
+            if (!SCALE.has(px[2] ?? '')) offenders.push(`${path}: ${selector} ${name} ${value}`);
+          }
         }
       }
     }
@@ -378,12 +387,11 @@ describe('見出しの土台（N-25）', () => {
 
   it('板の題（*-dialog__title）に大きさの直値を書かない', () => {
     const offenders: string[] = [];
-    for (const { path, css } of allCss) {
-      for (const m of css.matchAll(/([^{}]*-dialog__title[^{}]*)\{([^}]*)\}/g)) {
-        const size = decl(m[2] ?? '', 'font-size');
-        if (size !== undefined && !size.startsWith('var(')) {
-          offenders.push(`${path}: ${(m[1] ?? '').trim()} ${size}`);
-        }
+    for (const { path, selector, body } of allRules()) {
+      if (!selector.includes('-dialog__title')) continue;
+      const size = decl(body, 'font-size');
+      if (size !== undefined && !size.startsWith('var(')) {
+        offenders.push(`${path}: ${selector} ${size}`);
       }
     }
     expect(offenders).toEqual([]);
