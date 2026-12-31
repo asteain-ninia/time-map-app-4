@@ -1,3 +1,4 @@
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { describe, expect, it } from 'vitest';
 
 import { asFeatureId, type FeatureId } from '../ids';
@@ -98,10 +99,10 @@ function makePorts(
       log.calls.push('detectSpatial');
       return [];
     },
-    applyResolution(state, _conflict, resolution) {
+    applyResolutionSteps: immediateSteps((state, _conflict, resolution) => {
       log.calls.push('applyResolution');
       return { applied: [...state.applied, `adjust:${resolution.adjustFeatureId}`] };
-    },
+    }),
     makeCommand() {
       log.calls.push('makeCommand');
       return fakeCommand('整合性維持');
@@ -205,7 +206,7 @@ describe('受け入れ基準3: 解決方針の適用 (FR-63)', () => {
         }
         return []; // converged after one adjustment.
       },
-      applyResolution(state, cf, resolution) {
+      applyResolutionSteps: immediateSteps((state, cf, resolution) => {
         log.calls.push('applyResolution');
         captured.conflict = cf;
         captured.resolution = resolution;
@@ -214,7 +215,7 @@ describe('受け入れ基準3: 解決方針の適用 (FR-63)', () => {
         return {
           applied: [...state.applied, `adjust:piece1:${resolution.adjustFeatureId}`, 'adjust:piece2'],
         };
-      },
+      }),
     });
 
     const resolution = resolutionFor(c, FA, FB);
@@ -458,7 +459,7 @@ describe('受け入れ基準7: 差分調整後の再検出と収束 (FR-61)', ()
     const log: SpyLog = { calls: [] };
     const ports = makePorts(log, {
       detectSpatial: () => [c],
-      applyResolution: () => undefined, // degenerate boolean op.
+      applyResolutionSteps: immediateSteps(() => { return undefined; }), // degenerate boolean op.
     });
     const result = finishProcessSteps(applyResolutionSteps(
       EMPTY_STATE,
@@ -524,7 +525,7 @@ describe('checkBeforeCommit は確定する形にだけ掛かり、どの経路�
         detectCalls += 1;
         return detectCalls === 1 ? [c] : [];
       },
-      applyResolution: (state: State) => ({ applied: [...state.applied, 'trimmed'] }),
+      applyResolutionSteps: immediateSteps((state: State) => { return { applied: [...state.applied, 'trimmed'] }; }),
       checkBeforeCommit: (finalState, trialState) => {
         seen.push({ finalState, trialState });
         return VIOLATION;
@@ -653,7 +654,7 @@ describe('削りへ、同じ回に当てる全部の行を渡す（B668）', () 
       return detectCalls === 1 ? first : detectCalls === 2 ? second : [];
     };
     for (const ports of [
-      makePorts(log, { detectSpatial, applyResolution: record }),
+      makePorts(log, { detectSpatial, applyResolutionSteps: immediateSteps((...args) => { return record(...args); }) }),
       makePorts(log, {
         detectSpatial,
         // 区切って進む口も同じ並びを受け取る。

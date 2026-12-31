@@ -933,7 +933,7 @@ async function bringToFront(target: Locator): Promise<void> {
  *
  * `force` では押さない。覆われたまま押すと、本当に届かない不具合を検査が通してしまう。
  */
-export async function clickClearOfStickyBars(target: Locator): Promise<void> {
+export async function clickSidebarInFront(target: Locator): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await bringToFront(target);
     try {

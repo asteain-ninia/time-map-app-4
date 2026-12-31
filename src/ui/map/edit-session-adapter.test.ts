@@ -7,6 +7,7 @@
 // U13 pipeline ran (time check + spatial detect + one command) — i.e. the confirm
 // is reached from the UI, not only from the domain.
 
+import { immediateSteps } from '../../test-support/immediate-steps';
 import { describe, expect, it } from 'vitest';
 
 import { PointerDispatcher, type NormalizedPointer } from './PointerDispatcher';
@@ -72,7 +73,7 @@ function recordingPorts(log: PortLog): ConsistencyPorts<FakeState, FeatureSnapsh
       log.detectSpatial += 1;
       return [];
     },
-    applyResolution: (state) => state,
+    applyResolutionSteps: immediateSteps((state) => { return state; }),
     makeCommand: () => {
       log.makeCommand += 1;
       return fakeCommand();

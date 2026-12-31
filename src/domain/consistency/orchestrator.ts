@@ -160,7 +160,7 @@ function* withProgress<T>(steps: Generator<void, T, void>, progress: ProcessProg
 }
 
 /**
- * 重なりを削る。削る処理に独自の区切りがあれば、区切りごとに進んで `progress` を返す。`rows` は、
+ * 重なりを削る。区切りごとに進んで `progress` を返す。`rows` は、
  * 同じ回に削るすべての行。
  */
 function* trimSteps<S, Snapshot>(
@@ -170,7 +170,6 @@ function* trimSteps<S, Snapshot>(
   rows: readonly ResolutionRow[],
   progress: ProcessProgress,
 ): ProcessSteps<S | undefined> {
-  if (ports.applyResolutionSteps === undefined) return ports.applyResolution(state, conflict, resolution, rows);
   return yield* withProgress(ports.applyResolutionSteps(state, conflict, resolution, rows), progress);
 }
 
