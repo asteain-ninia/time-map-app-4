@@ -9,7 +9,7 @@ import { createBasicAttributes, createColorInfo } from '../domain/attributes';
 import { createHistory, execute, type Command } from '../domain/command/index';
 import { createEditProposal, PROCESS_STATUS, REJECTION_KIND, type ProcessResult } from '../domain/consistency/index';
 import { createCoordinate, type WorldCoordinate } from '../domain/coordinate';
-import { createLeafFeature, FEATURE_KIND, referencedVertexIds, withAttributes, withLeafShape, type LeafFeature, type Feature } from '../domain/feature';
+import { createLeafFeature, FEATURE_KIND, isAreaFeature, referencedVertexIds, withAttributes, withChosenParentId, withLeafShape, type LeafFeature, type Feature } from '../domain/feature';
 import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId, type VertexId } from '../domain/ids';
 import { DEFAULT_UI_SETTINGS } from '../domain/persistence/default-ui-settings';
 import { serialize, checkConsistency } from '../domain/persistence/index';
@@ -680,8 +680,10 @@ it('照合器は、所属変更で消えた、別の所属を書いた錨を見�
     if (h.featureId !== 'A') return h;
     const first = h.series.entries[0]!;
     const snapshot = first.anchor.snapshot;
-    const independent = createAnchorSnapshot(
-      snapshot.features.map(f => ({ ...f, topLevelByUser: true })), snapshot.vertices);
+    const independent = createAnchorSnapshot(snapshot.features.map(f => {
+      if (!isAreaFeature(f)) throw new Error('expected area fixture');
+      return withChosenParentId(f, undefined);
+    }), snapshot.vertices);
     return { ...h, series: { entries: [first, createAnchorEntry(createAnchor(asAnchorId('A@1200'), independent), y(1200))] } };
   }) };
   const op: Op = { kind: 'group', target: 0, year: 1100 };

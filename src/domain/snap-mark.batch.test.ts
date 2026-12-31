@@ -62,4 +62,23 @@ describe('付け替えの書き置きを同じ年にまとめて足す', () => {
     expect(actual[1]).toBe(existing[0]);
     expect(actual[300_000]).toBe(existing[299_999]);
   });
+
+  it.each([
+    {},
+    { trackedBefore: null },
+    { trackedBefore: timePointYear(1200) },
+    { undoesSnap: true as const },
+  ])('B1309: 区切り文字を持つ別々の頂点の組は失わず、本当に同じ書き置きだけ除く（%j）', (mode) => {
+    const first: SnapMark = { at, from: asVertexId('a|b'), to: asVertexId('c'), ...mode };
+    const second: SnapMark = { at, from: asVertexId('a'), to: asVertexId('b|c'), ...mode };
+    for (const [a, b] of [[first, second], [second, first]] as const) {
+      const duplicate = { ...b, at: timePointYearMonthDay(1500, 1, 1) };
+      expect(appendSnapMarks([], [a, b, duplicate, a], cal)).toEqual([a, b]);
+      const existing = [a];
+      const added = appendSnapMarks(existing, [b, duplicate], cal);
+      expect(added).toEqual([a, b]);
+      expect(appendSnapMarks(added, [duplicate, a], cal)).toBe(added);
+      expect(existing).toEqual([a]);
+    }
+  });
 });

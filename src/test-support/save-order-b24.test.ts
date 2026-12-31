@@ -81,8 +81,17 @@ function setup() {
 
   const state = { content: 1, saved: 0, generation: 0, needsSaveAs: false };
   let requested = 0;
+  // この材料では保存と未保存確認だけを通す。使わない入口は型だけ合わせて黙って成功を返さず、誤って通れば断る。
+  const unused = (): never => { throw new Error('unexpected I/O in save-order fixture'); };
   const host = {
-    api: { save: (r) => handleSave(deps, r), saveAs: (r) => handleSaveAs(deps, r) },
+    api: {
+      save: (r) => handleSave(deps, r), saveAs: (r) => handleSaveAs(deps, r),
+      load: unused, loadDropped: unused, pathForDroppedFile: unused, openImage: unused,
+      onAutoSaveTick: unused, onCloseRequest: unused, appendLog: unused,
+      commitLoadedPath: unused, readAppPrefs: unused, writeAppPrefs: unused,
+      listBackups: unused, openBackup: unused, countBackupFeatures: unused,
+      endBackupChoice: unused, countBackups: unused, forgetSaveTarget: unused,
+    },
     buildSaveRequest: () => {
       requested = state.content;
       return { manifest: serialize(buildEmptyProject()), baseMapImage: new Uint8Array([state.content]) };
@@ -95,8 +104,12 @@ function setup() {
     },
     isDirty: () => state.saved !== state.content,
     promptUnsaved: vi.fn(async () => 'cancel' as const),
+    promptRepair: unused,
+    reflectProject: unused,
+    notify: unused,
+    saveWithOverwriteConfirm: unused,
     calendar: getCalendar('gregorian'),
-  } as Partial<FileOpsHost> as FileOpsHost;
+  } satisfies FileOpsHost;
   return {
     ports: buildFileCommandPorts(host),
     host,

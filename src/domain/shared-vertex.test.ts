@@ -167,6 +167,30 @@ it('FR-33: 共有解除の抑制は吸着半径を厳密に越えてから解く
 // ---------------------------------------------------------------------------
 
 describe('reverse index', () => {
+  it('B1310: 地物と輪の id に区切り文字があっても両輪を逆引きし、選んだ輪だけ共有解除する', () => {
+    const a = { container: ring('a', 'b:c'), vertexIds: [V('x'), V('a1'), V('a2')] };
+    const b = { container: ring('a:b', 'c'), vertexIds: [V('x'), V('b1'), V('b2')] };
+    const l = { container: line('a:b:c'), vertexIds: [V('x'), V('l1')] };
+    const coords = [['x', 0, 0], ['a1', -10, 0], ['a2', 0, 10], ['b1', 10, 0], ['b2', 0, -10], ['l1', 10, -10]] as const;
+    for (const entries of [[a, b, l], [b, a, l]]) {
+      const s = state(coords, entries);
+      expect(s.containers.size).toBe(3);
+      expect(referencesOf(s, V('x')).map((r) => r.container)).toEqual(entries.map((e) => e.container));
+      for (const [selected, other] of [[a, b], [b, a]] as const) {
+        const result = unshareReference(s, V('x'), { container: selected.container, position: 0 }, createIdGeneratorState(), () => 1);
+        expect(result.result.status).toBe(SHARED_VERTEX_OUTCOME.Applied);
+        if (result.result.status !== SHARED_VERTEX_OUTCOME.Applied) throw new Error('unshare rejected');
+        expect(result.result.state.containers.get(containerKey(selected.container))?.vertexIds).toEqual([
+          result.newVertexId, ...selected.vertexIds.slice(1),
+        ]);
+        expect(result.result.state.containers.get(containerKey(other.container))).toBe(other);
+        expect(result.result.state.containers.get(containerKey(l.container))).toBe(l);
+        expect(referencesOf(result.result.state, V('x')).map((r) => r.container)).toEqual(entries.filter((e) => e !== selected).map((e) => e.container));
+        expect(s.containers.get(containerKey(selected.container))).toBe(selected);
+      }
+    }
+  });
+
   it('property: the reverse index is consistent with referencesOf', () => {
     fc.assert(
       fc.property(sharedVertexStateArb, (s) => {
