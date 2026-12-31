@@ -66,12 +66,13 @@ describe('受け入れ基準 5: LOD reduces per-frame cost when zoomed out', () 
   });
 
   it('LOD を有効にすると、同じ面を描いたまま線分が減る', () => {
-    // 南辺に近い頂点が続く面。幅 300px・倍率 1.5 では画面に同じ面の写しは入らない。
+    // 南辺に 0.125 度（0.1875 px）間隔の頂点が続く面。
+    // 幅 300px・倍率 1.5 では画面に同じ面の写しは入らない。
     const area: EvaluatedArea = {
       kind: 'area', id: 'a', label: '', selected: false,
       style: { fill: '#ccc', stroke: '#333', selectedColor: '#fff' },
       shape: [[[
-        { lon: -5, lat: -5 }, { lon: -4.75, lat: -5 }, { lon: -4.5, lat: -5 },
+        { lon: -5, lat: -5 }, { lon: -4.875, lat: -5 }, { lon: -4.75, lat: -5 },
         { lon: 5, lat: -5 }, { lon: 5, lat: 5 }, { lon: -5, lat: 5 },
       ]]],
     };
