@@ -2,6 +2,7 @@
 // 下位領域を失って存在しなくなる集約地物は、`carry-notice.ts` が示す。
 
 import { endedTogether } from '../../domain/affiliation/children-left-top-level';
+import { intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from '../../domain/affiliation/series-intervals';
 import { featureDisplayNameIn, latestRecordedNames } from '../../domain/editing/containing-history';
 import { FEATURE_KIND, isDirectDomainLeaf } from '../../domain/feature';
 import {
@@ -9,11 +10,13 @@ import {
   existenceIndexOf,
   existenceIntervals,
   recordedAbsenceCauseAt,
+  type ExistenceIndex,
 } from '../../domain/hierarchy/existence';
 import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import type { AffiliationSnapshot } from '../../domain/editing/apply-affiliation-proposal';
 import { idToString, type FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
+import { directDomainNameReservedIntervals } from '../../domain/promotion/materialize-over-time';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare, isWithin, normalize } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -99,12 +102,41 @@ export function reparentOutcome(
   }
   // 下位領域ごと終わる上位領域へ移して、同じ年に終わるようになる地物。
   lines.push(...endedTogetherLines(before, endedTogether(before.histories, after.histories, calendar), calendar));
-  return { directDomainOwners, removedRecords, lines };
+  return { directDomainOwners, directDomainNamePeriods: namePeriods(before, now, snapshot, at, calendar), removedRecords, lines };
 }
 
 /**
- * 重なりの解決で止まった試しから、終わる年の文を作る。残す地物の選び方で終わる年が変わりうる
- * 地物の文は入れない。全部覆われた地物は、重なりの始まる年に存在しなくなるためである。
+ * その確定で、元は形を持つ末端地物だった区間を集約地物に作り替え、実際に残りの領域を
+ * 書いた範囲だけを求める。形を覆い尽くす期間や元から記録がある集約地物の期間は含めない。
+ * 名前が同じで歴史の錨がまとめられても、入力と結果の種類の区間で境を見分けられる。
+ */
+function namePeriods(
+  before: DomainProject, now: ExistenceIndex, snapshot: AffiliationSnapshot, at: TimePoint, calendar: Calendar,
+): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
+  const was = existenceIndexOf(before.histories, calendar);
+  const moving = new Set(snapshot.targetIds);
+  const next = new Map(snapshot.nextFeatures.map(f => [f.id, f]));
+  const result = new Map<FeatureId, readonly TimeInterval[]>();
+  for (const owner of snapshot.survivedTouchedIds) {
+    if (next.get(owner)?.kind !== FEATURE_KIND.Aggregate) continue;
+    const leaves = (was.spansOf.get(owner) ?? []).filter(s => s.kind === FEATURE_KIND.Leaf).map(s => s.interval);
+    if (!leaves.some(iv => isWithin(at, iv.start, iv.end, calendar))) continue;
+    const aggregate = (now.spansOf.get(owner) ?? []).filter(s => s.kind === FEATURE_KIND.Aggregate).map(s => s.interval);
+    const promoted = intersectIntervals(mergeIntervals(leaves, calendar), mergeIntervals(aggregate, calendar), calendar);
+    const direct = (now.pointingAt.get(owner) ?? []).filter(({ span }) => span.directDomainOf === owner).map(({ span }) => span.interval);
+    const materialized = intersectIntervals(promoted, mergeIntervals(direct, calendar), calendar);
+    const fromHere = intersectIntervals(materialized, [{ start: at, end: null }], calendar);
+    const reserved = directDomainNameReservedIntervals(before.histories, owner, moving, at, calendar);
+    result.set(owner, subtractIntervals(fromHere, mergeIntervals(reserved, calendar), calendar));
+  }
+  return result;
+}
+
+/**
+ * 重なりの解決で止まった試しから、終わる年の文を作る。どの地物を残しても存在すると
+ * 言い切れず終了年の文を省くときは、年が変わる可能性を一度だけ知らせる。
+ * 変わるかどうかの判定ではない。全部覆われたり、相手の形が途中で変わったりして、
+ * この試しでは終わる年を保証できない場合を含む。
  */
 export function settledEndLines(
   before: DomainProject,
@@ -115,17 +147,27 @@ export function settledEndLines(
   const { anchorTime, snapshot } = trial.proposal;
   const nameOf = namesBefore(before, anchorTime, calendar);
   const survives = survivesOverlapChoices(after, conflicts, calendar);
+  let endMayChange = false;
   const lines = gainedPeriods(before, after, snapshot, calendar).flatMap(({ featureId, start, goesOn, endsAt }) => {
-    if (endsAt === null || !survives.until(featureId, endsAt)) return [];
+    if (endsAt === null) return [];
+    if (!survives.until(featureId, endsAt)) {
+      endMayChange = true;
+      return [];
+    }
     const name = nameOf(featureId);
     return [
       ...(goesOn && survives.through(featureId, start, endsAt) ? [REPARENT_STRINGS.previewExistsOn(name, formatTimePoint(start))] : []),
       REPARENT_STRINGS.previewExistsUntil(name, formatTimePoint(endsAt)),
     ];
   });
-  const together = endedTogether(before.histories, after.histories, calendar).filter(({ featureId, at, returnsAt }) =>
-    survives.until(featureId, at) && (returnsAt === null || survives.at(featureId, returnsAt)));
-  return [...lines, ...endedTogetherLines(before, together, calendar)];
+  const together = endedTogether(before.histories, after.histories, calendar).filter(({ featureId, at, returnsAt }) => {
+    const certain = survives.until(featureId, at) && (returnsAt === null || survives.at(featureId, returnsAt));
+    if (!certain) endMayChange = true;
+    return certain;
+  });
+  lines.push(...endedTogetherLines(before, together, calendar));
+  if (endMayChange) lines.push(REPARENT_STRINGS.previewEndMayChangeWithOverlap);
+  return lines;
 }
 
 /** 確定の前の記録から、`at` の年の名前を引く。 */

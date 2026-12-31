@@ -45,7 +45,7 @@ import {
   useDirectDomainName,
 } from './DirectDomainNameField';
 import { describeOptionBarTarget } from '../shell/ToolOptionBar';
-import { formatThisTime } from '../timeline/time-display';
+import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import type { ReparentEmptiedNotice } from './carry-notice';
 import { ParentTreePicker } from './ParentTreePicker';
@@ -569,6 +569,15 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
             ? REPARENT_STRINGS.affiliationRemainderExists(ownerName, name, reused)
             : REPARENT_STRINGS.affiliationRemainderNone(ownerName, thisTime),
       );
+      if (outcome !== null) {
+        const periods = outcome.directDomainNamePeriods.get(ownerId) ?? [];
+        if (periods.length === 0) lines.push(REPARENT_STRINGS.directDomainNameNoPeriod);
+        else for (const { start, end } of periods) {
+          lines.push(REPARENT_STRINGS.directDomainNamePeriod(formatTimePoint(start), end === null ? null : formatTimePoint(end)));
+        }
+      } else if (presented !== null && needsOverlapResolution(presented)) {
+        lines.push(REPARENT_STRINGS.directDomainNamePeriodPending);
+      }
     }
     // 移動先がその年に存在しない集約地物なら、確定するとその年から存在することを知らせる。
     if (outcome !== null) lines.push(...outcome.lines);

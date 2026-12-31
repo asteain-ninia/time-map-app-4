@@ -379,6 +379,25 @@ function directDomainRecordsOf(
   return records.sort((a, b) => compare(a.start, b.start, calendar));
 }
 
+/** 確定より新しい年の改名として記録されているため、今回の名前を付けない区間。 */
+function nameChangeIntervalsAfter(records: readonly ReusedRecord[], from: TimePoint, calendar: Calendar): readonly TimeInterval[] {
+  return records.filter((r, i) =>
+    i > 0 &&
+    records[i - 1]!.record.attributes.name !== r.record.attributes.name &&
+    compare(r.start, from, calendar) > 0,
+  ).map(({ start, end }) => ({ start, end }));
+}
+
+/** 所属変更の確認も、作り替えが名前を付けない区間と同じ決まりで除く。 */
+export function directDomainNameReservedIntervals(
+  histories: readonly FeatureHistory[], targetId: FeatureId, moving: ReadonlySet<FeatureId>,
+  from: TimePoint, calendar: Calendar,
+): readonly TimeInterval[] {
+  const reused = directDomainToReuse(histories, targetId, moving);
+  return reused === undefined ? [] :
+    nameChangeIntervalsAfter(directDomainRecordsOf(reused, reused.featureId, targetId, calendar), from, calendar);
+}
+
 /**
  * `atTime` から始まる区間の、名前・色などの元にする記録。その区間の直前に効いていた直轄領の
  * 記録を使い、無ければ直後の記録を使う。最初の記録を使うと、直轄領を改名した後の区間が、
@@ -570,16 +589,10 @@ export function tryMaterializeDirectDomainOverTime<P extends HistoriesHolder>(
   // 付けた名前が利用者の選んだ名前か（確定の年の既定の名前と比べる）。
   const namedAtFrom = namedFrom === undefined ? undefined : parentLookAt(input.histories, targetId, namedFrom.from, calendar);
   const givenDefault = namedAtFrom === undefined ? undefined : defaultDirectDomainName(namedAtFrom.name);
-  const takesGivenName = (atTime: TimePoint): boolean => {
-    if (namedFrom === undefined || compare(atTime, namedFrom.from, calendar) < 0) return false;
-    return !reusedRecords.some(
-      (r, i) =>
-        i > 0 &&
-        reusedRecords[i - 1]!.record.attributes.name !== r.record.attributes.name &&
-        compare(r.start, namedFrom.from, calendar) > 0 &&
-        isWithin(atTime, r.start, r.end, calendar),
-    );
-  };
+  const reservedNames = namedFrom === undefined ? [] : nameChangeIntervalsAfter(reusedRecords, namedFrom.from, calendar);
+  const takesGivenName = (atTime: TimePoint): boolean =>
+    namedFrom !== undefined && compare(atTime, namedFrom.from, calendar) >= 0 &&
+    !reservedNames.some((r) => isWithin(atTime, r.start, r.end, calendar));
 
   // 子の記録の境目の年のうち、子の居る・居ないが変わる年で親の錨を割る。
   const candidates = childBoundaryCandidates(input, targetId, calendar);
