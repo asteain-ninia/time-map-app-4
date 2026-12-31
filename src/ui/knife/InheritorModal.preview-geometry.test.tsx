@@ -1,7 +1,5 @@
-// HB4-1 回帰ロック — ユーザー実機報告 2026-07-03 D56:
-// 「ナイフツール実行時、地物のプレビューが表示されない。四角だけ出る」
-//
-// 症状の正体は継承先選択モーダル (FR-93) の SVG プレビューであった。修正前:
+// 継承先選択モーダル (FR-93) の SVG プレビューは、viewBox と片の path の y を
+// どちらも **-lat 空間**で書く。空間を混ぜるとどうなるか:
 //
 //   viewBox = `${b.minX} ${-(b.minY + b.h)} ${b.w} ${b.h}`   ← y は **-lat 空間**
 //   pathFor = `M${c.lon} ${c.lat}`                            ← y は **+lat 空間**
@@ -13,11 +11,11 @@
 //
 // 一方 `knife-smaller-box` の <rect> は y={-(sb.minY + sb.h)} と **-lat 空間で**
 // 書かれているので viewBox 内に正しく入り、描画される。
-// ⇒ 画面には「点線の赤い四角だけ」が残る = 報告そのもの。
+// ⇒ path だけ +lat 空間にすると、画面には「点線の赤い四角だけ」が残る。
 //
 // 赤道の近くの材料では、区間がたまたま接する/重なるので、この不具合は見えない。
 //
-// 修正: `pathFor` を -lat 空間へ一本化し、<svg> の CSS `scaleY(-1)` を除去した
+// `pathFor` は -lat 空間へ一本化し、<svg> の CSS `scaleY(-1)` は掛けない
 // (-lat 空間では SVG の y-down がそのまま「北が上」になるため、CSS 反転を残すと
 // 二重反転で上下逆さになる)。
 //
@@ -178,8 +176,8 @@ describe('HB4-1 — 継承先モーダルのプレビュー片が viewBox 内に
     const rect = screen.getByTestId('knife-smaller-box');
     const ry = Number(rect.getAttribute('y'));
     const rh = Number(rect.getAttribute('height'));
-    // rect は元から -lat 空間で書かれていた。修正前はこれ「だけ」が viewBox に
-    // 収まっていたため、画面には赤い点線の四角しか残らなかった。
+    // rect は -lat 空間で書く。path だけ +lat 空間にすると、これ「だけ」が viewBox に
+    // 収まり、画面には赤い点線の四角しか残らなくなる。
     expect(ry).toBeGreaterThanOrEqual(vb.y);
     expect(ry + rh).toBeLessThanOrEqual(vb.y + vb.h);
   });
@@ -235,8 +233,8 @@ describe('HB4-1 — 継承先モーダルのプレビュー片が viewBox 内に
     expect(pts.length).toBe(4);
     const vb = viewBoxOf();
     // このスパン (2e-7) は boundsOf の下限 1e-6 にクランプされるので、窓の上端 `vb.y + vb.h` は
-    // 数学的には -minLat ちょうどだが、`-(minY + h) + h` の丸めで 1e-22 ほど下にずれる (指摘 #4 の
-    // 縮退クランプ境界)。e2e と同じく窓の高さに比例した許容量で吸収する。旧バグの誤読 (y=-1) は窓 1
+    // 数学的には -minLat ちょうどだが、`-(minY + h) + h` の丸めで 1e-22 ほど下にずれる
+    // (縮退クランプの境界)。e2e と同じく窓の高さに比例した許容量で吸収する。誤読 (y=-1) は窓 1
     // 個分どころか 6 桁外側なので、この eps でも取りこぼさない。
     const eps = Math.abs(vb.h) * 1e-9;
     for (const p of pts) {
@@ -264,13 +262,13 @@ describe('HB4-1 — 継承先モーダルのプレビュー片が viewBox 内に
     const vb = viewBoxOf();
     const pts = pathPoints(screen.getByTestId('knife-preview-0').getAttribute('d') ?? '');
     const inside = pts.filter((p) => p.y >= vb.y && p.y <= vb.y + vb.h);
-    // 赤道対称ケースは y 窓 [-10,10] と片の y 範囲が一致する縮退ケース。修正前はこれ「だけ」が
-    // 偶然描画されており、既存テスト/E2E が通っていた理由でもある。
+    // 赤道対称ケースは y 窓 [-10,10] と片の y 範囲が一致する縮退ケース。path と viewBox の
+    // 空間が食い違っていてもこれ「だけ」は偶然描画されてしまうので、半球に閉じたケースも要る。
     expect(inside.length).toBe(pts.length);
   });
 });
 
-// 指摘 #1 への対応 — 向き不変条件の「CSS クラス経由」の抜け穴を塞ぐ。
+// 向き不変条件の「CSS クラス経由」の抜け穴を塞ぐ。
 //
 // 上の向きテストと E2E は <svg> の **インライン** style しか見ていない。ところが
 // 二重反転は `.knife-preview { transform: scaleY(-1) }` を knife.css に足すだけでも
