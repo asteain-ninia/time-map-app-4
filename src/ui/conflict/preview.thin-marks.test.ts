@@ -8,6 +8,7 @@ import { createGeoParams } from '../../domain/geo/geo-params';
 import { intersection } from '../../domain/geometry/boolean-ops';
 import type { GeoMultiPolygon } from '../../domain/geometry/types';
 import { asFeatureId } from '../../domain/ids';
+import { detectTerminalOverlaps } from '../../domain/spatial/overlap';
 import { timePointYear } from '../../domain/time/time-point';
 import { worldAreaOfPlanar } from '../../domain/world-ring/world-land';
 import type { Viewport } from '../../render/camera';
@@ -48,6 +49,17 @@ const conflictOf = (overlap: GeoMultiPolygon): Conflict => ({
   overlap,
 });
 const sliver = (h: number): Conflict => conflictOf(shape([[10, 10], [20, 10], [15, 10 + h]]));
+
+it('経度180度をまたぐ湾でも、飛ばした小数の経度の頂点を拡大図に示す', () => {
+  const aShape = shape([[165, 0], [-169, 0], [-169, 30], [-175.1, 30], [-175.1, 10],
+    [-179.8, 10.00005], [177.1, 10], [177.1, 30], [165, 30]]);
+  const bShape = shape([[-175.1, 10], [-175.1, 30], [177.1, 30], [177.1, 10]]);
+  const [pair] = detectTerminalOverlaps([{ id: FA, shape: aShape }, { id: FB, shape: bShape }]);
+  const view = buildThinOverlapView(conflictOf(pair!.overlap), { aFeatureId: FA, aShape, bFeatureId: FB, bShape },
+    { ...THIN_VIEW, drawnFeatureId: FB });
+  expect(view?.skipped).toEqual({ by: 'b', count: 1 });
+  expect(view?.figure.vertices.filter((v) => v.skipped)).toHaveLength(1);
+});
 
 const linesOf = (primitives: readonly DrawPrimitive[]): LinePrimitive[] =>
   primitives.filter((p): p is LinePrimitive => p.kind === 'line');
