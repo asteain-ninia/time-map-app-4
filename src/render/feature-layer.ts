@@ -770,7 +770,11 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
         if (!nameFitsView(preferred, box, view, zoom) && !fixedNameHalfVisible(preferred, measured, name.fontPx, view, zoom, previous === undefined ? 0.5 : 0.6)) {
           const prior = previous !== undefined && glyphSeatFitsAt(previous.at, box, [{ x:0,y:0,box }], view, zoom, land, landWorld)
             ? previous.at : undefined;
-          const chosen = prior ?? visibleNameSeat(preferred, box, view, zoom, land, landWorld);
+          // 縮小で字が土地からはみ出したら、直前の位置の近くへ寄せる。元の位置から探し直すと、調べる緯線が
+          // 画面と一緒に動くので、見つかる所がコマごとに変わって行き来する。画面から出たときは、元の位置に近い側へ置き直す。
+          const near = prior === undefined && previous !== undefined && nameFitsView(previous.at, box, view, zoom)
+            ? visibleNameSeat(previous.at, box, view, zoom, land, landWorld) : undefined;
+          const chosen = prior ?? near ?? visibleNameSeat(preferred, box, view, zoom, land, landWorld);
           at = chosen ?? preferred;
           if (chosen !== undefined) opts.nameRelocations?.keep(key, { at:chosen, name:f.label, shape:f.shape,
             ...(f.world === undefined ? {} : { world:f.world }) });
