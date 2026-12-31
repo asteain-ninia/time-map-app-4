@@ -1,7 +1,7 @@
 // 色を編集できるかと、自動配色の切り替え。色の値は、自動配色が無効のときだけ編集できる。
 // 自動配色のチェックは、どちらのときも切り替えられる。
 
-import type { Color, ColorInfo, FeatureColorInfo } from '../attributes';
+import type { Color, ColorInfo } from '../attributes';
 import { withAutoColorEnabled, withFillColor, withSelectedColor } from '../attributes';
 import { FEATURE_KIND, type FeatureKind } from '../feature';
 
@@ -21,7 +21,7 @@ export function autoColorToggleable(): boolean {
 }
 
 /** 自動配色を無効にしたときの色。いまの自動の色を、手動の色として残す。 */
-export function manualColorsOnDisable<C extends FeatureColorInfo>(current: C): C {
+export function manualColorsOnDisable<C extends ColorInfo>(current: C): C {
   return withAutoColorEnabled(current, false);
 }
 

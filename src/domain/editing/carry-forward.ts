@@ -40,7 +40,8 @@ export interface CarriedAttributes extends PointAppearance {
   readonly kindLabel: string;
   readonly referenceName: string;
   readonly detailDocument: string;
-  readonly autoColorEnabled: boolean;
+  /** 面情報だけが持つ。 */
+  readonly autoColorEnabled?: boolean;
   readonly fillColor: string;
   readonly fillOpacity: number;
   readonly selectedColor: string;
@@ -81,7 +82,7 @@ export function carriedAttributesOf(feature: Feature): CarriedAttributes {
     kindLabel: feature.kindLabel ?? '',
     referenceName: feature.referenceName ?? '',
     detailDocument: feature.detailDocument ?? '',
-    autoColorEnabled: feature.color.autoColorEnabled,
+    ...(isAreaFeature(feature) ? { autoColorEnabled: feature.color.autoColorEnabled } : {}),
     fillColor: feature.color.fillColor,
     fillOpacity: feature.color.fillOpacity,
     selectedColor: feature.color.selectedColor,

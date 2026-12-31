@@ -81,7 +81,7 @@ export function rebasePropertyValues(
     kindLabel: kindLabelsEqual(draft.kindLabel, from.kindLabel) ? to.kindLabel : draft.kindLabel,
     referenceName: referenceNamesEqual(draft.referenceName, from.referenceName) ? to.referenceName : draft.referenceName,
     detailDocument: pick('detailDocument'),
-    autoColorEnabled: pick('autoColorEnabled'),
+    ...(to.autoColorEnabled === undefined ? {} : { autoColorEnabled: pick('autoColorEnabled') ?? to.autoColorEnabled }),
     fillColor: pick('fillColor'),
     fillOpacity: pick('fillOpacity'),
     selectedColor: pick('selectedColor'),
