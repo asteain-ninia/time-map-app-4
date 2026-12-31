@@ -30,7 +30,7 @@ import {
 } from '../../domain/consistency/index';
 import type { Command } from '../../domain/command/command';
 import { EMPTY_COMMAND_RESULT } from '../../domain/command/result';
-import { createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
+import { createAggregateFeature, createLeafFeature, type Feature, type LeafFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import { createHoleRing, createShape, createTerritoryRing } from '../../domain/ring';
 import { createVertex, createVertexStore, type VertexStore } from '../../domain/vertex';
@@ -56,7 +56,7 @@ import {
 import type { ScreenToWorld, FeatureAtPoint } from '../shell/tool-ports';
 import { PROPERTY_STRINGS } from '../property/messages';
 import { REPARENT_STRINGS } from '../reparent/strings';
-import { RING_EDIT_STRINGS } from './strings';
+import { RING_EDIT_STRINGS, RING_REJECT_MESSAGES } from './strings';
 import type { StartRingEditProcess } from './useRingEditTool';
 
 // --- Fixtures ---------------------------------------------------------------
@@ -151,6 +151,7 @@ function mountRing(
   describeEmptiedAfterDelete?: (featureId: typeof TARGET_ID) => readonly string[],
   onDraftDiscarded?: (count: number) => void,
   onConflicts?: (result: unknown, proposal: unknown, drawnShape: boolean, resume: () => void) => void,
+  resolveTarget?: (feature: LeafFeature) => Feature | undefined,
 ): Harness {
   const { feature, store: vstore } = targetLeaf();
   const store = createSessionStore<S>({
@@ -169,7 +170,7 @@ function mountRing(
   };
 
   const resolveFeature = (fid: typeof TARGET_ID): Feature | undefined =>
-    fid === TARGET_ID ? feature : undefined;
+    fid === TARGET_ID ? (resolveTarget === undefined ? feature : resolveTarget(feature)) : undefined;
   const resolveStore = (): VertexStore => vstore;
   // Clicking anywhere inside [0,20]² resolves the target; outside → miss.
   const featureAtPoint: FeatureAtPoint = (p) =>
@@ -1044,5 +1045,30 @@ describe('グリッドに吸着しているときの仮の線（B665）', () => 
     fireEvent.pointerMove(screen.getByTestId('ring-edit-input-layer'), { clientX: 2.6, clientY: 3.4 });
     expect(drawn.flatMap((p) => (p.kind === 'point' ? [p.at] : []))).toContainEqual({ lon: 3, lat: 3 });
     expect(drawn.flatMap((p) => (p.kind === 'line' ? [p.points] : []))).toContainEqual([{ lon: 3, lat: 1 }, { lon: 3, lat: 3 }]);
+  });
+});
+
+describe('B1302: 輪を追加する対象が次のクリックまでに消えたとき', () => {
+  it.each(['missing', 'aggregate'] as const)('%s: 下書きを破棄し理由を帯に残す', (gone) => {
+    let changed = false;
+    const h = mountRing(committedOutcome, undefined, undefined, undefined, (feature) => !changed
+      ? feature
+      : gone === 'missing' ? undefined : createAggregateFeature(feature.id, feature.attributes, feature.color));
+    activateRing(h.store);
+    selectTargetFace();
+    clickInput(5, 5);
+    expect(screen.getByTestId('ring-edit-vertex-count')).toHaveTextContent('1');
+    expect(h.optionBar.get().nextStep).not.toBe(RING_REJECT_MESSAGES['target-not-found']);
+    changed = true;
+    clickInput(8, 5);
+    expect(screen.getByTestId('ring-edit-vertex-count')).toHaveTextContent('0');
+    expect(h.optionBar.get().target.name).toBeNull();
+    expect(h.startProcess).not.toHaveBeenCalled();
+    expect(h.optionBar.get().nextStep).toBe(RING_REJECT_MESSAGES['target-not-found']);
+    expect(h.optionBar.get().nextStepIsRefusal).toBe(true);
+    changed = false;
+    selectTargetFace();
+    expect(h.optionBar.get().target.name).not.toBeNull();
+    expect(h.optionBar.get().nextStep).not.toBe(RING_REJECT_MESSAGES['target-not-found']);
   });
 });

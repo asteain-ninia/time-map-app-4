@@ -15,6 +15,7 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { StoreApi } from 'zustand/vanilla';
 
@@ -47,7 +48,10 @@ import {
 } from './MergeToolController';
 import type { ScreenToWorld, FeatureAtPoint, ResolveShapes } from '../shell/tool-ports';
 import { MergeOptionsDialog } from './MergeOptionsDialog';
-import type { MergeLaterNotice } from './merge-later-anchors-notice';
+import { mergeLaterNotice, type MergeLaterNotice } from './merge-later-anchors-notice';
+import { aggregate, history, leafTile } from '../../domain/deletion/fixtures';
+import { getCalendar } from '../../domain/time/calendar';
+import { CARRY_ACROSS_ABSENCE, type CarryAcrossAbsence } from '../../domain/affiliation/parent-carry';
 import { MERGE_OPTIONS_STRINGS } from './strings';
 import type { PropertyDecision } from '../../domain/merge/index';
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
@@ -733,4 +737,99 @@ describe('MergeToolController — 結合で消える地物の後の年の錨の�
     fireEvent.click(screen.getByTestId('merge-options-cancel'));
     expect(screen.queryByTestId('merge-options-dialog')).toBeNull();
   });
+});
+
+describe('B1303: 同文の予告を別の行として保つ', () => {
+  const candidates = [
+    { featureId: asFeatureId('a'), displayName: '同じ国', absent: false },
+    { featureId: asFeatureId('b'), displayName: '同じ国', absent: false },
+  ];
+  it.each(['merge-emptied-notice', 'merge-inherited-line', 'merge-later-anchors-line'] as const)('%s: 同文2行を更新しても古い行を残さない', (rowId) => {
+    const sameLine = '「同じ国」には、3500年からの歴史の錨があります。';
+    const nextLine = '「同じ国」には、3600年からの歴史の錨があります。';
+    const dialog = (lines: readonly string[]) => <MergeOptionsDialog
+      at={timePointYear(1200)}
+      parentCandidates={candidates}
+      propertyCandidates={candidates}
+      buildNewProperties={() => ({ kind: 'new', properties: { attributes: createBasicAttributes('x', 0, 100), color } })}
+      inheritedLines={rowId === 'merge-inherited-line' ? lines : []}
+      laterAnchorLines={rowId === 'merge-later-anchors-line' ? lines : []}
+      emptiedNotice={() => rowId === 'merge-emptied-notice' ? lines : []}
+      onConfirm={vi.fn()}
+      onCancel={vi.fn()}
+    />;
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { rerender } = render(dialog([sameLine, sameLine]));
+      const lines = () => screen.queryAllByTestId(rowId).map((p) => p.textContent);
+      expect(lines()).toEqual([sameLine, sameLine]);
+      rerender(dialog([nextLine]));
+      expect(lines()).toEqual([nextLine]);
+      rerender(dialog([sameLine, nextLine, sameLine]));
+      expect(lines()).toEqual([sameLine, nextLine, sameLine]);
+      rerender(dialog([]));
+      expect(lines()).toEqual([]);
+      expect(error.mock.calls.flat().join(' ')).not.toContain('same key');
+    } finally {
+      error.mockRestore();
+    }
+  });
+});
+
+it('B1303: 同名の2つの集約地物を結合するとき、実際の予告を期間を越える／止めるで選び直せる', () => {
+  // A、B は同名。下位領域が消える2000〜3000年を挟んで記録は続き、両者とも3500年に改名する。
+  // C は途切れず別の名前を持ち、3600年に改名する。
+  const rename = (feature: Feature, name: string): Feature => ({ ...feature, attributes: { ...feature.attributes, name } });
+  const a = rename(aggregate('a'), '同じ国');
+  const b = rename(aggregate('b'), '同じ国');
+  const c = rename(aggregate('c'), '別の国');
+  const p = leafTile('p', 0, 0, 10, 10, 'a');
+  const q = leafTile('q', 10, 0, 10, 10, 'b', [p]);
+  const r = leafTile('r', 20, 0, 10, 10, 'c', [q]);
+  const root = projectOf([
+    history('a', [{ year: 1000, features: [a], vertices: [] }, { year: 3500, features: [rename(a, 'Aの後の名')], vertices: [] }]),
+    history('b', [{ year: 1000, features: [b], vertices: [] }, { year: 3500, features: [rename(b, 'Bの後の名')], vertices: [] }]),
+    history('c', [{ year: 1000, features: [c], vertices: [] }, { year: 3600, features: [rename(c, 'Cの後の名')], vertices: [] }]),
+    ...[p, q].map((t) => history(String(t.feature.id), [
+      { year: 1000, end: 2000, features: [t.feature], vertices: t.vertices },
+      { year: 3000, features: [t.feature], vertices: t.vertices },
+    ])),
+    history('r', [{ year: 1000, features: [r.feature], vertices: r.vertices }]),
+  ]);
+  const at = timePointYear(1200);
+  const calendar = getCalendar('gregorian');
+  const features = featuresAt(root, at);
+  const targetIds = [a.id, b.id, c.id];
+  const candidates = [a, b, c].map((f) => ({ featureId: f.id, displayName: f.attributes.name, absent: false }));
+  const notice = (carry: CarryAcrossAbsence) => mergeLaterNotice(root.histories, features, targetIds, at, calendar, carry);
+  const same = '「同じ国」には、3500年からの歴史の錨があります。';
+  const other = '「別の国」には、3600年からの歴史の錨があります。';
+  expect(notice(CARRY_ACROSS_ABSENCE.Carry).laterAnchorLines).toEqual([same, same, other]);
+  expect(notice(CARRY_ACROSS_ABSENCE.Stop).laterAnchorLines).toEqual([other]);
+  function Harness(): JSX.Element {
+    const [carry, setCarry] = useState<CarryAcrossAbsence>(CARRY_ACROSS_ABSENCE.Carry);
+    return <MergeOptionsDialog
+      at={at}
+      parentCandidates={[]}
+      propertyCandidates={candidates}
+      buildNewProperties={() => ({ kind: 'new', properties: { attributes: createBasicAttributes('x', 0, 100), color } })}
+      {...notice(carry)}
+      absenceChoice={{ lines: ['2000年から3000年までは下位領域がいません。'], value: carry, onChange: setCarry }}
+      onConfirm={vi.fn()}
+      onCancel={vi.fn()}
+    />;
+  }
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    render(<Harness />);
+    const lines = () => screen.getAllByTestId('merge-later-anchors-line').map((p) => p.textContent);
+    expect(lines()).toEqual([same, same, other]);
+    fireEvent.click(screen.getByTestId('merge-absence-stop'));
+    expect(lines()).toEqual([other]);
+    fireEvent.click(screen.getByTestId('merge-absence-carry'));
+    expect(lines()).toEqual([same, same, other]);
+    expect(error.mock.calls.flat().join(' ')).not.toContain('same key');
+  } finally {
+    error.mockRestore();
+  }
 });

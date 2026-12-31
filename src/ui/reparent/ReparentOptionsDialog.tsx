@@ -341,12 +341,13 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
 
   /** 選んでいる移動先を使えない理由。ダイアログの本文に出す。 */
   const ineligibleLine = useMemo<string | null>(() => {
-    const pick = choice === REPARENT_CHOICE.Existing ? existingParentId : terminalParentId;
-    if (pick === null) return null;
+    // B1300: 選択中の枝が実際に使う行き先だけを検査する。別の枝の入力は持ち越しても断らない。
+    const pick = gainingId;
+    if (pick === undefined) return null;
     const reason = eligibility(pick);
     if (reason === null) return null;
     return REPARENT_STRINGS.previewIneligible(nameOf(pick) ?? '', reason);
-  }, [choice, existingParentId, terminalParentId, eligibility, nameOf]);
+  }, [gainingId, eligibility, nameOf]);
 
   /**
    * より新しい年への引き継ぎの予告。計算が重いので、移動先が変わったときだけ計算し直す。

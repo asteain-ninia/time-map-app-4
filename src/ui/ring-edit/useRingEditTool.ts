@@ -584,8 +584,8 @@ export function useRingEditTool<S>(options: UseRingEditToolOptions<S>): UseRingE
         const leaf = resolveTargetLeaf(draft.targetFeatureId);
         if (leaf === undefined) {
           // 対象が無くなっていた。
-          setMessage(RING_REJECT_MESSAGES['target-not-found']);
           discard();
+          setMessage(RING_REJECT_MESSAGES['target-not-found']);
           return;
         }
         const nearFirst = firstPointWithin(draft.vertices, point, reachDeg) !== null;
