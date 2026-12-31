@@ -68,7 +68,7 @@ function naive(
       },
     }))
     .filter((h) => h.series.entries.some((e) => e.anchor.snapshot.features.length > 0));
-  const dropped = dropVacatedAggregates(live, swept, candidates, calendar, { releaseDirectDomains: true });
+  const dropped = dropVacatedAggregates(live, swept, candidates, calendar);
   return scrubReferencesToVanished(live, dropped, calendar);
 }
 

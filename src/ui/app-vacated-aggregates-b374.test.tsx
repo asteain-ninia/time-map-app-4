@@ -1,6 +1,7 @@
 // B374: 「この年で終了する」・歴史の錨の削除・右サイドバーの［保存］で、下位領域を全て失ってどの年にも
-// 存在しなくなった上位領域は、操作の前の確認で名前つきで表示し、確定時に記録も一緒に削除する。ほかの地物の存在を
-// 変える形は記録を残す。App 全体を描画して画面の操作から確かめ、同じ操作を確定の命令へ直接渡した結果とも比べる。
+// 存在しなくなった上位領域は、操作の前の確認で名前つきで表示し、確定時に記録も一緒に削除する。その上位領域の
+// 直轄領の記録のうち、存在しない年の分も一緒に削除し、確認で年を表示する。App 全体を描画して画面の操作から確かめ、
+// 同じ操作を確定の命令へ直接渡した結果とも比べる。
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -291,22 +292,26 @@ describe('この年で終了する', () => {
     await undoRedo(app, before);
   });
 
-  it('存在しない年の直轄領の記録に指されている q は、記録を残すと言って残し、直轄領を現れさせない', async () => {
-    const { app } = await opened(endingWorld('aggregate', 'domain'), 1100, 'p');
+  it('存在しない年の直轄領の記録に指されている q は、直轄領の記録も一緒に削除すると言って片付け、直轄領を現れさせない', async () => {
+    const bench = await opened(endingWorld('aggregate', 'domain'), 1100, 'p');
+    const { app } = bench;
     const before = rootOf(app);
     expect(existsAt(before, 'd', 1025)).toBe(false);
     await app.click('end-here');
     const asked = app.text('end-here-impact-cascaded');
-    expect(asked).toContain(PROPERTY_STRINGS.endHereImpactCascadedRecordKept('国 q'));
-    expect(asked).not.toContain('記録も同時に削除');
+    expect(asked).toContain(PROPERTY_STRINGS.endHereImpactCascadedWhole('国 q', '1000年から1050年まで'));
+    expect(asked).not.toContain('記録は残ります');
     await app.click('end-here-impact-confirm');
     const after = rootOf(app);
-    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedRecordKept('国 q'));
-    expect(hasRecord(after, 'q')).toBe(true);
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedWhole('国 q', true));
+    expect([hasRecord(after, 'q'), hasRecord(after, 'd')]).toEqual([false, false]);
     expect([1000, 1025, 1100].map((year) => existsAt(after, 'd', year))).toEqual([false, false, false]);
-    expect(recordOf(after, 'd')).toEqual(recordOf(before, 'd'));
+    expect(recordOf(after, 'w')).toEqual(recordOf(before, 'w'));
+    expect(never(after)).toEqual([]);
+    expect(checkBeforeSave(after, CAL)).toEqual([]);
     expect(serialize(after)).toEqual(serialize(byCommand(before, endHereIntentOf(before, 'p', 1, 1100))));
     await undoRedo(app, before);
+    await saveAndReopen(bench);
   });
 
   it('操作の前からどの年にも存在しない、関わりの無い上位領域の記録には触らない', async () => {
@@ -370,10 +375,27 @@ describe('歴史の錨の削除', () => {
     },
   );
 
+  it('存在しない年の直轄領の記録に指されている q が無くなるなら、直轄領の記録の年も確認で言い、一緒に片付ける', async () => {
+    const bench = await opened(endingWorld('aggregate', 'domain'), 1100, 'p');
+    const { app } = bench;
+    const before = rootOf(app);
+    await deleteAnchor(app, 'p', 1);
+    expect(app.text('anchor-delete-impact-cascaded'))
+      .toContain(PROPERTY_STRINGS.endHereImpactCascadedWhole('国 q', '1000年から1050年まで'));
+    await app.click('anchor-delete-impact-confirm');
+    const after = rootOf(app);
+    expect([hasRecord(after, 'q'), hasRecord(after, 'd')]).toEqual([false, false]);
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedWhole('国 q', true));
+    expect(recordOf(after, 'w')).toEqual(recordOf(before, 'w'));
+    expect(never(after)).toEqual([]);
+    await undoRedo(app, before);
+    await saveAndReopen(bench);
+  });
+
   it.each([
     ['A を優先すると B と N は無くなり、確定の後の知らせで言う', 'A', 'none'],
     ['B を優先すると N は残る', 'B', 'none'],
-    ['A を優先しても、直轄領の記録に指されている N は残す', 'A', 'domain'],
+    ['A を優先すると、直轄領の記録に指されている N も、直轄領の記録と一緒に無くなる', 'A', 'domain'],
   ] as const)('重なりの解決: %s', async (_name, keep, extra) => {
     const bench = await opened(overlapWorld(extra), 1200, 'A');
     const { app } = bench;
@@ -392,9 +414,7 @@ describe('歴史の錨の削除', () => {
       await waitFor(() => expect(app.has('conflict-vanish')).toBe(true));
       expect(rootOf(app)).toBe(before);
       expect(app.text('conflict-vanish')).toContain(
-        extra === 'domain'
-          ? PROPERTY_STRINGS.endHereImpactCascadedRecordKept('国 N')
-          : PROPERTY_STRINGS.endHereImpactCascadedWhole('国 N'),
+        PROPERTY_STRINGS.endHereImpactCascadedWhole('国 N', extra === 'domain' ? '1000年から1050年まで' : undefined),
       );
       await app.click('conflict-vanish-confirm');
     }
@@ -406,21 +426,17 @@ describe('歴史の錨の削除', () => {
       expect(status).not.toContain('国 N');
     } else {
       expect(hasRecord(after, 'B')).toBe(false);
-      expect(hasRecord(after, 'N')).toBe(extra === 'domain');
-      expect(status).toContain(
-        extra === 'domain'
-          ? PROPERTY_STRINGS.endHereDoneCascadedRecordKept('国 N')
-          : PROPERTY_STRINGS.endHereDoneCascadedWhole('国 N'),
-      );
+      expect([hasRecord(after, 'N'), hasRecord(after, 'd')]).toEqual([false, false]);
+      expect(status).toContain(PROPERTY_STRINGS.endHereDoneCascadedWhole('国 N', extra === 'domain'));
       expect(status.split('国 N')).toHaveLength(2);
     }
     expect(existsAt(after, 'd', 1025)).toBe(false);
-    expect(never(after).filter((id) => !never(before).includes(id))).toEqual(extra === 'domain' ? ['N'] : []);
+    expect(never(after).filter((id) => !never(before).includes(id))).toEqual([]);
     const direct = byCommand(before, buildDeleteAnchorIntent(fid('A'), recordOf(before, 'A')!.series.entries[1]!.anchor.id), keep);
     expect(direct.histories.map((h) => h.featureId)).toEqual(after.histories.map((h) => h.featureId));
     expect(never(direct)).toEqual(never(after));
     await undoRedo(app, before);
-    if (extra === 'none') await saveAndReopen(bench);
+    if (extra === 'none' || keep === 'A') await saveAndReopen(bench);
   });
 });
 
@@ -481,5 +497,65 @@ describe('右サイドバーの［保存］', () => {
     await app.click('interval-save-impact-confirm');
     const after = rootOf(app);
     expect([existsAt(after, 'q', 1075), existsAt(after, 'q', 1150)]).toEqual([true, false]);
+  });
+});
+
+describe('上位領域と直轄領の記録を一緒に片付ける（所有者の例）', () => {
+  /** 国 P は 1000 年から。直轄領 d は 1250 年に、州 c は 1300 年に国 Q の下へ移る。 */
+  const world = (): DomainProject => {
+    const d = leafTile('d', 0, 0, 20, 40);
+    const dInQ = leafTile('d', 0, 0, 20, 40, 'Q');
+    const c = leafTile('c', 20, 0, 20, 40, 'P', [d]);
+    const cInQ = leafTile('c', 20, 0, 20, 40, 'Q', [d]);
+    if (d.feature.kind !== FEATURE_KIND.Leaf) throw new Error('末端地物でない');
+    const { id, attributes, color, shape } = d.feature;
+    const domain = createLeafFeature(id, attributes, color, shape, { parentId: fid('P'), directDomain: true });
+    return project(
+      history('P', [{ year: 1000, features: [country('P')], vertices: [] }]),
+      history('d', [
+        { year: 1000, features: [domain], vertices: d.vertices },
+        { year: 1250, features: [dInQ.feature], vertices: dInQ.vertices },
+      ]),
+      history('c', [
+        { year: 1000, features: [withName(c.feature, '州 c')], vertices: c.vertices },
+        { year: 1300, features: [withName(cInQ.feature, '州 c')], vertices: cInQ.vertices },
+      ]),
+      history('Q', [{ year: 1250, features: [country('Q')], vertices: [] }]),
+    );
+  };
+
+  it('P の開始年を 1800 年にすると、P の記録と 1000〜1250 年の直轄領の記録を消すことを、確定の前に表示する', async () => {
+    const bench = await opened(world(), 1000, 'P');
+    const { app } = bench;
+    const before = rootOf(app);
+    expect(checkConsistency(before, CAL).inconsistencies).toEqual([]);
+    expect([existsAt(before, 'd', 1100), existsAt(before, 'd', 1260)]).toEqual([true, true]);
+    act(() => {
+      fireEvent.change(screen.getByTestId('anchor-interval-start-anchor-P-0-year'), { target: { value: '1800' } });
+    });
+    await app.click('save-button');
+    expect(rootOf(app)).toBe(before);
+    expect(app.text('interval-save-impact-cascaded'))
+      .toContain(PROPERTY_STRINGS.endHereImpactCascadedWhole('国 P', '1000年から1250年まで'));
+    await app.click('interval-save-impact-cancel');
+    expect(rootOf(app)).toBe(before);
+
+    await app.click('save-button');
+    await app.click('interval-save-impact-confirm');
+    const after = rootOf(app);
+    expect(app.text('statusbar-result')).toContain(PROPERTY_STRINGS.endHereDoneCascadedWhole('国 P', true));
+    expect(hasRecord(after, 'P')).toBe(false);
+    // 直轄領は、Q の下へ移った 1250 年からの記録だけが残る。州とほかの国の記録は変わらない。
+    expect(recordOf(after, 'd')?.series.entries).toEqual([recordOf(before, 'd')!.series.entries[1]]);
+    expect(recordOf(after, 'c')?.series.entries[1]).toEqual(recordOf(before, 'c')!.series.entries[1]);
+    expect(recordOf(after, 'Q')).toEqual(recordOf(before, 'Q'));
+    expect(recordOf(after, 'w')).toEqual(recordOf(before, 'w'));
+    expect([existsAt(after, 'd', 1100), existsAt(after, 'd', 1260)]).toEqual([false, true]);
+    expect([1100, 1260, 1300].map((year) => featureByIdAt(after, y(year), fid('c'))?.parentId)).toEqual([undefined, undefined, fid('Q')]);
+    expect(never(after)).toEqual([]);
+    expect(checkConsistency(after, CAL).inconsistencies).toEqual([]);
+    expect(checkBeforeSave(after, CAL)).toEqual([]);
+    await undoRedo(app, before);
+    await saveAndReopen(bench);
   });
 });

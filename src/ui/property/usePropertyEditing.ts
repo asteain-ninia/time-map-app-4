@@ -95,6 +95,9 @@ import type { StartEditProcess } from '../EditProcessHost';
  * 存続期間の編集で一緒に終わる、編集した地物 `featureId` 以外の集約地物。
  * どの年にも存在しなくなるかは、全部の操作と重なりの解決が済んだ記録 `after` で決める。
  * 途中の記録では、残っていたり消えていたりする。
+ *
+ * 編集した地物も、どの年にも存在しなくなって記録が消えるなら入れる。ほかの文は、記録が消える
+ * ことを言わない。
  */
 function cascadedOthers(
   root: DomainRoot,
@@ -103,7 +106,8 @@ function cascadedOthers(
   featureId: FeatureId,
   calendar: Calendar,
 ): readonly CascadedEnd[] {
-  const gone = aggregatesGoneBetween(root.histories, after.histories, featureId, calendar);
+  const gone = aggregatesGoneBetween(root.histories, after.histories, null, calendar)
+    .filter((c) => c.featureId !== featureId || c.whole);
   const goneIds = new Set(gone.map((c) => c.featureId));
   return [
     ...cascaded.filter((c) => c.featureId !== featureId && !c.existsNowhere && !goneIds.has(c.featureId)),
@@ -1042,7 +1046,9 @@ export function useAnchorIntervalDispatch({
           ? undefined
           : removedAnchorChangesText(root, intent.featureId, { previous: series.entries[index - 1]!, entry: series.entries[index]! }, calendar);
         return {
-          cascaded: cascadedImpactsOf(root, result.cascaded, calendar),
+          cascaded: cascadedImpactsOf(
+            root, cascadedOthers(root, result.finalState, result.cascaded, intent.featureId, calendar), calendar,
+          ),
           ...(removedAnchorChanges === undefined ? {} : { removedAnchorChanges }),
           directDomainLines: directDomainInputLines(
             root, lostDirectDomainInputs(root.histories, result.finalState.histories, calendar), calendar,

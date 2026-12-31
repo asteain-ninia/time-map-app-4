@@ -9,6 +9,7 @@ import type { FeatureId } from '../../domain/ids';
 import type { ImpactGroup } from '../shell/ImpactConfirmDialog';
 import { formatTimePoint } from '../timeline/time-display';
 
+import { rangesText } from './direct-domain-inputs-impact';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
 /** 確認の中身（見出し・グループ・断りの理由・ボタンの文）。行の無いグループは画面に出ない。 */
@@ -51,7 +52,7 @@ function cascadeLines(
   cascade: DeletionCascade,
   namesOf: (ids: readonly FeatureId[]) => readonly string[],
 ): readonly string[] {
-  const { autoRemovedIds, partlyRemoved } = cascade;
+  const { autoRemovedIds, droppedDirectDomains, partlyRemoved } = cascade;
   const lines: string[] = [];
   if (autoRemovedIds.length > 0) {
     lines.push(
@@ -60,6 +61,9 @@ function cascadeLines(
         summarizeNames(namesOf(autoRemovedIds), 2, autoRemovedIds.length),
       ),
     );
+  }
+  for (const { featureId, years } of droppedDirectDomains) {
+    lines.push(PROPERTY_STRINGS.impactAutoRemovedDomainRecords(namesOf([featureId])[0]!, rangesText(years)));
   }
   for (const [side, sentence] of PARTLY_REMOVED_SENTENCES) {
     const ids = partlyRemoved.filter((p) => p.remains === side).map((p) => p.featureId);

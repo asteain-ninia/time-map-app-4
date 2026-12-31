@@ -297,9 +297,14 @@ export const PROPERTY_STRINGS = {
    */
   endHereImpactCascadedStartsLater: (name: string, lost: string, year: string, asLeaf: boolean): string =>
     `${aggregateName(name)}は下位領域がなくなるため、${lost}からは存在しなくなり、${year}から${asLeaf ? '末端地物として' : ''}始まります`,
-  /** 下位領域を全て失ってどの年にも存在しなくなり、記録も一緒に落ちる集約地物。 */
-  endHereImpactCascadedWhole: (name: string): string =>
-    `${aggregateName(name)}は下位領域がすべてなくなるため、どの年にも存在しなくなり、記録も同時に削除されます`,
+  /**
+   * 下位領域を全て失ってどの年にも存在しなくなり、記録も一緒に落ちる集約地物。`domainRanges` は、
+   * 一緒に消える直轄領の記録の年（`anchorDeleteRange` の並び）。
+   */
+  endHereImpactCascadedWhole: (name: string, domainRanges?: string): string =>
+    domainRanges === undefined
+      ? `${aggregateName(name)}は下位領域がすべてなくなるため、どの年にも存在しなくなり、記録も同時に削除されます`
+      : `${aggregateName(name)}は下位領域がすべてなくなるため、どの年にも存在しなくなり、記録も、直轄領の記録（${domainRanges}）も同時に削除されます`,
   /** 記録を消すとほかの地物に影響が出るので、記録が残る集約地物。 */
   endHereImpactCascadedRecordKept: (name: string): string =>
     `${aggregateName(name)}は下位領域がすべてなくなるため、どの年にも存在しなくなります（削除するとほかの地物に影響するため、記録は残ります）`,
@@ -398,9 +403,9 @@ export const PROPERTY_STRINGS = {
   /** `lost` 年から存在しなくなり、それより古い年にも存在しないので、`year` 年に始まる集約地物。 */
   endHereDoneCascadedStartsLater: (names: string, lost: string, year: string, asLeaf: boolean): string =>
     `下位領域がなくなった「${names}」は、${lost}からは存在しなくなり、${year}から${asLeaf ? '末端地物として' : ''}始まります。`,
-  /** ステータスバー: どの年にも存在しなくなり、記録も消えた集約地物。 */
-  endHereDoneCascadedWhole: (names: string): string =>
-    `下位領域がすべてなくなった「${names}」は、どの年にも存在しなくなったため、記録も同時に削除しました。`,
+  /** ステータスバー: どの年にも存在しなくなり、記録も消えた集約地物。`withDomains` は、直轄領の記録も消えたもの。 */
+  endHereDoneCascadedWhole: (names: string, withDomains = false): string =>
+    `下位領域がすべてなくなった「${names}」は、どの年にも存在しなくなったため、記録も${withDomains ? '、直轄領の記録も' : ''}同時に削除しました。`,
   /** ステータスバー: どの年にも存在しなくなったが、記録は残った集約地物。 */
   endHereDoneCascadedRecordKept: (names: string): string =>
     `下位領域がすべてなくなった「${names}」は、どの年にも存在しなくなりました（削除するとほかの地物に影響するため、記録は残しました）。`,
@@ -443,6 +448,9 @@ export const PROPERTY_STRINGS = {
   impactAutoRemoved: (count: number, names: string): string =>
     `${String(count)} 件（${names}）は、下位領域がすべてなくなるため同時に削除されます`,
   impactAutoRemovedNone: 'なし（下位領域がすべてなくなった集約地物は、存在しなくなります）',
+  /** 上の集約地物と一緒に消える、直轄領の記録。`ranges` は `anchorDeleteRange` の並び。 */
+  impactAutoRemovedDomainRecords: (name: string, ranges: string): string =>
+    `${aggregateName(name)}がどの年にも存在しなくなるため、直轄領の記録（${ranges}）も同時に削除されます`,
   /**
    * 下位領域を失う年にだけ消え、ほかの年の記録は残る集約地物。残る年が、消える年より古い
    * 側だけ・新しい側だけ・それ以外、のどれかで言い分ける。

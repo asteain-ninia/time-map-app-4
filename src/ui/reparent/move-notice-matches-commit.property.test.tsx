@@ -56,7 +56,7 @@ import { expect } from '../../test-support/fast-expect';
 import { createLiveShapeEditBinding } from '../consistency-binding';
 import type { DomainRoot } from '../consistency-context';
 import { createLiveIntervalBinding } from '../consistency-interval-binding';
-import { planArb, pointedByDomains, worldOf } from '../fixtures-nested-world';
+import { planArb, worldOf } from '../fixtures-nested-world';
 import { featuresAt, recordedFeaturesAt } from '../live-lookup';
 import { buildDeleteAnchorIntent } from '../property/index';
 import { UI_COMMAND_LABEL } from '../shell/command-result';
@@ -185,12 +185,17 @@ function lostBetween(before: DomainProject, after: DomainProject, skip?: Feature
 
 /** 予告が言う、どの年にも存在しなくなる上位領域と、その記録の行く末。 */
 const nowhereSaid = (plans: readonly EmptiedParentPlan[]): string[] =>
-  plans.flatMap((p) => (p.nowhere === undefined ? [] : [`${String(p.featureId)}:${p.nowhere}`])).sort();
+  plans.flatMap((p) =>
+    p.nowhere === undefined ? [] : [`${String(p.featureId)}:${p.nowhere}${domainYearsText(p.droppedDirectDomainYears ?? [])}`]).sort();
+
+/** 記録と一緒に消える直轄領の記録の年（無ければ空文字）。 */
+const domainYearsText = (years: Parameters<typeof intervalsText>[0]): string =>
+  years.length === 0 ? '' : `＋直轄領 ${intervalsText(years)}`;
 
 /** 確定した後の知らせが言う、どの年にも存在しなくなった上位領域と、その記録の行く末。 */
 const nowhereDone = (before: DomainProject, after: DomainProject): string[] =>
   aggregatesGoneBetween(before.histories, after.histories, null, CAL)
-    .map((c) => `${String(c.featureId)}:${c.whole ? NOWHERE_RECORD.Removed : NOWHERE_RECORD.Kept}`)
+    .map((c) => `${String(c.featureId)}:${c.whole ? NOWHERE_RECORD.Removed : NOWHERE_RECORD.Kept}${domainYearsText(c.droppedDirectDomainYears)}`)
     .sort();
 
 /**
@@ -273,20 +278,16 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
             );
           }
           if (lost.size > 0) seen.emptied += 1;
-          for (const line of nowhereDone(root, next)) seen[line.endsWith(`:${NOWHERE_RECORD.Removed}`) ? 'removed' : 'kept'] += 1;
+          for (const line of nowhereDone(root, next)) seen[line.includes(`:${NOWHERE_RECORD.Removed}`) ? 'removed' : 'kept'] += 1;
 
           // 2. 操作の年より前の年は変わらない。
           for (const year of YEARS) {
             if (year < op.year) expect(standing(next, year), `${label}: ${String(year)}年の姿`).toEqual(standing(root, year));
           }
 
-          // 3. 検査が新しく言わない。存在しない年の直轄領の記録に指されている上位領域（とその上）は、どの年にも存在しなく
-          // なっても記録を残すので、今までどおり指摘される（`docs/現状.md` の B374）。
+          // 3. 検査が新しく言わない。存在しない年の直轄領の記録に指されている上位領域も、記録を残さない。
           const known = new Set(complaints(root));
-          const fresh = (project: DomainProject): string => {
-            const excused = [...pointedByDomains(project)];
-            return complaints(project).filter((c) => !known.has(c) && !excused.some((id) => c.endsWith(`:${String(id)}`))).join(' / ');
-          };
+          const fresh = (project: DomainProject): string => complaints(project).filter((c) => !known.has(c)).join(' / ');
           expect(fresh(next), `${label}: 新しい指摘`).toBe('');
 
           // 4. 関わらない集約地物の記録は変わらない（どの年にも存在しなくなったものだけが無くなる）。
@@ -356,11 +357,11 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
     expect(seen.stayedFace).toBeGreaterThan(20);
   });
 
-  // 記録が残る形は、でたらめな記録ではほとんど出ない。
+  // 直轄領の記録も消える形は、でたらめな記録ではほとんど出ない。
   it.each([
-    ['存在しない年の直轄領の記録に指されている国は、どの年にも存在しなくなるが、記録は残ると言う', 1, NOWHERE_RECORD.Kept],
-    ['どこからも指されていない国は、記録も無くなると言う', 0, NOWHERE_RECORD.Removed],
-  ] as const)('%s（B576）', (_title, hidden, record) => {
+    ['存在しない年の直轄領の記録に指されている国は、記録も、その直轄領の記録も無くなると言う', 1, '＋直轄領 1000-1100'],
+    ['どこからも指されていない国は、記録も無くなると言う', 0, ''],
+  ] as const)('%s（B576）', (_title, hidden, domainYears) => {
     const none = { present: false, parent: 0, away: false };
     const under = { present: true, parent: 1, away: false };
     const root = worldOf({
@@ -372,7 +373,7 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
     });
     const at = Y(1100);
     const target = featuresAt(root, at).find((f) => String(f.id) === 'a')!;
-    const said = [`P:${record}`];
+    const said = [`P:${NOWHERE_RECORD.Removed}${domainYears}`];
 
     const top = { kind: CARRY_DESTINATION.Top } as const;
     expect(nowhereSaid(planEmptiedParents(root.histories, planParentCarry(root.histories, [target.id], top, at, CAL), top, at, CAL))).toEqual(said);

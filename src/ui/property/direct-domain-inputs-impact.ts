@@ -22,7 +22,8 @@ const INPUT_LABEL: Readonly<Record<DirectDomainInput, string>> = {
   [DIRECT_DOMAIN_INPUT.ReferenceName]: PROPERTY_STRINGS.referenceNameLabel,
 };
 
-const rangesText = (intervals: readonly TimeInterval[]): string =>
+/** 区間の並びの文（「○年から△年まで、□年以降」）。 */
+export const rangesText = (intervals: readonly TimeInterval[]): string =>
   intervals
     .map(({ start, end }) => PROPERTY_STRINGS.anchorDeleteRange(formatTimePoint(start), end === null ? null : formatTimePoint(end)))
     .join(PROPERTY_STRINGS.existenceRunSeparator);

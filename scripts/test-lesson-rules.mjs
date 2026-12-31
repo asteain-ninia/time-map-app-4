@@ -381,6 +381,8 @@ export const RECORD_PRESENCE_READ_FILES = {
   'src/domain/affiliation/interval-edit.ts':
     '存続期間の編集が、編集した地物自身の記録を切る・延ばす区間を数える（書く側）。合体が、合体した年から途切れずに続く主体の記録の区間を数える（`livePresence`。消える主体の記録を切る区間）',
   'src/domain/affiliation/own-series.ts': '記録の置き場を揃える（どの系列にどの年の記録があるか）',
+  'src/domain/affiliation/vacated-aggregates.ts':
+    '上位領域の記録と一緒に消えた直轄領の記録の年を、確定の後に記録が残っているかで求める。存在する年ではなく、記録のある年',
   'src/domain/editing/apply-carve-proposal.ts':
     '分割・穴あけで新しくできた地物の終わりを、元の地物が自分の歴史で居なくなる年に合わせる（B77追記裁定。ほかの歴史の古い写しで不在が埋まらないよう自分の歴史だけを数える）',
   'src/domain/editing/settle-after-add.ts': '直轄領を削る年の境目（新しい面の記録が効く区間。書く側）',

@@ -15,12 +15,12 @@ import { cutDormantRecordsOfMoved } from '../affiliation/direct-domain-records';
 import { emptiedPlansBetween, NOWHERE_RECORD, recordsWithMovedParents, type EmptiedParentPlan } from '../affiliation/emptied-parents';
 import { repointParentWithin } from '../affiliation/interval-edit';
 import { applyParentCarry, type CarryAcrossAbsence } from '../affiliation/parent-carry';
-import { cutSeries, insideAny, intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from '../affiliation/series-intervals';
+import { cutSeries, insideAny, intersectIntervals, mergeIntervals, type TimeInterval } from '../affiliation/series-intervals';
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
 import { seriesCarriesOwner } from '../editing/ownerless-history';
 import { planAbsentYearCuts } from '../editing/parent-settle';
 import { createAggregateFeature, createLeafFeature, FEATURE_KIND, type Feature } from '../feature';
-import { aggregateRecordIntervals, existenceIndexOf, existenceIntervals } from '../hierarchy/existence';
+import { existenceIndexOf } from '../hierarchy/existence';
 import { asAnchorId, asFeatureId, type FeatureId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
 import { createShape } from '../ring';
@@ -129,31 +129,14 @@ function cutMergeEndingTargets(
   return out;
 }
 
-/**
- * 合体で、どの年にも存在しなくなった上位領域を、その上も含めて、記録ごと消す。
- *
- * 確定の前に、記録のある年の全部で存在していたものは、存在しない年の直轄領に指されていても消す。
- * 残すと、保存の前の確認で指摘される。確定の前から存在しない年の記録も持つものは、指されていれば
- * 残す。
- */
+/** 合体で、どの年にも存在しなくなった上位領域を、その上も含めて、記録ごと消す。 */
 export function dropParentsVacatedByMerge(
   before: readonly FeatureHistory[],
   histories: readonly FeatureHistory[],
   targetIds: readonly FeatureId[],
   calendar: Calendar,
 ): readonly FeatureHistory[] {
-  const was = existenceIndexOf(before, calendar);
-  const now = existenceIndexOf(histories, calendar);
-  const candidates = withAncestors(was, targetIds);
-  const alwaysExisted = [...candidates].filter(
-    (id) => subtractIntervals(aggregateRecordIntervals(now, id), existenceIntervals(was, id), calendar).length === 0,
-  );
-  return dropVacatedAggregates(
-    before,
-    dropVacatedAggregates(before, histories, alwaysExisted, calendar, { releaseDirectDomains: true }),
-    candidates,
-    calendar,
-  );
+  return dropVacatedAggregates(before, histories, withAncestors(existenceIndexOf(before, calendar), targetIds), calendar);
 }
 
 const PREVIEW_RESULT_ID = asFeatureId('merge-notice-result');

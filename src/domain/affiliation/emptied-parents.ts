@@ -78,6 +78,8 @@ export interface EmptiedParentPlan {
    * 無い。
    */
   readonly nowhere?: NowhereRecord;
+  /** 記録が無くなるとき（`Removed`）に、一緒に消える直轄領の記録の年（古い順）。無ければ省く。 */
+  readonly droppedDirectDomainYears?: readonly TimeInterval[];
   /**
    * 確定の後、`returns` の最初の年より前のどの年にも存在しないとき、その年。
    * また現れるのではなく、その年から始まる。`asLeaf` は、形を持つ末端地物として現れるか。
@@ -121,15 +123,17 @@ export function emptiedPlansBetween(
   });
   if (!changes.some((change) => change.whole)) return plans;
   const settled = dropVacatedRecords(before, options.drop?.(predicted) ?? predicted, calendar);
-  const nowhere = new Map(
-    aggregatesGoneBetween(before, settled, null, calendar).map(({ featureId, whole }) => [
-      featureId,
-      whole ? NOWHERE_RECORD.Removed : NOWHERE_RECORD.Kept,
-    ]),
-  );
+  const gone = new Map(aggregatesGoneBetween(before, settled, null, calendar).map((c) => [c.featureId, c]));
   return plans.map((plan) => {
-    const record = nowhere.get(plan.featureId);
-    return record === undefined ? plan : { ...plan, nowhere: record };
+    const record = gone.get(plan.featureId);
+    if (record === undefined) return plan;
+    if (!record.whole) return { ...plan, nowhere: NOWHERE_RECORD.Kept };
+    const { droppedDirectDomainYears } = record;
+    return {
+      ...plan,
+      nowhere: NOWHERE_RECORD.Removed,
+      ...(droppedDirectDomainYears.length === 0 ? {} : { droppedDirectDomainYears }),
+    };
   });
 }
 

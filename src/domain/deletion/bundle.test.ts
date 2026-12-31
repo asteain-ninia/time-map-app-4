@@ -159,7 +159,7 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
       history('Y', [{ year: 1000, features: [y.feature], vertices: y.vertices }]),
     ];
     expect(verdictOfDeleting(histories, fid('X')).kind).toBe(DELETE_VERDICT.Allowed);
-    expect(cascadeOfDeleting(histories, fid('X'))).toEqual({ autoRemovedIds: [], partlyRemoved: [] });
+    expect(cascadeOfDeleting(histories, fid('X'))).toEqual({ autoRemovedIds: [], droppedDirectDomains: [], partlyRemoved: [] });
   });
 
   it('最後の下位領域を削除すると、国が存在しない年の記録も残さない', () => {
@@ -170,7 +170,7 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
       history('p', [{ year: 1000, end: 1500, features: [p.feature], vertices: p.vertices }]),
       history('X', [{ year: 1000, features: [x.feature], vertices: x.vertices }]),
     ];
-    expect(cascadeOfDeleting(histories, fid('p'))).toEqual({ autoRemovedIds: [fid('A')], partlyRemoved: [] });
+    expect(cascadeOfDeleting(histories, fid('p'))).toEqual({ autoRemovedIds: [fid('A')], droppedDirectDomains: [], partlyRemoved: [] });
     const after = deleteFeatureFromHistories(histories, fid('p'), calendar);
     expect(after?.histories.map((h) => h.featureId)).toEqual([fid('X')]);
   });
@@ -187,7 +187,7 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
     expect(verdictOfDeleting(histories, fid('X')).kind).toBe(DELETE_VERDICT.Allowed);
   });
 
-  it('消える連合を指す直轄領は、存在しなかった年の記録からも所属と直轄領の印が外れる', () => {
+  it('消える連合を指す直轄領の、存在しなかった年の記録は、連合の記録と一緒に消える', () => {
     const tile = leafTile('D', 0, 0, 10, 10, 'U');
     if (tile.feature.kind !== FEATURE_KIND.Leaf) throw new Error('直轄領の形がない');
     const d = createLeafFeature(tile.feature.id, tile.feature.attributes, tile.feature.color, tile.feature.shape, {
@@ -202,10 +202,14 @@ describe('削除は「その時刻の全系列の束」で掃除する', () => {
     // 前提: U の居ない 1000 年には、直轄領 D は存在しない。
     expect(existsIn(histories, 'D')).toEqual([]);
     const after = deleteFeatureFromHistories(histories, fid('X'), calendar);
-    expect(after?.histories.map((h) => h.featureId)).toEqual([d.id]);
-    const released = after?.histories[0]?.series.entries[0]?.anchor.snapshot.features[0];
-    expect(released?.parentId).toBeUndefined();
-    expect(released?.kind === FEATURE_KIND.Leaf && released.directDomain).not.toBe(true);
+    expect(after?.histories).toEqual([]);
+    expect([...(after?.deleted ?? [])].sort()).toEqual(['D', 'U', 'X']);
+    // 確認の画面には、連合の記録と一緒に消える直轄領の記録の年を出す。
+    expect(cascadeOfDeleting(histories, fid('X'))).toEqual({
+      autoRemovedIds: [fid('U')],
+      droppedDirectDomains: [{ featureId: fid('U'), years: [{ start: timePointYear(1000), end: timePointYear(1400) }] }],
+      partlyRemoved: [],
+    });
   });
 
   it('外の集約地物へ移した子は、元の集約地物を消しても行き先の子のまま残る', () => {

@@ -10,6 +10,7 @@
 
 import { LEAF_PERIOD_SOURCE, type LeafPeriod } from '../../domain/affiliation/aggregate-leaf-period';
 import { aggregatesGoneBetween, type CascadedEnd } from '../../domain/affiliation/interval-edit';
+import type { TimeInterval } from '../../domain/affiliation/series-intervals';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { idToString, type FeatureId } from '../../domain/ids';
 import type { Calendar } from '../../domain/time/calendar';
@@ -20,7 +21,7 @@ import type { ImpactChoice, ImpactGroup } from '../shell/ImpactConfirmDialog';
 import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 
 import { summarizeNames } from './delete-impact';
-import { directDomainInputsGroup } from './direct-domain-inputs-impact';
+import { directDomainInputsGroup, rangesText } from './direct-domain-inputs-impact';
 import { PROPERTY_STRINGS, PROPERTY_TEXT } from './messages';
 
 /** 一緒に終わる集約地物 1 件。`whole` は、どの年にも存在しなくなり、記録も消えるもの。 */
@@ -28,6 +29,8 @@ export interface CascadedImpact {
   readonly name: string;
   readonly yearLabel: string;
   readonly whole?: boolean;
+  /** `whole` のとき、一緒に消える直轄領の記録の年。無ければ省く。 */
+  readonly droppedDirectDomainYears?: readonly TimeInterval[];
   /** どの年にも存在しなくなるもの。`whole` でなければ、ほかの地物に影響が出るので記録は残る。 */
   readonly existsNowhere?: boolean;
   /**
@@ -53,6 +56,7 @@ export function cascadedImpactsFrom(
     name: nameAt(c.featureId, c.at),
     yearLabel: formatTimePoint(c.at),
     whole: c.whole,
+    ...(c.droppedDirectDomainYears.length === 0 ? {} : { droppedDirectDomainYears: c.droppedDirectDomainYears }),
     existsNowhere: c.existsNowhere,
     ...(c.returnsAt === null ? {} : { returnsAt: c.returnsAt, returnsAsLeaf: c.returnsAsLeaf, startsLater: c.startsLater }),
   }));
@@ -82,7 +86,11 @@ export function cascadedImpactLines(cascaded: readonly CascadedImpact[]): readon
     ...new Set(
       cascaded.flatMap((c) =>
         c.whole === true
-          ? [PROPERTY_STRINGS.endHereImpactCascadedWhole(c.name)]
+          ? [
+              PROPERTY_STRINGS.endHereImpactCascadedWhole(
+                c.name, c.droppedDirectDomainYears === undefined ? undefined : rangesText(c.droppedDirectDomainYears),
+              ),
+            ]
           : c.existsNowhere === true
             ? [PROPERTY_STRINGS.endHereImpactCascadedRecordKept(c.name)]
             : c.startsLater === true && c.returnsAt !== undefined
@@ -127,9 +135,9 @@ export function cascadedDoneStatus(cascaded: readonly CascadedImpact[], calendar
   const ends = namesBy(cascaded, (c) => (gone(c) || c.startsLater === true ? null : c.yearLabel), (c) => c.name).map(([year, names]) =>
     PROPERTY_STRINGS.endHereDoneCascaded(join(names), year),
   );
-  const whole = namesBy(cascaded, (c) => (c.whole === true ? '' : null), (c) => c.name).map(([, names]) =>
-    PROPERTY_STRINGS.endHereDoneCascadedWhole(join(names)),
-  );
+  const whole = namesBy(
+    cascaded, (c) => (c.whole === true ? String(c.droppedDirectDomainYears !== undefined) : null), (c) => c.name,
+  ).map(([withDomains, names]) => PROPERTY_STRINGS.endHereDoneCascadedWhole(join(names), withDomains === String(true)));
   const recordKept = namesBy(cascaded, (c) => (gone(c) && c.whole !== true ? '' : null), (c) => c.name).map(([, names]) =>
     PROPERTY_STRINGS.endHereDoneCascadedRecordKept(join(names)),
   );

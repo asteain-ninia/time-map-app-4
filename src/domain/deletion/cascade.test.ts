@@ -75,7 +75,7 @@ describe('削除の連鎖は、確定の結果の記録から数える（B293）
       history('agg', [{ year: 0, features: [aggregate('agg')], vertices: [] }]),
       history('a', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
     ];
-    expect(cascadeOfDeleting(histories, 'a')).toEqual({ autoRemovedIds: [fid('agg')], partlyRemoved: [] });
+    expect(cascadeOfDeleting(histories, 'a')).toEqual({ autoRemovedIds: [fid('agg')], droppedDirectDomains: [], partlyRemoved: [] });
   });
 
   it('下位領域が残る集約地物は数えない', () => {
@@ -86,7 +86,7 @@ describe('削除の連鎖は、確定の結果の記録から数える（B293）
       history('a', [{ year: 0, features: [a.feature], vertices: a.vertices }]),
       history('b', [{ year: 0, features: [b.feature], vertices: b.vertices }]),
     ];
-    expect(cascadeOfDeleting(histories, 'a')).toEqual({ autoRemovedIds: [], partlyRemoved: [] });
+    expect(cascadeOfDeleting(histories, 'a')).toEqual({ autoRemovedIds: [], droppedDirectDomains: [], partlyRemoved: [] });
   });
 
   // 上位領域 P の下位領域が年ごとに入れ替わる構成。`spans` は下位領域ごとの、P の下位領域である区間（終了がない区間は
