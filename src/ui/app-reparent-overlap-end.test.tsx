@@ -267,6 +267,88 @@ describe('B1069: 重なりの解決に進む所属変更の確認に、終わる
   });
 });
 
+describe('B1069: 移動先に終わる年がない場合', () => {
+  // 1500 年に下位領域ごと終わる連合から「甲」を離し、終わりのない国へ移す。
+  const forever = [...BASE.filter((h) => h.featureId !== fid('p')), group('p', '国')];
+
+  it.each([
+    { label: '全面を覆う相手を残すと終了する', others: [leaf('外', undefined, [[1600, OVER_ALL]])], end: 1600, warning: true },
+    { label: '一部だけ重なる', others: [leaf('外', undefined, [[1600, OVER_EAST]])], end: null, warning: false },
+    { label: 'ほかの州が残る', others: [
+      leaf('外', undefined, [[1600, OVER_ALL]]), leaf('乙州', 'k', [[1000, leafTile('y', 20, 0, 10, 10)]]),
+    ], end: null, warning: false },
+  ])('$label', async ({ others, end, warning }) => {
+    for (const keep of ['x', 'o']) {
+      const { app, lines } = await preview([...forever, ...others], ['k']);
+      expect(lines).toContain(REPARENT_STRINGS.previewRecordsNeedOverlapResolution);
+      expect(endLines(lines)).toEqual([]);
+      expectMayChange(lines, warning);
+      const periods = await resolveKeeping(app, keep);
+      expect(periods('k')).toEqual([[1000, keep === 'x' ? null : end]]);
+      expect(periods('p')).toEqual([[1000, null]]);
+      cleanup();
+    }
+  });
+
+  it('途中だけ全面を覆うと一度終わって戻る選び方もあるため、可能性を知らせる', async () => {
+    for (const keep of ['x', 'o']) {
+      const { app, lines } = await preview([...forever, leaf('外', undefined, [[1600, OVER_ALL, 1700]])], ['k']);
+      expect(lines).toContain(REPARENT_STRINGS.previewRecordsNeedOverlapResolution);
+      expect(endLines(lines)).toEqual([]);
+      expectMayChange(lines, true);
+      const periods = await resolveKeeping(app, keep);
+      expect(periods('k')).toEqual(keep === 'x' ? [[1000, null]] : [[1000, 1600], [1700, null]]);
+      cleanup();
+    }
+  });
+
+  it('重なり中に最後の別の州が終わる年も見落とさない', async () => {
+    for (const keep of ['x', 'o']) {
+      const { app, lines } = await preview([
+        ...forever, leaf('外', undefined, [[1600, OVER_ALL]]),
+        leaf('乙州', 'k', [[1000, leafTile('y', 20, 0, 10, 10), 1700]]),
+      ], ['k']);
+      expect(endLines(lines)).toEqual([]);
+      expectMayChange(lines, true);
+      const periods = await resolveKeeping(app, keep);
+      expect(periods('k')).toEqual([[1000, keep === 'x' ? null : 1700]]);
+      cleanup();
+    }
+  });
+
+  it('別の年から始まる複数の重なりが合わせて州を覆う場合も知らせる', async () => {
+    const left = leafTile('left', 0, 0, 5, 10);
+    const right = leafTile('right', 5, 0, 5, 10, undefined, [left]);
+    const { app, lines } = await preview([
+      ...forever, leaf('左', undefined, [[1600, left]]), leaf('右', undefined, [[1700, right]]),
+    ], ['k']);
+    expect(endLines(lines)).toEqual([]);
+    expectMayChange(lines, true);
+    await app.click('reparent-options-confirm');
+    await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
+    const inputs = [...document.querySelectorAll<HTMLInputElement>('[data-testid="conflict-dialog"] input[data-testid^="policy-"]')];
+    expect(new Set(inputs.map(input => input.name)).size).toBe(2);
+    act(() => {
+      for (const input of inputs) if (!input.dataset.testid?.endsWith('-x')) fireEvent.click(input);
+    });
+    await app.click('conflict-apply');
+    await waitFor(() => expect(app.has('conflict-dialog'), app.text('conflict-rejection')).toBe(false));
+    const index = existenceIndexOf(app.store.getState().domain.histories, CAL);
+    expect(existenceIntervals(index, fid('k')).map(iv => [iv.start.year, iv.end?.year ?? null])).toEqual([[1000, 1700]]);
+  });
+
+  it('解決が要らなければ、終わらず続けて存在すると知らせる', async () => {
+    const { app, lines } = await preview(forever, ['k']);
+    expect(lines).not.toContain(REPARENT_STRINGS.previewRecordsNeedOverlapResolution);
+    expect(endLines(lines)).toEqual([GOES_ON]);
+    expectMayChange(lines, false);
+    await app.click('reparent-options-confirm');
+    expect(app.has('conflict-dialog')).toBe(false);
+    const index = existenceIndexOf(app.store.getState().domain.histories, CAL);
+    expect(existenceIntervals(index, fid('k')).map(iv => [iv.start.year, iv.end?.year ?? null])).toEqual([[1000, null]]);
+  });
+});
+
 it('B1076: 残した面が移動先の国より新しい年に終わっても、削った州は、国が終わった後の年に現れない', async () => {
   const { app } = await preview([...BASE, leaf('外', undefined, [[1600, OVER_ALL, 2100]])], ['k']);
   const periods = await resolveKeeping(app, 'o');

@@ -560,8 +560,12 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
     if (emptied !== null) lines.push(...emptied.lines);
     // 直轄領ができるとき。
     if (directDomain !== null) {
-      const name = directDomainName.trim() || directDomain.defaultName;
+      const requestedName = directDomainName.trim() || directDomain.defaultName;
       const { ownerId, ownerName, reused } = directDomain;
+      const periods = outcome?.directDomainNamePeriods.get(ownerId) ?? [];
+      const shownName = (name: string): string => name === PREVIEW_DIRECT_DOMAIN_NAME ? requestedName : name;
+      const firstName = periods.find(period => period.startsAtConfirmation)?.name;
+      const name = firstName === undefined ? requestedName : shownName(firstName);
       lines.push(
         outcome === null
           ? REPARENT_STRINGS.affiliationRemainderPreview(ownerName, name, reused)
@@ -570,10 +574,13 @@ export function ReparentOptionsDialog(props: ReparentOptionsDialogProps): JSX.El
             : REPARENT_STRINGS.affiliationRemainderNone(ownerName, thisTime),
       );
       if (outcome !== null) {
-        const periods = outcome.directDomainNamePeriods.get(ownerId) ?? [];
         if (periods.length === 0) lines.push(REPARENT_STRINGS.directDomainNameNoPeriod);
-        else for (const { start, end } of periods) {
-          lines.push(REPARENT_STRINGS.directDomainNamePeriod(formatTimePoint(start), end === null ? null : formatTimePoint(end)));
+        else if (periods.length !== 1 || !periods[0]!.startsAtConfirmation || periods[0]!.end !== null) {
+          for (const period of periods) {
+            lines.push(REPARENT_STRINGS.directDomainNamePeriod(
+              formatTimePoint(period.start), period.end === null ? null : formatTimePoint(period.end), shownName(period.name),
+            ));
+          }
         }
       } else if (presented !== null && needsOverlapResolution(presented)) {
         lines.push(REPARENT_STRINGS.directDomainNamePeriodPending);

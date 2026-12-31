@@ -15,7 +15,9 @@ export function propertyOwnerLookup(
   return ownerLookupFromMap(vertexOwnersUnderFilter(resolveDisplayFor(domain, time, control), filter));
 }
 
-export function selectedPropertyTarget(state: SessionStoreState<DomainProject>) {
+export function selectedPropertyTarget(
+  state: Pick<SessionStoreState<DomainProject>, 'selection' | 'domain' | 'currentTime' | 'displayControl' | 'filter'>,
+) {
   let lookup: VertexOwnerLookup | undefined;
   return targetFeatureIdOf(decideDisplay({
     activeFeatureId: state.selection.activeFeature,

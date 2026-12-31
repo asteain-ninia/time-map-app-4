@@ -37,7 +37,9 @@ import { latestStore } from '../fixtures-store-capture';
 import { featuresAt, verticesAt } from '../live-lookup';
 import { buildDeleteAnchorIntent, buildSetEndIntent } from '../property/index';
 import { commitMove } from '../reparent/fixtures-commit-move';
+import { REPARENT_STRINGS } from '../reparent/strings';
 import { COMMAND_ID } from '../shell/commands';
+
 import { mergeEmptiedNotice } from './merge-emptied-notice';
 import { mergeOnScreen } from '../../test-support/screen-proposals';
 
@@ -191,10 +193,15 @@ describe('合体で、どの年にも存在しなくなった上位領域', () =
     const before = nationWithDormantDomain();
     expect(checkConsistency(before, calendar).inconsistencies).toEqual([]);
     expect(existenceSpans(before, 'd')).toEqual(['1200-']);
+    // 結合のダイアログは、Q の記録と一緒に消える直轄領の記録の年も表示する。
+    expect(mergeEmptiedNotice(before.histories, featuresAt(before, Y(1100)), [fid('c'), fid('a')], undefined, Y(1100), calendar)).toEqual([
+      REPARENT_STRINGS.previewNowhere('agg-Q', true, '1000年から1100年まで'),
+    ]);
     const merged = commitMerge(before, Y(1100), ['c', 'a'], parentNone);
     expect(merged.histories.some((h) => h.featureId === fid('Q'))).toBe(false);
     expect(existenceSpans(merged, 'd')).toEqual(['1200-']);
     expect(standing(merged, 1200)).toContain('d^-');
+    expect(merged.histories.find((h) => h.featureId === fid('d'))?.series.entries.map((e) => e.start.year)).toEqual([1200]);
     expectClean(merged);
   });
 

@@ -79,6 +79,6 @@ describe('集約地物を全部の年から削除すると、その直轄領は�
   it('削除の前の影響の一覧は、直轄領も最上位へ移る下位領域に数える', () => {
     const { impact, cascade } = forecastDeleteForRoot(ROOT, F('C'));
     expect([...impact.promotedChildIds].map(String).sort()).toEqual(['D', 'E']);
-    expect(cascade).toEqual({ autoRemovedIds: [], partlyRemoved: [] });
+    expect(cascade).toEqual({ autoRemovedIds: [], droppedDirectDomains: [], partlyRemoved: [] });
   });
 });

@@ -2,7 +2,8 @@
 // 下位領域を失って存在しなくなる集約地物は、`carry-notice.ts` が示す。
 
 import { endedTogether } from '../../domain/affiliation/children-left-top-level';
-import { intersectIntervals, mergeIntervals, subtractIntervals, type TimeInterval } from '../../domain/affiliation/series-intervals';
+import { endsBefore, intersectIntervals, mergeIntervals, type TimeInterval } from '../../domain/affiliation/series-intervals';
+import { effectiveEnd } from '../../domain/anchor-series';
 import { featureDisplayNameIn, latestRecordedNames } from '../../domain/editing/containing-history';
 import { FEATURE_KIND, isDirectDomainLeaf } from '../../domain/feature';
 import {
@@ -16,7 +17,7 @@ import { effectiveParentId } from '../../domain/hierarchy/effective-parent';
 import type { AffiliationSnapshot } from '../../domain/editing/apply-affiliation-proposal';
 import { idToString, type FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/serialize';
-import { directDomainNameReservedIntervals } from '../../domain/promotion/materialize-over-time';
+import type { GeneratedDirectDomainNamePeriod } from '../../domain/promotion/materialize-over-time';
 import type { Calendar } from '../../domain/time/calendar';
 import { compare, isWithin, normalize } from '../../domain/time/normalized';
 import type { TimePoint } from '../../domain/time/time-point';
@@ -24,7 +25,7 @@ import { featuresAt } from '../live-lookup';
 import { endedTogetherLines } from '../property/promoted-children-impact';
 import { formatThisTime, formatTimePoint } from '../timeline/time-display';
 
-import type { ReparentOutcome } from './preview-decision';
+import type { DirectDomainNamePeriod, ReparentOutcome } from './preview-decision';
 import { REPARENT_STRINGS } from './strings';
 import { survivesOverlapChoices } from './survives-overlap-choices';
 import type { ReparentPausedTrial, ReparentPreviewTrial } from './useReparentTool';
@@ -102,40 +103,79 @@ export function reparentOutcome(
   }
   // 下位領域ごと終わる上位領域へ移して、同じ年に終わるようになる地物。
   lines.push(...endedTogetherLines(before, endedTogether(before.histories, after.histories, calendar), calendar));
-  return { directDomainOwners, directDomainNamePeriods: namePeriods(before, now, snapshot, at, calendar), removedRecords, lines };
+  return { directDomainOwners, directDomainNamePeriods: namePeriods(after, now, trial.result.generatedDirectDomainNamePeriods ?? [], at, calendar), removedRecords, lines };
 }
 
 /**
- * その確定で、元は形を持つ末端地物だった区間を集約地物に作り替え、実際に残りの領域を
- * 書いた範囲だけを求める。形を覆い尽くす期間や元から記録がある集約地物の期間は含めない。
- * 名前が同じで歴史の錨がまとめられても、入力と結果の種類の区間で境を見分けられる。
+ * 本体が名前を付けると決めた新しい区間で、確定を試した後にも直轄領として存在する記録から
+ * 名前を読む。錨が統合されたり、上位領域に名前が追従したりしても、その区間の名前を使う。
  */
 function namePeriods(
-  before: DomainProject, now: ExistenceIndex, snapshot: AffiliationSnapshot, at: TimePoint, calendar: Calendar,
-): ReadonlyMap<FeatureId, readonly TimeInterval[]> {
-  const was = existenceIndexOf(before.histories, calendar);
-  const moving = new Set(snapshot.targetIds);
-  const next = new Map(snapshot.nextFeatures.map(f => [f.id, f]));
-  const result = new Map<FeatureId, readonly TimeInterval[]>();
-  for (const owner of snapshot.survivedTouchedIds) {
-    if (next.get(owner)?.kind !== FEATURE_KIND.Aggregate) continue;
-    const leaves = (was.spansOf.get(owner) ?? []).filter(s => s.kind === FEATURE_KIND.Leaf).map(s => s.interval);
-    if (!leaves.some(iv => isWithin(at, iv.start, iv.end, calendar))) continue;
-    const aggregate = (now.spansOf.get(owner) ?? []).filter(s => s.kind === FEATURE_KIND.Aggregate).map(s => s.interval);
-    const promoted = intersectIntervals(mergeIntervals(leaves, calendar), mergeIntervals(aggregate, calendar), calendar);
-    const direct = (now.pointingAt.get(owner) ?? []).filter(({ span }) => span.directDomainOf === owner).map(({ span }) => span.interval);
-    const materialized = intersectIntervals(promoted, mergeIntervals(direct, calendar), calendar);
-    const fromHere = intersectIntervals(materialized, [{ start: at, end: null }], calendar);
-    const reserved = directDomainNameReservedIntervals(before.histories, owner, moving, at, calendar);
-    result.set(owner, subtractIntervals(fromHere, mergeIntervals(reserved, calendar), calendar));
+  after: DomainProject, now: ExistenceIndex, generated: readonly GeneratedDirectDomainNamePeriod[],
+  at: TimePoint, calendar: Calendar,
+): ReadonlyMap<FeatureId, readonly DirectDomainNamePeriod[]> {
+  const groups = new Map<FeatureId, { ownerId: FeatureId; intervals: TimeInterval[] }>();
+  for (const period of generated) {
+    const group = groups.get(period.directDomainId);
+    if (group === undefined) groups.set(period.directDomainId, { ownerId: period.ownerId, intervals: [period] });
+    else group.intervals.push(period);
+  }
+  const histories = new Map(after.histories.map(h => [h.featureId, h]));
+  const byOwner = new Map<FeatureId, { start: TimePoint; end: TimePoint | null; name: string }[]>();
+  for (const [id, { ownerId, intervals }] of groups) {
+    const history = histories.get(id);
+    if (history === undefined) continue;
+    const parent = mergeIntervals((now.spansOf.get(ownerId) ?? [])
+      .filter(span => span.kind === FEATURE_KIND.Aggregate).map(span => span.interval), calendar);
+    const actual = intersectIntervals(existenceIntervals(now, id), parent, calendar);
+    const named = intersectIntervals(mergeIntervals(intervals, calendar), actual, calendar);
+    const periods = byOwner.get(ownerId) ?? [];
+    byOwner.set(ownerId, periods);
+    // 錨と区間は古い順なので、読む場所を戻さない。記録の分かれ方は本体の最終結果を使う。
+    let cursor = 0;
+    const entries = history.series.entries;
+    for (const [i, entry] of entries.entries()) {
+      const record = entry.anchor.snapshot.features.find(f => f.id === id);
+      if (record === undefined || !isDirectDomainLeaf(record) || record.parentId !== ownerId) continue;
+      const end = effectiveEnd(entries, i, calendar);
+      if (end !== null && compare(entry.start, end, calendar) >= 0) continue;
+      while (cursor < named.length) {
+        const interval = named[cursor]!;
+        if (interval.end !== null && compare(interval.end, entry.start, calendar) <= 0) {
+          cursor += 1;
+          continue;
+        }
+        if (end !== null && compare(interval.start, end, calendar) >= 0) break;
+        const start = compare(entry.start, interval.start, calendar) >= 0 ? entry.start : interval.start;
+        const until = endsBefore(end, interval.end, calendar) ? end : interval.end;
+        periods.push({ start, end: until, name: record.attributes.name });
+        if (interval.end !== null && (end === null || compare(interval.end, end, calendar) <= 0)) cursor += 1;
+        else break;
+      }
+    }
+  }
+  const result = new Map<FeatureId, readonly DirectDomainNamePeriod[]>();
+  for (const [ownerId, periods] of byOwner) {
+    const merged: { start: TimePoint; end: TimePoint | null; name: string }[] = [];
+    for (const period of periods.sort((a, b) => compare(a.start, b.start, calendar))) {
+      const previous = merged[merged.length - 1];
+      if (previous !== undefined && previous.name === period.name && previous.end !== null &&
+        compare(previous.end, period.start, calendar) === 0) {
+        previous.end = period.end;
+      } else merged.push(period);
+    }
+    result.set(ownerId, merged.map(period => ({
+      ...period, startsAtConfirmation: compare(period.start, at, calendar) === 0,
+    })));
   }
   return result;
 }
 
 /**
  * 重なりの解決で止まった試しから、終わる年の文を作る。どの地物を残しても存在すると
- * 言い切れず終了年の文を省くときは、年が変わる可能性を一度だけ知らせる。
- * 変わるかどうかの判定ではない。全部覆われたり、相手の形が途中で変わったりして、
+ * 言い切れず終了年の文を省くときや、ずっと存在するはずの区間が途中で失われ得るときは、
+ * 年が変わる可能性を一度だけ知らせる。変わるかどうかの判定ではない。全部覆われたり、
+ * 相手の形が途中で変わったりして、
  * この試しでは終わる年を保証できない場合を含む。
  */
 export function settledEndLines(
@@ -148,8 +188,13 @@ export function settledEndLines(
   const nameOf = namesBefore(before, anchorTime, calendar);
   const survives = survivesOverlapChoices(after, conflicts, calendar);
   let endMayChange = false;
-  const lines = gainedPeriods(before, after, snapshot, calendar).flatMap(({ featureId, start, goesOn, endsAt }) => {
-    if (endsAt === null) return [];
+  const lines = gainedPeriods(before, after, snapshot, calendar).flatMap(({ featureId, start, goesOn, endsAt, openEnded }) => {
+    if (endsAt === null) {
+      // 本当に終わる年がない区間でも、残す地物によって途中で存在しなくなる可能性があれば知らせる。
+      // 別の文が終わりを言う区間や、元から存在する期間につながるだけの区間には知らせを足さない。
+      if (openEnded && !endMayChange && !survives.gainedTail(featureId, start)) endMayChange = true;
+      return [];
+    }
     if (!survives.until(featureId, endsAt)) {
       endMayChange = true;
       return [];
@@ -186,6 +231,8 @@ interface GainedPeriod {
   readonly goesOn: boolean;
   /** 再び存在しなくなる年。続けて存在するか、ほかの文が言うなら null。 */
   readonly endsAt: TimePoint | null;
+  /** 差分の存在期間そのものに終わりがない。 */
+  readonly openEnded: boolean;
 }
 
 function gainedPeriods(
@@ -217,7 +264,7 @@ function gainedPeriods(
       // 移動先の記録そのものが終わる年は、`parentAbsenceNotice` が言う。
       const saidElsewhere =
         end !== null && featureId === gaining && recordedAbsenceCauseAt(now, featureId, end) !== 'no-children';
-      return { featureId, start, goesOn, endsAt: continues || saidElsewhere ? null : end };
+      return { featureId, start, goesOn, endsAt: continues || saidElsewhere ? null : end, openEnded: end === null };
     });
   });
 }

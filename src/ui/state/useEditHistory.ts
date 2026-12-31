@@ -135,13 +135,15 @@ export function useEditHistory({
       result: ProcessResult<DomainRoot>,
       preference: NextTargetPreference | undefined,
       anchorTime: TimePoint,
-      { recolored = false, mergedAwayIds = [] }: RecordCommitOptions = {},
+      { recolored = false, mergedAwayIds = [], editedFeatureId }: RecordCommitOptions = {},
     ): string => {
       if (result.status !== PROCESS_STATUS.Committed) return '';
       const before = historyRef.current.state;
       if (!recordCommand(result.command, preference, anchorTime, anchorTime, recolored ? result.command : undefined)) return '';
       // すべての確定が通るので、無くなった上位領域もここで知らせる。
-      const gone = goneAggregatesStatus(before, result.state, mergedAwayIds, getCalendar(before.settings.calendarId));
+      const gone = goneAggregatesStatus(
+        before, result.state, mergedAwayIds, getCalendar(before.settings.calendarId), editedFeatureId,
+      );
       if (gone !== '') announceAfterResult(gone);
       return gone;
     },
@@ -325,8 +327,13 @@ export function useUndoRedoCommands({
     });
     registry.register(COMMAND_ID.EditRedo, {
       run: runRedo,
-      onRefused: reportHistoryRefusal,
-      canRun: () => historyCanRedo(historyRef.current),
+      onRefused: (reason) => {
+        if (reason === COMMAND_REFUSAL.NotRunnable && hasToolPointUndo()) {
+          statusMessageStore.refusalKeepingAction(STATUS_STRINGS.redoWhileDrawing);
+        } else reportHistoryRefusal(reason);
+      },
+      canRun: () => !hasToolPointUndo() && historyCanRedo(historyRef.current),
+      unavailableHint: () => hasToolPointUndo() ? STATUS_STRINGS.redoWhileDrawing : undefined,
     });
     return () => {
       registry.unregister(COMMAND_ID.EditUndo);

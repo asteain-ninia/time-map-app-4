@@ -7,8 +7,7 @@
 import fc from 'fast-check';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
-import { createLeafFeature, FEATURE_KIND, isDirectDomainLeaf } from '../domain/feature';
-import type { FeatureId } from '../domain/ids';
+import { createLeafFeature, FEATURE_KIND } from '../domain/feature';
 import type { DomainProject } from '../domain/persistence/index';
 import type { FeatureHistory } from '../domain/persistence/serialize';
 
@@ -123,14 +122,4 @@ export function worldOf(plan: Plan): DomainProject {
   histories.push(history('w', [{ year: 1000, features: [w.feature], vertices: w.vertices }]));
   histories.push(history('Z', [{ year: 1000, features: [aggregate('Z')], vertices: [] }]));
   return { ...buildEmptyProject(), histories };
-}
-
-/** 直轄領の記録が指す上位領域と、その上の集約地物。 */
-export function pointedByDomains(root: DomainProject): ReadonlySet<FeatureId> {
-  const features = root.histories.flatMap((h) => h.series.entries.flatMap((e) => [...e.anchor.snapshot.features]));
-  const out = new Set(features.flatMap((f) => (isDirectDomainLeaf(f) && f.parentId !== undefined ? [f.parentId] : [])));
-  for (const id of out) {
-    for (const f of features) if (f.id === id && f.parentId !== undefined) out.add(f.parentId);
-  }
-  return out;
 }

@@ -3,7 +3,9 @@
 //
 // 下位領域の開始年をより新しい年へ動かしたり歴史の錨を消したりすると、上位領域が 1 枚の面に戻り、
 // 直轄領の記録は消える（`promotion/return-land.ts`）。上位領域が 1 枚の面の年に終わると、
-// 直轄領はどの年にも存在しなくなり、系列ごと消える（`dropVacatedDirectDomains`）。
+// 直轄領はどの年にも存在しなくなり、系列ごと消える（`dropVacatedDirectDomains`）。上位領域が
+// どの年にも存在しなくなって記録が消えると、直轄領の存在しない年の記録も一緒に消える
+// （`dropVacatedAggregates`）。
 
 import { effectiveEnd } from '../anchor-series';
 import { FEATURE_KIND, isDirectDomainLeaf, type Feature } from '../feature';
@@ -35,6 +37,8 @@ export interface LostDirectDomainInputs {
    * 系列ごと無くなるときは `null`。
    */
   readonly intervals: readonly TimeInterval[] | null;
+  /** 真なら、`intervals` は、上位領域の記録が無くなって一緒に消える記録の区間。 */
+  readonly ownerGone?: true;
   /** 系列ごと無くなるとき（`intervals` が `null`）の、名前ごとの、直轄領だった区間（古い順）。 */
   readonly names?: readonly DirectDomainName[];
   readonly inputs: readonly DirectDomainInput[];
@@ -65,6 +69,9 @@ function userInputsOf(feature: Feature): readonly DirectDomainInput[] {
  * 確定の前 `before` では直轄領が存在し、後 `after` では上位領域が 1 枚の面になって直轄領が
  * 存在しない年の、利用者の入力（古い順）。内容の同じ区間は 1 件にまとめる。直轄領が系列ごと
  * 無くなり、ほかの理由で失う年もあるなら、全部の年の入力を 1 件にまとめる。
+ *
+ * 上位領域の記録が `after` に 1 つも無いときは、直轄領の記録が消えた年の入力を数える
+ * （`ownerGone`）。確定の前に存在しなかった年の記録も、消えれば数える。
  */
 export function lostDirectDomainInputs(
   before: readonly FeatureHistory[],
@@ -106,7 +113,10 @@ export function lostDirectDomainInputs(
       if (!remaining.has(id) && subtractIntervals(present, face, calendar).length > 0) {
         whole ??= { directDomain: own, ownerId: own.parentId, intervals: null, inputs };
       }
-      const lost = subtractIntervals(intersectIntervals(present, face, calendar), existenceIntervals(now, id), calendar);
+      const ownerGone = was.spansOf.has(own.parentId) && !now.spansOf.has(own.parentId);
+      const lost = ownerGone
+        ? subtractIntervals([record], mergeIntervals((now.spansOf.get(id) ?? []).map((s) => s.interval), calendar), calendar)
+        : subtractIntervals(intersectIntervals(present, face, calendar), existenceIntervals(now, id), calendar);
       if (lost.length === 0) return;
       const key = JSON.stringify([own.parentId, own.attributes.name, inputs]);
       const same = found.get(key);
@@ -115,6 +125,7 @@ export function lostDirectDomainInputs(
         ownerId: own.parentId,
         inputs,
         intervals: mergeIntervals([...(same?.intervals ?? []), ...lost], calendar),
+        ...(ownerGone ? { ownerGone } : {}),
       });
     });
     if (whole === undefined) return [...found.values()];

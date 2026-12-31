@@ -388,7 +388,7 @@ describe('マニュアルの操作の章を、書いてあるとおりに実行�
     await r.app.flush();
 
     r.other('F10 キーを押すと');
-    const home = document.querySelector<HTMLElement>('input[aria-label="地物一覧を名前・種別で絞り込み"]')!;
+    const home = screen.getByTestId('unified-list-filter');
     act(() => { home.focus(); });
     await r.key('F10 キー', 'F10');
     expect(focused()).toBe('ファイル');

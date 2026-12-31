@@ -145,12 +145,12 @@ describe('vacated-aggregates-mutation-gaps: 空の記録を落とす境目', () 
       .toEqual(['e', 'Q', 'c']);
   });
 
-  it('直轄領の記録が確定の後の記録で指していれば残し、前の記録だけなら落とす', () => {
+  it('直轄領の記録が確定の後の記録で指していれば、存在しない年のその記録も一緒に落とす', () => {
     const d = leafTile('d', 40, 0, 8, 8, 'Q');
     const domain = history('d', [
       { year: 900, end: 1000, features: [{ ...d.feature, directDomain: true as const }], vertices: d.vertices },
     ]);
-    expect(idsOf(dropVacatedAggregates(before, afterWith(emptyQ, [domain]), [fid('Q')], CAL))).toEqual(['e', 'Q', 'd']);
+    expect(idsOf(dropVacatedAggregates(before, afterWith(emptyQ, [domain]), [fid('Q')], CAL))).toEqual(['e']);
     expect(idsOf(dropVacatedAggregates([...before, domain], afterWith(emptyQ), [fid('Q')], CAL))).toEqual(['e']);
   });
 });

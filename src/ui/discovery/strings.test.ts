@@ -6,7 +6,6 @@ import {
   FILTER_STRINGS,
   JUMP_STRINGS,
   LEDGER_STRINGS,
-  VALIDATION_STRINGS,
 } from './strings';
 
 // FR-115: 文言は日本語で定数モジュールへ集約。FR-118: ヘルプ/例示/ツールチップを付与。
@@ -34,10 +33,11 @@ describe('discovery strings are Japanese (FR-115)', () => {
     expect(JUMP_STRINGS.placeholder).toMatch(JP);
   });
 
-  it('validation messages are Japanese (FR-115 / 教訓 5.26)', () => {
-    for (const msg of Object.values(VALIDATION_STRINGS)) {
-      expect(msg).toMatch(JP);
-    }
+  it('作業メモと絞り込みで隠れた印の説明は日本語で意味が分かる', () => {
+    expect(LEDGER_STRINGS.memoMatch).toMatch(JP);
+    expect(LEDGER_STRINGS.filterAria).toBe('地物一覧の絞り込み（名前・種別・作業メモ）');
+    expect(LEDGER_STRINGS.memoMatchTitle).toBe('作業メモが絞り込み条件に一致しています。');
+    expect(LEDGER_STRINGS.markedCountFiltered(3, 1)).toContain('1 件');
   });
 
   it('error messages describe 何が起きたか + どう対処するか (FR-118 / FR-115)', () => {

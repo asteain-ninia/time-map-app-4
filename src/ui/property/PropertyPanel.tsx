@@ -67,7 +67,7 @@ import { OriginRow } from './OriginRow';
 import { useNamedOverlayRegistry } from '../a11y/index';
 
 import { AnchorSection, type IntervalEditorSignal } from './AnchorSection';
-import type { AnchorStartEditStore } from './anchor-start-edit';
+import type { AnchorStartEditRequest, AnchorStartEditStore } from './anchor-start-edit';
 import { BasicInfoForm } from './BasicInfoForm';
 import { absenceKindOf } from './existence-status';
 import { DeleteFeatureButton } from './DeleteFeatureButton';
@@ -354,6 +354,8 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   const [intervalEditorSignal, setIntervalEditorSignal] = useState<
     (IntervalEditorSignal & { readonly featureId: FeatureId | null }) | null
   >(null);
+  // 頂点選択から年を移した結果、帯の地物を右欄で編集し直す必要がある場合の要求。
+  const [pendingRailStart, setPendingRailStart] = useState<AnchorStartEditRequest | null>(null);
   const targetFeatureIdRef = useRef(targetFeatureId);
   targetFeatureIdRef.current = targetFeatureId;
   const openIntervalAtAnchor = useCallback((entry: AnchorEntry, field: IntervalEditorSignal['field'], move: boolean): void => {
@@ -379,8 +381,13 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   }, [store, handleSelectAnchor]);
   useEffect(() => {
     if (anchorStartEdit === undefined) return;
-    return anchorStartEdit.subscribe((anchorId) => {
-      const row = anchorRowsRef.current.find((r) => r.entry.anchor.id === anchorId);
+    return anchorStartEdit.subscribe((request) => {
+      if (request.recovery !== undefined) {
+        setPendingRailStart(request);
+        return;
+      }
+      if (targetFeatureIdRef.current !== request.featureId) return;
+      const row = anchorRowsRef.current.find((r) => r.entry.anchor.id === request.anchorId);
       if (row === undefined) return;
       openIntervalAtAnchor(row.entry, 'start', true);
     });
@@ -832,17 +839,22 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
     setPendingDiscard(null);
     // 存続期間の欄を開こうとして年を移した途中なら、開くのもやめる。
     setIntervalEditorSignal(null);
+    const railStart = pendingRailStart;
+    setPendingRailStart(null);
     origin?.onKept?.();
     if (origin === null || origin.projectLoadNonce !== projectLoadNonce || origin.keepInPlace) return;
     setResuming(origin);
     if (returnTime === undefined || origin.deselectApproval !== undefined) return;
     (onMoveTime ?? store.getState().setCurrentTime)(returnTime, TIME_CHANGE_SOURCE.AnchorSync, () => {
-      if (origin.featureId !== targetFeatureId) store.getState().setActiveFeature(origin.featureId);
+      // 頂点だけを選んでいたときは、開始年の操作を始める前の選択も戻す。
+      const restoredRailSelection = railStart?.featureId === origin.featureId &&
+        railStart.recovery?.restore() === true;
+      if (!restoredRailSelection && origin.featureId !== targetFeatureId) store.getState().setActiveFeature(origin.featureId);
       // 選んでいた歴史の錨も戻す。戻さないと、存続期間の入力の相手が替わり、残せなくなる。
       setAnchorKey(origin.featureId);
       setSelectedAnchorId(origin.selectedAnchorId);
     });
-  }, [pendingDiscard, store, targetFeatureId, returnTime, projectLoadNonce, onMoveTime]);
+  }, [pendingDiscard, pendingRailStart, store, targetFeatureId, returnTime, projectLoadNonce, onMoveTime]);
 
   // 地物を求められないときも確認を出すので、答えた後の処理は ref で最新のものを指す。
   const draftConfirmAnswers = useRef({ keep: returnToDraftOrigin, drop: discardDraft });
@@ -974,6 +986,23 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
   // 側にあり、ここより先に動く。合図を残すと、欄が作り直されたときに、押していないのに開いて
   // フォーカスが移る。
   const awaitingDiscardAnswer = pendingDiscard !== null;
+  useEffect(() => {
+    if (pendingRailStart === null) return;
+    const { featureId, anchorId, at, recovery } = pendingRailStart;
+    if (recovery === undefined || projectLoadNonce !== recovery.origin.projectLoadNonce ||
+        compareNormalizedTime(currentTime, at, calendar) !== 0) {
+      setPendingRailStart(null);
+      return;
+    }
+    // 確認の間は移動前の入力を残し、選択を上書きしない。取りやめでは要求そのものを捨てる。
+    if (awaitingDiscardAnswer || dirty) return;
+    setPendingRailStart(null);
+    if (!anchorLookup.anchorSeriesOf(featureId)?.entries.some((entry) => entry.anchor.id === anchorId) ||
+        !recovery.select()) return;
+    setAnchorKey(featureId);
+    setSelectedAnchorId(anchorId);
+    setIntervalEditorSignal((prev) => ({ anchorId, field: 'start', n: (prev?.n ?? 0) + 1, featureId }));
+  }, [pendingRailStart, projectLoadNonce, currentTime, calendar, awaitingDiscardAnswer, dirty, anchorLookup]);
   useEffect(() => {
     if (intervalEditorSignal !== null && !awaitingDiscardAnswer) setIntervalEditorSignal(null);
   }, [intervalEditorSignal, awaitingDiscardAnswer]);

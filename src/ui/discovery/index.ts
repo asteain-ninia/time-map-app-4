@@ -36,11 +36,6 @@ export {
   hiddenReasonOf,
 } from './visibility';
 
-export {
-  type SearchableFeature,
-  searchFeatures,
-} from './search';
-
 export { wireGlobalErrorHandlers } from './error-wiring';
 
 export {

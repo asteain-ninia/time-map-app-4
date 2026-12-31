@@ -88,7 +88,13 @@ import {
   subtractIntervals,
   type TimeInterval,
 } from './series-intervals';
-import { dropVacatedDirectDomains, keepReleasedDirectDomains, settleVacatedAggregates, withAncestors } from './vacated-aggregates';
+import {
+  directDomainYearsDroppedWith,
+  dropVacatedDirectDomains,
+  keepReleasedDirectDomains,
+  settleVacatedAggregates,
+  withAncestors,
+} from './vacated-aggregates';
 import { directDomainParentsIn, syncDirectDomainLooks } from '../promotion/direct-domain-follow';
 import { carveLandFromParents, returnLandToParents } from '../promotion/return-land';
 
@@ -312,6 +318,8 @@ export interface CascadedEnd {
   readonly at: TimePoint;
   /** どの年にも存在しなくなり、記録も全部無くなったか。 */
   readonly whole: boolean;
+  /** `whole` のとき、一緒に消えた直轄領の記録の年（古い順。無ければ空）。 */
+  readonly droppedDirectDomainYears: readonly TimeInterval[];
   /**
    * どの年にも存在しなくなったか。`whole` が偽でこれが真なら、消すとほかの地物に影響するので、
    * 記録を残してある（{@link settleVacatedAggregates}）。
@@ -1092,6 +1100,9 @@ export function cascadedEnds(
     // 直轄領として記録が戻っても、国と一枚の間は地図には戻らない。
     const visible = displayedIntervals(afterIndex, id);
     const result: CascadedEnd[] = [];
+    // 記録を残したものがあれば、どの年にも存在しなくても「記録も消えた」とは言わない。
+    const whole = visible.length === 0 && featurePresence(after, id, calendar).length === 0;
+    const droppedDirectDomainYears = whole ? directDomainYearsDroppedWith(beforeIndex, after, id) : [];
     let next = 0;
     let lastReported = -1;
     // 上位領域と一緒に終わる集約地物は、下位領域がなくなって終わるのではない。
@@ -1111,8 +1122,8 @@ export function cascadedEnds(
       result.push({
         featureId: id,
         at: start,
-        // 記録を残したものがあれば、どの年にも存在しなくても「記録も消えた」とは言わない。
-        whole: visible.length === 0 && featurePresence(after, id, calendar).length === 0,
+        whole,
+        droppedDirectDomainYears,
         existsNowhere: visible.length === 0,
         returnsAt,
         returnsAsLeaf: returnsAt !== null && (

@@ -160,6 +160,7 @@ export const RAIL_STRINGS = {
   menuFitAll: '全体表示',
   menuReasonSoleAnchor: '地物の記録がすべて失われるため、最後の 1 つの歴史の錨は削除できません。',
   menuReasonNoOtherAnchor: 'ほかに歴史の錨がないため、写せる項目がありません。',
+  menuReasonStartTargetUnavailable: 'この地物はその年に表示されないため、開始年の欄を開けません。',
   menuReasonViewOnly: '「閲覧のみ」のため、編集できません。編集ロックを解除してください。',
   /** その錨の年に地物が現れたばかりで、そこで終わらせると何も残らない（既存の経路が断る形）。 */
   menuReasonEndAtRunStart:

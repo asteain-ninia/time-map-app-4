@@ -13,7 +13,7 @@ import { aggregate, eachInOwnSeries, fid, history, leafTile } from '../domain/de
 import { FEATURE_KIND, createLeafFeature, createLineFeature, referencedVertexIds, withColor } from '../domain/feature';
 import { effectiveParentId } from '../domain/hierarchy/effective-parent';
 import { asAnchorId, asVertexId } from '../domain/ids';
-import { checkConsistency, NEVER_EXISTS_DETAIL, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
+import { checkConsistency, REPAIR_OPTION, serialize, type DomainProject } from '../domain/persistence/index';
 import { createVertex } from '../domain/vertex';
 import { netLonLatArea } from '../domain/promotion/subtract-across-seam';
 import { getCalendar } from '../domain/time/calendar';
@@ -1610,6 +1610,98 @@ describe('B405: 点を打っている間の、編集メニューの「元に戻�
     await undoFromMenu(app);
     expect(app.text('ring-edit-vertex-count')).toBe('0');
     expect(app.text('app-can-redo')).toBe('0');
+  });
+});
+
+
+describe('B405 続き: 点を打っている間の編集メニューの「やり直し」', () => {
+  async function seed(app: AppBench): Promise<ReturnType<typeof serialize>> {
+    await startEditing(app, 1150, 'a');
+    // 実際の履歴に入る錨の作成。取り消して、地図にやり直せる操作が1件ある状態にする。
+    const before = serialize(app.store.getState().domain);
+    await app.key('k', { ctrlKey: true, code: 'KeyK' });
+    const committed = serialize(app.store.getState().domain);
+    expect(committed).not.toEqual(before);
+    await app.key('z', { ctrlKey: true, code: 'KeyZ' });
+    expect(serialize(app.store.getState().domain)).toEqual(before);
+    expect(app.text('app-can-redo')).toBe('1');
+    return committed;
+  }
+  async function menuItem(app: AppBench, id: string): Promise<HTMLElement> {
+    await app.click('menu-edit');
+    const item = document.querySelector<HTMLElement>(`[data-command="${id}"]`);
+    if (item === null) throw new Error('編集メニューに項目が無い');
+    return item;
+  }
+  const cases = [
+    { name:'追加', tool:'tool-add.area', layer:'add-input-layer', at:[[30,15]], count:'add-vertex-count' },
+    { name:'分割', tool:'tool-edit.knife', layer:'knife-input-layer', at:[[15,5],[16,11]], count:'knife-point-count' },
+    { name:'穴あけ', tool:'tool-edit.drill', layer:'drill-input-layer', at:[[15,5],[12,3]], count:'drill-vertex-count' },
+    { name:'輪郭', tool:'tool-edit.ring', layer:'ring-edit-input-layer', at:[[45,35],[45,34]], count:'ring-edit-vertex-count' },
+  ] as const;
+  it.each(cases)('$name: メニューでもCtrl+Yでも確定履歴へ通さず、点が無くなればやり直せる', async ({tool,layer,at,count}) => {
+    const app=await mount(quietWorld());
+    const committed=await seed(app);
+    const before=serialize(app.store.getState().domain);
+    if (tool==='tool-edit.knife') {
+      act(()=>app.store.getState().setActiveFeature(null));
+      await app.flush();
+    }
+    await app.click(tool);
+    for(const [lon,lat] of at) await app.tap(layer,lon,lat);
+    expect(app.text(count)).toBe('1');
+    // 地図のキーボード経路はこれまでの通り止まる。
+    await app.key('y',{ctrlKey:true,code:'KeyY'});
+    expect(serialize(app.store.getState().domain)).toEqual(before);
+    expect(app.text(count)).toBe('1');
+    // 打ちかけのない入力欄からも、関係のない確定履歴へは通さない。
+    act(()=>screen.getByTestId('rail-year').querySelector('input')!.focus());
+    await app.key('y',{ctrlKey:true,code:'KeyY'});
+    expect(serialize(app.store.getState().domain)).toEqual(before);
+    expect(app.text(count)).toBe('1');
+    const item=await menuItem(app, COMMAND_ID.EditRedo);
+    act(()=>{fireEvent.click(item);});
+    await app.flush();
+    expect(serialize(app.store.getState().domain)).toEqual(before);
+    expect(item).toHaveAttribute('aria-disabled','true');
+    expect(item).toBeDisabled();
+    expect(item.closest('[title]')).toHaveAttribute('title', expect.stringContaining(STATUS_STRINGS.redoWhileDrawing));
+    expect(app.text('app-can-redo')).toBe('1');
+    expect(app.text(count)).toBe('1');
+    await app.key('Escape');
+    // 点を戻すメニューは変更しない。
+    const undo=await menuItem(app, COMMAND_ID.EditUndo);
+    expect(undo).not.toBeDisabled();
+    act(()=>{fireEvent.click(undo);});
+    await app.flush();
+    expect(app.text(count)).toBe('0');
+    expect(serialize(app.store.getState().domain)).toEqual(before);
+    if (tool==='tool-edit.ring') {
+      // 輪郭で対象だけを持つ間のキーの所有は今回の点入力の裁定とは別。
+      // 点が無いメニューは既存どおり確定履歴へ譲る。
+      act(()=> (document.activeElement as HTMLElement | null)?.blur());
+      await app.key('y',{ctrlKey:true,code:'KeyY'});
+      expect(serialize(app.store.getState().domain)).toEqual(before);
+    }
+    const redo=await menuItem(app, COMMAND_ID.EditRedo);
+    expect(redo).not.toBeDisabled();
+    expect(redo.closest('[title]')?.getAttribute('title')).not.toContain(STATUS_STRINGS.redoWhileDrawing);
+    act(()=>{fireEvent.click(redo);});
+    await app.flush();
+    expect(serialize(app.store.getState().domain)).toEqual(committed);
+    expect(app.text('app-can-redo')).toBe('0');
+    // 点が無くなったときのキーボードの既存の持ち主も変えない。
+    act(()=> (document.activeElement as HTMLElement | null)?.blur());
+    if (tool==='tool-edit.ring') {
+      // 既存の輪郭の Ctrl+Z は、点がないときは先に対象を外す。
+      await app.key('z',{ctrlKey:true,code:'KeyZ'});
+      expect(serialize(app.store.getState().domain)).toEqual(committed);
+      expect(app.text('app-focus-owner')).toBe('map');
+    }
+    await app.key('z',{ctrlKey:true,code:'KeyZ'});
+    expect(serialize(app.store.getState().domain)).toEqual(before);
+    await app.key('y',{ctrlKey:true,code:'KeyY'});
+    expect(serialize(app.store.getState().domain)).toEqual(committed);
   });
 });
 
@@ -3940,7 +4032,7 @@ describe('B58: 前の修復で解けた重なりから地物を消さない', ()
 });
 
 describe('B381: 所属変更で最後の州が去った国を開き直す', () => {
-  it.each(['none', 'earlier', 'later', 'earlier-leaf', 'unrelated-empty', 'earlier-domain', 'later-domain'] as const)('動かさない州: %s', async (support) => {
+  it.each(['none', 'earlier', 'later', 'earlier-leaf', 'unrelated-empty', 'earlier-domain', 'earlier-domain-only', 'later-domain'] as const)('動かさない州: %s', async (support) => {
     const t = leafTile('t',0,0,8,8,'p');
     const u = leafTile('u',20,0,8,8,'p');
     const q = leafTile('q',60,0,8,8);
@@ -3957,20 +4049,21 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     // 国が始まる前の年の直轄領の記録は存在しない。国が終わった後の年の記録は、最上位の地物として
     // 存在する。
     const domainShown = support === 'later-domain';
-    // 国の記録を残すのは、消すと存在しなかった直轄領が現れるときだけ。終わった後の年の記録だけが指す国は、消しても地図が変わらないので消す。
-    const keepsShell = support === 'earlier-domain';
-    const hiddenYear = support === 'earlier-domain' ? 950 : support === 'later-domain' ? 1350 : null;
+    // 直轄領の記録が指す国も消す。存在しなかった年の直轄領の記録は一緒に消し、終わった後の年の記録は印を外して残す。
+    const dropsDomainRecord = support === 'earlier-domain' || support === 'earlier-domain-only';
+    const hiddenYear = dropsDomainRecord ? 950 : support === 'later-domain' ? 1350 : null;
     const state: DomainProject = {
       ...buildEmptyProject(), histories: [
         history('p', [
           ...(support === 'earlier-leaf' ? [{ year: 900, features: [pastP.feature], vertices: pastP.vertices }] : []),
-          {year:1000, features:[aggregate('p')], vertices:[]},
+          // `earlier-domain-only` は、州が入る前の空の歴史の錨が無い形。
+          ...(support === 'earlier-domain-only' ? [] : [{year:1000, features:[aggregate('p')], vertices:[]}]),
           {year:1100, ...(support === 'later-domain' ? { end: 1300 } : {}), features:[aggregate('p')], vertices:[]},
           ...(support==='later'?[{year:1300, features:[aggregate('p')], vertices:[]}]:[]),
         ]),
         history('t', [{year:1100, ...(support === 'later-domain' ? { end: 1300 } : {}), features:[t.feature],vertices:t.vertices}]),
         history('q', [{year:hiddenYear === null ? 1000 : 900,features:[q.feature],vertices:q.vertices}]),
-        ...(support === 'earlier-domain' ? [history('d', [
+        ...(dropsDomainRecord ? [history('d', [
           { year: 900, end: 1000, features: [domain], vertices: d.vertices },
           { year: 1000, features: [ordinaryD], vertices: d.vertices },
         ])] : support === 'later-domain' ? [history('d', [
@@ -4010,7 +4103,7 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     const previouslyVisible = idsAtHiddenTime(before);
     if (hiddenYear !== null) {
       expect(previouslyVisible.includes(fid('d'))).toBe(domainShown);
-      if (support === 'earlier-domain') expect(previouslyVisible).toEqual([fid('q')]);
+      if (dropsDomainRecord) expect(previouslyVisible).toEqual([fid('q')]);
       expect(directBefore?.series.entries).toHaveLength(2);
     }
     const unrelated = before.histories.find((h) => h.featureId === fid('n'));
@@ -4045,12 +4138,12 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
         expect(pointsAtP(changed)).toBe(false);
         expect(featureByIdAt(changed, timePointYear(1350), fid('d'))).toEqual(featureByIdAt(before, timePointYear(1350), fid('d')));
       } else {
-        expect.soft(changed.histories.find((h) => h.featureId === fid('d'))).toEqual(directBefore);
+        expect.soft(changed.histories.find((h) => h.featureId === fid('d'))?.series.entries).toEqual([directBefore!.series.entries[1]]);
       }
       expect(featuresAt(changed, timePointYear(1200)).map((f) => f.id)).toContain(fid('d'));
     }
     const found = changed.histories.find((h) => h.featureId === fid('p'));
-    expect.soft(found !== undefined).toBe(support !== 'none' && !keepsUnrelated && !domainShown);
+    expect.soft(found !== undefined).toBe(support !== 'none' && !keepsUnrelated && !domainShown && !dropsDomainRecord);
     if (support === 'earlier' || support === 'later') {
       const year = support === 'earlier' ? 1050 : 1350;
       expect(featureByIdAt(changed, timePointYear(year), fid('u'))?.parentId).toBe(fid('p'));
@@ -4065,33 +4158,30 @@ describe('B381: 所属変更で最後の州が去った国を開き直す', () =
     }
     await runLabeledMenuCommand(app, 'file', COMMAND_ID.FileSave);
     // 既存の上書き・保存前の確認を通って、保存口が実際に受け取った記録を開き直す。
-    let askedAboutRetainedCountry = false;
+    let askedBeforeSave = false;
     for (let gate = 0; gate < 2 && capturedManifests.length === 0; gate += 1) {
       await waitFor(() => expect(
         app.has('pre-save-dialog') || app.has('overwrite-confirm') || capturedManifests.length > 0,
       ).toBe(true));
       if (app.has('overwrite-confirm')) await app.click('overwrite-confirm');
       else if (app.has('pre-save-dialog')) {
-        askedAboutRetainedCountry = true;
+        askedBeforeSave = true;
         await app.click('pre-save-confirm');
       }
     }
-    expect.soft(askedAboutRetainedCountry).toBe(keepsShell);
+    expect.soft(askedBeforeSave).toBe(false);
     await waitFor(() => expect(capturedManifests).toHaveLength(1));
     const manifest = capturedManifests[0]!;
     app.api.next = async () => ({ ...loadedResponse(changed), manifest });
     await app.key('o', { ctrlKey: true, code: 'KeyO' });
     await waitFor(() => expect(app.has('repair-dialog') || app.store.getState().domain !== changed).toBe(true));
-    expect.soft(app.has('repair-dialog')).toBe(keepsShell);
-    if (app.has('repair-dialog')) await app.click('repair-apply'); // 既定の「そのまま残す」。
+    expect.soft(app.has('repair-dialog')).toBe(false);
     await waitFor(() => expect(app.store.getState().domain).not.toBe(changed));
     const reopened = app.store.getState().domain;
     expect(checkConsistency(reopened, CAL).inconsistencies.map((issue) => ({
       featureIds: issue.featureIds, detail: issue.detail,
-    }))).toEqual(!keepsShell ? [] : [{
-      featureIds: [fid('p')], detail: NEVER_EXISTS_DETAIL.Aggregate,
-    }]);
-    expect.soft(reopened.histories.some((h) => h.featureId === fid('p'))).toBe(support !== 'none' && !domainShown);
+    }))).toEqual([]);
+    expect.soft(reopened.histories.some((h) => h.featureId === fid('p'))).toBe(support !== 'none' && !domainShown && !dropsDomainRecord);
     if (hiddenYear !== null) {
       expect(idsAtHiddenTime(reopened)).toEqual(idsAtHiddenTime(changed));
       expect.soft(idsAtHiddenTime(reopened).includes(fid('d'))).toBe(domainShown);

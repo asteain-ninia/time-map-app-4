@@ -31,18 +31,16 @@ import type { FeatureHistory } from '../../domain/persistence/serialize';
 
 import type { DisplayControlInput } from '../../render/display-pipeline';
 import * as displayBridge from '../../render/display-bridge';
-import { SELECTION_ROLE } from '../../render/feature-layer';
+import { buildFeaturePrimitives, DEFAULT_LABEL_THRESHOLDS, DEFAULT_SCREEN_SIZES, SELECTION_ROLE } from '../../render/feature-layer';
+import { NAME_LAYOUT, type PlacedName } from '../../render/name-placement';
 import {
   DEFAULT_FILTER_STATE,
   FEATURE_KIND_AXIS,
-  kindAxisOf,
-  searchFeatures,
   setEmphasizedIds,
   setEmphasizedKinds,
   setIndividualHidden,
   setKindVisible,
   setOpacity,
-  type SearchableFeature,
 } from '../discovery/index';
 import {
   buildCommittedFeatures,
@@ -53,7 +51,11 @@ import {
   clearDisplayResolutionCache,
   resolveDisplayFor,
 } from './display-resolution-cache';
-import { clearFilteredDisplayCache } from './filtered-display';
+import { clearFilteredDisplayCache, hiddenReasonsUnderFilter } from './filtered-display';
+import { buildForest } from '../../domain/hierarchy/forest';
+import { buildLedgerFeatures } from '../discovery/ledger-source';
+import { buildLedgerRows } from '../discovery/ledger';
+import { featuresAt } from '../live-lookup';
 
 // Default display control: global depth 0 (top-level rollup), no focus. A root
 // leaf with no children draws directly at N=0 (it IS its own top-level区).
@@ -482,6 +484,40 @@ describe('必ず描く道筋の重ね順（設計書 §D.6 の規則 3）', () =
     expect(roles(null)).toEqual({ sen: undefined, sud: undefined });
   });
 
+
+  it('B327: 固定名の上下の優先は実際の経路で決め、描画順を替えても近い領域を残す', () => {
+    const fs=buildCommittedFeatures(nested(),timePointYear(0),asFeatureId('sen'),atDepth(2))
+      .map(f=>({...f,label:f.id==='sen'||f.id==='sud'?'':f.label}));
+    const opts={camera:{centerLon:15,centerLat:5,zoom:10},viewport:{widthCss:800,heightCss:600,devicePixelRatio:1},sizes:DEFAULT_SCREEN_SIZES,thresholds:DEFAULT_LABEL_THRESHOLDS};
+    for(const order of [fs,[...fs].reverse()]){
+      const names=buildFeaturePrimitives(order,opts).filter(p=>p.kind==='label').map(p=>p.text);
+      // 同じ2片に、共同体（祖父）と連邦（親）の名が出る。選ばれた国から近い連邦だけにする。
+      expect(names).toEqual(['連邦','連邦']);
+    }
+  });
+
+  it('B327: 土地に合わせた名前でも、親の名だけを残し、離れれば両方を残す', () => {
+    const fs=buildCommittedFeatures(nested(),timePointYear(0),asFeatureId('sen'),atDepth(2));
+    const placed=(lon:number,text:string):PlacedName=>({
+      layout:NAME_LAYOUT.Level,at:{lon,lat:5},fontDeg:4,
+      glyphs:[{text,x:0,y:0,angle:0,mirrored:false}],
+      extent:{left:-0.6,right:0.6,top:-0.6,bottom:0.6},
+    });
+    const show=(order:typeof fs,far:number,hideNear=false):string[]=>{
+      const names=buildFeaturePrimitives(order,{
+        camera:{centerLon:15,centerLat:5,zoom:10},viewport:{widthCss:800,heightCss:600,devicePixelRatio:1},
+        sizes:DEFAULT_SCREEN_SIZES,thresholds:DEFAULT_LABEL_THRESHOLDS,
+        placeAreaName:f=>f.id==='mali'?(hideNear?null:placed(15,'連')):f.id==='fc'?placed(far,'共'):null,
+      });
+      return names.filter(p=>p.kind==='placedName').map(p=>p.uncapped.glyphs[0]!.text).sort();
+    };
+    for(const order of [fs,[...fs].reverse()]){
+      expect(show(order,15)).toEqual(['連']);
+      expect(show(order,2)).toEqual(['共','連']);
+      expect(show(order,15,true)).toEqual(['共']);
+    }
+  });
+
   // ラベルの重なり（共同体と連邦のラベルが同じ位置に出る）は、上位領域と下位の地物が一緒に
   // 描かれるときだけ起きる。選んでいなければ、どの深さでも上位領域とその下位の地物は一緒に
   // 描かれない。
@@ -662,27 +698,21 @@ describe('buildCommittedFeatures — FR-113 display filter', () => {
     expect(leaf?.style.fill).toBe('rgba(16, 32, 48, 0.25)');
   });
 
-  it('検索母集合: a hidden feature disappears from the search corpus (drawn set = corpus)', () => {
-    // The search corpus (HelpToolsController.buildSearchCorpus) is built from THIS drawn
-    // batch, so culling a feature here removes it from search too (単一母集合, 教訓 5.3).
+  it('地図で非表示でも、地物一覧の絞り込みには残り、非表示の印を持つ', () => {
     const root = project();
     const filter = setIndividualHidden(DEFAULT_FILTER_STATE, 'pt-1' as unknown as FeatureId, true);
-    // Mirror buildSearchCorpus: map the filtered drawn batch → SearchableFeature by id/name.
-    const corpus: SearchableFeature[] = buildCommittedFeatures(root, YEAR, null, DISPLAY, filter).map(
-      (d) => ({
-        id: d.id as unknown as FeatureId,
-        kind: d.kind === 'point' ? kindAxisOf('point') : d.kind === 'line' ? kindAxisOf('line') : kindAxisOf('leaf'),
-        name: d.label,
-        description: '',
-        attributes: [],
-      }),
-    );
-    // pt-1 (name「首都」) is hidden → not in the corpus → not a search hit.
-    expect(searchFeatures(corpus, '首都').hits).toHaveLength(0);
-    // The visible leaf「A国」is still found.
-    expect(searchFeatures(corpus, 'A国').hits.map((h) => h.featureId)).toContain(
-      'leaf-1' as unknown as FeatureId,
-    );
+    expect(buildCommittedFeatures(root, YEAR, null, DISPLAY, filter).map((d) => d.id)).not.toContain('pt-1');
+    const all = featuresAt(root, YEAR);
+    const features = buildLedgerFeatures({
+      features: all,
+      hiddenReasons: hiddenReasonsUnderFilter(resolveDisplayFor(root, YEAR, DISPLAY), filter, all),
+      anchorCounts: new Map(),
+      points: new Map(),
+    });
+    const rows = buildLedgerRows({ features, forest: buildForest(all), expanded: new Set(), query: '首都', tree: false }).rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ featureId: 'pt-1', hidden: true, matchesFilter: true });
+    expect(buildLedgerRows({ features, forest: buildForest(all), expanded: new Set(), query: 'A国', tree: false }).matchedIds).toContain('leaf-1');
   });
 
   // FR-113 Phase 2 強調の表示ルール: 「強調したものが目立ち、それ以外が淡くなる」は不透明度
