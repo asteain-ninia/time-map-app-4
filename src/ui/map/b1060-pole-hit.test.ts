@@ -130,3 +130,48 @@ describe.each([1, -1])('極付近の塗りと当たり判定（緯度の符号 %
     checkFill(sign, [[10, 60], [40, 60], [40, 88], [10, 88]], [hole], [35, 83, false]);
   });
 });
+
+it.each([1, -1])('1点極の飛び地を持っても、離れた普通の片の判定を変えない（%s）', (sign) => {
+  const ordinary = mirror([[60,0],[62,0],[62,2],[61.8,2.1],[61.5,3],[60,2]], sign);
+  const onePole = mirror([[10,60],[40,60],[25,90]], sign);
+  const p = { lon: 61.5, lat: 2.5 * sign };
+  const camera = { centerLon: p.lon, centerLat: p.lat, zoom: 2 };
+  const point = worldToScreen(p, camera, viewport);
+  for (const more of [[], [onePole]]) {
+    const root = project([oneYear(face('A', ordinary, [], more))]);
+    expect(issues(root)).toEqual([]);
+    const input = { root, time, wrap: { camera, viewport } };
+    expect(drawnAreaAt(input, p)).toBe(F('A'));
+    expect(liveHitTestAt({ ...input, point, handlesDrawn: false, toScreen: (w) => worldToScreen(w, camera, viewport) }, p))
+      .toMatchObject({ kind: HIT_KIND.FeatureBody, featureId: F('A') });
+  }
+});
+
+it.each([1, -1])('警告のある孤立極片と普通片が実際に重なる場所では、塗りの偶奇を保つ（%s）', (sign) => {
+  const f = face('A', mirror(outer, sign), [], [mirror([[30,77],[37,77],[37,84],[30,84]], sign)]);
+  const root = project([oneYear(f)]);
+  const p = { lon: 30.5, lat: 77.5 * sign };
+  const camera = { centerLon: p.lon, centerLat: p.lat, zoom: 16 };
+  expect(issues(root)).toContain('ring-hierarchy-invalid/enclaves-overlap[A]@1000');
+  const drawn = buildCommittedFeatures(root, time, null, DEFAULT_DISPLAY_CONTROL).map((f) => ({...f, label: ''}));
+  const pair = rendererPair(viewport);
+  pair.draw(camera, buildFeaturePrimitives(drawn, { camera, viewport, sizes: DEFAULT_SCREEN_SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS }));
+  expect(pair.plain.cells[20 * viewport.widthCss + 20]!.includes('fill:')).toBe(false);
+  const input = { root, time, wrap: { camera, viewport } };
+  expect(drawnAreaAt(input, p)).toBeNull();
+  expect(leafAtPoint(root, time, p)).toBeNull();
+});
+
+it.each([1, -1])('閉じる点として同じ極の番号が繰り返されても、別の極の点とは数えない（%s）', (sign) => {
+  const at: readonly LonLat[] = [[25,90],[10,60],[40,60],[25,90]];
+  const f = face('A', mirror(at, sign), [mirror(hole, sign)]);
+  const root = project([oneYear({ ...f, vertices: [...new Map(f.vertices.map((v) => [v.id, v])).values()] })]);
+  const p = { lon: 35, lat: 83 * sign };
+  const camera = { centerLon: p.lon, centerLat: p.lat, zoom: 32 };
+  const drawn = buildCommittedFeatures(root, time, null, DEFAULT_DISPLAY_CONTROL).map((f) => ({...f, label: ''}));
+  const pair = rendererPair(viewport);
+  pair.draw(camera, buildFeaturePrimitives(drawn, { camera, viewport, sizes: DEFAULT_SCREEN_SIZES, thresholds: DEFAULT_LABEL_THRESHOLDS }));
+  expect(pair.plain.cells[20 * viewport.widthCss + 20]!.includes('fill:')).toBe(true);
+  expect(drawnAreaAt({ root, time, wrap: { camera, viewport } }, p)).toBe(F('A'));
+  expect(leafAtPoint(root, time, p)).toBe(F('A'));
+});
