@@ -67,12 +67,6 @@ export const FILTER_STRINGS = {
     'この 3 本を太い赤線で表示します。オフにすると、ほかの緯線・経線と同じ線で表示します。この設定はファイルに保存されません。',
 } as const;
 
-export const VALIDATION_STRINGS = {
-  emptyQuery: '検索キーワードを入力してください。',
-  queryTooLong:
-    '検索キーワードが長すぎます。256文字以内で入力してください。',
-} as const;
-
 export const ERROR_HANDLING_STRINGS = {
   fallbackTitle: '表示中に問題が発生しました',
   reportHint: REPORT_HINT,
@@ -96,8 +90,8 @@ export const DIAGNOSTICS_STRINGS = {
 /** 地物一覧の文言。内部の呼び名（台帳など）は画面に出さない。 */
 export const LEDGER_STRINGS = {
   /** 絞り込み欄。 */
-  filterPlaceholder: '名前・種別で絞り込み',
-  filterAria: '地物一覧を名前・種別で絞り込み',
+  filterPlaceholder: '名前・種別・作業メモで絞り込み',
+  filterAria: '地物一覧の絞り込み（名前・種別・作業メモ）',
   /** 絞り込み欄とは別に、地物の行をたどる一覧の読み上げ名。 */
   listAria: '地物一覧',
   /** 件数（絞り込みなし）。 */
@@ -113,6 +107,8 @@ export const LEDGER_STRINGS = {
   noMatch: '絞り込み条件に一致する項目がありません。',
   /** 選択中で絞り込みに当たらない行。行の印・その説明・一覧の上の知らせ。 */
   outsideFilterMark: '外',
+  memoMatch: '作業メモ一致',
+  memoMatchTitle: '作業メモが絞り込み条件に一致しています。',
   outsideFilterTitle: '絞り込み条件に一致しません。',
   outsideFilterNote: '選択中の地物は絞り込み条件に一致しませんが、表示したままにしています。',
   /** 母集団の切り替え。 */
@@ -173,6 +169,8 @@ export const LEDGER_STRINGS = {
   markAria: (name: string): string => `${name} を対象にする`,
   /** 印の件数（一覧の見出しに出す）。 */
   markedCount: (count: number): string => `対象 ${String(count)} 件`,
+  markedCountFiltered: (count: number, hidden: number): string =>
+    `対象 ${String(count)} 件（うち絞り込みで隠れているもの ${String(hidden)} 件）`,
   /** 印を全部外す。 */
   clearMarks: '対象のチェックをすべて解除',
   /** 読むだけのときは印を付けられない（司令塔の決定 (11)）。 */

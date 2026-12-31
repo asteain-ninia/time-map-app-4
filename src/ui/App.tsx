@@ -2153,11 +2153,10 @@ export function App(): JSX.Element {
     setConflictState,
   });
   const requestRailAnchorItemsEdit = useCallback(
-    (entry: AnchorEntry): void => {
-      const featureId = store.getState().selection.activeFeature;
-      if (featureId !== null) requestAnchorEdit(featureId, entry.anchor.id);
+    (featureId: FeatureId, entry: AnchorEntry): void => {
+      requestAnchorEdit(featureId, entry.anchor.id);
     },
-    [store, requestAnchorEdit],
+    [requestAnchorEdit],
   );
 
   const {

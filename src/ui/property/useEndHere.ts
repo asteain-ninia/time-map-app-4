@@ -12,6 +12,12 @@ import {
 import { idToString, type FeatureId } from '../../domain/ids';
 import { FEATURE_KIND, featureDisplayName } from '../../domain/feature';
 import type { TimePoint } from '../../domain/time/time-point';
+import { compare } from '../../domain/time/normalized';
+import type { AnchorStartEditOrigin, AnchorStartEditRequest } from './anchor-start-edit';
+import { selectedPropertyTarget } from './live-selection-target';
+import { resolveDisplayFor } from '../map/display-resolution-cache';
+import { isFeatureVisibleUnderFilter } from '../map/filtered-display';
+import { canEdit } from '../shell/permissions';
 import {
   endHereTargetOf,
   cascadedDoneStatus,
@@ -50,7 +56,7 @@ import { DISABLE_REASON_MESSAGE } from '../../domain/context-menu/items';
 import { createSessionStore } from '../state/store';
 import type { DomainRoot } from '../consistency-context';
 import type { Calendar } from '../../domain/time/calendar';
-import type { StatusMessage, StatusMessageStore } from '../shell/status-message';
+import { moveTrailerKey, type StatusMessage, type StatusMessageStore } from '../shell/status-message';
 import { discardFollowUp, type PropertyDraftStatusStore } from './draft-status';
 import type { ToolId } from '../state/session';
 
@@ -67,14 +73,14 @@ export interface EndHereDeps {
 
 export interface EndHereHost {
   readonly anchorStartEditStore: AnchorStartEditStore;
-  readonly requestRailAnchorStartEdit: (entry: AnchorEntry) => void;
+  readonly requestRailAnchorStartEdit: (featureId: FeatureId, entry: AnchorEntry, origin: AnchorStartEditOrigin) => void;
   readonly pendingRailAnchorDelete: {
     readonly featureId: FeatureId;
     readonly entry: AnchorEntry;
     readonly description: AnchorDeleteDescription;
   } | null;
   readonly setPendingRailAnchorDelete: Dispatch<SetStateAction<EndHereHost['pendingRailAnchorDelete']>>;
-  readonly requestRailAnchorDelete: (entry: AnchorEntry) => void;
+  readonly requestRailAnchorDelete: (featureId: FeatureId, entry: AnchorEntry) => void;
   readonly pendingEndHere: {
     readonly featureId: FeatureId;
     readonly at: TimePoint;
@@ -86,8 +92,8 @@ export interface EndHereHost {
   } | null;
   readonly setPendingEndHere: Dispatch<SetStateAction<EndHereHost['pendingEndHere']>>;
   readonly endFeatureHere: (featureId: FeatureId, atOverride?: TimePoint) => void;
-  readonly requestRailEndAtAnchor: (entry: AnchorEntry) => void;
-  readonly railEndAtAnchorRefusal: (entry: AnchorEntry) => string | null;
+  readonly requestRailEndAtAnchor: (featureId: FeatureId, entry: AnchorEntry) => void;
+  readonly railEndAtAnchorRefusal: (featureId: FeatureId, entry: AnchorEntry) => string | null;
 }
 
 export function useEndHere({
@@ -165,11 +171,50 @@ export function useEndHere({
   anchorStartEditRef.current ??= new AnchorStartEditStore();
   const anchorStartEditStore = anchorStartEditRef.current;
   const requestRailAnchorStartEdit = useCallback(
-    (entry: AnchorEntry): void => {
+    (featureId: FeatureId, entry: AnchorEntry, origin: AnchorStartEditOrigin): void => {
+      const arrived = store.getState();
+      if (arrived.refuseEditDuringLoad()) return;
+      // 頂点だけを選んでいると、年移動で頂点の選択が無くなったり持ち主が変わったりする。
+      // 元の地物をもう一度選ぶのは、右欄の入力を捨てるかどうか決まった後だけ。
+      const available = (live: typeof arrived): boolean =>
+        featureByIdAt(live.domain, live.currentTime, featureId) !== undefined &&
+        isFeatureVisibleUnderFilter(resolveDisplayFor(live.domain, live.currentTime, live.displayControl), live.filter, featureId);
+      const needsRecovery = selectedPropertyTarget(arrived) !== featureId;
+      if (needsRecovery && !available(arrived)) {
+        // 移動の通知が後から出るため、欄を開けない理由もその文に続ける。
+        statusMessageStore.stageMoveTrailer(moveTrailerKey(entry.start), RAIL_STRINGS.menuReasonStartTargetUnavailable);
+      }
+      const recovery: AnchorStartEditRequest['recovery'] = !needsRecovery ? undefined : {
+        origin,
+        select: () => {
+          const live = store.getState();
+          if (live.projectLoadNonce !== origin.projectLoadNonce || live.domain !== arrived.domain ||
+              compare(live.currentTime, entry.start, calendar) !== 0 || !canEdit(live.mode) ||
+              live.selection !== arrived.selection ||
+              (live.selection.activeFeature !== null && live.selection.activeFeature !== featureId)) {
+            statusMessageStore.failure(DEFERRED_INTENT_CHANGED);
+            return false;
+          }
+          if (!available(live)) {
+            statusMessageStore.failure(RAIL_STRINGS.menuReasonStartTargetUnavailable);
+            return false;
+          }
+          if (selectedPropertyTarget(live) !== featureId) live.setActiveFeature(featureId);
+          return true;
+        },
+        restore: () => {
+          const live = store.getState();
+          if (live.projectLoadNonce !== origin.projectLoadNonce || live.domain !== arrived.domain ||
+              live.filter !== arrived.filter || live.displayControl !== arrived.displayControl ||
+              compare(live.currentTime, origin.time, calendar) !== 0) return false;
+          live.restoreSelection(origin.selection);
+          return true;
+        },
+      };
       focusPropertyTab();
-      anchorStartEditStore.request(entry.anchor.id);
+      anchorStartEditStore.request({ featureId, anchorId: entry.anchor.id, at: entry.start, ...(recovery ? { recovery } : {}) });
     },
-    [focusPropertyTab, anchorStartEditStore],
+    [store, calendar, statusMessageStore, focusPropertyTab, anchorStartEditStore],
   );
   /** 「この錨を削除」の確認。押したときの対象を覚えておく。 */
   const [pendingRailAnchorDelete, setPendingRailAnchorDelete] = useState<{
@@ -179,9 +224,7 @@ export function useEndHere({
     readonly description: AnchorDeleteDescription;
   } | null>(null);
   const requestRailAnchorDelete = useCallback(
-    (entry: AnchorEntry): void => {
-      const featureId = store.getState().selection.activeFeature;
-      if (featureId === null) return;
+    (featureId: FeatureId, entry: AnchorEntry): void => {
       if (store.getState().refuseEditDuringLoad()) return;
       const description: AnchorDeleteDescription = anchorIntervalDispatchRef.current?.describeAnchorDelete?.(
         buildDeleteAnchorIntent(featureId, entry.anchor.id),
@@ -390,22 +433,18 @@ export function useEndHere({
 
   /** 時間軸の歴史の錨の右クリックから、その歴史の錨の年で `endFeatureHere` を呼ぶ。 */
   const requestRailEndAtAnchor = useCallback(
-    (entry: AnchorEntry): void => {
-      const featureId = store.getState().selection.activeFeature;
-      if (featureId === null) return;
+    (featureId: FeatureId, entry: AnchorEntry): void => {
       endFeatureHere(featureId, endAtAnchorTime(entry));
     },
-    [store, endFeatureHere],
+    [endFeatureHere],
   );
   /**
    * 同じ項目を押せない理由。右サイドバーや地図の右クリックと同じ判定を使う
    * （`endAtAnchorRefusal`）。
    */
   const railEndAtAnchorRefusal = useCallback(
-    (entry: AnchorEntry): string | null => {
+    (featureId: FeatureId, entry: AnchorEntry): string | null => {
       const s = store.getState();
-      const featureId = s.selection.activeFeature;
-      if (featureId === null) return null;
       const refusal = endAtAnchorRefusal(s.domain, featureId, entry, calendar);
       if (refusal === null) return null;
       const monthDay = monthDayLabel(entry.start);

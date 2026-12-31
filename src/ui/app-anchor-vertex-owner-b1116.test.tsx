@@ -135,3 +135,45 @@ it('共有頂点の最初の持ち主を隠すと右サイドバーと同じ見�
   expect(entries(app, 'a')).toEqual([1000]);
   expect(entries(app, 'b')).toEqual([1000, 1100]);
 });
+
+it.each(['button', 'keyboard'])('頂点だけを選び %s から前後の錨へ移動する', async (route) => {
+  const app = await start(1100, true);
+  const before = serialize(app.store.getState().domain);
+  const move = async (direction: 'prev' | 'next') => {
+    if (route === 'button') await app.click('rail-' + direction + '-anchor');
+    else {
+      act(() => (document.activeElement as HTMLElement | null)?.blur());
+      await app.key(direction === 'prev' ? '[' : ']', { code: direction === 'prev' ? 'BracketLeft' : 'BracketRight' });
+    }
+  };
+  await move('next');
+  expect(app.store.getState().currentTime.year).toBe(1300);
+  expect(app.store.getState().selection.activeFeature).toBeNull();
+  expect([...app.store.getState().selection.vertexIds]).toEqual(['v-a-0']);
+  await move('prev');
+  expect(app.store.getState().currentTime.year).toBe(1000);
+  expect(serialize(app.store.getState().domain)).toEqual(before);
+});
+
+it('共有角を選んで最初の持ち主を隠したときも、右欄と同じ持ち主の錨へ移る', async () => {
+  const a = leafTile('a', 0, 0, 20, 20);
+  const b = leafTile('b', 20, 0, 20, 20, undefined, [a]);
+  const app = await mountApp(latestStore, {
+    ...buildEmptyProject(),
+    histories: [
+      history('a', [1000, 1200].map((year) => ({ year, features: [withName(a.feature, '甲')], vertices: a.vertices }))),
+      history('b', [1000, 1500].map((year) => ({ year, features: [withName(b.feature, '乙')], vertices: b.vertices }))),
+    ],
+  });
+  await app.moveTo(1100); await app.click('mode-view');
+  act(() => app.store.getState().setFeatureHidden(fid('a'), true));
+  await app.flush(); await app.click('tool-edit.vertex'); await app.tap('map-input-layer', 20, 0);
+  expect(app.store.getState().selection.activeFeature).toBeNull();
+  expect(app.store.getState().selection.vertexOwner).toBe('b');
+  const before = serialize(app.store.getState().domain);
+  await app.click('rail-next-anchor');
+  expect(app.store.getState().currentTime.year).toBe(1500);
+  await app.click('rail-prev-anchor');
+  expect(app.store.getState().currentTime.year).toBe(1000);
+  expect(serialize(app.store.getState().domain)).toEqual(before);
+});

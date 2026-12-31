@@ -41,7 +41,6 @@ import { KIND_LABEL_TOGGLE } from './filter-state';
 import {
   LEDGER_ROW_HEIGHT,
   buildLedgerRows,
-  foldForFilter,
   ledgerWindow,
   renderedRowIndexes,
   revealSelectedRow,
@@ -49,6 +48,7 @@ import {
   type LedgerRow,
 } from './ledger';
 import { LEDGER_COMMAND, type LedgerCommandStore } from './ledger-commands';
+import { LEDGER_MATCH, ledgerSearch, matchLedgerSearch } from './search';
 import {
   anchorCountsOf,
   buildLedgerFeatures,
@@ -144,6 +144,14 @@ function eyeActionOf(reason: HiddenReason | null, kindLabel: string): EyeAction 
 
 function ledgerRowId(featureId: FeatureId): string {
   return `ledger-row-${idToString(featureId)}`;
+}
+
+function MemoMatch({ id }: { readonly id: string }): JSX.Element {
+  return (
+    <span className="ledger__memo-match" data-testid={`ledger-memo-match-${id}`} title={LEDGER_STRINGS.memoMatchTitle}>
+      {LEDGER_STRINGS.memoMatch}
+    </span>
+  );
 }
 
 function LedgerRowView(props: {
@@ -287,6 +295,7 @@ function LedgerRowView(props: {
               {row.qualifier}
             </span>
           )}
+          {row.memoMatch && <MemoMatch id={id} />}
           {active && !row.matchesFilter && (
             <span
               className="ledger__outside"
@@ -548,7 +557,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   const historyRows = useMemo(() => {
     if (ledger.mode !== LEDGER_MODE.History) return { rows: [], total: 0, hiddenCount: 0 };
     const root = getRoot();
-    const query = foldForFilter(ledger.query.trim());
+    const query = ledgerSearch(ledger.query);
     let total = 0;
     let hiddenCount = 0;
     const out: {
@@ -556,6 +565,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       readonly anchorId: string;
       readonly featureId: FeatureId;
       readonly label: string;
+      readonly memoMatch: boolean;
       readonly hidden: boolean;
       readonly start: TimePoint;
     }[] = [];
@@ -586,8 +596,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
               idToString(history.featureId));
         const label = LEDGER_STRINGS.historyRowLabel(formatTimePoint(entry.start), name);
         total += 1;
-        // 通史でも、その錨に記録された種別で同じ絞り込みを使えるようにする。
-        if (query !== '' && !foldForFilter(`${label} ${owner?.kindLabel ?? ''}`).includes(query)) continue;
+        // 通史の年付き見出しの検索は B983 の裁定どおり残す。メモはその錨の記録から読む。
+        const match = matchLedgerSearch(query, label, owner?.kindLabel ?? '', owner?.detailDocument ?? '', owner);
+        if (match === LEDGER_MATCH.None) continue;
         const hidden = hiddenAt(entry.start).get(history.featureId) !== undefined;
         if (hidden) hiddenCount += 1;
         out.push({
@@ -595,6 +606,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
           anchorId: entry.anchor.id as unknown as string,
           featureId: history.featureId,
           label,
+          memoMatch: match === LEDGER_MATCH.Memo,
           hidden,
           start: entry.start,
         });
@@ -1155,6 +1167,12 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
   );
 
   const total = isHistory ? historyRows.total : built.totalCount;
+  // 通史・現在存在しない地物・木を畳んだだけの一致行は「絞り込みで隠れた」に含めない。
+  const hiddenMarkedCount = useMemo(() => {
+    if (isHistory || ledger.query.trim() === '' || ledger.marked.size === 0) return 0;
+    const shownIds = new Set(built.rows.map((row) => row.featureId));
+    return ledgerFeatures.filter(({ id }) => ledger.marked.has(id) && !built.matchedIds.has(id) && !shownIds.has(id)).length;
+  }, [isHistory, ledger.query, ledger.marked, built, ledgerFeatures]);
   const shown = isHistory ? historyRows.rows.length : built.matchCount;
   const filtering = ledger.query.trim() !== '';
   const selectionOutsideFilter =
@@ -1231,7 +1249,9 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
       {ledger.marked.size > 0 && (
         <div className="ledger__marks" data-testid="ledger-marks">
           <span data-testid="ledger-marked-count">
-            {LEDGER_STRINGS.markedCount(ledger.marked.size)}
+            {hiddenMarkedCount > 0
+              ? LEDGER_STRINGS.markedCountFiltered(ledger.marked.size, hiddenMarkedCount)
+              : LEDGER_STRINGS.markedCount(ledger.marked.size)}
           </span>
           {/* 通史の行には印の欄が無いので出さない。 */}
           {!isHistory && (<>
@@ -1346,6 +1366,7 @@ export function FeatureLedger<S>(props: FeatureLedgerProps<S>): JSX.Element {
                     >
                       {/* 省略された名前の全文。行の title は、押せない理由に使っている。 */}
                       <span className="ledger__name-text" title={row.label}>{row.label}</span>
+                      {row.memoMatch && <MemoMatch id={row.anchorId} />}
                     </LedgerButton>
                   </div>
                 ))
