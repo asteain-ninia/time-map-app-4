@@ -1,6 +1,7 @@
 // 引いて保存できる形にする処理について、面積の検算の幅と結果の形を検証する。継ぎ目にかかる子の入り
 // 口ごとの検査は `direct-domain.seam-child.test.ts` で行う。
 
+import { rectangleRing as box } from '../../test-support/geometry-inputs';
 import { describe, expect, it } from 'vitest';
 
 import { createCoordinate, type WorldCoordinate } from '../coordinate';
@@ -17,12 +18,6 @@ import {
 } from './subtract-across-seam';
 
 const c = (lon: number, lat: number): WorldCoordinate => createCoordinate(lon, lat);
-const box = (w: number, s: number, e: number, n: number): GeoRing => [
-  c(w, s),
-  c(e, s),
-  c(e, n),
-  c(w, n),
-];
 
 describe('面積の検算の幅', () => {
   // 周の長さ 100 度の形は、頂点を 1 格子ずらしても 100 × 1e-7 = 1e-5 度²しか変わらない。

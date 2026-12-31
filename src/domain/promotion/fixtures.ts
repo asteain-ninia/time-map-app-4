@@ -59,10 +59,7 @@ export function leafOfOuterRings(id: string, rings: readonly GeoRing[]): BuiltLe
   };
 }
 
-/** 西・南・東・北の端を渡した矩形の輪（経度は畳まない）。 */
-export function box(w: number, s: number, e: number, n: number): GeoRing {
-  return [createCoordinate(w, s), createCoordinate(e, s), createCoordinate(e, n), createCoordinate(w, n)];
-}
+export { rectangleRing as box } from '../../test-support/geometry-inputs';
 
 /** 面ごとに、0 年からの歴史の錨 1 本を持つ書類。 */
 export const projectOfLeaves = (...leaves: readonly BuiltLeaf[]): DomainProject =>
