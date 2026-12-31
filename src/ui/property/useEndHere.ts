@@ -34,7 +34,7 @@ import {
 import { endsWithChildren } from '../../domain/anchor-series';
 import { endedTogether } from '../../domain/affiliation/children-left-top-level';
 import { planEnding } from '../../domain/affiliation/interval-edit';
-import { endChildrenChoices, endedTogetherLines, endsWithChildrenOf } from './promoted-children-impact';
+import { endChildrenChoices, endedTogetherLines, endsWithChildrenOf, promotedDescendantLines } from './promoted-children-impact';
 import { featureDisplayNameIn } from '../../domain/editing/containing-history';
 import { featureByIdAt, recordedFeaturesAt } from '../live-lookup';
 import type { HostAnchorIntervalDispatch } from './usePropertyEditing';
@@ -270,6 +270,7 @@ export function useEndHere({
       // どれも無ければ、起きることはボタンの文のとおりなので、確認を出さない。
       const viewOf = (plan: ReturnType<typeof planEnding>, togetherLines: readonly string[] = []): EndHereImpactView | null => {
       const promoted = plan?.promoted ?? [];
+      const descendants = plan === null ? [] : promotedDescendantLines(s.domain, plan.after, featureId, calendar);
       const cascaded = cascadedImpactsOf(s.domain, plan?.cascaded ?? [], calendar);
       const directDomainLines = directDomainInputLines(s.domain, plan?.lostDirectDomainInputs ?? [], calendar);
       const laterChildren = plan?.laterChildren ?? [];
@@ -279,7 +280,7 @@ export function useEndHere({
       const removedAnchor = removed === null ? undefined : removedAnchorNotice(s.domain, featureId, removed, calendar);
       const targetHistoryRemoved = plan?.targetHistoryRemoved === true;
       if (!targetHistoryRemoved && reappearsAt === null && removedAnchor?.changes === undefined &&
-        [promoted, releasedDirectDomains, cascaded, directDomainLines, laterChildren, togetherLines].every((group) => group.length === 0)) {
+        [promoted, descendants, releasedDirectDomains, cascaded, directDomainLines, laterChildren, togetherLines].every((group) => group.length === 0)) {
         return null;
       }
       const nameThen = (id: FeatureId, when: TimePoint): string => {
@@ -295,6 +296,7 @@ export function useEndHere({
           at,
           promotedCount: promoted.length,
           promotedNames,
+          promotedDescendantLines: descendants,
           releasedDirectDomains: releasedDirectDomains.map((d) => ({ name: nameThen(d.featureId, at), returnsAt: d.returnsAt })),
           ...(removedAnchor === undefined ? {} : { removedAnchor }),
           ...(reappearsAt === null ? {} : { reappearsAt }),

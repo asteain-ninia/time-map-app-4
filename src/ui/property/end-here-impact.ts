@@ -279,6 +279,7 @@ export function buildEndHereImpactView(input: {
   readonly promotedCount: number;
   /** その名前（引けたものだけ）。 */
   readonly promotedNames: readonly string[];
+  readonly promotedDescendantLines?: readonly string[];
   /** その年から最上位の地物として残る直轄領（終わる年の名前と、直轄領に戻る年）。 */
   readonly releasedDirectDomains?: readonly { readonly name: string; readonly returnsAt: TimePoint | null }[];
   /** 終わらせる年に始まるので消える歴史の錨（`removedAnchorNotice`）。無ければ省く。 */
@@ -338,6 +339,7 @@ export function buildEndHereImpactView(input: {
               d.name, formatThisTime(at), d.returnsAt === null ? null : formatTimePoint(d.returnsAt),
             ),
           ),
+          ...(input.promotedDescendantLines ?? []),
         ],
       },
       {
