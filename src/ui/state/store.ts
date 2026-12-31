@@ -144,6 +144,8 @@ export interface SettingsChange {
 export interface TimeMoveOptions {
   /** 最後の承認を受け、年を動かす直前に実行する。 */
   readonly beforeMove?: () => void;
+  /** 道具の破棄などの後始末。移動先の操作の続きとは別に保持する。 */
+  readonly afterMove?: () => void;
   /** 右欄の確認で移動を取りやめたときの続き。道具の取りやめとは別。 */
   readonly onNavigationKept?: () => void;
 }
@@ -161,9 +163,18 @@ export type TimeChangeGate = (
 ) => boolean;
 
 /** 年・選択を動かす前の最後の確認。道具の確認が済んでから呼ぶ。 */
+export type ReplaceNavigationTime = (
+  time: TimePoint, source: TimeChangeSource, andThen?: () => void, options?: TimeMoveOptions,
+) => void;
+
 export interface NavigationDraftGate {
   readonly waiting: () => boolean;
-  readonly ask: (time: TimePoint, selection: SelectionState, commit: () => void, onKept?: () => void) => boolean;
+  /** 年の確認中なら、つまみを引き続けた先の年と続きを預かる。選択だけの確認なら何もしない。 */
+  readonly replaceTime: ReplaceNavigationTime;
+  readonly ask: (
+    time: TimePoint, selection: SelectionState, commit: () => void,
+    onKept?: () => void, replaceTime?: ReplaceNavigationTime,
+  ) => boolean;
 }
 
 /** 破棄を承認したときだけ、捨てた内容を続きへ渡せる。 */
@@ -1119,35 +1130,44 @@ export function createSessionStore<S>(
       const clamped = clampToRange(time, timelineMin, timelineMax, calendar);
       // 選択の見直しより前に確認処理へ問い合わせる。先に選択が外れると、差し止めても元へ戻せない。同じ年への
       // 要求も確認処理へ渡す（確認の途中で行き先を元の年へ戻す要求を、確認処理に伝えるため）。
-      if (source !== TIME_CHANGE_SOURCE.RangeClamp && navigationDraftGate?.waiting()) return;
+      if (source !== TIME_CHANGE_SOURCE.RangeClamp && navigationDraftGate?.waiting()) {
+        navigationDraftGate.replaceTime(clamped, source, andThen, moveOptions);
+        return;
+      }
       for (const gate of timeChangeGates) {
         if (gate(clamped, source, andThen, moveOptions)) return;
       }
-      // 選んでいる地物は、移った年に存在しなくても保つ。存在しない頂点の選択だけを外す。
-      const next = revalidateForTimeMove(
-        selection,
-        clamped,
-        existenceAtTime(existence),
-        currentTime,
-      );
-      // 年が動くと、所有する地物が集約されて描かれなくなることがある。
-      const healed = revalidateDisplay(next, clamped, get().displayControl, get().filter);
+      const selectionAt = (at: TimePoint): SelectionState => {
+        // 選んでいる地物は、移った年に存在しなくても保つ。存在しない頂点の選択だけを外す。
+        const next = revalidateForTimeMove(selection, at, existenceAtTime(existence), currentTime);
+        // 年が動くと、所有する地物が集約されて描かれなくなることがある。
+        return revalidateDisplay(next, at, get().displayControl, get().filter);
+      };
+      const healed = selectionAt(clamped);
+      // 最後の要求の行き先・続きを持つ。先に承認を得た道具の破棄・後始末は差し替えない。
+      let held = { time: clamped, source, andThen, onKept: moveOptions?.onNavigationKept };
+      const replace: ReplaceNavigationTime = (time, source, andThen, options) => {
+        held = { time, source, andThen, onKept: options?.onNavigationKept };
+      };
       const commit = (): void => {
+        const finalSelection = held.time === clamped ? healed : selectionAt(held.time);
         // 道具の中断は右欄の確認も済んだ時点で初めて実行する。
         moveOptions?.beforeMove?.();
         committingTimeMove = true;
         try {
           set({
-            currentTime: clamped,
-            lastTimeChangeSource: source,
-            ...selectionPatch(healed),
+            currentTime: held.time,
+            lastTimeChangeSource: held.source,
+            ...selectionPatch(finalSelection),
           });
         } finally {
           committingTimeMove = false;
         }
-        andThen?.();
+        held.andThen?.();
+        moveOptions?.afterMove?.();
       };
-      if (source !== TIME_CHANGE_SOURCE.RangeClamp && navigationDraftGate?.ask(clamped, healed, commit, moveOptions?.onNavigationKept)) return;
+      if (source !== TIME_CHANGE_SOURCE.RangeClamp &&
+          navigationDraftGate?.ask(clamped, healed, commit, () => held.onKept?.(), replace)) return;
       commit();
     },
 

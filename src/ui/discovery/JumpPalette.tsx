@@ -8,6 +8,7 @@ import type { StoreApi } from 'zustand/vanilla';
 import { buildForest } from '../../domain/hierarchy/forest';
 import type { FeatureId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
+import { selectActiveFeature } from '../../domain/selection';
 import type { TimePoint } from '../../domain/time/time-point';
 import { timePointYear } from '../../domain/time/time-point';
 
@@ -204,8 +205,8 @@ export function JumpPalette<S>(props: JumpPaletteProps<S>): JSX.Element | null {
           (onMoveTime ?? s.setCurrentTime)(timePointYear(candidate.year), TIME_CHANGE_SOURCE.NumericJump);
           break;
         case JUMP_CANDIDATE_KIND.Feature:
-          s.setActiveFeature(candidate.featureId);
-          onFocusFeatureCamera?.(candidate.featureId);
+          s.requestSelection(selectActiveFeature(s.selection, candidate.featureId),
+            () => onFocusFeatureCamera?.(candidate.featureId));
           break;
         case JUMP_CANDIDATE_KIND.Command: {
           const id = candidate.commandId as CommandId;

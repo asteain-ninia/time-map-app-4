@@ -8,6 +8,8 @@ import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp, withName, type AppBench, openLedgerRowMenu } from './fixtures-app-bench';
 import { latestStore } from './fixtures-store-capture';
 import { PROPERTY_STRINGS } from './property/messages';
+import { TIME_CHANGE_SOURCE } from './state/store';
+import { timePointYear } from '../domain/time/time-point';
 import { RAIL_STRINGS } from './timeline/rail-strings';
 
 vi.mock('./state/store', async (load) =>
@@ -234,6 +236,90 @@ describe('B385: ［元の場所に戻る］で操作の直前へ戻る', () => {
     await app.click('draft-discard-confirm-confirm');
     expect(app.store.getState().currentTime.year).toBe(1300);
     expect(app.text('add-vertex-count')).toBe('0');
+    expect(input()).toHaveValue('エー新');
+  });
+
+  it.each([
+    ['先へ引き続けて破棄', false, true],
+    ['元の年へ引き戻して破棄', true, true],
+    ['先へ引き続けて取りやめ', false, false],
+    ['元の年へ引き戻して取りやめ', true, false],
+  ] as const)('つまみ: %s', async (_name, back, discard) => {
+    const app = await start();
+    await app.click('feature-list-item-a');
+    await draft(app);
+    const slider = screen.getByLabelText(RAIL_STRINGS.sliderLabel) as HTMLInputElement;
+    const origin = slider.value;
+    act(() => { fireEvent.pointerDown(slider); });
+    for (const fraction of ['0.135', '0.215', '0.275', back ? origin : '0.315']) {
+      act(() => { fireEvent.change(slider, { target: { value: fraction } }); });
+      await app.flush();
+      expect(app.store.getState().currentTime.year).toBe(1150);
+      expect(app.has('draft-discard-confirm')).toBe(true);
+    }
+    act(() => { fireEvent.pointerUp(window); });
+    await app.click(discard ? 'draft-discard-confirm-confirm' : 'draft-discard-confirm-cancel');
+    expect(app.store.getState().currentTime.year).toBe(discard && !back ? 3150 : 1150);
+    expect(input()).toHaveValue(!discard ? '入力途中' : back ? 'エー' : 'エー新');
+    expect(app.has('draft-discard-confirm')).toBe(false);
+  });
+
+  it.each(['検索', '通史'] as const)('%sの同年の別地物を選ぶのを止めたら、頂点だけの選択を保つ', async (route) => {
+    const app = await start();
+    await app.moveTo(1000);
+    await app.click('tool-edit.vertex');
+    await app.tap('map-input-layer', 0, 0);
+    const before = app.store.getState().selection;
+    expect(before.vertexOwner).toBe(fid('a'));
+    expect(before.activeFeature).toBeNull();
+    expect(before.vertexIds.size).toBe(1);
+    await draft(app);
+    const select = async () => {
+      if (route === '検索') {
+        await app.key('p', { ctrlKey: true, code: 'KeyP' });
+        act(() => { fireEvent.change(screen.getByTestId('jump-palette-input'), { target: { value: 'ビー' } }); });
+        await app.flush();
+        await app.click('jump-palette-item-b');
+      } else {
+        if (!app.has('event-list-item-anchor-b-0')) await app.click('list-mode-history');
+        await app.click('event-list-item-anchor-b-0');
+      }
+    };
+    await select();
+    expect(app.store.getState().selection).toEqual(before);
+    await keep(app);
+    expect(app.store.getState().selection).toEqual(before);
+    await select();
+    await app.click('draft-discard-confirm-confirm');
+    expect(app.store.getState().activeFeature).toBe(fid('b'));
+    expect(app.store.getState().selection.vertexIds.size).toBe(0);
+    expect(input()).toHaveValue('ビー');
+  });
+
+  it('年の移動の続きも最後の1件に替え、先に承認された道具の破棄は最後に1回だけ行う', async () => {
+    const app = await start();
+    await app.click('feature-list-item-a');
+    await app.click('tool-add.area');
+    for (const [x, y] of [[120, 10], [145, 10], [135, 30]] as const) await app.tap('add-input-layer', x, y);
+    await draft(app);
+    const seen: number[] = [];
+    const move = (year: number) => {
+      act(() => app.store.getState().setCurrentTime(timePointYear(year), TIME_CHANGE_SOURCE.NumericJump, () => {
+        seen.push(year);
+      }));
+    };
+    move(1300);
+    await app.flush();
+    await app.click('add-draft-discard-yes');
+    expect(app.has('draft-discard-confirm')).toBe(true);
+    move(1400);
+    await app.flush();
+    expect(app.text('add-vertex-count')).toBe('3');
+    expect(seen).toEqual([]);
+    await app.click('draft-discard-confirm-confirm');
+    expect(app.store.getState().currentTime.year).toBe(1400);
+    expect(app.text('add-vertex-count')).toBe('0');
+    expect(seen).toEqual([1400]);
     expect(input()).toHaveValue('エー新');
   });
 

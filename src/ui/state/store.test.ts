@@ -2095,7 +2095,7 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
   // -- 時刻 -----------------------------------------------------------------
   setNavigationDraftGate: {
     why: '年や選択の確認処理を取り付けて外すだけ。道具・鍵には触らない。',
-    run: (s) => s.getState().setNavigationDraftGate({ waiting: () => false, ask: () => false })(),
+    run: (s) => s.getState().setNavigationDraftGate({ waiting: () => false, ask: () => false, replaceTime: () => undefined })(),
   },
   addTimeChangeGate: {
     why: '時刻の変更を止める確認処理を足すだけ。道具・鍵には触らない。',

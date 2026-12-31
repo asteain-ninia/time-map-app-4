@@ -104,14 +104,15 @@ export function useDraftTimeGate<S>(options: DraftTimeGateOptions<S>): void {
           passingRef.current = true;
           try {
             let what = '';
-            store.getState().setCurrentTime(held.time, held.source, () => {
-              held.andThen?.();
-              now.onMovedAfterDiscard(what, now.asks);
-            }, {
+            store.getState().setCurrentTime(held.time, held.source, held.andThen, {
               ...held.moveOptions,
               beforeMove: () => {
                 held.moveOptions?.beforeMove?.();
                 what = now.onDiscardSilently();
+              },
+              afterMove: () => {
+                held.moveOptions?.afterMove?.();
+                now.onMovedAfterDiscard(what, now.asks);
               },
             });
           } finally {
