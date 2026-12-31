@@ -4,7 +4,9 @@ import { createBasicAttributes, createColorInfo } from '../attributes';
 import { createCoordinate } from '../coordinate';
 import { FEATURE_KIND } from '../feature';
 import { asFeatureId } from '../ids';
-import { isAlternationValid, RING_KIND } from '../ring';
+import { isAlternationValid, RING_KIND, type Shape } from '../ring';
+import { POINT_LOCATION, pointInPolygon } from '../geometry/predicates';
+import type { Vertex } from '../vertex';
 import { timePointYear } from '../time/time-point';
 import { createOpenKnifeLine } from './knife-line';
 import {
@@ -26,6 +28,13 @@ import { createGeoParams } from '../geo/geo-params';
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
 const c = (lon: number, lat: number) => createCoordinate(lon, lat);
+
+function topLevelTerritoryRings(shape: Shape, vertices: readonly Vertex[]) {
+  const coordinates = new Map(vertices.map((v) => [v.id, v.coordinate]));
+  return shape.rings
+    .filter((r) => r.kind === RING_KIND.Territory && r.parentRingId === undefined)
+    .map((r) => r.vertexIds.map((id) => coordinates.get(id)!));
+}
 
 function setup() {
   const { feature, store } = unitSquare('orig');
@@ -215,21 +224,19 @@ describe('FR-91 ring reorganization — hole + enclave + untouched hole (受け�
     // The enclave [4,8]² sat inside the destroyed left hole. After the split its
     // pieces must be top-level territories (parentRingId undefined) — promoted one
     // level (FR-91 (b)) — on whichever side(s) they land.
-    const sides = [proposal.inheritorShape, proposal.newFeatures[0]!.shape];
-    let enclaveTopLevelTerritories = 0;
-    for (const s of sides) {
-      for (const r of s.rings) {
-        if (r.kind === RING_KIND.Territory && r.parentRingId === undefined) {
-          enclaveTopLevelTerritories += 1;
-        }
-      }
-    }
-    // At least the outer ring per side plus the promoted enclave pieces — every
-    // territory that survives is top-level (no enclave remains nested in a hole).
-    expect(enclaveTopLevelTerritories).toBeGreaterThanOrEqual(2);
-    // No territory is parented to a hole that no longer exists (alternation holds).
-    expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
-    expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
+    const sides = [proposal.inheritorShape, ...proposal.newFeatures.map((f) => f.shape)];
+    expect(sides).toHaveLength(2);
+    const land = sides.map((shape) => {
+      expect(isAlternationValid(shape)).toBe(true);
+      const roots = topLevelTerritoryRings(shape, proposal.vertices);
+      expect(roots).toHaveLength(2); // 片の外周と、飛び地の半分。
+      // 緯度 6 で飛び地の左右の半分 (5, 7) に土地が残り、その両脇 (3.5, 8.5) は元の穴のまま。
+      return [3.5, 5, 7, 8.5].filter((lon) =>
+        roots.some((ring) => pointInPolygon(c(lon, 6), [ring]) === POINT_LOCATION.Inside),
+      );
+    });
+    expect(land).toContainEqual([5]);
+    expect(land).toContainEqual([7]);
   });
 
   it('(c) the untouched right hole keeps a parent territory on its side', () => {
@@ -376,10 +383,17 @@ describe('bughunt3 — out-of-range inheritIndex must NOT duplicate a piece (Son
       ids: freshIdPorts(),
     });
     expect(proposal.newFeatures).toHaveLength(2);
-    expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
-    for (const nf of proposal.newFeatures) {
-      expect(isAlternationValid(nf.shape)).toBe(true);
-    }
+    const longitudeSpan = (shape: Shape) => {
+      expect(isAlternationValid(shape)).toBe(true);
+      const roots = topLevelTerritoryRings(shape, proposal.vertices);
+      expect(roots).toHaveLength(1);
+      const longitudes = roots[0]!.map((p) => p.lon);
+      return [Math.min(...longitudes), Math.max(...longitudes)];
+    };
+    expect(longitudeSpan(proposal.inheritorShape)).toEqual([20, 30]);
+    const newSpans = proposal.newFeatures.map((f) => longitudeSpan(f.shape));
+    expect(newSpans).toContainEqual([0, 10]);
+    expect(newSpans).toContainEqual([10, 20]);
   });
 });
 

@@ -13,9 +13,9 @@ import {
 } from './slide';
 import { coord } from './fixtures';
 import { pointInCells, pointInPolygon, POINT_LOCATION } from '../geometry/predicates';
-import { toCellCoordinates } from '../geometry/quantize';
+import { QUANTIZE_SCALE, quantizeCoordinate, toCellCoordinates } from '../geometry/quantize';
 import type { GeoPolygon } from '../geometry/types';
-import type { WorldCoordinate } from '../coordinate';
+import { coordinatesEqual, type WorldCoordinate } from '../coordinate';
 
 /**
  * 目盛りの整数で、面の内側（境界を除く）にあるかを判定する。度の値で判定すると、斜めの辺にちょうど乗った点も内側と
@@ -524,6 +524,16 @@ describe('constrainSlide — a fallback that pins the vertex at start reports NO
   });
 
   it('property: whenever the commit equals the unchanged start, collided=false and boundaries is empty', () => {
+    const checkIfPinned = (start: WorldCoordinate, target: WorldCoordinate): boolean => {
+      const r = constrainSlide({
+        start, target, edges: STRADDLE_OTHER_EDGES,
+        candidates: [STRADDLE_OTHER_CAND], containment: PARENT_CONTAINMENT,
+      });
+      if (!coordinatesEqual(r.position, quantizeCoordinate(start))) return false;
+      expect(r.collided).toBe(false);
+      expect(r.boundaries).toEqual([]);
+      return true;
+    };
     fc.assert(
       fc.property(
         fc.record({
@@ -536,25 +546,17 @@ describe('constrainSlide — a fallback that pins the vertex at start reports NO
           const start = coord(sx, sy);
           fc.pre(strictlyInsideInCells(start, PARENT_POLY));
           fc.pre(!strictlyInsideInCells(start, STRADDLE_OTHER_POLY));
-          const r = constrainSlide({
-            start,
-            target: coord(tx, ty),
-            edges: STRADDLE_OTHER_EDGES,
-            candidates: [STRADDLE_OTHER_CAND],
-            containment: PARENT_CONTAINMENT,
-          });
-          // The contract under test: a reported collision/highlight implies the vertex
-          // was actually displaced from its frame start. When the commit is the
-          // unchanged start (no net motion), the move is a no-op — report no slide.
-          const moved = Math.hypot(r.position.lon - start.lon, r.position.lat - start.lat);
-          if (moved < 1e-9) {
-            expect(r.collided).toBe(false);
-            expect(r.boundaries).toEqual([]);
-          }
+          checkIfPinned(start, coord(tx, ty));
         },
       ),
       { numRuns: 30000 },
     );
+    // 自由な引き方では一度も戻らないことがある。OTHER の左辺の外 1/4 目盛りから直角に
+    // 押す引き方も試す。丸めた始点に留まり、上の確認を通ったことまで各回で確かめる。
+    for (let tenth = 41; tenth <= 69; tenth += 1) {
+      const y = tenth / 10;
+      expect(checkIfPinned(coord(9 - 0.25 / QUANTIZE_SCALE, y), coord(9.5, y))).toBe(true);
+    }
   });
 });
 

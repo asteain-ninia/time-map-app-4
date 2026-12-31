@@ -23,6 +23,7 @@ import {
   DEFAULT_SETTINGS,
   DEFAULT_UI_SETTINGS,
   pointFeature,
+  projectOf,
   richValidProject,
   singleAnchorHistory,
   squareLeaf,
@@ -41,7 +42,7 @@ import {
 import { asAnchorId, asFeatureId, asRingId, asVertexId } from '../ids';
 import { createShape, createTerritoryRing } from '../ring';
 import { timePointYear } from '../time/time-point';
-import { shareCorners } from '../deletion/fixtures';
+import { history, shareCorners } from '../deletion/fixtures';
 import { createVertex, createVertexStore, type Vertex } from '../vertex';
 
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
@@ -422,11 +423,11 @@ describe('(e) 下位領域の和の中の穴（所有者の答え 2026-12-11 の
 
 describe('time-slice sweep inspects interval ENDs, not only starts (regression)', () => {
   /**
-   * A parent leaf that exists in [0,150) and a child leaf that exists in [0,300)
+   * A parent leaf that exists in [0,150) and a child leaf that exists in [0,+∞)
    * naming the parent as its parentId. AFTER t=150 the parent is gone but the
    * child remains. The old sweep collected only START times (0) and never
-   * inspected the post-end window. 子は 150 年から最上位と読む（B191）ので食い違いでは
-   * なく、終わりの境を調べていることは、下の直轄領の形で確かめる。
+   * inspected the post-end window. 子は 150 年から最上位と読む（B191）ので食い違いではない。
+   * 終わりの年でしか現れない重なりは、別の例で確かめる。
    */
   function projectWithPostEndDanglingParent(): DomainProject {
     const parent = squareLeaf('pe-parent', '親', 0, 0, 10);
@@ -471,9 +472,26 @@ describe('time-slice sweep inspects interval ENDs, not only starts (regression)'
     expect(report.inconsistencies.filter((i) => i.kind === INCONSISTENCY.TreeTopology)).toEqual([]);
   });
 
-  it('does not flag a direct domain whose parent is absent only after the parent end time (it simply does not exist then)', () => {
-    // 直轄領は上位領域の土地の残りなので、上位領域が終わったより新しい年には存在しない。存在しないだけで、食い
-    // 違いではない（問 2 の段 Q2-3。所有者の答え 2026-12-11「自動の消滅は記録せず、表示のたびに読み取る」）。
+  it('子の終わりの年で初めて末端に戻る面と、別の面の重なりをその年で報告する', () => {
+    // 壊れた記録: 0 年には面 P に子 C が居るので、末端排他で P 自身の輪は調べない。
+    // C の終わり（150 年）に始まる錨は無いが、ここから P の輪と X の輪が重なる。
+    const p = squareLeaf('P', '親', 0, 0, 10);
+    const c = squareLeaf('C', '子', 40, 0, 10);
+    const x = squareLeaf('X', '別の面', 5, 0, 10);
+    const project = projectOf([
+      history('P', [{ year: 0, features: [p.feature], vertices: p.vertices }]),
+      history('C', [{ year: 0, end: 150, features: [withParentId(c.feature, p.feature.id)], vertices: c.vertices }]),
+      history('X', [{ year: 0, features: [x.feature], vertices: x.vertices }]),
+    ]);
+    const overlaps = checkConsistency(project, CAL).inconsistencies.filter((i) => i.kind === INCONSISTENCY.TerminalExclusion);
+    expect(overlaps.map((i) => [i.atTime, [...i.featureIds].sort()])).toEqual([
+      [timePointYear(150), ['P', 'X']],
+    ]);
+  });
+
+  it('does not flag a direct domain whose parent is absent only after the parent end time', () => {
+    // 集約地物だけを終わらせ、直轄領の記録は切らない。解散後は最上位の面として存在するため、
+    // 記録が以前の上位領域を指したままでも所属の食い違いではない。
     // 上位領域（集約地物）は [0,150)、印のある直轄領は [0, 終わりなし]。150 年は始まりではなく終わりの境だけ。
     const domainBase = squareLeaf('pe-domain', '親 直轄領', 0, 0, 10);
     const domain = createLeafFeature(domainBase.feature.id, domainBase.feature.attributes, COLOR, domainBase.feature.shape, {
@@ -872,16 +890,19 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
 
 describe('repair purity (教訓5.22)', () => {
   it('does not mutate the input project', () => {
-    const project = richValidProject();
-    const before = JSON.stringify(project.histories.map((h) => h.featureId));
-    const inc: Inconsistency = {
-      kind: INCONSISTENCY.MissingVertexReference,
-      featureIds: [asFeatureId('agg-1')],
-      featureNames: ['連邦'],
-    };
-    repairAndRecheck(project, inc, 'drop-feature-missing-vertex', CAL);
-    const after = JSON.stringify(project.histories.map((h) => h.featureId));
-    expect(after).toBe(before);
+    const broken = squareLeaf('broken', '頂点が欠けた面', 70, 0, 5);
+    const clean = richValidProject();
+    const project = { ...clean, histories: [
+      ...clean.histories, singleAnchorHistory('broken', [broken.feature], createVertexStore(broken.vertices.slice(1))),
+    ] };
+    const before = structuredClone(project);
+    const inc = find(checkConsistency(project, CAL), INCONSISTENCY.MissingVertexReference)!;
+    expect(inc.featureIds).toEqual([broken.feature.id]);
+    const repaired = repairAndRecheck(project, inc, REPAIR_OPTION.DropFeatureWithMissingVertex, CAL);
+    expect(repaired.resolved).toBe(true);
+    expect(repaired.project.histories.map((h) => h.featureId)).toEqual(clean.histories.map((h) => h.featureId));
+    // Map を含むスナップショットの地物・頂点の中身も入力に残る。JSON 化すると頂点表が空の物に化ける。
+    expect(project).toEqual(before);
   });
 });
 

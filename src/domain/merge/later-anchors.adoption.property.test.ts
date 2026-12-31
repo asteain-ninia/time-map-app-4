@@ -483,15 +483,12 @@ function violationsOf(seed: number, carry?: CarryAcrossAbsence, absences = false
   const ids = idMinter();
   const steps = 2 + int(r, 7);
   for (let i = 0; i < steps; i += 1) before = applyPreOp(before, r, ids) ?? before;
-  let plan: MergePlan | null;
-  try {
-    plan = planMerge(before, r, ids, carry);
-  } catch {
-    plan = null;
-  }
-  if (plan === null || checkConsistency(before, CAL).inconsistencies.length > 0 || directDomainsLeftWithoutExistence(before).length > 0) {
+  if (checkConsistency(before, CAL).inconsistencies.length > 0 || directDomainsLeftWithoutExistence(before).length > 0) {
     return null;
   }
+  // 材料と対象が選べない場合は除くが、整合した材料で提案を組む途中の予期しない例外は反例として残す。
+  const plan = planMerge(before, r, ids, carry);
+  if (plan === null) return null;
 
   const at = plan.year;
   let after: DomainProject;
