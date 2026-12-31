@@ -520,7 +520,7 @@ describe('maybeComposeAutoRecolor — FR-100 type changes fire', () => {
 });
 
 // ---------------------------------------------------------------------------
-// domainRootColorPort.withColors — まとめ書き（4 回目のバグ狩りの 1-2）
+// domainRootColorPort.withColors — まとめ書き
 // ---------------------------------------------------------------------------
 
 describe('domainRootColorPort.withColors — 1 件ずつ withColor を重ねたのと同じ根', () => {

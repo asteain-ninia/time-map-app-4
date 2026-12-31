@@ -1,4 +1,4 @@
-// U16 — 地物一覧（台帳）のセッション状態のスライス（増分 4 / 設計書 §C.5）。
+// U16 — 地物一覧（台帳）のセッション状態のスライス（設計書 §C.5）。
 //
 // ここで固定するのは 4 つ:
 //   1. **`ledger` だけを書く**（ドメイン・選択・displayControl には触れない＝表示状態の軸）。
@@ -54,7 +54,7 @@ describe('store.ledger — 一覧のセッション状態', () => {
     expect(store.getState().ledger.collapsed.has(f('a'))).toBe(false);
     store.getState().toggleLedgerExpanded(f('a'), true);
     expect(store.getState().ledger.expanded.has(f('a'))).toBe(false);
-    // **自分で畳んだ印が残る**（手直し B3）。絞り込みが自動で開く先祖より強い。
+    // **自分で畳んだ印が残る**（B3）。絞り込みが自動で開く先祖より強い。
     expect(store.getState().ledger.collapsed.has(f('a'))).toBe(true);
   });
 

@@ -240,7 +240,7 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
     expect([...vs.vertexIds]).toEqual([v('nv1'), v('nv2')]);
   });
 
-  // bughunt5 HOLE-1: a SURVIVE vertex-delete reports the FEATURE as survived (the
+  // A SURVIVE vertex-delete reports the FEATURE as survived (the
   // deleted vertex ids are NOT in `result.deleted` — makeCommand reports deletion at
   // feature-history level only, consistency-command.ts). So reresolve CANNOT prune the
   // deleted vertex id — it lingers as a ghost. This proves BOTH halves of the App's
@@ -287,7 +287,7 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
 
   // 確定の後の選択の見直し。確定の結果（CommandResult）は地物の単位なので、いまの年にだけ無い頂点は、結果からは
   // 分からない。だからストアが、いまの年の存在を見て外す。
-  // 地物の選択を外すのは、地物そのものがどの年にも無くなったときだけ（B26。2026-11-03 の所有者の裁定「選択を保つ」）。
+  // 地物の選択を外すのは、地物そのものがどの年にも無くなったときだけ（B26。所有者の裁定「選択を保つ」）。
   // その年に存在しないだけなら保つ（素性欄が「存在しません」と言い、削除は理由を言って断る）。
   it('B26: KEEPS an active feature that a commit left absent only at the current time (it exists in another year)', () => {
     const existence = resolverWith(new Set<string>(), new Set<string>(), new Set(['A']));
@@ -357,7 +357,7 @@ describe('受け入れ基準 3: time-change re-validation', () => {
     TIME_CHANGE_SOURCE.Playback,
   ];
 
-  // B26（2026-11-03 の所有者の裁定）: 年を動かしても選んでいる地物は保つ。旧版はここで外していた。
+  // B26（所有者の裁定）: 年を動かしても選んでいる地物は保つ。ここで外すと、年を動かすたびに選び直しになる。
   it.each(ALL_SOURCES)(
     'B26: keeps an active feature absent at the new time via the %s path',
     (source) => {
@@ -428,10 +428,10 @@ describe('受け入れ基準 3: time-change re-validation', () => {
     expect(featureExistsAt).toHaveBeenCalledWith(f('A'), timePointYear(1));
   });
 
-  // 回帰 (bughunt2 finding): setCurrentTime did NOT clamp the incoming time into the
-  // live [timelineMin, timelineMax] range — it committed the RAW time and
-  // re-validated selection against it, unlike deriveTimelineState (which clamps via
-  // clampToRange on the LOAD / NEW + dialog paths). The contract was asymmetric:
+  // setCurrentTime must clamp the incoming time into the live
+  // [timelineMin, timelineMax] range — committing the RAW time and
+  // re-validating selection against it would differ from deriveTimelineState
+  // (which clamps via clampToRange on the LOAD / NEW + dialog paths):
   // a non-UI caller (or a playback edge overshooting a bound) could set currentTime
   // outside the range, resolving the domain at a time with no committed features
   // (空表示) while selection was revalidated at that same out-of-range time — a
@@ -508,9 +508,9 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(changes).toContain('equatorLengthKm');
   });
 
-  // バグ狩り 2026-11-08-3 の 1-3: アプリ全体設定はプロジェクトのファイルに含まれない（アプリ側の
+  // アプリ全体設定はプロジェクトのファイルに含まれない（アプリ側の
   // 設定ファイルへ `app-settings-sync` が書き込む）。そのため変更してもプロジェクトは
-  // 未保存にならない（以前は未保存の印が付いた）。書き手が参照する `lastSettingsChange` は立てる。
+  // 未保存にならない（未保存の印を付けると、保存しても消えない印が残る）。書き手が参照する `lastSettingsChange` は立てる。
   it('an app-setting change does NOT mark the project dirty (1-3)', () => {
     const store = makeStore();
     expect(store.getState().projectDirty).toBe(false);
@@ -555,10 +555,10 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(store.getState().projectDirty).toBe(false);
   });
 
-  // bughunt (全 undo 後の dirty 解消): an undo / redo must RECOMPUTE projectDirty
-  // against the last-saved baseline, not force it true. Pre-fix, undo/redo routed
-  // through applyCommandResult which always set projectDirty=true, so a project fully
-  // undone back to its saved state still warned about unsaved changes.
+  // An undo / redo must RECOMPUTE projectDirty against the last-saved
+  // baseline, not force it true. Routing undo/redo through applyCommandResult
+  // (which always sets projectDirty=true) would make a project fully undone
+  // back to its saved state still warn about unsaved changes.
   describe('undo/redo dirty recomputation against the saved baseline (bughunt)', () => {
     // A store whose opaque domain equality compares the `tag` by value, so a restored
     // value-equal-but-new domain reference is recognised as equal to the saved one.
@@ -651,11 +651,11 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       expect(store.getState().projectDirty).toBe(false);
     });
 
-    // bughunt2: the clean/dirty baseline must account for BOTH the domain AND the
+    // The clean/dirty baseline must account for BOTH the domain AND the
     // settings slice (the persisted file carries both). A project that is domain-
     // clean but settings-dirty (a setting changed after the last save) MUST NOT be
-    // reported clean by an unrelated undo / redo — pre-fix it compared only the
-    // domain, so the settings edit silently dropped out of the unsaved-changes guard.
+    // reported clean by an unrelated undo / redo — comparing only the domain
+    // would let the settings edit silently drop out of the unsaved-changes guard.
     it('a settings-only change after save stays dirty across an unrelated undo/redo (Q4)', () => {
       const store = dirtyStore();
       // Clean baseline at d0 (domain + current settings).
@@ -680,8 +680,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       expect(store.getState().projectDirty).toBe(true);
     });
 
-    // 1-3: アプリ全体設定はプロジェクトの中身ではないので、保存後に変更しても、取り消しで保存した
-    // 中身へ戻れば未保存の印は消える（以前はプロジェクトの一部として扱っていたため消えなかった）。
+    // アプリ全体設定はプロジェクトの中身ではないので、保存後に変更しても、取り消しで保存した
+    // 中身へ戻れば未保存の印は消える（プロジェクトの一部として扱うと印が消えなくなる）。
     it('an app-setting change after save does not keep the project dirty across an undo to saved (1-3)', () => {
       const store = dirtyStore();
       store.getState().markProjectSaved();
@@ -694,7 +694,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       expect(store.getState().projectDirty).toBe(false);
     });
 
-    // bughunt2 (Q5): undo/redo back to the EXACT saved domain+settings reads clean,
+    // Undo/redo back to the EXACT saved domain+settings reads clean,
     // and a save AFTER a settings change refreshes the baseline to include the new
     // settings (so a later undo/redo to that domain reads clean again).
     it('undo/redo to the exact saved domain+settings reads clean; re-save refreshes the settings baseline (Q5)', () => {
@@ -732,16 +732,17 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
   // baseMapsEqual) compares the base map by source/meta ONLY, never the bytes. A replace
   // of an ALREADY-user project with different bytes KEEPS source/meta (basemap-replace
   // stamps REPLACED_BASEMAP_SOURCE only for a preset/empty project, else preserves
-  // source/meta), so ONLY the bytes change — invisible to domainEquals. Pre-fix, an
-  // undo/redo AFTER such a replace found the domain value-equal to the saved baseline and
-  // FALSELY cleared projectDirty (applyUndoRedoResult), so the unsaved byte replacement
-  // read as saved and was lost on close. The store keeps a baseMapBytesDirtySinceSave
+  // source/meta), so ONLY the bytes change — invisible to domainEquals. Without a
+  // separate flag, an undo/redo AFTER such a replace would find the domain
+  // value-equal to the saved baseline and FALSELY clear projectDirty
+  // (applyUndoRedoResult), so the unsaved byte replacement would read as saved
+  // and be lost on close. The store keeps a baseMapBytesDirtySinceSave
   // flag: SET by markBaseMapBytesDirty（差し替えの確定で FileOpsController が呼ぶ）, CLEARED by EVERY clean baseline (save + LOAD / NEW),
   // NEVER cleared by an undo/redo, and OR-ed into the undo/redo clean check. These tests
   // pin all three points (set / clear / OR) so a missing one (= wrong-clean or
   // wrong-dirty) is caught.
   describe('byte-only base-map replace dirty tracking (F2 review 点4)', () => {
-    // Same value-equality helper as the undo/redo bughunt block: a byte-only replace
+    // Same value-equality helper as the undo/redo block above: a byte-only replace
     // keeps the SAME tag (source/meta unchanged), so domainEquals cannot see it.
     function replaceStore() {
       return createSessionStore<TestDomain>({
@@ -752,10 +753,10 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     const edit = createCommandResult({ created: [f('A')] });
     const undoResult = createCommandResult({ deleted: [f('A')] });
 
-    // CORE (the previous hole, set + OR): a byte-only replace whose source/meta are
+    // CORE (set + OR): a byte-only replace whose source/meta are
     // UNCHANGED (same tag) must keep the project dirty across an edit + undo.
     // domainEquals(d0,d0)=true would falsely clear it; the byte-since-save flag holds
-    // dirty until an actual save. Pre-fix this is the failing (red) case.
+    // dirty until an actual save.
     it('a byte-only replace stays dirty across an edit + undo (previous hole)', () => {
       const store = replaceStore();
       store.getState().markProjectSaved(); // clean saved baseline at d0 (already-user map).
@@ -816,7 +817,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
 
     // 二重で安全: a replace that ALSO changes source/meta (preset→user: the tag differs)
     // is dirty through domainEquals too — the domain compare and the flag agree, so it
-    // stays dirty across an edit + undo exactly as before the fix.
+    // stays dirty across an edit + undo.
     it('a source/meta-changing replace stays dirty across an edit + undo (domain compare + flag)', () => {
       const store = replaceStore();
       store.getState().markProjectSaved(); // baseline at d0.
@@ -916,7 +917,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
   it('B62: 別のファイルを開いたら、前に見ていた年を持ち越さず時間軸の始まりへ戻す', () => {
     const store = makeStore();
     store.getState().setCurrentTime(timePointYear(1234), TIME_CHANGE_SOURCE.NumericJump);
-    // 同じ 0〜10000 年の範囲のファイルでも持ち越さない（旧版は 1234 年のまま開いた）。
+    // 同じ 0〜10000 年の範囲のファイルでも持ち越さない（持ち越すと 1234 年のまま開く）。
     store.getState().reflectLoadedProject({ tag: 'd0' }, {
       projectSettings: DEFAULT_PROJECT_SETTINGS,
     });
@@ -955,11 +956,11 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(s.currentTime).toEqual(timePointYear(0));
   });
 
-  // 回帰 (bughunt2): reflectLoadedProject is the ATOMIC LOAD / NEW reflect. The
-  // previous two-call form (swap the domain, THEN replace the settings)
-  // swapped the domain FIRST, so if the settings step threw on an inverted
-  // timeline range (timelineMin >= timelineMax, rejected by deriveTimelineState)
-  // the throw escaped with the NEW domain already installed alongside the OLD
+  // reflectLoadedProject is the ATOMIC LOAD / NEW reflect. A two-call form
+  // (swap the domain, THEN replace the settings) would swap the domain FIRST,
+  // so if the settings step threw on an inverted timeline range
+  // (timelineMin >= timelineMax, rejected by deriveTimelineState) the throw
+  // would escape with the NEW domain already installed alongside the OLD
   // project's settings/range — a half-applied store. The atomic action derives the
   // timeline BEFORE any mutation, so an invalid project throws with the store
   // UNCHANGED: same domain, same settings, same range/time, same dirty flag.
@@ -1010,8 +1011,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
   });
 
   // 反映に失敗した場合は、保存済みの基準（未保存の印を取り消しで計算し直すときの比較対象）も
-  // 変更しない。以前は範囲を確認するより先に基準を書き換えていたため、画面は元のままなのに、その後の
-  // 取り消しでは失敗した読み込み内容と比較して「未保存か」を判定していた（ディスクの内容へ戻っても
+  // 変更しない。範囲を確認するより先に基準を書き換えると、画面は元のままなのに、その後の
+  // 取り消しでは失敗した読み込み内容と比較して「未保存か」を判定することになる（ディスクの内容へ戻っても
   // 印が消えない）。
   it('reflectLoadedProject that throws on an inverted range leaves the SAVED baseline untouched', () => {
     const store = createSessionStore<TestDomain>({
@@ -1082,13 +1083,13 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(s.projectDirty).toBe(false);
   });
 
-  // 回帰 (finding): a LIVE settings-dialog confirm changes the timeline range
-  // through updateProjectSetting, NOT reflectLoadedProject. The slider reads the derived
+  // A LIVE settings-dialog confirm changes the timeline range through
+  // updateProjectSetting, NOT reflectLoadedProject. The slider reads the derived
   // timelineMin/Max mirror + currentTime, so a timeline-key change must re-derive
-  // the range and re-clamp currentTime in the SAME transition. Pre-fix,
-  // updateProjectSetting wrote only projectSettings, so narrowing the range via the
-  // dialog left the slider on the OLD 0..10000 range (and currentTime outside the
-  // new range) until a reload.
+  // the range and re-clamp currentTime in the SAME transition. Writing only
+  // projectSettings would leave the slider on the OLD 0..10000 range (and
+  // currentTime outside the new range) until a reload when the range is narrowed
+  // via the dialog.
   it('updateProjectSetting re-derives the timeline range and clamps currentTime when timelineMaxYear changes (finding)', () => {
     const store = makeStore();
     // Default range is 0..10000. Slide near the right end of the OLD range.
@@ -1217,7 +1218,7 @@ describe('受け入れ基準 5: Canvas-style subscriber receives updates', () =>
   });
 });
 
-// --- bughunt2 再発防止: one camera change is ONE store transition ------------
+// --- one camera change is ONE store transition -------------------------------
 // `updateCamera` は `camera.centerLon` と表の `centerLon` を 1 回の書き込みで変える。分けると、
 // 地図を動かすたびに購読が 2 回走り、その間は 2 つの経度が食い違う（教訓 5.29）。
 describe('bughunt2: updateCamera mirrors centerLon in a single set()', () => {
@@ -1274,8 +1275,8 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
     expect(s.activeTool).toBeNull();
   });
 
-  // 増分 4 の手直し B12 / 所有者の裁定「読むだけでも選べる・読める・直せない」。
-  // 鍵を掛けて掛け直すと選択が消えていた。
+  // B12 / 所有者の裁定「読むだけでも選べる・読める・直せない」。
+  // 鍵を掛けて掛け直したときに選択を捨てると、選び直しになる。
   it('setMode は「読むだけ ⇄ 直せる」では選択を捨てない（道具だけ外す）', () => {
     const store = makeStore(undefined, {
       mode: EDIT_MODE.Edit,
@@ -1290,14 +1291,14 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
     expect(store.getState().activeFeature).toBe(f('A'));
   });
 
-  // **増分 5c で既定が反転した**（`docs/現状.md` B28）。旧版は「道具を替えたら選択を
-  // 全消しする」が既定で、一覧で目的の地物を選んでからナイフを構えると **構えた瞬間に
-  // 対象が消えて**選び直しになっていた（実測 2.65 秒／回）。教訓 5.2 が捨てろと言って
+  // 既定は「道具を替えても選択を残す」（`docs/現状.md` B28）。「道具を替えたら選択を
+  // 全消しする」にすると、一覧で目的の地物を選んでからナイフを構えた瞬間に **対象が消えて**
+  // 選び直しになる（実測 2.65 秒／回）。教訓 5.2 が捨てろと言って
   // いるのは一時的な UI 状態であって、選択は利用者の作業文脈そのものである
   // （設計書 §D.7 / 開発ガイド §5.2 の読み替え）。
   it('道具を持ち替えても地物の選択は残る（B28 の解消）', () => {
     const store = makeStore(undefined, {
-      // **鍵は開けておく**（増分 5b）。ストアの既定は「読むだけ」で、そのあいだは
+      // **鍵は開けておく**。ストアの既定は「読むだけ」で、そのあいだは
       // 道具を選べない（K-6 の編集可否の判定）。
       mode: EDIT_MODE.Edit,
       activeFeature: f('A'),
@@ -1311,9 +1312,9 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
   });
 
   it('restoreSelection は捕まえた選択をそのまま戻せる（教訓 5.11 の口は残す）', () => {
-    // **増分 5c で前提が変わった**: 再武装の null→prev で選択が消えなくなったので、
-    // この口は「消えたものを戻す」ためではなく「捕まえた値をそのまま適用し直す」
-    // ためのものになった（競合解決の確定が昇格させた地物を明示的に指す経路）。
+    // 再武装の null→prev では選択が消えないので、この口は「消えたものを戻す」
+    // ためではなく「捕まえた値をそのまま適用し直す」ためのもの
+    // （競合解決の確定が昇格させた地物を明示的に指す経路）。
     const store = makeStore(undefined, { mode: EDIT_MODE.Edit, activeFeature: f('A') });
     store.getState().setActiveTool(asToolId('rect'));
     store.getState().setActiveFeature(f('A'));
@@ -1331,11 +1332,11 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
   });
 
   it('setActiveTool(tool, preserveSelection) re-arms WITHOUT broadcasting an empty selection (bughunt round-2 flicker)', () => {
-    // Regression for: reArmActiveTool toggled the tool null→prev and CLEARED the
-    // selection at the null step, restoring it only one microtask later. Every
-    // subscriber (canvas redraw / property panel / sidebar) therefore observed a
+    // reArmActiveTool toggles the tool null→prev; clearing the selection at
+    // the null step and restoring it one microtask later would make every
+    // subscriber (canvas redraw / property panel / sidebar) observe a
     // transient activeFeature=null frame between the two transitions — an extra
-    // empty-selection render that self-corrected one tick later. The fix pins the
+    // empty-selection render that self-corrects one tick later. Pinning the
     // committed selection to BOTH toggle steps via preserveSelection so no frame is
     // ever empty.
     const store = makeStore(undefined, { mode: EDIT_MODE.Edit, activeFeature: f('A') });
@@ -1427,7 +1428,7 @@ describe('vertex selection update rules (FR-80 / FR-81)', () => {
   });
 });
 
-// --- setActiveFeature selection hygiene (第10波 #2) --------------------------
+// --- setActiveFeature selection hygiene ---------------------------------------
 //
 // setActiveFeature is called DIRECTLY (bypassing the U22 reducer's FeatureBody
 // branch and promoteHitToSelection, both of which clear the vertex set) by four
@@ -1737,7 +1738,7 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
   it('a NO-OP display-control write does not run the heal (display unchanged ⇒ selection untouched)', () => {
     // Even with the owner "hidden", a no-op write (same value) returns early WITHOUT a
     // heal — the display did not change, so there is nothing to re-validate, and the
-    // displayControl reference is preserved (bughunt3 identity stability). The heal only
+    // displayControl reference is preserved (identity stability). The heal only
     // fires on an ACTUAL depth/focus change.
     const store = storeWithVertexSelection(displayOwners({ v0: 'A' }, ['A']), 'A', ['v0']);
     const dcRef = store.getState().displayControl; // globalDepth 5 (from the fixture)
@@ -1837,7 +1838,7 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     expect(store.getState().selection.vertexIds.size).toBe(0);
   });
 
-  // bughunt3 regression: a NO-OP display-control write (same value) must PRESERVE
+  // A NO-OP display-control write (same value) must PRESERVE
   // the `displayControl` reference. The display pipeline's shared memos
   // (resolveDisplayFor / buildCommittedFeatures) and the Canvas redraw subscription
   // all key on `displayControl` IDENTITY, treating reference == value. A slider drag
@@ -1887,14 +1888,14 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     expect(store.getState().displayControl).toBe(ref);
   });
 
-  // bughunt3 regression: a LOAD / NEW (reflectLoadedProject) must PRESERVE the displayControl
+  // A LOAD / NEW (reflectLoadedProject) must PRESERVE the displayControl
   // reference when the focus is already cleared. The display pipeline's shared memos
   // (resolveDisplayFor / buildCommittedFeatures) and the Canvas redraw subscription
-  // key on displayControl IDENTITY (reference == value). Before the fix the reset path
-  // unconditionally spread `{ ...dc, focus: NO_DISPLAY_FOCUS }`, minting a value-EQUAL
-  // but reference-NEW object on every load (even at the default globalDepth=0 / no
-  // focus), busting every memo and forcing a redundant pipeline run + redraw although
-  // depth and geometry were unchanged.
+  // key on displayControl IDENTITY (reference == value). Unconditionally
+  // spreading `{ ...dc, focus: NO_DISPLAY_FOCUS }` in the reset path would mint a
+  // value-EQUAL but reference-NEW object on every load (even at the default
+  // globalDepth=0 / no focus), busting every memo and forcing a redundant
+  // pipeline run + redraw although depth and geometry were unchanged.
   it('reflectLoadedProject preserves the displayControl reference when focus is already cleared (bughunt3 identity)', () => {
     const store = makeStore();
     // A typical load baseline: a global depth set, no individual focus.
@@ -1930,13 +1931,13 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     expect(after.globalDepth).toBe(2);
   });
 
-  // bughunt3 regression: applyCommandResult re-resolves the SELECTION against the
-  // CommandResult (deleted IDs dropped, 教訓 5.11) but historically left the per-
-  // feature display focus ALONE. A structure-changing command — e.g. a conflict
-  // resolution that merges / deletes a feature — can remove the very feature the
-  // focus origin points at. Without re-resolving the focus, focus.originId dangled
-  // at a deleted feature after the edit, surviving until the next load. The focus is
-  // now re-resolved on the SAME path: a deleted origin is cleared to global N.
+  // applyCommandResult re-resolves the SELECTION against the CommandResult
+  // (deleted IDs dropped, 教訓 5.11) and must re-resolve the per-feature
+  // display focus on the SAME path. A structure-changing command — e.g. a
+  // conflict resolution that merges / deletes a feature — can remove the very
+  // feature the focus origin points at; without re-resolving the focus,
+  // focus.originId would dangle at a deleted feature after the edit, surviving
+  // until the next load. A deleted origin is cleared to global N.
   it('applyCommandResult clears a display focus whose origin the command deleted (bughunt3)', () => {
     const store = makeStore();
     store.getState().setGlobalDepth(2);
@@ -1986,12 +1987,11 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
 // A5: `activeTool` と `mode` は必ず一緒に動く ―― 不変条件の全操作走査
 // ============================================================================
 //
-// 増分 5 の手直し A5 / GPT #1・反証 ①。`activeTool` を書く場所は `setActiveTool` だけ
-// ではなかった ―― 測量を始めるときにも「地図を覆う入力層を 1 枚に保つ」ために
-// `activeTool: null` を書いており、**そこだけ `mode` を書き忘れていた**。結果、面を
-// 描いている最中に測量を入り切りすると「画面は選ぶ・内部は追加」になり、左クリックは
-// 追加の経路へ送られるのに追加のコントローラは居らず、**選ぶことも追加することも
-// できなくなった**。
+// A5。`activeTool` を書く場所は `setActiveTool` だけではない ―― 測量を始める
+// ときにも「地図を覆う入力層を 1 枚に保つ」ために `activeTool: null` を書く。
+// **そこで `mode` を書き忘れると**、面を描いている最中に測量を入り切りしたとき
+// 「画面は選ぶ・内部は追加」になり、左クリックは追加の経路へ送られるのに追加の
+// コントローラは居らず、**選ぶことも追加することもできなくなる**。
 //
 // 個別の操作を 1 つずつ検査しても、この型の欠陥は **次に足された操作**で必ず再発する。
 // だから検査を「操作ごと」ではなく **不変条件**にする ―― 「どの操作のあとでも、
@@ -2256,7 +2256,7 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '同上。',
     run: (s) => s.getState().expandLedgerPath([A_FEATURE]),
   },
-  // -- 対象の印（`markedFeatures`。増分 7 / 設計書 §D.5）-----------------------
+  // -- 対象の印（`markedFeatures`。設計書 §D.5）--------------------------------
   // 表示状態と同じ扱い（保存ファイルに載らない）ので、不変条件の走査に入れる。
   toggleFeatureMark: {
     why: '対象の印はセッション限りの集合で、選択も時刻も動かさない。',
@@ -2275,7 +2275,7 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '設定は別の軸。',
     run: (s) => s.getState().setGridVisibleOverride(false),
   },
-  // 増分 8E（G-12）: 赤道・0 度・180 度の強調の見え方。グリッドの上書きと同じ軸。
+  // G-12: 赤道・0 度・180 度の強調の見え方。グリッドの上書きと同じ軸。
   setGridEmphasisVisible: {
     why: '設定は別の軸。',
     run: (s) => s.getState().setGridEmphasisVisible(false),
@@ -2451,9 +2451,9 @@ describe('A5 scenario: 鍵と道具の組み合わせ（引数に意味がある
   });
 
   it('surveyEnable: 面を描いている最中でも「画面は選ぶ・内部は追加」にならない', () => {
-    // **A5 の穴そのもの**。旧版は activeTool だけ null にして mode を追加のまま
-    // 残したので、左クリックは追加の経路へ送られるのに追加のコントローラは居らず、
-    // 選ぶことも追加することもできなくなった。
+    // **A5 の穴そのもの**。activeTool だけ null にして mode を追加のまま残すと、
+    // 左クリックは追加の経路へ送られるのに追加のコントローラは居らず、
+    // 選ぶことも追加することもできなくなる。
     const store = makeStore(undefined, { mode: EDIT_MODE.Add, activeTool: TOOL_ID.AddArea });
     store.getState().surveyEnable();
     expect(store.getState().activeTool).toBeNull();
@@ -2487,7 +2487,7 @@ describe('A5 結合: 面の道具 → 測量 ON → 測量 OFF で、地図ク�
 
     expect(store.getState().activeTool).toBeNull();
     expect(store.getState().mode).toBe(EDIT_MODE.Edit);
-    // 旧版はここが Add のままで、左クリックが追加へ送られ続けた（受け手は居ない）。
+    // ここが Add のままだと、左クリックが追加へ送られ続ける（受け手は居ない）。
     expect(
       decideDispatch({ mode: store.getState().mode, button: POINTER_BUTTON.Left, hit: EMPTY_HIT }),
     ).toBe(DISPATCH_TARGET.SelectEdit);
@@ -2499,10 +2499,10 @@ describe('A5 結合: 面の道具 → 測量 ON → 測量 OFF で、地図ク�
 // A7: 頂点の選択は「掴める道具から出るとき」に落ちる
 // ============================================================================
 //
-// 増分 5 の手直し A7 / GPT #9。旧版は「直前が `edit.vertex` だったか」で捨てていたので、
-// **「動かす」で掴んだ頂点が、ナイフや追加の道具へ移っても見えないまま残り**（当時は「動かす」でも
-// 頂点を掴めた。2026-11-01 の裁定で掴めるのは「頂点」だけになった）、
-// 下書きを持たないうちに Delete を押すとその頂点が消えた。ハンドルを出す条件
+// A7。「直前が `edit.vertex` だったか」で捨てる形にすると、掴んだ頂点が
+// ナイフや追加の道具へ移っても見えないまま残り、下書きを持たないうちに
+// Delete を押すとその頂点が消える（掴めるのは「頂点」だけ。所有者の裁定）。
+// ハンドルを出す条件
 // （`toolShowsVertexHandles`）と、頂点の選択を残す条件を同じ 1 本の述語にする。
 
 describe('A7: 頂点の選択が落ちるのは「掴める道具から出るとき」だけ', () => {
@@ -2516,7 +2516,7 @@ describe('A7: 頂点の選択が落ちるのは「掴める道具から出ると
     });
   }
 
-  /** 掴める道具（「頂点」。B114 で「選択」を、2026-11-01 の裁定で「動かす」を外した）。判定は実装と同じ 1 本を引く。 */
+  /** 掴める道具（「頂点」だけ。B114、所有者の裁定）。判定は実装と同じ 1 本を引く。 */
   const GRABBING = ALL_TOOLS.filter((t) => toolShowsVertexHandles(t));
   /** 掴めない道具（残り全部）。 */
   const NOT_GRABBING = ALL_TOOLS.filter((t) => !toolShowsVertexHandles(t));

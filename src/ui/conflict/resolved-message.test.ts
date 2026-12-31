@@ -1,4 +1,4 @@
-// 増分 8E（V13 ⑦）: 解消したあとに状態行へ出す文。
+// V13 ⑦: 解消したあとに状態行へ出す文。
 
 import { describe, expect, it } from 'vitest';
 
