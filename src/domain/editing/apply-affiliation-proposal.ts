@@ -35,7 +35,7 @@ import {
   type ParentCarryPlan,
 } from '../affiliation/parent-carry';
 import type { DomainProject, FeatureHistory } from '../persistence/serialize';
-import { collectRawIds } from '../promotion/materialize-over-time';
+import { collectRawIds, type GeneratedDirectDomainNamePeriod } from '../promotion/materialize-over-time';
 import { featureDisplayNameIn, featureRecordAtIn } from './containing-history';
 import { releaseMovedDirectDomains } from '../promotion/direct-domain-follow';
 import { anchorFor, withHistories, rewriteFeatureSnapshotAtTime } from './anchor-write';
@@ -146,6 +146,7 @@ export function applyAffiliationProposal(
   current: DomainProject,
   proposal: EditProposal<AffiliationSnapshot>,
   calendar: Calendar,
+  reportNamePeriods?: (periods: readonly GeneratedDirectDomainNamePeriod[]) => void,
 ): DomainProject {
   const { snapshot, anchorTime } = proposal;
   const afterById = new Map<FeatureId, Feature>();
@@ -287,6 +288,7 @@ export function applyAffiliationProposal(
       avoidIds: idsBeforeEdit(),
       operation: MSG_AFFILIATION_OPERATION_NAME,
       ...(template === undefined ? {} : { directDomainTemplate: template }),
+      ...(reportNamePeriods === undefined ? {} : { reportNamePeriods }),
       ...(snapshot.directDomainNameOverride === undefined
         ? {}
         : { directDomainName: { name: snapshot.directDomainNameOverride, from: anchorTime } }),
