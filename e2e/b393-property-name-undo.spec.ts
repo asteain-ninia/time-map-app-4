@@ -59,7 +59,7 @@ for (const mode of ['untouched', 'feature', 'month'] as const) {
           const pane = page.getByTestId('rail-ymd-panel');
           const title = RAIL_STRINGS.jumpFieldTitle;
           await pane.getByRole('button', { name: RAIL_STRINGS.jumpFieldMonthUnsetLabel(title) }).click();
-          await pane.getByRole('spinbutton', { name: RAIL_STRINGS.jumpFieldMonthLabel(title) }).fill('2');
+          await pane.getByRole('textbox', { name: RAIL_STRINGS.jumpFieldMonthLabel(title) }).fill('2');
           await page.keyboard.press('Escape');
           await jumpControls(page).go.click();
           await expect(page.getByTestId('timeline-current')).toHaveText('1500年2月');

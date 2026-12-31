@@ -35,7 +35,8 @@ export function YearMonthDayInput(props: YearMonthDayInputProps): JSX.Element {
         <label className="ymd-input__field">
           <span>{YMD_INPUT_TEXT.yearCaption}</span>
           <input
-            type="number"
+            type="text"
+            inputMode="numeric"
             aria-label={YMD_INPUT_TEXT.yearLabel(title)}
             data-testid={`${testId}-year`}
             value={draft.yearText}
@@ -47,7 +48,8 @@ export function YearMonthDayInput(props: YearMonthDayInputProps): JSX.Element {
         <label className="ymd-input__field">
           <span>{YMD_INPUT_TEXT.monthCaption}</span>
           <input
-            type="number"
+            type="text"
+            inputMode="numeric"
             aria-label={YMD_INPUT_TEXT.monthLabel(title)}
             data-testid={`${testId}-month`}
             value={draft.monthText}
@@ -75,7 +77,8 @@ export function YearMonthDayInput(props: YearMonthDayInputProps): JSX.Element {
         <label className="ymd-input__field">
           <span>{YMD_INPUT_TEXT.dayCaption}</span>
           <input
-            type="number"
+            type="text"
+            inputMode="numeric"
             aria-label={YMD_INPUT_TEXT.dayLabel(title)}
             data-testid={`${testId}-day`}
             value={draft.dayText}

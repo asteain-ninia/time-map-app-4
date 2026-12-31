@@ -175,7 +175,7 @@ async function absentDraft(): Promise<AppBench> {
   if (el === null) await app.click('anchor-section-summary');
   act(() => fireEvent.change(screen.getByTestId(start), { target: { value: '900' } }));
   await app.flush();
-  expect(screen.getByTestId(start)).toHaveValue(900);
+  expect(screen.getByTestId(start)).toHaveValue('900');
   return app;
 }
 
@@ -190,7 +190,7 @@ it('B1122: 不在年で存続期間を入力した国を、子の全期間削除
   expect(screen.getByTestId('draft-discard-confirm-cancel')).toBeEnabled();
   await app.click('draft-discard-confirm-cancel');
   expect(root(app)).toBe(before);
-  expect(screen.getByTestId(start)).toHaveValue(900);
+  expect(screen.getByTestId(start)).toHaveValue('900');
 
   // 明示的に破棄と答えた場合だけ両者を削除する。
   await menuOn(app, 'b', MENU_ITEM_KIND.Delete);

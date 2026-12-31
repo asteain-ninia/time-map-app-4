@@ -501,3 +501,25 @@ describe('錨表の操作性（C1）', () => {
     expect(list.querySelectorAll('[role="option"]').length).toBeGreaterThan(0);
   });
 });
+
+describe('B1297: 存続期間の年月日は、桁区切りや全角の文字を共通の読み方に渡す', () => {
+  it.each(['1,200','１２００','１，２００'])('開始 %s、月日を全角で入力する', (typedYear) => {
+    const intents = renderEditor(asAnchorId('a1'));
+    fireEvent.change(startYear(), {target:{value:typedYear}});
+    expect(startYear().value).toBe(typedYear);
+    fireEvent.click(startMonthToggle());
+    fireEvent.change(startMonth(), {target:{value:'２'}});
+    expect(startMonth().value).toBe('２');
+    fireEvent.click(startDayToggle());
+    fireEvent.change(startDay(), {target:{value:'２９'}});
+    expect(startDay().value).toBe('２９');
+    expect(intents()).toEqual([expect.objectContaining({newStart: timePointYearMonthDay(1200,2,29)})]);
+  });
+  it('終了年も桁区切りを失わない',()=>{
+    const intents = renderEditor(asAnchorId('a1'));
+    const end = screen.getByTestId('anchor-interval-end-a1-year') as HTMLInputElement;
+    fireEvent.change(end,{target:{value:'１，６００'}});
+    expect(end.value).toBe('１，６００');
+    expect(intents()).toEqual([expect.objectContaining({newEnd:timePointYear(1600)})]);
+  });
+});

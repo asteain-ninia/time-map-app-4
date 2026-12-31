@@ -243,6 +243,8 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
     async (options?: { readonly confirmShrink?: boolean }): Promise<BackupApplyOutcome> => {
       if (port === undefined || saved === null) return 'unchanged';
       if (writingRef.current) return 'busy';
+      // 以前の書き込み失敗ではなく、今回の適用の結果を表示する。
+      setWriteError(null);
       const result = validateBackupDraft(intervalDraft, generationsDraft);
       if (!result.ok) {
         setErrors(result.errors);
@@ -267,7 +269,6 @@ export function useBackupSettings(port: BackupSettingsPort | undefined): UseBack
       setPendingShrink(null);
       writingRef.current = true;
       setWriting(true);
-      setWriteError(null);
       const versionAtRequest = draftVersionRef.current;
       let written: AppPrefsWriteResult;
       try {
