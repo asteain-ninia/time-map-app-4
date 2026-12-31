@@ -71,13 +71,8 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
       const undo = page.getByTestId('statusbar-undo');
       await expect(undo).toHaveText(/^元に戻せます: [^a-z]+（Ctrl\+Z）$/);
 
-      // 履歴が空になるまで取り消すと「不可」へ戻る。面を 1 つ描いて保存する手順は
-      // 「面の確定」と「素性の保存」で 2 手ぶん積むので、1 回では空にならない。
-      //
-      // 先に編集モードへ移るのは、**追加ツールを構えたままだと大域の Ctrl+Z が止まる**
-      // から（作図中はツール自身の Ctrl+Z が頂点の取り消しを持つので、AppShell が
-      // 大域のディスパッチャを suspend する = bughunt3 H2）。ここで移らないと押しても
-      // 何も起きず、テストは「取り消せない」ではなく「キーが届かない」で赤くなる。
+      // 履歴が空になるまで取り消すと「不可」へ戻る。面を 1 つ描いて保存すると 2 手ぶん積むので、1 回では空にならない。
+      // 追加のツールを選んだままだと全体の Ctrl+Z が止まるので、先に編集モードへ移る。
       await enterEditMode(page);
       await expect(async () => {
         await page.keyboard.press('Control+z');
@@ -139,8 +134,7 @@ test.describe('状態行の 5 枠と、アプリバーの素性（設計書 §C.
     const { app, page } = await launchApp({ extraEnv: { E2E_SAVE_AS_PATH: target } });
     try {
       await commitOneFace(page);
-      // **追加ツールを構えたままだと大域のショートカットが止まる**（作図中はツール自身が
-      // キーボードを持つ = bughunt3 H2）。Ctrl+S が届くように編集モードへ移る。
+      // 追加のツールを選んだままだと全体のショートカットが止まり、Ctrl+S が届かない。
       await enterEditMode(page);
       await expect(page.getByTestId('statusbar-last-saved')).toContainText('未保存');
       // 保存先が未確定のうちは自動保存も動けない（A4-a の静かな断り書き）。

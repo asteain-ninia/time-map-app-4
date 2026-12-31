@@ -1,24 +1,6 @@
-// P1 回帰ロック — ウィンドウ・リサイズ後にクリック座標がズレない behavioural E2E.
-//
-// ROOT (Codex #1 / 教訓 5.7 二重管理ではなく結線漏れ): the renderer VIEWPORT (CSS
-// width/height + dpr) was set ONCE at mount in `createAddHostPorts` and never
-// re-synced. After a window / layout resize the screen↔world transform AND every
-// hit-test still resolved against the STALE mount-time box, so a click at a known
-// screen position mapped to the WRONG world point (add / select 両経路の同根). The
-// fix installs a ResizeObserver (+ a window `resize` listener for a dpr change)
-// that re-syncs `renderer.setViewport(...)` to the LIVE canvas box and repaints,
-// keeping the transform/hit-test matched to the live canvas (単一真実源).
-//
-// This spec LOCKS the挙動 end to end through the REAL built composite:
-//   1. commit one 面 (face) centred in the map (the live add導線);
-//   2. enter 編集モード and real-click the map CENTRE → the face is selected
-//      (baseline: the centre maps to the face under the original viewport);
-//   3. RESIZE the Electron window to a markedly different size;
-//   4. real-click the map's NEW CENTRE → the face is STILL selected. The camera
-//      centre is preserved across a viewport resize, so the face centre stays under
-//      the surface centre — but ONLY if the renderer viewport tracked the resize.
-//      With the stale-viewport bug the new centre resolves to a different world
-//      point and the face is NOT selected, so this reddens on a re-regression.
+// ウィンドウの大きさを変えたあとも、クリックした位置が正しい世界座標になることを確かめる。カメラの中心は大きさを
+// 変えても保たれるので、描画の表示領域が追随していれば、地図の新しい中心をクリックしても同じ面が選ばれる。追随して
+// いなければ別の世界座標になり、選ばれない。
 
 import { test, expect, type Page } from '@playwright/test';
 

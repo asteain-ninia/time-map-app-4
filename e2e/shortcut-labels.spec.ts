@@ -20,11 +20,8 @@ test.describe('HB-2 — ショートカット表記がプラットフォーム�
   test('ファイル menu の保存アクセラレータが Windows で "Ctrl" を含み "Mod" を含まない', async () => {
     const { app, page } = await launchApp();
     try {
-      // Derive the EXPECTED modifier from an INDEPENDENT source — the Electron main
-      // process's process.platform — NOT from the renderer's own data-platform
-      // marker. Otherwise the test would be self-referential: a detectPlatform()
-      // bug that mis-classifies the OS would mis-render the label AND skew the
-      // expectation, and the regression would slip through (Codex HB-2 観点).
+      // 期待する修飾キーは、画面側の data-platform ではなく main の process.platform から決める。画面側から取ると、OS の
+      // 判定が間違っていても表示と期待が一緒にずれて通ってしまう。
       const osPlatform = await app.evaluate(() => process.platform);
       const expectedMod = osPlatform === 'darwin' ? '⌘' : 'Ctrl';
 

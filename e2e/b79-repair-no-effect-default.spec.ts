@@ -75,7 +75,7 @@ test.describe('B79 — 修復の板の既定に効かない方法を出さない
       await expect(page.getByTestId('repair-fix-0')).toContainText('そのまま残して読み込みます');
       await expect(page.getByTestId('repair-note-0')).toHaveCount(0);
 
-      // 何も触らずに押すと開く（以前は「解消できませんでした」の板が出直した）。
+      // 何も触らずに押すと開く。
       await page.getByTestId('repair-apply').click();
       expect(await loading).toBe('loaded');
       await expect(board).toBeHidden();

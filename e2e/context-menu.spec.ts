@@ -136,11 +136,8 @@ test.describe('fr96 — 右クリックメニューの本結線（動的項目 +
     }
   });
 
-  // Codex F1a 回帰ロック — メニュー表示中はグローバルショートカットが suspend される:
-  // 開いたメニューを貫通する Ctrl+Z は、凍結モデルが指す対象そのものを undo で消し得た
-  // (→ stale EditProperties)。suspend 後は Ctrl+Z が不発で、対象は生き残り、開いた
-  // メニューの EditProperties は正常に発火する（positive path）。Escape はメニューの
-  // capture 専有のまま（suspend と独立 — メニューを閉じるだけ、選択は消さない）。
+  // メニューを開いているあいだに Ctrl+Z が効くと、メニューの対象そのものが取り消しで消えることがある。Escape は
+  // メニューが受け、選択は外れない。
   test('メニュー表示中の Ctrl+Z は不発（suspend）— 対象は残り EditProperties が正常動作', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();

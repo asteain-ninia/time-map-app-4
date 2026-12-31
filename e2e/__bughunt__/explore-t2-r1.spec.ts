@@ -1,63 +1,8 @@
-// BUGHUNT T2 (explore-t2-r1) — e2e exploration (discovery-only). Drives the REAL
-// built Electron composite "like a user" through an operation plan deliberately
-// UNTOUCHED by explore-r1..r4 / explore2-r1..r4 / explore3-r1..r4.
+// 不具合を探す探索。深い入れ子の下位領域の分割、所属変更・結合とその取り消し・やり直し、所属の循環、密な場面での時刻の
+// 移動、保存の印を、画面の操作だけで通す。
 //
-// Prior rounds covered: deep nest (≤8), multi-hole exclave, reparent (leaf + hole),
-// knife split×5, chained merge, ~10s playback + step storm, 60-feature grid perf,
-// undo storm, save/load reachability. They asserted count metamorphics on SPLIT
-// (undo∘op / op∘逆op) but NOT on reparent or merge, and never:
-//   - drove a TIME SCRUB across a dense scene to gate diag-count / NaN coherence,
-//   - attempted a reparent CYCLE (self / descendant as parent → must be rejected:
-//     forest must stay a TREE, no cycle),
-//   - knifed a feature that is itself a deeply-NESTED CHILD (split inside hierarchy),
-//   - exercised merge→undo→redo (op∘逆op on MERGE),
-//   - exercised reparent→undo→redo (op∘逆op on REPARENT),
-//   - probed save→load IDENTITY via the dirty-flag transition (save clears あり→なし).
-//
-// THIS round (t2-r1) pushes those NEW导线:
-//
-//   A. DEEP NESTED CHAIN (depth 5) then KNIFE-SPLIT A NESTED MIDDLE CHILD (not a
-//      root) — a split applied to a feature that has both an ancestor AND a
-//      descendant. Gate: +1 feature; coords finite; list==diag-at-time; selection
-//      valid; anchor rows ascending. Then UNDO (−1) and REDO (+1) — split
-//      metamorphic re-confirmed on a NESTED owner.
-//
-//   B. REPARENT a nested child to a different ancestor, then UNDO and REDO —
-//      op∘逆op identity on REPARENT (count returns to the corresponding state; selection valid).
-//
-//   C. REPARENT CYCLE PROBE: arm reparent, pick a PARENT node as target, then click
-//      its OWN DESCENDANT as the new parent. A tree must reject this (confirm
-//      disabled OR a message). If confirm becomes enabled AND firing it does not
-//      surface a guard, that is a cycle-introduction bug → finding. Gate: count
-//      unchanged; no console.error; structure still a forest (list==diag).
-//
-//   D. MERGE two sibling slivers, then UNDO and REDO — op∘逆op identity on MERGE.
-//
-//   E. TIME SCRUB across a dense scene: place a small grid, then drag the timeline
-//      slider / step across many positions and gate at EACH stop: timeline-current
-//      finite & non-NaN; diagnostics-feature-count finite & ≥0 & monotone-sane;
-//      camera coords finite; selection valid; no console.error.
-//
-//   F. SAVE→LOAD IDENTITY PROBE (no native dialog): make the project dirty, read
-//      diagnostics-unsaved==あり, invoke ファイル→保存 reachability, and confirm the
-//      dirty flag + feature parity stay coherent (the round-trip seam fires without
-//      a console.error / NaN).
-//
-// STRICT GATE: any console.error, React warning, unhandled rejection, or
-// NaN/Infinity in the live data-* hooks / readouts is recorded as a finding (the
-// test does NOT crash on them). Anomalies surface via console.log("BUGHUNT:...")
-// and a final BUGHUNT_SUMMARY JSON line. Each step screenshots into
-// screenshots/__bughunt__/t2-1-*.png (read back for visual anomaly判定).
-//
-// INVARIANTS gated after each op (recorded, not crashed):
-//   - 座標に NaN/Infinity 無し (data-pan-x/y, data-zoom; active-vertex)
-//   - 選択が常に有効 (active-feature id: no NaN/undefined/null)
-//   - 階層森: 地物一覧(@currentTime) coherent with 診断 feature-count(@currentTime)
-//   - 錨列の昇順・非重複 (anchor rows time-sorted, non-overlapping, NaN-free)
-//   - knife split: +1; merge: -1; reparent: first child creates a direct domain; undo∘op back; op∘逆op restore
-//   - time scrub: timeline-current monotone-sane & finite; diag-count finite ≥0
-//   - reparent cycle: rejected (tree stays acyclic)
-//   - save: dirty flag transition coherent (no native dialog)
+// console.error・React の警告・未処理の拒否・NaN/Infinity などの異常は `record` で書き留めて続け、最後に
+// BUGHUNT_SUMMARY の 1 行にまとめる。
 
 import { resolve } from 'node:path';
 
@@ -106,21 +51,14 @@ async function activeFeature(page: Page): Promise<string> {
   return t;
 }
 
-// U30 MergeOptionsDialog (FR-52): clicking merge-confirm no longer merges directly —
-// it opens the parent/property options dialog. The seeded defaults (親なし + inherit
-// first) reproduce the prior hardcoded merge, so a plain 確定 (merge-options-confirm)
-// runs the merge. These probes WANT the merge to happen (they assert the count drops
-// and undo/redo the merge op), so we CONFIRM. Returns true iff the dialog was present
-// and confirmed. Without this the dialog's input-blocking backdrop stays up and every
-// later click (undo target, next tool) is swallowed by the backdrop.
+// 結合のボタンは、上位領域と属性を選ぶダイアログを開く。初期値のまま確定する。確定しないと背面の覆いが残り、
+// 以降のクリックを全部受け取ってしまう。
 async function confirmMergeOptions(page: Page): Promise<boolean> {
   const dialog = page.getByTestId('merge-options-dialog');
   await expect(dialog).toBeVisible();
   const confirm = page.getByTestId('merge-options-confirm');
   await expect(confirm).toBeEnabled({ timeout: 30_000 });
   await confirm.click();
-  // **増分 7**: ［所属を変更］は 3 択の板を開く。地図で拾った上位領域は
-  // 「既存から選ぶ」枝の初期値なので、そのまま確定すれば従来と同じ結果になる。
   await confirmReparentDialogIfOpen(page);
   await expect(dialog).toHaveCount(0, { timeout: 60_000 });
   return true;
@@ -140,29 +78,23 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const unsaved0 = await diagUnsaved(page);
       if (unsaved0 !== 'なし') record('boot-dirty', `boot unsaved=${unsaved0} (expected なし)`);
 
-      // =====================================================================
-      // A. DEEP NESTED CHAIN (depth 5), then KNIFE A NESTED MIDDLE CHILD.
-      // =====================================================================
+      // A. 5 段の入れ子を作り、途中の段を分割する。
       const c0 = await checkParity(page, 'before-nest');
       const b = await readSceneBox(inputLayer);
       const cx = b.x + b.width / 2;
       const DEPTH = 5;
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に約 74px 縮んだ（オプションバー
-      // 40px ＋ 状態行 22→28px ＋ アプリバーの折り返し）。half=230 の巣は上下 2 隅とも
-      // 地図の外へ出てクリックが落ち、深さ 0 で止まっていた。**要求した大きさをその箱で
-      // 成り立つ最大値まで落とし、中心も placeSquareScene に解かせる**（入れ子の深さと
-      // 0.74 倍の縮み方＝位相はそのまま）。
+      // 固定の大きさでは角が地図の外へ出てクリックが落ちるので、地図に収まる最大まで縮める。入れ子の深さと 0.74 倍の
+      // 縮み方は変えない。
       const nestHalf = fitHalf(b, 230, { avoidTopChrome: false, min: 100, name: 't2-nest' });
       const nest = placeSquareScene(b, {
         fx: 0.5,
         fy: 0.5,
         half: nestHalf,
-        avoidTopChrome: false, // 入れ子を積むのは純粋な追加モード（上部ガイドは出ない）
+        avoidTopChrome: false, // 入れ子を積むのは追加だけ
         name: 't2-nest',
       });
-      // 入れ子の図形は中央、世界の範囲も中央にあり、左右に残るレーンの幅は同じ。ここに収まる half
-      // なら入れ子の図形と重ならず、日付変更線もまたがない（またぐと反対の端の図形と世界座標で
-      // 重なって conflict になる）。
+      // 入れ子の図形の左右に残る幅。ここに収まる half なら入れ子と重ならず、日付変更線もまたがない（またぐと反対の端の
+      // 図形と世界座標で重なる）。
       const laneRoom = Math.floor(
         (nest.cx - nestHalf - 20 - (worldBand(b).left + SCENE_MARGIN)) / 2,
       );
@@ -191,8 +123,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-nest');
 
-      // Knife a MIDDLE child: pick a mid-level half so the cut owner has both an
-      // ancestor and descendants. Use level index 2 (3rd ring) if reached >= 4.
+      // 上位領域と下位領域の両方を持つ段を選ぶ。
       if (reached >= 4) {
         const midHalf = halves[2] ?? 120;
         const reach = midHalf + 40;
@@ -202,8 +133,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
           await page.getByTestId('knife-tool').waitFor({ state: 'attached', timeout: 4000 }).catch(() => {
             record('knife-chrome-missing', 'knife-tool chrome did not mount (nested split)');
           });
-          // Click a point inside the mid ring but OUTSIDE the deeper child so the
-          // owner under the pointer is the middle child, then pierce it.
+          // 途中の段の内側で、さらに下の段の外側をクリックすると、途中の段が対象になる。
           const px = nest.cx + Math.round((midHalf + (halves[3] ?? midHalf * 0.74)) / 2);
           const r = await knifeSplitVertical(page, px, nest.cy, reach, 'nested-split');
           await shot(page, 'nested-split');
@@ -224,14 +154,8 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         record('nest-too-shallow', `reached depth ${reached} (<4); skipping nested-child knife`);
       }
 
-      // =====================================================================
-      // B. REPARENT a nested child elsewhere, then UNDO + REDO (op∘逆op).
-      //    Build a separate small parent + child far from the nest cluster.
-      // =====================================================================
-      // UI 再設計 増分 1: 固定の (cx-300, cy+250) では下辺がツールの帯に乗り、左端が
-      // 日付変更線の外へ出て中央の巣と world 座標で重なっていた。**巣の左に残るレーン**へ
-      // 箱から解いて置き直す（巣とは別の部分木＝離れている、という位相はそのまま）。
-      // fx: 0 は「成り立ういちばん左」— placeSquareScene が世界の帯と余白で受け止める。
+      // B. 入れ子とは離れた所に別の親子を作り、下位領域を入れ子の側へ移して、取り消しとやり直しをする。入れ子の左に
+      // 残る幅へ置く。
       const rpHalf = Math.min(
         fitHalf(b, 150, { avoidTopChrome: false, min: 50, name: 't2-rp-parent' }),
         laneRoom,
@@ -263,12 +187,12 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
 
       if (rpChild === 'committed' && (await armEditTool(page, 'reparent'))) {
         await setExplorationDepth(page, DEPTH - 1);
-        await page.mouse.click(rpChildPt[0], rpChildPt[1]); // target = child
+        await page.mouse.click(rpChildPt[0], rpChildPt[1]); // 対象 = 下位領域
         await page.waitForTimeout(90);
         const tgt = ((await page.getByTestId('reparent-target').textContent().catch(() => '')) ?? '').trim();
         if (tgt === '') record('reparent-no-target', 'reparent-target empty after clicking child');
         else if (/NaN|Infinity|undefined|null/.test(tgt)) record('reparent-target-malformed', `target="${tgt}"`);
-        // New parent = nest cluster centre (different subtree).
+        // 新しい上位領域 = 入れ子の真ん中
         await page.mouse.click(nest.cx, nest.cy);
         await page.waitForTimeout(120);
         const par = ((await page.getByTestId('reparent-parent').textContent().catch(() => '')) ?? '').trim();
@@ -283,7 +207,6 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
           const committed = await commitExplorationReparent(page, record);
           expect(committed, 'reparent must actually commit before undo').toBe(true);
           const afterReparent = await checkParity(page, 'after-reparent');
-          // 受け手には直轄領が 1 件できる。渡した側は直轄領だけになって 1 枚の面に見えるので、1 件減る。
           expect(afterReparent, 'reparent-count: receiver gains a direct domain, source becomes one face').toBe(beforeReparent);
           await shot(page, 'reparented');
           await stepExplorationHistory(page, 'undo', COMMAND_LABEL_TEXT.affiliation);
@@ -293,19 +216,14 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         }
       }
 
-      // =====================================================================
-      // C. REPARENT CYCLE PROBE — target a parent, then click its OWN descendant
-      //    as the new parent. A tree MUST reject (confirm disabled or message).
-      // =====================================================================
+      // C. 自分の下位領域を新しい上位領域に選ぶと、拒否される。
       const beforeCycle = await checkParity(page, 'before-cycle');
       if (reached >= 3 && (await armEditTool(page, 'reparent'))) {
-        // 最上位の国だけを描いて、外側の輪を対象に選ぶ。
         await setExplorationDepth(page, 0);
         const outerHalf = halves[0] ?? nestHalf;
         const outerEdgeX = nest.cx + Math.round((outerHalf + (halves[1] ?? outerHalf * 0.74)) / 2);
         await page.mouse.click(outerEdgeX, nest.cy);
         await expect(page.getByTestId('reparent-target')).toHaveText(nestIds[0]!);
-        // いちばん深い国を描いてから、それを新しい上位領域に選ぶ。
         await setExplorationDepth(page, DEPTH - 1);
         await page.mouse.click(nest.cx, nest.cy);
         await expect(page.getByTestId('reparent-parent')).toHaveText(nestIds.at(-1)!);
@@ -322,14 +240,8 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         expect(await checkParity(page, 'after-cycle-attempt')).toBe(beforeCycle);
       }
 
-      // =====================================================================
-      // D. MERGE two sibling slivers, then UNDO + REDO (op∘逆op on MERGE).
-      //    Build a base face, knife it once, then merge the two halves back.
-      // =====================================================================
-      // UI 再設計 増分 1: 固定の (cx+320, cy+250) では左下の隅がツールの帯に乗って
-      // クリックが落ちていた。**巣の右に残るレーン**へ箱から解いて置き直す。縦に貫く
-      // 切り線の両端も placeSquareScene に一緒に解かせる（1 回割って結合する、という
-      // 位相はそのまま）。fx: 1 は「成り立ういちばん右」。
+      // D. 1 つの面を 2 つに切り、結合して戻し、取り消しとやり直しをする。入れ子の右に残る幅へ置き、縦に貫く切り線の
+      // 両端も地図に収める。
       const mHalf = Math.min(
         fitHalf(b, 95, { avoidTopChrome: true, pierceExtra: 45, min: 40, name: 't2-merge-base' }),
         laneRoom,
@@ -340,19 +252,18 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         fy: 0.6,
         half: mHalf,
         pierce: mReach,
-        avoidTopChrome: true, // ナイフ／結合のガイドがこの場面の上に出る
+        avoidTopChrome: true,
         name: 't2-merge-base',
       });
       const mx = mScene.cx;
       const my = mScene.cy;
-      // 結合で左右の半分を選ぶクリックは、割れた辺の左右に half の半分ほど入った点。
+      // 切った線の左右で、half の半分ほど入った点をクリックする。
       const mPick = Math.max(6, Math.round(mHalf * 0.42));
       const mBase = await tryCommitSquareFace(page, record, mx, my, mHalf, { name: 't2-merge-base' });
       if (mBase === 'conflict') await page.getByTestId('conflict-cancel').click().catch(() => undefined);
       expect(mBase, 'merge base must commit').toBe('committed');
       await shot(page, 'merge-base');
       if (mBase === 'committed') {
-        // One split → two halves.
         let splitOk = false;
         if (await armEditTool(page, 'knife')) {
           const r = await knifeSplitVertical(page, mx, my, mReach, 't2-merge-half');
@@ -391,10 +302,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       }
       await checkCamera(page, 'after-merge-phase');
 
-      // =====================================================================
-      // E. DENSE TIME SCRUB — small grid, then step time across many stops and
-      //    gate finiteness + diag-count sanity at each.
-      // =====================================================================
+      // E. 小さな格子を並べて、時刻を何度も動かす。
       const HALF = 14;
       const STEP = 46;
       const COLS = 6;
@@ -435,8 +343,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
           const y = parseYear(t);
           if (Number.isFinite(y)) timeSeen.push(y);
           await checkCamera(page, `scrub-fwd-${i}`);
-          // Sample diag count at a few stops (each opens/closes the panel → costly,
-          // so only every 4th stop).
+          // 診断のパネルを開け閉めするので、4 回に 1 回だけ見る。
           if (i % 4 === 0) {
             const dc = await diagFeatureCount(page);
             if (!Number.isFinite(dc) || dc < 0) record('scrub-diag-bad', `fwd ${i}: diag-count=${dc}`);
@@ -451,7 +358,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
           if (/NaN|Infinity|undefined/.test(t)) record('timeline-step-malformed', `back ${i} current="${t}"`);
           if (i % 6 === 0) await checkCamera(page, `scrub-back-${i}`);
         }
-        // Forward stepping should be non-decreasing in time (clamps allowed).
+        // 進めているあいだ、年は減らない（端で止まるのは可）。
         let regressions = 0;
         for (let i = 1; i < timeSeen.length; i += 1) {
           const prev = timeSeen[i - 1];
@@ -468,9 +375,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-scrub');
 
-      // =====================================================================
-      // F. SAVE DIRTY-FLAG ROUND-TRIP (no native dialog).
-      // =====================================================================
+      // F. 保存の印（ネイティブのダイアログは開かない）。
       const unsavedNow = await diagUnsaved(page);
       if (unsavedNow !== 'あり') record('expected-dirty', `after edits unsaved="${unsavedNow}" (expected あり)`);
       await returnToViewMode(page);
@@ -490,10 +395,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
     }
   });
 
-  // ISOLATION PROBE: confirm/refute the merge-redo & reparent metamorphic signals
-  // WITHOUT any menu navigation between ops (the diagnostics panel + menu toggles
-  // in the main run could confound history focus). Uses ONLY the live history hooks
-  // (app-can-undo / app-can-redo) and the sidebar feature-list count.
+  // 結合と所属変更の取り消し・やり直しを、途中でメニューや診断のパネルを開かずに確かめる。
   test('explore-t2-r1-iso: merge op∘逆op and reparent op∘逆op using only live history hooks (no menu nav between ops)', async () => {
     test.setTimeout(600_000);
     const { app, page } = await launchApp();
@@ -514,11 +416,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const canRedo = page.getByTestId('app-can-redo');
       const r = async (): Promise<string> => ((await canRedo.textContent()) ?? '').trim();
 
-      // --- MERGE op∘逆op, hook-only -----------------------------------------
-      // UI 再設計 増分 1: シェルに行が増えて地図セルが縦に約 74px 縮んだ。固定の
-      // half=100 / reach=145 では **縦に貫く切り線の下端**が地図に浮くツールの帯に乗って
-      // 飲まれ、分割が成立しなかった。要求した大きさをその箱で成り立つ最大値まで落とし、
-      // 中心と切り線の両端を placeSquareScene に解かせる（割って結合する位相は不変）。
+      // 結合。縦に貫く切り線の下端まで地図に収まるように、大きさを縮める。
       const mHalf = fitHalf(b, 100, {
         avoidTopChrome: true,
         pierceExtra: 45,
@@ -560,8 +458,6 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
           if ((await mc.isVisible().catch(() => false)) && (await mc.isEnabled().catch(() => false))) {
             await mc.click().catch(() => undefined);
             await page.waitForTimeout(220);
-            // FR-52: merge-confirm opens the options dialog; 確定 with the seeded
-            // defaults runs the merge (this probe undo/redoes the merge op below).
             await confirmMergeOptions(page);
             await clearStuckModals(page, 'iso-after-merge');
             const afterMerge = await listCount();
@@ -579,13 +475,8 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         }
       }
 
-      // --- REPARENT op∘逆op, hook-only --------------------------------------
-      // Build a fresh parent + child away from the merge cluster.
-      // UI 再設計 増分 1: 固定の cx±330 では **左右どちらの親も日付変更線をまたぎ**、
-      // 反対側どうしが world 座標で重なって 2 つ目の親が conflict で止まっていた
-      // （その開いたままのモーダルが次の追加を飲み、テストが落ちていた）。
-      // 中央の base の左右に残るレーンへ、世界の帯の内側で置き直す。
-      // fx: 0 / 1 は「成り立ういちばん左／右」— 帯と余白は placeSquareScene が見る。
+      // 所属変更。左右の面が日付変更線をまたぐと、反対の端の面と世界座標で重なって確定が止まるので、真ん中の面の左右に
+      // 残る幅へ、世界の範囲の内側で置く。
       const laneRoom = Math.floor(
         (mx - mHalf - 20 - (worldBand(b).left + SCENE_MARGIN)) / 2,
       );
@@ -604,11 +495,10 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const pcy = pScene.cy;
       const pChildHalf = Math.max(12, Math.round((34 * pHalf) / 130));
       const par = await commitExplorationFace(page, rec, pcx, pcy, pHalf, { name: 'iso-rp-parent' });
-      // 右の親を作る前に左の確定IDを控える（第75）。保存完了を待つ共通台本を使う。
+      // 右の面を作ると選択が移るので、左の面の id を先に控える。
       const leftParentId = par === 'committed' ? await activeFeature(page) : '';
       if (par === 'committed') expect(leftParentId).not.toBe('');
-      // A SECOND independent parent to receive the child (sibling subtree, not a
-      // descendant — a clean legal reparent that creates the receiver's direct domain).
+      // 下位領域を受け取る、もう 1 つの独立した面。
       const qScene = placeSquareScene(b, {
         fx: 1,
         fy: 0.35,
@@ -643,10 +533,10 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         const beforeRp = await listCount();
         if (await armEditTool(page, 'reparent')) {
           await setExplorationDepth(page, 1);
-          await page.mouse.click(pcx, pcy); // target = child (sits at parent centre)
+          await page.mouse.click(pcx, pcy); // 対象 = 下位領域
           await page.waitForTimeout(90);
           const tgt = ((await page.getByTestId('reparent-target').textContent().catch(() => '')) ?? '').trim();
-          await page.mouse.click(qcx, qcy); // new parent = the SECOND parent (sibling subtree)
+          await page.mouse.click(qcx, qcy); // 新しい上位領域 = もう 1 つの面
           await page.waitForTimeout(120);
           const np = ((await page.getByTestId('reparent-parent').textContent().catch(() => '')) ?? '').trim();
           const confirm = page.getByTestId('reparent-confirm');
@@ -658,7 +548,6 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
           if (enabled) {
             expect(await commitExplorationReparent(page, rec), 'iso reparent committed').toBe(true);
             const afterRp = await listCount();
-            // 受け手に直轄領が 1 件でき、渡した側は 1 枚の面に見えるので 1 件減る。
             expect(afterRp, 'iso reparent: receiver gains a direct domain, source becomes one face').toBe(beforeRp);
             await stepExplorationHistory(page, 'undo', COMMAND_LABEL_TEXT.affiliation);
             expect(await listedFeatureCount(page), 'iso-reparent-undo').toBe(beforeRp);
@@ -679,11 +568,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
     }
   });
 
-  // FOCUSED PROBE: does opening/closing a read-only help modal (diagnostics) or a
-  // menu BETWEEN an undo and a redo destroy the redo stack? In the main run, a
-  // checkParity (which opens diagnostics) sat between undo and redo and the redo
-  // failed to reapply; the iso probe (no menu between) redid fine. This pins the
-  // cause: commit→undo→[open+close diagnostics]→redo, asserting redo still works.
+  // 取り消しとやり直しのあいだに、見るだけの診断のパネルを開いて閉じても、やり直しが残る。
   test('explore-t2-r1-modal-redo: a read-only diagnostics modal between undo and redo must NOT clear the redo stack', async () => {
     test.setTimeout(300_000);
     const { app, page } = await launchApp();
@@ -705,21 +590,19 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         return listedFeatureCount(page);
       };
 
-      // Commit two faces so we have undoable history.
       await tryCommitSquareFace(page, record, cx - 120, cy, 60, { name: 'mr-a' });
       await tryCommitSquareFace(page, record, cx + 120, cy, 60, { name: 'mr-b' });
       const afterCommits = await count();
       rec('mr-after-commits', `count=${afterCommits}`);
 
       await armEditTool(page, 'select');
-      await page.keyboard.press('Control+z'); // undo the 2nd commit
+      await page.keyboard.press('Control+z');
       await page.waitForTimeout(200);
       const afterUndo = await listedFeatureCount(page);
       const redoBeforeModal = await r();
       rec('mr-after-undo', `count=${afterUndo} canRedo=${redoBeforeModal}`);
       expect(redoBeforeModal).toBe('1');
 
-      // Open + close the read-only diagnostics modal (a pure viewer — must not touch history).
       if (await clickMenuCommand(page, 'help', 'help.diagnostics')) {
         await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
         await page.getByTestId('diagnostics-panel-close').click().catch(() => undefined);
@@ -729,7 +612,6 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       rec('mr-after-modal', `canRedo after open/close diagnostics=${redoAfterModal}`);
       expect(redoAfterModal, 'mr-modal-cleared-redo').toBe('1');
 
-      // Now attempt redo via Ctrl+Y (re-arm select first, mirroring the main run).
       await armEditTool(page, 'select');
       await page.keyboard.press('Control+y');
       await page.waitForTimeout(200);
@@ -744,11 +626,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
     }
   });
 
-  // FOCUSED PROBE: nested-child add. The exclave/reparent paths hit a conflict modal
-  // when adding a child face. Determine deterministically: does adding a child that
-  // is STRICTLY INSET inside its chosen parent (clearly contained, non-coincident)
-  // commit cleanly, or does it surface a conflict modal? A clean containment add is a
-  // core authoring导线; a spurious conflict would be a usability bug.
+  // 上位領域の内側に収まる下位領域を足しても、重なりの解決のダイアログは出ない。
   test('explore-t2-r1-nested-add: a strictly-inset child face inside its chosen parent should commit without a conflict modal', async () => {
     test.setTimeout(300_000);
     const { app, page } = await launchApp();
@@ -761,9 +639,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       expect(box).not.toBeNull();
       const b = box!;
 
-      // Big parent. UI 再設計 増分 1: 地図セルが縦に縮み、half=180 では下の 2 隅がツールバーに
-      // 重なり、親そのものが確定しなくなっていた。領域から算出した大きさに縮小する（子は同じ比で
-      // 縮めるので「親の内側にきちんと収まる子」という位置関係は不変）。
+      // 大きさは地図に収まる値まで縮め、内側の面も同じ比で縮める。
       const naHalf = fitHalf(b, 180, { avoidTopChrome: false, min: 80, name: 'na-parent' });
       const naScene = placeSquareScene(b, {
         fx: 0.5,
@@ -776,8 +652,6 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
       const parent = await tryCommitSquareFace(page, record, naScene.cx, naScene.cy, naHalf, { name: 'na-parent' });
       rec('na-parent', `parent outcome=${parent}`);
 
-      // Child strictly INSET (half=50, well inside the 180 parent), choosing the
-      // parent via the add-parent select.
       await armAddAreaTool(page);
       await placeVertices(page, squareCorners(naScene.cx, naScene.cy, naChildHalf));
       const complete = page.getByTestId('add-complete');
@@ -787,7 +661,7 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         rec('na-child-rejected', `inset child rejected before save: ${m}`);
         await page.getByTestId('add-rejected-dismiss').click().catch(() => undefined);
       } else {
-        // Choose the parent (last non-root option).
+        // 最後の候補を選ぶ。
         const sel = page.getByTestId('add-parent');
         if ((await sel.count()) > 0) {
           const vals = await sel.locator('option').evaluateAll((els) =>
@@ -804,7 +678,6 @@ test.describe('BUGHUNT T2-R1 — nested-child knife + undo/redo / reparent op∘
         await page.waitForTimeout(220);
         const conflict = (await page.getByTestId('conflict-modal-root').count()) > 0;
         if (conflict) {
-          // Capture the conflict modal's text for diagnosis.
           const txt = ((await page.getByTestId('conflict-modal-root').textContent().catch(() => '')) ?? '').trim();
           rec('na-child-conflict', `strictly-inset child add surfaced conflict modal: "${txt.slice(0, 240)}"`);
           await page.getByTestId('conflict-cancel').click().catch(() => undefined);

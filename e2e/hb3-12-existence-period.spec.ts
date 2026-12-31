@@ -163,10 +163,7 @@ test.describe('HB3-12 — 地物の存続期間編集: 開始年を未来へ動�
     }
   });
 
-  // F2 (FR-70 Codex 敵対レビュー, HIGH — 存続期間データ保護): a 継続中 (open-ended, end=null)
-  // anchor must NOT show a fabricated concrete end, and an untouched field must NOT close
-  // it. A concrete end lands ONLY via the explicit「終了を指定」step; 継続中にする reopens
-  // it. This drives the WHOLE flow on real hardware through the store swap.
+  // 終わりの無い歴史の錨に、作り物の終わりの日付を見せない。触っていない欄が期間を閉じることもない。
   test('F2: 開放端(継続中)は偽の日付を出さず、明示「終了を指定」でのみ閉じ、継続中にするで開き直せる', async () => {
     test.setTimeout(120_000);
     const { app, page } = await launchApp();

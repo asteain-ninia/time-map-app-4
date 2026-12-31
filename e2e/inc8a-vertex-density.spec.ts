@@ -1,16 +1,8 @@
-// 増分 8A — 実データ密度で頂点を狙える（設計書 §E.1 V9 / 実装計画 §8 の 8A）。
+// 頂点が密な所で、狙った頂点を選べることを確かめる。合成データの検査はいつでも走り、実データの検査は複写元が
+// 無ければ skip する。
 //
-// 完了の定義（実装計画 8A）をこの spec で見る:
-//   1. バアカ（601 頂点）と領域01（2,230 頂点）の両方で、狙った頂点を掴める（実データの複写を
-//      投入口で読む。実データが無い環境では skip）。
-//   2. 全体表示のまま領域01 を選ぶと、印は出ないが理由と［拡大］が出る。［拡大］で出る。
-//   3. 候補一覧は K-2 の機械検査を通る（`inc5-shell.spec.ts` の台帳 #12 の走査）。
-//   4. 矩形選択の枠が描かれる／辺の中点のクリックで頂点が増える（取り消しで戻る）。
-//
-// 合成データの検査（いつでも走る）で 2〜4 の仕組みを固定し、実データの検査で 1・2 を見る。
-//
-// ⚠️ 実データの正準ファイルはアプリで開かない（教訓 5.48）。一時ディレクトリへ複写して開き、
-// 最後に正準ファイルのサイズと更新時刻が動いていないことを確かめる。
+// ⚠️ 実データの正本はアプリで開かない（教訓 5.48）。一時ディレクトリへ複写して開き、最後に正本のサイズと更新時刻が
+// 動いていないことを確かめる。
 
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -43,24 +35,15 @@ import {
 import { canonicalPath, REAL_DATA_FILE } from './real-data-file';
 import { primitiveCounts } from './map-observations';
 
-// ---------------------------------------------------------------------------
-// 観測の小道具
-// ---------------------------------------------------------------------------
-
 const key = (p: WorldPos): string => `${p.lon.toFixed(9)},${p.lat.toFixed(9)}`;
 
 /**
- * **狙った頂点を掴めるか**を見る（V9 の本体）。照合は **頂点の id** で行う（手直し・GPT #3。
- * 小数 2 桁の座標文字列では、丸めると同じになる隣の頂点を見分けられない）。
+ * 狙った頂点を掴めるかを見る。座標を丸めて比べると隣の頂点と見分けられないので、頂点の id で照合する。
  *
- * 1. `target` の位置をクリックする。候補一覧が出たら、**いま選んでいる地物の行のうち
- *    いちばん近いもの以外**（＝ 素の当たり判定なら掴まれない頂点）を選ぶ。出なければ
- *    クリックで選ばれた頂点が狙いで、それが `target` の座標の頂点であることを確かめる。
- * 2. 同じ位置を押して `direction` へ少し（6px）動かす。ドラッグ中に動いた印がちょうど 1 つで
- *    あることを見てから離し、**確定したデータで、位置が変わった（または吸着で共有へ
- *    付け替えられた）頂点がちょうど狙いの id 1 つだけ**であることを確かめる。
- *
- * 一時ファイルの上の確定なので、正準ファイルには触れない。
+ * 1. `target` の位置をクリックする。候補一覧が出たら、いま選んでいる地物の行のうち、いちばん近いもの以外
+ *    （クリックだけでは掴まれない頂点）を選ぶ。出なければ、選ばれた頂点が `target` の座標にあることを確かめる。
+ * 2. 同じ位置を押して `direction` へ 6px 動かす。動いた印がちょうど 1 つであることを見てから離し、確定した
+ *    データで、位置が変わった（または吸着で共有へ付け替えられた）頂点が狙いの id だけであることを確かめる。
  */
 async function grabTargetedVertex(
   page: Page,
@@ -89,7 +72,6 @@ async function grabTargetedVertex(
   } else {
     await expect(page.getByTestId('app-active-vertex')).toHaveText(/\S/);
     expectedId = ((await page.getByTestId('app-active-vertex').textContent()) ?? '').trim();
-    // 一覧が出ないなら、クリックで選ばれた頂点が `target` そのものでなければならない。
     const p = (await committedVertices(page, featureId)).get(expectedId);
     expect(p, 'クリックで選ばれた頂点が、選んでいる地物に無い').toBeDefined();
     expect(key(p!)).toBe(key(target));
@@ -107,8 +89,7 @@ async function grabTargetedVertex(
   const vx = centre.x - at.x;
   const vy = centre.y - at.y;
   const len = Math.hypot(vx, vy);
-  // 押す所が印の重心そのもの（小さな四角の真ん中）なら向きが決まらないので、右下へ動かす
-  // （動かさずに離すと確定しない）。
+  // 押す所が印の重心そのもの（小さな四角の真ん中）なら向きが決まらないので、右下へ動かす。
   const [ux, uy] = len < 1 ? [Math.SQRT1_2, Math.SQRT1_2] : [vx / len, vy / len];
   const sign = direction === 'inward' ? 1 : -1;
   const dx = sign * 6 * ux;
@@ -118,7 +99,6 @@ async function grabTargetedVertex(
   await page.mouse.down();
   await page.mouse.move(at.x + dx / 2, at.y + dy / 2);
   await page.mouse.move(at.x + dx, at.y + dy);
-  // 引いている間に動いた印は、狙いの頂点ただ 1 つ。
   await expect
     .poll(async () => {
       const during = new Set((await vertexHandlePositions(page)).map(key));
@@ -126,8 +106,7 @@ async function grabTargetedVertex(
     })
     .toEqual([key(committedBefore.get(expectedId)!)]);
   await page.mouse.up();
-  // 離したら、確定したデータを id で照合する。変わったのは目的の頂点ただ 1 つ。頂点が密な所では 6px で隣の
-  // 辺を越えて輪郭が交わることがあり、そのときは拒否される（FR-32）。何も変わらない。
+  // 頂点が密な所では、6px で隣の辺を越えて輪郭が交わることがあり、そのときは拒否されて何も変わらない。
   const refused = page.getByTestId('statusbar-result').filter({ hasText: RING_BREAK_PHRASE_TEXT.selfCross });
   await expect
     .poll(async () => {
@@ -138,7 +117,7 @@ async function grabTargetedVertex(
   return { usedList };
 }
 
-/** 頂点の印のうち、地図の真ん中寄りにあるもの（端の帯・ズームの部品に当たらない所）。 */
+/** 頂点の印のうち、地図の真ん中寄りにあるもの（端の部品に当たらない所）。 */
 async function handleNearMapCentre(page: Page): Promise<WorldPos> {
   const handles = await vertexHandlePositions(page);
   const box = (await page.getByTestId('map-input-layer').boundingBox())!;
@@ -171,10 +150,6 @@ async function setVertexMarkerCap(page: Page, cap: number): Promise<void> {
   await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
 }
 
-// ---------------------------------------------------------------------------
-// 合成データ（いつでも走る）
-// ---------------------------------------------------------------------------
-
 test.describe('増分 8A — 頂点の候補一覧・理由と［拡大］・矩形の枠・辺の中点', () => {
   test('候補一覧の行は「頂点 #…（座標）」で、選んだ頂点が次のドラッグで掴まれる', async () => {
     const { app, page } = await launchApp();
@@ -186,7 +161,6 @@ test.describe('増分 8A — 頂点の候補一覧・理由と［拡大］・矩
       await expect(rows.first().locator('.vertex-candidates__name')).toHaveText(
         /^頂点 #syn-0000-v\d（\d+\.\d\d°[NS] \d+\.\d\d°[EW]）$/,
       );
-      // 一覧を閉じてから、同じ所で「狙って掴む」を通す。
       await page.keyboard.press('Escape');
       const handles = await vertexHandlePositions(page);
       const centre = {
@@ -222,7 +196,7 @@ test.describe('増分 8A — 頂点の候補一覧・理由と［拡大］・矩
       await commitOneFace(page);
       await armVertexTool(page);
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(4);
-      // 上限を 3 にすると、4 隅が全部見えている全体表示では印が出ない。
+      // 上限を 3 にすると、4 隅が全部見える全体表示では印が出ない。
       await setVertexMarkerCap(page, 3);
       try {
         const next = page.getByTestId('option-bar-next-step');
@@ -231,10 +205,9 @@ test.describe('増分 8A — 頂点の候補一覧・理由と［拡大］・矩
         const zoom = page.getByTestId('option-bar-next-action-handle-cap-zoom');
         await expect(zoom).toHaveText('拡大');
         await zoom.click();
-        // 印が出て（0 個ではない）、理由は消える。
         await expect.poll(async () => (await vertexHandlePositions(page)).length).toBeGreaterThan(0);
         await expect(next).not.toContainText('上限 3');
-        // 読むだけ（鍵を閉じた）ときは印をもともと描かないので、理由も出さない。
+        // 鍵が閉じているときは印をもともと描かないので、理由も出さない。
         await page.getByTestId('map-fit-all').click();
         await expect(next).toContainText('上限 3');
         await page.getByTestId('mode-view').click();
@@ -254,7 +227,6 @@ test.describe('増分 8A — 頂点の候補一覧・理由と［拡大］・矩
       await armVertexTool(page);
       const [lx, ty] = corners[0]!; // 左上の隅
       const base = (await primitiveCounts(page)).dashedLine;
-      // 隅の外側（左上へ 30px）から、隅を囲むように右下へ引く。
       await page.mouse.move(lx - 30, ty - 30);
       await page.mouse.down();
       await page.mouse.move(lx - 10, ty - 10);
@@ -280,11 +252,8 @@ test.describe('増分 8A — 頂点の候補一覧・理由と［拡大］・矩
       const featureId = await activeFeature(page);
       const before = await committedVertices(page, featureId);
       expect(before.size).toBe(4);
-      // 上の辺の中点（動かさずに押して離す）。
       await page.mouse.click((x0 + x1) / 2, y0);
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(5);
-      // データ全体で見る（GPT #5）: 元の 4 頂点は 1 つも動かず、新しい頂点が 1 つだけ増え、
-      // それは上の辺の両端のちょうど中点にある。
       const after = await committedVertices(page, featureId);
       expect(after.size).toBe(5);
       expect(changedVertexIds(before, after)).toEqual([]);
@@ -298,7 +267,6 @@ test.describe('増分 8A — 頂点の候補一覧・理由と［拡大］・矩
       const mid = after.get(added[0]!)!;
       expect(mid.lon).toBeCloseTo((top[0]!.lon + top[1]!.lon) / 2, 9);
       expect(mid.lat).toBeCloseTo((top[0]!.lat + top[1]!.lat) / 2, 9);
-      // 取り消し 1 回で、id も座標も足す前とまるごと同じに戻る。
       await page.keyboard.press('Control+z');
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(4);
       expect([...(await committedVertices(page, featureId)).entries()]).toEqual([
@@ -310,14 +278,9 @@ test.describe('増分 8A — 頂点の候補一覧・理由と［拡大］・矩
   });
 });
 
-// ---------------------------------------------------------------------------
-// 手直し（検証の記録 3 本の指摘）— 合成データ
-// ---------------------------------------------------------------------------
-
 /**
- * 小さな四角で一覧を出し、`pickIndex` 行目の頂点 X を選ぶ。X と、X 以外の隅（Y の候補）を id と
- * ウィンドウの座標で返す。四角の隅どうしは 2.5px ほどしか離れていないので、どれも互いに掴める
- * 距離にある。
+ * 小さな四角で一覧を出し、`pickIndex` 行目の頂点 X を選ぶ。X と、X 以外の隅（Y の候補）を id とウィンドウの座標で
+ * 返す。隅どうしは 2.5px ほどしか離れていないので、どれも互いに掴める距離にある。
  */
 async function pickFromTinySquare(page: Page, pickIndex = 0) {
   await openVertexCandidatesOnTinySquare(page);
@@ -343,7 +306,7 @@ test.describe('増分 8A の手直し — 一覧から選んだ頂点の優先�
       await page.mouse.click(yAt.x, yAt.y, { button: 'right' });
       const menu = page.getByTestId('context-menu');
       await expect(menu).toBeVisible();
-      // メニューの対象（右クリックで選択へ上がった頂点）は Y。
+      // 右クリックの対象は Y。
       await expect(page.getByTestId('app-active-vertex')).toHaveText(y);
       await menu.locator('[data-item-kind="deleteVertex"]').click();
       await page.getByTestId('vertex-delete-impact-confirm').click();
@@ -377,7 +340,7 @@ test.describe('増分 8A の手直し — 一覧から選んだ頂点の優先�
       const y = others[0]!;
       const yAt = await at(y);
       const before = await committedVertices(page, featureId);
-      // 1 回目: Y の真上を押してドラッグ ―― 一覧から選んだ直後なので X が掴まれる。Escape で取り消す。
+      // 1 回目: 一覧から選んだ直後なので、Y の真上を押しても X が掴まれる。
       await page.mouse.move(yAt.x, yAt.y);
       await page.mouse.down();
       await page.mouse.move(yAt.x, yAt.y + 10);
@@ -386,8 +349,7 @@ test.describe('増分 8A の手直し — 一覧から選んだ頂点の優先�
       await page.mouse.up();
       expect(changedVertexIds(before, await committedVertices(page, featureId))).toEqual([]);
       await expect(page.getByTestId('app-active-vertex')).toHaveText(x);
-      // 2 回目: 同じく Y の真上を押してドラッグする。印はもう無いので、最寄りの Y が動く（X はまだ
-      // 選ばれていて、Y から掴める距離にある）。
+      // 2 回目: X はまだ選ばれていて Y から掴める距離にあるが、最寄りの Y が動く。
       await page.mouse.move(yAt.x, yAt.y);
       await page.mouse.down();
       await page.mouse.move(yAt.x, yAt.y + 10);
@@ -425,7 +387,7 @@ test.describe('増分 8A の手直し — 一覧から選んだ頂点の優先�
       const left = screen.filter((e) => e.s.x < midX).map((e) => e.id).sort();
       expect(left).toHaveLength(2);
       await expect.poll(async () => selectedVertexIds(page)).toEqual(left);
-      // 右の隅（選んでいない。左の隅から掴める距離に居る）を押してドラッグ。
+      // 右の隅は選んでいないが、左の隅から掴める距離にある。
       const right = screen.find((e) => e.s.x > midX)!;
       await page.mouse.move(right.s.x, right.s.y);
       await page.mouse.down();
@@ -449,7 +411,7 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
       await armVertexTool(page);
       await expect.poll(async () => (await vertexHandlePositions(page)).length).toBe(4);
       const [vx, vy] = corners[0]!;
-      await page.mouse.click(vx, vy); // 頂点を選ぶ
+      await page.mouse.click(vx, vy);
       await expect(page.getByTestId('app-active-vertex')).toHaveText(/\S/);
       const selected = ((await page.getByTestId('app-active-vertex').textContent()) ?? '').trim();
       const featureId = await activeFeature(page);
@@ -460,19 +422,16 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
       await page.mouse.down();
       await page.mouse.move(vx + 20, vy + 20);
       await page.mouse.move(vx + 40, vy + 40);
-      // ドラッグ中は印が動いている。
       await expect
         .poll(async () => (await vertexHandlePositions(page)).map(key).sort())
         .not.toEqual(handlesBefore);
       await page.keyboard.press('Escape');
-      // Escape で元の位置へ戻る（離す前から）。
       await expect
         .poll(async () => (await vertexHandlePositions(page)).map(key).sort())
         .toEqual(handlesBefore);
       await page.mouse.move(vx + 60, vy + 60);
       await page.mouse.up();
-      // 離しても確定しない: データも、取り消しの有無も変わらない。選択も残る（Escape は
-      // ドラッグの取り消しに使われ、選択を外す段へは渡らない）。
+      // 離しても確定しない。Escape はドラッグの取り消しに使われるので、選択も残る。
       expect(changedVertexIds(before, await committedVertices(page, featureId))).toEqual([]);
       await expect(page.getByTestId('app-can-undo')).toHaveText(undoBefore ?? '');
       await expect(page.getByTestId('app-active-vertex')).toHaveText(selected);
@@ -490,20 +449,17 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
       // 一辺 0.05° の四角はズームの上限でも数 px なので、4 隅が全部視野に入ったまま。
       await setVertexMarkerCap(page, 3);
       try {
-        // ズームの上限まで寄る（倍率が止まるまで Ctrl+=）。
         const next = page.getByTestId('option-bar-next-step');
         const atLimit = (): Promise<boolean> => next.textContent().then((text) => text?.includes('これ以上拡大できません。') === true);
         for (let i = 0; i < 40 && !(await atLimit()); i += 1) {
           const beforeZoom = (await liveCamera(page)).zoom;
           await page.keyboard.press('Control+=');
-          // 描き直し前の同じ倍率を「上限」と取り違えない。
           await expect.poll(async () => (await liveCamera(page)).zoom > beforeZoom || (await atLimit())).toBe(true);
         }
         await expect(next).toContainText('頂点が 4 あり、上限 3 のため頂点の印を表示していません。これ以上拡大できません。');
         await expect(next).not.toContainText('拡大すると表示されます');
         await expect(page.getByTestId('option-bar-next-action-handle-cap-zoom')).toHaveCount(0);
-        // 縮小すると、まだ拡大できるため［拡大］が表示される（この四角だけの「全体表示」は上限まで
-        // 拡大されるので使わない）。
+        // この四角だけの「全体表示」は上限まで拡大されるので、縮小で確かめる。
         await page.keyboard.press('Control+-');
         await expect(next).toContainText('拡大すると表示されます');
         await expect(page.getByTestId('option-bar-next-action-handle-cap-zoom')).toBeVisible();
@@ -522,10 +478,8 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
       const featureId = await activeFeature(page);
       const before = await committedVertices(page, featureId);
       const result = page.getByTestId('statusbar-result');
-      // 一覧の DOM が出てから登録（useDismissable）とグローバルなキーボード登録（useShortcuts）が
-      // 走る。所有者の印だけでもキーボードのリスナーが切り替わる前の描画を拾いうる。開いた直後に
-      // 止めるべきキー入力を送らず、やり直すものが無い Ctrl+Y が「板が持っている」と断る文で登録の
-      // 完了を観測する。やり直せる記録が無いことを先に確かめ、観測中も実行できる編集は送らない。
+      // 一覧の DOM が出てから、閉じる操作とキーボードの登録が走る。開いた直後に、止めるべきキーを送ると不安定になるので、
+      // やり直すものが無い Ctrl+Y を送り、断りの文が出たことで登録の完了を知る。やり直せる記録が無いことは先に確かめる。
       await expect(page.getByTestId('app-can-redo')).toHaveText('0');
       await expect(page.getByTestId('app-focus-owner')).toHaveText('popover');
       await expect.poll(async () => {
@@ -556,11 +510,9 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
       const row = page.getByTestId('vertex-candidates').locator('button[data-feature-id]').nth(1);
       await row.hover();
       await expect.poll(async () => (await primitiveCounts(page)).line).toBe(base + 1);
-      // 頂点の印の数は変わらない（輪は印ではない）。
       expect((await vertexHandlePositions(page)).length).toBe(4);
       await page.getByTestId('vertex-candidates').locator('.vertex-candidates__head').hover();
       await expect.poll(async () => (await primitiveCounts(page)).line).toBe(base);
-      // 一覧を畳むと輪も消える。
       await row.hover();
       await expect.poll(async () => (await primitiveCounts(page)).line).toBe(base + 1);
       await page.keyboard.press('Escape');
@@ -570,10 +522,6 @@ test.describe('増分 8A の手直し — Escape・上限のズーム・一覧�
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// 実データ（DERLE_TMAP_DIR か derle-import/ に複写元が無ければ skip）
-// ---------------------------------------------------------------------------
 
 test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を狙う（V9）', () => {
   test.skip(
@@ -607,10 +555,8 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
     await expect(page.getByTestId('app-active-feature')).toHaveText(/\S/);
   }
 
-  // B86（2026-10-03 の観察「一覧が出たまま別の点を押すと、前の一覧の持ち主が選ばれる」）の確認。実
-  // データの全体表示で、押すと一覧が出る点を 2 つ（A・B。B は A の一覧の矩形の外）探し、「A を
-  // 押して一覧が出たまま B を押す」と「一覧が出ていない状態から B を押す」が同じ結果になることを
-  // 確認する。この観察の原因は「B が A の一覧の矩形の上にあり、行を押していた」で、アプリの
+  // 一覧が出る点 A・B（B は A の一覧の矩形の外）を探し、A の一覧が出たまま B を押しても、一覧が無い状態から B を
+  // 押したのと同じ結果になることを確かめる。B が一覧の矩形の上にあれば、行を押したことになって別の頂点が選ばれる。
   // 不具合ではなかった（行を押せばその頂点を選ぶのが正しい）。一覧の外の押下はそのまま地図に届く。
   test('B86: 一覧が出たまま一覧の外の点を押すと、素の状態から押したのと同じ結果になる', async () => {
     test.setTimeout(240_000);
@@ -629,11 +575,10 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
       const fresh = async (): Promise<void> => {
         for (let i = 0; i < 4; i += 1) await page.keyboard.press('Escape');
         await expect(list).toHaveCount(0);
-        // Escape の階段の最後で道具は「選択」へ戻るので、構え直す。
+        // Escape をくり返すとツールが「選択」へ戻るので、選び直す。
         await armVertexTool(page);
       };
 
-      // 素の状態から押すと一覧が出る点を集める（一覧の矩形・選ばれた頂点・行の並びも覚える）。
       interface Spot {
         readonly x: number;
         readonly y: number;
@@ -673,14 +618,12 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
       }
       expect(pair, `一覧が出る点が 2 つ見つからない（見つかった点 ${String(spots.length)}）`).not.toBeNull();
       const { a, b } = pair!;
-      // 素の状態から B を押したときは、地物は選ばれず頂点が選ばれて一覧が出る。
       expect(b.feature).toBe('');
 
       await fresh();
       await page.mouse.click(a.x, a.y);
       await expect(list).toHaveCount(1);
       await page.mouse.click(b.x, b.y);
-      // A の一覧が出たまま B を押しても、素の状態から B を押したのと同じ。
       await expect(list).toHaveCount(1);
       expect(await vertexNow()).toBe(b.vertex);
       expect(await activeFeature(page)).toBe(b.feature);
@@ -699,7 +642,7 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
       }).toBeGreaterThan(100);
       const target = await handleNearMapCentre(page);
       const { usedList } = await grabTargetedVertex(page, target, 'inward');
-      // 全体表示では隣まで 1px 未満なので、必ず一覧を通っている。
+      // 全体表示では隣の頂点まで 1px 未満なので、必ず一覧を通っている。
       expect(usedList).toBe(true);
     });
   });
@@ -723,9 +666,7 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
     });
   });
 
-  // 統合 8A〜8D の継ぎ目の検証 2-1（8A × 測る）。直す前は、中ボタンで地図を動かしていくと 7 回目で
-  // 次の一手が「地図か地物一覧から選ぶ」（選ぶの既定の文）に変わり、拡大すると上限の通知［拡大］に
-  // 置き換わった。計測中は上限の通知を出さず、計測の帯は書いた人の印付きで書き込む。
+  // 測量中に地図を動かすと視野内の頂点の数が変わるが、頂点の印の上限の通知や、選択のツールの案内に置き換わらない。
   test('領域01 を選んだまま測ると、地図を動かしても寄っても、次の一手は測るの案内のまま', async () => {
     test.setTimeout(180_000);
     await withRealData(async (page) => {
@@ -745,7 +686,7 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
       const box = (await page.getByTestId('map-input-layer').boundingBox())!;
       const cx = box.x + box.width / 2;
       const cy = box.y + box.height / 2;
-      // ホイールで 2 段寄る（視野内の頂点の数が変わる）。
+      // 視野内の頂点の数を変える。
       for (let i = 0; i < 2; i += 1) {
         const before = await liveCamera(page);
         await page.mouse.move(cx, cy);
@@ -754,7 +695,6 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
         await expect(next).toContainText(idle);
         await expect(zoomAction).toHaveCount(0);
       }
-      // 中ボタンで少しずつ動かし、領域01 の一部を画面の外へ出していく（直す前は 7 回目で化けた）。
       for (let i = 0; i < 12; i += 1) {
         const before = await liveCamera(page);
         await page.mouse.move(cx, cy);
@@ -767,7 +707,6 @@ test.describe('増分 8A — 実データ（デーレ界）の密度で頂点を
         await expect(next).toContainText(idle);
         await expect(zoomAction).toHaveCount(0);
       }
-      // 始点を置くと終点を待つ案内になり、引いて（頂点の数を変えて）も置き換わらない。
       await page.mouse.click(cx, cy);
       await expect(next).toContainText('終点を指定');
       await page.mouse.move(cx, cy);
