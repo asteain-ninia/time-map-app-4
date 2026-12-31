@@ -211,6 +211,8 @@ export function settledEndLines(
     return certain;
   });
   lines.push(...endedTogetherLines(before, together, calendar));
+  // 集約地物が残っても、その下の末端地物だけが終わる年は変わり得る。
+  if (!endMayChange && survives.movedLeavesMayEnd(snapshot.targetIds, anchorTime)) endMayChange = true;
   if (endMayChange) lines.push(REPARENT_STRINGS.previewEndMayChangeWithOverlap);
   return lines;
 }
