@@ -1,5 +1,4 @@
-// B738: 確定で新しくできるはずだった地物が、重なりの解決で全部覆われてどの年にも残らなかったら、結果の文で言う。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -15,7 +14,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -48,7 +46,6 @@ async function saveAs(app: AppBench, name: string): Promise<void> {
   await app.click('add-save');
 }
 
-/** 重なりの解決で、新しくできる地物でない側を全部残す。 */
 async function keepOthers(app: AppBench): Promise<void> {
   await waitFor(() => expect(app.has('conflict-dialog')).toBe(true));
   const inputs = [...document.querySelectorAll<HTMLInputElement>('[data-testid="conflict-dialog"] input[data-testid^="policy-"]')];

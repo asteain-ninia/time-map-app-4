@@ -1,7 +1,4 @@
-// B883: 表示の単一キー（設計書 §I.2）。F・G・Shift+[・Shift+] は、画面にある同じ働きの部品と同じ結果になり、
-// `[` などのほかの単一キーと同じ所で効き、同じ所で止まる。
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -20,13 +17,11 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
 const A = asFeatureId('a');
 
-/** エー（1000 年から）が 1 件だけある書類。深さの上限は 1 になる。 */
 function world(): DomainProject {
   const a = leafTile('a', 20, 10, 30, 20);
   return {
@@ -206,7 +201,6 @@ it('B965: Ctrl+K を押し続けても、歴史の錨を作成した結果の文
   await app.key('k', { ctrlKey: true, repeat: true });
   expect(anchors()).toBe(before + 1);
   expect(app.text('statusbar-result')).toBe(done);
-  // 離して押し直したら、今までどおり理由を言う。
   await app.key('k', { ctrlKey: true });
   expect(app.text('statusbar-result')).toContain(EDIT_PLAN_STRINGS.createAnchorHereDisabledReason('1200年'));
 });
@@ -216,7 +210,6 @@ it('B980: Ctrl+S を押し続けても、保存した結果の文が「変更は
   select(app);
   await app.key('k', { ctrlKey: true });
   await app.key('s', { ctrlKey: true });
-  // この書類への最初の上書きだけ、確認が出る。
   await app.click('overwrite-confirm');
   expect(app.store.getState().projectDirty).toBe(false);
 
@@ -229,7 +222,6 @@ it('B980: Ctrl+S を押し続けても、保存した結果の文が「変更は
   expect(done).not.toContain(OVERWRITE_STRINGS.noChanges);
   await app.key('s', { ctrlKey: true, repeat: true });
   expect(app.text('statusbar-result')).toBe(done);
-  // 離して押し直したら、今までどおり変更が無いと言う。
   await app.key('s', { ctrlKey: true });
   expect(app.text('statusbar-result')).toContain(OVERWRITE_STRINGS.noChanges);
 });

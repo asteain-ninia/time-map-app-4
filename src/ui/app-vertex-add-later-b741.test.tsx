@@ -1,6 +1,4 @@
-// B741: 辺への頂点の追加は、同じ辺を持つより新しい年の記録にも反映する。頂点の移動・削除と同じように、どの年まで
-// 反映したかを状態行に表示する。画面の操作（右サイドバーでの改名、地図での辺のドラッグ）から確かめる。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
 import { timePointYear } from '../domain/time/time-point';
@@ -17,9 +15,7 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 
-
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -51,7 +47,6 @@ async function renameAt(app: AppBench, id: string, year: number, name: string): 
   await app.click('save-button');
 }
 
-/** その年の地物が、その座標に頂点を持つか。 */
 function hasVertex(app: AppBench, id: string, year: number, lon: number, lat: number): boolean {
   const root = app.store.getState().domain;
   const f = featureByIdAt(root, timePointYear(year), fid(id));

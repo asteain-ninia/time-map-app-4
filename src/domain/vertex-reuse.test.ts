@@ -1,7 +1,3 @@
-// 「元の頂点の id を新しい持ち主が使い回してよいか」の判定（B136 の修正に対する GPT の審査の指摘。3
-// 回目の審査で「後ろの錨のどれかがその id を引いていれば、座標が同じでも使い回さない」という
-// 方針にした）。
-
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from './anchor';

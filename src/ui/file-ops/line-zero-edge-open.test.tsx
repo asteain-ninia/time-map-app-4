@@ -1,5 +1,4 @@
-// B420: 隣り合う頂点が同じ位置にある線情報は、修復の確認を出さずに開き、件数を 1 回知らせる。
-import { cleanup, waitFor } from '@testing-library/react';
+import { waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { history } from '../../domain/deletion/fixtures';
 import { asVertexId } from '../../domain/ids';
@@ -14,7 +13,7 @@ import { REPAIR_STRINGS } from './strings';
 vi.mock('../state/store', async (load) =>
   (await import('../fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 function project(points: readonly (readonly [number, number])[]): DomainProject {
   const vertices = points.map(([lon, lat], i) => createVertex(asVertexId(`v${String(i)}`), { lon, lat }));

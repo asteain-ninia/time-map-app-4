@@ -1,8 +1,3 @@
-// 集約地物の歴史の錨に終了年を書いたとき、変わるのはその歴史の錨の終わりだけで、後ろの歴史の錨は、国が存在しない年に
-// あって中身が同じでも残る。
-//
-//   npx vitest run src/domain/affiliation/interval-edit.written-end.test.ts
-
 import { describe, expect, it } from 'vitest';
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
@@ -185,7 +180,6 @@ describe('B259: 国の終了年を消しても、下位領域の居ない年を 
     expect(writeEnd(writeEnd(start, 'P', 1000, 1500), 'P', 1000, null)).toEqual(start);
   });
 
-  // B994（所有者 2026-12-30）: 写しただけと確認できれば、終了年の解除で元の不在に戻す。
   it('年を書いて延ばした期間に修正が無ければ、終了年を消すと国は元の不在に戻る', () => {
     const extended = writeEnd(country(undefined, [['c', 1000, 1500]]), 'P', 1000, 1800);
     expect(recordsOf(extended, 'P').at(-1)).toBe('1500→1800 leaf');

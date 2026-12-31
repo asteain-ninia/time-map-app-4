@@ -1,5 +1,4 @@
-// 第248 B1187〜B1189: 画面の入口と実際の処理の対象・拒否理由を照合する。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes, pointLineColorOf } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
@@ -20,7 +19,7 @@ import { EDIT_PLAN_STRINGS } from './property/edit-plan-strings';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const a = leafTile('a', 0, 0, 10, 10, 'parent');
 const b = leafTile('b', 30, 0, 10, 10);

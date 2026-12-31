@@ -6,18 +6,22 @@
 
 import { test, expect, type Page } from '@playwright/test';
 
+import { keepFace } from './conflict-steps';
 import { addInputLayerBox, armAddAreaTool, drawFace, jumpToYear, launchApp, rectCorners } from './helpers';
 
-async function openConflict(page: Page): Promise<void> {
+const KEEP_NAME = 'アルラーク国';
+
+async function openConflict(page: Page): Promise<string> {
   await jumpToYear(page, 1200);
   await armAddAreaTool(page);
   const b = await addInputLayerBox(page);
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
-  await drawFace(page, rectCorners(cx, cy, 150, 40), { name: 'アルラーク国' });
+  const keptId = await drawFace(page, rectCorners(cx, cy, 150, 40), { name: KEEP_NAME });
   await armAddAreaTool(page);
   await drawFace(page, rectCorners(cx, cy, 40, 140), { name: 'バアカ', waitForSelection: false });
   await expect(page.getByTestId('conflict-dialog')).toBeVisible();
+  return keptId;
 }
 
 /**
@@ -70,7 +74,7 @@ test.describe('重なりの板（バグ狩り 2026-11-08 の 2 回目 1-2・1-3�
       const { app, page } = await launchApp();
       try {
         await page.setViewportSize(size);
-        await openConflict(page);
+        const keptId = await openConflict(page);
         await expect(page.getByTestId('conflict-guide')).toBeVisible();
         const dialog = page.getByTestId('conflict-dialog');
         const apply = dialog.getByTestId('conflict-apply');
@@ -99,9 +103,9 @@ test.describe('重なりの板（バグ狩り 2026-11-08 の 2 回目 1-2・1-3�
         await checkHit('conflict-cancel');
 
         // 残す側を決めれば適用も押せる。両方の中心で、実際にボタンまで押下が届くかを見る。
-        const keep = dialog.getByTestId('conflict-rows').getByRole('radio', { name: /アルラーク国/ });
-        await keep.check();
-        await expect(keep).toBeChecked();
+        const rows = dialog.getByTestId('conflict-rows');
+        await keepFace(rows, KEEP_NAME);
+        await expect(rows.getByTestId(new RegExp('^policy-.*-' + keptId + '$'))).toBeChecked();
         await expect(page.getByTestId('conflict-guide')).toBeVisible();
         await checkHit('conflict-apply');
         await checkHit('conflict-cancel');

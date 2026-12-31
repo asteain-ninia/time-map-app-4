@@ -1,9 +1,4 @@
-// B764: 下位領域ができた年の歴史の錨を削除しても、下位領域は残るので集約地物のままである。確認は「1 つ前の記録の状態が
-// 継続します（形・…）」と言わず、確定した後の地物と合う文を出す。実際の App で確認を読み、確定した記録と比べる。
-//
-//   npx vitest run src/ui/app-anchor-delete-aggregate-b764.test.tsx
-
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -19,7 +14,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

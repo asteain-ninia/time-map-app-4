@@ -1,9 +1,4 @@
-// B763: 所属変更・結合・形を無くす確定で、国がより古いどの年にも存在しなくなるなら、確認は「再び存在します」でなく
-// 「○年から始まります」と言う。実際の App で確認を読み、確定した記録と比べる。
-//
-//   npx vitest run src/ui/app-emptied-starts-later-b763.test.tsx
-
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -18,7 +13,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -50,12 +44,10 @@ async function opened(since: number, union = false): Promise<AppBench> {
 }
 const existsIn = (app: AppBench, years: readonly number[]): boolean[] =>
   years.map((year) => featureExistsAt(app.store.getState().domain, timePointYear(year), fid('P')));
-/** `elements` のうち、国を名指しする文。 */
 const linesAbout = (elements: Iterable<Element>): string[] =>
   Array.from(elements, (e) => e.textContent ?? '').filter((text) => /「国|「連合/.test(text));
 
 interface Operation {
-  /** 確認を開いて、国を名指しする文を返す。 */
   readonly open: (app: AppBench) => Promise<string[]>;
   readonly confirm: (app: AppBench) => Promise<void>;
 }

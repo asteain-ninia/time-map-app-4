@@ -1,5 +1,4 @@
-// B890/B1287–1289: 点の見た目は歴史の錨にあり、右欄と錨編集が同じ値を使う。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
@@ -22,7 +21,7 @@ import { STYLE_STRINGS } from './property/messages';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 const calendar = getCalendar('gregorian');
 const color = createColorInfo(false, '#102030', '#405060', '#708090');
 const attrs = createBasicAttributes('点の名前', 0, 9999);
@@ -264,7 +263,6 @@ describe('点の印を地図から掴む（B890）', () => {
       expect([...app.store.getState().selection.vertexIds]).toEqual([vertex.id]);
       await app.drag(from, [11, 10]);
     } else {
-      // Whole point movement is a fixed delta, not a jump from the clicked corner.
       await app.drag(from, [from[0] + 7, from[1] + 5]);
     }
     const after = root(app);

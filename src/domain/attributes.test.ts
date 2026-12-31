@@ -98,7 +98,6 @@ describe('color info (FR-97)', () => {
   });
 });
 
-// バグ狩り 2026-11-08-5 の 1-3 / GPT の審査 3: 包絡は「継続中」を保つ。
 describe('envelopeOfPeriods', () => {
   it('いちばん早い開始年といちばん遅い終了年。1 件でも継続中なら終了年は継続中', () => {
     expect(envelopeOfPeriods([{ startYear: 500, endYear: 800 }, { startYear: 300, endYear: 700 }])).toEqual({ startYear: 300, endYear: 800 });

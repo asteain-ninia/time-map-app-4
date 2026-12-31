@@ -1,5 +1,4 @@
-// 第125キュー: 右クリックの実配線を、押す相手・表示・道具・確認・履歴の組み合わせで検査する。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../domain/attributes';
@@ -21,7 +20,7 @@ import { PROPERTY_STRINGS } from './property/messages';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 const root = (app: AppBench) => app.store.getState().domain;
 const record = (app: AppBench) => serialize(root(app));
 const selected = (app: AppBench) => app.text('app-active-feature');
@@ -104,7 +103,7 @@ describe('第125: 地図と一覧の右クリック', () => {
     expect(selected(app)).toBe('b');
     await choose(app,K.Delete);
     expect(app.text('delete-impact')).toContain('乙国');
-    // jsdomでは覆いの後ろへ入力できてしまう。確認が持ち主の間はそれも護る。
+    // jsdom では確認画面の下にある要素にも入力できる。
     await app.rightClick('map-input-layer',4,4);
     await rowMenu(app,'a');
     expect(app.has('context-menu')).toBe(false);

@@ -1,6 +1,4 @@
-// 同じ共有頂点をもう一度使えないとき、押す前の案内と実際の拒否を一致させる。実際の App の
-// 画面座標、吸着・入力層、オプションバーの表示を通す。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes } from '../domain/attributes';
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -16,7 +14,7 @@ import { latestStore } from './fixtures-store-capture';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const message = (app: AppBench) => app.text('option-bar-next-step');
 const count = (app: AppBench) => Number(app.text('add-vertex-count'));

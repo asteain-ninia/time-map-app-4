@@ -1,5 +1,4 @@
-// B522: 単一行の重なりの解決予告に渡された描画形と、確定後の実記録の形を比べる。
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { history, leafTile } from '../domain/deletion/fixtures';
 import { createCoordinate } from '../domain/coordinate';
@@ -28,7 +27,7 @@ vi.mock('./conflict/preview', async importActual => {
     return made;
   } };
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); harness.previews.length = 0; });
+afterEach(() => { vi.restoreAllMocks(); harness.previews.length = 0; });
 type Tile = ReturnType<typeof leafTile>;
 const tile = (id:string,x:number,y:number,w:number,h:number,name:string):Tile=>{
   const t=leafTile(id,x,y,w,h);
@@ -119,7 +118,6 @@ describe('B522: 予告と確定の単一行',()=>{
     const oldId=a.displayName==='国A'?a.featureId:b.featureId;
     expect(newId).not.toBe(oldId);
     const prefer=keepNew?newId:oldId,other=keepNew?oldId:newId;
-    // 両方を切り替えるが最後に選んだ行だけ確定し、実際の記録と比較する。
     for(const id of [other,prefer]){
       const testId=`policy-${before.conflict.id}-${String(id)}`;
       await app.click(testId);expect(screen.getByTestId(testId)).toBeChecked();

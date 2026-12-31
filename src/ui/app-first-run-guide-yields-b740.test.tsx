@@ -1,9 +1,4 @@
-// B740・B599: 右サイドバーに確定前の入力（面・線・点の追加、分割、穴あけの名前などの欄）がある間と、地物を選んでいる
-// 間は、最初の案内を表示しない。案内は右サイドバーの列に重なるため、表示したままだと欄や［保存］を隠す。入力が
-// 終わり、選択も外れれば再表示する。［閉じる］［今後表示しない］を押した後は表示しない。実際のウィンドウで
-// 押せることは`e2e/b740-first-run-guide-yields.spec.ts`で確認する。
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -20,9 +15,7 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 
-
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -130,7 +123,6 @@ describe('B599: Esc で最初の案内を閉じる', () => {
     expect(app.store.getState().activeTool).toBe('edit.vertex');
     await app.key('Escape');
     expect(app.store.getState().activeTool).toBeNull();
-    // 今回だけ閉じる。選んで外しても出ない。設定は変えない。
     await select(app, 'a');
     await select(app, null);
     expect(app.has('first-run-guide')).toBe(false);

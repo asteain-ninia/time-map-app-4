@@ -1,6 +1,4 @@
-// 確定を断った理由が型で分かっているのに、画面に「編集制約に違反しているため…」「時間整合性に問題が…」の一般の
-// 文だけを表示しないこと（FR-115）。画面が結果の `message` をそのまま表示する入口を、1 つずつ確かめる。
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { withName } from '../domain/attributes';
@@ -30,13 +28,11 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
 const renamed = (feature: Feature, name: string): Feature => withAttributes(feature, withName(feature.attributes, name));
 
-/** 右サイドバーから、地物 `id` の 2 本目の歴史の錨へ、1 つ古い錨の `item` を写す。出た文を返す。 */
 async function copyOlder(histories: readonly FeatureHistory[], id: string, year: number, item: string): Promise<string> {
   const root: DomainProject = { ...buildEmptyProject(), histories };
   const app: AppBench = await mountApp(latestStore, root);

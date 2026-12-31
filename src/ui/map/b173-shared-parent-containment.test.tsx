@@ -1,5 +1,4 @@
-// FR-89: the hole of one territory can share a vertex with a hole/outer ring of another.
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
@@ -28,7 +27,7 @@ import { latestStore } from '../fixtures-store-capture';
 vi.mock('../state/store', async (load) =>
   (await import('../fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const color = createColorInfo(true, '#102030', '#405060', '#708090');
 const vertex = (id: string, x: number, y: number) => createVertex(asVertexId(id), createCoordinate(x, y));
@@ -194,7 +193,6 @@ it('B173: 既に壊れた親が一つでも、残る親の集合拘束は効く'
   expect(result.position).toEqual(createCoordinate(2,0));
 });
 
-
 it.each([170, 179])('B173: 継ぎ目にかかる親も同じ周で止める %s', (shift) => {
   const root = project(shift);
   expect(checkConsistency(root, CAL).inconsistencies).toEqual([]);
@@ -204,7 +202,6 @@ it.each([170, 179])('B173: 継ぎ目にかかる親も同じ周で止める %s',
   expect(frame(root, session, createCoordinate(from.lon - 6, 10)).result.position).toEqual(createCoordinate(from.lon - 2, 10));
   expect(frame(root, session, createCoordinate(from.lon - 1, 10)).result.position).toEqual(createCoordinate(from.lon - 1, 10));
 });
-
 
 it('B173: 複数の親の凹部を通り抜けて反対側の内側へ飛ばさない', () => {
   const ring = (id: string, points: readonly (readonly [number,number])[]): ParentContainment => {
@@ -217,7 +214,6 @@ it('B173: 複数の親の凹部を通り抜けて反対側の内側へ飛ばさ�
   expect(result.position).toEqual(createCoordinate(3,5));
   expect(result.boundaries.map(b=>b.featureId)).toContain('notch');
 });
-
 
 // 動かした頂点は番号が変わることがあるので、B の外周の輪の位置（5 番目）で引く。
 function movedSharedCoord(root: DomainProject, time: ReturnType<typeof timePointYear>) {
@@ -239,8 +235,6 @@ it('B173: Appを描いて共有頂点をドラッグ、合法な移動とUndo/Re
   });
   await app.flush();
   await app.click('tool-edit.vertex');
-  // Drive the real map wheel (the store's camera state alone does not set the renderer's
-  // camera). At this zoom the local obstacle query cannot see A from the far endpoint.
   const hook = (window as unknown as { __E2E__: { screenToWorld(x: number, y: number): { lon: number; lat: number } } }).__E2E__;
   const layer = screen.getByTestId('map-input-layer');
   const measure = () => {
@@ -277,9 +271,8 @@ it('B173: Appを描いて共有頂点をドラッグ、合法な移動とUndo/Re
   expect(app.store.getState().domain).toBe(before);
 });
 
-
 it('B173: 親輪自身も足す共有辺を引くとき、残りの固定辺の番号と頂点を保つ', () => {
-  // 親輪と穴が辺を共有する記録を直接組んだ探針。画面で新規作成できるとは仮定しない。
+  // 辺を共有する親輪と穴は画面から作れるとは限らないため、記録を直接組む。
   const root = project(0, { sharedEdgeInParent: true });
   const session = beginDrag({ tool: EDIT_TOOL.EdgeAdd, featureId: asFeatureId('B'),
     startVertexId: asVertexId('top'), endVertexId: shared.id, ringId: asRingId('B-hole'), newVertexId: asVertexId('new') },

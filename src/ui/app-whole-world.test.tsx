@@ -1,6 +1,4 @@
-// 世界の全部を土地に持つ面（B660）を、App の画面から作って編集する。結合・元に戻す・保存と開き直し・選択・［穴・飛び
-// 地］・［ほかの錨から項目を写す］を通し、確定のたびに不整合の検査を確認する。
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fid } from '../domain/deletion/fixtures';
@@ -18,7 +16,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -33,7 +30,6 @@ async function open(root: DomainProject, year = 1000): Promise<AppBench> {
   return app;
 }
 const domainOf = (app: AppBench): DomainProject => app.store.getState().domain;
-/** その年の面ごとの「外周の側と頂点の数、穴の頂点の数」。 */
 const shapesAt = (app: AppBench, year = 1000): string[] =>
   featuresAt(domainOf(app), timePointYear(year)).map((f) => (f.kind !== FEATURE_KIND.Leaf ? '集約' : f.shape.rings
     .map((r) => `${r.kind === 'hole' ? '穴' : '土地'}${r.circlingSide ?? ''}${String(r.vertexIds.length)}`).join(' ')));
@@ -42,7 +38,6 @@ function expectClean(app: AppBench): void {
   expect(checked.inconsistencies).toEqual([]);
   expect(checked.notices ?? []).toEqual([]);
 }
-/** 元に戻すと `start`、やり直すと今の記録になり、保存して開き直しても同じ。 */
 async function expectKept(app: AppBench, start: DomainProject): Promise<void> {
   expectClean(app);
   const after = serialize(domainOf(app));
@@ -158,7 +153,6 @@ describe('［穴・飛び地］', () => {
     await app.click('ring-edit-confirm');
     const start = domainOf(app);
 
-    // 一周の線での分割と穴あけを断る文が案内する手順。
     await app.click('tool-add.area');
     await app.tap('add-input-layer', 10, 60);
     await app.click('add-circle-world');

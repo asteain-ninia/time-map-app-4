@@ -1,5 +1,4 @@
-// B259: すべての年からの削除の確認で、記録の所属ではなく画面で実在する下位領域を数える。
-import { act, cleanup } from '@testing-library/react';
+import { act } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveAt } from '../domain/anchor-series';
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -20,7 +19,7 @@ import { PROPERTY_STRINGS } from './property/messages';
 vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 const liveEdits: FixtureEdits = {
   endAt: (root, id, at) => {

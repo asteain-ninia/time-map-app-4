@@ -1,7 +1,4 @@
-// B730: 国を終了するとき、下位領域を残すか、同じ年に終わらせるかを、終了の確認で選ぶ。App を丸ごと描き、画面の入口から
-// 地図・一覧・記録までを通す。
-
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aggregate, fid, history, leafTile } from '../domain/deletion/fixtures';
@@ -20,7 +17,6 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -78,7 +74,6 @@ const typeEnd = (anchor: string, year: string): void => {
   act(() => { fireEvent.change(screen.getByTestId(`anchor-interval-end-${anchor}-year`), { target: { value: year } }); });
 };
 
-/** 表示中の年の一覧の検索で、名前が見つかるか。 */
 async function found(app: AppBench, name: string): Promise<boolean> {
   act(() => { fireEvent.change(screen.getByTestId('unified-list-filter'), { target: { value: name } }); });
   await app.flush();
@@ -87,7 +82,6 @@ async function found(app: AppBench, name: string): Promise<boolean> {
   await app.flush();
   return hit;
 }
-/** ［1500年で終了する］から、下位領域も終わらせる。 */
 async function endTogether(app: AppBench): Promise<void> {
   await app.click('end-here');
   await app.click('end-here-impact-choice-together');
@@ -112,7 +106,6 @@ describe('［○年で終了する］', () => {
     ]);
     await app.click('end-here-impact-cancel');
     expect(root(app)).toBe(before);
-    // 選ばずに終了すると、州と直轄領は残る。
     await app.click('end-here');
     await app.click('end-here-impact-confirm');
     expect(idsAt(app, 1500)).toEqual(['M', 'a', 'c', 'd', 'm']);
@@ -165,7 +158,6 @@ describe('［○年で終了する］', () => {
     expect(linesOf('end-here-impact-cascaded').join(' ')).not.toContain('下位領域がなくなるため');
     await app.click('end-here-impact-confirm');
     expect(idsAt(app, 1500)).toEqual(['M', 'm']);
-    // 国だけが 1900 年に戻ると、州も国の下に戻る。
     expect(idsAt(app, 1900)).toEqual(['M', 'N', 'a', 'c', 'd', 'm']);
     expect(parentAt(app, 'a', 1900)).toBe(fid('N'));
   });

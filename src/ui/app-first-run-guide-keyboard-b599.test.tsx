@@ -1,10 +1,3 @@
-// B599: 最初の案内を、キーボードだけで閉じられるか。実際の App で、Tab で焦点が届く順と、届いた後の Enter を確かめる。
-//
-// jsdom で言えるのは、DOM の並びでの順路と、途中で Tab を止める処理・焦点を戻す処理が無いことまで。
-// 実際の窓で届くまでの回数（巻き取る器・隠れた部品で変わる）と、焦点の枠が見えるかは
-// `e2e/b599-first-run-guide-keyboard.spec.ts` が確かめる。
-
-import { cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -18,11 +11,9 @@ vi.mock('./state/store', async (load) =>
   (await import('./fixtures-store-capture')).captureStores(await load()),
 );
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
-/** 最初の案内を表示する設定で App を描く。 */
 function mountWithGuide(): Promise<AppBench> {
   return mountApp(
     latestStore,
@@ -61,7 +52,6 @@ describe('B599: 最初の案内はキーボードだけで閉じられる', () =
     // 打鍵のあいだの待ちは要らない（40 回以上押すので、待つと遅い）。
     const user = userEvent.setup({ delay: null });
     const path = await tabUntil(user, 'first-run-guide-dismiss', 300);
-    // 同じ部品に 2 回止まっていない（途中で Tab を止める処理・焦点を戻す処理が無い）。
     expect(new Set(path).size, path.join(' → ')).toBe(path.length);
     // 案内は画面の最前面にあり、DOM の最後に並ぶため、ほかの部品をすべて通った後にフォーカスが届く。その前の順番は、
     // メニュー → 右上の部品 → 編集ロック → オプションバー → 地図の右下 → 右サイドバー → 時間軸。
@@ -75,7 +65,6 @@ describe('B599: 最初の案内はキーボードだけで閉じられる', () =
     await user.keyboard('{Enter}');
     await app.flush();
     expect(app.has('first-run-guide')).toBe(false);
-    // 今回だけ閉じる。設定は変更しない。
     expect(app.store.getState().appSettings.showFirstRunGuide).toBe(true);
   });
 });

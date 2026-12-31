@@ -1,9 +1,3 @@
-// B65: 道具の単一キー（設計書 §I.2）。V・N・L・P・R・K・D・H・J で道具を選ぶ。Shift+F（面）と U
-// （測る）は既にある。単一キーは U と同じく地図にフォーカスがあるときだけ効き、読み取り専用のときは
-// 理由を表示して拒否する。同じ道具のキーをもう一度押しても解除されない（解除するには V で選択へ
-// 戻るか、道具のボタンをもう一度押す）。
-
-import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { history, leafTile } from '../domain/deletion/fixtures';
@@ -19,7 +13,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

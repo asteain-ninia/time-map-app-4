@@ -1,9 +1,4 @@
-// B450: 名前の欄で Enter を押して保存が終わる前に窓が後ろへ回ると、欄が消えても「文字の欄に居る」が残り、
-// 描いている途中の Delete が止まらずに地物の削除へ届いていた。
-//
-// Electron の実機では、窓が後ろにある間に焦点のある欄が消えると `focusout` が出ず、窓が前に戻ったときに
-// `window` の `focus` だけが出る。jsdom は欄が消えても `focusout` を出さないので、同じ順の合図になる。
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildEmptyProject } from './file-ops/save-context';
 import { mountApp } from './fixtures-app-bench';
@@ -15,7 +10,6 @@ vi.mock('./state/store', async (load) =>
 );
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 

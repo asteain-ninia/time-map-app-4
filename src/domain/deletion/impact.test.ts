@@ -1,11 +1,3 @@
-// U31 deletion — 「消す前に何が起きるかを見せる」説明器の検査（設計書 §A.3 / §N-3、
-// 増分 7 の中身 6）。
-//
-// 所有者の裁定は「削除＝その地物の錨をすべて消し、子は最上位へ昇格。**消す前に影響を
-// 見せる**」なので、ここで固定するのは **数え上げが実際の結果と一致すること**である
-// （文言は UI 側の `delete-impact.test.ts` が見る）。対象のほかに居なくなる集約地物は、確定の
-// 結果から数える `cascade.test.ts` が見る（B293）。
-
 import { describe, expect, it } from 'vitest';
 
 import { asFeatureId, type FeatureId } from '../ids';

@@ -1,17 +1,3 @@
-// PERMANENT regression + acceptance suite for the FR-37 直轄領 materialisation repair
-// (NON-DESTRUCTIVE leaf-with-children repair). See repair.ts `materializeDirectDomain`.
-//
-// WHY (実ユーザーデータ損失級バグ): a declared LEAF that has ACQUIRED children (FR-35 末端→集約
-// 過渡状態 — resolve-shape / leaf-with-children-footprint pin it as a legitimate mid-state) trips
-// ShapePreservation/leaf-with-children at load. Its ONLY prior repair was the DESTRUCTIVE
-// DropShapeRoleFeature = delete the parent = 元領域 (元形状 − 子の和) の沈黙損失. This suite pins
-// the non-destructive materialisation (直轄領 = 元形状 − 子の和 を実体化し集約化) and 受け入れ基準5
-// 「修復後に新たな不整合を作らない」for that case, plus 面積保存 / 地物削除ゼロ / 多錨整合 (FR-55) /
-// leaf-empty-shape は drop のみ / 生成 id の disjoint 性 / 決定性.
-//
-// This is ALSO the Codex 点6 permanent regression: 「leaf-with-children を集約化 → checkConsistency
-// == 0」as a domain-layer permanent test (the triage's throwaway probe is replaced here).
-
 import { describe, expect, it } from 'vitest';
 
 import { createBasicAttributes, createColorInfo } from '../attributes';
@@ -133,7 +119,7 @@ describe('FR-37 直轄領 materialisation repair — options', () => {
 });
 
 describe('FR-37 直轄領 materialisation repair — single anchor', () => {
-  it('leaves the project fully consistent — 受け入れ基準5 / Codex 点6 permanent regression', () => {
+  it('leaves the project fully consistent — 受け入れ基準5', () => {
     const { project } = leafWithChildProject();
     // Baseline: exactly ONE inconsistency, the leaf-with-children (no collateral overlap:
     // a feature WITH children is excluded from terminals).
@@ -172,9 +158,8 @@ describe('FR-37 直轄領 materialisation repair — single anchor', () => {
     const dd = after.features.find((f) => f.id === ddId);
     expect(dd?.kind).toBe('leaf');
     expect(dd?.parentId).toBe(lId);
-    // 所属変更と **同じ印**を読み込みの修復も立てる（所有者の裁定 2026-09-07）。
     expect(dd?.directDomain).toBe(true);
-    // 修復で集約へ変わった親には印が無い（分け残しは末端だけ）。
+    // 修復で集約へ変わった親には印が無い（直轄領は末端だけ）。
     expect(after.features.find((f) => f.id === lId)?.directDomain).toBeUndefined();
 
     // 面積保存: the parent's derived area is unchanged (元形状 ∪ 子 before == 直轄領 ∪ 子 after).
@@ -193,9 +178,7 @@ describe('FR-37 直轄領 materialisation repair — single anchor', () => {
   it('直轄領の地物の id は新しく、外周の輪は元の面の輪の id を引き継ぎ（B683）、下位領域の所の穴の輪は新しい id。頂点は同じ座標にある元の面と下位領域の頂点を使い、中に収まる下位領域では新しく振らない', () => {
     const { project } = leafWithChildProject();
     const idsBefore = rawIds(project);
-    // 元の頂点の座標（B39 の修正 2 回目 / 検証 2-4: 分け残しは、隣との共有を切らないよう元の面の外周の頂点
-    // id を座標の一致で引き継ぐ。B192（2026-11-08）からは子との境の頂点も子の id を引き継ぐため、親の中に
-    // 収まる子では新しく採番する頂点はない）。
+    // 隣と共有する外周の頂点と、子と共有する境の頂点では id の引き継ぎ元が違う。
     const coordBefore = new Map<string, string>();
     for (const h of project.histories) {
       for (const e of h.series.entries) {
