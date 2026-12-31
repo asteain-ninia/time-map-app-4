@@ -2667,6 +2667,23 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   pointer-events: auto;
 }
 
+/* 地図の上を押しても、画面の文字の選択を始めない・広げない（Shift+クリックは頂点の選択に使う）。
+   押下を受ける入力の層と、地図の上の部品に付ける。断りの全文やダイアログの文は選択できるまま。 */
+.map-area__input,
+.add-tool__input,
+.knife-tool__input,
+.drill-tool__input,
+.ring-edit-tool__input,
+.merge-tool__input,
+.reparent-tool__input,
+.survey-tool__input,
+.map-view-controls,
+.map-scale-bar,
+.map-zoom-limit-note,
+.vertex-candidates {
+  user-select: none;
+}
+
 /* --- 初回起動の案内（FR-118 / 設計書 §H.3） ---
    地図に重ねない。幅を右サイドバーの列の内側に収める。 */
 /* 高さは右サイドバーの列の中に収める。上限は、窓からアプリバー・オプションバー・時間軸・

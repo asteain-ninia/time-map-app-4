@@ -115,6 +115,8 @@ export const APP_STRINGS = {
   dragHoldsTime: 'ドラッグ中は年を移動できません。操作を終えてから移動してください。',
   /** 再生中に頂点や面を引き始めたとき。 */
   dragStoppedPlayback: 'ドラッグ操作のため、再生を停止しました。',
+  /** 設定の表示年の範囲で年が補正されたとき（捨てたものが無くても言う）。 */
+  yearMovedByRange: (year: string): string => `表示年の範囲に合わせて ${year} へ移動しました。`,
   /** 引いている最中に、設定の表示年の範囲で年が補正されたとき。 */
   dragCancelledByRange: (year: string): string =>
     `表示年の範囲に合わせて ${year} へ移動したため、ドラッグ操作をキャンセルしました。変更は記録されていません。`,
