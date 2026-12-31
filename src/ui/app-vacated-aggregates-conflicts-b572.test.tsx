@@ -79,7 +79,7 @@ function world(shell: Shell, year: number, near: Tile, others: readonly History[
             ...e.anchor,
             snapshot: {
               ...e.anchor.snapshot,
-              features: e.anchor.snapshot.features.map((f) => withColor(f, withAutoColorEnabled(f.color, false))),
+              features: e.anchor.snapshot.features.map((f) => (isAreaFeature(f) ? withColor(f, withAutoColorEnabled(f.color, false)) : f)),
             },
           },
         })),

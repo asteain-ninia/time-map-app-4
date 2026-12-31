@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withAutoColorEnabled } from '../domain/attributes';
 import { createCoordinate } from '../domain/coordinate';
 import { fid, history, leafTile } from '../domain/deletion/fixtures';
-import { FEATURE_KIND, type Feature, withColor } from '../domain/feature';
+import { FEATURE_KIND, type AreaFeature, withColor } from '../domain/feature';
 import type { Vertex } from '../domain/vertex';
 import { checkConsistency, serialize, type DomainProject } from '../domain/persistence/index';
 import { getCalendar } from '../domain/time/calendar';
@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 const CAL = getCalendar('gregorian');
-type Tile = { readonly feature: Feature; readonly vertices: readonly Vertex[] };
+type Tile = { readonly feature: AreaFeature; readonly vertices: readonly Vertex[] };
 type Entry = { readonly year: number; readonly tile: Tile };
 type Point = readonly [number, number];
 
@@ -37,7 +37,7 @@ type Point = readonly [number, number];
  * 色の隣の地物が塗り直されて記録が変わる。ここでは、形の確定が隣の記録を変えないことを確認する）。
  */
 function project(...features: readonly (readonly [string, readonly Entry[]])[]): DomainProject {
-  const plain = (feature: Feature): Feature => withColor(feature, withAutoColorEnabled(feature.color, false));
+  const plain = (feature: AreaFeature): AreaFeature => withColor(feature, withAutoColorEnabled(feature.color, false));
   return {
     ...buildEmptyProject(),
     histories: features.map(([id, entries]) =>
@@ -283,7 +283,7 @@ describe('B671: ［穴・飛び地］で配置する頂点は既存の頂点へ�
     const zd = leafOf('zd', ['z1', 'd1', 'd2', 'z2'], { parent: 'Z', directDomain: true });
     const n = leafTile('n', 60, 0, 10, 20);
     const bodies = verts([['z0', 0, 0], ['z1', 20, 0], ['z2', 20, 20], ['z3', 0, 20], ['d1', 40, 0], ['d2', 40, 20]]);
-    const plain = (feature: Feature): Feature => withColor(feature, withAutoColorEnabled(feature.color, false));
+    const plain = (feature: AreaFeature): AreaFeature => withColor(feature, withAutoColorEnabled(feature.color, false));
     const root: DomainProject = {
       ...buildEmptyProject(),
       histories: [
