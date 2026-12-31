@@ -156,10 +156,8 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
       await returnToViewModeRecording(page, record);
       await checkParity(page, 'baseline');
 
-      // =========================================================================
       // KNIFE (分割) FULL FLOW — select big face, draw a cut across it, confirm,
       // pick inheritor, fill non-inherited props, save. Gate every phase.
-      // =========================================================================
       const knifeArmed = await armEditTool(page, 'edit.knife');
       if (knifeArmed) {
         const knifeTool = page.getByTestId('knife-tool');
@@ -271,9 +269,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
         }
       }
 
-      // =========================================================================
       // MERGE (結合) FLOW — arm merge, select two adjacent faces, merge.
-      // =========================================================================
       // First build two ADJACENT faces (sharing an edge) so a merge is valid.
       // 共有辺 (adjShareX) から左右の中心を導いているので、縮めても辺は一致したまま。
       await commitFace(page, adjShareX - adjHalf, adjCy, adjHalf);
@@ -299,10 +295,8 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
         await shot(page, 'merge-done');
       }
 
-      // =========================================================================
       // ANCHOR SERIES ORDERING — select a feature, scrub time, add anchors via
       // edit, and gate the anchor-list rows for ascending / non-overlapping order.
-      // =========================================================================
       await returnToViewModeRecording(page, record);
       await showSidebarTab(page, 'features');
       const rows = page.locator('[data-testid^="feature-list-item-"]');
@@ -332,9 +326,7 @@ test.describe('BUGHUNT R4 — knife split / merge / anchor ordering / save-load 
         await shot(page, 'anchor-after-scrub');
       }
 
-      // =========================================================================
       // DEEP METAMORPHIC: time forward∘back identity + undo/op∘redo identity.
-      // =========================================================================
       await returnToViewModeRecording(page, record);
       const fwd2 = page.getByRole('button', { name: '1年後へ進む' });
       const back2 = page.getByRole('button', { name: '1年前へ戻る' });

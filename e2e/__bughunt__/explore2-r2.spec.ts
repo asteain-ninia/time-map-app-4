@@ -59,9 +59,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       expect(box).not.toBeNull();
       const b = box!;
 
-      // =====================================================================
       // A. KNIFE / SPLIT FLOW — commit a face, split it cleanly, gate forest.
-      // =====================================================================
       // 中心から固定の px（half=150、切り線 ±220/±230）で決めると、下の 2 隅と切り線の下端が道具の帯に乗って
       // クリックが落ちる。大きさを地図に収まる最大まで縮め、中心も placeSquareScene で決める（下限を割ったら fitHalf が
       // 落ちる）。
@@ -217,9 +215,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
         expect(countAfterSplit, 'knife-split-count').toBe(countBeforeSplit + 1);
       }
 
-      // =====================================================================
       // B. PARENT/CHILD FOREST — add a child face with a parent from the select.
-      // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeChild = await listedFeatureCount(page);
@@ -237,9 +233,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       expect(child, 'child-face must commit').toBe('committed');
       expect(countAfterChild, 'child-count including new direct domain').toBe(countBeforeChild + 2);
 
-      // =====================================================================
       // C. SEARCH PANEL — open ツール→検索, run queries, gate hits/no-results.
-      // =====================================================================
       if (await clickMenuCommand(page, 'tools', 'tools.search')) {
         const input = page.getByTestId('unified-list-filter');
         await expect(input).toBeVisible();
@@ -273,9 +267,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
         await input.fill('');
       }
 
-      // =====================================================================
       // D. TIME EXTREMES + step round-trip (metamorphic fwd∘back=identity).
-      // =====================================================================
       await returnToViewMode(page);
       const cur = page.getByTestId('timeline-current');
       const t0 = ((await cur.textContent()) ?? '').trim();
@@ -318,9 +310,7 @@ test.describe('BUGHUNT R2 — knife split / forest parent / search / time extrem
       await expect(cur, '同じ回数だけ戻すと元の年').toHaveText(tA);
       await shot(page, 'time-step-roundtrip');
 
-      // =====================================================================
       // E. DELETE ∘ UNDO = identity (op∘逆op): delete a face then undo.
-      // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeDel = await listedFeatureCount(page);

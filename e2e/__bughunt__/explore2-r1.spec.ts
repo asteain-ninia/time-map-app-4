@@ -120,9 +120,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       const unsaved0 = await diagUnsaved(page);
       if (unsaved0 !== 'なし') record('boot-dirty', `boot unsaved=${unsaved0} (expected なし)`);
 
-      // =====================================================================
       // 1. CONFLICT-RESOLUTION FLOW — two OVERLAPPING faces at the same time.
-      // =====================================================================
       // 2 枚の面を 1 つのまとまりとして扱い、中心を placeSquareScene で決める（中心から固定の px で四隅を決めると、
       // 2 枚目の下辺が道具の帯に乗ってクリックが落ちる）。ずらす量 (70, 40) と half=110 の比は保つので、half より
       // 小さくずらして食い込ませる重なり方は変わらない。
@@ -201,9 +199,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       await returnToViewModeRecording(page, record);
       await checkParity(page, 'conflict');
 
-      // =====================================================================
       // 2. SETTINGS / ZOOM-LIMIT round-trip — tighten the FR-10 clamp.
-      // =====================================================================
       let clamp = { min: 0.1, max: 10000 };
       // 鍵を開けてから設定を開く。読むだけのままだと欄が無効で、入れたつもりの値が入らない（B115）。
       if (await clickMenuCommand(page, 'tools', 'tools.settings', { unlocked: true })) {
@@ -268,9 +264,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       }
       await shot(page, 'settings-closed');
 
-      // =====================================================================
       // 5. EXTREME ZOOM + PAN — wheel to the extremes, gate clamp every notch.
-      // =====================================================================
       await returnToViewModeRecording(page, record);
       const layerBox = await inputLayer.boundingBox();
       const wx = layerBox ? layerBox.x + layerBox.width / 2 : cx;
@@ -316,9 +310,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
         await shot(page, 'extreme-pan');
       }
 
-      // =====================================================================
       // 3. SAVE→LOAD reachability + dirty flag (metamorphic save∘load=identity).
-      // =====================================================================
       const unsavedBeforeSave = await diagUnsaved(page);
       if (unsavedBeforeSave !== 'あり') {
         record('dirty-not-set', `after edits unsaved=${unsavedBeforeSave} (expected あり)`);
@@ -326,9 +318,7 @@ test.describe('BUGHUNT R2 — conflict flow / zoom-limit / save-load / undo連�
       await returnToViewModeRecording(page, record);
       await checkFileMenu(page);
 
-      // =====================================================================
       // 4. TIME-MOVE + UNDO 連打 (rapid) — gate time + undo identity.
-      // =====================================================================
       await returnToViewModeRecording(page, record);
       const fwd = page.getByRole('button', { name: RAIL_STRINGS.stepForwardLabel(1, RAIL_STRINGS.unitYear) });
       const back = page.getByRole('button', { name: RAIL_STRINGS.stepBackLabel(1, RAIL_STRINGS.unitYear) });

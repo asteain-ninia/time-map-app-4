@@ -84,9 +84,7 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       const boot = await diagFields(page);
       if (boot.unsaved !== 'なし') record('boot-dirty', `boot unsaved=${boot.unsaved} (expected なし)`);
 
-      // =====================================================================
       // 1. CONFLICT — three-face overlap; CANCEL path then APPLY path.
-      // =====================================================================
       // 重なる 3 面は、地図の大きさから置き場を決める（地図の中心に置くと、2 枚目の下の角が下の道具の帯に乗って
       // クリックが落ちる）。重なり方は保ったまま、全体を地図に収まる大きさへ同じ比で縮める。200 は、縮める前の全体で
       // 中心からいちばん遠い点までの距離（|オフセット| + half）。
@@ -205,9 +203,7 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       await returnToViewMode(page);
       await checkParity(page, 'conflict');
 
-      // =====================================================================
       // 2. SETTINGS — invalid clamp REJECTED, then a valid clamp + APP tab poke.
-      // =====================================================================
       let clamp = { min: 0.1, max: 10000 };
       // 鍵を開けてから設定を開く（教訓 §5.100）。鍵を閉じたままだとプロジェクト設定の欄は無効で、`fill` は黙って落ち、
       // 何も変えない保存が閉じたことを「最小 > 最大を受け付けた」「範囲を狭めた」と記録してしまう（B88）。
@@ -302,9 +298,7 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       }
       await shot(page, 'settings-closed');
 
-      // =====================================================================
       // 4. TIME-MOVE — 月/日 step units; forward∘back = identity (metamorphic).
-      // =====================================================================
       await returnToViewMode(page);
       const unitSelect = page.getByRole('combobox', { name: RAIL_STRINGS.unitAriaLabel });
       const cur = page.getByTestId('timeline-current');
@@ -332,9 +326,7 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
         }
       }
 
-      // =====================================================================
       //    UNDO 連打 — commit a face, pound undo/redo, gate undo∘op = identity.
-      // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeUndoOp = await listedFeatureCount(page);
@@ -402,9 +394,7 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-undo-redo');
 
-      // =====================================================================
       // 5. EXTREME ZOOM + PAN — zoom to clamp, then drag-pan hard 4 directions.
-      // =====================================================================
       await returnToViewMode(page);
       const lbox = await inputLayer.boundingBox();
       const wx = lbox ? lbox.x + lbox.width / 2 : cx;
@@ -447,9 +437,7 @@ test.describe('BUGHUNT R2 — conflict(cancel+apply) / settings(invalid+valid) /
       await checkCamera(page, 'zoom-out-final', clamp);
       await shot(page, 'zoomed-out');
 
-      // =====================================================================
       // 3. SAVE→LOAD reachability + dirty flag (no native dialog fired).
-      // =====================================================================
       const dirtyNow = (await diagFields(page)).unsaved;
       if (dirtyNow !== 'あり') record('dirty-not-set', `after edits unsaved=${dirtyNow} (expected あり)`);
       await returnToViewMode(page);

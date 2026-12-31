@@ -17,7 +17,7 @@ import { whenText } from './when';
 
 /** スロバキアの内側（バンスカー・ビストリツァの辺り）。 */
 const IN_SLOVAKIA = { lon: 19.2, lat: 48.7 } as const;
-/** 前の年（削除はすべての年から削除ことを見せる）。 */
+/** 古い年（削除がすべての年から消すことを見せる）。 */
 const EARLIER = 1920;
 
 recordScenario('ops-delete', {

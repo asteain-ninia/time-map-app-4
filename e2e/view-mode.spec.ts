@@ -80,8 +80,8 @@ test.describe('HB-4 — 鍵を「直せる」にすると道具が使えるよ�
     try {
       await expect(page.getByTestId('app-mode')).toHaveText('view');
 
-      // Open the 表示 menu and assert the view-mode-toggle item is ENABLED (it was
-      // 未登録==無効 before HB-4 — a dead导线). A real click flips the mode out of
+      // Open the 表示 menu and assert the view-mode-toggle item is ENABLED (未登録 なら無効になる).
+      // A real click flips the mode out of
       // View, proving the menu命令 and the store are one truth (教訓 5.13).
       await page.getByTestId('menu-view').click();
       const items = page.getByTestId('menu-items-view');

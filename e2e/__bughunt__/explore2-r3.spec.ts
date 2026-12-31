@@ -100,9 +100,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
       const unsaved0 = await diagUnsaved(page);
       if (unsaved0 !== 'なし') record('boot-dirty', `boot unsaved=${unsaved0} (expected なし)`);
 
-      // =====================================================================
       // A. LINE-FEATURE ADD — grid-snap mid-draw + add-undo telescoping.
-      // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeLine = await listedFeatureCount(page);
@@ -188,9 +186,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         record('line-count', `expected line count ${countBeforeLine}->${countBeforeLine + 1}, got ${countAfterLine}`);
       }
 
-      // =====================================================================
       // B. POINT-FEATURE ADD — single-click confirm.
-      // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforePoint = await listedFeatureCount(page);
@@ -231,9 +227,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         record('point-count', `expected point count ${countBeforePoint}->${countBeforePoint + 1}, got ${countAfterPoint}`);
       }
 
-      // =====================================================================
       // C. VERTEX EDIT / MOVE — make an area target, select a vertex, drag it.
-      // =====================================================================
       assertClickable(b, squareCorners(cx, cy, areaHalf), {
         avoidTopChrome: false,
         name: 'r3-area-corners',
@@ -301,9 +295,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
       await checkAnchorOrdering(page, 'after-vertex-move');
       await shot(page, 'vertex-undo-done');
 
-      // =====================================================================
       // D. LONGITUDE SHIFT — slider + buttons + preset round-trip (A∘B∘A).
-      // =====================================================================
       await returnToViewMode(page);
       const lon = page.getByTestId('longitude-shift');
       if (await lon.isVisible().catch(() => false)) {
@@ -368,9 +360,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
         record('lon-control-missing', 'longitude-shift control not visible');
       }
 
-      // =====================================================================
       // E. CONTEXT MENU — right-click in View and Edit modes.
-      // =====================================================================
       await returnToViewMode(page);
       await page.mouse.click(cx + zig(40), cy + zig(40), { button: 'right' });
       await page.waitForTimeout(120);
@@ -414,9 +404,7 @@ test.describe('BUGHUNT R2 — line/point add / vertex edit-move / longitude shif
       }
       await checkCamera(page, 'after-context-edit');
 
-      // =====================================================================
       // F. ANCHOR LIST + save∘load reachability.
-      // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const fl3 = page.locator('[data-testid^="feature-list-item-"]');

@@ -48,9 +48,7 @@ test.describe('BUGHUNT R3-2 — deep-nest reparent / nested vertex-edit / split�
       const unsaved0 = await diagUnsaved(page);
       if (unsaved0 !== 'なし') record('boot-dirty', `boot unsaved=${unsaved0} (expected なし)`);
 
-      // =====================================================================
       // A. DEEP NEST → REPARENT RESTRUCTURE (所属変更, edit.reparent).
-      // =====================================================================
       const countBeforeNest = await checkParity(page, 'before-nest');
 
       // 入れ子は、地図の大きさから置き場を決める（中心に half=210 で置くと、下の角が下の道具の帯に乗る）。half=150 でも
@@ -143,9 +141,7 @@ test.describe('BUGHUNT R3-2 — deep-nest reparent / nested vertex-edit / split�
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-reparent');
 
-      // =====================================================================
       // B. VERTEX EDIT ON A NESTED INNER RING (edit.vertex).
-      // =====================================================================
       if (await armEditTool(page, 'vertex')) {
         await shot(page, 'vertex-armed');
         // Select an inner nested face (centre), then drag a corner of it. The inner
@@ -194,9 +190,7 @@ test.describe('BUGHUNT R3-2 — deep-nest reparent / nested vertex-edit / split�
         await checkParity(page, 'after-vertex-out');
       }
 
-      // =====================================================================
       // C. CONTINUOUS KNIFE SPLITS (3 in a row) → MERGE + UNDO metamorphic.
-      // =====================================================================
       // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が落ちる）。
       const sHalf = fitHalf(b, 78, { avoidTopChrome: true, pierceExtra: 40, min: 50, name: 'r2-split' });
       const sReach = sHalf + 40;
@@ -296,9 +290,7 @@ test.describe('BUGHUNT R3-2 — deep-nest reparent / nested vertex-edit / split�
         }
       }
 
-      // =====================================================================
       // D. LONG TIMELINE PLAYBACK + ANCHOR ORDERING.
-      // =====================================================================
       await returnToViewMode(page);
       await probePlayback(page, 16);
       await checkCamera(page, 'after-playback');
@@ -308,9 +300,7 @@ test.describe('BUGHUNT R3-2 — deep-nest reparent / nested vertex-edit / split�
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-playback');
 
-      // =====================================================================
       // E. LARGE-COUNT PAN/ZOOM/DRAW PERF + UNDO STORM.
-      // =====================================================================
       const countBeforeGrid = await checkParity(page, 'before-grid');
 
       // The grid lives in the TOP-LEFT band — clear of the centred nest, the right-lane split scene,
@@ -368,9 +358,7 @@ test.describe('BUGHUNT R3-2 — deep-nest reparent / nested vertex-edit / split�
       await checkParity(page, 'after-undo-storm');
       await shot(page, 'undo-storm');
 
-      // =====================================================================
       // SAVE→LOAD reachability + dirty flag (no native dialog fired).
-      // =====================================================================
       const unsavedNow = await diagUnsaved(page);
       // After an undo storm the dirty flag may be either state; only flag if the
       // diagnostics value is malformed (the real invariant is single-source sanity).

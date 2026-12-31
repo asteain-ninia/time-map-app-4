@@ -63,9 +63,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       const time0 = await diagCurrentTime(page);
       record('boot-current-time', `boot current-time="${time0}"`);
 
-      // =====================================================================
       // A. VERY DEEP NEST (DEPTH=8).
-      // =====================================================================
       const countBeforeNest = await checkParity(page, 'before-nest');
 
       // 入れ子は、地図の大きさから置き場を決める（中心に half=250 で置くと、下の角が地図の下へ出る）。half=150 でも
@@ -120,9 +118,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-nest');
 
-      // =====================================================================
       // B. MULTI-HOLE EXCLAVE → REPARENT ONE HOLE OUT, THEN KNIFE THE PARENT.
-      // =====================================================================
       // LEFT lane via the shared scene solver — clear of the centred nest (x ≤ nest.cx−150−10) and the
       // bottom-centre controls strip. exHalf 130 fits BOTH the nest clearance and the in-box HORIZONTAL
       // pierce (endpoints exCx±exReach asserted below).
@@ -275,9 +271,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-exclave');
 
-      // =====================================================================
       // C. FIVE CONSECUTIVE KNIFE SPLITS → CHAINED MERGE (two merges).
-      // =====================================================================
       // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が落ちる）。
       const sHalf = fitHalf(b, 95, { avoidTopChrome: true, pierceExtra: 45, min: 55, name: 'r4-split' });
       const sReach = sHalf + 45;
@@ -352,9 +346,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
         record('merges-done', `${mergeRound} merges reduced the count`);
       }
 
-      // =====================================================================
       // D. EXTRA-LONG PLAYBACK (~10s) + SPEED CYCLING + STEP STORM (real buttons).
-      // =====================================================================
       await returnToViewMode(page);
       await probePlayback(page, 40, { changeSpeed: true });
       // --- STEP STORM through the REAL forward/back BUTTONS (pointer events).
@@ -400,9 +392,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-playback');
 
-      // =====================================================================
       // E. LARGEST GRID (10×6=60) with INTERLEAVED pan/zoom DURING placement.
-      // =====================================================================
       const countBeforeGrid = await checkParity(page, 'before-grid');
 
       const COLS = 10;
@@ -475,9 +465,7 @@ test.describe('BUGHUNT R3-4 — depth-8 nest / exclave-hole reparent-out then kn
       await checkParity(page, 'after-undo-storm');
       await shot(page, 'undo-storm');
 
-      // =====================================================================
       // SAVE→LOAD reachability + dirty flag (no native dialog fired).
-      // =====================================================================
       const unsavedNow = await diagUnsaved(page);
       if (!/^(あり|なし)$/.test(unsavedNow)) record('dirty-malformed', `unsaved="${unsavedNow}"`);
       await returnToViewMode(page);

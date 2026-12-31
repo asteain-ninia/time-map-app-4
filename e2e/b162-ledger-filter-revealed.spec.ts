@@ -40,7 +40,7 @@ const sorted = (ids: readonly string[]): string[] => [...ids].sort();
  * 行が `expected` になり、そのまま `holdMs` のあいだ変わらないことを確認する。選んだ地物が行から消えたときに
  * 親を開く処理は、行を組み立てた**あと**に実行される。開く前も正しく開いた後も行は同じなので、一度一致した
  * 時点で止めると開く前の行を見て通過してしまう可能性がある。しばらく監視し続け、開いた後に兄弟が並ぶ状態
- * （修正前の挙動）を検出する。
+ * を検出する。
  */
 async function expectRowsToSettleOn(page: Page, expected: readonly string[], holdMs = 1000): Promise<void> {
   const want = sorted(expected);

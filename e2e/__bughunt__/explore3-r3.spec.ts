@@ -61,9 +61,7 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       const time0 = await diagCurrentTime(page);
       record('boot-current-time', `boot current-time="${time0}"`);
 
-      // =====================================================================
       // A. DEEP NEST (DEPTH=6) → REPARENT via the EXPLICIT 確定 BUTTON.
-      // =====================================================================
       const countBeforeNest = await checkParity(page, 'before-nest');
 
       // 入れ子は、地図の大きさから置き場を決める。half=230 では下の道具の帯との隙間が約 2px しか無い。half=150 でも
@@ -171,10 +169,8 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-reparent');
 
-      // =====================================================================
       // B. MULTI-HOLE EXCLAVE: a big parent with TWO nested inner regions, then
       //    (B1) vertex-edit an inner ring and (B2) knife-split through the holes.
-      // =====================================================================
       // LEFT lane via the shared scene solver — clear of the centred nest and the bottom-centre controls
       // strip, with the B2 vertical pierce endpoints on hittable canvas.
       // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が落ちる）。
@@ -289,9 +285,7 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-exclave');
 
-      // =====================================================================
       // C. CONSECUTIVE KNIFE SPLITS (3 in a row) → MERGE + UNDO/REDO metamorphic.
-      // =====================================================================
       // 大きさは、地図に収まる最大まで縮める（下限を割ったら fitHalf が落ちる）。
       const sHalf = fitHalf(b, 70, { avoidTopChrome: true, pierceExtra: 40, min: 45, name: 'r3-split' });
       const sReach = sHalf + 40;
@@ -357,9 +351,7 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
         }
       }
 
-      // =====================================================================
       // D. LONG TIMELINE PLAYBACK (~6s) + manual STEP + ANCHOR ordering.
-      // =====================================================================
       await returnToViewMode(page);
       await probePlayback(page, 24);
       // 1 段ずつ進めても、いまの年が壊れないか。
@@ -385,9 +377,7 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       await showSidebarTab(page, 'properties');
       await checkAnchorOrdering(page, 'after-playback');
 
-      // =====================================================================
       // E. LARGE-COUNT (8×5=40) PAN/ZOOM/DRAW PERF + UNDO STORM + save/load.
-      // =====================================================================
       const countBeforeGrid = await checkParity(page, 'before-grid');
 
       const COLS = 8;
@@ -445,9 +435,7 @@ test.describe('BUGHUNT R3-3 — deep-nest reparent-confirm / multi-hole exclave 
       await checkParity(page, 'after-undo-storm');
       await shot(page, 'undo-storm');
 
-      // =====================================================================
       // SAVE→LOAD reachability + dirty flag (no native dialog fired).
-      // =====================================================================
       const unsavedNow = await diagUnsaved(page);
       if (!/^(あり|なし)$/.test(unsavedNow)) record('dirty-malformed', `unsaved="${unsavedNow}"`);
       await returnToViewMode(page);

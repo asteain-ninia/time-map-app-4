@@ -44,9 +44,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       const unsaved0 = await diagUnsaved(page);
       if (unsaved0 !== 'なし') record('boot-dirty', `boot unsaved=${unsaved0} (expected なし)`);
 
-      // =====================================================================
       // A. DEEP NESTING — chain of strictly-nested faces (forest depth).
-      // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeNest = await listedFeatureCount(page);
@@ -111,9 +109,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       await checkAnchorOrdering(page, 'after-deep-nest');
 
 
-      // =====================================================================
       // B. CONSECUTIVE KNIFE SPLITS → MERGE (合体).
-      // =====================================================================
       // Fresh isolated face for the cuts/merge to operate on a clean target.
       // 分割する面のクリックが道具やサイドバーに落ちると、面が確定せず、あとの分割と結合が対象なしで素通りする。面と
       // 縦の切り口が地図に収まるように、大きさを地図に収まる最大まで縮める（下限を割ったら fitHalf が落ちる）。
@@ -229,17 +225,13 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
         expect(countAfterMerge, 'merge-count').toBe(countAfterSplits - 1);
       }
 
-      // =====================================================================
       // C. LONG TIMELINE PLAYBACK — auto-advance several seconds, monotone gate.
-      // =====================================================================
       await returnToViewMode(page);
       await probePlayback(page, 14);
       await checkCamera(page, 'after-playback');
 
-      // =====================================================================
       // D. LARGE-FEATURE-COUNT PERF — grid of small non-overlapping faces, then
       //    pan/zoom hard while all are drawn; time the interaction burst.
-      // =====================================================================
       await returnToViewMode(page);
       await showSidebarTab(page, 'features');
       const countBeforeGrid = await listedFeatureCount(page);
@@ -287,9 +279,7 @@ test.describe('BUGHUNT R3 — deep nesting / split×2→merge / long playback / 
       await returnToViewMode(page);
       await timeCamera(page, { featureCount: countAfterGrid, zoomIn: 16, reach: 500, zoomOut: 22 });
 
-      // =====================================================================
       // SAVE→LOAD reachability + dirty flag (no native dialog fired).
-      // =====================================================================
       const unsavedNow = await diagUnsaved(page);
       if (unsavedNow !== 'あり') record('dirty-not-set', `after edits unsaved=${unsavedNow} (expected あり)`);
       await returnToViewMode(page);

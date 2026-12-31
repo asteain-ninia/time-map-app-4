@@ -60,7 +60,7 @@ test.describe('HB-5 — 不要なスクロールバーが出ない (live shell)'
       const timeline = page.getByTestId('timeline');
       await expect(timeline).toBeVisible();
       // The ticks track + marker track are absolutely positioned by %; a stray
-      // edge label used to push a horizontal scrollbar. overflow-x:hidden caps it.
+      // edge label would push a horizontal scrollbar. overflow-x:hidden caps it.
       const h = await timeline.evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(h).toBeLessThanOrEqual(1);
     } finally {
