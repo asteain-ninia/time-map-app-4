@@ -329,6 +329,27 @@ describe('終わりを延ばす確認の材料と、割って所属を書き換�
     expect(material?.choices).toBeUndefined();
   });
 
+  it('国が終わるより古い年に別の上位領域へ移っていた下位領域は、言わない（確認も出さない）', () => {
+    const a = leafTile('a', 0, 0, 10, 10, 'p');
+    const aLater = leafTile('a', 0, 0, 10, 10, 'q');
+    const b = leafTile('b', 10, 0, 10, 10, 'p', [a]);
+    const root: DomainProject = {
+      ...buildEmptyProject(),
+      histories: [
+        history('p', [
+          { year: 1000, end: 1500, features: [withName(aggregate('p'), 'ピー')], vertices: [] },
+        ]),
+        history('q', [{ year: 1000, features: [withName(aggregate('q'), 'キュー')], vertices: [] }]),
+        history('a', [
+          { year: 1000, features: [withName(a.feature, 'エー')], vertices: a.vertices },
+          { year: 1200, features: [withName(aLater.feature, 'エー')], vertices: aLater.vertices },
+        ]),
+        history('b', [{ year: 1000, features: [withName(b.feature, 'ビー')], vertices: b.vertices }]),
+      ],
+    };
+    expect(materialOf(root, 'p')).toBeNull();
+  });
+
   it('直轄領に戻る地物も言う: 最上位の地物として残っていた形と、国と同じ年に終わっていた形。違う年に終わらせていた直轄領は戻らないので言わない', () => {
     const a = leafTile('a', 0, 0, 10, 10, 'p');
     const d = leafTile('d', 20, 0, 10, 10, 'p');
