@@ -267,7 +267,8 @@ test.describe('重なりの解決の画面で、見えない細さの重なり�
       await expectButtonsReachable(page, 600);
       await page.getByTestId('conflict-dialog-scroll').evaluate((el) => { el.scrollTop = 0; });
       await shoot(page, 'many-800x600');
-      await page.getByTestId('conflict-thin-figure').scrollIntoViewIfNeeded();
+      // 説明の全体は窓の高さに入らないので、説明の上端まで送った画面も撮る。
+      await page.getByTestId('conflict-thin-caption').evaluate((el) => { el.scrollIntoView({ block: 'start' }); });
       await shoot(page, 'many-800x600-figure');
       // 一覧の行は、隣の行と重ならない。
       const rows = page.locator('[data-testid^="conflict-row-"][data-state]');
