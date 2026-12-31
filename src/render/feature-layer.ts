@@ -335,45 +335,84 @@ export function inflateViewRect(
   };
 }
 
-/** 頂点を間引く段階。大きいほど細かい。変わるのは間引く距離だけで、穴や飛び地はなくならない。 */
-export const LOD_LEVEL = {
-  Coarse: 0,
-  Medium: 1,
-  Full: 2,
-} as const;
-
-export type LodLevel = (typeof LOD_LEVEL)[keyof typeof LOD_LEVEL];
-
-/** 倍率から、間引く段階を決める。 */
-export function lodLevelForZoom(zoom: number): LodLevel {
-  if (!Number.isFinite(zoom) || zoom <= 2) return LOD_LEVEL.Coarse;
-  if (zoom <= 16) return LOD_LEVEL.Medium;
-  return LOD_LEVEL.Full;
-}
-
-/** 間引く距離（度）。これより近い頂点をまとめる。`Full` の 0 は間引かない。 */
-export function lodToleranceDeg(level: LodLevel): number {
-  switch (level) {
-    case LOD_LEVEL.Coarse:
-      return 2;
-    case LOD_LEVEL.Medium:
-      return 0.25;
-    case LOD_LEVEL.Full:
-      return 0;
-    default:
-      return 0;
-  }
+/**
+ * 倍率（1 度あたりの CSS px）から間引く距離（度）を決める。
+ * 各段の上限倍率でも 0.5 CSS px 以下に抑える。段を固定することで、同じ倍率の範囲内では
+ * 描画用の輪を使い回せる。16 より大きい倍率では間引かない。
+ */
+export function lodToleranceForZoom(zoom: number): number {
+  if (!Number.isFinite(zoom) || zoom <= 0 || zoom > 16) return 0;
+  if (zoom <= 1) return 0.5;
+  if (zoom <= 2) return 0.25;
+  if (zoom <= 4) return 0.125;
+  if (zoom <= 8) return 0.0625;
+  return 0.03125;
 }
 
 /**
- * `toleranceDeg` より近い頂点を間引く。先頭と末尾は必ず残し、3 点より少なくはしない。
+ * 元の輪と間引いた線分の距離が `toleranceDeg` 以下の区間をまとめる。先頭と末尾は残し、3 点より少なくはしない。
  *
- * 外周と穴を別々に、距離だけで間引くので、自己交差しないとは限らない。大きく間引くのは縮小した
- * 画面だけで、崩れは 1 px に満たないため、これでよいことにしている。
+ * 外周と穴を別々に、距離だけで間引くので、共有境界の残る頂点が同じになるとは限らず、
+ * 自己交差しないとも限らない。間引く距離を画面上で 0.5 CSS px 以下に抑える。
  *
  * 0 なら、渡された輪をそのまま返す。
  */
 export function simplifyRing(ring: GeoRing, toleranceDeg: number): GeoRing {
+  if (toleranceDeg <= 0 || ring.length <= 3) return ring;
+  const tol2 = toleranceDeg * toleranceDeg;
+  const keep = new Uint8Array(ring.length);
+  keep[0] = 1;
+  keep[ring.length - 1] = 1;
+  const stack: [number, number][] = [[0, ring.length - 1]];
+  let budget = 16 * ring.length;
+  while (stack.length > 0) {
+    const [start, end] = stack.pop()!;
+    if (end <= start + 1) continue;
+    if (budget < end - start - 1) {
+      // 未検査の区間は元のままにして、二次時間の材料でも誤差を増やさない。
+      keep.fill(1, start + 1, end);
+      continue;
+    }
+    budget -= end - start - 1;
+    const a = ring[start]!;
+    const b = ring[end]!;
+    const dx = b.lon - a.lon;
+    const dy = b.lat - a.lat;
+    const norm = dx * dx + dy * dy;
+    let max = tol2;
+    let split = -1;
+    for (let i = start + 1; i < end; i += 1) {
+      const p = ring[i]!;
+      const x = p.lon - a.lon;
+      const y = p.lat - a.lat;
+      const t = norm === 0 ? 0 : Math.max(0, Math.min(1, (x * dx + y * dy) / norm));
+      const ex = x - t * dx;
+      const ey = y - t * dy;
+      const d2 = ex * ex + ey * ey;
+      if (d2 > max) {
+        max = d2;
+        split = i;
+      }
+    }
+    if (split >= 0) {
+      keep[split] = 1;
+      stack.push([start, split], [split, end]);
+    }
+  }
+  const kept = ring.filter((_, i) => keep[i] !== 0);
+  return kept.length < 3 ? ring : kept;
+}
+
+// 既存の固定文字名の位置は、以前の距離間引きで残った頂点の平均で決まる。
+// 輪郭を別の方法で間引くと輪郭が同じでも平均が大きく移るので、その位置だけは従来の値を使う。
+function legacyNameTolerance(zoom: number, lod: boolean): number {
+  if (!lod || !Number.isFinite(zoom) || zoom <= 0) return 0;
+  if (zoom <= 2) return 2;
+  if (zoom <= 16) return 0.25;
+  return 0;
+}
+
+function legacyRadialRing(ring: GeoRing, toleranceDeg: number): GeoRing {
   if (toleranceDeg <= 0 || ring.length <= 3) return ring;
   const tol2 = toleranceDeg * toleranceDeg;
   const first = ring[0]!;
@@ -397,6 +436,21 @@ export function simplifyRing(ring: GeoRing, toleranceDeg: number): GeoRing {
     return ring;
   }
   return kept;
+}
+
+const fixedNameCentroidCache = new WeakMap<GeoRing, Map<number, WorldPoint>>();
+function fixedNameCentroid(ring: GeoRing, tolerance: number): WorldPoint {
+  let byTol = fixedNameCentroidCache.get(ring);
+  if (byTol === undefined) {
+    byTol = new Map();
+    fixedNameCentroidCache.set(ring, byTol);
+  }
+  let centroid = byTol.get(tolerance);
+  if (centroid === undefined) {
+    centroid = ringCentroid(legacyRadialRing(ring, tolerance));
+    byTol.set(tolerance, centroid);
+  }
+  return centroid;
 }
 
 /** 点のラベルを出すか。 */
@@ -667,7 +721,7 @@ const worldPartsCache = new WeakMap<WorldArea, Map<number, WorldParts>>();
  * 世界を一周する輪を持つ面を、間引いて描画用の形にする。塗りと枠線は同じ点を使う。海岸線は両端を
  * 残すので、周の境目は途切れない。極の線で切れた枠線は、間引かない。
  */
-function worldParts(area: WorldArea, toleranceDeg: number): WorldParts {
+function worldParts(area: WorldArea, toleranceDeg: number, nameTolerance = 0): WorldParts {
   let byTol = worldPartsCache.get(area);
   if (byTol === undefined) {
     byTol = new Map();
@@ -695,7 +749,7 @@ function worldParts(area: WorldArea, toleranceDeg: number): WorldParts {
     labelAt: area.map((piece, i) =>
       piece.outer.kind === WORLD_RING_KIND.Circling
         ? circlingLabelPoint(piece)
-        : ringCentroid(simple(outlines[i]!.rings[0]!.points)),
+        : fixedNameCentroid(outlines[i]!.rings[0]!.points, nameTolerance),
     ),
   };
   byTol.set(toleranceDeg, parts);
@@ -715,11 +769,12 @@ export function worldShapeOutline(area: WorldArea): WorldShapeOutline {
  */
 function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitive[] {
   const useLod = opts.lod ?? true;
-  const tol = useLod ? lodToleranceDeg(lodLevelForZoom(opts.camera.zoom)) : 0;
+  const tol = useLod ? lodToleranceForZoom(opts.camera.zoom) : 0;
   // 一周する輪を持つ面の `pieces` は、範囲だけに使う。間引いて縮むと、画面の端の周を描き落とす。
   const pieces = drawablePieces(f.shape, f.world === undefined ? tol : 0);
   if (pieces.length === 0) return [];
-  const world = f.world === undefined ? undefined : worldParts(f.world, tol);
+  const nameTolerance = legacyNameTolerance(opts.camera.zoom, useLod);
+  const world = f.world === undefined ? undefined : worldParts(f.world, tol, nameTolerance);
 
   const color = activeColor(f.style, f.selected);
   // 強調された面にも付けると、どれを選んでいるのかが見分けられない。
@@ -752,11 +807,12 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
     }
   } else if (f.label !== '') {
     // 各片の先頭の輪が領土。飛び地も別の片なので、それぞれにラベルが付く。
+    const sourcePieces = f.shape.filter((piece) => piece.some((ring) => ring.length >= 3));
     for (const [i, piece] of pieces.entries()) {
       const territory = piece[0];
       if (territory === undefined || territory.length < 3) continue;
       if (areaRingLabelVisible(territory, opts.camera, opts.viewport, opts.thresholds)) {
-        const preferred = world?.labelAt[i] ?? ringCentroid(territory);
+        const preferred = world?.labelAt[i] ?? fixedNameCentroid(sourcePieces[i]![0]!, nameTolerance);
         const measured = (opts.measureLabel ?? measureFixedLabel)(f.label, opts.sizes.labelFontPx);
         const name = fixedName(f.label, opts, measured);
         const { zoom } = opts.camera;
@@ -768,7 +824,8 @@ function buildAreaPrimitives(f: EvaluatedArea, opts: BuildOptions): DrawPrimitiv
         const worldPiece = f.world?.[i];
         const key = `fixed:${f.id}:${i}`;
         const previous = opts.nameRelocations?.last(key, f.label, f.shape, f.world);
-        const land = [piece];
+        // 名前を移す先は描画用の間引いた輪ではなく、元の土地の上で探す。
+        const land = [sourcePieces[i]!];
         const landWorld = worldPiece === undefined ? undefined : [worldPiece];
         let at = preferred;
         if (!nameFitsView(preferred, box, view, zoom) && !fixedNameHalfVisible(preferred, measured, name.fontPx, view, zoom, previous === undefined ? 0.5 : 0.6)) {
