@@ -57,4 +57,39 @@ describe('頂点のすぐ横を通る分断線', () => {
     expect(detectUnsharedSeamInconsistencies(after.histories, calendar)).toEqual([]);
     expect([issues(after), issues(reopen(after))]).toEqual([[], []]);
   });
+
+  // 置いた点が頂点のすぐそばにあると、線が面の輪郭を横切る所も頂点から 1〜2 目盛りの所になる。その切り口を目盛りへ
+  // 丸めると辺の向きから外れ、隣の輪郭が折り返して、目に見えない重なりを知らせていた。
+  it.each<[string, readonly LonLat[], string, Corners, readonly LonLat[]]>([
+    ['面の 1 目盛り外', [[2.9151462, -5.3807647], [-1.4326275, 4.7903632], [-2.0056786, 6.7065082]], 'p0', {
+      p0: [-1.4326275, 4.7903631], p1: [-4.9780111, -0.4684073], p2: [1.4175349, -4.7948509], p3: [4.9898491, 0.3184423],
+      c0: [-5.3368672, 2.2237676], c1: [-1.0498885, -3.9566937], c2: [4.3938564, -1.5261716], c3: [1.7164157, 3.2371993],
+    }, []],
+    ['面の 4 目盛り中', [[-6.0576083, 6.6562288], [-2.3295365, -1.5363705], [-3.4068565, -4.3362604]], 'p2', {
+      p0: [5.215491, 2.9394314], p1: [-4.045237, 1.8061694], p2: [-2.3295367, -1.5363708], p3: [4.1448932, -1.8883465],
+      c0: [0.5367443, 2.9855743], c1: [-4.3675237, 0.0763028], c2: [0.9560609, -2.3251325], c3: [5.8603289, 0.5841389],
+    }, [[-2.3295365, -1.5363705]]],
+  ])('置いた点が頂点から%sにある線は、輪郭を横切る所のすぐそばの頂点で切れ、隣に余分な頂点が入らない（B975）', (_, line, corner, corners, kept) => {
+    const ids = ['p0', 'p1', 'p2', 'p3'];
+    const before = project([
+      land('T', ids, corners), ...ids.map((id, i) => land(`C${String(i)}`, [ids[(i + 1) % 4]!, id, `c${String(i)}`], corners)),
+    ]);
+    const after = split(before, 'T', line);
+    for (const id of ['T', 'NEW1']) expect(citedAt(after, id)).toContain(corner);
+    // 隣に入る頂点は、遠いほうの切り口 1 つだけである。
+    const added = ['C0', 'C1', 'C2', 'C3'].flatMap((id) => citedAt(after, id).filter((v) => !citedAt(before, id).includes(v)));
+    expect(added).toHaveLength(1);
+    // 置いた点は動かさない。面の中に置いた点は、2 つの片が同じ頂点で持つ。
+    const placed = (id: string) => citedAt(after, id).filter((v) => {
+      const { lon, lat } = verticesAt(after, Y(1000)).byId.get(v)!.coordinate;
+      return kept.some(([x, y]) => x === lon && y === lat);
+    });
+    expect(placed('T')).toHaveLength(kept.length);
+    expect(placed('NEW1')).toEqual(placed('T'));
+    // 遠いほうの切り口は辺の途中にでき、隣も同じ頂点を持つ。全部の面を合わせた広さは変わらない。
+    const total = (root: DomainRoot, faces: readonly string[]) => faces.reduce((sum, id) => sum + areaOf(root, id), 0);
+    expect(total(after, ['T', 'NEW1', 'C0', 'C1', 'C2', 'C3'])).toBeCloseTo(total(before, ['T', 'C0', 'C1', 'C2', 'C3']), 6);
+    expect(detectUnsharedSeamInconsistencies(after.histories, calendar)).toEqual([]);
+    expect([issues(after), issues(reopen(after))]).toEqual([[], []]);
+  });
 });

@@ -73,18 +73,18 @@ function childChangeLines(changes: readonly MergeChildChange[], nameOf: NameOf):
   for (const change of changes) {
     const group = groups.find((g) =>
       g.change.kind === change.kind &&
-      (change.kind !== 'moved' || (g.change.kind === 'moved' && g.change.parentId === change.parentId)));
+      (change.kind !== 'moved' || (g.change.kind === 'moved' && g.change.destinationId === change.destinationId)));
     if (group === undefined) groups.push({ change, ids: [change.featureId] });
     else group.ids.push(change.featureId);
   }
   const order: Record<MergeChildChange['kind'], number> = { moved: 0, topLevel: 1, ended: 2, added: 3 };
-  const parentKey = (c: MergeChildChange): string => c.kind === 'moved' ? String(c.parentId) : '';
+  const parentKey = (c: MergeChildChange): string => c.kind === 'moved' ? String(c.destinationId) : '';
   groups.sort((a, b) => order[a.change.kind] - order[b.change.kind] ||
     (parentKey(a.change) < parentKey(b.change) ? -1 : parentKey(a.change) > parentKey(b.change) ? 1 : 0));
   return groups.map(({ change, ids }) => {
     const names = summarizeNames(ids.sort().slice(0, 2).map((id) => FEATURE_NAME_TEXT.quoted(nameOf(id))), 2, ids.length, '');
     switch (change.kind) {
-      case 'moved': return MERGE_OPTIONS_STRINGS.inheritedChildrenMoved(names, nameOf(change.parentId));
+      case 'moved': return MERGE_OPTIONS_STRINGS.inheritedChildrenMoved(names, nameOf(change.destinationId));
       case 'topLevel': return MERGE_OPTIONS_STRINGS.inheritedChildrenTopLevel(names);
       case 'ended': return MERGE_OPTIONS_STRINGS.inheritedChildrenEnded(names);
       case 'added': return MERGE_OPTIONS_STRINGS.inheritedChildrenAdded(names);

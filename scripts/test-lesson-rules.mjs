@@ -412,6 +412,7 @@ export const RAW_RESOLVE_AT_FILES = {
   'src/ui/consistency-overlap-detector.ts':
     '確定の前後の記録どうしを比べる（後の年の切れ目で、錨の変わる履歴の地物の形と所属が前の切れ目と同じか）',
   'src/ui/file-ops/FileOpsController.tsx': '保存の前の確認の文に出す名前を、その年の記録から引く（記録の食い違いを言う文）',
+  'src/ui/merge/merge-later-anchors-notice.ts': '結合の予告で計画が判定済みの下位領域の名前を変化の年の記録から引く。終了・集約の不在を含み、記録が無ければ直前の錨の名前を使う（地物の存在はここでは判定しない）',
   'src/ui/property/PropertyPanel.tsx': '右の欄の歴史の錨の一覧で、その年に効いている錨に印を付ける（記録そのものを見せる）',
   'src/ui/property/edit-plan.ts': '「閲覧のみ」のとき、その年に効いている歴史の錨の開始年を言う（存在する年でだけ引く）',
   'src/ui/property/interval-edit.ts':

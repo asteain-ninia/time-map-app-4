@@ -195,7 +195,7 @@ export function plannedLaterEvents(plan: Extract<MergeLaterEvents, { readonly ki
       year: at.year,
       changed: changed.map(({ featureId, asLeaf }) => `${String(featureId)}${asLeaf ? '~' : ''}`),
       ended: ended.map(String),
-      children: children.map((c) => c.kind === 'moved' ? `moved:${String(c.featureId)}:${String(c.parentId)}` : `${c.kind}:${String(c.featureId)}`).sort(),
+      children: children.map((c) => c.kind === 'moved' ? `moved:${String(c.featureId)}:${String(c.destinationId)}` : `${c.kind}:${String(c.featureId)}`).sort(),
     })),
     end: plan.end === null ? null : plan.end.year,
     returns: plan.returns.map((back) => `${String(back.featureId)}@${String(back.at.year)}`),

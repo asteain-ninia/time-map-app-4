@@ -28,7 +28,7 @@ import { applyToEnd } from '../../test-support/apply-to-end';
 import type { DomainRoot } from '../consistency-context';
 import { F, Y, aggOf, hist, issues, leafOf, project, reopen, starts, verts } from '../fixtures-vanish-shape';
 import {
-  ACROSS_SLANT, ALONG_COAST, bandOf, bandWithMiddles, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, seamToSeamWithMiddles, slantedBand, type Face, type Kinds, type LonLat, type RingSpec,
+  ACROSS_SLANT, ALMOST_ALONG_COAST, ALONG_COAST, bandOf, bandWithMiddles, box, circle, coastNeighbour, expectSound, face, idAt, kindsOf, landAt, N, oneYear, piecesAt, PLAIN, S, seamToSeam, seamToSeamWithMiddles, slantedBand, type Face, type Kinds, type LonLat, type RingSpec,
 } from '../fixtures-world-circling';
 import { featureByIdAt, featuresAt, verticesAt } from '../live-lookup';
 import { beginSplit, lineOf, split, trySplit } from './fixtures-split';
@@ -288,6 +288,14 @@ describe('普通の輪の両端が重なる面を、より新しい歴史の錨�
       // 片が足す頂点は、両側で持つ切り口 2 つと、線の角 2 つだけである。海岸線の途中に余分な頂点を持たない。
       expect(idsOf(beside, 'A').length + idsOf(beside, 'NEW1').length).toBe(idsOf(shared, 'A').length + 8);
     });
+
+  it.each([0, 1])('海岸線にほぼ重なる辺を持つ輪で分けると、2 つの片が切り口を同じ頂点で持つ（引き継ぐ片 %i）', (inherit) => {
+    const { band, loop, cut } = ALMOST_ALONG_COAST;
+    const root = expectSplit(project([hist('A', [at(1000, band), at(1600, band)])]), 'A', loop, { closed: true, inherit }, 1600);
+    const shared = idAt(root, 'A', cut, 1300);
+    expect(shared).toBeDefined();
+    expect(idAt(root, 'NEW1', cut, 1300)).toBe(shared);
+  });
 
   it('同じ位置を 2 回通る輪で、番号を使い続ける頂点を付け替えない', () => {
     const south = ['be -180 -86', 'b3 90 -86', 'b2 0 -86', 'b1 -90 -86', 'bw -180 -86'];

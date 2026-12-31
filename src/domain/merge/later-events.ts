@@ -43,7 +43,7 @@ import { mergeRunAbsences } from './result-period';
 /** 結合で移された、直轄領ではない下位領域の、その後の変化。 */
 export type MergeChildChange =
   | { readonly kind: 'added' | 'ended' | 'topLevel'; readonly featureId: FeatureId }
-  | { readonly kind: 'moved'; readonly featureId: FeatureId; readonly parentId: FeatureId };
+  | { readonly kind: 'moved'; readonly featureId: FeatureId; readonly destinationId: FeatureId };
 
 /** 合体した年より新しい 1 つの時点に起きること。 */
 export interface MergeLaterEvent {
@@ -222,7 +222,7 @@ function adoptedChildChanges(
       else {
         const parentId = live?.parentId;
         change = parentId !== undefined && existsAt(parentId, time) && spanAt(parentId, time)?.kind === FEATURE_KIND.Aggregate
-          ? { kind: 'moved', featureId, parentId }
+          ? { kind: 'moved', featureId, destinationId: parentId }
           : { kind: 'topLevel', featureId };
       }
       changes.push({ at: time, change, ...(oldParent === undefined ? {} : { formerParent: oldParent }) });
