@@ -27,56 +27,19 @@ import { dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { readSourceText } from '../../test-support/read-source-text';
+import { decl, readCssRules, ruleBody as cssRuleBody } from '../../test-support/css-rules';
 
 // 改行は `readSourceText` が LF に揃える（CRLF のチェックアウトで規則の照合が外れないように）。
 const here = dirname(fileURLToPath(import.meta.url));
 const shellCss = readSourceText(resolve(here, '../shell/shell.css'));
 
-// CSS のコメントの中や、消された宣言を拾わないように CSSOM から規則を読む。
-// 実寸を計算する検査ではない。規則を読むための style は、その場で外す。
-function styleRules(source: string): readonly CSSStyleRule[] {
-  const style = document.createElement('style');
-  style.textContent = source;
-  document.head.append(style);
-  try {
-    if (style.sheet === null) throw new Error('CSS stylesheet not found');
-    return Array.from(style.sheet.cssRules).filter(
-      (rule): rule is CSSStyleRule => rule.type === CSSRule.STYLE_RULE,
-    );
-  } finally {
-    style.remove();
-  }
-}
+const rules = readCssRules(shellCss);
 
-const rules = styleRules(shellCss);
-
-function ruleBody(selector: string): readonly CSSStyleDeclaration[] {
-  const normalise = (s: string): string => s.trim().replace(/\s*>\s*/g, ' > ');
-  const target = normalise(selector);
-  const bodies = rules.filter((rule) => {
-    if (normalise(rule.selectorText) === target) return true;
-    // 足場の例外は単純な親 > 子クラスのセレクタの列。別の複合セレクタやコメントは拾わない。
-    const group = rule.selectorText.split(',').map(normalise);
-    return group.every((s) => /^\.map-area__overlay > \.[\w-]+$/.test(s)) && group.includes(target);
-  }).map((rule) => rule.style);
-  if (bodies.length === 0) throw new Error(`CSS rule not found: ${selector}`);
-  return bodies;
-}
-
-/** 同じセレクタの規則が複数あれば、後の宣言と !important を優先する。 */
-function decl(bodies: readonly CSSStyleDeclaration[], prop: string): string | undefined {
-  let value: string | undefined;
-  let important = false;
-  for (const body of bodies) {
-    const next = body.getPropertyValue(prop).trim().replace(/\s+/g, ' ');
-    const nextImportant = body.getPropertyPriority(prop) === 'important';
-    if (next !== '' && (!important || nextImportant)) {
-      value = next;
-      important = nextImportant;
-    }
-  }
-  return value;
-}
+const ruleBody = (selector: string) => cssRuleBody(rules, selector, (actual, target) => {
+  // 足場の例外は単純な親 > 子クラスのセレクタの列だけ。
+  const group = actual.split(',');
+  return group.every((s) => /^\.map-area__overlay>\.[\w-]+$/.test(s)) && group.includes(target);
+});
 
 describe('U23 add-input bridge layout contract (教訓 5.14 / 5.29, 第6工程 map-anchored)', () => {
   it('defines the .add-tool and .add-tool__input rules (the missing-CSS blocker)', () => {
