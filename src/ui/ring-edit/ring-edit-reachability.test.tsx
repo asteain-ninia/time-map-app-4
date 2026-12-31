@@ -187,7 +187,7 @@ function mountRing(withEnclave = false, west = 0, turn = 0): Harness {
     return hit ? TARGET_ID : null;
   };
 
-  // **増分 5d: 確定の列はオプションバーの確定欄に出る**ので、帯も一緒に載せる
+  // **確定の列はオプションバーの確定欄に出る**ので、帯も一緒に載せる
   // （検査の都合ではなく、実物がそうなっている）。
   const optionBar = new OptionBarStore();
   render(
@@ -319,7 +319,7 @@ describe('ring-edit reachability — FR-24 リング削除 (生クリックの�
     expect(h.startProcess).not.toHaveBeenCalled(); // selection alone deletes nothing
 
     clickInput(10, 10); // inside the hole void → the hole ring
-    // **増分 7 の中身 7**: 押した瞬間には消さず、まず影響の一覧を出す（N-05 / 設計書 §A.3）。
+    // 押した瞬間には消さず、まず影響の一覧を出す（N-05 / 設計書 §A.3）。
     expect(h.startProcess).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('ring-delete-impact-confirm'));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
@@ -334,7 +334,7 @@ describe('ring-edit reachability — FR-24 リング削除 (生クリックの�
 
     clickInput(2, 2); // target face
     clickInput(35, 35); // inside the detached 飛び地
-    // 増分 7 の中身 7: 消す前に確認（同じ器）。
+    // 消す前に確認（同じ器）。
     expect(h.startProcess).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('ring-delete-impact-confirm'));
     expect(h.startProcess).toHaveBeenCalledTimes(1);

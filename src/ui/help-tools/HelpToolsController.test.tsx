@@ -375,7 +375,7 @@ describe('every view closes on the close button (教訓 5.2 全経路で閉じ�
   });
 });
 
-// 第5次バグハント (MEDIUM / a11y) — the HelpModal now focuses the dialog on mount,
+// a11y — the HelpModal focuses the dialog on mount,
 // Esc closes it, and Tab / Shift+Tab cycle inside it (背面へ抜けない) via the shared
 // focus-trap helper. Exercised over the About view (the simplest HelpModal user).
 describe('第5次バグハント (a11y): the HelpModal traps focus + closes on Esc', () => {
@@ -429,9 +429,10 @@ describe('第5次バグハント (a11y): the HelpModal traps focus + closes on E
   });
 });
 
-// bughunt3 H1 — the controller lifts "a modal is open" up so the host can suspend the
-// global shortcut dispatcher. Without this the modal-open state was buried here and the
-// shell's window keydown listener kept firing Ctrl+Z / Delete THROUGH the dialog.
+// The controller lifts "a modal is open" up so the host can suspend the global
+// shortcut dispatcher. Without this the modal-open state would stay buried here
+// and the shell's window keydown listener would keep firing Ctrl+Z / Delete
+// THROUGH the dialog.
 describe('bughunt3 (H1): onModalOpenChange reflects the open/close of every view', () => {
   it('fires true when a view opens and false when it closes', () => {
     const store = makeStore();
@@ -455,7 +456,7 @@ describe('bughunt3 (H1): onModalOpenChange reflects the open/close of every view
   });
 });
 
-// bughunt3 H1 (end-to-end) — with a HelpTools modal OPEN, a window-level Ctrl+Z must
+// End-to-end: with a HelpTools modal OPEN, a window-level Ctrl+Z must
 // NOT reach the global EditUndo. Mounts the REAL shell graph (AppShell wiring
 // useShortcuts + the HelpToolsController) over one store with the host derivation
 // (suspended = helpModalOpen) the App uses, and a live EditUndo handler on the SAME
@@ -598,6 +599,6 @@ describe('D3 — 診断情報のログ欄はロガーを購読する / 時刻は
   });
 });
 
-// **BUG #9（古い検索結果が残る）はここから消えた**（増分 4 / E-6）。一覧の行は
+// 古い検索結果は残らない（E-6）。一覧の行は
 // 打鍵のたびに **いまの母集団** から組み直されるので、「一度作った結果が古びる」
 // という状態そのものが存在しない（`SidebarContent.test.tsx` の一覧フィルタが固定）。

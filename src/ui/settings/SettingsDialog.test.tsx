@@ -94,7 +94,7 @@ describe('scope-tab keyboard a11y (WAI-ARIA tablist)', () => {
     render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
     const projectTab = screen.getByTestId('settings-tab-project');
     const appTab = screen.getByTestId('settings-tab-app');
-    // 増分 8D: 3 つ目のタブ「保存とバックアップ」。
+    // 3 つ目のタブ「保存とバックアップ」。
     const backupTab = screen.getByTestId('settings-tab-backup');
 
     projectTab.focus();
@@ -164,8 +164,8 @@ describe('immediate reflection through the store subscription (FR-109 / FR-110)'
     expect(store.getState().projectSettings.gridOpacity).toBeCloseTo(0.2);
   });
 
-  // 回帰 (bughunt2: 設定ダイアログでタイムライン範囲を前方シフトすると confirm が例外を
-  // 投げ、設定が部分適用＋クラッシュ). The confirm loop wrote changed project keys one at a
+  // 設定ダイアログでタイムライン範囲を前方シフトしても confirm が例外を投げないこと
+  // （設定の部分適用＋クラッシュにならない）。The confirm loop wrote changed project keys one at a
   // time in PROJECT_SETTING_KEYS order (timelineMinYear BEFORE timelineMaxYear), and the
   // per-key store path derives the timeline state after EACH single write. Shifting the
   // whole range FORWARD ([0,10000]→[20000,30000], both bounds valid, draft min<max) first
@@ -273,8 +273,8 @@ describe('validation + rejection (FR-115, 教訓 5.12 / 5.26, 受け入れ基準
   });
 });
 
-// バグ狩り 2026-11-08-3 の 1-12: 欄を空にして［保存］すると、何も表示せずに前の値に戻る欄と、
-// 関係のない理由で拒否される欄が混ざっていた。どの数値欄も、空なら閉じずに「その欄が空です」と
+// 欄を空にして［保存］したとき、何も表示せずに前の値に戻る欄と、関係のない理由で
+// 拒否される欄が混ざってはいけない。どの数値欄も、空なら閉じずに「その欄が空です」と
 // 表示する。
 describe('空の欄の［保存］（1-12）', () => {
   it('タイムライン最小年を空にすると、閉じずに空だと言う（黙って 0 のままにしない）', () => {
@@ -384,8 +384,8 @@ describe('custom palette management (FR-109 / FR-102)', () => {
   });
 });
 
-// バグ狩り 2026-11-08-3 の 1-4（FR-73）: プロジェクト設定の［保存］1 回は、取り消しの 1 手になる命令
-// （commitProjectSettingsChange）を 1 回だけ通る。パレット（所有者の裁定で以前から 1 手で戻せた）も、
+// FR-73: プロジェクト設定の［保存］1 回は、取り消しの 1 手になる命令
+// （commitProjectSettingsChange）を 1 回だけ通る。パレット（所有者の裁定で 1 手で戻せる）も、
 // プロジェクト名・時間軸の範囲などのほかの鍵も同じ 1 手に入る。店への鍵ごとの書き込みは使わない
 // （使うと取り消しの履歴に載らず、直後の Ctrl+Z がその前の別の編集を黙って戻した）。
 describe('project settings confirm routes to ONE undoable command (1-4)', () => {
@@ -451,7 +451,7 @@ describe('project settings confirm routes to ONE undoable command (1-4)', () => 
     expect(store.getState().appSettings.snapDistancePx).toBe(12);
   });
 
-  // バグ狩り 2026-11-08-4 の 1-4: 選んだ背景地図の画像は［保存］まで効かせず、［キャンセル］で捨てる。
+  // 選んだ背景地図の画像は［保存］まで効かせず、［キャンセル］で捨てる。
   it('背景地図の画像を選んだだけ（設定は同じ）でも［保存］は命令を 1 回通る', () => {
     const store = makeStore();
     const { port, commitProjectSettingsChange } = spyPort(store);
@@ -722,7 +722,7 @@ describe('K-6「読むだけ」ではプロジェクト設定に触れない（�
   });
 });
 
-// --- 増分 8D: 保存とバックアップ（G-5 / FR-108、V12 の合格条件④）---------------------
+// --- 保存とバックアップ（G-5 / FR-108、V12 の合格条件④）--------------------------
 
 describe('保存とバックアップ（増分 8D）', () => {
   function fakePort(
@@ -839,7 +839,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     expect(screen.getByTestId('settings-backup-generations-error')).toHaveTextContent(
       BACKUP_SETTINGS_STRINGS.generationsInvalid,
     );
-    // 手直し: 下限は 2（1 では戻せない）。欄の min も同じ定数から引く。
+    // 下限は 2（1 では戻せない）。欄の min も同じ定数から引く。
     fireEvent.change(screen.getByTestId('settings-backup-interval'), { target: { value: '5' } });
     fireEvent.change(screen.getByTestId('settings-backup-generations'), { target: { value: '1' } });
     fireEvent.click(screen.getByTestId('settings-backup-apply'));
@@ -898,7 +898,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     expect(screen.getByTestId('settings-backup-generation-count')).not.toHaveTextContent(
       BACKUP_SETTINGS_STRINGS.generationNone,
     );
-    // 下げても数は出せないが、消えることは先に知らせる。再手直し（司令塔の決定 2-3）: 数が
+    // 下げても数は出せないが、消えることは先に知らせる。司令塔の決定 2-3: 数が
     // 分からなくても **必ず確認を挟む**（ほかのファイルの世代は次に保存したときに消える）。
     fireEvent.change(screen.getByTestId('settings-backup-generations'), { target: { value: '3' } });
     expect(screen.getByTestId('settings-backup-shrink-generic')).toBeInTheDocument();
@@ -911,7 +911,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     await waitFor(() => expect(port.writes).toEqual([{ backupGenerations: 3 }]));
   });
 
-  // --- 手直し: 世代数を下げると、次の保存で古い世代がまとめて黙って消える -----------------
+  // --- 世代数を下げると、次の保存で古い世代がまとめて黙って消える ----------------------
 
   it('世代数を下げて世代が消えるなら、先に数を出し、［適用］では確認を挟む。やめれば値は戻る', async () => {
     const port = fakePort({}, { basis: 'file', sourceName: 'w.gimoza', count: 10 });
@@ -1001,7 +1001,7 @@ describe('保存とバックアップ（増分 8D）', () => {
     expect(screen.queryByTestId('backup-shrink')).toBeNull();
   });
 
-  // --- 手直し: 書き込みの失敗と、応答の競合 ------------------------------------------------
+  // --- 書き込みの失敗と、応答の競合 -----------------------------------------------------
 
   it('書けなかったら理由を出し、入力は残す。［保存］なら閉じない', async () => {
     const message = '設定をファイルに書き込めませんでした（EACCES）。値は変更していません。';

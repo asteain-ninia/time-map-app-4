@@ -81,7 +81,7 @@ describe('zoomView (FR-60: ホイールでズーム)', () => {
 
   it('clamps the span at MAX_VIEW_DAYS however many notches zoom out', () => {
     // Many zoom-out notches (≫100) would grow the span without limit and turn the
-    // O(|years|) denormalize walk into a multi-minute hang — bound it (第8波 LOW).
+    // O(|years|) denormalize walk into a multi-minute hang — bound it.
     let v = view(2000, 2001, 1000);
     for (let i = 0; i < 200; i++) v = zoomView(v, 1, 500, cal);
     expect(viewSpanDays(v)).toBeLessThanOrEqual(MAX_VIEW_DAYS);
