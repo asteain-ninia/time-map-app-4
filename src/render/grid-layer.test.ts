@@ -106,7 +106,7 @@ describe('buildGridPrimitives (FR-13)', () => {
     expect(primeLabel?.fill).toBe(DEFAULT_GRID_STYLE.emphasisColor);
   });
 
-  // 増分 8E（G-12）: 表示の設定で強調を外すと、3 本も普通の線・普通のラベルで描く。
+  // G-12: 表示の設定で強調を外すと、3 本も普通の線・普通のラベルで描く。
   it('強調を外すと、赤道・0 度・180 度も普通の太さ・色で描く（G-12）', () => {
     const style = { ...DEFAULT_GRID_STYLE, emphasizeSpecialLines: false };
     const prims = buildGridPrimitives(true, style, worldCamera, viewport);

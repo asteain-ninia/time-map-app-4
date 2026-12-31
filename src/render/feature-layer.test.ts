@@ -253,7 +253,7 @@ describe('受け入れ基準 3: aggregate derived shape (single resolution, 教�
     };
     const lbl = labels(buildFeaturePrimitives([agg], opts()))[0];
     expect(lbl).toBeDefined();
-    // Regression: the label was drawn in STYLE.fill (== the polygon) → invisible.
+    // The label must not be drawn in STYLE.fill (== the polygon) → invisible.
     expect(lbl?.fill).not.toBe(STYLE.fill);
     expect(lbl?.halo).toBeDefined();
   });
@@ -654,7 +654,7 @@ describe('受け入れ基準 5: view clipping drops off-screen features', () => 
   it('memoizes shapeRect / pointsRect per geometry reference without losing correctness (bughunt3 #low)', () => {
     // The bounding rect is recomputed from coordinates on EVERY visibility check
     // (every frame, every feature). The fix caches it keyed by the immutable
-    // geometry reference. This regression pins BOTH halves of that contract:
+    // geometry reference. This pins BOTH halves of that contract:
     //  (1) CORRECTNESS — the cached value equals a fresh full computation, AND
     //  (2) REFERENCE-KEYED CACHE — the SAME array reference returns the identical
     //      result object (cache hit, no recompute) while a structurally-equal but
@@ -882,7 +882,7 @@ describe('受け入れ基準 5: LOD reduces vertex count but preserves topology'
     const above = at(16.000001);
     expect(below.vertices).toBeLessThan(above.vertices);
     // Read the original vertex average even though the paint can omit
-    // straight-edge vertices. Neither a legacy nor the current LOD sets the anchor.
+    // straight-edge vertices. The LOD does not set the anchor.
     expect(below.label).toEqual(above.label);
     expect(below.label.lat).toBeCloseTo(-290 / 33);
   });
@@ -953,11 +953,12 @@ describe('受け入れ基準 5: LOD reduces vertex count but preserves topology'
   });
 });
 
-// --- bughunt4 #4: ringToWorldPoints memoization (lonSpanCache defeat) ---------
+// --- ringToWorldPoints memoization (lonSpanCache) -----------------------------
 //
-// buildAreaPrimitives converted every ring to a NEW WorldPoint[] every frame, so the
-// renderer's lonSpanCache (keyed by that array reference) missed every frame. The fix
-// memoizes the converted array by (rawRing, LOD-tolerance), so an UNCHANGED ring at
+// If buildAreaPrimitives converted every ring to a NEW WorldPoint[] every frame,
+// the renderer's lonSpanCache (keyed by that array reference) would miss every
+// frame. The converted array is memoized by (rawRing, LOD-tolerance), so an
+// UNCHANGED ring at
 // the same zoom bucket reuses the SAME WorldPoint[] reference. This pins BOTH halves:
 //  (1) REFERENCE-KEYED CACHE — the same GeoRing returns the same array; a different
 //      GeoRing (a domain edit recreates rings) returns a different array, and a zoom
@@ -1114,9 +1115,9 @@ describe('受け入れ基準 6: purity + draw order', () => {
     expect(kinds[0]).toBe('shape');
   });
 
-  // bughunt3 regression: buildFeaturePrimitivesWithVisible used to allocate four
-  // band staging arrays (areas/lines/points/labels) and spread-concat them into a
-  // fifth output array every frame. It now emits into a single output array (plus a
+  // buildFeaturePrimitivesWithVisible must not allocate four band staging
+  // arrays (areas/lines/points/labels) and spread-concat them into a fifth
+  // output array every frame. It emits into a single output array (plus a
   // deferred labels array) via push() only. This pins the EXACT band ordering across
   // MANY interleaved features per band so the allocation refactor cannot regress the
   // areas → lines → points → labels contract or interleave bodies across bands.

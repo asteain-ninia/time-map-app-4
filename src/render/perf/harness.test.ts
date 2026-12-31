@@ -82,7 +82,7 @@ describe('runPerfHarness', () => {
 
     for (const r of report.records) {
       expect(r.scale).toEqual(expected);
-      // Guard against a regression to the constant-stamp bug: a 30-object run is
+      // Guard against stamping the constant scale: a 30-object run is
       // NOT the 5,000-object NFR constant.
       expect(r.scale.objectCount).not.toBe(PERF_SCALE.objectCount);
       expect(r.scale.objectCount).toBeGreaterThan(0);

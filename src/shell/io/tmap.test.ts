@@ -1,6 +1,6 @@
 // U15 受け入れ基準1: .gimoza (ZIP) の往復 — manifest と base-map が欠落・破損なく往復できること。
-// エントリパスの規約が 1 か所に集約されていること。添付画像の領域は持たない（FR-98 の改定〔
-// 2026-11-03〕で地物の資料の本文は本アプリの外が正本になった）。
+// エントリパスの規約が 1 か所に集約されていること。添付画像の領域は持たない（FR-98:
+// 地物の資料の本文は本アプリの外が正本）。
 
 import { strFromU8, strToU8, unzipSync, Zip, ZipPassThrough, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
@@ -315,7 +315,7 @@ describe('buildTmap が書く ZIP の形（B24）', () => {
 
 });
 
-// --- 増分 8D: 世代の一覧の「地物数」 ---------------------------------------------
+// --- 世代の一覧の「地物数」 ---------------------------------------------------
 
 describe('countFeaturesInTmap / countManifestFeatures（増分 8D）', () => {
   it('全部の歴史・全部の錨に出てくる地物 ID の種類を数える（同じ地物は 1 回）', () => {
