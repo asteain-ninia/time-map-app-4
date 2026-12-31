@@ -1220,15 +1220,14 @@ function laterChildrenLeftTopLevel(
     else intervals.push(interval);
   }
   const out: LaterChild[] = [];
+  if (byChild.size === 0) return out;
+  const after = getAfter();
+  const parentGone = subtractIntervals(existenceIntervals(before, parentId), existenceIntervals(after, parentId), calendar);
   for (const [featureId, intervals] of byChild) {
-    // 同じ所属のまま歴史の錨だけが替わる年を、下位領域になる年と読まない（区間をつなぐ）。
-    const under = intersectIntervals(mergeIntervals(intervals, calendar), existenceIntervals(before, parentId), calendar);
-    for (const { start } of under) {
-      if (compare(start, at, calendar) <= 0) continue;
-      const after = getAfter();
-      if (insideAny(start, existenceIntervals(after, parentId), calendar)) continue;
-      // 一緒に無くなる直轄領は、確定の後に存在しない。
-      if (insideAny(start, existenceIntervals(after, featureId), calendar)) out.push({ featureId, from: start });
+    // 所属が続く記録でも、一緒に終了した州だけが再び存在することがある。
+    const under = intersectIntervals(mergeIntervals(intervals, calendar), parentGone, calendar);
+    for (const { start } of intersectIntervals(under, existenceIntervals(after, featureId), calendar)) {
+      if (compare(start, at, calendar) > 0) out.push({ featureId, from: start });
     }
   }
   return out.sort((a, b) => compare(a.from, b.from, calendar));
