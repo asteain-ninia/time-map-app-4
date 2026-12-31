@@ -83,6 +83,7 @@ function eventsOf(histories: readonly FeatureHistory[], targets: string[], endin
       at: e.at.year,
       changed: e.changed.map((c) => `${c.featureId}${c.asLeaf ? '~' : ''}`),
       ended: e.ended.map(String),
+      children: e.children,
     })),
     end: r.end?.year ?? null,
     returns: r.returns.map((t) => ({ id: String(t.featureId), at: t.at.year })),
@@ -93,7 +94,7 @@ describe('planMergeLaterEvents: 主体の終わりと結果地物の終わり', 
   it('主体の直轄領と州が終わる年は、その主体の終わりとして言う', () => {
     const histories = [...country('A', 0, 300), ...country('B', 20)];
     expect(eventsOf(histories, ['A', 'B'], ['A', 'B'])).toEqual({
-      events: [{ at: 300, changed: [], ended: ['A'] }],
+      events: [{ at: 300, changed: [], ended: ['A'], children: [] }],
       end: null,
       returns: [],
     });
@@ -102,7 +103,7 @@ describe('planMergeLaterEvents: 主体の終わりと結果地物の終わり', 
   it('主体が別々の年に終われば、遅い年が結果地物の終わりで、その年の終わりは言わない', () => {
     const histories = [...country('A', 0, 300), ...country('B', 20, 400)];
     expect(eventsOf(histories, ['A', 'B'], ['A', 'B'])).toEqual({
-      events: [{ at: 300, changed: [], ended: ['A'] }],
+      events: [{ at: 300, changed: [], ended: ['A'], children: [] }],
       end: 400,
       returns: [],
     });
@@ -121,7 +122,7 @@ describe('planMergeLaterEvents: 主体の終わりと結果地物の終わり', 
       hist('Sb', [[0, rect('Sb', 20, 10, 30, 20, { parent: 'B' })]]),
     ];
     expect(eventsOf(histories, ['A', 'B'], ['A', 'B'])).toEqual({
-      events: [{ at: 300, changed: ['B'], ended: [] }],
+      events: [{ at: 300, changed: ['B'], ended: [], children: [] }],
       end: null,
       returns: [],
     });
@@ -137,7 +138,7 @@ describe('planMergeLaterEvents: 主体の終わりと結果地物の終わり', 
       hist('Sb', [[0, rect('Sb', 20, 10, 30, 20, { parent: 'B' })]]),
     ];
     expect(eventsOf(histories, ['A', 'B'], ['A', 'B'])).toEqual({
-      events: [{ at: 300, changed: [], ended: ['A'] }],
+      events: [{ at: 300, changed: [], ended: ['A'], children: [] }],
       end: null,
       returns: [],
     });
@@ -158,7 +159,10 @@ describe('planMergeLaterEvents: 主体の終わりと結果地物の終わり', 
       hist('Sb', [[0, rect('Sb', 20, 10, 30, 20, { parent: 'B' })]]),
     ];
     expect(eventsOf(histories, ['A', 'B'], ['A', 'B'])).toEqual({
-      events: [{ at: 300, changed: ['B'], ended: [] }],
+      events: [
+        { at: 200, changed: [], ended: [], children: [{ kind: 'topLevel', featureId: 'Sa' }] },
+        { at: 300, changed: ['B'], ended: [], children: [] },
+      ],
       end: null,
       returns: [],
     });
@@ -170,7 +174,7 @@ describe('planMergeLaterEvents: 主体の終わりと結果地物の終わり', 
       ...country('B', 20),
     ];
     expect(eventsOf(histories, ['A', 'B'], ['A', 'B'])).toEqual({
-      events: [{ at: 300, changed: [], ended: ['A'] }],
+      events: [{ at: 300, changed: [], ended: ['A'], children: [] }],
       end: null,
       returns: [],
     });
@@ -193,7 +197,7 @@ describe('planMergeLaterEvents: 主体の終わりと結果地物の終わり', 
     ];
     const r = eventsOf(histories, ['A', 'B'], ['A', 'B']);
     expect(r.returns).toEqual([{ id: 'A', at: 500 }]);
-    expect(r.events).toContainEqual({ at: 300, changed: [], ended: ['A'] });
+    expect(r.events).toContainEqual({ at: 300, changed: [], ended: ['A'], children: [] });
   });
 
   it('下位領域として続く末端地物が終わって外で現れる年を言う', () => {
@@ -210,7 +214,7 @@ describe('planMergeLaterEvents: 主体の終わりと結果地物の終わり', 
     // L は合体の後も結果地物の下位領域として続き、300 年に居なくなって、
     // 500 年に C の下でまた現れる。
     const r = eventsOf(histories, ['A', 'L'], ['A']);
-    expect(r.events).toContainEqual({ at: 300, changed: [], ended: ['L'] });
+    expect(r.events).toContainEqual({ at: 300, changed: [], ended: ['L'], children: [] });
     expect(r.returns).toEqual([{ id: 'L', at: 500 }]);
   });
 });
@@ -424,7 +428,7 @@ describe('planMergeLaterEvents: 入れ子の主体と戻り先', () => {
       hist('Sb', [[0, rect('Sb', 20, 10, 30, 20, { parent: 'B' })], [400, null]]),
     ];
     expect(eventsOf(histories, ['A', 'C', 'B'], ['A', 'C', 'B'])).toEqual({
-      events: [{ at: 300, changed: [], ended: ['C'] }],
+      events: [{ at: 300, changed: [], ended: ['C'], children: [] }],
       end: 400,
       returns: [{ id: 'C', at: 500 }],
     });
@@ -462,7 +466,7 @@ describe('planMergeLaterEvents: 入れ子の主体と戻り先', () => {
       hist('Se', [[0, rect('Se', 40, 10, 50, 20, { parent: 'E' })]]),
     ];
     const r = eventsOf(histories, ['D', 'E'], ['D', 'E']);
-    expect(r.events).toContainEqual({ at: 300, changed: [], ended: ['D'] });
+    expect(r.events).toContainEqual({ at: 300, changed: [], ended: ['D'], children: [] });
   });
 });
 

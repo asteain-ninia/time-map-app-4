@@ -723,6 +723,10 @@ describe('合体（結合）: 存在しない期間の後に再び存在する�
     for (const carry of [CARRY_ACROSS_ABSENCE.Stop, CARRY_ACROSS_ABSENCE.Carry]) expect(violationsOf(seed, carry, true)).toEqual([]);
   });
 
+  it('B559 州の予告を再現（種18）', () => {
+    expect(violationsOf(18, CARRY_ACROSS_ABSENCE.Stop, true)).toEqual([]);
+  });
+
   it.each([CARRY_ACROSS_ABSENCE.Stop, CARRY_ACROSS_ABSENCE.Carry])('でたらめな操作の列の後の合体で、決まりから外れる所が無い（%s）', (carry) => {
     let checked = 0;
     fc.assert(

@@ -36,9 +36,14 @@ import type { Calendar } from '../time/calendar';
 import { compare, isWithin } from '../time/normalized';
 import type { TimePoint } from '../time/time-point';
 
-import { planMergeLater, type MergeTargetFate } from './later-anchors';
+import { planMergeLater, type MergeLaterPlan, type MergeTargetFate } from './later-anchors';
 import { directDomainTargetRuns, previewMergeDirectDomain, type DirectDomainChange, type MergeDirectDomainPlan } from './result-direct-domain';
 import { mergeRunAbsences } from './result-period';
+
+/** 結合で移された、直轄領ではない下位領域の、その後の変化。 */
+export type MergeChildChange =
+  | { readonly kind: 'added' | 'ended' | 'topLevel'; readonly featureId: FeatureId }
+  | { readonly kind: 'moved'; readonly featureId: FeatureId; readonly parentId: FeatureId };
 
 /** 合体した年より新しい 1 つの時点に起きること。 */
 export interface MergeLaterEvent {
@@ -47,6 +52,7 @@ export interface MergeLaterEvent {
   readonly changed: readonly DirectDomainChange[];
   /** 終わって、結果地物からその部分が外れる主体。 */
   readonly ended: readonly FeatureId[];
+  readonly children: readonly MergeChildChange[];
 }
 
 export type MergeLaterEvents =
@@ -82,16 +88,24 @@ function createResultReader(
    * 地物 `id` が、`t` に結果地物の中（主体そのものか、主体の下）にあるか。`holds` が
    * {@link justBefore} なら、`t` の直前で調べる。
    */
-  const inResult = (id: FeatureId, t: TimePoint, holds: (iv: TimeInterval, t: TimePoint) => boolean): boolean => {
+  const inResult = (
+    id: FeatureId, t: TimePoint, holds: (iv: TimeInterval, t: TimePoint) => boolean, adoptedChildrenOnly = false,
+  ): boolean => {
     const walked = new Set<FeatureId>();
     let current: FeatureId | undefined = id;
+    let child: FeatureId | undefined;
     while (current !== undefined && !walked.has(current)) {
       walked.add(current);
       const spans: readonly { readonly interval: TimeInterval; readonly parentId: FeatureId | undefined }[] =
         index.spansOf.get(current) ?? [];
       const span = spans.find((s) => holds(s.interval, t));
       if (span === undefined) return false;
-      if ((memberIn.get(current) ?? []).some((iv) => holds(iv, t))) return true;
+      if ((memberIn.get(current) ?? []).some((iv) => holds(iv, t))) {
+        // 戻った主体自身の記録は、他方の消える主体の下を指していても付け替えない（adoptions）。
+        // 州の所在を読むときは、その主体を通って結果地物へ入ったとは数えない。
+        return !adoptedChildrenOnly || child === undefined || !endingIds.has(current) || !endingIds.has(child);
+      }
+      child = current;
       current = span.parentId;
     }
     return false;
@@ -129,7 +143,92 @@ function createResultReader(
     landsBefore,
     inResultAt: (id: FeatureId, t: TimePoint): boolean => inResult(id, t, holdsAt),
     inResultBefore: (id: FeatureId, t: TimePoint): boolean => inResult(id, t, justBefore),
+    childInResultAt: (id: FeatureId, t: TimePoint): boolean => inResult(id, t, holdsAt, true),
+    childInResultBefore: (id: FeatureId, t: TimePoint): boolean => inResult(id, t, justBefore, true),
   };
+}
+
+/**
+ * 確定が所属を書き換える区間（adoptions）のうち、直轄領でない下位領域の存在区間の変化。
+ * 国 A から国 B への移動があっても、両方が結合結果に入る区間は一つにつないでから調べる。
+ * 結合の対象そのものの変化は別の予告なので、ここでは扱わない。
+ */
+function adoptedChildChanges(
+  index: ExistenceIndex,
+  later: MergeLaterPlan,
+  targets: readonly FeatureId[],
+  at: TimePoint,
+  reader: ReturnType<typeof createResultReader>,
+): readonly { readonly at: TimePoint; readonly change: MergeChildChange; readonly formerParent?: FeatureId }[] {
+  const { calendar } = index;
+  const targetIds = new Set(targets);
+  const adopted = new Map<FeatureId, TimeInterval[]>();
+  for (const { fromId, childIds, during } of later.adoptions) {
+    const children = new Set(childIds);
+    for (const { childId, span } of index.pointingAt.get(fromId) ?? []) {
+      if (!children.has(childId) || targetIds.has(childId) || span.directDomainOf !== undefined) continue;
+      const intervals = intersectIntervals(
+        intersectIntervals([span.interval], [during], calendar), existenceIntervals(index, childId), calendar,
+      );
+      if (intervals.length === 0) continue;
+      const list = adopted.get(childId);
+      if (list === undefined) adopted.set(childId, [...intervals]);
+      else list.push(...intervals);
+    }
+  }
+  const before = (iv: TimeInterval, time: TimePoint): boolean =>
+    compare(iv.start, time, calendar) < 0 && (iv.end === null || compare(iv.end, time, calendar) >= 0);
+  const spanAt = (id: FeatureId, time: TimePoint) =>
+    index.spansOf.get(id)?.find((span) => insideAny(time, [span.interval], calendar));
+  const spanBefore = (id: FeatureId, time: TimePoint) =>
+    index.spansOf.get(id)?.find((span) => before(span.interval, time));
+  const existsAt = (id: FeatureId, time: TimePoint): boolean => insideAny(time, existenceIntervals(index, id), calendar);
+  const existsBefore = (id: FeatureId, time: TimePoint): boolean =>
+    existenceIntervals(index, id).some((iv) => before(iv, time));
+  const changes: { at: TimePoint; change: MergeChildChange; formerParent?: FeatureId }[] = [];
+
+  for (const [featureId, intervals] of adopted) {
+    // 直接の所属だけを見ると、州が結果地物の中の別の下位領域へ移り、そこから外へ出る年を落とす。
+    // 州自身の記録と存在、直接移された区間の境で、結果地物の中にいるかを前後比較する。
+    const spans = index.spansOf.get(featureId) ?? [];
+    const boundaries = [
+      ...intervals,
+      ...spans.map((span) => span.interval),
+      ...existenceIntervals(index, featureId),
+    ].flatMap(({ start, end }) => end === null ? [start] : [start, end])
+      .filter((time) => compare(time, at, calendar) > 0)
+      .sort((a, b) => compare(a, b, calendar));
+    let previous: TimePoint | undefined;
+    for (const time of boundaries) {
+      if (previous !== undefined && compare(previous, time, calendar) === 0) continue;
+      previous = time;
+      const old = spanBefore(featureId, time);
+      const live = spanAt(featureId, time);
+      const was = existsBefore(featureId, time);
+      const exists = existsAt(featureId, time);
+      const wasIn = was && reader.childInResultBefore(featureId, time);
+      const inResult = exists && reader.childInResultAt(featureId, time);
+      if (wasIn === inResult) continue;
+      if (inResult) {
+        // 直轄領の変化は別に知らせる。上位領域だけが戻って所属に変化がない年もその予告に任せる。
+        if (live?.directDomainOf !== undefined || (was && old?.parentId === live?.parentId)) continue;
+        changes.push({ at: time, change: { kind: 'added', featureId } });
+        continue;
+      }
+      const oldParent = old?.parentId;
+      if (old?.directDomainOf !== undefined || (exists && oldParent === live?.parentId)) continue;
+      let change: MergeChildChange;
+      if (!exists) change = { kind: 'ended', featureId };
+      else {
+        const parentId = live?.parentId;
+        change = parentId !== undefined && existsAt(parentId, time) && spanAt(parentId, time)?.kind === FEATURE_KIND.Aggregate
+          ? { kind: 'moved', featureId, parentId }
+          : { kind: 'topLevel', featureId };
+      }
+      changes.push({ at: time, change, ...(oldParent === undefined ? {} : { formerParent: oldParent }) });
+    }
+  }
+  return changes;
 }
 
 /**
@@ -284,10 +383,10 @@ export function planMergeLaterEvents(
     lastEnds[0] ?? null,
   );
 
-  const events: { at: TimePoint; changed: readonly DirectDomainChange[]; ended: FeatureId[] }[] = [];
+  const events: { at: TimePoint; changed: readonly DirectDomainChange[]; ended: FeatureId[]; children: MergeChildChange[] }[] = [];
   const eventAt = (t: TimePoint) => {
     let event = events.find((e) => compare(e.at, t, calendar) === 0);
-    if (event === undefined) events.push((event = { at: t, changed: [], ended: [] }));
+    if (event === undefined) events.push((event = { at: t, changed: [], ended: [], children: [] }));
     return event;
   };
   for (const step of directDomain.steps) {
@@ -300,6 +399,12 @@ export function planMergeLaterEvents(
       const landChanges = directDomain.steps.some((step) => compare(step.at, t, calendar) === 0);
       if ((ownLand && landChanges) || children.some((id) => !existsAt(id, t) || !reader.inResultAt(id, t))) eventAt(t).ended.push(featureId);
     }
+  }
+
+  for (const { at: time, change, formerParent } of adoptedChildChanges(index, later, targets, at, reader)) {
+    const event = eventAt(time);
+    // 主体の終了でその部分が外れることはすでに言っている。同じ内容を州ごとに繰り返さない。
+    if (formerParent === undefined || !event.ended.includes(formerParent)) event.children.push(change);
   }
 
   const returns = targets.flatMap((featureId) => {
@@ -320,7 +425,7 @@ export function planMergeLaterEvents(
   return {
     kind: 'ok',
     events: events
-      .filter((e) => (e.changed.length > 0 || e.ended.length > 0) && (end === null || compare(e.at, end, calendar) < 0))
+      .filter((e) => (e.changed.length > 0 || e.ended.length > 0 || e.children.length > 0) && (end === null || compare(e.at, end, calendar) < 0))
       .sort((a, b) => compare(a.at, b.at, calendar)),
     end,
     returns,

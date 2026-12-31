@@ -11,7 +11,7 @@ import type { MergeLaterEvents } from './later-events';
 
 export interface RecordedLaterEvents {
   /** 起きたことのある年だけ（`changed` の `~` は、主体がその年に 1 枚の面であること）。 */
-  readonly events: readonly { readonly year: number; readonly changed: readonly string[]; readonly ended: readonly string[] }[];
+  readonly events: readonly { readonly year: number; readonly changed: readonly string[]; readonly ended: readonly string[]; readonly children: readonly string[] }[];
   readonly end: number | null;
   readonly returns: readonly string[];
 }
@@ -92,7 +92,19 @@ export function recordedLaterEvents(
   const resultLand = (y: Year): string => ownLand(resultId, y);
   const inResult = (id: string, y: Year): boolean => nearest(id, result, y) !== undefined;
 
-  const events: { year: number; changed: string[]; ended: string[] }[] = [];
+  // 直接移された普通の州を確定後の断面から独立に拾う。一旦、結果地物の別の下位領域の下へ移っても
+  // その州が後で外へ移る場合を比べる。
+  const adopted = new Set<string>();
+  for (const year of [at, ...years]) {
+    const pre = yearOf(before, year, calendar);
+    const post = yearOf(after, year, calendar);
+    for (const [id, feature] of post.byId) {
+      const parent = parentOf(pre.byId.get(id));
+      if (!targets.has(id) && !isDirectDomainLeaf(feature) && parentOf(feature) === resultId &&
+          parent !== undefined && ending.has(parent)) adopted.add(id);
+    }
+  }
+  const events: { year: number; changed: string[]; ended: string[]; children: string[] }[] = [];
   const returns = new Map<string, number>();
   // 消える主体のうち、合体した年から記録が途切れずに続いているものと、続く末端地物のうち結果地物の下で終わったもの。
   const running = new Set(endingIds);
@@ -113,7 +125,7 @@ export function recordedLaterEvents(
         }),
       );
     const landChanged = resultLand(postWas) !== resultLand(post);
-    const event = { year, changed: [] as string[], ended: [] as string[] };
+    const event = { year, changed: [] as string[], ended: [] as string[], children: [] as string[] };
     for (const id of targetIds) {
       const wasRunning = running.has(id);
       if (ending.has(id)) {
@@ -139,7 +151,32 @@ export function recordedLaterEvents(
       const leaves = others.some((f) => !inResult(String(f.id), post));
       if (leaves || (ending.has(id) && landChanged && ownLand(id, preWas) !== '')) event.ended.push(id);
     }
-    if (event.changed.length + event.ended.length > 0) events.push(event);
+    // B559: 予告と同じ区間計算はせず、確定した前後の地物を直接比較する。
+    // 主体自身・直轄領・主体の終了や戻りだけで変わった所属は、別の予告が言う。
+    for (const id of adopted) {
+      const old = postWas.byId.get(id);
+      const live = post.byId.get(id);
+      const wasIn = inResult(id, postWas);
+      const isIn = inResult(id, post);
+      if (wasIn === isIn) continue;
+      if (isIn) {
+        if (live === undefined || isDirectDomainLeaf(live) ||
+            (old !== undefined && parentOf(preWas.byId.get(id)) === parentOf(pre.byId.get(id)))) continue;
+        event.children.push(`added:${id}`);
+        continue;
+      }
+      const oldParent = parentOf(preWas.byId.get(id));
+      if (old === undefined || isDirectDomainLeaf(old) ||
+          (oldParent !== undefined && event.ended.includes(oldParent))) continue;
+      if (live === undefined) event.children.push(`ended:${id}`);
+      else if (parentOf(pre.byId.get(id)) !== oldParent) {
+        const parent = parentOf(live);
+        if (parent !== undefined && post.byId.get(parent)?.kind === FEATURE_KIND.Aggregate) event.children.push(`moved:${id}:${parent}`);
+        else event.children.push(`topLevel:${id}`);
+      }
+    }
+    event.children.sort();
+    if (event.changed.length + event.ended.length + event.children.length > 0) events.push(event);
     if (post.byId.has(resultId)) end = null;
     else if (postWas.byId.has(resultId)) end = year;
   }
@@ -154,10 +191,11 @@ export function recordedLaterEvents(
 /** 予告の計画を、{@link recordedLaterEvents} と比べる形にする。 */
 export function plannedLaterEvents(plan: Extract<MergeLaterEvents, { readonly kind: 'ok' }>): RecordedLaterEvents {
   return {
-    events: plan.events.map(({ at, changed, ended }) => ({
+    events: plan.events.map(({ at, changed, ended, children }) => ({
       year: at.year,
       changed: changed.map(({ featureId, asLeaf }) => `${String(featureId)}${asLeaf ? '~' : ''}`),
       ended: ended.map(String),
+      children: children.map((c) => c.kind === 'moved' ? `moved:${String(c.featureId)}:${String(c.parentId)}` : `${c.kind}:${String(c.featureId)}`).sort(),
     })),
     end: plan.end === null ? null : plan.end.year,
     returns: plan.returns.map((back) => `${String(back.featureId)}@${String(back.at.year)}`),
