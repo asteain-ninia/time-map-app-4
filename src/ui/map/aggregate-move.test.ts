@@ -1,4 +1,4 @@
-// ［動かす］で集約地物を引くときの確定の材料と下書き（所有者の裁定 2026-11-01）。分類そのものの検査は
+// ［動かす］で集約地物を引くときの確定の材料と下書き。分類そのものの検査は
 // `domain/editing/move.aggregate.test.ts`、記録の置き場は `domain/editing/apply-proposal.aggregate-move.test.ts`。
 //
 //   npx vitest run src/ui/map/aggregate-move.test.ts

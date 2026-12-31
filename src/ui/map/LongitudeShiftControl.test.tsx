@@ -61,7 +61,8 @@ describe('LongitudeShiftControl', () => {
     fireEvent.change(slider, { target: { value: '5' } });
     fireEvent.change(slider, { target: { value: '4' } });
     // Each is reported as the delta from the previous thumb, so they telescope to
-    // the net movement (4) — NOT 2+5+4 = 11 (the old double-applying behaviour).
+    // the net movement (4). Reporting the absolute positions instead would sum to
+    // 2+5+4 = 11, applying the same movement more than once.
     expect(onShift).toHaveBeenNthCalledWith(1, 2);
     expect(onShift).toHaveBeenNthCalledWith(2, 3);
     expect(onShift).toHaveBeenNthCalledWith(3, -1);
@@ -88,12 +89,12 @@ describe('LongitudeShiftControl', () => {
     render(
       <LongitudeShiftControl centerLon={0} onShift={vi.fn()} onPreset={onPreset} onSetCenter={vi.fn()} />,
     );
-    // 2026-07-12 実機FB: labels are the longitude values themselves (「0度中心」/
-    // 「180度中心」— デーレ世界に地球の地名は使わない)。Match on the stable prefix.
-    // 文言の固定: 2026-07-12 裁定の数値によるプリセット名を固定する。
+    // Labels are the longitude values themselves (「0度中心」/「180度中心」—
+    // デーレ世界に地球の地名は使わない)。Match on the stable prefix.
+    // 文言の固定: 数値によるプリセット名を固定する。
     await user.click(screen.getByText(/^0度中心/));
     expect(onPreset).toHaveBeenCalledWith(CENTER_LON_PRESET.PrimeMeridian);
-    // 文言の固定: 2026-07-12 裁定の数値によるプリセット名を固定する。
+    // 文言の固定: 数値によるプリセット名を固定する。
     await user.click(screen.getByText(/^180度中心/));
     expect(onPreset).toHaveBeenCalledWith(CENTER_LON_PRESET.Pacific);
   });
