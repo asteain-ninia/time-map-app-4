@@ -136,7 +136,7 @@ test.describe('HB-4 — 鍵を「直せる」にすると道具が使えるよ�
       await page.getByTestId('tool-add.area').click();
       await expect(page.getByTestId('app-mode')).toHaveText('add');
 
-      // Tool buttons still carry their tooltip (regression: not all removed).
+      // Tool buttons still carry their tooltip (not all removed).
       const toolBtn = page.getByTestId('tool-add.point');
       await expect(page.getByTestId('tooltip').filter({ has: toolBtn })).toHaveCount(1);
     } finally {

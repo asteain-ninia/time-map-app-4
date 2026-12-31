@@ -10,7 +10,7 @@
 //     false) — the FR-13 ON/OFF切替 reaching the pixels (明示的空, 教訓 5.18);
 //   - ON again: the grid comes back (label > 0).
 //
-// The toggle → redraw path is the regression this locks: gridVisible feeds the host's
+// The toggle → redraw path is what this locks: gridVisible feeds the host's
 // live getter AND the redraw-on-settings subscription, so a toggle re-composites at once
 // (教訓 5.35). Save/load persistence of gridVisible is locked at the UNIT level
 // (round-trip.test.ts + ui-settings-bridge.test.ts); the e2e suite deliberately avoids

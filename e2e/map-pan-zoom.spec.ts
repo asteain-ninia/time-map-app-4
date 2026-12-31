@@ -38,7 +38,7 @@ test.describe('HB-1: 地図のパン/ホイールズームが実入力で効く'
       // The live camera centre moved: the pan offset hooks changed. Dragging the
       // pointer right+down moves the camera centre the OPPOSITE world direction
       // (content follows the finger), so centerLon decreased and centerLat
-      // increased — but the regression-lock assertion is only that they MOVED.
+      // increased — but the assertion here is only that they MOVED.
       await expect
         .poll(async () => Number(await inputLayer.getAttribute('data-pan-x')))
         .not.toBe(beforeX);

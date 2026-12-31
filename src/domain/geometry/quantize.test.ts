@@ -123,7 +123,7 @@ describe('quantize (R2 front-half, acceptance criterion 2)', () => {
           }),
           (lon, lat) => {
             // Every constructible coordinate must quantize without overflowing the
-            // grid index to ±Infinity — the regression invariant.
+            // grid index to ±Infinity.
             const q = quantizeCoordinate(createCoordinate(lon, lat));
             expect(Number.isFinite(q.lon)).toBe(true);
             expect(Number.isFinite(q.lat)).toBe(true);
