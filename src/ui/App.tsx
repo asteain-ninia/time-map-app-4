@@ -1040,6 +1040,7 @@ export function App(): JSX.Element {
     at: TimePoint,
     onCommitted: () => void,
     closeBeforeAsking?: () => void,
+    onNotCommitted?: () => void,
   ): void => {
     const before = store.getState();
     if (before.refuseEditDuringLoad()) return;
@@ -1051,8 +1052,11 @@ export function App(): JSX.Element {
       if (ran) return false;
       ran = true;
       // コマンドは確認を開いた時点の記録に対するもの。その間に記録が変わっていたら適用しない。
-      if (!deferredIntentStillCurrent(before, store.getState(), onChanged, calendar)) return false;
-      if (!recordCommand(command, undefined, at, at, prepared)) return false;
+      if (!deferredIntentStillCurrent(before, store.getState(), onChanged, calendar) ||
+          !recordCommand(command, undefined, at, at, prepared)) {
+        onNotCommitted?.();
+        return false;
+      }
       onCommitted();
       if (command.allYearsDeleteTarget !== undefined) {
         const completed = store.getState();
@@ -1084,8 +1088,15 @@ export function App(): JSX.Element {
           (propertyDraftStatus.readSettingsDraftProbe()?.wouldLose(next ?? null, afterSeries?.series ?? null, before.currentTime) ?? false);
         if (losesInterval || losesVisibleValues || losesAbsentTarget) {
           // 断られた確定のために入力を捨てさせない。
-          if (propertyDraftStatus.askBeforeChange(owner, commit, { keepDraftIfRefused: true })) {
-            closeBeforeAsking?.();
+          // すでに別の確認が出ている場合、onKept がその場で呼ばれる。この要求の画面は閉じない。
+          let keptImmediately = false;
+          if (propertyDraftStatus.askBeforeChange(owner, commit, {
+            keepDraftIfRefused: true,
+            ...(onNotCommitted === undefined ? {} : {
+              onKept: () => { keptImmediately = true; onNotCommitted(); },
+            }),
+          })) {
+            if (!keptImmediately) closeBeforeAsking?.();
             return;
           }
         }
@@ -1193,7 +1204,7 @@ export function App(): JSX.Element {
     [store, armEditTool],
   );
 
-  const { bulkKindTargets, setBulkKindTargets, openBulkKindLabel, commitBulkKindLabel } =
+  const { bulkKindDialog, closeBulkKindLabel, openBulkKindLabel, commitBulkKindLabel } =
     useBulkKindLabelCommands(store, commitWithPropertyDraftCheck, statusMessageStore);
 
   const {
@@ -1350,9 +1361,9 @@ export function App(): JSX.Element {
       setPendingVertexDelete(null);
       setPendingRailAnchorDelete(null);
       setPendingEndHere(null);
-      setBulkKindTargets(null);
+      closeBulkKindLabel();
     });
-  }, [store, refreshUndoRedoEnabled]);
+  }, [store, refreshUndoRedoEnabled, closeBulkKindLabel]);
 
   // 取り消しの上限の設定が変わったら、いまの履歴にもすぐ当てる。履歴が空になりうるので、
   // メニューの可否も更新する。
@@ -2169,10 +2180,10 @@ export function App(): JSX.Element {
               anchorEdit={anchorEdit}
               pendingEndHere={pendingEndHere}
               setPendingEndHere={setPendingEndHere}
-              bulkKindTargets={bulkKindTargets}
+              bulkKindDialog={bulkKindDialog}
               commitBulkKindLabel={commitBulkKindLabel}
               propertyDraftStatus={propertyDraftStatus}
-              setBulkKindTargets={setBulkKindTargets}
+              closeBulkKindLabel={closeBulkKindLabel}
             />
             <FileOpsController
               store={store}

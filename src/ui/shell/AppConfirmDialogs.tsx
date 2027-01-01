@@ -13,7 +13,7 @@ import {
   buildDeleteAnchorIntent,
 } from '../property/index';
 import { formatThisTime, formatTimePoint } from '../timeline/time-display';
-import type { FeatureId } from '../../domain/ids';
+import type { BulkKindLabelDraft } from '../useBulkKindLabelCommands';
 import type { PendingFeatureDelete, PendingVertexDelete } from '../useDeleteFlow';
 import type { EditDeleteSelection } from '../vertex-delete';
 import type { StatusMessageStore } from './status-message';
@@ -37,9 +37,9 @@ export interface AppConfirmDialogsProps {
   readonly anchorEdit: Pick<AnchorEditHost, 'pendingAnchorEdit' | 'closeAnchorEdit'>;
   readonly pendingEndHere: EndHereHost['pendingEndHere'];
   readonly setPendingEndHere: EndHereHost['setPendingEndHere'];
-  readonly bulkKindTargets: readonly FeatureId[] | null;
+  readonly bulkKindDialog: BulkKindLabelDraft | null;
   readonly commitBulkKindLabel: (kindLabel: string) => void;
-  readonly setBulkKindTargets: Dispatch<SetStateAction<readonly FeatureId[] | null>>;
+  readonly closeBulkKindLabel: () => void;
   readonly propertyDraftStatus: PropertyDraftStatusStore;
 }
 
@@ -57,9 +57,9 @@ export function AppConfirmDialogs({
   anchorEdit,
   pendingEndHere,
   setPendingEndHere,
-  bulkKindTargets,
+  bulkKindDialog,
   commitBulkKindLabel,
-  setBulkKindTargets,
+  closeBulkKindLabel,
   propertyDraftStatus,
 }: AppConfirmDialogsProps): JSX.Element {
   return (
@@ -202,11 +202,12 @@ export function AppConfirmDialogs({
       )}
 
       {/* 種別の一括設定。取り消しは 1 回で済む。 */}
-      {bulkKindTargets !== null && (
+      {bulkKindDialog !== null && (
         <BulkKindLabelDialog
-          count={bulkKindTargets.length}
+          count={bulkKindDialog.targets.length}
+          initialKindLabel={bulkKindDialog.kindLabel}
           onConfirm={commitBulkKindLabel}
-          onCancel={() => setBulkKindTargets(null)}
+          onCancel={closeBulkKindLabel}
           onModalChange={toolModalChange('bulk-kind')}
         />
       )}

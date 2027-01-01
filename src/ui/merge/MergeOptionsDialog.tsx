@@ -106,7 +106,7 @@ export interface MergeOptionsDialogProps {
    * 欄を出さない。
    */
   readonly endChildrenChoice?: Pick<ChoiceFieldsetProps<EndChildrenChoice>, 'lines' | 'value' | 'onChange'>;
-  /** 重なりの解決をやめて戻ったとき、前に確定した選択を入れ直す。無ければ既定のまま。 */
+  /** 重なりの解決をやめたか断られて戻ったとき、前に確定した選択を入れ直す。無ければ既定のまま。 */
   readonly carried?: MergeCarriedChoice | null;
   /** 結合せずに閉じ、地物を選ぶ所へ戻る。 */
   readonly onCancel: () => void;
@@ -158,7 +158,7 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
     props;
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  // 重なりの解決をやめて戻ってきたときは、前に選んだ内容を使う。
+  // 重なりの解決をやめたか断られて戻ってきたときは、前に選んだ内容を使う。
   const carried = props.carried ?? null;
   const [initial] = useState(() => initialChoicesOf(carried, parentCandidates, propertyCandidates));
   const [parentChoice, setParentChoice] = useState<ParentChoice>(initial.parentChoice);
