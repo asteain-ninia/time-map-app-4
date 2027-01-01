@@ -1,15 +1,6 @@
-// U30 — CROSS-LAYER INTEGRATION test (merge-no-reduction).
-//
-// 結合の道具・束ね・確定の結線のどれかが切れると、押しても地物の数が減らない（教訓 5.7）。
-// それを UI から最後まで通して見張る。
-//
-// THIS test mounts the REAL MergeToolController over ONE session store wired to the
-// REAL createLiveMergeBinding (the production graph, no stub U13), drives the whole
-// merge flow through the actual UI, and asserts the committed project's effective
-// feature count DROPS. Runs in jsdom: the renderer transform + featureAtPoint are faked so the
-// test is deterministic;
-// the WIRING + the domain pipeline under test are production code.
-
+// 結合の道具・束ね・確定の結線が切れると地物の数が減らない（UIから最後まで通す）。
+// Mounts the real MergeToolController with the real createLiveMergeBinding;
+// screenToWorld and featureAtPoint are faked for determinism.
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -58,7 +49,6 @@ import { createVertexStore } from '../../domain/vertex';
 const color = createColorInfo(true, '#90caf9', '#ffb300', '#0d47a1');
 const ANCHOR = timePointYear(1000);
 
-/** An axis-aligned [ox,ox+w]×[0,2] leaf + its vertices. */
 function rectLeaf(
   idRaw: string,
   vPrefix: string,
@@ -74,7 +64,6 @@ function rectLeaf(
   return leafFromCorners(idRaw, vPrefix, corners);
 }
 
-/** Build a single-territory leaf from explicit [lon, lat] corners. */
 function leafFromCorners(
   idRaw: string,
   vPrefix: string,
@@ -93,7 +82,6 @@ function leafFromCorners(
   return { feature, vertices };
 }
 
-/** A project with TWO edge-adjacent leaves (share the x=2 boundary) at year 1000. */
 function twoAdjacentLeaves(): DomainRoot {
   const a = rectLeaf('leaf-a', 'va', 0, 2); // [0,2]×[0,2]
   const b = rectLeaf('leaf-b', 'vb', 2, 2); // [2,4]×[0,2] — adjacent on x=2
@@ -110,12 +98,8 @@ function twoAdjacentLeaves(): DomainRoot {
   return project;
 }
 
-/**
- * 経度 [-170,0] と [0,170] に広がる、辺を接した 2 つの横長の面 (緯度は [0,2])。途中に頂点が
- * あるのでどちらも 1 辺は 90 度以下 ―― それぞれ単体では保存できる。論理和は一直線上に並ぶ
- * 途中の頂点を落とし、結合後の上下の辺を「1 本で 340 度」にする (N-51)。結合はその頂点を
- * 挿し直す (B265)。
- */
+/** 横長の 2 面（[-170,0] と [0,170]、緯度は [0,2]）。途中の頂点があるので 1 辺は 90 度以下だが、
+ * 論理和は一直線上の頂点を落として上下の辺を 340 度にするため、結合で挿し直す必要がある。 */
 function twoWideLeaves(): DomainRoot {
   const a = leafFromCorners('leaf-a', 'va', [
     [-170, 0],
@@ -146,19 +130,17 @@ function twoWideLeaves(): DomainRoot {
   return project;
 }
 
-// Identity screen→world so a click at (clientX, clientY) lands at world (lon, lat).
 const screenToWorld: ScreenToWorld = (clientX, clientY) => ({ lon: clientX, lat: clientY });
 
 interface Harness {
   readonly store: StoreApi<SessionStore<DomainRoot>>;
-  /** The LAST highlight batch the controller pushed to the render sink (HB3-15(c)). */
+  /** 最後に描画先へ渡された強調表示。 */
   readonly lastHighlight: () => readonly DrawPrimitive[];
   /** オプションバー（設計書 §C.4）。対象欄への押し込みを見るために持たせる。 */
   readonly optionBar: OptionBarStore;
   readonly unmount: () => void;
 }
 
-/** 隣り合う 2 面 ([0,2]² と [2,4]×[0,2]) 用の当たり判定 (本番の口の代役)。 */
 const adjacentFeatureAtPoint: FeatureAtPoint = (p) => {
   if (p.lat < 0 || p.lat > 2) return null;
   if (p.lon >= 0 && p.lon <= 2) return asFeatureId('leaf-a');
@@ -166,7 +148,6 @@ const adjacentFeatureAtPoint: FeatureAtPoint = (p) => {
   return null;
 };
 
-/** 横長の 2 面 ([-170,0] と [0,170]) 用の当たり判定。 */
 const wideFeatureAtPoint: FeatureAtPoint = (p) => {
   if (p.lat < 0 || p.lat > 2) return null;
   if (p.lon >= -170 && p.lon < 0) return asFeatureId('leaf-a');
@@ -183,14 +164,12 @@ function mountMerge(
     initialDomain: project,
     initial: { mode: EDIT_MODE.Edit, activeTool: null },
   });
-  // Park the timeline at the leaves' anchor year so they are effective (the merge
-  // anchor time the controller reads = store.currentTime).
+  // 錨の年（1000 年）に合わせる。確定に使う時刻は store.currentTime である。
   act(() => {
     store.getState().setCurrentTime(ANCHOR, TIME_CHANGE_SOURCE.NumericJump);
   });
 
-  // The SHARED id minter (the SAME factory App uses) over the live root, so merge-minted
-  // ids never collide with loaded ones (教訓 5.37).
+  // createSharedIdMint で作る id が、読み込んだ id と衝突しないようにする。
   const mint = createSharedIdMint(() => store.getState().domain);
   const ids = {
     nextFeatureId: () => asFeatureId(mint('f')),
@@ -198,7 +177,6 @@ function mountMerge(
     nextRingId: () => asRingId(mint('r')),
   };
 
-  // The REAL live U13 merge binding (production pipeline; applyMergeProposal under it).
   const live = createLiveMergeBinding({
     getRoot: () => store.getState().domain,
     nextVertexId: ids.nextVertexId,
@@ -208,15 +186,12 @@ function mountMerge(
   const resolveFeatures = () => featuresAt(store.getState().domain, store.getState().currentTime);
   const resolveStore = () => verticesAt(store.getState().domain, store.getState().currentTime);
 
-  // 押した位置の地物を取得する処理。本番の処理（いま描画されている地物を選ぶ）は `map-pick-drawn.test.tsx` で
-  // 確認する。ここは最上位の面だけなので、押した位置の面と同じになる。並びの違う組（横長の 2 面）は独自の処理を
-  // 渡す。
+  // 当たり判定は最上位の面だけを返す代役で、本番の選び方は別の検査で見る。
+  // 並びが違う組は独自の当たり判定を渡す。
 
-  // HB3-15(c): the live shape resolver (the SAME live-lookup the App bootstrap uses).
   const resolveShapes: ResolveShapes = (id) =>
     featureShapesAt(store.getState().domain, store.getState().currentTime, id);
 
-  // Capture the highlight batch the controller pushes on every selection change.
   let highlight: readonly DrawPrimitive[] = [];
   const drawSink: MergeDrawSink = {
     drawHighlight(primitives): void {
@@ -224,8 +199,7 @@ function mountMerge(
     },
   };
 
-  // On commit, record the committed project back into the store (the SAME single
-  // store-write App's recordCommit performs — applyCommandResult swaps the domain).
+  // 確定した結果は applyCommandResult でストアへ戻す。
   const onCommitted = (result: ProcessResult<DomainRoot>): void => {
     if (result.status !== PROCESS_STATUS.Committed) return;
     const outcome = result.command.execute(store.getState().domain);
@@ -234,13 +208,10 @@ function mountMerge(
     });
   };
 
-  // オプションバー（設計書 §C.4）。本番の合成ルートでは `ToolOptionBar` が持っているのと同じものを
-  // 渡す（このツールは自身で持たず、対象欄だけを追加する）。
+  // オプションバーは外から渡す。この道具は対象欄だけを追加する（設計書 §C.4）。
   const optionBar = new OptionBarStore();
 
-  // **確定の列はオプションバーの確定欄に出る**（地図の上には無い）。
-  // 帯そのものを一緒に載せないと確定ボタンが DOM に現れない ―― 検査の都合ではなく、
-  // **実物がそうなっている**ということである。
+  // 確定ボタンはオプションバーの確定欄に出るので、帯も一緒に載せる。
   const utils = render(
     <>
       <OptionBar store={optionBar} />
@@ -289,7 +260,6 @@ describe('MergeToolController — 結合 actually merges (bughunt3 merge-no-redu
     const h = mountMerge();
     activateMerge(h.store);
     expect(screen.getByTestId('merge-guide').textContent).toContain('2 つ以上');
-    // Confirm is disabled with fewer than 2 targets.
     expect(screen.getByTestId('merge-confirm')).toBeDisabled();
   });
 
@@ -298,18 +268,15 @@ describe('MergeToolController — 結合 actually merges (bughunt3 merge-no-redu
     activateMerge(h.store);
     expect(effectiveCount(h.store)).toBe(2);
 
-    // Toggle both adjacent leaves into the target set.
     clickInput(1, 1); // leaf-a
     clickInput(3, 1); // leaf-b
     expect(screen.getByTestId('merge-target-count').textContent).toBe('2');
-    // With 2 valid, non-vertically-related targets present at the time, confirm enables.
     expect(screen.getByTestId('merge-confirm')).not.toBeDisabled();
 
-    // CONFIRM opens the FR-52 options dialog (it no longer commits directly).
+    // 確定では直接結合せず、選択肢のダイアログが開く。
     fireEvent.click(screen.getByTestId('merge-confirm'));
     expect(screen.getByTestId('merge-options-dialog')).toBeInTheDocument();
 
-    // Accept the seeded defaults (親なし + inherit-first) and run → count drops.
     fireEvent.click(screen.getByTestId('merge-options-confirm'));
     expect(effectiveCount(h.store)).toBe(1);
   });
@@ -326,11 +293,9 @@ describe('MergeToolController — 結合 actually merges (bughunt3 merge-no-redu
   it('toggled targets render a tool-specific highlight; clearing empties it (HB3-15(c))', () => {
     const h = mountMerge();
     activateMerge(h.store);
-    // No targets yet → an empty highlight frame (教訓 5.18).
     expect(h.lastHighlight()).toEqual([]);
 
-    // Toggle both adjacent leaves: each picked target gets an emphasis shape in the
-    // merge tool colour, so the user SEES the chosen targets.
+    // 選んだ対象ごとに、結合ツールの色の強調表示が出る。
     clickInput(1, 1); // leaf-a
     clickInput(3, 1); // leaf-b
     const shapes = h.lastHighlight().filter((p) => p.kind === 'shape');
@@ -340,7 +305,6 @@ describe('MergeToolController — 結合 actually merges (bughunt3 merge-no-redu
       if (s.kind === 'shape') expect(s.fill).toBe(DEFAULT_MERGE_TARGET_STYLE.fill);
     }
 
-    // Untoggling one leaf drops its highlight (single truth: highlight == selection).
     clickInput(1, 1); // remove leaf-a
     expect(h.lastHighlight().filter((p) => p.kind === 'shape')).toHaveLength(1);
   });
@@ -350,12 +314,10 @@ describe('MergeToolController — 結合 actually merges (bughunt3 merge-no-redu
     activateMerge(h.store);
     clickInput(1, 1);
     expect(screen.getByTestId('merge-target-count').textContent).toBe('1');
-    // Switch to another edit tool: the controller unmounts its chrome (idle).
     act(() => {
       h.store.getState().setActiveTool(TOOL_ID.EditSelect);
     });
     expect(screen.queryByTestId('merge-tool')).not.toBeInTheDocument();
-    // Re-arming starts fresh with no leaked targets.
     act(() => {
       h.store.getState().setActiveTool(TOOL_ID.EditMerge);
     });
@@ -363,12 +325,8 @@ describe('MergeToolController — 結合 actually merges (bughunt3 merge-no-redu
   });
 });
 
-// --- B135: 存在の正本は錨。飾りの開始年／終了年で確定を止めず、止めるときは理由を言う ---
-//
-// 3000 年に国を分けると新しい片の飾りの年は 3000 / 3000 になる。3200 年へ動いて
-// 片どうしを結ぼうとしたとき、前提の判定が錨ではなく飾りの年を読むと、対象数は 2 なのに
-// ［結合を確定］が押せず、案内も変わらなくなる。ここの材料
-// （`rectLeaf`）は飾りの年が 1000 / 1000 で錨が 1000 年から続く ―― 片と同じ形である。
+// 存在は錨で決まる。飾りの開始年・終了年（ここでは 1000 年／1000 年）で確定を止めず、
+// 止めるときは理由を案内に出す。錨が 1000 年から続く面は 1200 年でも結べる。
 
 /** 1000 年に始まる 2 面のうち、leaf-b だけ 1100 年で終わる（錨の終わり）。 */
 function twoLeavesOneEnding(): DomainRoot {
@@ -397,7 +355,7 @@ function twoLeavesOneEnding(): DomainRoot {
   ]);
 }
 
-/** 集約地物 agg とその下位 leaf-a（[0,2]²）。[2,4] を押すと集約地物が選ばれる当たり判定と組で使う。 */
+/** 集約地物 agg と下位 leaf-a。aggregateFeatureAtPoint と組で使う。 */
 function aggregateWithChild(): DomainRoot {
   const a = rectLeaf('leaf-a', 'va', 0, 2);
   const child: LeafFeature = { ...a.feature, parentId: asFeatureId('agg') };
@@ -470,7 +428,6 @@ describe('MergeToolController — 存在の正本は錨で、飾りの年では�
     expect(screen.getByTestId('merge-message').textContent).toBe(MSG_MERGE_NOT_PRESENT);
     expect(nextStepText()).toBe(MSG_MERGE_NOT_PRESENT);
 
-    // 戻せば、また押せる（理由も消える）。
     moveTimeTo(h, 1050);
     expect(screen.getByTestId('merge-confirm')).not.toBeDisabled();
     expect(screen.queryByTestId('merge-message')).not.toBeInTheDocument();
@@ -486,21 +443,17 @@ describe('MergeToolController — 存在の正本は錨で、飾りの年では�
     expect(screen.getByTestId('merge-message').textContent).toBe(MSG_MERGE_VERTICAL);
     expect(nextStepText()).toBe(MSG_MERGE_VERTICAL);
 
-    // 片方を外せば理由は消え、案内は「2 つ以上選んで」へ戻る。
     clickInput(3, 1);
     expect(screen.queryByTestId('merge-message')).not.toBeInTheDocument();
     expect(nextStepText()).toBe(MERGE_STRINGS.guideSelect);
   });
 });
 
-// --- キャンセル後に構え直せる (knife / drill / ring-edit と対称) --------
-//
-// コントローラは Idle で何も描かない。セッションだけ畳んで activeTool を EditMerge のまま残すと、同じボタンの
-// 次の押下がストアの press-toggle で解除に使われ、何も起きない。
+// セッションだけ畳んで activeTool を EditMerge のまま残すと、同じボタンの次の押下が
+// 解除に使われて構え直せないため、キャンセルではツール選択も解除する。
 describe('MergeToolController — キャンセルはツール選択も解除して再アームできる (W3-AB)', () => {
-  // 道具を降りるのは［キャンセル］ボタンだけである。Escape は
-  // 1 回で 1 段戻る階段で、道具を降りるのは大域の階段のいちばん下（設計書 §D.4）。
-  // ここが固定したいのは「取りやめたあと同じボタンをもう一度押せば構え直せる」ことである。
+  // 道具を降りるのは［キャンセル］だけである。Escape は 1 回で 1 段戻る階段で、
+  // 道具を降りるのは大域の階段のいちばん下である（設計書 §D.4）。
   it('キャンセル（［キャンセル］）で activeTool が null になり、同じツールの再選択で復活する', () => {
     const h = mountMerge();
     activateMerge(h.store);
@@ -511,10 +464,8 @@ describe('MergeToolController — キャンセルはツール選択も解除し�
       fireEvent.click(screen.getByTestId('merge-cancel'));
     });
     expect(screen.queryByTestId('merge-tool')).not.toBeInTheDocument();
-    // The toolbar's aria-pressed mirrors `activeTool`; it must NOT stay pressed.
     expect(h.store.getState().activeTool).toBeNull();
 
-    // Pressing the SAME button again must bring the tool back.
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditMerge));
     expect(screen.getByTestId('merge-tool')).toBeInTheDocument();
     expect(screen.getByTestId('merge-target-count').textContent).toBe('0');
@@ -565,13 +516,8 @@ describe('MergeToolController — キャンセルはツール選択も解除し�
   });
 });
 
-// The global-shortcut suspension must cover the merge flow. The FR-52 MergeOptionsDialog (opened at MERGE_FLOW.Choosing) is a real keyboard-owning
-// modal (`useModalKeydown`), transparent to the global window keydown listener. Without the controller reporting onDrawingChange(true), a global
-// Ctrl+Z would fire EditUndo straight THROUGH the open dialog and undo the last
-// committed domain op. This block mounts the REAL production graph (AppShell wiring
-// useShortcuts + MergeToolController) over ONE store, with the host derivation
-// (suspended = mergeDrawing) the App uses, plus a live EditUndo on the SAME registry
-// the shell dispatches — the exact production mechanism, no stand-in for the suspension.
+// MergeOptionsDialog が開いている間は onDrawingChange(true) で大域の近道を止める。
+// 止めないと Ctrl+Z の EditUndo がダイアログを通り抜けて、確定済みの操作を取り消す。
 describe('MergeToolController bughunt-review: Ctrl+Z does NOT leak through the merge flow', () => {
   function mountWithGlobalUndo(): {
     store: StoreApi<SessionStore<DomainRoot>>;
@@ -611,10 +557,8 @@ describe('MergeToolController bughunt-review: Ctrl+Z does NOT leak through the m
       return null;
     };
 
-    // Mirror the App.tsx host wiring: hold the merge-drawing flag, thread it as
-    // `suspended` into AppShell, and feed the controller's onDrawingChange back into it.
-    // **確定の列はオプションバーの確定欄に出る**ので、シェルの
-    // `optionBar` スロットへ帯を載せる（本番の合成ルートと同じ形）。
+    // 結合中かどうかを suspended としてシェルへ渡し、確定欄のある帯も載せる。
+    // 確定ボタンはオプションバーの確定欄に出るためである。
     const optionBar = new OptionBarStore();
     function Host(): JSX.Element {
       const [mergeDrawing, setMergeDrawing] = useState(false);
@@ -651,7 +595,6 @@ describe('MergeToolController bughunt-review: Ctrl+Z does NOT leak through the m
     const { store, globalUndo } = mountWithGlobalUndo();
     activateMerge(store);
 
-    // Pick two adjacent leaves and open the FR-52 options dialog (Choosing).
     clickInput(1, 1); // leaf-a
     clickInput(3, 1); // leaf-b
     act(() => {
@@ -659,8 +602,6 @@ describe('MergeToolController bughunt-review: Ctrl+Z does NOT leak through the m
     });
     expect(screen.getByTestId('merge-options-dialog')).toBeInTheDocument();
 
-    // Ctrl+Z while the dialog is open: the global EditUndo (which would roll back a
-    // committed domain op) is suspended because the merge flow reported drawing=true.
     act(() => fireEvent.keyDown(window, { key: 'z', ctrlKey: true }));
     expect(globalUndo).not.toHaveBeenCalled();
   });
@@ -669,18 +610,14 @@ describe('MergeToolController bughunt-review: Ctrl+Z does NOT leak through the m
     const { store, globalUndo } = mountWithGlobalUndo();
     activateMerge(store);
     clickInput(1, 1); // a session is now active (Selecting) → suspended
-    // Leaving the merge tool ends the session → suspension lifts; the global undo is live.
     act(() => store.getState().setActiveTool(TOOL_ID.EditSelect));
     act(() => fireEvent.keyDown(window, { key: 'z', ctrlKey: true }));
     expect(globalUndo).toHaveBeenCalledTimes(1);
   });
 });
 
-// The merge controller's OWN window keydown listener (Escape, live
-// while Selecting) MUST honour the SAME focus guard the global dispatcher does (教訓 5.13
-// single predicate). The timeline year field / sidebar inputs are live even while merge
-// targets are being picked; an Escape with a text input focused must edit the TEXT
-// natively, NOT cancel the merge. A non-editable focus still cancels as before.
+// この道具自身の Escape 受け口も、大域の振り分けと同じフォーカス判定を使う。
+// 文字入力にフォーカスがあるときの Escape は文字編集に譲り、結合を取りやめない。
 describe('MergeToolController — バグハント第11波 (#6): focus guard on the Escape listener', () => {
   function focusedInput(type = 'text'): HTMLInputElement {
     const input = document.createElement('input');
@@ -704,7 +641,6 @@ describe('MergeToolController — バグハント第11波 (#6): focus guard on t
     act(() => {
       input.dispatchEvent(ev);
     });
-    // The merge session is still up with its target (not cancelled).
     expect(screen.getByTestId('merge-tool')).toBeInTheDocument();
     expect(screen.getByTestId('merge-target-count').textContent).toBe('1');
     expect(ev.defaultPrevented).toBe(false);
@@ -741,8 +677,6 @@ describe('MergeToolController — バグハント第11波 (#6): focus guard on t
   });
 });
 
-// --- 和が一直線上の頂点を消して長い辺になる結合 (N-51 / 技術方針 §6.8 / B265) ----
-
 describe('MergeToolController — 和が消した頂点を挿し直し、横長の面どうしも結合できる (B265)', () => {
   it('横長の面どうしの結合は断られずに確定し、地物が 1 つになる', () => {
     const h = mountMerge(twoWideLeaves(), wideFeatureAtPoint);
@@ -756,21 +690,16 @@ describe('MergeToolController — 和が消した頂点を挿し直し、横長�
     fireEvent.click(screen.getByTestId('merge-confirm'));
     fireEvent.click(screen.getByTestId('merge-options-confirm'));
 
-    // 論理和は上下の辺の途中の頂点を消すが、元の頂点を挿し直すので「1 本で 340 度」の辺は残らない。
     expect(effectiveCount(h.store)).toBe(1);
     expect(screen.queryByTestId('merge-message')).not.toBeInTheDocument();
   });
 });
 
-// --- オプションバーの対象欄 (設計書 §C.4) ------------------------------------
-//
-// 「結ぶ」を構えたとき、オプションバーの対象欄は選んだ地物を映さなければならない。
-// この道具は自前の選択（`targetIds`）を持ち、セッションの `activeFeature` を書かないので、
-// 帯を持っている `ToolOptionBar` からは見えない。だから
-// **この道具が自分で対象欄へ押し込む**。結合は **複数** を相手にするので、何件選んだのかが
-// 読める文にする（1 件なら名前だけ、2 件以上なら「◯◯ ほか N 件」）。
+// この道具は自前の選択（targetIds）を持ち activeFeature を書かないため、
+// ToolOptionBar からは見えない。対象欄へはこの道具が自分で押し込み、
+// 2 件以上では件数が読める文にする（設計書 §C.4）。
 
-/** 横に並んだ 3 つの面 ([0,2] / [2,4] / [4,6]、緯度は [0,2])。件数の文を見るための材料。 */
+/** 横に並んだ 3 つの面。件数の文を見るための材料。 */
 function threeAdjacentLeaves(): DomainRoot {
   const parts = [
     rectLeaf('leaf-a', 'va', 0, 2),
@@ -788,7 +717,6 @@ function threeAdjacentLeaves(): DomainRoot {
   return project;
 }
 
-/** 3 つ並んだ面の当たり判定。 */
 const threeFeatureAtPoint: FeatureAtPoint = (p) => {
   if (p.lat < 0 || p.lat > 2) return null;
   if (p.lon >= 0 && p.lon <= 2) return asFeatureId('leaf-a');
@@ -808,7 +736,6 @@ describe('MergeToolController — オプションバーの対象欄（設計書 
   it('1 件だけ選んだときは、その地物の名前と種類だけが出る', () => {
     const h = mountMerge();
     activateMerge(h.store);
-    // 構えただけでは何も選んでいない（器が「（未選択）」を出す）。
     expect(h.optionBar.get().target.name).toBeNull();
 
     clickInput(1, 1); // leaf-a
@@ -831,7 +758,6 @@ describe('MergeToolController — オプションバーの対象欄（設計書 
     clickInput(5, 1); // leaf-c
     expect(h.optionBar.get().target.name).toBe('leaf-a（末端地物） ほか 2 件');
 
-    // 外すと件数も戻る（「ほか 0 件」にはしない）。
     clickInput(5, 1); // leaf-c を外す
     expect(h.optionBar.get().target.name).toBe('leaf-a（末端地物） ほか 1 件');
   });
@@ -882,8 +808,7 @@ describe('MergeToolController — オプションバーの対象欄（設計書 
   });
 
   it('帯を奪わない（`claim` しない）― 持ち主は ToolOptionBar のまま', () => {
-    // 押し込みの API は呼び出し元を確認しない規約（`option-bar.ts` の claim 注記 3）。ここで
-    // `claim` するとバーが空になり、`ToolOptionBar` が入れたツール名まで消える。
+    // claim すると ToolOptionBar が入れたツール名まで消えるため、帯は奪わない。
     const h = mountMerge();
     activateMerge(h.store);
     clickInput(1, 1);
