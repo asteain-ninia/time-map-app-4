@@ -9,7 +9,9 @@
 
 import { createAnchorSnapshot } from '../anchor';
 import { createSeriesResolver, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
-import { cutDormantDirectDomainRecords, cutOwnedSeries } from '../affiliation/direct-domain-records';
+import {
+  cutDirectDomainWithin, cutDormantDirectDomainRecords, cutOwnedSeries, directDomainIntervalsOf,
+} from '../affiliation/direct-domain-records';
 import { featurePresence, intersectIntervals, subtractIntervals } from '../affiliation/series-intervals';
 import { dropVacatedAggregates, withAncestors } from '../affiliation/vacated-aggregates';
 import { scrubFeatureReferences, scrubReferencesToVanished } from '../affiliation/vanished-references';
@@ -19,6 +21,7 @@ import type { FeatureHistory } from '../persistence/serialize';
 import {
   endedWithParentIntervals,
   existenceIndexOf,
+  existenceIntervals,
   existingSlice,
   firstOwnerHistories,
   hasEndWithChildren,
@@ -222,6 +225,53 @@ function withoutEndedRecords(
 }
 
 /**
+ * 記録を切った地物（`parents`）を上位領域とする直轄領のうち、削除の前 `before` は存在しなかった
+ * 年に新しく現れる分の記録を切る。切った地物の記録が終わる年ちょうどから直轄領の記録が始まると、
+ * 読む側は解散と読む（`hierarchy/existence.ts` の決まり 3 の (c) の後半）ので、そのまま残すと
+ * 存在しなかった直轄領が最上位の地物として現れる。削除の前から存在していた年は切らない。
+ *
+ * 直轄領の記録を切ると、その直轄領を上位領域とする直轄領にも同じことが起きうるので、切った
+ * 直轄領についても続けて見る。切った直轄領は `parents` に足す。呼び手が繰り返しのたびに
+ * 同じ集合を渡すことで、後の段で上位領域の記録が変わった場合も見直せる。記録が全部
+ * 無くなった地物を指す直轄領は、所属を外す段でふつうの面として現れてしまうので、削除の前に
+ * 存在しなかった年は全部切る。
+ */
+function withoutNewlyAppearingDirectDomains(
+  before: readonly FeatureHistory[],
+  after: readonly FeatureHistory[],
+  parents: Set<FeatureId>,
+  calendar: Calendar,
+): readonly FeatureHistory[] {
+  if (parents.size === 0) return after;
+  const was = existenceIndexOf(before, calendar);
+  let out = after;
+  let queue: readonly FeatureId[] = [...parents];
+  while (queue.length > 0) {
+    const now = existenceIndexOf(out, calendar);
+    const cutChildren = new Set<FeatureId>();
+    for (const parentId of queue) {
+      const childIds = new Set<FeatureId>();
+      for (const { childId, span } of now.pointingAt.get(parentId) ?? []) {
+        if (span.directDomainOf === parentId) childIds.add(childId);
+      }
+      for (const childId of childIds) {
+        const marked = directDomainIntervalsOf(out, childId, parentId, calendar);
+        if (marked.length === 0) continue;
+        const standing = now.spansOf.has(parentId) ? intersectIntervals(marked, existenceIntervals(now, childId), calendar) : marked;
+        const appearing = subtractIntervals(standing, existenceIntervals(was, childId), calendar);
+        if (appearing.length === 0) continue;
+        const next = cutDirectDomainWithin(out, childId, parentId, appearing, calendar);
+        if (next !== out) cutChildren.add(childId);
+        out = next;
+      }
+    }
+    for (const id of cutChildren) parents.add(id);
+    queue = [...cutChildren];
+  }
+  return out;
+}
+
+/**
  * `targetId` を全部の年から消した後の系列を組み立てる。どこにも無ければ `null`。
  *
  * 1. 直轄領は、ふつうの面として残す。`targetId` が集約地物でない年の直轄領は存在しなかったので、
@@ -231,9 +281,11 @@ function withoutEndedRecords(
  * 3. どの年にも存在しなくなった上位領域を、その上も含めて、記録ごと消す
  *    （`dropVacatedAggregates`）。一部の年だけ下位領域を失うものは切らない。
  * 4. 消した上位領域を指す所属を外す（`scrubReferencesToVanished`）。
- * 5. 上位領域と一緒に終わったままだった年の記録を切る（{@link withoutEndedRecords}）。切ると、
- *    さらに下の地物や上位領域にも影響するので、変わらなくなるまで 3 から繰り返す。毎回、
- *    記録が短くなるか地物が減るので、必ず止まる。
+ * 5. 上位領域と一緒に終わったままだった年の記録を切る（{@link withoutEndedRecords}）。切った
+ *    地物を上位領域とする直轄領が新しく現れる年も切る
+ *    （{@link withoutNewlyAppearingDirectDomains}）。切ると、さらに下の地物や上位領域にも
+ *    影響するので、変わらなくなるまで 3 から繰り返す。毎回、記録が短くなるか地物が減るので、
+ *    必ず止まる。
  */
 export function deleteFeatureFromHistories(
   histories: readonly FeatureHistory[],
@@ -245,9 +297,13 @@ export function deleteFeatureFromHistories(
   if (swept === null) return null;
   // 存在しなくなりうるのは、削除した地物の上位領域と、記録を切った地物と、その上だけ。
   const shortened = new Set(swept.parentIds);
+  // 記録を切った地物と、その直轄領の記録を切った地物。繰り返しのたびに見直す。
+  const cutParents = new Set<FeatureId>();
   let out = swept.histories;
   for (let settled = false; !settled;) {
-    const cut = withoutEndedRecords(live, out, shortened, calendar);
+    const endedCut = withoutEndedRecords(live, out, cutParents, calendar);
+    for (const id of cutParents) shortened.add(id);
+    const cut = withoutNewlyAppearingDirectDomains(live, endedCut, cutParents, calendar);
     const vacated = shortened.size === 0
       ? cut
       : dropVacatedAggregates(live, cut, withAncestors(existenceIndexOf(live, calendar), shortened), calendar);
