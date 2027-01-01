@@ -140,6 +140,7 @@ export function recordedLaterEvents(
       }
       if (!preWas.byId.has(id) || pre.byId.has(id)) continue;
       // 対象に選んだ別の国の直轄領は、結果地物の新しい番号の直轄領にまとまると、確定した記録に残らない。
+      // 土地がほかの主体に引き継がれて残る年も、消える主体と同じく、結果地物の形が変われば終わりと読む（B559）。
       const folded = !ending.has(id) && !postWas.byId.has(id) && isDirectDomainLeaf(preWas.byId.get(id)!) && resultLand(postWas) !== '';
       if (!(ending.has(id) ? wasRunning : folded || inResult(id, postWas))) continue;
       if (!ending.has(id)) finished.add(id);
