@@ -1,9 +1,4 @@
-// U16 tests: thin Zustand store, domain bridge, time re-validation, settings
-// boundary, and the React-free Canvas subscription contract.
-//
-// All tests inject FAKE existence predicates (existence.ts) to prove this store
-// contains no independent time-resolution logic (受け入れ基準 3 / 5: 依存注入で
-// 再実装していないことを確認, 単一の真実源).
+// 存在の判定は偽物を注入する。再実装していないことの確認（受け入れ基準 3 / 5、単一の真実源）。
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -42,8 +37,6 @@ import {
   createSessionStore,
 } from './store';
 
-// --- Test fixtures ----------------------------------------------------------
-
 // A trivial opaque domain-state root for the bridge tests (U03 owns the real
 // shape; the store treats S opaquely).
 interface TestDomain {
@@ -53,7 +46,6 @@ interface TestDomain {
 const f = (s: string) => asFeatureId(s);
 const v = (s: string) => asVertexId(s);
 
-/** An existence resolver where a fixed set of features/vertices is "present". */
 function resolverWith(
   presentFeatures: ReadonlySet<string>,
   presentVertices: ReadonlySet<string>,
@@ -69,7 +61,7 @@ function resolverWith(
   };
 }
 
-/** 頂点を選んでいられるのは「頂点」「動かす」の道具のあいだだけ（B114）。 */
+/** 頂点を選んでいられるのは「頂点」のツールのあいだだけ（B114）。 */
 const VERTEX_TOOL = { mode: EDIT_MODE.Edit, activeTool: TOOL_ID.EditVertex } as const;
 
 function makeStore(
@@ -82,8 +74,6 @@ function makeStore(
     ...(initial ? { initial } : {}),
   });
 }
-
-// --- 受け入れ基準 1: thin store holds session state -------------------------
 
 describe('受け入れ基準 1: UI/session state held thinly', () => {
   it('holds selection, mode, tool, time, camera, centerLon', () => {
@@ -101,12 +91,9 @@ describe('受け入れ基準 1: UI/session state held thinly', () => {
   it('stores only a domain REFERENCE, not a copy of the truth', () => {
     const domain = { tag: 'shared' };
     const store = createSessionStore<TestDomain>({ initialDomain: domain });
-    // Same reference identity: the store did not clone the domain truth.
     expect(store.getState().domain).toBe(domain);
   });
 });
-
-// --- 受け入れ基準 2: bridge + single truth source ---------------------------
 
 describe('受け入れ基準 2: domain bridge via subscribe', () => {
   it('subscribers observe a new domain state when it is swapped', () => {
@@ -132,7 +119,6 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
         focus: { originId: f('A'), depth: 2, emphasize: true },
       },
     });
-    // Dirty the project first so we can prove the swap clears it.
     store.getState().updateProjectSetting('gridSpacingDeg', 7);
     expect(store.getState().projectDirty).toBe(true);
 
@@ -140,7 +126,6 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
 
     const s = store.getState();
     expect(s.domain.tag).toBe('loaded');
-    // The stale selection / tool / mode / focus from the old project are gone.
     expect(s.activeFeature).toBeNull();
     expect(s.vertexSelection).toBeNull();
     expect(s.activeTool).toBeNull();
@@ -148,7 +133,6 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
     expect(s.displayControl.focus.originId).toBeNull();
     // The project-independent global depth N is preserved (教訓 5.13).
     expect(s.displayControl.globalDepth).toBe(3);
-    // A load / new is a CLEAN baseline.
     expect(s.projectDirty).toBe(false);
   });
 
@@ -159,8 +143,6 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
       vertexSelection: { ownerFeatureId: f('A'), vertexIds: new Set([v('v1'), v('v2')]) },
     });
 
-    // A structure-changing command deletes v1 (and feature B which isn't selected),
-    // survives A and v2, creates C. Selection of A + v2 must survive.
     const result = createCommandResult({
       survived: [f('A'), v('v2')],
       created: [f('C')],
@@ -170,9 +152,9 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
 
     const s = store.getState();
     expect(s.domain.tag).toBe('d1');
-    expect(s.activeFeature).toBe(f('A')); // survived: kept, not cleared
+    expect(s.activeFeature).toBe(f('A'));
     expect(s.vertexSelection).not.toBeNull();
-    expect([...s.vertexSelection!.vertexIds]).toEqual([v('v2')]); // v1 dropped, v2 kept
+    expect([...s.vertexSelection!.vertexIds]).toEqual([v('v2')]);
   });
 
   it('drops the active feature when the command deletes it', () => {
@@ -194,9 +176,7 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
 
   // 次に選ぶ地物は、消えた id を外すだけでは決まらない。確定の結果から選び直して決める（教訓 5.11）。
   it('promotes the command preference as the next active feature (教訓 5.11 次対象昇格)', () => {
-    // Nothing was selected before a merge; the merge creates feature M and the
-    // caller prefers M as the next active feature. A prune-only re-resolution
-    // would leave activeFeature null; U22 promotes M.
+    // 外すだけの見直しでは null のままになる。昇格で M が選ばれることを見る。
     const store = makeStore(undefined, { activeFeature: null });
     const result = createCommandResult({
       deleted: [f('A'), f('B')],
@@ -227,7 +207,6 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
 
   it('promotes a preferred created vertex set (教訓 5.11), keying off created/touched', () => {
     const store = makeStore(undefined, { ...VERTEX_TOOL, activeFeature: null });
-    // A split creates new vertices nv1/nv2 on the surviving feature S.
     const result = createCommandResult({
       survived: [f('S')],
       created: [v('nv1'), v('nv2')],
@@ -240,36 +219,27 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
     expect([...vs.vertexIds]).toEqual([v('nv1'), v('nv2')]);
   });
 
-  // A SURVIVE vertex-delete reports the FEATURE as survived (the
-  // deleted vertex ids are NOT in `result.deleted` — makeCommand reports deletion at
-  // feature-history level only, consistency-command.ts). So reresolve CANNOT prune the
-  // deleted vertex id — it lingers as a ghost. This proves BOTH halves of the App's
-  // reconciliation: (1) the ghost genuinely survives applyCommandResult even with the
-  // feature preference, and (2) the explicit replaceVertexSelection(owner, []) the
-  // onConflictCommitted / direct path runs drops it while keeping the feature active.
+  // 頂点削除が残る形では結果は地物だけを survived と報告し、消えた頂点 id は
+  // result.deleted に入らない。だから見直しでは外せず、明示の空選択で外す必要がある。
   it('a survive vertex-delete leaves a ghost vertex id that the explicit clear must drop (HOLE-1)', () => {
     const store = makeStore(undefined, {
       activeFeature: f('A'),
       ...VERTEX_TOOL,
       vertexSelection: { ownerFeatureId: f('A'), vertexIds: new Set([v('gone')]) },
     });
-    // The delete SURVIVED the feature A; the vertex id is deleted at the geometry level
-    // but the command result only reports A as survived (feature-history granularity).
     const result = createCommandResult({ survived: [f('A')] });
     store.getState().applyCommandResult({ tag: 'd1' }, result, { featureId: f('A') });
 
-    // reresolve could NOT prune the ghost vertex id (it is not in result.deleted).
     const mid = store.getState();
     expect(mid.activeFeature).toBe(f('A'));
     expect(mid.vertexSelection).not.toBeNull();
-    expect([...mid.vertexSelection!.vertexIds]).toEqual([v('gone')]); // ghost survives!
+    expect([...mid.vertexSelection!.vertexIds]).toEqual([v('gone')]);
 
-    // The explicit clear the survive path runs (direct AND conflict-commit) drops the
-    // ghost while KEEPING the feature active (withVertexSet drops the owner on empty).
+    // 明示の空選択で外す（空にすると所有者も落ちる）。
     store.getState().replaceVertexSelection(f('A'), []);
     const after = store.getState();
-    expect(after.activeFeature).toBe(f('A')); // feature stays active.
-    expect(after.vertexSelection).toBeNull(); // no ghost vertex id remains.
+    expect(after.activeFeature).toBe(f('A'));
+    expect(after.vertexSelection).toBeNull();
   });
 
   it('keeps the stored SelectionState in lockstep with the derived mirrors (single truth)', () => {
@@ -279,16 +249,14 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
       vertexSelection: { ownerFeatureId: f('A'), vertexIds: new Set([v('v1'), v('v2')]) },
     });
     const s = store.getState();
-    // The mirrors are DERIVED from the one SelectionState truth.
     expect(s.selection.activeFeature).toBe(s.activeFeature);
     expect(s.selection.vertexOwner).toBe(s.vertexSelection!.ownerFeatureId);
     expect([...s.selection.vertexIds]).toEqual([...s.vertexSelection!.vertexIds]);
   });
 
-  // 確定の後の選択の見直し。確定の結果（CommandResult）は地物の単位なので、いまの年にだけ無い頂点は、結果からは
-  // 分からない。だからストアが、いまの年の存在を見て外す。
-  // 地物の選択を外すのは、地物そのものがどの年にも無くなったときだけ（B26。所有者の裁定「選択を保つ」）。
-  // その年に存在しないだけなら保つ（素性欄が「存在しません」と言い、削除は理由を言って断る）。
+  // 確定の結果は地物の単位なので、いまの年にだけ無い頂点は結果からは分からない。
+  // ストアがいまの年の存在を見て外す。地物の選択を外すのはどの年にも無くなったときだけ
+  // （B26、所有者の裁定「選択を保つ」）。その年に無いだけなら保つ。
   it('B26: KEEPS an active feature that a commit left absent only at the current time (it exists in another year)', () => {
     const existence = resolverWith(new Set<string>(), new Set<string>(), new Set(['A']));
     const store = makeStore(existence, { activeFeature: f('A') });
@@ -313,8 +281,6 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
   });
 
   it('drops a ghost vertex selection whose owner is absent at the current time after a commit', () => {
-    // Owner B survived at history level but is absent at the current time; its vertex
-    // selection must be re-validated away (anchor-level), not left as a ghost.
     const existence = resolverWith(new Set<string>(), new Set<string>());
     const store = makeStore(existence, {
       ...VERTEX_TOOL,
@@ -326,10 +292,7 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
   });
 
   it('PRESERVES a promoted next-target that DOES exist at the current time (add/split/merge/reparent正常コミット)', () => {
-    // The critical guard: a NORMAL commit (add / split / merge / reparent / drill /
-    // drag / attribute-edit) whose promoted target EXISTS at the current time must
-    // NOT be dropped by the anchor-level re-validation. revalidateForTime keeps what
-    // is present, so the promoted feature + its vertex set survive.
+    // 通常の確定で昇格した対象がその年に在るなら、年の見直しで落としてはいけない。
     const existence = resolverWith(new Set(['M']), new Set(['nv1', 'nv2']));
     const store = makeStore(existence, { ...VERTEX_TOOL, activeFeature: null });
     const result = createCommandResult({
@@ -341,14 +304,12 @@ describe('受け入れ基準 2: domain bridge via subscribe', () => {
       vertexSelection: { ownerFeatureId: f('M'), vertexIds: new Set([v('nv1'), v('nv2')]) },
     });
     const s = store.getState();
-    expect(s.activeFeature).toBe(f('M')); // present at current time → kept.
+    expect(s.activeFeature).toBe(f('M'));
     expect(s.vertexSelection).not.toBeNull();
     expect(s.vertexSelection!.ownerFeatureId).toBe(f('M'));
     expect([...s.vertexSelection!.vertexIds]).toEqual([v('nv1'), v('nv2')]);
   });
 });
-
-// --- 受け入れ基準 3: time re-validation (教訓 5.5 / 5.6) --------------------
 
 describe('受け入れ基準 3: time-change re-validation', () => {
   const ALL_SOURCES: TimeChangeSource[] = [
@@ -361,7 +322,6 @@ describe('受け入れ基準 3: time-change re-validation', () => {
   it.each(ALL_SOURCES)(
     'B26: keeps an active feature absent at the new time via the %s path',
     (source) => {
-      // Feature A does NOT exist at the new time.
       const existence = resolverWith(new Set<string>(), new Set<string>());
       const store = makeStore(existence, { activeFeature: f('A') });
 
@@ -404,7 +364,6 @@ describe('受け入れ基準 3: time-change re-validation', () => {
     expect(vs).not.toBeNull();
     expect([...vs!.vertexIds]).toEqual([v('v1')]);
 
-    // Now move to a time where no vertex exists -> context resolved away.
     const store2 = makeStore(resolverWith(new Set(['A']), new Set<string>()), {
       ...VERTEX_TOOL,
       vertexSelection: { ownerFeatureId: f('A'), vertexIds: new Set([v('v1')]) },
@@ -424,22 +383,13 @@ describe('受け入れ基準 3: time-change re-validation', () => {
     });
 
     store.getState().setCurrentTime(timePointYear(1), TIME_CHANGE_SOURCE.NumericJump);
-    // The store called the injected predicate rather than computing existence itself.
     expect(featureExistsAt).toHaveBeenCalledWith(f('A'), timePointYear(1));
   });
 
-  // setCurrentTime must clamp the incoming time into the live
-  // [timelineMin, timelineMax] range — committing the RAW time and
-  // re-validating selection against it would differ from deriveTimelineState
-  // (which clamps via clampToRange on the LOAD / NEW + dialog paths):
-  // a non-UI caller (or a playback edge overshooting a bound) could set currentTime
-  // outside the range, resolving the domain at a time with no committed features
-  // (空表示) while selection was revalidated at that same out-of-range time — a
-  // "selection survives but nothing draws" mismatch. The store must enforce the
-  // invariant itself rather than trusting every caller to pre-clamp.
+  // 範囲外の年をそのまま確定すると、描かれる地物が無いのに選択だけ残る食い違いになる。
+  // 呼び出し側の事前の丸めに頼らず、ストアが範囲へ丸める。
   it('clamps an out-of-range time to the timeline bound (above max) before committing (finding)', () => {
-    // Default range is 0..10000. Feature A exists ONLY inside the range (at the max
-    // bound) but NOT at the out-of-range raw time the caller passes.
+    // A は範囲内（上限）でのみ存在し、範囲外の生の年では存在しない。
     const existence: ExistenceResolver = {
       featureExistsAt: (_fid, t) =>
         t.year >= 0 && t.year <= 10000,
@@ -447,35 +397,26 @@ describe('受け入れ基準 3: time-change re-validation', () => {
     };
     const store = makeStore(existence, { activeFeature: f('A') });
 
-    // A future non-UI caller overshoots the upper bound (10000 -> 99999).
     store.getState().setCurrentTime(timePointYear(99999), TIME_CHANGE_SOURCE.Playback);
 
     const s = store.getState();
-    // currentTime was clamped to the max bound, NOT committed as the raw 99999 —
-    // so committed-features resolves inside the range and the map is not blank.
     expect(s.currentTime).toEqual(timePointYear(10000));
-    // Selection was revalidated against the CLAMPED time (A exists there), so it
-    // survives consistently with what is actually drawn — no "survives but blank".
     expect(s.activeFeature).toBe(f('A'));
     expect(s.lastTimeChangeSource).toBe(TIME_CHANGE_SOURCE.Playback);
   });
 
   it('clamps an out-of-range time to the timeline bound (below min) before committing (finding)', () => {
     const store = makeStore();
-    // Undershoot the lower bound (0 -> -5000) on the numeric-jump path.
     store.getState().setCurrentTime(timePointYear(-5000), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().currentTime).toEqual(timePointYear(0));
   });
 
   it('leaves an in-range time unchanged (clamp is a no-op on shipped paths)', () => {
     const store = makeStore();
-    // 9000 is inside the default 0..10000 range -> committed verbatim.
     store.getState().setCurrentTime(timePointYear(9000), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().currentTime).toEqual(timePointYear(9000));
   });
 });
-
-// --- 受け入れ基準 4: settings boundary --------------------------------------
 
 describe('受け入れ基準 4: settings boundary + immediate reflection', () => {
   it('classifies every FR-109 key as project and every FR-110 key as app', () => {
@@ -508,9 +449,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(changes).toContain('equatorLengthKm');
   });
 
-  // アプリ全体設定はプロジェクトのファイルに含まれない（アプリ側の
-  // 設定ファイルへ `app-settings-sync` が書き込む）。そのため変更してもプロジェクトは
-  // 未保存にならない。書き手が参照する `lastSettingsChange` は立てる。
+  // アプリ全体設定はプロジェクトのファイルに含まれないので未保存にならない。
+  // 書き手が参照する lastSettingsChange は立てる。
   it('an app-setting change does NOT mark the project dirty (1-3)', () => {
     const store = makeStore();
     expect(store.getState().projectDirty).toBe(false);
@@ -555,13 +495,10 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(store.getState().projectDirty).toBe(false);
   });
 
-  // An undo / redo must RECOMPUTE projectDirty against the last-saved
-  // baseline, not force it true. Routing undo/redo through applyCommandResult
-  // (which always sets projectDirty=true) would make a project fully undone
-  // back to its saved state still warn about unsaved changes.
+  // 取り消し・やり直しでは未保存の印を保存済みの基準と比べ直す。確定と同じく常に
+  // 立てると、保存した状態へ戻っても未保存の警告が残る。
   describe('undo/redo dirty recomputation against the saved baseline (bughunt)', () => {
-    // A store whose opaque domain equality compares the `tag` by value, so a restored
-    // value-equal-but-new domain reference is recognised as equal to the saved one.
+    // tag の値で比べるので、参照が新しくても保存済みと等しいと分かる。
     function dirtyStore() {
       return createSessionStore<TestDomain>({
         initialDomain: { tag: 'd0' },
@@ -573,19 +510,15 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
 
     it('undo back to the saved state clears dirty; redo re-dirties', () => {
       const store = dirtyStore();
-      // Establish a clean saved baseline at d0.
       store.getState().markProjectSaved();
       expect(store.getState().projectDirty).toBe(false);
 
-      // An edit advances the domain and marks dirty.
       store.getState().applyCommandResult({ tag: 'd1' }, edit);
       expect(store.getState().projectDirty).toBe(true);
 
-      // Undo restores a value-equal d0 (new reference) → back to saved → clean.
       store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
       expect(store.getState().projectDirty).toBe(false);
 
-      // Redo away from the saved state → dirty again.
       store.getState().applyUndoRedoResult({ tag: 'd1' }, edit);
       expect(store.getState().projectDirty).toBe(true);
     });
@@ -594,7 +527,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       const store = dirtyStore();
       store.getState().applyCommandResult({ tag: 'd1' }, edit);
       expect(store.getState().projectDirty).toBe(true);
-      // Undo to d0 — but the project was never saved, so there is no clean baseline.
       store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
       expect(store.getState().projectDirty).toBe(true);
     });
@@ -619,10 +551,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       store.getState().markProjectSaved();
       expect(store.getState().projectDirty).toBe(false);
       store.getState().applyCommandResult({ tag: 'd2' }, edit);
-      // Undo to d1 (the saved baseline) → clean.
       store.getState().applyUndoRedoResult({ tag: 'd1' }, undoResult);
       expect(store.getState().projectDirty).toBe(false);
-      // A further undo to d0 (NOT the saved baseline) → dirty.
       store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
       expect(store.getState().projectDirty).toBe(true);
     });
@@ -633,7 +563,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
         domainEquals: (a, b) => a.tag === b.tag,
         initial: { activeFeature: f('A') },
       });
-      // An undo that deletes the active feature drops it from the selection (U22).
       store.getState().applyUndoRedoResult(
         { tag: 'd1' },
         createCommandResult({ deleted: [f('A')] }),
@@ -643,7 +572,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
 
     it('a clean LOAD / NEW reflect re-arms the baseline so an undo back to it reads clean', () => {
       const store = dirtyStore();
-      // Reflect a loaded project at d0 (clean baseline).
       store.getState().reflectLoadedProject({ tag: 'd0' }, {});
       expect(store.getState().projectDirty).toBe(false);
       store.getState().applyCommandResult({ tag: 'd1' }, edit);
@@ -651,29 +579,20 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       expect(store.getState().projectDirty).toBe(false);
     });
 
-    // The clean/dirty baseline must account for BOTH the domain AND the
-    // settings slice (the persisted file carries both). A project that is domain-
-    // clean but settings-dirty (a setting changed after the last save) MUST NOT be
-    // reported clean by an unrelated undo / redo — comparing only the domain
-    // would let the settings edit silently drop out of the unsaved-changes guard.
+    // 基準はドメインと設定の両方。設定だけ変わった状態をドメインだけで比べると、
+    // 関係しない取り消しで未保存の印が消えてしまう。
     it('a settings-only change after save stays dirty across an unrelated undo/redo (Q4)', () => {
       const store = dirtyStore();
-      // Clean baseline at d0 (domain + current settings).
       store.getState().markProjectSaved();
       expect(store.getState().projectDirty).toBe(false);
 
-      // Advance + save so there is a real saved baseline at d1.
       store.getState().applyCommandResult({ tag: 'd1' }, edit);
       store.getState().markProjectSaved();
       expect(store.getState().projectDirty).toBe(false);
 
-      // Change ONLY a setting — the domain is untouched, so a domain-only clean
-      // check would call this clean after any undo/redo.
       store.getState().updateProjectSetting('gridSpacingDeg', 7);
       expect(store.getState().projectDirty).toBe(true);
 
-      // An unrelated undo to d0 then redo to d1 (the saved domain) MUST keep the
-      // project dirty: the live settings still differ from the saved baseline.
       store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
       expect(store.getState().projectDirty).toBe(true);
       store.getState().applyUndoRedoResult({ tag: 'd1' }, edit);
@@ -694,26 +613,19 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       expect(store.getState().projectDirty).toBe(false);
     });
 
-    // Undo/redo back to the EXACT saved domain+settings reads clean,
-    // and a save AFTER a settings change refreshes the baseline to include the new
-    // settings (so a later undo/redo to that domain reads clean again).
     it('undo/redo to the exact saved domain+settings reads clean; re-save refreshes the settings baseline (Q5)', () => {
       const store = dirtyStore();
-      store.getState().markProjectSaved(); // baseline: d0 + default settings.
+      store.getState().markProjectSaved();
       store.getState().applyCommandResult({ tag: 'd1' }, edit);
 
-      // Undo to d0 with settings still at their saved values → fully clean.
       store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
       expect(store.getState().projectDirty).toBe(false);
 
-      // Now change a setting and SAVE: the new settings join the saved baseline.
       store.getState().updateProjectSetting('gridSpacingDeg', 7);
       expect(store.getState().projectDirty).toBe(true);
       store.getState().markProjectSaved();
       expect(store.getState().projectDirty).toBe(false);
 
-      // An undo/redo back to the saved domain now reads clean (the saved baseline
-      // includes gridSpacingDeg=7), and reverting the setting reads dirty again.
       store.getState().applyCommandResult({ tag: 'd1' }, edit);
       store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
       expect(store.getState().projectDirty).toBe(false);
@@ -724,26 +636,12 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     });
   });
 
-  // --- F2 確認レビュー 点4: byte-only base-map replace dirty tracking ----------
-  //
-  // The base-map IMAGE BYTES live OUTSIDE the domain snapshot: App holds them
-  // (baseMapImageRef 表示 / loadedAssetsRef 保存) and the domain carries only
-  // baseMap.source/meta. So the injected domainEquals (App wires projectsEqual →
-  // baseMapsEqual) compares the base map by source/meta ONLY, never the bytes. A replace
-  // of an ALREADY-user project with different bytes KEEPS source/meta (basemap-replace
-  // stamps REPLACED_BASEMAP_SOURCE only for a preset/empty project, else preserves
-  // source/meta), so ONLY the bytes change — invisible to domainEquals. Without a
-  // separate flag, an undo/redo AFTER such a replace would find the domain
-  // value-equal to the saved baseline and FALSELY clear projectDirty
-  // (applyUndoRedoResult), so the unsaved byte replacement would read as saved
-  // and be lost on close. The store keeps a baseMapBytesDirtySinceSave
-  // flag: SET by markBaseMapBytesDirty（差し替えの確定で FileOpsController が呼ぶ）, CLEARED by EVERY clean baseline (save + LOAD / NEW),
-  // NEVER cleared by an undo/redo, and OR-ed into the undo/redo clean check. These tests
-  // pin all three points (set / clear / OR) so a missing one (= wrong-clean or
-  // wrong-dirty) is caught.
+  // 底図の画像そのものはドメインの外にあり、ドメインは source/meta だけを持つ。
+  // 既存プロジェクトの差し替えでは source/meta が変わらないため、ドメインの比較では
+  // 画像の差し替えが見えない。別に持つ印を、保存と読み込み・新規で消し、
+  // 取り消し・やり直しでは消さず、未保存の判定に加える。
   describe('byte-only base-map replace dirty tracking (F2 review 点4)', () => {
-    // Same value-equality helper as the undo/redo block above: a byte-only replace
-    // keeps the SAME tag (source/meta unchanged), so domainEquals cannot see it.
+    // 差し替えでも tag は同じなので、ドメインの比較では見えない。
     function replaceStore() {
       return createSessionStore<TestDomain>({
         initialDomain: { tag: 'd0' },
@@ -753,33 +651,24 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     const edit = createCommandResult({ created: [f('A')] });
     const undoResult = createCommandResult({ deleted: [f('A')] });
 
-    // CORE (set + OR): a byte-only replace whose source/meta are
-    // UNCHANGED (same tag) must keep the project dirty across an edit + undo.
-    // domainEquals(d0,d0)=true would falsely clear it; the byte-since-save flag holds
     // dirty until an actual save.
     it('a byte-only replace stays dirty across an edit + undo (previous hole)', () => {
       const store = replaceStore();
-      store.getState().markProjectSaved(); // clean saved baseline at d0 (already-user map).
+      store.getState().markProjectSaved();
       expect(store.getState().projectDirty).toBe(false);
 
-      // Replace the base-map BYTES only — source/meta (hence the tag) are unchanged.
       store.getState().applyCommandResult({ tag: 'd0' }, createCommandResult({}));
       store.getState().markBaseMapBytesDirty();
       expect(store.getState().projectDirty).toBe(true);
 
-      // Edit a feature, then undo it back to the saved domain value (d0).
       store.getState().applyCommandResult({ tag: 'd1' }, edit);
       expect(store.getState().projectDirty).toBe(true);
       store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
 
-      // The unsaved byte replacement must SURVIVE the undo: domainEquals(d0,d0)=true but
-      // the bytes still differ from the saved file, so the project stays dirty.
       expect(store.getState().projectDirty).toBe(true);
     });
 
-    // CLEAR (save): a save persists the bytes (buildSaveRequest ships loadedAssetsRef →
-    // assets/basemap.img), so markProjectSaved clears the byte flag; the project is then
-    // clean and a later edit + undo returns to clean (the flag is not re-armed).
+    // 保存で新しい画像も書かれるので、印は消える。
     it('a save after a byte-only replace clears dirty, and a later edit + undo returns clean', () => {
       const store = replaceStore();
       store.getState().markProjectSaved();
@@ -787,20 +676,15 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       store.getState().markBaseMapBytesDirty();
       expect(store.getState().projectDirty).toBe(true);
 
-      // Save persists the new bytes → clean (the byte flag is cleared).
       store.getState().markProjectSaved();
       expect(store.getState().projectDirty).toBe(false);
 
-      // A later edit + undo back to the saved domain reads clean (byte flag stays false):
-      // the only dirt was the edit, which was undone.
       store.getState().applyCommandResult({ tag: 'd1' }, edit);
       expect(store.getState().projectDirty).toBe(true);
       store.getState().applyUndoRedoResult({ tag: 'd0' }, undoResult);
       expect(store.getState().projectDirty).toBe(false);
     });
 
-    // CLEAR (LOAD): reflectLoadedProject is a fresh baseline with its own on-disk bytes,
-    // so it clears the byte flag — a later edit + undo on the loaded project reads clean.
     it('a LOAD (reflectLoadedProject) clears the byte-replace flag', () => {
       const store = replaceStore();
       store.getState().markProjectSaved();
@@ -815,17 +699,12 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       expect(store.getState().projectDirty).toBe(false);
     });
 
-    // 二重で安全: a replace that ALSO changes source/meta (preset→user: the tag differs)
-    // is dirty through domainEquals too — the domain compare and the flag agree, so it
-    // stays dirty across an edit + undo.
     it('a source/meta-changing replace stays dirty across an edit + undo (domain compare + flag)', () => {
       const store = replaceStore();
-      store.getState().markProjectSaved(); // baseline at d0.
-      // A preset→user replace changes source (→ a different tag than the saved d0).
+      store.getState().markProjectSaved();
       store.getState().applyCommandResult({ tag: 'd-user' }, createCommandResult({}));
       store.getState().markBaseMapBytesDirty();
       store.getState().applyCommandResult({ tag: 'd1' }, edit);
-      // Undo returns to the post-replace state d-user, which differs from the saved d0.
       store.getState().applyUndoRedoResult({ tag: 'd-user' }, undoResult);
       expect(store.getState().projectDirty).toBe(true);
     });
@@ -868,8 +747,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     });
 
     it('PRESERVES an undo/redo target that DOES exist at the current time (revive is kept)', () => {
-      // An undo that REVIVES a feature present at the current time must NOT be dropped
-      // by the anchor-level re-validation — the promoted target survives.
       const existence = resolverWith(new Set(['M']), new Set(['nv1', 'nv2']));
       const store = createSessionStore<TestDomain>({
         initialDomain: { tag: 'd0' },
@@ -893,9 +770,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     });
 
     it('does not disturb the dirty recomputation (revalidation only tightens selection)', () => {
-      // The anchor-level tightening must not perturb the projectDirty recomputation:
-      // an undo back to the saved domain still reads clean even when the (absent)
-      // selection is pruned in the same transition.
       const existence = resolverWith(new Set<string>(), new Set<string>(), new Set<string>());
       const store = createSessionStore<TestDomain>({
         initialDomain: { tag: 'd0' },
@@ -903,14 +777,13 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
         existence,
         initial: { activeFeature: f('A') },
       });
-      store.getState().markProjectSaved(); // clean baseline at d0.
+      store.getState().markProjectSaved();
       store.getState().applyCommandResult({ tag: 'd1' }, createCommandResult({ created: [f('A')] }));
-      // Undo back to the saved d0 while A is absent at the current time.
       store.getState().applyUndoRedoResult({ tag: 'd0' }, createCommandResult({ survived: [f('A')] }), {
         featureId: f('A'),
       });
-      expect(store.getState().activeFeature).toBeNull(); // ghost pruned.
-      expect(store.getState().projectDirty).toBe(false); // back to saved → clean.
+      expect(store.getState().activeFeature).toBeNull();
+      expect(store.getState().projectDirty).toBe(false);
     });
   });
 
@@ -924,7 +797,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(store.getState().currentTime).toEqual(
       timePointYear(DEFAULT_PROJECT_SETTINGS.timelineMinYear),
     );
-    // 始まりが 0 年でないファイルなら、その年へ。
     store.getState().setCurrentTime(timePointYear(1500), TIME_CHANGE_SOURCE.NumericJump);
     store.getState().reflectLoadedProject({ tag: 'd0' }, {
       projectSettings: {
@@ -937,7 +809,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
   });
 
   it('reflectLoadedProject with no project slice derives the range from the kept settings', () => {
-    // Start from a project with a narrow range, then move current time inside it.
     const store = makeStore();
     store.getState().reflectLoadedProject({ tag: 'd0' }, {
       projectSettings: {
@@ -947,8 +818,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       },
     });
     store.getState().setCurrentTime(timePointYear(80), TIME_CHANGE_SOURCE.NumericJump);
-    // Without a settings slice the kept settings still drive the
-    // derived range, and the time starts at that range's beginning (B62).
+    // 設定が無くても、保たれた設定から範囲を導き、時間はその始まりへ戻る（B62）。
     store.getState().reflectLoadedProject({ tag: 'd0' }, {});
     const s = store.getState();
     expect(s.timelineMin).toEqual(timePointYear(0));
@@ -956,21 +826,14 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(s.currentTime).toEqual(timePointYear(0));
   });
 
-  // reflectLoadedProject is the ATOMIC LOAD / NEW reflect. A two-call form
-  // (swap the domain, THEN replace the settings) would swap the domain FIRST,
-  // so if the settings step threw on an inverted timeline range
-  // (timelineMin >= timelineMax, rejected by deriveTimelineState) the throw
-  // would escape with the NEW domain already installed alongside the OLD
-  // project's settings/range — a half-applied store. The atomic action derives the
-  // timeline BEFORE any mutation, so an invalid project throws with the store
-  // UNCHANGED: same domain, same settings, same range/time, same dirty flag.
+  // 読み込みの反映は、範囲の計算を書き込みより先に行う。先にドメインを替えてから
+  // 設定で失敗すると、新しいドメインと古い設定が混ざったまま残るためである。
   it('reflectLoadedProject rolls back FULLY when the incoming timeline range is inverted (no half-applied swap)', () => {
     const store = makeStore(undefined, {
       activeFeature: f('A'),
       mode: EDIT_MODE.Edit,
       activeTool: asToolId('add'),
     });
-    // Establish a known-good baseline the failed reflect must not perturb.
     store.getState().setProjectTimelineRangeYears(0, 100);
     store.getState().updateProjectSetting('zoomMax', 33);
     store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.NumericJump);
@@ -979,9 +842,7 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     const projectSettingsBefore = before.projectSettings;
     const appSettingsBefore = before.appSettings;
 
-    // Attempt to reflect a project whose persisted timeline range is INVERTED
-    // (min >= max). This is what a future repair / importer that bypasses the
-    // persistence schema could synthesize. The derive must reject it.
+    // 範囲が逆転したプロジェクトを渡す。
     expect(() =>
       store.getState().reflectLoadedProject(
         { tag: 'inverted-load' },
@@ -996,9 +857,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       ),
     ).toThrow(/inverted timeline range/);
 
-    // FULL ROLLBACK: nothing was mutated. The domain was NOT swapped (the bug left
-    // it swapped), the settings did NOT change to the invalid project's values, and
-    // the derived range / currentTime / session state are exactly as before.
     const after = store.getState();
     expect(after.domain).toBe(domainBefore);
     expect(after.domain.tag).toBe('d0');
@@ -1010,10 +868,8 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     expect(after.currentTime).toEqual(timePointYear(50));
   });
 
-  // 反映に失敗した場合は、保存済みの基準（未保存の印を取り消しで計算し直すときの比較対象）も
-  // 変更しない。範囲を確認するより先に基準を書き換えると、画面は元のままなのに、その後の
-  // 取り消しでは失敗した読み込み内容と比較して「未保存か」を判定することになる（ディスクの内容へ戻っても
-  // 印が消えない）。
+  // 反映に失敗したら保存済みの基準も替えない。先に基準を書き換えると、画面は元のまま
+  // なのに、その後の取り消しの未保存判定が失敗した読み込み内容との比較になる。
   it('reflectLoadedProject that throws on an inverted range leaves the SAVED baseline untouched', () => {
     const store = createSessionStore<TestDomain>({
       initialDomain: { tag: 'd0' },
@@ -1036,7 +892,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
       ),
     ).toThrow(/inverted timeline range/);
 
-    // 取り消しでディスクの中身（d0・いまの設定）へ戻ると、未保存の印は消える。
     store.getState().applyUndoRedoResult({ tag: 'd0' }, createCommandResult({ deleted: [f('A')] }));
     expect(store.getState().projectDirty).toBe(false);
   });
@@ -1049,7 +904,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     });
     store.getState().updateProjectSetting('zoomMax', 9999);
     expect(store.getState().projectDirty).toBe(true);
-    // currentTime near the right end of the default 0..10000 range.
     store.getState().setCurrentTime(timePointYear(9000), TIME_CHANGE_SOURCE.NumericJump);
 
     store.getState().reflectLoadedProject(
@@ -1065,49 +919,33 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     );
 
     const s = store.getState();
-    // Domain swapped.
     expect(s.domain.tag).toBe('loaded');
-    // Old session state discarded.
     expect(s.activeFeature).toBeNull();
     expect(s.activeTool).toBeNull();
     expect(s.mode).toBe(EDIT_MODE.View);
-    // Settings hydrated to the loaded project (持ち越し防止).
     expect(s.projectSettings.zoomMax).toBe(12);
     // アプリ全体設定は読み込みで変えない（1-3。プロジェクトに属さない）。
     expect(s.appSettings).toEqual(DEFAULT_APP_SETTINGS);
-    // Derived range reflects the NEW project; the time starts at its beginning (B62).
     expect(s.timelineMin).toEqual(timePointYear(0));
     expect(s.timelineMax).toEqual(timePointYear(100));
     expect(s.currentTime).toEqual(timePointYear(0));
-    // A LOAD / NEW is a clean baseline.
     expect(s.projectDirty).toBe(false);
   });
 
-  // A LIVE settings-dialog confirm changes the timeline range through
-  // updateProjectSetting, NOT reflectLoadedProject. The slider reads the derived
-  // timelineMin/Max mirror + currentTime, so a timeline-key change must re-derive
-  // the range and re-clamp currentTime in the SAME transition. Writing only
-  // projectSettings would leave the slider on the OLD 0..10000 range (and
-  // currentTime outside the new range) until a reload when the range is narrowed
-  // via the dialog.
+  // 設定の確定で範囲が変わったら、導いた範囲と現在年も同じ書き込みで合わせる。
+  // 設定だけ書くと、読み直すまでスライダーが古い範囲のままになる。
   it('updateProjectSetting re-derives the timeline range and clamps currentTime when timelineMaxYear changes (finding)', () => {
     const store = makeStore();
-    // Default range is 0..10000. Slide near the right end of the OLD range.
     store.getState().setCurrentTime(timePointYear(9000), TIME_CHANGE_SOURCE.NumericJump);
     expect(store.getState().timelineMax).toEqual(timePointYear(10000));
 
-    // Narrow the upper bound via the live dialog path (repro: 10000 -> 100).
     store.getState().updateProjectSetting('timelineMaxYear', 100);
 
     const s = store.getState();
-    // The settings value is written...
     expect(s.projectSettings.timelineMaxYear).toBe(100);
-    // ...AND the derived slider range mirror reflects it immediately (no reload).
     expect(s.timelineMax).toEqual(timePointYear(100));
     expect(s.timelineMin).toEqual(timePointYear(0));
-    // currentTime (9000) was outside the new range and was clamped to the new max.
     expect(s.currentTime).toEqual(timePointYear(100));
-    // A project-setting change still dirty-marks the document.
     expect(s.projectDirty).toBe(true);
   });
 
@@ -1115,12 +953,10 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
     const store = makeStore();
     store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.NumericJump);
 
-    // Raise the lower bound past the current time.
     store.getState().updateProjectSetting('timelineMinYear', 200);
 
     const s = store.getState();
     expect(s.timelineMin).toEqual(timePointYear(200));
-    // currentTime (50) was below the new min and clamped up to it.
     expect(s.currentTime).toEqual(timePointYear(200));
   });
 
@@ -1140,7 +976,6 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
 
     const s = store.getState();
     expect(s.projectSettings.equatorLengthKm).toBe(50000);
-    // Time state is the project-INDEPENDENT axis for a non-timeline key.
     expect(s.timelineMin).toEqual(before.timelineMin);
     expect(s.timelineMax).toEqual(before.timelineMax);
     expect(s.currentTime).toEqual(timePointYear(9000));
@@ -1149,13 +984,10 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
   // 範囲が逆転する書き込みは、丸めずに断る（timelineMinYear を上げて逆転する側は、次の検査が見る）。
   it('updateProjectSetting rejects lowering timelineMaxYear below the current min (finding)', () => {
     const store = makeStore();
-    // First raise the min to a valid mid value (200 < 10000, still ordered).
     store.getState().updateProjectSetting('timelineMinYear', 200);
-    // Now drop the max below that min -> inverted.
     expect(() =>
       store.getState().updateProjectSetting('timelineMaxYear', 100),
     ).toThrow(/inverted timeline range/);
-    // The earlier valid min survives; nothing half-applied.
     expect(store.getState().projectSettings.timelineMinYear).toBe(200);
     expect(store.getState().projectSettings.timelineMaxYear).toBe(
       DEFAULT_PROJECT_SETTINGS.timelineMaxYear,
@@ -1165,35 +997,25 @@ describe('受け入れ基準 4: settings boundary + immediate reflection', () =>
   // 範囲は set() を呼ぶ前に計算するので、範囲が逆転する書き込みは、何も書かずに例外になる。
   it('updateProjectSetting commits NOTHING on an inverting single-key timeline write (no half-applied store: dirty flag + change notification + settings + derived mirror all untouched) (finding)', () => {
     const store = makeStore();
-    // Start from a known-CLEAN baseline so a stray projectDirty=true would be
-    // visible, and put currentTime inside the OLD range (would be snapped if the
-    // inverted derive ran). Default range is 0..10000.
+    // 未保存でない状態から始める（印が立ったら分かるように）。
     store.getState().setCurrentTime(timePointYear(50), TIME_CHANGE_SOURCE.NumericJump);
     store.getState().markProjectSaved();
     const before = store.getState();
     expect(before.projectDirty).toBe(false);
 
-    // Raise the lower bound above the current upper bound (10000) -> inversion.
     expect(() =>
       store.getState().updateProjectSetting('timelineMinYear', 20000),
     ).toThrow(/inverted timeline range/);
 
     const after = store.getState();
-    // The dirty flag was NOT armed (the finding's "strand projectDirty" claim).
     expect(after.projectDirty).toBe(false);
-    // No change notification was emitted (the finding's "lastSettingsChange unset").
     expect(after.lastSettingsChange).toEqual(before.lastSettingsChange);
-    // The whole projectSettings slice is byte-for-byte the pre-call value (the
-    // inverted timelineMinYear was NOT written — no partial commit).
     expect(after.projectSettings).toEqual(before.projectSettings);
-    // The derived range mirror + currentTime were never re-derived/snapped.
     expect(after.timelineMin).toEqual(before.timelineMin);
     expect(after.timelineMax).toEqual(before.timelineMax);
     expect(after.currentTime).toEqual(timePointYear(50));
   });
 });
-
-// --- 受け入れ基準 5: Canvas subscribes only (no React path) -----------------
 
 describe('受け入れ基準 5: Canvas-style subscriber receives updates', () => {
   it('a plain subscriber observes camera / time / centerLon changes', () => {
@@ -1218,9 +1040,8 @@ describe('受け入れ基準 5: Canvas-style subscriber receives updates', () =>
   });
 });
 
-// --- one camera change is ONE store transition -------------------------------
-// `updateCamera` は `camera.centerLon` と表の `centerLon` を 1 回の書き込みで変える。分けると、
-// 地図を動かすたびに購読が 2 回走り、その間は 2 つの経度が食い違う（教訓 5.29）。
+// camera.centerLon と表の centerLon は1回の書き込みで変える。分けると購読が2回走り、
+// その間は2つの経度が食い違う（教訓 5.29）。
 describe('bughunt2: updateCamera mirrors centerLon in a single set()', () => {
   it('a camera change carrying centerLon fires the subscription exactly once', () => {
     const store = makeStore();
@@ -1231,9 +1052,7 @@ describe('bughunt2: updateCamera mirrors centerLon in a single set()', () => {
 
     store.getState().updateCamera({ zoom: 3, centerLon: 42, centerLat: 7 });
 
-    // カメラの変更 1 回につき、書き込みは 1 回。
     expect(notifications).toBe(1);
-    // Both longitude truths advanced together in that single transition.
     const s = store.getState();
     expect(s.camera.centerLon).toBe(42);
     expect(s.centerLon).toBe(42);
@@ -1252,12 +1071,9 @@ describe('bughunt2: updateCamera mirrors centerLon in a single set()', () => {
 
     expect(notifications).toBe(1);
     expect(store.getState().camera.zoom).toBe(5);
-    // No centerLon in the patch -> the FR-12 longitude truth is not disturbed.
     expect(store.getState().centerLon).toBe(99);
   });
 });
-
-// --- mode/tool reset契約 (教訓 5.2) ----------------------------------------
 
 describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
   it('setMode は道具を必ず外し、「直せる ⇄ 直せる」では選択も捨てる', () => {
@@ -1291,11 +1107,9 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
     expect(store.getState().activeFeature).toBe(f('A'));
   });
 
-  // 既定は「道具を替えても選択を残す」（`docs/現状.md` B28）。「道具を替えたら選択を
-  // 全消しする」にすると、一覧で目的の地物を選んでからナイフを構えた瞬間に **対象が消えて**
-  // 選び直しになる（実測 2.65 秒／回）。教訓 5.2 が捨てろと言って
-  // いるのは一時的な UI 状態であって、選択は利用者の作業文脈そのものである
-  // （設計書 §D.7 / 開発ガイド §5.2 の読み替え）。
+  // 道具を替えても選択を残す（B28）。全消しにすると、一覧で選んでからナイフを構えた
+  // 瞬間に選び直しになる（実測 2.65 秒／回）。教訓 5.2 が捨てるのは一時的な UI 状態で、
+  // 選択は作業文脈である（設計書 §D.7）。
   it('道具を持ち替えても地物の選択は残る（B28 の解消）', () => {
     const store = makeStore(undefined, {
       // **鍵は開けておく**。ストアの既定は「読むだけ」で、そのあいだは
@@ -1306,23 +1120,20 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
     store.getState().setActiveTool(asToolId('rect'));
     expect(store.getState().activeFeature).toBe(f('A'));
     expect(store.getState().activeTool).toBe(asToolId('rect'));
-    // 別の道具へ持ち替えても残る（「1 回目だけ残る」ではない）。
     store.getState().setActiveTool(asToolId('edit.knife'));
     expect(store.getState().activeFeature).toBe(f('A'));
   });
 
   it('restoreSelection は捕まえた選択をそのまま戻せる（教訓 5.11 の口は残す）', () => {
-    // 再武装の null→prev では選択が消えないので、この口は「消えたものを戻す」
-    // ためではなく「捕まえた値をそのまま適用し直す」ためのもの
-    // （競合解決の確定が昇格させた地物を明示的に指す経路）。
+    // 再武装では選択が消えないので、この口は捕まえた値をそのまま適用し直すためのもの。
     const store = makeStore(undefined, { mode: EDIT_MODE.Edit, activeFeature: f('A') });
     store.getState().setActiveTool(asToolId('rect'));
     store.getState().setActiveFeature(f('A'));
     const retained = store.getState().selection;
 
-    store.getState().setActiveTool(null); // 再武装 1 段目
-    expect(store.getState().activeFeature).toBe(f('A')); // もう消えない
-    store.getState().setActiveTool(asToolId('rect')); // 再武装 2 段目
+    store.getState().setActiveTool(null);
+    expect(store.getState().activeFeature).toBe(f('A'));
+    store.getState().setActiveTool(asToolId('rect'));
 
     store.getState().setActiveFeature(f('B'));
     expect(store.getState().activeFeature).toBe(f('B'));
@@ -1332,19 +1143,13 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
   });
 
   it('setActiveTool(tool, preserveSelection) re-arms WITHOUT broadcasting an empty selection (bughunt round-2 flicker)', () => {
-    // reArmActiveTool toggles the tool null→prev; clearing the selection at
-    // the null step and restoring it one microtask later would make every
-    // subscriber (canvas redraw / property panel / sidebar) observe a
-    // transient activeFeature=null frame between the two transitions — an extra
-    // empty-selection render that self-corrects one tick later. Pinning the
-    // committed selection to BOTH toggle steps via preserveSelection so no frame is
-    // ever empty.
+    // 再武装の null の段で選択を消して戻すと、購読側が空の選択を1回見る。
+    // 両方の段に選択を渡して、空の描画を出さない。
     const store = makeStore(undefined, { mode: EDIT_MODE.Edit, activeFeature: f('A') });
     store.getState().setActiveTool(asToolId('rect'));
     store.getState().setActiveFeature(f('A'));
     const retained = store.getState().selection;
 
-    // Record every activeFeature value a subscriber sees during the re-arm.
     const observedActive: Array<ReturnType<typeof f> | null> = [];
     const observedTool: Array<ReturnType<typeof asToolId> | null> = [];
     const unsubscribe = store.subscribe((s) => {
@@ -1352,21 +1157,16 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
       observedTool.push(s.activeTool);
     });
 
-    // The exact re-arm sequence App.reArmActiveTool runs (synchronous null step +
-    // re-arm step; the microtask boundary does not affect what each set() emits).
-    store.getState().setActiveTool(null, retained); // re-arm step 1
-    store.getState().setActiveTool(asToolId('rect'), retained); // re-arm step 2
+    store.getState().setActiveTool(null, retained);
+    store.getState().setActiveTool(asToolId('rect'), retained);
     unsubscribe();
 
     // The tool STILL toggles null→prev, so the add/knife controller reset funnel
     // (keyed on activeTool) fires exactly as before — the draft is still discarded.
     expect(observedTool).toEqual([null, asToolId('rect')]);
-    // But NO subscriber ever observes an empty selection: the committed feature is
-    // preserved across BOTH transitions (no flicker / no extra empty redraw).
     expect(observedActive).toEqual([f('A'), f('A')]);
     expect(observedActive).not.toContain(null);
 
-    // Final state: tool re-armed, committed selection intact.
     expect(store.getState().activeFeature).toBe(f('A'));
     expect(store.getState().activeTool).toBe(asToolId('rect'));
   });
@@ -1391,8 +1191,6 @@ describe('mode/tool switch discards transient selection (教訓 5.2)', () => {
     expect(store.getState().selection.transient).toBe(IDLE_TRANSIENT);
   });
 });
-
-// --- vertex selection update rules (FR-80 / FR-81) --------------------------
 
 describe('vertex selection update rules (FR-80 / FR-81)', () => {
   it('replace sets the whole selection set', () => {
@@ -1428,43 +1226,26 @@ describe('vertex selection update rules (FR-80 / FR-81)', () => {
   });
 });
 
-// --- setActiveFeature selection hygiene ---------------------------------------
-//
-// setActiveFeature is called DIRECTLY (bypassing the U22 reducer's FeatureBody
-// branch and promoteHitToSelection, both of which clear the vertex set) by four
-// UI paths: the sidebar 地物一覧 / 詳細, the property-panel feature pick, and the
-// search / help-tools promotion (SidebarContent / App / HelpToolsController). If
-// setActiveFeature only re-applied withActiveFeature it would leave a stale
-// vertex set (vertexIds + vertexOwner) owned by a DIFFERENT feature behind. The
-// Delete导線 (runEditDelete) reads vertexOwner/vertexIds FIRST, so selecting
-// feature A from a panel while a vertex of feature B is still selected, then
-// pressing Delete, would delete B's vertex — acting on a feature the user did NOT
-// pick. So setActiveFeature must clear the vertex selection when the new active
-// feature is NOT the current vertex owner, while PRESERVING it for a re-select of
-// the SAME feature (so a panel re-click of the owner does not wipe a live vertex
-// edit). It re-uses U22's withoutVertexSet — it re-implements no rule.
+// 別の地物を選んだときに前の所有者の頂点選択が残ると、Delete が選んでいない地物の
+// 頂点を消す。所有者と違う地物へ替わったら頂点選択を外し、同じ地物の選び直しでは残す。
 describe('setActiveFeature selection hygiene (第10波 #2)', () => {
   it('clears a DIFFERENT owner\'s vertex selection when a new feature becomes active', () => {
-    // A vertex of feature B is selected; the user then picks feature A from a panel.
     const store = makeStore(undefined, {
       ...VERTEX_TOOL,
       vertexSelection: { ownerFeatureId: f('B'), vertexIds: new Set([v('v1')]) },
     });
-    expect(store.getState().vertexSelection).not.toBeNull(); // B's vertex is selected.
+    expect(store.getState().vertexSelection).not.toBeNull();
 
     store.getState().setActiveFeature(f('A'));
 
     const s = store.getState();
-    expect(s.activeFeature).toBe(f('A')); // A is now active...
-    // ...and B's stale vertex selection is gone, so a Delete cannot hit B's vertex.
+    expect(s.activeFeature).toBe(f('A'));
     expect(s.vertexSelection).toBeNull();
     expect(s.selection.vertexOwner).toBeNull();
     expect([...s.selection.vertexIds]).toEqual([]);
   });
 
   it('PRESERVES the vertex selection when re-selecting the SAME feature (its owner)', () => {
-    // A vertex of feature A is selected AND A is already active; a panel re-click of
-    // A must not wipe the live vertex selection (activeFeature === vertexOwner).
     const store = makeStore(undefined, {
       activeFeature: f('A'),
       ...VERTEX_TOOL,
@@ -1476,28 +1257,24 @@ describe('setActiveFeature selection hygiene (第10波 #2)', () => {
     const vs = store.getState().vertexSelection;
     expect(vs).not.toBeNull();
     expect(vs!.ownerFeatureId).toBe(f('A'));
-    expect([...vs!.vertexIds]).toEqual([v('v1'), v('v2')]); // preserved, not wiped.
+    expect([...vs!.vertexIds]).toEqual([v('v1'), v('v2')]);
   });
 
   it('clears the vertex selection when the new active feature is NOT the owner even if it matches the OLD active feature', () => {
-    // The vertex owner (B) differs from the active feature (A); re-selecting A must
-    // STILL drop B's vertex selection — the guard keys off the vertex OWNER, not the
-    // previous activeFeature (a食い違い activeFeature=A / vertexOwner=B must be healed).
+    // 判定は前の activeFeature ではなく頂点の所有者で見る。
     const store = makeStore(undefined, {
       ...VERTEX_TOOL,
       activeFeature: f('A'),
     });
-    // Force the食い違い: replace vertices under B (leaves activeFeature = A) …
     store.getState().replaceVertexSelection(f('B'), [v('v1')]);
-    // (replaceVertices does not touch activeFeature, so activeFeature stays A.)
     expect(store.getState().activeFeature).toBe(f('A'));
     expect(store.getState().vertexSelection!.ownerFeatureId).toBe(f('B'));
 
-    store.getState().setActiveFeature(f('A')); // re-select A (== old active, != owner B)
+    store.getState().setActiveFeature(f('A'));
 
     const s = store.getState();
     expect(s.activeFeature).toBe(f('A'));
-    expect(s.vertexSelection).toBeNull(); // B's vertex dropped despite A == old active.
+    expect(s.vertexSelection).toBeNull();
   });
 
   it('clears a stale vertex selection when setting active feature to null', () => {
@@ -1508,14 +1285,10 @@ describe('setActiveFeature selection hygiene (第10波 #2)', () => {
     store.getState().setActiveFeature(null);
     const s = store.getState();
     expect(s.activeFeature).toBeNull();
-    // null differs from owner B → the stale vertex set is dropped.
     expect(s.vertexSelection).toBeNull();
   });
 });
 
-// =============================================================================
-// Display control: hierarchy depth focus, independent axis (FR-42 / FR-43, U34)
-// =============================================================================
 describe('display control — independent axis (FR-42 非干渉, U34)', () => {
   it('defaults to global depth 0 and no focus', () => {
     const dc = makeStore().getState().displayControl;
@@ -1525,7 +1298,6 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
 
   it('global depth + focus setters never touch mode / tool / selection (受け入れ基準 2)', () => {
     const store = makeStore();
-    // Put the session into an edit-in-progress shape first.
     store.getState().setMode(EDIT_MODE.Edit);
     store.getState().setActiveTool(asToolId('edit.vertex'));
     store.getState().setActiveFeature(f('A'));
@@ -1537,14 +1309,12 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     store.getState().setFocusEmphasize(true);
 
     const after = store.getState();
-    // Display control changed...
     expect(after.displayControl.globalDepth).toBe(3);
     expect(after.displayControl.focus).toEqual({
       originId: f('B'),
       depth: 5,
       emphasize: true,
     });
-    // ...but mode / tool / selection are untouched (no interference).
     expect(after.mode).toBe(before.mode);
     expect(after.activeTool).toBe(before.activeTool);
     expect(after.activeFeature).toBe(before.activeFeature);
@@ -1573,16 +1343,8 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     expect(dc.focus.originId).toBeNull();
   });
 
-  // === 選択 heal の対称性 (root / time / control ↔ 選択, S4c で全枝完成) =======
-  //
-  // Any display-resolution input change — a displayControl setter, a time change, or
-  // a domain swap — can make selected vertices vanish from the display owner lookup,
-  // and the property panel would show「選択頂点の所有地物を特定できません」
-  // (CONTEXT_KIND.Unknown). The store heals through the ONE revalidateDisplay funnel
-  // (U22 revalidateForDisplay over the INJECTED displayOwnersAt port) — the
-  // display-axis sibling of setCurrentTime's revalidateForTime (教訓 5.5/5.6). It
-  // re-implements NO display-verdict logic (単一真実源): tests inject fake lookups,
-  // proving the dependency injection.
+  // 表示の入力が変わると選択頂点の所有者が引けなくなり、素性欄が特定できないと言う。
+  // ストアは注入された表示所有者の問い合わせで見直す（教訓 5.5/5.6、単一真実源）。
 
   /**
    * A display-owner port over a fixed vid→owner map, with `hidden` features treated
@@ -1629,8 +1391,6 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
       'A',
       ['v0', 'v1'],
     );
-    // Owner A is rolled up into an aggregate at this depth → its vertices no longer
-    // resolve, so the dangling selection is pruned (would otherwise be Unknown).
     store.getState().setGlobalDepth(0);
     const s = store.getState();
     expect(s.selection.vertexOwner).toBeNull();
@@ -1646,7 +1406,6 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
   });
 
   it('KEEPS the vertex selection when its owner still draws its own shape (not a blanket clear)', () => {
-    // Only B is hidden; the selection owner A still owns its vertices → untouched.
     const store = storeWithVertexSelection(
       displayOwners({ v0: 'A', v1: 'A' }, ['B']),
       'A',
@@ -1655,8 +1414,7 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     const before = store.getState().selection;
     store.getState().setGlobalDepth(3);
     const after = store.getState().selection;
-    // Selection truth is preserved by reference (revalidateForDisplay is idempotent),
-    // so no redundant selection re-derive fired.
+    // 選択の参照が保たれること（無駄な作り直しが無いこと）を見る。
     expect(after).toBe(before);
     expect(after.vertexIds.size).toBe(2);
   });
@@ -1736,20 +1494,14 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
   });
 
   it('a NO-OP display-control write does not run the heal (display unchanged ⇒ selection untouched)', () => {
-    // Even with the owner "hidden", a no-op write (same value) returns early WITHOUT a
-    // heal — the display did not change, so there is nothing to re-validate, and the
-    // displayControl reference is preserved (identity stability). The heal only
-    // fires on an ACTUAL depth/focus change.
     const store = storeWithVertexSelection(displayOwners({ v0: 'A' }, ['A']), 'A', ['v0']);
-    const dcRef = store.getState().displayControl; // globalDepth 5 (from the fixture)
-    store.getState().setGlobalDepth(5); // no-op (already 5)
+    const dcRef = store.getState().displayControl;
+    store.getState().setGlobalDepth(5);
     expect(store.getState().displayControl).toBe(dcRef);
     expect(store.getState().selection.vertexIds.size).toBe(1);
   });
 
-  // --- S4c (Codex [HIGH]): the heal runs on EVERY display-resolution input change —
-  // time changes and domain swaps, not only displayControl setters. The fakes key on
-  // the TIME / the LIVE DOMAIN to prove the store passes the post-change inputs.
+  // 偽物は年と現在のドメインで答えを変え、変更後の入力が渡ることを見る。
 
   it('[Codex HIGH] setCurrentTime re-validates against the display owners at the NEW time', () => {
     const t1 = timePointYear(10);
@@ -1809,7 +1561,6 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
       } else {
         store.getState().applyUndoRedoResult({ tag: 'd1' }, result);
       }
-      // The heal consulted the port AFTER the commit (it saw d1) and pruned.
       expect(seenTags).toContain('d1');
       expect(store.getState().selection.vertexIds.size).toBe(0);
     }
@@ -1833,27 +1584,18 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
         vertexSelection: { ownerFeatureId: f('A'), vertexIds: new Set([v('v0')]) },
       },
     });
-    // Shrink the timeline so currentTime (500) clamps to the new max (100).
     store.getState().setProjectTimelineRangeYears(0, 100);
     expect(store.getState().selection.vertexIds.size).toBe(0);
   });
 
-  // A NO-OP display-control write (same value) must PRESERVE
-  // the `displayControl` reference. The display pipeline's shared memos
-  // (resolveDisplayFor / buildCommittedFeatures) and the Canvas redraw subscription
-  // all key on `displayControl` IDENTITY, treating reference == value. A slider drag
-  // emits many events at the SAME integer depth; if each repeated-value call spread a
-  // fresh-but-equal object, every memo would miss and the pipeline + redraw would re-run
-  // for unchanged geometry. An unchanged depth/focus must therefore keep ONE identity.
+  // 表示のメモと再描画は displayControl の参照で判定する。同じ深さの書き込みで新しい
+  // オブジェクトを作ると、変わっていないのに表示の計算と再描画が走る。
   it('no-op display-control writes preserve the displayControl reference (identity stability)', () => {
     const store = makeStore();
-    // Establish a non-default state once, then capture the reference.
     store.getState().setGlobalDepth(3);
     store.getState().setDisplayFocus({ originId: f('B'), depth: 5, emphasize: true });
     const ref = store.getState().displayControl;
 
-    // Re-writing the SAME values (the slider-drag-at-same-step case) must NOT churn
-    // a new object — the reference is unchanged, so the display memos / redraw stay hit.
     store.getState().setGlobalDepth(3);
     expect(store.getState().displayControl).toBe(ref);
 
@@ -1866,15 +1608,13 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     store.getState().setDisplayFocus({ originId: f('B'), depth: 5, emphasize: true });
     expect(store.getState().displayControl).toBe(ref);
 
-    // And a notifier subscriber is NOT fired by a no-op write (no spurious redraw).
     const seen = vi.fn();
     const unsub = store.subscribe((s) => seen(s.displayControl));
-    store.getState().setGlobalDepth(3); // no-op
-    store.getState().setFocusEmphasize(true); // no-op
+    store.getState().setGlobalDepth(3);
+    store.getState().setFocusEmphasize(true);
     expect(seen).not.toHaveBeenCalled();
     unsub();
 
-    // A genuine CHANGE still swaps the reference and fires the subscriber.
     store.getState().setGlobalDepth(4);
     expect(store.getState().displayControl).not.toBe(ref);
     expect(store.getState().displayControl.globalDepth).toBe(4);
@@ -1883,32 +1623,23 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
   it('clearDisplayFocus is a no-op (reference preserved) when focus is already cleared', () => {
     const store = makeStore();
     store.getState().setGlobalDepth(2);
-    const ref = store.getState().displayControl; // focus already NO_DISPLAY_FOCUS
+    const ref = store.getState().displayControl;
     store.getState().clearDisplayFocus();
     expect(store.getState().displayControl).toBe(ref);
   });
 
-  // A LOAD / NEW (reflectLoadedProject) must PRESERVE the displayControl
-  // reference when the focus is already cleared. The display pipeline's shared memos
-  // (resolveDisplayFor / buildCommittedFeatures) and the Canvas redraw subscription
-  // key on displayControl IDENTITY (reference == value). Unconditionally
-  // spreading `{ ...dc, focus: NO_DISPLAY_FOCUS }` in the reset path would mint a
-  // value-EQUAL but reference-NEW object on every load (even at the default
-  // globalDepth=0 / no focus), busting every memo and forcing a redundant
-  // pipeline run + redraw although depth and geometry were unchanged.
+  // 焦点が既に消えている読み込みでは displayControl の参照を保つ。無条件に作り直すと、
+  // 深さも形も変わっていないのに表示のメモが外れて再計算と再描画が走る。
   it('reflectLoadedProject preserves the displayControl reference when focus is already cleared (bughunt3 identity)', () => {
     const store = makeStore();
-    // A typical load baseline: a global depth set, no individual focus.
     store.getState().setGlobalDepth(2);
-    const ref = store.getState().displayControl; // focus already NO_DISPLAY_FOCUS
+    const ref = store.getState().displayControl;
     expect(ref.focus.originId).toBeNull();
 
     store.getState().reflectLoadedProject({ tag: 'loaded' }, {});
 
     const after = store.getState().displayControl;
-    // SAME reference: a load with no active focus is a memo HIT, not a new generation.
     expect(after).toBe(ref);
-    // Global depth N (project-independent) preserved; focus still cleared.
     expect(after.globalDepth).toBe(2);
     expect(after.focus.originId).toBeNull();
   });
@@ -1917,12 +1648,11 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     const store = makeStore();
     store.getState().setGlobalDepth(2);
     store.getState().setDisplayFocus({ originId: f('A'), depth: 4, emphasize: true });
-    const ref = store.getState().displayControl; // focus is ACTIVE here
+    const ref = store.getState().displayControl;
 
     store.getState().reflectLoadedProject({ tag: 'loaded' }, {});
 
     const after = store.getState().displayControl;
-    // A real change (stale per-feature focus dropped) must swap the reference...
     expect(after).not.toBe(ref);
     // ...with the focus cleared and the global depth preserved (教訓 5.13).
     expect(after.focus.originId).toBeNull();
@@ -1931,19 +1661,13 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     expect(after.globalDepth).toBe(2);
   });
 
-  // applyCommandResult re-resolves the SELECTION against the CommandResult
-  // (deleted IDs dropped, 教訓 5.11) and must re-resolve the per-feature
-  // display focus on the SAME path. A structure-changing command — e.g. a
-  // conflict resolution that merges / deletes a feature — can remove the very
-  // feature the focus origin points at; without re-resolving the focus,
-  // focus.originId would dangle at a deleted feature after the edit, surviving
-  // until the next load. A deleted origin is cleared to global N.
+  // 確定で焦点の起点の地物が消えたら、焦点も同じ経路で外す。残すと次の読み込みまで
+  // 消えた地物を指し続ける。
   it('applyCommandResult clears a display focus whose origin the command deleted (bughunt3)', () => {
     const store = makeStore();
     store.getState().setGlobalDepth(2);
     store.getState().setDisplayFocus({ originId: f('X'), depth: 4, emphasize: true });
 
-    // The edit (conflict resolution merging X away) deletes the focused feature X.
     const result = createCommandResult({
       survived: [f('Y')],
       created: [f('M')],
@@ -1952,7 +1676,6 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     store.getState().applyCommandResult({ tag: 'd1' }, result);
 
     const dc = store.getState().displayControl;
-    // The dangling per-feature focus is dropped (revert to global N)...
     expect(dc.focus.originId).toBeNull();
     expect(dc.focus.depth).toBe(0);
     expect(dc.focus.emphasize).toBe(false);
@@ -1966,9 +1689,6 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     store.getState().setDisplayFocus({ originId: f('X'), depth: 4, emphasize: true });
     const ref = store.getState().displayControl;
 
-    // An ordinary edit that does NOT touch the focused feature X. The focus origin
-    // survives, so the displayControl reference must be PRESERVED (no memo churn):
-    // the display pipeline / redraw key on displayControl identity.
     const result = createCommandResult({
       survived: [f('X'), f('Y')],
       deleted: [f('Z')],
@@ -1976,51 +1696,27 @@ describe('display control — independent axis (FR-42 非干渉, U34)', () => {
     store.getState().applyCommandResult({ tag: 'd1' }, result);
 
     const dc = store.getState().displayControl;
-    expect(dc).toBe(ref); // same reference: an unrelated edit is a focus memo HIT
+    expect(dc).toBe(ref);
     expect(dc.focus.originId).toBe(f('X'));
     expect(dc.focus.depth).toBe(4);
     expect(dc.focus.emphasize).toBe(true);
   });
 });
 
-// ============================================================================
-// A5: `activeTool` と `mode` は必ず一緒に動く ―― 不変条件の全操作走査
-// ============================================================================
-//
-// A5。`activeTool` を書く場所は `setActiveTool` だけではない ―― 測量を始める
-// ときにも「地図を覆う入力層を 1 枚に保つ」ために `activeTool: null` を書く。
-// **そこで `mode` を書き忘れると**、面を描いている最中に測量を入り切りしたとき
-// 「画面は選ぶ・内部は追加」になり、左クリックは追加の経路へ送られるのに追加の
-// コントローラは居らず、**選ぶことも追加することもできなくなる**。
-//
-// 個別の操作を 1 つずつ検査しても、この型の欠陥は **次に足された操作**で必ず再発する。
-// だから検査を「操作ごと」ではなく **不変条件**にする ―― 「どの操作のあとでも、
-// `mode` と `activeTool` は導出式のとおりである」。
-//
-// そのうえで **新しい操作を足したのに検査へ足し忘れたら落ちる**ようにする:
-// 下の TOOL_MODE_OPERATIONS は `SessionStoreActions` のキーを 1 つ残らず並べた表で、
-// `Object.keys(store.getState())` の関数値と **集合として一致すること**を検査する。
-// ストアに操作を足すとキーが増え、表に無ければその場で落ちる。
+// A5: activeTool を書く場所で mode を書き忘れると、左クリックの行き先だけ追加のまま
+// 受け手が居なくなる。操作ごとではなく不変条件で見る。操作の表は全キーを並べ、
+// ストアの関数と集合として一致することを検査する（足し忘れで落ちる）。
 
 /**
- * 不変条件そのもの（設計書 §D.1 の導出式）。
- *
- * 「`mode === modeForTool(mode === 読むだけ, activeTool)`」は **そのままでは読むだけの
- * 側が素通りする**（`locked` が真なら導出式は道具を見ずに `view` を返すので、道具が
- * 何であれ等式が成り立つ）。ここが A5 の穴の隣にある落とし穴なので、2 つの節に
- * 展開して書く:
- *
- *   1. 読むだけなら、道具は必ず外れている（K-6 の編集可否の判定の裏側 ―― 道具だけ入ると
- *      道具のコントローラが立ち上がって編集の入口が開く）。
- *   2. 読むだけでないなら、`mode` は道具から導いた値と一致する
- *      （面／線／点なら追加、それ以外なら編集）。
+ * 不変条件（設計書 §D.1）。導出式そのままだと読むだけの側が素通りするので、
+ * 読むだけなら道具が外れていることと、それ以外では mode が道具からの導出と
+ * 一致することの2節に分ける。
  */
 function expectToolModeInvariant(
   state: { readonly mode: EditMode; readonly activeTool: ToolId | null },
   label: string,
 ): void {
   if (state.mode === EDIT_MODE.View) {
-    // (1) 読むだけ ⇒ 道具は null。
     expect({ where: label, mode: state.mode, toolIsNull: state.activeTool === null }).toEqual({
       where: label,
       mode: EDIT_MODE.View,
@@ -2028,7 +1724,6 @@ function expectToolModeInvariant(
     });
     return;
   }
-  // (2) 読むだけでない ⇒ 道具から導いた mode と一致する。
   expect({ where: label, mode: state.mode }).toEqual({
     where: label,
     mode: modeForTool(false, state.activeTool),
@@ -2036,7 +1731,6 @@ function expectToolModeInvariant(
 }
 
 interface OperationEntry {
-  /** 不変条件とどう関わる操作か（表を読む人への説明）。 */
   readonly why: string;
   /** すべての開始状態から一括で呼ぶ形。引数の選び方が要になる操作は、専用の it でも組み合わせを作って確かめる。 */
   readonly run: (store: ReturnType<typeof makeStore>) => void;
@@ -2045,12 +1739,8 @@ interface OperationEntry {
 const A_FEATURE = f('A');
 const A_VERTEX = v('v1');
 
-/**
- * `SessionStoreActions` の **全キー**の表。ここに無いキーがストアにあれば「表に載っていない
- * キーがある」というエラーで失敗する（操作を追加したら必ずここに追記すること）。
- */
+/** SessionStoreActions の全キーの表。操作を足したらここにも足す。 */
 const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
-  // -- ドメインの橋渡し ------------------------------------------------------
   applyCommandResult: {
     why: '確定はモードを動かさない約束。動かす形へ書き換わったら落ちてほしい。',
     run: (s) =>
@@ -2065,7 +1755,6 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '画像のバイトの入れ替わりを未保存にするだけ。道具にも鍵にも触れない。',
     run: (s) => s.getState().markBaseMapBytesDirty(),
   },
-  // -- 選択 -----------------------------------------------------------------
   setActiveFeature: {
     why: '選択は道具と別の軸。触らないことを式で押さえる。',
     run: (s) => s.getState().setActiveFeature(A_FEATURE),
@@ -2086,7 +1775,6 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '捕まえた選択を戻す口。道具の軸へ漏れないことを見る。',
     run: (s) => s.getState().restoreSelection(s.getState().selection),
   },
-  // -- 鍵と道具（A5 の本体）--------------------------------------------------
   setMode: {
     why: '鍵そのもの。3 値すべてを専用の it で回す。',
     run: (s) => s.getState().setMode(EDIT_MODE.Edit),
@@ -2095,7 +1783,6 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '道具そのもの。全道具 × 全開始状態を専用の it で回す。',
     run: (s) => s.getState().setActiveTool(TOOL_ID.AddArea),
   },
-  // -- 時刻 -----------------------------------------------------------------
   setNavigationDraftGate: {
     why: '年や選択の確認処理を取り付けて外すだけ。道具・鍵には触らない。',
     run: (s) => s.getState().setNavigationDraftGate({ waiting: () => false, ask: () => false, replaceTime: () => undefined })(),
@@ -2144,12 +1831,10 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '同上（帯の範囲）。',
     run: (s) => s.getState().setTimelineRange(timePointYear(0), timePointYear(9000)),
   },
-  // -- 視点 -----------------------------------------------------------------
   updateCamera: {
     why: '視点は別の軸。',
     run: (s) => s.getState().updateCamera({ centerLon: 1, centerLat: 2, zoom: 3 }),
   },
-  // -- 表示の深さ・焦点 ------------------------------------------------------
   setGlobalDepth: {
     why: '見せ方の軸。道具と無関係。',
     run: (s) => s.getState().setGlobalDepth(2),
@@ -2167,7 +1852,6 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '同上。',
     run: (s) => s.getState().clearDisplayFocus(),
   },
-  // -- 測量（A5 の穴が空いていた場所）---------------------------------------
   surveyEnable: {
     why: '**穴そのもの**。道具を外す副作用があるので mode も一緒に導き直さなければならない。',
     run: (s) => s.getState().surveyEnable(),
@@ -2197,7 +1881,6 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '同上（増分 8C の手直し。直前に消した線を戻すだけで、道具にもモードにも触らない）。',
     run: (s) => s.getState().surveyRestoreRemovedLine(),
   },
-  // -- 絞り込み・強調（FR-113）----------------------------------------------
   setFilterKindVisible: {
     why: '見せ方の軸。道具と無関係。',
     run: (s) => s.getState().setFilterKindVisible(FEATURE_KIND_AXIS.Area, false),
@@ -2238,7 +1921,6 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '同上。',
     run: (s) => s.getState().setFilterEmphasizedDepth(1),
   },
-  // -- 地物一覧 ---------------------------------------------------------
   setLedgerMode: {
     why: '一覧は別の軸。',
     run: (s) => s.getState().setLedgerMode(LEDGER_MODE.History),
@@ -2270,7 +1952,6 @@ const TOOL_MODE_OPERATIONS: Readonly<Record<string, OperationEntry>> = {
     why: '同上（全部外す）。',
     run: (s) => s.getState().clearFeatureMarks(),
   },
-  // -- 設定 -----------------------------------------------------------------
   setGridVisibleOverride: {
     why: '設定は別の軸。',
     run: (s) => s.getState().setGridVisibleOverride(false),
@@ -2358,7 +2039,6 @@ describe('B492: 範囲を変えたら、いまの年が補正されるかを書�
     expect(before.timeRangeMovesCurrentTime(Number.NaN, 1000)).toBe(false);
     expect(store.getState().currentTime).toBe(before.currentTime);
     expect(store.getState().projectSettings).toBe(before.projectSettings);
-    // 実際に確定したときの補正と答えが合う。
     store.getState().setProjectTimelineRangeYears(0, 1100);
     expect(store.getState().currentTime.year).toBe(1100);
   });
@@ -2371,7 +2051,6 @@ describe('A5: 表の網羅（新しい操作を足したら必ずここへ来る
       .filter((k) => typeof state[k] === 'function')
       .sort();
     const listed = Object.keys(TOOL_MODE_OPERATIONS).sort();
-    // 集合として一致すること ―― 足りなければ「表に無い操作」、余れば「消えた操作」。
     expect(actual).toEqual(listed);
   });
 
@@ -2425,10 +2104,8 @@ describe('A5 scenario: 鍵と道具の組み合わせ（引数に意味がある
   });
 
   it('setMode: 鍵の開け閉め（読むだけ ⇄ 編集）では式が成り立つ', () => {
-    // **画面から `setMode` を呼ぶのは鍵 1 個だけ**である（裁定 1 でモードの 3 ボタンを
-    // 廃止した）。実装の呼び出し側も `useShell` の鍵・一覧の「直せるようにする」・
-    // 追加の道具の「このままにする」の 3 か所で、渡す値は読むだけ／編集の 2 値しかない。
-    // だから走査もその 2 値でする ―― 追加を渡す経路は下の it が別に面倒を見る。
+    // 画面から setMode を呼ぶのは鍵1個で、渡す値は読むだけ／編集の2値だけ。
+    // 追加を渡す経路は次の検査が見る。
     for (const start of START_STATES) {
       for (const mode of [EDIT_MODE.View, EDIT_MODE.Edit] as const) {
         const store = makeStore(undefined, start.initial);
@@ -2439,10 +2116,8 @@ describe('A5 scenario: 鍵と道具の組み合わせ（引数に意味がある
   });
 
   it('setMode(追加) も不変条件を保つ ―― 道具の欄を書く場所は 1 本の関数を通す', () => {
-    // **経路が無いことに頼らない。** いま `add` を渡す呼び出しは 1 つも無いが、
-    // `setMode` だけ導出を通していなかったので「内部は追加・道具は無し」という
-    // A5 が潰したのと同じ形が作れた。追加は「面／線／点の道具を構えている」ことで
-    // しか成り立たないので、道具を外すこの入口では必ず「編集」へ落ちる。
+    // 追加を渡す呼び出しが無くても、導出を通さないと「内部は追加・道具は無し」が作れる。
+    // 道具を外す入口では必ず編集へ落ちる。
     const store = makeStore(undefined, { mode: EDIT_MODE.Edit });
     store.getState().setMode(EDIT_MODE.Add);
     expect(store.getState().mode).toBe(EDIT_MODE.Edit);
@@ -2451,9 +2126,6 @@ describe('A5 scenario: 鍵と道具の組み合わせ（引数に意味がある
   });
 
   it('surveyEnable: 面を描いている最中でも「画面は選ぶ・内部は追加」にならない', () => {
-    // **A5 の穴そのもの**。activeTool だけ null にして mode を追加のまま残すと、
-    // 左クリックは追加の経路へ送られるのに追加のコントローラは居らず、
-    // 選ぶことも追加することもできなくなる。
     const store = makeStore(undefined, { mode: EDIT_MODE.Add, activeTool: TOOL_ID.AddArea });
     store.getState().surveyEnable();
     expect(store.getState().activeTool).toBeNull();
@@ -2472,9 +2144,8 @@ describe('A5 scenario: 鍵と道具の組み合わせ（引数に意味がある
 
 describe('A5 結合: 面の道具 → 測量 ON → 測量 OFF で、地図クリックが選択に戻る', () => {
   it('測量を入り切りしたあと mode は編集で、地図クリックの行き先は選ぶになる', () => {
-    // 具体例（司令塔の指定そのもの）。ストアの値だけでなく、**その値で地図の押下がどこへ行くか**
-    // まで確認する。A5 の被害は「行き先が追加のままで受け手が居ない」という形で出るため、行き先の
-    // 解決まで通さないと再発を検出できない。
+    // ストアの値だけでなく、その値で地図の押下がどこへ行くかまで見る。
+    // 行き先まで通さないと、受け手が居ない形の再発を検出できない。
     const store = makeStore(undefined, { mode: EDIT_MODE.Edit });
     store.getState().setActiveTool(TOOL_ID.AddArea);
     expect(store.getState().mode).toBe(EDIT_MODE.Add);
@@ -2487,7 +2158,6 @@ describe('A5 結合: 面の道具 → 測量 ON → 測量 OFF で、地図ク�
 
     expect(store.getState().activeTool).toBeNull();
     expect(store.getState().mode).toBe(EDIT_MODE.Edit);
-    // ここが Add のままだと、左クリックが追加へ送られ続ける（受け手は居ない）。
     expect(
       decideDispatch({ mode: store.getState().mode, button: POINTER_BUTTON.Left, hit: EMPTY_HIT }),
     ).toBe(DISPATCH_TARGET.SelectEdit);
@@ -2495,15 +2165,9 @@ describe('A5 結合: 面の道具 → 測量 ON → 測量 OFF で、地図ク�
   });
 });
 
-// ============================================================================
-// A7: 頂点の選択は「掴める道具から出るとき」に落ちる
-// ============================================================================
-//
-// A7。「直前が `edit.vertex` だったか」で捨てる形にすると、掴んだ頂点が
-// ナイフや追加の道具へ移っても見えないまま残り、下書きを持たないうちに
-// Delete を押すとその頂点が消える（掴めるのは「頂点」だけ。所有者の裁定）。
-// ハンドルを出す条件
-// （`toolShowsVertexHandles`）と、頂点の選択を残す条件を同じ 1 本の述語にする。
+// A7: 直前が頂点の道具だったかで捨てる形にすると、見えない頂点選択が残り、
+// Delete でその頂点が消える（掴めるのは「頂点」だけ、所有者の裁定）。
+// ハンドルを出す条件と選択を残す条件は同じ述語にする。
 
 describe('A7: 頂点の選択が落ちるのは「掴める道具から出るとき」だけ', () => {
   /** 頂点を 1 つ掴んだ状態のストア（開始の道具を指定できる）。 */
@@ -2518,7 +2182,6 @@ describe('A7: 頂点の選択が落ちるのは「掴める道具から出ると
 
   /** 掴める道具（「頂点」だけ。B114、所有者の裁定）。判定は実装と同じ 1 本を引く。 */
   const GRABBING = ALL_TOOLS.filter((t) => toolShowsVertexHandles(t));
-  /** 掴めない道具（残り全部）。 */
   const NOT_GRABBING = ALL_TOOLS.filter((t) => !toolShowsVertexHandles(t));
 
   it('掴める道具は「頂点」だけである（表の前提を固定する）', () => {
@@ -2537,8 +2200,7 @@ describe('A7: 頂点の選択が落ちるのは「掴める道具から出ると
   });
 
   it('印を出さない道具のあいだは、頂点の選択を持たない（全部の道具 × 明示の選択あり・なし）', () => {
-    // 道具のコントローラが選択を渡してくる経路（`armEditTool`・構え直し）も同じ。呼び出し側の
-    // 経路に依らず、持ち替えたあとの道具だけで決まる（B114 の検証で見つけた抜け道）。
+    // 選択を渡してくる経路でも同じ。持ち替え後の道具だけで決まる（B114）。
     for (const from of [...GRABBING, null]) {
       for (const to of ALL_TOOLS) {
         for (const explicit of [false, true]) {

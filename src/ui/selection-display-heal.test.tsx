@@ -59,7 +59,7 @@ import { EDIT_MODE, type DisplayControl } from './state/session';
 import { TOOL_ID } from './shell/tools';
 import { createSessionStore, TIME_CHANGE_SOURCE } from './state/store';
 
-/** 頂点を選んでいられるのは「頂点」「動かす」の道具のあいだだけ（B114）。 */
+/** 頂点を選んでいられるのは「頂点」のツールのあいだだけ（B114）。 */
 const VERTEX_TOOL = { mode: EDIT_MODE.Edit, activeTool: TOOL_ID.EditVertex } as const;
 
 const TIME = timePointYear(10);
