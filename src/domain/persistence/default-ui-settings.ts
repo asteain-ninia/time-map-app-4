@@ -18,6 +18,8 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
     gridSpacingDeg: 10,
     gridColor: '#888888',
     gridOpacity: 0.5,
+    gridEmphasisColor: '#cc3333',
+    gridEmphasisOpacity: 1,
     baseMapId: '',
     areaLabelOccupancyThreshold: 0.02,
     newAreaAutoColorDefault: true,

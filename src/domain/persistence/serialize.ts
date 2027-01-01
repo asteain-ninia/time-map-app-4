@@ -643,6 +643,8 @@ function uiSettingsEqual(a: UiSettings, b: UiSettings): boolean {
     pa.gridSpacingDeg !== pb.gridSpacingDeg ||
     pa.gridColor !== pb.gridColor ||
     pa.gridOpacity !== pb.gridOpacity ||
+    pa.gridEmphasisColor !== pb.gridEmphasisColor ||
+    pa.gridEmphasisOpacity !== pb.gridEmphasisOpacity ||
     pa.baseMapId !== pb.baseMapId ||
     pa.areaLabelOccupancyThreshold !== pb.areaLabelOccupancyThreshold ||
     pa.newAreaAutoColorDefault !== pb.newAreaAutoColorDefault ||

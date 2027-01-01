@@ -1,6 +1,6 @@
 // 閉じた線・一周する線に切られなかった島は、既定の側を保ちつつ個別に移せる（B69）。
 import { describe, expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
+import { savedContentHash } from '../../test-support/saved-content-hash';
 import type { LeafFeature } from '../../domain/feature';
 import { createCoordinate } from '../../domain/coordinate';
 import { createVertex } from '../../domain/vertex';
@@ -25,30 +25,30 @@ const resultOf = (f: ReturnType<typeof face>, line: readonly LonLat[]) => {
 };
 const owners = (result: ReturnType<typeof resultOf>, p: LonLat) =>
   result.pieces.flatMap((side, i) => locateInWorldArea(createCoordinate(...p), side.world ?? worldAreaOfPlanar(side.area)) === POINT_LOCATION.Inside ? [i] : []);
-// master c1e962d2 の実確定・再読込から採った既定の継承先と保存内容。
+// master 866679a78（#907 取り込み前）の実確定・再読込から採った継承先と、ui.project を除いた保存内容。
 const master: Readonly<Record<string,readonly [number,string]>> = {
-  "merged": [1, "e94fbf8b3ceb1bcb16fc720d8a2085c60c327597af1ffff941206dd7b9d55a85"],
-  "mergedhole/0": [1, "365ae644a013c063c94136dbf095f588f80f802e6da4cb750377fac61817daae"],
-  "mergedhole/150": [1, "c536a3a56fde845a15c4d8f703c8a01b806ca29519e82cc7e37f1bfa9976119f"],
-  "mergedhole/-160": [1, "5333091651f870ff54dfa299e0575a2feddec129885e0a4093c467191e1d7cb7"],
-  "inherit": [0, "2f0fd043d20ab22bfac3b235dc00379245b5969e6a1d9211a5b920831db29de1"],
-  "circlemerge": [1, "c3ff3368fa95d5c7a91f98f43d89de97496c9442507f5382ab4c11a81d6e34ca"],
-  "connected/0": [1, "e2fe8fc59fa96fa5376a7de17455ffec6446f28eb78fc6085615963b35ba334e"],
-  "shared/0": [1, "c28e98d40884ba0d9eb25a73c70132400c546aa9d3fd28f0df8b5ee3096c95d1"],
-  "connected/160": [1, "ca200827f4c476008b38d790e126b8a2bb65255b8d9f80e0d13fab59ad7ed73f"],
-  "shared/160": [1, "a54ad1bf86268c9ad658f81b00de28bf050421b82d4012eb906418c9346678a5"],
-  "connected/170": [1, "7d053e1a337cb9d72305481e406cc7cd9b3e3f24cd54c43eebcd146a50bc035e"],
-  "shared/170": [1, "07acf7ceec8a534128939de2bf02da31ae8126b754bbae22c71ab54b75b6798b"],
-  "wide": [0, "4d50d786e47969950a6d66e55aac9617cc3ca8227f72838bfa85884f7b67c16e"],
-  "worldclosed": [1, "772d3f20e02893e386dcb3aaf23c2550b8c36b50179f54c762dd342d960e0fcc"],
-  "worldround": [0, "f486e4dda8dc1dfdec3c2e390c4455a7c839cee6d0d5f0c71f5785441b74d0d8"],
-  "nearhole": [1, "b65ba389362118712bfe82d2613e321b58e4fd336f3cbd28586ffb85af96448e"],
-  "near/-2/-2": [1, "a1c188d612406defe30798366728c01dc712da1fa0a1c5cb956f2daa95e2188a"],
-  "near/-2/-1": [1, "79e07ec2cdbd9edbfffc928dfd1792d97ca1bb65f25c4df33b2aca473bf461b3"],
-  "near/-1/-1": [1, "2078190be6cc02ff79dd4a8b979ffeb320cffa51a24f3e6c7dfb0b6bab45c54a"],
-  "near/1/0": [1, "fc38871287405c769b0e0dc86b40ad39f13d7a97dc83353c40340f4461007114"],
-  "near/2/0": [1, "7ba072bab4cd19f3fe3935f14c22b3a873f06df74851d270fd0a96c2bfc98437"],
-  "history": [1, "a70a8f4c0d06f0f60a3543fe1be8a40cf9cd2e6838c9bd0c5cce2b31198e185d"],
+  "merged": [1, "be8ebc5869fcc89e8c2c7c5e8b9a21e848d513d6876bdf264876a3ca3d39ac65"],
+  "mergedhole/0": [1, "b0a0cd1c827e0c5bc9e31b138871d0b9a8a9f9f0c264c217838e3eb52166e711"],
+  "mergedhole/150": [1, "7c3e1f003e5fd331478bf98a6a3bbe070ab9c5839367c5c32b0d9f2c80540b82"],
+  "mergedhole/-160": [1, "aa929da1fbd00f8aecf1bc1385f2d9989bddc8d7fc4c290b5acde1a4b3ad7beb"],
+  "inherit": [0, "2b75edb8c8f9ab6ad924530e4e6ccb48552afaddacf63ab4a2b7e37ed5779922"],
+  "circlemerge": [1, "d3f49a2cded5e5f949a69310d6016318eabd944951a46bfd20d472a7139828b9"],
+  "connected/0": [1, "227ebafba6a6a8d17e9b959546c4ac9227d574bc4bd504c98829654fba9515bd"],
+  "shared/0": [1, "d3f0a19bc52180f023e104fab15ccc598232d9560c6f95e6f881fbefb9c4cf69"],
+  "connected/160": [1, "07a3a1f4c6eb6dfcc102e1d92d51dde84aff589a11c7f9dd8e8db79e1593d27b"],
+  "shared/160": [1, "0f3c61706c3cea936f70c764dcb12594823493aed23d7960e09c6cfd41510cb6"],
+  "connected/170": [1, "2794a98636f6f13005a06f11a814e2274bd16f562a416edd350df6a7c67e3820"],
+  "shared/170": [1, "60f47cb5ad7281b252596ffddc568ff708b6aadeafa8c1dbf3fc7fc15661d6b1"],
+  "wide": [0, "105f0c7d203a6e67dfa5af92b9bb8104c4463d8b9838f72343bb5dc7f6393f0c"],
+  "worldclosed": [1, "71609b3b2006f644b94de42eb5e27e78becb429f51adf8f1f62e998ec307368c"],
+  "worldround": [0, "10463f741fb259ac28543f00563d478a2c29931a4b90ce68b2aa7e24bda05f94"],
+  "nearhole": [1, "8e1fe7647226bc7780fb9dfbf3d6fca90a37a6ead44dbc72d6ee35815226264d"],
+  "near/-2/-2": [1, "3ad0cbd6c11ea0aab3e3f0a4ebfe8b204dbd7a19c79215a759872ebafb32f08a"],
+  "near/-2/-1": [1, "fcc27086260568d079a1d521564128e9d946e795258f4c194d7eb7edfcd1303a"],
+  "near/-1/-1": [1, "0989436c5b697248cbd52482a31704b90f6fef785012a9556beb7960714f7f96"],
+  "near/1/0": [1, "f4484892b2675d6ce9cea2da7bf83246eef3de2698e13db2c193d43aa7968740"],
+  "near/2/0": [1, "a9d6df758ea5529d2ddf6ef5d646f680c871244c4fb55913f87eead376a44c52"],
+  "history": [1, "4941491068384bbb3a273301c473e15d64e68b8cb047ba94fb1cd7b12383a451"],
 };
 function expectMaster(key:string,f:ReturnType<typeof face>,line:readonly LonLat[],root=project([oneYear(f)])) {
   const result=prepareSplit(featureByIdAt(root,Y(1000),F('A'))!,verticesAt(root,Y(1000)),lineOf(line,true)).result!;
@@ -62,7 +62,7 @@ function expectMaster(key:string,f:ReturnType<typeof face>,line:readonly LonLat[
   expect(serialize(undo),key).toEqual(serialize(root));
   expect(serialize(first.command.redo(undo).state),key).toEqual(serialize(first.state));
   const after=reopen(first.state);
-  expect(createHash('sha256').update(JSON.stringify(serialize(after))).digest('hex'),key).toBe(master[key]![1]);
+  expect(savedContentHash(after),key).toBe(master[key]![1]);
   const a=landAt(after,'A')!,b=landAt(after,'NEW1')!;
   expect(sameWorldLand([...a,...b],landAt(root,'A')!),key).toBe(true);
   expect(worldOverlapDeg2(a,b),key).toBe(0);

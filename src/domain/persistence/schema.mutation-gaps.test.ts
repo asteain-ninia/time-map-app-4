@@ -28,6 +28,8 @@ function uiProject(overrides: Record<string, unknown>): Record<string, unknown> 
       gridSpacingDeg: 10,
       gridColor: '#abcdef',
       gridOpacity: 0.5,
+      gridEmphasisColor: '#13579b',
+      gridEmphasisOpacity: 0.25,
       baseMapId: '@preset/equirectangular-world',
       areaLabelOccupancyThreshold: 0.3,
       newAreaAutoColorDefault: false,
