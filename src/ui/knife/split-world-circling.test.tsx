@@ -433,13 +433,13 @@ describe('世界を一周する輪郭を持つ面で、［分断線を確定］�
   const PLAIN_FACE = face('A', box(0, 40, 100, 60));
 
   it.each([
-    ['端が土地の中にある線', A, [[10, 50], [10, 70], [30, 70]]],
-    ['土地に触れない線', A, [[10, 10], [30, 10]]],
-    ['一周する土地を 1 回渡るだけの線', face('A', ...BAND), [[10, 30], [10, 70]]],
-  ] as const)('%sは、線を延ばす案内をせず、面の外まで描く案内をする', (_, target, points) => {
+    ['端が土地の中にある線', A, [[10, 50], [10, 70], [30, 70]], '面の外から中を通って外へ引くか'],
+    ['土地に触れない線', A, [[10, 10], [30, 10]], '面の外から中を通って外へ引くか'],
+    ['一周する土地を 1 回渡るだけの線', face('A', ...BAND), [[10, 30], [10, 70]], '面の外から描き始めて'],
+  ] as const)('%sは、線を延ばす案内をせず、面の外まで描く案内をする', (_, target, points, expected) => {
     const text = refusal(target, points, false);
     expect(text).not.toContain('延長');
-    expect(text).toContain('面の外から描き始めて');
+    expect(text).toContain(expected);
     expect(text).not.toContain('横切っていない');
   });
 

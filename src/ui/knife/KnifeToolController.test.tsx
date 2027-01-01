@@ -341,7 +341,7 @@ describe('KnifeToolController — target select → cut → confirm (受け入�
     fireEvent.click(screen.getByTestId('knife-confirm-cut'));
     const text = screen.getByTestId('knife-message').textContent;
     expect(text).not.toContain('延長');
-    expect(text).toContain('面の外で描き終えてください');
+    expect(text).toContain('面の外から中を通って外へ引くか');
     // 案内のとおり、面の外で描き終えると分割できる。
     fireEvent.click(screen.getByTestId('knife-undo'));
     clickInput(5, 15);
