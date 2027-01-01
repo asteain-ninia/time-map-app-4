@@ -8,7 +8,7 @@ const WORLD_CIRCLING_RINGS_SHOWN = 3;
 /** ダイアログが受け持っている間はドロップを予約しない。 */
 export const FILE_DROP_STRINGS = {
   blockedByDialog: '確認や設定などの画面が開いているため、ドロップしたファイルを開きませんでした。',
-  multipleFirstOnly: '複数のファイルがドロップされました。先頭の1件だけを開きました。',
+  multipleFirstOnly: '複数のファイルがドロップされたため、先頭の1件だけを開きました。',
 } as const;
 
 /** 窓を閉じる操作を受けられなかった理由。 */

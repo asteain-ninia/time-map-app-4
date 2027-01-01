@@ -300,7 +300,7 @@ export const STATUS_STRINGS = {
   neverSaved: '未保存',
   /** 開いてからまだ保存できず、自動保存が待っているとき。 */
   autoSaveHold: '（自動保存は待機中）',
-  autoSaveHoldDetail: '自動保存は、このファイルを開いてから最初の手動保存が成功した後に開始されます。',
+  autoSaveHoldDetail: 'このファイルを開いてから一度手動で保存すると、自動保存が始まります。',
   /** 直前の自動保存で書けなかったとき。理由は title に出す。 */
   autoSaveFailed: '（自動保存できませんでした）',
 } as const;

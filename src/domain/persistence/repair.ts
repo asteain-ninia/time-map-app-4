@@ -180,7 +180,7 @@ export function repairOptionsFor(inc: Inconsistency): RepairOption[] {
     case INCONSISTENCY.VertexCoordinateDivergence:
       return [opt(REPAIR_OPTION.ReconcileVertexCoordinate)];
     case INCONSISTENCY.ForbiddenSharedVertex:
-      // 頂点を共有できない組は、知らせるだけにする。
+      // 頂点を共有できない組は直せない。選べる修復が無い行があると、そのファイルは開けない。
       return [];
     case INCONSISTENCY.RecordOutsideOwnSeries:
       return [opt(REPAIR_OPTION.MoveRecordsToOwnSeries)];

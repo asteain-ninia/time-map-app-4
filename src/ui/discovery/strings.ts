@@ -68,7 +68,7 @@ export const FILTER_STRINGS = {
 } as const;
 
 export const ERROR_HANDLING_STRINGS = {
-  windowErrorContext: '画面のエラー',
+  windowErrorContext: '画面の未処理エラー',
   unhandledRejectionContext: '非同期処理の未処理エラー',
   fallbackTitle: '表示中に問題が発生しました',
   reportHint: REPORT_HINT,
