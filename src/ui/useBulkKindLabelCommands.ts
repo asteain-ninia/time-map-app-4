@@ -8,6 +8,7 @@ import { createBulkKindLabelCommandForRoot } from './bulk-kind-label-command';
 import type { DomainRoot } from './consistency-context';
 import type { DeleteFeatureCommand } from './delete-feature-command';
 import { editTimeOf } from './property/edit-plan';
+import { featureByIdAt } from './live-lookup';
 import { PROPERTY_STRINGS } from './property/index';
 import type { StatusMessageStore } from './shell/status-message';
 import type { SessionStore } from './state/store';
@@ -17,7 +18,15 @@ type CommitWithPropertyDraftCheck = (
   at: TimePoint,
   onCommitted: () => void,
   closeBeforeAsking?: () => void,
+  onNotCommitted?: () => void,
 ) => void;
+
+export interface BulkKindLabelDraft {
+  readonly targets: readonly FeatureId[];
+  readonly kindLabel: string;
+}
+
+type HeldBulkKindDraft = BulkKindLabelDraft & { readonly waiting: boolean };
 
 export function useBulkKindLabelCommands(
   store: StoreApi<SessionStore<DomainRoot>>,
@@ -28,35 +37,51 @@ export function useBulkKindLabelCommands(
    * 種別ラベルの一括設定の画面を開く。確定は 1 つのコマンドなので、何件でも 1 回の取り消しで
    * 戻る。
    */
-  const [bulkKindTargets, setBulkKindTargets] = useState<readonly FeatureId[] | null>(null);
+  const [held, setHeld] = useState<HeldBulkKindDraft | null>(null);
+  const bulkKindDialog = held !== null && !held.waiting ? held : null;
+  const closeBulkKindLabel = useCallback(() => setHeld(null), []);
   const openBulkKindLabel = useCallback((featureIds: ReadonlySet<FeatureId>): void => {
     if (featureIds.size === 0) return;
     // 読み込みの間は、ダイアログを出さずに断る。
     if (store.getState().refuseEditDuringLoad()) return;
-    setBulkKindTargets([...featureIds]);
+    setHeld({ targets: [...featureIds], kindLabel: '', waiting: false });
   }, [store]);
 
   const commitBulkKindLabel = useCallback(
-    (kindLabel: string): void => {
-      const targets = bulkKindTargets;
-      if (targets === null) return;
+    (rawKindLabel: string): void => {
+      if (bulkKindDialog === null) return;
+      const targets = bulkKindDialog.targets;
+      const kindLabel = rawKindLabel.trim();
       const s = store.getState();
       const at = editTimeOf(s.currentTime);
       const built = createBulkKindLabelCommandForRoot(s.domain, targets, kindLabel, at);
       if (built === null) {
-        setBulkKindTargets(null);
+        setHeld((current) => current === bulkKindDialog ? null : current);
         statusMessageStore.failure(PROPERTY_STRINGS.bulkKindNoChange);
         return;
       }
-      const close = () => setBulkKindTargets((current) => current === targets ? null : current);
+      // 中間の確認の間だけ画面を隠す。同じ要求がまだ待っているときだけ戻す。
+      const waiting: HeldBulkKindDraft = { targets, kindLabel: rawKindLabel, waiting: true };
+      const closeBeforeAsking = () => setHeld((current) => current === bulkKindDialog ? waiting : current);
+      const close = () => setHeld((current) => current === bulkKindDialog || current === waiting ? null : current);
+      const reopen = (): void => {
+        const live = store.getState();
+        if (live.projectLoadNonce !== s.projectLoadNonce) return;
+        const remaining = targets.filter((id) => featureByIdAt(live.domain, editTimeOf(live.currentTime), id) !== undefined);
+        setHeld((current) => current === waiting ? {
+          targets: remaining.length === 0 ? targets : remaining,
+          kindLabel: rawKindLabel,
+          waiting: false,
+        } : current);
+      };
       commitWithPropertyDraftCheck(built.command, at, () => {
         close();
         // 確定したら、次の操作へ一括編集の印を持ち越さない。
         store.getState().clearFeatureMarks();
         statusMessageStore.success(PROPERTY_STRINGS.bulkKindDone(built.changedIds.length, kindLabel));
-      }, close);
+      }, closeBeforeAsking, reopen);
     },
-    [bulkKindTargets, store, commitWithPropertyDraftCheck, statusMessageStore],
+    [bulkKindDialog, store, commitWithPropertyDraftCheck, statusMessageStore],
   );
-  return { bulkKindTargets, setBulkKindTargets, openBulkKindLabel, commitBulkKindLabel };
+  return { bulkKindDialog, closeBulkKindLabel, openBulkKindLabel, commitBulkKindLabel };
 }
