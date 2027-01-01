@@ -1489,8 +1489,8 @@ describe('B410: 存在しない直轄領と共有頂点の存続期間の編集'
     // 座標の食い違いは無い。
     expect(loadIssues(root)).not.toContain(INCONSISTENCY.VertexCoordinateDivergence);
     const intent = buildSetEndIntent(asFeatureId('B'), anchorOf('B', 2250), timePointYear(3000));
-    // 終わりを延ばすと直轄領 T0・T1 が 2500 年から2つとも存在するようになるため、
-    // 組み立ての段階で拒否する。座標が一致していても同じ。
+    // 終わりを延ばすと直轄領 T0・T1 が 2500 年から2つとも存在するようになる。
+    // 直轄領は 1 つの上位領域に 1 つなので、組み立ての段階で拒否する。座標が一致していても同じ。
     const begun = bindingOf(root).start(intent);
     expect(begun.ok).toBe(false);
     if (begun.ok) return;
