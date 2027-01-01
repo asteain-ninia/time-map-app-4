@@ -52,6 +52,7 @@ import {
   repairToFixpoint,
   loadReadyReport,
   addedInconsistencies,
+  onlyNewKeepRows,
   reversibleEdit,
   saveLoadCorruptCmdArb,
   squareLeaf,
@@ -622,8 +623,16 @@ describe('bug hunt #3 / SIXTH exploration (seed 36004) — corrupt a RELOADED gr
             }
           }
           const editedReport = checkConsistency(edited, CAL);
+          // 期間編集は集約地物と子のどちらか一方の歴史だけに当たるため、集約が
+          // 子を持つ年が無くなり shape-preservation / aggregate-never-exists の
+          // 行が新規に出ることがある。この行は「そのまま残す」だけが許され
+          // 読み込みを完了できるので、新規のこの種類の行だけは許す
+          // （onlyNewKeepRows は aggregate-never-exists の行だけを許し、
+          // 他の種類の新規行や同じ行の水増しは許さない）。
+          const addedByEdit = addedInconsistencies(healedReport.inconsistencies, editedReport.inconsistencies);
           if (!loadReadyReport(editedReport) ||
-              addedInconsistencies(healedReport.inconsistencies, editedReport.inconsistencies).length > 0) {
+              (addedByEdit.length > 0 &&
+                !onlyNewKeepRows(healedReport.inconsistencies, editedReport.inconsistencies))) {
             throw new Error(
               `editing a HEALED project produced an inconsistency (${tag1}→edit): ${editedReport.inconsistencies
                 .map((i) => i.kind)
@@ -638,7 +647,9 @@ describe('bug hunt #3 / SIXTH exploration (seed 36004) — corrupt a RELOADED gr
           const inj2 = corrupt(edited, tag2, pick2);
           if (inj2 === null) return; // second corruption inapplicable to this edited shape — skip.
           const report2 = checkConsistency(inj2.project, CAL);
-          if (report2.ok) {
+          // 編集後に「そのまま残す」行が残っていると報告全体では検出確認が
+          // その行で通ってしまうため、壊したことで増えた行で見る。
+          if (addedInconsistencies(editedReport.inconsistencies, report2.inconsistencies).length === 0) {
             throw new Error(`second corruption "${tag2}" on a healed-then-edited project was NOT detected`);
           }
           const fix2 = repairToFixpoint(inj2.project);
