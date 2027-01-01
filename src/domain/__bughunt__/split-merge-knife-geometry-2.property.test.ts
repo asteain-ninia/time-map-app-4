@@ -517,8 +517,28 @@ describe('seed=31002 — coupled geometry + anchor-series stateful model (invari
         expect(s).toBeDefined();
         if (s) assertSeries(s);
       }
-      const saved = coupledSnapshotString(cw);
-      expect(JSON.stringify(JSON.parse(saved))).toBe(saved);
+      // 系列の錨（id・開始・終了）を保ち、snapshot だけ現在の world に替えて、
+      // 実際の保存・読み込みを往復させる。元の系列の snapshot は空のため、
+      // そのままでは保存の形にできない。
+      const snapshot = createAnchorSnapshot([...cw.world.features], cw.world.store);
+      const project = {
+        ...worldToProject(cw.world),
+        histories: cw.world.features.map((f) => ({
+          featureId: f.id,
+          series: {
+            entries: cw.series
+              .get(f.id)!
+              .entries.map((e) =>
+                createAnchorEntry(createAnchor(e.anchor.id, snapshot), e.start, e.end),
+              ),
+          },
+        })),
+      };
+      const reloaded = saveThenLoad(project);
+      expect(reloaded).toBeDefined();
+      if (reloaded !== undefined) {
+        expect(projectsEqual(project, reloaded)).toBe(true);
+      }
     };
 
     // 系列への編集を1回入れる。受け付けられない編集は系列を変えない。
