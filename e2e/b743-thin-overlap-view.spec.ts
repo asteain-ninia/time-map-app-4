@@ -275,6 +275,12 @@ test.describe('重なりの解決の画面で、見えない細さの重なり�
       const first = (await rows.nth(0).boundingBox())!;
       const second = (await rows.nth(1).boundingBox())!;
       expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+      // 中ほどと最後の行を選んでも、小さい地図は全体が見えている（B1516）。
+      for (const index of [12, 23]) {
+        await page.locator('[data-testid^="conflict-row-select-"]').nth(index).click();
+        await expect(page.locator('.conflict-preview__canvas')).toBeInViewport({ ratio: 1 });
+      }
+      await shoot(page, 'many-800x600-last-row');
       // 一覧の下まで送っても、ボタンは下端に残る。
       await page.getByTestId('conflict-dialog-scroll').evaluate((el) => { el.scrollTop = el.scrollHeight; });
       await expectButtonsReachable(page, 600);
