@@ -335,7 +335,7 @@ async function operation(app: AppBench,op: Op,index:number): Promise<Outcome> {
  * FR-119 の選択項目と、FR-58 の月日を含む隣の歴史の錨との境界。ここでは C の所属・形は歴史の錨間で
  * 同じで、前後の名前は異なる。移動する日は他の歴史の錨や所属の境界をまたがない。名前だけの写しと
  * 日だけの移動では、変更した項目と FR-58 の直前の終了だけを除いて同じ区域も照合する。形・所属・削除・
- * U13 では、頂点追加や所属の繰り越しが許されるため（FR-55 の例外、原則2/4）、断定しない。
+ * U13 では、頂点追加や所属の繰り越しが許されるため（FR-55 の例外と、B1520 の前の動き）、断定しない。
  */
 function verifyAnchorScope(before: Manifest,after: Manifest,p: Proof): number {
   const original=entry(before,p.id,p.anchor), next=entry(after,p.id,p.anchor);

@@ -347,7 +347,7 @@ export const PAST_EDIT_WRITE_FILES = {
   },
   'src/domain/editing/connect-new-borders.ts': {
     calls: 1,
-    why: '新しくできた境に、隣が途中の年から持つ（途中の年に無くす）頂点を、その年だけ入れる（原則 3。B815）',
+    why: '新しくできた境に、隣が途中の年から持つ（途中の年に無くす）頂点を、その年だけ入れる（原則 4。B815）',
   },
   'src/domain/editing/vertex-remap-snap.ts': {
     calls: 1,
