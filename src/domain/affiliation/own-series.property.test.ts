@@ -10,6 +10,7 @@
 //
 // 材料は `own-series.arbitraries.ts`（居候の形の系列。錨を複数・B238 の形・明示の終わり入り）。
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -99,7 +100,7 @@ describe('liftRecordsToOwnSeries — 揃えても、どの年の見え方も変�
         // もう一度揃えても何も変わらない。
         expect(liftRecordsToOwnSeries(after, CAL).histories).toBe(after);
       }),
-      { numRuns: 300, seed: 58001 },
+      { numRuns: 300, seed: fcSeed(58001) },
     );
     expect(seen.merged).toBeGreaterThan(0);
     expect(seen.sourceCollapsed).toBeGreaterThan(0);

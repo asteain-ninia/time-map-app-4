@@ -6,6 +6,7 @@
 // vitest はファイル単位でしか並列に分配しないので、1 本に詰めると全件の待ち時間がその 1 本で決まる。
 // ここには各ファイルが共有する生成器・補助だけを置く。
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, changeStart, deleteAnchor, setEnd, applyPastEdit, normalizeSeries, validateSeries, type AnchorSeries, type AnchorEntry } from '../anchor-series';
@@ -39,7 +40,7 @@ import { repairAndRecheck } from '../persistence/fixtures-repair';
 import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 export const CAL = getCalendar('gregorian');
-export const SEED = 26001;
+export const SEED = fcSeed(26001);
 
 export const SETTINGS: ProjectSettings = {
   calendarId: 'gregorian',
@@ -888,7 +889,7 @@ export function reversibleEdit(prior: DomainProject, cmd: EditCmd): Command<Doma
 // Section 4 — seed 26002: structural vertex add/delete (U24 edit-ops) and the
 // RingHierarchyInvalid corruption class.
 
-export const SEED2 = 26002;
+export const SEED2 = fcSeed(26002);
 
 export function lineFeature(id: string, ox: number, oy: number): { feature: Feature; vertices: Vertex[] } {
   const verts = [
@@ -1133,7 +1134,7 @@ export function corruptRingHierarchy(
 //     どの年にも下位領域の無い集約地物は除外しない。修復で消えないので、繰り返しの修復はこの行だけを残して止まる)
 // (集約地物の下位領域の和の中の穴は隙間と数えない（所有者の答えの問 6）ので、隙間の種類は無い。)
 
-export const SEED3 = 26003;
+export const SEED3 = fcSeed(26003);
 
 export type Corruption3Tag =
   | 'leaf-empty-shape'
@@ -1285,7 +1286,7 @@ export const corruption3Arb: fc.Arbitrary<Corruption3Tag> = fc.constantFrom(
 // corrupted project, double save→load stability + serialize canonicality, and
 // mixed Edit+Struct interleaving.
 
-export const SEED4 = 26004;
+export const SEED4 = fcSeed(26004);
 
 export function serializeIsCanonical(project: DomainProject): boolean {
   const a = JSON.stringify(serialize(project));
@@ -1363,7 +1364,7 @@ export function nonGeometricCmdArb(): fc.Arbitrary<EditCmd> {
 // model, degenerate bounded interval (INV-3), dual corruption, and undo/redo
 // over mixed-granularity projects.
 
-export const SEED7 = 36002;
+export const SEED7 = fcSeed(36002);
 
 /**
  * Mixed-granularity TimePoint at a base year. Month 1..12, day 1..28, so the
@@ -1552,7 +1553,7 @@ export function corruptDegenerateEnd(
 // Section 8 — seed 36003: stateful model with conflict-resolution as live
 // commands, triple corruption, and inverse-op laws on the end/start axes.
 
-export const SEED8 = 36003;
+export const SEED8 = fcSeed(36003);
 
 /**
  * Inject one corruption and drive the safe-repair fixpoint; returns the healed
@@ -1641,7 +1642,7 @@ export const corruptRepairCmdArb: fc.Arbitrary<CorruptRepairStatefulCmd> = fc
 // Section 9 — seed 36004: corrupt a freshly-reloaded graph (stateful),
 // quadruple corruption, and heal → edit → re-heal.
 
-export const SEED9 = 36004;
+export const SEED9 = fcSeed(36004);
 
 /**
  * save→load first, then corrupt the RELOADED graph and repair to a fixpoint,
@@ -1712,7 +1713,7 @@ export const saveLoadCorruptCmdArb: fc.Arbitrary<SaveLoadThenCorruptStatefulCmd>
 // resolveAt-at-gap law, INV-2 overlap corruption, and a bounded-series
 // stateful model.
 
-export const SEED10 = 46001;
+export const SEED10 = fcSeed(46001);
 
 /**
  * History with bounded intervals and gaps. The last window may be open-ended

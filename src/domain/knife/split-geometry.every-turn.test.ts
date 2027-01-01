@@ -1,6 +1,7 @@
 // 分断線をどの周の座標で打っても、面のどの端にかかっても、地図の上で見えているとおりに分割されること（B551・
 // B552）。期待値は、線の両脇の点が別の断片に入るかどうかを、地図を横方向にずらしたすべてのコピーで調べて決める
 // （分割の計算は使わない）。
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -268,7 +269,7 @@ describe('乱数の国と線', () => {
         seen.cut += 1;
         expectCutAsSeen(face, kind, drawing, result.pieces);
       }),
-      { numRuns: 400, seed: 20261225 },
+      { numRuns: 400, seed: fcSeed(20261225) },
     );
     expect(seen.cut).toBeGreaterThan(100);
   };

@@ -1,5 +1,6 @@
 // 下位領域ごと終わる印（B730）の読み方: 裁定ごとの材料、断面・区間・素朴な数え方の一致、印の付け外し、保存と開き直し。
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -298,7 +299,7 @@ describe('すべての年からの削除と、終わったままの年', () => {
       expect(neverExistingRecords(after, calendar)).toEqual([]);
       if (RANKS.some((id) => endedWithParentIntervals(existenceIndexOf(world, calendar), fid(id)).length > 0)) ended += 1;
       if (after.some((h) => world.some((w) => w.featureId === h.featureId && w.series.entries.at(-1)!.end === null && h.series.entries.at(-1)!.end !== null))) shortened += 1;
-    }), { numRuns: 1500, seed: 1500 });
+    }), { numRuns: 1500, seed: fcSeed(1500) });
     expect(ended).toBeGreaterThan(200);
     expect(shortened).toBeGreaterThan(20);
   });
@@ -340,7 +341,7 @@ describe('印のある記録の、断面と区間（性質）', () => {
       expect(absorbed.map(starts)).toEqual(expected);
       expect(livesIn(absorbed)).toBe(livesIn(after));
       expect(collapseRecords(after, () => true, calendar).map(starts)).toEqual(expected);
-    }), { numRuns: 400, seed: 730 });
+    }), { numRuns: 400, seed: fcSeed(730) });
     expect(merged).toBeGreaterThan(200);
     expect(kept).toBeGreaterThan(50);
   });
@@ -360,7 +361,7 @@ describe('印のある記録の、断面と区間（性質）', () => {
           if (gone.has('N') && existing.includes('D')) revived += 1;
         });
       }),
-      { numRuns: 1500, seed: 20261230 },
+      { numRuns: 1500, seed: fcSeed(20261230) },
     );
     expect(Math.min(ended, deep, revived)).toBeGreaterThan(100);
   });
@@ -383,7 +384,7 @@ describe('印のある記録の、断面と区間（性質）', () => {
         expect(projectsEqual(manifestToProject(read.manifest), project)).toBe(true);
         expect(projectsEqual(project, { ...project, histories: plain })).toBe(false);
       }),
-      { numRuns: 200, seed: 20261231 },
+      { numRuns: 200, seed: fcSeed(20261231) },
     );
     expect(marked).toBeGreaterThan(50);
   });

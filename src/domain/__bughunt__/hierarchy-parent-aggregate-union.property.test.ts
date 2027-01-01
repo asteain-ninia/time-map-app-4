@@ -2,6 +2,7 @@
 // 保存・読み込みは JSON の往復で代用する。seed は各定数で固定。
 // do not weaken these tests to paint broken behaviour green.
 
+import { fcSeed } from '../../test-setup';
 import { committedFeatures, vacatedIds, survivedIds } from './hierarchy-parent-aggregate-affiliation.arbitraries';
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
@@ -68,7 +69,7 @@ import {
 } from '../affiliation/decision';
 import { createIdGeneratorState } from '../id-generator';
 
-const SEED = 5001;
+const SEED = fcSeed(5001);
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090');
 
 // Model: leaves are rectangles; aggregates own no shape, derived area = union of
@@ -672,7 +673,7 @@ describe(`U08 metamorphic identities (seed=${SEED})`, () => {
 // Deep forests: 派生集約 = 子の和 must recurse at >= 3 levels.
 // Also ring alternation per leaf and depth-chain coherence.
 
-const SEED2 = 5002;
+const SEED2 = fcSeed(5002);
 
 interface DeepSpec {
   /** Branching: spec[i] = number of children of the i-th node, breadth-first. */
@@ -917,7 +918,7 @@ describe(`U08 deep / multi-level forests (seed=${SEED2})`, () => {
 // Real affiliation commands, validated with the vertex store so 形状=和・隙間なし runs;
 // invariants after every commit.
 
-const SEED4 = 5004;
+const SEED4 = fcSeed(5004);
 
 function assertFeatureSetInvariants(
   features: readonly Feature[],
@@ -1172,7 +1173,7 @@ describe(`U08 real affiliation command drive (seed=${SEED4})`, () => {
 // 直轄化 regression: converting f-leaf-2 to a shapeless aggregate alone would drop its
 // [0,10]x[0,10] strip, so 元形状 − 子の和 is inserted as a 直轄領. 元形状 must be preserved.
 
-const SEED_REPRO = 5004;
+const SEED_REPRO = fcSeed(5004);
 
 function buildDirectControlFixture(): { features: Feature[]; vstore: VertexStore } {
   const aggId = asFeatureId('f-agg-1');

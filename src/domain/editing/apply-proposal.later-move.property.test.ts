@@ -49,6 +49,7 @@ import { applyEditProposal } from './apply-proposal';
 import { applySplitProposal } from './apply-carve-proposal';
 import { applyMergeProposal } from './apply-merge-proposal';
 import { createGeoParams } from '../geo/geo-params';
+import { ringCoordinates, ringFlaws } from '../geometry/ring-flaws';
 import { mergeOnScreen, splitOnScreen } from '../../test-support/screen-proposals';
 
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
@@ -281,10 +282,6 @@ function divergenceCount(root: DomainProject): number {
   ).length;
 }
 
-function coordKeysOf(f: Feature, store: VertexStore): string[] {
-  return referencedVertexIds(f).map((id) => vertexCoordKey(getVertex(store, id)!.coordinate));
-}
-
 /** 地物の輪ごとの頂点 id の並び（輪は閉じる）。 */
 function containersOf(f: Feature): { readonly ids: readonly VertexId[]; readonly closed: boolean }[] {
   if (f.kind === 'leaf') return f.shape.rings.map((r) => ({ ids: r.vertexIds, closed: true }));
@@ -307,12 +304,12 @@ function distanceToSegment(p: WorldCoordinate, a: WorldCoordinate, b: WorldCoord
 function assertAddedPointsOnEdges(
   f: Feature,
   store: VertexStore,
-  originalKeys: ReadonlySet<string>,
+  originalFlags: readonly (readonly boolean[])[],
   label: string,
 ): void {
-  for (const { ids, closed } of containersOf(f)) {
+  containersOf(f).forEach(({ ids, closed }, ringIndex) => {
     const pts = ids.map((id) => getVertex(store, id)!.coordinate);
-    const original = pts.map((p) => originalKeys.has(vertexCoordKey(p)));
+    const original = originalFlags[ringIndex]!;
     const n = pts.length;
     pts.forEach((p, i) => {
       if (original[i]) return;
@@ -332,13 +329,54 @@ function assertAddedPointsOnEdges(
         `${label}: 足された点 (${String(p.lon)}, ${String(p.lat)}) は辺の上`,
       ).toBeLessThan(3e-7);
     });
-  }
+  });
 }
 
 /**
- * 後の錨の記録された座標と期間はそのまま: 元の錨が参照する座標の並びは、修正後の錨が参照する座標の
- * 並びから「元に無い点（切り口として足された点）」を除いたものと同じで、足された点はその錨の辺の
- * 上にある。
+ * 輪 1 本の並びで、元の点と足された点を見分ける。元の点の座標の並びが、修正後の並びの中に
+ * その順で現れる合わせ方を探し、合わせた位置を真、足された点の位置を偽で返す。座標が同じ点が
+ * 複数あるときは、頂点の番号まで同じ合わせ方を優先する（別の輪の元の点や、付け替えで番号が
+ * 変わった元の点と、座標が同じ足された点を取り違えないため）。合わせ方が無ければ undefined。
+ */
+function originalFlagsInRing(
+  beforeIds: readonly VertexId[],
+  beforePts: readonly WorldCoordinate[],
+  afterIds: readonly VertexId[],
+  afterPts: readonly WorldCoordinate[],
+): boolean[] | undefined {
+  const n = beforePts.length;
+  const m = afterPts.length;
+  // best[i][j]: 元の i 番目からを、修正後の j 番目からの並びに合わせたときの、番号まで同じ点の
+  // 最大数。合わせられなければ -Infinity。
+  const best: number[][] = Array.from({ length: n + 1 }, () => Array<number>(m + 1).fill(-Infinity));
+  best[n]!.fill(0);
+  const matchScore = (i: number, j: number): number =>
+    vertexCoordKey(beforePts[i]!) === vertexCoordKey(afterPts[j]!)
+      ? (beforeIds[i] === afterIds[j] ? 1 : 0) + best[i + 1]![j + 1]!
+      : -Infinity;
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let j = m - 1; j >= 0; j -= 1) {
+      best[i]![j] = Math.max(best[i]![j + 1]!, matchScore(i, j));
+    }
+  }
+  if (best[0]![0] === -Infinity) return undefined;
+  const flags = Array<boolean>(m).fill(false);
+  let i = 0;
+  for (let j = 0; j < m && i < n; j += 1) {
+    // 同点なら、番号まで同じ点のほうを元の点とし、そうでなければ足された点として飛ばす。
+    if (matchScore(i, j) === best[i]![j] && (beforeIds[i] === afterIds[j] || matchScore(i, j) > best[i]![j + 1]!)) {
+      flags[j] = true;
+      i += 1;
+    }
+  }
+  return i === n ? flags : undefined;
+}
+
+/**
+ * 後の錨の記録された座標と期間はそのまま: 輪ごとに、元の錨が参照する座標の並びは、修正後の錨が
+ * 参照する座標の並びから「元に無い点（切り口として足された点）」を除いたものと同じ順で現れ、
+ * 足された点はその錨の辺の上にある。元の点と足された点の見分けは輪ごとの並びで行う
+ * （座標だけで見分けると、足された点が元の点と座標が同じときに 1 つ多く数える）。
  */
 function assertLaterAnchorsKeepCoordinates(
   before: DomainProject,
@@ -358,11 +396,22 @@ function assertLaterAnchorsKeepCoordinates(
       expect(ea!.end?.year ?? null).toBe(eb.end?.year ?? null);
       for (const fb of eb.anchor.snapshot.features) {
         const fa = ea!.anchor.snapshot.features.find((f) => f.id === fb.id)!;
-        const keysBefore = coordKeysOf(fb, eb.anchor.snapshot.vertices);
-        const set = new Set(keysBefore);
-        const keysAfter = coordKeysOf(fa, ea!.anchor.snapshot.vertices).filter((k) => set.has(k));
-        expect(keysAfter, `${String(fb.id)} の ${String(eb.start.year)} 年の座標`).toEqual(keysBefore);
-        assertAddedPointsOnEdges(fa, ea!.anchor.snapshot.vertices, set, `${String(fb.id)} の ${String(eb.start.year)} 年`);
+        const label = `${String(fb.id)} の ${String(eb.start.year)} 年`;
+        const beforeRings = containersOf(fb);
+        const afterRings = containersOf(fa);
+        expect(afterRings.length, `${label} の輪の数`).toBe(beforeRings.length);
+        const originalFlags = afterRings.map((afterRing, ringIndex) => {
+          const beforeRing = beforeRings[ringIndex]!;
+          const flags = originalFlagsInRing(
+            beforeRing.ids,
+            beforeRing.ids.map((id) => getVertex(eb.anchor.snapshot.vertices, id)!.coordinate),
+            afterRing.ids,
+            afterRing.ids.map((id) => getVertex(ea!.anchor.snapshot.vertices, id)!.coordinate),
+          );
+          expect(flags, `${label} の ${String(ringIndex)} 番目の輪の元の座標の並び`).toBeDefined();
+          return flags!;
+        });
+        assertAddedPointsOnEdges(fa, ea!.anchor.snapshot.vertices, originalFlags, label);
       }
     }
   }
@@ -569,6 +618,22 @@ function assertNeighbourAnchorsKept(before: DomainProject, after: DomainProject,
   for (const owner of owners) expect(startsOf(after, owner), `${owner} の歴史の錨`).toEqual(startsOf(before, owner));
 }
 
+/** A の輪が、どの歴史の錨でも自分と交わっていないか（確定と読み込みと同じ判定）。 */
+function aRingCrossesItself(root: DomainProject): boolean {
+  const a = root.histories.find((h) => h.featureId === asFeatureId('A'));
+  if (a === undefined) return false;
+  return a.series.entries.some((e) =>
+    e.anchor.snapshot.features.some(
+      (f) =>
+        f.kind === 'leaf' &&
+        f.shape.rings.some((r) => {
+          const pts = ringCoordinates(r.vertexIds, e.anchor.snapshot.vertices);
+          return pts !== undefined && ringFlaws(pts).crossings > 0;
+        }),
+    ),
+  );
+}
+
 describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集約地物の子が共有する・同じ座標の別 id・参照の無い中間の錨・元の面に終わりがある形（性質）', () => {
   it('分ける: ばらつき無し、後の錨の座標はそのまま、隣・継承先との共有は元の地物が終わった後も続く', () => {
     fc.assert(
@@ -675,6 +740,10 @@ describe('後の錨で頂点が動く・名前だけ変わる・隣の面や集�
     // 同じ歴史の錨にだけ入る。
     fc.assert(
       fc.property(worldArb, fc.integer({ min: -3, max: 3 }), fc.integer({ min: 1, max: 9 }), ({ root, t, years }, off, y) => {
+        // A の輪が自分と交わる世界は入力から外す。後の錨で a0 が右の辺 s1–s2 を越えるなど、
+        // 確定では作れない形であり、その年は足した頂点が A と B のどちらか一方にだけ入ることが
+        // ある（種を +2・+3 ずらすと再現し、落ちた入力は全部この形だった）。
+        fc.pre(!aRingCrossesItself(root));
         expect(divergenceCount(root)).toBe(0);
         const w = at(root, t);
         const a = w.features.find((f) => f.id === asFeatureId('A'));

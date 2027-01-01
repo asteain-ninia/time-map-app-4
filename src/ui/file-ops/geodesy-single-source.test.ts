@@ -5,6 +5,7 @@
 // （`parseManifest`）へ通して確かめる ―― 実データの生成器がまだ `settings.project.geo` を書くので、
 // 読むときに捨てること（壊れた値でも開けること）も同じ場所で守る。
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -155,7 +156,7 @@ describe('測地の値の置き場は ui.project の 1 か所だけ（B326）', 
           });
         },
       ),
-      { seed: 32601, numRuns: 200 },
+      { seed: fcSeed(32601), numRuns: 200 },
     );
   });
 });

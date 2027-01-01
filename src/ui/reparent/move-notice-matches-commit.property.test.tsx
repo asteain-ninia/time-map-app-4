@@ -14,6 +14,7 @@
 //
 //   npx vitest run src/ui/reparent/move-notice-matches-commit.property.test.tsx
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, it } from 'vitest';
 
@@ -345,7 +346,7 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
           root = next;
         }
       }),
-      { numRuns: 400, seed: 20261225 },
+      { numRuns: 800, seed: fcSeed(20261225) },
     );
     // 生成器が、見たい形（上位領域が存在しなくなる確定・戻す往復）を実際に通している。
     expect(seen.moved).toBeGreaterThan(200);

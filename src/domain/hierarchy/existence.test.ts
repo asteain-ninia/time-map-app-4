@@ -1,5 +1,6 @@
 // その年に存在する地物の読み取り（`existence.ts`。問 2）の定義・断面と区間の一致・今の記録との一致・速さ。
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { measureSynchronous, averageSynchronousCost } from '../../test-support/synchronous-timing';
@@ -494,7 +495,7 @@ describe('断面の形と区間の形の一致（性質）', () => {
           expect(text(existenceIntervals(reversed, fid(id)))).toBe(text(existenceIntervals(index, fid(id))));
         }
       }),
-      { numRuns: 600, seed: 20261211 },
+      { numRuns: 600, seed: fcSeed(20261211) },
     );
   });
 });
@@ -568,7 +569,7 @@ describe('入れ替わった系列だけを見る判定（keepsRecordedPresence�
         const diff = existenceDiff(existenceIndexOf(before, calendar), existenceIndexOf(after, calendar), IDS.map(fid));
         expect(diff.filter((d) => d.lost.length > 0)).toEqual([]);
       }),
-      { numRuns: 600, seed: 20261225 },
+      { numRuns: 600, seed: fcSeed(20261225) },
     );
     expect(kept).toBeGreaterThan(100);
   });

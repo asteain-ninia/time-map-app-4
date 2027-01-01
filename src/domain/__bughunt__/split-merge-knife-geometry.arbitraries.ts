@@ -3,6 +3,7 @@
 // ここには各ファイルが共有する生成器・補助だけを置く。
 // 実欠陥は domain 側で直し、ここの主張を緩めて隠さない。
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { expect } from '../../test-support/fast-expect';
 import { createBasicAttributes, createColorInfo } from '../attributes';
@@ -41,7 +42,7 @@ import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
-export const SEED = 1001;
+export const SEED = fcSeed(1001);
 export const RUNS = 400;
 
 export const ATTRS = createBasicAttributes('p', 0, 100);
@@ -169,7 +170,7 @@ export function makeParams(w: number, h: number, f: { leftHole: boolean; enclave
   return { w, h, leftHole: f.leftHole, enclave: f.leftHole && f.enclave, rightHole: f.rightHole };
 }
 
-export const STATEFUL_SEED = 1002;
+export const STATEFUL_SEED = fcSeed(1002);
 export const STATEFUL_RUNS = 600;
 
 export interface World {
@@ -392,7 +393,7 @@ export const cmdArb: fc.Arbitrary<Cmd> = fc.oneof(
   fc.constant<Cmd>({ t: 'noop' }),
 );
 
-export const SEED_1004 = 1004;
+export const SEED_1004 = fcSeed(1004);
 export const RUNS_1004 = 400;
 
 export const PROJECT_SETTINGS: ProjectSettings = {
@@ -472,7 +473,7 @@ export const cmd1004Arb: fc.Arbitrary<Cmd1004> = fc.oneof(
 // (P3) parentCreate / parentExisting: parentCreate では新しい集約の直接の子に結果 leaf が入る。
 // 状態モデルでは継承側と横・縦の切り方を乱択し、各操作後に不変条件・実保存往復・undo を見る。
 
-export const SEED_21001 = 21001;
+export const SEED_21001 = fcSeed(21001);
 export const RUNS_21001 = 400;
 
 export function leafFilledArea(leaf: LeafFeature, store: VertexStore): number {
@@ -608,7 +609,7 @@ export function applyMergeInherit(
   return { features, store: p.nextVertices };
 }
 
-export const SEED_21002 = 21002;
+export const SEED_21002 = fcSeed(21002);
 export const RUNS_21002 = 500;
 
 export type AnchorCmd =
@@ -638,7 +639,7 @@ export const anchorCmdArb: fc.Arbitrary<AnchorCmd> = fc.oneof(
 // (M4) 集約を保つ状態モデル: 各操作後に森の不変条件と保存往復を見る。
 // (M5) 既存集約の下への統合: 結果 leaf が直接の子になり、空でない直接の子が実保存境界を往復する。落とすと [] になる。
 
-export const SEED_21003 = 21003;
+export const SEED_21003 = fcSeed(21003);
 export const RUNS_21003 = 400;
 
 /** 葉と集約の全体から作る。集約の直接の子が実保存境界をそのまま往復することを見るため。
@@ -850,7 +851,7 @@ export function initialForestWorld(): ForestWorld {
   return { features: [childLeaf, agg], store };
 }
 
-export const SEED_21004 = 21004;
+export const SEED_21004 = fcSeed(21004);
 export const RUNS_21004 = 500;
 
 export interface FlatWorld {
@@ -915,7 +916,7 @@ export const rejCmdArb: fc.Arbitrary<RejCmd> = fc.oneof(
   }),
 );
 
-export const SEED_31002 = 31002;
+export const SEED_31002 = fcSeed(31002);
 export const RUNS_31002 = 500;
 
 export interface CoupledWorld {
@@ -973,7 +974,7 @@ export const coupledCmdArb: fc.Arbitrary<CoupledCmd> = fc.oneof(
 // (Y2) 斜めの切り線＋小さい方継承の状態モデル: 各操作後に不変条件・実保存往復・undo を見る。
 // (Y3) anchor series の逆操作: setEnd(x) の後に setEnd(null)、changeStart で動かして戻すと、元の射影に戻る。
 
-export const SEED_31003 = 31003;
+export const SEED_31003 = fcSeed(31003);
 export const RUNS_31003 = 500;
 
 export type Cmd31003 =
@@ -1057,7 +1058,7 @@ export function applySplitDiagonal(
   return { features: nextFeatures, store: nextStore };
 }
 
-export const SEED_31004 = 31004;
+export const SEED_31004 = fcSeed(31004);
 export const RUNS_31004 = 600;
 
 /** The exact coordKey buildRemap / coordKey use (quantize ∘ normalize → string). */
@@ -1248,7 +1249,7 @@ export function selMerge(world: World, cmd: { aPick: number; bPick: number }): {
   return { next: { features, store: p.nextVertices }, remap: p.vertexRemap };
 }
 
-export const SEED_41001 = 41001;
+export const SEED_41001 = fcSeed(41001);
 export const RUNS_41001 = 500;
 
 /** seam をまたぐ leaf 用。resolveLeafShape は seam 処理なしの代表値を返すため、そのままでは

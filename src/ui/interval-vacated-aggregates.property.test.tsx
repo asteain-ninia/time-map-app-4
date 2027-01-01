@@ -10,6 +10,7 @@
 // 地物のほかの系列は、編集の前と同じになる（問 2 の段 Q2-7）。
 // 最初の計算は、毎回の区切りで画面へ譲って進めても、譲らずに進めたときと同じ結果になる（B490）。
 
+import { fcSeed } from '../test-setup';
 import fc from 'fast-check';
 import { describe, it, vi } from 'vitest';
 
@@ -297,7 +298,7 @@ describe('B374: 存続期間の編集を重ねても、どの年にも存在し�
           root = after;
         }
       }),
-      { numRuns: 4000, seed: 374 },
+      { numRuns: 4000, seed: fcSeed(374) },
     );
     // 空回りしていないこと。
     for (const [name, count] of Object.entries(counts)) expect(count, name).toBeGreaterThan(0);
@@ -350,7 +351,7 @@ describe('存続期間の編集の往復は、編集した地物のほかの記�
         }
         counts.done += 1;
       }),
-      { numRuns: 3000, seed: 27 },
+      { numRuns: 3000, seed: fcSeed(27) },
     );
     expect(counts.done).toBeGreaterThan(200);
     expect(counts.vanished).toBeGreaterThan(30);

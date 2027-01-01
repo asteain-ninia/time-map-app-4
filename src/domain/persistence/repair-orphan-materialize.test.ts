@@ -12,6 +12,7 @@
 //      反証 #2・GPT #1）。同じ年で食い違えば自分の年表を正とし、捨てた件数を返す。
 //      「中身のある記録を黙って捨てない」を性質検査でも固定する。
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -344,7 +345,7 @@ describe('孤立した歴史の修復 — 一部の年だけ自分の年表を�
         }
         return applied.project.histories.every((h) => h.featureId !== fid('O'));
       }),
-      { numRuns: 200, seed: 77001 },
+      { numRuns: 200, seed: fcSeed(77001) },
     );
   });
 });

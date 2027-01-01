@@ -1,3 +1,4 @@
+import { fcSeed } from '../test-setup';
 import { expect, it, vi } from 'vitest';
 import fc from 'fast-check';
 import { createAnchor, createAnchorSnapshot } from './anchor';
@@ -134,7 +135,7 @@ it('B59: differential property on large ordered/duplicate/unsorted raw series an
       verify({ entries }, queries.map(y));
       verify({ entries: [...entries].sort((a, b) => a.start.year - b.start.year) }, queries.map(y));
     },
-  ), { seed: 590029, numRuns: 90 });
+  ), { seed: fcSeed(590029), numRuns: 90 });
 });
 
 it('B59: 50000 starts are proven once, then one lookup reads logarithmically many starts', () => {

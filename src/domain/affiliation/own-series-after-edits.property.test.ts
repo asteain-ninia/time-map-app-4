@@ -9,6 +9,7 @@
 // 操作は、存続期間の編集の 4 つ（「この年で終了する」・開始年を動かす・終わりを打つ／外す・錨を消す。
 // `editFeatureInterval`）と、全部の年から削除（`deleteFeatureFromHistories`）。断られた操作は飛ばす。
 
+import { fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -119,7 +120,7 @@ describe('揃えた形から存続期間の編集と削除を重ねても、置�
           expect(unexplainedIntervalDifferences(histories, CAL), edit.kind).toEqual([]);
         }
       }),
-      { numRuns: 200, seed: 58041 },
+      { numRuns: 200, seed: fcSeed(58041) },
     );
     for (const kind of ['endHere', 'changeStart', 'setEnd', 'clearEnd', 'deleteAnchor', 'deleteFeature'] as const) {
       expect(applied.get(kind) ?? 0, kind).toBeGreaterThan(0);

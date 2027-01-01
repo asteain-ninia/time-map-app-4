@@ -1,6 +1,7 @@
 // 下位領域ごと終わる予定の国を、その終わりより古い年に合体（結合）するとき、下位領域を残すか、予定どおり終わらせるかを
 // 選べる（B730。初めは「残す」）。
 
+import { fcSeed } from '../../test-setup';
 import { describe, expect, it } from 'vitest';
 
 import fc from 'fast-check';
@@ -389,7 +390,7 @@ describe('結果の国の終わりでは表せないとき、下位領域のそ�
         expectOnlyGone(together, keep, t, new Set(histories.flatMap(({ featureId }) =>
           (insideAny(Y(t), endedWithParentIntervals(index, featureId), calendar) ? [String(featureId)] : []))));
       }
-    }), { numRuns: 120, seed: 730 });
+    }), { numRuns: 120, seed: fcSeed(730) });
     expect(compared).toBeGreaterThan(60);
   });
 });

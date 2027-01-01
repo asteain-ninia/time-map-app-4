@@ -1,4 +1,5 @@
 // Q45: Q16 の実確定の組み合わせを基に、各確定の編集外の錨を独立に照合する。
+import { fcSeed } from '../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parentCreate, parentNone } from '../domain/affiliation/decision';
@@ -498,7 +499,7 @@ describe('編集していない歴史の錨（重ならない末端地物から�
     const coverage = new Map<Kind, number>();
     const classified = new Map<string, number>();
     let comparisons = 0;
-    fc.sample(fc.array(opArb, { minLength: 8, maxLength: 30 }), { seed, numRuns: 160 }).forEach((ops, index) => {
+    fc.sample(fc.array(opArb, { minLength: 8, maxLength: 30 }), { seed: fcSeed(seed), numRuns: 160 }).forEach((ops, index) => {
       const result = assertSequence(ops, seed, index);
       comparisons += result.comparisons;
       for (const [kind, count] of result.accepted) coverage.set(kind, (coverage.get(kind) ?? 0) + count);
@@ -621,7 +622,7 @@ function sharedSequence(ops: readonly Op[]) {
 }
 it.each([4500, 4501, 4502])('共有境界の時系列操作列（種 %i）', seed => {
   const coverage = new Map<Kind, number>();
-  fc.sample(fc.array(sharedOpArb, { minLength: 8, maxLength: 24 }), { seed, numRuns: 100 }).forEach((ops, index) => {
+  fc.sample(fc.array(sharedOpArb, { minLength: 8, maxLength: 24 }), { seed: fcSeed(seed), numRuns: 100 }).forEach((ops, index) => {
     const r = sharedSequence(ops);
     for (const [kind, count] of r.coverage) coverage.set(kind, (coverage.get(kind) ?? 0) + count);
     if (r.changes.length) {

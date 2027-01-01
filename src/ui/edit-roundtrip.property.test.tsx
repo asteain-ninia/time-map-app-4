@@ -6,6 +6,7 @@
 // - 未保存の印が消えているのは、中身が保存した時と同じときだけ。取り消しとやり直しで保存した時の中身へ戻ると消える。
 // 材料は頂点を共有する 3 つの面で、2 つは上位領域を持ち、1 つは後の年の歴史の錨で角が動いている。
 
+import { fcSeed } from '../test-setup';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -229,7 +230,7 @@ describe('編集・取り消し・やり直し・保存・開き直しを混ぜ�
     const seen: Seen = { edits: new Set(), resolved: 0, undone: 0, redone: 0, cleanAgain: 0, reopened: 0 };
     fc.assert(
       fc.property(fc.array(stepArb, { minLength: 15, maxLength: 30 }), (steps) => { checkSequence(steps, seen); }),
-      { seed: 930, numRuns: 60 },
+      { seed: fcSeed(930), numRuns: 60 },
     );
     // 材料が狙いの操作を 1 度も通さない列になったら落とす（開発ガイド §5.123）。
     expect([...seen.edits].sort()).toEqual([...allKinds].sort());

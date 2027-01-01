@@ -1,3 +1,4 @@
+import { fcSeed } from '../../test-setup';
 import { vertexAt as v } from '../../test-support/geometry-inputs';
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -323,7 +324,7 @@ describe('読み込みの検査 — 地物ごとに使い回しても、断面�
           previous = joined;
         }
       }),
-      { seed: 13702, numRuns: 120 },
+      { seed: fcSeed(13702), numRuns: 120 },
     );
     // 比べた世界に、より新しい年の幾何の不具合と、時点ごとに変わる不具合が実際に含まれていること
     // （空振りでないこと）。

@@ -4,6 +4,7 @@
 // 見本: 国 P の下に、左の州 H と右の直轄領 D（境は q–p）。D の右隣に最上位の面 W（境は d1–d2）。
 // P は 1000〜1700 年。`returns` なら 1900 年に戻る。
 
+import { fcSeed } from '../test-setup';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -1932,7 +1933,7 @@ describe('最上位の地物として残った直轄領への編集を、でた�
         if (done >= 2) twice += 1;
         quiet(root);
       }),
-      { numRuns: 150, seed: 20261225 },
+      { numRuns: 150, seed: fcSeed(20261225) },
     );
     expect([...seen].sort()).toEqual(OWN.map(([name]) => name).sort());
     expect(twice).toBeGreaterThan(100);
@@ -1959,7 +1960,7 @@ describe('最上位の地物として残った直轄領への編集を、でた�
         for (const y of [500, 1200, 1699]) expect(pictureByPlace(next, y), `${label} / ${String(y)}`).toEqual(pictureByPlace(before, y));
         quiet(next);
       }),
-      { numRuns: 90, seed: 20261225 },
+      { numRuns: 90, seed: fcSeed(20261225) },
     );
     expect([...seen].sort()).toEqual(WIDER.map(([name]) => name).sort());
   });
