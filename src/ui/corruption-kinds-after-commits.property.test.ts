@@ -899,75 +899,98 @@ function applyOp(root: DomainRoot, op: Op, step: number): Applied | undefined {
 }
 
 // 分岐・mixed の種類ごとの確定回数の下限（expect は「下限より大きい」）。
-// 下限は、FC_SEED_OFFSET +0〜+5 の実測の最少の半分ほどに置く。
+// 下限は、FC_SEED_OFFSET +0〜+20 の実測の最少の半分（切り捨て）に置く。
 // group・deleteHole・deleteVertex は確定 0 回の offset があるため入れない（下の注記）。
 const BRANCH_FLOORS: ReadonlyArray<readonly [string, number]> = [
   ['setEnd:null', 0],
-  ['setEnd:year', 20],
+  ['setEnd:year', 18],
   ['setEnd:withChildren', 10],
-  ['setEnd:withoutChildren', 12],
-  ['endHere:withChildren', 12],
+  ['setEnd:withoutChildren', 8],
+  ['endHere:withChildren', 15],
   ['endHere:withoutChildren', 12],
-  ['reparentExisting:single', 20],
-  ['reparentExisting:multi', 10],
-  ['anchorEdit:older', 30],
-  ['anchorEdit:newer', 30],
-  ['anchorEdit:mixedSources', 8],
-  ['anchorEditItem:shape', 25],
-  ['anchorEditItem:parent', 8],
-  ['anchorEditItem:name', 25],
-  ['anchorEditItem:color', 25],
-  ['anchorEditItem:kindLabel', 10],
-  ['anchorEditItem:referenceName', 25],
-  ['anchorEditItem:detailDocument', 25],
-  ['anchorEditItem:pointIcon', 10],
-  ['anchorEditItem:pointSize', 10],
-  ['addInside:inside', 18],
-  ['addInside:outside', 20],
-  ['interval:point', 8],
-  ['interval:line', 12],
+  ['reparentExisting:single', 19],
+  ['reparentExisting:multi', 8],
+  ['anchorEdit:older', 37],
+  ['anchorEdit:newer', 38],
+  ['anchorEdit:mixedSources', 11],
+  ['anchorEditItem:shape', 24],
+  ['anchorEditItem:parent', 9],
+  ['anchorEditItem:name', 24],
+  ['anchorEditItem:color', 26],
+  ['anchorEditItem:kindLabel', 15],
+  ['anchorEditItem:referenceName', 26],
+  ['anchorEditItem:detailDocument', 24],
+  ['anchorEditItem:pointIcon', 8],
+  ['anchorEditItem:pointSize', 7],
+  ['addInside:inside', 19],
+  ['addInside:outside', 15],
+  ['interval:point', 7],
+  ['interval:line', 14],
   ['pointLine:addPoint', 8],
-  ['pointLine:addLine', 12],
-  ['pointLine:addLineShared', 12],
-  ['pointLine:move-point', 8],
-  ['pointLine:move-line', 18],
-  ['pointLine:deleteVertex-point', 8],
-  ['pointLine:deleteVertex-line', 12],
-  ['pointLine:deleteVertex-survive', 12],
-  ['pointLine:deleteVertex-delete-feature', 8],
+  ['pointLine:addLine', 10],
+  ['pointLine:addLineShared', 10],
+  ['pointLine:move-point', 6],
+  ['pointLine:move-line', 16],
+  ['pointLine:deleteVertex-point', 6],
+  ['pointLine:deleteVertex-line', 14],
+  ['pointLine:deleteVertex-survive', 13],
+  ['pointLine:deleteVertex-delete-feature', 6],
   ['pointLine:delete-point', 6],
-  ['pointLine:delete-line', 18],
-  ['pointLine:interval-point', 5],
-  ['pointLine:interval-line', 10],
-  ['mergeVariant:parentExisting', 12],
-  ['mergeVariant:parentCreate', 8],
-  ['mergeVariant:parentNone', 12],
-  ['mergeVariant:propertyInherit', 18],
-  ['mergeVariant:propertyNew', 18],
-  ['time:monthDay', 300],
-  ['boundary:monthDay', 100],
+  ['pointLine:delete-line', 13],
+  ['pointLine:interval-point', 2],
+  ['pointLine:interval-line', 5],
+  ['mergeVariant:parentExisting', 10],
+  ['mergeVariant:parentCreate', 10],
+  ['mergeVariant:parentNone', 10],
+  ['mergeVariant:propertyInherit', 17],
+  ['mergeVariant:propertyNew', 17],
+  ['time:monthDay', 371],
+  ['boundary:monthDay', 103],
   // 元に戻す・やり直しは、確定した命令の全部について数える。
-  ...GAP_OPS.flatMap((kind) => [
-    [`undo:${kind}`, 10] as const,
-    [`redo:${kind}`, 10] as const,
-  ]),
-  ['mixed:add', 6],
-  ['mixed:rename', 8],
-  ['mixed:move', 8],
-  ['mixed:insert', 8],
-  ['mixed:hole', 6],
+  ['undo:changeStart', 16],
+  ['redo:changeStart', 16],
+  ['undo:setEnd', 20],
+  ['redo:setEnd', 20],
+  ['undo:endHere', 29],
+  ['redo:endHere', 29],
+  ['undo:deleteAnchor', 17],
+  ['redo:deleteAnchor', 17],
+  ['undo:anchorEdit', 66],
+  ['redo:anchorEdit', 66],
+  ['undo:reparentExisting', 32],
+  ['redo:reparentExisting', 32],
+  ['undo:bulkKind', 39],
+  ['redo:bulkKind', 39],
+  ['undo:aggMove', 36],
+  ['redo:aggMove', 36],
+  ['undo:snapShare', 25],
+  ['redo:snapShare', 25],
+  ['undo:addInside', 41],
+  ['redo:addInside', 41],
+  ['undo:vanish', 38],
+  ['redo:vanish', 38],
+  ['undo:pointLine', 121],
+  ['redo:pointLine', 121],
+  ['undo:mergeVariant', 38],
+  ['redo:mergeVariant', 38],
+  ['mixed:add', 5],
+  ['mixed:rename', 4],
+  ['mixed:move', 6],
+  ['mixed:insert', 6],
+  ['mixed:hole', 5],
   ['mixed:extend', 4],
-  ['mixed:detach', 4],
-  ['mixed:deleteFeature', 6],
-  ['mixed:split', 5],
+  ['mixed:detach', 3],
+  ['mixed:deleteFeature', 5],
+  ['mixed:split', 3],
   ['mixed:drill', 4],
-  ['mixed:merge', 8],
-  ['mixed:overlap', 8],
-  ['mixed:recolor', 8],
+  ['mixed:merge', 5],
+  ['mixed:overlap', 5],
+  ['mixed:recolor', 4],
 ];
-// 重なりの確認が出て settle で解いて確定した回数の下限。下限は実測の最少の半分ほど。
-const ASKED_FLOOR = 70;
-// 例外の上限。FC_SEED_OFFSET +0〜+5 の実測は 0 回だったので、1 回でも出たら落とす。
+// 重なりの確認が出て settle で解いて確定した回数の下限。
+// FC_SEED_OFFSET +0〜+20 の実測の最少 133 回の半分（切り捨て）に置く。
+const ASKED_FLOOR = 66;
+// 例外の上限。FC_SEED_OFFSET +0〜+20 の実測は 0 回だったので、1 回でも出たら落とす。
 const EXCEPTION_CAP = 0;
 
 describe('確定の直後に、開くときの壊れ方 6 つが無い（性質）', () => {
@@ -1158,11 +1181,13 @@ describe('確定の直後に、開くときの壊れ方 6 つが無い（性質�
       'mixedAttempts',
       JSON.stringify(Object.fromEntries([...mixedAttempts].sort())),
     );
-    // 空回りで通らないよう、操作ごとに確定した回数の下限を置く。
-    for (const kind of GAP_OPS) expect(committed.get(kind) ?? 0, kind).toBeGreaterThan(20);
+    // 空回りで通らないよう、操作ごとに確定した回数の下限を置く。下限 16 は、
+    // FC_SEED_OFFSET +0〜+20 でいちばん少なかった操作（changeStart の 33 回）の
+    // 半分（切り捨て）である。
+    for (const kind of GAP_OPS) expect(committed.get(kind) ?? 0, kind).toBeGreaterThan(16);
     expect(committed.get('mixed') ?? 0).toBeGreaterThan(150);
     // 操作内の分岐・mixed の種類ごと・重なり解決が実際に走った回数の下限。
-    // 下限は、FC_SEED_OFFSET +0〜+5 の実測の最少の半分ほどに置く。
+    // 下限は、FC_SEED_OFFSET +0〜+20 の実測の最少の半分（切り捨て）に置く。
     for (const [branch, floor] of BRANCH_FLOORS) {
       expect(branches.get(branch) ?? 0, branch).toBeGreaterThan(floor);
     }
@@ -1171,8 +1196,9 @@ describe('確定の直後に、開くときの壊れ方 6 つが無い（性質�
     // deleteHole（穴を持つ面がその年に要る）と deleteVertex（頂点が 5 つ以上の面が要る）は
     // 確定が 0 回の offset があるので、確定の
     // 下限は置かず、引かれた回数だけを見る。allKinds 全種が記録を変えることは
-    // edit-roundtrip が見る。
-    for (const kind of allKinds) expect(mixedAttempts.get(kind) ?? 0, `mixedAttempts:${kind}`).toBeGreaterThan(5);
+    // edit-roundtrip が見る。下限 3 は、FC_SEED_OFFSET +0〜+20 でいちばん少なかった
+    // 種類（split の 7 回）の半分（切り捨て）である。
+    for (const kind of allKinds) expect(mixedAttempts.get(kind) ?? 0, `mixedAttempts:${kind}`).toBeGreaterThan(3);
     // 例外が増えたら落ちる。
     const exceptionTotal = [...exceptions.values()].reduce((sum, n) => sum + n, 0);
     expect(exceptionTotal, `exceptions ${JSON.stringify(Object.fromEntries([...exceptions].sort()))}`).toBeLessThanOrEqual(
