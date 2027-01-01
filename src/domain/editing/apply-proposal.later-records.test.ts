@@ -524,6 +524,7 @@ describe('所属変更の引き継ぎ: 行き先が形を持つ末端', () => {
     const root = withNationD(project([0, 3500]), [0, 3600], {
       3600: { feature: broken.feature, vertices: broken.vertices.slice(0, 3) },
     });
+    const before = structuredClone(root);
     let thrown: unknown;
     try {
       reparent(root, ['P'], parentExisting(fid('D1')), 3200);
@@ -536,6 +537,8 @@ describe('所属変更の引き継ぎ: 行き先が形を持つ末端', () => {
     expect(refusal.featureName).toBe('leaf-D1');
     expect(refusal.at.year).toBe(3600);
     expect(refusal.stage).toBe('resolve');
+    // 断った後も、入力は断る前と変わっていない（深い複製と比べる）。
+    expect(root).toEqual(before);
     const { next } = reparent(withNationD(project([0, 3500]), [0, 3600]), ['P'], parentExisting(fid('D1')), 3200);
     expect(kindAt(next, 'D1', 3600)).toBe('aggregate');
     expect(issues(next)).toEqual([]);
@@ -874,6 +877,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
         ownSeries('C', [[0, c.feature, c.vertices, 3300]]),
       ],
     });
+    const before = structuredClone(root);
     let thrown: unknown;
     try {
       reparent(root, ['A'], parentExisting(fid('B')), 3200);
@@ -883,6 +887,8 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
     expect(thrown).toBeInstanceOf(AffiliationDirectDomainError);
     expect((thrown as AffiliationDirectDomainError).at.year).toBe(3300);
     expect(String((thrown as AffiliationDirectDomainError).featureId)).toBe('B');
+    // 断った後も、入力は断る前と変わっていない（深い複製と比べる）。
+    expect(root).toEqual(before);
   });
 
   /** B は 3200 年に州 X を持ち、3300 年に X が終わって末端（20..30 x 0..10）へ戻る。 */
@@ -1299,6 +1305,7 @@ describe('所属変更の確定は、後の年に行き先が移す地物の下�
     expect(r.status).toBe('proposal');
     if (r.status !== 'proposal') return;
     expect(r.proposal.targetIds).toEqual([fid(target)]);
+    const before = structuredClone(root);
     let thrown: unknown;
     try {
       applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, y(3200)), calendar);
@@ -1308,6 +1315,8 @@ describe('所属変更の確定は、後の年に行き先が移す地物の下�
     expect(thrown).toBeInstanceOf(AffiliationParentCycleError);
     const nameOf = (id: string): string => featuresAt(root, 3200).find((f) => f.id === fid(id))!.attributes.name;
     expect(thrown).toMatchObject({ targetName: nameOf(target), destinationName: nameOf('B'), at: y(3400) });
+    // 断った後も、入力は断る前と変わっていない（深い複製と比べる）。
+    expect(root).toEqual(before);
   });
 
   it('確定の年に名前が無く、輪になる年に名前がある行き先は id で言う（後の年の名前へ進まない）', () => {
@@ -1330,6 +1339,7 @@ describe('所属変更の確定は、後の年に行き先が移す地物の下�
     });
     expect(r.status).toBe('proposal');
     if (r.status !== 'proposal') return;
+    const before = structuredClone(root);
     let thrown: unknown;
     try {
       applyAffiliationProposal(root, toAffiliationEditProposal(r.proposal, y(3200)), calendar);
@@ -1338,6 +1348,8 @@ describe('所属変更の確定は、後の年に行き先が移す地物の下�
     }
     expect(thrown).toBeInstanceOf(AffiliationParentCycleError);
     expect(thrown).toMatchObject({ destinationName: 'B', at: y(3400) });
+    // 断った後も、入力は断る前と変わっていない（深い複製と比べる）。
+    expect(root).toEqual(before);
   });
 
   it('郡 X1 だけを移すなら、同じ形でも輪はできない', () => {
