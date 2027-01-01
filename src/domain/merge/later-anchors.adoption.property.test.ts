@@ -705,6 +705,12 @@ describe('合体（結合）: 存在しない期間の後に再び存在する�
     expect(violationsOf(seed, CARRY_ACROSS_ABSENCE.Carry, true)).toEqual([]);
   });
 
+  // 1708711: 別の国 t3 の直轄領が、国 R の直轄領と 1 つにまとまって新しい番号になり、150 年に終わる
+  // （FC_SEED_OFFSET +62 の反例）。元の番号は確定した記録に残らないが、土地は結果地物から外れる。
+  it.each([CARRY_ACROSS_ABSENCE.Stop, CARRY_ACROSS_ABSENCE.Carry])('まとめた別の国の直轄領が終わる年を言う（種 1708711、%s）', (carry) => {
+    expect(violationsOf(1708711, carry, true)).toEqual([]);
+  });
+
   // B1521: 末端地物 t5 は結果地物の中で 150 年に終わり、175 年に結果地物の中へ戻る。200 年に別の国へ移って
   // 250 年に終わり、300 年にまた現れる（FC_SEED_OFFSET +13 の反例）。300 年は合体による戻りではない。
   it('結果地物の中へ一度戻った末端地物の、その後の再登場は、戻りと言わない（種 1061315。B1521）', () => {

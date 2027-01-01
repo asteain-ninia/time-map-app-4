@@ -928,7 +928,7 @@ function existenceStep(
   return mergeIntervals(out, index.calendar);
 }
 
-function sameIntervals(a: readonly TimeInterval[], b: readonly TimeInterval[], calendar: Calendar): boolean {
+export function sameIntervals(a: readonly TimeInterval[], b: readonly TimeInterval[], calendar: Calendar): boolean {
   if (a.length !== b.length) return false;
   const same = (x: TimePoint | null, y: TimePoint | null): boolean =>
     x === null || y === null ? x === y : compare(x, y, calendar) === 0;
@@ -1001,6 +1001,8 @@ export function existenceIntervals(index: ExistenceIndex, featureId: FeatureId):
   const visit = (id: FeatureId): readonly TimeInterval[] => {
     const hit = memo.done.get(id);
     if (hit !== undefined) return hit;
+    // 途中の結果は捨てるので、もうたどらない。たどり続けると、答えを覚えないまま道の数だけ計算する。
+    if (cycle) return [];
     if (visiting.has(id)) {
       cycle = true;
       return [];

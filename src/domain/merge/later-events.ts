@@ -28,6 +28,7 @@ import {
   existenceIndexOf,
   existenceIntervals,
   existingChildIntervals,
+  sameIntervals,
   type ExistenceIndex,
 } from '../hierarchy/existence';
 import type { FeatureId } from '../ids';
@@ -260,42 +261,54 @@ function createOccupiedReader(
 ): (id: FeatureId) => readonly TimeInterval[] {
   const { calendar } = index;
   const known = new Map<FeatureId, readonly TimeInterval[]>();
-  // たどっている途中の地物と、その深さ。2 つの地物の上下は年によって入れ替わることがあるので、正しい
-  // 記録でも、たどっている途中の地物に戻る。その年ごとには輪にならないので、そこから先は数えなくてよい。
-  const walking = new Map<FeatureId, number>();
-  /** 打ち切った先の地物のうち、いちばん浅いものの深さ。 */
-  let cutAt = Infinity;
+  /** `id` から下へたどれる、まだ求めていない地物の区間をまとめて求め、`known` に入れる。 */
+  const solveBelow = (id: FeatureId): void => {
+    const current = new Map<FeatureId, readonly TimeInterval[]>();
+    const childrenOf = new Map<FeatureId, ReturnType<typeof existingChildIntervals>>();
+    const read = (featureId: FeatureId): readonly TimeInterval[] => known.get(featureId) ?? current.get(featureId) ?? [];
+    const step = (featureId: FeatureId): readonly TimeInterval[] => {
+      const asOneLand = (index.spansOf.get(featureId) ?? []).filter((s) => s.kind !== FEATURE_KIND.Aggregate).map((s) => s.interval);
+      const withChildren = (childrenOf.get(featureId) ?? []).flatMap(({ childId, interval }) => {
+        const counted = intersectIntervals([interval], read(childId), calendar);
+        const member = memberIn.get(childId);
+        if (member === undefined || (inside && !endingIds.has(childId))) return counted;
+        return (inside ? intersectIntervals : subtractIntervals)(counted, member, calendar);
+      });
+      return mergeIntervals(
+        [...asOneLand, ...intersectIntervals(mergeIntervals(withChildren, calendar), aggregateRecordIntervals(index, featureId), calendar)],
+        calendar,
+      );
+    };
+    let looped = false;
+    const visit = (featureId: FeatureId): void => {
+      if (known.has(featureId) || current.has(featureId)) return;
+      if (childrenOf.has(featureId)) {
+        looped = true;
+        return;
+      }
+      const children = existingChildIntervals(index, featureId);
+      childrenOf.set(featureId, children);
+      for (const { childId } of children) visit(childId);
+      current.set(featureId, step(featureId));
+    };
+    visit(id);
+    // 2 つの地物の上下は年によって入れ替わることがあるので、正しい記録でも、たどっている途中の地物に
+    // 戻る。そのときは、変わらなくなるまで繰り返す。地物ごとにたどり直すと、上位領域がいくつもある
+    // 地物を道の数だけ計算し、段が増えるごとに倍々に遅くなる。
+    for (let changed = looped; changed; ) {
+      changed = false;
+      for (const [featureId, before] of current) {
+        const next = step(featureId);
+        if (sameIntervals(next, before, calendar)) continue;
+        current.set(featureId, next);
+        changed = true;
+      }
+    }
+    for (const [featureId, intervals] of current) known.set(featureId, intervals);
+  };
   const occupied = (id: FeatureId): readonly TimeInterval[] => {
-    const done = known.get(id);
-    if (done !== undefined) return done;
-    const onPath = walking.get(id);
-    if (onPath !== undefined) {
-      cutAt = Math.min(cutAt, onPath);
-      return [];
-    }
-    const depth = walking.size;
-    const cutBefore = cutAt;
-    cutAt = Infinity;
-    walking.set(id, depth);
-    const asOneLand = (index.spansOf.get(id) ?? []).filter((s) => s.kind !== FEATURE_KIND.Aggregate).map((s) => s.interval);
-    const withChildren = existingChildIntervals(index, id).flatMap(({ childId, interval }) => {
-      const counted = intersectIntervals([interval], occupied(childId), calendar);
-      const member = memberIn.get(childId);
-      if (member === undefined || (inside && !endingIds.has(childId))) return counted;
-      return (inside ? intersectIntervals : subtractIntervals)(counted, member, calendar);
-    });
-    walking.delete(id);
-    const out = mergeIntervals(
-      [...asOneLand, ...intersectIntervals(mergeIntervals(withChildren, calendar), aggregateRecordIntervals(index, id), calendar)],
-      calendar,
-    );
-    // 自分より上の地物で打ち切った答えは、その地物からたどるときにだけ正しいので、覚えない。
-    if (cutAt >= depth) {
-      known.set(id, out);
-      cutAt = Infinity;
-    }
-    cutAt = Math.min(cutAt, cutBefore);
-    return out;
+    if (!known.has(id)) solveBelow(id);
+    return known.get(id) ?? [];
   };
   return occupied;
 }

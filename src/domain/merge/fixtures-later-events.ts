@@ -139,7 +139,9 @@ export function recordedLaterEvents(
         else if (finished.has(id) && !returns.has(id)) returns.set(id, year);
       }
       if (!preWas.byId.has(id) || pre.byId.has(id)) continue;
-      if (!(ending.has(id) ? wasRunning : inResult(id, postWas))) continue;
+      // 対象に選んだ別の国の直轄領は、結果地物の新しい番号の直轄領にまとまると、確定した記録に残らない。
+      const folded = !ending.has(id) && !postWas.byId.has(id) && isDirectDomainLeaf(preWas.byId.get(id)!) && resultLand(postWas) !== '';
+      if (!(ending.has(id) ? wasRunning : folded || inResult(id, postWas))) continue;
       if (!ending.has(id)) finished.add(id);
       const others = [...preWas.byId.values()].filter(
         (f) =>
@@ -149,7 +151,7 @@ export function recordedLaterEvents(
           !(ending.has(id) && isDirectDomainLeaf(f) && parentOf(f) === id),
       );
       const leaves = others.some((f) => !inResult(String(f.id), post));
-      if (leaves || (ending.has(id) && landChanged && ownLand(id, preWas) !== '')) event.ended.push(id);
+      if (leaves || ((ending.has(id) || folded) && landChanged && ownLand(id, preWas) !== '')) event.ended.push(id);
     }
     // B559: 予告と同じ区間計算はせず、確定した前後の地物を直接比較する。
     // 主体自身・直轄領・主体の終了や戻りだけで変わった所属は、別の予告が言う。
