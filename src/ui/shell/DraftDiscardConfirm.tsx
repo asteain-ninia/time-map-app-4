@@ -86,6 +86,8 @@ export interface DraftDiscardConfirmProps {
   readonly vertexCount: number;
   /** 形を確定した後に失うものの文（`DRAFT_DISCARD_STRINGS.held`）。点を打っている間は渡さない。 */
   readonly held?: string | undefined;
+  /** この確認自身が Escape を受ける場合。通常の道具の確認は道具が受ける。 */
+  readonly handlesEscape?: boolean;
   readonly onKeep: () => void;
   readonly onDiscard: () => void;
 }
@@ -117,7 +119,7 @@ export function DraftDiscardConfirm(props: DraftDiscardConfirmProps): JSX.Elemen
         ref={dialogRef}
         onKeyDown={(e) => {
           // Escape はツールが受ける。確認を出した理由で答えが変わるため（{@link DISCARD_REASON}）。
-          if (e.key !== 'Escape') onKeyDown(e);
+          if (props.handlesEscape === true || e.key !== 'Escape') onKeyDown(e);
         }}
       >
         <h3 className="draft-discard-dialog__title" id={titleId}>

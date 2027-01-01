@@ -687,6 +687,8 @@ export function ReparentToolController<S>(
 
       {optionsChoice !== null && (
         <ReparentOptionsDialog
+          historyStore={store}
+          historyTargets={reparent.targetIds}
           at={anchorTime()}
           {...(onModalChange ? { onModalChange } : {})}
           {...(props.parentAbsenceNotice ? { parentAbsenceNotice: props.parentAbsenceNotice } : {})}

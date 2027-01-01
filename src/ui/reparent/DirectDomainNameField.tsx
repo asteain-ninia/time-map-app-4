@@ -3,7 +3,7 @@
 // 移動先が 1 枚の面のときに出す（`previewDirectDomain` が null でないとき）。確定すると、
 // その面が集約地物と直轄領になるためである。空欄なら、既定の名前を使う。
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import type { FeatureId } from '../../domain/ids';
@@ -32,12 +32,16 @@ export function directDomainPreviewLine(preview: DirectDomainPreview, typed: str
 export function useDirectDomainName(
   preview: DirectDomainPreview | null,
   carried?: { readonly ownerId: FeatureId | undefined; readonly value: string | undefined },
-): readonly [string, (value: string) => void] {
+): readonly [string, (value: string) => void, { readonly modified: boolean; readonly revision: string }] {
   const [typed, setTyped] = useState<{ readonly ownerId: FeatureId; readonly value: string } | null>(
     carried?.ownerId === undefined || carried.value === undefined
       ? null
       : { ownerId: carried.ownerId, value: carried.value },
   );
+  // 移動先を選び直して欄が隠れても、前の移動先へ戻したときに復元する入力は残っている。
+  const initial = useRef(typed).current;
+  const initialValue = initial?.ownerId === typed?.ownerId ? initial?.value ?? '' : '';
+  const input = { modified: (typed?.value ?? '') !== initialValue, revision: JSON.stringify(typed) };
   const ownerId = preview?.ownerId;
   const value = ownerId !== undefined && typed?.ownerId === ownerId ? typed.value : '';
   const setValue = useCallback(
@@ -46,7 +50,7 @@ export function useDirectDomainName(
     },
     [ownerId],
   );
-  return [value, setValue];
+  return [value, setValue, input];
 }
 
 /** 欄に入れた名前を確定へ渡す形（空なら渡さない。確定は既定の名前を使う）。 */

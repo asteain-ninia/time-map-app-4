@@ -437,7 +437,7 @@ export function MergeToolController<S>(props: MergeToolControllerProps<S>): JSX.
 
       {/* 上位領域とプロパティを選ぶダイアログ。［結合を実行］で確定する。 */}
       {merge.flow === MERGE_FLOW.Choosing && (
-        <ChoosingDialog merge={merge} at={anchorTime()} notices={props} />
+        <ChoosingDialog merge={merge} at={anchorTime()} notices={props} historyStore={store} />
       )}
 
       {/* 案内と断りはオプションバーに出す。ここは E2E が読むための写しで、画面には出ない。 */}
@@ -467,10 +467,12 @@ function ChoosingDialog({
   merge,
   at,
   notices,
+  historyStore,
 }: {
   readonly merge: UseMergeTool;
   readonly at: TimePoint;
   readonly notices: MergeDialogNotices;
+  readonly historyStore: object;
 }): JSX.Element {
   const { targetIds, confirmWith } = merge;
   const { absenceCrossingNotice, endWithChildrenNotice, laterNotice, emptiedNotice, directDomainPreview, parentAbsenceNotice } = notices;
@@ -506,6 +508,8 @@ function ChoosingDialog({
   );
   return (
     <MergeOptionsDialog
+      historyStore={historyStore}
+      historyTargets={targetIds}
       at={at}
       parentCandidates={merge.parentCandidates}
       propertyCandidates={merge.propertyCandidates}

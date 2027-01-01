@@ -342,6 +342,11 @@ export const OPTION_BAR_STRINGS = {
  * Escape なら捨てる）。
  */
 export const DRAFT_DISCARD_STRINGS = {
+  /** 履歴によって道具の対象が無くなるとき、失われる内容の名前。 */
+  historyCut: '分ける形',
+  historyDrill: 'くり抜く形',
+  historyMerge: '結合の選択',
+  historyReparent: '所属変更の選択',
   title: '未確定の変更を破棄しますか',
   /**
    * 本文。`n` は未確定の頂点の数で、0 のときは頂点の話をしない。`held` があれば、頂点の数の
