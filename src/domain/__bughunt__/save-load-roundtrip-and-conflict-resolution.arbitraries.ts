@@ -6,7 +6,7 @@
 // vitest はファイル単位でしか並列に分配しないので、1 本に詰めると全件の待ち時間がその 1 本で決まる。
 // ここには各ファイルが共有する生成器・補助だけを置く。
 
-import { fcSeed } from '../../test-setup';
+import { FAST_CHECK_SEED_OFFSET, fcSeed } from '../../test-setup';
 import fc from 'fast-check';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import { createAnchorEntry, changeStart, deleteAnchor, setEnd, applyPastEdit, normalizeSeries, validateSeries, type AnchorSeries, type AnchorEntry } from '../anchor-series';
@@ -1575,6 +1575,33 @@ export function corruptThenRepairStep(
   tag: CorruptionTag,
   pick: number,
 ): DomainProject | null {
+  // 前提は、壊す前が読み込み可能な形であること。構造編集が輪の入れ子を崩した形
+  // （穴が外周からはみ出す等）は画面の編集では確定前に止められるが、ここの操作列は
+  // その止め方を通らない。そんな形をさらに壊すと、壊した行が輪の行を隠し、直す途中で
+  // 輪の行が再び出て収束しない（種36019）。読み込みを妨げている行が輪の行と
+  // 頂点の食い違いだけなら、その回を飛ばす。食い違いだけの形は、今まで
+  // 壊して直すところまで進んで通っていたので、今までどおり進む。輪の行と食い違いの
+  // 両方がある形は飛ばす。それ以外の行が妨げている形は前提の崩れ方が別なので、
+  // 飛ばさずに例外にして、種と行の種類が分かる形で知らせる。
+  const beforeReport = checkConsistency(project, CAL);
+  if (!loadReadyReport(beforeReport)) {
+    const blocking = beforeReport.inconsistencies.filter((i) => !keepableEmptyAggregate(i));
+    const hasRingRow = blocking.some((i) => i.kind === INCONSISTENCY.RingHierarchyInvalid);
+    const hasOtherRow = blocking.some(
+      (i) =>
+        i.kind !== INCONSISTENCY.RingHierarchyInvalid &&
+        i.kind !== INCONSISTENCY.VertexCoordinateDivergence,
+    );
+    if (hasRingRow && !hasOtherRow) return null;
+    if (!hasOtherRow) {
+      // 食い違いだけの形。今までどおり進む。
+    } else throw new Error(
+      `[stateful] project was not load-ready before corruption "${tag}" ` +
+        `(pick=${pick}, FC_SEED_OFFSET=${FAST_CHECK_SEED_OFFSET}): blocking rows=[${blocking
+          .map((i) => `${i.kind}/${i.detail ?? ''} features=[${i.featureIds.join(',')}]`)
+          .join(', ')}]`,
+    );
+  }
   const inj = corrupt(project, tag, pick);
   if (inj === null) return null;
   const report = checkConsistency(inj.project, CAL);
