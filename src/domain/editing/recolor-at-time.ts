@@ -69,13 +69,13 @@ export function rewriteFeatureColorsAtTime(
       return sequential;
     }
   }
-  const locate = createHistoryLocator(histories, anchorTime, calendar);
+  const positions = historyPositions(histories);
   const present = colorPresence(histories, calendar);
   let next: FeatureHistory[] | null = null;
   // 国の色が変わる期間だけを覚え、直轄領に同じ色を書く。
   const changedParents = new Map<FeatureId, ColorInfo>();
   for (const { featureId, color } of writes) {
-    const index = locate(featureId);
+    const index = positions.get(featureId);
     if (index === undefined) continue;
     const history = (next ?? histories)[index];
     if (history === undefined) continue;
@@ -289,11 +289,11 @@ export function colorWriteSpans(
   calendar: Calendar,
   intoLaterAnchors: ReadonlySet<FeatureId> = NO_FEATURES,
 ): ReadonlyMap<FeatureId, readonly ColorWriteSpan[]> {
-  const locate = createHistoryLocator(histories, anchorTime, calendar);
+  const positions = historyPositions(histories);
   const present = colorPresence(histories, calendar);
   const out = new Map<FeatureId, readonly ColorWriteSpan[]>();
   for (const featureId of featureIds) {
-    const index = locate(featureId);
+    const index = positions.get(featureId);
     const entries = index === undefined ? undefined : histories[index]?.series.entries;
     if (entries === undefined) continue;
     const at = recordInSeriesAt({ entries }, featureId, anchorTime, calendar);
@@ -315,21 +315,10 @@ export function colorWriteSpans(
   return out;
 }
 
-/**
- * `featureId` の系列の位置を引く表。系列を調べるのは 1 度だけ。`anchorTime` に無ければ
- * undefined。
- */
-function createHistoryLocator(
-  histories: readonly FeatureHistory[],
-  anchorTime: TimePoint,
-  calendar: Calendar,
-): (featureId: FeatureId) => number | undefined {
-  const owned = new Map(histories.map((h, i) => [h.featureId, i] as const));
-  return (featureId) => {
-    const i = owned.get(featureId);
-    if (i === undefined) return undefined;
-    return recordInSeriesAt(histories[i]!.series, featureId, anchorTime, calendar) === undefined ? undefined : i;
-  };
+function historyPositions(histories: readonly FeatureHistory[]): ReadonlyMap<FeatureId, number> {
+  const positions = new Map<FeatureId, number>();
+  histories.forEach((history, i) => positions.set(history.featureId, i));
+  return positions;
 }
 
 /** 1 つの系列の、`featureId` の色を `anchorTime` から書き換えたもの。純粋。 */
