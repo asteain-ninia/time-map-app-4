@@ -3,7 +3,7 @@
 // 背景の層がポインターの入力を全部受け、後ろの地図とツールを操作させない。画面はその上にあり、
 // フォーカスも外へ出ない。Esc でキャンセルする。選んだ内容は `useConflictResolution` が持つ。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { keepFocusOnBackdropPress, useKeepFocusInModal, useModalKeydown } from '../a11y/index';
 import { createGeoParams } from '../../domain/geo/geo-params';
@@ -26,7 +26,8 @@ import { ImpactConfirmDialog } from '../shell/ImpactConfirmDialog';
 import { processProgressText } from '../shell/process-progress';
 import { MinimapPreview } from './MinimapPreview';
 import { ThinOverlapNote } from './ThinOverlapNote';
-import { ROW_STATE, type ResolutionDrafts } from './model';
+import type { ThinOverlapView } from './thin-overlap';
+import { ROW_STATE, type ResolutionDrafts, type RowState } from './model';
 import {
   ACTION_STRINGS,
   CONFLICT_ROW_TEXT,
@@ -148,12 +149,22 @@ export function ConflictResolutionModal<S>(
   // 開いたときと、押したボタンが消えたときに、フォーカスを画面へ移す。
   useKeepFocusInModal(dialogRef);
 
+  // 一覧を入れ替えた時だけ、各行が参照する重なりと色の読み口を更新する。
+  const conflictById = useMemo(() => new Map(conflicts.map((c) => [c.id, c])), [conflicts]);
+  const lookupColor = useMemo(() => colorFor === undefined
+    ? undefined
+    : (conflict: Conflict, featureId: FeatureId) => colorFor(conflict, featureId, trialState),
+    [colorFor, trialState],
+  );
   const focusedConflict = conflicts.find((c) => c.id === focusedId) ?? null;
   const focusedShapes = useMemo(
     () => focusedConflict === null ? null : shapesFor(focusedConflict, trialState),
     [focusedConflict, trialState, shapesFor],
   );
-  const focusedTags = focusedConflict === null ? undefined : tagsFor(focusedConflict, colorFor, trialState);
+  const focusedTags = useMemo(
+    () => focusedConflict === null ? undefined : tagsFor(focusedConflict, lookupColor),
+    [focusedConflict, lookupColor],
+  );
   const hasFocusedTags = focusedTags !== undefined;
   // 見えない細さの重なりなら、その説明。選んでいる 1 件だけを測る。
   const { mapSettings, drawnFeatureId } = props;
@@ -283,92 +294,24 @@ export function ConflictResolutionModal<S>(
               </span>
             </div>
             <ul className="conflict-list__rows" data-testid="conflict-rows">
-              {listVM.rows.map((row) => {
-                const conflict = conflicts.find((c) => c.id === row.conflictId)!;
-                const isFocused = row.conflictId === focusedId;
-                const colorA = colorFor?.(conflict, conflict.a.featureId, trialState);
-                const colorB = colorFor?.(conflict, conflict.b.featureId, trialState);
-                const tags = tagsFor(conflict, colorFor, trialState);
-                return (
-                  <li
-                    key={row.conflictId}
-                    className={
-                      'conflict-row' +
-                      (isFocused ? ' conflict-row--focused' : '') +
-                      (row.state === ROW_STATE.Resolved
-                        ? ' conflict-row--resolved'
-                        : ' conflict-row--unresolved')
-                    }
-                    data-testid={`conflict-row-${row.conflictId}`}
-                    data-state={row.state}
-                  >
-                    <button
-                      type="button"
-                      className="conflict-row__select"
-                      data-testid={`conflict-row-select-${row.conflictId}`}
-                      aria-pressed={isFocused}
-                      onClick={() => setFocusedId(row.conflictId)}
-                    >
-                      <span className="conflict-row__time">{row.timeLabel}</span>
-                      <span className="conflict-row__features" data-testid="conflict-row-features">
-                        {/* 色見本。地図で塗られている色で 2 件を見分ける。 */}
-                        {/* 1 つの地物を 1 つの塊にし、「／」の所で折り返す。塊の中で折ると、
-                           名前が途中で切れる。 */}
-                        <span className="conflict-participant">
-                          <ParticipantSwatch color={colorA} />
-                          <ParticipantTag tag={tags?.a} />
-                          {row.featureNames[0]}
-                        </span>
-                        {CONFLICT_ROW_TEXT.participantSeparator}{' '}
-                        <span className="conflict-participant">
-                          <ParticipantSwatch color={colorB} />
-                          <ParticipantTag tag={tags?.b} />
-                          {row.featureNames[1]}
-                        </span>
-                      </span>
-                      <span className="conflict-row__kind">{row.kindLabel}</span>
-                      <span className="conflict-row__state">
-                        {row.state === ROW_STATE.Resolved
-                          ? CONFLICT_STRINGS.stateResolved
-                          : CONFLICT_STRINGS.stateUnresolved}
-                      </span>
-                    </button>
-
-                    {/* どちらを残すか。 */}
-                    <fieldset className="conflict-row__policy" disabled={busy}>
-                      <legend>{POLICY_STRINGS.prompt}</legend>
-                      {/* 案が、利用者が自分で選んだ残し方から残す地物を変えた行。 */}
-                      {resolution.suggestedChanges.has(row.conflictId) && (
-                        <p className="conflict-row__changed" data-testid="conflict-row-changed">
-                          {CONFLICT_ROW_TEXT.changedFromOwnChoice}
-                        </p>
-                      )}
-                      <PolicyChoice
-                        conflict={conflict}
-                        colorOf={(fid) => colorFor?.(conflict, fid, trialState)}
-                        tags={tags}
-                        priorityFeatureId={drafts.get(row.conflictId)}
-                        onChoose={(fid) =>
-                          resolution.choosePriority(row.conflictId, fid)
-                        }
-                      />
-                      <p className="conflict-row__adjust-note">
-                        {props.repair === true ? POLICY_STRINGS.adjustNoteRepair : POLICY_STRINGS.adjustNote}
-                      </p>
-                    </fieldset>
-                    {/* 小さい地図で見えない細さの重なりなら、場所と細さの説明。選んでいる行にだけ出す。 */}
-                    {isFocused && thinView !== null && (
-                      <ThinOverlapNote
-                        view={thinView}
-                        conflictId={row.conflictId}
-                        names={row.featureNames}
-                        colors={[colorA, colorB]}
-                        tags={tags}
-                      />
-                    )}
-                  </li>
-                );
-              })}
+              {listVM.rows.map((row) => (
+                <ConflictRow
+                  key={row.conflictId}
+                  conflict={conflictById.get(row.conflictId)!}
+                  timeLabel={row.timeLabel}
+                  kindLabel={row.kindLabel}
+                  state={row.state}
+                  isFocused={row.conflictId === focusedId}
+                  thinView={row.conflictId === focusedId ? thinView : null}
+                  lookupColor={lookupColor}
+                  priorityFeatureId={drafts.get(row.conflictId)}
+                  suggestedChange={resolution.suggestedChanges.has(row.conflictId)}
+                  repair={props.repair === true}
+                  busy={busy}
+                  onFocus={setFocusedId}
+                  onChoose={resolution.choosePriority}
+                />
+              ))}
             </ul>
           </section>
 
@@ -461,6 +404,106 @@ export function ConflictResolutionModal<S>(
   );
 }
 
+/** 1 件だけ選び直したとき、無関係な行の色・文・ラジオボタンを作り直さない。 */
+const ConflictRow = memo(function ConflictRow(props: {
+  readonly conflict: Conflict;
+  readonly timeLabel: string;
+  readonly kindLabel: string;
+  readonly state: RowState;
+  readonly isFocused: boolean;
+  readonly thinView: ThinOverlapView | null;
+  readonly lookupColor: ConflictColorLookup | undefined;
+  readonly priorityFeatureId: FeatureId | undefined;
+  readonly suggestedChange: boolean;
+  readonly repair: boolean;
+  readonly busy: boolean;
+  readonly onFocus: (id: string) => void;
+  readonly onChoose: (id: string, featureId: FeatureId) => void;
+}): JSX.Element {
+  const { conflict, timeLabel, kindLabel, state, isFocused, thinView, lookupColor,
+    priorityFeatureId, suggestedChange, repair, busy, onFocus, onChoose } = props;
+  const names = [conflict.a.displayName, conflict.b.displayName] as const;
+  const colorA = lookupColor?.(conflict, conflict.a.featureId);
+  const colorB = lookupColor?.(conflict, conflict.b.featureId);
+  const tags = participantTags(names, lookupColor === undefined ? undefined : [colorA, colorB]);
+  return (
+    <li
+      className={
+        'conflict-row' +
+        (isFocused ? ' conflict-row--focused' : '') +
+        (state === ROW_STATE.Resolved
+          ? ' conflict-row--resolved'
+          : ' conflict-row--unresolved')
+      }
+      data-testid={`conflict-row-${conflict.id}`}
+      data-state={state}
+    >
+      <button
+        type="button"
+        className="conflict-row__select"
+        data-testid={`conflict-row-select-${conflict.id}`}
+        aria-pressed={isFocused}
+        onClick={() => onFocus(conflict.id)}
+      >
+        <span className="conflict-row__time">{timeLabel}</span>
+        <span className="conflict-row__features" data-testid="conflict-row-features">
+          {/* 色見本。地図で塗られている色で 2 件を見分ける。 */}
+          {/* 1 つの地物を 1 つの塊にし、「／」の所で折り返す。塊の中で折ると、
+             名前が途中で切れる。 */}
+          <span className="conflict-participant">
+            <ParticipantSwatch color={colorA} />
+            <ParticipantTag tag={tags?.a} />
+            {names[0]}
+          </span>
+          {CONFLICT_ROW_TEXT.participantSeparator}{' '}
+          <span className="conflict-participant">
+            <ParticipantSwatch color={colorB} />
+            <ParticipantTag tag={tags?.b} />
+            {names[1]}
+          </span>
+        </span>
+        <span className="conflict-row__kind">{kindLabel}</span>
+        <span className="conflict-row__state">
+          {state === ROW_STATE.Resolved
+            ? CONFLICT_STRINGS.stateResolved
+            : CONFLICT_STRINGS.stateUnresolved}
+        </span>
+      </button>
+
+      {/* どちらを残すか。 */}
+      <fieldset className="conflict-row__policy" disabled={busy}>
+        <legend>{POLICY_STRINGS.prompt}</legend>
+        {/* 案が、利用者が自分で選んだ残し方から残す地物を変えた行。 */}
+        {suggestedChange && (
+          <p className="conflict-row__changed" data-testid="conflict-row-changed">
+            {CONFLICT_ROW_TEXT.changedFromOwnChoice}
+          </p>
+        )}
+        <PolicyChoice
+          conflict={conflict}
+          colors={[colorA, colorB]}
+          tags={tags}
+          priorityFeatureId={priorityFeatureId}
+          onChoose={(fid) => onChoose(conflict.id, fid)}
+        />
+        <p className="conflict-row__adjust-note">
+          {repair ? POLICY_STRINGS.adjustNoteRepair : POLICY_STRINGS.adjustNote}
+        </p>
+      </fieldset>
+      {/* 小さい地図で見えない細さの重なりなら、場所と細さの説明。選んでいる行にだけ出す。 */}
+      {isFocused && thinView !== null && (
+        <ThinOverlapNote
+          view={thinView}
+          conflictId={conflict.id}
+          names={names}
+          colors={[colorA, colorB]}
+          tags={tags}
+        />
+      )}
+    </li>
+  );
+});
+
 /** 案内の文で行を呼ぶ名前（「地物／地物」）。行に出ている 2 件の呼び名と同じ。 */
 function rowNameOf(conflict: Conflict): string {
   return ACTION_STRINGS.retryRowName(conflict.a.displayName, conflict.b.displayName);
@@ -494,16 +537,17 @@ function ParticipantTag(props: { readonly tag: string | undefined }): JSX.Elemen
  * その重なりの 2 件に付ける番号札（付けないなら undefined）。行・残す地物を選ぶ欄・小さい地図・
  * 細い重なりの図が同じ札を出すよう、どれもここから引く。付けるかは `participantTags` が決める。
  */
-function tagsFor<S>(
+type ConflictColorLookup = (conflict: Conflict, featureId: FeatureId) => string | undefined;
+
+function tagsFor(
   conflict: Conflict,
-  colorFor: ConflictResolutionModalProps<S>['colorFor'],
-  trialState: S,
+  colorFor: ConflictColorLookup | undefined,
 ): ParticipantTags | undefined {
   return participantTags(
     [conflict.a.displayName, conflict.b.displayName],
     colorFor === undefined
       ? undefined
-      : [colorFor(conflict, conflict.a.featureId, trialState), colorFor(conflict, conflict.b.featureId, trialState)],
+      : [colorFor(conflict, conflict.a.featureId), colorFor(conflict, conflict.b.featureId)],
   );
 }
 
@@ -530,13 +574,13 @@ function LegendItem(props: {
 /** 1 つの重なりの、残す側を選ぶ 2 つのラジオボタン。 */
 function PolicyChoice(props: {
   readonly conflict: Conflict;
-  readonly colorOf: (featureId: FeatureId) => string | undefined;
+  readonly colors: readonly [string | undefined, string | undefined];
   /** 番号札。見分けられないときだけ。 */
   readonly tags: ParticipantTags | undefined;
   readonly priorityFeatureId: FeatureId | undefined;
   readonly onChoose: (priorityFeatureId: FeatureId) => void;
 }): JSX.Element {
-  const { conflict, colorOf, tags, priorityFeatureId, onChoose } = props;
+  const { conflict, colors, tags, priorityFeatureId, onChoose } = props;
   const name = `policy-${conflict.id}`;
   return (
     <div className="policy-choice">
@@ -549,7 +593,7 @@ function PolicyChoice(props: {
             checked={priorityFeatureId === p.featureId}
             onChange={() => onChoose(p.featureId)}
           />
-          {POLICY_STRINGS.priorityPrefix}: <ParticipantSwatch color={colorOf(p.featureId)} />
+          {POLICY_STRINGS.priorityPrefix}: <ParticipantSwatch color={colors[i]} />
           <ParticipantTag tag={i === 0 ? tags?.a : tags?.b} />
           {p.displayName}
         </label>
