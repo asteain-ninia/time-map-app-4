@@ -1,7 +1,4 @@
-// U19 feature-layer tests (FR-17 / FR-21 / FR-71 / FR-86, NFR 5.1 / 5.2).
-// Pure primitive-building: existence/即時更新, hole透過/飛び地独立, derived aggregate
-// shape (single source), per-type label visibility, constant on-screen size, view
-// clipping + LOD, and purity. No Canvas — we inspect the中間表現 (教訓 5.41).
+// No Canvas — we inspect the中間表現.
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -66,8 +63,6 @@ function labels(prims: readonly { kind: string }[]): LabelPrimitive[] {
   return prims.filter((p): p is LabelPrimitive => p.kind === 'label');
 }
 
-// --- 受け入れ基準 1: existence + 即時更新 -------------------------------------
-
 describe('受け入れ基準 1: selected-time drawing + immediate update (FR-71)', () => {
   it('draws every supplied (existing) feature; absent features never appear', () => {
     const features: EvaluatedFeature[] = [
@@ -85,7 +80,6 @@ describe('受け入れ基準 1: selected-time drawing + immediate update (FR-71)
       },
     ];
     const prims = buildFeaturePrimitives(features, opts());
-    // p1 + l1 drawn; a feature with id 'gone' was never in the list ⇒ never drawn.
     expect(points(prims).length).toBe(1);
     expect(prims.some((p) => p.kind === 'line')).toBe(true);
   });
@@ -114,8 +108,6 @@ describe('受け入れ基準 1: selected-time drawing + immediate update (FR-71)
     expect(s0.pieces[0]![0]).not.toEqual(s1.pieces[0]![0]);
   });
 });
-
-// --- 受け入れ基準 2: hole透過 / 飛び地独立 (FR-21) ---------------------------
 
 function squareRing(lon: number, lat: number, r: number) {
   return [
@@ -183,14 +175,12 @@ describe('受け入れ基準 2: hole透過 + 飛び地独立 (FR-21)', () => {
     };
     const normal = shapes(buildFeaturePrimitives([base], opts()))[0]!;
     const sel = shapes(buildFeaturePrimitives([{ ...base, selected: true }], opts()))[0]!;
-    // Same pieces / same ring counts; only fill color differs.
     expect(sel.pieces.map((p) => p.length)).toEqual(normal.pieces.map((p) => p.length));
     expect(normal.fill).toBe(STYLE.fill);
     expect(sel.fill).toBe(STYLE.selectedColor);
   });
 
   it('nested enclave (hole-then-territory) is kept as its own piece (交互規則)', () => {
-    // piece0 = outer+hole; piece1 = enclave sitting inside that hole.
     const area: EvaluatedArea = {
       kind: 'area',
       id: 'a',
@@ -204,11 +194,8 @@ describe('受け入れ基準 2: hole透過 + 飛び地独立 (FR-21)', () => {
   });
 });
 
-// --- 受け入れ基準 3: aggregate derived shape, single source (教訓 5.29/5.1) ---
-
 describe('受け入れ基準 3: aggregate derived shape (single resolution, 教訓 5.29/5.1)', () => {
   it('draws all pieces of a multi-piece derived union (片落とししない, 教訓 5.1)', () => {
-    // U08 resolved an aggregate to TWO disjoint pieces; both must be drawn.
     const derived: GeoMultiPolygon = [[squareRing(-30, 0, 3)], [squareRing(30, 0, 3)]];
     const agg: EvaluatedArea = {
       kind: 'area',
@@ -259,7 +246,7 @@ describe('受け入れ基準 3: aggregate derived shape (single resolution, 教�
   });
 });
 
-// B595: 点と線の名前は地物の色で縁取りなしだったので、海や同じ色の国の上では見えなかった。
+// 点と線の名前も地物の色で縁取りなしだと、海や同じ色の国の上で見えない。
 describe('B595: 面・線・点の名前は、同じ文字の色と縁取りで書く', () => {
   const point: EvaluatedFeature = {
     kind: 'point', id: 'p', at: { lon: 0, lat: 0 }, style: STYLE, label: 'ミナ市', selected: false,
@@ -491,8 +478,6 @@ describe('B327: 選んだ地物の名前と重なる上位領域・下位領域�
   });
 });
 
-// --- 受け入れ基準 4: per-type label visibility + constant size (FR-86/FR-17) --
-
 describe('受け入れ基準 4: point label min-zoom boundary (FR-86)', () => {
   const th = { ...DEFAULT_LABEL_THRESHOLDS, pointMinZoom: 5 };
   it('hides below, shows at/above (境界含む)', () => {
@@ -534,7 +519,6 @@ describe('受け入れ基準 4: line label visible-length boundary (FR-86)', () 
 
 describe('受け入れ基準 4: area-ring occupancy, per ring (FR-86 リング単位)', () => {
   it('labels only rings whose occupancy passes the threshold', () => {
-    // Big outer (passes) + tiny enclave (fails) at the same feature.
     const big = squareRing(-30, 0, 12); // 24°×24° = 576 deg²
     const tiny = squareRing(40, 0, 0.2); // 0.4° square, negligible
     const area: EvaluatedArea = {
@@ -547,7 +531,6 @@ describe('受け入れ基準 4: area-ring occupancy, per ring (FR-86 リング�
     };
     const camOut: Camera = { centerLon: 0, centerLat: 0, zoom: 5 };
     const prims = buildFeaturePrimitives([area], opts({ camera: camOut }));
-    // exactly one ring (the big one) passes ⇒ one label.
     expect(labels(prims).length).toBe(1);
   });
 
@@ -602,8 +585,6 @@ describe('受け入れ基準 4 / FR-17: constant on-screen size across zoom', ()
   });
 });
 
-// --- 受け入れ基準 5: clipping + LOD --------------------------------------------
-
 describe('受け入れ基準 5: view clipping drops off-screen features', () => {
   it('clip ON removes a feature outside the viewport; clip OFF keeps it', () => {
     const onScreen: EvaluatedFeature = {
@@ -630,7 +611,6 @@ describe('受け入れ基準 5: view clipping drops off-screen features', () => 
 
   it('viewportWorldRect reflects the camera span', () => {
     const r = viewportWorldRect(CAM, VP);
-    // 800px / 10 = 80° wide ⇒ ±40°.
     expect(r.minLon).toBeCloseTo(-40, 5);
     expect(r.maxLon).toBeCloseTo(40, 5);
   });
@@ -652,14 +632,9 @@ describe('受け入れ基準 5: view clipping drops off-screen features', () => 
   });
 
   it('memoizes shapeRect / pointsRect per geometry reference without losing correctness (bughunt3 #low)', () => {
-    // The bounding rect is recomputed from coordinates on EVERY visibility check
-    // (every frame, every feature). The fix caches it keyed by the immutable
-    // geometry reference. This pins BOTH halves of that contract:
-    //  (1) CORRECTNESS — the cached value equals a fresh full computation, AND
-    //  (2) REFERENCE-KEYED CACHE — the SAME array reference returns the identical
-    //      result object (cache hit, no recompute) while a structurally-equal but
-    //      DIFFERENT reference yields an equal-but-distinct object (cache miss,
-    //      i.e. caching never serves a stale rect after the domain rebuilds it).
+    // Cache the bounding rect by the immutable geometry reference: the same reference
+    // returns the identical object, a different reference an equal-but-distinct one,
+    // so a rebuilt geometry never serves a stale rect.
     const shape: GeoMultiPolygon = [
       [
         [
@@ -675,7 +650,7 @@ describe('受け入れ基準 5: view clipping drops off-screen features', () => 
           { lon: 5, lat: 5 },
         ],
       ],
-      // A second disjoint piece that DOES widen the bbox (片落とし禁止 教訓 5.1).
+      // A second disjoint piece that DOES widen the bbox.
       [
         [
           { lon: 40, lat: 30 },
@@ -687,15 +662,12 @@ describe('受け入れ基準 5: view clipping drops off-screen features', () => 
     const expected = { minLon: -10, maxLon: 50, minLat: -5, maxLat: 35 };
     const first = shapeRect(shape);
     expect(first).toEqual(expected);
-    // Same reference ⇒ exact same object back (proves it was cached, not recomputed).
     expect(shapeRect(shape)).toBe(first);
-    // Structurally identical but a NEW reference ⇒ recomputed (equal, not same).
     const cloned: GeoMultiPolygon = shape.map((piece) => piece.map((ring) => ring.map((c) => ({ ...c }))));
     const cloneRect = shapeRect(cloned);
     expect(cloneRect).toEqual(expected);
     expect(cloneRect).not.toBe(first);
 
-    // Same contract for the line-vertex bounding rect.
     const pts = [
       { lon: 3, lat: 7 },
       { lon: -2, lat: 1 },
@@ -706,17 +678,15 @@ describe('受け入れ基準 5: view clipping drops off-screen features', () => 
     expect(pointsRect(pts)).toBe(pr);
     expect(pointsRect([...pts])).not.toBe(pr);
 
-    // Empty geometry caches `undefined` (教訓 5.18 absence, not a crash) — the
-    // sentinel `.has` path must treat undefined as a real cached result.
+    // Empty geometry caches `undefined`; the sentinel `.has` path must treat it as a real result.
     const empty: GeoMultiPolygon = [];
     expect(shapeRect(empty)).toBeUndefined();
     expect(pointsRect([])).toBeUndefined();
   });
 
   it('keeps a feature whose ±360° replica is on screen after panning past one turn (Codex high #1)', () => {
-    // Pan east past a whole world period: centerLon 360 ⇒ view span ~[320, 400].
-    // A feature at lon=0 is NOT in [320,400] raw, but its +360° replica (lon=360)
-    // IS — and the renderer draws that replica. Period-aware clipping must KEEP it.
+    // centerLon 360 ⇒ view span ~[320, 400]. A feature at lon=0 is outside that span raw,
+    // but its +360° replica is drawn, so period-aware clipping must keep it.
     const panned: Camera = { centerLon: 360, centerLat: 0, zoom: 10 };
     const view = viewportWorldRect(panned, VP);
     const atZero = {
@@ -728,18 +698,15 @@ describe('受け入れ基準 5: view clipping drops off-screen features', () => 
       selected: false,
     };
     expect(featureIntersectsViewport(atZero, view)).toBe(true);
-    // And it survives the full build pipeline (clip ON) so it actually draws.
     const prims = buildFeaturePrimitives([atZero], opts({ camera: panned }));
     expect(points(prims).length).toBe(1);
-    // A feature with no visible replica (lon=180, half a turn from any edge) is dropped.
     const atFar = { ...atZero, id: 'far', at: { lon: 180, lat: 0 } };
     expect(featureIntersectsViewport(atFar, view)).toBe(false);
   });
 
   it('keeps an edge-straddling point whose radius pokes into view (Codex medium #4)', () => {
-    // A point a few px outside the bare viewport span but within pointRadiusPx of
-    // the edge is still partly visible ⇒ must NOT be clipped (inflated clip rect).
-    // View is ±40°; place the point just past the edge by less than radius/zoom.
+    // A point just outside the bare viewport span but within pointRadiusPx of the edge
+    // is still partly visible, so the inflated clip rect must not clip it.
     const marginDeg = DEFAULT_SCREEN_SIZES.pointRadiusPx / CAM.zoom; // 5/10 = 0.5°
     const justOutside = {
       kind: 'point' as const,
@@ -763,7 +730,6 @@ describe('HB-14: selectVisibleFeatures is the single clip source + survives zoom
     };
     const visible = selectVisibleFeatures([inView, outView], CAM, VP, DEFAULT_SCREEN_SIZES);
     expect(visible.map((f) => f.id)).toEqual(['in']);
-    // The pipeline draws exactly those — one point primitive.
     expect(points(buildFeaturePrimitives([inView, outView], opts())).length).toBe(visible.length);
   });
 
@@ -812,9 +778,8 @@ describe('受け入れ基準 5: LOD reduces vertex count but preserves topology'
   });
 
   it('simplifyRing force-keeps BOTH the first and last vertex (Codex medium #3)', () => {
-    // A long run of near-anchor vertices then a far tail: the radial test would, at
-    // the previous impl, only keep the tail if it passed against the running anchor.
-    // The contract now force-keeps ring[last] so the closing edge is preserved.
+    // Force-keep ring[last] so the closing edge is preserved, even when it follows
+    // a long run of near-anchor vertices.
     const ring = [
       { lon: 0, lat: 0 }, // first (force-kept)
       { lon: 0.01, lat: 0 },
@@ -953,21 +918,12 @@ describe('受け入れ基準 5: LOD reduces vertex count but preserves topology'
   });
 });
 
-// --- ringToWorldPoints memoization (lonSpanCache) -----------------------------
-//
-// If buildAreaPrimitives converted every ring to a NEW WorldPoint[] every frame,
-// the renderer's lonSpanCache (keyed by that array reference) would miss every
-// frame. The converted array is memoized by (rawRing, LOD-tolerance), so an
-// UNCHANGED ring at
-// the same zoom bucket reuses the SAME WorldPoint[] reference. This pins BOTH halves:
-//  (1) REFERENCE-KEYED CACHE — the same GeoRing returns the same array; a different
-//      GeoRing (a domain edit recreates rings) returns a different array, and a zoom
-//      change to a different LOD bucket returns a different (correct-detail) array; AND
-//  (2) IDENTICAL OUTPUT — the produced vertices equal a fresh un-memoized
-//      ringToWorldPoints(simplifyRing(ring, tol)) for every zoom bucket.
+// ringToWorldPoints is memoized by (rawRing, LOD-tolerance): an unchanged ring in the
+// same zoom bucket reuses the same WorldPoint[] reference (so lonSpanCache hits),
+// a different ring or bucket gets a different array, and the output equals a fresh
+// ringToWorldPoints(simplifyRing(ring, tol)).
 describe('bughunt4 #4: ringToWorldPoints is memoized by (ring, LOD tol) without losing correctness', () => {
-  // A reference oracle for the un-memoized result: map the (separately) simplified
-  // ring to {lon,lat}. Tolerance per zoom mirrors lodToleranceForZoom.
+  // Reference oracle for the un-memoized result; tolerance per zoom mirrors lodToleranceForZoom.
   function oracleRingPoints(ring: GeoRing, tol: number): { lon: number; lat: number }[] {
     return simplifyRing(ring, tol).map((c) => ({ lon: c.lon, lat: c.lat }));
   }
@@ -979,8 +935,8 @@ describe('bughunt4 #4: ringToWorldPoints is memoized by (ring, LOD tol) without 
     if (zoom <= 16) return 0.03125;
     return 0;
   }
-  // A ring with enough vertices that Medium/Coarse tolerance actually drops some, so a
-  // zoom-bucket change visibly changes the simplified vertex count (proves scoping).
+  // Dense enough that Medium/Coarse tolerance drops vertices, so a bucket change
+  // visibly changes the count.
   function denseRing(): GeoRing {
     const pts: GeoRing[number][] = [];
     for (let i = 0; i <= 400; i += 1) {
@@ -999,16 +955,15 @@ describe('bughunt4 #4: ringToWorldPoints is memoized by (ring, LOD tol) without 
   it('same GeoRing + same zoom bucket ⇒ SAME WorldPoint[] reference (cache hit)', () => {
     const ring = denseRing();
     const area = areaOf(ring);
-    // lod ON, zoom 10 (zoom 8–16 bucket, tol 0.03125). The SAME EvaluatedArea built twice
-    // must reuse the exact converted array (so lonSpanCache hits across frames).
+    // Zoom 10 is the 8–16 bucket (tol 0.03125); the same area built twice reuses the array.
     const camMed: Camera = { centerLon: 6, centerLat: -4, zoom: 10 };
     const first = piece0Ring0(buildFeaturePrimitives([area], opts({ camera: camMed })));
     const second = piece0Ring0(buildFeaturePrimitives([area], opts({ camera: camMed })));
     expect(second).toBe(first);
     const sameBucket = piece0Ring0(buildFeaturePrimitives([area], opts({ camera: { ...camMed, zoom: 16 } })));
     expect(sameBucket).toBe(first);
-    // A NEW (structurally-equal) ring is a fresh reference ⇒ a different array (a real
-    // edit recreates rings as new objects, naturally superseding the WeakMap entry).
+    // A new ring is a fresh reference ⇒ a different array; a real edit recreates rings,
+    // superseding the WeakMap entry.
     const clonedRing = ring.map((c) => ({ ...c }));
     const cloned = piece0Ring0(buildFeaturePrimitives([areaOf(clonedRing)], opts({ camera: camMed })));
     expect(cloned).not.toBe(first);
@@ -1024,17 +979,13 @@ describe('bughunt4 #4: ringToWorldPoints is memoized by (ring, LOD tol) without 
     const full = piece0Ring0(buildFeaturePrimitives([area], opts({ camera: camFull })));
     const med = piece0Ring0(buildFeaturePrimitives([area], opts({ camera: camMed })));
     const coarse = piece0Ring0(buildFeaturePrimitives([area], opts({ camera: camCoarse })));
-    // Each zoom bucket caches its OWN array reference; they must be distinct objects.
     expect(med).not.toBe(full);
     expect(coarse).not.toBe(full);
     expect(coarse).not.toBe(med);
-    // And each equals the un-memoized oracle for ITS tolerance (no stale cross-bucket).
     expect(full).toEqual(oracleRingPoints(ring, tolForZoom(50)));
     expect(med).toEqual(oracleRingPoints(ring, tolForZoom(10)));
     expect(coarse).toEqual(oracleRingPoints(ring, tolForZoom(1)));
-    // Coarser tolerance drops more vertices (the LOD actually depends on zoom).
     expect(coarse.length).toBeLessThan(full.length);
-    // Re-querying an EARLIER bucket still returns its own correct array (no clobber).
     const fullAgain = piece0Ring0(buildFeaturePrimitives([area], opts({ camera: camFull })));
     expect(fullAgain).toBe(full);
   });
@@ -1047,8 +998,6 @@ describe('bughunt4 #4: ringToWorldPoints is memoized by (ring, LOD tol) without 
     expect(got).toEqual(oracleRingPoints(ring, 0));
   });
 });
-
-// --- 受け入れ基準 6: purity + draw order --------------------------------------
 
 describe('受け入れ基準 6: purity + draw order', () => {
   it('does not mutate the input features or shapes', () => {
@@ -1109,21 +1058,15 @@ describe('受け入れ基準 6: purity + draw order', () => {
       kinds.lastIndexOf('line'),
       kinds.lastIndexOf('point'),
     );
-    // every label comes after every non-label.
     expect(firstLabel).toBeGreaterThan(lastNonLabel);
-    // shape (area) is first band.
     expect(kinds[0]).toBe('shape');
   });
 
-  // buildFeaturePrimitivesWithVisible must not allocate four band staging
-  // arrays (areas/lines/points/labels) and spread-concat them into a fifth
-  // output array every frame. It emits into a single output array (plus a
-  // deferred labels array) via push() only. This pins the EXACT band ordering across
-  // MANY interleaved features per band so the allocation refactor cannot regress the
-  // areas → lines → points → labels contract or interleave bodies across bands.
+  // buildFeaturePrimitivesWithVisible emits into a single output array (plus deferred
+  // labels) via push() only; pin the exact band order across interleaved features so
+  // that cannot interleave bodies across bands.
   it('keeps strict band order (all areas, then all lines, then all points, then all labels) with multiple features per band', () => {
     const features: EvaluatedFeature[] = [
-      // intentionally interleaved input order across kinds
       { kind: 'point', id: 'p1', at: { lon: -5, lat: -5 }, style: STYLE, label: 'P1', selected: false },
       {
         kind: 'line',
@@ -1153,24 +1096,18 @@ describe('受け入れ基準 6: purity + draw order', () => {
     ];
     const kinds = buildFeaturePrimitives(features, opts()).map((p) => p.kind);
 
-    // Bodies (non-label) must appear in contiguous band blocks: shape* line* point*,
-    // and ALL labels after every body — no body of a later band may precede an
-    // earlier band's body, and no label may precede any body.
     const bands = ['shape', 'line', 'point', 'label'] as const;
     const rank = (k: string): number => bands.indexOf(k as (typeof bands)[number]);
     expect(kinds.every((k) => rank(k) >= 0)).toBe(true);
     for (let i = 1; i < kinds.length; i += 1) {
       expect(rank(kinds[i]!)).toBeGreaterThanOrEqual(rank(kinds[i - 1]!));
     }
-    // sanity: every band is actually represented (two features each → ≥2 bodies/band).
     expect(kinds.filter((k) => k === 'shape').length).toBe(2);
     expect(kinds.filter((k) => k === 'line').length).toBe(2);
     expect(kinds.filter((k) => k === 'point').length).toBe(2);
     expect(kinds.filter((k) => k === 'label').length).toBeGreaterThanOrEqual(2);
   });
 });
-
-// --- 土地の形に合わせた面情報の名前（FR-86） ---------------------------------
 
 describe('土地の形に合わせた面情報の名前', () => {
   const placed = (lon: number, fontDeg: number): PlacedName => ({

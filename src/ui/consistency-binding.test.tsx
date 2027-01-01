@@ -1056,6 +1056,7 @@ describe('F1 — consistency-binding root reconstructions preserve uiSettings (F
 // ユーザー裁定: 削った境界の座標が優先地物の頂点と量子化グリッド上で一致したら、その VertexId を参照する
 // （共有の許容誤差は 1 つで、新しい epsilon は作らない）。独立な頂点を新しく作ると、片側を引いたときに境界が裂ける。
 // 溶接元は優先地物の頂点と削る地物自身の頂点で、自身を含めると多ラウンドで前ラウンドの溶接や既存の共有を壊さない。
+// 新しい境に接する第三の地物の頂点も共有する（境を1本に保つため。離れた頂点は引かない）。
 describe('HB3-10 共有頂点溶接 — 競合解決の調整後境界が優先地物の頂点を共有参照する', () => {
   const T = timePointYear(1000);
   const gregorian = getCalendar('gregorian');

@@ -3041,7 +3041,7 @@ it('B430: 道具に捨てると答えた描きかけは右の欄の確認が終�
   await app.click('end-here');
   expect(app.has('knife-draft-discard-confirm')).toBe(true);
   await app.click('knife-draft-discard-yes');
-  // 削除と同じ。
+  // 承認した描きかけは、右の欄の確認が終わるまで残る。
   expect(app.text('knife-point-count')).toBe('2');
   expect(app.has('draft-discard-confirm')).toBe(true);
   expect(app.store.getState().domain).toBe(before);
