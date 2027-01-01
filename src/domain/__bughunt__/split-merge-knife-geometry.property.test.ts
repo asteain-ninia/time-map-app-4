@@ -94,10 +94,6 @@ import { childIdsIn } from '../hierarchy/fixtures-existence';
 /** 片の大小と面積を測る惑星（地球の大きさの球。B325）。 */
 const KNIFE_TEST_GEO = createGeoParams(40075, 0);
 
-// ---------------------------------------------------------------------------
-// 1. Split invariants (open vertical cut across holes / enclaves / nesting)
-// ---------------------------------------------------------------------------
-
 describe('split geometry invariants (fast-check, seed=1001)', () => {
   it('open vertical cut: both sides are valid, finite, alternation-correct, area-preserving', () => {
     fc.assert(
@@ -113,15 +109,11 @@ describe('split geometry invariants (fast-check, seed=1001)', () => {
         if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
 
         for (const side of [res.pieces[0]!, res.pieces[1]!]) {
-          // No NaN / Infinity.
           expect(everyCoordFinite(side.area)).toBe(true);
-          // Valid multi-polygon: simple rings, holes contained, pieces disjoint.
           expect(isMultiPolygonValid(side.area)).toBe(true);
-          // Non-empty positive area.
           expect(sideArea(side)).toBeGreaterThan(0);
         }
 
-        // Area preservation (quantization tolerance).
         const sum = sideArea(res.pieces[0]!) + sideArea(res.pieces[1]!);
         const whole = filledArea(params);
         expect(Math.abs(sum - whole) / whole).toBeLessThan(1e-3);
@@ -137,7 +129,6 @@ describe('split geometry invariants (fast-check, seed=1001)', () => {
         });
         expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
         expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
-        // Every minted vertex is finite.
         for (const v of proposal.vertices) {
           expect(Number.isFinite(v.coordinate.lon) && Number.isFinite(v.coordinate.lat)).toBe(true);
         }
@@ -157,8 +148,7 @@ describe('split geometry invariants (fast-check, seed=1001)', () => {
         (w, h, f, t0, t1) => {
           const params = makeParams(w, h, f);
           const { feature, store } = holeyLeaf(params);
-          // A diagonal that enters from below-left and exits above-right; the two
-          // crossing offsets t0,t1 vary where it pierces the outer boundary.
+          // t0/t1 は外周を横切る位置を変える。
           const line = createOpenKnifeLine([
             createCoordinate(-5, h * t0),
             createCoordinate(w * 0.5, h * 0.5),
@@ -208,10 +198,6 @@ describe('split geometry invariants (fast-check, seed=1001)', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 2. Metamorphic: prepareSplit(...).result == checkSplittable (idempotent re-validation)
-// ---------------------------------------------------------------------------
-
 describe('metamorphic: split determinism + smallestPieceIndex', () => {
   it('prepareSplit reproduces checkSplittable sides exactly; smallestPieceIndex is consistent', () => {
     fc.assert(
@@ -230,7 +216,6 @@ describe('metamorphic: split determinism + smallestPieceIndex', () => {
         }
         expect(exec).toBeDefined();
         if (exec === undefined) return;
-        // Re-validation is the identity: same sides, same areas.
         expect(JSON.stringify(exec.pieces[0]!.area)).toBe(JSON.stringify(check.pieces[0]!.area));
         expect(JSON.stringify(exec.pieces[1]!.area)).toBe(JSON.stringify(check.pieces[1]!.area));
         expect(multiPolygonAreaKm2(exec.pieces[0]!.area, KNIFE_TEST_GEO)).toBe(multiPolygonAreaKm2(check.pieces[0]!.area, KNIFE_TEST_GEO));
@@ -247,10 +232,6 @@ describe('metamorphic: split determinism + smallestPieceIndex', () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// 3. Metamorphic op . op^-1: split then merge-back preserves filled area
-// ---------------------------------------------------------------------------
 
 describe('metamorphic: split then merge-back (op . inverse-op == identity area)', () => {
   it('union of the two split sides equals the original filled area, and merge yields one valid leaf', () => {
@@ -277,10 +258,8 @@ describe('metamorphic: split then merge-back (op . inverse-op == identity area)'
         const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const newLeaf = proposal.newFeatures[0]!;
 
-        // The post-split vertex store contains all minted vertices.
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
-        // Direct geometric inverse: union(sideA, sideB) == original filled area.
         const merged = union(res.pieces[0]!.area, res.pieces[1]!.area);
         expect(isOk(merged)).toBe(true);
         if (!isOk(merged)) return;
@@ -303,7 +282,6 @@ describe('metamorphic: split then merge-back (op . inverse-op == identity area)'
         const whole = filledArea(params);
         expect(Math.abs(mergedArea - whole) / whole).toBeLessThan(1e-3);
 
-        // Domain merge of the two leaf features back into one.
         const mergeRes = buildMergeProposal({
           features: [inheritor, newLeaf],
           vertices: postStore,
@@ -315,12 +293,10 @@ describe('metamorphic: split then merge-back (op . inverse-op == identity area)'
         expect(mergeRes.status).toBe(MERGE_STATUS.Proposal);
         if (mergeRes.status !== MERGE_STATUS.Proposal) return;
         const mp = mergeRes.proposal;
-        // Exactly one result leaf, original two consumed.
         const result = mp.nextFeatures.find((x) => x.id === mp.resultFeatureId);
         expect(result?.kind).toBe('leaf');
         expect(mp.nextFeatures.find((x) => x.id === inheritor.id)).toBeUndefined();
         expect(mp.nextFeatures.find((x) => x.id === newLeaf.id)).toBeUndefined();
-        // Result leaf shape alternates and references only finite vertices.
         if (result && result.kind === 'leaf') {
           expect(isAlternationValid(result.shape)).toBe(true);
           for (const ring of result.shape.rings) {
@@ -337,10 +313,6 @@ describe('metamorphic: split then merge-back (op . inverse-op == identity area)'
   });
 });
 
-// ---------------------------------------------------------------------------
-// 4. Merge forest validity: direct children per parentId (hierarchy 妥当)
-// ---------------------------------------------------------------------------
-
 describe('merge hierarchy / forest validity (fast-check, seed=1001)', () => {
   it('aggregate merge: the result aggregate has the expected direct children (派生集約 = 子の和)', () => {
     fc.assert(
@@ -351,7 +323,6 @@ describe('merge hierarchy / forest validity (fast-check, seed=1001)', () => {
         for (let i = 0; i < numAgg; i += 1) {
           const aggId = asFeatureId(`bh-A-${nextCounter()}`);
           aggIds.push(aggId);
-          // one child leaf per aggregate.
           const lb = box(i * 100, i * 100 + 50, 0, 50);
           lb.ids.forEach((id, k) => verts.push(createVertex(id, lb.coords[k]!)));
           const childId = asFeatureId(`bh-c-${nextCounter()}`);
@@ -382,10 +353,8 @@ describe('merge hierarchy / forest validity (fast-check, seed=1001)', () => {
         const p = r.proposal;
         const forest = buildForest(p.nextFeatures);
         for (const fe of p.nextFeatures) expect(walkToRoot(forest, fe.id).cyclic).toBe(false);
-        // No duplicate feature ids.
         const ids = p.nextFeatures.map((x) => x.id);
         expect(new Set(ids).size).toBe(ids.length);
-        // Period ordering preserved on result.
         const result = p.nextFeatures.find((x) => x.id === p.resultFeatureId);
         expect(result).toBeDefined();
         if (result) expect(result.attributes.startYear).toBeLessThanOrEqual(result.attributes.endYear);
@@ -394,10 +363,6 @@ describe('merge hierarchy / forest validity (fast-check, seed=1001)', () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// 5. save -> load == identity on produced geometry (structural round-trip)
-// ---------------------------------------------------------------------------
 
 describe('save -> load identity (geometry round-trip, seed=1001)', () => {
   it('a split side multi-polygon JSON-round-trips structurally (恒等)', () => {
@@ -414,7 +379,6 @@ describe('save -> load identity (geometry round-trip, seed=1001)', () => {
         for (const side of [res.pieces[0]!, res.pieces[1]!]) {
           const saved = JSON.stringify(side.area);
           const loaded = JSON.parse(saved) as GeoMultiPolygon;
-          // load(save(x)) == x structurally, and the reloaded value is still valid.
           expect(JSON.stringify(loaded)).toBe(saved);
           expect(isMultiPolygonValid(loaded)).toBe(true);
           expect(everyCoordFinite(loaded)).toBe(true);
@@ -430,10 +394,10 @@ describe('stateful model-based edit sequences (fast-check, seed=1002)', () => {
     fc.assert(
       fc.property(fc.array(cmdArb, { minLength: 1, maxLength: 14 }), (cmds) => {
         let world = initialWorld();
-        checkWorldInvariants(world); // invariant holds on the seed world.
+        checkWorldInvariants(world);
         for (const cmd of cmds) {
           world = applyCmd(world, cmd);
-          checkWorldInvariants(world); // invariant holds after EVERY applied op.
+          checkWorldInvariants(world);
           // Liveness: a chain never empties the world (splits add, merges keep ≥1).
           expect(world.features.length).toBeGreaterThanOrEqual(1);
         }
@@ -450,14 +414,12 @@ describe('seed=1004 — undo identity + selection validity (fast-check)', () => 
         let world = initialWorld();
         // History stack of prior worlds for undo. The seed world is the floor.
         const stack: World[] = [];
-        // Selection: a feature id the user currently has selected. Always points
-        // at a LIVE feature after every op (選択が常に有効).
+        // selected は常に実在する地物を指す（選択が常に有効）。
         let selected = world.features[0]!.id;
         checkWorldInvariants(world);
 
         const ensureSelectionValid = () => {
-          // If the selected feature was consumed (split-away / merged), re-point to
-          // a surviving feature — the selection must never dangle.
+          // 選んでいた地物が消えたら、生き残った地物へ指し直す。
           if (!world.features.some((f) => f.id === selected)) {
             selected = world.features[0]!.id;
           }
@@ -467,9 +429,7 @@ describe('seed=1004 — undo identity + selection validity (fast-check)', () => 
         for (const cmd of cmds) {
           if (cmd.t === 'undo') {
             const prior = stack.pop();
-            if (prior === undefined) continue; // nothing to undo.
-            // undo ∘ op == identity: the popped world is byte-for-byte the world
-            // that existed BEFORE the op whose result we are discarding.
+            if (prior === undefined) continue;
             world = prior;
             ensureSelectionValid();
             checkWorldInvariants(world);
@@ -479,16 +439,13 @@ describe('seed=1004 — undo identity + selection validity (fast-check)', () => 
             selected = world.features[cmd.pick % world.features.length]!.id;
             continue;
           }
-          // A real edit: snapshot the CURRENT world, then apply.
           const before = world;
           const beforeCopy: World = {
             features: before.features.slice(),
             store: { byId: new Map(before.store.byId) },
           };
           const next = cmd.t === 'split' ? applySplit(world, cmd) : applyMerge(world, cmd);
-          // Op purity: applying an op must NOT have mutated the prior world value
-          // (else the undo snapshot would be corrupted). Verify the snapshot is
-          // still identical to what `before` was.
+          // 操作が前の world を変えると undo の写しが壊れるので、変えていないことを見る。
           expect(worldsIdentical(before, beforeCopy)).toBe(true);
           if (next !== world) stack.push(beforeCopy);
           world = next;
@@ -502,8 +459,6 @@ describe('seed=1004 — undo identity + selection validity (fast-check)', () => 
   });
 });
 
-// --- (B) real persistence save∘load==identity over produced geometry --------
-
 describe('seed=1004 — save ∘ load == identity via real U14 persistence path', () => {
   it('a world produced by random split/merge round-trips through serialize→parse→deserialize', () => {
     fc.assert(
@@ -516,21 +471,13 @@ describe('seed=1004 — save ∘ load == identity via real U14 persistence path'
         const reloaded = saveThenLoad(project);
         expect(reloaded).toBeDefined();
         if (reloaded === undefined) return;
-        // The persisted-then-restored project equals the original structurally:
-        // every feature shape + every vertex coordinate + every anchor entry.
+        // 形・頂点座標・アンカー項目まで構造として等しいこと。
         expect(projectsEqual(project, reloaded)).toBe(true);
       }),
       { seed: SEED_1004, numRuns: RUNS_1004 },
     );
   });
 });
-
-// --- (D) forest validity with aggregates interleaved ------------------------
-//
-// Build N leaves, give each its own aggregate parent, then aggregate-merge a
-// random subset. After the merge the result aggregate must have the expected
-// direct children, no parent link may be cyclic, and no feature may be its
-// own ancestor.
 
 describe('seed=1004 — forest validity (aggregate direct children per parentId, acyclic)', () => {
   it('aggregate-merge of a random subset keeps the forest a valid森 (派生集約 = 子の和)', () => {
@@ -579,15 +526,12 @@ describe('seed=1004 — forest validity (aggregate direct children per parentId,
           const p = r.proposal;
           const forest = buildForest(p.nextFeatures);
 
-          // No duplicate ids.
           const ids = p.nextFeatures.map((x) => x.id);
           expect(new Set(ids).size).toBe(ids.length);
 
           for (const fe of p.nextFeatures) {
-            // Acyclic parent chain (educated by walkToRoot's cycle detection).
             const walk = walkToRoot(forest, fe.id);
             expect(walk.cyclic).toBe(false);
-            // Period ordering on every surviving feature (startYear <= endYear).
             expect(fe.attributes.startYear).toBeLessThanOrEqual(fe.attributes.endYear);
           }
         },
@@ -596,8 +540,6 @@ describe('seed=1004 — forest validity (aggregate direct children per parentId,
     );
   });
 });
-
-// --- (E) anchor series 昇順・非重複 -----------------------------------------
 
 describe('seed=1004 — anchor series ascending / non-duplicate after normalize', () => {
   it('normalizeSeries produces strictly-ascending, non-duplicate starts for any entry set', () => {
@@ -612,9 +554,8 @@ describe('seed=1004 — anchor series ascending / non-duplicate after normalize'
             createAnchorEntry(createAnchor(asAnchorId(`bh4-an-${nextCounter()}`), snap), timePointYear(y), null),
           );
           const series = normalizeSeries(entries, cal);
-          // INV-1..5 hold on the normalized series (single source of the rule).
+          // INV-1〜3・5・6 は validateSeries が正本（INV-4 は途切れを許すもので検査は無い）。
           expect(validateSeries(series, cal).ok).toBe(true);
-          // Starts are strictly ascending and non-duplicate (昇順・非重複).
           const starts = series.entries.map((e) => (e.start as { year: number }).year);
           for (let i = 1; i < starts.length; i += 1) {
             expect(starts[i]! > starts[i - 1]!).toBe(true);
@@ -625,8 +566,6 @@ describe('seed=1004 — anchor series ascending / non-duplicate after normalize'
     );
   });
 });
-
-// --- (P1) side-B split round-trip --------------------------------------------
 
 describe('seed=21001 — inheritance side B split (new code path)', () => {
   it('side-B vertical cut: inheritor keeps id, both shapes alternate, area preserved, JSON round-trips', () => {
@@ -657,8 +596,7 @@ describe('seed=21001 — inheritance side B split (new code path)', () => {
           expect(Number.isFinite(v.coordinate.lon) && Number.isFinite(v.coordinate.lat)).toBe(true);
         }
 
-        // The kept (inheritor) side equals geometry sideB; the new side equals A.
-        // Verify via filled area of the rebuilt shapes against the geometry sides.
+        // 継承側が sideB、新側が sideA であることを面積で見る。
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
         const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const keptArea = leafFilledArea(inheritor, postStore);
@@ -666,7 +604,6 @@ describe('seed=21001 — inheritance side B split (new code path)', () => {
         expect(Math.abs(keptArea - sideArea(res.pieces[1]!)) / Math.max(sideArea(res.pieces[1]!), 1e-6)).toBeLessThan(1e-3);
         expect(Math.abs(newArea - sideArea(res.pieces[0]!)) / Math.max(sideArea(res.pieces[0]!), 1e-6)).toBeLessThan(1e-3);
 
-        // save -> load == identity on the produced inheritor + new shapes.
         const snap = JSON.stringify({ a: inheritor.shape, b: proposal.newFeatures[0]!.shape });
         expect(JSON.stringify(JSON.parse(snap))).toBe(snap);
       }),
@@ -674,8 +611,6 @@ describe('seed=21001 — inheritance side B split (new code path)', () => {
     );
   });
 });
-
-// --- (P2) merge with propertyInherit decision (dead branch coverage) ---------
 
 describe('seed=21001 — merge propertyInherit carries the source feature properties', () => {
   it('result leaf attributes + color equal the chosen inherit source verbatim', () => {
@@ -695,8 +630,7 @@ describe('seed=21001 — merge propertyInherit carries the source feature proper
           const res = checkSplittable(feature, store, line);
           if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
 
-          // Give the two products DISTINCT properties so "inherit source" is
-          // observable: inheritor keeps ATTRS/COLOR; new feature gets others.
+          // 2 産物の素性を変え、継承元が分かるようにする。
           const otherAttrs = createBasicAttributes('other', 10, 90);
           const otherColor = createColorInfo(true, '#111111', '#222222', '#333333');
           const proposal = assembleSplitProposal({
@@ -727,7 +661,6 @@ describe('seed=21001 — merge propertyInherit carries the source feature proper
           expect(result?.kind).toBe('leaf');
           if (!result) return;
 
-          // Properties of the result MUST equal the inherited source verbatim.
           const expected = inheritFromB
             ? { attrs: otherAttrs, color: otherColor }
             : { attrs: ATTRS, color: COLOR };
@@ -735,7 +668,6 @@ describe('seed=21001 — merge propertyInherit carries the source feature proper
           expect(result.attributes.startYear).toBe(expected.attrs.startYear);
           expect(result.attributes.endYear).toBe(expected.attrs.endYear);
           expect(result.color).toEqual(expected.color);
-          // Period ordering preserved.
           expect(result.attributes.startYear).toBeLessThanOrEqual(result.attributes.endYear);
         },
       ),
@@ -743,8 +675,6 @@ describe('seed=21001 — merge propertyInherit carries the source feature proper
     );
   });
 });
-
-// --- (P3) merge with parentCreate / parentExisting (realizeParent branches) --
 
 describe('seed=21001 — merge parentCreate / parentExisting build a valid forest', () => {
   it('parentCreate merge yields a NEW aggregate that owns the result leaf', () => {
@@ -782,21 +712,18 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
         if (mergeRes.status !== MERGE_STATUS.Proposal) return;
         const mp = mergeRes.proposal;
 
-        // A new aggregate parent was created and registered in createdIds.
         const aggregates = mp.nextFeatures.filter((x) => x.kind === 'aggregate');
         expect(aggregates.length).toBe(1);
         const agg = aggregates[0]!;
         expect(mp.createdIds).toContain(agg.id);
 
-        // The result leaf's parent is the created aggregate.
         const result = mp.nextFeatures.find((x) => x.id === mp.resultFeatureId);
         expect(result?.parentId).toBe(agg.id);
 
-        // No duplicate feature ids.
         const ids = mp.nextFeatures.map((x) => x.id);
         expect(new Set(ids).size).toBe(ids.length);
 
-        // 派生集約 = 子の和: declared childIds == forest direct children, acyclic.
+        // 循環が無く、開始年が終了年以下であること。
         const forest = buildForest(mp.nextFeatures);
         for (const fe of mp.nextFeatures) {
           expect(walkToRoot(forest, fe.id).cyclic).toBe(false);
@@ -830,7 +757,6 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
         const newLeaf = proposal.newFeatures[0]!;
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
-        // An existing top-level aggregate to attach under.
         const existingAggId = asFeatureId(`bh21-existing-${nextCounter()}`);
         const existingAgg = createAggregateFeature(
           existingAggId,
@@ -853,24 +779,18 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
         expect(result?.parentId).toBe(existingAggId);
 
         const forest = buildForest(mp.nextFeatures);
-        // walkToRoot from the result reaches the existing aggregate and is acyclic.
         const walk = walkToRoot(forest, mp.resultFeatureId);
         expect(walk.cyclic).toBe(false);
         expect(forest.byId.get(existingAggId)).toBeDefined();
-        // The result is a direct child of the existing aggregate now.
         expect([...directChildIds(forest, existingAggId)]).toContain(mp.resultFeatureId);
       }),
       { seed: SEED_21001, numRuns: RUNS_21001 },
     );
   });
 
-  // REGRESSION (bug-hunt round 2): a LeafOnly merge with a non-None parent
-  // decision must leave every aggregate with the expected
-  // direct children (派生集約 = 子の和), AND must survive the REAL
-  // persistence round-trip (serialize → parse → deserialize → projectsEqual) with
-  // the parent NOT round-tripping as childless. This is the minimal, seeded
-  // counterexample from the report (seed=21001), exercised through the actual U14
-  // persistence boundary for both parentCreate and parentExisting.
+  // LeafOnly 結合で親を指定しても、集約の直接の子が結果の葉になり（派生集約 = 子の和）、
+  // U14 の保存→読込（serialize → parse → deserialize → projectsEqual）で親が子なしに
+  // 戻らないこと。parentCreate / parentExisting の両方で見る。
   it('regression: LeafOnly merge under a parent keeps direct children synced + persistence round-trips the non-empty parent', () => {
     const buildSplitProducts = () => {
       const params = makeParams(20, 20, { leftHole: false, enclave: false, rightHole: false });
@@ -896,19 +816,15 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
       return { inheritor, newLeaf, postStore };
     };
 
-    // Assert: the merged-under parent has the result leaf as a child, AND the project
-    // round-trips through the real persistence path.
+    // 親が結果の葉を直接の子に持ち、集約も含む全体が保存経路を往復すること。
     const assertSynced = (
       mp: { nextFeatures: readonly Feature[]; nextVertices: VertexStore },
       parentId: Feature['id'],
       resultFeatureId: Feature['id'],
     ) => {
       const forest = buildForest(mp.nextFeatures);
-      // The merged-under parent must have the result leaf as a direct child.
       expect([...directChildIds(forest, parentId)]).toEqual([resultFeatureId]);
 
-      // Real U14 persistence round-trip over ALL features (aggregate included):
-      // the parent must NOT come back childless.
       const project = worldToProject21003(mp.nextFeatures, mp.nextVertices);
       const reloaded = saveThenLoad(project);
       expect(reloaded).toBeDefined();
@@ -917,7 +833,6 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
       expect(childIdsIn(reloadedFeatures, parentId)).toEqual([resultFeatureId]);
     };
 
-    // (1) parentCreate — a NEW aggregate parent.
     {
       const { inheritor, newLeaf, postStore } = buildSplitProducts();
       const mergeRes = buildMergeProposal({
@@ -933,12 +848,10 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
       const mp = mergeRes.proposal;
       const agg = mp.nextFeatures.find((x) => x.kind === 'aggregate');
       expect(agg).toBeDefined();
-      // The created aggregate's only child is the result leaf.
       expect(childIdsIn(mp.nextFeatures, agg!.id)).toEqual([mp.resultFeatureId]);
       assertSynced(mp, agg!.id, mp.resultFeatureId);
     }
 
-    // (2) parentExisting — an already-present (empty) aggregate.
     {
       const { inheritor, newLeaf, postStore } = buildSplitProducts();
       const existingAggId = asFeatureId(`bh21-reg-existing-${nextCounter()}`);
@@ -960,7 +873,6 @@ describe('seed=21001 — merge parentCreate / parentExisting build a valid fores
       const mp = mergeRes.proposal;
       const reAgg = mp.nextFeatures.find((x) => x.id === existingAggId);
       expect(reAgg?.kind).toBe('aggregate');
-      // The existing aggregate now has the result leaf as its only child, and its record is not rewritten.
       expect(childIdsIn(mp.nextFeatures, existingAggId)).toEqual([mp.resultFeatureId]);
       expect(mp.survivedTouchedIds).not.toContain(existingAggId);
       assertSynced(mp, existingAggId, mp.resultFeatureId);
@@ -986,7 +898,6 @@ describe('seed=21001 — oriented split / inherit-merge chains: invariants + per
             continue;
           }
 
-          // Snapshot BEFORE the op to assert op purity + power the undo stack.
           const before = world;
           const beforeCopy: World = {
             features: before.features.slice(),
@@ -994,7 +905,6 @@ describe('seed=21001 — oriented split / inherit-merge chains: invariants + per
           };
           const next =
             cmd.t === 'split' ? applySplitOriented(world, cmd) : applyMergeInherit(world, cmd);
-          // Op purity: the prior world value must be untouched (undo correctness).
           expect(worldsIdentical(before, beforeCopy)).toBe(true);
           if (next !== world) stack.push(beforeCopy);
           world = next;
@@ -1002,8 +912,7 @@ describe('seed=21001 — oriented split / inherit-merge chains: invariants + per
           checkWorldInvariants(world);
           expect(world.features.length).toBeGreaterThanOrEqual(1);
 
-          // (B') REAL persistence round-trip after EVERY op (not just at the end):
-          // serialize → parseManifest (Zod) → manifestToProject → projectsEqual.
+          // 各操作の後に実物の保存→読込を往復させる（最後だけではない）。
           const project = worldToProject(world);
           const reloaded = saveThenLoad(project);
           expect(reloaded).toBeDefined();
@@ -1017,23 +926,16 @@ describe('seed=21001 — oriented split / inherit-merge chains: invariants + per
   });
 });
 
-// --- (N1) multi-leaf (3..5) merge into one terminal -------------------------
-
 describe('seed=21002 — multi-leaf merge (3..5 targets) builds one valid 飛び地 terminal', () => {
   it('union of N disjoint leaves yields one alternation-valid leaf; areas sum; no dangling vertex', () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 3, max: 5 }),
-        // Keep w small so the whole row (≤5 boxes + gaps) stays inside a safe
-        // longitude band well clear of the ±180° seam: 5 boxes of width ≤20 with
-        // 6° gaps span at most 5*20 + 4*6 = 124°, started at lon −60 → max ≈ +64°.
-        // (The seam / antimeridian wrap is exercised by dedicated seam suites; this
-        // section probes the multi-piece union accumulation, not seam handling.)
+        // w を小さくし、5 箱と隙間（最大 124°）が ±180° の継ぎ目から離れた帯に収まるようにする。
+        // 継ぎ目は専用の検査が見る。ここは多片の和の蓄積を見る。
         fc.double({ min: 8, max: 20, noNaN: true }),
         fc.double({ min: 8, max: 20, noNaN: true }),
         (n, w, h) => {
-          // N disjoint axis-aligned boxes placed far apart so the union is a single
-          // multi-piece terminal (飛び地). Each box is its own leaf.
           const verts: Vertex[] = [];
           const leaves: LeafFeature[] = [];
           let sumArea = 0;
@@ -1065,13 +967,11 @@ describe('seed=21002 — multi-leaf merge (3..5 targets) builds one valid 飛び
           if (res.status !== MERGE_STATUS.Proposal) return;
           const mp = res.proposal;
 
-          // Exactly one result leaf; all N originals consumed.
           const result = mp.nextFeatures.find((x) => x.id === mp.resultFeatureId);
           expect(result?.kind).toBe('leaf');
           for (const l of leaves) {
             expect(mp.nextFeatures.find((x) => x.id === l.id)).toBeUndefined();
           }
-          // No duplicate feature ids.
           const ids = mp.nextFeatures.map((x) => x.id);
           expect(new Set(ids).size).toBe(ids.length);
 
@@ -1094,11 +994,9 @@ describe('seed=21002 — multi-leaf merge (3..5 targets) builds one valid 飛び
             if (resolved) {
               expect(isMultiPolygonValid(resolved)).toBe(true);
               expect(everyCoordFinite(resolved)).toBe(true);
-              // op∘inverse-op style: total filled area == sum of the N source boxes.
               expect(Math.abs(mpFilledArea(resolved) - sumArea) / sumArea).toBeLessThan(1e-3);
               expect(resolved.length).toBe(n); // N disjoint pieces preserved (片落とし禁止).
             }
-            // Period ordering (envelope of the N sources): start <= end.
             expect(result.attributes.startYear).toBeLessThanOrEqual(result.attributes.endYear);
           }
         },
@@ -1107,8 +1005,6 @@ describe('seed=21002 — multi-leaf merge (3..5 targets) builds one valid 飛び
     );
   });
 });
-
-// --- (N2) aggregate-only merge with grandchildren (flatten) -----------------
 
 describe('seed=21002 — aggregate-only merge flattens grandchildren (派生集約 = 子の和)', () => {
   it('merging aggregates each owning 2 leaves yields one aggregate owning all grandchildren', () => {
@@ -1156,7 +1052,6 @@ describe('seed=21002 — aggregate-only merge flattens grandchildren (派生集�
           if (r.status !== MERGE_STATUS.Proposal) return;
           const p = r.proposal;
 
-          // All source aggregates consumed; exactly ONE result aggregate remains.
           for (const aggId of aggIds) {
             expect(p.nextFeatures.find((x) => x.id === aggId)).toBeUndefined();
           }
@@ -1165,17 +1060,14 @@ describe('seed=21002 — aggregate-only merge flattens grandchildren (派生集�
           const result = resultAggs[0]!;
           expect(result.id).toBe(p.resultFeatureId);
 
-          // Every grandchild survives and is re-pointed to the result aggregate.
           for (const childId of allChildIds) {
             const child = p.nextFeatures.find((x) => x.id === childId);
             expect(child).toBeDefined();
             expect(child?.parentId).toBe(result.id);
           }
 
-          // 派生集約 = 子の和: the result's children are all the grandchildren.
           const forest = buildForest(p.nextFeatures);
           expect([...directChildIds(forest, result.id)].sort()).toEqual([...allChildIds].sort());
-          // Acyclic + no duplicate ids + period ordering on every survivor.
           const ids = p.nextFeatures.map((x) => x.id);
           expect(new Set(ids).size).toBe(ids.length);
           for (const fe of p.nextFeatures) {
@@ -1188,8 +1080,6 @@ describe('seed=21002 — aggregate-only merge flattens grandchildren (派生集�
     );
   });
 });
-
-// --- (N3) parentCreate with above:parentExisting (two-segment chain) --------
 
 describe('seed=21002 — parentCreate above an existing top (realizeParent aboveId branch)', () => {
   it('result→createdAgg→existingTop is acyclic; created agg parent is the existing top; direct children synced', () => {
@@ -1215,7 +1105,6 @@ describe('seed=21002 — parentCreate above an existing top (realizeParent above
         const newLeaf = proposal.newFeatures[0]!;
         const postStore = createVertexStore([...store.byId.values(), ...proposal.vertices]);
 
-        // An existing top-level aggregate; the newly-created parent sits UNDER it.
         const existingTopId = asFeatureId(`bh2-top-${nextCounter()}`);
         const existingTop = createAggregateFeature(
           existingTopId,
@@ -1227,8 +1116,7 @@ describe('seed=21002 — parentCreate above an existing top (realizeParent above
           features: [inheritor, newLeaf, existingTop],
           vertices: postStore,
           targetIds: [inheritor.id, newLeaf.id],
-          // parentCreate whose `above` is the existing top — exercises realizeParent's
-          // aboveId branch (createdAgg.parentId = existingTop).
+          // above が既存の最上位で、realizeParent の aboveId の枝を通る。
           parentDecision: parentCreate({ name: 'mid-parent' }, parentExisting(existingTopId)),
           propertyDecision: propertyNew({ attributes: ATTRS, color: COLOR }),
           ids: idPorts(),
@@ -1237,7 +1125,6 @@ describe('seed=21002 — parentCreate above an existing top (realizeParent above
         if (mergeRes.status !== MERGE_STATUS.Proposal) return;
         const mp = mergeRes.proposal;
 
-        // A NEW mid aggregate was created and sits under the existing top.
         const createdAggs = mp.nextFeatures.filter(
           (x) => x.kind === 'aggregate' && x.id !== existingTopId,
         );
@@ -1246,12 +1133,10 @@ describe('seed=21002 — parentCreate above an existing top (realizeParent above
         expect(mp.createdIds).toContain(mid.id);
         expect(mid.parentId).toBe(existingTopId);
 
-        // The result leaf's parent is the created mid aggregate (two-segment chain).
         const result = mp.nextFeatures.find((x) => x.id === mp.resultFeatureId);
         expect(result?.parentId).toBe(mid.id);
 
         const forest = buildForest(mp.nextFeatures);
-        // walkToRoot from the result climbs result→mid→existingTop, acyclic.
         const walk = walkToRoot(forest, mp.resultFeatureId);
         expect(walk.cyclic).toBe(false);
         if (!walk.cyclic) {
@@ -1259,14 +1144,12 @@ describe('seed=21002 — parentCreate above an existing top (realizeParent above
           expect(walk.rootId).toBe(existingTopId);
         }
 
-        // 派生集約 = 子の和 over BOTH aggregates; acyclic; no dup ids.
         const ids = mp.nextFeatures.map((x) => x.id);
         expect(new Set(ids).size).toBe(ids.length);
         for (const fe of mp.nextFeatures) {
           expect(walkToRoot(forest, fe.id).cyclic).toBe(false);
           expect(fe.attributes.startYear).toBeLessThanOrEqual(fe.attributes.endYear);
         }
-        // The mid aggregate owns the result leaf; the existing top owns the mid.
         expect(childIdsIn(mp.nextFeatures, mid.id)).toEqual([mp.resultFeatureId]);
         expect(childIdsIn(mp.nextFeatures, existingTopId)).toEqual([mid.id]);
       }),
@@ -1283,9 +1166,8 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
     const assertSeriesInvariants = (series: AnchorSeries) => {
       // INV-5 non-empty.
       expect(series.entries.length).toBeGreaterThanOrEqual(1);
-      // validateSeries: the single source of the rule (INV-1..6).
+      // validateSeries: the single source of the rule (INV-1..3, 5, 6; INV-4 permits gaps, unchecked).
       expect(validateSeries(series, cal).ok).toBe(true);
-      // 昇順・非重複: strictly-ascending, non-duplicate starts.
       const starts = series.entries.map((e) => (e.start as { year: number }).year);
       for (let i = 1; i < starts.length; i += 1) {
         expect(starts[i]! > starts[i - 1]!).toBe(true);
@@ -1293,7 +1175,6 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
       // Unique anchor ids (INV-6 — the routing key for by-id edits).
       const ids = series.entries.map((e) => e.anchor.id);
       expect(new Set(ids).size).toBe(ids.length);
-      // save→load == identity on the (id,start,end) projection.
       const proj = series.entries.map((e) => ({
         id: e.anchor.id,
         start: e.start,
@@ -1305,7 +1186,6 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
 
     fc.assert(
       fc.property(fc.array(anchorCmdArb, { minLength: 1, maxLength: 18 }), (cmds) => {
-        // Start from a single open-ended anchor at year 0.
         let series: AnchorSeries = {
           entries: [
             createAnchorEntry(
@@ -1343,7 +1223,6 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
             assertSeriesInvariants(series);
             continue;
           }
-          // setEnd.
           const target = series.entries[cmd.pick % series.entries.length]!;
           const res = setEnd(
             series,
@@ -1367,7 +1246,6 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
         fc.uniqueArray(fc.integer({ min: -300, max: 300 }), { minLength: 1, maxLength: 6 }),
         fc.integer({ min: 400, max: 900 }), // a year strictly beyond every base start.
         (baseYears, freshYear) => {
-          // Build a base series from distinct ascending years.
           const sorted = [...baseYears].sort((a, b) => a - b);
           const series: AnchorSeries = {
             entries: sorted.map((y) =>
@@ -1380,7 +1258,6 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
           };
           const startsBefore = series.entries.map((e) => (e.start as { year: number }).year);
 
-          // op: insert a fresh future anchor (a NEW start, no existing collision).
           let insertedId: ReturnType<typeof asAnchorId> | undefined;
           const after = applyPastEdit(
             series,
@@ -1392,15 +1269,12 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
             },
             cal,
           );
-          // The fresh start is now present.
           expect(after.entries.some((e) => (e.start as { year: number }).year === freshYear)).toBe(true);
 
-          // inverse-op: delete the just-inserted anchor by id.
           expect(insertedId).toBeDefined();
           const undone = deleteAnchor(after, insertedId!, cal);
           expect(undone.ok).toBe(true);
           if (!undone.ok) return;
-          // deleteAnchor ∘ applyPastEdit == identity on the START SET.
           const startsAfter = undone.series.entries.map((e) => (e.start as { year: number }).year);
           expect(startsAfter).toEqual(startsBefore);
         },
@@ -1410,19 +1284,14 @@ describe('seed=21002 — anchor series stateful (guarded edits): 昇順・非重
   });
 });
 
-// --- (N5) closed knife cut enclosing an existing hole -----------------------
-
 describe('seed=21002 — closed cut enclosing a hole: both sides valid + finite + area-preserving', () => {
   it('a closed loop drawn around the left hole splits the donut into two valid faces', () => {
     fc.assert(
       fc.property(dim, dim, (w, h) => {
-        // A donut leaf: one outer territory + one left hole, no enclave/right hole.
         const params = makeParams(w, h, { leftHole: true, enclave: false, rightHole: false });
         const { feature, store } = holeyLeaf(params);
-        // The left hole occupies x∈[0.15w,0.45w], y∈[0.2h,0.8h]. Draw a CLOSED cut
-        // loop that fully ENCLOSES that hole (a rectangle around it), so the
-        // intersection side is the annulus-with-hole around it and the difference
-        // side is the rest of the territory. Both must stay valid.
+        // 左の穴（x∈[0.15w,0.45w], y∈[0.2h,0.8h]）を囲む閉じた切り口。内側は穴のある環、
+        // 外側は残りの領地で、どちらも妥当なこと。
         const closed = createClosedKnifeLine21002([
           createCoordinate(w * 0.1, h * 0.1),
           createCoordinate(w * 0.5, h * 0.1),
@@ -1430,8 +1299,7 @@ describe('seed=21002 — closed cut enclosing a hole: both sides valid + finite 
           createCoordinate(w * 0.1, h * 0.9),
         ]);
         const res = checkSplittable(feature, store, closed);
-        // The cut may or may not be accepted depending on quantization; when it is,
-        // every invariant must hold.
+        // 量子化で受け付けない場合もある。受け付けたら不変条件が成り立つこと。
         if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
 
         for (const side of [res.pieces[0]!, res.pieces[1]!]) {
@@ -1439,12 +1307,10 @@ describe('seed=21002 — closed cut enclosing a hole: both sides valid + finite 
           expect(isMultiPolygonValid(side.area)).toBe(true);
           expect(sideArea(side)).toBeGreaterThan(0);
         }
-        // Area preservation: the two filled sides sum to the donut's filled area.
         const sum = sideArea(res.pieces[0]!) + sideArea(res.pieces[1]!);
         const whole = filledArea(params);
         expect(Math.abs(sum - whole) / whole).toBeLessThan(1e-3);
 
-        // The rebuilt proposal shapes alternate on both sides + finite vertices.
         const proposal = assembleSplitProposal({
           target: feature,
           store: store.byId,
@@ -1458,7 +1324,6 @@ describe('seed=21002 — closed cut enclosing a hole: both sides valid + finite 
         for (const v of proposal.vertices) {
           expect(Number.isFinite(v.coordinate.lon) && Number.isFinite(v.coordinate.lat)).toBe(true);
         }
-        // save -> load == identity on each produced side.
         for (const side of [res.pieces[0]!, res.pieces[1]!]) {
           const saved = JSON.stringify(side.area);
           expect(JSON.stringify(JSON.parse(saved) as GeoMultiPolygon)).toBe(saved);
@@ -1469,8 +1334,6 @@ describe('seed=21002 — closed cut enclosing a hole: both sides valid + finite 
   });
 });
 
-// --- (M1) MIXED merge: one aggregate (K leaves) + one standalone leaf --------
-
 describe('seed=21003 — MIXED merge (leaf + aggregate) flattens + keeps the leaf as a child', () => {
   it('result aggregate owns the standalone leaf AND the aggregate grandchildren; source agg vanishes; 派生集約 = 子の和', () => {
     fc.assert(
@@ -1480,7 +1343,6 @@ describe('seed=21003 — MIXED merge (leaf + aggregate) flattens + keeps the lea
           const features: Feature[] = [];
           const verts: Vertex[] = [];
 
-          // One aggregate owning K leaf children.
           const aggId = asFeatureId(`bh3-A-${nextCounter()}`);
           const childIds: ReturnType<typeof asFeatureId>[] = [];
           for (let c = 0; c < k; c += 1) {
@@ -1502,7 +1364,6 @@ describe('seed=21003 — MIXED merge (leaf + aggregate) flattens + keeps the lea
             createAggregateFeature(aggId, createBasicAttributes('A', 0, 100), COLOR),
           );
 
-          // One STANDALONE top-level leaf (no parent) — the mixed second target.
           const sb = box(1000, 1040, 0, 40);
           sb.ids.forEach((id, i) => verts.push(createVertex(id, sb.coords[i]!)));
           const standaloneId = asFeatureId(`bh3-s-${nextCounter()}`);
@@ -1519,7 +1380,6 @@ describe('seed=21003 — MIXED merge (leaf + aggregate) flattens + keeps the lea
           const r = buildMergeProposal({
             features,
             vertices,
-            // MIXED: an aggregate AND a leaf targeted together.
             targetIds: [aggId, standaloneId],
             parentDecision: parentNone,
             propertyDecision: propertyNew({ attributes: createBasicAttributes('mix', 0, 100), color: COLOR }),
@@ -1530,32 +1390,26 @@ describe('seed=21003 — MIXED merge (leaf + aggregate) flattens + keeps the lea
           const p = r.proposal;
           expect(p.mergeKind).toBe(MERGE_KIND_21003.Mixed);
 
-          // The source aggregate vanishes (its identity ends); its leaves continue.
           expect(p.nextFeatures.find((x) => x.id === aggId)).toBeUndefined();
           expect(p.deletedIds).toContain(aggId);
 
-          // Exactly one result aggregate; it is the result feature id.
           const resultAggs = p.nextFeatures.filter((x) => x.kind === 'aggregate');
           expect(resultAggs.length).toBe(1);
           const result = resultAggs[0]!;
           expect(result.id).toBe(p.resultFeatureId);
 
-          // The standalone leaf survives, re-pointed to the result aggregate.
           const standaloneAfter = p.nextFeatures.find((x) => x.id === standaloneId);
           expect(standaloneAfter).toBeDefined();
           expect(standaloneAfter?.parentId).toBe(result.id);
-          // Every grandchild survives, re-pointed to the result aggregate too.
           for (const childId of childIds) {
             const child = p.nextFeatures.find((x) => x.id === childId);
             expect(child).toBeDefined();
             expect(child?.parentId).toBe(result.id);
           }
 
-          // 派生集約 = 子の和: the result's children are the K leaves + standalone.
           const forest = buildForest(p.nextFeatures);
           expect([...directChildIds(forest, result.id)].sort()).toEqual([...childIds, standaloneId].sort());
 
-          // No duplicate ids; acyclic; period ordering on every survivor.
           const ids = p.nextFeatures.map((x) => x.id);
           expect(new Set(ids).size).toBe(ids.length);
           for (const fe of p.nextFeatures) {
@@ -1569,7 +1423,7 @@ describe('seed=21003 — MIXED merge (leaf + aggregate) flattens + keeps the lea
   });
 });
 
-// --- (M2) smallestPieceIndex-driven inheritance (FR-93 preview wiring) --------------
+// FR-93: smallestPieceIndex で継承先を選ぶ配線。
 
 describe('seed=21003 — smallestPieceIndex-driven inheritance keeps the SMALLER side as inheritor', () => {
   it('choosing the piece index from smallestPieceIndex(exec, KNIFE_TEST_GEO) makes the inheritor area ≤ the new feature area', () => {
@@ -1599,19 +1453,16 @@ describe('seed=21003 — smallestPieceIndex-driven inheritance keeps the SMALLER
         const inheritor = withLeafShape(feature, proposal.inheritorShape);
         const newLeaf = proposal.newFeatures[0]!;
 
-        // The inheritor (which kept the original id) must be the SMALLER side's
-        // geometry — its filled area ≤ the new feature's (FR-93 小さい方を継承先に).
+        // 継承側は小さい方の形で、その面積は新側以下（FR-93 小さい方を継承先に）。
         const inhArea = leafFilledArea(inheritor, postStore);
         const newArea = leafFilledArea(newLeaf, postStore);
         // Tolerance: areas are positive; allow quantization noise via a relative slack.
         const slack = Math.max(inhArea, newArea, 1) * 1e-3;
         expect(inhArea).toBeLessThanOrEqual(newArea + slack);
 
-        // The geometry sides agree with smallestPieceIndex's km2 verdict.
         if (smaller === 0) expect(multiPolygonAreaKm2(exec.pieces[0]!.area, KNIFE_TEST_GEO)).toBeLessThanOrEqual(multiPolygonAreaKm2(exec.pieces[1]!.area, KNIFE_TEST_GEO));
         else expect(multiPolygonAreaKm2(exec.pieces[1]!.area, KNIFE_TEST_GEO)).toBeLessThanOrEqual(multiPolygonAreaKm2(exec.pieces[0]!.area, KNIFE_TEST_GEO));
 
-        // Both rebuilt shapes alternate + finite vertices (sanity over the chosen side).
         expect(isAlternationValid(proposal.inheritorShape)).toBe(true);
         expect(isAlternationValid(proposal.newFeatures[0]!.shape)).toBe(true);
         for (const v of proposal.vertices) {
@@ -1623,21 +1474,16 @@ describe('seed=21003 — smallestPieceIndex-driven inheritance keeps the SMALLER
   });
 });
 
-// --- (M3) zig-zag (W) open cut crossing the outer boundary 4 times -----------
-
 describe('seed=21003 — zig-zag (W) open cut: >2 boundary transits stay valid + area-preserving', () => {
   it('a 4-transit W cut, when accepted, yields two valid finite alternation-correct area-preserving sides', () => {
     fc.assert(
       fc.property(
-        // No holes/enclaves: a plain rectangle so the W's 4 transits are all on the
-        // single outer boundary (the multi-transit clip extrusion is what we probe).
+        // 穴なしの矩形にし、4 回の横切りをすべて外周で起こす。
         fc.double({ min: 30, max: 80, noNaN: true }),
         fc.double({ min: 30, max: 80, noNaN: true }),
         (w, h) => {
           const params = makeParams(w, h, { leftHole: false, enclave: false, rightHole: false });
           const { feature, store } = holeyLeaf(params);
-          // A W that enters/exits the TOP boundary twice and dips to the bottom twice,
-          // crossing the outer ring 4 times (down-up-down-up across the top edge).
           const yTop = h + 10;
           const yBot = -10;
           const line = createOpenKnifeLine([
@@ -1648,12 +1494,10 @@ describe('seed=21003 — zig-zag (W) open cut: >2 boundary transits stay valid +
             createCoordinate(w * 0.8, yTop),
           ]);
           const res = checkSplittable(feature, store, line);
-          // The W may or may not be accepted by the pierce/clip gates; when it is,
-          // every invariant must hold.
+          // 番人で受け付けない場合もある。受け付けたら不変条件が成り立つこと。
           if (res.status !== SPLIT_CHECK_STATUS.Splittable) return;
 
-          // HB3-5/19 n-way: a 4-transit W cut now yields k+1 (= 3) pieces, not 2 sides.
-          // Every piece must be valid + finite, and ALL pieces together conserve area.
+          // HB3-5/19: 4 回横切る W は 2 辺でなく 3 片になり、合計面積が保たれる。
           const pieces = res.pieces;
           for (const side of pieces) {
             expect(everyCoordFinite(side.area)).toBe(true);
@@ -1695,7 +1539,6 @@ describe('seed=21003 — stateful forest world: split / mixed-merge / reparent k
         for (const cmd of cmds) {
           world = applyForestCmd(world, cmd);
           checkForestWorldInvariants(world);
-          // Liveness: at least one feature always remains.
           expect(world.features.length).toBeGreaterThanOrEqual(1);
         }
       }),
@@ -1703,8 +1546,6 @@ describe('seed=21003 — stateful forest world: split / mixed-merge / reparent k
     );
   });
 });
-
-// --- (M5) parentExisting LeafOnly merge: direct children sync survives real U14 path -
 
 describe('seed=21003 — LeafOnly merge under an existing aggregate: direct children synced + persists non-empty', () => {
   it('the existing parent declares the result leaf and that direct children survives serialize → parse', () => {
@@ -1749,20 +1590,18 @@ describe('seed=21003 — LeafOnly merge under an existing aggregate: direct chil
         if (mergeRes.status !== MERGE_STATUS.Proposal) return;
         const mp = mergeRes.proposal;
 
-        // The existing aggregate now has EXACTLY the result leaf, and its record is not rewritten.
         const reAgg = mp.nextFeatures.find((x) => x.id === existingAggId);
         expect(reAgg?.kind).toBe('aggregate');
         expect(childIdsIn(mp.nextFeatures, existingAggId)).toEqual([mp.resultFeatureId]);
         expect(mp.survivedTouchedIds).not.toContain(existingAggId);
 
-        // 派生集約 = 子の和 over the whole result; acyclic.
+        // 結果全体で循環が無いこと。
         const forest = buildForest(mp.nextFeatures);
         for (const fe of mp.nextFeatures) {
           expect(walkToRoot(forest, fe.id).cyclic).toBe(false);
         }
 
-        // Real U14 persistence: the project (with the non-empty aggregate carried
-        // through the histories) must round-trip with the parent's direct children intact.
+        // U14 の保存→読込で、空でない親の直接の子が保たれること。
         const project = worldToProject21003(mp.nextFeatures, mp.nextVertices);
         const manifest = serialize(project);
         const reparsed = parseManifest(JSON.parse(JSON.stringify(manifest)));
@@ -1776,8 +1615,6 @@ describe('seed=21003 — LeafOnly merge under an existing aggregate: direct chil
   });
 });
 
-// --- (R1) rejection purity: illegal merge == verified no-op -------------------
-
 describe('seed=21004 — precondition rejections are pure no-ops with the right reason', () => {
   it('TooFew: 0 or 1 distinct targets is rejected and never mutates the world', () => {
     fc.assert(
@@ -1787,7 +1624,6 @@ describe('seed=21004 — precondition rejections are pure no-ops with the right 
         (specs, zero) => {
           const { features, store } = flatLeafWorld(specs);
           const before = featureWorldSnapshot(features, store);
-          // Either no target, or the SAME target twice (dedup → 1 distinct).
           const targetIds = zero ? [] : [features[0]!.id, features[0]!.id];
           const res = buildMergeProposal({
             features,
@@ -1801,9 +1637,7 @@ describe('seed=21004 — precondition rejections are pure no-ops with the right 
           if (res.status === MERGE_STATUS.Rejected) {
             expect(res.kind).toBe(MERGE_REJECT.TooFew);
           }
-          // Purity: the world value is untouched after a rejected op.
           expect(featureWorldSnapshot(features, store)).toBe(before);
-          // The standalone predicate agrees with the gate.
           const verdict = validateMergePreconditions(features, targetIds);
           expect(verdict.ok).toBe(false);
           if (!verdict.ok) expect(verdict.reason).toBe(MERGE_REJECT.TooFew);
@@ -1844,15 +1678,13 @@ describe('seed=21004 — precondition rejections are pure no-ops with the right 
   it('decorative startYear/endYear never gate a merge: two leaves in the slice merge whatever their years (B135)', () => {
     fc.assert(
       fc.property(
-        fc.integer({ min: -200, max: 200 }), // start of target B
-        fc.integer({ min: 1, max: 100 }), // span of B
+        fc.integer({ min: -200, max: 200 }),
+        fc.integer({ min: 1, max: 100 }),
         fc.integer({ min: -1000, max: 1000 }), // the year the slice was taken at (not passed; only shapes A)
         (bStart, span, atTime) => {
           const bEnd = bStart + span;
-          // Both leaves are IN the feature set (= the time slice), so both exist at the
-          // slice time by construction. B's decorative period may lie anywhere — the
-          // precondition must not read it (`docs/現状.md` B135: a piece split at 3000
-          // carries 3000/3000 yet exists at 3200 by its anchors).
+          // 両方とも切り口（地物の集合）の中にあるので存在する。B の飾りの期間は読まない
+          // （B135: 3000 で割れた片は 3000/3000 でも、アンカーにより 3200 に存在する）。
           const { features, store } = flatLeafWorld([
             { start: atTime - 10, end: atTime + 10 },
             { start: bStart, end: bEnd },
@@ -1875,7 +1707,6 @@ describe('seed=21004 — precondition rejections are pure no-ops with the right 
   it('VerticalRelation: an ancestor + descendant pair is rejected as a no-op', () => {
     fc.assert(
       fc.property(dim, dim, (w, h) => {
-        // Build: aggregate parent → leaf child. Target the parent AND its child.
         const b = box(0, w, 0, h);
         const verts = b.ids.map((id, k) => createVertex(id, b.coords[k]!));
         const store = createVertexStore(verts);
@@ -1910,7 +1741,6 @@ describe('seed=21004 — precondition rejections are pure no-ops with the right 
         }
         expect(featureWorldSnapshot(features, store)).toBe(before);
 
-        // The standalone relation predicate agrees (both directions).
         const forest = buildForest(features);
         expect(isVerticallyRelated(forest, parentAggId, childId)).toBe(true);
         expect(isVerticallyRelated(forest, childId, parentAggId)).toBe(true);
@@ -1920,15 +1750,13 @@ describe('seed=21004 — precondition rejections are pure no-ops with the right 
   });
 });
 
-// --- (R2) gate runs first; removing the relation flips Rejected→Proposal ------
-
 describe('seed=21004 — precondition is a hard guard (metamorphic: drop the relation)', () => {
   it('a vertical pair is Rejected; re-pointing the child to top-level flips the SAME targets to Proposal', () => {
     fc.assert(
       fc.property(dim, dim, (w, h) => {
         const b = box(0, w, 0, h);
         const verts = b.ids.map((id, k) => createVertex(id, b.coords[k]!));
-        // A SECOND disjoint box so that, once unrelated, the two leaves merge legally.
+        // 関係を外した後に合法に結合できるよう、離れた 2 つ目の箱を用意する。
         const b2 = box(w + 20, w + 20 + w, 0, h);
         const verts2 = b2.ids.map((id, k) => createVertex(id, b2.coords[k]!));
         const store = createVertexStore([...verts, ...verts2]);
@@ -1957,7 +1785,7 @@ describe('seed=21004 — precondition is a hard guard (metamorphic: drop the rel
         );
         const features: Feature[] = [child, otherLeaf, parentAgg];
 
-        // Vertical: parent + its child → Rejected (the gate runs before classify).
+        // 親子は分類の前に番人で拒否される。
         const rejected = buildMergeProposal({
           features,
           vertices: store,
@@ -1971,8 +1799,6 @@ describe('seed=21004 — precondition is a hard guard (metamorphic: drop the rel
           expect(rejected.kind).toBe(MERGE_REJECT.VerticalRelation);
         }
 
-        // Metamorphic: re-point the child to top-level (drop the relation), then the
-        // SAME two leaves (child + other, now siblings with no ancestry) merge legally.
         const childTop = withParentId21003(child, undefined) as LeafFeature;
         const featuresFixed: Feature[] = [childTop, otherLeaf, parentAgg];
         const accepted = buildMergeProposal({
@@ -1999,5 +1825,4 @@ describe('seed=21004 — precondition is a hard guard (metamorphic: drop the rel
   });
 });
 
-// (R3) 飾りの開始年／終了年の閉区間の境界の検査は外した: 結合の前提は切り口にあるかどうかで決め、
-// 飾りの年は参照しない (B135)。
+// 飾りの年は参照しない（B135）ので、その境界の検査は置かない。

@@ -1,5 +1,4 @@
-// U24 受け入れ基準6 / 7 — edge slide: detection ≠ response, tangential slide,
-// existing contact (t=0), tunnel/尖り飛び越し guard (FR-28 / FR-89, 教訓5.38).
+// U24 受け入れ基準6 / 7 — edge slide（FR-28 / FR-89、教訓5.38）。
 
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -18,16 +17,13 @@ import type { GeoPolygon } from '../geometry/types';
 import { coordinatesEqual, type WorldCoordinate } from '../coordinate';
 
 /**
- * 目盛りの整数で、面の内側（境界を除く）にあるかを判定する。度の値で判定すると、斜めの辺にちょうど乗った点も内側と
- * 判定することがある。
+ * 目盛りの整数で厳密な内側かを見る。度で見ると、斜めの辺にちょうど乗った点も内側と判定することがある。
  */
 const strictlyInsideInCells = (p: WorldCoordinate, polygon: GeoPolygon): boolean =>
   pointInCells(toCellCoordinates([p])[0]!, polygon.map(toCellCoordinates)) === POINT_LOCATION.Inside;
 
-// A unit square terminal occupying lon [0,4] × lat [0,4].
 const SQUARE: GeoPolygon = [[coord(0, 0), coord(4, 0), coord(4, 4), coord(0, 4)]];
 
-// Its four boundary edges (closed ring), keyed for highlight identity.
 const SQUARE_EDGES: BoundaryEdge[] = [
   { featureId: 'T', edgeKey: 'r:0', a: coord(0, 0), b: coord(4, 0) },
   { featureId: 'T', edgeKey: 'r:1', a: coord(4, 0), b: coord(4, 4) },
@@ -53,7 +49,6 @@ describe('constrainSlide — no collision (受け入れ基準8 軽量 passthroug
 
 describe('constrainSlide — detection by segment crossing, not target inclusion (受け入れ基準7)', () => {
   it('detects a crossing when the START→TARGET segment crosses an edge', () => {
-    // Move from outside (left) to inside the square: the segment crosses the left edge.
     const r = constrainSlide({
       start: coord(-1, 2),
       target: coord(2, 2), // target is INSIDE the square
@@ -62,13 +57,10 @@ describe('constrainSlide — detection by segment crossing, not target inclusion
     });
     expect(r.collided).toBe(true);
     expect(r.boundaries.length).toBeGreaterThan(0);
-    // The final position must NOT be strictly inside the square.
     expect(r.position.lon).toBeLessThanOrEqual(0.0001);
   });
 
   it('尖り飛び越し: a fast move whose target lands back OUTSIDE still cannot pass through', () => {
-    // Start left of the square, target right of it: the straight segment would
-    // tunnel through. Detection must catch the crossing and slide, not let it pass.
     const r = constrainSlide({
       start: coord(-1, 2),
       target: coord(6, 2), // both endpoints outside, segment passes through interior
@@ -76,16 +68,12 @@ describe('constrainSlide — detection by segment crossing, not target inclusion
       candidates: [SQUARE_CAND],
     });
     expect(r.collided).toBe(true);
-    // The vertex is stopped at / slides along the entry edge (left edge lon≈0),
-    // never emerging on the far side at lon 6.
     expect(r.position.lon).toBeLessThan(4);
   });
 });
 
-// A diamond (rotated square) terminal whose convex tips lie ON the axes, so a
-// horizontal sweep passes EXACTLY through the left tip (0,2) and right tip (4,2).
-// Every edge is oblique, so a path through a tip touches two edges only at that
-// shared VERTEX (Endpoint relation, never Proper) — the 尖り飛び越し gap.
+// 菱形の尖りは軸上にあり、水平な引きは左右の尖り (0,2)・(4,2) をちょうど通る。辺は全て斜めなので、
+// 尖りでは 2 辺に共有頂点でだけ触れる（Endpoint で Proper にならない）。
 const DIAMOND: GeoPolygon = [[coord(2, 0), coord(4, 2), coord(2, 4), coord(0, 2)]];
 const DIAMOND_EDGES: BoundaryEdge[] = [
   { featureId: 'D', edgeKey: 'r:0', a: coord(2, 0), b: coord(4, 2) },
@@ -97,8 +85,6 @@ const DIAMOND_CAND: CandidateTerminal = { featureId: 'D', polygon: DIAMOND };
 
 describe('constrainSlide — 尖り飛び越し through a convex VERTEX (受け入れ基準6 / FR-28)', () => {
   it('tunnel-through: a sweep whose target lands back OUTSIDE cannot pass through a tip', () => {
-    // Start left of the diamond, target right of it: the straight path passes
-    // exactly through the left tip (0,2) and the interior. Both endpoints outside.
     const r = constrainSlide({
       start: coord(-1, 2),
       target: coord(5, 2),
@@ -107,9 +93,7 @@ describe('constrainSlide — 尖り飛び越し through a convex VERTEX (受け�
     });
     expect(r.collided).toBe(true);
     expect(r.boundaries.length).toBeGreaterThan(0);
-    // Must NOT emerge on the far side at lon 5: the tip contact stops/slides it.
     expect(r.position.lon).toBeLessThan(5);
-    // And it must not be left strictly inside the diamond.
     expect(strictlyInsideInCells(r.position, DIAMOND)).toBe(false);
   });
 
@@ -124,17 +108,13 @@ describe('constrainSlide — 尖り飛び越し through a convex VERTEX (受け�
     expect(strictlyInsideInCells(r.position, DIAMOND)).toBe(false);
   });
 
-  // Regression for the FRESH-CROSSING tangential-slide leak: on an OBLIQUE edge the
-  // tangential slide projects along the edge LINE, which re-enters the interior past
-  // the shared convex vertex, so the committed position landed STRICTLY INSIDE the
-  // diamond. The two axis-aligned/horizontal cases above miss it; only oblique entry
-  // angles trigger it. These three are concrete reproductions from a 40000-move fuzz.
+  // 斜めの辺では、辺に沿う滑りが辺の直線へ投影され、共有する凸の頂点の先で内側へ戻ることがある。
+  // 軸に平行な辺では出ない形で、この 3 件は 40000 回の引きの再現である。
   it.each([
     { start: coord(1.8745, -0.9784), target: coord(2.1761, 2.7848) },
     { start: coord(-1.0746, 6.5471), target: coord(2.272, -0.2547) },
     { start: coord(4.8237, -0.0648), target: coord(-1.407, 6.2188) },
   ])('oblique entry never leaves the vertex strictly inside (start=$start)', ({ start, target }) => {
-    // Precondition shared by every frame: the start is outside the candidate.
     expect(strictlyInsideInCells(start, DIAMOND)).toBe(false);
     const r = constrainSlide({ start, target, edges: DIAMOND_EDGES, candidates: [DIAMOND_CAND] });
     expect(strictlyInsideInCells(r.position, DIAMOND)).toBe(false);
@@ -143,9 +123,8 @@ describe('constrainSlide — 尖り飛び越し through a convex VERTEX (受け�
   it('property: a randomized oblique move from outside is never left strictly inside', () => {
     fc.assert(
       fc.property(
-        // Start strictly OUTSIDE the diamond (its bounding box is lon/lat [0,4], the
-        // diamond occupies |lon-2|+|lat-2| <= 2). Sample a wide box and reject the
-        // few starts that fall inside so every case respects the frame precondition.
+        // 菱形の外から始めるため、広い範囲から引いて内側に落ちた始点は除く
+        // （菱形は |lon-2|+|lat-2| <= 2）。
         fc.record({
           sx: fc.double({ min: -3, max: 7, noNaN: true, noDefaultInfinity: true }),
           sy: fc.double({ min: -3, max: 7, noNaN: true, noDefaultInfinity: true }),
@@ -173,8 +152,6 @@ describe('constrainSlide — 尖り飛び越し through a convex VERTEX (受け�
 
 describe('constrainSlide — tangential response (受け入れ基準6)', () => {
   it('drops the normal component and keeps tangential motion along the edge', () => {
-    // Start just left of the left edge, move diagonally into the square (right+up).
-    // The left edge is vertical (lat axis); tangential = vertical motion only.
     const r = constrainSlide({
       start: coord(-0.001, 1),
       target: coord(2, 3), // +2 lon (normal, into square), +2 lat (tangential, up)
@@ -182,7 +159,6 @@ describe('constrainSlide — tangential response (受け入れ基準6)', () => {
       candidates: [SQUARE_CAND],
     });
     expect(r.collided).toBe(true);
-    // Slid along the vertical left edge: lon stays ~0 (no penetration), lat rises.
     expect(r.position.lon).toBeLessThanOrEqual(0.01);
     expect(r.position.lat).toBeGreaterThan(1);
   });
@@ -190,30 +166,23 @@ describe('constrainSlide — tangential response (受け入れ基準6)', () => {
 
 describe('constrainSlide — existing contact t=0 (受け入れ基準7, 教訓5.38)', () => {
   it('does NOT re-stop a move that starts already touching; allows tangential motion', () => {
-    // Start ON the left edge (t=0 pre-existing contact), move diagonally: +lon
-    // penetrates (dropped) and +lat is tangential along the vertical edge (kept).
     const r = constrainSlide({
-      start: coord(0, 1), // on the left edge
+      start: coord(0, 1),
       target: coord(1, 3), // +1 lon (into square, normal) +2 lat (along edge)
       edges: SQUARE_EDGES,
       candidates: [SQUARE_CAND],
     });
-    // It is allowed to slide UP along the edge rather than frozen, and reports the
-    // boundary it is sliding along (highlight). 教訓5.38: existing contact not re-stopped.
+    // 既存の接触は止め直さず、滑っている境界を報せる（教訓5.38）。
     expect(r.collided).toBe(true);
     expect(r.boundaries.length).toBeGreaterThan(0);
-    expect(r.position.lat).toBeGreaterThan(1); // moved tangentially up
-    expect(r.position.lon).toBeLessThanOrEqual(0.01); // no penetration
+    expect(r.position.lat).toBeGreaterThan(1);
+    expect(r.position.lon).toBeLessThanOrEqual(0.01);
   });
 });
 
-// --- INVERSE containment: a hole/enclave vertex must stay inside its parent ----
-// (受け入れ基準6 第4項 / FR-89, judged via U07's containment predicate). PARENT is
-// the territory the hole is punched into / the hole the enclave sits in. The vertex
-// must never exit PARENT's outer boundary.
+// 逆向きの収まり: 穴・飛び地の頂点は親の外周を越えない（受け入れ基準6 第4項 / FR-89）。
+// 親は、穴が開いた領地／飛び地が入っている穴である。
 
-// A large parent territory occupying lon/lat [0,10]. The hole/enclave vertex lives
-// inside it and must not leave it.
 const PARENT_POLY: GeoPolygon = [[coord(0, 0), coord(10, 0), coord(10, 10), coord(0, 10)]];
 const PARENT_EDGES: BoundaryEdge[] = [
   { featureId: 'SELF', edgeKey: 'p:0', a: coord(0, 0), b: coord(10, 0) },
@@ -231,7 +200,7 @@ describe('constrainSlide — 穴/飛び地頂点は親外周を横切らない (
   it('passthrough: a move that stays inside the parent is unconstrained', () => {
     const r = constrainSlide({
       start: coord(5, 5),
-      target: coord(6, 7), // still well inside the parent
+      target: coord(6, 7),
       edges: [],
       candidates: [],
       containment: PARENT_CONTAINMENT,
@@ -241,19 +210,16 @@ describe('constrainSlide — 穴/飛び地頂点は親外周を横切らない (
   });
 
   it('constrains a move that would EXIT the parent outer boundary (right edge)', () => {
-    // Drag a hole vertex from inside toward the right, crossing the parent's right
-    // edge (lon=10). The vertex must stay inside (lon <= 10), sliding along the edge.
     const r = constrainSlide({
       start: coord(8, 5),
-      target: coord(13, 5), // would leave the parent through the right edge
+      target: coord(13, 5),
       edges: [],
       candidates: [],
       containment: PARENT_CONTAINMENT,
     });
     expect(r.collided).toBe(true);
     expect(r.boundaries.length).toBeGreaterThan(0);
-    // Never outside the parent: lon must not exceed the right boundary; the slid
-    // position sits ON the boundary (legal containment, not strictly inside nor out).
+    // 境界の上は、内側でも外でもなく収まっている扱い。
     expect(r.position.lon).toBeLessThanOrEqual(10.0001);
     expect(pointInPolygonOutside(r.position)).toBe(false);
   });
@@ -274,8 +240,6 @@ describe('constrainSlide — 穴/飛び地頂点は親外周を横切らない (
   });
 
   it('tangential slide along the parent boundary when pushed straight out', () => {
-    // Push diagonally out past the right edge: the outward (normal) component is
-    // dropped, the along-edge (lat) component is kept → slides up the right edge.
     const r = constrainSlide({
       start: coord(9.999, 3),
       target: coord(12, 6), // +lon exits (dropped), +lat tangential (kept)
@@ -285,8 +249,7 @@ describe('constrainSlide — 穴/飛び地頂点は親外周を横切らない (
     });
     expect(r.collided).toBe(true);
     expect(r.position.lon).toBeLessThanOrEqual(10.0001);
-    expect(r.position.lat).toBeGreaterThan(3); // slid up along the right edge
-    // On the boundary (lon≈10) counts as contained, not strictly inside nor outside.
+    expect(r.position.lat).toBeGreaterThan(3);
     expect(r.position.lon).toBeLessThanOrEqual(10.0001);
   });
 
@@ -301,7 +264,6 @@ describe('constrainSlide — 穴/飛び地頂点は親外周を横切らない (
         }),
         ({ sx, sy, tx, ty }) => {
           const start = coord(sx, sy);
-          // Frame precondition: the previous accepted position is inside the parent.
           fc.pre(strictlyInsideInCells(start, PARENT_POLY));
           const r = constrainSlide({
             start,
@@ -324,12 +286,9 @@ function pointInPolygonOutside(p: { lon: number; lat: number }): boolean {
   return p.lon < -0.0001 || p.lon > 10.0001 || p.lat < -0.0001 || p.lat > 10.0001;
 }
 
-// --- containment + another terminal INSIDE the parent (受け入れ基準6 / FR-28 / FR-89)
-// A hole/enclave vertex constrained to stay inside its parent must STILL never be
-// relocated strictly inside another terminal by the containment pass. Regression for
-// the U24 high blocker: the containment pass ran AFTER the other-terminal pass and
-// could teleport the vertex into another terminal (graze/denormal fallback) with no
-// final other-terminal re-check. OTHER occupies lon[7,10] × lat[4,7] inside PARENT.
+// 親の中に別の末端地物がある場合（受け入れ基準6 / FR-28 / FR-89）。収まりの処理を
+// 別の末端地物の処理の後に走らせると、頂点をその中へ置いてしまうことがある。
+// OTHER は親の中の lon[7,10] × lat[4,7]。
 const OTHER_POLY: GeoPolygon = [[coord(7, 4), coord(10, 4), coord(10, 7), coord(7, 7)]];
 const OTHER_EDGES: BoundaryEdge[] = [
   { featureId: 'OTHER', edgeKey: 'o:0', a: coord(7, 4), b: coord(10, 4) },
@@ -341,10 +300,9 @@ const OTHER_CAND: CandidateTerminal = { featureId: 'OTHER', polygon: OTHER_POLY 
 
 describe('constrainSlide — containment must not seat the vertex inside another terminal (U24 blocker / FR-28 / FR-89)', () => {
   it('exact fuzz CEX: denormal target on the parent boundary does not teleport into OTHER', () => {
-    // The recorded counterexample: start inside the parent but outside OTHER; target
-    // has a denormal lon (-5e-324) that reads Outside-the-parent without a PROPER
-    // crossing. The old graze fallback slid the full tangential motion along the edge
-    // nearest the START (the right edge), teleporting the vertex into OTHER.
+    // 記録された反例。目的地の経度は非正規化数 (-5e-324) で、親の外と読まれるのに辺を
+    // きちんと横切らない。かすめた場合の代わりが始点にいちばん近い辺（右辺）に沿って
+    // 滑らせると、頂点が OTHER の中へ移る。
     const r = constrainSlide({
       start: coord(9.773494169154299, 0.2265058308457011),
       target: coord(-5e-324, 6.17847495),
@@ -367,8 +325,6 @@ describe('constrainSlide — containment must not seat the vertex inside another
         }),
         ({ sx, sy, tx, ty }) => {
           const start = coord(sx, sy);
-          // Frame precondition: the previous accepted position is inside the parent and
-          // OUTSIDE every other terminal (a legal vertex position).
           fc.pre(strictlyInsideInCells(start, PARENT_POLY));
           fc.pre(!strictlyInsideInCells(start, OTHER_POLY));
           const r = constrainSlide({
@@ -378,8 +334,7 @@ describe('constrainSlide — containment must not seat the vertex inside another
             candidates: [OTHER_CAND],
             containment: PARENT_CONTAINMENT,
           });
-          // BOTH invariants must hold on the committed position: inside the parent AND
-          // outside the other terminal (受け入れ基準6 第4項 + 末端地物同士が重ならない).
+          // 両方を見る（受け入れ基準6 第4項 + 末端地物同士が重ならない）。
           expect(pointInPolygonOutside(r.position)).toBe(false);
           expect(strictlyInsideInCells(r.position, OTHER_POLY)).toBe(false);
         },
@@ -389,35 +344,20 @@ describe('constrainSlide — containment must not seat the vertex inside another
   });
 });
 
-// --- The containment pass runs LAST; its FINAL fallback must satisfy BOTH
-// invariants (受け入れ基準6 第4項 + 末端地物同士が重ならない / FR-28 / FR-89).
+// 収まりの処理は最後に走るので、その最後の代わりも両方の条件を満たすこと
+// （受け入れ基準6 第4項 + 末端地物同士が重ならない / FR-28 / FR-89）。
 //
-// The containment pass (constrainWithinParent) is fed `preContainmentPos` — the
-// output of the other-terminal pass. That value is candidate-safe (the re-check before
-// the containment pass guarantees it) but, by the very reason constrainWithinParent is
-// invoked, it can be OUTSIDE the parent (it is the position that drifted out of the
-// parent region). The post-containment guard must not have an ORDERING
-// ASYMMETRY where the outside-parent revert re-checks its fallback but the
-// inside-candidate revert falls
-// back to `preContainmentPos` WITHOUT re-asserting parent containment — so when the
-// containment-corrected position happened to land inside another terminal, the committed
-// result could be `preContainmentPos`, which can be outside the parent (a hole/enclave
-// vertex escaping its parent ring). The fix commits the first of
-// [containment-result, preContainmentPos, start] that satisfies BOTH invariants.
+// 収まりの処理へ渡る `preContainmentPos` は別の末端地物の条件を満たすが、親の外に
+// あることがある。親の外へ戻す代わりだけ条件を確かめ直し、別の末端地物の中へ入った
+// ときの代わりを確かめ直さないと、親の外の `preContainmentPos` がそのまま確定する。
+// 確定するのは [収まりの結果, preContainmentPos, 始点] のうち両方を満たす最初のもの。
 //
-// This block locks that contract: across drags whose targets reach far OUTSIDE the
-// parent (so preContainmentPos is genuinely parent-outside, the bug's precondition),
-// past an other-terminal that sits INSIDE the parent, the committed position must NEVER
-// be outside the parent NOR strictly inside the other terminal — whichever fallback the
-// guard takes. Geometry is axis-aligned (the OTHER square inside the parent, reused
-// from the U24-blocker fixtures) to isolate the containment-fallback ordering from
-// unrelated oblique-edge numerics.
+// 目的地を親の遠く外まで引くのは、`preContainmentPos` が実際に親の外になる形を
+// 作るため。図形は軸に平行な OTHER のままにして、代わりの順序だけを見る。
 describe('constrainSlide — containment FINAL fallback commits a position safe on BOTH invariants (bughunt2 ordering asymmetry / FR-28 / FR-89)', () => {
   it('a contained vertex dragged far out past the parent boundary, alongside an inside terminal, stays inside the parent', () => {
-    // Start inside the parent (and outside OTHER); target far OUTSIDE the parent right
-    // edge at OTHER's latitude band, so the other-terminal pass yields a parent-OUTSIDE
-    // preContainmentPos and the containment pass must pull it back without ever
-    // committing the parent-outside fallback.
+    // 目的地は親の右辺の遠く外で OTHER の緯度の範囲にあるので、別の末端地物の処理の
+    // 結果は親の外になる。収まりの処理はそれを確定させずに引き戻すこと。
     const r = constrainSlide({
       start: coord(9.5, 1), // inside the parent, BELOW the OTHER terminal (lat<4)
       target: coord(40, 5.5), // far outside the parent (lon ≫ 10), at OTHER's lat band
@@ -435,16 +375,13 @@ describe('constrainSlide — containment FINAL fallback commits a position safe 
         fc.record({
           sx: fc.double({ min: 0.2, max: 9.8, noNaN: true, noDefaultInfinity: true }),
           sy: fc.double({ min: 0.2, max: 9.8, noNaN: true, noDefaultInfinity: true }),
-          // Targets reach well beyond the parent in BOTH directions so the containment
-          // pass is repeatedly exercised with a parent-OUTSIDE preContainmentPos (the
-          // bug's precondition: the fallback source itself violates containment).
+          // 目的地は親の両側の遠く外まで引く。代わりの元（preContainmentPos）自体が
+          // 親の外になる形を繰り返し作るため。
           tx: fc.double({ min: -30, max: 40, noNaN: true, noDefaultInfinity: true }),
           ty: fc.double({ min: -30, max: 40, noNaN: true, noDefaultInfinity: true }),
         }),
         ({ sx, sy, tx, ty }) => {
           const start = coord(sx, sy);
-          // Frame precondition: the previous accepted position is inside the parent and
-          // outside the other terminal (a legal vertex) — safe on BOTH invariants.
           fc.pre(strictlyInsideInCells(start, PARENT_POLY));
           fc.pre(!strictlyInsideInCells(start, OTHER_POLY));
           const r = constrainSlide({
@@ -454,10 +391,6 @@ describe('constrainSlide — containment FINAL fallback commits a position safe 
             candidates: [OTHER_CAND],
             containment: PARENT_CONTAINMENT,
           });
-          // The committed position must satisfy BOTH invariants — the fix guarantees
-          // the final fallback never commits a parent-outside (or candidate-inside)
-          // point even when the inside-candidate fallback's source (preContainmentPos)
-          // is itself outside the parent.
           expect(pointInPolygonOutside(r.position)).toBe(false);
           expect(strictlyInsideInCells(r.position, OTHER_POLY)).toBe(false);
         },
@@ -467,25 +400,13 @@ describe('constrainSlide — containment FINAL fallback commits a position safe 
   });
 });
 
-// --- When a fallback PINS the vertex back at the frame start (no net
-// motion), the result must report NO slide — collided=false and an EMPTY boundary
-// list (受け入れ基準6・7 / 教訓5.18). The containment pass runs LAST and accumulates
-// `collided`/`boundaries` for a slide it then ABANDONS: if neither the containment
-// result nor `preContainmentPos` satisfies BOTH invariants the committed position
-// rolls back to the input `start`, yet `collided`/`boundaries` were left set. The
-// render layer would then HIGHLIGHT a boundary edge the (un-moved) vertex is not
-// actually riding — the vertex sits at the previous frame's position, not on the
-// contact edge — so the user would see a collision/highlight despite the vertex
-// not having moved one bit. Every "rolled back to start" branch therefore
-// follows the invariant "collided/boundaries ⇒ the vertex was actually
-// displaced from start".
+// 代わりが始点へ戻す（動かない）ときは、滑っていないと報せる（受け入れ基準6・7 /
+// 教訓5.18）。収まりの処理が、後で捨てる滑りの `collided`/`boundaries` を残すと、
+// 動いていない頂点が乗っていない辺を光らせてしまう。始点へ戻す枝では
+// 「collided/boundaries があるなら始点から動いている」を守る。
 //
-// Fixture: OTHER STRADDLES the parent's right edge (lon=10) — lon[9,11] × lat[4,7] —
-// so the containment slide up the right edge re-enters OTHER (containment result fails
-// the candidate invariant) while `preContainmentPos` lies OUTSIDE the parent (the
-// other-terminal pass pushed past lon=10): both fallbacks are rejected, forcing
-// pos=start with a parent-edge boundary already recorded. This is the exact path
-// where reporting collided=true at an unmoved position would be wrong.
+// OTHER は親の右辺 (lon=10) をまたぐ lon[9,11] × lat[4,7]。右辺を上へ滑ると OTHER に
+// 入り、`preContainmentPos` は親の外にあるので、どちらも採れず始点へ戻る。
 const STRADDLE_OTHER_POLY: GeoPolygon = [[coord(9, 4), coord(11, 4), coord(11, 7), coord(9, 7)]];
 const STRADDLE_OTHER_EDGES: BoundaryEdge[] = [
   { featureId: 'OTHER', edgeKey: 'so:0', a: coord(9, 4), b: coord(11, 4) },
@@ -497,7 +418,7 @@ const STRADDLE_OTHER_CAND: CandidateTerminal = { featureId: 'OTHER', polygon: ST
 
 describe('constrainSlide — a fallback that pins the vertex at start reports NO slide (bughunt2 boundary/collided consistency / 教訓5.18)', () => {
   it('exact CEX: rollback to start commits collided=false and empty boundaries (not a phantom highlight)', () => {
-    // 始点は親の右の辺の上で、OTHER の下の辺のすぐ下。右上へ引くと、OTHER の下の辺に沿って親の外へ滑る。
+    // 始点は親の右の辺の上で、OTHER の下の辺の延長上（下の辺と同じ緯度）。右上へ引くと、OTHER の下の辺に沿って親の外へ滑る。
     // 親の側では右の辺を上へ滑ると OTHER に入るので、どちらも採れず始点に戻る。
     const start = coord(10, 4);
     const r = constrainSlide({
@@ -507,9 +428,7 @@ describe('constrainSlide — a fallback that pins the vertex at start reports NO
       candidates: [STRADDLE_OTHER_CAND],
       containment: PARENT_CONTAINMENT,
     });
-    // The vertex did NOT move — the committed position is exactly the input start.
     expect(r.position).toEqual({ lon: 10, lat: 4 });
-    // ...therefore there is NO slide to report: no highlight, no collision flag.
     expect(r.boundaries).toEqual([]);
     expect(r.collided).toBe(false);
   });
@@ -562,10 +481,8 @@ describe('constrainSlide — a fallback that pins the vertex at start reports NO
   });
 });
 
-// --- multi-candidate: sliding along candidate A must not land inside candidate B
-// (受け入れ基準6 / FR-28). Two adjacent squares share a vertical seam at lon=4; a
-// vertex sliding down candidate A's right edge must not be committed inside B.
-// Ported from the deleted scratch probe as a proper named acceptance test.
+// 複数の候補（受け入れ基準6 / FR-28）。隣り合う 2 つの正方形は lon=4 の継ぎ目を共有し、
+// A の右辺を滑る頂点が B の中で確定してはならない。
 const SQUARE_B: GeoPolygon = [[coord(4, 0), coord(8, 0), coord(8, 4), coord(4, 4)]];
 const SQUARE_B_EDGES: BoundaryEdge[] = [
   { featureId: 'B', edgeKey: 'b:0', a: coord(4, 0), b: coord(8, 0) },
@@ -604,18 +521,13 @@ describe('constrainSlide — multi-candidate (受け入れ基準6 / FR-28)', () 
   });
 });
 
-// --- Short boundary edges: EPS unit mismatch (受け入れ基準6 / FR-28) --------------
-// crossingParameter / tangentialComponent / projectOntoEdge guard degeneracy by
-// comparing a SQUARED magnitude (`dot(v,v)`) against the threshold. The threshold
-// must be the SQUARE of the length tolerance EPS (=1e-18), not EPS itself (=1e-9):
-// with the wrong threshold any edge or motion shorter than sqrt(1e-9)=3.16e-5 deg
-// (~3.5 m) was treated as degenerate, so the tangential component collapsed to {0,0}
-// and a penetrating move into a small terminal silently no-op'd, letting the vertex
-// pass through. Coordinates quantize to a 1e-7 grid, so a ~1e-5 deg edge is a real,
-// legitimate boundary that MUST still slide. These edges are far above the grid yet
-// below the mis-squared threshold.
+// 短い境界の辺: EPS の単位の取り違え（受け入れ基準6 / FR-28）。
+// 退化の判定は二乗した大きさ（`dot(v,v)`）と比べるので、閾値は長さの許容 EPS の
+// 二乗 (=1e-18) でなければならない。EPS そのもの (=1e-9) と比べると、
+// sqrt(1e-9)=3.16e-5 度（約 3.5 m）より短い辺や動きが退化とみなされ、辺に沿う成分が
+// {0,0} になって小さい末端地物を通り抜ける。座標は 1e-7 の格子に丸まるので、
+// 1e-5 度の辺は実在する境界である。
 const TINY = 1e-5; // 10× above the quantize grid (1e-7), 3× below sqrt(EPS) (3.16e-5)
-// A small square terminal at the origin with side length TINY deg.
 const TINY_SQUARE: GeoPolygon = [
   [coord(0, 0), coord(TINY, 0), coord(TINY, TINY), coord(0, TINY)],
 ];
@@ -629,30 +541,23 @@ const TINY_SQUARE_CAND: CandidateTerminal = { featureId: 'TS', polygon: TINY_SQU
 
 describe('constrainSlide — short boundary edges still constrain (EPS² unit regression / FR-28)', () => {
   it('a penetrating move across a ~1e-5 deg edge is redirected, not passed through', () => {
-    // Start just left of the small square, target deep inside it: the start→target
-    // segment crosses the (short) left edge. Before the fix tangentialComponent saw
-    // edgeLen2 = TINY² = 1e-10 < EPS(1e-9) and returned {0,0}, so the slide produced
-    // no tangential redirection and the final invariant check fell back to `start`
-    // with collided=false-ish — but crucially the move was NOT constrained as a slide.
+    // 辺の長さの二乗は TINY² = 1e-10 で、EPS (1e-9) と比べると退化とみなされ、辺に沿う
+    // 成分が {0,0} になる。すると滑りとして拘束されず、最後の確認で始点へ戻る。
     const mid = TINY / 2;
     const r = constrainSlide({
       start: coord(-TINY, mid),
-      target: coord(mid, mid), // strictly inside the small square
+      target: coord(mid, mid),
       edges: TINY_SQUARE_EDGES,
       candidates: [TINY_SQUARE_CAND],
     });
-    // The move IS detected as a collision (a real crossing of a real short edge).
     expect(r.collided).toBe(true);
     expect(r.boundaries.length).toBeGreaterThan(0);
-    // And the committed position is never left strictly inside the small terminal.
     expect(strictlyInsideInCells(r.position, TINY_SQUARE)).toBe(false);
   });
 
   it('a diagonal move into a short edge keeps a NON-ZERO tangential slide', () => {
-    // Push diagonally into the left (vertical, length TINY) edge: the +lon component
-    // penetrates (dropped), the +lat component is tangential along the edge and MUST
-    // be kept. The bug zeroed the whole tangential vector for this short edge, so the
-    // vertex would not slide up at all. Here we assert it slides up (lat increases).
+    // 左辺へ斜めに押す。辺に沿う成分まで落とすと頂点は上へ滑らないので、
+    // 緯度が増えることまで見る。
     const r = constrainSlide({
       start: coord(-TINY * 0.001, TINY * 0.25),
       target: coord(TINY * 0.5, TINY * 0.75), // +lon into square, +lat along left edge
@@ -661,7 +566,6 @@ describe('constrainSlide — short boundary edges still constrain (EPS² unit re
     });
     expect(r.collided).toBe(true);
     expect(strictlyInsideInCells(r.position, TINY_SQUARE)).toBe(false);
-    // Tangential motion (up the short left edge) was preserved, not collapsed to zero.
     expect(r.position.lat).toBeGreaterThan(TINY * 0.25);
   });
 });
@@ -680,9 +584,8 @@ describe('constrainSlide — boundary identity for highlight (受け入れ基準
 });
 
 describe('constrainSlide — 始点が候補の境界のほんの内側のとき（バグ狩り 2026-11-08 の 2 回目 1-7）', () => {
-  // 隣と共有している辺に頂点を足すドラッグ。押した点は量子化の丸めで隣の面のわずかに内側と
-  // 判定される。目的地が外なら「めり込む成分を落とす」処理は効かず、離れる向きのドラッグは
-  // 消えない。
+  // 隣と共有する辺に頂点を足す引き。押した点は丸めで隣の面のわずかに内側と判定される。
+  // 目的地が外なら、離れる向きの引きは消えない。
   const JUST_INSIDE = coord(0.0000001, 2);
 
   it('隣から離れる向きなら、そのまま動ける', () => {
@@ -709,7 +612,7 @@ describe('constrainSlide — 始点が候補の境界のほんの内側のとき
   it('離れる向きに見えても、その面を突き抜けて向こう側へ出る引きは止める', () => {
     const r = constrainSlide({
       start: JUST_INSIDE,
-      target: coord(6, 2), // 右辺の外
+      target: coord(6, 2),
       edges: SQUARE_EDGES,
       candidates: [SQUARE_CAND],
     });
@@ -815,7 +718,6 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
     });
     expect(fromInside.position.lat).toBeLessThanOrEqual(5);
     expect(legStaysOutside(coord(0.0000001, 2), fromInside.position, [U])).toBe(true);
-    // 境界のちょうど上の始点からも同じ。
     const fromBoundary = constrainSlide({
       start: coord(0, 2),
       target: coord(1, 8),
@@ -846,9 +748,8 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
   });
 
   it('性質: 始点が T の周の上なら、始点から結果までの線分は T の中を通らない', () => {
-    // T の周の上の点。辺の番号 0〜3 と辺の上の割合（格子に乗る値）。拘束処理は始点を量子化して
-    // 判定するため、検査側が量子化前の非正規化数の始点から線分を刻むと、拘束処理が扱っていない点を
-    // 参照することになる。
+    // T の周の上の点（辺の番号と、辺の上の割合）。拘束処理は始点を丸めて判定するので、
+    // 丸める前の始点から線分を刻むと、拘束処理が扱っていない点を参照することになる。
     const onPerimeter = fc
       .tuple(fc.integer({ min: 0, max: 3 }), fc.integer({ min: 0, max: 1000 }))
       .map(([i, k]) => {
@@ -870,8 +771,8 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
   });
 
   it('始点から格子 1 つの距離にある頂点を通る入口は、長い引きでも始点でのふれあいとして外さない', () => {
-    // 始点での接触を線分の長さに対する比で除外していたため、半周（180 度）引く 1 コマでは格子 1 つ
-    // 強の距離までの頂点が除外され、三角形を通り抜けて出口の辺で止まっていた。
+    // 始点での接触を線分の長さに対する比で除くと、180 度引く 1 コマでは格子 1 つ強の
+    // 距離までの頂点が除かれ、三角形を通り抜けて出口の辺で止まる。
     const tri: GeoPolygon = [[coord(1e-7, 0), coord(2e-7, -1e-7), coord(2e-7, 1e-7)]];
     const ring = tri[0]!;
     const triEdges: BoundaryEdge[] = ring.map((a, i) => ({
@@ -890,9 +791,9 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
   });
 
   it('目的地から格子 1 つ手前にある頂点を通る入口も、目的地でのふれあいとして外さない（鏡像）', () => {
-    // 目的地 (180,0) は三角形の向こうの辺の上にあり、その格子 1 つ手前に先の頂点がある。比率で判定すると先の頂点が
-    // 目的地での接触として除外され、最後の格子 1 つ分だけ三角形の中を通って目的地まで進んでいた。先の頂点の両脇の
-    // 辺は縦に長くして、頂点から辺に沿った滑りが格子の半分に満たず、丸めで目的地へ戻らない形にする。
+    // 目的地 (180,0) は三角形の向こうの辺の上で、その格子 1 つ手前に先の頂点がある。
+    // 比で判定すると先の頂点が目的地での接触として除かれ、最後の格子 1 つ分だけ三角形の
+    // 中を通る。先の頂点の両脇の辺は縦に長くして、滑りが丸めで目的地へ戻らない形にする。
     const tri: GeoPolygon = [[coord(180 - 1e-7, 0), coord(180, -1e-6), coord(180, 1e-6)]];
     const ring = tri[0]!;
     const triEdges: BoundaryEdge[] = ring.map((a, i) => ({
@@ -908,8 +809,8 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
   });
 
   it('2 周目の始点が凹んだ角から格子 1 つ以内に来る短い引き: 止まる位置は角（GPT の審査の候補 1）', () => {
-    // 座標は格子 h の倍数。最初の接触位置を左の辺の上 (-0.28h, 0) へ投影し、次の水平移動は凹んだ角 V=(0,0)
-    // を始点から格子 1 つ以内で通る。短いドラッグなので、角は始点での接触として除外せず、角で止まる。
+    // 座標は格子 h の倍数。最初の接触位置は左の辺の上 (-0.28h, 0) で、次の水平移動は
+    // 凹んだ角 V=(0,0) を始点から格子 1 つ以内で通る。短い引きでは角で止まる。
     const h = 1e-7;
     const pts: readonly [number, number][] = [[-2, 0], [0, 0], [-1, -10], [0, -1], [1, 9], [-2, 9]];
     const poly: GeoPolygon = [pts.map(([x, y]) => coord(x * h, y * h))];
@@ -931,10 +832,10 @@ describe('constrainSlide — 始点が隣の境界の上で、線分が隣の中
   });
 
   it('2 周目の始点が角から格子の半分以内に来る短い引き: 角を外して辺に沿って面の内側を先の頂点まで進まない（GPT の審査の候補 2）', () => {
-    // 座標は格子 h の倍数。最初の接触後の始点は角 V=(0,0) から約 0.28h の位置にある。端とみなす距離を格子の
-    // 半分にすると、V が除かれて面の内側へ入り、辺 V→(129,1) のすぐ内側を格子 129 個分通ってしまう。短い
-    // ドラッグでは端とみなす距離を比率のまま小さく保つので、V から面の外側だけを通って先へ滑る。穴は、
-    // 最初の滑りの先を面の外にするために置いてある。
+    // 座標は格子 h の倍数。最初の接触後の始点は角 V=(0,0) から約 0.28h の位置にある。
+    // 端とみなす距離を格子の半分にすると V が除かれ、辺 V→(129,1) のすぐ内側を格子 129 個分
+    // 通ってしまう。短い引きでは端とみなす距離を比率のまま小さく保つ。穴は、最初の滑りの
+    // 先を面の外にするために置いてある。
     const h = 1e-7;
     const rings: readonly (readonly [number, number])[][] = [
       [[-128, -1], [0, 0], [129, 1], [169, 2], [600, 0], [-128, 100]],
@@ -1113,7 +1014,6 @@ describe('斜めの辺にちょうど載った点から引く（B938・B872）',
       ['親の穴', { edges: [], candidates: [], containment: hole }],
     ] as const;
   };
-  /** 1 つの頂点と、一緒に動く頂点の、それぞれの行き先。 */
   const ends = (from: Cell, to: Cell, around: ReturnType<typeof obstacles>[number][1]): readonly Cell[] => {
     const set = constrainSetSlide({
       start: coord(0, 0), primaryFrom: coord(0, 0), target: at([to[0] - from[0], to[1] - from[1]]), edges: [], candidates: [],

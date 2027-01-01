@@ -66,6 +66,8 @@ export interface AddPropertyFormProps {
   readonly onDirtyChange?: (dirty: boolean) => void;
   /** 欄の中身が変わった知らせ。`name` は名前の欄の中身。 */
   readonly onFieldsChange?: (name: string) => void;
+  /** 入力の最初の値との差。履歴操作の前の確認に使う。 */
+  readonly onInputModified?: (modified: boolean) => void;
   /** 名前・種別の欄の最初の中身。開いた後は、変えても反映しない。 */
   readonly initialName?: string;
   readonly initialKindLabel?: string;
@@ -92,6 +94,12 @@ export function AddPropertyForm(props: AddPropertyFormProps): JSX.Element {
   const busy = props.busy === true || busyLabel !== null;
   const [name, setName] = useState(props.initialName ?? '');
   const [kindLabel, setKindLabel] = useState(props.initialKindLabel ?? '');
+  const initialText = useRef({ name, kindLabel }).current;
+  const onInputModified = props.onInputModified;
+  useLayoutEffect(() => () => onInputModified?.(false), [onInputModified]);
+  useLayoutEffect(() => {
+    onInputModified?.(name !== initialText.name || kindLabel !== initialText.kindLabel);
+  }, [name, kindLabel, initialText, onInputModified]);
   // 入力があるかどうかを、変わったときだけ知らせる。
   const dirty = name.length > 0 || kindLabel.length > 0;
   const onDirtyChange = props.onDirtyChange;
@@ -312,6 +320,7 @@ export function AddDraftForm(props: {
             prompt.onCancel();
           }}
           onFieldsChange={props.store.fieldsChanged}
+          onInputModified={props.store.inputModified}
           {...(props.parentEndAt !== undefined ? { parentEndAt: props.parentEndAt } : {})}
           {...(props.autoColorDefault !== undefined
             ? { autoColorDefault: props.autoColorDefault }

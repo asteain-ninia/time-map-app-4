@@ -36,6 +36,7 @@ const MODAL_COMPONENTS = [
   // 右サイドバーの入力を捨てる前の確認（器は `ImpactConfirmDialog`）。
   'PropertyDraftConfirm',
   'AnchorEditDialog',
+  'HistoryToolDraftConfirm',
 ] as const;
 
 function sourceFiles(dir: string, out: string[] = []): string[] {

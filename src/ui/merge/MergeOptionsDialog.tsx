@@ -1,3 +1,6 @@
+import { useHistoryToolInput } from '../shell/history-tool-draft';
+import { DRAFT_DISCARD_STRINGS } from '../shell/strings';
+import { TOOL_ID } from '../shell/tools';
 // 合体（結合）の確認のダイアログ。結果地物の上位領域（最上位・既存から選ぶ・新しく作る）と、
 // プロパティ（引き継ぐ・新しく入力）を選ぶ。初めの値は、最上位と、最初の地物からの引き継ぎ。
 //
@@ -61,6 +64,8 @@ const PROPERTY_CHOICE = {
 type PropertyChoice = (typeof PROPERTY_CHOICE)[keyof typeof PROPERTY_CHOICE];
 
 export interface MergeOptionsDialogProps {
+  readonly historyStore?: object;
+  readonly historyTargets?: readonly FeatureId[];
   /** 結合の時点（予告の文が指す）。 */
   readonly at: TimePoint;
   /**
@@ -249,12 +254,23 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
     [refusal, directDomainPreviewOf, gainingParentId],
   );
   /** 直轄領の名前。空なら既定の名前を使う。上位領域を選び直すと空に戻る。 */
-  const [directDomainName, setDirectDomainName] = useDirectDomainName(
+  const [directDomainName, setDirectDomainName, directDomainInput] = useDirectDomainName(
     directDomain,
     carried === null
       ? undefined
       : { ownerId: mergeGainingParentId(carried.parentDecision), value: carried.directDomainNameOverride },
   );
+
+  useHistoryToolInput(props.historyStore, () => {
+    const changed = newParentName !== initial.newParentName || newPropertyName !== initial.newPropertyName ||
+      directDomainInput.modified;
+    if (!changed || props.historyTargets === undefined) return null;
+    return {
+      tool: TOOL_ID.EditMerge, targets: props.historyTargets,
+      revision: JSON.stringify([newParentName, newPropertyName, directDomainInput.revision, parentDecision, propertyChoice, inheritSourceId]),
+      held: DRAFT_DISCARD_STRINGS.held(DRAFT_DISCARD_STRINGS.historyMerge, true, newPropertyName || newParentName || directDomainName),
+    };
+  });
 
   const confirm = useCallback(() => {
     if (!canConfirm || propertyDecision === null) return;
