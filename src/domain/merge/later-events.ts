@@ -152,6 +152,11 @@ function createResultReader(
  * 確定が所属を書き換える区間（adoptions）のうち、直轄領でない下位領域の存在区間の変化。
  * 国 A から国 B への移動があっても、両方が結合結果に入る区間は一つにつないでから調べる。
  * 結合の対象そのものの変化は別の予告なので、ここでは扱わない。
+ *
+ * 存在は合体の後の存在で見る（`existenceAfter`）。合体で下位領域を失う集約地物は、合体の前より
+ * 存在が短くなり、再び存在する年も遅れる。合体の前の存在で見ると、起きない追加を言ったり、
+ * 起きる終わりを言わなかったり、追加の年を早く言ったりする。調べる年にも、合体の後の存在区間の
+ * 始まりと終わりを入れる。
  */
 function adoptedChildChanges(
   index: ExistenceIndex,
@@ -159,6 +164,7 @@ function adoptedChildChanges(
   targets: readonly FeatureId[],
   at: TimePoint,
   reader: ReturnType<typeof createResultReader>,
+  existenceAfter: (id: FeatureId) => readonly TimeInterval[],
 ): readonly { readonly at: TimePoint; readonly change: MergeChildChange; readonly formerParent?: FeatureId }[] {
   const { calendar } = index;
   const targetIds = new Set(targets);
@@ -182,9 +188,15 @@ function adoptedChildChanges(
     index.spansOf.get(id)?.find((span) => insideAny(time, [span.interval], calendar));
   const spanBefore = (id: FeatureId, time: TimePoint) =>
     index.spansOf.get(id)?.find((span) => before(span.interval, time));
-  const existsAt = (id: FeatureId, time: TimePoint): boolean => insideAny(time, existenceIntervals(index, id), calendar);
+  const afterCache = new Map<FeatureId, readonly TimeInterval[]>();
+  const afterOf = (id: FeatureId): readonly TimeInterval[] => {
+    let intervals = afterCache.get(id);
+    if (intervals === undefined) afterCache.set(id, (intervals = existenceAfter(id)));
+    return intervals;
+  };
+  const existsAt = (id: FeatureId, time: TimePoint): boolean => insideAny(time, afterOf(id), calendar);
   const existsBefore = (id: FeatureId, time: TimePoint): boolean =>
-    existenceIntervals(index, id).some((iv) => before(iv, time));
+    afterOf(id).some((iv) => before(iv, time));
   const changes: { at: TimePoint; change: MergeChildChange; formerParent?: FeatureId }[] = [];
 
   for (const [featureId, intervals] of adopted) {
@@ -195,6 +207,7 @@ function adoptedChildChanges(
       ...intervals,
       ...spans.map((span) => span.interval),
       ...existenceIntervals(index, featureId),
+      ...afterOf(featureId),
     ].flatMap(({ start, end }) => end === null ? [start] : [start, end])
       .filter((time) => compare(time, at, calendar) > 0)
       .sort((a, b) => compare(a, b, calendar));
@@ -364,6 +377,13 @@ export function planMergeLaterEvents(
 
   const existsAt = (id: FeatureId, t: TimePoint): boolean => insideAny(t, existenceIntervals(index, id), calendar);
   const { intervalsOf, occupiedOutside } = resultStays(index, later.leaving, ending);
+  // 合体の後の存在区間。合体の前の存在のうち、自分の面か、合体の後も自分の下に残る下位領域が
+  // ある年だけが残る（`occupiedOutside` は、主体である下位領域を、結果地物へ移る区間の外でだけ
+  // 数える）。消える主体自身は、存在しなくなる区間も除く。
+  const existenceAfter = (id: FeatureId): readonly TimeInterval[] => {
+    const kept = intersectIntervals(existenceIntervals(index, id), occupiedOutside(id), calendar);
+    return ending.has(id) ? subtractIntervals(kept, later.leaving.get(id) ?? [], calendar) : kept;
+  };
   // 主体ごとの、結果地物の中に存在する区間の終わり。
   const stays = targets.map((featureId) => ({
     featureId,
@@ -401,7 +421,7 @@ export function planMergeLaterEvents(
     }
   }
 
-  for (const { at: time, change, formerParent } of adoptedChildChanges(index, later, targets, at, reader)) {
+  for (const { at: time, change, formerParent } of adoptedChildChanges(index, later, targets, at, reader, existenceAfter)) {
     const event = eventAt(time);
     // 主体の終了でその部分が外れることはすでに言っている。同じ内容を州ごとに繰り返さない。
     if (formerParent === undefined || !event.ended.includes(formerParent)) event.children.push(change);
