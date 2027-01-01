@@ -1,6 +1,5 @@
-// U10 acceptance tests — terminal-pair exclusion detection (FR-26 / FR-27) and
-// the spatial-index candidate narrowing it rides on (NFR 5.1 / 5.2). Each
-// `describe` maps to a numbered acceptance criterion in specs/U10.md.
+// U10 受け入れ検査 — 末端の組の排他検出（FR-26 / FR-27）と、その候補を絞る空間索引
+// （NFR 5.1 / 5.2）。各 describe は specs/U10.md の受け入れ基準に対応する。
 
 import { describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
@@ -24,13 +23,10 @@ import {
   type TerminalShape,
 } from './overlap';
 
-// --- helpers ----------------------------------------------------------------
-
 function id(s: string): FeatureId {
   return asFeatureId(s);
 }
 
-/** Arbitrary rectangle multi-polygon from explicit corners. */
 function rect(x0: number, y0: number, x1: number, y1: number): GeoMultiPolygon {
   const ring: GeoRing = [
     createCoordinate(x0, y0),
@@ -50,7 +46,6 @@ function pairKeys(pairs: readonly OverlapPair[]): Set<string> {
   return new Set(pairs.map((p) => `${p.a}|${p.b}`));
 }
 
-/** Square ring of half-size `half` centered on (cx, cy). */
 function centeredSquare(cx: number, cy: number, half: number): GeoRing {
   return [
     createCoordinate(cx - half, cy - half),
@@ -72,24 +67,11 @@ function foldedRect(x0: number, y0: number, x1: number, y1: number): GeoMultiPol
   return [[ring]];
 }
 
-// --- canonical overlap-geometry comparison -------------------
-//
-// The indexed↔naive equivalence properties must compare overlap GEOMETRY at the
-// COORDINATE level, not by a vertex-count proxy: a proxy would accept one
-// 4-vertex piece silently replaced by a DIFFERENT 4-vertex piece. Both detectors
-// obtain every piece from the same quantized U06 `intersection` pipeline, so
-// coordinates agree exactly when the geometry does; only the REPRESENTATION may
-// differ (piece order from accumulation order; ring rotation / direction in
-// principle). We therefore normalize to a canonical form — each ring rotated to
-// its lexicographically smallest vertex over both directions, holes sorted
-// within their piece, pieces sorted — and deep-compare that.
-//
-// NOTE (world-turn alignment): coordinate-level equality between the detectors is
-// only guaranteed when both anchor a pair on the SAME feature (the indexed
-// detector always anchors on the smaller id; the naive one anchors on input
-// order). Every property below feeds terminals whose input order matches id
-// order (`T0`, `T1`, … / zero-padded), so the anchors coincide and a seam-turn
-// overlap lands on the same world turn on both sides.
+// 重なりの形は頂点数でなく座標で比べる（頂点数が同じ別の片への置き換えを見逃すため）。
+// 両検出器とも同じ量子化済み U06 `intersection` を通るので、形が同じなら座標も一致し、
+// 違いは表現（片の順、輪の回転・向き）だけ。正規化して比べる。
+// 座標の一致は、両者が同じ地物を基準にしたときだけ保証される。indexed は小さい id、
+// naive は入力順が基準なので、以下の性質検査は入力順=id 順（T0, T1, …／ゼロ埋め）にする。
 
 type CanonPoint = readonly [number, number];
 
@@ -97,9 +79,7 @@ function pointLess(a: CanonPoint, b: CanonPoint): boolean {
   return a[0] !== b[0] ? a[0] < b[0] : a[1] < b[1];
 }
 
-/** Canonical vertex sequence of a ring: over both traversal directions, rotate to
- * start at the lexicographically smallest vertex, then keep the lexicographically
- * smaller of the two serialized sequences (rotation/direction-invariant form). */
+/** 輪の正規形: 両向きで辞書順最小の頂点から回転し、小さい方の列を採る（回転・向きに依らない）。 */
 function canonicalRing(ring: GeoRing): CanonPoint[] {
   const forward: CanonPoint[] = ring.map((c) => [c.lon, c.lat] as const);
   const rotateToMin = (pts: CanonPoint[]): CanonPoint[] => {
@@ -115,10 +95,8 @@ function canonicalRing(ring: GeoRing): CanonPoint[] {
   return JSON.stringify(a) <= JSON.stringify(b) ? a : b;
 }
 
-/** Canonical serialized form of a multi-polygon: rings canonicalized, holes sorted
- * within their piece (the outer ring keeps position 0 — that slot is contractual),
- * pieces sorted. Two multi-polygons are geometrically identical up to
- * representation iff their canonical forms are equal strings. */
+/** 多角形の正規形（文字列）。穴と片を並べ替え、外側の輪は位置 0 のまま（約束）。
+ * 正規形が等しいことと、表現の違いを除いて同じ形であることは同値。 */
 function canonicalMultiPolygon(mp: GeoMultiPolygon): string {
   const piecesCanon = mp.map((poly) => {
     const outer = canonicalRing(poly[0] ?? []);
@@ -131,8 +109,7 @@ function canonicalMultiPolygon(mp: GeoMultiPolygon): string {
   return JSON.stringify([...piecesCanon].sort());
 }
 
-/** Assert the indexed detector's result equals the naive reference: the same pair
- * set AND, per pair, the same overlap geometry down to canonical coordinates. */
+/** indexed と naive が同じ組・同じ重なり形（正規化した座標まで）か確かめる。 */
 function expectSameDetections(
   indexed: readonly OverlapPair[],
   naive: readonly OverlapPair[],
@@ -151,9 +128,7 @@ function expectSameDetections(
 // Single-turn options isolate non-seam behaviour from the ±360° machinery.
 const NO_SEAM = { seamTurns: [0] as const };
 
-// --- criterion 1: only terminals are indexed / tested -----------------------
-//
-// 入力は、集約地物を除いた後の一覧（`terminals.ts`）。除くことは terminals.test.ts が確かめる。
+// 入力は集約地物を除いた後の一覧（除くことは terminals.test.ts が確かめる）。
 
 describe('criterion 1: only terminals with an area are tested', () => {
   it('empty-shape terminals (points/lines resolved to no area) are ignored', () => {
@@ -162,8 +137,6 @@ describe('criterion 1: only terminals with an area are tested', () => {
     expect(pairs).toHaveLength(0);
   });
 });
-
-// --- criterion 2: overlap detected, boundary contact excluded ---------------
 
 describe('criterion 2: positive-area overlap vs boundary contact (FR-26)', () => {
   it('reports a positive-area overlap', () => {
@@ -230,13 +203,10 @@ describe('B227: 外接矩形が線・点で接する組は集合演算を呼ば�
   });
 });
 
-// --- criterion 3: O(n²) avoided / narrowing is lossless ---------------------
-
 describe('criterion 3: candidate narrowing avoids O(n^2) and loses nothing', () => {
   it('predicate calls stay well below N(N-1)/2 for spread-out non-overlapping terminals', () => {
     const n = 40;
     const terminals: TerminalShape[] = [];
-    // Grid of far-apart unit squares: none overlap, none are near neighbours.
     for (let i = 0; i < n; i += 1) {
       terminals.push(term(`F${i}`, square(i * 1000, 0, 1)));
     }
@@ -252,8 +222,6 @@ describe('criterion 3: candidate narrowing avoids O(n^2) and loses nothing', () 
         onlyPair: () => { candidateCount += 1; return true; },
       });
       expect(pairs).toHaveLength(0);
-      // Narrowing must keep both candidate visits and predicate calls far below the all-pairs count n(n-1)/2:
-      // O(n)-ish for a sparse layout.
       expect(candidateCount, '索引から来た組の数').toBeLessThanOrEqual(n);
       expect(bboxChecks.mock.calls.length, '外接矩形の再検査の数').toBeLessThanOrEqual(n);
       expect(counter.count).toBeLessThanOrEqual(n);
@@ -262,10 +230,8 @@ describe('criterion 3: candidate narrowing avoids O(n^2) and loses nothing', () 
     }
   });
 
-  // The indexed detector must match the naïve reference in OVERLAP GEOMETRY, not
-  // merely in which pairs exist, WITH the ±360° seam machinery on, where a pair can
-  // overlap at more than one turn. Multi-piece features scattered around the globe
-  // (incl. both seams) generate exactly that multi-turn-per-pair case.
+  // ±360° の継ぎ目を有効にして、組だけでなく重なりの形まで naive と比べる。
+  // 世界中に散らした複数片の地物で、1 組が複数の継ぎ目で重なる場合を作る。
   it('indexed overlap GEOMETRY matches the naive reference with seams on (property)', () => {
     const piece = fc.record({
       x: fc.integer({ min: -200, max: 200 }),
@@ -279,12 +245,10 @@ describe('criterion 3: candidate narrowing avoids O(n^2) and loses nothing', () 
         const terminals = feats.map((pcs, i) =>
           term(
             `T${i}`,
-            // One feature = several rectangle pieces (one multi-polygon).
             pcs.map((p) => rect(p.x, p.y, p.x + p.w, p.y + p.h)[0]!),
           ),
         );
-        // Default seam turns ({-1,0,+1}) — exercise the ±360° replica path. Same
-        // pair set AND canonical-coordinate-identical overlap geometry per pair.
+        // 既定の継ぎ目（{-1, 0, +1}）で ±360° の写しを通す。
         expectSameDetections(detectTerminalOverlaps(terminals), detectTerminalOverlapsNaive(terminals));
       }),
       { numRuns: 400 },
@@ -292,24 +256,16 @@ describe('criterion 3: candidate narrowing avoids O(n^2) and loses nothing', () 
   });
 });
 
-// --- criterion 3 (narrowing): the overlap-box early-reject loses nothing ------
-//
-// detectTerminalOverlaps skips the polygon-clipping kernel for a candidate pair when
-// either shape does not REACH the shared bbox-overlap rectangle (A∩B ⊆ that rect, so
-// a non-reaching side ⇒ empty intersection). The reject is a SOUND over-approximation:
-// it may only skip pairs the kernel would report empty, never a real overlap. These
-// tests pin that the narrowing "絞り込みが検出を漏らさない" — the two failure modes the
-// reject must never hit are (a) a small feature WHOLLY INSIDE a large one (containment:
-// the large shape has no edge near the small one's bbox, so only the corner-in-outer
-// probe keeps the pair) and (b) a feature in the CONCAVE NOTCH of an L-shaped wide
-// feature whose bbox loosely contains it (a genuine non-overlap the reject SHOULD skip,
-// and whichever way it goes the kernel result must still match the naive reference).
+// criterion 3（絞り込み）: 共通の外接矩形に届かない側がある組は積を呼ばずに除く。
+// A∩B はその矩形の中なので、届かない側があれば積は空。除いてよいのは積が空の組だけで、
+// 本物の重なりを落としてはいけない。落としやすいのは (a) 大きい地物にすっぽり入る小さい地物
+// （大きい側の辺が近くに無く、角が内側かを見る判定だけが組を残す）と (b) L 字の欠けに
+// 入る地物（重なりは無く、除いても答えは同じでなければならない）。
 
 describe('criterion 3 (narrowing): overlap-box early-reject never drops a detection', () => {
   it('still detects a small terminal fully CONTAINED in a large one (no edge near it)', () => {
-    // BIG spans [0,100]²; SMALL is a strictly-interior square far from every BIG edge.
-    // The reject's edge test finds no BIG edge reaching SMALL's box; only the
-    // corner-in-outer containment probe keeps the pair — it MUST, since they overlap.
+    // SMALL は BIG の内側で、BIG の辺は SMALL の外接矩形に届かない。
+    // 角が内側かを見る判定だけが組を残す（重なっているので残さなければならない）。
     const pairs = detectTerminalOverlaps(
       [term('BIG', square(0, 0, 100)), term('SMALL', square(40, 40, 5))],
       NO_SEAM,
@@ -319,9 +275,8 @@ describe('criterion 3 (narrowing): overlap-box early-reject never drops a detect
   });
 
   it('does NOT falsely report a feature in the concave notch of an L-shaped wide feature', () => {
-    // L = a big square with its top-right quadrant carved out (as ONE piece via a
-    // reflex outline). A small square sits in the carved notch: inside L's bbox but
-    // outside L's area. The reject may skip it; either way the answer is "no overlap".
+    // L は右上が欠けた形で、小さい四角は欠けの中（L の外接矩形の中だが面積の外）にある。
+    // 除いても除かなくても答えは「重なり無し」。
     const L: GeoMultiPolygon = [
       [
         [
@@ -334,28 +289,23 @@ describe('criterion 3 (narrowing): overlap-box early-reject never drops a detect
         ],
       ],
     ];
-    const notch = square(60, 60, 20); // sits in the removed top-right quadrant.
+    const notch = square(60, 60, 20);
     const terminals = [term('L', L), term('NOTCH', notch)];
     expect(detectTerminalOverlaps(terminals, NO_SEAM)).toHaveLength(0);
-    // Narrowing agrees with the exhaustive reference on this wide-bbox input.
     expect(detectTerminalOverlapsNaive(terminals, NO_SEAM)).toHaveLength(0);
   });
 
   it('indexed result matches the naive reference with WIDE and NESTED shapes (property)', () => {
-    // A generator biased toward big/wide bboxes AND small shapes, so many pairs hit the
-    // early-reject (far small features) and the containment path (nested small in big).
+    // 大きい・広い外接矩形と小さい形に寄せ、除く判定と内包の両方を通す。
     const box = fc.record({
       x: fc.integer({ min: -80, max: 80 }),
       y: fc.integer({ min: -80, max: 80 }),
-      // Sizes span from tiny to hemisphere-wide, so bboxes loosely contain far shapes.
       w: fc.integer({ min: 1, max: 160 }),
       h: fc.integer({ min: 1, max: 160 }),
     });
     fc.assert(
       fc.property(fc.array(box, { minLength: 0, maxLength: 10 }), (boxes) => {
         const terminals = boxes.map((b, i) => term(`T${i}`, rect(b.x, b.y, b.x + b.w, b.y + b.h)));
-        // Same pairs (no detection dropped by the reject) AND canonical-coordinate-
-        // identical overlap geometry per pair.
         expectSameDetections(
           detectTerminalOverlaps(terminals, NO_SEAM),
           detectTerminalOverlapsNaive(terminals, NO_SEAM),
@@ -366,30 +316,16 @@ describe('criterion 3 (narrowing): overlap-box early-reject never drops a detect
   });
 });
 
-// --- criterion 3 (input classes): 穴 / enclave / シーム折返し / 境界接触 / 量子化近傍 --
-//
-// The equivalence properties above generate axis-parallel
-// rectangles only. This block widens the indexed===naive input space to the
-// difficult classes the early-reject and the kernel-quantization seam could
-// mis-handle, under the SAME canonical-coordinate invariant:
-//   - a polygon with a hole ([[outer, hole]]), and a feature placed WHOLLY INSIDE
-//     another's hole (bbox-contained yet area-disjoint — the reject's
-//     corner-in-outer probe must KEEP the pair and let the kernel decide empty);
-//   - hole + enclave multi-piece shapes (a hole resident may overlap the enclave);
-//   - folded seam representatives (a ring whose lons jump 179 → −179, M6 class);
-//   - edge- / corner-touching rectangles (boundary contact is NOT overlap, FR-26);
-//   - sub-grid float offsets around the 1e-7 quantize step: the kernel quantizes
-//     its inputs while the reject reads RAW float bboxes; rounding is monotone, so
-//     a strict separation can collapse to a zero-area touch but can never flip
-//     into a positive-area overlap (the review's numeric note, pinned here).
+// criterion 3（入力の種類）: 上の性質検査は軸平行な長方形だけなので、難しい種類へ広げる。
+// 穴の中の地物は外接矩形に含まれても面積は重ならず、角の判定は組を残して積に決めさせる。
+// 穴と飛び地、折り返した継ぎ目（179 → −179、M6）、辺・角での接触（FR-26）も入れる。
+// 目盛り（1e-7）前後のずれでは、除く判定は丸める前の外接矩形、積は量子化した入力を読む。
+// 丸めは単調なので、離れている組が接触になることはあっても正の面積の重なりにはならない。
 
 describe('criterion 3 (input classes): holes / enclaves / seam folds / touches / sub-grid offsets', () => {
   it("still agrees when a terminal sits wholly inside another feature's hole", () => {
-    // Donut [-20,20]² with hole [-8,8]²; resident [-5,5]² strictly inside the hole.
-    // No donut edge reaches the shared overlap box (= the resident's bbox), so ONLY
-    // the containment probe keeps the pair; the kernel then decides empty — the
-    // hole flips the corner back outside the AREA, but the probe deliberately
-    // ignores holes (a safe over-approximation that merely forgoes a skip).
+    // 住人は穴の中にあり、ドーナツの辺は共通の外接矩形（=住人の外接矩形）に届かない。
+    // 角の判定だけが組を残し、積が空と決める。判定は穴を見ない（除く機会を逃すだけの安全側）。
     const donut: GeoMultiPolygon = [[centeredSquare(0, 0, 20), centeredSquare(0, 0, 8)]];
     const resident: GeoMultiPolygon = [[centeredSquare(0, 0, 5)]];
     const terminals = [term('A', donut), term('B', resident)];
@@ -398,8 +334,7 @@ describe('criterion 3 (input classes): holes / enclaves / seam folds / touches /
   });
 
   it('detects a hole resident that DOES cross onto the donut solid', () => {
-    // Same donut; the resident straddles the hole's right edge onto the ring solid,
-    // so the pair has genuine positive area and must be reported identically.
+    // 住人は穴の右の辺をまたいで輪の実体にかかるので、正の面積がある。
     const donut: GeoMultiPolygon = [[centeredSquare(0, 0, 20), centeredSquare(0, 0, 8)]];
     const crossing: GeoMultiPolygon = [[centeredSquare(8, 0, 3)]];
     const terminals = [term('A', donut), term('B', crossing)];
@@ -409,10 +344,6 @@ describe('criterion 3 (input classes): holes / enclaves / seam folds / touches /
   });
 
   it('a strict sub-grid separation (3e-8 gap) never flips into a positive-area overlap', () => {
-    // The reviewer's numeric note: the reject reads raw float bboxes, the kernel
-    // quantized ones. Rounding is monotone (round(a) ≤ round(b) whenever a ≤ b), so
-    // a strict raw gap can quantize to a touch but never to positive area — the two
-    // pipelines can never disagree in the dangerous direction. Pinned empirically.
     const terminals = [term('A', rect(0, 0, 10, 10)), term('B', rect(10 + 3e-8, 0, 20, 10))];
     expect(detectTerminalOverlaps(terminals, NO_SEAM)).toHaveLength(0);
     expect(detectTerminalOverlapsNaive(terminals, NO_SEAM)).toHaveLength(0);
@@ -429,15 +360,12 @@ describe('criterion 3 (input classes): holes / enclaves / seam folds / touches /
     const pos = fc.integer({ min: -60, max: 60 });
     const size = fc.integer({ min: 2, max: 30 });
 
-    // Plain 1-2-piece rectangles (the baseline class, kept in the mix).
     const rectsFeature: fc.Arbitrary<GeoMultiPolygon[]> = fc
       .array(fc.record({ x: pos, y: pos, w: size, h: size }), { minLength: 1, maxLength: 2 })
       .map((pcs) => [pcs.map((p) => rect(p.x, p.y, p.x + p.w, p.y + p.h)[0]!)]);
 
-    // A donut ([[outer, hole]]), optionally with an enclave piece inside the hole,
-    // optionally accompanied by a SEPARATE resident feature that sits wholly inside
-    // the hole (area-disjoint from the donut, bbox-contained — the containment-probe
-    // class) or straddles the hole edge onto the solid (genuine overlap).
+    // ドーナツ（[[outer, hole]]）に、穴の中の飛び地と、穴の中だけに居る／辺をまたぐ
+    // 別の住人を任意に付ける。
     const donutFeatures: fc.Arbitrary<GeoMultiPolygon[]> = fc
       .record({
         cx: pos,
@@ -456,15 +384,14 @@ describe('criterion 3 (input classes): holes / enclaves / seam folds / touches /
           ? [donutPiece, [centeredSquare(cx, cy, 1)]]
           : [donutPiece];
         const out: GeoMultiPolygon[] = [donut];
-        // inHole: strictly inside the hole (margin 1); overlaps the enclave when one
-        // exists — both dispositions are valid agreement inputs.
+        // inHole は穴の内側に余白 1 で置く。飛び地があればそれと重なるが、どちらでもよい。
         if (resident === 'inHole') out.push([[centeredSquare(cx, cy, hole - 1)]]);
         if (resident === 'crossing') out.push([[centeredSquare(cx + hole, cy, 2)]]);
         return out;
       });
 
-    // Folded seam representatives near ±180 (crossing when off ≤ w), optionally with
-    // a shifted companion so seam pairs overlap / touch / stay apart across the fold.
+    // ±180 近くの折り返した継ぎ目（off ≤ w でまたぐ）。ずらした相方を付けると、
+    // 折り返しの向こうで重なる／接する／離れる組ができる。
     const seamFeatures: fc.Arbitrary<GeoMultiPolygon[]> = fc
       .record({
         y: fc.integer({ min: -40, max: 40 }),
@@ -483,8 +410,7 @@ describe('criterion 3 (input classes): holes / enclaves / seam folds / touches /
         return out;
       });
 
-    // Two rectangles sharing exactly one edge or one corner (boundary contact only —
-    // must never be reported, FR-26; they may still overlap OTHER generated features).
+    // 辺か角を共有する 2 つの長方形（接触だけでは報告しない、FR-26。他の地物とは重なってよい）。
     const touchFeatures: fc.Arbitrary<GeoMultiPolygon[]> = fc
       .record({ x: pos, y: pos, w: size, h: size, w2: size, h2: size, corner: fc.boolean() })
       .map(({ x, y, w, h, w2, h2, corner }) => [
@@ -494,9 +420,8 @@ describe('criterion 3 (input classes): holes / enclaves / seam folds / touches /
           : rect(x + w, y, x + w + w2, y + h),
       ]);
 
-    // Two rectangles whose facing edges differ by a sub-/near-grid float offset
-    // (grid step 1e-7, incl. the .5 rounding ties): raw-bbox vs quantized-kernel
-    // boundary cases on both sides of the seam between "touch" and "sliver".
+    // 向かい合う辺の差が目盛り（1e-7）前後の 2 つの長方形。丸めの境目（.5）を含め、
+    // 「接触」と「細片」の両側を置く。
     const microFeatures: fc.Arbitrary<GeoMultiPolygon[]> = fc
       .record({
         x: pos,
@@ -523,10 +448,8 @@ describe('criterion 3 (input classes): holes / enclaves / seam folds / touches /
     fc.assert(
       fc.property(fc.array(featureGroup, { minLength: 0, maxLength: 3 }), (groups) => {
         const shapes = groups.flat();
-        // Zero-padded ids keep input order == id order (anchor alignment for the
-        // canonical coordinate comparison; see the note at expectSameDetections).
+        // ゼロ埋めの id で入力順=id 順にし、基準の地物を両検出器でそろえる（冒頭の注記）。
         const terminals = shapes.map((s, i) => term(`T${String(i).padStart(2, '0')}`, s));
-        // Default seam turns: the ±360° replica machinery runs over every class.
         expectSameDetections(
           detectTerminalOverlaps(terminals),
           detectTerminalOverlapsNaive(terminals),
@@ -537,13 +460,10 @@ describe('criterion 3 (input classes): holes / enclaves / seam folds / touches /
   });
 });
 
-// --- criterion 4: world-seam crossing pairs ---------------------------------
-
 describe('criterion 4: seam-crossing overlap (U05)', () => {
   it('detects an east-edge terminal overlapping a west-edge terminal across the seam', () => {
-    // A spans [175, 185) in continuous longitude (crosses +180). B sits near
-    // −180 at [-183, -177). One world turn (+360) maps B to [177, 183), which
-    // overlaps A. Without seam replication this pair would be missed.
+    // A は連続経度で [175, 185)、B は [-183, -177)。B に +360 すると [177, 183) で A と重なる。
+    // 継ぎ目の写しが無いとこの組を見落とす。
     const a = rect(175, 0, 185, 10);
     const b = rect(-183, 0, -177, 10);
     const pairs = detectTerminalOverlaps([term('EAST', a), term('WEST', b)]);
@@ -551,8 +471,7 @@ describe('criterion 4: seam-crossing overlap (U05)', () => {
   });
 
   it('does NOT report seam-near terminals that stay apart after wrapping', () => {
-    // A near +180 at [170, 175]; B near −180 at [-175, -170] => wraps to
-    // [185, 190], which does not reach A. No false positive.
+    // A は [170, 175]、B は [-175, -170] で +360 すると [185, 190] になり A に届かない。
     const a = rect(170, 0, 175, 10);
     const b = rect(-175, 0, -170, 10);
     const pairs = detectTerminalOverlaps([term('EAST', a), term('WEST', b)]);
@@ -560,20 +479,15 @@ describe('criterion 4: seam-crossing overlap (U05)', () => {
   });
 
   it('never reports a feature as overlapping its own ±360° replica', () => {
-    // A single wide terminal whose replicas are tested but must not self-report.
     const a = rect(-10, 0, 10, 10);
     const pairs = detectTerminalOverlaps([term('ONLY', a)]);
     expect(pairs).toHaveLength(0);
   });
 
-  // M6 root fix: a SINGLE seam-crossing leaf stored in FOLDED representative form —
-  // its ring jumps 179 → −179 INSIDE the ring. Read verbatim its bbox spans the
-  // wrong way round the world (~358°, [−179, 179]); a far-away Greenwich terminal
-  // then falls inside that phantom box and the boolean op on the backwards ring can
-  // report a spurious overlap. With seam-continuity normalization the folded ring
-  // becomes its true ~2°-wide self near the antimeridian and the two are disjoint.
+  // M6: 継ぎ目をまたぐ葉が折り返して保存されると、輪の中で 179 → −179 と跳ぶ。
+  // そのまま読むと外接矩形が世界を逆回りに約 358°（[−179, 179]）広がり、遠い地物が
+  // その中に入って見かけの重なりが出る。正規化すると約 2° 幅で、2 つは離れている。
   it('does NOT report a folded seam-crossing leaf as overlapping a distant Greenwich terminal (no phantom 358° bbox)', () => {
-    // Folded representative of a ~2°-wide quad straddling +180: 179 → −179 inside.
     const folded: GeoMultiPolygon = [
       [
         [
@@ -584,16 +498,14 @@ describe('criterion 4: seam-crossing overlap (U05)', () => {
         ],
       ],
     ];
-    const greenwich = rect(-1, 2, 1, 8); // small quad at the prime meridian.
+    const greenwich = rect(-1, 2, 1, 8);
     const pairs = detectTerminalOverlaps([term('SEAM', folded), term('GREENWICH', greenwich)]);
     expect(pairs).toHaveLength(0);
-    // The naive reference must agree (narrowing correctness holds on this input too).
     const naive = detectTerminalOverlapsNaive([term('SEAM', folded), term('GREENWICH', greenwich)]);
     expect(naive).toHaveLength(0);
   });
 
   it('DOES detect two folded seam-crossing leaves that genuinely overlap near the antimeridian', () => {
-    // Both stored folded near +180; geometrically they overlap at the seam.
     const a: GeoMultiPolygon = [
       [
         [
@@ -619,15 +531,13 @@ describe('criterion 4: seam-crossing overlap (U05)', () => {
   });
 });
 
-// --- criterion 7: multiple pairs / multiple pieces, nothing dropped ---------
-
 describe('criterion 7: multiple overlaps and multiple pieces (教訓5.1)', () => {
   it('reports every pair when one terminal overlaps several others', () => {
     // Center C overlaps L, R and T. (L–T and R–T overlap too; only the pairs with C are asserted.)
     const c = square(0, 0, 10);
-    const l = square(-5, 0, 10); // overlaps C on the left
-    const r = square(5, 0, 10); // overlaps C on the right
-    const t = square(0, 5, 10); // overlaps C on the top
+    const l = square(-5, 0, 10);
+    const r = square(5, 0, 10);
+    const t = square(0, 5, 10);
     const pairs = detectTerminalOverlaps(
       [term('C', c), term('L', l), term('R', r), term('T', t)],
       NO_SEAM,
@@ -639,10 +549,8 @@ describe('criterion 7: multiple overlaps and multiple pieces (教訓5.1)', () =>
   });
 
   it('keeps all pieces when an overlap splits into disjoint regions', () => {
-    // A is a big rectangle. B is a "bridge" shaped as TWO separate squares that
-    // each poke into A from outside, so A∩B is two disjoint pieces.
+    // B は A の外から差し込む 2 つの四角で、A∩B は離れた 2 片になる。
     const a = rect(0, 0, 30, 10);
-    // B: two squares as two polygon pieces of one multi-polygon.
     const pieceLeft: GeoRing = [
       createCoordinate(5, -5),
       createCoordinate(10, -5),
@@ -658,38 +566,24 @@ describe('criterion 7: multiple overlaps and multiple pieces (教訓5.1)', () =>
     const b: GeoMultiPolygon = [[pieceLeft], [pieceRight]];
     const pairs = detectTerminalOverlaps([term('A', a), term('B', b)], NO_SEAM);
     expect(pairKeys(pairs)).toEqual(new Set(['A|B']));
-    // The overlap must carry BOTH pieces, not just the first (片落とし禁止).
     expect(pairs[0]!.overlap.length).toBe(2);
   });
 });
 
-// --- criterion 3 (geometry): seam multi-turn overlap accumulates every piece -
-//
-// A single unordered pair (A,B) can genuinely overlap at
-// TWO DIFFERENT seam turns at once when each feature owns several pieces scattered
-// across the globe — e.g. A's piece near lon 0 overlaps B's piece near lon 0 at
-// turn 0, while A's piece near lon −90 overlaps a far-east piece of B at turn +1
-// (−90 + 360 = 270). Seam-continuity alignment keeps those pieces a full world
-// turn apart, so BOTH turns produce positive area for the same pair.
-//
-// A reported pair carries the FULL overlap area (受け入れ基準3「取りこぼさない」/ 教訓5.1,
-// the documented contract on `OverlapPair.overlap`), so the pieces of every turn must
-// be accumulated, exactly like the naïve reference does.
+// criterion 3（形）: 世界中に片を持つ地物どうしは、同じ組が 2 つの継ぎ目で同時に重なりうる。
+// 継ぎ目の位置合わせで片は世界 1 周分離れたままなので、どちらの継ぎ目でも正の面積が出る。
+// 報告する組は重なりの全体を持つ（受け入れ基準 3「取りこぼさない」/ 教訓 5.1、
+// `OverlapPair.overlap` の約束）ので、全ての継ぎ目の片を集める。
 
 describe('criterion 3 (geometry): a pair overlapping at two seam turns keeps both pieces', () => {
-  /** Multi-polygon from explicit pieces, each a [x0,y0,x1,y1] rectangle. */
   function pieces(...boxes: readonly [number, number, number, number][]): GeoMultiPolygon {
     return boxes.map(([x0, y0, x1, y1]) => rect(x0, y0, x1, y1)[0]!);
   }
 
   it('indexed overlap geometry equals the naive reference when a pair overlaps at two turns', () => {
-    // Minimal input on which stopping at a pair's first piece loses one:
-    //   A: a piece near lon −90 and a piece near the prime meridian.
-    //   B: a wide piece near lon 70..86, a piece near the prime meridian, and a
-    //      piece near lon −115..−89.
-    // A's [0,1] piece overlaps B's [0,1] piece at turn 0; A's [−90,−89] piece
-    // overlaps B's [−115,−89] piece one world turn over (the seam-replica path).
-    // Two distinct turns => two distinct overlap pieces for the single pair (A,B).
+    // 組の最初の片で止めると 1 片落とす最小の入力。A の [0, 1] の片と B の [0, 1] の片が
+    // 継ぎ目 0 で重なり、A の [−90, −89] の片と B の [−115, −89] の片が世界 1 周ずれて重なる。
+    // 2 つの継ぎ目で、同じ組 (A, B) に 2 片の重なりが出る。
     const a = pieces([-90, 0, -89, 1], [0, 0, 1, 1]);
     const b = pieces([70, 0, 86, 1], [0, 0, 1, 1], [-115, 0, -89, 1]);
     const terminals = [term('A', a), term('B', b)];
@@ -697,17 +591,13 @@ describe('criterion 3 (geometry): a pair overlapping at two seam turns keeps bot
     const indexed = detectTerminalOverlaps(terminals);
     const naive = detectTerminalOverlapsNaive(terminals);
 
-    // Guard: the naïve reference must actually produce TWO pieces here, proving
-    // this input exercises the multi-turn path. If alignment ever collapses it to
-    // one piece, this test would otherwise pass vacuously.
+    // naive が実際に 2 片出すことを確かめる。位置合わせで 1 片に潰れると、
+    // この検査は何も見ずに通ってしまう。
     expect(naive[0]!.overlap.length).toBe(2);
 
-    // The indexed detector carries the SAME pieces — no 片落とし.
     expectSameDetections(indexed, naive);
   });
 });
-
-// --- pair de-duplication ----------------------------------------------------
 
 describe('pair de-duplication: A,B reported once in normalised order', () => {
   it('reports a single normalised pair regardless of input order', () => {
@@ -717,7 +607,6 @@ describe('pair de-duplication: A,B reported once in normalised order', () => {
     );
     expect(forward).toHaveLength(1);
     const p = forward[0]!;
-    // Normalised: smaller id string first.
     expect(p.a).toBe(id('A'));
     expect(p.b).toBe(id('B'));
   });
@@ -799,8 +688,8 @@ describe('前に調べた組の積の覚え（後の年の切れ目を続けて�
 
 describe('組の鍵は、区切りの文字を含む id でも別の組と混ざらない（B137 の審査）', () => {
   it('A=a・B=b(NUL)c の組と C=a(NUL)b・D=c の組を、両方とも別々に返す', () => {
-    // 以前の鍵は id を NUL でつなぐだけだったため、どちらの組も 'a\u0000b\u0000c' になり、後の組が
-    // 先の組の id に重なりの形だけ足されて消えていた。id は任意の文字列を許す。
+    // id を NUL でつなぐだけの鍵にすると、どちらの組も 'a\u0000b\u0000c' になり、後の組が
+    // 先の組に形だけ足されて消える。id は任意の文字列を許す。
     const terminals = [
       term('a', square(0, 0, 10)),
       term('b\u0000c', square(5, 0, 10)),
@@ -815,9 +704,8 @@ describe('組の鍵は、区切りの文字を含む id でも別の組と混ざ
 
 describe('一直線の片がある形の重なり（B409）', () => {
   it('面積の無い片が混ざっても、本物の重なりを見落とさない', () => {
-    // 目盛りの上で一直線の部分と有効な面を持つ形が、両方を覆う面と重なる。積の出力処理で一直線上に
-    // 並ぶ輪郭をエラーにすると、エラーが「重なり無し」と扱われて本物の重なりが消えていた。
-    // 出力処理で除外すれば、重なりは有効な面だけになる。
+    // 一直線の部分と有効な面を持つ形が、両方を覆う面と重なる。積の出力で一直線の輪郭を
+    // エラーにすると「重なり無し」と扱われて本物の重なりが消えるので、出力で除外する。
     const collinear: GeoRing = [
       createCoordinate(0, 0),
       createCoordinate(0.1, 0.3),
@@ -834,9 +722,8 @@ describe('一直線の片がある形の重なり（B409）', () => {
 });
 
 describe('共通部分の丸めが壊れる形の重なり（B457）', () => {
-  // どれも B の角のいくつかが A の辺の線の上を目盛りへ丸めた点で、度の単位の大きさで重なっている。
-  // 交点を丸めた後の輪が検査に落ちるか、カーネルが例外を投げると、「重なり無し」と
-  // 返してしまう。
+  // どれも B の角が A の辺の線の上を目盛りへ丸めた点で、度の大きさで重なっている。
+  // 丸めた輪が検査に落ちるかカーネルが例外を投げると「重なり無し」と返してしまう。
   const face = (...points: readonly (readonly [number, number])[]): GeoMultiPolygon => [
     [points.map(([lon, lat]) => createCoordinate(lon, lat))],
   ];
