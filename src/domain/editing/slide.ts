@@ -537,6 +537,11 @@ function isOutsideContainment(p: WorldCoordinate, containment: ParentContainment
   return containmentRegions(containment).some((parent) => locate(p, regionWithVertex(parent, p)) === POINT_LOCATION.Outside);
 }
 
+/** 親の輪と同じ周に置いた吸着候補が、親の内側または境界にあるか。 */
+export function parentContainsSnapCandidate(p: WorldCoordinate, containment: ParentContainment): boolean {
+  return !isOutsideContainment(p, containment);
+}
+
 function regionWithVertex(parent: ParentContainment, p: WorldCoordinate): GeoPolygon {
   return parent.regionWithVertexAt?.(p) ?? parent.polygon;
 }

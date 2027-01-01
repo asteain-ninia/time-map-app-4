@@ -13,6 +13,7 @@ import {
   beginDrag,
   constrainSetSlide,
   constrainSlide,
+  parentContainsSnapCandidate,
   decideSnap,
   discardDrag,
   RELEASE_OUTCOME,
@@ -311,9 +312,17 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
     const radius = deps.snapDistancePx!();
     const suppressed = deps.suppressedSnapTargets?.(live.draggedVertexId!, slid.position, radius, deps.worldToScreen!) ?? [];
     const moving = movingVertexIds(live);
+    // 単独の穴・飛び地では、滑りで止まった後も親の外の頂点が近くにあることがある（FR-89）。
+    // 距離順で選ぶ前に外側の候補を除き、内側・境上の候補があればそちらを使う。
+    // 共有・集合移動については、従来の移動量と親の再検査をそのまま使う。
+    const containment = neighbours.containment;
+    const snapCandidates = containment !== undefined && neighbours.checkSharedParentSnap !== true &&
+      (movingSet === undefined || movingSet.companions.length === 0)
+        ? neighbours.snapCandidates.filter((candidate) => parentContainsSnapCandidate(candidate.position, containment))
+        : neighbours.snapCandidates;
     let snap: SnapDecision | null = decideSnap({
       draggedPosition: slid.position,
-      candidates: neighbours.snapCandidates,
+      candidates: snapCandidates,
       snapDistancePx: radius,
       toScreen: deps.worldToScreen!,
       exclude: suppressed.length === 0 ? moving : new Set([...moving, ...suppressed]),
@@ -327,7 +336,7 @@ export function createEditSessionPort<S>(deps: EditSessionAdapterDeps<S>): EditS
     let previewOut = slid.position;
     if (snap !== null) {
       const snapVertexId = snap.vertexId;
-      const snapTarget = neighbours.snapCandidates.find((c) => c.vertexId === snapVertexId);
+      const snapTarget = snapCandidates.find((c) => c.vertexId === snapVertexId);
       if (snapTarget !== undefined) {
         const admitted =
           movingSet === undefined ||

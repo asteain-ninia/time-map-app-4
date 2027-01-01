@@ -420,6 +420,35 @@ describe('edit-mode drag runs the slide/snap light path through update() (受け
     expect((captured.snap as { vertexId: unknown }).vertexId).toBe(target);
   });
 
+  it.each([
+    ['内側', 0, { lon: 48, lat: 41 }],
+    ['境上', 0, { lon: 50, lat: 43 }],
+    ['隣の周の内側', 360, { lon: 48, lat: 41 }],
+  ] as const)('FR-89: 外側の候補より遠い%sの候補へ吸着する', (_name, turn, position) => {
+    const outer = [{ lon: 0, lat: 0 }, { lon: 50, lat: 0 }, { lon: 50, lat: 50 }, { lon: 0, lat: 50 }]
+      .map((p) => ({ ...p, lon: p.lon + turn }));
+    const target = asVertexId('legal');
+    const polygon = [outer];
+    const { dispatcher, captured, outcomes } = neighboursSetup({
+      edges: [],
+      candidates: [],
+      containment: {
+        featureId: 'L',
+        polygon,
+        edges: outer.map((a, i) => ({ featureId: 'L', edgeKey: `parent:${i}`, a, b: outer[(i + 1) % outer.length]! })),
+      },
+      snapCandidates: [
+        { vertexId: asVertexId('outside'), position: { lon: 51 + turn, lat: 41 } },
+        { vertexId: target, position: { ...position, lon: position.lon + turn } },
+      ],
+    });
+    dispatcher.pointerDown(ptr(1, 10 + turn, 10));
+    dispatcher.pointerMove(ptr(1, 50 + turn, 41));
+    dispatcher.pointerUp(ptr(1, 50 + turn, 41));
+    expect(outcomes).toHaveLength(1);
+    expect(captured.snap).toMatchObject({ vertexId: target });
+  });
+
   it('B102: 吸着している間の下書きは吸着先に乗り、離れれば手元へ戻る（単一の頂点）', () => {
     const target = asVertexId('shared');
     const previews: (DragSession | null)[] = [];
