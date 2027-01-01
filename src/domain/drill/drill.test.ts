@@ -10,8 +10,10 @@ import { RING_KIND, createShape, createTerritoryRing } from '../ring';
 import { createVertex, createVertexStore } from '../vertex';
 import { timePointYear } from '../time/time-point';
 import {
+  CONFLICT_KIND,
   PROCESS_STATUS,
   createEditProposal,
+  type Conflict,
   type ConsistencyPorts,
   type EditProposal,
 } from '../consistency/types';
@@ -126,7 +128,7 @@ interface FakeState {
   readonly features: ReadonlyMap<FeatureId, Feature>;
 }
 
-function makeSpyPorts(): {
+function makeSpyPorts(conflicts: readonly Conflict[] = []): {
   ports: ConsistencyPorts<FakeState, DrillEditProposal>;
   spies: {
     applyProposal: ReturnType<typeof vi.fn>;
@@ -147,7 +149,7 @@ function makeSpyPorts(): {
     },
   );
   const checkTime = vi.fn(() => ({ ok: true as const }));
-  const detectSpatial = vi.fn(() => [] as never[]);
+  const detectSpatial = vi.fn(() => conflicts);
   const makeCommand = vi.fn(
     (_baseline: FakeState, finalState: FakeState): Command<FakeState> =>
       ({
@@ -197,6 +199,32 @@ describe('U13 整合性維持プロセスのトリガーと単一アンドゥ単
     expect(remained?.kind === FEATURE_KIND.Leaf
       ? (remained as LeafFeature).shape.rings.map((r) => r.kind)
       : []).toContain(RING_KIND.Hole);
+  });
+
+  it('競合がある場合は確定せず、確定のコマンドを作らない', () => {
+    const { feature, store } = unitSquare();
+    const drill = drillRegion(baseInput(feature, store));
+    if (drill.status !== DRILL_STATUS.Drilled) throw new Error('expected drilled');
+
+    const current: FakeState = { features: new Map([[feature.id, feature as Feature]]) };
+    const proposal = toEditProposal(drill.proposal, drill.anchorTime);
+    const conflict: Conflict = {
+      id: 'drill-conflict',
+      kind: CONFLICT_KIND.TerminalOverlap,
+      time: { kind: 'point', at: drill.anchorTime },
+      a: { featureId: feature.id, displayName: '元の地物' },
+      b: { featureId: drill.proposal.newFeature.id, displayName: '新しい地物' },
+      overlap: [[[]]],
+    };
+    const { ports, spies } = makeSpyPorts([conflict]);
+
+    const result = startProcess(current, proposal, ports);
+
+    expect(result.status).toBe(PROCESS_STATUS.ConflictsPending);
+    if (result.status !== PROCESS_STATUS.ConflictsPending) return;
+    expect(result.conflicts).toEqual([conflict]);
+    expect(spies.detectSpatial).toHaveBeenCalledTimes(1);
+    expect(spies.makeCommand).not.toHaveBeenCalled();
   });
 
   it('アンドゥで穴あけ前状態へ完全復元し、リドゥで新地物IDを再採番せず復元する (受け入れ4後半 / 教訓5.20)', () => {
