@@ -2098,6 +2098,21 @@ describe('飛び地の行き先（B69）', () => {
     h.unmount();
   });
 
+  it.each([
+    { line: '開いた', points: [[5, 12], [5, -2]] },
+    { line: '閉じた', points: [[7, 7], [12, 7], [12, 12], [7, 12], [7, 7]] },
+  ])('$line分断線でも、飛び地の方角は分割する前の土地全体から見る（B1519）', ({ points }) => {
+    // 本土 [0,10]² と、その南の島 [4,6]×[-8,-6]。
+    const h = mountKnife(committed, withIslands([[0, 0, 10], [4, -8, 2]]));
+    activateKnife(h.store);
+    clickInput(5, 5);
+    for (const [lon, lat] of points) clickInput(lon!, lat!);
+    fireEvent.click(screen.getByTestId('knife-confirm-cut'));
+    const rows = within(screen.getByTestId('knife-islands')).getAllByRole('group').map((r) => r.getAttribute('aria-label'));
+    expect(rows).toEqual([expect.stringMatching(/^飛び地 1（南・.+km²）$/)]);
+    h.unmount();
+  });
+
   it('飛び地の切り口のために断ると、引き継ぎ先の画面に理由と次の操作を出し、行き先を変えると消える（B937）', () => {
     const h = mountKnife(committed, withIslands(), undefined, {
       cutRefusal: (_, result) => (result.edgeCuts.length > 2 ? '隣を壊すため。' : null),

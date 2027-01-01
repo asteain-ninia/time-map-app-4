@@ -327,7 +327,10 @@ export function KnifeToolController<S>(props: KnifeToolControllerProps<S>): JSX.
   const islandRows = useMemo(() => {
     if (outlines === undefined || outlines.islands.length === 0) return undefined;
     const areas = outlines.islands.map(({ whole }) => confirmedArea(whole));
-    const all = [...areas, ...outlines.fixed.map(({ whole }) => confirmedArea(whole))].flat();
+    // 閉じた線では `fixed` が空なので、方角の基準にする土地全体を、分けた 2 つの片から取る。
+    const all = outlines.original === undefined
+      ? [...areas, ...outlines.fixed.map(({ whole }) => confirmedArea(whole))].flat()
+      : outlines.original.pieces.flatMap(confirmedArea);
     return summarizePieces(areas, all).map(({ number, direction }, i) => ({
       area: areas[i]!,
       label: KNIFE_STRINGS.islandLabel(
