@@ -109,7 +109,7 @@
 }
 
 .property-panel__badge[data-plan='featureAbsent'] {
-  color: var(--c-danger, #c0392b);
+  color: var(--c-danger);
 }
 
 /* 本文。最低でも 1 行分（28px）は残す。0 にすると、保存の列が高い年に、中身が何も見えなくなる。
@@ -218,7 +218,7 @@
 }
 
 .property-panel__save-reason {
-  color: var(--c-danger, #c0392b);
+  color: var(--c-danger);
 }
 
 .property-panel__save-note {
@@ -266,7 +266,7 @@
 .basic-info__save {
   align-self: flex-start;
   background: var(--c-accent);
-  color: #fff;
+  color: var(--c-on-solid);
   border-color: var(--c-accent);
 }
 
@@ -778,7 +778,7 @@
   border-radius: 6px;
 }
 .property-panel__danger > summary {
-  color: #a33;
+  color: var(--c-danger-text);
   font-size: 12px;
   cursor: pointer;
 }

@@ -19,6 +19,14 @@
   --c-accent-weak: #dceaf7;
   /* 薄い青の地に置く青い文字（--c-accent のままだと比 4.2）。 */
   --c-accent-text: #1f4d80;
+  --c-on-solid: #fff;
+  --c-danger: #c0392b;
+  --c-danger-text: #a33;
+  --c-danger-strong: #842029;
+  --c-danger-accent: #b3261e;
+  --c-refusal-text: #b00020;
+  --c-warning-bg: #fff3cd;
+  --c-warning-weak: #fff8e1;
   /* 暗い帯（上の段・状態行）の上で使う色。薄い字は帯との比 4.6、明るい青は 5.4。 */
   --c-chrome-muted: #9aa5b4;
   --c-accent-on-chrome: #8ab4e8;
@@ -174,7 +182,7 @@ html {
 
 /* 「押されている」の青はこの 1 色。 */
 :where(button[aria-pressed='true']) {
-  color: #fff;
+  color: var(--c-on-solid);
   background: var(--c-accent);
   border-color: var(--c-accent);
 }
@@ -585,7 +593,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 .app-shell__lock-button[aria-pressed='true'] {
   background: #aa6500;
   border-color: #d98c1f;
-  color: #fff;
+  color: var(--c-on-solid);
 }
 
 /* メニューバー。 */
@@ -762,7 +770,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .toolbar button[aria-pressed='true'] {
   background: var(--c-accent);
-  color: #fff;
+  color: var(--c-on-solid);
   border-color: var(--c-accent);
 }
 
@@ -963,7 +971,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .ledger__mode[aria-pressed='true'] {
   background: var(--c-accent);
-  color: #fff;
+  color: var(--c-on-solid);
   border-color: var(--c-accent);
 }
 
@@ -1064,7 +1072,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .ledger__name[aria-pressed='true'] {
   background: var(--c-accent);
-  color: #fff;
+  color: var(--c-on-solid);
   border-radius: var(--radius);
 }
 
@@ -1079,7 +1087,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .ledger__name[aria-pressed='true'] .ledger__qualifier {
-  color: #fff;
+  color: var(--c-on-solid);
 }
 
 .ledger__memo-match {
@@ -1089,7 +1097,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .ledger__name[aria-pressed='true'] .ledger__memo-match {
-  color: #fff;
+  color: var(--c-on-solid);
 }
 
 .ledger__outside {
@@ -1099,7 +1107,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .ledger__name[aria-pressed='true'] .ledger__outside {
-  color: #fff;
+  color: var(--c-on-solid);
 }
 
 /* 種別の枠は 56px まで。名前が長い行では名前を先に通し、種別の側から 2 字と「…」の幅まで縮める
@@ -1359,7 +1367,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .display-filter__label-toggle[aria-pressed='true'] {
   background: var(--c-accent);
-  color: #fff;
+  color: var(--c-on-solid);
   border-color: var(--c-accent);
 }
 
@@ -1425,7 +1433,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .jump-palette__item[aria-pressed='true'] {
   background: var(--c-accent);
-  color: #fff;
+  color: var(--c-on-solid);
   border-color: var(--c-accent);
 }
 
@@ -1442,7 +1450,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .jump-palette__item[aria-pressed='true'] .jump-palette__item-note {
-  color: #fff;
+  color: var(--c-on-solid);
 }
 
 .jump-palette__empty {
@@ -1752,7 +1760,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-size: var(--font-size-small);
   padding: 2px 8px;
   background: var(--c-accent);
-  color: #fff;
+  color: var(--c-on-solid);
   border: 1px solid var(--c-accent);
   border-radius: var(--radius);
   cursor: pointer;
@@ -2297,7 +2305,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .rail__year-input[aria-invalid='true'] {
-  border-color: #b3261e;
+  border-color: var(--c-danger-accent);
 }
 
 .rail__year-unit {
@@ -2516,7 +2524,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 
 .timeline-playback__button[aria-pressed='true'] {
   background: var(--c-accent);
-  color: #fff;
+  color: var(--c-on-solid);
   border-color: var(--c-accent);
 }
 
@@ -3437,7 +3445,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   font-size: var(--font-size-small);
   padding: 2px 8px;
   background: var(--c-accent);
-  color: #fff;
+  color: var(--c-on-solid);
   border: 1px solid var(--c-accent);
   border-radius: var(--radius);
   cursor: pointer;
@@ -3538,14 +3546,14 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 
 .rail__ymd-field input[aria-invalid='true'] {
-  border-color: #b3261e;
+  border-color: var(--c-danger-accent);
 }
 
 /* 月・日の誤り。「月日」の画面の中の 1 行で、時間軸の帯の高さは変えない。 */
 .rail__ymd-error {
   flex: 1 0 100%;
   font-size: var(--font-size-small);
-  color: #b3261e;
+  color: var(--c-danger-accent);
 }
 
 /* --- 影響の確認 ---
@@ -3607,7 +3615,7 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
 }
 .impact-confirm-dialog__blocked {
   margin: 8px 0 0;
-  color: #a33;
+  color: var(--c-danger-text);
   font-size: 12px;
 }
 .impact-confirm-dialog__footer {
@@ -3617,8 +3625,8 @@ html :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='col
   margin-top: 12px;
 }
 .impact-confirm-dialog__confirm {
-  color: #fff;
-  background: #b3261e;
+  color: var(--c-on-solid);
+  background: var(--c-danger-accent);
   border: 1px solid #8c1d18;
 }
 .impact-confirm-dialog__note {
