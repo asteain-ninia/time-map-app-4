@@ -31,6 +31,7 @@
 // プロジェクトを開いた後は、［元の場所に戻る］を押せなくする。同じ id の地物があっても、
 // 入力していた地物とは違う。
 
+import { isPaintColor } from '../../domain/persistence/color-constraints';
 import { displayedIntervals } from '../../domain/hierarchy/sole-direct-domain';
 import { endHereSurvivalRefusal } from '../../domain/affiliation/interval-edit';
 import { DISABLE_REASON_MESSAGE } from '../../domain/context-menu/items';
@@ -915,6 +916,10 @@ export function PropertyPanel<S>(props: PropertyPanelProps<S>): JSX.Element {
       // 何も変わらない保存は記録しない。空の取り消しができてしまう。
       if (!valuesChanged) {
         setMessage(null);
+        return;
+      }
+      if (draft.values.borderColor !== undefined && !isPaintColor(draft.values.borderColor)) {
+        setMessage(PROPERTY_STRINGS.invalidBorderColor);
         return;
       }
       attributes = buildEditIntent(feature, editPlan.editTime, draft.values);

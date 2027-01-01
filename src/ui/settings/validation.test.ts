@@ -68,6 +68,28 @@ describe('validateProjectSettings (FR-109, 受け入れ基準 7 / 8)', () => {
     expect(validateProjectSettings(DEFAULT_PROJECT_SETTINGS).ok).toBe(true);
   });
 
+  it.each([
+    ['gridColor', { gridColor: 'あか' }],
+    ['gridEmphasisColor', { gridEmphasisColor: 'あか' }],
+    ['customPalette', { customPalette: ['#112233', 'あか'] }],
+  ] as const)('FR-116: %s の色として読めない値を確定する前に断る', (field, over) => {
+    const draft = projectOf(over);
+    expect(errorFields(validateProjectSettings(draft))).toContain(field);
+  });
+
+  it('FR-116: 色選択器の値であれば保存し、複数の誤ったパレット色は最初の欄を示す', () => {
+    const valid = projectOf({gridColor: '#AABBCC', gridEmphasisColor: '#123456', customPalette: ['#aabbcc', '#112233']});
+    expect(validateProjectSettings(valid)).toEqual({ ok: true, value: valid });
+    expect(uiProjectSettingsSchema.safeParse(valid).success).toBe(true);
+    const invalid = projectOf({customPalette: ['#aabbcc', 'red', '#bad']});
+    const answer = validateProjectSettings(invalid);
+    expect(answer.ok).toBe(false);
+    if (answer.ok) throw new Error('色選択器の形式以外を通した');
+    expect(answer.errors).toHaveLength(1);
+    expect(answer.errors[0]).toMatchObject({ field: 'customPalette', message: expect.stringContaining('2') });
+    expect(uiProjectSettingsSchema.safeParse(invalid).success).toBe(false);
+  });
+
   it('rejects min >= max year (boundary: equal)', () => {
     const r = validateProjectSettings(projectOf({ timelineMinYear: 5, timelineMaxYear: 5 }));
     expect(errorFields(r)).toContain('timelineMinYear');

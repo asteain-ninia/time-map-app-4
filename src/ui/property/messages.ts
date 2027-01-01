@@ -60,6 +60,7 @@ export const PROPERTY_STRINGS = {
   fillColorLabel: '塗り色',
   selectedColorLabel: '選択時色',
   borderColorLabel: '境界色',
+  invalidBorderColor: '境界色に色として読み取れる値を入力してください。',
   /** 「閲覧のみ」の間、保存の列の代わりに出す案内。ボタンに実際に出る文字を埋め込む。 */
   viewOnlyNotice: `現在は「閲覧のみ」です。編集するには上部の編集ロックを「${LOCK_LABELS.unlocked}」にしてください。`,
 
