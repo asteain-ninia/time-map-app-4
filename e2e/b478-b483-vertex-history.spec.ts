@@ -212,16 +212,34 @@ for (const offsetPx of [0, 3]) {
       const to = await worldToClient(page, { lon: 4, lat: 12 });
       expect(to.x - from.x).toBeGreaterThan(15);
       const status = page.getByTestId('statusbar-result');
+      const conflict = page.getByTestId('conflict-dialog');
       const beforeStatus = (await status.allTextContents()).join('');
       await pull(page, from, { x: to.x - offsetPx, y: to.y });
       // 画面と記録が次の操作を受け付ける前に、引きの確定か断りが実際に返ったことを待つ。
       await expect.poll(async () => {
         const current = await committedVertices(page, 'a');
         const message = (await status.allTextContents()).join('');
-        return coords(current).some(pos => !coords(beforeA).some(old => old.lon === pos.lon && old.lat === pos.lat))
+        return await conflict.isVisible() || coords(current).some(pos => !coords(beforeA).some(old => old.lon === pos.lon && old.lat === pos.lat))
           || (message.length > 0 && message !== beforeStatus);
       }).toBe(true);
       await expect(status).not.toContainText(MSG_INTERNAL_ERROR);
+      if (await conflict.isVisible()) {
+        // 画素の丸めで相手の角を僅かに越えると、重なりの解決が開き確定が保留される。
+        // 本当にこの2地物の重なりで止まった場合に限り、取り消しで記録全体が残ることを確かめる。
+        expect(offsetPx).toBe(0);
+        const row = conflict.getByTestId('conflict-row-features');
+        await expect(row).toHaveCount(1);
+        await expect(row).toContainText('leaf-a');
+        await expect(row).toContainText('leaf-b');
+        expect(await committedVertices(page, 'a')).toEqual(beforeA);
+        expect(await committedVertices(page, 'b')).toEqual(beforeB);
+        await conflict.getByTestId('conflict-cancel').click();
+        await expect(conflict).toHaveCount(0);
+        await expect.poll(() => committedVertices(page, 'a')).toEqual(beforeA);
+        await expect.poll(() => committedVertices(page, 'b')).toEqual(beforeB);
+        await expect(status).not.toContainText(MSG_INTERNAL_ERROR);
+        return;
+      }
       const afterA = await committedVertices(page, 'a');
       const afterB = await committedVertices(page, 'b');
       const didMove = coords(afterA).some(pos => !coords(beforeA).some(old => old.lon === pos.lon && old.lat === pos.lat));
