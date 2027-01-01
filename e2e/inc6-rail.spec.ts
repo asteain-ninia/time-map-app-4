@@ -633,6 +633,13 @@ test.describe('初回起動のガイド（FR-118 / 設計書 §H.3）', () => {
   test('B1059: 仕切りをダブルクリック・Enter で戻し、再起動しても既定位置になる', { annotation: FRESH_LAUNCH }, async () => {
     const listHeight = async (page: Page): Promise<number> =>
       (await page.getByTestId('sidebar-panel-list').boundingBox())!.height;
+    /** 設定ファイルに書かれている境界の位置。既定の位置なら null。 */
+    const savedHeight = (page: Page): Promise<number | null> =>
+      page.evaluate(async () => {
+        const api = (window as unknown as { timeMapApi: { readAppPrefs: () => Promise<{ sidebarListHeight: number | null }> } })
+          .timeMapApi;
+        return (await api.readAppPrefs()).sidebarListHeight;
+      });
     const first = await launchApp();
     let initial = 0;
     let initialSmall = 0;
@@ -657,8 +664,11 @@ test.describe('初回起動のガイド（FR-118 / 設計書 §H.3）', () => {
       await expect.poll(async () => Math.abs((await listHeight(first.page)) - initial)).toBeLessThanOrEqual(1);
       await splitter.press('Home');
       await expect.poll(() => listHeight(first.page)).toBeLessThan(initial - 10);
+      // E2E の終了は未保存の確認を通らず、画面がまだ送っていない設定は書かれない。書き終わるまで待つ。
+      await expect.poll(() => savedHeight(first.page)).not.toBeNull();
       await splitter.press('Enter');
       await expect.poll(async () => Math.abs((await listHeight(first.page)) - initial)).toBeLessThanOrEqual(1);
+      await expect.poll(() => savedHeight(first.page)).toBeNull();
     } finally {
       await first.app.close();
     }
