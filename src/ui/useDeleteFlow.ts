@@ -153,11 +153,13 @@ export function useFeatureDelete(
     const held = endHereDrawingTarget.current;
     const heldDrawing = deleteWouldLoseHeldDrawing(before, featureId, command, held, drawing);
     setPendingDelete({ featureId, name: featureNameOf(featureId), view, approve: () => {
+      // 戻す・やり直すで確認した削除の影響が変わったかもしれない。古い確認で削除しない。
+      if ((heldDrawing || before.undoRedoNonce !== store.getState().undoRedoNonce) &&
+          !deferredIntentStillCurrent(before, store.getState(), onChanged, calendar)) return;
       if (!heldDrawing) {
         commitFeatureDelete(featureId);
         return;
       }
-      if (!deferredIntentStillCurrent(before, store.getState(), onChanged, calendar)) return;
       if (drawingReplacedWhileWaiting(drawing, readProjectDrawing(store)) ||
           propertyDraftStatus.readReplacementDraft() !== draft) {
         onChanged();
