@@ -108,12 +108,16 @@ describe.skipIf(!existsSync(canonicalPath))('実データを開く流れ — 下
       times.set(JSON.stringify(tp), tp);
     }
     expect(times.size).toBeGreaterThan(0);
+    let visibleTotal = 0;
     for (const tp of times.values()) {
       const a = visibleAt(before.histories, tp);
       const b = visibleAt(after.histories, tp);
+      visibleTotal += a.size;
       expect(b.size).toBe(a.size);
       for (const [id, v] of a) expect(b.get(id), `${id} の ${JSON.stringify(tp)}`).toBe(v);
     }
+    // 見え方が全部空なら上の比べ方は何も確かめていないので、全体の件数を確かめる。
+    expect(visibleTotal).toBeGreaterThan(0);
     // 揃える前の検査は置き場の検出 3 件（上位領域ごと）だけで、揃えた後は何も言わない。
     expect(checkConsistency(before, calendar).inconsistencies.map((i) => i.kind)).toEqual(
       Array(3).fill(INCONSISTENCY.RecordOutsideOwnSeries),

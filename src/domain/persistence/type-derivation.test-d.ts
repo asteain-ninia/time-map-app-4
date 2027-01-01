@@ -26,7 +26,7 @@ const pAttrs: PersistedBasicAttributes = {
 };
 void pAttrs;
 
-const color = createColorInfo(true, '#000', '#111', '#222');
+const color = createColorInfo(true, '#000000', '#111111', '#222222');
 const pColor: PersistedColorInfo = {
   autoColorEnabled: color.autoColorEnabled,
   fillColor: color.fillColor,
@@ -49,7 +49,7 @@ void point;
 // @ts-expect-error FR-97: 面の色は、境界色を持つので点に使えない。
 void createPointFeature(asFeatureId('f'), attrs, color, asVertexId('v'));
 // @ts-expect-error FR-97: 保存する点の色も、境界色を持てない。
-const impossiblePointColor: PersistedFeature = { kind: 'point', id: 'f', attributes: pAttrs, color: { ...pointLineColorOf(color), borderColor: '#222' }, vertexId: 'v' };
+const impossiblePointColor: PersistedFeature = { kind: 'point', id: 'f', attributes: pAttrs, color: { ...pointLineColorOf(color), borderColor: '#222222' }, vertexId: 'v' };
 void impossiblePointColor;
 // @ts-expect-error B586: 点の色の値は自動配色の許可を持てない。
 void createPointFeature(asFeatureId('f'), attrs, { ...pointLineColorOf(color), autoColorEnabled: false }, asVertexId('v'));

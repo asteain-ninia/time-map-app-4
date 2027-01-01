@@ -36,7 +36,7 @@ import { deleteFeatureFromHistories } from './bundle';
 
 const calendar = getCalendar('gregorian');
 const ATTRS = createBasicAttributes('test', 0, 9999);
-const COLOR = createColorInfo(true, '#111', '#222', '#333');
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 const T = timePointYear(1000);
 
 function body(id: string, lon: number, lat: number): Vertex {

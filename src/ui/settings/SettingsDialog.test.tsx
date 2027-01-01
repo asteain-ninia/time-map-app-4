@@ -238,6 +238,26 @@ describe('グリッド色', () => {
 });
 
 describe('validation + rejection (FR-115, 教訓 5.12 / 5.26, 受け入れ基準 7)', () => {
+  it('FR-116: 色選びの画面で読めない値を入れても入力欄は色コード以外を返さない（対照）', () => {
+    const store = makeStore();
+    render(<SettingsDialog store={portFrom(store)} canEdit onClose={() => {}} />);
+    fireEvent.click(screen.getByTestId('settings-palette-add'));
+    const colors = [
+      screen.getByLabelText(PROJECT_FIELD_STRINGS.gridColor),
+      screen.getByLabelText(PROJECT_FIELD_STRINGS.gridEmphasisColor),
+      screen.getByLabelText(SETTINGS_DIALOG_TEXT.customPaletteColorLabel('1')),
+    ] as HTMLInputElement[];
+    for (const input of colors) {
+      expect(input.type).toBe('color');
+      fireEvent.change(input, { target: { value: 'あか' } });
+      expect(input.value).toMatch(/^#[0-9a-f]{6}$/);
+    }
+    fireEvent.click(screen.getByTestId('settings-save'));
+    const p = store.getState().projectSettings;
+    expect([p.gridColor, p.gridEmphasisColor, ...p.customPalette]).toHaveLength(3);
+    for (const c of [p.gridColor, p.gridEmphasisColor, ...p.customPalette]) expect(c).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
   it('rejects out-of-range FPS, shows the Japanese reason, leaves committed value untouched', () => {
     const store = makeStore();
     const onClose = vi.fn();
