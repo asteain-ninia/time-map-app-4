@@ -41,19 +41,18 @@ it('FR-116: 面の色と設定の色を画面で変え、ZIP を保存して開�
   act(() => app.store.getState().setActiveFeature(fid('A')));
   await app.flush();
   const before = current();
-  const border = screen.getByLabelText(PROPERTY_STRINGS.borderColorLabel);
+  const border = screen.getByLabelText(PROPERTY_STRINGS.borderColorLabel) as HTMLInputElement;
+  expect(border.type).toBe('color');
   act(() => fireEvent.change(border, { target: { value: 'あか' } }));
-  await app.click('save-button');
+  expect(border.value).toMatch(/^#[0-9a-f]{6}$/);
   expect(current()).toBe(before);
-  expect(border).toHaveValue('あか');
-  expect(screen.getByTestId('save-message')).toHaveTextContent(PROPERTY_STRINGS.borderColorLabel);
   act(() => {
-    fireEvent.change(border, { target: { value: 'rgb(1 2 3 / 50%)' } });
+    fireEvent.change(border, { target: { value: '#010203' } });
     fireEvent.change(screen.getByLabelText(STYLE_STRINGS.fillColorLabel), { target: { value: '#112244' } });
     fireEvent.change(screen.getByLabelText(STYLE_STRINGS.selectedColorLabel), { target: { value: '#aabbcc' } });
   });
   await app.click('save-button');
-  const expectedColor = { fillColor: '#112244', selectedColor: '#aabbcc', borderColor: 'rgb(1 2 3 / 50%)' };
+  const expectedColor = { fillColor: '#112244', selectedColor: '#aabbcc', borderColor: '#010203' };
   const colorNow = () => featureByIdAt(current(), timePointYear(1000), fid('A'))?.color;
   expect(colorNow()).toMatchObject(expectedColor);
 

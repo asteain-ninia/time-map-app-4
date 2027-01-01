@@ -1,6 +1,5 @@
 // 設定の値の検査。画面と確定の両方が使う。既定値や種類の分け方は `../state/settings` にある。
 
-import { isRgbHexColor } from '../../domain/persistence/color-constraints';
 import { isGridSpacing, GRID_SPACINGS_DEG } from '../../domain/basemap/grid';
 import {
   OCCUPANCY_MAX as DOMAIN_OCCUPANCY_MAX,
@@ -22,7 +21,7 @@ import {
 import { validateZoomLimits } from '../file-ops/zoom-limit';
 // 年の範囲は、読み込みと同じ検査を使う。ずれると、保存したファイルが開けなくなる。
 import { MAX_YEAR, isPersistedYear } from '../../domain/time/validate';
-import { APP_FIELD_STRINGS, PROJECT_FIELD_STRINGS, SETTINGS_DIALOG_TEXT, SETTINGS_REJECTION_TEXT } from './strings';
+import { APP_FIELD_STRINGS, PROJECT_FIELD_STRINGS, SETTINGS_REJECTION_TEXT } from './strings';
 
 /** 断りの理由。 */
 export interface SettingsValidationError {
@@ -185,17 +184,6 @@ export function validateProjectSettings(
   // 読み込みと同じく、真偽でない値を断る。
   if (typeof draft.gridVisible !== 'boolean') {
     errors.push({ field: 'gridVisible', message: REJECTION.gridVisibleType });
-  }
-
-  for (const field of ['gridColor', 'gridEmphasisColor'] as const) {
-    if (!isRgbHexColor(draft[field])) {
-      errors.push({ field, message: SETTINGS_REJECTION_TEXT.colorFormat(PROJECT_FIELD_STRINGS[field]) });
-    }
-  }
-  const invalidPaletteIndex = draft.customPalette.findIndex((color) => !isRgbHexColor(color));
-  if (invalidPaletteIndex !== -1) {
-    const label = SETTINGS_DIALOG_TEXT.customPaletteColorLabel(String(invalidPaletteIndex + 1));
-    errors.push({ field: 'customPalette', message: SETTINGS_REJECTION_TEXT.colorFormat(label) });
   }
 
   if (!filled('gridOpacity')) {

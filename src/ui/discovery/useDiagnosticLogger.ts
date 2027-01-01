@@ -4,6 +4,10 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { DomainRoot } from '../consistency-context';
 import type { createSessionStore } from '../state/store';
 import { formatTimePoint } from '../timeline/time-display';
+import { INTERNAL_ERROR_MESSAGE } from '../../domain/internal-error-messages';
+import { setUnexpectedCommitErrorReporter } from '../rejection-of-throw';
+import { ERROR_ORIGIN, ERROR_SEVERITY, handleError } from './errors';
+import { ERROR_HANDLING_STRINGS } from './strings';
 import {
   DiagnosticLogger,
   logSessionStart,
@@ -35,7 +39,20 @@ export function useDiagnosticLogger(store: ReturnType<typeof createSessionStore<
       logger,
       contextTimeLabel: () => formatTimePoint(store.getState().currentTime),
     });
-    return uninstall;
+    const uninstallCommit = setUnexpectedCommitErrorReporter((cause) => {
+      handleError(logger, {
+        origin: ERROR_ORIGIN.DomainRejection,
+        severity: ERROR_SEVERITY.Unrecoverable,
+        message: INTERNAL_ERROR_MESSAGE,
+        cause,
+        contextSummary: ERROR_HANDLING_STRINGS.commitContext,
+        contextTime: formatTimePoint(store.getState().currentTime),
+      });
+    });
+    return () => {
+      uninstallCommit();
+      uninstall();
+    };
   }, [logger, store]);
 
   return logger;

@@ -13,7 +13,7 @@ import { createShape, createTerritoryRing, type Ring } from '../ring';
 import { createVertex, createVertexStore, type Vertex, type VertexStore } from '../vertex';
 
 export const ATTRS = createBasicAttributes('test', 0, 100);
-export const COLOR = createColorInfo(true, '#fff', '#0f0', '#000');
+export const COLOR = createColorInfo(true, '#ffffff', '#00ff00', '#000000');
 
 export const fid = (s: string): FeatureId => asFeatureId(s);
 

@@ -31,9 +31,6 @@
     "test:e2e:all": "electron-vite build && playwright test"
   },
   "dependencies": {
-    "@csstools/css-color-parser": "3.1.0",
-    "@csstools/css-parser-algorithms": "3.0.5",
-    "@csstools/css-tokenizer": "3.0.4",
     "fflate": "^0.8.2",
     "rbush": "^4.0.1",
     "react": "^18.3.1",

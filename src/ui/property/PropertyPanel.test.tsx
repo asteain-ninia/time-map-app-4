@@ -200,32 +200,19 @@ describe('PropertyPanel — anchor selection (FR-84, 教訓 5.6 / 5.15)', () => 
     expect(source).toBe(TIME_CHANGE_SOURCE.AnchorSync);
   });
 
-  it('FR-116: 境界色に色として読めない文字を入れると、保存の意図を出さずに入力を残す', () => {
+  it.each(['あか', 'red', '#abc', 'rgb(10, 20, 30)', 'rgba(1,2,3,0.5)'])('FR-116: 境界色の選択器は %s をそのまま下書きへ渡さない', (value) => {
     const intents: PropertyEditIntent[] = [];
     const store = makeStore({ active: true });
     renderPanel(store, { dispatchEdit: (i) => intents.push(i) });
     fireEvent.click(screen.getByTestId('anchor-row-a1'));
-    const border = screen.getByLabelText(PROPERTY_STRINGS.borderColorLabel);
-    fireEvent.change(border, { target: { value: 'あか' } });
-    fireEvent.click(screen.getByTestId('save-button'));
-    expect(intents).toHaveLength(0);
-    expect(border).toHaveValue('あか');
-    expect(screen.getByTestId('save-message')).toHaveTextContent(PROPERTY_STRINGS.borderColorLabel);
+    const border = screen.getByLabelText(PROPERTY_STRINGS.borderColorLabel) as HTMLInputElement;
+    expect(border.type).toBe('color');
+    fireEvent.change(border, { target: { value } });
+    expect(border.value).toMatch(/^#[0-9a-f]{6}$/);
     fireEvent.change(border, { target: { value: '#123456' } });
     fireEvent.click(screen.getByTestId('save-button'));
     expect(intents).toHaveLength(1);
     expect(intents[0]?.attributes.borderColor).toBe('#123456');
-  });
-
-  it.each(['red', '#abc', '#A1B2C3', 'rgb(10, 20, 30)', 'rgba(1,2,3,0.5)'])('FR-116: 境界色 %s は保存できる（色の別の書き方）', (value) => {
-    const intents: PropertyEditIntent[] = [];
-    const store = makeStore({ active: true });
-    renderPanel(store, { dispatchEdit: (i) => intents.push(i) });
-    fireEvent.click(screen.getByTestId('anchor-row-a1'));
-    fireEvent.change(screen.getByLabelText(PROPERTY_STRINGS.borderColorLabel), { target: { value } });
-    fireEvent.click(screen.getByTestId('save-button'));
-    expect(intents).toHaveLength(1);
-    expect(intents[0]?.attributes.borderColor).toBe(value);
   });
 
   it('a no-op save (unchanged values) does not dispatch (教訓 5.24)', () => {

@@ -14,7 +14,7 @@ import { POLE_SIDE } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { MAX_YEAR, validate as validateTimePoint } from '../time/validate';
-import { isPaintColor, isRgbHexColor } from './color-constraints';
+import { isRgbHexColor } from './color-constraints';
 import {
   isValidEquatorKm,
   FLATTENING_MAX,
@@ -81,13 +81,13 @@ export const basicAttributesSchema = z
 /** 透明度（0〜1）。 */
 const opacitySchema = z.number().min(0).max(1);
 
-const paintColorSchema = z.string().refine(isPaintColor);
+const colorHexSchema = z.string().refine(isRgbHexColor);
 
 const commonColorFields = {
-  fillColor: paintColorSchema,
+  fillColor: colorHexSchema,
   // 通常時の塗りの透明度。
   fillOpacity: opacitySchema,
-  selectedColor: paintColorSchema,
+  selectedColor: colorHexSchema,
   // 選択時の塗りの透明度。
   selectedOpacity: opacitySchema,
 };
@@ -97,7 +97,7 @@ const pointLineColorSchema = z.object(commonColorFields).strict();
 
 /** 面情報の色。 */
 export const colorInfoSchema = z.object({
-  autoColorEnabled: z.boolean(), ...commonColorFields, borderColor: paintColorSchema,
+  autoColorEnabled: z.boolean(), ...commonColorFields, borderColor: colorHexSchema,
 }).strict();
 
 // 輪。穴には、必ず親の輪がある。領土と穴が交互になっているかは `consistency.ts` が調べる。
@@ -442,8 +442,6 @@ export const settingsSchema = z
   .strict();
 
 // 設定画面で変える、プロジェクトの設定。型もこのスキーマから作る。
-
-const colorHexSchema = z.string().refine(isRgbHexColor);
 
 // 範囲と大小の順も確かめる。逆の年の範囲や 0.99 を超える扁平率を通すと、タイムラインや面積の計算が
 // 壊れる。制約は `./settings-constraints` にあり、設定画面も同じものを使う。

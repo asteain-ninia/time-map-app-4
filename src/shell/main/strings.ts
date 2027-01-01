@@ -38,6 +38,9 @@ export const SHELL_MAIN_STRINGS = {
     '未保存の変更がある場合は、［名前を付けて保存］で別のファイルに保存してから、アプリを再起動してください。',
 
   // 受け止められなかったエラー（process-error-log.ts）。診断ログにだけ書く。
+  startupFailureTitle: 'アプリを起動できませんでした',
+  startupFailureMessage: 'アプリの起動準備で問題が発生したため終了します。再起動しても起動できない場合は、開発者へ報告してください。',
+  logStartupFailure: 'アプリの起動準備で想定外のエラーが発生しました。',
   logMainException: 'メインプロセスで想定外のエラーが発生しました。',
   logMainRejection: 'メインプロセスの非同期処理で想定外のエラーが発生しました。',
   logRendererGone: '画面側のプロセスが停止しました。',

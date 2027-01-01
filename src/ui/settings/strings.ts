@@ -131,7 +131,6 @@ export const APP_FIELD_STRINGS = {
 
 /** 設定の値を断る理由（`validation.ts` の `REJECTION`）。 */
 export const SETTINGS_REJECTION_TEXT = {
-  colorFormat: (field: string): string => `${field}の色を # と6桁の16進数で指定してください。`,
   timelineOrder: '時間軸の最小年は最大年より小さくしてください。',
   equatorNonPositive: '赤道長は 0 より大きい値を入力してください。',
   flatteningRange: `扁平率は ${String(FLATTENING_MIN)} 以上 ${String(FLATTENING_MAX)} 以下の値を入力してください。`,

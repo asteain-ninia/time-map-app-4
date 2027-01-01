@@ -73,14 +73,19 @@ describe('loadTmapBytes routes through the Zod boundary (受け入れ基準5)', 
     });
 
     for (const kind of ['leaf', 'aggregate', 'point', 'line'] as const) {
-      it.each(['fillColor', 'selectedColor'] as const)(`${kind} の %s の読めない色を拒否する`, (field) => {
-        const manifest = make();
-        const feature = manifest.histories.flatMap((h) => h.entries.flatMap((e) => e.anchor.snapshot.features))
-          .find((f) => f.kind === kind)!;
-        expect(feature.kind).toBe(kind);
-        Object.assign(feature.color, { [field]: 'あか' });
-        fail(manifest, ['color', field]);
-      });
+      const fields = kind === 'leaf' || kind === 'aggregate'
+        ? ['fillColor', 'selectedColor', 'borderColor'] as const
+        : ['fillColor', 'selectedColor'] as const;
+      for (const field of fields) {
+        it.each(['あか', 'red', '#abc', '#11223344', 'rgb(1, 2, 3)'])(`${kind} の ${field} が6桁のRGBでない: %s`, (value) => {
+          const manifest = make();
+          const feature = manifest.histories.flatMap((h) => h.entries.flatMap((e) => e.anchor.snapshot.features))
+            .find((f) => f.kind === kind)!;
+          expect(feature.kind).toBe(kind);
+          Object.assign(feature.color, { [field]: value });
+          fail(manifest, ['color', field]);
+        });
+      }
     }
 
     it('色だけの誤りが多くても、件数の上限で検査を止める', () => {
@@ -96,11 +101,23 @@ describe('loadTmapBytes routes through the Zod boundary (受け入れ基準5)', 
       expect(result.parse.issues.at(-1)?.path).toEqual(['ui', 'project', 'customPalette', MAX_PARSE_ISSUES - 1]);
     });
 
-    it.each(['red', '#abc', '#ABCDEF', 'rgb(10, 20, 30)', 'rgba(1,2,3,0.5)', 'hsl(0, 100%, 50%)', 'transparent', 'currentColor', 'oklch(0.7 0.1 60)', 'color-mix(in srgb, red, blue)'])('色 %s を変えずに読み込む', (color) => {
+    it.each(['rgba(1,2,3,0.5)', 'hsl(0, 100%, 50%)', 'transparent', 'currentColor', 'oklch(0.7 0.1 60)', 'color-mix(in srgb, red, blue)'])('色として解釈できても6桁のRGBでない境界色 %s は断る', (color) => {
       const manifest = make();
       const feature = manifest.histories.flatMap((h) => h.entries.flatMap((e) => e.anchor.snapshot.features))
         .find((f) => f.kind === 'leaf')!;
       Object.assign(feature.color, { borderColor: color });
+      fail(manifest, ['color', 'borderColor']);
+    });
+
+    it.each(['#abcdef', '#ABCDEF', '#010203', '#000000'])('6桁のRGB %s はすべての色欄で変えずに読み込む', (color) => {
+      const manifest = make();
+      for (const feature of manifest.histories.flatMap((h) => h.entries.flatMap((e) => e.anchor.snapshot.features))) {
+        Object.assign(feature.color, { fillColor: color, selectedColor: color });
+        if (feature.kind === 'leaf' || feature.kind === 'aggregate') {
+          Object.assign(feature.color, { borderColor: color });
+        }
+      }
+      Object.assign(manifest.ui.project, { gridColor: color, gridEmphasisColor: color, customPalette: [color] });
       const result = loadTmapBytes('/d/colors.gimoza', tmapWithManifest(manifest));
       expect(result.ok).toBe(true);
       if (!result.ok) throw new Error('色を拒否した');

@@ -44,7 +44,7 @@ import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const CAL = getCalendar('gregorian');
 // 座標だけを検査する材料なので、色は正しい値でそろえる。
-const COLOR = createColorInfo(true, '#111', '#222', '#333');
+const COLOR = createColorInfo(true, '#111111', '#222222', '#333333');
 
 function projectWithCoord(lon: number, lat: number): DomainProject {
   const v = createVertex(asVertexId('v'), createCoordinate(lon, lat));
