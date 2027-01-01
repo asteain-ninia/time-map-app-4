@@ -12,6 +12,7 @@ import {
   resolveDisplayShapes,
   type DisplayShapeCache,
   type FocusConfig,
+  type ResolvedDisplayShape,
   type ResolvedDisplayShapes,
 } from '../domain/display';
 import type { Forest } from '../domain/hierarchy/forest';
@@ -61,5 +62,27 @@ export function resolveDisplayControl(
   };
 
   const decisions = buildDisplayDecisions({ forest, depths, globalThreshold, focus });
-  return resolveDisplayShapes(forest, store, decisions, geometryCache);
+  const resolved = resolveDisplayShapes(forest, store, decisions, geometryCache);
+  // 個別の深さと全体の深さが異なると、集約した上位領域と別の下位領域を同時に描くことがある。
+  // 記録の並びではなく、深さの浅い面を下に置く（FR-113）。描画と当たり判定の共通の列で決める。
+  // 深さは上で一度だけ求めた表から引き、同じ深さの並びと、既に順に並んだ列は変えない。
+  const shapes = resolved.shapes;
+  const depthOf = (shape: ResolvedDisplayShape): number => depths.get(shape.featureId)!;
+  let previousDepth = -1;
+  let ordered = true;
+  for (const shape of shapes) {
+    const depth = depthOf(shape);
+    if (depth < previousDepth) { ordered = false; break; }
+    previousDepth = depth;
+  }
+  if (ordered) return resolved;
+  // 同じ深さの面は元の順のまままとめ、深さの数だけを並べ替える。
+  const byDepth = new Map<number, ResolvedDisplayShape[]>();
+  for (const shape of shapes) {
+    const depth = depthOf(shape);
+    const level = byDepth.get(depth);
+    if (level === undefined) byDepth.set(depth, [shape]);
+    else level.push(shape);
+  }
+  return { ...resolved, shapes: [...byDepth.keys()].sort((a, b) => a - b).flatMap((d) => byDepth.get(d)!) };
 }
