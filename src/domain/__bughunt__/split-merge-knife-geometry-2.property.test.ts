@@ -517,7 +517,6 @@ describe('seed=31002 — coupled geometry + anchor-series stateful model (invari
         expect(s).toBeDefined();
         if (s) assertSeries(s);
       }
-      // 保存して読み直しても、形と系列が同じになる。
       const saved = coupledSnapshotString(cw);
       expect(JSON.stringify(JSON.parse(saved))).toBe(saved);
     };
@@ -964,7 +963,6 @@ describe('seed=31004 — leaf-only merge vertexRemap is sound (FR-95)', () => {
             remap: mp.vertexRemap,
           });
           // 結果地物が元のidを参照するときは、元の頂点そのものを使う。
-          // 2つの箱の外側の4角は必ず残る。
           const result = mp.nextFeatures.find((f) => f.id === mp.resultFeatureId);
           expect(result?.kind).toBe('leaf');
           if (result?.kind !== 'leaf') return;

@@ -503,7 +503,7 @@ describe('SidebarContent — HB-3 wiring', () => {
   });
 
   // 行の名前は、その行の錨の年の姿から取る。最初の錨の名前を使い回すと、
-  // 後ろの錨での改名がどの行にも出ない。
+  // 新しい錨での改名がどの行にも出ない。
   it('resolves each event row label from its own anchor (a non-first rename shows on its row)', () => {
     const a = squareLeaf('f-a', '織田領');
     let root = withAdded(projectOf([]), a, 1000); // anchor 1 @1000: 織田領
@@ -540,7 +540,7 @@ describe('SidebarContent — HB-3 wiring', () => {
   });
 });
 
-// 錨一覧の行だけが、選択に加えて視点合わせもする。選択と年の移動を先に済ませ、
+// 錨一覧の行は、選択に加えて視点合わせもする。選択と年の移動を先に済ませ、
 // その後で視点合わせを呼ぶ（錨の開始年の形で合わせるため）。
 // 地図をクリックした選択では視点合わせを呼ばない。
 describe('SidebarContent — HB5-3 錨起点の視点合わせ', () => {
@@ -847,7 +847,7 @@ describe('SidebarContent — 面積表示 (FR-20 / FR-35, bughunt review)', () =
   });
 
   it('shows NO 面積 row for a CHILDLESS 集約 — no fabricated 0 (集約穴)', () => {
-    // 下位領域が無い集約地物（点・線だけの場合も含む）は面積が0になるが、
+    // 下位領域が無い集約地物は面積が0になるが、
     // 0と表示せず、面積の行自体を出さない。
     const aggregate: AggregateFeature = createAggregateFeature(
       asFeatureId('agg-empty'),
@@ -918,7 +918,7 @@ describe('SidebarContent — 面積 resolve is not recomputed per frame (FR-20 p
     // 同じ錨の区間内で年を動かし、記録は替えない。このとき全部の記録を調べるのは4回だけのはず:
     // 一覧で1回、面積で1回、地物の姿の引き直しで1回、上位領域の表示で1回。
     // 地物の姿は錨ごとに違うので、年を動かしたら引き直す必要がある（引き直さないと、
-    // 前の錨の姿を今の錨へ保存してしまう）。
+    // 古い錨の姿を今の錨へ保存してしまう）。
     // 上位領域の表示は本番では描画側と共有されるが、ここではこの1回がその計算になる。
     // 面積の中で2度調べると合計は5回になる。
     featuresAtCalls.count = 0;

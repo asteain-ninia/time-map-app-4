@@ -343,7 +343,7 @@ export const OPTION_BAR_STRINGS = {
  */
 export const DRAFT_DISCARD_STRINGS = {
   /** 履歴によって道具の対象が無くなるとき、失われる内容の名前。 */
-  historyCut: '分ける形',
+  historyCut: '作成中の分断線',
   historyDrill: 'くり抜く形',
   historyMerge: '結合の選択',
   historyReparent: '所属変更の選択',

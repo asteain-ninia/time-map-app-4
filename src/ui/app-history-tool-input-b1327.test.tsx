@@ -70,6 +70,7 @@ describe('B1327 履歴で入力中の道具の対象が消えるとき',()=>{
     await run(app);
     expect(root(app)).toBe(before);
     expect(app.has('history-tool-confirm')).toBe(true);
+    if(tool==='knife')expect(app.text('history-tool-confirm')).toContain('作成中の分断線');
     expect(screen.getByTestId(field)).toHaveValue('未保存の名前');
     await app.click('history-tool-no');
     expect(root(app)).toBe(before);

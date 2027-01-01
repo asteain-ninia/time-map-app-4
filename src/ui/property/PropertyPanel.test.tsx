@@ -724,10 +724,10 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
 });
 
 // 面の地物（末端・集約とも）は面積を読み取り専用で出す。値はホストの `resolveAreaKm2(id)` が返し、
-// この検査はidで尋ねて表示することだけを見る。口が新しい値を返せば表示も替わる。
-// 点・線の地物と、口が未接続・未定義のときは行を出さない。
+// この検査はidで尋ねて表示することだけを見る。`resolveAreaKm2` が新しい値を返せば表示も替わる。
+// 点・線の地物と、`resolveAreaKm2` が未接続・未定義のときは行を出さない。
 describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
-  /** 口が返す面積（km²）。パネルは返った数を表示するだけなので、何の値でもよい。 */
+  /** `resolveAreaKm2` が返す面積（km²）。パネルは返った数を表示するだけなので、何の値でもよい。 */
   const AREA_KM2 = 12345;
 
   function renderAreaPanel(
@@ -744,7 +744,7 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
   });
 
   it('re-derives the 面積 when the port returns a NEW value (FR-109 / 構造編集後, 教訓 5.3)', () => {
-    // 口が替わって新しい値を返したら、表示もその値になる。
+    // `resolveAreaKm2` が新しい値を返したら、表示もその値になる。
     // 地物の値に覚え込んだ面積を出し続けてはいけない。
     const store = makeStore({ active: true });
     const { rerender } = renderAreaPanel(store, () => AREA_KM2);
@@ -775,7 +775,7 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
   });
 
   it('does NOT show the 面積 row when the host has not wired the area port (honest-stub)', () => {
-    // 口が無ければ、面積の行を作らない。
+    // `resolveAreaKm2` が渡されていなければ、面積の行を作らない。
     renderPanel(makeStore({ active: true }));
     expect(screen.getByTestId('basic-info')).toBeInTheDocument();
     expect(screen.queryByTestId('area-row')).not.toBeInTheDocument();
@@ -783,7 +783,7 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
 });
 
 // 錨ごとに地物の姿が違うとき、時間を動かしたら下書きも今の錨の姿に作り直す。
-// 作り直さないと、前の錨の値を後の錨へ保存して上書きしてしまう。
+// 作り直さないと、古い錨の値を新しい錨へ保存して上書きしてしまう。
 // そのため、時刻で姿が替わる引き方を使って見る。
 describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1, HIGH)', () => {
   const fM = asFeatureId('M');
@@ -890,7 +890,7 @@ describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1
 
   it('a no-op save (unchanged) after a time move does not dispatch — the baseline is the CURRENT anchor (Beta)', () => {
     // 変更なしの判定は今の錨（Beta）と比べる。
-    // 前の錨の姿と比べると、触っていない保存まで変更ありになってしまう。
+    // 古い錨の姿と比べると、触っていない保存まで変更ありになってしまう。
     const intents: PropertyEditIntent[] = [];
     const store = makeMultiStore();
     renderMulti(store, { dispatchEdit: (i) => intents.push(i) });
@@ -1554,7 +1554,7 @@ describe('下位領域の右の欄は、下位領域の歴史の錨を出す（�
   });
 });
 
-// 保存の「効く範囲」を押す前に見せる。後ろの錨は直す前の値の写しを持っているので、
+// 保存の「効く範囲」を押す前に見せる。新しい錨は直す前の値の写しを持っているので、
 // 次にその属性が本当に変わる錨まで、保存がどこまで効くのかを文字で出す。
 describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 / A6）', () => {
   const fC = asFeatureId('C');
