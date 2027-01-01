@@ -227,7 +227,7 @@ function atYear(entries: readonly RawEntry[], id: FeatureId, year: number) {
   return entry && (entry.end === null || year < entry.end) ? entry : undefined;
 }
 function expectedFuture(old: RawEntry[], active: RawEntry, future: RawEntry, op: Op, step: number) {
-  // 原則4: 元の値の写しを引き継ぐ。意図的に変えた値で止まる。
+  // 元の値の写しを引き継ぐ。意図的に変えた値で止まる。
   const between = old.filter(e => e.owner === active.owner && e.start > op.year && e.start <= future.start);
   if (op.kind === 'rename' && between.every(e => e.feature.attributes.name === active.feature.attributes.name)) {
     return { category: 'name-carry', physical: physicalOf(withAttributes(future.feature, { ...future.feature.attributes, name: `q45-name-${step}` }), id => coordinateOf(future, id)) };
@@ -364,7 +364,7 @@ function inspect(before: DomainRoot, after: DomainRoot, old: RawEntry[], op: Op,
     if (op.kind === 'group' || op.kind === 'detach') {
       // A new membership can split an old interval, but cannot change a leaf's
       // name, coordinates, rings or colors. At earlier starts even membership
-      // itself is protected (principles 4 and 5).
+      // itself is protected (FR-55).
       if (!n) {
         // 裁定: 所属変更後、すぐ前と同じ中身になった錨は消す。
         // The old anchor may disappear only if its replacement covers the same
@@ -516,7 +516,7 @@ describe('編集していない歴史の錨（重ならない末端地物から�
     console.log(JSON.stringify({ seed, visits: comparisons, accepted: Object.fromEntries(coverage), classified: Object.fromEntries(classified) }));
   }, 120000);
   // A user-authored independent name is a barrier even if the next shape
-  // record still copies the old coordinates (principle 4).
+  // record still copies the old coordinates.
   it('前の角の移動と辺への追加は写しに届き、別の名前を書いた錨では改名が止まる', () => {
     for (const kind of ['insert', 'move', 'rename'] as const) {
       const result = assertSequence([{ kind, target: 0, year: 1010 }], 0, 0);

@@ -136,7 +136,7 @@ export function useToolHost({
     [store],
   );
 
-  /** 結合と所属変更の対象探しが読む、いまの地図の描き方（要件定義書の原則 11）。 */
+  /** 結合と所属変更の対象探しが読む、いまの地図の描き方（要件定義書の原則 9）。 */
   const getDrawnView = useCallback((): DrawnView => {
     const { displayControl, filter, selection } = store.getState();
     return { displayControl, filter, activeFeature: selection.activeFeature, wrap: readCamera() ?? undefined };

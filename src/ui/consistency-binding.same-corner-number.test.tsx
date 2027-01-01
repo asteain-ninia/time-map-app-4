@@ -1,5 +1,5 @@
 // 確定の前に同じ頂点を共有していた面と、確定で新しく角が重なった面は、確定の後のどの年でも、同じ位置の角を 1 つの頂点で持つ
-// （要件定義書 §4.7 の原則 9）。追加・移動・重なりの解決を続けた記録を、乱数で作って確かめる。
+// （要件定義書 §4.7 の原則 8）。追加・移動・重なりの解決を続けた記録を、乱数で作って確かめる。
 //
 //   npx vitest run src/ui/consistency-binding.same-corner-number.test.tsx
 //   SEEDS=5000 FROM=0 npx vitest run src/ui/consistency-binding.same-corner-number.test.tsx   # 数を増やす

@@ -1,4 +1,4 @@
-// 確定で面情報に入った頂点を、より新しい年の隣の頂点へ替えるときの、替える・替えないの決まり（要件定義書 §4.7 の原則 9）。
+// 確定で面情報に入った頂点を、より新しい年の隣の頂点へ替えるときの、替える・替えないの決まり（要件定義書 §4.7 の原則 8）。
 // 画面の操作から見た動きは src/ui/consistency-binding.connect-new-borders.test.tsx で確かめる。
 //
 //   npx vitest run src/ui/follow-renumbered.test.tsx

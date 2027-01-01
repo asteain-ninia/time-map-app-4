@@ -97,7 +97,7 @@ export function followPieceVertices(
   const others = root.histories.filter((h) => h.featureId !== featureId);
   const tracks = vertexTracksAfter(others, root.snapMarks ?? [], candidates, at, calendar);
 
-  // 同じ年に動いた角はまとめて調べる。元の面だけの境界変更は片へ写さない（原則 5）。
+  // 同じ年に動いた角はまとめて調べる。元の面だけの境界変更は片へ写さない（要件定義書 §4.8）。
   const byYear = new Map<string, { start: TimePoint; corners: VertexId[] }>();
   for (const from of renamed.keys()) {
     const first = tracks.get(from)?.moves[0];

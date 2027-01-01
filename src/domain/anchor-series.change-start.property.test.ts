@@ -1,5 +1,5 @@
 // 開始年の移動は、同じ地物のほかの歴史の錨をまたげず、同じ年にも置けないこと。またがない移動では、書かれた終わりの
-// 書き方（終わりを打つ順・歴史の錨を作る順）によらず結果が同じになり（B517・B518。要件定義書 §4.7 原則 3）、続いている
+// 書き方（終わりを打つ順・歴史の錨を作る順）によらず結果が同じになり（B517・B518。要件定義書 §4.7 原則 4）、続いている
 // 記録の全体の終わり・時間的飛び地が変わらないこと。
 
 import { fcSeed } from '../test-setup';
@@ -146,7 +146,7 @@ describe('changeStart — 続いている記録は途切れず、全体の終わ
   });
 });
 
-describe('changeStart — 終わりの書かれていなかった歴史の錨に、続きの途中で終わりを書き込まない（原則 1）', () => {
+describe('changeStart — 終わりの書かれていなかった歴史の錨に、続きの途中で終わりを書き込まない（原則 3）', () => {
   it('動かした跡を埋める 1 つ前の歴史の錨も、動かした歴史の錨自身も、終わりなしのまま', () => {
     const two = seriesOf(['前', 1000, null], ['後', 1500, 2000]);
     expect(written(move(two, '後', 1600))).toEqual([['前', 1000, null], ['後', 1600, 2000]]);
@@ -319,7 +319,7 @@ describe('changeStart — 乱数（B517・B518）', () => {
         expect(r.series.entries.map((e) => e.start.year)).toEqual(a.entries.map((e, i) => (i === index ? to : e.start.year)));
         r.series.entries.forEach((e, i) => {
           expect(e.anchor).toBe(a.entries[i]!.anchor);
-          // 終わりの書かれていなかった歴史の錨に、終わりを書き込まない（原則 1）。
+          // 終わりの書かれていなかった歴史の錨に、終わりを書き込まない（原則 3）。
           if (a.entries[i]!.end === null) expect(e.end).toBeNull();
         });
         const before = runs(a);
