@@ -65,10 +65,6 @@ describe('bug hunt #3 / mixed-granularity round-trip (seed 36002)', () => {
       fc.property(projectArbMixed(), (project) => {
         const check = checkBaseInvariants(project);
         if (!check.ok) throw new Error(`mixed-granularity base failed: ${check.failed}`);
-        // Sanity: at least SOME run must actually exercise a non-year granularity,
-        // else the generator silently degraded to bare-year (green-faking guard).
-        // (Asserted per-run only as a property of THIS project; the aggregate
-        // coverage is implied by numRuns over the granularity selector.)
       }),
       { seed: SEED7, numRuns: 400 },
     );
@@ -79,9 +75,6 @@ describe('bug hunt #3 / mixed-granularity round-trip (seed 36002)', () => {
       fc.property(projectArbMixed(), (project) => {
         const rt = boundaryRoundTrips(project);
         if (!rt.ok) throw new Error(`mixed-granularity base boundary round-trip failed: ${rt.reason}`);
-        // The serialized form must literally carry a non-year granularity for at
-        // least one anchor when the generator chose one — assert that serialize
-        // preserves the granularity discriminant (not silently down-leveled).
         const manifest = serialize(project);
         for (const h of manifest.histories) {
           for (const e of h.entries) {
@@ -192,13 +185,6 @@ describe('bug hunt #3 / degenerate-bounded-interval corruption (seed 36002)', ()
   });
 });
 
-// ============================================================================
-// Section 7 (s) — DUAL corruption injection. Inject TWO independent FR-106 classes
-// into ONE project and assert the safe-repair fixpoint still converges to a clean,
-// round-tripping project and stays HONEST. A catalogue that resolves each class in
-// isolation but mutually-blocks when two coexist would surface here.
-// ============================================================================
-
 describe('bug hunt #3 / dual-corruption fixpoint (seed 36002)', () => {
   it('two independent corruptions injected together still repair to a load-ready, round-tripping fixpoint', () => {
     fc.assert(
@@ -209,24 +195,15 @@ describe('bug hunt #3 / dual-corruption fixpoint (seed 36002)', () => {
         fc.nat(),
         fc.nat(),
         (project, tagA, tagB, pickA, pickB) => {
-          // Inject the FIRST corruption; if inapplicable, skip (covered elsewhere).
           const injA = corrupt(project, tagA, pickA);
           if (injA === null) return;
-          // The first corruption alone MUST be detected (proves it is a REAL
-          // corruption — this is the non-vacuity guard so the test is never a no-op).
+          // Non-vacuity: the first corruption alone must be detected.
           if (checkConsistency(injA.project, CAL).ok) {
             throw new Error(`first corruption (${tagA}) alone was NOT detected — invalid precondition`);
           }
-          // Inject the SECOND corruption on TOP of the first. `corrupt` rebuilds the
-          // histories from scratch and applies ONE mutation; a second injection can
-          // legitimately OVERWRITE the structure the first relied on (e.g.
-          // vertex-divergence collapses two histories to single year-0 entries, then
-          // missing-vertex drops the very shared vertex the divergence needed),
-          // yielding a genuinely CONSISTENT project. That is NOT a detection gap (each
-          // class IS detected in isolation per Section 2): it is a real value whose
-          // only honest verdict is "consistent". So we do NOT require the COMBINED
-          // project to be inconsistent; we require that whatever it is, the safe-repair
-          // fixpoint reaches a load-ready, round-tripping project and stays HONEST.
+          // A later injection can overwrite the structure the first relied on (e.g.
+          // vertex-divergence, then missing-vertex), yielding a genuinely consistent
+          // project, so the combined project need not be inconsistent.
           const injB = corrupt(injA.project, tagB, pickB);
           const target = injB === null ? injA.project : injB.project;
 
@@ -234,10 +211,6 @@ describe('bug hunt #3 / dual-corruption fixpoint (seed 36002)', () => {
           if (fix.honestyViolated) {
             throw new Error(`dual corruption (${tagA}+${tagB}) repair was DISHONEST (resolved while unsafe)`);
           }
-          // Some dual combinations may be genuinely unresolvable by single-drop
-          // repairs (e.g. a corruption whose only safe repair re-introduces the
-          // other's precondition); convergence is asserted, and a non-converging
-          // STUCK case is reported so it cannot silently pass.
           if (!fix.converged) {
             throw new Error(
               `dual corruption (${tagA}+${tagB}) did NOT converge to a load-ready fixpoint (stuck=${fix.stuck})`,
@@ -262,11 +235,6 @@ describe('bug hunt #3 / dual-corruption fixpoint (seed 36002)', () => {
   });
 });
 
-// ============================================================================
-// Section 7 (t) — undo/redo metamorphic laws on MIXED-granularity projects, via the
-// REAL U12 history module (the earlier undo/redo laws ran only on bare-year starts).
-// ============================================================================
-
 describe('bug hunt #3 / undo-redo over mixed-granularity (seed 36002)', () => {
   it('undo ∘ op = identity AND redo ∘ undo ∘ op = op (month/day starts survive byte-for-byte)', () => {
     fc.assert(
@@ -277,8 +245,7 @@ describe('bug hunt #3 / undo-redo over mixed-granularity (seed 36002)', () => {
         const executed = afterExec.history.state;
         const afterUndo = undo(afterExec.history);
         expect(projectsEqual(afterUndo.history.state, initial)).toBe(true);
-        // The undone state must serialize byte-identically to the original (so a
-        // mixed-granularity start was not silently re-leveled on the undo path).
+        // Undo must not silently re-level a mixed-granularity start.
         expect(JSON.stringify(serialize(afterUndo.history.state))).toBe(
           JSON.stringify(serialize(initial)),
         );
@@ -320,13 +287,6 @@ describe('bug hunt #3 / FIFTH exploration (seed 36003) — stateful with conflic
   });
 });
 
-// ============================================================================
-// Section 8 (v) — TRIPLE corruption injection. Inject THREE independent FR-106
-// classes into ONE project and assert the safe-repair fixpoint still converges to
-// a load-ready, round-tripping project and stays HONEST. A catalogue that pairwise-
-// resolves but THREE-way mutually blocks would surface only here.
-// ============================================================================
-
 describe('bug hunt #3 / triple-corruption fixpoint (seed 36003)', () => {
   it('three independent corruptions injected together still repair to a load-ready, round-tripping fixpoint', () => {
     fc.assert(
@@ -341,17 +301,12 @@ describe('bug hunt #3 / triple-corruption fixpoint (seed 36003)', () => {
         (project, tagA, tagB, tagC, pickA, pickB, pickC) => {
           const injA = corrupt(project, tagA, pickA);
           if (injA === null) return;
-          // Non-vacuity guard: the FIRST corruption alone must be detected (proves it
-          // is a REAL corruption so the test is never a silent no-op).
+          // Non-vacuity: the first corruption alone must be detected.
           if (checkConsistency(injA.project, CAL).ok) {
             throw new Error(`first corruption (${tagA}) alone was NOT detected — invalid precondition`);
           }
-          // Stack the second and third on top. As in the dual case (Section 7(s)), a
-          // later injection can legitimately OVERWRITE the structure an earlier one
-          // relied on, yielding a project whose only honest verdict for some classes is
-          // "already consistent". That is NOT a detection gap (each class IS detected in
-          // isolation per Section 2); we require only that whatever the COMBINED project
-          // is, the safe-repair fixpoint reaches a clean, round-tripping, HONEST result.
+          // Later injections can overwrite structure an earlier one relied on, so the
+          // combined project need not be inconsistent.
           const injB = corrupt(injA.project, tagB, pickB);
           const afterB = injB === null ? injA.project : injB.project;
           const injC = corrupt(afterB, tagC, pickC);
@@ -389,35 +344,16 @@ describe('bug hunt #3 / triple-corruption fixpoint (seed 36003)', () => {
   });
 });
 
-// ============================================================================
-// Section 8 (v.bug) — FR-106(a) MissingVertexReference CROSS-HISTORY MASKING.
-//
-// This minimal, deterministic case is the SHRUNK root cause the triple-corruption
-// property above first surfaced (as a repair deadlock). It is isolated here so the
-// defect is documented unambiguously and the suite fails loudly until the detector
-// is fixed (緑偽装禁止: we assert the SPECIFIED correct behaviour, not the buggy one).
-//
-// DEFECT: `checkConsistency` resolves a feature's vertex references against the
-// MERGED vertex store of ALL histories effective at a time slice
-// (consistency.ts checkTimeSlice → createVertexStore(allVertices), last-write-wins),
-// then runs detectMissingVertices against that merged store. So a feature whose OWN
-// snapshot store is MISSING a vertex it references is NOT flagged whenever ANY other
-// feature in ANOTHER history defines a vertex with the SAME id at the same time —
-// the stray same-id body masks the genuine dangling reference. Vertex ids are
-// per-feature in this domain (a feature's snapshot must carry the vertices it cites),
-// so cross-history masking is a true false-negative: the load-time integrity gate
-// (FR-106 a) silently passes a project that references a non-existent vertex, and a
-// later edit / repair that removes the masking feature unmasks a "new" missing-vertex
-// the auto-repair framework then (correctly) refuses to certify — deadlocking the
-// safe-repair fixpoint (the property failure above).
-//
-// EXPECTED: A's missing `a0` reference is reported as MissingVertexReference for A.
-// ============================================================================
+// Cross-history missing-vertex masking: `checkConsistency` resolves references
+// against the merged vertex store of all histories at a time slice, so a feature
+// whose own snapshot omits a referenced vertex is not flagged when another
+// history defines the same id at the same time. Vertex ids are per-feature: a
+// snapshot must carry the vertices it cites.
+// Expected: A is reported as MissingVertexReference.
 
 describe('bug hunt #3 / FR-106(a) cross-history missing-vertex masking (seed 36003)', () => {
   it('a feature whose OWN snapshot lacks a referenced vertex IS detected even when another history defines that id', () => {
-    // Feature A (leaf) references a0..a3, but its OWN snapshot store OMITS a0 →
-    // A genuinely carries a dangling vertex reference (FR-106 a).
+    // A's ring references mvm-a0, omitted from its own snapshot store.
     const aVerts = [
       createVertex(asVertexId('mvm-a0'), createCoordinate(10, 0)),
       createVertex(asVertexId('mvm-a1'), createCoordinate(20, 0)),
@@ -431,11 +367,9 @@ describe('bug hunt #3 / FR-106(a) cross-history missing-vertex masking (seed 360
       COLOR,
       createShape([aRing]),
     );
-    const aStore = createVertexStore([aVerts[1]!, aVerts[2]!, aVerts[3]!]); // omits a0.
+    const aStore = createVertexStore([aVerts[1]!, aVerts[2]!, aVerts[3]!]);
 
-    // Feature B (point) in a DIFFERENT history at the SAME time defines a vertex
-    // with the SAME id `mvm-a0` (a stray same-id body — reachable from a corrupt /
-    // hand-edited file or a shared-boundary mishap).
+    // B's store defines the same id `mvm-a0` as an unreferenced stray vertex.
     const bVertex = createVertex(asVertexId('mvm-b-v'), createCoordinate(500, 0));
     const strayA0 = createVertex(asVertexId('mvm-a0'), createCoordinate(10, 0));
     const bPoint = createPointFeature(
@@ -497,14 +431,6 @@ describe('bug hunt #3 / FR-106(a) cross-history missing-vertex masking (seed 360
   });
 });
 
-// ============================================================================
-// Section 8 (w)+(x) — op ∘ inverse-op = identity on the END and START time axes,
-// driven through the REAL U09 setEnd / changeStart guards. Section 3's only
-// inverse-op law was insert∘delete on the START axis; these reach the end-time
-// clear-after-set inverse AND the changeStart self-inverse round-trip neither
-// earlier law touches.
-// ============================================================================
-
 describe('bug hunt #3 / inverse-op on the time axes (seed 36003)', () => {
   it('setEnd(e) then setEnd(null) restores the series (clear is the inverse of set) — END axis', () => {
     fc.assert(
@@ -514,10 +440,8 @@ describe('bug hunt #3 / inverse-op on the time axes (seed 36003)', () => {
         const hi = hiPick % n;
         const history = project.histories[hi]!;
         const entries = history.series.entries;
-        // Target an anchor whose end is ALREADY null (open-ended): clearing the end we
-        // set must then restore EXACTLY that open-ended original. Pick the LAST entry so
-        // there is no next-anchor bound to clamp the end against (setEnd's endBeyondNextEnd
-        // / overrun-shorten cannot perturb it), making the inverse exact.
+        // Target the last entry, already open-ended, so no newer anchor bounds the
+        // end setEnd sets; clearing it must restore the original exactly.
         const target = entries[entries.length - 1]!;
         if (target.end !== null) return; // only the open-ended case is a clean inverse.
         const startYear = target.start.granularity === 'year'
@@ -536,7 +460,6 @@ describe('bug hunt #3 / inverse-op on the time axes (seed 36003)', () => {
             ),
           };
           expect(projectsEqual(restored, project)).toBe(true);
-          // And it must serialize byte-identically (no silent re-leveling on the round-trip).
           expect(JSON.stringify(serialize(restored))).toBe(JSON.stringify(serialize(project)));
         }
       }),
@@ -552,13 +475,12 @@ describe('bug hunt #3 / inverse-op on the time axes (seed 36003)', () => {
         const hi = hiPick % n;
         const history = project.histories[hi]!;
         const entries = history.series.entries;
-        // Target the LAST anchor (no future anchor to perturb on the way out / back).
+        // Target the last anchor, so no newer anchor is perturbed on either hop.
         const target = entries[entries.length - 1]!;
         if (target.start.granularity !== 'year') return; // restore-to-year is exact only for a year start.
         if (target.end !== null) return; // an own-end could trip startNotBeforeEnd; keep it clean.
         const y1 = target.start.year;
-        // A fresh intermediate year FAR from every existing start so no dedup-collapse
-        // occurs on either hop (collapsing would lose an anchor and break the inverse).
+        // Fresh intermediate year far from existing starts, avoiding dedup-collapse.
         const usedYears = new Set(
           entries
             .map((e) => (e.start.granularity === 'year' ? e.start.year : null))
@@ -628,15 +550,12 @@ describe('bug hunt #3 / SIXTH exploration (seed 36004) — corrupt a RELOADED gr
         (project, tagA, tagB, tagC, tagD, pickA, pickB, pickC, pickD) => {
           const injA = corrupt(project, tagA, pickA);
           if (injA === null) return;
-          // Non-vacuity guard: the FIRST corruption alone must be detected (the test
-          // is never a silent no-op — at least one real corruption is present).
+          // Non-vacuity: the first corruption alone must be detected.
           if (checkConsistency(injA.project, CAL).ok) {
             throw new Error(`first corruption (${tagA}) alone was NOT detected — invalid precondition`);
           }
-          // Stack B, C, D. As in the dual/triple cases, a later injection can
-          // legitimately OVERWRITE the structure an earlier one relied on; we require
-          // only that whatever the COMBINED project is, the safe-repair fixpoint
-          // reaches a clean, round-tripping, HONEST result.
+          // Stacking B, C, D can overwrite structure an earlier injection relied on,
+          // so the combined project need not be inconsistent.
           const injB = corrupt(injA.project, tagB, pickB);
           const afterB = injB === null ? injA.project : injB.project;
           const injC = corrupt(afterB, tagC, pickC);
@@ -680,24 +599,20 @@ describe('bug hunt #3 / SIXTH exploration (seed 36004) — corrupt a RELOADED gr
         corruptionArb,
         fc.nat(),
         (project, tag1, pick1, editCmds, tag2, pick2) => {
-          // 1. First corrupt → repair to a clean fixpoint.
           const inj1 = corrupt(project, tag1, pick1);
           if (inj1 === null) return; // inapplicable — skip.
           const fix1 = repairToFixpoint(inj1.project);
           if (fix1.honestyViolated) {
             throw new Error(`first repair DISHONEST for "${tag1}"`);
           }
-          if (!fix1.converged) return; // convergence covered by Section 2; only continue from a clean heal.
+          if (!fix1.converged) return; // only continue from a clean heal.
           const healed = fix1.project;
           const healedReport = checkConsistency(healed, CAL);
           if (!loadReadyReport(healedReport)) {
             throw new Error(`post-repair-1 project NOT clean for "${tag1}"`);
           }
 
-          // 2. Apply a GEOMETRY-PRESERVING edit walk to the HEALED project (a user
-          //    keeps editing a once-repaired file). These edits must NOT introduce a
-          //    new inconsistency (geometry-preserving subset, see nonGeometricCmdArb),
-          //    and the project must round-trip after EACH step.
+          // Geometry-preserving edits to a healed project must not add an inconsistency.
           let edited = healed;
           for (const c of editCmds) {
             edited = applyCmd(edited, c);
@@ -720,7 +635,6 @@ describe('bug hunt #3 / SIXTH exploration (seed 36004) — corrupt a RELOADED gr
             throw new Error(`healed-then-edited project failed boundary round-trip (${rtEdited.reason})`);
           }
 
-          // 3. Corrupt the healed-and-edited project a SECOND time and re-repair.
           const inj2 = corrupt(edited, tag2, pick2);
           if (inj2 === null) return; // second corruption inapplicable to this edited shape — skip.
           const report2 = checkConsistency(inj2.project, CAL);
@@ -759,9 +673,7 @@ describe('bug hunt #4 / bounded-interval + gap round-trip (seed 46001)', () => {
       fc.property(projectArbBounded(), (project) => {
         const check = checkBaseInvariants(project);
         if (!check.ok) throw new Error(`bounded-gap base failed: ${check.failed}`);
-        // Non-vacuity: at least one entry in this project MUST carry a non-null end
-        // (else the generator silently degraded to the all-open shape the prior
-        // sections already cover — a green-faking guard for THIS exploration).
+        // Non-vacuity: some entry must carry a non-null end, not degrade to all-open.
         const hasBoundedEnd = project.histories.some((hh) =>
           hh.series.entries.some((e) => e.end !== null),
         );
@@ -778,8 +690,6 @@ describe('bug hunt #4 / bounded-interval + gap round-trip (seed 46001)', () => {
       fc.property(projectArbBounded(), (project) => {
         const rt = boundaryRoundTrips(project);
         if (!rt.ok) throw new Error(`bounded-gap base boundary round-trip failed: ${rt.reason}`);
-        // The serialized form must literally carry the non-null end (not silently
-        // dropped / re-opened on the persistence round-trip).
         const manifest = serialize(project);
         let sawBoundedEnd = false;
         for (const hh of manifest.histories) {
@@ -812,18 +722,15 @@ describe('bug hunt #4 / bounded-interval + gap round-trip (seed 46001)', () => {
             const { feature, vertices } = squareLeaf(id, 1000 + i * 300, 0, 10);
             const { windows, gapMidpoints } = layoutBoundedWindows(spec.count, spec.spans, spec.gaps);
             const history = boundedGapHistory(id, id, [feature], vertices, windows);
-            // Every interior gap midpoint must resolve to ABSENT (the feature does not
-            // exist in its own non-existence enclave — a query there would paint a ghost).
+            // A gap midpoint must resolve absent, not paint a ghost.
             for (const mid of gapMidpoints) {
               const res = resolveAt(history.series, timePointYear(mid), CAL);
               if (res.kind !== 'absent') {
                 throw new Error(`resolveAt PRESENT inside enclave at year ${mid} (should be absent)`);
               }
             }
-            // The interior of each BOUNDED window must resolve to PRESENT.
             for (const w of windows) {
               if (w.end === null) {
-                // Open window: a time at/after start is present.
                 const res = resolveAt(history.series, timePointYear(w.start), CAL);
                 if (res.kind !== 'present') {
                   throw new Error(`resolveAt ABSENT inside open window starting ${w.start}`);
