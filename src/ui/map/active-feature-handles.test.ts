@@ -991,7 +991,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレ�
   });
 });
 
-// 上限は視野内に描くハンドルの数に掛かる。視野を渡すと視野外のハンドルは作られず、
+// 上限は、視野内の頂点の数と比べる。視野を渡すと視野外のハンドルは作られず、
 // 大きな地物も近づけば編集できる。視野が無ければ全数で数える。
 describe('buildActiveFeatureHandlePrimitives (FR-110 視野内カウント HandleView)', () => {
   // 画面100×100・10px/度・中心(0,0)では、余白±32px込みで頂点は(0,0)だけが内。

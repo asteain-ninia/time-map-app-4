@@ -360,8 +360,8 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
   });
 });
 
-// 範囲の角を元の地物の角に重ねると、新地物もその角を引く。後の年の錨に出る頂点は使い回さない判定が、
-// 確定の時点で道具から中核へ渡ること。判定が落ちると、画面でだけ後の年の記録が崩れる。
+// 範囲の角を元の地物の角に重ねると、新地物もその角を引く。より新しい年の錨に出る頂点は使い回さない判定が、
+// 確定の時点で道具から中核へ渡ること。判定が落ちると、画面でだけより新しい年の記録が崩れる。
 describe('DrillToolController — 元の頂点の使い回しの判定を中核へ渡す (B281)', () => {
   /** 対象を選び、角を元の地物の角 (0,0)〔頂点 ov-0〕に重ねた三角を描いて、確定まで進める。 */
   function drillTouchingCorner(h: Harness): EditProposal<DrillEditProposal> {
@@ -417,9 +417,9 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
     enterProperties();
 
     const form = screen.getByTestId('add-property-form');
-    // わざと壊すなら: ここへ素性欄を戻すと、覆いの中に入って赤くなる。
+    // わざと壊すなら: `DrillToolController` の返り値に `<AddPropertyForm>` を戻すと、覆いの中に入って赤くなる。
     expect(screen.getByTestId('drill-tool')).not.toContainElement(form);
-    // 上位領域は元の地物から継ぐので欄を出さない。わざと壊すなら: 欄を出す指定を外すと赤くなる。
+    // 上位領域は元の地物から継ぐので欄を出さない。わざと壊すなら: `showParent: false` を外すと赤くなる。
     expect(screen.queryByTestId('add-parent')).not.toBeInTheDocument();
     h.unmount();
   });
@@ -442,9 +442,9 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
 
     expect(screen.queryByTestId('drill-confirm')).not.toBeInTheDocument();
     expect(screen.getByTestId('drill-cancel')).toBeInTheDocument();
-    // わざと壊すなら: 素性入力中に［1つ戻す］を出すと、確定済みの形から頂点が黙って減る。
+    // わざと壊すなら: `drillExtras` の `drillEntering` の条件を外して素性入力中に［1つ戻す］を出すと、確定済みの形から頂点が黙って減る。
     expect(screen.queryByTestId('drill-undo')).not.toBeInTheDocument();
-    // わざと壊すなら: 局面ごとの案内を外すと、どこで入れるか言わない文に戻る。
+    // わざと壊すなら: `nextStep` の局面の分岐を外すと、どこで入れるか言わない文に戻る。
     expect(h.optionBar.get().nextStep).toBe(DRILL_STRINGS.nextStepEnterProperties);
     h.unmount();
   });
@@ -456,7 +456,7 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
     expect(h.addDraft.get()).not.toBeNull();
 
     fireEvent.click(screen.getByTestId('drill-cancel'));
-    // わざと壊すなら: 後片付けを外すと、道具を降りたあとも右パネルに居座る。
+    // わざと壊すなら: `addDraft` の effect の後片付け（`set(null)`）を外すと、道具を降りたあとも右パネルに居座る。
     expect(h.addDraft.get()).toBeNull();
     expect(screen.queryByTestId('add-property-form')).not.toBeInTheDocument();
     h.unmount();
@@ -794,7 +794,7 @@ describe('DrillToolController — キャンセルはツール選択も解除し�
     h.unmount();
   });
 
-  // 競合の知らせが開いている間、Escapeはそちらのもの。道具側が受けると、知らせの下で
+  // 重なりの解決の画面が開いている間、Escapeはそちらのもの。道具側が受けると、その画面の下で
   // 道具が解除され、戻す先が無くなる。
   it('ConflictPaused 中の Escape はツールを解除しない (競合モーダルが Esc の持ち主)', () => {
     const h = mountDrill(conflictsPending);
@@ -901,7 +901,7 @@ describe('DrillToolController — 素性を入れている最終段階の幕（N
     const h = mountDrill();
     activateDrill(h.store);
     enterProperties();
-    // わざと壊すなら: 素性入力中の幕を外すと、背後の地図を押せてしまう。
+    // わざと壊すなら: 入力の橋の条件から `drillEntering` を外すと、背後の地図を押せてしまう。
     const layer = screen.getByTestId('drill-input-layer');
     expect(layer).toHaveAttribute('data-locked', 'true');
     const before = h.store.getState().activeFeature;
