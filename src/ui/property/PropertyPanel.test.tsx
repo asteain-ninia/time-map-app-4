@@ -1,5 +1,3 @@
-// U32: PropertyPanel React operation tests (FR-83 / FR-84 / FR-97 / FR-99,
-// 受け入れ基準 1/2/3/5, 教訓 5.10 / 5.12 / 5.13 / 5.15 / 5.24).
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo, useState } from 'react';
@@ -217,7 +215,6 @@ describe('PropertyPanel — view-only mode (FR-99前段, 教訓 5.13)', () => {
     renderPanel(makeStore({ active: true, mode: 'view' }));
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toBeDisabled();
     expect(screen.getByLabelText(PROPERTY_STRINGS.borderColorLabel)).toBeDisabled();
-    // 見た目の節も閲覧のみでは丸ごと無効になる。
     expect(screen.getByTestId('style-section').querySelectorAll('select')).toHaveLength(0);
     expect(screen.getByLabelText(STYLE_STRINGS.fillColorLabel)).toBeDisabled();
     expect(screen.queryByTestId('save-button')).not.toBeInTheDocument();
@@ -245,7 +242,7 @@ describe('PropertyPanel — view-only mode (FR-99前段, 教訓 5.13)', () => {
         name: PROPERTY_STRINGS.deleteAllYearsLabel,
       }),
     ).toBeEnabled();
-    // 取り返しのつかない側は **畳んだ節の中**に置く（設計書 §A.3 / §C.6）。
+    // 取り返しのつかない側は **畳んだ節の中**に置く。
     expect(screen.getByTestId('danger-zone')).toBeInTheDocument();
   });
 });
@@ -266,14 +263,12 @@ describe('PropertyPanel — decision message persistence (教訓 5.12)', () => {
     fireEvent.click(screen.getByTestId('property-panel'));
     expect(screen.getByTestId('save-message')).toBeInTheDocument();
 
-    // Explicit dismiss clears it (意味のある操作).
     const msg = screen.getByTestId('save-message');
     fireEvent.click(within(msg).getByLabelText(PROPERTY_STRINGS.dismissMessage));
     expect(screen.queryByTestId('save-message')).not.toBeInTheDocument();
   });
 
   it('別の地物を選んでも、保存失敗の文言は残る（教訓 5.12）', () => {
-    // 保存失敗の文言は、別の地物を選んでも消えない。
     // 打ちかけがあると確認が出るので、確認中と捨てた後の両方で文言が残ることを見る。
     const store = makeStore({ active: true });
     renderPanel(store, {
@@ -289,11 +284,9 @@ describe('PropertyPanel — decision message persistence (教訓 5.12)', () => {
     act(() => {
       store.getState().setActiveFeature(fB);
     });
-    // 打ちかけがあるので確認が出ている（N-04）。文言は残っている。
     expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
     expect(screen.getByTestId('save-message')).toBeInTheDocument();
 
-    // 捨てると別の地物の姿へ切り替わる。文言はそれでも消えない。
     fireEvent.click(screen.getByTestId('draft-discard-confirm-confirm'));
     expect(screen.getByLabelText(PROPERTY_STRINGS.nameLabel)).toHaveValue('武田領');
     expect(screen.getByTestId('save-message')).toBeInTheDocument();
@@ -302,9 +295,8 @@ describe('PropertyPanel — decision message persistence (教訓 5.12)', () => {
 
 describe('PropertyPanel — context-feature anchor select (FR-84, 教訓 5.2 / 5.12)', () => {
   it('a same-feature-same-anchor re-resolve (selection churn) preserves the in-progress draft', () => {
-    // 頂点の文脈では、時間を動かすと選択の入れ物が作り直される。
-    // 地物×錨が同じなら下書きを作り直してはいけないので、a2を選んで打ってから時間を動かす。
-    // 入れ物だけが替わっても打ちかけが残ることを見る。
+    // 頂点の文脈では、時間を動かすと選択の入れ物が作り直される。地物×錨が同じなら
+    // 下書きを作り直してはいけないので、a2を選んで打ってから時間を動かす。
     const store = makeStore({ vertices: true });
     renderPanel(store);
     expect(screen.getByTestId('basic-info')).toBeInTheDocument();
@@ -312,7 +304,6 @@ describe('PropertyPanel — context-feature anchor select (FR-84, 教訓 5.2 / 5
     fireEvent.click(screen.getByTestId('anchor-row-a2')); // edit target = fA × a2
     typeName('編集中');
 
-    // 選択の入れ物だけが替わる時間移動（地物×錨は同じ）。
     act(() => {
       store
         .getState()
@@ -334,7 +325,6 @@ describe('PropertyPanel — context-feature anchor select (FR-84, 教訓 5.2 / 5
     fireEvent.click(screen.getByTestId('save-button'));
     expect(screen.getByTestId('save-message')).toBeInTheDocument();
 
-    // 別の錨を選ぶと選択の入れ物が作り直されるが、文言は残る。
     fireEvent.click(screen.getByTestId('anchor-row-a1'));
     expect(screen.getByTestId('save-message')).toBeInTheDocument();
   });
@@ -398,7 +388,6 @@ describe('PropertyPanel — U33 style section integration (FR-100 / FR-102, AC1)
     fireEvent.click(screen.getByTestId('save-button'));
 
     expect(intents).toHaveLength(1);
-    // 透過度も同じ1つの意図に載る（表示だけの値ではない）。
     expect(intents[0]!.attributes.fillOpacity).toBe(0.4);
     expect(intents[0]!.attributes.autoColorEnabled).toBe(false);
     expect(intents[0]!.editTime.year).toBe(1573);
@@ -424,10 +413,7 @@ describe('PropertyPanel — detail open (FR-99後段)', () => {
 
 // 存続期間は下書きに入り、［保存］で名前などと一緒に送る。歴史の錨の削除だけは確認後に1回で送る。
 // 欄は、編集できて処理が接続されているときだけ出す。適用結果は別の検査で見る。
-/**
- * 存続期間エディタを見るための描画。エディタは選ばれた錨1本ぶんを一覧の下に出す
- * （錨表の行は高さ固定のため、行の中に入れられない）。検査も錨を選ぶところから始める。
- */
+/** 存続期間エディタは選ばれた錨1本ぶんを一覧の下に出す（錨表の行は高さ固定のため）。 */
 function renderPanelWithInterval(
   store: ReturnType<typeof makeStore>,
   anchorIntervalDispatch: AnchorIntervalEditDispatch,
@@ -676,7 +662,6 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
     expect(del).toBeEnabled(); // 2-anchor series: not the sole anchor.
     fireEvent.click(del);
 
-    // 押した瞬間には消さず、影響の一覧を出してから確定する。
     expect(intents).toHaveLength(0);
     expect(screen.getByTestId('anchor-delete-impact')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('anchor-delete-impact-confirm'));
@@ -723,8 +708,7 @@ describe('PropertyPanel — 存続期間は［保存］で確定する（B29 / H
   });
 });
 
-// 面の地物（末端・集約とも）は面積を読み取り専用で出す。値はホストの `resolveAreaKm2(id)` が返し、
-// この検査はidで尋ねて表示することだけを見る。`resolveAreaKm2` が新しい値を返せば表示も替わる。
+// 面の地物（末端・集約とも）の面積はホストの `resolveAreaKm2(id)` が返し、この検査はidで尋ねて表示することだけを見る。
 // 点・線の地物と、`resolveAreaKm2` が未接続・未定義のときは行を出さない。
 describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
   /** `resolveAreaKm2` が返す面積（km²）。パネルは返った数を表示するだけなので、何の値でもよい。 */
@@ -744,8 +728,7 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
   });
 
   it('re-derives the 面積 when the port returns a NEW value (FR-109 / 構造編集後, 教訓 5.3)', () => {
-    // `resolveAreaKm2` が新しい値を返したら、表示もその値になる。
-    // 地物の値に覚え込んだ面積を出し続けてはいけない。
+    // `resolveAreaKm2` が新しい値を返したら表示もその値になる。覚え込んだ面積を出し続けてはいけない。
     const store = makeStore({ active: true });
     const { rerender } = renderAreaPanel(store, () => AREA_KM2);
     expect(screen.getByTestId('area-value')).toHaveTextContent(formatAreaKm2(AREA_KM2));
@@ -775,16 +758,14 @@ describe('PropertyPanel — 面情報の面積表示 (FR-20 / FR-35)', () => {
   });
 
   it('does NOT show the 面積 row when the host has not wired the area port (honest-stub)', () => {
-    // `resolveAreaKm2` が渡されていなければ、面積の行を作らない。
     renderPanel(makeStore({ active: true }));
     expect(screen.getByTestId('basic-info')).toBeInTheDocument();
     expect(screen.queryByTestId('area-row')).not.toBeInTheDocument();
   });
 });
 
-// 錨ごとに地物の姿が違うとき、時間を動かしたら下書きも今の錨の姿に作り直す。
-// 作り直さないと、古い錨の値を新しい錨へ保存して上書きしてしまう。
-// そのため、時刻で姿が替わる引き方を使って見る。
+// 錨ごとに地物の姿が違うとき、時間を動かしたら下書きも今の錨の姿に作り直す。作り直さないと、
+// 古い錨の値を新しい錨へ保存して上書きしてしまう。そのため、時刻で姿が替わる引き方を使って見る。
 describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1, HIGH)', () => {
   const fM = asFeatureId('M');
   const vM = asVertexId('M-v');
@@ -817,14 +798,12 @@ describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1
     existenceIndex: () => existenceIndexOfSeries(cal, [multiSeries()]),
   };
 
-  // いまの時刻の姿を返す引き方。呼ぶたび新しい値を返す（idは同じ）。
-  // 引き方そのものは替わらなくても、返る姿は時刻で替わる。
+  // いまの時刻の姿を返す引き方。呼ぶたび新しい値を返し（idは同じ）、返る姿は時刻で替わる。
   function timeDependentLookup(store: ReturnType<typeof makeStore>): FeatureLookup {
     return {
       featureAt: (id) => {
         if (id !== fM) return null;
         const t = store.getState().currentTime;
-        // < 200 → anchor a1 (Alpha); >= 200 → anchor a2 (Beta).
         return t.year < 200 ? ALPHA : BETA;
       },
     };
@@ -882,15 +861,13 @@ describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1
     const intent = intents[0]!;
     expect(intent.editTime.year).toBe(200);
     expect(intent.attributes.name).toBe('Gamma');
-    // 触っていない欄は、今の錨（Beta）の値のまま送る。
     expect(intent.attributes.fillColor).toBe('#00bb00');
     expect(intent.attributes.selectedColor).toBe('#00bb11');
     expect(intent.featureId).toBe(fM);
   });
 
   it('a no-op save (unchanged) after a time move does not dispatch — the baseline is the CURRENT anchor (Beta)', () => {
-    // 変更なしの判定は今の錨（Beta）と比べる。
-    // 古い錨の姿と比べると、触っていない保存まで変更ありになってしまう。
+    // 変更なしの判定は今の錨（Beta）と比べる。古い錨の姿と比べると、触っていない保存まで変更ありになる。
     const intents: PropertyEditIntent[] = [];
     const store = makeMultiStore();
     renderMulti(store, { dispatchEdit: (i) => intents.push(i) });
@@ -903,8 +880,7 @@ describe('PropertyPanel — 多錨 time-move save integrity (bughunt 第12波 #1
   });
 });
 
-// 飾りの開始年／終了年は保存の対象ではない（対象は名前・種別ラベル・参照名・見た目・作業メモの5つ）。
-// 入力欄にすると触っただけで錨が立つので、読み取り専用で出す。
+// 飾りの開始年／終了年は保存の対象ではない。入力欄にすると触っただけで錨が立つので、読み取り専用で出す。
 describe('PropertyPanel — 飾りの開始年／終了年は読み取り専用（A7 / GPT#8）', () => {
   function renderYearPanel(dispatch: EditDispatch) {
     const store = makeStore({ active: true });
@@ -947,7 +923,7 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
   };
 
   function boundedSeries(): AnchorSeries {
-    // 「続く」行は **その地物がその錨に存在するか** を見て区間を切る（B3）ので、スナップショットに
+    // 「続く」行は **その地物がその錨に存在するか** を見て区間を切るので、スナップショットに
     // 該当の地物を入れておく（実際の系列と同じ形）。
     const snap = createAnchorSnapshot([featureFF()], createVertexStore([]));
     return {
@@ -977,7 +953,6 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
   }
 
   // 参照の変わらない `anchorLookup`、記録の差し替えで描き直す親、実際の `setEnd` を通す送り先を組む。
-  // 選択と時刻は保ったまま記録だけが替わる形にする。
   function LiveHost(props: { readonly store: ReturnType<typeof makeLiveStore> }): JSX.Element {
     const { store } = props;
     useStore(store, (s) => s.domain); // re-render the host (hence the panel) on a swap
@@ -1041,7 +1016,6 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
     expect(screen.getByTestId('existence-value')).toHaveTextContent('2000');
 
     fireEvent.click(screen.getByTestId('anchor-interval-end-a1-clear'));
-    // 保存するまでは、一覧も「続く」の行も保存済みの姿のまま。
     expect(screen.getByTestId('anchor-row-a1')).toHaveTextContent('2000');
     expect(screen.getByTestId('existence-value')).toHaveTextContent('2000');
     pressSave();
@@ -1051,7 +1025,7 @@ describe('PropertyPanel — 存続期間編集後の series 再導出 (F1, HIGH 
     expect(screen.getByTestId('anchor-row-a1')).not.toHaveTextContent('2000');
     expect(screen.getByTestId('existence-value')).toHaveTextContent(PROPERTY_STRINGS.existenceOpenEnd);
     expect(screen.getByTestId('anchor-interval-end-a1-open')).toBeInTheDocument();
-    // もう変わったところは無い（もう一度［保存］しても、終わりを付け直さない。F1+F2）。
+    // もう変わったところは無い（もう一度［保存］しても、終わりを付け直さない）。
     expect(screen.queryByTestId('save-effect-interval')).not.toBeInTheDocument();
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
   });
@@ -1118,7 +1092,7 @@ describe('増分 2 — 編集時刻は常に現在時刻（設計書 §D.3 / FR-
     });
     fireEvent.click(screen.getByTestId('save-button'));
 
-    // **1 回の押下で 1 つの取り消し単位**（N-46: 保存の契機が 2 つに割れていた）。
+    // **1 回の押下で 1 つの取り消し単位**。
     expect(intents).toHaveLength(1);
     expect(intents[0]!.attributes.kindLabel).toBe('国');
     expect(intents[0]!.attributes.referenceName).toBe('出界百科: 国');
@@ -1238,7 +1212,6 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
     expect(screen.getByTestId('draft-discard-confirm-cancel-blocked')).toHaveTextContent(
       PROPERTY_STRINGS.draftDiscardKeepUnavailable,
     );
-    // 捨てる手は残る。
     expect(screen.getByTestId('draft-discard-confirm-confirm')).toBeEnabled();
   });
 
@@ -1442,7 +1415,7 @@ describe('増分 2 — 打ちかけの内容は、時間を動かしても黙っ
 });
 
 describe('下位領域の右の欄は、下位領域の歴史の錨を出す（設計書 §C.6 / 裁定 §N-15 / B58-3a）', () => {
-  // 記録の置き場は下位領域も自分の系列だけ（技術方針 §6.15）。上位領域の歴史の錨を借りない。
+  // 記録の置き場は下位領域も自分の系列だけ。上位領域の歴史の錨を借りない。
   const fChild = asFeatureId('child');
   const fParent = asFeatureId('parent');
   const vChild = ['child-v1', 'child-v2', 'child-v3'].map(asVertexId);
@@ -1612,7 +1585,6 @@ describe('PropertyPanel — 保存の効く範囲を押す前に見せる（A1 /
     expect(label).toContain('1000年に錨を作成して保存');
     expect(label).toContain('2000年');
     expect(label).toContain('3000年');
-    // 本当に別の名前になっている 4000 年は書き換えない。
     expect(label).not.toContain('4000年');
   });
 
@@ -1713,9 +1685,7 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
     });
     expect(screen.getByTestId('draft-discard-confirm')).toBeInTheDocument();
     expect(screen.getByTestId('save-button')).toBeDisabled();
-    // 存続期間のエディタは丸ごと出ない（押す先が無い）。
     expect(screen.queryByTestId('anchor-interval-a1')).not.toBeInTheDocument();
-    // 地物の削除ボタンは押せない。
     expect(within(screen.getByTestId('delete-feature')).getByRole('button')).toBeDisabled();
   });
 
@@ -1726,7 +1696,6 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
       store.getState().setMode(EDIT_MODE.View);
     });
     expect(screen.queryByTestId('draft-discard-confirm')).not.toBeInTheDocument();
-    // 開け直して同じ地物を選び直しても、古い打ちかけは復活しない。
     act(() => {
       store.getState().setMode(EDIT_MODE.Edit);
       store.getState().setActiveFeature(fA);
@@ -1763,7 +1732,7 @@ describe('PropertyPanel — 打ちかけの状態機械（A4 / N-04）', () => {
   });
 });
 
-// 「続く」行は系列そのものから出し、途中で存在しない期間があれば隠さない。
+// 「続く」行は系列そのものから出す。
 describe('PropertyPanel — 「続く」行は穴を隠さない（B3）', () => {
   const fH = asFeatureId('H');
   const vH = asVertexId('H-v');
@@ -1797,7 +1766,6 @@ describe('PropertyPanel — 「続く」行は穴を隠さない（B3）', () =>
   });
 });
 
-// 月の付いた時点で終わった地物の右サイドバーは、月を落とさずに表示する。
 describe('存在しない年の言い方は、月の付いた時点を月まで言う（バグ狩り 1-3）', () => {
   const tile = leafTile('a', 0, 0, 10, 10);
   const series: AnchorSeries = {
@@ -1828,7 +1796,6 @@ describe('存在しない年の言い方は、月の付いた時点を月まで�
   });
 });
 
-// 上位領域がその年に存在しないとき、上位領域の欄は最上位と表示する。
 describe('PropertyPanel — その年に存在しない上位領域（B191）', () => {
   const root = b191Root();
   function renderAt(year: number) {

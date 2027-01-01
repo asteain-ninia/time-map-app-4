@@ -1,4 +1,4 @@
-// 素性と同じく、より新しい年に所属が変わる所で引き継ぎを止める（§5.55）。上位領域の不在だけでは所属は変わらない。
+// 素性と同じく、より新しい年に所属が変わる所で引き継ぎを止める。上位領域の不在だけでは所属は変わらない。
 
 import { describe, expect, it } from 'vitest';
 
@@ -29,8 +29,7 @@ import { asAnchorId, asFeatureId, asRingId, asVertexId, type FeatureId } from '.
 import { checkConsistency } from '../persistence/consistency';
 import { parseManifest, PARSE_OUTCOME } from '../persistence';
 import { projectsEqual, serialize, type DomainProject, type FeatureHistory } from '../persistence/serialize';
-// deserialize は persistence の内側専用（R8）。このテストが自分で書き出した保存形を読むときだけ使う
-// （persistence/round-trip.test.ts と同じ使い方）。
+// deserialize は persistence の内側専用。このテストが自分で書き出した保存形を読むときだけ使う。
 // eslint-disable-next-line no-restricted-imports
 import { deserialize } from '../persistence/serialize';
 import { getCalendar } from '../time/calendar';
@@ -44,15 +43,11 @@ import { DEFAULT_UI_SETTINGS } from '../persistence/fixtures';
 
 const calendar = getCalendar('gregorian');
 const y = timePointYear;
-/**
- * 材料を、どの地物も自分の歴史の錨を持つ形（ファイルを開いた後の形。B58）にする。材料は国の歴史の錨に州を並べて
- * 書き、ここで州ごとの歴史の錨へ写す（錨の区切りはそのまま）。
- */
+/** 材料を、どの地物も自分の歴史の錨を持つ形（ファイルを開いた後の形）にする。錨の区切りはそのまま。 */
 function aligned(root: DomainProject): DomainProject {
   return { ...root, histories: eachInOwnSeries(root.histories, calendar) };
 }
 
-/** 行き先が既にある上位領域（引き継ぎの計画に渡す形）。 */
 const toExisting = (id: string) => ({ kind: CARRY_DESTINATION.Existing, parentId: fid(id) }) as const;
 
 interface Tile {
@@ -91,10 +86,8 @@ function nationSeries(
   };
 }
 
-/**
- * 国の歴史の錨に州を並べて書いた材料（{@link aligned} を通す前）。`nStarts`: N の錨の始まり（3500 を足すと、州にも
- * 3500 年の錨ができる。「ペレッサに 3500 年の記録を作った」形）。
- */
+/** 国の歴史の錨に州を並べて書いた材料（{@link aligned} を通す前）。`nStarts` に 3500 を足すと、
+ * 州にも 3500 年の錨ができる。 */
 function rawProject(nStarts: readonly number[] = [0]): DomainProject {
   const t = tiles();
   return {
@@ -114,7 +107,6 @@ function rawProject(nStarts: readonly number[] = [0]): DomainProject {
   };
 }
 
-/** {@link rawProject} を、どの地物も自分の歴史の錨を持つ形にしたもの。 */
 function project(nStarts: readonly number[] = [0]): DomainProject {
   return aligned(rawProject(nStarts));
 }
@@ -153,14 +145,12 @@ function verticesAt(root: DomainProject, year: number): Vertex[] {
   return out;
 }
 
-/** その年に存在する地物（下位領域の居ない集約地物は、記録があっても存在しない。問 2）。 */
+/** その年に存在する地物（下位領域の居ない集約地物は、記録があっても存在しない）。 */
 function standingAt(root: DomainProject, year: number): readonly Feature[] {
   return existingSliceAt(root.histories, y(year), calendar).features;
 }
 
-/** その年の親（最上位なら null、その年に存在しなければ 'absent'）。 */
-// その年に実際に有効な上位領域として取得する（上位領域がその年に存在しなければ最上位。B191。記録の所属は
-// 書き換えない）。
+/** その年の親（最上位なら null、その年に存在しなければ 'absent'）。上位領域がその年に存在しなければ最上位で、記録の所属は書き換えない。 */
 function parentAt(root: DomainProject, id: string | FeatureId, year: number): string | null {
   const slice = standingAt(root, year);
   const f = slice.find((x) => x.id === (typeof id === 'string' ? fid(id) : id));
@@ -176,16 +166,12 @@ function rawParentAt(root: DomainProject, id: string, year: number): string | nu
   return f.parentId === undefined ? null : String(f.parentId);
 }
 
-/**
- * その年に存在する地物の種類（存在しなければ undefined。下位領域を持たない集約地物は、記録があっても存在しない）。
- */
+/** その年に存在する地物の種類（存在しなければ undefined）。 */
 function kindAt(root: DomainProject, id: string, year: number): string | undefined {
   return existingSliceAt(root.histories, y(year), calendar).features.find((x) => x.id === fid(id))?.kind;
 }
 
-/**
- * その年に存在する上位領域の、存在する下位領域（その年に存在しなければ 'absent'）。
- */
+/** その年に存在する上位領域の、存在する下位領域（その年に存在しなければ 'absent'）。 */
 function childIdsAt(root: DomainProject, id: string | FeatureId, year: number): string[] | 'absent' {
   const slice = standingAt(root, year);
   const self = typeof id === 'string' ? fid(id) : id;
@@ -216,14 +202,12 @@ function issues(root: DomainProject): string[] {
     .inconsistencies.map((i) => `${i.kind}:${i.detail ?? ''}:${i.featureIds.map(String).join(',')}`);
 }
 
-/** 保存して開き直した写し。 */
 function reopened(root: DomainProject): DomainProject {
   const parsed = parseManifest(JSON.parse(JSON.stringify(serialize(root))) as unknown);
   if (parsed.outcome !== PARSE_OUTCOME.Ok) throw new Error(`parse:${parsed.outcome}`);
   return deserialize(parsed.manifest);
 }
 
-/** 保存して開き直した写しにも、読み込みの検査が何も言わない。 */
 function issuesAfterReopen(root: DomainProject): string[] {
   return issues(reopened(root));
 }
@@ -240,7 +224,6 @@ describe('B160: 所属を変えたあと、移す地物の後の年の記録', (
     expect(parentAt(next, 'P', 5000)).toBe('D');
     expect(childIdsAt(next, 'D', 3400)).toEqual(['D1', 'P']);
     expect(childIdsAt(next, 'N', 3200)).toEqual(['E', 'G', 'Q']);
-    // ほかの州は 3400 年から最上位のまま（触らない）。
     expect(parentAt(next, 'Q', 3400)).toBeNull();
     expect(issues(next)).toEqual([]);
     expect(issuesAfterReopen(next)).toEqual([]);
@@ -333,7 +316,7 @@ describe('B160: 所属を変えたあと、移す地物の後の年の記録', (
     expect(parentAt(next, 'P', 3400)).toBe('D');
     expect(parentAt(next, 'P', 3599)).toBe('D');
     expect(parentAt(next, 'P', 3600)).toBeNull();
-    // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない。B191-3）。
+    // 上位領域が存在しない年も、記録はその上位領域を指したまま（所属を外す歴史の錨を書かない）。
     expect(rawParentAt(next, 'P', 3600)).toBe('D');
     expect(issues(next)).toEqual([]);
     expect(issuesAfterReopen(next)).toEqual([]);
@@ -351,7 +334,6 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
   });
 
   it('途切れの後の記録（利用者がわざと作った復活）では止まる', () => {
-    // N を 3400 年で終わらせ、3600 年に再び現れる記録を足す（途切れ [3400, 3600)）。
     const t = tiles();
     const revived = nationSeries('N', ['P', 'Q', 'E', 'G'], t, [0]).series.entries[0]!;
     let root = rawProject();
@@ -371,7 +353,7 @@ describe('B160: 引き継ぎの止まり方と、押す前の予告', () => {
           : h,
       ),
     });
-    // 途切れの後では P は N の下に戻る。復活は利用者の記録なので変えない。
+    // 復活は利用者の記録なので変えない。
     const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
     expect(parentAt(next, 'P', 3399)).toBe('D');
     expect(parentAt(next, 'P', 3500)).toBe('absent');
@@ -479,7 +461,6 @@ describe('所属変更の引き継ぎ: 行き先が形を持つ末端', () => {
     expect(parentAt(next, 'P', 3200)).toBe('D1');
     expect(parentAt(next, 'P', 3500)).toBe('D1');
     expect(childIdsAt(next, 'N', 3500)).toEqual(['E', 'G', 'Q']);
-    // 行き先の D1 は、子を持つ全部の年で集約地物 ＋ 直轄領に作り替わる（所属変更の手順 3c。B199）。
     for (const year of [3200, 3400, 3500, 3600]) {
       expect(kindAt(next, 'D1', year)).toBe('aggregate');
       expect(directDomainBoxAt(next, 'D1', year)).toBe('0..10 x 40..50');
@@ -555,7 +536,6 @@ describe('所属変更の引き継ぎ: 行き先が形を持つ末端', () => {
     expect(refusal.featureName).toBe('leaf-D1');
     expect(refusal.at.year).toBe(3600);
     expect(refusal.stage).toBe('resolve');
-    // 3600 年の形を直せば確定する。
     const { next } = reparent(withNationD(project([0, 3500]), [0, 3600]), ['P'], parentExisting(fid('D1')), 3200);
     expect(kindAt(next, 'D1', 3600)).toBe('aggregate');
     expect(issues(next)).toEqual([]);
@@ -827,7 +807,6 @@ describe('所属変更の引き継ぎ: 後の年に行き先が移す地物の�
 });
 
 describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ', () => {
-  /** その年の `parentId` の直轄領の id（無ければ null）。 */
   const directDomainIdAt = (root: DomainProject, parentId: string, year: number): string | null => {
     const dd = featuresAt(root, year).find(
       (f) => f.kind === 'leaf' && f.directDomain === true && f.parentId === fid(parentId),
@@ -864,7 +843,6 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
   it('アプリの操作で作る形: P を D1 へ移し（3500 年に P は R へ去る）、次に 3300 年に Q を D1 へ移す。3500 年からの D1 も集約地物で、直轄領は 1 つのまま', () => {
     let root = reparent(project([0]), ['P'], parentExisting(fid('R')), 3500).next;
     root = reparent(root, ['P'], parentExisting(fid('D1')), 3200).next;
-    // ここまでで、D1 は 3200〜3500 年だけ集約地物 ＋ 直轄領で、3500 年から末端へ戻っている。
     expect(kindAt(root, 'D1', 3200)).toBe('aggregate');
     expect(kindAt(root, 'D1', 3500)).toBe('leaf');
     const before = directDomainIdAt(root, 'D1', 3200);
@@ -958,7 +936,6 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
     expect(boxAt(next, 'Dd', 3200)).toBe('0..10 x 0..10');
     expect(boxAt(next, 'Dd', 3400)).toBe('0..10 x 0..10');
     expect(kindAt(next, 'B', 3400)).toBe('aggregate');
-    // B の元の形（20..30 x 0..10）は、新しく作った別の直轄領が持つ。
     const kids = childIdsAt(next, 'B', 3400);
     expect(kids).toHaveLength(2);
     const fresh = (kids as string[]).find((k) => k !== 'Dd')!;
@@ -992,7 +969,6 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
     expect(kindAt(next, 'B', 3300)).toBe('aggregate');
     expect(kindAt(next, 'B', 50)).toBe('leaf');
     expect(kindAt(next, 'B', 75)).toBe('leaf');
-    // 0 年の記録は同じ参照のまま（書き換えられていない）で、50 年で割られてもいない。
     const starts = next.histories.find((h) => h.featureId === fid('B'))!.series.entries.map((e) => e.start.year);
     expect(next.histories.find((h) => h.featureId === fid('B'))!.series.entries[0]).toBe(early);
     expect(starts.filter((year) => year < 3200)).toEqual([0, 100]);
@@ -1031,8 +1007,7 @@ describe('所属変更: 行き先が後の年に末端へ戻る記録を持つ',
   });
 });
 
-// 結ぶにも同じ形の箇所があった（§5.44）: 結果の地物の上位領域により新しい年の記録があると、その年から子の並びに
-// 載らない。
+// 結ぶでも、結果の地物の上位領域により新しい年の記録があると、その年から子の並びに載らない。
 describe('B160 の写し: 結ぶで上位領域に既存を選ぶ', () => {
   it('上位領域に後の記録（3500 年）があっても、その年の子の並びに結果の地物が載る', () => {
     const t = tiles();
@@ -1211,11 +1186,9 @@ describe('B184: 利用者が所属変更で最上位にした記録は印で見�
     const { next } = reparent(before, ['P'], parentNone, 3200);
     expect(parentAt(next, 'P', 3200)).toBeNull();
     expect(markedAt(next, 'P', 3200)).toBe(true);
-    // 3400 年の記録は N が存在しないので最上位だった（帳簿）。引き継いだので利用者の独立の続きになり、印が
-    // 付く。
+    // 3400 年の記録は最上位だったが、引き継いだので利用者の独立の続きになり、印が付く。
     expect(parentAt(next, 'P', 3400)).toBeNull();
     expect(markedAt(next, 'P', 3400)).toBe(true);
-    // 終わらせたときに最上位になった Q には印が無い。
     expect(markedAt(next, 'Q', 3400)).toBe(false);
     expect(childIdsAt(next, 'N', 3200)).toEqual(['E', 'G', 'Q']);
     expect(issues(next)).toEqual([]);
@@ -1291,9 +1264,8 @@ describe('B184: 利用者が所属変更で最上位にした記録は印で見�
   });
 });
 
-// 所属変更は選んだ地物そのものを移す（FR-48）。集約地物の歴史の錨は孫の出入りでは割れないので、確定の年の記録が
-// 効いている間に行き先がその下へ入る年があると、互いを上位領域にする記録（読み込み時の検査で tree-topology:cycle
-// として報告される）になる。止める箇所が無いため、確定を拒否する（`affiliation/parent-cycle-refusal.ts`）。
+// 所属変更は選んだ地物そのものを移す。集約地物の歴史の錨は孫の出入りでは割れないので、確定の年の記録が
+// 効いている間に行き先がその下へ入る年があると、互いを上位領域にする記録になる。止める箇所が無いため、確定を拒否する。
 describe('所属変更の確定は、後の年に行き先が移す地物の下へ入る記録があり、止める歴史の錨が無ければ断る', () => {
   const withHistories = (histories: readonly FeatureHistory[]): DomainProject => aligned({ ...project(), histories });
   /** 連合 F（国 A ＞ 州 X ＞ 郡 X1）と国 B（郡 C）。3400 年に B が州 X の下へ入る。どれも無期限。 */
@@ -1401,10 +1373,7 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
       ownSeries('X1', [[0, x1.feature, x1.vertices]]),
     ];
   }
-  /**
-   * 連合 F（国 A ＞ 州 X ＞ 郡 X1）と国 B（郡 C）。3400 年に B が州 X の下へ入る。どれも無期限。
-   * `aRecordAt`: 国 A にその年の記録も置く（種別ラベルを「王国」に変える記録）。
-   */
+  /** `aRecordAt`: 国 A にその年の記録も置く（種別ラベルを「王国」に変える記録）。 */
   function union(aRecordAt?: number): DomainProject {
     const a = aggregate('A', 'F');
     return withHistories([
@@ -1442,10 +1411,9 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
       expect(childIdsAt(next, 'A', year)).toEqual(['X']);
       expect(childIdsAt(next, 'X', year)).toEqual(['B']);
     }
-    // 確定の年より前の記録は触らない。
     expect(parentAt(next, 'X', 3199)).toBe('A');
     expect(childIdsAt(next, 'X', 3199)).toEqual(['X1']);
-    // 戻した記録に、利用者が最上位にした印（B184）は付かない。
+    // 戻した記録に、利用者が最上位にした印は付かない。
     expect(isTopLevelByUser(featuresAt(next, 3400).find((f) => f.id === fid('F'))!)).toBe(false);
     expect(issues(next)).toEqual([]);
     expect(issuesAfterReopen(next)).toEqual([]);
@@ -1456,7 +1424,6 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
     expect(issues(root)).toEqual([]);
     const next = moveX1(root);
     expectChainBackAt3400(next);
-    // 戻した A・F の姿は、消える前に効いていた記録のもの。
     const a = (year: number) => featuresAt(next, year).find((f) => f.id === fid('A'))!;
     expect(a(3400).attributes).toEqual(a(3199).attributes);
     expect(a(3400).color).toEqual(a(3199).color);
@@ -1495,7 +1462,6 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
     const { next } = reparent(root, ['X1'], parentExisting(fid('B')), 3200);
     expectChainBackAt3400(next);
 
-    // 押す前の予告: その年から存在しなくなる集約地物は確定の後と同じで、どれも 3400 年に戻る。
     const emptied = aggregatesAbsentAfterMove(featuresAt(root, 3200), [fid('X1')], fid('B'));
     expect(emptied.map(String).sort()).toEqual(goneAt(root, next, 3200));
     // 並びは下から順（確認の画面が、この順で名前を並べる）。
@@ -1682,7 +1648,6 @@ describe('所属変更で空になって消えた上位領域は、下位領域�
   });
 
   it('下位領域が戻らない上位領域は、消えたまま', () => {
-    // 3200 年に N の州を全部 D へ移すと N は消える。
     const root = project();
     const { next } = reparent(root, ['P', 'Q', 'E', 'G'], parentExisting(fid('D')), 3200);
     expect(parentAt(next, 'N', 3200)).toBe('absent');
@@ -1786,7 +1751,6 @@ describe('B229: 存在しなくなる上位領域の数え方', () => {
       expect(childIdsAt(next, 'D', year)).toEqual(year < 3500 ? ['A', 'D1'] : ['D1']);
       expect(childIdsAt(next, 'F', year)).toBe('absent');
     }
-    // 3500 年からの A は下位領域が居ないので存在しない。その年の記録も D を指している。
     expect(parentAt(next, 'A', 3499)).toBe('D');
     expect(parentAt(next, 'A', 3500)).toBe('absent');
     expect(issues(next)).toEqual([]);
@@ -1825,16 +1789,14 @@ describe('B229: 存在しなくなる上位領域の数え方', () => {
       ]),
       ...nationD(),
     ]);
-    // 記録には、下位領域のない集約地物 Z が含まれている。提案では、その年に存在する地物だけを階層の検査に通す（Z
-    // はその年に存在しない）ので、Z の記録があっても関係のない所属変更を拒否しない。Z の記録は、前からどの年にも
-    // 存在しない記録なので、確定では変更しない（読み込み時の検査で報告される記録のまま）。
+    // 下位領域のない集約地物 Z があっても、その年に存在する地物だけを階層の検査に通すので、関係のない所属変更を
+    // 拒否しない。Z の記録は確定では変更しない（読み込み時の検査で報告される記録のまま）。
     expect(validateHierarchy(featuresAt(root, 3200)).ok).toBe(false);
     const { next } = reparent(root, ['P'], parentExisting(fid('D')), 3200);
     expect(aggregatesAbsentAfterMove(featuresAt(root, 3200), [fid('P')], fid('D'))).toEqual([]);
     expect(plansFor(root, ['P'], 'D', 3200)).toEqual([]);
     expect(next.histories.find((h) => h.featureId === fid('Z'))).toBe(root.histories.find((h) => h.featureId === fid('Z')));
     expect(parentAt(next, 'P', 3200)).toBe('D');
-    // 行き先に選んだ下位領域の無い集約地物は、下位領域を得るので、その年から存在する。
     const into = reparent(root, ['P'], parentExisting(fid('Z')), 3200);
     expect(aggregatesAbsentAfterMove(featuresAt(root, 3200), [fid('P')], fid('Z'))).toEqual([]);
     expect(parentAt(into.next, 'Z', 3199)).toBe('absent');
@@ -1915,7 +1877,6 @@ describe('B229: 存在しなくなる上位領域の数え方', () => {
     expect(parentAt(next, 'P', 3399)).toBe('D');
     expect(parentAt(next, 'P', 3400)).toBe('absent');
     expect(parentAt(next, 'A', 3499)).toBe('absent');
-    // 戻った年にも、新しい所属のまま。
     expect(parentAt(next, 'P', 3500)).toBe('D');
     expect(childIdsAt(next, 'D', 3500)).toEqual(['D1', 'P', 'R']);
     expect(parentAt(next, 'A', 3500)).toBe('P');
