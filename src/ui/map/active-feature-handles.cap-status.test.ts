@@ -6,9 +6,9 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createBasicAttributes, createColorInfo } from '../../domain/attributes';
+import { createBasicAttributes, createColorInfo, pointLineColorOf } from '../../domain/attributes';
 import { createCoordinate } from '../../domain/coordinate';
-import { createLeafFeature } from '../../domain/feature';
+import { createLeafFeature, createLineFeature } from '../../domain/feature';
 import { asFeatureId, asRingId, asVertexId } from '../../domain/ids';
 import type { DomainProject } from '../../domain/persistence/index';
 import { singleAnchorHistory, projectOf } from '../../domain/persistence/fixtures';
@@ -23,6 +23,7 @@ import { DEFAULT_FILTER_STATE } from '../discovery/index';
 import {
   activeFeatureHandleCapStatus,
   buildActiveFeatureHandlePrimitives,
+  type HandleSelectionInput,
 } from './active-feature-handles';
 import { clearDisplayResolutionCache } from './display-resolution-cache';
 import { clearFilteredDisplayCache } from './filtered-display';
@@ -87,7 +88,7 @@ function drawnVertexHandles(root: DomainProject, cap: number, camera: Camera): n
 }
 
 function status(root: DomainProject, cap: number, camera: Camera) {
-  return activeFeatureHandleCapStatus(root, T, ID, DISPLAY, cap, DEFAULT_FILTER_STATE, {}, {
+  return activeFeatureHandleCapStatus(root, T, ID, DISPLAY, cap, DEFAULT_FILTER_STATE, {
     camera,
     viewport: VIEWPORT,
   });
@@ -142,6 +143,41 @@ describe('上限の理由は、描画の上限の判定と食い違わない', (
       stillCapped: () => true,
     });
     expect(canZoomInFurther(stuck, VIEWPORT, range)).toBe(false);
+  });
+});
+
+describe('B1330 選択の印は範囲外でも残すが、上限には表示範囲の数だけを使う', () => {
+  const line = asFeatureId('line');
+  const makeLine = (lons: readonly number[]) => {
+    const vertices = lons.map((lon,i)=>createVertex(asVertexId(`l${i}`),createCoordinate(lon,0)));
+    const f=createLineFeature(line,createBasicAttributes('線',0,100),pointLineColorOf(createColorInfo(true,'#90caf9','#ffb300','#0d47a1')),vertices.map(v=>v.id));
+    return projectOf([singleAnchorHistory('line',[f],createVertexStore(vertices),0)]);
+  };
+  const handles = (root:DomainProject,max:number,selection:HandleSelectionInput,camera?:Camera) =>
+    buildActiveFeatureHandlePrimitives(root,T,line,DISPLAY,null,undefined,undefined,max,DEFAULT_FILTER_STATE,selection,undefined,
+      camera===undefined ? undefined : {camera,viewport:VIEWPORT})
+      .filter((p):p is HandlePrimitive=>p.kind==='handle'&&p.handleKind==='vertex');
+  const counted = (root:DomainProject,max:number,camera:Camera) =>
+    activeFeatureHandleCapStatus(root,T,line,DISPLAY,max,DEFAULT_FILTER_STATE,{camera,viewport:VIEWPORT});
+  it('範囲内の選択頂点も数える。画面外の選択頂点は残し、上限未指定の視野では総数を数える',()=>{
+    const root=makeLine([-100,-90,-80,-70,-60,-50,-6,-3,0,3,6]);
+    const selection={selectedVertexIds:new Set([0,1,2,3,4,5,6].map(i=>asVertexId(`l${i}`))),ownerFeatureId:line};
+    const camera={centerLon:0,centerLat:0,zoom:12};
+    expect(handles(root,5,selection,camera)).toHaveLength(11);
+    expect(counted(root,5,camera)).toBeNull();
+    expect(counted(root,4,camera)).toEqual({counted:5,cap:4});
+    expect(handles(root,4,selection,camera)).toHaveLength(7);
+    expect(handles(root,4,selection,camera).every(p=>p.ring!==undefined)).toBe(true);
+    expect(handles(root,10,selection)).toHaveLength(7);
+  });
+  it('日付変更線の複製が画面内なら数え、別の画面外選択を数えない',()=>{
+    const root=makeLine([175,178,-179,-176,-130]);
+    const camera={centerLon:180,centerLat:0,zoom:30};
+    const selection={selectedVertexIds:new Set([asVertexId('l4')]),ownerFeatureId:line};
+    expect(counted(root,4,camera)).toBeNull();
+    expect(handles(root,4,selection,camera)).toHaveLength(5);
+    expect(counted(root,3,camera)).toEqual({counted:4,cap:3});
+    expect(handles(root,3,selection,camera).map(h=>h.at.lon)).toEqual([-130]);
   });
 });
 

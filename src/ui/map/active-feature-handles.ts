@@ -650,21 +650,14 @@ export interface HandleView {
 /** 表示範囲の周りの余白（CSS px）。中心が画面の外でも、印が画面に掛かるハンドルを描く。 */
 const HANDLE_VIEW_MARGIN_PX = 32;
 
-/**
- * `view` の中に見えるハンドルだけにする。360 度ずつずらした写しも数える。選んだ頂点と、
- * 動かしている頂点は、外にあっても残す。
- */
-function filterHandlesToView(
-  handles: EditHandles,
-  view: HandleView,
-  highlight: HandleHighlightInput,
-): EditHandles {
+/** 周回と余白を含めた表示範囲。描画と案内で同じ判定を使う。 */
+function handleInView(view: HandleView): (at: { readonly lon: number; readonly lat: number }) => boolean {
   const { camera, viewport } = view;
   // 周回の候補は、頂点ごとではなく 1 回だけ計算する。
   const turns = wrapTurnsForLonSpan(-180, 180, camera, viewport);
   const maxX = viewport.widthCss + HANDLE_VIEW_MARGIN_PX;
   const maxY = viewport.heightCss + HANDLE_VIEW_MARGIN_PX;
-  const inView = (at: { readonly lon: number; readonly lat: number }): boolean => {
+  return (at: { readonly lon: number; readonly lat: number }): boolean => {
     for (const turn of turns) {
       const s = worldToScreen(
         { lon: at.lon + 360 * turn, lat: at.lat },
@@ -682,11 +675,34 @@ function filterHandlesToView(
     }
     return false;
   };
+}
+
+/**
+ * `view` の中に見えるハンドルだけにする。360 度ずつずらした写しも数える。選んだ頂点と、
+ * 動かしている頂点は、外にあっても残すが、上限の数には含めない。
+ */
+function filterHandlesToView(
+  handles: EditHandles,
+  view: HandleView,
+  highlight: HandleHighlightInput,
+  cap: number | undefined,
+): { readonly handles: EditHandles; readonly overCap: boolean } {
+  const inView = handleInView(view);
+  let visibleVertexCount = 0;
+  const vertices: EditHandles['vertices'][number][] = [];
+  for (const v of handles.vertices) {
+    if (inView(v.position)) {
+      visibleVertexCount += 1;
+      // 上限を超えたら選択・ドラッグの印だけを元の集合から拾うため、残りの範囲判定や辺は要らない。
+      if (cap !== undefined && visibleVertexCount > cap) return { handles: EMPTY_HANDLES, overCap: true };
+      vertices.push(v);
+    } else if (isRingedVertex(v.vertexId, highlight)) {
+      vertices.push(v);
+    }
+  }
   return {
-    vertices: handles.vertices.filter(
-      (v) => isRingedVertex(v.vertexId, highlight) || inView(v.position),
-    ),
-    edges: handles.edges.filter((e) => inView(e.midpoint)),
+    handles: { vertices, edges: handles.edges.filter((e) => inView(e.midpoint)) },
+    overCap: cap !== undefined && visibleVertexCount > cap,
   };
 }
 
@@ -739,10 +755,10 @@ function featureHandleParts(
     ? all
     : { vertices: all.vertices, edges: [] };
   // 見えているハンドルだけを作り、上限もその数で判定する。頂点の多い地物も、拡大すれば編集できる。
-  const handles: EditHandles =
+  const { handles, overCap } =
     options.view === undefined
-      ? unfiltered
-      : filterHandlesToView(unfiltered, options.view, highlight);
+      ? { handles: unfiltered, overCap: options.cap !== undefined && unfiltered.vertices.length > options.cap }
+      : filterHandlesToView(unfiltered, options.view, highlight, options.cap);
 
   // 輪郭には、次の 2 つを効かせない。
   //
@@ -756,7 +772,7 @@ function featureHandleParts(
 
   // 上限を超えたら、ハンドルとドラッグ中の輪郭をまとめて消す。選んだ頂点と動かしている頂点は残す。
   // 当たり判定に上限は無いので、それらまで消すと、動かしていても画面に何も出ない。
-  if (options.cap !== undefined && handles.vertices.length > options.cap) {
+  if (overCap) {
     const ringed = unfiltered.vertices.filter((v) =>
       isRingedVertex(v.vertexId, highlight),
     );
@@ -809,7 +825,6 @@ export function activeFeatureHandleCapStatus(
   displayControl: DisplayControlInput,
   cap: number | undefined,
   filter: FilterState,
-  selection: HandleSelectionInput,
   view: HandleView,
 ): { readonly counted: number; readonly cap: number } | null {
   if (activeFeature === null || cap === undefined) return null;
@@ -820,7 +835,9 @@ export function activeFeatureHandleCapStatus(
     resolution.features.find((f) => f.id === activeFeature);
   if (feature === undefined) return null;
   const all = computeHandles(feature, resolution.vertices);
-  const highlight = highlightFor(selection, null, activeFeature);
-  const counted = filterHandlesToView(all, view, highlight).vertices.length;
+  // 案内に辺の印や選択中の画面外の印は要らない。描画と同じ範囲で頂点だけ数える。
+  const inView = handleInView(view);
+  let counted = 0;
+  for (const vertex of all.vertices) if (inView(vertex.position)) counted += 1;
   return counted > cap ? { counted, cap } : null;
 }
