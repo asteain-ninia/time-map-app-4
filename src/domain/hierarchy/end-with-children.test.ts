@@ -278,6 +278,52 @@ describe('すべての年からの削除と、終わったままの年', () => {
     expect(neverExistingRecords(after, calendar)).toEqual([]);
   });
 
+  // B1518: L を全部の年から削除すると、M の記録は 800 年で切られる。D の記録は 800 年ちょうどから
+  // 始まるので、そのままでは決まり 3 の (c) の後半に当たり、削除の前は存在しなかった D が現れる。
+  const b1518 = (m: Spec[], d: Spec[]): FeatureHistory[] =>
+    [agg('L', { year: 500, end: 800, marked: true }), series('M', m, 'leaf'), series('D', d, 'domain')];
+
+  it('下位領域ごと終わる地物を全部の年から削除しても、切られた地物の直轄領は現れない（B1518）', () => {
+    const histories = b1518([{ year: 0, parent: 'L' }], [{ year: 800, parent: 'M' }]);
+    expect([499, 500, 799, 800].map((t) => at(histories, t))).toEqual(['M', 'L M<L', 'L M<L', '']);
+    const after = deleteFeatureFromHistories(histories, fid('L'), calendar)!.histories;
+    expect([499, 500, 799, 800, 900].map((t) => at(after, t))).toEqual(['M', 'M', 'M', '', '']);
+    expect(neverExistingRecords(after, calendar)).toEqual([]);
+  });
+
+  it('切られた地物がより新しい年から集約地物になる形でも、その間だけ直轄領は現れず、集約地物になってからの直轄領は残る（B1518）', () => {
+    const histories = b1518(
+      [{ year: 0, parent: 'L' }, { year: 1000, kind: 'aggregate', parent: 'L' }],
+      [{ year: 800, parent: 'M' }],
+    );
+    expect([799, 800, 999, 1000].map((t) => at(histories, t))).toEqual(['L M<L', '', '', 'D*<M M']);
+    const after = deleteFeatureFromHistories(histories, fid('L'), calendar)!.histories;
+    expect([799, 800, 999, 1000].map((t) => at(after, t))).toEqual(['M', '', '', 'D*<M M']);
+    expect(neverExistingRecords(after, calendar)).toEqual([]);
+  });
+
+  it('対照形では増減が変わらない: D がふつうの末端地物のときと、D の直轄領の記録が 0 年から始まるとき（B1518）', () => {
+    const plain = b1518([{ year: 0, parent: 'L' }], [{ year: 800, kind: 'leaf', parent: 'M' }]);
+    expect([799, 800].map((t) => at(plain, t))).toEqual(['L M<L', 'D']);
+    const plainAfter = deleteFeatureFromHistories(plain, fid('L'), calendar)!.histories;
+    expect([799, 800].map((t) => at(plainAfter, t))).toEqual(['M', 'D']);
+
+    const fromZero = b1518([{ year: 0, parent: 'L' }], [{ year: 0, parent: 'M' }]);
+    expect([0, 799, 800].map((t) => at(fromZero, t))).toEqual(['M', 'L M<L', '']);
+    const fromZeroAfter = deleteFeatureFromHistories(fromZero, fid('L'), calendar)!.histories;
+    expect([0, 799, 800].map((t) => at(fromZeroAfter, t))).toEqual(['M', 'M', '']);
+  });
+
+  it('削除の前から最上位の地物として存在していた直轄領の記録は落とさない（B1518）', () => {
+    const histories = [
+      agg('L', { year: 500, end: 800, marked: true }),
+      agg('M', { year: 0, parent: 'L' }), leaf('X', { year: 0, parent: 'M' }), domain('D', { year: 800, parent: 'M' }),
+    ];
+    expect([799, 800].map((t) => at(histories, t))).toEqual(['L M<L X<M', 'D']);
+    const after = deleteFeatureFromHistories(histories, fid('L'), calendar)!.histories;
+    expect([799, 800].map((t) => at(after, t))).toEqual(['M X<M', 'D']);
+  });
+
   it('どの地物を削除しても、居なかった年に何も現れず、居た面は残り、どの年にも存在しない記録も残らない（性質）', () => {
     let [ended, shortened] = [0, 0];
     fc.assert(fc.property(worldArb, fc.constantFrom(...RANKS), (world, target) => {
