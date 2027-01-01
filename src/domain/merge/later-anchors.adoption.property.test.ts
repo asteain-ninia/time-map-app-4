@@ -590,6 +590,13 @@ describe('合体（結合）: 消える地物を上位領域に指す記録は�
     expect(violationsOf(seed)).toEqual([]);
   });
 
+  // B1517: 合体で下位領域を失って存在が短くなる集約地物について、予告が確定した記録と違う例
+  // （FC_SEED_OFFSET +2・+5・+8 の反例）。664397・643351 は起きない追加を言い、787860 は起きる
+  // 終わりを言わない。
+  it.each([664397, 643351, 787860])('移される集約地物の存在は、合体の後の存在で予告する（種 %i。B1517）', (seed) => {
+    expect(violationsOf(seed)).toEqual([]);
+  });
+
   // 結果地物が 1 枚の面のまま続く年に存在しない国の記録を切る形は、でたらめな列ではまれ。
   it.each([9005699, 9006686])('国の記録を削除する年を言う（種 %i。B259）', (seed) => {
     const cut = noticed.cut;
@@ -678,6 +685,12 @@ describe('合体（結合）: 存在しない期間の後に再び存在する�
   // 47220: 続く末端地物 t1 が、100 年から国 R の下へ移り、150 年に終わる。R の分としては言わない。
   it.each([608672, 47220])('主体の終わりの予告が、確定した記録と同じ主体を言う（種 %i）', (seed) => {
     for (const carry of [CARRY_ACROSS_ABSENCE.Stop, CARRY_ACROSS_ABSENCE.Carry]) expect(violationsOf(seed, carry, true)).toEqual([]);
+  });
+
+  // B1517: 同じ形で、存在しない期間の後に再び存在する主体を残す選択の例
+  // （FC_SEED_OFFSET +7・+9 の反例）。1971661 は起きる終わりを言わず、763311 は追加の年を早く言う。
+  it.each([1971661, 763311])('移される集約地物の存在は、合体の後の存在で予告する（種 %i。B1517）', (seed) => {
+    expect(violationsOf(seed, CARRY_ACROSS_ABSENCE.Carry, true)).toEqual([]);
   });
 
   it('B559 州の予告を再現（種18）', () => {
