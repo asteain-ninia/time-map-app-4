@@ -36,6 +36,124 @@ describe('loadTmapBytes routes through the Zod boundary (受け入れ基準5)', 
     expect(Array.from(res.baseMapImage)).toEqual(Array.from(baseMap));
   });
 
+  describe('FR-116: 色と背景地図の範囲を検証する', () => {
+    const make = () => serialize(richValidProject());
+    const fail = (manifest: unknown, pathSuffix?: readonly (string | number)[]) => {
+      const result = loadTmapBytes('/d/invalid.gimoza', tmapWithManifest(manifest));
+      expect(result.ok).toBe(false);
+      if (result.ok) throw new Error('正しくない値を開いた');
+      expect(result.reason).toBe('invalid');
+      if (result.reason !== 'invalid') throw new Error('構造の誤りではない');
+      if (pathSuffix !== undefined) {
+        expect(result.parse?.outcome).toBe(PARSE_OUTCOME.Invalid);
+        if (result.parse?.outcome !== PARSE_OUTCOME.Invalid) throw new Error('構造の誤りではない');
+        expect(result.parse.issues.some((i) => JSON.stringify(i.path.slice(-pathSuffix.length)) === JSON.stringify(pathSuffix))).toBe(true);
+      }
+    };
+    it.each(['gridColor', 'gridEmphasisColor'] as const)('%s に読めない文字があると拒否する', (field) => {
+      const manifest = make();
+      const ui = manifest.ui!;
+      const polluted = { ...manifest, ui: { ...ui, project: { ...ui.project, [field]: 'あか' } } };
+      fail(polluted, ['project', field]);
+    });
+
+    it('カスタムパレットの途中の色を検証する', () => {
+      const manifest = make();
+      const ui = manifest.ui!;
+      fail({ ...manifest, ui: { ...ui, project: { ...ui.project, customPalette: ['#112233', 'あか', '#abcdef'] } } }, ['customPalette', 1]);
+    });
+
+    it.each(['あか', '', 'rgb(1,2,3,4,5)', 'var(--unknown)', 'rgb(1 2 3 / var(--alpha))', 'color(foo 1 2 3)', 'color-mix(in srgb, red, wat)'])('面情報の境界色 %s を検証する', (value) => {
+      const manifest = make();
+      const feature = manifest.histories.flatMap((h) => h.entries.flatMap((e) => e.anchor.snapshot.features))
+        .find((f) => f.kind === 'leaf')!;
+      expect(feature.kind).toBe('leaf');
+      Object.assign(feature.color, { borderColor: value });
+      fail(manifest, ['color', 'borderColor']);
+    });
+
+    for (const kind of ['leaf', 'aggregate', 'point', 'line'] as const) {
+      const fields = kind === 'leaf' || kind === 'aggregate'
+        ? ['fillColor', 'selectedColor', 'borderColor'] as const
+        : ['fillColor', 'selectedColor'] as const;
+      for (const field of fields) {
+        it.each(['あか', 'red', '#abc', '#11223344', 'rgb(1, 2, 3)'])(`${kind} の ${field} が6桁のRGBでない: %s`, (value) => {
+          const manifest = make();
+          const feature = manifest.histories.flatMap((h) => h.entries.flatMap((e) => e.anchor.snapshot.features))
+            .find((f) => f.kind === kind)!;
+          expect(feature.kind).toBe(kind);
+          Object.assign(feature.color, { [field]: value });
+          fail(manifest, ['color', field]);
+        });
+      }
+    }
+
+    it('色だけの誤りが多くても、件数の上限で検査を止める', () => {
+      const manifest = make();
+      const result = loadTmapBytes('/d/invalid.gimoza', tmapWithManifest({
+        ...manifest,
+        ui: { project: { ...manifest.ui.project, customPalette: Array.from({ length: 500 }, () => 'あか') } },
+      }));
+      expect(result.ok).toBe(false);
+      if (result.ok || result.reason !== 'invalid' || result.parse?.outcome !== PARSE_OUTCOME.Invalid) throw new Error('色の誤りを拒否しない');
+      expect(result.parse.issues).toHaveLength(MAX_PARSE_ISSUES);
+      expect(result.parse.issues[0]?.path).toEqual(['ui', 'project', 'customPalette', 0]);
+      expect(result.parse.issues.at(-1)?.path).toEqual(['ui', 'project', 'customPalette', MAX_PARSE_ISSUES - 1]);
+    });
+
+    it.each(['rgba(1,2,3,0.5)', 'hsl(0, 100%, 50%)', 'transparent', 'currentColor', 'oklch(0.7 0.1 60)', 'color-mix(in srgb, red, blue)'])('色として解釈できても6桁のRGBでない境界色 %s は断る', (color) => {
+      const manifest = make();
+      const feature = manifest.histories.flatMap((h) => h.entries.flatMap((e) => e.anchor.snapshot.features))
+        .find((f) => f.kind === 'leaf')!;
+      Object.assign(feature.color, { borderColor: color });
+      fail(manifest, ['color', 'borderColor']);
+    });
+
+    it.each(['#abcdef', '#ABCDEF', '#010203', '#000000'])('6桁のRGB %s はすべての色欄で変えずに読み込む', (color) => {
+      const manifest = make();
+      for (const feature of manifest.histories.flatMap((h) => h.entries.flatMap((e) => e.anchor.snapshot.features))) {
+        Object.assign(feature.color, { fillColor: color, selectedColor: color });
+        if (feature.kind === 'leaf' || feature.kind === 'aggregate') {
+          Object.assign(feature.color, { borderColor: color });
+        }
+      }
+      Object.assign(manifest.ui.project, { gridColor: color, gridEmphasisColor: color, customPalette: [color] });
+      const result = loadTmapBytes('/d/colors.gimoza', tmapWithManifest(manifest));
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('色を拒否した');
+      expect(result.manifest).toEqual(manifest);
+    });
+
+    const bad = [
+      { lonWest: -180, lonEast: 180, latNorth: -20, latSouth: 20 },
+      { lonWest: -180, lonEast: 180, latNorth: 91, latSouth: -90 },
+      { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -91 },
+      { lonWest: -180, lonEast: 180, latNorth: 0, latSouth: 0 },
+      { lonWest: 170, lonEast: -170, latNorth: 10, latSouth: -10 },
+      { lonWest: 1, lonEast: 1, latNorth: 90, latSouth: -90 },
+      { lonWest: -180, lonEast: 181, latNorth: 90, latSouth: -90 },
+    ] as const;
+    it.each(bad)('背景地図の範囲が成立しない: %j', (meta) => {
+      const manifest = make();
+      fail({ ...manifest, baseMap: { ...manifest.baseMap, meta } });
+    });
+
+    const good = [
+      { lonWest: -180, lonEast: 180, latNorth: 90, latSouth: -90 },
+      { lonWest: 170, lonEast: 190, latNorth: 10, latSouth: -10 },
+      { lonWest: -200, lonEast: -100, latNorth: 90, latSouth: -90 },
+      { lonWest: -170, lonEast: 190, latNorth: 85, latSouth: -85 },
+    ] as const;
+    it.each(good)('背景地図の範囲を正しく保存・復元する: %j', (meta) => {
+      const manifest = make();
+      const material = { ...manifest, baseMap: { ...manifest.baseMap, meta } };
+      const result = loadTmapBytes('/d/valid.gimoza', tmapWithManifest(material));
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('正しい範囲を断った');
+      expect(result.manifest.baseMap.meta).toEqual(meta);
+    });
+  });
+
   it('B925: 深く入れ子にした下位領域の一覧（childIds）は、画面の側へ渡さない', () => {
     const manifest = serialize(richValidProject());
     const depth = 5_000;

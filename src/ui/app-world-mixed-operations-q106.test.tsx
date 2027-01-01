@@ -193,8 +193,9 @@ async function settle(app:AppBench,before:DomainProject,prefer:string):Promise<n
     }
     if(++rounds>8)throw Error('重なりが解決しない');
     await confirm(app,'conflict-apply');
-    await waitFor(()=>expect(root(app)!==before||!app.has('conflict-dialog')||
-      [...screen.getByTestId('conflict-dialog').querySelectorAll<HTMLInputElement>('input[type="radio"][data-testid^="policy-"]')].every(el=>!el.checked)).toBe(true));
+    await waitFor(()=>{const next=app.has('conflict-dialog')?
+      [...screen.getByTestId('conflict-dialog').querySelectorAll<HTMLInputElement>('input[type="radio"][data-testid^="policy-"]')]:[];
+      expect(root(app)!==before||!app.has('conflict-dialog')||next.length>0&&next.every(el=>!el.checked)).toBe(true);});
   }
 }
 async function add(app:AppBench,m:Material):Promise<string>{

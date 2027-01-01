@@ -14,6 +14,7 @@ import { POLE_SIDE } from '../ring';
 import { getCalendar } from '../time/calendar';
 import { timePointYear, timePointYearMonth, timePointYearMonthDay, type TimePoint } from '../time/time-point';
 import { MAX_YEAR, validate as validateTimePoint } from '../time/validate';
+import { isRgbHexColor } from './color-constraints';
 import {
   isValidEquatorKm,
   FLATTENING_MAX,
@@ -80,11 +81,13 @@ export const basicAttributesSchema = z
 /** 透明度（0〜1）。 */
 const opacitySchema = z.number().min(0).max(1);
 
+const colorHexSchema = z.string().refine(isRgbHexColor);
+
 const commonColorFields = {
-  fillColor: z.string(),
+  fillColor: colorHexSchema,
   // 通常時の塗りの透明度。
   fillOpacity: opacitySchema,
-  selectedColor: z.string(),
+  selectedColor: colorHexSchema,
   // 選択時の塗りの透明度。
   selectedOpacity: opacitySchema,
 };
@@ -94,7 +97,7 @@ const pointLineColorSchema = z.object(commonColorFields).strict();
 
 /** 面情報の色。 */
 export const colorInfoSchema = z.object({
-  autoColorEnabled: z.boolean(), ...commonColorFields, borderColor: z.string(),
+  autoColorEnabled: z.boolean(), ...commonColorFields, borderColor: colorHexSchema,
 }).strict();
 
 // 輪。穴には、必ず親の輪がある。領土と穴が交互になっているかは `consistency.ts` が調べる。
@@ -440,8 +443,6 @@ export const settingsSchema = z
 
 // 設定画面で変える、プロジェクトの設定。型もこのスキーマから作る。
 
-const colorHexSchema = z.string();
-
 // 範囲と大小の順も確かめる。逆の年の範囲や 0.99 を超える扁平率を通すと、タイムラインや面積の計算が
 // 壊れる。制約は `./settings-constraints` にあり、設定画面も同じものを使う。
 
@@ -579,12 +580,22 @@ export const uiSettingsSchema = z
 
 export const equirectangularMetaSchema = z
   .object({
-    lonWest: finiteNumber,
-    lonEast: finiteNumber,
-    latNorth: finiteNumber,
-    latSouth: finiteNumber,
+    lonWest: coordinateScalar,
+    lonEast: coordinateScalar,
+    latNorth: finiteNumber.min(-90).max(90),
+    latSouth: finiteNumber.min(-90).max(90),
   })
-  .strict();
+  .strict()
+  .superRefine((meta, ctx) => {
+    // 連続した経度で表す。170→190 は日付変更線をまたぐ 20 度の範囲。
+    const span = meta.lonEast - meta.lonWest;
+    if (!(span > 0 && span <= 360)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['lonEast'], message: 'longitude span must be in (0, 360]' });
+    }
+    if (!(meta.latSouth < meta.latNorth)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['latNorth'], message: 'north latitude must exceed south latitude' });
+    }
+  });
 
 export const baseMapReferenceSchema = z
   .object({
