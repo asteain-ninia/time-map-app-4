@@ -1,6 +1,5 @@
-// U15 受け入れ基準4/6: 受信側（メインハンドラ）の両側テスト。共有型どおりの引数を受け取り、
-// 共有型どおりの戻り値を返すこと。チャネル名は共有契約から参照する（偶然の一致に頼らない）。保存・
-// 名前を付けて保存・読込・D&D の各操作が IPC を通じて I/O に到達すること（受け入れ基準6）。
+// 受信側（メインハンドラ）の検査。チャネル名は共有契約から参照し、
+// 保存・名前を付けて保存・読込・D&D が IPC を通じて I/O に到達することを見る。
 
 import { unzipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
@@ -56,7 +55,6 @@ function makeSaveReq(): SaveRequest {
   return { manifest: serialize(richValidProject()), baseMapImage: baseMap };
 }
 
-/** A deps fixture with a memory disk + spy ports. */
 function makeDeps(overrides: Partial<IpcDeps> = {}): {
   deps: IpcDeps;
   disk: Map<string, Uint8Array>;
@@ -76,13 +74,11 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
   };
 
   let cur: string | undefined;
-  // UC1 round-2: the staged load-destination slot + a deterministic token counter so a
-  // test can commit the exact token main handed out (or withhold the commit to model a
-  // repair-aborted load whose destination must NOT be promoted).
+  // 読み込み先の預け場所と、決定的な印の連番。
+  // 確定を渡さなければ保存先は移らない。
   let pending: PendingLoadEntry | undefined;
   let tokenSeq = 0;
   let loadCommitCount = 0;
-  // 世代の一覧で渡した id の表と、世代から戻した元のファイル。
   let issued: ReadonlyMap<string, IssuedBackup> = new Map();
   let restored: string | undefined;
   let candidate: string | undefined;
@@ -95,7 +91,7 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
     },
     readFile: {
       readFile: vi.fn(async () => buildTmap({ manifest: serialize(richValidProject()), baseMapImage: baseMap })),
-      // Small by default so the FR-04 pre-read size cap (handleOpenImage) is a no-op.
+      // 小さくして handleOpenImage の事前上限に触れないようにする。
       statSize: vi.fn(async () => 1024),
     },
     saveEnv,
@@ -138,23 +134,21 @@ function makeDeps(overrides: Partial<IpcDeps> = {}): {
     },
     applyAutoSaveConfig: vi.fn(),
     appendDiagnosticLog: vi.fn(async () => {}),
-    // 決定 (2): アプリ側の設定（userData の JSON 1 枚）。既定はガイドを出す。
+    // アプリ側の設定。既定はガイドを出す。
     readAppPrefs: vi.fn(async () => DEFAULT_APP_PREFS),
     writeAppPrefs: vi.fn(async (patch: Partial<AppPrefs>) => ({
       ok: true as const,
       prefs: { ...DEFAULT_APP_PREFS, ...patch },
     })),
-    // FR-107 close ブリッジ: レンダラの終了確認判定 / 受領 ACK の受け口（既定は捨てる spy）.
     acceptCloseVerdict: vi.fn(),
     acceptCloseAck: vi.fn(),
-    // 送り手の許可一覧。既定は全部を信用する（許可一覧そのものの検査は下の describe で明示して渡す）。
+    // 既定は全部の送り手を信用する。許可一覧の検査では明示して渡す。
     isTrustedSender: () => true,
     ...overrides,
   };
   return { deps, disk, saveCalls };
 }
 
-/** 受け口を登録し、チャネルごとに集めて返す。 */
 function registeredHandlers(deps: IpcDeps): Map<IpcChannel, (...args: unknown[]) => unknown> {
   const handlers = new Map<IpcChannel, (...args: unknown[]) => unknown>();
   registerIpcHandlers({
@@ -167,7 +161,6 @@ function registeredHandlers(deps: IpcDeps): Map<IpcChannel, (...args: unknown[])
 }
 
 describe('保存に失敗した理由は、OS の英語でなく日本語で返す（FR-115）', () => {
-  /** 本体の書き込みだけが、OS のエラーコード付きで失敗する環境。 */
   function failingWrite(code: string | undefined, text: string) {
     const made = makeDeps();
     const { saveEnv } = made.deps;
@@ -199,7 +192,6 @@ describe('保存に失敗した理由は、OS の英語でなく日本語で返�
 });
 
 describe('B612: 保存はできてバックアップが作れなかったとき', () => {
-  /** 保存先は書けるが、世代の写し（または古い世代の削除）だけが失敗する環境。 */
   function failing(fail: Partial<IpcDeps['saveEnv']['backupFs']>, overrides: Partial<IpcDeps> = {}) {
     const made = makeDeps(overrides);
     const { saveEnv } = made.deps;
@@ -304,12 +296,8 @@ describe('IPC channel names come from the shared contract (受け入れ基準4)'
       },
     });
     registerIpcHandlers(deps);
-    // The one-way main→renderer `send` EVENT channels (AutoSaveTick, FR-107
-    // CloseRequest — preload subscribes via ipcRenderer.on) are not `invoke`
-    // round-trips, so they have no ipcMain.handle handler. The exclusion list is
-    // the CONTRACT's own (MAIN_TO_RENDERER_CHANNELS), not a literal repeated here:
-    // a new event channel is declared in ONE place (教訓 5.33), and a new
-    // request/response channel without a handler still fails this equality.
+    // main→renderer の send チャネルは invoke ではないのでハンドラを持たない。
+    // 除外一覧は契約の MAIN_TO_RENDERER_CHANNELS を使い、ここに写さない。
     const expected = new Set<IpcChannel>(
       Object.values(IPC_CHANNEL).filter(
         (channel) => !MAIN_TO_RENDERER_CHANNELS.includes(channel),
@@ -318,8 +306,7 @@ describe('IPC channel names come from the shared contract (受け入れ基準4)'
     expect(registered).toEqual(expected);
   });
 
-  // FR-107 close ブリッジ（受信側）: レンダラのガード判定は **この一箇所** から close ガードへ
-  // 渡る。ハンドラが payload をそのまま渡し、必ず ack を返すこと。
+  // 終了確認の判定はこの受け口からガードへ渡る。payload はそのまま渡す。
   it('CloseResponse hands the renderer verdict to the close guard', async () => {
     const accept = vi.fn();
     const { deps } = makeDeps({
@@ -327,13 +314,12 @@ describe('IPC channel names come from the shared contract (受け入れ基準4)'
     });
     const handlers = registeredHandlers(deps);
     const verdict = { requestId: 'req-1', allow: true };
-    // 所見3: 受信側は event.sender.id を読み、判定と一緒にガードへ渡す（要求元検証）.
+    // event.sender.id も一緒に渡す（要求元検証）。
     await handlers.get(IPC_CHANNEL.CloseResponse)!({ sender: { id: 7 } }, verdict);
     expect(accept).toHaveBeenCalledWith(verdict, 7);
   });
 
-  // FR-107 close ブリッジ（受信側・受領 ACK）: 判定より前に届く ACK も **この一箇所** から
-  // ガードへ渡る。
+  // 受領 ACK もこの受け口からガードへ渡る。
   it('CloseAck hands the renderer receipt to the close guard', async () => {
     const acceptAck = vi.fn();
     const { deps } = makeDeps({
@@ -341,7 +327,6 @@ describe('IPC channel names come from the shared contract (受け入れ基準4)'
     });
     const handlers = registeredHandlers(deps);
     const payload = { requestId: 'req-1' };
-    // 所見3: 受領 ACK も event.sender.id と一緒にガードへ渡る（要求元検証）.
     await handlers.get(IPC_CHANNEL.CloseAck)!({ sender: { id: 9 } }, payload);
     expect(acceptAck).toHaveBeenCalledWith(payload, 9);
   });
@@ -376,7 +361,6 @@ describe('IPC channel names come from the shared contract (受け入れ基準4)'
 describe('handlers take shared args and return shared return types (受け入れ基準4/6)', () => {
   it('Save reaches the I/O adapter and writes the file', async () => {
     const { deps, disk, saveCalls } = makeDeps();
-    // No current path → opens Save dialog → /d/new.gimoza.
     const res = await handleSave(deps, makeSaveReq());
     expect(res.ok).toBe(true);
     if (!res.ok) return;
@@ -428,7 +412,6 @@ describe('handlers take shared args and return shared return types (受け入れ
 
   it('B486: 保存先の窓を開いている間に読み込みが確定したら、書けた先を保存先にしない', async () => {
     const { deps, disk } = makeDeps();
-    // 窓が開いている間にファイル c の読み込みが確定した形（確定回数が進み、保存先は c）。
     deps.dialog.showSaveDialog = vi.fn(async () => {
       deps.loadCommitCounter.bump();
       deps.currentPath.set('/d/c.gimoza');
@@ -436,7 +419,7 @@ describe('handlers take shared args and return shared return types (受け入れ
     });
     const res = await handleSaveAs(deps, makeSaveReq());
     expect(res.ok).toBe(true);
-    // 選んだ b へは書く（その保存自体の約束）。ただし以後の上書き保存の行き先は c のまま。
+    // b へは書くが、以後の保存先は c のまま。
     expect(disk.has('/d/b.gimoza')).toBe(true);
     expect(deps.currentPath.get()).toBe('/d/c.gimoza');
   });
@@ -497,7 +480,6 @@ describe('handlers take shared args and return shared return types (受け入れ
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.path).toBe('/dropped/file.gimoza');
-    // read used the dropped path, dialog NOT used.
     expect(deps.readFile.readFile).toHaveBeenCalledWith('/dropped/file.gimoza');
     expect(deps.dialog.showOpenDialog).not.toHaveBeenCalled();
   });
@@ -553,9 +535,8 @@ describe('handlers take shared args and return shared return types (受け入れ
   });
 
   it('F3: OpenImage stats the file and REJECTS an oversized image BEFORE reading it (no unbounded read/IPC clone)', async () => {
-    // A multi-GB pick must never be readFile()'d + structured-cloned across IPC only
-    // to be rejected in the renderer: the main side stats first and refuses past the
-    // 64 MB cap, returning too-large without touching readFile.
+    // Stat first and refuse past the cap without reading, so oversized bytes
+    // never cross IPC to be rejected only in the renderer.
     const readFile = vi.fn(async () => new Uint8Array([1, 2, 3]));
     const statSize = vi.fn(async () => MAX_BASE_MAP_IMAGE_BYTES + 1);
     const { deps } = makeDeps({ readFile: { readFile, statSize } });
@@ -580,14 +561,9 @@ describe('handlers take shared args and return shared return types (受け入れ
   });
 
   it('F3 (TOCTOU): OpenImage re-checks the READ length and rejects bytes that grew past the cap after stat', async () => {
-    // The stat says the file is within the cap, but between stat and read the file
-    // GROWS past it (a concurrent writer). Without a post-read length re-check, main
-    // would return oversized bytes over IPC (unbounded main memory / IPC clone) and
-    // rely on the renderer guard to reject them later. Re-check the ACTUAL read length
-    // against the SAME single-source cap and return too-large so oversized
-    // bytes never cross the IPC boundary. The read result is a length-faked stand-in so
-    // the test asserts the cap logic WITHOUT a real 64 MB allocation (only `.length` is
-    // consulted by the guard, and the oversized bytes must never be returned anyway).
+    // Stat can pass and the file then grow past the cap before the read,
+    // so re-check the actual read length against the same cap.
+    // The length-faked stand-in avoids a real cap-sized allocation.
     const oversized = { length: MAX_BASE_MAP_IMAGE_BYTES + 1 } as unknown as Uint8Array;
     const readFile = vi.fn(async () => oversized);
     const statSize = vi.fn(async () => 1024); // stat under cap → passes the pre-read gate
@@ -600,9 +576,8 @@ describe('handlers take shared args and return shared return types (受け入れ
   });
 
   it('F5: OpenImage returns read-failed (not a reject) when the PICKER itself fails', async () => {
-    // The dialog port throwing must resolve read-failed across IPC, not reject:
-    // if the dialog await sat OUTSIDE the try, a picker rejection would propagate
-    // across the IPC boundary.
+    // The dialog await must be inside the try, or a picker rejection
+    // would propagate across IPC instead of resolving read-failed.
     const { deps } = makeDeps({
       dialog: {
         showSaveDialog: vi.fn(async () => undefined),
@@ -656,10 +631,8 @@ describe('handlers take shared args and return shared return types (受け入れ
   });
 });
 
-// UC1 round-2 保存「宛先」の遅延昇格 (HIGH): a successful READ must NOT promote the save
-// target. The target moves only when the renderer commits the load's token at its commit
-// point (reflectProject 成功). This severs the destructive path「A を開く→不整合 B を開く
-// →修復中止→Ctrl+S が拒否した B.gimoza を A の内容で丸ごと上書き破壊する」.
+// 読み取り成功だけでは保存先を移さない。描画側が読み込みの印を確定したときだけ移る。
+// 読み取りで移すと、修復を中止した B を次の保存が上書きしかねない。
 describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛先になる (HIGH)', () => {
   const SENDER = 7;
 
@@ -668,7 +641,6 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
     const res = await handleLoadDropped(deps, '/A.gimoza', SENDER);
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    // The path is STAGED (a token is handed back), not promoted.
     expect(res.commitToken).toBeDefined();
     expect(deps.currentPath.get()).toBeUndefined();
     expect(deps.pendingLoadPath.get()).toEqual({
@@ -684,7 +656,6 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
     if (!res.ok) throw new Error('読み込みに失敗した');
     handleCommitLoadedPath(deps, res.commitToken, SENDER);
     expect(deps.currentPath.get()).toBe('/A.gimoza');
-    // The stage is cleared on promotion (idempotent: a second commit is a no-op).
     expect(deps.pendingLoadPath.get()).toBeUndefined();
     handleCommitLoadedPath(deps, res.commitToken, SENDER);
     expect(deps.currentPath.get()).toBe('/A.gimoza');
@@ -693,22 +664,15 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
   it('RED→GREEN: A を開いてコミット→不整合 B を開いて修復中止（未コミット）→保存は A に書き、B を壊さない', async () => {
     const { deps, disk } = makeDeps();
 
-    // 1) Open A and COMMIT it (a clean load reached the domain) → A is the save target.
     const resA = await handleLoadDropped(deps, '/A.gimoza', SENDER);
     if (!resA.ok) throw new Error('読み込みに失敗した');
     handleCommitLoadedPath(deps, resA.commitToken, SENDER);
     expect(deps.currentPath.get()).toBe('/A.gimoza');
 
-    // 2) Open the inconsistent B. Its read succeeds and STAGES the destination, but the
-    //    user aborts at the FR-106 repair dialog, so the renderer NEVER commits B's token.
     const resB = await handleLoadDropped(deps, '/B.gimoza', SENDER);
     expect(resB.ok).toBe(true);
-    // The save target is UNMOVED by the mere read of B (the bug this fixes: it used to
-    // become /B.gimoza here, so the next plain Save overwrote it).
     expect(deps.currentPath.get()).toBe('/A.gimoza');
 
-    // 3) Ctrl+S — a plain Save (the renderer's load context never changed): it writes to
-    //    the CURRENT target, which must still be A. B.gimoza is left untouched.
     const saved = await handleSave(deps, makeSaveReq());
     expect(saved.ok).toBe(true);
     if (!saved.ok) return;
@@ -719,13 +683,11 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
 
   it('MED (save/load レース): 保存の in-flight 中にロードが確定したら、保存完了は宛先を巻き戻さない', async () => {
     const { deps, disk } = makeDeps();
-    // Establish A as the current save target (a committed load).
     const resA = await handleLoadDropped(deps, '/A.gimoza', SENDER);
     if (!resA.ok) throw new Error('読み込みに失敗した');
     handleCommitLoadedPath(deps, resA.commitToken, SENDER);
     expect(deps.currentPath.get()).toBe('/A.gimoza');
 
-    // A SLOW save to A: gate fsync so a load can commit while the write is parked.
     let releaseFsync!: () => void;
     const gate = new Promise<void>((resolve) => { releaseFsync = resolve; });
     const baseFs = deps.saveEnv.atomicFs;
@@ -744,14 +706,12 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
     };
     const savePromise = handleSave(slowDeps, makeSaveReq()); // captures target = /A.gimoza
 
-    // While the save is parked, a NEW load (B) commits → currentPath = /B.gimoza.
     const resB = await handleLoadDropped(deps, '/B.gimoza', SENDER);
     if (!resB.ok) throw new Error('読み込みに失敗した');
     handleCommitLoadedPath(deps, resB.commitToken, SENDER);
     expect(deps.currentPath.get()).toBe('/B.gimoza');
 
-    // Release the save: it still writes A (that is what this save was for) but MUST NOT
-    // roll the destination back — the load commit is the more-recent truth.
+    // The save still writes A, but must not roll the destination back from B.
     releaseFsync();
     const saved = await savePromise;
     expect(saved.ok).toBe(true);
@@ -763,7 +723,6 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
     const { deps } = makeDeps();
     const handlers = registeredHandlers(deps);
 
-    // Drive the whole round-trip through the registered handlers (real event objects).
     const res = (await handlers.get(IPC_CHANNEL.LoadDropped)!({ sender: { id: 3 } }, '/A.gimoza')) as {
       ok: boolean;
       commitToken?: string;
@@ -775,8 +734,8 @@ describe('UC1 round-2: 読み込み先はコミットされて初めて保存宛
     expect(deps.currentPath.get()).toBe('/A.gimoza');
   });
 
-  // B206: 照合に合わないコミットを黙って捨てると、描画側は新しい
-  // ファイルを保存先と思い込み、主プロセスは前のファイルを指したままになる。結果を返して描画側に伝える。
+  // 照合に合わないコミットを黙って捨てると、描画側と主プロセスで保存先が食い違う。
+  // 結果を返して描画側に伝える。
   it('保存先を移したかを返す: 合えば true、印が古い・別の窓・2 度目は false', async () => {
     const { deps } = makeDeps();
     const resA = await handleLoadDropped(deps, '/A.gimoza', SENDER);
@@ -875,7 +834,6 @@ describe('読込のサイズ上限 (stat 事前拒否 / Codex MED「巨大ファ
   });
 });
 
-// U15 sender allowlist (Codex MED) — 信頼できない sender の invoke は inert 拒否になる。
 describe('sender allowlist (isTrustedSender / Codex MED)', () => {
   const evt = (id: number): { sender: { id: number } } => ({ sender: { id } });
 
@@ -907,9 +865,7 @@ describe('sender allowlist (isTrustedSender / Codex MED)', () => {
     expect(image).toEqual({ ok: false, reason: 'cancelled' });
     expect(deps.dialog.showOpenImageDialog).not.toHaveBeenCalled();
 
-    // 非信頼 sender の commit は保存宛先を動かさない。
     deps.pendingLoadPath.set({ token: 't', path: '/x.gimoza' });
-    // 動かさなかったことを false で返す（描画側が保存先を取り下げる。B206）。
     expect(handlers.get(IPC_CHANNEL.CommitLoadedPath)!(evt(1), 't')).toBe(false);
     expect(deps.currentPath.get()).toBeUndefined();
   });
@@ -918,10 +874,9 @@ describe('sender allowlist (isTrustedSender / Codex MED)', () => {
 describe('validateSaveRequest — エントリごとの上限', () => {
   it('manifest の JSON バイト長がエントリ上限を超える保存は拒否 (WRITE⊆READ 対称)', () => {
     const req = makeSaveReq();
-    // Inject a small cap: the fixture manifest's own JSON is far larger than 64B.
+    // A 64B cap is far below the fixture manifest's JSON size.
     const result = validateSaveRequest(req, { maxEntryBytes: 64 });
     expect(result).toEqual({ ok: false, message: expect.stringContaining('大きすぎる') });
-    // With the real cap the same manifest passes (guard for legit saves).
     expect(validateSaveRequest(req).ok).toBe(true);
   });
 });
@@ -939,21 +894,18 @@ describe('validateSaveRequest — 合計の上限', () => {
       maxTotalBytes: manifestBytes + 59,
     });
     expect(result).toEqual({ ok: false, message: expect.stringContaining('全体のサイズ') });
-    // 実キャップでは同じ要求が通る(正当保存の非退行)。
     expect(validateSaveRequest(req).ok).toBe(true);
   });
 });
-
-// --- 世代の一覧と復元（設計書 §E.1 の V14）-------------------------------------
 
 describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口', () => {
   const SENDER = 5;
   const SOURCE = '/d/w.gimoza';
 
   /**
-   * メモリ上のディスクを実際に読む fixture。既定の fixture の readFile はどのパスでも同じ正常な
-   * ファイルを返すため、世代ごとの中身や大きさを確認するテストには使えない。更新時刻は `mtimes` で
-   * 変更できる（地物数キャッシュのキーとして使われる）。
+   * メモリ上のディスクを実際に読む。既定の readFile はどのパスでも同じファイルを返すため、
+   * 世代ごとの中身や大きさを見る検査には使えない。更新時刻は mtimes で変えられる
+   * （地物数キャッシュのキー）。
    */
   function makeDiskDeps(overrides: Partial<IpcDeps> = {}): ReturnType<typeof makeDeps> & {
     mtimes: Map<string, number>;
@@ -974,7 +926,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     return { ...made, mtimes, deps: { ...made.deps, readFile, ...overrides } };
   }
 
-  /** SOURCE を保存先にして n 回保存する（＝世代が n 個できる。上限までは）。 */
   async function saveTimes(deps: IpcDeps, n: number): Promise<void> {
     deps.currentPath.set(SOURCE);
     for (let i = 0; i < n; i += 1) {
@@ -985,7 +936,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
   const backupsOf = (disk: Map<string, Uint8Array>): string[] =>
     [...disk.keys()].filter((p) => p.startsWith(`${SOURCE}.bak.`)).sort();
 
-  /** 一覧を取り、基準があることを確かめて行を返す。 */
   async function listed(deps: IpcDeps, request?: unknown): Promise<readonly BackupEntry[]> {
     const listing = await handleListBackups(deps, request);
     if (listing.basis !== 'file') throw new Error('basis が none');
@@ -1014,7 +964,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     const list = listing.entries;
     expect(list).toHaveLength(2);
     for (const entry of list) {
-      // 描画プロセスへ渡る鍵はこの 4 つだけ（パスは載らない。地物数はまだ数えていない）。
       expect(Object.keys(entry).sort()).toEqual(['byteSize', 'id', 'savedAtMs', 'sourceName'].sort());
       expect(entry.sourceName).toBe('w.gimoza');
       expect(entry.savedAtMs).toBe(1000); // fixture の now()
@@ -1039,7 +988,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     expect(counts.every((c) => typeof c === 'number' && c > 0)).toBe(true);
     expect(readFile).toHaveBeenCalledTimes(2);
 
-    // 2 回目の一覧には覚えた数がはじめから入り、数え直しても読まない。
     readFile.mockClear();
     const second = await listed(deps);
     expect(second.map((e) => e.featureCount)).toEqual(counts);
@@ -1062,7 +1010,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     expect(list).toHaveLength(2);
     const counts = await Promise.all(list.map((e) => handleCountBackupFeatures(deps, e.id)));
     expect(counts.map((c) => c === null)).toEqual([false, true]);
-    // 一覧に無い id は数えない。
     await expect(handleCountBackupFeatures(deps, 'no-such-id')).resolves.toBeNull();
   });
 
@@ -1077,7 +1024,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     expect(res.path).toContain('.bak.'); // 開いたのは世代そのもの
 
     handleCommitLoadedPath(deps, res.commitToken, SENDER);
-    // **核心**: 保存先は世代のパスに昇格せず、未確定へ戻る。
     expect(deps.currentPath.get()).toBeUndefined();
     expect(deps.restoredSource.get()).toBe(SOURCE);
   });
@@ -1094,14 +1040,11 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
 
     const saved = await handleSave(deps, makeSaveReq());
     expect(saved.ok).toBe(true);
-    // ダイアログが開き、既定は元の保存ファイル（V14 の規則 ②）。
     expect(deps.dialog.showSaveDialog).toHaveBeenLastCalledWith(SOURCE);
     if (saved.ok) expect(saved.path).toBe('/d/new.gimoza'); // ダイアログで選ばれた先
     expect(disk.get(backupPath)).toBe(before); // 世代そのものは一切触られていない
-    // 書けた先が保存先になり、元のファイルの覚え書きは役目を終える。
     expect(deps.currentPath.get()).toBe('/d/new.gimoza');
     expect(deps.restoredSource.get()).toBeUndefined();
-    // 以後の名前を付けて保存は既定を付けない（これまでどおり）。
     await handleSaveAs(deps, makeSaveReq());
     expect(deps.dialog.showSaveDialog).toHaveBeenLastCalledWith();
   });
@@ -1170,7 +1113,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     handleCommitLoadedPath(deps, other.commitToken, SENDER);
     expect(deps.currentPath.get()).toBe(SOURCE);
     expect(deps.restoredSource.get()).toBeUndefined();
-    // 前の一覧の id は、別のファイルを開いた時点で使えない。
     expect(deps.backupListing.get().size).toBe(0);
     await expect(handleOpenBackup(deps, stale[0]!.id, SENDER)).resolves.toEqual({
       ok: false,
@@ -1194,7 +1136,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     await saveTimes(deps, 2);
     const first = await listed(deps);
     const staleId = first[0]!.id;
-    // 一覧を作り直すと、前の一覧の id は使えなくなる。
     await listed(deps);
     const realBackupPath = backupsOf(disk)[0]!;
     const readFile = deps.readFile.readFile as ReturnType<typeof vi.fn>;
@@ -1204,7 +1145,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
       const res = await handleOpenBackup(deps, bad, SENDER);
       expect(res).toEqual({ ok: false, reason: 'read-failed', message: UNKNOWN_BACKUP_MSG });
     }
-    // 断った呼び出しはディスクを 1 バイトも読んでいない。
     expect(readFile).not.toHaveBeenCalled();
     expect(deps.pendingLoadPath.get()).toBeUndefined();
   });
@@ -1228,7 +1168,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
       ok: false,
       reason: 'cancelled',
     });
-    // 信用しない送り手は一覧の表も保存先も動かせない。
     await call(IPC_CHANNEL.EndBackupChoice, 99);
     await call(IPC_CHANNEL.ForgetSaveTarget, 99);
     expect(deps.backupListing.get().size).toBe(2);
@@ -1244,8 +1183,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     });
   });
 
-  // --- 重 3「戻そうとした世代が、未保存の確認の保存で間引かれて消える」-------------------
-
   it('上限まで溜まった状態で最古の行を選び、未保存の確認で「保存」しても、選んだ世代は消えずに開ける', async () => {
     const { deps, disk } = makeDiskDeps({ maxGenerations: 3 });
     await saveTimes(deps, 3);
@@ -1255,7 +1192,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     const oldestPath = deps.backupListing.get().get(oldest.id)!.path;
     const oldestBytes = disk.get(oldestPath);
 
-    // 未保存の確認で「保存」= 同じ保存先へもう 1 回書く（世代が 1 つ増える）。
     expect((await handleSave(deps, makeSaveReq())).ok).toBe(true);
     // **核心**: 一覧に出している世代は間引かない（上限を一時的に 1 つ超えるだけ）。
     expect(disk.get(oldestPath)).toBe(oldestBytes);
@@ -1264,7 +1200,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     const res = await handleOpenBackup(deps, oldest.id, SENDER);
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.path).toBe(oldestPath);
-    // 開き終えたら間引きの対象に戻る（次の保存で上限まで減る）。
     expect(deps.backupListing.get().size).toBe(0);
     expect((await handleSave(deps, makeSaveReq())).ok).toBe(true);
     expect(backupsOf(disk)).toHaveLength(3);
@@ -1292,8 +1227,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     expect(deps.pendingLoadPath.get()).toBeUndefined();
   });
 
-  // --- 主プロセスが「新規」を知らない ---------------------------------------------
-
   it('新規を伝えると、保存先・元のファイル・候補・一覧を捨て、名前を付けて保存の既定も付かない', async () => {
     const { deps } = makeDiskDeps();
     await saveTimes(deps, 2);
@@ -1312,10 +1245,8 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     expect(deps.backupListing.get().size).toBe(0);
     // 書き込み中の保存が、終わったときに保存先を前のファイルへ戻さない。
     expect(deps.loadCommitCounter.get()).toBe(before + 1);
-    // 新規の一覧と世代の数は「基準なし」（前のファイルのものを出さない）。
     await expect(handleListBackups(deps)).resolves.toEqual({ basis: 'none' });
     await expect(handleCountBackups(deps)).resolves.toEqual({ basis: 'none' });
-    // 新規の保存のダイアログに、前に戻した元のファイルの名前は出ない。
     await handleSave(deps, makeSaveReq());
     expect(deps.dialog.showSaveDialog).toHaveBeenLastCalledWith();
   });
@@ -1362,7 +1293,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     await handleSave(deps, makeSaveReq());
     expect(deps.dialog.showSaveDialog).toHaveBeenLastCalledWith(SOURCE);
     expect(disk.get(olderBackup!)).toBe(before);
-    // 入れ子の世代（世代の世代）も作らない。
     expect([...disk.keys()].some((p) => p.startsWith(`${olderBackup!}.bak.`))).toBe(false);
   });
 
@@ -1380,8 +1310,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     expect(deps.restoredSource.get()).toBe(SOURCE);
   });
 
-  // --- 元のファイルが壊れていると、世代へ辿れず「無い」と言う ------------------------
-
   it('開けなかったファイルの世代を「バックアップから開く」が一覧する（基準の候補）。確定したら候補は消える', async () => {
     const { deps, disk } = makeDiskDeps();
     await saveTimes(deps, 2);
@@ -1393,7 +1321,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     const entries = await listed(deps);
     expect(entries).toHaveLength(2);
     expect(entries[0]!.sourceName).toBe('w.gimoza');
-    // 世代から戻すと、元のファイルが名前を付けて保存の既定になる。保存先は世代にならない。
     const res = await handleOpenBackup(deps, entries[0]!.id, SENDER);
     if (!res.ok) throw new Error('open failed');
     handleCommitLoadedPath(deps, res.commitToken, SENDER);
@@ -1412,7 +1339,6 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     const entries = await listed(deps, { pickSource: true });
     expect(entries).toHaveLength(2);
     expect(deps.currentPath.get()).toBeUndefined(); // 保存先は変えない
-    // 世代のファイルを選んでも、元のファイルの世代を出す。
     (deps.dialog.showOpenDialog as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
       `${SOURCE}.bak.0000000000001000-0000`,
     );
@@ -1430,7 +1356,7 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
       sourceName: 'other.gimoza',
       entries: [],
     });
-    // 板を閉じて開き直しても、選んだファイルが基準のまま（ここで選び直しの入口が要る）。
+    // 一覧を閉じて開き直しても選んだファイルが基準のままなので、選び直しの入口が要る。
     await expect(handleListBackups(deps)).resolves.toMatchObject({ sourceName: 'other.gimoza' });
     open.mockResolvedValueOnce(SOURCE);
     await expect(listed(deps, { pickSource: true })).resolves.toHaveLength(2);
@@ -1477,7 +1403,7 @@ describe('増分 8D: 自動保存の間隔・世代数はアプリ側の設定�
 
   it('書けなかったら ok: false と理由を返し、自動保存へは効かせない（再起動で食い違わない）', async () => {
     const error = Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
-    // 元のエラーの文は、画面へ返す理由には入れず、診断ログにだけ残す（FR-115・FR-117）。
+    // 元のエラーの文は画面へ返さず、診断ログにだけ残す。
     const expectLogged = (deps: IpcDeps, cause: string): void => {
       expect(deps.appendDiagnosticLog).toHaveBeenCalledTimes(1);
       expect(deps.appendDiagnosticLog).toHaveBeenCalledWith({
@@ -1572,7 +1498,6 @@ describe('増分 8D: 自動保存の間隔・世代数はアプリ側の設定�
     await saveTimes(1);
     expect(applied).toBe(12);
     expect(generations()).toBe(12);
-    // 読めた後は、保存のたびに読み直さない。
     const reads = vi.mocked(deps.readAppPrefs).mock.calls.length;
     await saveTimes(1);
     expect(deps.readAppPrefs).toHaveBeenCalledTimes(reads);
