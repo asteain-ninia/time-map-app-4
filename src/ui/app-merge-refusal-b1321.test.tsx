@@ -72,6 +72,32 @@ describe('B1321 結合が断られたあと、選択を入れ直す', () => {
     expect(screen.getByTestId('merge-parent-none')).toBeChecked();
     expect(screen.getByTestId('merge-property-inherit')).toBeChecked();
   });
+  it('B1334 新規上位領域の種別と所属先を保持し、所属先が新しい結合対象になれば選び直す', async () => {
+    const app = await setup();
+    await names(app);
+    await typeInto(app, 'merge-parent-create-kind', '連邦');
+    await app.click('merge-create-terminal-under');
+    await app.click('merge-create-terminal-pick-item-D');
+    await refuse(app);
+    await app.click('merge-confirm');
+    expectNames();
+    expect(screen.getByTestId('merge-parent-create-kind')).toHaveValue('連邦');
+    expect(screen.getByTestId('merge-create-terminal-under')).toBeChecked();
+    expect(screen.getByTestId('merge-create-terminal-pick-item-D')).toHaveAttribute('aria-selected', 'true');
+    await refuse(app);
+    await marks(app, ['D','E']);
+    await app.click('merge-confirm');
+    expectNames();
+    expect(screen.getByTestId('merge-parent-create-kind')).toHaveValue('連邦');
+    expect(screen.getByTestId('merge-create-terminal-pick-item-D')).toBeDisabled();
+    expect(screen.getByTestId('merge-options-refusal')).toBeVisible();
+    expect(screen.getByTestId('merge-options-confirm')).toBeDisabled();
+    await app.click('merge-create-terminal-top');
+    expect(screen.getByTestId('merge-options-confirm')).not.toBeDisabled();
+    expect(app.has('merge-options-refusal')).toBe(false);
+    await app.click('merge-options-confirm');
+    expect(app.has('merge-options-dialog')).toBe(false);
+  });
   it('継承する対象を外したときは継承元だけを取り直し、新しい親の名前は消さない', async () => {
     const app = await setup();
     await app.click('merge-parent-create');

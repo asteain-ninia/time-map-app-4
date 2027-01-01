@@ -27,10 +27,13 @@ import {
   type PropertyDecision,
 } from '../../domain/merge/index';
 import type { FeatureId } from '../../domain/ids';
+import { featureDisplayName } from '../../domain/feature';
 import type { TimePoint } from '../../domain/time/time-point';
 
 import type { DirectDomainPreview } from '../../domain/affiliation/preview';
 import { AbsenceCrossingChoice, type AbsenceCrossingChoiceProps } from '../reparent/AbsenceCrossingChoice';
+import { CreateParentFields } from '../reparent/CreateParentFields';
+import { ParentTreePicker } from '../reparent/ParentTreePicker';
 import {
   DirectDomainNameField,
   directDomainNameOverrideOf,
@@ -48,7 +51,7 @@ import { TOOL_ID } from '../shell/tools';
 import { formatThisTime, monthDayLabel } from '../timeline/time-display';
 
 import { MERGE_OPTIONS_STRINGS } from './strings';
-import type { MergeCarriedChoice } from './useMergeTool';
+import type { MergeCarriedChoice, MergeParentTree } from './useMergeTool';
 
 const PARENT_CHOICE = {
   None: 'none',
@@ -73,6 +76,7 @@ export interface MergeOptionsDialogProps {
    * 選ぶと「確定するとこの年から存在する」と予告する。
    */
   readonly parentCandidates: readonly MergeParentCandidate[];
+  readonly parentTree: MergeParentTree;
   /** プロパティを引き継ぐ地物の候補。初めは最初のものを選んでおく。 */
   readonly propertyCandidates: readonly MergeCandidate[];
   /** 名前から、新しいプロパティを作る。色などは呼び手が決める。 */
@@ -119,7 +123,7 @@ export interface MergeOptionsDialogProps {
 
 /**
  * ダイアログを開いたときの選択。持ち越した選択が、いまの候補に無い地物を指していたら、初期値に
- * 戻す。
+ * 戻す。新規作成の所属先は、使えなくなった理由を出して選び直せるように保持する。
  */
 function initialChoicesOf(
   carried: MergeCarriedChoice | null,
@@ -129,12 +133,17 @@ function initialChoicesOf(
   readonly parentChoice: ParentChoice;
   readonly existingParentId: FeatureId | null;
   readonly newParentName: string;
+  readonly newParentKind: string;
+  readonly terminalTop: boolean;
+  readonly terminalParentId: FeatureId | null;
   readonly propertyChoice: PropertyChoice;
   readonly inheritSourceId: FeatureId | null;
   readonly newPropertyName: string;
 } {
   const parent = carried?.parentDecision;
   const property = carried?.propertyDecision;
+  const terminalParentId = parent?.kind === PARENT_DECISION.Create && parent.above.kind === PARENT_DECISION.Existing
+    ? parent.above.parentId : null;
   const parentId =
     parent?.kind === PARENT_DECISION.Existing && parentCandidates.some((c) => c.featureId === parent.parentId)
       ? parent.parentId
@@ -152,6 +161,9 @@ function initialChoicesOf(
           : PARENT_CHOICE.None,
     existingParentId: parentId ?? parentCandidates[0]?.featureId ?? null,
     newParentName: parent?.kind === PARENT_DECISION.Create ? parent.spec.name : '',
+    newParentKind: parent?.kind === PARENT_DECISION.Create ? parent.spec.kindLabel ?? '' : '',
+    terminalTop: terminalParentId === null,
+    terminalParentId,
     propertyChoice: property?.kind === PROPERTY_DECISION.New ? PROPERTY_CHOICE.New : PROPERTY_CHOICE.Inherit,
     inheritSourceId: sourceId ?? propertyCandidates[0]?.featureId ?? null,
     newPropertyName: property?.kind === PROPERTY_DECISION.New ? property.properties.attributes.name : '',
@@ -169,13 +181,21 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const [parentChoice, setParentChoice] = useState<ParentChoice>(initial.parentChoice);
   const [existingParentId, setExistingParentId] = useState<FeatureId | null>(initial.existingParentId);
   const [newParentName, setNewParentName] = useState<string>(initial.newParentName);
+  const [newParentKind, setNewParentKind] = useState(initial.newParentKind);
+  const [terminalTop, setTerminalTop] = useState(initial.terminalTop);
+  const [terminalParentId, setTerminalParentId] = useState<FeatureId | null>(initial.terminalParentId);
 
   const [propertyChoice, setPropertyChoice] = useState<PropertyChoice>(initial.propertyChoice);
   const [inheritSourceId, setInheritSourceId] = useState<FeatureId | null>(initial.inheritSourceId);
   const [newPropertyName, setNewPropertyName] = useState<string>(initial.newPropertyName);
 
   const thisTime = formatThisTime(props.at);
-  const refusal = props.refusal;
+  const terminalRefusal = parentChoice === PARENT_CHOICE.Create && !terminalTop && terminalParentId !== null
+    ? props.parentTree.eligibility(terminalParentId) : null;
+  const terminalFeature = props.parentTree.features.find(f => f.id === terminalParentId);
+  const refusal = props.refusal ?? (terminalRefusal === null ? undefined : REPARENT_STRINGS.previewIneligible(
+    terminalFeature === undefined ? '' : featureDisplayName(terminalFeature), terminalRefusal,
+  ));
   const inheritedLines = props.inheritedLines ?? [];
   const laterAnchorLines = props.laterAnchorLines ?? [];
   // 消える地物が合体した年で終わることを示す文。下の 2 つの欄のうち、後ろに出るほうに 1 度だけ
@@ -200,15 +220,17 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
     switch (parentChoice) {
       case PARENT_CHOICE.Existing:
         return existingParentId !== null ? parentExisting(existingParentId) : parentNone;
-      case PARENT_CHOICE.Create:
-        return parentCreateWithTerminal(
-          { name: newParentName },
-          { kind: CREATE_TERMINAL.NewTop },
-        );
+      case PARENT_CHOICE.Create: {
+        const kindLabel = newParentKind.trim();
+        const spec = kindLabel === '' ? { name: newParentName } : { name: newParentName, kindLabel };
+        if (terminalTop) return parentCreateWithTerminal(spec, { kind: CREATE_TERMINAL.NewTop });
+        if (terminalParentId === null) return parentNone;
+        return parentCreateWithTerminal(spec, { kind: CREATE_TERMINAL.ExistingTop, topId: terminalParentId });
+      }
       case PARENT_CHOICE.None:
         return parentNone;
     }
-  }, [parentChoice, existingParentId, newParentName]);
+  }, [parentChoice, existingParentId, newParentName, newParentKind, terminalTop, terminalParentId]);
 
   const propertyDecision = useMemo<PropertyDecision | null>(() => {
     if (propertyChoice === PROPERTY_CHOICE.New) {
@@ -222,19 +244,16 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   const canConfirm = useMemo<boolean>(() => {
     if (refusal !== undefined) return false;
     if (parentChoice === PARENT_CHOICE.Existing && existingParentId === null) return false;
-    if (parentChoice === PARENT_CHOICE.Create && newParentName.trim() === '') return false;
+    if (parentChoice === PARENT_CHOICE.Create && (newParentName.trim() === '' || (!terminalTop && terminalParentId === null))) return false;
     if (propertyDecision === null) return false;
     return true;
-  }, [refusal, parentChoice, existingParentId, newParentName, propertyDecision]);
-
-  const absenceNotice =
-    refusal === undefined && parentChoice === PARENT_CHOICE.Existing && existingParentId !== null
-      ? (props.parentAbsenceNotice?.(existingParentId) ?? null)
-      : null;
+  }, [refusal, parentChoice, existingParentId, newParentName, terminalTop, terminalParentId, propertyDecision]);
 
   // 上位領域をたどる計算なので、結果地物を得る地物が変わったときだけやり直す。新しい上位領域の
   // 名前を入力するたびには行わない。
   const gainingParentId = mergeGainingParentId(parentDecision);
+  const absenceNotice = refusal === undefined && gainingParentId !== undefined
+    ? (props.parentAbsenceNotice?.(gainingParentId) ?? null) : null;
   const emptiedNotice = props.emptiedNotice;
   const emptiedLines = useMemo<readonly string[]>(
     () => (refusal === undefined ? (emptiedNotice?.(gainingParentId) ?? []) : []),
@@ -243,8 +262,8 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
 
   /** 選んだ上位領域がその年に存在しない集約地物なら、その候補。 */
   const absentParent =
-    refusal === undefined && parentChoice === PARENT_CHOICE.Existing
-      ? (parentCandidates.find((c) => c.absent && c.featureId === existingParentId) ?? null)
+    refusal === undefined && gainingParentId !== undefined
+      ? (parentCandidates.find((c) => c.absent && c.featureId === gainingParentId) ?? null)
       : null;
 
   const directDomainPreviewOf = props.directDomainPreview;
@@ -262,13 +281,13 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
   );
 
   useHistoryToolInput(props.historyStore, () => {
-    const changed = newParentName !== initial.newParentName || newPropertyName !== initial.newPropertyName ||
+    const changed = newParentName !== initial.newParentName || newParentKind !== initial.newParentKind || newPropertyName !== initial.newPropertyName ||
       directDomainInput.modified;
     if (!changed || props.historyTargets === undefined) return null;
     return {
       tool: TOOL_ID.EditMerge, targets: props.historyTargets,
-      revision: JSON.stringify([newParentName, newPropertyName, directDomainInput.revision, parentDecision, propertyChoice, inheritSourceId]),
-      held: DRAFT_DISCARD_STRINGS.held(DRAFT_DISCARD_STRINGS.historyMerge, true, newPropertyName || newParentName || directDomainName),
+      revision: JSON.stringify([newParentName, newParentKind, terminalTop, terminalParentId, newPropertyName, directDomainInput.revision, parentDecision, propertyChoice, inheritSourceId]),
+      held: DRAFT_DISCARD_STRINGS.held(DRAFT_DISCARD_STRINGS.historyMerge, true, newPropertyName || newParentName || newParentKind || directDomainName),
     };
   });
 
@@ -350,16 +369,6 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
               )}
             </select>
           )}
-          {absentParent !== null && (
-            <p className="merge-options-dialog__hint" data-testid="merge-parent-absent-notice">
-              {REPARENT_STRINGS.previewAbsentDestination(absentParent.displayName, thisTime)}
-            </p>
-          )}
-          {parentChoice === PARENT_CHOICE.Existing && absenceNotice !== null && (
-            <p className="merge-options-dialog__hint" data-testid="merge-parent-absence-notice">
-              {absenceNotice}
-            </p>
-          )}
 
           <label className="merge-options-dialog__choice">
             <input
@@ -372,16 +381,37 @@ export function MergeOptionsDialog(props: MergeOptionsDialogProps): JSX.Element 
             {MERGE_OPTIONS_STRINGS.parentCreate}
           </label>
           {parentChoice === PARENT_CHOICE.Create && (
-            <input
-              type="text"
-              className="merge-options-dialog__text"
-              data-testid="merge-parent-create-name"
-              aria-label={MERGE_OPTIONS_STRINGS.parentCreateNameLabel}
-              placeholder={MERGE_OPTIONS_STRINGS.parentCreateNameLabel}
-              value={newParentName}
-              onChange={(e) => setNewParentName(e.target.value)}
+            <CreateParentFields
+              prefix="merge"
+              name={newParentName}
+              kindLabel={newParentKind}
+              top={terminalTop}
+              onNameChange={setNewParentName}
+              onKindChange={setNewParentKind}
+              onTopChange={setTerminalTop}
+              picker={
+                <ParentTreePicker
+                  {...props.parentTree}
+                  thisTime={thisTime}
+                  value={terminalParentId}
+                  onChange={setTerminalParentId}
+                  testIdPrefix="merge-create-terminal-pick"
+                  label={REPARENT_STRINGS.parentExistingPickLabel}
+                />
+              }
             />
           )}
+          {absentParent !== null && (
+            <p className="merge-options-dialog__hint" data-testid="merge-parent-absent-notice">
+              {REPARENT_STRINGS.previewAbsentDestination(absentParent.displayName, thisTime)}
+            </p>
+          )}
+          {absenceNotice !== null && (
+            <p className="merge-options-dialog__hint" data-testid="merge-parent-absence-notice">
+              {absenceNotice}
+            </p>
+          )}
+
           {directDomain !== null && (
             <p className="merge-options-dialog__hint" data-testid="merge-direct-domain-notice">
               {directDomainPreviewLine(directDomain, directDomainName, thisTime)}

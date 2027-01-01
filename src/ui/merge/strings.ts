@@ -43,7 +43,6 @@ export const MERGE_OPTIONS_STRINGS = {
   /** その年に存在しない集約地物の選択肢。名前の後ろに、所属変更の候補と同じ添え書きを付ける。 */
   parentExistingAbsentOption: (name: string, thisTime: string): string =>
     `${name}（${REPARENT_STRINGS.absentDestinationNote(thisTime)}）`,
-  parentCreateNameLabel: '新規上位領域の名称',
 
   /** 途中で存在しなくなって再び存在する結合対象の、再び存在する年からの扱いの選択。 */
   absenceCrossingHeading: '存在しない期間の後の扱い',

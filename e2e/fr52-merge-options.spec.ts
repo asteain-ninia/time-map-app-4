@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
 import { test, expect } from '@playwright/test';
+import { REPARENT_STRINGS } from '../src/ui/reparent/strings';
 
 import { commitSquareFace, enterEditMode, launchApp, returnToViewMode, listedFeatureCount, armToolUnselected } from './helpers';
 
@@ -66,6 +67,28 @@ test.describe('FR-52 — 結合の上位領域・属性継承元を選ぶダイ�
 
       // Screenshot the open dialog (the whole point of FR-52).
       await page.screenshot({ path: resolve(shotDir, 'fr52-merge-options.png') });
+
+      // B1334: 狭い窓でも所属変更と同じ欄が出て、結合対象は新規上位領域の所属先にできない。
+      await page.setViewportSize({ width: 800, height: 600 });
+      await page.getByTestId('merge-parent-create').click();
+      const parentName = page.getByTestId('merge-parent-create-name');
+      const parentKind = page.getByTestId('merge-parent-create-kind');
+      await expect(parentName).toHaveAccessibleName(REPARENT_STRINGS.parentCreateNameLabel);
+      await expect(parentKind).toHaveAccessibleName(REPARENT_STRINGS.parentCreateKindLabel);
+      await expect(parentKind).toHaveValue('');
+      await expect(page.getByTestId('merge-create-terminal-top')).toBeChecked();
+      await parentName.fill('連合');
+      await parentKind.fill('州連合');
+      await page.getByTestId('merge-create-terminal-under').click();
+      const choices = page.getByTestId('merge-create-terminal-pick-scroller').getByRole('option');
+      await expect(choices).toHaveCount(2);
+      await expect(choices.nth(0)).toBeDisabled();
+      await expect(choices.nth(1)).toBeDisabled();
+      await expect(page.getByTestId('merge-options-confirm')).toBeDisabled();
+      await page.getByTestId('merge-create-terminal-top').click();
+      await expect(page.getByTestId('merge-options-confirm')).toBeEnabled();
+      // 従来の最上位結合も引き続き確定できる。
+      await page.getByTestId('merge-parent-none').click();
 
       // --- 5. Choose 新規プロパティ入力 + type a name (the propertyNew variant). ---
       await page.getByTestId('merge-property-new').click();
