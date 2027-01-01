@@ -34,7 +34,7 @@ import type { DomainProject, FeatureHistory } from './serialize';
 const CAL = getCalendar('gregorian');
 
 function entry(id: string, year: number, features: readonly Feature[], vertices: readonly Vertex[]) {
-  return { anchor: anchorOf(id, features, vertices), start: timePointYear(year), end: null };
+  return { anchor: anchorOf(id, features, vertices), start: timePointYear(year), end: null, secondary: false };
 }
 
 /**

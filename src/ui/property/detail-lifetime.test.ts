@@ -26,20 +26,20 @@ function subRegionWithOwnSeries(): DomainProject {
       featureId: fid('agg'),
       series: {
         entries: [
-          { anchor: anchorOf('agg-1000', [aggregate('agg')], []), start: timePointYear(1000), end: timePointYear(2000) },
-          { anchor: anchorOf('agg-2000', [aggregate('agg')], []), start: timePointYear(2000), end: null },
+          { anchor: anchorOf('agg-1000', [aggregate('agg')], []), start: timePointYear(1000), end: timePointYear(2000), secondary: false },
+          { anchor: anchorOf('agg-2000', [aggregate('agg')], []), start: timePointYear(2000), end: null, secondary: false },
         ],
       },
     },
     {
       featureId: fid('a'),
       series: {
-        entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: timePointYear(1000), end: timePointYear(2000) }],
+        entries: [{ anchor: anchorOf('a-1000', [a.feature], a.vertices), start: timePointYear(1000), end: timePointYear(2000), secondary: false }],
       },
     },
     {
       featureId: fid('b'),
-      series: { entries: [{ anchor: anchorOf('b-1000', [b.feature], b.vertices), start: timePointYear(1000), end: null }] },
+      series: { entries: [{ anchor: anchorOf('b-1000', [b.feature], b.vertices), start: timePointYear(1000), end: null, secondary: false }] },
     },
   ]);
 }

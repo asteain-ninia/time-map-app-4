@@ -12,6 +12,7 @@ function material(times: readonly TimePoint[]): string {
         start, end: null,
         // 錨の中身が同じときの読み込み時の畳み込みを避ける。
         anchor: anchorOf(`lane-${String(i)}`, [{ ...face.feature, attributes: { ...face.feature.attributes, name: `地物${String(i)}` } }], face.vertices),
+        secondary: false,
       })),
     } }],
   });

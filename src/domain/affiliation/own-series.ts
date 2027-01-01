@@ -11,11 +11,14 @@
 import type { Anchor, AnchorSnapshot } from '../anchor';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import {
-  createAnchorEntry,
   effectiveEnd,
   normalizeSeries,
   resolveAt,
   withUniqueAnchorId,
+  copyAnchorEntry,
+  withEntryAnchor,
+  withEntryEnd,
+  withEntrySnapshot,
   type AnchorEntry,
 } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
@@ -109,11 +112,7 @@ function withoutFeatures(entry: AnchorEntry, drop: ReadonlySet<FeatureId>): Anch
   const before = entry.anchor.snapshot;
   const features = before.features.filter((f) => !drop.has(f.id));
   if (features.length === before.features.length) return entry;
-  return {
-    anchor: createAnchor(entry.anchor.id, createAnchorSnapshot(features, pruneVertexStore(before.vertices, features))),
-    start: entry.start,
-    end: entry.end,
-  };
+  return withEntrySnapshot(entry, createAnchorSnapshot(features, pruneVertexStore(before.vertices, features)));
 }
 
 /**
@@ -256,7 +255,8 @@ export function mergeRecordsIntoOwnSeries(
         const list = additions.get(targetIndex) ?? [];
         for (const piece of pieces) {
           list.push(
-            createAnchorEntry(
+            copyAnchorEntry(
+              entry,
               createAnchor(deriveAnchorId(f.id, piece.start), createAnchorSnapshot([f], store)),
               piece.start,
               piece.end,
@@ -304,7 +304,7 @@ export function mergeRecordsIntoOwnSeries(
     for (const e of extra) {
       const anchor = withUniqueAnchorId(merged, e.anchor);
       addedAnchors.add(anchor);
-      merged.push(createAnchorEntry(anchor, e.start, e.end));
+      merged.push(withEntryAnchor(e, anchor));
     }
     return { featureId: h.featureId, series: normalizeSeries(merged, calendar) };
   });
@@ -421,7 +421,7 @@ export function collapseRecords(
         sameSnapshotContent(prev.anchor.snapshot, e.anchor.snapshot) &&
         joinable?.(prev, e) !== false
       ) {
-        kept[kept.length - 1] = { anchor: prev.anchor, start: prev.start, end: e.end };
+        kept[kept.length - 1] = withEntryEnd(prev, e.end);
         changed = true;
         continue;
       }

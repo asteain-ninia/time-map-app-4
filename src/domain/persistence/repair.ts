@@ -7,6 +7,8 @@ import {
   normalizeSeries,
   resolveAt,
   withUniqueAnchorId,
+  copyAnchorEntry,
+  withEntrySnapshot,
   type AnchorEntry,
 } from '../anchor-series';
 import { deriveAnchorId } from '../anchor-id';
@@ -242,14 +244,7 @@ function dropFeatures(project: DomainProject, ids: readonly FeatureId[]): Domain
             kept.length === before.features.length
               ? before.vertices
               : pruneVertexStore(before.vertices, kept);
-          return {
-            anchor: {
-              id: e.anchor.id,
-              snapshot: { features: scrubReferences(kept, drop), vertices },
-            },
-            start: e.start,
-            end: e.end,
-          };
+          return withEntrySnapshot(e, { features: scrubReferences(kept, drop), vertices });
         }),
       },
     }));
@@ -487,11 +482,7 @@ function reconcileVertexCoordinates(project: DomainProject, calendar: Calendar):
                 [...history.series.entries, ...out],
                 createAnchor(deriveAnchorId(history.featureId, piece.time), snapshot),
               );
-        out.push({
-          anchor,
-          start: i === 0 ? entry.start : piece.time,
-          end: next === undefined ? entry.end : next.time,
-        });
+        out.push(copyAnchorEntry(entry, anchor, i === 0 ? entry.start : piece.time, next === undefined ? entry.end : next.time));
       });
     }
     if (!touched) return history;

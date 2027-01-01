@@ -15,13 +15,15 @@
 import { pointIconOf, pointSizeOf } from '../point-appearance';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
 import {
-  createAnchorEntry,
   effectiveEnd,
   hasGapAfter,
   normalizeSeries,
   resolveAt,
   withEntrySnapshot,
   withUniqueAnchorId,
+  copyAnchorEntry,
+  withEntryEnd,
+  withEntryStart,
   type AnchorEntry,
   type AnchorSeries,
   type RejectReason,
@@ -481,7 +483,7 @@ function continueDirectDomainsWithParent(
       if (next !== null && compare(next, end, calendar) <= 0) return entry;
       changed = true;
       const reachesNext = next !== null && (on.end === null || compare(next, on.end, calendar) <= 0);
-      return createAnchorEntry(entry.anchor, entry.start, reachesNext ? null : on.end);
+      return withEntryEnd(entry, reachesNext ? null : on.end);
     });
     return changed ? { featureId: h.featureId, series: { entries } } : h;
   });
@@ -534,10 +536,10 @@ function continueDirectDomainsBeforeParent(
       // 直轄領の元の開始までつながるなら、元の歴史の錨の番号を保って開始だけ動かす。
       if (original >= 0 && period.end !== null && compare(period.end, entries[original]!.start, calendar) === 0) {
         const entry = entries[original]!;
-        entries[original] = createAnchorEntry(entry.anchor, period.start, entry.end);
+        entries[original] = withEntryStart(entry, period.start);
       } else {
         const anchor = withUniqueAnchorId(entries, createAnchor(deriveAnchorId(own.featureId, period.start), source.entry.anchor.snapshot));
-        entries.push(createAnchorEntry(anchor, period.start, period.end));
+        entries.push(copyAnchorEntry(source.entry, anchor, period.start, period.end));
       }
     }
     const updated = { featureId: own.featureId, series: normalizeSeries(entries, calendar) };

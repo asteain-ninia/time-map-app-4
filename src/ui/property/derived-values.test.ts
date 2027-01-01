@@ -18,7 +18,7 @@ function source(): DetailValuesSource {
   const a = leafTile('a', 0, 0, 10, 10, 'agg');
   const series = (id: string, anchor: ReturnType<typeof anchorOf>) => ({
     featureId: fid(id),
-    series: { entries: [{ anchor, start: YEAR, end: null }] },
+    series: { entries: [{ anchor, start: YEAR, end: null, secondary: false }] },
   });
   return {
     domain: projectOf([

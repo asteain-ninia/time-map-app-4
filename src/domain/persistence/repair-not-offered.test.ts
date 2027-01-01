@@ -27,6 +27,7 @@ describe('提示されていない修復方法', () => {
                 anchor: anchorOf('orphan-1000', [child.feature], child.vertices),
                 start: timePointYear(1000),
                 end: null,
+                secondary: false,
               },
             ],
           },

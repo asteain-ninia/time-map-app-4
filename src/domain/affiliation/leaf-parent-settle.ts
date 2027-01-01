@@ -21,8 +21,8 @@
 // - 形を求められないか、面積を保てない。
 // - 上位領域を指すのが直轄領だけ。直轄領は土地の残りなので、下位領域の無い年には成り立たない。
 
-import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, type AnchorEntry } from '../anchor-series';
+import { createAnchorSnapshot } from '../anchor';
+import { effectiveEnd, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import {
   featureDisplayName,
   isDirectDomainLeaf,
@@ -233,11 +233,7 @@ function promoteParentWithin(
     if (self === undefined || !insideAny(entry.start, kept, calendar)) return entry;
     changed = true;
     const features = entry.anchor.snapshot.features.map((f) => (f.id === parentId ? toShapelessAggregate(self) : f));
-    return {
-      anchor: createAnchor(entry.anchor.id, createAnchorSnapshot(features, pruneVertexStore(entry.anchor.snapshot.vertices, features))),
-      start: entry.start,
-      end: entry.end,
-    };
+    return withEntrySnapshot(entry, createAnchorSnapshot(features, pruneVertexStore(entry.anchor.snapshot.vertices, features)));
   });
   if (!changed) return histories;
   return histories.map((h, i) => (i === index ? { featureId: parentId, series: { entries } } : h));

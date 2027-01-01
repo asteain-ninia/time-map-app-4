@@ -68,9 +68,9 @@ describe('修復の板: 上位領域にかかわる行', () => {
       directDomain: true,
     });
     const project = projectOf([
-      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('anchor-P', [aggregate('P')], []), start: timePointYear(1500), end: null }] } },
-      { featureId: fid('C'), series: { entries: [{ anchor: anchorOf('anchor-C', [c.feature], c.vertices), start: timePointYear(1500), end: null }] } },
-      { featureId: fid('D'), series: { entries: [{ anchor: anchorOf('anchor-D', [dd], d.vertices), start: timePointYear(1000), end: timePointYear(1400) }] } },
+      { featureId: fid('P'), series: { entries: [{ anchor: anchorOf('anchor-P', [aggregate('P')], []), start: timePointYear(1500), end: null, secondary: false }] } },
+      { featureId: fid('C'), series: { entries: [{ anchor: anchorOf('anchor-C', [c.feature], c.vertices), start: timePointYear(1500), end: null, secondary: false }] } },
+      { featureId: fid('D'), series: { entries: [{ anchor: anchorOf('anchor-D', [dd], d.vertices), start: timePointYear(1000), end: timePointYear(1400), secondary: false }] } },
     ]);
     const rows = buildRepairRows(checkConsistency(project, CAL), { project, calendar: CAL });
     expect(rows.map((r) => r.inconsistency.detail)).toEqual([NEVER_EXISTS_DETAIL.DirectDomain]);

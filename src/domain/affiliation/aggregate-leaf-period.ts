@@ -21,7 +21,7 @@
 // 新しい id は呼び手が {@link leafPeriodMint} で作るので、予告と確定で同じになる。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, normalizeSeries, endTime, type AnchorEntry } from '../anchor-series';
+import { effectiveEnd, normalizeSeries, endTime, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import { applyAutoColors } from '../coloring/style-permission';
 import type { WorldCoordinate } from '../coordinate';
 import {
@@ -305,17 +305,10 @@ export function makeAggregateLeafPeriod(
     replaced = true;
     const leaf: Feature = createLeafFeature(self.id, self.attributes, self.color, built.shape, commonOptionalOf(self));
     const vertices = createVertexStore([...entry.anchor.snapshot.vertices.byId.values(), ...built.vertices]);
-    return {
-      anchor: createAnchor(
-        entry.anchor.id,
-        createAnchorSnapshot(
-          entry.anchor.snapshot.features.map((f) => (f.id === aggId ? leaf : f)),
-          vertices,
-        ),
-      ),
-      start: entry.start,
-      end: entry.end,
-    };
+    return withEntrySnapshot(
+      entry,
+      createAnchorSnapshot(entry.anchor.snapshot.features.map((f) => (f.id === aggId ? leaf : f)), vertices),
+    );
   });
   if (!replaced) return unresolved;
   const updated: FeatureHistory = { featureId: aggId, series: normalizeSeries(entries, calendar) };

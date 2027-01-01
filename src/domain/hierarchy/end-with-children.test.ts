@@ -518,8 +518,8 @@ describe('歴史の錨の編集で、印は元の終わりの境にだけ残る'
     };
     for (const tile of [leafTile('P', 0, 0, 10, 10, 'N'), domainTile('P', 'N')]) {
       const mixed: FeatureHistory = { featureId: fid(owner), series: { entries: [
-        { anchor: anchorOf(...shapes(4, tile.feature, tile.vertices)), start: y(1000), end: null },
-        { anchor: anchorOf(...shapes(4.5, tile.feature, tile.vertices)), start: y(1600), end: null },
+        { anchor: anchorOf(...shapes(4, tile.feature, tile.vertices)), start: y(1000), end: null, secondary: false },
+        { anchor: anchorOf(...shapes(4.5, tile.feature, tile.vertices)), start: y(1600), end: null, secondary: false },
       ] } };
       const histories = [agg('N', { year: 1000, end: 1500, marked: true }, { year: 1700 }), mixed];
       const lifted = liftRecordsToOwnSeries(histories, calendar).histories;
@@ -569,7 +569,7 @@ describe('歴史の錨の編集で、印は元の終わりの境にだけ残る'
 
   it('長い系列の早道も、並べ直した答えと同じ（印のある終わりちょうどに錨を足す・途中に足す）', () => {
     const entries = Array.from({ length: 200 }, (_, i): AnchorEntry => ({
-      anchor: anchorOf(`x${String(i)}`, [aggregate('N')], []), start: y(i * 100), end: endMarked(y(i * 100 + 50), true),
+      anchor: anchorOf(`x${String(i)}`, [aggregate('N')], []), start: y(i * 100), end: endMarked(y(i * 100 + 50), true), secondary: false,
     }));
     for (const year of [5020, 5050, 5070, 5100]) {
       const out = applyPastEdit({ entries: [...entries] }, y(year), () => anchor, calendar);

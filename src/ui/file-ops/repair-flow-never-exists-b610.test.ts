@@ -42,6 +42,7 @@ function history(owner: string, spans: readonly Span[]): FeatureHistory {
         anchor: anchorOf(`anchor-${owner}-${String(i)}`, [feature], vertices),
         start: timePointYear(start),
         end: end === null ? null : timePointYear(end),
+        secondary: false,
       })),
     },
   };

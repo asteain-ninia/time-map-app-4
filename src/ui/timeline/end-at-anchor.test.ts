@@ -19,7 +19,7 @@ const calendar = getCalendar('gregorian');
 const tile = leafTile('a', 0, 0, 10, 10);
 
 function entry(id: string, start: TimePoint, end: TimePoint | null): AnchorEntry {
-  return { anchor: anchorOf(id, [tile.feature], tile.vertices), start, end };
+  return { anchor: anchorOf(id, [tile.feature], tile.vertices), start, end, secondary: false };
 }
 
 /** 「1100年〜1200年2月1日」「1200年6月1日〜」「1300年〜」（後ろの 2 本は続いている）。 */

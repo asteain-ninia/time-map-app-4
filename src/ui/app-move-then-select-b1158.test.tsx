@@ -30,7 +30,7 @@ function world(): DomainProject {
     featureId: fid(owner),
     series: {
       entries: rows.map(([start, name], i) => ({
-        anchor: anchorOf(`anchor-${owner}-${String(i)}`, [withName(tile.feature, name)], tile.vertices), start, end: null,
+        anchor: anchorOf(`anchor-${owner}-${String(i)}`, [withName(tile.feature, name)], tile.vertices), start, end: null, secondary: false,
       })),
     },
   });

@@ -642,18 +642,18 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     const sibling = leafTile('sibling', 10, 0, 10, 10, 'parent');
     const childHistory = {
       featureId: fid('child'), series: { entries: [{
-        anchor: anchorOf('old-child', [child.feature], child.vertices), start: zero, end: dropParent ? null : end,
+        anchor: anchorOf('old-child', [child.feature], child.vertices), start: zero, end: dropParent ? null : end, secondary: false,
       }] },
     };
     const parentHistory = {
       featureId: fid('parent'), series: { entries: [{
         anchor: anchorOf('old-parent', [aggregate('parent')], []),
-        start: zero, end: dropParent ? end : null,
+        start: zero, end: dropParent ? end : null, secondary: false,
       }] },
     };
     const root: DomainRoot = projectOf([parentHistory, childHistory, ...(dropParent ? [] : [{
       featureId: fid('sibling'), series: { entries: [{
-        anchor: anchorOf('old-sibling', [sibling.feature], sibling.vertices), start: zero, end: null,
+        anchor: anchorOf('old-sibling', [sibling.feature], sibling.vertices), start: zero, end: null, secondary: false,
       }] },
     }])]);
     const target = fid(dropParent ? 'parent' : 'child');
@@ -719,19 +719,19 @@ describe('createDeleteFeatureCommandForRoot (bughunt2 — U31 全錨削除 over 
     const root: DomainRoot = projectOf([
       {
         featureId: fid('P'),
-        series: { entries: [{ anchor: anchorOf('anchor-P', [aggregate('P')], []), start: at, end: null }] },
+        series: { entries: [{ anchor: anchorOf('anchor-P', [aggregate('P')], []), start: at, end: null, secondary: false }] },
       },
       {
         featureId: fid('b'),
-        series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: at, end: null }] },
+        series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: at, end: null, secondary: false }] },
       },
       {
         featureId: fid('Q'),
-        series: { entries: [{ anchor: anchorOf('anchor-Q', [aggregate('Q')], []), start: at, end: null }] },
+        series: { entries: [{ anchor: anchorOf('anchor-Q', [aggregate('Q')], []), start: at, end: null, secondary: false }] },
       },
       {
         featureId: fid('a'),
-        series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: at, end: null }] },
+        series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: at, end: null, secondary: false }] },
       },
     ]);
 

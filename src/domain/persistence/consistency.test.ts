@@ -94,6 +94,7 @@ function withDocumentedFeatures(project: DomainProject, document: string): Domai
           },
           start: e.start,
           end: e.end,
+          secondary: false,
         })),
       },
     })),

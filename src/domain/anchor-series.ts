@@ -16,14 +16,20 @@ import { compare, compareNormalized, normalize, type Normalized } from './time/n
 import { validate as validateTimePoint, type TimeValidationError } from './time/validate';
 
 /**
- * 年表の上の歴史の錨 1 つ。`end` が `null` なら、終わりは決まっていない。
+ * 年表の上の錨 1 つ。`end` が `null` なら、終わりは決まっていない。
  *
  * 実際に効く区間は、次の錨の開始にもよるので、ここには持たない（{@link effectiveEnd}）。
+ *
+ * `secondary` は二次錨（隣との境を 1 本に保つためにアプリが足した錨）の印で、偽なら歴史の錨。
+ * 印は「その地物のその年の記録」の性質なので、錨や開始の値ではなく、ここに持つ。中身から推測
+ * しない。記録を写す所は、元の記録から {@link copyAnchorEntry} か `withEntry…` で作り、印を運ぶ。
+ * 印を替えるのは {@link withEntrySecondary} だけ。
  */
 export interface AnchorEntry {
   readonly anchor: Anchor;
   readonly start: TimePoint;
   readonly end: AnchorEnd | null;
+  readonly secondary: boolean;
 }
 
 /**
@@ -65,32 +71,53 @@ export interface AnchorSeries {
   readonly entries: readonly AnchorEntry[];
 }
 
-/** `end` を省くと、終わりの無い錨になる。 */
+/**
+ * 新しい歴史の錨を作る。`end` を省くと、終わりの無い錨になる。
+ *
+ * 元の記録がある所（分ける・切る・つなぐ・戻す・移す）では使わない。二次錨の印が落ちる。
+ * {@link copyAnchorEntry} か `withEntry…` を使う。本体で呼んでよい所は、
+ * `scripts/test-lesson-rules.mjs` の `NEW_HISTORY_ANCHOR_FILES` に理由つきで並べる。
+ */
 export function createAnchorEntry(
   anchor: Anchor,
   start: TimePoint,
   end: AnchorEnd | null = null,
 ): AnchorEntry {
-  return { anchor, start, end };
+  return { anchor, start, end, secondary: false };
+}
+
+/** `source` の写し。錨・開始・終わりを替え、ほかの欄（二次錨の印）は `source` のまま運ぶ。 */
+export function copyAnchorEntry(
+  source: AnchorEntry,
+  anchor: Anchor,
+  start: TimePoint,
+  end: AnchorEnd | null,
+): AnchorEntry {
+  return { ...source, anchor, start, end };
 }
 
 export function withEntryStart(entry: AnchorEntry, start: TimePoint): AnchorEntry {
-  return { anchor: entry.anchor, start, end: entry.end };
+  return { ...entry, start };
 }
 
 export function withEntryEnd(entry: AnchorEntry, end: AnchorEnd | null): AnchorEntry {
-  return { anchor: entry.anchor, start: entry.start, end };
+  return { ...entry, end };
+}
+
+export function withEntryAnchor(entry: AnchorEntry, anchor: Anchor): AnchorEntry {
+  return { ...entry, anchor };
 }
 
 export function withEntrySnapshot(
   entry: AnchorEntry,
   snapshot: AnchorSnapshot,
 ): AnchorEntry {
-  return {
-    anchor: { id: entry.anchor.id, snapshot },
-    start: entry.start,
-    end: entry.end,
-  };
+  return { ...entry, anchor: { id: entry.anchor.id, snapshot } };
+}
+
+/** 二次錨の印を `secondary` にした記録。変わらなければ同じ値を返す。 */
+export function withEntrySecondary(entry: AnchorEntry, secondary: boolean): AnchorEntry {
+  return entry.secondary === secondary ? entry : { ...entry, secondary };
 }
 
 /** {@link resolveAt} の結果。存在しない年は `'absent'`。 */
@@ -273,6 +300,7 @@ export function validateSeries(series: AnchorSeries, calendar: Calendar): Valida
  *
  * - 同じ id の錨は、後のものだけを残す。
  * - 同じ開始の錨は、後のものだけを残す。
+ * - 上の 2 つで残す錨の二次錨の印は、落とすほうが歴史の錨なら歴史の錨にする。
  * - 終わりが自分の開始より後でない錨は、落とす。終わりを消すと、終わるはずの地物がずっと
  *   存在することになる。
  * - 終わりが次の開始より後なら、次の開始に縮める。
@@ -286,7 +314,8 @@ export function normalizeSeries(
   // 並べ替えの前に行う。編集した錨は最後に足されるので、後のものが勝つ。
   const byId = new Map<AnchorId, AnchorEntry>();
   for (const entry of entries) {
-    byId.set(entry.anchor.id, entry);
+    const earlier = byId.get(entry.anchor.id);
+    byId.set(entry.anchor.id, earlier === undefined ? entry : replacing(earlier, entry));
   }
   const unique = [...byId.values()];
 
@@ -297,7 +326,7 @@ export function normalizeSeries(
   for (const entry of sorted) {
     const prev = deduped[deduped.length - 1];
     if (prev !== undefined && compare(prev.start, entry.start, calendar) === 0) {
-      deduped[deduped.length - 1] = entry;
+      deduped[deduped.length - 1] = replacing(prev, entry);
     } else {
       deduped.push(entry);
     }
@@ -329,6 +358,15 @@ export function normalizeSeries(
   }
 
   return { entries: result };
+}
+
+/**
+ * 同じ id か同じ開始でぶつかった `dropped` の代わりに残す `kept`。`dropped` が歴史の錨なら、
+ * `kept` も歴史の錨にする。二次錨と読み違えると、より古い年の編集で書き換わるので、迷う所は
+ * 歴史の錨に倒す。
+ */
+function replacing(dropped: AnchorEntry, kept: AnchorEntry): AnchorEntry {
+  return dropped.secondary ? kept : withEntrySecondary(kept, false);
 }
 
 function indexOfAnchor(series: AnchorSeries, id: AnchorId): number {

@@ -43,6 +43,7 @@ function brokenProject(): DomainProject {
             ]),
             start: timePointYear(1000),
             end: null,
+            secondary: false,
           },
         ],
       },
@@ -51,7 +52,7 @@ function brokenProject(): DomainProject {
       featureId: fid('c'),
       series: {
         entries: [
-          { anchor: anchorOf('c-1200', [own], c1200.vertices), start: timePointYear(1200), end: null },
+          { anchor: anchorOf('c-1200', [own], c1200.vertices), start: timePointYear(1200), end: null, secondary: false },
         ],
       },
     },

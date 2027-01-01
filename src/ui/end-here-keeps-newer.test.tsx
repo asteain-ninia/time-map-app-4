@@ -174,7 +174,7 @@ describe('歴史の錨の始まる年ちょうどの［1200年で終了する］
   it('月日つきの歴史の錨は、その月日で終わる', () => {
     const a = leafTile('A', 0, 0, 10, 10);
     const june = timePointYearMonthDay(1200, 6, 1);
-    const entry = (id: string, start: TimePoint) => ({ anchor: anchorOf(id, [a.feature], a.vertices), start, end: null });
+    const entry = (id: string, start: TimePoint) => ({ anchor: anchorOf(id, [a.feature], a.vertices), start, end: null, secondary: false });
     const root = project([{ featureId: fid('A'), series: { entries: [entry('A-1', Y(1000)), entry('A-2', june)] } }]);
     const after = commitInterval(root, buildEndHereIntent(fid('A'), asAnchorId('A-2'), june));
     expect(seriesOf(after, 'A').entries).toEqual([{ ...seriesOf(root, 'A').entries[0], end: june }]);
@@ -260,7 +260,7 @@ describe('終了してからほかの編集を挟んで、終了年を解除す�
       ...ended,
       histories: [...ended.histories, {
         featureId: fid('X'),
-        series: { entries: [{ anchor: anchorOf('anchor-X', [x.feature], x.vertices), start: Y(1120), end: Y(1200) }] },
+        series: { entries: [{ anchor: anchorOf('anchor-X', [x.feature], x.vertices), start: Y(1120), end: Y(1200), secondary: false }] },
       }],
     };
     const started = createLiveIntervalBinding(access(until)).start(buildSetEndIntent(fid('A'), anchorAt(until, 'A', 1000), null));

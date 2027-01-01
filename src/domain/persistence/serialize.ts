@@ -6,6 +6,7 @@ import {
   createAnchorEntry,
   endMarked,
   endsWithChildren,
+  withEntrySecondary,
   type AnchorEntry,
   type AnchorSeries,
 } from '../anchor-series';
@@ -265,6 +266,7 @@ function serializeEntry(entry: AnchorEntry): PersistedAnchorEntry {
     start: serializeTimePoint(entry.start),
     end: entry.end === null ? null : serializeTimePoint(entry.end),
     ...(endsWithChildren(entry.end) ? { endsWithChildren: true as const } : {}),
+    ...(entry.secondary ? { secondary: true as const } : {}),
   };
 }
 
@@ -444,11 +446,13 @@ function deserializeAnchor(anchor: PersistedAnchor): Anchor {
 }
 
 function deserializeEntry(entry: PersistedAnchorEntry): AnchorEntry {
-  return createAnchorEntry(
+  const read = createAnchorEntry(
     deserializeAnchor(entry.anchor),
     toTimePoint(entry.start),
     entry.end === null ? null : endMarked(toTimePoint(entry.end), entry.endsWithChildren === true),
   );
+  // 印の無い記録は歴史の錨。
+  return withEntrySecondary(read, entry.secondary === true);
 }
 
 function deserializeHistory(history: PersistedFeatureHistory): FeatureHistory {
@@ -604,6 +608,7 @@ function entriesEqual(a: AnchorEntry, b: AnchorEntry): boolean {
   if (a.anchor.id !== b.anchor.id) return false;
   if (!timePointsEqual(a.start, b.start)) return false;
   if (!endsEqual(a.end, b.end) || endsWithChildren(a.end) !== endsWithChildren(b.end)) return false;
+  if (a.secondary !== b.secondary) return false;
   return snapshotsEqual(a.anchor.snapshot, b.anchor.snapshot);
 }
 

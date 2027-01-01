@@ -398,6 +398,7 @@ function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
         ),
         start: e.start,
         end: e.end,
+        secondary: false,
       }));
       return replaceSeries({ entries: newEntries });
     }
@@ -424,6 +425,7 @@ function applyCmd(project: DomainProject, cmd: EditCmd): DomainProject {
               ),
               start: e.start,
               end: e.end,
+              secondary: false,
             }
           : e,
       );

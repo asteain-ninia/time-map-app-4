@@ -14,7 +14,7 @@
 // すぐ前の歴史の錨に、次の始まりと同じ年の終わりが書いてあっても、途切れとは数えない。終わりのある
 // 国の中に州を描くと、アプリがその終わりを書くので、利用者が書いたものと見分けられない。
 
-import { normalizeSeries, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { normalizeSeries, withEntryEnd, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { FEATURE_KIND, referencedVertexIds, type Feature } from '../feature';
 import { idToString, type AnchorId, type FeatureId, type VertexId } from '../ids';
 import type { FeatureHistory } from '../persistence/serialize';
@@ -133,7 +133,7 @@ export function absorbRepeatedAnchors(
     const mayAbsorb = onlyWithin === undefined || isWithin(entry.start, onlyWithin.start, onlyWithin.end, calendar);
     if (mayAbsorb && prev !== undefined && key !== undefined && key === prevKey && follows(prev, entry, calendar) && !untouchedRepeat &&
         joinable?.(prev, entry) !== false) {
-      out[out.length - 1] = { anchor: prev.anchor, start: prev.start, end: entry.end };
+      out[out.length - 1] = withEntryEnd(prev, entry.end);
       return;
     }
     out.push(entry);

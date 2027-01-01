@@ -27,6 +27,7 @@ function entry(
     anchor: anchorOf(anchorId ?? `anchor-${id}-${year}`, features, vertices),
     start: y(year),
     end: end === null ? null : y(end),
+    secondary: false,
   };
 }
 

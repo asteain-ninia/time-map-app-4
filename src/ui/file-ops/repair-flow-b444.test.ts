@@ -19,7 +19,7 @@ const shared = a.vertices[0]!.id;
 const lineB = { ...b.feature, vertexIds: [shared, b.vertices[1]!.id] };
 const bBodies = [createVertex(shared, {lon: 1, lat: 0}), b.vertices[1]!];
 const history = (owner: string, name: string, feature: Feature, vertices: readonly Vertex[]): DomainProject['histories'][number] =>
-  ({ featureId: fid(owner), series: { entries: [{ start, end: null, anchor: anchorOf(name,[feature],vertices) }] } });
+  ({ featureId: fid(owner), series: { entries: [{ start, end: null, anchor: anchorOf(name,[feature],vertices), secondary: false }] } });
 
 describe('B444: 再検査で残る不整合の中身', () => {
   it('孤立した系列の写しが消えても同じ共有頂点の座標の食い違いが残れば直す', () => {
@@ -153,7 +153,8 @@ describe('B444: 再検査で残る不整合の中身', () => {
 
   it('重複した歴史の行は置き場・年ごとの行より先に修復し、再照合に届かない', () => {
     const mixed = {featureId:fid('a'),series:{entries:[{start,end:null,
-      anchor:anchorOf('mixed',[a.feature,b.feature],[...a.vertices,...b.vertices])}]}};
+      anchor:anchorOf('mixed',[a.feature,b.feature],[...a.vertices,...b.vertices]),
+      secondary: false}]}};
     const raw:DomainProject=projectOf([mixed,
       history('a','duplicate',a.feature,a.vertices),history('b','own',b.feature,b.vertices),
       history('orphan','copy',a.feature,a.vertices)]);
@@ -175,7 +176,7 @@ describe('B444: 再検査で残る不整合の中身', () => {
   it('置き場の行は写しの数・順序ではなく系列の持ち主で決める', () => {
     const c=lineFeature('c','C');
     const ownerWith = (owner: string, features: readonly Feature[]) => ({
-      featureId:fid(owner),series:{entries:[{start,end:null,anchor:anchorOf(owner,features,[...a.vertices,...b.vertices,...c.vertices])}]},
+      featureId:fid(owner),series:{entries:[{start,end:null,anchor:anchorOf(owner,features,[...a.vertices,...b.vertices,...c.vertices]), secondary: false}]},
     });
     const original=detectRecordsOutsideOwnSeries([ownerWith('a',[a.feature,b.feature,c.feature])])[0]!;
     const remaining=detectRecordsOutsideOwnSeries([ownerWith('a',[a.feature,c.feature])])[0]!;

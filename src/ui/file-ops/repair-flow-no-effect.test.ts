@@ -44,7 +44,7 @@ function lonely(): DomainProject {
   return projectOf([
     {
       featureId: fid('L'),
-      series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L')], []), start: y(1000), end: null }] },
+      series: { entries: [{ anchor: anchorOf('anchor-L', [aggregate('L')], []), start: y(1000), end: null, secondary: false }] },
     },
   ]);
 }
@@ -57,7 +57,7 @@ function danglingCopy(): DomainProject {
   return projectOf([
     {
       featureId: fid('c'),
-      series: { entries: [{ anchor: anchorOf('anchor-c', [c.feature], c.vertices), start: y(1000), end: null }] },
+      series: { entries: [{ anchor: anchorOf('anchor-c', [c.feature], c.vertices), start: y(1000), end: null, secondary: false }] },
     },
     {
       featureId: fid('x'),
@@ -67,6 +67,7 @@ function danglingCopy(): DomainProject {
             anchor: anchorOf('anchor-x', [x.feature, copy.feature], [...x.vertices, ...copy.vertices]),
             start: y(1000),
             end: null,
+            secondary: false,
           },
         ],
       },
@@ -119,8 +120,8 @@ describe('効かない方法を既定にしない（B79）', () => {
         featureId: fid('a'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-a', [a.feature, aggregate('R')], a.vertices), start: y(1000), end: y(1200) },
-            { anchor: anchorOf('anchor-a2', [aggregate('R')], []), start: y(1200), end: null },
+            { anchor: anchorOf('anchor-a', [a.feature, aggregate('R')], a.vertices), start: y(1000), end: y(1200), secondary: false },
+            { anchor: anchorOf('anchor-a2', [aggregate('R')], []), start: y(1200), end: null, secondary: false },
           ],
         },
       },
@@ -135,14 +136,14 @@ describe('効かない方法を既定にしない（B79）', () => {
         featureId: fid('F'),
         series: {
           entries: [
-            { anchor: anchorOf('anchor-F-1200', [aggregate('F')], []), start: y(1200), end: null },
-            { anchor: anchorOf('anchor-F-1400', [aggregate('F')], []), start: y(1400), end: null },
+            { anchor: anchorOf('anchor-F-1200', [aggregate('F')], []), start: y(1200), end: null, secondary: false },
+            { anchor: anchorOf('anchor-F-1400', [aggregate('F')], []), start: y(1400), end: null, secondary: false },
           ],
         },
       },
       {
         featureId: fid('a'),
-        series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1200), end: y(1400) }] },
+        series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1200), end: y(1400), secondary: false }] },
       },
     ]);
     expect(optionIdsOf(old)).toEqual([]);
@@ -176,7 +177,7 @@ describe('出直した板で、いま効かなかった方法を既定にしな�
     ].map((t) => ({
       featureId: t.feature.id,
       series: {
-        entries: [{ anchor: anchorOf(`anchor-${String(t.feature.id)}`, [t.feature], t.vertices), start: y(1000), end: null }],
+        entries: [{ anchor: anchorOf(`anchor-${String(t.feature.id)}`, [t.feature], t.vertices), start: y(1000), end: null, secondary: false }],
       },
     })),
   );

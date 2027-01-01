@@ -30,6 +30,7 @@ function nestedProject(years: readonly number[] = [1000]): readonly FeatureHisto
     ),
     start: timePointYear(year),
     end: null,
+    secondary: false,
   }));
   return [{ featureId: fid('agg'), series: { entries } }];
 }
@@ -114,6 +115,7 @@ describe('materializeOwnSeries — 記録を自分の系列へ起こす', () => 
               anchor: anchorOf('anchor-gone', [a.feature], a.vertices),
               start: timePointYear(1000),
               end: null,
+              secondary: false,
             },
           ],
         },
@@ -144,6 +146,7 @@ describe('materializeOwnSeries — 写し元で居ない年を残す（B160 の�
       anchor: anchorOf(`anchor-agg-${year}`, features, [...a.vertices, ...b.vertices]),
       start: timePointYear(year),
       end: null,
+      secondary: false,
     });
     const histories: readonly FeatureHistory[] = [
       { featureId: fid('agg'), series: { entries: [entry(0, with2), entry(100, onlyB), entry(200, with2), entry(300, onlyB)] } },

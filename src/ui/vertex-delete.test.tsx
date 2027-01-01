@@ -683,8 +683,8 @@ describe('reappearsAfterSliceDelete は、途切れた後に再び現れる記�
         featureId: fid('f'),
         series: {
           entries: [
-            { anchor: anchorOf('f-0', [f.feature], f.vertices), start: timePointYear(0), end: timePointYear(1000) },
-            { anchor: anchorOf('f-1', [f.feature], f.vertices), start: later, end: null },
+            { anchor: anchorOf('f-0', [f.feature], f.vertices), start: timePointYear(0), end: timePointYear(1000), secondary: false },
+            { anchor: anchorOf('f-1', [f.feature], f.vertices), start: later, end: null, secondary: false },
           ],
         },
       },

@@ -10,7 +10,7 @@
 
 import { pointIconOf, pointSizeOf } from '../point-appearance';
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { createAnchorEntry, effectiveEnd, withUniqueAnchorId, type AnchorEntry, type AnchorSeries } from '../anchor-series';
+import { effectiveEnd, withUniqueAnchorId, copyAnchorEntry, type AnchorEntry, type AnchorSeries } from '../anchor-series';
 import { splitSeriesAtTimes } from '../affiliation/series-intervals';
 import { soleDirectDomainAt } from '../hierarchy/sole-direct-domain';
 import { featuresWithDestination } from '../affiliation/candidates';
@@ -176,11 +176,12 @@ function writeOwnItems(
     bodies.filter((v) => !citedBefore.has(v.id)).map((v) => [v.id, v.coordinate]),
   );
   const pieces = followReusedVertices(
-    { entries: [createAnchorEntry(written, entry.start, end)] },
+    { entries: [copyAnchorEntry(entry, written, entry.start, end)] },
     featureId, joined, root.histories, root.snapMarks ?? [], at, calendar,
   ).entries;
   const rest = before.entries.filter((e) => e !== entry);
-  const spliced = pieces.map((piece, i) => createAnchorEntry(
+  const spliced = pieces.map((piece, i) => copyAnchorEntry(
+    piece,
     i === 0 ? createAnchor(entry.anchor.id, piece.anchor.snapshot) : withUniqueAnchorId(rest, piece.anchor),
     piece.start,
     i === pieces.length - 1 ? entry.end : null,
@@ -283,7 +284,8 @@ function withOtherAnchorsKept(
   const rest = before.entries.filter((e) => e !== target);
   const within = after.entries.filter((e) =>
     compare(e.start, target.start, calendar) >= 0 && (until === null || compare(e.start, until, calendar) < 0));
-  const kept = within.map((e, i) => createAnchorEntry(
+  const kept = within.map((e, i) => copyAnchorEntry(
+    e,
     i === 0 ? createAnchor(target.anchor.id, e.anchor.snapshot) : withUniqueAnchorId(rest, e.anchor),
     e.start,
     i === within.length - 1 ? target.end : null,

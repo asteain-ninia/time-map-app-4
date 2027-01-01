@@ -48,6 +48,7 @@ function hist(id: string, specs: readonly Spec[]): FeatureHistory {
         anchor: anchorOf(`anchor-${id}-${String(i)}-${String(s.year)}`, s.features, s.vertices ?? []),
         start: y(s.year),
         end: s.end === undefined ? null : y(s.end),
+        secondary: false,
       })),
     },
   };

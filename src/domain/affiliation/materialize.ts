@@ -5,7 +5,7 @@
 // 読み込みの修復で、この関数を使って直す。
 
 import { createAnchor, createAnchorSnapshot } from '../anchor';
-import { effectiveEnd, endTime, type AnchorEntry } from '../anchor-series';
+import { effectiveEnd, endTime, copyAnchorEntry, withEntrySnapshot, type AnchorEntry } from '../anchor-series';
 import { pruneVertexStore, type Feature } from '../feature';
 import { deriveAnchorId } from '../anchor-id';
 import { asAnchorId, idToString, type FeatureId } from '../ids';
@@ -122,14 +122,12 @@ export function materializeOwnSeries(
         anchorKey = `${idToString(deriveAnchorId(id, hit.start))}#${dedupe}`;
       }
       usedAnchorIds.add(anchorKey);
-      entries.push({
-        anchor: createAnchor(
-          asAnchorId(anchorKey),
-          createAnchorSnapshot([hit.feature], store),
-        ),
-        start: hit.start,
-        end: endOfCopy(hit, ordered[k + 1], calendar),
-      });
+      entries.push(copyAnchorEntry(
+        source,
+        createAnchor(asAnchorId(anchorKey), createAnchorSnapshot([hit.feature], store)),
+        hit.start,
+        endOfCopy(hit, ordered[k + 1], calendar),
+      ));
       const key = `${hit.historyIndex}/${hit.entryIndex}`;
       const set = removals.get(key);
       if (set === undefined) removals.set(key, new Set([id]));
@@ -167,11 +165,7 @@ export function materializeOwnSeries(
       if (features.length === entry.anchor.snapshot.features.length) return entry;
       changed = true;
       const store = pruneVertexStore(entry.anchor.snapshot.vertices, features);
-      return {
-        anchor: createAnchor(entry.anchor.id, createAnchorSnapshot(features, store)),
-        start: entry.start,
-        end: entry.end,
-      };
+      return withEntrySnapshot(entry, createAnchorSnapshot(features, store));
     });
     if (!changed) {
       rebuilt.push(history);

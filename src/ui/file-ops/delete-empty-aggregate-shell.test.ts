@@ -51,7 +51,7 @@ function own(): DomainProject {
   const c = leafTile('c', 20, 0, 10, 10, 'F');
   const e = (id: string, fs: Feature[], vs: Vertex[]) => ({
     featureId: fid(id),
-    series: { entries: [{ anchor: anchorOf(`anchor-${id}`, fs, vs), start: y(1000), end: null }] },
+    series: { entries: [{ anchor: anchorOf(`anchor-${id}`, fs, vs), start: y(1000), end: null, secondary: false }] },
   });
   return projectOf([
     e('F', [aggregate('F')], []),
@@ -144,9 +144,9 @@ function oldFile(): DomainProject {
   const a = leafTile('a', 0, 0, 10, 10, 'F');
   const b = leafTile('b', 10, 0, 10, 10, 'F');
   return projectOf([
-    { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F', [aggregate('F')], []), start: y(1200), end: null }] } },
-    { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1200), end: y(1400) }] } },
-    { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: y(1200), end: null }] } },
+    { featureId: fid('F'), series: { entries: [{ anchor: anchorOf('anchor-F', [aggregate('F')], []), start: y(1200), end: null, secondary: false }] } },
+    { featureId: fid('a'), series: { entries: [{ anchor: anchorOf('anchor-a', [a.feature], a.vertices), start: y(1200), end: y(1400), secondary: false }] } },
+    { featureId: fid('b'), series: { entries: [{ anchor: anchorOf('anchor-b', [b.feature], b.vertices), start: y(1200), end: null, secondary: false }] } },
   ]);
 }
 

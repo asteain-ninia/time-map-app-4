@@ -18,6 +18,7 @@ test('読み込み時に独立した下位領域の名前を、後ろの本人�
         anchor: anchorOf('P-0', [a.feature, b.feature, aggregate('P')], [...a.vertices, ...b.vertices]),
         start: timePointYear(0),
         end: null,
+        secondary: false,
       }] },
     }],
   });

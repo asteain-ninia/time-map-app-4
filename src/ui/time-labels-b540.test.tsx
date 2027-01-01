@@ -33,6 +33,7 @@ function world(starts: readonly TimePoint[], narrowed?: number): DomainProject {
             ),
             start,
             end: null,
+            secondary: false,
           })),
         },
       },
