@@ -264,10 +264,10 @@ describe('B612: 保存はできてバックアップが作れなかったとき'
         ...saveEnv,
         backupFs: {
           ...saveEnv.backupFs,
-          copyFile: async (from: string, to: string): Promise<void> => {
+          copyFile: async (from: string, to: string, onCreated: () => void): Promise<void> => {
             copies += 1;
             if (copies === 1) throw new Error('ENOSPC');
-            await saveEnv.backupFs.copyFile(from, to);
+            await saveEnv.backupFs.copyFile(from, to, onCreated);
           },
         },
       },
@@ -1328,7 +1328,21 @@ describe('増分 8D: 世代の一覧と、一覧の id でしか開けない口'
     await expect(handleCountBackups(deps)).resolves.toEqual({ basis: 'none' });
   });
 
-  // --- 世代のファイルを直接開くと、世代そのものが保存先になる ------------------------
+  it('名前に行区切りがあっても直接開いた世代へは上書きしない', async () => {
+    const { deps, disk } = makeDiskDeps();
+    const source = SOURCE.replace('w.gimoza', 'a\u2028b.gimoza');
+    deps.currentPath.set(source);
+    expect((await handleSave(deps, makeSaveReq())).ok).toBe(true);
+    expect(await listed(deps)).toHaveLength(1);
+    const [backup] = deps.backupListing.get().values();
+    const original = disk.get(backup!.path);
+    const loaded = await handleLoadDropped(deps, backup!.path, SENDER);
+    if (!loaded.ok) throw new Error('load failed');
+    expect(handleCommitLoadedPath(deps, loaded.commitToken, SENDER)).toBe(true);
+    await handleSave(deps, { ...makeSaveReq(), baseMapImage: Uint8Array.of(77) });
+    expect(disk.get(backup!.path)).toBe(original);
+    expect(deps.dialog.showSaveDialog).toHaveBeenCalledWith(source);
+  });
 
   it('世代のファイルを D&D で開いても保存先にならず、名前を付けて保存の既定は元のファイル', async () => {
     const { deps, disk } = makeDiskDeps();

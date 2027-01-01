@@ -45,7 +45,7 @@ describe('世代でない名前同士・世代との並び', () => {
 describe('同じ時刻の連番', () => {
   it('既存の連番が大きい順に並んでいても、最大の次を返す', () => {
     const existing = [backupName(BASE, 1000, 5), backupName(BASE, 1000, 3)];
-    expect(nextSequence(BASE, existing, 1000)).toBe(6);
+    expect(nextSequence(BASE, existing, 1000)).toBe(6n);
   });
 });
 

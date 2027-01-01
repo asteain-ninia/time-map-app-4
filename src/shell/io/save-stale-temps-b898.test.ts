@@ -1,6 +1,6 @@
 // B898: 次に同じ保存先へ保存するとき、アプリの古い書きかけだけを削除する。
 // 実ファイルを一時フォルダに作り、保存パイプラインまで通して確かめる。
-import { copyFile, link, lstat, lutimes, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
+import { link, lstat, lutimes, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { serialize } from '../../domain/persistence/serialize';
 import { richValidProject } from '../../domain/persistence/fixtures';
 import { atomicWrite, cleanupStaleTemps, nodeFsOps, tempPathFor } from './atomic';
+import { nodeCopyBackup } from './backup';
 import { saveTmap, type SaveEnv } from './save';
 import { deflateInThreadPool } from './tmap';
 import { loadTmapBytes } from './load';
@@ -34,7 +35,7 @@ const env: SaveEnv = {
   atomicFs: nodeFsOps,
   backupFs: {
     listDir: (path) => readdir(path),
-    copyFile: (from, to) => copyFile(from, to),
+    copyFile: nodeCopyBackup,
     remove: (path) => rm(path, { force: true }),
     modifiedAt: (path) => lstat(path).then((s) => s.mtimeMs, () => undefined),
   },
@@ -52,6 +53,30 @@ async function piece(path: string, when = OLD): Promise<void> {
 const exists = (path: string): Promise<boolean> => lstat(path).then(() => true, (error: unknown) => {
   if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
   throw error;
+});
+
+it('一時名が既存ファイルと重なっても中身を保ち、別の一時名で保存する', async () => {
+  const target = join(dir, 'world.gimoza');
+  const path = tempPathFor(target, token(1));
+  await writeFile(path, Uint8Array.of(1));
+  expect(await atomicWrite(nodeFsOps, target, Uint8Array.of(2), token(1))).toEqual({ ok: true });
+  expect(await readFile(path)).toEqual(Buffer.from([1]));
+  expect(await readFile(target)).toEqual(Buffer.from([2]));
+});
+
+it('世代まで収まる長い名前で保存し、同じ保存先の古い書きかけだけを消す', async () => {
+  const base = 'a'.repeat(212);
+  const target = join(dir, base + '1.gimoza');
+  const saved = await saveTmap(env, target, contents, 10);
+  expect(saved).toMatchObject({ ok: true, backup: { ok: true } });
+  expect(loadTmapBytes(target, await readFile(target)).ok).toBe(true);
+
+  const stale = tempPathFor(target, token(1));
+  const other = tempPathFor(join(dir, base + '2.gimoza'), token(2));
+  await piece(stale);
+  await piece(other);
+  expect(await saveTmap(env, target, contents, 10)).toMatchObject({ ok: true, backup: { ok: true } });
+  expect(await Promise.all([stale, other].map(exists))).toEqual([false, true]);
 });
 
 it('同じ保存先・正しい UUID v4・1日超のすべてを満たす場合だけ消す', async () => {

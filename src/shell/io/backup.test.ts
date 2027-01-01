@@ -60,9 +60,9 @@ describe('deterministic new/old ordering in ONE place (教訓5.15)', () => {
 
   it('same-millisecond saves get distinct sequences (教訓5.37)', () => {
     const existing = [backupName(BASE, 500, 0), backupName(BASE, 500, 1)];
-    expect(nextSequence(BASE, existing, 500)).toBe(2);
+    expect(nextSequence(BASE, existing, 500)).toBe(2n);
     // A fresh millisecond starts at 0.
-    expect(nextSequence(BASE, existing, 999)).toBe(0);
+    expect(nextSequence(BASE, existing, 999)).toBe(0n);
   });
 });
 
@@ -119,10 +119,11 @@ function makeBackupFs(dir: FakeDir): BackupFsOps {
   // only holds if runBackup truly awaits the copy before any remove.
   return {
     listDir: async () => [...dir.files],
-    copyFile: async (sourcePath, destPath) => {
+    copyFile: async (sourcePath, destPath, onCreated) => {
       dir.ops.push(`copy ${sourcePath} -> ${destPath}`);
       await Promise.resolve();
       dir.files.add(basename(destPath));
+      onCreated();
     },
     remove: async (path) => {
       dir.ops.push(`remove ${path}`);
@@ -139,6 +140,23 @@ function basename(p: string): string {
 const join = (d: string, n: string): string => `${d}/${n}`;
 
 describe('runBackup (受け入れ基準3 / 教訓5.22 create-then-prune)', () => {
+  it('連番が 4 桁から 5 桁に増えても古い世代から消す', async () => {
+    const old = backupName(BASE, 500, 9999);
+    const recent = backupName(BASE, 500, 10000);
+    const dir: FakeDir = { files: new Set([BASE, old, recent]), ops: [] };
+    await runBackup(makeBackupFs(dir), join, '/d', BASE, 500, 2);
+    expect(listBackupGenerations(BASE, [...dir.files]).map((g) => g.fileName))
+      .toEqual([backupName(BASE, 500, 10001), recent]);
+  });
+
+  it('大きい連番でも元の世代に重ねずに新しい世代を作る', async () => {
+    const prefix = BASE + '.bak.0000000000000500-';
+    const old = prefix + '9007199254740992';
+    const dir: FakeDir = { files: new Set([BASE, old]), ops: [] };
+    expect(await runBackup(makeBackupFs(dir), join, '/d', BASE, 500, 2)).toEqual({ ok: true });
+    expect(dir.files).toEqual(new Set([BASE, old, prefix + '9007199254740993']));
+  });
+
   it('creates the new backup BEFORE pruning, capped at maxGenerations', async () => {
     const dir: FakeDir = { files: new Set([BASE]), ops: [] };
     // Pre-seed 10 existing backups (ts 1000..1009).
@@ -170,13 +188,30 @@ describe('runBackup (受け入れ基準3 / 教訓5.22 create-then-prune)', () =>
     expect(dir.ops.some((o) => o.startsWith(`copy /d/${BASE} ->`))).toBe(true);
   });
 
+  it('世代の名前が重なり続けて写せなくても、同名の世代を消さない', async () => {
+    const dir: FakeDir = { files: new Set([BASE]), ops: [] };
+    const fs = makeBackupFs(dir);
+    fs.copyFile = async () => { throw Object.assign(new Error('exists'), { code: 'EEXIST' }); };
+    expect(await runBackup(fs, join, '/d', BASE, 500, 2)).toMatchObject({ ok: false, created: false });
+    expect(dir.ops).toEqual([]);
+  });
+
+  it('元を読む段階で失敗したら、写す予定だった名前を削除しない', async () => {
+    const dir: FakeDir = { files: new Set([BASE]), ops: [] };
+    const fs = makeBackupFs(dir);
+    fs.copyFile = async () => { throw Object.assign(new Error('read failed'), { code: 'EIO' }); };
+    expect(await runBackup(fs, join, '/d', BASE, 500, 2)).toMatchObject({ ok: false, created: false });
+    expect(dir.ops).toEqual([]);
+  });
+
   it('写しに失敗したら、書きかけの世代だけを片付け、ほかの世代は消さない（B612）', async () => {
     const olds = [backupName(BASE, 1000, 0), backupName(BASE, 1001, 0)];
     const dir: FakeDir = { files: new Set([BASE, ...olds]), ops: [] };
     const fs: BackupFsOps = {
       ...makeBackupFs(dir),
-      copyFile: async (_source, destPath) => {
+      copyFile: async (_source, destPath, onCreated) => {
         dir.files.add(basename(destPath)); // 途中まで書けたファイルが残る
+        onCreated();
         throw new Error('ENOSPC');
       },
     };
@@ -189,7 +224,7 @@ describe('runBackup (受け入れ基準3 / 教訓5.22 create-then-prune)', () =>
     const dir: FakeDir = { files: new Set([BASE]), ops: [] };
     const fs: BackupFsOps = {
       ...makeBackupFs(dir),
-      copyFile: async () => { throw new Error('ENOSPC'); },
+      copyFile: async (_source, _dest, onCreated) => { onCreated(); throw new Error('ENOSPC'); },
       remove: async () => { throw new Error('EBUSY'); },
     };
     expect(await runBackup(fs, join, '/d', BASE, 2000, 2)).toEqual({ ok: false, created: false, message: 'ENOSPC / EBUSY' });

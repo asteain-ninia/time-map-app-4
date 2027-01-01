@@ -44,9 +44,12 @@ export function makeMemorySaveEnv(): {
   const backupFs: BackupFsOps = {
     listDir: async (dir) =>
       [...disk.keys()].filter((p) => dirOf(p) === dir).map((p) => nameOf(p)),
-    copyFile: async (sourcePath, destPath) => {
+    copyFile: async (sourcePath, destPath, onCreated) => {
       const d = disk.get(sourcePath);
-      if (d !== undefined) disk.set(destPath, d);
+      if (d === undefined) throw new Error('ENOENT');
+      if (disk.has(destPath)) throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' });
+      disk.set(destPath, d);
+      onCreated();
     },
     remove: async (path) => {
       disk.delete(path);
