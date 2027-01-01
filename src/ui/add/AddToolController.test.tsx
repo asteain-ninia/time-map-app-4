@@ -1127,7 +1127,7 @@ describe('U23 手直し 2 回目 D1: 年が動いたときの下書き', () => {
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('3');
     expect(h.store.getState().currentTime).toEqual(timePointYearMonthDay(1500, 6, 20));
     expect(screen.queryByTestId('add-draft-discard-confirm')).toBeNull();
-    // 確定できる点数に届かない下書きは、月が動いても聞かずに捨てる（年と同じ）。
+    // 確定できる点数に届かない下書きは、日が動いても聞かずに捨てる（年と同じ）。
     act(() => fireEvent.click(screen.getByTestId('add-undo')));
     act(() => fireEvent.click(screen.getByTestId('add-undo')));
     expect(screen.getByTestId('add-vertex-count')).toHaveTextContent('1');

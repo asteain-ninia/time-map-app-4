@@ -4,8 +4,8 @@
 // 派生集約 = 子の和 via resolver and direct U06 union (no gap/overflow under
 // U06 tolerance), validateHierarchy no false positive/negative, and
 // resolveFeatureArea never throws on broken forests. Metamorphic:
-// serialize ∘ deserialize (U14) and snapshot-restore identity, deterministic
-// resolution. Determinism: seed = 5001 fixed, numRuns large (300..1000);
+// JSON の往復で代用した保存・読み込み（U14 の代用）と snapshot-restore identity、
+// deterministic resolution。seed は各定数で固定。
 // do not weaken these tests to paint broken behaviour green.
 
 import { committedFeatures, vacatedIds, survivedIds } from './hierarchy-parent-aggregate-affiliation.arbitraries';
@@ -265,8 +265,9 @@ const commandArb: fc.Arbitrary<Command> = fc.oneof(
 
 /**
  * Commands preserve validity (domain bugs are the target, not arbitrary
- * garbage staying valid): reparenting/detaching only changes topology
- * (acyclic + gapless, leaves never overlap); vertex moves rigidly shift a
+ * garbage staying valid): reparenting/detaching also moves the leaf's
+ * geometry to a vacant slot (acyclic + gapless, leaves never overlap);
+ * vertex moves rigidly shift a
  * whole leaf, staying disjoint thanks to the wide bands.
  */
 function applyCommand(s: ModelState, cmd: Command): void {
@@ -449,7 +450,7 @@ describe(`U08 hierarchy/parent/aggregate-union — stateful invariants (seed=${S
         validForestArb(),
         fc.array(commandArb, { minLength: 0, maxLength: 14 }),
         (initial, commands) => {
-          // Fresh deep copy so shrinking does not share mutable state.
+          // features は浅い複写、vertices は作り直し。shrinking で可変状態を共有しないため。
           const s: ModelState = {
             features: [...initial.features],
             vertices: initial.vertices.map((v) => createVertex(v.id, v.coordinate)),
@@ -585,7 +586,7 @@ describe(`U08 violation detection — no false negative (seed=${SEED})`, () => {
   it('resolveFeatureArea is finite (never throws) even on a forest with a cycle', () => {
     fc.assert(
       fc.property(validForestArb(), (s) => {
-        // Inject a 2-node cycle between two aggregates if possible, else self-cycle.
+        // Inject a self-cycle: the root's parentId points at itself.
         const forest0 = buildForest(s.features);
         const rootId = forest0.rootIds[0];
         if (rootId === undefined) return;

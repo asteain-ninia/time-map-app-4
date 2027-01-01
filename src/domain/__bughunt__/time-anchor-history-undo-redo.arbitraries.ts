@@ -445,7 +445,7 @@ export function richSnapshotArb(idTag: string): fc.Arbitrary<AnchorSnapshot> {
       const color = createColorInfo(true, '#102030', '#405060', '#708090');
       const leafId = asFeatureId(`${idTag}-leaf`);
       const aggId = asFeatureId(`${idTag}-agg`);
-      const leaf = createLeafFeature(leafId, attrs, color, shape);
+      const leaf = createLeafFeature(leafId, attrs, color, shape, { parentId: aggId });
       const agg = createAggregateFeature(aggId, attrs, color);
       // One vertex per ring-vertex id so every ring reference resolves.
       const verts = shape.rings.flatMap((r) =>
@@ -595,7 +595,7 @@ export function applyRichEdit(s: AnchorSeries, op: EditOp): AnchorSeries | undef
       createTerritoryRing(tRid, tV),
       createHoleRing(hRid, hV, tRid),
     ]);
-    const leaf = createLeafFeature(leafId, attrs, color, shape);
+    const leaf = createLeafFeature(leafId, attrs, color, shape, { parentId: aggId });
     const agg = createAggregateFeature(aggId, attrs, color);
     const verts = [...tV, ...hV].map((vid, i) =>
       createVertex(vid, createCoordinate((op.seed + i) % 180, (op.seed + i) % 90)),
@@ -1211,7 +1211,7 @@ export function applyRichMixedEdit(s: AnchorSeries, op: MixedEditOp): AnchorSeri
       createTerritoryRing(tRid, tV),
       createHoleRing(hRid, hV, tRid),
     ]);
-    const leaf = createLeafFeature(leafId, attrs, color, shape);
+    const leaf = createLeafFeature(leafId, attrs, color, shape, { parentId: aggId });
     const agg = createAggregateFeature(aggId, attrs, color);
     const verts = [...tV, ...hV].map((vid, i) =>
       createVertex(vid, createCoordinate((op.seed + i) % 180, (op.seed + i) % 90)),
