@@ -224,11 +224,8 @@ describe('constrainSlide — 穴/飛び地頂点は親外周を横切らない (
     expect(pointInPolygonOutside(r.position)).toBe(false);
   });
 
-  it('尖り飛び越し inverse: a fast exit-and-return path is still constrained inside', () => {
-    // Start inside, target also inside, but the straight path bulges OUT through the
-    // right edge and back. The segment crosses the parent boundary twice; the vertex
-    // must not be allowed to leave. (Here both endpoints are inside, so the target is
-    // accepted — this asserts the in→in fast path stays inside.)
+  it('in→in: a straight path that stays inside the parent is accepted', () => {
+    // 始点も目的地も中、直線も親の中だけを通るので、目的地がそのまま通る。
     const r = constrainSlide({
       start: coord(9, 1),
       target: coord(9, 9),
@@ -236,7 +233,46 @@ describe('constrainSlide — 穴/飛び地頂点は親外周を横切らない (
       candidates: [],
       containment: PARENT_CONTAINMENT,
     });
-    expect(strictlyInsideInCells(r.position, PARENT_POLY)).toBe(true);
+    expect(r.collided).toBe(false);
+    expect(r.position).toEqual({ lon: 9, lat: 9 });
+  });
+
+  it('尖り飛び越し inverse: 凹んだ親では始点も目的地も中でも途中だけ外へ出る引きが外で止まらない', () => {
+    // L 字の親。右上（lon > 4 かつ lat > 4）が欠けで、親の外。
+    const lPoly: GeoPolygon = [
+      [coord(0, 0), coord(10, 0), coord(10, 4), coord(4, 4), coord(4, 10), coord(0, 10)],
+    ];
+    const ring = lPoly[0]!;
+    const lContainment: ParentContainment = {
+      featureId: 'SELF',
+      polygon: lPoly,
+      edges: ring.map((a, i) => ({
+        featureId: 'SELF',
+        edgeKey: `p:${i}`,
+        a,
+        b: ring[(i + 1) % ring.length]!,
+      })),
+    };
+    const start = coord(8, 2);
+    const target = coord(2, 8);
+    // 始点・目的地は中、直線の中点 (5, 5) は欠けの中（親の外）。
+    expect(strictlyInsideInCells(start, lPoly)).toBe(true);
+    expect(strictlyInsideInCells(target, lPoly)).toBe(true);
+    expect(
+      pointInCells(toCellCoordinates([coord(5, 5)])[0]!, lPoly.map(toCellCoordinates)),
+    ).toBe(POINT_LOCATION.Outside);
+    const r = constrainSlide({
+      start,
+      target,
+      edges: [],
+      candidates: [],
+      containment: lContainment,
+    });
+    // 終点が親の外にならず、途中で当たって止まったこと（collided）を見る。
+    expect(r.collided).toBe(true);
+    expect(
+      pointInCells(toCellCoordinates([r.position])[0]!, lPoly.map(toCellCoordinates)),
+    ).not.toBe(POINT_LOCATION.Outside);
   });
 
   it('tangential slide along the parent boundary when pushed straight out', () => {
