@@ -513,7 +513,7 @@
   color: var(--c-text-muted);
 }
 
-/* 終わりの年。入り切らないときだけ省略する。開始の年と「編集対象」の札は縮めない。 */
+/* 終わりの年。入り切らないときだけ省略する。開始の年と「二次錨」「編集対象」の札は縮めない。 */
 .anchor-list__end {
   flex: 0 1 auto;
   min-width: 0;
@@ -528,6 +528,11 @@
   border-color: var(--c-accent);
 }
 
+/* 二次錨の行。色だけに頼らず、破線の枠と「二次錨」の札で歴史の錨と見分ける。 */
+.anchor-list__row--secondary {
+  border-style: dashed;
+}
+
 .anchor-list__row--selected {
   background: var(--c-accent-weak);
   border-color: var(--c-accent);
@@ -536,6 +541,14 @@
 .anchor-list__time {
   flex: none;
   font-variant-numeric: tabular-nums;
+}
+
+.anchor-list__secondary {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--c-border-strong);
+  border-radius: var(--radius);
+  color: var(--c-text-muted);
 }
 
 .anchor-list__badge {

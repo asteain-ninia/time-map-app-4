@@ -67,6 +67,10 @@ export const PROPERTY_STRINGS = {
   anchorListEmpty: 'この地物には歴史の錨がありません。',
   openEndLabel: '継続中',
   editTargetBadge: '編集対象',
+  /** アプリが隣との境のために足した錨の行に付ける札と、その説明。 */
+  secondaryAnchorTag: '二次錨',
+  secondaryAnchorHint:
+    '二次錨は、隣の地物との境界がずれないようアプリが追加した記録です。その年にこの地物を編集すると、ふつうの歴史の錨に変わります。',
   /** 錨表の見出しに出す本数。 */
   anchorCount: (count: number): string => `${count.toLocaleString('ja-JP')} 本`,
   /** 隠れている歴史の錨の数を言い、全部を出すボタンに使う。 */
