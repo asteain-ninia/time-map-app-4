@@ -175,13 +175,31 @@ const intervalsText = (intervals: readonly { start: { year: number }; end: { yea
   intervals.map((iv) => `${String(iv.start.year)}-${iv.end === null ? '' : String(iv.end.year)}`).join(',');
 
 /** 確定の前からある地物（`skip` を除く）の、存在しなくなる区間（id → 区間）。 */
-function lostBetween(before: DomainProject, after: DomainProject, skip?: FeatureId): Map<string, string> {
-  const ids = before.histories.map((h) => h.featureId).filter((id) => id !== skip);
+function lostBetween(before: DomainProject, after: DomainProject, skip?: ReadonlySet<FeatureId>): Map<string, string> {
+  const ids = before.histories.map((h) => h.featureId).filter((id) => skip?.has(id) !== true);
   const out = new Map<string, string>();
   for (const change of existenceDiff(existenceIndexOf(before.histories, CAL), existenceIndexOf(after.histories, CAL), ids)) {
     if (change.lost.length > 0) out.set(String(change.featureId), intervalsText(change.lost.map((l) => l.interval)));
   }
   return out;
+}
+
+/**
+ * 確定の前の記録で、`parentId` を上位領域とする直轄領の id（操作の年以降に効く記録があるもの）。
+ * 自身の履歴の記録で見る。ほかの国の直轄領や普通の下位領域は入らない。
+ */
+function directDomainIdsOf(root: DomainProject, parentId: FeatureId, year: number): FeatureId[] {
+  return root.histories
+    .filter((h) =>
+      h.series.entries.some((e, i) => {
+        const end = e.end?.year ?? h.series.entries[i + 1]?.start.year ?? null;
+        return (
+          (end === null || end > year) &&
+          e.anchor.snapshot.features.some((f) => f.id === h.featureId && isDirectDomainLeaf(f) && f.parentId === parentId)
+        );
+      }),
+    )
+    .map((h) => h.featureId);
 }
 
 /** 予告が言う、どの年にも存在しなくなる上位領域と、その記録の行く末。 */
@@ -239,7 +257,13 @@ describe('所属変更と形を無くす確定: 予告は確定と同じで、�
           const label = `${String(op.year)}年 ${String(target.id)} ${op.kind}`;
 
           // 1. 予告と確定が同じ。
-          const lost = lostBetween(root, next, decision === null ? target.id : undefined);
+          // 形を無くす確定では、削除する面そのものの直轄領も一緒に消える。下位領域がほかに無い国は
+          // 画面では 1 枚の面に見え、その面を削除しているので、直轄領は予告で知らせる相手ではない。
+          const lost = lostBetween(
+            root,
+            next,
+            decision === null ? new Set([target.id, ...directDomainIdsOf(root, target.id, op.year)]) : undefined,
+          );
           if (decision === null) {
             seen.vanished += 1;
             const trial = applyEditProposal(root, createEditProposal(target.id, at, snapshotForDeletedFeature(target.id)), CAL);
