@@ -118,8 +118,7 @@ export const MERGE_FLOW = {
 export type MergeFlow = (typeof MERGE_FLOW)[keyof typeof MERGE_FLOW];
 
 /**
- * 重なりで止まった結合の、ダイアログの選択。重なりの解決をやめた後、もう一度ダイアログを開いたら
- * 入れ直す。
+ * 重なりで止まった、または断られた結合のダイアログの選択。開き直したら入れ直す。
  */
 export interface MergeCarriedChoice {
   readonly parentDecision: ParentDecision;
@@ -158,7 +157,7 @@ export interface UseMergeToolState {
   readonly parentCandidates: readonly MergeParentCandidate[];
   /** プロパティを引き継ぐ地物の候補。ダイアログを開いているときだけ入る。 */
   readonly propertyCandidates: readonly MergeCandidate[];
-  /** 持ち越しているダイアログの選択。止まったときの対象が 1 つも残っていなければ null。 */
+  /** 持ち越しているダイアログの選択。重なりの解決から戻った場合は対象がすべて替わるまで。 */
   readonly carriedChoice: MergeCarriedChoice | null;
 }
 
@@ -212,13 +211,17 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   const [targetIds, setTargetIds] = useState<readonly FeatureId[]>([]);
   const [initialTargetId, setInitialTargetId] = useState<FeatureId | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [carriedChoice, setCarriedChoice] = useCarriedWithTargets<MergeCarriedChoice>(targetIds);
+  const [conflictChoice, setConflictChoice] = useCarriedWithTargets<MergeCarriedChoice | null>(targetIds);
+  // 断られても別の対象で再試行できる。候補に無い選択だけをダイアログの初期化で戻す。
+  const [rejectedChoice, setRejectedChoice] = useState<MergeCarriedChoice | null>(null);
+  const carriedChoice = rejectedChoice ?? conflictChoice;
 
   const reset = useCallback((next: MergeFlow): void => {
     setFlow(next);
     setTargetIds([]);
     setInitialTargetId(null);
     setMessage(null);
+    setRejectedChoice(null);
   }, []);
 
   const start = useCallback((): void => {
@@ -311,6 +314,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
   }, [resolveFeatures, targetIds]);
 
   const cancelChoose = useCallback((): void => {
+    setRejectedChoice(null);
     setMessage(null);
     setFlow(MERGE_FLOW.Selecting);
   }, []);
@@ -341,12 +345,24 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
     ): void => {
       // 読み込みの間は段階を変えない。確定処理まで進めて断られると、選んだ対象が失われてしまう。
       if (refuseCommit?.() === true) return;
+      const choice: MergeCarriedChoice = {
+        parentDecision,
+        propertyDecision,
+        directDomainNameOverride: options?.directDomainNameOverride,
+        carryAcrossAbsence: options?.carryAcrossAbsence,
+        endWithChildren: options?.endWithChildren,
+      };
+      const reject = (reason: string): void => {
+        setConflictChoice(null);
+        setRejectedChoice(choice);
+        setMessage(reason);
+        setFlow(MERGE_FLOW.Rejected);
+      };
       const features = resolveFeatures();
       const at = anchorTime();
       const verdict = validateMergePreconditions(displayedFeatures(features), targetIds);
       if (!verdict.ok) {
-        setMessage(mergeRejectMessage(verdict.reason));
-        setFlow(MERGE_FLOW.Rejected);
+        reject(mergeRejectMessage(verdict.reason));
         return;
       }
       // 選んだ上位領域がその年に存在しない集約地物なら、案の生成で参照する地物に、その地物と、
@@ -371,8 +387,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
         ...(options?.endWithChildren === undefined ? {} : { endWithChildren: options.endWithChildren }),
       });
       if (result.status === MERGE_STATUS.Rejected) {
-        setMessage(rejectionMessage(result));
-        setFlow(MERGE_FLOW.Rejected);
+        reject(rejectionMessage(result));
         return;
       }
 
@@ -382,13 +397,8 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
       // 確定を押す前へ戻る。対象とダイアログの選択は残す。
       const resume = (): void => {
         setFlow(MERGE_FLOW.Selecting);
-        setCarriedChoice({
-          parentDecision,
-          propertyDecision,
-          directDomainNameOverride: options?.directDomainNameOverride,
-          carryAcrossAbsence: options?.carryAcrossAbsence,
-          endWithChildren: options?.endWithChildren,
-        });
+        setRejectedChoice(null);
+        setConflictChoice(choice);
       };
       switch (processResult.status) {
         case PROCESS_STATUS.Committed: {
@@ -405,8 +415,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
           onConflicts?.(processResult, editProposal, resume);
           return;
         case PROCESS_STATUS.Rejected:
-          setMessage(processResult.message);
-          setFlow(MERGE_FLOW.Rejected);
+          reject(processResult.message);
           return;
       }
     },
@@ -425,7 +434,7 @@ export function useMergeTool<S>(options: UseMergeToolOptions<S>): UseMergeTool {
       onConflicts,
       reset,
       refuseCommit,
-      setCarriedChoice,
+      setConflictChoice,
     ],
   );
 
