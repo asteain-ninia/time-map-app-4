@@ -35,6 +35,8 @@ export interface RedrawWatchInput {
     readonly gridSpacingDeg: unknown;
     readonly gridColor: unknown;
     readonly gridOpacity: unknown;
+    readonly gridEmphasisColor: unknown;
+    readonly gridEmphasisOpacity: unknown;
     readonly gridVisible: unknown;
   };
   readonly appSettings: {
@@ -62,6 +64,8 @@ export function redrawWatch(s: RedrawWatchInput): readonly unknown[] {
     s.projectSettings.gridSpacingDeg,
     s.projectSettings.gridColor,
     s.projectSettings.gridOpacity,
+    s.projectSettings.gridEmphasisColor,
+    s.projectSettings.gridEmphasisOpacity,
     s.projectSettings.gridVisible,
     s.appSettings.vertexMarkerCap,
     s.appSettings.fitNamesToArea,

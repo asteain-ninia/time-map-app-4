@@ -465,6 +465,9 @@ export const uiProjectSettingsSchema = z
     gridColor: colorHexSchema,
     /** グリッドの不透明度（0〜1）。 */
     gridOpacity: finiteNumber,
+    /** 赤道・0 度・180 度線の色と不透明度（0〜1）。 */
+    gridEmphasisColor: colorHexSchema,
+    gridEmphasisOpacity: finiteNumber,
     /** 背景地図の id。 */
     baseMapId: z.string(),
     /** 面の名前を出す、画面に占める割合の下限（0〜1）。 */
@@ -511,6 +514,13 @@ export const uiProjectSettingsSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['gridOpacity'],
+        message: 'grid opacity must be in [0, 1]',
+      });
+    }
+    if (!isValidUnitFraction(s.gridEmphasisOpacity)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['gridEmphasisOpacity'],
         message: 'grid opacity must be in [0, 1]',
       });
     }

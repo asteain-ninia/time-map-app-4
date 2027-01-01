@@ -147,6 +147,11 @@ describe('validateProjectSettings (FR-109, 受け入れ基準 7 / 8)', () => {
     expect(errorFields(validateProjectSettings(projectOf({ gridOpacity: 1.1 })))).toContain('gridOpacity');
     expect(validateProjectSettings(projectOf({ gridOpacity: 0 })).ok).toBe(true);
     expect(validateProjectSettings(projectOf({ gridOpacity: 1 })).ok).toBe(true);
+    for (const gridEmphasisOpacity of [-0.1, 1.1, NaN, Infinity]) {
+      expect(errorFields(validateProjectSettings(projectOf({ gridEmphasisOpacity })))).toContain('gridEmphasisOpacity');
+    }
+    expect(validateProjectSettings(projectOf({ gridEmphasisOpacity: 0 })).ok).toBe(true);
+    expect(validateProjectSettings(projectOf({ gridEmphasisOpacity: 1 })).ok).toBe(true);
   });
 
   // FR-13 グリッド ON/OFF切替 (受け入れ基準 9): gridVisible is a boolean.

@@ -641,6 +641,8 @@ describe('K-6「読むだけ」ではプロジェクト設定に触れない（�
     'グリッド間隔',
     'グリッド色',
     'グリッド不透明度',
+    PROJECT_FIELD_STRINGS.gridEmphasisColor,
+    PROJECT_FIELD_STRINGS.gridEmphasisOpacity,
     '面情報ラベルの表示閾値（画面占有率）',
     '新規の面の自動配色を既定で有効にする',
   ];

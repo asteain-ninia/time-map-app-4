@@ -41,6 +41,8 @@ function baseState(): RedrawWatchInput {
       gridSpacingDeg: 10,
       gridColor: '#888888',
       gridOpacity: 0.5,
+      gridEmphasisColor: '#cc3333',
+      gridEmphasisOpacity: 1,
       gridVisible: true,
     },
     appSettings: { vertexMarkerCap: 2000, fitNamesToArea: true },
@@ -120,6 +122,8 @@ describe('redrawWatch (Canvas 再描画の watch 集合)', () => {
       { ...s, projectSettings: { ...s.projectSettings, gridSpacingDeg: 5 } },
       { ...s, projectSettings: { ...s.projectSettings, gridColor: '#ff0000' } },
       { ...s, projectSettings: { ...s.projectSettings, gridOpacity: 0.1 } },
+      { ...s, projectSettings: { ...s.projectSettings, gridEmphasisColor: '#123456' } },
+      { ...s, projectSettings: { ...s.projectSettings, gridEmphasisOpacity: 0.4 } },
       { ...s, projectSettings: { ...s.projectSettings, gridVisible: false } },
       // FR-13 / K-6: 上部バーのトグルが書き込む **セッション限りの上書き**。ここを watch に入れ
       // 忘れると、押しても線が消えない（設定は変わらないため他の watch も動かない）。

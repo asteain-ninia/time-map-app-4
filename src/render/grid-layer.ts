@@ -29,8 +29,7 @@ import type {
 import { screenToWorld, worldToScreen } from './vtransform';
 
 /**
- * 経緯線の見た目。`color`・`opacity`・間隔は設定の値。赤道・0 度・180 度は、太い線で不透明に
- * 描く。
+ * 経緯線の見た目。赤道・0 度・180 度は通常線より太く、色と不透明度も別に指定できる。
  */
 export interface GridStyle {
   readonly spacing: GridSpacingDeg;
@@ -44,6 +43,8 @@ export interface GridStyle {
   readonly emphasisLineWidthPx: number;
   /** 強調線および強調ラベルの色（視覚的に区別できる色）。 */
   readonly emphasisColor: string;
+  /** 強調線の不透明度（0〜1）。 */
+  readonly emphasisOpacity: number;
   /**
    * 赤道・0 度・180 度を強調して描くか。省略すると強調する。偽でも、この 3 本のラベルは
    * 間引かずに残す。
@@ -61,6 +62,7 @@ export const DEFAULT_GRID_STYLE: GridStyle = {
   lineWidthPx: 1,
   emphasisLineWidthPx: 2,
   emphasisColor: '#cc3333',
+  emphasisOpacity: 1,
   labelFontPx: 11,
 };
 
@@ -261,6 +263,11 @@ function resolveEquatorRowOffsets(
   };
 }
 
+/** 不透明な強調色は従来どおり色の値をそのまま使う。 */
+function emphasisPaint(color: string, opacity: number): string {
+  return opacity === 1 ? color : withOpacity(color, opacity);
+}
+
 /** 強調種別に応じた線の色と太さを返す。判定を 1 か所にまとめている。 */
 function lineStyleFor(
   emphasis: GridEmphasis,
@@ -269,20 +276,19 @@ function lineStyleFor(
   if (!drawsEmphasis(emphasis, style)) {
     return { stroke: withOpacity(style.color, style.opacity), widthPx: style.lineWidthPx };
   }
-  // 強調線は不透明度 100% で、区別しやすい専用の強調色と太さを使う。
-  return { stroke: style.emphasisColor, widthPx: style.emphasisLineWidthPx };
+  return { stroke: emphasisPaint(style.emphasisColor, style.emphasisOpacity), widthPx: style.emphasisLineWidthPx };
 }
 
 /** 強調種別に応じたラベルの色を返す。線と同じ判定を使う。 */
 function labelColorFor(emphasis: GridEmphasis, style: GridStyle): string {
   return !drawsEmphasis(emphasis, style)
     ? withOpacity(style.color, gridLabelOpacity(style.opacity))
-    : style.emphasisColor;
+    : emphasisPaint(style.emphasisColor, gridLabelOpacity(style.emphasisOpacity));
 }
 
 /** ラベルの縁取りの色。{@link labelColorFor} と同じ条件で決める。 */
 function labelHaloFor(emphasis: GridEmphasis, style: GridStyle): string {
-  return !drawsEmphasis(emphasis, style) ? gridLabelHalo(gridLabelOpacity(style.opacity)) : GRID_LABEL_HALO;
+  return gridLabelHalo(gridLabelOpacity(drawsEmphasis(emphasis, style) ? style.emphasisOpacity : style.opacity));
 }
 
 /** その線を強調して描くか。線・ラベル・縁取りが使う。 */

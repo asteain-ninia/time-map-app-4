@@ -69,7 +69,8 @@ export const REJECTION = {
   // 選べる間隔の一覧から作る。
   gridSpacing: SETTINGS_REJECTION_TEXT.gridSpacing(GRID_SPACINGS_DEG.join(SETTINGS_REJECTION_TEXT.gridSpacingSeparator)),
   gridVisibleType: SETTINGS_REJECTION_TEXT.gridVisibleType,
-  gridOpacityRange: SETTINGS_REJECTION_TEXT.gridOpacityRange,
+  gridOpacityRange: SETTINGS_REJECTION_TEXT.opacityRange(PROJECT_FIELD_STRINGS.gridOpacity),
+  gridEmphasisOpacityRange: SETTINGS_REJECTION_TEXT.opacityRange(PROJECT_FIELD_STRINGS.gridEmphasisOpacity),
   occupancyRange: SETTINGS_REJECTION_TEXT.occupancyRange,
   fpsRange: SETTINGS_REJECTION_TEXT.fpsRange(String(MIN_RENDER_FPS), String(MAX_RENDER_FPS)),
   snapDistanceRange: SETTINGS_REJECTION_TEXT.snapDistanceRange,
@@ -92,6 +93,7 @@ const PROJECT_NUMERIC_KEYS = [
   'zoomMin',
   'zoomMax',
   'gridOpacity',
+  'gridEmphasisOpacity',
   'areaLabelOccupancyThreshold',
 ] as const satisfies readonly (keyof ProjectSettings)[];
 const APP_NUMERIC_KEYS = [
@@ -111,6 +113,7 @@ const NUMERIC_FIELD_LABELS: Readonly<Record<NumericSettingKey, string>> = {
   zoomMin: PROJECT_FIELD_STRINGS.zoomMin,
   zoomMax: PROJECT_FIELD_STRINGS.zoomMax,
   gridOpacity: PROJECT_FIELD_STRINGS.gridOpacity,
+  gridEmphasisOpacity: PROJECT_FIELD_STRINGS.gridEmphasisOpacity,
   areaLabelOccupancyThreshold: PROJECT_FIELD_STRINGS.areaLabelOccupancyThreshold,
   snapDistancePx: APP_FIELD_STRINGS.snapDistancePx,
   renderFps: APP_FIELD_STRINGS.renderFps,
@@ -189,6 +192,14 @@ export function validateProjectSettings(
     errors.push({ field: 'gridOpacity', message: REJECTION.notANumber });
   } else if (draft.gridOpacity < OPACITY_MIN || draft.gridOpacity > OPACITY_MAX) {
     errors.push({ field: 'gridOpacity', message: REJECTION.gridOpacityRange });
+  }
+
+  if (!filled('gridEmphasisOpacity')) {
+    // 空（上で言った）。
+  } else if (!isFiniteNumber(draft.gridEmphasisOpacity)) {
+    errors.push({ field: 'gridEmphasisOpacity', message: REJECTION.notANumber });
+  } else if (draft.gridEmphasisOpacity < OPACITY_MIN || draft.gridEmphasisOpacity > OPACITY_MAX) {
+    errors.push({ field: 'gridEmphasisOpacity', message: REJECTION.gridEmphasisOpacityRange });
   }
 
   if (!filled('areaLabelOccupancyThreshold')) {

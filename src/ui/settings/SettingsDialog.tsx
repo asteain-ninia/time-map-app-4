@@ -611,6 +611,31 @@ function ProjectTab(props: {
         />
       </label>
 
+      <label>
+        {PROJECT_FIELD_STRINGS.gridEmphasisColor}
+        <input
+          type="color"
+          aria-label={PROJECT_FIELD_STRINGS.gridEmphasisColor}
+          value={d.gridEmphasisColor}
+          disabled={readOnly}
+          onChange={(e) => set('gridEmphasisColor', e.target.value)}
+        />
+      </label>
+
+      <label>
+        {PROJECT_FIELD_STRINGS.gridEmphasisOpacity}
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          aria-label={PROJECT_FIELD_STRINGS.gridEmphasisOpacity}
+          value={d.gridEmphasisOpacity}
+          disabled={readOnly}
+          onChange={(e) => setNum('gridEmphasisOpacity', e.target.value)}
+        />
+      </label>
+
       {/* ここは差し替えを頼むだけ。閲覧モードでは変えられないので、ボタンを押せなくし、
          押したときにも `canEdit` を確かめる。 */}
       <div className="settings-field settings-field--basemap">

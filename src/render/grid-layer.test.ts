@@ -580,3 +580,31 @@ describe('base-map is NOT a hit-test target (FR-06 / 受け入れ基準 6)', () 
     expect(surface.ctx.drawImages.length).toBeGreaterThan(0);
   });
 });
+
+describe('B1335 赤道・0度/180度線の色と不透明度', () => {
+  it.each([0, 0.2, 0.5, 0.8, 1])('強調線の不透明度 %d は通常線とは独立し、文字と縁取りにも反映する', emphasisOpacity => {
+    const style = { ...DEFAULT_GRID_STYLE, color: '#789abc', opacity: 0.15, emphasisColor: '#123456', emphasisOpacity };
+    const prims = buildGridPrimitives(true, style, worldCamera, viewport);
+    const special = gridlines(prims).filter(line => line.widthPx === style.emphasisLineWidthPx);
+    expect(special.some(line => line.points.every(p => p.lat === 0))).toBe(true);
+    expect(special.some(line => line.points.every(p => p.lon === 0))).toBe(true);
+    expect(special.some(line => line.points.every(p => Math.abs(p.lon) === 180))).toBe(true);
+    const lineColor = emphasisOpacity === 1 ? style.emphasisColor : withOpacity(style.emphasisColor, emphasisOpacity);
+    expect(special.every(line => line.stroke === lineColor)).toBe(true);
+    const ordinary = gridlines(prims).filter(line => line.widthPx === style.lineWidthPx);
+    expect(ordinary.length).toBeGreaterThan(0);
+    expect(ordinary.every(line => line.stroke === withOpacity(style.color, style.opacity))).toBe(true);
+    const labelOpacity = gridLabelOpacity(emphasisOpacity);
+    const labelColor = labelOpacity === 1 ? style.emphasisColor : withOpacity(style.emphasisColor, labelOpacity);
+    const emphasized = labels(prims).filter(label => label.text === '0°' || label.text === '180°');
+    expect(emphasized.filter(label => label.text === '0°')).toHaveLength(2);
+    expect(emphasized.some(label => label.text === '180°')).toBe(true);
+    for (const label of emphasized) expect(label).toMatchObject({ fill: labelColor, halo: gridLabelHalo(labelOpacity) });
+    const normalLabels = labels(prims).filter(label => label.text !== '0°' && label.text !== '180°');
+    expect(normalLabels.length).toBeGreaterThan(0);
+    for (const label of normalLabels) expect(label).toMatchObject({ fill: withOpacity(style.color, gridLabelOpacity(style.opacity)), halo: gridLabelHalo(gridLabelOpacity(style.opacity)) });
+    const disabled = buildGridPrimitives(true, { ...style, emphasizeSpecialLines: false }, worldCamera, viewport);
+    expect(gridlines(disabled).every(line => line.stroke === withOpacity(style.color, style.opacity) && line.widthPx === style.lineWidthPx)).toBe(true);
+    expect(labels(disabled).every(label => label.fill === withOpacity(style.color, gridLabelOpacity(style.opacity)) && label.halo === gridLabelHalo(gridLabelOpacity(style.opacity)))).toBe(true);
+  });
+});

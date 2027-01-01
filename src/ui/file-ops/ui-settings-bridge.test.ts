@@ -51,6 +51,8 @@ describe('ui-settings bridge — プロジェクト設定の全項目が保存�
     gridSpacingDeg: 7,
     gridColor: '#123456',
     gridOpacity: 0.37,
+    gridEmphasisColor: '#13579b',
+    gridEmphasisOpacity: 0.25,
     baseMapId: 'another-map',
     areaLabelOccupancyThreshold: 0.11,
     newAreaAutoColorDefault: !DEFAULT_PROJECT_SETTINGS.newAreaAutoColorDefault,

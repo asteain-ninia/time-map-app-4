@@ -110,7 +110,7 @@ function checkSequence(ops: readonly Op[], long?: LongStats): Set<Kind> {
     uiSettings: { project: {
       projectName: '操作列', projectDescription: '保存のたびの照合', equatorLengthKm: 40000, flattening: 0.0034,
       timelineMinYear: 900, timelineMaxYear: 1200, gridVisible: true, gridSpacingDeg: 15, gridColor: '#abcdef',
-      gridOpacity: 0.5, baseMapId: '@preset/equirectangular-world', areaLabelOccupancyThreshold: 0.3,
+      gridOpacity: 0.5, gridEmphasisColor: '#13579b', gridEmphasisOpacity: 0.25, baseMapId: '@preset/equirectangular-world', areaLabelOccupancyThreshold: 0.3,
       newAreaAutoColorDefault: false, customPalette: ['#446688'], zoomMin: 1, zoomMax: 50,
     } } };
   for (const step of [0, 1]) {

@@ -755,6 +755,8 @@ describe('repair preserves the optional uiSettings block (regression)', () => {
       gridSpacingDeg: 15,
       gridColor: '#abcdef',
       gridOpacity: 0.42,
+      gridEmphasisColor: '#13579b',
+      gridEmphasisOpacity: 0.25,
       baseMapId: '@preset/equirectangular-world',
       areaLabelOccupancyThreshold: 0.3,
       newAreaAutoColorDefault: false,

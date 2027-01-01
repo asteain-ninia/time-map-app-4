@@ -53,6 +53,8 @@ const UI_SETTINGS: UiSettings = {
     gridSpacingDeg: 15,
     gridColor: '#abcdef',
     gridOpacity: 0.42,
+    gridEmphasisColor: '#13579b',
+    gridEmphasisOpacity: 0.25,
     baseMapId: 'sentinel-base',
     areaLabelOccupancyThreshold: 0.33,
     newAreaAutoColorDefault: false,

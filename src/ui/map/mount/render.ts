@@ -125,6 +125,8 @@ export function createMountRender(options: MountRenderOptions): MountRender {
         spacing: coerceGridSpacing(ps.gridSpacingDeg),
         color: ps.gridColor,
         opacity: ps.gridOpacity,
+        emphasisColor: ps.gridEmphasisColor,
+        emphasisOpacity: ps.gridEmphasisOpacity,
         // 表示の設定で外せる、赤道・0 度・180 度の強調。
         emphasizeSpecialLines: store.getState().gridEmphasisVisible,
       };

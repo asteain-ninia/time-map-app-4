@@ -294,6 +294,8 @@ describe('ui settings — semantic range/order enforcement (bug-hunt regression)
         gridSpacingDeg: 10,
         gridColor: '#abcdef',
         gridOpacity: 0.5,
+        gridEmphasisColor: '#13579b',
+        gridEmphasisOpacity: 0.25,
         baseMapId: '@preset/equirectangular-world',
         areaLabelOccupancyThreshold: 0.3,
         newAreaAutoColorDefault: false,
