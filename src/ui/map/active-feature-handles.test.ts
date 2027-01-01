@@ -1,9 +1,5 @@
-// HB3-9 / HB3-4 — the active-feature edit-handle + live-drag PREVIEW render input.
-//
-// Proves (HB3-9) the handle layer is computed for the active feature, and (HB3-4) that a
-// LIVE drag session moves the handles AND a preview outline to the preview position so
-// the vertex / feature follows the cursor and release does not jump. Built from the REAL
-// domain factories via the persistence fixtures (教訓 5.39: instantiate, never hand-write).
+// 選んでいる地物のハンドルと、ドラッグ中の下書き（ハンドルと輪郭が引いた位置へ動くこと）の検査。
+// 実物の部品と保存まわりの作例から組み立てる。
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -52,7 +48,6 @@ const DISPLAY: DisplayControlInput = {
   focus: { originId: null, depth: 0, emphasize: false },
 };
 
-/** A project with one square leaf (4 vertices) effective from year 0. */
 function leafProject() {
   const leaf = squareLeaf('leaf-1', 'A国', 0, 0, 10);
   const root: DomainProject = projectOf([
@@ -113,10 +108,8 @@ describe('buildActiveFeatureHandlePrimitives (HB3-9 static handles)', () => {
   it('emits a vertex handle per vertex + edge handles for the active leaf', () => {
     const { root } = leafProject();
     const prims = handlesOf(root, 'leaf-1');
-    // 4 vertices + 4 closed-ring edges.
     expect(vertexHandles(prims)).toHaveLength(4);
     expect(handles(prims)).toHaveLength(8);
-    // No live session → NO preview outline.
     expect(lines(prims)).toHaveLength(0);
   });
 
@@ -131,7 +124,6 @@ describe('buildActiveFeatureHandlePrimitives (HB3-9 static handles)', () => {
     const { root } = leafProject();
     const hidden = setIndividualHidden(DEFAULT_FILTER_STATE, asFeatureId('leaf-1'), true);
     const prims = handlesOf(root, 'leaf-1', { filter: hidden });
-    // Hidden active feature ⇒ no handles drawn (不変条件: 非表示地物にはハンドルが出ない).
     expect(prims).toEqual([]);
   });
 });
@@ -164,11 +156,8 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 vertexMarkerCap perf gate)'
 
   it('gates the live-drag PREVIEW OUTLINE and every un-dragged handle when over cap', () => {
     const { root } = leafProject();
-    // A live vertex drag would normally draw handles + a preview outline; over cap the
-    // expensive parts are suppressed. The DRAGGED vertex itself keeps its handle + ring:
-    // the cap's contract (domain/selection/visual.ts) exempts 選択/ドラッグ中 explicitly,
-    // and the hit-test is NOT capped — so suppressing it too meant a huge feature could be
-    // dragged with zero feedback (敵対レビュー MEDIUM).
+    // 上限を超えると下書きの輪郭と引いていないハンドルは出ないが、引いている頂点だけは残る。
+    // 当たり判定には上限が無いため、残さないと大きな地物を何の手応えもなく引くことになる。
     let session: DragSession = beginDrag(
       {
         tool: EDIT_TOOL.VertexMove,
@@ -182,7 +171,6 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 vertexMarkerCap perf gate)'
       session,
       cap: 1, // 4 > 1
     });
-    // No preview outline, no edge handles, no un-dragged vertex handles.
     expect(lines(prims)).toHaveLength(0);
     expect(handles(prims).filter((h) => h.handleKind === 'edge')).toHaveLength(0);
     const vh = vertexHandles(prims);
@@ -206,13 +194,11 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
 
     const prims = handlesOf(root, 'leaf-1', { session });
 
-    // The dragged vertex handle is now at the PREVIEW position, not the committed (0,0).
     const vh = vertexHandles(prims);
     expect(vh.some((h) => h.at.lon === 3 && h.at.lat === 4)).toBe(true);
     expect(vh.some((h) => h.at.lon === 0 && h.at.lat === 0)).toBe(false);
     // A live drag also draws a preview outline (so the SHAPE follows, not just handles).
     expect(lines(prims).length).toBeGreaterThanOrEqual(1);
-    // The preview outline contains the moved vertex coordinate.
     expect(
       lines(prims).some((l) => l.points.some((p) => p.lon === 3 && p.lat === 4)),
     ).toBe(true);
@@ -224,13 +210,11 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
       tool: EDIT_TOOL.FeatureMove,
       featureId: asFeatureId('leaf-1'),
     } as const;
-    // Press at (1,1), drag to (6,3) → delta (+5,+2).
     let session: DragSession = beginDrag(target, { lon: 1, lat: 1 });
     session = updateDrag(session, { preview: { lon: 6, lat: 3 } });
 
     const prims = handlesOf(root, 'leaf-1', { session });
     const vh = vertexHandles(prims);
-    // Original corners (0,0),(10,0),(10,10),(0,10) shifted by (+5,+2).
     const moved = vh.map((h) => `${h.at.lon},${h.at.lat}`).sort();
     expect(moved).toEqual(['5,2', '15,2', '15,12', '5,12'].sort());
   });
@@ -246,12 +230,11 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
       { lon: 99, lat: 99 },
     );
     const prims = handlesOf(root, 'leaf-1', { session });
-    // Committed positions only — no preview outline, handle still at (0,0).
     expect(lines(prims)).toHaveLength(0);
     expect(vertexHandles(prims).some((h) => h.at.lon === 0 && h.at.lat === 0)).toBe(true);
   });
 
-  // 頂点は、選んでいる地物に限らず、描かれているどの地物のものもつかめる（B869）。
+  // 頂点は、選んでいる地物に限らず、描かれているどの地物のものもつかめる。
   it.each([
     ['何も選んでいない', null, undefined],
     ['別の地物を選んでいる', 'other', undefined],
@@ -291,7 +274,6 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
       { preview: { lon: 70, lat: 35 } },
     );
     const prims = handlesOf(root, 'pt-1', { session });
-    // The vertex handle AND a preview point marker sit at the cursor.
     expect(vertexHandles(prims).some((h) => h.at.lon === 70 && h.at.lat === 35)).toBe(true);
     const points = prims.filter((p) => p.kind === 'point');
     expect(points.length).toBeGreaterThanOrEqual(1);
@@ -301,14 +283,11 @@ describe('buildActiveFeatureHandlePrimitives (HB3-4 live drag preview)', () => {
 const COLOR = createColorInfo(true, '#102030', '#405060', '#708090', 1, 1);
 
 /**
- * Two adjacent square leaves that SHARE one vertex id: `shared-v` is cited by both
- * `leaf-L`'s ring and `leaf-R`'s ring (the two squares touch at that corner). Every
- * other vertex is cited by exactly one ring. Both leaves live in ONE anchor so both
- * are effective (and drawn as their own Real shape) at the same time.
+ * 隣り合う2つの四角が頂点 `shared-v` を共有し、その角で接する。他の頂点は一方だけが引く。
+ * 両方を同じ錨に入れ、同時に有効にする。
  */
 function sharedCornerProject(): DomainProject {
   const shared = createVertex(asVertexId('shared-v'), createCoordinate(10, 0));
-  // Left square: corners (0,0),(10,0)=shared,(10,10),(0,10).
   const lVerts = [
     createVertex(asVertexId('lv0'), createCoordinate(0, 0)),
     shared,
@@ -322,7 +301,6 @@ function sharedCornerProject(): DomainProject {
     COLOR,
     createShape([lRing]),
   );
-  // Right square: corners (10,0)=shared,(20,0),(20,10),(10,10).
   const rVerts = [
     shared,
     createVertex(asVertexId('rv1'), createCoordinate(20, 0)),
@@ -342,9 +320,7 @@ function sharedCornerProject(): DomainProject {
   ]);
 }
 
-/** The largest adjacent-lon gap magnitude along a polyline's points (no implicit
- * close). A CONTINUOUS run has every gap ≤ 180°; a world-crossing run (folded
- * representatives) spans ~358° across the seam. */
+/** 点列で隣り合う経度の差の最大。閉じ辺は自動では含めない。 */
 function maxAdjacentGap(points: readonly { lon: number; lat: number }[]): number {
   let max = 0;
   for (let i = 1; i < points.length; i += 1) {
@@ -365,7 +341,6 @@ describe('buildFeatureMovePreviewPrimitives（「動かす」の下書き。裁�
     const prims = buildFeatureMovePreviewPrimitives(root, timePointYear(0), ID, DISPLAY, moveSession());
     expect(handles(prims)).toEqual([]);
     const points = lines(prims).flatMap((l) => l.points);
-    // (0,0) の角が (+5,+2) へ。元の位置は残らない。
     expect(points.some((p) => p.lon === 5 && p.lat === 2)).toBe(true);
     expect(points.some((p) => p.lon === 0 && p.lat === 0)).toBe(false);
   });
@@ -390,10 +365,8 @@ describe('buildFeatureMovePreviewPrimitives（「動かす」の下書き。裁�
 
 describe('buildEditPreviewPrimitives (Fix C #4 — seam-crossing preview outline unwrap)', () => {
   it('unwraps a seam-crossing LINE preview to a continuous run [179,181] (parity with committed)', () => {
-    // A line whose two vertices straddle the antimeridian (lon 179 / lon -179): the
-    // committed draw unwraps them to [179, 181] (unwrapLonSequence in
-    // computeCommittedFeatures, committed-features.ts) so the polyline is one
-    // 2° segment. The live-drag PREVIEW outline must match — not trace 358° the long way round.
+    // 経度179と-179の線は、確定した描画では[179, 181]の2度の区間として描かれる。
+    // 下書きの輪郭も同じでなければ、358度を回る線になる。
     const va = createVertex(asVertexId('sl-a'), createCoordinate(179, 0));
     const vb = createVertex(asVertexId('sl-b'), createCoordinate(-179, 0));
     const line = createLineFeature(
@@ -406,12 +379,11 @@ describe('buildEditPreviewPrimitives (Fix C #4 — seam-crossing preview outline
 
     const prims = buildEditPreviewPrimitives(line, store);
     const line0 = lines(prims)[0]!;
-    // Identical to the committed line path's single source (unwrapLonSequence).
+    // 期待値は、確定した描画と同じ求め方で出す。
     const expected = unwrapLonSequence([179, -179]);
     expect(line0.points.map((p) => p.lon)).toEqual(expected);
     expect(line0.points.map((p) => p.lon)).toEqual([179, 181]);
     expect(line0.points.map((p) => p.lat)).toEqual([0, 0]);
-    // Continuous: the 2° seam hop, never the ~358° world-crossing span.
     expect(maxAdjacentGap(line0.points)).toBeLessThanOrEqual(180);
   });
 
@@ -431,10 +403,8 @@ describe('buildEditPreviewPrimitives (Fix C #4 — seam-crossing preview outline
   });
 
   it('unwraps a seam-crossing LEAF ring preview into a continuous closed outline', () => {
-    // A square straddling the antimeridian: corners at lon 170,-170 (a 20° band across
-    // +180 stored as folded representatives). Its committed area draws through
-    // unwrapShape/alignMultiPolygon (unwrapRingClosed) so every edge — the closing edge
-    // included — stays ≤ 180°. The preview outline must match, not span ~340° per edge.
+    // 経度170と-170にまたがる四角は、確定した描画では閉じ辺も含めて連続した輪郭になる。
+    // 下書きの輪郭も同じでなければ、辺ごとに約340度を回る。
     const rv = [
       createVertex(asVertexId('sr-0'), createCoordinate(170, 0)),
       createVertex(asVertexId('sr-1'), createCoordinate(-170, 0)),
@@ -451,13 +421,11 @@ describe('buildEditPreviewPrimitives (Fix C #4 — seam-crossing preview outline
     const store = createVertexStore(rv);
 
     const line0 = lines(buildEditPreviewPrimitives(leaf, store))[0]!;
-    // Continuous across EVERY edge including the implicit closing edge (last → first).
+    // 閉じ辺も含め、どの辺も連続していること。
     expect(maxAdjacentGap(line0.points)).toBeLessThanOrEqual(180);
-    // Matches the domain single source: unwrapRingClosed on the ring, then closed.
     const unwrapped = unwrapRingClosed(rv.map((v) => v.coordinate));
     const expectedLons = [...unwrapped.map((c) => c.lon), unwrapped[0]!.lon];
     expect(line0.points.map((p) => p.lon)).toEqual(expectedLons);
-    // First+last coincide (closed) and lats preserved verbatim.
     expect(line0.points[0]).toEqual(line0.points[line0.points.length - 1]);
     expect(line0.points.map((p) => p.lat)).toEqual([0, 0, 10, 10, 0]);
   });
@@ -466,7 +434,6 @@ describe('buildEditPreviewPrimitives (Fix C #4 — seam-crossing preview outline
     const { leaf } = leafProject(); // square (0,0)-(10,10), no seam crossing
     const store = createVertexStore(leaf.vertices);
     const line0 = lines(buildEditPreviewPrimitives(leaf.feature, store))[0]!;
-    // Raw square corners + closing vertex, longitudes untouched.
     const rawLons = leaf.vertices.map((v) => v.coordinate.lon);
     expect(line0.points.map((p) => p.lon)).toEqual([...rawLons, rawLons[0]]);
     expect(maxAdjacentGap(line0.points)).toBeLessThanOrEqual(180);
@@ -479,10 +446,8 @@ describe('buildActiveFeatureHandlePrimitives (FR-30 shared-vertex visual)', () =
     const prims = handlesOf(root, 'leaf-L');
     const vh = vertexHandles(prims);
     expect(vh).toHaveLength(4);
-    // The handle at the shared corner (10,0) uses sharedVertexFill.
     const sharedHandle = vh.find((h) => h.at.lon === 10 && h.at.lat === 0)!;
     expect(sharedHandle.fill).toBe(DEFAULT_EDIT_HANDLE_STYLE.sharedVertexFill);
-    // Every OTHER vertex of leaf-L is a normal (unshared) fill.
     for (const h of vh) {
       if (h.at.lon === 10 && h.at.lat === 0) continue;
       expect(h.fill).toBe(DEFAULT_EDIT_HANDLE_STYLE.vertexFill);
@@ -508,11 +473,8 @@ describe('buildActiveFeatureHandlePrimitives (FR-30 shared-vertex visual)', () =
   });
 });
 
-// --- FR-80 / FR-82 選択頂点ハイライトの結線 ------------------------------------------
-//
-// 診断 (実機視覚検証): 選択前後の接写 PNG が画素一致 = 選択が「見えない」。真因はこの
-// builder が選択頂点集合を引数に取らず、塗りが 共有/通常 の2値しか無かったこと。以下は
-// 4象限 (非選択 / 選択 / 共有∧選択 / ドラッグ中) が描画指示の上で区別されることを固定する。
+// 選択が見えなかった原因は、選んだ頂点の集合を受け取らず、塗りが共有と通常の2値しか無かったこと。
+// 塗りと輪の組み合わせで、非選択・選択・共有かつ選択・ドラッグ中が区別できることを固定する。
 
 describe('buildActiveFeatureHandlePrimitives (FR-80/82 selected-vertex highlight)', () => {
   it('rings ONLY the selected vertex handles; the rest stay ringless', () => {
@@ -559,7 +521,6 @@ describe('buildActiveFeatureHandlePrimitives (FR-80/82 selected-vertex highlight
       stroke: DEFAULT_EDIT_HANDLE_STYLE.draggingRing.stroke,
       widthPx: DEFAULT_EDIT_HANDLE_STYLE.draggingRing.widthPx,
     });
-    // The vertices NOT being dragged carry no ring.
     expect(vh.filter((h) => h.ring !== undefined)).toHaveLength(1);
   });
 
@@ -615,18 +576,15 @@ describe('buildActiveFeatureHandlePrimitives (FR-80/82 selected-vertex highlight
     const prims = handlesOf(root, 'leaf-1', { session });
     const vh = vertexHandles(prims);
     const ringed = vh.filter((h) => h.ring !== undefined);
-    // 主頂点 (3,4) と随伴頂点 (0,10)+(3,4) = (3,14) の 2 つだけがドラッグ中リングを持つ。
     expect(ringed).toHaveLength(2);
     for (const h of ringed) {
       expect(h.ring!.stroke).toBe(DEFAULT_EDIT_HANDLE_STYLE.draggingRing.stroke);
     }
-    // リングは「今動いている頂点」= プレビュー位置に描かれる (リングと位置は同一真実源)。
     expect(ringed.map((h) => ({ lon: h.at.lon, lat: h.at.lat })).sort((a, b) => a.lat - b.lat))
       .toEqual([
         { lon: 3, lat: 4 },
         { lon: 3, lat: 14 },
       ]);
-    // 非選択の 2 頂点はコミット位置のまま、リングなし。
     expect(vh.filter((h) => h.ring === undefined).map((h) => ({ lon: h.at.lon, lat: h.at.lat })))
       .toEqual(
         expect.arrayContaining([
@@ -645,15 +603,11 @@ describe('buildActiveFeatureHandlePrimitives (FR-80/82 selected-vertex highlight
   });
 });
 
-// 敵対レビュー LOW（実バグ）— FR-81 一owner: a vertex id is a key in the GLOBAL VertexStore
-// and FR-30 共有頂点 means a neighbour cites the SAME id. Filtering "ids this feature owns"
-// by geometry alone therefore does NOT catch a shared vertex selected on the neighbour:
-// the ring landed on the active feature's copy of a vertex it has not selected.
+// 頂点のidは全体で共通で、共有頂点は隣の地物も同じidを引く。そのため形だけでは
+// 「自分の頂点か」が分からず、隣で選んだ共有頂点に輪が付いてしまう。
 describe('buildActiveFeatureHandlePrimitives (FR-81 選択 owner の照合)', () => {
   it('does NOT ring a SHARED vertex whose selection belongs to the NEIGHBOUR feature', () => {
-    // The owner (R) is hidden by the display filter, so ONLY the active feature L is
-    // drawn: every ring in the output would necessarily be a phantom on L's own copy of
-    // the shared vertex. Before the owner check there was exactly such a ring.
+    // 所有者のRを隠してLだけを描くので、輪が出ればL側に付いた誤りだと分かる。
     const root = sharedCornerProject();
     const prims = handlesOf(root, 'leaf-L', {
       filter: setIndividualHidden(DEFAULT_FILTER_STATE, asFeatureId('leaf-R'), true),
@@ -664,14 +618,12 @@ describe('buildActiveFeatureHandlePrimitives (FR-81 選択 owner の照合)', ()
     });
     const vh = vertexHandles(prims);
     expect(vh.length).toBeGreaterThan(0); // L's handles are drawn…
-    // …and NONE of them is ringed: L has selected nothing.
     for (const h of vh) expect(h.ring).toBeUndefined();
   });
 
   it('rings a shared vertex ONCE — on the owner, not on both features', () => {
-    // Both leaves are drawn (L active, R the FR-82 context owner) and both own a handle at
-    // the SAME world position (10,0). Without the owner check the id matched in both handle
-    // sets, so the vertex was ringed twice — once of them on a feature that selected nothing.
+    // 両方の地物が描かれ、同じ位置(10,0)にハンドルを持つ。所有者を見ないと、
+    // 選んでいない側にも輪が付いて2つになる。
     const root = sharedCornerProject();
     const prims = handlesOf(root, 'leaf-L', {
       selection: { selectedVertexIds: new Set([asVertexId('shared-v')]), ownerFeatureId: asFeatureId('leaf-R') },
@@ -682,8 +634,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-81 選択 owner の照合)', ()
   });
 
   it('DOES ring the same shared vertex when the selection belongs to the ACTIVE feature', () => {
-    // The complement of the test above — proves the owner check is a match, not a blanket
-    // suppression of shared vertices (骨抜き防止).
+    // 上の検査と対で、共有頂点を一律に消すのではなく、所有者の一致で判定することを示す。
     const root = sharedCornerProject();
     const prims = handlesOf(root, 'leaf-L', {
       selection: { selectedVertexIds: new Set([asVertexId('shared-v')]), ownerFeatureId: asFeatureId('leaf-L') },
@@ -694,11 +645,8 @@ describe('buildActiveFeatureHandlePrimitives (FR-81 選択 owner の照合)', ()
   });
 });
 
-// 敵対レビュー HIGH（実バグ）— FR-82 頂点選択コンテキスト地物。U22 の HIT_KIND.Vertex 分岐は
-// activeFeature を昇格させず、ライブ hit-test は「描かれた全 feature」の頂点を Vertex ヒットとして
-// 返す。そのため「編集モードで最初に頂点を直接クリックする」手順では activeFeature=null /
-// vertexOwner=A になり、このビルダーは即座に [] を返していた（選択は成立しているのに画面が
-// 変化しない状態）。
+// 当たり判定は描かれた全ての地物の頂点を返し、選んでいる地物は昇格させない。そのため最初に頂点を
+// 直接選ぶと、選んでいる地物が無く所有者だけが居る状態になり、ここが何も返さず選択が見えなかった。
 describe('buildActiveFeatureHandlePrimitives (FR-82 頂点選択コンテキスト地物)', () => {
   it('draws the OWNER\'s ringed vertex handles even with NO active feature', () => {
     const { root } = leafProject();
@@ -714,8 +662,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 頂点選択コンテキス�
   });
 
   it('draws NO edge handles for the context owner (FR-87 は active 地物だけが掴める)', () => {
-    // 描画==ヒット: an edge midpoint is grabbable ONLY for the active feature, so drawing
-    // one on a non-active owner would put an ungrabbable handle on screen.
+    // 辺の中点は選んでいる地物だけがつかめるので、そうでない所有者に描くとつかめない印になる。
     const { root } = leafProject();
     const prims = handlesOf(root, null, {
       selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0')]), ownerFeatureId: asFeatureId('leaf-1') },
@@ -731,7 +678,6 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 頂点選択コンテキス�
         ownerFeatureId: asFeatureId('leaf-R'),
       },
     });
-    // L keeps its edge handles (active), and R's selected vertex is ringed.
     expect(handles(prims).filter((h) => h.handleKind === 'edge').length).toBeGreaterThan(0);
     const ringed = vertexHandles(prims).filter((h) => h.ring !== undefined);
     expect(ringed).toHaveLength(1);
@@ -757,10 +703,8 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 頂点選択コンテキス�
   });
 });
 
-// 敵対レビュー MEDIUM（実バグ）— FR-110 cap の契約は domain/selection/visual.ts に 1 か所だけ
-// 書かれている:「cap は FR-79 の全頂点マーカーだけを抑制し、選択済み/ドラッグ中は別経路なのでcap に
-// 関係なく常にスタイルされる」。リングをハンドル描画の経路に載せた結果、その一点だけ規則が食い
-// 違っていた（掴んで動かせるのに一切フィードバックが無い状態になる）。
+// 上限が抑えるのは全頂点の印だけで、選択済みとドラッグ中は上限に関係なく常に出す決まり。
+// 輪をハンドルの描画に載せたため、その決まりと食い違い、つかめるのに手応えが無くなっていた。
 describe('buildActiveFeatureHandlePrimitives (FR-110 cap は選択リングを巻き込まない)', () => {
   it('keeps the SELECTED vertex handle (ringed) while capping all the others', () => {
     const { root } = leafProject(); // 4 頂点
@@ -772,16 +716,13 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 cap は選択リングを�
     expect(vh).toHaveLength(1);
     expect(vh[0]!.at).toEqual({ lon: 0, lat: 0 });
     expect(vh[0]!.ring!.stroke).toBe(DEFAULT_EDIT_HANDLE_STYLE.selectedRing.stroke);
-    // The perf guard still holds for everything else: no edge handles, no outline.
     expect(handles(prims).filter((h) => h.handleKind === 'edge')).toHaveLength(0);
     expect(lines(prims)).toHaveLength(0);
   });
 });
 
-// FR-82 —「頂点選択コンテキスト地物は点線アウトライン」。どの地物を点線にするかの判定は
-// classifyFeatureHighlights に一本化する（二重に実装しない）。
+// 点線にする地物の判定は `classifyFeatureHighlights` に一本化する。
 describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', () => {
-  /** Dashed line primitives only (the FR-82 context outline). */
   function dashed(prims: readonly { kind: string }[]): LinePrimitive[] {
     return lines(prims).filter((l) => l.dashPx !== undefined);
   }
@@ -798,7 +739,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
     expect(outline[0]!.points[0]).toEqual(outline[0]!.points[4]);
     expect(outline[0]!.dashPx).toEqual(DEFAULT_CONTEXT_OUTLINE_STYLE.dashPx);
     expect(outline[0]!.stroke).toBe(DEFAULT_CONTEXT_OUTLINE_STYLE.stroke);
-    // 描画順 (教訓 5.14): 輪郭はハンドルより先 = 下に描かれる。
+    // 輪郭はハンドルより先（下）に描く。
     const firstHandle = prims.findIndex((p) => p.kind === 'handle');
     const outlineAt = prims.findIndex((p) => p.kind === 'line');
     expect(outlineAt).toBeGreaterThanOrEqual(0);
@@ -827,12 +768,8 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
     expect(Math.max(...lons)).toBe(20);
   });
 
-  // 敵対レビュー MEDIUM（実バグ）— 描画順の前提がフレーム全体では成り立っていなかった。
-  // featureHandleParts 内の「outline を先に push = ハンドルの下」は同一地物内でしか効かず、
-  // コンテキスト地物 B の primitives はアクティブ地物 A の primitives の後ろに丸ごと
-  // 追加されていた。「A がアクティブ・B の頂点を選択」は FR-30 共有頂点で A と B が境界を接している
-  // 場面で起きる。このため B の点線は A のハンドルが並ぶ共有境界の上を通り、widthPx=2 のシアン
-  // 点線が grab target を横切って覆う（描画とヒット判定の対応が読みにくくなる）。
+  // 同じ地物の中で輪郭を先に積むだけでは、画面全体の順序は決まらない。所有者の点線が
+  // 選んでいる地物のハンドルの後ろに積まれると、共有する境界の上でハンドルを覆ってしまう。
   it('点線は A のハンドルより下 — 輪郭群はフレーム全体でハンドル群より先に積まれる', () => {
     const root = sharedCornerProject();
     const prims = handlesOf(root, 'leaf-L', {
@@ -848,8 +785,7 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
   });
 
   it('ライブドラッグ中のプレビュー輪郭も B のハンドルより下に敷かれる', () => {
-    // A の頂点をドラッグしながら B の頂点を選択している状態。オレンジのプレビュー輪郭もシアンの
-    // 点線も「形をなぞる線」なので、どちらも掴める点の下に描画される必要がある。
+    // 下書きの輪郭も点線も形をなぞる線なので、どちらもつかめる点の下に描く。
     const root = sharedCornerProject();
     const session = updateDrag(
       beginDrag(
@@ -866,7 +802,6 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
       session,
       selection: { selectedVertexIds: new Set([asVertexId('rv1')]), ownerFeatureId: asFeatureId('leaf-R') },
     });
-    // A のプレビュー輪郭 (実線) と B の点線の 2 本。
     expect(lines(prims)).toHaveLength(2);
     expect(dashed(prims)).toHaveLength(1);
     expect(lastIndexOfKind(prims, 'line')).toBeLessThan(
@@ -874,16 +809,12 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
     );
   });
 
-  // FR-113 dim と編集アフォーダンスの関係 — 意図的な設計判断の固定 (敵対レビュー MEDIUM に
-  // 対する裁定)。強調フィルタで淡くなるのは「地物の本体描画」であり、掴める点とその帰属を
-  // 示す編集アフォーダンス（ハンドル・選択リング・点線アウトライン）は dim の対象外。
-  // 根拠: FR-113 の当たり判定母集合は verdict.visible であって opacity ではない
-  //（filtered-display.isFeatureVisibleUnderFilter）ので、淡い地物の頂点も普通に掴める。
-  // その操作フィードバックを 0.25 倍にすると「どの地物を掴んでいるのか見えない」状態が再発する
-  // （86948d7 と FR-110 cap 免除で解消した問題そのもの）。
+  // 強調で淡くなるのは地物の本体だけで、ハンドル・選択の輪・点線は対象外とする。
+  // 当たり判定は見えているかどうかで決まり濃さでは決まらないため、淡い地物の頂点もつかめる。
+  // その手応えまで淡くすると、どの地物をつかんでいるか見えなくなる。
   it('強調フィルタで dim されたオーナーでも点線とハンドルはフル濃度のまま', () => {
     const root = sharedCornerProject();
-    // L を強調 ⇒ R は非強調側なので DIM_OPACITY_FACTOR で薄く描かれる（本体描画は淡い）。
+    // Lを強調するので、Rは淡く描かれる側になる。
     const emphasized = setFeatureEmphasized(
       DEFAULT_FILTER_STATE,
       asFeatureId('leaf-L'),
@@ -903,16 +834,14 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
   });
 
   it('FR-110 cap を超えたオーナーでも点線アウトラインは残る (cap は頂点ハンドルの門)', () => {
-    // cap は「頂点数に比例するハンドル群」を抑制するための性能保護（perf guard）。地物ごとに 1 本の
-    // 輪郭は確定描画と同等のコストで、これを消すと「どの地物の頂点を掴んでいるか」が完全に
-    // 見えなくなる（86948d7 で解消した無反応の再発）。
+    // 上限は頂点の数に比例するハンドルを抑えるためのもので、地物ごとに1本の輪郭は対象外。
+    // 輪郭まで消すと、どの地物の頂点をつかんでいるか見えなくなる。
     const { root } = leafProject();
     const prims = handlesOf(root, null, {
       cap: 1, // 4 > 1
       selection: { selectedVertexIds: new Set([asVertexId('leaf-1-0')]), ownerFeatureId: asFeatureId('leaf-1') },
     });
     expect(dashed(prims)).toHaveLength(1);
-    // 選択済み頂点のハンドルだけが cap を生き残る (既存契約)。
     expect(vertexHandles(prims)).toHaveLength(1);
   });
 
@@ -925,7 +854,6 @@ describe('buildActiveFeatureHandlePrimitives (FR-82 点線アウトライン)', 
       selection: { selectedVertexIds: new Set([pt.vertex.id]), ownerFeatureId: asFeatureId('pt-1') },
     });
     expect(lines(prims)).toHaveLength(0);
-    // ハンドル自体は出る (86948d7 の挙動は不変) — 点線が無いだけ。
     expect(vertexHandles(prims).filter((h) => h.ring !== undefined)).toHaveLength(1);
   });
 });
@@ -963,7 +891,7 @@ describe('buildContextOutlinePrimitives (FR-82 輪郭トレースは preview と
     const store = createVertexStore(rv);
     const outline = lines(buildContextOutlinePrimitives(leaf, store))[0]!;
     const preview = lines(buildEditPreviewPrimitives(leaf, store))[0]!;
-    // 同じトレーサ = 同じ点列。違うのはスタイル (点線) だけ。
+    // 同じ求め方なので点列は同じで、違うのは点線かどうかだけ。
     expect(outline.points).toEqual(preview.points);
     expect(maxAdjacentGap(outline.points)).toBeLessThanOrEqual(180);
   });
@@ -976,13 +904,9 @@ describe('buildContextOutlinePrimitives (FR-82 輪郭トレースは preview と
   });
 });
 
-// 敵対レビュー MEDIUM（実バグ）— FR-87 EdgeAdd: beginDrag が予約した新頂点 id は
-// previewVertexStore で VertexStore に入るだけで、feature レコードの id 列には入らない。
-// computeHandles も buildEditPreviewPrimitives も id 列しか参照しないため、辺ハンドルを
-// ドラッグしている間、新頂点のハンドル（リングの取り付け先）もプレビュー輪郭の追従も
-// 存在しなかった。
+// 辺に頂点を足すドラッグでは、新しい頂点は地物の頂点の列に入っていない。そのため列だけを見ると、
+// 引いている間、新しい頂点のハンドルも下書きの輪郭の追従も出なかった。
 describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレビュー)', () => {
-  /** An EdgeAdd drag on the square leaf's leaf-1-0 → leaf-1-1 edge, pulled to (5,-4). */
   function edgeAddSession(): DragSession {
     return updateDrag(
       beginDrag(
@@ -1008,7 +932,6 @@ describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレ�
     const born = vh.find((h) => h.at.lon === 5 && h.at.lat === -4);
     expect(born).toBeDefined();
     expect(born!.ring!.stroke).toBe(DEFAULT_EDIT_HANDLE_STYLE.draggingRing.stroke);
-    // …and it is the ONLY ringed handle (the committed ones are not being dragged).
     expect(vh.filter((h) => h.ring !== undefined)).toHaveLength(1);
   });
 
@@ -1041,9 +964,8 @@ describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレ�
     );
     const prims = handlesOf(root, 'leaf-a', { session });
     const throughPreview = lines(prims).filter((l) => l.points.some((pt) => pt.lon === 15 && pt.lat === 5));
-    // 押した A の輪郭と、共有辺を引く B の輪郭の 2 本が下書きの点を通る。
     expect(throughPreview).toHaveLength(2);
-    // B の頂点ハンドルは出ない（描画==ヒット。出すのは A の 4 頂点＋生まれる頂点）。
+    // Bの頂点ハンドルは出さない（出すのはAの4頂点と生まれる頂点だけ）。
     expect(vertexHandles(prims)).toHaveLength(5);
   });
 
@@ -1069,13 +991,11 @@ describe('buildActiveFeatureHandlePrimitives (FR-87 EdgeAdd の新頂点プレ�
   });
 });
 
-// FR-110 視野内カウント (HandleView) — cap は「視野内に描くハンドル数」に掛かる。view を渡すと
-// 視野外の頂点/辺ハンドルは生成されず、cap 判定も視野内個数で行われる（大きい地物もズームインすれば
-// 編集できる）。view なしは従来どおり全数カウント。
+// 上限は視野内に描くハンドルの数に掛かる。視野を渡すと視野外のハンドルは作られず、
+// 大きな地物も近づけば編集できる。視野が無ければ全数で数える。
 describe('buildActiveFeatureHandlePrimitives (FR-110 視野内カウント HandleView)', () => {
-  // viewport 100×100 / zoom 10px/deg / 中心 (0,0): square(0,0..10,10) の頂点のうち
-  // (0,0) だけが画面内 (±32px マージン含む)。(10,0)→x150 / (10,10)→(150,-50) /
-  // (0,10)→y-50 は全て外。辺中点は (5,0)→(100,50) と (0,5)→(50,0) の 2 つが内。
+  // 画面100×100・10px/度・中心(0,0)では、余白±32px込みで頂点は(0,0)だけが内。
+  // 辺の中点は(5,0)と(0,5)の2つが内。
   const VIEW = {
     camera: { centerLon: 0, centerLat: 0, zoom: 10 },
     viewport: { widthCss: 100, heightCss: 100, devicePixelRatio: 1 },
@@ -1095,7 +1015,6 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 視野内カウント Handl
       view: VIEW,
     });
     expect(vertexHandles(prims)).toHaveLength(1);
-    // 同条件で view なしなら従来どおり全抑制 (回帰確認)
     const without = handlesOf(root, 'leaf-1', { cap: 2 });
     expect(handles(without)).toHaveLength(0);
   });
@@ -1119,7 +1038,6 @@ describe('buildActiveFeatureHandlePrimitives (FR-110 視野内カウント Handl
       },
       view: VIEW,
     });
-    // 視野外 (10,10) の選択頂点のハンドルが位置で確認できること
     expect(
       vertexHandles(prims).some((h) => h.at.lon === 10 && h.at.lat === 10),
     ).toBe(true);

@@ -1,22 +1,5 @@
-// U27 — CROSS-LAYER INTEGRATION test (FR-45 穴あけによる新地物生成).
-//
-// The domain core (checkDrillable / drillRegion / assembleDrillProposal / toEditProposal)
-// is covered in isolation under src/domain/drill. THIS test is the layer-crossing
-// verification the lens flags as missing: it mounts the REAL DrillToolController over
-// ONE session store and drives the whole flow through the actual UI —
-//   - FR-45: tool select → target末端 click (LEAF gate + selection promotion) → region
-//     vertex clicks → 穴あけを確定 → 新地物プロパティ入力 (U23 AddPropertyForm re-use) →
-//     save runs drillRegion, adapts the proposal to EditProposal<DrillEditProposal>, and
-//     drives the injected U13 process (the COMPLETE trigger is wired and fires — 教訓 5.7);
-//     the snapshot carries BOTH the holed original AND the new feature (2 地物 1 undo);
-//   - a DrillRejected surfaces the domain's Japanese message and does NOT confirm (教訓 5.22);
-//   - the transient draft is discarded on every exit path (Escape / tool switch) and the
-//     region overlay is pushed to the sink + cleared on discard (教訓 5.2).
-// The commit through the REAL createLiveDrillBinding is covered by drill-binding.test.tsx.
-//
-// Runs in jsdom: the renderer transform + draw sink are faked; the WIRING under test is
-// the production component graph.
-
+// 穴あけ道具を実物の部品で載せ、対象選択から領域描画・確定・素性入力・保存までを通す検査。
+// 断られた場合と、下書きの破棄・重ね描きの消去も見る。描画の変換と受け口だけ差し替える。
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -58,8 +41,6 @@ import {
 import type { ScreenToWorld, FeatureAtPoint } from '../shell/tool-ports';
 import { DRILL_STRINGS } from './strings';
 
-// --- Fixtures ---------------------------------------------------------------
-
 type S = { tag: string };
 const NEXT_STATE: S = { tag: 'committed' };
 
@@ -76,14 +57,12 @@ const committed: ProcessResult<S> = {
   command: noopCommand,
 };
 
-/** A U13 outcome that REJECTS the drill (B3 の断りの経路)。 */
 const rejectedResult: ProcessResult<S> = {
   status: PROCESS_STATUS.Rejected,
   kind: 'time-violation',
   message: 'この穴あけは受け付けられません。',
 };
 
-/** A U13 outcome that pauses the session for the U35 conflict flow (FR-62). */
 const conflictsPending: ProcessResult<S> = {
   status: PROCESS_STATUS.ConflictsPending,
   conflicts: [],
@@ -96,7 +75,6 @@ const COLOR = createColorInfo(true, '#fff', '#0f0', '#000');
 const TARGET_ID = asFeatureId('leaf');
 const GONE_ID = asFeatureId('gone');
 
-/** Build a single-territory leaf on TARGET_ID from an explicit coordinate ring. */
 function leafFrom(
   outer: readonly ReturnType<typeof createCoordinate>[],
 ): { feature: LeafFeature; store: VertexStore } {
@@ -107,7 +85,6 @@ function leafFrom(
   return { feature, store: createVertexStore(vertices) };
 }
 
-/** A solid [0,20]² territory leaf + its store (no hole, so an inside region drills). */
 function targetLeaf(): { feature: LeafFeature; store: VertexStore } {
   return leafFrom([
     createCoordinate(0, 0),
@@ -118,9 +95,8 @@ function targetLeaf(): { feature: LeafFeature; store: VertexStore } {
 }
 
 /**
- * 経度 −170°〜170° に広がる横長の面 (緯度は [0,20])。途中に頂点があるので 1 辺はどれも 90
- * 度以下で、この面自体は保存できる。だが穴をあけると、集合演算が一直線上に並ぶ途中の頂点を
- * 削除するため、穴と無関係な外周が「1 本で 340 度」になってしまう (N-51)。
+ * 経度-170度から170度に広がる面。穴をあけると集合演算が外周の途中の頂点を消し、
+ * 穴と無関係な外周が1本で340度の辺になってしまう形。
  */
 function wideTargetLeaf(): { feature: LeafFeature; store: VertexStore } {
   return leafFrom([
@@ -137,7 +113,6 @@ function wideTargetLeaf(): { feature: LeafFeature; store: VertexStore } {
   ]);
 }
 
-// Identity screen→world so a click at (clientX, clientY) lands at world (x, y).
 const screenToWorld: ScreenToWorld = (clientX, clientY) => ({ lon: clientX, lat: clientY });
 
 let counter = 0;
@@ -151,9 +126,9 @@ interface Harness {
   readonly store: StoreApi<SessionStore<S>>;
   readonly startProcess: ReturnType<typeof vi.fn>;
   readonly drawSink: DrillDrawSink & { batches: number[] };
-  /** 帯（オプションバー）―― 確定欄・次の一手・対象欄はここに出る（設計書 §C.4）。 */
+  /** 確定欄・次の一手・対象欄が出る帯。 */
   readonly optionBar: OptionBarStore;
-  /** 右パネルへの橋 ―― 新地物の素性入力はここを通って「新規の姿」になる。 */
+  /** 新地物の素性入力が通る右パネルへの橋。 */
   readonly addDraft: AddDraftStore;
   readonly unmount: () => void;
 }
@@ -183,20 +158,13 @@ function mountDrill(
   const resolveFeature = (fid: typeof TARGET_ID): Feature | undefined =>
     fid === TARGET_ID ? (resolveTarget === undefined ? feature : resolveTarget(feature)) : undefined;
   const resolveStore = (): VertexStore => vstore;
-  // Clicking anywhere inside [0,20]² resolves the target; outside → miss.
   const featureAtPoint: FeatureAtPoint = (p) =>
     p.lon >= 0 && p.lon <= 20 && p.lat >= 0 && p.lat <= 20 ? TARGET_ID : null;
 
-  // **確定の列はオプションバーの確定欄に出る**ので、帯も一緒に載せる
-  // （検査の都合ではなく、実物がそうなっている）。
+  // 確定の列は帯の確定欄に出るので、帯も一緒に載せる（実物がそうなっている）。
   const optionBar = new OptionBarStore();
-  // **司令塔の決定 (5): 新地物の素性入力は右パネルの「新規の姿」で受ける**（設計書
-  // §B.5 の台帳 #9 / §C.2 の 27）。地図の中央の板（`drill-props` の中身）は消したので、
-  // **`AddDraftForm` を一緒に載せないと `add-property-form` が DOM に現れない** ――
-  // これは検査の都合ではなく、**実物がそうなっている**（合成ルート `App.tsx` は
-  // `addDraftStore` を 1 つ持ち、道具と右パネルの両方へ渡している）。渡さない形で
-  // 検査すると「素性を入れる局面なのに入力の口が無い」という、実機には存在しない
-  // 状態を固定してしまう。
+  // 素性入力は右パネルの「新規の姿」で受ける。`AddDraftForm` を一緒に載せないと入力欄が現れず、
+  // 実機には無い「入力の口が無い」状態を固定してしまう（実物では同じ入れ物を道具と右パネルへ渡す）。
   const addDraft = new AddDraftStore();
   const utils = render(
     <>
@@ -236,15 +204,12 @@ function clickInput(lon: number, lat: number): void {
   fireEvent.pointerDown(layer, { clientX: lon, clientY: lat, button: 0 });
 }
 
-/** Select the target (phase 1, no vertex) then draw a valid inside region ([2,2]-[10,2]-[6,10]). */
 function selectAndDrawRegion(): void {
   clickInput(5, 5); // phase 1 (N725-2): picks the target末端 face ONLY — no region vertex
   clickInput(2, 2);
   clickInput(10, 2);
   clickInput(6, 10);
 }
-
-// --- FR-45: select target末端 → draw region → confirm → props → save drives U13 ------
 
 describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', () => {
   it('starting the tool shows the select-target guide and pushes an overlay batch', () => {
@@ -261,7 +226,6 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
     expect(h.store.getState().activeFeature).toBeNull();
     clickInput(2, 2); // phase 1: the click in the solid fill picks the target ONLY
     expect(h.store.getState().activeFeature).toBe(TARGET_ID);
-    // 2-phase (ring-edit と同型): the selection click is NOT the first region vertex.
     expect(screen.getByTestId('drill-vertex-count').textContent).toBe('0');
     h.unmount();
   });
@@ -279,7 +243,6 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
     h.unmount();
   });
 
-  // B594: 面を描くときと同じく、足りない数 → 確定の方法、と段ごとに変わる。
   it('くり抜く領域の案内は、足りない点の数を言い、3 点目から［穴あけを確定］と Enter キーを言う', () => {
     const h = mountDrill();
     activateDrill(h.store);
@@ -348,12 +311,10 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
     const placedOnly = h.drawSink.batches[h.drawSink.batches.length - 1]!;
     const layer = screen.getByTestId('drill-input-layer');
     fireEvent.pointerMove(layer, { clientX: 97, clientY: -13 });
-    // 確定の前は、置いた形にカーソルへの辺と仮の頂点が足されている。
     expect(h.drawSink.batches[h.drawSink.batches.length - 1]).toBeGreaterThan(placedOnly);
     fireEvent.click(screen.getByTestId('drill-confirm'));
     expect(screen.getByTestId('drill-props')).toBeInTheDocument();
     expect(h.drawSink.batches[h.drawSink.batches.length - 1]).toBe(placedOnly);
-    // 名前を入れている間にポインタが地図を通っても、下見は戻らない。
     fireEvent.pointerMove(layer, { clientX: 2, clientY: 2 });
     expect(h.drawSink.batches[h.drawSink.batches.length - 1]).toBe(placedOnly);
     h.unmount();
@@ -381,34 +342,26 @@ describe('DrillToolController — 穴あけによる新地物生成 (FR-45)', ()
     const h = mountDrill();
     activateDrill(h.store);
     selectAndDrawRegion();
-    // Confirm the region → the property form appears (U23 AddPropertyForm re-use).
     fireEvent.click(screen.getByTestId('drill-confirm'));
     expect(screen.getByTestId('drill-props')).toBeInTheDocument();
     expect(screen.getByTestId('add-property-form')).toBeInTheDocument();
-    // Save → drillRegion runs and the injected U13 process is called with a proposal
-    // carrying BOTH the holed original AND the new feature (2 地物 1 undo unit, FR-94).
+    // 保存で、穴のあいた元の地物と新地物の両方を含む編集案が渡る。
     fireEvent.submit(screen.getByTestId('add-property-form'));
     expect(h.startProcess).toHaveBeenCalledTimes(1);
     const proposal = h.startProcess.mock.calls[0]![0] as EditProposal<DrillEditProposal>;
     expect(proposal.snapshot.originalFeatureId).toBe(TARGET_ID);
     expect(proposal.snapshot.newFeature).toBeDefined();
     expect(proposal.snapshot.newFeature.id).not.toBe(TARGET_ID);
-    // holedShape is the original with the region carved out (a hole ring appears).
     expect(proposal.snapshot.holedShape.rings.length).toBeGreaterThan(1);
-    // On commit the transient draft is discarded (教訓 5.2) and the tool re-arms fresh
-    // for another drill — the chrome stays mounted (like knife/ring-edit) but the
-    // region draft is empty and the flow returns to selecting a target.
+    // 保存後は下書きを捨て、次の穴あけに備えて対象選択へ戻る。
     expect(screen.getByTestId('drill-tool')).toHaveAttribute('data-flow', 'selecting-target');
     expect(screen.getByTestId('drill-vertex-count').textContent).toBe('0');
     h.unmount();
   });
 });
 
-// --- 元の頂点の使い回しの判定は、確定の時点で道具から中核へ渡る（B281） ------------------------
-//
-// 範囲の角を元の地物の外周の角に重ねると、新しくできた地物もその角を引く。後の年の歴史の錨に出てくる頂点は、
-// 新しくできた地物に使い回さない（分割の道具と同じ判定。合成ルートが `createVertexReuseCheck` を渡す）。判定が
-// 道具の途中で落ちると、単体では常に使い回す既定で通り、画面でだけ後の年の記録が崩れる。
+// 範囲の角を元の地物の角に重ねると、新地物もその角を引く。後の年の錨に出る頂点は使い回さない判定が、
+// 確定の時点で道具から中核へ渡ること。判定が落ちると、画面でだけ後の年の記録が崩れる。
 describe('DrillToolController — 元の頂点の使い回しの判定を中核へ渡す (B281)', () => {
   /** 対象を選び、角を元の地物の角 (0,0)〔頂点 ov-0〕に重ねた三角を描いて、確定まで進める。 */
   function drillTouchingCorner(h: Harness): EditProposal<DrillEditProposal> {
@@ -449,18 +402,10 @@ describe('DrillToolController — 元の頂点の使い回しの判定を中核�
   });
 });
 
-// --- 司令塔の決定 (5): 新地物の素性は **右パネルの「新規の姿」**で受ける -------------
-//
-// 設計書 §B.5 の台帳 #9 / §C.2 の 27。地図の真ん中にダイアログを出すと、いまくり抜いた形の真上に重なり、穴を
-// 見ながら名前を入れられない。
-//
-// jsdom はレイアウトを計算しない（`getBoundingClientRect()` が常に 0）ので「覆っているか」
-// は測れない（開発ガイド §5.49）。**代わりに木の位置を見る** ―― 素性欄が道具の覆い
-// （`drill-tool`。地図セルの中に inset:0 で敷かれている）の**外**に居ることは、「地図の
-// 上に出ていない」の必要条件であり、jsdom で嘘をつかずに測れる形である。覆っていない
-// ことそのものは E2E（`e2e/inc5-shell.spec.ts`）が実寸で見る。
+// 素性欄を地図の真ん中に出すと、くり抜いた形に重なって見ながら名前を入れられない。
+// ここではレイアウトを測れないため、素性欄が道具の覆いの外に居ること（木の位置）を見る。
+// 覆っていないこと自体は実寸の検査で見る。
 describe('DrillToolController — 新地物の素性は右パネルで受ける (司令塔の決定 (5))', () => {
-  /** 対象を掴む → くり抜く形を描く → 確定、で素性入力の局面まで進める。 */
   function enterProperties(): void {
     selectAndDrawRegion();
     fireEvent.click(screen.getByTestId('drill-confirm'));
@@ -472,12 +417,9 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
     enterProperties();
 
     const form = screen.getByTestId('add-property-form');
-    // **わざと壊すなら**: `DrillToolController` の返り値に `<AddPropertyForm>` を戻すと、
-    // 素性欄が覆いの中に入ってここが赤くなる。
+    // わざと壊すなら: ここへ素性欄を戻すと、覆いの中に入って赤くなる。
     expect(screen.getByTestId('drill-tool')).not.toContainElement(form);
-    // 上位領域の欄は出さない ―― 新地物の上位領域はドメインが元の末端地物から継ぐ
-    //（FR-45）ので、選ばせると「選んだのに反映されない欄」になる。
-    // **わざと壊すなら**: 押し込みの `showParent: false` を外すと選択欄が出て赤くなる。
+    // 上位領域は元の地物から継ぐので欄を出さない。わざと壊すなら: 欄を出す指定を外すと赤くなる。
     expect(screen.queryByTestId('add-parent')).not.toBeInTheDocument();
     h.unmount();
   });
@@ -488,7 +430,6 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
     enterProperties();
 
     const mirror = screen.getByTestId('drill-props');
-    // 役割（「素性入力の局面に居る」の観測）は持ち越すが、**見えてはいけない**。
     expect(mirror).not.toBeVisible();
     expect(screen.getByTestId('drill-tool')).toContainElement(mirror);
     h.unmount();
@@ -499,15 +440,11 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
     activateDrill(h.store);
     enterProperties();
 
-    // 保存は右パネルの［保存］が持つので、帯に［確定］は出さない。
     expect(screen.queryByTestId('drill-confirm')).not.toBeInTheDocument();
     expect(screen.getByTestId('drill-cancel')).toBeInTheDocument();
-    // **わざと壊すなら**: `drillExtras` の `drillEntering ? null : …` を外すと
-    // ［1 つ戻す］が出て赤くなる ―― 押せると **確定済みのくり抜く形から頂点が黙って
-    // 1 つ減り**、戻したはずの頂点を含まない形が保存される。
+    // わざと壊すなら: 素性入力中に［1つ戻す］を出すと、確定済みの形から頂点が黙って減る。
     expect(screen.queryByTestId('drill-undo')).not.toBeInTheDocument();
-    // **わざと壊すなら**: `nextStep` の局面分岐を外すと、どこで入れるのかを言っていない
-    // 案内文に戻ってここが赤くなる。
+    // わざと壊すなら: 局面ごとの案内を外すと、どこで入れるか言わない文に戻る。
     expect(h.optionBar.get().nextStep).toBe(DRILL_STRINGS.nextStepEnterProperties);
     h.unmount();
   });
@@ -519,8 +456,7 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
     expect(h.addDraft.get()).not.toBeNull();
 
     fireEvent.click(screen.getByTestId('drill-cancel'));
-    // **わざと壊すなら**: `addDraft` の effect の後片付け（`set(null)`）を外すと、
-    // 道具を降りたあとも「新規の姿」が右パネルに居座ってここが赤くなる。
+    // わざと壊すなら: 後片付けを外すと、道具を降りたあとも右パネルに居座る。
     expect(h.addDraft.get()).toBeNull();
     expect(screen.queryByTestId('add-property-form')).not.toBeInTheDocument();
     h.unmount();
@@ -536,8 +472,6 @@ describe('DrillToolController — 新地物の素性は右パネルで受ける 
   });
 });
 
-// --- B3: 断り・対象欄・段階表示はオプションバーへ --------------------------------
-
 describe('DrillToolController — 断りと対象欄はオプションバーが出す (増分 5 の手直し B3)', () => {
   it('断られたら、地図に押せないボタンを出さず、帯の「次の一手」に理由と［キャンセル］が出る', () => {
     const h = mountDrill(rejectedResult);
@@ -549,7 +483,6 @@ describe('DrillToolController — 断りと対象欄はオプションバーが�
     const mirror = screen.getByTestId('drill-rejected');
     expect(mirror).not.toBeVisible();
     expect(screen.queryByTestId('drill-rejected-dismiss')).not.toBeInTheDocument();
-    // 断られた局面では［確定］を出さず、［キャンセル］だけを確定欄に置く。
     expect(screen.queryByTestId('drill-confirm')).not.toBeInTheDocument();
     expect(screen.getByTestId('drill-cancel')).toBeInTheDocument();
     expect(h.optionBar.get().nextStep).toContain('受け付けられません');
@@ -584,7 +517,6 @@ describe('DrillToolController — 断りと対象欄はオプションバーが�
     activateDrill(h.store);
     selectAndDrawRegion();
     fireEvent.click(screen.getByTestId('drill-confirm'));
-    // 名前を入れている間は、まだ断られていないので出さない。
     expect(screen.queryByTestId('drill-rejected-back')).toBeNull();
     fireEvent.change(screen.getByTestId('add-name'), { target: { value: '穴の面' } });
     fireEvent.submit(screen.getByTestId('add-property-form'));
@@ -627,7 +559,6 @@ describe('DrillToolController — 断りと対象欄はオプションバーが�
     expect(h.store.getState().currentTime).toEqual(timePointYearMonthDay(1200, 1, 1));
     expect(screen.getByTestId('drill-tool')).toHaveAttribute('data-flow', DRILL_FLOW.DrawingRegion);
     expect(screen.getByTestId('drill-vertex-count')).toHaveTextContent('0');
-    // 捨てた名前は、描き直した形の欄へ出てこない。
     for (const [x, y] of [[2, 2], [10, 2], [6, 10]] as const) clickInput(x, y);
     fireEvent.click(screen.getByTestId('drill-confirm'));
     expect(screen.getByTestId('add-name')).toHaveValue('');
@@ -689,21 +620,17 @@ describe('DrillToolController — 断りと対象欄はオプションバーが�
   });
 });
 
-// --- 妥当性検証拒否: a bad region surfaces the domain message and does NOT confirm ----
-
 describe('DrillToolController — rejection surfaces the domain message (教訓 5.22 / 5.26)', () => {
   it('a region off the target末端 is rejected with the domain Japanese文言', () => {
     const h = mountDrill();
     activateDrill(h.store);
-    // Phase 1 picks the target; then place three vertices, all OUTSIDE the target ([0,20]²)
-    // so the region covers no land → NoLand reject.
+    // 対象の外に3点を置き、土地に重ならない形にする。
     clickInput(5, 5); // phase 1: target selection only
     clickInput(22, 2);
     clickInput(30, 2);
     clickInput(25, 25); // outside the featureAtPoint gate does not matter — draft adds it
     fireEvent.click(screen.getByTestId('drill-confirm'));
     fireEvent.submit(screen.getByTestId('add-property-form'));
-    // startProcess is NOT reached (drillRegion rejected before U13); a message shows.
     expect(h.startProcess).not.toHaveBeenCalled();
     expect(screen.getByTestId('drill-message').textContent).toContain('土地に重なるように');
     h.unmount();
@@ -722,7 +649,6 @@ describe('DrillToolController — rejection surfaces the domain message (教訓 
     expect(screen.queryByTestId('drill-draft-discard-confirm')).toBeNull();
     expect(screen.getByTestId('drill-tool')).toHaveAttribute('data-flow', DRILL_FLOW.DrawingRegion);
     expect(screen.getByTestId('drill-vertex-count')).toHaveTextContent('3');
-    // 断った理由は、直す手がかりなので残す。
     expect(h.optionBar.get().nextStep).toContain('土地に重なるように');
     fireEvent.click(screen.getByTestId('drill-undo'));
     clickInput(6, 10);
@@ -736,8 +662,6 @@ describe('DrillToolController — rejection surfaces the domain message (教訓 
 
 describe('DrillToolController — 集合演算が消した頂点を挿し直し、横長の面にも穴をあけられる (N-51・B273)', () => {
   it('横長の面にも穴をあけられる（集合演算が消した外周の頂点を挿し直す。B273）', () => {
-    // 集合演算は穴と関係のない外周の途中の頂点を消し、「1 本で 340 度」の辺にする。元の頂点を挿入し
-    // 直すので長い辺は残らず、拒否されずに確定へ進む。
     const h = mountDrill(committed, wideTargetLeaf());
     activateDrill(h.store);
     clickInput(5, 5); // 対象の面を選ぶ (頂点は置かれない)
@@ -753,11 +677,8 @@ describe('DrillToolController — 集合演算が消した頂点を挿し直し�
   });
 });
 
-// --- 新地物プロパティ入力の取りこぼし防止 -------------------------------------
-
 describe('DrillToolController — フォームの入力を落とさない', () => {
   it('種別ラベルを入れると新しい地物に載る', () => {
-    // 入力は、追加ツールと同じく、すべてそのまま渡す。
     const h = mountDrill();
     activateDrill(h.store);
     selectAndDrawRegion();
@@ -772,10 +693,7 @@ describe('DrillToolController — フォームの入力を落とさない', () =
   });
 });
 
-// --- 一時状態全経路破棄 (教訓 5.2) --------------------------------------------
-
 describe('DrillToolController — transient state discarded on every exit path', () => {
-  // Escape は 1 回で 1 段だけ戻る（設計書 §D.4）。
   it('Escape はくり抜く形の頂点列だけを捨て、対象も道具も保つ（階段 1 段目）', () => {
     const h = mountDrill();
     activateDrill(h.store);
@@ -830,10 +748,7 @@ describe('DrillToolController — transient state discarded on every exit path',
     expect(screen.getByTestId('drill-vertex-count').textContent).toBe('2');
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditSelect));
     expect(screen.queryByTestId('drill-tool')).not.toBeInTheDocument();
-    // The render sink got a final EMPTY batch on discard (overlay cleared).
     expect(h.drawSink.batches[h.drawSink.batches.length - 1]).toBe(0);
-    // Re-activating starts a FRESH session (no carried-over target/vertices): the
-    // first click is phase-1 target selection again, then a vertex lands as #1.
     activateDrill(h.store);
     clickInput(5, 5);
     expect(screen.getByTestId('drill-vertex-count').textContent).toBe('0');
@@ -843,17 +758,11 @@ describe('DrillToolController — transient state discarded on every exit path',
   });
 });
 
-// --- W3-B: キャンセル後の再アーム (ring-edit 8950639 / knife と対称) ---------------
-//
-// CANCEL = ツールから出る. 対象選択の解除だけでは toolbar の aria-pressed が true のまま
-// セッションだけ武装解除された状態が残り、同じボタンをもう一度押すとストアの press-toggle
-// (tool → null) が走って「何も起きない」= 別ツールを経由しないと復活できなかった。
-// `setActiveTool(null)` に一本化して toolbar の押下状態と session の armed を単一真実源に
-// する (教訓 5.2 全経路で破棄 + 単一の真実源)。
+// ［キャンセル］は道具から出る。対象選択だけ解くと、押下状態が残って同じボタンを押しても
+// 復活できないため、道具の選択解除に一本化する。
 
 describe('DrillToolController — キャンセルはツール選択も解除して再アームできる (W3-B)', () => {
-  // ツールを降りるのは［キャンセル］だけで、Escape は 1 段ずつ戻る（設計書 §D.4）。ここは、取りやめたあと同じボタンを
-  // もう一度押せば構え直せることを固定する。
+  // 取りやめたあと同じボタンをもう一度押せば構え直せることを固定する。
   it('キャンセル（［キャンセル］）で activeTool が null になり、同じツールの再選択で復活する', () => {
     const h = mountDrill();
     activateDrill(h.store);
@@ -864,11 +773,8 @@ describe('DrillToolController — キャンセルはツール選択も解除し�
       fireEvent.click(screen.getByTestId('drill-cancel'));
     });
     expect(screen.queryByTestId('drill-tool')).not.toBeInTheDocument();
-    // The toolbar's aria-pressed mirrors `activeTool`; it must NOT stay pressed.
     expect(h.store.getState().activeTool).toBeNull();
 
-    // Re-selecting the SAME tool re-arms a fresh session (the 実機 repro). The first
-    // click is phase-1 target selection (N725-2: no vertex placed).
     act(() => h.store.getState().setActiveTool(TOOL_ID.EditDrill));
     expect(screen.getByTestId('drill-tool')).toBeInTheDocument();
     clickInput(2, 2);
@@ -888,10 +794,8 @@ describe('DrillToolController — キャンセルはツール選択も解除し�
     h.unmount();
   });
 
-  // W3-AB fix-forward (レビュー LOW): while the U35 conflict modal is open the MODAL owns
-  // Escape. The tool-side listener stayed live through ConflictPaused, so an Escape that
-  // missed the dialog ran `drill.cancel()` → `setActiveTool(null)` UNDER the open modal and
-  // the host's later reArmActiveTool had `activeTool === null` — nothing to restore.
+  // 競合の知らせが開いている間、Escapeはそちらのもの。道具側が受けると、知らせの下で
+  // 道具が解除され、戻す先が無くなる。
   it('ConflictPaused 中の Escape はツールを解除しない (競合モーダルが Esc の持ち主)', () => {
     const h = mountDrill(conflictsPending);
     activateDrill(h.store);
@@ -900,8 +804,7 @@ describe('DrillToolController — キャンセルはツール選択も解除し�
     fireEvent.submit(screen.getByTestId('add-property-form'));
     expect(screen.getByTestId('drill-conflict-paused')).toBeInTheDocument();
 
-    // Fire from a NON-editable element: the property form is still mounted while paused
-    // and its autofocused text input would otherwise trip the focus guard.
+    // 編集できない要素から送る（素性欄の入力に焦点があると焦点の守りに掛かるため）。
     (document.activeElement as HTMLElement | null)?.blur();
     act(() => {
       fireEvent.keyDown(document.body, { key: 'Escape' });
@@ -912,12 +815,8 @@ describe('DrillToolController — キャンセルはツール選択も解除し�
   });
 });
 
-// The drill controller's OWN window keydown listener (Escape /
-// Ctrl+Z, live while a session runs) MUST honour the SAME focus guard the global
-// dispatcher does (教訓 5.13 single predicate). The timeline year field / sidebar inputs
-// are live even while a drill region is drawn; a Ctrl+Z / Escape with a text input focused
-// must edit the TEXT natively, NOT undo a region vertex (#3) or cancel the drill (#6). A
-// non-editable focus still cancels / undoes as before.
+// 道具自身の打鍵の受け口も、文字の欄に焦点がある間は受けない。欄の文字編集を優先し、
+// 頂点の取り消しや道具の解除にしない。編集できない所に焦点があれば従来どおり受ける。
 describe('DrillToolController — バグハント第11波 (#3/#6): focus guard on the keydown listener', () => {
   function focusedInput(type = 'text'): HTMLInputElement {
     const input = document.createElement('input');
@@ -983,8 +882,7 @@ describe('DrillToolController — バグハント第11波 (#3/#6): focus guard o
     button.focus();
     act(() => fireEvent.keyDown(button, { key: 'z', ctrlKey: true }));
     expect(screen.getByTestId('drill-vertex-count').textContent).toBe('1');
-    // Escape は階段の 1 段目 ―― 残りの頂点列をまとめて捨てる（道具は降りない。
-    // B1 / 設計書 §D.4.1）。
+    // Escapeは1段目で、残りの頂点列を捨てる（道具は降りない）。
     act(() => fireEvent.keyDown(button, { key: 'Escape' }));
     expect(screen.getByTestId('drill-tool')).toBeInTheDocument();
     expect(screen.getByTestId('drill-vertex-count').textContent).toBe('0');
@@ -1003,15 +901,13 @@ describe('DrillToolController — 素性を入れている最終段階の幕（N
     const h = mountDrill();
     activateDrill(h.store);
     enterProperties();
-    // **わざと壊すなら**: 橋の条件から `drillEntering` を外すと、幕が消えてここが赤くなる
-    // （背後の地図の左クリックが素通りして、地物を選んだり動かしたりできる）。
+    // わざと壊すなら: 素性入力中の幕を外すと、背後の地図を押せてしまう。
     const layer = screen.getByTestId('drill-input-layer');
     expect(layer).toHaveAttribute('data-locked', 'true');
     const before = h.store.getState().activeFeature;
     fireEvent.pointerDown(layer, { clientX: 15, clientY: 15, button: 0 });
     expect(h.store.getState().activeFeature).toBe(before);
     expect(h.optionBar.get().nextStep).toBe(DRILL_STRINGS.mapLockedWhileNaming);
-    // 素性欄はそのまま使える。
     expect(screen.getByTestId('add-property-form')).toBeInTheDocument();
     h.unmount();
   });
@@ -1036,7 +932,7 @@ describe('DrillToolController — 素性を入れている最終段階の幕（N
   });
 });
 
-// 地図の上の端より外は北極、下の端より外は南極と読む（面の輪郭・分断線と同じ。技術方針 §6.27）。
+// 地図の端より外は極と読む（面の輪郭・分断線と同じ）。
 describe('DrillToolController — 地図の端の外', () => {
   it('緯度 ±90 度の外を押すと、極の頂点になる', () => {
     const h = mountDrill();
