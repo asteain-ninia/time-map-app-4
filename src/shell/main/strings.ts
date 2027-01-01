@@ -2,6 +2,7 @@
 // 行い、ここでは値をはめ込むだけにする。
 
 export const SHELL_MAIN_STRINGS = {
+  imageFilterName: '画像',
   // --- 応答が無いときの OS の確認ダイアログ（index.ts） ---
   unresponsiveCancel: 'キャンセル',
   unresponsiveQuit: '終了する',
@@ -37,10 +38,12 @@ export const SHELL_MAIN_STRINGS = {
     'アプリの内部で予期しないエラーが発生しました。操作は続けられますが、正しく動作しない可能性があります。' +
     '未保存の変更がある場合は、［名前を付けて保存］で別のファイルに保存してから、アプリを再起動してください。',
 
-  // 受け止められなかったエラー（process-error-log.ts）。診断ログにだけ書く。
+  // 起動の準備に失敗したときの知らせと記録（index.ts）。
   startupFailureTitle: 'アプリを起動できませんでした',
   startupFailureMessage: 'アプリの起動準備で問題が発生したため終了します。再起動しても起動できない場合は、開発者へ報告してください。',
   logStartupFailure: 'アプリの起動準備で想定外のエラーが発生しました。',
+
+  // 受け止められなかったエラー（process-error-log.ts）。診断ログにだけ書く。
   logMainException: 'メインプロセスで想定外のエラーが発生しました。',
   logMainRejection: 'メインプロセスの非同期処理で想定外のエラーが発生しました。',
   logRendererGone: '画面側のプロセスが停止しました。',
